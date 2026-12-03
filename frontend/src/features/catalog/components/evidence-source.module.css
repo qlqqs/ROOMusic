@@ -5,7 +5,7 @@
 
 .popover {
   position: absolute;
-  z-index: 20;
+  z-index: var(--z-popover);
   top: calc(100% + var(--space-1));
   right: 0;
   display: grid;

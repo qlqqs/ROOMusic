@@ -51,6 +51,7 @@
 }
 
 .list {
+  container-type: inline-size;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -199,8 +200,8 @@
   color: var(--text-primary);
 }
 
-/* 窄屏：隐藏曲目数与大小两列，不横向滚动（合计仍在上传按钮上）。 */
-@media (max-width: 560px) {
+/* 清单窄于 640px：隐藏曲目数与大小两列，不横向滚动（合计仍在上传按钮上）。 */
+@container (max-width: 639px) {
   .row {
     grid-template-columns: 16px minmax(0, 1fr) minmax(96px, 120px) var(--control-height);
     padding: var(--space-2) 0;

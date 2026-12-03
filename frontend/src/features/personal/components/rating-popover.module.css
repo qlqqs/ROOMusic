@@ -1,7 +1,7 @@
 /* 评分浮层：纸面浅底、大阴影，同艺人页的小弹层。 */
 .popover {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-popover);
   display: grid;
   justify-items: center;
   gap: var(--space-1);

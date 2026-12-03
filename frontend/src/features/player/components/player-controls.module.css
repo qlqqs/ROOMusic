@@ -24,7 +24,7 @@
 .volumeButton { display: inline-flex; align-items: center; gap: var(--space-1); }
 dialog.volumeDialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 dialog.volumeDialog::backdrop { background: transparent; }
-.volumeCard { position: absolute; left: clamp(var(--space-2), calc(var(--anchor-x, 50vw) - 28px), calc(100vw - 56px - var(--space-2))); bottom: calc(100dvh - var(--anchor-top, 100dvh) + var(--space-2)); display: grid; justify-items: center; gap: var(--space-2); width: 56px; padding: var(--space-2) 0 var(--space-1); border: 1px solid var(--color-divider); border-radius: 10px; background: var(--signal-card-bg, color-mix(in srgb, var(--color-raised) 55%, var(--color-bg))); color: var(--text-primary); box-shadow: var(--shadow-lg); }
+.volumeCard { position: absolute; left: clamp(var(--space-2), calc(var(--anchor-x, 50vw) - 28px), calc(100vw - 56px - var(--space-2))); bottom: calc(100dvh - var(--anchor-top, 100dvh) + var(--space-2)); display: grid; justify-items: center; gap: var(--space-2); width: 56px; padding: var(--space-2) 0 var(--space-1); border: 1px solid var(--color-divider); border-radius: var(--radius-xl); background: var(--signal-card-bg, color-mix(in srgb, var(--color-raised) 55%, var(--color-bg))); color: var(--text-primary); box-shadow: var(--shadow-lg); }
 .volumeCard[data-below] { top: calc(var(--anchor-bottom) + var(--space-2)); bottom: auto; }
 .volumeValue { font-size: var(--fs-12); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 /* 竖向滑块：标准的 writing-mode 写法，底端是 0。 */

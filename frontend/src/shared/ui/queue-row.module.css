@@ -23,7 +23,7 @@
   bottom: 10px;
   left: 0;
   width: 2px;
-  border-radius: 1px;
+  border-radius: var(--radius-sm);
   background: var(--color-accent);
   content: "";
 }

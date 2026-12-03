@@ -52,7 +52,7 @@
 .band[data-off] > :not(.check) { opacity: 0.5; }
 .check { width: 16px; height: 16px; margin: 0; accent-color: var(--text-accent); }
 .empty { width: calc(9ch + 2.5ch + 16px); }
-@media (max-width: 600px) { .empty { display: none; } }
+@media (max-width: 767px) { .empty { display: none; } }
 
 /* 子面板里的列表。 */
 .list { display: grid; gap: var(--space-1); max-height: 50dvh; margin: 0; padding: 0; overflow: auto; list-style: none; }

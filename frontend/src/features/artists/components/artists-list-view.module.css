@@ -75,7 +75,7 @@
     margin: 0;
     padding: 4px 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--color-bg) 85%, transparent);
     transform: translateY(-50%);
   }

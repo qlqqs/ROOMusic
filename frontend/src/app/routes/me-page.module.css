@@ -16,7 +16,7 @@
   min-height: 64px;
   min-width: 0;
   padding: var(--space-2) var(--space-4);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
   color: var(--text-primary);
   text-decoration: none;
@@ -83,7 +83,7 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
   list-style: none;
 }
@@ -211,7 +211,7 @@
   flex: none;
   min-width: 20px;
   padding: 1px 6px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: var(--color-accent-100);
   color: var(--color-accent-800);
   font-size: var(--fs-12);

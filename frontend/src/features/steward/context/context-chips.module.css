@@ -15,7 +15,7 @@
   max-width: 100%;
   min-width: 0;
   padding: 2px 4px 2px 8px;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
   background: var(--color-neutral-200);
   color: var(--color-neutral-800);
   font-size: var(--fs-12);

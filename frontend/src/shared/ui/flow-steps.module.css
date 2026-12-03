@@ -1,3 +1,8 @@
+/* 外层只做容器：流程条按自身可用宽度换成两列。 */
+.frame {
+  container-type: inline-size;
+}
+
 .flow {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -99,7 +104,7 @@
   color: var(--text-accent);
 }
 
-@media (max-width: 599px) {
+@container (max-width: 639px) {
   .flow {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));

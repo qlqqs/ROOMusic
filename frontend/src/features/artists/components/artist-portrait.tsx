@@ -1,6 +1,5 @@
 import { Bot, Copyright, Flag, Globe, ImagePlus, Link2, SearchCheck, User, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { cx } from "../../../shared/lib/class-names";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTooltip } from "../../../shared/ui";
 import type { ArtistImageDTO, ArtistLinksDTO } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
@@ -11,6 +10,7 @@ import { ArtistLinkPopover, linkInputOf } from "./artist-link-popover";
 import { CitationRows } from "./citation-rows";
 import { ArtistMonogram } from "../../catalog";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
+import { MediaIconButton } from "./media-icon-button";
 import styles from "./artist-portrait.module.css";
 
 type ArtistPortraitProps = {
@@ -20,18 +20,6 @@ type ArtistPortraitProps = {
   /** 管理员的写入；普通成员为 null，只看得到图片与来源。 */
   media: ArtistMediaControls | null;
 };
-
-function IconButton({ label, onClick, icon, tone, disabled = false }: { label: string; onClick: () => void; icon: ReactNode; tone?: "danger"; disabled?: boolean }) {
-  const tip = useTooltip(label);
-  return (
-    <>
-      <button type="button" className={cx(styles.iconButton, tone === "danger" && styles.danger)} aria-label={label} aria-disabled={disabled ? true : undefined} onClick={() => !disabled && onClick()} {...tip.triggerProps}>
-        {icon}
-      </button>
-      {tip.tooltip}
-    </>
-  );
-}
 
 /** 艺人当前的外部对应：MusicBrainz 与 Wikidata 各一行外链。 */
 function LinkRows({ links }: { links: ArtistLinksDTO }) {
@@ -78,7 +66,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
   const queue = webSearch?.queue ?? null;
   const lookup =
     media !== null && webSearch !== null && webSearch.configured ? (
-      <IconButton label="联网查找这位艺人的身份" icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
+      <MediaIconButton label="联网查找这位艺人的身份" icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
     ) : null;
   // 印章的模式：有候选待确认优先；其次是联网查找中（只在点了“联网查找”或“整理艺人”后才有，点完立刻看得到进展）；再次是图片来源；
   // 都没有时管理员看到“指定对应”。
@@ -220,7 +208,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
           />
           <PopoverActions
             start={
-              <IconButton
+              <MediaIconButton
                 label="都不是"
                 tone="danger"
                 disabled={media.deciding}
@@ -237,8 +225,8 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
             }
             end={
               <>
-                <IconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
-                <IconButton label={shown === null ? "上传图片" : "更换图片"} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />
+                <MediaIconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                <MediaIconButton label={shown === null ? "上传图片" : "更换图片"} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />
               </>
             }
           />
@@ -261,7 +249,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
             <PopoverActions
               start={
                 <>
-                  <IconButton
+                  <MediaIconButton
                     label="图片不对"
                     tone="danger"
                     icon={<Flag size={15} aria-hidden="true" />}
@@ -270,11 +258,11 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
                       media.reject("image");
                     }}
                   />
-                  <IconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                  <MediaIconButton label="指定对应" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
                   {lookup}
                 </>
               }
-              end={<IconButton label="更换图片" icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />}
+              end={<MediaIconButton label="更换图片" icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />}
             />
           )}
         </MediaPopover>

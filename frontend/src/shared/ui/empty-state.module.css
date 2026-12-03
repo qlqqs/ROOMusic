@@ -13,7 +13,7 @@
   place-items: center;
   width: 56px;
   height: 56px;
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--color-accent-100);
   color: var(--text-accent);
 }

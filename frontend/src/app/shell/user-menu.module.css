@@ -33,7 +33,7 @@
   position: absolute;
   top: calc(100% + var(--space-1));
   right: var(--space-4);
-  z-index: 20;
+  z-index: var(--z-popover);
   width: min(360px, calc(100vw - 2 * var(--space-4)));
   box-shadow: var(--shadow-md);
 }

@@ -44,7 +44,7 @@
 .chips {
   min-height: 28px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .tabs {

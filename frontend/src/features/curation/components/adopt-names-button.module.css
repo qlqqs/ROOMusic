@@ -5,7 +5,7 @@
 
 .failure {
   position: absolute;
-  z-index: 10;
+  z-index: var(--z-inline-float);
   top: calc(100% + var(--space-1));
   left: 50%;
   width: min(18rem, 70vw);

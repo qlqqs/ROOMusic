@@ -64,7 +64,7 @@
 .recommended {
   margin-inline-start: 6px;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
   background: var(--color-accent-100);
   color: var(--text-accent);
   font-family: var(--font-body);

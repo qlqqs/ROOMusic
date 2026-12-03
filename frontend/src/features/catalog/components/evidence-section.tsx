@@ -148,7 +148,7 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
       {release.provenance.length === 0 ? (
         <p className={styles.note}>这个版本没有记录取值。</p>
       ) : (
-        <>
+        <div className={styles.body}>
           {rows.length === 0 ? null : (
             <div className={styles.compare}>
               <div className={styles.head} aria-hidden="true">
@@ -187,7 +187,7 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
               )}
             </div>
           )}
-        </>
+        </div>
       )}
     </Disclosure>
   );

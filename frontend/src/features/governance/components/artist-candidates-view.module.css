@@ -148,7 +148,7 @@
 /* 理由里的关键文字（括号里的名字、两种写法）：金色淡底。 */
 .hl {
   padding: 0 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
   color: inherit;
 }

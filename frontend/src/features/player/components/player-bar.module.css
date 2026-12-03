@@ -43,7 +43,7 @@
  * 右段拆开（display: contents）按区域摆放，设备图标排在播放键左边。
  */
 @media (max-width: 767px) {
-  .bar { --bar-bg: color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)); grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "identity center queue"; height: auto; min-height: 64px; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 6px var(--space-1) 6px var(--space-2); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 10px; box-shadow: var(--shadow-md); }
+  .bar { --bar-bg: color-mix(in srgb, var(--color-raised) 55%, var(--color-bg)); grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "identity center queue"; height: auto; min-height: 64px; gap: var(--space-1); margin: 0 var(--space-2) var(--space-2); padding: 6px var(--space-1) 6px var(--space-2); overflow: hidden; border: 1px solid var(--color-divider); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); }
   .identity { grid-area: identity; }
   .center { grid-area: center; }
   .end { display: contents; }

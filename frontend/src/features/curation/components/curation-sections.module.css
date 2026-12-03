@@ -306,7 +306,7 @@
   display: flex;
   overflow: hidden;
   block-size: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-neutral-200);
 }
 

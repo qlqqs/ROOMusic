@@ -143,6 +143,7 @@
 }
 
 .block {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
@@ -293,8 +294,8 @@
   padding: 0 4px;
 }
 
-@media (max-width: 599px) {
-  /* 窄屏时项数和操作在右侧上下叠放，给专辑名留出宽度。 */
+@container (max-width: 639px) {
+  /* 窄时项数和操作在右侧上下叠放，给专辑名留出宽度。 */
   .blockHead {
     grid-template-areas:
       "cover title toggle"

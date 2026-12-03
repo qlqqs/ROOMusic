@@ -80,7 +80,7 @@
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--color-neutral-300);
-  border-radius: 11px;
+  border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-size: var(--fs-12);
   text-decoration: none;

@@ -7,7 +7,7 @@
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 30;
+  z-index: var(--z-popover);
   width: min(420px, calc(100vw - 32px));
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-divider);
@@ -70,7 +70,7 @@
 }
 
 /* 窄屏：按钮靠右时向左展开会出界，改成贴在屏幕底部的浮层（底部标签栏之上），不挡住这一项本身。 */
-@media (max-width: 599px) {
+@media (max-width: 767px) {
   .wrap {
     position: static;
   }

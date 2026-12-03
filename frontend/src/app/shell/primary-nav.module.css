@@ -85,7 +85,7 @@ button.link {
   min-width: 20px;
   margin-left: auto;
   padding: 1px 6px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   background: var(--color-accent-100);
   color: var(--color-accent-800);
   font-size: var(--fs-12);
@@ -118,7 +118,7 @@ button.link {
 
 .bars i {
   width: 3px;
-  border-radius: 1px;
+  border-radius: var(--radius-sm);
   background: var(--color-accent);
 }
 

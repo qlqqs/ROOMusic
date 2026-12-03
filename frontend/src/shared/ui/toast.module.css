@@ -1,12 +1,12 @@
 /*
  * 顶部居中的浮层提示（照 Sonner 的做法）：盖在内容上，不占页面位置。宽 380px，窄屏左右各留 16px。
- * 每条绝对定位在同一处，靠 transform 叠放或展开；高于菜单（30）和悬停提示（40），低于跳到正文的链接（100）。
+ * 每条绝对定位在同一处，靠 transform 叠放或展开；层级用 --z-toast：高于弹出层和悬停提示，低于跳到正文的链接。
  */
 .viewport {
   position: fixed;
   top: var(--space-3);
   left: 50%;
-  z-index: 50;
+  z-index: var(--z-toast);
   width: min(380px, calc(100vw - 32px));
   transform: translateX(-50%);
   pointer-events: none;
@@ -32,7 +32,7 @@
   left: 0;
   overflow: hidden;
   border: 1px solid var(--color-divider);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--color-raised);
   box-shadow: var(--shadow-md);
   transform-origin: top center;
@@ -135,7 +135,7 @@
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
   background: var(--text-primary);
   color: var(--color-raised);
   font-family: var(--font-body);

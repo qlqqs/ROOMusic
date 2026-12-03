@@ -1,9 +1,9 @@
-/* 位置由 useTooltip 量好后写入 top/left；高于菜单浮层（z-index: 30）。 */
+/* 位置由 useTooltip 量好后写入 top/left；高于弹出层（--z-popover）。 */
 .tooltip {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 40;
+  z-index: var(--z-tooltip);
   max-width: 240px;
   padding: 4px 8px;
   border-radius: var(--radius-md);

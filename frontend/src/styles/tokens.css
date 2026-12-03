@@ -187,10 +187,27 @@
   --space-6: 24px;
   --space-8: 32px;
 
+  /* 圆角五档：细条与小标签内部、标签、按钮与输入、菜单与对话框及列表行、浮起的卡片（抽屉、管家卡片、弹出提示、迷你播放栏）；另有胶囊与圆形（50%）。 */
   --radius-sm: 2px;
+  --radius-tag: 3px;
   --radius-md: 4px;
   --radius-lg: 7px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
 
+  /*
+   * 全局层级，自下而上：页内浮层（滚动时从顶栏下经过）、窄屏顶栏、管家卡片、播放栏、窄屏标签栏、
+   * 弹出层（菜单、弹出框、搜索建议）、悬停提示、弹出提示、跳到正文链接。组件内部的叠放（1、2、-1）直接写数字。
+   */
+  --z-inline-float: 5;
+  --z-topbar: 10;
+  --z-dock: 14;
+  --z-player: 15;
+  --z-tabbar: 16;
+  --z-popover: 30;
+  --z-tooltip: 40;
+  --z-toast: 50;
+  --z-skip-link: 100;
 
   --layout-sidebar-width: 216px;
   --layout-content-max: 1240px;

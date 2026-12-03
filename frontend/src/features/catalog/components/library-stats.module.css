@@ -10,7 +10,7 @@
 .card {
   min-width: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
 }
 

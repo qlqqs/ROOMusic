@@ -39,7 +39,7 @@
 
 .answer code {
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
   background: var(--color-neutral-200);
   font-family: var(--font-mono);
   font-size: var(--fs-13);

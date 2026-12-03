@@ -111,7 +111,7 @@
 /* —— 建议浮层：fixed 定位（位置由脚本按输入框计算），侧栏与顶栏的裁切都不影响它。 —— */
 .popup {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -1,7 +1,7 @@
 /* 艺人页的小弹层：纸面浅底、大阴影、7px 圆角；行高 30px，图标在前。 */
 .popover {
   position: absolute;
-  z-index: 20;
+  z-index: var(--z-popover);
   display: grid;
   gap: 2px;
   width: 300px;

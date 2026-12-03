@@ -8,7 +8,7 @@
 
 .eq i {
   width: 3px;
-  border-radius: 1px;
+  border-radius: var(--radius-sm);
   background: var(--color-accent);
 }
 

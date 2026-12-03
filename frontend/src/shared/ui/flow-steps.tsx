@@ -43,12 +43,14 @@ export function FlowStep({ icon, name, value, valueText, tone = "default", rende
 
 /**
  * 流程条（设置 › 曲库）：曲库从目录到等人决定的几步排成一行，步与步之间一条细线；每步写现状，点一下去对应的地方。
- * 窄屏时换成两列。步骤由各 feature 提供（FlowStep），这里只管排版。
+ * 可用宽度窄于 640px 时换成两列。步骤由各 feature 提供（FlowStep），这里只管排版。
  */
 export function FlowSteps({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <ol className={styles.flow} aria-label={label}>
-      {children}
-    </ol>
+    <div className={styles.frame}>
+      <ol className={styles.flow} aria-label={label}>
+        {children}
+      </ol>
+    </div>
   );
 }

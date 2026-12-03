@@ -3,12 +3,12 @@
   position: fixed;
   left: 50%;
   bottom: calc(var(--shell-bottom-inset, 0px) + var(--space-4));
-  z-index: 30;
+  z-index: var(--z-popover);
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 4px 4px 4px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-neutral-900);
   color: var(--color-neutral-100);
   box-shadow: var(--shadow-lg);
