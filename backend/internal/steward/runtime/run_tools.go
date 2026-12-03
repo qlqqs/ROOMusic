@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
+
+const maxParallelReadCalls = 4
 
 func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, stored []ToolCall, stop EndReason) ([]provider.Message, EndReason, error) {
 	messages := make([]provider.Message, 0, len(calls))
@@ -18,9 +21,25 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 	_, canAsk := s.definitions[askUserName]
 	questionStep := canAsk && slices.ContainsFunc(calls, func(c provider.ToolCall) bool { return c.Name == askUserName })
 	asked := false
-	for i, call := range calls {
+	parallelReads := !s.params.Background && s.params.RemainingItemBudget == nil
+	for i := 0; i < len(calls); {
 		if ctx.Err() != nil {
 			stop = EndCancelled
+		}
+		if stop == "" && parallelReads && s.isParallelRead(calls[i]) {
+			end := i + 1
+			for end < len(calls) && s.isParallelRead(calls[end]) {
+				end++
+			}
+			if end-i > 1 {
+				var err error
+				messages, stop, err = s.executeParallelReads(ctx, calls[i:end], stored[i:end], messages)
+				if err != nil {
+					return messages, stop, err
+				}
+				i = end
+				continue
+			}
 		}
 		if stop == "" && s.params.RemainingItemBudget != nil {
 			end, err := backgroundEnd(s.params.OnToolCalls(ctx, 1))
@@ -29,106 +48,61 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 			}
 			stop = end.Reason
 		}
-		started := stop == ""
-		var output tool.Result
-		var code string
-		var duration int64
-		def := s.definitions[call.Name]
-		if started {
-			s.sink(Event{Type: EventToolStarted, Step: s.step,
-				ToolStarted: &ToolStarted{CallID: call.ID, Write: def.Scope == tool.ScopeShared, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields, Name: call.Name, Input: call.Arguments}})
+		call, record := calls[i], stored[i]
+		i++
+		var message provider.Message
+		var err error
+		if stop == "" {
+			def := s.definitions[call.Name]
+			s.startToolCall(call, def)
 			begin := time.Now()
+			var output tool.Result
+			var invokeErr error
 			if ctx.Err() == nil {
-				var err error
 				caller := s.params.Caller
-				caller.IdempotencyKey = stored[i].IdempotencyKey
+				caller.IdempotencyKey = record.IdempotencyKey
 				caller.SharedExecution = s.sharedDirect(call.Name)
 				if questionStep && (def.Scope == tool.ScopeShared || def.Scope == tool.ScopePersonal && !def.ReadOnly) {
-					err = &tool.Error{Code: tool.CodeInvalidInput, Message: "提问的步骤不能同时写入，请等待用户回答"}
+					invokeErr = &tool.Error{Code: tool.CodeInvalidInput, Message: "提问的步骤不能同时写入，请等待用户回答"}
 				} else if asked && call.Name == askUserName {
-					err = &tool.Error{Code: tool.CodeInvalidInput, Message: "每轮只能问一个问题"}
+					invokeErr = &tool.Error{Code: tool.CodeInvalidInput, Message: "每轮只能问一个问题"}
 				} else if def.Scope == tool.ScopeShared && !caller.SharedExecution {
 					var preview tool.Preview
 					if s.params.Background && len(pending) >= 20 {
-						err = &tool.Error{Code: "too_many_proposals", Message: "自动整理每步最多提出 20 项修改"}
+						invokeErr = &tool.Error{Code: "too_many_proposals", Message: "自动整理每步最多提出 20 项修改"}
 					} else {
-						preview, err = s.registry.PreviewCall(ctx, caller, call.Name, call.Arguments)
+						preview, invokeErr = s.registry.PreviewCall(ctx, caller, call.Name, call.Arguments)
 					}
-					if err == nil && s.params.Background && preview.BackgroundDirect {
+					if invokeErr == nil && s.params.Background && preview.BackgroundDirect {
 						caller.SharedExecution = true
-					} else if err == nil {
-						pending = append(pending, PlanItem{Label: preview.Label, Sensitive: preview.Sensitive, UserFields: preview.UserFields, Tool: call.Name, CallID: call.ID, ToolCallID: stored[i].ID, Position: stored[i].Position, Input: call.Arguments, Preview: preview, Revertible: def.Revertible, IdempotencyKey: stored[i].IdempotencyKey, Untrusted: stored[i].Untrusted})
+					} else if invokeErr == nil {
+						pending = append(pending, PlanItem{Label: preview.Label, Sensitive: preview.Sensitive, UserFields: preview.UserFields, Tool: call.Name, CallID: call.ID, ToolCallID: record.ID, Position: record.Position, Input: call.Arguments, Preview: preview, Revertible: def.Revertible, IdempotencyKey: record.IdempotencyKey, Untrusted: record.Untrusted})
 						continue
 					}
 				}
-				if err == nil {
-					output, err = s.invokeWithReconciliation(ctx, caller, call.Name, call.Arguments)
-					if s.definitions[call.Name].Scope == tool.ScopeShared && databaseUnavailable(err) && ctx.Err() == nil {
+				if invokeErr == nil {
+					output, invokeErr = s.invokeWithReconciliation(ctx, caller, call.Name, call.Arguments)
+					if def.Scope == tool.ScopeShared && databaseUnavailable(invokeErr) && ctx.Err() == nil {
 						// 原键对账后仍不确定，停止模型续跑，不保存确定失败的工具结果。
-						return messages, stop, err
+						return messages, stop, invokeErr
 					}
 				}
-				if err == nil && call.Name == askUserName {
+				if invokeErr == nil && call.Name == askUserName {
 					asked = true
 				}
-				if err != nil {
-					code, output.Output = toolFailure(err)
-				}
 			}
-			duration = time.Since(begin).Milliseconds()
-			if ctx.Err() != nil {
-				stop = EndCancelled
-				// 已成功返回的结果仍然保存；尚无结果的调用明确记为取消。
-				if output.Output == nil || code != "" {
-					code = "cancelled"
-					output.Output = errorOutput(code, "工具调用已取消")
-				}
-			}
+			duration := time.Since(begin).Milliseconds()
+			message, stop, err = s.finishStartedToolCall(ctx, call, record, output, invokeErr, &duration)
 		} else {
 			// 这些调用未执行，不发送开始/结束事件；补齐历史中的结果，避免悬空调用。
-			code = string(stop)
-			output.Output = errorOutput(code, "运行已停止，工具未执行")
+			code := string(stop)
+			output := tool.Result{Output: errorOutput(code, "运行已停止，工具未执行")}
+			message, err = s.finishToolCall(ctx, call, record, output, code, nil, false)
 		}
-		status := "succeeded"
-		var errorCode *string
-		if code != "" {
-			status = "failed"
-			errorCode = &code
-		}
-		// 可信度只取后端登记的合同；错误说明由运行时生成。
-		output.Untrusted = stored[i].Untrusted
-		content := messageContent{Message: provider.Message{Role: provider.RoleTool,
-			Content: []provider.ContentBlock{{Type: provider.BlockToolResult,
-				ToolResult: &provider.ToolResult{CallID: call.ID, Content: string(output.Output), IsError: code != ""}}}},
-			Source: &toolSource{Name: call.Name, Untrusted: output.Untrusted, Truncated: output.Truncated}}
-		s.stageImages(content, output.Attachments)
-		input, err := messageInput(content, provider.Usage{}, nil)
 		if err != nil {
 			return messages, stop, err
 		}
-		result := ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status,
-			ErrorCode: errorCode}
-		if started {
-			result.DurationMS = &duration
-		}
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-		_, err = s.store.FinishToolCallMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, stored[i].ID, result, input)
-		cancel()
-		if err != nil {
-			return messages, stop, err
-		}
-		messages = append(messages, modelMessage(content))
-		if started {
-			// 模型可以请求任意名称；日志只保留已登记且当前用户可见的名称。
-			name := "<unavailable>"
-			if _, known := s.definitions[call.Name]; known {
-				name = call.Name
-			}
-			s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", "event", "steward.tool.finished",
-				"message", "管家工具结束", "tool", name, "status", status, "error_code", code, "duration_ms", duration)
-			s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields,
-				Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: output.Untrusted, ErrorCode: code}})
-		}
+		messages = append(messages, message)
 	}
 	if asked && stop == "" {
 		return messages, EndAwaitingAnswer, nil
@@ -155,6 +129,142 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		stop = EndAwaitingConfirmation
 	}
 	return messages, stop, nil
+}
+
+func (s *runState) isParallelRead(call provider.ToolCall) bool {
+	return call.Name != askUserName && s.definitions[call.Name].Scope == tool.ScopeRead
+}
+
+type readCallResult struct {
+	output     tool.Result
+	err        error
+	duration   *int64
+	panicValue any
+}
+
+func (s *runState) executeParallelReads(ctx context.Context, calls []provider.ToolCall, stored []ToolCall, messages []provider.Message) ([]provider.Message, EndReason, error) {
+	results := make([]chan readCallResult, len(calls))
+	for i, call := range calls {
+		s.startToolCall(call, s.definitions[call.Name])
+		results[i] = make(chan readCallResult, 1)
+	}
+
+	invokeCtx, cancel := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	defer cancel()
+	slots := make(chan struct{}, maxParallelReadCalls)
+	workers.Go(func() {
+		for i, call := range calls {
+			slots <- struct{}{}
+			workers.Go(func() {
+				defer func() { <-slots }()
+				results[i] <- s.invokeReadCall(invokeCtx, call, stored[i].IdempotencyKey)
+			})
+		}
+	})
+
+	var stop EndReason
+	for i, call := range calls {
+		result := <-results[i]
+		if result.panicValue != nil {
+			// 交由 Run 在运行协程中记录异常并释放会话。
+			panic(result.panicValue)
+		}
+		// 并发段中已发出开始事件的调用都要发出结束事件，未执行的调用不记录耗时。
+		message, end, err := s.finishStartedToolCall(ctx, call, stored[i], result.output, result.err, result.duration)
+		stop = end
+		if err != nil {
+			return messages, stop, err
+		}
+		messages = append(messages, message)
+	}
+	return messages, stop, nil
+}
+
+func (s *runState) invokeReadCall(ctx context.Context, call provider.ToolCall, idempotencyKey string) (result readCallResult) {
+	if ctx.Err() != nil {
+		return result
+	}
+	begin := time.Now()
+	defer func() {
+		result.panicValue = recover()
+		duration := time.Since(begin).Milliseconds()
+		result.duration = &duration
+	}()
+	caller := s.params.Caller
+	caller.IdempotencyKey = idempotencyKey
+	caller.SharedExecution = s.sharedDirect(call.Name)
+	result.output, result.err = s.invokeWithReconciliation(ctx, caller, call.Name, call.Arguments)
+	return result
+}
+
+func (s *runState) startToolCall(call provider.ToolCall, def tool.Definition) {
+	s.sink(Event{Type: EventToolStarted, Step: s.step,
+		ToolStarted: &ToolStarted{CallID: call.ID, Write: def.Scope == tool.ScopeShared, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields, Name: call.Name, Input: call.Arguments}})
+}
+
+func (s *runState) finishStartedToolCall(ctx context.Context, call provider.ToolCall, stored ToolCall, output tool.Result, invokeErr error, duration *int64) (provider.Message, EndReason, error) {
+	var code string
+	if invokeErr != nil {
+		code, output.Output = toolFailure(invokeErr)
+	}
+	var stop EndReason
+	if ctx.Err() != nil {
+		stop = EndCancelled
+		// 已成功返回的结果仍然保存；尚无结果的调用明确记为取消。
+		if output.Output == nil || code != "" {
+			code = "cancelled"
+			output.Output = errorOutput(code, "工具调用已取消")
+		}
+	}
+	message, err := s.finishToolCall(ctx, call, stored, output, code, duration, true)
+	return message, stop, err
+}
+
+func (s *runState) finishToolCall(ctx context.Context, call provider.ToolCall, stored ToolCall, output tool.Result, code string, duration *int64, announced bool) (provider.Message, error) {
+	status := "succeeded"
+	var errorCode *string
+	if code != "" {
+		status = "failed"
+		errorCode = &code
+	}
+	// 可信度只取后端登记的合同；错误说明由运行时生成。
+	output.Untrusted = stored.Untrusted
+	content := messageContent{Message: provider.Message{Role: provider.RoleTool,
+		Content: []provider.ContentBlock{{Type: provider.BlockToolResult,
+			ToolResult: &provider.ToolResult{CallID: call.ID, Content: string(output.Output), IsError: code != ""}}}},
+		Source: &toolSource{Name: call.Name, Untrusted: output.Untrusted, Truncated: output.Truncated}}
+	s.stageImages(content, output.Attachments)
+	input, err := messageInput(content, provider.Usage{}, nil)
+	if err != nil {
+		return provider.Message{}, err
+	}
+	result := ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status,
+		ErrorCode: errorCode, DurationMS: duration}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
+	_, err = s.store.FinishToolCallMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, stored.ID, result, input)
+	cancel()
+	if err != nil {
+		return provider.Message{}, err
+	}
+	if announced {
+		// 模型可以请求任意名称；日志只保留已登记且当前用户可见的名称。
+		name := "<unavailable>"
+		def, known := s.definitions[call.Name]
+		if known {
+			name = call.Name
+		}
+		attrs := []any{"event", "steward.tool.finished", "message", "管家工具结束",
+			"tool", name, "status", status, "error_code", code}
+		if duration != nil {
+			attrs = append(attrs, "duration_ms", *duration)
+		}
+		s.logger.InfoContext(context.WithoutCancel(ctx), "管家工具结束", attrs...)
+		s.sink(Event{Type: EventToolFinished, Step: s.step, ToolFinished: &ToolFinished{CallID: call.ID, Label: def.Label, Sensitive: def.Sensitive, UserFields: def.UserFields,
+			Status: status, Output: output.Output, Truncated: output.Truncated, Untrusted: output.Untrusted, ErrorCode: code}})
+	}
+	return modelMessage(content), nil
 }
 
 func (s *runState) cancelPendingCalls(ctx context.Context, items []PlanItem) error {

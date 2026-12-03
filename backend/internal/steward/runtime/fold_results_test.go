@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
@@ -71,7 +72,7 @@ func TestFoldedPageKeepsContinuationAndEvidenceStatus(t *testing.T) {
 func TestLongInvestigationResumesChoiceAndReadsSelectedTrack(t *testing.T) {
 	store := &c10SummaryStore{}
 	registry := tool.NewRegistry()
-	reads := 0
+	var reads atomic.Int64
 	if err := registry.Register(AskUserTool()); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestLongInvestigationResumesChoiceAndReadsSelectedTrack(t *testing.T) {
 		Input:  json.RawMessage(`{"type":"object","properties":{"snapshot_id":{"type":"string"},"external_id":{"type":"string"},"page":{"type":"integer"}},"required":["snapshot_id","external_id","page"]}`),
 		Output: json.RawMessage(`{"type":"object"}`),
 		Handler: func(_ context.Context, _ tool.Caller, args json.RawMessage) (json.RawMessage, error) {
-			reads++
+			reads.Add(1)
 			var in struct {
 				Snapshot string `json:"snapshot_id"`
 				External string `json:"external_id"`
@@ -159,11 +160,11 @@ func TestLongInvestigationResumesChoiceAndReadsSelectedTrack(t *testing.T) {
 		}); err != nil || end.Reason != turn.end {
 			t.Fatalf("第 %d 轮结束原因 %+v，错误 %v", i+1, end, err)
 		}
-		if i <= 1 && reads != 26 {
-			t.Fatalf("严格版本选择重复查询了证据，累计 %d 次", reads)
+		if total := reads.Load(); i <= 1 && total != 26 {
+			t.Fatalf("严格版本选择重复查询了证据，累计 %d 次", total)
 		}
 	}
-	if !foldedSeen || reads != 27 || mainCalls != 17 {
-		t.Fatalf("折叠=%v 读取=%d 模型请求=%d", foldedSeen, reads, mainCalls)
+	if total := reads.Load(); !foldedSeen || total != 27 || mainCalls != 17 {
+		t.Fatalf("折叠=%v 读取=%d 模型请求=%d", foldedSeen, total, mainCalls)
 	}
 }

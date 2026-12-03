@@ -819,9 +819,11 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `done` | `{type, step?, end: {reason?, error_code?, error_kind?, status_code?, message?}}` | 运行结束，最后一个事件 |
 
 - `step` 从 1 开始，是第几次模型请求。`call_id` 是模型给的调用标识。`output` 是未加来源标记的工具输出 JSON（失败时是 `{code, message}`）。
-- 顺序：一步内先是若干 `text`，然后 `usage`，然后每个工具调用一对 `tool_started`/`tool_finished`（串行执行）；`done` 在所有已产生的事件之后。
+- 顺序：一步内先是若干 `text`，然后 `usage`，然后按调用顺序执行工具：串行执行的调用各一对 `tool_started`/`tool_finished`；
+  并发段（第 7 节流程第 5 步）先按调用顺序发出段内全部 `tool_started`，再按调用顺序发出各 `tool_finished`。`done` 在所有已产生的事件之后。
 - C5 个人写工具沿用相同事件，成功结果仍先落库，再发 `tool_finished`。
 - 因上限或取消而没有执行的工具调用不发 `tool_started`/`tool_finished`，只落库（第 7 节）。
+  例外：并发段里已发过 `tool_started` 的调用，取消前没开始执行的也发 `tool_finished`（`failed`、`cancelled`），每个开始事件都有对应的结束事件。
 
 `done.end`：
 
@@ -965,7 +967,10 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 3. 工具列表取 `Registry.List(caller)` 中范围为 `read`、`personal` 或 `shared` 的定义（名称、说明、输入 schema）。成员看不到管理员工具。
 4. 每一步：调用 `Provider.Stream`，文本增量即时转发；流结束后发 `usage`，把助手消息（文本、工具调用、不透明块、用量）
    与各工具调用（`running`）在一个事务里落库。
-5. 按模型给出的顺序串行执行工具调用：`Registry.Invoke` → 在一个事务里写入调用结果并追加对应的 `tool` 消息 → 发 `tool_finished`。
+5. 按模型给出的顺序执行工具调用：`Registry.Invoke` → 在一个事务里写入调用结果并追加对应的 `tool` 消息 → 发 `tool_finished`。
+   交互对话（非后台、没有逐项额度）中，同一步里连续两个以上的只读调用（范围 `read` 且不是 `ask_user`）组成并发段，最多 4 个同时执行；
+   写入、个人范围的修改与提问是分隔点，只读调用不跨过它们合并。事件、落库、暂存图片都在运行协程里按调用顺序进行，并发协程只执行调用；
+   并发协程的 panic 交回运行协程按流程第 8 步处理。后台整理运行全部串行，每个调用前扣逐项额度。
 6. 没有工具请求且不是 pause_turn 则以 `completed` 结束；否则带着原始块和工具结果进入下一步。
 7. 所有退出路径都释放会话；释放失败作为存储错误返回。释放在同一个事务里把该会话仍是 `running` 的工具调用标为
    `failed`、`error_code: "interrupted"`（不写输出，不追加 `tool` 消息）。
@@ -995,7 +1000,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 | `token_limit` | 该步触发 token 上限，调用未执行 |
 | `interrupted` | 释放会话或启动恢复时仍是 `running` 的调用（工具处理器 panic、写结果时存储失败、进程退出）。只有这一种没有输出、没有 `tool` 消息，由重放补结果（流程第 2 步） |
 
-未执行的调用没有 `duration_ms`，也不发事件。
+未执行的调用没有 `duration_ms`，也不发事件；并发段里取消前没开始执行的调用同样没有 `duration_ms`，但因已发过 `tool_started`，会发 `tool_finished`（第 5 节）。
 
 失败结果的输出为 `{"code": "<error_code>", "message": "<说明>"}`；runtime 与 MCP 对 `CodeInvalidInput`（线上码 `validation_failed`）
 保留类型化错误的 Message，包括处理函数中写死的输入校验说明（如“跳转需要 position_seconds”“track_ids 与 release_id 必须二选一”）。
@@ -1158,7 +1163,7 @@ C10 步骤 1 的 `0057_steward_memory.sql` / `.down.sql` 只增加/删除会话�
 | `steward.recovery.failed` | error | — |
 | `steward.run.started` | info | `conversation_id` |
 | `steward.model.usage` | info | `conversation_id`、`step`、`input_tokens`、`output_tokens`（未知为 null） |
-| `steward.tool.finished` | info | `conversation_id`、`tool`、`status`、`error_code`、`duration_ms`；模型请求的名称不是当前用户可见的已登记工具时 `tool` 记为 `<unavailable>` |
+| `steward.tool.finished` | info | `conversation_id`、`tool`、`status`、`error_code`、`duration_ms`（并发段里取消前没开始执行的调用不带）；模型请求的名称不是当前用户可见的已登记工具时 `tool` 记为 `<unavailable>` |
 | `steward.run.finished` | 完成 info；其他结束原因 warn；存储失败 error | `conversation_id`、`reason`、`error_kind`、`status_code`、`storage_failed`、`steps`、`duration_ms`、`input_tokens`、`output_tokens`、`usage_known_steps` |
 | `steward.run.panicked` | error | `conversation_id`、`stack`。`runtime.Run` 与 Supervisor 兜底均带 `module=steward` |
 | `steward.request.failed` | error | `request_id`、`error_code`；只在接口返回 5xx 的存储或内部错误时记录 |
