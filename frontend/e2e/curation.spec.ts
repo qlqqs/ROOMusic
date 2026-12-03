@@ -61,7 +61,7 @@ for (const width of [1440, 375, 390]) {
 
     // AcoustID 的两把密钥：就地填写的输入框与保存后的末四位都不撑出横向滚动。
     await libraryTabs(page).getByRole("link", { name: "外部来源" }).click();
-    const sources = page.getByRole("region", { name: "外部源", exact: true });
+    const sources = page.getByRole("region", { name: "外部来源", exact: true });
     for (const [label, value] of [["应用密钥", "abcdEFGH1234"], ["用户密钥", "userKEY9876"]] as const) {
       const input = sources.getByLabel(label, { exact: true });
       await input.fill(value);
@@ -78,27 +78,27 @@ for (const width of [1440, 375, 390]) {
     await page.getByRole("switch", { name: "自动整理" }).click();
     await expect(page.getByRole("button", { name: "暂停" })).toHaveCount(0);
     await page.getByRole("switch", { name: "自动整理" }).click();
-    const consent = page.getByRole("dialog", { name: "打开自动整理？" });
+    const consent = page.getByRole("dialog", { name: "启用自动整理？" });
     await expect(consent).toBeVisible();
     expect(await consent.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await expectNoSeriousViolations(page, `打开确认 ${width}`);
-    await consent.getByRole("button", { name: "打开" }).click();
+    await consent.getByRole("button", { name: "启用" }).click();
     await expect(page.getByRole("button", { name: "暂停" })).toBeVisible();
 
     // 撤销这一批：对话框不溢出，完成后写出权威总数，只发一段请求。
     await libraryTabs(page).getByRole("link", { name: "记录" }).click();
     const records = page.getByRole("navigation", { name: "记录", exact: true });
-    await records.getByRole("link", { name: "不再提出" }).click();
-    await expect(page.getByRole("region", { name: "不再提出", exact: true })).toBeVisible();
+    await records.getByRole("link", { name: "已忽略" }).click();
+    await expect(page.getByRole("region", { name: "已忽略", exact: true })).toBeVisible();
     await records.getByRole("link", { name: "整理批次" }).click();
     await expect(page.getByRole("table", { name: "自动整理的批次" }).getByRole("row")).toHaveCount(2);
     await page.getByRole("button", { name: /开始的批次的操作/ }).click();
-    await page.getByRole("menuitem", { name: "撤销这一批" }).click();
-    const dialog = page.getByRole("dialog", { name: "撤销这一批？" });
+    await page.getByRole("menuitem", { name: "撤销此批次" }).click();
+    const dialog = page.getByRole("dialog", { name: "撤销此批次？" });
     await expect(dialog).toBeVisible();
     expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await dialog.getByRole("button", { name: "撤销" }).click();
-    await expect(page.getByText(/这一批共 2 条，已撤销 2 条/)).toBeVisible();
+    await expect(page.getByText(/此批次共 2 条，已撤销 2 条/)).toBeVisible();
     expect(mock.callsTo("POST", "/api/v1/admin/curation/reverts")).toHaveLength(1);
     await expectNoHorizontalOverflow(page, `自动整理撤销后 ${width}`);
   });
@@ -157,11 +157,11 @@ test("曲库模型设置未改动时，保存按钮不可用；回车只保存�
   await expect(save).toBeDisabled();
   await concurrency.fill("8");
   await concurrency.press("Tab");
-  await expect(model.getByText("有未保存的改动")).toBeVisible();
+  await expect(model.getByText("有未保存的更改")).toBeVisible();
   const writes = () => mock.callsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
   expect(writes()).toEqual([]);
   await concurrency.press("Enter");
-  await expect(model.getByText("已保存。")).toBeVisible();
+  await expect(model.getByText("已保存")).toBeVisible();
   await expect(save).toBeDisabled();
   expect(writes()).toEqual([{ model_concurrency: 8 }]);
 });

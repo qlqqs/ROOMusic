@@ -51,8 +51,8 @@ export function MatchCandidates({
                 <Button
                   variant="icon"
                   icon={<Check size={16} />}
-                  label={`选择此发行：${name}`}
-                  tooltip="选择此发行"
+                  label={`选择此候选：${name}`}
+                  tooltip="选择此候选"
                   disabled={select.isPending || select.isSuccess}
                   onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
                 />
@@ -66,7 +66,7 @@ export function MatchCandidates({
         <FailureNotice
           error={select.error}
           context="write"
-          messages={{ item_stale: "候选已更改，页面已刷新，请重新确认。" }}
+          messages={{ item_stale: "候选已更改，请刷新页面后重新确认。" }}
         />
       ) : null}
     </>

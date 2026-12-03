@@ -7,7 +7,7 @@ describe("diagnosticKindLabel", () => {
   it("已知类别显示中文名", () => {
     expect(diagnosticKindLabel("parse_failure")).toBe("音频解析失败");
     expect(diagnosticKindLabel("unknown")).toBe("未知类别");
-    expect(diagnosticKindLabel("incomplete_file")).toBe("文件没下载完");
+    expect(diagnosticKindLabel("incomplete_file")).toBe("文件不完整");
   });
 
   it("未知类别原样显示，且不被对象原型上的名字误认", () => {

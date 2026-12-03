@@ -172,13 +172,13 @@ for (const width of [390, 1440]) {
       requirements: [{ kind: "model", ready: true }, { kind: "search", ready: false }],
     });
     await page.goto("/settings/library?tab=sources");
-    const sources = page.getByRole("region", { name: "外部源" });
+    const sources = page.getByRole("region", { name: "外部来源" });
     const toggle = sources.getByRole("switch", { name: "网络搜索" });
     await expect(toggle).toBeDisabled();
     // 只写缺的那一项，不写已就绪的；不再有带警示点的依赖图标。
-    await expect(sources.getByText("需要先在管家设置里配好搜索来源。")).toBeVisible();
+    await expect(sources.getByText("需要先在管家设置中配置搜索来源。")).toBeVisible();
     await expect(sources.getByRole("list", { name: "依赖" })).toHaveCount(0);
-    const search = sources.getByRole("link", { name: "去设置", exact: true });
+    const search = sources.getByRole("link", { name: "前往设置", exact: true });
     await expect(search).toHaveAttribute("href", "/settings/agent");
     await screenshot(page, width, "settings");
 

@@ -37,22 +37,22 @@ function setup() {
   return { api, user: userEvent.setup() };
 }
 
-const lyricsList = () => screen.findByRole("list", { name: "歌词的来源先后" });
+const lyricsList = () => screen.findByRole("list", { name: "歌词的来源顺序" });
 
 function firstRow(list: HTMLElement) {
   const [row] = within(list).getAllByRole("listitem");
-  if (row === undefined) throw new Error("来源先后列表缺少首行");
+  if (row === undefined) throw new Error("来源顺序列表缺少首行");
   return within(row);
 }
 
 it("只列出可调整的能力，锁定 MusicBrainz 并禁用到达边界的移动", async () => {
   setup();
-  const section = within(await screen.findByRole("region", { name: "来源先后" }));
-  const identification = await section.findByRole("list", { name: "识别的来源先后" });
+  const section = within(await screen.findByRole("region", { name: "来源顺序" }));
+  const identification = await section.findByRole("list", { name: "识别的来源顺序" });
   const list = within(identification);
   expect(section.getAllByRole("list")).toHaveLength(2);
-  expect(section.queryByRole("list", { name: "封面的来源先后" })).toBeNull();
-  expect(section.queryByRole("list", { name: "艺人图片的来源先后" })).toBeNull();
+  expect(section.queryByRole("list", { name: "封面的来源顺序" })).toBeNull();
+  expect(section.queryByRole("list", { name: "艺人图片的来源顺序" })).toBeNull();
   expect(list.getAllByRole("listitem")).toHaveLength(3);
   const locked = firstRow(identification);
   expect(locked.getByText("MusicBrainz")).toBeTruthy();
@@ -84,7 +84,7 @@ it("版本冲突时弹出提示并重读服务器顺序，下一次移动使用�
   api.on("PUT", lyricsPath, () => sampleResponse("curation/source-order/conflict"));
 
   await user.click(within(list).getByRole("button", { name: "下移 LRCLIB" }));
-  expect(await screen.findByText("来源先后刚被改过，已换成最新的先后，请再调整一次。")).toBeTruthy();
+  expect(await screen.findByText("来源顺序已被修改，已更新为最新顺序，请重新调整。")).toBeTruthy();
   await waitFor(() => {
     expect(api.requestsTo("GET", base)).toHaveLength(2);
     expect(firstRow(list).getByText("LRCLIB")).toBeTruthy();

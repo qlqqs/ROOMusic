@@ -52,7 +52,7 @@ test.describe("目录", () => {
     const dialog = await openAddRoot(page);
     await dialog.getByLabel("目录路径").fill("/etc");
     await dialog.getByRole("button", { name: "添加目录", exact: true }).click();
-    await expect(dialog.getByText("这个路径不在允许的音乐目录里，或者不是绝对路径。")).toBeVisible();
+    await expect(dialog.getByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeVisible();
     await expect(dialog.getByLabel("目录路径")).toHaveValue("/etc");
 
     await dialog.getByLabel("目录路径").fill("/music/new-album");
@@ -79,7 +79,7 @@ test.describe("目录", () => {
     await page.goto("/settings/library");
     await chooseRootAction(page, "classical-a", "停用目录");
     const dialog = page.getByRole("dialog", { name: "停用目录“classical-a”？" });
-    await expect(dialog).toContainText("恢复后就能再播");
+    await expect(dialog).toContainText("恢复后即可再次播放");
     await dialog.getByRole("button", { name: "停用目录" }).click();
     await expect(page.getByText(/已停用目录“classical-a”/)).toBeVisible();
     await expect(dialog).toBeHidden();
@@ -105,7 +105,7 @@ test.describe("目录", () => {
     mock.roots = mock.roots.map((root) => (root.name === "classical-a" ? { ...root, revision: 7 } : root));
 
     await dialog.getByRole("button", { name: "停用目录" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "目录刚有变化，列表已刷新" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "目录已发生变化，列表已刷新" })).toBeVisible();
     await expect(dialog).toBeHidden();
     await expect(rootItem(page, "classical-a")).not.toContainText("已停用");
   });
@@ -189,7 +189,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
       await expect(card.getByRole("heading", { level: 2, name: "全库处理" })).toBeVisible();
       await expect(card.getByRole("link", { name: "有冲突 648" })).toBeVisible();
       await expect(card.getByText("搁置 123 项")).toBeVisible();
-      await expect(card.getByText("已暂停：核对时被拒的比例过高（31%）")).toBeVisible();
+      await expect(card.getByText("已暂停：核对时被拒绝的比例过高（31%）")).toBeVisible();
       await expect(card.getByRole("button", { name: "继续修正" })).toBeEnabled();
       await page.evaluate(() => document.fonts.ready);
       if (width === 1280) {
@@ -197,7 +197,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
         const rows = list.getByRole("listitem");
         const columns = [
           ["程序扫描", page.getByText("还没有扫描过", { exact: true })],
-          ["模型修正", page.getByText("已暂停：核对时被拒的比例过高（31%）", { exact: true })],
+          ["模型修正", page.getByText("已暂停：核对时被拒绝的比例过高（31%）", { exact: true })],
           ["外部查询", page.getByText(/^未匹配 1,203 ·/)],
           ["模型判断", page.getByText("搁置 123 项", { exact: true })],
           ["全库重扫", page.getByText(/已停止$/)],
@@ -229,7 +229,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
   await test.step("1280 像素下扫描改动和停用的重新判断都有悬停说明", async () => {
     const card = processing(page);
     const scan = card.getByRole("button", { name: "开始扫描改动", exact: true });
-    const scanTip = page.getByText("只读取新增、改动和删除的文件，没变的跳过，很快", { exact: true }).filter({ visible: true });
+    const scanTip = page.getByText("只读取新增、更改和删除的文件，跳过未更改的文件，速度较快", { exact: true }).filter({ visible: true });
     await expect(scan).toBeEnabled();
     await expect(scanTip).toHaveCount(0);
     await scan.hover();
@@ -239,7 +239,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
     curation.model.items = { ...curation.model.items, shelved: 0 };
     await page.reload();
     const judgement = card.getByRole("button", { name: "开始重新判断", exact: true });
-    const judgementTip = page.getByText("模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", { exact: true }).filter({ visible: true });
+    const judgementTip = page.getByText("将模型多次尝试仍无结论的项（搁置项）重新加入队列，让模型再次判断", { exact: true }).filter({ visible: true });
     await expect(judgement).toHaveAttribute("aria-disabled", "true");
     await expect(judgementTip).toHaveCount(0);
     await judgement.hover();
@@ -268,18 +268,18 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
   expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await expectNoSeriousViolations(page, "全库处理 390");
 
-  await card.getByRole("combobox", { name: "全库重扫的做法" }).selectOption({ label: "已定的也重来" });
-  await card.getByRole("button", { name: "开始已定的也重来", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "全库重扫：已定的也重来？" });
+  await card.getByRole("combobox", { name: "全库重扫的做法" }).selectOption({ label: "已确定的结果也重做" });
+  await card.getByRole("button", { name: "开始已确定的结果也重做", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "全库重扫：已确定的结果也重做？" });
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   const steps = dialog.getByRole("list", { name: "依次执行" }).getByRole("listitem");
   await expect(steps).toHaveText([
     "程序扫描重新读取每个文件",
     "模型修正28 个目录",
-    "外部查询734 张，包括已确定的",
-    "模型判断175 项，结论变了才替换",
+    "外部查询734 张，包括已确定的专辑",
+    "模型判断175 项，结论变化时才替换",
   ]);
-  await expect(dialog.getByText(/已经确定的匹配会重查.*之后人工改过的也会被覆盖/)).toHaveCSS("color", "rgb(179, 38, 30)");
+  await expect(dialog.getByText(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/)).toHaveCSS("color", "rgb(179, 38, 30)");
   const bounds = await dialog.evaluate((element) => {
     const { left, right } = element.getBoundingClientRect();
     return { left, right, width: window.innerWidth, overflow: element.scrollWidth - element.clientWidth };
@@ -354,7 +354,7 @@ test.describe("扫描", () => {
       await page.clock.fastForward(2000);
       await expect(phaseTag(page)).toHaveText("成功", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
-    await expect(page.getByText("本次扫描没有发现需要检查的问题。")).toBeVisible();
+    await expect(page.getByText("本次扫描未发现需要检查的问题。")).toBeVisible();
 
     const scanReads = () => mock.callsTo("GET", /\/api\/v1\/scans\/[0-9a-f-]{36}$/).length;
     const settled = scanReads();
@@ -378,7 +378,7 @@ test.describe("扫描", () => {
       await expect(phaseTag(page)).toHaveText("不完整", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
 
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("有目录没扫完，那里的曲目保持原样。");
+    await expect(page.getByRole("region", { name: "状态" })).toContainText("部分目录未扫描完成，其中的曲目保持不变。");
     const summary = page.getByRole("list", { name: "按类别汇总" });
     await expect(summary).toContainText("目录不可用");
     await expect(summary).toContainText("格式暂不支持");
@@ -395,21 +395,21 @@ test.describe("扫描", () => {
     await page.goto("/settings/library");
     const section = processing(page);
     await section.getByRole("button", { name: "停止扫描" }).click();
-    await expect(section.getByRole("button", { name: "正在停止扫描" })).toBeDisabled();
+    await expect(section.getByRole("button", { name: "正在停止扫描…" })).toBeDisabled();
     const stopping = scanStatus(page, "正在停止");
     await expect(stopping).toHaveAttribute("href", `/settings/library/scans/${scan.id}`);
     await expect(page).toHaveURL(/\/settings\/library$/);
     expect(mock.callsTo("POST", `/api/v1/scans/${scan.id}/cancel`)).toHaveLength(1);
     await stopping.click();
     await expect(phaseTag(page)).toHaveText("取消请求中");
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("正在取消，当前这一步做完就会停下");
+    await expect(page.getByRole("region", { name: "状态" })).toContainText("正在取消，当前步骤完成后将停止");
     await expect(page.getByRole("button", { name: "取消扫描" })).toHaveCount(0);
 
     await expect(async () => {
       await page.clock.fastForward(2000);
       await expect(phaseTag(page)).toHaveText("已取消", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("没扫到的曲目保持原样");
+    await expect(page.getByRole("region", { name: "状态" })).toContainText("未扫描的曲目保持不变");
 
     const before = mock.callsTo("GET", `/api/v1/scans/${scan.id}/diagnostics`).length;
     await page.getByRole("button", { name: "刷新诊断" }).click();

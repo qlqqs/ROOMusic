@@ -31,7 +31,7 @@ it.each([
   });
   renderApp({ path: "/settings/library?tab=sources" });
 
-  const sources = within(await screen.findByRole("region", { name: "外部源" }));
+  const sources = within(await screen.findByRole("region", { name: "外部来源" }));
   const toggle = await sources.findByRole<HTMLInputElement>("switch", { name: "网络搜索" });
   // 缺的依赖写在这一行的说明里（文字加“去设置”链接），不再用带警示点的图标；都就绪时不写。
   const description = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");
@@ -41,8 +41,8 @@ it.each([
     expect(description.textContent).toBe("艺人图片、艺人简介");
     expect(within(description).queryByRole("link")).toBeNull();
   } else {
-    expect(description.textContent).toContain(`需要先在管家设置里配好${missing.join("和")}。`);
-    expect(within(description).getByRole("link", { name: "去设置" }).getAttribute("href")).toBe("/settings/agent");
+    expect(description.textContent).toContain(`需要先在管家设置中配置${missing.join("和")}。`);
+    expect(within(description).getByRole("link", { name: "前往设置" }).getAttribute("href")).toBe("/settings/agent");
     // 依赖缺了就不再写同义的“没有选搜索来源”。
     expect(description.textContent).not.toContain("还没有在管家设置里选搜索来源");
   }

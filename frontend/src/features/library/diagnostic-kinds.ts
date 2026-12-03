@@ -15,7 +15,7 @@ const diagnosticKindNames: ReadonlyMap<string, string> = new Map(
     cue_reference: "CUE 引用问题",
     parse_failure: "音频解析失败",
     unsupported_format: "格式暂不支持",
-    incomplete_file: "文件未下载完整",
+    incomplete_file: "文件不完整",
     rip_log_unreadable: "抓轨日志无法读取",
     identity_ambiguous: "曲目身份不明确",
     content_replaced: "同一路径的内容已变化",

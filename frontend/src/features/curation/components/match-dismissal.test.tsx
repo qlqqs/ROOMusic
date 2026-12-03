@@ -62,7 +62,7 @@ it("插件版本存疑时显示插件名和标签，摘要与候选保留外部�
   const summary = await screen.findByText("外部识别");
   expect(summary.closest("summary")?.textContent).toContain("示例曲目源（专辑档案）");
   await userEvent.click(summary);
-  expect(await screen.findByText("版本存疑")).toBeTruthy();
+  expect(await screen.findByText("发行存疑")).toBeTruthy();
 });
 
 it.each(["详情", "冲突列表"])("插件冲突候选在%s展示且没有选版操作", async (view) => {
@@ -78,7 +78,7 @@ it.each(["详情", "冲突列表"])("插件冲突候选在%s展示且没有选�
     mount(<ConflictDetail releaseId={releaseId} item={item} refresh={vi.fn()} onNext={undefined} />);
   }
   expect((await screen.findAllByText(candidate.title)).length).toBeGreaterThan(0);
-  expect(screen.queryByRole("button", { name: /选这一版/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /选择此候选/ })).toBeNull();
 });
 
 it("发行详情的已确认不对应状态显示在摘要和冲突行，撤销前隐藏候选", async () => {
@@ -94,15 +94,15 @@ it("发行详情的已确认不对应状态显示在摘要和冲突行，撤销�
   mount(<ReleaseMatchResults releaseId={releaseId} refresh={refresh} />);
 
   const summary = await screen.findByText("外部识别");
-  expect(summary.closest("summary")?.textContent).toContain("已确认不对应 · MusicBrainz");
+  expect(summary.closest("summary")?.textContent).toContain("已确认不匹配 · MusicBrainz");
   await userEvent.click(summary);
   const row = await screen.findByRole("listitem");
-  expect(within(row).getByText("已确认不对应")).toBeTruthy();
+  expect(within(row).getByText("已确认不匹配")).toBeTruthy();
   expect(within(row).queryByText(candidate.title)).toBeNull();
-  expect(within(row).queryByRole("button", { name: /选这一版/ })).toBeNull();
-  await userEvent.click(within(row).getByRole("button", { name: "撤销确认不对应" }));
+  expect(within(row).queryByRole("button", { name: /选择此候选/ })).toBeNull();
+  await userEvent.click(within(row).getByRole("button", { name: "撤销确认不匹配" }));
 
-  expect(await screen.findByRole("button", { name: /选这一版/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /选择此候选/ })).toBeTruthy();
   expect(api.requestsTo("POST", revertPath)).toHaveLength(1);
   expect(refresh).toHaveBeenCalledOnce();
   await waitFor(() => expect(summary.closest("summary")?.textContent).toContain("有冲突 · MusicBrainz"));
@@ -117,12 +117,12 @@ it("仅详情接口返回 dismissal 时仍显示已确认不对应并禁用候�
   api.on("GET", `/api/v1/releases/${releaseId}`, () => sampleResponse("releases/match-names"));
   mount(<ConflictDetail releaseId={releaseId} item={item} refresh={vi.fn()} onNext={undefined} />);
 
-  expect(await screen.findByText("已确认不对应")).toBeTruthy();
+  expect(await screen.findByText("已确认不匹配")).toBeTruthy();
   expect(screen.getByText(new RegExp(dismissal.reason))).toBeTruthy();
   expect(screen.getByRole("button", { name: "撤销" })).toHaveProperty("disabled", false);
-  const expand = screen.queryByRole("button", { name: /展开.*2 个版本/ });
+  const expand = screen.queryByRole("button", { name: /展开.*2 个发行/ });
   if (expand !== null) await userEvent.click(expand);
-  const picks = screen.getAllByRole("button", { name: /选这一版/ });
+  const picks = screen.getAllByRole("button", { name: /选择此候选/ });
   expect(picks).toHaveLength(2);
   for (const pick of picks) expect(pick).toHaveProperty("disabled", true);
 });

@@ -42,8 +42,8 @@ it.each([false, true])("选择正确的采用接口，整组=%s", async (batch) 
 });
 
 it.each([
-  ["errors/adopt-names-stale", "依据已经变了，页面刷新后请再看一下。"],
-  ["errors/adopt-names-revision-conflict", "写法刚变过，页面刷新后请再看一下。"],
+  ["errors/adopt-names-stale", "依据已更改，请刷新页面后重新确认。"],
+  ["errors/adopt-names-revision-conflict", "写法已更改，请刷新页面后重新确认。"],
 ])("409 %s 在当前对照行提示原因", async (sample, message) => {
   const api = installFakeApi();
   api.on("POST", batchPath, () => sampleResponse(sample));

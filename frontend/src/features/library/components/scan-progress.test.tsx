@@ -31,8 +31,8 @@ describe("扫描进度的可见与读屏语义", () => {
   it("数文件的完成数使用目录单位，不拿已发现文件冒充处理进度", () => {
     const scan = withProgress(scanSample("counting-admin"), { completed: 1, files_counted: 1234 });
     render(<ScanProgress scan={scan} />);
-    expect(progressbar().getAttribute("aria-valuetext")).toBe("正在数文件，已检查 1 / 2 个目录，已数到 1,234 个文件，整体进度 0%");
-    expect(screen.getByText("已数到 1,234 个文件")).toBeTruthy();
+    expect(progressbar().getAttribute("aria-valuetext")).toBe("正在统计文件，已检查 1 / 2 个目录，已统计 1,234 个文件，整体进度 0%");
+    expect(screen.getByText("已统计 1,234 个文件")).toBeTruthy();
     expect(screen.queryByText(/已处理/)).toBeNull();
   });
 
@@ -46,8 +46,8 @@ describe("扫描进度的可见与读屏语义", () => {
   it("计数后增添文件 A>T 时保留原总数，改用计数时文案而非超额比例", () => {
     const scan = withProgress(scanSample("reading_tags-admin"), { files_processed: 1235, files_total: 1200, files_changed: true, percent_bp: 9980 });
     render(<ScanProgress scan={scan} />);
-    expect(screen.getByText("已处理 1,235 个文件（计数时 1,200 个）")).toBeTruthy();
-    expect(progressbar().getAttribute("aria-valuetext")).toContain("已处理 1,235 个文件（计数时 1,200 个）");
+    expect(screen.getByText("已处理 1,235 个文件（统计时为 1,200 个）")).toBeTruthy();
+    expect(progressbar().getAttribute("aria-valuetext")).toContain("已处理 1,235 个文件（统计时为 1,200 个）");
     expect(progressbar().getAttribute("aria-valuenow")).toBe("99");
     expect(screen.queryByText(/1,235 \/ 1,200/)).toBeNull();
   });
@@ -73,7 +73,7 @@ describe("扫描进度的可见与读屏语义", () => {
     const { rerender } = render(<ScanProgress scan={scan} />);
     expect(screen.queryByText(/测试音乐甲/)).toBeNull();
     rerender(<ScanProgress scan={scan} showRoot />);
-    expect(screen.getByText("当前目录：测试音乐甲（这个目录 50 / 100 个文件）")).toBeTruthy();
+    expect(screen.getByText("当前目录：测试音乐甲（当前目录 50 / 100 个文件）")).toBeTruthy();
     expect(progressbar().getAttribute("aria-valuetext")).toContain("已处理 50 / 400 个文件");
     rerender(<ScanProgress scan={scanSample("reading_tags-member")} showRoot />);
     expect(screen.queryByText(/当前目录：|测试音乐甲/)).toBeNull();
@@ -108,7 +108,7 @@ describe("扫描进度的可见与读屏语义", () => {
     expect(progressbar().getAttribute("aria-valuenow")).toBe(expected);
     expect(container.querySelector('[aria-live="polite"]')).toBeNull();
     if (status !== "succeeded") {
-      expect(progressbar().getAttribute("aria-valuetext")).toContain("停在第 2 / 共 2 个目录，读取标签");
+      expect(progressbar().getAttribute("aria-valuetext")).toContain("停止于第 2 / 共 2 个目录，读取标签");
       expect(screen.queryByText("100%")).toBeNull();
     }
     act(() => vi.advanceTimersByTime(60_000));

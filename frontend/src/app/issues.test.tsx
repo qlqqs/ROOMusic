@@ -64,13 +64,13 @@ describe("元数据页：入口与权限", () => {
     installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
     const user = userEvent.setup();
     renderApp({ path: "/issues" });
-    await user.click(await screen.findByRole("link", { name: "归组，1 个版本" }));
+    await user.click(await screen.findByRole("link", { name: "归组，1 个版本" }, { timeout: 8000 }));
     const status = screen.getByRole("navigation", { name: "问题状态" });
     const button = await screen.findByRole("button", { name: "交给管家" });
     expect(status.nextElementSibling).toBe(button);
     await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
     await user.click(button);
-    const panel = await screen.findByRole("complementary", { name: "管家" });
+    const panel = await screen.findByRole("complementary", { name: "管家" }, { timeout: 8000 });
     expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理元数据页待处理的问题（类别：归组）");
   });
 

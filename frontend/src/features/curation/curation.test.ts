@@ -80,12 +80,12 @@ describe("一次性提示", () => {
 
 describe("文案", () => {
   it.each([
-    ["flattened_discs", "多碟放在了一个文件夹"],
+    ["flattened_discs", "多张碟片在同一文件夹"],
     ["duration_soft", "时长略有出入"],
     ["duration_outlier", "有一首时长相差较大"],
     ["request_limit", "查询次数已用完"],
-    ["title_artist_mismatch", "标题和艺人都对不上"],
-    ["inferred_positions", "曲号靠推断"],
+    ["title_artist_mismatch", "标题和艺人均不一致"],
+    ["inferred_positions", "曲号由推断得出"],
     ["mixed_release_tags", "标签里有几个发行编号"],
     ["video_media_absent", "外部多出视频碟"],
   ] as const)("识别差异码 %s 写成短语", (code, text) => {
@@ -107,23 +107,23 @@ describe("文案", () => {
       return "10:30";
     };
 
-    expect(queueText(queue, formatTime)).toBe("MusicBrainz 返回的数据有误，约 10:30 重试这一张 · 剩 1");
-    expect(queueText({ ...queue, pause_reason: "invalid_query" }, formatTime)).toBe("MusicBrainz 查询条件有误，约 10:30 重试这一张 · 剩 1");
-    expect(queueText({ ...queue, pause_reason: "fingerprint_failed", source: "local_fingerprint" }, formatTime)).toBe("声纹没算出来，约 10:30 重试这一张 · 剩 1");
+    expect(queueText(queue, formatTime)).toBe("MusicBrainz 返回的数据无效，约 10:30 重试此专辑 · 剩余 1");
+    expect(queueText({ ...queue, pause_reason: "invalid_query" }, formatTime)).toBe("MusicBrainz 查询条件无效，约 10:30 重试此专辑 · 剩余 1");
+    expect(queueText({ ...queue, pause_reason: "fingerprint_failed", source: "local_fingerprint" }, formatTime)).toBe("无法计算声纹，约 10:30 重试此专辑 · 剩余 1");
   });
 
   it.each([
-    ["configuration", "模型接口拒绝了请求，改好配置或测试连接成功后继续。", true],
-    ["provider_quota", "服务商的额度或余额不足，会定时自动再试。", false],
-    ["empty_replies", "模型没有按要求的格式提交结果，测试连接成功后继续。", true],
-    ["tool_unsupported_override", "你在 Agent 设置里把这个模型标成了不支持工具调用，换一个模型或改掉这项设置。", true],
+    ["configuration", "模型接口拒绝了请求。修正配置或测试连接成功后继续。", true],
+    ["provider_quota", "服务商额度或余额不足，将定时自动重试。", false],
+    ["empty_replies", "模型未按要求的格式提交结果，测试连接成功后继续。", true],
+    ["tool_unsupported_override", "你在 Agent 设置中将此模型标记为不支持工具调用。请更换模型或修改此设置。", true],
   ] as const)("模型不可用原因 %s 对应文案与 Agent 设置入口", (reason, message, needsSettings) => {
     expect(modelUnavailableText(reason, true)).toBe(message);
     expect(needsAgentSettings(reason)).toBe(needsSettings);
   });
 
   it("非开启者看到开启者标记模型不支持工具调用", () => {
-    expect(modelUnavailableText("tool_unsupported_override", false)).toBe("开启者在 Agent 设置里把模型标成了不支持工具调用。");
+    expect(modelUnavailableText("tool_unsupported_override", false)).toBe("启用者在 Agent 设置中将模型标记为不支持工具调用。");
   });
 
   const marker = (subject: string, value: SuppressionDTO["value"]): SuppressionDTO => ({
@@ -141,9 +141,9 @@ describe("文案", () => {
   });
 
   it("跳过的原因归类计数，未知的码有兜底，临时性失败提示可以再试", () => {
-    expect(skippedReason("something_new")).toBe("没能撤销");
-    expect(skippedReason("database_unavailable")).toBe("暂时没能撤销，可以再试一次");
-    expect(skippedSummary([{ code: "revert_conflict" }, { code: "revert_conflict" }, { code: "already_reverted" }])).toEqual(["之后又被改动 2 条", "已经撤销 1 条"]);
+    expect(skippedReason("something_new")).toBe("无法撤销");
+    expect(skippedReason("database_unavailable")).toBe("暂时无法撤销，请重试");
+    expect(skippedSummary([{ code: "revert_conflict" }, { code: "revert_conflict" }, { code: "already_reverted" }])).toEqual(["之后已被修改 2 条", "已撤销 1 条"]);
   });
 });
 

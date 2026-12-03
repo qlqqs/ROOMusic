@@ -178,7 +178,7 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
   useMutationToast(external.apply, {
     key: TOAST_KEY,
     success: () => ({ tone: "success", message: "已匹配到此发行，封面、歌词和信息将在后台补全。", action: <>{operationsLink}{next}</> }),
-    failure: { messages: { item_stale: "此专辑的状态已更改，页面已刷新，请重新确认。" } },
+    failure: { messages: { item_stale: "此专辑的状态已更改，请刷新页面后重新确认。" } },
   });
   useMutationToast(dismiss, {
     key: TOAST_KEY,
@@ -192,7 +192,7 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
         </>
       ),
     }),
-    failure: { messages: { item_stale: "本地文件或识别结论已更改，页面已刷新，请重新确认。" } },
+    failure: { messages: { item_stale: "本地文件或识别结论已更改，请刷新页面后重新确认。" } },
   });
   useMutationToast(undo, {
     key: TOAST_KEY,

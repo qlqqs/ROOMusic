@@ -178,7 +178,7 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
           outOfRange ? (
             <Skeleton label="正在加载有冲突的专辑…" lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
-            <p className={styles.empty}>{state === "dismissed" ? "没有已确认不匹配的专辑。" : category === undefined ? "没有无法确定发行的专辑。" : "此类别中没有有冲突的专辑。"}</p>
+            <p className={styles.empty}>{state === "dismissed" ? "没有已确认不匹配的专辑。" : category === undefined ? "没有无法确定发行的专辑。" : "没有符合条件的专辑。"}</p>
           ) : (
             <div aria-busy={conflicts.isPlaceholderData} className={styles.listBody}>
               <ul className={styles.list}>

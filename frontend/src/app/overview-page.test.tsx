@@ -92,7 +92,7 @@ describe("概览资料库状态表", () => {
     expect(hrefOf("音频分析")).toBeNull();
     expect(hrefOf("需要关注")).toBe("/albums?attention=required");
     expect(hrefOf("自动整理")).toBe("/settings/library?tab=curation");
-    expect(statusRow(table, "自动整理").textContent).toContain("未打开");
+    expect(statusRow(table, "自动整理").textContent).toContain("未启用");
     expect(hrefOf("音乐目录")).toBe("/settings/library");
     expect(hrefOf("成员")).toBe("/settings/members");
     expect(statusRow(table, "扫描").textContent).toContain("没有正在运行的扫描");

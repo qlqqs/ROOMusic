@@ -150,8 +150,8 @@ describe("艺人列表的整理队列", () => {
     expect(api.requestsTo("POST", queuePath)).toMatchObject([{ body: undefined }]);
     await user.click(stop);
 
-    const resume = await actions.findByRole("button", { name: "接着整理艺人" });
-    expect(actions.getByRole("status").textContent).toBe("已停在 2/7");
+    const resume = await actions.findByRole("button", { name: "继续整理艺人" });
+    expect(actions.getByRole("status").textContent).toBe("已停止于 2/7");
     expect(api.requestsTo("DELETE", queuePath)).toMatchObject([{ body: undefined }]);
     await user.click(resume);
 
@@ -190,7 +190,7 @@ describe("艺人列表的整理队列", () => {
     }));
     renderApp({ path: "/artists" });
 
-    expect(await screen.findByText(`额度用完，${formatDateTime(retryAt)} 继续`, { exact: true })).toBeTruthy();
+    expect(await screen.findByText(`额度已用完，将于 ${formatDateTime(retryAt)} 继续`, { exact: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "停止整理艺人" })).toBeTruthy();
   });
 

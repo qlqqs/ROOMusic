@@ -41,7 +41,7 @@ test("只有冲突列表显示交给管家，点击预填当前类别的提示",
   seedMatches(mock.curation, mock);
   const steward = await installStewardMock(page, { displayName: "管家" });
   await page.goto("/matches?category=structure");
-  await expectStewardHandoff(page, queue(page).getByRole("button", { name: "交给管家" }), steward, "处理外部匹配页有冲突的专辑（类别：曲目结构对不上）");
+  await expectStewardHandoff(page, queue(page).getByRole("button", { name: "交给管家" }), steward, "处理外部匹配页有冲突的专辑（类别：曲目结构不一致）");
 
   for (const name of [/^放宽匹配/, /^模型修正/]) {
     const tab = matchesTabs(page).getByRole("link", { name });
@@ -103,10 +103,10 @@ for (const width of [1440, 800, 375]) {
       const flow = page.getByRole("list", { name: "曲库的处理流程" });
       const links = flow.getByRole("link");
       await expect(links).toHaveCount(5);
-      for (const [index, step] of ["目录", "扫描", "识别", "补全", "等你决定"].entries()) {
-        await expect(links.nth(index)).toHaveAccessibleName(new RegExp(`^${step}：(?!读取中$).+`));
+      for (const [index, step] of ["目录", "扫描", "识别", "补全", "待你决定"].entries()) {
+        await expect(links.nth(index)).toHaveAccessibleName(new RegExp(`^${step}：(?!加载中$).+`));
       }
-      await expect(flow.getByRole("link", { name: "等你决定：7 张有冲突，2 张放宽匹配" })).toHaveAttribute("href", "/matches");
+      await expect(flow.getByRole("link", { name: "待你决定：7 张有冲突，2 张放宽匹配" })).toHaveAttribute("href", "/matches");
       await expect(flow.getByRole("link", { name: /^识别：/ })).toHaveAttribute("href", "/settings/library?tab=curation");
       await checkLayout(page, `曲库 · ${name} @${width}px`);
     });
@@ -123,9 +123,9 @@ test("外部匹配选版成功后保留已处理行，收起其他候选并可�
   const detail = localDetail(page);
   await detail.getByRole("button", { name: candidateGood }).click();
   const notice = page.getByRole("region", { name: "提示" });
-  await expect(notice.getByText(/已选这一版，封面/)).toBeVisible();
+  await expect(notice.getByText(/已选择此候选，封面/)).toBeVisible();
   await expect(queue(page).getByRole("listitem").first().getByRole("link", { name: "潮线以北，纸屿，已处理" })).toBeVisible();
-  await expect(notice.getByRole("link", { name: "在操作记录里查看" })).toHaveAttribute("href", `/settings/operations?release=${first.release_id}`);
+  await expect(notice.getByRole("link", { name: "在操作记录中查看" })).toHaveAttribute("href", `/settings/operations?release=${first.release_id}`);
   await expect(detail.getByRole("button", { name: candidateMismatch })).toHaveCount(0);
   await detail.getByRole("button", { name: "其余 4 个候选已收起" }).click();
   await expect(detail.getByRole("button", { name: candidateMismatch })).toBeDisabled();
@@ -151,7 +151,7 @@ test("外部匹配窄屏选到已变化的候选时提示刷新，保留候选�
   const pick = detail.getByRole("button", { name: candidateMismatch });
   await pick.click();
   const error = page.getByRole("region", { name: "提示" }).getByRole("alert");
-  await expect(error).toContainText("候选已经变了，页面刷新后请再看一下。");
+  await expect(error).toContainText("候选已更改，请刷新页面后重新确认。");
   await expect(pick).toBeEnabled();
   await page.getByRole("link", { name: "返回列表" }).click();
   await expect(localDetail(page)).toHaveCount(0);
@@ -199,6 +199,6 @@ test("曲库流程链接可切换标签和页面，运行中的扫描在流程�
   await expect(libraryTabs(page).getByRole("link", { name: "目录与扫描" })).toHaveAttribute("aria-current", "page");
   await flow.getByRole("link", { name: /^识别：/ }).click();
   await expect(libraryTabs(page).getByRole("link", { name: "自动整理" })).toHaveAttribute("aria-current", "page");
-  await flow.getByRole("link", { name: /^等你决定：/ }).click();
+  await flow.getByRole("link", { name: /^待你决定：/ }).click();
   await expect(heading(page, "外部匹配")).toBeVisible();
 });

@@ -7,8 +7,8 @@ const id = (index: number) => `00000000-0000-4000-8000-00000000${String(index).p
 
 export const conflictAlbumTitle = "潮线以北";
 export const conflictDirectory = "纸屿/潮线以北/单碟首版";
-export const candidateGood = "选这一版：潮线以北 纸屿 2000 JP 10 首";
-export const candidateMismatch = "选这一版：潮线以北 纸屿 2002 GB 12 首";
+export const candidateGood = "选择此候选：潮线以北 纸屿 2000 JP 10 首";
+export const candidateMismatch = "选择此候选：潮线以北 纸屿 2002 GB 12 首";
 
 function conflictOf(group: ReleaseGroupSummaryDTO, index: number, candidates: MatchCandidateDTO[]): ConflictPageDTO["items"][number] {
   const release = group.representative;

@@ -64,7 +64,7 @@ describe("每天自动扫描设置", () => {
     await changeSchedule(desired.enabled);
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("自动扫描的设置没保存上。")).toBeTruthy();
+    expect(within(alert).getByText("无法保存自动扫描设置。")).toBeTruthy();
     await expectShown(true, 4);
     expect(api.requestsTo("PUT", path).map((request) => request.body)).toEqual([desired]);
 

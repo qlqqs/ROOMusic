@@ -105,7 +105,7 @@ function CandidateTable({
       );
     }
     if (onPick === undefined) return null;
-    return <Button variant="icon" icon={<Check size={16} />} label={`选择此发行：${name}`} tooltip="选择此发行" disabled={busy} onClick={() => onPick(candidate)} />;
+    return <Button variant="icon" icon={<Check size={16} />} label={`选择此候选：${name}`} tooltip="选择此候选" disabled={busy} onClick={() => onPick(candidate)} />;
   };
 
   const candidateRow = (candidate: MatchCandidateDTO, title: string | null) => {
@@ -150,7 +150,7 @@ function CandidateTable({
               曲数
             </th>
             <th scope="col" className={styles.action}>
-              <VisuallyHidden>选择此发行</VisuallyHidden>
+              <VisuallyHidden>选择此候选</VisuallyHidden>
             </th>
           </tr>
         </thead>
@@ -319,10 +319,10 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
       在操作记录中查看
     </Link>
   );
-  const staleMessages = { item_stale: "候选已更改，页面已刷新，请重新确认。" };
+  const staleMessages = { item_stale: "候选已更改，请刷新页面后重新确认。" };
   useMutationToast(select, {
     key: TOAST_KEY,
-    success: () => ({ tone: "success", message: "已选择此发行，封面、歌词和信息将在后台补全。", action: <>{operationsLink}{next}</> }),
+    success: () => ({ tone: "success", message: "已选择此候选，封面、歌词和信息将在后台补全。", action: <>{operationsLink}{next}</> }),
     failure: { messages: staleMessages },
   });
   useMutationToast(dismiss, {
@@ -337,7 +337,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
         </>
       ),
     }),
-    failure: { messages: { item_stale: "候选或本地文件已更改，页面已刷新，请重新确认。" } },
+    failure: { messages: { item_stale: "候选或本地文件已更改，请刷新页面后重新确认。" } },
   });
   useMutationToast(undo, {
     key: TOAST_KEY,

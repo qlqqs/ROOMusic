@@ -68,7 +68,7 @@ describe("扫描报告：真实样本与状态边界", () => {
     const { scan } = setup(report);
     renderDetail(scan);
     const region = await reportRegion();
-    expect(await within(region).findByText("扫描没有完成，这里只有停下之前已经保存的变化。")).toBeTruthy();
+    expect(await within(region).findByText("扫描未完成，此处只显示停止前已保存的变化。")).toBeTruthy();
     expect(within(region).getByText("已处理 5 个")).toBeTruthy();
     expectChanges(region, report);
     expect(within(await statusRegion()).queryByText("扫描完成。这次没找到的文件已标为缺失。")).toBeNull();
@@ -78,7 +78,7 @@ describe("扫描报告：真实样本与状态边界", () => {
   it("报告状态 unavailable 不请求报告，成功扫描仍保持 100% 与成功状态", async () => {
     const { api, scan } = setup(undefined, { report_status: "unavailable" });
     renderDetail(scan);
-    expect(await screen.findByText("这次的报告没能生成，扫描结果已经保存。")).toBeTruthy();
+    expect(await screen.findByText("无法生成本次报告，扫描结果已保存。")).toBeTruthy();
     expect(within(await statusRegion()).getByRole("status").textContent).toBe("成功");
     expect(screen.getByRole("progressbar", { name: "扫描进度" }).getAttribute("aria-valuenow")).toBe("100");
     expect(api.requestsTo("GET", reportPath(scan.id))).toHaveLength(0);
@@ -90,7 +90,7 @@ describe("扫描报告：真实样本与状态边界", () => {
     const { api, scan } = setup();
     api.on("GET", reportPath(scan.id), () => sampleResponse("scan-feedback/report-unavailable"));
     renderDetail(scan);
-    expect(await screen.findByText("这次的报告没能生成，扫描结果已经保存。")).toBeTruthy();
+    expect(await screen.findByText("无法生成本次报告，扫描结果已保存。")).toBeTruthy();
     expect(within(await statusRegion()).getByRole("status").textContent).toBe("成功");
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
     await tick(30_000);
@@ -134,7 +134,7 @@ describe("扫描报告：真实样本与状态边界", () => {
   it("没有新增专辑时保留零值汇总，显示空列表说明且无分页", async () => {
     const { scan, report } = setup(reportSample("report-ready-empty"));
     renderDetail(scan);
-    expect(await screen.findByText("这次没有新增专辑。")).toBeTruthy();
+    expect(await screen.findByText("本次没有新增专辑。")).toBeTruthy();
     const region = await reportRegion();
     expectChanges(region, report);
     expect(within(region).getByText("没有")).toBeTruthy();
@@ -145,7 +145,7 @@ describe("扫描报告：真实样本与状态边界", () => {
     const report = reportSample();
     const { scan } = setup({ ...report, files: { ...report.files, processed: 6, total: 5, changed: true } });
     renderDetail(scan);
-    expect(await screen.findByText("发现 6 个（数文件时是 5 个）")).toBeTruthy();
+    expect(await screen.findByText("发现 6 个（统计时为 5 个）")).toBeTruthy();
   });
 
   it("普通成员直达详情被权限页拦截，不发扫描、报告、诊断请求", async () => {
@@ -179,7 +179,7 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
     const { scan, report } = setup(reportSample("report-historical-invisible"));
     renderDetail(scan);
     const region = await reportRegion();
-    const invisible = await within(region).findByText("现在看不到了");
+    const invisible = await within(region).findByText("已不可见");
     expect(invisible.closest("li")?.textContent).toContain("replaced");
     expect(within(region).queryByRole("link", { name: "replaced" })).toBeNull();
     expect(within(region).getByRole("link", { name: "new" })).toBeTruthy();
@@ -203,7 +203,7 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
     const hint = first?.claim_hints[0];
     if (first === undefined || hint === undefined) throw new Error("报告样本缺少认领提示");
     renderDetail(scan);
-    const link = await screen.findByRole("link", { name: `查看并认领《${hint.title}》，它可能被《${first.title_at_scan}》接替了` });
+    const link = await screen.findByRole("link", { name: `查看并认领《${hint.title}》，它可能已被《${first.title_at_scan}》取代` });
     expect(link.getAttribute("href")).toBe(`/claims?release=${hint.id}&target=${first.release_id}`);
     expect(screen.getByText(`可能接替了《${hint.title}》`)).toBeTruthy();
   });
@@ -270,7 +270,7 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
       ...withHint, added_albums: { ...withHint.added_albums, items: withHint.added_albums.items.map((item) => ({ ...item, claim_hints: [] })) },
     }));
     const { history, runtime } = renderDetail(scan);
-    const link = await screen.findByRole("link", { name: "查看并认领《Alpha Suites (corrected)》，它可能被《Alpha Suites New Rip》接替了" });
+    const link = await screen.findByRole("link", { name: "查看并认领《Alpha Suites (corrected)》，它可能已被《Alpha Suites New Rip》取代" });
     const generation = runtime.session.currentGeneration();
     const cachedPages = [libraryKeys.scanReportPage(generation, scan.id, 2, 20), libraryKeys.scanReportPage(generation, "other-scan", 1, 20)];
     for (const key of cachedPages) runtime.queryClient.setQueryData(key, { data: withHint });
@@ -315,7 +315,7 @@ describe("进度页面与轮询接线", () => {
     const { scan } = setup(undefined, scanSample("reading_tags-admin"));
     renderDetail(scan);
     const region = await statusRegion();
-    expect(within(region).getByText("当前目录：测试音乐甲（这个目录 50 / 100 个文件）")).toBeTruthy();
+    expect(within(region).getByText("当前目录：测试音乐甲（当前目录 50 / 100 个文件）")).toBeTruthy();
     expect(within(region).getByText("已处理 50 / 400 个文件")).toBeTruthy();
   });
 

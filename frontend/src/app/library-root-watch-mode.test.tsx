@@ -7,9 +7,9 @@ import { installLibraryApi } from "../test/fake-library";
 import { jsonResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
-const realtimeLabel = "实时监听：文件有改动，几秒内重扫那个文件夹";
+const realtimeLabel = "实时监听：文件发生更改后，几秒内重新扫描所在文件夹";
 const hourlyLabel = "定时扫描，每小时";
-const retryLabel = "没保存上扫描间隔，点按重试";
+const retryLabel = "无法保存扫描间隔，点击重试";
 const root: RootListItemDTO = {
   id: "00000000-0000-4000-8000-000000000001",
   name: "合成曲库",

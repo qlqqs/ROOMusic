@@ -60,12 +60,12 @@ it("未匹配标签带待处理数，详情写明曲目分碟、本地编号与�
   const tabs = within(await screen.findByRole("navigation", { name: "外部匹配" }));
   expect(await tabs.findByRole("link", { name: "未匹配，1 张", current: "page" })).toBeTruthy();
   const list = within(await screen.findByRole("region", { name: "未匹配的专辑" }));
-  expect(await list.findByRole("link", { name: "海边的练习曲，雾港，2 碟 12 + 13 首，按目录号查过，没走到声纹", current: "page" })).toBeTruthy();
+  expect(await list.findByRole("link", { name: "海边的练习曲，雾港，2 碟 12 + 13 首，已按目录号查询，未使用声纹", current: "page" })).toBeTruthy();
   const detail = within(await screen.findByRole("article", { name: "海边的练习曲" }));
   expect(detail.getByText("2 碟 12 + 13 首")).toBeTruthy();
   expect(detail.getByText("WH-0042")).toBeTruthy();
   expect(detail.getByText("MusicBrainz 没有找到候选")).toBeTruthy();
-  expect(detail.getByText(/按目录号查过，没走到声纹/)).toBeTruthy();
+  expect(detail.getByText(/已按目录号查询，未使用声纹/)).toBeTruthy();
 });
 
 it("点名：发行组地址不收；发行页地址先预览，确认后写入并带幂等键", async () => {
@@ -84,19 +84,19 @@ it("点名：发行组地址不收；发行页地址先预览，确认后写入�
 
   await user.type(input, `https://musicbrainz.org/release-group/${mbid}`);
   await user.click(detail.getByRole("button", { name: "预览" }));
-  expect(detail.getByText("这里要发行（release）的编号，不是发行组或录音。")).toBeTruthy();
+  expect(detail.getByText("此处需要发行（release）编号，而不是发行组或录音编号。")).toBeTruthy();
   expect(api.requestsTo("POST", endpoint("external-match/preview"))).toHaveLength(0);
 
   await user.clear(input);
   await user.type(input, `https://musicbrainz.org/release/${mbid.toUpperCase()}`);
   await user.click(detail.getByRole("button", { name: "预览" }));
-  const panel = within(await screen.findByRole("region", { name: "对应到这一版" }));
-  expect(panel.getByText(/会改动 1 个字段。/)).toBeTruthy();
+  const panel = within(await screen.findByRole("region", { name: "匹配到此发行" }));
+  expect(panel.getByText(/将更改 1 个字段。/)).toBeTruthy();
   expect(api.requestsTo("POST", endpoint("external-match/preview"))[0]?.body).toEqual({ entity: "release", mbid });
   expect(api.requestsTo("POST", endpoint("external-match"))).toHaveLength(0);
 
-  await user.click(panel.getByRole("button", { name: "确认对应" }));
-  expect(await screen.findByText("已对应到这一版，封面、歌词与信息会在后台补上。")).toBeTruthy();
+  await user.click(panel.getByRole("button", { name: "确认匹配" }));
+  expect(await screen.findByText("已匹配到此发行，封面、歌词和信息将在后台补全。")).toBeTruthy();
   const [apply] = api.requestsTo("POST", endpoint("external-match"));
   expect(apply?.body).toEqual({ entity: "release", mbid });
   expect(apply?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
@@ -112,14 +112,14 @@ it("确认不对应带文件摘要、不带快照；成功提示里撤销后回�
   const user = userEvent.setup();
   renderApp({ path: route });
   const detail = within(await screen.findByRole("article", { name: "海边的练习曲" }));
-  await user.click(detail.getByRole("button", { name: "确认不对应…" }));
-  await user.type(detail.getByRole("textbox", { name: "不对应的理由" }), "外部只有同名的另一张合集");
-  await user.click(within(screen.getByRole("region", { name: "确认不对应" })).getByRole("button", { name: "确认不对应" }));
-  expect(await screen.findByText("已确认不对应，不再列为待处理；本地文件变了才会重新识别。")).toBeTruthy();
+  await user.click(detail.getByRole("button", { name: "确认不匹配…" }));
+  await user.type(detail.getByRole("textbox", { name: "不匹配的原因" }), "外部只有同名的另一张合集");
+  await user.click(within(screen.getByRole("region", { name: "确认不匹配" })).getByRole("button", { name: "确认不匹配" }));
+  expect(await screen.findByText("已确认不匹配，不再列为待处理；本地文件发生变化时才会重新识别。")).toBeTruthy();
   expect(api.requestsTo("POST", endpoint("match-dismissal"))[0]?.body).toEqual({ source: "musicbrainz", file_digest: digest, reason: "外部只有同名的另一张合集" });
   expect(curation.unmatched[0]?.dismissal?.reason).toBe("外部只有同名的另一张合集");
 
   await user.click(screen.getByRole("button", { name: "撤销" }));
-  expect(await screen.findByText("已撤销，这张专辑回到待处理。")).toBeTruthy();
+  expect(await screen.findByText("已撤销，此专辑已恢复为待处理。")).toBeTruthy();
   expect(curation.unmatched[0]?.dismissal).toBeNull();
 });

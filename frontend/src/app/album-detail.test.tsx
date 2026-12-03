@@ -933,12 +933,12 @@ describe("专辑详情：外部识别", () => {
     expect(match.getByLabelText("厂牌：唱片社")).toBeTruthy();
     expect(match.getByLabelText("发行日期 2020-03-01：2020")).toBeTruthy();
     expect(match.getByLabelText(/^地区：/).textContent).toBe("英国");
-    expect(match.getByLabelText(/^按什么认到的：/)).toBeTruthy();
-    const counts = match.getByLabelText(sameCounts ? "和本地的碟数、首数一致：1 碟 1 首" : "本地是 2 碟 3 首：1 碟 1 首");
+    expect(match.getByLabelText(/^匹配依据：/)).toBeTruthy();
+    const counts = match.getByLabelText(sameCounts ? "与本地的碟数、曲目数一致：1 碟 1 首" : "本地为 2 碟 3 首：1 碟 1 首");
     expect(counts.querySelector("svg") !== null).toBe(sameCounts);
     expect(match.getByText(formatDateTime(matched.checked_at ?? ""))).toBeTruthy();
     expect(match.getByRole("button", { name: "重新查询" })).toBeTruthy();
-    expect(match.queryByText(/放宽匹配|按模型线索找到/)).toBeNull();
+    expect(match.queryByText(/放宽匹配|根据模型线索找到/)).toBeNull();
   });
 
   it("放宽规则和模型线索写进对应发行的标签与提示", async () => {
@@ -950,7 +950,7 @@ describe("专辑详情：外部识别", () => {
     renderApp({ path: `/albums/${album.id}` });
     await user.click(await screen.findByText("外部识别"));
     expect(await screen.findByLabelText(/接受的差异：.*：放宽匹配/)).toBeTruthy();
-    expect(screen.getByLabelText(/匹配仍由程序核对：按模型线索找到/)).toBeTruthy();
+    expect(screen.getByLabelText(/匹配仍按规则核对：根据模型线索找到/)).toBeTruthy();
   });
 
   it("按文件编号产生的冲突行包含路线的读屏文字", async () => {
@@ -995,10 +995,10 @@ describe("专辑详情：外部识别", () => {
     if (row === null) throw new Error("缺少冲突来源行");
     expect(within(row).getByText("MusicBrainz")).toBeTruthy();
     for (const candidate of item.candidates) {
-      expect(within(row).getByRole("button", { name: `选这一版：${candidate.title}` })).toBeTruthy();
+      expect(within(row).getByRole("button", { name: `选择此候选：${candidate.title}` })).toBeTruthy();
     }
     await user.click(within(row).getByRole("button", { name: "重新查询" }));
-    expect(await within(row).findByRole("button", { name: "已排上重查" })).toHaveProperty("disabled", true);
+    expect(await within(row).findByRole("button", { name: "已加入重新查询队列" })).toHaveProperty("disabled", true);
     expect(api.requestsTo("POST", recheck)).toHaveLength(1);
   });
 
@@ -1102,7 +1102,7 @@ describe("专辑详情：外部识别", () => {
     for (const row of [revoked, matched, conflict]) expect(row.queryByRole("button")).toBeNull();
 
     await user.click(musicbrainz.getByRole("button", { name: "重新查询" }));
-    expect(await musicbrainz.findByRole("button", { name: "已排上重查" })).toHaveProperty("disabled", true);
+    expect(await musicbrainz.findByRole("button", { name: "已加入重新查询队列" })).toHaveProperty("disabled", true);
     const requests = api.requestsTo("POST", recheck);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toBeUndefined();

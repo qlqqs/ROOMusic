@@ -55,8 +55,8 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
       const dialog = await openFullScanConfirmation(user);
       expect(dialog.getByRole("heading", { name: "全部重新扫描？" })).toBeTruthy();
       expect(dialog.getAllByRole("paragraph").map((paragraph) => paragraph.textContent)).toEqual([
-        "用程序重新扫描整个曲库，打开自动整理的情况下，只有内容有变动的专辑会进入模型环节。",
-        "单独让模型重做，用「全部重新修正」「全部重新判断」。",
+        "重新扫描整个曲库。启用自动整理时，只有内容发生变化的专辑会进入模型处理。",
+        "如需让模型单独重做，请使用“全部重新修正”或“全部重新判断”。",
       ]);
       expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(0);
       await user.click(dialog.getByRole("button", { name: "取消" }));
@@ -85,15 +85,15 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
     const existing = seedScan(library, { mode: mode === "full" ? "incremental" : "full" }, true);
     await requestScan(mode, userEvent.setup());
 
-    expect(await screen.findByText(/已经有扫描在运行。/)).toBeTruthy();
+    expect(await screen.findByText(/已有扫描正在运行。/)).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/library");
-    expect(screen.getByRole("link", { name: "查看这个扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${existing.id}`);
+    expect(screen.getByRole("link", { name: "查看此扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${existing.id}`);
     expect(library.scans.size).toBe(1);
     const requests = api.requestsTo("POST", "/api/v1/scans");
     expect(requests).toHaveLength(1);
     expectScanRequest(requests[0], body);
 
-    await userEvent.click(screen.getByRole("link", { name: "查看这个扫描" }));
+    await userEvent.click(screen.getByRole("link", { name: "查看此扫描" }));
     expect(await screen.findByRole("heading", { level: 1, name: "扫描详情" })).toBeTruthy();
     const status = await screen.findByRole("region", { name: "状态" });
     expect(within(status).queryByText("全部重新读取") !== null).toBe(existing.mode === "full");
@@ -156,5 +156,5 @@ it("扫描报告显示等待写完的文件数", async () => {
   renderApp({ path: `/settings/library/scans/${scan.id}` });
 
   const region = await screen.findByRole("region", { name: "扫描报告" });
-  expect(await within(region).findByText(/等待写完 3 个文件/)).toBeTruthy();
+  expect(await within(region).findByText(/等待 3 个文件写入完成/)).toBeTruthy();
 });

@@ -82,9 +82,9 @@ for (const width of feedbackWidths) {
     const scan = seedScanFeedback(mock);
     setScanFeedback(mock, scan, "counting-admin");
     await page.goto(`/settings/library/scans/${scan.id}`);
-    await expect(progress(page)).toHaveAttribute("aria-valuetext", /正在数文件.*目录/);
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /正在统计文件.*目录/);
     await expect(page.getByText(`当前目录：${longRootName}`, { exact: false })).toBeVisible();
-    await verifyLayout(page, `${width} 数文件`);
+    await verifyLayout(page, `${width} 统计文件`);
     await capture(page, info, "counting");
 
     setScanFeedback(mock, scan, "reading_tags-admin");
@@ -97,8 +97,8 @@ for (const width of feedbackWidths) {
     setScanFeedback(mock, scan, "terminal-failed");
     await page.reload();
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "49");
-    await expect(progress(page)).toHaveAttribute("aria-valuetext", /停在.*读取标签/);
-    await expect(report(page)).toContainText("这次的报告没能生成，扫描结果已经保存。");
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /停止于.*读取标签/);
+    await expect(report(page)).toContainText("无法生成本次报告，扫描结果已保存。");
     await verifyLayout(page, `${width} 失败冻结`);
     await capture(page, info, "failed");
 
@@ -107,7 +107,7 @@ for (const width of feedbackWidths) {
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "100");
     await expect(report(page).getByRole("link", { name: longAlbumTitle, exact: true })).toBeVisible();
     await expect(report(page)).toContainText("至少 100 条");
-    await expect(report(page)).toContainText("现在看不到了");
+    await expect(report(page)).toContainText("已不可见");
     await verifyLayout(page, `${width} 扫描报告`);
     await capture(page, info, "report");
 
@@ -189,7 +189,7 @@ for (const state of ["failed", "canceled", "incomplete"] as const) {
     const percent = String(Math.floor((snapshot.progress?.percent_bp ?? -1) / 100));
     await expect(progress(page)).toHaveAttribute("aria-valuenow", percent);
     await expect(progress(page)).not.toHaveAttribute("aria-valuenow", "100");
-    await expect(progress(page)).toHaveAttribute("aria-valuetext", /停在/);
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /停止于/);
     const reads = mock.callsTo("GET", `/api/v1/scans/${scan.id}`).length;
     await page.clock.fastForward(30_000);
     await expect(progress(page)).toHaveAttribute("aria-valuenow", percent);

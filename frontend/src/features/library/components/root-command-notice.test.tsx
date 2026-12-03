@@ -16,9 +16,9 @@ describe("目录停用与恢复的播放说明", () => {
     );
     const notice = await screen.findByRole("status");
     if (kind === "disable") {
-      expect(notice.textContent).toContain("里面的曲目暂时不能播放");
-      expect(notice.textContent).toContain("恢复后就能再播");
-    } else expect(notice.textContent).toContain("里面的曲目可以播放了");
+      expect(notice.textContent).toContain("其中的曲目暂时无法播放");
+      expect(notice.textContent).toContain("恢复后即可播放");
+    } else expect(notice.textContent).toContain("其中的曲目现在可以播放");
     expect(notice.textContent).not.toContain("safe-test-root");
   });
 
@@ -32,7 +32,7 @@ describe("目录停用与恢复的播放说明", () => {
         <ToastViewport />
       </ToastProvider>,
     );
-    expect(screen.getByRole("region", { name: "对话框" }).textContent).toContain("里面的曲目可以播放了");
+    expect(screen.getByRole("region", { name: "对话框" }).textContent).toContain("其中的曲目现在可以播放");
     expect(screen.queryByRole("region", { name: "提示" })).toBeNull();
   });
 });

@@ -37,11 +37,11 @@ it("只在有冲突标签的列表里交给管家，草稿带上冲突类别", a
   const user = userEvent.setup();
   renderApp({ path: "/matches?category=structure" });
   const list = within(await queue());
-  await list.findByRole("link", { name: "曲目结构对不上，1 张", current: "page" });
+  await list.findByRole("link", { name: "曲目结构不一致，1 张", current: "page" });
   const button = await list.findByRole("button", { name: "交给管家" });
   await user.click(button);
   const panel = await screen.findByRole("complementary", { name: "管家" });
-  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理外部匹配页有冲突的专辑（类别：曲目结构对不上）");
+  expect(within(panel).getByRole("textbox", { name: "问问管家" })).toHaveProperty("value", "处理外部匹配页有冲突的专辑（类别：曲目结构不一致）");
 
   for (const name of [/^放宽匹配/, /^模型修正/]) {
     const navigation = await tabs();
@@ -76,11 +76,11 @@ it("空列表说明没有冲突，URL 当前类别即使数目为零也保留", 
   const { history } = renderApp({ path: "/matches?category=text" });
   const list = within(await queue());
   const categories = within(list.getByRole("navigation", { name: "冲突类别" }));
-  expect(await list.findByText("这一类没有有冲突的专辑。")).toBeTruthy();
-  expect(categories.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["全部，0 张", "标题或艺人对不上，0 张"]);
-  expect(categories.getByRole("link", { name: "标题或艺人对不上，0 张", current: "page" })).toBeTruthy();
+  expect(await list.findByText("没有符合条件的专辑。")).toBeTruthy();
+  expect(categories.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual(["全部，0 张", "标题或艺人不一致，0 张"]);
+  expect(categories.getByRole("link", { name: "标题或艺人不一致，0 张", current: "page" })).toBeTruthy();
   await user.click(categories.getByRole("link", { name: "全部，0 张" }));
-  expect(await list.findByText("没有分不出版本的专辑。")).toBeTruthy();
+  expect(await list.findByText("没有无法确定发行的专辑。")).toBeTruthy();
   expect(history.location.href).toBe("/matches");
 });
 
@@ -90,7 +90,7 @@ it("过滤和 J/K 写入地址，详情显示本地资料并按标题与艺人�
   const { history } = renderApp({ path: "/matches" });
   const list = within(await queue());
   const categories = within(list.getByRole("navigation", { name: "冲突类别" }));
-  const structure = await categories.findByRole("link", { name: "曲目结构对不上，1 张" });
+  const structure = await categories.findByRole("link", { name: "曲目结构不一致，1 张" });
   expect(structure.querySelector("svg")).toBeTruthy();
   expect(categories.queryByRole("link", { name: /^条码、ISRC/ })).toBeNull();
   await user.click(structure);
@@ -102,9 +102,9 @@ it("过滤和 J/K 写入地址，详情显示本地资料并按标题与艺人�
   const detail = within(await screen.findByRole("article", { name: conflictAlbumTitle }));
   expect(history.location.href).toBe(route(first.release_id));
   for (const fact of [conflictDirectory, "1998", "CD", "单碟首版"]) expect(await detail.findByText(fact)).toBeTruthy();
-  expect(detail.getByRole("link", { name: "打开这张专辑" }).getAttribute("href")).toBe(`/albums/${first.group_id}?release=${first.release_id}`);
-  expect(detail.getByRole("button", { name: "收起《潮线以北》的 2 个版本", expanded: true })).toBeTruthy();
-  const otherGroup = detail.getByRole("button", { name: "展开《潮线以南》的 2 个版本", expanded: false });
+  expect(detail.getByRole("link", { name: "打开此专辑" }).getAttribute("href")).toBe(`/albums/${first.group_id}?release=${first.release_id}`);
+  expect(detail.getByRole("button", { name: "收起《潮线以北》的 2 个发行", expanded: true })).toBeTruthy();
+  const otherGroup = detail.getByRole("button", { name: "展开《潮线以南》的 2 个发行", expanded: false });
   const rows = detail.getAllByRole("row");
   expect(rows[1]?.textContent).toContain("潮线以北");
   expect(rows[1]?.textContent).not.toContain("盐风");
@@ -122,7 +122,7 @@ it("过滤和 J/K 写入地址，详情显示本地资料并按标题与艺人�
   pick.focus();
   await waitFor(() => expect(card.querySelector("[data-hot]")).toBeTruthy());
   await user.click(otherGroup);
-  expect(detail.getByRole("button", { name: "收起《潮线以南》的 2 个版本", expanded: true })).toBeTruthy();
+  expect(detail.getByRole("button", { name: "收起《潮线以南》的 2 个发行", expanded: true })).toBeTruthy();
   expect(detail.getByText("RM-2001")).toBeTruthy();
 
   await user.keyboard("j");
@@ -145,18 +145,18 @@ it("选择成功时等待服务器写入，原位置标为已处理，保留详�
   const { history } = renderApp({ path: route(first.release_id) });
   await user.click(await screen.findByRole("button", { name: candidateGood }));
   try {
-    expect(await screen.findByText("正在写入…")).toBeTruthy();
+    expect(await screen.findByText("正在保存…")).toBeTruthy();
     expect(screen.getByRole("button", { name: candidateMismatch })).toHaveProperty("disabled", true);
   } finally {
     pending.resolve();
   }
-  expect(await screen.findByText(/已选这一版，封面/)).toBeTruthy();
+  expect(await screen.findByText(/已选择此候选，封面/)).toBeTruthy();
   const list = within(await queue());
   const selected = await list.findByRole("link", { name: /^潮线以北，纸屿，已处理$/, current: "page" });
   expect(list.getAllByRole("listitem")[0]?.contains(selected)).toBe(true);
   expect(await (await tabs()).findByRole("link", { name: "有冲突，1 张" })).toBeTruthy();
   expect(await screen.findByRole("link", { name: "外部匹配", description: "1 张有冲突的专辑" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "在操作记录里查看" }).getAttribute("href")).toBe(`/settings/operations?release=${first.release_id}`);
+  expect(screen.getByRole("link", { name: "在操作记录中查看" }).getAttribute("href")).toBe(`/settings/operations?release=${first.release_id}`);
   expect(screen.queryByRole("button", { name: candidateMismatch })).toBeNull();
   await user.click(screen.getByRole("button", { name: "其余 4 个候选已收起" }));
   expect(screen.getByRole("button", { name: candidateMismatch })).toHaveProperty("disabled", true);
@@ -178,18 +178,18 @@ it("选择返回 item_stale 后保留候选，可用同一个幂等键重试", a
   renderApp({ path: route(first.release_id) });
   const pick = await screen.findByRole("button", { name: candidateMismatch });
   await user.click(pick);
-  const error = await screen.findByText("候选已经变了，页面刷新后请再看一下。");
+  const error = await screen.findByText("候选已更改，请刷新页面后重新确认。");
   expect(error.closest('[role="alert"]')).toBeTruthy();
   expect(curation.conflicts).toHaveLength(2);
   expect(pick).toHaveProperty("disabled", false);
-  expect(screen.queryByText(/已选这一版，封面/)).toBeNull();
+  expect(screen.queryByText(/已选择此候选，封面/)).toBeNull();
 
   api.on("POST", path, ({ body }) => {
     const result = respondToMatchSelection(curation, first.release_id, body);
     return jsonResponse(result.status, result.body);
   });
   await user.click(pick);
-  expect(await screen.findByText(/已选这一版，封面/)).toBeTruthy();
+  expect(await screen.findByText(/已选择此候选，封面/)).toBeTruthy();
   const requests = api.requestsTo("POST", path);
   expect(requests.map(({ body }) => body)).toEqual(Array.from({ length: 2 }, () => ({ source: first.source, snapshot_id: first.snapshot_id, external_id: mismatch.external_id })));
   const key = requests[0]?.headers.get("Idempotency-Key");
@@ -214,8 +214,8 @@ it("当前页没有所选发行时从 match-results 读取候选，重新查询�
   } finally {
     pending.resolve(new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
   }
-  expect(await screen.findByText("已排上重新查询，结果由后台写回。")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "已排上重新查询" })).toHaveProperty("disabled", true);
+  expect(await screen.findByText("已加入重新查询队列，结果将由后台写入。")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "已加入重新查询队列" })).toHaveProperty("disabled", true);
 });
 
 it("列出真实单曲样本的录音候选并提交指定录音", async () => {
@@ -227,9 +227,9 @@ it("列出真实单曲样本的录音候选并提交指定录音", async () => {
   expect([first.entity, second.entity]).toEqual(["recording", "recording"]);
 
   renderApp({ path: route(item.release_id) });
-  expect(await screen.findByRole("button", { name: new RegExp(`^选这一版：${first.title} `) })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: new RegExp(`^选这一版：${second.title} `) }));
-  expect(await screen.findByText(/已选这一版，封面/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: new RegExp(`^选择此候选：${first.title} `) })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(`^选择此候选：${second.title} `) }));
+  expect(await screen.findByText(/已选择此候选，封面/)).toBeTruthy();
   expect(api.requestsTo("POST", endpoint(item.release_id, "match-selection")).map(({ body }) => body)).toEqual([
     { source: item.source, snapshot_id: item.snapshot_id, external_id: second.external_id },
   ]);
@@ -263,9 +263,9 @@ it("整批撤销放宽匹配中断时保留分段进度，续撤沿用游标与�
   } finally {
     pending.resolve();
   }
-  expect(await dialog.findByText("已撤销 1 张，还没有做完")).toBeTruthy();
+  expect(await dialog.findByText("已撤销 1 张，尚未完成")).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "继续撤销" }));
-  expect(await screen.findByText("至少撤销了 2 张。")).toBeTruthy();
+  expect(await screen.findByText("至少撤销 2 张。")).toBeTruthy();
   const requests = api.requestsTo("POST", path);
   expect(requests).toHaveLength(3);
   expect(requests[0]?.body).toEqual({ scope: "all" });
@@ -320,16 +320,16 @@ it("哪一版都对不上时确认不对应：理由必填，移到已忽略，�
   const { api, curation, first } = setup();
   const user = userEvent.setup();
   renderApp({ path: route(first.release_id) });
-  await user.click(await screen.findByRole("button", { name: "确认不对应…" }));
-  const form = await screen.findByRole("region", { name: "确认不对应" });
+  await user.click(await screen.findByRole("button", { name: "确认不匹配…" }));
+  const form = await screen.findByRole("region", { name: "确认不匹配" });
   // 候选在填写理由时不能再选。
   expect(screen.getByRole("button", { name: candidateGood })).toHaveProperty("disabled", true);
-  await user.click(within(form).getByRole("button", { name: "确认不对应" }));
-  expect(await within(form).findByText("写一下为什么对不上。")).toBeTruthy();
+  await user.click(within(form).getByRole("button", { name: "确认不匹配" }));
+  expect(await within(form).findByText("请填写不匹配的原因。")).toBeTruthy();
   expect(api.requestsTo("POST", endpoint(first.release_id, "match-dismissal"))).toHaveLength(0);
-  await user.type(within(form).getByRole("textbox", { name: /不对应的理由/ }), "本地是自制合集");
-  await user.click(within(form).getByRole("button", { name: "确认不对应" }));
-  expect(await screen.findByText(/已确认不对应，不再列为待处理/)).toBeTruthy();
+  await user.type(within(form).getByRole("textbox", { name: /不匹配的原因/ }), "本地是自制合集");
+  await user.click(within(form).getByRole("button", { name: "确认不匹配" }));
+  expect(await screen.findByText(/已确认不匹配，不再列为待处理/)).toBeTruthy();
   const [request] = api.requestsTo("POST", endpoint(first.release_id, "match-dismissal"));
   expect(request?.body).toEqual({ source: first.source, snapshot_id: first.snapshot_id, reason: "本地是自制合集" });
   expect(request?.headers.get("Idempotency-Key")).toBeTruthy();
@@ -338,7 +338,7 @@ it("哪一版都对不上时确认不对应：理由必填，移到已忽略，�
   const list = within(await queue());
   await user.click(await list.findByRole("link", { name: "已忽略，1 张" }));
   const dismissedList = within(await queue());
-  await user.click(await dismissedList.findByRole("link", { name: /^潮线以北，纸屿，已确认不对应$/ }));
+  await user.click(await dismissedList.findByRole("link", { name: /^潮线以北，纸屿，已确认不匹配$/ }));
   expect(await screen.findByText(/本地是自制合集/)).toBeTruthy();
   const revertPath = /^\/api\/v1\/operations\/[^/]+\/revert$/;
   api.on("POST", revertPath, ({ path }) => {
@@ -349,7 +349,7 @@ it("哪一版都对不上时确认不对应：理由必填，移到已忽略，�
   const inline = screen.getAllByRole("button", { name: "撤销" }).find((button) => button.closest('[aria-label="提示"]') === null);
   if (inline === undefined) throw new Error("详情里应有撤销");
   await user.click(inline);
-  expect(await screen.findByText("已撤销，这张专辑回到待处理。")).toBeTruthy();
+  expect(await screen.findByText("已撤销，此专辑已恢复为待处理。")).toBeTruthy();
   // 撤销的是确认不对应那次操作（假接口给的操作编号）。
   expect(api.requestsTo("POST", revertPath)[0]?.path).toBe("/api/v1/operations/30000000-0000-4000-8000-0000000000d1/revert");
   expect(curation.conflicts.find((item) => item.release_id === first.release_id)?.dismissal).toBeNull();

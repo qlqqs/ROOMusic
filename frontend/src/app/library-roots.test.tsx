@@ -200,12 +200,12 @@ describe("浏览文件夹", () => {
     await userEvent.click(within(await openAddDialog()).getByRole("combobox", { name: "目录路径" }));
     const browser = await screen.findByRole("dialog", { name: "选择文件夹" });
     await userEvent.click(await within(browser).findByRole("button", { name: /^music$/ }));
-    expect(await within(browser).findByText("打不开这个文件夹。")).toBeTruthy();
+    expect(await within(browser).findByText("无法打开此文件夹。")).toBeTruthy();
     await userEvent.click(within(browser).getByRole("button", { name: "回到开头" }));
 
     expect(await within(browser).findByRole("button", { name: /^music$/ })).toBeTruthy();
     expect(within(browser).getByText("/")).toBeTruthy();
-    expect(within(browser).queryByText("打不开这个文件夹。")).toBeNull();
+    expect(within(browser).queryByText("无法打开此文件夹。")).toBeNull();
     expect(within(browser).queryByRole("button", { name: "回到开头" })).toBeNull();
     expect(api.requestsTo("POST", rootsPath)).toHaveLength(0);
   });
@@ -232,13 +232,13 @@ describe("新增目录", () => {
     await addRoot("/elsewhere/album");
 
     const input = within(addDialog()).getByLabelText("目录路径") as HTMLInputElement;
-    expect(await screen.findByText("这个路径不在允许的音乐目录里，或者不是绝对路径。")).toBeTruthy();
+    expect(await screen.findByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeTruthy();
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.value).toBe("/elsewhere/album");
     expect(screen.queryByRole("alert")).toBeNull();
 
     await userEvent.type(input, "x");
-    expect(screen.queryByText("这个路径不在允许的音乐目录里，或者不是绝对路径。")).toBeNull();
+    expect(screen.queryByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeNull();
   });
 
   it("没有填写路径：不发请求，提示填写", async () => {
@@ -251,14 +251,14 @@ describe("新增目录", () => {
   it("路径已登记且停用：说明已登记但没有自动恢复，列表不变", async () => {
     await openLibrary();
     await addRoot("/music/classical-b");
-    expect(await screen.findByText(/已经添加过，现在是停用的/)).toBeTruthy();
+    expect(await screen.findByText(/已添加，目前处于停用状态/)).toBeTruthy();
     expect(within(rowOf("classical-b")).getByText("已停用")).toBeTruthy();
   });
 
   it("路径已登记且启用：提示已经添加过", async () => {
     await openLibrary();
     await addRoot("/music/classical-a");
-    expect(await screen.findByText(/已经添加过了。/)).toBeTruthy();
+    expect(await screen.findByText(/目录“[^”]+”已添加。/)).toBeTruthy();
   });
 
   it("响应丢失（服务端已执行）：提示结果未确认，列表已显示新目录，重试沿用同一个幂等键且不重复创建", async () => {
@@ -267,14 +267,14 @@ describe("新增目录", () => {
 
     // 结果不确定的提示留在对话框里，输入保留。
     const alert = await within(addDialog()).findByRole("alert");
-    expect(within(alert).getByText("结果未确认")).toBeTruthy();
+    expect(within(alert).getByText("无法确认结果")).toBeTruthy();
     expect(within(alert).getByText(/不确定操作有没有完成/)).toBeTruthy();
     await waitFor(() => expect(hasRoot("lost-response")).toBe(true));
     expect((within(addDialog()).getByLabelText("目录路径") as HTMLInputElement).value).toBe("/music/lost-response");
 
     const operationsBefore = library.operations.length;
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    expect(await screen.findByText(/已经添加过了。/)).toBeTruthy();
+    expect(await screen.findByText(/目录“[^”]+”已添加。/)).toBeTruthy();
 
     const [first, second] = api.requestsTo("POST", rootsPath);
     expect(second?.headers.get("Idempotency-Key")).toBe(first?.headers.get("Idempotency-Key"));
@@ -294,7 +294,7 @@ describe("新增目录", () => {
     await userEvent.type(input, "/music/other");
 
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    await screen.findByText(/已经添加过了。/);
+    await screen.findByText(/目录“[^”]+”已添加。/);
     expect(api.requestsTo("POST", rootsPath).at(-1)?.body).toEqual({ path: "/music/first-try" });
     expect(input.value).toBe("/music/other");
   });
@@ -320,7 +320,7 @@ describe("停用目录", () => {
   it("停用前要确认：对话框说明影响范围，初始焦点在取消上；取消不发请求", async () => {
     const { api } = await openLibrary();
     const dialog = await openDisableDialog();
-    expect(within(dialog).getByText("停用后，扫描会跳过这个目录，里面的曲目也不能播放。恢复后就能再播。")).toBeTruthy();
+    expect(within(dialog).getByText("停用后，扫描将跳过此目录，其中的曲目也无法播放。恢复后即可再次播放。")).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
 
     await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
@@ -370,8 +370,8 @@ describe("停用目录", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "停用目录" }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(/目录刚有变化，列表已刷新/)).toBeTruthy();
-    expect(within(alert).getByText("操作没有完成")).toBeTruthy();
+    expect(within(alert).getByText(/目录已发生变化，列表已刷新/)).toBeTruthy();
+    expect(within(alert).getByText("无法完成操作")).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.requestsTo("GET", rootsPath).length).toBeGreaterThan(listsBefore);
@@ -398,7 +398,7 @@ describe("停用目录", () => {
     api.on("PATCH", `${rootsPath}/${classicalA}`, () => sampleResponse("errors/idempotency-conflict"));
     await userEvent.click(within(await openDisableDialog()).getByRole("button", { name: "停用目录" }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("操作冲突了，请再试一次。")).toBeTruthy();
+    expect(within(alert).getByText("操作冲突，请重试。")).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
   });
 
@@ -407,7 +407,7 @@ describe("停用目录", () => {
     const dialog = await openDisableDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "停用目录" }));
 
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     expect(within(dialog).getByText(/不确定操作有没有完成/)).toBeTruthy();
     expect(await within(rowOf("classical-a")).findByText("已停用")).toBeTruthy();
     const operationsBefore = library.operations.length;
@@ -426,7 +426,7 @@ describe("停用目录", () => {
     const { api, library } = await openLibrary({ library: { loseRequests: 1 } });
     const dialog = await openDisableDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "停用目录" }));
-    expect(await within(dialog).findByText("结果未确认")).toBeTruthy();
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
     expect(within(rowOf("classical-a")).queryByText("已停用")).toBeNull();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "重试停用" }));
@@ -440,7 +440,7 @@ describe("停用目录", () => {
     await openLibrary({ library: { loseResponses: 1 } });
     const dialog = await openDisableDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "停用目录" }));
-    await within(dialog).findByText("结果未确认");
+    await within(dialog).findByText("无法确认结果");
 
     await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -475,7 +475,7 @@ describe("恢复目录", () => {
     if (second === undefined) throw new Error("没有种子目录");
     library.roots[1] = { ...second, revision: 9 };
     await chooseRootAction("classical-b", "恢复目录");
-    expect(await screen.findByText(/目录刚有变化，列表已刷新/)).toBeTruthy();
+    expect(await screen.findByText(/目录已发生变化，列表已刷新/)).toBeTruthy();
     expect(within(rowOf("classical-b")).getByText("已停用")).toBeTruthy();
   });
 
@@ -560,19 +560,19 @@ describe("修改目录路径", () => {
     const dialog = await selectNewLocation();
     await userEvent.click(within(dialog).getByRole("button", { name: "确定" }));
 
-    expect(await screen.findByText(/已经有扫描在运行。/)).toBeTruthy();
+    expect(await screen.findByText(/已有扫描正在运行。/)).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/library");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(hasRoot("album")).toBe(true);
-    expect(screen.getByRole("link", { name: "查看这个扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
+    expect(screen.getByRole("link", { name: "查看此扫描" }).getAttribute("href")).toBe(`/settings/library/scans/${library.activeScanId}`);
     expect(api.requestsTo("POST", "/api/v1/scans")).toHaveLength(1);
     expect(library.scans.size).toBe(1);
   });
 
   it.each([
-    ["scan_running", "正在扫描，稍后再试。"],
-    ["path_already_registered", "这个文件夹已经添加过了。"],
-    ["revision_conflict", "目录刚被改过，请再试一次。"],
+    ["scan_running", "正在扫描，请稍后重试。"],
+    ["path_already_registered", "此文件夹已添加。"],
+    ["revision_conflict", "目录已被修改，请重试。"],
   ])("%s 显示对应文案，保留所选路径且不发起扫描", async (code, message) => {
     const { api } = await openLibrary();
     api.on("POST", relocatePath, () => jsonResponse(409, {
@@ -607,7 +607,7 @@ describe("目录操作记录", () => {
 
     // 样本：最新一条是 classical-b 的失败停用，带错误码 operation_failed，没有 revision。
     const latest = within(rows[0] as HTMLElement).getAllByRole("cell");
-    expect(latest.map((cell) => cell.textContent?.replace(/\s+/g, ""))).toEqual([expect.any(String), "classical-b", "停用", "失败操作没有完成，目录保持原样。"]);
+    expect(latest.map((cell) => cell.textContent?.replace(/\s+/g, ""))).toEqual([expect.any(String), "classical-b", "停用", "失败操作未完成，目录保持不变。"]);
     // 样本：最早一条的目录 ID 不在当前列表里。
     const earliest = within(rows[5] as HTMLElement).getAllByRole("cell");
     expect(earliest[1]?.textContent).toBe("—");
@@ -630,7 +630,7 @@ describe("目录操作记录", () => {
     await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
     const rows = within(table).getAllByRole("row").slice(1);
-    for (const row of rows) expect(within(row).getAllByRole("cell")[3]?.textContent?.replace(/\s+/g, "")).toBe("失败操作没有完成。");
+    for (const row of rows) expect(within(row).getAllByRole("cell")[3]?.textContent?.replace(/\s+/g, "")).toBe("失败操作未完成。");
     expect(within(table).queryByText(/some_new_code/)).toBeNull();
   });
 

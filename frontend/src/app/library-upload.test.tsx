@@ -131,14 +131,14 @@ afterEach(async () => {
 describe("曲库的上传标签页", () => {
   it("没有启用中的目录时提示先添加，链接到目录与扫描", async () => {
     setup({ targets: [] });
-    const notice = await screen.findByText("还没有可以上传到的音乐目录");
-    expect(within(notice.closest("[role=status]") as HTMLElement).getByRole("link", { name: "到目录与扫描添加" }).getAttribute("href")).toBe("/settings/library");
+    const notice = await screen.findByText("还没有可上传的音乐目录");
+    expect(within(notice.closest("[role=status]") as HTMLElement).getByRole("link", { name: "前往“目录与扫描”添加" }).getAttribute("href")).toBe("/settings/library");
     expect(screen.queryByRole("button", { name: "选择文件夹" })).toBeNull();
   });
 
   it("目录都只读时说明怎么开写入权限，不显示拖放区", async () => {
     setup({ targets: [readOnly] });
-    expect(await screen.findByText("音乐目录都是只读的")).toBeTruthy();
+    expect(await screen.findByText("所有音乐目录均为只读")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "选择文件夹" })).toBeNull();
   });
 
@@ -155,7 +155,7 @@ describe("曲库的上传标签页", () => {
     const list = within(screen.getByRole("list", { name: "上传清单" }));
     expect(list.getByText("Kind of Blue")).toBeTruthy();
     expect(list.getByText("零散文件")).toBeTruthy();
-    expect(screen.getByText("略过 1 个不支持的文件")).toBeTruthy();
+    expect(screen.getByText("已跳过 1 个不支持的文件")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: /^上传 3 首/ }));
 
@@ -181,11 +181,11 @@ describe("曲库的上传标签页", () => {
     await chooseFolder(user, [inFolder("Album/01.flac"), inFolder("Album/02.flac"), inFolder("Album/03.flac")]);
     await user.click(await screen.findByRole("button", { name: /^上传 3 首/ }));
 
-    expect(await screen.findByText("1 个文件已有同名文件，没有上传")).toBeTruthy();
+    expect(await screen.findByText("1 个文件因已有同名文件而未上传")).toBeTruthy();
     expect(screen.getByText("Album/01.flac")).toBeTruthy();
     expect(await screen.findByText("已上传 1 个文件夹 · 1 首，正在扫描")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "关闭" }));
-    expect(screen.queryByText("1 个文件已有同名文件，没有上传")).toBeNull();
+    expect(screen.queryByText("1 个文件因已有同名文件而未上传")).toBeNull();
   });
 
   it("文件失败后所在行显示重试，重试成功后结束", async () => {
