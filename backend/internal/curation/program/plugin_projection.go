@@ -68,7 +68,15 @@ func (w *Worker) refreshPluginRelease(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err = projectPluginReleases(ctx, tx, entries, p); err != nil {
+	// 新对应改变了媒体队列的输入，由发行投影一并重算。
+	e := entries[id]
+	if len(e.PluginAlbums) > 0 || slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return len(t.PluginLyrics) > 0 }) {
+		if err := tx.Rollback(); err != nil {
+			return err
+		}
+		return w.refreshReleaseQueue(ctx, id)
+	}
+	if err := projectPluginReleases(ctx, tx, entries, p); err != nil {
 		return err
 	}
 	return tx.Commit()

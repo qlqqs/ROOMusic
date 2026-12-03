@@ -17,7 +17,7 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 		}
 		fields := make([]any, 0, len(issues.Fields))
 		for _, field := range issues.Fields {
-			if field.Field == "lyrics" {
+			if field.Field == "lyrics" && field.Kind != governance.IssueCategoryPluginUnverified {
 				fields = append(fields, "[redacted]")
 				continue
 			}

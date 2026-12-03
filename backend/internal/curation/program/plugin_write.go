@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -108,7 +107,7 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			if status == "matched" {
 				ref.FileDigest = e.FileDigest
-				if err := applyPluginMatch(ctx, tx, writer, fresh[e.ID], a.source, m, ref, batch, key); err != nil {
+				if _, err := applyPluginMatch(ctx, tx, writer, fresh[e.ID], a.source, m, ref, ApplyOptions{Batch: batch, Key: key}); err != nil {
 					return err
 				}
 				a.cursor.Status = "matched"
@@ -132,33 +131,63 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 	return u.writeInBatch(ctx, a.source.ID, persist)
 }
 
-func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e catalog.CurationEvidence, plugin curation.SourceSettings, m MatchResult, ref curation.ReleaseFieldSnapshot, batch, key string) error {
+func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e catalog.CurationEvidence, plugin curation.SourceSettings, m MatchResult, ref curation.ReleaseFieldSnapshot, opt ApplyOptions) (MatchApplied, error) {
+	var out MatchApplied
+	batch, key := opt.Batch, opt.Key
 	links := pluginLinks(e.ID, m)
 	source := curation.Source{Kind: "source", Provider: plugin.ID, WriterLevel: catalog.LevelProgramExternal, Basis: summaryText(plugin.Name + " " + links[0].ExternalID + "，依据结构核对")}
 	request := curation.LinkRequest{ReleaseID: e.ID, Source: source, ExternalSource: plugin.ID, Links: links, Method: "search", Confidence: "strong", RequireAll: true, BatchID: batch, Key: curation.DerivedKey(key, "links")}
-	if r := m.Release; r != nil {
-		request.External = curation.ExternalSummary{Title: summaryText(r.Title), Artist: summaryText(credits(r.Artists)), Label: summaryText(externalLabel(r.Labels, false)), Date: r.Date, Country: r.Country, DiscCount: len(r.Media), TrackCount: r.TotalTracks, LocalDiscCount: len(e.DiscPositions()), LocalTrackCount: len(e.Tracks)}
-	} else {
-		request.External = curation.ExternalSummary{Title: summaryText(m.Recording.Title), Artist: summaryText(credits(m.Recording.Artists))}
+	if opt.ConfirmedBy != "" {
+		source.Basis = summaryText(plugin.Name + " " + links[0].ExternalID + "，管家选定")
+		request.Source = source
+		request.Key, request.ConfirmedBy, request.ConversationID = key, opt.ConfirmedBy, opt.ConversationID
 	}
+	request.External = pluginExternalSummary(e, m)
 	link, err := w.ApplyLinks(ctx, request)
-	if failureCode(err) == "nothing_to_apply" {
+
+	if opt.ConfirmedBy == "" && failureCode(err) == "nothing_to_apply" {
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(operation_id::text,'') FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 AND external_id=$4`, plugin.ID, links[0].ObjectType, links[0].ObjectID, links[0].ExternalID).Scan(&link.OperationID)
 	}
 	if err != nil {
-		return err
+		return out, err
 	}
+	out.OperationID = link.OperationID
+	out.OperationIDs = append(out.OperationIDs, link.OperationID)
 	source.MatchOperationID = link.OperationID
 	if m.Release == nil {
-		return nil
+		return out, nil
 	}
 	source.Snapshot = &ref
 	if fields := pluginReleaseFields(e, m); len(fields) > 0 {
-		_, err := w.Apply(ctx, curation.Request{ReleaseID: e.ID, Source: source, Fields: fields, BatchID: batch, Key: curation.DerivedKey(key, "release_fields")})
+		applied, err := w.Apply(ctx, curation.Request{ConfirmedBy: opt.ConfirmedBy, ConversationID: opt.ConversationID, ReleaseID: e.ID, Source: source, Fields: fields, BatchID: batch, Key: curation.DerivedKey(key, "release_fields")})
+		if err == nil {
+			out.OperationIDs = append(out.OperationIDs, applied.OperationID)
+		}
 		if err != nil && failureCode(err) != "nothing_to_apply" {
-			return err
+			return out, err
 		}
 	}
+	for _, r := range pluginTrackFields(e, m) {
+		r.Source, r.BatchID, r.Key = source, batch, curation.DerivedKey(key, "track_fields/"+r.TrackID)
+		r.ConfirmedBy, r.ConversationID = opt.ConfirmedBy, opt.ConversationID
+		applied, err := w.ApplyTrack(ctx, r)
+		if err == nil {
+			out.OperationIDs = append(out.OperationIDs, applied.OperationID)
+		} else if failureCode(err) != "nothing_to_apply" {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+func pluginExternalSummary(e catalog.CurationEvidence, m MatchResult) curation.ExternalSummary {
+	if r := m.Release; r != nil {
+		return curation.ExternalSummary{Title: summaryText(r.Title), Artist: summaryText(credits(r.Artists)), Label: summaryText(externalLabel(r.Labels, false)), Date: r.Date, Country: r.Country, DiscCount: len(r.Media), TrackCount: r.TotalTracks, LocalDiscCount: len(e.DiscPositions()), LocalTrackCount: len(e.Tracks)}
+	}
+	return curation.ExternalSummary{Title: summaryText(m.Recording.Title), Artist: summaryText(credits(m.Recording.Artists))}
+}
+
+func pluginTrackFields(e catalog.CurationEvidence, m MatchResult) []curation.TrackRequest {
 	remote := map[string]string{}
 	for _, p := range m.Pairs {
 		remote[p.TrackID] = p.RecordingID
@@ -167,6 +196,7 @@ func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e cat
 	for _, t := range e.Tracks {
 		local[t.ID] = t
 	}
+	var requests []curation.TrackRequest
 	for _, r := range planTrackFields(e, m) {
 		t := local[r.TrackID]
 		if t.TitleCorrected || t.TitleAutomatic || !t.TitlePlaceholder && !t.TitleInferred {
@@ -178,12 +208,9 @@ func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e cat
 		if len(r.Fields) == 0 {
 			continue
 		}
-		r.Source, r.BatchID, r.Key = source, batch, curation.DerivedKey(key, "track_fields/"+r.TrackID)
 		r.ArtistCredit, r.ExpectedScan = nil, nil
 		r.RecordingID = remote[r.TrackID]
-		if _, err := w.ApplyTrack(ctx, r); err != nil && failureCode(err) != "nothing_to_apply" {
-			return err
-		}
+		requests = append(requests, r)
 	}
-	return nil
+	return requests
 }

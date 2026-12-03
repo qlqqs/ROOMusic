@@ -96,6 +96,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 
 func TestEndpointEnumRequiredForNamedStringFields(t *testing.T) {
 	exceptions := map[string]struct{}{
+		"api_plugin_candidates.source":     {}, // 可选来源由管理员安装的插件决定。
 		"api_preview_claim.source":         {}, // 待认领的旧发行版本 UUID。
 		"api_preview_release_merge.source": {}, // 要并入目标的发行版本 UUID。
 	}

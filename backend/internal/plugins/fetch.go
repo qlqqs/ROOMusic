@@ -133,7 +133,7 @@ func (p *Source) get(ctx context.Context, ep *endpoint, path string, query map[s
 	return fetchResponse{status, map[string]string{"content-type": typ}, b}, err
 }
 
-func (p *Source) image(ctx context.Context, raw string) ([]byte, error) {
+func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) {
 	p.store.mu.RLock()
 	defer p.store.mu.RUnlock()
 	if !p.current() {

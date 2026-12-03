@@ -1,16 +1,20 @@
 package curation
 
 type ExternalMatchInput struct {
-	ReleaseID string `json:"release_id"`
-	Entity    string `json:"entity"`
-	MBID      string `json:"mbid"`
+	Source     string `json:"source,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
+	ReleaseID  string `json:"release_id"`
+	Entity     string `json:"entity"`
+	MBID       string `json:"mbid,omitempty"`
 }
 
 type ExternalMatchPreview struct {
+	Source      string          `json:"source,omitempty"`
+	ExternalID  string          `json:"external_id,omitempty"`
 	Target      string          `json:"target"`
 	Edition     ExternalSummary `json:"edition"`
 	Level       string          `json:"level"`
-	MatchedMBID string          `json:"matched_mbid"`
+	MatchedMBID string          `json:"matched_mbid,omitempty"`
 	Changes     []MatchChange   `json:"changes"`
 }
 
@@ -18,7 +22,7 @@ type ExternalMatchResult struct {
 	ExternalMatchInput
 	MatchApplied
 	Level       string `json:"level"`
-	MatchedMBID string `json:"matched_mbid"`
+	MatchedMBID string `json:"matched_mbid,omitempty"`
 	Message     string `json:"message"`
 }
 

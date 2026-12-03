@@ -40,8 +40,9 @@ func ArtworkDigest(e catalog.CurationEvidence) string {
 	return digest(struct {
 		ExternalID, ExternalGroupID string
 		Local, External, File       bool
+		Plugins                     []catalog.PluginAlbumMedia `json:",omitempty"`
 		Markers                     []catalog.CurationSuppression
-	}{e.ExternalID, e.ExternalGroupID, e.LocalArtwork, e.ExternalArtwork, e.ArtworkFile, mediaMarkers(e, "release", e.ID, "artwork")})
+	}{e.ExternalID, e.ExternalGroupID, e.LocalArtwork, e.ExternalArtwork, e.ArtworkFile, e.PluginAlbums, mediaMarkers(e, "release", e.ID, "artwork")})
 }
 
 func LyricsDigest(e catalog.CurationEvidence, t catalog.CurationTrack) string {
@@ -54,6 +55,7 @@ func LyricsDigest(e catalog.CurationEvidence, t catalog.CurationTrack) string {
 		Title, Artist, Album               string
 		Duration                           int
 		ArtistPlaceholder, Local, External bool
+		Plugins                            []catalog.PluginLyricsRef `json:",omitempty"`
 		Markers                            []catalog.CurationSuppression
-	}{t.EffectiveTitle, t.EffectiveArtist, album, t.DurationSeconds, lyricsArtistPlaceholder(t), t.LocalLyrics, t.ExternalLyrics, mediaMarkers(e, "track", t.ID, "lyrics")})
+	}{t.EffectiveTitle, t.EffectiveArtist, album, t.DurationSeconds, lyricsArtistPlaceholder(t), t.LocalLyrics, t.ExternalLyrics, t.PluginLyrics, mediaMarkers(e, "track", t.ID, "lyrics")})
 }

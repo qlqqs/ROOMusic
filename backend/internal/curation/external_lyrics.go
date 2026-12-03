@@ -15,6 +15,7 @@ import (
 )
 
 type LyricsRequest struct {
+	UnverifiedPluginVersion *string
 	TrackID                 string
 	Text                    string
 	Source                  Source
@@ -81,8 +82,8 @@ func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (Extern
 		if suppressed {
 			return applied.skip("suppressed")
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO track_external_lyrics(track_id,lyrics,content_hash,source,external_id,operation_id,scan_basis)
-    VALUES($1::uuid,$2,$3,$4,$5,$6::uuid,coalesce(to_jsonb($7::text),'null'::jsonb))`, id, normalized, hash, identity.Source, identity.ExternalID, operationID, local)
+		_, err = tx.ExecContext(ctx, `INSERT INTO track_external_lyrics(track_id,lyrics,content_hash,source,external_id,operation_id,scan_basis,unverified_plugin_version)
+    VALUES($1::uuid,$2,$3,$4,$5,$6::uuid,coalesce(to_jsonb($7::text),'null'::jsonb),$8)`, id, normalized, hash, identity.Source, identity.ExternalID, operationID, local, request.UnverifiedPluginVersion)
 		if err != nil {
 			return operations.Outcome{}, err
 		}

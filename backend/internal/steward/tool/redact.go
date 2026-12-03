@@ -35,11 +35,13 @@ func redactPath(node any, parts []string) {
 			}
 		}
 	case []any:
-		key, expected, condition := strings.Cut(parts[0], "=")
+		selector, except, _ := strings.Cut(parts[0], "&")
+		key, expected, condition := strings.Cut(selector, "=")
+		exceptKey, exceptValue, hasException := strings.Cut(except, "!=")
 		for i, v := range obj {
 			if parts[0] != "*" {
 				row, ok := v.(map[string]any)
-				if !condition || !ok || row[key] != expected {
+				if !condition || !ok || row[key] != expected || hasException && row[exceptKey] == exceptValue {
 					continue
 				}
 			}

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -18,7 +19,17 @@ import (
 type ExternalMatchInput = curation.ExternalMatchInput
 
 func normalizeExternalInput(in *ExternalMatchInput) error {
-	if !uuid.Valid(in.ReleaseID) || !uuid.Valid(in.MBID) || in.Entity != "release" && in.Entity != "recording" {
+	if in.Source == "musicbrainz" {
+		in.Source = ""
+	}
+	if strings.HasPrefix(in.Source, "plugin:") {
+		if !uuid.Valid(in.ReleaseID) || in.Entity != "release" || in.MBID != "" || strings.TrimSpace(in.ExternalID) == "" || strings.ContainsRune(in.ExternalID, 0) || utf8.RuneCountInString(in.ExternalID) > 128 {
+			return operations.Invalid("invalid_input", "插件对应需要发行和插件专辑编号")
+		}
+		in.ReleaseID = strings.ToLower(in.ReleaseID)
+		return nil
+	}
+	if in.ExternalID != "" || in.Source != "" || !uuid.Valid(in.ReleaseID) || !uuid.Valid(in.MBID) || in.Entity != "release" && in.Entity != "recording" {
 		return operations.Invalid("invalid_input", "请输入有效的发行编号、外部类型和 MusicBrainz 编号")
 	}
 	in.ReleaseID, in.MBID = strings.ToLower(in.ReleaseID), strings.ToLower(in.MBID)
@@ -83,6 +94,9 @@ func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInpu
 	}
 	defer tx.Rollback()
 	ctx = curation.WithManualSourceActor(ctx, actor)
+	if in.Source != "" {
+		return m.previewPlugin(ctx, tx, in)
+	}
 	plan, _, err := m.planExternal(ctx, tx, in, openMatchOnly)
 	if err != nil {
 		return ExternalMatchPreview{}, err
@@ -136,6 +150,11 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			return nil
 		}
 		if !errors.Is(err, operations.ErrNotFound) {
+			return err
+		}
+		if in.Source != "" {
+			var err error
+			out, err = m.selectPlugin(ctx, tx, writer, in, actor, key, origin)
 			return err
 		}
 		plan, state, err := m.planExternal(ctx, tx, in, origin.Source == "web")

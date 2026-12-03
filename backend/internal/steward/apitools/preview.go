@@ -360,6 +360,8 @@ func (n previewNames) issueLabel(issue string) string {
 	switch parts[0] {
 	case "uncertain":
 		reason = "拿不准"
+	case "plugin_unverified":
+		reason = "插件资料未核对"
 	case "model_unverified":
 		reason = "模型修正待核实"
 	case "model_rejected":

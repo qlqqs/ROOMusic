@@ -68,6 +68,7 @@ type CoverTarget struct {
 }
 
 type CoverImage struct {
+	PluginVersion string `json:",omitempty"`
 	ID, ReleaseID string
 	Front, Back   bool
 	Types         []string
@@ -149,6 +150,8 @@ type LyricsQuery struct {
 }
 
 type Lyrics struct {
+	Unverified           bool   `json:",omitempty"`
+	PluginVersion        string `json:",omitempty"`
 	ID                   string
 	Title, Artist, Album string
 	DurationSeconds      float64

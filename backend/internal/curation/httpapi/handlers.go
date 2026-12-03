@@ -20,6 +20,7 @@ import (
 )
 
 type Matcher interface {
+	PluginCandidates(context.Context, string, string, string, string, string) (curation.PluginCandidates, error)
 	PreviewConflictExternal(context.Context, curation.ExternalMatchInput, string) (curation.ExternalMatchPreview, error)
 	SelectExternal(context.Context, curation.ExternalMatchInput, string, string, operations.Origin, string) (curation.ExternalMatchResult, error)
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
@@ -84,6 +85,11 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"/corrections/retry", h.admin(h.retryCorrection("")))
 	mux.HandleFunc("POST "+base+"/corrections/redo", h.admin(h.retryCorrection(apicontract.CorrectionRetryAll)))
 	mux.HandleFunc("POST "+base+"/releases/{id}/correction", h.admin(h.retryCorrection("")))
+	mux.HandleFunc("GET "+base+"/releases/{id}/plugin-candidates", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
+		q := r.URL.Query()
+		rows, err := h.matcher.PluginCandidates(r.Context(), r.PathValue("id"), q.Get("source"), q.Get("title"), q.Get("artist"), actor.ID)
+		h.respond(w, r, rows, err)
+	}))
 	mux.HandleFunc("GET "+base+"/relaxed-matches/counts", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		counts, err := h.writer.RelaxedMatchCounts(r.Context())
 		h.respond(w, r, counts, err)

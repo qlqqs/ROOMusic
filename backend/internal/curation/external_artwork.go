@@ -15,6 +15,7 @@ import (
 )
 
 type ArtworkRequest struct {
+	UnverifiedPluginVersion *string
 	ReleaseID               string
 	Data                    []byte
 	Source                  Source
@@ -30,7 +31,11 @@ type ExternalApplied struct {
 var externalProviderPattern = regexp.MustCompile(`^([a-z0-9._-]{1,64}|plugin:[a-z0-9-]{3,40})$`)
 
 func (w *Writer) externalSpec(ctx context.Context, kind, targetField, targetID, hash string, source Source, externalID, batchID, key, requestID string) (operations.Spec, error) {
-	if !validExternalID(externalID) {
+	validID := validExternalID
+	if pluginLinkSource(source.Provider) {
+		validID = validPluginExternalID
+	}
+	if !validID(externalID) {
 		return operations.Spec{}, operations.Invalid("invalid_input", "外部编号无效")
 	}
 	fingerprint := operations.Fingerprint(map[string]any{"type": kind, targetField: targetID, "content_hash": hash, "provider": source.Provider, "external_id": externalID})
@@ -39,6 +44,10 @@ func (w *Writer) externalSpec(ctx context.Context, kind, targetField, targetID, 
 
 func validExternalID(id string) bool {
 	return len(id) > 0 && len(id) <= 128 && utf8.ValidString(id) && !strings.ContainsRune(id, 0)
+}
+
+func validPluginExternalID(id string) bool {
+	return len(id) > 0 && utf8.RuneCountInString(id) <= 128 && utf8.ValidString(id) && !strings.ContainsRune(id, 0)
 }
 
 func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint string, source Source, batchID, key, requestID, confirmedBy, conversation string) (operations.Spec, error) {
@@ -147,11 +156,11 @@ func (w *Writer) ApplyArtwork(ctx context.Context, request ArtworkRequest) (Exte
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO release_external_artworks(release_id,storage_key,content_hash,mime_type,width,height,source,external_id,operation_id)
-   VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9::uuid)
+		_, err = tx.ExecContext(ctx, `INSERT INTO release_external_artworks(release_id,storage_key,content_hash,mime_type,width,height,source,external_id,operation_id,unverified_plugin_version)
+   VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10)
    ON CONFLICT(release_id) DO UPDATE SET storage_key=EXCLUDED.storage_key,content_hash=EXCLUDED.content_hash,
    mime_type=EXCLUDED.mime_type,width=EXCLUDED.width,height=EXCLUDED.height,source=EXCLUDED.source,
-   external_id=EXCLUDED.external_id,operation_id=EXCLUDED.operation_id,created_at=now()`, id, stored.Key, stored.Hash, stored.MIMEType, stored.Width, stored.Height, identity.Source, identity.ExternalID, operationID)
+   unverified_plugin_version=EXCLUDED.unverified_plugin_version,external_id=EXCLUDED.external_id,operation_id=EXCLUDED.operation_id,created_at=now()`, id, stored.Key, stored.Hash, stored.MIMEType, stored.Width, stored.Height, identity.Source, identity.ExternalID, operationID, request.UnverifiedPluginVersion)
 		if err != nil {
 			return operations.Outcome{}, err
 		}

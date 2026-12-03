@@ -14,6 +14,7 @@ import (
 	curationtools "github.com/qlqq/roomusic/backend/internal/curation/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	librarytools "github.com/qlqq/roomusic/backend/internal/library/stewardtools"
+	operationtools "github.com/qlqq/roomusic/backend/internal/operations/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/skills"
@@ -89,6 +90,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	definitions = append(definitions, governancetools.StewardTools(nil, nil)...)
 	definitions = append(definitions, librarytools.BrowseTools(nil)...)
 	definitions = append(definitions, librarytools.ConfigTools(nil, nil, nil)...)
+	definitions = append(definitions, operationtools.RevertTools(nil)...)
 	definitions = append(definitions, curationtools.RegroupLocalFiles(nil), curationtools.MatchReleaseExternal(nil))
 	definitions = append(definitions, web.New(nil, nil, nil, nil).StewardTools()...)
 	definitions = append(definitions, apitools.Definitions(http.NewServeMux(), nil, nil, nil)...)
@@ -100,6 +102,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 
 	// 技能中的工具、字段和筛选值都用行内代码。
 	fieldsAndFilters := []string{
+		"plugin_unverified", "evidence", "id", "title", "artist", "release_id",
 		"input_schema", "raw_tags", "inferred_fields", "issue", "basis", "basis_token", "source", "snapshot_id", "external_id", "reason",
 		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks", "next_offset", "fetched_at",
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",

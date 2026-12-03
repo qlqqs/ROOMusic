@@ -45,6 +45,8 @@ func ReviewableIssue(issue string) bool {
 		return false
 	}
 	switch parts[0] {
+	case IssueCategoryPluginUnverified:
+		return issue == "plugin_unverified:artwork" || len(parts) == 3 && uuid.Valid(parts[1]) && parts[2] == "lyrics"
 	case "uncertain", "model_rejected", "model_unverified":
 	default:
 		return false

@@ -25,6 +25,7 @@
 | `unidentified` | 发行识别工作状态为 `done` 且冲突含 `insufficient_evidence`，按发行出一项，依据为 `mode` 与 `method`。 |
 | `correction_shelved` | 发行有搁置的修正范围，按发行出一项。依据的 `scopes` 按目录键排序，每项保存 `directory_key`、`last_error`、`attempts`、`model`。 |
 | `model_rejected` | 当前完成范围中无法写入的核对结果按目标字段合并，保留范围、出处摘要、模型、原值、引文和原因。无法还原目标或字段的结果归到范围首个发行的 `model_rejected:model_output`。 |
+| `plugin_unverified` | 迁移 0152。无回显的外部封面或歌词写入时，在同一事务生成问题。封面键为 `plugin_unverified:artwork`，歌词键为 `plugin_unverified:<曲目 UUID>:lyrics`。依据含 `source`、`external_id`、`plugin_version`、`operation_id`；详情的 `evidence` 返回依据，`basis` 返回核对令牌。可核对保留、取消核对或撤销媒体操作。撤下媒体后问题消失。 |
 | `model_unverified` | 已写入并展示、仍需人工核实的模型值。依据包含当前修正值的编号、原始核对记录和候选值。核实前识别与归组跳过这些值；逐项核实或修改后可采用。 |
 | `grouping` | 扫描归组原因非空，依据为原因与有序来源引用。同一来源目录内至少两个有同目录冲突的在库版本全部归入同一专辑组，且有成员的当前归入来自人工决定时，退出归组待办。归组与撤销记录写入后，在同一事务重算原组和目标组全部成员。 |
 | `missing` | 缺失且未被在库的同一物理或 CUE 来源替代；按来源身份去重。依据包含最后看到时间（Unix 微秒）和来源引用。 |
@@ -72,9 +73,9 @@
 
 ## 6. 读取接口（只有管理员）
 
-- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_rejected|model_unverified|grouping|missing_tracks|unidentified|correction_shelved&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
+- **`GET /api/v1/release-issues?status=open|reviewed&category=fields|uncertain|model_rejected|model_unverified|plugin_unverified|grouping|missing_tracks|unidentified|correction_shelved&page=&page_size=`**：`status` 缺省 `open`（有待处理部分的版本），
   `reviewed` 是有被仍然有效的核对压下部分的版本（缺失曲目部分核对时同一个版本出现在两边）；`category` 缺省全部；非法值（含重复给出、空值）`400 invalid_filter`，
-  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、三类字段明细 `uncertain`、`model_rejected`、`model_unverified`，以及 `grouping`、`missing_tracks`、`unidentified` 与 `correction_shelved`。每项的字段合计为三类字段条目数之和，`open.fields + open.grouping + open.missing_tracks + open.unidentified + open.correction_shelved` 等于该发行的 `attention_count`。
+  分页同其他列表（默认 50、最大 100，`400 invalid_pagination`）。按有效标题、艺人与 ID 排序。列表项的 `open` 与 `reviewed` 分别返回字段合计 `fields`、四类字段明细 `uncertain`、`model_rejected`、`model_unverified`、`plugin_unverified`，以及 `grouping`、`missing_tracks`、`unidentified` 与 `correction_shelved`。每项的字段合计为四类字段条目数之和，`open.fields + open.grouping + open.missing_tracks + open.unidentified + open.correction_shelved` 等于该发行的 `attention_count`。
   `summary.open`、`summary.reviewed` 按相同类别统计至少有一个相应条目的可见发行数。一个发行可以出现在多个字段种类中，`fields` 对这些发行去重，`all` 对全部类别去重。两份汇总覆盖全库，与当前筛选和分页无关。`pagination.total` 取所选状态、类别的汇总。管家工具 `list_release_issues` 使用相同筛选与计数。
 - **`GET /api/v1/releases/{id}/issues`**：不存在或不可见 `404 not_found`。`{release_id, group_id, revision, release: 版本摘要, edition, fields: [...], grouping: … | null,
   missing_tracks: … | null, unidentified: … | null, correction_shelved: … | null}`：

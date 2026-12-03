@@ -21,7 +21,8 @@ import (
 )
 
 func artworkGap(e catalog.CurationEvidence) bool {
-	return e.CandidateKind != "loose_unknown" && (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && !e.LocalArtwork && (!e.ExternalArtwork || !e.ArtworkFile)
+	linked := len(e.PluginAlbums) > 0 || e.CandidateKind != "loose_unknown" && (e.ExternalID != "" || e.ReleaseGroupMatchID != "")
+	return linked && !e.LocalArtwork && (!e.ExternalArtwork || !e.ArtworkFile)
 }
 
 func mediaMiss(err error) bool {
@@ -29,19 +30,43 @@ func mediaMiss(err error) bool {
 }
 
 func (w *Worker) applyArtwork(ctx context.Context, u *unit, e catalog.CurationEvidence) (string, error) {
-	return w.mediaFallback(ctx, u, sources.CoverArt, func(provider string) (string, error) { return w.artworkFrom(ctx, u, e, provider) })
+	if !artworkGap(e) {
+		return "no_match", nil
+	}
+	var snapshots []string
+	for _, a := range e.PluginAlbums {
+		if a.CoverURL != "" {
+			snapshots = append(snapshots, a.Source)
+		}
+	}
+	return w.mediaFallback(ctx, u, sources.CoverArt, snapshots, func(provider string, preferred bool) (string, error) {
+		if preferred {
+			return w.snapshotArtwork(ctx, u, e, provider)
+		}
+		return w.artworkFrom(ctx, u, e, provider)
+	})
 }
+
 func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, provider string) (string, error) {
 	finder, ok := w.sources.CoverFinder(provider)
 	if !ok {
 		return "", operations.Conflict("source_disabled", "封面源不可用")
 	}
 	var targets []sources.CoverTarget
+	for _, a := range e.PluginAlbums {
+		if a.Source == provider {
+			targets = append(targets, sources.CoverTarget{Kind: "release", AlbumID: a.AlbumID})
+			break
+		}
+	}
 	if e.ExternalID != "" {
 		targets = append(targets, sources.CoverTarget{Kind: "release", ID: e.ExternalID})
 	}
 	if e.ExternalGroupID != "" {
 		targets = append(targets, sources.CoverTarget{Kind: "release_group", ID: e.ExternalGroupID})
+	}
+	if len(targets) == 0 && len(e.PluginAlbums) > 0 && provider != "coverartarchive" {
+		targets = append(targets, sources.CoverTarget{Kind: "release"})
 	}
 	for _, target := range targets {
 		if provider != "coverartarchive" {
@@ -56,7 +81,7 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 			return "", err
 		}
 		image := sources.FrontImage(images)
-		if image.ID == "" {
+		if image.ID == "" || !coverEchoMatches(target, image.Echo) {
 			continue
 		}
 		suppressed, err := curation.ExternalIdentitySuppressed(ctx, w.db, "release", e.ID, "artwork", provider, image.ID)
@@ -66,7 +91,12 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 		if suppressed {
 			return "done", nil
 		}
-		file, err := finder.FrontCover(ctx, target)
+		file := sources.CoverFile{Image: image}
+		if strings.HasPrefix(provider, "plugin:") {
+			file.Data, err = w.sources.PluginImage(ctx, provider, image.URL)
+		} else {
+			file, err = finder.FrontCover(ctx, target)
+		}
 		if mediaMiss(err) {
 			continue
 		}
@@ -83,38 +113,45 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 		}
 		request := curation.ArtworkRequest{ReleaseID: e.ID, Data: file.Data, ExternalID: externalID,
 			Source: curation.Source{Kind: "source", Provider: provider, Basis: basis}}
-		write := func(batch, key string) error {
-			request.BatchID, request.Key = batch, key
-			_, err := w.writer.ApplyArtwork(ctx, request)
-			return err
+		if strings.HasPrefix(provider, "plugin:") && image.Echo == nil {
+			request.UnverifiedPluginVersion = &image.PluginVersion
 		}
-		for attempt := range 2 {
-			if attempt == 1 {
-				u.generation++
-			}
-			if err := u.write(ctx, "artwork", write); err != nil {
-				return "", err
-			}
-			// 同键回放只返回原操作，仍需确认当前封面行指向的文件存在。
-			entries, err := w.writer.LoadCurationEvidence(ctx, []string{e.ID})
-			if err != nil {
-				return "", err
-			}
-			fresh, visible := entries[e.ID]
-			if !visible {
-				return "", errReleaseChanged
-			}
-			if !fresh.ExternalArtwork || !artworkGap(fresh) {
-				return "done", nil
-			}
-			fresh = subjectEvidence(u.subject, fresh, u.releaseState)
-			if ArtworkDigest(afterMedia(e, fresh, u.subject, e.ID)) != ArtworkDigest(fresh) {
-				return "", errReleaseChanged
-			}
-		}
-		return "try_later", nil
+		return w.writeArtwork(ctx, u, e, request)
 	}
 	return "no_match", nil
+}
+
+func (w *Worker) writeArtwork(ctx context.Context, u *unit, e catalog.CurationEvidence, request curation.ArtworkRequest) (string, error) {
+	write := func(batch, key string) error {
+		request.BatchID, request.Key = batch, key
+		_, err := w.writer.ApplyArtwork(ctx, request)
+		return err
+	}
+	for attempt := range 2 {
+		if attempt == 1 {
+			u.generation++
+		}
+		if err := u.write(ctx, "artwork", write); err != nil {
+			return "", err
+		}
+		// 同键回放只返回原操作，仍需确认当前封面行指向的文件存在。
+		entries, err := w.writer.LoadCurationEvidence(ctx, []string{e.ID})
+		if err != nil {
+			return "", err
+		}
+		fresh, visible := entries[e.ID]
+		if !visible {
+			return "", errReleaseChanged
+		}
+		if !fresh.ExternalArtwork || !artworkGap(fresh) {
+			return "done", nil
+		}
+		fresh = subjectEvidence(u.subject, fresh, u.releaseState)
+		if ArtworkDigest(afterMedia(e, fresh, u.subject, e.ID)) != ArtworkDigest(fresh) {
+			return "", errReleaseChanged
+		}
+	}
+	return "try_later", nil
 }
 
 // LyricsRuleVersion 是歌词查询与结果判定的规则版本。
@@ -145,7 +182,7 @@ func lyricsWithdrawal(t catalog.CurationTrack) bool {
 
 func lyricsGap(t catalog.CurationTrack) bool {
 	t = t.ForLyrics()
-	return !t.LocalLyrics && !t.ExternalLyrics && !instrumentalTitle(t.EffectiveTitle) && looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0
+	return !t.LocalLyrics && !t.ExternalLyrics && !instrumentalTitle(t.EffectiveTitle) && (len(t.PluginLyrics) > 0 || looseKey(t.EffectiveTitleAuth.SearchValue(t.EffectiveTitle)) != "" && !lyricsArtistPlaceholder(t) && looseKey(t.EffectiveArtist) != "" && t.DurationSeconds > 0)
 }
 
 func lyricsArtistPlaceholder(t catalog.CurationTrack) bool {
@@ -188,9 +225,10 @@ func lyricsArtistMatches(local, external string) bool {
 }
 
 type lyricsChoice struct {
-	id, text string
-	hash     [sha256.Size]byte
-	synced   bool
+	id, text          string
+	hash              [sha256.Size]byte
+	synced            bool
+	unverifiedVersion *string
 }
 
 func usableLyrics(body string) (string, catalog.Lyrics, bool) {
@@ -217,8 +255,16 @@ func lyricsBodyHash(lyrics catalog.Lyrics) [sha256.Size]byte {
 }
 
 func candidateLyrics(t catalog.CurationTrack, item sources.Lyrics) (lyricsChoice, bool) {
-	if item.Instrumental || item.ID == "" || !(item.DurationSeconds > 0 && math.Abs(float64(t.DurationSeconds)-item.DurationSeconds) <= 2) ||
-		!sameText(t.EffectiveTitle, item.Title) || !lyricsArtistMatches(t.EffectiveArtist, item.Artist) {
+	return checkedLyrics(t, item, "")
+}
+
+func checkedLyrics(t catalog.CurationTrack, item sources.Lyrics, trackID string) (lyricsChoice, bool) {
+	exact := trackID != "" && item.Echo != nil && item.Echo.TrackID == trackID
+	if trackID != "" && item.Echo != nil && item.Echo.TrackID != "" && !exact {
+		return lyricsChoice{}, false
+	}
+	if item.Instrumental || item.ID == "" || !exact && !item.Unverified && (!(item.DurationSeconds > 0 && math.Abs(float64(t.DurationSeconds)-item.DurationSeconds) <= 2) ||
+		!sameText(t.EffectiveTitle, item.Title) || !lyricsArtistMatches(t.EffectiveArtist, item.Artist)) {
 		return lyricsChoice{}, false
 	}
 	plain, plainBody, hasPlain := usableLyrics(item.Plain)
@@ -235,7 +281,11 @@ func candidateLyrics(t catalog.CurationTrack, item sources.Lyrics) (lyricsChoice
 	if hasTimestamps || !hasPlain {
 		text = synced
 	}
-	return lyricsChoice{id: item.ID, text: text, hash: lyricsBodyHash(content), synced: hasTimestamps}, true
+	choice := lyricsChoice{id: item.ID, text: text, hash: lyricsBodyHash(content), synced: hasTimestamps}
+	if item.Unverified {
+		choice.unverifiedVersion = &item.PluginVersion
+	}
+	return choice, true
 }
 
 func chooseLyrics(t catalog.CurationTrack, items []sources.Lyrics) (lyricsChoice, string) {
@@ -259,7 +309,15 @@ func chooseLyrics(t catalog.CurationTrack, items []sources.Lyrics) (lyricsChoice
 }
 
 func (w *Worker) applyLyrics(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack) (string, error) {
-	return w.mediaFallback(ctx, u, sources.LyricsLookup, func(provider string) (string, error) { return w.lyricsFrom(ctx, u, e, t, provider) })
+	var exact []string
+	for _, ref := range t.PluginLyrics {
+		if !slices.Contains(exact, ref.Source) {
+			exact = append(exact, ref.Source)
+		}
+	}
+	return w.mediaFallback(ctx, u, sources.LyricsLookup, exact, func(provider string, preferred bool) (string, error) {
+		return w.lyricsFrom(ctx, u, e, t, provider, preferred)
+	})
 }
 
 func lyricsSimplifiedName(name string) string {
@@ -345,12 +403,24 @@ func lookupLyrics(ctx context.Context, finder sources.LyricsFinder, e catalog.Cu
 	return lyricsChoice{}, "no_match", nil
 }
 
-func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack, provider string) (string, error) {
+func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack, provider string, preferred bool) (string, error) {
 	finder, ok := w.sources.LyricsFinder(provider)
 	if !ok {
 		return "", operations.Conflict("source_disabled", "歌词源不可用")
 	}
-	choice, status, err := lookupLyrics(ctx, finder, e, t)
+	var choice lyricsChoice
+	var status string
+	var err error
+	if preferred {
+		choice, status, err = lookupPluginLyrics(ctx, finder, e, t, provider)
+	} else {
+		named := t
+		named.PluginLyrics = nil
+		if !lyricsGap(named) {
+			return "no_match", nil
+		}
+		choice, status, err = lookupLyrics(ctx, finder, e, t)
+	}
 	if err != nil || status != "done" {
 		return status, err
 	}
@@ -360,9 +430,9 @@ func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvid
 	}
 	basis := fmt.Sprintf("LRCLIB 记录 %s，标题、艺人和时长核对相合", choice.id)
 	if provider != "lrclib" {
-		basis = provider + " 歌词 " + choice.id
+		basis = summaryText(provider + " 歌词 " + choice.id)
 	}
-	request := curation.LyricsRequest{TrackID: t.ID, Text: choice.text, ExternalID: choice.id,
+	request := curation.LyricsRequest{UnverifiedPluginVersion: choice.unverifiedVersion, TrackID: t.ID, Text: choice.text, ExternalID: choice.id,
 		Source: curation.Source{Kind: "source", Provider: provider, Basis: basis}}
 	err = u.write(ctx, "lyrics", func(batch, key string) error {
 		request.BatchID, request.Key = batch, key
@@ -372,16 +442,29 @@ func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvid
 	return "done", err
 }
 
-func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capability, run func(string) (string, error)) (string, error) {
+func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capability, preferred []string, run func(string, bool) (string, error)) (string, error) {
 	ids, err := w.sources.Order(ctx, cap)
 	if err != nil {
 		return "", err
 	}
 	var failures mediaFailures
 	last := ""
+	// 编号和快照先取，同一阶段按该能力的来源先后询问。
+	var first []string
 	for _, id := range ids {
+		if slices.Contains(preferred, id) {
+			first = append(first, id)
+		}
+	}
+	for _, id := range preferred {
+		if !slices.Contains(first, id) && cap == sources.CoverArt {
+			first = append(first, id)
+		}
+	}
+	steps := slices.Concat(first, ids)
+	for i, id := range steps {
 		u.provider = id
-		status, err := run(id)
+		status, err := run(id, i < len(first))
 		if err == nil {
 			last = id
 			if status != "no_match" {
@@ -394,7 +477,7 @@ func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capabil
 				return "", markErr
 			}
 		}
-		if len(ids) == 1 {
+		if len(steps) == 1 {
 			return status, err
 		}
 		if abort := failures.record(ctx, id, 1, err); abort != nil {

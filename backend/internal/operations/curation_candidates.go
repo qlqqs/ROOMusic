@@ -20,6 +20,10 @@ func CurationRevertCandidates(ctx context.Context, db Queryer, batchID, provider
 	value := batchID
 	if provider != "" {
 		scope = "o.origin->>'source' = 'curation' AND (o.origin->>'provider') = $1"
+		if strings.HasPrefix(provider, "plugin:") {
+			// 管家点名的插件对应和补值与后台插件操作共用来源撤销。
+			scope = "(o.origin->>'provider')=$1 AND (o.origin->>'source'='curation' OR o.operation_type IN ('external_link','release_auto_correction','track_auto_correction') AND o.origin->>'provider_kind'='source')"
+		}
 		value = provider
 	}
 	args := []any{value, limit}

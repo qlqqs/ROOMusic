@@ -62,6 +62,7 @@ type CurationObservation struct {
 }
 
 type CurationTrack struct {
+	PluginLyrics                                                     []PluginLyricsRef `json:"-"`
 	lyricsTitle, lyricsArtist                                        *string
 	ScanTitle, ScanArtist                                            string                           `json:"-"`
 	Comments                                                         []metadata.ScanComment           `json:"-"`
@@ -115,16 +116,17 @@ type VersionClues struct {
 }
 
 type CurationEvidence struct {
-	ModelVersionClues                    VersionClues      `json:"model_version_clues,omitzero"`
-	MatchOperationID                     string            `json:"-"`
-	LocalAliases                         map[string]string `json:"local_aliases,omitempty"`
-	PathCorrections                      map[string]bool   `json:"path_corrections,omitempty"`
-	AutomaticTitle, AutomaticAlbumArtist string            `json:"-"`
-	Country, ScanMediaType               string            `json:"-"`
-	FileDigest                           string            `json:"-"`
-	Legacy                               LegacyCandidates  `json:"-"`
-	LocalTitle                           string            `json:"local_title,omitempty"`
-	LocalArtist                          string            `json:"local_artist,omitempty"`
+	PluginAlbums                         []PluginAlbumMedia `json:"-"`
+	ModelVersionClues                    VersionClues       `json:"model_version_clues,omitzero"`
+	MatchOperationID                     string             `json:"-"`
+	LocalAliases                         map[string]string  `json:"local_aliases,omitempty"`
+	PathCorrections                      map[string]bool    `json:"path_corrections,omitempty"`
+	AutomaticTitle, AutomaticAlbumArtist string             `json:"-"`
+	Country, ScanMediaType               string             `json:"-"`
+	FileDigest                           string             `json:"-"`
+	Legacy                               LegacyCandidates   `json:"-"`
+	LocalTitle                           string             `json:"local_title,omitempty"`
+	LocalArtist                          string             `json:"local_artist,omitempty"`
 	// 保存写入时复核的原始扫描依据。
 	FieldInputs map[string]json.RawMessage `json:"-"`
 	// 由整理写入方在受治理事务中复核。
@@ -189,6 +191,9 @@ func LoadCurationEvidence(ctx context.Context, q Queryer, releaseIDs []string, a
 		return nil, err
 	}
 	if err := loadCurationTracks(ctx, q, releaseIDs, result, true); err != nil {
+		return nil, err
+	}
+	if err := loadPluginMedia(ctx, q, releaseIDs, result); err != nil {
 		return nil, err
 	}
 	if err := loadStaleFields(ctx, q, releaseIDs, result); err != nil {

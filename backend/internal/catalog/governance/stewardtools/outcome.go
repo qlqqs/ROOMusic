@@ -84,7 +84,23 @@ func (a adapter) keepIssue(ctx context.Context, p input, issues governance.Relea
 		values.Current = &count
 	default:
 		for _, f := range issues.Fields {
-			if f.Issue != p.Issue || f.Field == "lyrics" {
+			if f.Issue != p.Issue {
+				continue
+			}
+			if f.Kind == governance.IssueCategoryPluginUnverified {
+				var evidence struct {
+					Source     string
+					ExternalID string `json:"external_id"`
+				}
+				if err := json.Unmarshal(f.Evidence, &evidence); err != nil {
+					return nil, err
+				}
+				current := evidence.Source + " " + evidence.ExternalID
+				values.Field = catalog.FieldLabel(f.TrackID != nil, f.Field)
+				values.Current = &current
+				break
+			}
+			if f.Field == "lyrics" {
 				continue
 			}
 			trackID := ""

@@ -33,6 +33,9 @@ func (w *Worker) projectionOptions(ctx context.Context) (projectionOptions, erro
 		sources.CoverArt: &opts.coverChange, sources.LyricsLookup: &opts.lyricChange,
 	} {
 		ids := w.sources.PluginIDs(capability)
+		if capability == sources.CoverArt {
+			ids = w.sources.PluginIDs(sources.CoverArt, sources.AlbumTracks)
+		}
 		if len(ids) == 0 {
 			continue
 		}

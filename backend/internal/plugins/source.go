@@ -109,7 +109,7 @@ func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.C
 	if _, _, _, err := p.imageEndpoint(r.URL); err != nil || len(r.MIME) > 128 {
 		return nil, p.invalid(ctx, "cover_art")
 	}
-	image := sources.CoverImage{ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}
+	image := sources.CoverImage{PluginVersion: p.Manifest.Version, ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}
 	if r.Title != nil || r.Artist != nil || r.AlbumID != nil {
 		d := trackDecoder{source: p}
 		image.Echo = &sources.CoverEcho{Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), AlbumID: d.echoID(r.AlbumID)}
@@ -125,7 +125,7 @@ func (p *Source) FrontCover(ctx context.Context, t sources.CoverTarget) (sources
 	if err != nil {
 		return sources.CoverFile{}, err
 	}
-	b, err := p.image(ctx, images[0].URL)
+	b, err := p.DownloadImage(ctx, images[0].URL)
 	return sources.CoverFile{Image: images[0], Data: b}, err
 }
 
@@ -158,12 +158,16 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 	if _, ok := webURL(r.SourceURL); !ok || !validExternalID(r.ID) || len(r.Text) > 65536 || strings.TrimSpace(r.Text) == "" || strings.ContainsRune(r.Text, 0) || strings.Count(r.Text, "\n") >= 2000 {
 		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
 	}
-	l := sources.Lyrics{ID: r.ID, Title: q.Title, Album: q.Album, Artist: q.Artist, DurationSeconds: float64(q.DurationSeconds)}
+	l := sources.Lyrics{ID: r.ID, PluginVersion: p.Manifest.Version, Unverified: true}
 	if r.Title != nil || r.Artist != nil || r.DurationSeconds != nil || r.TrackID != nil {
 		d := trackDecoder{source: p}
 		l.Echo = &sources.LyricsEcho{
 			Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), TrackID: d.echoID(r.TrackID),
 			DurationSeconds: trackValue[*float64](&d, r.DurationSeconds),
+		}
+		l.Title, l.Artist, l.Unverified = l.Echo.Title, l.Echo.Artist, false
+		if l.Echo.DurationSeconds != nil {
+			l.DurationSeconds = *l.Echo.DurationSeconds
 		}
 		if d.invalid || l.Echo.DurationSeconds != nil && *l.Echo.DurationSeconds < 0 {
 			return sources.Lyrics{}, p.invalid(ctx, "lyrics")
@@ -234,7 +238,7 @@ func (p *Source) ArtistImage(ctx context.Context, l sources.ArtistLinks) (source
 		return sources.ArtistImage{}, p.invalid(ctx, "artist_image")
 	}
 	c.Author = sources.PlainText(r.Author)
-	b, err := p.image(ctx, r.URL)
+	b, err := p.DownloadImage(ctx, r.URL)
 	if err != nil {
 		return sources.ArtistImage{}, err
 	}

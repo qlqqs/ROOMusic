@@ -52,6 +52,12 @@
 | `catalog/ingest/replaced_sources.go` | 重扫保留的人工状态与旧对象清理对所有来源生效；清理被替换的发行时一并移除插件工作行。 |
 | 艺人身份、归组和名字差异 | 插件只建立发行与曲目对应，识别路径不提交艺人对应、归组、整张并入或 `curation_match_names`。 |
 
+### 插件媒体（0152）
+
+插件媒体跟随已建立的对应（0152）。封面优先使用识别快照里发行作用域的正面图或 `cover_url`，下载仍受该插件的上游和密钥约束。没有快照图时按封面来源顺序查询，插件自己的对应携带 `album_id`，MusicBrainz 对应仍可查 Cover Art Archive。没有对应的发行不发请求。歌词优先用同一插件的曲目对应和快照中的歌词编号查询，其余按歌词来源顺序和既有名字规则询问。媒体引用进入各自队列的输入摘要。
+
+专辑或曲目编号回显一致时精确接受；封面的名字回显按放宽的专辑名、艺人比对，歌词回显按 LRCLIB 的标题、艺人和两秒时长容差比对。回显不符跳过。无回显的插件资料正常显示，外部媒体行的 `unverified_plugin_version` 记录版本，核对与撤销见[问题合同](./issue-review-contracts.md)。媒体内容只供显示。
+
 ### 2.1 查找准入
 
 识别字段从 `catalog_field_layers` 的有效人工、模型和扫描行中按 `rank` 取第一行。人工清空保留缺口。规则 116 从选中的模型行读取版本说明、介质和地区，介质按模型原文核对；介质冲突单独核对扫描行。已建立的外部对应只用于定位和复核流程。
@@ -188,7 +194,7 @@
 
 外部匹配页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",mbid}`；预览响应为 `{target,edition,level,matched_mbid,changes}`，`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`，同时保存其发行组编号。撤销拥有该对应的操作后恢复先前的冲突或未匹配结论。
 
-管理员也可在聊天或 MCP 中用 `match_release_external` 指定 MusicBrainz 编号。工具输入为 `{release_id,entity,mbid}`。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
+管理员可在聊天或 MCP 中用 `match_release_external` 选定候选。MusicBrainz 输入为 `{release_id,entity,mbid}`，`source` 缺省或为 `musicbrainz`。插件输入为 `{release_id,entity:"release",source:"plugin:<id>",external_id}`，读取曲表后按碟号与曲序写入能对位的曲目，不核对整张结构。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
 
 | 条件 | 拒绝码与处置 |
 | --- | --- |

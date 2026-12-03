@@ -33,6 +33,7 @@ const (
 	IssueCategoryUncertain         = apicontract.IssueCategoryUncertain
 	IssueCategoryModelRejected     = apicontract.IssueCategoryModelRejected
 	IssueCategoryModelUnverified   = apicontract.IssueCategoryModelUnverified
+	IssueCategoryPluginUnverified  = apicontract.IssueCategoryPluginUnverified
 	IssueCategoryUnidentified      = apicontract.IssueCategoryUnidentified
 	IssueCategoryCorrectionShelved = apicontract.IssueCategoryCorrectionShelved
 	IssueCategoryGrouping          = apicontract.IssueCategoryGrouping
@@ -51,6 +52,7 @@ type IssueCounts struct {
 	Uncertain         int64 `json:"uncertain"`
 	ModelRejected     int64 `json:"model_rejected"`
 	ModelUnverified   int64 `json:"model_unverified"`
+	PluginUnverified  int64 `json:"plugin_unverified"`
 	Unidentified      int64 `json:"unidentified"`
 	CorrectionShelved int64 `json:"correction_shelved"`
 	Grouping          int64 `json:"grouping"`
@@ -74,6 +76,7 @@ type IssueSummaryCounts struct {
 	Uncertain         int64 `json:"uncertain"`
 	ModelRejected     int64 `json:"model_rejected"`
 	ModelUnverified   int64 `json:"model_unverified"`
+	PluginUnverified  int64 `json:"plugin_unverified"`
 	Unidentified      int64 `json:"unidentified"`
 	CorrectionShelved int64 `json:"correction_shelved"`
 	Grouping          int64 `json:"grouping"`
@@ -98,19 +101,21 @@ type IssuePage struct {
 const issueCountsCTE = `issue_counts AS (
 		SELECT releases.id,NOT state.ready AS processing,
         count(*) FILTER (WHERE a.kind IS NOT NULL AND NOT a.reviewed) AS open_all,
-        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified') AND NOT a.reviewed) AS open_fields,
+        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified') AND NOT a.reviewed) AS open_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND NOT a.reviewed) AS open_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND NOT a.reviewed) AS open_model_rejected,
         count(*) FILTER (WHERE a.kind='model_unverified' AND NOT a.reviewed) AS open_model_unverified,
+        count(*) FILTER (WHERE a.kind='plugin_unverified' AND NOT a.reviewed) AS open_plugin_unverified,
         count(*) FILTER (WHERE a.kind='unidentified' AND NOT a.reviewed) AS open_unidentified,
         count(*) FILTER (WHERE a.kind='correction_shelved' AND NOT a.reviewed) AS open_correction_shelved,
         count(*) FILTER (WHERE a.kind='grouping' AND NOT a.reviewed) AS open_grouping,
         count(*) FILTER (WHERE a.kind='missing' AND NOT a.reviewed) AS open_missing,
         count(*) FILTER (WHERE a.kind IS NOT NULL AND a.reviewed) AS reviewed_all,
-        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified') AND a.reviewed) AS reviewed_fields,
+        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified') AND a.reviewed) AS reviewed_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND a.reviewed) AS reviewed_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND a.reviewed) AS reviewed_model_rejected,
         count(*) FILTER (WHERE a.kind='model_unverified' AND a.reviewed) AS reviewed_model_unverified,
+        count(*) FILTER (WHERE a.kind='plugin_unverified' AND a.reviewed) AS reviewed_plugin_unverified,
         count(*) FILTER (WHERE a.kind='unidentified' AND a.reviewed) AS reviewed_unidentified,
         count(*) FILTER (WHERE a.kind='correction_shelved' AND a.reviewed) AS reviewed_correction_shelved,
         count(*) FILTER (WHERE a.kind='grouping' AND a.reviewed) AS reviewed_grouping,
@@ -127,7 +132,7 @@ func issueFilter(status, category string) string {
 		prefix = "reviewed_"
 	}
 	switch category {
-	case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified, IssueCategoryUnidentified, IssueCategoryCorrectionShelved:
+	case IssueCategoryFields, IssueCategoryGrouping, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified, IssueCategoryPluginUnverified, IssueCategoryUnidentified, IssueCategoryCorrectionShelved:
 		return prefix + category + " > 0"
 	case IssueCategoryMissingTracks:
 		return prefix + "missing > 0"
@@ -144,6 +149,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUncertain) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelUnverified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryPluginUnverified) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUnidentified) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryCorrectionShelved) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryGrouping) + `),
@@ -153,14 +159,15 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUncertain) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelRejected) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelUnverified) + `),
+		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryPluginUnverified) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUnidentified) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryCorrectionShelved) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryGrouping) + `),
 		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryMissingTracks) + `), COUNT(*) FILTER (WHERE processing)
 		FROM issue_counts`
 	open, reviewed := &page.Summary.Open, &page.Summary.Reviewed
-	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelRejected, &open.ModelUnverified, &open.Unidentified, &open.CorrectionShelved, &open.Grouping, &open.MissingTracks,
-		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelRejected, &reviewed.ModelUnverified, &reviewed.Unidentified, &reviewed.CorrectionShelved, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
+	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelRejected, &open.ModelUnverified, &open.PluginUnverified, &open.Unidentified, &open.CorrectionShelved, &open.Grouping, &open.MissingTracks,
+		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelRejected, &reviewed.ModelUnverified, &reviewed.PluginUnverified, &reviewed.Unidentified, &reviewed.CorrectionShelved, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
 		return IssuePage{}, fmt.Errorf("%w: count issues: %w", catalog.ErrQuery, err)
 	}
 	counts := page.Summary.Open
@@ -176,6 +183,8 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		page.Total = counts.ModelRejected
 	case IssueCategoryModelUnverified:
 		page.Total = counts.ModelUnverified
+	case IssueCategoryPluginUnverified:
+		page.Total = counts.PluginUnverified
 	case IssueCategoryUnidentified:
 		page.Total = counts.Unidentified
 	case IssueCategoryCorrectionShelved:
@@ -198,11 +207,11 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
            'track_title',t.title)
            ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
            WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
-           ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified'))
+           ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified'))
            OR ($4='missing_tracks' AND a.kind='missing'))) AS issues,
-            issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified,
+            issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified, issue_counts.open_plugin_unverified,
 			issue_counts.open_unidentified, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
-			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified,
+			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified, issue_counts.reviewed_plugin_unverified,
 			issue_counts.reviewed_unidentified, issue_counts.reviewed_correction_shelved, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
 		WHERE `+issueFilter(params.Status, params.Category)+`
@@ -216,8 +225,8 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
 		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID, &item.Issues,
-			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.Unidentified, &item.Open.CorrectionShelved, &item.Open.Grouping, &item.Open.MissingTracks,
-			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.Unidentified, &item.Reviewed.CorrectionShelved, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
+			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.PluginUnverified, &item.Open.Unidentified, &item.Open.CorrectionShelved, &item.Open.Grouping, &item.Open.MissingTracks,
+			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.PluginUnverified, &item.Reviewed.Unidentified, &item.Reviewed.CorrectionShelved, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
 		}
 		if item.Release, err = columns.MetadataSummary(); err != nil {
@@ -462,7 +471,7 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
      nullif(basis->'candidate_track_counts','null'),basis::text,reviewed
      FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
      LEFT JOIN media m ON m.id=t.medium_id
-     WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified')
+     WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified')
      ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID)
 	if err != nil {
 		return fmt.Errorf("%w: load field issues: %w", catalog.ErrQuery, err)

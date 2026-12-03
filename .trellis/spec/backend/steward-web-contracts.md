@@ -12,6 +12,8 @@ C8 后端乙补齐 Responses、模型自带搜索请求、原始内容块持久�
 
 ## 2. 接口与存储签名
 
+管理员用 `GET /api/v1/admin/curation/releases/{id}/plugin-candidates` 查已启用且声明 `album_search` 的来源。查询必填 `source=plugin:<id>`，可用 `title`、`artist` 覆盖有效专辑名和艺人。成功返回 `{source,release_id,title,artist,local_disc_count,local_track_count,items}`；每项含 `external_id,title,artist,source_url,disc_count,track_count`，未提供的数量为 null，无候选时 items 为空数组。上游暂不可用返回 `503 source_unavailable`。管家通过 `find_api` 和 `call_api` 调用 `api_plugin_candidates`，选定后将同一来源及候选编号交给 `match_release_external`。
+
 - `web.New(SettingsReader, *secret.Store, EndpointClient, *slog.Logger) *Service`。
 - `Service.StewardTools() []tool.Definition`：四个工具都是成员可见、`read`、`Untrusted=true`。
 - `Service.Search(ctx, user, query, limit)`、`FetchPage(ctx, address)`、`SearchMusic(ctx, entity, query, limit)`、`GetMusic(ctx, entity, mbid, include)`。

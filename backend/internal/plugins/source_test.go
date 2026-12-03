@@ -138,8 +138,8 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 		duration := 180.25
 		want := &sources.LyricsEcho{Title: " 潮汐信箱 ", Artist: " 纸屿 ", TrackID: "回显曲目", DurationSeconds: &duration}
 		if err != nil || !reflect.DeepEqual(got.Echo, want) || got.Plain != "第一行\n第二行" ||
-			got.Title != query.Title || got.Artist != query.Artist || got.DurationSeconds != float64(query.DurationSeconds) {
-			t.Errorf("歌词与回显应独立保留，实际 %+v，回显 %+v，错误 %v", got, got.Echo, err)
+			got.Title != want.Title || got.Artist != want.Artist || got.DurationSeconds != duration || got.Unverified {
+			t.Errorf("歌词核对字段应来自回显，实际 %+v，回显 %+v，错误 %v", got, got.Echo, err)
 		}
 	})
 	t.Run("artist_bio", func(t *testing.T) {

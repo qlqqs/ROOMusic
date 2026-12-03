@@ -13,6 +13,7 @@ import (
 )
 
 type SourceRegistration struct {
+	DownloadImage   func(context.Context, string) ([]byte, error)
 	PluginHash      string
 	Declaration     sources.Declaration
 	Tracks          sources.TrackFinder

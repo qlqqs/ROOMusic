@@ -96,9 +96,7 @@ func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 	}
 	validID := validExternalID
 	if pluginLinkSource(r.ExternalSource) {
-		validID = func(id string) bool {
-			return id != "" && utf8.ValidString(id) && !strings.ContainsRune(id, 0) && utf8.RuneCountInString(id) <= 128
-		}
+		validID = validPluginExternalID
 	}
 	links := slices.Clone(r.Links)
 	seen := make(map[string]bool, len(links))

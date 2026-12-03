@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -34,6 +35,17 @@ func (s *Sources) SearchTracks(ctx context.Context, sourceID string, query sourc
 }
 
 type guardedAlbum struct{ guardedFinders }
+
+func (s *Sources) PluginAlbumFinder(ctx context.Context, id string, capability sources.Capability) (sources.AlbumFinder, SourceSettings, error) {
+	r, ok := s.lookup(id)
+	if !pluginLinkSource(id) || !ok || r.Albums == nil || !slices.Contains(r.Declaration.Capabilities, capability) {
+		return nil, SourceSettings{}, operations.Invalid("invalid_input", "请选择具备该专辑能力的插件来源")
+	}
+	if err := s.Check(ctx, id); err != nil {
+		return nil, SourceSettings{}, err
+	}
+	return guardedAlbum{guardedFinders{registration: r, gate: s}}, SourceSettings{ID: id, Name: r.Declaration.Name, PluginHash: r.PluginHash}, nil
+}
 
 func (s *Sources) AlbumFinder(sourceID string) (sources.AlbumFinder, bool) {
 	r, ok := s.lookup(sourceID)
@@ -323,6 +335,14 @@ func (g guardedArtist) SearchArtists(ctx context.Context, name string) ([]source
 		return nil, err
 	}
 	return g.registration.Artists.SearchArtists(ctx, name)
+}
+
+func (s *Sources) PluginImage(ctx context.Context, sourceID, url string) ([]byte, error) {
+	r, ok := s.lookup(sourceID)
+	if !ok || r.DownloadImage == nil {
+		return nil, sources.ErrNotFound
+	}
+	return withSourceKeys(ctx, guardedFinders{registration: r, gate: s}, func(ctx context.Context) ([]byte, error) { return r.DownloadImage(ctx, url) })
 }
 
 type guardedCover struct{ guardedFinders }
