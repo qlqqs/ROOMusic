@@ -24,7 +24,7 @@ type AdoptName struct {
 
 func (w *Writer) AdoptName(ctx context.Context, id, actor, key string, in AdoptName) (json.RawMessage, error) {
 	if !uuid.Valid(id) || !uuid.Valid(key) || !uuid.Valid(in.Basis) || !uuid.Valid(in.TargetID) || in.Revision < 1 {
-		return nil, operations.Invalid("invalid_input", "名称、依据或版本无效")
+		return nil, operations.Invalid("invalid_input", "名称、依据或记录版本无效。")
 	}
 	track := in.TargetID != id
 	spec := operations.Spec{ActorID: actor, Key: key, Type: nameCorrectionType(track), Fingerprint: operations.Fingerprint([]any{id, in})}
@@ -58,7 +58,7 @@ func matchNameValue(ctx context.Context, tx *sql.Tx, releaseID string, item Adop
 	err := tx.QueryRowContext(ctx, `SELECT n.mb_value FROM curation_match_names n JOIN external_links l ON l.id=n.basis_link_id AND l.operation_id=n.basis_operation_id AND l.external_id=n.external_id
  WHERE n.release_id=$1 AND n.target_id=$2 AND n.field=$3 AND n.basis_operation_id=$4 FOR SHARE OF n,l`, releaseID, item.TargetID, item.Field, item.Basis).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", operations.Conflict("item_stale", "名称对应已变化")
+		return "", operations.Conflict("item_stale", "名称对应已变化。")
 	}
 	return value, err
 }
@@ -103,10 +103,10 @@ const maxAdoptNames = 500
 func (w *Writer) AdoptNames(ctx context.Context, releaseID, actor, key, requestID string, items []AdoptName) (json.RawMessage, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(releaseID) {
-		return nil, operations.Invalid("invalid_input", "发行标识无效或缺少 UUID 型 Idempotency-Key")
+		return nil, operations.Invalid("invalid_input", "发行标识无效，或请求缺少有效标识。")
 	}
 	if len(items) == 0 || len(items) > maxAdoptNames {
-		return nil, operations.Invalid("invalid_input", "采用项须为 1 至 500 条")
+		return nil, operations.Invalid("invalid_input", "请选择 1 至 500 条要采用的项目。")
 	}
 	releaseID = strings.ToLower(releaseID)
 	items = slices.Clone(items)
@@ -116,12 +116,12 @@ func (w *Writer) AdoptNames(ctx context.Context, releaseID, actor, key, requestI
 	for i := range items {
 		item := &items[i]
 		if !uuid.Valid(item.TargetID) || !uuid.Valid(item.Basis) || item.Revision < 1 || !slices.Contains(apicontract.MatchedNameFields(), item.Field) {
-			return nil, operations.Invalid("invalid_input", "名称、依据或版本无效")
+			return nil, operations.Invalid("invalid_input", "名称、依据或记录版本无效。")
 		}
 		item.TargetID, item.Basis = strings.ToLower(item.TargetID), strings.ToLower(item.Basis)
 		fieldKey := [2]string{item.TargetID, item.Field}
 		if seen[fieldKey] {
-			return nil, operations.Invalid("invalid_input", "同一目标的字段不能重复")
+			return nil, operations.Invalid("invalid_input", "同一项信息不能重复提交。")
 		}
 		seen[fieldKey] = true
 		index, found := targetIndices[item.TargetID]
@@ -208,7 +208,7 @@ func adoptNameTarget(ctx context.Context, tx *sql.Tx, releaseID string, items []
 	for _, index := range indices {
 		item := items[index]
 		if item.Revision != outcome.ExpectedRevision {
-			return operations.Outcome{}, adoptNameDetails(operations.Conflict("revision_conflict", "目标刚被修改过，请刷新后再试"), item)
+			return operations.Outcome{}, adoptNameDetails(operations.Conflict("revision_conflict", "目标内容已更新。请刷新后重试。"), item)
 		}
 		for _, field := range corrected {
 			if field.Field == item.Field {

@@ -38,17 +38,17 @@ var ErrInvalidManifest = errors.New("插件清单无效")
 
 func validateFileIDs(ids []FileID) error {
 	if len(ids) > 8 {
-		return fmt.Errorf("%w：文件编号声明最多 8 条", ErrInvalidManifest)
+		return fmt.Errorf("%w：文件编号声明最多 8 条。", ErrInvalidManifest)
 	}
 	for _, id := range ids {
 		if !label(id.Key, 64) || id.Scope != "album" || len(id.Formats) == 0 {
-			return fmt.Errorf("%w：文件编号的键、范围或格式无效", ErrInvalidManifest)
+			return fmt.Errorf("%w：文件编号的名称、适用范围或格式无效。", ErrInvalidManifest)
 		}
 		for _, format := range id.Formats {
 			switch format {
 			case "flac", "mp3", "ogg", "opus", "wav", "m4a", "ape", "wv", "aif", "aiff", "dsf", "dff":
 			default:
-				return fmt.Errorf("%w：不支持文件编号格式 %q", ErrInvalidManifest, format)
+				return fmt.Errorf("%w：不支持文件编号格式 %q。", ErrInvalidManifest, format)
 			}
 		}
 	}
@@ -99,10 +99,10 @@ func webURL(raw string) (*url.URL, bool) {
 func parseManifest(b []byte) (Manifest, error) {
 	var m Manifest
 	if !strict(b, &m) || !pluginID.MatchString(m.ID) || !label(m.Name, 160) || !label(m.Version, 64) || !label(m.Author, 160) {
-		return m, errors.New("清单标识、作者、版本或名称无效")
+		return m, errors.New("清单标识、作者、版本或名称无效。")
 	}
 	if m.ABI != ABIVersion {
-		return m, fmt.Errorf("插件 ABI %d 不受支持，当前需要 ABI %d", m.ABI, ABIVersion)
+		return m, fmt.Errorf("插件 ABI %d 不受支持，当前需要 ABI %d。", m.ABI, ABIVersion)
 	}
 	if err := validateFileIDs(m.FileIDs); err != nil {
 		return m, err
@@ -111,7 +111,7 @@ func parseManifest(b []byte) (Manifest, error) {
 	for _, up := range m.Upstreams {
 		u, ok := webURL(up.BaseURL)
 		if !ok || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || !safePath(u.EscapedPath()) || !upstreamID.MatchString(up.ID) || ups[up.ID] || up.MinIntervalMS < 0 || up.MinIntervalMS > 86400000 {
-			return m, errors.New("清单上游地址、标识或请求间隔无效")
+			return m, errors.New("清单中的外部服务地址、标识或请求间隔无效。")
 		}
 		ups[up.ID] = true
 	}
@@ -120,17 +120,17 @@ func parseManifest(b []byte) (Manifest, error) {
 	for _, k := range m.Keys {
 		target := k.Upstream + "/" + k.Inject.In + "/" + strings.ToLower(k.Inject.Name)
 		if !keyID.MatchString(k.Name) || names[k.Name] || targets[target] || !ups[k.Upstream] || !httpguts.ValidHeaderFieldName(k.Inject.Name) || len(k.Inject.Name) > 128 {
-			return m, errors.New("清单密钥名称、位置或上游无效")
+			return m, errors.New("清单中的密钥名称、位置或外部服务无效。")
 		}
 		switch k.Inject.In {
 		case "query":
 		case "header":
 			switch strings.ToLower(k.Inject.Name) {
 			case "host", "user-agent", "accept", "connection", "transfer-encoding", "content-length", "upgrade", "proxy-authorization", "accept-encoding":
-				return m, errors.New("密钥不能覆盖请求控制头")
+				return m, errors.New("密钥不能覆盖请求控制头。")
 			}
 		default:
-			return m, errors.New("密钥位置必须为 header 或 query")
+			return m, errors.New("请将密钥位置设为请求标头或查询参数。")
 		}
 		names[k.Name] = true
 		targets[target] = true

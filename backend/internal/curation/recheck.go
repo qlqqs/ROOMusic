@@ -31,7 +31,7 @@ func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMess
 // 批量命令与计数收据一同提交，同一管理员重发原键时读取第一次的结果。
 func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (int, error) {
 	if scope != "musicbrainz_fields" && scope != "releases" && scope != "shelved" && !uuid.Valid(scope) {
-		return 0, operations.Invalid("invalid_input", "待定项编号无效")
+		return 0, operations.Invalid("invalid_input", "待定项编号无效。")
 	}
 	return w.retryWithReceipt(ctx, actor, key, scope, func(tx *sql.Tx) (sql.Result, error) {
 		if scope == "musicbrainz_fields" {
@@ -125,7 +125,7 @@ func (w *Writer) RedoJudgements(ctx context.Context, actor, key, mode string) (a
 		return w.redoAllJudgements(ctx, actor, key)
 	}
 	if mode != apicontract.JudgementUnsettled {
-		return apicontract.JudgementRedoResult{}, operations.Invalid("invalid_input", "重判方式无效")
+		return apicontract.JudgementRedoResult{}, operations.Invalid("invalid_input", "重判方式无效。")
 	}
 	count, err := w.retryWithReceipt(ctx, actor, key, "judge/"+mode, func(tx *sql.Tx) (sql.Result, error) {
 		return QueueUnsettledJudgements(ctx, tx, strings.TrimSpace(key))
@@ -136,7 +136,7 @@ func (w *Writer) RedoJudgements(ctx context.Context, actor, key, mode string) (a
 func (w *Writer) retryWithReceipt(ctx context.Context, actor, key, scope string, retry func(*sql.Tx) (sql.Result, error)) (int, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
-		return 0, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
+		return 0, operations.Invalid("invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 	}
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -189,7 +189,7 @@ func reserveRecheckReceipt(ctx context.Context, tx *sql.Tx, actor, key, scope st
 			return false, 0, err
 		}
 		if saved != scope {
-			return false, 0, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+			return false, 0, operations.Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
 		}
 		return false, count, nil
 	}
@@ -313,7 +313,7 @@ func (w *Writer) redoAllJudgements(ctx context.Context, actor, key string) (apic
 	var result apicontract.JudgementRedoResult
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
-		return result, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
+		return result, operations.Invalid("invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -350,7 +350,7 @@ func (w *Writer) redoAllJudgements(ctx context.Context, actor, key string) (apic
 		return result, err
 	}
 	if saved != scope {
-		return result, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+		return result, operations.Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
 	}
 	result.Count = result.Reopened + result.Rejudged
 	return result, tx.Commit()

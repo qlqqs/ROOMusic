@@ -54,16 +54,16 @@ func parseArtistLink(input string) (externalIdentity, error) {
 			}
 		}
 	}
-	return externalIdentity{}, operations.Invalid("invalid_input", "请输入 MusicBrainz 艺人或 Wikidata 条目的链接或编号")
+	return externalIdentity{}, operations.Invalid("invalid_input", "请输入 MusicBrainz 艺人或 Wikidata 条目的链接或编号。")
 }
 
 func artistLinkSourceError(err error) error {
 	var failure *operations.Failure
 	switch {
 	case errors.Is(err, sources.ErrNotFound):
-		return operations.NotFound("not_found", "外部条目不存在")
+		return operations.NotFound("not_found", "外部条目不存在。")
 	case errors.Is(err, sources.ErrUnavailable), errors.Is(err, sources.ErrRateLimited), errors.Is(err, sources.ErrTryLater):
-		return operations.Conflict("source_inactive", "外部资料源暂不可用")
+		return operations.Conflict("source_inactive", "外部来源暂不可用。")
 	case errors.As(err, &failure):
 		switch failure.Code {
 		case "curation_disabled", "curation_paused", "scan_running", "source_disabled":
@@ -93,7 +93,7 @@ func readArtistLink(ctx context.Context, gate *Sources, link externalIdentity) (
 	finder, ok := gate.ArtistFinder("musicbrainz")
 	relations, hasRelations := gate.ArtistLinkFinder("musicbrainz")
 	if !ok || !hasRelations {
-		return p, nil, operations.Conflict("source_inactive", "MusicBrainz 暂不可用")
+		return p, nil, operations.Conflict("source_inactive", "MusicBrainz 暂不可用。")
 	}
 	entry, err := finder.ArtistByID(ctx, link.ExternalID)
 	if err != nil {
@@ -126,13 +126,13 @@ func (w *Writer) PreviewArtistLink(ctx context.Context, gate *Sources, artistID,
 	store := catalog.NewStore(w.db)
 	summaries, err := store.LoadArtistSummaries(ctx, []string{artistID})
 	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-		return ArtistLinkPreview{}, operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理")
+		return ArtistLinkPreview{}, operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理。")
 	}
 	if err != nil {
 		return ArtistLinkPreview{}, err
 	}
 	if len(summaries) == 0 {
-		return ArtistLinkPreview{}, operations.NotFound("not_found", "艺人不存在")
+		return ArtistLinkPreview{}, operations.NotFound("not_found", "艺人不存在。")
 	}
 	p, aliases, err := readArtistLink(ctx, gate, link)
 	if err != nil {

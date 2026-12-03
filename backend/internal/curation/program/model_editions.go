@@ -181,7 +181,7 @@ func partialGroupConflict(rows []sources.Release) error {
 		}
 	}
 	if len(labels) > 1 {
-		return operations.Conflict("track_count", "另有发行组同样吻合，无法确定。吻合的发行组为"+strings.Join(labels, "、")+"。请勿重复提交同一编号")
+		return operations.Conflict("track_count", "有多个同样匹配的发行组，无法确定。匹配的发行组："+strings.Join(labels, "、")+"。请勿重复提交同一编号。")
 	}
-	return operations.Conflict("track_count", "曲数不同，现有候选也不能确认唯一的部分吻合发行组")
+	return operations.Conflict("track_count", "曲目数量不一致，无法从现有候选中确定唯一的部分匹配发行组。")
 }

@@ -61,7 +61,7 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 }
 func (w *Writer) Corrections(ctx context.Context, page, size int, states ...string) (json.RawMessage, error) {
 	if len(states) > 1 || (len(states) == 1 && !slices.Contains(apicontract.CorrectionStates(), states[0])) {
-		return nil, operations.Invalid("invalid_input", "模型修正状态无效")
+		return nil, operations.Invalid("invalid_input", "模型修正状态无效。")
 	}
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
@@ -117,7 +117,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		})
 	}
 	if release != "" && !uuid.Valid(release) {
-		return 0, operations.Invalid("invalid_id", "发行编号无效")
+		return 0, operations.Invalid("invalid_id", "发行编号无效。")
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
@@ -138,7 +138,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 			return nil, err
 		}
 		if release != "" && n == 0 {
-			return nil, operations.NotFound("not_found", "发行没有可修正的目录范围")
+			return nil, operations.NotFound("not_found", "此发行没有可修正的目录。")
 		}
 		if release != "" {
 			rows, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes WHERE $1=ANY(release_ids)`, release)

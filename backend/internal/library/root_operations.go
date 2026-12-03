@@ -44,9 +44,9 @@ func (e *RootOperationError) Unwrap() error { return e.Err }
 func rootOperationPersistenceError(err error) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) && postgresError.Code == "23505" {
-		return &RootOperationError{Code: "idempotency_conflict", Message: "幂等键已用于其他请求", Err: err}
+		return &RootOperationError{Code: "idempotency_conflict", Message: "此请求标识已用于其他操作。", Err: err}
 	}
-	return &RootOperationError{Code: "operation_failed", Message: "目录操作未能完成", Err: err, RecordFailure: true}
+	return &RootOperationError{Code: "operation_failed", Message: "无法完成目录操作。", Err: err, RecordFailure: true}
 }
 
 func operationFingerprint(v any) string {
@@ -71,16 +71,16 @@ func rootOperationLockKey(actorID, operationType, key string) int32 {
 // 新操作返回事务；回放或错误返回空事务，并在返回前回滚以释放锁。
 func (service *Service) beginRootOperation(ctx context.Context, actorID, operationType, key, fingerprint string) (*sql.Tx, RootOperationResult, error) {
 	if key == "" {
-		return nil, RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "请求需要 Idempotency-Key"}
+		return nil, RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "操作请求缺少标识。"}
 	}
 	// 加锁后的查询必须看到前一个持锁事务已提交的记录，所以显式要求 READ COMMITTED。
 	tx, err := service.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::int, $2::int)`, rootOperationLockClass, rootOperationLockKey(actorID, operationType, key)); err != nil {
 		_ = tx.Rollback()
-		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	var recordedFingerprint, status string
 	var response []byte
@@ -90,10 +90,10 @@ func (service *Service) beginRootOperation(ctx context.Context, actorID, operati
 	}
 	_ = tx.Rollback()
 	if err != nil {
-		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return nil, RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if recordedFingerprint != fingerprint {
-		return nil, RootOperationResult{}, &RootOperationError{Code: "idempotency_conflict", Message: "幂等键已用于其他请求"}
+		return nil, RootOperationResult{}, &RootOperationError{Code: "idempotency_conflict", Message: "此请求标识已用于其他操作。"}
 	}
 	return nil, RootOperationResult{Response: response, Replayed: true, Created: status == "succeeded" && operationType == "create"}, nil
 }
@@ -111,7 +111,7 @@ func (service *Service) AddRoot(ctx context.Context, operation RootOperation, pa
 	key := strings.TrimSpace(operation.IdempotencyKey)
 	safePath, err := ValidatePath(path, reservedPaths)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内。", Err: err}
 	}
 	fingerprint := operationFingerprint(map[string]any{"path": safePath})
 	tx, replay, err := service.beginRootOperation(ctx, operation.ActorID, "create", key, fingerprint)
@@ -125,7 +125,7 @@ func (service *Service) AddRoot(ctx context.Context, operation RootOperation, pa
 	var status string
 	err = tx.QueryRowContext(ctx, "INSERT INTO library_roots(id,path) VALUES($1::uuid,$2) ON CONFLICT(path) DO UPDATE SET path=EXCLUDED.path RETURNING id::text,revision,status", id, safePath).Scan(&createdID, &rev, &status)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_error", Message: "无法注册目录", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_error", Message: "无法注册目录。", Err: err}
 	}
 	result := map[string]any{"id": createdID, "name": filepath.Base(safePath), "status": status, "revision": rev}
 	body, _ := json.Marshal(result)
@@ -134,7 +134,7 @@ func (service *Service) AddRoot(ctx context.Context, operation RootOperation, pa
 		return RootOperationResult{}, rootOperationPersistenceError(err)
 	}
 	if err = tx.Commit(); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	wakeWatch(service.watch.refresh)
 	return RootOperationResult{Response: body, Created: true}, nil
@@ -144,11 +144,11 @@ func (service *Service) AddRoot(ctx context.Context, operation RootOperation, pa
 func (service *Service) DisableRoot(ctx context.Context, operation RootOperation, id string, expectedRevision int64) (RootOperationResult, error) {
 	key := strings.TrimSpace(operation.IdempotencyKey)
 	if !uuid.Valid(id) {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效。"}
 	}
 	id = strings.ToLower(id)
 	if expectedRevision < 1 {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "状态或 revision 无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "目录状态或版本无效。"}
 	}
 	fp := operationFingerprint(map[string]any{"root_id": id, "status": "disabled", "expected_revision": expectedRevision})
 	tx, replay, err := service.beginRootOperation(ctx, operation.ActorID, "disable", key, fp)
@@ -160,21 +160,21 @@ func (service *Service) DisableRoot(ctx context.Context, operation RootOperation
 	var rev int64
 	err = tx.QueryRowContext(ctx, "SELECT path,status,revision FROM library_roots WHERE id=$1::uuid FOR UPDATE", id).Scan(&path, &status, &rev)
 	if err == sql.ErrNoRows {
-		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在"}
+		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在。"}
 	}
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if rev != expectedRevision {
-		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本已变化"}
+		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本已变化。"}
 	}
 	if status != "active" {
-		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录状态已变化"}
+		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录状态已变化。"}
 	}
 	newRev := rev + 1
 	_, err = tx.ExecContext(ctx, "UPDATE library_roots SET status='disabled',revision=$2,updated_at=NOW() WHERE id=$1::uuid", id, newRev)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "operation_failed", Message: "无法停用目录", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "operation_failed", Message: "无法停用目录。", Err: err}
 	}
 	result := map[string]any{"id": id, "path": filepathBase(path), "status": "disabled", "revision": newRev}
 	body, _ := json.Marshal(result)
@@ -183,7 +183,7 @@ func (service *Service) DisableRoot(ctx context.Context, operation RootOperation
 		return RootOperationResult{}, rootOperationPersistenceError(err)
 	}
 	if err = tx.Commit(); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	wakeWatch(service.watch.refresh)
 	return RootOperationResult{Response: body}, nil
@@ -193,11 +193,11 @@ func (service *Service) DisableRoot(ctx context.Context, operation RootOperation
 func (service *Service) RestoreRoot(ctx context.Context, operation RootOperation, id string, expectedRevision int64) (RootOperationResult, error) {
 	key := strings.TrimSpace(operation.IdempotencyKey)
 	if !uuid.Valid(id) {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效。"}
 	}
 	id = strings.ToLower(id)
 	if expectedRevision < 1 {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "revision 无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "目录版本无效。"}
 	}
 	fp := operationFingerprint(map[string]any{"root_id": id, "expected_revision": expectedRevision})
 	tx, replay, err := service.beginRootOperation(ctx, operation.ActorID, "restore", key, fp)
@@ -209,23 +209,23 @@ func (service *Service) RestoreRoot(ctx context.Context, operation RootOperation
 	var rev int64
 	err = tx.QueryRowContext(ctx, "SELECT path,status,revision FROM library_roots WHERE id=$1::uuid FOR UPDATE", id).Scan(&path, &status, &rev)
 	if err == sql.ErrNoRows {
-		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在"}
+		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在。"}
 	}
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if rev != expectedRevision || status != "disabled" {
-		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本或状态已变化"}
+		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本或状态已变化。"}
 	}
 	var beforeStatus string
 	// 停用期间允许改路径，因此恢复依据不要求与当前 revision 紧邻。
 	err = tx.QueryRowContext(ctx, `SELECT before_state->>'status' FROM library_root_operations WHERE root_id=$1::uuid AND operation_type='disable' AND status='succeeded' ORDER BY created_at DESC LIMIT 1`, id).Scan(&beforeStatus)
 	if err != nil || beforeStatus != "active" {
-		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "找不到可恢复的目录状态"}
+		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "无法找到可恢复的目录状态。"}
 	}
 	newRev := rev + 1
 	if _, err = tx.ExecContext(ctx, "UPDATE library_roots SET status='active',watch_baseline_at=NULL,last_poll_started_at=NULL,revision=$2,updated_at=NOW() WHERE id=$1::uuid", id, newRev); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "operation_failed", Message: "无法恢复目录", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "operation_failed", Message: "无法恢复目录。", Err: err}
 	}
 	result := map[string]any{"id": id, "path": filepathBase(path), "status": "active", "revision": newRev}
 	body, _ := json.Marshal(result)
@@ -234,7 +234,7 @@ func (service *Service) RestoreRoot(ctx context.Context, operation RootOperation
 		return RootOperationResult{}, rootOperationPersistenceError(err)
 	}
 	if err = tx.Commit(); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	wakeWatch(service.watch.refresh)
 	return RootOperationResult{Response: body}, nil
@@ -244,18 +244,18 @@ func (service *Service) RestoreRoot(ctx context.Context, operation RootOperation
 func (service *Service) RelocateRoot(ctx context.Context, operation RootOperation, id string, expectedRevision int64, path string, reservedPaths []string) (RootOperationResult, error) {
 	key := strings.TrimSpace(operation.IdempotencyKey)
 	if !uuid.Valid(id) {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效。"}
 	}
 	id = strings.ToLower(id)
 	if key == "" {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "请求需要 Idempotency-Key"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "操作请求缺少标识。"}
 	}
 	if path == "" || expectedRevision < 1 {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "路径或 revision 无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "目录路径或版本无效。"}
 	}
 	safePath, err := ValidatePath(path, reservedPaths)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内。", Err: err}
 	}
 	fp := operationFingerprint(map[string]any{"root_id": id, "path": safePath, "expected_revision": expectedRevision})
 	tx, replay, err := service.beginRootOperation(ctx, operation.ActorID, "relocate", key, fp)
@@ -266,30 +266,30 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 
 	acquired, err := TryLockScanCoordination(ctx, tx)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if !acquired {
-		return RootOperationResult{}, &RootOperationError{Code: "scan_running", Message: "正在扫描，稍后再试"}
+		return RootOperationResult{}, &RootOperationError{Code: "scan_running", Message: "扫描正在进行。请稍后重试。"}
 	}
 	var previousPath string
 	var rev int64
 	err = tx.QueryRowContext(ctx, "SELECT path,revision FROM library_roots WHERE id=$1::uuid FOR UPDATE", id).Scan(&previousPath, &rev)
 	if err == sql.ErrNoRows {
-		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在"}
+		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在。"}
 	}
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if rev != expectedRevision {
-		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本已变化"}
+		return RootOperationResult{}, &RootOperationError{Code: "revision_conflict", Message: "目录版本已变化。"}
 	}
 	var registered bool
 	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM library_roots WHERE path=$1 AND id<>$2::uuid)", safePath, id).Scan(&registered)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if registered {
-		return RootOperationResult{}, &RootOperationError{Code: "path_already_registered", Message: "这个文件夹已经添加过了"}
+		return RootOperationResult{}, &RootOperationError{Code: "path_already_registered", Message: "此文件夹已添加。"}
 	}
 	newRev := rev
 	if safePath != previousPath {
@@ -299,15 +299,15 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 			// 新增目录不持扫描锁；预查后发生的并发登记仍由路径唯一约束裁决。
 			var postgresError *pgconn.PgError
 			if errors.As(err, &postgresError) && postgresError.Code == "23505" && postgresError.ConstraintName == "library_roots_path_key" {
-				return RootOperationResult{}, &RootOperationError{Code: "path_already_registered", Message: "这个文件夹已经添加过了"}
+				return RootOperationResult{}, &RootOperationError{Code: "path_already_registered", Message: "此文件夹已添加。"}
 			}
-			return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+			return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 		}
 	}
 	// 在目录行锁之后独立读取排除项，沿用安全 basename 与有序相对路径投影。
 	root, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id))
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	result := map[string]any{"id": root.ID, "name": root.Name, "path": root.Path, "status": root.Status, "revision": root.Revision, "excluded_paths": root.ExcludedPaths}
 	body, _ := json.Marshal(result)
@@ -320,7 +320,7 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 		return RootOperationResult{}, rootOperationPersistenceError(err)
 	}
 	if err = tx.Commit(); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	wakeWatch(service.watch.refresh)
 	return RootOperationResult{Response: body}, nil

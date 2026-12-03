@@ -147,7 +147,7 @@ func (k lyricsKind) Revert(ctx context.Context, tx *sql.Tx, id string, original 
 	var trackID string
 	err = tx.QueryRowContext(ctx, `DELETE FROM track_external_lyrics WHERE track_id=$1 AND operation_id=$2 RETURNING track_id`, change.marker.targetID, original.ID).Scan(&trackID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Outcome{}, operations.Conflict("item_stale", "外部歌词已经变化")
+		return operations.Outcome{}, operations.Conflict("item_stale", "外部歌词已经变化。")
 	}
 	if err != nil {
 		return operations.Outcome{}, err

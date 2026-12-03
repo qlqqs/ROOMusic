@@ -23,7 +23,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *plugins.Store) {
 				return
 			}
 			if s == nil {
-				httpserver.WriteError(w, r, 503, "plugins_unavailable", "插件宿主不可用")
+				httpserver.WriteError(w, r, 503, "plugins_unavailable", "插件服务暂时不可用。")
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, plugins.MaxPackage+(64<<10))
@@ -34,9 +34,9 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *plugins.Store) {
 			case errors.Is(err, plugins.ErrInvalid):
 				httpserver.WriteError(w, r, 400, "invalid_plugin", err.Error())
 			case errors.Is(err, plugins.ErrNotFound):
-				httpserver.WriteError(w, r, 404, "not_found", "插件不存在")
+				httpserver.WriteError(w, r, 404, "not_found", "插件不存在。")
 			case err != nil:
-				httpserver.WriteError(w, r, 503, "plugins_unavailable", "插件操作失败")
+				httpserver.WriteError(w, r, 503, "plugins_unavailable", "无法完成插件操作。")
 			case status == 204:
 				w.WriteHeader(status)
 			default:

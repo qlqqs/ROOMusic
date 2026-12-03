@@ -258,7 +258,7 @@ func (k LocalGroupingOperations) Revert(ctx context.Context, tx *sql.Tx, id stri
 		return out, err
 	}
 	if n != 1 {
-		return out, operations.Conflict("revert_conflict", "归组的写入者已变化")
+		return out, operations.Conflict("revert_conflict", "归组已由其他操作修改。")
 	}
 	if before.Owner != "" {
 		if err = storeGroup(ctx, tx, before); err != nil {

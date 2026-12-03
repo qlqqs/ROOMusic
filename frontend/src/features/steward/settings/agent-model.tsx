@@ -31,7 +31,7 @@ function probeFailureText(error: unknown): string {
     case "provider_timeout":
       return "模型接口未在规定时间内完成检测，请稍后重试。";
     case "provider_unreachable":
-      return failure.message === "" ? "无法连接模型接口。" : `${failure.message}。`;
+      return failure.message === "" ? "无法连接模型接口。" : `${failure.message.replace(/。$/, "")}。`;
     case "steward_not_configured":
       return "请先填写接口地址；如果已保存的密钥无法解密，请重新填写。";
     default:

@@ -38,7 +38,7 @@ func (m *ModelMatcher) readSelectedPlugin(ctx context.Context, tx *sql.Tx, in Ex
 	}
 	body, err := sources.ReadAlbum(ctx, finder, in.ExternalID, 4)
 	if errors.Is(err, sources.ErrNotFound) {
-		return selectedPluginAlbum{}, operations.NotFound("not_found", "插件专辑不存在")
+		return selectedPluginAlbum{}, operations.NotFound("not_found", "插件专辑不存在。")
 	}
 	if err != nil {
 		return selectedPluginAlbum{}, err
@@ -89,7 +89,7 @@ func (m *ModelMatcher) pluginSelectionEvidence(ctx context.Context, tx *sql.Tx, 
 	var eligible bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_eligible_releases WHERE id=$1)`, id).Scan(&eligible)
 	if err == nil && !eligible {
-		return e, operations.Conflict("not_eligible", "发行没有整理资格")
+		return e, operations.Conflict("not_eligible", "此发行不符合整理条件。")
 	}
 	return e, err
 }

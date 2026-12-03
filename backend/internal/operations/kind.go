@@ -101,18 +101,18 @@ func RevertExecutor(kind Kind, originalID string) Executor {
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (Outcome, error) {
 		original, err := LoadForUpdate(ctx, tx, originalID)
 		if errors.Is(err, ErrNotFound) {
-			return Outcome{}, NotFound("not_found", "操作记录不存在")
+			return Outcome{}, NotFound("not_found", "操作记录不存在。")
 		}
 		if err != nil {
 			return Outcome{}, err
 		}
 		switch {
 		case original.Type == TypeRevert:
-			return Outcome{}, Conflict("not_revertible", "撤销不能再被撤销；需要的话请重新修改")
+			return Outcome{}, Conflict("not_revertible", "无法撤销此前的撤销操作。如有需要。请重新修改。")
 		case original.Type != kind.Type():
-			return Outcome{}, Conflict("not_revertible", "这类操作不支持撤销")
+			return Outcome{}, Conflict("not_revertible", "此类操作不支持撤销。")
 		case original.RevertedByID != "":
-			return Outcome{}, Conflict("already_reverted", "这条操作已经撤销过了")
+			return Outcome{}, Conflict("already_reverted", "此操作已撤销。")
 		}
 		outcome, err := kind.Revert(ctx, tx, operationID, original)
 		if err != nil {

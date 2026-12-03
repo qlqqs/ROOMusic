@@ -39,7 +39,7 @@ func (h *Handlers) apiKeys(w http.ResponseWriter, r *http.Request) {
 	key, err := h.service.CreateAPIKey(r.Context(), user.ID, input.Name)
 	switch {
 	case errors.Is(err, auth.ErrKeyName):
-		httpserver.WriteError(w, r, 400, "invalid_input", "名称须为 1 至 64 个字符")
+		httpserver.WriteError(w, r, 400, "invalid_input", "名称须为 1 至 64 个字符。")
 	case err != nil:
 		unavailable(w, r)
 	default:
@@ -68,7 +68,7 @@ func (h *Handlers) apiKey(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		httpserver.WriteError(w, r, 404, "not_found", "密钥不存在")
+		httpserver.WriteError(w, r, 404, "not_found", "密钥不存在。")
 	case err != nil:
 		unavailable(w, r)
 	case r.Method == http.MethodDelete:

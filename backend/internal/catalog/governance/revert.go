@@ -20,7 +20,7 @@ import (
 
 // errRevertConflict 表示目标在这条操作之后又被修改过。
 func errRevertConflict() error {
-	return operations.Conflict("revert_conflict", "这张专辑之后又被修改过，不能撤销这一条")
+	return operations.Conflict("revert_conflict", "此专辑已有后续修改，无法撤销此次操作。")
 }
 
 // CorrectionOperations 返回字段修正操作的撤销与展示能力。

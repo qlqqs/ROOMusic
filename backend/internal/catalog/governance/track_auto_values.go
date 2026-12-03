@@ -36,9 +36,9 @@ func lockAutoTrack(ctx context.Context, tx *sql.Tx, id string, present bool) (*L
  WHERE t.id=$1 AND (NOT $2 OR t.source_status='present') FOR UPDATE OF r`, id, present).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		if present {
-			return nil, operations.NotFound("not_found", "曲目不存在")
+			return nil, operations.NotFound("not_found", "曲目不存在。")
 		}
-		return nil, operations.Conflict("revert_conflict", "曲目已不存在")
+		return nil, operations.Conflict("revert_conflict", "曲目已不存在。")
 	}
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[strin
 
 func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAutoIntent) (operations.Outcome, error) {
 	if len(next) == 0 {
-		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的曲目自动值")
+		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有可应用至曲目的自动整理结果。")
 	}
 	before := trackAutoSnapshot(t.state, next, t.current)
 	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, before.Fields); err != nil {

@@ -126,11 +126,11 @@ type Error struct {
 func (e *Error) Error() string { return e.Message }
 
 var (
-	errInvalid     = &Error{Code: "invalid_input", Message: "上传清单、路径或文件大小无效"}
-	errUnavailable = &Error{Code: "upload_unwritable", Message: "上传目录不可写"}
-	errSpace       = &Error{Code: "insufficient_space", Message: "上传目录空间不足"}
-	errDisabled    = &Error{Code: "root_disabled", Message: "所选音乐目录已停用、移除或改址"}
-	errClosed      = &Error{Code: "upload_state_conflict", Message: "上传状态已变化"}
-	errMissing     = &Error{Code: "not_found", Message: "找不到这项上传"}
-	errChunkSize   = &Error{Code: "chunk_too_large", Message: "分块超过 32 MiB"}
+	errInvalid     = &Error{Code: "invalid_input", Message: "上传清单、路径或文件大小无效。"}
+	errUnavailable = &Error{Code: "upload_unwritable", Message: "无法写入上传目录。"}
+	errSpace       = &Error{Code: "insufficient_space", Message: "上传目录空间不足。"}
+	errDisabled    = &Error{Code: "root_disabled", Message: "所选音乐目录已停用、移除或更改路径。"}
+	errClosed      = &Error{Code: "upload_state_conflict", Message: "上传状态已变化。"}
+	errMissing     = &Error{Code: "not_found", Message: "此上传任务不存在。"}
+	errChunkSize   = &Error{Code: "chunk_too_large", Message: "分块超过 32 MiB。"}
 )

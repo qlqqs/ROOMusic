@@ -92,7 +92,7 @@ func lockVisibleGroup(ctx context.Context, tx *sql.Tx, groupID string) (lockedGr
 	var stored sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT edit_revision, default_release_id::text FROM release_groups WHERE id=$1::uuid FOR UPDATE`, groupID).Scan(&locked.revision, &stored)
 	if errors.Is(err, sql.ErrNoRows) {
-		return lockedGroup{}, operations.NotFound("not_found", "专辑不存在")
+		return lockedGroup{}, operations.NotFound("not_found", "专辑不存在。")
 	}
 	if err != nil {
 		return lockedGroup{}, err
@@ -103,7 +103,7 @@ func lockVisibleGroup(ctx context.Context, tx *sql.Tx, groupID string) (lockedGr
 		return lockedGroup{}, err
 	}
 	if !visible {
-		return lockedGroup{}, operations.NotFound("not_found", "专辑不存在")
+		return lockedGroup{}, operations.NotFound("not_found", "专辑不存在。")
 	}
 	return locked, nil
 }
@@ -170,10 +170,10 @@ func GroupDefaultExecutor(request GroupDefaultRequest) operations.Executor {
 			return operations.Outcome{}, errRevisionConflict()
 		}
 		if target != "" && (!targetExists || !targetVisible || targetGroup != groupID) {
-			return operations.Outcome{}, operations.Conflict("not_in_group", "这个版本不在这张专辑里，或现在不可见")
+			return operations.Outcome{}, operations.Conflict("not_in_group", "此发行不属于此专辑，或当前不可见。")
 		}
 		if target == locked.defaultRelease {
-			return operations.Outcome{}, operations.Invalid("no_changes", "没有需要修改的内容")
+			return operations.Outcome{}, operations.Invalid("no_changes", "没有可修改的内容。")
 		}
 
 		previous, err := loadDefaultSnapshot(ctx, tx, locked.defaultRelease)

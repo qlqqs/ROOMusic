@@ -94,7 +94,7 @@ func releaseMergeExecutor(request ReleaseMergeRequest, check func(context.Contex
 			}
 		}
 		if request.Token != plan.Token {
-			return empty, operations.Conflict("merge_changed", "预览后发行内容已变化，请重新预览")
+			return empty, operations.Conflict("merge_changed", "发行内容已在预览后变化。请重新预览。")
 		}
 
 		before := mergeRecordState{Source: mergeRecordedSource{s.source, s.sourceRevision}, Target: s.target, Media: []mergeRecordedMedium{}}

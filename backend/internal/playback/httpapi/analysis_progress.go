@@ -15,7 +15,7 @@ func (handlers *Handlers) analysisProgress(w http.ResponseWriter, r *http.Reques
 	result, err := handlers.progress.LoadProgress(r.Context())
 	if err != nil {
 		handlers.logger.ErrorContext(r.Context(), "音频分析进度读取失败", "error", err)
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "暂时无法读取音频分析进度")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "暂时无法加载音频分析进度。")
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, result)

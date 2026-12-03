@@ -30,14 +30,14 @@ func (h *Handlers) artistCommand(write bool, handle func(http.ResponseWriter, *h
 	return h.admin(func(w http.ResponseWriter, r *http.Request, user identity.User) {
 		id := strings.ToLower(r.PathValue("id"))
 		if !uuid.Valid(id) {
-			httpserver.WriteError(w, r, 400, "invalid_id", "艺人标识无效")
+			httpserver.WriteError(w, r, 400, "invalid_id", "艺人标识无效。")
 			return
 		}
 		cmd := curation.ArtistEditRequest{ArtistID: id, ActorID: user.ID, RequestID: r.Header.Get("X-Request-ID")}
 		if write {
 			key, ok := operations.NormalizeKey(r.Header.Get("Idempotency-Key"))
 			if !ok {
-				httpserver.WriteError(w, r, 400, "invalid_input", "请求需要 Idempotency-Key（UUID）")
+				httpserver.WriteError(w, r, 400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 				return
 			}
 			cmd.Key = key
@@ -121,7 +121,7 @@ func (h *Handlers) artistWebSearch(w http.ResponseWriter, r *http.Request, cmd c
 
 func (h *Handlers) startArtistWeb(r *http.Request, actor, artist, reason string) error {
 	if reason != "" {
-		return operations.Conflict(reason, "请检查管家模型和网页搜索设置")
+		return operations.Conflict(reason, "请检查管家模型和网页搜索设置。")
 	}
 	if err := h.writer.StartArtistWeb(r.Context(), actor, artist); err != nil {
 		return err

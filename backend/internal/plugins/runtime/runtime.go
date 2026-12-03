@@ -22,7 +22,7 @@ const Timeout = 10 * time.Second
 // 来宾模块与 Extism 的交换区各有一份线性内存，共享 64 MiB 预算。
 const pagesPerMemory = 512
 
-var ErrExport = errors.New("插件 ABI 导出无效")
+var ErrExport = errors.New("插件与当前运行环境不兼容")
 
 type Engine struct {
 	exportNames []string
@@ -117,7 +117,7 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 	functions := mod.ExportedFunctions()
 	result := map[string]bool{}
 	if functions["describe"] == nil {
-		return nil, fmt.Errorf("%w：插件缺少 describe", ErrExport)
+		return nil, fmt.Errorf("%w：插件缺少功能声明。", ErrExport)
 	}
 	for _, name := range e.exportNames {
 		def := functions[name]
@@ -125,7 +125,7 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 			continue
 		}
 		if len(def.ParamTypes()) != 0 || len(def.ResultTypes()) != 1 || def.ResultTypes()[0] != api.ValueTypeI32 {
-			return nil, fmt.Errorf("%w：%s 应为无参数并返回 i32 的函数", ErrExport, name)
+			return nil, fmt.Errorf("%w：%s 的函数签名无效，应无参数并返回 32 位整数。", ErrExport, name)
 		}
 		result[name] = true
 	}

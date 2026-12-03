@@ -41,14 +41,14 @@ func isArtistEntity(entry ArtistLinkPreview) bool {
 func (w *Writer) PreviewArtistIdentity(ctx context.Context, gate *Sources, item PendingItem, source, externalID string) (ArtistIdentityPreview, error) {
 	plan := ArtistIdentityPreview{item: item}
 	if item.Kind != "artist_identity" || item.TargetType != "artist" {
-		return plan, operations.Invalid("invalid_input", "需要艺人身份待定项")
+		return plan, operations.Invalid("invalid_input", "请先选择艺人身份待定项。")
 	}
 	switch {
 	case source == "musicbrainz" && uuid.Valid(externalID):
 		externalID = strings.ToLower(externalID)
 	case item.ArtistWebGeneration == nil && source == "wikidata" && sources.ValidWikidataID(externalID):
 	default:
-		return plan, operations.Invalid("invalid_input", "外部艺人编号无效")
+		return plan, operations.Invalid("invalid_input", "外部艺人编号无效。")
 	}
 	id, err := effectiveArtist(ctx, w.db, item.ArtistID)
 	if err != nil {
@@ -68,26 +68,26 @@ func (w *Writer) PreviewArtistIdentity(ctx context.Context, gate *Sources, item 
 		return plan, err
 	}
 	if suppressed {
-		return plan, operations.Conflict("suppressed", "此艺人对应已标记不再提出")
+		return plan, operations.Conflict("suppressed", "此艺人对应已忽略。")
 	}
 	if occupied {
-		return plan, operations.Conflict("occupied", "艺人已有外部对应")
+		return plan, operations.Conflict("occupied", "艺人已有外部对应。")
 	}
 	plan.Entry, err = w.PreviewArtistLink(ctx, gate, id, externalID)
 	if err != nil {
 		return plan, err
 	}
 	if !strings.EqualFold(plan.Entry.entryID, externalID) {
-		return plan, operations.Conflict("identity_mismatch", "资料源返回的条目编号与候选不符")
+		return plan, operations.Conflict("identity_mismatch", "外部来源返回的条目编号与候选不一致。")
 	}
 	if !isArtistEntity(plan.Entry) {
-		return plan, operations.Invalid("not_an_artist", "条目类型不是个人或音乐团体")
+		return plan, operations.Invalid("not_an_artist", "条目类型不是个人或音乐团体。")
 	}
 	if item.ArtistWebGeneration != nil {
 		plan.Entry.WikidataID = nil
 	}
 	if item.ArtistWebGeneration == nil && !plan.Entry.NameMatch {
-		return plan, operations.Invalid("identity_mismatch", "条目名字与本地艺人或别名不符")
+		return plan, operations.Invalid("identity_mismatch", "条目名称与本地艺人的名称或别名不匹配。")
 	}
 	return plan, nil
 }

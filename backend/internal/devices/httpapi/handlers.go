@@ -55,7 +55,7 @@ func decode(w http.ResponseWriter, r *http.Request, body any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(body) != nil || decoder.Decode(new(any)) != io.EOF {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效。")
 		return false
 	}
 	return true
@@ -70,7 +70,7 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 		httpserver.WriteJSON(w, http.StatusOK, result)
 		return
 	}
-	status, code, message := http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用"
+	status, code, message := http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。"
 	switch {
 	case errors.Is(err, devices.ErrAirPlayDisabled):
 		status, code, message = 409, "airplay_disabled", devices.ErrAirPlayDisabled.Error()
@@ -95,7 +95,7 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 	case errors.Is(err, devices.ErrGrantUser):
 		status, code, message = 400, "invalid_input", devices.ErrGrantUser.Error()
 	case errors.Is(err, upnp.ErrDeviceAddress):
-		status, code, message = 400, "invalid_address", "需要局域网设备 IP 或同主机的 HTTP 描述地址"
+		status, code, message = 400, "invalid_address", "请输入局域网设备的 IP 地址，或同一设备的 HTTP 描述地址。"
 	case errors.Is(err, devices.ErrProbe):
 		status, code, message = 422, "device_unreachable", devices.ErrProbe.Error()
 	case errors.Is(err, devices.ErrDiscovery):
@@ -115,7 +115,7 @@ func (h *Handlers) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body == (devices.SettingsUpdate{}) {
-		httpserver.WriteError(w, r, 400, "invalid_input", "需要指定设备开关或共享开关")
+		httpserver.WriteError(w, r, 400, "invalid_input", "请指定是否启用设备或共享设备。")
 		return
 	}
 	v, err := h.service.UpdateSettings(r.Context(), body)

@@ -395,7 +395,7 @@ func (s *Service) SavePollInterval(ctx context.Context, id string, minutes int) 
 	switch minutes {
 	case 15, 60, 240, 720, 1440:
 	default:
-		return &RootOperationError{Code: "invalid_input", Message: "定时扫描间隔无效"}
+		return &RootOperationError{Code: "invalid_input", Message: "定时扫描间隔无效。"}
 	}
 	result, err := s.database.ExecContext(ctx, `UPDATE library_roots SET poll_interval_minutes=$2 WHERE id=$1`, id, minutes)
 	if err != nil {
@@ -406,7 +406,7 @@ func (s *Service) SavePollInterval(ctx context.Context, id string, minutes int) 
 		return err
 	}
 	if n == 0 {
-		return &RootOperationError{Code: "not_found", Message: "目录不存在"}
+		return &RootOperationError{Code: "not_found", Message: "目录不存在。"}
 	}
 	wakeWatch(s.watch.refresh)
 	return nil

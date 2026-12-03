@@ -26,16 +26,16 @@ func NormalizeTrackAutoFields(fields map[string]catalog.CorrectionIntent) (map[s
 
 func normalizeAutoFields(fields map[string]catalog.CorrectionIntent, definitions []catalog.CorrectableField) (map[string]catalog.CorrectionIntent, error) {
 	if len(fields) == 0 {
-		return nil, invalidCorrection("至少需要一个自动整理字段")
+		return nil, invalidCorrection("请至少选择一项要自动整理的信息。")
 	}
 	raw := make(map[string]RawCorrectionChange, len(fields))
 	for name, intent := range fields {
 		if intent.Mode == catalog.CorrectionClear {
-			return nil, invalidCorrection("自动整理只能设值或留空")
+			return nil, invalidCorrection("自动整理仅支持填写内容或留空。")
 		}
 		value, err := json.Marshal(intent.Value)
 		if err != nil {
-			return nil, invalidCorrection("字段值无效")
+			return nil, invalidCorrection("信息的内容无效。")
 		}
 		raw[name] = RawCorrectionChange{Mode: intent.Mode, Value: value}
 	}
@@ -92,7 +92,7 @@ func lockAutoReleaseRow(ctx context.Context, tx *sql.Tx, releaseID string, requi
 			Scan(&locked.revision, &locked.editRevision)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.NotFound("not_found", "发行版本不存在")
+		return nil, operations.NotFound("not_found", "发行不存在。")
 	}
 	if err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func LockAutoReleaseOfTrack(ctx context.Context, tx *sql.Tx, trackID string) (*L
 	err := tx.QueryRowContext(ctx, `SELECT m.release_id::text FROM tracks t JOIN media m ON m.id=t.medium_id
  WHERE t.id=$1::uuid AND t.source_status='present'`, trackID).Scan(&releaseID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.NotFound("not_found", "曲目不存在")
+		return nil, operations.NotFound("not_found", "曲目不存在。")
 	}
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (r *LockedAutoRelease) Write(ctx context.Context, operationID string, field
 
 func writeAutoFields(ctx context.Context, target lockedAutoFields, operationID string, fields map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel, basis map[string]json.RawMessage, snapshot string) (operations.Outcome, error) {
 	if len(fields) == 0 {
-		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要写入的自动值")
+		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有可应用的自动整理结果。")
 	}
 	next := make(map[string]*ownedAutoIntent, len(fields))
 	for name, intent := range fields {

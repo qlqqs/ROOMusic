@@ -49,7 +49,7 @@ func (g *ArtistGovernance) CandidateIgnoreExecutor(request ArtistCandidateIgnore
 			return operations.Outcome{}, err
 		}
 		if request.ArtistID == request.OtherArtistID {
-			return operations.Outcome{}, operations.Conflict("same_artist", "不能选择同一位艺人")
+			return operations.Outcome{}, operations.Conflict("same_artist", "不能选择同一位艺人。")
 		}
 		identities, err := lockArtists(ctx, tx, request.ArtistID, request.OtherArtistID)
 		if err != nil {
@@ -96,7 +96,7 @@ func setNamePairIgnores(ctx context.Context, tx *sql.Tx, operationID string, req
 		return err
 	}
 	if !keysExist {
-		return operations.NotFound("not_found", "名字不存在")
+		return operations.NotFound("not_found", "名字不存在。")
 	}
 	var valid bool
 	if err := tx.QueryRowContext(ctx, artistCandidateResolvedSQL+` SELECT NOT EXISTS (
@@ -133,7 +133,7 @@ func setNamePairIgnores(ctx context.Context, tx *sql.Tx, operationID string, req
 		return err
 	}
 	if !changed {
-		return operations.Invalid("no_changes", "没有需要修改的内容")
+		return operations.Invalid("no_changes", "没有可修改的内容。")
 	}
 	if *request.Ignored {
 		_, err = tx.ExecContext(ctx, `INSERT INTO artist_candidate_ignores(left_key_id,right_key_id,operation_id)

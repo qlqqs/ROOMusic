@@ -157,7 +157,7 @@ func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseM
 
 func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]ReleaseMatchResult, bool, error) {
 	if !uuid.Valid(id) {
-		return nil, false, operations.Invalid("invalid_input", "发行编号无效")
+		return nil, false, operations.Invalid("invalid_input", "发行编号无效。")
 	}
 	var data []byte
 	var visible, eligible bool
@@ -190,7 +190,7 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 		return nil, false, err
 	}
 	if !visible {
-		return nil, false, operations.NotFound("not_found", "发行不存在")
+		return nil, false, operations.NotFound("not_found", "发行不存在。")
 	}
 	var stored []releaseMatchRead
 	if err := json.Unmarshal(data, &stored); err != nil {
@@ -232,7 +232,7 @@ func matchListState(states []string) (string, error) {
 		return apicontract.ConflictOpen, nil
 	}
 	if len(states) != 1 || !slices.Contains(apicontract.ConflictStates(), states[0]) {
-		return "", operations.Invalid("invalid_input", "匹配处理状态无效")
+		return "", operations.Invalid("invalid_input", "匹配处理状态无效。")
 	}
 	return states[0], nil
 }
@@ -245,7 +245,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
 	category := ""
 	if len(filter) > 0 {
 		if len(filter) != 1 || !validConflictCategory(filter[0]) {
-			return nil, operations.Invalid("invalid_input", "冲突类别无效")
+			return nil, operations.Invalid("invalid_input", "冲突类别无效。")
 		}
 		category = filter[0]
 	}

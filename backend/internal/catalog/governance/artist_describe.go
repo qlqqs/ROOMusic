@@ -216,7 +216,7 @@ func (ArtistRenameKind) Type() string          { return operations.TypeArtistRen
 func (ArtistCandidateIgnoreKind) Type() string { return operations.TypeArtistCandidateIgnore }
 
 func (ArtistSplitKind) Revert(context.Context, *sql.Tx, string, operations.Record) (operations.Outcome, error) {
-	return operations.Outcome{}, operations.Conflict("not_revertible", "艺人拆分不能撤销，需要时可以再合并")
+	return operations.Outcome{}, operations.Conflict("not_revertible", "无法撤销艺人拆分。如有需要，可重新合并。")
 }
 func (ArtistSplitKind) Describe(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {
 	return describeArtistRecords(ctx, q, records)

@@ -20,9 +20,9 @@ func (h *Handlers) putArtistImage(w http.ResponseWriter, r *http.Request, cmd cu
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			httpserver.WriteError(w, r, http.StatusRequestEntityTooLarge, "invalid_input", "图片超过大小限制")
+			httpserver.WriteError(w, r, http.StatusRequestEntityTooLarge, "invalid_input", "图片超过大小限制。")
 		} else {
-			httpserver.WriteError(w, r, 400, "invalid_input", "需要提供艺人版本号与图片文件")
+			httpserver.WriteError(w, r, 400, "invalid_input", "请提供最新的艺人信息版本和图片文件。")
 		}
 		return
 	}

@@ -115,7 +115,7 @@ func Conflict(code, message string) *Failure {
 	return &Failure{Class: ClassConflict, Code: code, Message: message}
 }
 
-var errIdempotencyConflict = Conflict("idempotency_conflict", "幂等键已用于其他请求")
+var errIdempotencyConflict = Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
 
 // Problem 把 Run 与执行器返回的错误翻译成传输层需要的三项：HTTP 状态码、稳定错误码与说明。
 // 状态码只是整数，operations 本身不导入 net/http。500 与 503 由调用方记录日志，响应里不含内部细节。
@@ -133,9 +133,9 @@ func Problem(err error) (status int, code, message string) {
 		}
 		return status, failure.Code, failure.Message
 	case errors.Is(err, ErrUnavailable):
-		return 503, "database_unavailable", "服务暂不可用"
+		return 503, "database_unavailable", "服务暂时不可用。"
 	default:
-		return 500, "operation_failed", "操作未能完成"
+		return 500, "operation_failed", "无法完成操作。"
 	}
 }
 

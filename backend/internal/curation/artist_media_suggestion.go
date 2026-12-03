@@ -22,13 +22,13 @@ func (w *Writer) AcceptArtistMedia(ctx context.Context, e ModelException, media 
 		return err
 	}
 	if !SuggestionRecorded(item) || item.ID != media.ItemID || item.Kind != "artist_identity" {
-		return operations.Conflict("exception_stale", "艺人建议已变更")
+		return operations.Conflict("exception_stale", "艺人建议已变更。")
 	}
 	var stored artwork.Stored
 	if media.ImageURL != "" {
 		stored, err = w.artworks.Describe(media.Image)
 		if err != nil || min(stored.Width, stored.Height) < 200 || stored.MIMEType == "image/gif" {
-			return operations.Invalid("invalid_input", "艺人图片格式或尺寸无效")
+			return operations.Invalid("invalid_input", "艺人图片格式或尺寸无效。")
 		}
 	}
 	var ids []string
@@ -46,7 +46,7 @@ func (w *Writer) AcceptArtistMedia(ctx context.Context, e ModelException, media 
 				return out, err
 			}
 			if canonical != item.ArtistID {
-				return out, operations.Conflict("exception_stale", "艺人已合并")
+				return out, operations.Conflict("exception_stale", "艺人已合并。")
 			}
 			if err = checkWrite(ctx, tx, spec, actor, canonical, 0, 0); err != nil {
 				return out, err
@@ -59,7 +59,7 @@ func (w *Writer) AcceptArtistMedia(ctx context.Context, e ModelException, media 
 				return out, err
 			}
 			if current.operationID != "" {
-				return out, operations.Conflict("exception_stale", "艺人资料的缺口已变更")
+				return out, operations.Conflict("exception_stale", "艺人待补全的信息已变化。")
 			}
 			if k.field == "image" {
 				wrote, err = w.artworks.WriteIfChanged(ctx, tx, media.Image, stored)

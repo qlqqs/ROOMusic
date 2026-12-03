@@ -64,20 +64,20 @@ func checkMergeRevert(ctx context.Context, tx *sql.Tx, r operations.Record, sour
 		WHEN EXISTS (SELECT 1`+activeLaterMergeTargetSQL+` AND `+manualGroupChangeSQL+`) THEN 'group_changed'
 		ELSE '' END`+originalMerge, r.ID, r.TargetID, source).Scan(&conflict)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, operations.Conflict("merge_changed", "原来的专辑并入关系已变化")
+		return false, operations.Conflict("merge_changed", "原专辑的并入关系已变化。")
 	}
 	if err != nil {
 		return false, err
 	}
 	switch conflict {
 	case "later_claim":
-		return false, operations.Conflict(conflict, "并入后有发行被认领")
+		return false, operations.Conflict(conflict, "并入后有发行被认领。")
 	case "later_merge":
-		return false, operations.Conflict(conflict, "并入后有发行再次参与并入")
+		return false, operations.Conflict(conflict, "并入后有发行再次参与并入。")
 	case "source_has_media":
-		return false, operations.Conflict(conflict, "来源发行已有自己的碟")
+		return false, operations.Conflict(conflict, "来源发行已有自己的碟。")
 	case "source_revision_changed":
-		return false, operations.Conflict(conflict, "来源发行的修订号已变化")
+		return false, operations.Conflict(conflict, "来源发行已有更新。")
 	}
 	return conflict == "group_changed", nil
 }

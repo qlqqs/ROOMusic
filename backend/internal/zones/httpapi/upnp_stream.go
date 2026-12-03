@@ -30,7 +30,7 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "接口不支持该请求方法")
+		httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "请求的操作不受支持。")
 		return
 	}
 	source := identity.SourceOf(r.RemoteAddr)
@@ -52,7 +52,7 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 	}
 	if errors.Is(err, zones.ErrStreamGone) {
 		if !h.streamThrottled(w, r, h.streamThrottle.Failed(source)) {
-			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "音频流不存在")
+			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "音频流不存在。")
 		}
 		return
 	}
@@ -82,13 +82,13 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 
 func (h *Handlers) serveUPnPArtwork(w http.ResponseWriter, r *http.Request, resourceID string) {
 	if resourceID == "" || h.streamArtwork == nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在")
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在。")
 		return
 	}
 	head := r.Method == http.MethodHead
 	mime, data, err := h.streamArtwork(r.Context(), resourceID, head)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在")
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在。")
 		return
 	}
 	w.Header().Set("Content-Type", mime)
@@ -105,6 +105,6 @@ func (h *Handlers) streamThrottled(w http.ResponseWriter, r *http.Request, err e
 	}
 	throttled := err.(*identity.ThrottledError)
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(throttled.RetryAfter.Seconds()))))
-	httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts", "请稍后重试")
+	httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts", "请稍后重试。")
 	return true
 }

@@ -113,8 +113,8 @@ func currentRedo(ctx context.Context, q operations.Queryer, activeOnly bool) (*a
 
 type RedoRunning struct{ Run *apicontract.RedoRun }
 
-func (*RedoRunning) Error() string { return "正在全库重扫" }
-func (*RedoRunning) Unwrap() error { return operations.Conflict("redo_running", "正在全库重扫") }
+func (*RedoRunning) Error() string { return "全库重扫正在进行。请等待当前任务结束。" }
+func (*RedoRunning) Unwrap() error { return operations.Conflict("redo_running", "全库重扫正在进行。请等待当前任务结束。") }
 
 // 即便没有运行行，启动与各独立入队命令也要串行检查，以免同时排入两批工作。
 func guardStandaloneRedo(ctx context.Context, tx *sql.Tx) error {
@@ -152,7 +152,7 @@ func (r *RedoRunner) previousStart(ctx context.Context, q operations.Queryer, ac
 		return nil, err
 	}
 	if scope != "redo/start/"+mode || id == nil {
-		return nil, operations.Conflict("idempotency_conflict", "幂等键已用于其他请求")
+		return nil, operations.Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
 	}
 	return initialRun(*id, mode, *started), nil
 }
@@ -160,10 +160,10 @@ func (r *RedoRunner) previousStart(ctx context.Context, q operations.Queryer, ac
 func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apicontract.RedoRun, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
-		return nil, operations.Invalid("invalid_input", "请求需要 Idempotency-Key（UUID）")
+		return nil, operations.Invalid("invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 	}
 	if mode != apicontract.RedoKeepSettled && mode != apicontract.RedoSettled {
-		return nil, operations.Invalid("invalid_input", "全库重扫方式无效")
+		return nil, operations.Invalid("invalid_input", "全库重扫方式无效。")
 	}
 	// 启动前检查重放和互斥；真正创建时在扫描事务内再次核对。
 	preflight := func() (*apicontract.RedoRun, error) {
@@ -202,7 +202,7 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 		if prior, e := preflight(); e != nil || prior != nil {
 			return prior, e
 		}
-		return nil, operations.Conflict("scan_running", "曲库正在扫描")
+		return nil, operations.Conflict("scan_running", "曲库正在扫描。")
 	}
 	if err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicontract.RedoRun, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(id) {
-		return nil, operations.Invalid("invalid_input", "运行编号和幂等键必须为 UUID")
+		return nil, operations.Invalid("invalid_input", "整理任务编号或请求标识无效。")
 	}
 	id = strings.ToLower(id)
 	tx, err := r.writer.db.BeginTx(ctx, nil)
@@ -228,7 +228,7 @@ func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicon
 	}
 	row, err := readRedo(tx.QueryRowContext(ctx, "SELECT "+redoColumns+" FROM curation_redo_runs WHERE id=$1 FOR UPDATE", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.NotFound("not_found", "全库重扫运行不存在")
+		return nil, operations.NotFound("not_found", "全库重扫运行不存在。")
 	}
 	if err != nil {
 		return nil, err

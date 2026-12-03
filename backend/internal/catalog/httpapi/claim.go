@@ -30,7 +30,7 @@ func (handlers *Handlers) claimRelease(responseWriter http.ResponseWriter, reque
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求需要 Idempotency-Key（UUID）")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 		return
 	}
 	var body struct {
@@ -45,13 +45,13 @@ func (handlers *Handlers) claimRelease(responseWriter http.ResponseWriter, reque
 	message := ""
 	switch {
 	case body.ExpectedRevision < 1 || body.SourceRevision < 1:
-		message = "版本号无效"
+		message = "版本号无效。"
 	case !uuid.Valid(body.SourceReleaseID):
-		message = "旧版本标识无效"
+		message = "旧发行标识无效。"
 	case strings.EqualFold(body.SourceReleaseID, releaseID):
-		message = "不能把一个版本认领给它自己"
+		message = "无法用此发行认领自身。"
 	case body.Preview == "":
-		message = "认领需要预览的令牌"
+		message = "请先查看认领预览。"
 	}
 	if message != "" {
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
@@ -84,25 +84,25 @@ func (handlers *Handlers) claimPreview(responseWriter http.ResponseWriter, reque
 	}
 	sources := request.URL.Query()["source"]
 	if len(sources) != 1 || !uuid.Valid(sources[0]) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "旧版本标识无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "旧发行标识无效。")
 		return
 	}
 	sourceID := strings.ToLower(sources[0])
 	if sourceID == releaseID {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "不能把一个版本认领给它自己")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "无法用此发行认领自身。")
 		return
 	}
 	preview, err := handlers.governance.PreviewClaim(request.Context(), sourceID, releaseID)
 	var failure *operations.Failure
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行版本不存在")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
 	case errors.As(err, &failure):
 		handlers.writeOperationError(responseWriter, request, failure)
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取认领预览")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载认领预览。")
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, preview)
 	}

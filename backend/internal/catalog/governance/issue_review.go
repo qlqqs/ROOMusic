@@ -167,7 +167,7 @@ func writeIssueReview(ctx context.Context, tx *sql.Tx, releaseID, issue string, 
 
 // errIssueChanged 表示问题在页面读到之后变了（扫描改了依据，或问题已经不存在），核对的不是用户看到的那份情况。
 func errIssueChanged() error {
-	return operations.Conflict("issue_changed", "扫描刚刚改变了这个问题，请重新读取后再核对")
+	return operations.Conflict("issue_changed", "扫描更新了此问题。请刷新后重新核对。")
 }
 
 // IssueReviewExecutor 返回核对与取消核对的执行器，由 operations.Run 在事务里调用：锁发行行（不存在或不可见 404），
@@ -203,11 +203,11 @@ func IssueReviewExecutor(request IssueReviewRequest) operations.Executor {
 				return operations.Outcome{}, err
 			}
 			if !open {
-				return operations.Outcome{}, operations.Invalid("no_changes", "这个问题已经核对过了")
+				return operations.Outcome{}, operations.Invalid("no_changes", "此问题已核对。")
 			}
 			next = &issueReviewSnapshot{Basis: json.RawMessage(basis), OperationID: operationID}
 		} else if previous == nil {
-			return operations.Outcome{}, operations.Invalid("no_changes", "这个问题没有核对过")
+			return operations.Outcome{}, operations.Invalid("no_changes", "此问题尚未核对。")
 		}
 		if err := writeIssueReview(ctx, tx, releaseID, request.Issue, previous, next); err != nil {
 			return operations.Outcome{}, err

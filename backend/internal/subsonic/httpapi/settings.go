@@ -15,7 +15,7 @@ import (
 )
 
 func unavailable(w http.ResponseWriter, r *http.Request) {
-	httpserver.WriteError(w, r, 503, "database_unavailable", "服务暂不可用")
+	httpserver.WriteError(w, r, 503, "database_unavailable", "服务暂时不可用。")
 }
 
 func (h *Handlers) me(w http.ResponseWriter, r *http.Request) {
@@ -43,15 +43,15 @@ func (h *Handlers) setJukeboxZone(w http.ResponseWriter, r *http.Request) {
 	}
 	zoneID, valid := jukeboxZoneInput(w, r)
 	if !valid {
-		httpserver.WriteError(w, r, 400, "invalid_input", "请提供有效的播放区标识或 null")
+		httpserver.WriteError(w, r, 400, "invalid_input", "请选择有效的播放区，或清除播放区选择。")
 		return
 	}
 	state, err := h.service.SetJukeboxZone(r.Context(), user, zoneID)
 	switch {
 	case errors.Is(err, auth.ErrDisabled):
-		httpserver.WriteError(w, r, 409, "subsonic_disabled", "Subsonic 接口已关闭")
+		httpserver.WriteError(w, r, 409, "subsonic_disabled", "Subsonic 已停用。请先启用 Subsonic。")
 	case errors.Is(err, auth.ErrJukeboxZoneNotFound):
-		httpserver.WriteError(w, r, 404, "not_found", "播放区不存在")
+		httpserver.WriteError(w, r, 404, "not_found", "播放区不存在。")
 	case err != nil:
 		unavailable(w, r)
 	default:
@@ -89,7 +89,7 @@ func (h *Handlers) confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	var password *string
 	if err := json.Unmarshal(input.Password, &password); err != nil || password == nil {
-		httpserver.WriteError(w, r, 400, "invalid_input", "需要提供登录密码")
+		httpserver.WriteError(w, r, 400, "invalid_input", "请先输入登录密码。")
 		return
 	}
 	cookie, _ := r.Cookie(identity.SessionCookieName)
@@ -97,12 +97,12 @@ func (h *Handlers) confirm(w http.ResponseWriter, r *http.Request) {
 	var throttled *identity.ThrottledError
 	switch {
 	case errors.Is(err, auth.ErrDisabled):
-		httpserver.WriteError(w, r, 409, "subsonic_disabled", "Subsonic 接口已关闭")
+		httpserver.WriteError(w, r, 409, "subsonic_disabled", "Subsonic 已停用。请先启用 Subsonic。")
 	case errors.Is(err, identity.ErrWrongCurrentPassword):
-		httpserver.WriteError(w, r, 403, "current_password_incorrect", "当前密码不正确")
+		httpserver.WriteError(w, r, 403, "current_password_incorrect", "当前密码不正确。")
 	case errors.As(err, &throttled):
 		w.Header().Set("Retry-After", strconv.FormatInt(identity.RetryAfterSeconds(throttled.RetryAfter), 10))
-		httpserver.WriteError(w, r, 429, "too_many_attempts", "当前密码输错次数太多，请过几分钟再试")
+		httpserver.WriteError(w, r, 429, "too_many_attempts", "当前密码输入错误次数过多。请几分钟后重试。")
 	case errors.Is(err, identity.ErrSessionEnded):
 		h.guard.WriteUnauthenticated(w, r)
 	case err != nil:
@@ -143,7 +143,7 @@ func (h *Handlers) setEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Enabled == nil {
-		httpserver.WriteError(w, r, 400, "invalid_input", "需要提供启用状态")
+		httpserver.WriteError(w, r, 400, "invalid_input", "请指定是否启用 Subsonic。")
 		return
 	}
 	if err := h.service.SetEnabled(r.Context(), *input.Enabled); err != nil {

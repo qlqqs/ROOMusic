@@ -24,7 +24,7 @@ func artistLinkStates(r operations.Record) (before, after artistLinkState, err e
 		return
 	}
 	if before.Links == nil || after.Links == nil {
-		err = errors.New("艺人对应操作缺少对应快照")
+		err = errors.New("艺人对应操作缺少对应快照。")
 	}
 	return
 }
@@ -56,7 +56,7 @@ func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows 
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count != int64(len(rows)) {
-		return operations.Conflict("revert_conflict", "原艺人资料的归属或内容已变化")
+		return operations.Conflict("revert_conflict", "原艺人资料的归属或内容已变化。")
 	}
 	return err
 }
@@ -117,9 +117,9 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 		}
 		switch {
 		case !linksOK:
-			conflicts[id] = "艺人对应已移除或由其他操作写入"
+			conflicts[id] = "艺人对应已移除，或已由其他操作修改。"
 		case !mediaOK:
-			conflicts[id] = "原艺人资料的归属或内容已变化"
+			conflicts[id] = "原艺人资料的归属或内容已变化。"
 		}
 	}
 	return conflicts, rows.Err()

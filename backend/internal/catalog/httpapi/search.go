@@ -50,17 +50,17 @@ func (handlers *Handlers) search(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "albums", "tracks", "artists":
 	default:
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_search_type", "搜索类型无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_search_type", "搜索类型无效。")
 		return
 	}
 	query, err := parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", "搜索条件无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", "搜索条件无效。")
 		return
 	}
 	page, pageSize, err := httpserver.ParsePagination(r, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", "分页参数无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", "分页参数无效。")
 		return
 	}
 	result, err := handlers.store.Search(r.Context(), catalog.SearchParams{Query: query, Type: kind, Page: page, PageSize: pageSize})
@@ -79,12 +79,12 @@ func (handlers *Handlers) searchSuggestions(w http.ResponseWriter, r *http.Reque
 	}
 	query, err := parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", "搜索条件无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", "搜索条件无效。")
 		return
 	}
 	limit, err := parseSearchLimit(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_limit", "建议数量无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_limit", "建议数量无效。")
 		return
 	}
 	result, err := handlers.store.SearchSuggestions(r.Context(), query, limit)
@@ -115,9 +115,9 @@ func (handlers *Handlers) writeSearchError(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if errors.Is(err, catalog.ErrUnsupportedSearchType) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "unsupported_search_type", "暂不支持搜索艺人")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "unsupported_search_type", "暂不支持搜索艺人。")
 		return
 	}
 	handlers.logger.ErrorContext(r.Context(), "目录搜索读取失败", "error", err)
-	httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "暂时无法读取搜索结果")
+	httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "暂时无法加载搜索结果。")
 }

@@ -53,10 +53,10 @@ func validPluginExternalID(id string) bool {
 func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint string, source Source, batchID, key, requestID, confirmedBy, conversation string) (operations.Spec, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(targetID) || (batchID != "" && !uuid.Valid(batchID)) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "目标、批次或幂等键无效")
+		return operations.Spec{}, operations.Invalid("invalid_input", "目标、整理批次或请求标识无效。")
 	}
 	if (source.Kind != "source" && source.Kind != "model") || !externalProviderPattern.MatchString(source.Provider) || len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, 0) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "来源或依据无效")
+		return operations.Spec{}, operations.Invalid("invalid_input", "来源或依据无效。")
 	}
 	actor, err := w.writerActor(ctx, batchID, confirmedBy, conversation)
 	if err != nil {
@@ -73,7 +73,7 @@ func checkExternalWriter(ctx context.Context, tx *sql.Tx, spec operations.Spec) 
 		return err
 	}
 	if actor != spec.ActorID {
-		return operations.Conflict("curation_disabled", "自动整理开启者已变更，请重试")
+		return operations.Conflict("curation_disabled", "启用自动整理的管理员已变化。请重试。")
 	}
 	if spec.BatchID != "" {
 		return requireOpenBatch(ctx, tx, spec.BatchID)
@@ -230,7 +230,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Class == operations.ClassNotFound {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "补充内容所属的发行已移除")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", "补全信息所属的发行已移除。")
 		}
 		return operations.Outcome{}, err
 	}
@@ -247,7 +247,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 		return operations.Outcome{}, err
 	}
 	if n == 0 {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", "补充内容已移除或已被其他操作替换")
+		return operations.Outcome{}, operations.Conflict("revert_conflict", "补全的信息已移除，或已由其他操作替换。")
 	}
 	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
 		return operations.Outcome{}, err

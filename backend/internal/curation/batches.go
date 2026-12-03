@@ -21,7 +21,7 @@ type Batch struct {
 
 func (w *Writer) OpenBatch(ctx context.Context, tier string) (Batch, error) {
 	if tier != "program" && tier != "model" {
-		return Batch{}, operations.Invalid("invalid_input", "批次层级无效")
+		return Batch{}, operations.Invalid("invalid_input", "整理批次类型无效。")
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -43,7 +43,7 @@ func (w *Writer) OpenBatch(ctx context.Context, tier string) (Batch, error) {
 
 func (w *Writer) CloseBatch(ctx context.Context, id string) error {
 	if !uuid.Valid(id) {
-		return operations.Invalid("invalid_id", "批次标识无效")
+		return operations.Invalid("invalid_id", "批次标识无效。")
 	}
 	result, err := w.db.ExecContext(ctx, `UPDATE curation_batches SET closed_at=COALESCE(closed_at,now()) WHERE id=$1::uuid`, id)
 	if err != nil {
@@ -51,14 +51,14 @@ func (w *Writer) CloseBatch(ctx context.Context, id string) error {
 	}
 	n, err := result.RowsAffected()
 	if err == nil && n == 0 {
-		return operations.NotFound("not_found", "整理批次不存在")
+		return operations.NotFound("not_found", "整理批次不存在。")
 	}
 	return err
 }
 
 func (w *Writer) CloseOpenBatches(ctx context.Context, tier string) error {
 	if tier != "program" && tier != "model" {
-		return operations.Invalid("invalid_input", "批次层级无效")
+		return operations.Invalid("invalid_input", "整理批次类型无效。")
 	}
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_batches SET closed_at=now() WHERE tier=$1 AND closed_at IS NULL`, tier)
 	return err
@@ -79,7 +79,7 @@ func requireOpenBatch(ctx context.Context, tx *sql.Tx, id string) error {
 	var open bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM curation_batches WHERE id=$1::uuid AND closed_at IS NULL FOR SHARE)`, id).Scan(&open)
 	if err == nil && !open {
-		return operations.Conflict("batch_closed", "整理批次不存在或已经结束")
+		return operations.Conflict("batch_closed", "整理批次不存在或已经结束。")
 	}
 	return err
 }
@@ -98,11 +98,11 @@ func scanBatch(row interface{ Scan(...any) error }) (Batch, error) {
 
 func (w *Writer) Batch(ctx context.Context, id string) (Batch, error) {
 	if !uuid.Valid(id) {
-		return Batch{}, operations.Invalid("invalid_id", "批次标识无效")
+		return Batch{}, operations.Invalid("invalid_id", "批次标识无效。")
 	}
 	b, err := scanBatch(w.db.QueryRowContext(ctx, batchProjection+" WHERE b.id=$1::uuid AND b.tier IN ('program','model')", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Batch{}, operations.NotFound("not_found", "整理批次不存在")
+		return Batch{}, operations.NotFound("not_found", "整理批次不存在。")
 	}
 	return b, err
 }

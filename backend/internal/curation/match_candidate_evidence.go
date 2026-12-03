@@ -19,12 +19,12 @@ import (
 func (w *Writer) MatchCandidateEvidence(ctx context.Context, releaseID string, choice MatchChoice, disc, page, size int) (CandidateEvidence, error) {
 	var result CandidateEvidence
 	if !uuid.Valid(releaseID) || !uuid.Valid(choice.ExternalID) || !uuid.Valid(choice.SnapshotID) || choice.Source != apicontract.MusicBrainz {
-		return result, operations.Invalid("invalid_input", "发行、来源或候选快照编号无效")
+		return result, operations.Invalid("invalid_input", "发行、来源或候选记录无效。")
 	}
 	releaseID = strings.ToLower(releaseID)
 	choice.ExternalID, choice.SnapshotID = strings.ToLower(choice.ExternalID), strings.ToLower(choice.SnapshotID)
 	if disc < 0 || page < 1 || size < 1 || size > 100 || page-1 > math.MaxInt/size {
-		return result, operations.Invalid("invalid_input", "曲目分页或碟号无效")
+		return result, operations.Invalid("invalid_input", "曲目分页或碟号无效。")
 	}
 	var snapshot string
 	var index, candidate []byte
@@ -40,13 +40,13 @@ func (w *Writer) MatchCandidateEvidence(ctx context.Context, releaseID string, c
    WHERE m.snapshot_id=$3 AND lower(c.external_id)=$4 LIMIT 1) chosen ON true
  WHERE m.release_id=$1 AND m.source=$2 AND m.status='conflict'`, releaseID, choice.Source, choice.SnapshotID, choice.ExternalID).Scan(&snapshot, &index, &candidate)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && snapshot != choice.SnapshotID {
-		return result, operations.Conflict("item_stale", "冲突快照已变化，请重读冲突列表")
+		return result, operations.Conflict("item_stale", "冲突内容已变化。请重新加载冲突列表。")
 	}
 	if err != nil {
 		return result, err
 	}
 	if len(candidate) == 0 {
-		return result, operations.NotFound("not_found", "该快照中没有此候选")
+		return result, operations.NotFound("not_found", "此候选不在当前结果中。")
 	}
 
 	var saved struct {

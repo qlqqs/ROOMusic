@@ -28,10 +28,10 @@ func APINotFoundHandler(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		if allowed := allowedAPIMethods(mux, request); len(allowed) > 0 {
 			responseWriter.Header().Set("Allow", strings.Join(allowed, ", "))
-			WriteError(responseWriter, request, http.StatusMethodNotAllowed, "method_not_allowed", "接口不支持该请求方法")
+			WriteError(responseWriter, request, http.StatusMethodNotAllowed, "method_not_allowed", "请求的操作不受支持。")
 			return
 		}
-		WriteError(responseWriter, request, http.StatusNotFound, "not_found", "接口不存在")
+		WriteError(responseWriter, request, http.StatusNotFound, "not_found", "请求的功能不存在。")
 	})
 }
 

@@ -35,10 +35,10 @@ func (w *Writer) MergeArtists(ctx context.Context, r ArtistAutoMerge) (ArtistMer
 		a, b = b, a
 	}
 	if !uuid.Valid(a) || !uuid.Valid(b) || !validExternalID(r.ExternalID) || r.Source.Kind != "source" || r.Source.Provider != "musicbrainz" {
-		return ArtistMergeApplied{}, operations.Invalid("invalid_input", "艺人、外部编号或来源无效")
+		return ArtistMergeApplied{}, operations.Invalid("invalid_input", "艺人、外部编号或来源无效。")
 	}
 	if MusicBrainzSpecialArtist(r.ExternalID) {
-		return ArtistMergeApplied{}, operations.Conflict("no_strong_evidence", "特殊用途艺人不能作为合并依据")
+		return ArtistMergeApplied{}, operations.Conflict("no_strong_evidence", "特殊用途艺人不能作为合并依据。")
 	}
 	fp := operations.Fingerprint(map[string]any{"type": operations.TypeArtistMerge, "pair": []string{a, b}, "external_id": r.ExternalID, "provider": r.Source.Provider, "rule": "same_mb_artist/1"})
 	spec, err := w.sourceSpec(ctx, operations.TypeArtistMerge, a, fp, r.Source, r.BatchID, r.Key, "", "", "")

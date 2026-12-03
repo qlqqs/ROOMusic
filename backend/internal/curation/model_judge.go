@@ -212,7 +212,7 @@ func negativeVerificationPair(ctx context.Context, tx *sql.Tx, p PendingItem, ma
 			err = artistPairNames(ctx, tx, pair)
 		}
 	} else {
-		return "", "", operations.Invalid("invalid_input", "艺人核对项无效")
+		return "", "", operations.Invalid("invalid_input", "艺人核对项无效。")
 	}
 	if err != nil {
 		return "", "", err

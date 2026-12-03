@@ -12,17 +12,17 @@ import (
 func DecodeCommand(w http.ResponseWriter, r *http.Request, destination any) ([]byte, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 	if err != nil || !utf8.Valid(raw) {
-		WriteError(w, r, 400, "invalid_json", "请求格式无效或超过预算")
+		WriteError(w, r, 400, "invalid_json", "请求格式无效或内容超过大小限制。")
 		return nil, false
 	}
 	if err := UniqueJSONObject(raw); err != nil {
-		WriteError(w, r, 400, "invalid_json", "请求格式无效")
+		WriteError(w, r, 400, "invalid_json", "请求格式无效。")
 		return nil, false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
-		WriteError(w, r, 400, "invalid_json", "请求格式无效")
+		WriteError(w, r, 400, "invalid_json", "请求格式无效。")
 		return nil, false
 	}
 	return raw, true

@@ -46,7 +46,7 @@ func InvalidateAutoFields(ctx context.Context, tx *sql.Tx, releaseID string, can
 			return operations.Outcome{}, err
 		}
 		if t.ReleaseID() != releaseID {
-			return operations.Outcome{}, operations.Conflict("item_stale", "曲目所属发行已变更")
+			return operations.Outcome{}, operations.Conflict("item_stale", "曲目所属发行已变更。")
 		}
 		target = t
 	} else {
@@ -89,7 +89,7 @@ func InvalidateAutoFields(ctx context.Context, tx *sql.Tx, releaseID string, can
 		}
 	}
 	if len(remove) == 0 {
-		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "扫描依据已经复核")
+		return operations.Outcome{}, operations.Conflict("nothing_to_apply", "扫描依据已复核。")
 	}
 	out, err := target.replace(ctx, remove)
 	if err == nil {
@@ -203,7 +203,7 @@ func revertInvalidation(ctx context.Context, tx *sql.Tx, target lockedAutoFields
 		return operations.Outcome{}, err
 	}
 	if !allowed[original.ID] {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", "字段已重新写入或扫描依据已变更")
+		return operations.Outcome{}, operations.Conflict("revert_conflict", "此信息已重新写入，或扫描依据已变化。")
 	}
 	next := make(map[string]*ownedAutoIntent, len(prior))
 	scan := make(map[string]json.RawMessage, len(prior))

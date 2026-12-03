@@ -104,7 +104,7 @@ func (s *fieldStorage) write(ctx context.Context, field string, value *ownedAuto
 	}
 	_, blocked, err := writeLayerValue(ctx, s.tx, change)
 	if blocked {
-		return operations.Conflict("nothing_to_apply", "字段已标记为不再提出")
+		return operations.Conflict("nothing_to_apply", "此信息已忽略。")
 	}
 	return err
 }

@@ -28,7 +28,7 @@ func validMatchScope(scope string) bool {
 
 func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size int) (json.RawMessage, error) {
 	if !validMatchScope(scope) {
-		return nil, operations.Invalid("invalid_input", "匹配范围无效")
+		return nil, operations.Invalid("invalid_input", "匹配范围无效。")
 	}
 	row := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT * FROM matches WHERE $1='all' OR version_uncertain),
  paged AS (SELECT * FROM filtered ORDER BY checked_at DESC,release_id LIMIT $3 OFFSET ($2::bigint-1)*$3)
@@ -60,13 +60,13 @@ func (r *Reverter) RevertRelaxedMatches(ctx context.Context, actor, key, scope, 
 	var out RelaxedRevertResult
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !validMatchScope(scope) {
-		return out, operations.Invalid("invalid_input", "需要有效的幂等键和匹配范围")
+		return out, operations.Invalid("invalid_input", "请求标识或匹配范围无效。")
 	}
 	offset := 0
 	if cursor != "" {
 		n, err := strconv.Atoi(cursor)
 		if err != nil || n <= 0 || strconv.Itoa(n) != cursor {
-			return out, operations.Invalid("invalid_input", "撤销续页游标无效")
+			return out, operations.Invalid("invalid_input", "撤销记录的分页参数无效。")
 		}
 		offset = n
 	}
@@ -88,14 +88,14 @@ func (r *Reverter) RevertRelaxedMatches(ctx context.Context, actor, key, scope, 
 		return out, err
 	}
 	if saved != scope {
-		return out, operations.Conflict("idempotency_conflict", "幂等键已用于其他范围")
+		return out, operations.Conflict("idempotency_conflict", "此请求标识已用于其他范围。")
 	}
 	if response != nil {
 		err = json.Unmarshal(response, &out)
 		return out, err
 	}
 	if offset != processed {
-		return out, operations.Invalid("invalid_input", "撤销续页游标无效")
+		return out, operations.Invalid("invalid_input", "撤销记录的分页参数无效。")
 	}
 	inserted, err := insert.RowsAffected()
 	if err != nil {
@@ -117,7 +117,7 @@ func (r *Reverter) RevertRelaxedMatches(ctx context.Context, actor, key, scope, 
 		return out, err
 	}
 	if offset > 0 && offset >= total {
-		return out, operations.Invalid("invalid_input", "撤销续页游标无效")
+		return out, operations.Invalid("invalid_input", "撤销记录的分页参数无效。")
 	}
 	if err = json.Unmarshal(response, &owners); err != nil {
 		return out, err

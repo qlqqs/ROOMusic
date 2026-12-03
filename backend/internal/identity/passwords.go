@@ -15,7 +15,7 @@ var (
 )
 
 // PasswordRuleMessage 是 HTTP 与命令行共用的新密码规则提示。
-var PasswordRuleMessage = fmt.Sprintf("新密码需要 %d 到 %d 位英文字母、数字或符号", MinPasswordLength, MaxPasswordLength)
+var PasswordRuleMessage = fmt.Sprintf("新密码须为 %d 至 %d 个字符，可使用英文字母、数字或符号。", MinPasswordLength, MaxPasswordLength)
 
 // PasswordHashError 区分哈希生成失败与数据库错误，供传输层映射为 500。
 type PasswordHashError struct{ Err error }

@@ -243,21 +243,21 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		return Preview{}, errors.Join(ErrInvalid, err)
 	}
 	if err != nil || res.Code != 0 || !strict(res.Output, &desc) {
-		return Preview{}, errors.Join(ErrInvalid, errors.New("describe 调用或能力列表无效"))
+		return Preview{}, errors.Join(ErrInvalid, errors.New("无法读取插件的功能声明。"))
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
 	if len(b.manifest.FileIDs) > 0 && (!hasFileIDCapabilities(b.manifest, desc.Capabilities) || !res.Exports[string(sources.FileIDLookup)] || !res.Exports[string(sources.AlbumTracks)]) {
-		return Preview{}, fmt.Errorf("%w：声明了文件编号，但没有提供按编号查找专辑或专辑曲表的功能", ErrInvalidManifest)
+		return Preview{}, fmt.Errorf("%w：已声明文件编号，但缺少按编号查找专辑或获取专辑曲目列表的功能。", ErrInvalidManifest)
 	}
 	for _, c := range desc.Capabilities {
 		if !slices.Contains(supportedCapabilities, c) {
-			return Preview{}, fmt.Errorf("%w：describe 声明了不支持的能力 %q", ErrInvalid, c)
+			return Preview{}, fmt.Errorf("%w：声明的功能 %q 不受支持。", ErrInvalid, c)
 		}
 		if declared[c] {
-			return Preview{}, fmt.Errorf("%w：describe 重复声明能力 %q", ErrInvalid, c)
+			return Preview{}, fmt.Errorf("%w：重复声明功能 %q。", ErrInvalid, c)
 		}
 		if !res.Exports[string(c)] {
-			return Preview{}, fmt.Errorf("%w：describe 声明了能力 %q，但模块未导出该函数", ErrInvalid, c)
+			return Preview{}, fmt.Errorf("%w：插件声明了功能 %q，但未提供相应实现。", ErrInvalid, c)
 		}
 		declared[c] = true
 	}
@@ -265,13 +265,13 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	for _, c := range supportedCapabilities {
 		if res.Exports[string(c)] {
 			if !declared[c] {
-				return Preview{}, fmt.Errorf("%w：模块导出了能力 %q，但 describe 未声明该能力", ErrInvalid, c)
+				return Preview{}, fmt.Errorf("%w：插件提供的功能 %q 未在功能列表中声明。", ErrInvalid, c)
 			}
 			exports = append(exports, c)
 		}
 	}
 	if len(exports) == 0 {
-		return Preview{}, fmt.Errorf("%w：插件至少需要提供一项能力", ErrInvalid)
+		return Preview{}, fmt.Errorf("%w：插件须至少提供 1 项功能。", ErrInvalid)
 	}
 	prev := Preview{Metadata: Metadata{b.manifest, exports, b.hash}, Token: rand.Text()}
 	s.mu.Lock()

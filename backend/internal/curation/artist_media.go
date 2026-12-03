@@ -344,13 +344,13 @@ func lockArtistMedia(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	resolved, err := catalog.NewStore(tx).ResolveArtists(ctx, []string{id})
 	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-		return operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理")
+		return operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理。")
 	}
 	if err != nil {
 		return err
 	}
 	if resolved[id] == "" {
-		return operations.NotFound("not_found", "艺人不存在")
+		return operations.NotFound("not_found", "艺人不存在。")
 	}
 	_, err = tx.ExecContext(ctx, `SELECT id FROM artists WHERE id=$1::uuid FOR UPDATE`, id)
 	return err

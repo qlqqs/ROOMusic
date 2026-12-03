@@ -91,12 +91,12 @@ type autoFieldTarget interface {
 func (w *Writer) applyFields(ctx context.Context, request Request, trackID string, track bool) (Applied, error) {
 	key, ok := operations.NormalizeKey(request.Key)
 	if !ok || (track && !uuid.Valid(trackID)) || ((!track || request.ReleaseID != "") && !uuid.Valid(request.ReleaseID)) || (request.BatchID != "" && !uuid.Valid(request.BatchID)) {
-		return Applied{}, operations.Invalid("invalid_input", "发行、批次或幂等键无效")
+		return Applied{}, operations.Invalid("invalid_input", "发行、整理批次或请求标识无效。")
 	}
 	source := request.Source
 	if (source.Kind != "source" && source.Kind != "model") || !providerPattern.MatchString(source.Provider) ||
 		len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, '\x00') {
-		return Applied{}, operations.Invalid("invalid_input", "自动整理来源或依据无效")
+		return Applied{}, operations.Invalid("invalid_input", "自动整理来源或依据无效。")
 	}
 	level := source.WriterLevel
 	if level == 0 {
@@ -106,7 +106,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		}
 	}
 	if level < catalog.LevelModelLocal || level > catalog.LevelProgramExternal || (source.Kind == "source") != (level == catalog.LevelProgramExternal) {
-		return Applied{}, operations.Invalid("invalid_input", "写入方级别与来源不符")
+		return Applied{}, operations.Invalid("invalid_input", "修改方式与来源不匹配。")
 	}
 	normalize := governance.NormalizeAutoFields
 	kind, target, idField, id := operations.TypeReleaseAutoCorrection, "release", "release_id", strings.ToLower(request.ReleaseID)
@@ -119,7 +119,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	if source.Snapshot != nil {
 		snapshotID = source.Snapshot.ID
 		if !uuid.Valid(snapshotID) || (source.Provider != "musicbrainz" && !pluginLinkSource(source.Provider)) || level != catalog.LevelProgramExternal {
-			return Applied{}, operations.Invalid("invalid_input", "发行字段缺少有效快照")
+			return Applied{}, operations.Invalid("invalid_input", "缺少可用的原发行信息。")
 		}
 	} else {
 		var err error
@@ -180,7 +180,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			t, err = governance.LockAutoTrack(ctx, tx, id)
 			if err == nil {
 				if releaseID != "" && releaseID != t.ReleaseID() {
-					return operations.Outcome{}, operations.Conflict("item_stale", "曲目所属发行已变更")
+					return operations.Outcome{}, operations.Conflict("item_stale", "曲目所属发行已变更。")
 				}
 				releaseID = t.ReleaseID()
 				locked = t
@@ -228,7 +228,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 					return operations.Outcome{}, err
 				}
 				if !same {
-					return operations.Outcome{}, operations.Conflict("item_stale", "计划依据的扫描值已变更")
+					return operations.Outcome{}, operations.Conflict("item_stale", "整理方案依据的扫描信息已变化。")
 				}
 			}
 		}
@@ -270,7 +270,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			}
 		}
 		if len(write) == 0 {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "字段值相同或已标记为不再提出")
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "此信息与现有内容相同或已忽略。")
 		}
 		out, err := locked.Write(ctx, operationID, write, level, basis, snapshotID)
 		if err != nil {

@@ -63,17 +63,17 @@ func (w *Writer) artistLinkSpec(ctx context.Context, r ArtistLinkRequest) (opera
 	key, ok := operations.NormalizeKey(r.Key)
 	if !ok || !uuid.Valid(r.ArtistID) || r.ExpectedRevision < 1 ||
 		!(r.ExternalSource == apicontract.MusicBrainz && uuid.Valid(r.ExternalID) || r.ExternalSource == apicontract.Wikidata && sources.ValidWikidataID(r.ExternalID)) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "艺人、外部对应、版本或幂等键无效")
+		return operations.Spec{}, operations.Invalid("invalid_input", "艺人、外部对应、记录版本或请求标识无效。")
 	}
 	fp := operations.Fingerprint(map[string]any{"type": operations.TypeArtistLink, "artist_id": r.ArtistID, "source": r.ExternalSource, "external_id": r.ExternalID, "expected_revision": r.ExpectedRevision, "writer": r.Source, "batch_id": r.BatchID, "conversation_id": r.ConversationID, "confirmed_by": r.ConfirmedBy})
 	if r.Source.Kind == "model" {
 		if r.ConfirmedBy == "" && (!uuid.Valid(r.ConversationID) || !uuid.Valid(r.BatchID)) {
-			return operations.Spec{}, operations.Invalid("invalid_input", "模型写入需要批次与会话")
+			return operations.Spec{}, operations.Invalid("invalid_input", "模型修正需要有效的整理批次与会话。")
 		}
 		return w.sourceSpec(ctx, operations.TypeArtistLink, r.ArtistID, fp, r.Source, r.BatchID, key, r.RequestID, r.ConfirmedBy, r.ConversationID)
 	}
 	if r.Source.Kind != "" || !uuid.Valid(r.ActorID) || r.BatchID != "" || r.ConversationID != "" || r.ConfirmedBy != "" {
-		return operations.Spec{}, operations.Invalid("invalid_input", "艺人对应的写入者无效")
+		return operations.Spec{}, operations.Invalid("invalid_input", "此艺人对应的修改来源无效。")
 	}
 	return operations.Spec{Type: operations.TypeArtistLink, ActorID: r.ActorID, Key: key, RequestID: r.RequestID, Fingerprint: fp}, nil
 }
@@ -114,7 +114,7 @@ func (w *Writer) applyArtistLink(ctx context.Context, r ArtistLinkRequest, spec 
 		}
 		if item != nil && item.ArtistWebGeneration != nil && r.ConfirmedBy == "" && SuggestionRecorded(*item) {
 			res, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='in_progress',resolved_at=NULL,resolution=NULL,claimed_at=now() WHERE id=$1 AND conversation_id=$2 AND input_digest=$3 AND resolution='suggestion_recorded' AND NOT EXISTS(SELECT FROM curation_model_exceptions WHERE pending_item_id=$1 AND status IN ('accepting','accepted','declined'))`, item.ID, r.ConversationID, item.InputDigest)
-			if err := requireChanged(res, err, "item_stale", "艺人候选已处理"); err != nil {
+			if err := requireChanged(res, err, "item_stale", "艺人候选已处理。"); err != nil {
 				return operations.Outcome{}, err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE curation_model_exceptions SET status='superseded',decided_at=now() WHERE pending_item_id=$1 AND status='open'`, item.ID); err != nil {
@@ -128,7 +128,7 @@ func (w *Writer) applyArtistLink(ctx context.Context, r ArtistLinkRequest, spec 
 		}
 		if item != nil {
 			if id != r.ArtistID {
-				return operations.Outcome{}, operations.Conflict("item_stale", "艺人身份已变更")
+				return operations.Outcome{}, operations.Conflict("item_stale", "艺人身份已变更。")
 			}
 			if err = CheckMatchItem(ctx, tx, *item, r.ConversationID, r.ConfirmedBy != ""); err != nil {
 				return operations.Outcome{}, err
@@ -141,7 +141,7 @@ func (w *Writer) applyArtistLink(ctx context.Context, r ArtistLinkRequest, spec 
 				return operations.Outcome{}, err
 			}
 			if occupied {
-				return operations.Outcome{}, operations.Conflict("occupied", "艺人已有外部对应")
+				return operations.Outcome{}, operations.Conflict("occupied", "艺人已有外部对应。")
 			}
 		}
 		before, after, err := writeArtistLinks(ctx, tx, id, op, p, spec.Origin != nil)
@@ -204,10 +204,10 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 			return before, after, err
 		}
 		if model && current != "" {
-			return before, after, operations.Conflict("occupied", "艺人已有同源对应")
+			return before, after, operations.Conflict("occupied", "此艺人已有来自同一来源的对应。")
 		}
 		if model && suppressed {
-			return before, after, operations.Conflict("suppressed", "此艺人对应已标记不再提出")
+			return before, after, operations.Conflict("suppressed", "此艺人对应已忽略。")
 		}
 		if current == identity.ExternalID || item.source == "musicbrainz" && strings.EqualFold(current, identity.ExternalID) {
 			continue
@@ -223,7 +223,7 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 		changed = true
 	}
 	if !changed {
-		return before, after, operations.Conflict("nothing_to_apply", "艺人已有相同的对应")
+		return before, after, operations.Conflict("nothing_to_apply", "艺人已有相同的对应。")
 	}
 	if err = catalog.RefreshMergedArtistProfiles(ctx, tx, []string{id}); err != nil {
 		return before, after, err

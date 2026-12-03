@@ -26,7 +26,7 @@ func (k CorrectionWithdrawalOperations) Describe(_ context.Context, _ operations
 	return out, nil
 }
 func (CorrectionWithdrawalOperations) Revert(context.Context, *sql.Tx, string, operations.Record) (operations.Outcome, error) {
-	return operations.Outcome{}, operations.Conflict("not_revertible", "本操作已撤销指定发行的修正")
+	return operations.Outcome{}, operations.Conflict("not_revertible", "此操作已撤销指定发行的修正。")
 }
 
 func (CorrectionOperations) Type() string { return correctionMode }
@@ -101,9 +101,9 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 			return out, err
 		}
 		if superseded {
-			return out, operations.Conflict("revert_conflict", "修正范围已不再持有该操作")
+			return out, operations.Conflict("revert_conflict", "此范围已没有此操作的修正。")
 		}
-		return out, operations.Conflict("already_reverted", "修正值已经撤销")
+		return out, operations.Conflict("already_reverted", "修正值已经撤销。")
 	}
 	changedIDs := slices.Sorted(maps.Keys(targets))
 	before, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
@@ -173,7 +173,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 	out := RevertResult{Skipped: []SkippedRevert{}}
 	key, valid := operations.NormalizeKey(key)
 	if !valid || (release != "" && !uuid.Valid(release)) {
-		return out, operations.Invalid("invalid_input", "需要有效的撤销范围和幂等键")
+		return out, operations.Invalid("invalid_input", "撤销范围或请求标识无效。")
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -190,7 +190,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 		return out, err
 	}
 	if saved != scope {
-		return out, operations.Conflict("idempotency_conflict", "幂等键已用于其他范围")
+		return out, operations.Conflict("idempotency_conflict", "此请求标识已用于其他范围。")
 	}
 	if response != nil {
 		err = json.Unmarshal(response, &out)
@@ -235,7 +235,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 				}
 				k, ok := r.kinds[correctionMode].(CorrectionOperations)
 				if !ok {
-					return operations.Outcome{}, operations.Conflict("not_revertible", "未注册修正操作")
+					return operations.Outcome{}, operations.Conflict("not_revertible", "不支持此修正操作。")
 				}
 				return k.withdraw(ctx, tx, id, record, release)
 			}

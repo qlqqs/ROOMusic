@@ -33,7 +33,7 @@ func (handlers *Handlers) changePassword(w http.ResponseWriter, r *http.Request)
 		err = identity.ChangeOwnPassword(r.Context(), handlers.database, handlers.throttle, user.ID, sessionTokenHash, input.CurrentPassword, input.NewPassword, handlers.passwordObserver)
 	}
 	if err != nil {
-		handlers.writePasswordError(w, r, err, "无法修改密码")
+		handlers.writePasswordError(w, r, err, "无法修改密码。")
 		return
 	}
 	if handlers.sessionRevoked != nil {
@@ -55,7 +55,7 @@ func (handlers *Handlers) resetPassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if strings.EqualFold(id, actor.ID) {
-		httpserver.WriteError(w, r, 403, "self_password_reset", "修改自己的密码需要提供当前密码")
+		httpserver.WriteError(w, r, 403, "self_password_reset", "请先输入当前密码。")
 		return
 	}
 	var input struct {
@@ -65,7 +65,7 @@ func (handlers *Handlers) resetPassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if _, err := identity.ResetPassword(r.Context(), handlers.database, id, input.Password, handlers.passwordObserver); err != nil {
-		handlers.writePasswordError(w, r, err, "无法重置密码")
+		handlers.writePasswordError(w, r, err, "无法重置密码。")
 		return
 	}
 	if handlers.sessionRevoked != nil {
@@ -79,15 +79,15 @@ func (handlers *Handlers) writePasswordError(w http.ResponseWriter, r *http.Requ
 	var hashError *identity.PasswordHashError
 	switch {
 	case errors.As(err, &throttled):
-		writeThrottledError(w, r, throttled, "当前密码输错次数太多，请过几分钟再试")
+		writeThrottledError(w, r, throttled, "当前密码输入错误次数过多。请几分钟后重试。")
 	case errors.Is(err, identity.ErrInvalidPassword):
 		httpserver.WriteError(w, r, 400, "invalid_input", identity.PasswordRuleMessage)
 	case errors.Is(err, identity.ErrWrongCurrentPassword):
-		httpserver.WriteError(w, r, 403, "current_password_incorrect", "当前密码不正确")
+		httpserver.WriteError(w, r, 403, "current_password_incorrect", "当前密码不正确。")
 	case errors.Is(err, identity.ErrSessionEnded):
 		handlers.guard.WriteUnauthenticated(w, r)
 	case errors.Is(err, identity.ErrUserNotFound):
-		httpserver.WriteError(w, r, 404, "not_found", "用户不存在")
+		httpserver.WriteError(w, r, 404, "not_found", "用户不存在。")
 	case errors.As(err, &hashError):
 		httpserver.WriteError(w, r, 500, "internal_error", message)
 	default:

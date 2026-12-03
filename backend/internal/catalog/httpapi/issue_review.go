@@ -27,7 +27,7 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求需要 Idempotency-Key（UUID）")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 		return
 	}
 	var body struct {
@@ -42,15 +42,15 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 	message := ""
 	switch {
 	case body.ExpectedRevision < 1:
-		message = "版本号无效"
+		message = "版本号无效。"
 	case !governance.ReviewableIssue(body.Issue):
-		message = "这类问题不能标记为已核对"
+		message = "此类问题无法标记为已核对。"
 	case body.Action == governance.IssueReview && (body.Basis == nil || *body.Basis == ""):
-		message = "核对需要问题的依据"
+		message = "请先提供核对依据。"
 	case body.Action == governance.IssueUnreview && body.Basis != nil:
-		message = "取消核对时不需要依据"
+		message = "取消核对时，请勿提交依据。"
 	case body.Action != governance.IssueReview && body.Action != governance.IssueUnreview:
-		message = "核对动作无效"
+		message = "核对动作无效。"
 	}
 	if message != "" {
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
@@ -79,23 +79,23 @@ func (handlers *Handlers) listReleaseIssues(responseWriter http.ResponseWriter, 
 	}
 	page, pageSize, err := httpserver.ParsePagination(request, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", "分页参数无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", "分页参数无效。")
 		return
 	}
 	query := request.URL.Query()
 	status, validStatus := governance.ParseIssueListStatus(query["status"])
 	category, validCategory := governance.ParseIssueListCategory(query["category"])
 	if !validStatus || !validCategory {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_filter", "问题筛选条件无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_filter", "问题筛选条件无效。")
 		return
 	}
 	result, err := handlers.governance.ListIssues(request.Context(), governance.IssueListParams{Status: status, Category: category, Page: page, PageSize: pageSize})
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取问题列表")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载问题列表。")
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -124,11 +124,11 @@ func (handlers *Handlers) releaseIssues(responseWriter http.ResponseWriter, requ
 	}
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行版本不存在")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法读取这个版本的问题")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载此发行的问题。")
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, issues)
 	}

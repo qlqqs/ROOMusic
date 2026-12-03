@@ -76,7 +76,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 			return
 		}
 		if !(body.Scope == apicontract.CorrectionRevertAll && body.Release == "" || (body.Scope == apicontract.CorrectionRevertRelease || body.Scope == "") && uuid.Valid(body.Release)) {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择全部或指定一张发行"))
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择全部发行或指定一项发行。"))
 			return
 		}
 		result, err := h.reverter.RevertCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Release, r.Header.Get("X-Request-ID"))
@@ -246,10 +246,10 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, result any, e
 	status, code, message := operations.Problem(err)
 	var failure *operations.Failure
 	if !errors.As(err, &failure) && !errors.Is(err, operations.ErrOperationFailed) {
-		status, code, message = http.StatusServiceUnavailable, "database_unavailable", "服务暂不可用"
+		status, code, message = http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。"
 	}
 	if curation.IsSourceUnavailable(err) {
-		status, code, message = http.StatusServiceUnavailable, "source_unavailable", "外部资料源暂不可用"
+		status, code, message = http.StatusServiceUnavailable, "source_unavailable", "外部来源暂不可用。"
 	}
 	if status >= 500 {
 		h.logger.ErrorContext(r.Context(), "自动整理请求失败", "request_id", r.Header.Get("X-Request-ID"), "error", err)
@@ -265,7 +265,7 @@ func decode(w http.ResponseWriter, r *http.Request, body any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(body) != nil || decoder.Decode(new(any)) != io.EOF {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效。")
 		return false
 	}
 	return true
@@ -287,7 +287,7 @@ func (h *Handlers) requery(w http.ResponseWriter, r *http.Request, actor identit
 		return
 	}
 	if body.Scope != apicontract.RequeryAll {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "重查范围必须为 all"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择重新查询全部发行。"))
 		return
 	}
 	count, err := h.writer.RequeryAll(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"))
@@ -299,7 +299,7 @@ func (h *Handlers) retryCorrection(scope string) func(http.ResponseWriter, *http
 		target := scope
 		if id := r.PathValue("id"); id != "" {
 			if !uuid.Valid(id) {
-				h.respond(w, r, nil, operations.Invalid("invalid_id", "发行编号无效"))
+				h.respond(w, r, nil, operations.Invalid("invalid_id", "发行编号无效。"))
 				return
 			}
 			target = id
@@ -332,7 +332,7 @@ func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.R
 		if scope == "" {
 			target = r.PathValue("id")
 			if !uuid.Valid(target) {
-				h.respond(w, r, nil, operations.Invalid("invalid_input", "待定项编号无效"))
+				h.respond(w, r, nil, operations.Invalid("invalid_input", "待定项编号无效。"))
 				return
 			}
 		}
@@ -378,20 +378,20 @@ func (h *Handlers) setSettings(w http.ResponseWriter, r *http.Request, actor ide
 	}
 	var patch curation.ModelSettingsPatch
 	if body.ModelConcurrency != nil && (json.Unmarshal(body.ModelConcurrency, &patch.ModelConcurrency) != nil || patch.ModelConcurrency == nil) {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "模型并发数必须是 1 到 16 的整数"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "模型并发数必须是 1 到 16 的整数。"))
 		return
 	}
 	if body.Model != nil && (json.Unmarshal(body.Model, &patch.Model) != nil || patch.Model == nil || strings.IndexByte(*patch.Model, 0) >= 0) {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "模型名称无效"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "模型名称无效。"))
 		return
 	}
 	patch.SetDailyTokenLimit = body.DailyTokenLimit != nil
 	if patch.SetDailyTokenLimit && json.Unmarshal(body.DailyTokenLimit, &patch.DailyTokenLimit) != nil {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "每日用量上限无效"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "每日用量上限无效。"))
 		return
 	}
 	if body.MaxRequestTokens != nil && (json.Unmarshal(body.MaxRequestTokens, &patch.MaxRequestTokens) != nil || patch.MaxRequestTokens == nil) {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "单次最多发送必须是正整数"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "单次发送上限须为正整数。"))
 		return
 	}
 	s, err := h.writer.UpdateModelSettings(r.Context(), actor.ID, body.Enabled, body.Paused, patch)
@@ -421,7 +421,7 @@ func (h *Handlers) listSources(w http.ResponseWriter, r *http.Request, _ identit
 }
 
 func (h *Handlers) setSource(w http.ResponseWriter, r *http.Request, actor identity.User) {
-	enabled, ok := decodeEnabled(w, r, "需要指定是否开启外部源")
+	enabled, ok := decodeEnabled(w, r, "请指定是否启用此外部来源。")
 	if !ok {
 		return
 	}
@@ -455,7 +455,7 @@ func (h *Handlers) respondSourceKey(w http.ResponseWriter, r *http.Request, item
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
 	page, size, err := httpserver.ParsePagination(r, 50, 100)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效")
+		httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效。")
 		return 0, 0, false
 	}
 	return page, size, true
@@ -482,7 +482,7 @@ func (h *Handlers) batch(w http.ResponseWriter, r *http.Request, _ identity.User
 func (h *Handlers) revert(w http.ResponseWriter, r *http.Request, actor identity.User) {
 	key, ok := operations.NormalizeKey(r.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(w, r, 400, "invalid_input", "请求需要 Idempotency-Key（UUID）")
+		httpserver.WriteError(w, r, 400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 		return
 	}
 	var body struct {
@@ -517,7 +517,7 @@ func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _
 func (h *Handlers) matchCandidateEvidence(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	page, size, err := httpserver.ParsePagination(r, 20, 100)
 	if err != nil {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "曲目分页参数无效"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", "曲目分页参数无效。"))
 		return
 	}
 	q := r.URL.Query()
@@ -525,7 +525,7 @@ func (h *Handlers) matchCandidateEvidence(w http.ResponseWriter, r *http.Request
 	if q.Has("disc") {
 		disc, err = strconv.Atoi(q.Get("disc"))
 		if err != nil || disc < 1 {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "碟号必须为正整数"))
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "碟号必须为正整数。"))
 			return
 		}
 	}
@@ -538,7 +538,7 @@ func (h *Handlers) matchList(unmatched bool) func(http.ResponseWriter, *http.Req
 	return func(w http.ResponseWriter, r *http.Request, _ identity.User) {
 		page, size, err := httpserver.ParsePagination(r, 20, 100)
 		if err != nil {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效"))
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "分页参数无效。"))
 			return
 		}
 		query := r.URL.Query()
@@ -562,7 +562,7 @@ func (h *Handlers) externalMatch(preview bool) func(http.ResponseWriter, *http.R
 			return
 		}
 		if body.Entity != "release" {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "按组对应需要发行编号"))
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "请先提供要建立发行组对应的发行编号。"))
 			return
 		}
 		in := curation.ExternalMatchInput{ReleaseID: r.PathValue("id"), Entity: body.Entity, MBID: body.MBID}

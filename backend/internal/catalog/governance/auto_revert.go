@@ -123,9 +123,9 @@ func revertAutoFields(ctx context.Context, tx *sql.Tx, original operations.Recor
 			next[name] = old
 		} else if !operations.ForcedRevert(ctx) {
 			if !exists {
-				return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除")
+				return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除。")
 			}
-			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已被操作 "+current.OperationID+" 改写")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已由操作 "+current.OperationID+" 修改。")
 		}
 	}
 	var out operations.Outcome

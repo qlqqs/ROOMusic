@@ -25,14 +25,14 @@ func (service *Service) RemoveExclusion(ctx context.Context, operation RootOpera
 func (service *Service) changeExclusion(ctx context.Context, operation RootOperation, id, path string, reservedPaths []string, remove bool) (RootOperationResult, error) {
 
 	if !uuid.Valid(id) {
-		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效"}
+		return RootOperationResult{}, &RootOperationError{Code: "invalid_id", Message: "目录标识无效。"}
 	}
 	id = strings.ToLower(id)
 	operationType := "exclude"
 	if remove {
 		operationType = "unexclude"
 		if err := ValidateExclusionRelativePath(path); err != nil {
-			return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "排除路径无效"}
+			return RootOperationResult{}, &RootOperationError{Code: "invalid_input", Message: "排除路径无效。"}
 		}
 	}
 	key := strings.TrimSpace(operation.IdempotencyKey)
@@ -47,25 +47,25 @@ func (service *Service) changeExclusion(ctx context.Context, operation RootOpera
 	var rootPath string
 	err = tx.QueryRowContext(ctx, "SELECT path FROM library_roots WHERE id=$1::uuid FOR UPDATE", id).Scan(&rootPath)
 	if err == sql.ErrNoRows {
-		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在"}
+		return RootOperationResult{}, &RootOperationError{Code: "not_found", Message: "目录不存在。"}
 	}
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	relativePath := path
 	if !remove {
 		relativePath, err = ValidateExclusionPath(path, rootPath, reservedPaths)
 		if err != nil {
-			return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "打不开这个文件夹", Err: err}
+			return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: "无法打开此文件夹。", Err: err}
 		}
 	}
 	result, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id))
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	index, exists := slices.BinarySearch(result.ExcludedPaths, relativePath)
 	if !remove && !exists && len(result.ExcludedPaths) >= maxRootExclusions {
-		return RootOperationResult{}, &RootOperationError{Code: "exclusion_limit", Message: "不扫描的文件夹太多了"}
+		return RootOperationResult{}, &RootOperationError{Code: "exclusion_limit", Message: "每个音乐目录最多排除 100 个文件夹。请先移除部分排除项。"}
 	}
 	if remove && exists {
 		_, err = tx.ExecContext(ctx, "DELETE FROM library_root_exclusions WHERE root_id=$1::uuid AND relative_path=$2", id, relativePath)
@@ -75,23 +75,23 @@ func (service *Service) changeExclusion(ctx context.Context, operation RootOpera
 		result.ExcludedPaths = slices.Insert(result.ExcludedPaths, index, relativePath)
 	}
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 
 	// 排除项不改变目录版本；成功的空操作也记录收据，供相同请求稳定回放。
 	body, err := json.Marshal(result)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO library_root_operations
 		(id,root_id,actor_id,operation_type,status,idempotency_key,fingerprint,result_revision,before_state,after_state,response,request_id)
 		VALUES($1,$2::uuid,$3::uuid,$4,'succeeded',$5,$6,$7,'{}',jsonb_build_object('relative_path',$8::text),$9::jsonb,$10)`,
 		uuid.New(), id, operation.ActorID, operationType, key, fingerprint, result.Revision, relativePath, string(body), operation.RequestID)
 	if err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	if err := tx.Commit(); err != nil {
-		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂不可用", Err: err}
+		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: "服务暂时不可用。", Err: err}
 	}
 	wakeWatch(service.watch.refresh)
 	return RootOperationResult{Response: body}, nil

@@ -84,8 +84,8 @@ export function PluginsSection({ refresh }: { refresh: () => void }) {
       messages:
         previewFailure?.kind === "http"
           ? {
-              invalid_plugin: `${previewFailure.message}。插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。`,
-              invalid_manifest: `${previewFailure.message}。请联系插件作者更新插件。`,
+              invalid_plugin: `${previewFailure.message.replace(/。$/, "")}。插件包应为只包含 manifest.json 和 plugin.wasm 的 zip 文件。`,
+              invalid_manifest: `${previewFailure.message.replace(/。$/, "")}。请联系插件作者更新插件。`,
             }
           : {},
     },

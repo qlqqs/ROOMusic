@@ -134,7 +134,7 @@ func (s *Sources) ListOrders(ctx context.Context) ([]SourceOrder, error) {
 func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version int64, ids []string) (SourceOrder, error) {
 	capability := sources.Capability(capabilityName)
 	if !slices.Contains(orderCapabilities, capability) {
-		return SourceOrder{}, operations.Invalid("invalid_input", "来源能力无效")
+		return SourceOrder{}, operations.Invalid("invalid_input", "来源能力无效。")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -155,7 +155,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 		return SourceOrder{}, err
 	}
 	if version != current {
-		return SourceOrder{}, operations.Conflict("order_conflict", "来源先后已更新，请刷新设置")
+		return SourceOrder{}, operations.Conflict("order_conflict", "来源先后已更新。请刷新设置。")
 	}
 	item, err := s.loadOrder(ctx, tx, capability)
 	if err != nil {
@@ -187,7 +187,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 }
 
 func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
-	invalid := operations.Invalid("invalid_input", "须提交该能力下的每个来源且不能重复")
+	invalid := operations.Invalid("invalid_input", "请提交支持此功能的全部来源，每个来源只能出现一次。")
 	if len(ids) != len(o.Sources) {
 		return SourceOrder{}, invalid
 	}
@@ -202,7 +202,7 @@ func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
 			return SourceOrder{}, invalid
 		}
 		if source.Locked && i != 0 {
-			return SourceOrder{}, operations.Invalid("invalid_input", "MusicBrainz 必须是首个识别来源")
+			return SourceOrder{}, operations.Invalid("invalid_input", "MusicBrainz 必须是首个识别来源。")
 		}
 		o.Sources = append(o.Sources, source)
 		delete(byID, id)

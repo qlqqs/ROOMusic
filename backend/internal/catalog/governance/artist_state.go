@@ -39,7 +39,7 @@ func lockArtistCatalog(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if !ready {
-		return operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理，请稍后再试")
+		return operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理。请稍后重试。")
 	}
 	return nil
 }
@@ -97,17 +97,17 @@ func lockArtists(ctx context.Context, tx *sql.Tx, ids ...string) (map[string]art
 	}
 	for _, id := range ids {
 		if _, ok := result[id]; !ok {
-			return nil, operations.NotFound("not_found", "艺人不存在")
+			return nil, operations.NotFound("not_found", "艺人不存在。")
 		}
 	}
 	return result, nil
 }
 func checkArtist(a artistIdentity, revision int64, allowRedirect bool) error {
 	if a.Revision != revision {
-		return operations.Conflict("revision_conflict", "艺人刚被修改过，请刷新后再试")
+		return operations.Conflict("revision_conflict", "艺人信息已更新。请刷新后重试。")
 	}
 	if !allowRedirect && a.RedirectArtistID != nil {
-		return operations.Conflict("artist_redirected", "艺人已合并，请刷新后再试")
+		return operations.Conflict("artist_redirected", "艺人已合并。请刷新后重试。")
 	}
 	return nil
 }

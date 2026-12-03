@@ -28,7 +28,7 @@ func readLinkState(raw json.RawMessage) (linkState, error) {
 		return linkState{}, err
 	}
 	if len(s.Links) == 0 || s.Source == "" {
-		return linkState{}, errors.New("外部对应记录缺少对应项")
+		return linkState{}, errors.New("外部对应记录缺少对应项。")
 	}
 	return s, nil
 }
@@ -46,7 +46,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		if operations.ForcedRevert(ctx) {
 			return false, nil
 		}
-		return false, operations.Conflict("revert_conflict", "外部对应已移除")
+		return false, operations.Conflict("revert_conflict", "外部对应已移除。")
 	}
 	if err != nil {
 		return false, err
@@ -56,9 +56,9 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 			if objectType == "artist" && writerType == operations.TypeArtistLink {
 				return false, nil
 			}
-			message := "外部对应已被改写"
+			message := "外部对应已修改。"
 			if link.OperationID != "" {
-				message += "，操作 " + link.OperationID
+				message += " 修改操作：" + link.OperationID
 			}
 			return false, operations.Conflict("revert_conflict", message)
 		}
@@ -77,7 +77,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Class == operations.ClassNotFound {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "外部对应所属的发行已移除")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", "外部对应所属的发行已移除。")
 		}
 		return operations.Outcome{}, err
 	}
@@ -92,7 +92,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		}
 		if n, err := r.RowsAffected(); err != nil || n == 0 {
 			if err == nil {
-				err = operations.Conflict("revert_conflict", "拆分依据已失效")
+				err = operations.Conflict("revert_conflict", "拆分依据已失效。")
 			}
 			return operations.Outcome{}, err
 		}
@@ -122,7 +122,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			return operations.Outcome{}, err
 		}
 		if restoredDecision && !removed {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "此次核对建立的艺人关联已变化")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", "此次核对建立的艺人对应已变化。")
 		}
 		if removed {
 			removedCount++

@@ -135,7 +135,7 @@ func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 	}
 	if change.Next != nil && change.Next.SnapshotID != "" {
 		if _, ok := autoFields.Field(fieldresolve.ObjectType(k.Target), k.Field); !ok {
-			return nil, false, operations.Invalid("invalid_input", "快照字段未登记")
+			return nil, false, operations.Invalid("invalid_input", "无法识别要恢复的信息。")
 		}
 	}
 	if err = writegate.Lock(ctx, tx); err != nil {
@@ -147,11 +147,11 @@ func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 	}
 	if change.UndoOwner != "" {
 		if prior == nil || prior.OperationID != change.UndoOwner {
-			return prior, false, operations.Conflict("revert_conflict", "字段已被其他操作改写")
+			return prior, false, operations.Conflict("revert_conflict", "此信息已由其他操作修改。")
 		}
 	} else if change.RestoreAbsent {
 		if prior != nil {
-			return prior, false, operations.Conflict("revert_conflict", "字段已重新写入")
+			return prior, false, operations.Conflict("revert_conflict", "此信息已重新写入。")
 		}
 	} else if k.Layer != "manual" {
 		if change.Next == nil {
@@ -169,7 +169,7 @@ func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 		}
 		field, ok := findCorrectionField(fields, k.Field)
 		if !ok {
-			return prior, false, invalidCorrection("不能修正这个字段")
+			return prior, false, invalidCorrection("无法修正此项信息。")
 		}
 		if change.Next == nil {
 			_, err = tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+idColumn+"=$1 AND field=$2", k.ID, k.Field)
@@ -189,7 +189,7 @@ func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 			}
 		case catalog.CorrectionNull:
 		default:
-			return prior, false, invalidCorrection("人工意图须为设值或留空")
+			return prior, false, invalidCorrection("请为手动修正填写内容或选择留空。")
 		}
 		query := "INSERT INTO " + table + " AS stored(" + idColumn + ",field,mode,value,operation_id) VALUES($1,$2,$3,$4::jsonb,$5) ON CONFLICT(" + idColumn + ",field) DO UPDATE SET mode=excluded.mode,value=excluded.value,operation_id=excluded.operation_id"
 		if change.UndoOwner == "" {

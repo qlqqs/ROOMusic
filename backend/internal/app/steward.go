@@ -93,7 +93,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		if err != nil {
 			logger.Error("管家会话状态恢复失败", "event", "steward.recovery.failed", "message", "管家会话状态恢复失败", "module", "steward")
 			unavailable := func(w http.ResponseWriter, r *http.Request) {
-				httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "管家会话状态恢复失败")
+				httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "无法恢复管家会话状态。")
 			}
 			for _, prefix := range []string{"/api/v1/me/steward", "/api/v1/admin/steward"} {
 				mux.HandleFunc(prefix, unavailable)

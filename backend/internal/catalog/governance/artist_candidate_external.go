@@ -93,7 +93,7 @@ func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int) ([]sameEx
 
 func autoMergeCandidateCheck(ctx context.Context, tx *sql.Tx, a, b, externalID string) error {
 	if MusicBrainzSpecialArtist(externalID) {
-		return operations.Conflict("no_strong_evidence", "特殊用途艺人不能作为合并依据")
+		return operations.Conflict("no_strong_evidence", "特殊用途艺人不能作为合并依据。")
 	}
 	if err := checkArtistEvidence(ctx, tx, a, b, externalID, ""); err != nil {
 		return err

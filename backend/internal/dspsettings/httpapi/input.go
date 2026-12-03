@@ -20,7 +20,7 @@ type inputObject map[string]json.RawMessage
 func decodeInput(w http.ResponseWriter, r *http.Request, allowed ...string) (inputObject, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || !utf8.Valid(body) || !json.Valid(body) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效。")
 		return nil, false
 	}
 	var fields inputObject

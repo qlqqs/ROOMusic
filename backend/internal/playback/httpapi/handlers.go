@@ -135,7 +135,7 @@ func (handlers *Handlers) audio(responseWriter http.ResponseWriter, request *htt
 	}
 	if status := playback.CheckRange(rangeHeader, prepared.Size); status == playback.RangeInvalid || status == playback.RangeUnsatisfiable {
 		responseWriter.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", prepared.Size))
-		httpserver.WriteError(responseWriter, request, http.StatusRequestedRangeNotSatisfiable, "range_not_satisfiable", "请求的范围无效")
+		httpserver.WriteError(responseWriter, request, http.StatusRequestedRangeNotSatisfiable, "range_not_satisfiable", "请求的范围无效。")
 		return
 	}
 
@@ -162,7 +162,7 @@ func (handlers *Handlers) authorize(responseWriter http.ResponseWriter, request 
 	}
 	trackID := request.PathValue("id")
 	if !uuid.Valid(trackID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "曲目标识无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "曲目标识无效。")
 		return identity.User{}, "", false
 	}
 	return user, trackID, true
@@ -186,20 +186,20 @@ func (handlers *Handlers) prepare(responseWriter http.ResponseWriter, request *h
 func (handlers *Handlers) writePrepareError(responseWriter http.ResponseWriter, request *http.Request, err error) {
 	switch {
 	case errors.Is(err, playback.ErrTrackNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在。")
 	case errors.Is(err, playback.ErrRootDisabled):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "root_disabled", "曲目所在的目录已停用")
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "root_disabled", "曲目所在的目录已停用。")
 	case errors.Is(err, playback.ErrNotDirectlyPlayable):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "not_directly_playable", "这首曲目不能直接播放")
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "not_directly_playable", "此曲目无法直接播放。")
 	case errors.Is(err, playback.ErrSourceUnavailable):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "source_unavailable", "音频文件无法读取")
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "source_unavailable", "无法读取音频文件。")
 	case errors.Is(err, playback.ErrSourceChanged):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "source_changed", "音频文件在上次扫描后有变化，请重新扫描")
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "source_changed", "音频文件已在上次扫描后更改。请重新扫描。")
 	case errors.Is(err, playback.ErrDatabase):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "暂时无法读取曲目")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "暂时无法加载曲目。")
 	default:
 		handlers.logger.Error("prepare playback failed", "event", "playback.prepare.failed", "request_id", request.Header.Get("X-Request-ID"), "error", err)
-		httpserver.WriteError(responseWriter, request, http.StatusInternalServerError, "internal", "服务内部错误")
+		httpserver.WriteError(responseWriter, request, http.StatusInternalServerError, "internal", "服务器无法处理请求。")
 	}
 }
 

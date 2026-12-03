@@ -28,7 +28,7 @@ func (handlers *Handlers) changeReleaseGroup(responseWriter http.ResponseWriter,
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求需要 Idempotency-Key（UUID）")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "请求缺少 Idempotency-Key（UUID）。")
 		return
 	}
 	var body struct {
@@ -41,16 +41,16 @@ func (handlers *Handlers) changeReleaseGroup(responseWriter http.ResponseWriter,
 	}
 	switch {
 	case body.ExpectedRevision < 1:
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "版本号无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "版本号无效。")
 		return
 	case body.Action == governance.GroupJoin && !uuid.Valid(body.GroupID):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "目标专辑标识无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "目标专辑标识无效。")
 		return
 	case body.Action == governance.GroupDetach && body.GroupID != "":
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "移出为独立专辑时不需要目标专辑")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "移出为独立专辑时，请勿选择目标专辑。")
 		return
 	case body.Action != governance.GroupJoin && body.Action != governance.GroupDetach:
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "归组动作无效")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "归组动作无效。")
 		return
 	}
 	change := governance.GroupChangeRequest{ReleaseID: releaseID, ExpectedRevision: body.ExpectedRevision, Action: body.Action, GroupID: strings.ToLower(body.GroupID)}

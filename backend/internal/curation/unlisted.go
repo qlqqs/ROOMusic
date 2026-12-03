@@ -58,7 +58,7 @@ func QueueRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time
    manual_requested_at=$1,redo_requested_at=$1,result=result-'full_requery',next_attempt_at=NULL,updated_at=now() WHERE `+recheckEligibleSQL, stamp)
 	}
 	if scope != apicontract.RequeryAll {
-		return nil, operations.Invalid("invalid_input", "重查范围无效")
+		return nil, operations.Invalid("invalid_input", "重查范围无效。")
 	}
 	return tx.ExecContext(ctx, requeryReleasesCTE+` INSERT INTO curation_work_states AS s
  (subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work,manual_requested_at,redo_requested_at,result)
@@ -88,7 +88,7 @@ func requeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Tim
 // RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、搁置以及可以精确换版的对应。
 func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	if !uuid.Valid(releaseID) {
-		return operations.Invalid("invalid_input", "发行编号无效")
+		return operations.Invalid("invalid_input", "发行编号无效。")
 	}
 	var visible, queued bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), queued AS (
@@ -99,10 +99,10 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 		return err
 	}
 	if !visible {
-		return operations.NotFound("not_found", "发行不存在")
+		return operations.NotFound("not_found", "发行不存在。")
 	}
 	if !queued {
-		return operations.Conflict("not_unlisted", "当前发行没有可重新查询的匹配")
+		return operations.Conflict("not_unlisted", "当前发行没有可重新查询的匹配。")
 	}
 	return nil
 }

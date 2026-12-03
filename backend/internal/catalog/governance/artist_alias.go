@@ -36,13 +36,13 @@ func removeArtistAlias(ctx context.Context, tx *sql.Tx, artist artistIdentity, a
 	err := tx.QueryRowContext(ctx, `WITH RECURSIVE `+artistgraph.FamilyCTE+` DELETE FROM artist_manual_aliases a
  USING artist_family f WHERE a.artist_id=f.id AND a.id=$2 RETURNING a.id,a.artist_id,a.name,a.operation_id,a.created_at`, artist.ID, aliasID).Scan(&a.ID, &a.ArtistID, &a.Name, &a.OperationID, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.NotFound("alias_not_found", "这位艺人没有该手动别名")
+		return nil, operations.NotFound("alias_not_found", "此艺人没有此手动添加的别名。")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if a.Name == artist.Name {
-		return nil, operations.Conflict("alias_in_use", "请先更换这位艺人的默认名称")
+		return nil, operations.Conflict("alias_in_use", "请先更换此艺人的默认名称。")
 	}
 	return &a, nil
 }
@@ -68,7 +68,7 @@ func (r *ArtistAliasRequest) Normalize() error {
 	r.ArtistID = strings.ToLower(r.ArtistID)
 	if r.AliasID != "" {
 		if !uuid.Valid(r.AliasID) {
-			return operations.Invalid("invalid_id", "别名标识无效")
+			return operations.Invalid("invalid_id", "别名标识无效。")
 		}
 		r.AliasID = strings.ToLower(r.AliasID)
 		return nil
@@ -108,7 +108,7 @@ func (g *ArtistGovernance) AliasExecutor(request ArtistAliasRequest) operations.
 				alias, err = ensureArtistAlias(ctx, tx, artist.ID, request.Name, operationID)
 			}
 			if err == nil && alias == nil {
-				return operations.Outcome{}, operations.Conflict("alias_exists", "这位艺人已有这个名字")
+				return operations.Outcome{}, operations.Conflict("alias_exists", "此艺人已有此名称。")
 			}
 			after.Alias = alias
 		} else {

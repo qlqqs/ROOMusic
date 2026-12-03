@@ -173,7 +173,7 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 			return curation.ResolvePendingItem(ctx, tx, plan.item.ID, opt.ConversationID, "model_linked")
 		}
 	} else if opt.ConfirmedBy == "" && plan.item.ArtistWebGeneration != nil {
-		return curation.ArtistLinkApplied{}, operations.Conflict("no_evidence", "艺人候选需要确认")
+		return curation.ArtistLinkApplied{}, operations.Conflict("no_evidence", "请先确认艺人候选。")
 	}
 	return m.writer.ApplyArtistIdentity(ctx, plan.preview, curation.ArtistLinkRequest{
 		Source: opt.Source, Key: opt.Key, BatchID: opt.Batch, ConfirmedBy: opt.ConfirmedBy, ConversationID: opt.ConversationID,

@@ -17,7 +17,7 @@ import (
 func (m *ModelMatcher) PluginCandidates(ctx context.Context, id, source, title, artist, actor string) (curation.PluginCandidates, error) {
 	var out curation.PluginCandidates
 	if !uuid.Valid(id) {
-		return out, operations.Invalid("invalid_input", "发行编号无效")
+		return out, operations.Invalid("invalid_input", "发行编号无效。")
 	}
 	id = strings.ToLower(id)
 	summaries, err := catalog.NewStore(m.db).LoadReleaseSummaries(ctx, []string{id})
@@ -26,7 +26,7 @@ func (m *ModelMatcher) PluginCandidates(ctx context.Context, id, source, title, 
 	}
 	local, ok := summaries[id]
 	if !ok {
-		return out, operations.NotFound("not_found", "发行不存在或不可见")
+		return out, operations.NotFound("not_found", "发行不存在或不可见。")
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
 	finder, plugin, err := m.sources.PluginAlbumFinder(ctx, source, sources.AlbumSearch)

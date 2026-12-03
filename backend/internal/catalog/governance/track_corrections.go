@@ -159,13 +159,13 @@ func TrackCorrectionExecutor(request TrackCorrectionRequest) operations.Executor
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
 		state, err := lockTrackCorrectionState(ctx, tx, request.TrackID)
 		if errors.Is(err, catalog.ErrTrackNotFound) || (err == nil && request.ReleaseID != "" && !strings.EqualFold(state.ReleaseID, request.ReleaseID)) {
-			return operations.Outcome{}, operations.NotFound("not_found", "曲目不存在")
+			return operations.Outcome{}, operations.NotFound("not_found", "曲目不存在。")
 		}
 		if err != nil {
 			return operations.Outcome{}, err
 		}
 		if state.Revision != request.ExpectedRevision {
-			return operations.Outcome{}, operations.Conflict("revision_conflict", "这首曲目刚被修改过，请刷新后再试")
+			return operations.Outcome{}, operations.Conflict("revision_conflict", "此曲目已更新。请刷新后重试。")
 		}
 		changes := map[string]*catalog.CorrectionIntent{}
 		for _, field := range catalog.EditableTrackFields {
@@ -220,7 +220,7 @@ func applyTrackCorrection(ctx context.Context, tx *sql.Tx, operationID string, s
 		}
 	}
 	if len(changes) == 0 {
-		return operations.Outcome{}, operations.Invalid("no_changes", "没有需要修改的内容")
+		return operations.Outcome{}, operations.Invalid("no_changes", "没有可修改的内容。")
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE tracks SET edit_revision=edit_revision+1 WHERE id=$1::uuid`, state.TrackID); err != nil {
 		return operations.Outcome{}, err

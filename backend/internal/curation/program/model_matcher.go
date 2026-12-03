@@ -51,7 +51,7 @@ type ApplyOptions struct {
 }
 type MatchApplied = curation.MatchApplied
 
-func staleItem() error { return operations.Conflict("item_stale", "待定项证据已变更") }
+func staleItem() error { return operations.Conflict("item_stale", "待定项证据已变更。") }
 func (m *ModelMatcher) evidence(ctx context.Context, q operations.Queryer, id string) (catalog.CurationEvidence, error) {
 	var entries map[string]catalog.CurationEvidence
 	var err error
@@ -176,7 +176,7 @@ func sameArtistSamples(stored map[string]json.RawMessage, current artistEvidence
 
 func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, externalID string) (MatchPlan, error) {
 	if !uuid.Valid(externalID) {
-		return MatchPlan{}, operations.Invalid("invalid_input", "MusicBrainz 编号无效")
+		return MatchPlan{}, operations.Invalid("invalid_input", "MusicBrainz 编号无效。")
 	}
 	externalID = strings.ToLower(externalID)
 	e, err := m.evidence(ctx, m.db, item.TargetID)
@@ -239,7 +239,7 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 		return MatchPlan{}, matchConflict("suppressed")
 	}
 	if !linkNeeded(e, p.links.Links) {
-		return MatchPlan{}, operations.Conflict("nothing_to_apply", "已有相同的外部对应")
+		return MatchPlan{}, operations.Conflict("nothing_to_apply", "已有相同的外部对应。")
 	}
 	if match.Level == "release_group" {
 		plan.Changes = []MatchChange{{Field: "release_group_match", Before: optionalText(e.ReleaseGroupMatchID), After: groupID}}
@@ -276,7 +276,7 @@ func optionalText(value string) any {
 	return value
 }
 func matchConflict(code string) error {
-	return operations.Conflict(code, "所选外部资料与本地曲目或已有对应冲突")
+	return operations.Conflict(code, "所选外部信息与本地曲目或已有对应冲突。")
 }
 
 func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string, snapshot MatchSnapshot) (MatchResult, error) {
@@ -290,7 +290,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		}
 		finder, ok := m.sources.RecordingFinder("musicbrainz")
 		if !ok {
-			return r, operations.Conflict("source_disabled", "录音查询未启用")
+			return r, operations.Conflict("source_disabled", "请先启用录音查询。")
 		}
 		rec, err := finder.RecordingByID(ctx, id)
 		if err != nil {
@@ -309,7 +309,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		r.FoundViaHint = true
 		finder, ok := m.sources.ReleaseFinder("musicbrainz")
 		if !ok {
-			return r, operations.Conflict("source_disabled", "发行查询未启用")
+			return r, operations.Conflict("source_disabled", "请先启用发行查询。")
 		}
 		release, err := finder.ReleaseByID(ctx, id)
 		if err != nil {
@@ -360,13 +360,13 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		r.Status, r.Release, r.Pairs = "matched", &release, c.pairs
 		return r, nil
 	default:
-		return MatchResult{}, operations.Invalid("invalid_input", "待定项种类无效")
+		return MatchResult{}, operations.Invalid("invalid_input", "待定项种类无效。")
 	}
 }
 func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptions) (MatchApplied, error) {
 	p := plan.write
 	if !uuid.Valid(opt.Key) || (opt.Source.Kind != "model" && opt.checkSelection == nil) || p.evidence.ID == "" || (opt.PendingItemID != "" && opt.PendingItemID != plan.item.ID) {
-		return MatchApplied{}, operations.Invalid("invalid_input", "匹配写入参数无效")
+		return MatchApplied{}, operations.Invalid("invalid_input", "匹配信息无效。")
 	}
 	proof := plan.match.Verification
 	if proof != nil && proof.Contradicted {
@@ -374,7 +374,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	}
 	if opt.ConfirmedBy == "" && !proof.Direct {
 		if !uuid.Valid(opt.ApprovedReviewID) {
-			return MatchApplied{}, operations.Conflict("approval_required", "此编号需要独立审查")
+			return MatchApplied{}, operations.Conflict("approval_required", "此编号需要独立审查。")
 		}
 		ctx = operations.WithReviewOrigin(ctx, opt.ApprovedReviewID, "approved")
 	}
