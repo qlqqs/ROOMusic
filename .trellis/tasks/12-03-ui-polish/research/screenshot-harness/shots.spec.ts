@@ -152,7 +152,7 @@ const scenes: Scene[] = [
       await expect(heading(page, "概览")).toBeVisible();
     },
   },
-  { name: "05-overview-member-empty", options: { signedInAs: "listener" }, reach: async (page, mock) => { mock.groups = []; await page.goto("/"); await expect(heading(page, "概览")).toBeVisible(); } },
+  { name: "05-overview-member-empty", options: { signedInAs: "listener" }, reach: async (page, mock) => { mock.groups = []; await page.route("**/api/v1/catalog/stats", (route) => route.fulfill({ json: { albums: 0, artists: 0, composers: 0, tracks: 0 } })); await page.goto("/"); await expect(heading(page, "概览")).toBeVisible(); } },
   {
     name: "06-albums", options: { signedInAs: "curator" }, pages: 2,
     reach: async (page, mock) => {
@@ -162,7 +162,7 @@ const scenes: Scene[] = [
       await expect(page.getByText(/共 \d+ 张专辑/)).toBeVisible();
     },
   },
-  { name: "07-albums-empty-admin", options: { signedInAs: "curator" }, reach: async (page, mock) => { mock.groups = []; await page.goto("/albums"); await expect(page.getByText(/还没有专辑/)).toBeVisible(); } },
+  { name: "07-albums-empty-admin", options: { signedInAs: "curator" }, reach: async (page, mock) => { mock.groups = []; await page.route("**/api/v1/catalog/stats", (route) => route.fulfill({ json: { albums: 0, artists: 0, composers: 0, tracks: 0 } })); await page.goto("/albums"); await expect(page.getByText(/还没有专辑/)).toBeVisible(); } },
   { name: "08-albums-no-match", options: { signedInAs: "curator" }, reach: async (page) => { await page.goto("/albums?q=nothing"); await expect(page.getByText(/没有符合条件的专辑/)).toBeVisible(); } },
   {
     name: "09-album-detail-multi", options: { signedInAs: "curator" }, pages: 3,
