@@ -158,6 +158,8 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		h.respond(w, r, result, err)
 	}))
 	mux.HandleFunc("GET "+base+"/sources", h.admin(h.listSources))
+	mux.HandleFunc("GET "+base+"/source-order", h.admin(h.listSourceOrders))
+	mux.HandleFunc("PUT "+base+"/source-order/{capability}", h.admin(h.setSourceOrder))
 	mux.HandleFunc("PUT "+base+"/sources/{id}", h.admin(h.setSource))
 	mux.HandleFunc("PUT "+base+"/sources/{id}/keys/{name}", h.admin(h.setSourceKey))
 	mux.HandleFunc("DELETE "+base+"/sources/{id}/keys/{name}", h.admin(h.clearSourceKey))

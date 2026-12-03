@@ -1,0 +1,211 @@
+package curation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/sources"
+)
+
+var orderCapabilities = []sources.Capability{
+	sources.Identification, sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup,
+}
+
+var builtinOrder = map[sources.Capability][]string{
+	sources.Identification:    {"musicbrainz"},
+	sources.CoverArt:          {"coverartarchive"},
+	sources.LyricsLookup:      {"lrclib"},
+	sources.ArtistImageLookup: {"fanarttv", "theaudiodb", "commons"},
+	sources.ArtistBioLookup:   {"wikipedia", "theaudiodb"},
+}
+
+type OrderedSource struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Locked bool   `json:"locked"`
+}
+
+type SourceOrder struct {
+	Capability sources.Capability `json:"capability"`
+	Version    int64              `json:"version"`
+	Sources    []OrderedSource    `json:"sources"`
+}
+
+func (o SourceOrder) ids() []string {
+	ids := make([]string, 0, len(o.Sources))
+	for _, source := range o.Sources {
+		ids = append(ids, source.ID)
+	}
+	return ids
+}
+
+// Order 返回该能力当前的取用先后，来源闸门仍在实际调用时检查。
+func (s *Sources) Order(ctx context.Context, capability sources.Capability) ([]string, error) {
+	item, err := s.loadOrder(ctx, s.db, capability)
+	return item.ids(), err
+}
+
+// DefaultOrder 返回注册来源的默认先后，供艺人简介保留默认的语言优先规则。
+func (s *Sources) DefaultOrder(capability sources.Capability) []string {
+	return append(s.builtinOrder(capability).ids(), s.PluginIDs(capability)...)
+}
+
+func (s *Sources) builtinOrder(capability sources.Capability) SourceOrder {
+	item := SourceOrder{Capability: capability, Sources: []OrderedSource{}}
+	for _, id := range builtinOrder[capability] {
+		for _, reg := range s.registered {
+			if reg.Declaration.ID == id {
+				item.Sources = append(item.Sources, OrderedSource{ID: id, Name: reg.Declaration.Name, Locked: capability == sources.Identification})
+				break
+			}
+		}
+	}
+	return item
+}
+
+type sourceOrderQueryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (s *Sources) loadOrder(ctx context.Context, q sourceOrderQueryer, capability sources.Capability) (SourceOrder, error) {
+	item := s.builtinOrder(capability)
+	var positionsJSON, pluginsJSON []byte
+	err := q.QueryRowContext(ctx, `SELECT version,
+        to_jsonb(ARRAY(SELECT source FROM curation_source_order o WHERE o.capability=v.capability ORDER BY position)),
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',source,'name',name) ORDER BY installed_at,source)
+            FROM curation_plugin_order_sources p WHERE p.capability=v.capability), '[]'::jsonb)
+        FROM curation_source_order_versions v WHERE v.capability=$1`, capability).Scan(&item.Version, &positionsJSON, &pluginsJSON)
+	if err != nil {
+		return SourceOrder{}, err
+	}
+	var positions []string
+	var plugins []OrderedSource
+	if err = json.Unmarshal(positionsJSON, &positions); err != nil {
+		return SourceOrder{}, err
+	}
+	if err = json.Unmarshal(pluginsJSON, &plugins); err != nil {
+		return SourceOrder{}, err
+	}
+	defaults := append(item.Sources, plugins...)
+	byID := make(map[string]OrderedSource, len(defaults))
+	for _, source := range defaults {
+		byID[source.ID] = source
+	}
+	item.Sources = make([]OrderedSource, 0, len(defaults))
+	appendSource := func(id string) {
+		if source, ok := byID[id]; ok {
+			item.Sources = append(item.Sources, source)
+			delete(byID, id)
+		}
+	}
+	if capability == sources.Identification {
+		appendSource("musicbrainz")
+	}
+	for _, id := range positions {
+		appendSource(id)
+	}
+	for _, source := range defaults {
+		appendSource(source.ID)
+	}
+	return item, nil
+}
+
+func (s *Sources) ListOrders(ctx context.Context) ([]SourceOrder, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	items := make([]SourceOrder, 0, len(orderCapabilities))
+	for _, capability := range orderCapabilities {
+		item, err := s.loadOrder(ctx, tx, capability)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, tx.Commit()
+}
+
+func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version int64, ids []string) (SourceOrder, error) {
+	capability := sources.Capability(capabilityName)
+	if !slices.Contains(orderCapabilities, capability) {
+		return SourceOrder{}, operations.Invalid("invalid_input", "来源能力无效")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return SourceOrder{}, err
+	}
+	defer tx.Rollback()
+	// 校验与保存使用同一套来源；安装、替换和删除在本事务后修改插件登记。
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE source_plugins IN SHARE MODE`); err != nil {
+		return SourceOrder{}, err
+	}
+	if capability == sources.Identification {
+		if err := catalog.AcquireArtistWriteGate(ctx, tx); err != nil {
+			return SourceOrder{}, err
+		}
+	}
+	var current int64
+	if err := tx.QueryRowContext(ctx, `SELECT version FROM curation_source_order_versions WHERE capability=$1 FOR UPDATE`, capability).Scan(&current); err != nil {
+		return SourceOrder{}, err
+	}
+	if version != current {
+		return SourceOrder{}, operations.Conflict("order_conflict", "来源先后已更新，请刷新设置")
+	}
+	item, err := s.loadOrder(ctx, tx, capability)
+	if err != nil {
+		return SourceOrder{}, err
+	}
+	ordered, err := item.reordered(ids)
+	if err != nil {
+		return SourceOrder{}, err
+	}
+	if slices.Equal(item.ids(), ids) {
+		return item, tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM curation_source_order WHERE capability=$1`, capability); err != nil {
+		return SourceOrder{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO curation_source_order (capability,source,position)
+        SELECT $1,id,ordinality-1 FROM unnest($2::text[]) WITH ORDINALITY AS input(id,ordinality)`, capability, ids); err != nil {
+		return SourceOrder{}, err
+	}
+	if err := tx.QueryRowContext(ctx, `UPDATE curation_source_order_versions SET version=version+1 WHERE capability=$1 RETURNING version`, capability).Scan(&ordered.Version); err != nil {
+		return SourceOrder{}, err
+	}
+	if capability == sources.Identification {
+		if _, err := tx.ExecContext(ctx, `SELECT catalog_mark_external_order_refresh()`); err != nil {
+			return SourceOrder{}, err
+		}
+	}
+	return ordered, tx.Commit()
+}
+
+func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
+	invalid := operations.Invalid("invalid_input", "须提交该能力下的每个来源且不能重复")
+	if len(ids) != len(o.Sources) {
+		return SourceOrder{}, invalid
+	}
+	byID := make(map[string]OrderedSource, len(o.Sources))
+	for _, source := range o.Sources {
+		byID[source.ID] = source
+	}
+	o.Sources = make([]OrderedSource, 0, len(ids))
+	for i, id := range ids {
+		source, ok := byID[id]
+		if !ok {
+			return SourceOrder{}, invalid
+		}
+		if source.Locked && i != 0 {
+			return SourceOrder{}, operations.Invalid("invalid_input", "MusicBrainz 必须是首个识别来源")
+		}
+		o.Sources = append(o.Sources, source)
+		delete(byID, id)
+	}
+	return o, nil
+}
