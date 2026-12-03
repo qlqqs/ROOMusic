@@ -12,7 +12,7 @@
   "assignee": "qlqq",
   "createdAt": "2026-12-03",
   "completedAt": null,
-  "branch": "main",
+  "branch": "task/plugin-file-id",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,

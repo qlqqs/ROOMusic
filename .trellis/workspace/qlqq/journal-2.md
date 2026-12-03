@@ -1443,3 +1443,38 @@ CI 中两个试填集成用例的假模型仍按旧数组格式答复，改为�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 101: 后台核对类提示词重写并部署
+<!-- trellis-session: v=2 fp=abbb10a1f86cad56 -->
+
+**Date**: 2026-12-03
+**Task**: 后台核对类提示词重写并部署
+**Branch**: `main`
+
+### Summary
+
+VerifyEvidence 提示词按名字核对、艺人身份、发行并入分块，写明各结论的含义、标准和后果，要求理由与结论一致；different 写明永久生效、没有反证不要选。生产已换到 local-08ab5c16。
+
+### Main Changes
+
+- 新增 internal/app/curation_verify_prompt.go 与单测；backgroundPrompt(VerifyEvidence) 改用新提示词，重判沿用并追加原句
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `941a56be` | feat(curation): 后台核对提示词按选项写明含义、标准与后果 |
+| `717a1005` | chore(task): 归档后台核对类提示词重写 |
+
+### Testing
+
+- [OK] TestPackageDependencyDirections、go test ./internal/app/ 整包（主代理，合并结果）；4 组定向集成（测试代理）全部通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 38 条旧的 verify_name 拿不准因发行身份摘要变了，unsettled 重开不了；等新的核对项出现后再看结论分布。候选选择提示词暂不改（R6 数据见归档的 PRD）。
