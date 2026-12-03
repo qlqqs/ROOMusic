@@ -36,6 +36,10 @@
   background: var(--color-neutral-600);
 }
 
+.track[data-tone="warning"] .fill {
+  background: var(--color-warning);
+}
+
 @media (forced-colors: active) {
   .track {
     border: 1px solid CanvasText;

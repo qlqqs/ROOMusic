@@ -40,28 +40,18 @@
   }
 }
 
+/* 数字是共用的计数徽标；外圈一道底色细环，与图标分开。 */
 .count {
   position: absolute;
-  top: 0;
-  right: -2px;
-  display: grid;
-  place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border: 1.5px solid var(--color-bg);
+  top: -1px;
+  right: -3px;
+  display: flex;
   border-radius: var(--radius-pill);
-  background: var(--color-accent-700);
-  color: var(--color-bg);
-  font-size: var(--fs-12);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  box-sizing: content-box;
+  box-shadow: 0 0 0 1.5px var(--color-bg);
 }
 
 .count[data-variant="tabbar"] {
-  top: 4px;
+  top: 3px;
   right: auto;
   left: calc(50% + 6px);
 }

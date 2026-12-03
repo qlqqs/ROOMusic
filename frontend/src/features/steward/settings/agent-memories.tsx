@@ -1,7 +1,7 @@
 import { BookmarkPlus, Plus } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, EmptyState, FailureNotice, ModalDialog, Notice, QueryContent, SettingsGroup, Skeleton, useMutationToast } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, EmptyState, FailureNotice, ModalDialog, Notice, QueryContent, SettingsGroup, Skeleton, useMutationToast } from "../../../shared/ui";
 import type { MemoryDTO } from "../api/decoders";
 import { useClearMemories, useCreateMemory, useDeleteMemory, useMemories, useUpdateMemory } from "../hooks/use-memories";
 import { DEFAULT_STEWARD_NAME } from "../hooks/use-steward-settings";
@@ -210,36 +210,36 @@ function MemoryDialog({
     if (!pending) onClose();
   };
   return (
-    <ModalDialog open titleId={titleId} initialFocus={field} className={styles.dialog} onRequestClose={close}>
-      <form className={styles.dialogContent} onSubmit={submit} noValidate>
-        <h2 id={titleId} className={styles.dialogTitle}>
-          {title}
-        </h2>
-        <label htmlFor={fieldId} className={styles.fieldLabel}>
-          内容
-        </label>
-        <textarea
-          ref={field}
-          id={fieldId}
-          className={styles.textarea}
-          value={value}
-          rows={4}
-          aria-describedby={counterId}
-          aria-invalid={tooLong ? true : undefined}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <p id={counterId} className={tooLong ? styles.fieldError : styles.muted}>
-          {length} / {maxLength} 字{tooLong ? "，已超出上限" : ""}
-        </p>
-        {error === null ? null : <FailureNotice error={error} context="write" title="无法保存" messages={messages} />}
-        <div className={styles.dialogActions}>
+    <ModalDialog open titleId={titleId} initialFocus={field} size="sm" onRequestClose={close}>
+      <form onSubmit={submit} noValidate>
+        <DialogHeader titleId={titleId} title={title} onClose={close} closeDisabled={pending} />
+        <DialogBody>
+          <label htmlFor={fieldId} className={styles.fieldLabel}>
+            内容
+          </label>
+          <textarea
+            ref={field}
+            id={fieldId}
+            className={styles.textarea}
+            value={value}
+            rows={4}
+            aria-describedby={counterId}
+            aria-invalid={tooLong ? true : undefined}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <p id={counterId} className={tooLong ? styles.over : styles.muted}>
+            {length} / {maxLength} 字{tooLong ? "，已超出上限" : ""}
+          </p>
+          {error === null ? null : <FailureNotice error={error} context="write" title="无法保存" messages={messages} />}
+        </DialogBody>
+        <DialogFooter>
           <Button onClick={close} disabled={pending}>
             取消
           </Button>
           <Button type="submit" variant="primary" busy={pending} disabled={length === 0 || tooLong || unchanged}>
             保存
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </ModalDialog>
   );

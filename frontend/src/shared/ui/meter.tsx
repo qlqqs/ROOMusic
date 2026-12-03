@@ -9,8 +9,8 @@ type MeterProps = {
   /** 读屏读到的数值文字，如“已处理 120 / 300”；不给时读百分比。 */
   valueText?: string;
   thin?: boolean;
-  /** muted：没有成功结束的进度，填充换成中性色。 */
-  tone?: "accent" | "muted";
+  /** muted：没有成功结束的进度，填充换成中性色；warning：快用满的用量（管家上下文），填充换成警示色。 */
+  tone?: "accent" | "muted" | "warning";
 } & ({ /** null：还没有进度数据（正在准备），只有轨道。 */ value: number | null; max: number; parts?: never } | { parts: readonly MeterPart[]; max: number; value?: never });
 
 const percent = (value: number, max: number) => (max <= 0 ? 0 : Math.min(100, Math.max(0, (value / max) * 100)));

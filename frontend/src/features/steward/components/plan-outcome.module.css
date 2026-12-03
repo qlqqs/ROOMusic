@@ -21,14 +21,6 @@
   gap: var(--space-1) var(--space-2);
 }
 
-.label {
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-}
-
 .kind {
   font-weight: 600;
 }

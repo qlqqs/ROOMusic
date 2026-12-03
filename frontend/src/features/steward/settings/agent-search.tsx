@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, Notice, SecretField, SettingRow, SettingsGroup, StatusTag, useMutationToast } from "../../../shared/ui";
+import { Button, Notice, OptionCard, SecretField, SettingRow, SettingsGroup, StatusTag, useMutationToast } from "../../../shared/ui";
 import { effectiveNativeSearch, type NativeSearchSupport, type SearchSource, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useSaveSearchSettings, useTestSearch, useUpdateSettings } from "../hooks/use-agent-settings";
 import { searchFailureMessages, searchTestFailureText } from "./settings-messages";
@@ -101,20 +101,17 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
       <fieldset className={styles.sources} disabled={busy}>
         <legend className={styles.legend}>搜索来源</legend>
         {options.map((option) => (
-          <label key={option.value} className={styles.option} data-disabled={option.disabled === true ? "" : undefined}>
-            <input
-              type="radio"
-              name={radioName}
-              value={option.value}
-              checked={source === option.value}
-              disabled={option.disabled === true}
-              onChange={() => edit(() => setSource(option.value))}
-            />
-            <span className={styles.optionText}>
-              <span>{option.label}</span>
-              <small className={styles.optionHint}>{option.description}</small>
-            </span>
-          </label>
+          <OptionCard
+            key={option.value}
+            type="radio"
+            name={radioName}
+            value={option.value}
+            checked={source === option.value}
+            disabled={option.disabled === true}
+            onChange={() => edit(() => setSource(option.value))}
+            title={option.label}
+            description={option.description}
+          />
         ))}
       </fieldset>
       {source === "searxng" ? (

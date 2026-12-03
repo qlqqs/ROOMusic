@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, FailureNotice, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
+import { Button, FailureNotice, FieldError, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
 import { MAX_DISPLAY_NAME, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
 import { DEFAULT_STEWARD_NAME } from "../hooks/use-steward-settings";
@@ -51,7 +51,7 @@ export function AgentName({ settings }: { settings: SettingsDTO }) {
                 恢复为“{DEFAULT_STEWARD_NAME}”
               </Button>
             )}
-            {tooLong ? <p className={styles.fieldError}>最多 {MAX_DISPLAY_NAME} 个字。</p> : null}
+            {tooLong ? <FieldError>最多 {MAX_DISPLAY_NAME} 个字。</FieldError> : null}
           </form>
         )}
       </SettingRow>

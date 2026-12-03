@@ -1,10 +1,9 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, Notice, TextField, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Notice, TextField, type MenuAction } from "../../../shared/ui";
 import type { ConversationDTO } from "../api/decoders";
 import { useDeleteConversation, usePatchConversation } from "../hooks/use-conversations";
 import { stopRun } from "../run/run-store";
-import styles from "./thread.module.css";
 
 /** 会话没有标题时显示的名字（标题在发第一条消息时由后端取前 32 个字）。 */
 export const UNTITLED = "新对话";
@@ -94,21 +93,21 @@ function RenameDialog({ target, onClose }: { target: Target | null; onClose: () 
     patch.mutate({ id: target.id, patch: { title: value.trim() } }, { onSuccess: onClose });
   };
   return (
-    <ModalDialog open={target !== null} titleId={titleId} initialFocus={inputRef} className={styles.dialog} onRequestClose={() => (patch.isPending ? undefined : onClose())}>
-      <form className={styles.dialogContent} onSubmit={submit}>
-        <h2 id={titleId} className={styles.dialogTitle}>
-          改名
-        </h2>
-        <TextField ref={inputRef} label="标题" value={value} maxLength={200} onChange={(event) => setValue(event.target.value)} description="留空时显示“新对话”。" />
-        {patch.error === null ? null : <FailureNotice error={patch.error} context="write" />}
-        <div className={styles.dialogActions}>
+    <ModalDialog open={target !== null} titleId={titleId} initialFocus={inputRef} size="sm" onRequestClose={() => (patch.isPending ? undefined : onClose())}>
+      <form onSubmit={submit}>
+        <DialogHeader titleId={titleId} title="改名" onClose={onClose} closeDisabled={patch.isPending} />
+        <DialogBody>
+          <TextField ref={inputRef} label="标题" value={value} maxLength={200} onChange={(event) => setValue(event.target.value)} description="留空时显示“新对话”。" />
+          {patch.error === null ? null : <FailureNotice error={patch.error} context="write" />}
+        </DialogBody>
+        <DialogFooter>
           <Button onClick={onClose} disabled={patch.isPending}>
             取消
           </Button>
           <Button type="submit" variant="primary" busy={patch.isPending}>
             保存
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </ModalDialog>
   );

@@ -1,7 +1,7 @@
 import { Clock3, LoaderCircle, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
-import { useTooltip } from "../../../shared/ui";
+import { Button } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
 import { narrationIndexesOf, turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
@@ -178,16 +178,10 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
  * 并入后它成为下一个回合开头的用户的话。
  */
 function QueuedMessage({ entry, pending, onWithdraw }: { entry: QueuedInput; pending: boolean; onWithdraw: ((id: string) => void) | undefined }) {
-  const tip = useTooltip("撤回到输入框");
   return (
     <div className={styles.queued}>
       {onWithdraw === undefined ? null : (
-        <>
-          <button type="button" className={styles.withdraw} aria-label="撤回" disabled={pending} onClick={() => onWithdraw(entry.id)} {...tip.triggerProps}>
-            <Undo2 size={14} aria-hidden="true" />
-          </button>
-          {tip.tooltip}
-        </>
+        <Button variant="icon" size="sm" icon={<Undo2 size={14} />} label="撤回" tooltip="撤回到输入框" disabled={pending} onClick={() => onWithdraw(entry.id)} />
       )}
       <p>
         <Clock3 className={styles.queuedMark} size={12} role="img" aria-label="待并入" />

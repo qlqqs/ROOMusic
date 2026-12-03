@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, useMenu, type MenuAction } from "../../../shared/ui";
+import { Button, FactList, FailureNotice, useMenu, type Fact, type MenuAction } from "../../../shared/ui";
 import { nativeSearchSupports, protocols, toolSupports, type NativeSearchSupport, type ProbeResultDTO, type Protocol, type SettingsDTO, type ToolSupport } from "../api/decoders";
 import type { SettingsPatch } from "../api/endpoints";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
@@ -63,56 +64,54 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
     ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
   ];
   const heading = settings === null ? "本次检测结果（未保存）" : report === null || probedAt === null ? "还没有检测结果" : `检测结果，${formatDateTime(probedAt)}`;
+  const modify = (label: string, actions: MenuAction[]) => (settings === null ? null : <ModifyMenu label={label} actions={actions} disabled={disabled} />);
+  const manual = <span className={styles.muted}>手动修改</span>;
+  const facts: Fact[] = [
+    {
+      label: "接口类型",
+      value: (
+        <ProbeValue modify={modify("修改接口类型", protocolActions)}>
+          {protocol === undefined ? "无法识别" : protocolLabels[protocol]}
+          {overrides.protocol === undefined ? null : manual}
+        </ProbeValue>
+      ),
+    },
+    ...(toolSupport === null
+      ? []
+      : [
+          {
+            label: "调用工具",
+            value: (
+              <ProbeValue modify={modify("修改调用工具", toolActions)}>
+                <span className={toolSupport === "unsupported" ? styles.bad : undefined}>{toolSupportLabels[toolSupport]}</span>
+                {overrides.tool_support === undefined ? null : manual}
+              </ProbeValue>
+            ),
+          },
+        ]),
+    ...(nativeSearch === null
+      ? []
+      : [
+          {
+            label: "自带搜索",
+            value: (
+              <ProbeValue modify={modify("修改自带搜索", searchActions)}>
+                {nativeSearchLabels[nativeSearch]}
+                {overrides.native_search === undefined ? null : manual}
+              </ProbeValue>
+            ),
+          },
+        ]),
+    ...(report === null ? [] : [{ label: "图片理解", value: visionLabels[report.vision ?? "unknown"] }]),
+    ...(report?.reasoning_effort === undefined ? [] : [{ label: "思考强度", value: report.reasoning_effort === "supported" ? "可调节" : "不支持，已忽略" }]),
+  ];
   return (
     <section className={styles.probe} aria-label="检测结果" data-settings-flush="">
       <div className={styles.probeHead}>
         <span>{heading}</span>
         {report?.provider_name === undefined ? null : <span>{report.provider_name}</span>}
       </div>
-      <dl className={styles.probeRows}>
-        <div className={styles.probeRow}>
-          <dt>接口类型</dt>
-          <dd>
-            {protocol === undefined ? "无法识别" : protocolLabels[protocol]}
-            {overrides.protocol === undefined ? null : <span className={styles.muted}>手动修改</span>}
-          </dd>
-          {settings === null ? <span /> : <ModifyMenu label="修改接口类型" actions={protocolActions} disabled={disabled} />}
-        </div>
-        {toolSupport === null ? null : (
-          <div className={styles.probeRow}>
-            <dt>调用工具</dt>
-            <dd>
-              <span className={toolSupport === "unsupported" ? styles.bad : undefined}>{toolSupportLabels[toolSupport]}</span>
-              {overrides.tool_support === undefined ? null : <span className={styles.muted}>手动修改</span>}
-            </dd>
-            {settings === null ? <span /> : <ModifyMenu label="修改调用工具" actions={toolActions} disabled={disabled} />}
-          </div>
-        )}
-        {nativeSearch === null ? null : (
-          <div className={styles.probeRow}>
-            <dt>自带搜索</dt>
-            <dd>
-              {nativeSearchLabels[nativeSearch]}
-              {overrides.native_search === undefined ? null : <span className={styles.muted}>手动修改</span>}
-            </dd>
-            {settings === null ? <span /> : <ModifyMenu label="修改自带搜索" actions={searchActions} disabled={disabled} />}
-          </div>
-        )}
-        {report === null ? null : (
-          <div className={styles.probeRow}>
-            <dt>图片理解</dt>
-            <dd>{visionLabels[report.vision ?? "unknown"]}</dd>
-            <span />
-          </div>
-        )}
-        {report?.reasoning_effort === undefined ? null : (
-          <div className={styles.probeRow}>
-            <dt>思考强度</dt>
-            <dd>{report.reasoning_effort === "supported" ? "可调节" : "不支持，已忽略"}</dd>
-            <span />
-          </div>
-        )}
-      </dl>
+      <FactList variant="ledger" items={facts} />
       {report?.failures === undefined || report.failures.length === 0 ? null : (
         <ul className={styles.failures} aria-label="未通过的步骤">
           {report.failures.map((failure, index) => (
@@ -137,5 +136,15 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
       ) : null}
       {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法修改" /> : null}
     </section>
+  );
+}
+
+/** 检测结果的值：文字（与“手动修改”）在左，“修改”菜单在右端。 */
+function ProbeValue({ modify, children }: { modify: ReactNode; children: ReactNode }) {
+  return (
+    <span className={styles.probeValue}>
+      <span className={styles.probeText}>{children}</span>
+      {modify}
+    </span>
   );
 }

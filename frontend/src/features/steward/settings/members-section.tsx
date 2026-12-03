@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { formatDate } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, DataTable, FailureNotice, ModalDialog, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, TextField, VisuallyHidden, type Column } from "../../../shared/ui";
+import { Button, ConfirmDialog, DataTable, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, TextField, VisuallyHidden, type Column } from "../../../shared/ui";
 import type { AllowlistEntryDTO } from "../api/decoders";
 import { useAddAllowlistEntry, useAllowlist, useInstanceSettings, useRemoveAllowlistEntry, useSetMembersEnabled } from "../hooks/use-agent-settings";
 import styles from "./settings.module.css";
@@ -157,24 +157,24 @@ function AddAddressDialog({
     if (!pending) onClose();
   };
   return (
-    <ModalDialog open titleId={titleId} initialFocus={hostRef} className={styles.dialog} onRequestClose={close}>
-      <form className={styles.dialogContent} onSubmit={submit} noValidate>
-        <h2 id={titleId} className={styles.dialogTitle}>
-          添加成员可以连接的地址
-        </h2>
-        <TextField ref={hostRef} label="主机" value={host} autoComplete="off" spellCheck={false} error={hostError} onChange={(event) => setHost(event.target.value)} />
-        <TextField label="端口" value={port} inputMode="numeric" autoComplete="off" error={portError} onChange={(event) => setPort(event.target.value)} />
-        {error === null ? null : (
-          <FailureNotice error={error} context="write" title="无法添加" messages={{ invalid_input: "主机或端口无效。" }} />
-        )}
-        <div className={styles.dialogActions}>
+    <ModalDialog open titleId={titleId} initialFocus={hostRef} size="sm" onRequestClose={close}>
+      <form onSubmit={submit} noValidate>
+        <DialogHeader titleId={titleId} title="添加成员可以连接的地址" onClose={close} closeDisabled={pending} />
+        <DialogBody>
+          <TextField ref={hostRef} label="主机" value={host} autoComplete="off" spellCheck={false} error={hostError} onChange={(event) => setHost(event.target.value)} />
+          <TextField label="端口" value={port} inputMode="numeric" autoComplete="off" error={portError} onChange={(event) => setPort(event.target.value)} />
+          {error === null ? null : (
+            <FailureNotice error={error} context="write" title="无法添加" messages={{ invalid_input: "主机或端口无效。" }} />
+          )}
+        </DialogBody>
+        <DialogFooter>
           <Button onClick={close} disabled={pending}>
             取消
           </Button>
           <Button type="submit" variant="primary" busy={pending}>
             添加
           </Button>
-        </div>
+        </DialogFooter>
       </form>
     </ModalDialog>
   );

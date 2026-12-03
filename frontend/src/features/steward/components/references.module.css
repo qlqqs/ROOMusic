@@ -43,10 +43,15 @@
   height: 56%;
 }
 
+/* 封面不裁切；艺人照片裁成圆形。 */
 .art img {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+
+.art[data-round] img {
   object-fit: cover;
 }
 

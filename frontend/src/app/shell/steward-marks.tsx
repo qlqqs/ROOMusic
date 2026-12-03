@@ -1,5 +1,6 @@
 import type { StewardActivity } from "../../features/steward";
 import { formatCount } from "../../shared/lib/number";
+import { CountBadge } from "../../shared/ui";
 import styles from "./steward-marks.module.css";
 
 /** 入口记号的说明（读屏经 aria-describedby 读到；记号本身是装饰）：存在的几种状态，用分号连起来；都没有时是空字符串。 */
@@ -24,7 +25,7 @@ export function StewardMarks({ activity, size, variant }: { activity: StewardAct
       ) : null}
       {awaiting > 0 ? (
         <span className={styles.count} data-variant={variant} aria-hidden="true">
-          {awaiting > 99 ? "99+" : awaiting}
+          <CountBadge count={awaiting > 99 ? "99+" : awaiting} />
         </span>
       ) : unread > 0 ? (
         <span className={styles.dot} data-variant={variant} aria-hidden="true" />

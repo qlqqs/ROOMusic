@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Button, Notice } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, Notice } from "../../../shared/ui";
 import type { CreatedTokenDTO } from "../api/decoders";
 import styles from "./token-dialog.module.css";
 
@@ -22,19 +22,19 @@ export function CreatedToken({ titleId, token, onDone }: CreatedTokenProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   return (
-    <div className={styles.content}>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        令牌“{token.name}”已创建
-      </h2>
-      <Notice tone="warning">令牌只显示一次，关闭后无法再次查看。请立即复制并妥善保存。</Notice>
-      <CopyField label="令牌" value={token.token} rows={2} />
-      <CopyField label="在 Claude Code 中接入" value={connectCommand(window.location.origin, token.token)} rows={4} />
-      <div className={styles.actions}>
+    <>
+      <DialogHeader titleId={titleId} title={`令牌“${token.name}”已创建`} headingRef={headingRef} />
+      <DialogBody>
+        <Notice tone="warning">令牌只显示一次，关闭后无法再次查看。请立即复制并妥善保存。</Notice>
+        <CopyField label="令牌" value={token.token} rows={2} />
+        <CopyField label="在 Claude Code 中接入" value={connectCommand(window.location.origin, token.token)} rows={4} />
+      </DialogBody>
+      <DialogFooter>
         <Button variant="primary" onClick={onDone}>
           完成
         </Button>
-      </div>
-    </div>
+      </DialogFooter>
+    </>
   );
 }
 

@@ -6,30 +6,6 @@
   margin-left: auto;
 }
 
-.toggle {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.toggle:hover,
-.toggle[aria-expanded="true"] {
-  background: var(--color-hover);
-  color: var(--text-primary);
-}
-
-.toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
 .detail {
   display: grid;
   margin: 0;

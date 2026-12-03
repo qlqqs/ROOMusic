@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useTooltip } from "../../../shared/ui";
+import { Button, Meter } from "../../../shared/ui";
 import { sumUsage, type Turn } from "../run/reduce";
 import styles from "./context-ring.module.css";
 import { DEFAULT_CONTEXT_WINDOW, formatTokens } from "./turn-usage";
@@ -23,7 +23,6 @@ export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; 
   const used = usage?.lastInput ?? null;
   const percent = used === null ? 0 : percentOf(used, window);
   const label = `上下文 ${percent}%${percent >= RING_WARNING_RATIO * 100 ? "，即将用满" : ""}`;
-  const tip = useTooltip(open ? undefined : label);
 
   // 点外面或按 Esc 收起。
   useEffect(() => {
@@ -45,19 +44,22 @@ export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; 
   if (usage === null || used === null) return null;
   return (
     <span ref={wrapper} className={styles.wrapper}>
-      <button type="button" className={styles.button} aria-label={label} aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen((value) => !value)} {...tip.triggerProps}>
-        <UsageRing ratio={used / window} size={20} />
-      </button>
-      {tip.tooltip}
+      <Button
+        variant="icon"
+        size="sm"
+        icon={<UsageRing ratio={used / window} size={20} />}
+        label={label}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      />
       {open ? (
         <div id={panelId} className={styles.panel} role="group" aria-label="上下文用量">
           <p className={styles.title}>
             <span>上下文</span>
             <span className={styles.number}>{percent}%</span>
           </p>
-          <span className={styles.bar} data-high={percent >= RING_WARNING_RATIO * 100 ? "" : undefined} aria-hidden="true">
-            <span style={{ width: `${Math.min(percent, 100)}%` }} />
-          </span>
+          <Meter label="上下文占用" value={Math.min(used, window)} max={window} valueText={`${percent}%`} thin tone={percent >= RING_WARNING_RATIO * 100 ? "warning" : "accent"} />
           <dl className={styles.rows}>
             <dt>已用</dt>
             <dd>{`${formatTokens(used)} / ${formatTokens(window)}`}</dd>

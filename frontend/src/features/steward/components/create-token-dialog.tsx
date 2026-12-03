@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Button, FailureNotice, ModalDialog, Segmented, TextField, type SegmentedOption } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Segmented, TextField, type SegmentedOption } from "../../../shared/ui";
 import type { CreatedTokenDTO, TokenScope } from "../api/decoders";
 import type { NewToken } from "../api/endpoints";
 import { CreatedToken } from "./created-token";
@@ -46,7 +46,7 @@ export function CreateTokenDialog({ open, pending, error, created, onSubmit, onC
       open={open}
       titleId={titleId}
       initialFocus={headingRef}
-      className={styles.dialog}
+      size="md"
       onRequestClose={() => {
         if (!pending && created === null) onClose();
       }}
@@ -92,50 +92,50 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
   }
 
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <h2 id={titleId} ref={headingRef} tabIndex={-1} className={styles.title}>
-        新建访问令牌
-      </h2>
-      <div className={styles.fields}>
-        <TextField
-          ref={nameRef}
-          label="名称"
-          autoComplete="off"
-          description="用于区分令牌的使用位置，例如“书房电脑上的 Claude Code”。"
-          value={name}
-          error={nameError}
-          onChange={(event) => {
-            setName(event.target.value);
-            setNameError(null);
-          }}
-        />
-        <div className={styles.choice}>
-          <span id={scopeLabelId} className={styles.choiceLabel}>
-            权限
-          </span>
-          <Segmented options={scopeOptions} value={scope} onChange={setScope} disabled={pending} labelId={scopeLabelId} descriptionId={scopeHintId} />
-          <p id={scopeHintId} className={styles.hint}>
-            {scope === "read"
-              ? "只能查看曲库和你的个人数据。"
-              : "还可以执行修改操作，修改将直接生效，ROOMusic 不会再向你确认。目前提供的工具均为只读。"}
-          </p>
+    <form onSubmit={submit} noValidate>
+      <DialogHeader titleId={titleId} title="新建访问令牌" headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogBody>
+        <div className={styles.fields}>
+          <TextField
+            ref={nameRef}
+            label="名称"
+            autoComplete="off"
+            description="用于区分令牌的使用位置，例如“书房电脑上的 Claude Code”。"
+            value={name}
+            error={nameError}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameError(null);
+            }}
+          />
+          <div className={styles.choice}>
+            <span id={scopeLabelId} className={styles.choiceLabel}>
+              权限
+            </span>
+            <Segmented options={scopeOptions} value={scope} onChange={setScope} disabled={pending} labelId={scopeLabelId} descriptionId={scopeHintId} />
+            <p id={scopeHintId} className={styles.hint}>
+              {scope === "read"
+                ? "只能查看曲库和你的个人数据。"
+                : "还可以执行修改操作，修改将直接生效，ROOMusic 不会再向你确认。目前提供的工具均为只读。"}
+            </p>
+          </div>
+          <div className={styles.choice}>
+            <span id={lifetimeLabelId} className={styles.choiceLabel}>
+              有效期
+            </span>
+            <Segmented options={lifetimeOptions} value={days} onChange={setDays} disabled={pending} labelId={lifetimeLabelId} />
+          </div>
         </div>
-        <div className={styles.choice}>
-          <span id={lifetimeLabelId} className={styles.choiceLabel}>
-            有效期
-          </span>
-          <Segmented options={lifetimeOptions} value={days} onChange={setDays} disabled={pending} labelId={lifetimeLabelId} />
-        </div>
-      </div>
-      {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title="无法创建令牌" />}
-      <div className={styles.actions}>
+        {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title="无法创建令牌" />}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在创建…" : "创建"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

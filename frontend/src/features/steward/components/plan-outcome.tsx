@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronDown, CircleCheck, Hand, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useTooltip } from "../../../shared/ui";
+import { StatusTag, useTooltip } from "../../../shared/ui";
 import type { PlanOutcomeDTO } from "../api/decoders";
 import styles from "./plan-outcome.module.css";
 
@@ -117,7 +117,7 @@ export function PlanOutcome({ outcome }: { outcome: PlanOutcomeDTO }) {
   return (
     <section ref={ref} className={styles.outcome} aria-label={`改法：${title}`} data-kind={outcome.kind} data-expanded={expanded ? "" : undefined}>
       <header className={styles.head}>
-        <span className={styles.label}>改法</span>
+        <StatusTag>改法</StatusTag>
         <span className={styles.kind}>{title}</span>
         {outcome.field === undefined || outcome.field === "" ? null : <span className={styles.field}>{outcome.field}</span>}
         {overflowing || expanded ? <ExpandToggle expanded={expanded} onToggle={() => setExpanded((value) => !value)} /> : null}

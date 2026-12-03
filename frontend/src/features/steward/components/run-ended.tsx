@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { describeFailure } from "../../../shared/api";
-import { Button } from "../../../shared/ui";
+import { Button, buttonClassName } from "../../../shared/ui";
 import type { RunEndDTO } from "../api/decoders";
 import type { RunEnd } from "../run/run-store";
 import { AgentSettingsLink } from "./settings-link";
@@ -123,7 +123,7 @@ export function RunEnded({ ended, hasSteps, canContinue, busy, onContinue }: { e
                 {action === "retry" ? "重试" : "继续"}
               </Button>
             )}
-            {note.settings === true ? <AgentSettingsLink className={styles.quietLink}>检查模型设置</AgentSettingsLink> : null}
+            {note.settings === true ? <AgentSettingsLink className={buttonClassName("secondary")}>检查模型设置</AgentSettingsLink> : null}
           </div>
         )}
       </div>

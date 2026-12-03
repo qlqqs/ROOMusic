@@ -1,4 +1,6 @@
 import type { StewardReadiness } from "../hooks/use-steward-settings";
+import { cx } from "../../../shared/lib/class-names";
+import { buttonClassName } from "../../../shared/ui";
 import { AgentSettingsLink } from "./settings-link";
 import styles from "./thread.module.css";
 
@@ -21,7 +23,7 @@ export function SetupGuide({ readiness, name, compact = false }: { readiness: Ex
           <li>检测通过后选择对话模型</li>
         </ol>
       ) : null}
-      <AgentSettingsLink className={styles.primaryLink}>前往设置</AgentSettingsLink>
+      <AgentSettingsLink className={cx(buttonClassName("outline"), styles.guideLink)}>前往设置</AgentSettingsLink>
     </div>
   );
 }

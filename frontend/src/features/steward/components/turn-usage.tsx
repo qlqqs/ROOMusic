@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useTooltip } from "../../../shared/ui";
+import { Button } from "../../../shared/ui";
 import { sumUsage, type StepUsage, type UsageTotal } from "../run/reduce";
 import styles from "./turn-usage.module.css";
 import { UsageRing } from "./usage-ring";
@@ -35,14 +35,19 @@ export function TurnUsage({ usage, contextLength }: { usage: readonly StepUsage[
   const lines = total === null ? [] : usageLines(total, window);
   const [open, setOpen] = useState(false);
   const detailId = useId();
-  const tip = useTooltip(lines.length === 0 ? undefined : lines.join("，"));
   if (lines.length === 0) return null;
   return (
     <div className={styles.usage}>
-      <button type="button" className={styles.toggle} aria-label="本轮用量" aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={() => setOpen(!open)} {...tip.triggerProps}>
-        <UsageRing ratio={(total?.lastInput ?? 0) / window} size={14} />
-      </button>
-      {tip.tooltip}
+      <Button
+        variant="icon"
+        size="sm"
+        icon={<UsageRing ratio={(total?.lastInput ?? 0) / window} size={14} />}
+        label="本轮用量"
+        tooltip={lines.join("，")}
+        aria-expanded={open}
+        aria-controls={open ? detailId : undefined}
+        onClick={() => setOpen(!open)}
+      />
       {open ? (
         <p id={detailId} className={styles.detail}>
           {lines.map((line) => (
