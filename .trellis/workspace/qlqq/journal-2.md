@@ -1478,3 +1478,32 @@ VerifyEvidence 提示词按名字核对、艺人身份、发行并入分块，�
 ### Next Steps
 
 - 38 条旧的 verify_name 拿不准因发行身份摘要变了，unsettled 重开不了；等新的核对项出现后再看结论分布。候选选择提示词暂不改（R6 数据见归档的 PRD）。
+
+
+## Session 102: 按文件里的插件编号识别（iTunes plID）
+<!-- trellis-session: v=2 fp=a170f7c141833358 -->
+
+**Date**: 2026-12-03
+**Task**: 按文件里的插件编号识别（iTunes plID）
+**Branch**: `main`
+
+### Summary
+
+插件清单可声明文件编号键（file_ids）；扫描按声明读取 m4a 的 plID 等并存入 track_file_ids（迁移 0153），声明变化自动增量重读。识别先走编号路线（file_id_lookup + album_tracks），MB 已认出的专辑也建插件对应，字段只补空、显示 MB 优先。iTunes 示例插件 1.1.0 按 tw/jp/us 查 plID。前端插件页显示文件标签、识别结果标出按文件编号。生产验收：26 张带 plID 的专辑全部走编号路线，东京事变两张认出；发现同一专辑不同商店前缀判 existing_link 冲突 3 张，按用户决定改为规则 4（已认出不重查、同源旧对应保留），部署 local-8fc76f8c 后 3 张恢复，冲突列表清空。另：插件升级安装会重置为停用，需重新启用。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a83546b0` | feat(plugins): 清单声明文件编号，扫描读取并存入 track_file_ids |
+| `6966dee5` | feat(curation): 按文件编号识别插件专辑，iTunes 示例插件查 plID |
+| `521598f4` | feat(plugins): 插件页显示声明的文件标签，识别结果标出按文件编号 |
+| `0fcb19d5` | test(plugins): 文件编号的解析、清单、扫描重读、编号识别路线与界面用例 |
+| `2fdad9e5` | fix(plugins): 清单无效的预检报错改为中文单行，不显示内部代号 |
+| `7fb9397a` | test(plugins): 文件编号界面文字断言与清单报错样本按新文字更新 |
+| `159fc259` | fix(curation): 已被插件认出的专辑不再按编号重查，同源旧对应保留（规则 4） |
+| `8fc76f8c` | test(curation): 规则 4 恢复规则 3 遗留的同源 existing_link 冲突 |
+
+### Status
+
+[OK] **Completed**

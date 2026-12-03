@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 101
+- **Total Sessions**: 102
 - **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1480 | Active |
+| `journal-2.md` | ~1509 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 102 | 2026-12-03 | 按文件里的插件编号识别（iTunes plID） | `a83546b0`, `6966dee5`, `521598f4`, `0fcb19d5`, `2fdad9e5`, `7fb9397a`, `159fc259`, `8fc76f8c` | `main` |
 | 101 | 2026-12-03 | 后台核对类提示词重写并部署 | `941a56be`, `717a1005` | `main` |
 | 100 | 2026-12-03 | 模型修正提示词重写 | `295b5dca` | `main` |
 | 99 | 2026-12-03 | 试填集成用例改用填空答复 | `381b598d` | `main` |
