@@ -248,7 +248,7 @@ describe("切换用户时的数据隔离", () => {
     await heading("登录");
     await signIn("listener", "listener-password");
     await heading("概览");
-    const library = await screen.findByRole("region", { name: "资料库" });
+    const library = await screen.findByRole("region", { name: "曲库" });
     const currentCount = await within(library).findByRole("link", { name: /专辑/ });
 
     // 旧请求现在才回来，带着 99。
@@ -263,7 +263,7 @@ describe("切换用户时的数据隔离", () => {
     const { api } = setup({ current: "listener" });
     renderApp();
     await heading("概览");
-    await screen.findByRole("region", { name: "资料库" });
+    await screen.findByRole("region", { name: "曲库" });
     // 资料库状态表里没有管理员才有的“音乐目录”“成员”两行。
     const status = await screen.findByRole("region", { name: "资料库状态" });
     await within(status).findByText("需要关注");

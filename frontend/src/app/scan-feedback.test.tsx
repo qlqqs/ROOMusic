@@ -278,7 +278,7 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
     await userEvent.click(link);
     await waitFor(() => expect(history.location.pathname).toBe("/claims"));
     await userEvent.click(await screen.findByRole("button", { name: "认领到《Alpha Suites New Rip》" }));
-    await screen.findByText(/已把《Alpha Suites \(corrected\)》上的修改认领到《Alpha Suites New Rip》/);
+    await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到《Alpha Suites New Rip》/);
     expect(governance.claims.has(sourceId)).toBe(false);
     for (const key of [libraryKeys.scanReportPage(generation, scan.id, 1, 20), ...cachedPages]) {
       expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(true);

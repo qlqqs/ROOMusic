@@ -54,6 +54,24 @@ test("艺人稳定性：纯键盘合并、I1 一键拆回旧身份，旧链接�
   await expect(page.getByRole("heading", { name: seed.source.name, level: 1, exact: true })).toBeVisible();
 });
 
+test("艺人稳定性：键盘移入合并艺人的选项卡片时，卡片显示焦点环", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  const seed = seedArtistsE2E(mock);
+  await page.goto(`/artists/${seed.artist.id}`);
+  await artistKeyAdmin(page, "合并艺人…");
+  const dialog = page.getByRole("dialog", { name: "合并艺人", exact: true });
+  await artistTabTo(page, dialog.getByRole("textbox", { name: "查找艺人" }));
+  await page.keyboard.type(seed.source.name);
+  await page.keyboard.press("Enter");
+
+  const radio = dialog.getByRole("radio", { name: new RegExp(seed.source.name) });
+  const card = radio.locator("xpath=ancestor::label[1]");
+  await expect(card).toHaveCSS("outline-style", "none");
+  await artistTabTo(page, radio);
+  await expect(radio).toBeFocused();
+  await expect(card).not.toHaveCSS("outline-style", "none");
+});
+
 test("艺人稳定性：I1 手动选别名默认恢复，管理员可改成新艺人并纯键盘拆开", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   const seed = seedArtistsE2E(mock, { merged: true });

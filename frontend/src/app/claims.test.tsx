@@ -25,8 +25,9 @@ describe("待认领页：入口与权限", () => {
     const { api } = setup();
     installStewardApi(api, { settings: settingsOf({ display_name: "管家" }) });
     renderApp({ path: "/claims" });
-    await screen.findByText("共 3 个发行");
-    await userEvent.click(await within(claimList()).findByRole("button", { name: "交给管家" }));
+    const list = within(await screen.findByRole("region", { name: "留有修改的旧发行" }));
+    await list.findByRole("link", { name: /Alpha Suites \(corrected\)/ });
+    await userEvent.click(await list.findByRole("button", { name: "交给管家" }));
     const panel = await screen.findByRole("complementary", { name: "管家" });
     expect(within(panel).getByRole("textbox", { name: "询问管家" })).toHaveProperty("value", "处理待认领页的发行");
   });
@@ -49,7 +50,6 @@ describe("待认领页：入口与权限", () => {
     renderApp({ path: "/" });
     const nav = await screen.findByRole("navigation", { name: "主导航" });
     await user.click(within(nav).getByRole("link", { name: "待认领" }));
-    await screen.findByText("共 3 个发行");
     const link = within(nav).getByRole("link", { name: "待认领" });
     await waitFor(() => expect(link.textContent).toBe("待认领3"));
     expect(document.getElementById(link.getAttribute("aria-describedby") ?? "")?.textContent).toBe("3 个待认领的版本");
@@ -75,7 +75,6 @@ describe("待认领页：列表", () => {
       `Delta Partitas，classical，最后一次看到 ${formatDateTime("2025-12-01T08:00:00Z")}，修正 2 项`,
     ]);
     expect(listLinks()[0]?.textContent).toContain("Remaster · Alpha Cellist");
-    expect(screen.getByText("共 3 个发行")).toBeTruthy();
     expect(screen.getByText("从列表中选择一个发行。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-claims").at(-1)?.path).toBe("/api/v1/release-claims?page=1&page_size=30");
   });

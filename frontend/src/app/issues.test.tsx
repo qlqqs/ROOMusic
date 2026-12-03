@@ -104,8 +104,9 @@ describe("元数据页：入口与权限", () => {
     const description = document.getElementById(link().getAttribute("aria-describedby") ?? "");
     expect(description?.textContent).toBe("2 个待处理的问题");
     // 切到别的类别：数字是总数，不随筛选变化。
-    await user.click(within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: /^归组/ }));
-    await within(issueList()).findByText("共 1 个发行");
+    const grouping = within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: "归组，1 个发行" });
+    await user.click(grouping);
+    await waitFor(() => expect(within(issueList()).getAllByRole("listitem")).toHaveLength(1));
     expect(link().textContent).toBe("元数据2");
     const requests = api.requestsTo("GET", "/api/v1/release-issues").length;
     await user.click(within(nav).getByRole("link", { name: "概览" }));
@@ -147,7 +148,6 @@ describe("元数据页：列表与筛选", () => {
       "修正搁置，0 个发行",
     ]);
     expect(within(categories).getAllByRole("link").map((link) => link.textContent)).toEqual(["全部2", "2", "2", "0", "0", "0", "1", "1", "0", "0"]);
-    expect(screen.getByText("共 2 个发行")).toBeTruthy();
     expect(screen.getByText("从列表中选择一个发行。")).toBeTruthy();
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30");
   });
@@ -170,10 +170,9 @@ describe("元数据页：列表与筛选", () => {
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/issues" });
     await screen.findByRole("link", { name: /Alpha Suites/ });
-    await user.click(within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: /^归组/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "问题类别" })).getByRole("link", { name: "归组，1 个发行" }));
     await waitFor(() => expect(history.location.search).toBe("?category=grouping"));
-    await within(issueList()).findByText("共 1 个发行");
-    expect(within(issueList()).queryByRole("link", { name: /Beta Quartets/ })).toBeNull();
+    await waitFor(() => expect(within(issueList()).queryByRole("link", { name: /Beta Quartets/ })).toBeNull());
     expect(api.requestsTo("GET", "/api/v1/release-issues").at(-1)?.path).toBe("/api/v1/release-issues?status=open&page=1&page_size=30&category=grouping");
 
     await user.click(within(screen.getByRole("navigation", { name: "问题状态" })).getByRole("link", { name: /已核对/ }));

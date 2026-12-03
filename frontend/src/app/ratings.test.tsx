@@ -124,6 +124,24 @@ describe("我的评分", () => {
     await waitFor(() => expect(titles()).toEqual(["评分曲目 1"]));
   });
 
+  it("切换评分分类时只有当前分类标记为当前页", async () => {
+    const { api } = setup([]);
+    for (const tab of ["albums", "artists"]) {
+      api.on("GET", `${ratingsPath}/${tab}`, () => jsonResponse(200, { items: [], pagination: { page: 1, page_size: 48, total: 0 } }));
+    }
+    renderApp({ path: "/me/ratings" });
+    const user = userEvent.setup();
+    const tabs = within(await screen.findByRole("navigation", { name: "评分分类" }));
+    await tabs.findByRole("link", { name: "艺人" });
+    expect(tabs.getAllByRole("link", { current: "page" })).toEqual([tabs.getByRole("link", { name: "曲目" })]);
+
+    for (const name of ["专辑", "艺人", "曲目"]) {
+      const tab = tabs.getByRole("link", { name });
+      await user.click(tab);
+      await waitFor(() => expect(tabs.getAllByRole("link", { current: "page" })).toEqual([tab]));
+    }
+  });
+
   it("筛选后为空：说明这个星级以上没有，并给“看全部评过分的”", async () => {
     setup([{ index: 3, rating: 2, ratedAt: "2026-11-25T00:00:00Z" }]);
     renderApp({ path: "/me/ratings?min=5" });

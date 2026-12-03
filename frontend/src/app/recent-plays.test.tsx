@@ -125,7 +125,7 @@ describe("概览的“最近播放”", () => {
     const alert = await within(panel).findByRole("alert");
     expect(alert.textContent).not.toContain("req-recent-1");
     expect(within(panel).queryByRole("link")).toBeNull();
-    expect(await screen.findByRole("region", { name: "资料库" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "曲库" })).toBeTruthy();
 
     api.on("GET", recentPath, () => jsonResponse(200, { items: [recentRelease(1)], has_history: true }));
     await userEvent.click(within(panel).getByRole("button", { name: "重试" }));
