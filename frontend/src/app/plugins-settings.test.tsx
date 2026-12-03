@@ -210,6 +210,7 @@ it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async ()
   const card = await pluginsCard();
   const file = await upload(user, card);
   const dialog = await screen.findByRole("dialog", { name: installTitle });
+  expect(within(dialog).queryByText("读取的文件标签")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: "取消" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: installTitle })).toBeNull());
   expect(within(card).getByText(empty)).toBeTruthy();
@@ -238,6 +239,32 @@ it("预检显示宿主返回的能力不兼容原因且不打开确认框", asyn
   expect(api.requestsTo("POST", base)).toHaveLength(0);
 });
 
+it("插件行和预检确认显示清单声明的文件标签", async () => {
+  const { api, user } = setup();
+  api.on("GET", base, () => sampleResponse("plugins/file-id/list"));
+  mockPreview(loadApiSample("plugins/file-id/preview"));
+  renderApp({ path });
+
+  const card = await pluginsCard();
+  const label = await within(card).findByText("文件编号：", { exact: true });
+  expect(label.parentElement?.textContent).toContain("文件编号：plID");
+  await upload(user, card);
+  const dialog = within(await screen.findByRole("dialog", { name: "安装插件“iTunes 示例音乐源”？" }));
+  expect(dialog.getByText("读取的文件标签")).toBeTruthy();
+  expect(dialog.getByText(/plID（m4a）/)).toBeTruthy();
+});
+
+it("预检返回 invalid_manifest 时提示清单不合格", async () => {
+  const { api, user } = setup();
+  mockPreview(loadApiSample("plugins/file-id/invalid-manifest"));
+  renderApp({ path });
+
+  await upload(user, await pluginsCard());
+  expect((await screen.findByRole("alert")).textContent).toContain("清单不合格");
+  expect(screen.queryByText("读取的文件标签")).toBeNull();
+  expect(api.requestsTo("POST", base)).toHaveLength(0);
+});
+
 it("hash_changed 的插件显示需要重新确认，开关不可打开", async () => {
   const { api, user } = setup({ alreadyInstalled: true });
   api.on("GET", base, () => sampleResponse("plugins/hash-changed"));
@@ -261,6 +288,7 @@ it("插件描述显示专辑能力与最近一次搜索丢弃的结果", async (
   const card = within(await pluginsCard());
   expect(await card.findByText("示例专辑源", { exact: true })).toBeTruthy();
   expect(card.getByText("1.0.0 · ROOMusic · 专辑搜索、专辑曲表")).toBeTruthy();
+  expect(card.queryByText("文件编号：", { exact: true })).toBeNull();
   expect(card.getByText("最近一次搜索丢弃 1 条格式无效的结果（/items/1/release_date 字段无效）")).toBeTruthy();
 });
 

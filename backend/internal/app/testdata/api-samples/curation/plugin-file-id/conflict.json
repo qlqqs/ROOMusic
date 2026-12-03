@@ -1,0 +1,72 @@
+{
+  "body": {
+    "recheckable": false,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "reason": "",
+        "release_summary": {
+          "artist": "纸屿",
+          "country": "CN",
+          "date": "2021-05-14",
+          "disc_count": 1,
+          "external_id": "00000000-0000-4000-8000-000000000001",
+          "label": "折线合成唱片",
+          "local_disc_count": 1,
+          "local_track_count": 2,
+          "method": "tag_id",
+          "title": "潮线以北",
+          "track_count": 2
+        },
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000002",
+        "source": "musicbrainz",
+        "status": "matched"
+      },
+      {
+        "accepted_differences": [],
+        "candidates": [
+          {
+            "artist": "雾线邮差",
+            "barcode": "",
+            "catalog_numbers": [],
+            "conflicts": [
+              "duration_mismatch",
+              "track_title_mismatch"
+            ],
+            "country": "",
+            "date": "2022-06-03",
+            "entity": "release",
+            "external_id": "tw:910001",
+            "method": "file_id",
+            "release_group_id": "",
+            "source": "plugin:itunes-demo",
+            "status": "",
+            "title": "云尺手记",
+            "track_count": 2
+          }
+        ],
+        "checked_at": "2026-01-01T00:00:01Z",
+        "conflicts": [
+          "duration_mismatch",
+          "track_title_mismatch"
+        ],
+        "dismissal": null,
+        "found_via_hint": false,
+        "reason": "duration_mismatch",
+        "route": "file_id",
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000003",
+        "source": "plugin:itunes-demo",
+        "source_name": "iTunes 示例音乐源",
+        "status": "conflict"
+      }
+    ]
+  },
+  "status": 200
+}

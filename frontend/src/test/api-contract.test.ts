@@ -715,6 +715,8 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/unmatched": { status: 200, decode: decodeReleaseMatchResults },
+  "curation/plugin-file-id/matched": { status: 200, decode: decodeReleaseMatchResults },
+  "curation/plugin-file-id/conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/list": { status: 200, decode: decodeUnmatchedPage },
   "curation/plugin-media/candidates/found": { status: 200, decode: decodePluginCandidates },
   "curation/plugin-media/candidates/empty": { status: 200, decode: decodePluginCandidates },
@@ -939,6 +941,8 @@ const successContracts: Record<string, Contract> = {
   "upnp/playback-snapshot": { status: 200, decode: decodeSnapshot, preservesWireShape: false },
   "upnp/playback-occupied": { status: 200, decode: decodeDeviceResult, preservesWireShape: false },
   "plugins/preview": { status: 200, decode: decodePluginPreview },
+  "plugins/file-id/preview": { status: 200, decode: decodePluginPreview },
+  "plugins/file-id/list": { status: 200, decode: decodeInstalledPlugins },
   "plugins/install": { status: 201, decode: decodeInstalledPlugin },
   "plugins/list": { status: 200, decode: decodeInstalledPlugins },
   "plugins/hash-changed": { status: 200, decode: decodeInstalledPlugins },
@@ -955,6 +959,7 @@ const successContracts: Record<string, Contract> = {
 const adoptNamesErrorDetails = { field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) };
 
 const errorContracts: Record<string, { status: number; code: string; details?: unknown }> = {
+  "plugins/file-id/invalid-manifest": { status: 400, code: "invalid_manifest" },
   "curation/plugin-media/candidates/unavailable": { status: 503, code: "source_unavailable" },
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
   "steward/queue-not-running": { status: 409, code: "not_running" },

@@ -159,7 +159,6 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	samples.record("curation/match-results-recording-conflict", conflict, http.StatusOK)
 	samples.record("curation/conflicts-recording", list, http.StatusOK)
 
-	ctx := t.Context()
 	row := assertMatchCandidateProjection(t, app, single, "results", conflict, 2)
 	assertMatchCandidateProjection(t, app, single, "items", list, 2)
 	assertMatchCandidateProjection(t, app, f.a, "results", matched, 0)
@@ -182,9 +181,11 @@ func recordProgramMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 		t.Fatalf("没有保存所选录音：%+v", selected)
 	}
 
-	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, app.database, single, curation.ReleaseMatchResult{
+	state := f.stateFor(t, "release", single)
+	state.Status = "conflict"
+	seedMatchListResult(t, app, single, curation.ReleaseMatchResult{
 		Source: "musicbrainz", Status: "conflict", Reason: "list_truncated",
-	}))
+	}, state)
 	withoutCandidates := app.request(t, http.MethodGet, listPath, nil, &f.admin, nil)
 	assertMatchCandidateProjection(t, app, single, "items", withoutCandidates, 0)
 }

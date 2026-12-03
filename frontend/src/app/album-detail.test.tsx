@@ -953,6 +953,31 @@ describe("专辑详情：外部识别", () => {
     expect(screen.getByLabelText(/匹配仍由程序核对：按模型线索找到/)).toBeTruthy();
   });
 
+  it("按文件编号产生的冲突行包含路线的读屏文字", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/plugin-file-id/conflict"));
+
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+    await user.click(await screen.findByText("外部识别"));
+    const row = (await screen.findByText("有冲突")).closest("li");
+    if (row === null) throw new Error("缺少冲突来源行");
+    expect(within(row).getByText(/按文件里的编号查的/)).toBeTruthy();
+  });
+
+  it("按文件编号匹配的发行摘要显示文件编号标签", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/plugin-file-id/matched"));
+
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+    await user.click(await screen.findByText("外部识别"));
+    const tag = await screen.findByLabelText("按什么认到的：文件编号");
+    expect(tag.textContent).toBe("文件编号");
+  });
+
   it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });

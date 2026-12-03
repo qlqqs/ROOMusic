@@ -44,6 +44,18 @@ it("清单能解码 17 个上游和 9 把密钥", () => {
   });
 });
 
+it("清单保留专辑文件编号声明，拒绝非 album 范围和超过 8 条的声明", () => {
+  const sample = sampleBody("plugins/file-id/preview");
+  const declaration = { key: "plID", formats: ["m4a"], scope: "album" };
+  expect(decodePluginPreview(sample).manifest.file_ids).toEqual([declaration]);
+  const path = ["manifest", "file_ids"];
+  const maximum = Array.from({ length: 8 }, (_, i) => ({ ...declaration, key: `album-id-${i}` }));
+  expect(decodePluginPreview(withValue(sample, path, maximum)).manifest.file_ids).toHaveLength(8);
+  for (const invalid of [[{ ...declaration, scope: "track" }], [...maximum, declaration]]) {
+    expect(() => decodePluginPreview(withValue(sample, path, invalid))).toThrow(d.DecodeError);
+  }
+});
+
 it("列表保留文件变动和清单无效的停用原因", () => {
   const list = sampleBody("plugins/list");
   const changed = sampleBody("plugins/hash-changed");

@@ -1,0 +1,52 @@
+{
+  "body": {
+    "recheckable": false,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [
+          {
+            "artist": "雾线邮差",
+            "barcode": "",
+            "catalog_numbers": [],
+            "country": "",
+            "date": "2022-06-03",
+            "entity": "release",
+            "external_id": "tw:910001",
+            "method": "file_id",
+            "release_group_id": "",
+            "source": "plugin:itunes-demo",
+            "status": "",
+            "title": "云尺手记",
+            "track_count": 2
+          }
+        ],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "reason": "structure",
+        "release_summary": {
+          "artist": "雾线邮差",
+          "country": null,
+          "date": "2022-06-03",
+          "disc_count": 1,
+          "external_id": "tw:910001",
+          "label": null,
+          "local_disc_count": 1,
+          "local_track_count": 2,
+          "method": "file_id",
+          "title": "云尺手记",
+          "track_count": 2
+        },
+        "route": "file_id",
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "source": "plugin:itunes-demo",
+        "source_name": "iTunes 示例音乐源",
+        "status": "matched"
+      }
+    ]
+  },
+  "status": 200
+}

@@ -108,6 +108,7 @@ func previewPluginRequest(t *testing.T, app *integrationTestApplication, user in
 	request.Host = "roomusic.test"
 	request.Header.Set("Origin", app.origin)
 	request.Header.Set("Content-Type", "application/zip")
+	request.Header.Set("X-Request-ID", sampleRequestID)
 	request.AddCookie(&http.Cookie{Name: identity.SessionCookieName, Value: user.token})
 	response := httptest.NewRecorder()
 	app.handler.ServeHTTP(response, request)

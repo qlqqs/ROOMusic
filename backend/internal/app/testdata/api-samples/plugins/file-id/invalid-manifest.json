@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_manifest",
+      "message": "插件包或预检信息无效\ninvalid_manifest：文件编号的键、范围或格式无效"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

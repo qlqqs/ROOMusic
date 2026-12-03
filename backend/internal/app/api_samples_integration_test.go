@@ -1876,6 +1876,12 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if name == pluginInvalidManifestSample+".json" {
 		return recorder.scope == pluginInvalidManifestSample
 	}
+	if strings.HasPrefix(name, fileIDPluginSamples+"/") {
+		return recorder.scope == fileIDPluginSamples
+	}
+	if strings.HasPrefix(name, fileIDCurationSamples+"/") {
+		return recorder.scope == strings.TrimSuffix(name, ".json")
+	}
 	if strings.HasPrefix(name, pluginAlbumSamples+"/") {
 		return recorder.scope == pluginAlbumSamples
 	}
@@ -2035,6 +2041,7 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 		t.Fatalf("sample %s: response has trailing data: %s", name, body)
 	}
 	normalizeUploadSample(name, parsed)
+	normalizePluginFileIDSample(name, parsed)
 	normalizer := newSampleNormalizer()
 	for _, id := range firstUUIDs {
 		normalizer.collect(id)
@@ -2049,6 +2056,20 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 		t.Fatalf("sample %s: encode: %v", name, err)
 	}
 	return output.Bytes()
+}
+
+func normalizePluginFileIDSample(name string, body any) {
+	digest := strings.Repeat("a", 64)
+	switch name {
+	case fileIDPluginSamples + "/preview":
+		preview := body.(map[string]any)
+		preview["preview_token"] = "synthetic-file-id-preview-token"
+		preview["sha256"] = digest
+	case fileIDPluginSamples + "/list":
+		for _, item := range body.(map[string]any)["items"].([]any) {
+			item.(map[string]any)["sha256"] = digest
+		}
+	}
 }
 
 func normalizeUploadSample(name string, body any) {

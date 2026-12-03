@@ -1,0 +1,68 @@
+{
+  "body": {
+    "items": [
+      {
+        "capabilities": [
+          "cover_art",
+          "track_search",
+          "album_search",
+          "album_tracks",
+          "file_id_lookup"
+        ],
+        "enabled": true,
+        "installed_at": "2026-01-01T00:00:00Z",
+        "manifest": {
+          "abi": 1,
+          "author": "ROOMusic",
+          "file_ids": [
+            {
+              "formats": [
+                "m4a"
+              ],
+              "key": "plID",
+              "scope": "album"
+            }
+          ],
+          "id": "itunes-demo",
+          "keys": [],
+          "name": "iTunes 示例音乐源",
+          "upstreams": [
+            {
+              "base_url": "https://itunes.apple.com/",
+              "id": "main",
+              "min_interval_ms": 3000
+            },
+            {
+              "base_url": "https://is1-ssl.mzstatic.com/image/thumb/",
+              "id": "artwork1",
+              "min_interval_ms": 0
+            },
+            {
+              "base_url": "https://is2-ssl.mzstatic.com/image/thumb/",
+              "id": "artwork2",
+              "min_interval_ms": 0
+            },
+            {
+              "base_url": "https://is3-ssl.mzstatic.com/image/thumb/",
+              "id": "artwork3",
+              "min_interval_ms": 0
+            },
+            {
+              "base_url": "https://is4-ssl.mzstatic.com/image/thumb/",
+              "id": "artwork4",
+              "min_interval_ms": 0
+            },
+            {
+              "base_url": "https://is5-ssl.mzstatic.com/image/thumb/",
+              "id": "artwork5",
+              "min_interval_ms": 0
+            }
+          ],
+          "version": "1.1.0"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    ]
+  },
+  "status": 200
+}
