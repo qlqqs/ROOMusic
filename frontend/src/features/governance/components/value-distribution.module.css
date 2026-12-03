@@ -33,9 +33,10 @@
   gap: 4px;
 }
 
-/* 取值：标签外观（StatusTag 中性档），可以换行。 */
+/* 取值：标签外观（StatusTag 中性档），可以换行；共用标签的 inline-flex 会让长串撑宽，这里用块。 */
 .tag {
   composes: tag from "../../../shared/ui/status-tag.module.css";
+  display: block;
   min-width: 0;
   max-width: 100%;
   white-space: normal;

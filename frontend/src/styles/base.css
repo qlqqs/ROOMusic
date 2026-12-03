@@ -1,96 +1,100 @@
-/* 全局基础样式：重置、正文与标题、链接、焦点环。组件样式写在各自的 *.module.css 中。 */
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-body {
-  margin: 0;
-  min-width: 320px;
-  background: var(--color-bg);
-  color: var(--text-primary);
-  font-family: var(--font-body);
-  font-size: var(--fs-14);
-  font-weight: 400;
-  line-height: var(--lh-body);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  margin: 0;
-  font-family: var(--font-heading);
-  font-weight: var(--font-heading-weight);
-  line-height: var(--lh-heading);
-}
-
-h1 {
-  font-size: var(--fs-20);
-  font-weight: var(--font-display-weight);
-}
-
-h2 {
-  font-size: var(--fs-16);
-}
-
-h3 {
-  font-size: var(--fs-15);
-}
-
-p {
-  margin: 0;
-}
-
-a {
-  color: var(--text-accent);
-  text-underline-offset: 3px;
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-img {
-  display: block;
-  max-width: 100%;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-::selection {
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
-}
-
-@media (prefers-reduced-motion: reduce) {
+/*
+ * 全局基础样式：重置、正文与标题、链接、焦点环。组件样式写在各自的 *.module.css 中。
+ * 放在 base 层：共用组件的基础规则写成 :where(.x)（优先级为 0），不在层里的规则总能压过这里的元素选择器。
+ */
+@layer base {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--color-bg);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: var(--fs-14);
+    font-weight: 400;
+    line-height: var(--lh-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-weight: var(--font-heading-weight);
+    line-height: var(--lh-heading);
+  }
+
+  h1 {
+    font-size: var(--fs-20);
+    font-weight: var(--font-display-weight);
+  }
+
+  h2 {
+    font-size: var(--fs-16);
+  }
+
+  h3 {
+    font-size: var(--fs-15);
+  }
+
+  p {
+    margin: 0;
+  }
+
+  a {
+    color: var(--text-accent);
+    text-underline-offset: 3px;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  img {
+    display: block;
+    max-width: 100%;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  :focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

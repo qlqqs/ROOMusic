@@ -37,7 +37,7 @@
 | `FactList`（2026-12-03） | `items: { label, value, key? }[]`，`variant: "plain" | "ledger"`；描述列表，值用等宽数字 |
 | `Input`、`inputClassName`、`FieldError`、`CheckboxRow`（2026-12-03） | `Input({ invalid, compact })` 不带标签的输入框；样式模块里用 `composes: input [compact | multiline] from shared/ui/input.module.css`；`FieldError({ id, alert })` 警示图标加文字；`CheckboxRow` 勾选框加文字（可带 `description`），整行是 label |
 | `CountBadge`、`Spinner`、`BackLink`（2026-12-03） | `CountBadge({ count, label })` 胶囊计数，数字含义由旁边的文字或读屏名说明；`Spinner({ size, label })` 匀速 1s 的 `LoaderCircle`，不给 `label` 时是装饰；`BackLink({ label, accessibleName, renderLink })` “‹ 上级”，链接由调用方渲染 |
-| 共用样式模块（2026-12-03） | `segment.module.css`（`.track`、`.segment`：分段，选中取自 `aria-current`、`aria-pressed`、`aria-checked`、已选中的单选框或 `data-selected`）、`chip.module.css`（`.chip` 带框、`.choice` 无框）、`media-card.module.css`、`track-row.module.css`。跨文件复用用 `composes`，只写在单一类选择器上 |
+| 共用样式模块（2026-12-03） | `segment.module.css`（`.track`、`.segment`：分段，选中取自 `aria-current`、`aria-pressed`、`aria-checked`、已选中的单选框或 `data-selected`）、`chip.module.css`（`.chip` 带框、`.choice` 无框）、`media-card.module.css`、`track-row.module.css`。跨文件复用用 `composes`，只写在单一类选择器上。被 `composes` 的共用模块（chip、segment、popover、input、visually-hidden、status-tag、media-card、option-card、track-row）里，只有单个类名的基础规则写成 `:where(.x)`，优先级为 0；悬停、选中等状态规则照常写。原因：Vite 把被组合的文件内联进每个组合方的输出，懒加载分块里的副本晚到，会把组合方同优先级的覆盖压回去。全局的 `base.css`、`select.css` 放在 `@layer base`，元素选择器不会压过 `:where` 规则。新增被组合的共用模块按同样写法 |
 
 2026-11-14 新增的 `SettingsGroup`、`SettingRow`、`Segmented`、`Switch`、`MenuAction.group`、`TextField labelHidden` 与 `useMediaQuery` 的约定见[界面布局与交互约定](./interface-layout-guidelines.md)。
 

@@ -2,7 +2,7 @@
  * 选项卡片：带说明的单选或勾选，整张卡片可点。选中是强调色细边框加金色浅底；键盘移入时整张卡片显示焦点环。
  * 原生单选、勾选框保持可见。内容排法特殊的卡片（带封面、居中）composes .card，只自己排内容。
  */
-.card {
+:where(.card) {
   position: relative;
   display: grid;
   padding: var(--space-3);
@@ -41,7 +41,7 @@
   padding: 0;
 }
 
-.main {
+:where(.main) {
   padding: var(--space-3);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -59,13 +59,13 @@
   cursor: inherit;
 }
 
-.text {
+:where(.text) {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.title {
+:where(.title) {
   color: var(--text-primary);
   font-size: var(--fs-14);
   font-weight: 600;
@@ -73,21 +73,21 @@
   overflow-wrap: anywhere;
 }
 
-.description {
+:where(.description) {
   color: var(--text-secondary);
   font-size: var(--fs-13);
   line-height: var(--lh-ui);
   overflow-wrap: anywhere;
 }
 
-.aside {
+:where(.aside) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 
 /* 选中后展开的内容：在主行下方，与文字左对齐（16px 框加列距）。 */
-.extra {
+:where(.extra) {
   min-width: 0;
   padding: 0 var(--space-3) var(--space-3) calc(16px + 2 * var(--space-3));
   cursor: auto;

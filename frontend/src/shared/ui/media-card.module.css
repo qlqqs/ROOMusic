@@ -4,13 +4,13 @@
  */
 
 /* 卡片是叠层操作的定位祖先，也是尺寸容器：封面与卡片同宽，封面底边在 100cqi 处。 */
-.item {
+:where(.item) {
   position: relative;
   container-type: inline-size;
   min-width: 0;
 }
 
-.card {
+:where(.card) {
   display: grid;
   align-content: start;
   gap: var(--space-1);
@@ -25,7 +25,7 @@
 }
 
 /* 标题最多两行（同一排卡片高低一致），完整标题在链接名称与详情页里；没有空格的长串也在卡片内换行。 */
-.title {
+:where(.title) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -44,15 +44,15 @@ a.card:hover .title,
   text-underline-offset: 3px;
 }
 
-.subtitle,
-.meta {
+:where(.subtitle),
+:where(.meta) {
   overflow-wrap: anywhere;
   color: var(--text-secondary);
   font-size: var(--fs-13);
   line-height: var(--lh-ui);
 }
 
-.subtitle {
+:where(.subtitle) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -61,14 +61,14 @@ a.card:hover .title,
 }
 
 /* 摘要只占一行：窄卡片里放不下时末尾省略，不折成几行、留下单独的一个字。 */
-.meta {
+:where(.meta) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 
-.tags {
+:where(.tags) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-2);
@@ -79,7 +79,7 @@ a.card:hover .title,
  * 叠在封面右下角的操作（播放键，PlayButton size="card" tone="accent"）：精确指针设备上卡片悬停或键盘聚焦到它时出现，平时透明且不接收点击；
  * 触屏与没有悬停的设备不显示（点卡片进详情页播放）。提交中的按钮一直显示。
  */
-.overlayAction {
+:where(.overlayAction) {
   position: absolute;
   inset-block-start: calc(100cqi - 48px);
   inset-inline-end: var(--space-2);
@@ -87,7 +87,7 @@ a.card:hover .title,
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .overlayAction {
+  :where(.overlayAction) {
     display: block;
   }
 

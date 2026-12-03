@@ -251,9 +251,12 @@
   font-size: var(--fs-13);
 }
 
-/* 版本说明：标签外观（StatusTag 中性档），但可以换行（长串不撑出横向滚动）。 */
+/* 版本说明：标签外观（StatusTag 中性档），但可以换行（长串不撑出横向滚动）；
+   共用标签是 inline-flex，长串会按整段宽度撑开，这里改回行内块。 */
 .edition {
   composes: tag from "../../../shared/ui/status-tag.module.css";
+  display: inline-block;
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
 }

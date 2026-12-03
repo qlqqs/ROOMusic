@@ -112,8 +112,6 @@ a.titleText:hover {
   composes: tag from "../../../shared/ui/status-tag.module.css";
 }
 
-
-
 .when {
   color: var(--text-secondary);
   font-size: var(--fs-12);

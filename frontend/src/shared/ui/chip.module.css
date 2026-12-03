@@ -3,8 +3,8 @@
  * 选中取自元素自身的状态：aria-current、aria-pressed、aria-checked，或 data-selected（没有对应语义时）。
  * .chip 带细边框；.choice 没有边框，用在一排很密的选项里（艺人字母索引、窄屏设置栏目）。
  */
-.chip,
-.choice {
+:where(.chip),
+:where(.choice) {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -27,7 +27,7 @@
     color var(--duration-fast) var(--ease-standard);
 }
 
-.choice {
+:where(.choice) {
   border-color: transparent;
   color: var(--text-secondary);
 }
@@ -61,8 +61,8 @@
 
 /* 触屏与窄屏上高一些，便于手指点中。 */
 @media (pointer: coarse), (max-width: 767px) {
-  .chip,
-  .choice {
+  :where(.chip),
+  :where(.choice) {
     min-height: 36px;
   }
 }

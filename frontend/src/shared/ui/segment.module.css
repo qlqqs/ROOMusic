@@ -3,7 +3,7 @@
  * 选中取自元素自身的状态：aria-current、aria-pressed、aria-checked、里面已选中的单选框，或 data-selected（没有对应语义时）。
  * 叠在封面上的地方（全屏播放器）只覆盖 --segment-track、--segment-selected 两个颜色。
  */
-.track {
+:where(.track) {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 2px;
@@ -13,7 +13,7 @@
   background: var(--segment-track, var(--color-surface));
 }
 
-.segment {
+:where(.segment) {
   position: relative;
   display: inline-flex;
   align-items: center;

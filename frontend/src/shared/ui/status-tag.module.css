@@ -1,5 +1,5 @@
 /* 标签没有边框，用淡底色区分；色调只区分层级，含义由文字承担。 */
-.tag {
+:where(.tag) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -10,7 +10,7 @@
   white-space: nowrap;
 }
 
-.icon {
+:where(.icon) {
   display: inline-flex;
 }
 

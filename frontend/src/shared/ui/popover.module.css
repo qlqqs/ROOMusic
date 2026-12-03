@@ -1,5 +1,5 @@
 /* 弹出层外壳（菜单、取值出处、艺人图片、评分、搜索建议等）：细边框、7px 圆角、中阴影、纸面底。位置与尺寸由使用处决定。 */
-.popover {
+:where(.popover) {
   padding: var(--space-1);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
