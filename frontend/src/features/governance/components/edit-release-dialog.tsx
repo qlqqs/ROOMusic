@@ -2,7 +2,7 @@ import { PencilLine, TriangleAlert, Wand } from "lucide-react";
 import { autoValueShown, sourceName } from "../change-summary";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, FieldError, LoadFailure, ModalDialog, Notice, Segmented, Skeleton, StatusTag, TextField } from "../../../shared/ui";
 import type { CorrectableField, CorrectionFieldDTO, CorrectionStateDTO } from "../api/decoders";
 import { confirmScanDraft, draftOf, planChanges, type DraftEdits, type FieldDraft, type FieldMode } from "../field-draft";
 import { useReleaseCorrections } from "../hooks/use-release-corrections";
@@ -29,6 +29,8 @@ type FieldEditorProps = {
   focused: boolean;
   reason: string | null;
   draft: FieldDraft;
+  /** 这次修改会改变这个字段（现在显示的值被替换，划掉）。 */
+  changed: boolean;
   error: string | null;
   disabled: boolean;
   onChange: (draft: FieldDraft) => void;
@@ -36,19 +38,34 @@ type FieldEditorProps = {
 
 const modeLabels: Readonly<Record<FieldMode, string>> = { scan: "使用扫描值", custom: "自定义", empty: "留空" };
 
+/** 字段表的分组（只是展示，表单数据与提交不变）；组内按接口给的顺序，没有归组的字段排在“其他”。 */
+const fieldGroups: readonly { title: string; fields: readonly CorrectableField[] }[] = [
+  { title: "名称与艺人", fields: ["title", "album_title", "album_artist"] },
+  { title: "日期与地区", fields: ["year", "release_date", "first_release_date", "country"] },
+  { title: "厂牌与编号", fields: ["label", "catalog_number", "barcode", "edition"] },
+  { title: "分类", fields: ["genre", "album_type", "media_type", "source_type"] },
+];
+
+function groupFields(fields: readonly CorrectionFieldDTO[]): { title: string; fields: CorrectionFieldDTO[] }[] {
+  const grouped = fieldGroups.map((group) => ({ title: group.title, fields: fields.filter((field) => group.fields.includes(field.field)) }));
+  const rest = fields.filter((field) => !fieldGroups.some((group) => group.fields.includes(field.field)));
+  return [...grouped, { title: "其他", fields: rest }].filter((group) => group.fields.length > 0);
+}
+
 /**
- * 一个字段：扫描值与当前显示、三选一与自定义输入。扫描结果不确定的字段多一个“确认扫描值”。
- * 页面显示的是自动整理补上的值时（M7 E1；外部值只在本地没有值时显示）：不用人工修正的那一项叫“使用自动补全的值”，并写出当前显示的值与来源；
+ * 字段表的一行：字段名、现在显示的值（被这次修改替换时划掉）、三选一的分段；选“自定义”时下一行展开输入框。扫描结果不确定的字段多一个“确认扫描值”。
+ * 页面显示的是自动整理补上的值时（M7 E1；外部值只在本地没有值时显示）：不用人工修正的那一项叫“使用自动补全的值”，值旁标出来源；
  * 这时不出现“确认扫描值”（确认会写一条人工修正，盖掉自动补全的值）。有自动值但被扫描值盖住时与没有自动值相同。
+ * 显示的值与扫描值不同时（有人工修正或自动补全），值下面小字写出扫描值。
  */
-function FieldEditor({ field, focused, reason, draft, error, disabled, onChange }: FieldEditorProps) {
+function FieldEditor({ field, focused, reason, draft, changed, error, disabled, onChange }: FieldEditorProps) {
   const ref = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (!focused) return;
     ref.current?.scrollIntoView({ block: "center" });
     ref.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true });
   }, [focused]);
-  const name = useId();
+  const labelId = useId();
   const label = correctionFieldLabels[field.field];
   const modes: FieldMode[] = canBeEmpty(field.field) ? ["scan", "custom", "empty"] : ["scan", "custom"];
   // 已经有修正时不需要“确认”：扫描结论已经被人工结果取代。
@@ -57,77 +74,73 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
   // 显示名没有扫描值：不改时按完整原名与版本说明、类型自动得出。
   const derived = field.field === "album_title";
   const modeLabel = (mode: FieldMode) => (mode === "scan" && derived ? "按原名自动得出" : mode === "scan" && autoShown ? "使用自动补全的值" : modeLabels[mode]);
-  const select = (mode: FieldMode) => onChange({ mode, text: draft.text, list: draft.list });
+  const shown = displayValue(field.effective_value, field.field);
+  const scanned = displayValue(field.scan_value, field.field);
+  const scanDiffers = !derived && (field.correction !== null || autoShown) && scanned !== shown;
 
   return (
-    <fieldset ref={ref} className={styles.field} data-focused={focused ? "" : undefined} disabled={disabled}>
-      <legend className={styles.legend}>
+    <fieldset ref={ref} className={styles.field} aria-labelledby={labelId} data-focused={focused ? "" : undefined} data-changed={changed ? "" : undefined} disabled={disabled}>
+      <span id={labelId} className={styles.name}>
         {label}
+      </span>
+      <div className={styles.value}>
+        <span className={styles.current} title={shown}>
+          {shown}
+        </span>
+        {derived ? <span className={styles.hint}>按原名得出</span> : null}
         {field.correction === null ? null : (
           <StatusTag tone="accent" icon={<PencilLine size={12} />}>
             人工修正
           </StatusTag>
         )}
-      </legend>
+        {field.correction === null && autoShown && field.auto !== null ? (
+          <StatusTag tone="neutral" icon={<Wand size={12} />}>
+            自动补全 · {sourceName(field.auto.provider)}
+          </StatusTag>
+        ) : null}
+        {field.uncertain ? (
+          <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
+            扫描结果不确定
+          </StatusTag>
+        ) : null}
+        {scanDiffers ? <span className={styles.scanned}>扫描值 {scanned}</span> : null}
+      </div>
+      <div className={styles.choice}>
+        <Segmented labelId={labelId} options={modes.map((mode) => ({ value: mode, label: modeLabel(mode) }))} value={draft.mode} disabled={disabled} onChange={(mode) => onChange({ mode, text: draft.text, list: draft.list })} />
+      </div>
       {focused && reason !== null ? (
-        <p className={styles.focusReason}>
+        <p className={styles.extra} data-kind="reason">
           <TriangleAlert size={13} aria-hidden="true" /> 无法确定：{reason}
         </p>
       ) : null}
-      <div className={styles.facts}>
-        <p className={styles.fact}>
-          <span className={styles.factLabel}>{derived ? "当前显示" : "扫描值"}</span>
-          <span className={styles.factValue}>{displayValue(derived ? field.effective_value : field.scan_value, field.field)}</span>
-          {field.uncertain ? (
-            <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
-              扫描结果不确定
-            </StatusTag>
-          ) : null}
-        </p>
-        {field.correction === null ? (
-          field.auto === null || !autoShown ? null : (
-            <p className={styles.fact}>
-              <span className={styles.factLabel}>当前显示</span>
-              <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
-              <StatusTag tone="neutral" icon={<Wand size={12} />}>
-                自动补全 · {sourceName(field.auto.provider)}
-              </StatusTag>
-            </p>
-          )
-        ) : derived ? null : (
-          <p className={styles.fact}>
-            <span className={styles.factLabel}>当前显示</span>
-            <span className={styles.factValue}>{displayValue(field.effective_value, field.field)}</span>
-          </p>
-        )}
-      </div>
-      <div className={styles.modes}>
-        {modes.map((mode) => (
-          <label key={mode} className={styles.mode}>
-            <input type="radio" name={name} checked={draft.mode === mode} onChange={() => select(mode)} />
-            {modeLabel(mode)}
-          </label>
-        ))}
-      </div>
       {draft.mode === "custom" && field.field === "album_type" ? (
-        <AlbumTypeInput label={`${label}（自定义）`} list={draft.list} error={error} onChange={(list) => onChange({ mode: "custom", text: "", list })} />
+        <div className={styles.extra}>
+          <AlbumTypeInput label={`${label}（自定义）`} list={draft.list} error={error} onChange={(list) => onChange({ mode: "custom", text: "", list })} />
+        </div>
       ) : draft.mode === "custom" && field.field === "genre" ? (
-        <GenreTagsInput label={`${label}（自定义）`} list={draft.list} text={draft.text} error={error} onChange={(list, text) => onChange({ mode: "custom", text, list })} />
+        <div className={styles.extra}>
+          <GenreTagsInput label={`${label}（自定义）`} list={draft.list} text={draft.text} error={error} onChange={(list, text) => onChange({ mode: "custom", text, list })} />
+        </div>
       ) : draft.mode === "custom" ? (
-        <TextField
-          label={`${label}（自定义）`}
-          value={draft.text}
-          error={error}
-          autoComplete="off"
-          {...(field.field === "year" ? { inputMode: "numeric" as const } : {})}
-          onChange={(event) => onChange({ mode: "custom", text: event.target.value, list: draft.list })}
-        />
+        <div className={styles.extra}>
+          <TextField
+            label={`${label}（自定义）`}
+            labelHidden
+            value={draft.text}
+            error={error}
+            autoComplete="off"
+            {...(field.field === "year" ? { inputMode: "numeric" as const } : {})}
+            onChange={(event) => onChange({ mode: "custom", text: event.target.value, list: draft.list })}
+          />
+        </div>
       ) : error === null ? null : (
-        <p role="alert">{error}</p>
+        <div className={styles.extra}>
+          <FieldError alert>{error}</FieldError>
+        </div>
       )}
       {canConfirm ? (
-        <div className={styles.confirm}>
-          <Button onClick={() => onChange(confirmScanDraft(field))}>
+        <div className={styles.extra}>
+          <Button size="sm" onClick={() => onChange(confirmScanDraft(field))}>
             {field.scan_value === null ? "确认为空" : "确认扫描值"}
           </Button>
         </div>
@@ -174,20 +187,26 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
   return (
     <>
       <DialogBody>
-      <div className={styles.fields}>
-        {state.fields.map((field) => (
-          <FieldEditor
-            key={field.field}
-            field={field}
-            focused={field.field === focusField}
-            reason={field.field === focusField ? focusReason : null}
-            draft={draftOf(field, edits)}
-            error={planned.errors[field.field] ?? null}
-            disabled={pending}
-            onChange={(draft) => edit(field.field, draft)}
-          />
-        ))}
-      </div>
+        <div className={styles.fields}>
+          {groupFields(state.fields).map((group) => (
+            <section key={group.title} className={styles.group} aria-label={group.title}>
+              <h3 className={styles.groupTitle}>{group.title}</h3>
+              {group.fields.map((field) => (
+                <FieldEditor
+                  key={field.field}
+                  field={field}
+                  focused={field.field === focusField}
+                  reason={field.field === focusField ? focusReason : null}
+                  draft={draftOf(field, edits)}
+                  changed={planned.fields.includes(field.field)}
+                  error={planned.errors[field.field] ?? null}
+                  disabled={pending}
+                  onChange={(draft) => edit(field.field, draft)}
+                />
+              ))}
+            </section>
+          ))}
+        </div>
       </DialogBody>
       <DialogFooter
         divided
@@ -233,7 +252,7 @@ function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release
   const pending = commands.state.status === "pending" && commands.state.command.kind === "correct";
   return (
     <>
-      <DialogHeader titleId={titleId} title="编辑发行信息" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title="编辑发行信息" description="没有改的字段继续跟随扫描结果。" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       {corrections.data !== undefined ? (
         <EditFields focusField={focusField} focusReason={focusReason} titleId={titleId} release={release} state={corrections.data} commands={commands} onClose={onClose} />
       ) : (
