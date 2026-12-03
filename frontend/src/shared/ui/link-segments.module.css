@@ -16,6 +16,12 @@
   border-bottom: 1px solid var(--color-divider);
 }
 
+/* 页签下面紧跟的区块不再画上边线：页签的底线已经把它们分开，两条线挨着显得重复（同 Page 页头后的第一个区块）。 */
+.tabGroup + [data-panel] {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .wrap {
   display: inline-flex;
 }
