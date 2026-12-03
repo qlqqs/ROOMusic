@@ -3,7 +3,6 @@ import { useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
-import { SEARCH_ONLY_CAPABILITIES } from "../api/plugins";
 import { sentToSourceText } from "../curation-text";
 import { useCurationSettings, useCurationSources, useUpdateCurationSettings } from "../hooks/use-curation";
 import styles from "./curation-sections.module.css";
@@ -98,7 +97,7 @@ function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean
 
 /** 打开前的说明：这台服务器会直接连接哪些网站、各自收到什么；不发送什么；之后不再逐项询问。 */
 function EnableConsent({ sources }: { sources: readonly CurationSourceDTO[] | undefined }) {
-  const enabled = (sources ?? []).filter((source) => source.enabled && source.capabilities.some((capability) => !SEARCH_ONLY_CAPABILITIES.includes(capability)));
+  const enabled = (sources ?? []).filter((source) => source.enabled);
   return (
     <div className={styles.consent}>
       <p>打开之后，这台服务器会在后台直接连接下面这些网站，把曲库和它们的资料对上，自动补全封面、歌词与空着的信息：</p>

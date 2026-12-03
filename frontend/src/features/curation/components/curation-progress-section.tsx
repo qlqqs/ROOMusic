@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AudioWaveform, ChevronRight, Disc3, FileText, Image, UserRound } from "lucide-react";
+import { AudioWaveform, ChevronRight, Disc3, FileText, Image, Puzzle, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -21,10 +21,11 @@ const queueIcons: Record<CurationQueueDTO["id"], ReactNode> = {
   lyrics: <FileText size={16} aria-hidden="true" />,
   artist_media: <UserRound size={16} aria-hidden="true" />,
   fingerprint: <AudioWaveform size={16} aria-hidden="true" />,
+  plugin_release: <Puzzle size={16} aria-hidden="true" />,
 };
 
 /**
- * “进度”卡片：后台的状态、已处理与总数（进度条的数值来自服务器）、各类结果的计数、五条队列（整理链 B）、本地分类、
+ * “进度”卡片：后台的状态、已处理与总数（进度条的数值来自服务器）、各类结果的计数、六条队列（整理链 B，含插件识别）、本地分类、
  * 依据库内或网页写入的修改与当前批次；有冲突的数目链到“外部匹配”，放宽匹配与逐张的修正也在那里；拿不准的待定项写在“模型判断”里。
  * 从未打开过时收成一行；后台工作时每 10 秒刷新（见 progressRefetchInterval）。
  */

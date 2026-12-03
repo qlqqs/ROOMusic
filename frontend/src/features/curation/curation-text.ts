@@ -1,6 +1,5 @@
 import { correctionFieldLabels, displayValue, sourceName, trackFieldLabels, type CorrectableField } from "../governance";
 import { formatCount } from "../../shared/lib/number";
-import { SEARCH_ONLY_CAPABILITIES } from "./api/plugins";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
   ConflictCategory,
@@ -29,13 +28,14 @@ export const programStateText: Record<ProgramState, string> = {
   unavailable: "后台整理没有运行",
 };
 
-/** 五条程序队列的名字（行名用短名，读屏名与提示用“…队列”）。 */
+/** 六条程序队列的名字（行名用短名，读屏名与提示用“…队列”）。 */
 export const queueNames: Record<CurationQueueDTO["id"], string> = {
   release: "识别",
   artwork: "封面",
   lyrics: "歌词",
   artist_media: "艺人资料",
   fingerprint: "声纹",
+  plugin_release: "插件识别",
 };
 
 const queuePauseText: Record<NonNullable<CurationQueueDTO["pause_reason"]>, string> = {
@@ -139,7 +139,7 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
 
 /** 只读查询不会产生归到该来源名下的修改记录。 */
 export function writesOwnChanges({ capabilities }: Pick<CurationSourceDTO, "capabilities">): boolean {
-  return capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup" && !SEARCH_ONLY_CAPABILITIES.includes(capability));
+  return capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup");
 }
 
 /** 插件源（标识 plugin:<id>，M8）。 */

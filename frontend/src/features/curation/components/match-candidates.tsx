@@ -12,7 +12,7 @@ function candidateFacts(candidate: MatchCandidateDTO): string {
 
 /**
  * 有冲突时几张都对得上的候选（ADR 0009 第 6.3 节）：每张一行，行尾“选这一版”。选中的直接写成对应；
- * 不选就保持原样。整理页的“有冲突的专辑”和专辑详情的“外部识别”共用。
+ * 不选就保持原样。整理页的“有冲突的专辑”和专辑详情的“外部识别”共用。插件来源的候选只列出，不给选。
  */
 export function MatchCandidates({
   releaseId,
@@ -30,6 +30,8 @@ export function MatchCandidates({
   const select = useSelectMatchCandidate(releaseId, refresh);
   if (snapshotId === null || candidates.length === 0) return null;
   const pending = select.isPending ? select.variables.externalId : null;
+  // 网页上只能选 MusicBrainz 的候选；插件候选由管家查询、选定（ADR 0012 D12）。
+  const selectable = source === "musicbrainz";
   return (
     <>
       <ul className={styles.list}>
@@ -45,14 +47,16 @@ export function MatchCandidates({
                 </span>
                 {facts === "" ? null : <span className={styles.facts}>{facts}</span>}
               </span>
-              <Button
-                variant="icon"
-                icon={<Check size={16} />}
-                label={`选这一版：${name}`}
-                tooltip="选这一版"
-                disabled={select.isPending || select.isSuccess}
-                onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
-              />
+              {selectable ? (
+                <Button
+                  variant="icon"
+                  icon={<Check size={16} />}
+                  label={`选这一版：${name}`}
+                  tooltip="选这一版"
+                  disabled={select.isPending || select.isSuccess}
+                  onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
+                />
+              ) : null}
               {pending === candidate.external_id ? <span className={styles.pending}>正在写入…</span> : null}
             </li>
           );

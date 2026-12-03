@@ -3,6 +3,8 @@ package program
 import (
 	"context"
 	"database/sql"
+	"slices"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -16,12 +18,12 @@ type pluginSources struct {
 	mbEnabled bool
 }
 
-// 插件在同一个顺序里筛选两种搜索能力，避免分别取列表后拼接打乱安装先后。
+// 启用的识别插件按来源先后表排列；调整它们的相对顺序会改变版本摘要，触发重新投影。
 func (w *Worker) identificationSources(ctx context.Context) (pluginSources, error) {
 	var p pluginSources
-	ids := w.sources.PluginIDs(sources.AlbumSearch, sources.TrackSearch)
-	if len(ids) == 0 {
-		return p, nil
+	ids, err := w.sources.Order(ctx, sources.Identification)
+	if err != nil {
+		return p, err
 	}
 	list, err := w.sources.List(ctx)
 	if err != nil {
@@ -31,8 +33,9 @@ func (w *Worker) identificationSources(ctx context.Context) (pluginSources, erro
 	for _, s := range list {
 		if s.ID == "musicbrainz" {
 			p.mbEnabled = s.Enabled
+			continue
 		}
-		if s.Active {
+		if s.Active && (slices.Contains(s.Capabilities, sources.AlbumSearch) || slices.Contains(s.Capabilities, sources.TrackSearch)) {
 			active[s.ID] = s
 		}
 	}
