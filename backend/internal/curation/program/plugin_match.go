@@ -198,14 +198,9 @@ func (a *pluginAttempt) collect(ctx context.Context, e catalog.CurationEvidence)
 				continue
 			}
 		}
-		body, err := sources.ReadAlbum(ctx, a, c.ExternalID, 4)
+		r, err := a.readPluginAlbum(ctx, r)
 		if err != nil {
 			return proof, err
-		}
-		r.Media, r.TotalTracks, r.Complete = body.Media, body.TotalTracks, body.Complete
-		r.SourceURL = cmp.Or(body.SourceURL, r.SourceURL)
-		if len(body.Artwork) > 0 {
-			r.Artwork = body.Artwork
 		}
 		proof.Albums = append(proof.Albums, r)
 		if len(proof.Albums) == 3 {
@@ -213,6 +208,19 @@ func (a *pluginAttempt) collect(ctx context.Context, e catalog.CurationEvidence)
 		}
 	}
 	return proof, nil
+}
+
+func (a *pluginAttempt) readPluginAlbum(ctx context.Context, r sources.Release) (sources.Release, error) {
+	body, err := sources.ReadAlbum(ctx, a, r.ID, 4)
+	if err != nil {
+		return r, err
+	}
+	r.Media, r.TotalTracks, r.Complete = body.Media, body.TotalTracks, body.Complete
+	r.SourceURL = cmp.Or(body.SourceURL, r.SourceURL)
+	if len(body.Artwork) > 0 {
+		r.Artwork = body.Artwork
+	}
+	return r, nil
 }
 
 // 结构对位输出插件曲目编号。快照保留插件同时给出的独立录音编号。
@@ -263,11 +271,15 @@ func decidePlugin(e catalog.CurationEvidence, source string, p pluginEvidence) M
 		return m
 	}
 	var passed []verifiedEdition
+	method := "search"
+	if p.Route == "file_id" {
+		method = p.Route
+	}
 	for _, album := range p.Albums {
 		r := pluginTrackIDs(album)
-		candidate := releaseCandidate("search", album)
+		candidate := releaseCandidate(method, album)
 		candidate.Source, candidate.Entity = source, "release"
-		c := compareEditionStructure(e, "search", r, MatchSnapshot{FormatRelaxed: p.Relaxed}, nil, false, p.Route == "reverse", &candidate)
+		c := compareEditionStructure(e, method, r, MatchSnapshot{FormatRelaxed: p.Relaxed}, nil, false, p.Route == "reverse", &candidate)
 		if c.tagText.Comparable >= 2 && c.tagText.Matches == 0 {
 			c.conflict("track_title_mismatch")
 		}
@@ -278,7 +290,7 @@ func decidePlugin(e catalog.CurationEvidence, source string, p pluginEvidence) M
 		candidate.Verification = verifyAlbum(e, r, c)
 		if r.Complete && c.passes("search") {
 			passed = append(passed, verifiedEdition{&r, c})
-		} else if rule, _ := partialStructureRule(e, r, MatchSnapshot{Method: "search"}, !r.Complete); rule != "" {
+		} else if rule, _ := partialStructureRule(e, r, MatchSnapshot{Method: method}, !r.Complete); rule != "" {
 			c.accepted = append(c.accepted, rule)
 			passed = append(passed, verifiedEdition{&r, c})
 		}

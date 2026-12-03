@@ -113,7 +113,7 @@ func itunesLookup(r *http.Request, empty bool) response {
 	q := r.URL.Query()
 	id, country, entity := q.Get("id"), strings.ToLower(q.Get("country")), q.Get("entity")
 	limit, valid := itunesMockLimit(q.Get("limit"))
-	if !valid || (entity != "" && entity != "song") || id == "" {
+	if !valid || (entity != "" && entity != "song" && entity != "album") || id == "" {
 		return problem(http.StatusBadRequest, "iTunes 查询参数无效")
 	}
 	for _, album := range itunesMockAlbums {

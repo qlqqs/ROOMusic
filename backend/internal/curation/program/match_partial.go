@@ -82,6 +82,9 @@ func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapsho
 		return "", 0
 	}
 	same, relaxed := partialAlbumNames(e, r, nameCount)
+	if snapshot.Method == "file_id" {
+		same = true
+	}
 	expanded := relaxed && subset
 	if !expanded && (!same || len(tags(e.Tracks, "mb_release")) != 0) {
 		return "", 0

@@ -37,19 +37,21 @@ type pluginRun struct {
 }
 
 type pluginAttempt struct {
-	offline bool
-	fetched time.Time
-	w       *Worker
-	source  curation.SourceSettings
-	finder  sources.AlbumFinder
-	cursor  *pluginCursor
-	run     *pluginRun
-	state   curation.WorkState
+	pluginMatched bool
+	names         bool
+	offline       bool
+	fetched       time.Time
+	w             *Worker
+	source        curation.SourceSettings
+	finder        sources.AlbumFinder
+	cursor        *pluginCursor
+	run           *pluginRun
+	state         curation.WorkState
 }
 
 func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) error {
 	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
- AND NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND status='matched')`, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at)
+ AND (NOT $7 OR `+pluginNameGateSQL+`) AND ($8 OR `+noPluginMatchSQL+`)`, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at, a.names, a.pluginMatched)
 	if err != nil {
 		return err
 	}
@@ -59,6 +61,11 @@ func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) 
 	}
 	return err
 }
+
+const pluginNameGateSQL = `NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='matched')
+ AND NOT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status='matched')`
+
+const noPluginMatchSQL = `NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source LIKE 'plugin:%' AND status='matched')`
 
 // 每次调用前记额度，完成后记响应；游标回放只读相同能力和参数的结果。
 func pluginCall[T any](ctx context.Context, a *pluginAttempt, cap string, query any, call func() (T, error)) (T, error) {
@@ -135,7 +142,7 @@ func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationE
 		if err = json.Unmarshal(body, &old); err != nil {
 			return pluginEvidence{}, MatchResult{}, err
 		}
-		if (old.Status == "unmatched" || old.Status == "conflict") && old.Identity == pluginLocalDigest(original) && (old.Status != "unmatched" || a.w.opts.Now().Before(fetched.AddDate(0, 0, 90))) {
+		if (old.Status == "unmatched" || old.Status == "conflict") && old.Identity == a.snapshotIdentity(original) && (old.Status != "unmatched" || a.w.opts.Now().Before(fetched.AddDate(0, 0, 90))) {
 			if len(old.AlbumIDs) > 0 {
 				var albums []byte
 				err := a.w.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(s.body ORDER BY a.ord),'[]') FROM unnest($2::text[]) WITH ORDINALITY a(id,ord) JOIN external_snapshots s ON s.source=$1 AND s.entity_type='release' AND s.entity_id=a.id AND s.request='album_tracks'`, a.source.ID, old.AlbumIDs).Scan(&albums)
@@ -150,19 +157,42 @@ func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationE
 			if len(old.Proof.Albums) == len(old.AlbumIDs) && pluginStatus(prior) == old.Status && slices.Equal(prior.Conflicts, old.Conflicts) {
 				a.fetched = fetched
 				a.offline = true
+				a.cursor.Route = old.Proof.Route
 				return old.Proof, prior, nil
 			}
 		}
 	}
-	proof, err := a.collect(ctx, e)
-	if err != nil {
-		return proof, MatchResult{}, err
+	var proof pluginEvidence
+	if ids := pluginFileIDs(e, a.source.FileIDKeys); len(ids) > 0 {
+		proof, err = a.collectFileIDs(ctx, e, ids)
+		if err != nil {
+			return proof, MatchResult{}, err
+		}
+	}
+	if len(proof.Albums) == 0 && a.names {
+		names, err := a.collect(ctx, e)
+		if err != nil {
+			return names, MatchResult{}, err
+		}
+		if names.Route != "" {
+			proof = names
+		}
 	}
 	return proof, decidePlugin(e, a.source.ID, proof), nil
 }
 
 func pluginLocalDigest(e catalog.CurationEvidence) string {
-	return digest([]string{IdentityDigest(e), e.FileDigest})
+	var ids []map[string][]string
+	for _, track := range e.Tracks {
+		if len(track.FileIDs) > 0 {
+			ids = append(ids, track.FileIDs)
+		}
+	}
+	return digest([]any{IdentityDigest(e), e.FileDigest, ids})
+}
+
+func (a *pluginAttempt) snapshotIdentity(e catalog.CurationEvidence) string {
+	return digest([]any{pluginLocalDigest(e), pluginFileIDs(e, a.source.FileIDKeys), a.names})
 }
 
 func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvidence) error {
@@ -175,15 +205,12 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		return err
 	}
 	state := states[e.ID]
-	if state.InputDigest != pluginInput(e, p) || len(p.plugins) == 0 {
-		return errReleaseChanged
-	}
-	var eligible bool
-	err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status<>'matched' AND (NOT $2 OR status IN ('unmatched','conflict'))) AND NOT EXISTS (SELECT FROM curation_release_match_results WHERE release_id=$1 AND status='matched')`, e.ID, p.mbEnabled).Scan(&eligible)
+	admissions, err := pluginAdmissions(ctx, w.db, []string{e.ID}, p.mbEnabled)
 	if err != nil {
 		return err
 	}
-	if !eligible {
+	admission, ok := admissions[e.ID]
+	if !ok || len(p.plugins) == 0 || !admission.eligible(e, p.plugins) || state.InputDigest != pluginInput(e, p, admission.names) {
 		return errReleaseChanged
 	}
 	run := pluginRun{}
@@ -196,7 +223,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		run.Plugins = map[string]*pluginCursor{}
 	}
 	run.Retry = nil
-	a := pluginAttempt{w: w, run: &run, state: state}
+	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names, pluginMatched: admission.pluginMatched}
 	status := "done"
 	var next *time.Time
 	for _, s := range p.plugins {
@@ -246,7 +273,12 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 						}
 					}
 				}
-				if err = w.savePluginDecision(ctx, e, &a, proof, m); err != nil {
+				err = w.savePluginDecision(ctx, e, &a, proof, m)
+				if failureCode(err) == "occupied" {
+					m = uncertain(m, "existing_link")
+					err = w.savePluginDecision(ctx, e, &a, proof, m)
+				}
+				if err != nil {
 					return err
 				}
 				cur.Status = pluginStatus(m)

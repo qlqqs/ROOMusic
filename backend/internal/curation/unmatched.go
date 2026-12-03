@@ -24,6 +24,7 @@ func (w *Writer) UnmatchedReleases(ctx context.Context, ruleVersion int16, page,
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=v.id AND d.source=m.source
    WHERE m.status='unmatched' AND (m.source LIKE 'plugin:%' OR s.status='unmatched' AND coalesce(s.match_rule_version,s.rule_version)=$1)
    AND NOT EXISTS (SELECT FROM curation_release_match_results x WHERE x.release_id=m.release_id AND x.status='matched')
+   AND NOT EXISTS (SELECT FROM curation_work_states mb WHERE mb.subject='release' AND mb.target_id=m.release_id AND mb.status='matched')
  ), filtered AS (SELECT * FROM unmatched WHERE (dismissal IS NOT NULL)=($4='dismissed')),
  page AS (SELECT * FROM filtered ORDER BY checked_at DESC NULLS LAST,release_id,source LIMIT $3 OFFSET ($2::bigint-1)*$3),
  items AS (

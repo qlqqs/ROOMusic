@@ -13,7 +13,11 @@ func compareEditionStructure(e catalog.CurationEvidence, method string, r source
 		c = modelAlbumComparison(e, r, snapshot)
 	} else {
 		c.compareRelease(e, method, r)
-		c.compareTracks(e, method, r)
+		trackMethod := method
+		if method == "file_id" {
+			trackMethod = "search"
+		}
+		c.compareTracks(e, trackMethod, r)
 		c.acoustidAgree = c.compareRecordingLookups(snapshot, method, sampledTracks)
 	}
 	c.artistMatch = artistCreditVerified || c.artistMatch

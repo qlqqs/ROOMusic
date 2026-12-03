@@ -13,6 +13,8 @@ import (
 )
 
 type SourceRegistration struct {
+	FileIDKeys      []string
+	FileIDs         sources.FileIDFinder
 	DownloadImage   func(context.Context, string) ([]byte, error)
 	PluginHash      string
 	Declaration     sources.Declaration
@@ -38,6 +40,7 @@ type SourceRequirement struct {
 }
 
 type SourceSettings struct {
+	FileIDKeys     []string             `json:"-"`
 	PluginHash     string               `json:"-"`
 	Requirements   []SourceRequirement  `json:"requirements,omitempty"`
 	Upstreams      []string             `json:"upstreams,omitempty"`
@@ -129,7 +132,7 @@ func manualSourceActor(ctx context.Context) string {
 
 func (s *Sources) sourceState(ctx context.Context, tx *sql.Tx, r SourceRegistration, overall Settings) (SourceSettings, error) {
 	d := r.Declaration
-	item := SourceSettings{PluginHash: r.PluginHash, Upstreams: d.Upstreams, ID: d.ID, Name: d.Name, Capabilities: d.Capabilities, Enabled: d.DefaultEnabled}
+	item := SourceSettings{FileIDKeys: r.FileIDKeys, PluginHash: r.PluginHash, Upstreams: d.Upstreams, ID: d.ID, Name: d.Name, Capabilities: d.Capabilities, Enabled: d.DefaultEnabled}
 	err := tx.QueryRowContext(ctx, `SELECT enabled FROM curation_source_settings WHERE source=$1`, d.ID).Scan(&item.Enabled)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return SourceSettings{}, err

@@ -35,13 +35,46 @@ func upstreamFetch(uint64) uint64
 
 //go:wasmexport describe
 func describe() uint32 {
-	pdk.OutputString(`{"capabilities":["album_search","album_tracks","track_search","cover_art"]}`)
+	pdk.OutputString(`{"capabilities":["album_search","album_tracks","track_search","cover_art","file_id_lookup"]}`)
 	return success
 }
 
 //go:wasmexport album_search
 func albumSearch() uint32 {
 	return searchCandidates("album", entry.isAlbum, entry.albumCandidate)
+}
+
+//go:wasmexport file_id_lookup
+func fileIDLookup() uint32 {
+	var q struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := pdk.InputJSON(&q); err != nil {
+		pdk.SetError(err)
+		return invalidResponse
+	}
+	result := searchResult[albumCandidate]{TotalKnown: true, Complete: true, Items: []albumCandidate{}}
+	id, err := strconv.ParseUint(q.Value, 10, 63)
+	if err != nil || id == 0 || q.Key != "plID" {
+		return output(result)
+	}
+	for _, store := range []string{"tw", "jp", "us"} {
+		entries, code := fetch("lookup", map[string]string{"entity": "album", "country": store, "id": q.Value})
+		if code != success {
+			return code
+		}
+		for _, e := range entries {
+			if e.isAlbum() && e.CollectionID == int64(id) {
+				result.Items = append(result.Items, e.albumCandidate(store))
+			}
+		}
+		if len(result.Items) > 0 {
+			break
+		}
+	}
+	result.Total = len(result.Items)
+	return output(result)
 }
 
 //go:wasmexport track_search

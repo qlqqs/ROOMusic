@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-const PluginMatchRuleVersion = 2
+const PluginMatchRuleVersion = 3
 
 type pluginSources struct {
 	plugins   []curation.SourceSettings
@@ -35,7 +35,7 @@ func (w *Worker) identificationSources(ctx context.Context) (pluginSources, erro
 			p.mbEnabled = s.Enabled
 			continue
 		}
-		if s.Active && (slices.Contains(s.Capabilities, sources.AlbumSearch) || slices.Contains(s.Capabilities, sources.TrackSearch)) {
+		if s.Active && (slices.Contains(s.Capabilities, sources.AlbumSearch) || slices.Contains(s.Capabilities, sources.TrackSearch) || len(s.FileIDKeys) > 0) {
 			active[s.ID] = s
 		}
 	}
@@ -50,8 +50,39 @@ func (w *Worker) identificationSources(ctx context.Context) (pluginSources, erro
 	return p, nil
 }
 
-func pluginInput(e catalog.CurationEvidence, p pluginSources) string {
-	return digest([]any{IdentityDigest(e), e.FileDigest, p.versions, PluginMatchRuleVersion})
+func pluginInput(e catalog.CurationEvidence, p pluginSources, names bool) string {
+	return digest([]any{pluginLocalDigest(e), p.versions, PluginMatchRuleVersion, names})
+}
+
+type pluginAdmission struct {
+	names, pluginMatched bool
+}
+
+func pluginAdmissions(ctx context.Context, q catalog.Queryer, ids []string, mbEnabled bool) (map[string]pluginAdmission, error) {
+	rows, err := q.QueryContext(ctx, `SELECT r.target_id, r.status<>'matched' AND (NOT $2 OR r.status IN ('unmatched','conflict'))
+ AND NOT EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=r.target_id AND m.source='musicbrainz' AND m.status='matched'),
+ EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=r.target_id AND m.source LIKE 'plugin:%' AND m.status='matched')
+ FROM curation_work_states r WHERE subject='release' AND target_id=ANY($1::uuid[])`, ids, mbEnabled)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string]pluginAdmission)
+	for rows.Next() {
+		var id string
+		var item pluginAdmission
+		if err := rows.Scan(&id, &item.names, &item.pluginMatched); err != nil {
+			return nil, err
+		}
+		result[id] = item
+	}
+	return result, rows.Err()
+}
+
+func (p pluginAdmission) eligible(e catalog.CurationEvidence, plugins []curation.SourceSettings) bool {
+	return p.names && !p.pluginMatched || slices.ContainsFunc(plugins, func(s curation.SourceSettings) bool {
+		return len(pluginFileIDs(e, s.FileIDKeys)) != 0
+	})
 }
 
 func (w *Worker) refreshPluginRelease(ctx context.Context, id string) error {
@@ -83,29 +114,36 @@ func (w *Worker) refreshPluginRelease(ctx context.Context, id string) error {
 }
 
 func projectPluginReleases(ctx context.Context, tx *sql.Tx, entries map[string]catalog.CurationEvidence, p pluginSources) error {
-	var ids, inputs []string
-	for id, e := range entries {
+	var ids []string
+	for id := range entries {
 		ids = append(ids, id)
-		if len(p.plugins) > 0 {
-			inputs = append(inputs, pluginInput(e, p))
-		}
 	}
 	if len(p.plugins) == 0 {
 		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='done',result='{}',needs_work=false,next_attempt_at=NULL,generation=generation+1,updated_at=now() WHERE subject='plugin_release' AND target_id=ANY($1::uuid[]) AND status NOT IN ('done','matched')`, ids)
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `WITH page AS (
- SELECT i.id,i.input,r.queue_added_at, EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=i.id AND status='matched') matched,
- (r.status<>'matched' AND (NOT $3 OR r.status IN ('conflict','unmatched'))) admitted
- FROM unnest($1::uuid[],$2::text[]) i(id,input) JOIN curation_work_states r ON r.subject='release' AND r.target_id=i.id
- ), scope AS (SELECT *,admitted AND NOT matched AS eligible FROM page)
+	admissions, err := pluginAdmissions(ctx, tx, ids, p.mbEnabled)
+	if err != nil {
+		return err
+	}
+	var inputs []string
+	var eligible, matched []bool
+	for _, id := range ids {
+		a := admissions[id]
+		inputs = append(inputs, pluginInput(entries[id], p, a.names))
+		eligible = append(eligible, a.eligible(entries[id], p.plugins))
+		matched = append(matched, a.pluginMatched)
+	}
+	_, err = tx.ExecContext(ctx, `WITH scope AS (
+ SELECT i.*,r.queue_added_at FROM unnest($1::uuid[],$2::text[],$3::bool[],$5::bool[]) i(id,input,eligible,matched)
+ JOIN curation_work_states r ON r.subject='release' AND r.target_id=i.id)
  INSERT INTO curation_work_states AS s(subject,target_id,queue_release_id,queue_added_at,rule_version,input_digest,status,needs_work)
  SELECT 'plugin_release',id,id,queue_added_at,$4,input,CASE WHEN eligible THEN 'pending' ELSE 'done' END,eligible
  FROM scope WHERE eligible OR EXISTS (SELECT FROM curation_work_states x WHERE x.subject='plugin_release' AND x.target_id=scope.id)
  ON CONFLICT(subject,target_id) DO UPDATE SET input_digest=excluded.input_digest,rule_version=excluded.rule_version,
  status=CASE WHEN s.status='matched' AND excluded.status='done' THEN 'matched' ELSE excluded.status END,
  needs_work=excluded.needs_work,result='{}',next_attempt_at=NULL,generation=s.generation+1,updated_at=now()
- WHERE s.input_digest<>excluded.input_digest OR (excluded.needs_work AND (s.status='matched' OR s.status='done' AND s.result='{}'::jsonb))
- OR (NOT excluded.needs_work AND s.status NOT IN ('matched','done'))`, ids, inputs, p.mbEnabled, PluginMatchRuleVersion)
+ WHERE s.input_digest<>excluded.input_digest OR (excluded.needs_work AND (s.status='matched' AND NOT (SELECT matched FROM scope WHERE id=s.target_id) OR s.status='done' AND s.result='{}'::jsonb))
+ OR (NOT excluded.needs_work AND s.status NOT IN ('matched','done'))`, ids, inputs, eligible, PluginMatchRuleVersion, matched)
 	return err
 }

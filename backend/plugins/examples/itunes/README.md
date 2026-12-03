@@ -1,6 +1,6 @@
 # iTunes 示例音乐源
 
-`itunes-demo` 是使用 Apple iTunes Search API 的 ABI 1 示例插件，提供 `album_search`、`album_tracks`、`track_search` 和 `cover_art`。插件无需密钥，需单独构建和安装，ROOMusic 镜像不内置此包。
+`itunes-demo` 是使用 Apple iTunes Search API 的 ABI 1 示例插件，提供 `file_id_lookup`、`album_search`、`album_tracks`、`track_search` 和 `cover_art`。插件无需密钥，需单独构建和安装，ROOMusic 镜像不内置此包。
 
 ## 构建与安装
 
@@ -13,9 +13,11 @@ cp backend/plugins/examples/itunes/manifest.json temp/itunes-demo/
 (cd temp/itunes-demo && python3 -m zipfile -c itunes-demo.zip manifest.json plugin.wasm)
 ```
 
-以管理员身份打开“设置 → 曲库 → 外部来源”，在“插件”中上传 `temp/itunes-demo/itunes-demo.zip`。查看预检显示的能力和上游地址，确认安装后在外部来源中启用。宿主需要支持 ABI 1 的专辑搜索与曲表扩展。安装接口见[插件开发说明](../../../../docs/plugins.md#管理接口)。
+以管理员身份打开插件设置，上传 `temp/itunes-demo/itunes-demo.zip`。查看预检显示的能力和上游地址，确认安装后在外部来源中启用。最低 ROOMusic 版本为含文件编号支持的版本。安装接口见[插件开发说明](../../../../docs/plugins.md#管理接口)。
 
 ## 接口与限速
+
+`file_id_lookup` 接收 m4a 的 `plID`，依次向 tw、jp、us 请求 `lookup?id=<值>&entity=album&country=<商店>`。在首个命中商店返回 `<商店>:<collectionId>`；全部查空或编号含非数字字符时返回成功的空候选列表。
 
 - Apple 的[搜索参数](https://performance-partners.apple.com/search-api#searching)列出 URL 编码的 `term`、两字母商店代码 `country`、`media=music`、`entity=album` 或 `entity=song`，以及 1 至 200 的 `limit`。插件把标题与艺人拼成查询词。含假名查 `jp`，含汉字且无假名先查 `tw`，无匹配时查 `jp`，其余查 `us`。实测 `cn` 商店未提供音乐目录结果，搜索 Taylor Swift、Adele、周杰伦均返回 0 条。`tw` 商店用简体词可命中繁体结果，也能查到米津玄師等日本艺人。
 - [按编号查询](https://performance-partners.apple.com/search-api#lookup)支持 `lookup?id=...` 和按 `entity=song` 请求曲目。插件的专辑编号为 `<商店>:<collectionId>`，搜索候选也在 `raw.store` 记录商店。读取曲表和按编号找封面时沿用编号中的商店。曲表一次取至多 200 首，返回的碟数和曲数齐全时标记为完整。
@@ -33,6 +35,8 @@ Apple 将专辑封面和试听片段列为宣传素材。条款要求素材只�
 
 | 能力 | 输入 | 合成结果 |
 | --- | --- | --- |
+| `file_id_lookup` | `{"key":"plID","value":"910001"}` | 只在 tw 找到，返回 `tw:910001` |
+| `file_id_lookup` | `{"key":"plID","value":"999999"}` | 三个商店均查空，返回空列表 |
 | `album_search` | `{"title":"云尺手记","artist":"雾线邮差"}` | `tw:910001`，单碟两首 |
 | `album_search` | `{"title":"折霧年表","artist":"霧線郵差"}` | `tw` 无结果，再在 `jp` 找到 `jp:910002` |
 | `album_tracks` | `{"album_id":"jp:910002"}` | 两碟各两首，第二碟第一首时长 `238691` 毫秒 |

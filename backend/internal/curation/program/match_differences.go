@@ -224,7 +224,7 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 	if !strict && !c.titleMatch && !c.artistMatch && !e.TitlePlaceholder && !e.ArtistPlaceholder && e.Title != "" && localArtist != "" && r.Title != "" && artist != "" && (method == "search" || method == "model" || method == "disc_id") {
 		c.conflict("title_artist_mismatch")
 	}
-	if strict && !slices.Contains(c.conflicts, "title_artist_mismatch") && !slices.Contains(c.conflicts, "tag_text_mismatch") {
+	if strict && method != "file_id" && !slices.Contains(c.conflicts, "title_artist_mismatch") && !slices.Contains(c.conflicts, "tag_text_mismatch") {
 		if !c.titleMatch && (method == "search" || method == "model" || !e.TitlePlaceholder && e.Title != "" && r.Title != "") {
 			c.conflict("title_mismatch")
 		}

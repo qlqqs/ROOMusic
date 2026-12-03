@@ -111,7 +111,7 @@ func (f *mediaFixture) link(t *testing.T, source, kind, id, external string) {
 func TestPostgreSQLPluginMediaByID(t *testing.T) {
 	f := newMediaFixture(t, nil)
 	m, wasm := examplePluginFiles(t, "itunes")
-	f.install(t, m, wasm, sources.CoverArt, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks)
+	f.install(t, m, wasm, sources.CoverArt, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks, sources.FileIDLookup)
 	f.enable(t, "plugin:"+m.ID, true)
 	f.lyricsPlugin(t, true)
 	id, track := f.oneTrack(t, "合成专辑名", "合成曲名", "合成艺人名")

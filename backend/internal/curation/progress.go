@@ -70,9 +70,9 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
  SELECT (SELECT count(*) FROM curation_work_states s WHERE `+recheckEligibleSQL+`),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later') OR p.matched OR p.unmatched OR p.conflict),
  count(*) FILTER (WHERE s.status='matched' OR p.matched),
- count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='unmatched' AND d.operation_id IS NULL OR p.unmatched)),
- count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='conflict' AND d.operation_id IS NULL OR p.conflict)),count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='try_later' OR plugin.status='try_later')),
- count(*) FILTER (WHERE NOT coalesce(p.matched,false) AND (s.status='query_error' OR plugin.status='query_error')),
+ count(*) FILTER (WHERE NOT matched.any_match AND (s.status='unmatched' AND d.operation_id IS NULL OR p.unmatched)),
+ count(*) FILTER (WHERE NOT matched.any_match AND (s.status='conflict' AND d.operation_id IS NULL OR p.conflict)),count(*) FILTER (WHERE NOT matched.any_match AND (s.status='try_later' OR plugin.status='try_later')),
+ count(*) FILTER (WHERE NOT matched.any_match AND (s.status='query_error' OR plugin.status='query_error')),
  (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingReviewItemSQL+` AND p.status IN ('waiting_model','waiting_route'))
  FROM visible v
  LEFT JOIN (SELECT m.release_id,bool_or(m.status='matched') matched,
@@ -83,7 +83,8 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
  LEFT JOIN curation_active_match_dismissals d ON d.release_id=v.id AND d.source='musicbrainz'
  LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id AND (
  COALESCE(s.match_rule_version,s.rule_version)=$1 OR s.status='matched' AND s.match_rule_version IS NOT NULL
- OR d.operation_id IS NOT NULL)`, ruleVersion).
+ OR d.operation_id IS NOT NULL)
+ CROSS JOIN LATERAL (SELECT coalesce(s.status='matched',false) OR coalesce(p.matched,false) AS any_match) matched`, ruleVersion).
 		Scan(&r.Recheckable, &r.Total, &r.Processed, &r.Matched, &r.Unmatched, &r.Conflict, &r.TryLater, &r.QueryError, &p.Pending.WaitingModel)
 	if err != nil {
 		return Progress{}, err

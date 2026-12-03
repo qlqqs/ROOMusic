@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ROOMusic ABI 1 文件编号查询成功响应",
+  "description": "最低 ROOMusic 版本为含文件编号支持的版本。成功输出最多 256 KiB，查无结果可返回空数组。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["total", "items"],
+  "properties": {
+    "total": {"$ref": "track-search.schema.json#/$defs/count"},
+    "total_known": {"type": "boolean"},
+    "complete": {"type": "boolean"},
+    "items": {"type": "array", "maxItems": 50, "items": {"$ref": "album-search.schema.json#/$defs/item"}}
+  },
+  "$defs": {
+    "key": {"type": "string", "minLength": 1, "maxLength": 64, "description": "原始标签键名，UTF-8 编码最多 64 字节。"},
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"},
+        "value": {"type": "string", "minLength": 1, "maxLength": 256, "description": "UTF-8 编码最多 256 字节。"}
+      }
+    },
+    "file_ids": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "插件清单的可选字段，非空时须提供 file_id_lookup 和 album_tracks。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "formats", "scope"],
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "formats": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"enum": ["flac", "mp3", "ogg", "opus", "wav", "m4a", "ape", "wv", "aif", "aiff", "dsf", "dff"]}
+          },
+          "scope": {"const": "album"}
+        }
+      }
+    }
+  }
+}

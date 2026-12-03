@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
@@ -578,7 +579,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration {
 	reg := make([]curation.SourceRegistration, 0, len(items))
 	for _, p := range items {
+		var keys []string
+		for _, id := range p.Manifest.FileIDs {
+			if !slices.Contains(keys, id.Key) {
+				keys = append(keys, id.Key)
+			}
+		}
 		reg = append(reg, curation.SourceRegistration{
+			FileIDKeys: keys, FileIDs: p,
 			Declaration: p.Declaration(), PluginHash: p.SHA256,
 			DownloadImage: p.DownloadImage, Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Tracks: p, Albums: p,
 			Unavailable: func(context.Context, string) string { return p.Reason() },

@@ -20,6 +20,7 @@ type ActiveMatchDismissal struct {
 }
 
 type ReleaseMatchResult struct {
+	Route               string                 `json:"route,omitempty"`
 	SourceName          string                 `json:"source_name,omitempty"`
 	VersionUncertain    bool                   `json:"version_uncertain,omitempty"`
 	Dismissal           *ActiveMatchDismissal  `json:"dismissal"`
@@ -163,8 +164,9 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
  SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg(`+matchResultIndexSQL+` || jsonb_build_object('selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
  'source_name',coalesce(p.manifest->>'name',search.body->>'source_name'),'version_uncertain',m.source LIKE 'plugin:%' AND m.multiple_editions,
+ 'route',file_id.route,
  'dismissal',`+activeMatchDismissalSQL+`,'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
- 'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
+ 'summary_method', coalesce(file_id.route,o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
  FROM curation_release_match_results m
  LEFT JOIN source_plugins p ON m.source='plugin:'||p.id
  LEFT JOIN external_snapshots search ON m.source LIKE 'plugin:%' AND search.source=m.source AND search.entity_type='identification' AND search.entity_id=m.release_id::text AND search.request='plugin_search'
@@ -178,6 +180,9 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
    ORDER BY l.object_type,l.object_id LIMIT 1
  ) link ON true
  LEFT JOIN operations o ON o.id=link.operation_id AND o.operation_type='external_link'
+ LEFT JOIN LATERAL (SELECT 'file_id'::text AS route WHERE search.body#>>'{evidence,route}'='file_id'
+   AND search.body->>'status'=m.status AND m.selection IS NULL
+   AND (m.status<>'matched' OR search.body->'album_ids' ? link.external_id AND NOT coalesce(o.origin ? 'confirmed_by',false))) file_id ON true
  LEFT JOIN external_snapshots snap ON m.status='matched' AND snap.id=m.snapshot_id AND snap.source=m.source AND snap.entity_type='release'
    AND (link.object_type IS NULL OR (link.object_type='release' AND snap.entity_id=link.external_id))
  WHERE m.release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
@@ -262,6 +267,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
    AND NOT EXISTS (SELECT FROM curation_release_match_results x WHERE x.release_id=m.release_id AND x.status='matched')
+   AND NOT EXISTS (SELECT FROM curation_work_states mb WHERE mb.subject='release' AND mb.target_id=m.release_id AND mb.status='matched')
  ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category

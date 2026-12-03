@@ -36,6 +36,16 @@ func (s *Sources) SearchTracks(ctx context.Context, sourceID string, query sourc
 
 type guardedAlbum struct{ guardedFinders }
 
+func (s *Sources) LookupFileID(ctx context.Context, sourceID string, q sources.FileIDQuery) (sources.AlbumSearchResult, error) {
+	r, ok := s.lookup(sourceID)
+	if !ok || r.FileIDs == nil || !slices.Contains(r.Declaration.Capabilities, sources.FileIDLookup) {
+		return sources.AlbumSearchResult{}, sources.ErrUnavailable
+	}
+	return withSourceKeys(ctx, guardedFinders{registration: r, gate: s}, func(ctx context.Context) (sources.AlbumSearchResult, error) {
+		return r.FileIDs.LookupFileID(ctx, q)
+	})
+}
+
 func (s *Sources) PluginAlbumFinder(ctx context.Context, id string, capability sources.Capability) (sources.AlbumFinder, SourceSettings, error) {
 	r, ok := s.lookup(id)
 	if !pluginLinkSource(id) || !ok || r.Albums == nil || !slices.Contains(r.Declaration.Capabilities, capability) {

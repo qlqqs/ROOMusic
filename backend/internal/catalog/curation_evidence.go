@@ -62,7 +62,8 @@ type CurationObservation struct {
 }
 
 type CurationTrack struct {
-	PluginLyrics                                                     []PluginLyricsRef `json:"-"`
+	FileIDs                                                          map[string][]string `json:"-"`
+	PluginLyrics                                                     []PluginLyricsRef   `json:"-"`
 	lyricsTitle, lyricsArtist                                        *string
 	ScanTitle, ScanArtist                                            string                           `json:"-"`
 	Comments                                                         []metadata.ScanComment           `json:"-"`
@@ -459,7 +460,10 @@ var curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,co
      SELECT kind,jsonb_agg(value ORDER BY ordinal,value) AS ids FROM track_identifiers
      WHERE track_id=t.id AND (kind IN ('mb_release','mb_release_group','mb_recording','mb_track','mb_artist','mb_album_artist','mb_disc')
               OR kind='isrc' AND local.layers->>'isrc'='scan')
-     GROUP BY kind) tags),'{}'::jsonb),coalesce(t.scan_tags->'comments','[]'::jsonb)
+     GROUP BY kind) tags),'{}'::jsonb),coalesce(t.scan_tags->'comments','[]'::jsonb),
+ (SELECT jsonb_object_agg(key,ids) FROM (
+     SELECT key,jsonb_agg(value ORDER BY ordinal,value) ids FROM track_file_ids WHERE track_id=t.id GROUP BY key
+ ) file_ids)
  FROM media m JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
  CROSS JOIN LATERAL (
      SELECT jsonb_object_agg(f.field,f.value) AS fields,jsonb_object_agg(f.field,f.layer) AS layers
@@ -486,12 +490,17 @@ func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map
 		var t CurationTrack
 		var releaseID string
 		var lyrics sql.NullString
-		var identifiers, observations, comments []byte
+		var identifiers, observations, comments, fileIDs []byte
 		if err := rows.Scan(&releaseID, &t.ID, &t.ScanTitle, &t.ScanArtist, &t.Title, &t.Artist, &t.lyricsTitle, &t.lyricsArtist, &t.FirstArtistCredit,
 			&observations, &t.TitleCorrected, &t.ArtistCorrected, &t.TitleAutomatic, &t.ArtistAutomatic, &t.Disc, &t.DiscNumber, &t.Position, &t.WorkTitle,
 			&t.OtherIdentifier, &t.DurationSeconds, &t.RelativePath, &t.SourceKind, &t.SourceRootID, &t.CueSheetPath, &t.ParentFile, &t.CueISRC,
-			&t.CueIndexFrames, &t.CueEndFrames, &lyrics, &t.ExternalLyrics, &t.ExternalID, &identifiers, &comments); err != nil {
+			&t.CueIndexFrames, &t.CueEndFrames, &lyrics, &t.ExternalLyrics, &t.ExternalID, &identifiers, &comments, &fileIDs); err != nil {
 			return err
+		}
+		if fileIDs != nil {
+			if err := json.Unmarshal(fileIDs, &t.FileIDs); err != nil {
+				return err
+			}
 		}
 		t.EffectiveTitle, t.EffectiveArtist = t.Title, t.Artist
 		if t.TitleAutomatic {

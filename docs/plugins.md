@@ -26,6 +26,8 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 
 用仓库固定的 Go 工具链构建 WASI reactor，导出函数使用 `//go:wasmexport`。在示例目录内构建时，使用 `GOOS=wasip1 GOARCH=wasm mise exec -- go build -buildmode=c-shared -o plugin.wasm .`。打包命令为 `python3 -m zipfile -c plugin.zip manifest.json plugin.wasm`。
 
+识别文件标签的插件可以声明 `"file_ids":[{"key":"plID","formats":["m4a"],"scope":"album"}]`。每个插件最多声明 8 条，每条给出原始键名（最多 64 字节）、至少一种格式和专辑范围。声明此字段的非空列表时，必须同时提供 `file_id_lookup` 和 `album_tracks`。最低 ROOMusic 版本为**含文件编号支持的版本**，旧宿主会在预检时拒收。[声明结构与支持的扩展名](plugins/file-id-lookup.schema.json#/$defs/file_ids)
+
 ## ABI 1
 
 清单的 `abi` 必须为 `1`。每个导出函数的签名为 `() -> i32`，通过 Extism PDK 读写 UTF-8 JSON。0 表示成功，1 表示没有匹配，2 表示稍后再试。其他退出码、`SetError` 或结构无效的成功输出都会返回 `invalid_source_response`。调用超时单独报告。成功输出最多 256 KiB。
@@ -39,6 +41,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `artist_bio` | `mbid,name,lang`，宿主依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
 | `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
 | `album_search` | `title`，可选 `artist,track_count,limit` | `total,items`，可选 `total_known,complete` |
+| `file_id_lookup` | `key,value`，均为字符串 | 同专辑候选，`items` 可为空 |
 | `album_tracks` | `album_id`，可选 `cursor,limit` | `album_id,total_discs,total_tracks,complete,source_url,media`，可选 `next_cursor,artwork` |
 
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
@@ -56,6 +59,10 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | 新插件、新宿主 | 从同一插件取得的编号可传回该插件。`album_id` 定位具体专辑版次，`track_id` 定位曲目，`lyrics_id` 取自 `lyric_refs[].external_id`。 |
 
 回显填写实际命中的条目资料。回显的歌词时长以秒为单位，可以带小数。插件需能处理省略编号的查询。请求带编号时，宽松解析输入的旧插件会忽略新增键。
+
+### 按文件编号查询专辑
+
+宿主传入例如 `{"key":"plID","value":"910001"}`。整数标签已经转为十进制文本，文本已去首尾空白，原值至多 256 字节。插件负责解释编号及选择商店。成功时返回与 `album_search` 相同的专辑候选，最多 50 条；查无结果可返回 `{"total":0,"items":[]}`。某条格式有误只丢该条。宿主用候选的 `external_id` 调用 `album_tracks` 核对整张曲表。[输入与输出结构](plugins/file-id-lookup.schema.json)
 
 ### 按名称查询曲目
 

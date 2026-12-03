@@ -1,7 +1,7 @@
 {
   "id": "itunes-demo",
   "name": "iTunes 示例音乐源",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "ROOMusic",
   "abi": 1,
   "upstreams": [
@@ -12,5 +12,6 @@
     {"id": "artwork4", "base_url": "https://is4-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0},
     {"id": "artwork5", "base_url": "https://is5-ssl.mzstatic.com/image/thumb/", "min_interval_ms": 0}
   ],
-  "keys": []
+  "keys": [],
+  "file_ids": [{"key":"plID","formats":["m4a"],"scope":"album"}]
 }

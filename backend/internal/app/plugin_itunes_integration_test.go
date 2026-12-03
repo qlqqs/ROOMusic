@@ -47,7 +47,7 @@ func TestPostgreSQLPluginItunes(t *testing.T) {
 
 	h := newPluginTestHost(t, server.URL)
 	manifest, wasm := examplePluginFiles(t, "itunes")
-	h.install(t, manifest, wasm, sources.CoverArt, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks)
+	h.install(t, manifest, wasm, sources.CoverArt, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks, sources.FileIDLookup)
 	h.enable(t, sourceID, true)
 	ctx := curation.WithManualSourceActor(t.Context(), h.admin.id)
 	albums, ok := h.gate.AlbumFinder(sourceID)

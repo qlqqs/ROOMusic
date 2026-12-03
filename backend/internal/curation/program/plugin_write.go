@@ -72,7 +72,7 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			var generation int
 			err = tx.QueryRowContext(ctx, `SELECT generation FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release' AND input_digest=$2 AND status NOT IN ('done','matched')
- AND NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND status='matched') FOR UPDATE`, e.ID, a.state.InputDigest).Scan(&generation)
+ AND (NOT $3 OR `+pluginNameGateSQL+`) AND ($4 OR `+noPluginMatchSQL+`) FOR UPDATE`, e.ID, a.state.InputDigest, a.names, a.pluginMatched).Scan(&generation)
 			if errors.Is(err, sql.ErrNoRows) || err == nil && generation != a.state.Generation {
 				return errReleaseChanged
 			}
@@ -86,7 +86,7 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			if entry, ok := fresh[e.ID]; !ok || pluginLocalDigest(entry) != pluginLocalDigest(e) {
 				return errReleaseChanged
 			}
-			search := pluginSearchSnapshot{Name: a.source.Name, Identity: pluginLocalDigest(e), Version: a.source.PluginHash, Rule: PluginMatchRuleVersion, Status: status, Conflicts: m.Conflicts, Proof: p}
+			search := pluginSearchSnapshot{Name: a.source.Name, Identity: a.snapshotIdentity(e), Version: a.source.PluginHash, Rule: PluginMatchRuleVersion, Status: status, Conflicts: m.Conflicts, Proof: p}
 			search.Proof.Albums = nil
 			for _, album := range p.Albums {
 				search.AlbumIDs = append(search.AlbumIDs, album.ID)
