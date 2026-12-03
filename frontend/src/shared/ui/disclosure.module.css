@@ -18,9 +18,11 @@
   display: none;
 }
 
+/* 展开箭头：全站一种写法，次要色，展开时转 90°。 */
 .chevron {
   flex: none;
-  color: var(--text-accent);
+  color: var(--text-secondary);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .disclosure[open] .chevron {

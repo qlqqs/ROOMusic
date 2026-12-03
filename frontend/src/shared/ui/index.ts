@@ -1,6 +1,6 @@
 // shared/ui 的公开入口：无策略的表现组件，不发请求、不判断角色。
 export { Avatar } from "./avatar";
-export { Button } from "./button";
+export { Button, buttonClassName, type ButtonSize, type ButtonVariant } from "./button";
 export { ConfirmDialog } from "./confirm-dialog";
 export { DataTable, type Column } from "./data-table";
 export { Disclosure, revealDisclosure } from "./disclosure";
@@ -13,7 +13,7 @@ export { FlowStep, FlowSteps, type FlowStepLinkProps } from "./flow-steps";
 export { LinkSegments, type LinkSegment, type LinkSegmentProps } from "./link-segments";
 export { QueueMark, QueueRowContent, queueRowClassName } from "./queue-row";
 export { FilterField, type FilterCommitMode } from "./filter-field";
-export { ModalDialog } from "./modal-dialog";
+export { DialogBody, DialogFooter, DialogHeader, ModalDialog, type DialogSize } from "./modal-dialog";
 export { Notice } from "./notice";
 export { Skeleton } from "./skeleton";
 export { StatusTag } from "./status-tag";
@@ -30,7 +30,6 @@ export { Segmented, type SegmentedOption } from "./segmented";
 export { SecretField } from "./secret-field";
 export { SettingRow, SettingsGroup, type SettingRowIds } from "./settings-group";
 export { SortMenu, type SortOption } from "./sort-menu";
-export { StatList, type Stat } from "./stat-list";
 export { PendingStatusRow, StatusRow, StatusTable } from "./status-table";
 export { ProcessAction, ProcessRow, ProcessTable, type ProcessOption } from "./process-table";
 export { useShelf } from "./shelf";
@@ -38,3 +37,11 @@ export { Switch } from "./switch";
 
 export { MenuButton, useMenu, type MenuAction, type MenuChoice } from "./menu-button";
 export { useRowContextMenu } from "./context-menu";
+export { OptionCard } from "./option-card";
+export { PlayButton, type PlayButtonSize } from "./play-button";
+export { AnchoredPopover } from "./anchored-popover";
+export { BackLink, type BackLinkProps } from "./back-link";
+export { CountBadge } from "./count-badge";
+export { FactList, type Fact } from "./fact-list";
+export { Meter, type MeterPart } from "./meter";
+export { Spinner } from "./spinner";

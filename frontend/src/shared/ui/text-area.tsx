@@ -1,6 +1,6 @@
-import { CircleAlert } from "lucide-react";
 import type { ComponentPropsWithRef } from "react";
 import { useId } from "react";
+import { FieldError } from "./field-error";
 import styles from "./text-field.module.css";
 
 type TextAreaProps = Omit<ComponentPropsWithRef<"textarea">, "className" | "style" | "id" | "aria-describedby" | "aria-invalid"> & {
@@ -36,12 +36,7 @@ export function TextArea({ label, description, error, rows = 4, ...inputProps }:
           {description}
         </p>
       )}
-      {error ? (
-        <p id={errorId} className={styles.error}>
-          <CircleAlert size={14} aria-hidden="true" />
-          <span>{error}</span>
-        </p>
-      ) : null}
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
     </div>
   );
 }

@@ -11,6 +11,8 @@ type PageProps = {
   titleAside?: ReactNode;
   /** 标题下的一行说明；可以含链接（例如专辑页的艺人名）。 */
   description?: ReactNode;
+  /** 标题上方的“‹ 上级”（BackLink），详情页用。 */
+  back?: ReactNode;
   /** 页头右侧的主要操作。 */
   actions?: ReactNode;
   /** 自定义页头（如歌单的封面头部），替换默认的标题、说明与操作；由它渲染唯一的 h1，文字与 title 相同。 */
@@ -19,13 +21,14 @@ type PageProps = {
 };
 
 /** 已登录页面的统一结构：一个 h1、可选说明与操作，然后是各区块。 */
-export function Page({ title, compactTitle = false, titleAside, description, actions, header, children }: PageProps) {
+export function Page({ title, compactTitle = false, titleAside, back, description, actions, header, children }: PageProps) {
   usePageTitle(title);
   return (
     <div className={styles.page}>
       {header ?? (
         <header className={styles.header}>
           <div className={styles.heading} data-compact={compactTitle ? "" : undefined}>
+            {back}
             {titleAside === undefined ? <h1>{title}</h1> : <div className={styles.titleRow}><h1>{title}</h1>{titleAside}</div>}
             {description === undefined ? null : <p className={styles.description}>{description}</p>}
           </div>

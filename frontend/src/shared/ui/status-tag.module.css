@@ -4,9 +4,9 @@
   align-items: center;
   gap: 4px;
   padding: 1px 8px;
-  border-radius: calc(var(--radius-md) * 0.75);
+  border-radius: var(--radius-tag);
   font-size: var(--fs-12);
-  line-height: 1.5;
+  line-height: var(--lh-ui);
   white-space: nowrap;
 }
 
@@ -33,4 +33,11 @@
 .tag[data-tone="success"] {
   background: color-mix(in srgb, var(--color-success) 12%, transparent);
   color: var(--color-success);
+}
+
+.tag[data-tone="count"] {
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  color: var(--tag-neutral-text, var(--color-neutral-800));
+  font-variant-numeric: tabular-nums;
 }

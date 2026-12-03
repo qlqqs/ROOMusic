@@ -1,0 +1,32 @@
+/* 勾选框加一行文字（可带一行说明）：整行可点，框与第一行文字对齐。 */
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 2px var(--space-2);
+  min-height: 28px;
+  padding-block: var(--space-1);
+  color: var(--text-primary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+  cursor: pointer;
+}
+
+.row input {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--color-accent-700);
+  cursor: inherit;
+}
+
+.row:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.description {
+  grid-column: 2;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}

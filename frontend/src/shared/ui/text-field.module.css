@@ -15,70 +15,15 @@
 }
 
 .input {
-  width: 100%;
-  min-height: var(--control-height);
-  padding: 6px 10px;
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-md);
-  background: transparent;
-  caret-color: var(--color-accent-700);
-  font-size: var(--fs-13);
+  composes: input from "./input.module.css";
 }
 
-.input::placeholder {
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
-.input:hover {
-  border-color: var(--color-neutral-800);
-}
-
-.input:focus-visible {
-  border-color: var(--color-accent-700);
-  outline-offset: 0;
-}
-
-.input[aria-invalid="true"] {
-  border-color: var(--color-neutral-900);
-  box-shadow: inset 0 0 0 1px var(--color-neutral-900);
-}
-
-.input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.description,
-.error {
-  font-size: var(--fs-13);
-  line-height: 1.5;
+.multiline {
+  composes: multiline from "./input.module.css";
 }
 
 .description {
   color: var(--text-secondary);
-}
-
-.error {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  color: var(--text-primary);
-}
-
-.error svg {
-  flex: none;
-  margin-top: 3px;
-}
-
-.error span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 多行输入：高度随行数，可以竖向拉高；行距比单行宽松一点。 */
-.multiline {
-  resize: vertical;
-  line-height: 1.5;
-  font-family: inherit;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
 }

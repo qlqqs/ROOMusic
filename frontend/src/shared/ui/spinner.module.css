@@ -1,0 +1,11 @@
+/* 转圈：图标匀速旋转一圈 1s；减少动态效果时停转（base.css 的全局规则）。颜色随文字。 */
+.spinner {
+  flex: none;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

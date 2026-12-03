@@ -1,0 +1,20 @@
+/* 字段错误：警示图标加一句话，文字用正文色（不只靠颜色）。 */
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.error svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-warning);
+}
+
+.error span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

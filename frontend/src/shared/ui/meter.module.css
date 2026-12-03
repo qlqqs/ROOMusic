@@ -1,0 +1,46 @@
+/*
+ * 计量条（扫描进度、整理进度与结果、取值分布、管家上下文用量、上传进度）：胶囊形的浅色轨道里一段强调色。
+ * 分段时用条纹与浅一档的金色区分，不加新的颜色；强制配色模式下轨道描边、填充用系统高亮色。
+ */
+.track {
+  display: flex;
+  overflow: hidden;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-neutral-200);
+}
+
+.thin {
+  height: 4px;
+}
+
+.fill {
+  flex: none;
+  height: 100%;
+  background: var(--color-accent);
+  transition: width var(--duration-base) var(--ease-out);
+}
+
+.fill[data-pattern="light"] {
+  background: var(--color-accent-300);
+}
+
+.fill[data-pattern="stripe"] {
+  background: repeating-linear-gradient(-45deg, var(--color-accent) 0 3px, var(--color-accent-300) 3px 6px);
+}
+
+.fill[data-pattern="muted"] {
+  background: var(--color-neutral-500);
+}
+
+@media (forced-colors: active) {
+  .track {
+    border: 1px solid CanvasText;
+  }
+
+  .fill {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

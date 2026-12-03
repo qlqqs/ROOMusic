@@ -1,0 +1,50 @@
+/*
+ * 键值列表：plain 是紧凑的两列（名称列按最长的名称定宽），ledger 是带行分隔线的账目式列表（每行 40px 高）。
+ * 名称次要色，值正文色；数字用等宽数字。
+ */
+.plain {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.plain .row {
+  display: contents;
+}
+
+.ledger {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  column-gap: var(--space-4);
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.ledger .row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 40px;
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.ledger .row:last-child {
+  border-bottom: 0;
+}
+
+.label {
+  color: var(--text-secondary);
+}
+
+.value {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
