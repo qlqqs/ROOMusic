@@ -100,12 +100,12 @@ function CandidateTable({
     if (pick.pending === candidate.external_id) {
       return (
         <span className={styles.pending} role="status">
-          正在写入…
+          正在保存…
         </span>
       );
     }
     if (onPick === undefined) return null;
-    return <Button variant="icon" icon={<Check size={16} />} label={`选这一版：${name}`} tooltip="选这一版" disabled={busy} onClick={() => onPick(candidate)} />;
+    return <Button variant="icon" icon={<Check size={16} />} label={`选择此发行：${name}`} tooltip="选择此发行" disabled={busy} onClick={() => onPick(candidate)} />;
   };
 
   const candidateRow = (candidate: MatchCandidateDTO, title: string | null) => {
@@ -150,7 +150,7 @@ function CandidateTable({
               曲数
             </th>
             <th scope="col" className={styles.action}>
-              <VisuallyHidden>选这一版</VisuallyHidden>
+              <VisuallyHidden>选择此发行</VisuallyHidden>
             </th>
           </tr>
         </thead>
@@ -173,7 +173,7 @@ function CandidateTable({
                       <Button
                         variant="icon"
                         icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                        label={`${expanded ? "收起" : "展开"}《${title}》的 ${formatCount(group.candidates.length)} 个版本`}
+                        label={`${expanded ? "收起" : "展开"}《${title}》的 ${formatCount(group.candidates.length)} 个发行`}
                         aria-expanded={expanded}
                         disabled={collapsed}
                         onClick={() =>
@@ -225,11 +225,11 @@ export function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onCo
   const submit = () => {
     const trimmed = reason.trim();
     if (trimmed === "") {
-      setError("写一下为什么对不上。");
+      setError("请填写不匹配的原因。");
       return;
     }
     if ([...trimmed].length > 1000) {
-      setError("理由最多 1000 字。");
+      setError("原因最多 1000 字。");
       return;
     }
     onConfirm(trimmed);
@@ -237,11 +237,11 @@ export function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onCo
   return (
     <section className={styles.panel} aria-labelledby="dismiss-title">
       <h3 id="dismiss-title" className={styles.panelTitle}>
-        <EyeOff size={16} aria-hidden="true" /> 确认不对应
+        <EyeOff size={16} aria-hidden="true" /> 确认不匹配
       </h3>
       <TextArea
-        label="不对应的理由"
-        description="例如“本地是自制合集，外部没有这一版”。之后不再列为待处理，本地文件变了才会重新识别。"
+        label="不匹配的原因"
+        description="例如“本地是自制合集，外部没有对应发行”。确认后不再列为待处理，本地文件发生变化时才会重新识别。"
         value={reason}
         error={error}
         rows={3}
@@ -255,7 +255,7 @@ export function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onCo
           取消
         </Button>
         <Button variant="primary" busy={busy} onClick={submit}>
-          {busy ? "正在保存…" : "确认不对应"}
+          {busy ? "正在保存…" : "确认不匹配"}
         </Button>
       </div>
     </section>
@@ -265,14 +265,14 @@ export function DismissForm({ busy, onConfirm, onCancel }: { busy: boolean; onCo
 /** 重新查询（只走程序）：进行中图标转动；受理后弹出说明已排上，结果由后台写回。 */
 export function useRecheck({ releaseId, checkedAt }: { releaseId: string; checkedAt: string | null }) {
   const recheck = useRecheckRelease(releaseId);
-  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
+  useMutationToast(recheck, { success: { tone: "info", message: "已加入重新查询队列，结果将由后台写入。" } });
   return {
     button: (
       <span className={styles.recheck} data-spinning={recheck.isPending ? "" : undefined}>
         <Button
           variant="icon"
           icon={<RotateCcw size={16} />}
-          label={recheck.isSuccess ? "已排上重新查询" : "重新查询"}
+          label={recheck.isSuccess ? "已加入重新查询队列" : "重新查询"}
           tooltip={checkedAt === null ? "重新查询" : `重新查询（上次 ${formatDateTime(checkedAt)}）`}
           busy={recheck.isPending}
           disabled={recheck.isSuccess}
@@ -287,7 +287,7 @@ export function useRecheck({ releaseId, checkedAt }: { releaseId: string; checke
  * 一张有冲突的专辑：左边本地卡片（封面、曲数、年份、介质、目录），右上是“打开这张专辑”和“重新查询”；下面是候选表，
  * 和本地对不上的值（曲数、标题）用金色虚线标出。选一版直接写成对应，不再核对：进行中那一行写“正在写入…”，
  * 写好后其余候选收起、提示里有“在操作记录里查看”与“下一项”。
- * 哪一版都对不上时“确认不对应…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
+ * 哪一版都对不上时“确认不匹配…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
  * item 是列表里的这一项；不在当前页（例如直接打开的地址）时读这张专辑的识别结论。
  */
 export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId: string; item: ConflictItem | undefined; refresh: () => void; onNext: (() => void) | undefined }) {
@@ -316,20 +316,20 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
   const next = onNext === undefined ? null : <ToastButton onClick={onNext}>下一项</ToastButton>;
   const operationsLink = (
     <Link to="/settings/operations" search={{ release: releaseId }}>
-      在操作记录里查看
+      在操作记录中查看
     </Link>
   );
-  const staleMessages = { item_stale: "候选已经变了，页面刷新后请再看一下。" };
+  const staleMessages = { item_stale: "候选已更改，页面已刷新，请重新确认。" };
   useMutationToast(select, {
     key: TOAST_KEY,
-    success: () => ({ tone: "success", message: "已选这一版，封面、歌词与信息会在后台补上。", action: <>{operationsLink}{next}</> }),
+    success: () => ({ tone: "success", message: "已选择此发行，封面、歌词和信息将在后台补全。", action: <>{operationsLink}{next}</> }),
     failure: { messages: staleMessages },
   });
   useMutationToast(dismiss, {
     key: TOAST_KEY,
     success: (data) => ({
       tone: "success",
-      message: "已确认不对应，不再列为待处理；本地文件变了才会重新识别。",
+      message: "已确认不匹配，不再列为待处理；本地文件发生变化时才会重新识别。",
       action: (
         <>
           <ToastButton onClick={() => undo.mutate(data.operation_id)}>撤销</ToastButton>
@@ -337,17 +337,17 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
         </>
       ),
     }),
-    failure: { messages: { item_stale: "候选或本地文件已经变了，页面刷新后请再看一下。" } },
+    failure: { messages: { item_stale: "候选或本地文件已更改，页面已刷新，请重新确认。" } },
   });
   useMutationToast(undo, {
     key: TOAST_KEY,
-    success: "已撤销，这张专辑回到待处理。",
-    failure: { messages: { revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" } },
+    success: "已撤销，此专辑已恢复为待处理。",
+    failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } },
   });
 
   if (conflict === undefined) {
-    if (results.isPending) return <Skeleton label="正在加载这张专辑的候选" lines={6} />;
-    return <p className={styles.muted}>这张专辑已经没有冲突了，可能刚重新查询过或已经选定。</p>;
+    if (results.isPending) return <Skeleton label="正在加载此专辑的候选…" lines={6} />;
+    return <p className={styles.muted}>此专辑已没有冲突，可能已重新查询或已选定。</p>;
   }
   const snapshotId = conflict.snapshot_id;
   // 列表项只在“已忽略”里带 dismissal；从专辑打开、或管家刚确认过不对应时，以这张专辑的匹配结果为准。
@@ -394,7 +394,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
         </div>
         <div className={styles.headActions}>
           {groupId === undefined ? null : (
-            <IconLink label="打开这张专辑" icon={<ExternalLink size={16} />} renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId }} search={{ release: releaseId }} {...props} />} />
+            <IconLink label="打开此专辑" icon={<ExternalLink size={16} />} renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId }} search={{ release: releaseId }} {...props} />} />
           )}
           {recheck.button}
         </div>
@@ -402,7 +402,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
       {dismissal !== null && !undo.isSuccess && !dismiss.isSuccess ? (
         <Notice
           tone="info"
-          title="已确认不对应"
+          title="已确认不匹配"
           action={
             <Button icon={<Undo2 size={16} />} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)}>
               撤销
@@ -420,12 +420,12 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
             </StatusTag>
           )}
           <span className={styles.muted}>
-            {sourceName(conflict.source)} 给了 {formatCount(conflict.candidates.length)} 个候选；金色虚线是和本地对不上的值。
+            {sourceName(conflict.source)} 给了 {formatCount(conflict.candidates.length)} 个候选；金色虚线标出与本地不一致的值。
           </span>
         </p>
       ) : null}
       {snapshotId === null ? (
-        <p className={styles.muted}>候选已经过期，重新查询之后再选。</p>
+        <p className={styles.muted}>候选已过期，请重新查询后再选择。</p>
       ) : (
         <CandidateTable
           groups={groups}
@@ -443,9 +443,9 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
       ) : null}
       {!locked && dismissal === null && snapshotId !== null ? (
         <p className={styles.dismissRow}>
-          <span className={styles.muted}>哪一版都对不上时：</span>
+          <span className={styles.muted}>所有发行都不匹配时：</span>
           <Button icon={<EyeOff size={16} />} onClick={() => setPanel("dismiss")}>
-            确认不对应…
+            确认不匹配…
           </Button>
         </p>
       ) : null}

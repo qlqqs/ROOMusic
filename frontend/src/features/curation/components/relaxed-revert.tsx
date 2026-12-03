@@ -25,21 +25,21 @@ export function RelaxedRevertDialog({
   const interrupted = state.phase === "interrupted";
   const open = target !== null && (state.phase === "idle" || running || interrupted);
   const total = counts === undefined || target === null ? null : target === "all" ? counts.all : counts.version_uncertain;
-  const what = target === "version_uncertain" ? "版本存疑的放宽规则匹配" : "全部放宽规则匹配";
+  const what = target === "version_uncertain" ? "发行存疑的放宽规则匹配" : "全部放宽规则匹配";
   return (
     <ConfirmDialog
       open={open}
       title={`撤销${what}？`}
       confirmLabel={interrupted ? "继续撤销" : "撤销"}
       pending={running}
-      error={interrupted ? <FailureNotice error={state.error} context="write" title={`已撤销 ${formatCount(state.releases)} 张，还没有做完`} /> : undefined}
+      error={interrupted ? <FailureNotice error={state.error} context="write" title={`已撤销 ${formatCount(state.releases)} 张，尚未完成`} /> : undefined}
       onConfirm={interrupted ? onResume : onConfirm}
       onCancel={onCancel}
     >
       <p>
-        撤掉{total === null ? "这些" : ` ${formatCount(total)} 张`}专辑的外部对应，以及随对应自动补上的资料（之后被别的修改接管的保留）。
+        撤销{total === null ? "这些" : ` ${formatCount(total)} 张`}专辑的外部匹配，以及随匹配自动补全的信息（之后由其他修改接管的保留）。
       </p>
-      <p className={styles.groupNote}>撤销之后，这些对应不会再自动提出；需要时可以在“曲库 › 记录 › 不再提出”里清除。</p>
+      <p className={styles.groupNote}>撤销后，这些匹配不会再自动提出；需要时可以在“曲库 › 记录 › 已忽略”中取消忽略。</p>
       {running ? (
         <p role="status" aria-live="polite">
           已撤销 {formatCount(state.releases)} 张…
@@ -59,7 +59,7 @@ export function RelaxedRevertResult({ state }: { state: RelaxedRevertState }) {
       ...(reasons.length === 0 ? {} : { duration: null }),
       message: (
         <>
-          {`${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.releases)} 张`}
+          {`${state.atLeast ? "至少" : ""}撤销 ${formatCount(state.releases)} 张`}
           {state.skipped.length === 0 ? "。" : `，跳过 ${formatCount(state.skipped.length)} 项：`}
           {reasons.length === 0 ? null : (
             <ul className={styles.resultList}>

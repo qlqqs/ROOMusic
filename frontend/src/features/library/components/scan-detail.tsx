@@ -93,7 +93,7 @@ function ScanDetailContent({ scanId }: { scanId: string }) {
   const finished = scan.data !== undefined && isScanFinished(scan.data);
   return (
     <Page title="扫描详情" actions={backToLibrary}>
-      <QueryContent query={scan} loading={<Skeleton label="正在加载扫描" lines={3} />}>
+      <QueryContent query={scan} loading={<Skeleton label="正在加载扫描…" lines={3} />}>
         {(data) => <ScanStatusPanel scan={data} onShowDiagnostics={() => diagnosticsHeading.current?.focus()} />}
       </QueryContent>
       {scan.data === undefined ? null : <ScanReport scan={scan.data} />}

@@ -9,7 +9,7 @@ import { useReleaseDataRefresh } from "./use-release-refresh";
 export function MatchesPage({ search }: { search: MatchesSearch }) {
   const refresh = useReleaseDataRefresh();
   return (
-    <Page title="外部匹配" description="自动整理对外部资料的结果；需要你定的放在第一页。">
+    <Page title="外部匹配" description="自动整理与外部信息的匹配结果；需要你决定的项目在第一页。">
       <MatchesView search={search} refresh={refresh} />
     </Page>
   );

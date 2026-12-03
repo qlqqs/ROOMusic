@@ -12,14 +12,14 @@ import styles from "./redo.module.css";
 const stageName: Record<RedoStage, string> = { scan: "程序扫描", corrections: "模型修正", query: "外部查询", judgement: "模型判断" };
 const stageIcon: Record<RedoStage, LucideIcon> = { scan: ScanLine, corrections: PenLine, query: Globe, judgement: Scale };
 const stageUnit: Record<RedoStage, string> = { scan: "", corrections: "个目录", query: "张", judgement: "项" };
-const modeName: Record<RedoRunMode, string> = { keep_settled: "已定的不动", redo_settled: "已定的也重来" };
+const modeName: Record<RedoRunMode, string> = { keep_settled: "保留已确定的结果", redo_settled: "已确定的结果也重做" };
 
 /** 现状：进行中写第几步、哪一步、还剩多少；结束了写时间与结果，没做完写原因。 */
 function runStatus(run: RedoRunDTO): ReactNode {
   if (run.state === "running") {
     const current = run.stages.find((stage) => stage.state === "running");
     if (current === undefined) return "正在准备";
-    const left = current.remaining === null || current.name === "scan" ? "" : `（剩 ${formatCount(current.remaining)} ${stageUnit[current.name]}）`;
+    const left = current.remaining === null || current.name === "scan" ? "" : `（剩余 ${formatCount(current.remaining)} ${stageUnit[current.name]}）`;
     // 进行中的 reason 是这一步在等什么（每日额度、模型暂停等）。
     return `第 ${formatCount(run.stage_index + 1)} 步 ${stageName[current.name]}${left}${run.reason === null ? "" : ` · ${run.reason}`}`;
   }
@@ -27,7 +27,7 @@ function runStatus(run: RedoRunDTO): ReactNode {
   if (run.state === "succeeded") return `${when}完成`;
   if (run.state === "canceled") return `${when}已停止`;
   // 原因写在行下方的提示里。
-  return `${when}没做完`;
+  return `${when}未完成`;
 }
 
 /** 确认框里一步的范围：模型不能用或外部查询停用时写“跳过”与原因。 */
@@ -35,11 +35,11 @@ function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO): 
   if (stage === "scan") return { scope: "重新读取每个文件", skipped: false };
   if (stage === "query") {
     if (!data.query.available) return { scope: `跳过：${data.query.reason ?? "外部查询停用"}`, skipped: true };
-    return mode === "keep_settled" ? { scope: `没定的 ${formatCount(data.query.unsettled)} 张`, skipped: false } : { scope: `${formatCount(data.query.all)} 张，包括已确定的`, skipped: false };
+    return mode === "keep_settled" ? { scope: `未确定的 ${formatCount(data.query.unsettled)} 张`, skipped: false } : { scope: `${formatCount(data.query.all)} 张，包括已确定的专辑`, skipped: false };
   }
   if (!data.model.available) return { scope: `跳过：${data.model.reason ?? "整理模型不可用"}`, skipped: true };
   if (stage === "corrections") return { scope: `${formatCount(data.corrections.scopes)} 个目录`, skipped: false };
-  return mode === "keep_settled" ? { scope: `没定论的 ${formatCount(data.judgement.unsettled)} 项`, skipped: false } : { scope: `${formatCount(data.judgement.all)} 项，结论变了才替换`, skipped: false };
+  return mode === "keep_settled" ? { scope: `无结论的 ${formatCount(data.judgement.unsettled)} 项`, skipped: false } : { scope: `${formatCount(data.judgement.all)} 项，结论变化时才替换`, skipped: false };
 }
 
 function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () => void }) {
@@ -77,8 +77,8 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
               );
             })}
           </ol>
-          <p className={styles.quiet}>上一步做完才开始下一步；扫描失败或停止时，后面的不做。</p>
-          {shown === "redo_settled" ? <Caution>已经确定的匹配会重查，可能换成别的版本；模型判过的结论变了会撤销原来的结果，之后人工改过的也会被覆盖。</Caution> : null}
+          <p className={styles.quiet}>上一步完成后才开始下一步；扫描失败或停止时，后续步骤不再执行。</p>
+          {shown === "redo_settled" ? <Caution>已确定的匹配会重新查询，可能更换为其他发行；模型判断过的结论变化时会撤销原结果，之后人工修改的内容也会被覆盖。</Caution> : null}
         </>
       )}
     </ConfirmDialog>
@@ -122,8 +122,8 @@ export function RedoRunRow() {
           <ProcessAction
             label="全库重扫的做法"
             options={[
-              { value: "keep_settled", label: modeName.keep_settled, tooltip: "从头依次重跑整条整理链；已经确定的匹配和结论不动" },
-              { value: "redo_settled", label: modeName.redo_settled, tooltip: "从头依次重跑整条整理链；已经确定的匹配和模型的结论也重来" },
+              { value: "keep_settled", label: modeName.keep_settled, tooltip: "从头依次重新运行整个整理流程；已确定的匹配和结论保持不变" },
+              { value: "redo_settled", label: modeName.redo_settled, tooltip: "从头依次重新运行整个整理流程；已确定的匹配和模型结论也重做" },
             ]}
             onStart={(value) => setMode(value === "redo_settled" ? "redo_settled" : "keep_settled")}
           />

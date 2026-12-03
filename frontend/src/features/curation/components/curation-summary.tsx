@@ -25,7 +25,7 @@ export function CurationSummary() {
     </Link>
   );
   if (settings.data === undefined) return <PendingStatusRow icon={icon} label="自动整理" query={settings} />;
-  if (!settings.data.enabled) return <StatusRow icon={icon} label="自动整理" value="未打开" renderLink={link} />;
+  if (!settings.data.enabled) return <StatusRow icon={icon} label="自动整理" value="未启用" renderLink={link} />;
   if (progress.data === undefined) return <PendingStatusRow icon={icon} label="自动整理" query={progress} />;
   const data = progress.data;
   return (
@@ -56,7 +56,7 @@ function AdminFirstScanHint({ userId }: { userId: string }) {
   return (
     <Notice
       tone="info"
-      title="曲库扫描好了"
+      title="曲库扫描完成"
       action={
         <span className={styles.footerRow}>
           <Link to="/settings/library" search={{ tab: "curation" }}>前往设置</Link>
@@ -71,7 +71,7 @@ function AdminFirstScanHint({ userId }: { userId: string }) {
         </span>
       }
     >
-      打开自动整理，可以自动补全封面、歌词与空着的信息；每一项都能撤销。
+      启用自动整理后，可以自动补全封面、歌词和缺失的信息；每一项都可以撤销。
     </Notice>
   );
 }

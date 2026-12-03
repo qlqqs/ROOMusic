@@ -56,7 +56,7 @@ export function RootOperationsSection() {
   const limited = (operations.data?.length ?? 0) >= OPERATION_LIMIT;
   return (
     <SettingsGroup title="目录操作记录" footer={limited ? <p className={styles.note}>只显示最近 {OPERATION_LIMIT} 条记录。</p> : null}>
-      <QueryContent query={operations} loading={<Skeleton label="正在加载目录操作记录" lines={3} />}>
+      <QueryContent query={operations} loading={<Skeleton label="正在加载目录操作记录…" lines={3} />}>
         {(items) =>
           items.length === 0 ? <p>还没有目录操作记录。</p> : <DataTable caption="目录操作记录" columns={columns} rows={items} rowKey={(item) => item.id} />
         }

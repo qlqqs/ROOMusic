@@ -13,7 +13,7 @@ import { ScopeRevertDialog, ScopeRevertResult, type ScopeRevertTarget } from "./
 import styles from "./curation-sections.module.css";
 
 /**
- * “批次”卡片：后台的一段连续工作是一批，最新的在前；每行写开始时间、改动数与已撤销数，行尾菜单查看这一批的改动（操作记录按批次筛选）或撤销这一批。
+ * “批次”卡片：后台的一段连续工作是一批，最新的在前；每行写开始时间、改动数与已撤销数，行尾菜单查看此批次的修改（操作记录按批次筛选）或撤销此批次。
  * 页码来自 URL（batch_page）：越界时用替换历史的方式回到末页。模型层上线之前所有批次都是程序层的，所以不显示“层”这一列。
  */
 export function CurationBatchesSection({ page, refresh }: { page: number; refresh: () => void }) {
@@ -39,7 +39,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
   const columns: Column<CurationBatchDTO>[] = [
     { id: "opened", header: "开始时间", rowHeader: true, cell: (batch) => formatDateTime(batch.opened_at) },
     { id: "state", header: "状态", cell: (batch) => (batch.closed_at === null ? "进行中" : batch.reverted >= batch.operations && batch.operations > 0 ? "已全部撤销" : "已结束") },
-    { id: "operations", header: "改动", numeric: true, cell: (batch) => formatCount(batch.operations) },
+    { id: "operations", header: "修改", numeric: true, cell: (batch) => formatCount(batch.operations) },
     { id: "reverted", header: "已撤销", numeric: true, cell: (batch) => formatCount(batch.reverted) },
     {
       id: "actions",
@@ -51,10 +51,10 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
           iconOnly
           icon={<MoreHorizontal size={18} />}
           actions={[
-            { id: "view", label: "查看这一批的改动", onSelect: () => void navigate({ to: "/settings/operations", search: { batch: batch.id } }) },
+            { id: "view", label: "查看此批次的修改", onSelect: () => void navigate({ to: "/settings/operations", search: { batch: batch.id } }) },
             {
               id: "revert",
-              label: "撤销这一批",
+              label: "撤销此批次",
               danger: true,
               disabled: batch.operations === 0 || batch.reverted >= batch.operations,
               onSelect: () => askRevert(batch),
@@ -91,10 +91,10 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
         </>
       }
     >
-      <QueryContent query={batches} loading={<Skeleton label="正在加载批次" lines={3} />}>
+      <QueryContent query={batches} loading={<Skeleton label="正在加载批次…" lines={3} />}>
         {(page) =>
           outOfRange ? (
-            <Skeleton label="正在加载批次" lines={3} />
+            <Skeleton label="正在加载批次…" lines={3} />
           ) : page.pagination.total === 0 ? (
             <p>还没有自动整理的记录。</p>
           ) : (

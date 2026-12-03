@@ -34,15 +34,15 @@ export function ScopeRevertDialog({
   return (
     <ConfirmDialog
       open={open}
-      title={target !== null && "name" in target ? `撤销来自 ${target.name} 的全部自动修改？` : "撤销这一批？"}
+      title={target !== null && "name" in target ? `撤销来自 ${target.name} 的全部自动修改？` : "撤销此批次？"}
       confirmLabel={interrupted ? "继续撤销" : "撤销"}
       pending={running}
-      error={interrupted ? <FailureNotice error={state.error} context="write" title={`已撤销 ${formatCount(state.reverted)} 条，还没有做完`} /> : undefined}
+      error={interrupted ? <FailureNotice error={state.error} context="write" title={`已撤销 ${formatCount(state.reverted)} 条，尚未完成`} /> : undefined}
       onConfirm={interrupted ? onResume : onConfirm}
       onCancel={onCancel}
     >
       {target === null ? null : <ScopeDescription target={target} />}
-      <p className={styles.groupNote}>撤销之后，同一个值不会再自动写入；需要时可以在“不再提出”里清除。</p>
+      <p className={styles.groupNote}>撤销后，相同的值不会再自动写入；需要时可以在“已忽略”中取消忽略。</p>
       {running ? (
         <p role="status" aria-live="polite">
           已撤销 {formatCount(state.reverted)} 条…
@@ -57,9 +57,9 @@ function ScopeDescription({ target }: { target: ScopeRevertTarget }) {
     return (
       <>
         <p>
-          撤销 {formatDateTime(target.openedAt)} 开始的这一批里还能撤销的 {formatCount(target.remaining)} 条自动修改，按时间从后往前逐条撤销。
+          撤销 {formatDateTime(target.openedAt)} 开始的批次中可撤销的 {formatCount(target.remaining)} 条自动修改，将按时间从后往前逐条撤销。
         </p>
-        {target.ongoing ? <p className={styles.groupNote}>这一批还在进行中：撤销开始之后新写入的不包括在内。</p> : null}
+        {target.ongoing ? <p className={styles.groupNote}>此批次仍在进行中：撤销开始后新写入的内容不包括在内。</p> : null}
       </>
     );
   }
@@ -67,9 +67,9 @@ function ScopeDescription({ target }: { target: ScopeRevertTarget }) {
     return (
       <>
         <p>
-          撤销来自 {target.name} 的{target.total === null ? "全部" : ` ${formatCount(target.total)} 条`}自动修改（已经撤销过的跳过），按时间从后往前逐条撤销。
+          撤销来自 {target.name} 的{target.total === null ? "全部" : ` ${formatCount(target.total)} 条`}自动修改（跳过已撤销的），将按时间从后往前逐条撤销。
         </p>
-        {target.sourceEnabled ? <p className={styles.groupNote}>这个源还开着，后台还会继续用它写入新内容；可以先关闭这个源。</p> : null}
+        {target.sourceEnabled ? <p className={styles.groupNote}>此来源仍处于启用状态，后台会继续使用它写入新内容。可以先停用此来源。</p> : null}
       </>
     );
   }
@@ -82,8 +82,8 @@ export function ScopeRevertResult({ state }: { state: ScopeRevertState }) {
     if (state.phase !== "done") return null;
     const reasons = skippedSummary(state.skipped);
     const head = state.batch === null
-      ? `${state.atLeast ? "至少" : ""}撤销了 ${formatCount(state.reverted)} 条`
-      : `这一批共 ${formatCount(state.batch.operations)} 条，已撤销 ${formatCount(state.batch.reverted)} 条`;
+      ? `${state.atLeast ? "至少" : ""}撤销 ${formatCount(state.reverted)} 条`
+      : `此批次共 ${formatCount(state.batch.operations)} 条，已撤销 ${formatCount(state.batch.reverted)} 条`;
     return {
       tone: reasons.length === 0 ? "success" : "info",
       ...(reasons.length === 0 ? {} : { duration: null }),

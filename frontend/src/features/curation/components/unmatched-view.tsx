@@ -57,7 +57,7 @@ function trackLayout(item: UnmatchedItem): string {
 function queryTrace(item: UnmatchedItem): string {
   const method = item.method === null || item.method === "" ? null : (matchMethodText[item.method] ?? item.method);
   const fingerprint = item.fingerprint === null || item.fingerprint === "" ? null : (fingerprintStepText[item.fingerprint] ?? item.fingerprint);
-  return [method === null ? "没有记录查询方式" : `按${method}查过`, fingerprint].filter((part) => part !== null).join("，");
+  return [method === null ? "未记录查询方式" : `已按${method}查询`, fingerprint].filter((part) => part !== null).join("，");
 }
 
 /** 待处理与已确认不对应的切换：只在有已忽略的（或正看着已忽略的）时出现。 */
@@ -90,7 +90,7 @@ function StateFilter({ state, summary }: { state: ConflictState; summary: Unmatc
 function UnmatchedRow({ item, done, selected }: { item: UnmatchedItem; done: boolean; selected: boolean }) {
   const title = item.title === "" ? "（无标题）" : item.title;
   const dismissed = item.dismissal !== null;
-  const state = done ? "已处理" : dismissed ? "已确认不对应" : `${trackLayout(item)}，${queryTrace(item)}`;
+  const state = done ? "已处理" : dismissed ? "已确认不匹配" : `${trackLayout(item)}，${queryTrace(item)}`;
   return (
     <li>
       <Link
@@ -122,9 +122,9 @@ function UnmatchedRow({ item, done, selected }: { item: UnmatchedItem; done: boo
 function parseReleaseId(text: string): { mbid: string } | { error: string } {
   const trimmed = text.trim();
   if (trimmed === "") return { error: "粘贴 MusicBrainz 发行的编号或地址。" };
-  if (/release-group|recording/i.test(trimmed)) return { error: "这里要发行（release）的编号，不是发行组或录音。" };
+  if (/release-group|recording/i.test(trimmed)) return { error: "此处需要发行（release）编号，而不是发行组或录音编号。" };
   const match = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(trimmed);
-  if (match === null || !isUuid(match[0])) return { error: "没有认出发行编号，应是 36 位的编号或发行页地址。" };
+  if (match === null || !isUuid(match[0])) return { error: "无法识别发行编号，应为 36 位编号或发行页地址。" };
   return { mbid: match[0].toLowerCase() };
 }
 
@@ -136,18 +136,18 @@ function NamePreview({ preview, busy, onConfirm, onCancel }: { preview: External
   return (
     <section className={detailStyles.panel} aria-labelledby="name-preview-title">
       <h3 id="name-preview-title" className={detailStyles.panelTitle}>
-        <Link2 size={16} aria-hidden="true" /> 对应到这一版
+        <Link2 size={16} aria-hidden="true" /> 匹配到此发行
       </h3>
       <p>
         《{edition.title === "" ? "（无标题）" : edition.title}》{facts.length === 0 ? null : <span className={detailStyles.muted}> · {facts.join(" · ")}</span>}
       </p>
-      <p className={detailStyles.muted}>{changed === 0 ? "不改动字段。" : `会改动 ${formatCount(changed)} 个字段。`}可以在操作记录里撤销。</p>
+      <p className={detailStyles.muted}>{changed === 0 ? "不更改字段。" : `将更改 ${formatCount(changed)} 个字段。`}可以在操作记录里撤销。</p>
       <div className={detailStyles.panelActions}>
         <Button onClick={onCancel} disabled={busy}>
           取消
         </Button>
         <Button variant="primary" busy={busy} onClick={onConfirm}>
-          {busy ? "正在写入…" : "确认对应"}
+          {busy ? "正在保存…" : "确认匹配"}
         </Button>
       </div>
     </section>
@@ -157,7 +157,7 @@ function NamePreview({ preview, busy, onConfirm, onCancel }: { preview: External
 /**
  * 一张未匹配的专辑：左边本地卡片（封面、曲数与分碟、条码、目录号、目录），右上是“打开这张专辑”和“重新查询”；下面是查询经过，
  * 然后是点名：粘贴 MusicBrainz 发行编号或地址，先预览再确认，直接写到这一版（不核对名字与结构）。
- * 查证后外部确实没有时“确认不对应…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
+ * 查证后外部确实没有时“确认不匹配…”，写下理由后不再列为待处理，本地文件变了才重新识别；成功提示与已忽略的详情里都能撤销。
  */
 function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: string; item: UnmatchedItem | undefined; refresh: () => void; onNext: (() => void) | undefined }) {
   const external = useExternalMatch(releaseId, refresh);
@@ -172,19 +172,19 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
   const next = onNext === undefined ? null : <ToastButton onClick={onNext}>下一项</ToastButton>;
   const operationsLink = (
     <Link to="/settings/operations" search={{ release: releaseId }}>
-      在操作记录里查看
+      在操作记录中查看
     </Link>
   );
   useMutationToast(external.apply, {
     key: TOAST_KEY,
-    success: () => ({ tone: "success", message: "已对应到这一版，封面、歌词与信息会在后台补上。", action: <>{operationsLink}{next}</> }),
-    failure: { messages: { item_stale: "这张专辑的状态已经变了，页面刷新后请再看一下。" } },
+    success: () => ({ tone: "success", message: "已匹配到此发行，封面、歌词和信息将在后台补全。", action: <>{operationsLink}{next}</> }),
+    failure: { messages: { item_stale: "此专辑的状态已更改，页面已刷新，请重新确认。" } },
   });
   useMutationToast(dismiss, {
     key: TOAST_KEY,
     success: (data) => ({
       tone: "success",
-      message: "已确认不对应，不再列为待处理；本地文件变了才会重新识别。",
+      message: "已确认不匹配，不再列为待处理；本地文件发生变化时才会重新识别。",
       action: (
         <>
           <ToastButton onClick={() => undo.mutate(data.operation_id)}>撤销</ToastButton>
@@ -192,15 +192,15 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
         </>
       ),
     }),
-    failure: { messages: { item_stale: "本地文件或识别结论已经变了，页面刷新后请再看一下。" } },
+    failure: { messages: { item_stale: "本地文件或识别结论已更改，页面已刷新，请重新确认。" } },
   });
   useMutationToast(undo, {
     key: TOAST_KEY,
-    success: "已撤销，这张专辑回到待处理。",
-    failure: { messages: { revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" } },
+    success: "已撤销，此专辑已恢复为待处理。",
+    failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } },
   });
 
-  if (item === undefined) return <p className={detailStyles.muted}>这张专辑不在当前列表里，可能刚处理过或已经重新查询。</p>;
+  if (item === undefined) return <p className={detailStyles.muted}>此专辑不在当前列表中，可能已处理或已重新查询。</p>;
 
   const title = item.title === "" ? "（无标题）" : item.title;
   const dismissal = undo.isSuccess ? null : item.dismissal;
@@ -249,14 +249,14 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
           </p>
         </div>
         <div className={detailStyles.headActions}>
-          <IconLink label="打开这张专辑" icon={<ExternalLink size={16} />} renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: releaseId }} {...props} />} />
+          <IconLink label="打开此专辑" icon={<ExternalLink size={16} />} renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId: item.group_id }} search={{ release: releaseId }} {...props} />} />
           {recheck.button}
         </div>
       </header>
       {dismissal !== null && !dismiss.isSuccess ? (
         <Notice
           tone="info"
-          title="已确认不对应"
+          title="已确认不匹配"
           action={
             <Button icon={<Undo2 size={16} />} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)}>
               撤销
@@ -283,7 +283,7 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
             preview();
           }}
         >
-          <p className={detailStyles.muted}>自己查到这张专辑时，粘贴 MusicBrainz 发行编号或发行页地址，直接对应到这一版。</p>
+          <p className={detailStyles.muted}>如果你找到了此专辑，请粘贴 MusicBrainz 发行编号或发行页地址，直接匹配到该发行。</p>
           <div className={detailStyles.nameRow}>
             <TextField
               label="MusicBrainz 发行编号或地址"
@@ -307,7 +307,7 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
         external.preview.isError ? (
           <FailureNotice error={external.preview.error} action={<Button onClick={closePreview}>关闭</Button>} />
         ) : external.preview.data === undefined ? (
-          <Skeleton label="正在预览这一版" lines={3} />
+          <Skeleton label="正在预览此发行…" lines={3} />
         ) : (
           <NamePreview preview={external.preview.data} busy={external.apply.isPending} onCancel={closePreview} onConfirm={() => external.apply.mutate(mbid)} />
         )
@@ -321,9 +321,9 @@ function UnmatchedDetail({ releaseId, item, refresh, onNext }: { releaseId: stri
       ) : null}
       {!locked && mbid === null && item.file_digest !== null ? (
         <p className={detailStyles.dismissRow}>
-          <span className={detailStyles.muted}>查过外部确实没有时：</span>
+          <span className={detailStyles.muted}>确认外部来源中没有此专辑时：</span>
           <Button icon={<EyeOff size={16} />} onClick={() => setPanel("dismiss")}>
-            确认不对应…
+            确认不匹配…
           </Button>
         </p>
       ) : null}
@@ -371,12 +371,12 @@ export function UnmatchedView({ search, refresh }: { search: MatchesSearch; refr
         </div>
       ) : null}
       <StateFilter state={state} summary={summary} />
-      <QueryContent query={unmatched} loading={<Skeleton label="正在加载未匹配的专辑" lines={6} />}>
+      <QueryContent query={unmatched} loading={<Skeleton label="正在加载未匹配的专辑…" lines={6} />}>
         {(data) =>
           outOfRange ? (
-            <Skeleton label="正在加载未匹配的专辑" lines={6} />
+            <Skeleton label="正在加载未匹配的专辑…" lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
-            <p className={styles.empty}>{state === "dismissed" ? "没有确认不对应的专辑。" : "没有未匹配的专辑。"}</p>
+            <p className={styles.empty}>{state === "dismissed" ? "没有已确认不匹配的专辑。" : "没有未匹配的专辑。"}</p>
           ) : (
             <div aria-busy={unmatched.isPlaceholderData} className={styles.listBody}>
               <ul className={styles.list}>
@@ -402,7 +402,7 @@ export function UnmatchedView({ search, refresh }: { search: MatchesSearch; refr
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表里选一张专辑。</p>
+      <p className={styles.placeholder}>从列表中选择一张专辑。</p>
     ) : (
       <UnmatchedDetail key={search.release} releaseId={search.release} item={selectedItem} refresh={refresh} onNext={next === undefined ? undefined : () => select(next)} />
     );

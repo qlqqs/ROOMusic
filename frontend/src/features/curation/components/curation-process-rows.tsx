@@ -25,10 +25,10 @@ export function CurationProcessRows() {
       <ProcessRow
         icon={<Wand size={16} />}
         name="自动整理"
-        status="没有打开"
+        status="未启用"
         action={
           <Link to="/settings/library" search={{ tab: "curation" }}>
-            去打开
+            前往启用
           </Link>
         }
       />
@@ -36,7 +36,7 @@ export function CurationProcessRows() {
   }
   const data = progress.data;
   if (data === undefined) {
-    const status = progress.isError ? "无法读取" : "正在读取…";
+    const status = progress.isError ? "无法加载" : "正在加载…";
     const retry = progress.isError ? <Button variant="outline" onClick={() => void progress.refetch()}>重试</Button> : undefined;
     return (
       <>
@@ -61,7 +61,7 @@ export function CurationProcessRows() {
 function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases"]; block: string | null }) {
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
-  useMutationToast(retry, { key: "query-row", success: (result) => `已排上重新查询 ${formatCount(result.data.count)} 张，结果由后台写回。`, failure: false });
+  useMutationToast(retry, { key: "query-row", success: (result) => `已将 ${formatCount(result.data.count)} 张专辑加入重新查询队列，结果将由后台写入`, failure: false });
   const all = useRequeryAllAction(block, retry.reset);
   const count = releases.recheckable ?? releases.unmatched + releases.conflict;
   const extra = [releases.try_later > 0 ? `等待重试 ${formatCount(releases.try_later)}` : null, releases.query_error > 0 ? `查询出错 ${formatCount(releases.query_error)}` : null].filter((part) => part !== null);
@@ -82,7 +82,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
         <ProcessAction
           label="外部查询的做法"
           options={[
-            { value: "unsettled", label: "重新查询", tooltip: "重新向外部资料库查询没匹配上、有冲突和搁置的专辑；已经确定匹配的不动", disabled: count === 0 },
+            { value: "unsettled", label: "重新查询", tooltip: "重新向外部来源查询未匹配、有冲突和已搁置的专辑；已确定匹配的专辑保持不变", disabled: count === 0 },
             all.option,
           ]}
           onStart={(value) => {
@@ -108,7 +108,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
           retry.mutate("releases", { onSuccess: () => setOpen(false) });
         }}
       >
-        <p>将重新查询 {formatCount(count)} 张专辑：没匹配上、有冲突和搁置的，以及只认到专辑组或版本拿不准的。确定认到版本的不动。</p>
+        <p>将重新查询 {formatCount(count)} 张专辑：未匹配、有冲突和已搁置的专辑，以及只匹配到发行组或发行存疑的专辑。已确定匹配到发行的专辑保持不变。</p>
       </ConfirmDialog>
     </ProcessRow>
   );
@@ -117,7 +117,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
 /** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
 function JudgementRow({ shelved, block }: { shelved: number; block: string | null }) {
   const retry = useRetryCuration();
-  useMutationToast(retry, { key: "judgement-row", success: (result) => `已放回 ${formatCount(result.data.count)} 项，模型稍后重新判断。` });
+  useMutationToast(retry, { key: "judgement-row", success: (result) => `已将 ${formatCount(result.data.count)} 项重新加入队列，模型稍后将重新判断` });
   const all = useRedoJudgementsAction(block, retry.reset);
   return (
     <ProcessRow
@@ -127,9 +127,9 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
       action={
         <ProcessAction
           label="模型判断的做法"
-          options={[{ value: "shelved", label: "重新判断", tooltip: "模型试了几次都没下结论的项（搁置项）放回去，让模型再判断一次", disabled: shelved === 0 }, all.option]}
+          options={[{ value: "shelved", label: "重新判断", tooltip: "将模型多次尝试仍无结论的项（搁置项）重新加入队列，让模型再次判断", disabled: shelved === 0 }, all.option]}
           busy={retry.isPending}
-          busyText="正在放回"
+          busyText="正在重新加入…"
           onStart={(value) => {
             if (value === all.option.value) all.open();
             else {
@@ -148,12 +148,12 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
 /** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
 function CorrectionRow({ correction, block }: { correction: CorrectionProgressDTO; block: string | null }) {
   const retry = useRetryCorrections();
-  useMutationToast(retry, { key: "correction-row", success: "已放回待修正，模型稍后会重新修正这些目录。" });
+  useMutationToast(retry, { key: "correction-row", success: "已重新加入待修正队列，模型稍后将重新修正这些目录。" });
   const all = useRedoCorrectionsAction(block, retry.reset);
   const paused = correction.pause_reason !== null;
   const share = correction.rejection_rate === null ? "" : `（${Math.round(correction.rejection_rate * 100)}%）`;
   const parts = [correction.shelved === 0 ? null : `搁置 ${formatCount(correction.shelved)} 个目录`, correction.redo_waiting === 0 ? null : `待重新修正 ${formatCount(correction.redo_waiting)} 个`].filter((part) => part !== null);
-  const status = paused ? `已暂停：核对时被拒的比例过高${share}` : parts.length === 0 ? null : parts.join(" · ");
+  const status = paused ? `已暂停：核对时被拒绝的比例过高${share}` : parts.length === 0 ? null : parts.join(" · ");
   return (
     <ProcessRow
       icon={<PenLine size={16} />}
@@ -166,13 +166,13 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
             {
               value: "shelved",
               label: paused ? "继续修正" : "重新修正",
-              tooltip: paused ? "模型的修正被核对拒掉太多，已自动暂停；换好整理模型后选这项继续" : "模型三次都没修正成功的目录（搁置）放回去，让模型再修正一次",
+              tooltip: paused ? "模型修正在核对中被拒绝过多，已自动暂停；更换整理模型后选择此项继续" : "将模型三次均未修正成功的目录（已搁置）重新加入队列，让模型再次修正",
               disabled: !paused && correction.shelved === 0,
             },
             all.option,
           ]}
           busy={retry.isPending}
-          busyText="正在放回"
+          busyText="正在重新加入…"
           onStart={(value) => {
             if (value === all.option.value) all.open();
             else {

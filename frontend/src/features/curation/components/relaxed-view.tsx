@@ -13,11 +13,11 @@ import { RelaxedRevertDialog, RelaxedRevertResult } from "./relaxed-revert";
 import styles from "./matches-tables.module.css";
 
 function UncertainMark() {
-  const tip = useTooltip("版本存疑：同组几版都对得上，只认到组");
+  const tip = useTooltip("发行存疑：同一发行组中多个发行都匹配，只匹配到发行组");
   return (
     <span className={styles.mark} {...tip.triggerProps}>
       <Layers size={13} aria-hidden="true" />
-      <VisuallyHidden>，版本存疑</VisuallyHidden>
+      <VisuallyHidden>，发行存疑</VisuallyHidden>
       {tip.tooltip}
     </span>
   );
@@ -42,11 +42,11 @@ function RelaxedRow({ item }: { item: RelaxedMatchDTO }) {
         {item.artist === "" ? null : <span className={styles.sub}>{item.artist}</span>}
       </td>
       <td>
-        <StatusTag>{item.level === "release" ? "认到版本" : "认到组"}</StatusTag>
+        <StatusTag>{item.level === "release" ? "匹配到发行" : "匹配到发行组"}</StatusTag>
       </td>
       <td>
         {differences.length === 0 ? (
-          <span className={styles.muted}>同组几版都对得上</span>
+          <span className={styles.muted}>同一发行组中多个发行都匹配</span>
         ) : (
           <span className={styles.tags}>
             {differences.map((difference) => (
@@ -66,7 +66,7 @@ function RelaxedRow({ item }: { item: RelaxedMatchDTO }) {
 }
 
 /**
- * “外部匹配 › 放宽匹配”（design 1.7）：程序接受了条码、介质等差异，或同组几版都对得上、只认到组的自动匹配，按查询时间从新到旧；
+ * “外部匹配 › 放宽匹配”（design 1.7）：程序接受了条码、介质等差异，或同一发行组中多个发行都匹配、只认到组的自动匹配，按查询时间从新到旧；
  * 范围（全部、版本存疑）是写进地址的分段，计数来自计数接口。点专辑名打开这一版逐张核对。整批撤销在行尾的“更多操作”菜单里，
  * 分段进行，确认框写明会留下“不再提出”。scope 与 page 来自地址。
  */
@@ -81,7 +81,7 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
     setTarget(next);
   };
   const segments: LinkSegment[] = (["all", "version_uncertain"] as const).map((key) => {
-    const label = key === "all" ? "全部" : "版本存疑";
+    const label = key === "all" ? "全部" : "发行存疑";
     const count = data === undefined ? null : formatCount(data[key]);
     return { key, label, count, icon: key === "all" ? undefined : <Layers size={14} />, current: scope === key, accessibleName: count === null ? label : `${label}，${count} 张` };
   });
@@ -94,7 +94,7 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
           items={segments}
           renderLink={(item, props) => <Link to="/matches" search={{ tab: "relaxed", scope: item.key === "version_uncertain" ? "version_uncertain" : undefined }} activeOptions={{ explicitUndefined: true }} {...props} />}
         />
-        <p className={styles.hint}>程序接受了介质、条码等差异，或同组几版都对得上、只认到组。</p>
+        <p className={styles.hint}>接受了介质、条码等差异，或同一发行组中多个发行都匹配、只匹配到发行组。</p>
         <span className={styles.toolbarEnd}>
           <MenuButton
             label="放宽匹配的更多操作"
@@ -104,7 +104,7 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
               { id: "revert-all", label: data === undefined ? "撤销全部放宽匹配" : `撤销全部放宽匹配（${formatCount(data.all)} 张）`, danger: true, disabled: data === undefined || data.all === 0, onSelect: () => open("all") },
               {
                 id: "revert-uncertain",
-                label: data === undefined ? "只撤版本存疑的" : `只撤版本存疑的（${formatCount(data.version_uncertain)} 张）`,
+                label: data === undefined ? "只撤销发行存疑的" : `只撤销发行存疑的（${formatCount(data.version_uncertain)} 张）`,
                 danger: true,
                 disabled: data === undefined || data.version_uncertain === 0,
                 onSelect: () => open("version_uncertain"),
@@ -115,10 +115,10 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
       </div>
       {counts.isError ? <FailureNotice error={counts.error} context="read" /> : null}
       <RelaxedRevertResult state={revert.state} />
-      <QueryContent query={matches} loading={<Skeleton label="正在加载放宽匹配的专辑" lines={4} />}>
+      <QueryContent query={matches} loading={<Skeleton label="正在加载放宽匹配的专辑…" lines={4} />}>
         {(page) =>
           page.items.length === 0 ? (
-            <p className={styles.muted}>{scope === "all" ? "没有按放宽规则认到的专辑。" : "没有版本存疑的专辑。"}</p>
+            <p className={styles.muted}>{scope === "all" ? "没有按放宽规则匹配的专辑。" : "没有发行存疑的专辑。"}</p>
           ) : (
             <div className={styles.tableWrap} aria-busy={matches.isPlaceholderData}>
               <table className={styles.table}>
@@ -128,7 +128,7 @@ export function RelaxedView({ scope, page, refresh }: { scope: RelaxedScope; pag
                       <VisuallyHidden>封面</VisuallyHidden>
                     </th>
                     <th scope="col">专辑</th>
-                    <th scope="col">认到</th>
+                    <th scope="col">匹配到</th>
                     <th scope="col">接受的差异</th>
                     <th scope="col" className={styles.time}>
                       查询

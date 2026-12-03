@@ -57,7 +57,7 @@ export function SuppressionsSection({ page }: { page: number }) {
       hideLabelWhenStacked: true,
       cell: (item) => (
         <Button onClick={() => setTarget(item)}>
-          清除
+          取消忽略
           <VisuallyHidden>
             {formatDateTime(item.created_at)} 的{suppressionSubjectText(item)}标记
           </VisuallyHidden>
@@ -70,11 +70,11 @@ export function SuppressionsSection({ page }: { page: number }) {
   const listed = data !== undefined && !outOfRange && data.pagination.total > 0 ? data : null;
   return (
     <SettingsGroup
-      title="不再提出"
+      title="已忽略"
       footer={
         listed === null ? null : (
           <Pagination
-            label="不再提出分页"
+            label="已忽略分页"
             page={listed.pagination.page}
             pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
             renderLink={(targetPage, props) => (
@@ -84,25 +84,25 @@ export function SuppressionsSection({ page }: { page: number }) {
         )
       }
     >
-      <p className={styles.groupNote}>撤销过的自动修改不会再自动出现。清除一条，后台可以再次写入同一个值。</p>
-      <QueryContent query={suppressions} loading={<Skeleton label="正在加载标记" lines={3} />}>
+      <p className={styles.groupNote}>撤销过的自动修改不会再自动写入。取消忽略后，后台可以再次写入同一个值。</p>
+      <QueryContent query={suppressions} loading={<Skeleton label="正在加载已忽略的修改…" lines={3} />}>
         {(page) => {
           const rows = page.items.filter((item) => !isPairedIdentityMarker(item));
           return outOfRange ? (
-            <Skeleton label="正在加载标记" lines={3} />
+            <Skeleton label="正在加载已忽略的修改…" lines={3} />
           ) : page.pagination.total === 0 ? (
-            <p>没有标记。</p>
+            <p>还没有已忽略的修改。</p>
           ) : (
             <div aria-busy={suppressions.isPlaceholderData}>
-              <DataTable caption="不再提出的标记" columns={columns} rows={rows} rowKey={(item) => item.id} />
+              <DataTable caption="已忽略的修改" columns={columns} rows={rows} rowKey={(item) => item.id} />
             </div>
           );
         }}
       </QueryContent>
       <ConfirmDialog
         open={target !== null}
-        title="清除这条标记？"
-        confirmLabel="清除"
+        title="取消忽略此项？"
+        confirmLabel="取消忽略"
         pending={clear.isPending}
         error={clear.isError ? <FailureNotice error={clear.error} context="write" /> : undefined}
         onCancel={() => {
@@ -116,7 +116,7 @@ export function SuppressionsSection({ page }: { page: number }) {
       >
         {target === null ? null : (
           <p>
-            清除之后，后台可以再次把{suppressionTargetText(target)}的{suppressionSubjectText(target)}写成“<span className={styles.untrusted}>{suppressionValueText(target)}</span>”。
+            取消忽略后，后台可以再次将{suppressionTargetText(target)}的{suppressionSubjectText(target)}写为“<span className={styles.untrusted}>{suppressionValueText(target)}</span>”。
           </p>
         )}
       </ConfirmDialog>

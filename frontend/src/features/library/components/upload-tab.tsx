@@ -47,7 +47,7 @@ function SkippedFiles({ group }: { group: QueueGroup }) {
   const skipped = group.files.filter((file) => file.state === "skipped");
   if (skipped.length === 0) return null;
   return (
-    <ul className={styles.skippedFiles} aria-label={`${groupLabel(group)} 里已有同名文件、没有上传的文件`}>
+    <ul className={styles.skippedFiles} aria-label={`${groupLabel(group)} 中因已有同名文件而未上传的文件`}>
       {skipped.map((file) => (
         <li key={file.path} className={styles.skippedFile}>
           <span className={styles.skippedName}>{innerPath(group, file.path)}</span>
@@ -101,9 +101,9 @@ function GroupAction({ group, phase }: { group: QueueGroup; phase: GroupPhase })
     case "selected":
       return <Button variant="icon" icon={<X size={16} />} label={`移除 ${label}`} onClick={() => uploadQueue.removeGroup(group.name)} />;
     case "progress":
-      return <Button variant="icon" icon={<X size={16} />} label={`取消 ${label}`} tooltip="取消这一组" onClick={() => run(uploadQueue.cancelGroup(group.name), "没有取消成功")} />;
+      return <Button variant="icon" icon={<X size={16} />} label={`取消 ${label}`} tooltip="取消此组" onClick={() => run(uploadQueue.cancelGroup(group.name), "无法取消")} />;
     case "failed":
-      return <Button variant="icon" icon={<RotateCcw size={16} />} label={`重试 ${label}`} tooltip="重试失败的文件" onClick={() => run(Promise.all(failedPaths.map((path) => uploadQueue.retry(path))).then(() => undefined), "重试没有成功")} />;
+      return <Button variant="icon" icon={<RotateCcw size={16} />} label={`重试 ${label}`} tooltip="重试失败的文件" onClick={() => run(Promise.all(failedPaths.map((path) => uploadQueue.retry(path))).then(() => undefined), "无法重试")} />;
     case "done":
     case "cancelled":
       return <span />;
@@ -138,7 +138,7 @@ function SkippedNote({ skipped }: { skipped: readonly string[] }) {
   return (
     <span className={styles.note} tabIndex={0} {...tip.triggerProps}>
       <Info size={14} aria-hidden="true" />
-      略过 {formatCount(skipped.length)} 个不支持的文件
+      已跳过 {formatCount(skipped.length)} 个不支持的文件
       {tip.tooltip}
     </span>
   );
@@ -149,8 +149,8 @@ function LastSkipped({ notice, targets }: { notice: SkippedNotice; targets: read
   const root = targets.find((target) => target.root_id === notice.rootId)?.name;
   const shown = notice.paths.slice(0, 20);
   return (
-    <Notice tone="info" title={`${formatCount(notice.paths.length)} 个文件已有同名文件，没有上传`} action={<Button variant="icon" icon={<X size={16} />} label="关闭" onClick={() => uploadQueue.dismissNotice()} />}>
-      <p className={styles.noticeLine}>和{root === undefined ? "目录" : `“${root}”`}里的已有文件内容不同。要替换时先在文件管理器里删掉旧文件，再上传。</p>
+    <Notice tone="info" title={`${formatCount(notice.paths.length)} 个文件因已有同名文件而未上传`} action={<Button variant="icon" icon={<X size={16} />} label="关闭" onClick={() => uploadQueue.dismissNotice()} />}>
+      <p className={styles.noticeLine}>与{root === undefined ? "目录" : `“${root}”`}中的已有文件内容不同。如需替换，请先在文件管理器中删除旧文件，再重新上传。</p>
       <ul className={styles.noticeList}>
         {shown.map((path) => (
           <li key={path}>{path}</li>
@@ -205,9 +205,9 @@ function DropZone({ compact }: { compact: boolean }) {
 }
 
 const startFailureMessages = {
-  insufficient_space: "所选目录的剩余空间不够放下这些文件。",
-  upload_unwritable: "所选目录不能写入。",
-  root_disabled: "所选目录已停用或已改了路径，刷新页面后重新选择。",
+  insufficient_space: "所选目录的剩余空间不足。",
+  upload_unwritable: "无法写入所选目录。",
+  root_disabled: "所选目录已停用或路径已更改，请刷新页面后重新选择。",
 };
 
 function UploadArea({ target }: { target: UploadTargetDTO }) {
@@ -230,12 +230,12 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
           ))}
         </ul>
       )}
-      {queue.startError === null ? null : <FailureNotice title="没有开始上传" error={queue.startError} messages={startFailureMessages} />}
+      {queue.startError === null ? null : <FailureNotice title="无法开始上传" error={queue.startError} messages={startFailureMessages} />}
       {started ? (
         <div className={styles.foot}>
-          <span className={styles.note}>{queue.phase === "finishing" ? "正在写入并开始扫描…" : "关闭浏览器标签前会提醒"}</span>
+          <span className={styles.note}>{queue.phase === "finishing" ? "正在写入并开始扫描…" : "关闭浏览器标签页前会提醒"}</span>
           {queue.phase === "finishing" ? null : (
-            <Button icon={<X size={16} />} onClick={() => run(uploadQueue.cancelAll(), "没有取消成功")}>
+            <Button icon={<X size={16} />} onClick={() => run(uploadQueue.cancelAll(), "无法取消")}>
               全部取消
             </Button>
           )}
@@ -247,7 +247,7 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
             {tooBig ? (
               <span className={styles.note}>
                 <TriangleAlert size={14} aria-hidden="true" />
-                剩余空间 {formatBytes(available)}，放不下
+                剩余空间 {formatBytes(available)}，空间不足
               </span>
             ) : null}
           </span>
@@ -329,8 +329,8 @@ function UploadTargets({ targets }: { targets: readonly UploadTargetDTO[] }) {
   const selected = useTargetChoice(targets);
   if (targets.length === 0)
     return (
-      <Notice tone="warning" title="还没有可以上传到的音乐目录" action={<Link to="/settings/library">到目录与扫描添加</Link>}>
-        先添加一个音乐目录（或恢复停用的目录），上传的文件会放进这个目录。
+      <Notice tone="warning" title="还没有可上传的音乐目录" action={<Link to="/settings/library">前往“目录与扫描”添加</Link>}>
+        请先添加音乐目录（或恢复已停用的目录），上传的文件将保存到该目录。
       </Notice>
     );
   return (
@@ -338,8 +338,8 @@ function UploadTargets({ targets }: { targets: readonly UploadTargetDTO[] }) {
       <TargetPicker targets={targets} selected={selected} locked={queue.phase !== "selecting"} />
       {queue.notice === null ? null : <LastSkipped notice={queue.notice} targets={targets} />}
       {selected === undefined ? (
-        <Notice tone="warning" title="音乐目录都是只读的">
-          运行 ROOMusic 的身份（PUID）对这些目录没有写入权限。在 NAS 的共享文件夹权限里改为读写；Compose 的 /music 挂载带着 read_only: true 时，删掉这一行后重新启动。
+        <Notice tone="warning" title="所有音乐目录均为只读">
+          运行 ROOMusic 的用户（PUID）没有这些目录的写入权限。请在 NAS 的共享文件夹权限中改为读写；如果 Compose 的 /music 挂载包含 read_only: true，请删除该行后重新启动。
         </Notice>
       ) : (
         <UploadArea target={selected} />
@@ -416,12 +416,12 @@ function RecentUploads({ page }: { page: number }) {
         ) : null
       }
     >
-      <QueryContent query={recent} loading={<Skeleton label="正在加载最近上传" lines={2} />}>
+      <QueryContent query={recent} loading={<Skeleton label="正在加载最近上传…" lines={2} />}>
         {(result) =>
           outOfRange ? (
-            <Skeleton label="正在加载最近上传" lines={2} />
+            <Skeleton label="正在加载最近上传…" lines={2} />
           ) : result.pagination.total === 0 ? (
-            <p className={styles.empty}>还没有上传过。</p>
+            <p className={styles.empty}>还没有上传记录。</p>
           ) : (
             <div aria-busy={recent.isPlaceholderData}>
               <DataTable caption="最近上传" columns={recentColumns} rows={result.items} rowKey={(item) => item.id} />
@@ -442,7 +442,7 @@ export function UploadTab({ page }: { page: number }) {
   return (
     <>
       <SettingsGroup>
-        <QueryContent query={targets} loading={<Skeleton label="正在检查音乐目录" lines={2} />}>
+        <QueryContent query={targets} loading={<Skeleton label="正在检查音乐目录…" lines={2} />}>
           {(items) => <UploadTargets targets={items} />}
         </QueryContent>
       </SettingsGroup>

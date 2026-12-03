@@ -71,10 +71,10 @@ export function RootSection() {
         </>
       }
     >
-      <QueryContent query={roots} loading={<Skeleton label="正在加载目录" lines={3} />}>
+      <QueryContent query={roots} loading={<Skeleton label="正在加载目录…" lines={3} />}>
         {(items) =>
           items.length === 0 ? (
-            <p>还没有音乐目录。添加放音乐的目录之后再扫描，专辑就会出现在资料库里。</p>
+            <p>还没有音乐目录。添加存放音乐的目录并扫描后，专辑会出现在曲库中。</p>
           ) : (
             <RootTable
               roots={items}

@@ -37,7 +37,7 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
         <Icon size={15} aria-hidden="true" />
         {label}
       </h3>
-      <ol className={styles.list} aria-label={`${label}的来源先后`}>
+      <ol className={styles.list} aria-label={`${label}的来源顺序`}>
         {item.sources.map((source, index) => {
           const name = sourceLabel(source);
           return (
@@ -70,15 +70,15 @@ export function SourceOrderSection() {
   const orders = useSourceOrders();
   const setOrder = useSetSourceOrder();
   useMutationToast(setOrder, {
-    failure: { title: "来源先后没有改成", messages: { order_conflict: "来源先后刚被改过，已换成最新的先后，请再调整一次。" } },
+    failure: { title: "无法更改来源顺序", messages: { order_conflict: "来源顺序已被修改，已更新为最新顺序，请重新调整。" } },
     key: "source-order",
   });
   return (
-    <SettingsGroup title="来源先后">
-      <QueryContent query={orders} loading={<Skeleton label="正在加载来源先后" lines={3} />}>
+    <SettingsGroup title="来源顺序">
+      <QueryContent query={orders} loading={<Skeleton label="正在加载来源顺序…" lines={3} />}>
         {(items) => {
           const adjustable = items.filter((item) => item.sources.length > 1);
-          if (adjustable.length === 0) return <p className={styles.empty}>每种资料目前只有一个来源。</p>;
+          if (adjustable.length === 0) return <p className={styles.empty}>每类信息目前只有一个来源。</p>;
           return (
             <div className={styles.grid} data-settings-flush="">
               {adjustable.map((item) => (

@@ -19,17 +19,17 @@ function successText(result: RootCommandResult): { tone: "success" | "info" | "w
   switch (result.kind) {
     case "create":
       if (result.root.status === "disabled") {
-        return { tone: "warning", text: `目录“${result.root.name}”已经添加过，现在是停用的。要扫描它，请先在列表里恢复。` };
+        return { tone: "warning", text: `目录“${result.root.name}”已添加，目前处于停用状态。如需扫描，请先在列表中恢复。` };
       }
       return result.alreadyListed
-        ? { tone: "info", text: `目录“${result.root.name}”已经添加过了。` }
-        : { tone: "success", text: `已添加目录“${result.root.name}”，扫描之后就能看到里面的专辑。` };
+        ? { tone: "info", text: `目录“${result.root.name}”已添加。` }
+        : { tone: "success", text: `已添加目录“${result.root.name}”，扫描后即可看到其中的专辑` };
     case "disable":
-      return { tone: "success", text: `已停用目录“${result.name}”，里面的曲目暂时不能播放，恢复后就能再播。` };
+      return { tone: "success", text: `已停用目录“${result.name}”，其中的曲目暂时无法播放，恢复后即可播放` };
     case "restore":
-      return { tone: "success", text: `已恢复目录“${result.name}”，里面的曲目可以播放了。` };
+      return { tone: "success", text: `已恢复目录“${result.name}”，其中的曲目现在可以播放` };
     case "relocate":
-      return { tone: "success", text: `已修改目录“${result.name}”的路径。` };
+      return { tone: "success", text: `已修改目录“${result.name}”的路径` };
     case "exclude":
     case "unexclude":
       return null;
@@ -48,12 +48,12 @@ function resultOf({ state, onRetry, onStartScan }: RootCommandNoticeProps): Toas
   if (state.command.kind === "create" && isHttpFailure(state.failure, 400, "invalid_library_path")) return null;
   const description =
     state.failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(state.failure, { context: "write", messages: rootFailureMessages });
   return {
     key: TOAST_KEY,
     tone: "error",
-    title: state.uncertain ? "结果未确认" : "操作没有完成",
+    title: state.uncertain ? "无法确认结果" : "无法完成操作",
     requestId: description.requestId,
     message: description.message,
     ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),

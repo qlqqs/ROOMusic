@@ -28,7 +28,7 @@ export function EvidenceProviderRow({ refresh }: { refresh: () => void }) {
   const actions = PROVIDERS.flatMap((provider) => {
     const name = sourceName(provider.id);
     return [
-      { id: `view-${provider.id}`, label: `查看依据${name}的改动`, onSelect: () => void navigate({ to: "/settings/operations", search: { provider: provider.id } }) },
+      { id: `view-${provider.id}`, label: `查看依据${name}的修改`, onSelect: () => void navigate({ to: "/settings/operations", search: { provider: provider.id } }) },
       {
         id: `revert-${provider.id}`,
         label: `撤销依据${name}的全部自动修改`,
@@ -43,14 +43,14 @@ export function EvidenceProviderRow({ refresh }: { refresh: () => void }) {
 
   return (
     <>
-      <SettingRow label="依据库内或网页写入" description="模型凭库内写法或带引用的网页写入的修改；它们不像外部源那样有曲目结构佐证。" plainLabel>
+      <SettingRow label="依据库内或网页写入" description="模型依据库内写法或带引用的网页写入的修改；这些修改不像外部来源那样有曲目结构作为佐证。" plainLabel>
         <span className={styles.footerRow}>
           <span className={styles.value}>
             {PROVIDERS.map((provider, index) => {
               const count = counts[provider.id].data;
               const name = sourceName(provider.id);
               return (
-                <span key={provider.id} className={styles.iconLabel} title={name} role="img" aria-label={`${name} ${count === undefined ? "读取中" : `${formatCount(count)} 条`}`}>
+                <span key={provider.id} className={styles.iconLabel} title={name} role="img" aria-label={`${name} ${count === undefined ? "加载中" : `${formatCount(count)} 条`}`}>
                   {index > 0 ? <span aria-hidden="true"> · </span> : null}
                   {provider.icon}
                   <span aria-hidden="true">{count === undefined ? "…" : formatCount(count)}</span>

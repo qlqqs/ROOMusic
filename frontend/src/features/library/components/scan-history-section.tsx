@@ -92,10 +92,10 @@ export function ScanHistorySection({ page }: { page: number }) {
         ) : null
       }
     >
-      <QueryContent query={history} loading={<Skeleton label="正在加载扫描记录" lines={3} />}>
+      <QueryContent query={history} loading={<Skeleton label="正在加载扫描记录…" lines={3} />}>
         {(result) =>
           outOfRange ? (
-            <Skeleton label="正在加载扫描记录" lines={3} />
+            <Skeleton label="正在加载扫描记录…" lines={3} />
           ) : result.pagination.total === 0 ? (
             <p>还没有扫描记录。</p>
           ) : (

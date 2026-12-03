@@ -15,7 +15,7 @@ export function ScanScheduleControl() {
     <ProcessRow
       icon={<Clock size={16} />}
       name="每天自动扫描"
-      status={schedule.isError ? "无法读取" : "正在读取…"}
+      status={schedule.isError ? "无法加载" : "正在加载…"}
       action={schedule.isError ? <Button variant="outline" onClick={() => void schedule.refetch()}>重试</Button> : undefined}
     />
   );
@@ -29,7 +29,7 @@ function ScheduleRow({ saved }: { saved: ScanScheduleDTO }) {
   const failure = save.isError ? failureOf(save.error) : null;
   const requestId = failure === null || failure.kind === "aborted" || failure.requestId === "" ? null : failure.requestId;
   useResultToast(failure, () =>
-    save.isError ? { key: "scan-schedule", tone: "error", message: "自动扫描的设置没保存上。", requestId, action: <ToastButton onClick={() => save.mutate(save.variables)}>重试</ToastButton> } : null,
+    save.isError ? { key: "scan-schedule", tone: "error", message: "无法保存自动扫描设置。", requestId, action: <ToastButton onClick={() => save.mutate(save.variables)}>重试</ToastButton> } : null,
   );
 
   return (

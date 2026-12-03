@@ -98,7 +98,7 @@ function ConflictRow({ item, done, selected }: { item: ConflictItem; done: boole
   const reason = conflictReasonText(item.reason, item.conflicts);
   const first = item.categories[0];
   const dismissed = item.dismissal !== null && item.dismissal !== undefined;
-  const state = done ? "已处理" : dismissed ? "已确认不对应" : `${reason}，${formatCount(item.candidates.length)} 个候选`;
+  const state = done ? "已处理" : dismissed ? "已确认不匹配" : `${reason}，${formatCount(item.candidates.length)} 个候选`;
   return (
     <li>
       <Link
@@ -173,12 +173,12 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
         ) : null}
       </div>
       <StateFilter state={state} summary={summary} />
-      <QueryContent query={conflicts} loading={<Skeleton label="正在加载有冲突的专辑" lines={6} />}>
+      <QueryContent query={conflicts} loading={<Skeleton label="正在加载有冲突的专辑…" lines={6} />}>
         {(data) =>
           outOfRange ? (
-            <Skeleton label="正在加载有冲突的专辑" lines={6} />
+            <Skeleton label="正在加载有冲突的专辑…" lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
-            <p className={styles.empty}>{state === "dismissed" ? "没有确认不对应的专辑。" : category === undefined ? "没有分不出版本的专辑。" : "这一类没有有冲突的专辑。"}</p>
+            <p className={styles.empty}>{state === "dismissed" ? "没有已确认不匹配的专辑。" : category === undefined ? "没有无法确定发行的专辑。" : "此类别中没有有冲突的专辑。"}</p>
           ) : (
             <div aria-busy={conflicts.isPlaceholderData} className={styles.listBody}>
               <ul className={styles.list}>
@@ -204,7 +204,7 @@ export function ConflictsView({ search, refresh }: { search: MatchesSearch; refr
 
   const detail =
     search.release === undefined ? (
-      <p className={styles.placeholder}>从列表里选一张专辑。</p>
+      <p className={styles.placeholder}>从列表中选择一张专辑。</p>
     ) : (
       <ConflictDetail key={search.release} releaseId={search.release} item={selectedItem} refresh={refresh} onNext={next === undefined ? undefined : () => select(next)} />
     );

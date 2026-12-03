@@ -14,12 +14,12 @@ import styles from "./release-match-results.module.css";
 /** 查询时间、冲突在哪、接受的差异、按模型线索找到、候选已撤销：写进悬停提示与读屏名，不写成句子。 */
 function resultDetails(result: ReleaseMatchResultDTO): string {
   const parts: string[] = [];
-  if (result.dismissal != null) parts.push(`${formatDateTime(result.dismissal.created_at)} 确认不对应：${result.dismissal.reason}`);
+  if (result.dismissal != null) parts.push(`${formatDateTime(result.dismissal.created_at)} 确认不匹配：${result.dismissal.reason}`);
   if (result.checked_at !== null) parts.push(`${formatDateTime(result.checked_at)} 查询`);
   if (result.reason === "candidates_revoked") parts.push("候选已撤销");
   if (result.conflicts.length > 0) parts.push(`冲突：${[...new Set(result.conflicts.map(matchConflictText))].join("、")}`);
   if (result.accepted_differences.length > 0) parts.push(`接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}`);
-  if (result.found_via_hint) parts.push("按模型线索找到");
+  if (result.found_via_hint) parts.push("根据模型线索找到");
   if (result.route === "file_id") parts.push("按文件中的编号查找");
   return parts.join(" · ");
 }
@@ -55,7 +55,7 @@ export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string;
 
 /** 结论的说法：确认过不对应的冲突写“已确认不对应”，不再写“有冲突”。 */
 function statusTextOf(result: ReleaseMatchResultDTO): string {
-  return result.dismissal != null ? "已确认不对应" : matchStatusText[result.status];
+  return result.dismissal != null ? "已确认不匹配" : matchStatusText[result.status];
 }
 
 /** 外部资料库里这个发行的页面；只认得 MusicBrainz。 */
@@ -77,10 +77,10 @@ function summaryTags(summary: MatchReleaseSummaryDTO): { key: string; text: stri
   if (summary.disc_count !== null && summary.track_count !== null) {
     const text = `${formatCount(summary.disc_count)} 碟 ${formatCount(summary.track_count)} 首`;
     if (summary.local_disc_count === null || summary.local_track_count === null) tags.push({ key: "count", text });
-    else if (summary.local_disc_count === summary.disc_count && summary.local_track_count === summary.track_count) tags.push({ key: "count", text, tone: "ok", tip: "和本地的碟数、首数一致" });
-    else tags.push({ key: "count", text, tone: "warn", tip: `本地是 ${formatCount(summary.local_disc_count)} 碟 ${formatCount(summary.local_track_count)} 首` });
+    else if (summary.local_disc_count === summary.disc_count && summary.local_track_count === summary.track_count) tags.push({ key: "count", text, tone: "ok", tip: "与本地的碟数、曲目数一致" });
+    else tags.push({ key: "count", text, tone: "warn", tip: `本地为 ${formatCount(summary.local_disc_count)} 碟 ${formatCount(summary.local_track_count)} 首` });
   }
-  if (summary.method !== null) tags.push({ key: "method", text: matchMethodText[summary.method] ?? summary.method, tip: "按什么认到的" });
+  if (summary.method !== null) tags.push({ key: "method", text: matchMethodText[summary.method] ?? summary.method, tip: "匹配依据" });
   return tags;
 }
 
@@ -101,8 +101,8 @@ function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: strin
   const title = summary.title ?? resultSourceName(result);
   const tags = summaryTags(summary);
   if (result.accepted_differences.length > 0) tags.push({ key: "relaxed", text: "放宽匹配", tip: `接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}` });
-  if (result.found_via_hint) tags.push({ key: "hint", text: "按模型线索找到", tip: "候选是按模型给的查询线索找到的，匹配仍由程序核对" });
-  if (result.version_uncertain === true) tags.push({ key: "uncertain", text: "版本存疑", tone: "warn", tip: "只对上一部分曲目，或同组有几版都对得上；只补了封面、年份与专辑艺人" });
+  if (result.found_via_hint) tags.push({ key: "hint", text: "根据模型线索找到", tip: "候选根据模型提供的查询线索找到，匹配仍按规则核对" });
+  if (result.version_uncertain === true) tags.push({ key: "uncertain", text: "发行存疑", tone: "warn", tip: "只匹配了部分曲目，或同一发行组中多个发行都匹配；只补全了封面、年份和专辑艺人" });
   return (
     <li className={styles.matched}>
       <span className={styles.seal} aria-hidden="true">
@@ -151,7 +151,7 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
     <li className={styles.row}>
       <span className={styles.result} {...tip.triggerProps}>
         <span className={styles.status} data-status={dismissal === null ? result.status : "dismissed"}>
-          {dismissal === null ? matchStatusText[result.status] : "已确认不对应"}
+          {dismissal === null ? matchStatusText[result.status] : "已确认不匹配"}
         </span>
         <span className={styles.platform}>{resultSourceName(result)}</span>
         {/* 放宽规则放行、按线索找到与按文件编号查只用图标标出，说法在同一个悬停提示与读屏名里。 */}
@@ -161,9 +161,9 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
         {details === "" ? null : <VisuallyHidden>，{details}</VisuallyHidden>}
       </span>
       {tip.tooltip}
-      {dismissal === null ? null : <Button variant="icon" icon={<Undo2 size={16} />} label="撤销确认不对应" busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />}
+      {dismissal === null ? null : <Button variant="icon" icon={<Undo2 size={16} />} label="撤销确认不匹配" busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />}
       {eligible ? <RecheckButton releaseId={releaseId} /> : null}
-      {undo.isError ? <FailureNotice error={undo.error} context="write" messages={{ revert_conflict: "之后又有了新的处理，不能直接撤销；请到操作记录里查看。" }} /> : null}
+      {undo.isError ? <FailureNotice error={undo.error} context="write" messages={{ revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" }} /> : null}
       {result.status === "conflict" && dismissal === null ? (
         <div className={styles.candidates}>
           <MatchCandidates releaseId={releaseId} source={result.source} snapshotId={result.snapshot_id} candidates={result.candidates} refresh={refresh} />
@@ -176,12 +176,12 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
 /** 重查一次（只走程序）；受理后按钮停用，弹出说明已排上，结果由后台写回。 */
 export function RecheckButton({ releaseId }: { releaseId: string }) {
   const recheck = useRecheckRelease(releaseId);
-  useMutationToast(recheck, { success: { tone: "info", message: "已排上重新查询，结果由后台写回。" } });
+  useMutationToast(recheck, { success: { tone: "info", message: "已加入重新查询队列，结果将由后台写入。" } });
   return (
     <Button
       variant="icon"
       icon={<RotateCcw size={16} />}
-      label={recheck.isSuccess ? "已排上重查" : "重新查询"}
+      label={recheck.isSuccess ? "已加入重新查询队列" : "重新查询"}
       onClick={() => recheck.mutate()}
       disabled={recheck.isPending || recheck.isSuccess}
     />

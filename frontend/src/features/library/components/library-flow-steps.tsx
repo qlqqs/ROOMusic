@@ -43,8 +43,8 @@ export function LibraryFlowSteps() {
   const toDirs = (props: FlowStepLinkProps) => <Link to="/settings/library" search={{}} {...props} />;
   return (
     <>
-      <FlowStep icon={<Folder size={16} />} name="目录" value={rootsText} valueText={rootsText ?? "读取中"} tone={summary !== null && summary.active === 0 ? "attention" : "default"} renderLink={toDirs} />
-      <FlowStep icon={<RefreshCw size={16} />} name="扫描" value={scanText} valueText={scanText ?? "读取中"} tone={scan ? "active" : "default"} renderLink={toDirs} />
+      <FlowStep icon={<Folder size={16} />} name="目录" value={rootsText} valueText={rootsText ?? "加载中"} tone={summary !== null && summary.active === 0 ? "attention" : "default"} renderLink={toDirs} />
+      <FlowStep icon={<RefreshCw size={16} />} name="扫描" value={scanText} valueText={scanText ?? "加载中"} tone={scan ? "active" : "default"} renderLink={toDirs} />
     </>
   );
 }

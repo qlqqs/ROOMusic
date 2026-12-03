@@ -18,7 +18,7 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
   succeeded: "完成",
   failed: "失败",
   canceled: "已停止",
-  incomplete: "没扫完",
+  incomplete: "未完成",
 };
 
 /**
@@ -41,10 +41,10 @@ export function ScanRows() {
   let status: ReactNode;
   let action: ReactNode = null;
   if (active.isError) {
-    status = "无法读取扫描状态";
+    status = "无法加载扫描状态";
     action = <Button variant="outline" onClick={() => void active.refetch()}>重试</Button>;
   } else if (scan === undefined) {
-    status = "正在读取…";
+    status = "正在加载…";
   } else if (scan !== null) {
     const percent = progressPercent(scan);
     const stopping = scanPhase(scan) === "cancel_requested";
@@ -56,7 +56,7 @@ export function ScanRows() {
     action = <StopScan scanId={scan.id} requested={scan.cancel_requested_at !== null} />;
   } else {
     status = noRoots ? (
-      "还没有目录，先在上面添加"
+      "还没有目录，请先在上方添加"
     ) : last === undefined || last.status === "running" || last.finished_at === null ? (
       history.data === undefined ? null : "还没有扫描过"
     ) : (
@@ -68,12 +68,12 @@ export function ScanRows() {
       <ProcessAction
         label="程序扫描的做法"
         options={[
-          { value: "incremental", label: "扫描改动", tooltip: "只读取新增、改动和删除的文件，没变的跳过，很快" },
-          { value: "full", label: "全部重新扫描", tooltip: "用程序重新读取每个文件，比扫描改动慢很多" },
+          { value: "incremental", label: "扫描改动", tooltip: "只读取新增、更改和删除的文件，跳过未更改的文件，速度较快" },
+          { value: "full", label: "全部重新扫描", tooltip: "重新读取每个文件，速度比扫描改动慢得多" },
         ]}
         disabled={noRoots}
         busy={start.isPending}
-        busyText="正在开始扫描"
+        busyText="正在开始扫描…"
         onStart={(mode) => (mode === "full" ? setConfirmFull(true) : begin())}
       />
     );
@@ -89,8 +89,8 @@ export function ScanRows() {
         onCancel={() => setConfirmFull(false)}
         onConfirm={() => start.mutate("full", { onSettled: () => setConfirmFull(false) })}
       >
-        <p>用程序重新扫描整个曲库，打开自动整理的情况下，只有内容有变动的专辑会进入模型环节。</p>
-        <p>单独让模型重做，用「全部重新修正」「全部重新判断」。</p>
+        <p>重新扫描整个曲库。启用自动整理时，只有内容发生变化的专辑会进入模型处理。</p>
+        <p>如需让模型单独重做，请使用“全部重新修正”或“全部重新判断”。</p>
       </ConfirmDialog>
     </ProcessRow>
   );
@@ -102,7 +102,7 @@ function StopScan({ scanId, requested }: { scanId: string; requested: boolean })
   useMutationToast(cancel, { failure: { messages: scanFailureMessages } });
   return (
     <>
-      <Button variant="icon" icon={<Square size={14} />} label={requested ? "正在停止扫描" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()} />
+      <Button variant="icon" icon={<Square size={14} />} label={requested ? "正在停止扫描…" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()} />
     </>
   );
 }

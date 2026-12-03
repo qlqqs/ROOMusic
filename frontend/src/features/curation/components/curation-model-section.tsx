@@ -44,9 +44,9 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
       }
     >
       {neverEnabled ? (
-        <p className={styles.groupNote}>打开总开关、并在 Agent 设置里配置好模型接口之后，识别仍由程序按规则完成；模型依据本地文件名与标签修正扫描的解读（每个值都核对出处），并负责收尾的几种核对：错字还是有意写法、是否同一位艺人、艺人合并、同一张专辑的两份并入。</p>
+        <p className={styles.groupNote}>启用总开关并在 Agent 设置中配置模型接口后，识别仍按规则自动完成；模型会依据本地文件名和标签修正扫描结果（每个值都会核对来源），并负责以下核对：错字还是有意写法、是否为同一位艺人、艺人合并、同一专辑的两份副本合并。</p>
       ) : (
-        <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断" lines={4} />}>
+        <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断…" lines={4} />}>
           {(data) =>
             settings === undefined ? null : (
               <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
@@ -80,16 +80,16 @@ function ModelRows({
   const ratio = limit === null ? 0 : Math.min(1, total / limit);
   // 整理链 E 起不再有等人处理的项（waiting_human 固定为 0），这里不列。
   const counts = [
-    ["等模型", items.waiting_model],
+    ["等待模型", items.waiting_model],
     ["处理中", items.in_progress],
     ["搁置", items.shelved],
   ] as const;
   const todayNote =
     model.state === "limit_reached"
       ? model.retry_at === null
-        ? "到了上限，明天继续。"
-        : `到了上限，${formatDateTime(model.retry_at)} 继续。`
-      : `按服务器的日期（${model.today.date}）统计，整理与艺人联网共用；管家对话不计入。`;
+        ? "已达上限，明天继续。"
+        : `已达上限，将于 ${formatDateTime(model.retry_at)} 继续。`
+      : `按服务器日期（${model.today.date}）统计，由整理和艺人联网共用；管家对话不计入。`;
   // 本地每日上限由状态本身说明；其余暂停写出原因与恢复方式，优先于笼统的不可用原因。
   const pause = model.pause_kind === null || model.pause_kind === "daily_limit" ? null : modelPauseText(model.pause_kind, model.reason_detail, model.retry_at);
   return (
@@ -102,7 +102,7 @@ function ModelRows({
           {mine && needsAgentSettings(reason) ? (
             <>
               {" "}
-              <Link to={AGENT_SETTINGS}>去 Agent 设置</Link>
+              <Link to={AGENT_SETTINGS}>前往 Agent 设置</Link>
             </>
           ) : null}
         </span>
@@ -161,20 +161,20 @@ function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: C
   const errors: ModelErrors = {};
   const change: CurationSettingsChange = {};
   const model = draft.model.trim();
-  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = "模型名太长了（至多 200 字节）。";
+  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = "模型名称过长（最多 200 字节）。";
   else if (model !== settings.model) change.model = model;
   const concurrency = integerIn(draft.concurrency, 1, 16);
-  if (concurrency === null) errors.concurrency = "填 1 到 16 之间的整数。";
+  if (concurrency === null) errors.concurrency = "请输入 1 到 16 之间的整数。";
   else if (concurrency !== settings.model_concurrency) change.model_concurrency = concurrency;
   const requestSize = integerIn(draft.requestSize, 1, MAX_LIMIT_TOKENS);
-  if (requestSize === null) errors.requestSize = `填 1 到 ${formatCount(MAX_LIMIT_TOKENS)} 之间的整数。`;
+  if (requestSize === null) errors.requestSize = `请输入 1 到 ${formatCount(MAX_LIMIT_TOKENS)} 之间的整数。`;
   else if (requestSize !== settings.max_request_tokens) change.max_request_tokens = requestSize;
   if (draft.unlimited) {
     if (settings.daily_token_limit !== null) change.daily_token_limit = null;
   } else {
     const unit = limitUnit(settings.daily_token_limit);
     const limit = integerIn(draft.limit, 1, MAX_LIMIT_TOKENS / unit);
-    if (limit === null) errors.limit = `填 1 到 ${formatCount(MAX_LIMIT_TOKENS / unit)} 之间的整数。`;
+    if (limit === null) errors.limit = `请输入 1 到 ${formatCount(MAX_LIMIT_TOKENS / unit)} 之间的整数。`;
     else if (limit * unit !== settings.daily_token_limit) change.daily_token_limit = limit * unit;
   }
   return { change: Object.keys(errors).length > 0 ? null : change, errors };
@@ -208,7 +208,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
     update.mutate(change, {
       onSuccess: () => {
         setDraft((current) => (current === submitted ? null : current));
-        onSaved("已保存。");
+        onSaved("已保存");
       },
     });
   };
@@ -220,10 +220,10 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
   const unit = limitUnit(settings.daily_token_limit);
   const modelDescription = sameReviewModel ? (
     <>
-      审查模型与它相同，审查的独立性有限；可以在 <Link to={AGENT_SETTINGS}>Agent 设置</Link>里另选一个审查模型。
+      审查模型与此模型相同，审查的独立性有限。可以在 <Link to={AGENT_SETTINGS}>Agent 设置</Link>中另选审查模型。
     </>
   ) : (
-    "空着就用开启者的对话模型。"
+    "留空则使用启用者的对话模型。"
   );
   return (
     <>
@@ -247,7 +247,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label="同时运行" description="模型同时处理的项数；同一艺人的项不会同时跑。服务商限速时会自动放慢。">
+      <SettingRow label="同时运行" description="模型同时处理的项数；同一艺人的项不会同时处理。服务商限速时会自动降低速度。">
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -273,7 +273,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label="单次最多发送" description={`一次请求最多带多少 token，只算发送的内容，超出时分批发送。${hint ?? ""}`}>
+      <SettingRow label="单次最多发送" description={`单次请求最多发送的 token 数，只计算发送内容，超出时分批发送。${hint ?? ""}`}>
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -340,7 +340,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
         )}
       </SettingRow>
       <div className={styles.saveRow}>
-        {dirty ? <span className={styles.unsaved}>有未保存的改动</span> : null}
+        {dirty ? <span className={styles.unsaved}>有未保存的更改</span> : null}
         {dirty ? (
           <Button
             onClick={() => {
@@ -349,7 +349,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
               update.reset();
             }}
           >
-            放弃改动
+            放弃更改
           </Button>
         ) : null}
         <Button variant="primary" busy={update.isPending} disabled={!dirty} onClick={submit}>
@@ -362,7 +362,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
 }
 
 function limitDescription(limit: number | null): string {
-  return limit === null ? "不限：整理与艺人联网不按天停下。" : `整理与艺人联网每天共用 ${tokenText(limit)} token，达到后当天不再发起新的请求。`;
+  return limit === null ? "不限：整理和艺人联网不受每日用量限制。" : `整理和艺人联网每天共用 ${tokenText(limit)} token，达到后当天不再发起新请求。`;
 }
 
 /** 状态行尾的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */
@@ -383,8 +383,8 @@ function RecentConversations() {
   if (data === undefined || data.items.length === 0) return null;
   return (
     <SettingRow
-      label="后台的会话"
-      description={data.pagination.total > data.items.length ? `共 ${formatCount(data.pagination.total)} 个，这里列出最近的 ${formatCount(data.items.length)} 个。` : "点开可以看模型查了什么、为什么这么判断。"}
+      label="后台会话"
+      description={data.pagination.total > data.items.length ? `共 ${formatCount(data.pagination.total)} 个，此处列出最近的 ${formatCount(data.items.length)} 个。` : "点击可以查看模型查询的内容和判断依据。"}
       plainLabel
     >
       <ul className={styles.linkList}>

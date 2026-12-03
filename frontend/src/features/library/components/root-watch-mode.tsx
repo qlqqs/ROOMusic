@@ -4,7 +4,7 @@ import { pollIntervalMinutes, type RootListItemDTO } from "../api/decoders";
 import { useSaveRootScanInterval } from "../hooks/use-root-scan-interval";
 import styles from "./root-watch-mode.module.css";
 
-const REALTIME = "实时监听：文件有改动，几秒内重扫那个文件夹";
+const REALTIME = "实时监听：文件发生更改后，几秒内重新扫描所在文件夹";
 
 /** 间隔的说法：15 → 每 15 分钟，60 → 每小时，240 → 每 4 小时，1440 → 每天。 */
 export function pollIntervalText(minutes: number): string {
@@ -51,7 +51,7 @@ export function RootWatchMode({ root }: { root: RootListItemDTO }) {
         <Button
           variant="icon"
           icon={<CircleAlert size={16} className={styles.failed} />}
-          label="没保存上扫描间隔，点按重试"
+          label="无法保存扫描间隔，点击重试"
           onClick={() => save.mutate(save.variables)}
         />
       ) : null}
@@ -60,7 +60,7 @@ export function RootWatchMode({ root }: { root: RootListItemDTO }) {
         variant="icon"
         icon={<Clock3 size={16} />}
         label={`定时扫描，${text}`}
-        tooltip={`这个目录无法实时监听，${text}扫描一次`}
+        tooltip={`此目录无法实时监听，${text}扫描一次`}
       />
       {menu.menu}
     </span>

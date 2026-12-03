@@ -4,7 +4,7 @@ import { Button, FailureNotice } from "../../../shared/ui";
 import { useAdoptMusicBrainzNames } from "../hooks/use-match-decisions";
 import styles from "./adopt-names-button.module.css";
 
-const failureMessages = { revision_conflict: "写法刚变过，页面刷新后请再看一下。", item_stale: "依据已经变了，页面刷新后请再看一下。" } as const;
+const failureMessages = { revision_conflict: "写法已更改，页面已刷新，请重新确认。", item_stale: "依据已更改，页面已刷新，请重新确认。" } as const;
 
 /**
  * 取值来历一行里的“采用外部写法”（管理员）：一项走单条采用，多项（曲目层合成的一行）整组采用，写入同一批，可在修改记录里整批撤销。

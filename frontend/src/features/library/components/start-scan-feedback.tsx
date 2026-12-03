@@ -16,10 +16,10 @@ export function StartScanFeedback({ start, begin }: StartScanFeedbackProps) {
       result.status === 200
         ? {
             tone: "info",
-            message: "已经有扫描在运行。",
+            message: "已有扫描正在运行。",
             action: (
               <Link to="/settings/library/scans/$scanId" params={{ scanId: result.data.id }}>
-                查看这个扫描
+                查看此扫描
               </Link>
             ),
           }

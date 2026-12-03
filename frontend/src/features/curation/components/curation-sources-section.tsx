@@ -24,7 +24,7 @@ function SourceDescription({ source }: { source: CurationSourceDTO }) {
       {reason === null ? null : <span className={styles.reason}>{reason}</span>}
       {missing.length === 0 ? null : (
         <span className={styles.reason}>
-          需要先在管家设置里配好{missing.join("和")}。<Link to="/settings/agent">去设置</Link>
+          需要先在管家设置中配置{missing.join("和")}。<Link to="/settings/agent">前往设置</Link>
         </span>
       )}
     </>
@@ -42,21 +42,21 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
   const setKey = useSetCurationSourceKey();
   const revert = useProviderRevert(refresh);
   const navigate = useNavigate();
-  const note = sourcesGroupNote(settings, "外部源");
+  const note = sourcesGroupNote(settings, "外部来源");
 
   return (
     <SettingsGroup
-      title="外部源"
+      title="外部来源"
       footer={
         <>
-          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="外部源的开关没有改成" /> : null}
-          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`${keyLabel(setKey.variables.id, setKey.variables.name)}没有${setKey.variables.key === null ? "清除" : "保存"}`} /> : null}
+          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="无法更改外部来源状态" /> : null}
+          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`无法${setKey.variables.key === null ? "清除" : "保存"}${keyLabel(setKey.variables.id, setKey.variables.name)}`} /> : null}
           {revert.result}
         </>
       }
     >
       {note === null ? null : <p className={styles.groupNote}>{note}</p>}
-      <QueryContent query={sources} loading={<Skeleton label="正在加载外部源" lines={3} />}>
+      <QueryContent query={sources} loading={<Skeleton label="正在加载外部来源…" lines={3} />}>
         {(data) => (
           <div className={styles.sourceGrid} data-settings-flush="">
             {data.items.filter((source) => !isPluginSource(source)).map((source) => {
@@ -64,7 +64,7 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
               const actions = [
                 {
                   id: "view",
-                  label: `查看来自 ${source.name} 的改动`,
+                  label: `查看来自 ${source.name} 的修改`,
                   onSelect: () => void navigate({ to: "/settings/operations", search: { provider: source.id } }),
                 },
                 { id: "revert", label: `撤销来自 ${source.name} 的全部自动修改`, danger: true, onSelect: () => revert.ask(source) },

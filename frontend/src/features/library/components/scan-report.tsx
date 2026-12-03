@@ -8,7 +8,7 @@ import type { AddedAlbumDTO, ChangeCountsDTO, ScanDTO, ScanReportDTO } from "../
 import { isReportUnavailable, useScanReport } from "../hooks/use-scan-report";
 import styles from "./scan-report.module.css";
 
-const UNAVAILABLE_TEXT = "这次的报告没能生成，扫描结果已经保存。";
+const UNAVAILABLE_TEXT = "无法生成本次报告，扫描结果已保存。";
 
 type ChangeRow = { id: string; label: string; counts: ChangeCountsDTO };
 
@@ -22,8 +22,8 @@ const changeColumns: Column<ChangeRow>[] = [
 function filesText(report: ScanReportDTO): string {
   const { files } = report;
   const processed = `${report.status === "ready" ? "发现" : "已处理"} ${formatCount(files.processed)} 个`;
-  const found = files.changed && files.total !== null ? `${processed}（数文件时是 ${formatCount(files.total)} 个）` : processed;
-  return files.waiting_for_write ? `${found}，等待写完 ${formatCount(files.waiting_for_write)} 个文件` : found;
+  const found = files.changed && files.total !== null ? `${processed}（统计时为 ${formatCount(files.total)} 个）` : processed;
+  return files.waiting_for_write ? `${found}，等待 ${formatCount(files.waiting_for_write)} 个文件写入完成` : found;
 }
 
 function issuesText(report: ScanReportDTO): string {
@@ -34,7 +34,7 @@ function issuesText(report: ScanReportDTO): string {
 
 /** 一张新增的专辑：标题与艺人是扫描时的样子；现在还看得到就链接到它现在所在的专辑，可能接替了旧版本时给出认领入口。 */
 function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
-  const title = item.title_at_scan.trim() === "" ? "（没有标题）" : item.title_at_scan;
+  const title = item.title_at_scan.trim() === "" ? "（无标题）" : item.title_at_scan;
   return (
     <li className={styles.album}>
       <span className={styles.albumLine}>
@@ -46,10 +46,10 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
           <span className={styles.albumTitle}>{title}</span>
         )}
         <span className={styles.artist}>{item.artist_at_scan}</span>
-        {item.album === null ? <StatusTag tone="outline">现在看不到了</StatusTag> : null}
+        {item.album === null ? <StatusTag tone="outline">已不可见</StatusTag> : null}
       </span>
       {item.claim_hints.length === 0 ? null : (
-        <ul className={styles.hints} aria-label={`《${title}》可能接替了已不可见的版本`}>
+        <ul className={styles.hints} aria-label={`《${title}》可能已取代不可见的发行`}>
           {item.claim_hints.map((hint) => (
             <li key={hint.id} className={styles.hint}>
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
@@ -58,7 +58,7 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
                 to="/claims"
                 search={{ release: hint.id, target: item.release_id }}
                 className={styles.hintLink}
-                aria-label={`查看并认领《${hint.title}》，它可能被《${title}》接替了`}
+                aria-label={`查看并认领《${hint.title}》，它可能已被《${title}》取代`}
               >
                 查看并认领
               </Link>
@@ -85,7 +85,7 @@ function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; is
         新增的专辑
       </h3>
       {pagination.total === 0 ? (
-        <p>这次没有新增专辑。</p>
+        <p>本次没有新增专辑。</p>
       ) : (
         <>
           <ul className={styles.albums} aria-busy={isUpdating}>
@@ -116,7 +116,7 @@ function ReportBody({ report, isUpdating, onPage }: { report: ScanReportDTO; isU
   ];
   return (
     <div className={styles.report}>
-      {report.status === "partial" ? <p>扫描没有完成，这里只有停下之前已经保存的变化。</p> : null}
+      {report.status === "partial" ? <p>扫描未完成，此处只显示停止前已保存的变化。</p> : null}
       <dl className={styles.facts}>
         <dt>文件</dt>
         <dd>{filesText(report)}</dd>
@@ -141,7 +141,7 @@ function ScanReportContent({ scanId }: { scanId: string }) {
   }
   return (
     <Panel title="扫描报告">
-      <QueryContent query={report} loading={<Skeleton label="正在加载扫描报告" lines={4} />}>
+      <QueryContent query={report} loading={<Skeleton label="正在加载扫描报告…" lines={4} />}>
         {(data) => <ReportBody report={data} isUpdating={report.isPlaceholderData} onPage={setPage} />}
       </QueryContent>
     </Panel>

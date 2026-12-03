@@ -32,7 +32,7 @@ export function UploadToasts() {
       void queryClient.invalidateQueries({ queryKey: libraryKeys.roots(generation) });
       toaster.show(
         batch.tracks === 0
-          ? { key: "upload-finished", tone: "info", message: "上传完成，没有新的曲目：目录里已有这些文件。" }
+          ? { key: "upload-finished", tone: "info", message: "上传完成，没有新曲目：目录中已有这些文件。" }
           : {
               key: "upload-finished",
               tone: "success",

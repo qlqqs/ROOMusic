@@ -34,7 +34,7 @@ export function CurationProgressSection({ settings, refresh }: { settings: Curat
   const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
   return (
     <SettingsGroup title="进度">
-      <QueryContent query={progress} loading={<Skeleton label="正在加载进度" lines={3} />}>
+      <QueryContent query={progress} loading={<Skeleton label="正在加载进度…" lines={3} />}>
         {(data) =>
           neverEnabled ? (
             <SettingRow label="状态" plainLabel>
@@ -81,7 +81,7 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
       </SettingRow>
       <SettingRow label="结果" plainLabel>
         <ResultBar releases={releases} />
-        <Link to="/settings/library" search={{}} className={styles.countLink} aria-label="重新查询在“目录与扫描 › 全库处理”里">
+        <Link to="/settings/library" search={{}} className={styles.countLink} aria-label="重新查询位于“目录与扫描 › 全库处理”">
           <span aria-hidden="true">全库处理</span>
           <ChevronRight size={16} aria-hidden="true" />
         </Link>
@@ -108,7 +108,7 @@ function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; re
           <span className={styles.value}>
             {formatDateTime(progress.batch.opened_at)} 开始，已写 {formatCount(progress.batch.operations)} 条 ·{" "}
             <Link to="/settings/operations" search={{ batch: progress.batch.id }}>
-              查看改动
+              查看修改
             </Link>
           </span>
         </SettingRow>
@@ -157,7 +157,7 @@ function ClassificationRow() {
   if (data === undefined) return null;
   const { releases } = data;
   return (
-    <SettingRow label="本地分类" description="按标签的完整程度排队：带外部编号的先查，信息不足的只在有声纹时识别。" plainLabel>
+    <SettingRow label="本地分类" description="按标签完整程度排队：带外部编号的优先查询，信息不足的仅在有声纹时识别。" plainLabel>
       <span className={styles.value}>
         带编号 {formatCount(releases.tagged_id)} · 有缺口 {formatCount(releases.has_gaps)} · 本地完整 {formatCount(releases.local_complete)} · 信息不足 {formatCount(releases.insufficient)}
       </span>

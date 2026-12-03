@@ -52,13 +52,13 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
       <div className={styles.body}>
         {listing.isError ? (
           <div className={styles.message}>
-            <p>打不开这个文件夹。</p>
+            <p>无法打开此文件夹。</p>
             {current === null ? null : <Button onClick={() => go(null)}>回到开头</Button>}
           </div>
         ) : data === undefined ? (
-          <Skeleton label="正在读取文件夹" lines={3} />
+          <Skeleton label="正在加载文件夹…" lines={3} />
         ) : data.items.length === 0 ? (
-          <p className={styles.message}>这里没有子文件夹。</p>
+          <p className={styles.message}>此文件夹中没有子文件夹。</p>
         ) : (
           <>
             <ul className={styles.list}>
@@ -78,7 +78,7 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
               ))}
             </ul>
             {data.truncated ? (
-              <p className={styles.message}>{rootId === undefined ? "文件夹太多，没有全部列出，可以直接输入路径。" : "文件夹太多，没有全部列出。"}</p>
+              <p className={styles.message}>{rootId === undefined ? "文件夹过多，未全部列出。可以直接输入路径。" : "文件夹过多，未全部列出。"}</p>
             ) : null}
           </>
         )}

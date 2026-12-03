@@ -29,7 +29,7 @@ const logs = [
   { key: "scans", label: "扫描" },
   { key: "roots", label: "目录操作" },
   { key: "batches", label: "整理批次" },
-  { key: "markers", label: "不再提出" },
+  { key: "markers", label: "已忽略" },
 ] as const;
 
 type TabKey = (typeof tabs)[number]["key"];
@@ -105,7 +105,7 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
 }
 
 /**
- * 曲库（管理员）：从目录读取音乐，再自动对上外部资料。顶部的流程条写每一步的现状（目录、扫描、识别、补全、等你决定），点一下去对应的标签页或外部匹配；
+ * 曲库（管理员）：从目录读取音乐，并自动匹配外部信息。顶部的流程条写每一步的现状（目录、扫描、识别、补全、等你决定），点一下去对应的标签页或外部匹配；
  * 五个标签页写进地址（tab）：目录与扫描、上传、自动整理、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。
  * 管理员专用，由路由层的 AdminGate 把关。各分区组件沿用原来的，只是按标签页重新组合。
  */
@@ -114,7 +114,7 @@ export function LibraryPage({ search }: { search: LibrarySearch }) {
   const tab: TabKey = search.tab ?? "dirs";
   const items: LinkSegment[] = tabs.map((item) => ({ key: item.key, label: item.label, current: tab === item.key, accessibleName: item.label }));
   return (
-    <Page title="曲库" description="从目录读取音乐，再自动对上外部资料。">
+    <Page title="曲库" description="从目录读取音乐，并自动匹配外部信息。">
       <FlowSteps label="曲库的处理流程">
         <LibraryFlowSteps />
         <CurationFlowSteps settings={settings.data} />

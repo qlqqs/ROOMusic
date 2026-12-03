@@ -14,7 +14,7 @@ export function ShelvedItems() {
   useMutationToast(retry, {});
   const submit = (target: string) => retry.mutate(target, { onSuccess: () => setPage(1) });
   return (
-    <QueryContent query={query} loading={<Skeleton label="正在加载搁置项" lines={2} />}>
+    <QueryContent query={query} loading={<Skeleton label="正在加载搁置项…" lines={2} />}>
       {({ items, pagination }) => (
         <>
           <ul className={styles.linkList}>

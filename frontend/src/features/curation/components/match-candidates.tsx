@@ -51,13 +51,13 @@ export function MatchCandidates({
                 <Button
                   variant="icon"
                   icon={<Check size={16} />}
-                  label={`选这一版：${name}`}
-                  tooltip="选这一版"
+                  label={`选择此发行：${name}`}
+                  tooltip="选择此发行"
                   disabled={select.isPending || select.isSuccess}
                   onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
                 />
               ) : null}
-              {pending === candidate.external_id ? <span className={styles.pending}>正在写入…</span> : null}
+              {pending === candidate.external_id ? <span className={styles.pending}>正在保存…</span> : null}
             </li>
           );
         })}
@@ -66,7 +66,7 @@ export function MatchCandidates({
         <FailureNotice
           error={select.error}
           context="write"
-          messages={{ item_stale: "候选已经变了，页面刷新后请再看一下。" }}
+          messages={{ item_stale: "候选已更改，页面已刷新，请重新确认。" }}
         />
       ) : null}
     </>

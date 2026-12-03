@@ -22,10 +22,10 @@ function splitOnly(entry: CorrectionEntryDTO): boolean {
 /** 不再生效的每种原因各用一个图标，提示只写这一条自己的原因。 */
 const inactiveReasons: Record<CorrectionInactiveReason, { icon: LucideIcon; text: string }> = {
   reverted: { icon: Undo2, text: "已撤销" },
-  manual: { icon: UserPen, text: "有了人工修改" },
-  local_changed: { icon: FileDiff, text: "本地文字变了" },
+  manual: { icon: UserPen, text: "已有人工修改" },
+  local_changed: { icon: FileDiff, text: "本地文字已更改" },
   basis_invalid: { icon: FileX, text: "原有依据已失效" },
-  superseded: { icon: History, text: "这个目录后来又修正了一轮" },
+  superseded: { icon: History, text: "此目录之后又进行了修正" },
 };
 
 function inactiveText(entry: CorrectionEntryDTO): string {
@@ -48,9 +48,9 @@ function entryDescription(entry: CorrectionEntryDTO): string {
     entry.before === ""
       ? `${field}：${entry.after}`
       : entry.before === entry.after
-        ? `${field}：${entry.after}（${splitOnly(entry) ? "按原文的分隔符拆成几位艺人，" : ""}显示不变）`
+        ? `${field}：${entry.after}（${splitOnly(entry) ? "按原文的分隔符拆分为多位艺人，" : ""}显示不变）`
         : `${field}：${entry.before} 改为 ${entry.after}`;
-  const notes = [correctionForMatchingOnly(entry.field) ? "只供识别，不改显示" : "", entry.active ? "" : inactiveText(entry), ...entry.sources.map((source) => `出处 ${correctionSourceText(source)}`)].filter((part) => part !== "");
+  const notes = [correctionForMatchingOnly(entry.field) ? "仅用于识别，不更改显示" : "", entry.active ? "" : inactiveText(entry), ...entry.sources.map((source) => `出处 ${correctionSourceText(source)}`)].filter((part) => part !== "");
   return [change, ...notes].join("；");
 }
 
@@ -84,12 +84,12 @@ function CorrectionEntry({ entry }: { entry: CorrectionEntryDTO }) {
       <VisuallyHidden>{entryDescription(entry)}</VisuallyHidden>
       <span className={styles.entryMarks}>
         {splitOnly(entry) ? (
-          <MarkIcon tip="按原文的分隔符拆成几位艺人，显示不变">
+          <MarkIcon tip="按原文的分隔符拆分为多位艺人，显示不变">
             <Split size={14} aria-hidden="true" />
           </MarkIcon>
         ) : null}
         {correctionForMatchingOnly(entry.field) ? (
-          <MarkIcon tip="只供识别，不改显示">
+          <MarkIcon tip="仅用于识别，不更改显示">
             <ScanSearch size={14} aria-hidden="true" />
           </MarkIcon>
         ) : null}
@@ -142,12 +142,12 @@ function CorrectionBlock({ item, refilling, refilled, onRefill, onRevert }: Corr
             variant="icon"
             icon={<RefreshCw size={16} />}
             label={`重新修正《${title}》所在的目录`}
-            tooltip="重新修正这张专辑所在的目录"
+            tooltip="重新修正此专辑所在的目录"
             busy={refilling}
             disabled={refilled}
             onClick={onRefill}
           />
-          {active ? <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销《${title}》的模型修正`} tooltip="撤销这张的模型修正" onClick={onRevert} /> : null}
+          {active ? <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销《${title}》的模型修正`} tooltip="撤销此专辑的模型修正" onClick={onRevert} /> : null}
         </span>
       </div>
       {open ? (
@@ -162,7 +162,7 @@ function CorrectionBlock({ item, refilling, refilled, onRefill, onRevert }: Corr
 }
 
 /**
- * “外部匹配 › 模型修正”（ADR 0010 第 3 节）：模型只依据本地文件名、目录与标签修正，每个值都核对过出处。按专辑分块，
+ * “外部匹配 › 模型修正”（ADR 0010 第 3 节）：模型只依据本地文件名、目录和标签进行修正，每个值都已核对来源。按专辑分块，
  * 每块默认收起，展开后列出逐项的修正前后；出处在每项的浮层里。分段“生效中”（至少一项仍生效）与“已不再生效”写进地址（state），计数来自 summary。
  * 每块可以重新修正所在的目录、撤销这张的修正；“重试搁置的目录”和“撤销全部模型修正”在“更多操作”菜单里。
  */
@@ -170,7 +170,7 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
   const corrections = useCorrections(page, state);
   const revert = useRevertCorrections(refresh);
   const refill = useRefillCorrection();
-  useMutationToast(refill, { success: "已放回待修正，模型稍后会重新修正这个目录。" });
+  useMutationToast(refill, { success: "已重新加入待修正队列，模型稍后将重新修正此目录。" });
   const [target, setTarget] = useState<CorrectedRelease | "all" | null>(null);
   const summary = corrections.data?.summary;
   const segments: LinkSegment[] = (["active", "inactive"] as const).map((key) => {
@@ -192,7 +192,7 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
           items={segments}
           renderLink={(item, props) => <Link to="/matches" search={{ tab: "corrections", state: item.key === "inactive" ? "inactive" : undefined }} activeOptions={{ explicitUndefined: true }} {...props} />}
         />
-        <p className={styles.hint}>模型只依据本地文件名、目录与标签修正，每个值都核对过出处。</p>
+        <p className={styles.hint}>模型只依据本地文件名、目录和标签进行修正，每个值都已核对来源。</p>
         <span className={styles.toolbarEnd}>
           <MenuButton
             label="模型修正的更多操作"
@@ -205,10 +205,10 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
         </span>
       </div>
       {revert.isSuccess && target === null ? <RevertResult reverted={revert.data.data.reverted} skipped={revert.data.data.skipped} /> : null}
-      <QueryContent query={corrections} loading={<Skeleton label="正在加载模型修正" lines={4} />}>
+      <QueryContent query={corrections} loading={<Skeleton label="正在加载模型修正…" lines={4} />}>
         {(data) =>
           data.items.length === 0 ? (
-            <p className={styles.muted}>{state === "active" ? "模型还没有修正过专辑。" : "没有已不再生效的修正。"}</p>
+            <p className={styles.muted}>{state === "active" ? "模型还没有修正过专辑。" : "没有已失效的修正。"}</p>
           ) : (
             <ul className={styles.blocks} aria-busy={corrections.isPlaceholderData}>
               {data.items.map((item) => (
@@ -235,7 +235,7 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
       )}
       <ConfirmDialog
         open={target !== null}
-        title={target === "all" ? "撤销全部模型修正？" : target === null ? "撤销这张的模型修正？" : `撤销《${target.title}》的模型修正？`}
+        title={target === "all" ? "撤销全部模型修正？" : target === null ? "撤销此专辑的模型修正？" : `撤销《${target.title}》的模型修正？`}
         confirmLabel="撤销"
         pending={revert.isPending}
         error={revert.isError ? <FailureNotice error={revert.error} context="write" /> : undefined}
@@ -250,10 +250,10 @@ export function CorrectionsView({ state, page, refresh }: { state: CorrectionSta
       >
         <p>
           {target === "all"
-            ? "撤掉模型修正写入的值，回到扫描的解读（之后被外部资料或人工修正接管的保留）。"
-            : "撤掉模型给这张专辑写入的值，回到扫描的解读；同一目录里其他专辑的修正保留。"}
+            ? "撤销模型修正写入的值，恢复为扫描结果（之后由外部信息或人工修正接管的值保留）。"
+            : "撤销模型为此专辑写入的值，恢复为扫描结果；同一目录中其他专辑的修正保留。"}
         </p>
-        <p className={styles.muted}>撤销之后，同样的值不会再自动写入；需要时可以在“曲库 › 记录 › 不再提出”里清除。</p>
+        <p className={styles.muted}>撤销后，相同的值不会再自动写入；需要时可以在“曲库 › 记录 › 已忽略”中取消忽略。</p>
       </ConfirmDialog>
     </div>
   );

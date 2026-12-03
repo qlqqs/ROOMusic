@@ -9,11 +9,11 @@ import styles from "./curation-sections.module.css";
 
 /** 总开关那一行的说明：开着时写谁在什么时候打开；打开它的管理员不可用时说明后台已停止；关着时说明打开后会做什么。 */
 function switchDescription(settings: CurationSettingsDTO): string {
-  if (!settings.enabled) return "打开后，后台会查询外部源并自动补全资料。已写入的内容随时可以撤销。";
-  if (settings.inactive_reason === "enabler_unavailable") return "打开它的管理员已不可用，后台已经停止。";
+  if (!settings.enabled) return "启用后，后台会查询外部来源并自动补全信息。已写入的内容随时可以撤销。";
+  if (settings.inactive_reason === "enabler_unavailable") return "启用它的管理员已不可用，后台已停止。";
   const who = settings.enabled_by === null ? "" : `由 ${settings.enabled_by.username} `;
   const when = settings.enabled_at === null ? "" : `于 ${formatDateTime(settings.enabled_at)} `;
-  return `${who}${when}打开。关闭后后台停止查询，已写入的内容仍可按来源撤销。`;
+  return `${who}${when}启用。停用后后台将停止查询，已写入的内容仍可按来源撤销。`;
 }
 
 /**
@@ -34,9 +34,9 @@ export function CurationSwitchSection() {
   return (
     <SettingsGroup
       title="自动整理"
-      footer={update.isError ? <FailureNotice error={update.error} context="write" title="设置没有改成" /> : null}
+      footer={update.isError ? <FailureNotice error={update.error} context="write" title="无法更改设置" /> : null}
     >
-      <QueryContent query={settings} loading={<Skeleton label="正在加载自动整理设置" lines={2} />}>
+      <QueryContent query={settings} loading={<Skeleton label="正在加载自动整理设置…" lines={2} />}>
         {(data) => {
           const enabled = pendingEnabled ?? data.enabled;
           return (
@@ -59,8 +59,8 @@ export function CurationSwitchSection() {
       </QueryContent>
       <ConfirmDialog
         open={confirming}
-        title="打开自动整理？"
-        confirmLabel="打开"
+        title="启用自动整理？"
+        confirmLabel="启用"
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
@@ -82,13 +82,13 @@ function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean
   return (
     <SettingRow
       label={paused ? "后台已暂停" : stopped ? "后台未运行" : "后台运行中"}
-      description={paused ? "匹配与下载已停下，已写入的内容不变。" : "暂停后匹配与下载停下，已写入的内容不变。"}
+      description={paused ? "匹配和下载已停止，已写入的内容保持不变。" : "暂停后匹配和下载将停止，已写入的内容保持不变。"}
       nested
       plainLabel
     >
       {({ descriptionId }) => (
         <Button variant="outline" icon={paused ? <Play size={16} /> : <Pause size={16} />} aria-describedby={descriptionId} busy={busy} onClick={() => onChange(!paused)}>
-          {saving ? (paused ? "正在暂停" : "正在继续") : verb}
+          {saving ? (paused ? "正在暂停…" : "正在继续…") : verb}
         </Button>
       )}
     </SettingRow>
@@ -100,9 +100,9 @@ function EnableConsent({ sources }: { sources: readonly CurationSourceDTO[] | un
   const enabled = (sources ?? []).filter((source) => source.enabled);
   return (
     <div className={styles.consent}>
-      <p>打开之后，这台服务器会在后台直接连接下面这些网站，把曲库和它们的资料对上，自动补全封面、歌词与空着的信息：</p>
+      <p>启用后，此服务器会在后台直接连接以下网站，将曲库与其信息进行匹配，并自动补全封面、歌词和缺失的信息：</p>
       {enabled.length === 0 ? (
-        <p>自动整理可使用的外部源目前都未启用。</p>
+        <p>自动整理可使用的外部来源目前均未启用。</p>
       ) : (
         <ul>
           {enabled.map((source) => (
@@ -113,7 +113,7 @@ function EnableConsent({ sources }: { sources: readonly CurationSourceDTO[] | un
           ))}
         </ul>
       )}
-      <p>不发送音频、文件路径与这台服务器的信息。之后不再逐项询问；每一项自动修改都可以撤销。</p>
+      <p>不会发送音频、文件路径和此服务器的信息。之后不再逐项询问；每一项自动修改都可以撤销。</p>
     </div>
   );
 }

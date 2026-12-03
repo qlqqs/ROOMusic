@@ -16,7 +16,7 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
   const paused = correction.pause_reason !== null;
   return (
     <>
-      <SettingRow label="模型修正" description="模型只依据本地文件名、目录名和标签修正扫描的解读，每个值都核对过出处；显示时排在人工修改之后，先于扫描和外部资料。" plainLabel>
+      <SettingRow label="模型修正" description="模型只依据本地文件名、目录名和标签修正扫描结果，每个值都已核对来源；显示优先级低于人工修改，高于扫描结果和外部信息。" plainLabel>
         <span className={styles.footerRow}>
           <span className={styles.value}>
             <span className={styles.iconLabel} title="待修正的目录" role="img" aria-label={`待修正 ${formatCount(pending)} 个目录`}>
@@ -26,14 +26,14 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
             {correction.shelved > 0 ? (
               <>
                 <span aria-hidden="true"> · </span>
-                <span className={styles.iconLabel} title="搁置的目录：模型三次都没给出可用的结果" role="img" aria-label={`搁置 ${formatCount(correction.shelved)} 个目录`}>
+                <span className={styles.iconLabel} title="已搁置的目录：模型三次均未给出可用结果" role="img" aria-label={`搁置 ${formatCount(correction.shelved)} 个目录`}>
                   <Archive size={16} aria-hidden="true" />
                   <span aria-hidden="true">{formatCount(correction.shelved)}</span>
                 </span>
               </>
             ) : null}
           </span>
-          <Link to="/matches" search={{ tab: "corrections" }} className={styles.countLink} aria-label={`已修正 ${formatCount(correction.corrected_releases)} 张，在外部匹配里查看`}>
+          <Link to="/matches" search={{ tab: "corrections" }} className={styles.countLink} aria-label={`已修正 ${formatCount(correction.corrected_releases)} 张，在外部匹配中查看`}>
             <PenLine size={16} aria-hidden="true" />
             <span aria-hidden="true">{formatCount(correction.corrected_releases)} 张</span>
             <ChevronRight size={16} aria-hidden="true" />
@@ -58,7 +58,7 @@ export function RevertResult({ reverted, skipped }: { reverted: number; skipped:
       ...(reasons.length === 0 ? {} : { duration: null }),
       message: (
         <>
-          {`撤销了 ${formatCount(reverted)} 次修正`}
+          {`撤销 ${formatCount(reverted)} 次修正`}
           {skipped.length === 0 ? "。" : `，跳过 ${formatCount(skipped.length)} 项：`}
           {reasons.length === 0 ? null : (
             <ul className={styles.resultList}>

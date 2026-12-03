@@ -78,7 +78,7 @@ function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: Reloca
           error={failed.error}
           context="write"
           messages={relocateFailureMessages}
-          title={failed.uncertain ? "结果未确认" : "操作没有完成"}
+          title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
           action={failed.uncertain ? <Button onClick={() => commands.retry(callbacks)}>重试</Button> : undefined}
         />
       )}

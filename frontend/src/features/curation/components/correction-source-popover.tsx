@@ -48,7 +48,7 @@ export function CorrectionSourcePopover({ label, sources, value }: { label: stri
   if (sources.length === 0) return null;
   return (
     <span ref={wrapRef} className={styles.wrap}>
-      <Button variant="icon" icon={<FileText size={15} />} label={label} tooltip="看出处" aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog" onClick={() => setOpen((current) => !current)} />
+      <Button variant="icon" icon={<FileText size={15} />} label={label} tooltip="查看出处" aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog" onClick={() => setOpen((current) => !current)} />
       {open ? (
         <div id={id} role="dialog" aria-label={label} className={styles.popover}>
           <ul className={styles.list}>

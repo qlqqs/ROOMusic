@@ -20,9 +20,9 @@ export function ArtistWebQueueControl() {
   const status = running
     ? data.retry_at === null
       ? progress
-      : `额度用完，${formatDateTime(data.retry_at)} 继续`
+      : `额度已用完，将于 ${formatDateTime(data.retry_at)} 继续`
     : data.state === "stopped" && progress !== null
-      ? `已停在 ${progress}`
+      ? `已停止于 ${progress}`
       : null;
   return (
     <span className={styles.control}>
@@ -36,7 +36,7 @@ export function ArtistWebQueueControl() {
           variant="icon"
           icon={<CircleStop size={16} />}
           label="停止整理艺人"
-          tooltip="停止整理艺人：没查的保留，之后可以接着查"
+          tooltip="停止整理艺人：未查询的艺人保留，之后可以继续"
           disabled={!data.can_stop || command.isPending}
           onClick={() => command.mutate("stop")}
         />
@@ -44,8 +44,8 @@ export function ArtistWebQueueControl() {
         <Button
           variant="icon"
           icon={<UserRoundSearch size={16} />}
-          label={data.state === "stopped" ? "接着整理艺人" : "整理艺人"}
-          tooltip="整理艺人：把没对上 MusicBrainz 的艺人逐个联网查找，专辑艺人在前"
+          label={data.state === "stopped" ? "继续整理艺人" : "整理艺人"}
+          tooltip="整理艺人：逐个联网查找未匹配 MusicBrainz 的艺人，专辑艺人优先"
           disabled={!data.can_start || command.isPending}
           onClick={() => command.mutate("start")}
         />

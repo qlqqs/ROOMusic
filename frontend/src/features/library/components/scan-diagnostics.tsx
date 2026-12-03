@@ -19,7 +19,7 @@ const columns: Column<DiagnosticDTO>[] = [
 
 function DiagnosticsBody({ page, finished }: { page: DiagnosticsPageDTO; finished: boolean }) {
   if (page.summary.total === 0) {
-    return <p>{finished ? "本次扫描没有发现需要检查的问题。" : "到目前为止没有发现需要检查的问题。"}</p>;
+    return <p>{finished ? "本次扫描未发现需要检查的问题。" : "目前未发现需要检查的问题。"}</p>;
   }
   return (
     <>
@@ -57,7 +57,7 @@ export function ScanDiagnostics({ scanId, finished, headingRef }: { scanId: stri
         </Button>
       }
     >
-      <QueryContent query={diagnostics} loading={<Skeleton label="正在加载诊断" lines={3} />}>
+      <QueryContent query={diagnostics} loading={<Skeleton label="正在加载诊断…" lines={3} />}>
         {(page) => <DiagnosticsBody page={page} finished={finished} />}
       </QueryContent>
     </Panel>

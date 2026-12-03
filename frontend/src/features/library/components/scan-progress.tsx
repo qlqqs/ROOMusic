@@ -45,7 +45,7 @@ export function ScanProgress({ scan, showRoot = false }: ScanProgressProps) {
         ) : (
           <>
             <span className={styles.percent}>{percent}%</span>
-            {stage === null ? null : <span>{stopped ? `停在${stage}` : stage}</span>}
+            {stage === null ? null : <span>{stopped ? `停止于${stage}` : stage}</span>}
           </>
         )}
       </p>

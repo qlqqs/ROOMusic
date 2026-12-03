@@ -34,7 +34,7 @@ export function DisableRootDialog({ root, commands, onClose }: DisableRootDialog
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={rootFailureMessages} title="结果未确认" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={rootFailureMessages} title="无法确认结果" />
         )
       }
       onConfirm={() => {
@@ -47,7 +47,7 @@ export function DisableRootDialog({ root, commands, onClose }: DisableRootDialog
         onClose();
       }}
     >
-      <p>停用后，扫描会跳过这个目录，里面的曲目也不能播放。恢复后就能再播。</p>
+      <p>停用后，扫描将跳过此目录，其中的曲目也无法播放。恢复后即可再次播放。</p>
     </ConfirmDialog>
   );
 }
