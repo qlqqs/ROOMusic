@@ -24,7 +24,7 @@ export function ClearHistoryDialog({ open, state, onConfirm, onCancel }: ClearHi
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      <p>全部播放记录都会被清除，不能恢复。</p>
+      <p>全部播放记录都将被清除，且无法恢复。</p>
     </ConfirmDialog>
   );
 }

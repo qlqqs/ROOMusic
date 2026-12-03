@@ -16,7 +16,7 @@ export function ratingSubject(target: RatingTarget): string {
 
 /** 还没读到评分时读屏与提示说什么。 */
 export function unavailableRatingText(failed: boolean): string {
-  return failed ? "暂时读不到评分" : "正在读取评分";
+  return failed ? "暂时无法加载评分" : "正在加载评分…";
 }
 
 type RatingControlProps = {

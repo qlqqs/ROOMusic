@@ -40,7 +40,7 @@ function NotFound() {
   return (
     <Page title="歌单不存在">
       <p>
-        它可能已被删除。 <Link to="/me/playlists">回到歌单</Link>
+        该歌单可能已被删除。 <Link to="/me/playlists">返回歌单</Link>
       </p>
     </Page>
   );
@@ -174,7 +174,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
         succeeded();
         const position = result.item.position;
         const targetPage = Math.ceil(position / PLAYLIST_ITEMS_PAGE_SIZE);
-        toast.show({ key: TOAST_KEY, tone: "success", message: result.outcome === "already_present" ? `《${title}》已在歌单里。` : `已放回《${title}》，在第 ${formatCount(position)} 首。` });
+        toast.show({ key: TOAST_KEY, tone: "success", message: result.outcome === "already_present" ? `《${title}》已在歌单中` : `已放回《${title}》，在第 ${formatCount(position)} 首` });
         if (targetPage !== page) goToPage(targetPage);
       },
     };
@@ -238,19 +238,19 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
             detail={summary === undefined ? "" : playlistDurationText({ ...summary, track_count: trackCount ?? summary.track_count })}
           />
           {state !== undefined && state.over_limit_count > 0 ? <Notice tone="warning">{overLimitText(state.over_limit_count)}</Notice> : null}
-          {changed ? <p role="status" className={styles.note}>歌单有变化，正在重新读取。</p> : null}
+          {changed ? <p role="status" className={styles.note}>歌单已更改，正在重新加载。</p> : null}
           {items.isError && !changed ? <QueryFailure query={items} /> : null}
           {data === undefined || outOfRange ? (
             items.isError ? null : <Skeleton label="正在加载歌单" lines={6} />
           ) : total === 0 ? (
-            <EmptyState icon={<ListMusic />} title="歌单里还没有曲目" action={<Link to="/albums">去专辑里挑选</Link>}>
-              在任意曲目的“更多”里选“添加到歌单…”，或在专辑页把整张专辑加进来。
+            <EmptyState icon={<ListMusic />} title="歌单里还没有曲目" action={<Link to="/albums">浏览专辑</Link>}>
+              在任意曲目的“更多”中选择“添加到歌单…”，或在专辑页添加整张专辑。
             </EmptyState>
           ) : data.items.length === 0 ? (
             <p>
-              这一页没有曲目。{" "}
+              此页没有曲目。{" "}
               <Link to="/me/playlists/$playlistId" params={{ playlistId }} search={{}}>
-                回到第一页
+                返回第一页
               </Link>
             </p>
           ) : (
@@ -354,10 +354,10 @@ function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDro
   };
   const positionOf = (id: UniqueIdentifier) => firstPosition + Math.max(0, ids.indexOf(String(id)));
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，现在是第 ${positionOf(active.id)} 首。`,
-    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》移到第 ${positionOf(over.id)} 首。`),
-    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》放回原处。` : `《${titleOf(active.id)}》放在第 ${positionOf(over.id)} 首。`),
-    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》放回原处。`,
+    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，当前位于第 ${positionOf(active.id)} 首。`,
+    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》已移到第 ${positionOf(over.id)} 首。`),
+    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》已放回原处。` : `《${titleOf(active.id)}》已放在第 ${positionOf(over.id)} 首。`),
+    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》已放回原处。`,
   };
   function dragEnd({ active, over }: DragEndEvent) {
     if (over === null || active.id === over.id) return;

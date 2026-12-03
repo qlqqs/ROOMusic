@@ -148,7 +148,7 @@ function PlaylistRows() {
   if (data !== undefined && data.items.length === 0) {
     return (
       <li className={styles.empty} data-kind="plain">
-        还没有歌单，点“＋”新建一个。
+        还没有歌单。点击“＋”新建歌单。
       </li>
     );
   }

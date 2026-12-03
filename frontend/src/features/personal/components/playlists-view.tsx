@@ -75,7 +75,7 @@ export function PlaylistsView({ page }: { page: number }) {
                   </Button>
                 }
               >
-                把喜欢的曲目收成一组，按自己的顺序播放。也可以在任意曲目的“更多”里添加。
+                将喜欢的曲目整理成歌单，按自己的顺序播放。也可以在任意曲目的“更多”中添加。
               </EmptyState>
             ) : (
               <div className={styles.results} aria-busy={list.isPlaceholderData}>

@@ -53,7 +53,7 @@ export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailD
   const playable = capability.data === undefined ? [] : tracks.filter((track) => reasonOf(track, capability.data) === null);
   const skipped = tracks.length - playable.length;
   const unavailable = playable.length === 0;
-  const disabledReason = capability.isError ? "无法检查播放能力，请重试。" : capability.data === undefined ? "正在检查播放能力…" : unavailable ? "这个版本没有能播放的曲目。" : null;
+  const disabledReason = capability.isError ? "无法检查播放能力，请重试。" : capability.data === undefined ? "正在检查播放能力…" : unavailable ? "此发行没有可播放的曲目。" : null;
   function perform(kind: Kind) {
     let result;
     if (kind === "shuffle") {
@@ -67,7 +67,7 @@ export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailD
     else if (kind === "next") result = engine.playNext(playable);
     else result = engine.enqueue(playable);
     if (result === "queue_full") {
-      setNotice({ text: "队列已满，请先移除一些条目。", quiet: false });
+      setNotice({ text: "队列已满，请先移除部分条目。", quiet: false });
       return;
     }
     setNotice({ text: `${doneText[kind]} ${playable.length} 首${skipped === 0 ? "。" : `，跳过 ${skipped} 首不可播放的曲目。`}`, quiet: (kind === "play" || kind === "shuffle") && skipped === 0 });

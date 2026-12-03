@@ -9,7 +9,7 @@ const announcements: Record<ConnectionPhase, string> = {
   online: "",
   waiting: "",
   browser_offline: "网络已断开，恢复后会自动重新连接。",
-  unreachable: "连不上服务器，稍后自动重连。",
+  unreachable: "无法连接服务器，稍后将自动重新连接。",
   probing: "",
   recovered: "已恢复连接。",
 };

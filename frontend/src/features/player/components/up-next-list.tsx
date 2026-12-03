@@ -20,7 +20,7 @@ export function UpNextList() {
   return <section className={styles.panel} aria-labelledby={headingId}>
     <h2 id={headingId} className={styles.heading}><VisuallyHidden>接下来</VisuallyHidden></h2>
     {snapshot.queue.mode === "shuffle" ? <p className={styles.note}>随机播放中，顺序以实际播放为准</p> : null}
-    {entries.length === 0 ? <p className={styles.empty}>队列里没有接下来的曲目</p> : <ol role="list" className={styles.list}>
+    {entries.length === 0 ? <p className={styles.empty}>队列中没有后续曲目</p> : <ol role="list" className={styles.list}>
       {entries.map((entry) => {
         const failure = snapshot.failures[entry.entryId];
         return <li key={entry.entryId}>

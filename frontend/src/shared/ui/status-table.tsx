@@ -64,8 +64,8 @@ export function StatusRow({ icon, label, detail, value, tone = "default", meter,
  */
 export function PendingStatusRow({ icon, label, query }: { icon: ReactNode; label: string; query: { isError: boolean; refetch: () => unknown } }) {
   return query.isError ? (
-    <StatusRow icon={icon} label={label} detail="无法读取" action={<Button aria-label={`重试读取${label}`} onClick={() => void query.refetch()}>重试</Button>} />
+    <StatusRow icon={icon} label={label} detail="无法加载" action={<Button aria-label={`重新加载${label}`} onClick={() => void query.refetch()}>重试</Button>} />
   ) : (
-    <StatusRow icon={icon} label={label} detail="正在读取…" />
+    <StatusRow icon={icon} label={label} detail="正在加载…" />
   );
 }

@@ -6,7 +6,7 @@ import { AuthLayout } from "./auth-layout";
 export function ServiceUnavailablePage({ failure, onRetry }: { failure: ApiFailure; onRetry: () => void }) {
   const description = describeFailure(failure);
   return (
-    <AuthLayout title="暂时无法使用" description="没能连接到 ROOMusic 服务。">
+    <AuthLayout title="暂时无法使用" description="无法连接到 ROOMusic 服务。">
       <Notice tone="error" requestId={description.requestId} action={<Button onClick={onRetry}>重试</Button>}>
         {description.message}
       </Notice>

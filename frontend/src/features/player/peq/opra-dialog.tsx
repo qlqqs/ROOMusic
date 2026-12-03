@@ -14,7 +14,7 @@ function OpraAttribution() {
     <footer className={styles.attribution}>
       <img src={opraLogo} alt="OPRA" width={60} height={24} />
       <p>
-        OPRA 是社区维护的耳机校正曲线目录，数据按 CC BY-SA 4.0 使用。<a href={OPRA_REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
+        OPRA 是社区维护的耳机校正曲线目录，数据按 CC BY-SA 4.0 许可使用。<a href={OPRA_REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
       </p>
     </footer>
   );

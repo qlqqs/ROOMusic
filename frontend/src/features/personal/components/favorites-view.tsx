@@ -112,16 +112,16 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
         failure === null ? <AlbumGridSkeleton /> : null
       ) : total === 0 && retained.rows.length === 0 ? (
         <p>
-          还没有收藏的专辑。 <Link to="/albums">去专辑页看看</Link>
+          还没有收藏的专辑。 <Link to="/albums">浏览专辑</Link>
         </p>
       ) : (
         <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
           {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
           {retained.rows.length === 0 ? (
             <p>
-              这一页没有收藏。{" "}
+              此页没有收藏。{" "}
               <Link to="/me/favorites" search={tabSearch("albums")}>
-                回到第一页
+                返回第一页
               </Link>
             </p>
           ) : (
@@ -206,21 +206,21 @@ function FavoriteArtistsSection({ page }: { page: number }) {
     <Panel title="收藏的艺人" headingRef={headingRef}>
       {failure}
       {preparing ? (
-        <p role="status">艺人信息正在整理，请稍后再试。</p>
+        <p role="status">艺人信息正在整理，请稍后重试。</p>
       ) : list.data === undefined || outOfRange ? (
-        failure === null ? <Skeleton label="正在加载收藏的艺人" lines={4} /> : null
+        failure === null ? <Skeleton label="正在加载收藏的艺人…" lines={4} /> : null
       ) : total === 0 && retained.rows.length === 0 ? (
         <p>
-          还没有收藏的艺人。 <Link to="/artists">去艺人页看看</Link>
+          还没有收藏的艺人。 <Link to="/artists">浏览艺人</Link>
         </p>
       ) : (
         <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
           {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
           {retained.rows.length === 0 ? (
             <p>
-              这一页没有收藏。{" "}
+              此页没有收藏。{" "}
               <Link to="/me/favorites" search={tabSearch("artists")}>
-                回到第一页
+                返回第一页
               </Link>
             </p>
           ) : (

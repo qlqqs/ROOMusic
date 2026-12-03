@@ -63,7 +63,7 @@ function AddToPlaylistBody({ trackIds, onAdded, onClose, onPendingChange }: Body
           </Button>
         )}
         onPendingChange={onPendingChange}
-        onCreated={(result) => onAdded(single ? `已新建《${result.playlist.name}》并加入。` : `已新建《${result.playlist.name}》，加入了 ${formatCount(result.added_count)} 首。`)}
+        onCreated={(result) => onAdded(single ? `已新建《${result.playlist.name}》并添加` : `已新建《${result.playlist.name}》，并添加 ${formatCount(result.added_count)} 首`)}
       />
     );
   }
@@ -108,9 +108,9 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
     <div className={styles.content}>
       {picker.data === undefined ? (
         picker.isError ? (
-          <LoadFailure error={picker.error} onRetry={picker.refetch} title="没有读到歌单" />
+          <LoadFailure error={picker.error} onRetry={picker.refetch} title="无法加载歌单" />
         ) : (
-          <Skeleton label="正在读取歌单" lines={3} />
+          <Skeleton label="正在加载歌单…" lines={3} />
         )
       ) : playlists.length === 0 ? (
         <p>还没有歌单。</p>
@@ -119,7 +119,7 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
           {playlists.map((playlist) => {
             const present = containing.data?.has(playlist.id) === true;
             const full = playlist.track_count >= PERSONAL_TRACK_LIMIT;
-            const state = present ? "已在歌单里" : full ? "已满" : null;
+            const state = present ? "已在歌单中" : full ? "已满" : null;
             return (
               <li key={playlist.id}>
                 <button
@@ -142,7 +142,7 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
       {picker.hasNextPage ? (
         <span className={styles.more}>
           <Button busy={picker.isFetchingNextPage} onClick={() => void picker.fetchNextPage()}>
-            {picker.isFetchingNextPage ? "正在读取…" : "显示更多歌单"}
+            {picker.isFetchingNextPage ? "正在加载…" : "显示更多歌单"}
           </Button>
         </span>
       ) : null}

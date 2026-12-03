@@ -15,7 +15,7 @@ import styles from "./track-actions.module.css";
 // 评过分的曲目在动作图标左边显示只读的小星；评分在“更多操作”的第一项“评分…”，弹出星级浮层。
 // 所在行加 data-context-row 后，右键这一行（或行内按菜单键、Shift+F10）弹出同一组动作，最前面多一项“播放”。
 
-export const QUEUE_FULL_TEXT = "队列已满，请先移除一些条目。";
+export const QUEUE_FULL_TEXT = "队列已满，请先移除部分条目。";
 
 type TrackActionsProps = {
   track: PlayerTrack;

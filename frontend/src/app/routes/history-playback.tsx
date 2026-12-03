@@ -51,9 +51,9 @@ export function HistoryPlayAll({ trailing }: { trailing?: ReactNode }) {
       onLoaded: (data) => {
         const tracks = data.items.filter((item) => unplayableReason(playerTrackOfSummary(item), item.present, table) === null).map(playerTrackOfSummary);
         const skipped = data.items.length - tracks.length;
-        const scope = data.truncated ? `历史太长，只取了最近的 ${formatCount(HISTORY_QUEUE_LIMIT)} 首。` : "";
+        const scope = data.truncated ? `播放历史过长，只选取最近的 ${formatCount(HISTORY_QUEUE_LIMIT)} 首。` : "";
         if (tracks.length === 0) {
-          setNotice(`${data.items.length === 0 ? "历史里已经没有曲目了" : `这 ${formatCount(data.items.length)} 首都不能播放`}，队列没有变。${scope}`);
+          setNotice(`${data.items.length === 0 ? "播放历史中已没有曲目" : `这 ${formatCount(data.items.length)} 首都无法播放`}，队列未更改。${scope}`);
           return;
         }
         if (engine.playTracks(tracks) === "queue_full") {

@@ -20,7 +20,7 @@ export function RemoveTrackDialog({ item, state, onConfirm, onCancel }: RemoveTr
   return (
     <ConfirmDialog
       open={item !== null}
-      title="从历史中移除这首曲目？"
+      title="从播放历史中移除此曲目？"
       confirmLabel={failed === null ? "从历史中移除" : "重试移除"}
       pending={state.status === "pending"}
       error={failed === null ? undefined : <FailureNotice error={failed.error} context="write" title={failed.uncertain ? "结果未确认" : "移除失败"} />}

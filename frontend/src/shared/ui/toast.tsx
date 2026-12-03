@@ -123,7 +123,7 @@ export function failureToast(error: unknown, options: { title?: string; context?
   const failure = failureOf(error);
   const description =
     failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(failure, { ...(options.context === undefined ? {} : { context: options.context }), ...(options.messages === undefined ? {} : { messages: options.messages }) });
   return {
     tone: "error",

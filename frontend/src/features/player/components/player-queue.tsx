@@ -178,10 +178,10 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
   const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.track.title ?? "曲目";
   const positionOf = (id: UniqueIdentifier) => (indexOf.get(String(id)) ?? 0) + 1;
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，现在是第 ${positionOf(active.id)} 首。`,
-    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》移到第 ${positionOf(over.id)} 首。`),
-    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》放回原处。` : `《${titleOf(active.id)}》放在第 ${positionOf(over.id)} 首。`),
-    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》放回原处。`,
+    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，当前位于第 ${positionOf(active.id)} 首。`,
+    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》已移到第 ${positionOf(over.id)} 首。`),
+    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》已放回原处。` : `《${titleOf(active.id)}》已放在第 ${positionOf(over.id)} 首。`),
+    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》已放回原处。`,
   };
   function dragEnd({ active, over }: DragEndEvent) {
     if (over === null || active.id === over.id) return;
@@ -245,11 +245,11 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
         </section>}
         <section className={styles.group} aria-labelledby={`${playedId}-next`}>
           <h3 id={`${playedId}-next`} className={styles.groupTitle}>接下来</h3>
-          {snapshot.queue.mode === "shuffle" && upcoming.length > 0 ? <p className={styles.note}>随机播放时，列表顺序不是实际的播放顺序。</p> : null}
-          {upcoming.length === 0 ? <p className={styles.empty}>队列里没有接下来的曲目</p> : <ol role="list" className={styles.list}>{upcoming.map((entry) => rowOf(entry))}</ol>}
+          {snapshot.queue.mode === "shuffle" && upcoming.length > 0 ? <p className={styles.note}>随机播放时，列表顺序不代表实际播放顺序。</p> : null}
+          {upcoming.length === 0 ? <p className={styles.empty}>队列中没有后续曲目</p> : <ol role="list" className={styles.list}>{upcoming.map((entry) => rowOf(entry))}</ol>}
         </section>
       </SortableContext>
     </DndContext>
-    <ConfirmDialog open={confirm} title="清空播放队列？" confirmLabel="清空队列" onCancel={() => setConfirm(false)} onConfirm={() => { engine.clearQueue(); setConfirm(false); queueMicrotask(() => (heading.current ?? document.getElementById("main"))?.focus()); }}><p>播放将停止，队列中的全部条目会被移除。</p></ConfirmDialog>
+    <ConfirmDialog open={confirm} title="清空播放队列？" confirmLabel="清空队列" onCancel={() => setConfirm(false)} onConfirm={() => { engine.clearQueue(); setConfirm(false); queueMicrotask(() => (heading.current ?? document.getElementById("main"))?.focus()); }}><p>播放将停止，队列中的全部条目将被移除。</p></ConfirmDialog>
   </div>;
 }

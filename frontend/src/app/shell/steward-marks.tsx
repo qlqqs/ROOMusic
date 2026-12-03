@@ -4,7 +4,7 @@ import styles from "./steward-marks.module.css";
 
 /** 入口记号的说明（读屏经 aria-describedby 读到；记号本身是装饰）：存在的几种状态，用分号连起来；都没有时是空字符串。 */
 export function stewardStatusText({ running, awaiting, unread }: StewardActivity): string {
-  return [running ? "正在回答" : null, awaiting > 0 ? `${formatCount(awaiting)} 项修改等你确认` : null, unread > 0 ? `${formatCount(unread)} 个对话有新回答` : null]
+  return [running ? "正在回答" : null, awaiting > 0 ? `${formatCount(awaiting)} 项修改等待你确认` : null, unread > 0 ? `${formatCount(unread)} 个对话有新回答` : null]
     .filter((part) => part !== null)
     .join("；");
 }

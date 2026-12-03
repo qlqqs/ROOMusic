@@ -43,7 +43,7 @@ function BarRating({ target }: { target: RatingTarget }) {
   const status = useRatingStatus();
   const rating = status.ratingOf(target.kind, target.id);
   const { open, isOpen, popover } = useRatingPopover(target);
-  const value = rating === undefined ? (status.failed ? "暂时读不到评分" : "正在读取评分") : rating === 0 ? "未评分" : `${rating} 星`;
+  const value = rating === undefined ? (status.failed ? "暂时无法加载评分" : "正在加载评分…") : rating === 0 ? "未评分" : `${rating} 星`;
   return (
     <span className={styles.barRating} data-rated={rating !== undefined && rating > 0 ? "" : undefined}>
       <Button

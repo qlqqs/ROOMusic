@@ -40,7 +40,7 @@ export function RatingStars({ label, value, unavailableText, busy = false, size 
   const current = value ?? 0;
   const shown = blocked ? current : (preview ?? current);
   const previewing = !blocked && preview !== null && preview !== current;
-  const hint = unavailable ? unavailableText : current === 0 ? "评分" : `${ratingText(current)} · 再点一次清除`;
+  const hint = unavailable ? unavailableText : current === 0 ? "评分" : `${ratingText(current)} · 再次点击可清除`;
   const tip = useTooltip(hint);
   const ref = useRef<HTMLDivElement>(null);
   // React 只替表单控件与按钮处理 autoFocus；滑块是 div，挂载后自己聚焦一次。

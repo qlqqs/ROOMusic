@@ -35,8 +35,8 @@ export function useFavoriteMenuAction(target: FavoriteTarget, report: (text: str
     },
   };
   const retry = waiting ? (
-    <Button aria-label={`重新读取${subject}的收藏状态`} data-favorite-retry="" onClick={status.reread}>
-      重新读取
+    <Button aria-label={`重新加载${subject}的收藏状态`} data-favorite-retry="" onClick={status.reread}>
+      重新加载
     </Button>
   ) : null;
   return { action, retry };

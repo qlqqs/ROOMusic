@@ -67,7 +67,7 @@ function RecentSearchesPanel() {
     return (
       <p className={styles.hint}>
         <Search size={20} aria-hidden="true" />
-        输入艺人、专辑或曲目名开始搜索。
+        输入艺人、专辑或曲目名称开始搜索。
       </p>
     );
   }

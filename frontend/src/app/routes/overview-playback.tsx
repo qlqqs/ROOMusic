@@ -35,7 +35,7 @@ function useReleaseStarter() {
       const release = await loadRelease(target.releaseId);
       const playable = playerTracksOf(release, target.groupId).filter((track) => unplayableReason(track, true, table) === null);
       if (playable.length === 0) {
-        setResult({ kind: "text", text: `《${target.title}》没有能播放的曲目。` });
+        setResult({ kind: "text", text: `《${target.title}》没有可播放的曲目。` });
         return;
       }
       const at = target.trackId === null ? 0 : Math.max(0, playable.findIndex((track) => track.trackId === target.trackId));

@@ -11,14 +11,14 @@ import { rejectionLabels } from "./player-labels";
 import { useStreamStale } from "./use-stream-stale";
 import styles from "./device-picker.module.css";
 
-const failureMessages = { zone_offline: rejectionLabels.zone_offline, device_grouped: rejectionLabels.device_grouped, device_online: "这台设备在线，不能删除。" } as const;
+const failureMessages = { zone_offline: rejectionLabels.zone_offline, device_grouped: rejectionLabels.device_grouped, device_online: "此设备在线，无法删除。" } as const;
 const MAX_NAME_LENGTH = 64;
 
 /** 一行的第二行：离线、在别的设备的组里、别人正在用（局域网设备）、没有曲目、正在放的曲名或“已暂停”。 */
 function stateText(row: PlaybackDeviceRow, leaderName: string | null): string {
   const { device, zone } = row;
   if (!device.online) return "离线";
-  if (leaderName !== null) return `在「${leaderName}」的组里`;
+  if (leaderName !== null) return `在“${leaderName}”的编组中`;
   if (device.lan?.unavailableReason != null) return device.lan.unavailableReason;
   if (row.occupant !== null) return `${row.occupant} 正在使用`;
   if (zone === null || zone.current === null) return "未播放";
@@ -34,7 +34,7 @@ export function DeviceButton({ className }: { className?: string | undefined }) 
   const stale = useStreamStale();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const name = remoteName === null ? "播放设备" : `正在控制：${remoteName}`;
-  const label = stale ? `${name}（和服务器断开，播放状态可能不是最新）` : name;
+  const label = stale ? `${name}（与服务器断开连接，播放状态可能不是最新）` : name;
   return <span className={cx(styles.device, className)} data-remote={remoteName === null ? undefined : ""} data-stale={stale ? "" : undefined}>
     <Button variant="icon" icon={<MonitorSpeaker size={18} />} label={label} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())} />
     <DeviceDialog anchor={anchor} onClose={() => setAnchor(null)} />
@@ -73,13 +73,13 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
   function activate(row: PlaybackDeviceRow, then: () => Promise<void>) {
     setError(null);
     if (row.occupant !== null) {
-      setTakeover({ row, who: `${row.occupant} 正在使用这台设备`, then });
+      setTakeover({ row, who: `${row.occupant} 正在使用此设备`, then });
       return;
     }
     engine.activateDevice(row.device.deviceId, false).then(then).then(onClose, (failure: unknown) => {
       // 列表刷新前别人刚开始用：改为确认接管。
       const busy = failureOf(failure);
-      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用这台设备", then });
+      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备", then });
       else setError(failure);
     });
   }
@@ -153,7 +153,7 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
           <div className={styles.actions} role="group" aria-label={`${device.name}的操作`}>
             {canGroup ? <span className={styles.groupButton} data-grouped={groupSize > 0 ? "" : undefined}><Button variant="icon" icon={<Group size={16} />} label={groupSize > 0 ? `编组（${groupSize} 台）` : "编组"} onClick={() => setGroupLeader(device.deviceId)} /></span> : null}
             {memberOf === null ? null : <Button variant="icon" icon={<Unlink size={16} />} label="移出组" onClick={() => leaveGroup(memberOf, device.deviceId)} />}
-            {transferHere === null ? null : <Button variant="icon" icon={<ArrowRightLeft size={16} />} label="转到这台设备" onClick={() => transferTo(row, transferHere)} />}
+            {transferHere === null ? null : <Button variant="icon" icon={<ArrowRightLeft size={16} />} label="转到此设备" onClick={() => transferTo(row, transferHere)} />}
             {transferToLocal === null || localZoneId === undefined ? null : <Button variant="icon" icon={<ArrowRightLeft size={16} />} label="转到本机" onClick={() => transfer(transferToLocal, localZoneId)} />}
             {/* Google Cast 与 AirPlay 的格式由管理员在“局域网设备”里按设备设置。 */}
             {device.lan === null || device.kind !== "upnp" ? null : <Button variant="icon" icon={<AudioWaveform size={16} />} label="采样率上限" onClick={() => setRateRow(row)} />}
@@ -182,7 +182,7 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
       error={deleteError === null ? undefined : <FailureNotice error={deleteError} messages={failureMessages} />}
       onCancel={() => setDeleting(null)}
       onConfirm={confirmDelete}
-    ><p>它的队列会一起删除。</p></ConfirmDialog>
+    ><p>其队列将一并删除。</p></ConfirmDialog>
   </>;
 }
 
@@ -245,7 +245,7 @@ function SampleRateDialog({ row, onClose }: { row: PlaybackDeviceRow; onClose: (
     });
   }
   return <ConfirmDialog open title={`“${row.device.name}”的采样率上限`} confirmLabel="保存" pending={pending} error={error === null ? undefined : <FailureNotice error={error} />} onCancel={onClose} onConfirm={save}>
-    <p id={`${name}-note`} className={styles.ratesNote}>高于上限的音乐会转换到上限再送给设备；下一首起生效。{row.device.lan?.formatDeclared === false ? "这台设备没有说明它支持的格式。" : ""}</p>
+    <p id={`${name}-note`} className={styles.ratesNote}>高于上限的音乐会转换到上限再送给设备；下一首起生效。{row.device.lan?.formatDeclared === false ? "此设备未声明支持的格式。" : ""}</p>
     <fieldset className={styles.rates} aria-describedby={`${name}-note`}>
       <legend className={styles.visuallyHidden}>采样率上限</legend>
       {UPNP_SAMPLE_RATES.map((value) => <label key={value} className={styles.rate}>

@@ -47,7 +47,7 @@ function PlayedAt({ value }: { value: string }) {
  * 播放历史：与我喜欢的音乐、歌单同一套页面。页头是最近播放那首的专辑封面压一个时钟（没有封面时金色淡底），背景按封面取色渐变，
  * 下面是头像与用户名、“播放全部”与“···”（清除全部历史）；正文是“歌曲 N”与三页共用的曲目表（播放按钮在序号位置、双击播放、当前曲目音柱），
  * 专辑之后是“最近播放”与播放次数两列，按最近一次播放倒序，没有排序控件。没有历史时是说明计次规则的空状态。
- * 页码来自 URL；超出末页时显示空页并给出回到第一页的链接，不改写地址。
+ * 页码来自 URL；超出末页时显示空页并给出返回第一页的链接，不改写地址。
  * 文件缺失的曲目灰色显示并标“文件缺失”，专辑名不做链接（专辑可能已不可见），不能播放但能移除；文件回来后由数据自然恢复。
  * 移除与清除都先确认；成功后焦点回到“歌曲 N”（打开对话框的控件可能已经不在了；清除全部之后是页头的标题），并用顶部提示说明结果。
  */
@@ -134,11 +134,11 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
       <div className={styles.view}>
         {/* 没有历史时只有空状态，不再显示“歌曲 0”。 */}
         {total === 0 ? null : <SongsHeading headingRef={headingRef} count={total} detail={PLAY_COUNT_RULE} />}
-        <QueryContent query={history} loading={<Skeleton label="正在加载播放历史" lines={4} />}>
+        <QueryContent query={history} loading={<Skeleton label="正在加载播放历史…" lines={4} />}>
           {(data) => {
             if (data.pagination.total === 0) {
               return (
-                <EmptyState icon={<History />} title="还没有播放记录" action={<Link to="/albums">去专辑页挑一张来听</Link>}>
+                <EmptyState icon={<History />} title="还没有播放记录" action={<Link to="/albums">前往专辑页选择专辑播放</Link>}>
                   {PLAY_COUNT_RULE}
                 </EmptyState>
               );
@@ -148,9 +148,9 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
               <div className={styles.results} aria-busy={history.isPlaceholderData}>
                 {data.items.length === 0 ? (
                   <p>
-                    这一页没有记录。{" "}
+                    此页没有记录。{" "}
                     <Link to="/me/history" search={{}}>
-                      回到第一页
+                      返回第一页
                     </Link>
                   </p>
                 ) : renderRowsScope === undefined ? (
@@ -177,7 +177,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
           const title = historyTitleOf(removing);
           remove.remove(removing.track_id, {
             onSucceeded: () => {
-              toast.show({ tone: "success", message: `已从历史中移除《${title}》。` });
+              toast.show({ tone: "success", message: `已从播放历史中移除《${title}》` });
               focusHeadingOnClose.current = true;
               closeRemove();
             },
@@ -194,7 +194,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
         onConfirm={() =>
           clear.clear({
             onSucceeded: () => {
-              toast.show({ tone: "success", message: "已清除你的播放历史。" });
+              toast.show({ tone: "success", message: "已清除你的播放历史" });
               focusHeadingOnClose.current = true;
               closeClear();
             },

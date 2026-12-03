@@ -6,7 +6,7 @@ import type { PeqDocument } from "./document";
 import { usePeqPresetActions, usePeqPresets } from "./hooks";
 import styles from "./peq.module.css";
 
-const presetMessages = { peq_preset_name_taken: "已经有同名的预设。", peq_preset_limit: "预设已满 200 个，先删掉一些。" };
+const presetMessages = { peq_preset_name_taken: "已经有同名的预设。", peq_preset_limit: "最多 200 个预设。请先删除部分预设。" };
 
 function presetName(text: string): string | null {
   const name = text.trim();

@@ -16,11 +16,11 @@ import styles from "./play-all.module.css";
 export function personalQueueNotice(queued: number, queue: Pick<PersonalQueueDTO, "missing_count" | "omitted_count">, unsupported: number): string {
   const skipped = [
     queue.missing_count > 0 ? `${formatCount(queue.missing_count)} 首文件缺失` : "",
-    unsupported > 0 ? `${formatCount(unsupported)} 首不能在这里播放` : "",
+    unsupported > 0 ? `${formatCount(unsupported)} 首无法在此播放` : "",
   ].filter((part) => part !== "");
-  const head = queued === 0 ? "没有能播放的曲目，队列没有变。" : `已选择 ${formatCount(queued)} 首。`;
-  const skippedText = skipped.length === 0 ? "" : `跳过了${skipped.join("、")}。`;
-  const omitted = queue.omitted_count > 0 ? `另有 ${formatCount(queue.omitted_count)} 首超出 ${formatCount(PERSONAL_TRACK_LIMIT)} 首的上限，这次没有放进来。` : "";
+  const head = queued === 0 ? "没有可播放的曲目，队列未更改。" : `已选择 ${formatCount(queued)} 首。`;
+  const skippedText = skipped.length === 0 ? "" : `已跳过${skipped.join("、")}。`;
+  const omitted = queue.omitted_count > 0 ? `另有 ${formatCount(queue.omitted_count)} 首超出 ${formatCount(PERSONAL_TRACK_LIMIT)} 首的上限，本次未加入。` : "";
   return `${head}${skippedText}${omitted}`;
 }
 
@@ -51,7 +51,7 @@ export function PersonalPlayAll({ source, label = "播放全部", trailing }: { 
       onLoaded: (data) => {
         const { tracks, unsupported } = playableOf(data, table);
         if (tracks.length === 0) {
-          setNotice(data.total === 0 ? "还没有曲目，队列没有变。" : personalQueueNotice(0, data, unsupported));
+          setNotice(data.total === 0 ? "还没有曲目，队列未更改。" : personalQueueNotice(0, data, unsupported));
           return;
         }
         if (engine.playTracks(tracks) === "queue_full") {
@@ -69,7 +69,7 @@ export function PersonalPlayAll({ source, label = "播放全部", trailing }: { 
     <div className={styles.playAll}>
       <div className={styles.actions}>
         <Button variant="primary" icon={<Play size={16} />} disabled={disabledReason !== null} busy={queue.pending} onClick={start}>
-          {queue.pending ? "正在读取…" : label}
+          {queue.pending ? "正在加载…" : label}
         </Button>
         {trailing}
       </div>

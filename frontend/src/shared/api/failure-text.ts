@@ -18,8 +18,8 @@ const httpMessages: Readonly<Record<string, string>> = {
   method_not_allowed: "服务器不支持此操作。",
   database_unavailable: "服务暂时不可用，请稍后重试。",
   // 写请求的 Origin 与服务器信任的访问地址不一致（例如经 IP 访问而部署配置了公网地址）。
-  origin_forbidden: "请用正确的网址打开页面后重试。",
-  origin_required: "请用正确的网址打开页面后重试。",
+  origin_forbidden: "请使用正确的网址打开页面后重试。",
+  origin_required: "请使用正确的网址打开页面后重试。",
 };
 
 /** 把请求失败转成用户可读的简体中文；界面按错误码选文案，不比较后端 message 的字符串。 */
@@ -28,11 +28,11 @@ export function describeFailure(failure: ApiFailure, options: FailureTextOptions
     case "aborted":
       return { message: "请求已取消。", requestId: null };
     case "network":
-      if (failure.notSent === true) return { message: "当前离线，没有提交。", requestId: null };
+      if (failure.notSent === true) return { message: "当前处于离线状态，未提交。", requestId: null };
       return {
         message:
           options.context === "write"
-            ? "连接断了，不确定操作有没有完成。请先刷新看看，再决定要不要重试。"
+            ? "连接已断开，无法确认操作是否完成。请先刷新页面查看结果，再决定是否重试。"
             : "无法连接到服务器，请检查网络后重试。",
         requestId: failure.requestId,
       };
@@ -47,7 +47,7 @@ export function describeFailure(failure: ApiFailure, options: FailureTextOptions
       if (override !== undefined) return { message: override, requestId };
       const known = httpMessages[failure.code];
       if (known !== undefined) return { message: known, requestId };
-      if (failure.status >= 500) return { message: "服务器出错了，请稍后重试。", requestId };
+      if (failure.status >= 500) return { message: "服务器出错，请稍后重试。", requestId };
       return { message: failure.message === "" ? "请求未能完成。" : failure.message, requestId };
     }
   }

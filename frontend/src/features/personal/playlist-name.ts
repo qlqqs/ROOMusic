@@ -15,8 +15,8 @@ export function normalizePlaylistName(value: string): string {
 export function playlistNameProblem(value: string): string | null {
   const name = normalizePlaylistName(value);
   if (name === "") return "请输入名字。";
-  if ([...name].length > MAX_PLAYLIST_NAME) return `名字最多 ${MAX_PLAYLIST_NAME} 个字。`;
-  if ([...name].some(isControl)) return "名字里有不能用的字符。";
+  if ([...name].length > MAX_PLAYLIST_NAME) return `名称最多 ${MAX_PLAYLIST_NAME} 个字。`;
+  if ([...name].some(isControl)) return "名称包含不允许的字符。";
   return null;
 }
 

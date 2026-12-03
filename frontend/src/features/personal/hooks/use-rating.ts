@@ -25,10 +25,10 @@ function failureOfWrite(error: unknown): RatingWriteFailure {
 
 /** 写入失败时星级旁边的一句话。 */
 export function ratingFailureText({ uncertain, gone, preparing }: RatingWriteFailure): string {
-  if (uncertain) return "不确定是否保存了评分，正在重新读取。";
-  if (gone) return "已经找不到它了。";
-  if (preparing) return "艺人信息正在整理，请稍后再试。";
-  return "评分没有保存，请稍后再试。";
+  if (uncertain) return "无法确认评分是否已保存，正在重新加载。";
+  if (gone) return "此项已不存在。";
+  if (preparing) return "艺人信息正在整理，请稍后重试。";
+  return "无法保存评分，请稍后重试。";
 }
 
 /**

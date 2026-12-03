@@ -5,24 +5,24 @@ import { PERSONAL_TRACK_LIMIT } from "./api/decoders";
 // 歌单写操作的失败文案（按错误码选，不比较后端 message）与回执的提示。
 
 export const playlistMessages = {
-  revision_conflict: "歌单刚在别处改过，已重新读取，请再试一次。",
-  playlist_limit_reached: "歌单已经有 1,000 个了，先删掉一些再新建。",
-  playlist_track_limit_reached: `歌单最多 ${formatCount(PERSONAL_TRACK_LIMIT)} 首，放不下这些了。`,
-  idempotency_conflict: "这次操作和刚才的不一致，请刷新后再试。",
-  not_found: "歌单或曲目已经不在了。",
+  revision_conflict: "歌单已在其他地方修改，已重新加载，请重试。",
+  playlist_limit_reached: "最多 1,000 个歌单。请先删除部分歌单再新建。",
+  playlist_track_limit_reached: `歌单最多 ${formatCount(PERSONAL_TRACK_LIMIT)} 首，无法添加更多曲目。`,
+  idempotency_conflict: "此次操作与之前的不一致，请刷新后重试。",
+  not_found: "歌单或曲目已不存在。",
 } as const;
 
 /** 加入的结果：一首时说加入了哪个歌单；一批时说“已加入 N 首，M 首已在歌单里”。一首都没加时说已经在里面。 */
 export function addedText(name: string, counts: { added_count: number; existing_count: number }, single: boolean): string {
-  if (counts.added_count === 0) return single || counts.existing_count === 1 ? `已在《${name}》里了。` : `这些都已在《${name}》里了。`;
-  if (single) return `已加入《${name}》。`;
-  const existing = counts.existing_count === 0 ? "" : `，${formatCount(counts.existing_count)} 首已在歌单里`;
-  return `《${name}》：已加入 ${formatCount(counts.added_count)} 首${existing}。`;
+  if (counts.added_count === 0) return single || counts.existing_count === 1 ? `已在《${name}》中` : `这些曲目都已在《${name}》中`;
+  if (single) return `已加入《${name}》`;
+  const existing = counts.existing_count === 0 ? "" : `，${formatCount(counts.existing_count)} 首已在歌单中`;
+  return `《${name}》：已加入 ${formatCount(counts.added_count)} 首${existing}`;
 }
 
 /** 超出上限时新增入口的说明（撤销可以让歌单暂时超过上限）。 */
 export function overLimitText(overLimitCount: number): string {
-  return `歌单比上限多 ${formatCount(overLimitCount)} 首，先移除一些才能再添加。`;
+  return `歌单比上限多 ${formatCount(overLimitCount)} 首，请先移除部分曲目再添加。`;
 }
 
 type PlaylistLength = { track_count: number; duration_seconds: number; unknown_duration_count: number };

@@ -33,7 +33,7 @@ export function FavoriteButton({ target, message = "visible" }: FavoriteButtonPr
   const waiting = unconfirmed && !status.refreshing;
   const uncertainText = uncertainFavoriteText(unconfirmed, waiting, failure);
   const text = uncertainText ?? (failure === null ? "" : favoriteFailureText(failure));
-  const hint = pressed === undefined ? (status.failed ? "暂时读不到收藏状态" : "正在读取收藏状态") : pressed ? "取消收藏" : "收藏";
+  const hint = pressed === undefined ? (status.failed ? "暂时无法加载收藏状态" : "正在加载收藏状态…") : pressed ? "取消收藏" : "收藏";
   const report = typeof message === "function" ? message : undefined;
   const reportUncertain = useEffectEvent((value: string) => report?.(value));
   useEffect(() => {
@@ -56,8 +56,8 @@ export function FavoriteButton({ target, message = "visible" }: FavoriteButtonPr
     />
   );
   const retry = waiting ? (
-    <Button aria-label={`重新读取${subject}的收藏状态`} onClick={status.reread}>
-      重新读取
+    <Button aria-label={`重新加载${subject}的收藏状态`} onClick={status.reread}>
+      重新加载
     </Button>
   ) : null;
   if (report !== undefined) {

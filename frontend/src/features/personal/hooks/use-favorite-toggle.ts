@@ -33,10 +33,10 @@ function failureOfToggle(error: unknown, favorited: boolean): FavoriteToggleFail
 
 /** 切换失败时心形旁边的一句话。 */
 export function favoriteFailureText({ favorited, uncertain, gone, preparing }: FavoriteToggleFailure): string {
-  if (uncertain) return "不确定是否成功，正在重新读取。";
-  if (gone) return "已经找不到它了。";
-  if (preparing) return "艺人信息正在整理，请稍后再试。";
-  return favorited ? "没能收藏，请稍后再试。" : "没能取消收藏，请稍后再试。";
+  if (uncertain) return "无法确认是否成功，正在重新加载。";
+  if (gone) return "此项已不存在。";
+  if (preparing) return "艺人信息正在整理，请稍后重试。";
+  return favorited ? "无法收藏，请稍后重试。" : "无法取消收藏，请稍后重试。";
 }
 
 /**
@@ -44,7 +44,7 @@ export function favoriteFailureText({ favorited, uncertain, gone, preparing }: F
  * null 表示与结果不确定无关，由普通的失败文案决定。心形与它的菜单项版本共用。
  */
 export function uncertainFavoriteText(unconfirmed: boolean, waiting: boolean, failure: FavoriteToggleFailure | null): string | null {
-  if (unconfirmed) return waiting ? "没能确认是否已收藏。" : failure?.uncertain === true ? favoriteFailureText(failure) : "";
+  if (unconfirmed) return waiting ? "无法确认是否已收藏。" : failure?.uncertain === true ? favoriteFailureText(failure) : "";
   return failure?.uncertain === true ? "" : null;
 }
 

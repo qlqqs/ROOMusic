@@ -14,8 +14,8 @@ const SYNC_DELAY_LIMIT = 500;
 
 const failureMessages = {
   group_full: "一组最多 8 台设备。",
-  device_grouped: "这台设备已在组里。",
-  group_unsupported: "先选用这台设备，再加入其他设备。",
+  device_grouped: "此设备已在编组中。",
+  group_unsupported: "请先选择此设备，再加入其他设备。",
   zone_offline: "主设备已离线。",
 } as const;
 
@@ -58,14 +58,14 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
     if (zone === null) return;
     setError(null);
     if (row.occupant !== null) {
-      setTakeover({ row, who: `${row.occupant} 正在使用这台设备` });
+      setTakeover({ row, who: `${row.occupant} 正在使用此设备` });
       return;
     }
     setPending(row.device.deviceId);
     engine.addGroupMember(zone.zoneId, row.device.deviceId, false).catch((failure: unknown) => {
       // 列表刷新前别人刚开始用：改为确认接管。
       const busy = failureOf(failure);
-      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用这台设备" });
+      if (isHttpFailure(busy, 409, "device_busy")) setTakeover({ row, who: busy?.kind === "http" ? busy.message : "其他成员正在使用此设备" });
       else setError(failure);
     }).finally(() => setPending(null));
   }
@@ -90,7 +90,7 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
       <Button variant="icon" icon={<X size={16} />} label="关闭" onClick={onClose} />
     </div>
     {error === null ? null : <FailureNotice error={error} messages={failureMessages} />}
-    {leader === undefined ? <p className={styles.note}>这台设备已不可用。</p> : <>
+    {leader === undefined ? <p className={styles.note}>此设备已不可用。</p> : <>
       <section className={styles.section} aria-labelledby={`${titleId}-members`}>
         <h3 id={`${titleId}-members`} className={styles.sectionTitle}>组内设备</h3>
         <ul role="list" className={styles.list}>
@@ -116,7 +116,7 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
           </ul>}
       </section>
     </>}
-    <p className={styles.footnote}>毫秒级同步，适合不同房间；同一房间的左右声道请用一台播放器。</p>
+    <p className={styles.footnote}>毫秒级同步，适用于不同房间；同一房间的左右声道请使用同一台播放器。</p>
     <ConfirmDialog
       open={takeover !== null}
       title={`接管“${takeover?.row.device.name ?? ""}”？`}
@@ -141,7 +141,7 @@ function MemberRow({ device, leader = false, state, pending = false, onRemove }:
         : StateIcon === null || stateLabel === null ? null
         : <Hint text={stateLabel} className={styles.stateIcon} ><StateIcon size={14} aria-hidden="true" data-state={state} /><span className={styles.visuallyHidden}>{stateLabel}：</span></Hint>}
       <span className={styles.nameText}>{name}</span>
-      {onRemove === undefined ? null : <Button variant="icon" icon={<Unlink size={16} />} label={`把“${name}”移出组`} tooltip="移出组" busy={pending} onClick={onRemove} />}
+      {onRemove === undefined ? null : <Button variant="icon" icon={<Unlink size={16} />} label={`将“${name}”移出编组`} tooltip="移出组" busy={pending} onClick={onRemove} />}
     </div>
     {device === null ? null : <div className={styles.controls}>
       <VolumeSlider device={device} volume={engine.volumeOf(device)} onChange={(volume) => engine.setDeviceVolume(device.deviceId, volume)} />

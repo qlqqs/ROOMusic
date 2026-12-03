@@ -19,7 +19,7 @@ export function FailureNotice({ error, context, messages, title, action }: Failu
   const failure = failureOf(error);
   const description =
     failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(failure, { context, messages });
   return (
     <Notice tone="error" {...(title === undefined ? {} : { title })} requestId={description.requestId} action={action}>

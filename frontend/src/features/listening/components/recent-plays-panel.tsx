@@ -11,7 +11,7 @@ import { RecentReleaseCard } from "./recent-release-card";
 import styles from "./recent-plays-panel.module.css";
 
 /** 有记录、但播放过的曲目目前都不在资料库里（文件缺失）：不显示它们，但用户仍可以清除。 */
-const HIDDEN_TEXT = "没有可显示的播放记录：播放过的曲目目前都不在资料库里。";
+const HIDDEN_TEXT = "没有可显示的播放记录：播放过的曲目目前都不在曲库中。";
 
 type RecentPlaysPanelProps = {
   /** 每张卡片封面上的操作（播放键）：播放要用 player，由 app 组合，listening 不导入 player。 */
@@ -94,7 +94,7 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
           clear.clear({
             onSucceeded: () => {
               setCleared(true);
-              toast.show({ tone: "success", message: "已清除你的播放历史。" });
+              toast.show({ tone: "success", message: "已清除你的播放历史" });
               focusHeadingOnClose.current = true;
               close();
             },

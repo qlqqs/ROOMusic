@@ -522,12 +522,12 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
         </div>
         {tooLong ? (
           <p id={statusId} className={styles.error}>
-            搜索词太长了，请短一些。
+            搜索词过长。
           </p>
         ) : null}
       </form>
       <VisuallyHidden>
-        <span id={hintId}>选中曲目时按 Shift 加 Enter 直接播放；选中最近搜索时按 Delete 删除。</span>
+        <span id={hintId}>选中曲目时按 Shift+Enter 直接播放；选中最近搜索时按 Delete 删除。</span>
         <span role="status">{announced}</span>
       </VisuallyHidden>
       {popup}

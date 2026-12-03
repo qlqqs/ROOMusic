@@ -23,11 +23,11 @@ type LoadFailureProps = {
  * 连不上服务器用断云图标，其余用警示图标；请求 ID 由“重试”旁的图标按钮复制。错误用 role="alert"。
  * 已经有旧数据时不用它：旧数据继续显示，错误改用行内的 FailureNotice。
  */
-export function LoadFailure({ error, onRetry, title = "没有读到", context, messages }: LoadFailureProps) {
+export function LoadFailure({ error, onRetry, title = "无法加载", context, messages }: LoadFailureProps) {
   const failure = failureOf(error);
   const description =
     failure === null
-      ? { message: "发生了未预期的错误，请刷新页面后重试。", requestId: null }
+      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
       : describeFailure(failure, { context, messages });
   const Icon = failure?.kind === "network" ? CloudOff : CircleAlert;
   const [busy, setBusy] = useState(false);

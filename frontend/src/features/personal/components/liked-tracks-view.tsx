@@ -81,17 +81,17 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
         {!loaded ? (
           failure === null ? <Skeleton label="正在加载收藏的曲目" lines={4} /> : null
         ) : empty ? (
-          <EmptyState icon={<Heart />} title="还没有喜欢的曲目" action={<Link to="/albums">去专辑页看看</Link>}>
-            点曲目旁、播放栏或全屏播放器里的心形，曲目就会收进这里。
+          <EmptyState icon={<Heart />} title="还没有喜欢的曲目" action={<Link to="/albums">浏览专辑</Link>}>
+            点击曲目旁、播放栏或全屏播放器中的心形图标，曲目会收藏到这里。
           </EmptyState>
         ) : (
           <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
             {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
             {retained.rows.length === 0 ? (
               <p>
-                这一页没有收藏。{" "}
+                此页没有收藏。{" "}
                 <Link to="/me/liked" search={{}}>
-                  回到第一页
+                  返回第一页
                 </Link>
               </p>
             ) : (

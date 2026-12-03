@@ -8,10 +8,10 @@ import { useIrFileActions, useIrFiles } from "./hooks";
 import styles from "./convolution.module.css";
 
 const uploadMessages = {
-  ir_format_unsupported: "不支持这种文件。",
+  ir_format_unsupported: "不支持此文件类型。",
   ir_decode_failed: "文件读不出来。",
-  ir_too_large: "文件太大，最多 32 MB。",
-  ir_limit_reached: "IR 文件已满 50 个，先删掉一些。",
+  ir_too_large: "文件过大，最大 32 MB。",
+  ir_limit_reached: "最多 50 个 IR 文件。请先删除部分文件。",
 };
 
 function irName(text: string): string | null {
@@ -123,7 +123,7 @@ function IrFilesBody() {
           setDeleting(null);
         }}
       >
-        删除“{deleting?.name}”？{deleting !== null && deleting.irId === inUse ? "正在用它的卷积会关掉。" : null}
+        删除“{deleting?.name}”？{deleting !== null && deleting.irId === inUse ? "正在使用它的卷积将被停用。" : null}
       </ConfirmDialog>
     </div>
   );

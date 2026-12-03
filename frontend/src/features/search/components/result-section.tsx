@@ -33,7 +33,7 @@ type OverviewSectionProps<T> = {
 export function OverviewSection<T>({ title, query, action, loading, children }: OverviewSectionProps<T>) {
   return (
     <Panel title={title} action={action}>
-      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}`} lines={3} />}>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}…`} lines={3} />}>
         {({ items }) => (
           <div className={styles.results} aria-busy={query.isPlaceholderData}>
             {children(items)}
@@ -68,7 +68,7 @@ type CategorySectionProps<T> = {
 };
 
 /**
- * 单个类别的完整列表：首次加载、失败与重试、没有结果、页码超出（给回到第一页的链接）与分页。
+ * 单个类别的完整列表：首次加载、失败与重试、没有结果、页码超出（给返回第一页的链接）与分页。
  * 翻页时旧结果保持可见并标 aria-busy；点页码链接时把这一块的标题滚到视野顶部并聚焦。
  */
 export function CategorySection<T>({ title, query, emptyText, renderPageLink, loading, children }: CategorySectionProps<T>) {
@@ -86,14 +86,14 @@ export function CategorySection<T>({ title, query, emptyText, renderPageLink, lo
           {title}
         </h2>
       </VisuallyHidden>
-      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}`} lines={5} />}>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}…`} lines={5} />}>
         {({ items, pagination }) => {
           if (pagination.total === 0 && items.length === 0 && pagination.page === 1) return <p className={styles.empty}>{emptyText}</p>;
           return (
             <div className={styles.results} aria-busy={query.isPlaceholderData}>
               {items.length === 0 ? (
                 <p className={styles.empty}>
-                  这一页没有结果。 {renderPageLink(1, { className: "", rel: "prev", children: "回到第一页", onClick: showTop })}
+                  此页没有结果。 {renderPageLink(1, { className: "", rel: "prev", children: "返回第一页", onClick: showTop })}
                 </p>
               ) : (
                 children(items)

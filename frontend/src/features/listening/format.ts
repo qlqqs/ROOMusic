@@ -2,7 +2,7 @@ import { albumArtistOf } from "../catalog";
 import type { HistoryItemDTO } from "./api/decoders";
 
 /** 计次规则：历史页“歌曲 N”旁的小字与空状态的说明，用户才知道为什么刚听过的曲目还没出现。 */
-export const PLAY_COUNT_RULE = "曲目听过一半就会记在这里。";
+export const PLAY_COUNT_RULE = "曲目播放超过一半后会记录在此处。";
 
 /** 概览“最近播放”的空态：一句话写明没有记录与计次规则。 */
 export const PLAY_COUNT_RULE_TEXT = `还没有播放记录。${PLAY_COUNT_RULE}`;

@@ -80,7 +80,7 @@ export function VolumeButton() {
   if (fixed && anchor !== null) setAnchor(null);
   // 局域网设备不能由软件调音量时，提示到设备上去调（M8 U3）。
   const deviceVolume = fixed && snapshot.device?.lan != null;
-  return <span className={styles.volumeButton} title={fixed ? (deviceVolume ? "在设备上调音量" : "这台设备不能调音量") : undefined}>
+  return <span className={styles.volumeButton} title={fixed ? (deviceVolume ? "在设备上调音量" : "此设备无法调节音量") : undefined}>
     {deviceVolume ? <span className={styles.deviceVolume}>设备音量</span> : null}
     <Button variant="icon" label={snapshot.muted ? "音量（已静音）" : "音量"} aria-haspopup="dialog" aria-expanded={anchor !== null} icon={<Icon size={16} />} disabled={fixed} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())} />
     <VolumeDialog anchor={anchor} onClose={() => setAnchor(null)} />
@@ -98,7 +98,7 @@ export function InlineVolume() {
   const Icon = silent ? VolumeX : snapshot.volume < 0.5 ? Volume1 : Volume2;
   const deviceVolume = fixed && snapshot.device?.lan != null;
   const percent = `${Math.round(snapshot.volume * 100)}%`;
-  return <span className={styles.inlineVolume} title={fixed ? (deviceVolume ? "在设备上调音量" : "这台设备不能调音量") : undefined}>
+  return <span className={styles.inlineVolume} title={fixed ? (deviceVolume ? "在设备上调音量" : "此设备无法调节音量") : undefined}>
     {deviceVolume ? <span className={styles.deviceVolume}>设备音量</span> : null}
     <Button variant="icon" label={snapshot.muted ? "取消静音" : "静音"} aria-pressed={snapshot.muted} icon={<Icon size={16} />} disabled={fixed} onClick={() => engine.setMuted(!snapshot.muted)} />
     <input type="range" className={styles.inlineSlider} aria-label={snapshot.zone?.group == null ? "播放器音量" : "组音量"} aria-valuetext={snapshot.muted ? `已静音，${percent}` : percent} min={0} max={1} step={0.01} value={snapshot.volume} disabled={fixed} data-muted={snapshot.muted ? "" : undefined} onChange={(event) => engine.setVolume(Number(event.target.value))} />

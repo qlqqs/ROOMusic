@@ -88,7 +88,7 @@ export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderT
           variant="icon"
           icon={sort === "rating" ? <ArrowDownWideNarrow size={16} /> : <ClockArrowDown size={16} />}
           label={sortLabel}
-          tooltip={`${sortLabel}（点一下改为${sort === "rating" ? "最近评分" : "按评分"}）`}
+          tooltip={`${sortLabel}（点击改为${sort === "rating" ? "最近评分" : "按评分"}）`}
           onClick={() => go({ sort: sort === "rating" ? "recent" : "rating" })}
         />
         {tab === "tracks" ? renderPlayAll(filter) : null}
@@ -108,8 +108,8 @@ export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderT
 function RatingsEmpty({ tab, filter }: { tab: RatingsTab; filter: Filter }) {
   if (filter.minRating <= 1) {
     return (
-      <EmptyState icon={<Star />} title={`还没有评过分的${nounOf(tab)}`}>
-        在专辑、艺人页的头部，或曲目的“更多操作”里打分。
+      <EmptyState icon={<Star />} title={`还没有评分的${nounOf(tab)}`}>
+        在专辑页、艺人页的顶部，或曲目的“更多操作”中评分。
       </EmptyState>
     );
   }
@@ -123,7 +123,7 @@ function RatingsEmpty({ tab, filter }: { tab: RatingsTab; filter: Filter }) {
         </Link>
       }
     >
-      换一个星级，或看全部评过分的。
+      请选择其他星级，或查看全部已评分项目。
     </EmptyState>
   );
 }
@@ -169,7 +169,7 @@ function RatedSection<T>({
         共 {formatCount(total)} {unitOf(tab)}
       </p>
       <Pagination
-        label={`评过分的${nounOf(tab)}分页`}
+        label={`已评分的${nounOf(tab)}分页`}
         page={page}
         pageCount={pageCount}
         renderLink={(target, props) => <Link to="/me/ratings" search={ratingsSearch({ tab, ...filter, page: target })} {...props} />}
@@ -183,7 +183,7 @@ function RatedTracksSection({ filter, page, renderTrackActions }: { filter: Filt
   const trackIds = useMemo(() => list.data?.items.map((item) => item.track.track_id) ?? [], [list.data]);
   const offset = (page - 1) * (list.data?.pagination.page_size ?? 0);
   return (
-    <RatedSection tab="tracks" filter={filter} page={page} list={list} skeleton={<Skeleton label="正在加载评过分的曲目" lines={4} />}>
+    <RatedSection tab="tracks" filter={filter} page={page} list={list} skeleton={<Skeleton label="正在加载已评分的曲目…" lines={4} />}>
       {(items) => (
         <FavoriteStatusScope trackIds={trackIds}>
           <RatingStatusScope trackIds={trackIds}>
@@ -294,8 +294,8 @@ function RatedArtistsSection({ filter, page }: { filter: Filter; page: number })
       filter={filter}
       page={page}
       list={list}
-      failureText={preparing ? <p role="status">艺人信息正在整理，请稍后再试。</p> : undefined}
-      skeleton={<Skeleton label="正在加载评过分的艺人" lines={4} />}
+      failureText={preparing ? <p role="status">艺人信息正在整理，请稍后重试。</p> : undefined}
+      skeleton={<Skeleton label="正在加载已评分的艺人…" lines={4} />}
     >
       {(items) => (
         <RatingStatusScope artistIds={artistIds}>

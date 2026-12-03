@@ -29,6 +29,6 @@ export function buildCapabilityTable(formats: readonly Pick<PlaybackFormatDTO, "
 export function unplayableText(verdict: Extract<TrackVerdict, { playable: false }>): string {
   switch (verdict.reason) {
     case "format_unsupported":
-      return "这种格式目前不能播放";
+      return "此格式目前无法播放";
   }
 }

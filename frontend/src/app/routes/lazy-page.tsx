@@ -16,7 +16,7 @@ class LazyPageBoundary extends Component<{ children: ReactNode }, BoundaryState>
     // lazyRouteComponent 会记住失败的导入，只有刷新页面才会重新下载代码块。
     return (
       <Notice tone="error" title="页面没能加载" action={<Button onClick={() => window.location.reload()}>刷新页面</Button>}>
-        可能是网络中断，或者应用刚刚更新。刷新页面后重试。
+        可能是网络中断，或应用已更新。请刷新页面后重试。
       </Notice>
     );
   }

@@ -6,7 +6,7 @@ export function ForbiddenPage() {
   return (
     <Page title="需要管理员权限">
       <p>
-        这个页面只有管理员能用。<Link to="/">回到概览</Link>
+        此页面仅管理员可用。<Link to="/">返回概览</Link>
       </p>
     </Page>
   );

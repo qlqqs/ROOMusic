@@ -31,13 +31,13 @@ export function PeqImportDialog({ open, onApply, onClose }: { open: boolean; onA
         <div className={styles.panelBody}>
           <label htmlFor={textId} className={styles.label}>参数</label>
           <textarea id={textId} className={styles.textarea} rows={8} spellCheck={false} placeholder={"Preamp: -6.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 6.5 dB Q 0.70"} value={text} onChange={(event) => setText(event.target.value)} />
-          {text.trim() !== "" && empty ? <p className={styles.meta}>没有识别出滤波器</p> : null}
+          {text.trim() !== "" && empty ? <p className={styles.meta}>无法识别滤波器</p> : null}
           {parsed.isError && !empty ? <FailureNotice error={parsed.error} /> : null}
           {result === undefined ? null : (
             <>
               <Preview peq={result.peq} />
               <p className={styles.meta}>
-                {result.peq.bands.length} 段{result.unrecognizedLines.length === 0 ? "" : `，有 ${result.unrecognizedLines.length} 行没有识别`}
+                {result.peq.bands.length} 段{result.unrecognizedLines.length === 0 ? "" : `，有 ${result.unrecognizedLines.length} 行无法识别`}
               </p>
             </>
           )}
