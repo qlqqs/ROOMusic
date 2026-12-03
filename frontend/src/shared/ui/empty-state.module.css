@@ -70,6 +70,7 @@
 
 .empty[data-compact] .copy {
   flex: 1;
+  justify-items: start;
   gap: 2px;
 }
 
