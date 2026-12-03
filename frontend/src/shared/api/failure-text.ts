@@ -28,6 +28,7 @@ export function describeFailure(failure: ApiFailure, options: FailureTextOptions
     case "aborted":
       return { message: "请求已取消。", requestId: null };
     case "network":
+      if (failure.notSent === true) return { message: "当前离线，没有提交。", requestId: null };
       return {
         message:
           options.context === "write"

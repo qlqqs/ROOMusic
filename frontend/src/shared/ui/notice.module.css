@@ -18,7 +18,21 @@
 .icon {
   flex: none;
   margin-top: 3px;
-  color: var(--text-accent);
+  color: var(--text-secondary);
+}
+
+/* 图标颜色与顶部弹出提示一致；错误再加一条左侧色条。状态仍由图标与文字表达，颜色只是辅助。 */
+.notice[data-tone="success"] .icon {
+  color: var(--color-success);
+}
+
+.notice[data-tone="warning"] .icon,
+.notice[data-tone="error"] .icon {
+  color: var(--color-warning);
+}
+
+.notice[data-tone="error"] {
+  box-shadow: inset 2px 0 0 var(--color-warning);
 }
 
 .body {

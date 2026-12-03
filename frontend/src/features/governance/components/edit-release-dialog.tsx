@@ -2,7 +2,7 @@ import { PencilLine, TriangleAlert, Wand } from "lucide-react";
 import { autoValueShown, sourceName } from "../change-summary";
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextField } from "../../../shared/ui";
 import type { CorrectableField, CorrectionFieldDTO, CorrectionStateDTO } from "../api/decoders";
 import { confirmScanDraft, draftOf, planChanges, type DraftEdits, type FieldDraft, type FieldMode } from "../field-draft";
 import { useReleaseCorrections } from "../hooks/use-release-corrections";
@@ -240,11 +240,11 @@ function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release
       ) : (
         <>
           {corrections.isError ? (
-            <FailureNotice
-              error={corrections.error}
-              messages={governanceFailureMessages}
-              action={gone ? undefined : <Button onClick={() => void corrections.refetch()}>重试</Button>}
-            />
+            gone ? (
+              <FailureNotice error={corrections.error} messages={governanceFailureMessages} />
+            ) : (
+              <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="没有读到发行信息" />
+            )
           ) : (
             <Skeleton label="正在读取发行信息" lines={6} />
           )}

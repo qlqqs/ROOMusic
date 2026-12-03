@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Check, Globe, KeyRound, Link2, Lock, RefreshCw, Unplug } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatDateTime, formatRelativeTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, SettingRow, SettingsGroup, StatusTag, failureToast, useToast } from "../../../shared/ui";
+import { Button, ConfirmDialog, failureToast, QueryFailure, SettingRow, SettingsGroup, StatusTag, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import type { ScrobbleAccountDTO } from "../api/decoders";
 import type { ScrobbleService } from "../api/endpoints";
@@ -39,7 +39,7 @@ export function ScrobblingSettings() {
   if (status.isError) {
     return (
       <SettingsGroup title="听歌同步">
-        <FailureNotice error={status.error} context="read" title="没有读到同步状态" />
+        <QueryFailure query={status} context="read" title="没有读到同步状态" />
       </SettingsGroup>
     );
   }

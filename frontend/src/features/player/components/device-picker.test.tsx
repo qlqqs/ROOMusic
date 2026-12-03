@@ -77,6 +77,32 @@ describe("播放设备按钮", () => {
     expect(screen.getByText("正在控制：客厅音箱").getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("事件流持续断开两秒后追加读屏提示，收到快照后去掉", () => {
+    vi.useFakeTimers();
+    const { rerender } = viewDevice("remote");
+    const name = "正在控制：客厅音箱";
+    const staleName = `${name}（和服务器断开，播放状态可能不是最新）`;
+    const setConnected = (streamConnected: boolean) => {
+      snapshot = { ...snapshot, streamConnected };
+      rerender(<DeviceButton className="where" />);
+    };
+
+    setConnected(false);
+    act(() => vi.advanceTimersByTime(1_999));
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: staleName })).toBeNull();
+    setConnected(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+
+    setConnected(false);
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(screen.getByRole("button", { name: staleName })).toBeTruthy();
+    setConnected(true);
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: staleName })).toBeNull();
+  });
+
   it("点按打开设备列表；按钮在视口上半部时弹层在按钮下方，下半部时在上方", async () => {
     const user = userEvent.setup();
     viewDevice("remote");

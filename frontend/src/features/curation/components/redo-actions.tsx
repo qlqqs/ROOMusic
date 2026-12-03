@@ -1,7 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, ConfirmDialog, FailureNotice, VisuallyHidden, type ProcessOption, useMutationToast } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, LoadFailure, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
@@ -50,7 +50,7 @@ export function modelBlock(model: CurationProgressDTO["model"]): string | null {
 
 /** 数量还在读或读不到时，确认框里写一句，确认按钮停用。 */
 function PreviewState({ preview }: { preview: ReturnType<typeof useRedoPreview> }) {
-  if (preview.isError) return <FailureNotice error={preview.error} context="read" action={<Button onClick={() => void preview.refetch()}>重试</Button>} />;
+  if (preview.isError) return <LoadFailure error={preview.error} context="read" onRetry={preview.refetch} title="没有统计出数量" />;
   return <p className={styles.quiet}>正在统计…</p>;
 }
 

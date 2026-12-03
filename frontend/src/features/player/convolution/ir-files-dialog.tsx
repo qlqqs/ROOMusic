@@ -1,7 +1,7 @@
 import { Check, Pencil, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { failureOf } from "../../../shared/api";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure } from "../../../shared/ui";
 import { useSettingsTarget } from "../components/settings-target";
 import { IR_ACCEPT, type IrFile } from "./api";
 import { useIrFileActions, useIrFiles } from "./hooks";
@@ -82,7 +82,7 @@ function IrFilesBody() {
   };
   return (
     <div className={styles.body}>
-      {files.isError ? <FailureNotice error={files.error} /> : null}
+      {files.isError ? <QueryFailure query={files} /> : null}
       {files.data?.length === 0 ? <p className={styles.meta}>还没有 IR 文件</p> : null}
       <ul className={styles.list}>
         {files.data?.map((file) => <IrRow key={file.irId} file={file} onDelete={() => setDeleting(file)} />)}

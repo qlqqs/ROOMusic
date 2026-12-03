@@ -1,0 +1,35 @@
+/* 区块读取失败：占住内容的位置，居中排列；在对话框、弹出层与整页里共用，上下留白随容器收放。 */
+.failure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: clamp(var(--space-4), 6vh, 48px) var(--space-4);
+  text-align: center;
+}
+
+.icon {
+  color: var(--text-secondary);
+}
+
+.title {
+  margin: 4px 0 0;
+  font-family: var(--font-heading);
+  font-size: var(--fs-14);
+  font-weight: var(--font-heading-weight);
+}
+
+.message {
+  max-width: 36em;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}

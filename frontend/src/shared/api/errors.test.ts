@@ -4,6 +4,10 @@ import { failureOf, isHttpFailure, isOutcomeUncertain, ApiError, type ApiFailure
 const http = (status: number, code = "x"): ApiFailure => ({ kind: "http", status, code, message: "m", requestId: "web-1" });
 
 describe("isOutcomeUncertain", () => {
+  it("离线时未发出的请求结果确定", () => {
+    expect(isOutcomeUncertain({ kind: "network", requestId: "web-1", notSent: true })).toBe(false);
+  });
+
   it("没有拿到可信响应时结果不确定", () => {
     expect(isOutcomeUncertain({ kind: "network", requestId: "web-1" })).toBe(true);
     expect(isOutcomeUncertain({ kind: "invalid_response", status: 200, requestId: "web-1" })).toBe(true);

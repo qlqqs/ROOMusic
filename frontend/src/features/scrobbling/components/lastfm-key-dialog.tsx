@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, TextField, useToast } from "../../../shared/ui";
+import { Button, ModalDialog, Notice, QueryFailure, Skeleton, TextField, useToast } from "../../../shared/ui";
 import type { LastfmKeyDTO } from "../api/decoders";
 import { useLastfmKey, useSaveLastfmKey } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
@@ -76,7 +76,7 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
         Last.fm 应用密钥
       </h2>
       {key.isError ? (
-        <FailureNotice error={key.error} context="read" title="没有读到密钥状态" />
+        <QueryFailure query={key} context="read" title="没有读到密钥状态" />
       ) : data === undefined ? (
         <Skeleton label="正在读取密钥状态" />
       ) : (

@@ -25,6 +25,17 @@
   color: inherit;
 }
 
+/* 常驻的连接胶囊在整摞上方居中；提示摞相对它下面的位置排。 */
+.top {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-2);
+}
+
+.stack {
+  position: relative;
+}
+
 .toast {
   position: absolute;
   top: 0;

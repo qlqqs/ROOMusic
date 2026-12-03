@@ -4,7 +4,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, FailureNotice, Pagination, Panel, Skeleton, StatusTag } from "../../../shared/ui";
+import { Pagination, Panel, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
 import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { FavoriteAlbumDTO, FavoriteArtistDTO } from "../api/decoders";
 import { useFavoriteAlbums, useFavoriteArtists } from "../hooks/use-favorites";
@@ -104,7 +104,7 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
     onOutOfRange: (target) => void navigate({ to: "/me/favorites", search: tabSearch("albums", target), replace: true }),
   });
   const groupIds = useMemo(() => retained.rows.map((item) => item.album.group_id), [retained.rows]);
-  const failure = list.isError && !changed ? <FailureNotice error={list.error} action={<Button onClick={() => void list.refetch()}>重试</Button>} /> : null;
+  const failure = list.isError && !changed ? <QueryFailure query={list} /> : null;
   return (
     <Panel title="收藏的专辑" headingRef={headingRef}>
       {failure}
@@ -201,7 +201,7 @@ function FavoriteArtistsSection({ page }: { page: number }) {
   });
   const artistIds = useMemo(() => retained.rows.map((item) => item.artist.id), [retained.rows]);
   const preparing = list.isError && list.data === undefined && isPreparing(list.error);
-  const failure = list.isError && !changed && !preparing ? <FailureNotice error={list.error} action={<Button onClick={() => void list.refetch()}>重试</Button>} /> : null;
+  const failure = list.isError && !changed && !preparing ? <QueryFailure query={list} /> : null;
   return (
     <Panel title="收藏的艺人" headingRef={headingRef}>
       {failure}

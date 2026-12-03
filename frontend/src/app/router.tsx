@@ -1,5 +1,6 @@
 import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useLocation, type RouterHistory } from "@tanstack/react-router";
 import { sanitizeRedirect, type SessionController } from "../features/auth";
+import type { ConnectionMonitor } from "../shared/api";
 import { albumListSearchFromState, parseAlbumDetailSearch, parseAlbumSearch, type AlbumDetailSearch, type AlbumSearch } from "../features/catalog";
 import { parseClaimsSearch, parseIssuesSearch, parseOperationsSearch, type ClaimsSearch, type IssuesSearch, type OperationsSearch } from "../features/governance";
 import { parseSearchPageSearch, type SearchPageSearch } from "../features/search";
@@ -9,6 +10,7 @@ import { parsePageParam } from "../shared/lib/pagination";
 import { isUuid } from "../shared/lib/ids";
 import { ToastViewport } from "../shared/ui";
 import { AuthenticatedLayout } from "./shell/authenticated-layout";
+import { ConnectionAnnouncement, useConnectionPill } from "./shell/connection-pill";
 import { AccountPage } from "./routes/account-page";
 import { AdminGate } from "./routes/admin-gate";
 import { AlbumDetailPage } from "./routes/album-detail-page";
@@ -52,16 +54,19 @@ const AboutPage = lazyRouteComponent(() => import("./routes/about-page"), "About
 // 管家的整页对话连同 Markdown 依赖按需加载。
 const StewardPage = lazyRouteComponent(() => import("./routes/steward-page"), "StewardRoutePage");
 
-export type RouterContext = { session: SessionController };
+export type RouterContext = { session: SessionController; connection: ConnectionMonitor };
 
 // 路由只拥有 URL、导航与守卫；服务器状态由 Query 缓存，路由不使用 loader。
 // 守卫读取会话控制器的当前状态，会话变化时由应用调用 router.invalidate() 重新执行。
-/** 根布局：页面与顶部的短时提示（提示放在路由里，里面的链接才能用）。 */
+/** 根布局：页面与顶部的短时提示（提示放在路由里，里面的链接才能用）；连接胶囊放在提示摞的上方。 */
 function RootLayout() {
+  const { connection } = rootRoute.useRouteContext();
+  const pill = useConnectionPill(connection);
   return (
     <>
       <Outlet />
-      <ToastViewport />
+      <ConnectionAnnouncement connection={connection} />
+      <ToastViewport top={pill} />
     </>
   );
 }

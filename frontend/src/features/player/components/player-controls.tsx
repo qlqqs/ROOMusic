@@ -6,6 +6,7 @@ import { Button, ModalDialog, VisuallyHidden } from "../../../shared/ui";
 import type { PlayMode } from "../engine/queue";
 import { usePlayer, usePlayerEngine, usePlayerProgress } from "../player-provider";
 import { playModeLabels } from "./player-labels";
+import { useRemoteProgressStale } from "./use-stream-stale";
 import styles from "./player-controls.module.css";
 
 type TransportProps = {
@@ -40,13 +41,14 @@ export function TransportControls({ size = "default", leading, trailing }: Trans
 export function SeekControl({ layout = "inline", wave }: { layout?: "inline" | "ends"; wave?: ReactNode }) {
   const engine = usePlayerEngine();
   const progress = usePlayerProgress();
+  const stale = useRemoteProgressStale();
   const position = formatDuration(progress.positionSeconds);
   const duration = progress.durationSeconds === null ? "—:—" : formatDuration(progress.durationSeconds);
   const text = `${position} / ${duration}`;
   const range = <input type="range" className={wave === undefined ? undefined : styles.overlay} aria-label="播放进度" aria-valuetext={text} min={0} max={progress.durationSeconds ?? 0} step={0.1} value={progress.positionSeconds} disabled={!progress.seekable || progress.durationSeconds === null} onChange={(event) => engine.seek(Number(event.target.value))} />;
   const input = wave === undefined ? range : <div className={styles.wave}>{wave}{range}</div>;
-  if (layout === "ends") return <div className={styles.seek}><span aria-hidden="true">{position}</span>{input}<span aria-hidden="true">{duration}</span></div>;
-  return <div className={styles.seek}>{input}<span>{text}</span></div>;
+  if (layout === "ends") return <div className={styles.seek} data-stale={stale ? "" : undefined}><span aria-hidden="true">{position}</span>{input}<span aria-hidden="true">{duration}</span></div>;
+  return <div className={styles.seek} data-stale={stale ? "" : undefined}>{input}<span>{text}</span></div>;
 }
 // 每按一次切到下一种：顺序 → 列表循环 → 单曲循环 → 随机 → 顺序。
 const nextMode: Record<PlayMode, PlayMode> = { sequential: "repeat_all", repeat_all: "repeat_one", repeat_one: "shuffle", shuffle: "sequential" };

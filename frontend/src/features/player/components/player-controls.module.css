@@ -14,6 +14,9 @@
 .seek { display: flex; gap: var(--space-2); align-items: center; min-width: 0; font-size: var(--fs-12); font-variant-numeric: tabular-nums; }
 .seek input { flex: 1; min-width: 0; width: 100%; }
 .seek span { white-space: nowrap; }
+/* 控制别的设备且事件流断开：进度是推算的，整条淡下去，时间加虚线下划线，表示可能不是最新的。 */
+.seek[data-stale] > :not(span) { opacity: 0.45; filter: grayscale(1); }
+.seek[data-stale] > span { text-decoration: underline dashed; text-underline-offset: 3px; }
 /* 波形：画布在下，透明的原生 range 盖满整块；焦点环画在外层。 */
 .wave { position: relative; flex: 1; min-width: 0; height: var(--wave-height, 28px); --wave-played: var(--color-accent); --wave-rest: var(--color-neutral-400); }
 .wave canvas { display: block; width: 100%; height: 100%; }

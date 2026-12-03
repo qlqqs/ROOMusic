@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { History, Search, Trash2, X } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { cx } from "../../../shared/lib/class-names";
-import { Button, FailureNotice, LinkSegments, Page, Skeleton, useShelf, type LinkSegment } from "../../../shared/ui";
+import { Button, type LinkSegment, LinkSegments, LoadFailure, Page, Skeleton, useShelf } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { AlbumGridSkeleton, useCatalogState, type ArtistSummaryDTO, type ReleaseGroupSummaryDTO } from "../../catalog";
 import type { SearchTrackItemDTO } from "../api/decoders";
@@ -126,17 +126,7 @@ function Results(props: SearchResultsViewProps & { q: string }) {
   // 几类都失败且没有旧结果时（通常是同一个原因，例如服务器没有响应），只显示一条错误和一个“重试”（重试所有类）。
   if (shown.every((query) => query.status === "error" && query.data === undefined)) {
     return (
-      <FailureNotice
-        error={overview.albums.error}
-        title="暂时搜不到结果"
-        action={
-          shown.some((query) => query.isFetching) ? (
-            <Button busy>正在重试…</Button>
-          ) : (
-            <Button onClick={() => shown.forEach((query) => void query.refetch())}>重试</Button>
-          )
-        }
-      />
+      <LoadFailure error={overview.albums.error} title="暂时搜不到结果" onRetry={() => Promise.all(shown.map((query) => query.refetch()))} />
     );
   }
   if (shown.every(settledEmpty)) {

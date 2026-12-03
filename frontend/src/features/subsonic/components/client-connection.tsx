@@ -1,6 +1,6 @@
 import { Check, Copy, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button, FailureNotice, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
+import { Button, QueryFailure, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
 import { useSubsonicConnection } from "../hooks/use-subsonic";
 import { ApiKeyRows } from "./api-keys";
 import { ConfirmPasswordDialog } from "./confirm-password-dialog";
@@ -24,7 +24,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
   if (connection.isError) {
     return (
       <SettingsGroup title="第三方客户端">
-        <FailureNotice error={connection.error} context="read" title="没有读到连接方式" />
+        <QueryFailure query={connection} context="read" title="没有读到连接方式" />
       </SettingsGroup>
     );
   }

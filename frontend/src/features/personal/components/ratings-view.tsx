@@ -5,7 +5,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, EmptyState, FailureNotice, Pagination, Skeleton, StatusTag } from "../../../shared/ui";
+import { Button, EmptyState, Pagination, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
 import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { RatedAlbumDTO, RatedArtistDTO, RatedTrackDTO } from "../api/decoders";
 import type { RatingFilter as Filter, RatingSort } from "../api/ratings";
@@ -157,7 +157,7 @@ function RatedSection<T>({
     onOutOfRange: (target) => void navigate({ to: "/me/ratings", search: ratingsSearch({ tab, ...filter, page: target }), replace: true }),
   });
   const failure =
-    failureText !== undefined ? null : list.isError ? <FailureNotice error={list.error} action={<Button onClick={() => void list.refetch()}>重试</Button>} /> : null;
+    failureText !== undefined ? null : list.isError ? <QueryFailure query={list} /> : null;
   if (failureText !== undefined) return failureText;
   if (list.data === undefined || outOfRange) return failure ?? skeleton;
   if (total === 0) return <RatingsEmpty tab={tab} filter={filter} />;

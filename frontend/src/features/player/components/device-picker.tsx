@@ -8,6 +8,7 @@ import type { PlaybackDeviceRow } from "../zones/controller";
 import { UPNP_SAMPLE_RATES } from "../zones/model";
 import { GroupDialog } from "./group-panel";
 import { rejectionLabels } from "./player-labels";
+import { useStreamStale } from "./use-stream-stale";
 import styles from "./device-picker.module.css";
 
 const failureMessages = { zone_offline: rejectionLabels.zone_offline, device_grouped: rejectionLabels.device_grouped, device_online: "这台设备在线，不能删除。" } as const;
@@ -30,9 +31,12 @@ function stateText(row: PlaybackDeviceRow, leaderName: string | null): string {
  */
 export function DeviceButton({ className }: { className?: string | undefined }) {
   const remoteName = usePlayerSelector((snapshot) => (snapshot.isLocal || snapshot.device === null ? null : snapshot.device.name));
+  const stale = useStreamStale();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  return <span className={cx(styles.device, className)} data-remote={remoteName === null ? undefined : ""}>
-    <Button variant="icon" icon={<MonitorSpeaker size={18} />} label={remoteName === null ? "播放设备" : `正在控制：${remoteName}`} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())} />
+  const name = remoteName === null ? "播放设备" : `正在控制：${remoteName}`;
+  const label = stale ? `${name}（和服务器断开，播放状态可能不是最新）` : name;
+  return <span className={cx(styles.device, className)} data-remote={remoteName === null ? undefined : ""} data-stale={stale ? "" : undefined}>
+    <Button variant="icon" icon={<MonitorSpeaker size={18} />} label={label} onClick={(event) => setAnchor(event.currentTarget.getBoundingClientRect())} />
     <DeviceDialog anchor={anchor} onClose={() => setAnchor(null)} />
   </span>;
 }

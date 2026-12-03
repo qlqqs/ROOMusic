@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastButton, ToastProvider, ToastViewport, useToast, type Toaster } from "./toast";
 
@@ -11,7 +11,7 @@ function Capture({ onReady }: { onReady: (value: Toaster) => void }) {
   return null;
 }
 
-function mount() {
+function mount(top?: ReactNode) {
   render(
     <ToastProvider>
       <Capture
@@ -19,7 +19,7 @@ function mount() {
           toaster = value;
         }}
       />
-      <ToastViewport />
+      <ToastViewport top={top} />
     </ToastProvider>,
   );
 }
@@ -36,6 +36,17 @@ afterEach(() => {
 });
 
 describe("顶部的短时提示", () => {
+  it("没有短时提示时仍显示 top，添加提示后两者同时可见", () => {
+    mount(<span>网络已断开</span>);
+    const viewport = within(screen.getByRole("region", { name: "提示" }));
+    expect(viewport.getByText("网络已断开")).toBeTruthy();
+    expect(viewport.queryByRole("status")).toBeNull();
+
+    show({ tone: "success", message: "已保存。" });
+    expect(viewport.getByText("网络已断开")).toBeTruthy();
+    expect(viewport.getByRole("status").textContent).toBe("已保存。");
+  });
+
   it("成功 4 秒后消失；带下一步的停留 8 秒", () => {
     mount();
     show({ tone: "success", message: "已保存。" });

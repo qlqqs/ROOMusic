@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FailureNotice, Skeleton } from "../../../shared/ui";
+import { Button, LoadFailure, Skeleton } from "../../../shared/ui";
 import type { ReleaseFieldEvidenceDTO } from "../api/decoders";
 import { externalSourceName } from "../format";
 import { useReleaseEvidence } from "../hooks/use-release-evidence";
@@ -99,7 +99,7 @@ export function EvidenceSourceButton({ releaseId, field, trackId }: { releaseId:
               {entries.map((entry) => <LayerFacts key={`${entry.layer}:${entry.source ?? ""}`} entry={entry} />)}
             </>
           ) : evidence.isError ? (
-            <FailureNotice error={evidence.error} messages={failureMessages} />
+            <LoadFailure error={evidence.error} messages={failureMessages} onRetry={evidence.refetch} title="没有读到出处" />
           ) : (
             <Skeleton label="正在读取出处" lines={3} />
           )}

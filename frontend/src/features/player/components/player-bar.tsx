@@ -6,6 +6,7 @@ import { ArtistNames } from "../../catalog";
 import type { PlayerTrack } from "../engine/queue";
 import { useFullscreenPlayer } from "../hooks/use-fullscreen-player";
 import { DeviceButton } from "./device-picker";
+import { useRemoteProgressStale } from "./use-stream-stale";
 import { usePlayerProgressSelector, usePlayerSelector } from "../player-provider";
 import { PlayerArtwork } from "./player-artwork";
 import { InlineVolume, PlayModeButton, TransportControls } from "./player-controls";
@@ -48,7 +49,8 @@ function TransientStatus() {
 /** 窄屏迷你栏底边的进度线：只是示意（对读屏隐藏），拖动与键盘在全屏播放器的进度条上。只动 transform。 */
 function ProgressLine() {
   const ratio = usePlayerProgressSelector((progress) => (progress.durationSeconds === null || progress.durationSeconds <= 0 ? 0 : Math.min(1, progress.positionSeconds / progress.durationSeconds)));
-  return <span className={styles.progressLine} aria-hidden="true"><span style={{ transform: `scaleX(${ratio})` }} /></span>;
+  const stale = useRemoteProgressStale();
+  return <span className={styles.progressLine} aria-hidden="true" data-stale={stale ? "" : undefined}><span style={{ transform: `scaleX(${ratio})` }} /></span>;
 }
 
 /**

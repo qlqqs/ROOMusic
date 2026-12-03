@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, stubFetch } from "../../test/http";
 import { decode as d } from "./index";
 import { ApiError, errorBodyOf, failureOf, type ApiFailure } from "./errors";
-import { apiRequest, apiStream, setSessionBoundary } from "./request";
+import { apiRequest, apiStream, apiUpload, setConnectionReporter, setSessionBoundary } from "./request";
 
 const decodeOk = d.defineDecoder(d.object({ ok: d.boolean() }));
 
@@ -18,7 +18,9 @@ async function failureFrom(promise: Promise<unknown>): Promise<ApiFailure> {
 }
 
 afterEach(() => {
+  setConnectionReporter(null);
   setSessionBoundary(null);
+  vi.restoreAllMocks();
 });
 
 describe("apiRequest 请求形态", () => {
@@ -282,5 +284,115 @@ describe("apiStream（长响应）", () => {
     const failure = await failureFrom(apiStream({ path: "/api/v1/me/steward/conversations/x/events", signal: new AbortController().signal }));
     expect(failure).toMatchObject({ kind: "http", status: 404, code: "not_found" });
     expect(requests[0]?.headers.has("Last-Event-ID")).toBe(false);
+  });
+});
+
+describe("离线时的请求", () => {
+  it("非 GET 不发出、不上报连接状态，GET 照常发出", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const requests = stubFetch(() => jsonResponse(200, { ok: true }));
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      const failure = await failureFrom(apiRequest({ method, path: "/api/v1/scans" }, decodeOk));
+      expect(failure).toMatchObject({ kind: "network", notSent: true });
+    }
+    expect(requests).toHaveLength(0);
+    expect(report).not.toHaveBeenCalled();
+
+    await expect(apiRequest({ method: "GET", path: "/api/v1/scans" }, decodeOk)).resolves.toMatchObject({ status: 200 });
+    expect(requests.map(({ method }) => method)).toEqual(["GET"]);
+    expect(report.mock.calls).toEqual([["ok"]]);
+  });
+
+  it("上传不调用 XHR send，也不上报连接状态", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(() => undefined);
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(apiUpload({ path: "/api/v1/uploads", form: new FormData() }, decodeOk));
+    expect(failure).toMatchObject({ kind: "network", notSent: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  { name: "apiRequest", request: (signal: AbortSignal) => apiRequest({ method: "GET", path: "/api/v1/scans", signal }, decodeOk) },
+  { name: "apiStream", request: (signal: AbortSignal) => apiStream({ path: "/api/v1/events", signal }) },
+])("$name 的连接上报", ({ request }) => {
+  it.each([200, 404, 503])("收到 HTTP %i 上报 ok", async (status) => {
+    stubFetch(() => jsonResponse(status, status === 200 ? { ok: true } : {
+      error: { code: "test_error", message: "请求失败" }, request_id: "connection-test",
+    }));
+    const report = vi.fn();
+    setConnectionReporter(report);
+    const response = request(new AbortController().signal);
+
+    if (status === 200) {
+      await expect(response).resolves.toMatchObject({ status });
+    } else {
+      expect(await failureFrom(response)).toMatchObject({ kind: "http", status });
+    }
+    expect(report.mock.calls).toEqual([["ok"]]);
+  });
+
+  it("fetch 网络失败时上报 network", async () => {
+    stubFetch(() => { throw new TypeError("Failed to fetch"); });
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    expect(await failureFrom(request(new AbortController().signal))).toMatchObject({ kind: "network" });
+    expect(report.mock.calls).toEqual([["network"]]);
+  });
+
+  it("主动取消后不上报", async () => {
+    const controller = new AbortController();
+    stubFetch(({ signal }) => {
+      controller.abort();
+      signal?.throwIfAborted();
+      return jsonResponse(200, { ok: true });
+    });
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    expect(await failureFrom(request(controller.signal))).toEqual({ kind: "aborted" });
+    expect(report).not.toHaveBeenCalled();
+  });
+});
+
+describe("apiUpload 的连接上报", () => {
+  it("上传收到 HTTP 503 也上报 ok", async () => {
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      vi.spyOn(this, "status", "get").mockReturnValue(503);
+      vi.spyOn(this, "responseText", "get").mockReturnValue(JSON.stringify({
+        error: { code: "test_error", message: "上传失败" }, request_id: "upload-test",
+      }));
+      vi.spyOn(this, "getResponseHeader").mockReturnValue("application/json");
+      this.dispatchEvent(new Event("load"));
+    });
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(apiUpload({ path: "/api/v1/uploads", form: new FormData() }, decodeOk));
+    expect(failure).toMatchObject({ kind: "http", status: 503 });
+    expect(report.mock.calls).toEqual([["ok"]]);
+  });
+
+  it.each([
+    { event: "error", kind: "network", reports: [["network"]] },
+    { event: "abort", kind: "aborted", reports: [] },
+  ])("上传触发 $event 后分类为 $kind", async ({ event, kind, reports }) => {
+    vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      this.dispatchEvent(new Event(event));
+    });
+    const report = vi.fn();
+    setConnectionReporter(report);
+
+    const failure = await failureFrom(apiUpload({ path: "/api/v1/uploads", form: new FormData() }, decodeOk));
+    expect(failure).toMatchObject({ kind });
+    expect(report.mock.calls).toEqual(reports);
   });
 });

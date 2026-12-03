@@ -1,0 +1,94 @@
+/*
+ * 顶部的连接胶囊：深底浅字（深色主题自动反过来），和浅色的弹出提示一眼分开；恢复时换成成功色。
+ * 放在 ToastViewport 的顶部槽位里，与提示同在浏览器顶层，窄屏时不超出 viewport 的宽度。
+ */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  height: 32px;
+  padding: 0 14px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--text-primary);
+  color: var(--color-raised);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.pill:has(.retry) {
+  padding-right: 4px;
+}
+
+.pill[data-tone="success"] {
+  background: var(--color-success);
+}
+
+.pill > svg {
+  flex: none;
+}
+
+.countdown {
+  opacity: 0.7;
+}
+
+.countdown::before {
+  margin-inline: 6px;
+  content: "·";
+}
+
+.retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-raised) 16%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background: color-mix(in srgb, var(--color-raised) 26%, transparent);
+}
+
+.retry:focus-visible {
+  outline: 2px solid var(--color-raised);
+  outline-offset: 1px;
+}
+
+.retry:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pill {
+    animation: enter 0.3s cubic-bezier(0.21, 1.02, 0.73, 1);
+  }
+
+  .spin {
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -3,7 +3,7 @@ import { Heart } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, EmptyState, FailureNotice, Page, Pagination, Skeleton } from "../../../shared/ui";
+import { EmptyState, Page, Pagination, QueryFailure, Skeleton } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { useArtworkTint } from "../../catalog";
 import type { FavoriteTrackDTO } from "../api/decoders";
@@ -58,7 +58,7 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
   // 序号按当前页的偏移连续编号（留在原处的已取消行也算）。
   const offset = (page - 1) * (list.data?.pagination.page_size ?? 0);
 
-  const failure = list.isError && !changed ? <FailureNotice error={list.error} action={<Button onClick={() => void list.refetch()}>重试</Button>} /> : null;
+  const failure = list.isError && !changed ? <QueryFailure query={list} /> : null;
   const loaded = list.data !== undefined && !outOfRange;
   const empty = total === 0 && retained.rows.length === 0;
   return (

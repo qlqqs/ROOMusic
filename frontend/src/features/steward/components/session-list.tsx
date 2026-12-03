@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal, Plus } from "lucide-react";
-import { Button, FailureNotice, MenuButton, Skeleton } from "../../../shared/ui";
+import { Button, LoadFailure, MenuButton, Skeleton } from "../../../shared/ui";
 import type { ConversationListItemDTO } from "../api/decoders";
 import { useConversations } from "../hooks/use-conversations";
 import { useReviewSnapshot } from "../hooks/use-plans";
@@ -77,7 +77,7 @@ export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = t
         </Button>
       ) : null}
       {query.isPending ? <Skeleton label="正在读取对话" lines={4} /> : null}
-      {query.isError && query.data === undefined ? <FailureNotice error={query.error} title="对话列表没能读出来" /> : null}
+      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="对话列表没能读出来" /> : null}
       {query.data !== undefined && query.data.items.length === 0 ? <p className={styles.none}>还没有对话。</p> : null}
       {query.data === undefined
         ? null

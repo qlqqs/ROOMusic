@@ -9,7 +9,7 @@ import { isUuid } from "../../../shared/lib/ids";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, ConfirmDialog, EmptyState, failureToast, FailureNotice, MenuButton, Notice, Page, Pagination, Skeleton, ToastButton, useResultToast, useToast, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, EmptyState, FailureNotice, failureToast, type MenuAction, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, ToastButton, useResultToast, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { trackTitleOf, useArtworkTint } from "../../catalog";
 import type { ItemMovedDTO, ItemRemovedDTO, ItemRestoredDTO, PlaylistItemDTO, PlaylistItemsPageDTO, PlaylistSummaryDTO } from "../api/decoders";
@@ -231,7 +231,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
     <>
       <Page title={name} header={header}>
         <div className={styles.body}>
-          {summary === undefined && detail.isError ? <FailureNotice error={detail.error} action={<Button onClick={() => void detail.refetch()}>重试</Button>} /> : null}
+          {summary === undefined && detail.isError ? <QueryFailure query={detail} /> : null}
           <SongsHeading
             headingRef={headingRef}
             count={trackCount ?? null}
@@ -239,7 +239,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
           />
           {state !== undefined && state.over_limit_count > 0 ? <Notice tone="warning">{overLimitText(state.over_limit_count)}</Notice> : null}
           {changed ? <p role="status" className={styles.note}>歌单有变化，正在重新读取。</p> : null}
-          {items.isError && !changed ? <FailureNotice error={items.error} action={<Button onClick={() => void items.refetch()}>重试</Button>} /> : null}
+          {items.isError && !changed ? <QueryFailure query={items} /> : null}
           {data === undefined || outOfRange ? (
             items.isError ? null : <Skeleton label="正在加载歌单" lines={6} />
           ) : total === 0 ? (

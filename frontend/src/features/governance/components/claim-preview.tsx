@@ -1,7 +1,7 @@
 import { ArrowRight, RotateCcw, Shield } from "lucide-react";
 import type { ReactNode } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, Notice, Skeleton } from "../../../shared/ui";
+import { Button, LoadFailure, Notice, Skeleton } from "../../../shared/ui";
 import type { ClaimDetailDTO, ClaimPreviewDTO } from "../api/decoders";
 import { claimActionLabel, claimItemText } from "../claim-text";
 import { useClaimPreview } from "../hooks/use-claims";
@@ -59,7 +59,7 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
     const failure = failureOf(preview.error);
     if (isHttpFailure(failure, 404, "not_found")) return <Notice tone="warning">选中的版本已经找不到了，请重新选一个。</Notice>;
     if (isHttpFailure(failure, 409, "not_claimable")) return <Notice tone="warning">这个旧版本已经不需要认领了。</Notice>;
-    return <FailureNotice error={preview.error} action={<Button onClick={() => void preview.refetch()}>重试</Button>} />;
+    return <LoadFailure error={preview.error} onRetry={preview.refetch} />;
   }
   if (preview.data === undefined) return <Skeleton label="正在生成认领预览" lines={4} />;
 

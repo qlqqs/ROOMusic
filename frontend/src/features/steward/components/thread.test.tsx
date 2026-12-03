@@ -1,11 +1,16 @@
-import { render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import { storedMessage } from "../../../test/fake-steward";
 import { decodeConversationDetail } from "../api/decoders";
 import { threadOf } from "../hooks/use-run";
-import type { RunSnapshot } from "../run/run-store";
+import { emptyRunView } from "../run/reduce";
+import type { ActiveRun, RunSnapshot } from "../run/run-store";
 import { Thread } from "./thread";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it("只为成功的提问渲染卡片，用紧接的用户回合标记答案", () => {
   const detail = decodeConversationDetail(sampleBody("steward/conversation-question"));
@@ -39,4 +44,37 @@ it("只为成功的提问渲染卡片，用紧接的用户回合标记答案", (
   rerender(<Thread view={threadOf(answered, snapshot, detail.id)} busy={false} onContinue={onContinue} onAnswer={onAnswer} />);
   expect(card.getByRole("button", { name: /首发年份/, pressed: true })).toHaveProperty("disabled", true);
   expect(card.getByRole("button", { name: /当前版本年份/, pressed: false })).toHaveProperty("disabled", true);
+});
+
+it("运行持续重连两秒后显示读屏提示，接回后立即清除", () => {
+  vi.useFakeTimers();
+  const run: ActiveRun = {
+    conversationId: "conversation",
+    userText: "帮我查一下",
+    baseSequence: 0,
+    view: emptyRunView,
+    phase: "running",
+    lastSeq: 0,
+    reconnecting: false,
+  };
+  const onContinue = vi.fn();
+  const renderThread = (reconnecting: boolean) => {
+    const snapshot: RunSnapshot = {
+      runs: new Map([[run.conversationId, { ...run, reconnecting }]]),
+      ends: new Map(),
+      detached: new Map(),
+    };
+    return <Thread view={threadOf(undefined, snapshot, run.conversationId)} busy onContinue={onContinue} />;
+  };
+  const { rerender } = render(renderThread(false));
+  expect(screen.queryByRole("status")).toBeNull();
+
+  rerender(renderThread(true));
+  act(() => vi.advanceTimersByTime(1_999));
+  expect(screen.queryByText("连接断了，正在接回")).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.getByRole("status").textContent).toBe("连接断了，正在接回");
+
+  rerender(renderThread(false));
+  expect(screen.queryByRole("status")).toBeNull();
 });

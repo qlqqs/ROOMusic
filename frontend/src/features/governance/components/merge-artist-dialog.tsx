@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { Button, FailureNotice, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { artistMetaText, MAX_SEARCH_BYTES, parseSearchText, type ArtistSummaryDTO } from "../../catalog";
 import { useArtist, useArtistsPage } from "../../artists";
@@ -40,7 +40,7 @@ function SearchResults({ query, target, selectedId, disabled, onSelect }: { quer
   const results = useArtistsPage({ q: query, sort: "name", page: 1, pageSize: PICKER_PAGE_SIZE });
   const radioName = useId();
   if (results.data === undefined) {
-    return results.isError ? <FailureNotice error={results.error} action={<Button onClick={() => void results.refetch()}>重试</Button>} /> : <Skeleton label="正在查找艺人" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有找到艺人" /> : <Skeleton label="正在查找艺人" lines={3} />;
   }
   const artists = results.data.items.filter((artist) => artist.id !== target.id);
   if (artists.length === 0) return <p className={styles.hint}>没有找到可以并入的艺人。可以换个名字再试。</p>;

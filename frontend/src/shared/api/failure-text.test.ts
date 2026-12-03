@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { describeFailure } from "./failure-text";
 
 describe("describeFailure", () => {
+  it("离线时明确说明写请求没有提交", () => {
+    const failure = { kind: "network", requestId: "web-1", notSent: true } as const;
+    expect(describeFailure(failure, { context: "write" }).message).toBe("当前离线，没有提交。");
+  });
+
   it("网络失败：读请求提示重试，写请求说明结果未知", () => {
     const failure = { kind: "network", requestId: "web-1" } as const;
     expect(describeFailure(failure).message).toContain("无法连接到服务器");

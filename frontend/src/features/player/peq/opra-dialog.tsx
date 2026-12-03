@@ -1,6 +1,6 @@
 import { ChevronLeft, X } from "lucide-react";
 import { useId, useState } from "react";
-import { Button, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, ModalDialog, QueryFailure, TextField } from "../../../shared/ui";
 import opraLogo from "../../../assets/opra/opra-logo.png";
 import type { PeqDocument } from "./document";
 import { useOpraProduct, useOpraSearch } from "./hooks";
@@ -28,7 +28,7 @@ function ProductEqs({ productId, onBack, onApply }: { productId: string; onBack:
         <Button variant="icon" icon={<ChevronLeft size={18} />} label="返回" onClick={onBack} />
         {product.data === undefined ? null : <span className={styles.productName}>{product.data.product.vendor} {product.data.product.name}</span>}
       </div>
-      {product.isError ? <FailureNotice error={product.error} /> : null}
+      {product.isError ? <QueryFailure query={product} /> : null}
       <ul className={styles.list}>
         {product.data?.eqs.map((eq) => (
           <li key={eq.eqId} className={styles.eq}>
@@ -53,7 +53,7 @@ function OpraBrowser({ onApply }: { onApply: (peq: PeqDocument) => void }) {
   return (
     <div className={styles.panelBody}>
       <TextField label="耳机型号" type="search" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
-      {search.isError ? <FailureNotice error={search.error} /> : null}
+      {search.isError ? <QueryFailure query={search} /> : null}
       {query.trim() !== "" && search.data?.length === 0 ? <p className={styles.meta}>没有找到</p> : null}
       <ul className={styles.list}>
         {query.trim() === "" ? null : search.data?.map((product) => (

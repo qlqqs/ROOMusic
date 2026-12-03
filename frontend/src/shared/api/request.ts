@@ -32,6 +32,30 @@ export function setSessionBoundary(boundary: SessionBoundary | null): void {
   sessionBoundary = boundary;
 }
 
+/** 请求层与连接状态之间的接线：拿到任何 HTTP 响应报 "ok"，连不上服务器报 "network"；取消与离线未发出的请求不报。由应用启动时注册。 */
+export type ConnectionReporter = (outcome: "ok" | "network") => void;
+
+let connectionReporter: ConnectionReporter | null = null;
+
+export function setConnectionReporter(reporter: ConnectionReporter | null): void {
+  connectionReporter = reporter;
+}
+
+/** 探测服务器：/readyz 不需要登录，拿到任何 HTTP 响应（包括 503）就说明服务器可达。不经 apiRequest，探测本身不上报。 */
+export async function probeServer(): Promise<boolean> {
+  try {
+    await fetch("/readyz", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(5_000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 浏览器报告离线时，写请求不发出：结果确定是“没有提交”，不会在恢复后悄悄生效。 */
+function offlineFailure(requestId: string): ApiError | null {
+  return typeof navigator !== "undefined" && navigator.onLine === false ? new ApiError({ kind: "network", requestId, notSent: true }) : null;
+}
+
 const jsonContentType = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
 
 type JsonBody = { ok: true; value: unknown } | { ok: false };
@@ -66,11 +90,21 @@ export async function apiRequest<T>(spec: ApiRequestSpec, decode: (input: unknow
     init.body = JSON.stringify(spec.body);
   }
   if (spec.idempotencyKey !== undefined) headers.set("Idempotency-Key", spec.idempotencyKey);
+  if (spec.method !== "GET") {
+    const offline = offlineFailure(requestId);
+    if (offline !== null) throw offline;
+  }
 
   let response: Response;
   let body: JsonBody;
   try {
-    response = await fetch(spec.path, init);
+    try {
+      response = await fetch(spec.path, init);
+    } catch (error) {
+      if (!spec.signal?.aborted) connectionReporter?.("network");
+      throw error;
+    }
+    connectionReporter?.("ok");
     // 204 没有响应体，202 受理时也可能没有（例如重新巡检）：解码器拿到 null。
     if (response.status === 204 || (response.status === 202 && response.headers.get("Content-Length") === "0")) return { status: response.status, data: decode(null, response.status) };
     body = await readJsonBody(response);
@@ -140,6 +174,11 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
       reject(new ApiError({ kind: "aborted" }));
       return;
     }
+    const offline = offlineFailure(requestId);
+    if (offline !== null) {
+      reject(offline);
+      return;
+    }
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
     spec.signal?.addEventListener("abort", abort, { once: true });
@@ -157,6 +196,7 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
     }
     xhr.addEventListener("load", () => {
       finish();
+      connectionReporter?.("ok");
       let body: JsonBody = { ok: false };
       if (jsonContentType.test(xhr.getResponseHeader("Content-Type") ?? "")) {
         try {
@@ -173,6 +213,7 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
     });
     xhr.addEventListener("error", () => {
       finish();
+      connectionReporter?.("network");
       reject(new ApiError({ kind: "network", requestId }));
     });
     xhr.addEventListener("abort", () => {
@@ -204,8 +245,10 @@ export async function apiStream(spec: { path: ApiPath; signal: AbortSignal; meth
     response = await fetch(spec.path, init);
   } catch (error) {
     if (spec.signal.aborted) throw new ApiError({ kind: "aborted" }, { cause: error });
+    connectionReporter?.("network");
     throw new ApiError({ kind: "network", requestId }, { cause: error });
   }
+  connectionReporter?.("ok");
   if (response.status === 204 || (response.ok && response.body !== null)) return response;
   const { status } = response;
   let body: JsonBody;

@@ -337,6 +337,7 @@ features/steward/
   - 流没有 `done` 就断了（发消息、继续、确认、重新审查、接回的流都一样）：按 `RECONNECT_DELAYS`（第一次马上，之后 1、2、4、8、15 秒，收到新事件后从头算）
     用 `openEvents(id, lastSeq)` 重新接回，期间 `reconnecting` 为真。`204` 表示服务端没有这次运行的事件，不记结束信息，以重读的落库内容为准；
     4xx 不再重试、重试用完时结束信息是 `disconnected`（“连接断了，没能接上这次回答”，说明回答可能还在后台继续、可以刷新页面查看）。
+  - 接回期间（`reconnecting` 为 true）持续 2 秒后，回答末尾、`RunEnded` 之前显示一行转圈图标加“连接断了，正在接回”（`role="status"`），接回后消失；最后没接上时仍由 `RunEnded` 说明（2026-12-03）。
   - 接回（`attachRun`，`hooks/use-run.ts` 的 `useAttachRun`）：对话区在会话详情 `status` 是 `running` 而本页没有这次运行时调用（刷新、另一个标签页、重新打开），
     从 0 回放，`userText` 为 `null`、并进最后一个回合。`baseSequence` 取 `runBaseSequenceOf(detail)`：这次运行的消息都落在 `last_run_finished_at` 之后（按微秒比较，
     `compareTimestamps`）；第一条是用户消息时保留到它，否则保留到它之前一条，之后已经落库的部分由回放重新显示，不重复。

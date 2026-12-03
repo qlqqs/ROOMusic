@@ -2,13 +2,13 @@
  * 请求失败的四种分类：
  * - http：后端返回了合法的错误信封；
  * - invalid_response：收到响应但不能信任（非 JSON、HTML 回落页、信封或 decoder 不合法），结果不进入缓存；
- * - network：没有拿到可用的响应；对写请求来说结果未知，不能当作失败或成功；
+ * - network：没有拿到可用的响应；对写请求来说结果未知，不能当作失败或成功。notSent 表示浏览器离线、请求没有发出，结果是确定的；
  * - aborted：调用方取消。
  */
 export type ApiFailure =
   | { kind: "http"; status: number; code: string; message: string; requestId: string }
   | { kind: "invalid_response"; status: number; requestId: string }
-  | { kind: "network"; requestId: string }
+  | { kind: "network"; requestId: string; notSent?: true }
   | { kind: "aborted" };
 
 export class ApiError extends Error {
@@ -67,6 +67,7 @@ export function isHttpFailure(failure: ApiFailure | null, status: number, code?:
 export function isOutcomeUncertain(failure: ApiFailure | null): boolean {
   switch (failure?.kind) {
     case "network":
+      return failure.notSent !== true;
     case "invalid_response":
       return true;
     case "http":

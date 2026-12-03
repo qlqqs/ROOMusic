@@ -49,6 +49,8 @@ export type PlayerSnapshot = {
   clients: readonly ClientDeviceRow[];
   /** 最近一条被拒的命令；之后有命令成功或改了控制目标时清掉。 */
   rejection: CommandRejection | null;
+  /** 播放区事件流连着（或标签页隐藏后主动断开）；断开重连期间为 false，状态可能不是最新的。 */
+  streamConnected: boolean;
 };
 
 /** 设备列表的一行：设备、它的播放区（还没读到时为 null）、是不是本机、是不是正在控制的。 */
@@ -176,6 +178,7 @@ export class PlayerController {
   private targetTimer: ReturnType<typeof setInterval> | null = null;
   private unsubscribeVisibility: (() => void) | null = null;
   private rejection: CommandRejection | null = null;
+  private streamConnected = true;
   private rejectionSeq = 0;
   private rowsCache: { devices: readonly Device[]; zones: ReadonlyMap<string, Zone>; localId: string | null; targetId: string | undefined; rows: readonly PlaybackDeviceRow[] } | null = null;
   private clientsCache: { devices: readonly Device[]; zones: ReadonlyMap<string, Zone>; rows: readonly ClientDeviceRow[] } | null = null;
@@ -191,7 +194,7 @@ export class PlayerController {
         if (zone.event?.kind === "play_recorded") deps.onPlayRecorded();
       },
     });
-    this.events = new EventStream({ open: deps.api.openEventStream, onEvent: this.onStreamEvent, visibility: deps.visibility });
+    this.events = new EventStream({ open: deps.api.openEventStream, onEvent: this.onStreamEvent, onConnection: this.onStreamConnection, visibility: deps.visibility });
     this.mediaSession = new MediaSessionBinding(deps.mediaSession, deps.artworkUrl, deps.now);
     const settled = () => this.rebuild();
     this.deviceVolumes = new ThrottledWrites({ now: deps.now, settled, send: (deviceId, value) => {
@@ -427,6 +430,12 @@ export class PlayerController {
 
   private readonly onFirstGesture = (): void => {
     this.output?.unlock();
+  };
+
+  private readonly onStreamConnection = (connected: boolean): void => {
+    if (connected === this.streamConnected) return;
+    this.streamConnected = connected;
+    this.rebuild();
   };
 
   private readonly onStreamEvent = (event: StreamEvent, session: string | null): void => {
@@ -943,6 +952,7 @@ export class PlayerController {
       devices: this.deviceRows(zoneId),
       clients: this.clientRows(),
       rejection: this.rejection,
+      streamConnected: this.streamConnected,
     };
   }
 

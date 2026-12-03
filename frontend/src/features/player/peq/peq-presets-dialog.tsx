@@ -1,6 +1,6 @@
 import { Check, Pencil, Trash2, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure } from "../../../shared/ui";
 import type { PeqPreset } from "./api";
 import type { PeqDocument } from "./document";
 import { usePeqPresetActions, usePeqPresets } from "./hooks";
@@ -77,7 +77,7 @@ function PresetsBody({ current, onApply }: { current: PeqDocument; onApply: (peq
   };
   return (
     <div className={styles.panelBody}>
-      {presets.isError ? <FailureNotice error={presets.error} /> : null}
+      {presets.isError ? <QueryFailure query={presets} /> : null}
       <ul className={styles.list}>
         {presets.data?.map((preset) => (
           <PresetRow

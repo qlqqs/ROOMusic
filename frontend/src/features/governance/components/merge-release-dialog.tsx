@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
 import type { MergePreviewDTO } from "../api/decoders";
@@ -59,7 +59,7 @@ function SiblingVersions({ groupId, releaseId, selectedId, disabled, onSelect }:
 function AlbumVersions({ groupId, releaseId, selectedId, disabled, onSelect }: { groupId: string; releaseId: string; selectedId: string | null; disabled: boolean; onSelect: (version: VersionChoice) => void }) {
   const album = useAlbum(groupId);
   if (album.data === undefined) {
-    return album.isError ? <FailureNotice error={album.error} action={<Button onClick={() => void album.refetch()}>重试</Button>} /> : <Skeleton label="正在读取专辑的版本" lines={2} />;
+    return album.isError ? <LoadFailure error={album.error} onRetry={album.refetch} title="没有读到专辑的版本" /> : <Skeleton label="正在读取专辑的版本" lines={2} />;
   }
   const versions = album.data.releases.filter((version) => version.id !== releaseId);
   if (versions.length === 0) return <p className={styles.hint}>这张专辑没有别的版本可以并入。</p>;
@@ -69,7 +69,7 @@ function AlbumVersions({ groupId, releaseId, selectedId, disabled, onSelect }: {
 function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }: { query: string; currentGroupId: string; selectedId: string | null; disabled: boolean; onSelect: (group: ReleaseGroupSummaryDTO) => void }) {
   const results = useAlbumSearchResults(query);
   if (results.data === undefined) {
-    return results.isError ? <FailureNotice error={results.error} action={<Button onClick={() => void results.refetch()}>重试</Button>} /> : <Skeleton label="正在搜索专辑" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有搜到专辑" /> : <Skeleton label="正在搜索专辑" lines={3} />;
   }
   const groups = results.data.items.filter((group) => group.id !== currentGroupId);
   if (groups.length === 0) return <p className={styles.hint}>没有找到别的专辑。可以换个搜索词再试。</p>;
@@ -126,7 +126,7 @@ function MergePreview({ release, source, commands, onClose }: { release: Release
   const pending = state.status === "pending" && state.command.kind === "merge";
   const failed = state.status === "failed" && state.command.kind === "merge" ? state : null;
   if (preview.status === "error") {
-    return <FailureNotice error={preview.error} messages={governanceFailureMessages} title="不能并入这个版本" action={<Button onClick={() => void preview.refetch()}>重试</Button>} />;
+    return <QueryFailure query={preview} messages={governanceFailureMessages} title="不能并入这个版本" />;
   }
   if (preview.data === undefined) return <Skeleton label="正在生成合并预览" lines={4} />;
   const data = preview.data;

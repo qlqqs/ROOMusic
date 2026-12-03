@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Maximize2, Plus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Button, FailureNotice, Skeleton } from "../../../shared/ui";
+import { Button, LoadFailure, Skeleton } from "../../../shared/ui";
 import { clearDockFocus, setDockConversation, setDockOpen, startBlankConversation, useDockState } from "../dock-store";
 import { isMissingConversation, useConversation } from "../hooks/use-conversations";
 import { useStewardEntry, useStewardSettings } from "../hooks/use-steward-settings";
@@ -64,7 +64,7 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
         <ConversationView key={dock.conversationId ?? "new"} conversationId={dock.conversationId} settings={settings.data} name={name} onCreated={setDockConversation} />
       ) : settings.isError ? (
         <div className={styles.state}>
-          <FailureNotice error={settings.error} title="设置没能读出来" />
+          <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" />
         </div>
       ) : (
         <div className={styles.state}>

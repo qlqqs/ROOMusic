@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
@@ -36,7 +36,7 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
   const results = useAlbumSearchResults(query);
   if (results.data === undefined) {
     return results.isError ? (
-      <FailureNotice error={results.error} action={<Button onClick={() => void results.refetch()}>重试</Button>} />
+      <LoadFailure error={results.error} onRetry={results.refetch} title="没有搜到专辑" />
     ) : (
       <Skeleton label="正在搜索专辑" lines={3} />
     );

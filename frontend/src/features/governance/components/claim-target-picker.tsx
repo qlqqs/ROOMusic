@@ -1,6 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { Button, FailureNotice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, LoadFailure, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO, type ReleaseSummaryDTO } from "../../catalog";
 import type { ClaimSuggestionDTO } from "../api/decoders";
@@ -63,7 +63,7 @@ function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
 /** 专辑里的版本：专辑只有一个版本时不用再选，直接选中它；有多个版本时让管理员选其中一个。 */
 function GroupVersions({ group, selectedId, onSelect }: { group: ReleaseGroupSummaryDTO; selectedId: string | undefined; onSelect: (releaseId: string) => void }) {
   const detail = useAlbum(group.id);
-  if (detail.status === "error") return <FailureNotice error={detail.error} action={<Button onClick={() => void detail.refetch()}>重试</Button>} />;
+  if (detail.status === "error") return <QueryFailure query={detail} />;
   if (detail.data === undefined) return <Skeleton label="正在读取这张专辑的版本" lines={2} />;
   return (
     <fieldset className={styles.group}>
@@ -84,7 +84,7 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
   const results = useAlbumSearchResults(query);
   const [groupId, setGroupId] = useState<string | null>(null);
   if (results.data === undefined) {
-    return results.isError ? <FailureNotice error={results.error} action={<Button onClick={() => void results.refetch()}>重试</Button>} /> : <Skeleton label="正在搜索专辑" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有搜到专辑" /> : <Skeleton label="正在搜索专辑" lines={3} />;
   }
   const groups = results.data.items;
   const more = results.data.pagination.total > groups.length;

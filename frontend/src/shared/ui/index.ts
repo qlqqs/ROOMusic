@@ -6,6 +6,7 @@ export { DataTable, type Column } from "./data-table";
 export { Disclosure, revealDisclosure } from "./disclosure";
 export { EmptyState } from "./empty-state";
 export { FailureNotice } from "./failure-notice";
+export { LoadFailure, QueryFailure } from "./load-failure";
 export { FilterChip } from "./filter-chip";
 export { IconLink, type IconLinkProps } from "./icon-link";
 export { FlowStep, FlowSteps, type FlowStepLinkProps } from "./flow-steps";

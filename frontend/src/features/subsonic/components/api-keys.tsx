@@ -1,7 +1,7 @@
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { formatDate, formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, ModalDialog, SettingRow, TextField, useMutationToast } from "../../../shared/ui";
+import { Button, ConfirmDialog, FailureNotice, ModalDialog, QueryFailure, SettingRow, TextField, useMutationToast } from "../../../shared/ui";
 import type { SubsonicApiKeyDTO } from "../api/decoders";
 import { useCreateSubsonicApiKey, useRevealSubsonicApiKey, useRevokeSubsonicApiKey, useSubsonicApiKeys } from "../hooks/use-api-keys";
 import styles from "./subsonic.module.css";
@@ -78,7 +78,7 @@ export function ApiKeyRows() {
         />
       </SettingRow>
       {keys.isError ? (
-        <FailureNotice error={keys.error} context="read" title="没有读到 API 密钥" />
+        <QueryFailure query={keys} context="read" title="没有读到 API 密钥" />
       ) : (
         items.map((key) => (
           <SettingRow

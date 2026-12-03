@@ -224,21 +224,18 @@ function durationOf(item: ToastItem): number | null {
  * 顶部居中的短时提示，最多同时三条：最新的在最前面，旧的缩小叠在后面只露一条边；
  * 鼠标移上去或焦点进来时整摞展开，这时所有提示都不走时间。成功与说明几秒后自动消失；
  * 失败与警告不自动消失，带关闭。不占页面位置：浮在内容上面。失败用 role="alert" 立即播报，其余用 role="status"。
+ * top 是放在整摞上方的常驻内容（连接胶囊），和提示同在浏览器顶层，模态对话框挡不住。
  */
-export function ToastViewport() {
+export function ToastViewport({ top = null }: { top?: ReactNode }) {
   const store = useToastStore();
   const items = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
-  // 全部关掉时整摞卸下，下一条从收起状态开始（提示在指针下消失时不一定有离开事件）。
-  return items.length === 0 ? null : <ToastStack items={items} toaster={store.toaster} />;
+  if (items.length === 0 && top === null) return null;
+  return <ToastLayer items={items} toaster={store.toaster} top={top} />;
 }
 
-function ToastStack({ items, toaster }: { items: readonly ToastItem[]; toaster: Toaster }) {
-  const [expanded, setExpanded] = useState(false);
-  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
-  const onHeight = useMemo(() => (id: string, height: number) => setHeights((current) => (current[id] === height ? current : { ...current, [id]: height })), []);
+function ToastLayer({ items, toaster, top }: { items: readonly ToastItem[]; toaster: Toaster; top: ReactNode }) {
   const viewport = useRef<HTMLElement>(null);
-  const shown = [...items].reverse();
-  const front = shown[0] === undefined ? undefined : heights[shown[0].id];
+  const hasTop = top !== null;
   // 提示放进浏览器的顶层（手动 popover），打开着的模态对话框（例如窄屏的整屏搜索层）盖不住它；
   // 每来一条新提示重新放一次，排到这期间打开的对话框上面。不支持 popover 的浏览器照旧靠 z-index。
   useLayoutEffect(() => {
@@ -248,9 +245,10 @@ function ToastStack({ items, toaster }: { items: readonly ToastItem[]; toaster: 
     if (!element.hasAttribute("popover")) element.setAttribute("popover", "manual");
     if (element.matches(":popover-open")) element.hidePopover();
     element.showPopover();
-  }, [items]);
-  // 展开时每条的位置：前面各条的高度加间距。
-  const offsets = shown.map((_, index) => shown.slice(0, index).reduce((sum, other) => sum + (heights[other.id] ?? 0) + GAP, 0));
+  }, [items, hasTop]);
+  const [expanded, setExpanded] = useState(false);
+  // 全部关掉时收起，下一条从收起状态开始（提示在指针下消失时不一定有离开事件）。
+  if (items.length === 0 && expanded) setExpanded(false);
   return (
     <section
       ref={viewport}
@@ -263,10 +261,25 @@ function ToastStack({ items, toaster }: { items: readonly ToastItem[]; toaster: 
         if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
       }}
     >
+      {hasTop ? <div className={styles.top}>{top}</div> : null}
+      {items.length === 0 ? null : <ToastStack items={items} toaster={toaster} expanded={expanded} />}
+    </section>
+  );
+}
+
+function ToastStack({ items, toaster, expanded }: { items: readonly ToastItem[]; toaster: Toaster; expanded: boolean }) {
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const onHeight = useMemo(() => (id: string, height: number) => setHeights((current) => (current[id] === height ? current : { ...current, [id]: height })), []);
+  const shown = [...items].reverse();
+  const front = shown[0] === undefined ? undefined : heights[shown[0].id];
+  // 展开时每条的位置：前面各条的高度加间距。
+  const offsets = shown.map((_, index) => shown.slice(0, index).reduce((sum, other) => sum + (heights[other.id] ?? 0) + GAP, 0));
+  return (
+    <div className={styles.stack}>
       {shown.map((item, index) => (
         <Toast key={item.id} item={item} toaster={toaster} stack={{ index, count: shown.length, offset: offsets[index] ?? 0, front }} expanded={expanded} onHeight={onHeight} />
       ))}
-    </section>
+    </div>
   );
 }
 

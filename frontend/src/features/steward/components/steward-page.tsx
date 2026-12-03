@@ -3,7 +3,7 @@ import { Menu, Plus, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePageTitle } from "../../../shared/lib/use-page-title";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
-import { Button, EmptyState, FailureNotice, MenuButton, Skeleton, StatusTag } from "../../../shared/ui";
+import { Button, EmptyState, LoadFailure, MenuButton, Skeleton, StatusTag } from "../../../shared/ui";
 import { getDockState, setDockConversation, startBlankConversation, useDockState } from "../dock-store";
 import { isMissingConversation, useConversation, useConversations } from "../hooks/use-conversations";
 import { useRuns } from "../hooks/use-run";
@@ -77,7 +77,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
     return (
       <div className={styles.message}>
         <h1 className={styles.visuallyHidden}>{name}</h1>
-        {settings.isError ? <FailureNotice error={settings.error} title="设置没能读出来" /> : <Skeleton label="正在读取设置" />}
+        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" /> : <Skeleton label="正在读取设置" />}
       </div>
     );
   }

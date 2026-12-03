@@ -14,6 +14,8 @@ export type EventStreamDeps = {
   open: (outputSessionId: string | null, signal: AbortSignal) => Promise<Response>;
   /** outputSessionId：这条连接打开时带的输出会话（控制端为 null）。 */
   onEvent: (event: StreamEvent, outputSessionId: string | null) => void;
+  /** 连接状态：收到快照时为 true，断开要重连时为 false；标签页隐藏后主动断开不算断线，报 true。 */
+  onConnection?: ((connected: boolean) => void) | undefined;
   /** 页面可见性；没有 document 的环境（测试）可以不给。 */
   visibility?: { hidden: () => boolean; subscribe: (listener: () => void) => () => void } | undefined;
 };
@@ -110,7 +112,10 @@ export class EventStream {
               continue;
             }
             if (event === null) continue;
-            if (event.type === "snapshot") attempt = 0;
+            if (event.type === "snapshot") {
+              attempt = 0;
+              this.deps.onConnection?.(true);
+            }
             this.deps.onEvent(event, session);
           }
         }
@@ -124,6 +129,7 @@ export class EventStream {
         }
       }
       if (this.token !== token) return;
+      this.deps.onConnection?.(false);
       await this.delay(RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)] ?? 10_000);
       attempt += 1;
     }
@@ -151,6 +157,7 @@ export class EventStream {
       this.hiddenTimer = setTimeout(() => {
         this.hiddenTimer = null;
         this.suspended = true;
+        this.deps.onConnection?.(true);
         this.token += 1;
         this.abort?.abort();
         this.abort = null;

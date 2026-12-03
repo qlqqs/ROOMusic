@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FailureNotice, Notice, Skeleton } from "../../../shared/ui";
+import { FailureNotice, LoadFailure, Notice, Skeleton } from "../../../shared/ui";
 import type { SettingsDTO, StewardMode } from "../api/decoders";
 import { noDismissed, pageIdentityOf, playbackIdentityOf, requestContextOf, visibleContextOf } from "../context/context";
 import { ContextChips } from "../context/context-chips";
@@ -232,7 +232,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     const missing = isMissingConversation(detail.error);
     return (
       <div className={styles.loading}>
-        {missing ? <Notice tone="warning">这个对话不存在或已经删除。</Notice> : <FailureNotice error={detail.error} title="对话没能读出来" />}
+        {missing ? <Notice tone="warning">这个对话不存在或已经删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="对话没能读出来" />}
       </div>
     );
   }

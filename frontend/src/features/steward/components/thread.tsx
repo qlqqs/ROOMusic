@@ -1,4 +1,6 @@
+import { LoaderCircle } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import type { Turn } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
@@ -109,9 +111,22 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
             ) : null}
           </Fragment>
         ))}
+        <Rejoining active={view.live && view.run?.reconnecting === true} />
         {view.end === null ? null : <RunEnded ended={view.end} hasSteps={(last?.items.length ?? 0) > 0} canContinue={view.canContinue && view.unfinishedPlans.size === 0} busy={busy} onContinue={onContinue} />}
         {footer}
       </div>
     </div>
+  );
+}
+
+/** 回答进行中连接断了、正在接回：断开超过两秒才显示，接回后消失；最后没接上时由 RunEnded 说明。 */
+function Rejoining({ active }: { active: boolean }) {
+  const shown = useDelayedFlag(active, 2_000);
+  if (!shown) return null;
+  return (
+    <p className={styles.rejoining} role="status">
+      <LoaderCircle className={styles.spin} size={14} aria-hidden="true" />
+      连接断了，正在接回
+    </p>
   );
 }

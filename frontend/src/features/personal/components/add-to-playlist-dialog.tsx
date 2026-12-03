@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, FailureNotice, ModalDialog, Skeleton } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Skeleton } from "../../../shared/ui";
 import { PERSONAL_TRACK_LIMIT, type PlaylistSummaryDTO } from "../api/decoders";
 import { useAddToPlaylist, usePlaylistPicker, usePlaylistsContainingTrack } from "../hooks/use-playlists";
 import { addedText, playlistMessages } from "../playlist-text";
@@ -108,7 +108,7 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
     <div className={styles.content}>
       {picker.data === undefined ? (
         picker.isError ? (
-          <FailureNotice error={picker.error} action={<Button onClick={() => void picker.refetch()}>重试</Button>} />
+          <LoadFailure error={picker.error} onRetry={picker.refetch} title="没有读到歌单" />
         ) : (
           <Skeleton label="正在读取歌单" lines={3} />
         )

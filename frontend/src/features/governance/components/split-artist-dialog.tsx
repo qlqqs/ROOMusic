@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { utf8ByteLength } from "../../auth";
@@ -226,7 +226,7 @@ function SplitForm({ titleId, headingRef, artist, commands, onClose }: Omit<Spli
       <div className={styles.footer}>
         {previewing === null ? null : preview.data === undefined ? (
           preview.isError ? (
-            <FailureNotice error={preview.error} action={<Button onClick={() => void preview.refetch()}>重试</Button>} />
+            <LoadFailure error={preview.error} onRetry={preview.refetch} title="没有生成预览" />
           ) : (
             <Skeleton label="正在预览" lines={1} />
           )
@@ -309,7 +309,7 @@ function AlbumChoices({ artistId, selected, disabled, onToggle }: { artistId: st
         </div>
       </form>
       {data === undefined ? (
-        albums.isError ? <FailureNotice error={albums.error} action={<Button onClick={() => void albums.refetch()}>重试</Button>} /> : <Skeleton label="正在读取专辑" lines={3} />
+        albums.isError ? <LoadFailure error={albums.error} onRetry={albums.refetch} title="没有读到专辑" /> : <Skeleton label="正在读取专辑" lines={3} />
       ) : data.pagination.total === 0 ? (
         <p className={styles.hint}>{query === undefined ? "这位艺人还没有参与的专辑。" : "没有找到匹配的专辑。"}</p>
       ) : (

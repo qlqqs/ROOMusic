@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
-import { Button, FailureNotice, ModalDialog, Notice, Skeleton, StatusTag, TextArea, TextField } from "../../../shared/ui";
+import { Button, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, StatusTag, TextArea, TextField } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import type { TrackCorrectableField, TrackCorrectionStateDTO } from "../api/decoders";
 import { correctTrack, fetchTrackCorrections, type TrackCorrectionChange } from "../api/endpoints";
@@ -297,7 +297,7 @@ export function EditTrackDialog({
         ) : (
           <>
             {corrections.isError ? (
-              <FailureNotice error={corrections.error} messages={trackMessages} action={gone ? undefined : <Button onClick={() => void corrections.refetch()}>重试</Button>} />
+              gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title="没有读到曲目信息" />
             ) : (
               <Skeleton label="正在读取曲目信息" lines={4} />
             )}

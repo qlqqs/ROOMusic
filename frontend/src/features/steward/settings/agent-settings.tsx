@@ -1,5 +1,5 @@
 import { Settings } from "lucide-react";
-import { EmptyState, FailureNotice, Skeleton } from "../../../shared/ui";
+import { EmptyState, LoadFailure, Skeleton } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { AccessTokens } from "../components/access-tokens";
 import { DEFAULT_STEWARD_NAME, isStewardDisabled, useStewardSettings } from "../hooks/use-steward-settings";
@@ -27,7 +27,7 @@ export function AgentSettings() {
           成员现在不能使用{DEFAULT_STEWARD_NAME}，名字和模型设置也暂时用不了。需要时请联系管理员在设置里打开。
         </EmptyState>
       ) : settings.data === undefined ? (
-        settings.isError ? <FailureNotice error={settings.error} title="设置没能读出来" /> : <Skeleton label="正在读取设置" lines={4} />
+        settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="设置没能读出来" /> : <Skeleton label="正在读取设置" lines={4} />
       ) : (
         <>
           <AgentName settings={settings.data} />

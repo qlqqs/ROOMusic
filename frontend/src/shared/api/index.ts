@@ -8,11 +8,15 @@ export {
   apiRequest,
   apiStream,
   apiUpload,
+  probeServer,
+  setConnectionReporter,
   setSessionBoundary,
   type ApiPath,
+  type ConnectionReporter,
   type ApiRequestSpec,
   type ApiResponse,
   type ApiUploadSpec,
   type SessionBoundary,
 } from "./request";
 export { MAX_QUERY_RETRIES, shouldRetryQuery } from "./retry";
+export { createConnectionMonitor, windowOnline, type ConnectionMonitor, type ConnectionPhase, type ConnectionSnapshot } from "./connection";

@@ -451,3 +451,24 @@ a.sourceTitle:focus-visible {
 .thread:is(:hover, :focus-within) {
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
+
+.rejoining {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: rejoin-spin 1s linear infinite;
+  }
+}
+
+@keyframes rejoin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

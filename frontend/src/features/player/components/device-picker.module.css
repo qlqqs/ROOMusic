@@ -2,6 +2,8 @@
 .device { position: relative; display: inline-flex; flex: none; }
 /* 颜色写在图标上：图标按钮悬停时会改按钮的字色，强调色不随悬停丢掉。 */
 .device[data-remote] svg { color: var(--text-accent); }
+/* 事件流断开：右下角一个警示色圆点（右上角的强调色圆点表示正在控制别的设备，两者可以同时出现）。 */
+.device[data-stale]::before { content: ""; position: absolute; bottom: calc(50% - 12px); right: calc(50% - 12px); z-index: 1; width: 8px; height: 8px; border-radius: 50%; background: var(--color-warning); box-shadow: 0 0 0 2px var(--device-dot-ring, var(--color-bg)); pointer-events: none; }
 .device[data-remote]::after { content: ""; position: absolute; top: calc(50% - 12px); right: calc(50% - 12px); width: 6px; height: 6px; border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--device-dot-ring, var(--color-bg)); pointer-events: none; }
 
 /* 弹层沿用信号路径的做法：对话框铺满视口且透明，弹层按按钮位置摆在它上方；点在弹层外即关闭。 */
