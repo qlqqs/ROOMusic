@@ -189,7 +189,7 @@ func (d *trackDecoder) optionalName(raw json.RawMessage) string {
 
 func (d *trackDecoder) echoID(raw json.RawMessage) string {
 	id := d.text(raw)
-	if raw != nil && !label(id, 128) {
+	if raw != nil && !validExternalID(id) {
 		d.fail(d.path)
 	}
 	return id

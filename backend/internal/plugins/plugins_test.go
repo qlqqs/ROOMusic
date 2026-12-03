@@ -144,6 +144,8 @@ func main() {}
 		{"unknown", `{"capabilities":["release_details"]}`, "", `不支持的能力 "release_details"`},
 		{"duplicate", `{"capabilities":["track_search","track_search"]}`, "", `重复声明能力 "track_search"`},
 		{"wrong_signature", `{"capabilities":["track_search"]}`, "limit uint32", "track_search 应为无参数并返回 i32"},
+		{"missing_album_search", `{"capabilities":["track_search","album_search"]}`, "", `"album_search"，但模块未导出该函数`},
+		{"missing_album_tracks", `{"capabilities":["track_search","album_tracks"]}`, "", `"album_tracks"，但模块未导出该函数`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(dir, tc.name+".go")

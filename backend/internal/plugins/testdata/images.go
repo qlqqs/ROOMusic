@@ -1,6 +1,10 @@
 package main
 
-import "github.com/extism/go-pdk"
+import (
+	"strings"
+
+	"github.com/extism/go-pdk"
+)
 
 //go:wasmexport describe
 func describe() uint32 {
@@ -10,9 +14,27 @@ func describe() uint32 {
 
 //go:wasmexport cover_art
 func coverArt() uint32 {
-	var q struct{ Kind, MBID, Title, Artist string }
+	var q struct {
+		Kind, MBID, Title, Artist string
+		AlbumID                   string `json:"album_id"`
+	}
 	if pdk.InputJSON(&q) != nil || q.Kind != "release" || q.MBID != "release-42" || q.Title != "潮线以北" || q.Artist != "纸屿" {
 		return 1
+	}
+	if q.AlbumID == "请求专辑" {
+		pdk.OutputString(`{"url":"https://images.example.org/art/cover.png","mime":"image/png","title":" 潮线以北 ","artist":" 纸屿 ","album_id":"回显专辑"}`)
+		return 0
+	}
+	var albumID string
+	switch q.AlbumID {
+	case "100字专辑":
+		albumID = strings.Repeat("辑", 100)
+	case "129字专辑":
+		albumID = strings.Repeat("辑", 129)
+	}
+	if albumID != "" {
+		pdk.OutputString(`{"url":"https://images.example.org/art/cover.png","mime":"image/png","album_id":"` + albumID + `"}`)
+		return 0
 	}
 	pdk.OutputString(`{"url":"https://images.example.org/art/cover.png","mime":"image/png"}`)
 	return 0

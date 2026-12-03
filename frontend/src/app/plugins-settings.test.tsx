@@ -207,6 +207,16 @@ it("列表中 hash_changed 的插件显示需要重新确认", async () => {
   expect(card.queryByText("已启用")).toBeNull();
 });
 
+it("插件描述显示专辑能力与最近一次搜索丢弃的结果", async () => {
+  const { api } = setup();
+  api.on("GET", base, () => sampleResponse("plugins/album/dropped-items"));
+  renderApp({ path: "/settings/library?tab=sources" });
+
+  const card = within(await pluginsCard());
+  expect(await card.findByText("示例专辑源", { exact: true })).toBeTruthy();
+  expect(card.getByText("1.0.0 · ROOMusic · 专辑搜索、专辑曲表 · 最近一次搜索丢掉 1 条格式不对的结果（/items/1/release_date 字段无效）")).toBeTruthy();
+});
+
 it("清单无效的插件提示重新上传并隐藏占位版本与作者", async () => {
   const { api } = setup();
   api.on("GET", base, () => sampleResponse("plugins/invalid-manifest"));

@@ -21,7 +21,9 @@
       },
       {
         "capabilities": [
-          "track_search"
+          "track_search",
+          "album_search",
+          "album_tracks"
         ],
         "enabled": true,
         "installed_at": "2026-01-01T00:00:01Z",

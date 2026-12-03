@@ -58,6 +58,18 @@ it("列表保留文件变动和清单无效的停用原因", () => {
   }
 });
 
+it("插件列表保留专辑能力与搜索丢弃条数和原因", () => {
+  const normal = sampleBody("plugins/album/list");
+  const dropped = sampleBody("plugins/album/dropped-items");
+  expect(decodeInstalledPlugins(normal)).toStrictEqual(normal);
+  expect(decodeInstalledPlugins(dropped)).toStrictEqual(dropped);
+  const normalPlugin = decodeInstalledPlugins(normal).items.find(({ manifest }) => manifest.id === "album-fixture");
+  const droppedPlugin = decodeInstalledPlugins(dropped).items.find(({ manifest }) => manifest.id === "album-fixture");
+  expect(normalPlugin?.capabilities).toEqual(["album_search", "album_tracks"]);
+  expect(normalPlugin?.dropped_items).toBeUndefined();
+  expect(droppedPlugin?.dropped_items).toEqual({ count: 1, first_reason: "/items/1/release_date 字段无效" });
+});
+
 it("删除接口将无响应体的 204 解码为 null", async () => {
   const sample = loadApiSample("plugins/delete");
   const requests = stubFetch(() => new Response(null, { status: sample.status }));

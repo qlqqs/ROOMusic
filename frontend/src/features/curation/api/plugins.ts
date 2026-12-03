@@ -6,7 +6,10 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 // 上游与密钥个数不设上限，与后端一致：后端只限清单整体 64 KiB。
 
 export const PLUGIN_DISABLED_REASONS = ["hash_changed", "invalid_manifest"] as const;
-export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search"] as const;
+export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search", "album_search", "album_tracks"] as const;
+
+/** 只把候选交给调用方的搜索类能力：后台整理还没有接入（插件识别随后接入，见 ADR 0012）。 */
+export const SEARCH_ONLY_CAPABILITIES: readonly string[] = ["track_search", "album_search", "album_tracks"];
 
 const manifestDecoder = d.object({
   abi: d.literal(1),
@@ -34,6 +37,8 @@ export const installedPluginDecoder = d.object({
   installed_at: d.timestamp(),
   // invalid_manifest：数据库里的安装记录损坏，manifest 是按安装标识补的占位（名称即标识，版本、作者为“未知”）。
   disabled_reason: d.optional(d.oneOf(PLUGIN_DISABLED_REASONS)),
+  // 最近一次成功解码的搜索里丢掉的不合格条目：条数与第一条原因（字段路径），进程重启后清零；没有丢弃时省略。
+  dropped_items: d.optional(d.object({ count: d.integer({ min: 1 }), first_reason: d.string({ min: 1, max: 400 }) })),
 });
 export type InstalledPluginDTO = d.Infer<typeof installedPluginDecoder>;
 

@@ -11,6 +11,7 @@ function pluginDescription(plugin: InstalledPluginDTO): string {
   if (plugin.disabled_reason === "invalid_manifest") return "清单无效，已停用；请重新上传";
   const parts = [`${plugin.manifest.version}`, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
   if (plugin.disabled_reason === "hash_changed") parts.push("插件文件被改动过，已停用；重新上传确认后才能再用");
+  if (plugin.dropped_items !== undefined) parts.push(`最近一次搜索丢掉 ${plugin.dropped_items.count} 条格式不对的结果（${plugin.dropped_items.first_reason}）`);
   return parts.filter((part) => part !== null).join(" · ");
 }
 

@@ -1,0 +1,56 @@
+{
+  "body": {
+    "items": [
+      {
+        "capabilities": [
+          "track_search",
+          "album_search",
+          "album_tracks"
+        ],
+        "enabled": true,
+        "installed_at": "2026-01-01T00:00:00Z",
+        "manifest": {
+          "abi": 1,
+          "author": "ROOMusic",
+          "id": "track-nested-demo",
+          "keys": [],
+          "name": "示例曲目源（专辑档案）",
+          "upstreams": [
+            {
+              "base_url": "https://catalog.example.org",
+              "id": "main",
+              "min_interval_ms": 0
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      {
+        "capabilities": [
+          "album_search",
+          "album_tracks"
+        ],
+        "enabled": true,
+        "installed_at": "2026-01-01T00:00:01Z",
+        "manifest": {
+          "abi": 1,
+          "author": "ROOMusic",
+          "id": "album-fixture",
+          "keys": [],
+          "name": "示例专辑源",
+          "upstreams": [
+            {
+              "base_url": "https://fixture.example.org",
+              "id": "main",
+              "min_interval_ms": 0
+            }
+          ],
+          "version": "1.0.0"
+        },
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+      }
+    ]
+  },
+  "status": 200
+}

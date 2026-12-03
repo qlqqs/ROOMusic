@@ -1,5 +1,6 @@
 import { correctionFieldLabels, displayValue, sourceName, trackFieldLabels, type CorrectableField } from "../governance";
 import { formatCount } from "../../shared/lib/number";
+import { SEARCH_ONLY_CAPABILITIES } from "./api/plugins";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
   ConflictCategory,
@@ -104,6 +105,8 @@ const capabilityText: Record<SourceCapability, string> = {
   artist_image: "艺人图片",
   artist_bio: "艺人简介",
   track_search: "曲目搜索",
+  album_search: "专辑搜索",
+  album_tracks: "专辑曲表",
 };
 
 /** 一个源能提供什么，如“发行、录音、艺人”。 */
@@ -136,7 +139,7 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
 
 /** 只读查询不会产生归到该来源名下的修改记录。 */
 export function writesOwnChanges({ capabilities }: Pick<CurationSourceDTO, "capabilities">): boolean {
-  return capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup" && capability !== "track_search");
+  return capabilities.some((capability) => capability !== "fingerprint_lookup" && capability !== "artist_lookup" && !SEARCH_ONLY_CAPABILITIES.includes(capability));
 }
 
 /** 插件源（标识 plugin:<id>，M8）。 */
