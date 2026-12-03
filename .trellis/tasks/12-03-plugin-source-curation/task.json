@@ -1,0 +1,33 @@
+{
+  "id": "plugin-source-curation",
+  "name": "plugin-source-curation",
+  "title": "整理链接入插件音乐源",
+  "description": "让启用的数据源插件参与整理链的识别与补全：MB 认不出的专辑由插件按同一套程序规则认出并补空缺、封面、歌词；外部来源有明确先后；列表口径随之调整",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "qlqq",
+  "assignee": "qlqq",
+  "createdAt": "2026-12-03",
+  "completedAt": null,
+  "branch": "main",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-03-plugin-identification",
+    "12-03-plugin-small-fixes",
+    "12-03-plugin-abi-extensions",
+    "12-03-source-ordering",
+    "12-03-plugin-media-steward",
+    "12-03-itunes-plugin"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

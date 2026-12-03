@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
+{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，宿主持有公开合同与写入；新路径单独成文件，不在 MB 分支里加条件。"}
+{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "父任务的决定 D1–D12、需求与跨子任务验收，是本任务范围的上限。"}
+{"file": ".trellis/tasks/12-03-plugin-source-curation/design.md", "reason": "父任务技术设计：边界、合同、迁移、兼容与验证策略，按节引用。"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理合同中来源、队列与外部内容的现行规则，先后表接入这些取用处。"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "来源声明与启停的现行约定。"}
+{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "字段层序与外部值显示的现行规则，外部层排序在此基础上改。"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "新表迁移、回退 SQL 与迁移号约定。"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "设置页的组件写法。"}
+{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "图标按钮、提示与读屏名、少字的界面约定。"}

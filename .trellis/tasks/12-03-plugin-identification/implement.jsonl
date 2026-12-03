@@ -1,0 +1,14 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
+{"file": ".trellis/spec/guides/modular-design.md", "reason": "插件只做来源适配，宿主持有公开合同与写入；新路径单独成文件，不在 MB 分支里加条件。"}
+{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "父任务的决定 D1–D12、需求与跨子任务验收，是本任务范围的上限。"}
+{"file": ".trellis/tasks/12-03-plugin-source-curation/design.md", "reason": "父任务技术设计：边界、合同、迁移、兼容与验证策略，按节引用。"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "识别顺序、结构判定、结论存储、列表与写入的现行合同，是插件识别复用的规则来源。"}
+{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "全部重查与重判的规则，插件结论不能破坏它。"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "来源闸门、退避与队列约定。"}
+{"file": ".trellis/spec/backend/plugin-contracts.md", "reason": "插件调用、出错语义与来源标识。"}
+{"file": ".trellis/spec/backend/claim-contracts.md", "reason": "认领时外部对应的迁移规则，来源审计要对照。"}
+{"file": ".trellis/spec/backend/release-merge-contracts.md", "reason": "整张并入的证据规则，按 D1 只认 MB。"}
+{"file": ".trellis/spec/backend/correction-group-contracts.md", "reason": "专辑归组规则，按 D1 插件对应不参与。"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "约束迁移、回退 SQL 与迁移号约定。"}
+{"file": "docs/architecture/adr/0009-curation-chain-review.md", "reason": "识别的原则：认出就停、分清没有和出错、各来源结论各记各的。"}
+{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "四层结构与程序整理层的规则，插件识别属于程序整理层。"}

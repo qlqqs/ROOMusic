@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "定位后端模块归属、合同文档与最小验证约定。"}
+{"file": ".trellis/tasks/12-03-plugin-source-curation/prd.md", "reason": "父任务的决定 D1–D12、需求与跨子任务验收，是本任务范围的上限。"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端改动的检查项与最小测试范围。"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移与回退的验证做法。"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "队列、写入、列表接口与前端进度的贯通验证。"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "插件出错、稍后重试与查询出错的区分。"}
