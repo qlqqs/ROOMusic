@@ -14,6 +14,13 @@
   min-width: 0;
 }
 
+/* 艺人页头在窄容器（与页头相同的容器查询）里整体居中，操作行也居中，与单独一行的评分星一致。 */
+@container (max-width: 559px) {
+  .actions {
+    justify-content: center;
+  }
+}
+
 .playAll > p {
   color: var(--text-secondary);
 }
