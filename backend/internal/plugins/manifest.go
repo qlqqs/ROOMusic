@@ -56,7 +56,11 @@ func strict(b []byte, v any) bool {
 }
 
 func label(v string, n int) bool {
-	return strings.TrimSpace(v) != "" && len(v) <= n && strings.IndexFunc(v, unicode.IsControl) < 0
+	return len(v) <= n && validLabel(v)
+}
+
+func validLabel(v string) bool {
+	return strings.TrimSpace(v) != "" && strings.IndexFunc(v, unicode.IsControl) < 0
 }
 
 func webURL(raw string) (*url.URL, bool) {

@@ -68,15 +68,22 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 			case "many_lines":
 				result["text"] = strings.Repeat("a\n", 2001)
 			case "long_id":
-				result["external_id"] = strings.Repeat("a", 129)
+				result["external_id"] = strings.Repeat("词", 129)
+			case "multibyte_id":
+				result["external_id"] = strings.Repeat("词", 100)
 			}
 		case "/plugins/validation/main/artist_bio":
 			result = map[string]string{
 				"text": "<p><b>" + strings.Repeat("潮", 4010) + "</b>[27]</p><p>第二段</p>",
 				"lang": "zh", "source_url": goodURL, "external_id": "fixture-bio",
 			}
-			if r.URL.Query().Get("mbid") == "non_http" {
+			switch r.URL.Query().Get("mbid") {
+			case "non_http":
 				result["source_url"] = "file:///fixture"
+			case "long_id":
+				result["external_id"] = strings.Repeat("人", 129)
+			case "multibyte_id":
+				result["external_id"] = strings.Repeat("人", 100)
 			}
 		default:
 			http.NotFound(w, r)
@@ -93,13 +100,13 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 		for _, title := range []string{"non_http", "long_url", "long_text", "many_lines", "long_id"} {
 			t.Run(title, func(t *testing.T) {
 				got, err := p.LyricsFor(t.Context(), sources.LyricsQuery{Title: title})
-				if !errors.Is(err, sources.ErrInvalidResponse) || got.ID != "" || got.Plain != "" || got.Synced != "" {
+				if !errors.Is(err, sources.ErrInvalidResponse) || got != (sources.Lyrics{}) {
 					t.Errorf("无效歌词应被拒绝，标识 %q，错误 %v", got.ID, err)
 				}
 			})
 		}
-		got, err := p.LyricsFor(t.Context(), sources.LyricsQuery{Title: "valid"})
-		if err != nil || got.ID != "fixture-lyrics" || got.Plain != "第一行\n第二行" {
+		got, err := p.LyricsFor(t.Context(), sources.LyricsQuery{Title: "multibyte_id"})
+		if err != nil || got.ID != strings.Repeat("词", 100) || got.Plain != "第一行\n第二行" {
 			t.Errorf("有效歌词无法读取 %+v，错误 %v", got, err)
 		}
 	})
@@ -107,9 +114,12 @@ func TestPluginSourceValidatesResults(t *testing.T) {
 		if got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "non_http"}, "zh"); !errors.Is(err, sources.ErrInvalidResponse) || got.Text != "" {
 			t.Errorf("非 HTTP(S) 来源的简介应被拒绝，标识 %q，错误 %v", got.ID, err)
 		}
-		got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "valid"}, "zh")
-		if err != nil || got.Text != strings.Repeat("潮", 4000) || got.Source != "plugin:validation" || got.SourceURL != goodURL {
-			t.Errorf("简介未去 HTML、取首段和截断，长度 %d，来源 %q，错误 %v", len([]rune(got.Text)), got.Source, err)
+		if got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "long_id"}, "zh"); !errors.Is(err, sources.ErrInvalidResponse) || got != (sources.ArtistBio{}) {
+			t.Errorf("129 字符的简介编号应使整条结果无效，标识 %q，错误 %v", got.ID, err)
+		}
+		got, err := p.ArtistBio(t.Context(), sources.ArtistLinks{MBID: "multibyte_id"}, "zh")
+		if err != nil || got.ID != strings.Repeat("人", 100) || got.Text != strings.Repeat("潮", 4000) || got.Source != "plugin:validation" || got.SourceURL != goodURL {
+			t.Errorf("简介编号、纯文本或来源有误，标识 %q，长度 %d，来源 %q，错误 %v", got.ID, len([]rune(got.Text)), got.Source, err)
 		}
 	})
 }

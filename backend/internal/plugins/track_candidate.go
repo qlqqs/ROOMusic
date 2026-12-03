@@ -7,18 +7,10 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-func (d *trackDecoder) externalID(obj trackObject) string {
-	id := d.text(obj.take("external_id"))
-	if len(id) > 128 {
-		d.invalid = true
-	}
-	return id
-}
-
 func (d *trackDecoder) candidate(obj trackObject) sources.TrackCandidate {
 	v := sources.TrackCandidate{
 		Source:             "plugin:" + d.source.Manifest.ID,
-		ExternalID:         d.externalID(obj),
+		ExternalID:         d.id(obj.take("external_id")),
 		Title:              d.name(obj.take("title")),
 		Artists:            trackList(d, obj.take("artists"), d.name),
 		SourceURL:          d.url(obj.take("source_url")),
@@ -241,7 +233,7 @@ func (d *trackDecoder) group(obj trackObject) sources.TrackReleaseGroup {
 
 func (d *trackDecoder) attribution(obj trackObject) sources.TrackAttribution {
 	return sources.TrackAttribution{
-		ExternalID: d.externalID(obj),
+		ExternalID: d.id(obj.take("external_id")),
 		SourceURL:  d.url(obj.take("source_url")),
 		Author:     d.text(obj.take("author")),
 		License:    d.text(obj.take("license")),
