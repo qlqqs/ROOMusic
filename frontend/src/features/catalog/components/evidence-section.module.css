@@ -142,16 +142,19 @@
   color: var(--text-accent);
 }
 
-/* 底部浅色带：外部补上的字段与一致的项数。 */
+/* 底部：外部补上的字段一行，下面是可展开的“N 项一致”，都靠左，不加底色。 */
 .foot {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.filled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-4);
-  padding: var(--space-3) 14px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  gap: var(--space-2) var(--space-3);
 }
 
 .footLabel {
@@ -183,12 +186,50 @@
 }
 
 .same {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.sameSummary {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
+  gap: 6px;
+  min-height: var(--control-height);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+}
+
+.sameSummary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sameSummary:hover {
+    color: var(--text-primary);
+  }
+}
+
+.sameChevron {
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.same[open] .sameChevron {
+  transform: rotate(90deg);
+}
+
+/* 展开后两列列出一致的字段，与摘要的文字对齐。 */
+.sameList {
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 calc(14px + 6px);
+  list-style: none;
+  columns: 2;
+  column-gap: var(--space-6);
+}
+
+.sameList li {
+  padding: 2px 0;
+  break-inside: avoid;
 }
 
 @container (max-width: 639px) {

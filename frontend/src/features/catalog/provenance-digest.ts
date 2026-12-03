@@ -31,7 +31,10 @@ export type DigestRow = {
 /** 外部补上的字段（本地没有值）：专辑字段一项一个，曲目字段按字段与来源合并计数。 */
 export type FilledItem = { key: string; field: string; target: "release" | "track"; source: string | undefined; count: number; text: string };
 
-export type ProvenanceDigest = { rows: DigestRow[]; filled: FilledItem[]; consistent: number };
+/** 各层一致的字段：专辑字段一项一个，曲目字段按字段合并计数（展开“N 项一致”时列出）。 */
+export type ConsistentItem = { key: string; field: string; target: "release" | "track"; count: number };
+
+export type ProvenanceDigest = { rows: DigestRow[]; filled: FilledItem[]; consistent: number; consistentItems: ConsistentItem[] };
 
 const LOCAL_LAYERS: readonly FieldLayer[] = ["manual", "model", "scan", "program"];
 /** 本地值被拒用、值得指出的原因；过期、撤回这类是正常的层间更替，不列。 */
@@ -117,11 +120,17 @@ export function digestProvenance(provenance: readonly FieldProvenanceDTO[]): Pro
   const rows: DigestRow[] = [];
   const filled = new Map<string, FilledItem>();
   const tracks = new Map<string, Pending>();
+  const same = new Map<string, ConsistentItem>();
   let consistent = 0;
   for (const row of provenance) {
     const result = classify(row);
     if (result.kind === "same") {
       consistent += 1;
+      const target = row.track_id === undefined ? "release" : "track";
+      const key = `${target}:${row.field}`;
+      const current = same.get(key);
+      if (current === undefined) same.set(key, { key, field: row.field, target, count: 1 });
+      else current.count += 1;
       continue;
     }
     if (result.kind === "filled") {
@@ -164,5 +173,5 @@ export function digestProvenance(provenance: readonly FieldProvenanceDTO[]): Pro
       trackIds: pending.items.map((item) => item.trackId),
     });
   }
-  return { rows, filled: [...filled.values()], consistent };
+  return { rows, filled: [...filled.values()], consistent, consistentItems: [...same.values()] };
 }

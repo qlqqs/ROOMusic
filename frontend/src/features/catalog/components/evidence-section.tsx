@@ -1,11 +1,11 @@
-import { Check, CircleCheck, Plus } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, Plus } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Disclosure, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { MusicBrainzNameDTO, ReleaseDetailDTO } from "../api/decoders";
 import { externalSourceName } from "../format";
 import { evidenceFieldLabel, layerReasonLabel } from "../labels";
-import { digestProvenance, type DigestRow, type DigestSide, type FilledItem } from "../provenance-digest";
+import { digestProvenance, type ConsistentItem, type DigestRow, type DigestSide, type FilledItem } from "../provenance-digest";
 import { EvidenceSourceButton } from "./evidence-source";
 import styles from "./evidence-section.module.css";
 import { FieldLayerMark } from "./field-mark-tag";
@@ -128,17 +128,38 @@ function FilledChip({ item }: { item: FilledItem }) {
   );
 }
 
+/** “N 项一致”：靠左的一行可展开文字，展开后两列列出一致的字段（曲目字段带首数）。 */
+function ConsistentFields({ count, items }: { count: number; items: readonly ConsistentItem[] }) {
+  return (
+    <details className={styles.same}>
+      <summary className={styles.sameSummary}>
+        <ChevronRight className={styles.sameChevron} size={14} aria-hidden="true" />
+        <Check size={13} aria-hidden="true" />
+        {formatCount(count)} 项一致
+      </summary>
+      <ul className={styles.sameList} aria-label="各来源一致的字段">
+        {items.map((item) => (
+          <li key={item.key}>
+            {evidenceFieldLabel(item.field)}
+            {item.target === "track" ? <span className={styles.chipCount}>{formatCount(item.count)} 首</span> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * 详情底部折叠的“取值来历”：只列需要看的字段，按“本地 / 外部资料”左右对照（列头只写一次）。
  * - 列出：本地与外部资料显示不同的、本地值被拒用的、人工或模型改过的；曲目层同一字段合成一行，写曲目数，不逐首列出。
  * - 两边只写值，不逐字标差异；页面正在显示的那一边前面是绿色圆圈对勾、文字用主色，另一边用次要色。
  * - 管理员：中间是“采用外部写法”（按钮由页面给出），外部一边末尾是出处（按需读取逐层依据）。
- * - 底部浅色带：外部补上的字段（本地没有值）与各层一致的项数。
+ * - 底部：外部补上的字段（本地没有值），以及可展开的“N 项一致”。
  * 所有登录用户都能读；非管理员没有采用与出处。换版本时（key）回到折叠。
  */
 export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: ReleaseDetailDTO; isAdmin: boolean; renderAdopt?: RenderAdoptNames | undefined }) {
   const digest = useMemo(() => digestProvenance(release.provenance), [release.provenance]);
-  const { rows, filled, consistent } = digest;
+  const { rows, filled, consistent, consistentItems } = digest;
   const header = externalHeader(rows);
   const filledSources = new Set(filled.map((item) => item.source));
   const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补全` : "外部来源补全";
@@ -167,7 +188,7 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
           {filled.length === 0 && consistent === 0 ? null : (
             <div className={styles.foot}>
               {filled.length === 0 ? null : (
-                <>
+                <div className={styles.filled}>
                   <span className={styles.footLabel}>
                     <Plus size={14} aria-hidden="true" />
                     {filledTitle}
@@ -177,14 +198,9 @@ export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: Re
                       <FilledChip key={item.key} item={item} />
                     ))}
                   </ul>
-                </>
+                </div>
               )}
-              {consistent === 0 ? null : (
-                <span className={styles.same}>
-                  <Check size={13} aria-hidden="true" />
-                  {formatCount(consistent)} 项一致
-                </span>
-              )}
+              {consistent === 0 ? null : <ConsistentFields count={consistent} items={consistentItems} />}
             </div>
           )}
         </div>
