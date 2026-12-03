@@ -207,6 +207,18 @@ it("列表中 hash_changed 的插件显示需要重新确认", async () => {
   expect(card.queryByText("已启用")).toBeNull();
 });
 
+it("清单无效的插件提示重新上传并隐藏占位版本与作者", async () => {
+  const { api } = setup();
+  api.on("GET", base, () => sampleResponse("plugins/invalid-manifest"));
+  renderApp({ path: "/settings/library?tab=sources" });
+
+  const card = within(await pluginsCard());
+  expect(await card.findByText("清单无效，已停用；请重新上传")).toBeTruthy();
+  expect(card.getByText("需要重新确认")).toBeTruthy();
+  expect(card.getByText("track-flat-demo", { exact: true })).toBeTruthy();
+  expect(card.queryByText(/未知/)).toBeNull();
+});
+
 it("取消删除保留插件，确认删除后插件和外部源同时消失", async () => {
   const { api, user } = setup({ alreadyInstalled: true });
   renderApp({ path: "/settings/library?tab=sources" });

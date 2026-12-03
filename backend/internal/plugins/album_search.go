@@ -38,7 +38,7 @@ func (p *Source) SearchAlbums(ctx context.Context, q sources.AlbumQuery) (source
 func (d *trackDecoder) albumCandidate(obj trackObject) sources.AlbumCandidate {
 	v := sources.AlbumCandidate{
 		Source:        "plugin:" + d.source.Manifest.ID,
-		ExternalID:    d.externalID(obj),
+		ExternalID:    d.id(obj.take("external_id")),
 		Title:         d.name(obj.take("title")),
 		Artists:       trackList(d, obj.take("artists"), d.name),
 		SourceURL:     d.url(obj.take("source_url")),

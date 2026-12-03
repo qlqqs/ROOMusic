@@ -100,7 +100,7 @@ func (d *trackDecoder) albumMedium(obj trackObject) sources.AlbumMedium {
 
 func (d *trackDecoder) albumTrack(obj trackObject) sources.AlbumTrack {
 	v := sources.AlbumTrack{
-		ExternalID:      d.externalID(obj),
+		ExternalID:      d.id(obj.take("external_id")),
 		TrackNumber:     d.count(obj.take("track_number")),
 		TrackNumberText: d.text(obj.take("track_number_text")),
 		Title:           d.name(obj.take("title")),

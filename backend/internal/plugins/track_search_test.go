@@ -33,6 +33,24 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 			t.Fatalf("重复项、来源或可选资料有误：%+v，错误 %v", got, err)
 		}
 	})
+	t.Run("multibyte_ids", func(t *testing.T) {
+		for _, length := range []int{100, 128} {
+			trackID, albumID, lyricID := strings.Repeat("曲", length), strings.Repeat("辑", length), strings.Repeat("词", length)
+			v := item(map[string]any{
+				"external_id": trackID,
+				"album_id":    albumID,
+				"lyric_refs":  []any{map[string]string{"external_id": lyricID, "source_url": "https://fixture.invalid/lyrics/7"}},
+			})
+			got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: result(v)})
+			if err != nil || len(got.Items) != 1 {
+				t.Fatalf("%d 字符编号应接受，实际 %d 项，错误 %v", length, len(got.Items), err)
+			}
+			candidate := got.Items[0]
+			if candidate.ExternalID != trackID || candidate.AlbumID != albumID || len(candidate.LyricRefs) != 1 || candidate.LyricRefs[0].ExternalID != lyricID {
+				t.Errorf("%d 字符的条目、专辑、歌词引用编号未完整保留：%+v", length, candidate)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		extra map[string]any
@@ -46,7 +64,9 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 		{"misaligned_artists", map[string]any{"artist_ids": []string{"a", "b"}}},
 		{"outside_artwork_base", map[string]any{"artwork": []any{map[string]any{"scope": "release", "kind": "front", "url": "https://fixture.invalid/outside/photo.png"}}}},
 		{"large_raw", map[string]any{"raw": map[string]string{"entry": strings.Repeat("a", 8<<10)}}},
-		{"nested_external_id_bytes", map[string]any{"lyric_refs": []any{map[string]any{"external_id": strings.Repeat("曲", 43), "source_url": "https://fixture.invalid/lyrics/7"}}}},
+		{"track_id_too_long", map[string]any{"external_id": strings.Repeat("曲", 129)}},
+		{"album_id_too_long", map[string]any{"album_id": strings.Repeat("辑", 129)}},
+		{"nested_external_id_runes", map[string]any{"lyric_refs": []any{map[string]any{"external_id": strings.Repeat("曲", 129), "source_url": "https://fixture.invalid/lyrics/7"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: result(item(nil), item(tc.extra))})

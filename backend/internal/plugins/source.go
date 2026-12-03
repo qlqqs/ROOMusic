@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -29,7 +30,7 @@ func (p *Source) Declaration() sources.Declaration {
 }
 func (p *Source) current() bool {
 	i := p.store.index(p.Manifest.ID)
-	return i >= 0 && p.store.installed[i] == p && !p.blocked.Load()
+	return i >= 0 && p.store.installed[i] == p && p.Reason() == ""
 }
 
 func (p *Source) call(ctx context.Context, name string, input any, out any) error {
@@ -128,6 +129,10 @@ func (p *Source) FrontCover(ctx context.Context, t sources.CoverTarget) (sources
 	return sources.CoverFile{Image: images[0], Data: b}, err
 }
 
+func validExternalID(v string) bool {
+	return utf8.RuneCountInString(v) <= maxExternalIDRunes && validLabel(v)
+}
+
 func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.Lyrics, error) {
 	var r struct {
 		Kind            string          `json:"kind"`
@@ -150,7 +155,7 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 	if err != nil {
 		return sources.Lyrics{}, err
 	}
-	if _, ok := webURL(r.SourceURL); !ok || !label(r.ID, 128) || len(r.Text) > 65536 || strings.TrimSpace(r.Text) == "" || strings.ContainsRune(r.Text, 0) || strings.Count(r.Text, "\n") >= 2000 {
+	if _, ok := webURL(r.SourceURL); !ok || !validExternalID(r.ID) || len(r.Text) > 65536 || strings.TrimSpace(r.Text) == "" || strings.ContainsRune(r.Text, 0) || strings.Count(r.Text, "\n") >= 2000 {
 		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
 	}
 	l := sources.Lyrics{ID: r.ID, Title: q.Title, Album: q.Album, Artist: q.Artist, DurationSeconds: float64(q.DurationSeconds)}
@@ -203,7 +208,7 @@ type credit struct {
 
 func (p *Source) credit(c credit) (sources.Attribution, bool) {
 	_, ok := webURL(c.SourceURL)
-	if !label(c.ID, 128) || !ok || len(c.License) > 512 {
+	if !validExternalID(c.ID) || !ok || len(c.License) > 512 {
 		return sources.Attribution{}, false
 	}
 	if c.LicenseURL != "" {

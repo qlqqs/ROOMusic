@@ -27,13 +27,32 @@ it("安装保留默认停用状态，拒绝无效的状态和安装时间", () =
   }
 });
 
-it("列表的停用原因只在文件被改动时出现", () => {
+it("清单能解码 17 个上游和 9 把密钥", () => {
+  const sample = decodePluginPreview(sampleBody("plugins/preview"));
+  const upstreams = Array.from({ length: 17 }, (_, i) => ({ id: `upstream-${i}`, base_url: `https://fixture.example.org/${i}`, min_interval_ms: 0 }));
+  const keys = Array.from("abcdefghi", (suffix, i) => ({
+    name: `key_${suffix}`,
+    optional: true,
+    upstream: `upstream-${i}`,
+    inject: { in: "header", name: "X-Fixture-Key" },
+  }));
+  const manifest = { ...sample.manifest, upstreams, keys };
+
+  expect(decodePluginPreview({ ...sample, manifest }).manifest).toStrictEqual({
+    ...manifest,
+    keys: keys.map(({ name, optional }) => ({ name, optional })),
+  });
+});
+
+it("列表保留文件变动和清单无效的停用原因", () => {
   const list = sampleBody("plugins/list");
   const changed = sampleBody("plugins/hash-changed");
-  for (const input of [{ items: [] }, list, changed]) {
+  const invalid = sampleBody("plugins/invalid-manifest");
+  for (const input of [{ items: [] }, list, changed, invalid]) {
     expect(decodeInstalledPlugins(input)).toStrictEqual(input);
   }
   expect(decodeInstalledPlugins(changed).items[0]?.disabled_reason).toBe("hash_changed");
+  expect(decodeInstalledPlugins(invalid).items[0]?.disabled_reason).toBe("invalid_manifest");
   for (const reason of [null, false, "unknown"]) {
     expect(() => decodeInstalledPlugins(withValue(changed, ["items", 0, "disabled_reason"], reason))).toThrow(d.DecodeError);
   }
