@@ -120,7 +120,7 @@ const modelProgressDecoder = d.object({
 });
 // 五条程序队列的进度（整理链 B）：固定顺序为识别、封面、歌词、艺人资料、声纹。remaining 含在途与等待中的项，ready 是现在能领取的；
 // 速度按最近 5 分钟实测，没有样本时为 null；来源被限流或不可用时带来源与预计恢复时刻。
-export const PROGRAM_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint"] as const;
+export const PROGRAM_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"] as const;
 // unavailable：没有装配程序层（例如测试或关闭了程序整理）时的占位状态。
 export const QUEUE_STATES = ["running", "idle", "paused", "disabled", "waiting_for_scan", "unavailable"] as const;
 export const QUEUE_PAUSE_REASONS = [
@@ -227,7 +227,8 @@ const matchCandidateDecoder = d.object({
   source: d.string({ min: 1, max: 100 }),
   // 单曲专辑的冲突候选是录音（recording），挑选时直接写到该曲目。
   entity: d.oneOf(["release", "release_group", "recording"] as const),
-  external_id: d.uuid(),
+  // MusicBrainz 是 UUID；插件来源是插件自己的编号（如 tw:910001），最长 128 个字符。
+  external_id: d.string({ min: 1, max: 128 }),
   title: d.string({ max: 1000 }),
   artist: d.string({ max: 1000 }),
   release_group_id: d.string({ max: 64 }),
@@ -254,7 +255,7 @@ const matchSelectionDecoder = d.object({
 // found_via_hint 表示候选是按模型给的查询线索找到的，匹配本身仍由程序按规则核对。
 // release_summary：认到之后对应的发行（只在 matched 时有）：外部的标题、艺人、厂牌、日期、地区与碟曲数，本地碟曲数，以及按什么认到的；拿不到的为 null。
 const releaseSummaryDecoder = d.object({
-  external_id: d.nullable(d.uuid()),
+  external_id: d.nullable(d.string({ min: 1, max: 128 })),
   title: d.nullable(d.string({ max: 2000 })),
   artist: d.nullable(d.string({ max: 2000 })),
   label: d.nullable(d.string({ max: 2000 })),
@@ -268,7 +269,10 @@ const releaseSummaryDecoder = d.object({
 });
 // 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null（冲突列表待处理项省略）。
 const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() });
+// source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件认到的是同组多版里的一版，只补了封面与年份。
 const matchResultShape = {
+  source_name: d.optional(d.string({ max: 200 })),
+  version_uncertain: d.optional(d.boolean()),
   dismissal: d.optional(d.nullable(matchDismissalDecoder)),
   release_summary: d.optional(releaseSummaryDecoder),
   source: d.string({ min: 1, max: 100 }),

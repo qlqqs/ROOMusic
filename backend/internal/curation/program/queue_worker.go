@@ -154,7 +154,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			for _, id := range ids {
 				delete(deferredReleases, id)
 			}
-			if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject='release' AND status='try_later'
+			if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject IN ('release','plugin_release') AND status='try_later'
                 AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[]) AND next_attempt_at>$1`, w.opts.Now(), ids); err != nil {
 				return err
 			}
@@ -267,6 +267,8 @@ func (w *Worker) refreshItem(ctx context.Context, item queueItem) error {
 			err = w.refreshArtistQueue(ctx, item.TargetID)
 		case "fingerprint":
 			return nil
+		case "plugin_release":
+			err = w.refreshPluginRelease(ctx, item.ReleaseID)
 		default:
 			err = w.refreshReleaseQueue(ctx, item.ReleaseID)
 		}
@@ -280,7 +282,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 	a := &queueAttempt{item: item, worker: w}
 	ctx = context.WithValue(ctx, attemptKey{}, a)
 	priority := sources.QueueNormal
-	if item.Subject == "release" || item.Subject == "fingerprint" {
+	if item.Subject == "release" || item.Subject == "fingerprint" || item.Subject == "plugin_release" {
 		ctx = sources.WithIdentification(ctx)
 		if item.Rank >= 4 {
 			priority = sources.QueueLocalComplete
@@ -321,6 +323,9 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 	e, visible := entries[item.ReleaseID]
 	if !visible {
 		return nil
+	}
+	if item.Subject == "plugin_release" {
+		return w.processPluginRelease(ctx, e)
 	}
 	var previous time.Time
 	states := pageStates{}
@@ -408,7 +413,7 @@ func retrySnapshot(err error) bool {
 
 func (w *Worker) restorePauses(ctx context.Context) error {
 	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT ON (result->'retry'->>'source') result->'retry'->>'source', result->'retry'->>'reason', next_attempt_at
-       FROM curation_work_states WHERE subject='release' AND status='try_later' AND result->'retry'->>'kind'='source' AND next_attempt_at>$1
+       FROM curation_work_states WHERE subject IN ('release','plugin_release') AND status='try_later' AND result->'retry'->>'kind'='source' AND next_attempt_at>$1
        ORDER BY result->'retry'->>'source',next_attempt_at DESC`, w.opts.Now())
 	if err != nil {
 		return err

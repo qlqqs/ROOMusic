@@ -19,6 +19,12 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	151: `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+ VALUES('plugin_release','e1130000-0000-4000-8000-000000000002',1,repeat('a',64),'pending');
+ INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
+ VALUES(gen_random_uuid(),'plugin:rollback-demo','release','e1130000-0000-4000-8000-000000000002','album-12','search','strong');
+ INSERT INTO curation_release_match_results(release_id,source,status)
+ VALUES('e1130000-0000-4000-8000-000000000002','plugin:rollback-demo','matched');`,
 	150: `UPDATE curation_source_order_versions SET version=2 WHERE capability='lyrics';
  INSERT INTO curation_source_order(capability,source,position)
  VALUES('lyrics','plugin:lyrics-rollback-fixture',0),('lyrics','lrclib',1);
@@ -423,7 +429,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  '{"id":"manifest-rollback-fixture","name":"manifest-rollback-fixture","author":"未知","version":"未知","abi":1,"upstreams":[],"keys":[]}',
  '[]',repeat('a',64),repeat('b',64),repeat('c',64),'hash_changed');`)
 			}
-			if m.Version == 140 || m.Version == 150 {
+			if m.Version == 140 || m.Version == 150 || m.Version == 151 {
 				rollbackExec(t, db, correctionRollbackSeed)
 			}
 			if m.Version == 137 || m.Version == 139 {

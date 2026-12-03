@@ -19,10 +19,10 @@ func snapshotScanBasis(ctx context.Context, tx *sql.Tx, id, track string, r Requ
 	err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT jsonb_object_agg(field,scan_basis) FROM catalog_layer_values
  WHERE release_id=$1 AND track_id IS NOT DISTINCT FROM nullif($2,'')::uuid AND layer='scan'),'{}')
  FROM external_links l JOIN external_snapshots s ON s.entity_type='release' AND s.source=l.source AND s.entity_id=l.external_id
- WHERE l.source='musicbrainz' AND l.object_type='release' AND l.object_id=$1 AND s.id=$3 AND s.fetched_at=$7
+ WHERE l.source=$8 AND l.object_type='release' AND l.object_id=$1 AND s.id=$3 AND s.fetched_at=$7
  AND curation_release_file_digest(l.object_id)=$4 AND l.operation_id IS NOT DISTINCT FROM nullif($5,'')::uuid
  AND ($2='' OR EXISTS(SELECT FROM external_links t WHERE t.source=l.source AND t.object_type='track'
- AND t.object_id=nullif($2,'')::uuid AND t.external_id=$6)) FOR SHARE OF l,s`, id, track, r.Source.Snapshot.ID, r.Source.Snapshot.FileDigest, r.Source.MatchOperationID, r.recordingID, r.Source.Snapshot.FetchedAt).Scan(&raw)
+ AND t.object_id=nullif($2,'')::uuid AND t.external_id=$6)) FOR SHARE OF l,s`, id, track, r.Source.Snapshot.ID, r.Source.Snapshot.FileDigest, r.Source.MatchOperationID, r.recordingID, r.Source.Snapshot.FetchedAt, r.Source.Provider).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, operations.Conflict("item_stale", "快照依据的发行或曲目对应已变更")
 	}

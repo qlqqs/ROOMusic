@@ -49,7 +49,7 @@ func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
  confidence=excluded.confidence,operation_id=excluded.operation_id,artist_primary_name=excluded.artist_primary_name,created_at=now()
  RETURNING OLD.*
  ) SELECT `+linkColumns+` FROM changed WHERE id IS NOT NULL`, l.insertArgs()...))
-	if err == nil && prior != nil && prior.Source == "musicbrainz" && prior.ExternalID != l.ExternalID {
+	if err == nil && prior != nil && (prior.Source == "musicbrainz" || pluginLinkSource(prior.Source)) && prior.ExternalID != l.ExternalID {
 		err = withdrawLinkedFields(ctx, tx, *prior)
 	}
 	return prior, err
@@ -57,7 +57,7 @@ func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
 
 func RemoveLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string) (*Link, error) {
 	prior, err := previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
-	if err == nil && prior != nil && source == "musicbrainz" {
+	if err == nil && prior != nil && (source == "musicbrainz" || pluginLinkSource(source)) {
 		err = withdrawLinkedFields(ctx, tx, *prior)
 	}
 	return prior, err
@@ -67,7 +67,11 @@ func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link) error {
 	if link.ObjectType != "release" && link.ObjectType != "track" {
 		return nil
 	}
-	if err := governance.WithdrawSnapshotFields(ctx, tx, link.ObjectType, link.ObjectID, link.ExternalID); err != nil {
+	if err := governance.WithdrawSnapshotFields(ctx, tx, link.Source, link.ObjectType, link.ObjectID, link.ExternalID); err != nil {
+		return err
+	}
+	if pluginLinkSource(link.Source) {
+		_, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results m WHERE m.source=$1 AND m.status='matched' AND m.release_id=CASE WHEN $2='release' THEN $3::uuid ELSE (SELECT d.release_id FROM tracks t JOIN media d ON d.id=t.medium_id WHERE t.id=$3) END AND NOT EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.object_type='release' AND l.object_id=m.release_id)`, link.Source, link.ObjectType, link.ObjectID)
 		return err
 	}
 	// 同一版本重新对应或曲位改变后，允许维护队列重新补齐。

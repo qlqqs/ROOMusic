@@ -8,9 +8,6 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 export const PLUGIN_DISABLED_REASONS = ["hash_changed", "invalid_manifest"] as const;
 export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search", "album_search", "album_tracks"] as const;
 
-/** 只把候选交给调用方的搜索类能力：后台整理还没有接入（插件识别随后接入，见 ADR 0012）。 */
-export const SEARCH_ONLY_CAPABILITIES: readonly string[] = ["track_search", "album_search", "album_tracks"];
-
 const manifestDecoder = d.object({
   abi: d.literal(1),
   id: d.string({ min: 3, max: 40, pattern: /^[a-z0-9-]+$/ }),

@@ -110,6 +110,18 @@
         "source": "acoustid",
         "state": "disabled",
         "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": 0,
+        "id": "plugin_release",
+        "pause_reason": null,
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": null,
+        "state": "idle",
+        "successful_requests_per_second": null
       }
     ],
     "redo_run": null,

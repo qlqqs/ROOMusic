@@ -35,7 +35,7 @@ export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string;
   const { results: items, recheckable } = results.data;
   if (items.length === 0 && !recheckable) return null;
   const retryRow = items.find(item => item.status === "conflict" || item.status === "unmatched");
-  const summary = items.map((item) => `${statusTextOf(item)} · ${sourceName(item.source)}`).join("；");
+  const summary = items.map((item) => `${statusTextOf(item)} · ${resultSourceName(item)}`).join("；");
   return (
     <Disclosure title="外部识别" detail={summary ? `（${summary}）` : ""}>
       {recheckable && retryRow === undefined && !items.some((item) => item.status === "matched" && item.release_summary !== undefined) ? <RecheckButton releaseId={releaseId} /> : null}
@@ -58,6 +58,11 @@ function statusTextOf(result: ReleaseMatchResultDTO): string {
 }
 
 /** 外部资料库里这个发行的页面；只认得 MusicBrainz。 */
+/** 来源名：插件用接口给的显示名，内置来源按固定名。 */
+function resultSourceName(result: Pick<ReleaseMatchResultDTO, "source" | "source_name">): string {
+  return result.source_name ?? sourceName(result.source);
+}
+
 function externalUrl(source: string, id: string | null): string | null {
   return source === "musicbrainz" && id !== null ? `https://musicbrainz.org/release/${id}` : null;
 }
@@ -92,10 +97,11 @@ function SummaryTag({ tag }: { tag: ReturnType<typeof summaryTags>[number] }) {
 /** 已匹配：对应到的发行一行，下面一排小标签；查询时间与重新查询在行尾。 */
 function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: string; result: ReleaseMatchResultDTO; summary: MatchReleaseSummaryDTO; eligible: boolean }) {
   const url = externalUrl(result.source, summary.external_id);
-  const title = summary.title ?? sourceName(result.source);
+  const title = summary.title ?? resultSourceName(result);
   const tags = summaryTags(summary);
   if (result.accepted_differences.length > 0) tags.push({ key: "relaxed", text: "放宽匹配", tip: `接受的差异：${[...new Set(result.accepted_differences.map(matchConflictText))].join("、")}` });
   if (result.found_via_hint) tags.push({ key: "hint", text: "按模型线索找到", tip: "候选是按模型给的查询线索找到的，匹配仍由程序核对" });
+  if (result.version_uncertain === true) tags.push({ key: "uncertain", text: "版本存疑", tone: "warn", tip: "同组有几版都对得上，认了其中一版，只补了封面与年份" });
   return (
     <li className={styles.matched}>
       <span className={styles.seal} aria-hidden="true">
@@ -103,14 +109,14 @@ function MatchedRow({ releaseId, result, summary, eligible }: { releaseId: strin
       </span>
       <div className={styles.main}>
         <p className={styles.title}>
-          <VisuallyHidden>已对应 {sourceName(result.source)} 的发行：</VisuallyHidden>
+          <VisuallyHidden>已对应 {resultSourceName(result)} 的发行：</VisuallyHidden>
           {url === null ? (
             <span className={styles.titleText}>{title}</span>
           ) : (
             <a className={styles.titleText} href={url} target="_blank" rel="noreferrer">
               {title}
               <ExternalLink size={13} aria-hidden="true" className={styles.external} />
-              <VisuallyHidden>（在 {sourceName(result.source)} 打开）</VisuallyHidden>
+              <VisuallyHidden>（在 {resultSourceName(result)} 打开）</VisuallyHidden>
             </a>
           )}
           {summary.artist === null ? null : <span className={styles.artist}>{summary.artist}</span>}
@@ -146,7 +152,7 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
         <span className={styles.status} data-status={dismissal === null ? result.status : "dismissed"}>
           {dismissal === null ? matchStatusText[result.status] : "已确认不对应"}
         </span>
-        <span className={styles.platform}>{sourceName(result.source)}</span>
+        <span className={styles.platform}>{resultSourceName(result)}</span>
         {/* 放宽规则放行与按线索找到只用图标标出，说法在同一个悬停提示与读屏名里。 */}
         {result.accepted_differences.length > 0 ? <EqualApproximately size={14} aria-hidden="true" className={styles.mark} data-mark="accepted" /> : null}
         {result.found_via_hint ? <Lightbulb size={14} aria-hidden="true" className={styles.mark} data-mark="hint" /> : null}

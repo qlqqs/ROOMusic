@@ -20,6 +20,8 @@ type ActiveMatchDismissal struct {
 }
 
 type ReleaseMatchResult struct {
+	SourceName          string                 `json:"source_name,omitempty"`
+	VersionUncertain    bool                   `json:"version_uncertain,omitempty"`
 	Dismissal           *ActiveMatchDismissal  `json:"dismissal"`
 	ReleaseSummary      *MatchedReleaseSummary `json:"release_summary,omitempty"`
 	MultipleEditions    bool                   `json:"-"`
@@ -160,9 +162,12 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 	var visible, eligible bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
  SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg(`+matchResultIndexSQL+` || jsonb_build_object('selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
+ 'source_name',coalesce(p.manifest->>'name',search.body->>'source_name'),'version_uncertain',m.source LIKE 'plugin:%' AND m.multiple_editions,
  'dismissal',`+activeMatchDismissalSQL+`,'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
  'summary_method', coalesce(o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
  FROM curation_release_match_results m
+ LEFT JOIN source_plugins p ON m.source='plugin:'||p.id
+ LEFT JOIN external_snapshots search ON m.source LIKE 'plugin:%' AND search.source=m.source AND search.entity_type='identification' AND search.entity_id=m.release_id::text AND search.request='plugin_search'
  LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source
  LEFT JOIN LATERAL (
    SELECT l.object_type,l.external_id,l.operation_id,l.method
@@ -256,6 +261,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
    LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
+   AND NOT EXISTS (SELECT FROM curation_release_match_results x WHERE x.release_id=m.release_id AND x.status='matched')
  ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category
@@ -265,7 +271,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
    'local',`+localMatchIndexSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
  (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
- 'summary',jsonb_build_object('total',(SELECT count(*) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(*) FROM conflicts WHERE dismissal IS NOT NULL),'categories',
+ 'summary',jsonb_build_object('total',(SELECT count(DISTINCT release_id) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(DISTINCT release_id) FROM conflicts WHERE dismissal IS NOT NULL),'categories',
    (SELECT jsonb_object_agg(category,coalesce(n,0)) FROM unnest($6::text[]) c(category) LEFT JOIN category_counts USING(category))))`,
 		page, size, category, codes, categories, conflictCategories, state)
 	return w.pageWithArtworks(ctx, row)

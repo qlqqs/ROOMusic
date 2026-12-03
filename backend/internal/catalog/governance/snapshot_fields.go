@@ -12,14 +12,14 @@ import (
 )
 
 // WithdrawSnapshotFields 只撤下以已失效对应为依据、且此刻仍由该操作持有的字段。
-func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, target, id, external string) error {
+func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, source, target, id, external string) error {
 	var release string
 	query := `SELECT 'release',a.release_id,a.field,a.operation_id FROM release_external_values a
- JOIN external_snapshots s ON s.id=a.snapshot_id WHERE a.release_id=$1 AND a.source='musicbrainz' AND s.entity_id=$2
+ JOIN external_snapshots s ON s.id=a.snapshot_id WHERE a.release_id=$1 AND a.source=$3 AND s.entity_id=$2
  UNION ALL SELECT 'track',a.track_id,a.field,a.operation_id FROM media m JOIN tracks t ON t.medium_id=m.id
  JOIN track_external_values a ON a.track_id=t.id JOIN external_snapshots s ON s.id=a.snapshot_id
- WHERE m.release_id=$1 AND a.source='musicbrainz' AND s.entity_id=$2`
-	args := []any{id, external}
+ WHERE m.release_id=$1 AND a.source=$3 AND s.entity_id=$2`
+	args := []any{id, external, source}
 	switch target {
 	case "release":
 		release = id
@@ -27,8 +27,8 @@ func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, target, id, externa
 		if err := tx.QueryRowContext(ctx, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=$1`, id).Scan(&release); err != nil {
 			return err
 		}
-		query = `SELECT 'track',track_id,field,operation_id FROM track_external_values WHERE track_id=$1 AND source='musicbrainz' AND snapshot_id IS NOT NULL`
-		args = []any{id}
+		query = `SELECT 'track',track_id,field,operation_id FROM track_external_values WHERE track_id=$1 AND source=$2 AND snapshot_id IS NOT NULL`
+		args = []any{id, source}
 	default:
 		return nil
 	}
@@ -38,7 +38,7 @@ func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, target, id, externa
 	}
 	var changes []LayerChange
 	for rows.Next() {
-		c := LayerChange{LayerField: LayerField{Layer: "external", Source: "musicbrainz"}}
+		c := LayerChange{LayerField: LayerField{Layer: "external", Source: source}}
 		if err := rows.Scan(&c.Target, &c.ID, &c.Field, &c.UndoOwner); err != nil {
 			rows.Close()
 			return err

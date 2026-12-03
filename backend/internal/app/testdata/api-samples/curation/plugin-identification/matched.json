@@ -1,0 +1,71 @@
+{
+  "body": {
+    "recheckable": false,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [
+          {
+            "artist": "合成室内乐团",
+            "barcode": "0012345678905",
+            "catalog_numbers": [
+              "SYN-24"
+            ],
+            "country": "",
+            "date": "2024-08",
+            "entity": "release",
+            "external_id": "album-1",
+            "method": "search",
+            "release_group_id": "group-a",
+            "source": "plugin:track-nested-demo",
+            "status": "",
+            "title": "合成发行手记",
+            "track_count": 4
+          },
+          {
+            "artist": "合成室内乐团",
+            "barcode": "0012345678905",
+            "catalog_numbers": [
+              "SYN-24"
+            ],
+            "country": "",
+            "date": "2024-08",
+            "entity": "release",
+            "external_id": "album-2",
+            "method": "search",
+            "release_group_id": "group-a",
+            "source": "plugin:track-nested-demo",
+            "status": "",
+            "title": "合成发行手记",
+            "track_count": 4
+          }
+        ],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "reason": "structure",
+        "release_summary": {
+          "artist": "合成室内乐团",
+          "country": null,
+          "date": "2024-08",
+          "disc_count": 1,
+          "external_id": "album-1",
+          "label": "外部厂牌",
+          "local_disc_count": 1,
+          "local_track_count": 4,
+          "method": "search",
+          "title": "合成发行手记",
+          "track_count": 4
+        },
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "source": "plugin:track-nested-demo",
+        "source_name": "示例曲目源（专辑档案）",
+        "status": "matched",
+        "version_uncertain": true
+      }
+    ]
+  },
+  "status": 200
+}

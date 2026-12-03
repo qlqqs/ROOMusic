@@ -43,7 +43,8 @@ export function autoValueShown(field: { correction: unknown; auto: unknown; scan
 
 /** 外部源的显示名。 */
 export function sourceName(source: string): string {
-  return sourceNames[source] ?? source;
+  // 插件来源（plugin:<id>）在拿不到显示名的地方写插件标识。
+  return sourceNames[source] ?? (source.startsWith("plugin:") ? source.slice("plugin:".length) : source);
 }
 
 /** 记录自己的类型：修正、归组、默认版本、核对与认领按它改的东西命名；撤销记录写“撤销”，并说明撤销的是哪一类（记录坏了读不出改动时只写“撤销”）。 */

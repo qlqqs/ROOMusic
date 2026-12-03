@@ -132,7 +132,7 @@ func loadMergeSnapshot(ctx context.Context, q operations.Queryer, targetID, sour
 		(SELECT count(*) FROM release_issue_reviews WHERE release_id=$1),
 		EXISTS(SELECT 1 FROM release_groups WHERE id=$2 AND default_release_id=$1),
 		EXISTS(SELECT 1 FROM release_external_artworks WHERE release_id=$1),
-		(SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1),
+		(SELECT count(*) FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1),
 		(SELECT count(*) FROM artist_assignment_overrides WHERE release_id=$1)`, sourceID, state.source.GroupID).
 		Scan(&state.sourceGroupVisible, &h.Corrections, &h.Reviews, &h.DefaultVersion, &h.ExternalArtwork, &h.Links, &h.ArtistOverrides)
 	if err != nil {

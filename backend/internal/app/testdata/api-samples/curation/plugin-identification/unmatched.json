@@ -1,0 +1,22 @@
+{
+  "body": {
+    "recheckable": false,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "reason": "",
+        "selection": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "source": "plugin:track-nested-demo",
+        "source_name": "示例曲目源（专辑档案）",
+        "status": "unmatched"
+      }
+    ]
+  },
+  "status": 200
+}

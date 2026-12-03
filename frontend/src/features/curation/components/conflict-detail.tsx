@@ -70,7 +70,8 @@ function CandidateTable({
   pick: PickState;
   /** 确认不对应进行中、已完成时，不能再选。 */
   locked: boolean;
-  onPick: (candidate: MatchCandidateDTO) => void;
+  /** 不给时只列候选、不能选（插件来源，由管家选定）。 */
+  onPick: ((candidate: MatchCandidateDTO) => void) | undefined;
   onHover: (differs: boolean) => void;
 }) {
   // 用户点过的组：在默认（含本地曲数的组展开，其余收起）的基础上取反；本地曲数晚到时默认跟着变，不会停在加载前的状态。
@@ -103,6 +104,7 @@ function CandidateTable({
         </span>
       );
     }
+    if (onPick === undefined) return null;
     return <Button variant="icon" icon={<Check size={16} />} label={`选这一版：${name}`} tooltip="选这一版" disabled={busy} onClick={() => onPick(candidate)} />;
   };
 
@@ -431,7 +433,7 @@ export function ConflictDetail({ releaseId, item, refresh, onNext }: { releaseId
           pick={pick}
           locked={locked}
           onHover={setHot}
-          onPick={(candidate) => select.mutate({ source: conflict.source, snapshotId, externalId: candidate.external_id })}
+          onPick={conflict.source === "musicbrainz" ? (candidate) => select.mutate({ source: conflict.source, snapshotId, externalId: candidate.external_id }) : undefined}
         />
       )}
       {panel === "dismiss" && snapshotId !== null && !dismiss.isSuccess ? (

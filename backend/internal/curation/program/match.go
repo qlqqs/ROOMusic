@@ -21,6 +21,7 @@ type TrackPair struct {
 }
 
 type MatchResult struct {
+	Source                                        string   `json:"source,omitempty"`
 	MultipleEditions                              bool     `json:"multiple_editions,omitempty"`
 	AcceptedDifferences                           []string `json:"accepted_differences,omitempty"`
 	FoundViaHint                                  bool     `json:"found_via_hint,omitempty"`

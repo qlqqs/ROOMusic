@@ -1,0 +1,95 @@
+{
+  "body": {
+    "items": [
+      {
+        "artist": "合成室内乐团",
+        "artwork": null,
+        "barcode": null,
+        "blocked": null,
+        "candidates": [],
+        "catalog_number": null,
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "directory": "未收录手记",
+        "disc_count": 1,
+        "discs": [
+          {
+            "position": 1,
+            "track_count": 4
+          }
+        ],
+        "dismissal": null,
+        "file_digest": null,
+        "fingerprint": null,
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "has_disc_id": false,
+        "local": {
+          "fields": {
+            "album_artist": "合成室内乐团",
+            "label": "原有厂牌",
+            "title": "未收录手记"
+          },
+          "tracks": [
+            {
+              "artist": "合成室内乐团",
+              "disc": 1,
+              "duration_seconds": 180,
+              "identifiers": [],
+              "position": 1,
+              "title": "渡口",
+              "track_id": "00000000-0000-4000-8000-000000000002"
+            },
+            {
+              "artist": "合成室内乐团",
+              "disc": 1,
+              "duration_seconds": 181,
+              "identifiers": [],
+              "position": 2,
+              "title": "风标",
+              "track_id": "00000000-0000-4000-8000-000000000003"
+            },
+            {
+              "artist": "合成室内乐团",
+              "disc": 1,
+              "duration_seconds": 182,
+              "identifiers": [],
+              "position": 3,
+              "title": "山脊",
+              "track_id": "00000000-0000-4000-8000-000000000004"
+            },
+            {
+              "artist": "合成室内乐团",
+              "disc": 1,
+              "duration_seconds": 183,
+              "identifiers": [],
+              "position": 4,
+              "title": "归途",
+              "track_id": "00000000-0000-4000-8000-000000000005"
+            }
+          ]
+        },
+        "method": null,
+        "mode": null,
+        "reason": "",
+        "release_id": "00000000-0000-4000-8000-000000000006",
+        "search_pages": null,
+        "skipped_sources": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000007",
+        "source": "plugin:track-nested-demo",
+        "status": "unmatched",
+        "title": "未收录手记",
+        "track_count": 4
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 20,
+      "total": 1
+    },
+    "summary": {
+      "dismissed": 0,
+      "total": 1
+    }
+  },
+  "status": 200
+}

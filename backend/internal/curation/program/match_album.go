@@ -494,37 +494,7 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 	for i := range result.Candidates {
 		candidate := &result.Candidates[i]
 		r := candidate.Release
-		var c comparison
-		if modelRecordingProof {
-			c = modelAlbumComparison(e, *r, snapshot)
-		} else {
-			c.compareRelease(e, method, *r)
-			c.compareTracks(e, method, *r)
-			c.acoustidAgree = c.compareRecordingLookups(snapshot, method, sampledTracks)
-		}
-		c.artistMatch = artistCreditVerified || c.artistMatch
-		if method == "tag_id" {
-			c.artistMatch = c.artistMatch || snapshot.TagArtist != "" && albumArtist(e) == snapshot.TagArtist && r.ID == snapshot.TagReleaseID
-			c.tagText.TitleMatch, c.tagText.ArtistMatch = c.titleMatch, c.artistMatch
-			candidate.TextEvidence = &c.tagText
-			if e.Authenticity["title"] == metadata.Real && e.SelectedArtistAuth() == metadata.Real && looseKey(r.Title) != "" && looseKey(credits(r.Artists)) != "" && !c.titleMatch && !c.artistMatch && c.tagText.Matches == 0 {
-				if c.tagText.Comparable > 0 {
-					c.conflict("tag_text_mismatch")
-				} else {
-					c.conflict("title_artist_mismatch")
-				}
-			}
-		}
-		if method == "search" || method == "model" {
-			c.artistMatch = c.artistMatch || matchesSearchArtist(albumArtist(e), credits(r.Artists))
-			if snapshot.FormatRelaxed {
-				c.titleMatch = c.titleMatch || !e.TitlePlaceholder && sameText(relaxedTitle(e.Title, e.ScanVersionTerms...), r.Title)
-			}
-		}
-		if (method == "catalog_number" && (e.Authenticity["label"] == metadata.Inferred || e.Authenticity["catalog_number"] == metadata.Inferred) || method == "barcode" && inferredBarcode(e, r.Barcode)) && !c.durationsOK {
-			c.conflict("duration_missing")
-		}
-		c.classify(e, *r, method)
+		c := compareEditionStructure(e, method, *r, snapshot, sampledTracks, artistCreditVerified, false, candidate)
 		if c.passes(method) {
 			passed = append(passed, verifiedEdition{r, c})
 		}
