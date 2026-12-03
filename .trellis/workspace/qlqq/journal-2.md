@@ -1390,3 +1390,29 @@ SSE 流内错误帧在未判出类别时按临时错误退避重试，不再落�
 ### Next Steps
 
 - 修 CI 中 TestPostgreSQLFillTrialBatchRecovery/ReadOnlyAndSampling
+
+
+## Session 99: 试填集成用例改用填空答复
+<!-- trellis-session: v=2 fp=79cf02f338f9b116 -->
+
+**Date**: 2026-12-03
+**Task**: 试填集成用例改用填空答复
+**Branch**: `main`
+
+### Summary
+
+CI 中两个试填集成用例的假模型仍按旧数组格式答复，改为逐格填空；^TestPostgreSQLFillTrial 全部通过
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `381b598d` | test(curation): 试填集成用例的模型替身改用逐格填空答复 |
+
+### Testing
+
+- [OK] ROOMUSIC_TEST_RUN=^TestPostgreSQLFillTrial 集成全部通过；依赖门禁与 cmd/roomusic 单测通过
+
+### Status
+
+[OK] **Completed**
