@@ -1,42 +1,4 @@
-/* 歌单的对话框（新建、改名、添加到歌单）：与确认对话框同一种版面。 */
-.dialog {
-  width: min(480px, calc(100vw - 2 * var(--space-4)));
-}
-
-.content {
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-}
-
-/* 标题与下面的表单分开渲染时（表单可以单独复用），标题区不留下边距。 */
-.header {
-  padding: var(--space-4) var(--space-4) 0;
-}
-
-.header + .content {
-  padding-top: var(--space-3);
-}
-
-.title {
-  font-size: var(--fs-16);
-}
-
-.subject {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
+/* 添加到歌单：外壳与标题区、按钮栏见 shared/ui 的对话框部件。 */
 /* 歌单的选择列表：每个歌单一行按钮，名字可以很长，数量与“已在歌单里”在下一行。 */
 .list {
   display: grid;
@@ -53,7 +15,7 @@
   min-height: var(--control-height);
   padding: var(--space-2);
   border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--text-primary);
   font: inherit;

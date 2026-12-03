@@ -5,7 +5,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, EmptyState, Pagination, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
+import { Button, EmptyState, LinkSegments, Pagination, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
 import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { RatedAlbumDTO, RatedArtistDTO, RatedTrackDTO } from "../api/decoders";
 import type { RatingFilter as Filter, RatingSort } from "../api/ratings";
@@ -62,25 +62,16 @@ export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderT
   const sortLabel = sort === "rating" ? "排序：按评分" : "排序：最近评分";
   return (
     <div className={favoriteStyles.view}>
-      <nav aria-label="评分分类">
-        <ul className={favoriteStyles.switchList}>
-          {tabs
-            .filter((item) => item.tab !== "artists" || artistsAvailable)
-            .map((item) => (
-              <li key={item.tab}>
-                <Link
-                  to="/me/ratings"
-                  search={ratingsSearch({ tab: item.tab, minRating, sort, page: 1 })}
-                  className={favoriteStyles.switchLink}
-                  aria-current={item.tab === tab ? "page" : undefined}
-                  activeOptions={{ exact: true, includeSearch: false }}
-                >
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-        </ul>
-      </nav>
+      <LinkSegments
+        label="评分分类"
+        variant="tabs"
+        items={tabs
+          .filter((item) => item.tab !== "artists" || artistsAvailable)
+          .map((item) => ({ key: item.tab, label: item.label, accessibleName: item.label, current: item.tab === tab }))}
+        renderLink={(item, props) => (
+          <Link to="/me/ratings" search={ratingsSearch({ tab: tabs.find((entry) => entry.tab === item.key)?.tab ?? tab, minRating, sort, page: 1 })} activeOptions={{ explicitUndefined: true }} {...props} />
+        )}
+      />
       <div className={styles.tools}>
         <RatingFilter value={minRating} onChange={(next) => go({ minRating: next })} />
         <span className={styles.grow} />

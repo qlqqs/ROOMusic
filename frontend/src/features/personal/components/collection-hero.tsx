@@ -90,7 +90,7 @@ type SongsHeadingProps = {
 export function SongsHeading({ headingRef, count, detail = "" }: SongsHeadingProps) {
   return (
     <div className={styles.songs}>
-      <h2 ref={headingRef} tabIndex={-1} className={styles.songsTitle}>
+      <h2 ref={headingRef} tabIndex={-1}>
         歌曲{count === null ? null : <span className={styles.count}> {formatCount(count)}</span>}
       </h2>
       {detail === "" ? null : <span className={styles.songsDetail}>{detail}</span>}

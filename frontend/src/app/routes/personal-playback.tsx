@@ -1,7 +1,6 @@
-import { Play } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../shared/lib/number";
-import { Button, FailureNotice } from "../../shared/ui";
+import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { PERSONAL_TRACK_LIMIT, usePersonalQueue, type PersonalQueueDTO, type PersonalQueueSource } from "../../features/personal";
 import { usePlaybackCapabilities, usePlayerEngine, type CapabilityTable } from "../../features/player";
 import { useRecordPlaybackOrigin } from "../shell/playback-origin";
@@ -68,9 +67,7 @@ export function PersonalPlayAll({ source, label = "播放全部", trailing }: { 
   return (
     <div className={styles.playAll}>
       <div className={styles.actions}>
-        <Button variant="primary" icon={<Play size={16} />} disabled={disabledReason !== null} busy={queue.pending} onClick={start}>
-          {queue.pending ? "正在加载…" : label}
-        </Button>
+        <PlayButton size="page" tone="ink" label={queue.pending ? "正在加载…" : label} disabled={disabledReason !== null} busy={queue.pending} onClick={start} />
         {trailing}
       </div>
       {disabledReason === null ? null : <p>{disabledReason}</p>}

@@ -106,7 +106,7 @@
 }
 
 .iconCover[data-photo] .iconCoverGlyph {
-  color: #fff;
+  color: var(--on-media-text);
   filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.3));
 }
 
@@ -122,22 +122,19 @@
   }
 }
 
-/* “歌曲 N”：金色下划线随文字宽度；歌单的总时长在旁边灰色小字。 */
+/* “歌曲 N”：与区块标题（Panel）同样的 h2，数目是旁边的次要色数字；歌单的总时长在旁边灰色小字。只有一类，不画成页签。 */
 .songs {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
   min-width: 0;
-}
-
-.songsTitle {
-  padding-bottom: var(--space-1);
-  border-bottom: 2px solid var(--color-accent);
-  font-size: var(--fs-15);
+  scroll-margin-top: calc(var(--layout-topbar-height) + var(--space-3));
 }
 
 .count {
+  color: var(--text-secondary);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 

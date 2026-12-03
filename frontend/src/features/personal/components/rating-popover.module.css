@@ -1,5 +1,6 @@
-/* 评分浮层：纸面浅底、大阴影，同艺人页的小弹层。 */
+/* 评分浮层：外壳见 shared/ui/popover.module.css。 */
 .popover {
+  composes: popover from "../../../shared/ui/popover.module.css";
   position: fixed;
   z-index: var(--z-popover);
   display: grid;
@@ -8,10 +9,7 @@
   min-width: 212px;
   max-width: calc(100vw - 16px);
   padding: var(--space-3) var(--space-3) var(--space-2);
-  border-radius: var(--radius-lg);
-  background: var(--color-neutral-100);
-  box-shadow: var(--shadow-lg);
-  animation: appear 0.14s ease-out;
+  animation: appear var(--duration-fast) var(--ease-out);
 }
 
 @keyframes appear {

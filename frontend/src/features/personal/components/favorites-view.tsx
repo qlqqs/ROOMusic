@@ -4,7 +4,7 @@ import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Pagination, Panel, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
+import { LinkSegments, Pagination, Panel, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
 import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { FavoriteAlbumDTO, FavoriteArtistDTO } from "../api/decoders";
 import { useFavoriteAlbums, useFavoriteArtists } from "../hooks/use-favorites";
@@ -38,17 +38,12 @@ export function FavoritesView({ tab, page }: { tab: FavoritesTab; page: number }
   return (
     <div className={styles.view}>
       {artistsAvailable ? (
-        <nav aria-label="收藏分类">
-          <ul className={styles.switchList}>
-            {tabs.map((item) => (
-              <li key={item.tab}>
-                <Link to="/me/favorites" search={tabSearch(item.tab)} className={styles.switchLink} aria-current={item.tab === tab ? "page" : undefined} activeOptions={{ exact: true, includeSearch: true }}>
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <LinkSegments
+          label="收藏分类"
+          variant="tabs"
+          items={tabs.map((item) => ({ key: item.tab, label: item.label, accessibleName: item.label, current: item.tab === tab }))}
+          renderLink={(item, props) => <Link to="/me/favorites" search={tabSearch(tabs.find((entry) => entry.tab === item.key)?.tab ?? tab)} activeOptions={{ explicitUndefined: true }} {...props} />}
+        />
       ) : null}
       {tab === "artists" ? <FavoriteArtistsSection key="artists" page={page} /> : <FavoriteAlbumsSection key="albums" page={page} />}
     </div>

@@ -1,10 +1,9 @@
 import { useId, useState, type FormEvent } from "react";
-import { Button, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
 import type { PlaylistRenamedDTO } from "../api/decoders";
 import type { CommandCallbacks, CommandState } from "../hooks/use-idempotent-command";
 import { normalizePlaylistName, playlistNameProblem } from "../playlist-name";
 import { playlistMessages } from "../playlist-text";
-import styles from "./personal-dialog.module.css";
 
 type RenameCommand = {
   state: CommandState;
@@ -33,16 +32,12 @@ export function RenamePlaylistDialog({ open, name, revision, command, onClose }:
     <ModalDialog
       open={open}
       titleId={titleId}
-      className={styles.dialog}
+      size="md"
       onRequestClose={() => {
         if (!pending) close();
       }}
     >
-      <div className={styles.header}>
-        <h2 id={titleId} className={styles.title}>
-          改名
-        </h2>
-      </div>
+      <DialogHeader titleId={titleId} title="改名" onClose={close} closeDisabled={pending} />
       <RenameForm name={name} revision={revision} command={command} onDone={close} />
     </ModalDialog>
   );
@@ -63,33 +58,35 @@ function RenameForm({ name: initial, revision, command, onDone }: { name: string
     command.run({ expectedRevision: revision, name: normalizePlaylistName(name) }, { onSucceeded: onDone });
   }
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <TextField
-        label="名字"
-        value={name}
-        autoComplete="off"
-        error={showProblem ? problem : null}
-        onChange={(event) => {
-          setName(event.target.value);
-          if (command.state.status === "failed") command.dismiss();
-        }}
-      />
-      {command.state.status === "failed" ? (
-        <FailureNotice
-          error={command.state.error}
-          context="write"
-          messages={playlistMessages}
-          action={command.state.uncertain ? <Button onClick={() => command.retry({ onSucceeded: onDone })}>重试</Button> : undefined}
+    <form onSubmit={submit} noValidate>
+      <DialogBody>
+        <TextField
+          label="名字"
+          value={name}
+          autoComplete="off"
+          error={showProblem ? problem : null}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (command.state.status === "failed") command.dismiss();
+          }}
         />
-      ) : null}
-      <div className={styles.actions}>
+        {command.state.status === "failed" ? (
+          <FailureNotice
+            error={command.state.error}
+            context="write"
+            messages={playlistMessages}
+            action={command.state.uncertain ? <Button onClick={() => command.retry({ onSucceeded: onDone })}>重试</Button> : undefined}
+          />
+        ) : null}
+      </DialogBody>
+      <DialogFooter>
         <Button onClick={onDone} disabled={pending}>
           取消
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在保存…" : "保存"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

@@ -1,10 +1,9 @@
 import { useEffect, useEffectEvent, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Button, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
 import type { PlaylistCreatedDTO } from "../api/decoders";
 import { useCreatePlaylist } from "../hooks/use-playlists";
 import { normalizePlaylistName, playlistNameProblem } from "../playlist-name";
 import { playlistMessages } from "../playlist-text";
-import styles from "./personal-dialog.module.css";
 
 type CreatePlaylistFormProps = {
   initialName: string;
@@ -42,31 +41,33 @@ export function CreatePlaylistForm({ initialName, trackIds, submitLabel, seconda
     create.run({ name: normalizePlaylistName(name), trackIds }, { onSucceeded: onCreated });
   }
   return (
-    <form className={styles.content} onSubmit={submit} noValidate>
-      <TextField
-        label="名字"
-        value={name}
-        autoComplete="off"
-        error={showProblem ? problem : null}
-        onChange={(event) => {
-          setName(event.target.value);
-          if (create.state.status === "failed") create.dismiss();
-        }}
-      />
-      {create.state.status === "failed" ? (
-        <FailureNotice
-          error={create.state.error}
-          context="write"
-          messages={playlistMessages}
-          action={create.state.uncertain ? <Button onClick={() => create.retry({ onSucceeded: onCreated })}>重试</Button> : undefined}
+    <form onSubmit={submit} noValidate>
+      <DialogBody>
+        <TextField
+          label="名字"
+          value={name}
+          autoComplete="off"
+          error={showProblem ? problem : null}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (create.state.status === "failed") create.dismiss();
+          }}
         />
-      ) : null}
-      <div className={styles.actions}>
+        {create.state.status === "failed" ? (
+          <FailureNotice
+            error={create.state.error}
+            context="write"
+            messages={playlistMessages}
+            action={create.state.uncertain ? <Button onClick={() => create.retry({ onSucceeded: onCreated })}>重试</Button> : undefined}
+          />
+        ) : null}
+      </DialogBody>
+      <DialogFooter>
         {secondary(pending)}
         <Button type="submit" variant="primary" busy={pending}>
           {pending ? "正在新建…" : submitLabel}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -92,16 +93,12 @@ export function CreatePlaylistDialog({ open, title, initialName = "", trackIds =
     <ModalDialog
       open={open}
       titleId={titleId}
-      className={styles.dialog}
+      size="md"
       onRequestClose={() => {
         if (!pending) onClose();
       }}
     >
-      <div className={styles.header}>
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
-      </div>
+      <DialogHeader titleId={titleId} title={title} onClose={onClose} closeDisabled={pending} />
       <CreatePlaylistForm
         initialName={initialName}
         trackIds={trackIds}

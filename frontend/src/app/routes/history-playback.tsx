@@ -1,7 +1,6 @@
-import { Play } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { formatCount } from "../../shared/lib/number";
-import { Button, FailureNotice } from "../../shared/ui";
+import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { HISTORY_QUEUE_LIMIT, useHistoryQueue, type HistoryItemDTO } from "../../features/listening";
 import { usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
 import { QUEUE_FULL_TEXT, TrackActions } from "./track-actions";
@@ -69,9 +68,7 @@ export function HistoryPlayAll({ trailing }: { trailing?: ReactNode }) {
   return (
     <div className={styles.playAll}>
       <div className={styles.actions}>
-        <Button variant="primary" icon={<Play size={16} />} disabled={disabledReason !== null} busy={queue.pending} onClick={start}>
-          {queue.pending ? "正在读取历史…" : "播放全部"}
-        </Button>
+        <PlayButton size="page" tone="ink" label={queue.pending ? "正在读取历史…" : "播放全部"} disabled={disabledReason !== null} busy={queue.pending} onClick={start} />
         {trailing}
       </div>
       {disabledReason === null ? null : <p>{disabledReason}</p>}
