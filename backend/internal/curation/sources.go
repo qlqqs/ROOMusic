@@ -16,6 +16,7 @@ type SourceRegistration struct {
 	PluginHash      string
 	Declaration     sources.Declaration
 	Tracks          sources.TrackFinder
+	Albums          sources.AlbumFinder
 	Releases        sources.ReleaseFinder
 	Recordings      sources.RecordingFinder
 	Artists         sources.ArtistFinder

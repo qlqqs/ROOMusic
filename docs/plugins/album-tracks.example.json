@@ -1,0 +1,45 @@
+{
+  "album_id": "album-2",
+  "total_discs": 2,
+  "total_tracks": 2,
+  "complete": true,
+  "source_url": "https://catalog.example.org/albums/album-2",
+  "artwork": [{"scope": "release", "kind": "front", "url": "https://catalog.example.org/covers/album-2.jpg"}],
+  "media": [
+    {
+      "position": 1,
+      "title": "正篇",
+      "format": "Vinyl",
+      "track_count": 1,
+      "tracks": [
+        {
+          "external_id": "42",
+          "track_number": 1,
+          "track_number_text": "A1",
+          "title": "潮汐信箱",
+          "artist_credits": [{"id": "artist-7", "name": "纸屿"}],
+          "duration_ms": 180427,
+          "recording": {"id": "recording-15", "title": "潮汐信箱"},
+          "isrcs": ["CNABC2400001"],
+          "lyric_refs": [{"external_id": "lyric-5", "kind": "synced", "source_url": "https://catalog.example.org/lyrics/5"}]
+        }
+      ]
+    },
+    {
+      "position": 2,
+      "title": "加收",
+      "format": "CD",
+      "track_count": 1,
+      "tracks": [
+        {
+          "external_id": "43",
+          "track_number": 1,
+          "title": "海岸的灯",
+          "artists": ["纸屿"],
+          "duration_seconds": 192,
+          "works": [{"id": "work-16", "title": "海岸的灯"}]
+        }
+      ]
+    }
+  ]
+}

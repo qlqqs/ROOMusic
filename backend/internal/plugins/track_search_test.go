@@ -33,6 +33,17 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 			t.Fatalf("重复项、来源或可选资料有误：%+v，错误 %v", got, err)
 		}
 	})
+	t.Run("first_rejected_item", func(t *testing.T) {
+		raw := result(item(map[string]any{"release_date": "06/2024"}), item(nil), item(map[string]any{"title": ""}))
+		got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: raw})
+		if err != nil || got.Total != 3 || len(got.Items) != 1 || got.Items[0].ExternalID != "42" {
+			t.Fatalf("搜索应只保留有效候选，实际 %+v，错误 %v", got, err)
+		}
+		want := DroppedItems{Count: 2, FirstReason: "/items/0/release_date 字段无效"}
+		if dropped := p.droppedItems.Load(); dropped == nil || *dropped != want {
+			t.Fatalf("应记录第一条丢弃原因，实际 %+v，预期 %+v", dropped, want)
+		}
+	})
 	t.Run("multibyte_ids", func(t *testing.T) {
 		for _, length := range []int{100, 128} {
 			trackID, albumID, lyricID := strings.Repeat("曲", length), strings.Repeat("辑", length), strings.Repeat("词", length)
@@ -70,8 +81,8 @@ func TestPluginTrackSearchBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := p.SearchTracks(t.Context(), sources.TrackSearchQuery{Title: "查询", Album: result(item(nil), item(tc.extra))})
-			if !errors.Is(err, sources.ErrInvalidResponse) || len(got.Items) != 0 {
-				t.Fatalf("无效输出不应泄漏部分结果，实际 %d 项，错误 %v", len(got.Items), err)
+			if err != nil || len(got.Items) != 1 || got.Items[0].ExternalID != "42" {
+				t.Fatalf("应保留有效候选，实际 %d 项，错误 %v", len(got.Items), err)
 			}
 		})
 	}

@@ -38,7 +38,7 @@ func demoPluginFiles(t *testing.T) (plugins.Manifest, []byte) {
 	return examplePluginFiles(t, "lyrics-demo")
 }
 
-func examplePluginFiles(t *testing.T, example string) (plugins.Manifest, []byte) {
+func examplePluginFiles(t *testing.T, example string, buildOptions ...string) (plugins.Manifest, []byte) {
 	t.Helper()
 	root := "../../../temp"
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -53,7 +53,9 @@ func examplePluginFiles(t *testing.T, example string) (plugins.Manifest, []byte)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildmode=c-shared", "-o", output, ".")
+	args := []string{"build", "-buildmode=c-shared", "-o", output}
+	args = append(args, buildOptions...)
+	cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), append(args, ".")...)
 	cmd.Dir = filepath.Join("../../plugins/examples", example)
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {

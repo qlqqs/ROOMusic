@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ROOMusic ABI 1 专辑搜索成功响应",
+  "description": "成功输出最多 256 KiB。items 的条数受本次查询的 limit 限制。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["total", "items"],
+  "properties": {
+    "total": {"$ref": "track-search.schema.json#/$defs/count"},
+    "total_known": {"type": "boolean"},
+    "complete": {"type": "boolean"},
+    "items": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"$ref": "#/$defs/item"}}
+  },
+  "$defs": {
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": {"type": "string"},
+        "artist": {"type": "string"},
+        "track_count": {"$ref": "track-search.schema.json#/$defs/count"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["external_id", "title", "artists", "source_url"],
+      "properties": {
+        "external_id": {"$ref": "track-search.schema.json#/$defs/required_id"},
+        "title": {"$ref": "track-search.schema.json#/$defs/name"},
+        "artists": {"$ref": "track-search.schema.json#/$defs/names", "minItems": 1},
+        "source_url": {"$ref": "track-search.schema.json#/$defs/url"},
+        "artist_credits": {"$ref": "track-search.schema.json#/$defs/artist_credits"},
+        "total_tracks": {"$ref": "track-search.schema.json#/$defs/count"},
+        "year": {"$ref": "track-search.schema.json#/$defs/year"},
+        "release_date": {"$ref": "track-search.schema.json#/$defs/date"},
+        "release": {"$ref": "track-search.schema.json#/$defs/release"},
+        "artwork": {"type": "array", "items": {"$ref": "track-search.schema.json#/$defs/artwork"}},
+        "cover_url": {"$ref": "track-search.schema.json#/$defs/optional_url"},
+        "raw": {"type": "object", "description": "编码后最多 8 KiB。"}
+      }
+    }
+  }
+}

@@ -570,7 +570,7 @@ func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration 
 	for _, p := range items {
 		reg = append(reg, curation.SourceRegistration{
 			Declaration: p.Declaration(), PluginHash: p.SHA256,
-			Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Tracks: p,
+			Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Tracks: p, Albums: p,
 			Unavailable: func(context.Context, string) string { return p.Reason() },
 		})
 	}

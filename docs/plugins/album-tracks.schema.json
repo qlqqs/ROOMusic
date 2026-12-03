@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ROOMusic ABI 1 专辑曲表成功响应",
+  "description": "成功输出最多 256 KiB。页头专辑编号与请求一致。同页碟号唯一，碟内曲序唯一，曲目行总数受 limit 限制。声明的曲数为整版或整碟的曲数。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["album_id", "total_discs", "total_tracks", "complete", "source_url", "media"],
+  "properties": {
+    "album_id": {"$ref": "track-search.schema.json#/$defs/required_id"},
+    "total_discs": {"type": "integer", "minimum": 1},
+    "total_tracks": {"type": "integer", "minimum": 1},
+    "next_cursor": {"type": "string"},
+    "complete": {"type": "boolean"},
+    "source_url": {"$ref": "track-search.schema.json#/$defs/url"},
+    "artwork": {"type": "array", "items": {"$ref": "track-search.schema.json#/$defs/artwork"}},
+    "media": {"type": "array", "items": {"$ref": "#/$defs/medium"}}
+  },
+  "$defs": {
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["album_id"],
+      "properties": {
+        "album_id": {"$ref": "track-search.schema.json#/$defs/required_id"},
+        "cursor": {"type": "string"},
+        "limit": {"type": "integer", "minimum": 1, "default": 200}
+      }
+    },
+    "medium": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "track_count", "tracks"],
+      "properties": {
+        "position": {"type": "integer", "minimum": 1},
+        "title": {"type": "string"},
+        "format": {"type": "string"},
+        "track_count": {"$ref": "track-search.schema.json#/$defs/count"},
+        "disc_ids": {"$ref": "track-search.schema.json#/$defs/names"},
+        "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}}
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["external_id", "track_number", "title"],
+      "anyOf": [
+        {"required": ["artists"], "properties": {"artists": {"minItems": 1}}},
+        {"required": ["artist_credits"], "properties": {"artist_credits": {"minItems": 1}}}
+      ],
+      "properties": {
+        "external_id": {"$ref": "track-search.schema.json#/$defs/required_id"},
+        "track_number": {"type": "integer", "minimum": 1},
+        "track_number_text": {"type": "string"},
+        "title": {"$ref": "track-search.schema.json#/$defs/name"},
+        "artists": {"$ref": "track-search.schema.json#/$defs/names"},
+        "artist_credits": {"$ref": "track-search.schema.json#/$defs/artist_credits"},
+        "duration_ms": {"$ref": "track-search.schema.json#/$defs/count"},
+        "duration_seconds": {"$ref": "track-search.schema.json#/$defs/count", "maximum": 9223372036854775},
+        "recording": {"$ref": "track-search.schema.json#/$defs/recording"},
+        "isrcs": {"$ref": "track-search.schema.json#/$defs/names"},
+        "works": {"type": "array", "items": {"$ref": "track-search.schema.json#/$defs/work"}},
+        "lyric_refs": {"type": "array", "items": {"$ref": "track-search.schema.json#/$defs/lyric_ref"}}
+      }
+    }
+  }
+}

@@ -1868,6 +1868,9 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if name == pluginInvalidManifestSample+".json" {
 		return recorder.scope == pluginInvalidManifestSample
 	}
+	if strings.HasPrefix(name, pluginAlbumSamples+"/") {
+		return recorder.scope == pluginAlbumSamples
+	}
 	if strings.HasPrefix(name, "plugins/") {
 		return recorder.scope == "plugins"
 	}

@@ -1,0 +1,30 @@
+{
+  "total": 1,
+  "total_known": true,
+  "complete": true,
+  "items": [
+    {
+      "external_id": "album-2",
+      "title": "海岬手记",
+      "artists": ["纸屿"],
+      "source_url": "https://catalog.example.org/albums/album-2",
+      "artist_credits": [{"id": "artist-7", "name": "纸屿"}],
+      "total_tracks": 2,
+      "year": 2024,
+      "release_date": "2024-06",
+      "release": {
+        "edition": "双碟再版",
+        "country": "CN",
+        "labels": [{"name": "河岸唱片", "catalog_number": "HA-002"}],
+        "total_discs": 2,
+        "media": [
+          {"position": 1, "title": "正篇", "format": "Vinyl", "track_count": 1},
+          {"position": 2, "title": "加收", "format": "CD", "track_count": 1}
+        ],
+        "media_complete": true,
+        "group": {"id": "group-4", "title": "海岬手记", "primary_type": "Album"}
+      },
+      "cover_url": "https://catalog.example.org/covers/album-2.jpg"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-func Build(t *testing.T, dir, moduleDir, source string) []byte {
+func Build(t testing.TB, dir, moduleDir, source string) []byte {
 	t.Helper()
 	source, err := filepath.Abs(source)
 	if err != nil {

@@ -44,7 +44,7 @@ func TestPostgreSQLPluginInvalidManifest(t *testing.T) {
 	brokenID, healthyID := "plugin:"+broken.ID, "plugin:"+healthy.ID
 	h.install(t, broken, brokenWASM, sources.TrackSearch)
 	h.enable(t, brokenID, true)
-	h.install(t, healthy, healthyWASM, sources.TrackSearch)
+	h.install(t, healthy, healthyWASM, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks)
 	h.enable(t, healthyID, true)
 
 	list := func() (*httptest.ResponseRecorder, []plugins.Item) {

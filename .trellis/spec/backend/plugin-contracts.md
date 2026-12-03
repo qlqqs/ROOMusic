@@ -6,7 +6,7 @@
 
 2026-11-24 在 Linux amd64 的 ROOMusic 生产运行镜像中，以 UID/GID 1000、只读根、全部丢弃 capabilities、no-new-privileges 和禁网运行静态 Go 探针。显式选择 wazero v1.12.0 编译器，调用 Extism v1.7.1 的最小计数模块，输入 hello，退出码 0，计数为 2。编译产物写入挂载数据目录的 `plugins/.cache/wazero-v1.12.0-amd64-linux/`。部署沿用已有数据卷。启动时记录实际模式，编译器不可用时使用解释器。
 
-每次调用新建实例，共用编译缓存。一个插件最多两次并发，预检与已安装版本按同一个插件标识计数。10 秒预算包含候用时间。来宾和 Extism 交换区各限 512 个 64 KiB 页，合计最多 64 MiB 线性内存。WASI 只接入系统时钟和随机源，文件系统无预打开目录，环境、套接字配置为空。保持 AllowedHosts、AllowedPaths 为空。设置了会向进程标准输出透传日志的 EXTISM_ENABLE_WASI_OUTPUT 时，宿主拒绝初始化。
+每次调用新建实例。已安装插件按插件标识与 WASM SHA-256 复用已编译模块，替换、删除或发现安装哈希变化时丢弃。预检模块只用于本次调用。一个插件最多两次并发，预检与已安装版本按同一个插件标识计数。10 秒预算包含候用时间。来宾和 Extism 交换区各限 512 个 64 KiB 页，合计最多 64 MiB 线性内存。WASI 只接入系统时钟和随机源，文件系统无预打开目录，环境、套接字配置为空。保持 AllowedHosts、AllowedPaths 为空。设置了会向进程标准输出透传日志的 EXTISM_ENABLE_WASI_OUTPUT 时，宿主拒绝初始化。
 
 ## 上游与数据
 
@@ -35,10 +35,19 @@ ABI 1 的 `track_search() -> i32` 提供某一具体发行中的曲目。插件�
 | 空白标题 | 无匹配，上游请求数为零 |
 | 插件返回 0 | 成功输出至多 256 KiB，`items` 有 1 至 `limit` 条，保留原顺序、重复项及资料精度。编号最长 128 个字符，URL 及单条 `raw` 按字节计，图片下载地址复用清单上游约束 |
 | 可选资料缺失 | 调用方取得未知值。插件明确返回的布尔 `false` 与缺失可区分，例如不是合辑与合辑属性未知 |
-| 格式、必填项或字段名不符合定义 | 返回 `sources.ErrInvalidResponse`，整批候选无效。上游自定义字段放在 `raw` 对象内 |
-| 无匹配或暂不可用 | 五种能力共用退出码 1、2，分别返回 `sources.ErrNotFound`、`sources.ErrTryLater`。宿主调用超时返回 `context.DeadlineExceeded` |
+| 候选的格式、必填项或字段名不符合定义 | 只丢弃该候选，返回其余候选。上游自定义字段放在 `raw` 对象内 |
+| 顶层结构或条数不符合定义 | 返回 `sources.ErrInvalidResponse`，整次调用无效 |
+| 无匹配或暂不可用 | 各能力共用退出码 1、2，分别返回 `sources.ErrNotFound`、`sources.ErrTryLater`。宿主调用超时返回 `context.DeadlineExceeded` |
 | 来源停用或安装被替换 | 从旧注册快照再次调用，也须经过现有启用、版本和出站许可检查 |
 
 两个来源可以各有一条编号 `42`。通过真实安装与启停验收时，按来源分别读回原专辑第 3 首和精选集第 8 首。具体发行的 180427 毫秒与录音的 182040 毫秒位于各自的字段，只有月份的日期按 `2024-06` 传递。省略 `raw` 时仍能用标准字段辨认两版。[两个版次的样例](../../../docs/plugins/track-search.example.json)
 
 双包验收同时提供前端使用的预检、已安装列表和来源状态样本。等待执行名额后停用来源时，测试单独核对实际出站请求数为零。[隔离集成用例](../../../backend/internal/app/plugin_track_search_integration_test.go) · [真实接口样本](../../../backend/internal/app/testdata/api-samples/plugins)
+
+## 按来源查询专辑和读取曲表
+
+`album_search` 和 `album_tracks` 各自声明、核对导出及签名。通过 `Sources.AlbumFinder(sourceID)` 取用，每次调用分别核对能力、来源开关和许可。`album_search` 与 `track_search` 共用逐条丢弃规则。`dropped_items` 为插件进程内最近一次成功解码搜索的状态，含 `count` 和 `first_reason`，无丢弃时省略。第一条原因只记录字段路径及格式错误，不带字段值。
+
+`album_tracks` 的响应专辑编号须与请求一致。碟号和碟内曲序各自在本页内唯一，从 1 起。任何不合格的曲目行导致整页作废。声明曲数与实际行数的差异由 `sources.ReadAlbum` 合并后判定 `Complete`。宿主调用方最多读四页，读到无游标的末页并确认读全、碟数和曲数一致后才确认 `Complete`。曲目时长优先用毫秒，缺失时由秒换算。录音编号、ISRC、作品和歌词引用随结果返回。[专辑搜索字段](../../../docs/plugins/album-search.schema.json) · [曲表字段](../../../docs/plugins/album-tracks.schema.json)
+
+`lyrics` 可接收 `track_id`、`lyrics_id`，`cover_art` 可接收 `album_id`。可选回显的字段形状由适配层校验，内容原样放入 `Lyrics.Echo` 或 `CoverImage.Echo`，核对归调用方。旧插件可以省略回显。

@@ -139,7 +139,7 @@ func TestPostgreSQLPluginTrackSearch(t *testing.T) {
 	requirePluginGateError(t, err, "source_disabled")
 	requirePluginSample(t, "track-search-source", h.enable(t, flat, true))
 	nm, nw := examplePluginFiles(t, "track-nested-demo")
-	h.install(t, nm, nw, sources.TrackSearch)
+	h.install(t, nm, nw, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks)
 	h.enable(t, nested, true)
 	if ids := h.gate.PluginIDs(sources.TrackSearch); !slices.Equal(ids, []string{flat, nested}) {
 		t.Fatalf("曲目来源 %v", ids)
