@@ -48,8 +48,10 @@
   gap: var(--space-3);
 }
 
+/* 一句话的空状态：13px 次要色。 */
 .empty {
   color: var(--text-secondary);
+  font-size: var(--fs-13);
 }
 
 /* 没有查询词：最近搜索，一行一个词。 */
@@ -73,10 +75,11 @@
   justify-content: space-between;
 }
 
+/* 分组小标题：12px 次要色常规字重，不加字距。 */
 .recentHead h2 {
   margin: 0;
   color: var(--text-secondary);
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
   font-weight: 400;
 }
 

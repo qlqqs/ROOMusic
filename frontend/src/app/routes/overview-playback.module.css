@@ -83,21 +83,9 @@
   font-size: var(--fs-12);
 }
 
-/* 墨色实心圆：与专辑页的“播放整张专辑”同一种形状，是这一块唯一的主要操作。 */
-.play button {
-  width: 56px;
-  min-width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--color-text);
-  color: var(--color-bg);
-  box-shadow: var(--shadow-md);
-}
-
-.play button:enabled:not([aria-disabled="true"]):hover,
-.play button:enabled:not([aria-disabled="true"]):active {
-  background: var(--color-neutral-800);
-  color: var(--color-bg);
+/* “继续播放”的播放键：页头档墨色 PlayButton，是这一块唯一的主要操作。 */
+.play {
+  display: inline-flex;
 }
 
 .status {
@@ -129,32 +117,8 @@
     margin-top: 0;
   }
 
-  .play button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
+  /* 窄容器里缩到卡片档的尺寸（40px）。 */
+  .play > span {
+    --play-size: 40px;
   }
-}
-
-/* 最近播放卡片封面上的播放键：金色实心圆，白色三角。 */
-.cardPlay button {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: #fff;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
-}
-
-.cardPlay button:enabled:not([aria-disabled="true"]):hover,
-.cardPlay button:enabled:not([aria-disabled="true"]):active {
-  /* 叠在封面上，两种配色都用压暗的金色，白色三角不变。 */
-  background: color-mix(in srgb, var(--color-accent) 70%, #000);
-  color: #fff;
-}
-
-/* 三角形的视觉重心偏左，往右挪一点看起来才居中。 */
-.cardPlay button > span {
-  margin-inline-start: 2px;
 }

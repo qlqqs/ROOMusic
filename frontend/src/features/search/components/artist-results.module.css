@@ -8,11 +8,9 @@
   list-style: none;
 }
 
-/* 卡片是播放键的定位祖先，也是尺寸容器：头像与卡片同宽，头像底边在 100cqi 处。 */
+/* 卡片是播放键的定位祖先，也是尺寸容器（shared/ui/media-card.module.css）；头像与卡片同宽，头像底边在 100cqi 处。 */
 .item {
-  position: relative;
-  container-type: inline-size;
-  min-width: 0;
+  composes: item from "../../../shared/ui/media-card.module.css";
 }
 
 .card {
@@ -68,59 +66,7 @@
   font-size: var(--fs-12);
 }
 
-/* 头像右下角的圆形播放键：与专辑卡片同一套外观与显隐。 */
+/* 头像右下角的播放键（PlayButton card 档金色）：与专辑卡片同一套外观与显隐。 */
 .play {
-  position: absolute;
-  inset-block-start: calc(100cqi - 48px);
-  inset-inline-end: var(--space-2);
-  display: none;
-}
-
-.play button {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-bg);
-  box-shadow: var(--shadow-md);
-}
-
-.play button:enabled:not([aria-disabled="true"]):hover,
-.play button:enabled:not([aria-disabled="true"]):active {
-  background: var(--color-accent-700);
-  color: var(--color-bg);
-}
-
-.play button > span {
-  margin-inline-start: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .play {
-    display: block;
-  }
-
-  .play button {
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(4px);
-    transition:
-      opacity var(--duration-fast) var(--ease-standard),
-      transform var(--duration-fast) var(--ease-standard);
-  }
-
-  .item:is(:hover, :focus-within) .play button,
-  .play button[aria-busy="true"] {
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .play button {
-    transform: none;
-    transition: none;
-  }
+  composes: overlayAction from "../../../shared/ui/media-card.module.css";
 }

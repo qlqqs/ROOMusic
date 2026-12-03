@@ -10,7 +10,7 @@ import { TrackFavoritesScope } from "./track-favorites-scope";
 const renderTrackActions = (item: SearchTrackItemDTO) => <SearchTrackActions item={item} />;
 const renderTrackRowsScope = (items: readonly SearchTrackItemDTO[], children: ReactNode) => <TrackFavoritesScope tracks={items}>{children}</TrackFavoritesScope>;
 const renderAlbumPlay = (group: ReleaseGroupSummaryDTO) => <AlbumCardPlay group={group} />;
-const renderArtistPlay = (artist: ArtistSummaryDTO) => <ArtistRowPlay artistId={artist.id} name={artist.name} />;
+const renderArtistPlay = (artist: ArtistSummaryDTO) => <ArtistRowPlay artistId={artist.id} name={artist.name} placement="card" />;
 const renderBestMatchPlay = (best: BestMatch) => <SearchBestMatchPlay best={best} />;
 
 /**

@@ -4,9 +4,9 @@
  */
 .thumb {
   display: inline-block;
-  width: 32px;
-  height: 32px;
-  margin-block: -6px;
+  width: 36px;
+  height: 36px;
+  margin-block: -8px;
   margin-right: var(--space-3);
   vertical-align: middle;
 }

@@ -14,17 +14,19 @@ type PlayButtonProps = {
   playing?: boolean;
   size: PlayButtonSize;
   tone: "ink" | "accent";
+  /** 悬停提示另给文字（停用的原因）；不给时提示就是 label。 */
+  tooltip?: string | undefined;
   busy?: boolean;
   disabled?: boolean;
   onClick: () => void;
 };
 
 /** 圆形播放键：外观见 play-button.module.css；行为（提示、提交中、停用）同 Button。 */
-export function PlayButton({ label, playing = false, size, tone, busy = false, disabled = false, onClick }: PlayButtonProps) {
+export function PlayButton({ label, playing = false, size, tone, tooltip, busy = false, disabled = false, onClick }: PlayButtonProps) {
   const Icon = playing ? Pause : Play;
   return (
     <span className={cx(styles.root, styles[size], styles[tone])} data-play={playing ? undefined : ""}>
-      <Button variant="icon" icon={<Icon size={iconSize[size]} fill="currentColor" />} label={label} busy={busy} disabled={disabled} onClick={onClick} />
+      <Button variant="icon" icon={<Icon size={iconSize[size]} fill="currentColor" />} label={label} {...(tooltip === undefined ? {} : { tooltip })} busy={busy} disabled={disabled} onClick={onClick} />
     </span>
   );
 }

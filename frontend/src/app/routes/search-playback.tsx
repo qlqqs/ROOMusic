@@ -1,8 +1,7 @@
-import { Play } from "lucide-react";
 import { useCallback } from "react";
 import type { BestMatch, SearchNowPlaying, SearchTrackItemDTO } from "../../features/search";
 import { useCurrentTrackMarker, usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
-import { Button, FailureNotice, useToast } from "../../shared/ui";
+import { Button, FailureNotice, PlayButton, useToast } from "../../shared/ui";
 import { AlbumCardPlay } from "./album-card-play";
 import { ArtistRowPlay } from "./artist-row-play";
 import { QUEUE_FULL_TEXT, TrackActions } from "./track-actions";
@@ -58,7 +57,7 @@ export function useSearchTrackPlay(): { onPlayTrack: (item: SearchTrackItemDTO) 
 
 /** 最佳匹配右下角的播放键：艺人播放全部曲目，专辑放整张，曲目只放这一首（与曲目行的播放相同）。 */
 export function SearchBestMatchPlay({ best }: { best: BestMatch }) {
-  if (best.kind === "artist") return <ArtistRowPlay artistId={best.item.artist.id} name={best.item.artist.name} />;
+  if (best.kind === "artist") return <ArtistRowPlay artistId={best.item.artist.id} name={best.item.artist.name} placement="card" />;
   if (best.kind === "album") return <AlbumCardPlay group={best.item.group} />;
   return <BestTrackPlay item={best.item} />;
 }
@@ -68,6 +67,6 @@ function BestTrackPlay({ item }: { item: SearchTrackItemDTO }) {
   const capability = usePlaybackCapabilities();
   const track = playerTrackOfSummary(item);
   const reason = unplayableReason(track, item.present, capability.data);
-  return <Button variant="icon" icon={<Play size={18} fill="currentColor" />} label={`播放 ${track.title}`} {...(reason === null ? {} : { tooltip: reason })} disabled={reason !== null} onClick={() => onPlayTrack(item)} />;
+  return <PlayButton size="card" tone="accent" label={`播放 ${track.title}`} tooltip={reason ?? undefined} disabled={reason !== null} onClick={() => onPlayTrack(item)} />;
 }
 

@@ -110,15 +110,13 @@
 
 /* —— 建议浮层：fixed 定位（位置由脚本按输入框计算），侧栏与顶栏的裁切都不影响它。 —— */
 .popup {
+  composes: popover from "../../../shared/ui/popover.module.css";
   position: fixed;
   z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-lg);
-  background: var(--color-raised);
-  box-shadow: var(--shadow-lg);
+  padding: 0;
 }
 
 .popup[hidden] {
@@ -262,7 +260,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: rgb(0 0 0 / 45%);
+  background: var(--on-media-scrim);
   color: var(--color-accent-300);
 }
 
@@ -329,15 +327,15 @@
   color: var(--text-primary);
 }
 
+/* 播放：与行内档的墨色播放键（PlayButton row）同一外观；这里是只给指针的 span，不能用按钮组件。 */
 .play {
-  border: 1px solid var(--color-accent);
-  background: var(--color-raised);
-  color: var(--text-accent);
+  background: var(--color-text);
+  color: var(--color-bg);
 }
 
 .play:hover {
-  background: var(--color-accent-100);
-  color: var(--text-accent);
+  background: var(--color-neutral-800);
+  color: var(--color-bg);
 }
 
 .play svg {

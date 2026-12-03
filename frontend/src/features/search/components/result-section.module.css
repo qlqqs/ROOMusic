@@ -19,8 +19,11 @@
   scroll-margin-top: calc(var(--layout-topbar-height) + var(--space-3));
 }
 
+/* 一句话的空状态：13px 次要色。 */
 .empty {
   margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
 }
 
 .more {

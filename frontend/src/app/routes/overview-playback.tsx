@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { Disc3, Play } from "lucide-react";
+import { Disc3 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { albumArtistOf, artworkPath, useReleaseLoader } from "../../features/catalog";
 import { useRecentReleases, type RecentReleaseDTO } from "../../features/listening";
 import { playerTracksOf, usePlaybackCapabilities, usePlayerEngine, usePlayerSelector } from "../../features/player";
 import { formatRelativeTime } from "../../shared/lib/time";
-import { Button, FailureNotice } from "../../shared/ui";
+import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { QUEUE_FULL_TEXT } from "./track-actions";
 import { unplayableReason } from "./track-playback";
 import styles from "./overview-playback.module.css";
@@ -62,16 +62,14 @@ export function useRecentCardPlayback(): { renderCardAction: (item: RecentReleas
   const starter = useReleaseStarter();
   return {
     renderCardAction: (item) => (
-      <span className={styles.cardPlay}>
-        <Button
-          variant="icon"
-          icon={<Play size={18} fill="currentColor" />}
-          label={`播放《${item.release.title}》`}
-          disabled={!starter.ready}
-          busy={starter.pending === item.release.id}
-          onClick={() => void starter.start({ groupId: item.group_id, releaseId: item.release.id, title: item.release.title, trackId: item.last_track.id })}
-        />
-      </span>
+      <PlayButton
+        size="card"
+        tone="accent"
+        label={`播放《${item.release.title}》`}
+        disabled={!starter.ready}
+        busy={starter.pending === item.release.id}
+        onClick={() => void starter.start({ groupId: item.group_id, releaseId: item.release.id, title: item.release.title, trackId: item.last_track.id })}
+      />
     ),
     status: starter.status,
   };
@@ -142,9 +140,9 @@ function LastPlayedResume({ item }: { item: RecentReleaseDTO }) {
         </p>
       }
       button={
-        <Button
-          variant="icon"
-          icon={<Play size={22} fill="currentColor" />}
+        <PlayButton
+          size="page"
+          tone="ink"
           label={`从《${trackTitle}》继续播放`}
           disabled={!starter.ready}
           busy={starter.pending !== null}

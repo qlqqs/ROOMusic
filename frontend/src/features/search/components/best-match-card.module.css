@@ -77,31 +77,11 @@
   overflow-wrap: anywhere;
 }
 
-/* 右下角的大播放键：金色描边的圆，浮起的底色。 */
+/* 右下角的播放键：卡片档金色 PlayButton（与封面卡片上的相同）。 */
 .play {
   position: absolute;
   right: var(--space-6);
   bottom: var(--space-6);
-}
-
-.play button {
-  width: 48px;
-  min-width: 48px;
-  height: 48px;
-  border: 1px solid var(--color-accent);
-  border-radius: 50%;
-  background: var(--color-raised);
-  color: var(--text-accent);
-  box-shadow: var(--shadow-md);
-}
-
-.play button:enabled:not([aria-disabled="true"]):hover {
-  background: var(--color-accent-100);
-  color: var(--text-accent);
-}
-
-.play button > span {
-  margin-inline-start: 2px;
 }
 
 @media (max-width: 767px) {
