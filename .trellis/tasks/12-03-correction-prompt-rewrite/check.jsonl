@@ -1,2 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "模型修正提示词、填空答复、后续消息与核对规则"}
-{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "模型只依据本地文字修正的约束"}
