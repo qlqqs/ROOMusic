@@ -4,6 +4,8 @@ export const curationKeys = {
   all: (generation: number) => viewerQueryKey(generation, "curation"),
   settings: (generation: number) => viewerQueryKey(generation, "curation", "settings"),
   sources: (generation: number) => viewerQueryKey(generation, "curation", "sources"),
+  /** 各能力的外部来源先后。 */
+  sourceOrder: (generation: number) => viewerQueryKey(generation, "curation", "source-order"),
   progress: (generation: number) => viewerQueryKey(generation, "curation", "progress"),
   redoPreview: (generation: number) => viewerQueryKey(generation, "curation", "redo-preview"),
   /** “整理艺人”全量队列的状态。 */

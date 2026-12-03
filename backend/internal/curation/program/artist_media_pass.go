@@ -216,6 +216,9 @@ func (e artistEvidence) sampleAuthenticity() map[string][]metadata.Authenticity 
 
 type artistProviders struct {
 	active      map[string]bool
+	imageOrder  []string
+	bioOrder    []string
+	defaultBio  bool
 	namedPlugin bool
 	digest      string
 }
@@ -225,6 +228,16 @@ func (w *Worker) artistProviders(ctx context.Context) (artistProviders, error) {
 	if err != nil {
 		return artistProviders{}, err
 	}
+	imageOrder, err := w.sources.Order(ctx, sources.ArtistImageLookup)
+	if err != nil {
+		return artistProviders{}, err
+	}
+	bioOrder, err := w.sources.Order(ctx, sources.ArtistBioLookup)
+	if err != nil {
+		return artistProviders{}, err
+	}
+	defaultImage := slices.Equal(imageOrder, w.sources.DefaultOrder(sources.ArtistImageLookup))
+	defaultBio := slices.Equal(bioOrder, w.sources.DefaultOrder(sources.ArtistBioLookup))
 	active := map[string]bool{}
 	var state []string
 	var namedPlugin bool
@@ -258,7 +271,12 @@ func (w *Worker) artistProviders(ctx context.Context) (artistProviders, error) {
 	// 换上尾号相同的新密钥也应重试；摘要只需要修改时间。
 	var changed sql.NullTime
 	err = w.db.QueryRowContext(ctx, `SELECT GREATEST((SELECT max(updated_at) FROM curation_source_keys WHERE source IN ('fanarttv','theaudiodb') OR source LIKE 'plugin:%'),(SELECT max(updated_at) FROM curation_source_settings WHERE source LIKE 'plugin:%' AND enabled))`).Scan(&changed)
-	return artistProviders{active: active, namedPlugin: namedPlugin, digest: digest([]any{state, changed})}, err
+	input := []any{state, changed}
+	if !defaultImage || !defaultBio {
+		input = append(input, imageOrder, bioOrder)
+	}
+	return artistProviders{active: active, imageOrder: imageOrder, bioOrder: bioOrder, defaultBio: defaultBio, namedPlugin: namedPlugin,
+		digest: digest(input)}, err
 }
 
 // 资料补齐、失去主署名或并入后，仍需收尾此前已创建的待定项。

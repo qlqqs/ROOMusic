@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -123,7 +124,7 @@ func (u *unit) writeArtist(ctx context.Context, provider, step string, apply fun
 }
 
 func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
-	for _, id := range append([]string{"fanarttv", "theaudiodb", "commons"}, w.sources.PluginIDs(sources.ArtistImageLookup)...) {
+	for _, id := range p.imageOrder {
 		f, ok := w.sources.ArtistImageFinder(id)
 		if !ok || !p.active[id] || catalog.ArtistMediaRank(id) <= e.ImageRank {
 			continue
@@ -155,36 +156,58 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 	return e.ImageRank, nil
 }
 
+type artistBioQuery struct{ source, lang string }
+
+func artistBioQueries(p artistProviders) []artistBioQuery {
+	queries := make([]artistBioQuery, 0, 2*len(p.bioOrder))
+	if p.defaultBio {
+		// 默认先后沿用内置组、插件组各自先中文后英文的查找方式。
+		split := slices.IndexFunc(p.bioOrder, func(id string) bool { return strings.HasPrefix(id, "plugin:") })
+		if split < 0 {
+			split = len(p.bioOrder)
+		}
+		for _, group := range [][]string{p.bioOrder[:split], p.bioOrder[split:]} {
+			for _, lang := range []string{"zh", "en"} {
+				for _, id := range group {
+					queries = append(queries, artistBioQuery{id, lang})
+				}
+			}
+		}
+		return queries
+	}
+	for _, id := range p.bioOrder {
+		queries = append(queries, artistBioQuery{id, "zh"}, artistBioQuery{id, "en"})
+	}
+	return queries
+}
+
 func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
-	for _, group := range [][]string{{"wikipedia", "theaudiodb"}, w.sources.PluginIDs(sources.ArtistBioLookup)} {
-		for _, lang := range []string{"zh", "en"} {
-			for _, id := range group {
-				f, ok := w.sources.ArtistBioFinder(id)
-				if !ok || !p.active[id] || catalog.ArtistMediaRank(id) <= e.BioRank {
+	for _, query := range artistBioQueries(p) {
+		id, lang := query.source, query.lang
+		f, ok := w.sources.ArtistBioFinder(id)
+		if !ok || !p.active[id] || catalog.ArtistMediaRank(id) <= e.BioRank {
+			continue
+		}
+		for _, link := range links {
+			if (id == "wikipedia" && (lang == "zh" && link.WikipediaZH == "" || lang == "en" && link.WikipediaEN == "")) || (id == "theaudiodb" && link.MBID == "") {
+				continue
+			}
+			bio, err := f.ArtistBio(ctx, link, lang)
+			if err == nil && bio.ID != "" && !e.suppressed("artist_bio", id, bio.ID) {
+				basis, name := mediaBasis(link)
+				var filled bool
+				filled, err = u.writeArtist(ctx, id, "bio/"+id+"/"+bio.ID, func(batch, key string) (curation.ExternalApplied, error) {
+					return w.writer.ApplyArtistBio(ctx, curation.ArtistBioRequest{ArtistID: e.ID, Link: basis, Name: name, Bio: bio, BatchID: batch, Key: key})
+				})
+				if filled {
+					return catalog.ArtistMediaRank(id), nil
+				}
+				if failureCode(err) == "invalid_input" {
 					continue
 				}
-				for _, link := range links {
-					if (id == "wikipedia" && (lang == "zh" && link.WikipediaZH == "" || lang == "en" && link.WikipediaEN == "")) || (id == "theaudiodb" && link.MBID == "") {
-						continue
-					}
-					bio, err := f.ArtistBio(ctx, link, lang)
-					if err == nil && bio.ID != "" && !e.suppressed("artist_bio", id, bio.ID) {
-						basis, name := mediaBasis(link)
-						var filled bool
-						filled, err = u.writeArtist(ctx, id, "bio/"+id+"/"+bio.ID, func(batch, key string) (curation.ExternalApplied, error) {
-							return w.writer.ApplyArtistBio(ctx, curation.ArtistBioRequest{ArtistID: e.ID, Link: basis, Name: name, Bio: bio, BatchID: batch, Key: key})
-						})
-						if filled {
-							return catalog.ArtistMediaRank(id), nil
-						}
-						if failureCode(err) == "invalid_input" {
-							continue
-						}
-					}
-					if err := failures.record(ctx, id, catalog.ArtistMediaRank(id), err); err != nil {
-						return 0, err
-					}
-				}
+			}
+			if err := failures.record(ctx, id, catalog.ArtistMediaRank(id), err); err != nil {
+				return 0, err
 			}
 		}
 	}

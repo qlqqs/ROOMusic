@@ -14,7 +14,7 @@ export function usePreviewPlugin() {
   return useMutation({ mutationFn: (file: File) => previewPlugin(file) });
 }
 
-/** 安装与删除之后，插件列表与外部源列表（插件就是一个外部源）都要重读。 */
+/** 安装与删除之后，插件列表、外部源列表（插件就是一个外部源）与来源先后都要重读。 */
 function useRefreshPlugins() {
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -22,6 +22,7 @@ function useRefreshPlugins() {
     if (!scope.isCurrent()) return;
     void queryClient.invalidateQueries({ queryKey: curationKeys.plugins(scope.generation) });
     void queryClient.invalidateQueries({ queryKey: curationKeys.sources(scope.generation) });
+    void queryClient.invalidateQueries({ queryKey: curationKeys.sourceOrder(scope.generation) });
   };
 }
 

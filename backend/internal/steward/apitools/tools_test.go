@@ -44,6 +44,7 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 		{"模型修正", "api_list_corrections", "外部匹配"},
 		{"自动整理设置", "api_get_curation_settings", "自动整理设置"},
 		{"数据源密钥", "api_set_source_key", "自动整理设置"},
+		{"查看各能力的外部来源先后", "api_list_source_orders", "自动整理设置"},
 		{"Last.fm", "api_get_lastfm_key", "听歌同步"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
@@ -83,6 +84,49 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 			t.Fatalf("关键词未找到 %s，结果 %s", tc.name, result.Output)
 		})
 	}
+}
+
+func TestStewardAPISourceOrderRoutes(t *testing.T) {
+	const path = "/api/v1/admin/curation/source-order"
+	const item = `{"capability":"lyrics","version":2,"sources":[{"id":"plugin:lyrics-demo","name":"示例歌词源","locked":false},{"id":"lrclib","name":"LRCLIB","locked":false}]}`
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"items":[`+item+`]}`)
+	})
+	mux.HandleFunc("PUT "+path+"/{capability}", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Version int
+			Sources []string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.PathValue("capability") != "lyrics" ||
+			body.Version != 1 || !reflect.DeepEqual(body.Sources, []string{"plugin:lyrics-demo", "lrclib"}) {
+			t.Errorf("设置来源先后的路径参数或正文有误：%s %+v，错误 %v", r.URL.Path, body, err)
+		}
+		fmt.Fprint(w, item)
+	})
+	registry := apiRegistry(t, mux)
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	requireOutput := func(got json.RawMessage, expected string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var actual, want any
+		if err := json.Unmarshal(got, &actual); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(expected), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("管家响应 %s，期望 %s", got, expected)
+		}
+	}
+	read, err := registry.Invoke(t.Context(), caller, "api_list_source_orders", json.RawMessage(`{}`))
+	requireOutput(read.Output, `{"items":[`+item+`]}`, err)
+	caller.SharedExecution = true
+	write, err := registry.Invoke(t.Context(), caller, "api_set_source_order", json.RawMessage(`{"capability":"lyrics","version":1,"sources":["plugin:lyrics-demo","lrclib"]}`))
+	requireOutput(write.Output, item, err)
 }
 
 func TestStewardAPIDeclaredRedaction(t *testing.T) {

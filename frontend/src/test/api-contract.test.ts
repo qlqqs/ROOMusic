@@ -129,6 +129,7 @@ import {
 import { decodeAlbumResults, decodeTrackResults, decodeSearchSuggestions } from "../features/search/api/decoders";
 import { decode as d, decodeErrorEnvelope } from "../shared/api";
 import { decodeInstalledPlugin, decodeInstalledPlugins, decodePluginPreview } from "../features/curation/api/plugins";
+import { fetchSourceOrders } from "../features/curation/api/source-order";
 import { decodeAirPlayFormat, decodeCastFormat, decodeLanDevice, decodeLanDeviceGrants, decodeLanDevices, decodeLanDeviceSettings, decodeSlimProtoFormat } from "../features/lan-devices/api/decoders";
 import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/decoders";
 import { decodeCreatedSubsonicApiKey, decodeSubsonicApiKeys, decodeSubsonicApiKeySecret, decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
@@ -150,6 +151,7 @@ import {
 import { queueStorageKey } from "../features/player/engine/persistence";
 import { importLegacyQueue } from "../features/player/zones/legacy-import";
 import { memoryStorage } from "./memory-storage";
+import { jsonResponse, stubFetch } from "./http";
 
 // 契约测试：所有样本静态登记并双向核对。JSON 响应交给生产 decoder，保留 wire 形状的结果必须与样本相同；
 // 转换为模型的响应与事件明确标记，字段映射由各 feature 的 decoder 测试负责。
@@ -159,6 +161,14 @@ type Contract = {
   decode: (input: unknown) => unknown;
   preservesWireShape?: boolean;
   expectedDecoded?: (body: unknown) => unknown;
+};
+
+const sourceOrderContract: Contract = {
+  status: 200,
+  async decode(body) {
+    stubFetch(() => jsonResponse(200, body));
+    return (await fetchSourceOrders()).data;
+  },
 };
 
 function omitWireField(input: unknown, section: string, field: string) {
@@ -664,6 +674,8 @@ const successContracts: Record<string, Contract> = {
   "curation/settings-enabled": { status: 200, decode: decodeCurationSettings },
   "curation/settings-paused": { status: 200, decode: decodeCurationSettings },
   "curation/sources": { status: 200, decode: decodeCurationSources },
+  "curation/source-order/default": sourceOrderContract,
+  "curation/source-order/adjusted": sourceOrderContract,
   "curation/source-updated": { status: 200, decode: decodeCurationSource },
   "curation/source-key-set": { status: 200, decode: decodeCurationSource },
   "curation/source-key-cleared": { status: 200, decode: decodeCurationSource },
@@ -931,6 +943,7 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "steward/queue-not-found": { status: 404, code: "not_found" },
   "steward/references/invalid": { status: 400, code: "invalid_request" },
   "curation/relaxed-matches/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
+  "curation/source-order/conflict": { status: 409, code: "order_conflict" },
   "curation/corrections-error-idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "curation/corrections-error-invalid-input": { status: 400, code: "invalid_input" },
   "curation/corrections-error-not-found": { status: 404, code: "not_found" },
@@ -1414,12 +1427,12 @@ describe("API 样本契约", () => {
     expect(contractNames.filter((name) => !sampleNames.includes(name)), "没有样本的契约").toEqual([]);
   });
 
-  it.each(sampleNames.filter((name) => name in successContracts))("成功样本 %s 被 decoder 完整解码", (name) => {
+  it.each(sampleNames.filter((name) => name in successContracts))("成功样本 %s 被 decoder 完整解码", async (name) => {
     const contract = successContracts[name];
     if (contract === undefined) throw new Error(`缺少契约：${name}`);
     const sample = loadApiSample(name);
     expect(sample.status).toBe(contract.status);
-    const decoded = contract.decode(sample.body);
+    const decoded = await contract.decode(sample.body);
     if (contract.preservesWireShape !== false) expect(decoded).toEqual(contract.expectedDecoded === undefined ? sample.body : contract.expectedDecoded(sample.body));
   });
 

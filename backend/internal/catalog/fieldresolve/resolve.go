@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 )
 
 type ObjectType string
@@ -33,6 +32,7 @@ type Object struct {
 	// ScanBasis 按统一字段名提供当前依据；JSON null 表示扫描时确实没有该字段。
 	ScanBasis      map[string]json.RawMessage
 	CompletedScope bool
+	ExternalOrder  []string
 	// ProtectedRoleName 由调用方依据本批主署名和已知艺人对应判断整体姓名。
 	ProtectedRoleName func(string) bool
 }
@@ -316,7 +316,7 @@ func (rule LayerRule) selectRows(f Field, obj Object, layer string, rank int, ca
 	for _, selected := range slots {
 		rows = append(rows, selected.row)
 	}
-	slices.SortFunc(rows, func(a, b LayerRow) int { return strings.Compare(a.Source, b.Source) })
+	sortLayerSources(rows, layer, obj.ExternalOrder)
 	return rows
 }
 

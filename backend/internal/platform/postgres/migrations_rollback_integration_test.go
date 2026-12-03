@@ -19,6 +19,11 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	150: `UPDATE curation_source_order_versions SET version=2 WHERE capability='lyrics';
+ INSERT INTO curation_source_order(capability,source,position)
+ VALUES('lyrics','plugin:lyrics-rollback-fixture',0),('lyrics','lrclib',1);
+ INSERT INTO catalog_external_order_refresh(release_id)
+ VALUES('e1130000-0000-4000-8000-000000000002');`,
 	149: `UPDATE source_plugins SET disabled_reason='invalid_manifest', manifest='{}', capabilities='["lyrics"]'
  WHERE id='manifest-rollback-fixture';`,
 	140: correctionOperationVerificationFixture,
@@ -418,7 +423,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  '{"id":"manifest-rollback-fixture","name":"manifest-rollback-fixture","author":"未知","version":"未知","abi":1,"upstreams":[],"keys":[]}',
  '[]',repeat('a',64),repeat('b',64),repeat('c',64),'hash_changed');`)
 			}
-			if m.Version == 140 {
+			if m.Version == 140 || m.Version == 150 {
 				rollbackExec(t, db, correctionRollbackSeed)
 			}
 			if m.Version == 137 || m.Version == 139 {

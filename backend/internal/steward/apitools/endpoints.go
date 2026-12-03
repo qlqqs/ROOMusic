@@ -86,6 +86,8 @@ var Endpoints = []Endpoint{
 	endpoint("GET admin/curation/settings", "get_curation_settings", "查看自动整理设置", "自动整理设置", read),
 	endpoint("PUT admin/curation/settings", "update_curation_settings", "修改自动整理设置、模型和额度", "自动整理设置", write, optional("enabled", boolean), optional("paused", boolean), optional("model", text), optional("model_concurrency", integer), optional("daily_token_limit", `{}`), optional("max_request_tokens", integer)).action("调整自动整理", "settings"),
 	endpoint("GET admin/curation/sources", "list_sources", "查看外部来源和密钥配置状态", "自动整理设置", read).redact("items.*.keys.*.last_four"),
+	endpoint("GET admin/curation/source-order", "list_source_orders", "查看各能力的外部来源先后及版本", "自动整理设置", read),
+	endpoint("PUT admin/curation/source-order/{capability}", "set_source_order", "按当前版本保存该能力的完整来源列表", "自动整理设置", write, required("version", integer), required("sources", stringsSchema)).action("调整来源先后", "settings"),
 	endpoint("PUT admin/curation/sources/{id}", "set_source_enabled", "更改外部来源开关", "自动整理设置", write, required("enabled", boolean)).redact("keys.*.last_four").action("切换来源开关", "toggle").on("source", "id"),
 	endpoint("PUT admin/curation/sources/{id}/keys/{name}", "set_source_key", "设置外部来源密钥", "自动整理设置", sensitive).user(sourceKey).redact("keys.*.last_four").action("设置来源密钥", "key").on("source", "id"),
 	endpoint("DELETE admin/curation/sources/{id}/keys/{name}", "clear_source_key", "清除外部来源密钥", "自动整理设置", sensitive).redact("keys.*.last_four").action("清除来源密钥", "key_clear").on("source", "id"),

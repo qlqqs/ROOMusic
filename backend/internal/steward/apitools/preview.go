@@ -179,6 +179,14 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 		return "备份", strings.Join(stringList(raw), "、")
 	case "source":
 		return "来源", n.source(id)
+	case "sources":
+		ids := stringList(raw)
+		for i, id := range ids {
+			if name := n.source(id); name != "" {
+				ids[i] = name
+			}
+		}
+		return "来源先后", strings.Join(ids, "、")
 	case "name":
 		switch e.Tool {
 		case "api_set_source_key", "api_clear_source_key":
