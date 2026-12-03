@@ -202,6 +202,94 @@ func TestPostgreSQLPluginFileIDConflictWithMusicBrainzMatch(t *testing.T) {
 	samples.finish()
 }
 
+func TestPostgreSQLPluginFileIDKeepsExistingLink(t *testing.T) {
+	f, mock := newFileIDFixture(t)
+	app := f.integrationTestApplication
+	installDefaultFileIDPlugin(t, f)
+	f.enable(t, fileIDSource, true)
+	const originalID, candidateID = "us:910001", "tw:910001"
+	id := seedFileIDRelease(t, f, "Cloud Ruler Notes", "Fogline Postman", "", fileIDStoreTracks, false)
+	other := seedFileIDRelease(t, f, fileIDStoreAlbum, fileIDStoreArtist, "910001", fileIDStoreTracks, false)
+	f.run(t)
+	original := f.result(t, id, fileIDSource, "matched")
+	if original.ReleaseSummary == nil || original.ReleaseSummary.ExternalID == nil || *original.ReleaseSummary.ExternalID != originalID || original.SnapshotID == "" {
+		t.Fatalf("名字路线应建立原发行对应，实际 %+v，摘要 %+v", original, original.ReleaseSummary)
+	}
+	requireFileIDMatch(t, f, other, candidateID)
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='plugin_release'
+AND target_id=$1 AND result->'plugins'->$2->>'route'='album'`, id, fileIDSource)
+	f.count(t, 2, `SELECT count(*) FROM external_links l JOIN tracks t ON t.id=l.object_id JOIN media m ON m.id=t.medium_id
+WHERE m.release_id=$1 AND l.source=$2 AND l.object_type='track' AND l.external_id IN ('920009','920010')`, id, fileIDSource)
+	f.count(t, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field='year' AND value='2023'`, id, fileIDSource)
+	readTracksAndFields := func() string {
+		t.Helper()
+		return programString(t, app, `WITH members AS (SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1)
+SELECT jsonb_build_object(
+  'track_links',(SELECT jsonb_agg(to_jsonb(l) ORDER BY l.object_id) FROM external_links l
+    JOIN members t ON t.id=l.object_id WHERE l.object_type='track' AND l.source=$2),
+  'release_fields',(SELECT jsonb_agg(to_jsonb(v) ORDER BY v.field) FROM release_external_values v
+    WHERE v.release_id=$1 AND v.source=$2),
+  'track_fields',(SELECT jsonb_agg(to_jsonb(v) ORDER BY v.track_id,v.field) FROM track_external_values v
+    JOIN members t ON t.id=v.track_id WHERE v.source=$2))::text`, id, fileIDSource)
+	}
+	before := readTracksAndFields()
+	oldInput := programString(t, app, `SELECT input_digest FROM curation_work_states WHERE subject='plugin_release' AND target_id=$1`, id)
+
+	// 暂时移出发行对应，让现有的曲目对应产生真实的 existing_link 冲突和编号快照。
+	link := programString(t, app, `WITH removed AS (DELETE FROM external_links WHERE object_id=$1 AND source=$2
+AND object_type='release' AND external_id=$3 RETURNING *) SELECT to_jsonb(removed)::text FROM removed`, id, fileIDSource, originalID)
+	mustExec(t, app, "DELETE FROM curation_release_match_results WHERE release_id=$1 AND source=$2", id, fileIDSource)
+	track, _ := externalTrack(t, app, id)
+	mustExec(t, app, "INSERT INTO track_file_ids(track_id,key,value,ordinal) VALUES($1,'plID','910001',1)", track)
+	f.run(t)
+	conflict := f.result(t, id, fileIDSource, "conflict")
+	if conflict.Route != "file_id" || !slices.Contains(conflict.Conflicts, "existing_link") {
+		t.Fatalf("已有曲目对应应使编号路线判 existing_link，实际 %+v", conflict)
+	}
+	f.count(t, 1, `SELECT count(*) FROM external_snapshots WHERE source=$1 AND entity_type='release'
+AND entity_id=$2 AND request='album_tracks' AND jsonb_array_length(body->'Media'->0->'Tracks')=2`, fileIDSource, candidateID)
+	f.count(t, 1, `SELECT count(*) FROM external_snapshots WHERE source=$1 AND entity_type='identification' AND entity_id=$2
+AND request='plugin_search' AND body->'album_ids'=jsonb_build_array($3::text) AND body->'conflicts' ? 'existing_link'`, fileIDSource, id, candidateID)
+
+	// 恢复原对应并标记旧规则与失效的输入摘要，模拟规则 3 遗留的同源发行冲突。
+	mustExec(t, app, "INSERT INTO external_links SELECT * FROM jsonb_populate_record(NULL::external_links,$1::jsonb)", link)
+	mustExec(t, app, `UPDATE external_snapshots SET body=jsonb_set(body,'{rule_version}','3') WHERE source=$1
+AND entity_type='identification' AND entity_id=$2 AND request='plugin_search'`, fileIDSource, id)
+	mustExec(t, app, `UPDATE curation_work_states SET rule_version=3,input_digest=$2
+WHERE target_id=$1 AND subject='plugin_release'`, id, oldInput)
+	const conflictsPath = curationBase + "/conflicts"
+	var page unmatchedTestPage
+	getJSON(t, app, &f.admin, conflictsPath, &page)
+	if len(page.Items) != 1 || page.Items[0].ReleaseID != id || page.Items[0].Source != fileIDSource {
+		t.Fatalf("重判前冲突列表应包含该发行，实际 %+v", page)
+	}
+	// 清空隔离实例的 HTTP 缓存，确保未出站来自数据库快照回放。
+	requireCurationOK(t, os.RemoveAll(filepath.Join(app.dataDirectory, "sources", "cache")))
+	requests := mock.calls()
+
+	f.run(t)
+	retained := f.result(t, id, fileIDSource, "matched")
+	if retained.Reason != "already_matched" || len(retained.Conflicts) != 0 || retained.SnapshotID != original.SnapshotID ||
+		retained.ReleaseSummary == nil || retained.ReleaseSummary.ExternalID == nil || *retained.ReleaseSummary.ExternalID != originalID {
+		t.Fatalf("重判应保留原对应和快照，实际 %+v，摘要 %+v", retained, retained.ReleaseSummary)
+	}
+	if got := programString(t, app, `SELECT to_jsonb(l)::text FROM external_links l WHERE object_id=$1 AND source=$2 AND object_type='release'`, id, fileIDSource); got != link {
+		t.Errorf("重判改动了原发行对应，之前 %s，之后 %s", link, got)
+	}
+	f.count(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND source=$1 AND external_id=$2 AND object_id=$3`, fileIDSource, candidateID, other)
+	f.count(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND source=$1 AND external_id=$2`, fileIDSource, candidateID)
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release'
+AND rule_version=4 AND status='matched' AND NOT needs_work`, id)
+	if after := readTracksAndFields(); after != before {
+		t.Errorf("重判改动了曲目对应或字段，之前 %s，之后 %s", before, after)
+	}
+	getJSON(t, app, &f.admin, conflictsPath, &page)
+	if page.Pagination.Total != 0 || len(page.Items) != 0 {
+		t.Errorf("重判后该发行仍在冲突列表：%+v", page)
+	}
+	requireFileIDRequests(t, mock, requests...)
+}
+
 func TestPostgreSQLPluginFileIDSamples(t *testing.T) {
 	f, _ := newFileIDFixture(t)
 	manifest, wasm := examplePluginFiles(t, "itunes")
@@ -320,7 +408,9 @@ func seedFileIDRelease(t *testing.T, f *identificationFixture, title, artist, va
 	}
 	mustExec(t, app, "UPDATE releases SET album_artist=$2 WHERE id=$1", id, artist)
 	track, _ := externalTrack(t, app, id)
-	mustExec(t, app, "INSERT INTO track_file_ids(track_id,key,value,ordinal) VALUES($1,'plID',$2,1)", track, value)
+	if value != "" {
+		mustExec(t, app, "INSERT INTO track_file_ids(track_id,key,value,ordinal) VALUES($1,'plID',$2,1)", track, value)
+	}
 	if mbTag {
 		programTag(t, app, track, "mb_release", "30000000-0000-4000-8000-000000000001")
 	}

@@ -37,6 +37,10 @@ var itunesMockAlbums = []itunesMockAlbum{
 		id: 910003, discs: 1, store: "us", title: "North of the Tide", artist: "Paper Islet", date: "2024-05-14T07:00:00Z", genre: "Alternative",
 		tracks: []itunesMockTrack{{920007, 1, 1, 180000, "潮汐信箱"}, {920008, 1, 2, 192000, "细雨码头"}},
 	},
+	{
+		id: 910001, discs: 1, store: "us", title: "Cloud Ruler Notes", artist: "Fogline Postman", date: "2023-06-03T07:00:00Z", genre: "Folk",
+		tracks: []itunesMockTrack{{920009, 1, 1, 183427, "折叠雨声"}, {920010, 1, 2, 214005, "云尺以南"}},
+	},
 }
 
 func (a itunesMockAlbum) metadata() object {
