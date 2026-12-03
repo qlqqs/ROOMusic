@@ -4,50 +4,261 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
+type fillConflict struct {
+	row  int
+	slot curation.FillSlot
+	id   string
+}
+
+type fillFollowup struct {
+	repairs   [][]fillRepairGroup
+	conflicts []fillConflict
+	schema    fillSchema
+	feedback  string
+}
+
+func planFillFollowup(rows []fillRow) fillFollowup {
+	plans, feedback := fillRepairs(rows)
+	var instructions strings.Builder
+	instructions.WriteString(feedback)
+	var items []fillSchema
+	decisions := fillSchema{}
+	var conflicts []fillConflict
+	for i := range rows {
+		row := &rows[i]
+		if row.Error != "" {
+			continue
+		}
+		if len(plans[i])+len(row.issues) > 0 {
+			items = append(items, fillItemSchema(row.modelInput))
+		}
+		shortIDs := map[string]string{}
+		for short, id := range row.Input.IDs {
+			shortIDs[id] = short
+		}
+		bySlot := map[curation.FillSlot][]curation.FillCheck{}
+		for _, c := range row.Checks {
+			key := row.Input.Slot(c.FillField)
+			bySlot[key] = append(bySlot[key], c)
+		}
+		row.walkCells(func(cell fillCell) {
+			key := cell.slot
+			if reason := row.issues[key]; reason != "" {
+				fmt.Fprintf(&instructions, "\n%s %s %s：%s。原字段 %s", row.Input.ShortID, cell.label(), reason, fillRejectionText[reason], row.issueFields[key])
+			}
+			old := row.Input.Previous[key]
+			if len(old) == 0 {
+				return
+			}
+			if row.slots[key] == "new" {
+				if slices.EqualFunc(old, bySlot[key], sameFillValue) {
+					row.reconcile.Same++
+				} else {
+					row.reconcile.Changed++
+				}
+				return
+			}
+			id := "c" + strconv.Itoa(len(conflicts)+1)
+			decisions[id] = fillEnum("keep", "scan")
+			conflicts = append(conflicts, fillConflict{i, key, id})
+			prior, _ := json.Marshal(previousFillFeedback(shortIDs, old))
+			fmt.Fprintf(&instructions, "\n%s %s %s 本轮 none，上一轮 %s。保留上一轮答 keep，撤回到扫描值答 scan。", id, row.Input.ShortID, cell.label(), prior)
+		})
+	}
+	properties := fillSchema{}
+	if len(items) > 0 {
+		properties["items"] = fillArraySchema(items)
+		instructions.WriteString("\nitems 里重交待修复项的答题卡与对应字段，其余格沿用首轮。")
+	}
+	if len(decisions) > 0 {
+		properties["decisions"] = fillObjectSchema(decisions)
+		instructions.WriteString("\ndecisions 按冲突编号逐格回答 keep 或 scan。")
+	}
+	return fillFollowup{plans, conflicts, properties, instructions.String()}
+}
+
+func decodeFillFollowup(answer string, schema fillSchema) ([]json.RawMessage, map[string]json.RawMessage) {
+	body := strings.TrimSpace(answer)
+	if fence, text, ok := strings.Cut(body, "\n"); ok && (fence == "```" || strings.EqualFold(fence, "```json")) {
+		if raw, closed := strings.CutSuffix(text, "\n```"); closed {
+			body = strings.TrimSpace(raw)
+		}
+	}
+	raw := json.RawMessage(body)
+	if !json.Valid(raw) {
+		return nil, nil
+	}
+	obj, ok := fillObject(raw, slices.Collect(maps.Keys(schema))...)
+	if !ok {
+		return nil, nil
+	}
+	var items []json.RawMessage
+	var choices map[string]json.RawMessage
+	_ = json.Unmarshal(obj["items"], &items)
+	if httpserver.UniqueJSONObject(obj["decisions"]) == nil {
+		_ = json.Unmarshal(obj["decisions"], &choices)
+	}
+	return items, choices
+}
+
 func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name string, req stewardapi.FillTrialRequest, first stewardapi.FillTrialReply, rows []fillRow, reply *model.CorrectionReply) error {
+	plan := planFillFollowup(rows)
+	if len(plan.schema) == 0 {
+		return nil
+	}
+	tool := *req.Tool
+	tool.InputSchema, _ = json.Marshal(fillObjectSchema(plan.schema))
+	req.Tool = &tool
+	req.System += "\n首轮已结束。仅提交最后一条消息要求的部分。"
+	req.TextFormat = "\n按最后一条消息指定的键返回 JSON；items 中保留 item_id 与 digest。"
 	if req.RemainingDay >= 0 {
 		req.RemainingDay = max(0, req.RemainingDay-reply.Input-reply.Output)
 	}
-	if req.RemainingDay == 0 {
-		return nil
+	var choices map[string]json.RawMessage
+	if req.RemainingDay != 0 {
+		req.Messages = append(req.Messages, fillRepairMessages(first, plan.feedback)...)
+		second, err := l.api.FillTrialMessages(ctx, actor, name, req)
+		addFillUsage(reply, second.Usage)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var revised []json.RawMessage
+		if err == nil {
+			revised, choices = decodeFillFollowup(second.Answer, plan.schema)
+		}
+		if second.Sent {
+			repaired := make([]fillRow, len(rows))
+			for i, row := range rows {
+				repaired[i] = fillRow{Input: row.Input, modelInput: row.modelInput}
+			}
+			bindFillRows(repaired, revised, second.Call != nil)
+			for i := range rows {
+				if len(plan.repairs[i])+len(rows[i].issues) == 0 {
+					continue
+				}
+				applyFillRepairs(&rows[i], repaired[i], plan.repairs[i])
+			}
+		}
 	}
-	plans, feedback := fillRepairs(rows)
-	if feedback == "" {
-		return nil
-	}
-	req.Messages = append(req.Messages, fillRepairMessages(first, feedback)...)
-	second, err := l.api.FillTrialMessages(ctx, actor, name, req)
-	addFillUsage(reply, second.Usage)
-	if ctx.Err() != nil || !second.Sent {
-		return ctx.Err()
-	}
-	revised := make([]fillRow, len(rows))
-	for i := range rows {
-		revised[i] = fillRow{Input: rows[i].Input, modelInput: rows[i].modelInput}
-	}
-	validReply := err == nil && bindCorrectionReply(revised, second, req.Tool.InputSchema) == ""
-	for i, plan := range plans {
-		if len(plan) == 0 {
+	plan.resolve(rows, choices)
+	return nil
+}
+
+func (plan fillFollowup) resolve(rows []fillRow, choices map[string]json.RawMessage) {
+	for _, c := range plan.conflicts {
+		row := &rows[c.row]
+		if row.slots[c.slot] == "new" {
 			continue
 		}
-		if validReply && revised[i].Error == "" {
-			rows[i].Checks = mergeFillRepairs(rows[i], revised[i], plan)
+		var choice string
+		_ = json.Unmarshal(choices[c.id], &choice)
+		switch choice {
+		case "scan":
+			row.reconcile.Reverted++
+		case "keep":
+			row.reconcile.Kept++
+		default:
+			choice = "keep"
+			row.reconcile.Defaulted++
 		}
-		for j := range rows[i].Checks {
-			rows[i].Checks[j].Repaired = true
-		}
-		rows[i].Checks = curation.CheckFillAnswers(rows[i].Input.FillItem, rows[i].Checks)
+		row.slots[c.slot] = choice
 	}
-	return nil
+	for i := range rows {
+		row := &rows[i]
+		for slot := range row.Input.Previous {
+			if row.slots[slot] == "none" {
+				row.slots[slot] = "keep"
+				row.reconcile.Defaulted++
+			}
+		}
+		row.appendStatusErrors()
+	}
+}
+
+func sameFillValue(a, b curation.FillCheck) bool {
+	return a.Field == b.Field && a.Value == b.Value && (!curation.IsRoleCreditField(a.Field) || slices.Equal(a.Parts, b.Parts) && slices.Equal(a.Joins, b.Joins))
+}
+
+func previousFillFeedback(shortIDs map[string]string, checks []curation.FillCheck) []fillPriorValue {
+	out := make([]fillPriorValue, len(checks))
+	for i, c := range checks {
+		f := c.FillField
+		f.Target, f.Source.File, f.Source.Directory = shortIDs[f.Target], shortIDs[f.Source.File], shortIDs[f.Source.Directory]
+		out[i] = fillPriorValue{f, c.Parts, c.Joins}
+	}
+	return out
+}
+
+type fillPriorValue struct {
+	curation.FillField
+	Parts []string `json:"parts,omitempty"`
+	Joins []string `json:"joins,omitempty"`
+}
+
+func applyFillRepairs(row *fillRow, revised fillRow, plan []fillRepairGroup) {
+	row.repairSent = true
+	if revised.Error == "" {
+		// 答题卡修复按整格替换。其余核对错误继续按原建议分组匹配。
+		ordinary := revised
+		ordinary.Checks, ordinary.rawFields = nil, nil
+		var restored []curation.FillCheck
+		for i, c := range revised.Checks {
+			if row.issues[row.Input.Slot(c.FillField)] != "" {
+				restored = append(restored, c)
+			} else {
+				ordinary.Checks = append(ordinary.Checks, c)
+				ordinary.rawFields = append(ordinary.rawFields, revised.rawFields[i])
+			}
+		}
+		checks := append(mergeFillRepairs(*row, ordinary, plan), restored...)
+		for key := range row.issues {
+			if reason := revised.issues[key]; reason != "" {
+				if reason != "missing_status" || len(revised.issueFields[key]) > 0 {
+					row.issues[key] = reason
+				}
+				continue
+			}
+			delete(row.issues, key)
+			row.slots[key] = revised.slots[key]
+		}
+		omit := map[curation.FillSlot]bool{}
+		for _, g := range plan {
+			key := row.Input.Slot(row.Checks[g.indices[0]].FillField)
+			if reason := revised.issues[key]; reason != "" && (reason != "missing_status" || len(revised.issueFields[key]) > 0) {
+				row.issues[key], row.slots[key] = reason, "none"
+				omit[key] = true
+			} else if revised.slots[key] == "none" && revised.issues[key] == "" {
+				row.slots[key] = "none"
+				omit[key] = true
+			}
+		}
+		row.Checks = slices.DeleteFunc(checks, func(c curation.FillCheck) bool {
+			key := row.Input.Slot(c.FillField)
+			return omit[key] && (!c.Accepted || row.issues[key] != "")
+		})
+		for _, c := range row.Checks {
+			key := row.Input.Slot(c.FillField)
+			if _, ok := row.slots[key]; ok {
+				row.slots[key] = "new"
+			}
+		}
+	}
+	for j := range row.Checks {
+		row.Checks[j].Repaired = true
+	}
+	row.Checks = curation.CheckFillAnswers(row.Input.FillItem, row.Checks)
 }
 
 func fillTextMessage(role provider.Role, text string) provider.Message {
@@ -61,12 +272,15 @@ func fillRepairMessages(first stewardapi.FillTrialReply, feedback string) []prov
 	return []provider.Message{
 		{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockToolCall, ToolCall: first.Call}}},
 		{Role: provider.RoleTool, Content: []provider.ContentBlock{{Type: provider.BlockToolResult,
-			ToolResult: &provider.ToolResult{CallID: first.Call.ID, Content: "部分字段未通过核对。"}}}},
+			ToolResult: &provider.ToolResult{CallID: first.Call.ID, Content: "首轮答复已核对。"}}}},
 		fillTextMessage(provider.RoleUser, feedback),
 	}
 }
 
 var fillRejectionText = map[string]string{
+	"missing_status":               "缺少合法的 new 或 none 状态",
+	"missing_value":                "状态为 new，须给出对应字段行",
+	"status_conflict":              "状态为 none，却给出了字段行",
 	"invalid_source":               "出处的键、编号或类型不符合本项的出处形式",
 	"unknown_source_file":          "引用的文件编号在本项中不存在",
 	"unknown_source_directory":     "引用的目录编号在本项中不存在",

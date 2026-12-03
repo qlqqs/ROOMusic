@@ -27,6 +27,7 @@ type correctionSource struct {
 }
 type correctionValue struct {
 	release, track, field, display, scan, value string
+	unverified                                  bool
 	reviewBasis                                 []FillCheck
 	sources                                     []correctionSource
 	split                                       *LocalSplit
@@ -106,7 +107,11 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 			}
 			for _, i := range indices {
 				if checks[i].Unverified {
-					v.reviewBasis = append(v.reviewBasis, checks[i])
+					basis := checks[i]
+					if basis.reviewBasis != nil {
+						basis = *basis.reviewBasis
+					}
+					v.reviewBasis = append(v.reviewBasis, basis)
 				}
 				source := checks[i].Source
 				f := files[source.File]
@@ -144,7 +149,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 }
 
 // 同一范围的值和出处共用一个操作编号。
-func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, model string, original FillItem, answers []FillCheck) error {
+func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, model string, original FillItem, answers []FillCheck, slots ...map[FillSlot]string) error {
 	ids := fillMembers(original)
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -182,6 +187,12 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return tx.Commit()
 	}
 	item := rebuilt[pos]
+	if len(slots) != 0 && previousOwner != "" {
+		answers, err = carryCorrectionAnswers(ctx, tx, item, answers, slots[0])
+		if err != nil {
+			return err
+		}
+	}
 	checks := CheckFillAnswers(item, answers)
 	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
 		actor: actor, batch: batch, model: model, operationKey: DerivedKey(run, item.ID),
@@ -191,6 +202,29 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return err
 	}
 	return tx.Commit()
+}
+
+func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answers []FillCheck, slots map[FillSlot]string) ([]FillCheck, error) {
+	var kept []FillSlot
+	WalkFillSlots(item.Releases, func(key FillSlot, _ int) {
+		if slots[key] == "keep" {
+			kept = append(kept, key)
+		}
+	})
+	if len(kept) == 0 {
+		return answers, nil
+	}
+	previous, err := previousCorrection(ctx, tx, item)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range kept {
+		for _, c := range previous[key] {
+			c.Carried = true
+			answers = append(answers, c)
+		}
+	}
+	return answers, nil
 }
 
 type correctionCompletion struct {
@@ -321,7 +355,8 @@ func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, curr
 	var unchanged bool
 	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
  ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified'] FROM curation_correction_values v
-       WHERE v.operation_id=owner.id AND v.field<>'group' ORDER BY v.id),
+       WHERE v.operation_id=owner.id AND v.field<>'group'
+       ORDER BY v.release_id,v.track_id,v.field,CASE WHEN v.field<>'genre' THEN v.sources END,v.id),
  ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
        WHERE p.operation_id=owner.id ORDER BY p.target_id,p.role,p.source_ref)
  ))=1 FROM unnest(ARRAY[$1::uuid,$2::uuid]) owner(id)`, previous, current).Scan(&unchanged)
@@ -456,7 +491,8 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 }
 
 // 最近最多二十个已完成范围，在同一模型或手动重试后的窗口内按字段数计。
-const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group') `
+const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group'
+ AND NOT coalesce((f->>'carried')::boolean,false) AND coalesce(f->>'reason','') NOT IN ('missing_status','missing_value','status_conflict')) `
 
 func updateCorrectionGate(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `SELECT id FROM curation_model_state WHERE id FOR UPDATE`); err != nil {

@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "模型修正提示词、答题核对、整轮替换、复核版本与角色拆分合同，本任务主要修改对象"}
+{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "全部重新修正的领取、同值比较与写回规则，沿用与撤回须与之兼容"}
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "local_credit_parts 拆分如何进入艺人事实与有效署名"}
+{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "模型修正层的四层结构与模型只依据本地文字修正的约束"}

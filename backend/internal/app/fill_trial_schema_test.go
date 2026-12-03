@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -12,12 +13,12 @@ import (
 func TestFillTrialAnswerSchema(t *testing.T) {
 	items := []fillModelInput{
 		{ID: "i1", Digest: "摘要一", Directories: []fillDirectory{{ID: "d1"}},
-			Releases: []curation.FillRelease{{ID: "r1", Files: []curation.FillFile{{ID: "f1"}}}}},
+			Releases: []curation.FillRelease{{ID: "r1", Files: []curation.FillFile{{ID: "f1", RoleCredits: []metadata.ArtistTagEvidence{{Role: "composer", TagKey: "COMPOSER"}}}}}}},
 		{ID: "i2", Digest: "摘要二", Releases: []curation.FillRelease{{ID: "r1", Files: []curation.FillFile{{ID: "f1"}, {ID: "f2"}}}}},
 	}
 	schema := fillAnswerSchema(items)
-	const answer = `{"items":[
-		{"item_id":"i1","digest":"摘要一","fields":[
+	answer := `{"items":[
+		{"item_id":"i1","digest":"摘要一","status":` + string(fillTestStatus(items[0], "r1.album", "r1.album_artist", "f1.title", "r1.edition", "f1.role_credits.0")) + `,"fields":[
 			{"target":"r1","field":"album","value":"夜潮","source":{"file_id":"f1","tag":"ALBUM","quote":"夜潮"}},
 			{"target":"r1","field":"album_artist","value":"星","source":{"file_id":"f1","tag":"ALBUMARTIST","encoding":"GBK","quote":"星"}},
 			{"target":"f1","field":"title","value":"一","source":{"file_id":"f1","segment":1,"quote":"一.flac"}},
@@ -25,7 +26,7 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 			{"target":"r1","field":"album","value":"海图","source":{"directory_id":"d1","segment":1,"quote":"海图"}},
 			{"target":"f1","field":"composer","parts":["青","空"],"joins":[" & "],"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"青 & 空"}}
 		],"hints":[{"release_id":"r1","origin":"local","title":"夜潮","artist":""}]},
-		{"item_id":"i2","digest":"摘要二","fields":[{"target":"f2","field":"title","value":"二","source":{"file_id":"f2","tag":"TITLE","quote":"二"}}],"hints":[]}
+		{"item_id":"i2","digest":"摘要二","status":` + string(fillTestStatus(items[1], "f2.title")) + `,"fields":[{"target":"f2","field":"title","value":"二","source":{"file_id":"f2","tag":"TITLE","quote":"二"}}],"hints":[]}
 	]}`
 	if err := tool.ValidateInput(schema, json.RawMessage(answer)); err != nil {
 		t.Fatalf("合法答案未通过 Schema：%v", err)
@@ -57,11 +58,11 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 
 func TestFillTrialInvalidRolePartsRemainDecodeError(t *testing.T) {
 	item := curation.FillItem{ID: "范围", Digest: "摘要", Releases: []curation.FillRelease{{
-		ID: "发行", Files: []curation.FillFile{{ID: "轨道"}},
+		ID: "发行", Files: []curation.FillFile{{ID: "轨道", RoleCredits: []metadata.ArtistTagEvidence{{Role: "composer", TagKey: "COMPOSER"}}}},
 	}}}
 	rows := []fillRow{newFillRow(item, 1)}
 	bindFillAnswers(rows, []json.RawMessage{json.RawMessage(`{
-		"item_id":"i1","digest":"摘要","hints":[],
+		"item_id":"i1","digest":"摘要","hints":[],"status":` + string(fillTestStatus(rows[0].modelInput, "f1.role_credits.0")) + `,
 		"fields":[{"target":"f1","field":"composer","parts":"青 & 空","joins":[" & "],
 			"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"青 & 空"}}]
 	}`)})

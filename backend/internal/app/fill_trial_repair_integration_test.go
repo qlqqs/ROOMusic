@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -10,6 +11,97 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 )
+
+// 每个回调只回答一次上游调用；多出的追问在此直接报错。
+func runSlotModel(t *testing.T, f *schedulerFixture, item curation.FillItem, replies ...func(schedulerRequest)) model.CorrectionRow {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	type outcome struct {
+		reply model.CorrectionReply
+		err   error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		l := backgroundLauncher{api: f.application.app.trial.api}
+		reply, err := l.CorrectionText(ctx, f.admin.id, "", 30000, -1, []curation.FillItem{item})
+		done <- outcome{reply, err}
+	}()
+	for i, respond := range replies {
+		select {
+		case q := <-f.requests:
+			respond(q)
+		case got := <-done:
+			t.Fatalf("模型调用提前结束，只发出 %d 次：%+v，%v", i, got.reply, got.err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	select {
+	case got := <-done:
+		requireCurationOK(t, got.err)
+		if got.reply.Code != "" || got.reply.Failure != nil || len(got.reply.Rows) != 1 || got.reply.Rows[0].Error != "" {
+			t.Fatalf("修正结果 %+v", got.reply)
+		}
+		return got.reply.Rows[0]
+	case extra := <-f.requests:
+		t.Fatalf("出现多余的模型请求：%s", extra.wire)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return model.CorrectionRow{}
+}
+
+func TestPostgreSQLFillStatusCombinedRepair(t *testing.T) {
+	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{}))
+	f.configure(t, &f.admin)
+	f.update(t, http.MethodPut, stewardBase+"/settings", map[string]any{"overrides": map[string]string{"tool_support": "supported"}})
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成目录", "扫描专辑")
+	projectCorrections(t, f.application, release)
+	f.enable(t)
+	_, item := claimCorrection(t, f.writer)
+	m := newFillRow(item, 1).modelInput
+	artist := curation.FillSlot{Target: item.Releases[0].Files[0].ID, Field: "artist"}
+	item.Previous = map[curation.FillSlot][]curation.FillCheck{artist: {{FillField: curation.FillField{Target: artist.Target, Field: "artist", Value: "旧模型艺名", Source: curation.FillCitation{File: artist.Target, Tag: "artist", Quote: "旧引文"}}, Accepted: true}}}
+	var status map[string]map[string]any
+	requireCurationOK(t, json.Unmarshal(fillTestStatus(m), &status))
+	delete(status["r1"], "label")
+	field := curation.FillField{Target: "r1", Field: "edition", Value: "合成目录", Source: curation.FillCitation{File: "f1", Quote: "合成目录", Segment: new(int)}}
+	row := runSlotModel(t, f, item, func(q schedulerRequest) {
+		if strings.Contains(string(q.wire), "旧模型艺名") || strings.Contains(string(q.wire), "旧引文") {
+			t.Error("首轮请求包含上一轮的值或引文")
+		}
+		q.tool(t, "submit_corrections", map[string]any{"items": []any{answerRow(m, status, field)}})
+	}, func(q schedulerRequest) {
+		var feedback string
+		requireCurationOK(t, json.Unmarshal(q.Messages[len(q.Messages)-1].Content, &feedback))
+		for _, want := range []string{"missing_status", "r1.label", "status_conflict", "r1.edition", "旧模型艺名", "旧引文", "c1"} {
+			if !strings.Contains(feedback, want) {
+				t.Errorf("后续消息缺少 %q：%s", want, feedback)
+			}
+		}
+		var wire struct {
+			Tools []struct {
+				Function struct {
+					Parameters struct{ Properties map[string]json.RawMessage }
+				}
+			}
+		}
+		requireCurationOK(t, json.Unmarshal(q.wire, &wire))
+		if len(wire.Tools) != 1 {
+			t.Fatalf("后续工具数量 %d", len(wire.Tools))
+		}
+		props := wire.Tools[0].Function.Parameters.Properties
+		if len(props) != 2 || props["items"] == nil || props["decisions"] == nil {
+			t.Fatalf("合并修复 Schema：%v", props)
+		}
+		q.tool(t, "submit_corrections", map[string]any{"items": []any{answerRow(m, fillTestStatus(m, "r1.edition"), field)}, "decisions": map[string]string{"c1": "scan"}})
+	})
+	if row.Slots[artist] != "scan" || row.Reconcile.Reverted != 1 || len(row.Checks) != 1 || row.Checks[0].Field != "edition" || !row.Checks[0].Accepted || !row.Checks[0].Repaired {
+		t.Fatalf("合并修复与决定未同时生效：%+v", row)
+	}
+	requireCurationRuleRequestCount(t, f, 2)
+}
 
 func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 	const toolName = "submit_corrections"
@@ -37,7 +129,13 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 			f.enable(t)
 			run, item := claimCorrection(t, f.writer)
 			synthetic := func(fields ...string) json.RawMessage {
-				return json.RawMessage(`{"items":[{"item_id":"i1","digest":"` + item.Digest + `","fields":[` + strings.Join(fields, ",") + `],"hints":[]}]}`)
+				var cells []string
+				for _, field := range fields {
+					f := repairField(json.RawMessage(field))
+					cells = append(cells, f.Target+"."+f.Field)
+				}
+				status := fillTestStatus(newFillRow(item, 1).modelInput, cells...)
+				return json.RawMessage(`{"items":[{"item_id":"i1","digest":"` + item.Digest + `","status":` + string(status) + `,"fields":[` + strings.Join(fields, ",") + `],"hints":[]}]}`)
 			}
 			const badQuote = `{"target":"r1","field":"label","value":"海图","source":{"file_id":"f1","tag":"COMMENT","quote":"原文没有这段"}}`
 			const badID = `{"target":"r99","field":"catalog_number","value":"SYN-103","source":{"file_id":"f1","tag":"COMMENT","quote":"SYN-103"}}`
@@ -104,7 +202,7 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 					}
 				}
 				second.inputTokens = 23
-				answer(second, synthetic(strings.Replace(badQuote, "原文没有这段", "海图", 1), strings.Replace(badID, "r99", "r1", 1), medium))
+				answer(second, synthetic(strings.Replace(badQuote, "原文没有这段", "海图", 1), strings.Replace(badID, "r99", "r1", 1), medium, undecodable))
 			}
 			var got outcome
 			select {
@@ -187,7 +285,7 @@ func TestPostgreSQLFillTrialCorrectionRepairUsageLedger(t *testing.T) {
 	answer := func(q schedulerRequest, quote string) {
 		t.Helper()
 		raw, err := json.Marshal(map[string]any{"items": []any{map[string]any{
-			"item_id": item.ID, "digest": item.Digest, "hints": []any{},
+			"item_id": item.ID, "digest": item.Digest, "hints": []any{}, "status": fillTestStatus(item, item.Releases[0].ID+".label"),
 			"fields": []any{map[string]any{"target": item.Releases[0].ID, "field": "label", "value": dir.Path,
 				"source": map[string]any{"directory_id": dir.ID, "segment": 0, "quote": quote}}},
 		}}})

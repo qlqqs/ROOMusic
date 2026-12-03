@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -57,7 +58,15 @@ func bindComposerReplies(t *testing.T, item curation.FillItem, replies ...compos
 			"source": map[string]any{"file_id": "f1", "tag": "COMPOSER", "occurrence_index": reply.occurrence, "quote": reply.quote},
 		})
 	}
-	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": fields})
+	var cells []string
+	for i, role := range item.Releases[0].Files[0].RoleCredits {
+		for _, r := range replies {
+			if role.Role == "composer" && role.OccurrenceIndex == r.occurrence {
+				cells = append(cells, "f1.role_credits."+strconv.Itoa(i))
+			}
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": fields, "status": fillTestStatus(rows[0].modelInput, cells...)})
 	requireCurationOK(t, err)
 	bindFillAnswers(rows, []json.RawMessage{raw})
 	if row := rows[0]; row.Error != "" || len(row.Checks) != len(replies) {

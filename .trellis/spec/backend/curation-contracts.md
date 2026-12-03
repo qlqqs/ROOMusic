@@ -453,13 +453,17 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 > 全部重新修正（`redo_requested_at`、重做期间旧值仍生效、同值不换归属）与全库重扫见[全库重做合同](./curation-redo-contracts.md)。
 
-发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。模型配置改变保留已完成的范围。迁移 0133 为范围登记 `verify_version`，历史范围默认为 1。程序整理在投影后用已存 `result` 重新核对旧版本的已完成范围（`FillVerifyVersion=6`），每轮最多八个，每个范围独立提交。复核后仍有格式错误、无法绑定字段值且未经过修复轮的范围，在同一事务登记 `redo_requested_at` 和新版本，由修正队列领取一次。其他范围仅在本地核对。可还原目标、字段和值的历史拒绝直接写为待核实修正，包括真实标签被替换、值不在引文等拒绝原因。迁移 0137 删除 0136 的 `format_retried` 列，降级恢复布尔列，默认假，并删除仍待核实的值；有过待核实值时，由维护任务重建派生投影。运行中或已请求重做的范围由原流程完成。成员或摘要变化交回范围投影。复核复用整轮替换，保留模型尝试次数与完成时间，适用于模型未配置或模型暂停的情况。旧值失效沿用范围归属，无需生成撤销抑制。
+发行投影以 `loadLocalScopes(explicit=true)` 确定连通目录。迁移 0113 的 `curation_correction_scopes` 以 `directory_key` 为主键，存 `release_ids`、`source_digest`、`status`、`attempts`、`run_id`、`claimed_at`、`next_attempt_at`、`last_error`、`result`、`model`、`operation_id` 和 `finished_at`。源摘要按文件的路径、CUE、原标签、CUE 标签及旧编码原始字节计算。模型配置改变保留已完成的范围。迁移 0133 为范围登记 `verify_version`，历史范围默认为 1。程序整理在投影后用已存 `result` 重新核对旧版本的已完成范围（`FillVerifyVersion=7`），每轮最多八个，每个范围独立提交。复核后仍有格式错误、无法绑定字段值且未经过修复轮的范围，在同一事务登记 `redo_requested_at` 和新版本，由修正队列领取一次。其他范围仅在本地核对。可还原目标、字段和值的历史拒绝直接写为待核实修正，包括真实标签被替换、值不在引文等拒绝原因。迁移 0137 删除 0136 的 `format_retried` 列，降级恢复布尔列，默认假，并删除仍待核实的值；有过待核实值时，由维护任务重建派生投影。运行中或已请求重做的范围由原流程完成。成员或摘要变化交回范围投影。复核复用整轮替换，保留模型尝试次数与完成时间，适用于模型未配置或模型暂停的情况。旧值失效沿用范围归属，无需生成撤销抑制。
 
 第 6 版复用同一核对器处理已存建议。旧单段原样角色署名和空答复从当前结果移除，原待核实值按整轮替换失效，被拒关注项随投影刷新移除。六位日期码和可唯一改锚的路径引文在本地复核生效。
 
+第 7 版复核先从旧答复找出缺席的格，再按目录键和格取最近一次旧操作的未撤销值。待核实项取 `review_basis`，普通字段取值与出处，流派保持行序。主署名按同操作、同目标的 `local_credit_parts.parts` 与出处逐一配对，没有拆分记录的多值按 ` / ` 配对，同目标别名随艺人格补回。角色格还须恢复该标签出现位置的 `parts/joins`。缺出处、段数不符的格跳过。重建项作为沿用项在当前文件上核对，使用 `fill-verify-v7/<目录键>` 派生操作键，补回过程不调用模型。
+
 每个目录各用一个读已提交的短事务领取，先取 `LockCatalogWrites` 再读目录证据和锁范围行；投影、重核、批量重做、取消与释放也遵守目录写锁优先的顺序，投影按 `directory_key` 升序写入有变化的目录。
 
-模型的每个字段须给出 `source` 和逐字 `quote`。文件标签用 `file_id + tag`（旧编码可加 `encoding`），音频路径用 `file_id + segment`，CUE 路径用 `file_id + cue_segment`，目录路径用 `directory_id + segment`。目录段号从零开始，按目录自身的相对路径用 `/` 分段。发行字段可引用该发行直接含文件的目录，曲目字段引用本文件。核对结果中目录出处的 `directory_id` 已还原为目录路径。缺必填键、未知键、键值类型错误、重复键或混用出处形式时，该字段记 `invalid_source`，同一行其他字段继续核对。文本回答的 `item_id/digest/fields` 必填，`hints` 可选；工具参数还须提交 `hints` 数组。未知或重复的行级键仍使整行无效。
+模型的每个字段须给出 `source` 和逐字 `quote`。文件标签用 `file_id + tag`（旧编码可加 `encoding`），音频路径用 `file_id + segment`，CUE 路径用 `file_id + cue_segment`，目录路径用 `directory_id + segment`。目录段号从零开始，按目录自身的相对路径用 `/` 分段。发行字段可引用该发行直接含文件的目录，曲目字段引用本文件。核对结果中目录出处的 `directory_id` 已还原为目录路径。缺必填键、未知键、键值类型错误、重复键或混用出处形式时，该字段记 `invalid_source`，同一行其他字段继续核对。文本回答的 `item_id/digest/status/fields` 必填，`hints` 可选；工具参数还须提交 `hints` 数组。未知或重复的行级键仍使整行无效。
+
+首轮只给扫描层的本地材料。每个发行的 12 个字段、每个文件的 `title/artist/isrc` 和每条角色出处都必须在 `status` 答 `new` 或 `none`。`status` 一级键为短目标编号，角色格在文件的 `role_credits` 下以输入数组的零起下标作键，没有角色的文件省略该对象。单人角色答 `none`。`new` 在扁平 `fields` 中给值，多行艺人和流派各归一格，`alias` 随同目标的艺人格。领取时读取的旧值只供后续冲突追问和写入。
 
 迁移 0114 仅将 `shelved` 且 `last_error=invalid_row` 的范围放回 `waiting`，清零尝试次数并清除错误和下次尝试时间。其 down 为空操作，保留其后的领取和处理进度。
 
@@ -481,11 +485,13 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 新范围进入 `waiting`。调度器按运行 UUID 领取为 `in_progress`，每次运行共用一个模型批次，通过配置的模型端点提交答案。支持工具时强制调用一次 `submit_corrections`，每个范围使用自己的目标、出处编号和字段名枚举。所有对象只允许声明的必填键。普通出处按标签、旧编码标签、音频路径、CUE 路径或目录路径分别提交，角色出处另含标签出现序号。每条本地名字线索提交发行编号、`origin=local`、标题和艺人，无值用空串。程序先用本批 Schema 校验工具参数，再按字段解码和核对。工具能力未确认或不支持时使用文本格式说明；端点返回纯文本时按原文本入口解析。一次最多八个范围，沿用整理的暂停、日额度、并发槽位、稳定性和服务商退避。批次回包格式错误或输出截断逐级拆半；单项输入超过请求上限以 `request_budget` 搁置。缺行、重行、摘要不符只影响对应项。失败第一次、第二次分别延后 5、10 秒，第三次进入 `shelved`；服务商退避保留次数。修正范围均已完成或搁置时，元数据页展示原有问题，并按发行列一项 `correction_shelved`，可查看各目录的错误并重新修正。服务重启释放在途领取。范围出处变化回到 `waiting`，所有成员消失时删除。
 
-首轮存在未通过字段时，在同一消息链附上首轮回答、待修字段与中文错因，要求改正或省略。艺人拆分按范围、目标与字段整组重交。第二轮沿用本批 Schema，提交前按完整消息和工具定义估算请求量，日余量扣除首轮实际输入与输出。额度不足时保存首轮核对结果。修复请求每范围最多一次，已提交的修复只替换可定位的待修字段，保留首轮通过字段与本轮省略的待修行。实际用量合计记入本地日账。范围的每一条结果用 `repaired` 记录该范围是否经过修复轮。最终核对未通过的行保留 `accepted=false` 和中文原因对应的核对码。若目标、字段和值能还原为该目录字段的类型，则写入修正层，结果标 `unverified=true`，产生 `model_unverified`（模型修正待核实）。写入时记录原核对依据；识别读取本地字段时跳过待核实值，继续取有效人工、已核实模型或扫描值。无法还原字段值的建议产生 `model_rejected`，无法定位字段的归到范围首个发行的 `model_output`。待核实和未写入的拒绝都计入正确率闸门。
+每范围至多一次后续调用，格式修复与冲突追问共用消息链与日额度。缺状态或状态非法、`new` 无字段行、`none` 却有字段行分别记 `missing_status`、`missing_value`、`status_conflict`，附中文错因要求修复。仍不一致时丢弃该格字段行，保存原因码，按 `none` 处理。修复项用首轮结构的 `items`，艺人按整组重交，只替换待修建议；其余通过行保留。
+
+首轮 `none`（含不一致格）与上一轮有效修正冲突时，用编号逐格列出旧值、拆分、出处、引文和本轮状态，要求在 `decisions` 中答 `keep` 或 `scan`。后续只提交本次需要的部分。无效、缺失或未发出的决定按 `keep`；修复成 `new` 的格采用新值。日志事件 `curation.correction.reconcile` 按范围记录 `same/changed/kept/reverted/defaulted`。两轮实际用量合计记入日账。范围的每一条结果用 `repaired` 记录该范围是否经过修复轮。最终核对未通过的行保留 `accepted=false` 和中文原因对应的核对码。若目标、字段和值能还原为该目录字段的类型，则写入修正层，结果标 `unverified=true`，产生 `model_unverified`（模型修正待核实）。写入时记录原核对依据；识别读取本地字段时跳过待核实值，继续取有效人工、已核实模型或扫描值。无法还原字段值的建议产生 `model_rejected`，无法定位字段的归到范围首个发行的 `model_output`。新建议的核对拒绝计入正确率闸门。
 
 关注项列表的类别、每版与全库的待处理及已核实计数均含 `model_unverified`。待核实条目的依据保留拒绝原因、引文与修正值编号。保留使用 `review_release_issue`，问题键为 `model_unverified:<field>` 或 `model_unverified:<track>:<field>`。核实在同一事务内按当前范围持有的值编号清除 `curation_correction_values.unverified`，更新识别队列与关注项。结果行保留当时的核对结论。取消或撤销核实时恢复对应值的待核实状态。改正使用发行或曲目字段改正，撤回使用模型修正撤回。
 
-每个范围取得目录写锁，复核运行编号、出处和成员，在同一事务内写入逐字段结果及完成状态。一个 `model_correction` 操作关联范围内全部实际修正。只有 `(directory_key, operation_id, source_digest)` 与当前范围行一致、发行仍在 `release_ids` 中且 `withdrawn_by IS NULL` 的修正值才由该范围持有。本轮完成时整轮替换：过去写过而本轮省略的字段立即失效；本轮无实际写入时，范围的 `operation_id` 为 NULL，该范围没有有效修正。署名拆分和别名依同一规则生效。发行 `album` 映射为 `title`，`album_type/region/medium` 分别映射为 `album_types/country/media_type`。曲目文字及编号用 `title/artist/isrc`。修正只写 `curation_correction_values`，署名拆分写 `local_credit_parts`。撤回只对范围仍持有的值按操作和目标设置 `withdrawn_by` 并写入抑制。换轮失效只保留历史记录。模型与外部来源的写入和撤回各自独立。
+每个范围取得目录写锁，复核运行编号、出处和成员，在同一事务内写入逐字段结果及完成状态。一个 `model_correction` 操作关联范围内全部实际修正。只有 `(directory_key, operation_id, source_digest)` 与当前范围行一致、发行仍在 `release_ids` 中且 `withdrawn_by IS NULL` 的修正值才由该范围持有。本轮完成时整轮替换：持锁重读上一轮仍生效的值，将 `keep` 格的检查项标 `carried=true` 并入整轮核对。沿用通过的值随本轮写入，沿用的待核实项仍未通过时保留原核对依据，先前通过而当前失去依据的项静默丢弃。`scan` 撤回到扫描值，`new` 只采用本轮建议，名字查询线索与历史 `group` 不沿用；本轮无实际写入时，范围的 `operation_id` 为 NULL，该范围没有有效修正。署名拆分和别名依同一规则生效。发行 `album` 映射为 `title`，`album_type/region/medium` 分别映射为 `album_types/country/media_type`。曲目文字及编号用 `title/artist/isrc`。修正只写 `curation_correction_values`，署名拆分写 `local_credit_parts`。撤回只对范围仍持有的值按操作和目标设置 `withdrawn_by` 并写入抑制。换轮失效只保留历史记录。模型与外部来源的写入和撤回各自独立。
 
 `curation_correction_values` 保存发行、可空曲目、字段、前值、值、出处数组、目录键、源摘要、显示槽位、操作和撤销操作。迁移 0128 补齐旧类型、地区和介质记录的显示字段。带显示字段的记录仅在范围仍持有该操作、模型取值行有效且没有人工覆盖时记为生效。撤销按显示字段和规范化值抑制；别名继续按线索处理。流派每条建议分别保存值与引文，视图在同一发行、范围和操作内按记录序号去重，保留首次拼写及全部引文。日期编码为保留精度的 JSON 字符串，曲目 ISRC 编码为去掉连字符的单项数组。降级删除这四个新字段的范围修正，恢复旧视图与关注项字段清单。
 
@@ -495,7 +501,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 0113 有损降级按修正操作的 ID 移除本层的自动字段、拆分、撤销、抑制及幂等收据，并恢复旧操作类型约束。后续外部写入的撤销快照若引用已删除的修正，则清除对应自动前态。回退后用旧版本完整重扫重建派生投影。
 
-拒绝率窗口使用当前模型或手动恢复以来最近二十个完成范围，分母是核对过的字段总数。分母达到 100 且拒绝严格超过四分之一时，调度器在 `curation_model_state.correction_pause` 记录 `correction_rejections`，仅暂停修正调用。更换整理模型或显式重试后重新统计。
+拒绝率窗口使用当前模型或手动恢复以来最近二十个完成范围，分子和分母都排除沿用项以及答题卡不一致的原因记录，分母是其余核对字段数。分母达到 100 且拒绝严格超过四分之一时，调度器在 `curation_model_state.correction_pause` 记录 `correction_rejections`，仅暂停修正调用。更换整理模型或显式重试后重新统计。
 
 | 管理员接口（前缀 `/api/v1/admin/curation`） | 请求与响应 |
 | --- | --- |

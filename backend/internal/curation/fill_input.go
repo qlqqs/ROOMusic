@@ -46,11 +46,52 @@ type FillSample struct {
 }
 
 type FillItem struct {
-	Sample      []FillSample  `json:"-"`
-	ID          string        `json:"item_id"`
-	Digest      string        `json:"digest"`
-	Directories []string      `json:"directories"`
-	Releases    []FillRelease `json:"releases"`
+	Previous    map[FillSlot][]FillCheck `json:"-"`
+	Sample      []FillSample             `json:"-"`
+	ID          string                   `json:"item_id"`
+	Digest      string                   `json:"digest"`
+	Directories []string                 `json:"directories"`
+	Releases    []FillRelease            `json:"releases"`
+}
+
+// 角色格由标签出现位置定位，同一标签内的主署名和流派各占一格。
+type FillSlot struct {
+	Target, Field, Tag string
+	Occurrence         int
+}
+
+// WalkFillSlots 的角色下标对应输入中 role_credits 的数组下标。
+func WalkFillSlots(releases []FillRelease, visit func(FillSlot, int)) {
+	for _, r := range releases {
+		for _, field := range fillAlbumFields {
+			visit(FillSlot{Target: r.ID, Field: field}, -1)
+		}
+		for _, f := range r.Files {
+			for _, field := range fillTrackFields {
+				visit(FillSlot{Target: f.ID, Field: field}, -1)
+			}
+			for i, role := range f.RoleCredits {
+				visit(FillSlot{f.ID, role.Role, role.TagKey, role.OccurrenceIndex}, i)
+			}
+		}
+	}
+}
+
+func (item FillItem) Slot(f FillField) FillSlot {
+	key := FillSlot{Target: f.Target, Field: f.Field}
+	if f.Field == "alias" {
+		key.Field = "artist"
+		if slices.ContainsFunc(item.Releases, func(r FillRelease) bool { return r.ID == f.Target }) {
+			key.Field = "album_artist"
+		}
+	}
+	if IsRoleCreditField(f.Field) {
+		key.Tag, key.Occurrence = f.Source.Tag, -1
+		if f.Source.Occurrence != nil {
+			key.Occurrence = *f.Source.Occurrence
+		}
+	}
+	return key
 }
 
 type fillSample struct {

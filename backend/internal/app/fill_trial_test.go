@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,38 @@ import (
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
+
+// 为现有模型替身生成完整答题卡，new 使用模型看到的短编号。
+func fillTestStatus(item fillModelInput, newCells ...string) json.RawMessage {
+	card := map[string]map[string]any{}
+	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
+		target := card[slot.Target]
+		if target == nil {
+			target = map[string]any{}
+			card[slot.Target] = target
+		}
+		label := slot.Target + "." + slot.Field
+		if index >= 0 {
+			label = slot.Target + ".role_credits." + strconv.Itoa(index)
+		}
+		status := "none"
+		if slices.Contains(newCells, label) {
+			status = "new"
+		}
+		if index < 0 {
+			target[slot.Field] = status
+			return
+		}
+		roles, ok := target["role_credits"].(map[string]string)
+		if !ok {
+			roles = map[string]string{}
+			target["role_credits"] = roles
+		}
+		roles[strconv.Itoa(index)] = status
+	})
+	raw, _ := json.Marshal(card)
+	return raw
+}
 
 func TestBindFillAnswersIsolatesRows(t *testing.T) {
 	makeRows := func() []fillRow {
@@ -30,7 +63,7 @@ func TestBindFillAnswersIsolatesRows(t *testing.T) {
 	answer := func(id, digest, title string) json.RawMessage {
 		t.Helper()
 		wire, err := json.Marshal(map[string]any{
-			"item_id": id, "digest": digest, "hints": []curation.FillHint{},
+			"item_id": id, "digest": digest, "hints": []curation.FillHint{}, "status": fillTestStatus(makeRows()[0].modelInput, "r1.album"),
 			"fields": []curation.FillField{{
 				Target: "r1", Field: "album", Value: title,
 				Source: curation.FillCitation{File: "f1", Tag: "ALBUM", Quote: title},
@@ -98,7 +131,7 @@ func TestBindFillAnswersIsolatesInvalidSources(t *testing.T) {
 		{"空引文键值", `{"directory_id":"d1","segment":1,"quote":null}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := json.RawMessage(`{"item_id":"i1","digest":"混合摘要","fields":[
+			raw := json.RawMessage(`{"item_id":"i1","digest":"混合摘要","status":` + string(fillTestStatus(newFillRow(item, 1).modelInput, "r1.album", "r1.year", "f1.title", "r2.medium", "r2.catalog_number")) + `,"fields":[
 				{"target":"r1","field":"album","value":"夜航","source":{"directory_id":"d1","segment":1,"quote":"夜航"}},
 				{"target":"r1","field":"year","value":"2024","source":` + tc.source + `},
 				{"target":"f1","field":"title","value":"启程","source":{"file_id":"f1","tag":"TITLE","quote":"启程"}},
@@ -153,7 +186,7 @@ func TestFillDirectoryEvidenceScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			field := curation.FillField{Target: tc.target, Field: tc.field, Value: tc.quote,
 				Source: curation.FillCitation{Directory: tc.directory, Segment: &tc.segment, Quote: tc.quote}}
-			raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []curation.FillField{field}})
+			raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []curation.FillField{field}, "status": fillTestStatus(newFillRow(item, 1).modelInput, tc.target+"."+tc.field)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,7 +246,7 @@ func TestFillTrialShortIDMapping(t *testing.T) {
 	if row.Input.ID != want["i7"] || row.Input.Releases[1].ID != want["r2"] || row.Input.Releases[1].Files[0].ID != want["f3"] {
 		t.Fatalf("真实输入被短号改写 %+v", row.Input)
 	}
-	raw := json.RawMessage(`{"item_id":"i7","digest":"真实来源摘要","fields":[
+	raw := json.RawMessage(`{"item_id":"i7","digest":"真实来源摘要","status":` + string(fillTestStatus(row.modelInput, "r1.album", "r2.album", "f3.title")) + `,"fields":[
 		{"target":"r1","field":"album","value":"青い海","source":{"file_id":"f2","segment":1,"quote":"青い海"}},
 		{"target":"r2","field":"album","value":"青い海","source":{"file_id":"f3","segment":1,"quote":"青い海"}},
 		{"target":"f3","field":"title","value":"空","source":{"file_id":"f3","segment":3,"quote":"03 空.flac"}},
@@ -341,7 +374,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 		if len(input) != 1 || input[0].ID != item.ID || modelWireInput(q.wire) > budget || q.outputLimit() != 0 || q.ReasoningEffort != "low" {
 			t.Fatalf("试填拆批请求项数=%d，输入估算=%d，输出上限=%d，强度=%q", len(input), modelWireInput(q.wire), q.outputLimit(), q.ReasoningEffort)
 		}
-		answer, err := json.Marshal(map[string]any{"items": []any{map[string]any{"item_id": item.ID, "digest": item.Digest, "fields": []any{}, "hints": []any{}}}})
+		answer, err := json.Marshal(map[string]any{"items": []any{map[string]any{"item_id": item.ID, "digest": item.Digest, "status": fillTestStatus(item), "fields": []any{}, "hints": []any{}}}})
 		requireCurationOK(t, err)
 		q.reply <- q.frame(t, map[string]string{"content": string(answer)}, "stop")
 	}

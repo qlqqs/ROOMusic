@@ -345,7 +345,7 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 	segment := 1
 	dirID := item.Directories[0].ID
 	dirSource := curation.FillCitation{Directory: dirID, Segment: &segment, Quote: "夜航 [WEB]"}
-	request.answerItems(t, map[string]any{"item_id": item.ID, "digest": item.Digest, "fields": []curation.FillField{
+	request.answerItems(t, map[string]any{"item_id": item.ID, "digest": item.Digest, "status": fillTestStatus(item, album.ID+".album", legacy.ID+".medium"), "fields": []curation.FillField{
 		{Target: album.ID, Field: "album", Value: "夜航 [WEB]", Source: dirSource},
 		{Target: legacy.ID, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: legacy.Files[0].ID, Segment: &segment, Quote: "[WEB]"}},
 	}})

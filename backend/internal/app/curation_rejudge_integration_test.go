@@ -145,7 +145,7 @@ func testRejudgePriority(t *testing.T) {
 	first.keepName(t, verify.ID, "保留本地名称")
 	second := f.next(t, false)
 	correction := correctionRequestItems(t, second, 1)[0]
-	second.answerItems(t, map[string]any{"item_id": correction.ID, "digest": correction.Digest, "fields": []curation.FillField{}})
+	second.answerItems(t, map[string]any{"item_id": correction.ID, "digest": correction.Digest, "status": fillTestStatus(correction), "fields": []curation.FillField{}})
 	last := f.next(t, false)
 	requireCurationRuleItems(t, last, shadow)
 	last.answerItems(t, curation.VerificationInput{ItemID: shadow, Verdict: "undetermined", Reason: "历史资料不足"})

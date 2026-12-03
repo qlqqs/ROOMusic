@@ -17,7 +17,11 @@ func TestFillTrialRepairReplacesArtistGroup(t *testing.T) {
 	rows := []fillRow{newFillRow(item, 1)}
 	bind := func(rows []fillRow, fields string) {
 		t.Helper()
-		bindFillAnswers(rows, []json.RawMessage{json.RawMessage(`{"item_id":"i1","digest":"摘要","fields":[` + fields + `],"hints":[]}`)})
+		cells := []string{"r1.album_artist"}
+		if strings.Contains(fields, `"edition"`) {
+			cells = append(cells, "r1.edition")
+		}
+		bindFillAnswers(rows, []json.RawMessage{json.RawMessage(`{"item_id":"i1","digest":"摘要","status":` + string(fillTestStatus(rows[0].modelInput, cells...)) + `,"fields":[` + fields + `],"hints":[]}`)})
 		if rows[0].Error != "" {
 			t.Fatalf("绑定修正答案失败：%q", rows[0].Error)
 		}

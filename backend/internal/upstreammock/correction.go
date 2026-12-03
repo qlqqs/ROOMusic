@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -18,10 +19,11 @@ func correctionReply(input, encoding string) reply {
 		Releases []struct {
 			ID    string `json:"release_id"`
 			Files []struct {
-				ID       string `json:"file_id"`
-				Path     string
-				Tags     map[string][]string
-				Readings map[string]map[string]string
+				ID          string `json:"file_id"`
+				Path        string
+				Tags        map[string][]string
+				Readings    map[string]map[string]string
+				RoleCredits []json.RawMessage `json:"role_credits"`
 			}
 		}
 	}
@@ -31,11 +33,28 @@ func correctionReply(input, encoding string) reply {
 	rows := make([]object, 0, len(items))
 	for _, item := range items {
 		fields := []object{}
+		card := object{}
 		directoryIDs := make(map[string]string, len(item.Directories))
 		for _, directory := range item.Directories {
 			directoryIDs[directory.Path] = directory.ID
 		}
 		for _, release := range item.Releases {
+			album := object{}
+			for _, key := range strings.Fields("album album_artist year album_type region medium edition catalog_number barcode label genre release_date") {
+				album[key] = "none"
+			}
+			card[release.ID] = album
+			for _, file := range release.Files {
+				f := object{"title": "none", "artist": "none", "isrc": "none"}
+				if len(file.RoleCredits) > 0 {
+					roles := object{}
+					for i := range file.RoleCredits {
+						roles[strconv.Itoa(i)] = "none"
+					}
+					f["role_credits"] = roles
+				}
+				card[file.ID] = f
+			}
 			if len(release.Files) == 0 {
 				continue
 			}
@@ -79,8 +98,9 @@ func correctionReply(input, encoding string) reply {
 				field = correctionAlbumField(release.ID, strings.TrimSpace(quote), source)
 			}
 			fields = append(fields, field)
+			album["album"] = "new"
 		}
-		rows = append(rows, object{"item_id": item.ID, "digest": item.Digest, "fields": fields, "hints": []object{}})
+		rows = append(rows, object{"item_id": item.ID, "digest": item.Digest, "status": card, "fields": fields, "hints": []object{}})
 	}
 	raw, _ := json.Marshal(object{"items": rows})
 	return reply{Text: string(raw)}

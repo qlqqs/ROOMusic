@@ -16,9 +16,13 @@ type CorrectionReply struct {
 	Failure       *curation.ModelFailure
 }
 type CorrectionRow struct {
-	Checks []curation.FillCheck
-	Error  string
+	Reconcile CorrectionReconcile
+	Slots     map[curation.FillSlot]string
+	Checks    []curation.FillCheck
+	Error     string
 }
+
+type CorrectionReconcile struct{ Same, Changed, Kept, Reverted, Defaulted int }
 
 func (s *Scheduler) processCorrections(ctx context.Context, w *modelWork) (err error) {
 	run := uuid.New()
@@ -92,7 +96,11 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		if code != "" {
 			err = s.writer.FailCorrection(ctx, run, item.ID, code, s.options.Now())
 		} else {
-			err = s.writer.CompleteCorrection(ctx, run, batch, actor, w.model, item, reply.Rows[i].Checks)
+			err = s.writer.CompleteCorrection(ctx, run, batch, actor, w.model, item, reply.Rows[i].Checks, reply.Rows[i].Slots)
+			if err == nil {
+				r := reply.Rows[i].Reconcile
+				s.logger.InfoContext(ctx, "模型修正逐格核对完成", "event", "curation.correction.reconcile", "directory_key", item.ID, "same", r.Same, "changed", r.Changed, "kept", r.Kept, "reverted", r.Reverted, "defaulted", r.Defaulted)
+			}
 		}
 		if err != nil {
 			return err

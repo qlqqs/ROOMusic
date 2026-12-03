@@ -7,12 +7,13 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
-const FillVerifyVersion = 6
+const FillVerifyVersion = 7
 
 const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
 
@@ -88,6 +89,20 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	}
 	// 升级前保存的目录归组名只留作历史，复核时跳过。
 	answers = slices.DeleteFunc(answers, func(a FillCheck) bool { return a.Field == "group" })
+	item := items[pos]
+	present := map[FillSlot]bool{}
+	for _, c := range answers {
+		present[item.Slot(c.FillField)] = true
+	}
+	history, err := readCorrectionSlots(ctx, tx, item, previousOwner, true)
+	if err != nil {
+		return false, err
+	}
+	WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
+		if !present[slot] {
+			answers = append(answers, rebuildCorrectionSlot(slot, history[slot])...)
+		}
+	})
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]
@@ -96,8 +111,8 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		}
 	}
 	checks := CheckFillAnswers(items[pos], answers)
-	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return c.Repaired })
-	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Unverified && fillFormatError(c.Reason) })
+	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return !c.Carried && c.Repaired })
+	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Carried && !c.Unverified && fillFormatError(c.Reason) })
 	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key),
@@ -106,4 +121,120 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+// 以当前范围的文件编号定位目标。每格只取最近的同一操作，保留该操作内的行序。
+func readCorrectionSlots(ctx context.Context, tx *sql.Tx, item FillItem, owner string, history bool) (map[FillSlot][]correctionValue, error) {
+	join := correctionScopeJoin
+	predicate := "v.operation_id=nullif($2,'')::uuid AND (" + correctionInactiveReason + ") IS NULL"
+	if history {
+		join = ""
+		predicate = "v.operation_id IS DISTINCT FROM nullif($2,'')::uuid"
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT v.operation_id::text,v.release_id::text,coalesce(v.track_id::text,''),
+ v.field,v.value,v.sources,v.unverified,v.review_basis,p.parts,p.joins
+ FROM curation_correction_values v JOIN operations o ON o.id=v.operation_id `+join+`
+ LEFT JOIN local_credit_parts p ON p.operation_id=v.operation_id AND p.target_id=coalesce(v.track_id,v.release_id)
+ AND p.role=CASE v.field WHEN 'artist' THEN 'track_artist' ELSE v.field END
+ AND p.source_ref=CASE WHEN v.field IN ('artist','album_artist')
+ THEN p.target_id::text||'/scan/'||p.role
+ ELSE p.target_id::text||'/'||(v.sources->0->>'tag')||'/'||(v.sources->0->>'occurrence_index') END
+ WHERE v.directory_key=$1 AND v.field<>'group' AND v.withdrawn_by IS NULL AND `+predicate+`
+ ORDER BY o.created_at DESC,o.id,v.id`, item.ID, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	files := map[string]string{}
+	for _, r := range item.Releases {
+		for _, f := range r.Files {
+			files[f.TrackID] = f.ID
+		}
+	}
+	owners := map[FillSlot]string{}
+	out := map[FillSlot][]correctionValue{}
+	for rows.Next() {
+		var v correctionValue
+		var op string
+		var sources, basis, parts, joins []byte
+		if err := rows.Scan(&op, &v.release, &v.track, &v.field, &v.value, &sources, &v.unverified, &basis, &parts, &joins); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(sources, &v.sources); err != nil {
+			return nil, err
+		}
+		if basis != nil {
+			if err := json.Unmarshal(basis, &v.reviewBasis); err != nil {
+				return nil, err
+			}
+		}
+		if parts != nil {
+			v.split = &LocalSplit{}
+			if err := json.Unmarshal(parts, &v.split.Parts); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(joins, &v.split.Joins); err != nil {
+				return nil, err
+			}
+		}
+		f := FillField{Target: v.release, Field: v.field}
+		if v.track != "" {
+			f.Target = files[v.track]
+		}
+		if len(v.sources) > 0 {
+			f.Source = v.sources[0].FillCitation
+		}
+		slot := item.Slot(f)
+		if prior := owners[slot]; prior != "" && prior != op {
+			continue
+		}
+		owners[slot] = op
+		out[slot] = append(out[slot], v)
+	}
+	return out, rows.Err()
+}
+
+func rebuildCorrectionSlot(slot FillSlot, values []correctionValue) []FillCheck {
+	var out []FillCheck
+	for _, v := range values {
+		if v.unverified {
+			if len(v.reviewBasis) == 0 {
+				return nil
+			}
+			for i, c := range v.reviewBasis {
+				c.Carried, c.Unverified, c.reviewBasis = true, true, &v.reviewBasis[i]
+				out = append(out, c)
+			}
+			continue
+		}
+		names := []string{v.value}
+		if fillArtist(v.field) {
+			if v.split != nil {
+				names = v.split.Parts
+			} else {
+				names = strings.Split(v.value, " / ")
+			}
+		}
+		if len(v.sources) == 0 || len(names) != len(v.sources) {
+			return nil
+		}
+		for i, name := range names {
+			src := v.sources[i].FillCitation
+			if v.sources[i].Directory != "" {
+				src.Directory = v.sources[i].Directory
+			}
+			if !src.Valid() {
+				return nil
+			}
+			c := FillCheck{FillField: FillField{Target: slot.Target, Field: v.field, Value: name, Source: src}, Carried: true, Accepted: true}
+			if IsRoleCreditField(v.field) {
+				if v.split == nil || src.Occurrence == nil || len(v.split.Parts) < 2 || len(v.split.Joins) != len(v.split.Parts)-1 {
+					return nil
+				}
+				c.Parts, c.Joins = v.split.Parts, v.split.Joins
+			}
+			out = append(out, c)
+		}
+	}
+	return out
 }

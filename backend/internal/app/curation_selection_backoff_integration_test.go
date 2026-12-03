@@ -34,7 +34,7 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 	answerCorrection := func() {
 		request := f.next(t, false)
 		items := correctionRequestItems(t, request, 1)
-		request.answerItems(t, map[string]any{"item_id": items[0].ID, "digest": items[0].Digest, "fields": []any{}, "hints": []any{}})
+		request.answerItems(t, map[string]any{"item_id": items[0].ID, "digest": items[0].Digest, "status": fillTestStatus(items[0]), "fields": []any{}, "hints": []any{}})
 	}
 	clock.advance(t, 0)
 	for i, d := range []time.Duration{12 * time.Second, 24 * time.Second} {

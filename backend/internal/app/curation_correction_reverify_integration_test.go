@@ -10,6 +10,49 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 )
 
+func TestPostgreSQLCorrectionSlotReverifyMissingArtist(t *testing.T) {
+	for _, withdrawn := range []bool{false, true} {
+		name := "旧操作仍有值"
+		if withdrawn {
+			name = "旧值已撤销"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSchedulerFixture(t, WithCurationModel(false, model.Options{}))
+			f.enable(t)
+			release, track := seedSlotArtists(t, f.curationFixture)
+			run, item := claimCorrection(t, f.writer)
+			fields := slotArtistFields(item.Releases[0].Files[0].ID, "A", "B", "C", "D")
+			completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item, fields...)
+			oldOwner := correctionScopeOperation(t, f.curationFixture, item)
+			requireSlotArtistNames(t, f.curationFixture, track, "A | B | C | D")
+			run, item = claimCorrectionAgain(t, f.curationFixture, release, item)
+			// 旧版整轮替换时，新操作有发行字段，曲目艺人格在结果中缺席。
+			completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item, correctionPathAlbum(item.Releases[0]))
+			current := correctionScopeOperation(t, f.curationFixture, item)
+			if current == "" || current == oldOwner {
+				t.Fatalf("旧操作 %q，缺艺人的当前操作 %q", oldOwner, current)
+			}
+			mustExec(t, f.application, `UPDATE curation_correction_scopes SET verify_version=6 WHERE directory_key=$1`, item.ID)
+			if withdrawn {
+				mustExec(t, f.application, `UPDATE curation_correction_values SET withdrawn_by=$2 WHERE operation_id=$1 AND field='artist'`, oldOwner, current)
+			}
+			requireSlotArtistNames(t, f.curationFixture, track, "A | B, C & D")
+			requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND verify_version=7 AND status='done'`, item.ID)
+			if withdrawn {
+				requireSlotArtistNames(t, f.curationFixture, track, "A | B, C & D")
+				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_scopes s,jsonb_array_elements(s.result) c WHERE s.directory_key=$1 AND c->>'field'='artist'`, item.ID)
+			} else {
+				requireSlotArtistNames(t, f.curationFixture, track, "A | B | C | D")
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes s JOIN local_credit_parts p ON p.operation_id=s.operation_id
+					WHERE s.directory_key=$1 AND s.operation_id NOT IN ($2,$3) AND p.target_id=$4 AND p.parts='["A","B","C","D"]'`, item.ID, current, oldOwner, track)
+				b3RequireCount(t, f.application, 4, `SELECT count(*) FROM curation_correction_scopes s,jsonb_array_elements(s.result) c WHERE s.directory_key=$1 AND c->>'field'='artist' AND (c->>'carried')::boolean AND (c->>'accepted')::boolean`, item.ID)
+			}
+			requireCurationRuleRequestCount(t, f, 0)
+		})
+	}
+}
+
 func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	clock := newProgramClock()
 	f := newSchedulerFixture(t, WithCurationProgram(true, clock.options()))
@@ -184,7 +227,7 @@ func TestPostgreSQLCorrectionReverifyOmitsNoCorrections(t *testing.T) {
 	run, item := claimCorrection(t, f.writer)
 
 	rows := []fillRow{newFillRow(item, 1)}
-	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "fields": []json.RawMessage{
+	raw, err := json.Marshal(map[string]any{"item_id": "i1", "digest": item.Digest, "status": fillTestStatus(rows[0].modelInput, "f1.role_credits.0", "r1.label"), "fields": []json.RawMessage{
 		json.RawMessage(`{"target":"f1","field":"composer","parts":["合成作曲者"],"joins":[],
 			"source":{"file_id":"f1","tag":"COMPOSER","occurrence_index":0,"quote":"合成作曲者"}}`),
 		json.RawMessage(`{"target":"r1","field":"label","value":"","source":{"quote":""}}`),

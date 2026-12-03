@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"path"
@@ -16,6 +17,134 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
+
+const slotScanArtist = "A / B, C & D"
+
+func seedSlotArtists(t *testing.T, f *curationFixture) (string, string) {
+	t.Helper()
+	release, track := seedCorrectionRelease(t, f.application, f.rootID, "合成艺人目录", "合成曲目")
+	scan := uuid.New()
+	mustExec(t, f.application, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, scan)
+	mustExec(t, f.application, `UPDATE tracks SET artist=$2 WHERE id=$1`, track, slotScanArtist)
+	mustExec(t, f.application, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+		VALUES($1,$2,'artist','tag',false,'A feat. B, C & D')`, track, scan)
+	publishSearch(t, f.application)
+	projectCorrections(t, f.application, release)
+	return release, track
+}
+
+func slotArtistFields(file string, names ...string) []curation.FillField {
+	var fields []curation.FillField
+	for _, n := range names {
+		fields = append(fields, curation.FillField{Target: file, Field: "artist", Value: n, Source: curation.FillCitation{File: file, Tag: "artist", Quote: n}})
+	}
+	return fields
+}
+
+func requireSlotArtistNames(t *testing.T, f *curationFixture, track, want string) {
+	t.Helper()
+	got := programString(t, f.application, `SELECT coalesce(string_agg(n.spelling,' | ' ORDER BY c.position),'')
+		FROM artist_effective_credits c JOIN artist_names n ON n.id=c.name_id WHERE c.track_id=$1 AND c.role='track_artist'`, track)
+	if got != want {
+		t.Fatalf("有效曲目艺人 %q，期望 %q", got, want)
+	}
+}
+
+func TestPostgreSQLCorrectionSlotArtistRounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, decision, disposition, names string
+		reconcile                          model.CorrectionReconcile
+	}{
+		{"保留", "keep", "keep", "A | B | C | D", model.CorrectionReconcile{Kept: 1}},
+		{"撤回", "scan", "scan", "A | B, C & D", model.CorrectionReconcile{Reverted: 1}},
+		{"缺答", "", "keep", "A | B | C | D", model.CorrectionReconcile{Defaulted: 1}},
+		{"新值", "", "new", "A", model.CorrectionReconcile{Changed: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSchedulerFixture(t, WithCurationModel(false, model.Options{}))
+			f.configure(t, &f.admin)
+			f.enable(t)
+			release, track := seedSlotArtists(t, f.curationFixture)
+			run, item := claimCorrection(t, f.writer)
+			respond := func(names ...string) func(schedulerRequest) {
+				return func(q schedulerRequest) {
+					m := correctionRequestItems(t, q, 1)[0]
+					var cells []string
+					if len(names) > 0 {
+						cells = []string{"f1.artist"}
+					}
+					raw := answerJSON(t, map[string]any{"items": []any{answerRow(m, fillTestStatus(m, cells...), slotArtistFields("f1", names...)...)}})
+					q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
+				}
+			}
+			write := func(row model.CorrectionRow) {
+				t.Helper()
+				requireCurationOK(t, f.writer.CompleteCorrection(t.Context(), run, f.batch(t, "model"), f.admin.id, "test-main", item, row.Checks, row.Slots))
+			}
+			write(runSlotModel(t, f, item, respond("A", "B", "C", "D")))
+			owner := correctionScopeOperation(t, f.curationFixture, item)
+			requireSlotArtistNames(t, f.curationFixture, track, "A | B | C | D")
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND operation_id=$2 AND parts='["A","B","C","D"]'`, track, owner)
+			run, item = claimCorrectionAgain(t, f.curationFixture, release, item)
+			key := curation.FillSlot{Target: item.Releases[0].Files[0].ID, Field: "artist"}
+			if len(item.Previous[key]) != 4 {
+				t.Fatalf("领取第二轮时缺少上一轮的四人署名：%+v", item.Previous)
+			}
+			var row model.CorrectionRow
+			if tc.disposition == "new" {
+				row = runSlotModel(t, f, item, respond("A"))
+			} else {
+				row = runSlotModel(t, f, item, respond(), func(q schedulerRequest) {
+					choices := map[string]string{}
+					if tc.decision != "" {
+						choices["c1"] = tc.decision
+					}
+					raw := answerJSON(t, map[string]any{"decisions": choices})
+					q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
+				})
+			}
+			if row.Slots[key] != tc.disposition || row.Reconcile != tc.reconcile {
+				t.Fatalf("处置 %s，计数 %+v", row.Slots[key], row.Reconcile)
+			}
+			write(row)
+			requireSlotArtistNames(t, f.curationFixture, track, tc.names)
+			current := correctionScopeOperation(t, f.curationFixture, item)
+			if tc.disposition == "scan" {
+				if current != "" {
+					t.Errorf("恢复扫描值后仍有模型操作 %s", current)
+				}
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND artist=$2`, track, slotScanArtist)
+			} else {
+				if current == owner || !uuid.Valid(current) {
+					t.Fatalf("拆分归属仍为首轮 %q，本轮 %q", owner, current)
+				}
+				n := 0
+				if tc.disposition == "keep" {
+					n = 4
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND operation_id=$2 AND parts='["A","B","C","D"]'`, track, current)
+				} else {
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_values WHERE track_id=$1 AND operation_id=$2 AND field='artist' AND value='A' AND NOT unverified`, track, current)
+					b3RequireCount(t, f.application, 0, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND operation_id=$2`, track, current)
+				}
+				b3RequireCount(t, f.application, n, `SELECT count(*) FROM curation_correction_scopes s,jsonb_array_elements(s.result) c WHERE s.directory_key=$1 AND c->>'field'='artist' AND (c->>'carried')::boolean`, item.ID)
+			}
+		})
+	}
+}
+
+func TestPostgreSQLCorrectionSlotRejectionWindow(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	seedCorrectionGateHistory(t, f, f.b, 3, 1)
+	// 正常项一拒两过；混入的五行被拒和一行通过均不应改变 1/3。
+	raw := json.RawMessage(`[{"accepted":false,"carried":true},{"accepted":false,"carried":true},{"accepted":true,"carried":true},
+		{"accepted":false,"reason":"missing_status"},{"accepted":false,"reason":"missing_value"},{"accepted":false,"reason":"status_conflict"}]`)
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET result=result||$1::jsonb WHERE directory_key='gate-history'`, raw)
+	got := correctionProgress(t, f).RejectionRate
+	if got == nil || *got != 1.0/3 {
+		t.Fatalf("含沿用与答题卡错误时拒绝率 %v，期望 1/3", got)
+	}
+}
 
 func claimCorrection(t *testing.T, w *curation.Writer) (string, curation.FillItem) {
 	t.Helper()

@@ -32,9 +32,11 @@ type FillField struct {
 	Source FillCitation `json:"source"`
 }
 type FillCheck struct {
-	Repaired   bool `json:"repaired"`
-	Unverified bool `json:"unverified,omitempty"`
-	omitted    bool
+	Carried     bool `json:"carried,omitempty"`
+	reviewBasis *FillCheck
+	Repaired    bool `json:"repaired"`
+	Unverified  bool `json:"unverified,omitempty"`
+	omitted     bool
 	FillField
 	Parts     []string `json:"parts,omitempty"`
 	Joins     []string `json:"joins,omitempty"`
@@ -43,6 +45,11 @@ type FillCheck struct {
 	Scan      string   `json:"scan_value"`
 	Different bool     `json:"different"`
 }
+
+func (c FillCheck) StatusError() bool {
+	return c.Reason == "missing_status" || c.Reason == "missing_value" || c.Reason == "status_conflict"
+}
+
 type FillHint struct {
 	Release string `json:"release_id"`
 	Origin  string `json:"origin"`

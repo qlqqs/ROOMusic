@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 )
@@ -29,6 +30,31 @@ func fillEnum(values ...string) fillSchema {
 }
 
 func fillItemSchema(item fillModelInput) fillSchema {
+	status := fillSchema{}
+	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
+		target, ok := status[slot.Target].(fillSchema)
+		if !ok {
+			target = fillSchema{}
+			status[slot.Target] = target
+		}
+		if index >= 0 {
+			roles, ok := target["role_credits"].(fillSchema)
+			if !ok {
+				roles = fillSchema{}
+				target["role_credits"] = roles
+			}
+			roles[strconv.Itoa(index)] = fillEnum("new", "none")
+		} else {
+			target[slot.Field] = fillEnum("new", "none")
+		}
+	})
+	for id, raw := range status {
+		target := raw.(fillSchema)
+		if roles, ok := target["role_credits"].(fillSchema); ok {
+			target["role_credits"] = fillObjectSchema(roles)
+		}
+		status[id] = fillObjectSchema(target)
+	}
 	var releases, files, directories []string
 	for _, r := range item.Releases {
 		releases = append(releases, r.ID)
@@ -80,6 +106,7 @@ func fillItemSchema(item fillModelInput) fillSchema {
 	}
 	return fillObjectSchema(fillSchema{
 		"item_id": fillEnum(item.ID), "digest": fillEnum(item.Digest),
+		"status": fillObjectSchema(status),
 		"fields": fillArraySchema(fields), "hints": fillArraySchema(hints),
 	})
 }

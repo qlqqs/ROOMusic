@@ -427,8 +427,12 @@ func (m *metricsModel) correctionReply(ctx context.Context, q metricsChatRequest
 				}
 			}
 		}
+		var cells []string
+		for _, f := range fields {
+			cells = append(cells, f.Target+"."+f.Field)
+		}
 		rows = append(rows, map[string]any{
-			"item_id": item.ID, "digest": item.Digest, "fields": fields, "hints": []any{},
+			"item_id": item.ID, "digest": item.Digest, "status": fillTestStatus(item, cells...), "fields": fields, "hints": []any{},
 		})
 		rep.sampleIDs = append(rep.sampleIDs, sampleID)
 	}

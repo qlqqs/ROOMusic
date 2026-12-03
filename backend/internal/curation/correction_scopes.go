@@ -334,7 +334,58 @@ func (w *Writer) claimCorrection(ctx context.Context, run string, c CorrectionCl
 	if err != nil {
 		return nil, err
 	}
+	items[idx].Previous, err = previousCorrection(ctx, tx, items[idx])
+	if err != nil {
+		return nil, err
+	}
 	return &items[idx], tx.Commit()
+}
+
+func previousCorrection(ctx context.Context, tx *sql.Tx, item FillItem) (map[FillSlot][]FillCheck, error) {
+	var raw []byte
+	var owner string
+	err := tx.QueryRowContext(ctx, `SELECT result,coalesce(operation_id::text,'') FROM curation_correction_scopes WHERE directory_key=$1`, item.ID).Scan(&raw, &owner)
+	if err != nil || owner == "" {
+		return nil, err
+	}
+	var checks []FillCheck
+	if err := json.Unmarshal(raw, &checks); err != nil {
+		return nil, err
+	}
+	values, err := readCorrectionSlots(ctx, tx, item, owner, false)
+	if err != nil {
+		return nil, err
+	}
+	out := map[FillSlot][]FillCheck{}
+	for _, c := range checks {
+		if !c.Accepted && !c.Unverified {
+			continue
+		}
+		if fillFormatError(c.Reason) && !c.Source.Valid() {
+			c.Source.DecodeError = c.Reason
+		}
+		key := item.Slot(c.FillField)
+		for _, v := range values[key] {
+			if c.Field != v.field || c.Field == "genre" && c.Value != v.value {
+				continue
+			}
+			if c.Unverified {
+				for i := range v.reviewBasis {
+					b := &v.reviewBasis[i]
+					if b.Value == c.Value {
+						c.reviewBasis = b
+						break
+					}
+				}
+			}
+			if fillArtist(c.Field) && v.split != nil && len(out[key]) == 0 {
+				c.Parts, c.Joins = v.split.Parts, v.split.Joins
+			}
+			out[key] = append(out[key], c)
+			break
+		}
+	}
+	return out, nil
 }
 
 func (w *Writer) ReleaseCorrections(ctx context.Context, run string) error {

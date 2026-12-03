@@ -133,7 +133,7 @@ func TestPostgreSQLCorrectionSchedulerSplitAndIsolate(t *testing.T) {
 	right := f.nextModel(t, "mock-model", false)
 	items := correctionRequestItems(t, right, 4)
 	row := func(i int, digest string) map[string]any {
-		return map[string]any{"item_id": items[i].ID, "digest": digest, "fields": []any{}, "hints": []any{}}
+		return map[string]any{"item_id": items[i].ID, "digest": digest, "status": fillTestStatus(items[i]), "fields": []any{}, "hints": []any{}}
 	}
 	raw, err := json.Marshal(map[string]any{"items": []any{row(0, items[0].Digest), row(0, items[0].Digest), row(2, "错误摘要"), row(3, items[3].Digest)}})
 	requireCurationOK(t, err)
