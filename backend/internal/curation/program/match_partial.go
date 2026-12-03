@@ -47,10 +47,10 @@ func partialAlbumRule(e catalog.CurationEvidence, r sources.Release, snapshot Ma
 	if !r.Complete || !completeMedia(media) || r.Group.ID == "" {
 		return "", 0
 	}
-	return partialStructureRule(e, r, snapshot)
+	return partialStructureRule(e, r, snapshot, false)
 }
 
-func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot) (string, int) {
+func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapshot MatchSnapshot, incompletePlugin bool) (string, int) {
 	discs := e.DiscPositions()
 	media, dropped := orderedMatchMedia(r, len(discs))
 	var c comparison
@@ -66,11 +66,22 @@ func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapsho
 	}
 	local := e.SortedTracks()
 	remote := partialAlbumTracks(r)
-	if len(local) == 0 || len(remote) == 0 || len(local) == len(remote) {
+	if len(local) == 0 || len(remote) == 0 {
 		return "", 0
 	}
 	subset := len(local) < len(remote)
-	same, relaxed := partialAlbumNames(e, r, len(remote))
+	nameCount := len(remote)
+	if incompletePlugin {
+		// 返回的曲目可以恰好覆盖本地整张，但只能证明本地是该发行的子集。
+		if len(local) > len(remote) {
+			return "", 0
+		}
+		subset = true
+		nameCount = max(nameCount, r.TotalTracks)
+	} else if len(local) == len(remote) {
+		return "", 0
+	}
+	same, relaxed := partialAlbumNames(e, r, nameCount)
 	expanded := relaxed && subset
 	if !expanded && (!same || len(tags(e.Tracks, "mb_release")) != 0) {
 		return "", 0
@@ -78,7 +89,7 @@ func partialStructureRule(e catalog.CurationEvidence, r sources.Release, snapsho
 	if snapshot.Method == "acoustid" && !slices.ContainsFunc(local, func(t catalog.CurationTrack) bool { return len(snapshot.RecordingIDs[t.ID]) > 0 }) {
 		return "", 0
 	}
-	if subset && !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
+	if subset && !incompletePlugin && !expanded && !snapshot.possiblePartialCount(len(local), len(remote)) {
 		return "", 0
 	}
 	slices.SortFunc(remote, func(a, b partialTrack) int {

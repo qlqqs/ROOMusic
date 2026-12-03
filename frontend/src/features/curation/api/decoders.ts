@@ -269,7 +269,7 @@ const releaseSummaryDecoder = d.object({
 });
 // 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null（冲突列表待处理项省略）。
 const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() });
-// source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件认到的是同组多版里的一版，只补了封面与年份。
+// source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件只对上一部分曲目或同组有几版都对得上，只补了封面、年份、流派与专辑艺人（ADR 0012 D13）。
 const matchResultShape = {
   source_name: d.optional(d.string({ max: 200 })),
   version_uncertain: d.optional(d.boolean()),

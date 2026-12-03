@@ -126,8 +126,9 @@ func TestPostgreSQLPluginIdentificationVersions(t *testing.T) {
 				}
 				f.count(t, 1, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='release' AND object_id=$2 AND external_id='album-1'`, identFirst, id)
 				f.count(t, 0, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='track'`, identFirst)
-				f.count(t, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field='year' AND value='2024'::jsonb`, id, identFirst)
-				f.count(t, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field<>'year'`, id, identFirst)
+				f.count(t, 2, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2
+				 AND ((field='year' AND value='2024'::jsonb) OR (field='genre' AND value='["Folk"]'::jsonb))`, id, identFirst)
+				f.count(t, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field NOT IN ('year','genre')`, id, identFirst)
 			case "different":
 				if !slices.Contains(r.Conflicts, "different_release_groups") {
 					t.Errorf("不同组冲突 %+v", r)
@@ -142,6 +143,42 @@ func TestPostgreSQLPluginIdentificationVersions(t *testing.T) {
 				}
 				f.wantCalls(t, want...)
 			}
+		})
+	}
+}
+
+func TestPostgreSQLPluginIdentificationPartialCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		unavailableTracks int
+		trackPositions    []int
+	}{
+		{name: "consecutive", unavailableTracks: 1},
+		{name: "gap", unavailableTracks: 2, trackPositions: []int{1, 2, 4, 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newIdentificationFixture(t, "group-a")
+			f.mock.mu.Lock()
+			f.mock.unavailableTracks = tc.unavailableTracks
+			f.mock.trackPositions = tc.trackPositions
+			f.mock.mu.Unlock()
+			id, _ := f.release(t, identTitle, false)
+			mustExec(t, f.integrationTestApplication, `UPDATE releases SET album_artist=NULL,label=NULL WHERE id=$1`, id)
+			refreshFixtureLayers(t, f.integrationTestApplication, id)
+
+			f.run(t)
+			f.wantCalls(t, identFirst+"/by-name", identFirst+"/tracks")
+			if r := f.result(t, id, identFirst, "matched"); !r.VersionUncertain || !slices.Contains(r.AcceptedDifferences, "partial_subset") {
+				t.Errorf("应认出部分覆盖并标记版本存疑，实际 %+v", r)
+			}
+			f.count(t, 3, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2
+			 AND ((field='year' AND value='2024'::jsonb) OR (field='genre' AND value='["Folk"]'::jsonb)
+			 OR (field='album_artist' AND value=to_jsonb($3::text)))`, id, identFirst, identArtist)
+			f.count(t, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field NOT IN ('year','genre','album_artist')`, id, identFirst)
+			f.count(t, 1, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='release' AND object_id=$2 AND external_id='album-1'`, identFirst, id)
+			f.count(t, 0, `SELECT count(*) FROM external_links WHERE source=$1 AND object_type='track'`, identFirst)
+			f.count(t, 0, `SELECT count(*) FROM track_external_values v JOIN tracks t ON t.id=v.track_id
+			 JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1 AND v.source=$2`, id, identFirst)
 		})
 	}
 }

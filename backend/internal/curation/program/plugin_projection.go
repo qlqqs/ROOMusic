@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-const PluginMatchRuleVersion = 1
+const PluginMatchRuleVersion = 2
 
 type pluginSources struct {
 	plugins   []curation.SourceSettings
