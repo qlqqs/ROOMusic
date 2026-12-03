@@ -109,8 +109,8 @@ for (const width of [375, 1440]) {
     } else {
       await heart.click();
     }
-    const notice = row.getByText("没能确认是否已收藏。", { exact: true });
-    const retry = row.getByRole("button", { name: "重新读取《第一乐章》的收藏状态", exact: true });
+    const notice = row.getByText("无法确认是否已收藏。", { exact: true });
+    const retry = row.getByRole("button", { name: "重新加载《第一乐章》的收藏状态", exact: true });
     await expect(notice).toBeVisible();
     await expect(retry).toBeVisible();
     if (narrow) {
@@ -266,7 +266,7 @@ for (const width of widths) {
     await page.mouse.down();
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
     await expect(first).toHaveAttribute("data-dragging", "");
-    await expect(page.getByText("《第一乐章》移到第 2 首。", { exact: true })).toHaveCount(1);
+    await expect(page.getByRole("status").and(page.locator('[aria-live="assertive"]'))).toHaveText("《第一乐章》已移到第 2 首。");
     await screenshot(page, info, width, "playlist-dragging");
     await layout(page, "歌单拖动中");
     await page.mouse.up();
@@ -311,13 +311,13 @@ for (const width of widths) {
     await expect(dialog).toBeVisible();
     const choice = dialog.getByRole("button", { name: new RegExp(`^${longName}`) });
     await expect(choice).toBeDisabled();
-    await expect(choice).toContainText("已在歌单里");
+    await expect(choice).toContainText("已在歌单中");
     const bounds = await dialog.boundingBox();
     expect(bounds?.x ?? -1).toBeGreaterThanOrEqual(0);
     expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width);
     expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     const nameBox = await choice.getByText(longName, { exact: true }).boundingBox();
-    const metaBox = await choice.getByText(/已在歌单里/).boundingBox();
+    const metaBox = await choice.getByText(/已在歌单中/).boundingBox();
     expect(metaBox?.y ?? 0).toBeGreaterThanOrEqual((nameBox?.y ?? 0) + (nameBox?.height ?? 0));
     expect(await visibleLines(dialog.getByRole("button", { name: "新建歌单", exact: true }))).toBe(1);
     await screenshot(page, info, width, "add-to-playlist");
@@ -386,7 +386,7 @@ test("纯键盘：收藏与取消、新建并加入、四种菜单移动、键�
   await page.keyboard.press("Space");
   await expect(firstRow).toHaveAttribute("data-dragging", "");
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByText("《第一乐章》移到第 2 首。", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("status").and(page.locator('[aria-live="assertive"]'))).toHaveText("《第一乐章》已移到第 2 首。");
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: /^拖动《/ }).first()).toHaveAttribute("aria-label", "拖动《第二乐章》调整顺序");
   await keyboardMenu(page, firstRow.getByRole("button", { name: "更多操作", exact: true }), "从歌单移除");
@@ -394,13 +394,14 @@ test("纯键盘：收藏与取消、新建并加入、四种菜单移动、键�
   await expect(page.getByRole("heading", { level: 2, name: "歌曲 1", exact: true })).toBeFocused();
   await keyboardTarget(page, page.getByRole("button", { name: "撤销", exact: true }));
   await expect(firstRow).toBeVisible();
-  await expect(page.getByText("已放回《第一乐章》，在第 2 首。", { exact: true })).toBeVisible();
+  await expect(page.getByText("已放回《第一乐章》，在第 2 首", { exact: true })).toBeVisible();
   await keyboardTarget(page, firstRow.getByRole("button", { name: "播放 第一乐章", exact: true }));
   await expect(page.getByRole("region", { name: "播放器", exact: true }).getByText("第一乐章", { exact: true })).toBeVisible();
 });
 
-test("触屏把手拖动后顺序持久化，刷新不恢复旧顺序", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, baseURL: "http://127.0.0.1:4173", locale: "zh-CN" });
+test("触屏把手拖动后顺序持久化，刷新不恢复旧顺序", async ({ browser, baseURL }) => {
+  if (baseURL === undefined) throw new Error("触屏拖动测试需要配置 baseURL");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, baseURL, locale: "zh-CN" });
   try {
     const { installApiMock } = await import("./support/api-mock");
     const mock = await installApiMock(context, { signedInAs: "listener" });

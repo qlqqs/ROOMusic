@@ -124,7 +124,7 @@ describe("概览的“继续播放”", () => {
     const play = within(card).getByRole("button", { name: `从《${track(2).title}》继续播放` });
     await waitFor(() => expect(play.hasAttribute("disabled")).toBe(false));
     await userEvent.click(play);
-    expect((await within(card).findByRole("status")).textContent).toBe("《Goldberg Variations》没有能播放的曲目。");
+    expect((await within(card).findByRole("status")).textContent).toBe("《Goldberg Variations》没有可播放的曲目。");
     expect(server().queueIds()).toEqual([]);
   });
 });

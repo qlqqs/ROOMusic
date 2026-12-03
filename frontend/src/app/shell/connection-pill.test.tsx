@@ -88,9 +88,9 @@ it("读屏播报按阶段变化，探测中沿用上一句且不播报倒计时"
   setPhase("probing");
   expect(status.textContent).toBe("网络已断开，恢复后会自动重新连接。");
   setPhase("unreachable", Date.now() + 2_000);
-  expect(status.textContent).toBe("连不上服务器，稍后自动重连。");
+  expect(status.textContent).toBe("无法连接服务器，稍后将自动重新连接。");
   setPhase("probing");
-  expect(status.textContent).toBe("连不上服务器，稍后自动重连。");
+  expect(status.textContent).toBe("无法连接服务器，稍后将自动重新连接。");
   setPhase("recovered");
   expect(status.textContent).toBe("已恢复连接。");
   setPhase("online");

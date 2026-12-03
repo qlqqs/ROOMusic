@@ -12,7 +12,7 @@ it("用 alert 显示默认标题、失败文案和复制请求 ID 的入口", ()
   render(<LoadFailure error={error} onRetry={onRetry} />);
 
   const alert = within(screen.getByRole("alert"));
-  expect(alert.getByText("没有读到")).toBeTruthy();
+  expect(alert.getByText("无法加载")).toBeTruthy();
   expect(alert.getByText(message)).toBeTruthy();
   expect(alert.getByRole("button", { name: "复制错误编号" })).toBeTruthy();
   fireEvent.click(alert.getByRole("button", { name: "重试" }));
@@ -40,13 +40,13 @@ it("QueryFailure 没有数据时显示 LoadFailure，有旧数据时切换到带
   const refetch = vi.fn();
   const { rerender } = render(<QueryFailure query={{ data: undefined, error, refetch }} />);
 
-  expect(within(screen.getByRole("alert")).getByText("没有读到")).toBeTruthy();
+  expect(within(screen.getByRole("alert")).getByText("无法加载")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
   expect(refetch).toHaveBeenCalledTimes(1);
 
   rerender(<QueryFailure query={{ data: [], error, refetch }} />);
   const inline = within(screen.getByRole("alert"));
-  expect(inline.queryByText("没有读到")).toBeNull();
+  expect(inline.queryByText("无法加载")).toBeNull();
   expect(inline.getByText(message)).toBeTruthy();
   fireEvent.click(inline.getByRole("button", { name: "重试" }));
   expect(refetch).toHaveBeenCalledTimes(2);

@@ -162,7 +162,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const third = engine.getSnapshot().queue.entries[2]?.entryId;
     await user.click(within(upNext).getByRole("button", { name: "播放《曲目 3》" }));
     await waitFor(() => expect(engine.getSnapshot().current?.entryId).toBe(third));
-    await waitFor(() => expect(within(upNext).getByText("队列里没有接下来的曲目")).toBeTruthy());
+    await waitFor(() => expect(within(upNext).getByText("队列中没有后续曲目")).toBeTruthy());
   });
 
   it("全屏“接下来”在随机模式下写明顺序以实际播放为准", async () => {
@@ -473,7 +473,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const slider = screen.getByRole("slider", { name: "播放器音量" });
     expect((mute as HTMLButtonElement).disabled).toBe(true);
     expect((slider as HTMLInputElement).disabled).toBe(true);
-    expect(slider.closest("[title]")?.getAttribute("title")).toBe("这台设备不能调音量");
+    expect(slider.closest("[title]")?.getAttribute("title")).toBe("此设备无法调节音量");
   });
 
   it("队列抽屉关闭后焦点返回队列图标", async () => {
@@ -514,8 +514,8 @@ describe("播放栏、全屏、队列与信号路径", () => {
     view(<><PlayerBar /><PlayerAnnouncement /></>);
     server.afterNext({ fault: { kind: "transient" }, intent: "pause", status: "paused", stream: null, event: { seq: 99, kind: "transient_failure" } });
     act(() => { engine.playTracks([playerTrack("1")]); });
-    expect(await screen.findByText("读取失败", { exact: true })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("暂时无法读取音频，已暂停，可以重试。");
+    expect(await screen.findByText("加载失败", { exact: true })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("暂时无法加载音频，已暂停，可以重试。");
     await userEvent.click(screen.getByRole("button", { name: "重试播放" }));
     await waitFor(() => expect(engine.getSnapshot().fault).toBeNull());
     expect(server.commands.at(-1)).toEqual({ command: "retry" });
@@ -541,7 +541,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     act(() => { engine.play(); });
     expect(await screen.findByText("请按播放")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "暂停" })).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("浏览器阻止了自动播放，请按播放。");
+    expect(screen.getByRole("status").textContent).toBe("浏览器已阻止自动播放，请点击播放。");
   });
 
   it("缓冲状态保持暂停动作", async () => {
@@ -569,7 +569,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     if (entry === undefined) throw new Error("队列缺少待播放曲目");
     server.afterNext({ failures: { [entry.entryId]: "decode_failed" } });
     act(() => { engine.playEntry(entry.entryId); });
-    expect(await screen.findByText("这首曲目解码失败")).toBeTruthy();
+    expect(await screen.findByText("此曲目解码失败")).toBeTruthy();
   });
 
   it("暂时无法读取与自动播放拒绝进入常驻全局公告", async () => {
@@ -577,10 +577,10 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const region = screen.getByRole("status");
     server.afterNext({ fault: { kind: "transient" }, intent: "pause", status: "paused", stream: null, event: { seq: 99, kind: "transient_failure" } });
     act(() => { engine.playTracks([playerTrack("1")]); });
-    await waitFor(() => expect(region.textContent).toBe("暂时无法读取音频，已暂停，可以重试。"));
+    await waitFor(() => expect(region.textContent).toBe("暂时无法加载音频，已暂停，可以重试。"));
     for (const audio of audios) audio.playBehavior = "not-allowed";
     act(() => { engine.retry(); });
-    await waitFor(() => expect(region.textContent).toBe("浏览器阻止了自动播放，请按播放。"));
+    await waitFor(() => expect(region.textContent).toBe("浏览器已阻止自动播放，请点击播放。"));
     expect(screen.getByRole("status")).toBe(region);
   });
 
@@ -728,7 +728,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     expect(screen.getByRole("menuitem", { name: "下移" }).hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("menuitem", { name: "播放此项" }));
     await waitFor(() => expect(engine.getSnapshot().current?.track.trackId).toBe("track-4"));
-    expect(screen.getByText("队列里没有接下来的曲目")).toBeTruthy();
+    expect(screen.getByText("队列中没有后续曲目")).toBeTruthy();
   });
 
   it("队列随机模式提示只在有接下来曲目时出现，存为歌单插槽收到完整顺序与重复曲目", async () => {
@@ -738,12 +738,12 @@ describe("播放栏、全屏、队列与信号路径", () => {
     await waitFor(() => expect(engine.getSnapshot().queue.mode).toBe("shuffle"));
     const save = vi.fn();
     view(<PlayerQueue headingId="queue-heading" onClose={() => undefined} renderQueueActions={(tracks) => <button onClick={() => save(tracks)}>存为歌单</button>} />);
-    expect(screen.getByText("随机播放时，列表顺序不是实际的播放顺序。")).toBeTruthy();
+    expect(screen.getByText("随机播放时，列表顺序不代表实际播放顺序。")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "存为歌单" }));
     expect(save.mock.calls[0]?.[0].map((track: PlayerTrack) => track.trackId)).toEqual(["track-1", "track-1", "track-2"]);
     await user.click(screen.getByRole("button", { name: "播放《曲目 2》" }));
     await waitFor(() => expect(engine.getSnapshot().current?.track.trackId).toBe("track-2"));
-    expect(screen.queryByText("随机播放时，列表顺序不是实际的播放顺序。")).toBeNull();
+    expect(screen.queryByText("随机播放时，列表顺序不代表实际播放顺序。")).toBeNull();
   });
 
   it("队列菜单移除后焦点到相邻行，移除末项后焦点回到标题", async () => {
@@ -864,7 +864,7 @@ describe("专辑播放入口", () => {
     vi.spyOn(engine, "playTracks").mockReturnValue("queue_full");
     view(<AlbumPlayback release={release()} groupId="group-1" />);
     await userEvent.click(screen.getByRole("button", { name: "播放整张专辑" }));
-    expect(screen.getByRole("status").textContent).toContain("队列已满，请先移除一些条目。");
+    expect(screen.getByRole("status").textContent).toContain("队列已满，请先移除部分条目。");
     expect(server.commands).toEqual([]);
   });
   it("一首都不能播放时禁用整张动作并在头部解释", () => {
@@ -872,7 +872,7 @@ describe("专辑播放入口", () => {
     view(<AlbumPlayback release={release()} groupId="group-1" />);
     expect((screen.getByRole("button", { name: "播放整张专辑" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "随机播放" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/这个版本没有能播放的曲目/)).toBeTruthy();
+    expect(screen.getByText(/此发行没有可播放的曲目/)).toBeTruthy();
   });
   it("整张播放跳过不可播放项（CUE 分轨照常播放），加入队列不打断当前项", async () => {
     view(<AlbumPlayback release={release()} groupId="group-1" />);
@@ -905,7 +905,7 @@ describe("专辑播放入口", () => {
     const tracks = Array.from({ length: MAX_QUEUE_ENTRIES + 1 }, (_, index) => ({ ...first, id: `track-${index}` }));
     view(<AlbumPlayback release={{ ...many, media: [{ ...medium, tracks }] }} groupId="group-1" />);
     await userEvent.click(screen.getByRole("button", { name: "随机播放" }));
-    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除一些条目。");
+    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除部分条目。");
     expect(engine.getSnapshot().queue.mode).toBe("sequential");
     expect(engine.playTracks).not.toHaveBeenCalled();
   });

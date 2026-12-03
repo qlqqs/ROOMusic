@@ -134,7 +134,7 @@ const states: State[] = [
       await page.getByRole("button", { name: "最近播放的更多操作" }).click();
       await page.getByRole("menuitem", { name: "清除播放历史" }).click();
       await page.getByRole("dialog", { name: "清除播放历史？" }).getByRole("button", { name: "清除播放历史" }).click();
-      await expect(page.getByText("已清除你的播放历史。")).toBeVisible();
+      await expect(page.getByText("已清除你的播放历史")).toBeVisible();
     },
   },
   {

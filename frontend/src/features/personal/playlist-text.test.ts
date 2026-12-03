@@ -41,40 +41,40 @@ describe("歌单时长的三种显示状态", () => {
 
 describe("歌单加入与超限提示", () => {
   it("单曲加入写明目标歌单", () => {
-    expect(addedText("晚间聆听", { added_count: 1, existing_count: 0 }, true)).toBe("已加入《晚间聆听》。");
+    expect(addedText("晚间聆听", { added_count: 1, existing_count: 0 }, true)).toBe("已加入《晚间聆听》");
   });
 
   it("批量加入分别报告新增和已经存在的数量", () => {
-    expect(addedText("晚间聆听", { added_count: 12, existing_count: 3 }, false)).toBe("《晚间聆听》：已加入 12 首，3 首已在歌单里。");
+    expect(addedText("晚间聆听", { added_count: 12, existing_count: 3 }, false)).toBe("《晚间聆听》：已加入 12 首，3 首已在歌单中");
   });
 
   it("批量全部新增时省略零首已在歌单里的提示", () => {
-    expect(addedText("晚间聆听", { added_count: 2, existing_count: 0 }, false)).toBe("《晚间聆听》：已加入 2 首。");
+    expect(addedText("晚间聆听", { added_count: 2, existing_count: 0 }, false)).toBe("《晚间聆听》：已加入 2 首");
   });
 
   it("数量使用千位分隔，不把已存在数量加进新增数量", () => {
-    expect(addedText("大歌单", { added_count: 1_234, existing_count: 2_345 }, false)).toBe("《大歌单》：已加入 1,234 首，2,345 首已在歌单里。");
+    expect(addedText("大歌单", { added_count: 1_234, existing_count: 2_345 }, false)).toBe("《大歌单》：已加入 1,234 首，2,345 首已在歌单中");
   });
 
   it("单曲已存在时保留简短提示", () => {
-    expect(addedText("晚间聆听", { added_count: 0, existing_count: 1 }, true)).toBe("已在《晚间聆听》里了。");
+    expect(addedText("晚间聆听", { added_count: 0, existing_count: 1 }, true)).toBe("已在《晚间聆听》中");
   });
 
   it.each([
-    [1, "已在《晚间聆听》里了。"],
-    [3, "这些都已在《晚间聆听》里了。"],
+    [1, "已在《晚间聆听》中"],
+    [3, "这些曲目都已在《晚间聆听》中"],
   ] as const)("批量全部已存在时省略零首新增，按 %i 首选择简短提示", (existing_count, expected) => {
     expect(addedText("晚间聆听", { added_count: 0, existing_count }, false)).toBe(expected);
   });
 
   it("临时超限提示真实超出数量及恢复新增的办法", () => {
-    expect(overLimitText(1)).toBe("歌单比上限多 1 首，先移除一些才能再添加。");
-    expect(overLimitText(1_234)).toBe("歌单比上限多 1,234 首，先移除一些才能再添加。");
+    expect(overLimitText(1)).toBe("歌单比上限多 1 首，请先移除部分曲目再添加。");
+    expect(overLimitText(1_234)).toBe("歌单比上限多 1,234 首，请先移除部分曲目再添加。");
   });
 
   it("容量与版本冲突有具体可操作的提示", () => {
-    expect(playlistMessages.playlist_limit_reached).toBe("歌单已经有 1,000 个了，先删掉一些再新建。");
-    expect(playlistMessages.playlist_track_limit_reached).toBe("歌单最多 10,000 首，放不下这些了。");
-    expect(playlistMessages.revision_conflict).toBe("歌单刚在别处改过，已重新读取，请再试一次。");
+    expect(playlistMessages.playlist_limit_reached).toBe("最多 1,000 个歌单。请先删除部分歌单再新建。");
+    expect(playlistMessages.playlist_track_limit_reached).toBe("歌单最多 10,000 首，无法添加更多曲目。");
+    expect(playlistMessages.revision_conflict).toBe("歌单已在其他地方修改，已重新加载，请重试。");
   });
 });

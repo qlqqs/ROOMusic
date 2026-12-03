@@ -167,7 +167,7 @@ describe("艺人收藏列表与epoch", () => {
     data.state = "preparing";
     const { runtime } = renderApp({ path: "/me/favorites?tab=artists" });
     runtime.queryClient.setDefaultOptions({ queries: { retry: false } });
-    await screen.findByText("艺人信息正在整理，请稍后再试。");
+    await screen.findByText("艺人信息正在整理，请稍后重试。");
     expect(screen.queryByText("还没有收藏的艺人。")).toBeNull();
     data.state = "ready";
     data.epoch++;

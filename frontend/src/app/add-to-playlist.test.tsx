@@ -82,20 +82,20 @@ function choice(dialog: HTMLElement, name: string) {
 const itemPath = (id: string) => `${playlistsPath}/${id}/items`;
 
 describe("添加到歌单：真实专辑头部与曲目行入口", () => {
-  it("单曲查 membership，已有的标已在歌单里并禁用；另一个歌单可加入", async () => {
+  it("单曲查 membership，已有的标已在歌单中并禁用；另一个歌单可加入", async () => {
     const { api, state } = setup();
     state.containing.add(first.id);
     api.on("POST", itemPath(second.id), () => jsonResponse(200, { playlist: { ...second, track_count: 3, revision: 5 }, added_count: 1, existing_count: 0, duplicate_count: 0 }));
     renderApp({ path: `/albums/${group.id}` });
     const dialog = await openSingle();
-    await within(dialog).findByText("2 首 · 已在歌单里");
+    await within(dialog).findByText("2 首 · 已在歌单中");
     expect(api.requestsTo("GET", `${playlistsPath}/containing-track/${singleId}`)).toHaveLength(1);
     expect(choice(dialog, first.name).hasAttribute("disabled")).toBe(true);
     await userEvent.click(choice(dialog, first.name));
     expect(api.requestsTo("POST", itemPath(first.id))).toHaveLength(0);
     expect(choice(dialog, second.name).hasAttribute("disabled")).toBe(false);
     await userEvent.click(choice(dialog, second.name));
-    await screen.findByText(`已加入《${second.name}》。`);
+    await screen.findByText(`已加入《${second.name}》`);
     expect(screen.queryByRole("dialog", { name: "添加到歌单" })).toBeNull();
     expect(api.requestsTo("POST", itemPath(second.id))[0]?.body).toEqual({ expected_revision: 4, track_ids: [singleId] });
   });
@@ -108,7 +108,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     await within(dialog).findByText(first.name);
     expect(within(dialog).getByText(`《${group.representative.title}》的 3 首`)).toBeTruthy();
     await userEvent.click(choice(dialog, first.name));
-    expect(await albumFeedback()).toBe(`《${first.name}》：已加入 2 首，1 首已在歌单里。`);
+    expect(await albumFeedback()).toBe(`《${first.name}》：已加入 2 首，1 首已在歌单中`);
     expect(api.requestsTo("POST", itemPath(first.id))[0]?.body).toEqual({ expected_revision: 4, track_ids: trackIds });
     expect(api.requestsTo("GET", /^\/api\/v1\/me\/playlists\/containing-track\//)).toHaveLength(0);
   });
@@ -120,7 +120,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     const dialog = await openAlbum();
     await within(dialog).findByText(first.name);
     await userEvent.click(choice(dialog, first.name));
-    expect(await albumFeedback()).toBe(`这些都已在《${first.name}》里了。`);
+    expect(await albumFeedback()).toBe(`这些曲目都已在《${first.name}》中`);
     expect(api.requestsTo("POST", itemPath(first.id))).toHaveLength(1);
   });
 
@@ -131,7 +131,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     const dialog = await openAlbum();
     await within(dialog).findByText(first.name);
     await userEvent.click(choice(dialog, first.name));
-    expect(await albumFeedback()).toBe(`《${first.name}》：已加入 3 首。`);
+    expect(await albumFeedback()).toBe(`《${first.name}》：已加入 3 首`);
     expect(api.requestsTo("POST", itemPath(first.id))).toHaveLength(1);
     expect(api.requestsTo("POST", itemPath(first.id))[0]?.body).toEqual({ expected_revision: 4, track_ids: trackIds });
   });
@@ -155,7 +155,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     const dialog = await openAlbum();
     await within(dialog).findByText(first.name);
     await userEvent.click(choice(dialog, first.name));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("歌单最多 10,000 首，放不下这些了。");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("歌单最多 10,000 首，无法添加更多曲目。");
     expect(screen.getByRole("dialog", { name: "添加到歌单" })).toBeTruthy();
     expect(api.requestsTo("POST", itemPath(first.id))[0]?.body).toEqual({ expected_revision: 4, track_ids: trackIds });
     expect(api.requestsTo("POST", itemPath(first.id))).toHaveLength(1);
@@ -170,7 +170,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "新建歌单" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "名字" }), " 旅途 ");
     await userEvent.click(within(dialog).getByRole("button", { name: "新建并加入" }));
-    await screen.findByText("已新建《旅途》，加入了 3 首。");
+    await screen.findByText("已新建《旅途》，并添加 3 首");
     expect(api.requestsTo("POST", playlistsPath)).toHaveLength(1);
     expect(api.requestsTo("POST", playlistsPath)[0]?.body).toEqual({ name: "旅途", track_ids: trackIds });
     expect(api.requestsTo("POST", /^\/api\/v1\/me\/playlists\/[^/]+\/items$/)).toHaveLength(0);
@@ -194,7 +194,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     await within(dialog).findByRole("alert");
     expect(api.requestsTo("POST", playlistsPath)).toHaveLength(1);
     await userEvent.click(within(dialog).getByRole("button", { name: "重试" }));
-    await screen.findByText("已新建《稳定重试》，加入了 3 首。");
+    await screen.findByText("已新建《稳定重试》，并添加 3 首");
     const requests = api.requestsTo("POST", playlistsPath);
     expect(requests).toHaveLength(2);
     expect(requests[0]?.body).toEqual({ name: "稳定重试", track_ids: trackIds });
@@ -267,7 +267,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     const dialog = await openAlbum();
     await within(dialog).findByText(first.name);
     await userEvent.click(choice(dialog, first.name));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("歌单刚在别处改过，已重新读取，请再试一次。");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("歌单已在其他地方修改，已重新加载，请重试。");
     await waitFor(() => expect(choice(dialog, first.name).textContent).toContain("4 首"));
     expect(api.requestsTo("POST", itemPath(first.id))).toHaveLength(1);
     await userEvent.click(choice(dialog, first.name));
@@ -302,7 +302,7 @@ describe("添加到歌单：真实专辑头部与曲目行入口", () => {
     api.on("GET", playlistsPath, () => pending.promise);
     renderApp({ path: `/albums/${group.id}` });
     const dialog = await openAlbum();
-    await within(dialog).findByText("正在读取歌单");
+    await within(dialog).findByText("正在加载歌单…");
     expect(within(dialog).queryByText("还没有歌单。")).toBeNull();
     await act(async () => { pending.resolve(jsonResponse(500, { error: { code: "internal_error", message: "读取失败" }, request_id: "picker-read-error" })); });
     expect((await within(dialog).findByRole("alert")).textContent).not.toContain("picker-read-error");

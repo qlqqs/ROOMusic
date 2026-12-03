@@ -317,8 +317,8 @@ describe("收藏页的保留行与服务端列表", () => {
     setup([]);
     renderApp({ path: "/me/liked" });
     expect(await screen.findByText("还没有喜欢的曲目")).toBeTruthy();
-    expect(screen.getByText(/点曲目旁、播放栏或全屏播放器里的心形/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "去专辑页看看" }).getAttribute("href")).toBe("/albums");
+    expect(screen.getByText(/点击曲目旁、播放栏或全屏播放器中的心形图标/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "浏览专辑" }).getAttribute("href")).toBe("/albums");
     expect(screen.queryByRole("heading", { level: 2, name: /歌曲/ })).toBeNull();
     expect(screen.queryByRole("table", { name: "收藏的曲目" })).toBeNull();
   });

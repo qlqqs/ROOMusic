@@ -140,7 +140,7 @@ describe("星级评分", () => {
     await waitFor(() => expect(stars.getAttribute("aria-valuetext")).toBe("4 星"));
     stars.focus();
     await user.keyboard("1");
-    expect(await screen.findByText("评分没有保存，请稍后再试。")).toBeTruthy();
+    expect(await screen.findByText("无法保存评分，请稍后重试。")).toBeTruthy();
     await waitFor(() => expect(stars.getAttribute("aria-valuetext")).toBe("4 星"));
   });
 
@@ -149,7 +149,7 @@ describe("星级评分", () => {
     api.on("POST", "/api/v1/me/ratings/lookup", () => sampleResponse("errors/personal-database-unavailable"));
     view(<Header />);
     const stars = await slider("评分《测试专辑》");
-    await waitFor(() => expect(stars.getAttribute("aria-valuetext")).toBe("暂时读不到评分"));
+    await waitFor(() => expect(stars.getAttribute("aria-valuetext")).toBe("暂时无法加载评分"));
     expect(stars.getAttribute("aria-disabled")).toBe("true");
     stars.focus();
     await user.keyboard("3");

@@ -121,7 +121,7 @@ describe("PEQ 最小交互", () => {
     const text = "Preamp: -3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1\nChannel: L";
     await user.click(within(dialog).getByRole("textbox", { name: "参数" }));
     await user.paste(text);
-    expect(await within(dialog).findByText("1 段，有 1 行没有识别")).toBeTruthy();
+    expect(await within(dialog).findByText("1 段，有 1 行无法识别")).toBeTruthy();
     const curve = within(dialog).getByRole("img", { name: "频响曲线" });
     await waitFor(() => expect(curve.querySelector("polyline")).not.toBeNull());
     expect(requests).toContainEqual({ path: "/api/v1/me/dsp/peq/import", method: "POST", body: { text } });

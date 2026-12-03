@@ -113,7 +113,7 @@ describe("管家的入口与名字", () => {
       conversationOf(other, { unread: true }),
     ], plans: [planOf(planId, other, [titleItem, mergeItem, rejectItem])] });
     renderApp({ path: "/" });
-    const entry = await screen.findByRole("button", { name: "小蓝", description: "正在回答；3 项修改等你确认；1 个对话有新回答" });
+    const entry = await screen.findByRole("button", { name: "小蓝", description: "正在回答；3 项修改等待你确认；1 个对话有新回答" });
     expect(entry.querySelector("svg[data-variant='topbar'] circle")).toBeTruthy();
     expect(entry.querySelector("span[data-variant='topbar']")).toHaveProperty("textContent", "3");
     expect(entry.querySelectorAll("span[data-variant='topbar']")).toHaveLength(1);

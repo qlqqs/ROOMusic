@@ -108,7 +108,7 @@ export function RatingsView({ tab, minRating, sort, page, renderPlayAll, renderT
 function RatingsEmpty({ tab, filter }: { tab: RatingsTab; filter: Filter }) {
   if (filter.minRating <= 1) {
     return (
-      <EmptyState icon={<Star />} title={`还没有评分的${nounOf(tab)}`}>
+      <EmptyState icon={<Star />} title={`还没有已评分的${nounOf(tab)}`}>
         在专辑页、艺人页的顶部，或曲目的“更多操作”中评分。
       </EmptyState>
     );

@@ -328,9 +328,9 @@ describe("搜索结果页", () => {
     api.on("GET", path, (request) => paramsOf(request.path).get("type") === "tracks" && paramsOf(request.path).get("page") === "99"
       ? jsonResponse(200, { ...tracks, items: [], pagination: { page: 99, page_size: 50, total: relation === "gte" ? 1000 : 1, total_relation: relation, has_more: false } }) : respond(request.path));
     const { history } = renderApp({ path: "/search?q=爱&type=tracks&page=99" });
-    await screen.findByText(/这一页没有结果/);
+    await screen.findByText(/此页没有结果/);
     expect(screen.queryByText("没有找到匹配的曲目。")).toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: "回到第一页" }));
+    await userEvent.click(screen.getByRole("link", { name: "返回第一页" }));
     await screen.findByRole("table", { name: "曲目结果" });
     const params = new URLSearchParams(history.location.search);
     expect(params.get("q")).toBe("爱");
@@ -481,7 +481,7 @@ describe("搜索结果页", () => {
     act(() => history.back());
     const restored = within(await screen.findByRole("region", { name: "最近搜索" }));
     await userEvent.click(restored.getByRole("button", { name: "清空最近搜索" }));
-    expect(screen.getByText("输入艺人、专辑或曲目名开始搜索。")).toBeTruthy();
+    expect(screen.getByText("输入艺人、专辑或曲目名称开始搜索。")).toBeTruthy();
     expect(localStorage.getItem(key)).toBeNull();
   });
 });

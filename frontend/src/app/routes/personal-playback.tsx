@@ -19,7 +19,7 @@ export function personalQueueNotice(queued: number, queue: Pick<PersonalQueueDTO
     unsupported > 0 ? `${formatCount(unsupported)} 首无法在此播放` : "",
   ].filter((part) => part !== "");
   const head = queued === 0 ? "没有可播放的曲目，队列未更改。" : `已选择 ${formatCount(queued)} 首。`;
-  const skippedText = skipped.length === 0 ? "" : `已跳过${skipped.join("、")}。`;
+  const skippedText = skipped.length === 0 ? "" : `已跳过 ${skipped.join("、")}。`;
   const omitted = queue.omitted_count > 0 ? `另有 ${formatCount(queue.omitted_count)} 首超出 ${formatCount(PERSONAL_TRACK_LIMIT)} 首的上限，本次未加入。` : "";
   return `${head}${skippedText}${omitted}`;
 }

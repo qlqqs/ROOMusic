@@ -100,7 +100,7 @@ for (const width of widths) {
     await expect(page.getByRole("menuitem", { name: "下一首播放" })).toBeDisabled();
     await expect(page.getByRole("menuitem", { name: "加入队列" })).toBeDisabled();
     await page.getByRole("menuitem", { name: "从历史中移除" }).click();
-    let dialog = page.getByRole("dialog", { name: "从历史中移除这首曲目？" });
+    let dialog = page.getByRole("dialog", { name: "从播放历史中移除此曲目？" });
     await expect(dialog).toBeVisible();
     await expectNoHorizontalOverflow(page, "移除确认");
     await axe(page, "移除确认");
@@ -140,7 +140,7 @@ test("纯键盘：侧栏进入播放历史，行内播放，更多→移除→�
   await page.keyboard.press("End");
   await expect(page.getByRole("menuitem", { name: "从历史中移除" })).toBeFocused();
   await page.keyboard.press("Enter");
-  let dialog = page.getByRole("dialog", { name: "从历史中移除这首曲目？" });
+  let dialog = page.getByRole("dialog", { name: "从播放历史中移除此曲目？" });
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "从历史中移除" })).toBeFocused();
@@ -156,7 +156,7 @@ test("纯键盘：侧栏进入播放历史，行内播放，更多→移除→�
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "清除播放历史" })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("已清除你的播放历史。")).toBeVisible();
+  await expect(page.getByText("已清除你的播放历史")).toBeVisible();
   await expect(table(page)).toHaveCount(0);
   // “歌曲 N”随清空消失，焦点落到页头的标题。
   await expect(page.getByRole("heading", { level: 1, name: "播放历史" })).toBeFocused();
@@ -187,8 +187,8 @@ test("概览全部历史链接直达历史页，/me 是“我的”页，地址�
   await page.reload();
   await expect(row(page, "历史曲目 51")).toBeVisible();
   await page.goto("/me/history?page=9");
-  await expect(page.getByText(/这一页没有记录。/)).toBeVisible();
+  await expect(page.getByText(/此页没有记录。/)).toBeVisible();
   await expect(page).toHaveURL(/\?page=9$/);
-  await page.getByRole("link", { name: "回到第一页" }).click();
+  await page.getByRole("link", { name: "返回第一页" }).click();
   await expect(row(page, "历史曲目 1")).toBeVisible();
 });

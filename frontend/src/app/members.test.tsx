@@ -305,7 +305,7 @@ describe("新建成员", () => {
 
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("无法确认结果")).toBeTruthy();
-    expect(within(alert).getByText(/不确定操作有没有完成/)).toBeTruthy();
+    expect(within(alert).getByText(/无法确认操作是否完成/)).toBeTruthy();
     expect(within(alert).getByText(/列表已刷新，请确认成员的当前状态后再操作/)).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "重试" })).toBeNull();
     expect(await screen.findByRole("rowheader", { name: /^lost-response/ })).toBeTruthy();

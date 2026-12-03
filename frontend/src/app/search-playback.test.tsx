@@ -106,7 +106,7 @@ describe("搜索曲目播放动作", () => {
     const sources = [...audio.sources];
     const sent = player.server.commands.length;
     await menu(action);
-    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除一些条目。");
+    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除部分条目。");
     expect(player.server.commands).toHaveLength(sent);
     expect(engine.getSnapshot().queue).toBe(queue);
     expect(engine.getSnapshot().queue.entries).toHaveLength(MAX_QUEUE_ENTRIES);
@@ -116,7 +116,7 @@ describe("搜索曲目播放动作", () => {
 
   it.each([
     { kind: "missing", reason: "文件缺失，不能播放" },
-    { kind: "unknown", reason: "这种格式目前不能播放" },
+    { kind: "unknown", reason: "此格式目前无法播放" },
   ])("$kind 不可播，原因与禁用播放按钮关联且两个入队动作也禁用", async ({ kind, reason }) => {
     const item = searchTrackItem();
     if (kind === "missing") item.present = false;

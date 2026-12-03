@@ -170,7 +170,7 @@ describe("个人音乐的跨窗口与聚焦同步", () => {
     const second = await openWindow("窗口二");
     api.on("PUT", targetPath, () => sampleResponse("errors/personal-origin-forbidden"));
     await user.click(first.button);
-    expect(await first.region.findByText("没能收藏，请稍后再试。")).toBeTruthy();
+    expect(await first.region.findByText("无法收藏，请稍后重试。")).toBeTruthy();
     await settled(first.client);
     await settled(second.client);
     expect(first.button.getAttribute("aria-pressed")).toBe("false");

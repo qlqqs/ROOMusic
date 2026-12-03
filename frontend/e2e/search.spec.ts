@@ -246,7 +246,7 @@ test("Shift+Enter 直接播放选中建议，保留浮层并记录最近搜索",
   await expect(recent).toBeHidden();
   await page.goto("/search");
   await expect(visibleSearch(page)).toHaveCount(1);
-  await expect(page.getByText("输入艺人、专辑或曲目名开始搜索。")).toBeVisible();
+  await expect(page.getByText("输入艺人、专辑或曲目名称开始搜索。")).toBeVisible();
 });
 
 test("点击窄屏曲目建议的播放键，整屏搜索层保持打开", async ({ page, backend }) => {

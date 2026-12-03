@@ -89,7 +89,7 @@ describe("统一曲目行动作", () => {
   });
 
   it.each([
-    { index: 1, reason: "这种格式目前不能播放" },
+    { index: 1, reason: "此格式目前无法播放" },
   ])("$reason：原因可见且与播放按钮关联，更多和收藏可用，仅播放项禁用", async ({ index, reason }) => {
     const track = tracks[index];
     if (track === undefined) throw new Error("缺少测试曲目");
@@ -127,7 +127,7 @@ describe("统一曲目行动作", () => {
     const sent = player.server.commands.length;
     for (const name of ["下一首播放", "加入队列"]) {
       await selectAction(name);
-      expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除一些条目。");
+      expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除部分条目。");
       expect(player.server.commands).toHaveLength(sent);
       expect(engine.getSnapshot().queue).toBe(before);
       expect(engine.getSnapshot().queue.entries).toHaveLength(MAX_QUEUE_ENTRIES);

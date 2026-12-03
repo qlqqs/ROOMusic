@@ -69,7 +69,7 @@ test("转移成功后控制目标跟到目标播放区，设备图标变成强�
   await expect(deviceButton(page).locator("..")).not.toHaveAttribute("data-remote");
   const localColor = await deviceButton(page).locator("svg").evaluate((icon) => getComputedStyle(icon).color);
   await openPicker(page);
-  await actions(page, "客厅音箱").getByRole("button", { name: "转到这台设备", exact: true }).click();
+  await actions(page, "客厅音箱").getByRole("button", { name: "转到此设备", exact: true }).click();
   await expect(picker(page)).not.toBeVisible();
   await expect(deviceButton(page)).toHaveAccessibleName("正在控制：客厅音箱");
   // 设备名不是可见文字：按钮里只有图标，外层带远端标记与右上角的小圆点，图标换成强调色。
@@ -115,7 +115,7 @@ test("改名更新设备列表；离线设备删除须先确认队列一起删�
   expect(mock.calls).toContainEqual(expect.objectContaining({ method: "PATCH", path: `${BASE}/devices/${remote.deviceId}`, body: { name: "书房音箱" } }));
   await actions(page, "旧平板").getByRole("button", { name: "删除", exact: true }).click();
   const confirm = page.getByRole("dialog", { name: "删除“旧平板”？", exact: true });
-  await expect(confirm.getByText("它的队列会一起删除。", { exact: true })).toBeVisible();
+  await expect(confirm.getByText("其队列将一并删除。", { exact: true })).toBeVisible();
   expect(mock.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
   await confirm.getByRole("button", { name: "取消", exact: true }).click();
   await expect(actions(page, "旧平板")).toBeVisible();
@@ -162,12 +162,12 @@ test("远端 volume fixed 时播放栏的音量条和全屏的音量按钮禁用
   const volume = bar(page).getByRole("slider", { name: "播放器音量" });
   await expect(volume).toBeDisabled();
   await expect(bar(page).getByRole("button", { name: "静音", exact: true })).toBeDisabled();
-  await expect(volume.locator("..")).toHaveAttribute("title", "这台设备不能调音量");
+  await expect(volume.locator("..")).toHaveAttribute("title", "此设备无法调节音量");
   await bar(page).getByRole("button", { name: "打开全屏播放器", exact: true }).click();
   const fullscreen = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "收起全屏播放器", exact: true }) });
   const fullVolume = fullscreen.getByRole("button", { name: "音量", exact: true });
   await expect(fullVolume).toBeDisabled();
-  await expect(fullVolume.locator("..")).toHaveAttribute("title", "这台设备不能调音量");
+  await expect(fullVolume.locator("..")).toHaveAttribute("title", "此设备无法调节音量");
   await expect(fullscreen.getByRole("slider", { name: "播放器音量" })).toHaveCount(0);
 });
 
@@ -201,7 +201,7 @@ test("纯键盘打开设备列表、跨行移动并转移，Esc 关闭后焦点�
   await expect(picker(page).getByRole("button", { name: /测试浏览器 本机/ })).toBeFocused();
   await tabTo(page, picker(page).getByRole("button", { name: /客厅音箱/ }));
   await expect(picker(page).getByRole("button", { name: /客厅音箱/ })).toBeFocused();
-  await tabTo(page, actions(page, "客厅音箱").getByRole("button", { name: "转到这台设备", exact: true }));
+  await tabTo(page, actions(page, "客厅音箱").getByRole("button", { name: "转到此设备", exact: true }));
   await page.keyboard.press("Enter");
   await expect(picker(page)).not.toBeVisible();
   await expect(deviceButton(page)).toHaveAccessibleName("正在控制：客厅音箱");
@@ -308,7 +308,7 @@ test("远端队列抽屉显示控制目标的当前项与空的接下来，关�
   await expect(drawer).toHaveCSS("transform", "none");
   await expect(drawer.getByRole("heading", { name: "队列", level: 2, exact: true })).toBeVisible();
   await expect(drawer.getByRole("region", { name: "正在播放", exact: true })).toContainText("远端合成曲目");
-  await expect(drawer.getByRole("region", { name: "接下来", exact: true })).toContainText("队列里没有接下来的曲目");
+  await expect(drawer.getByRole("region", { name: "接下来", exact: true })).toContainText("队列中没有后续曲目");
   await expect(drawer.getByRole("button", { name: /^已播放/ })).toHaveCount(0);
   await expect(drawer.getByText("本机合成曲目", { exact: true })).toHaveCount(0);
   await expectNoSeriousViolations(page, "远端队列");

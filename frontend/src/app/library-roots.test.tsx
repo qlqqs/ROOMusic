@@ -268,7 +268,7 @@ describe("新增目录", () => {
     // 结果不确定的提示留在对话框里，输入保留。
     const alert = await within(addDialog()).findByRole("alert");
     expect(within(alert).getByText("无法确认结果")).toBeTruthy();
-    expect(within(alert).getByText(/不确定操作有没有完成/)).toBeTruthy();
+    expect(within(alert).getByText(/无法确认操作是否完成/)).toBeTruthy();
     await waitFor(() => expect(hasRoot("lost-response")).toBe(true));
     expect((within(addDialog()).getByLabelText("目录路径") as HTMLInputElement).value).toBe("/music/lost-response");
 
@@ -408,7 +408,7 @@ describe("停用目录", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "停用目录" }));
 
     expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
-    expect(within(dialog).getByText(/不确定操作有没有完成/)).toBeTruthy();
+    expect(within(dialog).getByText(/无法确认操作是否完成/)).toBeTruthy();
     expect(await within(rowOf("classical-a")).findByText("已停用")).toBeTruthy();
     const operationsBefore = library.operations.length;
 

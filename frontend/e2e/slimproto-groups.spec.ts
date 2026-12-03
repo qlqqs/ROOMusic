@@ -54,7 +54,7 @@ for (const width of [390, 1440]) {
     const player = await playerArea(page, width);
     const picker = page.getByRole("dialog", { name: "播放设备", exact: true });
     await player.getByRole("button", { name: "播放设备", exact: true }).click();
-    await expect(picker.getByText("在「客厅播放器」的组里", { exact: true })).toBeVisible();
+    await expect(picker.getByText("在“客厅播放器”的编组中", { exact: true })).toBeVisible();
     await expect(picker.getByRole("button", { name: /书房播放器/ }), "成员行不能单独选用").toHaveCount(0);
     await picker.getByRole("button", { name: /客厅播放器/ }).click();
     await expect(picker).toBeHidden();
@@ -75,7 +75,7 @@ for (const width of [390, 1440]) {
     // 别人在用：先确认接管，确认后才带 takeover 加入。
     await candidates.getByRole("button", { name: "加入“卧室播放器”" }).click();
     const takeover = page.getByRole("dialog", { name: "接管“卧室播放器”？" });
-    await expect(takeover).toContainText("curator 正在使用这台设备");
+    await expect(takeover).toContainText("curator 正在使用此设备");
     expect(mock.callsTo("POST", membersApi)).toHaveLength(0);
     await takeover.getByRole("button", { name: "接管", exact: true }).click();
     await expect(takeover).toBeHidden();
@@ -111,7 +111,7 @@ for (const width of [390, 1440]) {
     await panel.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(panel).toBeHidden();
     await expect(picker.getByRole("group", { name: "客厅播放器的操作" }).getByRole("button", { name: "编组（3 台）" })).toBeVisible();
-    await expect(picker.getByText("在「客厅播放器」的组里", { exact: true })).toHaveCount(2);
+    await expect(picker.getByText("在“客厅播放器”的编组中", { exact: true })).toHaveCount(2);
     await expectPanelFits(picker.getByRole("list"));
     await expectNoHorizontalOverflow(page, `播放设备（编组） ${width}px`);
     await page.screenshot({ path: `${screenshots}/group-device-list-${width}.png`, animations: "disabled" });

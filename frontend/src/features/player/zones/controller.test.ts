@@ -436,7 +436,7 @@ it("起播类命令被拒为 device_grouped 时记成被拒命令，提示先移
   await waitFor(() => expect(controller.getSnapshot().rejection).toMatchObject({ reason: "device_grouped" }));
   const rejection = controller.getSnapshot().rejection;
   if (rejection === null) throw new Error("应记下被拒的命令");
-  expect(rejectionLabels[rejection.reason]).toBe("这台设备在组里，先移出组。");
+  expect(rejectionLabels[rejection.reason]).toBe("此设备在编组中，请先将其移出编组。");
   // 下一条命令成功后提示清掉。
   controller.playTracks([playerTrack("二")]);
   await waitFor(() => expect(controller.getSnapshot().rejection).toBeNull());

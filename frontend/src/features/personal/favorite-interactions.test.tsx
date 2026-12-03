@@ -155,7 +155,7 @@ describe("心形的真实交互与请求时序", () => {
     await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe(String(!initially)));
     await act(async () => response.resolve(sampleResponse("errors/personal-origin-forbidden")));
     await ready(target, initially);
-    expect(screen.getByRole("status").textContent).toBe(initially ? "没能取消收藏，请稍后再试。" : "没能收藏，请稍后再试。");
+    expect(screen.getByRole("status").textContent).toBe(initially ? "无法取消收藏，请稍后重试。" : "无法收藏，请稍后重试。");
     expect(api.requestsTo(method, targetPath(target))).toHaveLength(1);
   });
 
@@ -192,7 +192,7 @@ describe("心形的真实交互与请求时序", () => {
     expect(heart(trackB).getAttribute("aria-pressed")).toBe("true");
     expect(api.requestsTo("PUT", targetPath(trackA))).toHaveLength(1);
     expect(api.requestsTo("PUT", targetPath(trackB))).toHaveLength(1);
-    expect(screen.getByText("没能收藏，请稍后再试。")).toBeTruthy();
+    expect(screen.getByText("无法收藏，请稍后重试。")).toBeTruthy();
   });
 
   it("同目标跨位置共享进行中状态，连点与键盘再次激活都不再发请求", async () => {
@@ -258,7 +258,7 @@ describe("心形的真实交互与请求时序", () => {
     await user.click(button);
     await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
     await act(async () => response.resolve());
-    expect(await screen.findByText("不确定是否成功，正在重新读取。")).toBeTruthy();
+    expect(await screen.findByText("无法确认是否成功，正在重新加载。")).toBeTruthy();
     await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
     expect(button.getAttribute("aria-busy")).toBe("true");
     expect(api.requestsTo("POST", lookupPath)).toHaveLength(2);
@@ -285,7 +285,7 @@ describe("心形的真实交互与请求时序", () => {
       return sampleResponse("errors/personal-database-unavailable");
     });
     await user.click(first);
-    expect(await screen.findByText("不确定是否成功，正在重新读取。")).toBeTruthy();
+    expect(await screen.findByText("无法确认是否成功，正在重新加载。")).toBeTruthy();
     await waitFor(() => expect(api.requestsTo("POST", lookupPath)).toHaveLength(4));
     const busyWhileReading = [first.getAttribute("aria-busy"), second.getAttribute("aria-busy")];
     await user.click(second);
@@ -306,7 +306,7 @@ describe("心形的真实交互与请求时序", () => {
       return sampleResponse("errors/personal-database-unavailable");
     });
     await user.click(button);
-    expect(await screen.findByText("没能确认是否已收藏。")).toBeTruthy();
+    expect(await screen.findByText("无法确认是否已收藏。")).toBeTruthy();
     await waitFor(() => {
       expect(api.requestsTo("POST", lookupPath)).toHaveLength(2);
       expect(client.isFetching()).toBe(0);
@@ -332,7 +332,7 @@ describe("心形的真实交互与请求时序", () => {
     });
     await user.click(first);
     for (const area of ["列表", "播放器"]) {
-      expect(await within(screen.getByRole("region", { name: area })).findByText("没能确认是否已收藏。")).toBeTruthy();
+      expect(await within(screen.getByRole("region", { name: area })).findByText("无法确认是否已收藏。")).toBeTruthy();
     }
     await waitFor(() => expect(client.isFetching()).toBe(0));
     for (const button of [first, second]) {
@@ -346,7 +346,7 @@ describe("心形的真实交互与请求时序", () => {
 
     const reread = deferred<void>();
     api.on("POST", lookupPath, async (request) => { await reread.promise; return lookup(request); });
-    await user.click(within(screen.getByRole("region", { name: "播放器" })).getByRole("button", { name: `重新读取《${trackA.title}》的收藏状态` }));
+    await user.click(within(screen.getByRole("region", { name: "播放器" })).getByRole("button", { name: `重新加载《${trackA.title}》的收藏状态` }));
     await waitFor(() => expect(api.requestsTo("POST", lookupPath)).toHaveLength(6));
     for (const button of [first, second]) {
       expect(button.getAttribute("aria-busy")).toBe("true");
@@ -356,8 +356,8 @@ describe("心形的真实交互与请求时序", () => {
     await ready(trackA, serverFavorited);
     await ready(trackA, serverFavorited, "播放器");
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(screen.queryByText("没能确认是否已收藏。")).toBeNull();
-    expect(screen.queryByRole("button", { name: `重新读取《${trackA.title}》的收藏状态` })).toBeNull();
+    expect(screen.queryByText("无法确认是否已收藏。")).toBeNull();
+    expect(screen.queryByRole("button", { name: `重新加载《${trackA.title}》的收藏状态` })).toBeNull();
     expect(api.requestsTo("PUT", targetPath(trackA))).toHaveLength(1);
     expect(api.requestsTo("DELETE", targetPath(trackA))).toHaveLength(0);
 

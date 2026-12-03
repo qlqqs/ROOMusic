@@ -108,7 +108,7 @@ describe("历史页播放动作", () => {
     const sent = player.server.commands.length;
     await ready(`播放 ${item.title}`);
     await menu(action);
-    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除一些条目。");
+    expect(screen.getByRole("status").textContent).toBe("队列已满，请先移除部分条目。");
     expect(player.server.commands).toHaveLength(sent);
     expect(engine.getSnapshot().queue.entries).toHaveLength(MAX_QUEUE_ENTRIES);
   });
@@ -136,7 +136,7 @@ describe("历史页播放动作", () => {
     view(<HistoryPlayAll />);
     await ready("播放全部");
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText("已选择 999 首，跳过 1 首不可播放的曲目。历史太长，只取了最近的 1,000 首。")).toBeTruthy();
+    expect(await screen.findByText("已选择 999 首，跳过 1 首不可播放的曲目。播放历史过长，只选取最近的 1,000 首。")).toBeTruthy();
     await waitFor(() => expect(queueIds(engine)).toEqual(items.slice(1, 1000).map((item) => item.track_id)));
   });
 
@@ -150,7 +150,7 @@ describe("历史页播放动作", () => {
     const before = engine.getSnapshot().queue;
     await ready("播放全部");
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText(truncated ? "这 1,000 首都不能播放，队列没有变。历史太长，只取了最近的 1,000 首。" : "这 2 首都不能播放，队列没有变。")).toBeTruthy();
+    expect(await screen.findByText(truncated ? "这 1,000 首都无法播放，队列未更改。播放历史过长，只选取最近的 1,000 首。" : "这 2 首都无法播放，队列未更改。")).toBeTruthy();
     expect(engine.getSnapshot().queue).toBe(before);
   });
 

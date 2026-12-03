@@ -187,7 +187,7 @@ describe("侧栏的歌单导航", () => {
     state.deleted = true;
     renderApp({ path: "/me/playlists" });
     expect(await screen.findByText("还没有歌单")).toBeTruthy();
-    expect(screen.getByText(/把喜欢的曲目收成一组/)).toBeTruthy();
+    expect(screen.getByText(/将喜欢的曲目整理成歌单/)).toBeTruthy();
     const content = within(screen.getByRole("region", { name: "全部歌单" }));
     expect(content.getAllByRole("button", { name: "新建歌单" })).toHaveLength(1);
     await userEvent.click(content.getByRole("button", { name: "新建歌单" }));
@@ -261,12 +261,12 @@ describe("侧栏的歌单导航", () => {
 });
 
 describe("歌单详情的顺序、冲突与稳定重试", () => {
-  it("歌单里还没有曲目时是空状态，给出去专辑里挑选的入口", async () => {
+  it("歌单里还没有曲目时是空状态，给出浏览专辑的入口", async () => {
     setup(0);
     renderApp({ path: pagePath });
     expect(await screen.findByText("歌单里还没有曲目")).toBeTruthy();
-    expect(screen.getByText(/选“添加到歌单…”/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "去专辑里挑选" }).getAttribute("href")).toBe("/albums");
+    expect(screen.getByText(/选择“添加到歌单…”/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "浏览专辑" }).getAttribute("href")).toBe("/albums");
     expect(screen.queryByRole("table", { name: "歌单曲目" })).toBeNull();
   });
 
@@ -352,7 +352,7 @@ describe("歌单详情的顺序、冲突与稳定重试", () => {
     renderApp({ path: pagePath });
     await openActions(first.track.title);
     await userEvent.click(screen.getByRole("menuitem", { name: "下移" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("歌单刚在别处改过，已重新读取，请再试一次。");
+    expect((await screen.findByRole("alert")).textContent).toContain("歌单已在其他地方修改，已重新加载，请重试。");
     await waitFor(() => expect(titles()).toEqual([3, 1, 2].map((index) => `拖动《歌单曲目 ${index}》调整顺序`)));
     expect(api.requestsTo("POST", `${itemsPath}/${first.id}/move`)).toHaveLength(1);
     expect(api.requestsTo("GET", playlistPath).length).toBeGreaterThan(1);
@@ -392,7 +392,7 @@ describe("歌单移除与服务端撤销位置", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: /歌曲\s*2/ }));
     expect(api.requestsTo("DELETE", `${itemsPath}/${second.id}`)).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    await screen.findByText(`已放回《${second.track.title}》，在第 2 首。`);
+    await screen.findByText(`已放回《${second.track.title}》，在第 2 首`);
     await waitFor(() => expect(titles()).toEqual([3, 2, 1].map((index) => `拖动《歌单曲目 ${index}》调整顺序`)));
     expect(api.requestsTo("POST", `${playlistPath}/restore`)[0]?.body).toEqual({ token: undoToken });
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
@@ -414,7 +414,7 @@ describe("歌单移除与服务端撤销位置", () => {
     await waitFor(() => expect(runtime.queryClient.isFetching()).toBe(0));
     expect(screen.getByRole("button", { name: "撤销" }).hasAttribute("disabled")).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    await screen.findByText(`已放回《${second.track.title}》，在第 51 首。`);
+    await screen.findByText(`已放回《${second.track.title}》，在第 51 首`);
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("page")).toBe("2"));
     await screen.findByText(second.track.title, { exact: true });
     expect(titles()).toEqual([`拖动《${second.track.title}》调整顺序`]);
@@ -441,7 +441,7 @@ describe("歌单移除与服务端撤销位置", () => {
     renderApp({ path: pagePath });
     await remove(second.track.title);
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    await screen.findByText(outcome === "already_present" ? `《${second.track.title}》已在歌单里。` : `已放回《${second.track.title}》，在第 ${position} 首。`);
+    await screen.findByText(outcome === "already_present" ? `《${second.track.title}》已在歌单中` : `已放回《${second.track.title}》，在第 ${position} 首`);
     await waitFor(() => expect(titles()[position - 1]).toBe(`拖动《${second.track.title}》调整顺序`));
     expect(titles()).toHaveLength(3);
     expect(screen.getAllByText(second.track.title, { exact: true })).toHaveLength(1);
@@ -466,7 +466,7 @@ describe("歌单移除与服务端撤销位置", () => {
     expect(screen.queryByText(`已移除《${second.track.title}》`)).toBeNull();
     expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "撤销" }));
-    await screen.findByText(`已放回《${third.track.title}》，在第 2 首。`);
+    await screen.findByText(`已放回《${third.track.title}》，在第 2 首`);
     expect(api.requestsTo("POST", `${playlistPath}/restore`)[0]?.body).toEqual({ token: latestToken });
   });
 });
@@ -476,7 +476,7 @@ describe("歌单的容量、删除与表单", () => {
     const { state } = setup(51);
     state.total = 10_003;
     renderApp({ path: pagePath });
-    await screen.findByText("歌单比上限多 3 首，先移除一些才能再添加。");
+    await screen.findByText("歌单比上限多 3 首，请先移除部分曲目再添加。");
     await openActions(second.track.title);
     for (const name of ["上移", "下移", "移到最前", "移到最后", "从歌单移除"]) expect(screen.getByRole("menuitem", { name }).hasAttribute("disabled")).toBe(false);
   });
@@ -569,7 +569,7 @@ describe("歌单的容量、删除与表单", () => {
     const dialog = await screen.findByRole("dialog", { name: "新建歌单" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "名字" }), "满额后的新歌单");
     await userEvent.click(within(dialog).getByRole("button", { name: "新建" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("歌单已经有 1,000 个了，先删掉一些再新建。");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("最多 1,000 个歌单。请先删除部分歌单再新建。");
     expect(screen.getByRole("dialog", { name: "新建歌单" })).toBeTruthy();
     expect(api.requestsTo("POST", playlistsPath)).toHaveLength(1);
   });

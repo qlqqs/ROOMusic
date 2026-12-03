@@ -81,7 +81,7 @@ describe("播放设备按钮", () => {
     vi.useFakeTimers();
     const { rerender } = viewDevice("remote");
     const name = "正在控制：客厅音箱";
-    const staleName = `${name}（和服务器断开，播放状态可能不是最新）`;
+    const staleName = `${name}（与服务器断开连接，播放状态可能不是最新）`;
     const setConnected = (streamConnected: boolean) => {
       snapshot = { ...snapshot, streamConnected };
       rerender(<DeviceButton className="where" />);
@@ -149,7 +149,7 @@ describe("播放设备列表的局域网操作", () => {
     expect(within(remoteRow(picker)).getByText("局域网")).toBeTruthy();
     expect(within(remoteRow(picker)).getByText("小林 正在使用")).toBeTruthy();
     await user.click(remoteRow(picker));
-    expect(takeoverDialog().textContent).toContain("小林 正在使用这台设备");
+    expect(takeoverDialog().textContent).toContain("小林 正在使用此设备");
     expect(activate).not.toHaveBeenCalled();
     await user.click(within(takeoverDialog()).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog", { name: "接管“客厅音箱”？" })).toBeNull();
@@ -189,7 +189,7 @@ describe("播放设备列表的局域网操作", () => {
     const activate = vi.spyOn(engine, "activateDevice").mockReturnValue(activation.promise);
     const transfer = vi.spyOn(engine, "transfer").mockResolvedValue(undefined);
     const picker = await open(user);
-    await user.click(remoteActions(picker).getByRole("button", { name: "转到这台设备" }));
+    await user.click(remoteActions(picker).getByRole("button", { name: "转到此设备" }));
     expect(activate).toHaveBeenCalledExactlyOnceWith(remoteDeviceId, false);
     expect(transfer).not.toHaveBeenCalled();
     await act(async () => activation.resolve(undefined));
@@ -203,7 +203,7 @@ describe("播放设备列表的局域网操作", () => {
     const opener = remoteActions(await open(user)).getByRole("button", { name: "采样率上限" });
     const dialog = () => within(screen.getByRole("dialog", { name: "“客厅音箱”的采样率上限" }));
     await user.click(opener);
-    expect(dialog().getByText(/这台设备没有说明它支持的格式/)).toBeTruthy();
+    expect(dialog().getByText(/此设备未声明支持的格式/)).toBeTruthy();
     expect(dialog().getAllByRole("radio")).toHaveLength(4);
     for (const rate of ["44.1 kHz", "48 kHz", "96 kHz", "192 kHz"]) expect(dialog().getByRole("radio", { name: rate })).toBeTruthy();
     expect(dialog().getByRole<HTMLInputElement>("radio", { name: "48 kHz" }).checked).toBe(true);
@@ -247,7 +247,7 @@ describe("播放设备列表的局域网操作", () => {
     expect(remoteActions(picker).queryByRole("button", { name: "采样率上限" })).toBeNull();
     await user.click(remoteRow(picker));
     expect(select).toHaveBeenCalledExactlyOnceWith(remoteZoneId);
-    await user.click(remoteActions(await open(user)).getByRole("button", { name: "转到这台设备" }));
+    await user.click(remoteActions(await open(user)).getByRole("button", { name: "转到此设备" }));
     expect(transfer).toHaveBeenCalledExactlyOnceWith(snapshot.zone?.zoneId, remoteZoneId);
     expect(activate).not.toHaveBeenCalled();
   });
@@ -317,25 +317,25 @@ describe("播放设备列表的编组", () => {
     const select = vi.spyOn(engine, "setControlTarget").mockImplementation(() => undefined);
     const activate = vi.spyOn(engine, "activateDevice").mockResolvedValue(undefined);
     const picker = await open(user);
-    expect(picker.getByText("在「客厅」的组里")).toBeTruthy();
+    expect(picker.getByText("在“客厅”的编组中")).toBeTruthy();
     expect(picker.queryByRole("button", { name: /书房/ }), "成员行不是可点选的按钮").toBeNull();
     const memberActions = actions(picker, "书房");
-    expect(memberActions.queryByRole("button", { name: "转到这台设备" })).toBeNull();
+    expect(memberActions.queryByRole("button", { name: "转到此设备" })).toBeNull();
     expect(memberActions.queryByRole("button", { name: /^编组/ })).toBeNull();
-    await user.click(picker.getByText("在「客厅」的组里"));
+    await user.click(picker.getByText("在“客厅”的编组中"));
     expect(select).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
     await user.click(memberActions.getByRole("button", { name: "移出组" }));
     expect(remove).toHaveBeenCalledExactlyOnceWith(leaderZone.zoneId, member.deviceId);
     // 不是成员的设备照常可以转过去。
-    expect(actions(picker, "卧室").getByRole("button", { name: "转到这台设备" })).toBeTruthy();
+    expect(actions(picker, "卧室").getByRole("button", { name: "转到此设备" })).toBeTruthy();
   });
 
   it("主设备不在列表里时，成员行写“另一台设备”", async () => {
     const user = userEvent.setup();
     viewGroups({ target: null, grouped: true, leaderVisible: false });
     const picker = await open(user);
-    expect(picker.getByText("在「另一台设备」的组里")).toBeTruthy();
+    expect(picker.getByText("在“另一台设备”的编组中")).toBeTruthy();
   });
 
   it("移出组失败时在列表里提示", async () => {

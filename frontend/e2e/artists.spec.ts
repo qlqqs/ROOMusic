@@ -83,7 +83,7 @@ for (const path of ["/artists", "detail", "/me/favorites?tab=artists", "/artist-
     const seed = seedArtistsE2E(mock, { favorite: true });
     seed.data.state = "preparing";
     await page.goto(path === "detail" ? `/artists/${seed.artist.id}` : path);
-    const hint = page.getByText("艺人信息正在整理，请稍后再试。", { exact: true });
+    const hint = page.getByText(path === "/me/favorites?tab=artists" ? "艺人信息正在整理，请稍后重试。" : "艺人信息正在整理，请稍后再试。", { exact: true });
     await expect(hint).toBeVisible();
     await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "艺人", exact: true })).toBeVisible();
     await expect(page.getByText("资料库里还没有艺人。", { exact: true })).toHaveCount(0);

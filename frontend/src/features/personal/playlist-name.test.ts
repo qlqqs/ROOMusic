@@ -16,7 +16,7 @@ describe("歌单名字", () => {
 
   it.each(["曲", "A", "𝄞", "🎵"])("按 Unicode 码点计数：%s 重复 100 次通过，101 次拒绝", (character) => {
     expect(playlistNameProblem(character.repeat(100))).toBeNull();
-    expect(playlistNameProblem(character.repeat(101))).toBe("名字最多 100 个字。");
+    expect(playlistNameProblem(character.repeat(101))).toBe("名称最多 100 个字。");
     expect(playlistNameProblem(`\u3000${character.repeat(100)}\u3000`)).toBeNull();
   });
 
@@ -24,12 +24,12 @@ describe("歌单名字", () => {
     const hundred = "曲🎵".repeat(50);
     expect(hundred.length).toBe(150);
     expect(playlistNameProblem(hundred)).toBeNull();
-    expect(playlistNameProblem(`${hundred}终`)).toBe("名字最多 100 个字。");
+    expect(playlistNameProblem(`${hundred}终`)).toBe("名称最多 100 个字。");
   });
 
   it("组合音符各自占码点，不把字素簇当成单一码点", () => {
     expect(playlistNameProblem("é".repeat(50))).toBeNull();
-    expect(playlistNameProblem(`${"é".repeat(50)}a`)).toBe("名字最多 100 个字。");
+    expect(playlistNameProblem(`${"é".repeat(50)}a`)).toBe("名称最多 100 个字。");
   });
 
   const controls = [
@@ -38,7 +38,7 @@ describe("歌单名字", () => {
   ];
   it.each(controls.map((code) => [code.toString(16).padStart(4, "0"), code] as const))("拒绝名字中的控制字符 U+%s", (_label, code) => {
     // 放在中间，避免首尾空白规范化先去掉待验证字符。
-    expect(playlistNameProblem(`前${String.fromCodePoint(code)}后`)).toBe("名字里有不能用的字符。");
+    expect(playlistNameProblem(`前${String.fromCodePoint(code)}后`)).toBe("名称包含不允许的字符。");
   });
 
   it("普通标点与非控制 Unicode 字符可以作为名字", () => {

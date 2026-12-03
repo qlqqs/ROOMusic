@@ -88,7 +88,7 @@ describe("“我的”页（/me）", () => {
     setup({ playlists: () => sampleResponse("playlists/list-empty") });
     renderApp({ path: "/me" });
     await screen.findByRole("heading", { level: 1, name: "我的" });
-    expect(await section("我的歌单").findByText("还没有歌单，点“＋”新建一个。")).toBeTruthy();
+    expect(await section("我的歌单").findByText("还没有歌单。点击“＋”新建歌单。")).toBeTruthy();
     expect(section("我的歌单").queryByRole("link")).toBeNull();
   });
 

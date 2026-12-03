@@ -134,7 +134,7 @@ describe("我的评分", () => {
   it("一条评分都没有：说明在哪里打分", async () => {
     setup([]);
     renderApp({ path: "/me/ratings" });
-    expect(await screen.findByText("还没有评过分的曲目")).toBeTruthy();
+    expect(await screen.findByText("还没有已评分的曲目")).toBeTruthy();
   });
 
   it("“播放全部”按当前筛选与排序读取候选并开始播放", async () => {

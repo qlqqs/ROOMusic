@@ -159,7 +159,7 @@ describe("窄屏底部标签栏", () => {
     setup({ steward: "active" });
     renderApp({ path: "/" });
     await screen.findByRole("heading", { name: "概览" });
-    const link = await within(bar()).findByRole("link", { name: "小蓝", description: "正在回答；2 项修改等你确认；1 个对话有新回答" });
+    const link = await within(bar()).findByRole("link", { name: "小蓝", description: "正在回答；2 项修改等待你确认；1 个对话有新回答" });
     expect(link.querySelector("svg[data-variant='tabbar'] circle")).toBeTruthy();
     const badges = link.querySelectorAll("span[data-variant='tabbar']");
     expect(Array.from(badges, (badge) => badge.textContent)).toEqual(["2"]);

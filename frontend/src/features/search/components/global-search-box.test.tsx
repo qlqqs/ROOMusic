@@ -209,7 +209,7 @@ describe("全局搜索建议框", () => {
     expect(history.location.pathname).toBe("/");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     const errorId = input.getAttribute("aria-describedby");
-    expect(errorId === null ? "" : document.getElementById(errorId)?.textContent).toContain("搜索词太长了");
+    expect(errorId === null ? "" : document.getElementById(errorId)?.textContent).toContain("搜索词过长");
     change(input, `  ${valid}  `);
     expect(input.getAttribute("aria-invalid")).toBeNull();
     await tick(250);
@@ -362,7 +362,7 @@ describe("全局搜索建议框", () => {
     expect(option?.textContent).toContain(track.title);
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     const toast = within(screen.getByRole("region", { name: "提示" }));
-    expect(toast.getByText(`《${track.title}》这种格式目前不能播放`)).toBeTruthy();
+    expect(toast.getByText(`《${track.title}》此格式目前无法播放`)).toBeTruthy();
     expect(selectedOption(input)).toBe(option);
     expect(history.location.pathname).toBe("/");
     expect(api.requestsTo("POST", /\/commands$/)).toHaveLength(0);

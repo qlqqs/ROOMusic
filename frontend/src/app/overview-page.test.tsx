@@ -85,7 +85,7 @@ describe("概览资料库状态表", () => {
     setup("admin");
     renderApp();
     const table = await statusTable();
-    await waitFor(() => expect(within(table).queryByText("正在读取…")).toBeNull());
+    await waitFor(() => expect(within(table).queryByText("正在加载…")).toBeNull());
     expect(statusLabels(table)).toEqual(["扫描", "音频分析", "需要关注", "自动整理", "音乐目录", "成员"]);
     const hrefOf = (label: string) => within(statusRow(table, label)).queryByRole("link")?.getAttribute("href") ?? null;
     expect(hrefOf("扫描")).toBe("/settings/library");
@@ -106,7 +106,7 @@ describe("概览资料库状态表", () => {
     const api = setup("user");
     renderApp();
     const table = await statusTable();
-    await waitFor(() => expect(within(table).queryByText("正在读取…")).toBeNull());
+    await waitFor(() => expect(within(table).queryByText("正在加载…")).toBeNull());
     expect(statusLabels(table)).toEqual(["扫描", "音频分析", "需要关注"]);
     expect(within(statusRow(table, "扫描")).queryByRole("link")).toBeNull();
     expect(within(statusRow(table, "需要关注")).getByRole("link").getAttribute("href")).toBe("/albums?attention=required");
@@ -141,15 +141,15 @@ describe("概览资料库状态表", () => {
     else expect(link).toBeNull();
   });
 
-  it("第一次读取失败时这一行写“无法读取”并可重试，其余行照常", async () => {
+  it("第一次读取失败时这一行写“无法加载”并可重试，其余行照常", async () => {
     const api = setup("user");
     api.on("GET", "/api/v1/audio-analysis/progress", () => jsonResponse(500, { error: { code: "internal_error", message: "服务器内部错误" }, request_id: "req-1" }));
     renderApp();
     const table = await statusTable();
-    await waitFor(() => expect(statusRow(table, "音频分析").textContent).toContain("无法读取"));
+    await waitFor(() => expect(statusRow(table, "音频分析").textContent).toContain("无法加载"));
     expect(statusRow(table, "扫描").textContent).toContain("没有正在运行的扫描");
     api.on("GET", "/api/v1/audio-analysis/progress", () => jsonResponse(200, { total: 10, analyzed: 3, failed: 0, state: "running" }));
-    await userEvent.click(within(statusRow(table, "音频分析")).getByRole("button", { name: "重试读取音频分析" }));
+    await userEvent.click(within(statusRow(table, "音频分析")).getByRole("button", { name: "重新加载音频分析" }));
     await waitFor(() => expect(statusRow(table, "音频分析").textContent).toContain("已分析 3 / 10 首"));
   });
 });
@@ -166,7 +166,7 @@ describe("概览音频分析状态", () => {
     api.on("GET", "/api/v1/audio-analysis/progress", () => jsonResponse(200, progress));
     renderApp();
     const table = await statusTable();
-    await waitFor(() => expect(statusRow(table, "音频分析").textContent).not.toContain("正在读取…"));
+    await waitFor(() => expect(statusRow(table, "音频分析").textContent).not.toContain("正在加载…"));
     const row = statusRow(table, "音频分析");
     for (const text of contains) expect(within(row).getByText(text)).toBeTruthy();
     for (const text of missing) expect(row.textContent).not.toContain(text);

@@ -59,7 +59,7 @@ describe("艺人收藏独立lookup", () => {
     view(<FavoriteStatusScope trackIds={[trackId]} artistIds={[id]}><FavoriteButton target={{ kind: "track", id: trackId, title: "曲目" }} /><FavoriteButton target={{ kind: "artist", id, title: "艺人" }} /></FavoriteStatusScope>);
     await waitFor(() => expect(screen.getByRole("button", { name: "收藏《曲目》" }).hasAttribute("disabled")).toBe(false));
     hover(heart("艺人"));
-    await waitFor(() => expect(screen.getByText("暂时读不到收藏状态").getAttribute("aria-hidden")).toBe("true"));
+    await waitFor(() => expect(screen.getByText("暂时无法加载收藏状态").getAttribute("aria-hidden")).toBe("true"));
     expect(heart("艺人").hasAttribute("disabled")).toBe(true);
     const bodies = api.requestsTo("POST", "/api/v1/me/favorites/lookup").map((request) => request.body);
     expect(bodies).toContainEqual({ track_ids: [trackId], group_ids: [] });
@@ -87,7 +87,7 @@ describe("艺人收藏独立lookup", () => {
     await waitFor(() => expect(heart("艺人").hasAttribute("disabled")).toBe(false));
     data.state = "preparing";
     await userEvent.click(heart("艺人"));
-    expect(await screen.findByText("艺人信息正在整理，请稍后再试。")).toBeTruthy();
+    expect(await screen.findByText("艺人信息正在整理，请稍后重试。")).toBeTruthy();
     expect(heart("艺人").getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText(/数据库/)).toBeNull();
   });

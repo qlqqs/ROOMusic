@@ -154,7 +154,7 @@ for (const width of [390, 1440]) {
 
     await row.click();
     const takeover = page.getByRole("dialog", { name: `接管“${rendererName}”？` });
-    await expect(takeover).toContainText("curator 正在使用这台设备");
+    await expect(takeover).toContainText("curator 正在使用此设备");
     await expectPanelFits(takeover);
     expect(mock.callsTo("POST", `${deviceApi}/activate`)).toHaveLength(0);
     await takeover.getByRole("button", { name: "接管", exact: true }).click();
@@ -167,7 +167,7 @@ for (const width of [390, 1440]) {
     const openRate = picker.getByRole("group", { name: `${rendererName}的操作` }).getByRole("button", { name: "采样率上限" });
     await openRate.click();
     const rate = page.getByRole("dialog", { name: `“${rendererName}”的采样率上限` });
-    await expect(rate.getByText(/没有说明它支持的格式/)).toBeVisible();
+    await expect(rate.getByText(/此设备未声明支持的格式/)).toBeVisible();
     await expect(rate.getByRole("radio", { name: "48 kHz", exact: true })).toBeChecked();
     await rate.getByRole("radio", { name: "96 kHz", exact: true }).check();
     await rate.getByRole("button", { name: "保存" }).click();

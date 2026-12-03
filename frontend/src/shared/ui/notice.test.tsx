@@ -80,13 +80,13 @@ describe("FailureNotice", () => {
 
   it("写请求的网络失败说明结果未知", () => {
     render(<FailureNotice error={new ApiError({ kind: "network", requestId: "web-1" })} context="write" />);
-    expect(screen.getByRole("alert").textContent).toContain("不确定操作有没有完成");
+    expect(screen.getByRole("alert").textContent).toContain("无法确认操作是否完成");
   });
 
-  it("不是 ApiError 的错误显示未预期的错误，不泄露内部信息", () => {
+  it("不是 ApiError 的错误显示未知错误，不泄露内部信息", () => {
     render(<FailureNotice error={new Error("secret stack detail")} />);
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("未预期的错误");
+    expect(alert.textContent).toContain("未知错误");
     expect(alert.textContent).not.toContain("secret");
   });
 });

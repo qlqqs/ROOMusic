@@ -84,11 +84,11 @@ describe("编组面板", () => {
       expect.stringContaining("已掉线：看不到的设备"),
     ]);
     const [leaderRow, , , hiddenRow] = members.map((item) => within(item));
-    expect(leaderRow?.queryByRole("button", { name: /移出组/ }), "主设备不能移出").toBeNull();
-    expect(hiddenRow?.getByRole("button", { name: "把“看不到的设备”移出组" })).toBeTruthy();
+    expect(leaderRow?.queryByRole("button", { name: /移出编组/ }), "主设备不能移出").toBeNull();
+    expect(hiddenRow?.getByRole("button", { name: "将“看不到的设备”移出编组" })).toBeTruthy();
     expect(hiddenRow?.queryByRole("slider")).toBeNull();
     expect(hiddenRow?.queryByRole("spinbutton")).toBeNull();
-    expect(panel.getByText("毫秒级同步，适合不同房间；同一房间的左右声道请用一台播放器。")).toBeTruthy();
+    expect(panel.getByText("毫秒级同步，适用于不同房间；同一房间的左右声道请使用同一台播放器。")).toBeTruthy();
   });
 
   it("可以加入的只有在线、不在任何组里的其他 SlimProto 设备，别人在用的写出占用者", () => {
@@ -113,7 +113,7 @@ describe("编组面板", () => {
     const add = vi.spyOn(engine, "addGroupMember").mockResolvedValue(undefined);
     await user.click(panel.getByRole("button", { name: "加入“阁楼”" }));
     const confirm = () => screen.getByRole("dialog", { name: "接管“阁楼”？" });
-    expect(confirm().textContent).toContain("小林 正在使用这台设备。接管后对方的播放会暂停。");
+    expect(confirm().textContent).toContain("小林 正在使用此设备。接管后对方的播放会暂停。");
     await user.click(within(confirm()).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog", { name: "接管“阁楼”？" })).toBeNull();
     expect(add).not.toHaveBeenCalled();
@@ -140,14 +140,14 @@ describe("编组面板", () => {
     vi.spyOn(engine, "addGroupMember").mockRejectedValue(new ApiError({ kind: "http", status: 409, code: "group_full", message: "组已满", requestId: "group-test" }));
     await user.click(panel.getByRole("button", { name: "加入“阁楼”" }));
     await user.click(within(screen.getByRole("dialog", { name: "接管“阁楼”？" })).getByRole("button", { name: "接管" }));
-    expect(await panel.findByText("一组最多 8 台设备。")).toBeTruthy();
+    expect(await panel.findByText("每个编组最多 8 台设备。")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "接管“阁楼”？" })).toBeNull();
   });
 
   it.each([
-    ["group_full", "一组最多 8 台设备。"],
-    ["device_grouped", "这台设备已在组里。"],
-    ["group_unsupported", "先选用这台设备，再加入其他设备。"],
+    ["group_full", "每个编组最多 8 台设备。"],
+    ["device_grouped", "此设备已在编组中。"],
+    ["group_unsupported", "此设备或输出不支持编组。"],
     ["zone_offline", "主设备已离线。"],
   ])("加入被拒为 %s 时就近提示", async (code, text) => {
     const user = userEvent.setup();
@@ -175,15 +175,15 @@ describe("编组面板", () => {
     const { panel } = viewPanel({ extraMembers: 4 });
     const candidates = candidateSection(panel);
     expect(candidates.queryAllByRole("button")).toHaveLength(0);
-    expect(candidates.getByText("一组最多 8 台设备。")).toBeTruthy();
+    expect(candidates.getByText("每个编组最多 8 台设备。")).toBeTruthy();
   });
 
   it("移出成员发出主设备播放区与成员设备", async () => {
     const user = userEvent.setup();
     const { panel, zone, study, hiddenId } = viewPanel();
     const remove = vi.spyOn(engine, "removeGroupMember").mockResolvedValue(undefined);
-    await user.click(panel.getByRole("button", { name: "把“书房”移出组" }));
-    await user.click(panel.getByRole("button", { name: "把“看不到的设备”移出组" }));
+    await user.click(panel.getByRole("button", { name: "将“书房”移出编组" }));
+    await user.click(panel.getByRole("button", { name: "将“看不到的设备”移出编组" }));
     expect(remove.mock.calls).toEqual([[zone.zoneId, study.deviceId], [zone.zoneId, hiddenId]]);
   });
 
@@ -293,7 +293,7 @@ describe("编组面板", () => {
 
   it("主设备已不在列表里时说明不可用，不列出成员与候选", () => {
     const { panel } = viewPanel({ leaderId: slimDeviceId(77) });
-    expect(panel.getByText("这台设备已不可用。")).toBeTruthy();
+    expect(panel.getByText("此设备已不可用。")).toBeTruthy();
     expect(panel.queryByRole("region", { name: "组内设备" })).toBeNull();
   });
 

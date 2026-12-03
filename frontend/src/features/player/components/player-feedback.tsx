@@ -18,7 +18,7 @@ export function PlayerAnnouncement() {
   if (event?.kind === "failures_stopped") message = "连续多首曲目无法播放，已停止。";
   if (event?.kind === "transient_failure") message = "暂时无法加载音频，已暂停，可以重试。";
   if (event?.kind === "no_stream_format") message = "此设备不支持服务器提供的音频格式。";
-  if (event?.kind === "autoplay_blocked") message = snapshot.isLocal ? "浏览器阻止了自动播放，请点击播放。" : "请在该设备上点击播放。";
+  if (event?.kind === "autoplay_blocked") message = snapshot.isLocal ? "浏览器已阻止自动播放，请点击播放。" : "请在该设备上点击播放。";
   if (event?.kind === "queue_restored") message = `已恢复 ${event.restored} 首，保持暂停状态。${event.dropped > 0 ? `已移除 ${event.dropped} 首找不到的曲目。` : ""}`;
   const rejection = snapshot.rejection;
   return <VisuallyHidden><span role="status">

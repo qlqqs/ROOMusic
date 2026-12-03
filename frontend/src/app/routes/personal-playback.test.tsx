@@ -141,7 +141,7 @@ describe.each(sources)("$name的播放全部", ({ source, path }) => {
     view(<PersonalPlayAll source={source} />);
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText("已选择 3 首。跳过了4 首文件缺失、2 首不能在这里播放。")).toBeTruthy();
+    expect(await screen.findByText("已选择 3 首。已跳过 4 首文件缺失、2 首无法在此播放。")).toBeTruthy();
     await waitFor(() => expect(queueIds(engine)).toEqual([track(5).track_id, mp3.track_id, track(1).track_id]));
     expect(screen.getByRole("status").textContent).not.toContain("超出");
   });
@@ -171,16 +171,16 @@ describe.each(sources)("$name的播放全部", ({ source, path }) => {
     await ready();
     const requestsBefore = api.requests.length;
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText("已选择 9,998 首。跳过了3 首文件缺失、2 首不能在这里播放。另有 7 首超出 10,000 首的上限，这次没有放进来。")).toBeTruthy();
+    expect(await screen.findByText("已选择 9,998 首。已跳过 3 首文件缺失、2 首无法在此播放。另有 7 首超出 10,000 首的上限，本次未加入。")).toBeTruthy();
     await waitFor(() => expect(queueIds(engine)).toEqual(items.slice(1, -1).map((item) => item.track_id)));
     expect(api.requests.slice(requestsBefore).map((request) => request.path)).toEqual([path]);
   });
 
   it.each([
-    { name: "空列表", items: [] as TrackSummaryDTO[], missing: 0, message: "还没有曲目，队列没有变。" },
-    { name: "全部缺失", items: [] as TrackSummaryDTO[], missing: 3, message: "没有能播放的曲目，队列没有变。跳过了3 首文件缺失。" },
-    { name: "全部不支持", items: [track(1, true), track(2, true)], missing: 0, message: "没有能播放的曲目，队列没有变。跳过了2 首不能在这里播放。" },
-    { name: "缺失加不支持", items: [track(1, true)], missing: 2, message: "没有能播放的曲目，队列没有变。跳过了2 首文件缺失、1 首不能在这里播放。" },
+    { name: "空列表", items: [] as TrackSummaryDTO[], missing: 0, message: "还没有曲目，队列未更改。" },
+    { name: "全部缺失", items: [] as TrackSummaryDTO[], missing: 3, message: "没有可播放的曲目，队列未更改。已跳过 3 首文件缺失。" },
+    { name: "全部不支持", items: [track(1, true), track(2, true)], missing: 0, message: "没有可播放的曲目，队列未更改。已跳过 2 首无法在此播放。" },
+    { name: "缺失加不支持", items: [track(1, true)], missing: 2, message: "没有可播放的曲目，队列未更改。已跳过 2 首文件缺失、1 首无法在此播放。" },
   ])("$name时提示准确且旧队列、当前项和真实播放进度不变", async ({ items, missing, message }) => {
     const { api, player, view } = await setup();
     api.on("GET", path, () => jsonResponse(200, queueResponse(source, items, missing)));
@@ -200,7 +200,7 @@ describe.each(sources)("$name的播放全部", ({ source, path }) => {
     const before = await startOldPlayback(player);
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    expect(await screen.findByText("没有能播放的曲目，队列没有变。跳过了2 首文件缺失、10,000 首不能在这里播放。另有 1 首超出 10,000 首的上限，这次没有放进来。")).toBeTruthy();
+    expect(await screen.findByText("没有可播放的曲目，队列未更改。已跳过 2 首文件缺失、10,000 首无法在此播放。另有 1 首超出 10,000 首的上限，本次未加入。")).toBeTruthy();
     expectOldPlayback(player, before);
     expect(api.requestsTo("GET", path)).toHaveLength(1);
   });
@@ -238,7 +238,7 @@ describe.each(sources)("$name的播放全部", ({ source, path }) => {
     const replace = vi.spyOn(engine, "playTracks");
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "播放全部" }));
-    const busy = await screen.findByRole("button", { name: "正在读取…" });
+    const busy = await screen.findByRole("button", { name: "正在加载…" });
     await userEvent.click(busy);
     expect(api.requestsTo("GET", path)).toHaveLength(1);
     expectOldPlayback(player, before);
@@ -295,7 +295,7 @@ describe.each(sources)("$name的播放全部", ({ source, path }) => {
     const afterSession = engine.getSnapshot().queue;
     expect(afterSession.entries).toHaveLength(0);
     await act(async () => pending.resolve(jsonResponse(200, queueResponse(source, [track(1)]))));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "正在读取…" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "正在加载…" })).toBeNull());
     expect(engine.getSnapshot().queue).toBe(afterSession);
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toBe("");

@@ -13,9 +13,9 @@ const MAX_GROUP_DEVICES = 8;
 const SYNC_DELAY_LIMIT = 500;
 
 const failureMessages = {
-  group_full: "一组最多 8 台设备。",
+  group_full: "每个编组最多 8 台设备。",
   device_grouped: "此设备已在编组中。",
-  group_unsupported: "请先选择此设备，再加入其他设备。",
+  group_unsupported: "此设备或输出不支持编组。",
   zone_offline: "主设备已离线。",
 } as const;
 
@@ -104,7 +104,7 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
       <section className={styles.section} aria-labelledby={`${titleId}-candidates`}>
         <h3 id={`${titleId}-candidates`} className={styles.sectionTitle}>可以加入</h3>
         {candidates.length === 0 ? <p className={styles.note}>没有其他在线的 SlimProto 设备。</p>
-          : full ? <p className={styles.note}>一组最多 {MAX_GROUP_DEVICES} 台设备。</p>
+          : full ? <p className={styles.note}>每个编组最多 {MAX_GROUP_DEVICES} 台设备。</p>
           : <ul role="list" className={styles.list}>
             {candidates.map((row) => <li key={row.device.deviceId} className={styles.candidate}>
               <span className={styles.candidateName}>
@@ -141,7 +141,7 @@ function MemberRow({ device, leader = false, state, pending = false, onRemove }:
         : StateIcon === null || stateLabel === null ? null
         : <Hint text={stateLabel} className={styles.stateIcon} ><StateIcon size={14} aria-hidden="true" data-state={state} /><span className={styles.visuallyHidden}>{stateLabel}：</span></Hint>}
       <span className={styles.nameText}>{name}</span>
-      {onRemove === undefined ? null : <Button variant="icon" icon={<Unlink size={16} />} label={`将“${name}”移出编组`} tooltip="移出组" busy={pending} onClick={onRemove} />}
+      {onRemove === undefined ? null : <Button variant="icon" icon={<Unlink size={16} />} label={`将“${name}”移出编组`} tooltip="移出编组" busy={pending} onClick={onRemove} />}
     </div>
     {device === null ? null : <div className={styles.controls}>
       <VolumeSlider device={device} volume={engine.volumeOf(device)} onChange={(volume) => engine.setDeviceVolume(device.deviceId, volume)} />
