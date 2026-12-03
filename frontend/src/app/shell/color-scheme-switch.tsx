@@ -30,7 +30,7 @@ export function ColorSchemeSwitch({ labelId }: { labelId: string }) {
 function Option({ name, option, checked }: { name: string; option: (typeof colorSchemeOptions)[number]; checked: boolean }) {
   const tip = useTooltip(option.label);
   return (
-    <label className={styles.option} {...tip.triggerProps}>
+    <label className={styles.option} data-icon="" {...tip.triggerProps}>
       <input type="radio" name={name} aria-label={option.label} checked={checked} onChange={() => setColorSchemePreference(option.value)} />
       <option.icon size={16} aria-hidden="true" />
       {tip.tooltip}

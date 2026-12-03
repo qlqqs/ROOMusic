@@ -187,7 +187,7 @@ export function useMenu({ label, actions, placement = "below", matchTriggerWidth
     },
   };
   const item = (entry: MenuEntry) => "kind" in entry ? <ChoiceRow key={entry.id} choice={entry} /> : actionItem(entry);
-  const actionItem = (action: MenuAction) => <button type="button" key={action.id} role="menuitem" tabIndex={-1} disabled={action.disabled} data-icon={action.icon === undefined ? undefined : ""} data-danger={action.danger ? "" : undefined} data-hint={action.hint === undefined ? undefined : ""} onClick={() => { close(); action.onSelect(); }}>
+  const actionItem = (action: MenuAction) => <button type="button" key={action.id} className={styles.item} role="menuitem" tabIndex={-1} disabled={action.disabled} data-icon={action.icon === undefined ? undefined : ""} data-danger={action.danger ? "" : undefined} data-hint={action.hint === undefined ? undefined : ""} onClick={() => { close(); action.onSelect(); }}>
     {action.icon === undefined ? null : <span className={styles.icon} aria-hidden="true">{action.icon}</span>}
     {action.description === undefined ? action.hint === undefined ? action.label : <span className={styles.label}>{action.label}</span> : <span className={styles.text}><span>{action.label}</span>{" "}<span className={styles.description}>{action.description}</span></span>}
     {/* 空格让可访问名称是“前往艺人 某某”而不是连在一起；弹性容器里只有空白的文字不占位。 */}
@@ -220,7 +220,7 @@ function ChoiceRow({ choice }: { choice: MenuChoice }) {
 function ChoiceOption({ option, checked, onSelect }: { option: MenuChoice["options"][number]; checked: boolean; onSelect: () => void }) {
   const tip = useTooltip(option.label);
   return <>
-    <button type="button" role="menuitemradio" aria-checked={checked} aria-label={option.label} tabIndex={-1} onClick={onSelect} {...tip.triggerProps}>{option.icon}</button>
+    <button type="button" className={styles.choiceOption} data-icon="" role="menuitemradio" aria-checked={checked} aria-label={option.label} tabIndex={-1} onClick={onSelect} {...tip.triggerProps}>{option.icon}</button>
     {tip.tooltip}
   </>;
 }

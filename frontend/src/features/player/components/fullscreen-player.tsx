@@ -163,8 +163,8 @@ function FullscreenPanel({ track }: { track: PlayerTrack }) {
   const view = choice ?? (lyrics.data === null ? "upnext" : "lyrics");
   return <div className={styles.right}>
     <div className={styles.segmented} role="group" aria-label="右栏内容">
-      <button type="button" aria-pressed={view === "lyrics"} onClick={() => setChoice("lyrics")}>歌词</button>
-      <button type="button" aria-pressed={view === "upnext"} onClick={() => setChoice("upnext")}>接下来</button>
+      <button type="button" className={styles.segment} aria-pressed={view === "lyrics"} onClick={() => setChoice("lyrics")}>歌词</button>
+      <button type="button" className={styles.segment} aria-pressed={view === "upnext"} onClick={() => setChoice("upnext")}>接下来</button>
     </div>
     <div className={styles.panel}>{view === "lyrics" ? <LyricsPanel trackId={track.trackId} size="large" /> : <UpNextList />}</div>
   </div>;

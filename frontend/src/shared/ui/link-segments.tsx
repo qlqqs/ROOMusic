@@ -44,7 +44,7 @@ function Segment({ item, variant, renderLink }: { item: LinkSegment; variant: Li
       {item.count === null || item.count === undefined ? null : <span className={styles.count}>{item.count}</span>}
     </>
   );
-  const className = `${styles.item ?? ""} ${styles[variant] ?? ""}`;
+  const className = styles[variant] ?? "";
   if (item.disabled && !item.current) {
     return (
       <span className={className} aria-disabled="true" aria-label={item.accessibleName} role="link" {...tip.triggerProps}>

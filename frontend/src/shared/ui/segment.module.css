@@ -1,0 +1,82 @@
+/*
+ * 分段：浅底槽里相连的几段，选中的一段是浮起的浅色块。分段选择、写进地址的分段、菜单里的单选行、外观切换与全屏播放器的“歌词 / 接下来”都 composes 这两个类。
+ * 选中取自元素自身的状态：aria-current、aria-pressed、aria-checked、里面已选中的单选框，或 data-selected（没有对应语义时）。
+ * 叠在封面上的地方（全屏播放器）只覆盖 --segment-track、--segment-selected 两个颜色。
+ */
+.track {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--segment-track, var(--color-surface));
+}
+
+.segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: calc(var(--control-height) - 6px);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 3px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+/* 只放图标的一段（外观切换、菜单里的外观）：定宽，选中时图标用强调色。 */
+.segment[data-icon] {
+  width: 36px;
+  padding: 0;
+}
+
+/* 单选框盖满整段、透明：点哪里都选中，读屏与键盘仍是原生单选。 */
+.segment > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .segment:hover {
+    color: var(--text-primary);
+  }
+}
+
+.segment:is([data-selected], [aria-current="page"], [aria-pressed="true"], [aria-checked="true"], :has(> input:checked)) {
+  background: var(--segment-selected, var(--color-raised));
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.segment[data-icon]:is([data-selected], [aria-current="page"], [aria-pressed="true"], [aria-checked="true"], :has(> input:checked)) {
+  color: var(--text-accent);
+}
+
+.segment:has(> input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.segment:is(:disabled, [aria-disabled="true"], :has(> input:disabled)) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

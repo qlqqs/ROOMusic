@@ -1,63 +1,8 @@
-/* 分段选择：浅底槽里几段，选中的一段是浮起的浅色块；整体与下拉同高。 */
+/* 分段选择：外观见 segment.module.css；整体与下拉同高。 */
 .segments {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  padding: 2px;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
+  composes: track from "./segment.module.css";
 }
 
 .segment {
-  position: relative;
-  display: inline-flex;
-}
-
-.segment input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.segment span {
-  display: inline-flex;
-  align-items: center;
-  min-height: calc(var(--control-height) - 4px);
-  padding: 0 var(--space-3);
-  border-radius: calc(var(--radius-lg) - 2px);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-  cursor: pointer;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .segment:hover input:not(:checked, :disabled) + span {
-    color: var(--text-primary);
-  }
-}
-
-.segment input:checked + span {
-  background: var(--color-neutral-100);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
-
-.segment:has(input:focus-visible) {
-  border-radius: calc(var(--radius-lg) - 2px);
-  outline: var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.segments[aria-disabled] {
-  opacity: 0.45;
-}
-
-.segment input:disabled,
-.segment input:disabled + span {
-  cursor: not-allowed;
+  composes: segment from "./segment.module.css";
 }

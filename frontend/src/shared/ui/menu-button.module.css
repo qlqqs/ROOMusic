@@ -1,39 +1,155 @@
-/* 列宽固定为菜单宽度：项里不换行的长名字（右侧小字）只能省略，不把菜单撑出横向滚动条。 */
-.menu { position: fixed; z-index: var(--z-popover); display: grid; grid-template-columns: minmax(0, 1fr); width: min(240px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: hidden auto; padding: var(--space-1); border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-bg); box-shadow: var(--shadow-md); }
-.menu button { min-height: var(--control-height); padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); border: 0; background: transparent; color: var(--text-primary); text-align: left; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-13); }
-.menu button:focus-visible { outline: var(--focus-ring); outline-offset: -2px; background: var(--color-selected); }
-.menu button:disabled { color: var(--text-secondary); }
-.menu button:active { background: var(--color-pressed); }
-@media (hover: hover) and (pointer: fine) { .menu button:hover { background: var(--color-hover); } }
-.menu button[data-icon] { display: flex; align-items: center; gap: var(--space-2); }
-.icon { display: inline-flex; flex-shrink: 0; color: var(--text-secondary); }
+/* 外壳见 popover.module.css。列宽固定为菜单宽度：项里不换行的长名字（右侧小字）只能省略，不把菜单撑出横向滚动条。 */
+.menu {
+  composes: popover from "./popover.module.css";
+  position: fixed;
+  z-index: var(--z-popover);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(240px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: hidden auto;
+}
+
+.item {
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+  background: var(--color-selected);
+}
+
+.item:disabled {
+  color: var(--text-secondary);
+}
+
+.item:active {
+  background: var(--color-pressed);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .item:hover {
+    background: var(--color-hover);
+  }
+}
+
+/* 带图标或右侧小字的项：一行排开。 */
+.item:is([data-icon], [data-hint]) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
 /* 破坏性操作：文字与图标用警示色（对纸面约 5.9:1）；停用时仍是次要色。 */
-.menu button[data-danger]:enabled, .menu button[data-danger]:enabled .icon { color: var(--color-warning); }
-/* 项右侧的灰色小字：靠右，过长时省略。 */
-.menu button[data-hint] { display: flex; align-items: center; gap: var(--space-2); }
-/* 带小字的项：项名不换行、不被挤窄，小字占剩下的宽度。 */
-.label { flex: none; white-space: nowrap; }
-.hint { min-width: 0; margin-inline-start: auto; overflow: hidden; color: var(--text-secondary); font-size: var(--fs-12); text-overflow: ellipsis; white-space: nowrap; }
+.item[data-danger]:enabled,
+.item[data-danger]:enabled .icon {
+  color: var(--color-warning);
+}
+
+/* 带小字的项：项名不换行、不被挤窄，小字占剩下的宽度，靠右，过长时省略。 */
+.label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.hint {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* 分组：组与组之间一条淡分隔线，组标题是不可聚焦的小字。 */
-.separator { height: 1px; margin: var(--space-1); background: var(--color-divider); }
-.group { display: grid; }
-.groupTitle { padding: var(--space-1) var(--space-2) 2px; color: var(--text-secondary); font-size: var(--fs-12); }
+.separator {
+  height: 1px;
+  margin: var(--space-1);
+  background: var(--color-divider);
+}
+
+.group {
+  display: grid;
+}
+
+.groupTitle {
+  padding: var(--space-1) var(--space-2) 2px;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
 
 /* 项名下面一行说明：与项名同列，灰色小字，可以换行。 */
-.text { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; }
+.text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
 /* 有说明的项：右侧的小字（“当前”）不被说明挤窄。 */
-.text ~ .hint { flex: none; }
-.description { color: var(--text-secondary); font-size: var(--fs-12); }
+.text ~ .hint {
+  flex: none;
+}
+
+.description {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
 
 /* 菜单底部的提示行（快捷键）。 */
-.footer { margin-top: 2px; padding: 6px var(--space-2) 4px; border-top: 1px solid var(--color-divider); color: var(--text-secondary); font-size: var(--fs-12); }
-.footer kbd { padding: 0 4px; border: 1px solid var(--color-neutral-400); border-radius: var(--radius-tag); font-family: inherit; font-size: var(--fs-12); }
+.footer {
+  margin-top: 2px;
+  padding: 6px var(--space-2) var(--space-1);
+  border-top: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
 
-/* 一行单选（「外观」）：名称靠左，右边三个图标连成一槽，选中的一段浮起。 */
-.choice { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: 2px var(--space-1) 2px var(--space-2); font-size: var(--fs-13); }
-.choiceLabel { flex: 1 1 auto; min-width: 0; }
-.choiceOptions { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--radius-lg); background: var(--color-surface); }
-.menu .choice button { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 26px; padding: 0; border-radius: calc(var(--radius-lg) - 2px); color: var(--text-secondary); }
-.menu .choice button[aria-checked="true"] { background: var(--color-raised); box-shadow: var(--shadow-sm); color: var(--text-accent); }
-@media (hover: hover) and (pointer: fine) { .menu .choice button:hover { background: var(--color-hover); color: var(--text-primary); } .menu .choice button[aria-checked="true"]:hover { background: var(--color-raised); color: var(--text-accent); } }
+.footer kbd {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-neutral-400);
+  border-radius: var(--radius-tag);
+  font-family: inherit;
+  font-size: var(--fs-12);
+}
+
+/* 一行单选（「外观」）：名称靠左，右边几个图标连成分段（segment.module.css）。 */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 2px var(--space-1) 2px var(--space-2);
+  font-size: var(--fs-13);
+}
+
+.choiceLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.choiceOptions {
+  composes: track from "./segment.module.css";
+  flex: none;
+}
+
+.choiceOption {
+  composes: segment from "./segment.module.css";
+}

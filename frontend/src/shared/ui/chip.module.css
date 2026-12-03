@@ -1,0 +1,68 @@
+/*
+ * 胶囊（类别筛选、写进地址的胶囊）与“从一组里选中一项”的选中态。选中都是金色浅底、强调色文字、加粗，与侧栏导航相同；不只靠颜色表达。
+ * 选中取自元素自身的状态：aria-current、aria-pressed、aria-checked，或 data-selected（没有对应语义时）。
+ * .chip 带细边框；.choice 没有边框，用在一排很密的选项里（艺人字母索引、窄屏设置栏目）。
+ */
+.chip,
+.choice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-neutral-300);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+  line-height: var(--lh-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.choice {
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover,
+  .choice:hover {
+    background: var(--color-hover);
+    color: var(--text-primary);
+  }
+}
+
+.chip:active,
+.choice:active {
+  background: var(--color-pressed);
+}
+
+.chip:is([data-selected], [aria-current="page"], [aria-pressed="true"], [aria-checked="true"]),
+.choice:is([data-selected], [aria-current="page"], [aria-pressed="true"], [aria-checked="true"]) {
+  border-color: transparent;
+  background: var(--color-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.chip:is(:disabled, [aria-disabled="true"]),
+.choice:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 触屏与窄屏上高一些，便于手指点中。 */
+@media (pointer: coarse), (max-width: 767px) {
+  .chip,
+  .choice {
+    min-height: 36px;
+  }
+}

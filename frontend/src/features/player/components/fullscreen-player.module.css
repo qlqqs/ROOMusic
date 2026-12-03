@@ -174,32 +174,15 @@ dialog.dialog::backdrop {
   min-width: 0;
   min-height: 0;
 }
+/* “歌词 / 接下来”：分段（segment.module.css），叠在模糊封面上，槽与选中块用半透明白。 */
 .segmented {
+  composes: track from "../../../shared/ui/segment.module.css";
+  --segment-track: rgb(255 255 255 / 8%);
+  --segment-selected: rgb(255 255 255 / 16%);
   justify-self: start;
-  display: inline-flex;
-  padding: 3px;
-  border-radius: var(--radius-lg);
-  background: rgb(255 255 255 / 8%);
 }
-.segmented button {
-  min-height: 28px;
-  padding: 0 14px;
-  white-space: nowrap;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: none;
-  color: var(--text-secondary);
-  font-family: var(--font-body);
-  font-size: var(--fs-13);
-  cursor: pointer;
-}
-.segmented button:hover {
-  color: var(--text-primary);
-}
-.segmented button[aria-pressed="true"] {
-  background: rgb(255 255 255 / 16%);
-  color: var(--text-primary);
-  font-weight: 600;
+.segment {
+  composes: segment from "../../../shared/ui/segment.module.css";
 }
 
 /* 768–1023px：两栏各占一半，收窄间距，右栏的歌词不被挤成一两个字一行。 */
