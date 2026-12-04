@@ -19,11 +19,12 @@ type MatchedReleaseSummary struct {
 
 type releaseMatchRead struct {
 	ReleaseMatchResult
-	LinkKind   string                   `json:"summary_link_kind"`
-	ExternalID string                   `json:"summary_external_id"`
-	Method     string                   `json:"summary_method"`
-	External   ExternalSummary          `json:"summary_external"`
-	Snapshot   musicBrainzMatchSnapshot `json:"summary_snapshot"`
+	SourceRemoved bool                     `json:"source_removed"`
+	LinkKind      string                   `json:"summary_link_kind"`
+	ExternalID    string                   `json:"summary_external_id"`
+	Method        string                   `json:"summary_method"`
+	External      ExternalSummary          `json:"summary_external"`
+	Snapshot      musicBrainzMatchSnapshot `json:"summary_snapshot"`
 }
 
 // 只解码对应摘要使用的 MusicBrainz 快照字段。

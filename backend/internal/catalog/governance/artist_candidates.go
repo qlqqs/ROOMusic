@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
 type ArtistCandidateReason struct {
@@ -23,6 +24,7 @@ type ArtistCandidateReason struct {
 	AliasPart       *string `json:"alias_part,omitempty"`
 }
 type ArtistCandidate struct {
+	Ignored       json.RawMessage         `json:"ignored,omitempty"`
 	Kind          string                  `json:"kind"`
 	Left          catalog.ArtistSummary   `json:"left"`
 	Right         catalog.ArtistSummary   `json:"right"`
@@ -71,6 +73,13 @@ const ignoredArtistCandidatesGroupedSQL = artistCandidateResolvedSQL + `, visibl
  FROM ranked GROUP BY first_artist,second_artist,chunk
 )`
 
+const nameOrder = "g.evidence_count DESC,g.first_artist,g.second_artist,g.chunk"
+const ignoredNameOrder = "g.ignored_at DESC," + nameOrder
+const ignoredNameInfo = `(SELECT jsonb_build_object('at',o.created_at,'operation_id',o.id,'by',` + operations.HandledBySQL + `)
+ FROM jsonb_to_recordset(g.key_pairs) k(left_key_id uuid,right_key_id uuid)
+ JOIN artist_candidate_ignores i USING(left_key_id,right_key_id) JOIN operations o ON o.id=i.operation_id
+ ORDER BY o.created_at DESC,o.id LIMIT 1)`
+
 // ListArtistCandidates 对同一艺人的超过一百对名字分块分页；忽略不会吞掉未展示的名字对。
 func ListArtistCandidates(ctx context.Context, db *sql.DB, page, size int) (catalog.ArtistPage[ArtistCandidate], error) {
 	return listArtistCandidates(ctx, db, page, size, false)
@@ -111,18 +120,23 @@ func checkCandidateReady(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistPage[ArtistCandidate], ignored bool) error {
+func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistPage[ArtistCandidate], ignored bool, positions ...int) error {
 	page, size := result.Pagination.Page, result.Pagination.PageSize
 	groupedSQL := artistCandidatesGroupedSQL
-	orderSQL := "g.evidence_count DESC,g.first_artist,g.second_artist,g.chunk"
+	orderSQL := nameOrder
+	ignoredInfo := "NULL::jsonb"
 	if ignored {
 		groupedSQL = ignoredArtistCandidatesGroupedSQL
-		orderSQL = "g.ignored_at DESC," + orderSQL
+		orderSQL = ignoredNameOrder
+		ignoredInfo = ignoredNameInfo
 	}
-	if err := tx.QueryRowContext(ctx, groupedSQL+` SELECT count(*) FROM grouped`).Scan(&result.Pagination.Total); err != nil {
-		return err
+	if len(positions) == 0 {
+		if err := tx.QueryRowContext(ctx, groupedSQL+` SELECT count(*) FROM grouped`).Scan(&result.Pagination.Total); err != nil {
+			return err
+		}
 	}
-	rows, err := tx.QueryContext(ctx, groupedSQL+` SELECT g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,
+	window, args := candidateWindow("grouped g", orderSQL, page, size, positions)
+	rows, err := tx.QueryContext(ctx, groupedSQL+` SELECT g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,`+ignoredInfo+`,
  COALESCE((SELECT jsonb_agg(reason ORDER BY id) FROM (
  SELECT DISTINCT ON (detail) v.id,detail || jsonb_build_object('release_id',v.release_id) AS reason
  FROM visible v JOIN ranked r ON r.first_artist=v.first_artist AND r.second_artist=v.second_artist
@@ -137,18 +151,19 @@ func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistP
  'alias_part',v.alias_part)) AS detail) rendered
  WHERE r.first_artist=g.first_artist AND r.second_artist=g.second_artist AND r.chunk=g.chunk
  ORDER BY detail,v.id LIMIT 3) samples),'[]'::jsonb)
- FROM grouped g ORDER BY `+orderSQL+` LIMIT $1 OFFSET $2`, size, (page-1)*size)
+ FROM (`+window+`) g ORDER BY `+orderSQL, args...)
 	if err != nil {
 		return err
 	}
 	ids := []string{}
 	for rows.Next() {
 		c := ArtistCandidate{Kind: "name"}
-		var keys, reasons []byte
-		if err := rows.Scan(&c.Left.ID, &c.Right.ID, &c.EvidenceCount, &keys, &reasons); err != nil {
+		var keys, reasons, ignoredData []byte
+		if err := rows.Scan(&c.Left.ID, &c.Right.ID, &c.EvidenceCount, &keys, &ignoredData, &reasons); err != nil {
 			rows.Close()
 			return err
 		}
+		c.Ignored = ignoredData
 		if err := json.Unmarshal(keys, &c.KeyPairs); err != nil {
 			rows.Close()
 			return err

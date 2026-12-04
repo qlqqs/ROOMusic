@@ -2,6 +2,7 @@ package curation
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"time"
@@ -14,12 +15,14 @@ import (
 )
 
 type ActiveMatchDismissal struct {
-	OperationID string    `json:"operation_id"`
-	Reason      string    `json:"reason"`
-	CreatedAt   time.Time `json:"created_at"`
+	By          json.RawMessage `json:"by"`
+	OperationID string          `json:"operation_id"`
+	Reason      string          `json:"reason"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 type ReleaseMatchResult struct {
+	OperationID         *string                `json:"operation_id"`
 	Route               string                 `json:"route,omitempty"`
 	SourceName          string                 `json:"source_name,omitempty"`
 	VersionUncertain    bool                   `json:"version_uncertain,omitempty"`
@@ -118,7 +121,8 @@ const localMatchEvidenceSQL = `(SELECT jsonb_build_object('fields',` + localMatc
 // 选择完成且所选对应仍然生效时，才属于当前的人工选择。
 const activeMatchSelectionSQL = `m.status='matched' AND m.selection ? 'selected_at' AND EXISTS (SELECT FROM external_links l WHERE l.source=m.source AND l.external_id=m.selection->>'external_id' AND (l.object_type='release' AND l.object_id=m.release_id OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media medium ON medium.id=t.medium_id WHERE t.id=l.object_id AND medium.release_id=m.release_id)))`
 
-const activeMatchDismissalSQL = `CASE WHEN d.operation_id IS NOT NULL THEN jsonb_build_object('operation_id',d.operation_id,'reason',d.reason,'created_at',d.created_at) END`
+const activeMatchDismissalSQL = `CASE WHEN d.operation_id IS NOT NULL THEN jsonb_build_object('operation_id',d.operation_id,'reason',d.reason,'created_at',d.created_at,
+ 'by',(SELECT ` + operations.HandledBySQL + ` FROM operations o WHERE o.id=d.operation_id)) END`
 
 // MatchReviewState 是本次 MusicBrainz 修改涉及的状态，不含操作者和原始候选资料。
 type MatchReviewState struct {
@@ -156,21 +160,61 @@ func (w *Writer) ReleaseMatchResults(ctx context.Context, id string) ([]ReleaseM
 }
 
 func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]ReleaseMatchResult, bool, error) {
+	details, err := readMatchDetails(ctx, w.db, id)
+	return details.Results, details.Recheckable, err
+}
+
+type MatchDetails struct {
+	Sources     []MatchSource        `json:"sources"`
+	Results     []ReleaseMatchResult `json:"results"`
+	Recheckable bool                 `json:"recheckable"`
+}
+
+func (s *Sources) ReleaseMatchDetails(ctx context.Context, id string) (MatchDetails, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return MatchDetails{}, err
+	}
+	defer tx.Rollback()
+	details, err := readMatchDetails(ctx, tx, id)
+	if err != nil {
+		return MatchDetails{}, err
+	}
+	installed, err := s.matchSources(ctx, tx)
+	if err != nil {
+		return MatchDetails{}, err
+	}
+	visible := make(map[string]bool, len(installed)+len(details.Sources))
+	for _, source := range installed {
+		visible[source.ID] = source.Enabled
+	}
+	for _, removed := range details.Sources {
+		visible[removed.ID] = true
+	}
+	details.Results = slices.DeleteFunc(details.Results, func(row ReleaseMatchResult) bool { return !visible[row.Source] })
+	details.Sources = append(installed, details.Sources...)
+	return details, tx.Commit()
+}
+
+func readMatchDetails(ctx context.Context, q operations.Queryer, id string) (MatchDetails, error) {
 	if !uuid.Valid(id) {
-		return nil, false, operations.Invalid("invalid_input", "发行编号无效。")
+		return MatchDetails{}, operations.Invalid("invalid_input", "发行编号无效。")
 	}
 	var data []byte
 	var visible, eligible bool
-	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+recheckEligibleSQL+`),COALESCE((SELECT jsonb_agg(`+matchResultIndexSQL+` || jsonb_build_object('selection',CASE WHEN `+activeMatchSelectionSQL+` THEN m.selection-'key'-'snapshot_id' END,
+	err := q.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
+ SELECT EXISTS(SELECT FROM visible WHERE id=$1),EXISTS(SELECT FROM curation_work_states s WHERE target_id=$1 AND `+singleRecheckEligibleSQL+`),COALESCE((SELECT jsonb_agg(`+matchResultIndexSQL+` || jsonb_build_object('selection',CASE WHEN `+activeMatchSelectionSQL+` THEN (m.selection-'key'-'snapshot_id') || jsonb_build_object('operation_id',o.id,'by',`+operations.HandledBySQL+`)
+ WHEN m.status='matched' AND (o.origin->>'source' IN ('web','chat','mcp') OR o.origin ? 'confirmed_by') THEN
+ jsonb_build_object('external_id',link.external_id,'selected_by',o.actor_id,'selected_at',o.created_at,'operation_ids',coalesce(o.response->'operation_ids',jsonb_build_array(o.id)),'operation_id',o.id,'by',`+operations.HandledBySQL+`) END,
+ 'operation_id',link.operation_id,'source_removed',m.source LIKE 'plugin:%' AND p.id IS NULL,
  'source_name',coalesce(p.manifest->>'name',search.body->>'source_name'),'version_uncertain',m.source LIKE 'plugin:%' AND m.multiple_editions,
  'route',file_id.route,
  'dismissal',`+activeMatchDismissalSQL+`,'summary_link_kind', link.object_type, 'summary_external_id', coalesce(snap.entity_id, CASE WHEN link.object_type='release' THEN link.external_id END),
- 'summary_method', coalesce(file_id.route,o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source)
+ 'summary_method', coalesce(file_id.route,o.after_state->>'method', link.method), 'summary_external', o.after_state->'external', 'summary_snapshot', snap.body) ORDER BY m.source COLLATE "C")
  FROM curation_release_match_results m
  LEFT JOIN source_plugins p ON m.source='plugin:'||p.id
  LEFT JOIN external_snapshots search ON m.source LIKE 'plugin:%' AND search.source=m.source AND search.entity_type='identification' AND search.entity_id=m.release_id::text AND search.request='plugin_search'
- LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source
+ LEFT JOIN `+activeDismissals+` d ON d.release_id=m.release_id AND d.source=m.source
  LEFT JOIN LATERAL (
    SELECT l.object_type,l.external_id,l.operation_id,l.method
    FROM external_links l
@@ -187,16 +231,16 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
    AND (link.object_type IS NULL OR (link.object_type='release' AND snap.entity_id=link.external_id))
  WHERE m.release_id=$1),'[]'::jsonb)`, id).Scan(&visible, &eligible, &data)
 	if err != nil {
-		return nil, false, err
+		return MatchDetails{}, err
 	}
 	if !visible {
-		return nil, false, operations.NotFound("not_found", "发行不存在。")
+		return MatchDetails{}, operations.NotFound("not_found", "发行不存在。")
 	}
 	var stored []releaseMatchRead
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return nil, false, err
+		return MatchDetails{}, err
 	}
-	rows := make([]ReleaseMatchResult, 0, len(stored))
+	details := MatchDetails{Recheckable: eligible, Results: make([]ReleaseMatchResult, 0, len(stored))}
 	for _, r := range stored {
 		if r.CheckedAt != nil {
 			utc := r.CheckedAt.UTC()
@@ -205,16 +249,26 @@ func (w *Writer) MatchResultsWithEligibility(ctx context.Context, id string) ([]
 		if r.Status == "matched" {
 			r.ReleaseSummary = r.summary()
 		}
-		rows = append(rows, r.ReleaseMatchResult)
+		if r.SourceRemoved {
+			name := r.SourceName
+			if name == "" {
+				name = r.Source
+			}
+			reason := "removed"
+			details.Sources = append(details.Sources, MatchSource{ID: r.Source, Name: name, InactiveReason: &reason})
+		}
+		details.Results = append(details.Results, r.ReleaseMatchResult)
 	}
-	return rows, eligible, nil
+	return details, nil
 }
 
 type MatchSelection struct {
-	ExternalID   string    `json:"external_id"`
-	SelectedBy   string    `json:"selected_by"`
-	SelectedAt   time.Time `json:"selected_at"`
-	OperationIDs []string  `json:"operation_ids"`
+	OperationID  string          `json:"operation_id"`
+	By           json.RawMessage `json:"by"`
+	ExternalID   string          `json:"external_id"`
+	SelectedBy   string          `json:"selected_by"`
+	SelectedAt   time.Time       `json:"selected_at"`
+	OperationIDs []string        `json:"operation_ids"`
 }
 
 type MatchChoice struct {
@@ -265,9 +319,8 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
      ) item_categories ORDER BY array_position($6::text[],category)) categories
    FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
-   LEFT JOIN curation_active_match_dismissals d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict'
-   AND NOT EXISTS (SELECT FROM curation_release_match_results x WHERE x.release_id=m.release_id AND x.status='matched')
-   AND NOT EXISTS (SELECT FROM curation_work_states mb WHERE mb.subject='release' AND mb.target_id=m.release_id AND mb.status='matched')
+   LEFT JOIN `+activeDismissals+` d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict' AND `+installedMatchSourceSQL+`
+   AND `+noMatchedSourceSQL+`
  ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
  category_counts AS (
    SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category

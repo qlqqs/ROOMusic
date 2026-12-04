@@ -67,7 +67,7 @@ func (a *pluginAttempt) finishMatch(ctx context.Context, tx *sql.Tx) error {
 	a.cursor.Status = "matched"
 	a.cursor.Cache = nil
 	a.run.Retry = nil
-	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,manual_requested_at=NULL,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
 	return err
 }
 
@@ -168,7 +168,7 @@ func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e cat
 	source := curation.Source{Kind: "source", Provider: plugin.ID, WriterLevel: catalog.LevelProgramExternal, Basis: summaryText(plugin.Name + " " + links[0].ExternalID + "，依据结构核对")}
 	request := curation.LinkRequest{ReleaseID: e.ID, Source: source, ExternalSource: plugin.ID, Links: links, Method: "search", Confidence: "strong", RequireAll: true, BatchID: batch, Key: curation.DerivedKey(key, "links")}
 	if opt.ConfirmedBy != "" {
-		source.Basis = summaryText(plugin.Name + " " + links[0].ExternalID + "，管家选定")
+		source.Basis = summaryText(plugin.Name + " " + links[0].ExternalID + "，人工选定")
 		request.Source = source
 		request.Key, request.ConfirmedBy, request.ConversationID = key, opt.ConfirmedBy, opt.ConversationID
 	}

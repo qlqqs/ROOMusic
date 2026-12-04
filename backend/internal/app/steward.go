@@ -162,6 +162,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		if definition.Scope == tool.ScopeShared {
 			handler := definition.Handler
 			definition.Handler = func(ctx context.Context, caller tool.Caller, input json.RawMessage) (json.RawMessage, error) {
+				ctx = operations.WithEntryOrigin(ctx, operations.Origin{Source: caller.Source, ConversationID: caller.ConversationID, Mode: caller.Mode, PlanID: caller.PlanID, TokenID: caller.TokenID})
 				if caller.ReviewID != "" {
 					ctx = operations.WithReviewOrigin(ctx, caller.ReviewID, caller.ReviewDecision)
 				}

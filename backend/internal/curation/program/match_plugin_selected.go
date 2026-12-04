@@ -144,6 +144,10 @@ func (m *ModelMatcher) selectPlugin(ctx context.Context, tx *sql.Tx, writer *cur
 		return out, err
 	}
 	ref.FileDigest = e.FileDigest
+	var previous []byte
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT to_jsonb(m) FROM curation_release_match_results m WHERE release_id=$1 AND source=$2 AND status IN ('conflict','unmatched') FOR UPDATE)`, in.ReleaseID, in.Source).Scan(&previous); err != nil {
+		return out, err
+	}
 	applied, err := applyPluginMatch(ctx, tx, writer, e, selected.source, selected.match(e), ref, ApplyOptions{Key: key, ConfirmedBy: actor, ConversationID: origin.ConversationID})
 	if err != nil {
 		return out, err
@@ -157,6 +161,6 @@ func (m *ModelMatcher) selectPlugin(ctx context.Context, tx *sql.Tx, writer *cur
 		}
 	}
 	out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: applied, Level: "release", Message: "封面和歌词稍后自动补齐"}
-	_, err = tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb WHERE id=$1`, applied.OperationID, jsonValue(out))
+	_, err = tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb, before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE before_state || jsonb_build_object('previous_plugin_result',$3::jsonb,'file_digest',$4::text) END WHERE id=$1`, applied.OperationID, jsonValue(out), previous, e.FileDigest)
 	return out, err
 }

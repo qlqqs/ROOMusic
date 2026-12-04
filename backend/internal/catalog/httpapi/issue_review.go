@@ -61,7 +61,7 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 		change.Basis = *body.Basis
 	}
 	result, err := operations.Run(request.Context(), handlers.database, operations.Spec{
-		ActorID: actor.ID, Type: operations.TypeReleaseIssueReview, Key: key,
+		ActorID: actor.ID, Type: operations.TypeReleaseIssueReview, Key: key, Origin: operations.EntryOrigin(request.Context()),
 		Fingerprint: change.Fingerprint(), RequestID: request.Header.Get("X-Request-ID"),
 	}, governance.IssueReviewExecutor(change))
 	if err != nil {

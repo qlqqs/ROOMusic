@@ -49,7 +49,7 @@ type pluginAttempt struct {
 }
 
 func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) error {
-	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
+	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),manual_requested_at=CASE WHEN $4 IN ('pending','try_later','query_error') THEN manual_requested_at END,updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
  AND (NOT $7 OR `+pluginNameGateSQL+`) AND `+noPluginMatchSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at, a.names)
 	if err != nil {
 		return err
@@ -141,7 +141,7 @@ func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationE
 		if err = json.Unmarshal(body, &old); err != nil {
 			return pluginEvidence{}, MatchResult{}, err
 		}
-		if (old.Status == "unmatched" || old.Status == "conflict") && old.Identity == a.snapshotIdentity(original) && (old.Status != "unmatched" || a.w.opts.Now().Before(fetched.AddDate(0, 0, 90))) {
+		if (a.state.ManualRequestedAt == nil || !fetched.Before(*a.state.ManualRequestedAt)) && (old.Status == "unmatched" || old.Status == "conflict") && old.Identity == a.snapshotIdentity(original) && (old.Status != "unmatched" || a.w.opts.Now().Before(fetched.AddDate(0, 0, 90))) {
 			if len(old.AlbumIDs) > 0 {
 				var albums []byte
 				err := a.w.db.QueryRowContext(ctx, `SELECT coalesce(jsonb_agg(s.body ORDER BY a.ord),'[]') FROM unnest($2::text[]) WITH ORDINALITY a(id,ord) JOIN external_snapshots s ON s.source=$1 AND s.entity_type='release' AND s.entity_id=a.id AND s.request='album_tracks'`, a.source.ID, old.AlbumIDs).Scan(&albums)
@@ -228,7 +228,14 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names}
 	status := "done"
 	var next *time.Time
+	ignored, err := curation.IgnoredPluginSources(ctx, w.db, e.ID)
+	if err != nil {
+		return err
+	}
 	for _, s := range p.plugins {
+		if ignored[s.ID] && state.ManualRequestedAt == nil {
+			continue
+		}
 		run.Current = s.ID
 		cur := run.Plugins[s.ID]
 		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) {

@@ -305,10 +305,23 @@ func (externalLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer,
 // 仅恢复仍由本操作持有的来源结论，工作代次继续递增，让在途识别重新取证。
 func restorePreviousMatchResult(ctx context.Context, tx *sql.Tx, original operations.Record) error {
 	var before struct {
-		Conflict json.RawMessage `json:"previous_conflict"`
+		Conflict   json.RawMessage `json:"previous_conflict"`
+		Plugin     json.RawMessage `json:"previous_plugin_result"`
+		FileDigest string          `json:"file_digest"`
 	}
-	if err := json.Unmarshal(original.Before, &before); err != nil || len(before.Conflict) == 0 {
+	if err := json.Unmarshal(original.Before, &before); err != nil {
 		return err
+	}
+	if len(before.Plugin) > 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO curation_release_match_results
+  SELECT p.* FROM jsonb_populate_record(NULL::curation_release_match_results,$1) p
+  WHERE p.release_id=$2 AND curation_release_file_digest(p.release_id)=$3 AND NOT EXISTS
+  (SELECT FROM external_links l WHERE l.object_type='release' AND l.object_id=p.release_id AND l.source=p.source)
+  ON CONFLICT(release_id,source) DO NOTHING`, before.Plugin, original.TargetID, before.FileDigest)
+		return err
+	}
+	if len(before.Conflict) == 0 {
+		return nil
 	}
 	_, err := tx.ExecContext(ctx, `WITH prior AS (SELECT * FROM jsonb_populate_record(NULL::curation_release_match_results,$3::jsonb->'match')),
  restored AS (
