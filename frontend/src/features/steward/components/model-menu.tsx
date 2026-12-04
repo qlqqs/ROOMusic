@@ -1,8 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
 import { Check, ChevronDown, Cpu } from "lucide-react";
-import { useMenu, type MenuAction } from "../../../shared/ui";
+import { type MenuAction, useMenu } from "../../../shared/ui";
 import { AGENT_SETTINGS_PATH } from "./settings-link";
 import styles from "./thread.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type ModelMenuProps = {
   /** 当前会话用的模型；空字符串表示用设置里的模型（defaultModel）。 */
@@ -18,9 +20,10 @@ type ModelMenuProps = {
 
 /** 模型项右侧的说明：当前、正用作审查模型（Steward 模式），或模型的显示名。 */
 function hintOf(model: { id: string; display_name?: string }, shown: string, reviewModel: string | null): string | null {
+  const m = messagesFor(stewardMessages);
   const reviewing = reviewModel !== null && (reviewModel === "" ? model.id === shown : model.id === reviewModel);
-  if (model.id === shown) return reviewing ? "当前，也用作审查模型" : "当前";
-  if (reviewing) return "正用作审查模型";
+  if (model.id === shown) return reviewing ? m.currentAndReview : m.current;
+  if (reviewing) return m.usedForReview;
   return model.display_name === undefined || model.display_name === model.id ? null : model.display_name;
 }
 
@@ -29,6 +32,7 @@ function hintOf(model: { id: string; display_name?: string }, shown: string, rev
  * 菜单最后是去设置更换接口的入口。当前模型不在探测结果里（手动填的）时也列在最前面。
  */
 export function ModelMenu({ current, defaultModel, models, reviewModel, disabled, onSelect }: ModelMenuProps) {
+  const m = useMessages(stewardMessages);
   const router = useRouter();
   const shown = current === "" ? defaultModel : current;
   const ids = models.some((model) => model.id === shown) || shown === "" ? models : [{ id: shown }, ...models];
@@ -48,14 +52,14 @@ export function ModelMenu({ current, defaultModel, models, reviewModel, disabled
         },
       };
     }),
-    { id: "settings", label: "在设置里更换接口", group: "settings", untitledGroup: true, onSelect: () => void router.navigate({ to: AGENT_SETTINGS_PATH }) },
+    { id: "settings", label: m.changeEndpoint, group: "settings", untitledGroup: true, onSelect: () => void router.navigate({ to: AGENT_SETTINGS_PATH }) },
   ];
-  const menu = useMenu({ label: "对话模型", actions, placement: "above" });
+  const menu = useMenu({ label: m.chatModelMenu, actions, placement: "above" });
   return (
     <>
-      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={`对话模型：${shown === "" ? "未选择" : shown}`} title="模型（仅影响此对话）">
+      <button type="button" className={styles.modelButton} {...menu.triggerProps} disabled={disabled} aria-label={m.chatModelLabel(shown === "" ? m.notChosenModel : shown)} title={m.modelTip}>
         <Cpu size={13} aria-hidden="true" />
-        <span>{shown === "" ? "选择模型" : shown}</span>
+        <span>{shown === "" ? m.chooseModel : shown}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {menu.menu}

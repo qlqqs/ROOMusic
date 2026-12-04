@@ -7,11 +7,13 @@ import { Button, EmptyState, LoadFailure, MenuButton, Skeleton, StatusTag } from
 import { getDockState, setDockConversation, startBlankConversation, useDockState } from "../dock-store";
 import { isMissingConversation, useConversation, useConversations } from "../hooks/use-conversations";
 import { useRuns } from "../hooks/use-run";
-import { DEFAULT_STEWARD_NAME, isStewardDisabled, useStewardEntry, useStewardSettings } from "../hooks/use-steward-settings";
+import { defaultStewardName, isStewardDisabled, useStewardEntry, useStewardSettings } from "../hooks/use-steward-settings";
 import { titleOf, useConversationActions } from "./conversation-actions";
 import { ConversationView } from "./conversation-view";
 import { SessionList } from "./session-list";
 import styles from "./steward-page.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 与外壳一致：窄于 768px 时对话与列表分两屏。 */
 const NARROW = "(max-width: 767px)";
@@ -23,6 +25,7 @@ const NARROW = "(max-width: 767px)";
  * 地址里的会话读取成功后记进面板状态，收起整页后面板接着显示它；不存在的不记。记着的会话已经不存在时回到空白新对话。
  */
 export function StewardPage({ conversationId }: { conversationId: string | null }) {
+  const m = useMessages(stewardMessages);
   const settings = useStewardSettings();
   const { name } = useStewardEntry();
   const dock = useDockState();
@@ -66,9 +69,9 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
   if (isStewardDisabled(settings.error)) {
     return (
       <div className={styles.message}>
-        <h1 className={styles.visuallyHidden}>{DEFAULT_STEWARD_NAME}</h1>
-        <EmptyState icon={<Settings size={24} />} title="管理员已暂时停用此功能">
-          成员目前无法使用{DEFAULT_STEWARD_NAME}。如需使用，请联系管理员启用。
+        <h1 className={styles.visuallyHidden}>{defaultStewardName()}</h1>
+        <EmptyState icon={<Settings size={24} />} title={m.disabledTitle}>
+          {m.membersDisabled(defaultStewardName())}
         </EmptyState>
       </div>
     );
@@ -77,7 +80,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
     return (
       <div className={styles.message}>
         <h1 className={styles.visuallyHidden}>{name}</h1>
-        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title="无法加载设置" /> : <Skeleton label="正在加载设置…" />}
+        {settings.isError ? <LoadFailure error={settings.error} onRetry={settings.refetch} title={m.loadSettingsFailed} /> : <Skeleton label={m.loadingSettings} />}
       </div>
     );
   }
@@ -91,14 +94,14 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
           {narrow ? (
             <header className={styles.head}>
               <h1 className={styles.title}>{name}</h1>
-              <Button variant="icon" icon={<Plus size={20} />} label="新对话" onClick={startNew} />
+              <Button variant="icon" icon={<Plus size={20} />} label={m.newConversation} onClick={startNew} />
             </header>
           ) : null}
           <SessionList currentId={conversationId} onNew={startNew} onDeleted={onDeleted} onPicked={() => setShowList(false)} showNew={!narrow} />
         </div>
       )}
       {listScreen ? null : (
-        <section className={styles.conversation} aria-label="对话">
+        <section className={styles.conversation} aria-label={m.conversation}>
           <ConversationHeader
             conversationId={conversationId}
             name={name}
@@ -109,7 +112,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
           />
           {redirecting ? (
             <div className={styles.message}>
-              <Skeleton label="正在打开最近的对话…" />
+              <Skeleton label={m.openingRecent} />
             </div>
           ) : (
             <ConversationView
@@ -142,19 +145,20 @@ function ConversationHeader({
   onNew: () => void;
   onDeleted: (id: string) => void;
 }) {
+  const m = useMessages(stewardMessages);
   const conversation = useConversation(conversationId);
   const runs = useRuns();
   const { actionsFor, dialogs } = useConversationActions({ onDeleted });
   const data = conversationId === null ? undefined : conversation.data;
-  const title = conversationId === null ? "新对话" : data === undefined ? "" : titleOf(data);
+  const title = conversationId === null ? m.newConversation : data === undefined ? "" : titleOf(data);
   return (
     <header className={styles.head}>
-      {narrow ? <Button variant="icon" icon={<Menu size={20} />} label="全部对话" onClick={onShowList} /> : null}
+      {narrow ? <Button variant="icon" icon={<Menu size={20} />} label={m.allConversations} onClick={onShowList} /> : null}
       <h1 className={styles.title}>{title === "" ? name : title}</h1>
-      {data?.kind === "curation" ? <StatusTag tone="neutral">自动整理</StatusTag> : null}
-      {narrow ? <Button variant="icon" icon={<Plus size={20} />} label="新对话" onClick={onNew} /> : null}
+      {data?.kind === "curation" ? <StatusTag tone="neutral">{m.curation}</StatusTag> : null}
+      {narrow ? <Button variant="icon" icon={<Plus size={20} />} label={m.newConversation} onClick={onNew} /> : null}
       {!narrow && data !== undefined ? (
-        <MenuButton label="对话选项" icon={<Settings size={18} />} iconOnly actions={actionsFor(data, runs.has(data.id) || data.status === "running")} />
+        <MenuButton label={m.conversationOptions} icon={<Settings size={18} />} iconOnly actions={actionsFor(data, runs.has(data.id) || data.status === "running")} />
       ) : null}
       {dialogs}
     </header>

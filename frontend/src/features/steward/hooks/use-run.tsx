@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { isHttpFailure, type ApiResponse } from "../../../shared/api";
+import { type ApiResponse, isHttpFailure } from "../../../shared/api";
 import { ToastAction, useToast } from "../../../shared/ui";
 import { useCallback, useSyncExternalStore } from "react";
 import { useViewerScope } from "../../auth";
@@ -9,14 +9,16 @@ import type { ConversationDetailDTO } from "../api/decoders";
 import type { StewardRequestContext } from "../context/context";
 import { useStewardHost } from "../context/host";
 import { appendDraft, setDockConversation, setDockOpen } from "../dock-store";
-import { compactedTurnKeyOf, isIncomplete, mergeCitations, runBaseSequenceOf, runSegmentsOf, turnsFromMessages, type QueuedInput, type Turn } from "../run/reduce";
+import { compactedTurnKeyOf, isIncomplete, mergeCitations, type QueuedInput, runBaseSequenceOf, runSegmentsOf, type Turn, turnsFromMessages } from "../run/reduce";
 import { rememberPlan, unfinishedPlanIdsOf } from "../run/plan-store";
 import { reviewFinished, reviewStarted, settleReviews } from "../run/review-store";
-import { attachRun, getRunSnapshot, startRun, subscribeRuns, type ActiveRun, type RunEnd, type RunSnapshot, type StartResult, type StartRunParams } from "../run/run-store";
+import { type ActiveRun, attachRun, getRunSnapshot, type RunEnd, type RunSnapshot, type StartResult, startRun, type StartRunParams, subscribeRuns } from "../run/run-store";
 import { isViewing } from "../run/viewing";
 import { refreshAfterRun, refreshConversation } from "../run/refresh";
 import { toolDataScopeOf } from "../tool-labels";
 import { isStewardDisabled, useStewardEntry } from "./use-steward-settings";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 export function useRunSnapshot(): RunSnapshot {
   return useSyncExternalStore(subscribeRuns, getRunSnapshot);
@@ -50,6 +52,7 @@ export function useStewardDisabledCheck() {
  * 回答好了（完成、等确认、等回答）而这个会话不在眼前（没打开，或页面在后台）时，弹“{名字}回答好了”，“查看”打开它；后台自动整理的会话不弹。
  */
 function useRunCallbacks() {
+  const m = useMessages(stewardMessages);
   const queryClient = useQueryClient();
   const { generation } = useViewerScope();
   const { refreshData } = useStewardHost();
@@ -70,7 +73,7 @@ function useRunCallbacks() {
         settleReviews(conversationId);
         const detail = queryClient.getQueryData<ApiResponse<ConversationDetailDTO>>(stewardKeys.conversation(generation, conversationId))?.data;
         if (answeredUnseen(end, conversationId, detail?.kind)) {
-          toast.show({ key: `steward-answered:${conversationId}`, tone: "success", message: `${name}已回答`, action: <ViewAnswer conversationId={conversationId} /> });
+          toast.show({ key: `steward-answered:${conversationId}`, tone: "success", message: m.nameAnswered(name), action: <ViewAnswer conversationId={conversationId} /> });
         }
       },
       onReview: (event: Parameters<NonNullable<StartRunParams["onReview"]>>[0]) => {
@@ -84,10 +87,10 @@ function useRunCallbacks() {
       onGap: () => void queryClient.invalidateQueries({ queryKey: stewardKeys.conversation(generation, conversationId) }),
       onReturned: (texts: string[]) => {
         appendDraft(conversationId, texts);
-        toast.show({ tone: "warning", message: "插话未送达，已放回输入框", key: `steward-returned:${conversationId}`, duration: 8_000 });
+        toast.show({ tone: "warning", message: m.interjectReturned, key: `steward-returned:${conversationId}`, duration: 8_000 });
       },
     }),
-    [queryClient, generation, refreshData, toast, name],
+    [queryClient, generation, refreshData, toast, name, m],
   );
 }
 
@@ -101,6 +104,7 @@ export function answeredUnseen(end: RunEnd | null, conversationId: string, kind:
 
 /** 提示里的“查看”：宽屏且不在整页对话时在面板里打开，否则转到整页对话。 */
 function ViewAnswer({ conversationId }: { conversationId: string }) {
+  const m = useMessages(stewardMessages);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   function open() {
@@ -111,7 +115,7 @@ function ViewAnswer({ conversationId }: { conversationId: string }) {
     }
     void navigate({ to: "/steward/$conversationId", params: { conversationId } });
   }
-  return <ToastAction onClick={open}>查看</ToastAction>;
+  return <ToastAction onClick={open}>{m.view}</ToastAction>;
 }
 
 /**

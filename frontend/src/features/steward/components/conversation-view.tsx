@@ -38,6 +38,8 @@ import { EmptyConversation } from "./suggestions";
 import { QuestionCard } from "./question-card";
 import { pendingQuestionOf, Thread } from "./thread";
 import styles from "./thread.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type ConversationViewProps = {
   /** null 是空白的新对话：发第一条消息时才创建会话。 */
@@ -49,23 +51,23 @@ type ConversationViewProps = {
 };
 
 const createMessages: Readonly<Record<string, string>> = {
-  steward_not_configured: "尚未配置模型，请先在设置中检查。",
-  provider_no_tool_support: "当前模型不支持调用工具，请更换模型。",
-  steward_disabled: "管理员已暂时停用成员的管家功能。",
-  conversation_busy: "此对话正在回答或有等待你确认的方案，目前无法切换模式。",
+  get steward_not_configured() { return messagesFor(stewardMessages).cmNotConfigured; },
+  get provider_no_tool_support() { return messagesFor(stewardMessages).reqNoTools; },
+  get steward_disabled() { return messagesFor(stewardMessages).stewardDisabled; },
+  get conversation_busy() { return messagesFor(stewardMessages).cmBusy; },
   // M7 D：自动整理的会话模式固定，后台方案由后台自己处理。
-  curation_conversation: "自动整理的对话固定使用“审查后执行”，无法切换模式。",
-  curation_plan: "这是后台自动整理的方案，由后台处理；未自动执行的修改记录在“自动整理”页的“未采用的建议”中。",
-  queue_full: "最多同时有 5 条待处理的插话，请等管家处理后再发送。",
+  get curation_conversation() { return messagesFor(stewardMessages).cmCurationConversation; },
+  get curation_plan() { return messagesFor(stewardMessages).cmCurationPlan; },
+  get queue_full() { return messagesFor(stewardMessages).cmQueueFull; },
 };
 
 const noticeTitles = {
-  create: "无法开始新对话",
-  model: "无法切换模型",
-  mode: "无法切换模式",
-  new_model: "对话已创建，但无法切换模型，消息未发送",
-  queue: "插话未发送",
-  withdraw: "无法撤回插话",
+  get create() { return messagesFor(stewardMessages).ntCreate; },
+  get model() { return messagesFor(stewardMessages).ntModel; },
+  get mode() { return messagesFor(stewardMessages).ntMode; },
+  get new_model() { return messagesFor(stewardMessages).ntNewModel; },
+  get queue() { return messagesFor(stewardMessages).ntQueue; },
+  get withdraw() { return messagesFor(stewardMessages).ntWithdraw; },
 } as const;
 
 /**
@@ -80,6 +82,7 @@ const noticeTitles = {
  * 后台自动整理的对话不能插话，回答时照旧不能发送。
  */
 export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
+  const m = useMessages(stewardMessages);
   const snapshot = useRunSnapshot();
   const detail = useConversation(conversationId);
   const view = useThread(conversationId, detail.data);
@@ -274,12 +277,12 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     );
   }
 
-  if (conversationId !== null && detail.isPending) return <div className={styles.loading}><Skeleton label="正在加载对话…" /></div>;
+  if (conversationId !== null && detail.isPending) return <div className={styles.loading}><Skeleton label={m.loadingConversation} /></div>;
   if (conversationId !== null && detail.isError && detail.data === undefined) {
     const missing = isMissingConversation(detail.error);
     return (
       <div className={styles.loading}>
-        {missing ? <Notice tone="warning">此对话不存在或已被删除。</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title="无法加载对话" />}
+        {missing ? <Notice tone="warning">{m.conversationMissing}</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title={m.loadConversationFailed} />}
       </div>
     );
   }
@@ -293,7 +296,7 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   /** 会话详情里这份方案的完整内容（含审查已处理的项）。 */
   const storedPlanOf = (planId: string) =>
     detail.data?.pending_plan?.plan_id === planId ? detail.data.pending_plan : detail.data?.plans?.find((plan) => plan.plan_id === planId);
-  const placeholder = view.turns.length === 0 ? `询问${name}` : `回复${name}`;
+  const placeholder = view.turns.length === 0 ? m.askName(name) : m.replyName(name);
   const contextLength = settings.probe_result?.models.find((model) => model.id === conversationModel)?.context_length ?? null;
   // 等回答的选择题贴在输入框正上方（能作答、不在回答中时）；回答之后它回到对话里，作为只读的记录。
   const answerable = ready && conversationId !== null && !curation;
@@ -392,18 +395,18 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
           sendDisabled={elsewhere || creating}
           onSend={() => void send()}
           onStop={() => conversationId !== null && stopRun(conversationId)}
-          note={detached ? "无法继续接收本次回答的进度，可以刷新页面查看最新结果。" : undefined}
+          note={detached ? m.detachedNote : undefined}
           hint={
             curation
-              ? "这是后台自动整理的对话；你在此发送的消息按你本人的对话处理，修改将记为人工修正"
+              ? m.hintCuration
               : running
-              ? "回答过程中也可以继续发送，管家会在下一步开始前看到"
+              ? m.hintRunning
               : planOpen
-              ? "发送新消息将使上方的方案失效"
+              ? m.hintPlanOpen
               : view.unfinishedPlans.size > 0 && view.canContinue
-                ? "发送新消息不会执行方案中剩余的项"
+                ? m.hintUnfinished
                 : mode === "steward" && sameReviewModel
-                  ? "审查与对话是同一个模型，独立性有限"
+                  ? m.hintSameModel
                   : undefined
           }
           meter={<ContextRing turns={view.turns} contextLength={contextLength} />}

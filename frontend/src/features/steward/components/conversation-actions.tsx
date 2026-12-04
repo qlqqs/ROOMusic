@@ -1,15 +1,15 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Notice, TextField, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, type MenuAction, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import type { ConversationDTO } from "../api/decoders";
 import { useDeleteConversation, usePatchConversation } from "../hooks/use-conversations";
 import { stopRun } from "../run/run-store";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
-/** 会话没有标题时显示的名字（标题在发第一条消息时由后端取前 32 个字）。 */
-export const UNTITLED = "新对话";
-
+/** 会话的显示名；没有标题时显示“新对话”（标题在发第一条消息时由后端取前 32 个字）。 */
 export function titleOf(conversation: Pick<ConversationDTO, "title">): string {
-  return conversation.title === "" ? UNTITLED : conversation.title;
+  return conversation.title === "" ? messagesFor(stewardMessages).untitled : conversation.title;
 }
 
 type Target = Pick<ConversationDTO, "id" | "title">;
@@ -22,14 +22,15 @@ export function useConversationActions({ onDeleted }: { onDeleted: (id: string) 
   actionsFor: (conversation: Target, running: boolean) => MenuAction[];
   dialogs: ReactNode;
 } {
+  const m = useMessages(stewardMessages);
   const [renaming, setRenaming] = useState<Target | null>(null);
   const [deleting, setDeleting] = useState<{ target: Target; running: boolean } | null>(null);
   const remove = useDeleteConversation();
   const actionsFor = (conversation: Target, running: boolean): MenuAction[] => [
-    { id: "rename", label: "改名", onSelect: () => setRenaming(conversation) },
+    { id: "rename", label: m.rename, onSelect: () => setRenaming(conversation) },
     {
       id: "delete",
-      label: "删除",
+      label: m.delete,
       danger: true,
       onSelect: () => {
         remove.reset();
@@ -44,12 +45,12 @@ export function useConversationActions({ onDeleted }: { onDeleted: (id: string) 
       <RenameDialog key={renaming?.id ?? ""} target={renaming} onClose={() => setRenaming(null)} />
       <ConfirmDialog
         open={deleting !== null}
-        title={deleting?.running === true ? "此对话正在回答" : "删除此对话？"}
-        confirmLabel={deleting?.running === true ? "停止回答" : "删除"}
+        title={deleting?.running === true ? m.conversationBusy : m.deleteConversation}
+        confirmLabel={deleting?.running === true ? m.stopAnswer : m.delete}
         pending={remove.isPending}
         error={
           remove.error === null ? undefined : busy ? (
-            <Notice tone="warning">此对话正在回答，请先停止再删除。</Notice>
+            <Notice tone="warning">{m.stopFirst}</Notice>
           ) : (
             <FailureNotice error={remove.error} context="write" />
           )
@@ -72,9 +73,9 @@ export function useConversationActions({ onDeleted }: { onDeleted: (id: string) 
         }}
       >
         {deleting === null ? null : deleting.running ? (
-          <p>先停止回答，再删除“{titleOf(deleting.target)}”。</p>
+          <p>{m.stopBeforeDelete(titleOf(deleting.target))}</p>
         ) : (
-          <p>“{titleOf(deleting.target)}”里的消息会一起删除，删除后找不回来。</p>
+          <p>{m.deleteConversationBody(titleOf(deleting.target))}</p>
         )}
       </ConfirmDialog>
     </>
@@ -83,6 +84,7 @@ export function useConversationActions({ onDeleted }: { onDeleted: (id: string) 
 }
 
 function RenameDialog({ target, onClose }: { target: Target | null; onClose: () => void }) {
+  const m = useMessages(stewardMessages);
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const patch = usePatchConversation();
@@ -95,17 +97,17 @@ function RenameDialog({ target, onClose }: { target: Target | null; onClose: () 
   return (
     <ModalDialog open={target !== null} titleId={titleId} initialFocus={inputRef} size="sm" onRequestClose={() => (patch.isPending ? undefined : onClose())}>
       <form onSubmit={submit}>
-        <DialogHeader titleId={titleId} title="改名" onClose={onClose} closeDisabled={patch.isPending} />
+        <DialogHeader titleId={titleId} title={m.rename} onClose={onClose} closeDisabled={patch.isPending} />
         <DialogBody>
-          <TextField ref={inputRef} label="标题" value={value} maxLength={200} onChange={(event) => setValue(event.target.value)} description="留空时显示“新对话”。" />
+          <TextField ref={inputRef} label={m.titleLabel} value={value} maxLength={200} onChange={(event) => setValue(event.target.value)} description={m.untitledHint} />
           {patch.error === null ? null : <FailureNotice error={patch.error} context="write" />}
         </DialogBody>
         <DialogFooter>
           <Button onClick={onClose} disabled={patch.isPending}>
-            取消
+            {m.cancel}
           </Button>
           <Button type="submit" variant="primary" busy={patch.isPending}>
-            保存
+            {m.save}
           </Button>
         </DialogFooter>
       </form>

@@ -1,18 +1,20 @@
 import { Clock3, Undo2 } from "lucide-react";
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { Button, Spinner } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
-import { narrationIndexesOf, turnElapsedMs, type QueuedInput, type StepItem, type Turn } from "../run/reduce";
+import { narrationIndexesOf, type QueuedInput, type StepItem, type Turn, turnElapsedMs } from "../run/reduce";
 import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
-import { QuestionCard, questionOf, type Question } from "./question-card";
+import { type Question, QuestionCard, questionOf } from "./question-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
 import { TurnUsage } from "./turn-usage";
 import styles from "./thread.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 const nonEmpty = (text: string) => text.trim() !== "";
 
@@ -120,6 +122,7 @@ const noIds: ReadonlySet<string> = new Set();
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
 export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null, dockedQuestion = null }: ThreadProps) {
+  const m = useMessages(stewardMessages);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
@@ -157,7 +160,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
             />
             {turn.key === view.compactedAfter ? (
               <p className={styles.compacted}>
-                <span>管家已将部分对话整理为摘要</span>
+                <span>{m.summarized}</span>
               </p>
             ) : null}
           </Fragment>
@@ -178,13 +181,14 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
  * 并入后它成为下一个回合开头的用户的话。
  */
 function QueuedMessage({ entry, pending, onWithdraw }: { entry: QueuedInput; pending: boolean; onWithdraw: ((id: string) => void) | undefined }) {
+  const m = useMessages(stewardMessages);
   return (
     <div className={styles.queued}>
       {onWithdraw === undefined ? null : (
-        <Button variant="icon" size="sm" icon={<Undo2 size={14} />} label="撤回" tooltip="撤回到输入框" disabled={pending} onClick={() => onWithdraw(entry.id)} />
+        <Button variant="icon" size="sm" icon={<Undo2 size={14} />} label={m.withdraw} tooltip={m.withdrawTip} disabled={pending} onClick={() => onWithdraw(entry.id)} />
       )}
       <p>
-        <Clock3 className={styles.queuedMark} size={12} role="img" aria-label="待并入" />
+        <Clock3 className={styles.queuedMark} size={12} role="img" aria-label={m.queued} />
         {entry.text}
       </p>
     </div>
@@ -193,12 +197,13 @@ function QueuedMessage({ entry, pending, onWithdraw }: { entry: QueuedInput; pen
 
 /** 回答进行中连接断了、正在接回：断开超过两秒才显示，接回后消失；最后没接上时由 RunEnded 说明。 */
 function Rejoining({ active }: { active: boolean }) {
+  const m = useMessages(stewardMessages);
   const shown = useDelayedFlag(active, 2_000);
   if (!shown) return null;
   return (
     <p className={styles.rejoining} role="status">
       <Spinner size={14} />
-      连接已断开，正在重新连接
+      {m.reconnecting}
     </p>
   );
 }

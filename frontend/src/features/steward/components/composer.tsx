@@ -1,6 +1,8 @@
 import { ArrowUp, Square } from "lucide-react";
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import styles from "./composer.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type ComposerProps = {
   value: string;
@@ -41,6 +43,7 @@ const MAX_HEIGHT = 200;
  * 焦点在输入框里时 Shift+Tab 轮换模式（只在这里拦截，页面其余地方的 Shift+Tab 照常是反向移动焦点）。
  */
 export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, above, context, meter, note, hint, onShiftTab, inputRef }: ComposerProps) {
+  const m = useMessages(stewardMessages);
   const own = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? own;
   useLayoutEffect(() => {
@@ -80,12 +83,12 @@ export function Composer({ value, onChange, placeholder, running, queueable = fa
           <div className={styles.actions}>
             {meter}
             {running ? (
-              <button type="button" className={styles.send} data-kind="stop" aria-label="停止回答" aria-busy={stopping ? true : undefined} onClick={() => !stopping && onStop()}>
+              <button type="button" className={styles.send} data-kind="stop" aria-label={m.stopAnswer} aria-busy={stopping ? true : undefined} onClick={() => !stopping && onStop()}>
                 <Square size={10} fill="currentColor" aria-hidden="true" />
               </button>
             ) : null}
             {!running || queueable ? (
-              <button type="button" className={styles.send} aria-label={running ? "插话" : "发送"} disabled={!canSend} onClick={onSend}>
+              <button type="button" className={styles.send} aria-label={running ? m.interject : m.send} disabled={!canSend} onClick={onSend}>
                 <ArrowUp size={16} aria-hidden="true" />
               </button>
             ) : null}

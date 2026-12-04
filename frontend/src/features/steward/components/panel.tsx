@@ -9,6 +9,8 @@ import { titleOf } from "./conversation-actions";
 import { ConversationSwitcher } from "./conversation-switcher";
 import { ConversationView } from "./conversation-view";
 import styles from "./panel.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /**
  * 右侧停靠面板：标题栏是名字与当前对话的标题（下拉切换对话），右边是新对话、展开到整页、收起。
@@ -17,6 +19,7 @@ import styles from "./panel.module.css";
  * 记着的会话已经不存在时回到空白新对话。
  */
 export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClose: () => void; canTakeFocus: () => boolean }) {
+  const m = useMessages(stewardMessages);
   const dock = useDockState();
   const settings = useStewardSettings();
   const { name } = useStewardEntry();
@@ -56,19 +59,19 @@ export function StewardPanel({ id, onClose, canTakeFocus }: { id: string; onClos
     <aside ref={panel} id={id} className={styles.panel} aria-label={name} tabIndex={-1}>
       <header className={styles.head}>
         <ConversationSwitcher name={name} title={title} currentId={dock.conversationId} onAll={expand} />
-        {settings.data === undefined ? null : <Button variant="icon" icon={<Plus size={18} />} label="新对话" onClick={() => setDockConversation(null)} />}
-        <Button variant="icon" icon={<Maximize2 size={16} />} label="展开到整页" onClick={expand} />
-        <Button variant="icon" icon={<X size={18} />} label="收起" onClick={onClose} />
+        {settings.data === undefined ? null : <Button variant="icon" icon={<Plus size={18} />} label={m.newConversation} onClick={() => setDockConversation(null)} />}
+        <Button variant="icon" icon={<Maximize2 size={16} />} label={m.expandPage} onClick={expand} />
+        <Button variant="icon" icon={<X size={18} />} label={m.collapsePanel} onClick={onClose} />
       </header>
       {settings.data !== undefined ? (
         <ConversationView key={dock.conversationId ?? "new"} conversationId={dock.conversationId} settings={settings.data} name={name} onCreated={setDockConversation} />
       ) : settings.isError ? (
         <div className={styles.state}>
-          <LoadFailure error={settings.error} onRetry={settings.refetch} title="无法加载设置" />
+          <LoadFailure error={settings.error} onRetry={settings.refetch} title={m.loadSettingsFailed} />
         </div>
       ) : (
         <div className={styles.state}>
-          <Skeleton label="正在加载设置…" />
+          <Skeleton label={m.loadingSettings} />
         </div>
       )}
     </aside>

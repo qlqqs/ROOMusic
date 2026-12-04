@@ -4,9 +4,11 @@ import { useViewerScope } from "../../auth";
 import type { SettingsDTO } from "../api/decoders";
 import { fetchSettings } from "../api/endpoints";
 import { stewardKeys } from "../query-keys";
+import { messagesFor } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 没起名字时的名字。 */
-export const DEFAULT_STEWARD_NAME = "管家";
+export const defaultStewardName = (): string => messagesFor(stewardMessages).defaultName;
 
 export function settingsQueryOptions(generation: number) {
   return queryOptions({
@@ -53,7 +55,7 @@ export function useStewardEntry(): { available: boolean; configured: boolean; na
   return {
     available: settings !== undefined && !isStewardDisabled(query.error),
     configured: settings !== undefined && readinessOf(settings) !== "not_configured",
-    name: settings === undefined || settings.display_name === "" ? DEFAULT_STEWARD_NAME : settings.display_name,
+    name: settings === undefined || settings.display_name === "" ? defaultStewardName() : settings.display_name,
     unread: settings?.unread_conversation_count ?? 0,
   };
 }

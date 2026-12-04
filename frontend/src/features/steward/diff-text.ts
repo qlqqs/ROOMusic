@@ -1,3 +1,5 @@
+import { messagesFor } from "../../shared/i18n";
+import { stewardMessages } from "./messages";
 // 修改方案里旧值与新值的字符差异：按 Unicode 码点做最长公共子序列，标出两边改动的片段。
 
 export interface DiffSegment {
@@ -11,7 +13,7 @@ export interface DiffResult {
 }
 
 /** 修改方案里表示“没有值”的占位。 */
-export const EMPTY_VALUE = "（空）";
+export const emptyValue = (): string => messagesFor(stewardMessages).emptyParen;
 
 const MAX_LENGTH = 200;
 const MIN_COMMON_RATIO = 0.4;
@@ -21,7 +23,7 @@ const MIN_COMMON_RATIO = 0.4;
  * 调用方只画整块底色、不标片段。
  */
 export function diffText(before: string, after: string): DiffResult | null {
-  if (before === EMPTY_VALUE || after === EMPTY_VALUE) return null;
+  if (before === emptyValue() || after === emptyValue()) return null;
   const a = Array.from(before);
   const b = Array.from(after);
   if (a.length === 0 || b.length === 0) return null;

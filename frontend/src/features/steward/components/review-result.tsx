@@ -1,4 +1,4 @@
-import { Ban, Check, ChevronDown, Clock, Hand, ShieldCheck, UserRound, Wrench, type LucideIcon } from "lucide-react";
+import { Ban, Check, ChevronDown, Clock, Hand, type LucideIcon, ShieldCheck, UserRound, Wrench } from "lucide-react";
 import { createElement, useEffect, useId, useRef, useState } from "react";
 import { describeFailure } from "../../../shared/api";
 import { Button, Notice, StatusTag, VisuallyHidden } from "../../../shared/ui";
@@ -6,12 +6,14 @@ import { operationIdOf, type PlanDTO, type PlanItemDTO, type ReviewDecision, typ
 import { useRereviewPlan, useRevertPlanItem } from "../hooks/use-plans";
 import type { PlanEntry, RevertState } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
-import { updateReview, type ReviewEntry, type ReviewView } from "../run/review-store";
+import { type ReviewEntry, type ReviewView, updateReview } from "../run/review-store";
 import { planFieldLabel } from "../plan-text";
 import { planItemViewOf, toolFailureOf } from "../tool-labels";
 import { ChangePair, failureHintOf, ItemBody, Note, PlanCard, RevertControl, seedOf } from "./plan-card";
 import { PlanOutcome } from "./plan-outcome";
 import styles from "./review-result.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type ReviewResultProps = {
   conversationId: string;
@@ -38,58 +40,60 @@ type RowStatus = { tone: Tone; label: string; detail: string | null; operationId
 
 // 重新审查在开流前被拒绝。
 const rereviewMessages: Readonly<Record<string, string>> = {
-  plan_expired: "此方案已过期，无法再审查。",
-  plan_not_found: "此方案已不存在。",
-  conversation_busy: "此对话正在回答，请等待结束后再重新审查。",
-  review_unavailable: "审查仍不可用，可以稍后重试，或自行确认。",
-  review_not_applicable: "当前模式不使用审查，可以自行确认。",
-  steward_disabled: "管理员已暂时停用成员的管家功能。",
+  get plan_expired() { return messagesFor(stewardMessages).rrExpired; },
+  get plan_not_found() { return messagesFor(stewardMessages).dmNotFound; },
+  get conversation_busy() { return messagesFor(stewardMessages).rrBusy; },
+  get review_unavailable() { return messagesFor(stewardMessages).rrUnavailable; },
+  get review_not_applicable() { return messagesFor(stewardMessages).rrNotApplicable; },
+  get steward_disabled() { return messagesFor(stewardMessages).stewardDisabled; },
 };
 
-const riskLabels: Readonly<Record<ReviewItemDTO["risk"], string | null>> = { low: null, medium: "风险中等", high: "风险高" };
+const riskLabels: Readonly<Record<ReviewItemDTO["risk"], string | null>> = { low: null, get medium() { return messagesFor(stewardMessages).riskMedium; }, get high() { return messagesFor(stewardMessages).riskHigh; } };
 
 /**
  * 一项现在的状态（原型的“已执行／等你确认／没有执行”）：先看实际执行的结果（过程条目），再看审查的结论与方案的状态。
  * decision 为 null：审查不可用、用户自己确认的项。
  */
 function rowStatusOf(entry: PlanEntry, item: PlanItemDTO, decision: ReviewDecision | null, step: StepItem | undefined, busy: boolean): RowStatus {
+  const m = messagesFor(stewardMessages);
   const none = { detail: null, operationId: null };
   const open = entry.phase === "pending" || entry.phase === "submitting";
-  if (step?.status === "succeeded") return { tone: "done", label: "已执行", detail: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
-  if (step?.status === "failed") return { tone: "no", label: "未执行", detail: toolFailureOf(step.errorCode), operationId: null, code: step.errorCode };
+  if (step?.status === "succeeded") return { tone: "done", label: m.ran, detail: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
+  if (step?.status === "failed") return { tone: "no", label: m.notRun, detail: toolFailureOf(step.errorCode), operationId: null, code: step.errorCode };
   // 审查前为送审的调用发过 tool_started：被拒绝或转人工的项在拿到工具结果、方案事件之前仍是进行中，以审查结论为准。
-  if (item.decision === "escalated") return { tone: "ask", label: "转给管理员", detail: toolFailureOf("escalated_to_human"), operationId: null, code: "escalated_to_human" };
-  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: "未执行", detail: toolFailureOf("rejected_by_review"), operationId: null, code: "rejected_by_review" };
-  if (decision === "needs_human_confirmation" && open) return { tone: "ask", label: "等你确认", ...none };
-  if (step?.status === "running") return { tone: "pending", label: "正在执行", ...none };
-  if (item.operation_id !== undefined && item.operation_id !== null) return { tone: "done", label: "已执行", detail: null, operationId: item.operation_id };
+  if (item.decision === "escalated") return { tone: "ask", label: m.toAdmin, detail: toolFailureOf("escalated_to_human"), operationId: null, code: "escalated_to_human" };
+  if (item.decision === "rejected_by_review" || decision === "rejected") return { tone: "no", label: m.notRun, detail: toolFailureOf("rejected_by_review"), operationId: null, code: "rejected_by_review" };
+  if (decision === "needs_human_confirmation" && open) return { tone: "ask", label: m.awaitingYou, ...none };
+  if (step?.status === "running") return { tone: "pending", label: m.running, ...none };
+  if (item.operation_id !== undefined && item.operation_id !== null) return { tone: "done", label: m.ran, detail: null, operationId: item.operation_id };
   switch (entry.phase) {
     case "superseded":
-      return { tone: "no", label: "未执行", detail: "方案已作废", operationId: null };
+      return { tone: "no", label: m.notRun, detail: m.planSuperseded, operationId: null };
     case "expired":
-      return { tone: "no", label: "未执行", detail: "方案已过期", operationId: null };
+      return { tone: "no", label: m.notRun, detail: m.planExpired, operationId: null };
     case "gone":
-      return { tone: "no", label: "未执行", detail: "方案已失效", operationId: null };
+      return { tone: "no", label: m.notRun, detail: m.planGone, operationId: null };
   }
-  if (decision === "approved" && busy) return { tone: "pending", label: "正在执行", ...none };
+  if (decision === "approved" && busy) return { tone: "pending", label: m.running, ...none };
   // 批准之后、执行之前方案或证据变了：没有执行，等重新审查（或用户自己确认）。
-  if (decision === "approved" && open) return { tone: "no", label: "未执行", detail: "批准后内容已更改，需要重新审查", operationId: null };
-  if (open) return { tone: "ask", label: "等你确认", ...none };
-  if (entry.accepted?.includes(item.id) === true) return { tone: "pending", label: busy ? "正在执行" : "尚未执行", ...none };
-  return { tone: "no", label: "未执行", detail: toolFailureOf("declined_by_user"), operationId: null };
+  if (decision === "approved" && open) return { tone: "no", label: m.notRun, detail: m.changedAfterApproval, operationId: null };
+  if (open) return { tone: "ask", label: m.awaitingYou, ...none };
+  if (entry.accepted?.includes(item.id) === true) return { tone: "pending", label: busy ? m.running : m.notYetRun, ...none };
+  return { tone: "no", label: m.notRun, detail: toolFailureOf("declined_by_user"), operationId: null };
 }
 
 /** 审查意见：可以展开的一节，标题写风险（只有“风险高”用警示色）。理由原样按文字显示。 */
 function Reasons({ review }: { review: ReviewItemDTO }) {
+  const m = useMessages(stewardMessages);
   const risk = riskLabels[review.risk];
-  const reasons = review.reasons.join("；");
+  const reasons = review.reasons.join(m.reasonJoin);
   if (reasons === "") return null;
   return (
     <Note
       open
       title={
         <>
-          审查意见
+          {m.reviewOpinion}
           {risk === null ? null : (
             <span className={styles.risk} data-level={review.risk}>
               {risk}
@@ -113,13 +117,14 @@ type RowProps = {
 
 /** 收起时的第二行：没有执行的原因（加审查的第一条理由），否则是第一处改动的“旧值 → 新值”。 */
 function Summary({ item, review, status }: { item: PlanItemDTO; review: ReviewItemDTO | null; status: RowStatus }) {
+  const m = useMessages(stewardMessages);
   if (status.detail !== null) {
     const reason = review?.source === "policy" ? null : (review?.reasons[0] ?? null);
     return (
       <span className={styles.sub}>
         <span>
           <b>{status.detail}</b>
-          {reason === null || reason === "" ? null : `：${reason}`}
+          {reason === null || reason === "" ? null : m.reasonSuffix(reason)}
         </span>
       </span>
     );
@@ -139,6 +144,7 @@ function Summary({ item, review, status }: { item: PlanItemDTO; review: ReviewIt
  * 按规则转人工的项带“规则”标签。已执行且可撤销的项右侧是撤销。
  */
 function CompactRow({ item, review, status, revertState, onRevert }: RowProps) {
+  const m = useMessages(stewardMessages);
   const { label, icon } = planItemViewOf(item);
   const { operationId } = status;
   const hint = status.tone === "no" || status.tone === "ask" ? failureHintOf(status.code ?? null) : null;
@@ -152,8 +158,8 @@ function CompactRow({ item, review, status, revertState, onRevert }: RowProps) {
             <span className={styles.target}>{item.target}</span>
           </span>
           {review?.source === "policy" ? (
-            <span className={styles.policy} title="按规则交给你确认，不是审查模型的判断">
-              <StatusTag>规则</StatusTag>
+            <span className={styles.policy} title={m.ruleTip}>
+              <StatusTag>{m.rule}</StatusTag>
             </span>
           ) : null}
           <ChevronDown className={styles.chevron} size={13} aria-hidden="true" />
@@ -186,29 +192,31 @@ function groupOf(status: RowStatus): GroupKey {
 }
 
 function groupTitle(key: GroupKey, reviewing: boolean): string {
+  const m = messagesFor(stewardMessages);
   switch (key) {
     case "ask":
-      return "等你确认";
+      return m.awaitingYou;
     case "escalated":
-      return "转给管理员";
+      return m.toAdmin;
     case "pending":
-      return reviewing ? "审查中" : "进行中";
+      return reviewing ? m.reviewing : m.inProgress;
     case "done":
-      return "已执行";
+      return m.ran;
     case "no":
-      return "未执行";
+      return m.notRun;
   }
 }
 
 /** 方案不能再处理时的说明（与修改方案卡片相同的情形）。 */
 function closedNote(phase: PlanEntry["phase"], name: string): string | null {
+  const m = messagesFor(stewardMessages);
   switch (phase) {
     case "superseded":
-      return "你发送了新消息，此方案未执行。";
+      return m.supersededNote;
     case "expired":
-      return `此方案已过期，无法应用。如有需要，请让${name}重新生成方案。`;
+      return m.expiredNote(name);
     case "gone":
-      return "此方案已在其他地方处理或已失效，无法再应用。";
+      return m.goneNote;
     default:
       return null;
   }
@@ -221,6 +229,7 @@ function closedNote(phase: PlanEntry["phase"], name: string): string | null {
  * 审查不可用时整份方案没有执行，可以重新审查或自己确认。理由来自审查模型，只按文本节点渲染，不走 Markdown。
  */
 export function ReviewResult({ conversationId, entry, plan, view, reviewState, items, baseSequence, busy, resumable, onContinue, name, conversationModel, mode }: ReviewResultProps) {
+  const m = useMessages(stewardMessages);
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const revert = useRevertPlanItem(conversationId);
@@ -263,7 +272,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
   };
 
   const statusOf = (item: PlanItemDTO): RowStatus => {
-    if (view.kind === "reviewing") return { tone: "pending", label: "审查中", detail: null, operationId: null };
+    if (view.kind === "reviewing") return { tone: "pending", label: m.reviewing, detail: null, operationId: null };
     return rowStatusOf(entry, item, decisions.get(item.id)?.decision ?? null, stepOf(item), busy);
   };
   const confirmIds = new Set(showConfirm ? confirmable.map((item) => item.id) : []);
@@ -279,20 +288,20 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
       <header className={styles.head}>
         <h3 id={headingId} ref={heading} tabIndex={-1}>
           <ShieldCheck className={styles.headIcon} size={15} aria-hidden="true" />
-          审查结果
+          {m.reviewResult}
         </h3>
-        <span className={styles.meta} title="不包含本次对话的内容">
-          由 {model} 独立审查<VisuallyHidden>，不包含本次对话的内容</VisuallyHidden>
+        <span className={styles.meta} title={m.noConversation}>
+          {m.reviewedBy(model)}<VisuallyHidden>{m.noConversationHidden}</VisuallyHidden>
         </span>
-        {model === conversationModel ? <span className={styles.same}>与对话使用同一个模型，独立性有限；可以在设置中另选审查模型。</span> : null}
+        {model === conversationModel ? <span className={styles.same}>{m.sameModel}</span> : null}
       </header>
       {view.kind === "reviewing" ? (
         <p className={styles.state} role="status">
-          审查中…
+          {m.reviewingEllipsis}
         </p>
       ) : unavailable ? (
         <p className={styles.state} role="status">
-          审查不可用，此方案中的任何修改都未执行。
+          {m.reviewUnavailable}
         </p>
       ) : null}
       {showConfirm ? (
@@ -306,7 +315,7 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             resumable={false}
             onContinue={onContinue}
             name={name}
-            title="等你确认"
+            title={m.awaitingYou}
             ruleItemIds={new Set(confirmable.filter((item) => decisions.get(item.id)?.source === "policy").map((item) => item.id))}
             variant="embedded"
             focusOnMount={focusConfirm}
@@ -348,8 +357,8 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
             </Notice>
           )}
           <p className={styles.note}>
-            {stale ? "批准后内容已更改，已批准的项未执行。" : ""}
-            {mode === "steward" ? "可以重新审查，或自行逐项确认。" : "可以自行逐项确认。"}
+            {stale ? m.staleApproved : ""}
+            {mode === "steward" ? m.canRereview : m.canConfirm}
           </p>
           <div className={styles.buttons}>
             <Button
@@ -359,11 +368,11 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
                 updateReview(conversationId, entry.plan.plan_id, () => ({ manual: true, failure: null }));
               }}
             >
-              自行确认
+              {m.confirmMyself}
             </Button>
             {mode === "steward" ? (
               <Button variant="primary" busy={reviewState?.submitting === true} disabled={busy} onClick={() => void onRereview()}>
-                {reviewState?.submitting === true ? "正在提交…" : "重新审查"}
+                {reviewState?.submitting === true ? m.submitting : m.rereview}
               </Button>
             ) : null}
           </div>
@@ -371,10 +380,10 @@ export function ReviewResult({ conversationId, entry, plan, view, reviewState, i
       ) : null}
       {phase === "decided" && resumable ? (
         <footer className={styles.foot}>
-          <p className={styles.note}>回答已在此处停止，部分已确认的修改尚未执行。点击“继续”以继续执行；发送新消息不会执行这些修改，它们将记为未执行。</p>
+          <p className={styles.note}>{m.resumeNote}</p>
           <div className={styles.buttons}>
             <Button variant="primary" onClick={onContinue}>
-              继续
+              {m.continue}
             </Button>
           </div>
         </footer>

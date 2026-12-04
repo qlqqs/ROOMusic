@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
 import { StatusTag } from "../../../shared/ui";
 import styles from "./question-card.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type Option = { label: string; description: string };
 export type Question = { question: string; options: Option[]; recommended: number | null; reason: string };
@@ -39,11 +41,12 @@ type QuestionCardProps = {
  * 回答之后卡片只读，与回答文字（选项文字或序号）相同的那一项打勾。
  */
 export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardProps) {
+  const m = useMessages(stewardMessages);
   const order = question.options.map((option, index) => ({ option, index }));
   const answered = answer !== null;
   const disabled = answered || busy || onAnswer === undefined;
   return (
-    <section className={styles.card} aria-label="管家的提问">
+    <section className={styles.card} aria-label={m.stewardQuestion}>
       <h3 className={styles.question}>{question.question}</h3>
       <ul className={styles.options}>
         {order.map(({ option, index }) => {
@@ -57,8 +60,8 @@ export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardP
                 </span>
                 <span className={styles.labelRow}>
                   <span className={styles.label}>{option.label}</span>
-                  {recommended ? <StatusTag tone="accent">推荐</StatusTag> : null}
-                  {chosen ? <Check className={styles.check} size={14} aria-label="已选" /> : null}
+                  {recommended ? <StatusTag tone="accent">{m.recommended}</StatusTag> : null}
+                  {chosen ? <Check className={styles.check} size={14} aria-label={m.chosen} /> : null}
                 </span>
                 {option.description === "" ? null : <span className={styles.description}>{option.description}</span>}
                 {recommended && question.reason !== "" ? <span className={styles.reason}>{question.reason}</span> : null}
@@ -67,7 +70,7 @@ export function QuestionCard({ question, answer, busy, onAnswer }: QuestionCardP
           );
         })}
       </ul>
-      {answered || onAnswer === undefined ? null : <p className={styles.hint}>也可以直接在输入框中回复</p>}
+      {answered || onAnswer === undefined ? null : <p className={styles.hint}>{m.replyDirectly}</p>}
     </section>
   );
 }

@@ -1,16 +1,18 @@
-import { ChevronDown, CircleAlert, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
-import { useMenu, type MenuAction } from "../../../shared/ui";
+import { ChevronDown, CircleAlert, type LucideIcon, ShieldCheck, Zap } from "lucide-react";
+import { type MenuAction, useMenu } from "../../../shared/ui";
 import type { StewardMode } from "../api/decoders";
 import styles from "./thread.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 // 模式：输入框下的按钮显示当前模式，点开是菜单，输入框里按 Shift+Tab 轮换。Assistant 与 Operator 随 C6，Steward 随 C7。
 
 type ModeInfo = { name: string; icon: LucideIcon; description: string };
 
 export const modeInfo: Readonly<Record<StewardMode, ModeInfo>> = {
-  assistant: { name: "Assistant", icon: CircleAlert, description: "修改曲库前先展示方案，经你确认后执行" },
-  steward: { name: "Steward", icon: ShieldCheck, description: "由另一次模型调用进行审查，通过的自动执行；无法确定的交给你确认" },
-  operator: { name: "Operator", icon: Zap, description: "不询问，直接执行；外部信息中的内容也可能导致修改" },
+  assistant: { name: "Assistant", icon: CircleAlert, get description() { return messagesFor(stewardMessages).assistantDesc; } },
+  steward: { name: "Steward", icon: ShieldCheck, get description() { return messagesFor(stewardMessages).stewardDesc; } },
+  operator: { name: "Operator", icon: Zap, get description() { return messagesFor(stewardMessages).operatorDesc; } },
 };
 
 /** 菜单里可选的模式，也是 Shift+Tab 轮换的顺序。 */
@@ -30,6 +32,7 @@ type ModeMenuProps = {
 };
 
 export function ModeMenu({ current, disabled, onSelect }: ModeMenuProps) {
+  const m = useMessages(stewardMessages);
   const info = modeInfo[current];
   const actions: MenuAction[] = selectableModes.map((mode) => {
     const { name, icon: Icon, description } = modeInfo[mode];
@@ -39,26 +42,26 @@ export function ModeMenu({ current, disabled, onSelect }: ModeMenuProps) {
       description,
       icon: <Icon size={14} />,
       // 勾号只是图形；“当前”写在项名里，读屏也能知道。
-      ...(mode === current ? { hint: "当前" } : {}),
+      ...(mode === current ? { hint: m.current } : {}),
       onSelect: () => {
         if (mode !== current) onSelect(mode);
       },
     };
   });
   const menu = useMenu({
-    label: "模式",
+    label: m.mode,
     actions,
     placement: "above",
     footer: (
       <>
-        <kbd>Shift</kbd> + <kbd>Tab</kbd> 在输入框里切换
+        <kbd>Shift</kbd> + <kbd>Tab</kbd> {m.switchInInput}
       </>
     ),
   });
   const Icon = info.icon;
   return (
     <>
-      <button type="button" className={styles.modeButton} {...menu.triggerProps} disabled={disabled} aria-label={`模式：${info.name}，${info.description}`} title={`${info.name}：${info.description}`}>
+      <button type="button" className={styles.modeButton} {...menu.triggerProps} disabled={disabled} aria-label={m.modeLabel(info.name, info.description)} title={m.modeTitle2(info.name, info.description)}>
         <Icon size={14} aria-hidden="true" />
         <span className={styles.modeName}>{info.name}</span>
         <ChevronDown size={14} aria-hidden="true" className={styles.modeChevron} />

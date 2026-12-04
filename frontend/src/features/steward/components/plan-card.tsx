@@ -1,16 +1,18 @@
-import { ArrowRight, Ban, Check, ChevronRight, Clock, FolderOpen, Globe, Hand, ListChecks, Lock, Minus, type LucideIcon } from "lucide-react";
-import { createElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { describeFailure, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
+import { ArrowRight, Ban, Check, ChevronRight, Clock, FolderOpen, Globe, Hand, ListChecks, Lock, type LucideIcon, Minus } from "lucide-react";
+import { createElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ApiFailure, describeFailure, isOutcomeUncertain } from "../../../shared/api";
 import { Button, Notice, StatusTag, TextField, VisuallyHidden } from "../../../shared/ui";
 import { operationIdOf, type PlanBasisDTO, type PlanItemDTO } from "../api/decoders";
-import { diffText, EMPTY_VALUE, type DiffSegment } from "../diff-text";
+import { type DiffSegment, diffText, emptyValue } from "../diff-text";
 import { useDecidePlan, useRevertPlanItem } from "../hooks/use-plans";
 import { basisSourceLabel, planFieldLabel, planValueText } from "../plan-text";
-import { autoApprovableTools, missingUserFields, updatePlan, type PlanEntry, type RevertState, type UserValues } from "../run/plan-store";
+import { autoApprovableTools, missingUserFields, type PlanEntry, type RevertState, updatePlan, type UserValues } from "../run/plan-store";
 import type { StepItem } from "../run/reduce";
 import { planItemViewOf, toolFailureOf, toolLabelOf } from "../tool-labels";
 import styles from "./plan-card.module.css";
 import { PlanOutcome } from "./plan-outcome";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type PlanCardProps = {
   conversationId: string;
@@ -40,38 +42,39 @@ type PlanCardProps = {
 
 // 确认请求在开流前被拒绝（设计“方案与挂起”第 4 步的校验顺序）。
 const decisionMessages: Readonly<Record<string, string>> = {
-  plan_digest_mismatch: "方案内容已更改，已更新为最新内容，请查看后再确认。",
-  plan_expired: "此方案已过期，无法应用。",
-  plan_not_found: "此方案已不存在。",
-  conversation_busy: "此对话正在回答，请等待结束后再确认。",
-  steward_disabled: "管理员已暂时停用成员的管家功能。",
+  get plan_digest_mismatch() { return messagesFor(stewardMessages).dmDigest; },
+  get plan_expired() { return messagesFor(stewardMessages).dmExpired; },
+  get plan_not_found() { return messagesFor(stewardMessages).dmNotFound; },
+  get conversation_busy() { return messagesFor(stewardMessages).dmBusy; },
+  get steward_disabled() { return messagesFor(stewardMessages).dmDisabled; },
 };
 
 export const revertMessages: Readonly<Record<string, string>> = {
-  revert_conflict: "之后已有修改，无法撤销此项。",
-  already_reverted: "此项已撤销。",
-  not_revertible: "此项无法撤销。",
+  get revert_conflict() { return messagesFor(stewardMessages).rmConflict; },
+  get already_reverted() { return messagesFor(stewardMessages).rmAlready; },
+  get not_revertible() { return messagesFor(stewardMessages).rmNot; },
 };
 
 /** 头部右侧的一句话：几项、能不能撤销，或方案现在的状态。 */
 function metaOf(entry: PlanEntry): string {
+  const m = messagesFor(stewardMessages);
   const { items } = entry.plan;
   switch (entry.phase) {
     case "pending":
     case "submitting": {
       const fixed = items.filter((item) => !item.revertible).length;
-      if (fixed === 0) return `${items.length} 项，均可撤销`;
-      if (fixed === items.length) return `${items.length} 项，均无法撤销`;
-      return `${items.length} 项，其中 ${fixed} 项无法撤销`;
+      if (fixed === 0) return m.metaAllRevertible(items.length);
+      if (fixed === items.length) return m.metaNoneRevertible(items.length);
+      return m.metaSomeFixed(items.length, fixed);
     }
     case "decided":
-      return entry.accepted === null || entry.accepted.length === 0 ? "没有修改" : `已应用 ${entry.accepted.length} 项`;
+      return entry.accepted === null || entry.accepted.length === 0 ? m.noChanges : m.applied(entry.accepted.length);
     case "superseded":
-      return "已作废";
+      return m.superseded;
     case "expired":
-      return "已过期";
+      return m.expired;
     case "gone":
-      return "已失效";
+      return m.gone;
   }
 }
 
@@ -82,21 +85,22 @@ type Outcome = { tone: "done" | "pending" | "skipped" | "failed"; label: string;
  * 不在回答中（停止或服务重启之后）是“还没执行”。
  */
 function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefined, busy: boolean): Outcome {
+  const m = messagesFor(stewardMessages);
   const plain = (tone: Outcome["tone"], label: string, reason: string | null = null): Outcome => ({ tone, label, reason, operationId: null });
-  if (entry.phase === "superseded") return plain("skipped", "未执行", "方案已作废");
+  if (entry.phase === "superseded") return plain("skipped", m.notRun, m.planSuperseded);
   const accepted = entry.accepted?.includes(item.id) === true;
   switch (step?.status) {
     case "succeeded":
-      return { tone: "done", label: "已执行", reason: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
+      return { tone: "done", label: m.ran, reason: null, operationId: operationIdOf(step.output) ?? item.operation_id ?? null };
     case "failed":
-      if (step.errorCode === "declined_by_user") return plain("skipped", "未选");
-      if (step.errorCode === "not_executed") return plain("skipped", "未执行");
-      return plain("failed", "未执行", toolFailureOf(step.errorCode));
+      if (step.errorCode === "declined_by_user") return plain("skipped", m.notChosen);
+      if (step.errorCode === "not_executed") return plain("skipped", m.notRun);
+      return plain("failed", m.notRun, toolFailureOf(step.errorCode));
     case "running":
-      return plain("pending", "正在执行");
+      return plain("pending", m.running);
     default:
-      if (!accepted) return plain("skipped", "未选");
-      return plain("pending", busy ? "正在执行" : "尚未执行");
+      if (!accepted) return plain("skipped", m.notChosen);
+      return plain("pending", busy ? m.running : m.notYetRun);
   }
 }
 
@@ -121,7 +125,7 @@ function ChangeValue({ text, side, segments }: { text: string; side: "del" | "in
       </span>
     );
   }
-  if (text === EMPTY_VALUE) return <span className={styles.empty}>{text}</span>;
+  if (text === emptyValue()) return <span className={styles.empty}>{text}</span>;
   return (
     <span className={styles.value} data-side={side}>
       {segments === null ? text : <Segments segments={segments} />}
@@ -131,19 +135,20 @@ function ChangeValue({ text, side, segments }: { text: string; side: "del" | "in
 
 /** 一处改动的旧值与新值（含读屏的“原来”“改为”）；审查结果收成一行时也用它。 */
 export function ChangePair({ before, after }: { before: unknown; after: unknown }) {
+  const m = useMessages(stewardMessages);
   const old = planValueText(before);
   const next = planValueText(after);
   const diff = diffText(old, next);
   return (
     <>
       <del className={styles.side}>
-        <VisuallyHidden>原来</VisuallyHidden>
+        <VisuallyHidden>{m.before}</VisuallyHidden>
         <ChangeValue text={old} side="del" segments={diff?.before ?? null} />
       </del>
       <span className={styles.next}>
         <ArrowRight className={styles.arrow} size={13} aria-hidden="true" />
         <ins className={styles.side}>
-          <VisuallyHidden>改为</VisuallyHidden>
+          <VisuallyHidden>{m.after}</VisuallyHidden>
           <ChangeValue text={next} side="ins" segments={diff?.after ?? null} />
         </ins>
       </span>
@@ -210,6 +215,7 @@ const basisIcons: Readonly<Record<PlanBasisDTO["source"], readonly LucideIcon[]>
  * 正文是模型写的原文，只按文本节点渲染。
  */
 export function Basis({ basis }: { basis: PlanBasisDTO }) {
+  const m = useMessages(stewardMessages);
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -230,14 +236,14 @@ export function Basis({ basis }: { basis: PlanBasisDTO }) {
         {basisIcons[basis.source].map((Icon, index) => (
           <Icon key={index} size={12} aria-hidden="true" />
         ))}
-        <VisuallyHidden>依据（{source}）：</VisuallyHidden>
+        <VisuallyHidden>{m.basisFrom(source)}</VisuallyHidden>
       </span>
       <p ref={ref} className={styles.basisText} data-expanded={expanded ? "" : undefined}>
         {basis.note}
       </p>
       {overflowing || expanded ? (
         <button type="button" className={styles.more} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? "收起" : "展开"}
+          {expanded ? m.collapse : m.expand}
         </button>
       ) : null}
     </div>
@@ -252,6 +258,7 @@ export function Basis({ basis }: { basis: PlanBasisDTO }) {
  * outcome：在依据之后画改法（PlanOutcome）；审查结果的行传 false，自己排在审查意见之后。
  */
 export function ItemBody({ item, labelFor, result, outcome = true, bare = false, rule = false }: { item: PlanItemDTO; labelFor?: string; result?: ReactNode; outcome?: boolean; bare?: boolean; rule?: boolean }) {
+  const m = useMessages(stewardMessages);
   const { label, icon, changes, params } = planItemViewOf(item);
   const what = (
     <>
@@ -269,12 +276,12 @@ export function ItemBody({ item, labelFor, result, outcome = true, bare = false,
         {item.revertible && item.sensitive !== true && !rule ? null : (
           <span className={styles.tags}>
             {rule ? (
-              <span title="按规则交给你确认，不是审查模型的判断">
-                <StatusTag>规则</StatusTag>
+              <span title={m.ruleTip}>
+                <StatusTag>{m.rule}</StatusTag>
               </span>
             ) : null}
-            {item.revertible ? null : <StatusTag icon={<Lock size={11} />}>不可撤销</StatusTag>}
-            {item.sensitive === true ? <StatusTag icon={<Lock size={11} />}>需要你本人确认</StatusTag> : null}
+            {item.revertible ? null : <StatusTag icon={<Lock size={11} />}>{m.irreversible}</StatusTag>}
+            {item.sensitive === true ? <StatusTag icon={<Lock size={11} />}>{m.needsYou}</StatusTag> : null}
           </span>
         )}
       </div>}
@@ -290,6 +297,7 @@ export function ItemBody({ item, labelFor, result, outcome = true, bare = false,
 
 /** 接口工具要用户本人填写的字段（密钥、密码等）：值只在卡片的状态里，不经过模型、不保存。 */
 function UserFields({ item, values, disabled, onChange }: { item: PlanItemDTO; values: Readonly<Record<string, string>>; disabled: boolean; onChange: (name: string, value: string) => void }) {
+  const m = useMessages(stewardMessages);
   const fields = item.user_fields ?? [];
   if (fields.length === 0) return null;
   return (
@@ -302,7 +310,7 @@ function UserFields({ item, values, disabled, onChange }: { item: PlanItemDTO; v
           autoComplete={field.secret ? "new-password" : "off"}
           spellCheck={false}
           value={values[field.name] ?? ""}
-          {...(field.optional === true ? { description: "不填就保持原来的" } : { required: true })}
+          {...(field.optional === true ? { description: m.keepOriginal } : { required: true })}
           disabled={disabled}
           onChange={(event) => onChange(field.name, event.target.value)}
         />
@@ -349,11 +357,12 @@ function PendingItem({ rule, conversationId, entry, item, disabled, values, onVa
 }
 
 export function RevertControl({ label, state, onRevert }: { label: string; state: RevertState | undefined; onRevert: (key: string | null) => void }) {
-  if (state?.status === "done") return <span>已撤销</span>;
+  const m = useMessages(stewardMessages);
+  if (state?.status === "done") return <span>{m.undone}</span>;
   if (state?.status === "pending") {
     return (
       <Button busy>
-        正在撤销…<VisuallyHidden>（{label}）</VisuallyHidden>
+        {m.undoing}<VisuallyHidden>{m.parenHidden(label)}</VisuallyHidden>
       </Button>
     );
   }
@@ -364,7 +373,7 @@ export function RevertControl({ label, state, onRevert }: { label: string; state
         <span role="alert">{describeFailure(state.failure, { context: "write", messages: revertMessages }).message}</span>
         {uncertain ? (
           <Button onClick={() => onRevert(state.key)}>
-            重试撤销<VisuallyHidden>（{label}）</VisuallyHidden>
+            {m.retryUndo}<VisuallyHidden>{m.parenHidden(label)}</VisuallyHidden>
           </Button>
         ) : null}
       </>
@@ -372,18 +381,18 @@ export function RevertControl({ label, state, onRevert }: { label: string; state
   }
   return (
     <Button onClick={() => onRevert(null)}>
-      撤销<VisuallyHidden>（{label}）</VisuallyHidden>
+      {m.undo}<VisuallyHidden>{m.parenHidden(label)}</VisuallyHidden>
     </Button>
   );
 }
 
 /** 没有执行时下一步怎么办（按错误码）；没有登记的只写原因。 */
 const failureHints: Readonly<Record<string, string>> = {
-  revision_conflict: "生成方案后，对象已在其他地方被修改。请让管家重新读取后再执行此项。",
-  issue_changed: "扫描改变了此问题。请让管家重新读取后再核对。",
-  escalated_to_human: "交给管理员在元数据页处理。",
-  review_unavailable: "可以重新审查，或自行确认。",
-  user_values_expired: "请让管家重新发起此项。",
+  get revision_conflict() { return messagesFor(stewardMessages).fhConflict; },
+  get issue_changed() { return messagesFor(stewardMessages).fhIssueChanged; },
+  get escalated_to_human() { return messagesFor(stewardMessages).fhEscalated; },
+  get review_unavailable() { return messagesFor(stewardMessages).fhReview; },
+  get user_values_expired() { return messagesFor(stewardMessages).fhExpired; },
 };
 
 export function failureHintOf(code: string | null): string | null {
@@ -471,7 +480,9 @@ export function seedOf(entry: PlanEntry, items: readonly StepItem[]): StepItem[]
  * 有接受的项还没执行完（停止或服务重启之后）时给出“继续”，发新消息不会执行它们。作废、过期与已失效的方案只列出内容，不能再应用。
  * 目标名、旧值新值与依据都来自曲库或模型，只按文本节点渲染。
  */
-export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title = "修改方案", ruleItemIds, variant = "card", focusOnMount = false, autoApprove = true }: PlanCardProps) {
+export function PlanCard({ conversationId, entry, items, baseSequence, busy, resumable, onContinue, name, title: titleProp, ruleItemIds, variant = "card", focusOnMount = false, autoApprove = true }: PlanCardProps) {
+  const m = useMessages(stewardMessages);
+  const title = titleProp ?? m.planTitle;
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const decide = useDecidePlan(conversationId);
@@ -569,21 +580,21 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
                     });
                   }}
                 />
-                在本次对话中，{toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label}不再询问
+                {m.noMoreAsking(toolLabelOf(tool, plan.items.find((item) => item.tool === tool)?.label).label)}
               </label>
             ))}
             <span className={styles.buttons}>
               <Button disabled={busy || submitting} onClick={() => submit([])}>
-                不修改
+                {m.dontChange}
               </Button>
               <Button
                 variant="primary"
                 busy={submitting}
                 disabled={count === 0 || busy || missing > 0}
-                {...(missing > 0 ? { tooltip: `还有 ${missing} 处需要你填写` } : {})}
+                {...(missing > 0 ? { tooltip: m.missingFields(missing) } : {})}
                 onClick={() => submit(selectedIds)}
               >
-                {submitting ? "正在提交…" : `应用 ${count} 项修改`}
+                {submitting ? m.submitting : m.applyCount(count)}
               </Button>
             </span>
           </div>
@@ -591,11 +602,11 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
       ) : phase === "decided" ? (
         resumable ? (
           <footer className={styles.foot}>
-            <p className={styles.note}>回答已在此处停止，部分已确认的修改尚未执行。点击“继续”以继续执行；发送新消息不会执行这些修改，它们将记为未执行。</p>
+            <p className={styles.note}>{m.resumeNote}</p>
             <div className={styles.row}>
               <span className={styles.buttons}>
                 <Button variant="primary" onClick={onContinue}>
-                  继续
+                  {m.continue}
                 </Button>
               </span>
             </div>
@@ -605,10 +616,10 @@ export function PlanCard({ conversationId, entry, items, baseSequence, busy, res
         <footer className={styles.foot}>
           <p className={styles.note} role="status">
             {phase === "superseded"
-              ? "你发送了新消息，此方案未执行。"
+              ? m.supersededNote
               : phase === "expired"
-                ? `此方案已过期，无法应用。如有需要，请让${name}重新生成方案。`
-                : "此方案已在其他地方处理或已失效，无法再应用。"}
+                ? m.expiredNote(name)
+                : m.goneNote}
           </p>
         </footer>
       )}

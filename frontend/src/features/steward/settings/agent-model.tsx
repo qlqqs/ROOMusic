@@ -1,12 +1,14 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { describeFailure, errorBodyOf, failureOf } from "../../../shared/api";
 import { Button, Notice, SecretField, SettingRow, SettingsGroup, useMutationToast, useResultToast } from "../../../shared/ui";
 import { decodeProbeFailure, type ProbeResultDTO, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useProbeSettings, useUpdateSettings } from "../hooks/use-agent-settings";
 import { AgentReasoning } from "./agent-reasoning";
 import { ProbeResult } from "./probe-result";
-import { EGRESS_DENIED_TEXT, settingsFailureMessages } from "./settings-messages";
+import { egressDeniedText, settingsFailureMessages } from "./settings-messages";
 import styles from "./settings.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 这次检测没有通过时的探测报告（没有存进设置）。 */
 type FailedProbe = { report: ProbeResultDTO; probedAt: string };
@@ -22,18 +24,19 @@ function failedProbeOf(error: unknown): FailedProbe | null {
 
 /** 检测失败的说明：接口错误码按合同 4.3 的分类；模型端点的失败用后端按分类给的固定说明。 */
 function probeFailureText(error: unknown): string {
+  const m = messagesFor(stewardMessages);
   const failure = failureOf(error);
-  if (failure === null) return "无法完成检测，请重试。";
+  if (failure === null) return m.probeIncomplete;
   if (failure.kind !== "http") return describeFailure(failure, { context: "write" }).message;
   switch (failure.code) {
     case "egress_denied":
-      return EGRESS_DENIED_TEXT;
+      return egressDeniedText();
     case "provider_timeout":
-      return "模型接口未在规定时间内完成检测，请稍后重试。";
+      return m.probeTimeout;
     case "provider_unreachable":
-      return failure.message === "" ? "无法连接模型接口。" : `${failure.message.replace(/。$/, "")}。`;
+      return failure.message === "" ? m.probeUnreachable : `${failure.message.replace(/。$/, "")}。`;
     case "steward_not_configured":
-      return "请先填写接口地址；如果已保存的密钥无法解密，请重新填写。";
+      return m.probeNotConfigured;
     default:
       return describeFailure(failure, { context: "write", messages: settingsFailureMessages }).message;
   }
@@ -62,17 +65,18 @@ function requestIdOf(error: unknown): string | null {
  * 点框就地更换，输入框属于检测表单，由“检测”保存（框内没有 ✓）。
  */
 export function AgentModel({ settings }: { settings: SettingsDTO }) {
+  const m = useMessages(stewardMessages);
   // 这次检测要带的密钥：只在提交时放进来，检测结束就清掉（不进 mutation 的 variables）。
   const secret = useRef<string | null>(null);
   const probe = useProbeSettings(secret);
   useResultToast(`${probe.status}:${probe.submittedAt}`, () =>
-    probe.isError ? { tone: "error", title: "检测未通过，原设置保持不变", message: probeFailureText(probe.error), requestId: requestIdOf(probe.error) } : null,
+    probe.isError ? { tone: "error", title: m.probeFailedTitle, message: probeFailureText(probe.error), requestId: requestIdOf(probe.error) } : null,
   );
   const probing = useProbePending();
   const update = useUpdateSettings();
   const updateReview = useUpdateSettings();
-  useMutationToast(update, { failure: { title: "无法保存", messages: settingsFailureMessages } });
-  useMutationToast(updateReview, { failure: { title: "无法保存审查模型", messages: settingsFailureMessages } });
+  useMutationToast(update, { failure: { title: m.saveFailed, messages: settingsFailureMessages } });
+  useMutationToast(updateReview, { failure: { title: m.saveReviewModelFailed, messages: settingsFailureMessages } });
   const modelListId = useId();
   const [endpoint, setEndpoint] = useState(settings.endpoint);
   const [key, setKey] = useState("");
@@ -129,14 +133,14 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
   const models = settings.probe_result?.models ?? [];
   const showResult = failed !== null || settings.probe_result !== null || settings.protocol !== "" || Object.keys(settings.overrides).length > 0;
   return (
-    <SettingsGroup title="模型">
-      <p className={styles.note}>填写你自己的接口地址和密钥。仅供你本人使用，其他成员和管理员都无法查看。</p>
+    <SettingsGroup title={m.model}>
+      <p className={styles.note}>{m.modelNote}</p>
       {settings.key_needs_reentry ? (
-        <Notice tone="warning" title="需要重新填写密钥">
-          无法在此服务器上解密已保存的密钥（服务器的密钥文件已更换）。请重新填写后点击“检测”，或将其清除；其他设置不受影响。
+        <Notice tone="warning" title={m.needKeyAgain}>
+          {m.needKeyAgainBody}
         </Notice>
       ) : null}
-      <SettingRow label="接口地址" description="例如 https://api.deepseek.com，或局域网中的 http://192.168.1.20:11434。">
+      <SettingRow label={m.endpoint} description={m.endpointHint}>
         {({ controlId, descriptionId }) => (
           <form id={`${modelListId}-probe`} className={styles.inline} onSubmit={runProbe} noValidate>
             <input
@@ -151,21 +155,21 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
               onChange={(event) => setEndpoint(event.target.value)}
             />
             <Button type="submit" variant="primary" busy={probing} disabled={endpoint.trim() === "" || update.isPending}>
-              {probing ? "正在检测…" : "检测"}
+              {probing ? m.probing : m.probe}
             </Button>
           </form>
         )}
       </SettingRow>
       <SettingRow
-        label="密钥"
+        label={m.key}
         plainLabel={!keyInput}
         description={
-          !keyInput ? undefined : hostChanged ? "更换地址后需要重新填写密钥：原密钥只会发送到原地址。留空表示此地址不需要密钥。" : "没有密钥时留空。填写后需要点击“检测”才会保存。"
+          !keyInput ? undefined : hostChanged ? m.keyHostChanged : m.keyHint
         }
       >
         {({ controlId, descriptionId }) => (
           <SecretField
-            name="模型密钥"
+            name={m.modelKey}
             id={controlId}
             describedBy={descriptionId}
             saved={keyInput ? null : settings.key_last_four}
@@ -181,7 +185,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
             value={key}
             onChange={setKey}
             form={`${modelListId}-probe`}
-            placeholder={replacingKey && !hostChanged ? "新的密钥" : "没有密钥时留空"}
+            placeholder={replacingKey && !hostChanged ? m.newKey : m.noKeyBlank}
             onClear={!keyInput || settings.key_needs_reentry ? clearKey : undefined}
             disabled={busy}
             clearing={update.isPending}
@@ -194,7 +198,7 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
       ) : (
         <ProbeResult report={settings.probe_result} probedAt={settings.probed_at} settings={settings} />
       )}
-      <SettingRow label="对话模型" description={models.length > 0 ? "从检测到的模型中选择，也可以直接填写。" : "请先检测接口，再从检测到的模型中选择；也可以直接填写。"}>
+      <SettingRow label={m.chatModel} description={models.length > 0 ? m.chatModelHint : m.chatModelHintProbe}>
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={saveModel}>
             <input
@@ -215,15 +219,15 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
               ))}
             </datalist>
             <Button type="submit" variant="primary" busy={update.isPending} disabled={model.trim() === settings.model || probing}>
-              保存
+              {m.save}
             </Button>
           </form>
         )}
       </SettingRow>
       <AgentReasoning settings={settings} />
       <SettingRow
-        label="审查模型"
-        description="Steward 模式下用于独立审查修改方案。留空表示与对话模型相同；两者相同时审查的独立性有限，建议选择其他模型。"
+        label={m.reviewModel}
+        description={m.reviewModelHint}
       >
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={saveReviewModel}>
@@ -233,13 +237,13 @@ export function AgentModel({ settings }: { settings: SettingsDTO }) {
               list={modelListId}
               autoComplete="off"
               spellCheck={false}
-              placeholder="与对话模型相同"
+              placeholder={m.sameAsChat}
               value={reviewModel}
               aria-describedby={descriptionId}
               onChange={(event) => setReviewModel(event.target.value)}
             />
             <Button type="submit" variant="primary" busy={updateReview.isPending} disabled={reviewModel.trim() === (settings.review_model ?? "") || probing}>
-              保存
+              {m.save}
             </Button>
           </form>
         )}

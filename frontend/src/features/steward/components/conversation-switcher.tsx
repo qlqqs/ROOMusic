@@ -1,5 +1,5 @@
 import { Check, ChevronDown, History } from "lucide-react";
-import { useMenu, type MenuAction } from "../../../shared/ui";
+import { type MenuAction, useMenu } from "../../../shared/ui";
 import { requestDockFocus, setDockConversation } from "../dock-store";
 import { useConversations } from "../hooks/use-conversations";
 import { useReviewSnapshot } from "../hooks/use-plans";
@@ -7,6 +7,8 @@ import { useRuns } from "../hooks/use-run";
 import { titleOf } from "./conversation-actions";
 import styles from "./panel.module.css";
 import { groupSessions, isRunningItem, sessionStateOf } from "./session-list";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 下拉里最多列出的对话数。 */
 const SWITCHER_LIMIT = 8;
@@ -16,6 +18,7 @@ const SWITCHER_LIMIT = 8;
  * 最后一项“全部对话”进整页（与“展开到整页”同一逻辑）。点一项就在卡片里换到这个对话，焦点回到输入框。
  */
 export function ConversationSwitcher({ name, title, currentId, onAll }: { name: string; title: string; currentId: string | null; onAll: () => void }) {
+  const m = useMessages(stewardMessages);
   const query = useConversations();
   const runs = useRuns();
   const reviews = useReviewSnapshot();
@@ -41,14 +44,14 @@ export function ConversationSwitcher({ name, title, currentId, onAll }: { name: 
       });
     }
   }
-  actions.push({ id: "all", label: "全部对话", icon: <History size={14} />, group: "all", untitledGroup: true, onSelect: onAll });
-  const menu = useMenu({ label: "切换对话", actions, matchTriggerWidth: true });
+  actions.push({ id: "all", label: m.allConversations, icon: <History size={14} />, group: "all", untitledGroup: true, onSelect: onAll });
+  const menu = useMenu({ label: m.switchConversation, actions, matchTriggerWidth: true });
   return (
     <>
       <h2 className={styles.heading}>
-        <button type="button" className={styles.switcher} {...menu.triggerProps} aria-label={`${name}：${title === "" ? "新对话" : title}，切换对话`}>
+        <button type="button" className={styles.switcher} {...menu.triggerProps} aria-label={m.switcherLabel(name, title === "" ? m.untitled : title)}>
           <span className={styles.name}>{name}</span>
-          <span className={styles.session}>{title === "" ? "新对话" : title}</span>
+          <span className={styles.session}>{title === "" ? m.untitled : title}</span>
           <ChevronDown className={styles.switcherChevron} size={14} aria-hidden="true" />
         </button>
       </h2>

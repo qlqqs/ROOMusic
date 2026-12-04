@@ -1,7 +1,9 @@
 import { formatDate, formatDateTime } from "../../../shared/lib/time";
-import { Button, DataTable, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { Button, type Column, DataTable, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { TokenDTO } from "../api/decoders";
 import { scopeLabels } from "./token-messages";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type TokenTableProps = {
   tokens: readonly TokenDTO[];
@@ -14,31 +16,32 @@ type TokenTableProps = {
 
 /** 令牌列表：名称、权限、末四位、创建与过期时间、上次使用时间，行尾是“吊销”。已过期的令牌仍列出，方便清理。 */
 export function TokenTable({ tokens, now, busy, onRevoke }: TokenTableProps) {
+  const m = useMessages(stewardMessages);
   const columns: Column<TokenDTO>[] = [
-    { id: "name", header: "名称", rowHeader: true, cell: (token) => token.name },
-    { id: "scope", header: "权限", cell: (token) => <StatusTag>{scopeLabels[token.scope]}</StatusTag> },
-    { id: "tail", header: "末四位", cell: (token) => <code>{token.tail}</code> },
-    { id: "created", header: "创建时间", cell: (token) => formatDate(token.created_at) },
+    { id: "name", header: m.tokenName, rowHeader: true, cell: (token) => token.name },
+    { id: "scope", header: m.scope, cell: (token) => <StatusTag>{scopeLabels[token.scope]}</StatusTag> },
+    { id: "tail", header: m.lastFour, cell: (token) => <code>{token.tail}</code> },
+    { id: "created", header: m.createdAt, cell: (token) => formatDate(token.created_at) },
     {
       id: "expires",
-      header: "过期时间",
+      header: m.expiresAt,
       cell: (token) => {
-        if (token.expires_at === null) return "不过期";
-        return Date.parse(token.expires_at) <= now ? <StatusTag tone="outline">已过期</StatusTag> : formatDate(token.expires_at);
+        if (token.expires_at === null) return m.noExpiry;
+        return Date.parse(token.expires_at) <= now ? <StatusTag tone="outline">{m.expired}</StatusTag> : formatDate(token.expires_at);
       },
     },
-    { id: "used", header: "上次使用", cell: (token) => (token.last_used_at === null ? "从未使用" : formatDateTime(token.last_used_at)) },
+    { id: "used", header: m.lastUsed, cell: (token) => (token.last_used_at === null ? m.neverUsed : formatDateTime(token.last_used_at)) },
     {
       id: "actions",
-      header: "操作",
-      headerContent: <VisuallyHidden>操作</VisuallyHidden>,
+      header: m.actions,
+      headerContent: <VisuallyHidden>{m.actions}</VisuallyHidden>,
       hideLabelWhenStacked: true,
       cell: (token) => (
-        <Button disabled={busy} aria-label={`吊销令牌 ${token.name}`} onClick={() => onRevoke(token)}>
-          吊销…
+        <Button disabled={busy} aria-label={m.revokeTokenLabel(token.name)} onClick={() => onRevoke(token)}>
+          {m.revokeEllipsis}
         </Button>
       ),
     },
   ];
-  return <DataTable caption="访问令牌" columns={columns} rows={tokens} rowKey={(token) => token.id} />;
+  return <DataTable caption={m.accessTokens} columns={columns} rows={tokens} rowKey={(token) => token.id} />;
 }

@@ -1,15 +1,17 @@
-import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, MicVocal, Play, ScanSearch, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, type LucideIcon, MicVocal, Play, ScanSearch, Sparkles, Users } from "lucide-react";
 import type { StewardPageContext } from "../context/context";
 import { handoffPrompts } from "../handoff-prompts";
 import styles from "./suggestions.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 export type Suggestion = { icon: LucideIcon; text: string };
 
 const general: readonly Suggestion[] = [
-  { icon: CalendarPlus, text: "最近添加了哪些专辑" },
-  { icon: ScanSearch, text: "分析这次新入库歌曲的整理" },
-  { icon: FileQuestion, text: "哪些专辑信息还不全" },
-  { icon: Play, text: "继续播放上次的内容" },
+  { icon: CalendarPlus, get text() { return messagesFor(stewardMessages).sgRecent; } },
+  { icon: ScanSearch, get text() { return messagesFor(stewardMessages).sgAnalyze; } },
+  { icon: FileQuestion, get text() { return messagesFor(stewardMessages).sgIncomplete; } },
+  { icon: Play, get text() { return messagesFor(stewardMessages).sgResume; } },
 ];
 
 /**
@@ -17,26 +19,27 @@ const general: readonly Suggestion[] = [
  * 其他页面与整页对话（没有页面上下文）是通用的四条。
  */
 export function suggestionsOf(page: StewardPageContext | null): readonly Suggestion[] {
+  const m = messagesFor(stewardMessages);
   if (page === null) return general;
   switch (page.kind) {
     case "album":
     case "track":
       return [
-        { icon: ClipboardCheck, text: "核对此专辑的信息" },
-        { icon: Disc3, text: "找出同一作品的其他版本" },
-        { icon: Play, text: "播放此专辑" },
+        { icon: ClipboardCheck, text: m.sgCheckAlbum },
+        { icon: Disc3, text: m.sgOtherVersions },
+        { icon: Play, text: m.sgPlayAlbum },
       ];
     case "artist":
       return [
-        { icon: Disc3, text: "此艺人有哪些专辑" },
-        { icon: Play, text: "播放此艺人的作品" },
-        { icon: Users, text: "检查是否有重复的艺人" },
+        { icon: Disc3, text: m.sgArtistAlbums },
+        { icon: Play, text: m.sgPlayArtist },
+        { icon: Users, text: m.sgDuplicates },
       ];
     case "playlist":
       return [
-        { icon: Play, text: "播放此歌单" },
-        { icon: MicVocal, text: "此歌单中有哪些艺人" },
-        { icon: ListPlus, text: "查找并添加几首风格相近的曲目" },
+        { icon: Play, text: m.sgPlayPlaylist },
+        { icon: MicVocal, text: m.sgPlaylistArtists },
+        { icon: ListPlus, text: m.sgSimilar },
       ];
     case "other":
       break;
@@ -57,6 +60,7 @@ export function suggestionsOf(page: StewardPageContext | null): readonly Suggest
  * 空白对话：名字（金色星标）、一句说明，下面是按当前页面的建议（图标＋文字）。点一条把文字填进输入框、光标放在末尾，不自动发送。
  */
 export function EmptyConversation({ name, page, onPick }: { name: string; page: StewardPageContext | null; onPick: (text: string) => void }) {
+  const m = useMessages(stewardMessages);
   const suggestions = suggestionsOf(page);
   return (
     <div className={styles.empty}>
@@ -65,12 +69,12 @@ export function EmptyConversation({ name, page, onPick }: { name: string; page: 
           <Sparkles size={18} aria-hidden="true" />
           {name}
         </p>
-        <p className={styles.lead}>{`可以询问${name}曲库中有什么、哪些专辑信息不完整，也可以让它播放音乐。`}</p>
+        <p className={styles.lead}>{m.suggestionLead(name)}</p>
       </div>
-      <ul className={styles.list} aria-label="建议">
+      <ul className={styles.list} aria-label={m.suggestions}>
         {suggestions.map(({ icon: Icon, text }) => (
           <li key={text}>
-            <button type="button" className={styles.item} onClick={() => onPick(text)} title="填进输入框">
+            <button type="button" className={styles.item} onClick={() => onPick(text)} title={m.fillInput}>
               <Icon size={14} aria-hidden="true" />
               <span>{text}</span>
               <ArrowUpLeft className={styles.fill} size={14} aria-hidden="true" />

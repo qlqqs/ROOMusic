@@ -2,6 +2,8 @@ import { useState } from "react";
 import { domainOf } from "../tool-labels";
 import { safeHref } from "./answer";
 import styles from "./thread.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type Source = { title: string; url: string };
 type SourceRow = { key: string; href: string | null; text: string; domain: string | null };
@@ -44,6 +46,7 @@ const CHIP_LIMIT = 3;
  * 这一回合回答引用的网页（模型自带搜索给出的引用，已按地址去重）；没有 http、https 地址的只显示编号与标题，不能点。
  */
 export function Citations({ citations }: { citations: readonly Source[] }) {
+  const m = useMessages(stewardMessages);
   const [expanded, setExpanded] = useState(false);
   const rows = citations.flatMap((citation): { key: string; href: string | null; title: string; domain: string }[] => {
     const href = safeHref(citation.url);
@@ -56,7 +59,7 @@ export function Citations({ citations }: { citations: readonly Source[] }) {
   const hidden = rows.length - CHIP_LIMIT;
   return (
     <div className={styles.citations}>
-      <ul className={styles.chips} aria-label="来源">
+      <ul className={styles.chips} aria-label={m.sources}>
         {rows.slice(0, CHIP_LIMIT).map((row, index) => (
           <li key={`${index}:${row.key}`}>
             {row.href === null ? (
@@ -65,7 +68,7 @@ export function Citations({ citations }: { citations: readonly Source[] }) {
                 <span className={styles.chipText}>{row.domain}</span>
               </span>
             ) : (
-              <a className={styles.chip} href={row.href} target="_blank" rel="noopener noreferrer" title={row.title} aria-label={`来源 ${index + 1}：${row.title}，${row.domain}`}>
+              <a className={styles.chip} href={row.href} target="_blank" rel="noopener noreferrer" title={row.title} aria-label={m.sourceLabel(index + 1, row.title, row.domain)}>
                 <span className={styles.chipIndex}>{index + 1}</span>
                 <span className={styles.chipText}>{row.domain}</span>
               </a>
@@ -74,13 +77,13 @@ export function Citations({ citations }: { citations: readonly Source[] }) {
         ))}
         {hidden > 0 ? (
           <li>
-            <button type="button" className={styles.chip} aria-expanded={expanded} aria-label={expanded ? "收起来源" : `还有 ${hidden} 个来源`} onClick={() => setExpanded((value) => !value)}>
-              {expanded ? "收起" : `+${hidden}`}
+            <button type="button" className={styles.chip} aria-expanded={expanded} aria-label={expanded ? m.collapseSources : m.moreSources(hidden)} onClick={() => setExpanded((value) => !value)}>
+              {expanded ? m.collapse : `+${hidden}`}
             </button>
           </li>
         ) : null}
       </ul>
-      {expanded ? <SourceList sources={citations} label="全部来源" /> : null}
+      {expanded ? <SourceList sources={citations} label={m.allSources} /> : null}
     </div>
   );
 }

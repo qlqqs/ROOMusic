@@ -1,18 +1,21 @@
 import { ArrowRight, ChevronDown, CircleCheck, Hand, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { StatusTag, useTooltip } from "../../../shared/ui";
 import type { PlanOutcomeDTO } from "../api/decoders";
 import styles from "./plan-outcome.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 const kindTitles: Readonly<Record<PlanOutcomeDTO["kind"], string>> = {
-  keep: "保留现值",
-  adopt: "改用外部写法",
-  set: "改为新值",
-  step: "需要你先做一步",
+  get keep() { return messagesFor(stewardMessages).okKeep; },
+  get adopt() { return messagesFor(stewardMessages).okAdopt; },
+  get set() { return messagesFor(stewardMessages).okSet; },
+  get step() { return messagesFor(stewardMessages).okStep; },
 };
 
 /** 一个值块：上面一行小字说明这个值的去留（图标与“保留”“不采用”“现在”“改为”），下面是值，只按文本显示。 */
 function ValueCard({ tone, caption, value }: { tone: "chosen" | "dropped" | "before"; caption: string; value: string | undefined }) {
+  const m = useMessages(stewardMessages);
   const icon = tone === "chosen" ? <CircleCheck size={14} aria-hidden="true" /> : tone === "dropped" ? <X size={14} aria-hidden="true" /> : null;
   return (
     <div className={styles.card} data-tone={tone}>
@@ -20,13 +23,14 @@ function ValueCard({ tone, caption, value }: { tone: "chosen" | "dropped" | "bef
         {icon}
         {caption}
       </span>
-      <span className={styles.value}>{value === undefined || value === "" ? "（空）" : value}</span>
+      <span className={styles.value}>{value === undefined || value === "" ? m.emptyParen : value}</span>
     </div>
   );
 }
 
 function ExpandToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
-  const label = expanded ? "收起" : "展开完整的值";
+  const m = useMessages(stewardMessages);
+  const label = expanded ? m.collapse : m.expandFull;
   const tip = useTooltip(label);
   return (
     <>
@@ -43,30 +47,31 @@ function Arrow() {
 }
 
 function Body({ outcome }: { outcome: PlanOutcomeDTO }): ReactNode {
+  const m = useMessages(stewardMessages);
   switch (outcome.kind) {
     case "keep":
       return (
         <div className={styles.pair} data-kind="keep">
-          <ValueCard tone="chosen" caption="保留" value={outcome.current} />
+          <ValueCard tone="chosen" caption={m.keep} value={outcome.current} />
           {outcome.other === undefined || outcome.other === "" ? null : (
-            <ValueCard tone="dropped" caption={outcome.source === undefined || outcome.source === "" ? "不采用" : `不采用 · ${outcome.source}`} value={outcome.other} />
+            <ValueCard tone="dropped" caption={outcome.source === undefined || outcome.source === "" ? m.notAdopted : m.notAdoptedFrom(outcome.source)} value={outcome.other} />
           )}
         </div>
       );
     case "adopt":
       return (
         <div className={styles.pair}>
-          <ValueCard tone="before" caption="现在" value={outcome.current} />
+          <ValueCard tone="before" caption={m.now} value={outcome.current} />
           <Arrow />
-          <ValueCard tone="chosen" caption={outcome.source === undefined || outcome.source === "" ? "改用外部写法" : `改用 ${outcome.source}`} value={outcome.next} />
+          <ValueCard tone="chosen" caption={outcome.source === undefined || outcome.source === "" ? m.okAdopt : m.adoptFrom(outcome.source)} value={outcome.next} />
         </div>
       );
     case "set":
       return (
         <div className={styles.pair}>
-          <ValueCard tone="before" caption="现在" value={outcome.current} />
+          <ValueCard tone="before" caption={m.now} value={outcome.current} />
           <Arrow />
-          <ValueCard tone="chosen" caption="改为" value={outcome.next} />
+          <ValueCard tone="chosen" caption={m.changeTo} value={outcome.next} />
         </div>
       );
     case "step":
@@ -96,6 +101,7 @@ function Body({ outcome }: { outcome: PlanOutcomeDTO }): ReactNode {
  * 标题行末尾的箭头一起展开。值由后端按数据填入，步骤文字来自模型，都只按文本显示。
  */
 export function PlanOutcome({ outcome }: { outcome: PlanOutcomeDTO }) {
+  const m = useMessages(stewardMessages);
   const title = kindTitles[outcome.kind];
   const ref = useRef<HTMLElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -115,9 +121,9 @@ export function PlanOutcome({ outcome }: { outcome: PlanOutcomeDTO }) {
   }, [outcome, expanded]);
 
   return (
-    <section ref={ref} className={styles.outcome} aria-label={`改法：${title}`} data-kind={outcome.kind} data-expanded={expanded ? "" : undefined}>
+    <section ref={ref} className={styles.outcome} aria-label={m.approachFor(title)} data-kind={outcome.kind} data-expanded={expanded ? "" : undefined}>
       <header className={styles.head}>
-        <StatusTag>改法</StatusTag>
+        <StatusTag>{m.approach}</StatusTag>
         <span className={styles.kind}>{title}</span>
         {outcome.field === undefined || outcome.field === "" ? null : <span className={styles.field}>{outcome.field}</span>}
         {overflowing || expanded ? <ExpandToggle expanded={expanded} onToggle={() => setExpanded((value) => !value)} /> : null}

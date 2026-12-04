@@ -1,21 +1,24 @@
 import type { ReactNode } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, FactList, FailureNotice, useMenu, type Fact, type MenuAction } from "../../../shared/ui";
-import { nativeSearchSupports, protocols, toolSupports, type NativeSearchSupport, type ProbeResultDTO, type Protocol, type SettingsDTO, type ToolSupport } from "../api/decoders";
+import { Button, type Fact, FactList, FailureNotice, type MenuAction, useMenu } from "../../../shared/ui";
+import { type NativeSearchSupport, nativeSearchSupports, type ProbeResultDTO, type Protocol, protocols, type SettingsDTO, type ToolSupport, toolSupports } from "../api/decoders";
 import type { SettingsPatch } from "../api/endpoints";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
 import { failureKindLabel, nativeSearchLabels, probeStepLabels, protocolLabels, settingsFailureMessages, toolSupportLabels, visionLabels } from "./settings-messages";
 import styles from "./settings.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type Overrides = NonNullable<SettingsPatch["overrides"]>;
 
 /** 行尾的“修改”：显示两个字，读屏名称说明改的是哪一项。 */
 function ModifyMenu({ label, actions, disabled }: { label: string; actions: readonly MenuAction[]; disabled: boolean }) {
+  const m = useMessages(stewardMessages);
   const menu = useMenu({ label, actions });
   return (
     <>
       <Button {...menu.triggerProps} aria-label={label} disabled={disabled}>
-        修改
+        {m.modify}
       </Button>
       {menu.menu}
     </>
@@ -28,6 +31,7 @@ function ModifyMenu({ label, actions, disabled }: { label: string; actions: read
  * report 为 null：检测结论被后端清掉了（改了接口类型、换了地址或密钥，合同 4.2 规则 2），只剩“接口类型”一行，并提示重新检测。
  */
 export function ProbeResult({ report, probedAt, settings }: { report: ProbeResultDTO | null; probedAt: string | null; settings: SettingsDTO | null }) {
+  const m = useMessages(stewardMessages);
   const update = useUpdateSettings();
   const probing = useProbePending();
   const overrides = settings?.overrides ?? {};
@@ -49,29 +53,29 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
     ...protocols.map((value: Protocol) => ({
       id: value,
       label: protocolLabels[value],
-      ...(value === protocol ? { hint: "当前" } : {}),
-      ...(value === "responses" && responsesUnconfirmed ? { description: "检测未确认此接口受支持" } : {}),
+      ...(value === protocol ? { hint: m.current } : {}),
+      ...(value === "responses" && responsesUnconfirmed ? { description: m.responsesUnconfirmed } : {}),
       onSelect: () => write({ ...overrides, protocol: value }),
     })),
-    ...(overrides.protocol === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("protocol")) }]),
+    ...(overrides.protocol === undefined ? [] : [{ id: "reset", label: m.resetToProbe, group: "reset", untitledGroup: true, onSelect: () => write(without("protocol")) }]),
   ];
   const toolActions: MenuAction[] = [
-    ...toolSupports.map((value: ToolSupport) => ({ id: value, label: toolSupportLabels[value], ...(value === toolSupport ? { hint: "当前" } : {}), onSelect: () => write({ ...overrides, tool_support: value }) })),
-    ...(overrides.tool_support === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("tool_support")) }]),
+    ...toolSupports.map((value: ToolSupport) => ({ id: value, label: toolSupportLabels[value], ...(value === toolSupport ? { hint: m.current } : {}), onSelect: () => write({ ...overrides, tool_support: value }) })),
+    ...(overrides.tool_support === undefined ? [] : [{ id: "reset", label: m.resetToProbe, group: "reset", untitledGroup: true, onSelect: () => write(without("tool_support")) }]),
   ];
   const searchActions: MenuAction[] = [
-    ...nativeSearchSupports.map((value: NativeSearchSupport) => ({ id: value, label: nativeSearchLabels[value], ...(value === nativeSearch ? { hint: "当前" } : {}), onSelect: () => write({ ...overrides, native_search: value }) })),
-    ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: "改回检测结果", group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
+    ...nativeSearchSupports.map((value: NativeSearchSupport) => ({ id: value, label: nativeSearchLabels[value], ...(value === nativeSearch ? { hint: m.current } : {}), onSelect: () => write({ ...overrides, native_search: value }) })),
+    ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: m.resetToProbe, group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
   ];
-  const heading = settings === null ? "本次检测结果（未保存）" : report === null || probedAt === null ? "还没有检测结果" : `检测结果，${formatDateTime(probedAt)}`;
+  const heading = settings === null ? m.probeUnsaved : report === null || probedAt === null ? m.noProbe : m.probedAt(formatDateTime(probedAt));
   const modify = (label: string, actions: MenuAction[]) => (settings === null ? null : <ModifyMenu label={label} actions={actions} disabled={disabled} />);
-  const manual = <span className={styles.muted}>手动修改</span>;
+  const manual = <span className={styles.muted}>{m.manualChange}</span>;
   const facts: Fact[] = [
     {
-      label: "接口类型",
+      label: m.apiType,
       value: (
-        <ProbeValue modify={modify("修改接口类型", protocolActions)}>
-          {protocol === undefined ? "无法识别" : protocolLabels[protocol]}
+        <ProbeValue modify={modify(m.modifyApiType, protocolActions)}>
+          {protocol === undefined ? m.unrecognized : protocolLabels[protocol]}
           {overrides.protocol === undefined ? null : manual}
         </ProbeValue>
       ),
@@ -80,9 +84,9 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
       ? []
       : [
           {
-            label: "调用工具",
+            label: m.toolCalls,
             value: (
-              <ProbeValue modify={modify("修改调用工具", toolActions)}>
+              <ProbeValue modify={modify(m.modifyToolCalls, toolActions)}>
                 <span className={toolSupport === "unsupported" ? styles.bad : undefined}>{toolSupportLabels[toolSupport]}</span>
                 {overrides.tool_support === undefined ? null : manual}
               </ProbeValue>
@@ -93,48 +97,49 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
       ? []
       : [
           {
-            label: "自带搜索",
+            label: m.nativeSearch,
             value: (
-              <ProbeValue modify={modify("修改自带搜索", searchActions)}>
+              <ProbeValue modify={modify(m.modifyNativeSearch, searchActions)}>
                 {nativeSearchLabels[nativeSearch]}
                 {overrides.native_search === undefined ? null : manual}
               </ProbeValue>
             ),
           },
         ]),
-    ...(report === null ? [] : [{ label: "图片理解", value: visionLabels[report.vision ?? "unknown"] }]),
-    ...(report?.reasoning_effort === undefined ? [] : [{ label: "思考强度", value: report.reasoning_effort === "supported" ? "可调节" : "不支持，已忽略" }]),
+    ...(report === null ? [] : [{ label: m.vision, value: visionLabels[report.vision ?? "unknown"] }]),
+    ...(report?.reasoning_effort === undefined ? [] : [{ label: m.effortLabel, value: report.reasoning_effort === "supported" ? m.adjustable : m.unsupportedIgnored }]),
   ];
   return (
-    <section className={styles.probe} aria-label="检测结果" data-settings-flush="">
+    <section className={styles.probe} aria-label={m.probeResults} data-settings-flush="">
       <div className={styles.probeHead}>
         <span>{heading}</span>
         {report?.provider_name === undefined ? null : <span>{report.provider_name}</span>}
       </div>
       <FactList variant="ledger" items={facts} />
       {report?.failures === undefined || report.failures.length === 0 ? null : (
-        <ul className={styles.failures} aria-label="未通过的步骤">
+        <ul className={styles.failures} aria-label={m.failedSteps}>
           {report.failures.map((failure, index) => (
             <li key={index}>
               {probeStepLabels[failure.step]}
-              {failure.protocol === undefined ? "" : `（${protocolLabels[failure.protocol]}）`}：{failureKindLabel(failure.error.kind)}
-              {failure.error.status_code === undefined ? "" : `，接口返回 ${failure.error.status_code}`}
-              {failure.error.message === "" ? "" : `：${failure.error.message}`}
+              {failure.protocol === undefined ? "" : m.protocolParen(protocolLabels[failure.protocol])}
+              {m.failureKindSuffix(failureKindLabel(failure.error.kind))}
+              {failure.error.status_code === undefined ? "" : m.statusSuffix(failure.error.status_code)}
+              {failure.error.message === "" ? "" : m.failureKindSuffix(failure.error.message)}
             </li>
           ))}
         </ul>
       )}
-      {settings !== null && report === null ? <p className={styles.note}>接口类型、地址或密钥已更改，之前的检测结果已失效。点击“检测”，重新确认此接口是否可用、能否调用工具。</p> : null}
+      {settings !== null && report === null ? <p className={styles.note}>{m.probeStale}</p> : null}
       {settings !== null && toolSupport === "unsupported" ? (
-        <p className={styles.note}>管家需要调用工具才能查询曲库。请更换支持工具调用的模型；如果确定当前模型支持，请点击“修改”。</p>
+        <p className={styles.note}>{m.noToolsNote}</p>
       ) : null}
       {settings !== null && toolSupport === "unconfirmed" && settings.model !== "" ? (
-        <p className={styles.note}>尚未确认此模型能否调用工具。可以先继续使用；点击“检测”将尝试调用一次。</p>
+        <p className={styles.note}>{m.toolsUnconfirmedNote}</p>
       ) : null}
       {settings !== null && overrides.protocol === "responses" && responsesUnconfirmed ? (
-        <p className={styles.note}>Responses 接口为手动选择，检测未确认此接口受支持。可以先尝试对话；如果出错，请改回检测结果。</p>
+        <p className={styles.note}>{m.responsesNote}</p>
       ) : null}
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法修改" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title={m.modifyFailed} /> : null}
     </section>
   );
 }

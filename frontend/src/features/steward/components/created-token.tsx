@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, DialogBody, DialogFooter, DialogHeader, Notice } from "../../../shared/ui";
 import type { CreatedTokenDTO } from "../api/decoders";
 import styles from "./token-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type CreatedTokenProps = {
   titleId: string;
@@ -19,26 +21,28 @@ export function connectCommand(origin: string, token: string): string {
  * （经 http 访问局域网里的实例时浏览器不提供）手动复制；能用时另有“复制”按钮。
  */
 export function CreatedToken({ titleId, token, onDone }: CreatedTokenProps) {
+  const m = useMessages(stewardMessages);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   return (
     <>
-      <DialogHeader titleId={titleId} title={`令牌“${token.name}”已创建`} headingRef={headingRef} />
+      <DialogHeader titleId={titleId} title={m.tokenCreated(token.name)} headingRef={headingRef} />
       <DialogBody>
-        <Notice tone="warning">令牌只显示一次，关闭后无法再次查看。请立即复制并妥善保存。</Notice>
-        <CopyField label="令牌" value={token.token} rows={2} />
-        <CopyField label="在 Claude Code 中接入" value={connectCommand(window.location.origin, token.token)} rows={4} />
+        <Notice tone="warning">{m.tokenOnce}</Notice>
+        <CopyField kind="token" label={m.token} value={token.token} rows={2} />
+        <CopyField kind="command" label={m.connectClaude} value={connectCommand(window.location.origin, token.token)} rows={4} />
       </DialogBody>
       <DialogFooter>
         <Button variant="primary" onClick={onDone}>
-          完成
+          {m.done}
         </Button>
       </DialogFooter>
     </>
   );
 }
 
-function CopyField({ label, value, rows }: { label: string; value: string; rows: number }) {
+function CopyField({ kind, label, value, rows }: { kind: "token" | "command"; label: string; value: string; rows: number }) {
+  const m = useMessages(stewardMessages);
   const id = useId();
   const [copied, setCopied] = useState(false);
   const canCopy = typeof navigator !== "undefined" && navigator.clipboard !== undefined;
@@ -54,7 +58,7 @@ function CopyField({ label, value, rows }: { label: string; value: string; rows:
             void navigator.clipboard.writeText(value).then(() => setCopied(true));
           }}
         >
-          {copied ? "已复制" : `复制${label === "令牌" ? "令牌" : "命令"}`}
+          {copied ? m.copied : kind === "token" ? m.copyToken : m.copyCommand}
         </Button>
       ) : null}
     </div>

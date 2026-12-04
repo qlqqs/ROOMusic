@@ -3,14 +3,16 @@ import { Disc3, ExternalLink, ListMusic, Music, User } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTooltip } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
-import { musicBrainzReleaseUrl, type AnswerReference, type ListedReference } from "../references/references";
-import { referenceEntryOf, useReferenceState, type ReferenceEntry } from "../references/use-references";
+import { type AnswerReference, type ListedReference, musicBrainzReleaseUrl } from "../references/references";
+import { type ReferenceEntry, referenceEntryOf, useReferenceState } from "../references/use-references";
 import styles from "./references.module.css";
+import { messagesFor } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 // 回答里的站内引用（对话卡片）：句中的引用是带小封面的标签，整段只列对象的列表是卡片。
 // 回答还在生成或正在读取时显示同尺寸的占位；对象不存在、看不到或读取失败时按链接文字显示。
 
-const kindNames: Record<AnswerReference["kind"], string> = { album: "专辑", release: "发行", track: "曲目", artist: "艺人", playlist: "歌单", external: "MusicBrainz 发行" };
+const kindNames: Record<AnswerReference["kind"], string> = { get album() { return messagesFor(stewardMessages).kAlbum; }, get release() { return messagesFor(stewardMessages).kRelease; }, get track() { return messagesFor(stewardMessages).kTrack; }, get artist() { return messagesFor(stewardMessages).kArtist; }, get playlist() { return messagesFor(stewardMessages).kPlaylist; }, get external() { return messagesFor(stewardMessages).kExternal; } };
 
 function joined(parts: readonly (string | null | undefined)[]): string {
   return parts.filter((part): part is string => part !== null && part !== undefined && part.trim() !== "").join(" · ");
@@ -24,19 +26,20 @@ function duration(seconds: number | null): string | null {
 
 /** 名字与副标题（艺人、年份、格式或版本信息；曲目带时长，歌单带曲目数）。 */
 function describe({ kind, entry }: ReferenceEntry): { name: string; meta: string } {
+  const m = messagesFor(stewardMessages);
   switch (kind) {
     case "album":
-      return { name: entry.title, meta: joined([entry.album_artist, entry.year?.toString(), entry.formats[0], entry.release_count > 1 ? `${entry.release_count} 个发行` : null]) };
+      return { name: entry.title, meta: joined([entry.album_artist, entry.year?.toString(), entry.formats[0], entry.release_count > 1 ? m.refReleases(entry.release_count) : null]) };
     case "release":
-      return { name: entry.title, meta: joined([entry.edition, entry.year?.toString(), entry.country, entry.formats[0], `${entry.track_count} 首`]) };
+      return { name: entry.title, meta: joined([entry.edition, entry.year?.toString(), entry.country, entry.formats[0], m.refTracks(entry.track_count)]) };
     case "track":
       return { name: entry.title, meta: joined([entry.artist, duration(entry.duration_seconds)]) };
     case "artist":
-      return { name: entry.name, meta: `${entry.album_count} 张专辑` };
+      return { name: entry.name, meta: m.refAlbums(entry.album_count) };
     case "playlist":
-      return { name: entry.name, meta: `${entry.track_count} 首` };
+      return { name: entry.name, meta: m.refTracks(entry.track_count) };
     case "external":
-      return { name: entry.title, meta: joined([entry.artist, entry.date, entry.country, entry.label, entry.track_count > 0 ? `${entry.track_count} 首` : null]) };
+      return { name: entry.title, meta: joined([entry.artist, entry.date, entry.country, entry.label, entry.track_count > 0 ? m.refTracks(entry.track_count) : null]) };
   }
 }
 
@@ -85,8 +88,9 @@ function Open({ found, className, label, trigger, children }: { found: Reference
 
 /** 读屏名：类型、名字与副标题，例如“专辑 Symphony No. 9，Karajan · 1963”。 */
 function accessibleName(found: ReferenceEntry): string {
+  const m = messagesFor(stewardMessages);
   const { name, meta } = describe(found);
-  return meta === "" ? `${kindNames[found.kind]} ${name}` : `${kindNames[found.kind]} ${name}，${meta}`;
+  return m.refName(kindNames[found.kind], name, meta);
 }
 
 /** 对不上的引用：站内对象按链接文字显示；MusicBrainz 发行没有缓存资料时保持普通外链。 */

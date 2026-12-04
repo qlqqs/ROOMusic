@@ -8,6 +8,8 @@ import { useRuns } from "../hooks/use-run";
 import type { ReviewEntry } from "../run/review-store";
 import { titleOf, useConversationActions } from "./conversation-actions";
 import styles from "./session-list.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type Group = { label: string; items: ConversationListItemDTO[] };
 
@@ -20,11 +22,12 @@ function boundaries(now: Date): { today: number; week: number } {
 
 /** 按最后活动时间分成今天、本周、更早；空的组不出现。列表本身已按时间倒序。 */
 export function groupConversations(items: readonly ConversationListItemDTO[], now: Date = new Date()): Group[] {
+  const m = messagesFor(stewardMessages);
   const { today, week } = boundaries(now);
   const groups: Group[] = [
-    { label: "今天", items: [] },
-    { label: "本周", items: [] },
-    { label: "更早", items: [] },
+    { label: m.today, items: [] },
+    { label: m.thisWeek, items: [] },
+    { label: m.earlier, items: [] },
   ];
   for (const item of items) {
     const time = Date.parse(item.updated_at);
@@ -41,9 +44,10 @@ export function isAwaitingItem(item: ConversationListItemDTO): boolean {
 
 /** 会话列表的分组：有等你确认的对话时顶部单独一组“等你确认”，其余按今天、本周、更早。 */
 export function groupSessions(items: readonly ConversationListItemDTO[], now: Date = new Date()): Group[] {
+  const m = messagesFor(stewardMessages);
   const awaiting = items.filter(isAwaitingItem);
   const rest = groupConversations(items.filter((item) => !isAwaitingItem(item)), now);
-  return awaiting.length === 0 ? rest : [{ label: "等你确认", items: awaiting }, ...rest];
+  return awaiting.length === 0 ? rest : [{ label: m.awaitingYou, items: awaiting }, ...rest];
 }
 
 /**
@@ -51,6 +55,7 @@ export function groupSessions(items: readonly ConversationListItemDTO[], now: Da
  * 都没有时不渲染。
  */
 export function SessionMark({ item, running, state }: { item: ConversationListItemDTO; running: boolean; state: string | null }) {
+  const m = useMessages(stewardMessages);
   if (state === null) return null;
   const pending = item.pending_item_count ?? 0;
   return (
@@ -65,7 +70,7 @@ export function SessionMark({ item, running, state }: { item: ConversationListIt
       ) : item.unread === true ? (
         <span className={styles.unreadDot} aria-hidden="true" />
       ) : null}
-      <VisuallyHidden>（{state}）</VisuallyHidden>
+      <VisuallyHidden>{m.stateParen(state)}</VisuallyHidden>
     </span>
   );
 }
@@ -91,11 +96,12 @@ export function isRunningItem(item: ConversationListItemDTO, local: boolean): bo
  * C10 的 run_status 是 awaiting_confirmation 而项数缺失时写“等你确认”）、运行结束后还没打开看过（“有新回答”，C10）。都没有时是 null。
  */
 export function sessionStateOf(item: ConversationListItemDTO, running: boolean, reviews: ReadonlyMap<string, ReviewEntry>): string | null {
+  const m = messagesFor(stewardMessages);
   const reviewing = [...reviews.values()].some((entry) => entry.conversationId === item.id && entry.live?.reviewing === true);
   const pending = item.pending_item_count ?? 0;
-  const awaiting = pending > 0 ? `${pending} 项等待你确认` : item.run_status === "awaiting_confirmation" ? "等你确认" : null;
-  const parts = [running ? (reviewing ? "审查中" : "正在回答") : null, awaiting, !running && item.unread === true ? "有新回答" : null];
-  const text = parts.filter((part) => part !== null).join("，");
+  const awaiting = pending > 0 ? m.pendingItems(pending) : item.run_status === "awaiting_confirmation" ? m.awaitingYou : null;
+  const parts = [running ? (reviewing ? m.reviewing : m.answering) : null, awaiting, !running && item.unread === true ? m.newAnswer : null];
+  const text = parts.filter((part) => part !== null).join(m.stateJoin);
   return text === "" ? null : text;
 }
 
@@ -104,21 +110,22 @@ export function sessionStateOf(item: ConversationListItemDTO, running: boolean, 
  * （正在回答、等你确认、有新回答），每项可以改名、删除。
  */
 export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = true }: SessionListProps) {
+  const m = useMessages(stewardMessages);
   const query = useConversations();
   const runs = useRuns();
   const reviews = useReviewSnapshot();
   const { actionsFor, dialogs } = useConversationActions({ onDeleted });
   return (
-    <nav className={styles.sessions} aria-label="对话">
+    <nav className={styles.sessions} aria-label={m.conversations}>
       {showNew ? (
         <header className={styles.head}>
-          <h2 className={styles.heading}>对话</h2>
-          <Button variant="icon" icon={<Plus size={16} />} label="新对话" onClick={onNew} />
+          <h2 className={styles.heading}>{m.conversations}</h2>
+          <Button variant="icon" icon={<Plus size={16} />} label={m.newConversation} onClick={onNew} />
         </header>
       ) : null}
-      {query.isPending ? <Skeleton label="正在加载对话…" lines={4} /> : null}
-      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title="无法加载对话列表" /> : null}
-      {query.data !== undefined && query.data.items.length === 0 ? <p className={styles.none}>还没有对话。</p> : null}
+      {query.isPending ? <Skeleton label={m.loadingConversation} lines={4} /> : null}
+      {query.isError && query.data === undefined ? <LoadFailure error={query.error} onRetry={query.refetch} title={m.loadConversationsFailed} /> : null}
+      {query.data !== undefined && query.data.items.length === 0 ? <p className={styles.none}>{m.noConversations}</p> : null}
       {query.data === undefined
         ? null
         : groupSessions(query.data.items).map((group) => (
@@ -141,7 +148,7 @@ export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = t
                         <SessionMark item={item} running={running} state={state} />
                       </Link>
                       <span className={styles.more}>
-                        <MenuButton label={`“${titleOf(item)}”的操作`} icon={<MoreHorizontal size={16} />} iconOnly actions={actionsFor(item, running)} />
+                        <MenuButton label={m.conversationActions(titleOf(item))} icon={<MoreHorizontal size={16} />} iconOnly actions={actionsFor(item, running)} />
                       </span>
                     </li>
                   );

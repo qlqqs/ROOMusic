@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { Button, FailureNotice, FieldError, SettingRow, SettingsGroup, StatusTag } from "../../../shared/ui";
 import { MAX_DISPLAY_NAME, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
-import { DEFAULT_STEWARD_NAME } from "../hooks/use-steward-settings";
+import { defaultStewardName } from "../hooks/use-steward-settings";
 import { settingsFailureMessages } from "./settings-messages";
 import styles from "./settings.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 名字的长度按 Unicode 字符计（与后端的 20 字上限一致）。 */
 const characters = (text: string) => [...text].length;
@@ -14,6 +16,7 @@ const characters = (text: string) => [...text].length;
  * 留空或“恢复为管家”都表示用默认名字。
  */
 export function AgentName({ settings }: { settings: SettingsDTO }) {
+  const m = useMessages(stewardMessages);
   const update = useUpdateSettings();
   // 检测会保存整份设置：检测进行中先不改名，免得两次保存交错。
   const probing = useProbePending();
@@ -27,15 +30,15 @@ export function AgentName({ settings }: { settings: SettingsDTO }) {
     if (!tooLong && !unchanged) save(trimmed);
   };
   return (
-    <SettingsGroup title="名称" status={update.isSuccess && unchanged ? <StatusTag>已保存</StatusTag> : null}>
-      <SettingRow label="名称" description={`侧栏、对话面板和输入框中都会使用此名称，管家也会以此自称。仅对你本人生效，留空则使用“${DEFAULT_STEWARD_NAME}”。`}>
+    <SettingsGroup title={m.nameTitle} status={update.isSuccess && unchanged ? <StatusTag>{m.saved}</StatusTag> : null}>
+      <SettingRow label={m.nameTitle} description={m.nameHint(defaultStewardName())}>
         {({ controlId, descriptionId }) => (
           <form className={styles.inline} onSubmit={submit}>
             <input
               id={controlId}
               className={styles.input}
               value={value}
-              placeholder={DEFAULT_STEWARD_NAME}
+              placeholder={defaultStewardName()}
               aria-describedby={descriptionId}
               aria-invalid={tooLong ? true : undefined}
               onChange={(event) => {
@@ -44,18 +47,18 @@ export function AgentName({ settings }: { settings: SettingsDTO }) {
               }}
             />
             <Button type="submit" variant="primary" busy={update.isPending} disabled={tooLong || unchanged || probing}>
-              保存
+              {m.save}
             </Button>
             {settings.display_name === "" ? null : (
               <Button disabled={update.isPending || probing} onClick={() => save("")}>
-                恢复为“{DEFAULT_STEWARD_NAME}”
+                {m.resetName(defaultStewardName())}
               </Button>
             )}
-            {tooLong ? <FieldError>最多 {MAX_DISPLAY_NAME} 个字。</FieldError> : null}
+            {tooLong ? <FieldError>{m.nameTooLong(MAX_DISPLAY_NAME)}</FieldError> : null}
           </form>
         )}
       </SettingRow>
-      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title="无法保存名称" /> : null}
+      {update.isError ? <FailureNotice error={update.error} context="write" messages={settingsFailureMessages} title={m.saveNameFailed} /> : null}
     </SettingsGroup>
   );
 }

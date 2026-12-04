@@ -1,17 +1,20 @@
 import { ChevronRight, LoaderCircle } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { formatElapsed, NATIVE_SEARCH, type StepItem } from "../run/reduce";
 import { isMusicRead, toolArgumentOf, toolFailureOf, toolImageOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "../tool-labels";
 import { SourceList } from "./sources";
 import styles from "./thread.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /** 读过的图片的小图（缩略图接口，长边 256，显示 48px）；读取失败时不显示。 */
 function StepThumbnail({ rootId, path, embedded }: { rootId: string; path: string; embedded: boolean }) {
+  const m = useMessages(stewardMessages);
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   const name = path.slice(path.lastIndexOf("/") + 1);
   const src = `/api/v1/library-roots/${encodeURIComponent(rootId)}/image?path=${encodeURIComponent(path)}`;
-  return <img className={styles.stepThumb} src={src} alt={embedded ? `${name} 的内嵌封面` : name} width={48} height={48} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  return <img className={styles.stepThumb} src={src} alt={embedded ? m.embeddedCover(name) : name} width={48} height={48} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
 /**
@@ -19,14 +22,15 @@ function StepThumbnail({ rootId, path, embedded }: { rootId: string; path: strin
  * 联网搜索（工具与模型自带的，C8）在下面列出搜到的结果：标题与域名；读过图片的那一步在下面显示小图。
  */
 function StepRow({ item }: { item: StepItem }) {
+  const m = useMessages(stewardMessages);
   const { label, icon: Icon } = toolLabelOf(item.name, item.label);
   const image = item.status === "succeeded" ? toolImageOf(item.name, item.output) : null;
   const argument = toolArgumentOf(item.name, item.input, item.output);
   const result =
     item.status === "running"
-      ? "进行中"
+      ? m.inProgress
       : item.status === "awaiting_confirmation"
-        ? "等你确认"
+        ? m.awaitingYou
         : item.status === "failed"
           ? toolFailureOf(item.errorCode, item.name)
           : toolResultOf(item.name, item.input, item.output);
@@ -39,7 +43,7 @@ function StepRow({ item }: { item: StepItem }) {
       </span>
       {result === null ? <span /> : <span className={styles.stepResult}>{result}</span>}
       {image === null ? null : <StepThumbnail key={`${image.rootId}:${image.path}`} {...image} />}
-      {item.status === "succeeded" ? <SourceList sources={toolSourcesOf(item.name, item.output, item.input)} label={`${label}的结果`} className={styles.stepSources} /> : null}
+      {item.status === "succeeded" ? <SourceList sources={toolSourcesOf(item.name, item.output, item.input)} label={m.resultsOf(label)} className={styles.stepSources} /> : null}
     </li>
   );
 }
@@ -109,6 +113,7 @@ const noIds: ReadonlySet<string> = new Set();
  * “N 项修改等你确认”。收起时执行过的改动类调用各占一行露在摘要下面（已在方案卡片、审查结果里的除外）；点开后按时间列出全部。
  */
 export function Steps({ items, narration = noNarration, live, elapsedMs = null, placed = noIds, progress = null, waiting = false }: StepsProps) {
+  const m = useMessages(stewardMessages);
   const [open, setOpen] = useState(false);
   if (live) {
     if (items.length === 0 && narration.length === 0 && !waiting && progress === null) return null;
@@ -117,7 +122,7 @@ export function Steps({ items, narration = noNarration, live, elapsedMs = null, 
         {progress === null ? null : <RunProgress step={progress.step} startedAt={progress.startedAt} />}
         <ul className={styles.stepList}>
           {ledgerOf(items, narration)}
-          {waiting ? <li className={styles.thinking}>正在思考…</li> : null}
+          {waiting ? <li className={styles.thinking}>{m.thinking}</li> : null}
         </ul>
       </div>
     );
@@ -126,15 +131,15 @@ export function Steps({ items, narration = noNarration, live, elapsedMs = null, 
   const executed = items.filter((item) => item.executed);
   const reads = executed.filter((item) => !isWrite(item)).length;
   const awaiting = items.filter((item) => item.status === "awaiting_confirmation").length;
-  const elapsed = elapsedMs === null ? null : `用时 ${formatElapsed(elapsedMs)}`;
+  const elapsed = elapsedMs === null ? null : m.elapsed(formatElapsed(elapsedMs));
   const summary =
     executed.length === 0 && awaiting > 0
-      ? `${awaiting} 项修改等你确认`
+      ? m.awaitingChanges(awaiting)
       : reads > 0
         ? elapsed === null
-          ? `查询 ${reads} 次`
-          : `查询 ${reads} 次，${elapsed}`
-        : (elapsed ?? `做了 ${executed.length} 步`);
+          ? m.reads(reads)
+          : m.readsElapsed(reads, elapsed)
+        : (elapsed ?? m.stepsDone(executed.length));
   const exposed = executed.filter((item) => isWrite(item) && !placed.has(item.callId));
   return (
     <div className={styles.steps}>
@@ -181,12 +186,13 @@ export function formatClock(ms: number): string {
  * 还没收到开始时间（旧后端）时只写第几步。读屏不逐秒播报。
  */
 export function RunProgress({ step, startedAt }: { step: number; startedAt: string | null }) {
+  const m = useMessages(stewardMessages);
   const now = useNow(startedAt === null ? null : 1000);
-  const label = `第 ${Math.max(step, 1)} 步`;
+  const label = m.stepN(Math.max(step, 1));
   return (
     <p className={styles.progress}>
       <LoaderCircle className={styles.spin} size={14} aria-hidden="true" />
-      {startedAt === null ? label : `${label}，已用 ${formatClock(now - Date.parse(startedAt))}`}
+      {startedAt === null ? label : m.stepElapsed(label, formatClock(now - Date.parse(startedAt)))}
     </p>
   );
 }

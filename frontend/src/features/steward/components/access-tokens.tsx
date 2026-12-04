@@ -6,6 +6,8 @@ import { useAccessTokens, useCreateToken, useRevokeToken } from "../hooks/use-ac
 import { CreateTokenDialog } from "./create-token-dialog";
 import { tokenFailureMessages } from "./token-messages";
 import { TokenTable } from "./token-table";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /**
  * 设置页 Agent 栏目里“访问令牌”一组的内容：自己的令牌列表、新建（对话框，成功后显示一次明文）与吊销（先确认）。
@@ -13,12 +15,13 @@ import { TokenTable } from "./token-table";
  * 管理员关闭成员使用管家时，成员仍能看到并吊销已有的令牌，但不能新建。
  */
 export function AccessTokens() {
+  const m = useMessages(stewardMessages);
   const tokens = useAccessTokens();
   const create = useCreateToken();
   const revoke = useRevokeToken();
   useMutationToast(revoke, {
-    success: () => `已吊销令牌“${revoke.variables?.name ?? ""}”，使用它的客户端将无法连接`,
-    failure: { title: "无法吊销令牌", messages: tokenFailureMessages },
+    success: () => m.tokenRevoked(revoke.variables?.name ?? ""),
+    failure: { title: m.revokeFailed, messages: tokenFailureMessages },
   });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<TokenDTO | null>(null);
@@ -33,7 +36,7 @@ export function AccessTokens() {
   return (
     <>
       <SettingsGroup
-        title="访问令牌"
+        title={m.accessTokens}
         action={
           <Button
             variant="primary"
@@ -44,18 +47,18 @@ export function AccessTokens() {
               setCreating(true);
             }}
           >
-            新建令牌
+            {m.newToken}
           </Button>
         }
       >
-        <QueryContent query={tokens} loading={<Skeleton label="正在加载令牌" lines={3} />}>
+        <QueryContent query={tokens} loading={<Skeleton label={m.loadingTokens} lines={3} />}>
           {(data) => (
             <>
-              {data.available ? null : <Notice tone="warning">管理员已停用成员的管家功能，已有的令牌暂时无法使用，也无法新建。</Notice>}
-              {data.available && data.tokens.length >= MAX_TOKENS ? <Notice>令牌数量已到上限（{MAX_TOKENS} 个），吊销不用的令牌后才能新建。</Notice> : null}
+              {data.available ? null : <Notice tone="warning">{m.tokensUnavailable}</Notice>}
+              {data.available && data.tokens.length >= MAX_TOKENS ? <Notice>{m.tokensLimit(MAX_TOKENS)}</Notice> : null}
               {data.tokens.length === 0 ? (
-                <EmptyState icon={<KeyRound size={24} />} title="还没有令牌">
-                  新建令牌后，Claude Code 等 MCP 客户端可使用你的身份查看曲库。
+                <EmptyState icon={<KeyRound size={24} />} title={m.noTokens}>
+                  {m.noTokensBody}
                 </EmptyState>
               ) : (
                 <TokenTable
@@ -83,8 +86,8 @@ export function AccessTokens() {
       />
       <ConfirmDialog
         open={revoking !== null}
-        title={`吊销令牌“${revoking?.name ?? ""}”？`}
-        confirmLabel="吊销令牌"
+        title={m.revokeTitle(revoking?.name ?? "")}
+        confirmLabel={m.revokeToken}
         pending={revoke.isPending}
         onConfirm={() => {
           if (revoking === null) return;
@@ -93,7 +96,7 @@ export function AccessTokens() {
         }}
         onCancel={() => setRevoking(null)}
       >
-        <p>使用此令牌的客户端将立即无法连接。吊销后无法恢复，需要时请新建令牌。</p>
+        <p>{m.revokeBody}</p>
       </ConfirmDialog>
     </>
   );

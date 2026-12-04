@@ -6,6 +6,8 @@ import { referenceListOf, referenceOf, referenceRequestOf } from "../references/
 import { AnswerReferences } from "../references/use-references";
 import styles from "./answer.module.css";
 import { ReferenceCardList, ReferenceChip } from "./references";
+import { messagesFor } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 // 先启用 GFM，再扩展中日韩文本的强调与删除线规则。
 const remarkPlugins = [remarkGfm, remarkCjkFriendly, remarkCjkFriendlyGfmStrikethrough];
@@ -47,7 +49,7 @@ const components: Components = {
     const items = referenceListOf(node);
     return items === null ? <ol start={start}>{children}</ol> : <ReferenceCardList items={items} ordered />;
   },
-  img: ({ alt }) => <span className={styles.image}>{alt === undefined || alt === "" ? "［图片］" : `［图片：${alt}］`}</span>,
+  img: ({ alt }) => <span className={styles.image}>{alt === undefined || alt === "" ? messagesFor(stewardMessages).image : messagesFor(stewardMessages).imageAlt(alt)}</span>,
   table: ({ children }) => (
     <div className={styles.tableWrap}>
       <table>{children}</table>

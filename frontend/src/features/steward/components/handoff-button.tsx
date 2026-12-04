@@ -4,6 +4,8 @@ import { useMediaQuery } from "../../../shared/lib/use-media-query";
 import { Button } from "../../../shared/ui";
 import { saveDraft, setDockOpen, startBlankConversation } from "../dock-store";
 import { useStewardEntry } from "../hooks/use-steward-settings";
+import { useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 /**
  * 管理列表头部的“交给管家”：打开面板、开一个新对话，把一句处理这个列表的提示填进输入框，焦点在末尾，由用户补充后自己发；不自动发出。
@@ -13,12 +15,13 @@ import { useStewardEntry } from "../hooks/use-steward-settings";
  * data-steward-handoff 让外壳认出焦点来自这里，面板就绪后把焦点移进输入框。
  */
 export function StewardHandoffButton({ prompt, count }: { prompt: string; count: number | undefined }) {
+  const m = useMessages(stewardMessages);
   const { available, configured, name } = useStewardEntry();
   const narrow = useMediaQuery("(max-width: 767px)");
   const navigate = useNavigate();
   if (!available || !configured) return null;
   const tooltip =
-    count === undefined ? "正在加载列表…" : count === 0 ? "列表为空，没有需要处理的项" : `新建对话，并将处理此列表的提示填入输入框，你补充后再发送给${name}`;
+    count === undefined ? m.loadingList : count === 0 ? m.listEmpty : m.handoffTip(name);
   return (
     <Button
       icon={<Sparkles size={14} aria-hidden="true" />}
@@ -32,7 +35,7 @@ export function StewardHandoffButton({ prompt, count }: { prompt: string; count:
         else setDockOpen(true, { focus: true });
       }}
     >
-      交给{name}
+      {m.handoff(name)}
     </Button>
   );
 }

@@ -1,10 +1,12 @@
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Segmented, TextField, type SegmentedOption } from "../../../shared/ui";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Segmented, type SegmentedOption, TextField } from "../../../shared/ui";
 import type { CreatedTokenDTO, TokenScope } from "../api/decoders";
 import type { NewToken } from "../api/endpoints";
 import { CreatedToken } from "./created-token";
 import styles from "./token-dialog.module.css";
 import { scopeLabels, tokenFailureMessages } from "./token-messages";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type CreateTokenDialogProps = {
   open: boolean;
@@ -25,10 +27,10 @@ const scopeOptions: readonly SegmentedOption<TokenScope>[] = [
 
 /** 有效期按天数选；0 表示不过期。 */
 const lifetimeOptions: readonly SegmentedOption<number>[] = [
-  { value: 30, label: "30 天" },
-  { value: 90, label: "90 天" },
-  { value: 365, label: "1 年" },
-  { value: 0, label: "不过期" },
+  { value: 30, get label() { return messagesFor(stewardMessages).days30; } },
+  { value: 90, get label() { return messagesFor(stewardMessages).days90; } },
+  { value: 365, get label() { return messagesFor(stewardMessages).year1; } },
+  { value: 0, get label() { return messagesFor(stewardMessages).noExpiry; } },
 ];
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -70,6 +72,7 @@ type CreateTokenFormProps = {
 };
 
 function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCancel }: CreateTokenFormProps) {
+  const m = useMessages(stewardMessages);
   const [name, setName] = useState("");
   const [scope, setScope] = useState<TokenScope>("read");
   const [days, setDays] = useState(90);
@@ -93,14 +96,14 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="新建访问令牌" headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.newAccessToken} headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
       <DialogBody>
         <div className={styles.fields}>
           <TextField
             ref={nameRef}
-            label="名称"
+            label={m.tokenName}
             autoComplete="off"
-            description="用于区分令牌的使用位置，例如“书房电脑上的 Claude Code”。"
+            description={m.tokenNameHint}
             value={name}
             error={nameError}
             onChange={(event) => {
@@ -110,30 +113,30 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
           />
           <div className={styles.choice}>
             <span id={scopeLabelId} className={styles.choiceLabel}>
-              权限
+              {m.scope}
             </span>
             <Segmented options={scopeOptions} value={scope} onChange={setScope} disabled={pending} labelId={scopeLabelId} descriptionId={scopeHintId} />
             <p id={scopeHintId} className={styles.hint}>
               {scope === "read"
-                ? "只能查看曲库和你的个人数据。"
-                : "还可以执行修改操作，修改将直接生效，ROOMusic 不会再向你确认。目前提供的工具均为只读。"}
+                ? m.scopeRead
+                : m.scopeWrite}
             </p>
           </div>
           <div className={styles.choice}>
             <span id={lifetimeLabelId} className={styles.choiceLabel}>
-              有效期
+              {m.expiry}
             </span>
             <Segmented options={lifetimeOptions} value={days} onChange={setDays} disabled={pending} labelId={lifetimeLabelId} />
           </div>
         </div>
-        {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title="无法创建令牌" />}
+        {error === null ? null : <FailureNotice error={error} context="write" messages={tokenFailureMessages} title={m.createTokenFailed} />}
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在创建…" : "创建"}
+          {pending ? m.creating : m.create}
         </Button>
       </DialogFooter>
     </form>

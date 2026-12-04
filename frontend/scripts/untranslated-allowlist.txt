@@ -33,3 +33,12 @@ src/features/governance/components/artist-candidates-view.tsx: bracketed.match(
 
 # 拆分流派的分隔符，同时认半角、全角分号与顿号。
 src/features/governance/components/genre-tags-input.tsx: value.split(/[;
+
+# 后端预览里核对状态的取值（后端写出的文字），按原文匹配配色。
+src/features/steward/components/plan-card.tsx: const reviewTones
+
+# 后端写出的说明去掉句末句号再补上（后端文字不在界面多语言范围内）。
+src/features/steward/settings/agent-model.tsx: failure.message.replace(/。$/
+
+# 引用卡片后面可以去掉的标点，同时认中英文标点。
+src/features/steward/references/references.ts: const trailing = /

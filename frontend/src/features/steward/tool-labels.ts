@@ -70,6 +70,11 @@ import { formatDate } from "../../shared/lib/time";
 import type { PlanItemDTO } from "./api/decoders";
 import type { StewardDataScope } from "./context/host";
 import { NATIVE_SEARCH } from "./run/reduce";
+import { messagesFor } from "../../shared/i18n";
+import { stewardMessages, type CountUnit } from "./messages";
+
+const t = () => messagesFor(stewardMessages);
+type DoneKey = Extract<keyof ReturnType<typeof t>, `done${string}`>;
 
 // 过程条目的显示：工具的中文名称、图标，以及从输入与输出里取“主要参数”和“结果”的规则（工具清单见后端合同第 3 节）。
 // 只读工具 16 个（C2）；C5 加了播放、队列、播放历史、收藏与歌单的工具；C6 加了曲库与艺人的治理工具（管理员，修改前要确认）。
@@ -87,7 +92,7 @@ type ToolLabel = {
   label: string;
   icon: LucideIcon;
   /** 数量的单位；没有时不显示数量。函数形式按输入决定（搜索的类型、收藏的种类）。 */
-  unit?: string | ((input: unknown) => string | undefined);
+  unit?: CountUnit | ((input: unknown) => CountUnit | undefined);
   /** 主要参数：按输入（个别工具也看输出）取的动作、模式、名字或域名；取不到时按通用规则（搜索词、结果里对象的标题）。 */
   argument?: (input: unknown, output: unknown) => string | undefined;
   /** 成功后右侧的结果说明（改动类工具）；取不到时显示数量。 */
@@ -98,13 +103,13 @@ type ToolLabel = {
   writes?: true;
 };
 
-const searchUnits: Readonly<Record<string, string>> = { albums: "张", tracks: "首", artists: "位" };
-const favoriteUnits: Readonly<Record<string, string>> = { track: "首", tracks: "首", album: "张", albums: "张", artist: "位", artists: "位" };
-const favoriteKinds: Readonly<Record<string, string>> = { track: "曲目", tracks: "曲目", album: "专辑", albums: "专辑", artist: "艺人", artists: "艺人" };
-const playbackActions: Readonly<Record<string, string>> = { play: "播放", pause: "暂停", stop: "停止", next: "下一首", previous: "上一首", seek: "跳转" };
-const placements: Readonly<Record<string, string>> = { replace: "替换队列", next: "下一首播放", end: "加到队尾" };
-const queueActions: Readonly<Record<string, string>> = { remove: "移除", move: "移动", clear: "清空", play_entry: "播放此曲目" };
-const playModes: Readonly<Record<string, string>> = { sequential: "顺序", repeat_all: "列表循环", repeat_one: "单曲循环", shuffle: "随机" };
+const searchUnits: Readonly<Record<string, CountUnit>> = { albums: "albums", tracks: "tracks", artists: "artists" };
+const favoriteUnits: Readonly<Record<string, CountUnit>> = { track: "tracks", tracks: "tracks", album: "albums", albums: "albums", artist: "artists", artists: "artists" };
+const favoriteKinds: Readonly<Record<string, string>> = { get track() { return t().fkTrack; }, get tracks() { return t().fkTrack; }, get album() { return t().fkAlbum; }, get albums() { return t().fkAlbum; }, get artist() { return t().fkArtist; }, get artists() { return t().fkArtist; } };
+const playbackActions: Readonly<Record<string, string>> = { get play() { return t().paPlay; }, get pause() { return t().paPause; }, get stop() { return t().paStop; }, get next() { return t().paNext; }, get previous() { return t().paPrevious; }, get seek() { return t().paSeek; } };
+const placements: Readonly<Record<string, string>> = { get replace() { return t().plReplace; }, get next() { return t().plNext; }, get end() { return t().plEnd; } };
+const queueActions: Readonly<Record<string, string>> = { get remove() { return t().qaRemove; }, get move() { return t().qaMove; }, get clear() { return t().qaClear; }, get play_entry() { return t().qaPlayEntry; } };
+const playModes: Readonly<Record<string, string>> = { get sequential() { return t().pmSequential; }, get repeat_all() { return t().pmRepeatAll; }, get repeat_one() { return t().pmRepeatOne; }, get shuffle() { return t().pmShuffle; } };
 
 /** 输入里某个枚举字段对应的中文。 */
 const pick = (key: string, names: Readonly<Record<string, string>>) => (input: unknown) => names[stringField(input, key) ?? ""];
@@ -112,46 +117,46 @@ const pick = (key: string, names: Readonly<Record<string, string>>) => (input: u
 /** 输入里 ID 列表的长度，写成“N 首”。 */
 function trackCountOf(input: unknown): string | undefined {
   const ids = isRecord(input) ? input["track_ids"] : undefined;
-  return Array.isArray(ids) && ids.length > 0 ? `${ids.length.toLocaleString("zh-CN")} 首` : undefined;
+  return Array.isArray(ids) && ids.length > 0 ? t().unitCount("tracks", ids.length) : undefined;
 }
 
 function volumeOf(input: unknown): string | undefined {
   if (!isRecord(input)) return undefined;
-  if (input["muted"] === true) return "静音";
+  if (input["muted"] === true) return t().muted;
   const volume = input["volume"];
-  if (typeof volume === "number" && volume >= 0 && volume <= 1) return `音量 ${Math.round(volume * 100)}%`;
-  return input["muted"] === false ? "取消静音" : undefined;
+  if (typeof volume === "number" && volume >= 0 && volume <= 1) return t().volume(Math.round(volume * 100));
+  return input["muted"] === false ? t().unmuted : undefined;
 }
 
 /** 收藏还是取消收藏：看输入的 favorited，没有时看结果的。 */
 function favoritedOf(input: unknown, output: unknown): string | undefined {
   const favorited = isRecord(input) && typeof input["favorited"] === "boolean" ? input["favorited"] : isRecord(output) ? output["favorited"] : undefined;
-  return favorited === true ? "已收藏" : favorited === false ? "已取消收藏" : undefined;
+  return favorited === true ? t().favorited : favorited === false ? t().unfavorited : undefined;
 }
 
-const done = (phrase: string) => () => phrase;
+const done = (key: DoneKey) => () => t()[key];
 
 /** 外部匹配认到的层级（match_release_external 的 level）。 */
-const matchLevels: Readonly<Record<string, string>> = { release: "发行", release_group: "发行组", recording: "录音" };
+const matchLevels: Readonly<Record<string, string>> = { get release() { return t().mlRelease; }, get release_group() { return t().mlReleaseGroup; }, get recording() { return t().mlRecording; } };
 
 /** 修正专辑字段的字段名（与发行信息的编辑对话框一致）。 */
 export const releaseFieldLabels: Readonly<Record<string, string>> = {
-  title: "标题",
-  album_artist: "专辑艺人",
-  year: "年份",
-  genre: "流派",
-  label: "厂牌",
-  catalog_number: "编号",
-  edition: "版本说明",
-  barcode: "条码",
+  get title() { return t().rfTitle; },
+  get album_artist() { return t().rfAlbumArtist; },
+  get year() { return t().rfYear; },
+  get genre() { return t().rfGenre; },
+  get label() { return t().rfLabel; },
+  get catalog_number() { return t().rfCatalog; },
+  get edition() { return t().rfEdition; },
+  get barcode() { return t().rfBarcode; },
 };
 
 /** correct_track 改了哪些字段：“曲目标题、曲目艺人”（M7 I）。 */
 function correctedTrackFieldsOf(input: unknown): string | undefined {
   const changes = isRecord(input) ? input["changes"] : undefined;
   if (!isRecord(changes)) return undefined;
-  const names = Object.keys(changes).map((key) => (key === "title" ? "曲目标题" : key === "artist" ? "曲目艺人" : key));
-  return names.length === 0 ? undefined : names.join("、");
+  const names = Object.keys(changes).map((key) => (key === "title" ? t().trackTitle : key === "artist" ? t().trackArtist : key));
+  return names.length === 0 ? undefined : names.join(t().listJoin);
 }
 
 /** correct_release 改了哪些字段：“标题、年份”。 */
@@ -159,21 +164,21 @@ function correctedFieldsOf(input: unknown): string | undefined {
   const changes = isRecord(input) ? input["changes"] : undefined;
   if (!isRecord(changes)) return undefined;
   const names = Object.keys(changes).map((key) => releaseFieldLabels[key] ?? key);
-  return names.length === 0 ? undefined : names.join("、");
+  return names.length === 0 ? undefined : names.join(t().listJoin);
 }
 
-const groupActions: Readonly<Record<string, string>> = { join: "归入其他专辑", detach: "移出为独立专辑" };
-const reviewActions: Readonly<Record<string, string>> = { review: "核对", unreview: "取消核对" };
-const reviewResults: Readonly<Record<string, string>> = { review: "已核对", unreview: "已取消核对" };
+const groupActions: Readonly<Record<string, string>> = { get join() { return t().gaJoin; }, get detach() { return t().gaDetach; } };
+const reviewActions: Readonly<Record<string, string>> = { get review() { return t().raReview; }, get unreview() { return t().raUnreview; } };
+const reviewResults: Readonly<Record<string, string>> = { get review() { return t().rrReview; }, get unreview() { return t().rrUnreview; } };
 
 /** set_default_release：release_id 为 null 是改回自动选择。 */
 function defaultReleaseOf(input: unknown): string | undefined {
-  return isRecord(input) && input["release_id"] === null ? "恢复为自动选择" : undefined;
+  return isRecord(input) && input["release_id"] === null ? t().resetAuto : undefined;
 }
 
 /** rename_artist：mode=auto 是改回最常见的写法，否则是新名字。 */
 function renameOf(input: unknown): string | undefined {
-  return stringField(input, "mode") === "auto" ? "恢复为最常见的写法" : stringField(input, "name");
+  return stringField(input, "mode") === "auto" ? t().resetCommonName : stringField(input, "name");
 }
 
 /** ignore_artist_candidate：ignored 为 false 是恢复提示。 */
@@ -202,24 +207,24 @@ function fetchedDomainOf(input: unknown, output: unknown): string | undefined {
 }
 
 function fetchedOf(_input: unknown, output: unknown): string | undefined {
-  return isRecord(output) && output["truncated"] === true ? "已读取，过长的部分已截断" : "已读取";
+  return isRecord(output) && output["truncated"] === true ? t().readTruncated : t().readDone;
 }
 
 /** 结果列表的条数：输出的 results，没有时 items。 */
-function resultCountOf(output: unknown, unit: string): string | undefined {
+function resultCountOf(output: unknown, unit: CountUnit): string | undefined {
   if (!isRecord(output)) return undefined;
   const list = Array.isArray(output["results"]) ? output["results"] : Array.isArray(output["items"]) ? output["items"] : null;
-  return list === null ? undefined : `${list.length.toLocaleString("zh-CN")} ${unit}`;
+  return list === null ? undefined : t().unitCount(unit, list.length);
 }
 
 export function isMusicRead(name: string): boolean {
   return name === "search_music_metadata" || name === "get_music_metadata";
 }
 
-const musicEntities: Readonly<Record<string, string>> = { artist: "艺人", release: "发行", "release-group": "专辑", release_group: "专辑", recording: "录音" };
+const musicEntities: Readonly<Record<string, string>> = { get artist() { return t().meArtist; }, get release() { return t().meRelease; }, get "release-group"() { return t().meReleaseGroup; }, get release_group() { return t().meReleaseGroup; }, get recording() { return t().meRecording; } };
 const musicFields: Readonly<Record<string, string>> = {
-  "artist-credits": "艺人署名", releases: "发行清单", "release-groups": "专辑清单", recordings: "曲目和录音",
-  labels: "厂牌", "cover-art": "封面", media: "各碟曲表", discids: "光盘编号", isrcs: "录音编号", aliases: "别名",
+  get "artist-credits"() { return t().mfCredits; }, get releases() { return t().mfReleases; }, get "release-groups"() { return t().mfReleaseGroups; }, get recordings() { return t().mfRecordings; },
+  get labels() { return t().mfLabels; }, get "cover-art"() { return t().mfCoverArt; }, get media() { return t().mfMedia; }, get discids() { return t().mfDiscIds; }, get isrcs() { return t().mfIsrcs; }, get aliases() { return t().mfAliases; },
 };
 
 /** search_music_metadata：“专辑：查询词”。 */
@@ -227,7 +232,7 @@ function musicQueryOf(input: unknown): string | undefined {
   const query = stringField(input, "query");
   const entity = musicEntities[stringField(input, "entity") ?? ""];
   if (query === undefined) return entity;
-  return entity === undefined ? query : `${entity}：${query}`;
+  return entity === undefined ? query : t().entityQuery(entity, query);
 }
 
 /** 查到条目后显示名称，等待结果时用编号区分不同的请求。 */
@@ -239,148 +244,148 @@ function musicEntryOf(input: unknown, output: unknown): string | undefined {
   const include = isRecord(input) ? input["include"] : undefined;
   const fields = Array.isArray(include) ? include.map((field: unknown) => typeof field === "string" ? musicFields[field] : undefined).filter(Boolean) : [];
   const offset = isRecord(input) ? input["offset"] : undefined;
-  const page = typeof offset === "number" && offset > 0 ? `从第 ${offset + 1} 项起` : undefined;
-  return [target, fields.join("、"), page].filter(Boolean).join(" · ") || undefined;
+  const page = typeof offset === "number" && offset > 0 ? t().fromItem(offset + 1) : undefined;
+  return [target, fields.join(t().listJoin), page].filter(Boolean).join(" · ") || undefined;
 }
 
-const searchResultsOf = (_input: unknown, output: unknown) => resultCountOf(output, "条结果");
+const searchResultsOf = (_input: unknown, output: unknown) => resultCountOf(output, "results");
 
 const toolLabels: Readonly<Record<string, ToolLabel>> = {
   // ---- 曲库（只读，C2）----
-  search_library: { label: "搜索曲库", icon: Search, unit: (input) => searchUnits[stringField(input, "type") ?? ""] },
-  list_albums: { label: "浏览专辑", icon: Disc3, unit: "张" },
-  get_album: { label: "读取专辑", icon: FileText, unit: "个发行" },
-  get_release: { label: "读取发行", icon: FileText, unit: "首" },
-  get_track: { label: "读取曲目", icon: FileText },
-  list_artists: { label: "浏览艺人", icon: MicVocal, unit: "位" },
-  get_artist: { label: "读取艺人", icon: MicVocal },
-  list_artist_albums: { label: "查看艺人的专辑", icon: Disc3, unit: "张" },
-  list_artist_tracks: { label: "查看艺人的曲目", icon: ListMusic, unit: "首" },
-  get_release_evidence: { label: "读取发行的来源证据", icon: FileSearch },
-  list_release_issues: { label: "查看待关注的问题", icon: ClipboardCheck, unit: "个发行" },
-  get_release_issues: { label: "查看发行的问题", icon: ClipboardCheck },
-  list_scans: { label: "查看扫描记录", icon: ScanLine, unit: "次" },
-  get_scan_report: { label: "读取扫描报告", icon: ScanLine },
-  get_scan_status: { label: "查看扫描状态", icon: Activity },
-  list_operations: { label: "查看修改记录", icon: History, unit: "条" },
+  search_library: { get label() { return t().tlSearchLibrary; }, icon: Search, unit: (input) => searchUnits[stringField(input, "type") ?? ""] },
+  list_albums: { get label() { return t().tlListAlbums; }, icon: Disc3, unit: "albums" },
+  get_album: { get label() { return t().tlGetAlbum; }, icon: FileText, unit: "releases" },
+  get_release: { get label() { return t().tlGetRelease; }, icon: FileText, unit: "tracks" },
+  get_track: { get label() { return t().tlGetTrack; }, icon: FileText },
+  list_artists: { get label() { return t().tlListArtists; }, icon: MicVocal, unit: "artists" },
+  get_artist: { get label() { return t().tlGetArtist; }, icon: MicVocal },
+  list_artist_albums: { get label() { return t().tlListArtistAlbums; }, icon: Disc3, unit: "albums" },
+  list_artist_tracks: { get label() { return t().tlListArtistTracks; }, icon: ListMusic, unit: "tracks" },
+  get_release_evidence: { get label() { return t().tlGetReleaseEvidence; }, icon: FileSearch },
+  list_release_issues: { get label() { return t().tlListReleaseIssues; }, icon: ClipboardCheck, unit: "releases" },
+  get_release_issues: { get label() { return t().tlGetReleaseIssues; }, icon: ClipboardCheck },
+  list_scans: { get label() { return t().tlListScans; }, icon: ScanLine, unit: "scans" },
+  get_scan_report: { get label() { return t().tlGetScanReport; }, icon: ScanLine },
+  get_scan_status: { get label() { return t().tlGetScanStatus; }, icon: Activity },
+  list_operations: { get label() { return t().tlListOperations; }, icon: History, unit: "entries" },
 
   // ---- 播放与队列（C5）：分区事件会推到浏览器，不用另外刷新 ----
-  get_playback: { label: "查看播放状态", icon: Radio },
-  get_queue: { label: "查看播放队列", icon: ListOrdered, unit: "首" },
-  control_playback: { label: "控制播放", icon: Play, argument: pick("action", playbackActions), writes: true },
-  play_tracks: { label: "播放曲目", icon: ListPlus, argument: pick("placement", placements), result: trackCountOf, writes: true },
-  edit_queue: { label: "编辑播放队列", icon: ListOrdered, argument: pick("action", queueActions), writes: true },
-  set_play_mode: { label: "设置播放模式", icon: Repeat, argument: pick("mode", playModes), writes: true },
-  transfer_playback: { label: "转移播放", icon: Cast, writes: true },
-  set_device_volume: { label: "调整音量", icon: Volume2, argument: volumeOf, writes: true },
+  get_playback: { get label() { return t().tlGetPlayback; }, icon: Radio },
+  get_queue: { get label() { return t().tlGetQueue; }, icon: ListOrdered, unit: "tracks" },
+  control_playback: { get label() { return t().tlControlPlayback; }, icon: Play, argument: pick("action", playbackActions), writes: true },
+  play_tracks: { get label() { return t().tlPlayTracks; }, icon: ListPlus, argument: pick("placement", placements), result: trackCountOf, writes: true },
+  edit_queue: { get label() { return t().tlEditQueue; }, icon: ListOrdered, argument: pick("action", queueActions), writes: true },
+  set_play_mode: { get label() { return t().tlSetPlayMode; }, icon: Repeat, argument: pick("mode", playModes), writes: true },
+  transfer_playback: { get label() { return t().tlTransferPlayback; }, icon: Cast, writes: true },
+  set_device_volume: { get label() { return t().tlSetDeviceVolume; }, icon: Volume2, argument: volumeOf, writes: true },
 
   // ---- 播放历史（C5）----
-  list_play_history: { label: "查看播放历史", icon: History, unit: "首" },
-  list_recent_releases: { label: "查看最近播放的专辑", icon: Disc3, unit: "张" },
-  delete_play_history_item: { label: "删除播放历史记录", icon: Trash2, result: done("已删除"), changes: "history" },
+  list_play_history: { get label() { return t().tlListPlayHistory; }, icon: History, unit: "tracks" },
+  list_recent_releases: { get label() { return t().tlListRecentReleases; }, icon: Disc3, unit: "albums" },
+  delete_play_history_item: { get label() { return t().tlDeletePlayHistoryItem; }, icon: Trash2, result: done("doneDeleted"), changes: "history" },
 
   // ---- 收藏与歌单（C5）----
   list_favorites: {
-    label: "查看收藏",
+    get label() { return t().tlListFavorites; },
     icon: Heart,
     unit: (input) => favoriteUnits[stringField(input, "kind") ?? ""],
     argument: pick("kind", favoriteKinds),
   },
-  list_playlists: { label: "查看歌单", icon: ListMusic, unit: "个" },
-  get_playlist: { label: "读取歌单", icon: ListMusic, unit: "首" },
-  set_favorite: { label: "收藏", icon: Heart, argument: pick("kind", favoriteKinds), result: favoritedOf, changes: "favorites" },
-  create_playlist: { label: "新建歌单", icon: ListPlus, argument: (input) => stringField(input, "name"), result: done("已新建"), changes: "playlists" },
-  rename_playlist: { label: "重命名歌单", icon: Pencil, argument: (input) => stringField(input, "name"), result: done("已改名"), changes: "playlists" },
-  delete_playlist: { label: "删除歌单", icon: Trash2, result: done("已删除"), changes: "playlists" },
-  add_playlist_tracks: { label: "加到歌单", icon: ListPlus, result: trackCountOf, changes: "playlists" },
-  remove_playlist_track: { label: "从歌单移除曲目", icon: ListMinus, result: done("已移除"), changes: "playlists" },
-  move_playlist_track: { label: "调整歌单曲序", icon: ArrowUpDown, result: done("已移动"), changes: "playlists" },
+  list_playlists: { get label() { return t().tlListPlaylists; }, icon: ListMusic, unit: "playlists" },
+  get_playlist: { get label() { return t().tlGetPlaylist; }, icon: ListMusic, unit: "tracks" },
+  set_favorite: { get label() { return t().tlSetFavorite; }, icon: Heart, argument: pick("kind", favoriteKinds), result: favoritedOf, changes: "favorites" },
+  create_playlist: { get label() { return t().tlCreatePlaylist; }, icon: ListPlus, argument: (input) => stringField(input, "name"), result: done("doneCreated"), changes: "playlists" },
+  rename_playlist: { get label() { return t().tlRenamePlaylist; }, icon: Pencil, argument: (input) => stringField(input, "name"), result: done("doneRenamed"), changes: "playlists" },
+  delete_playlist: { get label() { return t().tlDeletePlaylist; }, icon: Trash2, result: done("doneDeleted"), changes: "playlists" },
+  add_playlist_tracks: { get label() { return t().tlAddPlaylistTracks; }, icon: ListPlus, result: trackCountOf, changes: "playlists" },
+  remove_playlist_track: { get label() { return t().tlRemovePlaylistTrack; }, icon: ListMinus, result: done("doneRemoved"), changes: "playlists" },
+  move_playlist_track: { get label() { return t().tlMovePlaylistTrack; }, icon: ArrowUpDown, result: done("doneMoved"), changes: "playlists" },
 
   // ---- 曲库与艺人的治理（C6，管理员）：assistant 模式下先合成方案给用户确认 ----
-  correct_release: { label: "修正专辑信息", icon: PenLine, argument: correctedFieldsOf, result: done("已修改"), changes: "catalog" },
-  correct_track: { label: "修正曲目信息", icon: PenLine, argument: correctedTrackFieldsOf, result: done("已修改"), changes: "catalog" },
-  change_release_group: { label: "调整归组", icon: Layers, argument: pick("action", groupActions), result: done("已调整"), changes: "catalog" },
-  set_default_release: { label: "设定默认发行", icon: Pin, argument: defaultReleaseOf, result: done("已设定"), changes: "catalog" },
+  correct_release: { get label() { return t().tlCorrectRelease; }, icon: PenLine, argument: correctedFieldsOf, result: done("doneChanged"), changes: "catalog" },
+  correct_track: { get label() { return t().tlCorrectTrack; }, icon: PenLine, argument: correctedTrackFieldsOf, result: done("doneChanged"), changes: "catalog" },
+  change_release_group: { get label() { return t().tlChangeReleaseGroup; }, icon: Layers, argument: pick("action", groupActions), result: done("doneAdjusted"), changes: "catalog" },
+  set_default_release: { get label() { return t().tlSetDefaultRelease; }, icon: Pin, argument: defaultReleaseOf, result: done("doneSet"), changes: "catalog" },
   review_release_issue: {
-    label: "核对问题",
+    get label() { return t().tlReviewReleaseIssue; },
     icon: ClipboardCheck,
     argument: pick("action", reviewActions),
-    result: (input) => reviewResults[stringField(input, "action") ?? ""] ?? "已完成",
+    result: (input) => reviewResults[stringField(input, "action") ?? ""] ?? t().doneCompleted,
     changes: "catalog",
   },
-  preview_release_claim: { label: "预览认领", icon: FileSearch },
-  claim_release: { label: "认领修改", icon: FileInput, result: done("已认领"), changes: "catalog" },
-  preview_release_merge: { label: "预览合并发行", icon: FileSearch },
-  merge_releases: { label: "合并发行", icon: Merge, result: done("已合并"), changes: "catalog" },
-  merge_artists: { label: "合并艺人", icon: Merge, result: done("已合并"), changes: "artists" },
-  preview_artist_split: { label: "预览拆开艺人", icon: FileSearch },
-  split_artist: { label: "拆开艺人", icon: Split, result: done("已拆开"), changes: "artists" },
-  rename_artist: { label: "修改艺人主名", icon: Pencil, argument: renameOf, result: done("已改名"), changes: "artists" },
+  preview_release_claim: { get label() { return t().tlPreviewReleaseClaim; }, icon: FileSearch },
+  claim_release: { get label() { return t().tlClaimRelease; }, icon: FileInput, result: done("doneClaimed"), changes: "catalog" },
+  preview_release_merge: { get label() { return t().tlPreviewReleaseMerge; }, icon: FileSearch },
+  merge_releases: { get label() { return t().tlMergeReleases; }, icon: Merge, result: done("doneMerged"), changes: "catalog" },
+  merge_artists: { get label() { return t().tlMergeArtists; }, icon: Merge, result: done("doneMerged"), changes: "artists" },
+  preview_artist_split: { get label() { return t().tlPreviewArtistSplit; }, icon: FileSearch },
+  split_artist: { get label() { return t().tlSplitArtist; }, icon: Split, result: done("doneSplit"), changes: "artists" },
+  rename_artist: { get label() { return t().tlRenameArtist; }, icon: Pencil, argument: renameOf, result: done("doneRenamed"), changes: "artists" },
   ignore_artist_candidate: {
-    label: "忽略重复艺人提示",
+    get label() { return t().tlIgnoreArtistCandidate; },
     icon: EyeOff,
-    argument: (input) => ignoredOf(input, ["忽略", "恢复提示"]),
-    result: (input) => ignoredOf(input, ["已忽略", "已恢复"]),
+    argument: (input) => ignoredOf(input, [t().ignIgnore, t().ignRestore]),
+    result: (input) => ignoredOf(input, [t().ignIgnored, t().ignRestored]),
     changes: "artists",
   },
-  revert_operation: { label: "撤销修改", icon: Undo2, result: done("已撤销"), changes: "catalog" },
+  revert_operation: { get label() { return t().tlRevertOperation; }, icon: Undo2, result: done("doneUndone"), changes: "catalog" },
 
   // ---- 单张专辑整理（管理员）：读音乐目录里的文件，经程序核对后建立对应、重新归组 ----
-  list_library_directory: { label: "查看文件夹", icon: FolderOpen, argument: (input) => stringField(input, "path") || undefined, unit: "项" },
-  read_library_file: { label: "读取文件", icon: FileText, argument: (input) => stringField(input, "path") },
-  load_skill: { label: "读取技能", icon: BookOpen, argument: (input) => stringField(input, "name") },
+  list_library_directory: { get label() { return t().tlListLibraryDirectory; }, icon: FolderOpen, argument: (input) => stringField(input, "path") || undefined, unit: "items" },
+  read_library_file: { get label() { return t().tlReadLibraryFile; }, icon: FileText, argument: (input) => stringField(input, "path") },
+  load_skill: { get label() { return t().tlLoadSkill; }, icon: BookOpen, argument: (input) => stringField(input, "name") },
   match_release_external: {
-    label: "匹配到 MusicBrainz",
+    get label() { return t().tlMatchReleaseExternal; },
     icon: Link2,
-    result: (_input, output) => `已匹配到${matchLevels[stringField(output, "level") ?? ""] ?? ""}`,
+    result: (_input, output) => t().matchedTo(matchLevels[stringField(output, "level") ?? ""] ?? ""),
     changes: "catalog",
   },
-  regroup_local_files: { label: "重新归组文件", icon: FolderTree, result: done("已提交，扫描后生效"), changes: "catalog" },
+  regroup_local_files: { get label() { return t().tlRegroupLocalFiles; }, icon: FolderTree, result: done("doneSubmitted"), changes: "catalog" },
 
   // ---- 联网（C8，只读）：外部内容带来源标记进入模型 ----
-  web_search: { label: "联网搜索", icon: Globe, result: searchResultsOf },
-  [NATIVE_SEARCH]: { label: "联网搜索（模型自带）", icon: Globe, result: searchResultsOf },
-  fetch_page: { label: "读取网页", icon: Newspaper, argument: fetchedDomainOf, result: fetchedOf },
-  search_music_metadata: { label: "查询 MusicBrainz", icon: Library, argument: musicQueryOf, result: (_input, output) => resultCountOf(output, "条") },
-  get_music_metadata: { label: "读取 MusicBrainz 条目", icon: BookOpen, argument: musicEntryOf },
-  get_system_status: { label: "查看系统状态", icon: Activity },
-  get_disk_usage: { label: "查看磁盘占用", icon: Activity },
-  list_recent_logs: { label: "查看最近日志", icon: FileText, unit: "条" },
-  get_backup_overview: { label: "查看备份", icon: FileSearch },
-  start_backup: { label: "发起备份", icon: Wrench, result: done("已发起"), writes: true },
-  set_backup_retention: { label: "修改备份保留策略", icon: Wrench, result: done("已保存"), writes: true },
-  list_library_roots: { label: "查看音乐目录", icon: Library },
-  get_scan_schedule: { label: "查看扫描计划", icon: ScanLine },
-  add_library_root: { label: "添加音乐目录", icon: Library, result: done("已添加"), writes: true },
-  set_library_root_enabled: { label: "停用或恢复音乐目录", icon: Library, result: done("已修改"), writes: true },
-  add_root_exclusion: { label: "添加排除规则", icon: EyeOff, result: done("已添加"), writes: true },
-  remove_root_exclusion: { label: "移除排除规则", icon: EyeOff, result: done("已移除"), writes: true },
-  start_scan: { label: "启动扫描", icon: ScanLine, result: done("已启动"), writes: true },
-  cancel_scan: { label: "取消扫描", icon: ScanLine, result: done("已取消"), writes: true },
-  set_scan_schedule: { label: "修改扫描计划", icon: ScanLine, result: done("已保存"), writes: true },
-  list_members: { label: "查看成员", icon: FileSearch, unit: "位" },
-  set_member_disabled: { label: "停用或启用成员", icon: Wrench, result: done("已修改"), writes: true },
-  revoke_member_sessions: { label: "吊销成员的登录", icon: Wrench, result: done("已吊销"), writes: true },
-  get_track_audio: { label: "查看音频信息", icon: Activity },
-  get_analysis_progress: { label: "查看音频分析进度", icon: Activity },
-  get_zone_settings: { label: "查看播放与音效设置", icon: Volume2 },
-  set_zone_settings: { label: "修改播放与音效设置", icon: Volume2, result: done("已修改"), writes: true },
-  list_peq_presets: { label: "查看 PEQ 预设", icon: Volume2, unit: "个" },
-  apply_peq_preset: { label: "应用 PEQ 预设", icon: Volume2, result: done("已应用"), writes: true },
+  web_search: { get label() { return t().tlWebSearch; }, icon: Globe, result: searchResultsOf },
+  [NATIVE_SEARCH]: { get label() { return t().tlNativeSearch; }, icon: Globe, result: searchResultsOf },
+  fetch_page: { get label() { return t().tlFetchPage; }, icon: Newspaper, argument: fetchedDomainOf, result: fetchedOf },
+  search_music_metadata: { get label() { return t().tlSearchMusicMetadata; }, icon: Library, argument: musicQueryOf, result: (_input, output) => resultCountOf(output, "hits") },
+  get_music_metadata: { get label() { return t().tlGetMusicMetadata; }, icon: BookOpen, argument: musicEntryOf },
+  get_system_status: { get label() { return t().tlGetSystemStatus; }, icon: Activity },
+  get_disk_usage: { get label() { return t().tlGetDiskUsage; }, icon: Activity },
+  list_recent_logs: { get label() { return t().tlListRecentLogs; }, icon: FileText, unit: "entries" },
+  get_backup_overview: { get label() { return t().tlGetBackupOverview; }, icon: FileSearch },
+  start_backup: { get label() { return t().tlStartBackup; }, icon: Wrench, result: done("doneStarted"), writes: true },
+  set_backup_retention: { get label() { return t().tlSetBackupRetention; }, icon: Wrench, result: done("doneSaved"), writes: true },
+  list_library_roots: { get label() { return t().tlListLibraryRoots; }, icon: Library },
+  get_scan_schedule: { get label() { return t().tlGetScanSchedule; }, icon: ScanLine },
+  add_library_root: { get label() { return t().tlAddLibraryRoot; }, icon: Library, result: done("doneAdded"), writes: true },
+  set_library_root_enabled: { get label() { return t().tlSetLibraryRootEnabled; }, icon: Library, result: done("doneChanged"), writes: true },
+  add_root_exclusion: { get label() { return t().tlAddRootExclusion; }, icon: EyeOff, result: done("doneAdded"), writes: true },
+  remove_root_exclusion: { get label() { return t().tlRemoveRootExclusion; }, icon: EyeOff, result: done("doneRemoved"), writes: true },
+  start_scan: { get label() { return t().tlStartScan; }, icon: ScanLine, result: done("doneLaunched"), writes: true },
+  cancel_scan: { get label() { return t().tlCancelScan; }, icon: ScanLine, result: done("doneCanceled"), writes: true },
+  set_scan_schedule: { get label() { return t().tlSetScanSchedule; }, icon: ScanLine, result: done("doneSaved"), writes: true },
+  list_members: { get label() { return t().tlListMembers; }, icon: FileSearch, unit: "members" },
+  set_member_disabled: { get label() { return t().tlSetMemberDisabled; }, icon: Wrench, result: done("doneChanged"), writes: true },
+  revoke_member_sessions: { get label() { return t().tlRevokeMemberSessions; }, icon: Wrench, result: done("doneRevoked"), writes: true },
+  get_track_audio: { get label() { return t().tlGetTrackAudio; }, icon: Activity },
+  get_analysis_progress: { get label() { return t().tlGetAnalysisProgress; }, icon: Activity },
+  get_zone_settings: { get label() { return t().tlGetZoneSettings; }, icon: Volume2 },
+  set_zone_settings: { get label() { return t().tlSetZoneSettings; }, icon: Volume2, result: done("doneChanged"), writes: true },
+  list_peq_presets: { get label() { return t().tlListPeqPresets; }, icon: Volume2, unit: "presets" },
+  apply_peq_preset: { get label() { return t().tlApplyPeqPreset; }, icon: Volume2, result: done("doneApplied"), writes: true },
 
   // ---- 向用户提问：选项卡片单独渲染，过程里只记一行 ----
-  ask_user: { label: "问你", icon: MessageCircleQuestion, argument: (input) => stringField(input, "question") },
+  ask_user: { get label() { return t().tlAskUser; }, icon: MessageCircleQuestion, argument: (input) => stringField(input, "question") },
 
   // ---- 记忆（C10，只作用于本人）：主要参数是记下的内容 ----
   remember: {
-    label: "记住",
+    get label() { return t().tlRemember; },
     icon: BookmarkPlus,
     argument: (input) => stringField(input, "content"),
-    result: (input) => (stringField(input, "id") === undefined ? "已记下" : "已改写"),
+    result: (input) => (stringField(input, "id") === undefined ? t().doneNoted : t().doneRewritten),
     changes: "memories",
   },
-  forget: { label: "忘掉一条记忆", icon: BookmarkMinus, result: done("已删除"), changes: "memories" },
-  list_memories: { label: "查看记忆", icon: Bookmark, unit: "条" },
+  forget: { get label() { return t().tlForget; }, icon: BookmarkMinus, result: done("doneDeleted"), changes: "memories" },
+  list_memories: { get label() { return t().tlListMemories; }, icon: Bookmark, unit: "memories" },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -462,12 +467,12 @@ export function planItemViewOf(item: PlanItemDTO): { label: string; icon: Lucide
   const id = after("matched_mbid");
   const own = new Set(["musicbrainz", "matched_mbid", "level"]);
   return {
-    label: level === undefined ? label : `${label} ${level}`,
+    label: level === undefined ? label : t().labelWithLevel(label, level),
     icon,
     changes: item.changes.filter((change) => !own.has(change.field)),
     params: [
-      ...(isRecord(name) && typeof name["title"] === "string" ? [{ label: `${level ?? ""}名称`, value: name["title"] }] : []),
-      ...(typeof id === "string" && id !== "" ? [{ label: "MusicBrainz 编号", value: id }] : []),
+      ...(isRecord(name) && typeof name["title"] === "string" ? [{ label: t().levelName(level), value: name["title"] }] : []),
+      ...(typeof id === "string" && id !== "" ? [{ label: t().mbId, value: id }] : []),
       ...params,
     ],
   };
@@ -524,12 +529,12 @@ export function toolSourcesOf(name: string, output: unknown, input?: unknown): {
         const media = Array.isArray(entry["media"]) ? entry["media"] : [];
         for (const disc of media) {
           const count = isRecord(disc) ? disc["track_count"] : undefined;
-          const detail = [stringField(disc, "format"), typeof count === "number" && `${count} 首`].filter(Boolean).join(" ");
+          const detail = [stringField(disc, "format"), typeof count === "number" && t().unitCount("tracks", count)].filter(Boolean).join(" ");
           if (detail) parts.push(detail);
         }
-        if (media.length === 0 && typeof entry["track_count"] === "number") parts.push(`${entry["track_count"]} 首`);
+        if (media.length === 0 && typeof entry["track_count"] === "number") parts.push(t().unitCount("tracks", entry["track_count"]));
         const barcode = stringField(entry, "barcode");
-        if (barcode) parts.push(`条码 ${barcode}`);
+        if (barcode) parts.push(t().barcodeOf(barcode));
       }
       const title = parts.filter(Boolean).join(" · ");
       links.push({ title, url: `https://musicbrainz.org/${entity}/${id}` });
@@ -554,7 +559,7 @@ export function toolCountOf(name: string, input: unknown, output: unknown): stri
   const total = isRecord(pagination) ? pagination["total"] : undefined;
   const items = output["items"];
   const count = typeof total === "number" ? total : Array.isArray(items) ? items.length : null;
-  return count === null ? null : `${count.toLocaleString("zh-CN")} ${unit}`;
+  return count === null ? null : t().unitCount(unit, count);
 }
 
 /** 成功的工具调用右侧的说明：改动类工具的结果（“已收藏”“3 首”），其余是数量；都没有时是 null。 */
@@ -562,8 +567,8 @@ export function toolResultOf(name: string, input: unknown, output: unknown): str
   const result = toolLabels[name]?.result?.(input, output) ?? toolCountOf(name, input, output);
   if (!isMusicRead(name) || !isRecord(output)) return result;
   const fetched = stringField(output, "fetched_at");
-  const saved = output["from_cache"] === true && fetched !== undefined ? `使用 ${formatDate(fetched)} 保存的信息` : null;
-  const retry = output["retried"] === true ? "补查完成" : null;
+  const saved = output["from_cache"] === true && fetched !== undefined ? t().savedOn(formatDate(fetched)) : null;
+  const retry = output["retried"] === true ? t().retryDone : null;
   return [retry, result, saved].filter(Boolean).join(" · ") || null;
 }
 
@@ -589,58 +594,58 @@ export function toolDataScopeOf(name: string): ToolDataScope | null {
   return toolLabels[name]?.changes ?? null;
 }
 
-const unfinishedMusicRead = "本次查询未完成，需要时可以重新查询";
+const unfinishedMusicRead = () => t().unfinishedMusicRead;
 const failurePhrases: Readonly<Record<string, string>> = {
-  not_found: "未找到",
-  permission_denied: "无权限",
-  cancelled: "已停止",
-  interrupted: "未完成",
+  get not_found() { return t().failNotFound; },
+  get permission_denied() { return t().failPermissionDenied; },
+  get cancelled() { return t().failCancelled; },
+  get interrupted() { return t().failInterrupted; },
   // 确认时填写的密钥、密码只在内存里，确认后服务重启就丢了（接口工具）。
-  user_values_expired: "填写的值已失效，请重新发起请求",
+  get user_values_expired() { return t().failUserValuesExpired; },
   // 该步触发了 token 上限，调用没有执行（合同第 7 节）。
-  token_limit: "未执行",
-  zone_offline: "分区不在线",
-  renderer_unavailable: "没有可用的输出",
+  get token_limit() { return t().failTokenLimit; },
+  get zone_offline() { return t().failZoneOffline; },
+  get renderer_unavailable() { return t().failRendererUnavailable; },
   // 目标在读取之后被改过（版本号对不上），需要重新读取。
-  revision_conflict: "内容已被修改",
+  get revision_conflict() { return t().failRevisionConflict; },
   // C6：方案里用户没有勾选的项；用户发了新消息、方案作废时没有执行的项。
-  declined_by_user: "未选择此项",
-  not_executed: "未执行",
+  get declined_by_user() { return t().failDeclinedByUser; },
+  get not_executed() { return t().failNotExecuted; },
   // C7：被审查拒绝的项；审查不可用时没有执行的项。
-  rejected_by_review:"审查未通过",
-  review_unavailable: "审查不可用",
+  get rejected_by_review() { return t().failRejectedByReview; },
+  get review_unavailable() { return t().failReviewUnavailable; },
   // M7 D：自动整理里审查转人工的项（记为例外，等管理员处理）；一步里提出的修改超过 20 项。
-  escalated_to_human: "转给管理员处理",
-  too_many_proposals: "此步骤提出的修改过多",
-  queue_full: "队列已满",
-  volume_fixed: "此设备无法调节音量",
-  playlist_limit_reached: "歌单数量已到上限",
-  playlist_track_limit_reached: "歌单曲目已到上限",
-  no_playable_tracks: "没有可播放的曲目",
+  get escalated_to_human() { return t().failEscalatedToHuman; },
+  get too_many_proposals() { return t().failTooManyProposals; },
+  get queue_full() { return t().failQueueFull; },
+  get volume_fixed() { return t().failVolumeFixed; },
+  get playlist_limit_reached() { return t().failPlaylistLimitReached; },
+  get playlist_track_limit_reached() { return t().failPlaylistTrackLimitReached; },
+  get no_playable_tracks() { return t().failNoPlayableTracks; },
   // C8：联网搜索、读取网页与音乐资料库。
-  search_not_configured: "未配置搜索",
-  searxng_json_disabled: "SearXNG 未启用 JSON 输出",
-  search_key_invalid: "搜索密钥不对",
-  search_quota_exceeded: "搜索额度已用完",
-  search_unreachable: "连不上搜索服务",
-  egress_denied: "地址不允许连接",
-  fetch_blocked_address: "无法访问此地址",
-  fetch_blocked_port: "只能访问 80 和 443 端口",
-  fetch_unsupported_type: "不是文字网页",
-  fetch_too_many_redirects: "重定向次数过多",
-  fetch_timeout: "超时",
-  fetch_not_found: "网页不存在",
-  fetch_forbidden: "网站拒绝访问",
-  fetch_failed: "无法读取",
-  rate_limited: "请求过于频繁",
-  source_unavailable: "信息来源暂时不可用",
-  source_incomplete: "来源返回的曲表或发行清单不完整",
-  musicbrainz_retry_pending: unfinishedMusicRead,
-  musicbrainz_retry_failed: unfinishedMusicRead,
+  get search_not_configured() { return t().failSearchNotConfigured; },
+  get searxng_json_disabled() { return t().failSearxngJsonDisabled; },
+  get search_key_invalid() { return t().failSearchKeyInvalid; },
+  get search_quota_exceeded() { return t().failSearchQuotaExceeded; },
+  get search_unreachable() { return t().failSearchUnreachable; },
+  get egress_denied() { return t().failEgressDenied; },
+  get fetch_blocked_address() { return t().failFetchBlockedAddress; },
+  get fetch_blocked_port() { return t().failFetchBlockedPort; },
+  get fetch_unsupported_type() { return t().failFetchUnsupportedType; },
+  get fetch_too_many_redirects() { return t().failFetchTooManyRedirects; },
+  get fetch_timeout() { return t().failFetchTimeout; },
+  get fetch_not_found() { return t().failFetchNotFound; },
+  get fetch_forbidden() { return t().failFetchForbidden; },
+  get fetch_failed() { return t().failFetchFailed; },
+  get rate_limited() { return t().failRateLimited; },
+  get source_unavailable() { return t().failSourceUnavailable; },
+  get source_incomplete() { return t().failSourceIncomplete; },
+  get musicbrainz_retry_pending() { return unfinishedMusicRead(); },
+  get musicbrainz_retry_failed() { return unfinishedMusicRead(); },
 };
 
 /** 失败的工具调用右侧的短语。 */
 export function toolFailureOf(errorCode: string | null, name?: string): string {
-  if (errorCode === "source_unavailable" && name !== undefined && isMusicRead(name)) return unfinishedMusicRead;
-  return (errorCode === null ? undefined : failurePhrases[errorCode]) ?? "失败";
+  if (errorCode === "source_unavailable" && name !== undefined && isMusicRead(name)) return unfinishedMusicRead();
+  return (errorCode === null ? undefined : failurePhrases[errorCode]) ?? t().failed;
 }

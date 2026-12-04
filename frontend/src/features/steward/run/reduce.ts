@@ -1,4 +1,6 @@
 import type { CitationDTO, ConversationDetailDTO, MessageDTO, RunEndDTO, RunEvent, SearchRecordDTO } from "../api/decoders";
+import { messagesFor } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 // 事件 → 回合视图的纯函数。流式显示与刷新后从已落库消息还原用同一种结构，两者显示一致。
 
@@ -407,12 +409,13 @@ export function sumUsage(steps: readonly StepUsage[]): UsageTotal | null {
 
 /** “用时”的文字：不到 1 秒、N 秒、N 分 M 秒。 */
 export function formatElapsed(durationMs: number): string {
-  if (durationMs < 1000) return "不到 1 秒";
+  const m = messagesFor(stewardMessages);
+  if (durationMs < 1000) return m.underOneSecond;
   const seconds = Math.round(durationMs / 1000);
-  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 60) return m.seconds(seconds);
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
-  return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`;
+  return rest === 0 ? m.minutes(minutes) : m.minutesSeconds(minutes, rest);
 }
 
 /**

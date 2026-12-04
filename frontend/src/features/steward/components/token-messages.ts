@@ -1,11 +1,13 @@
 import type { TokenScope } from "../api/decoders";
+import { messagesFor } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
-export const scopeLabels: Record<TokenScope, string> = { read: "只读", read_write: "读写" };
+export const scopeLabels: Record<TokenScope, string> = { get read() { return messagesFor(stewardMessages).scopeReadOnly; }, get read_write() { return messagesFor(stewardMessages).scopeReadWrite; } };
 
 // 令牌写操作按错误码覆盖的文案：界面按错误码选文案，不比较后端 message 的字符串。
 export const tokenFailureMessages = {
-  steward_disabled: "管理员已停用成员的管家功能，目前无法新建令牌。",
-  token_limit_reached: "令牌数量已达上限，请先吊销不再使用的令牌。",
-  invalid_input: "名称需为 1 到 64 个字符。",
-  not_found: "令牌已不存在，列表已刷新。",
-} as const;
+  get steward_disabled() { return messagesFor(stewardMessages).tmDisabled; },
+  get token_limit_reached() { return messagesFor(stewardMessages).tmLimit; },
+  get invalid_input() { return messagesFor(stewardMessages).tmInvalid; },
+  get not_found() { return messagesFor(stewardMessages).tmNotFound; },
+};

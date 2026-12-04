@@ -1,19 +1,22 @@
-import { AudioLines, Disc3, FileText, ListMusic, MicVocal, Music, Speaker, X, type LucideIcon } from "lucide-react";
+import { AudioLines, Disc3, FileText, ListMusic, type LucideIcon, MicVocal, Music, Speaker, X } from "lucide-react";
 import type { PageKind, StewardPageContext, StewardPlaybackContext } from "./context";
 import styles from "./context-chips.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { stewardMessages } from "../messages";
 
 type Chip = { key: "page" | "playback"; prefix: string; text: string; icon: LucideIcon };
 
 const pageIcons: Readonly<Record<PageKind, LucideIcon>> = { album: Disc3, artist: MicVocal, playlist: ListMusic, track: Music, other: FileText };
 
 function chipsOf(page: StewardPageContext | null, playback: StewardPlaybackContext | null): Chip[] {
+  const m = messagesFor(stewardMessages);
   const chips: Chip[] = [];
-  if (page !== null) chips.push({ key: "page", prefix: "正在看", text: page.title ?? page.path, icon: pageIcons[page.kind] });
+  if (page !== null) chips.push({ key: "page", prefix: m.viewing, text: page.title ?? page.path, icon: pageIcons[page.kind] });
   if (playback !== null) {
     chips.push(
       playback.title !== undefined
-        ? { key: "playback", prefix: "正在播放", text: playback.title, icon: AudioLines }
-        : { key: "playback", prefix: "播放设备", text: playback.zone_name ?? "当前设备", icon: Speaker },
+        ? { key: "playback", prefix: m.playing, text: playback.title, icon: AudioLines }
+        : { key: "playback", prefix: m.playbackDevice, text: playback.zone_name ?? m.currentDevice, icon: Speaker },
     );
   }
   return chips;
@@ -33,18 +36,19 @@ export function ContextChips({
   playback: StewardPlaybackContext | null;
   onDismiss: (key: "page" | "playback") => void;
 }) {
+  const m = useMessages(stewardMessages);
   const chips = chipsOf(page, playback);
   if (chips.length === 0) return null;
   return (
-    <ul className={styles.ctx} aria-label="此消息附带的信息">
+    <ul className={styles.ctx} aria-label={m.attachedInfo}>
       {chips.map((chip) => (
-        <li key={chip.key} className={styles.chip} title={`${chip.prefix}：${chip.text}`}>
+        <li key={chip.key} className={styles.chip} title={m.chipTitle(chip.prefix, chip.text)}>
           <chip.icon size={12} aria-hidden="true" />
           <span className={styles.text}>
-            <span className={styles.prefix}>{`${chip.prefix}：`}</span>
+            <span className={styles.prefix}>{m.chipPrefix(chip.prefix)}</span>
             {chip.text}
           </span>
-          <button type="button" className={styles.remove} aria-label={`移除“${chip.prefix}”`} onClick={() => onDismiss(chip.key)}>
+          <button type="button" className={styles.remove} aria-label={m.removeChip(chip.prefix)} onClick={() => onDismiss(chip.key)}>
             <X size={12} aria-hidden="true" />
           </button>
         </li>
