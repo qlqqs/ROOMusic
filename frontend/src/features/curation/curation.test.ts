@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
 import { conflictReasonText, correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
-import { dismissHint, hintDismissed, shouldShowFirstScanHint } from "./first-scan-hint";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
 
@@ -52,29 +51,6 @@ describe("全库重做的接口解码", () => {
     expect(() => decodeRedoPreview({ ...preview, query: { ...query, all: -1 } })).toThrow(/\.query\.all/);
     expect(() => decodeRedoRun({ run: { ...run, state: "waiting" } })).toThrow(/\.run\.state/);
     expect(() => decodeRedoRun({ run: { ...run, stage: "skipped" } })).toThrow(/\.run\.stage/);
-  });
-});
-
-describe("一次性提示", () => {
-  const never = settings({ enabled: false, active: false, enabled_at: null, enabled_by: null, inactive_reason: "disabled" });
-  it("只对管理员、曲库里有发行、从未打开过、没有关掉过时出现", () => {
-    expect(shouldShowFirstScanHint({ isAdmin: true, settings: never, progress: progress("disabled"), dismissed: false })).toBe(true);
-    expect(shouldShowFirstScanHint({ isAdmin: false, settings: never, progress: progress("disabled"), dismissed: false })).toBe(false);
-    expect(shouldShowFirstScanHint({ isAdmin: true, settings: never, progress: progress("disabled", 0), dismissed: false })).toBe(false);
-    expect(shouldShowFirstScanHint({ isAdmin: true, settings: never, progress: progress("disabled"), dismissed: true })).toBe(false);
-    // 打开过又关掉：enabled_at 保留，不再提示。
-    expect(shouldShowFirstScanHint({ isAdmin: true, settings: settings({ enabled: false, active: false, inactive_reason: "disabled" }), progress: progress("disabled"), dismissed: false })).toBe(false);
-  });
-
-  it("本地存储不可用时当作没有关掉过，关掉也不报错", () => {
-    const original = Object.getOwnPropertyDescriptor(window, "localStorage");
-    Object.defineProperty(window, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
-    try {
-      expect(hintDismissed("u")).toBe(false);
-      expect(() => dismissHint("u")).not.toThrow();
-    } finally {
-      if (original !== undefined) Object.defineProperty(window, "localStorage", original);
-    }
   });
 });
 

@@ -1,4 +1,4 @@
-// library 的公开入口：概览用的扫描、音频分析与目录区块，扫描目录页、扫描详情页的内容，以及扫描报告的缓存前缀（专辑写操作之后由 app 让它失效）。
+// library 的公开入口：概览用的扫描、音频分析与目录区块、“开始使用”清单的目录与扫描现状，扫描目录页、扫描详情页的内容，以及扫描报告的缓存前缀（专辑写操作之后由 app 让它失效）。
 export { AnalysisSummary } from "./components/analysis-summary";
 export { RootOperationsSection } from "./components/root-operations-section";
 export { RootSection } from "./components/root-section";
@@ -11,4 +11,5 @@ export { ScanSummary } from "./components/scan-summary";
 export { LibraryFlowSteps } from "./components/library-flow-steps";
 export { UploadTab } from "./components/upload-tab";
 export { UploadToasts } from "./components/upload-toasts";
+export { useLibrarySetup, type LibrarySetup } from "./hooks/use-library-setup";
 export { scanReportsQueryKey } from "./query-keys";

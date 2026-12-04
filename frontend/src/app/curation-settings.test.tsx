@@ -896,26 +896,39 @@ describe("操作记录的自动整理筛选", () => {
 });
 
 describe("概览", () => {
-  it("曲库里有发行而从未打开过：管理员看到提示，不再提示之后不再出现", async () => {
-    const { curation } = setup();
-    curation.releases = { total: 3, processed: 0, matched: 0, unmatched: 0, conflict: 0, try_later: 0, query_error: 0 };
-    const user = userEvent.setup();
+  /** “开始使用”清单的第三步（自动整理）的名称与现状；清单要读管家设置，这里给接上模型的样本。 */
+  async function curationStep(api: ReturnType<typeof setup>["api"]) {
+    api.on("GET", "/api/v1/me/steward/settings", () => sampleResponse("steward/settings-saved"));
     renderApp({ path: "/" });
-    expect(await screen.findByText("曲库扫描完成")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "不再提示" }));
-    await waitFor(() => expect(screen.queryByText("曲库扫描完成")).toBeNull());
-    expect(window.localStorage.getItem("roomusic.curation.first-scan-hint.00000000-0000-4000-8000-000000000002")).toBe("dismissed");
-    window.localStorage.clear();
+    const list = await screen.findByRole("region", { name: "开始使用" });
+    const rows = within(await within(list).findByRole("list", { name: "开始使用的步骤" })).getAllByRole("listitem");
+    const row = rows[2];
+    if (row === undefined) throw new Error("清单里没有第三步");
+    return row;
+  }
+
+  it("从未打开过：管理员的“开始使用”清单里自动整理一步未完成，去设置到自动整理标签", async () => {
+    const { api } = setup();
+    const row = await curationStep(api);
+    expect(row.textContent).toBe("自动整理自动补全封面、歌词和缺失的信息，每一项都可以撤销去设置");
+    expect(within(row).getByRole("link", { name: "去设置" }).getAttribute("href")).toBe("/settings/library?tab=curation");
   });
 
-  it("打开过之后不提示；成员不提示也不请求", async () => {
-    const { curation } = setup();
-    curation.releases = { total: 3, processed: 0, matched: 0, unmatched: 0, conflict: 0, try_later: 0, query_error: 0 };
+  it("打开过之后这一步打勾（目录还没加时清单仍在）", async () => {
+    const { api, curation } = setup();
     enableCuration(curation);
+    api.on("GET", "/api/v1/library-roots", () => sampleResponse("library-roots/list-empty"));
+    const row = await curationStep(api);
+    expect(row.textContent).toBe("自动整理已打开，已完成");
+  });
+
+  it("成员看不到清单，也不请求自动整理设置", async () => {
+    const { api } = setup({ role: "user" });
     renderApp({ path: "/" });
     expect(await screen.findByRole("heading", { level: 1, name: "概览" })).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText("自动整理").length).toBeGreaterThan(0));
-    expect(screen.queryByText("曲库扫描完成")).toBeNull();
+    await screen.findByRole("region", { name: "资料库状态" });
+    expect(screen.queryByRole("region", { name: "开始使用" })).toBeNull();
+    expect(api.requestsTo("GET", "/api/v1/admin/curation/settings")).toHaveLength(0);
   });
 });
 

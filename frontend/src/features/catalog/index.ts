@@ -30,5 +30,6 @@ export { useReleaseLoader } from "./hooks/use-release-loader";
 export { useCatalogRefresh } from "./hooks/use-catalog-refresh";
 export { useAlbumSearchResults } from "./hooks/use-album-search-results";
 export { useAlbum } from "./hooks/use-album";
+export { useCatalogStats } from "./hooks/use-catalog-stats";
 export { useRelease } from "./hooks/use-release";
 export { useArtworkTint } from "./hooks/use-artwork-tint";

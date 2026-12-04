@@ -1,0 +1,30 @@
+/* 标题行右侧：剩余步数（次要色）与收起按钮。按钮比文字高，整组居中对齐，不撑歪标题的基线。 */
+.header {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: calc(-1 * var(--space-2));
+}
+
+.left {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 与“资料库状态”同一种实心圆角卡片；处理表自带左右留边。容器名与设置卡片相同，处理表窄于 640px 时现状换到名称下方。 */
+.card {
+  container: settings-card / inline-size;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+
+.card[hidden] {
+  display: none;
+}
+
+/* 完成的步骤：对勾用强调色（同一行还有“已完成”的读屏文字，不只靠颜色）。 */
+.done {
+  color: var(--text-accent);
+}
