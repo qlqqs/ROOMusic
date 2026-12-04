@@ -137,13 +137,14 @@ operation payloads in the URL.
 - 我的音乐（2026-11-07 起）：`/me` 渲染“我的”页，汇集个人、设置与管理员入口；`/me/favorites?tab=tracks` 由 `/me/favorites` 路由的 `beforeLoad` 读校验后的 `tab` 转到 `/me/liked`，
   只带 `page`（2 及以上），该重定向替换历史项。`/me/favorites` 的 `tab` 只认 `artists`，其他值当作默认的专辑。
 
-- 管理队列（2026-11-28）：`/issues`（`status`、`category`、`page`、`release`）、`/claims`（`page`、`release`）、`/artist-candidates`（`status`、`page`）、
-  `/matches`（`tab` 省略=有冲突 / `relaxed` / `corrections`；有冲突用 `release`、`category` 与 `state=dismissed`（看已确认不对应的，此时不带类别），放宽匹配用 `scope=version_uncertain`，模型修正用 `state=inactive`，`page` 属于当前标签页；
-  换标签页时清掉其他标签页的参数）。选中项、筛选与页码都在地址里，越界页码按上面的约定替换到末页。
+- 管理队列（2026-12-04 起合成“待处理”）：`/inbox`，参数由 `features/inbox/inbox-search.ts` 的 `parseInboxSearch` 校验。`view` 省略是待处理、`done` 是已处理；
+  `category` 按视图校验（待处理：`source`、`fields`、`grouping`、`missing_tracks`、`correction_shelved`、`claim`、`artist`；已处理：`reviewed`、`ignored`、`relaxed`、`corrected`），
+  `item` 是列表项的键（`release:<id>`、`claim:<id>`、`artist:<种类>:<…>`），`target` 是认领选中的新版本（没有 `item` 时丢掉），`page` 从 2 起才写。
+  旧地址 `/issues`、`/matches`、`/claims`、`/artist-candidates` 不兼容，打开显示“页面不存在”。越界页码按上面的约定替换到末页。
 - 曲库（2026-11-28）：`/settings/library` 的 `tab`（省略=目录与扫描 / `curation` / `sources` / `records`）、`log`（记录里的分段：省略=扫描 / `roots` / `batches` / `markers`）、
   `scan_page`、`batch_page`、`marker_page`。`/settings/curation` 留作重定向（`app/routes/legacy-curation.ts`，替换历史项）：`batch_page`、`marker_page` 去曲库的记录，
-  `conflict_page`、`relaxed_page`/`relaxed_scope`、`correction_page` 去 `/matches` 对应的标签页，没有参数去曲库的“自动整理”。
-- 侧栏待办数字只读缓存（`shared/lib/use-cached-count.ts`）：元数据、待认领、重复艺人由 governance 的 `useCachedTodoCounts` 给，外部匹配由 curation 的 `useCachedConflictCount` 给（冲突列表的 `summary.total`），app 合并；不为数字单独发请求。
+  `conflict_page` 去待处理的外部来源类别，`relaxed_page`/`relaxed_scope`、`correction_page` 去已处理的放宽匹配、模型修正类别，没有参数去曲库的“自动整理”。
+- 侧栏待办数字只读缓存（`shared/lib/use-cached-count.ts`）：“待处理”的数字由 inbox 的 `useCachedInboxCount` 给（汇总接口 `summary.open.all`），不为数字单独发请求。
 
 ## Local And Global State
 

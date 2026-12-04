@@ -79,7 +79,7 @@
 - 扫描报告（M5 ⑥，管理员的扫描详情，`scan-report.tsx`）：`ready`/`partial` 才请求；`partial` 用一句话说明“只有停下之前已经保存的变化”；`unavailable`
   （或读取时 503 `scan_report_unavailable`）只说“这次的报告没能生成，扫描结果已经保存。”；`legacy`/`pending` 不显示。问题数到上限写“至少 100 条”。
   新增专辑列出扫描时的标题与艺人，现在还看得到就链接到当前所在的专辑，看不到时标“现在看不到了”、不给入口；“可能接替了《…》”的链接沿用
-  `/claims?release=<旧版本>&target=<新发行>`，不在报告里创建认领命令。
+  `/inbox?item=claim:<旧版本>&target=<新发行>`，不在报告里创建认领命令。
 - 概览“最近新增”（catalog 的 `RecentlyAddedPanel`）：所有成员可见，接口给最多 8 张，卡片复用 `AlbumGrid`/`AlbumCard`，“全部专辑”到 `/albums?sort=added_at_desc`；
   全部卡片放在 `useShelf` 横向书架中，溢出时在标题行显示翻页按钮，不再按列数截掉卡片。聚焦后卡片滚进可见范围；加载用 8 张占位，失败照常显示，成功且为空时整块不渲染，接口 404 按没有新增处理。
   app 的概览页通过 `renderPlay(group)` 传入 `AlbumCardPlay`，播放代表版本的可播放曲目；catalog 不导入 player。键盘按每张卡片的链接、播放键依次聚焦，触屏不显示悬停播放键。

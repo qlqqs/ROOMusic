@@ -228,7 +228,7 @@ features/steward/
   最后“全部对话”走“展开到整页”同一逻辑；选一项 `setDockConversation(id)` 并 `requestDockFocus()`，新会话就绪后焦点回到输入框。右侧新对话、展开到整页（同时收起面板）、收起。记着的会话读到 404 时回到空白新对话。
 - 拖宽（`app/shell/dock-resizer.tsx`）：卡片左边缘 8px 的 `role="separator"`（`aria-valuemin/max/now`，读屏名“调整管家卡片宽度”），指针拖动（`setPointerCapture`，向左变宽）、方向键 ±10px、Home/End 到 360/560；
   `dock-store` 的 `width` 记在 localStorage `roomusic.steward.dock-width`（读不到或越界时用默认），`setDockWidth` 夹在 `DOCK_WIDTH_MIN/MAX`；外壳把它写成 `.dock` 的 `--steward-dock-width`，窗口放不下时仍按 `min()` 收窄。拖动中 `body[data-resizing]` 禁止选中文字。
-- 空白对话（`components/suggestions.tsx`）：`suggestionsOf(page, search)` 按页面类型与路径给建议（管理列表的句子取 `handoff-prompts.ts` 的 `handoffPrompts`，与 `StewardHandoffButton` 同源；`/matches` 按 `tab` 排先后），
+- 空白对话（`components/suggestions.tsx`）：`suggestionsOf(page, search)` 按页面类型与路径给建议（管理列表的句子取 `handoff-prompts.ts` 的 `handoffPrompts`，与 `StewardHandoffButton` 同源；`/inbox` 用 `handoffPrompts.inbox`），
   `EmptyConversation` 渲染名字、一句说明与建议按钮；点了 `flushSync(saveDraft)` 后聚焦输入框（`Composer` 的 `inputRef`）、光标在末尾，不发请求。未配置时仍是引导，不显示建议。
 
 ## 9. 整页与 `/steward` 的去向（`components/steward-page.tsx`）

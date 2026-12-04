@@ -69,6 +69,8 @@ API 全样本清单必须注册播放（含派生）与歌词的全部成功样�
 
 ## M4 问题处理验证分层
 
+> 2026-12-04 起这一节的页面级与浏览器用例迁到“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；以下是当时的记录。
+
 最小 Vitest：`npx vitest run src/app/issues.test.tsx src/app/shell src/features/governance src/test/api-contract.test.ts`。
 
 - **共用的接口行为**：`governance-data.ts` 增加问题与核对（`seedIssues`、`scanIssues`、`respondToIssues`、`respondToReleaseIssues`、`respondToIssueReview`）：依据令牌由内容算出，
@@ -81,6 +83,8 @@ API 全样本清单必须注册播放（含派生）与歌词的全部成功样�
 - 这一项的浏览器与真实服务用例各发现一个替身测试漏掉的问题（核对之后焦点掉回页面顶部；从记录撤销核对时提示写成字段修改），都已补 Vitest 回归用例。
 
 ## M4 认领验证分层
+
+> 2026-12-04 起这一节的页面级与浏览器用例迁到“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；以下是当时的记录。
 
 最小 Vitest：`npx vitest run src/app/claims.test.tsx src/app/claim-flow.test.tsx src/features/governance src/test/api-contract.test.ts`。
 
@@ -100,3 +104,17 @@ API 全样本清单必须注册播放（含派生）与歌词的全部成功样�
 - 这一项的真实服务用例发现了一个替身测试漏掉的缺陷：操作记录里来源版本的名字取了旧版本现在的有效标题，而认领会把它的修正清走，记录里的名字就和用户认领时看到的不同；
   已改成取记录里的名字，并补了后端回归断言。
 - 反向验证（实际执行并还原）：真实服务用例里，让认领不清除旧版本的修正、让迁移的核对依据被改坏、让页面提交的令牌被丢掉、让页面把旧版本号写成新版本的，“在页面上认领”随即失败；后端 `TestPostgreSQLClaimDescribe` 里，让来源标题取现在的有效标题、让认领记录取认领之后的标题，都会失败。
+
+## 待处理验证分层
+
+2026-12-04 元数据、外部匹配、待认领、重复艺人四页合成 `/inbox`。最小 Vitest：
+`npx vitest run src/app/inbox.test.tsx src/app/inbox-release.test.tsx src/app/inbox-claims.test.tsx src/app/inbox-artists.test.tsx src/app/inbox-done.test.tsx src/features/inbox src/test/api-contract.test.ts`。
+
+- **共用的接口行为**：`fake-inbox.ts`、`inbox-data.ts`、`inbox-setup.ts` 由 governance、curation、artists 的替身组合出汇总接口（open 七类、done 四类、四种处理者）；
+  `matches-data.ts` 的 `seedInboxSources`、`seedRemovedInboxSources` 给出多来源（含停用与已删除插件）的识别结果。样本契约覆盖 `inbox/`、`inbox-sources/`（含 `removed/`）。
+  识别结果（match-results、match-selection 响应）每行有 `operation_id`，冲突列表条目没有，替身按这个区分。
+- **页面级**：`inbox.test.tsx`（列表、只显示数目大于 0 的类别、处理者、宽窄容器、下一项、侧栏与“我的”页的数字）、`inbox-release.test.tsx`（外部来源对照、插件找候选与点名、撤销对应、确认都不匹配、字段核对、插件资料保留与撤销、已删除插件）、
+  `inbox-claims.test.tsx`（认领流程，提示不按发行过滤、提交后焦点落在详情一栏）、`inbox-artists.test.tsx`（三种艺人候选，身份建议撤销后可以重新判定且换新的幂等键）、`inbox-done.test.tsx`（已核对、放宽匹配、模型修正与批量撤销）。
+- **浏览器冒烟**：`e2e/inbox.spec.ts`（14 个：跨来源一行、插件点名与撤销、已删除插件的撤销、归组核对、整张忽略与撤销、模型修正出处的键盘操作、认领、艺人候选、交给管家、五种宽度、成员没有入口）。
+- **截图复核**（收尾，1440 浅色深色与 390 浅色深色，用 e2e 的接口模拟）发现两处问题，都已修：窄屏来源表的行用 `display: contents` 时结论跨两列把操作挤到下一格，窄屏改为每行自成网格；
+  没有来源给出结论（都停用或还没查）时不写“都没认出”、不给“确认都不匹配”。

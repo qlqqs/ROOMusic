@@ -124,11 +124,15 @@ features/governance/
   （`personal-playback.tsx`）以及播放器栏、队列上的心形与“存为歌单”（`app/player-personal-actions.tsx`，经 player 的中立插槽）都在 app。
   细节见[收藏与歌单的前端约定](./personal-guidelines.md)。
 - `governance`（M3）拥有管理员对发行的受治理写操作的界面与命令状态：编辑发行信息、调整归组、撤销、操作记录页与专辑详情的“修改记录”；
-  M4 起还有专辑的默认版本（设定、改回自动选择与撤销）与“元数据”页（`/issues`：问题列表与详情、核对、取消核对与撤销，专辑详情的“查看问题”经现有插槽）与“待认领”页（`/claims`：把已不可见的旧版本上的修改认领给新版本，专辑详情的“可能接替了……”提示经同一个插槽）。
+  M4 起还有专辑的默认版本（设定、改回自动选择与撤销）、问题的详情与核对（专辑详情的“查看问题”经现有插槽）、认领（专辑详情的“可能接替了……”提示经同一个插槽）与艺人候选的处理；
+  这些详情组件由 inbox 的“待处理”页组合，governance 自己不再有列表页。
   只读的默认版本标签与版本对比（所有成员可见）在 catalog；问题页用的证据字段与原因码的中文名由 catalog 公开。
   它导入 catalog 的公开合同（封面、专辑艺人的显示规则、专辑搜索与专辑详情的读取），**catalog 从不导入 governance**：专辑详情里的管理员区块由 app 经插槽
   （`renderAdminActions`、`renderAdminSections`）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
   governance 不知道别的 feature 的查询键，也不依赖路由的页面。
+- `inbox`（2026-12-04）拥有管理员的“待处理”页（`/inbox`）：汇总接口的解码器、查询键与 URL 校验（`inbox-search.ts`），列表（一个对象一行，行尾按类别的图标与数目）与按对象种类的详情窗格。
+  原元数据、外部匹配、待认领、重复艺人四页合在这里。详情由 curation（外部来源对照、已处理里的放宽匹配与模型修正、批量撤销）与 governance（字段、归组、缺失曲目、修正搁置、认领、艺人候选）的公开组件组成，
+  只经它们的公开入口导入；处理者的解码器取 governance 的 `api/decoders`。刷新缓存与写操作命令由 app 的 `app/routes/inbox-page.tsx` 传入。
 - `search`（M5 ④）拥有全局搜索：顶栏与窄屏搜索层的搜索框（组合框、建议与最近搜索）、结果页 `/search` 的 URL 状态（`q`、`type`、`page`）、类别切换、“全部”总览与最佳匹配、各类结果与专用分页、
   “匹配到了什么”的小字（`match-note.ts`；命中艺人本身——专辑艺人、曲目艺人、艺人名、别名——时不写，2026-12-04）。它只经 catalog 的 `api/decoders` 与 `api/track-summary` 复用组摘要、曲目安全摘要（`trackSummaryDecoder`，曲目结果在它之外再解码 `match`）与目录状态的解码器，
   曲目标题与艺人的显示规则用 catalog 公开的 `trackTitleOf`、`trackArtistOf`，
@@ -161,7 +165,7 @@ features/governance/
 
 ### 按需加载与 `sideEffects`（2026-11-15）
 
-- 管理页（`/artist-candidates`、`/issues`、`/claims`、`/settings/library` 及扫描详情、`/settings/members`、`/settings/operations`、
+- 管理页（`/inbox`、`/settings/library` 及扫描详情、`/settings/members`、`/settings/operations`、
   `/settings/backups`）与 `/settings/playback` 在 `app/router.tsx` 用 `lazyRouteComponent(() => import(...), "导出名")` 按需加载，
   全项目只用这一种写法。守卫、`validateSearch` 与 `AdminGate` 留在静态路由里，懒加载组件放在 `AdminGate` 之内、外面套
   `app/routes/lazy-page.tsx` 的 `LazyPage`（加载占位用 `Skeleton`，代码块加载失败显示错误与“刷新页面”）。成员首屏路由不拆。

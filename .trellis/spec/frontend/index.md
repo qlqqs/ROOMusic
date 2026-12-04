@@ -20,7 +20,7 @@
 2026-10：M3 增加管理员的受治理写操作（`features/governance`）：专辑详情里编辑发行信息、调整归组与撤销，“资料库”下的“操作记录”页与详情里的“修改记录”；
 普通成员没有编辑入口，只看到有效值与来源图标（后端合同见[受治理操作合同](../backend/governance-contracts.md)）。
 M4 的第一项增加默认版本（管理员在专辑详情设定、可撤销）与版本对比（所有成员，专辑详情的“对比版本”），合同见[默认版本与版本对比合同](../backend/default-version-contracts.md)；
-第二项增加管理员的“元数据”页（`/issues`：按版本列出问题，核对、取消核对与撤销），合同见[元数据问题与核对合同](../backend/issue-review-contracts.md)；第三项增加管理员的“待认领”页（`/claims`：把已不可见的旧版本上的修改认领给新版本，可撤销），合同见[认领合同](../backend/claim-contracts.md)。依赖与路由方案的决策见
+第二项增加管理员的“元数据”页（`/issues`：按版本列出问题，核对、取消核对与撤销），合同见[元数据问题与核对合同](../backend/issue-review-contracts.md)；第三项增加管理员的“待认领”页（`/claims`：把已不可见的旧版本上的修改认领给新版本，可撤销），合同见[认领合同](../backend/claim-contracts.md)。2026-12-04 起元数据、外部匹配、待认领、重复艺人四页合成“待处理”页（`/inbox`，`features/inbox`），合同见[待处理汇总合同](../backend/inbox-contracts.md)。依赖与路由方案的决策见
 [前端基础 ADR](../../../docs/architecture/adr/0001-frontend-foundations.md) 决策记录，阶段和
 ADR 状态见 [ADR 索引](../../../docs/architecture/architecture-decisions.md#adr-索引)，M1a 的设计与验证记录见任务
 M1a 技术设计（本机归档 `.trellis/tasks/archive/2026-10/09-28-classical-m1a-shell-admin/design.md`）。各规范文件区分“已实现的合同”与尚未实现的目标
