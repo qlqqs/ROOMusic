@@ -1,17 +1,18 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, MoreHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MenuButton, Panel, QueryContent, Skeleton, useShelf, useToast } from "../../../shared/ui";
 import type { RecentReleaseDTO } from "../api/decoders";
 import { useClearPlayHistory } from "../hooks/use-clear-play-history";
 import { useRecentReleases } from "../hooks/use-recent-releases";
-import { PLAY_COUNT_RULE_TEXT } from "../format";
+import { noHistoryText } from "../format";
 import { ClearHistoryDialog } from "./clear-history-dialog";
 import { RecentReleaseCard } from "./recent-release-card";
 import styles from "./recent-plays-panel.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { listeningMessages } from "../messages";
 
 /** 有记录、但播放过的曲目目前都不在资料库里（文件缺失）：不显示它们，但用户仍可以清除。 */
-const HIDDEN_TEXT = "没有可显示的播放记录：播放过的曲目目前都不在曲库中。";
 
 type RecentPlaysPanelProps = {
   /** 每张卡片封面上的操作（播放键）：播放要用 player，由 app 组合，listening 不导入 player。 */
@@ -28,9 +29,10 @@ type RecentPlaysPanelProps = {
  * 从来没有播放记录时整块不出现（概览上不留一块只有一句空态的区块）；计次规则写在历史页的空态里。
  */
 export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelProps) {
+  const m = useMessages(listeningMessages);
   const recent = useRecentReleases();
   const clear = useClearPlayHistory();
-  const shelf = useShelf("最近播放");
+  const shelf = useShelf(m.recentPlays);
   const [confirming, setConfirming] = useState(false);
   const [cleared, setCleared] = useState(false);
   const toast = useToast();
@@ -52,30 +54,30 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
   return (
     <>
       <Panel
-        title="最近播放"
+        title={m.recentPlays}
         headingRef={headingRef}
         action={
           hasHistory ? (
             <span className={styles.actions}>
               <Link to="/me/history" search={{}} className={styles.all}>
-                全部历史
+                {m.allHistory}
                 <ChevronRight size={16} aria-hidden="true" />
               </Link>
               <MenuButton
-                label="最近播放的更多操作"
+                label={m.recentMore}
                 iconOnly
                 icon={<MoreHorizontal size={18} />}
-                actions={[{ id: "clear", label: "清除播放历史", icon: <Trash2 size={16} />, onSelect: () => setConfirming(true) }]}
+                actions={[{ id: "clear", label: m.clearHistory, icon: <Trash2 size={16} />, onSelect: () => setConfirming(true) }]}
               />
               {shelf.controls}
             </span>
           ) : undefined
         }
       >
-        <QueryContent query={recent} loading={<Skeleton label="正在加载最近播放" lines={3} />}>
+        <QueryContent query={recent} loading={<Skeleton label={m.loadingRecent} lines={3} />}>
           {(data) =>
             data.items.length === 0 ? (
-              <p>{data.has_history ? HIDDEN_TEXT : PLAY_COUNT_RULE_TEXT}</p>
+              <p>{data.has_history ? m.hiddenText : noHistoryText()}</p>
             ) : (
               <ul className={shelf.className} ref={shelf.ref}>
                 {data.items.map((item) => (
@@ -94,7 +96,7 @@ export function RecentPlaysPanel({ renderCardAction, status }: RecentPlaysPanelP
           clear.clear({
             onSucceeded: () => {
               setCleared(true);
-              toast.show({ tone: "success", message: "已清除你的播放历史" });
+              toast.show({ tone: "success", message: m.cleared });
               focusHeadingOnClose.current = true;
               close();
             },

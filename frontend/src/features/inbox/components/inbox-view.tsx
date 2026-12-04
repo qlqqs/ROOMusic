@@ -1,18 +1,18 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CircleCheck, MousePointerClick } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
 import { nextPending, useQueueKeys } from "../../../shared/lib/use-queue-keys";
 import { useStickyItems } from "../../../shared/lib/use-sticky-items";
-import { Button, DetailPlaceholder, LinkSegments, Pagination, QueryContent, QueueRowContent, queueRowClassName, Skeleton, VisuallyHidden, type LinkSegment } from "../../../shared/ui";
+import { Button, DetailPlaceholder, type LinkSegment, LinkSegments, Pagination, QueryContent, queueRowClassName, QueueRowContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { albumArtistOf, Cover } from "../../catalog";
-import { ArtistCommandNotice, ReleaseCommandNotice, releaseUndoIntent, type ArtistCommands, type ReleaseCommands } from "../../governance";
+import { ArtistCommandNotice, type ArtistCommands, ReleaseCommandNotice, type ReleaseCommands, releaseUndoIntent } from "../../governance";
 import { handoffPrompts, StewardHandoffButton } from "../../steward";
-import { DONE_CATEGORIES, OPEN_CATEGORIES, type DoneCategory, type InboxItemDTO, type InboxPageDTO, type OpenCategory } from "../api/decoders";
+import { DONE_CATEGORIES, type DoneCategory, type InboxItemDTO, type InboxPageDTO, OPEN_CATEGORIES, type OpenCategory } from "../api/decoders";
 import { useInbox } from "../hooks/use-inbox";
 import type { InboxSearch } from "../inbox-search";
 import { ArtistPane, artistTitleOf } from "./artist-pane";
@@ -21,6 +21,8 @@ import { doneCategoryIcons, doneCategoryLabels, doneMarksOf, openCategoryIcons, 
 import { ReleasePane } from "./release-pane";
 import { CurationBulkMenu } from "../../curation";
 import styles from "./inbox-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { inboxMessages } from "../messages";
 
 /** 两栏的最小容器宽度：列表加详情的合理宽度；更窄时先列表、后详情。 */
 const TWO_COLUMN_MIN_WIDTH = 900;
@@ -71,13 +73,14 @@ function RowCover({ item }: { item: InboxItemDTO }) {
 type Entry = { item: InboxItemDTO; done: boolean };
 
 function InboxList({ entries, view, selected }: { entries: readonly Entry[]; view: "open" | "done"; selected: string | undefined }) {
+  const m = useMessages(inboxMessages);
   const { viewer } = useViewerScope();
   return (
     <ul className={styles.list}>
       {entries.map(({ item, done }) => {
         const { title, meta } = rowText(item);
         const marks = view === "done" ? doneMarksOf(item.done ?? [], viewer.id) : openMarksOf(item);
-        const state = done ? "已处理" : marks.text;
+        const state = done ? m.handled : marks.text;
         return (
           <li key={item.key}>
             <Link
@@ -101,16 +104,17 @@ function InboxList({ entries, view, selected }: { entries: readonly Entry[]; vie
  * 头部：标题右侧是“待处理 N / 已处理”分段与“交给管家”。分段链接不带类别与页码，切换后回到第一页的全部。
  */
 function InboxHead({ search, summary, wide }: { search: InboxSearch; summary: InboxPageDTO["summary"] | undefined; wide: boolean }) {
+  const m = useMessages(inboxMessages);
   const view = search.view ?? "open";
   const items: LinkSegment[] = (["open", "done"] as const).map((target) => {
-    const label = target === "open" ? "待处理" : "已处理";
+    const label = target === "open" ? m.open : m.handled;
     const count = target === "open" && summary !== undefined ? formatCount(summary.open.all) : null;
-    return { key: target, label, count, current: view === target, accessibleName: count === null ? label : `${label}，${count} 项` };
+    return { key: target, label, count, current: view === target, accessibleName: count === null ? label : m.tabAccessible(label, String(count)) };
   });
   return (
     <div className={styles.head}>
       <LinkSegments
-        label="待处理与已处理"
+        label={m.openAndDone}
         variant="segments"
         items={items}
         renderLink={(item, props) => <Link to="/inbox" search={{ view: item.key === "done" ? "done" : undefined }} activeOptions={{ explicitUndefined: true }} {...props} />}
@@ -122,6 +126,7 @@ function InboxHead({ search, summary, wide }: { search: InboxSearch; summary: In
 
 /** 类别筛选：图标加数目（名称在悬停提示与读屏名里），数目为 0 的类别不显示（当前选中的除外）；“全部”在最前。 */
 function CategoryFilters({ search, summary }: { search: InboxSearch; summary: InboxPageDTO["summary"] | undefined }) {
+  const m = useMessages(inboxMessages);
   const view = search.view ?? "open";
   const counts: Readonly<Record<string, number>> | undefined = summary?.[view];
   const categories: readonly (OpenCategory | DoneCategory)[] = view === "open" ? OPEN_CATEGORIES : DONE_CATEGORIES;
@@ -130,7 +135,7 @@ function CategoryFilters({ search, summary }: { search: InboxSearch; summary: In
   const items: LinkSegment[] = [undefined, ...categories]
     .filter((category) => category === undefined || category === search.category || (counts?.[category] ?? 0) > 0)
     .map((category) => {
-      const label = category === undefined ? "全部" : labelOf(category);
+      const label = category === undefined ? m.all : labelOf(category);
       const value = counts?.[category ?? "all"];
       const count = value === undefined ? null : formatCount(value);
       return {
@@ -140,13 +145,13 @@ function CategoryFilters({ search, summary }: { search: InboxSearch; summary: In
         icon: category === undefined ? undefined : iconOf(category),
         iconOnly: category !== undefined,
         current: search.category === category,
-        accessibleName: count === null ? label : `${label}，${count} 项`,
+        accessibleName: count === null ? label : m.tabAccessible(label, String(count)),
       };
     });
   if (counts === undefined || counts["all"] === 0) return null;
   return (
     <LinkSegments
-      label="类别"
+      label={m.category}
       variant="chips"
       items={items}
       renderLink={(item, props) => (
@@ -158,10 +163,11 @@ function CategoryFilters({ search, summary }: { search: InboxSearch; summary: In
 
 /** 处理完的对象：详情底部一行“处理完了”，右侧“下一项”。 */
 function Outcome({ next }: { next: ReactNode }) {
+  const m = useMessages(inboxMessages);
   return (
     <p className={styles.outcome} role="status">
       <CircleCheck size={16} aria-hidden="true" />
-      <span>这一项处理完了</span>
+      <span>{m.itemDone}</span>
       <span className={styles.grow} />
       {next}
     </p>
@@ -180,6 +186,7 @@ function DetailFor({
   search: InboxSearch;
   props: Pick<InboxViewProps, "releaseCommands" | "artistCommands" | "refresh">;
 }) {
+  const m = useMessages(inboxMessages);
   const navigate = useNavigate();
   const view = search.view ?? "open";
   const [kind, ...rest] = itemKey.split(":");
@@ -202,7 +209,7 @@ function DetailFor({
     );
   }
   if (entry?.item.kind === "artist") return <ArtistPane key={itemKey} item={entry.item} view={view} commands={props.artistCommands} />;
-  return <p className={styles.muted}>此项不在当前列表中，可能已经处理。</p>;
+  return <p className={styles.muted}>{m.notInList}</p>;
 }
 
 /**
@@ -210,6 +217,7 @@ function DetailFor({
  * 容器足够宽时两栏，更窄时先列表、后详情（带“返回列表”）。处理完的行留在原处打勾变灰，下次读取才移走；J、K 上下切换，详情底部有“下一项”。
  */
 export function InboxView(props: InboxViewProps) {
+  const m = useMessages(inboxMessages);
   const { search, releaseCommands, artistCommands } = props;
   const view = search.view ?? "open";
   const page = search.page ?? 1;
@@ -242,7 +250,7 @@ export function InboxView(props: InboxViewProps) {
   const nextButton =
     next === undefined ? undefined : (
       <Button icon={<ArrowRight size={16} />} onClick={() => select(next)}>
-        下一项
+        {m.nextItem}
       </Button>
     );
   const entry = entries.find((candidate) => candidate.item.key === search.item);
@@ -251,24 +259,24 @@ export function InboxView(props: InboxViewProps) {
   const list = (
     <section className={styles.listColumn} aria-labelledby="inbox-list-title">
       <VisuallyHidden>
-        <h2 id="inbox-list-title">{view === "open" ? "待处理的事项" : "已处理的事项"}</h2>
+        <h2 id="inbox-list-title">{view === "open" ? m.openItems : m.doneItems}</h2>
       </VisuallyHidden>
       <CategoryFilters search={search} summary={inbox.data?.summary} />
       {view === "done" && (search.category === "corrected" || search.category === "relaxed") ? <CurationBulkMenu category={search.category} refresh={() => void props.refresh()} /> : null}
-      <QueryContent query={inbox} loading={<Skeleton label="正在加载列表…" lines={6} />}>
+      <QueryContent query={inbox} loading={<Skeleton label={m.loadingList} lines={6} />}>
         {(data) =>
           outOfRange ? (
-            <Skeleton label="正在加载列表…" lines={6} />
+            <Skeleton label={m.loadingList} lines={6} />
           ) : data.pagination.total === 0 && entries.length === 0 ? (
             <p className={styles.empty}>
               <CircleCheck size={20} aria-hidden="true" />
-              {view === "done" ? "还没有已处理的事项。" : search.category === undefined ? "没有待处理的事项。" : "此类别中没有待处理的事项。"}
+              {view === "done" ? m.noDoneItems : search.category === undefined ? m.noOpenItems : m.noOpenInCategory}
             </p>
           ) : (
             <div aria-busy={inbox.isPlaceholderData} className={styles.listBody}>
               <InboxList entries={entries} view={view} selected={search.item} />
               <Pagination
-                label="列表分页"
+                label={m.listPagination}
                 page={data.pagination.page}
                 pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
                 renderLink={(target, linkProps) => <Link from="/inbox" to="/inbox" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...linkProps} />}
@@ -282,7 +290,7 @@ export function InboxView(props: InboxViewProps) {
 
   const detail =
     search.item === undefined ? (
-      <DetailPlaceholder icon={<MousePointerClick />}>从列表中选择一项。</DetailPlaceholder>
+      <DetailPlaceholder icon={<MousePointerClick />}>{m.pickOne}</DetailPlaceholder>
     ) : (
       <>
         <DetailFor itemKey={search.item} entry={entry} search={search} props={props} />
@@ -329,7 +337,7 @@ export function InboxView(props: InboxViewProps) {
         ) : (
           <div ref={detailRef} tabIndex={-1} className={styles.detailColumn}>
             <Link from="/inbox" to="/inbox" search={(previous) => ({ ...previous, item: undefined, target: undefined })} className={styles.back}>
-              <ArrowLeft size={16} aria-hidden="true" /> 返回列表
+              <ArrowLeft size={16} aria-hidden="true" /> {m.backToList}
             </Link>
             {detail}
           </div>

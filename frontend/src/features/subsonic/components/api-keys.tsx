@@ -1,16 +1,18 @@
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { formatDate, formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, QueryFailure, SettingRow, TextField, useMutationToast } from "../../../shared/ui";
 import type { SubsonicApiKeyDTO } from "../api/decoders";
 import { useCreateSubsonicApiKey, useRevealSubsonicApiKey, useRevokeSubsonicApiKey, useSubsonicApiKeys } from "../hooks/use-api-keys";
 import styles from "./subsonic.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { subsonicMessages } from "../messages";
 
 const MAX_NAME = 64;
 
 const failureMessages = {
-  invalid_input: "名称需为 1 到 64 个字符。",
-  not_found: "此密钥已吊销，列表已刷新。",
+  get invalid_input() { return messagesFor(subsonicMessages).nameInvalid; },
+  get not_found() { return messagesFor(subsonicMessages).keyRevokedAlready; },
 } as const;
 
 /** 能不能用剪贴板接口；经 http 访问局域网里的实例时浏览器不提供。 */
@@ -23,15 +25,16 @@ function clipboardAvailable(): boolean {
  * 明文不进查询缓存：复制时现取；剪贴板不可用或写入失败时，改为在对话框里显示，手动复制。
  */
 export function ApiKeyRows() {
+  const m = useMessages(subsonicMessages);
   const keys = useSubsonicApiKeys();
   const create = useCreateSubsonicApiKey();
   const reveal = useRevealSubsonicApiKey();
   const revoke = useRevokeSubsonicApiKey();
   useMutationToast(revoke, {
-    success: () => `已吊销密钥“${revoke.variables?.name ?? ""}”，使用它的客户端将无法登录`,
-    failure: { title: "无法吊销密钥", messages: failureMessages },
+    success: () => m.revoked(revoke.variables?.name ?? ""),
+    failure: { title: m.revokeFailed, messages: failureMessages },
   });
-  useMutationToast(reveal, { failure: { title: "无法复制", messages: failureMessages } });
+  useMutationToast(reveal, { failure: { title: m.copyFailed, messages: failureMessages } });
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<SubsonicApiKeyDTO | null>(null);
   /** 剪贴板不可用时显示明文的对话框。 */
@@ -63,14 +66,14 @@ export function ApiKeyRows() {
   return (
     <>
       <SettingRow
-        label="API 密钥"
-        description="支持 API 密钥的客户端只需填写服务器地址和密钥即可登录。建议每个客户端使用单独的密钥，不再使用时将其吊销。"
+        label={m.apiKeys}
+        description={m.apiKeysDescription}
         plainLabel
       >
         <Button
           variant="icon"
           icon={<Plus size={16} />}
-          label="新建 API 密钥"
+          label={m.newApiKey}
           onClick={() => {
             create.reset();
             setCreating(true);
@@ -78,7 +81,7 @@ export function ApiKeyRows() {
         />
       </SettingRow>
       {keys.isError ? (
-        <QueryFailure query={keys} context="read" title="无法加载 API 密钥" />
+        <QueryFailure query={keys} context="read" title={m.loadFailed} />
       ) : (
         items.map((key) => (
           <SettingRow
@@ -91,20 +94,20 @@ export function ApiKeyRows() {
                 {key.name}
               </span>
             }
-            description={`创建于 ${formatDate(key.created_at)} · ${key.last_used_at === null ? "从未使用" : `上次使用 ${formatDateTime(key.last_used_at)}`}`}
+            description={m.keyMeta(formatDate(key.created_at), key.last_used_at === null ? null : formatDateTime(key.last_used_at))}
           >
             <span className={styles.keyActions}>
               <Button
                 variant="icon"
                 icon={copiedId === key.id ? <Check size={16} /> : <Copy size={16} />}
-                label={copiedId === key.id ? `已复制密钥 ${key.name}` : `复制密钥 ${key.name}`}
+                label={copiedId === key.id ? m.copiedKey(key.name) : m.copyKey(key.name)}
                 busy={reveal.isPending && reveal.variables?.id === key.id}
                 onClick={() => copy(key)}
               />
               <Button
                 variant="icon"
                 icon={<Trash2 size={16} />}
-                label={`吊销密钥 ${key.name}`}
+                label={m.revokeKey(key.name)}
                 disabled={revoke.isPending}
                 onClick={() => {
                   revoke.reset();
@@ -127,12 +130,12 @@ export function ApiKeyRows() {
         }}
       />
       <ModalDialog open={shown !== null} titleId={shownTitleId} size="sm" onRequestClose={() => setShown(null)}>
-        {shown === null ? null : <SecretView titleId={shownTitleId} title={`密钥“${shown.name}”`} secret={shown.secret} onDone={() => setShown(null)} />}
+        {shown === null ? null : <SecretView titleId={shownTitleId} title={m.keyTitle(shown.name)} secret={shown.secret} onDone={() => setShown(null)} />}
       </ModalDialog>
       <ConfirmDialog
         open={revoking !== null}
-        title={`吊销密钥“${revoking?.name ?? ""}”？`}
-        confirmLabel="吊销密钥"
+        title={m.revokeQuestion(revoking?.name ?? "")}
+        confirmLabel={m.revoke}
         pending={revoke.isPending}
         onConfirm={() => {
           if (revoking === null) return;
@@ -141,7 +144,7 @@ export function ApiKeyRows() {
         }}
         onCancel={() => setRevoking(null)}
       >
-        <p>使用此密钥的客户端将立即无法登录。吊销后无法恢复，需要时请新建密钥。</p>
+        <p>{m.revokeBody}</p>
       </ConfirmDialog>
     </>
   );
@@ -158,6 +161,7 @@ type CreateApiKeyDialogProps = {
 
 /** 新建：填名称；成功后同一个对话框显示密钥和复制。以后随时可以在列表里再复制，所以 Esc 也能关。 */
 function CreateApiKeyDialog({ open, pending, error, created, onSubmit, onClose }: CreateApiKeyDialogProps) {
+  const m = useMessages(subsonicMessages);
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
@@ -173,7 +177,7 @@ function CreateApiKeyDialog({ open, pending, error, created, onSubmit, onClose }
       {created === null ? (
         <CreateForm titleId={titleId} headingRef={headingRef} pending={pending} error={error} onSubmit={onSubmit} onCancel={onClose} />
       ) : (
-        <SecretView titleId={titleId} title={`密钥“${created.name}”已创建`} secret={created.secret} onDone={onClose} />
+        <SecretView titleId={titleId} title={m.keyCreated(created.name)} secret={created.secret} onDone={onClose} />
       )}
     </ModalDialog>
   );
@@ -189,6 +193,7 @@ type CreateFormProps = {
 };
 
 function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }: CreateFormProps) {
+  const m = useMessages(subsonicMessages);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -207,13 +212,13 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="新建 API 密钥" headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.newApiKey} headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
       <DialogBody>
         <TextField
           ref={nameRef}
-          label="名称"
+          label={m.name}
           autoComplete="off"
-          description="用于区分密钥对应的客户端，例如“手机上的 Symfonium”。"
+          description={m.nameDescription}
           value={name}
           error={nameError}
           onChange={(event) => {
@@ -221,14 +226,14 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
             setNameError(null);
           }}
         />
-        {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title="无法创建密钥" />}
+        {error === null ? null : <FailureNotice error={error} context="write" messages={failureMessages} title={m.createFailed} />}
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在创建…" : "创建"}
+          {pending ? m.creating : m.create}
         </Button>
       </DialogFooter>
     </form>
@@ -240,6 +245,7 @@ function CreateForm({ titleId, headingRef, pending, error, onSubmit, onCancel }:
  * 打开时焦点在文本框上并已全选。
  */
 function SecretView({ titleId, title, secret, onDone }: { titleId: string; title: string; secret: string; onDone: () => void }) {
+  const m = useMessages(subsonicMessages);
   const fieldId = useId();
   const fieldRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
@@ -251,10 +257,10 @@ function SecretView({ titleId, title, secret, onDone }: { titleId: string; title
     <>
       <DialogHeader titleId={titleId} title={title} />
       <DialogBody>
-        <p className={styles.lead}>在客户端的“API 密钥”一栏中填写，用户名和密码留空。之后可以随时在此复制。</p>
+        <p className={styles.lead}>{m.secretLead}</p>
         <span className={styles.secretRow}>
           <label htmlFor={fieldId} className={styles.secretLabel}>
-            密钥
+            {m.secret}
           </label>
           <input
             ref={fieldRef}
@@ -269,7 +275,7 @@ function SecretView({ titleId, title, secret, onDone }: { titleId: string; title
             <Button
               variant="icon"
               icon={copied ? <Check size={16} /> : <Copy size={16} />}
-              label={copied ? "已复制密钥" : "复制密钥"}
+              label={copied ? m.copiedSecret : m.copySecret}
               onClick={() => {
                 void navigator.clipboard.writeText(secret).then(() => setCopied(true));
               }}
@@ -279,7 +285,7 @@ function SecretView({ titleId, title, secret, onDone }: { titleId: string; title
       </DialogBody>
       <DialogFooter>
         <Button variant="primary" onClick={onDone}>
-          完成
+          {m.done}
         </Button>
       </DialogFooter>
     </>

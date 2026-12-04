@@ -1,8 +1,10 @@
+import { messagesFor } from "../../../shared/i18n";
 import type { BackupSource } from "../api/decoders";
+import { systemMessages } from "../messages";
 
 export const backupSourceLabels: Record<BackupSource, string> = {
-  scheduled: "自动",
-  manual: "手动",
-  pre_migration: "版本切换前",
-  pre_restore: "恢复前",
+  get scheduled() { return messagesFor(systemMessages).sourceScheduled; },
+  get manual() { return messagesFor(systemMessages).sourceManual; },
+  get pre_migration() { return messagesFor(systemMessages).sourcePreMigration; },
+  get pre_restore() { return messagesFor(systemMessages).sourcePreRestore; },
 };

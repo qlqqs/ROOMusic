@@ -1,14 +1,16 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { describeError, failureOf, isOutcomeUncertain } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, QueryFailure, Skeleton, TextField, useToast } from "../../../shared/ui";
 import type { LastfmKeyDTO } from "../api/decoders";
 import { useLastfmKey, useSaveLastfmKey } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { scrobblingMessages } from "../messages";
 
 const sourceText: Record<LastfmKeyDTO["source"], string> = {
-  bundled: "正在使用 ROOMusic 内置密钥。",
-  custom: "正在使用自定义密钥。",
-  missing: "还没有密钥，成员暂时无法连接 Last.fm。",
+  get bundled() { return messagesFor(scrobblingMessages).sourceBundled; },
+  get custom() { return messagesFor(scrobblingMessages).sourceCustom; },
+  get missing() { return messagesFor(scrobblingMessages).sourceMissing; },
 };
 
 /**
@@ -34,6 +36,7 @@ type FormProps = {
 };
 
 function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
+  const m = useMessages(scrobblingMessages);
   const { reset } = save;
   useEffect(() => reset(), [reset]);
   const key = useLastfmKey(true);
@@ -51,7 +54,7 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
     save.mutate(value, {
       onSuccess: (response) => {
         onClose();
-        toaster.show({ tone: "success", message: value === null ? `已清除自定义密钥。${sourceText[response.data.source]}` : "已保存 Last.fm 应用密钥", key: "scrobbling-lastfm-key" });
+        toaster.show({ tone: "success", message: value === null ? m.customKeyCleared(sourceText[response.data.source]) : m.keySaved, key: "scrobbling-lastfm-key" });
       },
       onError: setFailure,
     });
@@ -62,7 +65,7 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
     if (pending) return;
     const api = apiKey.trim();
     const secret = sharedSecret.trim();
-    const next = { ...(api === "" ? { api: "请填写 API key。" } : {}), ...(secret === "" ? { secret: "请填写 shared secret。" } : {}) };
+    const next = { ...(api === "" ? { api: m.apiRequired } : {}), ...(secret === "" ? { secret: m.secretRequired } : {}) };
     setErrors(next);
     if (next.api !== undefined) return apiRef.current?.focus();
     if (next.secret !== undefined) return secretRef.current?.focus();
@@ -72,12 +75,12 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
   const data = key.data;
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="Last.fm 应用密钥" headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.keyTitle} headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
       <DialogBody>
         {key.isError ? (
-          <QueryFailure query={key} context="read" title="无法加载密钥状态" />
+          <QueryFailure query={key} context="read" title={m.keyLoadFailed} />
         ) : data === undefined ? (
-          <Skeleton label="正在加载密钥状态…" />
+          <Skeleton label={m.loadingKey} />
         ) : (
           <p className={styles.lead}>
             {sourceText[data.source]}
@@ -85,11 +88,11 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
           </p>
         )}
         <p className={styles.lead}>
-          在 Last.fm 上
+          {m.keyHelpBefore}
           <a href="https://www.last.fm/api/account/create" target="_blank" rel="noreferrer">
-            创建 API 账号
+            {m.createApiAccount}
           </a>
-          后获取。更换或清除后，已连接的成员需要重新连接。
+          {m.keyHelpAfter}
         </p>
         <TextField
           ref={apiRef}
@@ -122,16 +125,16 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
         status={
           data?.source === "custom" ? (
             <Button onClick={() => run(null)} disabled={pending}>
-              清除自定义密钥
+              {m.clearCustomKey}
             </Button>
           ) : undefined
         }
       >
         <Button onClick={onClose} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在保存…" : "保存"}
+          {pending ? m.saving : m.save}
         </Button>
       </DialogFooter>
     </form>
@@ -139,12 +142,13 @@ function KeyForm({ titleId, headingRef, save, onClose }: FormProps) {
 }
 
 function SaveFailure({ error }: { error: unknown }) {
+  const m = useMessages(scrobblingMessages);
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
+  const description = describeError(error, { context: "write" });
   return (
-    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法保存"} requestId={description.requestId}>
-      {uncertain ? "无法确认是否已保存。请关闭后重新打开，查看密钥状态。" : description.message}
+    <Notice tone="error" title={uncertain ? m.outcomeUnknown : m.saveFailed} requestId={description.requestId}>
+      {uncertain ? m.keyOutcomeUnknown : description.message}
     </Notice>
   );
 }

@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Check, Globe, KeyRound, Link2, Lock, RefreshCw, Unplug } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDateTime, formatRelativeTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, failureToast, QueryFailure, SettingRow, SettingsGroup, StatusTag, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
@@ -10,14 +10,16 @@ import { useAuthorizeLastfm, useCompleteLastfm, useDisconnectScrobbling, useScro
 import { LastfmKeyDialog } from "./lastfm-key-dialog";
 import { ListenBrainzDialog } from "./listenbrainz-dialog";
 import styles from "./scrobbling.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { scrobblingMessages } from "../messages";
 
 export const serviceNames: Record<ScrobbleService, string> = { lastfm: "Last.fm", listenbrainz: "ListenBrainz" };
 
 const failureMessages = {
-  invalid_state: "授权已过期，请重新连接。",
-  invalid_credential: "授权未通过，请重新连接。",
-  lastfm_unavailable: "管理员尚未配置 Last.fm 应用密钥。",
-  address_not_allowed: "此服务地址未被允许访问。",
+  get invalid_state() { return messagesFor(scrobblingMessages).invalidState; },
+  get invalid_credential() { return messagesFor(scrobblingMessages).invalidCredential; },
+  get lastfm_unavailable() { return messagesFor(scrobblingMessages).lastfmUnavailable; },
+  get address_not_allowed() { return messagesFor(scrobblingMessages).serviceAddressNotAllowed; },
 };
 
 /** 各类待同步的数量合计。 */
@@ -32,21 +34,22 @@ export function pendingTotal(account: ScrobbleAccountDTO): number {
  * 管理员在 Last.fm 一行多一个钥匙按钮，管理实例的应用密钥。
  */
 export function ScrobblingSettings() {
+  const m = useMessages(scrobblingMessages);
   const { viewer } = useViewerScope();
   const status = useScrobblingStatus();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useLastfmCallback();
   if (status.isError) {
     return (
-      <SettingsGroup title="听歌同步">
-        <QueryFailure query={status} context="read" title="无法加载同步状态" />
+      <SettingsGroup title={m.scrobbling}>
+        <QueryFailure query={status} context="read" title={m.statusLoadFailed} />
       </SettingsGroup>
     );
   }
   const data = status.data;
   if (data === undefined) return null;
   return (
-    <SettingsGroup title="听歌同步" headingRef={headingRef}>
+    <SettingsGroup title={m.scrobbling} headingRef={headingRef}>
       <ServiceRow service="lastfm" account={data.lastfm} admin={viewer.role === "admin"} headingRef={headingRef} />
       <ServiceRow service="listenbrainz" account={data.listenbrainz} admin={false} headingRef={headingRef} />
     </SettingsGroup>
@@ -55,6 +58,7 @@ export function ScrobblingSettings() {
 
 /** Last.fm 授权回来：地址里有 token 与 state 时完成连接（只提交一次），随后替换掉地址参数。结果用顶部提示。 */
 function useLastfmCallback() {
+  const m = useMessages(scrobblingMessages);
   const searchStr = useLocation({ select: (location) => location.searchStr });
   const navigate = useNavigate();
   const complete = useCompleteLastfm();
@@ -68,17 +72,17 @@ function useLastfmCallback() {
     const state = params.get("state") ?? "";
     void navigate({ to: "/settings/account", search: {}, replace: true });
     if (token === "" || state === "") {
-      toaster.show({ tone: "error", message: "Last.fm 授权未完成，请重新连接。", key: "scrobbling-lastfm" });
+      toaster.show({ tone: "error", message: m.lastfmIncomplete, key: "scrobbling-lastfm" });
       return;
     }
     complete.mutate(
       { token, state },
       {
-        onSuccess: (response) => toaster.show({ tone: "success", message: `已连接 Last.fm：${response.data.lastfm.remote_username ?? ""}`, key: "scrobbling-lastfm" }),
-        onError: (error) => toaster.show(failureToast(error, { title: "无法连接 Last.fm", context: "write", messages: failureMessages, key: "scrobbling-lastfm" })),
+        onSuccess: (response) => toaster.show({ tone: "success", message: m.connectedTo("Last.fm", response.data.lastfm.remote_username ?? ""), key: "scrobbling-lastfm" }),
+        onError: (error) => toaster.show(failureToast(error, { title: m.connectFailedTo("Last.fm"), context: "write", messages: failureMessages, key: "scrobbling-lastfm" })),
       },
     );
-  }, [searchStr, navigate, complete, toaster]);
+  }, [searchStr, navigate, complete, toaster, m]);
 }
 
 type RowProps = {
@@ -89,6 +93,7 @@ type RowProps = {
 };
 
 function ServiceRow({ service, account, admin, headingRef }: RowProps) {
+  const m = useMessages(scrobblingMessages);
   const name = serviceNames[service];
   const unavailable = service === "lastfm" && account.available === false;
   const [dialog, setDialog] = useState<"connect" | "disconnect" | "key" | null>(null);
@@ -102,27 +107,27 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
       return;
     }
     authorize.mutate(undefined, {
-      onError: (error) => toaster.show(failureToast(error, { title: "无法打开 Last.fm 授权页面", context: "write", messages: failureMessages, key: "scrobbling-lastfm" })),
+      onError: (error) => toaster.show(failureToast(error, { title: m.openAuthFailed, context: "write", messages: failureMessages, key: "scrobbling-lastfm" })),
     });
   };
   const connected = account.state !== "disconnected";
   const reauth = account.state === "reauth_required";
-  const connectLabel = reauth ? "重新连接" : "连接";
+  const connectLabel = reauth ? m.reconnect : m.connect;
   const connectBusy = authorize.isPending || authorize.isSuccess;
 
   return (
     <SettingRow label={name} description={describe(account, unavailable, admin)} plainLabel>
       <span className={styles.controls}>
-        {admin ? <Button variant="icon" icon={<KeyRound size={16} />} label="Last.fm 应用密钥" onClick={() => setDialog("key")} /> : null}
+        {admin ? <Button variant="icon" icon={<KeyRound size={16} />} label={m.keyTitle} onClick={() => setDialog("key")} /> : null}
         {service === "listenbrainz" && connected ? <PlaylistsPublicToggle value={account.playlists_public ?? false} /> : null}
         {account.state === "active" ? (
-          <StatusTag icon={<Check size={14} />}>已连接</StatusTag>
+          <StatusTag icon={<Check size={14} />}>{m.connected}</StatusTag>
         ) : unavailable ? null : (
           <Button icon={reauth ? <RefreshCw size={16} /> : <Link2 size={16} />} busy={connectBusy} onClick={connect} aria-label={`${connectLabel} ${name}`}>
             {connectLabel}
           </Button>
         )}
-        {connected ? <Button variant="icon" icon={<Unplug size={16} />} label={`断开 ${name}`} onClick={() => setDialog("disconnect")} /> : null}
+        {connected ? <Button variant="icon" icon={<Unplug size={16} />} label={m.disconnectNamed(name)} onClick={() => setDialog("disconnect")} /> : null}
       </span>
       {service === "listenbrainz" ? (
         <ListenBrainzDialog
@@ -130,15 +135,15 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
           baseURL={account.base_url}
           onClose={(username) => {
             setDialog(null);
-            if (username !== null) toaster.show({ tone: "success", message: `已连接 ListenBrainz：${username}`, key: "scrobbling-listenbrainz" });
+            if (username !== null) toaster.show({ tone: "success", message: m.connectedTo("ListenBrainz", username), key: "scrobbling-listenbrainz" });
           }}
         />
       ) : null}
       {admin ? <LastfmKeyDialog open={dialog === "key"} onClose={() => setDialog(null)} /> : null}
       <ConfirmDialog
         open={dialog === "disconnect"}
-        title={`断开 ${name}？`}
-        confirmLabel="断开"
+        title={m.disconnectQuestion(name)}
+        confirmLabel={m.disconnect}
         pending={disconnect.isPending}
         onCancel={() => setDialog(null)}
         onConfirm={() =>
@@ -146,18 +151,17 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
             onSuccess: () => {
               setDialog(null);
               headingRef.current?.focus();
-              toaster.show({ tone: "success", message: `已断开 ${name}`, key: `scrobbling-${service}` });
+              toaster.show({ tone: "success", message: m.disconnected(name), key: `scrobbling-${service}` });
             },
             onError: (error) => {
               setDialog(null);
-              toaster.show(failureToast(error, { title: `无法断开 ${name}`, context: "write", key: `scrobbling-${service}` }));
+              toaster.show(failureToast(error, { title: m.disconnectFailed(name), context: "write", key: `scrobbling-${service}` }));
             },
           })
         }
       >
         <p>
-          删除保存的授权{pendingTotal(account) > 0 ? "，尚未同步的内容将不再发送" : ""}。{name} 上已有的记录{service === "listenbrainz" ? "、红心和歌单" : "和红心"}
-          都会保留；之后重新连接同一账号时会继续同步。
+          {m.disconnectBody(name, pendingTotal(account) > 0, service === "listenbrainz")}
         </p>
       </ConfirmDialog>
     </SettingRow>
@@ -165,14 +169,15 @@ function ServiceRow({ service, account, admin, headingRef }: RowProps) {
 }
 
 const reauthReasons: Record<string, string> = {
-  app_key_changed: "应用密钥已更换，请重新连接。",
+  get app_key_changed() { return messagesFor(scrobblingMessages).appKeyChanged; },
 };
 
 /** 一行的说明：对方用户名、最近发送与未发条数；需要重新连接或不可用时说明原因。未连接且可用时不写。 */
 function describe(account: ScrobbleAccountDTO, unavailable: boolean, admin: boolean): ReactNode {
+  const m = messagesFor(scrobblingMessages);
   if (account.state === "disconnected") {
     if (!unavailable) return undefined;
-    return admin ? "还没有应用密钥。点击钥匙图标填写后，成员才能连接。" : "管理员尚未配置，暂时无法连接。";
+    return admin ? m.noKeyAdmin : m.notConfigured;
   }
   const parts: ReactNode[] = [
     <span key="user" className={styles.username}>
@@ -182,37 +187,38 @@ function describe(account: ScrobbleAccountDTO, unavailable: boolean, admin: bool
   if (unavailable) {
     parts.push(
       <span key="missing" className={styles.warning}>
-        {admin ? "还没有应用密钥，点击钥匙图标填写。" : "管理员尚未配置，暂时无法同步。"}
+        {admin ? m.noKeyAdminShort : m.notConfiguredSync}
       </span>,
     );
   } else if (account.state === "reauth_required") {
     parts.push(
       <span key="reauth" className={styles.warning}>
-        {(account.last_error === null ? undefined : reauthReasons[account.last_error]) ?? "授权已失效，请重新连接。"}
+        {(account.last_error === null ? undefined : reauthReasons[account.last_error]) ?? m.authExpired}
       </span>,
     );
   } else if (account.last_sent_at !== null) {
     parts.push(
       <time key="sent" dateTime={account.last_sent_at} title={formatDateTime(account.last_sent_at)}>
-        上次同步 {formatRelativeTime(account.last_sent_at)}
+        {m.lastSynced} {formatRelativeTime(account.last_sent_at)}
       </time>,
     );
   }
   const pending = describePending(account);
   if (pending !== null) parts.push(<span key="pending">{pending}</span>);
-  if (account.state === "active" && account.last_error === "upstream_unavailable" && pendingTotal(account) > 0) parts.push(<span key="retry">服务暂时不可用，将稍后重试</span>);
+  if (account.state === "active" && account.last_error === "upstream_unavailable" && pendingTotal(account) > 0) parts.push(<span key="retry">{m.retryLater}</span>);
   return <span className={styles.meta}>{parts}</span>;
 }
 
 /** 待同步：“待同步 记录 12、红心 3、歌单 1”，只列不为零的几类；都为零时不写。新播放和补发的记录合在一起算。 */
 function describePending(account: ScrobbleAccountDTO): string | null {
+  const m = messagesFor(scrobblingMessages);
   const counts: [string, number][] = [
-    ["记录", account.pending + account.pending_history],
-    ["红心", account.pending_loves],
-    ["歌单", account.pending_playlists],
+    [m.pendingScrobbles, account.pending + account.pending_history],
+    [m.pendingLoves, account.pending_loves],
+    [m.pendingPlaylists, account.pending_playlists],
   ];
-  const shown = counts.filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`);
-  return shown.length === 0 ? null : `待同步 ${shown.join("、")}`;
+  const shown = counts.filter(([, count]) => count > 0).map(([label, count]) => m.pendingItem(label, count));
+  return shown.length === 0 ? null : m.pending(shown);
 }
 
 /**
@@ -220,6 +226,7 @@ function describePending(account: ScrobbleAccountDTO): string | null {
  * 结果用顶部提示。改后所有已同步的歌单跟着改。
  */
 function PlaylistsPublicToggle({ value }: { value: boolean }) {
+  const m = useMessages(scrobblingMessages);
   const save = useSetPlaylistsPublic();
   const toaster = useToast();
   const shown = save.isPending ? save.variables : value;
@@ -227,8 +234,8 @@ function PlaylistsPublicToggle({ value }: { value: boolean }) {
     <Button
       variant="icon"
       icon={shown ? <Globe size={16} /> : <Lock size={16} />}
-      label="公开同步到 ListenBrainz 的歌单"
-      tooltip={shown ? "歌单公开：所有人都能在 ListenBrainz 上看到。点击改为私有" : "歌单私有：只有你能在 ListenBrainz 上看到。点击改为公开"}
+      label={m.publicPlaylists}
+      tooltip={shown ? m.publicTip : m.privateTip}
       aria-pressed={shown}
       busy={save.isPending}
       onClick={() =>
@@ -236,11 +243,11 @@ function PlaylistsPublicToggle({ value }: { value: boolean }) {
           onSuccess: (response) =>
             toaster.show({
               tone: "success",
-              message: response.data.listenbrainz.playlists_public === true ? "ListenBrainz 上的歌单已改为公开" : "ListenBrainz 上的歌单已改为私有",
+              message: response.data.listenbrainz.playlists_public === true ? m.madePublic : m.madePrivate,
               key: "scrobbling-playlists-public",
             }),
           onError: (error) =>
-            toaster.show(failureToast(error, { title: "无法更改", context: "write", messages: { not_connected: "ListenBrainz 已断开，请先连接。" }, key: "scrobbling-playlists-public" })),
+            toaster.show(failureToast(error, { title: m.changeFailed, context: "write", messages: { not_connected: m.notConnected }, key: "scrobbling-playlists-public" })),
         })
       }
     />

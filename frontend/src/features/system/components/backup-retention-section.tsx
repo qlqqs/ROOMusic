@@ -1,20 +1,19 @@
 import { Check } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CheckboxRow, ConfirmDialog, FailureNotice, FieldError, Notice, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
-import { RETENTION_COUNT_RANGE, RETENTION_DAYS_RANGE, type BackupRetentionDTO } from "../api/decoders";
+import { type BackupRetentionDTO, RETENTION_COUNT_RANGE, RETENTION_DAYS_RANGE } from "../api/decoders";
 import { useBackupOverview } from "../hooks/use-backup-overview";
 import { useSaveRetention } from "../hooks/use-save-retention";
 import {
-  BACKUP_RETENTION_MESSAGES,
-  RETENTION_UNREADABLE_MESSAGE,
+  backupRetentionMessages,
   retentionConfirmText,
-  retentionCountError,
-  retentionDaysError,
   retentionFailedText,
   retentionSavedText,
 } from "./backup-messages";
 import styles from "./backup-retention-section.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { systemMessages } from "../messages";
 
 // 服务器读不到规则时表单用的默认值（与从未保存过时的默认一致）；勾着“不限”的那一项，数字框里放这些值。
 const DEFAULT_DAYS = 14;
@@ -46,11 +45,12 @@ function parseLimit(value: string, range: { min: number; max: number }): number 
  * 保存先不带确认提交：会删除旧备份时服务器什么都不改、只回答份数，这时弹确认框，确认后再带确认提交，取消则恢复原值。保存失败也恢复原值并显示错误。
  */
 export function BackupRetentionSection() {
+  const m = useMessages(systemMessages);
   const overview = useBackupOverview();
   const [savedText, setSavedText] = useState("");
   return (
     <SettingsGroup
-      title="自动清理"
+      title={m.autoCleanup}
       status={
         <p role="status" className={styles.saved}>
           {savedText === "" ? null : (
@@ -62,7 +62,7 @@ export function BackupRetentionSection() {
         </p>
       }
     >
-      <QueryContent query={overview} loading={<Skeleton label="正在加载自动清理设置…" lines={2} />}>
+      <QueryContent query={overview} loading={<Skeleton label={m.loadingCleanup} lines={2} />}>
         {(data) => <RetentionForm retention={data.retention} onSaved={setSavedText} />}
       </QueryContent>
     </SettingsGroup>
@@ -71,6 +71,7 @@ export function BackupRetentionSection() {
 
 /** onSaved：保存结果的一句话（“已保存。”），空串表示清掉。 */
 function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO | null; onSaved: (text: string) => void }) {
+  const m = useMessages(systemMessages);
   const save = useSaveRetention();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Errors>(noErrors);
@@ -88,8 +89,8 @@ function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO |
     const days = next.daysUnlimited ? null : parseLimit(next.days, RETENTION_DAYS_RANGE);
     const count = next.countUnlimited ? null : parseLimit(next.count, RETENTION_COUNT_RANGE);
     const found: Errors = {
-      days: !next.daysUnlimited && days === null ? retentionDaysError : null,
-      count: !next.countUnlimited && count === null ? retentionCountError : null,
+      days: !next.daysUnlimited && days === null ? m.retentionDaysError : null,
+      count: !next.countUnlimited && count === null ? m.retentionCountError : null,
     };
     setErrors(found);
     if (found.days !== null || found.count !== null) return null;
@@ -193,12 +194,12 @@ function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO |
 
   return (
     <>
-      {retention === null ? <Notice tone="warning">{RETENTION_UNREADABLE_MESSAGE}</Notice> : null}
+      {retention === null ? <Notice tone="warning">{m.retentionUnreadable}</Notice> : null}
       {/* 两行在卡片里贴边，自己画行间的分隔线（设置行不是卡片的直接子元素）。 */}
       <div className={styles.form} data-settings-flush="">
         <LimitField
-          legend="保留天数"
-          unit="天"
+          legend={m.keepDays}
+          unit={m.days}
           range={RETENTION_DAYS_RANGE}
           value={form.days}
           unlimited={form.daysUnlimited}
@@ -213,8 +214,8 @@ function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO |
           onUnlimited={(daysUnlimited) => commitUnlimited(edit({ daysUnlimited }), daysUnlimited)}
         />
         <LimitField
-          legend="保留份数"
-          unit="份"
+          legend={m.keepCount}
+          unit={m.copies}
           range={RETENTION_COUNT_RANGE}
           value={form.count}
           unlimited={form.countUnlimited}
@@ -230,13 +231,13 @@ function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO |
         />
       </div>
       {failedDeletions > 0 ? <Notice tone="warning">{retentionFailedText(failedDeletions)}</Notice> : null}
-      {save.isError && confirming === null ? <FailureNotice error={save.error} context="write" messages={BACKUP_RETENTION_MESSAGES} /> : null}
+      {save.isError && confirming === null ? <FailureNotice error={save.error} context="write" messages={backupRetentionMessages()} /> : null}
       <ConfirmDialog
         open={confirming !== null}
-        title="保存清理设置？"
-        confirmLabel="保存并删除"
+        title={m.saveCleanupQuestion}
+        confirmLabel={m.saveAndDelete}
         pending={save.isPending}
-        error={save.isError ? <FailureNotice error={save.error} context="write" messages={BACKUP_RETENTION_MESSAGES} /> : undefined}
+        error={save.isError ? <FailureNotice error={save.error} context="write" messages={backupRetentionMessages()} /> : undefined}
         onConfirm={confirm}
         onCancel={() => {
           // 不保存：恢复原值。
@@ -283,6 +284,7 @@ function LimitField({
   onEnter: (event: KeyboardEvent<HTMLInputElement>) => void;
   onUnlimited: (unlimited: boolean) => void;
 }) {
+  const m = useMessages(systemMessages);
   return (
     <SettingRow label={legend} plainLabel>
       {(ids) => {
@@ -320,7 +322,7 @@ function LimitField({
                   if (!checked) inputRef.current?.focus();
                 }}
               >
-                不限
+                {m.unlimited}
               </CheckboxRow>
             </div>
             {error === null || unlimited ? null : (

@@ -6,7 +6,7 @@ import { formatDateTime } from "../../../shared/lib/time";
 import { IconLink, Notice, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { albumArtistOf, Cover } from "../../catalog";
-import { RecheckButton, ReleaseCorrections, ReleaseRelaxedMatch, SourcePills, SourceTable, sourcesVerdict, useReleaseMatchResults } from "../../curation";
+import { RecheckButton, ReleaseCorrections, ReleaseRelaxedMatch, SourcePills, sourcesVerdict, SourceTable, useReleaseMatchResults } from "../../curation";
 import {
   CorrectionShelvedSection,
   FieldsSection,
@@ -23,6 +23,8 @@ import type { DoneMarkDTO, ReleaseInboxItemDTO } from "../api/decoders";
 import { doneCategoryIcons, doneCategoryLabels, HandlerIcon, handlerName } from "./inbox-marks";
 import { PluginDataSection } from "./plugin-data";
 import styles from "./release-pane.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { inboxMessages } from "../messages";
 
 type ReleasePaneProps = {
   releaseId: string;
@@ -52,6 +54,7 @@ function HandledLine({ mark }: { mark: DoneMarkDTO }) {
 }
 
 function ReleaseHeader({ data, extra, actions }: { data: ReleaseIssuesDTO; extra: ReactNode; actions: ReactNode }) {
+  const m = useMessages(inboxMessages);
   const { release } = data;
   return (
     <header className={styles.header}>
@@ -68,7 +71,7 @@ function ReleaseHeader({ data, extra, actions }: { data: ReleaseIssuesDTO; extra
       </div>
       <div className={styles.headActions}>
         <IconLink
-          label="打开此专辑"
+          label={m.openAlbum}
           icon={<ExternalLink size={16} />}
           renderLink={(props) => <Link to="/albums/$groupId" params={{ groupId: data.group_id }} search={{ release: release.id }} {...props} />}
         />
@@ -136,12 +139,13 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
  * 插件给的资料、归组、缺失曲目与修正搁置。已处理里先列出各类的处理者，再给出复核与撤销：已核对的各项、忽略过的来源、放宽匹配与模型修正。
  */
 export function ReleasePane({ releaseId, ...props }: ReleasePaneProps) {
+  const m = useMessages(inboxMessages);
   const issues = useReleaseIssues(releaseId);
   if (issues.status === "error" && isHttpFailure(failureOf(issues.error), 404, "not_found")) {
-    return <Notice tone="warning">此发行已不存在，可能已重新扫描。</Notice>;
+    return <Notice tone="warning">{m.releaseGone}</Notice>;
   }
   return (
-    <QueryContent query={issues} loading={<Skeleton label="正在加载此专辑…" lines={6} />}>
+    <QueryContent query={issues} loading={<Skeleton label={m.loadingAlbum} lines={6} />}>
       {(data) => <ReleaseBody data={data} {...props} />}
     </QueryContent>
   );

@@ -4,8 +4,10 @@ import { Button, QueryFailure, SettingRow, SettingsGroup, StatusTag } from "../.
 import { useSubsonicConnection } from "../hooks/use-subsonic";
 import { ApiKeyRows } from "./api-keys";
 import { ConfirmPasswordDialog } from "./confirm-password-dialog";
-import { JukeboxZoneRow, type JukeboxZoneOption } from "./jukebox-zone";
+import { type JukeboxZoneOption, JukeboxZoneRow } from "./jukebox-zone";
 import styles from "./subsonic.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { subsonicMessages } from "../messages";
 
 /** 客户端里填的服务器地址：当前页面的来源，客户端自己在后面拼 /rest/…。 */
 export function serverAddress(origin: string): string {
@@ -18,36 +20,37 @@ export function serverAddress(origin: string): string {
  * zones 是点唱机可以控制的本人播放区，由页面从播放设备里算出（subsonic 不导入 player）；还没读到时为 null。
  */
 export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZoneOption[] | null }) {
+  const m = useMessages(subsonicMessages);
   const connection = useSubsonicConnection();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   if (connection.isError) {
     return (
-      <SettingsGroup title="第三方客户端">
-        <QueryFailure query={connection} context="read" title="无法加载连接信息" />
+      <SettingsGroup title={m.clients}>
+        <QueryFailure query={connection} context="read" title={m.connectionLoadFailed} />
       </SettingsGroup>
     );
   }
   const data = connection.data;
   if (data === undefined || !data.enabled) return null;
   return (
-    <SettingsGroup title="第三方客户端" headingRef={headingRef}>
-      <SettingRow label="服务器地址" description="在 Symfonium、Feishin 等支持 Subsonic 的客户端中填写。" plainLabel>
-        <CopyValue name="服务器地址" value={serverAddress(window.location.origin)} />
+    <SettingsGroup title={m.clients} headingRef={headingRef}>
+      <SettingRow label={m.serverAddress} description={m.serverAddressDescription} plainLabel>
+        <CopyValue name={m.serverAddress} value={serverAddress(window.location.origin)} />
       </SettingRow>
-      <SettingRow label="用户名" plainLabel>
-        <CopyValue name="用户名" value={data.username} />
+      <SettingRow label={m.username} plainLabel>
+        <CopyValue name={m.username} value={data.username} />
       </SettingRow>
       <SettingRow
-        label="密码"
-        description={data.ready ? "使用登录密码连接。" : "使用登录密码连接。大多数客户端使用令牌登录，需要先在此确认一次密码。"}
+        label={m.password}
+        description={data.ready ? m.passwordReady : m.passwordNeedsConfirm}
         plainLabel
       >
         {data.ready ? (
-          <StatusTag icon={<Check size={14} />}>已就绪</StatusTag>
+          <StatusTag icon={<Check size={14} />}>{m.ready}</StatusTag>
         ) : (
           <Button icon={<KeyRound size={16} />} onClick={() => setDialogOpen(true)}>
-            确认密码
+            {m.confirmPassword}
           </Button>
         )}
       </SettingRow>
@@ -71,6 +74,7 @@ export function ClientConnectionSettings({ zones }: { zones: readonly JukeboxZon
  * 复制后图标换成对勾、读屏名换成“已复制”，两秒后复原。
  */
 function CopyValue({ name, value }: { name: string; value: string }) {
+  const m = useMessages(subsonicMessages);
   const [copied, setCopied] = useState(false);
   const canCopy = typeof navigator !== "undefined" && navigator.clipboard !== undefined;
   useEffect(() => {
@@ -85,7 +89,7 @@ function CopyValue({ name, value }: { name: string; value: string }) {
         <Button
           variant="icon"
           icon={copied ? <Check size={16} /> : <Copy size={16} />}
-          label={copied ? `已复制${name}` : `复制${name}`}
+          label={copied ? m.copied(name) : m.copy(name)}
           onClick={() => {
             void navigator.clipboard.writeText(value).then(() => setCopied(true));
           }}

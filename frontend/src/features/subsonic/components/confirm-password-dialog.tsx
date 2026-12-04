@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { describeError, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { useConfirmSubsonicPassword } from "../hooks/use-subsonic";
 import styles from "./subsonic.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { subsonicMessages } from "../messages";
 
 type ConfirmPasswordDialogProps = {
   open: boolean;
@@ -49,20 +51,21 @@ function DialogContent(props: ContentProps) {
 
 /** 成功：表单卸载后焦点移到“完成”上，结果文字经 aria-describedby 一起读出。 */
 function Confirmed({ titleId, headingRef, onClose }: ContentProps) {
+  const m = useMessages(subsonicMessages);
   const resultId = useId();
   const doneRef = useRef<HTMLButtonElement>(null);
   useEffect(() => doneRef.current?.focus(), []);
   return (
     <>
-      <DialogHeader titleId={titleId} title="确认登录密码" headingRef={headingRef} />
+      <DialogHeader titleId={titleId} title={m.confirmLoginPassword} headingRef={headingRef} />
       <DialogBody>
         <p id={resultId} className={styles.lead}>
-          已确认，客户端现在可以登录。
+          {m.confirmed}
         </p>
       </DialogBody>
       <DialogFooter>
         <Button ref={doneRef} variant="primary" aria-describedby={resultId} onClick={() => onClose(true)}>
-          完成
+          {m.done}
         </Button>
       </DialogFooter>
     </>
@@ -70,11 +73,12 @@ function Confirmed({ titleId, headingRef, onClose }: ContentProps) {
 }
 
 const failureText = {
-  too_many_attempts: "密码错误次数过多，请几分钟后再试。",
-  subsonic_disabled: "管理员已停用第三方客户端连接。",
+  get too_many_attempts() { return messagesFor(subsonicMessages).tooManyAttempts; },
+  get subsonic_disabled() { return messagesFor(subsonicMessages).subsonicDisabled; },
 };
 
 function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfirmed }: ContentProps & { onConfirmed: () => void }) {
+  const m = useMessages(subsonicMessages);
   const [password, setPassword] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
@@ -85,7 +89,7 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
     event.preventDefault();
     if (pending) return;
     if (password === "") {
-      setFieldError("请输入登录密码。");
+      setFieldError(m.passwordRequired);
       passwordRef.current?.focus();
       return;
     }
@@ -94,7 +98,7 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
       onSuccess: onConfirmed,
       onError: (error) => {
         if (isHttpFailure(failureOf(error), 403, "current_password_incorrect")) {
-          setFieldError("密码不正确。");
+          setFieldError(m.passwordWrong);
           passwordRef.current?.focus();
           return;
         }
@@ -105,13 +109,13 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="确认登录密码" headingRef={headingRef} onClose={() => onClose(false)} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.confirmLoginPassword} headingRef={headingRef} onClose={() => onClose(false)} closeDisabled={pending} />
       <DialogBody>
-        <p className={styles.lead}>服务器将使用实例密钥加密保存一份登录密码，用于验证客户端的令牌登录。修改密码后会自动更新。</p>
+        <p className={styles.lead}>{m.confirmLead}</p>
         <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
         <TextField
           ref={passwordRef}
-          label="登录密码"
+          label={m.loginPassword}
           type="password"
           autoComplete="current-password"
           value={password}
@@ -125,10 +129,10 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
       </DialogBody>
       <DialogFooter>
         <Button onClick={() => onClose(false)} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在确认…" : "确认"}
+          {pending ? m.confirming : m.confirm}
         </Button>
       </DialogFooter>
     </form>
@@ -137,12 +141,13 @@ function ConfirmForm({ titleId, headingRef, username, mutation, onClose, onConfi
 
 /** 字段以外的失败：结果不确定时让用户刷新后看状态，不自动重试。 */
 function ConfirmFailure({ error }: { error: unknown }) {
+  const m = useMessages(subsonicMessages);
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
+  const description = describeError(error, { context: "write", messages: failureText });
   return (
-    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法确认密码"} requestId={description.requestId}>
-      {uncertain ? "无法确认是否已保存。请刷新页面，查看“密码”一行的状态。" : description.message}
+    <Notice tone="error" title={uncertain ? m.outcomeUnknown : m.confirmFailed} requestId={description.requestId}>
+      {uncertain ? m.confirmOutcomeUnknown : description.message}
     </Notice>
   );
 }

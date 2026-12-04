@@ -6,10 +6,11 @@ import type { BackupStatusDTO, BuildInfoDTO } from "../api/decoders";
 import { useBackupOverview } from "../hooks/use-backup-overview";
 import { useBuildInfo } from "../hooks/use-build-info";
 import { useStartBackup } from "../hooks/use-start-backup";
-import { BACKUP_BUSY_MESSAGE } from "./backup-messages";
 import styles from "./backup-status-section.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { systemMessages } from "../messages";
 
-const versionText = (info: BuildInfoDTO | undefined) => (info === undefined ? UNKNOWN_TIME : (info.version ?? "开发版"));
+const versionText = (info: BuildInfoDTO | undefined) => (info === undefined ? UNKNOWN_TIME : (info.version ?? messagesFor(systemMessages).devBuild));
 
 /**
  * 备份页的“状态”卡片：最近一次成功、下次自动备份与版本各一行（值靠右），标题行右侧是“立即备份”。
@@ -17,6 +18,7 @@ const versionText = (info: BuildInfoDTO | undefined) => (info === undefined ? UN
  * 另一个进程正在备份（409 backup_busy）不是错误，只用一句普通提示；其他写失败照常显示错误与“重试”。
  */
 export function BackupStatusSection() {
+  const m = useMessages(systemMessages);
   const overview = useBackupOverview();
   const version = useBuildInfo();
   const start = useStartBackup();
@@ -28,32 +30,32 @@ export function BackupStatusSection() {
 
   return (
     <SettingsGroup
-      title="状态"
+      title={m.status}
       action={
         <Button icon={<DatabaseBackup size={16} />} busy={busy} onClick={begin}>
-          {busy ? "正在备份" : "立即备份"}
+          {busy ? m.backingUp : m.backupNow}
         </Button>
       }
       footer={
         <>
-          {version.isError ? <FailureNotice error={version.error} action={<Button onClick={() => void version.refetch()}>重试</Button>} /> : null}
-          {otherBackupRunning ? <Notice tone="info">{BACKUP_BUSY_MESSAGE}</Notice> : null}
+          {version.isError ? <FailureNotice error={version.error} action={<Button onClick={() => void version.refetch()}>{m.retry}</Button>} /> : null}
+          {otherBackupRunning ? <Notice tone="info">{m.backupBusy}</Notice> : null}
           {start.isError && !otherBackupRunning ? (
-            <FailureNotice error={start.error} context="write" action={<Button onClick={begin}>重试</Button>} />
+            <FailureNotice error={start.error} context="write" action={<Button onClick={begin}>{m.retry}</Button>} />
           ) : null}
         </>
       }
     >
-      <QueryContent query={overview} loading={<Skeleton label="正在加载备份状态…" lines={2} />}>
+      <QueryContent query={overview} loading={<Skeleton label={m.loadingStatus} lines={2} />}>
         {(data) => (
           <>
-            <SettingRow label="最近一次成功" plainLabel>
-              <span className={styles.value}>{data.status.last_success_at === null ? "无" : formatDateTime(data.status.last_success_at)}</span>
+            <SettingRow label={m.lastSuccess} plainLabel>
+              <span className={styles.value}>{data.status.last_success_at === null ? m.none : formatDateTime(data.status.last_success_at)}</span>
             </SettingRow>
-            <SettingRow label="下次自动备份" plainLabel>
+            <SettingRow label={m.nextBackup} plainLabel>
               <span className={styles.value}>{data.status.next_scheduled_at === null ? UNKNOWN_TIME : formatDateTime(data.status.next_scheduled_at)}</span>
             </SettingRow>
-            <SettingRow label="版本" plainLabel>
+            <SettingRow label={m.version} plainLabel>
               <span className={styles.value}>{versionText(version.data)}</span>
             </SettingRow>
             <StatusWarning status={data.status} />
@@ -66,7 +68,8 @@ export function BackupStatusSection() {
 
 /** 目录不可用时备份一定会失败，只说目录；目录正常而最近一次失败时说一句（正在备份时不提示，结果马上就有）。 */
 function StatusWarning({ status }: { status: BackupStatusDTO }) {
-  if (status.directory !== "ready") return <Notice tone="warning">无法写入备份目录，请检查部署设置。</Notice>;
+  const m = useMessages(systemMessages);
+  if (status.directory !== "ready") return <Notice tone="warning">{m.dirNotWritable}</Notice>;
   if (status.last_failure === null || status.running !== null) return null;
-  return <Notice tone="warning">{formatDateTime(status.last_failure.at)} 的备份失败。</Notice>;
+  return <Notice tone="warning">{m.backupFailedAt(formatDateTime(status.last_failure.at))}</Notice>;
 }

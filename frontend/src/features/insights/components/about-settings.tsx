@@ -1,11 +1,13 @@
 import { ArrowUpRight, Blocks, Check, Code, Copy, Download, MessageSquareWarning, Scale, ScrollText, Stethoscope } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { useViewerScope } from "../../auth";
 import { useBuildInfo, useDiagnosticsExport } from "../../system";
 import { FailureNotice, QueryContent, SettingsGroup, Skeleton, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { useAbout } from "../hooks/use-insights";
-import { projectLinks, type BuildLine } from "./project-links";
+import { type BuildLine, projectLinks } from "./project-links";
 import styles from "./about-settings.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { insightsMessages } from "../messages";
 
 const ICON = 18;
 
@@ -14,10 +16,11 @@ const ICON = 18;
  * 项目（源代码、更新说明、许可、第三方许可）与反馈（反馈问题，管理员另有复制诊断信息）。每行图标、短名称、右侧的值，整行可点。
  */
 export function AboutSettings({ mark }: { mark: ReactNode }) {
+  const m = useMessages(insightsMessages);
   const about = useAbout();
   const { viewer } = useViewerScope();
   return (
-    <QueryContent query={about} loading={<Skeleton label="正在加载…" lines={3} />}>
+    <QueryContent query={about} loading={<Skeleton label={m.loading} lines={3} />}>
       {(data) => (viewer.role === "admin" ? <AdminAbout mark={mark} sourceUrl={data.source_url} /> : <About mark={mark} sourceUrl={data.source_url} build={null} />)}
     </QueryContent>
   );
@@ -39,6 +42,7 @@ type AboutProps = {
 };
 
 function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: AboutProps) {
+  const m = useMessages(insightsMessages);
   const nameId = useId();
   const links = projectLinks(sourceUrl, build);
   const version = build?.version ?? null;
@@ -53,29 +57,29 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: Ab
         </h2>
         {build !== null ? <Build build={build} commitUrl={links.commit} /> : buildPending ? <span className={styles.buildPlaceholder} /> : null}
       </section>
-      <SettingsGroup title="项目">
+      <SettingsGroup title={m.project}>
         <ul className={styles.list} data-settings-flush="">
-          <LinkRow href={links.source} label="源代码" icon={links.releaseNotes !== null ? <GitHubMark /> : <Code size={ICON} aria-hidden="true" />} value={links.sourceLabel} />
+          <LinkRow href={links.source} label={m.sourceCode} icon={links.releaseNotes !== null ? <GitHubMark /> : <Code size={ICON} aria-hidden="true" />} value={links.sourceLabel} />
           {links.releaseNotes === null ? null : (
             <LinkRow
               href={links.releaseNotes}
-              label="更新说明"
-              name={version === null ? "更新说明" : `${version} 的更新说明`}
+              label={m.releaseNotes}
+              name={version === null ? m.releaseNotes : m.releaseNotesOf(version)}
               icon={<ScrollText size={ICON} aria-hidden="true" />}
               value={version}
             />
           )}
-          <LinkRow href={links.license} label="许可" name="许可 AGPL-3.0" icon={<Scale size={ICON} aria-hidden="true" />} value="AGPL-3.0" />
-          {links.thirdParty === null ? null : <LinkRow href={links.thirdParty} label="第三方许可" icon={<Blocks size={ICON} aria-hidden="true" />} />}
+          <LinkRow href={links.license} label={m.license} name={m.licenseName} icon={<Scale size={ICON} aria-hidden="true" />} value="AGPL-3.0" />
+          {links.thirdParty === null ? null : <LinkRow href={links.thirdParty} label={m.thirdPartyLicenses} icon={<Blocks size={ICON} aria-hidden="true" />} />}
         </ul>
       </SettingsGroup>
       {links.feedback === null && diagnostics === undefined ? null : (
         <SettingsGroup
-          title="反馈"
-          footer={diagnostics === undefined || diagnostics.error === null ? undefined : <FailureNotice error={diagnostics.error} title="无法获取诊断信息" />}
+          title={m.feedback}
+          footer={diagnostics === undefined || diagnostics.error === null ? undefined : <FailureNotice error={diagnostics.error} title={m.diagnosticsFailed} />}
         >
           <ul className={styles.list} data-settings-flush="">
-            {links.feedback === null ? null : <LinkRow href={links.feedback} label="反馈问题" icon={<MessageSquareWarning size={ICON} aria-hidden="true" />} value="GitHub Issues" />}
+            {links.feedback === null ? null : <LinkRow href={links.feedback} label={m.reportIssue} icon={<MessageSquareWarning size={ICON} aria-hidden="true" />} value="GitHub Issues" />}
             {diagnostics === undefined ? null : <DiagnosticsRow diagnostics={diagnostics} />}
           </ul>
         </SettingsGroup>
@@ -85,13 +89,14 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: Ab
 }
 
 function Build({ build, commitUrl }: { build: BuildLine; commitUrl: string | null }) {
+  const m = useMessages(insightsMessages);
   const commit = build.commit?.slice(0, 7) ?? null;
   const tip = useTooltip(commit === null ? undefined : `commit ${commit}`);
   return (
     <p className={styles.build}>
       <span>
-        <VisuallyHidden>版本 </VisuallyHidden>
-        {build.version ?? "开发版本"}
+        <VisuallyHidden>{m.versionPrefix}</VisuallyHidden>
+        {build.version ?? m.devBuild}
       </span>
       {commit === null || commitUrl === null ? null : (
         <>
@@ -120,9 +125,8 @@ function LinkRow({ href, label, name, icon, value = null }: { href: string; labe
 }
 
 function DiagnosticsRow({ diagnostics }: { diagnostics: ReturnType<typeof useDiagnosticsExport> }) {
-  const verbOf = (delivery: "copy" | "download") => (delivery === "copy" ? "复制" : "下载");
-  const verb = verbOf(diagnostics.delivery);
-  const label = diagnostics.done !== null ? `已${verbOf(diagnostics.done)}诊断信息` : diagnostics.pending ? `正在${verb}诊断信息` : `${verb}诊断信息`;
+  const m = useMessages(insightsMessages);
+  const label = diagnostics.done !== null ? m.diagnostics(diagnostics.done, "done") : m.diagnostics(diagnostics.delivery, diagnostics.pending ? "pending" : "idle");
   const Trail = diagnostics.done !== null ? Check : diagnostics.delivery === "copy" ? Copy : Download;
   return (
     <li>

@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { describeError, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { Server } from "lucide-react";
 import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { useConnectListenBrainz } from "../hooks/use-scrobbling";
 import styles from "./scrobbling.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { scrobblingMessages } from "../messages";
 
 export const officialListenBrainz = "https://api.listenbrainz.org";
 
@@ -37,6 +39,7 @@ type FormProps = {
 
 /** 内容只在打开时挂载：每次打开都从空令牌开始。 */
 function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: FormProps) {
+  const m = useMessages(scrobblingMessages);
   const { reset } = mutation;
   useEffect(() => reset(), [reset]);
   const custom = savedBaseURL !== null && savedBaseURL !== officialListenBrainz ? savedBaseURL : "";
@@ -61,7 +64,7 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
     if (pending) return;
     const value = token.trim();
     if (value === "") {
-      setTokenError("请填写用户令牌。");
+      setTokenError(m.tokenRequired);
       tokenRef.current?.focus();
       return;
     }
@@ -74,15 +77,15 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
         onError: (error) => {
           const apiFailure = failureOf(error);
           if (isHttpFailure(apiFailure, 400, "invalid_credential")) {
-            setTokenError("令牌无效。");
+            setTokenError(m.tokenInvalid);
             tokenRef.current?.focus();
           } else if (isHttpFailure(apiFailure, 403, "address_not_allowed")) {
             setShowAddress(true);
-            setAddressError("此地址未被允许访问，请管理员将其加入出站允许列表。");
+            setAddressError(m.addressNotAllowed);
             addressRef.current?.focus();
           } else if (isHttpFailure(apiFailure, 400, "invalid_input") && base !== "") {
             setShowAddress(true);
-            setAddressError("地址格式无效，应以 http:// 或 https:// 开头。");
+            setAddressError(m.addressInvalid);
             addressRef.current?.focus();
           } else {
             setFailure(error);
@@ -94,18 +97,18 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="连接 ListenBrainz" onClose={() => onClose(null)} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.connectListenBrainz} onClose={() => onClose(null)} closeDisabled={pending} />
       <DialogBody>
         <p className={styles.lead}>
-          在 ListenBrainz 的
+          {m.tokenHelpBefore}
           <a href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer">
-            设置页
+            {m.settingsPage}
           </a>
-          复制用户令牌。令牌将加密保存，仅用于提交你的听歌记录。
+          {m.tokenHelpAfter}
         </p>
         <TextField
           ref={tokenRef}
-          label="用户令牌"
+          label={m.userToken}
           type="password"
           autoComplete="off"
           spellCheck={false}
@@ -119,12 +122,12 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
         {showAddress ? (
           <TextField
             ref={addressRef}
-            label="服务地址"
+            label={m.serviceAddress}
             type="url"
             inputMode="url"
             spellCheck={false}
             placeholder={officialListenBrainz}
-            description="兼容 ListenBrainz 接口的自建服务；留空则使用官方地址。"
+            description={m.serviceAddressDescription}
             value={address}
             error={addressError}
             onChange={(event) => {
@@ -135,7 +138,7 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
         ) : (
           <span>
             <Button icon={<Server size={16} />} onClick={() => setShowAddress(true)}>
-              自建服务
+              {m.selfHosted}
             </Button>
           </span>
         )}
@@ -143,10 +146,10 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
       </DialogBody>
       <DialogFooter>
         <Button onClick={() => onClose(null)} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在校验…" : "连接"}
+          {pending ? m.verifying : m.connect}
         </Button>
       </DialogFooter>
     </form>
@@ -154,12 +157,13 @@ function ConnectForm({ titleId, tokenRef, savedBaseURL, mutation, onClose }: For
 }
 
 function ConnectFailure({ error }: { error: unknown }) {
+  const m = useMessages(scrobblingMessages);
   const apiFailure = failureOf(error);
   const uncertain = isOutcomeUncertain(apiFailure);
-  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write" });
+  const description = describeError(error, { context: "write" });
   return (
-    <Notice tone="error" title={uncertain ? "无法确认结果" : "无法连接"} requestId={description.requestId}>
-      {uncertain ? "无法确认是否已保存。请关闭对话框，查看 ListenBrainz 一行的状态。" : description.message}
+    <Notice tone="error" title={uncertain ? m.outcomeUnknown : m.connectFailed} requestId={description.requestId}>
+      {uncertain ? m.lbOutcomeUnknown : description.message}
     </Notice>
   );
 }

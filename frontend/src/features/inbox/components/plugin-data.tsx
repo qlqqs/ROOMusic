@@ -5,24 +5,27 @@ import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { Button, Skeleton, useMutationToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { Cover, type ReleaseSummaryDTO } from "../../catalog";
-import { governanceKeys, revertOperation, ReviewAction, ReviewState, type FieldIssueDTO, type ReleaseCommands } from "../../governance";
+import { type FieldIssueDTO, governanceKeys, type ReleaseCommands, revertOperation, ReviewAction, ReviewState } from "../../governance";
 import { useTrackLyrics } from "../../player";
 import styles from "./release-pane.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { inboxMessages } from "../messages";
 
 /** 预览里最多显示的歌词行数。 */
 const LYRIC_PREVIEW_LINES = 3;
 
 function LyricsPreview({ trackId }: { trackId: string }) {
+  const m = useMessages(inboxMessages);
   const lyrics = useTrackLyrics(trackId);
-  if (lyrics.isPending) return <Skeleton label="正在读取歌词…" lines={2} />;
-  if (lyrics.isError || lyrics.data === null) return <p className={styles.muted}>读不到歌词。</p>;
+  if (lyrics.isPending) return <Skeleton label={m.readingLyrics} lines={2} />;
+  if (lyrics.isError || lyrics.data === null) return <p className={styles.muted}>{m.noLyrics}</p>;
   const lines = lyrics.data.lines.map((line) => line.text).filter((text) => text.trim() !== "");
   return (
     <p className={styles.lyrics}>
       {lines.slice(0, LYRIC_PREVIEW_LINES).map((text, index) => (
         <span key={`${index}:${text}`}>{text}</span>
       ))}
-      {lines.length > LYRIC_PREVIEW_LINES ? <span className={styles.muted}>…共 {lines.length} 行</span> : null}
+      {lines.length > LYRIC_PREVIEW_LINES ? <span className={styles.muted}>{m.linesTotal(lines.length)}</span> : null}
     </p>
   );
 }
@@ -49,6 +52,7 @@ export function PluginDataSection({
   commands: ReleaseCommands;
   refresh: () => Promise<unknown>;
 }) {
+  const m = useMessages(inboxMessages);
   const queryClient = useQueryClient();
   const scope = useViewerScope();
   const keys = useRef(new Map<string, string>());
@@ -63,7 +67,7 @@ export function PluginDataSection({
       if (scope.isCurrent()) void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
     },
   });
-  useMutationToast(revert, { success: "已撤销插件给的资料。", failure: { messages: { revert_conflict: "之后已有新的修改，无法直接撤销。请在操作记录中查看。" } } });
+  useMutationToast(revert, { success: m.pluginReverted, failure: { messages: { revert_conflict: m.revertConflict } } });
   const plugins = [...new Set(fields.map((field) => field.plugin?.source_name).filter((name): name is string => name !== undefined && name !== ""))];
   const ref = { release_id: release.id, revision, title: release.title };
   return (
@@ -71,20 +75,20 @@ export function PluginDataSection({
       <div className={styles.blockHead}>
         <h3 id={`plugin-data-${release.id}`} className={styles.blockTitle} tabIndex={-1}>
           <Plug size={16} aria-hidden="true" />
-          插件给的资料
-          <em>{plugins.length === 0 ? "没法自动核对" : `来自 ${plugins.join("、")}，没法自动核对`}</em>
+          {m.pluginData}
+          <em>{plugins.length === 0 ? m.cannotVerify : m.fromPlugins(plugins)}</em>
         </h3>
       </div>
       <ul className={styles.ledger}>
         {fields.map((field) => {
           const lyrics = field.field === "lyrics";
           const operationId = operationOf(field);
-          const label = lyrics ? "歌词" : "封面";
+          const label = lyrics ? m.lyrics : m.cover;
           return (
             <li key={field.issue ?? field.field} className={styles.ledgerRow}>
               <span className={styles.key}>
                 {label}
-                {lyrics && field.track_title !== null ? <small>{`${field.position === null ? "" : `第 ${field.position} 首`}《${field.track_title}》`}</small> : null}
+                {lyrics && field.track_title !== null ? <small>{m.trackRef(field.position, field.track_title)}</small> : null}
               </span>
               <div className={styles.preview}>
                 {lyrics ? (
@@ -98,7 +102,7 @@ export function PluginDataSection({
               <div className={styles.rowActions}>
                 {field.reviewable && field.basis !== null && field.issue !== undefined ? (
                   <>
-                    <ReviewState status={field.status} review={field.review} staleText="核对后插件资料已更改" />
+                    <ReviewState status={field.status} review={field.review} staleText={m.pluginChangedAfterReview} />
                     <ReviewAction subject={{ issue: field.issue, basis: field.basis, status: field.status, review: field.review, value: null }} release={ref} commands={commands} />
                   </>
                 ) : null}
@@ -108,9 +112,9 @@ export function PluginDataSection({
                     busy={revert.isPending && revert.variables === operationId}
                     disabled={revert.isSuccess && revert.variables === operationId}
                     onClick={() => revert.mutate(operationId)}
-                    aria-label={`撤销插件给的${label}`}
+                    aria-label={m.revertPlugin(label)}
                   >
-                    撤销
+                    {m.undo}
                   </Button>
                 )}
               </div>

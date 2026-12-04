@@ -1,9 +1,8 @@
 import { Download, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "../../../shared/lib/bytes";
-import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, DataTable, FailureNotice, MenuButton, Notice, QueryContent, SettingsGroup, Skeleton, VisuallyHidden, type Column } from "../../../shared/ui";
+import { Button, type Column, ConfirmDialog, DataTable, FailureNotice, MenuButton, Notice, QueryContent, SettingsGroup, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import { BACKUP_LIST_LIMIT, type BackupFileDTO } from "../api/decoders";
 import { backupDownloadPath } from "../api/endpoints";
 import { useBackupOverview } from "../hooks/use-backup-overview";
@@ -11,14 +10,15 @@ import { isBackupNotFound, useDeleteBackup } from "../hooks/use-delete-backup";
 import { useDeleteBackups } from "../hooks/use-delete-backups";
 import { backupSourceLabels } from "./backup-labels";
 import {
-  BACKUP_DELETE_MESSAGES,
-  BACKUP_DELETE_WARNING,
+  backupDeleteMessages,
   deletedManyAnnouncement,
   deleteManyFailedTitle,
   deleteManyTitle,
   selectedCountText,
 } from "./backup-messages";
 import styles from "./backup-files-section.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { systemMessages } from "../messages";
 
 const noBackups: readonly BackupFileDTO[] = [];
 
@@ -44,6 +44,7 @@ function downloadBackups(files: readonly BackupFileDTO[]) {
  * 删除成功后被删的行已经不在，焦点回到区段标题，结果只告诉读屏。已经不在的备份（404 或 missing）按删除成功处理。
  */
 export function BackupFilesSection() {
+  const m = useMessages(systemMessages);
   const overview = useBackupOverview();
   const remove = useDeleteBackup();
   const removeMany = useDeleteBackups();
@@ -94,7 +95,7 @@ export function BackupFilesSection() {
     setAnnouncement("");
     remove.mutate(removing.name, {
       onSuccess: () => {
-        closeAfterDelete("已删除");
+        closeAfterDelete(m.deleted);
         setRemoving(null);
       },
       onError: (error) => {
@@ -135,39 +136,39 @@ export function BackupFilesSection() {
   const columns: Column<BackupFileDTO>[] = [
     {
       id: "select",
-      header: "选择",
+      header: m.select,
       headerContent: (
         <span className={styles.headSelectAll}>
-          <SelectAll total={backups.length} count={chosen.length} label="全选" labelHidden onChange={selectAll} />
+          <SelectAll total={backups.length} count={chosen.length} label={m.selectAll} labelHidden onChange={selectAll} />
         </span>
       ),
       hideLabelWhenStacked: true,
       cell: (file) => (
         <label className={styles.check}>
           <input type="checkbox" checked={selected.has(file.name)} onChange={(event) => toggle(file.name, event.target.checked)} />
-          <VisuallyHidden>选择 {formatDateTime(file.created_at)} 的备份</VisuallyHidden>
+          <VisuallyHidden>{m.selectBackup(formatDateTime(file.created_at))}</VisuallyHidden>
         </label>
       ),
     },
-    { id: "time", header: "时间", rowHeader: true, nowrap: true, width: "38%", cell: (file) => formatDateTime(file.created_at) },
-    { id: "source", header: "来源", nowrap: true, width: "32%", cell: (file) => backupSourceLabels[file.source] },
-    { id: "size", header: "大小", numeric: true, nowrap: true, cell: (file) => formatBytes(file.size_bytes) },
+    { id: "time", header: m.time, rowHeader: true, nowrap: true, width: "38%", cell: (file) => formatDateTime(file.created_at) },
+    { id: "source", header: m.source, nowrap: true, width: "32%", cell: (file) => backupSourceLabels[file.source] },
+    { id: "size", header: m.size, numeric: true, nowrap: true, cell: (file) => formatBytes(file.size_bytes) },
     {
       id: "actions",
-      header: "操作",
-      headerContent: <VisuallyHidden>操作</VisuallyHidden>,
+      header: m.actions,
+      headerContent: <VisuallyHidden>{m.actions}</VisuallyHidden>,
       hideLabelWhenStacked: true,
       besideRowHeader: true,
       cell: (file) => (
         <MenuButton
           iconOnly
           icon={<MoreHorizontal size={18} />}
-          label={`${formatDateTime(file.created_at)} 的备份的更多操作`}
+          label={m.backupActions(formatDateTime(file.created_at))}
           actions={[
-            { id: "download", label: "下载", icon: <Download size={16} />, onSelect: () => downloadBackups([file]) },
+            { id: "download", label: m.download, icon: <Download size={16} />, onSelect: () => downloadBackups([file]) },
             {
               id: "delete",
-              label: "删除…",
+              label: m.deleteEllipsis,
               icon: <Trash2 size={16} />,
               danger: true,
               onSelect: () => {
@@ -184,36 +185,36 @@ export function BackupFilesSection() {
   return (
     <>
       <SettingsGroup
-        title="备份文件"
+        title={m.backupFiles}
         headingRef={headingRef}
-        footer={overview.data !== undefined && overview.data.total > overview.data.backups.length ? <p className={styles.note}>只显示最近 {BACKUP_LIST_LIMIT} 份。</p> : null}
+        footer={overview.data !== undefined && overview.data.total > overview.data.backups.length ? <p className={styles.note}>{m.onlyRecent(BACKUP_LIST_LIMIT)}</p> : null}
       >
-        <QueryContent query={overview} loading={<Skeleton label="正在加载备份文件…" lines={3} />}>
+        <QueryContent query={overview} loading={<Skeleton label={m.loadingFiles} lines={3} />}>
           {(data) =>
             data.backups.length === 0 ? (
-              <p>还没有备份。</p>
+              <p>{m.noBackups}</p>
             ) : (
               <>
                 {/* 操作条一直在（勾选前后高度相同）；窄容器里带着全选。 */}
                 <div className={styles.bulk} data-empty={chosen.length === 0 ? "" : undefined}>
                   <span className={styles.barSelectAll}>
-                    <SelectAll total={data.backups.length} count={chosen.length} label="全选" onChange={selectAll} />
+                    <SelectAll total={data.backups.length} count={chosen.length} label={m.selectAll} onChange={selectAll} />
                   </span>
                   {chosen.length === 0 ? (
-                    <span className={styles.total}>{formatCount(data.backups.length)} 份</span>
+                    <span className={styles.total}>{m.backupCount(data.backups.length)}</span>
                   ) : (
                     <>
                       <span className={styles.selectedCount}>{selectedCountText(chosen.length)}</span>
                       <span className={styles.bulkActions}>
                         <Button icon={<Download size={16} />} onClick={() => downloadBackups(chosen)}>
                           <span>
-                            下载<VisuallyHidden>所选的 {chosen.length} 份备份</VisuallyHidden>
+                            {m.download}<VisuallyHidden>{m.selectedBackups(chosen.length)}</VisuallyHidden>
                           </span>
                         </Button>
                         <span className={styles.danger}>
                           <Button icon={<Trash2 size={16} />} onClick={askRemoveMany}>
                             <span>
-                              删除<VisuallyHidden>所选的 {chosen.length} 份备份</VisuallyHidden>…
+                              {m.delete}<VisuallyHidden>{m.selectedBackups(chosen.length)}</VisuallyHidden>…
                             </span>
                           </Button>
                         </span>
@@ -222,7 +223,7 @@ export function BackupFilesSection() {
                   )}
                 </div>
                 <div className={styles.table}>
-                  <DataTable caption="备份文件" columns={columns} rows={data.backups} rowKey={(file) => file.name} />
+                  <DataTable caption={m.backupFiles} columns={columns} rows={data.backups} rowKey={(file) => file.name} />
                 </div>
               </>
             )
@@ -234,27 +235,27 @@ export function BackupFilesSection() {
       </VisuallyHidden>
       <ConfirmDialog
         open={removing !== null}
-        title={removing === null ? "" : `删除 ${formatDateTime(removing.created_at)} 的备份？`}
-        confirmLabel="删除"
+        title={removing === null ? "" : m.deleteOneTitle(formatDateTime(removing.created_at))}
+        confirmLabel={m.delete}
         pending={remove.isPending}
         error={
           remove.isError && !isBackupNotFound(remove.error) ? (
-            <FailureNotice error={remove.error} context="write" messages={BACKUP_DELETE_MESSAGES} />
+            <FailureNotice error={remove.error} context="write" messages={backupDeleteMessages()} />
           ) : undefined
         }
         onConfirm={confirmRemove}
         onCancel={() => setRemoving(null)}
       >
-        <p>{BACKUP_DELETE_WARNING}</p>
+        <p>{m.deleteWarning}</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={removingMany && chosen.length > 0}
         title={deleteManyTitle(chosen.length)}
-        confirmLabel="删除"
+        confirmLabel={m.delete}
         pending={removeMany.isPending}
         error={
           removeMany.isError ? (
-            <FailureNotice error={removeMany.error} context="write" messages={BACKUP_DELETE_MESSAGES} />
+            <FailureNotice error={removeMany.error} context="write" messages={backupDeleteMessages()} />
           ) : stillFailed.length > 0 ? (
             <Notice tone="error" title={deleteManyFailedTitle(stillFailed.length)}>
               <ul className={styles.failedList}>
@@ -268,7 +269,7 @@ export function BackupFilesSection() {
         onConfirm={confirmRemoveMany}
         onCancel={() => setRemovingMany(false)}
       >
-        <p>{BACKUP_DELETE_WARNING}</p>
+        <p>{m.deleteWarning}</p>
       </ConfirmDialog>
     </>
   );

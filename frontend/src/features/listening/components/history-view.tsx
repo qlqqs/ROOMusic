@@ -1,21 +1,22 @@
 import { Link } from "@tanstack/react-router";
 import { History, MoreHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { formatDateTime, formatRelativeTime } from "../../../shared/lib/time";
 import { EmptyState, MenuButton, Page, Pagination, QueryContent, Skeleton, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { useArtworkTint } from "../../catalog";
-import { CollectionHero, IconCover, SongsHeading, TrackTable, TrackTableRow, type TrackTableDetail } from "../../personal";
+import { CollectionHero, IconCover, SongsHeading, TrackTable, type TrackTableDetail, TrackTableRow } from "../../personal";
 import type { HistoryItemDTO } from "../api/decoders";
-import { historyTitleOf, PLAY_COUNT_RULE } from "../format";
+import { historyTitleOf, playCountRule } from "../format";
 import { useClearPlayHistory } from "../hooks/use-clear-play-history";
 import { useHistoryTracks } from "../hooks/use-history-tracks";
 import { useRemoveHistoryTrack } from "../hooks/use-remove-history-track";
 import { ClearHistoryDialog } from "./clear-history-dialog";
 import { RemoveTrackDialog } from "./remove-track-dialog";
 import styles from "./history-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { listeningMessages } from "../messages";
 
 type HistoryViewProps = {
   /** URL 里的页码，从 1 起。 */
@@ -30,8 +31,8 @@ type HistoryViewProps = {
 
 /** 专辑之后的两列：最近一次播放（相对时间）与播放次数。 */
 const historyDetails: readonly TrackTableDetail[] = [
-  { id: "played-at", header: "最近播放", width: "6.5em" },
-  { id: "count", header: "播放", width: "4em" },
+  { id: "played-at", get header() { return messagesFor(listeningMessages).lastPlayed; }, width: "6.5em" },
+  { id: "count", get header() { return messagesFor(listeningMessages).plays; }, width: "4em" },
 ];
 
 /** 最近一次播放：相对时间（“3 分钟前”“昨天”），悬停看到完整的日期与时分。 */
@@ -52,6 +53,7 @@ function PlayedAt({ value }: { value: string }) {
  * 移除与清除都先确认；成功后焦点回到“歌曲 N”（打开对话框的控件可能已经不在了；清除全部之后是页头的标题），并用顶部提示说明结果。
  */
 export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRowsScope }: HistoryViewProps) {
+  const m = useMessages(listeningMessages);
   const history = useHistoryTracks(page);
   // 页头封面取最近播放的那首（第一页第一行）；在第一页时与列表是同一个查询。
   const newest = useHistoryTracks(1);
@@ -96,22 +98,22 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
       <MenuButton
         iconOnly
         icon={<MoreHorizontal size={16} />}
-        label="历史操作"
-        actions={[{ id: "clear", label: "清除全部历史", icon: <Trash2 size={16} />, danger: true, onSelect: () => setClearing(true) }]}
+        label={m.historyActions}
+        actions={[{ id: "clear", label: m.clearAll, icon: <Trash2 size={16} />, danger: true, onSelect: () => setClearing(true) }]}
       />
     ),
-    [],
+    [m],
   );
 
   const table = (items: readonly HistoryItemDTO[]) => (
-    <TrackTable label="播放历史" details={historyDetails}>
+    <TrackTable label={m.history} details={historyDetails}>
       {items.map((item, index) => (
         <TrackTableRow
           key={item.track_id}
           track={item}
           number={offset + index + 1}
           actions={renderTrackActions(item, () => setRemoving(item))}
-          details={[<PlayedAt key="played-at" value={item.last_played_at} />, `${formatCount(item.play_count)} 次`]}
+          details={[<PlayedAt key="played-at" value={item.last_played_at} />, m.playCount(item.play_count)]}
         />
       ))}
     </TrackTable>
@@ -119,10 +121,10 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
 
   return (
     <Page
-      title="播放历史"
+      title={m.history}
       header={
         <CollectionHero
-          title="播放历史"
+          title={m.history}
           cover={<IconCover artwork={newestArtwork} icon={<History strokeWidth={1.5} />} />}
           tint={newestArtwork === null ? "var(--color-accent-100)" : tint}
           owner={viewer.username}
@@ -133,13 +135,13 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
     >
       <div className={styles.view}>
         {/* 没有历史时只有空状态，不再显示“歌曲 0”。 */}
-        {total === 0 ? null : <SongsHeading headingRef={headingRef} count={total} detail={PLAY_COUNT_RULE} />}
-        <QueryContent query={history} loading={<Skeleton label="正在加载播放历史…" lines={4} />}>
+        {total === 0 ? null : <SongsHeading headingRef={headingRef} count={total} detail={playCountRule()} />}
+        <QueryContent query={history} loading={<Skeleton label={m.loadingHistory} lines={4} />}>
           {(data) => {
             if (data.pagination.total === 0) {
               return (
-                <EmptyState icon={<History />} title="还没有播放记录" action={<Link to="/albums">前往专辑页选择专辑播放</Link>}>
-                  {PLAY_COUNT_RULE}
+                <EmptyState icon={<History />} title={m.noHistory} action={<Link to="/albums">{m.goToAlbums}</Link>}>
+                  {playCountRule()}
                 </EmptyState>
               );
             }
@@ -148,9 +150,9 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
               <div className={styles.results} aria-busy={history.isPlaceholderData}>
                 {data.items.length === 0 ? (
                   <p>
-                    此页没有记录。{" "}
+                    {m.noRecordsOnPage}{" "}
                     <Link to="/me/history" search={{}}>
-                      返回第一页
+                      {m.backToFirstPage}
                     </Link>
                   </p>
                 ) : renderRowsScope === undefined ? (
@@ -159,7 +161,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
                   renderRowsScope(data.items, table(data.items))
                 )}
                 <Pagination
-                  label="播放历史分页"
+                  label={m.historyPagination}
                   page={data.pagination.page}
                   pageCount={pageCount}
                   renderLink={(target, props) => <Link to="/me/history" search={{ page: target > 1 ? target : undefined }} onClick={showResultsTop} {...props} />}
@@ -177,7 +179,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
           const title = historyTitleOf(removing);
           remove.remove(removing.track_id, {
             onSucceeded: () => {
-              toast.show({ tone: "success", message: `已从播放历史中移除《${title}》` });
+              toast.show({ tone: "success", message: m.removed(title) });
               focusHeadingOnClose.current = true;
               closeRemove();
             },
@@ -194,7 +196,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
         onConfirm={() =>
           clear.clear({
             onSucceeded: () => {
-              toast.show({ tone: "success", message: "已清除你的播放历史" });
+              toast.show({ tone: "success", message: m.cleared });
               focusHeadingOnClose.current = true;
               closeClear();
             },
