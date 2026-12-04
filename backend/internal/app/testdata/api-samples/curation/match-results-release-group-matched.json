@@ -9,6 +9,7 @@
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
         "reason": "",
         "release_summary": {
           "artist": null,
@@ -27,6 +28,15 @@
         "snapshot_id": null,
         "source": "musicbrainz",
         "status": "matched"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
       }
     ]
   },

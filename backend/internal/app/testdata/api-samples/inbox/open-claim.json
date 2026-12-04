@@ -1,0 +1,66 @@
+{
+  "body": {
+    "items": [
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "claim": {
+          "album": null,
+          "holds": {
+            "album": false,
+            "corrections": [
+              "title"
+            ],
+            "default": false,
+            "field_reviews": 0,
+            "links": 0,
+            "reviews": [],
+            "suppressions": 0,
+            "track_corrections": 0
+          },
+          "last_seen_at": "2026-01-01T00:00:00Z",
+          "location": {
+            "directory": "Album A",
+            "root_name": "001"
+          },
+          "release": {
+            "artist": "Artist A",
+            "edition": null,
+            "id": "00000000-0000-4000-8000-000000000001",
+            "title": "合成待认领发行",
+            "year": 1998
+          },
+          "suggestions": []
+        },
+        "done": null,
+        "key": "claim:00000000-0000-4000-8000-000000000001",
+        "kind": "claim",
+        "open": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 1
+    },
+    "summary": {
+      "done": {
+        "all": 7,
+        "corrected": 2,
+        "ignored": 1,
+        "relaxed": 2,
+        "reviewed": 2
+      },
+      "open": {
+        "all": 9,
+        "artist": 4,
+        "claim": 1,
+        "correction_shelved": 1,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "source": 3
+      }
+    }
+  },
+  "status": 200
+}

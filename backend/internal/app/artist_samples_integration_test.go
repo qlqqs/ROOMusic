@@ -804,6 +804,7 @@ func recordArtistCandidateSamples(t *testing.T, s *apiSampleRecorder) {
 	t.Helper()
 	app := newIntegrationTestApplication(t)
 	f := &artistSamples{t: t, app: app, samples: s, admin: app.createUser(t, "admin")}
+	mustExec(t, app, `UPDATE users SET username='artist-curator' WHERE id=$1`, f.admin.id)
 	s.forbid(f.admin.token)
 	s.forbid(app.allowedRoot)
 	s.forbid(app.dataDirectory)

@@ -51,6 +51,8 @@ func TestPostgreSQLPluginIdentificationLists(t *testing.T) {
 			read(1)
 			f.run(t)
 			f.result(t, id, identFirst, "matched")
+			// 再启用 MusicBrainz，确认之前的结论仍然保存并可读。
+			f.enable(t, "musicbrainz", true)
 			f.result(t, id, "musicbrainz", status)
 			read(0)
 		})

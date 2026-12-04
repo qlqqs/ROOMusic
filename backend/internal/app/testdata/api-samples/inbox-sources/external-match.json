@@ -1,0 +1,15 @@
+{
+  "body": {
+    "entity": "release",
+    "external_id": "album-1",
+    "level": "release",
+    "message": "封面和歌词稍后自动补齐",
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+    "operation_ids": [
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "release_id": "00000000-0000-4000-8000-000000000002",
+    "source": "plugin:track-nested-demo"
+  },
+  "status": 200
+}

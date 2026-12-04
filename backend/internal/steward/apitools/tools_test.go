@@ -37,11 +37,11 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 	registry := apiRegistry(t, http.NewServeMux())
 	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
 	for _, tc := range []struct{ query, name, page string }{
-		{"冲突", "api_list_conflicts", "外部匹配"},
-		{"认领", "api_list_release_claims", "待认领"},
-		{"重复艺人", "api_list_artist_candidates", "重复艺人"},
-		{"放宽匹配", "api_list_relaxed_matches", "外部匹配"},
-		{"模型修正", "api_list_corrections", "外部匹配"},
+		{"冲突", "api_list_conflicts", "待处理"},
+		{"认领", "api_list_release_claims", "待处理"},
+		{"重复艺人", "api_list_artist_candidates", "待处理"},
+		{"放宽匹配", "api_list_relaxed_matches", "待处理"},
+		{"模型修正", "api_list_corrections", "待处理"},
 		{"自动整理设置", "api_get_curation_settings", "自动整理设置"},
 		{"数据源密钥", "api_set_source_key", "自动整理设置"},
 		{"查看各能力的外部来源先后", "api_list_source_orders", "自动整理设置"},

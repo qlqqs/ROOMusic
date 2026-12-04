@@ -54,7 +54,7 @@ func TestPostgreSQLExternalMatchSuperset(t *testing.T) {
 	conflict := readConflict()
 	previous := b3WorkState(t, app, "release", release)
 	path := curationBase + "/releases/" + release + "/external-match"
-	input := map[string]string{"entity": "release", "mbid": remote.ID}
+	input := map[string]string{"entity": "release", "source": "musicbrainz", "external_id": remote.ID}
 	response := app.request(t, http.MethodPost, path+"/preview", input, &f.admin, nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("预览返回 %d：%s", response.Code, response.Body)

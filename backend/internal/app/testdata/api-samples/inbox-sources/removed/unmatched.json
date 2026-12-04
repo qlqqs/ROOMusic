@@ -1,0 +1,45 @@
+{
+  "body": {
+    "recheckable": false,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "operation_id": null,
+        "reason": "",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "plugin:track-nested-demo",
+        "status": "unmatched"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:second-archive",
+        "inactive_reason": null,
+        "name": "第二档案源"
+      },
+      {
+        "active": false,
+        "enabled": false,
+        "id": "plugin:track-nested-demo",
+        "inactive_reason": "removed",
+        "name": "plugin:track-nested-demo"
+      }
+    ]
+  },
+  "status": 200
+}

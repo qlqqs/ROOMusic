@@ -3,17 +3,29 @@
     "items": [
       {
         "evidence_count": 1,
+        "ignored": {
+          "at": "2026-01-01T00:00:00Z",
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "username": "artist-curator"
+            }
+          },
+          "operation_id": "00000000-0000-4000-8000-000000000002"
+        },
         "key_pairs": [
           {
-            "left_key_id": "00000000-0000-4000-8000-000000000001",
-            "right_key_id": "00000000-0000-4000-8000-000000000002"
+            "left_key_id": "00000000-0000-4000-8000-000000000003",
+            "right_key_id": "00000000-0000-4000-8000-000000000004"
           }
         ],
         "kind": "name",
         "left": {
           "album_count": 1,
           "available": true,
-          "id": "00000000-0000-4000-8000-000000000003",
+          "id": "00000000-0000-4000-8000-000000000005",
           "image": null,
           "initial_group": "A",
           "name": "Alpha Example (Beta Example)",
@@ -30,14 +42,14 @@
             "bracket_side": "left",
             "kind": "bracket_alias",
             "left_name": "Alpha Example (Beta Example)",
-            "release_id": "00000000-0000-4000-8000-000000000004",
+            "release_id": "00000000-0000-4000-8000-000000000006",
             "right_name": "Beta Example"
           }
         ],
         "right": {
           "album_count": 1,
           "available": true,
-          "id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000007",
           "image": null,
           "initial_group": "B",
           "name": "Beta Example",

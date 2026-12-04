@@ -10,8 +10,12 @@ func TestStewardAPIRedactionAllowlist(t *testing.T) {
 	// 仅允许隐藏目录与定位路径、歌词、账号与操作者、凭据尾段、令牌及实例编号、服务与设备地址。
 	// 两侧取值、理由、引用与证据对象应完整保留。
 	allowed := map[string][]string{
-		"list_conflicts":           {"items.*.directory"},
-		"list_unmatched":           {"items.*.directory"},
+		"list_inbox":               {"items.*.claim.location", "items.*.done.*.by.user", "items.*.artist.ignored.by.user"},
+		"select_match":             {"selection.by.user", "dismissal.by.user"},
+		"get_match_results":        {"results.*.selection.by.user", "results.*.dismissal.by.user"},
+		"list_artist_candidates":   {"items.*.ignored.by.user"},
+		"list_conflicts":           {"items.*.directory", "items.*.dismissal.by.user"},
+		"list_unmatched":           {"items.*.directory", "items.*.dismissal.by.user"},
 		"list_corrections":         {"items.*.fields.field=lyrics", "items.*.fields.*.sources.*.directory", "items.*.fields.*.sources.*.directory_id", "items.*.fields.*.sources.*.path", "items.*.fields.*.sources.*.cue", "items.*.fields.*.review_basis.**.directory_id", "items.*.fields.*.directory_key"},
 		"list_sources":             {"items.*.keys.*.last_four"},
 		"set_source_enabled":       {"keys.*.last_four"},
@@ -22,7 +26,7 @@ func TestStewardAPIRedactionAllowlist(t *testing.T) {
 		"decline_artist_candidate": {"exception.decided_by", "exception.input.changes.lyrics", "exception.preview.changes.field=lyrics"},
 		"list_release_claims":      {"items.*.location.root_name", "items.*.location.directory"},
 		"get_release_claim":        {"location.root_name", "location.directory", "reviews.*.reviewer.username", "objects.track_corrections.field=lyrics", "objects.suppressions.subject=lyrics.value"},
-		"get_release_issues":       {"fields.field=lyrics&kind!=plugin_unverified", "fields.*.evidence.**.directory_key", "fields.*.evidence.**.directory_id", "fields.*.evidence.**.directory", "fields.*.evidence.**.path", "fields.*.evidence.**.cue", "correction_shelved.scopes.*.directory_key", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer", "unidentified.review.reviewer", "correction_shelved.review.reviewer"},
+		"get_release_issues":       {"fields.field=lyrics&kind!=plugin_unverified", "fields.*.evidence.**.directory_key", "fields.*.evidence.**.directory_id", "fields.*.evidence.**.directory", "fields.*.evidence.**.path", "fields.*.evidence.**.cue", "correction_shelved.scopes.*.directory_key", "fields.*.review.by.user", "grouping.review.by.user", "missing_tracks.review.by.user", "unidentified.review.by.user", "correction_shelved.review.by.user", "fields.*.review.reviewer", "grouping.review.reviewer", "missing_tracks.review.reviewer", "unidentified.review.reviewer", "correction_shelved.review.reviewer"},
 		"list_release_issues":      {"items.*.issues.field=lyrics&kind!=plugin_unverified", "items.*.issues.*.basis.**.directory_key", "items.*.issues.*.basis.**.directory_id"},
 		"get_release_evidence":     {"fields.field=lyrics", "fields.*.evidence.**.directory", "fields.*.evidence.**.directory_id", "fields.*.evidence.**.path", "fields.*.evidence.**.cue"},
 		"get_track_corrections":    {"fields.field=lyrics"},

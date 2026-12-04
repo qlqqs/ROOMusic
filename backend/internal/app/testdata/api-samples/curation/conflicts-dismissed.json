@@ -29,12 +29,20 @@
         "conflicts": [],
         "directory": "Album A",
         "dismissal": {
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "username": "合成管理员"
+            }
+          },
           "created_at": "2026-01-01T00:00:01Z",
-          "operation_id": "00000000-0000-4000-8000-000000000003",
+          "operation_id": "00000000-0000-4000-8000-000000000004",
           "reason": "候选的信息不足以确认对应"
         },
         "found_via_hint": false,
-        "group_id": "00000000-0000-4000-8000-000000000004",
+        "group_id": "00000000-0000-4000-8000-000000000005",
         "local": {
           "discs": [
             {
@@ -48,9 +56,9 @@
           }
         },
         "reason": "ambiguous_editions",
-        "release_id": "00000000-0000-4000-8000-000000000005",
+        "release_id": "00000000-0000-4000-8000-000000000006",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000006",
+        "snapshot_id": "00000000-0000-4000-8000-000000000007",
         "source": "musicbrainz",
         "status": "conflict",
         "title": "Album A"

@@ -287,8 +287,8 @@ func TestWriteEndpointPreviewFallsBackOnNameLookupFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if preview.Target != "重复艺人" || len(preview.Params) != 0 {
-				t.Errorf("查名失败后的对象 = %q，期望「重复艺人」，参数应为空，实际 %+v", preview.Target, preview.Params)
+			if preview.Target != "待处理" || len(preview.Params) != 0 {
+				t.Errorf("查名失败后的对象 = %q，期望「待处理」，参数应为空，实际 %+v", preview.Target, preview.Params)
 			}
 			wantLookups := []string{"artist/source-artist", "artist/target-artist"}
 			slices.Sort(lookups)

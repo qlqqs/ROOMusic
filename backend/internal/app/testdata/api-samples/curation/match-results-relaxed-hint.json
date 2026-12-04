@@ -11,13 +11,14 @@
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": true,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
         "reason": "",
         "release_summary": {
           "artist": null,
           "country": null,
           "date": null,
           "disc_count": null,
-          "external_id": "00000000-0000-4000-8000-000000000001",
+          "external_id": "00000000-0000-4000-8000-000000000002",
           "label": null,
           "local_disc_count": null,
           "local_track_count": null,
@@ -29,6 +30,15 @@
         "snapshot_id": null,
         "source": "musicbrainz",
         "status": "matched"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
       }
     ]
   },

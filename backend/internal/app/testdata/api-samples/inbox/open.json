@@ -1,0 +1,406 @@
+{
+  "body": {
+    "items": [
+      {
+        "at": "2026-01-01T00:00:07Z",
+        "done": null,
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "key": "release:00000000-0000-4000-8000-000000000002",
+        "kind": "release",
+        "open": {
+          "correction_shelved": true,
+          "fields": 2,
+          "grouping": true,
+          "missing_tracks": 1,
+          "plugin": 0,
+          "source": null
+        },
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "Album B",
+          "album_types": [],
+          "artist": "Artist B",
+          "artist_refs": [
+            {
+              "artist_id": "00000000-0000-4000-8000-000000000003",
+              "display_name": "Artist B",
+              "name": "Artist B"
+            }
+          ],
+          "artwork": null,
+          "attention_count": 5,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "Album B",
+          "track_count": 1,
+          "year": 2005
+        }
+      },
+      {
+        "at": "2026-01-01T00:00:06Z",
+        "done": null,
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000004",
+        "key": "release:00000000-0000-4000-8000-000000000005",
+        "kind": "release",
+        "open": {
+          "correction_shelved": false,
+          "fields": 0,
+          "grouping": false,
+          "missing_tracks": 0,
+          "plugin": 0,
+          "source": {
+            "candidates": 0,
+            "state": "unidentified"
+          }
+        },
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 003",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 1,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000005",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 003",
+          "track_count": 1,
+          "year": null
+        }
+      },
+      {
+        "at": "2026-01-01T00:00:05Z",
+        "done": null,
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000006",
+        "key": "release:00000000-0000-4000-8000-000000000007",
+        "kind": "release",
+        "open": {
+          "correction_shelved": false,
+          "fields": 0,
+          "grouping": false,
+          "missing_tracks": 0,
+          "plugin": 0,
+          "source": {
+            "candidates": 2,
+            "state": "conflict"
+          }
+        },
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 001",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000007",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 001",
+          "track_count": 1,
+          "year": null
+        }
+      },
+      {
+        "at": "2026-01-01T00:00:05Z",
+        "done": null,
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000008",
+        "key": "release:00000000-0000-4000-8000-000000000009",
+        "kind": "release",
+        "open": {
+          "correction_shelved": false,
+          "fields": 0,
+          "grouping": false,
+          "missing_tracks": 0,
+          "plugin": 0,
+          "source": {
+            "candidates": 0,
+            "state": "unmatched"
+          }
+        },
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 002",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000009",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 002",
+          "track_count": 1,
+          "year": null
+        }
+      },
+      {
+        "artist": {
+          "identity": {
+            "artist": {
+              "id": "00000000-0000-4000-8000-000000000010",
+              "name": "港湾三重奏"
+            },
+            "changes": [
+              {
+                "after": {
+                  "name": "纸屿"
+                },
+                "field": "artist_link"
+              }
+            ],
+            "citations": [
+              {
+                "title": "",
+                "url": "https://artists.example.org/z-profile"
+              },
+              {
+                "title": "",
+                "url": "https://artists.example.org/a-program"
+              }
+            ],
+            "evidence": {},
+            "exception_id": "00000000-0000-4000-8000-000000000011",
+            "external_id": "00000000-0000-4000-8000-000000000012",
+            "kind": "resolve_artist_identity",
+            "note": "两份演出名录都使用这个署名。",
+            "reason_code": "no_evidence",
+            "reasons": [],
+            "source": "musicbrainz"
+          },
+          "key_pairs": [],
+          "kind": "identity"
+        },
+        "at": "2026-01-01T00:00:04Z",
+        "done": null,
+        "key": "artist:identity:exception:00000000-0000-4000-8000-000000000011",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "artist": {
+          "identity": {
+            "after": "潮岸合奏",
+            "artist_a": "00000000-0000-4000-8000-000000000013",
+            "artist_b": "00000000-0000-4000-8000-000000000014",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000013",
+                "name": "山径独奏"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000014",
+                "name": "潮岸合奏"
+              }
+            ],
+            "basis": {
+              "field": "artist_merge"
+            },
+            "before": "山径独奏",
+            "external_id": "00000000-0000-4000-8000-000000000012",
+            "kind": "verify_artist_merge",
+            "pending_item_id": "00000000-0000-4000-8000-000000000015",
+            "release": {
+              "group_id": "00000000-0000-4000-8000-000000000016",
+              "id": "00000000-0000-4000-8000-000000000017",
+              "title": "合成专辑 山径独奏"
+            },
+            "state": "shelved"
+          },
+          "key_pairs": [],
+          "kind": "identity"
+        },
+        "at": "2026-01-01T00:00:03Z",
+        "done": null,
+        "key": "artist:identity:pending:00000000-0000-4000-8000-000000000015",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "artist": {
+          "key_pairs": [],
+          "kind": "same_external",
+          "same_external": {
+            "artists": [
+              {
+                "album_count": 1,
+                "available": true,
+                "id": "00000000-0000-4000-8000-000000000013",
+                "image": null,
+                "initial_group": "S",
+                "name": "山径独奏",
+                "roles": [
+                  "release_artist",
+                  "album_artist",
+                  "track_artist"
+                ],
+                "track_count": 1
+              },
+              {
+                "album_count": 1,
+                "available": true,
+                "id": "00000000-0000-4000-8000-000000000010",
+                "image": null,
+                "initial_group": "G",
+                "name": "港湾三重奏",
+                "roles": [
+                  "release_artist",
+                  "album_artist",
+                  "track_artist"
+                ],
+                "track_count": 1
+              }
+            ],
+            "blocked": {
+              "code": "no_strong_evidence",
+              "message": "两位艺人没有唯一且一致的 MusicBrainz 对应。"
+            },
+            "external_id": "00000000-0000-4000-8000-000000000012"
+          }
+        },
+        "at": "2026-01-01T00:00:02Z",
+        "done": null,
+        "key": "artist:same_external:00000000-0000-4000-8000-000000000012",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "at": "2026-01-01T00:00:01Z",
+        "claim": {
+          "album": null,
+          "holds": {
+            "album": false,
+            "corrections": [
+              "title"
+            ],
+            "default": false,
+            "field_reviews": 0,
+            "links": 0,
+            "reviews": [],
+            "suppressions": 0,
+            "track_corrections": 0
+          },
+          "last_seen_at": "2026-01-01T00:00:01Z",
+          "location": {
+            "directory": "Album A",
+            "root_name": "001"
+          },
+          "release": {
+            "artist": "Artist A",
+            "edition": null,
+            "id": "00000000-0000-4000-8000-000000000018",
+            "title": "合成待认领发行",
+            "year": 1998
+          },
+          "suggestions": []
+        },
+        "done": null,
+        "key": "claim:00000000-0000-4000-8000-000000000018",
+        "kind": "claim",
+        "open": null
+      },
+      {
+        "artist": {
+          "evidence_count": 1,
+          "key_pairs": [
+            {
+              "left_key_id": "00000000-0000-4000-8000-000000000019",
+              "right_key_id": "00000000-0000-4000-8000-000000000020"
+            }
+          ],
+          "kind": "name",
+          "left": {
+            "album_count": 1,
+            "available": true,
+            "id": "00000000-0000-4000-8000-000000000014",
+            "image": null,
+            "initial_group": "C",
+            "name": "潮岸合奏",
+            "roles": [
+              "release_artist",
+              "album_artist",
+              "track_artist"
+            ],
+            "track_count": 1
+          },
+          "reasons": [
+            {
+              "album_artist_name": "潮岸合奏",
+              "kind": "album_track_one_to_one",
+              "left_name": "潮岸合奏",
+              "release_id": "00000000-0000-4000-8000-000000000021",
+              "right_name": "山径独奏",
+              "track_artist_name": "山径独奏"
+            }
+          ],
+          "right": {
+            "album_count": 1,
+            "available": true,
+            "id": "00000000-0000-4000-8000-000000000013",
+            "image": null,
+            "initial_group": "S",
+            "name": "山径独奏",
+            "roles": [
+              "release_artist",
+              "album_artist",
+              "track_artist"
+            ],
+            "track_count": 1
+          }
+        },
+        "at": "2026-01-01T00:00:00Z",
+        "done": null,
+        "key": "artist:name:00000000-0000-4000-8000-000000000014:00000000-0000-4000-8000-000000000013",
+        "kind": "artist",
+        "open": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 9
+    },
+    "summary": {
+      "done": {
+        "all": 7,
+        "corrected": 2,
+        "ignored": 1,
+        "relaxed": 2,
+        "reviewed": 2
+      },
+      "open": {
+        "all": 9,
+        "artist": 4,
+        "claim": 1,
+        "correction_shelved": 1,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "source": 3
+      }
+    }
+  },
+  "status": 200
+}

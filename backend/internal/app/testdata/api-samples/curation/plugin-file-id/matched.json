@@ -25,6 +25,7 @@
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
         "reason": "structure",
         "release_summary": {
           "artist": "雾线邮差",
@@ -41,10 +42,26 @@
         },
         "route": "file_id",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "snapshot_id": "00000000-0000-4000-8000-000000000002",
         "source": "plugin:itunes-demo",
         "source_name": "iTunes 示例音乐源",
         "status": "matched"
+      }
+    ],
+    "sources": [
+      {
+        "active": false,
+        "enabled": false,
+        "id": "musicbrainz",
+        "inactive_reason": "source_disabled",
+        "name": "MusicBrainz"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:itunes-demo",
+        "inactive_reason": null,
+        "name": "iTunes 示例音乐源"
       }
     ]
   },

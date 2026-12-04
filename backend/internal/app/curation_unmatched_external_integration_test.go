@@ -35,15 +35,15 @@ func TestPostgreSQLCurationUnmatchedExternalMatch(t *testing.T) {
 			}
 			digest := seed()
 			path := curationBase + "/releases/" + in.ReleaseID
-			input := map[string]string{"entity": in.Entity, "mbid": in.MBID}
-			post := func(suffix string) *httptest.ResponseRecorder {
+			post := func(suffix, externalID string) *httptest.ResponseRecorder {
 				t.Helper()
+				input := map[string]string{"entity": in.Entity, "source": "musicbrainz", "external_id": externalID}
 				return app.request(t, http.MethodPost, path+"/external-match"+suffix, input, &f.admin, idempotencyHeader(uuid.New()))
 			}
 			checkWebRejection := func() {
 				t.Helper()
 				for _, suffix := range []string{"/preview", ""} {
-					requireAPIError(t, post(suffix), http.StatusConflict, "item_stale")
+					requireAPIError(t, post(suffix, in.MBID), http.StatusConflict, "item_stale")
 				}
 			}
 			if origin == "web" {
@@ -79,7 +79,16 @@ func TestPostgreSQLCurationUnmatchedExternalMatch(t *testing.T) {
 
 			var out curation.ExternalMatchResult
 			if origin == "web" {
-				previewResponse := post("/preview")
+				for _, suffix := range []string{"", "/preview"} {
+					for _, entity := range []string{"release-group", "recording"} {
+						r := post(suffix, "https://musicbrainz.org/"+entity+"/"+in.MBID)
+						requireAPIError(t, r, http.StatusBadRequest, "invalid_input")
+					}
+					old := map[string]string{"entity": "release", "mbid": in.MBID}
+					r := app.request(t, http.MethodPost, path+"/external-match"+suffix, old, &f.admin, idempotencyHeader(uuid.New()))
+					requireAPIError(t, r, http.StatusBadRequest, "invalid_json")
+				}
+				previewResponse := post("/preview", in.MBID)
 				requireStewardAPIStatus(t, previewResponse, http.StatusOK)
 				var preview curation.ExternalMatchPreview
 				requireCurationOK(t, json.Unmarshal(previewResponse.Body.Bytes(), &preview))
@@ -89,7 +98,7 @@ func TestPostgreSQLCurationUnmatchedExternalMatch(t *testing.T) {
 				if !reflect.DeepEqual(read("open"), open) {
 					t.Fatal("预览改变了未匹配列表")
 				}
-				response := post("")
+				response := post("", "https://musicbrainz.org/release/"+in.MBID)
 				requireStewardAPIStatus(t, response, http.StatusOK)
 				requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &out))
 			} else {

@@ -286,6 +286,7 @@ func TestPostgreSQLCurationUnidentifiedConflict(t *testing.T) {
 func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *programFixture, choice curation.MatchChoice) {
 	t.Helper()
 	app := f.application
+	mustExec(t, app, `UPDATE users SET username='合成管理员' WHERE id=$1`, f.admin.id)
 	const conflicts = curationBase + "/conflicts"
 	const path = "/match-dismissal"
 	post := func(in curation.MatchDismissal) *httptest.ResponseRecorder {
@@ -336,7 +337,7 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 	entry := stewardMatchScan(t, app, sample)
 	releaseID := entry.ids[0]
 	path := curationBase + "/releases/" + releaseID + "/external-match"
-	input := map[string]string{"entity": "release", "mbid": first.ID}
+	input := map[string]string{"entity": "release", "source": "musicbrainz", "external_id": first.ID}
 	post := func(suffix string, key string) *httptest.ResponseRecorder {
 		t.Helper()
 		headers := map[string]string{"X-Request-ID": sampleRequestID}

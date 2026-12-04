@@ -44,6 +44,7 @@
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
         "reason": "structure",
         "release_summary": {
           "artist": "合成室内乐团",
@@ -59,11 +60,27 @@
           "track_count": 4
         },
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000001",
+        "snapshot_id": "00000000-0000-4000-8000-000000000002",
         "source": "plugin:track-nested-demo",
         "source_name": "示例曲目源（专辑档案）",
         "status": "matched",
         "version_uncertain": true
+      }
+    ],
+    "sources": [
+      {
+        "active": false,
+        "enabled": false,
+        "id": "musicbrainz",
+        "inactive_reason": "source_disabled",
+        "name": "MusicBrainz"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:track-nested-demo",
+        "inactive_reason": null,
+        "name": "示例曲目源（专辑档案）"
       }
     ]
   },
