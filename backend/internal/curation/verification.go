@@ -172,8 +172,10 @@ func webArtistIdentity(body, quote, first, second string) bool {
 	return supported
 }
 
-func noEvidence() error        { return operations.Conflict("no_evidence", "没有可核实的依据。") }
-func staleVerification() error { return operations.Conflict("item_stale", "核对项依据已变化。") }
+func noEvidence() error { return operations.Conflict("no_evidence", "没有可核实的依据。") }
+func staleVerification() error {
+	return operations.Conflict("item_stale", "核对项依据已变化。")
+}
 
 // 只从已发布、仍生效的对应读取署名依据，再逐位核对本地名字。
 func creditCandidate(ctx context.Context, q operations.Queryer, item PendingItem, manual bool) (VerificationCandidate, error) {

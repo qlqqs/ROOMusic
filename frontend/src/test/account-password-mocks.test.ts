@@ -47,6 +47,23 @@ describe("V1/V2/V5：密码替身使用真实响应样本", () => {
   });
 });
 
+/** 样本里的编号与时间按键名顺序首次出现重新编号；替身各自分配编号，只比结构与对应关系。 */
+function renumbered(value: unknown): unknown {
+  const seen = new Map<string, string>();
+  const visit = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(visit);
+    if (item !== null && typeof item === "object") {
+      return Object.fromEntries(Object.keys(item).sort().map((key) => [key, visit((item as Record<string, unknown>)[key])]));
+    }
+    if (typeof item === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^\d{4}-\d{2}-\d{2}T/.test(item)) {
+      if (!seen.has(item)) seen.set(item, `#${seen.size + 1}`);
+      return seen.get(item);
+    }
+    return item;
+  };
+  return visit(value);
+}
+
 describe("V4/V5：已忽略候选替身", () => {
   it.each(["ignored=yes", "ignored=", "ignored=TRUE", "ignored=true&ignored=false", "ignored=true&ignored=true"])("%s 与真实 invalid_filter 样本一致", (query) => {
     const response = respondToArtists(artistDataOf(), "GET", new URL(`/api/v1/artist-candidates?${query}`, "http://localhost"));
@@ -69,7 +86,7 @@ describe("V4/V5：已忽略候选替身", () => {
     }, artistTestId(30_000 + revision));
     expect(change(true, 1).status).toBe(200);
     const ignored = loadApiSample("governance/artist-candidates-ignored");
-    expect(read("?ignored=true")).toEqual({ status: ignored.status, body: ignored.body });
+    expect(renumbered(read("?ignored=true"))).toEqual(renumbered({ status: ignored.status, body: ignored.body }));
     expect(read("").body).toEqual(loadApiSample("governance/artist-candidates-empty").body);
     expect(change(false, 2).status).toBe(200);
     expect(read("")).toEqual(before);

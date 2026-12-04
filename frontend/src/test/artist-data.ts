@@ -121,6 +121,9 @@ function preview(data: ArtistData, detail: ArtistDetailDTO, input: Record<string
 }
 
 /** Vitest 与 Playwright 共用的状态替身。只处理艺人域；未注册路由拒绝，不吞掉遗漏。鉴权由适配器处理。 */
+/** 已忽略的名字候选记下的处理者，与真实样本的账号一致。 */
+const candidateIgnoredBy = { kind: "user", model: null, user: { id: "00000000-0000-4000-8000-0000000000c1", username: "artist-curator" } } as const;
+
 export function respondToArtists(data: ArtistData, method: string, url: URL, body: unknown = null, key: string | null = null): ArtistResponse {
   const path = url.pathname;
   const query = url.searchParams;
@@ -157,7 +160,11 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
     if (kind === "identity") return ok({ ...page(data.identity, query), summary });
     const order = [...data.ignored];
     const ignoredAt = (item: ArtistCandidateDTO) => Math.max(...item.key_pairs.map((pair) => order.indexOf(pairKey(pair.left_key_id, pair.right_key_id))));
-    const items = nameCandidatesOf(data, ignoredView);
+    const items = nameCandidatesOf(data, ignoredView).map((item) => {
+      if (!ignoredView) return item;
+      const ignored = data.inboxIgnores.get([item.left.id, item.right.id].sort().join(":"));
+      return ignored === undefined ? item : { ...item, ignored: { ...ignored, by: candidateIgnoredBy } };
+    });
     return ok({ ...page(ignoredView ? items.sort((left, right) => ignoredAt(right) - ignoredAt(left)) : items, query), summary });
   }
   if (path === "/api/v1/artists" && method === "GET") {
