@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -49,10 +50,34 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
 
 func (v VerificationCandidate) NearbyName() bool {
+	return v.nearbyName(true)
+}
+
+func (v VerificationCandidate) nearbyName(structural bool) bool {
 	if v.TitleFeaturedSuffix != "" {
-		return nearbyName(strings.Join(metadata.CanonicalArtistNames(v.Before), " / "), strings.Join(metadata.CanonicalArtistNames(v.After), " / "))
+		return nearbyName(strings.Join(metadata.CanonicalArtistNames(v.Before), " / "), strings.Join(metadata.CanonicalArtistNames(v.ExternalValue+v.TitleFeaturedSuffix), " / "))
+	}
+	if structural && v.ExternalValue != "" {
+		return nearbyName(v.Before, v.ExternalValue)
 	}
 	return nearbyName(v.Before, v.After)
+}
+
+const nameTypoRuleVersion = 3
+
+// WithPatchedName 为核对项及重新读取的外部佐证生成同一份建议值。
+func (v VerificationCandidate) WithPatchedName() VerificationCandidate {
+	if v.TitleFeaturedSuffix != "" {
+		v.After = metadata.NormalizeValue(v.After)
+		return v
+	}
+	v.After = writableNameTypo(v.Before, cmp.Or(v.ExternalValue, v.After))
+	return v
+}
+
+// 字段修正写入时会折叠空白，题面和预览也使用同一写法。
+func writableNameTypo(local, external string) string {
+	return metadata.NormalizeValue(patchNameTypo(local, external))
 }
 
 // QueueVerification 供程序匹配及巡检提交候选，已结清的同一证据不会重新排队。
@@ -61,8 +86,16 @@ func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v V
 		return operations.Invalid("invalid_input", "核对项种类或目标无效。")
 	}
 	// 文字纠正跳过规范化后相同的写法；不同本地身份即使仅有标点之别，也交给合并佐证规则。
-	if v.Before == "" || v.After == "" || (kind == "verify_name" && (!v.Structure || !v.NearbyName())) {
+	if v.Before == "" || v.After == "" {
 		return nil
+	}
+	version := 2
+	if kind == "verify_name" {
+		if !v.Structure || !v.NearbyName() {
+			return nil
+		}
+		v = v.WithPatchedName()
+		version = nameTypoRuleVersion
 	}
 	if kind == "verify_artist_merge" && (!uuid.Valid(v.ArtistA) || !uuid.Valid(v.ArtistB) || v.ArtistA == v.ArtistB) {
 		return operations.Invalid("invalid_input", "艺人组合无效。")
@@ -76,7 +109,7 @@ func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v V
 	}
 	id := DerivedKey(v.ReleaseID, operations.Fingerprint([]any{kind, digest, v}))
 	_, err = tx.ExecContext(ctx, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,identity_digest,evidence)
- SELECT $1,'release',$2,$3,'waiting_model',2,$4,$4,$5::jsonb WHERE NOT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE name_low=$5::jsonb->>'pair_low' AND name_high=$5::jsonb->>'pair_high') ON CONFLICT(id) DO NOTHING`, id, v.ReleaseID, kind, digest, raw)
+ SELECT $1,'release',$2,$3,'waiting_model',$6,$4,$4,$5::jsonb WHERE NOT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE name_low=$5::jsonb->>'pair_low' AND name_high=$5::jsonb->>'pair_high') ON CONFLICT(id) DO NOTHING`, id, v.ReleaseID, kind, digest, raw, version)
 	return err
 }
 
@@ -260,9 +293,10 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		if nameProof == nil {
 			return p, noEvidence()
 		}
+		near := nameProof.nearbyName(v.Structure)
 		*v = nameProof.VerificationCandidate
 		p.nameProof = nameProof
-		if !v.Structure || !v.NearbyName() {
+		if !v.Structure || !near {
 			return p, noEvidence()
 		}
 		var original string
@@ -290,7 +324,9 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 			return p, err
 		}
 		p.NameMatch = &match
-		if v.ExternalValue != "" && normalizedName(v.ExternalValue+v.TitleFeaturedSuffix) == normalizedName(v.After) {
+		// 主署名末尾的本地标点会影响相邻空格的比较，先核实曲名嘉宾后缀。
+		credited, suffixMatches := strings.CutSuffix(v.After, v.TitleFeaturedSuffix)
+		if v.ExternalValue != "" && suffixMatches && normalizedName(v.ExternalValue) == normalizedName(credited) {
 			p.Method = "external_value"
 			return p, nil
 		}

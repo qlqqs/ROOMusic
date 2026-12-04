@@ -63,23 +63,29 @@ func TestMatchTrackArtistNameWithTitleFeaturedArtist(t *testing.T) {
 }
 
 func TestMatchRecordingArtistNameWithTitleFeaturedArtist(t *testing.T) {
-	const original = "North Habor"
-	const corrected = "North Harbor"
-	const suffix = " feat. Lumen"
+	const original, external, patched = "Nörth―Lumem!", "Nörth-Lumen", "Nörth―Lumen!"
+	const suffix = " feat. Cirra"
 	e, release := pairedAlbum(1)
 	track := &e.Tracks[0]
-	external := release.Media[0].Tracks[0]
-	track.Title = "Signal (feat. Lumen)"
+	remote := release.Media[0].Tracks[0]
+	track.Title = "Signal (feat. Cirra)"
 	track.ScanTitle = track.Title
-	track.Artist, track.ExternalID = original+suffix, external.RecordingID
+	track.Artist, track.ExternalID = original+suffix, remote.RecordingID
 	track.Authenticity = map[string]metadata.Authenticity{"artist": metadata.Real}
-	recording := sources.Recording{ID: external.RecordingID, Title: track.Title, LengthMS: external.LengthMS,
-		Artists: []sources.Credit{{Name: corrected}}}
+	recording := sources.Recording{ID: remote.RecordingID, Title: track.Title, LengthMS: remote.LengthMS,
+		Artists: []sources.Credit{{Name: external}}}
 	featured := map[string]featuredNameEvidence{track.ID: {original: original, credit: track.Artist}}
 
 	got := matchNameValues(e, MatchResult{Status: "matched", Level: "recording", Recording: &recording}, false, featured)
-	if len(got) != 1 || got[0].Field != apicontract.MatchedNameArtist || got[0].After != corrected+suffix ||
-		got[0].ExternalValue != corrected || got[0].TitleFeaturedSuffix != suffix {
-		t.Fatalf("本地曲目已对应外部录音，期望改后 %q、外部原署名 %q、曲名嘉宾后缀 %q，得到 %+v", corrected+suffix, corrected, suffix, got)
+	if len(got) != 1 {
+		t.Fatalf("期望一个曲目艺人核对候选，得到 %+v", got)
+	}
+	v := got[0]
+	if v.TrackID != track.ID || v.Field != apicontract.MatchedNameArtist || v.Before != original+suffix ||
+		v.After != patched+suffix || v.ExternalValue != external || v.TitleFeaturedSuffix != suffix || !v.Structure {
+		t.Fatalf("候选 = %+v，期望改前 %q、改后 %q、外部原署名 %q、曲名嘉宾后缀 %q", v, original+suffix, patched+suffix, external, suffix)
+	}
+	if !v.NearbyName() {
+		t.Errorf("补入嘉宾后仍应识别主署名的一字差异：%+v", v)
 	}
 }

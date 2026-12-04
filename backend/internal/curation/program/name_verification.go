@@ -64,7 +64,11 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool, featur
 	var values []curation.VerificationCandidate
 	add := func(track, field, old, value, external string, auth metadata.Authenticity, protected bool) {
 		if value != "" && (all || !protected && auth == metadata.Real && old != "") {
-			values = append(values, curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value})
+			v := curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value}
+			if !all {
+				v = v.WithPatchedName()
+			}
+			values = append(values, v)
 		}
 	}
 	recordings := map[string]sources.Track{}
@@ -124,19 +128,26 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool, featur
 		if hasGuests && (sameArtist(f.original, external) || sameArtist(t.Artist, external)) {
 			continue
 		}
-		start := len(values)
-		add(t.ID, apicontract.MatchedNameArtist, t.Artist, external, ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
-		if hasGuests && len(values) > start {
+		local, suffix := t.Artist, ""
+		if hasGuests {
 			var externalNames []string
 			for _, a := range ext.Artists {
 				externalNames = append(externalNames, a.Name)
 			}
 			guests := metadata.MissingFeaturedArtists(f.original, metadata.CanonicalArtistNames(f.credit))
 			if missing := metadata.MissingFeaturedArtists(strings.Join(externalNames, " / "), guests); len(missing) > 0 {
-				v := &values[start]
-				v.TitleFeaturedSuffix = " feat. " + strings.Join(missing, " / ")
-				v.After += v.TitleFeaturedSuffix
+				local = f.original
+				suffix = " feat. " + metadata.NormalizeValue(strings.Join(missing, " / "))
 			}
+		}
+		start := len(values)
+		add(t.ID, apicontract.MatchedNameArtist, local, external, ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
+		if suffix != "" && len(values) > start {
+			// 只对原署名纠错；核对与撤销仍以含曲名嘉宾的完整现值为准。
+			v := &values[start]
+			v.Before = t.Artist
+			v.TitleFeaturedSuffix = suffix
+			v.After = metadata.NormalizeValue(v.After + suffix)
 		}
 	}
 	return values
@@ -147,8 +158,9 @@ func groupTitleCandidate(e catalog.CurationEvidence, id, title string) *curation
 		e.Authenticity["title"] != metadata.Real || e.Title == "" || e.Corrected["title"] || e.Automatic["title"] {
 		return nil
 	}
-	return &curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title, After: title,
-		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}
+	v := curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title,
+		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}.WithPatchedName()
+	return &v
 }
 
 func nameSourceOperation(ctx context.Context, q operations.Queryer, v curation.VerificationCandidate) (string, error) {
@@ -167,7 +179,11 @@ func saveNameDifferences(ctx context.Context, tx *sql.Tx, e catalog.CurationEvid
 		return err
 	}
 	for _, v := range values {
-		if v.After == "" || sameText(v.Before, v.After) {
+		compared := v.ExternalValue
+		if v.TitleFeaturedSuffix != "" {
+			compared = v.After
+		}
+		if compared == "" || sameText(v.Before, compared) {
 			continue
 		}
 		op, err := nameSourceOperation(ctx, tx, v)
@@ -263,7 +279,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 		return nil, err
 	}
 	v := groupTitleCandidate(e, group.ID, group.Title)
-	if v == nil || !sameText(want.After, group.Title) || !group.Complete || len(group.Editions) == 0 {
+	if v == nil || !sameText(cmp.Or(want.ExternalValue, want.After), group.Title) || !group.Complete || len(group.Editions) == 0 {
 		return nil, nil
 	}
 	for _, edition := range group.Editions {
