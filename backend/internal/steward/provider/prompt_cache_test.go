@@ -39,27 +39,119 @@ func TestPromptCacheUsageParsing(t *testing.T) {
 			namedFrame("message_delta", `{"type":"message_delta","delta":{},"usage":{"output_tokens":3}}`) + messagesEnd("end_turn"), 4, 3, nil, nil, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			p := wireModel(t, tt.protocol, func(w http.ResponseWriter, _ map[string]any) {
-				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(w, tt.frames)
-			})
-			events, err := collectStream(t, p, testRequest())
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got *Usage
-			for _, event := range events {
-				if event.Type == EventUsage {
-					got = event.Usage
-				}
-			}
 			want := &Usage{InputTokens: &tt.input, OutputTokens: &tt.output, CachedInputTokens: tt.cache, CacheWriteTokens: tt.write, ReasoningTokens: tt.reasoning}
-			if !reflect.DeepEqual(got, want) {
-				gotJSON, _ := json.Marshal(got)
-				wantJSON, _ := json.Marshal(want)
-				t.Fatalf("usage = %s, want %s", gotJSON, wantJSON)
-			}
+			assertPromptCacheStreamUsage(t, tt.protocol, tt.frames, want)
 		})
+	}
+}
+
+func TestOpenAIPromptCacheUsageFieldPriority(t *testing.T) {
+	for _, tt := range []struct {
+		name, fields string
+		cache, write *int64
+	}{
+		{
+			"input_details_precede_prompt_details_and_top_level",
+			`"input_tokens_details":{"cached_tokens":12,"cache_write_tokens":4,"cache_creation_tokens":8},` +
+				`"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":6},"cache_read_input_tokens":9,"cache_write_tokens":7`,
+			cacheTokenCount(12), cacheTokenCount(4),
+		},
+		{
+			"prompt_details_write_precedes_input_details_creation",
+			`"input_tokens_details":{"cache_creation_tokens":8},` +
+				`"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":6,"cache_creation_tokens":5},` +
+				`"cache_read_input_tokens":9,"cache_write_tokens":7`,
+			cacheTokenCount(10), cacheTokenCount(6),
+		},
+		{
+			"input_details_creation_precedes_prompt_details_creation_and_top_level",
+			`"input_tokens_details":{"cache_creation_tokens":8},"prompt_tokens_details":{"cache_creation_tokens":5},` +
+				`"cache_read_input_tokens":9,"cache_write_tokens":7`,
+			cacheTokenCount(9), cacheTokenCount(8),
+		},
+		{
+			"prompt_details_creation_precedes_top_level",
+			`"prompt_tokens_details":{"cache_creation_tokens":5},"cache_write_tokens":7`,
+			nil, cacheTokenCount(5),
+		},
+		{
+			"first_top_level_fields_win",
+			`"cache_read_input_tokens":8,"cache_read_tokens":9,"cached_tokens":10,` +
+				`"cache_write_tokens":2,"cache_creation_input_tokens":3,"cache_write_input_tokens":4,"cache_creation_tokens":5`,
+			cacheTokenCount(8), cacheTokenCount(2),
+		},
+		{
+			"top_level_skips_zero",
+			`"cache_read_input_tokens":0,"cache_read_tokens":9,"cached_tokens":10,` +
+				`"cache_write_tokens":0,"cache_creation_input_tokens":3,"cache_write_input_tokens":4,"cache_creation_tokens":5`,
+			cacheTokenCount(9), cacheTokenCount(3),
+		},
+		{
+			"top_level_skips_null_and_negative",
+			`"cache_read_input_tokens":-1,"cache_read_tokens":null,"cached_tokens":10,` +
+				`"cache_write_tokens":null,"cache_creation_input_tokens":-1,"cache_write_input_tokens":4,"cache_creation_tokens":5`,
+			cacheTokenCount(10), cacheTokenCount(4),
+		},
+		{
+			"last_top_level_write_field",
+			`"cache_write_tokens":-1,"cache_creation_input_tokens":0,"cache_write_input_tokens":null,"cache_creation_tokens":5`,
+			nil, cacheTokenCount(5),
+		},
+		{"missing_fields", `"input_tokens_details":{},"prompt_tokens_details":{}`, nil, nil},
+		{"top_level_zero", `"cache_read_tokens":0,"cache_creation_tokens":0`, cacheTokenCount(0), cacheTokenCount(0)},
+		{"top_level_null", `"cached_tokens":null,"cache_write_input_tokens":null`, cacheTokenCount(0), cacheTokenCount(0)},
+		{"top_level_negative", `"cache_read_input_tokens":-3,"cache_creation_input_tokens":-2`, cacheTokenCount(0), cacheTokenCount(0)},
+		{
+			"details_zero_precedes_positive_fallback",
+			`"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},` +
+				`"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":6},"cached_tokens":9,"cache_write_tokens":7`,
+			cacheTokenCount(0), cacheTokenCount(0),
+		},
+		{
+			"details_null_precedes_positive_fallback",
+			`"input_tokens_details":{"cache_creation_tokens":8},"prompt_tokens_details":{"cached_tokens":null,"cache_write_tokens":null},` +
+				`"cache_read_tokens":9,"cache_creation_input_tokens":7`,
+			cacheTokenCount(0), cacheTokenCount(0),
+		},
+		{
+			"details_negative_precedes_positive_fallback",
+			`"input_tokens_details":{"cached_tokens":-3,"cache_creation_tokens":-2},` +
+				`"prompt_tokens_details":{"cached_tokens":10,"cache_creation_tokens":6},"cache_read_input_tokens":9,"cache_write_tokens":7`,
+			cacheTokenCount(0), cacheTokenCount(0),
+		},
+	} {
+		want := &Usage{InputTokens: cacheTokenCount(17), OutputTokens: cacheTokenCount(5), CachedInputTokens: tt.cache, CacheWriteTokens: tt.write}
+		t.Run("responses/"+tt.name, func(t *testing.T) {
+			frames := dataFrame(`{"type":"response.completed","response":{"usage":{"input_tokens":17,"output_tokens":5,` + tt.fields + `}}}`)
+			assertPromptCacheStreamUsage(t, ProtocolResponses, frames, want)
+		})
+		t.Run("chat/"+tt.name, func(t *testing.T) {
+			frames := dataFrame(`{"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":5,`+tt.fields+`}}`) + openAIEnd("stop")
+			assertPromptCacheStreamUsage(t, ProtocolOpenAI, frames, want)
+		})
+	}
+}
+
+func assertPromptCacheStreamUsage(t *testing.T, protocol Protocol, frames string, want *Usage) {
+	t.Helper()
+	p := wireModel(t, protocol, func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, frames)
+	})
+	events, err := collectStream(t, p, testRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *Usage
+	for _, event := range events {
+		if event.Type == EventUsage {
+			got = event.Usage
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		gotJSON, _ := json.Marshal(got)
+		wantJSON, _ := json.Marshal(want)
+		t.Fatalf("用量 = %s，期望 %s", gotJSON, wantJSON)
 	}
 }
 

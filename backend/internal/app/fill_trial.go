@@ -637,9 +637,10 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 	}
 	req := stewardapi.FillTrialRequest{
 		System: fillTrialPrompt, TextFormat: fillTextFormat, Budget: budget, RemainingDay: day,
-		CacheKey: correctionCacheKey,
-		Messages: []provider.Message{fillTextMessage(provider.RoleUser, string(raw))},
-		Tool:     &provider.ToolDefinition{Name: "submit_corrections", Description: "按本批的范围编号和摘要提交逐字段的本地出处及名字线索。", InputSchema: schema, Strict: true},
+		CacheKey:                correctionCacheKey,
+		SkipMessagesSystemCache: true,
+		Messages:                []provider.Message{fillTextMessage(provider.RoleUser, string(raw))},
+		Tool:                    &provider.ToolDefinition{Name: "submit_corrections", Description: "按本批的范围编号和摘要提交逐字段的本地出处及名字线索。", InputSchema: schema, Strict: true},
 	}
 	first, err := l.api.FillTrialMessages(ctx, actor, name, req)
 	addFillUsage(&reply, first)

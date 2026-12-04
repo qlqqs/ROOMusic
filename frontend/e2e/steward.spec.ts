@@ -53,7 +53,7 @@ test.describe("管家对话", () => {
     await page.reload();
     await conversation.getByRole("button", { name: /^上下文 \d+%/ }).click();
     const contextUsage = conversation.getByRole("group", { name: "上下文用量" });
-    await expect(contextUsage.getByRole("term")).toHaveText(["已用", "上一轮输入", "上一轮输出", "上一轮缓存读取", "上一轮缓存创建"]);
+    await expect(contextUsage.getByRole("term")).toHaveText(["已用", "上一轮输入（不含缓存）", "上一轮输出", "上一轮缓存读取", "上一轮缓存创建"]);
     await expect(contextUsage.getByRole("definition")).toHaveText([/^4\.8K \/ /, "1.2K", "500", "2.4K（命中 50%）", "1.2K"]);
     await expect(page.getByRole("navigation", { name: "对话" }).getByRole("link", { name: /贝九有几版/ })).toHaveAttribute("aria-current", "page");
     await expectNoHorizontalOverflow(page, "整页对话");

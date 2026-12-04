@@ -121,7 +121,7 @@ func messagesRequest(request Request) (map[string]any, bool, error) {
 	marked := false
 	if !request.noCacheControl {
 		control := map[string]string{"type": "ephemeral"}
-		if request.System != "" {
+		if request.System != "" && !request.SkipMessagesSystemCache {
 			body["system"] = []map[string]any{{"type": "text", "text": request.System, "cache_control": control}}
 			marked = true
 		}

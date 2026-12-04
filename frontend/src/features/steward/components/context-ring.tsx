@@ -12,7 +12,7 @@ function percentOf(part: number, whole: number): number {
 
 /**
  * 输入区发送键左边的上下文圆环：当前对话最近一轮的上下文占用（最后一步的输入 / 模型的上下文长度，不知道时按管家的单次输入上限）。
- * 占用到 80% 起是警示色。点开是一小块说明：占用百分比与进度条、已用 / 总量、上一轮输入（缓存命中）与输出（推理）。
+ * 占用到 80% 起是警示色。点开是一小块说明：占用百分比与进度条、已用 / 总量、上一轮输入（不含缓存）、输出（推理）、缓存读取与缓存创建。
  * 没有回合或用量都未知时不显示。
  */
 export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; contextLength: number | null }) {
@@ -66,7 +66,7 @@ export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; 
             <dd>{`${formatTokens(used)} / ${formatTokens(window)}`}</dd>
             {usage.input === null ? null : (
               <>
-                <dt>上一轮输入</dt>
+                <dt>上一轮输入（不含缓存）</dt>
                 <dd>{formatTokens(uncachedInput({ ...usage, input: usage.input }))}</dd>
               </>
             )}

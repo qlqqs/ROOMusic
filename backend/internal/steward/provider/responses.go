@@ -101,10 +101,6 @@ type responsesParser struct {
 	incompleteArguments error
 }
 
-type inputTokenDetails struct {
-	Cached *int64 `json:"cached_tokens"`
-}
-
 type outputTokenDetails struct {
 	Reasoning *int64 `json:"reasoning_tokens"`
 }
@@ -118,9 +114,9 @@ func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 		Response    struct {
 			Status string `json:"status"`
 			Usage  *struct {
+				openAICacheUsage
 				Input         *int64             `json:"input_tokens"`
 				Output        *int64             `json:"output_tokens"`
-				InputDetails  inputTokenDetails  `json:"input_tokens_details"`
 				OutputDetails outputTokenDetails `json:"output_tokens_details"`
 			} `json:"usage"`
 			Error             json.RawMessage `json:"error"`
@@ -192,8 +188,7 @@ func (p *responsesParser) parse(event *sseEvent) ([]Event, bool, error) {
 		}
 		var events []Event
 		if u := frame.Response.Usage; u != nil {
-			events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: u.Input, OutputTokens: u.Output,
-				CachedInputTokens: u.InputDetails.Cached, ReasoningTokens: u.OutputDetails.Reasoning}})
+			events = append(events, Event{Type: EventUsage, Usage: u.toUsage(u.Input, u.Output, u.OutputDetails.Reasoning)})
 		}
 		events = append(events, Event{Type: EventDone, Finish: &finish, ProviderBlocks: orderedBlocks(ProtocolResponses, p.blocks)})
 		return events, true, nil

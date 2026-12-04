@@ -22,7 +22,7 @@ it("采用最近有输入用量的回合，四舍五入到 80% 时圆环和读�
   await user.click(warning);
   expect(warning.getAttribute("aria-expanded")).toBe("true");
   const details = within(screen.getByRole("group", { name: "上下文用量" }));
-  expect(details.getAllByRole("term").map((label) => label.textContent)).toEqual(["已用", "上一轮输入", "上一轮输出", "上一轮缓存读取", "上一轮缓存创建"]);
+  expect(details.getAllByRole("term").map((label) => label.textContent)).toEqual(["已用", "上一轮输入（不含缓存）", "上一轮输出", "上一轮缓存读取", "上一轮缓存创建"]);
   expect(details.getAllByRole("definition").map((value) => value.textContent)).toEqual(["799 / 1K", "299", "40（推理 10）", "400（命中 50%）", "100"]);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("group", { name: "上下文用量" })).toBeNull();
@@ -32,7 +32,7 @@ it("上一轮未报告缓存读取和创建时省略两行", async () => {
   render(<ContextRing turns={[turn("last", [{ input: 600, output: 40, cached: null, cacheWrite: null, reasoning: null }])]} contextLength={1000} />);
   await userEvent.click(screen.getByRole("button", { name: "上下文 60%" }));
   const details = within(screen.getByRole("group", { name: "上下文用量" }));
-  expect(details.getAllByRole("term").map((label) => label.textContent)).toEqual(["已用", "上一轮输入", "上一轮输出"]);
+  expect(details.getAllByRole("term").map((label) => label.textContent)).toEqual(["已用", "上一轮输入（不含缓存）", "上一轮输出"]);
   expect(details.getAllByRole("definition").map((value) => value.textContent)).toEqual(["600 / 1K", "600", "40"]);
 });
 

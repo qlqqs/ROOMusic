@@ -190,9 +190,9 @@ func (p *openAIParser) parse(event *sseEvent) ([]Event, bool, error) {
 			FinishReason *string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *struct {
+			openAICacheUsage
 			Prompt            *int64             `json:"prompt_tokens"`
 			Completion        *int64             `json:"completion_tokens"`
-			PromptDetails     inputTokenDetails  `json:"prompt_tokens_details"`
 			CompletionDetails outputTokenDetails `json:"completion_tokens_details"`
 		} `json:"usage"`
 	}
@@ -231,12 +231,11 @@ func (p *openAIParser) parse(event *sseEvent) ([]Event, bool, error) {
 			events = append(events, calls...)
 		}
 	}
-	if chunk.Usage != nil {
-		if len(chunk.Choices) == 0 && (chunk.Usage.Completion == nil || *chunk.Usage.Completion == 0) {
+	if u := chunk.Usage; u != nil {
+		if len(chunk.Choices) == 0 && (u.Completion == nil || *u.Completion == 0) {
 			event.opening = true
 		}
-		events = append(events, Event{Type: EventUsage, Usage: &Usage{InputTokens: chunk.Usage.Prompt, OutputTokens: chunk.Usage.Completion,
-			CachedInputTokens: chunk.Usage.PromptDetails.Cached, ReasoningTokens: chunk.Usage.CompletionDetails.Reasoning}})
+		events = append(events, Event{Type: EventUsage, Usage: u.toUsage(u.Prompt, u.Completion, u.CompletionDetails.Reasoning)})
 	}
 	return events, false, nil
 }
