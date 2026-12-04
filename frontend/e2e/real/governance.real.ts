@@ -95,8 +95,8 @@ test("页面上修改标题：重新扫描之后仍是修正值而扫描值随�
 
   // 操作记录页：最新的一条是这次修改，写明前后的有效值，可以撤销（重新扫描不会让它失效）。
   await page.goto("/settings/operations");
-  const table = page.getByRole("table", { name: "操作记录" });
-  const row = table.getByRole("row").filter({ hasText: corrected });
+  const list = page.getByRole("list", { name: "操作记录" });
+  const row = list.locator(":scope > li").filter({ hasText: corrected });
   // “撤销”按钮的可访问名称里带着操作类型，所以文字匹配用 exact。
   await expect(row.getByText("修改发行信息", { exact: true })).toBeVisible();
   await expect(row.getByText(`标题：${alpha.album} → ${corrected}`, { exact: true })).toBeVisible();

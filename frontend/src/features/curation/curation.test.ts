@@ -40,7 +40,7 @@ describe("全库重做的接口解码", () => {
     const preview = decodeRedoPreview(sampleBody("curation/redo-preview"));
     expect(preview).toMatchObject({ corrections: { scopes: 1 }, judgement: { all: 2, unsettled: 1 }, model: { available: true }, run: null });
     const { run } = decodeRedoPreview(sampleBody("curation/redo-preview-running"));
-    expect(run).toMatchObject({ state: "running", stage: "scan" });
+    expect(run).toMatchObject({ state: "running", stage: "reset" });
     expect(decodeCurationProgress(sampleBody("curation/progress-redo"))).toMatchObject({ correction: { redo_waiting: 1 }, redo_run: run });
     expect(decodeRedoPreview(sampleBody("curation/redo-preview-unavailable")).model).toEqual({ available: false, reason: "还没配置整理模型" });
   });

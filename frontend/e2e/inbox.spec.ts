@@ -27,7 +27,7 @@ test("待处理横跨来源，一张专辑只占一行，选插件候选后可�
   await expect(sources.getByRole("listitem").last()).toHaveAttribute("data-off", "");
   await expect(sources.getByText("停用唱片档案")).toBeVisible();
   await sources.getByRole("button", { name: "找候选" }).click();
-  await sources.getByRole("button", { name: /就是这张/ }).click();
+  await sources.getByRole("button", { name: `就是这张：${inboxPluginCandidate.title}` }).click();
   await expect.poll(() => mock.callsTo("POST", `/api/v1/admin/curation/releases/${first.release_id}/external-match`).length).toBe(1);
   const [write] = mock.callsTo("POST", `/api/v1/admin/curation/releases/${first.release_id}/external-match`);
   expect(write?.body).toEqual({ entity: "release", source: inboxPlugin.id, external_id: inboxPluginCandidate.external_id });

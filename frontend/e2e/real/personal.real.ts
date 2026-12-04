@@ -83,7 +83,7 @@ test("真实服务：新建歌单、整张加入两首、菜单交换顺序，�
   await add.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   await expect(add).toBeHidden();
   // 全部新增时省略零计数；同时继续验证独立的排序与持久化。
-  await expect.soft(page.getByText(`《${name}》：已加入 2 首。`, { exact: true })).toBeVisible();
+  await expect.soft(page.getByText(`《${name}》：已加入 2 首`, { exact: true })).toBeVisible();
   await expect(page.getByText("0 首已在歌单里", { exact: false })).toHaveCount(0);
   await page.goto(`/me/playlists/${playlistId}`);
   const itemsPath = `/api/v1/me/playlists/${playlistId}/items`;

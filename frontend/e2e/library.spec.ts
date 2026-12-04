@@ -250,6 +250,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
 test("全库处理在 390 像素下显示六行，全库重扫确认框通过 axe 并可开始和停止", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   enableCuration(mock.curation);
+  mock.curation.redo.reset = { operations: 120 };
   mock.curation.redo.corrections = { scopes: 28 };
   mock.curation.redo.query = { unsettled: 12, all: 734, excluded: 16, available: true, reason: null };
   mock.curation.redo.judgement = { unsettled: 32, all: 175, untraceable: 4 };
@@ -268,18 +269,20 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
   expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await expectNoSeriousViolations(page, "全库处理 390");
 
-  await card.getByRole("combobox", { name: "全库重扫的做法" }).selectOption({ label: "已确定的结果也重做" });
-  await card.getByRole("button", { name: "开始已确定的结果也重做", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "全库重扫：已确定的结果也重做？" });
+  await card.getByRole("combobox", { name: "全库重扫的做法" }).selectOption({ label: "撤销全部整理，从头重做" });
+  await card.getByRole("button", { name: "开始撤销全部整理，从头重做", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "全库重扫：撤销全部整理，从头重做？" });
   await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
   const steps = dialog.getByRole("list", { name: "依次执行" }).getByRole("listitem");
   await expect(steps).toHaveText([
+    "备份备份整个曲库，作为恢复用的退路",
+    "撤销整理结果撤销 120 项整理操作",
     "程序扫描重新读取每个文件",
-    "模型修正28 个目录",
-    "外部查询734 张，包括已确定的专辑",
-    "模型判断175 项，结论变化时才替换",
+    "模型修正全部目录",
+    "外部查询全部专辑从头匹配",
+    "模型判断重做后新产生的待定项",
   ]);
-  const warning = dialog.getByRole("status").filter({ hasText: /已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/ });
+  const warning = dialog.getByRole("status").filter({ hasText: /将撤销全部整理结果.*只能从备份恢复/ });
   await expect(warning).toBeVisible();
   await expect(warning).toHaveAttribute("data-tone", "warning");
   const bounds = await dialog.evaluate((element) => {
@@ -293,7 +296,7 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
 
   await dialog.getByRole("button", { name: "开始重扫" }).click();
   await expect(dialog).toBeHidden();
-  await expect(card.getByText("第 1 步 程序扫描")).toBeVisible();
+  await expect(card.getByText("第 1/6 步 备份")).toBeVisible();
   const [started] = mock.callsTo("POST", "/api/v1/admin/curation/redo-runs");
   expect(started?.body).toEqual({ mode: "redo_settled" });
   expect(started?.idempotencyKey).toMatch(uuidPattern);

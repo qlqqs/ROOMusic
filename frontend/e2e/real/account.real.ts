@@ -147,7 +147,7 @@ test("真实账户 V2：管理员在成员页重置密码，撤销全部成员�
     expect(response.request().postDataJSON()).toEqual({ password: resetPassword });
     expect(await response.request().headerValue("Idempotency-Key")).toBeNull();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("status").filter({ hasText: `已重置“${member.username}”的密码` })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: `已重置成员“${member.username}”的密码` })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/members$/);
     await expectSessionEnded(a);
     await expectSessionEnded(b);

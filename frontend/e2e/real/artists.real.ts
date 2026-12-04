@@ -155,7 +155,7 @@ async function splitBackThroughUI(page: Page, target: Artist, source: Artist) {
   await expect(dialog.getByRole("radio", { name: new RegExp(`^恢复为“${source.name}”`) })).toBeChecked();
   await expect(dialog.getByRole("checkbox", { name: source.name, exact: true })).toBeChecked();
   await dialog.getByRole("button", { name: "预览", exact: true }).click();
-  await expect(dialog.getByRole("status")).toContainText(`分给“${source.name}”`);
+  await expect(dialog.getByRole("status")).toContainText(`分配给“${source.name}”`);
   await dialog.getByRole("button", { name: "拆分", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText(`已拆分出“${source.name}”`, { exact: true })).toBeVisible();

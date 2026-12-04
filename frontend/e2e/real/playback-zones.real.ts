@@ -136,7 +136,7 @@ async function transferTo(page: Page, name: string, offline = false) {
   const picker = page.getByRole("dialog", { name: "播放设备", exact: true });
   const row = picker.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
   if (offline) await expect(row.getByText("离线", { exact: true })).toBeVisible();
-  await row.getByRole("button", { name: offline ? "转到本机" : "转到这台设备", exact: true }).click();
+  await row.getByRole("button", { name: offline ? "转到本机" : "转到此设备", exact: true }).click();
   await expect(picker).toBeHidden();
   // 转移清空源队列时全屏会自动收起，等待退出完成，不重复点击动画中的按钮。
   await expect(page.getByRole("button", { name: "收起全屏播放器", exact: true })).toBeHidden();
@@ -518,7 +518,7 @@ test("升级首次打开导入旧 sessionStorage 队列、当前项、模式与�
     // 拿起与首次命中原行是两次播报；等行位置已量好再按方向键。
     const status = reopened.getByRole("status").filter({ hasText: first.track.title });
     await page.keyboard.press("Space");
-    await expect(status).toHaveText(`《${first.track.title}》移到第 1 首。`);
+    await expect(status).toHaveText(`《${first.track.title}》已移到第 1 首。`);
     // 首次播报可能与拿起发生在同一帧。等把手位置稳定，给键盘传感器处理后续按键。
     await handle.hover({ trial: true });
     await page.keyboard.press("ArrowDown");
