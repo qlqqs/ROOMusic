@@ -473,7 +473,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 `verify_name` 的决定为 `typo`、`keep` 或 `undetermined`。只有已对上 MusicBrainz 且本地名字与外部名字为同一文字、相差 1–2 处时才建立核对项，版本后缀和 `feat.` 不计入差异。`keep` 保留本地原文，`undetermined` 不写入。
 
-`typo` 以本地原文为底。程序分开文字与分隔段（标点、符号、空白，含按撇号处理的 U+02BC），按 `textnorm.Text` 的单字键计算 Levenshtein 对齐。相同字保留本地字形，替换或插入的字取外部字形，删除的字省略。相邻输出字对应相邻本地字时保留本地分隔段，其余位置取外部分隔段。首尾输出字对应本地首尾字时保留本地首尾分隔段。若合成结果与外部原文的 `normalizedName` 不同，则采用外部原文。结果再按常规修正写入的 `metadata.NormalizeValue` 规范化（如折叠连续空白）后作为最终写法。候选证据的 `external_value` 保留 MusicBrainz 原文，`after` 保存最终写法；模型提示、预览、模型写入、人工采纳、拒绝抑制和历史改写使用同一值。首次调度时，旧版未决名字项在领取前按 `before` 与 `external_value`（缺失时取旧 `after`）重新合成并登记 `rule_version=3`。模型按第 2 级写入，撤销按操作记录恢复原值。名字核对不建立艺人对应，也不写 `curation_match_names` 或人工层。
+`typo` 以本地原文为底。程序分开文字与分隔段（标点、符号、空白，含按撇号处理的 U+02BC），按 `textnorm.Text` 的单字键计算 Levenshtein 对齐。相同字保留本地字形，替换或插入的字取外部字形，删除的字省略。相邻输出字对应相邻本地字时保留本地分隔段，其余位置取外部分隔段。首尾输出字对应本地首尾字时保留本地首尾分隔段。若合成结果与外部原文的 `normalizedName` 不同，则采用外部原文。结果再按常规修正写入的 `metadata.NormalizeValue` 规范化（如折叠连续空白）后作为最终写法。曲目艺人带曲名嘉宾后缀（`title_featured_suffix`）时，只对补入嘉宾前的原署名按上述规则合成，接上 ` feat. 嘉宾` 后缀再规范化；`before` 仍是当前存储的完整署名，近名判断用外部署名加后缀按姓名拆分比较。候选证据的 `external_value` 保留 MusicBrainz 原文，`after` 保存最终写法；模型提示、预览、模型写入、人工采纳、拒绝抑制和历史改写使用同一值。首次调度时，旧版未决名字项在领取前按 `before` 与 `external_value`（缺失时取旧 `after`）重新合成并登记 `rule_version=3`。模型按第 2 级写入，撤销按操作记录恢复原值。名字核对不建立艺人对应，也不写 `curation_match_names` 或人工层。
 
 程序整理每轮在修正范围复核后检查至多八个旧版 `model_verified` 名字项。按历史证据的 `before` 和 `after` 重新合成；只有仍由原决定操作持有、当前显示的模型层值与历史 `after` 完全相同且新写法有变化时，才沿用原来源、依据及级别执行一次可撤销的字段写入。原项在证据的 `typo_rewrite_operation_id` 记录此次操作。复核和登记 `rule_version=3` 在同一事务提交，人工覆盖的值保持原样，撤销改写后也不会再次改写。
 
