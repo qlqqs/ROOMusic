@@ -37,7 +37,7 @@
       },
       "retry_at": null,
       "running": 0,
-      "state": "waiting_for_scan",
+      "state": "idle",
       "today": {
         "cache_write_tokens": 0,
         "cached_input_tokens": 0,
@@ -125,18 +125,33 @@
       }
     ],
     "redo_run": {
+      "backup_name": "roomusic-20260102-030405-pre-redo.dump",
       "finished_at": null,
       "id": "00000000-0000-4000-8000-000000000001",
       "mode": "redo_settled",
       "reason": null,
+      "reset": {
+        "failed": [],
+        "reverted": 0
+      },
       "skipped": [],
-      "stage": "scan",
-      "stage_index": 0,
+      "stage": "reset",
+      "stage_index": 1,
       "stages": [
+        {
+          "name": "backup",
+          "remaining": null,
+          "state": "done"
+        },
+        {
+          "name": "reset",
+          "remaining": 2,
+          "state": "running"
+        },
         {
           "name": "scan",
           "remaining": null,
-          "state": "running"
+          "state": "pending"
         },
         {
           "name": "corrections",

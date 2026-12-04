@@ -756,6 +756,7 @@ const successContracts: Record<string, Contract> = {
   "curation/redo-preview": redoPreviewContract,
   "curation/redo-preview-running": redoPreviewContract,
   "curation/redo-preview-unavailable": redoPreviewContract,
+  "curation/redo-preview-reset-failures": redoPreviewContract,
   "curation/redo-run-start": { status: 202, decode: decodeRedoRun },
   "curation/redo-run-cancel": { status: 200, decode: decodeRedoRun },
   "curation/redo-corrections": { status: 200, decode: decodeRetryCount },
@@ -1235,7 +1236,8 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "errors/revert-conflict": { status: 409, code: "revert_conflict" },
   "errors/not-found-operation": { status: 404, code: "not_found" },
   "errors/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
-  "errors/redo-running": { status: 409, code: "redo_running", details: loadApiSample("curation/redo-run-start").body },
+  // 样本在撤销一步录制；details 必须能被运行 decoder 原样解码。
+  "errors/redo-running": { status: 409, code: "redo_running", details: decodeRedoRun((loadApiSample("errors/redo-running").body as { error: { details: unknown } }).error.details) },
   "errors/redo-scan-running": { status: 409, code: "scan_running" },
   "errors/not-found-scan": { status: 404, code: "not_found" },
   "errors/not-found-api": { status: 404, code: "not_found" },

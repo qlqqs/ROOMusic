@@ -3,6 +3,7 @@ package curation
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"time"
 
@@ -22,6 +23,8 @@ const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible J
 const enabledIdentificationPlugins = `SELECT p.source FROM curation_plugin_order_sources p JOIN curation_source_settings cfg USING(source)
  JOIN source_plugins plugin ON p.source='plugin:'||plugin.id
  WHERE p.capability='identification' AND cfg.enabled AND plugin.disabled_reason=''`
+
+const requeryMBEnabledSQL = `coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)`
 
 const singleRecheckEligibleSQL = "(" + recheckEligibleSQL + ` OR s.subject='release' AND EXISTS (
  SELECT FROM curation_release_match_results m JOIN curation_eligible_releases e ON e.id=m.release_id
@@ -50,22 +53,49 @@ const requeryReleasesCTE = visibleReleasesCTE + `, protected_links AS (
  AND NOT coalesce(s.result->>'method'='model' AND (s.status='matched' OR m.status='matched' OR m.match_operation_id IS NOT NULL),false) eligible
  FROM visible v JOIN curation_eligible_releases e ON e.id=v.id
  LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id
- LEFT JOIN curation_release_match_results m ON m.release_id=v.id AND m.source='musicbrainz')`
+ LEFT JOIN curation_release_match_results m ON m.release_id=v.id AND m.source='musicbrainz'
+ WHERE ` + requeryMBEnabledSQL + `)`
 
 type RequeryCounts = apicontract.RequeryCounts
 
 func (w *Writer) RequeryCounts(ctx context.Context) (RequeryCounts, error) {
 	var counts RequeryCounts
-	err := w.db.QueryRowContext(ctx, requeryReleasesCTE+` SELECT count(*) FILTER (WHERE unsettled),
- count(*) FILTER (WHERE eligible),count(*) FILTER (WHERE NOT eligible) FROM scope`).Scan(&counts.Unsettled, &counts.All, &counts.Excluded)
+	err := w.db.QueryRowContext(ctx, requeryReleasesCTE+pluginRequeryScopeSQL+`, release_work AS (
+ SELECT id,bool_or(unsettled) unsettled,bool_or(eligible) eligible FROM (
+ SELECT id,unsettled,eligible FROM scope UNION ALL
+ SELECT id,eligible AND unsettled,eligible FROM plugin_scope) sources GROUP BY id)
+ SELECT count(*) FILTER (WHERE w.unsettled),count(*) FILTER (WHERE w.eligible),
+ count(*) FILTER (WHERE w.eligible IS NOT TRUE)
+ FROM visible v JOIN curation_eligible_releases e ON e.id=v.id LEFT JOIN release_work w ON w.id=v.id`).Scan(&counts.Unsettled, &counts.All, &counts.Excluded)
 	return counts, err
 }
 
 // QueueRequery 供全库重扫在推进阶段的同一事务中登记工作；阶段用同一时间戳追踪剩余量。
 func QueueRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time) (sql.Result, error) {
+	return queueRequery(ctx, tx, scope, stamp, false)
+}
+
+func queueRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time, fresh bool) (sql.Result, error) {
+	mb, err := queueMBRequery(ctx, tx, scope, stamp)
+	if err != nil {
+		return nil, err
+	}
+	plugins, err := queuePluginRequery(ctx, tx, scope, stamp, fresh)
+	if err != nil {
+		return nil, err
+	}
+	m, err := mb.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	p, err := plugins.RowsAffected()
+	return driver.RowsAffected(m + p), err
+}
+
+func queueMBRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time) (sql.Result, error) {
 	if scope == apicontract.RequeryUnsettled {
 		return tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_work_states s SET needs_work=true,
-   manual_requested_at=$1,redo_requested_at=$1,result=result-'full_requery',next_attempt_at=NULL,updated_at=now() WHERE `+recheckEligibleSQL, stamp)
+   manual_requested_at=$1,redo_requested_at=$1,result=result-'full_requery',next_attempt_at=NULL,updated_at=now() WHERE `+requeryMBEnabledSQL+` AND `+recheckEligibleSQL, stamp)
 	}
 	if scope != apicontract.RequeryAll {
 		return nil, operations.Invalid("invalid_input", "重查范围无效。")
@@ -91,7 +121,7 @@ func (w *Writer) RequeryRemaining(ctx context.Context, stamp *time.Time) (int, e
 func requeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Time) (int, error) {
 	var count int
 	err := q.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- WHERE s.subject='release' AND s.redo_requested_at IS NOT NULL AND ($1::timestamptz IS NULL OR s.redo_requested_at=$1)`, stamp).Scan(&count)
+ WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at IS NOT NULL AND ($1::timestamptz IS NULL OR s.redo_requested_at=$1)`, stamp).Scan(&count)
 	return count, err
 }
 
@@ -101,7 +131,15 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 		return operations.Invalid("invalid_input", "发行编号无效。")
 	}
 	var visible, queued bool
-	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), queued AS (
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := operations.GuardRedoWrite(ctx, tx, true); err != nil {
+		return err
+	}
+	err = tx.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), queued AS (
  `+recheckUpdateSQL+singleRecheckEligibleSQL+` AND target_id=$1
  RETURNING target_id,queue_added_at,manual_requested_at), plugins AS (
  INSERT INTO curation_work_states AS p(subject,target_id,queue_release_id,queue_added_at,rule_version,input_digest,status,needs_work,manual_requested_at)
@@ -119,7 +157,7 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	if !queued {
 		return operations.Conflict("not_unlisted", "当前发行没有可重新查询的匹配。")
 	}
-	return nil
+	return tx.Commit()
 }
 
 // FinishUnlisted 在同一事务校验模型领取的项、关闭它并登记一次程序重查。

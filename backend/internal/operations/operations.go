@@ -258,6 +258,11 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 	if err != nil || recorded.Replayed {
 		return recorded, nil, err
 	}
+	origin := spec.Origin
+	manual := origin == nil || origin.Source != "curation" || origin.ConfirmedBy != "" || origin.ReviewDecision == "human" || origin.Provider == "steward"
+	if err := GuardRedoWrite(ctx, tx, manual && !ForcedRevert(ctx)); err != nil {
+		return Result{}, nil, classify("redo admission", err)
+	}
 	actorID, key := strings.ToLower(spec.ActorID), strings.ToLower(spec.Key)
 	operationID := uuid.New()
 	outcome, err := execute(context.WithValue(ctx, actorKey{}, actorID), tx, operationID)
@@ -276,7 +281,7 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 	if err != nil {
 		return Result{}, nil, fmt.Errorf("%w: encode after state: %w", ErrOperationFailed, err)
 	}
-	var origin any
+	var encodedOrigin any
 	if spec.Origin != nil {
 		originValue := *spec.Origin
 		if review, ok := ctx.Value(reviewOriginKey{}).(reviewOrigin); ok {
@@ -286,7 +291,7 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 		if err != nil {
 			return Result{}, nil, err
 		}
-		origin = string(encoded)
+		encodedOrigin = string(encoded)
 	}
 	var reverts any
 	if outcome.RevertsID != "" {
@@ -296,7 +301,7 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 			expected_revision, result_revision, before_state, after_state, response, reverts_operation_id, request_id, origin, batch_id)
 		VALUES($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13::uuid, $14, $15::jsonb, NULLIF($16, '')::uuid)`,
 		operationID, actorID, spec.Type, outcome.TargetType, strings.ToLower(outcome.TargetID), key, spec.Fingerprint,
-		outcome.ExpectedRevision, outcome.ResultRevision, string(before), string(after), string(response), reverts, spec.RequestID, origin, spec.BatchID)
+		outcome.ExpectedRevision, outcome.ResultRevision, string(before), string(after), string(response), reverts, spec.RequestID, encodedOrigin, spec.BatchID)
 	if err != nil {
 		var postgresError *pgconn.PgError
 		if errors.As(err, &postgresError) && postgresError.Code == "23505" && postgresError.ConstraintName == "operations_actor_key_uq" {

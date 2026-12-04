@@ -133,7 +133,7 @@ type lyricsKind struct{ externalKind }
 
 // 人工撤销沿用媒体抑制标记。规则撤下只删除原操作仍持有的外部歌词。
 func (k lyricsKind) Revert(ctx context.Context, tx *sql.Tx, id string, original operations.Record) (operations.Outcome, error) {
-	if ctx.Value(ruleWithdrawal{}) != true {
+	if !skipRevertSuppression(ctx) {
 		return k.externalKind.Revert(ctx, tx, id, original)
 	}
 	release, err := governance.LockAutoReleaseForRevert(ctx, tx, original.TargetID)

@@ -27,9 +27,10 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
  * 可选“全部重新扫描”（每个文件都重读，先确认），作用写在“开始”的悬停提示里。进行中时操作换成“停止扫描”图标。
  * 还没有启用的目录时现状写明先添加目录，下拉与“开始”停用。开始扫描的结果、停止失败的提示排在这一行下方。
  * 每天自动扫描是单独的一行（ScanScheduleControl），由曲库页排在表的最后。
+ * expectScan：全库重扫正在备份或撤销、下一步就是扫描（由曲库页传入），这时没有活动扫描也轮询，扫描一开始这一行就显示进度。
  */
-export function ScanRows() {
-  const active = useActiveScan();
+export function ScanRows({ expectScan = false }: { expectScan?: boolean }) {
+  const active = useActiveScan(expectScan);
   const roots = useRoots();
   const history = useScanHistory(1);
   const { start, begin } = useBeginScan();

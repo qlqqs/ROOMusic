@@ -63,6 +63,18 @@ type RevertResult struct {
 
 type forcedRevertKey struct{}
 
+type freshRedoKey struct{}
+
+// WithFreshRedo 将正在撤销的操作归入本次全库重做。
+func WithFreshRedo(ctx context.Context, runID string) context.Context {
+	return context.WithValue(ctx, freshRedoKey{}, runID)
+}
+
+func FreshRedoID(ctx context.Context) string {
+	id, _ := ctx.Value(freshRedoKey{}).(string)
+	return id
+}
+
 // WithForcedRevert 供影子重判在撤销旧结论的事务中使用。
 func WithForcedRevert(ctx context.Context) context.Context {
 	return context.WithValue(ctx, forcedRevertKey{}, true)

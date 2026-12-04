@@ -1,0 +1,86 @@
+{
+  "body": {
+    "backup": {
+      "available": true,
+      "reason": null
+    },
+    "corrections": {
+      "scopes": 0
+    },
+    "judgement": {
+      "all": 0,
+      "by_kind": {},
+      "unsettled": 0,
+      "untraceable": 0
+    },
+    "model": {
+      "available": true,
+      "reason": null
+    },
+    "query": {
+      "all": 1,
+      "available": true,
+      "excluded": 0,
+      "reason": null,
+      "unsettled": 0
+    },
+    "reset": {
+      "operations": 1
+    },
+    "run": {
+      "backup_name": "roomusic-20260102-030405-pre-redo.dump",
+      "finished_at": null,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "mode": "redo_settled",
+      "reason": "等待程序整理完成一轮",
+      "reset": {
+        "failed": [
+          {
+            "code": "not_revertible",
+            "count": 1,
+            "type": "artist_split"
+          }
+        ],
+        "reverted": 1
+      },
+      "skipped": [],
+      "stage": "scan",
+      "stage_index": 2,
+      "stages": [
+        {
+          "name": "backup",
+          "remaining": null,
+          "state": "done"
+        },
+        {
+          "name": "reset",
+          "remaining": 0,
+          "state": "done"
+        },
+        {
+          "name": "scan",
+          "remaining": null,
+          "state": "running"
+        },
+        {
+          "name": "corrections",
+          "remaining": null,
+          "state": "pending"
+        },
+        {
+          "name": "query",
+          "remaining": null,
+          "state": "pending"
+        },
+        {
+          "name": "judgement",
+          "remaining": null,
+          "state": "pending"
+        }
+      ],
+      "started_at": "2026-01-01T00:00:00Z",
+      "state": "running"
+    }
+  },
+  "status": 200
+}

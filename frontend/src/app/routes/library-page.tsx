@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings } from "../../features/curation";
+import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings, useRedoFlow } from "../../features/curation";
 import { useViewerScope } from "../../features/auth";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl, UploadTab } from "../../features/library";
 import { useStewardModels } from "../../features/steward";
@@ -39,12 +39,15 @@ type LogKey = (typeof logs)[number]["key"];
  * “全库处理”：整个曲库范围的手动处理集中在这一张卡片，一张四列对齐的处理表（图标、名称、现状、操作），按整理链的实际顺序排：
  * 程序扫描（扫描改动、全部重新扫描），自动整理的模型修正、外部查询与模型判断（各有全部重做），全库重扫（从头依次重跑整条链），
  * 最后是每天自动扫描这项设置。按钮的作用写在悬停提示里。其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
+ * 全库重扫在备份或撤销时，程序扫描一行跟着轮询，扫描一开始就显示进度。
  */
 function ProcessingSection() {
+  const settings = useCurationSettings();
+  const redo = useRedoFlow(settings.data);
   return (
     <SettingsGroup title="全库处理">
       <ProcessTable label="全库处理">
-        <ScanRows />
+        <ScanRows expectScan={redo !== null && (redo.stage === "backup" || redo.stage === "reset")} />
         <CurationProcessRows />
         <RedoRunRow />
         <ScanScheduleControl />
@@ -111,12 +114,13 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
  */
 export function LibraryPage({ search }: { search: LibrarySearch }) {
   const settings = useCurationSettings();
+  const redo = useRedoFlow(settings.data);
   const tab: TabKey = search.tab ?? "dirs";
   const items: LinkSegment[] = tabs.map((item) => ({ key: item.key, label: item.label, current: tab === item.key, accessibleName: item.label }));
   return (
     <Page title="曲库" description="从目录读取音乐，并自动匹配外部信息。">
       <FlowSteps label="曲库的处理流程">
-        <LibraryFlowSteps />
+        <LibraryFlowSteps redo={redo?.node === "scan" ? redo : null} />
         <CurationFlowSteps settings={settings.data} />
       </FlowSteps>
       <LinkSegments

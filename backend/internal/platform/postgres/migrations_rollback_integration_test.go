@@ -19,6 +19,11 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	155: `INSERT INTO curation_redo_runs(id,mode,state,stage,stages,requested_by,request_key,backup_name,reset)
+ VALUES('d1550000-0000-4000-8000-000000000001','redo_settled','running','reset',
+ '[{"name":"backup","state":"done"},{"name":"reset","state":"running"},{"name":"scan","state":"pending"}]',
+ 'f1550000-0000-4000-8000-000000000001',gen_random_uuid(),'roomusic-20261204-080000-pre-redo.dump',
+ '{"reverted":1,"failed":[]}');`,
 	152: `WITH added AS (
  INSERT INTO catalog_attention_items(release_id,field,kind,basis)
  VALUES ('e1130000-0000-4000-8000-000000000002','artwork','plugin_unverified','{}')
@@ -429,6 +434,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 155 {
+				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role)
+ VALUES('f1550000-0000-4000-8000-000000000001','fresh-redo-rollback','synthetic','admin')`)
+			}
 			if m.Version == 154 {
 				rollbackExec(t, db, `INSERT INTO curation_model_usage(day,input_tokens,output_tokens)
 					VALUES('2026-01-02',41,13)`)
@@ -1012,6 +1021,17 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, externalSnapshotsRollbackUpgradeData)
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 155 {
+				var stopped bool
+				err := db.QueryRow(`SELECT state='failed' AND stage='done' AND finished_at IS NOT NULL AND reason IS NOT NULL
+ AND stages='[{"name":"scan","state":"pending"}]'::jsonb FROM curation_redo_runs
+ WHERE id='d1550000-0000-4000-8000-000000000001'`).Scan(&stopped)
+				if err != nil || !stopped {
+					t.Fatalf("0155 回退后全新重做未正确终止：stopped=%v err=%v", stopped, err)
+				}
+				// 已核对升级后插入的运行，移除该夹具后仍逐表比较原始数据。
+				rollbackExec(t, db, `DELETE FROM curation_redo_runs WHERE id='d1550000-0000-4000-8000-000000000001'`)
+			}
 			s2 := rollbackSnapshot(t, db)
 			if m.Version == 135 {
 				assertNumberedArtworkRollbackState(t, db, "folder", false)

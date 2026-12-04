@@ -16,6 +16,7 @@ import (
 
 // RedoScans 把运行登记与扫描创建放在同一事务；取消也与运行终态一起提交。
 type RedoScans interface {
+	ReserveFreshRedo(context.Context, *sql.Tx) (bool, error)
 	StartFullScan(context.Context, func(*sql.Tx, string) error) (bool, error)
 	CancelFullScan(context.Context, *sql.Tx, string) error
 }
@@ -25,17 +26,24 @@ type redoModel interface {
 	Wake()
 }
 
-type RedoRunner struct {
-	writer  *Writer
-	scans   RedoScans
-	program ProgramStatus
-	model   redoModel
-	sources *Sources
-	wake    chan struct{}
+type RedoBackup interface {
+	RedoBackupAvailability() string
+	BackupBeforeRedo(context.Context, *sql.DB) (string, error)
 }
 
-func NewRedoRunner(w *Writer, scans RedoScans, program ProgramStatus, model redoModel, sources *Sources) *RedoRunner {
-	return &RedoRunner{writer: w, scans: scans, program: program, model: model, sources: sources, wake: make(chan struct{}, 1)}
+type RedoRunner struct {
+	writer   *Writer
+	scans    RedoScans
+	program  ProgramStatus
+	model    redoModel
+	sources  *Sources
+	backup   RedoBackup
+	reverter *Reverter
+	wake     chan struct{}
+}
+
+func NewRedoRunner(w *Writer, scans RedoScans, program ProgramStatus, model redoModel, sources *Sources, backup RedoBackup, reverter *Reverter) *RedoRunner {
+	return &RedoRunner{writer: w, scans: scans, program: program, model: model, sources: sources, backup: backup, reverter: reverter, wake: make(chan struct{}, 1)}
 }
 
 func (r *RedoRunner) Wake() {
@@ -63,17 +71,18 @@ func (r *RedoRunner) Run(ctx context.Context) {
 
 type redoRow struct {
 	apicontract.RedoRun
-	actor  string
-	scanID *string
-	stamp  *time.Time
+	actor       string
+	scanID      *string
+	stamp       *time.Time
+	afterCommit []func()
 }
 
-const redoColumns = `id,mode,state,stage,stages,to_json(skipped),reason,started_at,finished_at,requested_by,scan_id,stage_stamp`
+const redoColumns = `id,mode,state,stage,stages,to_json(skipped),reason,started_at,finished_at,requested_by,scan_id,stage_stamp,backup_name,reset`
 
 func readRedo(row *sql.Row) (*redoRow, error) {
 	var v redoRow
-	var stages, skipped []byte
-	err := row.Scan(&v.ID, &v.Mode, &v.State, &v.Stage, &stages, &skipped, &v.Reason, &v.StartedAt, &v.FinishedAt, &v.actor, &v.scanID, &v.stamp)
+	var stages, skipped, reset []byte
+	err := row.Scan(&v.ID, &v.Mode, &v.State, &v.Stage, &stages, &skipped, &v.Reason, &v.StartedAt, &v.FinishedAt, &v.actor, &v.scanID, &v.stamp, &v.BackupName, &reset)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +91,11 @@ func readRedo(row *sql.Row) (*redoRow, error) {
 	}
 	if err = json.Unmarshal(skipped, &v.Skipped); err != nil {
 		return nil, err
+	}
+	if reset != nil {
+		if err = json.Unmarshal(reset, &v.Reset); err != nil {
+			return nil, err
+		}
 	}
 	v.StageIndex = len(v.Stages)
 	for i, s := range v.Stages {
@@ -113,8 +127,12 @@ func currentRedo(ctx context.Context, q operations.Queryer, activeOnly bool) (*a
 
 type RedoRunning struct{ Run *apicontract.RedoRun }
 
-func (*RedoRunning) Error() string { return "全库重扫正在进行。请等待当前任务结束。" }
-func (*RedoRunning) Unwrap() error { return operations.Conflict("redo_running", "全库重扫正在进行。请等待当前任务结束。") }
+func (*RedoRunning) Error() string {
+	return "全库重扫正在进行。请等待当前任务结束。"
+}
+func (*RedoRunning) Unwrap() error {
+	return operations.Conflict("redo_running", "全库重扫正在进行。请等待当前任务结束。")
+}
 
 // 即便没有运行行，启动与各独立入队命令也要串行检查，以免同时排入两批工作。
 func guardStandaloneRedo(ctx context.Context, tx *sql.Tx) error {
@@ -133,8 +151,17 @@ func checkRedoIdle(ctx context.Context, q operations.Queryer) error {
 }
 
 func initialRun(id, mode string, started time.Time) *apicontract.RedoRun {
-	return &apicontract.RedoRun{ID: id, Mode: mode, State: "running", Stage: "scan", Skipped: []string{}, StartedAt: started,
-		Stages: []apicontract.RedoStage{{Name: "scan", State: "running"}, {Name: "corrections", State: "pending"}, {Name: "query", State: "pending"}, {Name: "judgement", State: "pending"}}}
+	run := &apicontract.RedoRun{ID: id, Mode: mode, State: "running", Skipped: []string{}, StartedAt: started}
+	names := []string{"scan", "corrections", "query", "judgement"}
+	if mode == apicontract.RedoSettled {
+		names = append([]string{"backup", "reset"}, names...)
+		run.Reset = &apicontract.RedoReset{Failed: []apicontract.RedoResetFailure{}}
+	}
+	for _, name := range names {
+		run.Stages = append(run.Stages, apicontract.RedoStage{Name: name, State: "pending"})
+	}
+	run.Stage, run.Stages[0].State = names[0], "running"
+	return run
 }
 
 // 启动收据可由运行的三个不可变字段还原，包括运行已经结束之后的重放。
@@ -179,7 +206,10 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 	}
 	var run *apicontract.RedoRun
 	replay := errors.New("启动请求已处理")
-	started, err := r.scans.StartFullScan(ctx, func(tx *sql.Tx, scan string) error {
+	register := func(tx *sql.Tx, scan string) error {
+		if err := operations.LockRedoStart(ctx, tx); err != nil {
+			return err
+		}
 		fresh, _, err := reserveRecheckReceipt(ctx, tx, actor, key, "redo/start/"+mode)
 		if err != nil {
 			return err
@@ -190,14 +220,41 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 		if err = guardStandaloneRedo(ctx, tx); err != nil {
 			return err
 		}
+		if mode == apicontract.RedoSettled {
+			available, err := r.scans.ReserveFreshRedo(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !available {
+				return operations.Conflict("scan_running", "曲库正在扫描。")
+			}
+			if reason := r.backup.RedoBackupAvailability(); reason != "" {
+				return operations.Conflict("backup_unavailable", reason)
+			}
+		}
 		run = initialRun(uuid.New(), mode, time.Time{})
 		stages, err := json.Marshal(run.Stages)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `INSERT INTO curation_redo_runs(id,mode,state,stage,scan_id,stages,requested_by,request_key)
-  VALUES($1,$2,'running','scan',$3,$4,$5,$6) RETURNING started_at`, run.ID, mode, scan, stages, actor, key).Scan(&run.StartedAt)
-	})
+		return tx.QueryRowContext(ctx, `INSERT INTO curation_redo_runs(id,mode,state,stage,scan_id,stages,requested_by,request_key,reset)
+  VALUES($1,$2,'running',$7,NULLIF($3,'')::uuid,$4,$5,$6,$8) RETURNING started_at`, run.ID, mode, scan, stages, actor, key, run.Stage, run.Reset).Scan(&run.StartedAt)
+	}
+	var started bool
+	var err error
+	if mode == apicontract.RedoSettled {
+		tx, e := r.writer.db.BeginTx(ctx, nil)
+		if e != nil {
+			return nil, e
+		}
+		defer tx.Rollback()
+		if err = register(tx, ""); err == nil {
+			err = tx.Commit()
+			started = err == nil
+		}
+	} else {
+		started, err = r.scans.StartFullScan(ctx, register)
+	}
 	if errors.Is(err, replay) || err == nil && !started {
 		if prior, e := preflight(); e != nil || prior != nil {
 			return prior, e
@@ -249,6 +306,8 @@ func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicon
 func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) error {
 	var err error
 	switch row.Stage {
+	case "reset":
+		_, err = tx.ExecContext(ctx, `UPDATE curation_batches SET closed_at=clock_timestamp() WHERE id=$1 AND closed_at IS NULL`, row.ID)
 	case "scan":
 		if row.scanID != nil {
 			return r.scans.CancelFullScan(ctx, tx, *row.scanID)
@@ -260,7 +319,8 @@ func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) 
 		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET redo_requested_at=NULL WHERE redo_requested_at=$1`, row.stamp)
 	case "query":
 		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET redo_requested_at=NULL,manual_requested_at=NULL,
- needs_work=(status='pending'),result=result-'full_requery' WHERE manual_requested_at=$1 AND redo_requested_at=$1`, row.stamp)
+ needs_work=(status='pending' AND subject<>'plugin_release'),result=result-'full_requery'-'requery_sources'
+ WHERE manual_requested_at=$1 AND redo_requested_at=$1`, row.stamp)
 	case "judgement":
 		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status=evidence#>>'{redo,prior_status}',resolution=evidence#>>'{redo,prior_resolution}',
  resolved_at=(evidence#>>'{redo,prior_resolved_at}')::timestamptz,
@@ -287,6 +347,7 @@ func (row *redoRow) save(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	return tx.QueryRowContext(ctx, `UPDATE curation_redo_runs SET state=$2,stage=$3,stages=$4,skipped=$5,reason=$6,
- stage_stamp=$7,finished_at=CASE WHEN $2<>'running' THEN coalesce(finished_at,clock_timestamp()) END WHERE id=$1 RETURNING finished_at`,
-		row.ID, row.State, row.Stage, stages, row.Skipped, row.Reason, row.stamp).Scan(&row.FinishedAt)
+ stage_stamp=$7,backup_name=$8,reset=CASE WHEN $9::jsonb IS NULL THEN NULL ELSE coalesce(reset,'{}'::jsonb)||$9 END,
+ finished_at=CASE WHEN $2<>'running' THEN coalesce(finished_at,clock_timestamp()) END WHERE id=$1 RETURNING finished_at`,
+		row.ID, row.State, row.Stage, stages, row.Skipped, row.Reason, row.stamp, row.BackupName, row.Reset).Scan(&row.FinishedAt)
 }

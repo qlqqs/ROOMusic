@@ -56,7 +56,8 @@ func (k artistMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE artist_id=$1::uuid AND operation_id=$2::uuid", original.TargetID, original.ID)
+	fresh := operations.FreshRedoID(ctx) != ""
+	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE artist_id=$1::uuid AND ($3 OR operation_id=$2::uuid)", original.TargetID, original.ID, fresh)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -64,7 +65,7 @@ func (k artistMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if n == 0 {
+	if n == 0 && !fresh {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", "艺人资料已移除，或已由其他操作更新。")
 	}
 	if err := insertSuppression(ctx, tx, "artist", original.TargetID, k.subject, value.identityHash(), value.externalIdentity, operationID, operations.ActorID(ctx)); err != nil {

@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/backup"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
@@ -580,7 +582,8 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 
 func recordRedoSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
-	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{Now: newProgramClock().options().Now}))
+	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{Now: newProgramClock().options().Now}),
+		freshTestBackup(t, func(context.Context, backup.Command) error { return nil }))
 	f.curationFixture.enable(t)
 	samples.forbid(f.admin.token)
 	request := func(name, method, path string, body any, status int) *httptest.ResponseRecorder {
@@ -590,6 +593,10 @@ func recordRedoSamples(t *testing.T, samples *apiSampleRecorder) {
 		return response
 	}
 	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "重扫样本", "合成专辑")
+	writeSyntheticTrack(t, filepath.Join(f.application.allowedRoot, "重扫样本文件", "01.flac"), 71,
+		"ALBUM=重扫样本专辑", "ARTIST=合成艺人", "TITLE=合成曲目", "TRACKNUMBER=1")
+	seedFreshNonRevertible(t, f.curationFixture, 1)
+	requireStewardAPIStatus(t, freshReleaseEdit(t, f.curationFixture, release, "重扫前的人工标题"), http.StatusOK)
 	projectCorrections(t, f.application, release)
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',finished_at=now() WHERE $1=ANY(release_ids)`, release)
 	for i, resolution := range []string{"undetermined", "kept"} {
@@ -605,16 +612,20 @@ func recordRedoSamples(t *testing.T, samples *apiSampleRecorder) {
 		request("curation/redo-judgements-"+mode, "POST", "/judgements/redo", map[string]string{"mode": mode}, 200)
 	}
 
-	// 持有目录投影锁，使样本里的真实扫描在取消前一直处于运行中，进度读取仍可读取投影。
-	gate, err := f.application.database.BeginTx(t.Context(), nil)
-	requireCurationOK(t, err)
-	defer gate.Rollback()
-	requireCurationOK(t, governance.LockCatalogWrites(t.Context(), gate))
+	// 暂停第一批撤销，录制带剩余量的 reset 状态。
+	gate := freshResetGate(t, f.curationFixture)
 	start := request("curation/redo-run-start", "POST", "/redo-runs", map[string]string{"mode": "redo_settled"}, 202)
 	id := decodeJSONMap(t, start)["run"].(map[string]any)["id"].(string)
+	waitRedoProgress(t, f.curationFixture, id, "running", "reset", func(run *apicontract.RedoRun) bool {
+		return redoRemaining(run, 2) && run.BackupName != nil
+	})
 	request("curation/redo-preview-running", "GET", "/redo/preview", nil, 200)
 	request("errors/redo-running", "POST", "/redo-runs", map[string]string{"mode": "keep_settled"}, 409)
 	request("curation/progress-redo", "GET", "/progress", nil, 200)
+	requireCurationOK(t, gate.Rollback())
+	after := waitRedoProgress(t, f.curationFixture, id, "running", "scan", redoReason("等待程序整理完成一轮"))
+	requireFreshSplitFailures(t, after, 1)
+	request("curation/redo-preview-reset-failures", "GET", "/redo/preview", nil, 200)
 	request("curation/redo-run-cancel", "POST", "/redo-runs/"+id+"/cancel", nil, 200)
 }
 

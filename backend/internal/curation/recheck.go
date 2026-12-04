@@ -94,7 +94,10 @@ func reopenJudgementsCTE(status string) string {
 )`
 }
 
-const allJudgementStatusSQL = `(NOT EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status='accepted') AND (p.status='shelved' OR (p.status='resolved' AND (p.resolution IN ('undetermined','kept')
+const allJudgementStatusSQL = `(NOT EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status='accepted')
+ AND NOT EXISTS(SELECT FROM curation_verification_decisions d WHERE d.pending_item_id=p.id AND d.operation_id=p.decision_operation_id
+ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=d.operation_id))
+ AND (p.status='shelved' OR (p.status='resolved' AND (p.resolution IN ('undetermined','kept')
  OR (p.resolution='different' AND p.kind IN ('verify_artist_credit','verify_artist_merge'))))))`
 const unsettledJudgementStatusSQL = `(p.status='shelved' OR (p.status='resolved' AND p.resolution='undetermined'))`
 

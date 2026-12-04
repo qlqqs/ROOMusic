@@ -13,10 +13,17 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/backup"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 const redoRunAPI = curationBase + "/redo-runs"
+
+func redoTestBackup(t *testing.T) Option {
+	return WithBackups(backup.NewService(config.Backup{Directory: t.TempDir(), DatabaseURL: "postgres://localhost/synthetic"}, nil,
+		backup.WithRunner(c9BackupRunner{}), backup.WithDatabaseAccess(c9BackupDatabase{})))
+}
 
 func TestPostgreSQLRedoRun(t *testing.T) {
 	t.Run("启动重放与互斥", testRedoRunStart)
@@ -54,9 +61,20 @@ func redoRunResult(t *testing.T, response *httptest.ResponseRecorder, status int
 func startRedoRun(t *testing.T, f *curationFixture, mode, key string) *apicontract.RedoRun {
 	t.Helper()
 	run := redoRunResult(t, redoPost(t, f, redoRunAPI, key, map[string]string{"mode": mode}), http.StatusAccepted)
-	if run.Mode != mode || run.State != "running" || run.Stage != "scan" || run.StageIndex != 0 ||
+	first := "scan"
+	if mode == apicontract.RedoSettled {
+		first = "backup"
+	}
+	if run.Mode != mode || run.State != "running" || run.Stage != first || run.StageIndex != 0 ||
 		run.FinishedAt != nil || run.Reason != nil || run.Skipped == nil || len(run.Skipped) != 0 {
 		t.Fatalf("重扫启动响应 %+v", run)
+	}
+	if first == "backup" {
+		requireRedoStages(t, run, "running", "pending", "pending", "pending", "pending", "pending")
+		if run.BackupName != nil || run.Reset == nil || run.Reset.Failed == nil {
+			t.Fatalf("全新重做的初始备份与撤销信息错误：%+v", run)
+		}
+		return run
 	}
 	requireRedoStages(t, run, "running", "pending", "pending", "pending")
 	scan := redoScanID(t, f, run)
@@ -97,6 +115,12 @@ func redoProgress(t *testing.T, f *curationFixture) *apicontract.RedoRun {
 func requireRedoStages(t *testing.T, run *apicontract.RedoRun, states ...string) {
 	t.Helper()
 	names := []string{"scan", "corrections", "query", "judgement"}
+	if run.Reset != nil {
+		names = append([]string{"backup", "reset"}, names...)
+		if len(states) == 4 {
+			states = append([]string{"done", "done"}, states...)
+		}
+	}
 	if len(run.Stages) != len(names) || len(states) != len(names) {
 		t.Fatalf("重扫阶段数量：%+v", run.Stages)
 	}
@@ -145,11 +169,12 @@ func redoReason(reason string) func(*apicontract.RedoRun) bool {
 func requireRedoDone(t *testing.T, f *curationFixture, id string, skipped ...string) *apicontract.RedoRun {
 	t.Helper()
 	run := waitRedoProgress(t, f, id, "succeeded", "done", nil)
-	if run.StageIndex != 4 || run.FinishedAt == nil || run.Reason != nil || !slices.Equal(run.Skipped, skipped) {
+	if run.StageIndex != len(run.Stages) || run.FinishedAt == nil || run.Reason != nil || !slices.Equal(run.Skipped, skipped) {
 		t.Fatalf("重扫完成响应 %+v，期望跳过 %v", run, skipped)
 	}
-	states := []string{"done", "done", "done", "done"}
+	states := make([]string, len(run.Stages))
 	for i, stage := range run.Stages {
+		states[i] = "done"
 		if slices.Contains(skipped, stage.Name) {
 			states[i] = "skipped"
 		}
@@ -221,7 +246,7 @@ func testRedoRunStart(t *testing.T) {
 	// 让较早结束的运行排在时间排序前面，检验进行中优先的规则。
 	mustExec(t, app, `UPDATE curation_redo_runs SET started_at=now()+interval '1 hour' WHERE id=$1`, first.ID)
 	gate = holdRedoScanRoots(t, app)
-	second := startRedoRun(t, f, apicontract.RedoSettled, uuid.New())
+	second := startRedoRun(t, f, apicontract.RedoKeepSettled, uuid.New())
 	for endpoint, got := range map[string]*apicontract.RedoRun{"progress": redoProgress(t, f), "preview": redoPreview(t, f).Run} {
 		if !reflect.DeepEqual(got, second) {
 			t.Fatalf("%s 没有优先显示进行中的运行：%+v", endpoint, got)
@@ -311,7 +336,7 @@ func testRedoRunScanEnds(t *testing.T) {
 			case "canceled":
 				gate = holdRedoScanRoots(t, app)
 			}
-			run := startRedoRun(t, f, apicontract.RedoSettled, uuid.New())
+			run := startRedoRun(t, f, apicontract.RedoKeepSettled, uuid.New())
 			scan := redoScanID(t, f, run)
 			if gate != nil {
 				response := app.request(t, http.MethodPost, "/api/v1/scans/"+scan+"/cancel", nil, &f.admin, nil)

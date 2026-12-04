@@ -1,18 +1,33 @@
 {
   "body": {
     "run": {
+      "backup_name": null,
       "finished_at": null,
       "id": "00000000-0000-4000-8000-000000000001",
       "mode": "redo_settled",
       "reason": null,
+      "reset": {
+        "failed": [],
+        "reverted": 0
+      },
       "skipped": [],
-      "stage": "scan",
+      "stage": "backup",
       "stage_index": 0,
       "stages": [
         {
-          "name": "scan",
+          "name": "backup",
           "remaining": null,
           "state": "running"
+        },
+        {
+          "name": "reset",
+          "remaining": null,
+          "state": "pending"
+        },
+        {
+          "name": "scan",
+          "remaining": null,
+          "state": "pending"
         },
         {
           "name": "corrections",

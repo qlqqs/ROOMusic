@@ -235,7 +235,7 @@ func (groupDefaultKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if locked.revision != original.ResultRevision {
+	if locked.revision != original.ResultRevision && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	current, err := loadDefaultSnapshot(ctx, tx, locked.defaultRelease)

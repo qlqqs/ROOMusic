@@ -14,6 +14,7 @@ import (
 )
 
 var errPluginLimit = errors.New("插件识别请求已达上限")
+var errPluginSourceChanged = errors.New("插件重查期间来源决定已变化")
 
 type pluginRetry struct {
 	Source string    `json:"source"`
@@ -23,6 +24,7 @@ type pluginRetry struct {
 	At     time.Time `json:"retry_at"`
 }
 type pluginCursor struct {
+	Failures  int                        `json:"failures,omitempty"`
 	RecheckAt *time.Time                 `json:"recheck_at,omitempty"`
 	Route     string                     `json:"route,omitempty"`
 	Calls     int                        `json:"requests_used"`
@@ -31,9 +33,12 @@ type pluginCursor struct {
 	Retry     *pluginRetry               `json:"retry,omitempty"`
 }
 type pluginRun struct {
-	Current string                   `json:"current_plugin,omitempty"`
-	Plugins map[string]*pluginCursor `json:"plugins"`
-	Retry   *pluginRetry             `json:"retry,omitempty"`
+	FullRequery    *time.Time               `json:"full_requery,omitempty"`
+	RequerySources map[string]string        `json:"requery_sources,omitempty"`
+	RequeryError   string                   `json:"requery_error,omitempty"`
+	Current        string                   `json:"current_plugin,omitempty"`
+	Plugins        map[string]*pluginCursor `json:"plugins"`
+	Retry          *pluginRetry             `json:"retry,omitempty"`
 }
 
 type pluginAttempt struct {
@@ -49,8 +54,16 @@ type pluginAttempt struct {
 }
 
 func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) error {
-	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),manual_requested_at=CASE WHEN $4 IN ('pending','try_later','query_error') THEN manual_requested_at END,updated_at=now() WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
- AND (NOT $7 OR `+pluginNameGateSQL+`) AND `+noPluginMatchSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(a.run), at, a.names)
+	result := *a.run
+	if status != "pending" && status != "try_later" {
+		result.FullRequery, result.RequerySources = nil, nil
+	}
+	r, err := a.w.db.ExecContext(ctx, `UPDATE curation_work_states SET status=$4,result=$5,next_attempt_at=$6,needs_work=($4='pending'),
+ manual_requested_at=CASE WHEN $4 IN ('pending','try_later') OR $4='query_error' AND redo_requested_at IS NULL THEN manual_requested_at END,
+ redo_requested_at=CASE WHEN $4 IN ('pending','try_later') THEN redo_requested_at END,updated_at=now()
+ WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
+ AND redo_requested_at IS NOT DISTINCT FROM $8::timestamptz
+ AND (NOT $7 OR `+pluginNameGateSQL+`) AND `+pluginWorkMatchGateSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(result), at, a.names, a.state.RedoRequestedAt)
 	if err != nil {
 		return err
 	}
@@ -64,7 +77,15 @@ func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) 
 const pluginNameGateSQL = `NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='matched')
  AND NOT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status='matched')`
 
-const noPluginMatchSQL = `NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source LIKE 'plugin:%' AND status='matched')`
+// 重查分歧保留了原对应，普通投影要等它撤销后才能再次自动识别。
+const settledPluginMatchSQL = `(m.status='matched' OR m.reason='requery_disagrees' AND EXISTS(
+ SELECT FROM external_links l WHERE l.source=m.source AND (l.object_type='release' AND l.object_id=m.release_id
+ OR l.object_type='track' AND EXISTS(SELECT FROM tracks t JOIN media md ON md.id=t.medium_id
+ WHERE t.id=l.object_id AND md.release_id=m.release_id))))`
+
+const noPluginMatchSQL = `NOT EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=$1 AND m.source LIKE 'plugin:%' AND ` + settledPluginMatchSQL + `)`
+
+const pluginWorkMatchGateSQL = `(` + noPluginMatchSQL + ` OR redo_requested_at IS NOT NULL AND result ? 'requery_sources')`
 
 // 每次调用前记额度，完成后记响应；游标回放只读相同能力和参数的结果。
 func pluginCall[T any](ctx context.Context, a *pluginAttempt, cap string, query any, call func() (T, error)) (T, error) {
@@ -212,7 +233,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		return err
 	}
 	admission, ok := admissions[e.ID]
-	if !ok || len(p.plugins) == 0 || !admission.eligible(e, p.plugins) || state.InputDigest != pluginInput(e, p, admission.names) {
+	if !ok || admission.waitingForMB || len(p.plugins) == 0 || !admission.eligible(e, p.plugins) || state.InputDigest != pluginInput(e, p, admission.names) {
 		return errReleaseChanged
 	}
 	run := pluginRun{}
@@ -225,15 +246,18 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		run.Plugins = map[string]*pluginCursor{}
 	}
 	run.Retry = nil
+	run.RequeryError = ""
 	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names}
 	status := "done"
+	matched := false
 	var next *time.Time
 	ignored, err := curation.IgnoredPluginSources(ctx, w.db, e.ID)
 	if err != nil {
 		return err
 	}
 	for _, s := range p.plugins {
-		if ignored[s.ID] && state.ManualRequestedAt == nil {
+		oldID, requested := run.RequerySources[s.ID]
+		if run.RequerySources != nil && !requested || ignored[s.ID] && (state.ManualRequestedAt == nil || requested) {
 			continue
 		}
 		run.Current = s.ID
@@ -265,12 +289,24 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 				cur.Retry = &pluginRetry{Source: s.ID, Step: cur.Route, Kind: "source", Reason: pause.Reason, At: pause.RetryAt}
 			case errors.Is(err, sources.ErrInvalidResponse):
 				cur.Status = "query_error"
+				if oldID != "" {
+					cur.Failures++
+					run.RequeryError = "invalid_response"
+					if cur.Failures < 3 {
+						cur.Status = "try_later"
+						cur.Retry = &pluginRetry{Source: s.ID, Step: cur.Route, Kind: "album", Reason: "invalid_response", At: w.opts.Now().Add(sources.SourceRetryDelay(cur.Failures - 1))}
+					}
+				}
 			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
 				return errReleaseChanged
 			case err != nil:
 				return err
 			case proof.Route == "":
 				cur.Status = "skipped"
+			}
+			if cur.Retry != nil && requested {
+				run.RequeryError = cur.Retry.Reason
+				cur.Calls = len(cur.Cache)
 			}
 			if cur.Retry == nil && cur.Status != "query_error" && cur.Status != "skipped" {
 				if m.Status == "matched" {
@@ -287,15 +323,18 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 					m = uncertain(m, "existing_link")
 					err = w.savePluginDecision(ctx, e, &a, proof, m)
 				}
-				if err != nil {
+				if errors.Is(err, errPluginSourceChanged) {
+					cur.Status = "skipped"
+				} else if err != nil {
 					return err
+				} else {
+					cur.Status = pluginStatus(m)
 				}
-				cur.Status = pluginStatus(m)
 				if cur.Status == "unmatched" {
 					at := a.fetched.AddDate(0, 0, 90)
 					cur.RecheckAt = &at
 				}
-				if cur.Status == "matched" {
+				if cur.Status == "matched" && !requested {
 					return nil
 				}
 			}
@@ -320,10 +359,16 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		} else if cur.Status == "query_error" && status != "conflict" {
 			status = "query_error"
 		}
+		if oldID != "" && cur.Status != "skipped" || cur.Status == "matched" {
+			matched = true
+		}
 	}
 	run.Current = ""
 	if run.Retry != nil {
 		return a.save(ctx, "try_later", &run.Retry.At)
+	}
+	if matched {
+		status, next = "matched", nil
 	}
 	return a.save(ctx, status, next)
 }

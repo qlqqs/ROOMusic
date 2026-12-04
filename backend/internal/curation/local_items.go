@@ -329,14 +329,21 @@ func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries ma
 		return err
 	}
 	current := make([]string, 0, len(scopes))
+	var ns freshSweepNamespace
+	if len(scopes) > 0 {
+		ns, err = loadFreshSweepNamespace(ctx, tx)
+		if err != nil {
+			return err
+		}
+	}
 	for _, a := range scopes {
-		current = append(current, a.itemID())
+		current = append(current, ns.key(a.itemID()))
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR (evidence->'release_ids') ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, ids, current)
 	if err != nil {
 		return err
 	}
-	for _, a := range scopes {
+	for i, a := range scopes {
 		covered, err := existingLocalDecision(ctx, tx, a)
 		if err != nil {
 			return err
@@ -345,7 +352,7 @@ func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries ma
 			continue
 		}
 		digest := operations.Fingerprint(a)
-		id := a.itemID()
+		id := current[i]
 		raw, err := json.Marshal(a)
 		if err != nil {
 			return err

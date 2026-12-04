@@ -497,7 +497,7 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 func (v verificationWrite) finish(ctx context.Context, tx *sql.Tx, operationID string) error {
 	if v.item.RejudgingDifferent() {
 		low, high := namePair(v.plan.Candidate.Before, v.plan.Candidate.After)
-		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_artist_negative_pairs WHERE name_low=$1 AND name_high=$2`, low, high); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_artist_negative_pairs WHERE name_low=$1 AND name_high=$2 AND model<>'manual'`, low, high); err != nil {
 			return err
 		}
 	}

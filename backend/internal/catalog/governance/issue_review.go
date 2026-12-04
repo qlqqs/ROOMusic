@@ -256,7 +256,7 @@ func (issueReviewKind) Revert(ctx context.Context, tx *sql.Tx, operationID strin
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if locked.revision != original.ResultRevision {
+	if locked.revision != original.ResultRevision && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	current, err := loadIssueReview(ctx, tx, releaseID, recorded.Issue)

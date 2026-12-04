@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const FileNamePattern = `^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore)?\.dump$`
+const FileNamePattern = `^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo)?\.dump$`
 
 var fileNamePattern = regexp.MustCompile(FileNamePattern)
 var partialPattern = regexp.MustCompile(`^\.roomusic-.*\.partial\..+$`)
@@ -30,6 +30,8 @@ func parseName(name string) (Source, int64, bool) {
 		return SourceManual, 0, true
 	case strings.HasSuffix(name, "-pre-restore.dump"):
 		return SourcePreRestore, 0, true
+	case strings.HasSuffix(name, "-pre-redo.dump"):
+		return SourcePreRedo, 0, true
 	case strings.Contains(name, "-pre-migration-"):
 		version, _ := strconv.ParseInt(strings.TrimSuffix(strings.SplitN(name, "-pre-migration-", 2)[1], ".dump"), 10, 64)
 		return SourcePreMigration, version, true
@@ -44,6 +46,8 @@ func fileName(at time.Time, source Source, version int64) string {
 		suffix = "-manual"
 	case SourcePreRestore:
 		suffix = "-pre-restore"
+	case SourcePreRedo:
+		suffix = "-pre-redo"
 	case SourcePreMigration:
 		suffix = fmt.Sprintf("-pre-migration-%d", version)
 	}

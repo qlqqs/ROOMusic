@@ -41,12 +41,23 @@ func (r *RedoRunner) queryAvailability(ctx context.Context, q operations.Queryer
 		return apicontract.RedoAvailability{}, err
 	}
 	if !enabled {
-		return redoAvailability("MusicBrainz 已停用"), nil
+		var plugins bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS(`+enabledIdentificationPlugins+`)`).Scan(&plugins); err != nil {
+			return apicontract.RedoAvailability{}, err
+		}
+		if !plugins {
+			return redoAvailability("MusicBrainz 已停用"), nil
+		}
 	}
 	return redoAvailability(""), nil
 }
 
 func (r *RedoRunner) Preview(ctx context.Context) (p apicontract.RedoPreview, err error) {
+	p.Backup = redoAvailability(r.backup.RedoBackupAvailability())
+	if err = r.writer.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.operation_type<>'revert'
+ AND NOT EXISTS(SELECT FROM operations undone WHERE undone.reverts_operation_id=o.id)`).Scan(&p.Reset.Operations); err != nil {
+		return p, err
+	}
 	if p.Corrections.Scopes, err = r.writer.CorrectionRedoCount(ctx); err != nil {
 		return p, err
 	}
@@ -79,7 +90,23 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	row, err := readRedo(tx.QueryRowContext(ctx, "SELECT "+redoColumns+" FROM curation_redo_runs WHERE state='running' FOR UPDATE"))
+	row, err := readRedo(tx.QueryRowContext(ctx, "SELECT "+redoColumns+" FROM curation_redo_runs WHERE state='running'"))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.Stage == "backup" {
+		return r.advanceBackup(ctx, tx, row.ID)
+	}
+	if row.Stage == "scan" && row.scanID == nil && row.Reset != nil {
+		if err := tx.Rollback(); err != nil {
+			return err
+		}
+		return r.startResetScan(ctx, row.ID)
+	}
+	row, err = readRedo(tx.QueryRowContext(ctx, "SELECT "+redoColumns+" FROM curation_redo_runs WHERE id=$1 AND state='running' AND stage=$2 FOR UPDATE", row.ID, row.Stage))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -103,7 +130,7 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 		if err = r.enterNextStage(ctx, tx, row); err != nil {
 			return err
 		}
-	} else if row.State == "running" && sameRedoValue(previousRemaining, stage.Remaining) && sameRedoValue(previousReason, row.Reason) {
+	} else if row.State == "running" && row.Stage != "reset" && sameRedoValue(previousRemaining, stage.Remaining) && sameRedoValue(previousReason, row.Reason) {
 		return nil
 	}
 	if err = row.save(ctx, tx); err != nil {
@@ -111,6 +138,12 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 	}
 	if err = tx.Commit(); err != nil {
 		return err
+	}
+	for _, after := range row.afterCommit {
+		after()
+	}
+	if row.Stage == "reset" || row.Stage == "scan" && row.scanID == nil {
+		r.Wake()
 	}
 	if completed && (row.Stage == "corrections" || row.Stage == "judgement") {
 		r.model.Wake()
@@ -121,6 +154,10 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 func sameRedoValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
 func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow) (bool, string, error) {
+	if row.Stage == "reset" {
+		done, err := r.advanceReset(ctx, tx, row)
+		return done, "", err
+	}
 	if row.Stage == "scan" {
 		var status string
 		var finished *time.Time
@@ -145,6 +182,15 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 		default:
 			row.State = "failed"
 			return false, map[string]string{"failed": "程序扫描失败", "canceled": "程序扫描已取消", "incomplete": "程序扫描不完整"}[status], nil
+		}
+	}
+	if row.Stage == "query" {
+		// 本轮中途停用 MB 时，仍可继续处理已启用的识别插件。
+		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET manual_requested_at=NULL,redo_requested_at=NULL,
+ needs_work=(status='pending'),result=result-'full_requery' WHERE subject='release' AND redo_requested_at=$1
+ AND manual_requested_at=redo_requested_at AND NOT `+requeryMBEnabledSQL+` AND EXISTS(`+enabledIdentificationPlugins+`)`, row.stamp)
+		if err != nil {
+			return false, "", err
 		}
 	}
 	remaining, err := r.remaining(ctx, tx, row)
@@ -177,7 +223,7 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 			var deferred bool
 			err = tx.QueryRowContext(ctx, `SELECT coalesce(bool_and(s.status='try_later' AND s.next_attempt_at IS NOT NULL AND s.next_attempt_at>now()),false)
  FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- WHERE s.subject='release' AND s.redo_requested_at=$1`, row.stamp).Scan(&deferred)
+ WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at=$1`, row.stamp).Scan(&deferred)
 			if deferred {
 				reason = "等待外部查询重试"
 			}
@@ -232,6 +278,10 @@ func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (i
 	case "query":
 		return requeryRemaining(ctx, tx, row.stamp)
 	case "judgement":
+		if row.Reset != nil {
+			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL`, row.StartedAt).Scan(&n)
+			return n, err
+		}
 		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE status NOT IN ('resolved','shelved')
  AND (evidence#>>'{redo,run}'=$1 OR kind='rejudge' AND evidence->>'redo_run'=$1)`, row.ID).Scan(&n)
 	}
@@ -243,6 +293,11 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 		stage := &row.Stages[i]
 		row.Stage, row.StageIndex = stage.Name, i
 		row.Reason = nil
+		if row.Stage == "scan" {
+			stage.State = "running"
+			row.stamp = nil
+			return nil
+		}
 		var availability apicontract.RedoAvailability
 		var err error
 		if row.Stage == "query" {
@@ -273,9 +328,11 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 			if row.Mode == apicontract.RedoSettled {
 				scope = apicontract.RequeryAll
 			}
-			_, err = QueueRequery(ctx, tx, scope, stamp)
+			_, err = queueRequery(ctx, tx, scope, stamp, row.Reset != nil)
 		case "judgement":
-			if row.Mode == apicontract.RedoSettled {
+			if row.Reset != nil {
+				break
+			} else if row.Mode == apicontract.RedoSettled {
 				_, err = r.writer.QueueAllJudgements(ctx, tx, row.actor, row.ID)
 			} else {
 				_, err = QueueUnsettledJudgements(ctx, tx, row.ID)

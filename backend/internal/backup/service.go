@@ -207,6 +207,26 @@ func (s *Service) StartManual(ctx context.Context, db *sql.DB) (Status, bool, er
 func (s *Service) RunNow(ctx context.Context, db *sql.DB, source Source) (File, error) {
 	return s.runReserved(ctx, db, source, 0, true)
 }
+
+func (s *Service) RedoBackupAvailability() string {
+	if s == nil {
+		return "未配置备份服务"
+	}
+	switch s.directoryStatus() {
+	case "missing":
+		if !s.settings.CreateDirectory {
+			return "备份目录不存在"
+		}
+	case "not_writable":
+		return ErrNotWritable.Error()
+	}
+	return ""
+}
+
+func (s *Service) BackupBeforeRedo(ctx context.Context, db *sql.DB) (string, error) {
+	file, err := s.RunNow(ctx, db, SourcePreRedo)
+	return file.Name, err
+}
 func (s *Service) BackupBeforeMigration(ctx context.Context, db *sql.DB, change postgres.MigrationChange) (string, error) {
 	file, err := s.runReserved(ctx, db, SourcePreMigration, change.FromVersion, true)
 	return file.Name, err

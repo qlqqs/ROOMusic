@@ -2,11 +2,49 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
+
+func TestPostgreSQLRejudgePreservesManualDecisions(t *testing.T) {
+	for _, tc := range []struct{ verdict, resolution string }{{"keep", "kept"}, {"different", "different"}} {
+		t.Run(tc.verdict, func(t *testing.T) {
+			f := newArtistMergeFixture(t)
+			f.enable(t)
+			f.seedEvidence(t)
+			id := shelvedMergeVerification(t, f)
+			r := postVerificationDecision(t, f.curationFixture, id, uuid.New(), tc.verdict, "人工核对合成身份")
+			requireStewardAPIStatus(t, r, http.StatusOK)
+			op := decodeJSONMap(t, r)["operation_id"].(string)
+			postRejudge(t, f.curationFixture, uuid.New(), 0, 0)
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items
+				WHERE id=$1 AND status='resolved' AND resolution=$2 AND decision_operation_id=$3
+				AND NOT evidence ? 'rejudge'`, id, tc.resolution, op)
+		})
+	}
+}
+
+func TestPostgreSQLRejudgeSamePreservesManualNegativePair(t *testing.T) {
+	f := newArtistProgram(t)
+	item, artist, external := claimedArtistCredit(t, f)
+	requireCurationOK(t, f.writer.FinishIdentityNegative(t.Context(), item, "原始模型判断", "synthetic"))
+	postRejudge(t, f.curationFixture, uuid.New(), 1, 0)
+	current := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), item)
+	if !current.RejudgingDifferent() {
+		t.Fatal("重开的模型否定结论缺少 rejudge 标记")
+	}
+	// 模型领取之后，人工为同一名字对补写明确的否定结论。
+	mustExec(t, f.application, `UPDATE curation_artist_negative_pairs n SET model='manual',reason='人工核对'
+		FROM curation_pending_items p WHERE p.id=$1 AND n.name_low=p.evidence->>'pair_low' AND n.name_high=p.evidence->>'pair_high'`, item.ID)
+	op := applySameArtist(t, f.curationFixture, current)
+	f.assertCount(t, 1, `SELECT count(*) FROM curation_artist_negative_pairs n JOIN curation_pending_items p
+		ON n.name_low=p.evidence->>'pair_low' AND n.name_high=p.evidence->>'pair_high'
+		WHERE p.id=$1 AND n.model='manual' AND n.reason='人工核对'`, item.ID)
+	f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_id=$1 AND external_id=$2 AND operation_id=$3`, artist, external, op)
+}
 
 func requireRejudgePair(t *testing.T, f *curationFixture, item, reason string) {
 	t.Helper()

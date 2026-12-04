@@ -165,10 +165,11 @@ const queueDecoder = d.object({
 // rejection_rate 是最近完成的范围里核对被拒的比例（0–1），还没有核对过的字段时为 null；pause_reason 为 correction_rejections 时修正已暂停，
 // reason_detail 是给人看的说明（不可信文本）。
 export const CORRECTION_PAUSE_REASONS = ["correction_rejections"] as const;
-// 全库重扫（R6）：两种方式与四个阶段，按执行顺序；没配模型或暂停时模型的两个阶段跳过，MusicBrainz 停用时查询阶段跳过。
+// 全库重扫（R6）：两种方式，阶段按执行顺序；没配模型或暂停时模型的两个阶段跳过，MusicBrainz 停用时查询阶段跳过。
+// redo_settled 是全新重做（ADR 0013）：先备份、撤销全部整理结果，再从扫描起重跑；keep_settled 没有前两步。
 export const REDO_RUN_MODES = ["keep_settled", "redo_settled"] as const;
 export type RedoRunMode = (typeof REDO_RUN_MODES)[number];
-export const REDO_STAGES = ["scan", "corrections", "query", "judgement"] as const;
+export const REDO_STAGES = ["backup", "reset", "scan", "corrections", "query", "judgement"] as const;
 export type RedoStage = (typeof REDO_STAGES)[number];
 const redoRunDecoder = d.object({
   id: d.uuid(),
@@ -180,6 +181,10 @@ const redoRunDecoder = d.object({
   stages: d.array(d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(["pending", "running", "done", "skipped"] as const), remaining: d.nullable(count()) }), { max: REDO_STAGES.length }),
   reason: d.nullable(d.string({ max: 2000 })),
   skipped: d.array(d.oneOf(REDO_STAGES), { max: REDO_STAGES.length }),
+  // 全新重做开始前自动做的整库备份文件名；备份完成前与 keep_settled 为 null。
+  backup_name: d.nullable(d.string({ min: 1, max: 255 })),
+  // 撤销一步的结果：已撤销的操作数，没能撤销、改由清扫直接清除的按类型与错误码计数；keep_settled 为 null。
+  reset: d.nullable(d.object({ reverted: count(), failed: d.array(d.object({ type: d.string({ min: 1, max: 64 }), code: d.string({ min: 1, max: 64 }), count: count() }), { max: 200 }) })),
   started_at: d.timestamp(),
   finished_at: d.nullable(d.timestamp()),
 });
@@ -849,6 +854,9 @@ export const decodeRedoPreview = d.defineDecoder(d.object({
   // untraceable：找不到当初执行的操作、没法重判的模型结论。
   judgement: d.object({ unsettled: count(), all: count(), untraceable: count() }),
   model: d.object({ available: d.boolean(), reason: d.nullable(d.string({ max: 500 })) }),
+  // 全新重做要撤销的操作数，与开始前的整库备份能不能做（不能做时不能开始全新重做）。
+  reset: d.object({ operations: count() }),
+  backup: d.object({ available: d.boolean(), reason: d.nullable(d.string({ max: 500 })) }),
   run: d.nullable(redoRunDecoder),
 }));
 export type RedoPreviewDTO = ReturnType<typeof decodeRedoPreview>;

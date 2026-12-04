@@ -146,11 +146,11 @@ func writeLayerValue(ctx context.Context, tx *sql.Tx, change LayerChange) (prior
 		return nil, false, err
 	}
 	if change.UndoOwner != "" {
-		if prior == nil || prior.OperationID != change.UndoOwner {
+		if (prior == nil || prior.OperationID != change.UndoOwner) && operations.FreshRedoID(ctx) == "" {
 			return prior, false, operations.Conflict("revert_conflict", "此信息已由其他操作修改。")
 		}
 	} else if change.RestoreAbsent {
-		if prior != nil {
+		if prior != nil && operations.FreshRedoID(ctx) == "" {
 			return prior, false, operations.Conflict("revert_conflict", "此信息已重新写入。")
 		}
 	} else if k.Layer != "manual" {

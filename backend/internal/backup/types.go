@@ -14,6 +14,7 @@ const (
 	SourceManual       Source = "manual"
 	SourcePreMigration Source = "pre_migration"
 	SourcePreRestore   Source = "pre_restore"
+	SourcePreRedo      Source = "pre_redo"
 )
 
 var (

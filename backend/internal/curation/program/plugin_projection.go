@@ -55,14 +55,17 @@ func pluginInput(e catalog.CurationEvidence, p pluginSources, names bool) string
 }
 
 type pluginAdmission struct {
-	names, pluginMatched bool
+	names, pluginMatched, waitingForMB bool
 }
 
 func pluginAdmissions(ctx context.Context, q catalog.Queryer, ids []string, mbEnabled bool) (map[string]pluginAdmission, error) {
 	rows, err := q.QueryContext(ctx, `SELECT r.target_id, r.status<>'matched' AND (NOT $2 OR r.status IN ('unmatched','conflict'))
  AND NOT EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=r.target_id AND m.source='musicbrainz' AND m.status='matched'),
- EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=r.target_id AND m.source LIKE 'plugin:%' AND m.status='matched')
- FROM curation_work_states r WHERE subject='release' AND target_id=ANY($1::uuid[])`, ids, mbEnabled)
+ EXISTS(SELECT FROM curation_release_match_results m WHERE m.release_id=r.target_id AND m.source LIKE 'plugin:%' AND `+settledPluginMatchSQL+`)
+ AND NOT coalesce(p.redo_requested_at IS NOT NULL AND p.result ? 'requery_sources',false),
+ $2 AND p.redo_requested_at IS NOT NULL AND r.redo_requested_at IS NOT NULL
+ FROM curation_work_states r LEFT JOIN curation_work_states p ON p.subject='plugin_release' AND p.target_id=r.target_id
+ WHERE r.subject='release' AND r.target_id=ANY($1::uuid[])`, ids, mbEnabled)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +74,7 @@ func pluginAdmissions(ctx context.Context, q catalog.Queryer, ids []string, mbEn
 	for rows.Next() {
 		var id string
 		var item pluginAdmission
-		if err := rows.Scan(&id, &item.names, &item.pluginMatched); err != nil {
+		if err := rows.Scan(&id, &item.names, &item.pluginMatched, &item.waitingForMB); err != nil {
 			return nil, err
 		}
 		result[id] = item
@@ -119,7 +122,9 @@ func projectPluginReleases(ctx context.Context, tx *sql.Tx, entries map[string]c
 		ids = append(ids, id)
 	}
 	if len(p.plugins) == 0 {
-		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='done',result='{}',needs_work=false,next_attempt_at=NULL,generation=generation+1,updated_at=now() WHERE subject='plugin_release' AND target_id=ANY($1::uuid[]) AND status NOT IN ('done','matched')`, ids)
+		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='done',result='{}',needs_work=false,
+ manual_requested_at=NULL,redo_requested_at=NULL,next_attempt_at=NULL,generation=generation+1,updated_at=now()
+ WHERE subject='plugin_release' AND target_id=ANY($1::uuid[]) AND (status NOT IN ('done','matched') OR redo_requested_at IS NOT NULL)`, ids)
 		return err
 	}
 	admissions, err := pluginAdmissions(ctx, tx, ids, p.mbEnabled)
@@ -128,8 +133,13 @@ func projectPluginReleases(ctx context.Context, tx *sql.Tx, entries map[string]c
 	}
 	var inputs []string
 	var eligible []bool
+	var readyIDs []string
 	for _, id := range ids {
 		a := admissions[id]
+		if a.waitingForMB {
+			continue
+		}
+		readyIDs = append(readyIDs, id)
 		inputs = append(inputs, pluginInput(entries[id], p, a.names))
 		eligible = append(eligible, a.eligible(entries[id], p.plugins))
 	}
@@ -140,10 +150,14 @@ func projectPluginReleases(ctx context.Context, tx *sql.Tx, entries map[string]c
  SELECT 'plugin_release',id,id,queue_added_at,$4,input,CASE WHEN eligible THEN 'pending' ELSE 'done' END,eligible
  FROM scope WHERE eligible OR EXISTS (SELECT FROM curation_work_states x WHERE x.subject='plugin_release' AND x.target_id=scope.id)
  ON CONFLICT(subject,target_id) DO UPDATE SET input_digest=excluded.input_digest,rule_version=excluded.rule_version,
- status=CASE WHEN s.status='matched' AND excluded.status='done' THEN 'matched' ELSE excluded.status END,
- needs_work=excluded.needs_work,result=CASE WHEN s.status='matched' AND excluded.status='done' THEN s.result ELSE '{}'::jsonb END,
+ status=CASE WHEN (s.status='matched' OR s.result ? 'full_requery') AND excluded.status='done' THEN 'matched' ELSE excluded.status END,
+ needs_work=excluded.needs_work,result=CASE WHEN s.redo_requested_at IS NOT NULL AND excluded.needs_work
+ THEN s.result-ARRAY['plugins','retry','current_plugin','requery_error']
+ WHEN s.status='matched' AND excluded.status='done' AND s.redo_requested_at IS NULL THEN s.result ELSE '{}'::jsonb END,
+ manual_requested_at=CASE WHEN excluded.needs_work OR s.redo_requested_at IS NULL THEN s.manual_requested_at END,
+ redo_requested_at=CASE WHEN excluded.needs_work THEN s.redo_requested_at END,
  next_attempt_at=NULL,generation=s.generation+1,updated_at=now()
  WHERE s.input_digest<>excluded.input_digest OR (excluded.needs_work AND (s.status='matched' OR s.status='done' AND s.result='{}'::jsonb))
- OR (NOT excluded.needs_work AND s.status NOT IN ('matched','done'))`, ids, inputs, eligible, PluginMatchRuleVersion)
+ OR (NOT excluded.needs_work AND (s.status NOT IN ('matched','done') OR s.redo_requested_at IS NOT NULL))`, readyIDs, inputs, eligible, PluginMatchRuleVersion)
 	return err
 }

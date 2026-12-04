@@ -42,8 +42,20 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>, label: strin
   return within(await screen.findByRole("dialog", { name: title }));
 }
 
-function scanRun() {
+/** 样本是全新重做（六步，停在备份）；保留已定的从扫描开始，只有四步。 */
+function freshRun() {
   return decodeRedoRun(sampleBody("curation/redo-run-start")).run;
+}
+
+function scanRun() {
+  const run = freshRun();
+  return {
+    ...run,
+    mode: "keep_settled" as const,
+    stage: "scan" as const,
+    reset: null,
+    stages: run.stages.filter((stage) => stage.name !== "backup" && stage.name !== "reset").map((stage, index) => ({ ...stage, state: index === 0 ? ("running" as const) : ("pending" as const) })),
+  };
 }
 
 function steps(dialog: ReturnType<typeof within>) {
@@ -242,37 +254,106 @@ describe("全库处理：单独重做各环节", () => {
 });
 
 describe("全库处理：全库重扫", () => {
-  it.each([
-    { button: "保留已确定的结果", mode: "keep_settled", query: "未确定的 3 张", judgement: "无结论的 2 项" },
-    { button: "已确定的结果也重做", mode: "redo_settled", query: "11 张，包括已确定的专辑", judgement: "9 项，结论变化时才替换" },
-  ] as const)("$button 按顺序确认四步并发送对应方式", async ({ button, mode, query, judgement }) => {
+  it("保留已确定的结果：按顺序确认四步并发送对应方式", async () => {
     const { api } = setup();
     const user = userEvent.setup();
     renderApp({ path: "/settings/library" });
 
-    const dialog = await openDialog(user, button, `全库重扫：${button}？`);
+    const dialog = await openDialog(user, "保留已确定的结果", "全库重扫：保留已确定的结果？");
     await dialog.findByRole("list", { name: "依次执行" });
     expect(steps(dialog)).toEqual([
       ["程序扫描", "重新读取每个文件"],
       ["模型修正", "7 个目录"],
-      ["外部查询", query],
-      ["模型判断", judgement],
+      ["外部查询", "未确定的 3 张"],
+      ["模型判断", "无结论的 2 项"],
     ]);
     expect(dialog.getByText("上一步完成后才开始下一步；扫描失败或停止时，后续步骤不再执行。")).toBeTruthy();
-    if (mode === "redo_settled") {
-      const warning = dialog.getByRole("status");
-      expect(warning.getAttribute("data-tone")).toBe("warning");
-      expect(warning.textContent).toMatch(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/);
-    } else {
-      expect(dialog.queryByText(/已确定的匹配会重新查询.*之后人工修改的内容也会被覆盖/)).toBeNull();
-    }
+    expect(dialog.queryByRole("status")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "开始重扫" }));
 
-    expect(await (await processing()).findByText("第 1 步 程序扫描")).toBeTruthy();
+    expect(await (await processing()).findByText("第 1/4 步 程序扫描")).toBeTruthy();
     const requests = api.requestsTo("POST", `${base}/redo-runs`);
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.body).toEqual({ mode });
+    expect(requests[0]?.body).toEqual({ mode: "keep_settled" });
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(uuid);
+  });
+
+  it("撤销全部整理：先备份、撤销，再跑四步，警告只能从备份恢复", async () => {
+    const { api, curation } = setup();
+    curation.redo.reset = { operations: 1234 };
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/library" });
+
+    const dialog = await openDialog(user, "撤销全部整理，从头重做", "全库重扫：撤销全部整理，从头重做？");
+    await dialog.findByRole("list", { name: "依次执行" });
+    expect(steps(dialog)).toEqual([
+      ["备份", "备份整个曲库，作为恢复用的退路"],
+      ["撤销整理结果", "撤销 1,234 项整理操作"],
+      ["程序扫描", "重新读取每个文件"],
+      ["模型修正", "全部目录"],
+      ["外部查询", "全部专辑从头匹配"],
+      ["模型判断", "重做后新产生的待定项"],
+    ]);
+    expect(dialog.getByText("上一步完成后才开始下一步；备份失败时不会撤销任何内容。")).toBeTruthy();
+    const warning = dialog.getByRole("status");
+    expect(warning.getAttribute("data-tone")).toBe("warning");
+    expect(warning.textContent).toMatch(/撤销全部整理结果，包括你手动修改的字段.*只能从备份恢复/);
+    await user.click(dialog.getByRole("button", { name: "开始重扫" }));
+
+    expect(await (await processing()).findByText("第 1/6 步 备份")).toBeTruthy();
+    const requests = api.requestsTo("POST", `${base}/redo-runs`);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.body).toEqual({ mode: "redo_settled" });
+  });
+
+  it("备份不可用时不能开始全新重做，并写明原因", async () => {
+    const { api, curation } = setup();
+    curation.redo.backup = { available: false, reason: "备份目录不存在" };
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/library" });
+
+    const dialog = await openDialog(user, "撤销全部整理，从头重做", "全库重扫：撤销全部整理，从头重做？");
+    await dialog.findByRole("list", { name: "依次执行" });
+    expect(dialog.getByRole("status").textContent).toBe("无法备份：备份目录不存在。备份可用后才能开始。");
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", { name: "开始重扫" });
+    expect(confirm.disabled || confirm.getAttribute("aria-disabled") === "true").toBe(true);
+    await user.click(confirm);
+    expect(api.requestsTo("POST", `${base}/redo-runs`)).toHaveLength(0);
+  });
+
+  it("全新重做在撤销时，表里写第几步与剩余数，流程条的扫描一步同步进度", async () => {
+    const { curation } = setup();
+    const run = freshRun();
+    curation.redo.run = {
+      ...run,
+      stage: "reset",
+      stage_index: 1,
+      stages: [{ name: "backup", state: "done", remaining: null }, { name: "reset", state: "running", remaining: 120 }, ...run.stages.slice(2)],
+    };
+    renderApp({ path: "/settings/library" });
+    const table = await processing();
+    expect(await table.findByText("第 2/6 步 撤销整理结果（剩余 120 项）")).toBeTruthy();
+    const flow = within(screen.getByRole("list", { name: "曲库的处理流程" }));
+    expect(flow.getByRole("link", { name: /^扫描：/ }).getAttribute("aria-label")).toBe("扫描：全库重扫 2/6 · 撤销整理结果 · 剩余 120 项");
+    expect(flow.getByRole("link", { name: /^识别：/ }).getAttribute("aria-label")).not.toMatch(/全库重扫/);
+  });
+
+  it("全新重做完成且有没能撤销的操作时，现状写出条数", async () => {
+    const { curation } = setup();
+    const finishedAt = "2026-01-01T00:03:00Z";
+    const run = freshRun();
+    curation.redo.run = {
+      ...run,
+      state: "succeeded",
+      stage: "done",
+      stage_index: 6,
+      finished_at: finishedAt,
+      stages: run.stages.map((stage) => ({ ...stage, state: "done" as const })),
+      reset: { reverted: 40, failed: [{ type: "artist_split", code: "not_revertible", count: 2 }, { type: "release_merge", code: "revert_conflict", count: 1 }] },
+    };
+    renderApp({ path: "/settings/library" });
+    const table = await processing();
+    expect(await table.findByText(`${formatDateTime(finishedAt)} 完成 · 3 项未能撤销，已直接清除`)).toBeTruthy();
   });
 
   it.each([
@@ -318,7 +399,11 @@ describe("全库处理：全库重扫", () => {
     renderApp({ path: "/settings/library" });
 
     const table = await processing();
-    expect(await table.findByText("第 2 步 模型修正（剩余 6 个目录） · 已到每日模型用量上限")).toBeTruthy();
+    expect(await table.findByText("第 2/4 步 模型修正（剩余 6 个目录） · 已到每日模型用量上限")).toBeTruthy();
+    // 其他界面同步：流程条的识别一步与模型修正那一行都写重扫进度。
+    const flow = within(screen.getByRole("list", { name: "曲库的处理流程" }));
+    expect(flow.getByRole("link", { name: /^识别：/ }).getAttribute("aria-label")).toMatch(/全库重扫 2\/4 · 模型修正 · 剩余 6 个目录$/);
+    expect(table.getByText("全库重扫中 · 剩余 6 个目录")).toBeTruthy();
     for (const [label, path] of redoCommands) {
       await processStart(table, label);
       const button = table.getByRole("button", { name: `开始${label}`, description: /^正在全库重扫/ });

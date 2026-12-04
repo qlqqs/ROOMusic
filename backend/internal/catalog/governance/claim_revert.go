@@ -142,7 +142,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if !match {
+	if !match && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 
@@ -155,7 +155,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if currentTarget.Revision != original.ResultRevision || currentSource.Revision != after.Source.Revision {
+	if (currentTarget.Revision != original.ResultRevision || currentSource.Revision != after.Source.Revision) && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	currentGroups := map[string]claimGroupState{}
@@ -170,7 +170,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		}
 		state.DefaultReleaseID = stored.String
 		currentGroups[id] = state
-		if recorded, ok := after.Groups[id]; !ok || recorded.Revision != state.Revision {
+		if recorded, ok := after.Groups[id]; !ok || recorded.Revision != state.Revision && operations.FreshRedoID(ctx) == "" {
 			return operations.Outcome{}, errRevertConflict()
 		}
 	}

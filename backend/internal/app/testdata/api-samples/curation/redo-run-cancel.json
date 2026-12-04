@@ -1,14 +1,35 @@
 {
   "body": {
     "run": {
+      "backup_name": "roomusic-20260102-030405-pre-redo.dump",
       "finished_at": "2026-01-01T00:00:01Z",
       "id": "00000000-0000-4000-8000-000000000001",
       "mode": "redo_settled",
       "reason": null,
+      "reset": {
+        "failed": [
+          {
+            "code": "not_revertible",
+            "count": 1,
+            "type": "artist_split"
+          }
+        ],
+        "reverted": 1
+      },
       "skipped": [],
       "stage": "scan",
-      "stage_index": 0,
+      "stage_index": 2,
       "stages": [
+        {
+          "name": "backup",
+          "remaining": null,
+          "state": "done"
+        },
+        {
+          "name": "reset",
+          "remaining": 0,
+          "state": "done"
+        },
         {
           "name": "scan",
           "remaining": null,

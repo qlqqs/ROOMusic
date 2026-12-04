@@ -50,7 +50,7 @@ func (k manualMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		return operations.Outcome{}, err
 	}
 	owner := c.owner()
-	if owner != r.TargetID {
+	if owner != r.TargetID && operations.FreshRedoID(ctx) == "" {
 		family, err := effectiveArtist(ctx, tx, owner)
 		if err != nil {
 			return operations.Outcome{}, err
@@ -67,7 +67,7 @@ func (k manualMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	if current != nil {
 		currentID = current.OperationID
 	}
-	if !c.matches(currentID) {
+	if !c.matches(currentID) && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", "人工资料已变化。")
 	}
 	if err := k.replace(ctx, tx, owner, c.before); err != nil {

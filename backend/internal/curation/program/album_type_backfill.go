@@ -51,7 +51,7 @@ func (w *Worker) backfillAlbumType(ctx context.Context, e catalog.CurationEviden
 	}
 	if len(types) > 0 {
 		intent := catalog.CorrectionIntent{Mode: catalog.CorrectionSet, Value: types}
-		u := unit{w: w, subject: "album_type", id: e.ID, ruleVersion: AlbumTypeRuleVersion}
+		u := unit{w: w, subject: "album_type", id: e.ID, ruleVersion: AlbumTypeRuleVersion, generation: s.Generation}
 		err = u.writeInBatch(ctx, groupID, func(batch, key string) error {
 			_, err := w.writer.Apply(ctx, curation.Request{
 				ReleaseID: e.ID, Fields: map[string]catalog.CorrectionIntent{"album_type": intent},

@@ -21,7 +21,7 @@ func (trackCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID s
 		return operations.Outcome{}, err
 	}
 	state, err := lockTrackCorrectionState(ctx, tx, before.TrackID)
-	if errors.Is(err, catalog.ErrTrackNotFound) || (err == nil && state.Revision != original.ResultRevision) {
+	if errors.Is(err, catalog.ErrTrackNotFound) || (err == nil && state.Revision != original.ResultRevision && operations.FreshRedoID(ctx) == "") {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", "此曲目已有后续修改，无法撤销此次操作。")
 	}
 	if err != nil {

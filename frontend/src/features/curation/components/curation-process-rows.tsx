@@ -7,13 +7,14 @@ import type { CorrectionProgressDTO, CurationProgressDTO } from "../api/decoders
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useRetryCorrections } from "../hooks/use-corrections";
 import { useRetryCuration } from "../hooks/use-match-decisions";
+import { redoFlow, redoRowStatus } from "../redo-flow";
 import { modelBlock, redoLock, useRedoCorrectionsAction, useRedoJudgementsAction, useRequeryAllAction } from "./redo-actions";
 
 /**
  * “全库处理”表里自动整理的三行，接在程序扫描后面，按整理链的实际顺序：模型修正、外部查询、模型判断。
  * 每行的操作是做法下拉加“开始”：默认只处理搁置或没定的（重新修正、重新查询、重新判断），可选全部重做（先确认，确认框只写数量）。
  * 作用写在“开始”的悬停提示里；选中的做法没事可做时“开始”停用（悬停仍有说明）。没配模型或模型层暂停时，模型的全部重做停用并写明原因；
- * 全库重扫进行中时三个全部重做都停用。现状一栏只写有内容的数目。
+ * 全库重扫进行中时三个全部重做都停用，正在执行那一步对应的一行现状改写成重扫进度（全库重扫中 · 剩余数）。现状一栏只写有内容的数目。
  * 单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到“自动整理”标签。
  */
 export function CurationProcessRows() {
@@ -48,17 +49,18 @@ export function CurationProcessRows() {
   }
   const lock = redoLock(data);
   const model = modelBlock(data.model);
+  const flow = redoFlow(data.redo_run);
   return (
     <>
-      <CorrectionRow correction={data.correction} block={lock ?? model} />
-      <QueryRow releases={data.releases} block={lock} />
-      <JudgementRow shelved={data.model.items.shelved} block={lock ?? model} />
+      <CorrectionRow correction={data.correction} block={lock ?? model} redo={redoRowStatus(flow, "corrections")} />
+      <QueryRow releases={data.releases} block={lock} redo={redoRowStatus(flow, "query")} />
+      <JudgementRow shelved={data.model.items.shelved} block={lock ?? model} redo={redoRowStatus(flow, "judgement")} />
     </>
   );
 }
 
 /** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明范围（与后端 recheckEligibleSQL 一致）。 */
-function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases"]; block: string | null }) {
+function QueryRow({ releases, block, redo }: { releases: CurationProgressDTO["releases"]; block: string | null; redo: string | null }) {
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
   useMutationToast(retry, { key: "query-row", success: (result) => `已将 ${formatCount(result.data.count)} 张专辑加入重新查询队列，结果将由后台写入`, failure: false });
@@ -77,7 +79,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
     <ProcessRow
       icon={<Globe size={16} />}
       name="外部查询"
-      status={status}
+      status={redo ?? status}
       action={
         <ProcessAction
           label="外部查询的做法"
@@ -115,7 +117,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
 }
 
 /** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
-function JudgementRow({ shelved, block }: { shelved: number; block: string | null }) {
+function JudgementRow({ shelved, block, redo }: { shelved: number; block: string | null; redo: string | null }) {
   const retry = useRetryCuration();
   useMutationToast(retry, { key: "judgement-row", success: (result) => `已将 ${formatCount(result.data.count)} 项重新加入队列，模型稍后将重新判断` });
   const all = useRedoJudgementsAction(block, retry.reset);
@@ -123,7 +125,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
     <ProcessRow
       icon={<Scale size={16} />}
       name="模型判断"
-      status={shelved === 0 ? null : `搁置 ${formatCount(shelved)} 项`}
+      status={redo ?? (shelved === 0 ? null : `搁置 ${formatCount(shelved)} 项`)}
       action={
         <ProcessAction
           label="模型判断的做法"
@@ -146,7 +148,7 @@ function JudgementRow({ shelved, block }: { shelved: number; block: string | nul
 }
 
 /** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
-function CorrectionRow({ correction, block }: { correction: CorrectionProgressDTO; block: string | null }) {
+function CorrectionRow({ correction, block, redo }: { correction: CorrectionProgressDTO; block: string | null; redo: string | null }) {
   const retry = useRetryCorrections();
   useMutationToast(retry, { key: "correction-row", success: "已重新加入待修正队列，模型稍后将重新修正这些目录。" });
   const all = useRedoCorrectionsAction(block, retry.reset);
@@ -158,7 +160,7 @@ function CorrectionRow({ correction, block }: { correction: CorrectionProgressDT
     <ProcessRow
       icon={<PenLine size={16} />}
       name="模型修正"
-      status={status}
+      status={redo ?? status}
       action={
         <ProcessAction
           label="模型修正的做法"

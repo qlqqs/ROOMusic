@@ -304,6 +304,9 @@ func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := operations.GuardRedoWrite(ctx, tx, true); err != nil {
+		return err
+	}
 	var p string
 	err = tx.QueryRowContext(ctx, `SELECT p.id FROM curation_pending_items p JOIN curation_model_exceptions x ON x.pending_item_id=p.id
  WHERE x.id=$1 AND p.status='resolved' AND (p.resolution='suggestion_recorded' OR x.reason_code='unverified_fact') FOR UPDATE OF p`, id).Scan(&p)
@@ -331,6 +334,9 @@ func (w *Writer) ReopenException(ctx context.Context, id, actor string) error {
 func FinishException(ctx context.Context, tx *sql.Tx, id, actor, decision string, operationIDs []string) error {
 	if decision != "accepted" && decision != "declined" {
 		return operations.Invalid("invalid_input", "例外结论无效。")
+	}
+	if err := operations.GuardRedoWrite(ctx, tx, true); err != nil {
+		return err
 	}
 	var pending, tool string
 	err := tx.QueryRowContext(ctx, `SELECT p.id,x.tool FROM curation_pending_items p JOIN curation_model_exceptions x ON x.pending_item_id=p.id WHERE x.id=$1 FOR UPDATE OF p`, id).Scan(&pending, &tool)

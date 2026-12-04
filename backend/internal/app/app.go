@@ -498,7 +498,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	} else {
 		close(modelDone)
 	}
-	redo := curation.NewRedoRunner(curationWriter, libraryService, programStatus, scheduler, sourceGate)
+	redo := curation.NewRedoRunner(curationWriter, libraryService, programStatus, scheduler, sourceGate, assembly.backups, reverter)
 	redoDone := make(chan struct{})
 	if database != nil {
 		go func() { defer close(redoDone); redo.Run(lifecycle) }()

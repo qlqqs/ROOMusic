@@ -39,6 +39,7 @@ type identificationUpstream struct {
 	status            map[string]int
 	groups            []string
 	pageSize          int
+	albumOffset       int
 	unavailableTracks int
 	trackPositions    []int
 }
@@ -66,7 +67,7 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	credits := []obj{{"name": identArtist}}
 	declaredTracks := len(identSongs) + m.unavailableTracks
 	album := func(i int) obj {
-		return obj{"code": fmt.Sprintf("album-%d", i+1), "name": identTitle, "albumCredits": credits, "issued": "2024-08", "trackCount": declaredTracks,
+		return obj{"code": fmt.Sprintf("album-%d", i+1+m.albumOffset), "name": identTitle, "albumCredits": credits, "issued": "2024-08", "trackCount": declaredTracks,
 			"jacket": "https://catalog.example.org/front.jpg",
 			"pressing": obj{"genres": []string{"Folk"}, "group": obj{"id": m.groups[i], "title": identTitle, "primary_type": "Album"},
 				"barcodes": []string{"0012345678905"}, "imprints": []obj{{"name": "外部厂牌", "catalog": "SYN-24"}}}}
@@ -104,6 +105,7 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		body = obj{"count": len(rows), "albums": rows}
 	case "tracks":
 		index, err := strconv.Atoi(strings.TrimPrefix(q.Get("code"), "album-"))
+		index -= m.albumOffset
 		if err != nil || index < 1 || index > len(m.groups) {
 			http.NotFound(w, r)
 			return

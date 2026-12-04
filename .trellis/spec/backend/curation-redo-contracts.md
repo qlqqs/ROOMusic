@@ -1,13 +1,15 @@
 # 全库重做合同
 
-设置 › 曲库 › 全库处理里的全部重新修正、全部重新查询、全部重新判断与全库重扫。需求见任务 `11-28-full-redo`；对「人工改过的不动」的例外见 [ADR 0011](../../../docs/architecture/adr/0011-library-redo-forced-revert.md)。整理链的其余合同见[自动整理合同](./curation-contracts.md)。
+设置 › 曲库 › 全库处理里的全部重新修正、全部重新查询、全部重新判断与全库重扫。需求见任务 `11-28-full-redo`；对「人工改过的不动」的例外见 [ADR 0011](../../../docs/architecture/adr/0011-library-redo-forced-revert.md)；插件重查、全新重做与重判排除人定结论见 [ADR 0013](../../../docs/architecture/adr/0013-library-fresh-redo.md)（任务 `12-04-full-redo-fresh`）。整理链的其余合同见[自动整理合同](./curation-contracts.md)。
 
 ## 1. 共同规则
 
 - 迁移 `0132_curation_redo`：两个 `redo_requested_at`、待定项 `rejudge` 类与 `decision_operation_id`、`curation_redo_runs`。回退把 `kept` 改回 `undetermined`、删除 `rejudge` 项。
+- 迁移 `0155_fresh_redo`：`curation_redo_runs` 加 `backup_name`、`reset`，阶段约束加 `backup`、`reset`。回退把进行中的全新重做置 `failed`，删除已结束运行里的 `backup`、`reset` 阶段。
 - 接口都在 `/api/v1/admin/curation` 下，管理员、同源，写入带 UUID `Idempotency-Key`；收据按管理员与键区分，同键不同命令或参数为 `409 idempotency_conflict`，重放返回首次结果。
 - 重做的工作排在平时新进来的工作之后，共用每日 token 上限。
 - 全库重扫进行中，三个独立的全部重做返回 `409 redo_running`（`details.run` 为进行中的运行）。
+- 写入闸门 `operations.GuardRedoWrite`（`RunInTx` 与清除已忽略标记调用）：程序写入只在 `backup`、`reset` 阶段返回 `409 redo_running`；人工与管家写入（`origin` 为空、非整理来源、人工确认、人工审定或 `provider='steward'`）在 `redo_settled` 运行期间都返回 `409 redo_running`。`keep_settled` 期间人工写入照常。全新重做自己的撤销（`WithFreshRedo`）与强制撤销不受挡。
 - 管家工具：`get_redo_preview`、`redo_all_corrections`、`requery_all_releases`、`redo_unsettled_judgements`（入参 enum 只有 `unsettled`）。全部重判与全库重扫的开始、停止不登记，原因写在 `steward/apitools/exclusions.go`。
 
 ## 2. 全部重新修正
@@ -25,7 +27,9 @@
 - 范围：可见、可整理的发行，包括已确定的程序匹配。不重查：人工选定、人工驳回（`curation_active_match_dismissals`）、管家写的对应、靠模型线索找到的（`found_via_hint`）、模型认定的匹配。
 - 标记：`manual_requested_at = redo_requested_at = stamp`，队列排名 5（新工作 1–4 之后）；已匹配的写 `result.full_requery`。
 - 路由：跳过已有对应的捷径从头匹配，再与旧结果比：同发行或同组只刷新检查时间；同组别的版本走现有换版；别的发行组时保留旧对应与已匹配结论，冲突列表写 `requery_disagrees`（两个候选），同一分歧只更新同一行；取证失败保留旧对应并记错误，标记留着重试。写入前再核对人工决定与批次标记。
-- 计数：`RequeryCounts{unsettled, all, excluded}`，`all + excluded` 等于可见可整理发行数，重叠的排除原因只计一次。
+- 识别插件（`subject='plugin_release'`）同口径入队：范围是启用插件的未匹配、冲突、查询出错与程序得出的插件匹配；排除人工或管家点名的插件匹配、整张忽略覆盖的来源。工作写 `result.requery_sources`（本轮要重查的插件）与 `full_requery`。插件落到别的发行时同上，保留旧匹配并记 `requery_disagrees`。来源先后不变：同一发行的 MB 重做工作没完成前插件工作等待（MB 停用时不等），MB 已匹配的发行插件不做名字检索。
+- MB 停用但有启用的识别插件时，查询仍可用；本轮中途停用 MB 时清掉 MB 的标记，插件工作继续。
+- 计数：`RequeryCounts{unsettled, all, excluded}` 按发行去重，同一发行同时有 MB 与插件工作只算一次；`all + excluded` 等于可见可整理发行数，重叠的排除原因只计一次。
 
 ## 4. 全部重新判断
 
@@ -35,7 +39,7 @@
 - 方式二 `all`：
   - 搁置、`undetermined`、`kept` 照方式一原地重开；`different` 原地重开带 `evidence.rejudge=true`（豁免否定对过滤；新结论 same 时同事务删否定对再执行）。
   - `model_verified`（名字、艺人对应、艺人合并）与模型做的 `release_auto_merge` 逐条建影子项 `kind='rejudge'`，evidence `{of, of_kind, prior_verdict, operation_id, snapshot, requested_by, redo_run}`，排在模型队列最后；原操作被撤销后不再领取。
-  - 人定的（`suggestion_recorded`、`user_selected`、人工确认的异常、`artist_web_generation`）不选；`decision_operation_id` 为空的计 untraceable，不入队。
+  - 人定的（`suggestion_recorded`、`user_selected`、人工确认的异常、`artist_web_generation`，以及有未撤销人工核对决定 `curation_verification_decisions` 的 `kept`、`different`）不选；人工写的否定对（`model='manual'`）在新结论 same 时也不删；`decision_operation_id` 为空的计 untraceable，不入队。
   - 影子结论相同或拿不准 → `rejudge_unchanged`，不产生新操作。结论变了 → 以影子项派生的键调用 `Reverter.RevertForced`，再执行新结论（身份 different 写否定对；名字 keep、并入 keep 靠撤销写的抑制）。结果存 `evidence.outcome`：`rejudge_replaced`、`rejudge_replaced_forced`、`rejudge_superseded`、`rejudge_failed`（`resolution='rejudge_failed'`，错误码在 `error_code`、`error_detail`）；被删的人工对应写 `removed_links`。原项更新为 `kept` 或 `different`。
   - 从此 `verificationWrite.finish` 与并入结案写 `decision_operation_id`；领取 `verify_*` 与 `release_merge` 时存 `evidence.decision_snapshot`。历史并入用 `ReadMergedReleaseEvidence(opID)` 重建题面，嵌套并入改写来源时 `rejudge_failed:merge_chain`。
   - 答案先落库（`evidence.verdict`）再执行；有答案无结果的影子项由程序队列启动与轮询时重放。
@@ -56,21 +60,26 @@
 
 ## 6. 全库重扫
 
-- `POST /redo-runs {"mode":"keep_settled"|"redo_settled"}` → `202 {run}`；已有运行 `409 redo_running`；已有普通扫描 `409 scan_running`。启动在同一事务里经 library 端口开始全量扫描并插入运行。
-- 阶段 scan → corrections → query → judgement，上一阶段完成才开始下一阶段：
+- `POST /redo-runs {"mode":"keep_settled"|"redo_settled"}` → `202 {run}`；已有运行 `409 redo_running`；已有普通扫描 `409 scan_running`；`redo_settled` 时备份目录不可用 `409 backup_unavailable`（`message` 为原因）。`keep_settled` 在同一事务里经 library 端口开始全量扫描并插入运行；`redo_settled` 先只插入运行并经 `ReserveFreshRedo` 预留下一次扫描，预留期间普通扫描返回 `ErrRedoRunning`，到 scan 阶段再开始全量扫描。
+- `keep_settled` 阶段 scan → corrections → query → judgement；`redo_settled`（全新重做）前面多 backup → reset。上一阶段完成才开始下一阶段：
+  - backup：以 `pre_redo` 来源做整库备份，文件名写 `backup_name`；失败 → 运行 `failed`，不做任何撤销。从这份备份恢复时，运行置 `canceled`。
+  - reset：进入时把截止时间写入 `stage_stamp`。截止前、未被撤销、类型不是 `revert` 的操作按 `(created_at, id)` 倒序每批 50 条，在 `WithFreshRedo(ctx, runID)` 下撤销：跳过「之后有修改」与修订号检查，不写已忽略标记，撤销操作的 `batch_id` 为运行 ID。游标 `reset.cursor_time/cursor_id` 与本批同事务提交，重启后接着做。单条失败用保存点回滚，按 `{type, code}` 计入 `reset.failed`；`artist_split`、`model_correction_withdrawal` 不单独撤销，计为 `not_revertible`。有结构改动的批次前后快照专辑级、艺人级收藏与评分，按曲目归属搬到拆回后的条目（一个拆成多个时每个都带上）。
+  - reset 收尾（同一事务）：分组和介质还原到扫描时的原状，删除剩余整理数据（外部对应与来源结论、驳回、已忽略标记、修正与字段值、艺人覆盖与别名、外部与手动图文、并入、本地分组、待定项与核对决定、否定对、工作状态等），按发行分批重算显示值，写 `reset.swept_through`。扫描的 `hasSourceUserData` 不再把 `swept_through` 之前的人工操作当作用户数据。工作状态行不删：重置为待做并 `generation+1`，程序按代次派生的幂等键因此不撞旧回执；本地分组待定项与修正复核的键在做过清扫后加上最近一次清扫运行 ID 的命名空间（没做过时键不变）。历史操作与回执全部保留。
   - scan：扫描成功且程序整理跑完一轮；失败、取消或不完整 → 运行 `failed` 并写原因，后续不执行。
   - corrections：同第 2 节，以阶段时间戳打标，没有剩余即完成。
-  - query：`keep_settled` 用 unsettled，`redo_settled` 用 all；没有带本阶段时间戳的工作状态即完成。
-  - judgement：`keep_settled` 方式一，`redo_settled` 方式二；本运行放回与影子项都结束即完成。
+  - query：`keep_settled` 用 unsettled（含插件）；`redo_settled` 用 all，MB 与插件全部从头匹配，旧结论已清除，不记冲突。没有带本阶段时间戳的 `release`、`plugin_release` 工作状态即完成。
+  - judgement：`keep_settled` 方式一；`redo_settled` 不重判（旧结论已清除），等运行开始后新产生的待定项都结束即完成。
 - 没配模型或需人工解除的模型暂停：corrections、judgement 跳过并记入 `skipped`；MusicBrainz 停用：query 跳过。每日上限、上游额度或临时故障时阶段等待，`reason` 写原因，恢复后继续。
 - `RedoRunner` 随应用启动，每 5 秒或被唤醒时锁运行行推进；重启后从数据库恢复。
-- `POST /redo-runs/{id}/cancel` → `{run}`：扫描阶段同时取消扫描；清除本运行的标记；放回且仍等待的项恢复原状态与结论；等待中的影子项 `resolved/canceled`；在途工作照常写回，不再被重复排队。重复取消返回已保存的终态。
-- `RedoRun`：`id, mode, state(running|succeeded|failed|canceled), stage(scan|corrections|query|judgement|done), stage_index(0 起，完成为 4), stages:[{name, state(pending|running|done|skipped), remaining|null}], reason, skipped, started_at, finished_at`。进行中的 `reason` 是这一步在等什么。
-- `GET /redo/preview` → `{corrections:{scopes}, query:{unsettled, all, excluded, available, reason}, judgement:{unsettled, all, by_kind, untraceable}, model:{available, reason}, run}`；`run` 只在运行中有值。
+- `POST /redo-runs/{id}/cancel` → `{run}`：backup 阶段立即写终态；reset 阶段已提交的批次不回退，关闭本运行的批次；扫描阶段同时取消扫描；清除本运行的标记；放回且仍等待的项恢复原状态与结论；等待中的影子项 `resolved/canceled`；在途工作照常写回，不再被重复排队。重复取消返回已保存的终态。
+- `RedoRun`：`id, mode, state(running|succeeded|failed|canceled), stage(backup|reset|scan|corrections|query|judgement|done), stage_index(0 起，完成为阶段数), stages:[{name, state(pending|running|done|skipped), remaining|null}], reason, skipped, started_at, finished_at, backup_name|null, reset:{reverted, failed:[{type, code, count}]}|null`。`keep_settled` 四个阶段、`reset` 为 null；`redo_settled` 六个阶段。reset 阶段的 `remaining` 是剩余待撤销操作数。进行中的 `reason` 是这一步在等什么。
+- `GET /redo/preview` → `{reset:{operations}, backup:{available, reason}, corrections:{scopes}, query:{unsettled, all, excluded, available, reason}, judgement:{unsettled, all, by_kind, untraceable}, model:{available, reason}, run}`；`reset.operations` 是未撤销的非 `revert` 操作数；`run` 只在运行中有值。
 - `GET /progress` 的 `redo_run`：进行中的优先，否则最近一次终态，没有过为 null。
 
 ## 7. 测试锚点
 
-- 迁移：`TestPostgreSQLMigrationRollbackRoundTrip`（132）、`TestPostgreSQLCurationRedoMigration`。
+- 迁移：`TestPostgreSQLMigrationRollbackRoundTrip`（132、155）、`TestPostgreSQLCurationRedoMigration`。
 - `TestPostgreSQLCorrectionRedo`、`TestPostgreSQLRequeryAll`、`TestPostgreSQLJudgeNameKeep`、`TestPostgreSQLCurationRedoUnsettled`、`TestPostgreSQLRejudge`、`TestPostgreSQLForcedRevert`、`TestPostgreSQLRedoRun`。
-- 接口样本：`curation/redo-*.json`、`curation/progress-redo.json`、`errors/redo-running.json`、`errors/redo-scan-running.json`。
+- 插件重查：`TestPostgreSQLRequeryAllPlugins`、`TestPostgreSQLRequeryAllPluginsKeepSettled`；重判排除人定结论：`TestPostgreSQLRejudgePreservesManualDecisions`、`TestPostgreSQLRejudgeSamePreservesManualNegativePair`。
+- 全新重做：`TestPostgreSQLFreshRedoMatchesInitialImport`（与同一批文件首次添加的整理结果逐项相同、个人数据保留、清扫后程序写入不撞旧回执）、`TestPostgreSQLFreshRedoBackupFailure`、`TestPostgreSQLFreshRedoResetCheckpoint`、`TestPostgreSQLFreshRedoWriteGate`。
+- 接口样本：`curation/redo-*.json`（含 `redo-preview-reset-failures`）、`curation/progress-redo.json`、`errors/redo-running.json`、`errors/redo-scan-running.json`。

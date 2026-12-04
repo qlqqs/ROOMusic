@@ -26,6 +26,9 @@ func (handlers *Handlers) startScan(responseWriter http.ResponseWriter, request 
 	}
 	result, err := handlers.service.StartScan(request.Context(), options)
 	switch {
+	case errors.Is(err, library.ErrRedoRunning):
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "redo_running", "全库重扫正在进行。请等待当前任务结束。")
+		return
 	case errors.Is(err, library.ErrInvalidScanMode):
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "扫描模式无效。")
 		return

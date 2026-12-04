@@ -5,6 +5,12 @@ import (
 	"database/sql"
 )
 
+// 清扫只在成功提交时记下截止时间；中途取消的运行仍保护尚未撤销的决定。
+const activeSourceOperation = `op.origin->>'source' IS DISTINCT FROM 'curation' AND op.operation_type<>'revert'
+ AND NOT EXISTS (SELECT FROM operations undone WHERE undone.reverts_operation_id=op.id)
+ AND op.created_at>coalesce((SELECT max((reset->>'swept_through')::timestamptz) FROM curation_redo_runs
+ WHERE reset ? 'swept_through'),'-infinity'::timestamptz)`
+
 // 身份规划和负向清理共用此判定。t、r 分别是来源曲目及其展示发行。
 const hasSourceUserData = `(
  EXISTS (SELECT FROM favorite_tracks WHERE track_id=t.id)
@@ -23,8 +29,8 @@ const hasSourceUserData = `(
  OR EXISTS (SELECT FROM rating_albums WHERE group_id=r.group_id)
  OR EXISTS (SELECT FROM release_merges WHERE source_release_id=r.id OR target_release_id=r.id)
  OR EXISTS (SELECT FROM operations_release_targets ref JOIN operations op ON op.id=ref.operation_id
-            WHERE ref.release_id=r.id AND op.origin->>'source' IS DISTINCT FROM 'curation')
- OR EXISTS (SELECT FROM operations op WHERE op.origin->>'source' IS DISTINCT FROM 'curation'
+            WHERE ref.release_id=r.id AND ` + activeSourceOperation + `)
+ OR EXISTS (SELECT FROM operations op WHERE ` + activeSourceOperation + `
             AND ((op.target_type='track' AND op.target_id=t.id) OR (op.target_type='release' AND op.target_id=r.id)
               OR (op.target_type='release_group' AND op.target_id=r.group_id)
               OR op.after_state #>> '{source,release_id}'=r.id::text))

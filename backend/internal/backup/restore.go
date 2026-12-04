@@ -290,6 +290,13 @@ func (r *RestoreSession) Restore(ctx context.Context) (RestoreResult, error) {
 	if err != nil || result.Migrations != r.Preview.BackupMigrations {
 		return fail("verify")
 	}
+	// 重做前的转储包含等待备份结束的运行。恢复后应停在撤销之前，即使转储文件已改名。
+	if result.Migrations.Version >= 155 {
+		if _, err := target.ExecContext(ctx, `UPDATE public.curation_redo_runs SET state='canceled', finished_at=clock_timestamp(), reason=NULL
+ WHERE mode='redo_settled' AND state='running' AND stage='backup'`); err != nil {
+			return fail("restore")
+		}
+	}
 	for _, name := range []string{"users", "releases", "tracks", "favorite_tracks", "favorite_albums"} {
 		count := TableCount{Name: name}
 		var exists bool

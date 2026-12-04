@@ -238,7 +238,8 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE "+k.idColumn+"=$1::uuid AND operation_id=$2::uuid", change.marker.targetID, original.ID)
+	fresh := operations.FreshRedoID(ctx) != ""
+	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE "+k.idColumn+"=$1::uuid AND ($3 OR operation_id=$2::uuid)", change.marker.targetID, original.ID, fresh)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -246,7 +247,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if n == 0 {
+	if n == 0 && !fresh {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", "补全的信息已移除，或已由其他操作替换。")
 	}
 	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {

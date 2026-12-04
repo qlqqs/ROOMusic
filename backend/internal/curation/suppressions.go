@@ -119,8 +119,16 @@ func (w *Writer) ClearSuppression(ctx context.Context, id string) error {
 		return operations.Invalid("invalid_id", "标记标识无效。")
 	}
 	// 按 ID 顺序锁定标记，避免同时清除一对标记的两端时互相等待。
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := operations.GuardRedoWrite(ctx, tx, true); err != nil {
+		return err
+	}
 	var removed bool
-	err := w.db.QueryRowContext(ctx, `WITH requested AS (
+	err = tx.QueryRowContext(ctx, `WITH requested AS (
 		SELECT id, target_type, target_id, operation_id, CASE subject
 			WHEN 'artwork' THEN 'artwork_source'
 			WHEN 'artwork_source' THEN 'artwork'
@@ -147,7 +155,7 @@ func (w *Writer) ClearSuppression(ctx context.Context, id string) error {
 	if !removed {
 		return operations.NotFound("not_found", "已忽略的记录不存在。")
 	}
-	return nil
+	return tx.Commit()
 }
 
 func hashExternalValue(value string) string {
@@ -193,8 +201,12 @@ const recheckSuppressedMatchSQL = `match_markers AS (
  JOIN media m ON m.id=t.medium_id WHERE x.target_type='track')
 )`
 
+func skipRevertSuppression(ctx context.Context) bool {
+	return operations.FreshRedoID(ctx) != "" || ctx.Value(ruleWithdrawal{}) == true
+}
+
 func insertSuppression(ctx context.Context, tx *sql.Tx, targetType, targetID, subject, hash string, value any, revertID, actorID string) error {
-	if ctx.Value(ruleWithdrawal{}) == true {
+	if skipRevertSuppression(ctx) {
 		return nil
 	}
 	raw, err := json.Marshal(value)
@@ -222,6 +234,9 @@ func (s externalSuppression) exists(ctx context.Context, tx *sql.Tx) (bool, erro
 }
 
 func (s externalSuppression) insert(ctx context.Context, tx *sql.Tx, value any, revertID string) error {
+	if skipRevertSuppression(ctx) {
+		return nil
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

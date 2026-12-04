@@ -26,6 +26,8 @@ var (
 	ErrCoordinationUnavailable = errors.New("scan coordination unavailable")
 	// ErrStartFailed 表示已取得扫描互斥，但定时时段查询或创建扫描记录失败。
 	ErrStartFailed = errors.New("scan start failed")
+	// ErrRedoRunning 表示全新重做已预留下一次扫描。
+	ErrRedoRunning = errors.New("fresh redo owns next scan")
 	// ErrDiagnosticsUnavailable 表示无法读取扫描的诊断汇总。
 	ErrDiagnosticsUnavailable = errors.New("scan diagnostics unavailable")
 	// ErrQuery 表示诊断明细查询本身没能执行；不带它的错误表示读取行失败。
@@ -343,6 +345,7 @@ type StartOptions struct {
 	scheduledSlot time.Time
 	prepare       prepareScan
 	onCreate      func(*sql.Tx, string) error
+	redo          bool
 }
 
 // StartResult 是 StartScan 的结果：Started 为 true 表示新建了扫描；false 表示已有扫描在运行或定时时段已扫描。
@@ -351,9 +354,20 @@ type StartResult struct {
 	Started bool
 }
 
+// ReserveFreshRedo 在登记备份阶段前排除普通扫描，包括已取锁但尚未提交扫描行的启动请求。
+func (service *Service) ReserveFreshRedo(ctx context.Context, tx *sql.Tx) (bool, error) {
+	acquired, err := TryLockScanCoordination(ctx, tx)
+	if err != nil || !acquired {
+		return false, err
+	}
+	var available bool
+	err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM scan_runs WHERE status='running')`).Scan(&available)
+	return available, err
+}
+
 // StartFullScan 在同一事务内登记全量扫描与发起它的整理运行，提交后才启动扫描器。
 func (service *Service) StartFullScan(ctx context.Context, onCreate func(*sql.Tx, string) error) (bool, error) {
-	result, err := service.StartScan(ctx, StartOptions{Mode: ScanModeFull, onCreate: onCreate})
+	result, err := service.StartScan(ctx, StartOptions{Mode: ScanModeFull, onCreate: onCreate, redo: true})
 	return result.Started, err
 }
 
@@ -427,6 +441,19 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 		return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
 	}
 	defer transaction.Rollback()
+	if len(options) == 0 || !options[0].redo {
+		var reserved bool
+		err := transaction.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_redo_runs
+ WHERE state='running' AND mode='redo_settled' AND scan_id IS NULL AND stage IN ('backup','reset','scan'))`).Scan(&reserved)
+		if err != nil || reserved {
+			_ = transaction.Rollback()
+			_ = execution.close(context.Background())
+			if err != nil {
+				return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
+			}
+			return StartResult{}, ErrRedoRunning
+		}
+	}
 	if err := recoverScanRows(ctx, transaction); err != nil {
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())

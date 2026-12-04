@@ -114,9 +114,13 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	checks := CheckFillAnswers(items[pos], answers)
 	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return !c.Carried && c.Repaired })
 	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Carried && !c.Unverified && fillFormatError(c.Reason) })
+	ns, err := loadFreshSweepNamespace(ctx, tx)
+	if err != nil {
+		return false, err
+	}
 	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
-		operationKey: DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key),
+		operationKey: ns.key(DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key)),
 	})
 	if err != nil {
 		return false, err

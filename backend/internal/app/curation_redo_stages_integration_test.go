@@ -49,7 +49,7 @@ func newRedoStageFixture(t *testing.T, albums int, beforeMusicBrainz func(*http.
 		r.URL.Path = "/musicbrainz/ws/2" + strings.TrimPrefix(r.URL.Path, "/mb")
 		upstream.ServeHTTP(w, r)
 	})
-	f := newSchedulerFixtureWithSources(t, nil, musicBrainz, withPausedScanTimers,
+	f := newSchedulerFixtureWithSources(t, nil, musicBrainz, withPausedScanTimers, redoTestBackup(t),
 		WithCurationProgram(true, programOptions), WithCurationModel(modelClock != nil, modelOptions))
 	clock.wait(t)
 	r := &redoStageFixture{schedulerFixture: f, programClock: clock}
@@ -104,6 +104,13 @@ func (f *redoStageFixture) musicBrainz(t *testing.T, enabled bool) {
 func (f *redoStageFixture) startAndWaitForScan(t *testing.T, mode string) *apicontract.RedoRun {
 	t.Helper()
 	run := startRedoRun(t, f.curationFixture, mode, uuid.New())
+	if mode == apicontract.RedoSettled {
+		waitRedoProgress(t, f.curationFixture, run.ID, "running", "scan", func(current *apicontract.RedoRun) bool {
+			var started bool
+			requireCurationOK(t, f.application.database.QueryRowContext(t.Context(), "SELECT scan_id IS NOT NULL FROM curation_redo_runs WHERE id=$1", run.ID).Scan(&started))
+			return started && current.BackupName != nil
+		})
+	}
 	if status := waitForScanToFinish(t, f.application, redoScanID(t, f.curationFixture, run)); status != "succeeded" {
 		t.Fatalf("重扫的程序扫描为 %s", status)
 	}
@@ -119,7 +126,7 @@ func (f *redoStageFixture) startCorrections(t *testing.T, mode string) *apicontr
 	f.finishProgramPass(t, run)
 	current := waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", nil)
 	requireRedoStages(t, current, "done", "running", "pending", "pending")
-	if current.StageIndex != 1 || !redoRemaining(current, len(f.releases)) {
+	if current.StageIndex != len(current.Stages)-3 || !redoRemaining(current, len(f.releases)) {
 		t.Fatalf("模型修正阶段应有 %d 个范围：%+v", len(f.releases), current)
 	}
 	return run
@@ -193,6 +200,12 @@ func testRedoRunStages(t *testing.T, mode string) {
 	mustExec(t, app, `UPDATE curation_work_states SET status='matched',needs_work=false WHERE subject='release' AND target_id=$1`, settled)
 	first := f.judgement(t, unsettled, "resolved", "undetermined")
 	second := f.judgement(t, settled, "resolved", "kept")
+	if mode == apicontract.RedoSettled {
+		mustExec(t, app, `UPDATE curation_work_states s SET identity_digest=p.identity_digest,
+			status=CASE WHEN s.target_id=$1 THEN 'unmatched' ELSE 'matched' END
+			FROM curation_pending_items p WHERE s.subject='release' AND p.target_id=s.target_id AND p.id IN ($2,$3)`,
+			unsettled, first, second)
+	}
 	f.musicBrainz(t, true)
 	preview := redoPreview(t, f.curationFixture)
 	requireRedoAvailability(t, preview.Model, "")
@@ -201,8 +214,13 @@ func testRedoRunStages(t *testing.T, mode string) {
 		preview.Run == nil || preview.Run.ID != run.ID {
 		t.Fatalf("阶段范围或预览的活动运行不符：%+v", preview)
 	}
-	b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_scopes s JOIN curation_redo_runs r
-		ON r.stage_stamp=s.redo_requested_at WHERE r.id=$1 AND s.status='done'`, run.ID)
+	if mode == apicontract.RedoSettled {
+		b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting'`)
+		mustExec(t, app, `UPDATE curation_pending_items SET status='waiting_model',resolution=NULL,resolved_at=NULL WHERE id=$1`, first)
+	} else {
+		b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_scopes s JOIN curation_redo_runs r
+			ON r.stage_stamp=s.redo_requested_at WHERE r.id=$1 AND s.status='done'`, run.ID)
+	}
 	f.finishCorrection(t)
 	current := waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", func(r *apicontract.RedoRun) bool { return redoRemaining(r, 1) })
 	requireRedoStages(t, current, "done", "running", "pending", "pending")
@@ -217,7 +235,7 @@ func testRedoRunStages(t *testing.T, mode string) {
 	if redoAll {
 		targets = append(targets, settled)
 	}
-	if query.StageIndex != 2 || !redoRemaining(query, len(targets)) {
+	if query.StageIndex != len(query.Stages)-2 || !redoRemaining(query, len(targets)) {
 		t.Fatalf("查询阶段应有 %d 张发行：%+v", len(targets), query)
 	}
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_correction_scopes WHERE redo_requested_at IS NOT NULL OR run_id IS NOT NULL`)
@@ -229,18 +247,15 @@ func testRedoRunStages(t *testing.T, mode string) {
 	judge := waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
 	requireRedoStages(t, judge, "done", "done", "done", "running")
 	items := []string{first}
-	if redoAll {
-		items = append(items, second)
-	}
-	if judge.StageIndex != 3 || !redoRemaining(judge, len(items)) {
+	if judge.StageIndex != len(judge.Stages)-1 || !redoRemaining(judge, len(items)) {
 		t.Fatalf("判断阶段应有 %d 项：%+v", len(items), judge)
 	}
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_work_states WHERE redo_requested_at IS NOT NULL`)
-	b3RequireCount(t, app, len(items), `SELECT count(*) FROM curation_pending_items WHERE id=ANY($1::uuid[])
-		AND evidence#>>'{redo,run}'=$2 AND status='waiting_model' AND resolution IS NULL`, items, run.ID)
 	if !redoAll {
-		modelWaitResolution(t, f.schedulerFixture, second, "kept")
+		b3RequireCount(t, app, len(items), `SELECT count(*) FROM curation_pending_items WHERE id=ANY($1::uuid[])
+			AND evidence#>>'{redo,run}'=$2 AND status='waiting_model' AND resolution IS NULL`, items, run.ID)
 	}
+	modelWaitResolution(t, f.schedulerFixture, second, "kept")
 	for _, item := range items {
 		f.finishJudgement(t, item)
 	}
@@ -280,7 +295,7 @@ func testRedoRunSkipModel(t *testing.T, paused bool) {
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_correction_scopes WHERE redo_requested_at IS NOT NULL OR run_id IS NOT NULL`)
 	f.programClock.advance(t, time.Minute)
 	requireRedoDone(t, f.curationFixture, run.ID, "corrections", "judgement")
-	modelWaitResolution(t, f.schedulerFixture, item, "undetermined")
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE id=$1`, item)
 	requireNoRedoQueue(t, f.curationFixture, run.ID)
 }
 
@@ -345,7 +360,7 @@ func testRedoRunModelWait(t *testing.T) {
 func testRedoRunCancelCorrections(t *testing.T) {
 	f := newRedoStageFixture(t, 2, nil, nil)
 	f.configure(t, &f.admin)
-	run := f.startCorrections(t, apicontract.RedoSettled)
+	run := f.startCorrections(t, apicontract.RedoKeepSettled)
 	claim, item := f.claimCorrection(t)
 	release := item.Releases[0]
 	field := curation.FillField{Target: release.ID, Field: "year", Value: "2024",
@@ -387,7 +402,7 @@ func testRedoRunCancelQuery(t *testing.T) {
 	}
 	f := newRedoStageFixture(t, 2, beforeQuery, nil)
 	f.configure(t, &f.admin)
-	run := f.startCorrections(t, apicontract.RedoSettled)
+	run := f.startCorrections(t, apicontract.RedoKeepSettled)
 	f.musicBrainz(t, true)
 	f.finishCorrection(t)
 	f.finishCorrection(t)
@@ -440,50 +455,24 @@ func testRedoRunCancelQuery(t *testing.T) {
 }
 
 func testRedoRunCancelJudgement(t *testing.T) {
-	f := newRedoStageFixture(t, 5, nil, nil)
+	f := newRedoStageFixture(t, 2, nil, nil)
 	f.configure(t, &f.admin)
 	run := f.startCorrections(t, apicontract.RedoSettled)
-	resolved := f.judgement(t, f.releases[0], "resolved", "undetermined")
-	shelved := f.judgement(t, f.releases[1], "shelved", "")
-	inFlight := f.judgement(t, f.releases[2], "resolved", "kept")
-	original, op := historicalName(t, f.curationFixture, f.releases[3])
-	_, inFlightOp := historicalName(t, f.curationFixture, f.releases[4])
-	mustExec(t, f.application, `UPDATE curation_pending_items SET shelved_reason='合成搁置原因',route='web' WHERE id=$1`, shelved)
-	oldConversation := modelConversation(t, f.curationFixture)
-	mustExec(t, f.application, `UPDATE curation_pending_items SET conversation_id=$2 WHERE id=$1`, resolved, oldConversation)
-	prior := f.item(t, resolved)
-
+	inFlight := f.judgement(t, f.releases[0], "waiting_model", "")
+	settled := f.judgement(t, f.releases[1], "resolved", "kept")
 	for range f.releases {
 		f.finishCorrection(t)
 	}
-	judgement := waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
-	if !redoRemaining(judgement, 5) {
-		t.Fatalf("判断阶段应包含三个原地项和两个影子项：%+v", judgement)
+	judge := waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
+	if !redoRemaining(judge, 1) {
+		t.Fatalf("应只等待本轮待判断的一项：%+v", judge)
 	}
-	shadow := rejudgeShadow(t, f.curationFixture, run.ID, op)
-	inFlightShadow := rejudgeShadow(t, f.curationFixture, run.ID, inFlightOp)
 	claimed := f.claimJudgement(t, inFlight, "verify")
-	claimedShadow := f.claimJudgement(t, inFlightShadow, "rejudge")
 	cancelRedoRun(t, f.curationFixture, run.ID)
 	requireNoRedoQueue(t, f.curationFixture, run.ID)
-	modelWaitResolution(t, f.schedulerFixture, resolved, "undetermined")
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND conversation_id=$2
-		AND resolved_at=$3 AND NOT evidence ? 'redo' AND NOT reset_item_usage_on_claim`, resolved, oldConversation, prior.ResolvedAt)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='shelved'
-		AND resolution IS NULL AND shelved_reason='合成搁置原因' AND NOT evidence ? 'redo'`, shelved)
-	modelWaitResolution(t, f.schedulerFixture, shadow, "canceled")
-	modelWaitResolution(t, f.schedulerFixture, original, "model_verified")
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='in_progress' AND conversation_id=$2`, inFlight, claimed.ConversationID)
+	modelWaitResolution(t, f.schedulerFixture, settled, "kept")
 	requireCurationOK(t, f.writer.FinishModelItem(t.Context(), claimed, claimed.ConversationID, "kept"))
 	modelWaitResolution(t, f.schedulerFixture, inFlight, "kept")
-	outcome, err := f.writer.SubmitRejudge(t.Context(), claimedShadow, "typo", "合成佐证保持原结论", "test-main")
-	requireCurationOK(t, err)
-	if outcome != "rejudge_unchanged" {
-		t.Fatalf("在途影子项写回结论 %q", outcome)
-	}
-	modelWaitResolution(t, f.schedulerFixture, inFlightShadow, "rejudge_unchanged")
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE status IN ('in_progress','waiting_model','waiting_route')
-		AND id IN ($1,$2,$3,$4,$5)`, resolved, shelved, inFlight, shadow, inFlightShadow)
 }
 
 func testRedoRunRestart(t *testing.T) {

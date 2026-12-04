@@ -168,7 +168,7 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 		return operations.Outcome{}, err
 	}
 	message := conflicts[r.ID]
-	forced := operations.ForcedRevert(ctx)
+	forced := operations.ForcedRevert(ctx) || operations.FreshRedoID(ctx) != ""
 	if message != "" && !forced {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", message)
 	}

@@ -43,7 +43,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		FROM external_links l LEFT JOIN operations w ON w.id=l.operation_id
 		WHERE l.source=$1 AND l.object_type=$2 AND l.object_id=$3 FOR UPDATE OF l`, source, objectType, objectID).Scan(&link.ID, &link.ExternalID, &link.OperationID, &writerType, &manual)
 	if errors.Is(err, sql.ErrNoRows) {
-		if operations.ForcedRevert(ctx) {
+		if operations.FreshRedoID(ctx) != "" || operations.ForcedRevert(ctx) {
 			return false, nil
 		}
 		return false, operations.Conflict("revert_conflict", "外部对应已移除。")
@@ -51,7 +51,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 	if err != nil {
 		return false, err
 	}
-	if link.OperationID != r.ID {
+	if link.OperationID != r.ID && operations.FreshRedoID(ctx) == "" {
 		if !operations.ForcedRevert(ctx) {
 			if objectType == "artist" && writerType == operations.TypeArtistLink {
 				return false, nil
@@ -90,7 +90,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if n, err := r.RowsAffected(); err != nil || n == 0 {
+		if n, err := r.RowsAffected(); err != nil || (n == 0 && operations.FreshRedoID(ctx) == "") {
 			if err == nil {
 				err = operations.Conflict("revert_conflict", "拆分依据已失效。")
 			}
@@ -121,7 +121,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if restoredDecision && !removed {
+		if restoredDecision && !removed && operations.FreshRedoID(ctx) == "" {
 			return operations.Outcome{}, operations.Conflict("revert_conflict", "此次核对建立的艺人对应已变化。")
 		}
 		if removed {

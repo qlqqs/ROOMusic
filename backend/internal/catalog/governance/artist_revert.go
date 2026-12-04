@@ -396,7 +396,20 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		return operations.Outcome{}, err
 	}
 	current, ok := candidates[r.ID]
-	if !ok && forcedMerge {
+	if !ok && operations.FreshRedoID(ctx) != "" {
+		var originalID string
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, artistSnapshotSQL, []string{r.ID}).Scan(&originalID, &raw); err != nil {
+			return operations.Outcome{}, err
+		}
+		if err := json.Unmarshal(raw, &current); err != nil {
+			return operations.Outcome{}, err
+		}
+		if len(current.Artists) != len(p.ids) {
+			return operations.Outcome{}, operations.Conflict("artist_missing", "操作涉及的艺人已不存在。")
+		}
+		current.Changes = p.change
+	} else if !ok && forcedMerge {
 		current, err = p.forcedMergeState(ctx, tx, r)
 		if err != nil {
 			return operations.Outcome{}, err

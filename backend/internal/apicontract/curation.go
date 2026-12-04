@@ -99,6 +99,8 @@ type RedoStage struct {
 }
 
 type RedoRun struct {
+	BackupName *string     `json:"backup_name"`
+	Reset      *RedoReset  `json:"reset"`
 	ID         string      `json:"id"`
 	Mode       string      `json:"mode"`
 	State      string      `json:"state"`
@@ -111,6 +113,17 @@ type RedoRun struct {
 	FinishedAt *time.Time  `json:"finished_at"`
 }
 
+type RedoReset struct {
+	Reverted int                `json:"reverted"`
+	Failed   []RedoResetFailure `json:"failed"`
+}
+
+type RedoResetFailure struct {
+	Type  string `json:"type"`
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
 type RedoRunResult struct {
 	Run *RedoRun `json:"run"`
 }
@@ -121,6 +134,10 @@ type RedoAvailability struct {
 }
 
 type RedoPreview struct {
+	Reset struct {
+		Operations int `json:"operations"`
+	} `json:"reset"`
+	Backup      RedoAvailability `json:"backup"`
 	Corrections struct {
 		Scopes int `json:"scopes"`
 	} `json:"corrections"`

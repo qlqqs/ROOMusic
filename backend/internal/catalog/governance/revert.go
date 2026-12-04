@@ -97,7 +97,7 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if locked.revision != original.ResultRevision {
+	if locked.revision != original.ResultRevision && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	var recorded correctionRecordState
@@ -242,7 +242,7 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if locked.revision != original.ResultRevision {
+	if locked.revision != original.ResultRevision && operations.FreshRedoID(ctx) == "" {
 		return operations.Outcome{}, errRevertConflict()
 	}
 	var recordedBefore groupRecordState
@@ -259,7 +259,7 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if confirmed {
+		if confirmed && operations.FreshRedoID(ctx) == "" {
 			return operations.Outcome{}, errRevertConflict()
 		}
 	}

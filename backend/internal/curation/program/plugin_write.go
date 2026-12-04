@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
 func pluginLinks(id string, m MatchResult) []curation.LinkIntent {
@@ -67,7 +68,13 @@ func (a *pluginAttempt) finishMatch(ctx context.Context, tx *sql.Tx) error {
 	a.cursor.Status = "matched"
 	a.cursor.Cache = nil
 	a.run.Retry = nil
-	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,manual_requested_at=NULL,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
+	if a.run.RequerySources != nil {
+		// 同一行可能还登记了其他来源，已完成的来源与其对应一同提交。
+		_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET result=$2,updated_at=now()
+ WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',needs_work=false,manual_requested_at=NULL,redo_requested_at=NULL,next_attempt_at=NULL,result=$2,updated_at=now() WHERE subject='plugin_release' AND target_id=$1`, a.state.TargetID, jsonValue(a.run))
 	return err
 }
 
@@ -91,7 +98,8 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			var generation int
 			err = tx.QueryRowContext(ctx, `SELECT generation FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release' AND input_digest=$2 AND status NOT IN ('done','matched')
- AND (NOT $3 OR `+pluginNameGateSQL+`) AND `+noPluginMatchSQL+` FOR UPDATE`, e.ID, a.state.InputDigest, a.names).Scan(&generation)
+ AND redo_requested_at IS NOT DISTINCT FROM $4::timestamptz
+ AND (NOT $3 OR `+pluginNameGateSQL+`) AND `+pluginWorkMatchGateSQL+` FOR UPDATE`, e.ID, a.state.InputDigest, a.names, a.state.RedoRequestedAt).Scan(&generation)
 			if errors.Is(err, sql.ErrNoRows) || err == nil && generation != a.state.Generation {
 				return errReleaseChanged
 			}
@@ -104,6 +112,18 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			if entry, ok := fresh[e.ID]; !ok || pluginLocalDigest(entry) != pluginLocalDigest(e) {
 				return errReleaseChanged
+			}
+			if oldID, requested := a.run.RequerySources[a.source.ID]; requested {
+				current, err := curation.PluginRequerySourceCurrent(ctx, tx, e.ID, a.source.ID, oldID)
+				if err != nil {
+					return err
+				}
+				if !current {
+					return errPluginSourceChanged
+				}
+				if oldID != "" {
+					return recordPluginRequery(ctx, tx, e, a.source.ID, oldID, m, now)
+				}
 			}
 			search := pluginSearchSnapshot{Name: a.source.Name, Identity: a.snapshotIdentity(e), Version: a.source.PluginHash, Rule: PluginMatchRuleVersion, Status: status, Conflicts: m.Conflicts, Proof: p}
 			if id := retainedPluginAlbum(fresh[e.ID], a.source.ID, m); id != "" {
@@ -154,11 +174,42 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			return curation.SaveReleaseMatchResult(ctx, tx, e.ID, curation.ReleaseMatchResult{Source: a.source.ID, Status: status, CheckedAt: &now, Reason: reason, Conflicts: m.Conflicts, Candidates: jsonValue(m.Candidates), SnapshotID: ref.ID, MultipleEditions: m.MultipleEditions, AcceptedDifferences: m.AcceptedDifferences})
 		})
 	}
-	if status != "matched" {
+	if status != "matched" || a.run.RequerySources[a.source.ID] != "" {
 		return persist("", "")
 	}
 	u := unit{w: w, id: e.ID, subject: "plugin_release", generation: a.state.Generation, ruleVersion: PluginMatchRuleVersion, fixedGeneration: true}
 	return u.writeInBatch(ctx, a.source.ID, persist)
+}
+
+func recordPluginRequery(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, source, oldID string, m MatchResult, now time.Time) error {
+	if m.Status != "matched" {
+		return nil
+	}
+	var candidate Candidate
+	if m.Release != nil {
+		candidate = releaseCandidate(m.Method, *m.Release)
+		candidate.Entity = "release"
+	} else {
+		candidate = recordingCandidates(m.Method, []sources.Recording{*m.Recording})[0]
+		candidate.Entity = "recording"
+	}
+	candidate.Source = source
+	if candidate.ExternalID == oldID {
+		_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET checked_at=$3,status='matched',
+ reason=CASE WHEN reason='requery_disagrees' THEN '' ELSE reason END,
+ conflicts=CASE WHEN reason='requery_disagrees' THEN '{}' ELSE conflicts END,
+ candidates=CASE WHEN reason='requery_disagrees' THEN '[]' ELSE candidates END
+ WHERE release_id=$1 AND source=$2`, e.ID, source, now)
+		return err
+	}
+	old := Candidate{Entity: candidate.Entity, Source: source, ExternalID: oldID, Title: e.Title, Artist: albumArtist(e), Method: "search"}
+	if candidate.Entity == "recording" && len(e.Tracks) == 1 {
+		old.Title, old.Artist = e.Tracks[0].Title, e.Tracks[0].Artist
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET status='conflict',checked_at=$3,
+ reason='requery_disagrees',conflicts='{requery_disagrees}',candidates=$4,snapshot_id=$5 WHERE release_id=$1 AND source=$2`,
+		e.ID, source, now, jsonValue([]Candidate{old, candidate}), curation.DerivedKey(e.ID, digest([]string{source, oldID, candidate.ExternalID})))
+	return err
 }
 
 func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e catalog.CurationEvidence, plugin curation.SourceSettings, m MatchResult, ref curation.ReleaseFieldSnapshot, opt ApplyOptions) (MatchApplied, error) {

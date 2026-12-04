@@ -1,5 +1,9 @@
 {
   "body": {
+    "backup": {
+      "available": true,
+      "reason": null
+    },
     "corrections": {
       "scopes": 1
     },
@@ -21,6 +25,9 @@
       "excluded": 0,
       "reason": null,
       "unsettled": 0
+    },
+    "reset": {
+      "operations": 2
     },
     "run": null
   },

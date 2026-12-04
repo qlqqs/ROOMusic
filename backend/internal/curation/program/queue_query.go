@@ -28,7 +28,9 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
  (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
  work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,work.next_attempt_at,
- (work.subject<>'release' OR NOT EXISTS (SELECT FROM curation_work_states fp
+ (work.subject<>'plugin_release' OR work.redo_requested_at IS NULL OR r.redo_requested_at IS NULL
+ OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true))
+ AND (work.subject<>'release' OR NOT EXISTS (SELECT FROM curation_work_states fp
  WHERE fp.subject='fingerprint' AND fp.needs_work AND fp.queue_release_id=r.target_id
  AND fp.generation=r.generation AND fp.input_digest=r.queue_identity
  AND EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=fp.target_id

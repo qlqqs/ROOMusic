@@ -93,7 +93,7 @@ export type CurationData = {
     refills: string[];
   };
   /** 确认框的计数和最近一次全库重扫，由用例设置；进行中的重扫也出现在预览里。 */
-  redo: Pick<RedoPreviewDTO, "corrections" | "query" | "judgement"> & {
+  redo: Pick<RedoPreviewDTO, "reset" | "backup" | "corrections" | "query" | "judgement"> & {
     run: RedoRunDTO | null;
     rejudged: number;
   };
@@ -143,6 +143,8 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     queues: null,
     corrections: { progress: { ...NO_CORRECTIONS }, items: [], reverts: [], retries: 0, refills: [] },
     redo: {
+      reset: { operations: 0 },
+      backup: { available: true, reason: null },
       corrections: { scopes: 0 },
       query: { unsettled: 0, all: 0, excluded: 0, available: true, reason: null },
       judgement: { unsettled: 0, all: 0, untraceable: 0 },
@@ -326,7 +328,7 @@ export function respondToCurationProgress(data: CurationData): ApiResult {
 }
 
 export function respondToRedoPreview(data: CurationData): ApiResult {
-  const { corrections, query, judgement, run } = data.redo;
+  const { reset, backup, corrections, query, judgement, run } = data.redo;
   const model = modelProgressOf(data);
   let reason = null;
   if (!model.configured) reason = "还没配置整理模型";
@@ -336,6 +338,8 @@ export function respondToRedoPreview(data: CurationData): ApiResult {
   return {
     status: 200,
     body: {
+      reset,
+      backup,
       corrections,
       query,
       judgement: { ...judgement, by_kind: {} },
@@ -382,7 +386,15 @@ export function respondToStartRedoRun(data: CurationData, body: unknown): ApiRes
   if (mode !== "keep_settled" && mode !== "redo_settled") return failure(400, "invalid_input", "重扫方式无效");
   const conflict = redoConflict(data);
   if (conflict !== null) return conflict;
-  const { run } = decodeRedoRun(sampleBody("curation/redo-run-start"));
+  if (mode === "redo_settled" && !data.redo.backup.available) return failure(409, "backup_unavailable", data.redo.backup.reason ?? "备份不可用");
+  const { run: sample } = decodeRedoRun(sampleBody("curation/redo-run-start"));
+  // 样本是全新重做；保留已定的不做备份与撤销，从扫描开始。
+  const run: RedoRunDTO = mode === "redo_settled" ? sample : {
+    ...sample,
+    stage: "scan",
+    reset: null,
+    stages: sample.stages.filter((stage) => stage.name !== "backup" && stage.name !== "reset").map((stage, index) => ({ ...stage, state: index === 0 ? "running" : "pending" })),
+  };
   data.counter += 1;
   data.redo.run = { ...run, mode, id: `00000000-0000-4000-8000-${String(data.counter).padStart(12, "0")}` };
   return { status: 202, body: { run: data.redo.run } };

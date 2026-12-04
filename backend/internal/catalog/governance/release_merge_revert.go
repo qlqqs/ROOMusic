@@ -47,6 +47,14 @@ const currentMergeJoin = ` FROM release_merges m
 
 func checkMergeRevert(ctx context.Context, tx *sql.Tx, r operations.Record, source string) (bool, error) {
 	const originalMerge = currentMergeJoin + ` WHERE m.operation_id=$1 AND m.target_release_id=$2 AND m.source_release_id=$3`
+	if operations.FreshRedoID(ctx) != "" {
+		var exists bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_merges WHERE operation_id=$1 AND target_release_id=$2 AND source_release_id=$3)`, r.ID, r.TargetID, source).Scan(&exists)
+		if err == nil && !exists {
+			err = operations.Conflict("merge_changed", "原专辑的并入关系已变化。")
+		}
+		return false, err
+	}
 	if !operations.ForcedRevert(ctx) || r.Type != operations.TypeReleaseAutoMerge {
 		var valid bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+originalMerge+` AND `+mergeRevertibleSQL+`)`, r.ID, r.TargetID, source).Scan(&valid)
@@ -135,7 +143,7 @@ func (k releaseMergeKind) Revert(ctx context.Context, tx *sql.Tx, id string, r o
 	if err := ingest.LayoutMergedMedia(ctx, tx, target); err != nil {
 		return empty, err
 	}
-	if err := albumfavorites.RestoreMergedAlbumState(ctx, tx, before.Target.GroupID, before.Favorites, before.Ratings, operations.ForcedRevert(ctx) && r.Type == operations.TypeReleaseAutoMerge); err != nil {
+	if err := albumfavorites.RestoreMergedAlbumState(ctx, tx, before.Target.GroupID, before.Favorites, before.Ratings, operations.FreshRedoID(ctx) != "" || operations.ForcedRevert(ctx) && r.Type == operations.TypeReleaseAutoMerge); err != nil {
 		return empty, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision=edit_revision+1 WHERE id=$1`, source); err != nil {

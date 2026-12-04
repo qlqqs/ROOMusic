@@ -49,7 +49,7 @@ func validFailure(f *Failure) bool {
 }
 func validSource(source Source) bool {
 	switch source {
-	case SourceScheduled, SourceManual, SourcePreMigration, SourcePreRestore:
+	case SourceScheduled, SourceManual, SourcePreMigration, SourcePreRestore, SourcePreRedo:
 		return true
 	}
 	return false
