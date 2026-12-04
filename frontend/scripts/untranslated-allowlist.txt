@@ -6,3 +6,12 @@ src/shared/api/decode.ts
 
 # 只取数字部分拼 YYYY-MM-DD HH:mm，两种语言写法相同。
 src/shared/lib/time.ts: new Intl.DateTimeFormat("zh-CN", {
+
+# 署名角色按名称反查时两种语言的名称都认。
+src/features/catalog/labels.ts: CREDIT_ROLE_NAMES["zh-CN"]
+
+# 外部简介正文的语言标记（内容语言，不是界面语言）。
+src/features/artists/components/artist-bio.tsx: lang={shown.lang === "zh" ? "zh-CN" : "en"}
+
+# 输出会话的内部错误，只进日志与开发诊断。
+src/features/player/output/output.ts: new Error("没有输出会话")

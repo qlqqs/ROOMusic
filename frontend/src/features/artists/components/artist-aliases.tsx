@@ -1,11 +1,12 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { Button, DialogBody, DialogHeader, ModalDialog, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import type { ArtistDetailDTO, ArtistNameDTO } from "../api/decoders";
 import { useArtistNames } from "../hooks/use-artists";
 import styles from "./artist-aliases.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 export type RenderArtistName = (name: ArtistNameDTO, detail: ArtistDetailDTO) => ReactNode;
 export type RenderArtistAddName = (detail: ArtistDetailDTO, empty: boolean) => ReactNode;
@@ -27,6 +28,7 @@ function NameItem({ name, detail, renderName }: { name: ArtistNameDTO; detail: A
  * 没有别名时不出现；管理员总有这一行，用来添加别名。
  */
 export function ArtistAliases({ detail, renderName, renderAddName }: AliasProps) {
+  const m = useMessages(artistMessages);
   const [showAll, setShowAll] = useState(false);
   const aliases = detail.names.filter((name) => !name.is_display_name);
   const hidden = detail.names_pagination.total - detail.names.length;
@@ -36,9 +38,9 @@ export function ArtistAliases({ detail, renderName, renderAddName }: AliasProps)
       {aliases.length === 0 ? null : (
         <>
           <span className={styles.label} aria-hidden="true">
-            又名
+            {m.aka}
           </span>
-          <ul className={styles.list} aria-label="又名">
+          <ul className={styles.list} aria-label={m.aka}>
             {aliases.map((name) => (
               <li key={name.id} className={styles.item}>
                 <NameItem name={name} detail={detail} renderName={renderName} />
@@ -49,7 +51,7 @@ export function ArtistAliases({ detail, renderName, renderAddName }: AliasProps)
       )}
       {hidden > 0 ? (
         <button type="button" className={styles.more} onClick={() => setShowAll(true)}>
-          另有 {formatCount(hidden)} 个
+          {m.moreCount(hidden)}
         </button>
       ) : null}
       {renderAddName?.(detail, aliases.length === 0)}
@@ -60,6 +62,7 @@ export function ArtistAliases({ detail, renderName, renderAddName }: AliasProps)
 
 /** 全部名字（名字多于详情给出的数量时）：分页读取，主名标出；管理员的操作与页头的别名相同。 */
 function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailDTO; renderName?: RenderArtistName | undefined; onClose: () => void }) {
+  const m = useMessages(artistMessages);
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [page, setPage] = useState(1);
@@ -68,15 +71,15 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
   const pageCount = pagination === undefined ? 1 : pageCountOf(pagination.total, pagination.page_size);
   return (
     <ModalDialog open size="md" titleId={titleId} initialFocus={headingRef} onRequestClose={onClose} closeOnBackdrop>
-      <DialogHeader titleId={titleId} title={`${detail.artist.name} 的全部名称`} headingRef={headingRef} onClose={onClose} />
+      <DialogHeader titleId={titleId} title={m.allNamesOf(detail.artist.name)} headingRef={headingRef} onClose={onClose} />
       <DialogBody>
-        <QueryContent query={names} loading={<Skeleton label="正在加载名称…" lines={6} />}>
+        <QueryContent query={names} loading={<Skeleton label={m.loadingNames} lines={6} />}>
           {(data) => (
             <ul className={styles.all} aria-busy={names.isPlaceholderData}>
               {data.items.map((name) => (
                 <li key={name.id} className={styles.row}>
                   {name.is_display_name ? <span className={styles.text}>{name.name}</span> : <NameItem name={name} detail={detail} renderName={renderName} />}
-                  {name.is_display_name ? <StatusTag>主名</StatusTag> : null}
+                  {name.is_display_name ? <StatusTag>{m.primaryName}</StatusTag> : null}
                 </li>
               ))}
             </ul>
@@ -84,11 +87,11 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
         </QueryContent>
         {pageCount > 1 ? (
           <div className={styles.pager}>
-            <Button variant="icon" icon={<ChevronLeft size={16} />} label="上一页" disabled={page <= 1} onClick={() => setPage(page - 1)} />
+            <Button variant="icon" icon={<ChevronLeft size={16} />} label={m.previousPage} disabled={page <= 1} onClick={() => setPage(page - 1)} />
             <span className={styles.pageText}>
               {page} / {pageCount}
             </span>
-            <Button variant="icon" icon={<ChevronRight size={16} />} label="下一页" disabled={page >= pageCount} onClick={() => setPage(page + 1)} />
+            <Button variant="icon" icon={<ChevronRight size={16} />} label={m.nextPage} disabled={page >= pageCount} onClick={() => setPage(page + 1)} />
           </div>
         ) : null}
       </DialogBody>

@@ -1,20 +1,23 @@
 import { dsdRateName } from "../../../shared/lib/dsd";
 import type { PlayMode, PlayerTrack } from "../engine/queue";
 import type { CommandRejection, GroupMemberState, PlaybackFailureReason, PlayerStatus } from "../zones/model";
+import { messagesFor } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 /** 播放模式按钮的读屏名与悬停提示：写出当前模式。 */
-export const playModeLabels: Record<PlayMode, string> = { sequential: "播放模式：顺序", repeat_all: "播放模式：列表循环", repeat_one: "播放模式：单曲循环", shuffle: "播放模式：随机" };
-export const statusLabels: Record<PlayerStatus, string> = { idle: "未播放", loading: "正在加载", playing: "正在播放", paused: "已暂停", buffering: "正在缓冲" };
-export const failureLabels: Record<PlaybackFailureReason, string> = { not_found: "找不到此曲目", root_disabled: "曲目所在的目录已停用", unsupported_format: "此格式目前无法播放", source_unavailable: "音频文件无法读取", source_changed: "音频文件已变化，请重新扫描", decode_failed: "此曲目解码失败" };
+export const playModeLabels: Record<PlayMode, string> = { get sequential() { return messagesFor(playerMessages).playModeSequential; }, get repeat_all() { return messagesFor(playerMessages).playModeRepeatAll; }, get repeat_one() { return messagesFor(playerMessages).playModeRepeatOne; }, get shuffle() { return messagesFor(playerMessages).playModeShuffle; } };
+export const statusLabels: Record<PlayerStatus, string> = { get idle() { return messagesFor(playerMessages).statusIdle; }, get loading() { return messagesFor(playerMessages).statusLoading; }, get playing() { return messagesFor(playerMessages).statusPlaying; }, get paused() { return messagesFor(playerMessages).statusPaused; }, get buffering() { return messagesFor(playerMessages).statusBuffering; } };
+export const failureLabels: Record<PlaybackFailureReason, string> = { get not_found() { return messagesFor(playerMessages).failureNotFound; }, get root_disabled() { return messagesFor(playerMessages).failureRootDisabled; }, get unsupported_format() { return messagesFor(playerMessages).failureUnsupportedFormat; }, get source_unavailable() { return messagesFor(playerMessages).failureSourceUnavailable; }, get source_changed() { return messagesFor(playerMessages).failureSourceChanged; }, get decode_failed() { return messagesFor(playerMessages).failureDecodeFailed; } };
 /** 被拒的命令里用户能自己处理的原因（设备列表的失败提示也用它）。 */
-export const rejectionLabels: Record<CommandRejection["reason"], string> = { zone_offline: "那台设备已离线。", device_grouped: "此设备在编组中，请先将其移出编组。" };
+export const rejectionLabels: Record<CommandRejection["reason"], string> = { get zone_offline() { return messagesFor(playerMessages).rejectionZoneOffline; }, get device_grouped() { return messagesFor(playerMessages).rejectionDeviceGrouped; } };
 /** 组内成员的状态（组面板的状态图标的读屏名与提示）。 */
-export const groupMemberStateLabels: Record<GroupMemberState, string> = { active: "同步中", joining: "加入中", waiting: "等待下一首", dropped: "已掉线", offline: "离线", busy: "被占用" };
+export const groupMemberStateLabels: Record<GroupMemberState, string> = { get active() { return messagesFor(playerMessages).memberActive; }, get joining() { return messagesFor(playerMessages).memberJoining; }, get waiting() { return messagesFor(playerMessages).memberWaiting; }, get dropped() { return messagesFor(playerMessages).memberDropped; }, get offline() { return messagesFor(playerMessages).memberOffline; }, get busy() { return messagesFor(playerMessages).memberBusy; } };
 export function sourceFormat(track: PlayerTrack): string {
+  const m = messagesFor(playerMessages);
   const source = track.source;
   const dsd = source.sampleRate === null ? null : dsdRateName(source.sampleRate);
   if (dsd !== null) return `${source.codec?.toUpperCase() ?? "DSD"} ${dsd}`;
-  return `${source.codec?.toUpperCase() ?? "未知编码"}${source.bitDepth === null ? "" : ` ${source.bitDepth}`}${source.sampleRate === null ? "" : `/${source.sampleRate / 1000}`}`;
+  return `${source.codec?.toUpperCase() ?? m.unknownCodec}${source.bitDepth === null ? "" : ` ${source.bitDepth}`}${source.sampleRate === null ? "" : `/${source.sampleRate / 1000}`}`;
 }
 
 /** 增益：一位小数，负号用 −，正值带 +，0 写 0.0 dB。 */

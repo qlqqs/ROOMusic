@@ -96,7 +96,7 @@ describe("归纳取值来历", () => {
       compared("title", "This  Way", "This Way", "track-4"),
     ]);
     expect(rows).toEqual([expect.objectContaining({
-      count: 4, extra: 3, differences: ["撇号和引号", "大小写", "写法", "空格"],
+      count: 4, extra: 3, differences: ["quotes", "case", "spelling", "space"],
       local: expect.objectContaining({ text: "Reedit" }), external: expect.objectContaining({ text: "Remix" }),
     })]);
   });
@@ -104,11 +104,11 @@ describe("归纳取值来历", () => {
 
 describe("曲名差异类别", () => {
   it.each([
-    ["Night", "night", ["大小写"]],
-    ["“Don’t”", "\"Don't\"", ["撇号和引号"]],
-    ["Two  words", "Two words", ["空格"]],
-    ["Leaether", "Leæther", ["写法"]],
-    ["DON'T  GO", "don’t go", ["撇号和引号", "空格", "大小写"]],
+    ["Night", "night", ["case"]],
+    ["“Don’t”", "\"Don't\"", ["quotes"]],
+    ["Two  words", "Two words", ["space"]],
+    ["Leaether", "Leæther", ["spelling"]],
+    ["DON'T  GO", "don’t go", ["quotes", "space", "case"]],
     ["Same", "Same", []],
   ])("%s 对 %s", (local, external, kinds) => {
     expect(differenceKinds(local, external)).toEqual(kinds);

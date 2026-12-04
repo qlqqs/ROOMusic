@@ -1,5 +1,7 @@
 import type { FieldProvenanceDTO } from "./api/decoders";
 import { fieldValueText } from "./format";
+import { messagesFor } from "../../shared/i18n";
+import { catalogMessages } from "./messages";
 
 type FieldLayer = FieldProvenanceDTO["layer"];
 type Candidate = { layer: FieldLayer; source?: string | undefined; value: FieldProvenanceDTO["value"]; valid: boolean; reason?: string | undefined };
@@ -23,7 +25,7 @@ export type DigestRow = {
   /** 各曲目的值不尽相同时：local、external 是第一首的例子，extra 是其余曲目数。 */
   extra: number;
   /** 各曲目差在哪（大小写、撇号和引号……），用于悬停提示。 */
-  differences: readonly string[];
+  differences: readonly DifferenceKind[];
   /** 这一行涉及的曲目；专辑字段为空。 */
   trackIds: readonly string[];
 };
@@ -91,18 +93,21 @@ const DASHES = /[‐-―−]/g;
 const plainQuotes = (text: string) => text.replace(QUOTES, "'").replace(DOUBLE_QUOTES, '"').replace(DASHES, "-");
 const plainSpace = (text: string) => text.replace(/\s+/g, " ").trim();
 
-const NORMALIZERS: readonly (readonly [string, (text: string) => string])[] = [
-  ["撇号和引号", plainQuotes],
-  ["空格", plainSpace],
-  ["大小写", (text) => text.toLowerCase()],
+/** 写法差异的类别：quotes 撇号和引号、space 空格、case 大小写、spelling 去掉这些差别仍不同（显示文字见 differenceKindLabel）。 */
+export type DifferenceKind = "quotes" | "space" | "case" | "spelling";
+
+const NORMALIZERS: readonly (readonly [DifferenceKind, (text: string) => string])[] = [
+  ["quotes", plainQuotes],
+  ["space", plainSpace],
+  ["case", (text) => text.toLowerCase()],
 ];
 
-const normalizeExcept = (text: string, skip: string | undefined) => NORMALIZERS.reduce((current, [kind, normalize]) => (kind === skip ? current : normalize(current)), text);
+const normalizeExcept = (text: string, skip: DifferenceKind | undefined) => NORMALIZERS.reduce((current, [kind, normalize]) => (kind === skip ? current : normalize(current)), text);
 
 /** 两种写法差在哪：大小写、撇号和引号、空格；去掉这些差别仍不同时写“写法”。只列确实需要的那几种。 */
-export function differenceKinds(a: string, b: string): string[] {
+export function differenceKinds(a: string, b: string): DifferenceKind[] {
   if (a === b) return [];
-  if (normalizeExcept(a, undefined) !== normalizeExcept(b, undefined)) return ["写法"];
+  if (normalizeExcept(a, undefined) !== normalizeExcept(b, undefined)) return ["spelling"];
   return NORMALIZERS.map(([kind]) => kind).filter((kind) => normalizeExcept(a, kind) !== normalizeExcept(b, kind));
 }
 
@@ -154,7 +159,7 @@ export function digestProvenance(provenance: readonly FieldProvenanceDTO[]): Pro
     // 各首不同时，例子挑差别最明显的一首：先挑字母不同（写法、大小写）的，标点和空格的差别最不显眼。
     const visible = (item: Pending["items"][number]) => {
       const kinds = differenceKinds(item.local?.text ?? "", item.external?.text ?? "");
-      return kinds.includes("写法") ? 2 : kinds.includes("大小写") ? 1 : 0;
+      return kinds.includes("spelling") ? 2 : kinds.includes("case") ? 1 : 0;
     };
     const first = pending.items.reduce<Pending["items"][number] | undefined>((best, item) => (best === undefined || visible(item) > visible(best) ? item : best), undefined);
     if (first === undefined) continue;
@@ -174,4 +179,10 @@ export function digestProvenance(provenance: readonly FieldProvenanceDTO[]): Pro
     });
   }
   return { rows, filled: [...filled.values()], consistent, consistentItems: [...same.values()] };
+}
+
+/** 写法差异类别的显示文字。 */
+export function differenceKindLabel(kind: DifferenceKind): string {
+  const m = messagesFor(catalogMessages);
+  return kind === "quotes" ? m.diffQuotes : kind === "space" ? m.diffSpace : kind === "case" ? m.diffCase : m.diffSpelling;
 }

@@ -5,6 +5,8 @@ import { albumArtistOf, albumMeta, Cover, type ReleaseGroupSummaryDTO } from "..
 import type { SearchAlbumItemDTO } from "../api/decoders";
 import { matchNote } from "../match-note";
 import styles from "./album-results.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { searchMessages } from "../messages";
 
 type AlbumResultsProps = {
   items: readonly SearchAlbumItemDTO[];
@@ -19,6 +21,7 @@ type AlbumResultsProps = {
  * 命中的不是标题或艺人时，标题下方一行小字说明匹配到了什么。给了 renderPlay 时封面右下角有播放键（精确指针设备上悬停或聚焦时出现）。
  */
 export function AlbumResults({ items, listRef, renderPlay }: AlbumResultsProps) {
+  const m = useMessages(searchMessages);
   return (
     <ul className={styles.grid} ref={listRef}>
       {items.map((item) => {
@@ -40,7 +43,7 @@ export function AlbumResults({ items, listRef, renderPlay }: AlbumResultsProps) 
               )}
               {item.group.release_count > 1 ? (
                 <span className={styles.tags}>
-                  <StatusTag>{item.group.release_count} 个版本</StatusTag>
+                  <StatusTag>{m.versions(item.group.release_count)}</StatusTag>
                 </span>
               ) : null}
             </Link>

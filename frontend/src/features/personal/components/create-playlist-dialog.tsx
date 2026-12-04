@@ -1,9 +1,11 @@
-import { useEffect, useEffectEvent, useId, useState, type FormEvent, type ReactNode } from "react";
+import { type FormEvent, type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, TextField } from "../../../shared/ui";
 import type { PlaylistCreatedDTO } from "../api/decoders";
 import { useCreatePlaylist } from "../hooks/use-playlists";
 import { normalizePlaylistName, playlistNameProblem } from "../playlist-name";
-import { playlistMessages } from "../playlist-text";
+import { playlistFailureMessages } from "../playlist-text";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 type CreatePlaylistFormProps = {
   initialName: string;
@@ -21,6 +23,7 @@ type CreatePlaylistFormProps = {
  * 结果不确定时“重试”沿用同一个请求；改了名字再提交就是新的一次。
  */
 export function CreatePlaylistForm({ initialName, trackIds, submitLabel, secondary, onCreated, onPendingChange }: CreatePlaylistFormProps) {
+  const m = useMessages(personalMessages);
   const create = useCreatePlaylist();
   const [name, setName] = useState(initialName);
   const [showProblem, setShowProblem] = useState(false);
@@ -44,7 +47,7 @@ export function CreatePlaylistForm({ initialName, trackIds, submitLabel, seconda
     <form onSubmit={submit} noValidate>
       <DialogBody>
         <TextField
-          label="名字"
+          label={m.name}
           value={name}
           autoComplete="off"
           error={showProblem ? problem : null}
@@ -57,15 +60,15 @@ export function CreatePlaylistForm({ initialName, trackIds, submitLabel, seconda
           <FailureNotice
             error={create.state.error}
             context="write"
-            messages={playlistMessages}
-            action={create.state.uncertain ? <Button onClick={() => create.retry({ onSucceeded: onCreated })}>重试</Button> : undefined}
+            messages={playlistFailureMessages()}
+            action={create.state.uncertain ? <Button onClick={() => create.retry({ onSucceeded: onCreated })}>{m.retry}</Button> : undefined}
           />
         ) : null}
       </DialogBody>
       <DialogFooter>
         {secondary(pending)}
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在新建…" : submitLabel}
+          {pending ? m.creating : submitLabel}
         </Button>
       </DialogFooter>
     </form>
@@ -87,6 +90,7 @@ const noTracks: readonly string[] = [];
 
 /** 新建歌单的对话框（歌单页的“新建歌单”、队列的“存为歌单”）。提交中不能关闭。 */
 export function CreatePlaylistDialog({ open, title, initialName = "", trackIds = noTracks, submitLabel, onCreated, onClose }: CreatePlaylistDialogProps) {
+  const m = useMessages(personalMessages);
   const titleId = useId();
   const [pending, setPending] = useState(false);
   return (
@@ -105,7 +109,7 @@ export function CreatePlaylistDialog({ open, title, initialName = "", trackIds =
         submitLabel={submitLabel}
         secondary={(busy) => (
           <Button onClick={onClose} disabled={busy}>
-            取消
+            {m.cancel}
           </Button>
         )}
         onCreated={onCreated}

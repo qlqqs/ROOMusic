@@ -1,14 +1,17 @@
 import { Star } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { useTooltip } from "../../../shared/ui";
 import styles from "./rating-stars.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 const STARS = [1, 2, 3, 4, 5] as const;
 
 /** 读屏与提示里的值：“3 星”或“未评分”。 */
 export function ratingText(rating: number): string {
-  return rating === 0 ? "未评分" : `${rating} 星`;
+  const m = messagesFor(personalMessages);
+  return rating === 0 ? m.unrated : m.stars(rating);
 }
 
 type RatingStarsProps = {
@@ -34,13 +37,14 @@ type RatingStarsProps = {
  * 数字 1–5 直接写入；Esc 或离开焦点放弃预览。不用 radiogroup：radio 的方向键按一下就选中一次，从 1 星调到 5 星会写四次。
  */
 export function RatingStars({ label, value, unavailableText, busy = false, size = "md", onCommit, autoFocus = false, className }: RatingStarsProps) {
+  const m = useMessages(personalMessages);
   const [preview, setPreview] = useState<number | null>(null);
   const unavailable = value === undefined;
   const blocked = unavailable || busy;
   const current = value ?? 0;
   const shown = blocked ? current : (preview ?? current);
   const previewing = !blocked && preview !== null && preview !== current;
-  const hint = unavailable ? unavailableText : current === 0 ? "评分" : `${ratingText(current)} · 再次点击可清除`;
+  const hint = unavailable ? unavailableText : current === 0 ? m.rating : m.clearHint(ratingText(current));
   const tip = useTooltip(hint);
   const ref = useRef<HTMLDivElement>(null);
   // React 只替表单控件与按钮处理 autoFocus；滑块是 div，挂载后自己聚焦一次。
@@ -85,7 +89,7 @@ export function RatingStars({ label, value, unavailableText, busy = false, size 
         aria-valuemin={0}
         aria-valuemax={5}
         aria-valuenow={shown}
-        aria-valuetext={unavailable ? unavailableText : previewing ? `${ratingText(shown)}，按 Enter 保存` : ratingText(shown)}
+        aria-valuetext={unavailable ? unavailableText : previewing ? m.pressEnterToSave(ratingText(shown)) : ratingText(shown)}
         aria-disabled={unavailable ? true : undefined}
         aria-busy={busy ? true : undefined}
         className={cx(styles.stars, styles[size], className)}

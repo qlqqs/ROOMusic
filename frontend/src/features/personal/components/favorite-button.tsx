@@ -5,6 +5,8 @@ import type { FavoriteKind } from "../api/decoders";
 import { favoriteFailureText, uncertainFavoriteText, useFavoriteToggle } from "../hooks/use-favorite-toggle";
 import { useFavoriteStatus } from "./favorite-status-scope";
 import styles from "./favorite-button.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 export type FavoriteTarget = { kind: FavoriteKind; id: string; title: string };
 
@@ -24,7 +26,8 @@ type FavoriteButtonProps = {
  * 旁边说一句并给“重新读取”。
  */
 export function FavoriteButton({ target, message = "visible" }: FavoriteButtonProps) {
-  const subject = target.kind === "artist" ? `“${target.title}”` : `《${target.title}》`;
+  const m = useMessages(personalMessages);
+  const subject = target.kind === "artist" ? m.artistName(target.title) : m.work(target.title);
   const status = useFavoriteStatus();
   const { toggle, failure } = useFavoriteToggle(target.kind, target.id);
   const pressed = status.statusOf(target.kind, target.id);
@@ -33,7 +36,7 @@ export function FavoriteButton({ target, message = "visible" }: FavoriteButtonPr
   const waiting = unconfirmed && !status.refreshing;
   const uncertainText = uncertainFavoriteText(unconfirmed, waiting, failure);
   const text = uncertainText ?? (failure === null ? "" : favoriteFailureText(failure));
-  const hint = pressed === undefined ? (status.failed ? "暂时无法加载收藏状态" : "正在加载收藏状态…") : pressed ? "取消收藏" : "收藏";
+  const hint = pressed === undefined ? (status.failed ? m.favoriteLoadFailed : m.favoriteLoading) : pressed ? m.unfavorite : m.favorite;
   const report = typeof message === "function" ? message : undefined;
   const reportUncertain = useEffectEvent((value: string) => report?.(value));
   useEffect(() => {
@@ -43,7 +46,7 @@ export function FavoriteButton({ target, message = "visible" }: FavoriteButtonPr
     <Button
       variant="icon"
       icon={<Heart size={16} fill={pressed === true ? "currentColor" : "none"} />}
-      label={`收藏${subject}`}
+      label={m.favoriteSubject(subject)}
       aria-pressed={pressed ?? false}
       tooltip={hint}
       disabled={pressed === undefined}
@@ -56,8 +59,8 @@ export function FavoriteButton({ target, message = "visible" }: FavoriteButtonPr
     />
   );
   const retry = waiting ? (
-    <Button aria-label={`重新加载${subject}的收藏状态`} onClick={status.reread}>
-      重新加载
+    <Button aria-label={m.reloadFavorite(subject)} onClick={status.reread}>
+      {m.reload}
     </Button>
   ) : null;
   if (report !== undefined) {

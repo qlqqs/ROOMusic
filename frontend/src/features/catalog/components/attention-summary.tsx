@@ -3,6 +3,8 @@ import { CircleAlert } from "lucide-react";
 import { formatCount } from "../../../shared/lib/number";
 import { PendingStatusRow, StatusRow, VisuallyHidden } from "../../../shared/ui";
 import { useLibraryTotals } from "../hooks/use-library-totals";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 const icon = <CircleAlert size={16} />;
 
@@ -11,15 +13,16 @@ const icon = <CircleAlert size={16} />;
  * 没有时右侧写 0，不是链接。数字已经说明了多少张，不再另写一句同样意思的说明。
  */
 export function AttentionSummary() {
+  const m = useMessages(catalogMessages);
   const totals = useLibraryTotals();
-  if (totals.data === undefined) return <PendingStatusRow icon={icon} label="需要关注" query={totals} />;
+  if (totals.data === undefined) return <PendingStatusRow icon={icon} label={m.needsAttention} query={totals} />;
   const count = totals.data.attention;
-  if (count === 0) return <StatusRow icon={icon} label="需要关注" value={formatCount(0)} />;
+  if (count === 0) return <StatusRow icon={icon} label={m.needsAttention} value={formatCount(0)} />;
   return (
     <StatusRow
       icon={icon}
-      label="需要关注"
-      value={<>{formatCount(count)}<VisuallyHidden> 张专辑有待核对的问题</VisuallyHidden></>}
+      label={m.needsAttention}
+      value={<>{formatCount(count)}<VisuallyHidden>{m.attentionAccessible}</VisuallyHidden></>}
       tone="attention"
       renderLink={({ className, children }) => (
         <Link to="/albums" search={{ attention: "required" }} className={className}>

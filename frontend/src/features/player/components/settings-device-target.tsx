@@ -5,6 +5,8 @@ import { formatRelativeTime } from "../../../shared/lib/time";
 import { usePlayerEngine, usePlayerSelector } from "../player-provider";
 import type { ClientDeviceRow } from "../zones/controller";
 import styles from "./playback-settings-form.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 const CONTROLLED = "";
 
@@ -18,6 +20,7 @@ export function useClientDevice(deviceId: string | null): ClientDeviceRow | null
  * 选了客户端时行尾有删除：它的设置一并删除，客户端下次连接时重新登记、恢复默认设置。
  */
 export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: string | null; onSelect: (deviceId: string | null) => void }) {
+  const m = useMessages(playerMessages);
   const engine = usePlayerEngine();
   const clients = usePlayerSelector((snapshot) => snapshot.clients);
   const controlledName = usePlayerSelector((snapshot) => snapshot.device?.name ?? null);
@@ -43,33 +46,33 @@ export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: strin
   };
   return (
     <SettingsGroup>
-      <SettingRow label="设置的设备" description="第三方客户端在本地播放，此处的设置作用于它从 ROOMusic 获取的音频。">
+      <SettingRow label={m.targetDevice} description={m.targetDeviceDescription}>
         {(ids) => (
           <span className={styles.target}>
             <select id={ids.controlId} aria-describedby={ids.descriptionId} value={selected?.device.deviceId ?? CONTROLLED} onChange={(event) => onSelect(event.target.value === CONTROLLED ? null : event.target.value)}>
-              <option value={CONTROLLED}>{controlledName === null ? "正在控制的设备" : `正在控制：${controlledName}`}</option>
+              <option value={CONTROLLED}>{controlledName === null ? m.controlledDevice : m.controlling(controlledName)}</option>
               {clients.map((row) => (
                 <option key={row.device.deviceId} value={row.device.deviceId}>
-                  {`${row.device.name}（第三方客户端）`}
+                  {m.thirdPartyClient(row.device.name)}
                 </option>
               ))}
             </select>
             {selected === null ? null : (
-              <Button variant="icon" icon={<Trash2 size={16} />} label={`删除“${selected.device.name}”`} onClick={() => { setError(null); setDeleting(selected); }} />
+              <Button variant="icon" icon={<Trash2 size={16} />} label={m.deleteNamed(selected.device.name)} onClick={() => { setError(null); setDeleting(selected); }} />
             )}
           </span>
         )}
       </SettingRow>
       <ConfirmDialog
         open={deleting !== null}
-        title={`删除“${deleting?.device.name ?? ""}”？`}
-        confirmLabel="删除"
+        title={m.deleteNamedQuestion(deleting?.device.name ?? "")}
+        confirmLabel={m.delete}
         pending={pending}
         error={error === null ? undefined : <FailureNotice error={error} context="write" />}
         onCancel={() => setDeleting(null)}
         onConfirm={confirmDelete}
       >
-        <p>其播放设置将一并删除。该客户端下次连接时会重新登记，设置恢复为默认（不做任何处理，直接发送原文件）。</p>
+        <p>{m.deleteClientBody}</p>
       </ConfirmDialog>
     </SettingsGroup>
   );
@@ -77,11 +80,12 @@ export function PlaybackSettingsTarget({ deviceId, onSelect }: { deviceId: strin
 
 /** 页首的一句话：设置作用于哪台设备；客户端设备再写最近一次使用的时间。还没有设备时不渲染。 */
 export function PlaybackSettingsDevice({ deviceId = null }: { deviceId?: string | null }) {
+  const m = useMessages(playerMessages);
   const name = usePlayerSelector((snapshot) => snapshot.device?.name ?? null);
   const client = useClientDevice(deviceId);
   if (client !== null) {
-    return <>以下设置作用于第三方客户端：<span className={styles.deviceName}>{client.device.name}</span>。最近使用于{formatRelativeTime(new Date(client.device.lastSeenAt).toISOString())}。</>;
+    return <>{m.appliesToClient}<span className={styles.deviceName}>{client.device.name}</span>{m.lastUsed(formatRelativeTime(new Date(client.device.lastSeenAt).toISOString()))}</>;
   }
   if (name === null) return null;
-  return <>以下设置作用于正在控制的设备：<span className={styles.deviceName}>{name}</span></>;
+  return <>{m.appliesToControlled}<span className={styles.deviceName}>{name}</span></>;
 }

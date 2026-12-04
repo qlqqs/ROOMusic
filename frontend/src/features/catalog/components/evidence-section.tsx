@@ -1,14 +1,16 @@
 import { Check, ChevronRight, CircleCheck, Plus } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { Disclosure, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { MusicBrainzNameDTO, ReleaseDetailDTO } from "../api/decoders";
 import { externalSourceName } from "../format";
 import { evidenceFieldLabel, layerReasonLabel } from "../labels";
-import { digestProvenance, type ConsistentItem, type DigestRow, type DigestSide, type FilledItem } from "../provenance-digest";
+import { type ConsistentItem, differenceKindLabel, digestProvenance, type DigestRow, type DigestSide, type FilledItem } from "../provenance-digest";
 import { EvidenceSourceButton } from "./evidence-source";
 import styles from "./evidence-section.module.css";
 import { FieldLayerMark } from "./field-mark-tag";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 /** 采用外部写法的按钮由页面按角色给出（catalog 不发写请求）：names 是这一行能采用的写法，label 是按钮的读屏名与提示。 */
 export type RenderAdoptNames = (context: { release: ReleaseDetailDTO; names: readonly MusicBrainzNameDTO[]; label: string }) => ReactNode;
@@ -26,18 +28,21 @@ function adoptableNames(release: ReleaseDetailDTO, row: DigestRow): MusicBrainzN
 
 /** 外部一列的列头：只有一个来源时写来源名，否则写“外部资料”，各行再写来源。 */
 function externalHeader(rows: readonly DigestRow[]): { title: string; mixed: boolean } {
+  const m = messagesFor(catalogMessages);
   const sources = new Set(rows.flatMap((row) => (row.external === null ? [] : [row.external.source])));
   if (sources.size <= 1) return { title: externalSourceName([...sources][0]), mixed: false };
-  return { title: "外部信息", mixed: true };
+  return { title: m.externalInfo, mixed: true };
 }
 
 function rowLabel(row: DigestRow): string {
-  return row.target === "track" ? `曲目${evidenceFieldLabel(row.field)}` : evidenceFieldLabel(row.field);
+  const m = messagesFor(catalogMessages);
+  return row.target === "track" ? m.trackField(evidenceFieldLabel(row.field)) : evidenceFieldLabel(row.field);
 }
 
 /** 曲目层合成的行，例子之外还有几首不同：小标签，差在哪写在悬停提示与读屏名里。 */
 function ExtraTag({ row }: { row: DigestRow }) {
-  const text = `另有 ${formatCount(row.extra)} 首不同${row.differences.length === 0 ? "" : `：${row.differences.join("、")}`}`;
+  const m = useMessages(catalogMessages);
+  const text = m.moreDiffer(row.extra, row.differences.map(differenceKindLabel));
   const tip = useTooltip(text);
   return (
     <span className={styles.extra} data-tone="neutral" {...tip.triggerProps} tabIndex={0} role="note" aria-label={text}>
@@ -52,6 +57,7 @@ function ExtraTag({ row }: { row: DigestRow }) {
  * 按第一行顶部对齐，多行的值不会把标记挤进段落中间，两边的文字左缘在各行对齐。
  */
 function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix: string; extra?: ReactNode; note?: ReactNode }) {
+  const m = useMessages(catalogMessages);
   return (
     <span className={styles.value} data-shown={side?.shown === true ? "" : undefined}>
       <span className={styles.mark} aria-hidden="true">
@@ -62,12 +68,12 @@ function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix:
         {side === null ? (
           <>
             <span className={styles.empty} aria-hidden="true">—</span>
-            {note ?? <VisuallyHidden>没有值</VisuallyHidden>}
+            {note ?? <VisuallyHidden>{m.noValue}</VisuallyHidden>}
           </>
         ) : (
           side.text
         )}
-        {side?.shown === true ? <VisuallyHidden>（页面显示此值）</VisuallyHidden> : null}
+        {side?.shown === true ? <VisuallyHidden>{m.shownOnPage}</VisuallyHidden> : null}
       </span>
       <span className={styles.meta}>
         {side === null || side.layer === "external" || side.layer === "scan" ? null : <FieldLayerMark layer={{ layer: side.layer, source: side.source }} />}
@@ -78,19 +84,20 @@ function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix:
 }
 
 function CompareRow({ release, row, isAdmin, mixed, renderAdopt }: { release: ReleaseDetailDTO; row: DigestRow; isAdmin: boolean; mixed: boolean; renderAdopt: RenderAdoptNames | undefined }) {
+  const m = useMessages(catalogMessages);
   const names = isAdmin && renderAdopt !== undefined ? adoptableNames(release, row) : [];
   const externalName = externalSourceName(row.external?.source);
-  const adoptLabel = row.target === "track" && row.count > 1 ? `${formatCount(row.count)} 首都采用${externalName}的写法` : `采用${externalName}的写法`;
+  const adoptLabel = row.target === "track" && row.count > 1 ? m.adoptAll(row.count, externalName) : m.adopt(externalName);
   const rejected = row.local === null && row.rejected !== undefined ? <span className={styles.rejected} data-tone="accent">{layerReasonLabel(row.rejected)}</span> : null;
   return (
     <li className={styles.row}>
       <span className={styles.field}>
         {rowLabel(row)}
-        {row.target === "track" ? <span className={styles.count} data-tone="count">{formatCount(row.count)} 首</span> : null}
+        {row.target === "track" ? <span className={styles.count} data-tone="count">{m.tracks(row.count)}</span> : null}
       </span>
       <Value
         side={row.local}
-        prefix="本地"
+        prefix={m.local}
         note={rejected}
         extra={row.extra > 0 ? <ExtraTag row={row} /> : null}
       />
@@ -114,7 +121,8 @@ function CompareRow({ release, row, isAdmin, mixed, renderAdopt }: { release: Re
 }
 
 function FilledChip({ item }: { item: FilledItem }) {
-  const text = item.target === "track" ? `${formatCount(item.count)} 首，来自${externalSourceName(item.source)}` : `${item.text}，来自${externalSourceName(item.source)}`;
+  const m = useMessages(catalogMessages);
+  const text = item.target === "track" ? m.filledTracks(item.count, externalSourceName(item.source)) : m.filledValue(item.text, externalSourceName(item.source));
   const tip = useTooltip(text);
   const name = evidenceFieldLabel(item.field);
   return (
@@ -130,18 +138,19 @@ function FilledChip({ item }: { item: FilledItem }) {
 
 /** “N 项一致”：靠左的一行可展开文字，展开后两列列出一致的字段（曲目字段带首数）。 */
 function ConsistentFields({ count, items }: { count: number; items: readonly ConsistentItem[] }) {
+  const m = useMessages(catalogMessages);
   return (
     <details className={styles.same}>
       <summary className={styles.sameSummary}>
         <ChevronRight className={styles.sameChevron} size={14} aria-hidden="true" />
         <Check size={13} aria-hidden="true" />
-        {formatCount(count)} 项一致
+        {m.sameCount(count)}
       </summary>
-      <ul className={styles.sameList} aria-label="各来源一致的字段">
+      <ul className={styles.sameList} aria-label={m.sameFields}>
         {items.map((item) => (
           <li key={item.key}>
             {evidenceFieldLabel(item.field)}
-            {item.target === "track" ? <span className={styles.chipCount}>{formatCount(item.count)} 首</span> : null}
+            {item.target === "track" ? <span className={styles.chipCount}>{m.tracks(item.count)}</span> : null}
           </li>
         ))}
       </ul>
@@ -158,27 +167,28 @@ function ConsistentFields({ count, items }: { count: number; items: readonly Con
  * 所有登录用户都能读；非管理员没有采用与出处。换版本时（key）回到折叠。
  */
 export function EvidenceSection({ release, isAdmin, renderAdopt }: { release: ReleaseDetailDTO; isAdmin: boolean; renderAdopt?: RenderAdoptNames | undefined }) {
+  const m = useMessages(catalogMessages);
   const digest = useMemo(() => digestProvenance(release.provenance), [release.provenance]);
   const { rows, filled, consistent, consistentItems } = digest;
   const header = externalHeader(rows);
   const filledSources = new Set(filled.map((item) => item.source));
-  const filledTitle = filledSources.size === 1 ? `${externalSourceName([...filledSources][0])}补全` : "外部来源补全";
-  const detail = rows.length === 0 ? (release.provenance.length === 0 ? undefined : "（各来源一致）") : `（${formatCount(rows.length)} 处不同）`;
+  const filledTitle = filledSources.size === 1 ? m.filledBy(externalSourceName([...filledSources][0])) : m.filledByExternal;
+  const detail = rows.length === 0 ? (release.provenance.length === 0 ? undefined : m.allSame) : m.differCount(rows.length);
   return (
-    <Disclosure id={EVIDENCE_SECTION_ID} title="取值来历" {...(detail === undefined ? {} : { detail })}>
+    <Disclosure id={EVIDENCE_SECTION_ID} title={m.provenance} {...(detail === undefined ? {} : { detail })}>
       {release.provenance.length === 0 ? (
-        <p className={styles.note}>此发行没有记录取值。</p>
+        <p className={styles.note}>{m.noProvenance}</p>
       ) : (
         <div className={styles.body}>
           {rows.length === 0 ? null : (
             <div className={styles.compare}>
               <div className={styles.head} aria-hidden="true">
                 <span />
-                <span>本地</span>
+                <span>{m.local}</span>
                 <span />
                 <span>{header.title}</span>
               </div>
-              <ul className={styles.rows} aria-label="与外部信息不同的字段">
+              <ul className={styles.rows} aria-label={m.differentFields}>
                 {rows.map((row) => (
                   <CompareRow key={row.key} release={release} row={row} isAdmin={isAdmin} mixed={header.mixed} renderAdopt={renderAdopt} />
                 ))}

@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { failureOf, isHttpFailure, isOutcomeUncertain, type ApiResponse } from "../../../shared/api";
+import { type ApiResponse, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { useViewerScope } from "../../auth";
 import type { FavoriteKind, RatingLookupDTO } from "../api/decoders";
 import { setRating } from "../api/ratings";
 import { personalKeys } from "../query-keys";
 import { usePersonalNotify } from "../sync";
+import { messagesFor } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 /** 把一份批量评分里的一个目标改成确定的值（null 是没有评分），其他目标不动。 */
 export function patchRatingLookup(lookup: RatingLookupDTO, kind: FavoriteKind, id: string, rating: number | null): RatingLookupDTO {
@@ -25,10 +27,11 @@ function failureOfWrite(error: unknown): RatingWriteFailure {
 
 /** 写入失败时星级旁边的一句话。 */
 export function ratingFailureText({ uncertain, gone, preparing }: RatingWriteFailure): string {
-  if (uncertain) return "无法确认评分是否已保存，正在重新加载。";
-  if (gone) return "此项已不存在。";
-  if (preparing) return "艺人信息正在整理，请稍后重试。";
-  return "无法保存评分，请稍后重试。";
+  const m = messagesFor(personalMessages);
+  if (uncertain) return m.ratingUncertain;
+  if (gone) return m.itemGone;
+  if (preparing) return m.artistsPreparing;
+  return m.ratingFailed;
 }
 
 /**

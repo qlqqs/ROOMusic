@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { createContext, useContext, type CSSProperties, type ReactNode, type Ref } from "react";
+import { createContext, type CSSProperties, type ReactNode, type Ref, useContext } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { formatDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { playOnDoubleClick, preventWordSelection } from "../../../shared/lib/track-row-gestures";
 import { StatusTag, VisuallyHidden } from "../../../shared/ui";
-import { ArtistNames, Equalizer, trackArtistOf, trackArtistRefsOf, trackTitleOf, type TrackSummaryDTO } from "../../catalog";
+import { ArtistNames, Equalizer, trackArtistOf, trackArtistRefsOf, type TrackSummaryDTO, trackTitleOf } from "../../catalog";
 import styles from "./track-table.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 /** 当前曲目与它的标记文字（“正在播放”“已暂停”……，只给读屏）；playing 时音柱跳动。 */
 export type CurrentTrackMarker = { trackId: string | undefined; label: string | undefined; playing: boolean };
@@ -32,7 +34,7 @@ type TrackTableProps = {
 /** 专辑之后的一列：列标题与宽度（宽容器里的列轨道，例如 4em）。 */
 export type TrackTableDetail = { id: string; header: string; width: string };
 
-const releaseDetails: readonly TrackTableDetail[] = [{ id: "year", header: "发行", width: "4em" }];
+const releaseDetails: readonly TrackTableDetail[] = [{ id: "year", get header() { return messagesFor(personalMessages).releaseYear; }, width: "4em" }];
 
 /**
  * 我喜欢的音乐、我的评分、歌单详情与播放历史共用的曲目表：[把手]、#、标题、艺人（曲目艺人）、专辑、发行（或页面自己的列）、操作、时长，带表头；宽容器里每首一行，过长省略。
@@ -41,6 +43,7 @@ const releaseDetails: readonly TrackTableDetail[] = [{ id: "year", header: "发�
  * 当前曲目（CurrentTrackScope）的序号换成音柱、标题用强调色。
  */
 export function TrackTable({ label, sortable = false, details = releaseDetails, children }: TrackTableProps) {
+  const m = useMessages(personalMessages);
   const columns = { "--detail-cols": details.map((detail) => detail.width).join(" ") } as CSSProperties;
   return (
     <div className={styles.container}>
@@ -49,26 +52,26 @@ export function TrackTable({ label, sortable = false, details = releaseDetails, 
           <div role="row" className={cx(styles.row, styles.head)}>
             {sortable ? (
               <div role="columnheader">
-                <VisuallyHidden>调整顺序</VisuallyHidden>
+                <VisuallyHidden>{m.reorder}</VisuallyHidden>
               </div>
             ) : null}
             <div role="columnheader" className={styles.number}>
               <span aria-hidden="true">#</span>
-              <VisuallyHidden>序号</VisuallyHidden>
+              <VisuallyHidden>{m.number}</VisuallyHidden>
             </div>
-            <div role="columnheader">标题</div>
-            <div role="columnheader">艺人</div>
-            <div role="columnheader">专辑</div>
+            <div role="columnheader">{m.title}</div>
+            <div role="columnheader">{m.artist}</div>
+            <div role="columnheader">{m.album}</div>
             {details.map((detail) => (
               <div key={detail.id} role="columnheader">
                 {detail.header}
               </div>
             ))}
             <div role="columnheader">
-              <VisuallyHidden>操作</VisuallyHidden>
+              <VisuallyHidden>{m.actions}</VisuallyHidden>
             </div>
             <div role="columnheader" className={styles.duration}>
-              时长
+              {m.duration}
             </div>
           </div>
         </div>
@@ -96,6 +99,7 @@ type TrackTableRowProps = {
 };
 
 export function TrackTableRow({ track, number, actions, details, handle, ref, style, dragging = false }: TrackTableRowProps) {
+  const m = useMessages(personalMessages);
   const { release } = track;
   const current = useContext(CurrentTrackContext);
   const marker = current !== null && current.trackId === track.track_id ? current.label : undefined;
@@ -125,7 +129,7 @@ export function TrackTableRow({ track, number, actions, details, handle, ref, st
         {marker === undefined ? null : <VisuallyHidden>{marker}</VisuallyHidden>}
         {track.present ? null : (
           <span className={styles.tag}>
-            <StatusTag tone="outline">文件缺失</StatusTag>
+            <StatusTag tone="outline">{m.fileMissing}</StatusTag>
           </span>
         )}
       </div>
@@ -156,7 +160,7 @@ export function TrackTableRow({ track, number, actions, details, handle, ref, st
         {track.duration_seconds === null ? (
           <>
             <span aria-hidden="true">{formatDuration(null)}</span>
-            <VisuallyHidden>时长未知</VisuallyHidden>
+            <VisuallyHidden>{m.durationUnknown}</VisuallyHidden>
           </>
         ) : (
           formatDuration(track.duration_seconds)

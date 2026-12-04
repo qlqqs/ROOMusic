@@ -1,11 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { LinkSegments, Pagination, Panel, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
-import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
+import { AlbumGridLayout, AlbumGridSkeleton, albumMeta, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { FavoriteAlbumDTO, FavoriteArtistDTO } from "../api/decoders";
 import { useFavoriteAlbums, useFavoriteArtists } from "../hooks/use-favorites";
 import { useRetainedRows } from "../hooks/use-retained-rows";
@@ -13,12 +12,14 @@ import { FavoriteButton } from "./favorite-button";
 import { FavoriteStatusScope } from "./favorite-status-scope";
 import { UpdatedHint, useCarriedRevision, useResultsTop } from "./favorite-list-parts";
 import styles from "./favorites-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 export type FavoritesTab = "albums" | "artists";
 
 const tabs: readonly { tab: FavoritesTab; label: string }[] = [
-  { tab: "albums", label: "专辑" },
-  { tab: "artists", label: "艺人" },
+  { tab: "albums", get label() { return messagesFor(personalMessages).albums; } },
+  { tab: "artists", get label() { return messagesFor(personalMessages).artists; } },
 ];
 
 /** 地址里的 tab：专辑是默认，不写进地址。 */
@@ -32,6 +33,7 @@ function tabSearch(tab: FavoritesTab, page?: number) {
  * 收藏的曲目在“我喜欢的音乐”（LikedTracksView）。
  */
 export function FavoritesView({ tab, page }: { tab: FavoritesTab; page: number }) {
+  const m = useMessages(personalMessages);
   // “艺人”一栏只在后端有艺人能力（整理中或已就绪）时出现，与侧栏的“艺人”入口一致。
   const artistsState = useCatalogState().data?.artists_state;
   const artistsAvailable = artistsState === "preparing" || artistsState === "ready";
@@ -39,7 +41,7 @@ export function FavoritesView({ tab, page }: { tab: FavoritesTab; page: number }
     <div className={styles.view}>
       {artistsAvailable ? (
         <LinkSegments
-          label="收藏分类"
+          label={m.favoriteCategories}
           variant="tabs"
           items={tabs.map((item) => ({ key: item.tab, label: item.label, accessibleName: item.label, current: item.tab === tab }))}
           renderLink={(item, props) => <Link to="/me/favorites" search={tabSearch(tabs.find((entry) => entry.tab === item.key)?.tab ?? tab)} activeOptions={{ explicitUndefined: true }} {...props} />}
@@ -52,9 +54,10 @@ export function FavoritesView({ tab, page }: { tab: FavoritesTab; page: number }
 
 /** 收藏的一张专辑：可见时整张卡片是去专辑详情的链接；暂时没有可见版本时灰色显示、标“暂时不可用”，没有链接。心形在卡片下方，不放进链接里。 */
 function FavoriteAlbumCard({ item }: { item: FavoriteAlbumDTO }) {
+  const m = useMessages(personalMessages);
   const { album } = item;
   const representative = album.representative;
-  const title = album.title.trim() === "" ? (album.available ? "（无标题）" : "暂时不可用的专辑") : album.title;
+  const title = album.title.trim() === "" ? (album.available ? m.untitled : m.unavailableAlbum) : album.title;
   const body = (
     <>
       <Cover artwork={representative?.artwork ?? null} title={title} variant="card" />
@@ -72,7 +75,7 @@ function FavoriteAlbumCard({ item }: { item: FavoriteAlbumDTO }) {
         <div className={styles.card}>
           {body}
           <span className={styles.cardTags}>
-            <StatusTag tone="outline">暂时不可用</StatusTag>
+            <StatusTag tone="outline">{m.unavailable}</StatusTag>
           </span>
         </div>
       )}
@@ -82,6 +85,7 @@ function FavoriteAlbumCard({ item }: { item: FavoriteAlbumDTO }) {
 }
 
 function FavoriteAlbumsSection({ page }: { page: number }) {
+  const m = useMessages(personalMessages);
   const carried = useCarriedRevision(page);
   const list = useFavoriteAlbums(page, carried.revision);
   const changed = carried.dropIfChanged(list.error);
@@ -101,22 +105,22 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
   const groupIds = useMemo(() => retained.rows.map((item) => item.album.group_id), [retained.rows]);
   const failure = list.isError && !changed ? <QueryFailure query={list} /> : null;
   return (
-    <Panel title="收藏的专辑" headingRef={headingRef}>
+    <Panel title={m.favoriteAlbums} headingRef={headingRef}>
       {failure}
       {list.data === undefined || outOfRange ? (
         failure === null ? <AlbumGridSkeleton /> : null
       ) : total === 0 && retained.rows.length === 0 ? (
         <p>
-          还没有收藏的专辑。 <Link to="/albums">浏览专辑</Link>
+          {m.noFavoriteAlbums} <Link to="/albums">{m.browseAlbums}</Link>
         </p>
       ) : (
         <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
           {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
           {retained.rows.length === 0 ? (
             <p>
-              此页没有收藏。{" "}
+              {m.noFavoritesOnPage}{" "}
               <Link to="/me/favorites" search={tabSearch("albums")}>
-                返回第一页
+                {m.backToFirstPage}
               </Link>
             </p>
           ) : (
@@ -128,9 +132,9 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
               </AlbumGridLayout>
             </FavoriteStatusScope>
           )}
-          <p className={styles.note}>共 {formatCount(total)} 张专辑</p>
+          <p className={styles.note}>{m.totalAlbums(total)}</p>
           <Pagination
-            label="收藏的专辑分页"
+            label={m.favoriteAlbumsPagination}
             page={page}
             pageCount={pageCount}
             renderLink={(target, props) => (
@@ -153,6 +157,7 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
 
 /** 收藏的一位艺人：名字是去艺人页的链接，下面是概况；暂时没有存在的曲目时标“暂时不可用”，仍可取消收藏。心形不放进链接里。 */
 function FavoriteArtistRow({ item }: { item: FavoriteArtistDTO }) {
+  const m = useMessages(personalMessages);
   const { artist } = item;
   const meta = artistMetaText(artist);
   return (
@@ -164,7 +169,7 @@ function FavoriteArtistRow({ item }: { item: FavoriteArtistDTO }) {
         {meta === "" ? null : <span className={styles.cardMeta}>{meta}</span>}
         {item.available ? null : (
           <span className={styles.cardTags}>
-            <StatusTag tone="outline">暂时不可用</StatusTag>
+            <StatusTag tone="outline">{m.unavailable}</StatusTag>
           </span>
         )}
       </span>
@@ -179,6 +184,7 @@ function isPreparing(error: unknown): boolean {
 }
 
 function FavoriteArtistsSection({ page }: { page: number }) {
+  const m = useMessages(personalMessages);
   const carried = useCarriedRevision(page);
   const list = useFavoriteArtists(page, carried.revision);
   const changed = carried.dropIfChanged(list.error);
@@ -198,24 +204,24 @@ function FavoriteArtistsSection({ page }: { page: number }) {
   const preparing = list.isError && list.data === undefined && isPreparing(list.error);
   const failure = list.isError && !changed && !preparing ? <QueryFailure query={list} /> : null;
   return (
-    <Panel title="收藏的艺人" headingRef={headingRef}>
+    <Panel title={m.favoriteArtists} headingRef={headingRef}>
       {failure}
       {preparing ? (
-        <p role="status">艺人信息正在整理，请稍后重试。</p>
+        <p role="status">{m.artistsPreparing}</p>
       ) : list.data === undefined || outOfRange ? (
-        failure === null ? <Skeleton label="正在加载收藏的艺人…" lines={4} /> : null
+        failure === null ? <Skeleton label={m.loadingFavoriteArtists} lines={4} /> : null
       ) : total === 0 && retained.rows.length === 0 ? (
         <p>
-          还没有收藏的艺人。 <Link to="/artists">浏览艺人</Link>
+          {m.noFavoriteArtists} <Link to="/artists">{m.browseArtists}</Link>
         </p>
       ) : (
         <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
           {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
           {retained.rows.length === 0 ? (
             <p>
-              此页没有收藏。{" "}
+              {m.noFavoritesOnPage}{" "}
               <Link to="/me/favorites" search={tabSearch("artists")}>
-                返回第一页
+                {m.backToFirstPage}
               </Link>
             </p>
           ) : (
@@ -227,9 +233,9 @@ function FavoriteArtistsSection({ page }: { page: number }) {
               </ul>
             </FavoriteStatusScope>
           )}
-          <p className={styles.note}>共 {formatCount(total)} 位艺人</p>
+          <p className={styles.note}>{m.totalArtists(total)}</p>
           <Pagination
-            label="收藏的艺人分页"
+            label={m.favoriteArtistsPagination}
             page={page}
             pageCount={pageCount}
             renderLink={(target, props) => (

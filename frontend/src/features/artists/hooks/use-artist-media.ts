@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { describeFailure, failureOf, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
+import { type ApiFailure, describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ArtistLinkPreviewDTO, ArtistWebSearchDTO } from "../api/decoders";
 import { decideArtistCandidate, fetchArtistWebSearch, putArtistBio, putArtistLink, rejectArtistMedia, startArtistWebSearch, uploadArtistImage } from "../api/endpoints";
 import { artistsKeys } from "../query-keys";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 export type ArtistMediaField = "image" | "bio";
 
@@ -44,20 +46,24 @@ export type ArtistMediaControls = {
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-const failureMessages: Readonly<Record<string, string>> = {
-  revision_conflict: "艺人已被修改，页面已刷新，请重试。",
-  nothing_to_apply: "此信息已不存在。",
-  revert_conflict: "此信息已被更换，页面已刷新，请重新确认。",
-  artist_catalog_not_ready: "艺人信息正在整理，请稍后重试。",
-  model_not_configured: "尚未配置整理模型，请在设置中配置后再查找。",
-  search_unconfigured: "尚未在管家设置中配置网页搜索，请配置后再查找。",
-  source_disabled: "MusicBrainz 已停用，联网查找需要使用它进行核对。",
-};
+function failureMessages(): Readonly<Record<string, string>> {
+  const m = messagesFor(artistMessages);
+  return {
+    revision_conflict: m.revisionConflict,
+    nothing_to_apply: m.nothingToApply,
+    revert_conflict: m.revertConflict,
+    artist_catalog_not_ready: m.catalogNotReady,
+    model_not_configured: m.modelNotConfigured,
+    search_unconfigured: m.searchUnconfigured,
+    source_disabled: m.sourceDisabled,
+  };
+}
 
 function messageOf(failure: ApiFailure | null, fallback: string): string {
+  const m = messagesFor(artistMessages);
   if (failure === null) return fallback;
-  if (failure.kind === "http" && failure.status === 413) return "图片过大，请选择 16 MB 以内的图片。";
-  return describeFailure(failure, { context: "write", messages: failureMessages }).message;
+  if (failure.kind === "http" && failure.status === 413) return m.imageTooLarge;
+  return describeFailure(failure, { context: "write", messages: failureMessages() }).message;
 }
 
 /** 简介里有汉字就当作中文，否则当作英文。 */
@@ -71,6 +77,7 @@ export function bioLangOf(text: string): "zh" | "en" {
  * 每次写入一个幂等键；无论成败都刷新（refresh 由 app 提供：艺人与搜索的缓存）。
  */
 export function useArtistMedia({ artistId, revision, refresh }: { artistId: string; revision: number; refresh: () => Promise<unknown> }): ArtistMediaControls {
+  const m = useMessages(artistMessages);
   const scope = useViewerScope();
   const [upload, setUpload] = useState<ArtistImageUpload>({ status: "idle" });
   const [savingBio, setSavingBio] = useState(false);
@@ -106,9 +113,9 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     (cause: unknown, fallback: string) => {
       if (!scope.isCurrent()) return;
       const failure = failureOf(cause);
-      setError(isOutcomeUncertain(failure) ? "连接已断开，无法确认操作是否完成，页面已刷新。" : messageOf(failure, fallback));
+      setError(isOutcomeUncertain(failure) ? m.outcomeUnknown : messageOf(failure, fallback));
     },
-    [scope],
+    [scope, m],
   );
 
   const commitReject = useCallback(
@@ -121,10 +128,10 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       setPendingReject(null);
       setSubmitted((current) => ({ ...current, [job.field]: true }));
       rejectArtistMedia(job.artistId, { expectedRevision: latestRevision.current, field: job.field }, job.key, keepalive)
-        .catch((cause: unknown) => fail(cause, "无法标记，请重试。"))
+        .catch((cause: unknown) => fail(cause, m.markFailed))
         .finally(() => void settle());
     },
-    [fail, settle],
+    [fail, settle, m],
   );
 
   // 离开页面（换艺人、关标签页）时把等待中的标记提交掉，不悄悄丢弃。
@@ -160,17 +167,17 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     (file: File) => {
       setError(null);
       if (!IMAGE_TYPES.includes(file.type)) {
-        setError("请选择 JPEG、PNG 或 WebP 图片。");
+        setError(m.imageType);
         return;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        setError("图片过大，请选择 16 MB 以内的图片。");
+        setError(m.imageTooLarge);
         return;
       }
       const preview = URL.createObjectURL(file);
       setUpload({ status: "uploading", progress: null, preview });
       uploadArtistImage(artistId, { expectedRevision: revision, file, onProgress: (progress) => setUpload({ status: "uploading", progress, preview }) }, newIdempotencyKey())
-        .catch((cause: unknown) => fail(cause, "无法上传图片，请重试。"))
+        .catch((cause: unknown) => fail(cause, m.uploadFailed))
         .finally(() => {
           void settle().finally(() => {
             URL.revokeObjectURL(preview);
@@ -178,7 +185,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
           });
         });
     },
-    [artistId, revision, fail, settle, scope],
+    [artistId, revision, fail, settle, scope, m],
   );
 
   const saveBio = useCallback(
@@ -190,14 +197,14 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, "无法保存简介，请重试。");
+        fail(cause, m.saveBioFailed);
         void settle();
         return false;
       } finally {
         if (scope.isCurrent()) setSavingBio(false);
       }
     },
-    [artistId, revision, fail, settle, scope],
+    [artistId, revision, fail, settle, scope, m],
   );
 
   const applyLink = useCallback(
@@ -208,12 +215,12 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, "无法指定匹配，请重试。");
+        fail(cause, m.assignFailed);
         void settle();
         return false;
       }
     },
-    [artistId, revision, fail, settle],
+    [artistId, revision, fail, settle, m],
   );
 
   const decideCandidates = useCallback(
@@ -225,14 +232,14 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
         await settle();
         return true;
       } catch (cause) {
-        fail(cause, decision === "accept" ? "无法采纳此候选，请重试。" : "无法处理这些候选，请重试。");
+        fail(cause, decision === "accept" ? m.acceptFailed : m.rejectFailed);
         void settle();
         return false;
       } finally {
         if (scope.isCurrent()) setDeciding(false);
       }
     },
-    [fail, settle, scope],
+    [fail, settle, scope, m],
   );
 
   const queryClient = useQueryClient();
@@ -245,12 +252,12 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       if (scope.isCurrent()) queryClient.setQueryData(artistsKeys.webSearch(generation, artistId), response);
       return true;
     } catch (cause) {
-      fail(cause, "无法开始联网查找，请重试。");
+      fail(cause, m.startSearchFailed);
       return false;
     } finally {
       if (scope.isCurrent()) setStartingWebSearch(false);
     }
-  }, [artistId, fail, generation, queryClient, scope]);
+  }, [artistId, fail, generation, queryClient, scope, m]);
 
   const hidden = {
     image: submitted.image || pendingReject?.field === "image",

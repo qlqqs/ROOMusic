@@ -1,14 +1,17 @@
-import { albumArtistRefsOf, trackArtistOf, trackArtistRefsOf, trackTitleOf, type ReleaseDetailDTO, type ReleaseTrackDTO, type TrackSummaryDTO } from "../../catalog";
+import { albumArtistRefsOf, type ReleaseDetailDTO, type ReleaseTrackDTO, trackArtistOf, trackArtistRefsOf, type TrackSummaryDTO, trackTitleOf } from "../../catalog";
 import type { PlayerTrack } from "./queue";
+import { messagesFor } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 /** 把发行详情里的一首曲目转成队列曲目。groupId 来自路由（发行详情不带组 ID）。 */
 export function playerTrackOf(release: ReleaseDetailDTO, track: ReleaseTrackDTO, groupId: string): PlayerTrack {
+  const m = messagesFor(playerMessages);
   const albumArtist = release.album_artist ?? release.artist;
   return {
     trackId: track.id,
     releaseId: release.id,
     groupId,
-    title: track.title.trim() === "" ? "（无标题）" : track.title,
+    title: track.title.trim() === "" ? m.untitled : track.title,
     artist: track.artist.trim() === "" ? albumArtist : track.artist,
     artistRefs: track.artist.trim() === "" ? albumArtistRefsOf(release) : track.artist_refs,
     albumTitle: release.album_title,

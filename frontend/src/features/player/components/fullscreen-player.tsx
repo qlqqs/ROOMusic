@@ -1,8 +1,8 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, Disc3, MicVocal, MoreHorizontal, UserRound } from "lucide-react";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
-import { Button, MenuButton, ModalDialog, useTooltip, type MenuAction } from "../../../shared/ui";
+import { Button, type MenuAction, MenuButton, ModalDialog, useTooltip } from "../../../shared/ui";
 import { ArtistNames, artworkPath, useArtistLinksReady } from "../../catalog";
 import { isPlaybackActive } from "../zones/controller";
 import type { PlayerTrack } from "../engine/queue";
@@ -19,6 +19,8 @@ import { SignalPathButton } from "./signal-path";
 import { UpNextList } from "./up-next-list";
 import { WaveformSeek } from "./waveform-seek";
 import styles from "./fullscreen-player.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 type FullscreenPlayerProps = {
   /** 当前曲目的动作（例如收藏的心形），放在标题旁；由 app 组合。 */
@@ -104,8 +106,9 @@ type LayoutProps = {
 } & FullscreenPlayerProps;
 
 function Layout({ track, titleId, collapseRef, onCollapse, renderCurrentTrackActions, renderQueueActions }: LayoutProps) {
+  const m = useMessages(playerMessages);
   const narrow = useMediaQuery(NARROW);
-  const collapse = <Button ref={collapseRef} variant="icon" icon={<ChevronDown size={22} />} label="收起全屏播放器" onClick={onCollapse} />;
+  const collapse = <Button ref={collapseRef} variant="icon" icon={<ChevronDown size={22} />} label={m.collapsePlayer} onClick={onCollapse} />;
   if (narrow) return <NarrowLayout track={track} titleId={titleId} collapse={collapse} queue={<QueueButton renderQueueActions={renderQueueActions} />} renderCurrentTrackActions={renderCurrentTrackActions} />;
   return <div className={styles.layout}>
     <div className={styles.topbar}><span className={styles.collapse}>{collapse}</span></div>
@@ -147,24 +150,26 @@ function TrackMeta({ track }: { track: PlayerTrack }) {
 
 /** 当前曲目的“更多”：转到专辑、转到各位艺人（与标题下的链接同一目标）。离开当前页面时全屏随之关闭，返回可回到全屏。 */
 function TrackMenu({ track }: { track: PlayerTrack }) {
+  const m = useMessages(playerMessages);
   const navigate = useNavigate();
   const linked = useArtistLinksReady();
   const actions: MenuAction[] = [
-    { id: "album", label: "转到专辑", icon: <Disc3 size={16} />, onSelect: () => void navigate({ to: "/albums/$groupId", params: { groupId: track.groupId }, search: { release: track.releaseId } }) },
-    ...(linked ? (track.artistRefs ?? noRefs).map((ref, index): MenuAction => ({ id: `artist-${index}`, label: `转到艺人：${ref.name}`, icon: <UserRound size={16} />, onSelect: () => void navigate({ to: "/artists/$artistId", params: { artistId: ref.artist_id } }) })) : []),
+    { id: "album", label: m.goToAlbum, icon: <Disc3 size={16} />, onSelect: () => void navigate({ to: "/albums/$groupId", params: { groupId: track.groupId }, search: { release: track.releaseId } }) },
+    ...(linked ? (track.artistRefs ?? noRefs).map((ref, index): MenuAction => ({ id: `artist-${index}`, label: m.goToArtist(ref.name), icon: <UserRound size={16} />, onSelect: () => void navigate({ to: "/artists/$artistId", params: { artistId: ref.artist_id } }) })) : []),
   ];
-  return <MenuButton iconOnly label="更多操作" icon={<MoreHorizontal size={18} />} actions={actions} />;
+  return <MenuButton iconOnly label={m.moreActions} icon={<MoreHorizontal size={18} />} actions={actions} />;
 }
 
 /** 宽屏右栏：“歌词 / 接下来”。每次打开时，这首有歌词就先显示歌词，没有就显示接下来；用户选过之后保持所选。 */
 function FullscreenPanel({ track }: { track: PlayerTrack }) {
+  const m = useMessages(playerMessages);
   const lyrics = useTrackLyrics(track.trackId);
   const [choice, setChoice] = useState<"lyrics" | "upnext" | null>(null);
   const view = choice ?? (lyrics.data === null ? "upnext" : "lyrics");
   return <div className={styles.right}>
-    <div className={styles.segmented} role="group" aria-label="右栏内容">
-      <button type="button" className={styles.segment} aria-pressed={view === "lyrics"} onClick={() => setChoice("lyrics")}>歌词</button>
-      <button type="button" className={styles.segment} aria-pressed={view === "upnext"} onClick={() => setChoice("upnext")}>接下来</button>
+    <div className={styles.segmented} role="group" aria-label={m.sidePanel}>
+      <button type="button" className={styles.segment} aria-pressed={view === "lyrics"} onClick={() => setChoice("lyrics")}>{m.lyrics}</button>
+      <button type="button" className={styles.segment} aria-pressed={view === "upnext"} onClick={() => setChoice("upnext")}>{m.upNext}</button>
     </div>
     <div className={styles.panel}>{view === "lyrics" ? <LyricsPanel trackId={track.trackId} size="large" /> : <UpNextList />}</div>
   </div>;
@@ -174,18 +179,19 @@ type NarrowLayoutProps = { track: PlayerTrack; titleId: string; collapse: ReactN
 
 /** 窄屏：上面的视图在唱片与歌词之间切换，下面的进度、传输键与底部一排（设备、歌词、队列）不随视图变化。 */
 function NarrowLayout({ track, titleId, collapse, queue, renderCurrentTrackActions }: NarrowLayoutProps) {
+  const m = useMessages(playerMessages);
   const [view, setView] = useState<"deck" | "lyrics">("deck");
-  const deckTip = useTooltip("显示歌词");
+  const deckTip = useTooltip(m.showLyrics);
   const actions = renderCurrentTrackActions === undefined ? null : <div className={styles.trackActions}>{renderCurrentTrackActions(track)}</div>;
   return <div className={styles.layout}>
     <div className={styles.topbar}>
       {collapse}
-      <p className={styles.context}>正在播放<span className={styles.contextAlbum}>{track.albumTitle}</span></p>
+      <p className={styles.context}>{m.nowPlayingFrom}<span className={styles.contextAlbum}>{track.albumTitle}</span></p>
       <TrackMenu track={track} />
     </div>
     {view === "deck"
       ? <div className={styles.view}>
-        <div className={styles.deckCell}><button type="button" className={styles.deckButton} aria-label="显示歌词" {...deckTip.triggerProps} onClick={() => setView("lyrics")}><VinylDeck track={track} /></button>{deckTip.tooltip}</div>
+        <div className={styles.deckCell}><button type="button" className={styles.deckButton} aria-label={m.showLyrics} {...deckTip.triggerProps} onClick={() => setView("lyrics")}><VinylDeck track={track} /></button>{deckTip.tooltip}</div>
         <div className={styles.info}>
           <div className={styles.titleRow}><h2 id={titleId} className={styles.title} title={track.title}>{track.title}</h2>{actions}</div>
           <TrackMeta track={track} />
@@ -206,7 +212,7 @@ function NarrowLayout({ track, titleId, collapse, queue, renderCurrentTrackActio
       <div className={styles.bottomRow}>
         <DeviceButton />
         <div className={styles.bottomActions}>
-          <Button variant="icon" icon={<MicVocal size={20} />} label="歌词" aria-pressed={view === "lyrics"} onClick={() => setView(view === "lyrics" ? "deck" : "lyrics")} />
+          <Button variant="icon" icon={<MicVocal size={20} />} label={m.lyrics} aria-pressed={view === "lyrics"} onClick={() => setView(view === "lyrics" ? "deck" : "lyrics")} />
           {queue}
         </div>
       </div>

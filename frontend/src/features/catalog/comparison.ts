@@ -1,9 +1,10 @@
 import { dsdRateName } from "../../shared/lib/dsd";
 import { formatDuration } from "../../shared/lib/duration";
-import { formatCount } from "../../shared/lib/number";
 import type { AudioFormatDTO, ComparedReleaseDTO } from "./api/decoders";
-import { albumArtistOf, fieldLayerOf, formatGenres, mediaText, type FieldLayer } from "./format";
+import { albumArtistOf, type FieldLayer, fieldLayerOf, formatGenres, mediaText } from "./format";
 import { codecLabel } from "./labels";
+import { messagesFor } from "../../shared/i18n";
+import { catalogMessages } from "./messages";
 
 // 版本对比表的数据模型：把接口给的各版本字段整理成“字段 × 版本”的行。只做显示规则（哪些行出现、哪些格与基准不同、
 // 哪些值带来源标记），不做任何质量判断：音频格式只列出编码与参数，不排名，也不称“最高音质”。
@@ -15,22 +16,25 @@ export function formatSampleRate(hertz: number): string {
 
 /** 一种音频格式的显示：“FLAC · 24 bit / 96 kHz”，DSD 写“DSD（DSF） · DSD64”。没有的参数省略，编码与参数都未知时写“参数未知”。 */
 export function audioFormatText(format: Pick<AudioFormatDTO, "codec" | "bit_depth" | "sample_rate">): string {
+  const m = messagesFor(catalogMessages);
   const dsd = format.sample_rate === null ? null : dsdRateName(format.sample_rate);
   const parameters = dsd ?? [format.bit_depth === null ? null : `${format.bit_depth} bit`, format.sample_rate === null ? null : formatSampleRate(format.sample_rate)]
     .filter((part) => part !== null)
     .join(" / ");
   const parts = [format.codec === null ? null : codecLabel(format.codec), parameters === "" ? null : parameters].filter((part) => part !== null);
-  return parts.length === 0 ? "参数未知" : parts.join(" · ");
+  return parts.length === 0 ? m.paramsUnknown : parts.join(m.metaJoin);
 }
 
 /** 一个版本的音频格式逐项列出；有多种格式时每项注明曲目数，只有一种时它就是全部曲目，不重复数量。 */
 function formatLines(formats: readonly AudioFormatDTO[]): string[] {
-  return formats.map((format) => (formats.length > 1 ? `${audioFormatText(format)}（${formatCount(format.track_count)} 首）` : audioFormatText(format)));
+  const m = messagesFor(catalogMessages);
+  return formats.map((format) => (formats.length > 1 ? m.formatWithTracks(audioFormatText(format), format.track_count) : audioFormatText(format)));
 }
 
 /** 列头与差异说明里的版本名，与版本导航一致（按接口给出的顺序，第一个是默认版本或自动选出的代表版本）。 */
 export function versionLabel(index: number): string {
-  return `发行 ${index + 1}`;
+  const m = messagesFor(catalogMessages);
+  return m.releaseN(index + 1);
 }
 
 export type ComparisonCell = {
@@ -67,24 +71,24 @@ const text = (value: string | null): string[] => {
 const mediaLines = (value: string | null): string[] => text(value === null ? null : mediaText(value));
 
 const ROWS: readonly RowSpec[] = [
-  { key: "title", label: "标题", field: "title", onlyWhenDifferent: true, lines: (release) => [release.title] },
-  { key: "album_artist", label: "专辑艺人", field: "album_artist", onlyWhenDifferent: true, lines: (release) => [albumArtistOf(release)] },
-  { key: "year", label: "年份", field: "year", lines: (release) => (release.year === null ? [] : [String(release.year)]) },
-  { key: "edition", label: "版本说明", field: "edition", lines: (release) => text(release.edition) },
-  { key: "label", label: "厂牌", field: "label", lines: (release) => text(release.label) },
-  { key: "catalog_number", label: "编号", field: "catalog_number", lines: (release) => text(release.catalog_number) },
-  { key: "barcode", label: "条码", field: "barcode", lines: (release) => text(release.barcode) },
-  { key: "genre", label: "流派", field: "genre", lines: (release) => text(formatGenres(release.genres)) },
-  { key: "source_type", label: "来源类型", field: "source_type", lines: (release) => mediaLines(release.source_type) },
-  { key: "media_type", label: "介质类型", field: "media_type", lines: (release) => mediaLines(release.media_type) },
+  { key: "title", get label() { return messagesFor(catalogMessages).title; }, field: "title", onlyWhenDifferent: true, lines: (release) => [release.title] },
+  { key: "album_artist", get label() { return messagesFor(catalogMessages).albumArtist; }, field: "album_artist", onlyWhenDifferent: true, lines: (release) => [albumArtistOf(release)] },
+  { key: "year", get label() { return messagesFor(catalogMessages).year; }, field: "year", lines: (release) => (release.year === null ? [] : [String(release.year)]) },
+  { key: "edition", get label() { return messagesFor(catalogMessages).edition; }, field: "edition", lines: (release) => text(release.edition) },
+  { key: "label", get label() { return messagesFor(catalogMessages).label; }, field: "label", lines: (release) => text(release.label) },
+  { key: "catalog_number", get label() { return messagesFor(catalogMessages).catalogNumber; }, field: "catalog_number", lines: (release) => text(release.catalog_number) },
+  { key: "barcode", get label() { return messagesFor(catalogMessages).barcode; }, field: "barcode", lines: (release) => text(release.barcode) },
+  { key: "genre", get label() { return messagesFor(catalogMessages).genre; }, field: "genre", lines: (release) => text(formatGenres(release.genres)) },
+  { key: "source_type", get label() { return messagesFor(catalogMessages).sourceType; }, field: "source_type", lines: (release) => mediaLines(release.source_type) },
+  { key: "media_type", get label() { return messagesFor(catalogMessages).mediaType; }, field: "media_type", lines: (release) => mediaLines(release.media_type) },
   {
     key: "content",
-    label: "介质与曲目",
-    lines: (release) => [`${formatCount(release.medium_count)} 张介质 · ${formatCount(release.track_count)} 首曲目`],
+    get label() { return messagesFor(catalogMessages).mediaAndTracks; },
+    lines: (release) => [messagesFor(catalogMessages).mediaAndTracksValue(release.medium_count, release.track_count)],
   },
   // 总时长只在每一首曲目的时长都已知时才有值（接口保证），所以“—”表示至少一首曲目的时长未知，而不是时长为零。
-  { key: "duration", label: "总时长", lines: (release) => (release.duration_seconds === null ? [] : [formatDuration(release.duration_seconds)]) },
-  { key: "formats", label: "音频格式", lines: (release) => formatLines(release.formats) },
+  { key: "duration", get label() { return messagesFor(catalogMessages).totalDuration; }, lines: (release) => (release.duration_seconds === null ? [] : [formatDuration(release.duration_seconds)]) },
+  { key: "formats", get label() { return messagesFor(catalogMessages).audioFormats; }, lines: (release) => formatLines(release.formats) },
 ];
 
 /**
@@ -95,7 +99,7 @@ const ROWS: readonly RowSpec[] = [
 export function comparisonRows(releases: readonly ComparedReleaseDTO[]): ComparisonRow[] {
   const sameMedia = releases.every((release) => mediaLines(release.source_type).join("\n") === mediaLines(release.media_type).join("\n"));
   const rows = sameMedia
-    ? ROWS.flatMap((spec) => (spec.key === "source_type" ? [] : spec.key === "media_type" ? [{ ...spec, label: "介质" }] : [spec]))
+    ? ROWS.flatMap((spec) => (spec.key === "source_type" ? [] : spec.key === "media_type" ? [{ ...spec, label: messagesFor(catalogMessages).medium }] : [spec]))
     : ROWS;
   return rows.flatMap((spec) => {
     const lines = releases.map((release) => spec.lines(release));

@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Heart } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { EmptyState, Page, Pagination, QueryFailure, Skeleton } from "../../../shared/ui";
@@ -15,6 +15,8 @@ import { RatingStatusScope } from "./rating-status-scope";
 import { UpdatedHint, useCarriedRevision, useResultsTop } from "./favorite-list-parts";
 import styles from "./favorites-view.module.css";
 import { TrackTable, TrackTableRow } from "./track-table";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 type LikedTracksViewProps = {
   /** URL 里的页码，从 1 起。 */
@@ -33,6 +35,7 @@ const pageSearch = (page: number) => ({ page: page > 1 ? page : undefined });
  * 翻页时带上第一页的集合版本，期间收藏有变化就重新读这一页，不把两个版本的结果拼在一起。
  */
 export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: LikedTracksViewProps) {
+  const m = useMessages(personalMessages);
   const carried = useCarriedRevision(page);
   const list = useFavoriteTracks(page, carried.revision);
   // 页头封面取最近收藏的那首（第一页第一行）；在第一页时与列表是同一个查询。
@@ -63,10 +66,10 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
   const empty = total === 0 && retained.rows.length === 0;
   return (
     <Page
-      title="我喜欢的音乐"
+      title={m.liked}
       header={
         <CollectionHero
-          title="我喜欢的音乐"
+          title={m.liked}
           cover={<LikedCover artwork={newestArtwork} />}
           tint={newestArtwork === null ? "var(--color-accent-100)" : tint}
           owner={viewer.username}
@@ -79,25 +82,25 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
         {loaded && empty ? null : <SongsHeading headingRef={headingRef} count={list.data === undefined ? null : total} />}
         {failure}
         {!loaded ? (
-          failure === null ? <Skeleton label="正在加载收藏的曲目" lines={4} /> : null
+          failure === null ? <Skeleton label={m.loadingLiked} lines={4} /> : null
         ) : empty ? (
-          <EmptyState icon={<Heart />} title="还没有喜欢的曲目" action={<Link to="/albums">浏览专辑</Link>}>
-            点击曲目旁、播放栏或全屏播放器中的心形图标，曲目会收藏到这里。
+          <EmptyState icon={<Heart />} title={m.noLiked} action={<Link to="/albums">{m.browseAlbums}</Link>}>
+            {m.noLikedHint}
           </EmptyState>
         ) : (
           <div className={styles.results} aria-busy={list.isPlaceholderData || changed}>
             {retained.hasNew ? <UpdatedHint onRefresh={retained.refresh} /> : null}
             {retained.rows.length === 0 ? (
               <p>
-                此页没有收藏。{" "}
+                {m.noFavoritesOnPage}{" "}
                 <Link to="/me/liked" search={{}}>
-                  返回第一页
+                  {m.backToFirstPage}
                 </Link>
               </p>
             ) : (
               <FavoriteStatusScope trackIds={trackIds}>
                 <RatingStatusScope trackIds={trackIds}>
-                  <TrackTable label="收藏的曲目">
+                  <TrackTable label={m.likedTracks}>
                     {retained.rows.map((item, index) => (
                       <TrackTableRow key={item.track.track_id} track={item.track} number={offset + index + 1} actions={renderTrackActions(item)} />
                     ))}
@@ -106,7 +109,7 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
               </FavoriteStatusScope>
             )}
             <Pagination
-              label="收藏的曲目分页"
+              label={m.likedPagination}
               page={page}
               pageCount={pageCount}
               renderLink={(target, props) => (

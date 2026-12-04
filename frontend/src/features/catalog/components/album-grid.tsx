@@ -4,6 +4,8 @@ import type { ReleaseGroupSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { AlbumCard } from "./album-card";
 import styles from "./album-grid.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type AlbumGridProps = {
   groups: readonly ReleaseGroupSummaryDTO[];
@@ -36,9 +38,10 @@ const PLACEHOLDER_CARDS = 12;
  * 首次加载的占位：与卡片网格同结构（方形封面加两行文字），不画成空库，也没有动画。count 是占位卡片数（默认 12）。
  */
 export function AlbumGridSkeleton({ count = PLACEHOLDER_CARDS }: { count?: number }) {
+  const m = useMessages(catalogMessages);
   return (
     <div role="status">
-      <VisuallyHidden>正在加载专辑…</VisuallyHidden>
+      <VisuallyHidden>{m.loadingAlbums}</VisuallyHidden>
       <ul className={styles.grid} aria-hidden="true">
         {Array.from({ length: count }, (_, index) => (
           <li key={index} className={styles.placeholder}>

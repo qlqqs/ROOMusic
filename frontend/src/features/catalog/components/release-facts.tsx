@@ -7,6 +7,8 @@ import { ArtistNames } from "./artist-names";
 import { creditRoleLabel } from "../labels";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import styles from "./release-facts.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type ReleaseFactsProps = {
   release: ReleaseDetailDTO;
@@ -20,6 +22,7 @@ type ReleaseFactsProps = {
  * 两块都没有时什么也不渲染：页面据此让曲目表占满宽度。
  */
 export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
+  const m = useMessages(catalogMessages);
   const facts = releaseFacts(release);
   // 按角色归并，角色与姓名都保持接口给出的顺序；艺人就绪时每个名字是链接。
   const groups = new Map<string, ReleaseCreditDTO[]>();
@@ -28,7 +31,7 @@ export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
   return (
     <>
       {facts.length === 0 ? null : (
-        <Panel title={versioned ? "此发行" : "发行信息"}>
+        <Panel title={versioned ? m.thisRelease : m.releaseInfo}>
           <dl className={styles.facts}>
             {facts.map((fact) => (
               <Fragment key={fact.label}>
@@ -48,7 +51,7 @@ export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
         </Panel>
       )}
       {credits.length === 0 ? null : (
-        <Panel title="制作人员">
+        <Panel title={m.credits}>
           <dl className={styles.facts}>
             {credits.map((group) => (
               <Fragment key={group.role}>

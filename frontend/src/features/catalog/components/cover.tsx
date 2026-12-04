@@ -1,9 +1,11 @@
 import { Disc3 } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
 import { Button } from "../../../shared/ui";
 import type { ArtworkDTO } from "../api/decoders";
 import { artworkPath } from "../api/endpoints";
 import styles from "./cover.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type CoverProps = {
   /** 接口给的封面摘要；没有封面时为 null。 */
@@ -26,12 +28,13 @@ export type ThumbSize = 36 | 40 | 48;
  * 不加滤镜、不裁切真实封面，只引用同源的封面接口，不拉外部图片。
  */
 export function Cover({ artwork, title, variant, size }: CoverProps) {
+  const m = useMessages(catalogMessages);
   const [attempt, setAttempt] = useState(0);
   if (variant === "thumb") return <ThumbCover key={artwork?.resource_id ?? "none"} artwork={artwork} size={size} />;
   if (artwork === null) {
     return (
       <div className={styles.cover} data-variant={variant} aria-hidden={variant === "card" ? true : undefined}>
-        <div className={styles.frame} data-state="none" role={variant === "detail" ? "img" : undefined} aria-label={variant === "detail" ? `《${title}》没有封面` : undefined}>
+        <div className={styles.frame} data-state="none" role={variant === "detail" ? "img" : undefined} aria-label={variant === "detail" ? m.noCover(title) : undefined}>
           <Placeholder />
         </div>
       </div>
@@ -42,19 +45,20 @@ export function Cover({ artwork, title, variant, size }: CoverProps) {
 }
 
 function CoverImage({ artwork, title, variant, onRetry }: CoverProps & { artwork: ArtworkDTO; onRetry: () => void }) {
+  const m = useMessages(catalogMessages);
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   return (
     <div className={styles.cover} data-variant={variant} aria-hidden={variant === "card" ? true : undefined}>
       <div className={styles.frame} data-state={state}>
         {state === "failed" ? (
-          <Placeholder caption="封面无法加载" />
+          <Placeholder caption={m.coverFailed} />
         ) : (
           <img
             className={styles.image}
             src={artworkPath(artwork.resource_id)}
             width={artwork.width}
             height={artwork.height}
-            alt={variant === "card" ? "" : `《${title}》封面`}
+            alt={variant === "card" ? "" : m.coverAlt(title)}
             loading={variant === "card" ? "lazy" : "eager"}
             decoding="async"
             onLoad={() => setState("loaded")}
@@ -62,7 +66,7 @@ function CoverImage({ artwork, title, variant, onRetry }: CoverProps & { artwork
           />
         )}
       </div>
-      {state === "failed" && variant === "detail" ? <Button onClick={onRetry}>重新加载封面</Button> : null}
+      {state === "failed" && variant === "detail" ? <Button onClick={onRetry}>{m.reloadCover}</Button> : null}
     </div>
   );
 }

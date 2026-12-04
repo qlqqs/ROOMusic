@@ -1,15 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { History, Search, Trash2, X } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { Button, type LinkSegment, LinkSegments, LoadFailure, Page, Skeleton, useShelf } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
-import { AlbumGridSkeleton, useCatalogState, type ArtistSummaryDTO, type ReleaseGroupSummaryDTO } from "../../catalog";
+import { AlbumGridSkeleton, type ArtistSummaryDTO, type ReleaseGroupSummaryDTO, useCatalogState } from "../../catalog";
 import type { SearchTrackItemDTO } from "../api/decoders";
-import { bestMatchOf, type BestMatch } from "../best-match";
+import { type BestMatch, bestMatchOf } from "../best-match";
 import { CATEGORY_PAGE_SIZE, OVERVIEW_PAGE_SIZE, useAlbumResults, useArtistResults, useTrackResults } from "../hooks/use-search-results";
 import { useRecentSearches } from "../recent-searches";
-import { searchCategories, searchPageFor, type SearchCategory, type SearchPageSearch } from "../search-params";
+import { searchCategories, type SearchCategory, searchPageFor, type SearchPageSearch } from "../search-params";
 import { AlbumResults } from "./album-results";
 import { ArtistResults } from "./artist-results";
 import { BestMatchCard } from "./best-match-card";
@@ -17,6 +17,8 @@ import { GlobalSearchBox } from "./global-search-box";
 import { CategorySection, MoreLink, OverviewSection, resultTotalText } from "./result-section";
 import { TrackResults } from "./track-results";
 import styles from "./search-results-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { searchMessages } from "../messages";
 
 type SearchResultsViewProps = {
   /** 地址里的查询词、类别与页码（路由已校验）。 */
@@ -46,8 +48,9 @@ const COMPACT_TITLE_LENGTH = 40;
  * 页面里的搜索框只在窄屏出现（宽屏用顶栏的那一个）。
  */
 export function SearchResultsView(props: SearchResultsViewProps) {
+  const m = useMessages(searchMessages);
   const q = props.search.q;
-  const title = q === undefined ? "搜索" : `搜索“${q}”`;
+  const title = q === undefined ? m.searchTitle : m.searchFor(q);
   return (
     <Page title={title} compactTitle={title.length > COMPACT_TITLE_LENGTH}>
       <div className={styles.narrowBox}>
@@ -60,6 +63,7 @@ export function SearchResultsView(props: SearchResultsViewProps) {
 
 /** 没有查询词时：这台浏览器上的最近搜索，一行一个词（点它搜索），行尾删除，标题行清空；没有时一句引导。 */
 function RecentSearchesPanel() {
+  const m = useMessages(searchMessages);
   const { viewer } = useViewerScope();
   const recent = useRecentSearches(viewer.id);
   const titleId = useId();
@@ -67,15 +71,15 @@ function RecentSearchesPanel() {
     return (
       <p className={styles.hint}>
         <Search size={20} aria-hidden="true" />
-        输入艺人、专辑或曲目名称开始搜索。
+        {m.startHint}
       </p>
     );
   }
   return (
     <section className={styles.recent} aria-labelledby={titleId}>
       <div className={styles.recentHead}>
-        <h2 id={titleId}>最近搜索</h2>
-        <Button variant="icon" icon={<Trash2 size={16} />} label="清空最近搜索" onClick={recent.clear} />
+        <h2 id={titleId}>{m.recentSearches}</h2>
+        <Button variant="icon" icon={<Trash2 size={16} />} label={m.clearRecent} onClick={recent.clear} />
       </div>
       <ul className={styles.recentList}>
         {recent.list.map((q) => (
@@ -84,7 +88,7 @@ function RecentSearchesPanel() {
               <History size={16} aria-hidden="true" />
               <span>{q}</span>
             </Link>
-            <Button variant="icon" icon={<X size={16} />} label={`从最近搜索中删除“${q}”`} onClick={() => recent.remove(q)} />
+            <Button variant="icon" icon={<X size={16} />} label={m.removeRecent(q)} onClick={() => recent.remove(q)} />
           </li>
         ))}
       </ul>
@@ -98,13 +102,12 @@ function settledEmpty(query: { data?: { items: readonly unknown[]; pagination: {
   return data !== undefined && data.pagination.total === 0 && data.items.length === 0 && data.pagination.page === 1;
 }
 
-const categoryLabels: Readonly<Record<SearchCategory, { label: string; unit: string }>> = {
-  artists: { label: "艺人", unit: "位" },
-  albums: { label: "专辑", unit: "张" },
-  tracks: { label: "曲目", unit: "首" },
-};
+function categoryLabel(kind: SearchCategory, m: (typeof searchMessages)["en"]): string {
+  return kind === "artists" ? m.artistsLabel : kind === "albums" ? m.albumsLabel : m.tracksLabel;
+}
 
 function Results(props: SearchResultsViewProps & { q: string }) {
+  const m = useMessages(searchMessages);
   const { search, q } = props;
   // 艺人一类只在艺人数据就绪时出现；整理中不出现，也不说明。
   const artistsReady = useCatalogState().data?.artists_state === "ready";
@@ -126,25 +129,25 @@ function Results(props: SearchResultsViewProps & { q: string }) {
   // 几类都失败且没有旧结果时（通常是同一个原因，例如服务器没有响应），只显示一条错误和一个“重试”（重试所有类）。
   if (shown.every((query) => query.status === "error" && query.data === undefined)) {
     return (
-      <LoadFailure error={overview.albums.error} title="暂时搜不到结果" onRetry={() => Promise.all(shown.map((query) => query.refetch()))} />
+      <LoadFailure error={overview.albums.error} title={m.searchUnavailable} onRetry={() => Promise.all(shown.map((query) => query.refetch()))} />
     );
   }
   if (shown.every(settledEmpty)) {
-    return <p className={styles.empty}>没有找到与“{q}”有关的{artistsReady ? "艺人、" : ""}专辑或曲目。</p>;
+    return <p className={styles.empty}>{m.nothingFound(q, artistsReady)}</p>;
   }
 
   const segment = (key: SearchCategory | "all"): LinkSegment => {
-    if (key === "all") return { key, label: "全部", current: type === undefined, accessibleName: "全部" };
+    if (key === "all") return { key, label: m.all, current: type === undefined, accessibleName: m.all };
     const data = overview[key].data;
     const count = data === undefined ? null : resultTotalText(data.pagination);
-    const { label, unit } = categoryLabels[key];
+    const label = categoryLabel(key, m);
     return {
       key,
       label,
       count,
       current: type === key,
       disabled: settledEmpty(overview[key]),
-      accessibleName: count === null ? label : `${label}，${count} ${unit}`,
+      accessibleName: count === null ? label : m.categoryAccessible(label, m.countOf(key, count)),
     };
   };
   const segments = [segment("all"), ...(artistsReady ? [segment("artists")] : []), segment("albums"), segment("tracks")];
@@ -152,7 +155,7 @@ function Results(props: SearchResultsViewProps & { q: string }) {
   return (
     <>
       <LinkSegments
-        label="结果类别"
+        label={m.resultCategories}
         variant="tabs"
         items={segments}
         renderLink={(item, linkProps) => (
@@ -189,8 +192,9 @@ function Overview({
   renderArtistPlay,
   renderBestMatchPlay,
 }: SearchResultsViewProps & { q: string; overview: OverviewQueries; artistsReady: boolean }) {
-  const albumShelf = useShelf("专辑");
-  const artistShelf = useShelf("艺人");
+  const m = useMessages(searchMessages);
+  const albumShelf = useShelf(m.albumsLabel);
+  const artistShelf = useShelf(m.artistsLabel);
   const shown = artistsReady ? [overview.artists, overview.albums, overview.tracks] : [overview.albums, overview.tracks];
   const decided = shown.every((query) => query.data !== undefined || query.status === "error");
   const best = decided ? bestMatchOf(artistsReady ? overview.artists.data?.items : undefined, overview.albums.data?.items, overview.tracks.data?.items) : null;
@@ -202,10 +206,10 @@ function Overview({
   const moreFor = (type: SearchCategory, shownCount: number) => {
     const pagination = overview[type].data?.pagination;
     if (pagination === undefined || (pagination.total <= shownCount && !pagination.has_more)) return undefined;
-    return <MoreLink render={more(type)} pagination={pagination} unit={categoryLabels[type].unit} />;
+    return <MoreLink render={more(type)} pagination={pagination} kind={type} />;
   };
   const tracks = settledEmpty(overview.tracks) ? null : (
-    <OverviewSection title="曲目" query={overview.tracks} action={moreFor("tracks", OVERVIEW_PAGE_SIZE.tracks)} loading={<Skeleton label="正在查找曲目" lines={5} />}>
+    <OverviewSection title={m.tracksLabel} query={overview.tracks} action={moreFor("tracks", OVERVIEW_PAGE_SIZE.tracks)} loading={<Skeleton label={m.findingTracks} lines={5} />}>
       {(items) => (
         <>
           {tracksNotice}
@@ -228,7 +232,7 @@ function Overview({
       )}
       {settledEmpty(overview.albums) ? null : (
         <OverviewSection
-          title="专辑"
+          title={m.albumsLabel}
           query={overview.albums}
           action={
             <span className={styles.actions}>
@@ -247,7 +251,7 @@ function Overview({
       )}
       {!artistsReady || settledEmpty(overview.artists) ? null : (
         <OverviewSection
-          title="艺人"
+          title={m.artistsLabel}
           query={overview.artists}
           action={
             <span className={styles.actions}>
@@ -279,13 +283,14 @@ function Category({
   renderAlbumPlay,
   renderArtistPlay,
 }: SearchResultsViewProps & { q: string; type: SearchCategory; queries: OverviewQueries }) {
-  const { label } = categoryLabels[type];
+  const m = useMessages(searchMessages);
+  const label = categoryLabel(type, m);
   const renderPageLink = (target: number, linkProps: { className: string; rel: "prev" | "next"; children: ReactNode; onClick: () => void }) => (
     <Link to="/search" search={{ ...search, q, type, page: target > 1 ? target : undefined }} {...linkProps} />
   );
   if (type === "tracks") {
     return (
-      <CategorySection title={label} query={queries.tracks} emptyText="没有找到匹配的曲目。" renderPageLink={renderPageLink}>
+      <CategorySection title={label} query={queries.tracks} emptyText={m.noTracksFound} renderPageLink={renderPageLink}>
         {(items) => (
           <>
             {tracksNotice}
@@ -301,13 +306,13 @@ function Category({
   }
   if (type === "albums") {
     return (
-      <CategorySection title={label} query={queries.albums} emptyText="没有找到匹配的专辑。" renderPageLink={renderPageLink} loading={<AlbumGridSkeleton />}>
+      <CategorySection title={label} query={queries.albums} emptyText={m.noAlbumsFound} renderPageLink={renderPageLink} loading={<AlbumGridSkeleton />}>
         {(items) => <AlbumResults items={items} renderPlay={renderAlbumPlay} />}
       </CategorySection>
     );
   }
   return (
-    <CategorySection title={label} query={queries.artists} emptyText="没有找到匹配的艺人。" renderPageLink={renderPageLink}>
+    <CategorySection title={label} query={queries.artists} emptyText={m.noArtistsFound} renderPageLink={renderPageLink}>
       {(items) => <ArtistResults items={items} renderPlay={renderArtistPlay} />}
     </CategorySection>
   );

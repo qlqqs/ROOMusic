@@ -3,7 +3,6 @@ import { ListMusic, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { formatCount } from "../../../shared/lib/number";
 import { Button, EmptyState, Pagination, Panel, QueryContent } from "../../../shared/ui";
 import { AlbumGridLayout, AlbumGridSkeleton } from "../../catalog";
 import type { PlaylistSummaryDTO } from "../api/decoders";
@@ -12,6 +11,8 @@ import { playlistMetaText } from "../playlist-text";
 import { CreatePlaylistDialog } from "./create-playlist-dialog";
 import { PlaylistCover } from "./playlist-cover";
 import styles from "./playlists-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 function PlaylistCard({ playlist }: { playlist: PlaylistSummaryDTO }) {
   return (
@@ -29,6 +30,7 @@ function PlaylistCard({ playlist }: { playlist: PlaylistSummaryDTO }) {
  * “新建歌单”只要名字，建好后直接进入这个歌单。还没有歌单时“新建歌单”放在居中的空状态里，标题行不再重复。
  */
 export function PlaylistsView({ page }: { page: number }) {
+  const m = useMessages(personalMessages);
   const list = usePlaylists(page);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -51,12 +53,12 @@ export function PlaylistsView({ page }: { page: number }) {
   return (
     <>
       <Panel
-        title="全部歌单"
+        title={m.allPlaylists}
         headingRef={headingRef}
         action={
           empty ? undefined : (
             <Button icon={<Plus size={16} />} onClick={() => setCreating(true)}>
-              新建歌单
+              {m.newPlaylist}
             </Button>
           )
         }
@@ -68,14 +70,14 @@ export function PlaylistsView({ page }: { page: number }) {
             ) : data.pagination.total === 0 ? (
               <EmptyState
                 icon={<ListMusic />}
-                title="还没有歌单"
+                title={m.noPlaylistsTitle}
                 action={
                   <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>
-                    新建歌单
+                    {m.newPlaylist}
                   </Button>
                 }
               >
-                将喜欢的曲目整理成歌单，按自己的顺序播放。也可以在任意曲目的“更多”中添加。
+                {m.noPlaylistsHint}
               </EmptyState>
             ) : (
               <div className={styles.results} aria-busy={list.isPlaceholderData}>
@@ -84,9 +86,9 @@ export function PlaylistsView({ page }: { page: number }) {
                     <PlaylistCard key={playlist.id} playlist={playlist} />
                   ))}
                 </AlbumGridLayout>
-                <p className={styles.note}>共 {formatCount(data.pagination.total)} 个歌单</p>
+                <p className={styles.note}>{m.totalPlaylists(data.pagination.total)}</p>
                 <Pagination
-                  label="歌单分页"
+                  label={m.playlistPagination}
                   page={data.pagination.page}
                   pageCount={pageCount}
                   renderLink={(target, props) => <Link to="/me/playlists" search={{ page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}
@@ -98,8 +100,8 @@ export function PlaylistsView({ page }: { page: number }) {
       </Panel>
       <CreatePlaylistDialog
         open={creating}
-        title="新建歌单"
-        submitLabel="新建"
+        title={m.newPlaylist}
+        submitLabel={m.create}
         onClose={() => setCreating(false)}
         onCreated={(result) => {
           setCreating(false);

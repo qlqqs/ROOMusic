@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
-import { formatCount } from "../../../shared/lib/number";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Skeleton } from "../../../shared/ui";
 import { PERSONAL_TRACK_LIMIT, type PlaylistSummaryDTO } from "../api/decoders";
 import { useAddToPlaylist, usePlaylistPicker, usePlaylistsContainingTrack } from "../hooks/use-playlists";
-import { addedText, playlistMessages } from "../playlist-text";
+import { addedText, playlistFailureMessages } from "../playlist-text";
 import { CreatePlaylistForm } from "./create-playlist-dialog";
 import styles from "./personal-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 type AddToPlaylistDialogProps = {
   open: boolean;
@@ -24,6 +25,7 @@ type AddToPlaylistDialogProps = {
  * 一次只加入一个歌单，提交中不能关闭；结果不确定时“重试”沿用同一个请求。
  */
 export function AddToPlaylistDialog({ open, trackIds, subject, onAdded, onClose }: AddToPlaylistDialogProps) {
+  const m = useMessages(personalMessages);
   const titleId = useId();
   const [pending, setPending] = useState(false);
   return (
@@ -35,7 +37,7 @@ export function AddToPlaylistDialog({ open, trackIds, subject, onAdded, onClose 
         if (!pending) onClose();
       }}
     >
-      <DialogHeader titleId={titleId} title="添加到歌单" description={subject} onClose={onClose} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.addToPlaylistTitle} description={subject} onClose={onClose} closeDisabled={pending} />
       <AddToPlaylistBody trackIds={trackIds} onAdded={onAdded} onClose={onClose} onPendingChange={setPending} />
     </ModalDialog>
   );
@@ -44,6 +46,7 @@ export function AddToPlaylistDialog({ open, trackIds, subject, onAdded, onClose 
 type BodyProps = Pick<AddToPlaylistDialogProps, "trackIds" | "onAdded" | "onClose"> & { onPendingChange: (pending: boolean) => void };
 
 function AddToPlaylistBody({ trackIds, onAdded, onClose, onPendingChange }: BodyProps) {
+  const m = useMessages(personalMessages);
   const [creating, setCreating] = useState(false);
   const single = trackIds.length === 1;
   if (creating) {
@@ -51,14 +54,14 @@ function AddToPlaylistBody({ trackIds, onAdded, onClose, onPendingChange }: Body
       <CreatePlaylistForm
         initialName=""
         trackIds={trackIds}
-        submitLabel="新建并加入"
+        submitLabel={m.createAndAdd}
         secondary={(busy) => (
           <Button onClick={() => setCreating(false)} disabled={busy}>
-            返回
+            {m.back}
           </Button>
         )}
         onPendingChange={onPendingChange}
-        onCreated={(result) => onAdded(single ? `已新建《${result.playlist.name}》并添加` : `已新建《${result.playlist.name}》，并添加 ${formatCount(result.added_count)} 首`)}
+        onCreated={(result) => onAdded(single ? m.createdAndAdded(result.playlist.name) : m.createdAndAddedCount(result.playlist.name, result.added_count))}
       />
     );
   }
@@ -66,6 +69,7 @@ function AddToPlaylistBody({ trackIds, onAdded, onClose, onPendingChange }: Body
 }
 
 function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange }: BodyProps & { onCreate: () => void }) {
+  const m = useMessages(personalMessages);
   const single = trackIds.length === 1;
   const picker = usePlaylistPicker();
   const containing = usePlaylistsContainingTrack(single ? (trackIds[0] ?? null) : null);
@@ -104,18 +108,18 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
       <DialogBody>
         {picker.data === undefined ? (
           picker.isError ? (
-            <LoadFailure error={picker.error} onRetry={picker.refetch} title="无法加载歌单" />
+            <LoadFailure error={picker.error} onRetry={picker.refetch} title={m.loadPlaylistsFailed} />
           ) : (
-            <Skeleton label="正在加载歌单…" lines={3} />
+            <Skeleton label={m.loadingPlaylists} lines={3} />
           )
         ) : playlists.length === 0 ? (
-          <p>还没有歌单。</p>
+          <p>{m.noPlaylists}</p>
         ) : (
-          <ul className={styles.list} aria-label="歌单">
+          <ul className={styles.list} aria-label={m.playlists}>
             {playlists.map((playlist) => {
               const present = containing.data?.has(playlist.id) === true;
               const full = playlist.track_count >= PERSONAL_TRACK_LIMIT;
-              const state = present ? "已在歌单中" : full ? "已满" : null;
+              const state = present ? m.alreadyIn : full ? m.full : null;
               return (
                 <li key={playlist.id}>
                   <button
@@ -127,7 +131,7 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
                   >
                     <span className={styles.optionName}>{playlist.name}</span>
                     <span className={styles.optionMeta}>
-                      {formatCount(playlist.track_count)} 首{state === null ? "" : ` · ${state}`}
+                      {m.trackCount(playlist.track_count)}{state === null ? "" : ` · ${state}`}
                     </span>
                   </button>
                 </li>
@@ -138,7 +142,7 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
         {picker.hasNextPage ? (
           <span className={styles.more}>
             <Button busy={picker.isFetchingNextPage} onClick={() => void picker.fetchNextPage()}>
-              {picker.isFetchingNextPage ? "正在加载…" : "显示更多歌单"}
+              {picker.isFetchingNextPage ? m.loadingEllipsis : m.morePlaylists}
             </Button>
           </span>
         ) : null}
@@ -146,17 +150,17 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
           <FailureNotice
             error={add.state.error}
             context="write"
-            messages={playlistMessages}
-            action={add.state.uncertain ? <Button onClick={retry}>重试</Button> : undefined}
+            messages={playlistFailureMessages()}
+            action={add.state.uncertain ? <Button onClick={retry}>{m.retry}</Button> : undefined}
           />
         ) : null}
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" disabled={pending} onClick={onCreate}>
-          新建歌单
+          {m.newPlaylist}
         </Button>
       </DialogFooter>
     </>

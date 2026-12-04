@@ -1,10 +1,12 @@
 import { Heart, PencilLine } from "lucide-react";
-import { useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDate } from "../../../shared/lib/time";
 import { Avatar, Button } from "../../../shared/ui";
-import { artworkPath, type ArtworkDTO } from "../../catalog";
+import { type ArtworkDTO, artworkPath } from "../../catalog";
 import styles from "./collection-hero.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 type CollectionHeroProps = {
   /** 页面的 h1：歌单名或“我喜欢的音乐”。 */
@@ -29,6 +31,7 @@ type CollectionHeroProps = {
  * 背景从封面主色的淡色渐变到页面底色。容器窄于 560px 时封面缩小，仍是左封面右信息。
  */
 export function CollectionHero({ title, cover, tint, onRename, renameBusy = false, owner, createdAt, actions, titleRef }: CollectionHeroProps) {
+  const m = useMessages(personalMessages);
   return (
     <header className={styles.container}>
       <div className={styles.hero} style={tint === null ? undefined : ({ "--hero-tint": tint } as CSSProperties)}>
@@ -36,12 +39,12 @@ export function CollectionHero({ title, cover, tint, onRename, renameBusy = fals
         <div className={styles.info}>
           <div className={styles.titleRow}>
             <h1 ref={titleRef} tabIndex={titleRef === undefined ? undefined : -1}>{title}</h1>
-            {onRename === undefined ? null : <Button variant="icon" icon={<PencilLine size={16} />} label="改名" busy={renameBusy} onClick={onRename} />}
+            {onRename === undefined ? null : <Button variant="icon" icon={<PencilLine size={16} />} label={m.rename} busy={renameBusy} onClick={onRename} />}
           </div>
           <p className={styles.owner}>
             <Avatar name={owner} />
             <span className={styles.name}>{owner}</span>
-            {createdAt === undefined ? null : <time dateTime={createdAt}>{formatDate(createdAt)} 创建</time>}
+            {createdAt === undefined ? null : <time dateTime={createdAt}>{m.createdOn(formatDate(createdAt))}</time>}
           </p>
           {actions === null ? null : <div className={styles.actions}>{actions}</div>}
         </div>
@@ -88,10 +91,11 @@ type SongsHeadingProps = {
 
 /** 页头下方的“歌曲 N”：翻页与移除后程序把焦点放在这里，接着 Tab 就是列表上方的提示或第一行。 */
 export function SongsHeading({ headingRef, count, detail = "" }: SongsHeadingProps) {
+  const m = useMessages(personalMessages);
   return (
     <div className={styles.songs}>
       <h2 ref={headingRef} tabIndex={-1}>
-        歌曲{count === null ? null : <span className={styles.count}> {formatCount(count)}</span>}
+        {m.songs}{count === null ? null : <span className={styles.count}> {formatCount(count)}</span>}
       </h2>
       {detail === "" ? null : <span className={styles.songsDetail}>{detail}</span>}
     </div>

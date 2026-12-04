@@ -1,5 +1,5 @@
 import { Check, Link2, TriangleAlert, X } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import { describeFailure, failureOf } from "../../../shared/api";
 import { ArtistMonogram } from "../../catalog";
 import { Button, Spinner } from "../../../shared/ui";
@@ -7,6 +7,8 @@ import type { ArtistLinkPreviewDTO, ArtistLinksDTO } from "../api/decoders";
 import { previewArtistLink } from "../api/endpoints";
 import { MediaPopover } from "./media-popover";
 import styles from "./artist-link-popover.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 const MUSICBRAINZ = /^(?:https?:\/\/(?:beta\.)?musicbrainz\.org\/artist\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?#].*)?$/i;
 const WIKIDATA = /^(?:https?:\/\/(?:www\.|m\.)?wikidata\.org\/(?:wiki|entity)\/)?(Q[1-9][0-9]{0,11})(?:[/?#].*)?$/i;
@@ -21,20 +23,20 @@ export function linkInputOf(text: string): { source: "musicbrainz" | "wikidata";
   return null;
 }
 
-const previewMessages: Readonly<Record<string, string>> = {
-  not_found: "找不到此条目。",
-  invalid_input: "无法识别此链接。",
-  source_inactive: "此来源未启用，请先在“外部来源”中启用。",
-};
+function previewMessages(): Readonly<Record<string, string>> {
+  const m = messagesFor(artistMessages);
+  return { not_found: m.linkNotFound, invalid_input: m.linkInvalid, source_inactive: m.sourceInactive };
+}
 
 type Preview = { status: "idle" } | { status: "loading" } | { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string };
 type Result = { key: string; value: { status: "ready"; preview: ArtistLinkPreviewDTO } | { status: "failed"; message: string } };
 
 /** 确认：小号图标按钮，肯定操作用强调色图标表达。 */
 function ConfirmButton({ preview, onApply }: { preview: ArtistLinkPreviewDTO; onApply: () => void }) {
+  const m = useMessages(artistMessages);
   return (
     <span className={styles.confirm}>
-      <Button variant="icon" size="sm" icon={<Check size={16} />} label={preview.name_matches ? "匹配到此艺人" : "名称不一致，仍匹配到此艺人"} onClick={onApply} />
+      <Button variant="icon" size="sm" icon={<Check size={16} />} label={preview.name_matches ? m.matchThis : m.matchAnyway} onClick={onApply} />
     </span>
   );
 }
@@ -63,6 +65,7 @@ export function ArtistLinkPopover({
   /** 浮层底部的另一种找身份的办法（艺人页传入“联网查找”）。 */
   footer?: ReactNode | undefined;
 }) {
+  const m = useMessages(artistMessages);
   const [text, setText] = useState(initial);
   const [result, setResult] = useState<Result | null>(null);
   const [applying, setApplying] = useState(false);
@@ -84,7 +87,7 @@ export function ArtistLinkPopover({
         .catch((cause: unknown) => {
           const failure = failureOf(cause);
           if (failure?.kind === "aborted") return;
-          setResult({ key, value: { status: "failed", message: failure === null ? "无法加载此条目。" : describeFailure(failure, { messages: previewMessages }).message } });
+          setResult({ key, value: { status: "failed", message: failure === null ? m.loadEntryFailed : describeFailure(failure, { messages: previewMessages() }).message } });
         });
     }, 250);
     return () => {
@@ -98,7 +101,7 @@ export function ArtistLinkPopover({
   const current = preview.status === "ready" && (preview.preview.musicbrainz === null || links.musicbrainz === preview.preview.musicbrainz) && (preview.preview.wikidata === null || links.wikidata === preview.preview.wikidata);
 
   return (
-    <MediaPopover label="指定匹配" anchorRef={anchorRef} onClose={onClose} className={className}>
+    <MediaPopover label={m.assignMatch} anchorRef={anchorRef} onClose={onClose} className={className}>
       <label className={styles.field} htmlFor={inputId} data-valid={parsed === null ? undefined : ""}>
         <Link2 size={15} aria-hidden="true" />
         <input
@@ -106,17 +109,17 @@ export function ArtistLinkPopover({
           className={styles.input}
           value={text}
           placeholder="MusicBrainz / Wikidata"
-          aria-label="MusicBrainz 或 Wikidata 链接"
+          aria-label={m.linkInput}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setText(event.currentTarget.value)}
         />
         {text === "" ? null : (
-          <Button variant="icon" size="sm" icon={<X size={14} />} label="清空" onClick={() => setText("")} />
+          <Button variant="icon" size="sm" icon={<X size={14} />} label={m.clear} onClick={() => setText("")} />
         )}
       </label>
       {preview.status === "loading" ? (
-        <div className={styles.candidate} aria-busy="true" aria-label="正在加载条目…">
+        <div className={styles.candidate} aria-busy="true" aria-label={m.loadingEntry}>
           <span className={styles.skeletonDisc} />
           <span className={styles.skeletonLines}>
             <span />
@@ -141,17 +144,17 @@ export function ArtistLinkPopover({
             <span className={styles.ids}>
               {[preview.preview.wikidata, preview.preview.musicbrainz?.slice(0, 8)].filter((id) => id !== null && id !== undefined).join(" · ")}
               {preview.preview.name_matches ? (
-                <Check className={styles.match} size={12} aria-label="名称一致" />
+                <Check className={styles.match} size={12} aria-label={m.nameMatches} />
               ) : (
-                <TriangleAlert className={styles.mismatch} size={12} aria-label="名称与本地不一致" />
+                <TriangleAlert className={styles.mismatch} size={12} aria-label={m.nameDiffers} />
               )}
             </span>
           </span>
           {current ? (
-            <Check className={styles.already} size={15} aria-label="已是当前匹配" />
+            <Check className={styles.already} size={15} aria-label={m.alreadyMatched} />
           ) : applying ? (
             <span className={styles.spin}>
-              <Spinner label="正在匹配…" />
+              <Spinner label={m.matching} />
             </span>
           ) : (
             <ConfirmButton

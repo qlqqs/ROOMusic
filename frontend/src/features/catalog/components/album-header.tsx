@@ -1,14 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
-import { useMemo, useRef, type ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { type ReactNode, useMemo, useRef } from "react";
 import { BackLink, revealDisclosure, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseDetailDTO, ReleaseSummaryDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
 import { albumArtistRefsOf } from "../api/track-summary";
 import { formatSpokenDuration } from "../../../shared/lib/duration";
 import { useLineStarts } from "../../../shared/lib/use-line-starts";
-import { albumArtistOf, formatGenres, totalDuration, type FieldLayers } from "../format";
+import { albumArtistOf, type FieldLayers, formatGenres, totalDuration } from "../format";
 import styles from "./album-header.module.css";
 import { ArtistNames } from "./artist-names";
 import { Cover } from "./cover";
@@ -16,6 +15,8 @@ import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import { EVIDENCE_SECTION_ID } from "./evidence-section";
 import { allCueTracks } from "./release-media";
 import { sharedTrackCredits, type TrackCreditGroup } from "../track-credits";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type AlbumHeaderProps = {
   /** 选中版本的摘要（来自组详情）：先于曲目到达，所以封面、标题与计数不必等详情。 */
@@ -41,16 +42,17 @@ type Fact = { label: string; value: string; field?: string };
  * 整张都是 CUE 分轨时在这里写一次（曲目行不再逐行标出）。
  */
 function factsOf(release: ReleaseSummaryDTO, detail: ReleaseDetailDTO | undefined): Fact[] {
+  const m = messagesFor(catalogMessages);
   const genre = detail === undefined ? "" : formatGenres(detail.genres);
   const duration = detail === undefined ? null : totalDuration(detail.media);
   const cue = detail !== undefined && allCueTracks(detail.media);
   return [
-    ...(release.year === null ? [] : [{ label: "年份", value: String(release.year), field: "year" }]),
-    ...(genre === "" ? [] : [{ label: "流派", value: genre, field: "genre" }]),
-    ...(release.medium_count > 1 ? [{ label: "介质", value: `${formatCount(release.medium_count)} 张碟` }] : []),
-    { label: "曲目", value: `${formatCount(release.track_count)} 首` },
-    ...(duration === null || duration <= 0 ? [] : [{ label: "总时长", value: formatSpokenDuration(duration) }]),
-    ...(cue ? [{ label: "来源", value: "CUE 分轨" }] : []),
+    ...(release.year === null ? [] : [{ label: m.year, value: String(release.year), field: "year" }]),
+    ...(genre === "" ? [] : [{ label: m.genre, value: genre, field: "genre" }]),
+    ...(release.medium_count > 1 ? [{ label: m.medium, value: m.discs(release.medium_count) }] : []),
+    { label: m.track, value: m.tracks(release.track_count) },
+    ...(duration === null || duration <= 0 ? [] : [{ label: m.totalDuration, value: formatSpokenDuration(duration) }]),
+    ...(cue ? [{ label: m.source, value: m.cueTrack }] : []),
   ];
 }
 
@@ -59,10 +61,11 @@ function factsOf(release: ReleaseSummaryDTO, detail: ReleaseDetailDTO | undefine
  * “全部曲目”在窄屏上只给读屏（居中的页头里一行更短）。
  */
 function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
+  const m = useMessages(catalogMessages);
   return (
     // 组与组之间只靠留白分开：读屏另有看不见的标点（“全部曲目：作曲：甲；钢琴：乙”），不连成一串。
     <p className={styles.credits}>
-      <span className={styles.creditsLead}>全部曲目</span>
+      <span className={styles.creditsLead}>{m.allTracks}</span>
       <VisuallyHidden>：</VisuallyHidden>
       {groups.map((group, groupIndex) => (
         <span key={group.key} className={styles.credit}>
@@ -90,6 +93,7 @@ function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
 const noFilters: AlbumSearch = {};
 
 export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions }: AlbumHeaderProps) {
+  const m = useMessages(catalogMessages);
   const marks: FieldLayers = detail === undefined ? {} : detail.field_layers;
   const artist = albumArtistOf(release);
   const media = detail?.media;
@@ -99,7 +103,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
   useLineStarts(factsRef, [release, detail]);
   return (
     <header className={styles.container}>
-      <BackLink label="专辑" accessibleName="返回专辑列表" renderLink={(props) => <Link to="/albums" search={list} {...props} />} />
+      <BackLink label={m.album} accessibleName={m.backToAlbums} renderLink={(props) => <Link to="/albums" search={list} {...props} />} />
       <div className={styles.hero}>
         <div className={styles.cover}>
           <Cover artwork={release.artwork} title={release.album_title} variant="detail" />
@@ -119,7 +123,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
             )}
           </div>
           <div className={styles.factsClip}>
-            <ul ref={factsRef} className={styles.facts} aria-label="概况">
+            <ul ref={factsRef} className={styles.facts} aria-label={m.overview}>
               {facts.map((fact) => (
                 <li key={fact.label}>
                   <VisuallyHidden>{fact.label}：</VisuallyHidden>
@@ -138,11 +142,11 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
           {release.attention_count > 0 ? (
             <p className={styles.attention}>
               <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
-                需要关注
+                {m.needsAttention}
               </StatusTag>{" "}
               {/* 直接展开页面底部的“取值来历”并滚过去，不让人自己往下找。 */}
               <button type="button" className={styles.evidenceLink} onClick={() => revealDisclosure(EVIDENCE_SECTION_ID)}>
-                查看取值来历
+                {m.viewProvenance}
               </button>
             </p>
           ) : null}

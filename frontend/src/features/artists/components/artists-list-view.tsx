@@ -1,25 +1,28 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, type ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { type ReactNode, useId, useRef } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { Pagination, Panel, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
-import { ArtistMonogram, artistInitialGroups, artistRoleLabels, artistRolesText, initialGroupLabel, type ArtistInitialGroup, type ArtistSummaryDTO } from "../../catalog";
+import { type ArtistInitialGroup, artistInitialGroups, ArtistMonogram, artistRoleLabel, artistRolesText, type ArtistSummaryDTO, initialGroupLabel } from "../../catalog";
 import type { ArtistsSearch } from "../artist-search";
 import { ARTISTS_PAGE_SIZE, isArtistCatalogPreparing, useArtistsPage } from "../hooks/use-artists";
 import { ArtistFilters } from "./artist-filters";
 import { ArtistPreparing } from "./artist-preparing";
 import styles from "./artists-list-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 function resultsTitle(search: ArtistsSearch): string {
-  if (search.q !== undefined) return `“${search.q}”的筛选结果`;
-  if (search.role !== undefined) return `担任${artistRoleLabels[search.role]}的艺人`;
-  return "全部艺人";
+  const m = messagesFor(artistMessages);
+  if (search.q !== undefined) return m.filterResults(search.q);
+  if (search.role !== undefined) return m.artistsInRole(artistRoleLabel(search.role));
+  return m.allArtists;
 }
 
 /** 首字母导航里的短写：竖排索引（手机）放不下“全部”“假名”。 */
 function shortInitialLabel(group: ArtistInitialGroup | null): string {
-  if (group === null) return "全";
+  const m = messagesFor(artistMessages);
+  if (group === null) return m.allShort;
   return group === "kana" ? "あ" : group;
 }
 
@@ -28,9 +31,10 @@ function shortInitialLabel(group: ArtistInitialGroup | null): string {
  * 宽屏是一条紧凑的横排索引，滚动时停在主内容区顶部；手机上是贴在右侧的竖排索引。各字母有没有艺人接口没有给出，不做变灰。
  */
 function InitialNav({ search }: { search: ArtistsSearch }) {
+  const m = useMessages(artistMessages);
   const items: readonly (ArtistInitialGroup | null)[] = [null, ...artistInitialGroups];
   return (
-    <nav aria-label="首字母" className={styles.initials}>
+    <nav aria-label={m.initials} className={styles.initials}>
       <ul className={styles.initialList}>
         {items.map((group) => (
           <li key={group ?? "all"}>
@@ -42,7 +46,7 @@ function InitialNav({ search }: { search: ArtistsSearch }) {
               aria-current={search.initial === (group ?? undefined) ? "page" : undefined}
               activeOptions={{ exact: true, includeSearch: true }}
             >
-              <span className={styles.longLabel}>{group === null ? "全部" : initialGroupLabel(group)}</span>
+              <span className={styles.longLabel}>{group === null ? m.all : initialGroupLabel(group)}</span>
               <span className={styles.shortLabel} aria-hidden="true">
                 {shortInitialLabel(group)}
               </span>
@@ -61,6 +65,7 @@ type RenderArtistPlay = ((artist: ArtistSummaryDTO) => ReactNode) | undefined;
  * 给了 renderPlay 时链接之后多一个播放键，悬停或聚焦时盖在圆章上（精确指针设备；触屏不显示）。
  */
 function ArtistItem({ artist, renderPlay }: { artist: ArtistSummaryDTO; renderPlay: RenderArtistPlay }) {
+  const m = useMessages(artistMessages);
   const id = useId();
   const roles = artistRolesText(artist.roles);
   const hasRoles = roles !== "";
@@ -83,7 +88,7 @@ function ArtistItem({ artist, renderPlay }: { artist: ArtistSummaryDTO; renderPl
         </span>
         {hasCount ? (
           <span id={`${id}-count`} className={styles.count}>
-            {formatCount(artist.album_count)} 张<VisuallyHidden>专辑</VisuallyHidden>
+            {m.albumCountShown(artist.album_count)}<VisuallyHidden>{m.albumCountHidden(artist.album_count)}</VisuallyHidden>
           </span>
         ) : null}
       </Link>
@@ -130,6 +135,7 @@ function ArtistGroups({ items, grouped, renderPlay }: { items: readonly ArtistSu
  * 页码越界时用替换历史的方式改到末页；翻页时旧结果保持可见并标 aria-busy。艺人数据还在整理时只说一句。
  */
 export function ArtistsListView({ search, renderArtistPlay }: { search: ArtistsSearch; renderArtistPlay?: RenderArtistPlay }) {
+  const m = useMessages(artistMessages);
   const sort = search.sort ?? "name";
   const query = useArtistsPage({ q: search.q, initial: search.initial, role: search.role, sort, page: search.page ?? 1, pageSize: ARTISTS_PAGE_SIZE });
   const navigate = useNavigate();
@@ -158,28 +164,28 @@ export function ArtistsListView({ search, renderArtistPlay }: { search: ArtistsS
         <Panel
           title={resultsTitle(search)}
           headingRef={headingRef}
-          action={pagination === undefined ? undefined : <span aria-live="polite">{formatCount(pagination.total)} 位艺人</span>}
+          action={pagination === undefined ? undefined : <span aria-live="polite">{m.artistCount(pagination.total)}</span>}
         >
-          <QueryContent query={query} loading={<Skeleton label="正在加载艺人…" lines={6} />}>
+          <QueryContent query={query} loading={<Skeleton label={m.loadingArtist} lines={6} />}>
             {(data) => {
-              if (outOfRange) return <Skeleton label="正在加载艺人…" lines={6} />;
+              if (outOfRange) return <Skeleton label={m.loadingArtist} lines={6} />;
               if (data.pagination.total === 0) {
                 return filtered ? (
                   <p>
-                    没有符合条件的艺人。{" "}
+                    {m.noMatchingArtists}{" "}
                     <Link to="/artists" search={{ sort: search.sort }}>
-                      清除筛选
+                      {m.clearFilter}
                     </Link>
                   </p>
                 ) : (
-                  <p>曲库中还没有艺人。</p>
+                  <p>{m.noArtistsYet}</p>
                 );
               }
               return (
                 <div className={styles.results} aria-busy={query.isPlaceholderData}>
                   <ArtistGroups items={data.items} grouped={sort === "name"} renderPlay={renderArtistPlay} />
                   <Pagination
-                    label="艺人分页"
+                    label={m.artistPagination}
                     page={data.pagination.page}
                     pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
                     renderLink={(target, props) => <Link to="/artists" search={{ ...search, page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowLeftRight, AudioWaveform, Binary, FileAudio, Grip, Merge, MonitorSpeaker, SlidersHorizontal, SlidersVertical, Waves, X, Zap, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, AudioWaveform, Binary, FileAudio, Grip, type LucideIcon, Merge, MonitorSpeaker, SlidersHorizontal, SlidersVertical, Waves, X, Zap } from "lucide-react";
 import { useId, useState } from "react";
 import { dsdRateName } from "../../../shared/lib/dsd";
 import { AnchoredPopover, Button, StatusTag, useTooltip, VisuallyHidden } from "../../../shared/ui";
@@ -7,8 +7,10 @@ import { usePlayerSelector } from "../player-provider";
 import type { Signal, SignalQuality, SignalStep } from "../zones/model";
 import { gainLabel, sourceFormat } from "./player-labels";
 import styles from "./signal-path.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
-const qualityLabels: Record<SignalQuality, string> = { lossless: "无损", enhanced: "增强", high: "高质量", low: "有损" };
+const qualityLabels: Record<SignalQuality, string> = { get lossless() { return messagesFor(playerMessages).qualityLossless; }, get enhanced() { return messagesFor(playerMessages).qualityEnhanced; }, get high() { return messagesFor(playerMessages).qualityHigh; }, get low() { return messagesFor(playerMessages).qualityLow; } };
 const qualityIcons: Record<SignalQuality, LucideIcon> = { lossless: AudioWaveform, enhanced: SlidersHorizontal, high: ArrowLeftRight, low: AudioWaveform };
 
 const codecNames = new Map([
@@ -53,28 +55,29 @@ const stepIcons: Record<SignalStep["kind"], LucideIcon> = {
 
 /** 链上一步的两行：上面是步骤名，下面是取值。 */
 function stepParts(step: SignalStep): { label: string; value: string } {
+  const m = messagesFor(playerMessages);
   switch (step.kind) {
     case "source":
-      return { label: "来源", value: formatLabel(step.params.codec, step.params.sampleRate, step.params.bitDepth) };
+      return { label: m.source, value: formatLabel(step.params.codec, step.params.sampleRate, step.params.bitDepth) };
     case "convert":
     case "sample_rate":
-      return { label: "采样率转换", value: `${rateLabel(step.params.fromRate)} → ${rateLabel(step.params.toRate)}` };
+      return { label: m.resample, value: `${rateLabel(step.params.fromRate)} → ${rateLabel(step.params.toRate)}` };
     case "dsd_to_pcm":
-      return { label: "DSD 转 PCM", value: `${step.params.from} → PCM ${rateLabel(step.params.toRate)}` };
+      return { label: m.dsdToPcm, value: `${step.params.from} → PCM ${rateLabel(step.params.toRate)}` };
     case "downmix":
-      return { label: step.params.mode === "select" ? "声道选择" : "降混", value: `${step.params.fromLayout ?? step.params.fromChannels} → ${step.params.toLayout ?? step.params.toChannels}` };
+      return { label: step.params.mode === "select" ? m.channelSelect : m.downmix, value: `${step.params.fromLayout ?? step.params.fromChannels} → ${step.params.toLayout ?? step.params.toChannels}` };
     case "peq":
-      return { label: "参数均衡", value: `${step.params.label} · ${step.params.bands} 段` };
+      return { label: m.peq, value: `${step.params.label} · ${m.bandsCount(step.params.bands)}` };
     case "convolution":
-      return { label: "卷积", value: `${step.params.name} · ${step.params.taps} 抽头` };
+      return { label: m.convolution, value: `${step.params.name} · ${m.taps(step.params.taps)}` };
     case "leveling":
-      return { label: "电平化", value: gainLabel(step.params.gainDb) };
+      return { label: m.leveling, value: gainLabel(step.params.gainDb) };
     case "headroom":
       return { label: "Headroom", value: gainLabel(step.params.gainDb) };
     case "dither":
-      return { label: "抖动", value: `${step.params.kind.toUpperCase()} ${step.params.bits} bit` };
+      return { label: m.dither, value: `${step.params.kind.toUpperCase()} ${step.params.bits} bit` };
     case "encode":
-      return { label: "编码", value: step.params.bitrateKbps === null ? formatLabel(step.params.codec, step.params.sampleRate, step.params.bitDepth) : `${codecName(step.params.codec)} ${step.params.bitrateKbps} kbps` };
+      return { label: m.encode, value: step.params.bitrateKbps === null ? formatLabel(step.params.codec, step.params.sampleRate, step.params.bitDepth) : `${codecName(step.params.codec)} ${step.params.bitrateKbps} kbps` };
   }
 }
 
@@ -89,23 +92,25 @@ type Measurement = { label: string; value: string };
 
 /** 底部测量格：响度、范围、峰值（当前曲目的分析结果）与处理速度，缺的项不显示。 */
 function useMeasurements(signal: Signal): Measurement[] {
+  const m = useMessages(playerMessages);
   const trackId = usePlayerSelector((snapshot) => snapshot.current?.track.trackId ?? null);
   const analysis = useTrackAnalysis(trackId);
   const lufs = analysis?.integratedLufs ?? null;
   const range = analysis?.loudnessRangeLu ?? null;
   const peak = analysis?.truePeakDbtp ?? null;
   const cells: (Measurement | null)[] = [
-    lufs === null ? null : { label: "响度", value: `${formatLevel(lufs)} LUFS` },
-    range === null ? null : { label: "范围", value: `${formatLevel(range)} LU` },
-    peak === null ? null : { label: "峰值", value: `${formatLevel(peak)} dBTP` },
-    signal.processingSpeed === null ? null : { label: "处理速度", value: `${signal.processingSpeed.toFixed(1)}×` },
+    lufs === null ? null : { label: m.loudness, value: `${formatLevel(lufs)} LUFS` },
+    range === null ? null : { label: m.range, value: `${formatLevel(range)} LU` },
+    peak === null ? null : { label: m.peak, value: `${formatLevel(peak)} dBTP` },
+    signal.processingSpeed === null ? null : { label: m.processingSpeed, value: `${signal.processingSpeed.toFixed(1)}×` },
   ];
   return cells.filter((cell) => cell !== null);
 }
 
 /** 入口的读屏名与悬停提示：格式在前，质量与削波在后（如“信号路径：FLAC 24/96，无损”），不只靠圆点颜色。 */
 function entryLabel(format: string, signal: Signal): string {
-  return `信号路径：${format}，${qualityLabels[signal.quality]}${signal.clipping === true ? "，削波" : ""}`;
+  const m = messagesFor(playerMessages);
+  return m.signalPathSummary(format, qualityLabels[signal.quality], signal.clipping === true);
 }
 
 /** 正在控制的播放区里正在放的那首的信号路径。 */
@@ -151,6 +156,7 @@ function worstIndex(signal: Signal): number {
  * 每步“步骤名 + 取值”，最差一步加粗；底部是测量格。桌面在圆点上方（圆点在视口上半部时改在下方），窄屏从底部弹出。
  */
 function SignalPathDialog({ signal, anchor, onClose }: { signal: Signal; anchor: DOMRect | null; onClose: () => void }) {
+  const m = useMessages(playerMessages);
   const titleId = useId();
   const deviceName = usePlayerSelector((snapshot) => snapshot.device?.name ?? null);
   const measurements = useMeasurements(signal);
@@ -164,12 +170,12 @@ function SignalPathDialog({ signal, anchor, onClose }: { signal: Signal; anchor:
       <div className={styles.header}>
         <span className={styles.badge} aria-hidden="true"><QualityIcon size={20} /></span>
         <div className={styles.heading}>
-          <h2 id={titleId} className={styles.title}><VisuallyHidden>信号路径：</VisuallyHidden>{qualityLabels[signal.quality]}{signal.clipping === true ? <VisuallyHidden>，削波</VisuallyHidden> : null}</h2>
+          <h2 id={titleId} className={styles.title}><VisuallyHidden>{m.signalPathPrefix}</VisuallyHidden>{qualityLabels[signal.quality]}{signal.clipping === true ? <VisuallyHidden>{m.clippingSuffix}</VisuallyHidden> : null}</h2>
           {subtitle === "" ? null : <p className={styles.subtitle}>{subtitle}</p>}
         </div>
-        <Button variant="icon" icon={<X size={16} />} label="关闭" onClick={onClose} />
+        <Button variant="icon" icon={<X size={16} />} label={m.close} onClick={onClose} />
       </div>
-      {signal.clipping === true ? <p className={styles.clipping}>正在削波</p> : null}
+      {signal.clipping === true ? <p className={styles.clipping}>{m.clipping}</p> : null}
       <ol role="list" className={styles.chain}>
         {signal.steps.map((step, index) => {
           const Icon = stepIcons[step.kind];
@@ -178,13 +184,13 @@ function SignalPathDialog({ signal, anchor, onClose }: { signal: Signal; anchor:
             <span className={styles.node} data-quality={step.quality} aria-hidden="true"><Icon size={12} /></span>
             <span className={styles.step}>
               <span className={styles.label}>{label}</span>
-              <span className={styles.value}>{value}{step.lossy ? <StatusTag>有损</StatusTag> : null}{step.compat ? <StatusTag>兼容转换</StatusTag> : null}</span>
+              <span className={styles.value}>{value}{step.lossy ? <StatusTag>{m.lossy}</StatusTag> : null}{step.compat ? <StatusTag>{m.compatConversion}</StatusTag> : null}</span>
             </span>
           </li>;
         })}
         {deviceName === null ? null : <li>
           <span className={`${styles.node} ${styles.output}`} data-quality={signal.quality} aria-hidden="true"><MonitorSpeaker size={12} /></span>
-          <span className={styles.step}><span className={styles.label}>输出</span><span className={styles.value}>{deviceName}</span></span>
+          <span className={styles.step}><span className={styles.label}>{m.output}</span><span className={styles.value}>{deviceName}</span></span>
         </li>}
       </ol>
       {measurements.length === 0 ? null : <dl className={styles.measurements}>

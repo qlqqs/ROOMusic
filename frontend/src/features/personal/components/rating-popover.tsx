@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../../shared/ui";
 import { ratingText } from "./rating-stars";
@@ -7,6 +7,8 @@ import { RatingControl, ratingSubject, type RatingTarget } from "./rating-contro
 import { useRatingStatus } from "./rating-status-scope";
 import { useRatingWrite } from "../hooks/use-rating";
 import styles from "./rating-popover.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 const EDGE = 8;
 const GAP = 4;
@@ -28,6 +30,7 @@ export function useRatingPopover(target: RatingTarget): { open: (opener: HTMLEle
 }
 
 function RatingPopover({ target, opened, onClose }: { target: RatingTarget; opened: Opened; onClose: () => void }) {
+  const m = useMessages(personalMessages);
   const ref = useRef<HTMLDivElement>(null);
   const status = useRatingStatus();
   const { write } = useRatingWrite(target.kind, target.id);
@@ -96,7 +99,7 @@ function RatingPopover({ target, opened, onClose }: { target: RatingTarget; open
 
   const subject = ratingSubject(target);
   return createPortal(
-    <div ref={ref} className={styles.popover} role="dialog" aria-label={`评分${subject}`}>
+    <div ref={ref} className={styles.popover} role="dialog" aria-label={m.rateSubject(subject)}>
       <span className={styles.title}>{subject}</span>
       <RatingControl target={target} size="lg" autoFocus onSaved={saved} />
       <span className={styles.footer}>
@@ -105,7 +108,7 @@ function RatingPopover({ target, opened, onClose }: { target: RatingTarget; open
           <Button
             variant="icon"
             icon={<X size={16} />}
-            label="清除评分"
+            label={m.clearRating}
             busy={status.pendingOf(target.kind, target.id)}
             onClick={() => {
               write(0, { onSucceeded: saved });

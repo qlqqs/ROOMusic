@@ -1,4 +1,6 @@
 import { decode as d } from "../../../shared/api";
+import { messagesFor } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 /** 段的类型（PEQ 设计 §1）。 */
 export const peqBandTypes = ["peaking", "low_shelf", "high_shelf", "low_pass", "high_pass", "band_pass", "notch", "all_pass"] as const;
@@ -67,6 +69,7 @@ export function withType(band: PeqBand, type: PeqBandType): PeqBand {
 
 /** 套用 OPRA 配置时的显示名：产品名 · 作者。 */
 export function sourceLabel(source: PeqSource | null): string | null {
+  const m = messagesFor(playerMessages);
   if (source === null) return null;
   switch (source.kind) {
     case "opra":
@@ -74,7 +77,7 @@ export function sourceLabel(source: PeqSource | null): string | null {
     case "preset":
       return source.name;
     case "import":
-      return "导入";
+      return m.imported;
   }
 }
 

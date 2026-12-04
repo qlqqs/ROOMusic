@@ -1,17 +1,21 @@
 import { Star } from "lucide-react";
-import { useRef, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useRef } from "react";
 import { useTooltip } from "../../../shared/ui";
 import styles from "./rating-filter.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 const STARS = [1, 2, 3, 4, 5] as const;
 
 /** 筛选的文字：“全部”或“4 星及以上”。 */
 export function minRatingText(minRating: number): string {
-  return minRating <= 1 ? "全部" : `${minRating} 星及以上`;
+  const m = messagesFor(personalMessages);
+  return minRating <= 1 ? m.all : m.starsAndUp(minRating);
 }
 
 function FilterStar({ star, value, onSelect, onKeyDown, refOf }: { star: number; value: number; onSelect: (star: number) => void; onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void; refOf: (element: HTMLButtonElement | null) => void }) {
-  const label = star === 1 ? "全部评过分的" : `${star} 星及以上`;
+  const m = useMessages(personalMessages);
+  const label = star === 1 ? m.allRated : m.starsAndUp(star);
   const tip = useTooltip(label);
   return (
     <>
@@ -40,6 +44,7 @@ function FilterStar({ star, value, onSelect, onKeyDown, refOf }: { star: number;
  * 形状同评分的星级，但是独立的控件：不读写评分。方向键按单选组的惯例移动并选中（筛选只是读取，逐级切换没有副作用）。
  */
 export function RatingFilter({ value, onChange }: { value: number; onChange: (minRating: number) => void }) {
+  const m = useMessages(personalMessages);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   function select(star: number) {
     onChange(star);
@@ -54,7 +59,7 @@ export function RatingFilter({ value, onChange }: { value: number; onChange: (mi
   }
   return (
     <span className={styles.filter}>
-      <span role="radiogroup" aria-label="筛选" className={styles.group}>
+      <span role="radiogroup" aria-label={m.filter} className={styles.group}>
         {STARS.map((star) => (
           <FilterStar key={star} star={star} value={value} onSelect={select} onKeyDown={onKeyDown} refOf={(element) => void (buttons.current[star - 1] = element)} />
         ))}

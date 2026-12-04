@@ -1,5 +1,5 @@
 import { Bot, Copyright, Flag, Globe, ImagePlus, Link2, SearchCheck, User, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 import { useTooltip } from "../../../shared/ui";
 import type { ArtistImageDTO, ArtistLinksDTO } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
@@ -12,6 +12,8 @@ import { ArtistMonogram } from "../../catalog";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
 import { MediaIconButton } from "./media-icon-button";
 import styles from "./artist-portrait.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 type ArtistPortraitProps = {
   artist: { id: string; name: string; image: string | null };
@@ -23,6 +25,7 @@ type ArtistPortraitProps = {
 
 /** 艺人当前的外部对应：MusicBrainz 与 Wikidata 各一行外链。 */
 function LinkRows({ links }: { links: ArtistLinksDTO }) {
+  const m = useMessages(artistMessages);
   return (
     <>
       {links.musicbrainz === null ? null : (
@@ -36,7 +39,7 @@ function LinkRows({ links }: { links: ArtistLinksDTO }) {
         </PopoverRow>
       )}
       {/* 对应是模型判断的同一人（ADR 0009 第 6.4 节）：写明依据，撤销在操作记录里。 */}
-      {links.judged_by_model ? <PopoverRow icon={<Bot size={15} aria-hidden="true" />}>由模型判断是同一人</PopoverRow> : null}
+      {links.judged_by_model ? <PopoverRow icon={<Bot size={15} aria-hidden="true" />}>{m.judgedByModel}</PopoverRow> : null}
     </>
   );
 }
@@ -50,6 +53,7 @@ function LinkRows({ links }: { links: ArtistLinksDTO }) {
  *   点开列出候选，逐个打勾采纳，或“都不是”。
  */
 export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitProps) {
+  const m = useMessages(artistMessages);
   const [popover, setPopover] = useState<null | "source" | "link" | "candidates">(null);
   const [pastedLink, setPastedLink] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -66,25 +70,25 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
   const queue = webSearch?.queue ?? null;
   const lookup =
     media !== null && webSearch !== null && webSearch.configured ? (
-      <MediaIconButton label="联网查找此艺人的身份" icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
+      <MediaIconButton label={m.searchIdentity} icon={<SearchCheck size={15} aria-hidden="true" />} disabled={!webSearch.can_start || media.startingWebSearch} onClick={() => void media.startWebSearch()} />
     ) : null;
   // 印章的模式：有候选待确认优先；其次是联网查找中（只在点了“联网查找”或“整理艺人”后才有，点完立刻看得到进展）；再次是图片来源；
   // 都没有时管理员看到“指定对应”。
   const seal = candidates.length > 0 ? "pending" : searching ? "searching" : shown !== null ? "source" : media !== null ? "link" : null;
   const sealLabel =
     seal === "pending"
-      ? `有 ${candidates.length} 个身份候选等待你确认`
+      ? m.candidatesWaiting(candidates.length)
       : seal === "source" && shown !== null
-        ? sourceSummaryOf("图片", shown)
+        ? sourceSummaryOf("image", shown)
         : seal === "searching"
           ? webState === "running"
-            ? "正在联网查找…"
+            ? m.searchingWeb
             : queue === null
-              ? "排队等待联网查找"
-              : `排队等待联网查找（第 ${queue.position} 位，共 ${queue.total} 位）`
-          : "指定匹配";
+              ? m.queuedSearch
+              : m.queuedSearchAt(queue.position, queue.total)
+          : m.assignMatch;
   const sealTip = useTooltip(popover === null ? sealLabel : undefined);
-  const veilTip = useTooltip(shown === null ? "上传图片" : "更换图片");
+  const veilTip = useTooltip(shown === null ? m.uploadImage : m.replaceImage);
 
   // 管理员在页面任意处粘贴可识别的链接：打开指定对应并带上它（输入框、文本框里的粘贴照常）。
   useEffect(() => {
@@ -151,7 +155,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
         )}
         {media === null ? null : (
           <>
-            <button type="button" className={styles.veil} aria-label={shown === null ? "上传图片" : "更换图片"} onClick={chooseFile} {...veilTip.triggerProps}>
+            <button type="button" className={styles.veil} aria-label={shown === null ? m.uploadImage : m.replaceImage} onClick={chooseFile} {...veilTip.triggerProps}>
               <ImagePlus size={26} aria-hidden="true" />
             </button>
             {veilTip.tooltip}
@@ -172,7 +176,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
         )}
       </div>
       {upload.status === "uploading" ? (
-        <svg className={styles.ring} data-indeterminate={upload.progress === null ? "" : undefined} viewBox="0 0 100 100" role="progressbar" aria-label="正在上传图片…" aria-valuemin={0} aria-valuemax={100} {...(upload.progress === null ? {} : { "aria-valuenow": Math.round(upload.progress * 100) })}>
+        <svg className={styles.ring} data-indeterminate={upload.progress === null ? "" : undefined} viewBox="0 0 100 100" role="progressbar" aria-label={m.uploadingImage} aria-valuemin={0} aria-valuemax={100} {...(upload.progress === null ? {} : { "aria-valuenow": Math.round(upload.progress * 100) })}>
           <circle className={styles.track} cx="50" cy="50" r="48" pathLength={100} />
           <circle className={styles.arc} cx="50" cy="50" r="48" pathLength={100} style={{ strokeDashoffset: upload.progress === null ? undefined : 100 - upload.progress * 100 }} />
         </svg>
@@ -196,7 +200,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
         </>
       ) : null}
       {popover === "candidates" && media !== null && candidates.length > 0 ? (
-        <MediaPopover label="身份候选" anchorRef={sealRef} onClose={closePopover} className={styles.popover}>
+        <MediaPopover label={m.identityCandidates} anchorRef={sealRef} onClose={closePopover} className={styles.popover}>
           <ArtistCandidates
             candidates={candidates}
             deciding={media.deciding}
@@ -209,7 +213,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
           <PopoverActions
             start={
               <MediaIconButton
-                label="都不是此艺人"
+                label={m.noneOfThese}
                 tone="danger"
                 disabled={media.deciding}
                 icon={<X size={15} aria-hidden="true" />}
@@ -225,15 +229,15 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
             }
             end={
               <>
-                <MediaIconButton label="指定匹配" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
-                <MediaIconButton label={shown === null ? "上传图片" : "更换图片"} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />
+                <MediaIconButton label={m.assignMatch} icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                <MediaIconButton label={shown === null ? m.uploadImage : m.replaceImage} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />
               </>
             }
           />
         </MediaPopover>
       ) : null}
       {popover === "source" && shown !== null ? (
-        <MediaPopover label="图片来源" anchorRef={sealRef} onClose={closePopover} className={styles.popover}>
+        <MediaPopover label={m.imageSourceLabel} anchorRef={sealRef} onClose={closePopover} className={styles.popover}>
           <PopoverRow icon={<SourceGlyph source={shown.source} size={15} />} href={safeUrl(shown.source_url)}>
             {sourceNameOf(shown.source)}
           </PopoverRow>
@@ -250,7 +254,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
               start={
                 <>
                   <MediaIconButton
-                    label="图片有误"
+                    label={m.imageWrong}
                     tone="danger"
                     icon={<Flag size={15} aria-hidden="true" />}
                     onClick={() => {
@@ -258,11 +262,11 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
                       media.reject("image");
                     }}
                   />
-                  <MediaIconButton label="指定匹配" icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
+                  <MediaIconButton label={m.assignMatch} icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />
                   {lookup}
                 </>
               }
-              end={<MediaIconButton label="更换图片" icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />}
+              end={<MediaIconButton label={m.replaceImage} icon={<ImagePlus size={15} aria-hidden="true" />} onClick={chooseFile} />}
             />
           )}
         </MediaPopover>

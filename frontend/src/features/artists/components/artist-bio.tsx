@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Copyright, Flag, Pencil, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { MAX_BIO_CHARS, type ArtistBioDTO } from "../api/decoders";
+import { type ArtistBioDTO, MAX_BIO_CHARS } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
 import { safeUrl, sourceKindOf, sourceNameOf, sourceSummaryOf } from "./artist-media-source";
 import { SourceGlyph } from "./source-glyph";
@@ -8,8 +8,11 @@ import { CitationRows } from "./citation-rows";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
 import { MediaIconButton } from "./media-icon-button";
 import styles from "./artist-bio.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 function BioEditor({ initial, saving, onSave, onCancel }: { initial: string; saving: boolean; onSave: (text: string) => void; onCancel: () => void }) {
+  const m = useMessages(artistMessages);
   const [text, setText] = useState(initial);
   const id = useId();
   const length = Array.from(text.trim()).length;
@@ -23,7 +26,7 @@ function BioEditor({ initial, saving, onSave, onCancel }: { initial: string; sav
         id={id}
         className={styles.textarea}
         value={text}
-        aria-label="简介"
+        aria-label={m.bio}
         aria-describedby={`${id}-count`}
         autoFocus
         onChange={(event) => setText(event.currentTarget.value)}
@@ -42,8 +45,8 @@ function BioEditor({ initial, saving, onSave, onCancel }: { initial: string; sav
           {length} / {MAX_BIO_CHARS}
         </span>
         <span className={styles.spacer} />
-        <MediaIconButton label="取消" onClick={onCancel} icon={<X size={15} aria-hidden="true" />} />
-        <MediaIconButton label={saving ? "正在保存…" : "保存"} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
+        <MediaIconButton label={m.cancel} onClick={onCancel} icon={<X size={15} aria-hidden="true" />} />
+        <MediaIconButton label={saving ? m.saving : m.save} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
       </div>
     </div>
   );
@@ -54,6 +57,7 @@ function BioEditor({ initial, saving, onSave, onCancel }: { initial: string; sav
  * 管理员悬停或聚焦时再浮出“编辑”“简介不对”，没有简介时只有一个“写简介”。编辑在原地进行。
  */
 export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: ArtistMediaControls | null }) {
+  const m = useMessages(artistMessages);
   const textRef = useRef<HTMLParagraphElement>(null);
   const sourceRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -77,7 +81,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
 
   if (editing && media !== null) {
     return (
-      <section className={styles.bio} aria-label="编辑艺人简介">
+      <section className={styles.bio} aria-label={m.editBio}>
         <BioEditor
           initial={shown?.text ?? ""}
           saving={media.savingBio}
@@ -94,16 +98,16 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
   if (shown === null) {
     if (media === null) return null;
     return (
-      <section className={styles.bio} aria-label="艺人简介">
+      <section className={styles.bio} aria-label={m.artistBio}>
         <div className={styles.row}>
-          <MediaIconButton label="添加简介" onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
+          <MediaIconButton label={m.addBio} onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
         </div>
       </section>
     );
   }
-  const summary = sourceSummaryOf("简介", shown);
+  const summary = sourceSummaryOf("bio", shown);
   return (
-    <section className={styles.bio} aria-label="艺人简介">
+    <section className={styles.bio} aria-label={m.artistBio}>
       <p ref={textRef} className={styles.text} lang={shown.lang === "zh" ? "zh-CN" : "en"} data-expanded={expanded ? "" : undefined}>
         {shown.text}
       </p>
@@ -111,7 +115,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
         <span className={styles.anchor}>
           <MediaIconButton label={summary} buttonRef={sourceRef} expanded={popover} tone={sourceKindOf(shown.source) === "web" ? "accent" : undefined} onClick={() => setPopover((value) => !value)} icon={<SourceGlyph source={shown.source} size={14} />} />
           {popover ? (
-            <MediaPopover label="简介来源" anchorRef={sourceRef} onClose={() => setPopover(false)} className={styles.popover}>
+            <MediaPopover label={m.bioSource} anchorRef={sourceRef} onClose={() => setPopover(false)} className={styles.popover}>
               <PopoverRow icon={<SourceGlyph source={shown.source} size={15} />} href={safeUrl(shown.source_url)}>
                 {sourceNameOf(shown.source)}
               </PopoverRow>
@@ -125,7 +129,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
                 <PopoverActions
                   start={
                     <MediaIconButton
-                      label="简介有误"
+                      label={m.bioWrong}
                       tone="danger"
                       onClick={() => {
                         setPopover(false);
@@ -134,7 +138,7 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
                   }
                   end={
                     <MediaIconButton
-                      label="编辑简介"
+                      label={m.editBioShort}
                       onClick={() => {
                         setPopover(false);
                         setEditing(true);
@@ -147,13 +151,13 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
         </span>
         {overflowing || expanded ? (
           <span className={styles.chevron} data-expanded={expanded ? "" : undefined}>
-            <MediaIconButton label={expanded ? "收起" : "展开"} expanded={expanded} onClick={() => setExpanded((value) => !value)} icon={<ChevronDown size={15} aria-hidden="true" />} />
+            <MediaIconButton label={expanded ? m.collapse : m.expand} expanded={expanded} onClick={() => setExpanded((value) => !value)} icon={<ChevronDown size={15} aria-hidden="true" />} />
           </span>
         ) : null}
         {media === null ? null : (
           <span className={styles.admin}>
-            <MediaIconButton label="编辑简介" onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
-            <MediaIconButton label="简介有误" tone="danger" onClick={() => media.reject("bio")} icon={<Flag size={14} aria-hidden="true" />} />
+            <MediaIconButton label={m.editBioShort} onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
+            <MediaIconButton label={m.bioWrong} tone="danger" onClick={() => media.reject("bio")} icon={<Flag size={14} aria-hidden="true" />} />
           </span>
         )}
       </div>

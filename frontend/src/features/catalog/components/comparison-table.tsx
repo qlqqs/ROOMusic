@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { VisuallyHidden } from "../../../shared/ui";
 import type { ComparedReleaseDTO } from "../api/decoders";
-import { versionLabel, type ComparisonCell, type ComparisonRow } from "../comparison";
+import { type ComparisonCell, type ComparisonRow, versionLabel } from "../comparison";
 import styles from "./comparison-table.module.css";
 import { DefaultVersionTag } from "./default-version-tag";
 import { FieldLayerMark } from "./field-mark-tag";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type ComparisonTableProps = {
   releases: readonly ComparedReleaseDTO[];
@@ -17,6 +19,7 @@ type ComparisonTableProps = {
 
 /** 一个格的内容。与基准列不同的值加下划线并带读屏文字（不只靠颜色）；没有值写“—”；非扫描值带来源标记。 */
 function CellValue({ cell }: { cell: ComparisonCell }) {
+  const m = useMessages(catalogMessages);
   const empty = cell.lines.length === 0;
   const lines = empty ? null : cell.lines.length === 1 ? <span className={styles.text}>{cell.lines[0]}</span> : (
     <ul className={styles.lines} role="list">
@@ -34,13 +37,13 @@ function CellValue({ cell }: { cell: ComparisonCell }) {
           <span className={styles.text} aria-hidden="true">
             —
           </span>
-          <VisuallyHidden>没有记录</VisuallyHidden>
+          <VisuallyHidden>{m.noRecord}</VisuallyHidden>
         </>
       ) : (
         lines
       )}
       {cell.layer === undefined ? null : <FieldLayerMark layer={cell.layer} />}
-      {cell.differs ? <VisuallyHidden>（与{versionLabel(0)} 不同）</VisuallyHidden> : null}
+      {cell.differs ? <VisuallyHidden>{m.differsFrom(versionLabel(0))}</VisuallyHidden> : null}
     </div>
   );
 }
@@ -51,14 +54,15 @@ function CellValue({ cell }: { cell: ComparisonCell }) {
  * 显式写出 ARIA 角色，是因为 Safari 在把表格元素改成块级显示后会丢掉表格语义（与 DataTable 相同）。
  */
 export function ComparisonTable({ releases, rows, defaultReleaseId, renderViewLink }: ComparisonTableProps) {
+  const m = useMessages(catalogMessages);
   return (
     <div className={styles.container}>
       <table className={styles.table} role="table">
-        <caption className={styles.caption}>各个发行的对比</caption>
+        <caption className={styles.caption}>{m.releaseComparison}</caption>
         <thead role="rowgroup">
           <tr role="row">
             <th scope="col" role="columnheader" className={styles.corner}>
-              <VisuallyHidden>项目</VisuallyHidden>
+              <VisuallyHidden>{m.item}</VisuallyHidden>
             </th>
             {releases.map((release, index) => (
               <th key={release.id} scope="col" role="columnheader" className={styles.version}>

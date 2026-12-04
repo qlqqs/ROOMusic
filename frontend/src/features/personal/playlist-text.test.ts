@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addedText, overLimitText, playlistMessages, playlistMetaText } from "./playlist-text";
+import { addedText, overLimitText, playlistFailureMessages, playlistMetaText } from "./playlist-text";
 
 describe("歌单时长的三种显示状态", () => {
   it.each([
@@ -73,8 +73,8 @@ describe("歌单加入与超限提示", () => {
   });
 
   it("容量与版本冲突有具体可操作的提示", () => {
-    expect(playlistMessages.playlist_limit_reached).toBe("最多 1,000 个歌单。请先删除部分歌单再新建。");
-    expect(playlistMessages.playlist_track_limit_reached).toBe("歌单最多 10,000 首，无法添加更多曲目。");
-    expect(playlistMessages.revision_conflict).toBe("歌单已在其他地方修改，已重新加载，请重试。");
+    expect(playlistFailureMessages().playlist_limit_reached).toBe("最多 1,000 个歌单。请先删除部分歌单再新建。");
+    expect(playlistFailureMessages().playlist_track_limit_reached).toBe("歌单最多 10,000 首，无法添加更多曲目。");
+    expect(playlistFailureMessages().revision_conflict).toBe("歌单已在其他地方修改，已重新加载，请重试。");
   });
 });

@@ -1,9 +1,11 @@
 import { Heart } from "lucide-react";
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { Button, type MenuAction } from "../../../shared/ui";
 import { favoriteFailureText, uncertainFavoriteText, useFavoriteToggle } from "../hooks/use-favorite-toggle";
 import type { FavoriteTarget } from "./favorite-button";
 import { useFavoriteStatus } from "./favorite-status-scope";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 /**
  * 心形的菜单项版本（窄屏的曲目行把心形收进“更多”）：“收藏”或“取消收藏”，状态与心形相同（来自所在的 FavoriteStatusScope）。
@@ -11,7 +13,8 @@ import { useFavoriteStatus } from "./favorite-status-scope";
  * 结果不确定且重读也失败时，与心形一样给出“重新读取”（retry，由调用方放在菜单旁），否则菜单项会一直不可用。
  */
 export function useFavoriteMenuAction(target: FavoriteTarget, report: (text: string) => void): { action: MenuAction; retry: ReactNode } {
-  const subject = target.kind === "artist" ? `“${target.title}”` : `《${target.title}》`;
+  const m = useMessages(personalMessages);
+  const subject = target.kind === "artist" ? m.artistName(target.title) : m.work(target.title);
   const status = useFavoriteStatus();
   const { toggle, failure } = useFavoriteToggle(target.kind, target.id);
   const pressed = status.statusOf(target.kind, target.id);
@@ -25,7 +28,7 @@ export function useFavoriteMenuAction(target: FavoriteTarget, report: (text: str
   }, [uncertainText]);
   const action: MenuAction = {
     id: "favorite",
-    label: pressed === true ? "取消收藏" : "收藏",
+    label: pressed === true ? m.unfavorite : m.favorite,
     icon: <Heart size={16} fill={pressed === true ? "currentColor" : "none"} />,
     disabled: pressed === undefined || busy,
     onSelect: () => {
@@ -35,8 +38,8 @@ export function useFavoriteMenuAction(target: FavoriteTarget, report: (text: str
     },
   };
   const retry = waiting ? (
-    <Button aria-label={`重新加载${subject}的收藏状态`} data-favorite-retry="" onClick={status.reread}>
-      重新加载
+    <Button aria-label={m.reloadFavorite(subject)} data-favorite-retry="" onClick={status.reread}>
+      {m.reload}
     </Button>
   ) : null;
   return { action, retry };

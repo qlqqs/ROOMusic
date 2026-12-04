@@ -6,17 +6,21 @@ import { ratingFailureText, useRatingWrite } from "../hooks/use-rating";
 import { RatingStars } from "./rating-stars";
 import { useRatingStatus } from "./rating-status-scope";
 import styles from "./rating-control.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 export type RatingTarget = { kind: FavoriteKind; id: string; title: string };
 
 /** 读屏名里的对象：作品名用书名号，艺人用引号（同心形）。 */
 export function ratingSubject(target: RatingTarget): string {
-  return target.kind === "artist" ? `“${target.title}”` : `《${target.title}》`;
+  const m = messagesFor(personalMessages);
+  return target.kind === "artist" ? m.artistName(target.title) : m.work(target.title);
 }
 
 /** 还没读到评分时读屏与提示说什么。 */
 export function unavailableRatingText(failed: boolean): string {
-  return failed ? "暂时无法加载评分" : "正在加载评分…";
+  const m = messagesFor(personalMessages);
+  return failed ? m.ratingLoadFailed : m.ratingLoading;
 }
 
 type RatingControlProps = {
@@ -36,6 +40,7 @@ type RatingControlProps = {
  * 专辑与艺人详情的头部、全屏播放器与评分浮层都用它。
  */
 export function RatingControl({ target, size = "md", message = "visible", placement = "inline", autoFocus = false, onSaved }: RatingControlProps) {
+  const m = useMessages(personalMessages);
   const status = useRatingStatus();
   const { write } = useRatingWrite(target.kind, target.id);
   const [text, setText] = useState("");
@@ -44,7 +49,7 @@ export function RatingControl({ target, size = "md", message = "visible", placem
   return (
     <span className={cx(styles.control, placement === "header" && styles.header)}>
       <RatingStars
-        label={`评分${ratingSubject(target)}`}
+        label={m.rateSubject(ratingSubject(target))}
         value={value}
         unavailableText={unavailableRatingText(status.failed)}
         busy={status.pendingOf(target.kind, target.id)}

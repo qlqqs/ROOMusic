@@ -5,27 +5,31 @@ import opraLogo from "../../../assets/opra/opra-logo.png";
 import type { PeqDocument } from "./document";
 import { useOpraProduct, useOpraSearch } from "./hooks";
 import styles from "./peq.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 const OPRA_REPOSITORY = "https://github.com/opra-project/OPRA";
 
 /** OPRA 的署名：标识、一句简介与仓库链接（OPRA 的使用要求）。 */
 function OpraAttribution() {
+  const m = useMessages(playerMessages);
   return (
     <footer className={styles.attribution}>
       <img src={opraLogo} alt="OPRA" width={60} height={24} />
       <p>
-        OPRA 是社区维护的耳机校正曲线目录，数据按 CC BY-SA 4.0 许可使用。<a href={OPRA_REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
+        {m.opraAbout}<a href={OPRA_REPOSITORY} target="_blank" rel="noreferrer">GitHub</a>
       </p>
     </footer>
   );
 }
 
 function ProductEqs({ productId, onBack, onApply }: { productId: string; onBack: () => void; onApply: (peq: PeqDocument) => void }) {
+  const m = useMessages(playerMessages);
   const product = useOpraProduct(productId);
   return (
     <div className={styles.panelBody}>
       <div className={styles.productHeader}>
-        <Button variant="icon" icon={<ChevronLeft size={18} />} label="返回" onClick={onBack} />
+        <Button variant="icon" icon={<ChevronLeft size={18} />} label={m.back} onClick={onBack} />
         {product.data === undefined ? null : <span className={styles.productName}>{product.data.product.vendor} {product.data.product.name}</span>}
       </div>
       {product.isError ? <QueryFailure query={product} /> : null}
@@ -35,9 +39,9 @@ function ProductEqs({ productId, onBack, onApply }: { productId: string; onBack:
             <div className={styles.eqText}>
               <strong className={styles.author}>{eq.author}</strong>
               {eq.details === "" ? null : <span className={styles.meta}>{eq.details}</span>}
-              {eq.link === "" ? null : <a className={styles.meta} href={eq.link} target="_blank" rel="noreferrer">来源</a>}
+              {eq.link === "" ? null : <a className={styles.meta} href={eq.link} target="_blank" rel="noreferrer">{m.source}</a>}
             </div>
-            <Button variant="primary" onClick={() => onApply(eq.peq)}>套用</Button>
+            <Button variant="primary" onClick={() => onApply(eq.peq)}>{m.apply}</Button>
           </li>
         ))}
       </ul>
@@ -46,21 +50,22 @@ function ProductEqs({ productId, onBack, onApply }: { productId: string; onBack:
 }
 
 function OpraBrowser({ onApply }: { onApply: (peq: PeqDocument) => void }) {
+  const m = useMessages(playerMessages);
   const [query, setQuery] = useState("");
   const [productId, setProductId] = useState<string | null>(null);
   const search = useOpraSearch(query);
   if (productId !== null) return <ProductEqs productId={productId} onBack={() => setProductId(null)} onApply={onApply} />;
   return (
     <div className={styles.panelBody}>
-      <TextField label="耳机型号" type="search" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
+      <TextField label={m.headphoneModel} type="search" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
       {search.isError ? <QueryFailure query={search} /> : null}
-      {query.trim() !== "" && search.data?.length === 0 ? <p className={styles.meta}>没有找到</p> : null}
+      {query.trim() !== "" && search.data?.length === 0 ? <p className={styles.meta}>{m.notFound}</p> : null}
       <ul className={styles.list}>
         {query.trim() === "" ? null : search.data?.map((product) => (
           <li key={product.productId}>
             <button type="button" className={styles.option} onClick={() => setProductId(product.productId)}>
               <span>{product.vendor} {product.name}</span>
-              <span className={styles.meta}>{product.eqCount} 个配置</span>
+              <span className={styles.meta}>{m.configCount(product.eqCount)}</span>
             </button>
           </li>
         ))}
@@ -71,10 +76,11 @@ function OpraBrowser({ onApply }: { onApply: (peq: PeqDocument) => void }) {
 
 /** 耳机校正：搜索型号，选一条 OPRA 配置套用。 */
 export function OpraDialog({ open, onApply, onClose }: { open: boolean; onApply: (peq: PeqDocument) => void; onClose: () => void }) {
+  const m = useMessages(playerMessages);
   const titleId = useId();
   return (
     <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose} closeOnBackdrop>
-      <DialogHeader titleId={titleId} title="耳机校正" onClose={onClose} />
+      <DialogHeader titleId={titleId} title={m.headphoneCorrection} onClose={onClose} />
       <DialogBody>
         <OpraBrowser onApply={onApply} />
         <OpraAttribution />

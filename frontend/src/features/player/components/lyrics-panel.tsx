@@ -1,10 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, QueryContent, VisuallyHidden } from "../../../shared/ui";
 import type { PlainLyricsLine, SyncedLyricsLine } from "../api/decoders";
 import { activeGroupIndex, followIndex, groupSyncedLines, type LyricsGroup } from "../engine/lyrics";
 import { useTrackLyrics } from "../hooks/use-track-lyrics";
 import { usePlayerEngine, usePlayerProgressSelector } from "../player-provider";
 import styles from "./lyrics-panel.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 // 当前组的中线停在可视区的哪个高度：默认正中，大字号外观偏上。
 const CENTER_ANCHOR = 0.5;
@@ -16,15 +18,16 @@ const LARGE_ANCHOR = 0.35;
  * size="large" 是全屏宽屏右栏的大字号外观：当前行最亮最大、已唱过的更暗，当前行停在约 35% 高度。
  */
 export function LyricsPanel({ trackId, size = "default" }: { trackId: string; size?: "default" | "large" }) {
+  const m = useMessages(playerMessages);
   const query = useTrackLyrics(trackId);
   const headingId = useId();
   const anchor = size === "large" ? LARGE_ANCHOR : CENTER_ANCHOR;
   return <section className={styles.panel} data-size={size} aria-labelledby={headingId}>
-    <h2 id={headingId} className={styles.heading}><VisuallyHidden>歌词</VisuallyHidden></h2>
+    <h2 id={headingId} className={styles.heading}><VisuallyHidden>{m.lyrics}</VisuallyHidden></h2>
     <div className={styles.frame}>
-      <QueryContent query={query} loading={<p className={styles.state}>正在加载歌词…</p>}>
+      <QueryContent query={query} loading={<p className={styles.state}>{m.loadingLyrics}</p>}>
         {(lyrics) => {
-          if (lyrics === null) return <p className={styles.state}>此曲目没有歌词</p>;
+          if (lyrics === null) return <p className={styles.state}>{m.noLyrics}</p>;
           // 按曲目重建：关闭跟随等界面状态不带到下一首。
           return lyrics.kind === "synced" ? <SyncedLyrics key={trackId} lines={lyrics.lines} anchor={anchor} /> : <PlainLyrics key={trackId} lines={lyrics.lines} />;
         }}
@@ -35,6 +38,7 @@ export function LyricsPanel({ trackId, size = "default" }: { trackId: string; si
 
 /** 纯文本歌词：空行分段，不高亮、不可点。可滚动区域本身可聚焦，键盘用户才能滚动阅读。 */
 function PlainLyrics({ lines }: { lines: readonly PlainLyricsLine[] }) {
+  const m = useMessages(playerMessages);
   const paragraphs = useMemo(() => {
     const result: string[][] = [];
     let paragraph: string[] = [];
@@ -48,7 +52,7 @@ function PlainLyrics({ lines }: { lines: readonly PlainLyricsLine[] }) {
     return result;
   }, [lines]);
   return <>
-    <div className={styles.scroller} role="group" aria-label="歌词文本" tabIndex={0}>
+    <div className={styles.scroller} role="group" aria-label={m.lyricsText} tabIndex={0}>
       <div className={styles.text}>
         {paragraphs.map((paragraph, index) => <p key={index} className={styles.paragraph}>{paragraph.map((text, lineIndex) => <span key={lineIndex} className={styles.plainLine}>{text}</span>)}</p>)}
       </div>
@@ -68,6 +72,7 @@ function centerGroup(scroller: HTMLElement | null, list: HTMLElement | null, ind
 }
 
 function SyncedLyrics({ lines, anchor }: { lines: readonly SyncedLyricsLine[]; anchor: number }) {
+  const m = useMessages(playerMessages);
   const engine = usePlayerEngine();
   const groups = useMemo(() => groupSyncedLines(lines), [lines]);
   // 只订阅“当前组下标”与“可否定位”：约每秒 4 次的进度事件在组没变时不会重绘整份歌词。
@@ -106,7 +111,7 @@ function SyncedLyrics({ lines, anchor }: { lines: readonly SyncedLyricsLine[]; a
 
   const tabStop = target >= 0 ? target : groups.findIndex((group) => group.lines.length > 0);
   return <>
-    <div ref={scroller} className={styles.scroller} role="group" aria-label="逐行歌词" {...(seekable ? {} : { tabIndex: 0 })}
+    <div ref={scroller} className={styles.scroller} role="group" aria-label={m.syncedLyrics} {...(seekable ? {} : { tabIndex: 0 })}
       onWheel={() => setFollowing(false)} onTouchMove={() => setFollowing(false)} onKeyDown={onKeyDown}
       onPointerDown={(event) => { if (event.target === event.currentTarget) setFollowing(false); }}>
       <ol ref={list} role="list" className={styles.list}>
@@ -126,7 +131,7 @@ function SyncedLyrics({ lines, anchor }: { lines: readonly SyncedLyricsLine[]; a
       </ol>
     </div>
     <div className={styles.footer}>
-      {following || target < 0 ? null : <Button onClick={() => setFollowing(true)}>回到当前行</Button>}
+      {following || target < 0 ? null : <Button onClick={() => setFollowing(true)}>{m.backToCurrentLine}</Button>}
     </div>
   </>;
 }

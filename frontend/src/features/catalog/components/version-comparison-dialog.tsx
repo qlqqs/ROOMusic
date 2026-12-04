@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, type RefObject } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { type RefObject, useId, useRef } from "react";
 import { DialogBody, DialogHeader, ModalDialog, Notice, QueryContent, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { ReleaseComparisonDTO } from "../api/decoders";
 import type { AlbumSearch } from "../album-search";
@@ -8,6 +7,8 @@ import { comparisonRows, versionLabel } from "../comparison";
 import { useReleaseComparison } from "../hooks/use-release-comparison";
 import { ComparisonTable } from "./comparison-table";
 import styles from "./version-comparison-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type VersionComparisonDialogProps = {
   open: boolean;
@@ -23,18 +24,18 @@ type ContentProps = Pick<VersionComparisonDialogProps, "groupId" | "list" | "onC
 };
 
 function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProps, "groupId" | "list" | "onClose"> & { comparison: ReleaseComparisonDTO }) {
+  const m = useMessages(catalogMessages);
   const { releases } = comparison;
   // 对话框打开期间别人重新扫描、版本只剩一个：没有可以对比的内容，如实说明。
   if (releases.length < 2) {
-    return <Notice tone="info" title="目前只有一个发行">此专辑已发生变化，没有可对比的发行。</Notice>;
+    return <Notice tone="info" title={m.onlyOneRelease}>{m.onlyOneReleaseHint}</Notice>;
   }
   const rows = comparisonRows(releases);
   const first = releases[0];
   return (
     <>
       <p className={styles.lead}>
-        与{versionLabel(0)} 不同之处用金色下划线标出。
-        {first?.id === comparison.default_release_id ? `${versionLabel(0)} 是此专辑的默认发行。` : ""}
+        {m.comparisonHint(versionLabel(0), first?.id === comparison.default_release_id)}
       </p>
       <ComparisonTable
         releases={releases}
@@ -49,14 +50,14 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
             state={{ albumList: list }}
             onClick={onClose}
           >
-            查看此发行
+            {m.viewRelease}
             <VisuallyHidden>（{versionLabel(index)}）</VisuallyHidden>
           </Link>
         )}
       />
       {comparison.release_count > releases.length ? (
         <p className={styles.note}>
-          共 {formatCount(comparison.release_count)} 个发行，此处只比较前 {formatCount(releases.length)} 个。
+          {m.comparedSubset(comparison.release_count, releases.length)}
         </p>
       ) : null}
     </>
@@ -65,12 +66,13 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
 
 /** 对话框的内容：只在打开时挂载，所以对比数据在打开之后才读取，关闭即丢弃。 */
 function ComparisonContent({ groupId, list, onClose, titleId, headingRef }: ContentProps) {
+  const m = useMessages(catalogMessages);
   const comparison = useReleaseComparison(groupId);
   return (
     <>
-      <DialogHeader titleId={titleId} title="对比发行" headingRef={headingRef} onClose={onClose} sticky />
+      <DialogHeader titleId={titleId} title={m.compareReleases} headingRef={headingRef} onClose={onClose} sticky />
       <DialogBody>
-        <QueryContent query={comparison} loading={<Skeleton label="正在加载发行对比…" lines={6} />}>
+        <QueryContent query={comparison} loading={<Skeleton label={m.loadingComparison} lines={6} />}>
           {(data) => <ComparisonBody comparison={data} groupId={groupId} list={list} onClose={onClose} />}
         </QueryContent>
       </DialogBody>

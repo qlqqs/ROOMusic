@@ -16,6 +16,8 @@ import { QueueButton } from "./queue-drawer";
 import { SignalPathButton } from "./signal-path";
 import { WaveformSeek } from "./waveform-seek";
 import styles from "./player-bar.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 type PlayerBarProps = {
   /** 当前曲目旁的动作（例如收藏的心形）：由 app 组合，player 不认识这些功能；没有当前曲目时不调用。 */
@@ -28,10 +30,11 @@ const noRefs: readonly never[] = [];
 
 /** 封面按钮：放大成全屏播放器，全屏从封面的位置展开。悬停或键盘聚焦时封面压暗，中间一个向上箭头。 */
 function ExpandArtworkButton({ track }: { track: PlayerTrack }) {
+  const m = useMessages(playerMessages);
   const { openPlayer } = useFullscreenPlayer();
-  const tip = useTooltip("打开全屏播放器");
+  const tip = useTooltip(m.openPlayer);
   return <>
-    <button type="button" className={styles.cover} aria-label="打开全屏播放器" {...tip.triggerProps} onClick={(event) => openPlayer(event.currentTarget)}>
+    <button type="button" className={styles.cover} aria-label={m.openPlayer} {...tip.triggerProps} onClick={(event) => openPlayer(event.currentTarget)}>
       <PlayerArtwork track={track} />
       <span className={styles.coverHint} aria-hidden="true"><ChevronUp size={20} /></span>
     </button>
@@ -60,11 +63,12 @@ function ProgressLine() {
  * 底边一条进度线。
  */
 export function PlayerBar({ renderCurrentTrackActions, renderQueueActions }: PlayerBarProps = {}) {
+  const m = useMessages(playerMessages);
   const track = usePlayerSelector((snapshot) => snapshot.current?.track);
   // 无当前曲目时没有封面可打开全屏，仍须能选择其他在线设备或接手离线设备的队列。
   const showDevice = usePlayerSelector((snapshot) => (!snapshot.isLocal && snapshot.device !== null)
     || (snapshot.current === null && snapshot.devices.some((row) => !row.isLocal && (row.device.online || (row.zone?.current ?? null) !== null))));
-  return <section aria-label="播放器" className={styles.bar} data-device-visible={showDevice ? "" : undefined}>
+  return <section aria-label={m.player} className={styles.bar} data-device-visible={showDevice ? "" : undefined}>
     <div className={styles.identity}>
       {track === undefined ? <div className={styles.text}><PlayerFaultInline /></div> : <><ExpandArtworkButton track={track} /><div className={styles.text}>
         <p className={styles.title} title={track.title}>{track.title}</p>

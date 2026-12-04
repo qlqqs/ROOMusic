@@ -1,16 +1,19 @@
 import { ListEnd, ListStart, Shuffle } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { ReleaseDetailDTO } from "../../catalog";
-import { Button, FailureNotice, PlayButton, type MenuAction } from "../../../shared/ui";
+import { Button, FailureNotice, type MenuAction, PlayButton } from "../../../shared/ui";
 import { playerTracksOf } from "../engine/tracks";
 import { unplayableText } from "../engine/capability";
 import { MAX_QUEUE_ENTRIES, type PlayerTrack } from "../engine/queue";
 import { usePlaybackCapabilities } from "../hooks/use-playback-capabilities";
 import { usePlayerEngine, usePlayerSelector } from "../player-provider";
 import styles from "./album-playback-actions.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 function reasonOf(track: PlayerTrack, table: ReturnType<typeof usePlaybackCapabilities>["data"]): string | null {
-  if (table === undefined) return "正在检查播放能力";
+  const m = messagesFor(playerMessages);
+  if (table === undefined) return m.checkingPlaybackShort;
   const verdict = table.verdictOf(track.source);
   if (verdict.playable) return null;
   return unplayableText(verdict);
@@ -32,13 +35,12 @@ type AlbumPlayback = {
 
 type Kind = "play" | "shuffle" | "next" | "enqueue";
 
-const doneText: Readonly<Record<Kind, string>> = { play: "已选择", shuffle: "已随机播放", next: "已设为下一首播放", enqueue: "已加入队列" };
-
 /**
  * 专辑头部的播放动作：页面（app）把它们与收藏、“添加到歌单…”、管理员的项组合成一条操作行与一个“更多”菜单。
  * 四种动作都只放这个版本里能播放的曲目，跳过的曲目数写在结果里；队列放不下时整批不放并说明。
  */
 export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailDTO; groupId: string }): AlbumPlayback {
+  const m = useMessages(playerMessages);
   const engine = usePlayerEngine();
   // 只订阅两个基本值：当前曲目是否属于这张专辑、播放区的意图是不是播放（与播放栏的播放键同一判定）。
   const ours = usePlayerSelector((snapshot) => {
@@ -53,7 +55,7 @@ export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailD
   const playable = capability.data === undefined ? [] : tracks.filter((track) => reasonOf(track, capability.data) === null);
   const skipped = tracks.length - playable.length;
   const unavailable = playable.length === 0;
-  const disabledReason = capability.isError ? "无法检查播放能力，请重试。" : capability.data === undefined ? "正在检查播放能力…" : unavailable ? "此发行没有可播放的曲目。" : null;
+  const disabledReason = capability.isError ? m.checkPlaybackFailed : capability.data === undefined ? m.checkingPlayback : unavailable ? m.releaseNotPlayable : null;
   function perform(kind: Kind) {
     let result;
     if (kind === "shuffle") {
@@ -67,33 +69,33 @@ export function useAlbumPlayback({ release, groupId }: { release: ReleaseDetailD
     else if (kind === "next") result = engine.playNext(playable);
     else result = engine.enqueue(playable);
     if (result === "queue_full") {
-      setNotice({ text: "队列已满，请先移除部分条目。", quiet: false });
+      setNotice({ text: m.queueFull, quiet: false });
       return;
     }
-    setNotice({ text: `${doneText[kind]} ${playable.length} 首${skipped === 0 ? "。" : `，跳过 ${skipped} 首不可播放的曲目。`}`, quiet: (kind === "play" || kind === "shuffle") && skipped === 0 });
+    setNotice({ text: m.albumDone(kind, playable.length, skipped), quiet: (kind === "play" || kind === "shuffle") && skipped === 0 });
   }
   return {
     play: (
       ours ? (
         // 正在放这张专辑：按下去暂停或从原处继续，不再从第一首重放。
-        <PlayButton size="page" tone="ink" playing={intendsPlay} label={intendsPlay ? "暂停播放" : "继续播放"} onClick={() => (intendsPlay ? engine.pause() : engine.play())} />
+        <PlayButton size="page" tone="ink" playing={intendsPlay} label={intendsPlay ? m.pausePlayback : m.resumePlayback} onClick={() => (intendsPlay ? engine.pause() : engine.play())} />
       ) : (
-        <PlayButton size="page" tone="ink" label="播放整张专辑" disabled={unavailable} onClick={() => perform("play")} />
+        <PlayButton size="page" tone="ink" label={m.playAlbum} disabled={unavailable} onClick={() => perform("play")} />
       )
     ),
     shuffle: (
       <Button icon={<Shuffle size={16} />} disabled={unavailable} onClick={() => perform("shuffle")}>
-        随机播放
+        {m.shuffle}
       </Button>
     ),
     actions: [
-      { id: "play-next", label: "下一首播放", icon: <ListStart size={16} />, disabled: unavailable, onSelect: () => perform("next") },
-      { id: "enqueue", label: "加入队列", icon: <ListEnd size={16} />, disabled: unavailable, onSelect: () => perform("enqueue") },
+      { id: "play-next", label: m.playNext, icon: <ListStart size={16} />, disabled: unavailable, onSelect: () => perform("next") },
+      { id: "enqueue", label: m.addToQueue, icon: <ListEnd size={16} />, disabled: unavailable, onSelect: () => perform("enqueue") },
     ],
     status: (
       <div className={styles.status}>
-        {disabledReason === null ? skipped > 0 ? <p>播放或加入队列时会跳过 {skipped} 首不可播放的曲目。</p> : null : <p>{disabledReason}</p>}
-        {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>重试检查</Button>} /> : null}
+        {disabledReason === null ? skipped > 0 ? <p>{m.willSkip(skipped)}</p> : null : <p>{disabledReason}</p>}
+        {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>{m.retryCheck}</Button>} /> : null}
         <p role="status" className={notice.quiet ? styles.quiet : undefined}>
           {notice.text}
         </p>

@@ -1,10 +1,13 @@
 import { ChevronRight } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { Panel, QueryContent, Skeleton, VisuallyHidden, type PaginationLinkProps, type QuerySource } from "../../../shared/ui";
+import { type PaginationLinkProps, Panel, QueryContent, type QuerySource, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { SearchPaginationDTO } from "../api/decoders";
 import { SearchPagination } from "./search-pagination";
 import styles from "./result-section.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { type SearchCategory } from "../search-params";
+import { searchMessages } from "../messages";
 
 type ResultPage<T> = { items: readonly T[]; pagination: SearchPaginationDTO };
 type ResultQuery<T> = QuerySource<ResultPage<T>> & { isPlaceholderData: boolean };
@@ -14,9 +17,9 @@ export function resultTotalText(pagination: Pick<SearchPaginationDTO, "total" | 
   return `${formatCount(pagination.total)}${pagination.total_relation === "gte" ? "+" : ""}`;
 }
 
-/** 带量词的结果数：“14 张”“1,000+ 首”。 */
-export function resultCountText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">, unit: string): string {
-  return `${resultTotalText(pagination)} ${unit}`;
+/** 带量词的结果数：“14 张”“1,000+ 首”（英文“14 albums”）。 */
+export function resultCountText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">, kind: SearchCategory): string {
+  return messagesFor(searchMessages).countOf(kind, resultTotalText(pagination));
 }
 
 type OverviewSectionProps<T> = {
@@ -31,9 +34,10 @@ type OverviewSectionProps<T> = {
 
 /** “全部”总览里的一块：标题、右侧入口，各自加载、失败与重试（只影响这一块）。 */
 export function OverviewSection<T>({ title, query, action, loading, children }: OverviewSectionProps<T>) {
+  const m = useMessages(searchMessages);
   return (
     <Panel title={title} action={action}>
-      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}…`} lines={3} />}>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={m.findingKind(title)} lines={3} />}>
         {({ items }) => (
           <div className={styles.results} aria-busy={query.isPlaceholderData}>
             {children(items)}
@@ -45,11 +49,12 @@ export function OverviewSection<T>({ title, query, action, loading, children }: 
 }
 
 /** 区块标题行右侧的“全部 N 首”：进入这一类的完整列表。 */
-export function MoreLink({ render, pagination, unit }: { render: (children: ReactNode, className: string) => ReactNode; pagination: SearchPaginationDTO | undefined; unit: string }) {
+export function MoreLink({ render, pagination, kind }: { render: (children: ReactNode, className: string) => ReactNode; pagination: SearchPaginationDTO | undefined; kind: SearchCategory }) {
+  const m = useMessages(searchMessages);
   if (pagination === undefined) return null;
   return render(
     <>
-      全部 {resultCountText(pagination, unit)}
+      {m.allCount(resultCountText(pagination, kind))}
       <ChevronRight size={16} aria-hidden="true" />
     </>,
     styles.more ?? "",
@@ -72,6 +77,7 @@ type CategorySectionProps<T> = {
  * 翻页时旧结果保持可见并标 aria-busy；点页码链接时把这一块的标题滚到视野顶部并聚焦。
  */
 export function CategorySection<T>({ title, query, emptyText, renderPageLink, loading, children }: CategorySectionProps<T>) {
+  const m = useMessages(searchMessages);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const showTop = () => {
     const heading = headingRef.current;
@@ -86,20 +92,20 @@ export function CategorySection<T>({ title, query, emptyText, renderPageLink, lo
           {title}
         </h2>
       </VisuallyHidden>
-      <QueryContent query={query} loading={loading ?? <Skeleton label={`正在查找${title}…`} lines={5} />}>
+      <QueryContent query={query} loading={loading ?? <Skeleton label={m.findingKind(title)} lines={5} />}>
         {({ items, pagination }) => {
           if (pagination.total === 0 && items.length === 0 && pagination.page === 1) return <p className={styles.empty}>{emptyText}</p>;
           return (
             <div className={styles.results} aria-busy={query.isPlaceholderData}>
               {items.length === 0 ? (
                 <p className={styles.empty}>
-                  此页没有结果。 {renderPageLink(1, { className: "", rel: "prev", children: "返回第一页", onClick: showTop })}
+                  {m.pageEmpty} {renderPageLink(1, { className: "", rel: "prev", children: m.backToFirstPage, onClick: showTop })}
                 </p>
               ) : (
                 children(items)
               )}
               <SearchPagination
-                label={`${title}结果分页`}
+                label={m.resultPagination(title)}
                 page={pagination.page}
                 hasMore={pagination.has_more}
                 renderLink={(target, props) => renderPageLink(target, { ...props, onClick: showTop })}

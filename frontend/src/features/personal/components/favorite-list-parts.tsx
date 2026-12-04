@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button } from "../../../shared/ui";
 import styles from "./favorites-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 // 收藏列表（我喜欢的音乐、我的收藏）共用的翻页版本、回到顶部与“列表有更新”。
 
@@ -36,11 +38,12 @@ export function useResultsTop() {
 }
 
 export function UpdatedHint({ onRefresh }: { onRefresh: () => void }) {
+  const m = useMessages(personalMessages);
   return (
     <p className={styles.updated}>
-      列表有更新。{" "}
+      {m.listUpdated}{" "}
       <Button onClick={onRefresh}>
-        刷新
+        {m.refresh}
       </Button>
     </p>
   );

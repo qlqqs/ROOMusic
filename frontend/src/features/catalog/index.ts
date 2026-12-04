@@ -15,7 +15,7 @@ export { albumListSearchFromState, MAX_SEARCH_BYTES, parseAlbumDetailSearch, par
 export { artworkPath, fetchTrackSummaries } from "./api/endpoints";
 export { releaseSummaryDecoder } from "./api/decoders";
 export { albumArtistRefsOf, MAX_TRACK_SUMMARY_BATCH, trackArtistOf, trackArtistRefsOf, trackSummaryDecoder, trackTitleOf, type TrackSummaryDTO } from "./api/track-summary";
-export { artistFilterRoles, artistInitialGroups, artistMetaText, artistRoleLabels, artistRoles, artistRolesText, artistSummaryDecoder, initialGroupLabel, type ArtistInitialGroup, type ArtistRole, type ArtistSummaryDTO } from "./api/artist-summary";
+export { artistFilterRoles, artistInitialGroups, artistMetaText, artistRoleLabel, artistRoles, artistRolesText, artistSummaryDecoder, initialGroupLabel, type ArtistInitialGroup, type ArtistRole, type ArtistSummaryDTO } from "./api/artist-summary";
 export { ArtistLinksScope, ArtistNames, useArtistLinksReady } from "./components/artist-names";
 export { ArtistMeta } from "./components/artist-meta";
 export { ArtistMonogram, monogramOf } from "./components/artist-monogram";

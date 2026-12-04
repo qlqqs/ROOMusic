@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { formatDuration } from "../../../shared/lib/duration";
-import { DataTable, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { type Column, DataTable, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { SearchTrackItemDTO } from "../api/decoders";
 import { matchNote } from "../match-note";
 import { ArtistNames, Cover, trackArtistOf, trackArtistRefsOf, trackTitleOf } from "../../catalog";
 import styles from "./track-results.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { searchMessages } from "../messages";
 
 type TrackResultsProps = {
   items: readonly SearchTrackItemDTO[];
@@ -18,11 +20,12 @@ type TrackResultsProps = {
  * 标题下方一行小字说明匹配到了什么。全局曲目结果只有当前存在的曲目；万一出现缺失的曲目，照历史页的做法标“文件缺失”、专辑名不做链接。
  */
 export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
+  const m = useMessages(searchMessages);
   const columns = useMemo(
     (): Column<SearchTrackItemDTO>[] => [
       {
         id: "track",
-        header: "曲目",
+        header: m.track,
         rowHeader: true,
         truncate: true,
         width: "40%",
@@ -38,7 +41,7 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
               <span className={styles.title}>{title}</span>
               {item.present ? null : (
                 <span className={styles.tag}>
-                  <StatusTag tone="outline">文件缺失</StatusTag>
+                  <StatusTag tone="outline">{m.fileMissing}</StatusTag>
                 </span>
               )}
               {note === null ? null : <span className={styles.note}>{note}</span>}
@@ -48,7 +51,7 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
       },
       {
         id: "artist",
-        header: "艺人",
+        header: m.artist,
         truncate: true,
         width: "22%",
         secondary: true,
@@ -57,7 +60,7 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
       },
       {
         id: "album",
-        header: "专辑",
+        header: m.album,
         truncate: true,
         width: "26%",
         secondary: true,
@@ -73,22 +76,22 @@ export function TrackResults({ items, renderTrackActions }: TrackResultsProps) {
       },
       {
         id: "actions",
-        header: "操作",
+        header: m.actions,
         // 与其他曲目表一致：动作列平时只有悬停才出现的图标，表头不写字，名称只给读屏。
-        headerContent: <VisuallyHidden>操作</VisuallyHidden>,
+        headerContent: <VisuallyHidden>{m.actions}</VisuallyHidden>,
         hideLabelWhenStacked: true,
         besideRowHeader: true,
         cell: (item) => renderTrackActions(item),
       },
       {
         id: "duration",
-        header: "时长",
+        header: m.duration,
         numeric: true,
         secondary: true,
         cell: (item) => <span className={styles.duration}>{formatDuration(item.duration_seconds)}</span>,
       },
     ],
-    [renderTrackActions],
+    [renderTrackActions, m],
   );
-  return <DataTable caption="曲目结果" columns={columns} rows={items} rowKey={(item) => item.track_id} contextRows />;
+  return <DataTable caption={m.trackResults} columns={columns} rows={items} rowKey={(item) => item.track_id} contextRows />;
 }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, type MouseEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { ArtistRefDTO, ReleaseMediumDTO, ReleaseTrackDTO } from "../api/decoders";
@@ -10,6 +10,8 @@ import { ArtistNames } from "./artist-names";
 import { Equalizer } from "./equalizer";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import styles from "./release-media.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 /** 一次定位请求：token 区分不同的到达（同一首曲目在后退、前进时会以新的 token 再来一次）。 */
 export type TrackLocate = { trackId: string; token: string };
@@ -123,11 +125,12 @@ const TrackRow = memo(function TrackRow({
   focusToken: string | undefined;
   highlighted: boolean;
 }) {
+  const m = useMessages(catalogMessages);
   // 作品里的曲目在作品小标题下面，行内只写乐章名；标题被人工修正或自动补全过（M7 I）时写修正后的标题。
   const marks = track.field_layers;
   const titleMarked = hasFieldMark(marks, "title");
   const shownTitle = titleMarked ? track.title : (track.work?.movement ?? track.title);
-  const title = shownTitle.trim() === "" ? "（无标题）" : shownTitle;
+  const title = shownTitle.trim() === "" ? m.untitled : shownTitle;
   const artist = track.artist.trim();
   const composers = composersOf(track, columns.sharedCredits);
   const composerText = composers.map((credit) => credit.name).join("、");
@@ -169,7 +172,7 @@ const TrackRow = memo(function TrackRow({
               // 曲号缺失时不按位置补号（ADR 0009 第 3.3 节）。
               <>
                 <span aria-hidden="true">—</span>
-                <VisuallyHidden>曲号未知</VisuallyHidden>
+                <VisuallyHidden>{m.trackNumberUnknown}</VisuallyHidden>
               </>
             )
           ) : (
@@ -179,8 +182,8 @@ const TrackRow = memo(function TrackRow({
       <p className={styles.title} title={title}>
         <span className={styles.titleText}>{title}</span>
         {marker === undefined ? null : <VisuallyHidden>{marker}</VisuallyHidden>}
-        {selected ? <VisuallyHidden>，已选中</VisuallyHidden> : null}
-        {cueTag ? <StatusTag>CUE 分轨</StatusTag> : null}
+        {selected ? <VisuallyHidden>{m.selected}</VisuallyHidden> : null}
+        {cueTag ? <StatusTag>{m.cueTrack}</StatusTag> : null}
         {titleMarked ? <FieldMarkTag layers={marks} field="title" /> : null}
       </p>
       {/* 宽版面里 display: contents，两栏直接对齐表头；窄版面里成为标题下一行“艺人 · 作曲”（艺人与专辑艺人相同时不写）。 */}
@@ -189,7 +192,7 @@ const TrackRow = memo(function TrackRow({
           <p className={styles.artist} title={artist} data-same={sameArtist(track, albumArtist, columns.albumArtistIds) ? "" : undefined}>
             {artist === "" ? null : (
               <>
-                <VisuallyHidden>艺人：</VisuallyHidden>
+                <VisuallyHidden>{m.artistPrefix}</VisuallyHidden>
                 <ArtistNames text={artist} refs={track.artist_refs} />
                 <FieldMarkTag layers={marks} field="artist" />
               </>
@@ -200,7 +203,7 @@ const TrackRow = memo(function TrackRow({
           <p className={styles.composer} title={composerText}>
             {composers.length === 0 ? null : (
               <>
-                <VisuallyHidden>作曲：</VisuallyHidden>
+                <VisuallyHidden>{m.composerPrefix}</VisuallyHidden>
                 {composers.map((credit, index) => (
                   <span key={`${credit.name}:${index}`}>
                     {index === 0 ? null : "、"}
@@ -220,12 +223,13 @@ const TrackRow = memo(function TrackRow({
 });
 
 function Duration({ seconds }: { seconds: number | null }) {
+  const m = useMessages(catalogMessages);
   return (
     <span className={styles.duration}>
       {seconds === null ? (
         <>
           <span aria-hidden="true">{formatDuration(null)}</span>
-          <VisuallyHidden>时长未知</VisuallyHidden>
+          <VisuallyHidden>{m.durationUnknown}</VisuallyHidden>
         </>
       ) : (
         formatDuration(seconds)
@@ -240,7 +244,8 @@ function mediumHeadingId(idPrefix: string, index: number): string {
 
 /** 胶囊上的碟号：与分段标题同一规则（有位置用位置），不带碟名，碟名在分段标题与读屏名里。 */
 function mediumNumberLabel(medium: Pick<ReleaseMediumDTO, "position">, index: number): string {
-  return `第 ${medium.position >= 1 ? medium.position : index + 1} 张`;
+  const m = messagesFor(catalogMessages);
+  return m.discN(medium.position >= 1 ? medium.position : index + 1);
 }
 
 /**
@@ -250,6 +255,7 @@ function mediumNumberLabel(medium: Pick<ReleaseMediumDTO, "position">, index: nu
  * 宽屏滚动的是主内容区、窄屏是窗口，位置都按元素在屏幕上的位置算，所以在捕获阶段监听所有滚动。
  */
 function MediaJump({ media, idPrefix }: { media: readonly ReleaseMediumDTO[]; idPrefix: string }) {
+  const m = useMessages(catalogMessages);
   const nav = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const clicked = useRef<number | null>(null);
@@ -313,14 +319,14 @@ function MediaJump({ media, idPrefix }: { media: readonly ReleaseMediumDTO[]; id
   };
 
   return (
-    <nav ref={nav} aria-label="介质" className={styles.jump} data-stuck={stuck ? "" : undefined}>
+    <nav ref={nav} aria-label={m.media_} className={styles.jump} data-stuck={stuck ? "" : undefined}>
       <ul ref={list} className={styles.jumpList}>
         {media.map((medium, index) => (
           <li key={medium.id}>
             <a
               href={`#${mediumHeadingId(idPrefix, index)}`}
               className={styles.jumpChip}
-              aria-label={`${mediumHeading(medium, index)}，${formatCount(medium.tracks.length)} 首`}
+              aria-label={m.mediumTracks(mediumHeading(medium, index), medium.tracks.length)}
               aria-current={index === current ? "location" : undefined}
               onClick={(event) => jump(event, index)}
             >
@@ -352,21 +358,23 @@ export function groupTracksByWork(tracks: readonly ReleaseTrackDTO[]): TrackList
 
 /** 表头：只给视觉对齐，读屏从每个单元格前只给读屏的“艺人：”“作曲：”得知栏目。 */
 function ColumnHeader({ columns, withActions }: { columns: Columns; withActions: boolean }) {
+  const m = useMessages(catalogMessages);
   return (
     <div className={styles.columns} aria-hidden="true">
       <span className={styles.number}>#</span>
-      <span>标题</span>
-      {columns.withArtist ? <span>艺人</span> : null}
-      {columns.withComposer ? <span>作曲</span> : null}
+      <span>{m.title}</span>
+      {columns.withArtist ? <span>{m.artist}</span> : null}
+      {columns.withComposer ? <span>{m.composer}</span> : null}
       {withActions ? <span /> : null}
-      <span className={styles.duration}>时长</span>
+      <span className={styles.duration}>{m.duration}</span>
     </div>
   );
 }
 
 function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying = false, selectedTrackId, onSelectTrack, located, columns, showColumns = true }: TrackListProps & { tracks: readonly ReleaseTrackDTO[]; showColumns?: boolean }) {
+  const m = useMessages(catalogMessages);
   const idPrefix = useId();
-  if (tracks.length === 0) return <p>此碟中没有可显示的曲目。</p>;
+  if (tracks.length === 0) return <p>{m.discEmpty}</p>;
   const withActions = renderTrackActions !== undefined;
   const rowOf = (track: ReleaseTrackDTO) => (
     <TrackRow
@@ -375,7 +383,7 @@ function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, cu
       albumArtist={albumArtist}
       renderTrackActions={renderTrackActions}
       columns={columns}
-      marker={track.id === currentTrackId ? (currentTrackLabel ?? "当前曲目") : undefined}
+      marker={track.id === currentTrackId ? (currentTrackLabel ?? m.currentTrack) : undefined}
       playing={track.id === currentTrackId && currentTrackPlaying}
       selected={track.id === selectedTrackId}
       onSelect={onSelectTrack}
@@ -418,6 +426,7 @@ function TrackList({ tracks, albumArtist, renderTrackActions, currentTrackId, cu
  * 有定位请求时滚到那一行、把焦点放上去并短暂高亮（减少动态效果时不做渐隐动画）。
  */
 export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, locate, onLocated }: ReleaseMediaProps) {
+  const m = useMessages(catalogMessages);
   const idPrefix = useId();
   // 定位请求按 token 只处理一次（“按属性调整状态”的写法，不需要 effect）：曲目在这个版本里就记下它，不在就什么也不做。
   const [seenToken, setSeenToken] = useState<string | null>(null);
@@ -452,7 +461,7 @@ export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackA
     };
   }, [media, albumArtist, albumArtistRefs]);
 
-  if (media.length === 0) return <p>此发行没有可显示的曲目。</p>;
+  if (media.length === 0) return <p>{m.releaseEmpty}</p>;
   const [only] = media;
   const listProps: TrackListProps = { albumArtist, renderTrackActions, currentTrackId, currentTrackLabel, currentTrackPlaying, selectedTrackId, onSelectTrack, located, columns };
   if (only !== undefined && media.length === 1) return <TrackList tracks={only.tracks} {...listProps} />;
@@ -467,7 +476,7 @@ export function ReleaseMedia({ media, albumArtist, albumArtistRefs, renderTrackA
         <section key={medium.id} className={styles.medium} aria-labelledby={headingIdOf(index)}>
           <h3 id={headingIdOf(index)} tabIndex={-1} className={styles.heading}>
             {mediumHeading(medium, index)}
-            <span className={styles.count}>，{formatCount(medium.tracks.length)} 首</span>
+            <span className={styles.count}>{m.trackCountSuffix(medium.tracks.length)}</span>
           </h3>
           {/* 表头只在第一张碟上方出现一次：各张碟的栏目相同，逐张重复只是噪声。 */}
           <TrackList tracks={medium.tracks} {...listProps} showColumns={index === 0} />

@@ -4,6 +4,8 @@ import { decode as d } from "../../../shared/api";
 import { loadVolume, type StorageLike } from "../engine/persistence";
 import { loadPlaybackSettings } from "../engine/playback-settings";
 import type { RegisterBody } from "./api";
+import { messagesFor } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 export function deviceStorageKey(userId: string): string {
   return `roomusic:playback-device:v1:${userId}`;
@@ -31,6 +33,7 @@ export function writeDeviceId(storage: StorageLike | null, userId: string, devic
 
 /** 按 User-Agent 生成“系统 · 浏览器”（如“iPhone · Safari”）；同名由服务端追加序号。 */
 export function deviceNameOf(userAgent: string, maxTouchPoints = 0): string {
+  const m = messagesFor(playerMessages);
   const system = /iPhone/.test(userAgent) ? "iPhone"
     : /iPad/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1) ? "iPad"
     : /Android/.test(userAgent) ? "Android"
@@ -38,13 +41,13 @@ export function deviceNameOf(userAgent: string, maxTouchPoints = 0): string {
     : /Macintosh|Mac OS X/.test(userAgent) ? "Mac"
     : /Windows/.test(userAgent) ? "Windows"
     : /Linux/.test(userAgent) ? "Linux"
-    : "设备";
+    : m.device;
   const browser = /Edg(?:e|A|iOS)?\//.test(userAgent) ? "Edge"
     : /OPR\/|Opera/.test(userAgent) ? "Opera"
     : /Firefox\/|FxiOS\//.test(userAgent) ? "Firefox"
     : /Chrome\/|CriOS\//.test(userAgent) ? "Chrome"
     : /Safari\//.test(userAgent) ? "Safari"
-    : "浏览器";
+    : m.browser;
   return `${system} · ${browser}`;
 }
 

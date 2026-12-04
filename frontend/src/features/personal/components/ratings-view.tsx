@@ -1,12 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDownWideNarrow, ClockArrowDown, Star } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { Button, EmptyState, LinkSegments, Pagination, QueryFailure, Skeleton, StatusTag } from "../../../shared/ui";
-import { albumMeta, AlbumGridLayout, AlbumGridSkeleton, artistMetaText, Cover, useCatalogState } from "../../catalog";
+import { AlbumGridLayout, AlbumGridSkeleton, albumMeta, artistMetaText, Cover, useCatalogState } from "../../catalog";
 import type { RatedAlbumDTO, RatedArtistDTO, RatedTrackDTO } from "../api/decoders";
 import type { RatingFilter as Filter, RatingSort } from "../api/ratings";
 import { useRatedAlbums, useRatedArtists, useRatedTracks } from "../hooks/use-rated-lists";
@@ -17,6 +16,8 @@ import { RatingStatusScope } from "./rating-status-scope";
 import { TrackTable, TrackTableRow } from "./track-table";
 import favoriteStyles from "./favorites-view.module.css";
 import styles from "./ratings-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 export type RatingsTab = "tracks" | "albums" | "artists";
 
@@ -32,14 +33,11 @@ export function ratingsSearch({ tab, minRating, sort, page }: RatingsState) {
   };
 }
 
-const tabs: readonly { tab: RatingsTab; label: string; unit: string }[] = [
-  { tab: "tracks", label: "曲目", unit: "首曲目" },
-  { tab: "albums", label: "专辑", unit: "张专辑" },
-  { tab: "artists", label: "艺人", unit: "位艺人" },
+const tabs: readonly { tab: RatingsTab; label: string }[] = [
+  { tab: "tracks", get label() { return messagesFor(personalMessages).tracks; } },
+  { tab: "albums", get label() { return messagesFor(personalMessages).albums; } },
+  { tab: "artists", get label() { return messagesFor(personalMessages).artists; } },
 ];
-
-const nounOf = (tab: RatingsTab) => tabs.find((item) => item.tab === tab)?.label ?? "";
-const unitOf = (tab: RatingsTab) => tabs.find((item) => item.tab === tab)?.unit ?? "";
 
 type RatingsViewProps = RatingsState & {
   /** 曲目一行的播放、心形与“更多”：由 app 组合（传入稳定的函数引用）。 */
@@ -51,17 +49,18 @@ type RatingsViewProps = RatingsState & {
  * 每项显示本人星级并可直接改：改完后评分的查询失效，这一页按新值重新读取，条目会移位或被筛掉（不像收藏页那样留在原处）。
  */
 export function RatingsView({ tab, minRating, sort, page, renderTrackActions }: RatingsViewProps) {
+  const m = useMessages(personalMessages);
   const navigate = useNavigate();
   // “艺人”一栏只在后端有艺人能力时出现，与侧栏的“艺人”入口一致。
   const artistsState = useCatalogState().data?.artists_state;
   const artistsAvailable = artistsState === "preparing" || artistsState === "ready";
   const filter: Filter = { minRating, sort };
   const go = (next: Partial<RatingsState>) => void navigate({ to: "/me/ratings", search: ratingsSearch({ tab, minRating, sort, page: 1, ...next }) });
-  const sortLabel = sort === "rating" ? "排序：按评分" : "排序：最近评分";
+  const sortLabel = sort === "rating" ? m.sortByRating : m.sortRecent;
   return (
     <div className={favoriteStyles.view}>
       <LinkSegments
-        label="评分分类"
+        label={m.ratingCategories}
         variant="tabs"
         items={tabs
           .filter((item) => item.tab !== "artists" || artistsAvailable)
@@ -77,7 +76,7 @@ export function RatingsView({ tab, minRating, sort, page, renderTrackActions }: 
           variant="icon"
           icon={sort === "rating" ? <ArrowDownWideNarrow size={16} /> : <ClockArrowDown size={16} />}
           label={sortLabel}
-          tooltip={`${sortLabel}（点击改为${sort === "rating" ? "最近评分" : "按评分"}）`}
+          tooltip={m.sortTooltip(sortLabel, sort === "rating")}
           onClick={() => go({ sort: sort === "rating" ? "recent" : "rating" })}
         />
       </div>
@@ -94,24 +93,25 @@ export function RatingsView({ tab, minRating, sort, page, renderTrackActions }: 
 
 /** 没有评分时的说明：没有筛选时说怎么打分；有筛选时说这个星级以上没有，并给“看全部评过分的”。 */
 function RatingsEmpty({ tab, filter }: { tab: RatingsTab; filter: Filter }) {
+  const m = useMessages(personalMessages);
   if (filter.minRating <= 1) {
     return (
-      <EmptyState icon={<Star />} title={`还没有已评分的${nounOf(tab)}`}>
-        在专辑页、艺人页的顶部，或曲目的“更多操作”中评分。
+      <EmptyState icon={<Star />} title={m.noRated(tab)}>
+        {m.noRatedHint}
       </EmptyState>
     );
   }
   return (
     <EmptyState
       icon={<Star />}
-      title={`没有 ${minRatingText(filter.minRating)}的${nounOf(tab)}`}
+      title={m.noRatedAtLevel(minRatingText(filter.minRating), tab)}
       action={
         <Link to="/me/ratings" search={ratingsSearch({ tab, minRating: 1, sort: filter.sort, page: 1 })}>
-          看全部评过分的
+          {m.seeAllRated}
         </Link>
       }
     >
-      请选择其他星级，或查看全部已评分项目。
+      {m.noRatedAtLevelHint}
     </EmptyState>
   );
 }
@@ -134,6 +134,7 @@ function RatedSection<T>({
   skeleton: ReactNode;
   children: (items: T[]) => ReactNode;
 }) {
+  const m = useMessages(personalMessages);
   const navigate = useNavigate();
   const ready = list.data !== undefined && !list.isPlaceholderData && !list.isError;
   const total = list.data?.pagination.total ?? 0;
@@ -154,10 +155,10 @@ function RatedSection<T>({
       {failure}
       {children(list.data.items)}
       <p className={favoriteStyles.note}>
-        共 {formatCount(total)} {unitOf(tab)}
+        {m.tabTotal(tab, total)}
       </p>
       <Pagination
-        label={`已评分的${nounOf(tab)}分页`}
+        label={m.ratedPagination(tab)}
         page={page}
         pageCount={pageCount}
         renderLink={(target, props) => <Link to="/me/ratings" search={ratingsSearch({ tab, ...filter, page: target })} {...props} />}
@@ -167,15 +168,16 @@ function RatedSection<T>({
 }
 
 function RatedTracksSection({ filter, page, renderTrackActions }: { filter: Filter; page: number; renderTrackActions: (item: RatedTrackDTO) => ReactNode }) {
+  const m = useMessages(personalMessages);
   const list = useRatedTracks(filter, page);
   const trackIds = useMemo(() => list.data?.items.map((item) => item.track.track_id) ?? [], [list.data]);
   const offset = (page - 1) * (list.data?.pagination.page_size ?? 0);
   return (
-    <RatedSection tab="tracks" filter={filter} page={page} list={list} skeleton={<Skeleton label="正在加载已评分的曲目…" lines={4} />}>
+    <RatedSection tab="tracks" filter={filter} page={page} list={list} skeleton={<Skeleton label={m.loadingRatedTracks} lines={4} />}>
       {(items) => (
         <FavoriteStatusScope trackIds={trackIds}>
           <RatingStatusScope trackIds={trackIds}>
-            <TrackTable label="评过分的曲目">
+            <TrackTable label={m.ratedTracks}>
               {items.map((item, index) => (
                 <TrackTableRow
                   key={item.track.track_id}
@@ -202,9 +204,10 @@ function RatedTracksSection({ filter, page, renderTrackActions }: { filter: Filt
 
 /** 评过分的一张专辑：同收藏页的卡片，下面是可直接改的星级。暂时不可用时灰色显示、用评分时记下的名字，没有链接。 */
 function RatedAlbumCard({ item }: { item: RatedAlbumDTO }) {
+  const m = useMessages(personalMessages);
   const { album } = item;
   const representative = album.representative;
-  const title = album.title.trim() === "" ? (album.available ? "（无标题）" : "暂时不可用的专辑") : album.title;
+  const title = album.title.trim() === "" ? (album.available ? m.untitled : m.unavailableAlbum) : album.title;
   const body = (
     <>
       <Cover artwork={representative?.artwork ?? null} title={title} variant="card" />
@@ -222,7 +225,7 @@ function RatedAlbumCard({ item }: { item: RatedAlbumDTO }) {
         <div className={favoriteStyles.card}>
           {body}
           <span className={favoriteStyles.cardTags}>
-            <StatusTag tone="outline">暂时不可用</StatusTag>
+            <StatusTag tone="outline">{m.unavailable}</StatusTag>
           </span>
         </div>
       )}
@@ -251,6 +254,7 @@ function RatedAlbumsSection({ filter, page }: { filter: Filter; page: number }) 
 
 /** 评过分的一位艺人：名字是去艺人页的链接，右边是可直接改的星级；暂时没有存在的曲目时标“暂时不可用”。 */
 function RatedArtistRow({ item }: { item: RatedArtistDTO }) {
+  const m = useMessages(personalMessages);
   const { artist } = item;
   const meta = artistMetaText(artist);
   return (
@@ -262,7 +266,7 @@ function RatedArtistRow({ item }: { item: RatedArtistDTO }) {
         {meta === "" ? null : <span className={favoriteStyles.cardMeta}>{meta}</span>}
         {item.available ? null : (
           <span className={favoriteStyles.cardTags}>
-            <StatusTag tone="outline">暂时不可用</StatusTag>
+            <StatusTag tone="outline">{m.unavailable}</StatusTag>
           </span>
         )}
       </span>
@@ -272,6 +276,7 @@ function RatedArtistRow({ item }: { item: RatedArtistDTO }) {
 }
 
 function RatedArtistsSection({ filter, page }: { filter: Filter; page: number }) {
+  const m = useMessages(personalMessages);
   const list = useRatedArtists(filter, page);
   const artistIds = useMemo(() => list.data?.items.map((item) => item.artist.id) ?? [], [list.data]);
   // 艺人数据还在整理：只说一句，不把它显示成“没有评分”。
@@ -282,8 +287,8 @@ function RatedArtistsSection({ filter, page }: { filter: Filter; page: number })
       filter={filter}
       page={page}
       list={list}
-      failureText={preparing ? <p role="status">艺人信息正在整理，请稍后重试。</p> : undefined}
-      skeleton={<Skeleton label="正在加载已评分的艺人…" lines={4} />}
+      failureText={preparing ? <p role="status">{m.artistsPreparing}</p> : undefined}
+      skeleton={<Skeleton label={m.loadingRatedArtists} lines={4} />}
     >
       {(items) => (
         <RatingStatusScope artistIds={artistIds}>

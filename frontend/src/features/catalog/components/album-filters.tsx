@@ -1,19 +1,21 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FilterChip, FilterField, SortMenu, type SortOption } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { MAX_SEARCH_BYTES, parseSearchText, type AlbumSearch } from "../album-search";
+import { type AlbumSearch, MAX_SEARCH_BYTES, parseSearchText } from "../album-search";
 import styles from "./album-filters.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type AlbumSort = "title" | "added_at_desc";
 
 const sortOptions: readonly SortOption<AlbumSort>[] = [
-  { value: "title", label: "按标题" },
-  { value: "added_at_desc", label: "最近新增" },
+  { value: "title", get label() { return messagesFor(catalogMessages).sortByTitle; } },
+  { value: "added_at_desc", get label() { return messagesFor(catalogMessages).sortRecent; } },
 ];
 
 /** 超长的筛选词不静默丢弃：说明现状，不写进地址。 */
 function validate(text: string): string | null {
-  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? "筛选词过长。" : null;
+  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? messagesFor(catalogMessages).filterTooLong : null;
 }
 
 /**
@@ -22,23 +24,24 @@ function validate(text: string): string | null {
  * 这里只筛当前列表，平时收成放大镜，不和顶栏的全库搜索（专辑、艺人、曲目一起）抢位置。
  */
 export function AlbumFilters({ search }: { search: AlbumSearch }) {
+  const m = useMessages(catalogMessages);
   const navigate = useNavigate();
   const go = (next: AlbumSearch, replace = false) => void navigate({ to: "/albums", search: { ...next, page: undefined }, replace });
   return (
-    <div role="search" aria-label="筛选专辑" className={styles.toolbar}>
-      <div role="group" aria-label="范围" className={styles.chips}>
+    <div role="search" aria-label={m.filterAlbums} className={styles.toolbar}>
+      <div role="group" aria-label={m.scope} className={styles.chips}>
         <FilterChip pressed={search.attention === undefined} onClick={() => go({ ...search, attention: undefined })}>
-          全部
+          {m.all}
         </FilterChip>
         {/* 再点一次回到全部，与“全部”效果相同。 */}
         <FilterChip pressed={search.attention === "required"} onClick={() => go({ ...search, attention: search.attention === "required" ? undefined : "required" })}>
-          需要关注
+          {m.needsAttention}
         </FilterChip>
       </div>
       <div className={styles.end}>
         <FilterField
-          label="筛选专辑"
-          placeholder="在专辑中筛选"
+          label={m.filterAlbums}
+          placeholder={m.filterAlbumsPlaceholder}
           value={search.q}
           normalize={parseSearchText}
           validate={validate}

@@ -4,12 +4,15 @@ import { Button, Spinner } from "../../../shared/ui";
 import type { ArtistCandidateDTO } from "../api/decoders";
 import styles from "./artist-candidates.module.css";
 import { CitationRows } from "./citation-rows";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 /** 采纳：小号图标按钮，肯定操作用强调色图标表达。 */
 function AcceptButton({ candidate, disabled, onAccept }: { candidate: ArtistCandidateDTO; disabled: boolean; onAccept: () => void }) {
+  const m = useMessages(artistMessages);
   return (
     <span className={styles.accept}>
-      <Button variant="icon" size="sm" icon={<Check size={16} />} label={`是 ${candidate.name}`} disabled={disabled} onClick={onAccept} />
+      <Button variant="icon" size="sm" icon={<Check size={16} />} label={m.isThis(candidate.name)} disabled={disabled} onClick={onAccept} />
     </span>
   );
 }
@@ -19,8 +22,9 @@ function AcceptButton({ candidate, disabled, onAccept }: { candidate: ArtistCand
  * 展开引用可以看模型依据的网页。采纳中显示转圈，期间不能再点。
  */
 export function ArtistCandidates({ candidates, deciding, onAccept }: { candidates: readonly ArtistCandidateDTO[]; deciding: boolean; onAccept: (candidate: ArtistCandidateDTO) => void }) {
+  const m = useMessages(artistMessages);
   return (
-    <ul className={styles.list} aria-label="身份候选">
+    <ul className={styles.list} aria-label={m.identityCandidates}>
       {candidates.map((candidate) => (
         <li key={candidate.exception_id} className={styles.candidate}>
           <ArtistMonogram id={candidate.external_id} name={candidate.name} size="medium" />
@@ -31,7 +35,7 @@ export function ArtistCandidates({ candidates, deciding, onAccept }: { candidate
               <span>{candidate.source === "wikidata" ? candidate.external_id : candidate.external_id.slice(0, 8)}</span>
               {candidate.citations.length === 0 ? null : (
                 <details className={styles.citations}>
-                  <summary aria-label={`${candidate.citations.length} 个依据网页`}>
+                  <summary aria-label={m.citations(candidate.citations.length)}>
                     <Globe size={12} aria-hidden="true" />
                     {candidate.citations.length}
                   </summary>
@@ -42,7 +46,7 @@ export function ArtistCandidates({ candidates, deciding, onAccept }: { candidate
               )}
             </span>
           </span>
-          {deciding ? <span className={styles.spin}><Spinner label="正在处理…" /></span> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
+          {deciding ? <span className={styles.spin}><Spinner label={m.processing} /></span> : <AcceptButton candidate={candidate} disabled={deciding} onAccept={() => onAccept(candidate)} />}
         </li>
       ))}
     </ul>

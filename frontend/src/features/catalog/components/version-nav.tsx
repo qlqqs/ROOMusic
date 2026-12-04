@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Columns2 } from "lucide-react";
 import { useState } from "react";
-import { formatCount } from "../../../shared/lib/number";
 import { Button } from "../../../shared/ui";
 import type { ReleaseSummaryDTO } from "../api/decoders";
 import { mediaText, versionLabelOf } from "../format";
@@ -9,6 +8,8 @@ import type { AlbumSearch } from "../album-search";
 import { DefaultVersionTag } from "./default-version-tag";
 import { VersionComparisonDialog } from "./version-comparison-dialog";
 import styles from "./version-nav.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type VersionNavProps = {
   groupId: string;
@@ -29,12 +30,13 @@ type VersionNavProps = {
  * 那些要读详情才有，列表里不为每个版本各发一次请求。
  */
 function versionDetail(release: ReleaseSummaryDTO): string {
+  const m = messagesFor(catalogMessages);
   const parts: string[] = [];
   if (release.year !== null) parts.push(String(release.year));
   const kind = (release.media_type ?? release.source_type ?? "").trim();
   if (kind !== "") parts.push(mediaText(kind));
-  if (release.medium_count > 1) parts.push(`${formatCount(release.medium_count)} 张介质`);
-  parts.push(`${formatCount(release.track_count)} 首曲目`);
+  if (release.medium_count > 1) parts.push(m.media(release.medium_count));
+  parts.push(m.tracksLong(release.track_count));
   return parts.join(" · ");
 }
 
@@ -45,12 +47,13 @@ function versionDetail(release: ReleaseSummaryDTO): string {
  * “版本”标题只给读屏（标签本身已经说明是版本），页面的标题层级不变。
  */
 export function VersionNav({ groupId, releases, releaseCount, representativeId, defaultReleaseId, list }: VersionNavProps) {
+  const m = useMessages(catalogMessages);
   const [comparing, setComparing] = useState(false);
   // 各版本的标题完全相同时标题不提供区分信息，不重复显示。
   const titlesDiffer = new Set(releases.map(versionLabelOf)).size > 1;
   return (
-    <nav aria-label="发行" className={styles.nav}>
-      <h2 className={styles.heading}>发行</h2>
+    <nav aria-label={m.releasesNav} className={styles.nav}>
+      <h2 className={styles.heading}>{m.releasesNav}</h2>
       <div className={styles.row}>
         <ul className={styles.list}>
           {releases.map((release, index) => (
@@ -64,7 +67,7 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
                 className={styles.link}
               >
                 {/* 各段之间的空格让链接的可访问名称读起来是“版本 2 2015 · CD · 12 首曲目”，而不是连成一串。 */}
-                <span className={styles.name}>发行 {index + 1}</span>{" "}
+                <span className={styles.name}>{m.releaseN(index + 1)}</span>{" "}
                 {release.id === defaultReleaseId ? (
                   <>
                     <DefaultVersionTag />{" "}
@@ -82,13 +85,13 @@ export function VersionNav({ groupId, releases, releaseCount, representativeId, 
         </ul>
         <span className={styles.compare}>
           <Button icon={<Columns2 size={16} />} onClick={() => setComparing(true)}>
-            对比发行
+            {m.compareReleases}
           </Button>
         </span>
       </div>
       {releaseCount > releases.length ? (
         <p className={styles.note}>
-          共 {formatCount(releaseCount)} 个发行，此处只列出前 {formatCount(releases.length)} 个。
+          {m.listedSubset(releaseCount, releases.length)}
         </p>
       ) : null}
       <VersionComparisonDialog open={comparing} groupId={groupId} list={list} onClose={() => setComparing(false)} />

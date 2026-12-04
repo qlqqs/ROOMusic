@@ -1,19 +1,20 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { QueryContent, Skeleton } from "../../../shared/ui";
-import type { CatalogStatsDTO } from "../api/decoders";
 import { useCatalogStats } from "../hooks/use-catalog-stats";
 import styles from "./library-stats.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
-type Entry = { key: keyof CatalogStatsDTO; unit: string; link: ((className: string, content: ReactNode) => ReactNode) | null };
+type Entry = { key: "albums" | "tracks" | "artists" | "composers"; link: ((className: string, content: ReactNode) => ReactNode) | null };
 
 const entries: readonly Entry[] = [
-  { key: "albums", unit: "张专辑", link: (className, content) => <Link to="/albums" className={className}>{content}</Link> },
-  { key: "tracks", unit: "首曲目", link: null },
-  { key: "artists", unit: "位艺人", link: (className, content) => <Link to="/artists" className={className}>{content}</Link> },
-  { key: "composers", unit: "位作曲家", link: (className, content) => <Link to="/artists" search={{ role: "composer" }} className={className}>{content}</Link> },
+  { key: "albums", link: (className, content) => <Link to="/albums" className={className}>{content}</Link> },
+  { key: "tracks", link: null },
+  { key: "artists", link: (className, content) => <Link to="/artists" className={className}>{content}</Link> },
+  { key: "composers", link: (className, content) => <Link to="/artists" search={{ role: "composer" }} className={className}>{content}</Link> },
 ];
 
 /**
@@ -22,24 +23,25 @@ const entries: readonly Entry[] = [
  * 外观与下面的“资料库状态”表同一种卡片。
  */
 export function LibraryStats() {
+  const m = useMessages(catalogMessages);
   const stats = useCatalogStats();
   const headingId = useId();
   if (stats.data?.albums === 0) return null;
   return (
     <section aria-labelledby={headingId} className={styles.section}>
-      <h2 id={headingId}>曲库</h2>
+      <h2 id={headingId}>{m.library}</h2>
       <div className={styles.card}>
-        <QueryContent query={stats} loading={<div className={styles.pending}><Skeleton label="正在加载曲库统计…" lines={2} /></div>}>
+        <QueryContent query={stats} loading={<div className={styles.pending}><Skeleton label={m.loadingStats} lines={2} /></div>}>
           {(data) => (
             <ul role="list" className={styles.entries}>
-              {entries.map(({ key, unit, link }) => {
+              {entries.map(({ key, link }) => {
                 const value = data[key];
                 const linked = value !== null && link !== null;
                 const content = (
                   <>
                     <span className={styles.value}>{value === null ? "—" : formatCount(value)}</span>
                     <span className={styles.unit}>
-                      {unit}
+                      {m.statUnit(key, value)}
                       {linked ? <ChevronRight size={14} aria-hidden="true" className={styles.arrow} /> : null}
                     </span>
                   </>

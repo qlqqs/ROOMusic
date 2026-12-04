@@ -1,44 +1,71 @@
 import type { MatchField, MatchRole, SearchMatchDTO } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { searchMessages } from "./messages";
 
 // “匹配到了什么”的小字：命中的不是这一行已经显示的文字时（例如作曲者、厂牌、编号），用一小段“字段：原文”说明，
 // 不加别的解释，不做高亮（规范化会改变字数，按偏移高亮会错位）。
 // 命中的是艺人本身（专辑艺人、曲目艺人、艺人名、别名）时不写：结果行已经写着艺人，再写一遍“专辑艺人：周杰伦”“别名：周杰伦”没有信息。
 
 // 发行艺人与专辑艺人都叫“专辑艺人”（I6）。
-const roleNames: Readonly<Record<MatchRole, string>> = {
-  release_artist: "专辑艺人",
-  album_artist: "专辑艺人",
-  track_artist: "曲目艺人",
-  lyricist: "作词",
-  composer: "作曲",
-  arranger: "编曲",
-  conductor: "指挥",
-  performer: "演奏",
-  producer: "制作人",
-};
+function roleName(role: MatchRole, m: SearchText): string {
+  switch (role) {
+    case "release_artist":
+    case "album_artist":
+      return m.roleReleaseArtist;
+    case "track_artist":
+      return m.roleTrackArtist;
+    case "lyricist":
+      return m.roleLyricist;
+    case "composer":
+      return m.roleComposer;
+    case "arranger":
+      return m.roleArranger;
+    case "conductor":
+      return m.roleConductor;
+    case "performer":
+      return m.rolePerformer;
+    case "producer":
+      return m.roleProducer;
+  }
+}
 
-const fieldNames: Readonly<Record<MatchField, string>> = {
-  release_title: "专辑",
-  release_artist: "专辑艺人",
-  album_artist: "专辑艺人",
-  track_title: "曲目",
-  track_artist: "曲目艺人",
-  credit: "署名",
-  label: "厂牌",
-  catalog_number: "编号",
-  work_title: "作品",
-  work_catalog: "作品编号",
-  artist_name: "艺人",
-  artist_alias: "别名",
-};
+function fieldName(field: MatchField, m: SearchText): string {
+  switch (field) {
+    case "release_title":
+      return m.album;
+    case "release_artist":
+    case "album_artist":
+      return m.roleReleaseArtist;
+    case "track_title":
+      return m.track;
+    case "track_artist":
+      return m.roleTrackArtist;
+    case "credit":
+      return m.fieldCredit;
+    case "label":
+      return m.fieldLabel;
+    case "catalog_number":
+      return m.fieldCatalogNumber;
+    case "work_title":
+      return m.fieldWork;
+    case "work_catalog":
+      return m.fieldWorkCatalog;
+    case "artist_name":
+      return m.artist;
+    case "artist_alias":
+      return m.fieldAlias;
+  }
+}
 
 /** 命中艺人本身的字段与署名角色：不写说明。 */
 const artistFields: ReadonlySet<MatchField> = new Set(["release_artist", "album_artist", "track_artist", "artist_name", "artist_alias"]);
 const artistRoles: ReadonlySet<MatchRole> = new Set(["release_artist", "album_artist", "track_artist"]);
 
-function labelOf(match: SearchMatchDTO): string {
-  if (match.field === "credit" && match.role !== null) return roleNames[match.role];
-  return fieldNames[match.field];
+type SearchText = (typeof searchMessages)["en"];
+
+function labelOf(match: SearchMatchDTO, m: SearchText): string {
+  if (match.field === "credit" && match.role !== null) return roleName(match.role, m);
+  return fieldName(match.field, m);
 }
 
 /** 一段显示的文字拆成单个名字：多位艺人写在一起时（“甲 / 乙”“甲、乙”），命中其中一位也算已经显示。 */
@@ -59,5 +86,6 @@ export function matchNote(match: SearchMatchDTO, shown: readonly string[]): stri
   if (artistFields.has(match.field) || (match.field === "credit" && match.role !== null && artistRoles.has(match.role))) return null;
   const text = match.original;
   if (text.trim() === "" || shownParts(shown).has(text.trim())) return null;
-  return `${labelOf(match)}：${text}`;
+  const m = messagesFor(searchMessages);
+  return m.matchNote(labelOf(match, m), text);
 }

@@ -1,13 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BackLink, useResultToast } from "../../../shared/ui";
-import { ArtistMeta, artistRoleLabels, type ArtistSummaryDTO } from "../../catalog";
+import { ArtistMeta, artistRoleLabel, type ArtistSummaryDTO } from "../../catalog";
 import type { ArtistBioDTO, ArtistImageDTO, ArtistLinksDTO, ArtistTrackRole } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
 import { ArtistBio } from "./artist-bio";
 import styles from "./artist-header.module.css";
 import { ArtistPortrait } from "./artist-portrait";
 import { UndoCapsule } from "./undo-capsule";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 /** 页头列出的角色：作词、作曲等创作与幕后角色；专辑艺人、曲目艺人人人都有，不列。 */
 export function headerRolesOf(trackRoles: readonly ArtistTrackRole[]): ArtistTrackRole[] {
@@ -43,6 +45,7 @@ export function ArtistHeader({
   links?: ArtistLinksDTO;
   media?: ArtistMediaControls | null;
 }) {
+  const m = useMessages(artistMessages);
   const roles = headerRolesOf(trackRoles);
   // 图片、简介与对应写入的失败弹在顶部；弹出后清掉，同样的失败再发生时还会弹。
   useResultToast(media?.error ?? null, () => {
@@ -53,7 +56,7 @@ export function ArtistHeader({
   });
   return (
     <header className={styles.container}>
-      <BackLink label="艺人" accessibleName="返回艺人列表" renderLink={(props) => <Link to="/artists" {...props} />} />
+      <BackLink label={m.artist} accessibleName={m.backToArtists} renderLink={(props) => <Link to="/artists" {...props} />} />
       <div className={styles.hero}>
         <ArtistPortrait artist={artist} image={image} links={links} media={media} />
         <div className={styles.info}>
@@ -62,7 +65,7 @@ export function ArtistHeader({
           </h1>
           {names}
           {roles.length === 0 ? null : (
-            <ul className={styles.roles} aria-label="角色">
+            <ul className={styles.roles} aria-label={m.role}>
               {roles.map((role) => (
                 <li key={role}>
                   <Link
@@ -72,7 +75,7 @@ export function ArtistHeader({
                     hash="artist-tracks"
                     className={styles.role}
                   >
-                    {artistRoleLabels[role]}
+                    {artistRoleLabel(role)}
                   </Link>
                 </li>
               ))}

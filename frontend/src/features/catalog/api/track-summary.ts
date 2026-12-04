@@ -1,6 +1,8 @@
 import { decode as d } from "../../../shared/api";
 import { albumArtistOf } from "../format";
-import { artistRefsDecoder, releaseSummaryDecoder, type ArtistRefDTO } from "./decoders";
+import { type ArtistRefDTO, artistRefsDecoder, releaseSummaryDecoder } from "./decoders";
+import { messagesFor } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 // 曲目的安全摘要：收藏、歌单（以及后续的搜索与艺人页）共用的公开合同，与历史条目的同名字段同一套规则。
 // 纯类型与解码器，不连带组件与样式：接口样本测试与真实服务用例可以直接导入这个模块。
@@ -44,7 +46,8 @@ export const decodeTrackSummaries = d.defineDecoder(trackSummariesDecoder);
 
 /** 曲目的显示标题：标题为空白时写“（无标题）”，与放进队列时的规则相同。 */
 export function trackTitleOf(track: Pick<TrackSummaryDTO, "title">): string {
-  return track.title.trim() === "" ? "（无标题）" : track.title;
+  const m = messagesFor(catalogMessages);
+  return track.title.trim() === "" ? m.untitled : track.title;
 }
 
 /** 曲目的显示艺人：曲目艺人为空白时退回到专辑艺人（没有专辑艺人时用发行艺人）。 */

@@ -21,15 +21,17 @@ import { SettingsTargetProvider, useSettingsTarget } from "./settings-target";
 import { Button, Segmented, SettingRow, SettingsGroup, Switch, VisuallyHidden } from "../../../shared/ui";
 import { gainLabel } from "./player-labels";
 import styles from "./playback-settings-form.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
-const levelingLabels: Record<LevelingMode, string> = { off: "关", auto: "自动", track: "按曲目", album: "按专辑" };
-const qualityLabels: Record<StreamQuality, string> = { lossless: "无损", lossy: "省流量" };
-const strategyLabels: Record<SampleRateStrategy, string> = { none: "不转换", max_sample_rate: "设备最高采样率", power_of_2: "最高整数倍采样率", custom: "指定采样率" };
+const levelingLabels: Record<LevelingMode, string> = { get off() { return messagesFor(playerMessages).levelingOff; }, get auto() { return messagesFor(playerMessages).levelingAuto; }, get track() { return messagesFor(playerMessages).levelingTrack; }, get album() { return messagesFor(playerMessages).levelingAlbum; } };
+const qualityLabels: Record<StreamQuality, string> = { get lossless() { return messagesFor(playerMessages).streamLossless; }, get lossy() { return messagesFor(playerMessages).streamLossy; } };
+const strategyLabels: Record<SampleRateStrategy, string> = { get none() { return messagesFor(playerMessages).strategyNone; }, get max_sample_rate() { return messagesFor(playerMessages).strategyMaxSampleRate; }, get power_of_2() { return messagesFor(playerMessages).strategyPowerOf2; }, get custom() { return messagesFor(playerMessages).strategyCustom; } };
 const filterLabels: Record<SampleRateFilter, string> = {
-  linear_precise: "精确 · 线性相位",
-  minimum_precise: "精确 · 最小相位",
-  linear_smooth: "平滑 · 线性相位",
-  minimum_smooth: "平滑 · 最小相位",
+  get linear_precise() { return messagesFor(playerMessages).filterLinearPrecise; },
+  get minimum_precise() { return messagesFor(playerMessages).filterMinimumPrecise; },
+  get linear_smooth() { return messagesFor(playerMessages).filterLinearSmooth; },
+  get minimum_smooth() { return messagesFor(playerMessages).filterMinimumSmooth; },
 };
 /** 选“指定采样率”时还没选过具体值，先用 96 kHz。 */
 const DEFAULT_CUSTOM_RATE = 96000;
@@ -74,23 +76,25 @@ function GainSlider({ id, value, disabled, onCommit }: { id: string; value: numb
 
 /** 均衡曲线的一句话：套用的配置名与段数；还没有频段时说明。 */
 function peqSummary(name: string | null, bands: number): string {
-  if (bands === 0) return "还没有频段";
-  return name === null ? `${bands} 段` : `${name} · ${bands} 段`;
+  const m = messagesFor(playerMessages);
+  if (bands === 0) return m.noBands;
+  return m.bandsSummary(name, bands);
 }
 
 /** 参数均衡：开关在行尾；打开后下面多一行“均衡曲线”，“编辑…”打开编辑面板。 */
 function PeqRows({ disabled }: { disabled: boolean }) {
+  const m = useMessages(playerMessages);
   const target = useSettingsTarget();
   const peq = target.settings.peq;
   const [editing, setEditing] = useState(false);
   return (
     <>
-      <SettingRow label="参数均衡">
+      <SettingRow label={m.peq}>
         {(ids) => <Switch id={ids.controlId} checked={peq.enabled} disabled={disabled} onChange={(enabled) => target.set({ peq: { ...peq, enabled } })} />}
       </SettingRow>
       {peq.enabled ? (
-        <SettingRow label="均衡曲线" description={peqSummary(sourceLabel(peq.source), peq.bands.length)} nested plainLabel>
-          <Button disabled={disabled} onClick={() => setEditing(true)}><span>编辑<VisuallyHidden>参数均衡</VisuallyHidden>…</span></Button>
+        <SettingRow label={m.eqCurve} description={peqSummary(sourceLabel(peq.source), peq.bands.length)} nested plainLabel>
+          <Button disabled={disabled} onClick={() => setEditing(true)}><span>{m.edit}<VisuallyHidden>{m.peq}</VisuallyHidden>…</span></Button>
         </SettingRow>
       ) : null}
       <PeqEditorDialog open={editing} onClose={() => setEditing(false)} />
@@ -100,25 +104,26 @@ function PeqRows({ disabled }: { disabled: boolean }) {
 
 /** 卷积：开关在行尾；打开后下面多一行“IR 文件”，选 IR 与“管理 IR 文件”。 */
 function ConvolutionRows({ disabled }: { disabled: boolean }) {
+  const m = useMessages(playerMessages);
   const target = useSettingsTarget();
   const convolution = target.settings.convolution;
   const files = useIrFiles();
   const [managing, setManaging] = useState(false);
   return (
     <>
-      <SettingRow label="卷积">
+      <SettingRow label={m.convolution}>
         {(ids) => <Switch id={ids.controlId} checked={convolution.enabled} disabled={disabled} onChange={(enabled) => target.set({ convolution: { ...convolution, enabled } })} />}
       </SettingRow>
       {convolution.enabled ? (
-        <SettingRow label="IR 文件" nested>
+        <SettingRow label={m.irFile} nested>
           {(ids) => <>
             <select id={ids.controlId} value={convolution.irId ?? ""} disabled={disabled || files.data === undefined} onChange={(event) => {
               if (event.target.value !== "") target.set({ convolution: { ...convolution, irId: event.target.value } });
             }}>
-              {convolution.irId === null ? <option value="">选择 IR</option> : null}
+              {convolution.irId === null ? <option value="">{m.chooseIr}</option> : null}
               {files.data?.map((file) => <option key={file.irId} value={file.irId}>{file.name}</option>)}
             </select>
-            <Button variant="icon" icon={<FolderCog size={18} />} label="管理 IR 文件…" disabled={disabled} onClick={() => setManaging(true)} />
+            <Button variant="icon" icon={<FolderCog size={18} />} label={m.manageIr} disabled={disabled} onClick={() => setManaging(true)} />
           </>}
         </SettingRow>
       ) : null}
@@ -129,18 +134,19 @@ function ConvolutionRows({ disabled }: { disabled: boolean }) {
 
 /** 参数均衡与卷积都开着时的先后：两步排成一条链，“对调”交换先后。 */
 function DspOrder({ disabled }: { disabled: boolean }) {
+  const m = useMessages(playerMessages);
   const target = useSettingsTarget();
   const convolution = target.settings.convolution;
   const peqEnabled = target.settings.peq.enabled;
   if (!peqEnabled || !convolution.enabled || convolution.irId === null) return null;
-  const order = convolution.beforePeq ? ["卷积", "参数均衡"] : ["参数均衡", "卷积"];
+  const order = convolution.beforePeq ? [m.convolution, m.peq] : [m.peq, m.convolution];
   return (
-    <SettingRow label="处理顺序" plainLabel>
+    <SettingRow label={m.processingOrder} plainLabel>
       {(ids) => <>
         <ol role="list" className={styles.chain} aria-labelledby={ids.labelId}>
           {order.map((step) => <li key={step}><span className={styles.node} data-tone="neutral">{step}</span></li>)}
         </ol>
-        <Button disabled={disabled} onClick={() => target.set({ convolution: { ...convolution, beforePeq: !convolution.beforePeq } })}><span>对调<VisuallyHidden>处理顺序</VisuallyHidden></span></Button>
+        <Button disabled={disabled} onClick={() => target.set({ convolution: { ...convolution, beforePeq: !convolution.beforePeq } })}><span>{m.swap}<VisuallyHidden>{m.processingOrder}</VisuallyHidden></span></Button>
       </>}
     </SettingRow>
   );
@@ -159,12 +165,13 @@ export function PlaybackSettingsForm({ zoneId = null }: { zoneId?: string | null
 }
 
 function SettingsFormBody() {
+  const m = useMessages(playerMessages);
   const target = useSettingsTarget();
   const { settings, disabled } = target;
   return (
     <div className={styles.form}>
-      <SettingsGroup title="播放">
-        <SettingRow label="串流音质" description="省流量模式下转换为有损格式传输">
+      <SettingsGroup title={m.playback}>
+        <SettingRow label={m.streamQuality} description={m.streamQualityDescription}>
           {(ids) => <Segmented<StreamQuality>
             {...ids}
             options={streamQualities.map((quality) => ({ value: quality, label: qualityLabels[quality] }))}
@@ -176,17 +183,17 @@ function SettingsFormBody() {
         {/* 无缝与渐变发生在播放端，第三方客户端自己负责。 */}
         {target.client ? null : (
           <>
-            <SettingRow label="无缝播放" description="曲目之间不留空隙">
+            <SettingRow label={m.gapless} description={m.gaplessDescription}>
               {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.gapless} disabled={disabled} onChange={(gapless) => target.set({ gapless })} />}
             </SettingRow>
-            <SettingRow label="交叉渐变" description="上一首淡出时下一首淡入">
+            <SettingRow label={m.crossfade} description={m.crossfadeDescription}>
               {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.crossfade} disabled={disabled} onChange={(crossfade) => target.set({ crossfade })} />}
             </SettingRow>
             {settings.crossfade ? (
-              <SettingRow label="渐变时长" nested>
+              <SettingRow label={m.crossfadeDuration} nested>
                 {(ids) => <Segmented<CrossfadeSeconds>
                   {...ids}
-                  options={crossfadeDurations.map((seconds) => ({ value: seconds, label: `${seconds} 秒` }))}
+                  options={crossfadeDurations.map((seconds) => ({ value: seconds, label: m.seconds(seconds) }))}
                   value={settings.crossfadeSeconds}
                   disabled={disabled}
                   onChange={(crossfadeSeconds) => target.set({ crossfadeSeconds })}
@@ -195,7 +202,7 @@ function SettingsFormBody() {
             ) : null}
           </>
         )}
-        <SettingRow label="音量均衡">
+        <SettingRow label={m.volumeLeveling}>
           {(ids) => <Segmented<LevelingMode>
             {...ids}
             options={levelingModes.map((mode) => ({ value: mode, label: levelingLabels[mode] }))}
@@ -205,8 +212,8 @@ function SettingsFormBody() {
           />}
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="输出">
-        <SettingRow label="采样率转换">
+      <SettingsGroup title={m.output_}>
+        <SettingRow label={m.resample}>
           {(ids) => <Select<SampleRateStrategy>
             id={ids.controlId}
             options={sampleRateStrategies.map((strategy) => ({ value: strategy, label: strategyLabels[strategy] }))}
@@ -216,7 +223,7 @@ function SettingsFormBody() {
           />}
         </SettingRow>
         {settings.sampleRate.strategy === "custom" ? (
-          <SettingRow label="目标采样率" nested>
+          <SettingRow label={m.targetRate} nested>
             {(ids) => <Select<number>
               id={ids.controlId}
               options={customSampleRates.map((rate) => ({ value: rate, label: `${rate / 1000} kHz` }))}
@@ -226,7 +233,7 @@ function SettingsFormBody() {
             />}
           </SettingRow>
         ) : null}
-        <SettingRow label="转换滤波器">
+        <SettingRow label={m.resampleFilter}>
           {(ids) => <Select<SampleRateFilter>
             id={ids.controlId}
             options={sampleRateFilters.map((filter) => ({ value: filter, label: filterLabels[filter] }))}
@@ -235,24 +242,24 @@ function SettingsFormBody() {
             onChange={(filter) => target.set({ sampleRate: { ...settings.sampleRate, filter } })}
           />}
         </SettingRow>
-        <SettingRow label="多声道降为双声道">
+        <SettingRow label={m.downmixToStereo}>
           {(ids) => <Switch id={ids.controlId} checked={settings.downmix.enabled} disabled={disabled} onChange={(enabled) => target.set({ downmix: { enabled } })} />}
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="音效处理">
+      <SettingsGroup title={m.effects}>
         <PeqRows disabled={disabled} />
         <ConvolutionRows disabled={disabled} />
         <DspOrder disabled={disabled} />
-        <SettingRow label="Headroom" description="整体降低电平，为均衡和卷积留出余量">
+        <SettingRow label="Headroom" description={m.headroomDescription}>
           {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.headroom.enabled} disabled={disabled} onChange={(enabled) => target.set({ headroom: { ...settings.headroom, enabled } })} />}
         </SettingRow>
         {settings.headroom.enabled ? (
-          <SettingRow label="增益" nested>
+          <SettingRow label={m.gain} nested>
             {(ids) => <GainSlider id={ids.controlId} value={settings.headroom.db} disabled={disabled} onCommit={(db) => target.set({ headroom: { ...settings.headroom, db } })} />}
           </SettingRow>
         ) : null}
         {/* 削波检测不依赖 Headroom（服务端只看这个开关），所以不是 Headroom 的从属项：Headroom 关着时也能开关它。 */}
-        <SettingRow label="削波指示" description="出现削波时在信号路径中提示">
+        <SettingRow label={m.clipIndicator} description={m.clipIndicatorDescription}>
           {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.headroom.clipIndicator} disabled={disabled} onChange={(clipIndicator) => target.set({ headroom: { ...settings.headroom, clipIndicator } })} />}
         </SettingRow>
       </SettingsGroup>

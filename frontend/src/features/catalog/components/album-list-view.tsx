@@ -1,23 +1,25 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Disc3, FolderPlus, SearchX } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { formatCount } from "../../../shared/lib/number";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { buttonClassName, EmptyState, Pagination, Panel, QueryContent } from "../../../shared/ui";
-import { isFiltered, type AlbumSearch } from "../album-search";
+import { type AlbumSearch, isFiltered } from "../album-search";
 import type { ReleaseGroupSummaryDTO } from "../api/decoders";
 import { useAlbumPage } from "../hooks/use-album-page";
 import { AlbumFilters } from "./album-filters";
 import { AlbumGrid, AlbumGridSkeleton } from "./album-grid";
 import styles from "./album-list-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 /** 结果区块的标题：说明现在看到的是哪一组专辑。 */
 function resultsTitle(search: AlbumSearch): string {
-  if (search.q !== undefined && search.attention !== undefined) return `“${search.q}”中需要关注的专辑`;
-  if (search.q !== undefined) return `“${search.q}”的筛选结果`;
-  if (search.attention !== undefined) return "需要关注的专辑";
-  return "全部专辑";
+  const m = messagesFor(catalogMessages);
+  if (search.q !== undefined && search.attention !== undefined) return m.attentionIn(search.q);
+  if (search.q !== undefined) return m.filterResults(search.q);
+  if (search.attention !== undefined) return m.attentionAlbums;
+  return m.allAlbums;
 }
 
 /**
@@ -25,6 +27,7 @@ function resultsTitle(search: AlbumSearch): string {
  * 翻页与改筛选时旧结果保持可见并标明“正在更新”。isAdmin 只决定空库时的说明，后端仍独立鉴权。
  */
 export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: AlbumSearch; isAdmin: boolean; renderAlbumPlay?: ((group: ReleaseGroupSummaryDTO) => ReactNode) | undefined }) {
+  const m = useMessages(catalogMessages);
   const query = useAlbumPage(search);
   const navigate = useNavigate();
   const resultsHeading = useRef<HTMLHeadingElement>(null);
@@ -55,8 +58,8 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
           pagination === undefined ? undefined : (
             <span className={styles.count}>
               {/* 读屏只在结果到达、数量变化时播报一次；“正在更新”只给看得见的人，不制造多余的播报。 */}
-              <span aria-live="polite">{filtered ? "找到" : "共"} {formatCount(pagination.total)} 张专辑</span>
-              {query.isPlaceholderData ? <span aria-hidden="true">，正在更新…</span> : null}
+              <span aria-live="polite">{m.albumTotal(filtered, pagination.total)}</span>
+              {query.isPlaceholderData ? <span aria-hidden="true">{m.updating}</span> : null}
             </span>
           )
         }
@@ -68,29 +71,29 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
               return filtered ? (
                 <EmptyState
                   icon={<SearchX />}
-                  title="没有符合条件的专辑"
+                  title={m.noMatchingAlbums}
                   action={
                     <Link to="/albums" search={{ sort: search.sort }} className={buttonClassName("secondary")}>
-                      清除筛选
+                      {m.clearFilter}
                     </Link>
                   }
                 >
-                  换个关键词，或清除筛选查看全部专辑。
+                  {m.noMatchingHint}
                 </EmptyState>
               ) : (
                 <EmptyState
                   icon={<Disc3 />}
-                  title="曲库中还没有专辑"
+                  title={m.noAlbumsYet}
                   action={
                     isAdmin ? (
                       <Link to="/settings/library" className={buttonClassName("primary")}>
                         <FolderPlus size={16} aria-hidden="true" />
-                        添加音乐目录
+                        {m.addMusicFolder}
                       </Link>
                     ) : undefined
                   }
                 >
-                  {isAdmin ? "添加音乐目录并扫描后，专辑会显示在这里。" : "管理员添加音乐并扫描后，专辑会显示在这里。"}
+                  {m.noAlbumsHint(isAdmin)}
                 </EmptyState>
               );
             }
@@ -98,7 +101,7 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
               <div className={styles.results} aria-busy={query.isPlaceholderData}>
                 <AlbumGrid groups={data.items} search={search} renderPlay={renderAlbumPlay} />
                 <Pagination
-                  label="专辑分页"
+                  label={m.albumPagination}
                   page={data.pagination.page}
                   pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
                   renderLink={(target, props) => (

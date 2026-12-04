@@ -7,6 +7,8 @@ import type { AlbumSearch } from "../album-search";
 import { albumArtistOf, albumMeta } from "../format";
 import { Cover } from "./cover";
 import styles from "./album-card.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 type AlbumCardProps = {
   group: ReleaseGroupSummaryDTO;
@@ -24,6 +26,7 @@ type AlbumCardProps = {
  * 单版本的组不出现版本字样；只有接口给出多个成员时才显示“N 个版本”，不暗示任何聚合。
  */
 export function AlbumCard({ group, search, renderPlay }: AlbumCardProps) {
+  const m = useMessages(catalogMessages);
   const release = group.representative;
   return (
     <li className={styles.item}>
@@ -33,10 +36,10 @@ export function AlbumCard({ group, search, renderPlay }: AlbumCardProps) {
         <span className={styles.meta}>{albumMeta(release)}</span>
         {group.release_count > 1 || group.attention_count > 0 ? (
           <span className={styles.tags}>
-            {group.release_count > 1 ? <StatusTag>{group.release_count} 个发行</StatusTag> : null}
+            {group.release_count > 1 ? <StatusTag>{m.releases(group.release_count)}</StatusTag> : null}
             {group.attention_count > 0 ? (
               <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
-                需要关注
+                {m.needsAttention}
               </StatusTag>
             ) : null}
           </span>

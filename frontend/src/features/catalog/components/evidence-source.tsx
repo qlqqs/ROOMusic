@@ -7,12 +7,14 @@ import { externalSourceName } from "../format";
 import { useReleaseEvidence } from "../hooks/use-release-evidence";
 import { evidenceFieldLabel, evidenceSourceLabel, fieldLayerName } from "../labels";
 import styles from "./evidence-source.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 // 完整依据接口只有管理员能读：403 只会在角色刚被改动时出现，404 表示版本已经不可见。
-const failureMessages = {
-  forbidden: "你没有权限查看出处。",
-  not_found: "此发行已不存在，可能已重新扫描。",
-} as const;
+function failureMessages() {
+  const m = messagesFor(catalogMessages);
+  return { forbidden: m.evidenceForbidden, not_found: m.evidenceGone } as const;
+}
 
 function layerTitle(entry: ReleaseFieldEvidenceDTO): string {
   return entry.layer === "external" ? externalSourceName(entry.source) : fieldLayerName(entry.layer);
@@ -20,29 +22,30 @@ function layerTitle(entry: ReleaseFieldEvidenceDTO): string {
 
 /** 一层的出处，只写能回答“从哪来”的几项：来源、标签键、文件（多个时写个数）、规则、外部取回时间。 */
 function LayerFacts({ entry }: { entry: ReleaseFieldEvidenceDTO }) {
+  const m = useMessages(catalogMessages);
   const evidence = entry.evidence;
   const facts: [string, string][] = [];
-  if (evidence.source_kind !== undefined) facts.push(["来源", evidenceSourceLabel(evidence.source_kind)]);
+  if (evidence.source_kind !== undefined) facts.push([m.source, evidenceSourceLabel(evidence.source_kind)]);
   const references = [...(evidence.tags ?? []), ...(evidence.sources ?? [])];
   const tags = [...new Set(references.map(({ tag }) => tag))];
-  if (tags.length > 0) facts.push(["标签", tags.join("、")]);
-  else if (evidence.field_key !== undefined) facts.push(["字段", evidence.field_key]);
+  if (tags.length > 0) facts.push([m.tag, tags.join(m.listJoin)]);
+  else if (evidence.field_key !== undefined) facts.push([m.field, evidence.field_key]);
   const files = new Set(references.map(({ path }) => path));
   if (evidence.path !== undefined) files.add(evidence.path);
-  if (files.size === 1) facts.push(["文件", [...files][0] ?? ""]);
-  else if (files.size > 1) facts.push(["文件", `${files.size} 个文件`]);
-  else if (evidence.directory !== undefined) facts.push(["目录", evidence.directory]);
+  if (files.size === 1) facts.push([m.file, [...files][0] ?? ""]);
+  else if (files.size > 1) facts.push([m.file, m.fileCount(files.size)]);
+  else if (evidence.directory !== undefined) facts.push([m.directory, evidence.directory]);
   const quotes = (evidence.sources ?? []).map((source) => source.quote);
-  if (quotes.length > 0) facts.push(["原文", quotes.length === 1 ? (quotes[0] ?? "") : `${quotes[0] ?? ""} 等 ${quotes.length} 处`]);
-  if (evidence.model !== undefined) facts.push(["模型", evidence.model]);
+  if (quotes.length > 0) facts.push([m.quote, quotes.length === 1 ? (quotes[0] ?? "") : m.quotesMore(quotes[0] ?? "", quotes.length)]);
+  if (evidence.model !== undefined) facts.push([m.model, evidence.model]);
   const rule = evidence.description ?? evidence.rule_id;
-  if (rule !== undefined) facts.push(["规则", rule]);
-  if (evidence.fetched_at !== undefined) facts.push(["取回", formatDateTime(evidence.fetched_at)]);
+  if (rule !== undefined) facts.push([m.rule, rule]);
+  if (evidence.fetched_at !== undefined) facts.push([m.fetchedAt, formatDateTime(evidence.fetched_at)]);
   return (
     <div className={styles.layer}>
       <p className={styles.layerTitle}>{layerTitle(entry)}</p>
       {facts.length === 0 ? (
-        <p className={styles.none}>没有记录出处。</p>
+        <p className={styles.none}>{m.noEvidence}</p>
       ) : (
         <dl className={styles.facts}>
           {facts.map(([term, detail]) => (
@@ -62,6 +65,7 @@ function LayerFacts({ entry }: { entry: ReleaseFieldEvidenceDTO }) {
  * 曲目层合成的行取第一首曲目。点按钮、按 Esc 或点浮层外面关闭；Esc 关闭后焦点回到按钮。
  */
 export function EvidenceSourceButton({ releaseId, field, trackId }: { releaseId: string; field: string; trackId: string | undefined }) {
+  const m = useMessages(catalogMessages);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -86,7 +90,7 @@ export function EvidenceSourceButton({ releaseId, field, trackId }: { releaseId:
     };
   }, [open]);
   const entries = evidence.data?.fields.filter((entry) => entry.field === field && entry.track_id === trackId && (entry.shown || entry.valid)) ?? [];
-  const label = `${evidenceFieldLabel(field)}的出处`;
+  const label = m.evidenceOf(evidenceFieldLabel(field));
   return (
     <span className={styles.wrap} ref={wrapRef}>
       <Button variant="icon" icon={<Info size={15} />} label={label} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((value) => !value)} />
@@ -94,14 +98,14 @@ export function EvidenceSourceButton({ releaseId, field, trackId }: { releaseId:
         <div id={id} role="dialog" aria-label={label} className={styles.popover}>
           {evidence.data !== undefined ? (
             <>
-              {evidence.data.truncated ? <p className={styles.none}>依据过长，只显示前面部分。</p> : null}
-              {entries.length === 0 && !evidence.data.truncated ? <p className={styles.none}>没有记录出处。</p> : null}
+              {evidence.data.truncated ? <p className={styles.none}>{m.evidenceTruncated}</p> : null}
+              {entries.length === 0 && !evidence.data.truncated ? <p className={styles.none}>{m.noEvidence}</p> : null}
               {entries.map((entry) => <LayerFacts key={`${entry.layer}:${entry.source ?? ""}`} entry={entry} />)}
             </>
           ) : evidence.isError ? (
-            <LoadFailure error={evidence.error} messages={failureMessages} onRetry={evidence.refetch} title="无法加载出处" />
+            <LoadFailure error={evidence.error} messages={failureMessages()} onRetry={evidence.refetch} title={m.evidenceLoadFailed} />
           ) : (
-            <Skeleton label="正在加载出处…" lines={3} />
+            <Skeleton label={m.loadingEvidence} lines={3} />
           )}
         </div>
       ) : null}

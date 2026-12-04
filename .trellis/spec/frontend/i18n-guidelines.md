@@ -17,6 +17,7 @@
 - 带变量的句子整句写成函数，例如 `albums: (n: number) => ...`。不要把一句话拆成几段分别翻译，英文语序不同。英文的单复数在函数里处理。需要嵌入链接或强调时，函数可以接收、返回 ReactNode。
 - 组件里用 `useMessages(catalog)`；非组件代码（报错文案、格式化、工具名）用 `messagesFor(catalog)`，在调用时取，不在模块顶层取。
 - 模块顶层的常量表（导航项、设置栏目、标签页）里的名字写成 getter：`get label() { return messagesFor(x).key; }`，取值时按当前语言，不在模块加载时定死。导出的文案常量改成函数（如 `passwordHint()`、`roleLabel(role)`、`queueFullText()`）。
+- 按键取文字的模块级表（`Record<Kind, string>`、错误码覆盖表）改成 getter 对象：`{ get zone_offline() { return messagesFor(x).rejectionZoneOffline; } }`，调用处 `labels[key]` 与 `messages={table}` 不用改。
 - 迁移时中文词条保持原文一字不改（包括还没按用语规范改写的旧说法），现有测试照旧按中文断言；改写中文另起任务。
 - 几句提示拼在一起时用词条里的连接符（如 `sentenceJoin`：中文空串、英文一个空格），不要在代码里直接拼。
 - 报错：`describeFailure` / `describeError` 按错误码给当前语言的文案；遇到未知错误码时显示后端原文（后端暂不翻译）。不是 ApiError 的错误一律用 `describeError`，不要在各处手写“未知错误”。
@@ -35,7 +36,7 @@
 
 ## 迁移进度检查
 
-- `node scripts/check-untranslated.mjs [目录…] [--list]`：列出还剩下的中文字面量和写死的 `"zh-CN"`，不统计测试、`messages.ts`、注释，以及只给开发者看的 `throw new …Error` 和 `console.*`。
+- `node scripts/check-untranslated.mjs [目录…] [--list]`：列出还剩下的中文字面量和写死的 `"zh-CN"`，不统计测试、`messages.ts`、`decoders.ts`（解码报错只用于开发诊断）、注释、写在其他文件里的 `defineMessages` 的 `zh` 段，以及只给开发者看的 `throw new …Error`、`new …DecodeError(` 和 `console.*`。
 - 例外写在 `scripts/untranslated-allowlist.txt` 里，每条注明原因。目前的例外：`decode.ts` 的解码诊断，以及 `time.ts` 里只取数字部分的日期格式化。
 - 每批收尾时，对本批目录运行这个脚本应输出 0。只有全量输出 0 之后，才能把 `LOCALE_SWITCH_ENABLED` 改成 true，并加上切换入口。
 

@@ -1,11 +1,13 @@
 import { ListMusic } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { Button, ModalDialog } from "../../../shared/ui";
 import type { PlayerTrack } from "../engine/queue";
 import { usePlayerSelector } from "../player-provider";
 import { PlayerQueue } from "./player-queue";
 import styles from "./queue-drawer.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 type QueueButtonProps = {
   /** 队列标题旁的动作（例如“存为歌单”），原样交给队列。 */
@@ -14,10 +16,11 @@ type QueueButtonProps = {
 
 /** 队列图标：点开右侧的队列抽屉；关闭后焦点回到这里。播放栏与全屏底栏各一个。 */
 export function QueueButton({ renderQueueActions }: QueueButtonProps) {
+  const m = useMessages(playerMessages);
   const count = usePlayerSelector((snapshot) => snapshot.queue.entries.length);
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="icon" icon={<ListMusic size={18} />} label={`队列（${count}）`} tooltip="队列" onClick={() => setOpen(true)} />
+    <Button variant="icon" icon={<ListMusic size={18} />} label={m.queueCount(count)} tooltip={m.queue} onClick={() => setOpen(true)} />
     <QueueDrawer open={open} onClose={() => setOpen(false)} renderQueueActions={renderQueueActions} />
   </>;
 }

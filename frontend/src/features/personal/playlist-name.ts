@@ -1,4 +1,6 @@
 import { MAX_PLAYLIST_NAME } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { personalMessages } from "./messages";
 
 /** 控制字符（C0、DEL 与 C1）：名字里不能有，后端同样拒绝。 */
 function isControl(character: string): boolean {
@@ -13,15 +15,17 @@ export function normalizePlaylistName(value: string): string {
 
 /** 名字的问题；没有问题时为 null。长度按 Unicode 码点计算（与后端一致），不是 UTF-16 长度。 */
 export function playlistNameProblem(value: string): string | null {
+  const m = messagesFor(personalMessages);
   const name = normalizePlaylistName(value);
-  if (name === "") return "请输入名字。";
-  if ([...name].length > MAX_PLAYLIST_NAME) return `名称最多 ${MAX_PLAYLIST_NAME} 个字。`;
-  if ([...name].some(isControl)) return "名称包含不允许的字符。";
+  if (name === "") return m.nameRequired;
+  if ([...name].length > MAX_PLAYLIST_NAME) return m.nameTooLong(MAX_PLAYLIST_NAME);
+  if ([...name].some(isControl)) return m.nameInvalid;
   return null;
 }
 
 /** “存为歌单”预填的名字：操作者本地的日期，如“队列 2026-11-04”。 */
 export function queuePlaylistName(now: Date = new Date()): string {
+  const m = messagesFor(personalMessages);
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `队列 ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return m.queueName(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
 }

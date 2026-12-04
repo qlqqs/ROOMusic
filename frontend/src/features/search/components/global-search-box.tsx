@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { CornerDownLeft, History, Play, Search, Trash2, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { formatDuration } from "../../../shared/lib/duration";
 import { Button, StatusTag, VisuallyHidden } from "../../../shared/ui";
@@ -12,6 +12,8 @@ import { matchNote } from "../match-note";
 import { useRecentSearches } from "../recent-searches";
 import { draftQueryOf, searchPageFor } from "../search-params";
 import styles from "./global-search-box.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { searchMessages } from "../messages";
 
 /** 输入稍停多久才给建议。 */
 export const SUGGESTION_DEBOUNCE_MS = 250;
@@ -70,6 +72,7 @@ function popupPositionOf(anchor: HTMLElement): PopupPosition {
  * 行尾的播放键、删除键只给指针用（不可聚焦、对读屏隐藏），键盘用上面的快捷键，读屏从输入框的 aria-keyshortcuts 与说明得知。
  */
 export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlaying = null, layout = "popover", className }: GlobalSearchBoxProps) {
+  const m = useMessages(searchMessages);
   const navigate = useNavigate();
   const { viewer } = useViewerScope();
   const recent = useRecentSearches(viewer.id);
@@ -278,7 +281,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
         <div key={`recent-${option.q}`} {...optionProps(index, styles.recent)}>
           <History size={16} aria-hidden="true" className={styles.recentIcon} />
           <span className={cx(styles.primary, styles.single)}>{option.q}</span>
-          {pointerButton(`从最近搜索中删除“${option.q}”`, <X size={14} />, () => removeRecent(option.q), styles.remove)}
+          {pointerButton(m.removeRecent(option.q), <X size={14} />, () => removeRecent(option.q), styles.remove)}
         </div>
       );
     }
@@ -286,7 +289,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
       return (
         <div key="all" {...optionProps(index, styles.all)}>
           <Search size={16} aria-hidden="true" className={styles.allIcon} />
-          <span className={cx(styles.primary, styles.single)}>查看“{option.q}”的全部结果</span>
+          <span className={cx(styles.primary, styles.single)}>{m.viewAllFor(option.q)}</span>
           <CornerDownLeft size={14} aria-hidden="true" className={styles.enterIcon} />
         </div>
       );
@@ -323,7 +326,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
           </span>
           {group.release_count > 1 ? (
             <span className={styles.tail}>
-              <StatusTag>{group.release_count} 个版本</StatusTag>
+              <StatusTag>{m.versions(group.release_count)}</StatusTag>
             </span>
           ) : null}
         </div>
@@ -353,7 +356,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
         </span>
         <span className={styles.tail}>
           <span className={styles.duration}>{formatDuration(item.duration_seconds)}</span>
-          {onPlayTrack === undefined || !item.present ? null : pointerButton(`播放 ${title}`, <Play size={14} />, () => play(item), styles.play)}
+          {onPlayTrack === undefined || !item.present ? null : pointerButton(m.playTrack(title), <Play size={14} />, () => play(item), styles.play)}
         </span>
       </div>
     );
@@ -361,28 +364,28 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
 
   let statusText = "";
   if (showPopup && readyQuery !== null) {
-    if (suggestions.isError) statusText = "暂时无法给出建议。";
-    else if (!settled && options.length <= 1) statusText = "正在查找…";
-    else if (settled && !hasAny) statusText = "没有找到匹配的内容。";
+    if (suggestions.isError) statusText = m.suggestFailed;
+    else if (!settled && options.length <= 1) statusText = m.searching;
+    else if (settled && !hasAny) statusText = m.noMatches;
   }
   const suggestionCount = artistOptions.length + albumOptions.length + trackOptions.length;
   // 读屏只在建议稳定后播报一次（条数或没有结果），输入过程中不逐字打扰。
-  const announced = !showPopup || readyQuery === null ? "" : suggestions.isError ? statusText : !settled ? "" : hasAny ? `${suggestionCount} 条建议` : statusText;
+  const announced = !showPopup || readyQuery === null ? "" : suggestions.isError ? statusText : !settled ? "" : hasAny ? m.suggestionCount(suggestionCount) : statusText;
   const allOption = options.at(-1)?.kind === "all" ? options.at(-1) : undefined;
   const firstTrack = recentOptions.length + artistOptions.length + albumOptions.length;
   const keyHints =
     readyQuery === null ? (
       <>
-        <KeyHint keys="↑↓">选择</KeyHint>
-        <KeyHint keys="Enter">搜索</KeyHint>
-        <KeyHint keys="Delete">删除</KeyHint>
+        <KeyHint keys="↑↓">{m.keySelect}</KeyHint>
+        <KeyHint keys="Enter">{m.keySearch}</KeyHint>
+        <KeyHint keys="Delete">{m.keyDelete}</KeyHint>
       </>
     ) : (
       <>
-        <KeyHint keys="↑↓">选择</KeyHint>
-        <KeyHint keys="Enter">打开</KeyHint>
-        {activeOption?.kind === "track" && onPlayTrack !== undefined ? <KeyHint keys="Shift Enter">播放</KeyHint> : null}
-        <KeyHint keys="Esc">收起</KeyHint>
+        <KeyHint keys="↑↓">{m.keySelect}</KeyHint>
+        <KeyHint keys="Enter">{m.keyOpen}</KeyHint>
+        {activeOption?.kind === "track" && onPlayTrack !== undefined ? <KeyHint keys="Shift Enter">{m.keyPlay}</KeyHint> : null}
+        <KeyHint keys="Esc">{m.keyClose}</KeyHint>
       </>
     );
 
@@ -396,8 +399,8 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
       <div className={styles.progress} data-active={loading ? "" : undefined} aria-hidden="true" />
       {showRecent ? (
         <div className={styles.recentHead}>
-          <span id={`${listboxId}-recent`}>最近搜索</span>
-          <Button variant="icon" icon={<Trash2 size={15} />} label="清空最近搜索" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+          <span id={`${listboxId}-recent`}>{m.recentSearches}</span>
+          <Button variant="icon" icon={<Trash2 size={15} />} label={m.clearRecent} onMouseDown={(event) => event.preventDefault()} onClick={() => {
             recent.clear();
             setActive(-1);
           }} />
@@ -411,24 +414,24 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
       <div
         id={listboxId}
         role="listbox"
-        aria-label={showRecent ? "最近搜索" : "搜索建议"}
+        aria-label={showRecent ? m.recentSearches : m.suggestions}
         aria-busy={loading ? true : undefined}
         className={styles.listbox}
       >
         <div ref={listRef} className={styles.scroll}>
           {recentOptions.map((option, index) => renderOption(option, index))}
           {artistOptions.length === 0 ? null : (
-            <OptionGroup label="艺人" sheet={sheet}>
+            <OptionGroup label={m.artistsLabel} sheet={sheet}>
               {artistOptions.map((option, index) => renderOption(option, recentOptions.length + index))}
             </OptionGroup>
           )}
           {albumOptions.length === 0 ? null : (
-            <OptionGroup label="专辑" sheet={sheet}>
+            <OptionGroup label={m.albumsLabel} sheet={sheet}>
               {albumOptions.map((option, index) => renderOption(option, recentOptions.length + artistOptions.length + index))}
             </OptionGroup>
           )}
           {trackOptions.length === 0 ? null : (
-            <OptionGroup label="曲目" sheet={sheet}>
+            <OptionGroup label={m.tracksLabel} sheet={sheet}>
               {trackOptions.map((option, index) => renderOption(option, firstTrack + index))}
             </OptionGroup>
           )}
@@ -453,14 +456,14 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
     >
       <form
         role="search"
-        aria-label="全局搜索"
+        aria-label={m.globalSearch}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
         <label htmlFor={inputId} className={styles.label}>
-          搜索
+          {m.search}
         </label>
         <div ref={anchorRef} className={styles.field}>
           <Search size={16} aria-hidden="true" className={styles.icon} />
@@ -473,7 +476,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
-            placeholder="搜索艺人、专辑、曲目"
+            placeholder={m.placeholder}
             role="combobox"
             aria-expanded={showPopup}
             aria-controls={listboxId}
@@ -507,7 +510,7 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
               <Button
                 variant="icon"
                 icon={<X size={16} />}
-                label="清空搜索词"
+                label={m.clearQuery}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setDraft("");
@@ -522,12 +525,12 @@ export function GlobalSearchBox({ currentQuery, onNavigate, onPlayTrack, nowPlay
         </div>
         {tooLong ? (
           <p id={statusId} className={styles.error}>
-            搜索词过长。
+            {m.queryTooLong}
           </p>
         ) : null}
       </form>
       <VisuallyHidden>
-        <span id={hintId}>选中曲目时按 Shift+Enter 直接播放；选中最近搜索时按 Delete 删除。</span>
+        <span id={hintId}>{m.keyboardHint}</span>
         <span role="status">{announced}</span>
       </VisuallyHidden>
       {popup}

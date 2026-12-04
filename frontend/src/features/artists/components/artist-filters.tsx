@@ -1,20 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FilterChip, FilterField, SortMenu, type SortOption } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { artistFilterRoles, artistRoleLabels, MAX_SEARCH_BYTES, parseSearchText, type ArtistRole } from "../../catalog";
+import { artistFilterRoles, type ArtistRole, artistRoleLabel, MAX_SEARCH_BYTES, parseSearchText } from "../../catalog";
 import type { ArtistsSearch } from "../artist-search";
 import styles from "./artist-filters.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 type ArtistSort = "name" | "album_count";
 
 const sortOptions: readonly SortOption<ArtistSort>[] = [
-  { value: "name", label: "按名称" },
-  { value: "album_count", label: "按专辑数" },
+  { value: "name", get label() { return messagesFor(artistMessages).sortByName; } },
+  { value: "album_count", get label() { return messagesFor(artistMessages).sortByAlbums; } },
 ];
 
 /** 超长的筛选词不静默丢弃：说明现状，不写进地址。 */
 function validate(text: string): string | null {
-  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? "筛选词过长。" : null;
+  return utf8ByteLength(text.trim()) > MAX_SEARCH_BYTES ? messagesFor(artistMessages).filterTooLong : null;
 }
 
 /**
@@ -25,25 +27,26 @@ function validate(text: string): string | null {
  */
 /** rail：手机上右侧有竖排的首字母索引时为真，工具条右边让出它的位置。 */
 export function ArtistFilters({ search, rail = false }: { search: ArtistsSearch; rail?: boolean }) {
+  const m = useMessages(artistMessages);
   const navigate = useNavigate();
   const go = (next: ArtistsSearch, replace = false) => void navigate({ to: "/artists", search: { ...next, page: undefined }, replace });
   const selected: ArtistRole | undefined = search.role === "release_artist" ? "album_artist" : search.role;
   return (
-    <div role="search" aria-label="筛选艺人" className={styles.toolbar} data-rail={rail ? "" : undefined}>
-      <div role="group" aria-label="角色" className={styles.chips}>
+    <div role="search" aria-label={m.filterArtists} className={styles.toolbar} data-rail={rail ? "" : undefined}>
+      <div role="group" aria-label={m.role} className={styles.chips}>
         <FilterChip pressed={selected === undefined} onClick={() => go({ ...search, role: undefined })}>
-          全部
+          {m.all}
         </FilterChip>
         {artistFilterRoles.map((role) => (
           <FilterChip key={role} pressed={selected === role} onClick={() => go({ ...search, role })}>
-            {artistRoleLabels[role]}
+            {artistRoleLabel(role)}
           </FilterChip>
         ))}
       </div>
       <div className={styles.end}>
         <FilterField
-          label="筛选艺人"
-          placeholder="在艺人中筛选"
+          label={m.filterArtists}
+          placeholder={m.filterPlaceholder}
           value={search.q}
           normalize={parseSearchText}
           validate={validate}

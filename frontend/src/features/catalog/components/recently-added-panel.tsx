@@ -6,6 +6,8 @@ import { MAX_RECENTLY_ADDED, type ReleaseGroupSummaryDTO } from "../api/decoders
 import { useRecentlyAdded } from "../hooks/use-recently-added";
 import { AlbumGrid, AlbumGridSkeleton } from "./album-grid";
 import styles from "./recently-added-panel.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 /** 卡片带进详情页的列表参数：“返回专辑列表”回到按加入时间排序的专辑库，与“全部专辑”一致。 */
 const recentListSearch = { sort: "added_at_desc" } as const;
@@ -15,16 +17,17 @@ const recentListSearch = { sort: "added_at_desc" } as const;
  * 卡片与专辑库一致。“全部专辑”进入按“最近新增”排序的专辑库。加载与失败照常显示；成功但没有专辑时整块不渲染。
  */
 export function RecentlyAddedPanel({ renderPlay }: { renderPlay?: (group: ReleaseGroupSummaryDTO) => ReactNode }) {
+  const m = useMessages(catalogMessages);
   const recent = useRecentlyAdded();
-  const shelf = useShelf("最近新增");
+  const shelf = useShelf(m.recentlyAdded);
   if (recent.status === "success" && recent.data.length === 0) return null;
   return (
     <Panel
-      title="最近新增"
+      title={m.recentlyAdded}
       action={
         <span className={styles.actions}>
           <Link to="/albums" search={recentListSearch} className={styles.all}>
-            全部专辑
+            {m.allAlbums}
             <ChevronRight size={16} aria-hidden="true" />
           </Link>
           {shelf.controls}

@@ -1,25 +1,25 @@
 import { Link } from "@tanstack/react-router";
 import { UserX } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, type ReactNode } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { formatDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { buttonClassName, DataTable, Page, Pagination, Panel, QueryContent, Skeleton, StatusPage, StatusTag, VisuallyHidden, type Column } from "../../../shared/ui";
+import { buttonClassName, type Column, DataTable, Page, Pagination, Panel, QueryContent, Skeleton, StatusPage, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import {
   albumArtistOf,
   albumMeta,
   AlbumGridLayout,
   AlbumGridSkeleton,
   ArtistNames,
-  artistRoleLabels,
+  artistRoleLabel,
   Cover,
   trackArtistOf,
   trackArtistRefsOf,
   trackTitleOf,
   type TrackSummaryDTO,
 } from "../../catalog";
-import { artistTrackRoles, type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistTrackRole } from "../api/decoders";
+import { type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistTrackRole, artistTrackRoles } from "../api/decoders";
 import type { ArtistDetailSearch } from "../artist-search";
 import { useArtistMedia } from "../hooks/use-artist-media";
 import { isArtistCatalogPreparing, useArtist, useArtistAlbums, useArtistAppearsOnAlbums, useArtistTracks } from "../hooks/use-artists";
@@ -27,6 +27,8 @@ import { ArtistAliases, type RenderArtistAddName, type RenderArtistName } from "
 import { ArtistHeader } from "./artist-header";
 import { ArtistPreparing } from "./artist-preparing";
 import styles from "./artist-detail-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 type ArtistDetailViewProps = {
   /** 路径里的艺人 ID（路由已校验为 UUID 并转成小写）；不是 UUID 时为 null，直接显示“艺人不存在”。 */
@@ -69,12 +71,13 @@ function useSectionTop() {
 }
 
 function ArtistNotFound() {
+  const m = useMessages(artistMessages);
   return (
     <StatusPage
       icon={<UserX />}
-      title="艺人不存在"
-      description="该艺人可能已被移除，或地址不正确。"
-      action={<Link to="/artists" className={buttonClassName("primary")}>全部艺人</Link>}
+      title={m.artistNotFound}
+      description={m.artistNotFoundDescription}
+      action={<Link to="/artists" className={buttonClassName("primary")}>{m.allArtists}</Link>}
     />
   );
 }
@@ -84,6 +87,7 @@ function ArtistNotFound() {
  * 专辑、参与的专辑与曲目各自翻页，页码与选中的角色都在地址里。已经合并进别的艺人时跳到现在的艺人页；艺人数据还在整理时只说一句。
  */
 export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderActions, renderTrackActions, renderTrackRowsScope, onMediaChanged, renderName, renderAddName }: ArtistDetailViewProps) {
+  const m = useMessages(artistMessages);
   const detail = useArtist(artistId);
   // 正在重新读取时不按缓存里的旧结果跳走（旧的重定向可能已经被拆开撤掉），等读到最新的再决定。
   const redirect = detail.isFetching ? null : (detail.data?.redirect_artist_id ?? null);
@@ -97,7 +101,7 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
     if (isHttpFailure(failureOf(detail.error), 404)) return <ArtistNotFound />;
     if (isArtistCatalogPreparing(detail.error)) {
       return (
-        <Page title="艺人">
+        <Page title={m.artist}>
           <ArtistPreparing />
         </Page>
       );
@@ -107,9 +111,9 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
   // 结果是重定向（不管是正在跳走，还是缓存里的旧结果正在重新读取）时先显示加载中，不把被合并的旧身份当作艺人页显示。
   if (data === undefined || data.redirect_artist_id !== null) {
     return (
-      <Page title={data?.artist.name ?? "艺人"}>
-        <QueryContent query={detail} loading={<Skeleton label="正在加载艺人…" lines={6} />}>
-          {() => <Skeleton label="正在打开当前艺人页…" lines={6} />}
+      <Page title={data?.artist.name ?? m.artist}>
+        <QueryContent query={detail} loading={<Skeleton label={m.loadingArtist} lines={6} />}>
+          {() => <Skeleton label={m.openingArtist} lines={6} />}
         </QueryContent>
       </Page>
     );
@@ -158,6 +162,7 @@ function AdminArtistHeader({ detail, names, actions, onMediaChanged }: { detail:
  * meta 是标题下的一行：专辑栏写年份与曲目数，参与的专辑写专辑艺人（这张专辑是谁的）。
  */
 function ArtistAlbumCard({ item, meta }: { item: ArtistAlbumDTO; meta: string }) {
+  const m = useMessages(artistMessages);
   const release = item.group.representative;
   const credited = item.credited_release_id === release.id ? undefined : item.credited_release_id;
   return (
@@ -167,7 +172,7 @@ function ArtistAlbumCard({ item, meta }: { item: ArtistAlbumDTO; meta: string })
         <span className={styles.cardTitle}>{release.album_title}</span> <span className={styles.cardMeta}>{meta}</span>
         {item.group.release_count > 1 ? (
           <span className={styles.cardTags}>
-            <StatusTag>{item.group.release_count} 个发行</StatusTag>
+            <StatusTag>{m.releases(item.group.release_count)}</StatusTag>
           </span>
         ) : null}
       </Link>
@@ -180,18 +185,19 @@ type ShelfQuery = ReturnType<typeof useArtistAlbums> | ReturnType<typeof useArti
 
 /** 一栏专辑卡片：标题旁是张数，翻页写进地址（pageKey）；第一页就没有时整栏不出现。 */
 function AlbumShelf({ artistId, title, pageKey, query, metaOf }: { artistId: string; title: string; pageKey: ShelfPageKey; query: ShelfQuery; metaOf: (item: ArtistAlbumDTO) => string }) {
+  const m = useMessages(artistMessages);
   const { headingRef, showTop } = useSectionTop();
   const data = query.data;
   if (data !== undefined && data.pagination.total === 0 && data.pagination.page === 1) return null;
   return (
-    <Panel title={title} headingRef={headingRef} action={data === undefined ? undefined : <span>{formatCount(data.pagination.total)} 张</span>}>
+    <Panel title={title} headingRef={headingRef} action={data === undefined ? undefined : <span>{m.albumsShort(data.pagination.total)}</span>}>
       <QueryContent query={query} loading={<AlbumGridSkeleton count={6} />}>
         {(page) =>
           page.items.length === 0 ? (
             <p>
-              此页没有专辑。{" "}
+              {m.noAlbumsOnPage}{" "}
               <Link to="/artists/$artistId" params={{ artistId }} search={(previous) => ({ ...previous, [pageKey]: undefined })}>
-                返回第一页
+                {m.backToFirstPage}
               </Link>
             </p>
           ) : (
@@ -202,7 +208,7 @@ function AlbumShelf({ artistId, title, pageKey, query, metaOf }: { artistId: str
                 ))}
               </AlbumGridLayout>
               <Pagination
-                label={`${title}分页`}
+                label={m.pagination(title)}
                 page={page.pagination.page}
                 pageCount={pageCountOf(page.pagination.total, page.pagination.page_size)}
                 renderLink={(target, props) => <Link to="/artists/$artistId" params={{ artistId }} search={(previous) => ({ ...previous, [pageKey]: target > 1 ? target : undefined })} onClick={showTop} {...props} />}
@@ -217,14 +223,16 @@ function AlbumShelf({ artistId, title, pageKey, query, metaOf }: { artistId: str
 
 /** 作为专辑艺人的专辑：没有时不出现。 */
 function AlbumsSection({ artistId, search }: { artistId: string; search: ArtistDetailSearch }) {
+  const m = useMessages(artistMessages);
   const albums = useArtistAlbums(artistId, search.albums_page ?? 1);
-  return <AlbumShelf artistId={artistId} title="专辑" pageKey="albums_page" query={albums} metaOf={(item) => albumMeta(item.group.representative)} />;
+  return <AlbumShelf artistId={artistId} title={m.albums} pageKey="albums_page" query={albums} metaOf={(item) => albumMeta(item.group.representative)} />;
 }
 
 /** 以其他身份参与（曲目艺人、作曲、演奏……）、但不是专辑艺人的专辑：没有时不出现。与专辑栏合起来就是页头的专辑数。 */
 function AppearsOnSection({ artistId, search }: { artistId: string; search: ArtistDetailSearch }) {
+  const m = useMessages(artistMessages);
   const albums = useArtistAppearsOnAlbums(artistId, search.appears_page ?? 1);
-  return <AlbumShelf artistId={artistId} title="参与的专辑" pageKey="appears_page" query={albums} metaOf={(item) => albumArtistOf(item.group.representative)} />;
+  return <AlbumShelf artistId={artistId} title={m.appearsOn} pageKey="appears_page" query={albums} metaOf={(item) => albumArtistOf(item.group.representative)} />;
 }
 
 /** 有曲目的角色（按固定顺序）；地址里的角色不在其中时选第一个。 */
@@ -246,6 +254,7 @@ function TracksSection({ detail, search, renderTrackActions, renderTrackRowsScop
 }
 
 function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTrackRowsScope }: TracksSectionProps & { roles: readonly ArtistTrackRole[]; role: ArtistTrackRole }) {
+  const m = useMessages(artistMessages);
   const page = search.track_role === role ? (search.tracks_page ?? 1) : 1;
   const tracks = useArtistTracks(detail.artist.id, role, page);
   const { headingRef, showTop } = useSectionTop();
@@ -253,7 +262,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
     (): Column<TrackSummaryDTO>[] => [
       {
         id: "track",
-        header: "曲目",
+        header: m.track,
         rowHeader: true,
         truncate: true,
         width: "40%",
@@ -263,7 +272,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
             <span className={styles.trackTitle}>{trackTitleOf(item)}</span>
             {item.present ? null : (
               <span className={styles.tag}>
-                <StatusTag tone="outline">文件缺失</StatusTag>
+                <StatusTag tone="outline">{m.fileMissing}</StatusTag>
               </span>
             )}
           </span>
@@ -271,7 +280,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
       },
       {
         id: "artist",
-        header: "艺人",
+        header: m.artist,
         truncate: true,
         width: "22%",
         secondary: true,
@@ -280,7 +289,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
       },
       {
         id: "album",
-        header: "专辑",
+        header: m.album,
         truncate: true,
         width: "26%",
         secondary: true,
@@ -294,16 +303,16 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
             <span className={styles.missing}>{item.release.album_title}</span>
           ),
       },
-      { id: "actions", header: "操作", headerContent: <VisuallyHidden>操作</VisuallyHidden>, hideLabelWhenStacked: true, besideRowHeader: true, cell: (item) => renderTrackActions(item) },
-      { id: "duration", header: "时长", numeric: true, secondary: true, cell: (item) => <span className={styles.duration}>{formatDuration(item.duration_seconds)}</span> },
+      { id: "actions", header: m.actions, headerContent: <VisuallyHidden>{m.actions}</VisuallyHidden>, hideLabelWhenStacked: true, besideRowHeader: true, cell: (item) => renderTrackActions(item) },
+      { id: "duration", header: m.duration, numeric: true, secondary: true, cell: (item) => <span className={styles.duration}>{formatDuration(item.duration_seconds)}</span> },
     ],
-    [renderTrackActions],
+    [renderTrackActions, m],
   );
   const total = detail.role_counts.find((count) => count.role === role)?.total ?? 0;
   return (
-    <Panel title="参与的曲目" headingRef={headingRef} id="artist-tracks">
+    <Panel title={m.appearsOnTracks} headingRef={headingRef} id="artist-tracks">
       {roles.length > 1 ? (
-        <nav aria-label="按角色">
+        <nav aria-label={m.byRole}>
           <ul className={styles.roles}>
             {roles.map((candidate) => (
               <li key={candidate}>
@@ -313,7 +322,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
                   className={styles.role}
                   aria-current={candidate === role ? "page" : undefined}
                 >
-                  {artistRoleLabels[candidate]}
+                  {artistRoleLabel(candidate)}
                   <span className={styles.roleCount}>{formatCount(detail.role_counts.find((count) => count.role === candidate)?.total ?? 0)}</span>
                 </Link>
               </li>
@@ -322,29 +331,29 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
         </nav>
       ) : (
         <p className={styles.single}>
-          {artistRoleLabels[role]} · {formatCount(total)} 首
+          {m.roleTracks(artistRoleLabel(role), total)}
         </p>
       )}
-      <QueryContent query={tracks} loading={<Skeleton label="正在加载曲目…" lines={4} />}>
+      <QueryContent query={tracks} loading={<Skeleton label={m.loadingTracks} lines={4} />}>
         {(data) => {
           if (data.items.length === 0) {
             return data.pagination.total === 0 ? (
-              <p>没有曲目。</p>
+              <p>{m.noTracks}</p>
             ) : (
               <p>
-                此页没有曲目。{" "}
+                {m.noTracksOnPage}{" "}
                 <Link to="/artists/$artistId" params={{ artistId: detail.artist.id }} search={(previous) => ({ ...previous, tracks_page: undefined })}>
-                  返回第一页
+                  {m.backToFirstPage}
                 </Link>
               </p>
             );
           }
-          const table = <DataTable caption={`${artistRoleLabels[role]}的曲目`} columns={columns} rows={data.items} rowKey={(item) => item.track_id} contextRows />;
+          const table = <DataTable caption={m.roleTracksCaption(artistRoleLabel(role))} columns={columns} rows={data.items} rowKey={(item) => item.track_id} contextRows />;
           return (
             <div className={styles.results} aria-busy={tracks.isPlaceholderData}>
               {renderTrackRowsScope === undefined ? table : renderTrackRowsScope(data.items, table)}
               <Pagination
-                label="曲目分页"
+                label={m.trackPagination}
                 page={data.pagination.page}
                 pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
                 renderLink={(target, props) => <Link to="/artists/$artistId" params={{ artistId: detail.artist.id }} search={(previous) => ({ ...previous, track_role: role, tracks_page: target > 1 ? target : undefined })} onClick={showTop} {...props} />}

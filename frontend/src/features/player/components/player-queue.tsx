@@ -1,17 +1,19 @@
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core";
+import { type Announcements, closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, type UniqueIdentifier, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, MoreHorizontal, Play, Trash2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatDuration, formatSpokenDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
-import { Button, ConfirmDialog, MenuButton, type MenuAction } from "../../../shared/ui";
+import { Button, ConfirmDialog, type MenuAction, MenuButton } from "../../../shared/ui";
 import type { PlayerTrack, QueueEntry } from "../engine/queue";
 import { usePlayer } from "../player-provider";
 import { PlayerArtwork } from "./player-artwork";
 import { failureLabels, statusLabels } from "./player-labels";
 import styles from "./player-queue.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 type PlayerQueueProps = {
   /** 标题的 id：队列抽屉用它作对话框的名称。 */
@@ -28,12 +30,14 @@ const REMOVE_MS = 160;
 
 /** 头部统计：“23 首 · 1 小时 32 分钟”；有曲目时长未知时总时长写“以上”。 */
 function summaryText(entries: readonly QueueEntry[]): string {
-  if (entries.length === 0) return "空";
+  const m = messagesFor(playerMessages);
+  if (entries.length === 0) return m.queueEmpty;
   const known = entries.filter((entry) => entry.track.durationSeconds !== null);
   const total = known.reduce((sum, entry) => sum + (entry.track.durationSeconds ?? 0), 0);
-  const count = `${formatCount(entries.length)} 首`;
+  const count = m.queueTracks(entries.length);
   if (known.length === 0) return count;
-  return `${count} · ${formatSpokenDuration(total, { floor: known.length < entries.length })}${known.length < entries.length ? "以上" : ""}`;
+  const duration = formatSpokenDuration(total, { floor: known.length < entries.length });
+  return `${count} · ${known.length < entries.length ? m.atLeast(duration) : duration}`;
 }
 
 /** “正在播放”封面角上的三根律动条：只在播放中跳动（减少动态效果时静止），装饰性的。 */
@@ -62,6 +66,7 @@ type RowProps = {
  * 除当前项外，点行（封面与文字）播放这一项。当前项不能拖（没有把手），但别的行可以越过它。
  */
 function QueueRow({ entry, index, count, current, secondary, playing, removing, dimmed = false, onPlay, onMove, onRemove }: RowProps) {
+  const m = useMessages(playerMessages);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: entry.entryId,
     // 当前项不能拖，但仍是放置目标：别的行可以越过它。
@@ -69,10 +74,10 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
   });
   const title = entry.track.title;
   const actions: MenuAction[] = [
-    { id: "play", label: "播放此项", icon: <Play size={16} />, onSelect: onPlay },
-    { id: "up", label: "上移", icon: <ArrowUp size={16} />, disabled: index === 0, onSelect: () => onMove(index - 1) },
-    { id: "down", label: "下移", icon: <ArrowDown size={16} />, disabled: index === count - 1, onSelect: () => onMove(index + 1) },
-    { id: "remove", label: "移除", icon: <Trash2 size={16} />, danger: true, onSelect: onRemove },
+    { id: "play", label: m.playThis, icon: <Play size={16} />, onSelect: onPlay },
+    { id: "up", label: m.moveUp, icon: <ArrowUp size={16} />, disabled: index === 0, onSelect: () => onMove(index - 1) },
+    { id: "down", label: m.moveDown, icon: <ArrowDown size={16} />, disabled: index === count - 1, onSelect: () => onMove(index + 1) },
+    { id: "remove", label: m.remove, icon: <Trash2 size={16} />, danger: true, onSelect: onRemove },
   ];
   const body = <>
     <span className={styles.art} aria-hidden="true"><PlayerArtwork track={entry.track} variant="thumb" />{current ? <PlayingBars playing={playing} /> : null}</span>
@@ -93,13 +98,13 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
     style={{ transform: CSS.Translate.toString(transform), transition }}
   >
     <span className={styles.handle}>
-      {current ? null : <button ref={setActivatorNodeRef} type="button" aria-label={`拖动《${title}》调整顺序`} {...attributes} {...listeners}><GripVertical size={16} aria-hidden="true" /></button>}
+      {current ? null : <button ref={setActivatorNodeRef} type="button" aria-label={m.dragToReorder(title)} {...attributes} {...listeners}><GripVertical size={16} aria-hidden="true" /></button>}
     </span>
-    {current ? <div className={styles.main}>{body}</div> : <button type="button" className={styles.main} aria-label={`播放《${title}》`} onClick={onPlay}>{body}</button>}
+    {current ? <div className={styles.main}>{body}</div> : <button type="button" className={styles.main} aria-label={m.playTitle(title)} onClick={onPlay}>{body}</button>}
     <span className={styles.duration}>{formatDuration(entry.track.durationSeconds)}</span>
     <span className={styles.actions}>
-      <Button variant="icon" icon={<X size={16} />} label={`移除《${title}》`} data-remove onClick={onRemove} />
-      <MenuButton iconOnly label={`《${title}》的更多操作`} icon={<MoreHorizontal size={16} />} actions={actions} />
+      <Button variant="icon" icon={<X size={16} />} label={m.removeTitle(title)} data-remove onClick={onRemove} />
+      <MenuButton iconOnly label={m.titleActions(title)} icon={<MoreHorizontal size={16} />} actions={actions} />
     </span>
   </li>;
 }
@@ -110,6 +115,7 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
  * 放下后先按新顺序显示，服务端的结果到达后以它为准，命令失败时回到原顺序。
  */
 export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQueueProps) {
+  const m = useMessages(playerMessages);
   const { engine, snapshot } = usePlayer();
   const reduced = useMediaQuery(REDUCED_MOTION);
   const [confirm, setConfirm] = useState(false);
@@ -175,13 +181,13 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
   }
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.track.title ?? "曲目";
+  const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.track.title ?? m.track;
   const positionOf = (id: UniqueIdentifier) => (indexOf.get(String(id)) ?? 0) + 1;
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，当前位于第 ${positionOf(active.id)} 首。`,
-    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》已移到第 ${positionOf(over.id)} 首。`),
-    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》已放回原处。` : `《${titleOf(active.id)}》已放在第 ${positionOf(over.id)} 首。`),
-    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》已放回原处。`,
+    onDragStart: ({ active }) => m.dragStart(titleOf(active.id), positionOf(active.id)),
+    onDragOver: ({ active, over }) => (over === null ? undefined : m.dragOver(titleOf(active.id), positionOf(over.id))),
+    onDragEnd: ({ active, over }) => (over === null ? m.dragBack(titleOf(active.id)) : m.dragEnd(titleOf(active.id), positionOf(over.id))),
+    onDragCancel: ({ active }) => m.dragCancel(titleOf(active.id)),
   };
   function dragEnd({ active, over }: DragEndEvent) {
     if (over === null || active.id === over.id) return;
@@ -216,40 +222,40 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
     <div className={styles.header}>
       <span className={styles.grabber} aria-hidden="true" />
       <div className={styles.headingBlock}>
-        <h2 ref={heading} id={headingId} tabIndex={-1} className={styles.heading}>队列</h2>
+        <h2 ref={heading} id={headingId} tabIndex={-1} className={styles.heading}>{m.queue}</h2>
         <p className={styles.summary}>{summaryText(entries)}</p>
       </div>
       <div className={styles.headerActions}>
         {renderQueueActions === undefined || entries.length === 0 ? null : renderQueueActions(entries.map((entry) => entry.track))}
-        <Button variant="icon" icon={<Trash2 size={16} />} label="清空队列" disabled={entries.length === 0} onClick={() => setConfirm(true)} />
-        <Button variant="icon" icon={<X size={18} />} label="关闭队列" onClick={onClose} />
+        <Button variant="icon" icon={<Trash2 size={16} />} label={m.clearQueue} disabled={entries.length === 0} onClick={() => setConfirm(true)} />
+        <Button variant="icon" icon={<X size={18} />} label={m.closeQueue} onClick={onClose} />
       </div>
     </div>
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={dragEnd}
-      accessibility={{ announcements, screenReaderInstructions: { draggable: "按空格键拿起，用上下方向键移动，再按空格键放下；按 Esc 取消。" } }}
+      accessibility={{ announcements, screenReaderInstructions: { draggable: m.dragInstructions } }}
     >
       <SortableContext items={visibleIds} strategy={verticalListSortingStrategy}>
         {played.length === 0 ? null : <section className={styles.group}>
           <button type="button" className={styles.toggle} aria-expanded={showPlayed} aria-controls={playedId} onClick={() => setShowPlayed(!showPlayed)}>
             <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
-            已播放 {formatCount(played.length)} 首
+            {m.playedCount(formatCount(played.length))}
           </button>
           {showPlayed ? <ol id={playedId} role="list" className={styles.list}>{played.map((entry) => rowOf(entry, true))}</ol> : null}
         </section>}
         {nowPlaying === null ? null : <section className={styles.group} aria-labelledby={`${playedId}-now`}>
-          <h3 id={`${playedId}-now`} className={styles.groupTitle}>正在播放</h3>
+          <h3 id={`${playedId}-now`} className={styles.groupTitle}>{m.nowPlaying}</h3>
           <ol role="list" className={styles.list}>{rowOf(nowPlaying)}</ol>
         </section>}
         <section className={styles.group} aria-labelledby={`${playedId}-next`}>
-          <h3 id={`${playedId}-next`} className={styles.groupTitle}>接下来</h3>
-          {snapshot.queue.mode === "shuffle" && upcoming.length > 0 ? <p className={styles.note}>随机播放时，列表顺序不代表实际播放顺序。</p> : null}
-          {upcoming.length === 0 ? <p className={styles.empty}>队列中没有后续曲目</p> : <ol role="list" className={styles.list}>{upcoming.map((entry) => rowOf(entry))}</ol>}
+          <h3 id={`${playedId}-next`} className={styles.groupTitle}>{m.upNext}</h3>
+          {snapshot.queue.mode === "shuffle" && upcoming.length > 0 ? <p className={styles.note}>{m.shuffleOrderNote}</p> : null}
+          {upcoming.length === 0 ? <p className={styles.empty}>{m.noUpcoming}</p> : <ol role="list" className={styles.list}>{upcoming.map((entry) => rowOf(entry))}</ol>}
         </section>
       </SortableContext>
     </DndContext>
-    <ConfirmDialog open={confirm} title="清空播放队列？" confirmLabel="清空队列" onCancel={() => setConfirm(false)} onConfirm={() => { engine.clearQueue(); setConfirm(false); queueMicrotask(() => (heading.current ?? document.getElementById("main"))?.focus()); }}><p>播放将停止，队列中的全部条目将被移除。</p></ConfirmDialog>
+    <ConfirmDialog open={confirm} title={m.clearQueueQuestion} confirmLabel={m.clearQueue} onCancel={() => setConfirm(false)} onConfirm={() => { engine.clearQueue(); setConfirm(false); queueMicrotask(() => (heading.current ?? document.getElementById("main"))?.focus()); }}><p>{m.clearQueueBody}</p></ConfirmDialog>
   </div>;
 }

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Disc3 } from "lucide-react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useViewerScope } from "../../auth";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
@@ -21,6 +21,8 @@ import { ReleaseFacts } from "./release-facts";
 import { ReleaseMedia, type TrackLocate } from "./release-media";
 import { TrackInfo, type TrackPlace } from "./track-info";
 import { VersionNav } from "./version-nav";
+import { useMessages } from "../../../shared/i18n";
+import { catalogMessages } from "../messages";
 
 /** 标题超过这个长度（字符数）时降一级字号，完整显示并换行。 */
 const LONG_TITLE_CHARS = 80;
@@ -71,20 +73,22 @@ type AlbumDetailViewProps = PlaybackSlots & AdminSlots & {
 };
 
 function BackToList({ list }: { list: AlbumSearch }) {
+  const m = useMessages(catalogMessages);
   return (
     <Link to="/albums" search={list}>
-      返回专辑列表
+      {m.backToAlbums}
     </Link>
   );
 }
 
 function AlbumNotFound({ list }: { list: AlbumSearch }) {
+  const m = useMessages(catalogMessages);
   return (
     <StatusPage
       icon={<Disc3 />}
-      title="专辑不存在"
-      description="该专辑可能已被移除，或地址不正确。"
-      action={<Link to="/albums" search={list} className={buttonClassName("primary")}>返回专辑列表</Link>}
+      title={m.albumNotFound}
+      description={m.albumNotFoundDescription}
+      action={<Link to="/albums" search={list} className={buttonClassName("primary")}>{m.backToAlbums}</Link>}
     />
   );
 }
@@ -162,6 +166,7 @@ function useTrackSelection() {
 }
 
 function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: PlaybackSlots & Pick<AdminSlots, "renderAdminSections" | "renderAdoptNames"> & LocateSlot & { groupId: string; release: ReleaseDetailDTO; versioned: boolean; isAdmin: boolean }) {
+  const m = useMessages(catalogMessages);
   const selection = useTrackSelection();
   const { show } = selection;
   // 版本与插槽不变时保持同一个函数，曲目行才能跳过重绘。
@@ -178,10 +183,10 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
     <>
       <div className={styles.layout} ref={layoutRef}>
         <div className={styles.columns}>
-          <Panel title="曲目">
+          <Panel title={m.tracksPanel}>
             <ReleaseMedia media={release.media} albumArtist={albumArtist} albumArtistRefs={albumArtistRefsOf(release)} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} selectedTrackId={selected?.track.id} onSelectTrack={selection.toggle} renderTrackActions={renderRowActions} locate={locate} onLocated={onLocated} />
           </Panel>
-          <aside className={styles.aside} aria-label="发行信息">
+          <aside className={styles.aside} aria-label={m.releaseInfo}>
             <ReleaseFacts release={release} versioned={versioned} />
             {stacked ? null : info}
           </aside>
@@ -196,7 +201,7 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
         <ModalDialog open={info !== null} titleId={sheetTitleId} onRequestClose={selection.clear} closeOnBackdrop initialFocus={selection.headingRef} className={styles.sheet}>
           <div className={styles.sheetBody}>
             <VisuallyHidden>
-              <span id={sheetTitleId}>曲目信息</span>
+              <span id={sheetTitleId}>{m.trackInfo}</span>
             </VisuallyHidden>
             {info}
           </div>
@@ -211,6 +216,7 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
  * 就地说明，并给出办法：选中的不是代表版本就回到代表版本，是代表版本就刷新；操作时让组详情过期，版本导航随之刷新。
  */
 function ReleaseGone({ groupId, group, selected }: { groupId: string; group: ReleaseGroupDetailDTO; selected: ReleaseSummaryDTO }) {
+  const m = useMessages(catalogMessages);
   const queryClient = useQueryClient();
   const { generation } = useViewerScope();
   // 组详情与这个版本的详情一起过期：重新读到的成员列表决定还有哪些版本，这个版本若又出现了也会重新读。
@@ -222,18 +228,18 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
   return (
     <Notice
       tone="warning"
-      title="此发行已不存在"
+      title={m.releaseGone}
       action={
         isRepresentative ? (
-          <Button onClick={refreshGroup}>刷新</Button>
+          <Button onClick={refreshGroup}>{m.refresh}</Button>
         ) : (
           <Link to="/albums/$groupId" params={{ groupId }} search={{ release: undefined }} onClick={refreshGroup}>
-            查看代表发行
+            {m.viewRepresentative}
           </Link>
         )
       }
     >
-      可能已重新扫描。{isRepresentative ? "刷新后将显示此专辑的当前内容。" : "可以返回此专辑的代表发行。"}
+      {m.releaseGoneHint(isRepresentative)}
     </Notice>
   );
 }
@@ -243,6 +249,7 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
  * 头部用组详情里的摘要先渲染，操作区与曲目区等版本详情；组详情刷新失败但还有旧数据时，错误显示在页头下方。
  */
 function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
+  const m = useMessages(catalogMessages);
   const detail = useRelease(selected.id);
   const gone = detail.isError && isHttpFailure(failureOf(detail.error), 404);
   const actions =
@@ -261,7 +268,7 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
       {gone ? (
         <ReleaseGone groupId={groupId} group={group} selected={selected} />
       ) : (
-        <QueryContent query={detail} loading={<Skeleton label="正在加载曲目…" lines={6} />}>
+        <QueryContent query={detail} loading={<Skeleton label={m.loadingTracks} lines={6} />}>
           {(data) => <ReleaseContent groupId={groupId} release={data} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
         </QueryContent>
       )}
@@ -277,6 +284,7 @@ function canonicalRelease(group: ReleaseGroupDetailDTO, requested: string | unde
 }
 
 function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying }: AlbumDetailViewProps) {
+  const m = useMessages(catalogMessages);
   const group = useAlbum(groupId);
   const navigate = useNavigate();
   const data = group.data;
@@ -311,14 +319,14 @@ function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin,
   if (data === undefined || selected === undefined) {
     // 组详情还没读到（或第一次读取就失败）：默认页头，标题是“专辑”。
     return (
-      <Page title="专辑" actions={<BackToList list={list} />}>
-        <QueryContent query={group} loading={<Skeleton label="正在加载专辑…" lines={6} />}>
+      <Page title={m.album} actions={<BackToList list={list} />}>
+        <QueryContent query={group} loading={<Skeleton label={m.loadingAlbum} lines={6} />}>
           {() => null}
         </QueryContent>
       </Page>
     );
   }
-  const groupFailure = group.status === "error" ? <FailureNotice error={group.error} action={<Button onClick={() => void group.refetch()}>重试</Button>} /> : null;
+  const groupFailure = group.status === "error" ? <FailureNotice error={group.error} action={<Button onClick={() => void group.refetch()}>{m.retry}</Button>} /> : null;
   return <ReleaseBody groupId={groupId} group={data} groupFailure={groupFailure} selected={selected} list={list} isAdmin={isAdmin} renderReleaseActions={renderReleaseActions} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} renderReleaseScope={renderReleaseScope} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />;
 }
 

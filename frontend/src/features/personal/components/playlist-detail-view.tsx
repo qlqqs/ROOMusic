@@ -1,22 +1,21 @@
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type Announcements, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core";
+import { type Announcements, closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, type UniqueIdentifier, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { GripVertical, ListMusic, MoreHorizontal } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
-import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, buttonClassName, ConfirmDialog, EmptyState, FailureNotice, failureToast, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, StatusPage, ToastButton, useResultToast, useToast, type MenuAction } from "../../../shared/ui";
+import { Button, buttonClassName, ConfirmDialog, EmptyState, FailureNotice, failureToast, type MenuAction, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, StatusPage, ToastButton, useResultToast, useToast } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { trackTitleOf, useArtworkTint } from "../../catalog";
 import type { ItemMovedDTO, ItemRemovedDTO, ItemRestoredDTO, PlaylistItemDTO, PlaylistItemsPageDTO, PlaylistSummaryDTO } from "../api/decoders";
 import type { PlaylistMove } from "../api/playlists";
 import type { CommandCallbacks } from "../hooks/use-idempotent-command";
 import { PLAYLIST_ITEMS_PAGE_SIZE, usePlaylistCommands, usePlaylistDetail, usePlaylistItems } from "../hooks/use-playlists";
-import { overLimitText, playlistDurationText, playlistMessages } from "../playlist-text";
+import { overLimitText, playlistDurationText, playlistFailureMessages } from "../playlist-text";
 import { CollectionHero, SongsHeading } from "./collection-hero";
 import { FavoriteStatusScope } from "./favorite-status-scope";
 import { RatingStatusScope } from "./rating-status-scope";
@@ -24,6 +23,8 @@ import { PlaylistCover } from "./playlist-cover";
 import { RenamePlaylistDialog } from "./rename-playlist-dialog";
 import { TrackTable, TrackTableRow } from "./track-table";
 import styles from "./playlist-detail-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { personalMessages } from "../messages";
 
 type PlaylistDetailViewProps = {
   playlistId: string;
@@ -37,12 +38,13 @@ type PlaylistDetailViewProps = {
 
 
 function NotFound() {
+  const m = useMessages(personalMessages);
   return (
     <StatusPage
       icon={<ListMusic />}
-      title="歌单不存在"
-      description="该歌单可能已被删除。"
-      action={<Link to="/me/playlists" className={buttonClassName("primary")}>返回歌单</Link>}
+      title={m.playlistNotFound}
+      description={m.playlistNotFoundDescription}
+      action={<Link to="/me/playlists" className={buttonClassName("primary")}>{m.backToPlaylists}</Link>}
     />
   );
 }
@@ -72,6 +74,7 @@ function useCarriedRevision(page: number) {
  * 同一时间只有一条修改在进行；歌单在别处改过时重新读取并说一句，不静默覆盖。移除后给一个“撤销”。
  */
 function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackActions }: PlaylistDetailViewProps) {
+  const m = useMessages(personalMessages);
   const navigate = useNavigate();
   const detail = usePlaylistDetail(playlistId);
   const carried = useCarriedRevision(page);
@@ -111,7 +114,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
   // 命令失败弹在顶部；结果不确定时可以重试。
   useResultToast(commandFailure, () =>
     commandFailure?.status === "failed"
-      ? { ...failureToast(commandFailure.error, { context: "write", messages: playlistMessages, key: TOAST_KEY }), ...(commandFailure.uncertain ? { action: <ToastButton onClick={retryLast}>重试</ToastButton> } : {}) }
+      ? { ...failureToast(commandFailure.error, { context: "write", messages: playlistFailureMessages(), key: TOAST_KEY }), ...(commandFailure.uncertain ? { action: <ToastButton onClick={retryLast}>{m.retry}</ToastButton> } : {}) }
       : null,
   );
   if (missing) return <NotFound />;
@@ -119,7 +122,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
   const busy = [commands.remove, commands.restore, commands.move, commands.rename, commands.destroy].some((command) => command.state.status === "pending");
   const state = data?.playlist;
   const summary = detail.data;
-  const name = state?.name ?? summary?.name ?? "歌单";
+  const name = state?.name ?? summary?.name ?? m.playlist;
 
   const succeeded = () => {
     carried.reset();
@@ -139,7 +142,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
         // 拖动的结果眼前就看得到；菜单的移动可能移出这一页，说一句移到了哪里。
         if (request.action === "before") return;
         const targetPage = Math.ceil(result.moved.position / PLAYLIST_ITEMS_PAGE_SIZE);
-        toast.show({ key: TOAST_KEY, tone: "success", message: `《${title}》已移到第 ${formatCount(result.moved.position)} 首${targetPage === page ? "" : `（第 ${formatCount(targetPage)} 页）`}。` });
+        toast.show({ key: TOAST_KEY, tone: "success", message: m.movedTo(title, result.moved.position, targetPage === page ? null : targetPage) });
       },
       onFailed: (error) => {
         setDropped(null);
@@ -157,7 +160,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
     const callbacks: CommandCallbacks<ItemRemovedDTO> = {
       onSucceeded: (result) => {
         succeeded();
-        toast.show({ key: TOAST_KEY, tone: "success", message: `已移除《${title}》`, action: <ToastButton onClick={() => restore(result.undo.token, title)}>撤销</ToastButton> });
+        toast.show({ key: TOAST_KEY, tone: "success", message: m.removed(title), action: <ToastButton onClick={() => restore(result.undo.token, title)}>{m.undo}</ToastButton> });
         // 打开菜单的那一行已经不在了：焦点回到区块标题。
         focusHeading.current = true;
       },
@@ -175,7 +178,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
         succeeded();
         const position = result.item.position;
         const targetPage = Math.ceil(position / PLAYLIST_ITEMS_PAGE_SIZE);
-        toast.show({ key: TOAST_KEY, tone: "success", message: result.outcome === "already_present" ? `《${title}》已在歌单中` : `已放回《${title}》，在第 ${formatCount(position)} 首` });
+        toast.show({ key: TOAST_KEY, tone: "success", message: result.outcome === "already_present" ? m.alreadyInPlaylist(title) : m.restored(title, position) });
         if (targetPage !== page) goToPage(targetPage);
       },
     };
@@ -188,11 +191,11 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
     const first = item.position <= 1;
     const last = item.position >= count;
     return [
-      { id: "up", label: "上移", disabled: busy || first, onSelect: () => move(item, { action: "up" }) },
-      { id: "down", label: "下移", disabled: busy || last, onSelect: () => move(item, { action: "down" }) },
-      { id: "first", label: "移到最前", disabled: busy || first, onSelect: () => move(item, { action: "first" }) },
-      { id: "last", label: "移到最后", disabled: busy || last, onSelect: () => move(item, { action: "last" }) },
-      { id: "remove", label: "从歌单移除", disabled: busy, onSelect: () => remove(item) },
+      { id: "up", label: m.moveUp, disabled: busy || first, onSelect: () => move(item, { action: "up" }) },
+      { id: "down", label: m.moveDown, disabled: busy || last, onSelect: () => move(item, { action: "down" }) },
+      { id: "first", label: m.moveFirst, disabled: busy || first, onSelect: () => move(item, { action: "first" }) },
+      { id: "last", label: m.moveLast, disabled: busy || last, onSelect: () => move(item, { action: "last" }) },
+      { id: "remove", label: m.removeFromPlaylist, disabled: busy, onSelect: () => remove(item) },
     ];
   };
 
@@ -221,8 +224,8 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
           <MenuButton
             iconOnly
             icon={<MoreHorizontal size={16} />}
-            label="歌单操作"
-            actions={[{ id: "delete", label: "删除歌单", disabled: state === undefined, onSelect: () => setDeleting(true) }]}
+            label={m.playlistActions}
+            actions={[{ id: "delete", label: m.deletePlaylist, disabled: state === undefined, onSelect: () => setDeleting(true) }]}
           />,
         )}
       />
@@ -239,19 +242,19 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
             detail={summary === undefined ? "" : playlistDurationText({ ...summary, track_count: trackCount ?? summary.track_count })}
           />
           {state !== undefined && state.over_limit_count > 0 ? <Notice tone="warning">{overLimitText(state.over_limit_count)}</Notice> : null}
-          {changed ? <p role="status" className={styles.note}>歌单已更改，正在重新加载。</p> : null}
+          {changed ? <p role="status" className={styles.note}>{m.playlistChanged}</p> : null}
           {items.isError && !changed ? <QueryFailure query={items} /> : null}
           {data === undefined || outOfRange ? (
-            items.isError ? null : <Skeleton label="正在加载歌单" lines={6} />
+            items.isError ? null : <Skeleton label={m.loadingPlaylist} lines={6} />
           ) : total === 0 ? (
-            <EmptyState icon={<ListMusic />} title="歌单里还没有曲目" action={<Link to="/albums">浏览专辑</Link>}>
-              在任意曲目的“更多”中选择“添加到歌单…”，或在专辑页添加整张专辑。
+            <EmptyState icon={<ListMusic />} title={m.playlistEmpty} action={<Link to="/albums">{m.browseAlbums}</Link>}>
+              {m.playlistEmptyHint}
             </EmptyState>
           ) : data.items.length === 0 ? (
             <p>
-              此页没有曲目。{" "}
+              {m.noTracksOnPage}{" "}
               <Link to="/me/playlists/$playlistId" params={{ playlistId }} search={{}}>
-                返回第一页
+                {m.backToFirstPage}
               </Link>
             </p>
           ) : (
@@ -265,7 +268,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
                 onDrop={(item, order, beforeItemId) => move(item, { action: "before", beforeItemId }, order)}
               />
               <Pagination
-                label="歌单分页"
+                label={m.playlistPagination}
                 page={page}
                 pageCount={pageCount}
                 renderLink={(target, linkProps) => (
@@ -298,16 +301,16 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
       )}
       <ConfirmDialog
         open={deleting}
-        title="删除歌单？"
-        confirmLabel="删除歌单"
+        title={m.deletePlaylistQuestion}
+        confirmLabel={m.deletePlaylist}
         pending={commands.destroy.state.status === "pending"}
         error={
           commands.destroy.state.status === "failed" ? (
             <FailureNotice
               error={commands.destroy.state.error}
               context="write"
-              messages={playlistMessages}
-              action={commands.destroy.state.uncertain ? <Button onClick={() => commands.destroy.retry({ onSucceeded: () => void navigate({ to: "/me/playlists" }) })}>重试</Button> : undefined}
+              messages={playlistFailureMessages()}
+              action={commands.destroy.state.uncertain ? <Button onClick={() => commands.destroy.retry({ onSucceeded: () => void navigate({ to: "/me/playlists" }) })}>{m.retry}</Button> : undefined}
             />
           ) : undefined
         }
@@ -320,7 +323,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
           commands.destroy.run({ expectedRevision: state.revision }, { onSucceeded: () => void navigate({ to: "/me/playlists" }) });
         }}
       >
-        <p>歌单《{name}》会被删除，不能恢复。</p>
+        <p>{m.deletePlaylistBody(name)}</p>
       </ConfirmDialog>
     </>
   );
@@ -343,6 +346,7 @@ type PlaylistItemsProps = {
  * 放下后先按新顺序显示，服务端的结果到达后以它为准；失败时回到原来的顺序。
  */
 function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDrop }: PlaylistItemsProps) {
+  const m = useMessages(personalMessages);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const byId = useMemo(() => new Map(data.items.map((item) => [item.id, item])), [data.items]);
   const rows = order === null ? data.items : order.flatMap((id) => byId.get(id) ?? []);
@@ -351,14 +355,14 @@ function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDro
   const firstPosition = data.items[0]?.position ?? 1;
   const titleOf = (id: UniqueIdentifier) => {
     const item = byId.get(String(id));
-    return item === undefined ? "曲目" : trackTitleOf(item.track);
+    return item === undefined ? m.track : trackTitleOf(item.track);
   };
   const positionOf = (id: UniqueIdentifier) => firstPosition + Math.max(0, ids.indexOf(String(id)));
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `已拿起《${titleOf(active.id)}》，当前位于第 ${positionOf(active.id)} 首。`,
-    onDragOver: ({ active, over }) => (over === null ? undefined : `《${titleOf(active.id)}》已移到第 ${positionOf(over.id)} 首。`),
-    onDragEnd: ({ active, over }) => (over === null ? `《${titleOf(active.id)}》已放回原处。` : `《${titleOf(active.id)}》已放在第 ${positionOf(over.id)} 首。`),
-    onDragCancel: ({ active }) => `已取消，《${titleOf(active.id)}》已放回原处。`,
+    onDragStart: ({ active }) => m.dragStart(titleOf(active.id), positionOf(active.id)),
+    onDragOver: ({ active, over }) => (over === null ? undefined : m.dragOver(titleOf(active.id), positionOf(over.id))),
+    onDragEnd: ({ active, over }) => (over === null ? m.dragBack(titleOf(active.id)) : m.dragEnd(titleOf(active.id), positionOf(over.id))),
+    onDragCancel: ({ active }) => m.dragCancel(titleOf(active.id)),
   };
   function dragEnd({ active, over }: DragEndEvent) {
     if (over === null || active.id === over.id) return;
@@ -377,9 +381,9 @@ function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDro
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragEnd={dragEnd}
-          accessibility={{ announcements, screenReaderInstructions: { draggable: "按空格键拿起，用上下方向键移动，再按空格键放下；按 Esc 取消。" } }}
+          accessibility={{ announcements, screenReaderInstructions: { draggable: m.dragInstructions } }}
         >
-          <TrackTable label="歌单曲目" sortable>
+          <TrackTable label={m.playlistTracks} sortable>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               {rows.map((item) => (
                 <PlaylistRow key={item.id} item={item} disabled={busy} actions={renderTrackActions(item, actionsOf(item))} />
@@ -393,6 +397,7 @@ function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDro
 }
 
 function PlaylistRow({ item, disabled, actions }: { item: PlaylistItemDTO; disabled: boolean; actions: ReactNode }) {
+  const m = useMessages(personalMessages);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled });
   return (
     <TrackTableRow
@@ -404,7 +409,7 @@ function PlaylistRow({ item, disabled, actions }: { item: PlaylistItemDTO; disab
       dragging={isDragging}
       handle={
         // 修改进行中不能开始新的拖动，但把手不设 disabled：键盘放下后焦点留在把手上，不丢到页面开头。
-        <button ref={setActivatorNodeRef} type="button" aria-label={`拖动《${trackTitleOf(item.track)}》调整顺序`} {...attributes} {...listeners}>
+        <button ref={setActivatorNodeRef} type="button" aria-label={m.dragToReorder(trackTitleOf(item.track))} {...attributes} {...listeners}>
           <GripVertical size={18} aria-hidden="true" />
         </button>
       }

@@ -1,18 +1,20 @@
 import { formatDuration } from "../../shared/lib/duration";
-import { formatCount } from "../../shared/lib/number";
 import type { FieldJSON, ReleaseCreditDTO, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
 import { creditRoleLabel } from "./labels";
+import { messagesFor, regionNames } from "../../shared/i18n";
+import { catalogMessages } from "./messages";
 
 /**
  * 卡片上的一行摘要：年份、碟数（只在多于一张时写）与曲目数，用间隔号连接，写法与详情页的概况相同（“2 张碟”“12 首”）。
  * 年份未知就省略，不写占位的“未知”。接口只统计当前存在的曲目，所以这里的数字就是接口给的数字，不做推算。
  */
 export function albumMeta(release: Pick<ReleaseSummaryDTO, "year" | "medium_count" | "track_count">): string {
+  const m = messagesFor(catalogMessages);
   const parts: string[] = [];
   if (release.year !== null) parts.push(String(release.year));
-  if (release.medium_count > 1) parts.push(`${formatCount(release.medium_count)} 张碟`);
-  parts.push(`${formatCount(release.track_count)} 首`);
-  return parts.join(" · ");
+  if (release.medium_count > 1) parts.push(m.discs(release.medium_count));
+  parts.push(m.tracks(release.track_count));
+  return parts.join(m.metaJoin);
 }
 
 /** 版本切换里区分版本用的名字：有版本说明时用版本说明（如“Deluxe Edition”），否则用这个版本的专辑名。 */
@@ -45,9 +47,10 @@ const DEFAULT_MEDIUM_TITLE = "Medium";
 
 /** 介质的小标题：“第 N 张”（碟号取 position，缺失时用顺序），介质有自己的标题时附在后面。 */
 export function mediumHeading(medium: Pick<ReleaseMediumDTO, "position" | "title">, index: number): string {
+  const m = messagesFor(catalogMessages);
   const number = medium.position >= 1 ? medium.position : index + 1;
   const title = medium.title.trim();
-  return title === "" || title === DEFAULT_MEDIUM_TITLE ? `第 ${number} 张` : `第 ${number} 张 · ${title}`;
+  return title === "" || title === DEFAULT_MEDIUM_TITLE ? m.discN(number) : m.discNTitled(number, title);
 }
 
 export type CreditGroup = { role: string; names: string[] };
@@ -91,21 +94,23 @@ const externalSourceNames: Readonly<Record<string, string>> = { musicbrainz: "Mu
 
 /** 外部来源的显示名；未知来源照原名显示，空名（历史记录）写“外部资料”。 */
 export function externalSourceName(source: string | undefined): string {
-  if (source === undefined || source === "") return "外部信息";
+  const m = messagesFor(catalogMessages);
+  if (source === undefined || source === "") return m.externalInfo;
   return externalSourceNames[source] ?? source;
 }
 
 /** 来源标记的文字（悬停提示与读屏名）；扫描值不加标记，返回 undefined。 */
 export function fieldLayerLabel(layer: FieldLayer): string | undefined {
+  const m = messagesFor(catalogMessages);
   switch (layer.layer) {
     case "manual":
-      return "人工修改";
+      return m.manualEdit;
     case "external":
-      return `来自 ${externalSourceName(layer.source)}`;
+      return m.fromSource(externalSourceName(layer.source));
     case "model":
-      return "模型修正";
+      return m.modelCorrection;
     case "program":
-      return "程序推断";
+      return m.inferred;
     default:
       return undefined;
   }
@@ -144,23 +149,29 @@ export function formatAlbumTypes(types: readonly string[]): string {
 
 /** 日期按精度显示：2021、2021 年 5 月、2021 年 5 月 14 日；格式不对时原样显示。 */
 export function formatReleaseDate(date: string): string {
+  const m = messagesFor(catalogMessages);
   const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(date);
   if (match === null) return date;
   const [, year, month, day] = match;
-  if (month === undefined) return `${year} 年`;
-  if (day === undefined) return `${year} 年 ${Number(month)} 月`;
-  return `${year} 年 ${Number(month)} 月 ${Number(day)} 日`;
+  if (year === undefined) return date;
+  if (month === undefined) return m.yearOnly(year);
+  if (day === undefined) return m.yearMonth(year, Number(month));
+  return m.yearMonthDay(year, Number(month), Number(day));
 }
 
 // MusicBrainz 的几个非国家代码；其余按 ISO 3166 代码由浏览器给中文名。
-const SPECIAL_REGIONS: Record<string, string> = { XW: "全球", XE: "欧洲", XU: "未知地区" };
+function specialRegion(code: string): string | undefined {
+  const m = messagesFor(catalogMessages);
+  return code === "XW" ? m.regionWorldwide : code === "XE" ? m.regionEurope : code === "XU" ? m.regionUnknown : undefined;
+}
 
 /** 地区代码的显示名：CN 写“中国”，XW 写“全球”；不认识的代码原样显示。 */
 export function regionName(code: string): string {
   const upper = code.toUpperCase();
-  if (SPECIAL_REGIONS[upper] !== undefined) return SPECIAL_REGIONS[upper];
+  const special = specialRegion(upper);
+  if (special !== undefined) return special;
   try {
-    return new Intl.DisplayNames(["zh-CN"], { type: "region" }).of(upper) ?? code;
+    return regionNames().of(upper) ?? code;
   } catch {
     return code;
   }
@@ -170,6 +181,7 @@ export function releaseFacts(
   release: Pick<ReleaseDetailDTO, "label" | "catalog_number" | "barcode" | "edition" | "source_type" | "media_type"> &
     Partial<Pick<ReleaseDetailDTO, "album_types" | "title" | "album_title" | "release_date" | "first_release_date" | "country">>,
 ): ReleaseFact[] {
+  const m = messagesFor(catalogMessages);
   // 只有年份的发行日期与页头的年份重复，不列；首发日期与发行日期相同（不是再版）时不列。
   const releaseDate = release.release_date ?? null;
   const releaseDateText = releaseDate === null || releaseDate.length <= 4 ? null : formatReleaseDate(releaseDate);
@@ -184,20 +196,20 @@ export function releaseFacts(
   // 专辑名显示的是去掉版本说明和类型后缀后的名字，标签里的完整原名在这里留一行，与显示名相同时不列。
   const original = release.title !== undefined && release.title !== release.album_title ? release.title : null;
   const candidates: [string, string, string | null][] = [
-    ["原名", "title", original],
-    ["类型", "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
-    ["发行日期", "release_date", releaseDateText],
-    ["首发日期", "first_release_date", firstDateText],
-    ["地区", "country", country === null ? null : regionName(country)],
-    ["厂牌", "label", release.label],
-    ["编号", "catalog_number", release.catalog_number],
-    ["条码", "barcode", release.barcode],
-    ["版本说明", "edition", release.edition],
+    [m.originalTitle, "title", original],
+    [m.type, "album_type", types.length === 0 ? null : formatAlbumTypes(types)],
+    [m.releaseDate, "release_date", releaseDateText],
+    [m.firstReleaseDate, "first_release_date", firstDateText],
+    [m.country, "country", country === null ? null : regionName(country)],
+    [m.label, "label", release.label],
+    [m.catalogNumber, "catalog_number", release.catalog_number],
+    [m.barcode, "barcode", release.barcode],
+    [m.edition, "edition", release.edition],
     ...(sameMedia
-      ? ([["介质", "media_type", media]] as [string, string, string | null][])
+      ? ([[m.medium, "media_type", media]] as [string, string, string | null][])
       : ([
-          ["来源类型", "source_type", source],
-          ["介质类型", "media_type", media],
+          [m.sourceType, "source_type", source],
+          [m.mediaType, "media_type", media],
         ] as [string, string, string | null][])),
   ];
   return candidates.flatMap(([label, field, value]) => (value === null || value.trim() === "" ? [] : [{ label, value, field }]));
@@ -236,33 +248,34 @@ function isRecord(value: FieldJSON): value is { [key: string]: FieldJSON } {
 
 /** 一个取值的文字：值按统一 JSON 编码给出，这里按字段写成页面上的样子。人工清空写“（已清空）”。 */
 export function fieldValueText(field: string, value: FieldJSON): string {
-  if (value === null) return "（已清空）";
-  if (typeof value === "boolean") return value ? "是" : "否";
+  const m = messagesFor(catalogMessages);
+  if (value === null) return m.cleared;
+  if (typeof value === "boolean") return value ? m.yes : m.no;
   if (typeof value === "number") return field === "duration_ms" ? formatDuration(value / 1000) : String(value);
   if (typeof value === "string") {
     if (value.trim() === "") return none;
     if (field === "media_type" || field === "source_type") return mediaText(value);
     if (field === "release_date" || field === "first_release_date") return formatReleaseDate(value);
     if (field === "country") return regionName(value);
-    if (field === "lyrics") return `歌词（${formatCount(value.split("\n").filter((line) => line.trim() !== "").length)} 行）`;
+    if (field === "lyrics") return m.lyricsLines(value.split("\n").filter((line) => line.trim() !== "").length);
     return value;
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return none;
     if (value.every((item) => typeof item === "string")) {
       const items = value as string[];
-      return field === "album_types" ? formatAlbumTypes(items) : items.join("、");
+      return field === "album_types" ? formatAlbumTypes(items) : items.join(m.listJoin);
     }
     return value
       .map((item) => {
         if (!isRecord(item)) return fieldValueText(field, item);
-        if (typeof item.name === "string") return typeof item.role === "string" ? `${creditRoleLabel(item.role)}：${item.name}` : item.name;
+        if (typeof item.name === "string") return typeof item.role === "string" ? m.roleName(creditRoleLabel(item.role), item.name) : item.name;
         if (typeof item.title === "string") return item.title;
         return JSON.stringify(item);
       })
-      .join("；");
+      .join(m.itemJoin);
   }
-  if (typeof value.ref === "string") return "封面图片";
+  if (typeof value.ref === "string") return m.coverImage;
   return JSON.stringify(value);
 }
 

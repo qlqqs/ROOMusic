@@ -1,4 +1,6 @@
 import type { ArtistBioDTO, ArtistImageDTO } from "../api/decoders";
+import { messagesFor } from "../../../shared/i18n";
+import { artistMessages } from "../messages";
 
 export type ArtistMediaSource = ArtistImageDTO["source"] | ArtistBioDTO["source"];
 
@@ -9,7 +11,6 @@ const licensedNames: Record<string, string> = {
   fanarttv: "Fanart.tv",
   theaudiodb: "TheAudioDB",
   commons: "Wikimedia Commons",
-  wikipedia: "维基百科",
 };
 
 export function sourceKindOf(source: ArtistMediaSource): ArtistMediaSourceKind {
@@ -21,9 +22,11 @@ export function sourceKindOf(source: ArtistMediaSource): ArtistMediaSourceKind {
 
 /** 来源的显示名：外部来源用它的名字，插件写“插件 <id>”，管理员提供的写“管理员提供”。 */
 export function sourceNameOf(source: ArtistMediaSource): string {
-  if (source === "manual") return "管理员提供";
-  if (source === "web_search") return "网络搜索";
-  if (source.startsWith("plugin:")) return `插件 ${source.slice("plugin:".length)}`;
+  const m = messagesFor(artistMessages);
+  if (source === "manual") return m.manual;
+  if (source === "web_search") return m.webSearch;
+  if (source.startsWith("plugin:")) return m.plugin(source.slice("plugin:".length));
+  if (source === "wikipedia") return m.wikipedia;
   return licensedNames[source] ?? source;
 }
 
@@ -39,9 +42,10 @@ export function safeUrl(url: string | null): string | null {
 }
 
 /** 印章与来源图标的提示：“图片来源：维基百科 · CC BY-SA 4.0”。 */
-export function sourceSummaryOf(what: "图片" | "简介", media: { source: ArtistMediaSource; license: string | null }): string {
-  const parts = [sourceNameOf(media.source), media.license].filter((part): part is string => part !== null);
-  return `${what}来源：${parts.join(" · ")}`;
+export function sourceSummaryOf(what: "image" | "bio", media: { source: ArtistMediaSource; license: string | null }): string {
+  const parts = [sourceNameOf(media.source), media.license].filter((part): part is string => part !== null).join(" · ");
+  const m = messagesFor(artistMessages);
+  return what === "image" ? m.imageSource(parts) : m.bioSourceSummary(parts);
 }
 
 /** 引用网页的简短写法：主机名加路径（去掉协议与 www.）；不是 http(s) 时为 null（不显示）。 */

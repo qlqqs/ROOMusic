@@ -1,17 +1,19 @@
 import { Check, Pencil, Trash2, Upload, X } from "lucide-react";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { failureOf } from "../../../shared/api";
 import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, Input, Meter, ModalDialog, QueryFailure } from "../../../shared/ui";
 import { useSettingsTarget } from "../components/settings-target";
 import { IR_ACCEPT, type IrFile } from "./api";
 import { useIrFileActions, useIrFiles } from "./hooks";
 import styles from "./convolution.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { playerMessages } from "../messages";
 
 const uploadMessages = {
-  ir_format_unsupported: "不支持此文件类型。",
-  ir_decode_failed: "文件读不出来。",
-  ir_too_large: "文件过大，最大 32 MB。",
-  ir_limit_reached: "最多 50 个 IR 文件。请先删除部分文件。",
+  get ir_format_unsupported() { return messagesFor(playerMessages).irIrFormatUnsupported; },
+  get ir_decode_failed() { return messagesFor(playerMessages).irIrDecodeFailed; },
+  get ir_too_large() { return messagesFor(playerMessages).irIrTooLarge; },
+  get ir_limit_reached() { return messagesFor(playerMessages).irIrLimitReached; },
 };
 
 function irName(text: string): string | null {
@@ -31,6 +33,7 @@ export function rateLabel(sampleRate: number): string {
 }
 
 function IrRow({ file, onDelete }: { file: IrFile; onDelete: () => void }) {
+  const m = useMessages(playerMessages);
   const { rename } = useIrFileActions();
   const [editing, setEditing] = useState<string | null>(null);
   const submit = (event: FormEvent) => {
@@ -47,9 +50,9 @@ function IrRow({ file, onDelete }: { file: IrFile; onDelete: () => void }) {
     return (
       <li className={styles.row}>
         <form className={styles.inline} onSubmit={submit}>
-          <Input compact aria-label="IR 名称" value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
-          <Button variant="icon" type="submit" icon={<Check size={16} />} label="保存名称" busy={rename.isPending} />
-          <Button variant="icon" icon={<X size={16} />} label="取消" onClick={() => setEditing(null)} />
+          <Input compact aria-label={m.irName} value={editing} maxLength={64} autoFocus onChange={(event) => setEditing(event.target.value)} />
+          <Button variant="icon" type="submit" icon={<Check size={16} />} label={m.saveName} busy={rename.isPending} />
+          <Button variant="icon" icon={<X size={16} />} label={m.cancel} onClick={() => setEditing(null)} />
         </form>
         {rename.isError ? <FailureNotice error={rename.error} context="write" /> : null}
       </li>
@@ -59,15 +62,16 @@ function IrRow({ file, onDelete }: { file: IrFile; onDelete: () => void }) {
     <li className={styles.row}>
       <div className={styles.text}>
         <span className={styles.name}>{file.name}</span>
-        <span className={styles.meta}>{rateLabel(file.sampleRate)} · {file.channels} 声道 · {file.taps} 抽头</span>
+        <span className={styles.meta}>{m.irMeta(rateLabel(file.sampleRate), file.channels, file.taps)}</span>
       </div>
-      <Button variant="icon" icon={<Pencil size={16} />} label="改名" onClick={() => setEditing(file.name)} />
-      <Button variant="icon" icon={<Trash2 size={16} />} label="删除" onClick={onDelete} />
+      <Button variant="icon" icon={<Pencil size={16} />} label={m.rename} onClick={() => setEditing(file.name)} />
+      <Button variant="icon" icon={<Trash2 size={16} />} label={m.delete} onClick={onDelete} />
     </li>
   );
 }
 
 function IrFilesBody() {
+  const m = useMessages(playerMessages);
   const files = useIrFiles();
   const { upload, progress, cancelUpload, remove } = useIrFileActions();
   const inUse = useSettingsTarget().settings.convolution.irId;
@@ -83,16 +87,16 @@ function IrFilesBody() {
   return (
     <div className={styles.body}>
       {files.isError ? <QueryFailure query={files} /> : null}
-      {files.data?.length === 0 ? <p className={styles.meta}>还没有 IR 文件</p> : null}
+      {files.data?.length === 0 ? <p className={styles.meta}>{m.noIrFiles}</p> : null}
       <ul className={styles.list}>
         {files.data?.map((file) => <IrRow key={file.irId} file={file} onDelete={() => setDeleting(file)} />)}
       </ul>
       {upload.isPending ? (
         <div className={styles.progress}>
           <span className={styles.name}>{uploading}</span>
-          <span className={styles.bar}><Meter label="上传进度" value={progress} max={1} /></span>
+          <span className={styles.bar}><Meter label={m.uploadProgress} value={progress} max={1} /></span>
           <span className={styles.meta}>{Math.round(progress * 100)}%</span>
-          <Button variant="icon" icon={<X size={16} />} label="取消上传" onClick={cancelUpload} />
+          <Button variant="icon" icon={<X size={16} />} label={m.cancelUpload} onClick={cancelUpload} />
         </div>
       ) : null}
       {upload.isError && failure?.kind !== "aborted" ? (
@@ -109,12 +113,12 @@ function IrFilesBody() {
             event.target.value = "";
           }}
         />
-        <Button icon={<Upload size={16} />} disabled={upload.isPending} onClick={() => picker.current?.click()}>上传</Button>
+        <Button icon={<Upload size={16} />} disabled={upload.isPending} onClick={() => picker.current?.click()}>{m.upload}</Button>
       </div>
       <ConfirmDialog
         open={deleting !== null}
-        title="删除 IR 文件"
-        confirmLabel="删除"
+        title={m.deleteIrFile}
+        confirmLabel={m.delete}
         pending={remove.isPending}
         error={remove.isError ? <FailureNotice error={remove.error} context="write" /> : undefined}
         onConfirm={() => deleting !== null && remove.mutate(deleting.irId, { onSuccess: () => setDeleting(null) })}
@@ -123,7 +127,7 @@ function IrFilesBody() {
           setDeleting(null);
         }}
       >
-        删除“{deleting?.name}”？{deleting !== null && deleting.irId === inUse ? "正在使用它的卷积将被停用。" : null}
+        {m.deleteIrBody(deleting?.name ?? "", deleting !== null && deleting.irId === inUse)}
       </ConfirmDialog>
     </div>
   );
@@ -131,10 +135,11 @@ function IrFilesBody() {
 
 /** IR 文件管理：上传、改名、删除。 */
 export function IrFilesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const m = useMessages(playerMessages);
   const titleId = useId();
   return (
     <ModalDialog open={open} titleId={titleId} size="md" onRequestClose={onClose}>
-      <DialogHeader titleId={titleId} title="IR 文件" onClose={onClose} />
+      <DialogHeader titleId={titleId} title={m.irFiles} onClose={onClose} />
       <DialogBody>{open ? <IrFilesBody /> : null}</DialogBody>
     </ModalDialog>
   );
