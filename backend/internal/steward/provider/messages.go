@@ -126,16 +126,8 @@ func messagesRequest(request Request) (map[string]any, bool, error) {
 			marked = true
 		}
 		// 只有带会话缓存键的请求会复用历史，一次性请求可省去消息缓存的写入费用。
-		if request.PromptCacheKey != "" && len(messages) > 0 {
-			blocks := messages[len(messages)-1].Content
-			for i := len(blocks) - 1; i >= 0; i-- {
-				// 本地编码的文本、图片和工具块是 map，原样回传的块始终是 RawMessage。
-				if block, ok := blocks[i].(map[string]any); ok {
-					block["cache_control"] = control
-					marked = true
-					break
-				}
-			}
+		if request.PromptCacheKey != "" {
+			marked = markMessagesCacheBlocks(messages, control) || marked
 		}
 	}
 	tools := make([]any, 0, len(request.Tools)+1)
@@ -163,6 +155,39 @@ func messagesRequest(request Request) (map[string]any, bool, error) {
 		body["tool_choice"] = map[string]any{"type": "tool", "name": request.ForceTool, "disable_parallel_tool_use": true}
 	}
 	return body, marked, nil
+}
+
+func markMessagesCacheBlocks(messages []messagesWire, control map[string]string) bool {
+	if len(messages) == 0 {
+		return false
+	}
+	last := len(messages) - 1
+	marked := markLastLocalMessageBlock(messages[last].Content, control)
+	if len(messages) < 4 {
+		return marked
+	}
+	users := 0
+	for i := last; i >= 0; i-- {
+		if messages[i].Role != RoleUser {
+			continue
+		}
+		users++
+		if users == 2 && i != last {
+			return markLastLocalMessageBlock(messages[i].Content, control) || marked
+		}
+	}
+	return marked
+}
+
+func markLastLocalMessageBlock(blocks []any, control map[string]string) bool {
+	for i := len(blocks) - 1; i >= 0; i-- {
+		// 原样回传的块是 RawMessage，只有本地编码的 map 块可标记。
+		if block, ok := blocks[i].(map[string]any); ok {
+			block["cache_control"] = control
+			return true
+		}
+	}
+	return false
 }
 
 type messageBlock struct {

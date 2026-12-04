@@ -108,6 +108,9 @@ func (s *runState) summaryRequest(history []Message) (provider.Request, int, err
 			return provider.Request{}, 0, err
 		}
 		request := provider.Request{Model: s.params.Model, System: SummarySystemPrompt, Messages: []provider.Message{textMessage(provider.RoleUser, input).Message}, ReasoningEffort: s.params.modelEffort(s.params.Model)}
+		if s.params.Protocol != provider.ProtocolMessages {
+			request.PromptCacheKey = "steward-summary"
+		}
 		size, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
 		if err != nil {
 			return provider.Request{}, 0, err

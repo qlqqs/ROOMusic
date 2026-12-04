@@ -863,10 +863,12 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
 
 提示缓存：主对话请求（含后台整理会话）的 `Request.PromptCacheKey` 是会话 ID，Responses 与 Chat Completions 写入 `prompt_cache_key`。
-整理模型修正在 Responses 与 Chat Completions 下带固定键 `curation-correction`，Messages 协议不带键。审查、摘要及其余后台单次调用（含只读试填）不带键。
+整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
+这三类请求在 Messages 下不带键，只标记系统提示词。其余后台单次调用（含只读试填）不带键。
 Messages 的 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
-带缓存键的请求另在最后一条消息的末个可标记块（本地编码的文本、图片、tool_use、tool_result；原样回传的不透明块不加）带同样的标记。
-一次性请求不标消息：缓存写入按 1.25 倍计价，之后不会再读。最多 2 个标记，只用默认 5 分钟有效期，不发保温请求。
+带会话缓存键的请求另标记最后一条消息，编码后的 `messages` 至少有 4 条时再标记倒数第二条 `role=user` 消息。
+消息断点加在各自最后一个本地编码块上（文本、图片、`tool_use` 或 `tool_result`），原样回传块保持不变，同一条消息只标一次。系统与消息合计最多 3 个标记。
+一次性请求不标消息：缓存写入按 1.25 倍计价，之后不会再读。只用默认 5 分钟有效期，不发保温请求。
 端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
 （严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
 `provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。

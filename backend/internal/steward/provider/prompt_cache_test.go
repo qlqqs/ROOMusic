@@ -120,6 +120,74 @@ func TestMessagesPromptCacheMarkers(t *testing.T) {
 	}
 }
 
+func TestMessagesPromptCacheHistoryMarkers(t *testing.T) {
+	local := ContentBlock{Type: BlockText, Text: "合成文本"}
+	upstream := ContentBlock{Type: BlockOpaque, Opaque: &OpaqueBlock{
+		Protocol: ProtocolMessages, Data: json.RawMessage(`{"type":"text","text":"合成回传"}`),
+	}}
+	user := Message{Role: RoleUser, Content: []ContentBlock{local}}
+	assistant := Message{Role: RoleAssistant, Content: []ContentBlock{local}}
+	mixed := Message{Role: RoleUser, Content: []ContentBlock{local, local, upstream}}
+	opaque := Message{Role: RoleUser, Content: []ContentBlock{upstream}}
+	call := Message{Role: RoleAssistant, Content: []ContentBlock{{Type: BlockToolCall, ToolCall: &ToolCall{ID: "call-1", Name: "lookup"}}}}
+	result := Message{Role: RoleTool, Content: []ContentBlock{{Type: BlockToolResult, ToolResult: &ToolResult{CallID: "call-1", Content: "合成结果"}}}}
+	type position struct{ message, block int }
+	for _, tt := range []struct {
+		name         string
+		messages     []Message
+		wireMessages int
+		once         bool
+		markers      []position
+	}{
+		{name: "merged_to_three", messages: []Message{mixed, call, result, user}, wireMessages: 3, markers: []position{{2, 1}}},
+		{name: "four_messages", messages: []Message{mixed, assistant, user, assistant}, wireMessages: 4, markers: []position{{0, 1}, {3, 0}}},
+		{name: "last_message_is_user", messages: []Message{user, assistant, mixed, assistant, user}, wireMessages: 5, markers: []position{{2, 1}, {4, 0}}},
+		{name: "penultimate_user_is_opaque", messages: []Message{user, assistant, opaque, assistant, user, assistant}, wireMessages: 6, markers: []position{{5, 0}}},
+		{name: "without_key", messages: []Message{user, assistant, mixed, assistant, user}, wireMessages: 5, once: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := testRequest()
+			req.Messages = tt.messages
+			if !tt.once {
+				req.PromptCacheKey = "synthetic-conversation"
+			}
+			raw, err := EncodeRequest(ProtocolMessages, "http://127.0.0.1", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				System   []any `json:"system"`
+				Messages []struct {
+					Content []map[string]any `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(body.System, markedMessagesSystem(req.System)) || len(body.Messages) != tt.wireMessages {
+				t.Fatalf("Messages 缓存请求结构错误：%s", raw)
+			}
+			var markers []position
+			for i, message := range body.Messages {
+				for j, block := range message.Content {
+					if control, ok := block["cache_control"]; ok {
+						markers = append(markers, position{i, j})
+						if !reflect.DeepEqual(control, map[string]any{"type": "ephemeral"}) {
+							t.Errorf("消息 %d 内容块 %d 的 cache_control = %v", i, j, control)
+						}
+					}
+				}
+			}
+			if !reflect.DeepEqual(markers, tt.markers) {
+				t.Errorf("消息断点位置 = %v，期望 %v；请求 %s", markers, tt.markers, raw)
+			}
+			if got := bytes.Count(raw, []byte(`"cache_control":`)); got != len(tt.markers)+1 || got > 3 {
+				t.Errorf("缓存标记数 = %d，期望 %d 且不超过 3", got, len(tt.markers)+1)
+			}
+		})
+	}
+}
+
 func TestOpenAIPromptCacheKeyWire(t *testing.T) {
 	for _, protocol := range []Protocol{ProtocolResponses, ProtocolOpenAI} {
 		t.Run(string(protocol), func(t *testing.T) {
