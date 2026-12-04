@@ -216,13 +216,16 @@ const issueSummaryCountsDecoder = d.object({
   correction_shelved: d.integer({ min: 0 }),
 });
 
+// 插件资料未核对的条目才有：是哪个插件给的（名称是插件作者写的不可信文本）。列表与详情共用。
+const issuePluginDecoder = d.object({ source: d.string({ min: 1, max: 100 }), source_name: d.string({ max: 200 }), external_id: d.string({ max: 128 }) });
+
 // 列表的一行：版本摘要（attention_count 等于 open 三项之和）、所在的组、版本说明，以及待处理与已核对的数目；
 // summary 是筛选项上的数字，不随类别筛选与分页变化。
 const issueListItemDecoder = d.object({
   issues: d.array(d.object({
     kind: d.string(), issue: d.string(), field: d.string(), track_id: d.nullable(d.uuid()), track_title: d.nullable(d.string()),
     reviewed: d.boolean(), shown_value: fieldJSONDecoder, candidates: d.nullable(d.array(fieldJSONDecoder, { max: d.unbounded })),
-    reason: d.nullable(d.string()), basis: d.record(fieldJSONDecoder),
+    reason: d.nullable(d.string()), basis: d.record(fieldJSONDecoder), plugin: d.optional(issuePluginDecoder),
   }), { max: d.unbounded }),
   release: releaseSummaryDecoder,
   group_id: d.uuid(),
@@ -263,9 +266,8 @@ const basisDecoder = d.string({ min: 64, max: 64 });
 const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
 // 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
-// plugin：插件资料未核对的条目才有，是哪个插件给的（名称是插件作者写的不可信文本）。
 const fieldIssueDecoder = d.object({
-  plugin: d.optional(d.object({ source: d.string({ min: 1, max: 100 }), source_name: d.string({ max: 200 }), external_id: d.string({ max: 128 }) })),
+  plugin: d.optional(issuePluginDecoder),
   shown_value: d.optional(fieldJSONDecoder),
   evidence: d.optional(d.record(fieldJSONDecoder)),
   kind: d.optional(d.oneOf(FIELD_ISSUE_KINDS)),
@@ -1027,6 +1029,8 @@ const artistCandidateDecoder = d.object({
   key_pairs: d.array(d.object({ left_key_id: d.uuid(), right_key_id: d.uuid() }), { min: 1, max: MAX_CANDIDATE_KEY_PAIRS }),
   reasons: d.array(candidateReasonDecoder, { max: MAX_CANDIDATE_REASONS }),
   evidence_count: d.integer({ min: 1 }),
+  // 已忽略的才有：哪次操作、什么时候、谁忽略的（待处理页已处理里的处理者）。
+  ignored: d.optional(d.object({ at: d.timestamp(), operation_id: d.uuid(), by: handledByDecoder })),
 });
 // 同一外部艺人：两个本地艺人对应同一个 MusicBrainz 艺人；blocked 是这次没能自动合并的原因（后端给中文说明），null 表示证据检查通过，仍可人工处理。
 const sameExternalCandidateDecoder = d.object({

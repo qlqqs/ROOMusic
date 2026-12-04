@@ -298,10 +298,9 @@ const matchResultShape = {
   candidates: d.array(matchCandidateDecoder, { max: 50 }),
   snapshot_id: d.nullable(d.uuid()),
   selection: d.nullable(matchSelectionDecoder),
-  // 已认出时当前对应的那次操作（程序自动对应也有）；其他状态为 null。已删除插件的对应靠它撤销。
-  operation_id: d.nullable(d.uuid()),
 };
-const matchResultDecoder = d.object(matchResultShape);
+// 识别结果（不含冲突列表）才有 operation_id：已认出时当前对应的那次操作（程序自动对应也有），其他状态为 null。已删除插件的对应靠它撤销。
+const matchResultDecoder = d.object({ ...matchResultShape, operation_id: d.nullable(d.uuid()) });
 // sources：所有能识别专辑的来源，按识别顺序（MusicBrainz 第一），含停用的；results 只有跑过的来源，按 id 对上。
 const identificationSourceDecoder = d.object({
   id: d.string({ min: 1, max: 100 }),
