@@ -47,8 +47,7 @@ func (r *RedoRunner) advanceReset(ctx context.Context, tx *sql.Tx, row *redoRow)
 		if err := restoreRedoPersonal(ctx, tx); err != nil {
 			return false, err
 		}
-		// 清扫实际移除的决定保留原操作和逐条失败统计，扫描只保护此后新作的决定。
-		if _, err := tx.ExecContext(ctx, `UPDATE curation_redo_runs SET reset=reset||jsonb_build_object('swept_through',stage_stamp) WHERE id=$1`, row.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE curation_redo_runs SET reset=(reset-'cursor_id'-'cursor_time')||jsonb_build_object('swept_through',stage_stamp) WHERE id=$1`, row.ID); err != nil {
 			return false, err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE curation_batches SET closed_at=clock_timestamp() WHERE id=$1`, row.ID)
@@ -118,6 +117,9 @@ func (r *RedoRunner) revertResetItem(ctx context.Context, tx *sql.Tx, row *redoR
 			return rollbackErr
 		}
 		_, code, _ := operations.Problem(err)
+		if code == "operation_failed" {
+			r.writer.logger.WarnContext(ctx, "全库重做无法撤销操作", "run_id", row.ID, "operation_id", op.ID, "operation_type", op.Type, "error", err)
+		}
 		row.recordResetFailure(op.Type, code)
 	}
 	_, err = tx.ExecContext(ctx, "RELEASE SAVEPOINT redo_item")

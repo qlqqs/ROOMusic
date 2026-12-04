@@ -357,7 +357,7 @@ func recordRelaxedMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	key := uuid.New()
 	first := concurrent(key, key, "version_uncertain", "")
 	p1 := requireRelaxedRevert(t, first[0], 100, 100)
-	if p1.NextCursor == nil || !slices.Equal(p1.Skipped, []curation.SkippedRevert{{OperationID: conflict, Code: "revert_conflict"}}) ||
+	if p1.NextCursor == nil || *p1.NextCursor != "100" || !slices.Equal(p1.Skipped, []curation.SkippedRevert{{OperationID: conflict, Code: "revert_conflict"}}) ||
 		first[1].Code != first[0].Code || first[1].Body.String() != first[0].Body.String() {
 		t.Fatalf("首屏跳过、续页或同键并发重放错误：%s / %s", first[0].Body, first[1].Body)
 	}
@@ -374,6 +374,16 @@ func recordRelaxedMatchSamples(t *testing.T, samples *apiSampleRecorder) {
 	f.match(t, ids[100], "release", "curation", newMatch)
 	added := f.release(t, 104)
 	f.match(t, added, "release", "curation", newMatch)
+	// 准备这两条对应的清扫后状态，保留夹具中用于核对的抑制条目。
+	mustExec(t, f.application, `DELETE FROM curation_release_match_results WHERE match_operation_id IN ($1,$2)`, owners[1], owners[100])
+	mustExec(t, f.application, `UPDATE curation_suppressions SET operation_id=NULL
+		WHERE operation_id IN (SELECT id FROM operations WHERE reverts_operation_id IN ($1,$2))`, owners[1], owners[100])
+	mustExec(t, f.application, `UPDATE operations SET created_at='2000-01-01T00:00:00Z' WHERE id IN ($1,$2)`, owners[1], owners[100])
+	mustExec(t, f.application, `SELECT curation_prune_swept_operations('2000-01-01T00:00:00Z')`)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE id IN ($1,$2) OR reverts_operation_id IN ($1,$2)`, owners[1], owners[100])
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_match_revert_receipts
+		WHERE actor_id=$1 AND request_key=$2 AND processed=100 AND cardinality(match_ids)=102
+		AND match_ids[2] IS NULL AND match_ids[101] IS NULL AND match_ids[102]=$3`, f.admin.id, key, owners[101])
 	cursor := *p1.NextCursor
 	second := f.revertMatch(t, key, "version_uncertain", cursor)
 	p2 := requireRelaxedRevert(t, second, 1, 1)

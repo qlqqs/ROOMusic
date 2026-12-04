@@ -6,6 +6,7 @@
 
 - 迁移 `0132_curation_redo`：两个 `redo_requested_at`、待定项 `rejudge` 类与 `decision_operation_id`、`curation_redo_runs`。回退把 `kept` 改回 `undetermined`、删除 `rejudge` 项。
 - 迁移 `0155_fresh_redo`：`curation_redo_runs` 加 `backup_name`、`reset`，阶段约束加 `backup`、`reset`。回退把进行中的全新重做置 `failed`，删除已结束运行里的 `backup`、`reset` 阶段。
+- 迁移 `0156_prune_swept_operations` 使用最近一次已提交的 `reset.swept_through` 清理旧操作。没有清扫记录时不删除数据。回退仅移除清理函数；逐条操作只能从清扫前的整库备份恢复。
 - 接口都在 `/api/v1/admin/curation` 下，管理员、同源，写入带 UUID `Idempotency-Key`；收据按管理员与键区分，同键不同命令或参数为 `409 idempotency_conflict`，重放返回首次结果。
 - 重做的工作排在平时新进来的工作之后，共用每日 token 上限。
 - 全库重扫进行中，三个独立的全部重做返回 `409 redo_running`（`details.run` 为进行中的运行）。
@@ -64,7 +65,9 @@
 - `keep_settled` 阶段 scan → corrections → query → judgement；`redo_settled`（全新重做）前面多 backup → reset。上一阶段完成才开始下一阶段：
   - backup：以 `pre_redo` 来源做整库备份，文件名写 `backup_name`；失败 → 运行 `failed`，不做任何撤销。从这份备份恢复时，运行置 `canceled`。
   - reset：进入时把截止时间写入 `stage_stamp`。截止前、未被撤销、类型不是 `revert` 的操作按 `(created_at, id)` 倒序每批 50 条，在 `WithFreshRedo(ctx, runID)` 下撤销：跳过「之后有修改」与修订号检查，不写已忽略标记，撤销操作的 `batch_id` 为运行 ID。游标 `reset.cursor_time/cursor_id` 与本批同事务提交，重启后接着做。单条失败用保存点回滚，按 `{type, code}` 计入 `reset.failed`；`artist_split`、`model_correction_withdrawal` 不单独撤销，计为 `not_revertible`。有结构改动的批次前后快照专辑级、艺人级收藏与评分，按曲目归属搬到拆回后的条目（一个拆成多个时每个都带上）。
-  - reset 收尾（同一事务）：分组和介质还原到扫描时的原状，删除剩余整理数据（外部对应与来源结论、驳回、已忽略标记、修正与字段值、艺人覆盖与别名、外部与手动图文、并入、本地分组、待定项与核对决定、否定对、工作状态等），按发行分批重算显示值，写 `reset.swept_through`。扫描的 `hasSourceUserData` 不再把 `swept_through` 之前的人工操作当作用户数据。工作状态行不删：重置为待做并 `generation+1`，程序按代次派生的幂等键因此不撞旧回执；本地分组待定项与修正复核的键在做过清扫后加上最近一次清扫运行 ID 的命名空间（没做过时键不变）。历史操作与回执全部保留。
+  - reset 收尾在同一事务内还原扫描时的分组和介质、删除剩余整理数据，并删除 `created_at <= stage_stamp` 的全部操作及指向它们的撤销记录，包括本次重做写下的撤销。管家计划项保留，旧操作引用置空。宽松匹配撤销回执保留页面与游标偏移，清空对应的旧操作编号。按发行重算显示值，移除已用完的 reset 游标，写入 `reset.swept_through`。清扫事务提交前中断时，已提交批次的操作记录仍在。
+  - 运行保留撤销成功数与分类型失败数；未归类的 `operation_failed` 另记 Warn，含运行编号、操作编号、操作类型和原始错误。逐条审计查阅重做前的整库备份。
+  - 工作状态重置为待做并 `generation+1`。本地分组待定项与修正复核的键在做过清扫后加上最近一次清扫运行 ID 的命名空间（没做过时键不变）。
   - scan：扫描成功且程序整理跑完一轮；失败、取消或不完整 → 运行 `failed` 并写原因，后续不执行。
   - corrections：同第 2 节，以阶段时间戳打标，没有剩余即完成。
   - query：`keep_settled` 用 unsettled（含插件）；`redo_settled` 用 all，MB 与插件全部从头匹配，旧结论已清除，不记冲突。没有带本阶段时间戳的 `release`、`plugin_release` 工作状态即完成。

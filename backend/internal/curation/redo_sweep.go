@@ -65,7 +65,7 @@ func (r *RedoRunner) sweepFreshRedo(ctx context.Context, tx *sql.Tx, row *redoRo
 		}
 	}
 
-	// 按子表在前的顺序清理。扫描事实、操作历史、来源缓存和设置分别由原模块继续持有。
+	// 先清理依赖操作记录的业务表，再删除旧操作。
 	for _, table := range []string{
 		"curation_verification_decisions", "curation_model_exceptions", "curation_artist_credit_proposals",
 		"curation_match_names", "curation_pending_items", "curation_artist_negative_pairs",
@@ -81,6 +81,9 @@ func (r *RedoRunner) sweepFreshRedo(ctx context.Context, tx *sql.Tx, row *redoRo
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
 			return fmt.Errorf("清理 %s: %w", table, err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT curation_prune_swept_operations($1)", row.stamp); err != nil {
+		return fmt.Errorf("删除全库重做前的操作记录: %w", err)
 	}
 	return governance.RefreshFreshRedoCatalog(ctx, tx)
 }

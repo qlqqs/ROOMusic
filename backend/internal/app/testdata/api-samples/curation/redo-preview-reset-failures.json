@@ -25,7 +25,7 @@
       "unsettled": 0
     },
     "reset": {
-      "operations": 1
+      "operations": 0
     },
     "run": {
       "backup_name": "roomusic-20260102-030405-pre-redo.dump",

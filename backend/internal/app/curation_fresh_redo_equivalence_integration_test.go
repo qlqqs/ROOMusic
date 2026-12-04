@@ -239,6 +239,10 @@ func TestPostgreSQLFreshRedoMatchesInitialImport(t *testing.T) {
 	}()
 	done := requireRedoDone(t, f, run.ID, "corrections", "judgement")
 	requireFreshSplitFailures(t, done, 1)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results m
+		JOIN operations o ON o.id=m.match_operation_id JOIN curation_redo_runs r ON r.id=$1
+		WHERE m.release_id=$2 AND m.source='musicbrainz' AND m.status='matched'
+		AND o.created_at>(r.reset->>'swept_through')::timestamptz`, run.ID, a)
 	publishSearch(t, app)
 	if got, want := freshRedoSnapshot(t, app), freshRedoSnapshot(t, initial.application); got != want {
 		t.Errorf("全新重做后整理结果 = %s\n首次添加整理结果 = %s", got, want)

@@ -5,11 +5,9 @@ import (
 	"database/sql"
 )
 
-// 清扫只在成功提交时记下截止时间；中途取消的运行仍保护尚未撤销的决定。
+// 全库清扫提交时会删除旧记录，中途取消的运行仍保护尚未撤销的决定。
 const activeSourceOperation = `op.origin->>'source' IS DISTINCT FROM 'curation' AND op.operation_type<>'revert'
- AND NOT EXISTS (SELECT FROM operations undone WHERE undone.reverts_operation_id=op.id)
- AND op.created_at>coalesce((SELECT max((reset->>'swept_through')::timestamptz) FROM curation_redo_runs
- WHERE reset ? 'swept_through'),'-infinity'::timestamptz)`
+ AND NOT EXISTS (SELECT FROM operations undone WHERE undone.reverts_operation_id=op.id)`
 
 // 身份规划和负向清理共用此判定。t、r 分别是来源曲目及其展示发行。
 const hasSourceUserData = `(

@@ -118,7 +118,8 @@ func (r *Reverter) RevertRelaxedMatches(ctx context.Context, actor, key, scope, 
 		}
 	}
 	const pageSize = 100
-	var owners []string
+	// 全库清扫会置空已删除的编号，保留分页偏移。SQL 的 ANY 会跳过空位。
+	var owners []*string
 	var total int
 	err = tx.QueryRowContext(ctx, `SELECT to_json(match_ids[$3::int+1:$3::int+$4::int])::text,cardinality(match_ids) FROM curation_match_revert_receipts WHERE actor_id=$1 AND request_key=$2`, actor, key, offset, pageSize).Scan(&response, &total)
 	if err != nil {
