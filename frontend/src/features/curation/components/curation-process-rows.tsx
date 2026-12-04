@@ -69,7 +69,7 @@ function QueryRow({ releases, block }: { releases: CurationProgressDTO["releases
     releases.unmatched + releases.conflict + extra.length === 0 ? null : (
       <span>
         未匹配 {formatCount(releases.unmatched)} ·{" "}
-        {releases.conflict > 0 ? <Link to="/matches">有冲突 {formatCount(releases.conflict)}</Link> : "有冲突 0"}
+        {releases.conflict > 0 ? <Link to="/inbox" search={{ category: "source" }}>有冲突 {formatCount(releases.conflict)}</Link> : "有冲突 0"}
         {extra.length === 0 ? null : ` · ${extra.join(" · ")}`}
       </span>
     );

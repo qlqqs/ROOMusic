@@ -21,6 +21,17 @@ export function useCorrections(page: number, state: CorrectionState) {
   });
 }
 
+/** 一张发行生效中的模型修正（已处理详情）。 */
+export function useReleaseCorrections(releaseId: string) {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: [...curationKeys.correctionPage(generation, "active", 1), releaseId],
+    queryFn: ({ signal }) => fetchCorrections(1, CORRECTION_PAGE_SIZE, signal, "active", releaseId),
+    select: (response) => response.data.items.find((item) => item.release_id === releaseId) ?? null,
+    staleTime: 0,
+  });
+}
+
 /** 写入成功后，整理的各项查询与操作记录都要重读；目录与详情也会变，由调用方的 refresh 处理。 */
 function useInvalidate(refresh?: () => void) {
   const queryClient = useQueryClient();

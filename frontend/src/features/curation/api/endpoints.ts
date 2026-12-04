@@ -13,6 +13,7 @@ import {
   decodeConflictPage,
   decodeUnmatchedPage,
   decodeExternalMatchPreview,
+  decodePluginCandidates,
   decodeExternalMatchResult,
   decodeMatchDismissal,
   decodeShelvedPage,
@@ -33,6 +34,8 @@ import {
   decodeSuppressionPage,
   type ConflictState,
   type ExternalMatchPreviewDTO,
+  type PluginCandidatesDTO,
+  type ReleaseMatchResultsDTO,
   type ExternalMatchResultDTO,
   type CurationBatchDTO,
   type CurationBatchPageDTO,
@@ -119,7 +122,7 @@ export function fetchCurationProgress(signal?: AbortSignal): Promise<ApiResponse
 }
 
 /** 一张发行在各来源的识别结论（管理员），按来源排序；没有记录时为空数组。 */
-export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<{ results: ReleaseMatchResultDTO[]; recheckable?: boolean }>> {
+export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<ReleaseMatchResultsDTO>> {
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/releases/${releaseId}/match-results`, signal }, decodeReleaseMatchResults);
 }
 
@@ -154,14 +157,37 @@ export function selectMatchCandidate(releaseId: string, choice: { source: string
   );
 }
 
-/** 外部编号点名的预览：给一个 MusicBrainz 发行编号，看会写成哪一版、改动哪些字段；不核对名字与结构。 */
-export function previewExternalMatch(releaseId: string, mbid: string, signal?: AbortSignal): Promise<ApiResponse<ExternalMatchPreviewDTO>> {
-  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match/preview`, body: { entity: "release", mbid }, signal }, decodeExternalMatchPreview);
+/** 点名的对象：来源（musicbrainz 或 plugin:<id>）与外部编号；MusicBrainz 可以是编号或发行页地址，由后端解析。 */
+export type ExternalPick = { source: string; externalId: string };
+
+/** 外部编号点名的预览：看会写成哪一版、改动哪些字段；不核对名字与结构。 */
+export function previewExternalMatch(releaseId: string, pick: ExternalPick, signal?: AbortSignal): Promise<ApiResponse<ExternalMatchPreviewDTO>> {
+  return apiRequest(
+    { method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match/preview`, body: { entity: "release", source: pick.source, external_id: pick.externalId }, signal },
+    decodeExternalMatchPreview,
+  );
 }
 
-/** 外部编号点名：与预览同样的输入，直接写到所选发行（可在操作记录里撤销）；状态已变回 409 item_stale。 */
-export function applyExternalMatch(releaseId: string, mbid: string, idempotencyKey: string): Promise<ApiResponse<ExternalMatchResultDTO>> {
-  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match`, body: { entity: "release", mbid }, idempotencyKey }, decodeExternalMatchResult);
+/** 外部编号点名：与预览同样的输入，直接写到所选发行（可以撤销）；状态已变回 409 item_stale。 */
+export function applyExternalMatch(releaseId: string, pick: ExternalPick, idempotencyKey: string): Promise<ApiResponse<ExternalMatchResultDTO>> {
+  return apiRequest(
+    { method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/external-match`, body: { entity: "release", source: pick.source, external_id: pick.externalId }, idempotencyKey },
+    decodeExternalMatchResult,
+  );
+}
+
+/** 按名字搜一个插件的候选（默认用本地标题与专辑艺人）。 */
+export function fetchPluginCandidates(releaseId: string, source: string, signal?: AbortSignal): Promise<ApiResponse<PluginCandidatesDTO>> {
+  const query = new URLSearchParams({ source });
+  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/releases/${releaseId}/plugin-candidates?${query.toString()}`, signal }, decodePluginCandidates);
+}
+
+/** 确认都不匹配：一次忽略这张专辑所有没认出的来源（含插件），连带核对“线索不足”；本地文件变了才会重新识别。撤销这次操作全部恢复。 */
+export function dismissReleaseSources(releaseId: string, reason: string, idempotencyKey: string): Promise<ApiResponse<{ operation_id: string }>> {
+  return apiRequest(
+    { method: "POST", path: `/api/v1/admin/curation/releases/${releaseId}/match-dismissal`, body: { scope: "release", reason }, idempotencyKey },
+    decodeMatchDismissal,
+  );
 }
 
 /**
@@ -263,8 +289,9 @@ export function fetchRelaxedMatchCounts(signal?: AbortSignal): Promise<ApiRespon
 }
 
 /** 放宽规则匹配的一页：按查询时间从新到旧。 */
-export function fetchRelaxedMatches(scope: RelaxedScope, page: number, pageSize: number, signal?: AbortSignal): Promise<ApiResponse<RelaxedMatchPageDTO>> {
+export function fetchRelaxedMatches(scope: RelaxedScope, page: number, pageSize: number, signal?: AbortSignal, releaseId?: string): Promise<ApiResponse<RelaxedMatchPageDTO>> {
   const query = new URLSearchParams({ scope, page: String(page), page_size: String(pageSize) });
+  if (releaseId !== undefined) query.set("release_id", releaseId);
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/relaxed-matches?${query.toString()}`, signal }, decodeRelaxedMatchPage);
 }
 
@@ -305,9 +332,10 @@ export function retryCuration(target: string, idempotencyKey: string) {
 // ---- 模型修正（ADR 0010 第 3 节）----
 
 /** 模型修正过的发行，分页；每页至多 100 张。 */
-export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal, state?: CorrectionState): Promise<ApiResponse<CorrectionPageDTO>> {
+export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal, state?: CorrectionState, releaseId?: string): Promise<ApiResponse<CorrectionPageDTO>> {
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (state) query.set("state", state);
+  if (releaseId !== undefined) query.set("release_id", releaseId);
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/corrections?${query.toString()}`, signal }, decodeCorrectionPage);
 }
 

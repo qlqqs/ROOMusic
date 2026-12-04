@@ -1,7 +1,12 @@
-import { BadgeCheck, PencilLine, Undo2 } from "lucide-react";
+import { BadgeCheck, PencilLine, RotateCcw, Undo2 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { newIdempotencyKey } from "../../../shared/lib/ids";
+import { useViewerScope } from "../../auth";
+import { recheckReleaseMatch, retryReleaseCorrection } from "../api/endpoints";
+import { governanceKeys } from "../query-keys";
 import { reasonCodeLabel } from "../../catalog";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button } from "../../../shared/ui";
+import { Button, useMutationToast } from "../../../shared/ui";
 import type { CorrectableField, FieldIssueDTO, ReleaseIssuesDTO, TrackCorrectableField } from "../api/decoders";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
 import { correctableFieldOf, correctionFieldLabels, reviewIssueLabel, trackCorrectableFieldOf, trackFieldLabels } from "../labels";
@@ -22,6 +27,7 @@ const INLINE_VALUE_MAX = 20;
 
 /** 核对按钮写明确认的是什么：“确认是 CD”“确实是几个版本”“不需要了”。字段没有值时退回“标记为已核对”。 */
 function confirmText(subject: ReviewSubject): string {
+  if (subject.issue.startsWith("plugin_unverified")) return "保留";
   if (subject.issue === "grouping") return "确实是几个发行";
   if (subject.issue === "missing_tracks") return "不再需要";
   if (subject.issue === "unidentified") return "不需要外部信息";
@@ -139,3 +145,30 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
     ),
   };
 }
+
+/**
+ * 识别不了的“重新查询”、修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；问题列表与这个版本的问题随后重读。
+ * 重新修正同一次点击沿用同一个幂等键。
+ */
+export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unidentified" | "correction_shelved" }) {
+  const queryClient = useQueryClient();
+  const scope = useViewerScope();
+  const [key] = useState(newIdempotencyKey);
+  const settled = () => {
+    if (!scope.isCurrent()) return;
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.issues(scope.generation) });
+    void queryClient.invalidateQueries({ queryKey: governanceKeys.releaseIssues(scope.generation, releaseId) });
+  };
+  const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });
+  const retry = useMutation({ mutationFn: () => retryReleaseCorrection(releaseId, key).then((response) => response.data), onSuccess: settled });
+  useMutationToast(recheck, { success: { tone: "info", message: "已加入重新查询队列，结果将由后台写入。" } });
+  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? "此专辑目前没有已搁置的目录。" : "已重新加入修正队列，修正成功后此项将自动消失。" }) });
+  const mutation = issue === "unidentified" ? recheck : retry;
+  const label = issue === "unidentified" ? "重新查询" : "重新修正";
+  return (
+    <Button icon={<RotateCcw size={16} />} busy={mutation.isPending} disabled={mutation.isSuccess} onClick={() => mutation.mutate()}>
+      {mutation.isSuccess ? `已加入${label}队列` : label}
+    </Button>
+  );
+}
+

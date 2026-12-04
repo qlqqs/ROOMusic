@@ -80,6 +80,14 @@
   gap: 3px;
 }
 
+.mark[data-tone="warning"] {
+  color: var(--color-warning);
+}
+
+.mark[data-tone="accent"] {
+  color: var(--text-accent);
+}
+
 .done {
   color: var(--text-accent);
 }

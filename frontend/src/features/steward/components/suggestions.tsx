@@ -1,4 +1,3 @@
-import { useRouterState } from "@tanstack/react-router";
 import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, MicVocal, Play, Sparkles, Users, type LucideIcon } from "lucide-react";
 import type { StewardPageContext } from "../context/context";
 import { handoffPrompts } from "../handoff-prompts";
@@ -13,10 +12,10 @@ const general: readonly Suggestion[] = [
 ];
 
 /**
- * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；管理列表（元数据、外部匹配、待认领、重复艺人）是与“交给管家”相同的那句；
- * 其他页面与整页对话（没有页面上下文）是通用的三条。search 是地址里的查询参数（外部匹配页按标签页选句子）。
+ * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；待处理页是与“交给管家”同源的三句；
+ * 其他页面与整页对话（没有页面上下文）是通用的三条。
  */
-export function suggestionsOf(page: StewardPageContext | null, search: Readonly<Record<string, unknown>>): readonly Suggestion[] {
+export function suggestionsOf(page: StewardPageContext | null): readonly Suggestion[] {
   if (page === null) return general;
   switch (page.kind) {
     case "album":
@@ -42,22 +41,12 @@ export function suggestionsOf(page: StewardPageContext | null, search: Readonly<
       break;
   }
   switch (page.path) {
-    case "/issues":
-      return [{ icon: Sparkles, text: handoffPrompts.issues }];
-    case "/claims":
-      return [{ icon: Sparkles, text: handoffPrompts.claims }];
-    case "/artist-candidates":
-      return [{ icon: Sparkles, text: handoffPrompts.artistCandidates }];
-    case "/matches":
-      return search["tab"] === "unmatched"
-        ? [
-            { icon: Sparkles, text: handoffPrompts.unmatched },
-            { icon: Sparkles, text: handoffPrompts.conflicts },
-          ]
-        : [
-            { icon: Sparkles, text: handoffPrompts.conflicts },
-            { icon: Sparkles, text: handoffPrompts.unmatched },
-          ];
+    case "/inbox":
+      return [
+        { icon: Sparkles, text: handoffPrompts.inbox },
+        { icon: Sparkles, text: handoffPrompts.sources },
+        { icon: Sparkles, text: handoffPrompts.artistCandidates },
+      ];
     default:
       return general;
   }
@@ -67,8 +56,7 @@ export function suggestionsOf(page: StewardPageContext | null, search: Readonly<
  * 空白对话：名字（金色星标）、一句说明，下面是按当前页面的建议（图标＋文字）。点一条把文字填进输入框、光标放在末尾，不自动发送。
  */
 export function EmptyConversation({ name, page, onPick }: { name: string; page: StewardPageContext | null; onPick: (text: string) => void }) {
-  const search = useRouterState({ select: (state) => state.location.search as Record<string, unknown> });
-  const suggestions = suggestionsOf(page, search);
+  const suggestions = suggestionsOf(page);
   return (
     <div className={styles.empty}>
       <div className={styles.hello}>

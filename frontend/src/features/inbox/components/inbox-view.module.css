@@ -1,0 +1,144 @@
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* 头部：分段在左，“交给管家”在右。 */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.view {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* 两栏：列表固定宽（DESIGN 3.4 的 --layout-issue-list-width），详情占余下的宽度。 */
+.view[data-layout="columns"] {
+  grid-template-columns: var(--layout-issue-list-width) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+}
+
+.listColumn {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-width: 0;
+}
+
+.view[data-layout="columns"] .listColumn {
+  padding-inline-end: var(--space-4);
+  border-inline-end: 1px solid var(--color-divider);
+}
+
+.view[data-layout="columns"] .detailColumn {
+  padding-inline-start: var(--space-6);
+}
+
+.listBody {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detailColumn {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  font-size: var(--fs-13);
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block: var(--space-6);
+  color: var(--text-secondary);
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* 处理完的对象：详情底部一行说明与“下一项”。 */
+.outcome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-divider);
+  color: var(--color-success);
+}
+
+.outcome > span {
+  color: var(--text-primary);
+}
+
+.grow {
+  flex: 1;
+}
+
+/* 艺人候选的头像：一位是整块，两位左上、右下错开叠放。 */
+.faces {
+  position: relative;
+  display: block;
+  inline-size: 40px;
+  block-size: 40px;
+}
+
+.face {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  background: var(--color-neutral-600);
+  color: #fff;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px var(--color-bg);
+}
+
+.face[data-index="0"] {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.face[data-index="1"] {
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  background: var(--color-accent-700);
+}
+
+.faces[data-count="1"] .face {
+  inset: 0;
+  inline-size: 40px;
+  block-size: 40px;
+  font-size: var(--fs-15);
+}

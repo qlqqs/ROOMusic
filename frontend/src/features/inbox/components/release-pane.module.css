@@ -1,0 +1,184 @@
+.pane {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.header {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.cover {
+  display: block;
+  inline-size: 96px;
+}
+
+.headText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.artist {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.headActions {
+  display: flex;
+  gap: var(--space-1);
+}
+
+/* 已处理：一类一行，处理者图标、谁与何时、处理类别。 */
+.handledList {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.handled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--fs-13);
+}
+
+.handledIcon {
+  display: inline-flex;
+  color: var(--text-accent);
+}
+
+/* 插件给的资料（与问题各节同样的标题与行）。 */
+.block {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.blockTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+
+.blockTitle em {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-style: normal;
+  font-weight: 400;
+}
+
+.ledger {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--color-divider);
+  list-style: none;
+}
+
+.ledgerRow {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.key {
+  display: grid;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.key small {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+.preview {
+  min-width: 0;
+}
+
+.coverPreview {
+  display: block;
+  inline-size: 120px;
+}
+
+.lyrics {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-13);
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 599px) {
+  .header {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .cover {
+    inline-size: 64px;
+  }
+
+  .headActions {
+    grid-column: 1 / -1;
+  }
+
+  .ledgerRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .preview {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

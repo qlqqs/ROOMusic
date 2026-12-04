@@ -95,7 +95,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
     ...(releaseCount > 1 ? [{ id: "detach", group: ADMIN_GROUP, label: "移出为独立专辑", icon: <Split size={16} />, onSelect: () => open("detach") }] : []),
     { id: "merge", group: ADMIN_GROUP, label: "并入另一个发行…", icon: <Merge size={16} />, onSelect: () => open("merge") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
-    ...(release.attentionCount > 0 ? [{ id: "issues", group: ADMIN_GROUP, label: "查看问题", icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/issues", search: { release: release.id } }) }] : []),
+    ...(release.attentionCount > 0 ? [{ id: "issues", group: ADMIN_GROUP, label: "查看问题", icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/inbox", search: { item: `release:${release.id}` } }) }] : []),
   ];
   const panel = (
     <div className={styles.admin}>
@@ -105,7 +105,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
             <li key={hint.id} className={styles.hint}>
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
               <span>可能接替了已不可见的《{hint.title}》</span>
-              <Link to="/claims" search={{ release: hint.id, target: release.id }} className={styles.hintLink} aria-label={`查看并认领《${hint.title}》，它可能已被此发行取代`}>
+              <Link to="/inbox" search={{ item: `claim:${hint.id}`, target: release.id }} className={styles.hintLink} aria-label={`查看并认领《${hint.title}》，它可能已被此发行取代`}>
                 查看并认领
               </Link>
             </li>

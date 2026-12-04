@@ -36,7 +36,7 @@ const none = (
 );
 
 /** 核对状态：“已核对 · 用户名 · 时间”；有核对行但问题又是待处理，说明“核对之后情况变了”。 */
-function ReviewState({ status, review, staleText }: { status: "open" | "reviewed"; review: IssueReviewDTO | null; staleText: string }) {
+export function ReviewState({ status, review, staleText }: { status: "open" | "reviewed"; review: IssueReviewDTO | null; staleText: string }) {
   if (review === null) return null;
   return (
     <p className={styles.review}>
@@ -67,7 +67,7 @@ function fieldNameOf(field: FieldIssueDTO): string {
   return where === "" ? `曲目的${name}` : `${where} · ${name}`;
 }
 
-function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues" | "headerActions">) {
+export function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fields: readonly FieldIssueDTO[] } & Omit<ReleaseIssuesDetailProps, "issues" | "headerActions">) {
   return (
     <section className={styles.section} aria-labelledby="issues-fields">
       <h3 id="issues-fields" tabIndex={-1} className={styles.sectionTitle}>
@@ -110,7 +110,7 @@ function FieldsSection({ fields, renderFieldAction, renderReviewAction }: { fiel
   );
 }
 
-function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction">) {
+export function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction">) {
   return (
     <section className={styles.section} aria-labelledby="issues-grouping">
       <div className={styles.sectionHead}>
@@ -142,7 +142,7 @@ function GroupingSection({ grouping, renderReviewAction }: { grouping: GroupingI
   );
 }
 
-function MissingTracksSection({ missing, renderReviewAction }: { missing: MissingTracksIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction">) {
+export function MissingTracksSection({ missing, renderReviewAction }: { missing: MissingTracksIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction">) {
   const columns: readonly Column<MissingTrackDTO>[] = [
     { id: "title", header: "曲目", rowHeader: true, cell: (track) => track.title },
     { id: "position", header: "碟与曲序", cell: (track) => `第 ${track.medium_position} 张 · ${track.position >= 1 ? `第 ${track.position} 首` : "曲号未知"}` },
@@ -182,7 +182,7 @@ const matchMethods: Readonly<Record<string, string>> = {
   acoustid: "按声纹",
 };
 
-function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: UnidentifiedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
+export function UnidentifiedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: UnidentifiedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
   const method = issue.method === "" ? null : (matchMethods[issue.method] ?? issue.method);
   return (
     <section className={styles.section} aria-labelledby="issues-unidentified">
@@ -212,7 +212,7 @@ const correctionErrors: Readonly<Record<string, string>> = {
   invalid_row: "有一行格式无效",
 };
 
-function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
+export function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {
   return (
     <section className={styles.section} aria-labelledby="issues-correction-shelved">
       <div className={styles.sectionHead}>

@@ -2,9 +2,9 @@ import { createRootRouteWithContext, createRoute, createRouter, lazyRouteCompone
 import { sanitizeRedirect, type SessionController } from "../features/auth";
 import type { ConnectionMonitor } from "../shared/api";
 import { albumListSearchFromState, parseAlbumDetailSearch, parseAlbumSearch, type AlbumDetailSearch, type AlbumSearch } from "../features/catalog";
-import { parseClaimsSearch, parseIssuesSearch, parseOperationsSearch, type ClaimsSearch, type IssuesSearch, type OperationsSearch } from "../features/governance";
+import { parseOperationsSearch, type OperationsSearch } from "../features/governance";
+import { parseInboxSearch, type InboxSearch } from "../features/inbox";
 import { parseSearchPageSearch, type SearchPageSearch } from "../features/search";
-import { parseMatchesSearch, type MatchesSearch } from "../features/curation";
 import { parseArtistDetailSearch, parseArtistsSearch, type ArtistDetailSearch, type ArtistsSearch } from "../features/artists";
 import { parsePageParam } from "../shared/lib/pagination";
 import { isUuid } from "../shared/lib/ids";
@@ -35,10 +35,7 @@ import type { LibrarySearch } from "./routes/library-page";
 
 // 管理页与播放设置页按需加载：成员首屏不下载这些代码与样式。AdminGate、守卫与 validateSearch 仍在下面的静态路由里，
 // 非管理员在 AdminGate 处止步，不会下载代码块。
-const ArtistCandidatesPage = lazyRouteComponent(() => import("./routes/artist-candidates-page"), "ArtistCandidatesPage");
-const IssuesPage = lazyRouteComponent(() => import("./routes/issues-page"), "IssuesPage");
-const ClaimsPage = lazyRouteComponent(() => import("./routes/claims-page"), "ClaimsPage");
-const MatchesPage = lazyRouteComponent(() => import("./routes/matches-page"), "MatchesPage");
+const InboxPage = lazyRouteComponent(() => import("./routes/inbox-page"), "InboxPage");
 const PlaybackSettingsPage = lazyRouteComponent(() => import("./routes/playback-settings-page"), "PlaybackSettingsPage");
 const AgentSettingsPage = lazyRouteComponent(() => import("./routes/agent-settings-page"), "AgentSettingsPage");
 const LibraryPage = lazyRouteComponent(() => import("./routes/library-page"), "LibraryPage");
@@ -318,83 +315,23 @@ const playlistDetailRoute = createRoute({
   component: PlaylistDetailRoute,
 });
 
-// “重复艺人”的候选（M5 ⑤，管理员）：kind 只在看同一外部艺人、身份建议时出现，status 只在看“已忽略”的名字候选时出现，
-// page 是页码（2 及以上）；不合法的值显式写成 undefined。
-function ArtistCandidatesRoute() {
-  const { page, status, kind } = artistCandidatesRoute.useSearch();
+// 待处理（管理员）：view 只在看“已处理”时出现，category 是只看某一类，page 是页码（2 及以上），item 是选中的对象，target 是待认领选中的新发行；
+// 不合法的值去掉。
+function InboxRoute() {
   return (
     <AdminGate>
       <LazyPage>
-        <ArtistCandidatesPage page={page ?? 1} status={status ?? "pending"} kind={kind ?? "name"} />
+        <InboxPage search={inboxRoute.useSearch()} />
       </LazyPage>
     </AdminGate>
   );
 }
 
-const artistCandidatesRoute = createRoute({
+const inboxRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
-  path: "/artist-candidates",
-  validateSearch: (search: Record<string, unknown>): { page?: number | undefined; status?: "ignored" | undefined; kind?: "same_external" | "identity" | undefined } => ({
-    page: parsePageParam(search["page"]),
-    status: search["status"] === "ignored" ? "ignored" : undefined,
-    kind: search["kind"] === "same_external" || search["kind"] === "identity" ? search["kind"] : undefined,
-  }),
-  component: ArtistCandidatesRoute,
-});
-
-// status 只在看“已核对”时出现，category 是只看某一类，page 是页码（2 及以上），release 是选中的版本；不合法的值显式写成 undefined。
-function IssuesRoute() {
-  return (
-    <AdminGate>
-      <LazyPage>
-        <IssuesPage search={issuesRoute.useSearch()} />
-      </LazyPage>
-    </AdminGate>
-  );
-}
-
-const issuesRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/issues",
-  validateSearch: (search: Record<string, unknown>): IssuesSearch => parseIssuesSearch(search),
-  component: IssuesRoute,
-});
-
-// page 是页码（2 及以上），release 是选中的旧版本；不合法的值显式写成 undefined。
-function ClaimsRoute() {
-  return (
-    <AdminGate>
-      <LazyPage>
-        <ClaimsPage search={claimsRoute.useSearch()} />
-      </LazyPage>
-    </AdminGate>
-  );
-}
-
-const claimsRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/claims",
-  validateSearch: (search: Record<string, unknown>): ClaimsSearch => parseClaimsSearch(search),
-  component: ClaimsRoute,
-});
-
-// 外部匹配：tab 是标签页（有冲突时没有），release、category 属于有冲突，scope 属于放宽匹配，state 属于模型修正，page 是当前标签页的页码；
-// 不合法的值显式写成 undefined。
-function MatchesRoute() {
-  return (
-    <AdminGate>
-      <LazyPage>
-        <MatchesPage search={matchesRoute.useSearch()} />
-      </LazyPage>
-    </AdminGate>
-  );
-}
-
-const matchesRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: "/matches",
-  validateSearch: (search: Record<string, unknown>): MatchesSearch => parseMatchesSearch(search),
-  component: MatchesRoute,
+  path: "/inbox",
+  validateSearch: (search: Record<string, unknown>): InboxSearch => parseInboxSearch(search),
+  component: InboxRoute,
 });
 
 // 设置：/settings 没有内容，转到所有人都有的“账号”（替换历史项，返回键不会回到 /settings）。分栏由布局显示，各管理栏仍由 AdminGate 把关：
@@ -531,7 +468,7 @@ function MembersRoute() {
 
 const membersRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/members", component: MembersRoute });
 
-// 旧的“自动整理”栏目拆进了“曲库”和“外部匹配”：按旧参数换到新地址（替换历史项，返回键不会回到旧地址再跳一次）。
+// 旧的“自动整理”栏目拆进了“曲库”和“待处理”：按旧参数换到新地址（替换历史项，返回键不会回到旧地址再跳一次）。
 const curationRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/curation",
@@ -644,10 +581,7 @@ const routeTree = rootRoute.addChildren([
     artistsRoute,
     artistDetailRoute,
     meRoute.addChildren([meIndexRoute, likedRoute, historyRoute, favoritesRoute, ratingsRoute, playlistsRoute, playlistDetailRoute]),
-    issuesRoute,
-    claimsRoute,
-    matchesRoute,
-    artistCandidatesRoute,
+    inboxRoute,
     stewardRoute,
     stewardConversationRoute,
     settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),

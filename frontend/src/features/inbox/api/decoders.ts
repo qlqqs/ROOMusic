@@ -1,0 +1,75 @@
+import { decode as d } from "../../../shared/api";
+import { releaseSummaryDecoder } from "../../catalog/api/decoders";
+import { candidateRowDecoder, claimEntryDecoder, handledByDecoder } from "../../governance/api/decoders";
+
+export type { HandledByDTO } from "../../governance/api/decoders";
+
+/** 待处理里的问题类别：发行的六类、待认领的旧发行与艺人候选。 */
+export const OPEN_CATEGORIES = ["source", "fields", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"] as const;
+export type OpenCategory = (typeof OPEN_CATEGORIES)[number];
+/** 已处理的四类：已核对、已忽略、放宽匹配、模型修正。 */
+export const DONE_CATEGORIES = ["reviewed", "ignored", "relaxed", "corrected"] as const;
+export type DoneCategory = (typeof DONE_CATEGORIES)[number];
+export type InboxView = "open" | "done";
+
+const MAX_INBOX_PAGE_ITEMS = 100;
+const count = () => d.integer({ min: 0 });
+
+// 外部来源的状况：都没认出（unmatched）、分不出版本（conflict，candidates 是对得上的候选数）、线索不足没法查（unidentified）。
+const openMarksDecoder = d.object({
+  source: d.nullable(d.object({ state: d.oneOf(["unmatched", "conflict", "unidentified"] as const), candidates: count() })),
+  fields: count(),
+  plugin: count(),
+  grouping: d.boolean(),
+  missing_tracks: count(),
+  correction_shelved: d.boolean(),
+});
+const doneMarkDecoder = d.object({
+  category: d.oneOf(DONE_CATEGORIES),
+  count: d.integer({ min: 1 }),
+  at: d.timestamp(),
+  by: handledByDecoder,
+});
+
+const itemShape = {
+  key: d.string({ min: 1, max: 300 }),
+  at: d.timestamp(),
+  open: d.optional(d.nullable(openMarksDecoder)),
+  done: d.optional(d.nullable(d.array(doneMarkDecoder, { max: DONE_CATEGORIES.length }))),
+};
+const releaseItemDecoder = d.object({
+  ...itemShape,
+  kind: d.literal("release"),
+  release: releaseSummaryDecoder,
+  group_id: d.uuid(),
+  edition: d.nullable(d.string()),
+});
+const claimItemDecoder = d.object({ ...itemShape, kind: d.literal("claim"), claim: claimEntryDecoder });
+const artistItemDecoder = d.object({ ...itemShape, kind: d.literal("artist"), artist: candidateRowDecoder });
+
+const inboxItemDecoder = (raw: unknown, path: string) => {
+  const kind = d.object({ kind: d.oneOf(["release", "claim", "artist"] as const) })(raw, path).kind;
+  if (kind === "claim") return claimItemDecoder(raw, path);
+  if (kind === "artist") return artistItemDecoder(raw, path);
+  return releaseItemDecoder(raw, path);
+};
+
+const openSummaryDecoder = d.object({ all: count(), ...Object.fromEntries(OPEN_CATEGORIES.map((category) => [category, count()])) } as Record<"all" | OpenCategory, d.Decoder<number>>);
+const doneSummaryDecoder = d.object({ all: count(), ...Object.fromEntries(DONE_CATEGORIES.map((category) => [category, count()])) } as Record<"all" | DoneCategory, d.Decoder<number>>);
+
+const inboxPageDecoder = d.object({
+  items: d.array(inboxItemDecoder, { max: MAX_INBOX_PAGE_ITEMS }),
+  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: MAX_INBOX_PAGE_ITEMS }), total: count() }),
+  // 按对象计数，不随视图、类别与分页变化。
+  summary: d.object({ open: openSummaryDecoder, done: doneSummaryDecoder }),
+});
+
+/** GET /api/v1/admin/inbox：一个对象一行（发行、待认领的旧发行、艺人候选）。 */
+export const decodeInboxPage = d.defineDecoder(inboxPageDecoder);
+export type InboxPageDTO = d.Infer<typeof inboxPageDecoder>;
+export type InboxItemDTO = InboxPageDTO["items"][number];
+export type ReleaseInboxItemDTO = d.Infer<typeof releaseItemDecoder>;
+export type ClaimInboxItemDTO = d.Infer<typeof claimItemDecoder>;
+export type ArtistInboxItemDTO = d.Infer<typeof artistItemDecoder>;
+export type OpenMarksDTO = d.Infer<typeof openMarksDecoder>;
+export type DoneMarkDTO = d.Infer<typeof doneMarkDecoder>;

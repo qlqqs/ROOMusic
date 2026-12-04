@@ -29,7 +29,7 @@ export function tabAt(pathname: string): Tab["id"] | null {
   if (under(pathname, "/albums")) return "albums";
   if (under(pathname, "/artists")) return "artists";
   if (under(pathname, "/steward")) return "steward";
-  if (["/me", "/settings", "/issues", "/claims", "/artist-candidates"].some((base) => under(pathname, base))) return "me";
+  if (["/me", "/settings", "/inbox"].some((base) => under(pathname, base))) return "me";
   return null;
 }
 

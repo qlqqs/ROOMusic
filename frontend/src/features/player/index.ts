@@ -15,3 +15,4 @@ export { PlayerAnnouncement } from "./components/player-feedback";
 export { TrackLoudness } from "./components/track-loudness";
 export { PlaybackSettingsForm } from "./components/playback-settings-form";
 export { PlaybackSettingsDevice, PlaybackSettingsTarget, useClientDevice } from "./components/settings-device-target";
+export { useTrackLyrics } from "./hooks/use-track-lyrics";

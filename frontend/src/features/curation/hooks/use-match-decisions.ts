@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { revertOperation } from "../../governance";
-import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, fetchCurationConflicts, fetchCurationUnmatched, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
+import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, dismissReleaseSources, fetchPluginCandidates, type ExternalPick, fetchCurationConflicts, fetchCurationUnmatched, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
 import type { ConflictCategory, ConflictState } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
@@ -80,19 +80,45 @@ function useConflictSettled(releaseId: string, refresh: () => void) {
 export function useExternalMatch(releaseId: string, refresh: () => void) {
   const settled = useConflictSettled(releaseId, refresh);
   const keys = useRef(new Map<string, string>());
-  const preview = useMutation({ mutationFn: (mbid: string) => previewExternalMatch(releaseId, mbid).then((response) => response.data) });
+  const preview = useMutation({ mutationFn: (pick: ExternalPick) => previewExternalMatch(releaseId, pick).then((response) => response.data) });
   const apply = useMutation({
-    mutationFn: (mbid: string) => {
-      const key = keys.current.get(mbid) ?? newIdempotencyKey();
-      keys.current.set(mbid, key);
-      return applyExternalMatch(releaseId, mbid, key).then((response) => response.data);
+    mutationFn: (pick: ExternalPick) => {
+      const id = `${pick.source}/${pick.externalId}`;
+      const key = keys.current.get(id) ?? newIdempotencyKey();
+      keys.current.set(id, key);
+      return applyExternalMatch(releaseId, pick, key).then((response) => response.data);
     },
     onSuccess: settled,
   });
   return { preview, apply };
 }
 
-/** 确认不对应：同一份理由与快照（未匹配是文件摘要）重试时沿用同一个幂等键。 */
+/** 确认都不匹配（整张专辑的所有来源）：同一个理由沿用同一个幂等键。 */
+export function useDismissReleaseSources(releaseId: string, refresh: () => void) {
+  const settled = useConflictSettled(releaseId, refresh);
+  const key = useRef<{ reason: string; key: string } | null>(null);
+  return useMutation({
+    mutationFn: (reason: string) => {
+      if (key.current?.reason !== reason) key.current = { reason, key: newIdempotencyKey() };
+      return dismissReleaseSources(releaseId, reason, key.current.key).then((response) => response.data);
+    },
+    onSuccess: settled,
+  });
+}
+
+/** 按名字搜一个插件的候选：展开时才读；每次展开都重新搜。 */
+export function usePluginCandidates(releaseId: string, source: string, enabled: boolean) {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: [...curationKeys.matchResults(generation, releaseId), "plugin-candidates", source],
+    queryFn: ({ signal }) => fetchPluginCandidates(releaseId, source, signal),
+    select: (response) => response.data,
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function useDismissConflict(releaseId: string, refresh: () => void) {
   const settled = useConflictSettled(releaseId, refresh);
   const key = useRef<{ body: string; key: string } | null>(null);

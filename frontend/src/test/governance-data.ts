@@ -986,7 +986,7 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
   const groupId = groupIdOf(data.catalog, releaseId) as string;
   const reviewOf = (issue: ReviewableIssue) => {
     const review = state.reviews.get(issue);
-    return review === undefined ? null : { operation_id: review.operationId, reviewed_at: review.reviewedAt, reviewer: data.actor };
+    return review === undefined ? null : { operation_id: review.operationId, reviewed_at: review.reviewedAt, reviewer: data.actor, by: { kind: "user" as const, user: data.actor, model: null } };
   };
   const fields = (state.seed.fields ?? [])
     .filter((field) => fieldStillOpen(data, releaseId, field.field))

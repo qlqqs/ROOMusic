@@ -1,6 +1,5 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
-import type { IssueCategory } from "../issues-search";
 import {
   decodeCorrectionRetry,
   decodeArtistCandidatePage,
@@ -15,7 +14,6 @@ import {
   decodeArtistSplitResult,
   decodeClaimDetail,
   decodeClaimHints,
-  decodeClaimPage,
   decodeClaimPreview,
   decodeClaimResult,
   decodeCorrectionResult,
@@ -24,7 +22,6 @@ import {
   decodeTrackCorrectionState,
   decodeGroupChangeResult,
   decodeGroupDefaultResult,
-  decodeIssuePage,
   decodeIssueReviewResult,
   decodeMergePreview,
   decodeMergeResult,
@@ -46,7 +43,6 @@ import {
   type ArtistSplitResultDTO,
   type ClaimDetailDTO,
   type ClaimHintsDTO,
-  type ClaimPageDTO,
   type ClaimPreviewDTO,
   type ClaimResultDTO,
   type MergePreviewDTO,
@@ -59,7 +55,6 @@ import {
   type TrackCorrectionStateDTO,
   type GroupChangeResultDTO,
   type GroupDefaultResultDTO,
-  type IssuePageDTO,
   type IssueReviewResultDTO,
   type OperationPageDTO,
   type ReleaseIssuesDTO,
@@ -167,22 +162,6 @@ export function revertOperation(operationId: string, idempotencyKey: string): Pr
   return apiRequest({ method: "POST", path: `/api/v1/operations/${operationId}/revert`, idempotencyKey }, decodeRevertResult);
 }
 
-export type IssueListParams = {
-  status: "open" | "reviewed";
-  /** 只看这一类问题；undefined 是全部类别。 */
-  category?: IssueCategory | undefined;
-  page: number;
-  pageSize: number;
-  signal?: AbortSignal | undefined;
-};
-
-/** 问题列表（仅管理员）：有待处理（或已核对）问题的版本，按专辑名排序，另带筛选项上的数字。 */
-export function fetchIssues(params: IssueListParams): Promise<ApiResponse<IssuePageDTO>> {
-  const query = new URLSearchParams({ status: params.status, page: String(params.page), page_size: String(params.pageSize) });
-  if (params.category !== undefined) query.set("category", params.category);
-  return apiRequest({ method: "GET", path: `/api/v1/release-issues?${query}`, signal: params.signal }, decodeIssuePage);
-}
-
 /** 一个版本的全部问题（仅管理员）：字段、归组冲突与缺失曲目，可以核对的问题带依据令牌与核对状态。 */
 export function fetchReleaseIssues(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<ReleaseIssuesDTO>> {
   return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/issues`, signal }, decodeReleaseIssues);
@@ -203,14 +182,6 @@ export function reviewReleaseIssue(
     { method: "POST", path: `/api/v1/releases/${releaseId}/issue-review`, body: { expected_revision: expectedRevision, issue, ...body }, idempotencyKey },
     decodeIssueReviewResult,
   );
-}
-
-export type ClaimListParams = { page: number; pageSize: number; signal?: AbortSignal | undefined };
-
-/** 待认领的旧版本（仅管理员）：已不可见、但留有人工修改的版本，最近看到的在前。 */
-export function fetchClaims(params: ClaimListParams): Promise<ApiResponse<ClaimPageDTO>> {
-  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
-  return apiRequest({ method: "GET", path: `/api/v1/release-claims?${query}`, signal: params.signal }, decodeClaimPage);
 }
 
 /** 一个待认领的旧版本（仅管理员）：留着的修改明细与推荐的新版本；不满足待认领的判定时 404。 */

@@ -37,10 +37,10 @@ export function QueueRowContent({ cover, title, meta, marks, done = false }: Que
   );
 }
 
-/** 标记里的一项：图标加数目。 */
-export function QueueMark({ icon, count }: { icon: ReactNode; count?: string | undefined }) {
+/** 标记里的一项：图标加数目；tone 给需要先看的项上色（外部来源没认出是警示色，分不出版本是强调色）。 */
+export function QueueMark({ icon, count, tone }: { icon: ReactNode; count?: string | undefined; tone?: "warning" | "accent" | undefined }) {
   return (
-    <span className={styles.mark}>
+    <span className={styles.mark} data-tone={tone}>
       {icon}
       {count === undefined ? null : <span>{count}</span>}
     </span>

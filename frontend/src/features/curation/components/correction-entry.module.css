@@ -1,0 +1,59 @@
+.entry {
+  display: grid;
+  grid-template-columns: minmax(7em, max-content) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 32px;
+  border-top: 1px solid var(--color-divider);
+  font-size: var(--fs-13);
+}
+
+.entry[data-inactive] {
+  color: var(--text-secondary);
+}
+
+.entryLabel {
+  color: var(--text-secondary);
+}
+
+.change {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.before {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-neutral-500);
+}
+
+.arrow {
+  flex: none;
+  color: var(--color-neutral-600);
+}
+
+.after {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.entry[data-inactive] .after {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.entryMarks {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.markIcon {
+  display: inline-flex;
+  padding: 0 4px;
+}

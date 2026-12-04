@@ -98,6 +98,9 @@ export type CurationData = {
 const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 };
 
 const ADMIN = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
+const ADMIN_BY = { kind: "user" as const, user: ADMIN, model: null };
+/** 选定候选的操作编号（撤销对应用）。 */
+const SELECTION_OPERATION = "00000000-0000-4000-8000-0000000005e1";
 
 export function curationDataOf(governance: GovernanceData | null = null): CurationData {
   return {
@@ -647,7 +650,7 @@ export function respondToMatchSelection(data: CurationData, releaseId: string, b
   } = item;
   return {
     status: 200,
-    body: { ...result, status: "matched", reason: "", conflicts: [], candidates: [], selection: { external_id: choice.external_id, selected_by: ADMIN.id, selected_at: "2026-01-05T00:20:00Z", operation_ids: [] } },
+    body: { ...result, status: "matched", reason: "", conflicts: [], candidates: [], selection: { external_id: choice.external_id, selected_by: ADMIN.id, selected_at: "2026-01-05T00:20:00Z", operation_ids: [SELECTION_OPERATION], operation_id: SELECTION_OPERATION, by: ADMIN_BY } },
   };
 }
 
@@ -659,13 +662,13 @@ export function respondToMatchDismissal(data: CurationData, releaseId: string, b
     // 未匹配按列表给的文件摘要绑定；有快照时快照也要一致。
     if (unmatched.file_digest !== input.file_digest || (unmatched.snapshot_id !== null && unmatched.snapshot_id !== input.snapshot_id)) return failure(409, "item_stale", "本地文件已变化");
     if (typeof input.reason !== "string" || input.reason.trim() === "") return failure(400, "invalid_input", "请填写不对应理由");
-    data.unmatched = data.unmatched.map((entry) => (entry === unmatched ? { ...entry, dismissal: { operation_id: operationId, reason: input.reason ?? "", created_at: "2026-01-05T00:30:00Z" } } : entry));
+    data.unmatched = data.unmatched.map((entry) => (entry === unmatched ? { ...entry, dismissal: { operation_id: operationId, reason: input.reason ?? "", created_at: "2026-01-05T00:30:00Z", by: ADMIN_BY } } : entry));
     return { status: 200, body: { operation_id: operationId } };
   }
   const item = data.conflicts.find((conflict) => conflict.release_id === releaseId && conflict.snapshot_id === input.snapshot_id && conflict.source === input.source);
   if (item === undefined) return failure(409, "item_stale", "冲突快照已变化");
   if (typeof input.reason !== "string" || input.reason.trim() === "") return failure(400, "invalid_input", "请填写不对应理由");
-  data.conflicts = data.conflicts.map((conflict) => (conflict === item ? { ...conflict, dismissal: { operation_id: operationId, reason: input.reason ?? "", created_at: "2026-01-05T00:30:00Z" } } : conflict));
+  data.conflicts = data.conflicts.map((conflict) => (conflict === item ? { ...conflict, dismissal: { operation_id: operationId, reason: input.reason ?? "", created_at: "2026-01-05T00:30:00Z", by: ADMIN_BY } } : conflict));
   return { status: 200, body: { operation_id: operationId } };
 }
 

@@ -8,7 +8,7 @@ import { useCurationProgress } from "../hooks/use-curation";
 import { useRelaxedMatchCounts } from "../hooks/use-relaxed-matches";
 
 const toCuration = (props: FlowStepLinkProps) => <Link to="/settings/library" search={{ tab: "curation" }} {...props} />;
-const toMatches = (props: FlowStepLinkProps) => <Link to="/matches" {...props} />;
+const toMatches = (props: FlowStepLinkProps) => <Link to="/inbox" search={{ category: "source" }} {...props} />;
 
 /**
  * 曲库流程条的后三步（自动整理）：识别（对上外部资料的张数 / 总数）、补全（封面、歌词、艺人资料与声纹四条队列，在跑的与还有剩余却在等的列出来）、

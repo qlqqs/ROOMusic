@@ -134,7 +134,7 @@ function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) 
         {parts.map((part) => (
           <span key={part.key} className={styles.legendItem}>
             <span className={styles.dot} data-part={part.key} aria-hidden="true" />
-            {part.key === "conflict" && part.count > 0 ? <Link to="/matches">有冲突 {formatCount(part.count)}</Link> : `${part.label} ${formatCount(part.count)}`}
+            {part.key === "conflict" && part.count > 0 ? <Link to="/inbox" search={{ category: "source" }}>有冲突 {formatCount(part.count)}</Link> : `${part.label} ${formatCount(part.count)}`}
           </span>
         ))}
         {releases.try_later > 0 ? <span className={styles.legendItem}>等待重试 {formatCount(releases.try_later)}</span> : null}

@@ -1,11 +1,11 @@
-import { ArrowRightLeft, Award, ClipboardCheck, Combine, Disc3, Globe2, Heart, History, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { Award, Disc3, Heart, History, Inbox, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
 import type { UserRole } from "../../features/auth";
 
 /** 管家的图标（星光，常见的 AI 标识）：侧栏、宽屏顶栏、窄屏标签栏与设置里的管家页共用。机器人只表示“模型写的值”，不用于管家。 */
 export const StewardIcon: LucideIcon = Sparkles;
 
 export type NavItem = {
-  to: "/" | "/steward" | "/albums" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/issues" | "/matches" | "/claims" | "/artist-candidates";
+  to: "/" | "/steward" | "/albums" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/inbox";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；后端仍然独立鉴权，这里只决定显示。 */
@@ -17,7 +17,7 @@ export type NavItem = {
   /** “我的歌单”：旁边有展开收起按钮，展开后列出歌单。 */
   playlists?: true;
   /** 待办入口：本会话已经读到数量时在右侧显示（取自缓存，不为此发请求）。管家的数量是有新回答还没看的对话。 */
-  todo?: "issues" | "conflicts" | "claims" | "artistCandidates" | "steward";
+  todo?: "inbox" | "steward";
   /** 管家入口：管家可用时才出现，名字取自管家设置（label 只是默认名）。 */
   steward?: true;
 };
@@ -34,10 +34,7 @@ const navItems: readonly NavItem[] = [
   { to: "/me/ratings", label: "我的评分", icon: Award, adminOnly: false, group: "我的音乐" },
   { to: "/me/history", label: "播放历史", icon: History, adminOnly: false, group: "我的音乐" },
   { to: "/me/playlists", label: "我的歌单", icon: ListMusic, adminOnly: false, group: "我的音乐", playlists: true },
-  { to: "/issues", label: "元数据", icon: ClipboardCheck, adminOnly: true, group: "管理", todo: "issues" },
-  { to: "/matches", label: "外部匹配", icon: Globe2, adminOnly: true, group: "管理", todo: "conflicts" },
-  { to: "/claims", label: "待认领", icon: ArrowRightLeft, adminOnly: true, group: "管理", todo: "claims" },
-  { to: "/artist-candidates", label: "重复艺人", icon: Combine, adminOnly: true, group: "管理", artists: true, todo: "artistCandidates" },
+  { to: "/inbox", label: "待处理", icon: Inbox, adminOnly: true, group: "管理", todo: "inbox" },
 ];
 
 /** 侧栏里这个地址的名字；不是侧栏入口时是 undefined（管家的页面上下文用它给列表页起名）。 */

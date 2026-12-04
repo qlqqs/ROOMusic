@@ -2,8 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight, ListMusic, LogOut, Settings, SunMoon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { roleLabels, useLogout, useViewerScope } from "../../features/auth";
-import { useCachedConflictCount } from "../../features/curation";
-import { useCachedTodoCounts } from "../../features/governance";
+import { useCachedInboxCount } from "../../features/inbox";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
 import { Avatar, Button, CountBadge, EmptyState, FailureNotice, Page } from "../../shared/ui";
@@ -22,7 +21,7 @@ import styles from "./me-page.module.css";
 export function MePage() {
   const { viewer } = useViewerScope();
   const artists = useArtistsAvailable();
-  const todoCounts = { ...useCachedTodoCounts(), conflicts: useCachedConflictCount(), steward: null };
+  const todoCounts = { inbox: useCachedInboxCount(), steward: null };
   const logout = useLogout();
   // 管家在手机底部标签栏里，这一页不重复列。
   const groups = visibleNavGroups(viewer.role, { artists, steward: false });
@@ -109,7 +108,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-const todoDescriptions = { issues: "个待处理的问题", claims: "个待认领的版本", conflicts: "张有冲突的专辑", artistCandidates: "组待确认的重复艺人", steward: "个对话有新回答" } as const;
+const todoDescriptions = { inbox: "项待处理", steward: "个对话有新回答" } as const;
 
 /** 一个入口：图标、名称；待办入口有数量（大于 0）时右侧是计数，可访问名称仍是入口名，数量经 aria-describedby 补充。 */
 function EntryRow({ item, count = null }: { item: NavItem; count?: number | null }) {

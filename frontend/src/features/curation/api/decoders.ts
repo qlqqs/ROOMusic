@@ -1,5 +1,6 @@
 import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
+import { handledByDecoder } from "../../governance/api/decoders";
 import { PLUGIN_CAPABILITIES } from "./plugins";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
@@ -252,11 +253,14 @@ const matchCandidateDecoder = d.object({
   score: d.optional(d.number()),
 });
 // selection 是管理员挑过的那一张；没挑过时为 null。
+// operation_id 是撤销这次选定用的操作；by 是谁选的（人或管家）。插件的外部编号不是 UUID。
 const matchSelectionDecoder = d.object({
-  external_id: d.uuid(),
+  external_id: d.string({ min: 1, max: 128 }),
   selected_by: d.uuid(),
   selected_at: d.timestamp(),
   operation_ids: d.array(d.uuid(), { max: 50 }),
+  operation_id: d.uuid(),
+  by: handledByDecoder,
 });
 // accepted_differences 是程序放行时接受的软差异代码（例如 barcode_mismatch、duration_soft），没有时为空数组；
 // found_via_hint 表示候选是按模型给的查询线索找到的，匹配本身仍由程序按规则核对。
@@ -275,7 +279,7 @@ const releaseSummaryDecoder = d.object({
   method: d.nullable(d.string({ max: 64 })),
 });
 // 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null（冲突列表待处理项省略）。
-const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp() });
+const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp(), by: handledByDecoder });
 // source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件只对上一部分曲目或同组有几版都对得上，只补了封面、年份与专辑艺人（ADR 0012 D13）。
 // route：插件按文件里的编号查到的（ADR 0012 D14）；名字搜索的省略。
 const matchResultShape = {
@@ -296,7 +300,45 @@ const matchResultShape = {
   selection: d.nullable(matchSelectionDecoder),
 };
 const matchResultDecoder = d.object(matchResultShape);
-const matchResultsDecoder = d.object({ recheckable: d.optional(d.boolean()), results: d.array(matchResultDecoder, { max: 50 }) });
+// sources：所有能识别专辑的来源，按识别顺序（MusicBrainz 第一），含停用的；results 只有跑过的来源，按 id 对上。
+const identificationSourceDecoder = d.object({
+  id: d.string({ min: 1, max: 100 }),
+  name: d.string({ max: 200 }),
+  enabled: d.boolean(),
+  active: d.boolean(),
+  inactive_reason: d.nullable(d.oneOf(SOURCE_INACTIVE_REASONS)),
+});
+const matchResultsDecoder = d.object({
+  recheckable: d.optional(d.boolean()),
+  results: d.array(matchResultDecoder, { max: 50 }),
+  sources: d.array(identificationSourceDecoder, { max: 50 }),
+});
+export type IdentificationSourceDTO = d.Infer<typeof identificationSourceDecoder>;
+export type ReleaseMatchResultsDTO = d.Infer<typeof matchResultsDecoder>;
+
+// 按名字搜插件的候选（ADR 0012 D12）：外部写法是不可信文本，碟数与曲目数用来和本地对照。
+const pluginCandidatesDecoder = d.object({
+  source: d.string({ min: 1, max: 100 }),
+  release_id: d.uuid(),
+  title: d.string({ max: 1000 }),
+  artist: d.string({ max: 1000 }),
+  local_disc_count: count(),
+  local_track_count: count(),
+  items: d.array(
+    d.object({
+      external_id: d.string({ min: 1, max: 128 }),
+      title: d.string({ max: 1000 }),
+      artist: d.string({ max: 1000 }),
+      source_url: d.string({ max: 2048 }),
+      disc_count: count(),
+      track_count: count(),
+    }),
+    { max: 50 },
+  ),
+});
+/** GET /admin/curation/releases/{id}/plugin-candidates。 */
+export const decodePluginCandidates = d.defineDecoder(pluginCandidatesDecoder);
+export type PluginCandidatesDTO = d.Infer<typeof pluginCandidatesDecoder>;
 /** POST /admin/curation/releases/{id}/match-selection：挑选成功后这一来源的结论（通常为 matched，带 selection）。 */
 export const decodeMatchSelection = d.defineDecoder(matchResultDecoder);
 export const CONFLICT_CATEGORIES = ["structure", "duration", "text", "identifier", "grouping", "other"] as const;

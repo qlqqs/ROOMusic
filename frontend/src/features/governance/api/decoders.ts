@@ -240,18 +240,32 @@ const issuePageDecoder = d.object({
   }),
 });
 
-// 核对状态：设下它的操作、时间与核对人（用户已不存在时用户名为空串）。
+/**
+ * 处理者：人（带用户，查看者本人显示“你”）、管家、程序或模型（带模型名）。
+ * 由操作的来源推出：网页是人，对话与 MCP 是管家，整理流程里模型修正是模型、其余是程序。待处理页、外部识别与核对共用。
+ */
+export const handledByDecoder = d.object({
+  kind: d.oneOf(["user", "steward", "program", "model"] as const),
+  user: d.nullable(d.object({ id: d.uuid(), username: d.string({ max: 200 }) })),
+  model: d.nullable(d.string({ max: 200 })),
+});
+export type HandledByDTO = d.Infer<typeof handledByDecoder>;
+
+// 核对状态：设下它的操作、时间、核对人（用户已不存在时用户名为空串）与处理者（人、管家）。
 const issueReviewDecoder = d.object({
   operation_id: d.uuid(),
   reviewed_at: d.timestamp(),
   reviewer: d.object({ id: d.uuid(), username: d.string({ max: 200 }) }),
+  by: handledByDecoder,
 });
 // 依据令牌：问题依据的 SHA-256，核对时原样带回。
 const basisDecoder = d.string({ min: 64, max: 64 });
 const issueTextDecoder = d.string({ max: MAX_ISSUE_TEXT });
 
 // 每个字段条目带独立核对键，曲目字段同时给出曲目编号。
+// plugin：插件资料未核对的条目才有，是哪个插件给的（名称是插件作者写的不可信文本）。
 const fieldIssueDecoder = d.object({
+  plugin: d.optional(d.object({ source: d.string({ min: 1, max: 100 }), source_name: d.string({ max: 200 }), external_id: d.string({ max: 128 }) })),
   shown_value: d.optional(fieldJSONDecoder),
   evidence: d.optional(d.record(fieldJSONDecoder)),
   kind: d.optional(d.oneOf(FIELD_ISSUE_KINDS)),
@@ -806,7 +820,7 @@ const claimEntryShape = {
     field_reviews: d.integer({ min: 0 }),
   }),
 };
-const claimEntryDecoder = d.object(claimEntryShape);
+export const claimEntryDecoder = d.object(claimEntryShape);
 const claimPageDecoder = d.object({
   items: d.array(claimEntryDecoder, { max: MAX_CLAIM_PAGE_ITEMS }),
   pagination: d.object({
@@ -1084,7 +1098,7 @@ const identityCandidateDecoder = d.object({
 export const ARTIST_CANDIDATE_KINDS = ["name", "same_external", "identity"] as const;
 export type ArtistCandidateKind = (typeof ARTIST_CANDIDATE_KINDS)[number];
 // 三类同一个接口，按行的 kind 选解码器；名字候选的旧样本没有 kind。
-const candidateRowDecoder = (raw: unknown, path: string) => {
+export const candidateRowDecoder = (raw: unknown, path: string) => {
   const kind = d.object({ kind: d.optional(d.string({ max: 64 })) })(raw, path).kind;
   if (kind === "same_external") return sameExternalCandidateDecoder(raw, path);
   if (kind === "identity") return identityCandidateDecoder(raw, path);

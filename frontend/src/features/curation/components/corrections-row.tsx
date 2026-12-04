@@ -25,7 +25,7 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
               {correction.shelved > 0 ? <IconCount icon={<Archive size={16} aria-hidden="true" />} label="搁置" count={correction.shelved} unit="个目录" /> : null}
             </IconCounts>
           ) : null}
-          <Link to="/matches" search={{ tab: "corrections" }} className={styles.countLink} aria-label={`已修正 ${formatCount(correction.corrected_releases)} 张，在外部匹配中查看`}>
+          <Link to="/inbox" search={{ view: "done", category: "corrected" }} className={styles.countLink} aria-label={`已修正 ${formatCount(correction.corrected_releases)} 张，在已处理中查看`}>
             <PenLine size={16} aria-hidden="true" />
             <span aria-hidden="true">{formatCount(correction.corrected_releases)} 张</span>
             <ChevronRight size={16} aria-hidden="true" />

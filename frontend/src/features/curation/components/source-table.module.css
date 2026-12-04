@@ -1,0 +1,249 @@
+.block {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+
+.title em {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-style: normal;
+  font-weight: 400;
+}
+
+/* 来源对照表：名称与经过、结论、操作三列；候选、预览占整行。 */
+.table {
+  display: grid;
+  grid-template-columns: minmax(150px, 190px) minmax(0, 1fr) auto;
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--color-divider);
+  list-style: none;
+}
+
+.row {
+  display: contents;
+}
+
+.row > .state,
+.row > .action {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.row > .action {
+  justify-content: flex-end;
+  padding-inline-start: var(--space-2);
+}
+
+.row > .name {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.name b {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+
+.name small {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.name .plugin {
+  padding: 0 4px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-tag);
+  font-size: var(--fs-12);
+}
+
+.state {
+  gap: var(--space-2);
+  min-width: 0;
+  padding-inline-start: var(--space-3);
+}
+
+.state > span {
+  display: grid;
+  min-width: 0;
+}
+
+.state small {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.state[data-state="matched"] > svg {
+  color: var(--color-success);
+}
+
+.state[data-state="unmatched"] > svg {
+  color: var(--color-warning);
+}
+
+.state[data-state="conflict"] > svg {
+  color: var(--text-accent);
+}
+
+.state[data-state="dismissed"],
+.state[data-state="off"] {
+  color: var(--text-secondary);
+}
+
+.row[data-off] .name b {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.full {
+  grid-column: 1 / -1;
+  padding-block: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.paste {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.pasteRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.pasteRow > :first-child {
+  flex: 1;
+  max-width: 420px;
+}
+
+.preview {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.preview p {
+  margin: 0;
+}
+
+.previewActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.candidates {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.candidateText {
+  display: grid;
+  min-width: 0;
+}
+
+.candidateText b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dim {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.diff {
+  color: var(--text-accent);
+  font-size: var(--fs-13);
+}
+
+/* 专辑头部的来源状态小标签。 */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.pill[data-state="matched"] > svg {
+  color: var(--color-success);
+}
+
+.pill[data-state="conflict"] > svg {
+  color: var(--text-accent);
+}
+
+.pill[data-state="unmatched"] > svg,
+.pill[data-state="unidentified"] > svg {
+  color: var(--color-warning);
+}
+
+/* 窄屏：名称与操作一行，结论在下面一行。 */
+@media (max-width: 599px) {
+  .table {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row > .state {
+    grid-column: 1 / -1;
+    order: 0;
+    min-height: 0;
+    padding-inline-start: 0;
+  }
+
+  .row > .name,
+  .row > .action {
+    border-block-end: none;
+  }
+}

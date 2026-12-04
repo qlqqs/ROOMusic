@@ -2,9 +2,7 @@
 // 提示只说哪个页面的哪个列表，具体的项由管家自己用工具查；带筛选时由列表页在后面加“（类别：…）”。
 
 export const handoffPrompts = {
-  issues: "处理元数据页待处理的问题",
-  conflicts: "处理外部匹配页有冲突的专辑",
-  unmatched: "处理外部匹配页未匹配的专辑",
-  artistCandidates: "处理重复艺人页待处理的候选",
-  claims: "处理待认领页的发行",
+  inbox: "处理待处理页的事项",
+  sources: "处理待处理页外部来源没认出的专辑",
+  artistCandidates: "处理待处理页的重复艺人",
 } as const;

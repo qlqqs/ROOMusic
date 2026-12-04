@@ -55,8 +55,8 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
               <span>可能接替了《{hint.title}》</span>
               <Link
-                to="/claims"
-                search={{ release: hint.id, target: item.release_id }}
+                to="/inbox"
+                search={{ item: `claim:${hint.id}`, target: item.release_id }}
                 className={styles.hintLink}
                 aria-label={`查看并认领《${hint.title}》，它可能已被《${title}》取代`}
               >
