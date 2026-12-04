@@ -42,7 +42,6 @@ type pluginRun struct {
 }
 
 type pluginAttempt struct {
-	names   bool
 	offline bool
 	fetched time.Time
 	w       *Worker
@@ -62,8 +61,8 @@ func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) 
  manual_requested_at=CASE WHEN $4 IN ('pending','try_later') OR $4='query_error' AND redo_requested_at IS NULL THEN manual_requested_at END,
  redo_requested_at=CASE WHEN $4 IN ('pending','try_later') THEN redo_requested_at END,updated_at=now()
  WHERE subject='plugin_release' AND target_id=$1 AND generation=$2 AND input_digest=$3 AND status NOT IN ('done','matched')
- AND redo_requested_at IS NOT DISTINCT FROM $8::timestamptz
- AND (NOT $7 OR `+pluginNameGateSQL+`) AND `+pluginWorkMatchGateSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(result), at, a.names, a.state.RedoRequestedAt)
+ AND redo_requested_at IS NOT DISTINCT FROM $7::timestamptz
+ AND `+pluginWorkMatchGateSQL, a.state.TargetID, a.state.Generation, a.state.InputDigest, status, jsonValue(result), at, a.state.RedoRequestedAt)
 	if err != nil {
 		return err
 	}
@@ -73,9 +72,6 @@ func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) 
 	}
 	return err
 }
-
-const pluginNameGateSQL = `NOT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='matched')
- AND NOT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status='matched')`
 
 // 重查分歧保留了原对应，普通投影要等它撤销后才能再次自动识别。
 const settledPluginMatchSQL = `(m.status='matched' OR m.reason='requery_disagrees' AND EXISTS(
@@ -192,7 +188,7 @@ func (a *pluginAttempt) identify(ctx context.Context, original catalog.CurationE
 			return proof, MatchResult{}, err
 		}
 	}
-	if len(proof.Albums) == 0 && a.names {
+	if len(proof.Albums) == 0 {
 		names, err := a.collect(ctx, e)
 		if err != nil {
 			return names, MatchResult{}, err
@@ -215,7 +211,8 @@ func pluginLocalDigest(e catalog.CurationEvidence) string {
 }
 
 func (a *pluginAttempt) snapshotIdentity(e catalog.CurationEvidence) string {
-	return digest([]any{pluginLocalDigest(e), pluginFileIDs(e, a.source.FileIDKeys), a.names})
+	// true 与旧版允许名字查询的快照身份一致。
+	return digest([]any{pluginLocalDigest(e), pluginFileIDs(e, a.source.FileIDKeys), true})
 }
 
 func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvidence) error {
@@ -228,12 +225,11 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		return err
 	}
 	state := states[e.ID]
-	admissions, err := pluginAdmissions(ctx, w.db, []string{e.ID}, p.mbEnabled)
+	admissions, err := pluginAdmissions(ctx, w.db, []string{e.ID})
 	if err != nil {
 		return err
 	}
-	admission, ok := admissions[e.ID]
-	if !ok || admission.waitingForMB || len(p.plugins) == 0 || !admission.eligible(e, p.plugins) || state.InputDigest != pluginInput(e, p, admission.names) {
+	if !admissions[e.ID] || len(p.plugins) == 0 || state.InputDigest != pluginInput(e, p) {
 		return errReleaseChanged
 	}
 	run := pluginRun{}
@@ -247,7 +243,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 	}
 	run.Retry = nil
 	run.RequeryError = ""
-	a := pluginAttempt{w: w, run: &run, state: state, names: admission.names}
+	a := pluginAttempt{w: w, run: &run, state: state}
 	status := "done"
 	matched := false
 	var next *time.Time

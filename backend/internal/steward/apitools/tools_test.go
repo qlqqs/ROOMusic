@@ -88,7 +88,7 @@ func TestStewardAPIFindByKeyword(t *testing.T) {
 
 func TestStewardAPISourceOrderRoutes(t *testing.T) {
 	const path = "/api/v1/admin/curation/source-order"
-	const item = `{"capability":"lyrics","version":2,"sources":[{"id":"plugin:lyrics-demo","name":"示例歌词源","locked":false},{"id":"lrclib","name":"LRCLIB","locked":false}]}`
+	const item = `{"capability":"lyrics","version":2,"sources":[{"id":"plugin:lyrics-demo","name":"示例歌词源"},{"id":"lrclib","name":"LRCLIB"}]}`
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"items":[`+item+`]}`)

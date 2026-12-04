@@ -9,8 +9,8 @@ import type { SourceOrderDTO } from "../api/source-order";
 
 const base = "/api/v1/admin/curation/source-order";
 const lyricsPath = `${base}/lyrics`;
-const lrclib = { id: "lrclib", name: "LRCLIB", locked: false };
-const plugin = { id: "plugin:lyrics-demo", name: "示例歌词源", locked: false };
+const lrclib = { id: "lrclib", name: "LRCLIB" };
+const plugin = { id: "plugin:lyrics-demo", name: "示例歌词源" };
 const lyrics = { capability: "lyrics", version: 7, sources: [lrclib, plugin] } satisfies SourceOrderDTO;
 const reordered = { ...lyrics, version: 8, sources: [plugin, lrclib] };
 const otherOrders: SourceOrderDTO[] = [
@@ -18,12 +18,12 @@ const otherOrders: SourceOrderDTO[] = [
     capability: "identification",
     version: 2,
     sources: [
-      { id: "musicbrainz", name: "MusicBrainz", locked: true },
-      { id: "plugin:tracks-a", name: "曲目甲", locked: false },
-      { id: "plugin:tracks-b", name: "曲目乙", locked: false },
+      { id: "musicbrainz", name: "MusicBrainz" },
+      { id: "plugin:tracks-a", name: "曲目甲" },
+      { id: "plugin:tracks-b", name: "曲目乙" },
     ],
   },
-  { capability: "cover_art", version: 0, sources: [{ id: "coverartarchive", name: "Cover Art Archive", locked: false }] },
+  { capability: "cover_art", version: 0, sources: [{ id: "coverartarchive", name: "Cover Art Archive" }] },
   { capability: "artist_image", version: 0, sources: [] },
 ];
 
@@ -55,7 +55,7 @@ function firstRow(list: HTMLElement) {
   return within(row);
 }
 
-it("只列出可调整的能力，锁定 MusicBrainz 并禁用到达边界的移动", async () => {
+it("只列出可调整的能力，MusicBrainz 可移动，到达边界的移动禁用", async () => {
   setup();
   const section = within(await screen.findByRole("region", { name: "来源顺序" }));
   const identification = await section.findByRole("list", { name: "识别的来源顺序" });
@@ -64,14 +64,23 @@ it("只列出可调整的能力，锁定 MusicBrainz 并禁用到达边界的移
   expect(section.queryByRole("list", { name: "封面的来源顺序" })).toBeNull();
   expect(section.queryByRole("list", { name: "艺人图片的来源顺序" })).toBeNull();
   expect(list.getAllByRole("listitem")).toHaveLength(3);
-  const locked = firstRow(identification);
-  expect(locked.getByText("MusicBrainz")).toBeTruthy();
-  expect(locked.getByText("固定在第一位")).toBeTruthy();
-  expect(locked.queryByRole("button")).toBeNull();
-  expect(list.getByRole("button", { name: "上移 曲目甲（插件）" })).toHaveProperty("disabled", true);
-  expect(list.getByRole("button", { name: "下移 曲目甲（插件）" })).toHaveProperty("disabled", false);
-  expect(list.getByRole("button", { name: "上移 曲目乙（插件）" })).toHaveProperty("disabled", false);
+  expect(firstRow(identification).getByText("MusicBrainz")).toBeTruthy();
+  // 只有识别一列带显示先后的提示。
+  expect(section.getAllByText("多个来源提供同一字段时，按此顺序显示")).toHaveLength(1);
+  expect(list.getByRole("button", { name: "上移 MusicBrainz" })).toHaveProperty("disabled", true);
+  expect(list.getByRole("button", { name: "下移 MusicBrainz" })).toHaveProperty("disabled", false);
+  expect(list.getByRole("button", { name: "上移 曲目甲（插件）" })).toHaveProperty("disabled", false);
   expect(list.getByRole("button", { name: "下移 曲目乙（插件）" })).toHaveProperty("disabled", true);
+});
+
+it("把 MusicBrainz 下移到插件之后，提交完整的识别先后", async () => {
+  const { api, user } = setup();
+  const path = `${base}/identification`;
+  api.on("PUT", path, () => jsonResponse(200, { ...otherOrders[0], version: 3 }));
+  const list = await screen.findByRole("list", { name: "识别的来源顺序" });
+
+  await user.click(within(list).getByRole("button", { name: "下移 MusicBrainz" }));
+  await waitFor(() => expect(api.requestsTo("PUT", path).map(({ body }) => body)).toEqual([{ version: 2, sources: ["plugin:tracks-a", "musicbrainz", "plugin:tracks-b"] }]));
 });
 
 it("下移时立即更新列表并携带当前版本提交完整先后", async () => {

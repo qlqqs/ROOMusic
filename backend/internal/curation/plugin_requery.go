@@ -53,7 +53,7 @@ const pluginRequeryScopeSQL = pluginRequeryInputsSQL + pluginRequeryEligibilityS
 func queuePluginRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time, fresh bool) (sql.Result, error) {
 	candidates := pluginRequeryScopeSQL
 	if fresh {
-		// 清扫后尚无来源结论的发行也要登记，MB 命中后由插件投影结清。
+		// 清扫后尚无来源结论的发行也要登记；插件领取时再检查 MB 本轮的工作状态。
 		candidates = pluginRequeryInputsSQL + ` UNION SELECT v.id,p.source FROM visible v CROSS JOIN enabled_plugins p ` + pluginRequeryEligibilitySQL
 	}
 	return tx.ExecContext(ctx, visibleReleasesCTE+candidates+`

@@ -64,15 +64,13 @@
   white-space: nowrap;
 }
 
+.hint {
+  display: inline-flex;
+  color: var(--text-secondary);
+  cursor: help;
+}
+
 .moves {
   display: inline-flex;
   gap: 2px;
-}
-
-/* 锁定标记占两枚按钮的宽度，让各行的右缘对齐。 */
-.locked {
-  display: inline-flex;
-  justify-content: center;
-  width: calc(2 * var(--control-height) + 2px);
-  color: var(--text-secondary);
 }

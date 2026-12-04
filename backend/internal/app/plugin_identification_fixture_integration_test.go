@@ -43,6 +43,8 @@ type identificationUpstream struct {
 	unavailableTracks  int
 	trackPositions     []int
 	nameSearchAnyCount bool
+	matchMusicBrainz   bool
+	observeNameSearch  func(*http.Request)
 }
 
 func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -65,12 +67,19 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	}
 	type obj = map[string]any
 	q := r.URL.Query()
-	credits := []obj{{"name": identArtist}}
-	declaredTracks := len(identSongs) + m.unavailableTracks
+	title, artist, songs := identTitle, identArtist, identSongs
+	seconds := func(i int) int { return 180 + i }
+	if m.matchMusicBrainz {
+		title, artist = fileIDMBAlbum, fileIDMBArtist
+		songs = []string{fileIDMBTracks[0].title, fileIDMBTracks[1].title}
+		seconds = func(i int) int { return int(fileIDMBTracks[i].seconds) }
+	}
+	credits := []obj{{"name": artist}}
+	declaredTracks := len(songs) + m.unavailableTracks
 	album := func(i int) obj {
-		return obj{"code": fmt.Sprintf("album-%d", i+1+m.albumOffset), "name": identTitle, "albumCredits": credits, "issued": "2024-08", "trackCount": declaredTracks,
+		return obj{"code": fmt.Sprintf("album-%d", i+1+m.albumOffset), "name": title, "albumCredits": credits, "issued": "2024-08", "trackCount": declaredTracks,
 			"jacket": "https://catalog.example.org/front.jpg",
-			"pressing": obj{"genres": []string{"Folk"}, "group": obj{"id": m.groups[i], "title": identTitle, "primary_type": "Album"},
+			"pressing": obj{"genres": []string{"Folk"}, "group": obj{"id": m.groups[i], "title": title, "primary_type": "Album"},
 				"barcodes": []string{"0012345678905"}, "imprints": []obj{{"name": "外部厂牌", "catalog": "SYN-24"}}}}
 	}
 	song := func(i int) obj {
@@ -78,15 +87,18 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		if m.trackPositions != nil {
 			position = m.trackPositions[i]
 		}
-		return obj{"number": 41 + i, "index": position, "disc": 1, "name": identSongs[i], "performers": credits,
-			"page": fmt.Sprintf("https://catalog.example.org/songs/%d", 41+i), "playback": obj{"milliseconds": (180 + i) * 1000}}
+		return obj{"number": 41 + i, "index": position, "disc": 1, "name": songs[i], "performers": credits,
+			"page": fmt.Sprintf("https://catalog.example.org/songs/%d", 41+i), "playback": obj{"milliseconds": seconds(i) * 1000}}
 	}
 	var body obj
 	switch path {
 	case "by-name":
+		if m.observeNameSearch != nil {
+			m.observeNameSearch(r)
+		}
 		var rows []obj
-		if q.Get("name") == identTitle && q.Get("credited") == identArtist &&
-			(m.nameSearchAnyCount || q.Get("track_count") == strconv.Itoa(len(identSongs))) {
+		if q.Get("name") == title && q.Get("credited") == artist &&
+			(m.nameSearchAnyCount || q.Get("track_count") == strconv.Itoa(len(songs))) {
 			for i := range m.groups {
 				rows = append(rows, album(i))
 			}
@@ -98,8 +110,8 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		body = obj{"count": len(rows), "albums": rows}
 	case "search":
 		var rows []obj
-		i := slices.Index(identSongs, q.Get("name"))
-		if i >= 0 && q.Get("duration_s") == strconv.Itoa(180+i) && q.Get("credited") == identArtist {
+		i := slices.Index(songs, q.Get("name"))
+		if i >= 0 && q.Get("duration_s") == strconv.Itoa(seconds(i)) && q.Get("credited") == artist {
 			for j := range m.groups {
 				rows = append(rows, obj{"album": album(j), "songs": []obj{song(i)}})
 			}
@@ -115,18 +127,18 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		start := 0
 		if q.Get("cursor") != "" {
 			start, err = strconv.Atoi(q.Get("cursor"))
-			if err != nil || start < 0 || start >= len(identSongs) {
+			if err != nil || start < 0 || start >= len(songs) {
 				http.NotFound(w, r)
 				return
 			}
 		}
-		end := min(start+m.pageSize, len(identSongs))
+		end := min(start+m.pageSize, len(songs))
 		var rows []obj
 		for i := start; i < end; i++ {
 			rows = append(rows, song(i))
 		}
 		cursor := ""
-		if end < len(identSongs) {
+		if end < len(songs) {
 			cursor = strconv.Itoa(end)
 		}
 		body = obj{"album": album(index - 1), "discCount": 1, "trackCount": declaredTracks, "cursor": cursor, "complete": cursor == "" && m.unavailableTracks == 0,

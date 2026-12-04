@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,75 @@ func writeFreshRedoTrack(t *testing.T, path string, fingerprint byte, seconds in
 	binary.BigEndian.PutUint64(data[18:26], packed&^sampleCountMask|uint64(seconds*parsertest.FLACSampleRate))
 	requireCurationOK(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	requireCurationOK(t, os.WriteFile(path, data, 0o644))
+}
+
+func TestPostgreSQLFreshRedoPluginDoesNotWaitForMusicBrainz(t *testing.T) {
+	builtin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/musicbrainz/") {
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	mock := &identificationUpstream{builtin: builtin, groups: []string{"group-a"}, pageSize: len(identSongs)}
+	p := newPluginProgramFixture(t, mock, withPausedScanTimers, redoTestBackup(t),
+		WithCurationSources(sources.Options{Limiter: sources.NewLimiter(0, nil, nil)}, coverartarchive.Options{}, sources.Options{}))
+	p.mock = mock
+	p.addPlugin(t, identFirst, "1.0.0")
+	app := p.integrationTestApplication
+	f := &curationFixture{operationsEnvironment: &operationsEnvironment{groupEnvironment: &groupEnvironment{
+		application: app, admin: p.admin, rootID: p.root,
+	}}, writer: curation.NewWriter(app.database, app.dataDirectory, nil)}
+	dir := redoAlbumDirectory(0)
+	for i, title := range identSongs {
+		file := filepath.Join(app.allowedRoot, dir, fmt.Sprintf("%02d.flac", i+1))
+		writeFreshRedoTrack(t, file, byte(101+i), 180+i, "ALBUM="+identTitle, "ARTIST="+identArtist, "ALBUMARTIST="+identArtist,
+			"TITLE="+title, fmt.Sprintf("TRACKNUMBER=%d", i+1))
+	}
+	scanAndConfirmCuration(t, app, &p.admin)
+	id := programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, dir)
+	advanceAfterScan := func() {
+		t.Helper()
+		var finished time.Time
+		requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT max(finished_at) FROM scan_runs`).Scan(&finished))
+		p.clock.now.Store(finished.UnixNano())
+		p.clock.advance(t, time.Second)
+	}
+	advanceAfterScan()
+	p.result(t, id, identFirst, "matched")
+	p.enable(t, "musicbrainz", true)
+	// 全新重做保留来源 HTTP 缓存，清除该插件的夹具缓存以观察重查请求。
+	cacheDirs, err := filepath.Glob(filepath.Join(app.dataDirectory, "sources", "cache", identFirst+".*"))
+	requireCurationOK(t, err)
+	if len(cacheDirs) == 0 {
+		t.Fatal("未生成插件 HTTP 缓存夹具")
+	}
+	for _, dir := range cacheDirs {
+		requireCurationOK(t, os.RemoveAll(dir))
+	}
+	mock.mu.Lock()
+	mock.calls = nil
+	mock.mu.Unlock()
+
+	run := startRedoRun(t, f, apicontract.RedoSettled, uuid.New())
+	waitRedoProgress(t, f, run.ID, "running", "scan", func(*apicontract.RedoRun) bool {
+		return countRows(t, app, `SELECT count(*) FROM curation_redo_runs WHERE id=$1 AND scan_id IS NOT NULL`, run.ID) == 1
+	})
+	if got := waitForScanToFinish(t, app, redoScanID(t, f, run)); got != "succeeded" {
+		t.Fatalf("重扫状态 = %q，期望 succeeded", got)
+	}
+	advanceAfterScan()
+	waitRedoProgress(t, f, run.ID, "running", "query", nil)
+	p.clock.advance(t, time.Second)
+	p.result(t, id, identFirst, "matched")
+	p.wantCalls(t, identFirst+"/by-name", identFirst+"/tracks")
+	mb := b3WorkState(t, app, "release", id)
+	if mb.Status != "try_later" || mb.RedoRequestedAt == nil || mb.NextAttemptAt == nil || !mb.NextAttemptAt.After(p.clock.options().Now()) {
+		t.Fatalf("插件重查完成时 MB 仍应等待重试，实际 %+v", mb)
+	}
+	p.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE subject='plugin_release' AND target_id=$1 AND redo_requested_at IS NOT NULL`, id)
+	cancelRedoRun(t, f, run.ID)
 }
 
 func newFreshRedoLibrary(t *testing.T, logs *c9Buffer) *redoStageFixture {

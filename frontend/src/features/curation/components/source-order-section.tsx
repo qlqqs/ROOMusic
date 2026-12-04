@@ -1,4 +1,4 @@
-import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Lock, ScanSearch, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Info, ScanSearch, UserRound, type LucideIcon } from "lucide-react";
 import { Button, EmptyState, QueryContent, SettingsGroup, Skeleton, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { SourceOrderCapability, SourceOrderDTO } from "../api/source-order";
 import { useSetSourceOrder, useSourceOrders } from "../hooks/use-source-order";
@@ -16,12 +16,13 @@ function sourceLabel(source: SourceOrderDTO["sources"][number]): string {
   return source.id.startsWith("plugin:") ? `${source.name}（插件）` : source.name;
 }
 
-function LockedMark() {
-  const text = "固定在第一位";
+/** 识别一列的先后管显示：多个来源给了同一字段时取靠前的；插件总在 MusicBrainz 有结论后再查。 */
+function DisplayOrderHint() {
+  const text = "多个来源提供同一字段时，按此顺序显示";
   const tip = useTooltip(text);
   return (
-    <span className={styles.locked} {...tip.triggerProps}>
-      <Lock size={14} aria-hidden="true" />
+    <span className={styles.hint} tabIndex={0} {...tip.triggerProps}>
+      <Info size={13} aria-hidden="true" />
       <VisuallyHidden>{text}</VisuallyHidden>
       {tip.tooltip}
     </span>
@@ -30,12 +31,12 @@ function LockedMark() {
 
 function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: number, to: number) => void }) {
   const { label, icon: Icon } = capabilityMeta[item.capability];
-  const firstMovable = item.sources.findIndex((source) => !source.locked);
   return (
     <div className={styles.cell}>
       <h3 className={styles.capability}>
         <Icon size={15} aria-hidden="true" />
         {label}
+        {item.capability === "identification" ? <DisplayOrderHint /> : null}
       </h3>
       <ol className={styles.list} aria-label={`${label}的来源顺序`}>
         {item.sources.map((source, index) => {
@@ -46,14 +47,10 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
                 {index + 1}
               </span>
               <span className={styles.name}>{name}</span>
-              {source.locked ? (
-                <LockedMark />
-              ) : (
-                <span className={styles.moves}>
-                  <Button variant="icon" icon={<ChevronUp size={16} />} label={`上移 ${name}`} disabled={index <= firstMovable} onClick={() => onMove(index, index - 1)} />
-                  <Button variant="icon" icon={<ChevronDown size={16} />} label={`下移 ${name}`} disabled={index === item.sources.length - 1} onClick={() => onMove(index, index + 1)} />
-                </span>
-              )}
+              <span className={styles.moves}>
+                <Button variant="icon" icon={<ChevronUp size={16} />} label={`上移 ${name}`} disabled={index === 0} onClick={() => onMove(index, index - 1)} />
+                <Button variant="icon" icon={<ChevronDown size={16} />} label={`下移 ${name}`} disabled={index === item.sources.length - 1} onClick={() => onMove(index, index + 1)} />
+              </span>
             </li>
           );
         })}
@@ -63,7 +60,8 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
 }
 
 /**
- * “来源先后”：每种能力按列出的先后依次询问，前一个有结果就不再问后面的；多个来源都给了同一字段时，按识别先后显示。
+ * “来源先后”：封面、歌词、艺人图文按列出的先后依次询问，前一个有结果就不再问后面的；识别里插件之间同样依次询问，
+ * 插件总在 MusicBrainz 有结论后再查，MusicBrainz 的位置只决定多个来源给了同一字段时谁的值显示在前。
  * 只列出有两个以上来源的能力。移动即提交，成功不打扰；失败或被别人先改过时弹出提示，并回到服务器上的先后。
  */
 export function SourceOrderSection() {

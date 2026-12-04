@@ -64,13 +64,16 @@ func TestPostgreSQLSourceOrderAPI(t *testing.T) {
 	} {
 		item := readSourceOrder(t, initial, tc.capability)
 		requireSourceOrderIDs(t, item, tc.ids...)
-		if item.Version != 0 || item.Sources[0].Locked != (tc.capability == sources.Identification) {
-			t.Fatalf("初始来源版本或锁定状态有误：%+v", item)
+		if item.Version != 0 {
+			t.Fatalf("初始来源版本有误：%+v", item)
 		}
 	}
 
 	manifest, wasm := demoPluginFiles(t)
 	h.install(t, manifest, wasm, sources.LyricsLookup, sources.ArtistBioLookup)
+	manifest, wasm = examplePluginFiles(t, "track-flat-demo")
+	identificationPlugin := "plugin:" + manifest.ID
+	h.install(t, manifest, wasm, sources.TrackSearch)
 	samples := newAPISampleRecorder(t, app)
 	samples.scope = sourceOrderSamples
 	samples.forbid(h.admin.token)
@@ -78,6 +81,8 @@ func TestPostgreSQLSourceOrderAPI(t *testing.T) {
 	samples.record(sourceOrderSamples+"/default", defaults, 200)
 	lyrics := readSourceOrder(t, defaults, sources.LyricsLookup)
 	requireSourceOrderIDs(t, lyrics, "lrclib", demoPluginSource)
+	identification := readSourceOrder(t, defaults, sources.Identification)
+	requireSourceOrderIDs(t, identification, "musicbrainz", identificationPlugin)
 
 	move := sourceOrderWrite{lyrics.Version, []string{demoPluginSource, "lrclib"}}
 	result := h.call(t, "PUT", sourceOrderAPI+"/lyrics", move, 200)
@@ -86,8 +91,10 @@ func TestPostgreSQLSourceOrderAPI(t *testing.T) {
 		t.Fatalf("保存歌词先后后的能力或版本有误：%s，解码错误 %v", result.Body, err)
 	}
 	requireSourceOrderIDs(t, saved, demoPluginSource, "lrclib")
+	h.call(t, "PUT", sourceOrderAPI+"/identification", sourceOrderWrite{identification.Version, []string{identificationPlugin, "musicbrainz"}}, 200)
 	adjusted := h.call(t, "GET", sourceOrderAPI, nil, 200)
 	samples.record(sourceOrderSamples+"/adjusted", adjusted, 200)
+	requireSourceOrderIDs(t, readSourceOrder(t, adjusted, sources.Identification), identificationPlugin, "musicbrainz")
 	lyrics = readSourceOrder(t, adjusted, sources.LyricsLookup)
 	requireSourceOrderIDs(t, lyrics, demoPluginSource, "lrclib")
 	if lyrics.Version != saved.Version {
@@ -122,15 +129,25 @@ func TestPostgreSQLSourceOrderPluginLifecycle(t *testing.T) {
 	}
 	order := read()
 	requireSourceOrderIDs(t, order, "musicbrainz", first, second)
-	if !order.Sources[0].Locked || order.Sources[1].Locked || order.Sources[2].Locked {
-		t.Fatalf("仅 MusicBrainz 应锁定：%+v", order.Sources)
+	requirePriorities := func(t *testing.T, ids ...string) {
+		t.Helper()
+		var got []string
+		raw := programString(t, app, `SELECT jsonb_agg(source ORDER BY priority)::text FROM curation_identification_order`)
+		requireCurationOK(t, json.Unmarshal([]byte(raw), &got))
+		if !slices.Equal(got, ids) {
+			t.Fatalf("识别顺序视图返回 %v，期望 %v", got, ids)
+		}
+		for i, id := range ids {
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_identification_order WHERE source=$1 AND priority=$2`, id, i)
+		}
 	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_source_order WHERE capability='identification'`)
+	requirePriorities(t, "musicbrainz", first, second)
 	const path = sourceOrderAPI + "/identification"
 	for _, tc := range []struct {
 		name string
 		ids  []string
 	}{
-		{"移动 MusicBrainz", []string{first, "musicbrainz", second}},
 		{"漏交来源", []string{"musicbrainz", first}},
 		{"换成未知来源", []string{"musicbrainz", first, "plugin:unknown"}},
 		{"重复来源", []string{"musicbrainz", first, first}},
@@ -146,16 +163,25 @@ func TestPostgreSQLSourceOrderPluginLifecycle(t *testing.T) {
 		})
 	}
 
-	h.call(t, "PUT", path, sourceOrderWrite{order.Version, []string{"musicbrainz", second, first}}, 200)
+	t.Run("移动 MusicBrainz", func(t *testing.T) {
+		h.call(t, "PUT", path, sourceOrderWrite{order.Version, []string{second, "musicbrainz", first}}, 200)
+		got := read()
+		requireSourceOrderIDs(t, got, second, "musicbrainz", first)
+		if got.Version != order.Version+1 {
+			t.Fatalf("保存后的版本为 %d，原版本为 %d", got.Version, order.Version)
+		}
+		requirePriorities(t, second, "musicbrainz", first)
+	})
 	saved := read()
-	requireSourceOrderIDs(t, saved, "musicbrainz", second, first)
 
 	thirdManifest := manifest
 	thirdManifest.ID, thirdManifest.Name = "track-order-a", "第三个曲目源"
 	h.install(t, thirdManifest, wasm, sources.TrackSearch)
 	third := "plugin:" + thirdManifest.ID
 	appended := read()
-	requireSourceOrderIDs(t, appended, "musicbrainz", second, first, third)
+	requireSourceOrderIDs(t, appended, second, "musicbrainz", first, third)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_source_order WHERE capability='identification' AND source=$1`, third)
+	requirePriorities(t, second, "musicbrainz", first, third)
 	if appended.Version != saved.Version+1 {
 		t.Fatalf("追加后的版本为 %d，原版本为 %d", appended.Version, saved.Version)
 	}
@@ -163,8 +189,8 @@ func TestPostgreSQLSourceOrderPluginLifecycle(t *testing.T) {
 	secondManifest.Name, secondManifest.Version = "更新的曲目源", "2.0.0"
 	h.install(t, secondManifest, wasm, sources.TrackSearch)
 	replaced := read()
-	requireSourceOrderIDs(t, replaced, "musicbrainz", second, first, third)
-	if replaced.Sources[1].Name != secondManifest.Name || replaced.Version != appended.Version {
+	requireSourceOrderIDs(t, replaced, second, "musicbrainz", first, third)
+	if replaced.Sources[0].Name != secondManifest.Name || replaced.Version != appended.Version {
 		t.Fatalf("替换后的名称、位置或版本有误：%+v", replaced)
 	}
 

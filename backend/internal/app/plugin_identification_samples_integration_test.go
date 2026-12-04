@@ -1,30 +1,72 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"testing"
+	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
 func TestPostgreSQLPluginIdentificationMusicBrainzFirst(t *testing.T) {
 	f := newIdentificationFixture(t, "group-a")
+	app := f.integrationTestApplication
+	f.mock.mu.Lock()
+	f.mock.matchMusicBrainz = true
+	f.mock.mu.Unlock()
+	f.enable(t, identFirst, false)
 	f.enable(t, "musicbrainz", true)
-	id, _ := insertGroupedRelease(t, f.integrationTestApplication, f.root, groupedRelease{title: "潮线以北", artist: "纸屿", tracks: []string{"present", "present"}})
-	for i, song := range []struct {
-		title   string
-		seconds int
-	}{{"潮汐信箱", 180}, {"细雨码头", 192}} {
-		mustExec(t, f.integrationTestApplication, `UPDATE tracks SET title=$3,duration_seconds=$4 WHERE medium_id IN(SELECT id FROM media WHERE release_id=$1) AND position=$2`, id, i+1, song.title, song.seconds)
-	}
-	track, _ := externalTrack(t, f.integrationTestApplication, id)
-	programTag(t, f.integrationTestApplication, track, "mb_release", "30000000-0000-4000-8000-000000000001")
-	refreshFixtureLayers(t, f.integrationTestApplication, id)
+	id := seedFileIDRelease(t, f, fileIDMBAlbum, fileIDMBArtist, "", fileIDMBTracks, true)
+	mustExec(t, app, `UPDATE releases SET label='原有厂牌' WHERE id=$1`, id)
+	refreshFixtureLayers(t, app, id)
 	f.run(t)
 	f.result(t, id, "musicbrainz", "matched")
-	f.wantCalls(t)
-	f.count(t, 0, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source=$2`, id, identFirst)
+	f.count(t, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=2021 AND catalog_number='FOLD-001' AND cardinality(genres)=0`, id)
+	f.enable(t, identFirst, true)
+	f.run(t)
+	f.result(t, id, identFirst, "matched")
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='plugin_release' AND target_id=$1 AND result->'plugins'->$2->>'route'='album'`, id, identFirst)
+	f.count(t, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND source=$2 AND external_id='album-1'`, id, identFirst)
+	f.count(t, 0, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field IN ('title','album_artist','label')`, id, identFirst)
+	f.count(t, 1, `SELECT count(*) FROM release_external_values WHERE release_id=$1 AND source=$2 AND field='genre' AND value @> '["Folk"]'`, id, identFirst)
+	const display = `SELECT count(*) FROM release_effective WHERE id=$1 AND year=$2 AND label='原有厂牌' AND catalog_number=$3 AND cardinality(genres)=0`
+	f.count(t, 1, display, id, 2021, "FOLD-001")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		maintenance.RunExternalOrderRefresh(ctx, app.database, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	for _, change := range []struct {
+		ids      []string
+		priority int
+		year     int
+		catalog  string
+	}{
+		{[]string{identFirst, "musicbrainz"}, 1, 2024, "SYN-24"},
+		{[]string{"musicbrainz", identFirst}, 0, 2021, "FOLD-001"},
+	} {
+		order := readSourceOrder(t, f.call(t, "GET", sourceOrderAPI, nil, 200), sources.Identification)
+		f.call(t, "PUT", sourceOrderAPI+"/identification", sourceOrderWrite{order.Version, change.ids}, 200)
+		f.count(t, 1, `SELECT count(*) FROM curation_identification_order WHERE source='musicbrainz' AND priority=$1`, change.priority)
+		for deadline := time.Now().Add(10 * time.Second); countRows(t, app, display, id, change.year, change.catalog) != 1; {
+			if time.Now().After(deadline) {
+				t.Fatalf("调整至 %v 后展示值为 %s，期望年份 %d、目录号 %s、本地厂牌和空流派", change.ids,
+					programString(t, app, `SELECT jsonb_build_array(year,label,catalog_number,genres)::text FROM release_effective WHERE id=$1`, id), change.year, change.catalog)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	f.run(t)
+	f.wantCalls(t, identFirst+"/by-name", identFirst+"/tracks")
 }
 
 func TestPostgreSQLPluginIdentificationLists(t *testing.T) {

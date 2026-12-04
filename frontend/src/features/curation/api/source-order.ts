@@ -2,7 +2,7 @@ import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, decode as d } from "../../../shared/api";
 
 // 外部来源先后（管理员，ADR 0012 D6；合同见 .trellis/spec/backend/curation-contracts.md）。
-// 每种能力一列，按先后依次询问；识别里 MusicBrainz 固定第一（locked）。插件名是插件作者写的不可信文本，只按纯文本显示。
+// 每种能力一列，按先后依次询问；识别里 MusicBrainz 与插件一样可调，只决定外部值显示的先后。插件名是插件作者写的不可信文本，只按纯文本显示。
 
 export const SOURCE_ORDER_CAPABILITIES = ["identification", "cover_art", "lyrics", "artist_image", "artist_bio"] as const;
 export type SourceOrderCapability = (typeof SOURCE_ORDER_CAPABILITIES)[number];
@@ -10,7 +10,7 @@ export type SourceOrderCapability = (typeof SOURCE_ORDER_CAPABILITIES)[number];
 const sourceOrderDecoder = d.object({
   capability: d.oneOf(SOURCE_ORDER_CAPABILITIES),
   version: d.integer({ min: 0 }),
-  sources: d.array(d.object({ id: d.string({ min: 1, max: 80 }), name: d.string({ max: 200 }), locked: d.boolean() }), { max: d.unbounded }),
+  sources: d.array(d.object({ id: d.string({ min: 1, max: 80 }), name: d.string({ max: 200 }) }), { max: d.unbounded }),
 });
 export type SourceOrderDTO = d.Infer<typeof sourceOrderDecoder>;
 

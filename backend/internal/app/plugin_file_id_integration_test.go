@@ -114,6 +114,26 @@ WHERE root_id=$1 AND relative_path=$2`, f.root, path)
 }
 
 func TestPostgreSQLPluginFileIDMusicBrainzFirst(t *testing.T) {
+	t.Run("编号命中", testPluginFileIDMusicBrainzMatch)
+	t.Run("编号查空后按名字查询", func(t *testing.T) {
+		f, mock := newFileIDFixture(t)
+		installDefaultFileIDPlugin(t, f)
+		f.enable(t, "musicbrainz", true)
+		id := seedFileIDRelease(t, f, fileIDMBAlbum, fileIDMBArtist, "999999", fileIDMBTracks, true)
+		f.run(t)
+		f.result(t, id, "musicbrainz", "matched")
+		f.enable(t, fileIDSource, true)
+		f.run(t)
+		f.result(t, id, fileIDSource, "unmatched")
+		want := []string{"lookup:album:tw:999999", "lookup:album:jp:999999", "lookup:album:us:999999", "search:album:tw:"}
+		if calls := mock.calls(); len(calls) < len(want) || !slices.Equal(calls[:len(want)], want) {
+			t.Fatalf("编号查空后应按名字查询，调用为 %v，期望前缀 %v", calls, want)
+		}
+	})
+}
+
+func testPluginFileIDMusicBrainzMatch(t *testing.T) {
+	t.Helper()
 	f, mock := newFileIDFixture(t)
 	installDefaultFileIDPlugin(t, f)
 	f.enable(t, "musicbrainz", true)

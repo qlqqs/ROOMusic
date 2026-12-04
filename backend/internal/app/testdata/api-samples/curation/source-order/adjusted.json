@@ -5,19 +5,21 @@
         "capability": "identification",
         "sources": [
           {
+            "id": "plugin:track-flat-demo",
+            "name": "示例曲目源（扁平目录）"
+          },
+          {
             "id": "musicbrainz",
-            "locked": true,
             "name": "MusicBrainz"
           }
         ],
-        "version": 0
+        "version": 2
       },
       {
         "capability": "cover_art",
         "sources": [
           {
             "id": "coverartarchive",
-            "locked": false,
             "name": "Cover Art Archive"
           }
         ],
@@ -28,12 +30,10 @@
         "sources": [
           {
             "id": "plugin:lyrics-demo",
-            "locked": false,
             "name": "示例歌词源"
           },
           {
             "id": "lrclib",
-            "locked": false,
             "name": "LRCLIB"
           }
         ],
@@ -44,17 +44,14 @@
         "sources": [
           {
             "id": "fanarttv",
-            "locked": false,
             "name": "Fanart.tv"
           },
           {
             "id": "theaudiodb",
-            "locked": false,
             "name": "TheAudioDB"
           },
           {
             "id": "commons",
-            "locked": false,
             "name": "Wikimedia Commons"
           }
         ],
@@ -65,17 +62,14 @@
         "sources": [
           {
             "id": "wikipedia",
-            "locked": false,
             "name": "Wikipedia"
           },
           {
             "id": "theaudiodb",
-            "locked": false,
             "name": "TheAudioDB"
           },
           {
             "id": "plugin:lyrics-demo",
-            "locked": false,
             "name": "示例歌词源"
           }
         ],

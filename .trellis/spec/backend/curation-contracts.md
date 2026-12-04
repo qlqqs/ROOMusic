@@ -30,13 +30,13 @@
 
 ### 插件识别（0151）
 
-在 `curation_eligible_releases` 中，已有插件认出的发行保留原对应。其余发行只要有一首曲目带启用插件声明的编号键，即可投影独立的 `plugin_release` 工作行，包括 MB 已认出的发行。没有编号时沿用 D2，MB 已报未匹配或冲突（或 MB 已停用）才入队。输入摘要包含发行识别与文件依据、文件编号集合、名字路线资格、按序排列的插件与 SHA-256、独立的 `PluginMatchRuleVersion=4`。编号变化后只重新识别尚未被插件认出的发行。
+在 `curation_eligible_releases` 中，已有插件认出的发行保留原对应。其余有发行工作行的发行都投影独立的 `plugin_release` 工作行，不论 MB 结论（ADR 0012 D16）。输入摘要包含发行识别与文件依据、文件编号集合、固定为真的名字路线位（0157 前 MB 已认出的发行此位为假，升级后摘要变化即自动补查）、按序排列的插件与 SHA-256、独立的 `PluginMatchRuleVersion=4`。插件工作行在 MB 启用且该发行的 MB 工作仍待处理（含全新重做未完成）时不可领取；MB 已有任一结论、停用或因来源暂不可用进入重试时即可领取，就绪计数同口径。编号变化后只重新识别尚未被插件认出的发行。
 
 规则 4 重判旧的 `existing_link` 冲突。若候选指向另一条目，而本地发行已有该插件的有效发行对应，保留原对应、曲目和字段，结论恢复为 `matched`。结果行和发行摘要引用原对应的快照与操作。同源对应按本地发行编号核对；其他对象的占用仍沿用原处理。
 
-每个插件先按文件编号的出现次数递减取至多三个不同的键值对，同频按键和值排序。`file_id_lookup` 命中时用 `album_tracks` 取曲表。编号定位专辑，艺人译名差异不阻止曲位、曲名、时长与版本核对。结构通过记 `matched`，结构不符记 `conflict`，均记路线 `file_id`。编号全部查空才可退回名字路线；MB 已认出时直接记 `unmatched/file_id`。各路线共用该插件的八次调用额度、暂停与重试游标。已匹配的 MB 工作行或任一来源的匹配结论都会使该发行从未匹配和冲突列表中排除。
+每个插件先按文件编号的出现次数递减取至多三个不同的键值对，同频按键和值排序。`file_id_lookup` 命中时用 `album_tracks` 取曲表。编号定位专辑，艺人译名差异不阻止曲位、曲名、时长与版本核对。结构通过记 `matched`，结构不符记 `conflict`，均记路线 `file_id`。编号全部查空才退回名字路线。各路线共用该插件的八次调用额度、暂停与重试游标。已匹配的 MB 工作行或任一来源的匹配结论都会使该发行从未匹配和冲突列表中排除。
 
-名字路线按来源先后表中识别一列的先后（MB 固定第一），逐个询问已启用且具备专辑或曲目搜索能力的插件。专辑名与艺人可用时先按名查，空结果再去版本后缀；标题占位或缺艺人时取前两首有时长的真实曲名，用共同的专辑编号读曲表。每次至多核对三张、每张至多四页。散曲按曲名、艺人、严格时长核对，恰好一个通过才写曲目对应。宿主按 MB 的结构规则核对曲表，插件曲目编号用于曲位对应。多个通过的版本同组时取首张，异组或缺组编号时记冲突。
+名字路线按来源先后表中识别一列里插件的相对先后，逐个询问已启用且具备专辑或曲目搜索能力的插件。专辑名与艺人可用时先按名查，空结果再去版本后缀；标题占位或缺艺人时取前两首有时长的真实曲名，用共同的专辑编号读曲表。每次至多核对三张、每张至多四页。散曲按曲名、艺人、严格时长核对，恰好一个通过才写曲目对应。宿主按 MB 的结构规则核对曲表，插件曲目编号用于曲位对应。多个通过的版本同组时取首张，异组或缺组编号时记冲突。
 
 插件曲表不完整时，专辑名与艺人按部分覆盖规则核对通过，且本地每首都能按曲名和严格时长配到返回曲表中的不同曲目、没有反证，即认作部分覆盖并标为版本存疑，即使双方曲数相同、外部曲号有空缺或本地已重编曲号。
 
@@ -184,7 +184,7 @@
 
 每项含 `release_id,group_id,title,artist,directory,artwork,source,status,checked_at,snapshot_id,file_digest,dismissal`。本地曲表给出 `track_count,disc_count,discs:[{position,track_count}]`，按碟号列出在库曲数。版本信息取本地字段层的 `barcode,catalog_number` 和在库文件标签的 `has_disc_id`。查询经过取工作结论的 `method,mode,fingerprint`，历史结论缺少的字段为 null。声纹状态沿用 `not_reached,unavailable,used`。确认信息和封面形状与冲突列表相同。
 
-`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results`、`sources` 数组与 `recheckable`。`sources` 先按识别顺序列出已安装的识别来源，MusicBrainz 固定第一，每项含 `id,name,enabled,active,inactive_reason`。有该发行结论的已删除插件按来源编号升序追加，`enabled` 和 `active` 均为 false，`inactive_reason` 为 `removed`，名称取结论的 `source_name`（插件搜索快照名称），缺少名称时用来源编号。
+`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results`、`sources` 数组与 `recheckable`。`sources` 先按识别顺序（0157 起 MusicBrainz 可移动）列出已安装的识别来源，每项含 `id,name,enabled,active,inactive_reason`。有该发行结论的已删除插件按来源编号升序追加，`enabled` 和 `active` 均为 false，`inactive_reason` 为 `removed`，名称取结论的 `source_name`（插件搜索快照名称），缺少名称时用来源编号。
 
 `results` 按 `source` 与来源表关联，保留已删除插件的结论。未执行的来源和仍安装但已关闭开关的来源没有结果行。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences`、`found_via_hint` 和 `operation_id`。所有来源的 `matched` 行都返回当前对应绑定的操作 UUID，无绑定或其他状态返回 null。删除插件后仍可用该编号撤销自动对应。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -581,15 +581,15 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 6.3 外部来源先后
 
-按 [ADR 0012 D6](../../../docs/architecture/adr/0012-plugin-sources-in-curation.md) 分别存放 `identification`、`cover_art`、`lyrics`、`artist_image`、`artist_bio` 的先后。`Sources.Order(ctx, capability)` 返回有序来源 ID 和读取错误。封面、歌词和艺人资料查询依次尝试，调用时仍走来源闸门。网页搜索由模型流程取用。识别组始终先列锁定的 `musicbrainz`，再列声明 `album_search`、`track_search` 或 `file_id_lookup` 的插件，由插件识别执行方取用。
+按 [ADR 0012 D6](../../../docs/architecture/adr/0012-plugin-sources-in-curation.md) 分别存放 `identification`、`cover_art`、`lyrics`、`artist_image`、`artist_bio` 的先后。`Sources.Order(ctx, capability)` 返回有序来源 ID 和读取错误。封面、歌词和艺人资料查询依次尝试，调用时仍走来源闸门。网页搜索由模型流程取用。识别组默认先列 `musicbrainz`，再列声明 `album_search`、`track_search` 或 `file_id_lookup` 的插件；MB 可与插件一样移动（0157），它的位置只影响外部字段显示先后，插件识别执行方只取插件的相对先后。
 
 迁移 `0150` 建立 `curation_source_order(capability,source,position)`（来源和位置各自在能力内唯一）与 `curation_source_order_versions(capability,version)`（初始版本为 `0`）。默认先列内置来源，再按安装时间及插件 ID 排序。保存覆盖该能力的整列。读取过滤不再支持该能力的来源，再按默认规则补齐新来源。注册集合变化推进相关能力版本，删除插件同时删除它的全部先后行，同 ID 替换保留位置。
 
-- `GET /api/v1/admin/curation/source-order` 返回 `200` 和 `{items:[{capability,version,sources:[{id,name,locked}]}]}`。未调整的能力也返回默认列表。
-- `PUT /api/v1/admin/curation/source-order/{capability}` 接收 `{version,sources:[id,…]}`。返回 `200` 和更新后的单个 `{capability,version,sources:[{id,name,locked}]}`。同序提交复用版本。两者均要求管理员会话，写入另校验同源。
-- 请求 JSON 无效返回 `400 invalid_json`。缺少或无效版本、能力无效、来源缺漏、未知、重复或移动 MusicBrainz 返回 `400 invalid_input`。有效请求的版本过期返回 `409 order_conflict`。会话失效返回 `401 unauthorized`，成员或同源校验失败返回 `403 forbidden`、`403 origin_required` 或 `403 origin_forbidden`，数据库故障返回 `503 database_unavailable`。
+- `GET /api/v1/admin/curation/source-order` 返回 `200` 和 `{items:[{capability,version,sources:[{id,name}]}]}`。未调整的能力也返回默认列表。
+- `PUT /api/v1/admin/curation/source-order/{capability}` 接收 `{version,sources:[id,…]}`。返回 `200` 和更新后的单个 `{capability,version,sources:[{id,name}]}`。同序提交复用版本。两者均要求管理员会话，写入另校验同源。
+- 请求 JSON 无效返回 `400 invalid_json`。缺少或无效版本、能力无效、来源缺漏、未知或重复返回 `400 invalid_input`。有效请求的版本过期返回 `409 order_conflict`。会话失效返回 `401 unauthorized`，成员或同源校验失败返回 `403 forbidden`、`403 origin_required` 或 `403 origin_forbidden`，数据库故障返回 `503 database_unavailable`。
 
-识别先后由 `curation_identification_order` 提供给 `fieldlayers`，再通过 `fieldresolve.Object.ExternalOrder` 传给字段规则。外部层按该先后取值，未列出的来源靠后且按来源 ID 字母序。识别先后变更与 `catalog_external_order_refresh` 标记同事务提交。发行或单首曲目的同一字段至少有两个外部来源时才标记其发行。目录维护按批刷新字段及相关投影，每批完成后删除已处理标记。
+识别先后由 `curation_identification_order`（0157 起 MB 与插件按保存的位置同表排序，未保存时 MB 在前）提供给 `fieldlayers`，再通过 `fieldresolve.Object.ExternalOrder` 传给字段规则。外部层按该先后取值，未列出的来源靠后且按来源 ID 字母序。识别先后变更与 `catalog_external_order_refresh` 标记同事务提交。发行或单首曲目的同一字段至少有两个外部来源时才标记其发行。目录维护按批刷新字段及相关投影，每批完成后删除已处理标记。
 
 验证包括默认查询顺序、调整后插件优先、识别的首位锁定、旧版本并发冲突、插件安装追加与替换保位、插件删除清行，以及同字段竞争的发行按新先后重算。
 

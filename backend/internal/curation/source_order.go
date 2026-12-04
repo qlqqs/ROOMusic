@@ -24,9 +24,8 @@ var builtinOrder = map[sources.Capability][]string{
 }
 
 type OrderedSource struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Locked bool   `json:"locked"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type SourceOrder struct {
@@ -59,7 +58,7 @@ func (s *Sources) builtinOrder(capability sources.Capability) SourceOrder {
 	for _, id := range builtinOrder[capability] {
 		for _, reg := range s.registered {
 			if reg.Declaration.ID == id {
-				item.Sources = append(item.Sources, OrderedSource{ID: id, Name: reg.Declaration.Name, Locked: capability == sources.Identification})
+				item.Sources = append(item.Sources, OrderedSource{ID: id, Name: reg.Declaration.Name})
 				break
 			}
 		}
@@ -101,9 +100,6 @@ func (s *Sources) loadOrder(ctx context.Context, q sourceOrderQueryer, capabilit
 			item.Sources = append(item.Sources, source)
 			delete(byID, id)
 		}
-	}
-	if capability == sources.Identification {
-		appendSource("musicbrainz")
 	}
 	for _, id := range positions {
 		appendSource(id)
@@ -248,13 +244,10 @@ func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
 		byID[source.ID] = source
 	}
 	o.Sources = make([]OrderedSource, 0, len(ids))
-	for i, id := range ids {
+	for _, id := range ids {
 		source, ok := byID[id]
 		if !ok {
 			return SourceOrder{}, invalid
-		}
-		if source.Locked && i != 0 {
-			return SourceOrder{}, operations.Invalid("invalid_input", "MusicBrainz 必须是首个识别来源。")
 		}
 		o.Sources = append(o.Sources, source)
 		delete(byID, id)

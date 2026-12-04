@@ -28,8 +28,10 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
  (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
  work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,work.next_attempt_at,
- (work.subject<>'plugin_release' OR work.redo_requested_at IS NULL OR r.redo_requested_at IS NULL
- OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true))
+ (work.subject<>'plugin_release' OR $3::boolean
+ OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)
+ OR r.status='try_later' AND r.result->'retry'->>'source'='musicbrainz'
+ OR r.redo_requested_at IS NULL AND (NOT r.needs_work OR r.status NOT IN ('pending','try_later')))
  AND (work.subject<>'release' OR NOT EXISTS (SELECT FROM curation_work_states fp
  WHERE fp.subject='fingerprint' AND fp.needs_work AND fp.queue_release_id=r.target_id
  AND fp.generation=r.generation AND fp.input_digest=r.queue_identity
@@ -54,13 +56,19 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  AND (work.subject<>'fingerprint' OR (work.generation=r.generation AND work.input_digest=r.queue_identity))
  ) `
 
+// 重做入队可能保留上一轮的结论；MB 暂停时，同一套领取和计数条件立即放行插件。
+func (w *Worker) queryQueueCandidates(ctx context.Context, subject string, now time.Time, query string, args ...any) *sql.Row {
+	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
+	return w.db.QueryRowContext(ctx, queueCandidatesSQL+query, append([]any{subject, now, mbPaused}, args...)...)
+}
+
 func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...string) (queueItem, bool, error) {
 	item := queueItem{Subject: subject}
-	err := w.db.QueryRowContext(ctx, queueCandidatesSQL+`SELECT target_id,COALESCE(queue_release_id::text,''),
- rank,COALESCE(generation,0),COALESCE(queue_identity,''),manual_requested_at,patrol_revision,CASE WHEN $1 IN ('release','fingerprint') THEN COALESCE(curation_release_file_digest(candidates.queue_release_id),'') ELSE '' END FROM candidates WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($3::uuid[],'{}')))
+	err := w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT target_id,COALESCE(queue_release_id::text,''),
+ rank,COALESCE(generation,0),COALESCE(queue_identity,''),manual_requested_at,patrol_revision,CASE WHEN $1 IN ('release','fingerprint') THEN COALESCE(curation_release_file_digest(candidates.queue_release_id),'') ELSE '' END FROM candidates WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
  ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
  CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT 1`,
-		subject, w.opts.Now(), excluded).Scan(&item.TargetID, &item.ReleaseID, &item.Rank, &item.Generation, &item.InputDigest, &item.ManualRequestedAt, &item.PatrolRevision, &item.Files)
+		excluded).Scan(&item.TargetID, &item.ReleaseID, &item.Rank, &item.Generation, &item.InputDigest, &item.ManualRequestedAt, &item.PatrolRevision, &item.Files)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
@@ -68,13 +76,13 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 }
 
 func (w *Worker) queueCounts(ctx context.Context, subject string) (remaining, ready, stable int64, err error) {
-	err = w.db.QueryRowContext(ctx, queueCandidatesSQL+`SELECT count(*),count(*) FILTER (WHERE stable AND due AND dependencies_ready),count(*) FILTER (WHERE stable) FROM candidates`, subject, w.opts.Now()).Scan(&remaining, &ready, &stable)
+	err = w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT count(*),count(*) FILTER (WHERE stable AND due AND dependencies_ready),count(*) FILTER (WHERE stable) FROM candidates`).Scan(&remaining, &ready, &stable)
 	return
 }
 
 func (w *Worker) hasHigherIdentity(ctx context.Context, now time.Time) (bool, error) {
 	var high bool
-	err := w.db.QueryRowContext(ctx, queueCandidatesSQL+`SELECT EXISTS (SELECT FROM candidates WHERE stable AND due AND rank<4)`, "release", now).Scan(&high)
+	err := w.queryQueueCandidates(ctx, "release", now, `SELECT EXISTS (SELECT FROM candidates WHERE stable AND due AND rank<4)`).Scan(&high)
 	return high, err
 }
 

@@ -98,8 +98,8 @@ func (w *Worker) savePluginDecision(ctx context.Context, e catalog.CurationEvide
 			}
 			var generation int
 			err = tx.QueryRowContext(ctx, `SELECT generation FROM curation_work_states WHERE target_id=$1 AND subject='plugin_release' AND input_digest=$2 AND status NOT IN ('done','matched')
- AND redo_requested_at IS NOT DISTINCT FROM $4::timestamptz
- AND (NOT $3 OR `+pluginNameGateSQL+`) AND `+pluginWorkMatchGateSQL+` FOR UPDATE`, e.ID, a.state.InputDigest, a.names, a.state.RedoRequestedAt).Scan(&generation)
+ AND redo_requested_at IS NOT DISTINCT FROM $3::timestamptz
+ AND `+pluginWorkMatchGateSQL+` FOR UPDATE`, e.ID, a.state.InputDigest, a.state.RedoRequestedAt).Scan(&generation)
 			if errors.Is(err, sql.ErrNoRows) || err == nil && generation != a.state.Generation {
 				return errReleaseChanged
 			}

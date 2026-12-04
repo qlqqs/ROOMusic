@@ -96,7 +96,7 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 	for _, mbMatched := range []bool{false, true} {
 		name := "等待插件未匹配和冲突"
 		if mbMatched {
-			name = "MB已匹配时插件无需检索"
+			name = "MB已匹配时插件照常检索"
 		}
 		t.Run(name, func(t *testing.T) {
 			p := newIdentificationFixture(t, "group-a")
@@ -108,6 +108,7 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			albums := []string{"合成未收录", "合成有冲突"}
 			if mbMatched {
 				p.enable(t, "musicbrainz", true)
+				p.enable(t, identFirst, false)
 				albums = []string{"潮线以北"}
 			}
 			for i, album := range albums {
@@ -140,6 +141,9 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 					}
 				}
 			}
+			if mbMatched {
+				p.enable(t, identFirst, true)
+			}
 			p.mock.mu.Lock()
 			p.mock.calls = nil
 			p.mock.mu.Unlock()
@@ -160,7 +164,10 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			requireRedoDone(t, f, run.ID, "corrections", "judgement")
 			p.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE redo_requested_at IS NOT NULL`)
 			if mbMatched {
-				p.wantCalls(t)
+				p.wantCalls(t, identFirst+"/by-name")
+				id := programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, redoAlbumDirectory(0))
+				p.result(t, id, "musicbrainz", "matched")
+				p.result(t, id, identFirst, "unmatched")
 			}
 		})
 	}

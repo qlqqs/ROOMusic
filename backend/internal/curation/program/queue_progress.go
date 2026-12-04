@@ -189,8 +189,8 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 		if (subject == "release" || subject == "plugin_release") && remaining > 0 && ready == 0 {
 			var waitSource, waitReason string
 			var retryAt time.Time
-			err := w.db.QueryRowContext(ctx, queueCandidatesSQL+`SELECT retry_source,retry_reason,next_attempt_at FROM candidates
-                WHERE stable AND NOT due AND retry_source IS NOT NULL ORDER BY next_attempt_at,target_id LIMIT 1`, subject, now).Scan(&waitSource, &waitReason, &retryAt)
+			err := w.queryQueueCandidates(ctx, subject, now, `SELECT retry_source,retry_reason,next_attempt_at FROM candidates
+                WHERE stable AND NOT due AND retry_source IS NOT NULL ORDER BY next_attempt_at,target_id LIMIT 1`).Scan(&waitSource, &waitReason, &retryAt)
 			if err == nil {
 				p.State, reason = "paused", waitReason
 				p.Source, p.RetryAt = &waitSource, &retryAt
@@ -223,7 +223,7 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 			p.Source, p.RetryAt = nil, nil
 		case p.State != "running" && reason != "source_disabled" && p.RetryAt == nil:
 			p.State, reason = "idle", ""
-			if p.Ready == 0 {
+			if p.Ready == 0 && (stable == 0 || subject != "plugin_release") {
 				reason = "waiting_for_stability"
 				if stable > 0 {
 					reason = "waiting_for_fingerprint"
