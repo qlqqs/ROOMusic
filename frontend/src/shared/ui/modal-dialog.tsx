@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { cx } from "../lib/class-names";
 import { Button } from "./button";
 import styles from "./modal-dialog.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 /** 宽度四档：确认与简单表单 440px，一般表单 520px，带列表或封面的表单 640px，并排对比 980px；窄屏时两侧各留 16px。 */
 export type DialogSize = "sm" | "md" | "lg" | "xl";
@@ -92,6 +94,7 @@ type DialogHeaderProps = {
 
 /** 对话框标题区：标题、可选说明与右上角的关闭按钮。 */
 export function DialogHeader({ titleId, title, description, actions, onClose, closeDisabled = false, headingRef, sticky = false }: DialogHeaderProps) {
+  const m = useMessages(uiMessages);
   return (
     <div className={styles.header} data-sticky={sticky ? "" : undefined}>
       <h2 id={titleId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} className={styles.title}>
@@ -101,7 +104,7 @@ export function DialogHeader({ titleId, title, description, actions, onClose, cl
       {onClose === undefined && actions === undefined ? null : (
         <span className={styles.tools}>
           {actions}
-          {onClose === undefined ? null : <Button variant="icon" icon={<X size={18} />} label="关闭" disabled={closeDisabled} onClick={onClose} />}
+          {onClose === undefined ? null : <Button variant="icon" icon={<X size={18} />} label={m.close} disabled={closeDisabled} onClick={onClose} />}
         </span>
       )}
     </div>

@@ -3,7 +3,7 @@
 export * as decode from "./decode";
 export { decodeErrorEnvelope, type ErrorEnvelope } from "./envelope";
 export { ApiError, errorBodyOf, failureOf, isApiError, isHttpFailure, isOutcomeUncertain, type ApiFailure } from "./errors";
-export { describeFailure, type FailureContext, type FailureDescription, type FailureTextOptions } from "./failure-text";
+export { describeError, describeFailure, type FailureContext, type FailureDescription, type FailureTextOptions } from "./failure-text";
 export {
   apiRequest,
   apiStream,

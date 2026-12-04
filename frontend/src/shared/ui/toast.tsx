@@ -1,9 +1,11 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { describeFailure, failureOf, type FailureContext } from "../api";
+import { describeError, type FailureContext } from "../api";
+import { useMessages } from "../i18n";
 import { Button } from "./button";
 import { RequestIdButton } from "./notice";
 import styles from "./toast.module.css";
+import { uiMessages } from "./messages";
 
 export type ToastTone = "success" | "info" | "warning" | "error";
 
@@ -120,11 +122,7 @@ type MutationToastOptions<TData> = {
 
 /** 请求失败的提示：与行内错误同一份文案规则，不自动消失。 */
 export function failureToast(error: unknown, options: { title?: string; context?: FailureContext; messages?: Readonly<Record<string, string>>; key?: string; action?: ReactNode } = {}): ToastInput {
-  const failure = failureOf(error);
-  const description =
-    failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
-      : describeFailure(failure, { ...(options.context === undefined ? {} : { context: options.context }), ...(options.messages === undefined ? {} : { messages: options.messages }) });
+  const description = describeError(error, { ...(options.context === undefined ? {} : { context: options.context }), ...(options.messages === undefined ? {} : { messages: options.messages }) });
   return {
     tone: "error",
     message: description.message,
@@ -234,6 +232,7 @@ export function ToastViewport({ top = null }: { top?: ReactNode }) {
 }
 
 function ToastLayer({ items, toaster, top }: { items: readonly ToastItem[]; toaster: Toaster; top: ReactNode }) {
+  const m = useMessages(uiMessages);
   const viewport = useRef<HTMLElement>(null);
   const hasTop = top !== null;
   // 提示放进浏览器的顶层（手动 popover），打开着的模态对话框（例如窄屏的整屏搜索层）盖不住它；
@@ -253,7 +252,7 @@ function ToastLayer({ items, toaster, top }: { items: readonly ToastItem[]; toas
     <section
       ref={viewport}
       className={styles.viewport}
-      aria-label="提示"
+      aria-label={m.notifications}
       onPointerEnter={() => setExpanded(true)}
       onPointerLeave={() => setExpanded(false)}
       onFocus={() => setExpanded(true)}
@@ -286,6 +285,7 @@ function ToastStack({ items, toaster, expanded }: { items: readonly ToastItem[];
 type StackPlace = { index: number; count: number; offset: number; front: number | undefined };
 
 function Toast({ item, toaster, stack, expanded, onHeight }: { item: ToastItem; toaster: Toaster; stack: StackPlace; expanded: boolean; onHeight: (id: string, height: number) => void }) {
+  const m = useMessages(uiMessages);
   const tone = item.tone ?? "info";
   const Icon = icons[tone];
   const [mounted, setMounted] = useState(false);
@@ -370,7 +370,7 @@ function Toast({ item, toaster, stack, expanded, onHeight }: { item: ToastItem; 
             </div>
           ) : null}
           <span className={styles.close}>
-            <Button variant="icon" icon={<X size={16} />} label="关闭提示" onClick={controls.dismiss} />
+            <Button variant="icon" icon={<X size={16} />} label={m.dismiss} onClick={controls.dismiss} />
           </span>
         </div>
       </div>

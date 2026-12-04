@@ -15,6 +15,17 @@
         document.documentElement.dataset.theme = scheme;
         document.querySelector('meta[name="theme-color"]').setAttribute("content", scheme === "dark" ? "#1f1d1c" : "#f3f2f2");
       })();
+      // 界面语言：首屏前写好 <html lang>；规则与开放开关同 src/shared/i18n/locale.ts（switchEnabled 改动时两处同步，有测试核对）。
+      (function () {
+        var switchEnabled = false;
+        var saved = null;
+        try {
+          saved = localStorage.getItem("roomusic:locale");
+        } catch (error) {}
+        var first = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+        var locale = saved === "zh-CN" || saved === "en" ? saved : !switchEnabled || /^zh(-|$)/i.test(first) ? "zh-CN" : "en";
+        document.documentElement.lang = locale;
+      })();
     </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

@@ -3,6 +3,8 @@ import { useId, useRef } from "react";
 import { Button } from "./button";
 import styles from "./confirm-dialog.module.css";
 import { DialogBody, DialogFooter, DialogHeader, ModalDialog } from "./modal-dialog";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -22,6 +24,7 @@ type ConfirmDialogProps = {
 
 /** 破坏性或影响范围较大的操作确认。初始焦点在“取消”上，避免回车直接确认。 */
 export function ConfirmDialog({ open, title, children, confirmLabel, pending = false, error, confirmDisabled = false, onConfirm, onCancel }: ConfirmDialogProps) {
+  const m = useMessages(uiMessages);
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -42,7 +45,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, pending = f
       </DialogBody>
       <DialogFooter>
         <Button ref={cancelRef} onClick={onCancel} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={confirmDisabled} onClick={onConfirm}>
           {confirmLabel}

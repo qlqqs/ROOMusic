@@ -1,8 +1,10 @@
-const countFormatter = new Intl.NumberFormat("zh-CN");
+import { perLocale } from "../i18n";
 
-/** 计数按中文习惯加千位分隔符；数量来自接口，不虚构精度。 */
+const countFormatter = perLocale((locale) => new Intl.NumberFormat(locale));
+
+/** 计数按当前语言加千位分隔符；数量来自接口，不虚构精度。 */
 export function formatCount(value: number): string {
-  return countFormatter.format(value);
+  return countFormatter().format(value);
 }
 
 /** 从小到大的 token 档位；B 是最高档，不再进位。 */

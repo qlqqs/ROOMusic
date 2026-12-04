@@ -3,6 +3,8 @@ import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cx } from "../lib/class-names";
 import { Button } from "./button";
 import styles from "./shelf.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 const EDGE_SLACK = 8;
 
@@ -23,6 +25,7 @@ type Shelf = {
  * name 是区块名（“最近播放”），写进按钮的读屏名，同一页有几排时能分辨。
  */
 export function useShelf(name: string): Shelf {
+  const m = useMessages(uiMessages);
   const [element, setElement] = useState<HTMLElement | null>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
   useLayoutEffect(() => {
@@ -49,8 +52,8 @@ export function useShelf(name: string): Shelf {
   const controls =
     edges.start && edges.end ? null : (
       <span className={styles.controls}>
-        <Button variant="icon" icon={<ChevronLeft size={18} />} label={`${name}：向前`} data-edge={edges.start ? "" : undefined} onClick={() => page(-1)} />
-        <Button variant="icon" icon={<ChevronRight size={18} />} label={`${name}：向后`} data-edge={edges.end ? "" : undefined} onClick={() => page(1)} />
+        <Button variant="icon" icon={<ChevronLeft size={18} />} label={m.shelfBack(name)} data-edge={edges.start ? "" : undefined} onClick={() => page(-1)} />
+        <Button variant="icon" icon={<ChevronRight size={18} />} label={m.shelfForward(name)} data-edge={edges.end ? "" : undefined} onClick={() => page(1)} />
       </span>
     );
   return { className: cx(styles.shelf), hostClassName: cx(styles.host), ref: setElement, controls };

@@ -1,3 +1,6 @@
+import { messagesFor } from "../i18n";
+import { libMessages } from "./messages";
+
 /** 显示用的“未知”占位：时间缺失或无法解析时不写成 0 或虚构的值。 */
 export const UNKNOWN_TIME = "—";
 
@@ -20,6 +23,7 @@ export function formatDate(value: string, timeZone?: string): string {
 function partsOf(value: string, timeZone: string | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
+  // 只取数字部分拼成 YYYY-MM-DD HH:mm，两种语言都这样写，所以不随界面语言变。
   const parts = new Intl.DateTimeFormat("zh-CN", {
     timeZone,
     year: "numeric",
@@ -53,11 +57,12 @@ export function formatRelativeTime(value: string, now: number = Date.now(), time
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return UNKNOWN_TIME;
   const elapsed = now - date.getTime();
-  if (elapsed < MINUTE_MS) return "刚刚";
-  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} 分钟前`;
+  const m = messagesFor(libMessages);
+  if (elapsed < MINUTE_MS) return m.justNow;
+  if (elapsed < HOUR_MS) return m.minutesAgo(Math.floor(elapsed / MINUTE_MS));
   const days = Math.round((calendarDayOf(new Date(now), timeZone) - calendarDayOf(date, timeZone)) / (24 * HOUR_MS));
-  if (days <= 0) return `${Math.floor(elapsed / HOUR_MS)} 小时前`;
-  if (days === 1) return "昨天";
-  if (days < RELATIVE_MAX_DAYS) return `${days} 天前`;
+  if (days <= 0) return m.hoursAgo(Math.floor(elapsed / HOUR_MS));
+  if (days === 1) return m.yesterday;
+  if (days < RELATIVE_MAX_DAYS) return m.daysAgo(days);
   return formatDate(value, timeZone);
 }

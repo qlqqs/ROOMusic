@@ -3,6 +3,8 @@ import { useId, type ReactNode } from "react";
 import { cx } from "../lib/class-names";
 import { Button } from "./button";
 import styles from "./status-table.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 /** 一张状态表：卡片外是标题（与 Panel 同样的顶线加 h2），卡片里每行一个对象（StatusRow）。 */
 export function StatusTable({ title, children }: { title: string; children: ReactNode }) {
@@ -63,9 +65,10 @@ export function StatusRow({ icon, label, detail, value, tone = "default", meter,
  * 已有旧数据时调用方照常显示旧数据（刷新失败不把整行换成错误）。
  */
 export function PendingStatusRow({ icon, label, query }: { icon: ReactNode; label: string; query: { isError: boolean; refetch: () => unknown } }) {
+  const m = useMessages(uiMessages);
   return query.isError ? (
-    <StatusRow icon={icon} label={label} detail="无法加载" action={<Button aria-label={`重新加载${label}`} onClick={() => void query.refetch()}>重试</Button>} />
+    <StatusRow icon={icon} label={label} detail={m.loadFailed} action={<Button aria-label={m.reload(label)} onClick={() => void query.refetch()}>{m.retry}</Button>} />
   ) : (
-    <StatusRow icon={icon} label={label} detail="正在加载…" />
+    <StatusRow icon={icon} label={label} detail={m.loading} />
   );
 }

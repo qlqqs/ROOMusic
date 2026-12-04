@@ -2,6 +2,8 @@ import { Play } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "./button";
 import styles from "./process-table.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 /**
  * 处理表：放在设置卡片里，每行一件可以手动触发的事，四列对齐——图标、名称、现状、操作。
@@ -73,6 +75,7 @@ type ProcessActionProps = {
  * 选中的做法没事可做或不能做时按钮停用，悬停仍能看到原因。选项本身不停用，选到它才看得到为什么不能做。
  */
 export function ProcessAction({ label, options, busy = false, busyText, disabled = false, onStart }: ProcessActionProps) {
+  const m = useMessages(uiMessages);
   const [value, setValue] = useState(options[0]?.value ?? "");
   const current = options.find((option) => option.value === value) ?? options[0];
   if (current === undefined) return null;
@@ -88,13 +91,13 @@ export function ProcessAction({ label, options, busy = false, busyText, disabled
       <Button
         variant="outline"
         icon={<Play size={16} />}
-        aria-label={busy && busyText !== undefined ? busyText : `开始${current.label}`}
+        aria-label={busy && busyText !== undefined ? busyText : m.startProcess(current.label)}
         tooltip={current.tooltip}
         disabled={disabled || current.disabled === true}
         busy={busy}
         onClick={() => onStart(current.value)}
       >
-        {busy && busyText !== undefined ? busyText : "开始"}
+        {busy && busyText !== undefined ? busyText : m.start}
       </Button>
     </>
   );

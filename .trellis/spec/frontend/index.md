@@ -56,6 +56,7 @@ Before writing or reviewing frontend code:
 | [Classical 设计依据](../../../frontend/DESIGN.md) | 原型来源、设计变量、布局（第 1–4 节）；组件状态、播放与页面能力见 [DESIGN-components.md](../../../frontend/DESIGN-components.md)（第 5–7 节），落地差异与验收见 [DESIGN-acceptance.md](../../../frontend/DESIGN-acceptance.md)（第 8–10 节） |
 | [ADR 索引](../../../docs/architecture/architecture-decisions.md#adr-索引) | ADR 的主题与批准状态 |
 | [界面用语规范](./ui-copy-guidelines.md) | 界面文字与后端显示给用户的报错：术语对照、各类文字的句式、标点与数字（2026-12-03 起） |
+| [界面多语言](./i18n-guidelines.md) | 语言状态与首屏、`defineMessages` 词条、按语言格式化、英文写法与术语、迁移进度检查（2026-12-04 起） |
 | [Directory Structure](./directory-structure.md) | App composition, feature ownership, public boundaries, and shared code |
 | [Component Guidelines](./component-guidelines.md) | Presentational contracts, workflow states, accessibility, and composition |
 | [已实现的组件目录](./component-catalog.md) | 已实现的共用组件（M1a）、专辑组件（M1b）、受治理操作、收藏与歌单、歌词组件的逐项约定 |

@@ -2,6 +2,8 @@ import { Check, CircleAlert, CircleCheck, Copy, Info, TriangleAlert } from "luci
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import styles from "./notice.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 type NoticeTone = "info" | "success" | "warning" | "error";
 
@@ -51,6 +53,7 @@ const COPIED_MS = 2000;
  * 复制成功后图标换成对勾两秒，读屏名同步变成“已复制错误编号”。
  */
 export function RequestIdButton({ requestId }: { requestId: string }) {
+  const m = useMessages(uiMessages);
   const [state, setState] = useState<"idle" | "copied" | "shown">("idle");
   const text = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -79,8 +82,8 @@ export function RequestIdButton({ requestId }: { requestId: string }) {
       <Button
         variant="icon"
         icon={state === "copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-        label={state === "copied" ? "已复制错误编号" : "复制错误编号"}
-        tooltip={state === "copied" ? "已复制" : `复制错误编号 ${requestId}`}
+        label={state === "copied" ? m.requestIdCopied : m.copyRequestId}
+        tooltip={state === "copied" ? m.copied : m.copyRequestIdTip(requestId)}
         onClick={copy}
       />
     </span>

@@ -4,6 +4,8 @@ import { cx } from "../lib/class-names";
 import { Button } from "./button";
 import styles from "./secret-field.module.css";
 import { useTooltip } from "./tooltip";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 type SecretFieldProps = {
   /** 读屏与悬停提示里的名字，例如“AcoustID 的用户密钥”“Tavily 密钥”。 */
@@ -36,11 +38,6 @@ type SecretFieldProps = {
   fill?: boolean | undefined;
 };
 
-/** “清除 Tavily 密钥”“清除模型密钥”：名字以拉丁字母开头时中间留空格。 */
-function verb(action: string, name: string): string {
-  return /^[A-Za-z]/.test(name) ? `${action} ${name}` : `${action}${name}`;
-}
-
 /**
  * 密钥框：已保存、没填与更换三种状态是同一个框，和设置行里的其他输入框同宽对齐，切换时不跳。
  * 已保存时整个框是“更换”按钮，显示掩码加末四位与铅笔，读屏另有“已保存，末四位 …”的说明；框内右侧是清除图标。
@@ -68,13 +65,14 @@ export function SecretField({
   clearDisabled = false,
   fill = false,
 }: SecretFieldProps) {
+  const m = useMessages(uiMessages);
   const savedId = useId();
   const display = saved !== null && !editing;
   const reveal = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const previous = useRef(display);
-  const tip = useTooltip(display ? verb("更换", name) : undefined);
+  const tip = useTooltip(display ? m.replaceSecret(name) : undefined);
 
   // 状态一换，原来聚焦的按钮或输入框就没了，焦点掉到 body：从已保存换到输入时聚焦输入框，保存或取消后回到框上。
   // 焦点在别处时（例如改接口地址让模型密钥变回输入框）不抢焦点。
@@ -89,7 +87,7 @@ export function SecretField({
 
   const clear =
     onClear === undefined ? null : (
-      <Button variant="icon" icon={<Trash2 size={15} />} label={verb("清除", name)} busy={clearing} disabled={clearDisabled} onClick={onClear} />
+      <Button variant="icon" icon={<Trash2 size={15} />} label={m.clearSecret(name)} busy={clearing} disabled={clearDisabled} onClick={onClear} />
     );
 
   return (
@@ -100,7 +98,7 @@ export function SecretField({
             ref={reveal}
             type="button"
             className={styles.reveal}
-            aria-label={verb("更换", name)}
+            aria-label={m.replaceSecret(name)}
             aria-describedby={[savedId, describedBy].filter(Boolean).join(" ")}
             disabled={disabled}
             onClick={onEdit}
@@ -115,7 +113,7 @@ export function SecretField({
             <PenLine className={styles.pen} size={15} aria-hidden="true" />
           </button>
           <span id={savedId} hidden>
-            已保存，末四位 {saved}
+            {m.secretSaved(saved ?? "")}
           </span>
           {tip.tooltip}
         </>
@@ -145,9 +143,9 @@ export function SecretField({
             }}
           />
           {onSave === undefined || value.trim() === "" ? null : (
-            <Button variant="icon" icon={<Check size={16} />} label={verb("保存", name)} busy={busy} disabled={disabled} onClick={onSave} />
+            <Button variant="icon" icon={<Check size={16} />} label={m.saveSecret(name)} busy={busy} disabled={disabled} onClick={onSave} />
           )}
-          {onCancel === undefined ? null : <Button variant="icon" icon={<X size={16} />} label="取消更换" disabled={busy} onClick={onCancel} />}
+          {onCancel === undefined ? null : <Button variant="icon" icon={<X size={16} />} label={m.cancelReplace} disabled={busy} onClick={onCancel} />}
         </>
       )}
       {clear}

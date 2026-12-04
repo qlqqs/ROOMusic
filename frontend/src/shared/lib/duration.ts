@@ -1,3 +1,5 @@
+import { messagesFor } from "../i18n";
+import { libMessages } from "./messages";
 import { formatCount } from "./number";
 
 /** 时长未知时的占位：不写成 0:00。 */
@@ -19,10 +21,11 @@ export function formatDuration(seconds: number | null): string {
  */
 export function formatSpokenDuration(seconds: number, { floor = false }: { floor?: boolean } = {}): string {
   const total = floor ? Math.floor(seconds) : Math.round(seconds);
-  if (total < 60) return `${total} 秒`;
+  const m = messagesFor(libMessages);
+  if (total < 60) return m.seconds(total);
   const minutes = floor ? Math.floor(total / 60) : Math.round(total / 60);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${rest} 分钟`;
-  return rest === 0 ? `${formatCount(hours)} 小时` : `${formatCount(hours)} 小时 ${rest} 分钟`;
+  if (hours === 0) return m.minutes(rest);
+  return rest === 0 ? m.hours(formatCount(hours)) : m.hoursMinutes(formatCount(hours), rest);
 }

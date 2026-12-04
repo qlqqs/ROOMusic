@@ -1,0 +1,8 @@
+# check-untranslated.mjs 的例外：一行一个路径（整个文件不算），或“路径: 片段”（该文件里含这个片段的行不算）。
+# 每条写明原因。
+
+# 解码错误只用于测试与开发诊断，不展示给用户。
+src/shared/api/decode.ts
+
+# 只取数字部分拼 YYYY-MM-DD HH:mm，两种语言写法相同。
+src/shared/lib/time.ts: new Intl.DateTimeFormat("zh-CN", {

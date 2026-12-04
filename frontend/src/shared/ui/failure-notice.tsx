@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import type { FailureContext } from "../api";
-import { describeFailure, failureOf } from "../api";
+import { describeError, type FailureContext } from "../api";
 import { Notice } from "./notice";
 
 type FailureNoticeProps = {
@@ -16,11 +15,7 @@ type FailureNoticeProps = {
 
 /** 把请求失败显示为行内错误（请求 ID 只记到控制台），所有页面的错误状态共用同一份文案规则。 */
 export function FailureNotice({ error, context, messages, title, action }: FailureNoticeProps) {
-  const failure = failureOf(error);
-  const description =
-    failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
-      : describeFailure(failure, { context, messages });
+  const description = describeError(error, { context, messages });
   return (
     <Notice tone="error" {...(title === undefined ? {} : { title })} requestId={description.requestId} action={action}>
       {description.message}

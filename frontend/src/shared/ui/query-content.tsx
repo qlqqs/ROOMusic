@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Button } from "./button";
 import { FailureNotice } from "./failure-notice";
 import { LoadFailure } from "./load-failure";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 /** 查询结果的最小结构形状：shared/ui 不依赖具体的查询库。 */
 export type QuerySource<T> = {
@@ -23,8 +25,9 @@ type QueryContentProps<T> = {
  * 没有数据而失败时由 LoadFailure 占住区块的位置并给出重试；有旧数据时继续显示旧数据，行内错误与重试在其上方。
  */
 export function QueryContent<T>({ query, loading, children }: QueryContentProps<T>) {
+  const m = useMessages(uiMessages);
   const retry = (
-    <Button onClick={() => void query.refetch()}>重试</Button>
+    <Button onClick={() => void query.refetch()}>{m.retry}</Button>
   );
   if (query.status === "pending") return <>{loading}</>;
   if (query.status === "error") {

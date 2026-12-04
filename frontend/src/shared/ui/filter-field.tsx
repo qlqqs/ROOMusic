@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "./button";
 import { useTooltip } from "./tooltip";
 import styles from "./filter-field.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 /** 写入地址的方式：一次输入过程的第一次写入新增一条历史，之后替换它。 */
 export type FilterCommitMode = "push" | "replace";
@@ -39,6 +41,7 @@ const COMMIT_DELAY_MS = 250;
  * 不合格的输入（validate 给出说明）不写入、也不静默丢弃，说明显示在框下方并与输入框关联。
  */
 export function FilterField({ label, placeholder, value, normalize, validate, onCommit, collapsible = false }: FilterFieldProps) {
+  const m = useMessages(uiMessages);
   const id = useId();
   const errorId = `${id}-error`;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -161,7 +164,7 @@ export function FilterField({ label, placeholder, value, normalize, validate, on
         {draft === "" ? null : (
           <span className={styles.clear}>
             {/* 按下 × 不让输入框失去焦点：否则失焦会先把还在等待的输入写进地址，再被清除，多出一条历史。 */}
-            <Button variant="icon" icon={<X size={14} />} label="清除筛选" onMouseDown={(event) => event.preventDefault()} onClick={clear} />
+            <Button variant="icon" icon={<X size={14} />} label={m.clearFilter} onMouseDown={(event) => event.preventDefault()} onClick={clear} />
           </span>
         )}
       </div>

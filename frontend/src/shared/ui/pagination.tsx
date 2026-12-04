@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/class-names";
 import styles from "./pagination.module.css";
+import { useMessages } from "../i18n";
+import { uiMessages } from "./messages";
 
 export type PaginationLinkProps = {
   className: string;
@@ -25,30 +27,31 @@ type PaginationProps = {
  * 到头时对应的方向显示为不可用的文字而不是消失，布局不跳动。
  */
 export function Pagination({ label, page, pageCount, renderLink }: PaginationProps) {
+  const m = useMessages(uiMessages);
   if (pageCount <= 1) return null;
   return (
     <nav aria-label={label} className={styles.pagination}>
       <ul className={styles.list}>
         <li>
           {page > 1 ? (
-            renderLink(Math.min(page - 1, pageCount), { className: cx(styles.link), rel: "prev", children: "上一页" })
+            renderLink(Math.min(page - 1, pageCount), { className: cx(styles.link), rel: "prev", children: m.previousPage })
           ) : (
             <span className={styles.unavailable} aria-disabled="true">
-              上一页
+              {m.previousPage}
             </span>
           )}
         </li>
         <li>
           <span className={styles.current} aria-current="page">
-            第 {page} / {pageCount} 页
+            {m.pageOf(page, pageCount)}
           </span>
         </li>
         <li>
           {page < pageCount ? (
-            renderLink(page + 1, { className: cx(styles.link), rel: "next", children: "下一页" })
+            renderLink(page + 1, { className: cx(styles.link), rel: "next", children: m.nextPage })
           ) : (
             <span className={styles.unavailable} aria-disabled="true">
-              下一页
+              {m.nextPage}
             </span>
           )}
         </li>
