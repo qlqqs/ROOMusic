@@ -126,6 +126,8 @@ type Request struct {
 	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 	noCacheKey     bool
 	noCacheControl bool
+	// SkipMessagesSystemCache 用于工具定义每批不同、缓存前缀无法复用的修正请求。
+	SkipMessagesSystemCache bool `json:"-"`
 	// Messages 是有序对话。
 	Messages []Message `json:"messages"`
 	// Tools 是本次允许的工具定义。

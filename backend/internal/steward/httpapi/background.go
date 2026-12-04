@@ -243,6 +243,7 @@ type FillTrialRequest struct {
 	Messages                     []provider.Message
 	Tool                         *provider.ToolDefinition
 	Budget, RemainingDay         int64
+	SkipMessagesSystemCache      bool
 }
 
 type FillTrialReply struct {
@@ -295,6 +296,7 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 	defer closeClient()
 	protocol := provider.Protocol(settings.Protocol)
 	req := provider.Request{Model: settings.Model, System: input.System, ReasoningEffort: reasoningEffort(settings, settings.Model), Messages: input.Messages}
+	req.SkipMessagesSystemCache = input.SkipMessagesSystemCache
 	if input.CacheKey != "" && protocol != provider.ProtocolMessages {
 		req.PromptCacheKey = input.CacheKey
 	}

@@ -327,6 +327,7 @@ func (s *runState) reviewEvidence(ctx context.Context, items []PlanItem) ([]revi
 type reviewOptions struct {
 	background bool
 	effort     string
+	protocol   provider.Protocol
 	prepare    func(context.Context, provider.Request) (provider.Request, error)
 }
 
@@ -363,6 +364,9 @@ func callReview(ctx context.Context, p provider.Provider, model string, items []
 		prompt += "\n这是后台整理的提案。审查未批准时结束该项，记为未采用的建议。"
 	}
 	request := provider.Request{Model: model, System: prompt, Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}}, Tools: []provider.ToolDefinition{{Name: "submit_review", Description: "提交所有方案项的独立审查结论", InputSchema: json.RawMessage(reviewSchema)}}, ForceTool: "submit_review", ReasoningEffort: opts.effort}
+	if opts.protocol != provider.ProtocolMessages {
+		request.PromptCacheKey = "steward-review"
+	}
 	if opts.prepare != nil {
 		request, err = opts.prepare(ctx, request)
 		if err != nil {

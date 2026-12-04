@@ -93,6 +93,11 @@ func TestFillTrialCorrectionPromptCache(t *testing.T) {
 			nextUsage:  `{"input_tokens":17,"cache_read_input_tokens":2,"cache_creation_input_tokens":4}`,
 			cached:     10, written: 7,
 		},
+		{
+			name: "messages_tool", protocol: provider.ProtocolMessages, tool: true,
+			firstUsage: `{"input_tokens":17}`,
+			nextUsage:  `{"input_tokens":23}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api, captured := newFillCacheEndpoint(t, tc.protocol, tc.tool,
@@ -120,20 +125,31 @@ func TestFillTrialCorrectionPromptCache(t *testing.T) {
 					t.Errorf("第 %d 轮 prompt_cache_key = %s，期望 %s", i+1, req.CacheKey, want)
 				}
 			}
-			firstSystem, _ := requests[0].prompts(t, tc.protocol)
-			nextSystem, feedback := requests[1].prompts(t, tc.protocol)
+			firstSystem, _ := requests[0].prompts(t, tc.protocol, false)
+			nextSystem, feedback := requests[1].prompts(t, tc.protocol, false)
 			if firstSystem != nextSystem {
 				t.Error("后续请求的系统提示或文本格式说明与首轮不同")
 			}
 			if !strings.HasPrefix(feedback, "首轮已结束") {
 				t.Errorf("后续请求的末条用户消息缺少开头说明：%q", feedback)
 			}
-			if tc.tool {
+			switch {
+			case tc.tool && tc.protocol == provider.ProtocolMessages:
+				messages := requests[1].Messages
+				if len(messages) != 3 || messages[1].Role != "assistant" || messages[2].Role != "user" {
+					t.Fatal("Messages 补答请求缺少首轮工具答复及核对结果")
+				}
+				call := decodeFillCacheWire[[]fillCacheWireBlock](t, messages[1].Content)
+				result := decodeFillCacheWire[[]fillCacheWireBlock](t, messages[2].Content)
+				if len(call) != 1 || call[0].Type != "tool_use" || len(result) != 2 || result[0].Type != "tool_result" {
+					t.Error("Messages 补答请求未保留工具调用和结果块")
+				}
+			case tc.tool:
 				messages := requests[1].Messages
 				if len(messages) != 5 || messages[2].Role != "assistant" || messages[3].Role != "tool" {
 					t.Error("后续请求缺少首轮工具答复及核对结果")
 				}
-			} else {
+			default:
 				if !strings.Contains(firstSystem, "每项原样抄 digest") {
 					t.Error("首轮系统提示缺少文本格式说明")
 				}
@@ -167,7 +183,7 @@ func TestFillTrialCorrectionDoesNotCountUnsentFollowup(t *testing.T) {
 	}
 }
 
-func TestFillTrialTextOmitsPromptCacheKey(t *testing.T) {
+func TestFillTrialTextPromptCache(t *testing.T) {
 	for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			api, captured := newFillCacheEndpoint(t, protocol, false, fillCacheFrames(t, protocol, false, "合成报告", `{}`))
@@ -182,7 +198,10 @@ func TestFillTrialTextOmitsPromptCacheKey(t *testing.T) {
 			if key := requests[0].CacheKey; key != nil {
 				t.Errorf("试填报告的请求体出现 prompt_cache_key = %s", key)
 			}
-			requests[0].prompts(t, protocol)
+			system, input := requests[0].prompts(t, protocol, true)
+			if system != "合成提示" || input != "合成输入" {
+				t.Errorf("试填请求的系统提示 %q，用户输入 %q", system, input)
+			}
 		})
 	}
 }
@@ -208,10 +227,16 @@ func fillCacheFrames(t *testing.T, protocol provider.Protocol, tool bool, answer
 		return frame(fmt.Sprintf(`{"type":"response.output_text.delta","delta":%s}`, body)) +
 			frame(fmt.Sprintf(`{"type":"response.completed","response":{"status":"completed","usage":%s}}`, usage))
 	case provider.ProtocolMessages:
+		block := fmt.Sprintf(`{"type":"text","text":%s}`, body)
+		stop := "end_turn"
+		if tool {
+			block = fmt.Sprintf(`{"type":"tool_use","id":"synthetic-call","name":"submit_corrections","input":%s}`, answer)
+			stop = "tool_use"
+		}
 		return frame(fmt.Sprintf(`{"type":"message_start","message":{"usage":%s}}`, usage)) +
-			frame(fmt.Sprintf(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":%s}}`, body)) +
+			frame(fmt.Sprintf(`{"type":"content_block_start","index":0,"content_block":%s}`, block)) +
 			frame(`{"type":"content_block_stop","index":0}`) +
-			frame(`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`) +
+			frame(fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"output_tokens":5}}`, stop)) +
 			frame(`{"type":"message_stop"}`)
 	default:
 		delta, finish := fmt.Sprintf(`{"content":%s}`, body), "stop"
@@ -238,11 +263,12 @@ type fillCacheWireRequest struct {
 }
 
 type fillCacheWireBlock struct {
+	Type         string
 	Text         string
 	CacheControl json.RawMessage `json:"cache_control"`
 }
 
-func (r fillCacheWireRequest) prompts(t *testing.T, protocol provider.Protocol) (string, string) {
+func (r fillCacheWireRequest) prompts(t *testing.T, protocol provider.Protocol, cacheSystem bool) (string, string) {
 	t.Helper()
 	messages := r.Messages
 	system := r.Instructions
@@ -255,6 +281,10 @@ func (r fillCacheWireRequest) prompts(t *testing.T, protocol provider.Protocol) 
 	case provider.ProtocolResponses:
 		messages = r.Input
 	case provider.ProtocolMessages:
+		if !cacheSystem {
+			system = decodeFillCacheWire[string](t, r.System)
+			break
+		}
 		blocks := decodeFillCacheWire[[]fillCacheWireBlock](t, r.System)
 		if len(blocks) == 0 {
 			t.Fatal("Messages 请求缺少系统提示块")

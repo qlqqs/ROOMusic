@@ -863,10 +863,12 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
 
 提示缓存：主对话请求（含后台整理会话）的 `Request.PromptCacheKey` 是会话 ID，Responses 与 Chat Completions 写入 `prompt_cache_key`。
-整理模型修正在 Responses 与 Chat Completions 下带固定键 `curation-correction`，Messages 协议不带键。审查、摘要及其余后台单次调用（含只读试填）不带键。
-Messages 的 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
-带缓存键的请求另在最后一条消息的末个可标记块（本地编码的文本、图片、tool_use、tool_result；原样回传的不透明块不加）带同样的标记。
-一次性请求不标消息：缓存写入按 1.25 倍计价，之后不会再读。最多 2 个标记，只用默认 5 分钟有效期，不发保温请求。
+整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
+这三类请求在 Messages 下不带键。整理模型修正的首轮和补答轮也不标记 `system`，因为工具定义随批次变化，无法复用缓存前缀。其余后台单次调用（含只读试填）不带键。
+Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
+带会话缓存键的请求另标记最后一条消息，编码后的 `messages` 至少有 4 条时再标记倒数第二条 `role=user` 消息。
+消息断点加在各自最后一个本地编码块上（文本、图片、`tool_use` 或 `tool_result`），原样回传块保持不变，同一条消息只标一次。系统与消息合计最多 3 个标记。
+一次性请求不标消息：缓存写入按 1.25 倍计价，之后不会再读。只用默认 5 分钟有效期，不发保温请求。
 端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
 （严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
 `provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。
@@ -883,7 +885,7 @@ Messages 的 `system` 发成文本块数组，末块带 `cache_control: {"type":
 | 工具结果 | 每个结果一条 `role: tool` 消息，错误只能写在内容里 | 并入用户轮次的 `tool_result` 块（排在文本之前），带 `is_error` |
 | 工具调用 | 按 `index` 累积 `id`、名称、参数分片；也接受整块参数 | `tool_use` 块，参数来自 `input_json_delta` 或起始块的 `input`，必须是对象 |
 | 不透明块 | `refusal` 文本 | `text`、`tool_use` 以外的内容块原样保留（思考块连同签名） |
-| 用量 | `prompt_tokens`、`completion_tokens`；`prompt_tokens_details.cached_tokens` 记缓存读取，`completion_tokens_details.reasoning_tokens` 记推理输出 | `input_tokens` 加缓存创建与读取，`output_tokens`；另记 `cache_read_input_tokens`（缓存读取）与 `cache_creation_input_tokens`（缓存写入） |
+| 用量 | `prompt_tokens`、`completion_tokens`；`completion_tokens_details.reasoning_tokens` 记推理输出。与 Responses 共用缓存字段顺序：详情依次看 `input_tokens_details`、`prompt_tokens_details`，缓存读取取 `cached_tokens`，缓存创建先在两处找 `cache_write_tokens`，再找 `cache_creation_tokens`。无对应详情字段时，缓存读取依次取顶层 `cache_read_input_tokens`、`cache_read_tokens`、`cached_tokens` 中首个正数，缓存创建依次取顶层 `cache_write_tokens`、`cache_creation_input_tokens`、`cache_write_input_tokens`、`cache_creation_tokens` 中首个正数。字段缺失时省略，已上报但所取用量非正数时记 0 | `input_tokens` 加缓存创建与读取，`output_tokens`；另记 `cache_read_input_tokens`（缓存读取）与 `cache_creation_input_tokens`（缓存写入） |
 | 结束原因 | `stop`→正常、`tool_calls`→工具、`length`→输出上限 | `end_turn`/`stop_sequence`→正常、`tool_use`→工具、`max_tokens`/`model_context_window_exceeded`→输出上限 |
 
 - 空参数规范成 `{}`。C8 起不透明块在 provider_blocks 落库，只回传给同协议同端点同模型；Responses 的完整合同见联网合同。
@@ -1071,7 +1073,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 | `steward_messages.content` | `{role, content: Block[], source?}`。`Block` 另有 `{type: "opaque", opaque: {protocol, data}}`；`tool` 消息带 `source: {name, untrusted, truncated}` |
 | `steward_messages.context` | 用户消息的页面/播放状态 JSONB，可空；单独存储，不加入正文或标题 |
 | `steward_messages.input_tokens/output_tokens` | 助手消息记该步用量，未知为 `NULL`；用户与工具消息为 `NULL` |
-| `steward_messages.cached_input_tokens/cache_write_tokens/reasoning_tokens` | 助手消息记该步的缓存读取、缓存写入（仅 Messages）与推理输出，未知为 `NULL`；是输入、输出的一部分，不计入运行累计上限与后台日用量账本 |
+| `steward_messages.cached_input_tokens/cache_write_tokens/reasoning_tokens` | 助手消息记该步的缓存读取、缓存写入与推理输出，未知为 `NULL`；是输入、输出的一部分，不计入运行累计上限与后台日用量账本 |
 | `steward_tool_calls` | 消息内的调用位置、工具名、输入、输出、是否截断、是否不可信、状态、错误码、耗时 |
 
 消息正文、工具输入输出以明文存库。密钥不进入消息、事件与工具输出。

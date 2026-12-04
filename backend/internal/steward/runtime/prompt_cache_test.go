@@ -251,6 +251,109 @@ func assertPromptCachePageContext(t *testing.T, messages []provider.Message) {
 	}
 }
 
+func TestPromptCacheSummaryWire(t *testing.T) {
+	for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			model := &fakeProvider{next: func(context.Context, int, provider.Request) ([]provider.Event, error) {
+				return []provider.Event{{Type: provider.EventText, Text: "合成摘要"}, modelDone(provider.FinishNormal)}, nil
+			}}
+			params := runParams(model)
+			params.Protocol, params.Endpoint = protocol, "http://127.0.0.1"
+			state := runState{params: params, logger: slog.New(slog.DiscardHandler)}
+			summary, err := state.generateSummary(t.Context(), c10History(t, 0)[:4])
+			if err != nil || summary.Text != "合成摘要" || len(model.requests) != 1 {
+				t.Fatalf("摘要 = %+v，模型请求数 = %d，错误 = %v", summary, len(model.requests), err)
+			}
+			assertOneShotPromptCacheWire(t, params, model.requests[0], "steward-summary")
+		})
+	}
+}
+
+func TestPromptCacheReviewWire(t *testing.T) {
+	for _, mode := range []struct {
+		name       string
+		background bool
+		end        EndReason
+	}{
+		{"interactive", false, EndAwaitingConfirmation},
+		{"background", true, ""},
+	} {
+		for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
+			t.Run(mode.name+"/"+string(protocol), func(t *testing.T) {
+				model := &fakeProvider{next: func(context.Context, int, provider.Request) ([]provider.Event, error) {
+					return []provider.Event{
+						modelCall("submit_review", `{"items":[{"item_id":"item-1","decision":"needs_human_confirmation","risk":"high","reasons":["需要人工核对"]}]}`),
+						modelDone(provider.FinishToolCalls),
+					}, nil
+				}}
+				params := runParams(model)
+				params.Protocol, params.Endpoint = protocol, "http://127.0.0.1"
+				params.Background, params.Caller.User.Role = mode.background, "admin"
+				params.Escalate = func(context.Context, PlanItem, Review, ReviewItem) (string, error) {
+					return "synthetic-exception", nil
+				}
+				store := &backgroundRunStore{}
+				plan, err := store.CreatePlan(t.Context(), params.Caller.User.ID, params.ConversationID, []PlanItem{{
+					Tool: "synthetic_change", Input: json.RawMessage(`{}`), Revertible: true, CallID: "synthetic-call",
+				}}, mode.background)
+				if err != nil {
+					t.Fatal(err)
+				}
+				logger := slog.New(slog.DiscardHandler)
+				runner := NewRunner(store, backgroundSharedRegistry(t), logger).WithReviewEvidence(func(context.Context, tool.Caller, PlanItem) (ReviewEvidenceFacts, error) {
+					return ReviewEvidenceFacts{Targets: json.RawMessage(`[]`)}, nil
+				})
+				state := runState{Runner: runner, params: params, logger: logger, sink: func(Event) {}}
+				_, end, err := state.reviewPlan(t.Context(), plan)
+				if err != nil || end != mode.end || len(model.requests) != 1 {
+					t.Fatalf("审查结束原因 = %q，期望 %q；模型请求数 = %d，错误 = %v", end, mode.end, len(model.requests), err)
+				}
+				assertOneShotPromptCacheWire(t, params, model.requests[0], "steward-review")
+			})
+		}
+	}
+}
+
+func assertOneShotPromptCacheWire(t *testing.T, params RunParams, request provider.Request, wantKey string) {
+	t.Helper()
+	raw, err := provider.EncodeRequest(params.Protocol, params.Endpoint, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if params.Protocol != provider.ProtocolMessages {
+		var key string
+		if err := json.Unmarshal(body["prompt_cache_key"], &key); err != nil || key != wantKey {
+			t.Errorf("prompt_cache_key = %s，期望 %q", body["prompt_cache_key"], wantKey)
+		}
+		return
+	}
+	if key, ok := body["prompt_cache_key"]; ok || request.PromptCacheKey != "" {
+		t.Errorf("Messages 请求包含缓存键，内部 = %q，请求体 = %s", request.PromptCacheKey, key)
+	}
+	var system []struct {
+		CacheControl map[string]string `json:"cache_control"`
+	}
+	if err := json.Unmarshal(body["system"], &system); err != nil || len(system) != 1 ||
+		!reflect.DeepEqual(system[0].CacheControl, map[string]string{"type": "ephemeral"}) {
+		t.Errorf("Messages 系统提示词缺少 ephemeral 缓存标记：%s", body["system"])
+	}
+	var messages []struct {
+		Content []map[string]json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(body["messages"], &messages); err != nil || len(messages) != 1 || len(messages[0].Content) == 0 {
+		t.Fatalf("Messages 一次性请求的消息结构错误：%s", body["messages"])
+	}
+	for _, block := range messages[0].Content {
+		if control, ok := block["cache_control"]; ok {
+			t.Errorf("Messages 一次性请求的消息带缓存标记：%s", control)
+		}
+	}
+}
+
 func TestPromptCacheUsageLogAndAssistantMessage(t *testing.T) {
 	for _, name := range []string{"known", "missing"} {
 		t.Run(name, func(t *testing.T) {
