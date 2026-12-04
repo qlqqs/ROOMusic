@@ -113,7 +113,9 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
 }
 
 export const inboxPlugin = { id: "plugin:synthetic", name: "合成唱片档案", enabled: true, active: true, inactive_reason: null };
-export const inboxPluginCandidate = { external_id: "album:42", title: "档案馆版潮线", artist: "纸屿", source_url: "https://example.test/albums/42", disc_count: 1, track_count: 10 };
+// 与生产上的 iTunes 一致：按名搜索的候选没有碟数，有的连曲数也没有。
+export const inboxPluginCandidate = { external_id: "album:42", title: "档案馆版潮线", artist: "纸屿", source_url: "https://example.test/albums/42", disc_count: null, track_count: 10 };
+export const inboxPluginBareCandidate = { external_id: "album:43", title: "潮线（现场）", artist: "纸屿", source_url: "https://example.test/albums/43", disc_count: null, track_count: null };
 
 export function matchedMusicBrainz(): ReleaseMatchResultDTO {
   return {
@@ -153,7 +155,7 @@ export function seedInboxSources(curation: CurationData, releaseId: string) {
   });
   curation.pluginCandidates.set(`${releaseId}/${inboxPlugin.id}`, {
     source: inboxPlugin.id, release_id: releaseId, title: conflictAlbumTitle, artist: "纸屿",
-    local_disc_count: 1, local_track_count: 10, items: [inboxPluginCandidate],
+    local_disc_count: 1, local_track_count: 10, items: [inboxPluginCandidate, inboxPluginBareCandidate],
   });
 }
 

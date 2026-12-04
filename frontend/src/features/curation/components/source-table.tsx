@@ -217,16 +217,18 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
     <ul className={styles.candidates}>
       {data.items.map((item) => {
         const name = item.title === "" ? item.external_id : item.title;
-        const differs = item.track_count !== data.local_track_count || item.disc_count !== data.local_disc_count;
+        const differs = (item.track_count !== null && item.track_count !== data.local_track_count) || (item.disc_count !== null && item.disc_count !== data.local_disc_count);
         return (
           <li key={item.external_id} className={styles.candidate}>
             <span className={styles.candidateText}>
               <b>{name}</b>
               <span className={styles.dim}>{item.artist}</span>
             </span>
-            <span className={differs ? styles.diff : styles.dim} title={differs ? `本地 ${local}` : undefined}>
-              {formatCount(item.track_count)} 首
-            </span>
+            {item.track_count === null ? <span /> : (
+              <span className={differs ? styles.diff : styles.dim} title={differs ? `本地 ${local}` : undefined}>
+                {formatCount(item.track_count)} 首
+              </span>
+            )}
             <Button
               icon={<Check size={16} />}
               busy={external.apply.isPending && external.apply.variables.externalId === item.external_id}

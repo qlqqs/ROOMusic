@@ -338,8 +338,9 @@ const pluginCandidatesDecoder = d.object({
       title: d.string({ max: 1000 }),
       artist: d.string({ max: 1000 }),
       source_url: d.string({ max: 2048 }),
-      disc_count: count(),
-      track_count: count(),
+      // 插件搜索结果常常没有碟数（如 iTunes），曲数也可能缺。
+      disc_count: d.nullable(count()),
+      track_count: d.nullable(count()),
     }),
     { max: 50 },
   ),

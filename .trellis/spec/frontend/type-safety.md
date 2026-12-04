@@ -15,6 +15,9 @@ decoder 与后端的一致性由样本把关：后端集成测试 `TestPostgreSQ
 `backend/internal/app/testdata/api-samples/` 下的 JSON 样本（只含状态码与响应体）；`src/test/api-contract.test.ts` 遍历全部
 样本，每个样本必须对应一个 decoder 并解码成功、状态码一致，且 decoder 往返后与样本相同（后端新增字段而 decoder 没有保留
 它时失败）。后端合同变化时先更新样本（`ROOMUSIC_UPDATE_API_SAMPLES=1 ./scripts/test-integration.sh`），再同步 decoder。
+界面消费的接口，合同表必须引用生产 decoder，不在测试里另写一份：测试副本放宽了规则就会漏掉生产解码失败（插件候选的
+`disc_count` 可为 null，测试副本允许、生产 decoder 不允许，生产上“找候选”报错）。可为 null 的字段至少录一个 null 样本。
+只有界面不消费的响应才用测试内 decoder，并注明原因。
 
 ## Type Ownership
 

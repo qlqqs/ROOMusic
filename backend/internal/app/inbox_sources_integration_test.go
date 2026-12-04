@@ -82,7 +82,6 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	}
 	before := readMatches("match-results")
 	readSourceQueue(true)
-	f.call(t, "GET", path+"/plugin-candidates?source="+identFirst, nil, 200)
 	input := map[string]string{"entity": "release", "source": identFirst, "external_id": "album-1"}
 	preview := f.call(t, "POST", path+"/external-match/preview", input, 200)
 	samples.record(inboxSourceSamples+"/external-match-preview", preview, 200)
@@ -175,6 +174,31 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	}
 	seedInboxPluginResult(t, app, id, identSecond, "unmatched", at)
 	readMatches("")
+
+	// 候选查询会保存快照，放在点名和撤销之后录制。
+	f.mock.mu.Lock()
+	f.mock.nameSearchAnyCount = true
+	f.mock.mu.Unlock()
+	candidateResponse := f.call(t, "GET", path+"/plugin-candidates?source="+identFirst, nil, 200)
+	f.mock.mu.Lock()
+	f.mock.nameSearchAnyCount = false
+	f.mock.mu.Unlock()
+	var candidates struct {
+		Items []struct {
+			DiscCount  json.RawMessage `json:"disc_count"`
+			TrackCount *int            `json:"track_count"`
+		} `json:"items"`
+	}
+	requireCurationOK(t, json.Unmarshal(candidateResponse.Body.Bytes(), &candidates))
+	if len(candidates.Items) == 0 {
+		t.Fatalf("缺少插件候选：%s", candidateResponse.Body)
+	}
+	for i, item := range candidates.Items {
+		if string(item.DiscCount) != "null" || item.TrackCount == nil {
+			t.Fatalf("插件候选 %d 的碟数应为 null、曲目数应为整数：%s", i, candidateResponse.Body)
+		}
+	}
+	samples.record(inboxSourceSamples+"/plugin-candidates", candidateResponse, 200)
 	if !t.Failed() {
 		samples.finish()
 	}

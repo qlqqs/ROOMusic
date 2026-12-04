@@ -33,15 +33,16 @@ var identSongs = []string{"渡口", "风标", "山脊", "归途"}
 
 // 内置模拟服务处理 MB 等请求。档案插件的测试目录可以返回同组多版、分页曲表和逐来源的错误。
 type identificationUpstream struct {
-	builtin           http.Handler
-	mu                sync.Mutex
-	calls             []string
-	status            map[string]int
-	groups            []string
-	pageSize          int
-	albumOffset       int
-	unavailableTracks int
-	trackPositions    []int
+	builtin            http.Handler
+	mu                 sync.Mutex
+	calls              []string
+	status             map[string]int
+	groups             []string
+	pageSize           int
+	albumOffset        int
+	unavailableTracks  int
+	trackPositions     []int
+	nameSearchAnyCount bool
 }
 
 func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +85,8 @@ func (m *identificationUpstream) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	switch path {
 	case "by-name":
 		var rows []obj
-		if q.Get("name") == identTitle && q.Get("credited") == identArtist && q.Get("track_count") == strconv.Itoa(len(identSongs)) {
+		if q.Get("name") == identTitle && q.Get("credited") == identArtist &&
+			(m.nameSearchAnyCount || q.Get("track_count") == strconv.Itoa(len(identSongs))) {
 			for i := range m.groups {
 				rows = append(rows, album(i))
 			}

@@ -9,7 +9,7 @@ import { installGovernanceApi } from "../test/fake-governance";
 import { installCurationApi } from "../test/fake-curation";
 import { installInboxApi } from "../test/fake-inbox";
 import { inboxItemPath, setupInbox } from "../test/inbox-setup";
-import { inboxPlugin, inboxPluginCandidate, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
+import { inboxPlugin, inboxPluginBareCandidate, inboxPluginCandidate, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
 import { enableCuration, respondToMatchSelection } from "../test/curation-data";
 import { markUncertain, releaseIssuesOf, respondToIssueReview, respondToReleaseIssues, scanIssues, seedAutoOperation, seedIssues, type GovernanceData } from "../test/governance-data";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -456,7 +456,11 @@ describe("待处理：外部来源", () => {
     const table = within(await sources());
     expect(api.requestsTo("GET", `${base}/plugin-candidates`)).toHaveLength(0);
     await user.click(table.getByRole("button", { name: "找候选" }));
-    const pick = await table.findByRole("button", { name: /就是这张/ });
+    const pick = await table.findByRole("button", { name: `就是这张：${inboxPluginCandidate.title}` });
+    // 没有碟数的候选照常列出；曲数缺的只列名字，不显示曲数。
+    expect(pick.closest("li")?.textContent).toContain("10 首");
+    const bare = table.getByRole("button", { name: `就是这张：${inboxPluginBareCandidate.title}` }).closest("li");
+    expect(bare?.textContent).not.toContain("首");
     const [read] = api.requestsTo("GET", `${base}/plugin-candidates`);
     expect(new URL(read?.path ?? "", "http://localhost").searchParams.get("source")).toBe(inboxPlugin.id);
     await user.click(pick);

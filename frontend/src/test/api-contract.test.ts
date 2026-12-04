@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
 import {
   decodeAllowlist,
@@ -213,15 +213,6 @@ const decodeAdoptedNames = d.defineDecoder(d.object({
     revision: d.integer({ min: 1 }),
     effective_value: d.string(),
   }), { max: 500 }),
-}));
-
-const decodePluginCandidates = d.defineDecoder(d.object({
-  source: d.string(), release_id: d.uuid(), title: d.string(), artist: d.string(),
-  local_disc_count: d.integer({ min: 0 }), local_track_count: d.integer({ min: 0 }),
-  items: d.array(d.object({
-    external_id: d.string(), title: d.string(), artist: d.string(), source_url: d.string(),
-    disc_count: d.nullable(d.integer({ min: 0 })), track_count: d.nullable(d.integer({ min: 0 })),
-  }), { max: d.unbounded }),
 }));
 
 const successContracts: Record<string, Contract> = {
@@ -809,6 +800,7 @@ const successContracts: Record<string, Contract> = {
   "inbox-sources/removed/matched": { status: 200, decode: decodeReleaseMatchResults },
   "inbox-sources/removed/unmatched": { status: 200, decode: decodeReleaseMatchResults },
   "inbox-sources/removed/conflict": { status: 200, decode: decodeReleaseMatchResults },
+  "inbox-sources/plugin-candidates": { status: 200, decode: decodePluginCandidates },
   "inbox-sources/external-match": { status: 200, decode: decodeExternalMatchResult },
   "inbox-sources/external-match-preview": { status: 200, decode: decodeExternalMatchPreview, preservesWireShape: false },
   "inbox-sources/match-dismissal": { status: 200, decode: decodeMatchDismissal },

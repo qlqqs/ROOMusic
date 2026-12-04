@@ -1,0 +1,21 @@
+{
+  "body": {
+    "artist": "合成室内乐团",
+    "items": [
+      {
+        "artist": "合成室内乐团",
+        "disc_count": null,
+        "external_id": "album-1",
+        "source_url": "https://catalog.example.org/albums/album-1",
+        "title": "合成发行手记",
+        "track_count": 4
+      }
+    ],
+    "local_disc_count": 1,
+    "local_track_count": 4,
+    "release_id": "00000000-0000-4000-8000-000000000001",
+    "source": "plugin:track-nested-demo",
+    "title": "合成发行手记"
+  },
+  "status": 200
+}

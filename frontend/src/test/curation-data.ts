@@ -714,7 +714,7 @@ export function respondToExternalMatch(data: CurationData, releaseId: string, bo
   if (preview) {
     const { title, artist, disc_count, track_count } = candidate;
     const identity = mbid === undefined ? { source, external_id } : { matched_mbid: mbid };
-    return { status: 200, body: { ...identity, target: local?.title ?? title, edition: { title, artist, disc_count, track_count, date: "2026", country: "JP" }, level: "release", changes: [{ field: "title", before: local?.title ?? null, after: title }] } };
+    return { status: 200, body: { ...identity, target: local?.title ?? title, edition: { title, artist, ...(disc_count === null ? {} : { disc_count }), ...(track_count === null ? {} : { track_count }), date: "2026", country: "JP" }, level: "release", changes: [{ field: "title", before: local?.title ?? null, after: title }] } };
   }
   const { operationId } = selectExternal(data, releaseId, source, candidate);
   const identity = mbid === undefined ? { source, external_id } : { mbid, matched_mbid: mbid };
