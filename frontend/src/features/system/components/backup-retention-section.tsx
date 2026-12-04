@@ -148,9 +148,12 @@ function RetentionForm({ retention, onSaved }: { retention: BackupRetentionDTO |
     submit(next, rule);
   };
 
+  /** 改了值：上一次的“已保存”与保存失败的提示都不再对应当前的值，先清掉，下次保存时再写新的结果。 */
   const edit = (change: Partial<Draft>): Draft => {
     const next = { ...form, ...change };
     setDraft(next);
+    onSaved("");
+    if (save.isError && !save.isPending) save.reset();
     return next;
   };
 

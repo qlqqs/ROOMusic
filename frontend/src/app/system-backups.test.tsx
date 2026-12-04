@@ -91,7 +91,7 @@ describe("系统备份：进行中与轮询", () => {
     const { api, data } = setup({ status, backupFinishesAfterReads: null });
     const { view } = render();
     await ready();
-    const button = screen.getByRole("button", { name: "正在备份…" });
+    const button = screen.getByRole("button", { name: "正在备份" });
     expect(button.getAttribute("aria-busy")).toBe("true");
     expect(button.hasAttribute("disabled")).toBe(false);
     button.focus();
@@ -126,13 +126,13 @@ describe("系统备份：进行中与轮询", () => {
     }));
     const button = screen.getByRole("button", { name: "立即备份" });
     await user.click(button);
-    expect(screen.getByRole("button", { name: "正在备份…" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: "正在备份" }).getAttribute("aria-busy")).toBe("true");
     await user.click(button);
     expect(api.requestsTo("POST", path)).toHaveLength(1);
     expect(api.requestsTo("POST", path)[0]?.body).toBeUndefined();
     await act(async () => finish());
     await waitFor(() => expect(api.requestsTo("GET", path).length).toBe(2));
-    expect(screen.getByRole("button", { name: "正在备份…" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: "正在备份" }).getAttribute("aria-busy")).toBe("true");
   });
 });
 

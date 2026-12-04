@@ -138,13 +138,13 @@ function DeviceList({ settings }: { settings: LanDeviceSettingsDTO }) {
   return (
     <SettingsGroup
       title="设备"
-      // 启用后，入口在列表有设备（或读取失败）时放标题右侧；没有设备时在空状态里；加载中不放，免得读完后跳位置。
-      action={!settings.enabled || devices.isError || (devices.data?.length ?? 0) > 0 ? addButton : undefined}
+      // 入口一直在标题右侧：有没有设备、开没开都在同一处，不随状态换位置（关着时停用）。
+      action={addButton}
     >
       <QueryContent query={devices} loading={<Skeleton label="正在加载设备…" lines={3} />}>
         {(items) =>
           items.length === 0 ? (
-            <EmptyState compact icon={<Router />} title="还没有找到设备" action={settings.enabled ? addButton : undefined}>
+            <EmptyState compact icon={<Router />} title="还没有找到设备">
               {settings.enabled ? "请确认设备和服务器在同一个局域网中，也可以手动添加。" : "启用“使用局域网中的播放设备”后开始查找。"}
             </EmptyState>
           ) : (

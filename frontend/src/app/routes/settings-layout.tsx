@@ -58,13 +58,25 @@ function useScrollEdges(pathname: string) {
   const ref = useRef<HTMLDivElement>(null);
   useScrollFade(ref);
   useEffect(() => {
+    scrollCurrentIntoView(ref.current);
+    // 用 Tab 经过标签行时浏览器会把每个标签滚进视野，离开这一行后停在末端；焦点离开时把当前标签滚回来。
     const element = ref.current;
-    const current = element?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (element === null || current === null || current === undefined || element.scrollWidth <= element.clientWidth) return;
-    // 只在这一行里横向滚动，不带动整页。
-    const left = current.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
-    const target = Math.min(Math.max(left - (element.clientWidth - current.offsetWidth) / 2, 0), element.scrollWidth - element.clientWidth);
-    element.scrollTo({ left: target });
+    if (element === null) return;
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && element.contains(event.relatedTarget)) return;
+      scrollCurrentIntoView(element);
+    };
+    element.addEventListener("focusout", onFocusOut);
+    return () => element.removeEventListener("focusout", onFocusOut);
   }, [pathname]);
   return ref;
+}
+
+/** 把当前标签滚到标签行中间；只在这一行里横向滚动，不带动整页。标签行没有溢出时什么也不做。 */
+function scrollCurrentIntoView(element: HTMLElement | null) {
+  const current = element?.querySelector<HTMLElement>('[aria-current="page"]');
+  if (element === null || element === undefined || current === null || current === undefined || element.scrollWidth <= element.clientWidth) return;
+  const left = current.getBoundingClientRect().left - element.getBoundingClientRect().left + element.scrollLeft;
+  const target = Math.min(Math.max(left - (element.clientWidth - current.offsetWidth) / 2, 0), element.scrollWidth - element.clientWidth);
+  element.scrollTo({ left: target });
 }

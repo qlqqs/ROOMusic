@@ -7,6 +7,7 @@ import { Button, FailureNotice, Skeleton, TextField, ToastButton, useMutationToa
 import { SOURCE_INACTIVE_REASONS, type IdentificationSourceDTO, type MatchCandidateDTO, type ReleaseMatchResultDTO, type ReleaseMatchResultsDTO } from "../api/decoders";
 import { matchConflictText, sourceInactiveText } from "../curation-text";
 import { useDismissReleaseSources, useExternalMatch, usePluginCandidates, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
+import { UndoOperationButton } from "../../governance";
 import { DismissForm } from "./dismiss-form";
 import styles from "./source-table.module.css";
 
@@ -88,6 +89,16 @@ function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO 
   return result.checked_at === null ? how : `${how} · ${formatDateTime(result.checked_at)}`;
 }
 
+/** 对应、选定成功的提示：先“撤销”（撤掉这次操作），再“下一项”。 */
+function withUndo(operationId: string | undefined, next: ReactNode): ReactNode {
+  return (
+    <>
+      {operationId === undefined ? null : <UndoOperationButton operationId={operationId} />}
+      {next}
+    </>
+  );
+}
+
 function candidateFacts(candidate: MatchCandidateDTO): string {
   return [candidate.artist, candidate.date.slice(0, 4), candidate.country, candidate.track_count > 0 ? `${formatCount(candidate.track_count)} 首` : ""].filter((part) => part !== "").join(" · ");
 }
@@ -100,7 +111,7 @@ function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; ref
   const [picked, setPicked] = useState<string | null>(null);
   useMutationToast(external.apply, {
     key: TOAST_KEY,
-    success: { tone: "success", message: "已对应到 MusicBrainz 的发行，封面、歌词和信息将在后台补全。", action: next },
+    success: (data) => ({ tone: "success", message: "已对应到 MusicBrainz 的发行，封面、歌词和信息将在后台补全。", action: withUndo(data.operation_id, next) }),
     failure: { messages: { item_stale: "此专辑的状态已更改，请刷新页面后重新确认。" } },
   });
   const close = () => {
@@ -170,8 +181,8 @@ function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; ref
 function ConflictCandidates({ releaseId, result, refresh, next }: { releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void; next: ReactNode }) {
   const select = useSelectMatchCandidate(releaseId, refresh);
   const external = useExternalMatch(releaseId, refresh);
-  useMutationToast(select, { key: TOAST_KEY, success: { tone: "success", message: "已选定这个版本，字段会按它补齐。", action: next }, failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
-  useMutationToast(external.apply, { key: TOAST_KEY, success: { tone: "success", message: "已选定这个版本。", action: next }, failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
+  useMutationToast(select, { key: TOAST_KEY, success: (response) => ({ tone: "success", message: "已选定这个版本，字段会按它补齐。", action: withUndo(response.data.selection?.operation_id, next) }), failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
+  useMutationToast(external.apply, { key: TOAST_KEY, success: (data) => ({ tone: "success", message: "已选定这个版本。", action: withUndo(data.operation_id, next) }), failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
   const busy = select.isPending || external.apply.isPending;
   const done = select.isSuccess || external.apply.isSuccess;
   const pick = (candidate: MatchCandidateDTO) => {
@@ -205,7 +216,7 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
   const external = useExternalMatch(releaseId, refresh);
   useMutationToast(external.apply, {
     key: TOAST_KEY,
-    success: { tone: "success", message: `已对应到 ${source.name} 的专辑，封面、歌词和信息将在后台补全。`, action: next },
+    success: (data) => ({ tone: "success", message: `已对应到 ${source.name} 的专辑，封面、歌词和信息将在后台补全。`, action: withUndo(data.operation_id, next) }),
     failure: { messages: { item_stale: "此专辑的状态已更改，请刷新页面后重新确认。" } },
   });
   if (candidates.isPending) return <Skeleton label={`正在搜索 ${source.name}…`} lines={2} />;
@@ -323,7 +334,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
       <ConflictCandidates releaseId={releaseId} result={result} refresh={refresh} next={next} />
     ) : !plugin && (state === "unmatched" || state === "unidentified" || state === "pending") ? (
       <MusicBrainzPaste releaseId={releaseId} refresh={refresh} next={next} />
-    ) : plugin && searching ? (
+    ) : plugin && searching && (state === "unmatched" || state === "unidentified" || state === "pending") ? (
       <PluginCandidates releaseId={releaseId} source={source} refresh={refresh} next={next} />
     ) : null;
   return (

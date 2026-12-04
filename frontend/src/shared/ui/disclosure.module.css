@@ -30,12 +30,14 @@
 }
 
 .title {
+  flex: none;
   font-family: var(--font-heading);
   font-size: var(--fs-16);
   font-weight: var(--font-heading-weight);
 }
 
 .detail {
+  min-width: 0;
   color: var(--text-secondary);
   font-size: var(--fs-13);
   font-variant-numeric: tabular-nums;

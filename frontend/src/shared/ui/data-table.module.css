@@ -43,6 +43,13 @@
   white-space: nowrap;
 }
 
+/* 不换行的列只在宽表里生效；窄屏堆叠时照常换行，不撑出横向滚动。 */
+@container (min-width: 640px) {
+  .table .nowrap {
+    white-space: nowrap;
+  }
+}
+
 /* 行标题只比其他单元格略重，日期、时间这类行标题整列不显得粗。 */
 .table .rowHeader {
   font-family: var(--font-heading);

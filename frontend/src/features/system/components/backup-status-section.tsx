@@ -31,7 +31,7 @@ export function BackupStatusSection() {
       title="状态"
       action={
         <Button icon={<DatabaseBackup size={16} />} busy={busy} onClick={begin}>
-          {busy ? "正在备份…" : "立即备份"}
+          {busy ? "正在备份" : "立即备份"}
         </Button>
       }
       footer={
