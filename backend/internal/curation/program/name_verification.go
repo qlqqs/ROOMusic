@@ -36,7 +36,11 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 	var values []curation.VerificationCandidate
 	add := func(track, field, old, value, external string, auth metadata.Authenticity, protected bool) {
 		if value != "" && (all || !protected && auth == metadata.Real && old != "") {
-			values = append(values, curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value})
+			v := curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value}
+			if !all {
+				v = v.WithPatchedName()
+			}
+			values = append(values, v)
 		}
 	}
 	recordings := map[string]sources.Track{}
@@ -92,8 +96,9 @@ func groupTitleCandidate(e catalog.CurationEvidence, id, title string) *curation
 		e.Authenticity["title"] != metadata.Real || e.Title == "" || e.Corrected["title"] || e.Automatic["title"] {
 		return nil
 	}
-	return &curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title, After: title,
-		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}
+	v := curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title,
+		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}.WithPatchedName()
+	return &v
 }
 
 func nameSourceOperation(ctx context.Context, q operations.Queryer, v curation.VerificationCandidate) (string, error) {
@@ -108,7 +113,7 @@ func saveNameDifferences(ctx context.Context, tx *sql.Tx, e catalog.CurationEvid
 		return err
 	}
 	for _, v := range structuralNameValues(e, m) {
-		if v.After == "" || sameText(v.Before, v.After) {
+		if v.ExternalValue == "" || sameText(v.Before, v.ExternalValue) {
 			continue
 		}
 		op, err := nameSourceOperation(ctx, tx, v)
@@ -200,7 +205,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 		return nil, err
 	}
 	v := groupTitleCandidate(e, group.ID, group.Title)
-	if v == nil || !sameText(want.After, group.Title) || !group.Complete || len(group.Editions) == 0 {
+	if v == nil || !sameText(cmp.Or(want.ExternalValue, want.After), group.Title) || !group.Complete || len(group.Editions) == 0 {
 		return nil, nil
 	}
 	for _, edition := range group.Editions {

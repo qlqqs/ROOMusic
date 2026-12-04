@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -74,12 +75,16 @@ func namePair(a, b string) (string, string) {
 	return min(a, b), max(a, b)
 }
 
+const legacyVerificationItems = `status<>'resolved' AND (
+ (kind IN ('verify_artist_credit','verify_artist_merge','verify_name') AND rule_version<2)
+ OR (kind='verify_name' AND status<>'in_progress' AND rule_version<$1))`
+
 // 迁移只能保存旧观察的原文。首次调度在事务中按当前字表计算名字键，并重分类旧的活动核对项。
 func (w *Writer) refreshLegacyNames(ctx context.Context) error {
 	var pending bool
 	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE legacy)
- OR EXISTS(SELECT FROM curation_pending_items WHERE kind IN ('verify_artist_credit','verify_artist_merge','verify_name') AND status<>'resolved' AND rule_version<2)
- OR EXISTS(SELECT FROM curation_artist_credit_proposals WHERE status='open' AND NOT evidence ? 'pair_low')`).Scan(&pending)
+ OR EXISTS(SELECT FROM curation_pending_items WHERE `+legacyVerificationItems+`)
+ OR EXISTS(SELECT FROM curation_artist_credit_proposals WHERE status='open' AND NOT evidence ? 'pair_low')`, nameTypoRuleVersion).Scan(&pending)
 	if err != nil || !pending {
 		return err
 	}
@@ -110,8 +115,10 @@ func (w *Writer) refreshLegacyNames(ctx context.Context) error {
 			}
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT 'proposal',id,evidence FROM curation_artist_credit_proposals WHERE status='open' AND NOT evidence ? 'pair_low'
- UNION ALL SELECT kind,id,evidence FROM curation_pending_items WHERE kind IN ('verify_artist_credit','verify_artist_merge','verify_name') AND status<>'resolved' AND rule_version<2`)
+	rows, err := tx.QueryContext(ctx, `WITH pending AS (
+ SELECT kind,id,evidence FROM curation_pending_items WHERE `+legacyVerificationItems+` ORDER BY id FOR UPDATE)
+ SELECT 'proposal',id,evidence FROM curation_artist_credit_proposals WHERE status='open' AND NOT evidence ? 'pair_low'
+ UNION ALL SELECT kind,id,evidence FROM pending`, nameTypoRuleVersion)
 	if err != nil {
 		return err
 	}
@@ -150,7 +157,12 @@ func (w *Writer) refreshLegacyNames(ctx context.Context) error {
 		case "proposal":
 			_, err = tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals SET evidence=evidence||jsonb_build_object('pair_low',$2::text,'pair_high',$3::text) WHERE id=$1`, c.id, a, b)
 		case "verify_name":
-			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET rule_version=2,status=CASE WHEN $2 THEN status ELSE 'resolved' END,resolution=CASE WHEN $2 THEN resolution ELSE 'kept' END WHERE id=$1 AND status<>'resolved'`, c.id, v.Structure && nearbyName(v.Before, v.After))
+			external := cmp.Or(v.ExternalValue, v.After)
+			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET rule_version=$5,
+ status=CASE WHEN rule_version<2 AND NOT $2 THEN 'resolved' ELSE status END,
+ resolution=CASE WHEN rule_version<2 AND NOT $2 THEN 'kept' ELSE resolution END,
+ evidence=evidence||jsonb_build_object('external_value',$3::text,'after',$4::text),updated_at=now()
+ WHERE id=$1`, c.id, v.Structure && nearbyName(v.Before, external), external, writableNameTypo(v.Before, external), nameTypoRuleVersion)
 		default:
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET rule_version=2,evidence=evidence||jsonb_build_object('pair_low',$2::text,'pair_high',$3::text) WHERE id=$1 AND status<>'resolved'`, c.id, a, b)
 		}

@@ -92,6 +92,9 @@ func (w *Worker) Run(ctx context.Context) {
 			err = w.writer.ReverifyCorrections(ctx)
 		}
 		if err == nil {
+			err = w.writer.ReverifyNameTypos(ctx)
+		}
+		if err == nil {
 			w.setState("running")
 			err = w.drainQueues(ctx, subjects)
 		}

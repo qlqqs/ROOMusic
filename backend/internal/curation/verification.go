@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -46,14 +48,35 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 
 func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
 
+const nameTypoRuleVersion = 3
+
+// WithPatchedName 为核对项及重新读取的外部佐证生成同一份建议值。
+func (v VerificationCandidate) WithPatchedName() VerificationCandidate {
+	v.After = writableNameTypo(v.Before, cmp.Or(v.ExternalValue, v.After))
+	return v
+}
+
+// 字段修正写入时会折叠空白，题面和预览也使用同一写法。
+func writableNameTypo(local, external string) string {
+	return metadata.NormalizeValue(patchNameTypo(local, external))
+}
+
 // QueueVerification 供程序匹配及巡检提交候选，已结清的同一证据不会重新排队。
 func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v VerificationCandidate) error {
 	if kind != "verify_name" && kind != "verify_artist_merge" || !uuid.Valid(v.ReleaseID) || digest == "" {
 		return operations.Invalid("invalid_input", "核对项种类或目标无效。")
 	}
 	// 文字纠正跳过规范化后相同的写法；不同本地身份即使仅有标点之别，也交给合并佐证规则。
-	if v.Before == "" || v.After == "" || (kind == "verify_name" && (!v.Structure || !nearbyName(v.Before, v.After))) {
+	if v.Before == "" || v.After == "" {
 		return nil
+	}
+	version := 2
+	if kind == "verify_name" {
+		if !v.Structure || !nearbyName(v.Before, cmp.Or(v.ExternalValue, v.After)) {
+			return nil
+		}
+		v = v.WithPatchedName()
+		version = nameTypoRuleVersion
 	}
 	if kind == "verify_artist_merge" && (!uuid.Valid(v.ArtistA) || !uuid.Valid(v.ArtistB) || v.ArtistA == v.ArtistB) {
 		return operations.Invalid("invalid_input", "艺人组合无效。")
@@ -67,7 +90,7 @@ func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v V
 	}
 	id := DerivedKey(v.ReleaseID, operations.Fingerprint([]any{kind, digest, v}))
 	_, err = tx.ExecContext(ctx, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,identity_digest,evidence)
- SELECT $1,'release',$2,$3,'waiting_model',2,$4,$4,$5::jsonb WHERE NOT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE name_low=$5::jsonb->>'pair_low' AND name_high=$5::jsonb->>'pair_high') ON CONFLICT(id) DO NOTHING`, id, v.ReleaseID, kind, digest, raw)
+ SELECT $1,'release',$2,$3,'waiting_model',$6,$4,$4,$5::jsonb WHERE NOT EXISTS(SELECT FROM curation_artist_negative_pairs WHERE name_low=$5::jsonb->>'pair_low' AND name_high=$5::jsonb->>'pair_high') ON CONFLICT(id) DO NOTHING`, id, v.ReleaseID, kind, digest, raw, version)
 	return err
 }
 
@@ -251,9 +274,13 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		if nameProof == nil {
 			return p, noEvidence()
 		}
+		compared := nameProof.After
+		if v.Structure {
+			compared = cmp.Or(nameProof.ExternalValue, compared)
+		}
 		*v = nameProof.VerificationCandidate
 		p.nameProof = nameProof
-		if !v.Structure || !nearbyName(v.Before, v.After) {
+		if !v.Structure || !nearbyName(v.Before, compared) {
 			return p, noEvidence()
 		}
 		var original string

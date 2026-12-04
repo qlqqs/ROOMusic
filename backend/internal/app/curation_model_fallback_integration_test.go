@@ -231,13 +231,18 @@ func TestPostgreSQL整理联网额度与单项额度(t *testing.T) {
 
 func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 	for _, tc := range []struct {
-		name, local, remote, verdict string
+		name, local, remote, verdict, corrected string
+		legacy                                  bool
 	}{
-		{"错字", "合成正试专辑", "合成正式专辑", "typo"},
-		{"繁简", "合成正式專輯", "合成正式专辑", ""},
-		{"大小写", "COAST LETTERS", "Coast Letters", ""},
-		{"标点", "海岸：来信", "海岸 来信", ""},
-		{"外部特殊写法", "海岸的来信", "海岸来信", "keep"},
+		{"错字", "合成正试专辑", "合成正式专辑", "typo", "合成正式专辑", false},
+		{"只换日文错字", "沙雪―リムルル―", "紗雪 —リムルル—", "typo", "紗雪―リムルル―", false},
+		{"补前缀保留本地大小写", "Samurai Spirits Arrange Sound Trax", "侍魂 SAMURAI SPIRITS ARRANGE SOUND TRAX", "typo", "侍魂 Samurai Spirits Arrange Sound Trax", false},
+		{"合成校验失败用外部原文", "CoastXetters!", "COAST Letters?", "typo", "COAST Letters?", false},
+		{"旧版未决项", "巌蛇羅―ガンダラ―", "巌陀羅 —ガンダラ—", "typo", "巌陀羅―ガンダラ―", true},
+		{"繁简", "合成正式專輯", "合成正式专辑", "", "", false},
+		{"大小写", "COAST LETTERS", "Coast Letters", "", "", false},
+		{"标点", "海岸：来信", "海岸 来信", "", "", false},
+		{"外部特殊写法", "海岸的来信", "海岸来信", "keep", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			artist := metricArtist{ID: uuid.New(), Name: "甲艺人"}
@@ -260,22 +265,58 @@ func TestPostgreSQL整理专辑名字只纠正有佐证的错字(t *testing.T) {
 			defer tx.Rollback()
 			requireCurationOK(t, curation.QueueVerification(t.Context(), tx, "verify_name", program.IdentityDigest(evidence[target]), curation.VerificationCandidate{ReleaseID: target, Field: "title", Before: tc.local, After: tc.remote, Structure: true, ExternalID: remote.ID, ExternalValue: tc.remote, OperationID: link.OperationID}))
 			requireCurationOK(t, tx.Commit())
-			f.configure(t, &f.admin)
 			if tc.verdict != "" {
 				verify := programString(t, f.application, `SELECT id FROM curation_pending_items WHERE target_id=$1 AND kind='verify_name'`, target)
-				f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: verify, Verdict: tc.verdict, Reason: "核对来源的标题和曲目"})
+				if tc.corrected != "" {
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1
+						AND rule_version=3 AND evidence->>'after'=$2 AND evidence->>'external_value'=$3`, verify, tc.corrected, tc.remote)
+				}
+				if tc.legacy {
+					mustExec(t, f.application, `UPDATE curation_pending_items SET rule_version=2,
+						evidence=evidence||jsonb_build_object('after',$2::text) WHERE id=$1`, verify, tc.remote)
+				}
+				f.configure(t, &f.admin)
+				answer := curation.VerificationInput{ItemID: verify, Verdict: tc.verdict, Reason: "核对来源的标题和曲目"}
+				reply := func(request schedulerRequest) {
+					t.Helper()
+					if tc.corrected != "" {
+						items, found, err := metricsPendingItems(curationRulePrompt(t, request))
+						requireCurationOK(t, err)
+						if !found || len(items) != 1 || items[0].ID != verify {
+							t.Fatalf("模型题面缺少核对项 %s：%+v", verify, items)
+						}
+						if got := items[0].Evidence.After; got != tc.corrected {
+							t.Errorf("模型题面的改后值 = %q，期望 %q", got, tc.corrected)
+						}
+					}
+					request.answerItems(t, answer)
+				}
+				first := f.next(t, false)
+				conversation := f.item(t, verify).ConversationID
+				reply(first)
+				if tc.legacy {
+					schedulerWait(t, "旧版核对项结案或重排", func() bool {
+						item := f.item(t, verify)
+						return item.Status == "resolved" || item.ConversationID != conversation
+					})
+					if f.item(t, verify).Status != "resolved" {
+						reply(f.next(t, false))
+					}
+				}
 				if tc.verdict == "typo" {
 					modelWaitResolution(t, f, verify, "model_verified")
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items
+						WHERE id=$1 AND evidence->>'after'=$2 AND evidence->>'external_value'=$3`, verify, tc.corrected, tc.remote)
 					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective e JOIN releases r ON r.id=e.id
-						WHERE r.id=$1 AND r.title=$2 AND e.title=$3`, target, tc.local, tc.remote)
+						WHERE r.id=$1 AND r.title=$2 AND e.title=$3`, target, tc.local, tc.corrected)
 					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM catalog_automatic_values
 						WHERE release_id=$1 AND track_id IS NULL AND field='title' AND model AND shown
-						AND writer_level=$2 AND text_value=$3`, target, catalog.LevelModelReference, tc.remote)
+						AND writer_level=$2 AND text_value=$3`, target, catalog.LevelModelReference, tc.corrected)
 					var correction governance.CorrectionState
 					getJSON(t, f.application, &f.admin, "/api/v1/releases/"+target+"/corrections", &correction)
 					var op string
 					for _, field := range correction.Fields {
-						if field.Field == "title" && field.ScanValue == tc.local && field.EffectiveValue == tc.remote && field.Auto != nil && field.Auto.Value == tc.remote {
+						if field.Field == "title" && field.ScanValue == tc.local && field.EffectiveValue == tc.corrected && field.Auto != nil && field.Auto.Value == tc.corrected {
 							op = field.Auto.OperationID
 							break
 						}
