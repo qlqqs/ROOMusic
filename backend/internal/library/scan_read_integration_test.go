@@ -246,7 +246,7 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 			t.Errorf("第 %d 次升版扫描统计 %+v", i+1, stats)
 		}
 		for path, e := range readIncrementalTestCache(t, f, root) {
-			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c10.f1" || e.SeenScanID != scan.ID {
+			if e.ParserVersion != parser.CacheVersion(".flac") || e.ParserVersion != "c11.f1" || e.SeenScanID != scan.ID {
 				t.Errorf("第 %d 次扫描 %s 的真实格式缓存 = %+v", i+1, path, e)
 			}
 		}
@@ -288,7 +288,7 @@ func TestPostgreSQLScanReadID3PrefixedFLACInvalidatesUnknownCache(t *testing.T) 
 		t.Errorf("有旧未知格式缓存时的扫描统计为 %+v，期望重新解析并刷新缓存", stats)
 	}
 	cache := readIncrementalTestCache(t, f, root)[relative]
-	if cache.ParserVersion != "c10.f1" || cache.SeenScanID != scan.ID || cache.Observation.Format != ".flac" {
+	if cache.ParserVersion != "c11.f1" || cache.SeenScanID != scan.ID || cache.Observation.Format != ".flac" {
 		t.Errorf("刷新后的缓存为 %+v，期望当前扫描写入真实 FLAC 格式缓存", cache)
 	}
 	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id

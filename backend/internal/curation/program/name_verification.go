@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -17,10 +18,37 @@ import (
 )
 
 // 同一套比较从实际曲目和发行资料得出可纠正的字段。提案不能提供身份、结构或外部值。
-func structuralNameValues(e catalog.CurationEvidence, m MatchResult) []curation.VerificationCandidate {
-	return matchNameValues(e, m, false)
+type featuredNameEvidence struct {
+	original, credit string
 }
-func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []curation.VerificationCandidate {
+
+func structuralNameValues(ctx context.Context, q operations.Queryer, e catalog.CurationEvidence, m MatchResult) ([]curation.VerificationCandidate, error) {
+	var featured map[string]featuredNameEvidence
+	if slices.ContainsFunc(e.Tracks, func(t catalog.CurationTrack) bool { return len(metadata.TitleFeaturedArtists(t.ScanTitle)) > 0 }) {
+		rows, err := q.QueryContext(ctx, `SELECT t.id::text,o.value,t.scan_tags->>'title_featured_artist'
+ FROM tracks t JOIN media m ON m.id=t.medium_id JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
+ WHERE m.release_id=$1 AND t.scan_tags ? 'title_featured_artist'`, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		featured = make(map[string]featuredNameEvidence)
+		for rows.Next() {
+			var id string
+			var f featuredNameEvidence
+			if err = rows.Scan(&id, &f.original, &f.credit); err != nil {
+				return nil, err
+			}
+			featured[id] = f
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return matchNameValues(e, m, false, featured), nil
+}
+
+func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool, featured map[string]featuredNameEvidence) []curation.VerificationCandidate {
 	if m.Status != "matched" || m.Level == "artist" {
 		return nil
 	}
@@ -36,7 +64,11 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 	var values []curation.VerificationCandidate
 	add := func(track, field, old, value, external string, auth metadata.Authenticity, protected bool) {
 		if value != "" && (all || !protected && auth == metadata.Real && old != "") {
-			values = append(values, curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value})
+			v := curation.VerificationCandidate{ReleaseID: e.ID, TrackID: track, Field: field, Before: old, After: value, Structure: true, ExternalID: external, ExternalValue: value}
+			if !all {
+				v = v.WithPatchedName()
+			}
+			values = append(values, v)
 		}
 	}
 	recordings := map[string]sources.Track{}
@@ -64,7 +96,16 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 			}
 		}
 	} else if r := m.Recording; r != nil && len(e.Tracks) == 1 {
-		if known, within := compareLength(e.Tracks[0].DurationSeconds, r.LengthMS); !known || !within || verifyRecording(e, *r).Contradicted {
+		t := e.Tracks[0]
+		credit := matchingTrackCredit(t)
+		if f, ok := featured[t.ID]; ok {
+			credit = trackMatchCredit{artist: f.original, guests: metadata.MissingFeaturedArtists(f.original, metadata.CanonicalArtistNames(f.credit))}
+		}
+		check := compareRecording(e, *r, "model", credit)
+		// 已对应的录音允许核对主艺人的小幅拼写差异；曲名、时长和标识仍须吻合。
+		if check.Contradicted && !(len(credit.guests) > 0 && t.ExternalID != "" && t.ExternalID == r.ID &&
+			check.TitleMatch && check.Within == 1 && slices.Equal(check.Conflicts, []string{"artist_mismatch"}) &&
+			(curation.VerificationCandidate{Before: credit.artist, After: credits(credit.external(r.Artists))}).NearbyName()) {
 			return nil
 		}
 		pairs = []TrackPair{{e.Tracks[0].ID, r.ID}}
@@ -82,7 +123,32 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool) []cura
 			continue
 		}
 		add(t.ID, apicontract.MatchedNameTitle, t.Title, cmp.Or(ext.Title, ext.RecordingTitle), ext.RecordingID, t.Authenticity["title"], t.TitleCorrected || t.TitleAutomatic)
-		add(t.ID, apicontract.MatchedNameArtist, t.Artist, credits(ext.Artists), ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
+		external := credits(ext.Artists)
+		f, hasGuests := featured[t.ID]
+		if hasGuests && (sameArtist(f.original, external) || sameArtist(t.Artist, external)) {
+			continue
+		}
+		local, suffix := t.Artist, ""
+		if hasGuests {
+			var externalNames []string
+			for _, a := range ext.Artists {
+				externalNames = append(externalNames, a.Name)
+			}
+			guests := metadata.MissingFeaturedArtists(f.original, metadata.CanonicalArtistNames(f.credit))
+			if missing := metadata.MissingFeaturedArtists(strings.Join(externalNames, " / "), guests); len(missing) > 0 {
+				local = f.original
+				suffix = " feat. " + metadata.NormalizeValue(strings.Join(missing, " / "))
+			}
+		}
+		start := len(values)
+		add(t.ID, apicontract.MatchedNameArtist, local, external, ext.RecordingID, t.Authenticity["artist"], t.ArtistCorrected || t.ArtistAutomatic)
+		if suffix != "" && len(values) > start {
+			// 只对原署名纠错；核对与撤销仍以含曲名嘉宾的完整现值为准。
+			v := &values[start]
+			v.Before = t.Artist
+			v.TitleFeaturedSuffix = suffix
+			v.After = metadata.NormalizeValue(v.After + suffix)
+		}
 	}
 	return values
 }
@@ -92,8 +158,9 @@ func groupTitleCandidate(e catalog.CurationEvidence, id, title string) *curation
 		e.Authenticity["title"] != metadata.Real || e.Title == "" || e.Corrected["title"] || e.Automatic["title"] {
 		return nil
 	}
-	return &curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title, After: title,
-		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}
+	v := curation.VerificationCandidate{ReleaseID: e.ID, Field: apicontract.MatchedNameTitle, Before: e.Title,
+		ExternalType: "release_group", ExternalID: id, ExternalValue: title, Structure: true}.WithPatchedName()
+	return &v
 }
 
 func nameSourceOperation(ctx context.Context, q operations.Queryer, v curation.VerificationCandidate) (string, error) {
@@ -107,8 +174,16 @@ func saveNameDifferences(ctx context.Context, tx *sql.Tx, e catalog.CurationEvid
 	if err := saveMatchNames(ctx, tx, e, m); err != nil {
 		return err
 	}
-	for _, v := range structuralNameValues(e, m) {
-		if v.After == "" || sameText(v.Before, v.After) {
+	values, err := structuralNameValues(ctx, tx, e, m)
+	if err != nil {
+		return err
+	}
+	for _, v := range values {
+		compared := v.ExternalValue
+		if v.TitleFeaturedSuffix != "" {
+			compared = v.After
+		}
+		if compared == "" || sameText(v.Before, compared) {
 			continue
 		}
 		op, err := nameSourceOperation(ctx, tx, v)
@@ -170,7 +245,11 @@ func (m *ModelMatcher) currentNameCandidate(ctx context.Context, e catalog.Curat
 			}
 			return nil, err
 		}
-		for _, v := range structuralNameValues(e, match) {
+		values, err := structuralNameValues(ctx, m.db, e, match)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range values {
 			if v.Field != want.Field || v.TrackID != want.TrackID {
 				continue
 			}
@@ -200,7 +279,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 		return nil, err
 	}
 	v := groupTitleCandidate(e, group.ID, group.Title)
-	if v == nil || !sameText(want.After, group.Title) || !group.Complete || len(group.Editions) == 0 {
+	if v == nil || !sameText(cmp.Or(want.ExternalValue, want.After), group.Title) || !group.Complete || len(group.Editions) == 0 {
 		return nil, nil
 	}
 	for _, edition := range group.Editions {
@@ -272,7 +351,7 @@ func (m *ModelMatcher) RetryStaleVerification(ctx context.Context, item curation
 }
 
 func saveMatchNames(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, m MatchResult) error {
-	values := matchNameValues(e, m, true)
+	values := matchNameValues(e, m, true, nil)
 	if len(values) == 0 {
 		return nil
 	}

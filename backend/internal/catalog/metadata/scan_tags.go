@@ -27,6 +27,7 @@ type ScanComment struct {
 
 // ScanTags 随曲目保存当前物理文件的标签事实，指针区分缺失值与显式零值。
 type ScanTags struct {
+	TitleFeaturedArtist string                        `json:"title_featured_artist,omitempty"`
 	TrackTotal          int                           `json:"track_total,omitempty"`
 	DiscTotal           int                           `json:"disc_total,omitempty"`
 	ReleaseDate         *ScanDate                     `json:"release_date,omitempty"`

@@ -21,9 +21,10 @@ const correctionMode = "model_correction"
 
 type correctionSource struct {
 	FillCitation
-	Directory string `json:"directory,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Cue       string `json:"cue,omitempty"`
+	ModelArtist string `json:"model_artist,omitempty"`
+	Directory   string `json:"directory,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Cue         string `json:"cue,omitempty"`
 }
 type correctionValue struct {
 	release, track, field, display, scan, value string
@@ -65,7 +66,7 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 		byField := map[groupKey][]int{}
 		var keys []groupKey
 		for i, c := range checks {
-			if c.omitted {
+			if c.omitted || c.sameFeaturedArtist {
 				continue
 			}
 			_, member := files[c.Source.File]
@@ -142,10 +143,41 @@ func correctionWrites(item FillItem, checks []FillCheck) []correctionValue {
 				}
 				v.split = &split
 			}
+			if f := files[c.Target]; c.Field == "artist" && f.ScanTags.TitleFeaturedArtist != "" {
+				var proposed []string
+				for _, i := range indices {
+					proposed = append(proposed, checks[i].Value)
+				}
+				v.addTitleGuests(f.missingTitleGuests(strings.Join(proposed, " / ")), proposed)
+			}
 			out = append(out, v)
 		}
 	}
 	return out
+}
+
+func (v *correctionValue) addTitleGuests(added, proposed []string) {
+	if len(added) == 0 {
+		return
+	}
+	v.value += " feat. " + strings.Join(added, " / ")
+	// 重核时还原模型各行，引用仍只校验模型提交的那部分。
+	for i, name := range proposed {
+		v.sources[i].ModelArtist = name
+	}
+	if s := v.split; s != nil {
+		// 多值标签的空连接词在合成展示中使用斜杠。
+		if s.Joins[0] == "" {
+			for i := range s.Joins {
+				s.Joins[i] = " / "
+			}
+		}
+		s.Parts = append(s.Parts, added...)
+		s.Joins = append(s.Joins, " feat. ")
+		for range added[1:] {
+			s.Joins = append(s.Joins, " / ")
+		}
+	}
 }
 
 // 同一范围的值和出处共用一个操作编号。

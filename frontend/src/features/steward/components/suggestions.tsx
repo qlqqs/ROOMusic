@@ -1,4 +1,4 @@
-import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, MicVocal, Play, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, MicVocal, Play, ScanSearch, Sparkles, Users, type LucideIcon } from "lucide-react";
 import type { StewardPageContext } from "../context/context";
 import { handoffPrompts } from "../handoff-prompts";
 import styles from "./suggestions.module.css";
@@ -7,13 +7,14 @@ export type Suggestion = { icon: LucideIcon; text: string };
 
 const general: readonly Suggestion[] = [
   { icon: CalendarPlus, text: "最近添加了哪些专辑" },
+  { icon: ScanSearch, text: "分析这次新入库歌曲的整理" },
   { icon: FileQuestion, text: "哪些专辑信息还不全" },
   { icon: Play, text: "继续播放上次的内容" },
 ];
 
 /**
  * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；待处理页是与“交给管家”同源的三句；
- * 其他页面与整页对话（没有页面上下文）是通用的三条。
+ * 其他页面与整页对话（没有页面上下文）是通用的四条。
  */
 export function suggestionsOf(page: StewardPageContext | null): readonly Suggestion[] {
   if (page === null) return general;

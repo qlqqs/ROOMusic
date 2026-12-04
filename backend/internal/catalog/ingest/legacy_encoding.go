@@ -111,6 +111,9 @@ func decodeCandidateLegacy(observations []SourceObservation) []SourceObservation
 			}
 			o.FieldSources[field] = "legacy_encoding"
 		}
+		if !o.InferredFields["title"] {
+			o.ScanTags = o.ScanTags.WithTitleFeaturedArtist(o.Title, o.Artist, o.ArtistTagEvidence)
+		}
 	}
 	return ordered
 }

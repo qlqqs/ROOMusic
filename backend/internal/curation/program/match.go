@@ -99,6 +99,43 @@ func credits(names []sources.Credit) string {
 	return b.String()
 }
 
+type trackMatchCredit struct {
+	artist string
+	guests []string
+}
+
+// 曲名列出的嘉宾只影响展示。匹配保留主艺人及原标签已明确给出的名字。
+func matchingTrackCredit(t catalog.CurationTrack) trackMatchCredit {
+	guests := metadata.TitleFeaturedArtists(t.ScanTitle)
+	if len(guests) == 0 {
+		return trackMatchCredit{artist: t.Artist}
+	}
+	guests = metadata.MissingFeaturedArtists(t.FirstArtistCredit, guests)
+	names := metadata.CanonicalArtistNames(t.Artist)
+	end := len(names)
+	for end > 1 && slices.Contains(guests, names[end-1]) {
+		end--
+	}
+	if end == len(names) {
+		return trackMatchCredit{artist: t.Artist}
+	}
+	return trackMatchCredit{artist: strings.Join(names[:end], " / "), guests: names[end:]}
+}
+
+func (c trackMatchCredit) external(artists []sources.Credit) []sources.Credit {
+	isGuest := func(a sources.Credit) bool {
+		return slices.ContainsFunc(c.guests, func(guest string) bool { return sameArtist(guest, a.Name) })
+	}
+	if len(c.guests) == 0 || !slices.ContainsFunc(artists, isGuest) {
+		return artists
+	}
+	kept := slices.DeleteFunc(slices.Clone(artists), isGuest)
+	if len(kept) > 0 {
+		kept[len(kept)-1].JoinPhrase = ""
+	}
+	return kept
+}
+
 func looseKey(s string) string  { return textnorm.Loose(textnorm.MatchText(s)) }
 func sameText(a, b string) bool { key := looseKey(a); return key != "" && key == looseKey(b) }
 

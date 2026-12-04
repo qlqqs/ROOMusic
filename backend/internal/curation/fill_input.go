@@ -378,6 +378,25 @@ func fillCreditField(role string) string {
 	return role
 }
 
+// 校验出处时使用补全前的姓名集合；模型仍看到扫描实际采用的完整署名。
+func (f FillFile) originalArtistNames() []string {
+	return metadata.CanonicalArtistNames(strings.Join(f.Real["artist"], " / "))
+}
+
+func (f FillFile) missingTitleGuests(proposed string) []string {
+	full := metadata.CanonicalArtistNames(f.ScanTags.TitleFeaturedArtist)
+	added := metadata.MissingFeaturedArtists(strings.Join(f.Real["artist"], " / "), full)
+	return metadata.MissingFeaturedArtists(proposed, added)
+}
+
+func (f FillFile) sameFeaturedArtist(proposed string) bool {
+	names := append(metadata.CanonicalArtistNames(proposed), f.missingTitleGuests(proposed)...)
+	full := metadata.CanonicalArtistNames(f.ScanTags.TitleFeaturedArtist)
+	slices.Sort(names)
+	slices.Sort(full)
+	return slices.Equal(names, full)
+}
+
 func (f FillFile) segments() []string { return strings.Split(path.Clean(f.Path), "/") }
 
 func fillScanValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string]map[string]string, error) {

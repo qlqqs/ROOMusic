@@ -18,6 +18,9 @@
   Vorbis 为 `ALBUMARTIST → ALBUM_ARTIST → ALBUM ARTIST`；ID3 为 `TPE2 → TXXX:ALBUMARTIST → TXXX:ALBUM_ARTIST/TXXX:ALBUM ARTIST`；
   M4A 为 `aART → ----:ALBUMARTIST → ----:ALBUM_ARTIST/----:ALBUM ARTIST`；三种入口最后均回退到 `ALBUMPERFORMER`（ID3/M4A 保留 `TXXX:`/`----:` 前缀）。同级合并，全部键记入 `album_artist` 原文证据，`ALBUMPERFORMER` 不当署名。
   `ARTISTS` 和 `FEATURING` 在三种入口记为 `track_artist`，与 `feat.` 拆出的艺人共用姓名拆分、去重及曲目艺人路径，不归 performer。
+- 物理文件和 CUE 虚拟轨已有曲目艺人标签时，从曲名的 `()`、`[]`、`（）` 括注开头，或正文两侧有空格的独立 `feat.`、`ft.`、`featuring` 取嘉宾，忽略大小写；`with` 不作曲名嘉宾标记。嘉宾按上述姓名规则拆分，保留逗号和 `&`，按出现顺序去重。原署名已有的名字（含逗号列出的同名嘉宾）不重复补入。
+- 有新增嘉宾时，`scan_tags.title_featured_artist` 保存“原展示署名 feat. 嘉宾”，多位嘉宾以 ` / ` 连接；曲名及原始署名证据照录。曲目展示和艺人链接使用补全的署名。专辑艺人推断、目录艺人核对、合辑投票与发行分组仍用原标签。`CommonVersion=11` 使下次扫描重读各格式。
+- 整理侧对曲名补入的嘉宾：模型试填与核对按原标签署名或补全署名比较，两者之一相同即无改动；模型确实修正曲目艺人时，写入值补上模型值中缺少的曲名嘉宾（`metadata.MissingFeaturedArtists`），拆分结果追加 ` feat. ` 连接。录音搜索、单曲与录音比对、插件反查和部分配对使用 `matchingTrackCredit`：从展示署名末尾去掉不在第一条原始艺人标签中的曲名嘉宾，外部署名中的同名嘉宾同样去掉后再比较。`verify_name` 的曲目艺人按原署名与外部比较，候选 `after` 保留本地曲名嘉宾。已知局限：多条独立艺人标签中后一条恰与曲名嘉宾同名时，匹配阶段也会把它当嘉宾去掉，展示不受影响。
   ID3 文本帧保留全部 NUL 值；TXXX 按编码解出描述与值，描述去空白转大写后交给通用标签入口。
 - **署名角色表**：`metadata.Credit{Role,Name,Detail,Source}` 的 `detail/source` 随暂存 JSON 保存（空 source 等于 tag）。
   `MapCreditRole` 与 `MapInstrument` 的表版本为 `CreditRoleTableVersion=1`；匹配先去首尾空白、小写、压连续空白，再去结尾 ` by`，不做相似度匹配。

@@ -773,6 +773,10 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		}
 	}
 	albumTypes, _ := catalog.NormalizeAlbumTypes(observation.AlbumTypeTags)
+	evidence := cueArtistTagEvidence(parent, document, cue, fieldSources)
+	if !observation.InferredFields["title"] {
+		observation.ScanTags = observation.ScanTags.WithTitleFeaturedArtist(observation.Title, observation.Artist, evidence)
+	}
 	return ingest.SourceObservation{
 		Format: observation.Format, ScanTags: observation.ScanTags,
 		LegacyText:            observation.LegacyText,
@@ -825,7 +829,7 @@ func buildCueVirtualObservation(parent parser.AudioObservation, document parser.
 		ArtworkRelativePath:   parentRelative,
 		ParserVersion:         parser.CacheVersion(parent.Format, fileIDKeys...),
 		ContentFingerprint:    parent.ContentFingerprint,
-		ArtistTagEvidence:     cueArtistTagEvidence(parent, document, cue, fieldSources),
+		ArtistTagEvidence:     evidence,
 	}
 }
 

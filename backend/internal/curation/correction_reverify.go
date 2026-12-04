@@ -214,7 +214,12 @@ func rebuildCorrectionSlot(slot FillSlot, values []correctionValue) []FillCheck 
 		}
 		names := []string{v.value}
 		if fillArtist(v.field) {
-			if v.split != nil {
+			if len(v.sources) > 0 && v.sources[0].ModelArtist != "" {
+				names = nil
+				for _, s := range v.sources {
+					names = append(names, s.ModelArtist)
+				}
+			} else if v.split != nil {
 				names = v.split.Parts
 			} else {
 				names = strings.Split(v.value, " / ")

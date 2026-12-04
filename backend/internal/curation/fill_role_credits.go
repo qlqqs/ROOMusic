@@ -86,7 +86,7 @@ func CheckFillAnswers(item FillItem, answers []FillCheck) []FillCheck {
 		c := &checks[i]
 		a := answers[i]
 		c.Carried = a.Carried
-		if c.Accepted {
+		if c.Accepted || c.sameFeaturedArtist {
 			continue
 		}
 		if a.Carried {

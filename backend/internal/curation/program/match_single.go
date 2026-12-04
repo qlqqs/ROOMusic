@@ -134,9 +134,13 @@ func decideRecordingText(e catalog.CurationEvidence, result MatchResult) MatchRe
 		if t.Authenticity["title"] != metadata.Real || t.Authenticity["artist"] != metadata.Real || len(cs) == 0 {
 			return uncertain(result, "ambiguous")
 		}
+		credit := matchingTrackCredit(t)
 		for _, r := range passing {
 			if !sameCredits(cs, r.Artists) {
-				return uncertain(result, "ambiguous")
+				cs = credit.external(cs)
+				if !sameCredits(cs, credit.external(r.Artists)) {
+					return uncertain(result, "ambiguous")
+				}
 			}
 		}
 		for _, c := range result.Candidates {

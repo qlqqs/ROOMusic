@@ -347,7 +347,7 @@ func localNames(e catalog.CurationEvidence, mode string) SearchNames {
 			n.Title = t.Title
 		}
 		if !t.ArtistPlaceholder {
-			n.Artist = t.Artist
+			n.Artist = matchingTrackCredit(t).artist
 		}
 	} else {
 		if !e.TitlePlaceholder {

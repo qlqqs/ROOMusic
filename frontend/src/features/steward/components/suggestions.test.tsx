@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { StewardPageContext } from "../context/context";
 import { suggestionsOf } from "./suggestions";
 
-const general = ["最近添加了哪些专辑", "哪些专辑信息还不全", "继续播放上次的内容"];
+const general = ["最近添加了哪些专辑", "分析这次新入库歌曲的整理", "哪些专辑信息还不全", "继续播放上次的内容"];
 const album = ["核对此专辑的信息", "找出同一作品的其他版本", "播放此专辑"];
 
 it.each<{ page: StewardPageContext | null; expected: readonly string[] }>([

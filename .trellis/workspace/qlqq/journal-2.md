@@ -1633,3 +1633,29 @@ VerifyEvidence 提示词按名字核对、艺人身份、发行并入分块，�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 106: 曲名 feat. 嘉宾计入曲目艺人；改错字保留本地标点
+<!-- trellis-session: v=2 fp=129dfa12d4727c36 -->
+
+**Date**: 2026-12-04
+**Task**: 曲名 feat. 嘉宾计入曲目艺人；改错字保留本地标点
+**Branch**: `main`
+
+### Summary
+
+分析 12-04 新入库专辑整理情况，发现两类缺口并由程序直接处理：曲名 feat./ft./featuring 嘉宾补入曲目艺人（CommonVersion 11，不影响专辑艺人推断、合辑与分组）；verify_name 错字修正以本地原文为底只换错字，旧未决项重合成、已写入的错字修正升级时经正常写入路径改写（rule_version 3）。两者合并后带曲名嘉宾的曲目艺人只对原署名改错字再接嘉宾。管家通用建议加入“分析这次新入库歌曲的整理”。本地 main 已快进，未推送、未部署。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `55eeb748` | feat(scan): 曲名 feat. 嘉宾计入曲目艺人 |
+| `4ebfc0ba` | feat(curation): 名字核对改错字只替换写错的字，保留本地标点 |
+| `2ab82bb8` | merge: 改错字保留本地标点并入曲名嘉宾分支 |
+| `e4fc2ee0` | docs(spec): 名字核对错字合成说明带曲名嘉宾的曲目艺人 |
+| `e0e90a8a` | feat(steward): 通用建议加入“分析这次新入库歌曲的整理” |
+
+### Status
+
+[OK] **Completed**

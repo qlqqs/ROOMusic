@@ -10,6 +10,7 @@ import (
 func finalizeTags(observation *AudioObservation) {
 	finalScanTags(observation)
 	observation.collectLegacyArtists()
+	observation.ScanTags = observation.ScanTags.WithTitleFeaturedArtist(observation.Title, observation.Artist, observation.ArtistTagEvidence)
 	finalizeWorkTags(observation)
 	addLyricsCredits(observation)
 	observation.Credits = metadata.CanonicalCredits(observation.Credits)

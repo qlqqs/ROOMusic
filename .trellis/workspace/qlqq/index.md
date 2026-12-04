@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 105
+- **Total Sessions**: 106
 - **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1635 | Active |
+| `journal-2.md` | ~1661 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 106 | 2026-12-04 | 曲名 feat. 嘉宾计入曲目艺人；改错字保留本地标点 | `55eeb748`, `4ebfc0ba`, `2ab82bb8`, `e4fc2ee0`, `e0e90a8a` | `main` |
 | 105 | 2026-12-04 | 全库重扫：插件重查、全新重做与旧操作清理 | `a4f3182f`, `bddbe7b7`, `254a732c` | `main` |
 | 104 | 2026-12-04 | 待处理页：四个管理页合一（多来源） | `84c7c0e3`, `fec644dc`, `3cf9fabe`, `f3900342`, `7afc5ef9`, `cc3e9701`, `18d78fd4`, `70fd329c`, `ede763b2`, `c702f27e`, `3541b761` | `main` |
 | 103 | 2026-12-04 | 界面样式审查三批：共用组件、简陋页面、布局收尾 | `8deb284f`, `317ed1ec`, `2de240c7`, `266dc822`, `defcb65c`, `71a95b6b`, `2182739a`, `ce635779`, `aa96cc11`, `e34cf62f`, `c3a44447`, `3c583b44`, `6be371ee`, `f3b4d47a`, `2ed0070a`, `2d4422cf`, `9efd59bb`, `c9e0a0db`, `a35a8c96`, `78d37225`, `04947c8e`, `57c9a444`, `729c4cdb`, `f9f14565`, `a15fb9b1`, `94dd0851`, `b6e710de`, `ecdd0966`, `5848c159`, `b6bdad83`, `e36001d4`, `42576a18`, `70ce4393`, `206826ab`, `788553bd`, `e7f3b3f4`, `91ec246b`, `848205de`, `e8ff12ca`, `f05bc875`, `e2f035e4`, `31f5b160`, `f2dde90a`, `e8c8ce59`, `a8a284fd`, `306fbcaa`, `30d7905a`, `79f85e77`, `c5aee5aa` | `main` |

@@ -77,8 +77,12 @@ func persistTrack(ctx context.Context, tx *sql.Tx, scanID, rootID, mediumID stri
 		return "", err
 	}
 	var scanTags []byte
+	artist := observation.Artist
 	if observation.ScanTags != nil {
 		tags := *observation.ScanTags
+		if tags.TitleFeaturedArtist != "" {
+			artist = tags.TitleFeaturedArtist
+		}
 		if tags.DiscTotal > 0 && disc > tags.DiscTotal {
 			tags.DiscTotal = disc
 		}
@@ -88,7 +92,7 @@ func persistTrack(ctx context.Context, tx *sql.Tx, scanID, rootID, mediumID stri
 			return "", err
 		}
 	}
-	trackArtist := metadata.CanonicalTrackArtist(observation.Artist)
+	trackArtist := metadata.CanonicalTrackArtist(artist)
 	if plan.TrackID == "" {
 		trackID := uuid.New()
 		_, err := tx.ExecContext(ctx, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind,source_identity,duration_seconds,codec,sample_rate,channels,bitrate,bit_depth,cue_sheet_path,cue_parent_relative_path,cue_referenced_file,cue_index_frames,cue_end_frames,cue_isrc,content_fingerprint,source_size,source_modified_at,lyrics,lyrics_source,work_title,work_catalog,work_index,movement_number,movement_title,work_source,sort_position,scan_tags)
