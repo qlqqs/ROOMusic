@@ -1686,3 +1686,25 @@ VerifyEvidence 提示词按名字核对、艺人身份、发行并入分块，�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 108: 管家按条件筛选曲库
+<!-- trellis-session: v=2 fp=8189215fe2883a5e -->
+
+**Date**: 2026-12-04
+**Task**: 管家按条件筛选曲库
+**Branch**: `main`
+
+### Summary
+
+search_library、list_albums 新增 where：all/any 两层、最多 8 个条件，比较方式含正则（≤200 字符，先校验）；条件编译为参数化 SQL，单条语句限 8 秒，超时转 validation_failed。整理字段（显示层、MB 匹配层级、最近扫描新增）仅管理员可用；字段权限错误用 validation_failed，因为 permission_denied 的说明会被运行时换成固定文字。结果带 matched 和 matched_release_id。A1–A8 定向用例通过，依赖门禁新增 libraryfilter 规则。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `aeb0f82f` | feat(steward): search_library 与 list_albums 支持按字段条件筛选 |
+
+### Status
+
+[OK] **Completed**

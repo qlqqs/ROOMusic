@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 107
+- **Total Sessions**: 108
 - **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1688 | Active |
+| `journal-2.md` | ~1710 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 108 | 2026-12-04 | 管家按条件筛选曲库 | `aeb0f82f` | `main` |
 | 107 | 2026-12-04 | 交互后样式修整合入；概览“开始使用”清单 | `55f44694`, `fc4d6ff8` | `main` |
 | 106 | 2026-12-04 | 曲名 feat. 嘉宾计入曲目艺人；改错字保留本地标点 | `55eeb748`, `4ebfc0ba`, `2ab82bb8`, `e4fc2ee0`, `e0e90a8a` | `main` |
 | 105 | 2026-12-04 | 全库重扫：插件重查、全新重做与旧操作清理 | `a4f3182f`, `bddbe7b7`, `254a732c` | `main` |
