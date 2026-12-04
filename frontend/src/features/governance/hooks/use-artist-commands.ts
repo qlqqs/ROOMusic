@@ -158,7 +158,8 @@ export function useArtistCommands({ refresh }: ArtistCommandsOptions) {
     [status, variables, mutate, mutateOptions],
   );
 
-  return useMemo(() => ({ state, submit, retry, dismiss: reset }), [state, submit, retry, reset]);
+  // refresh 给不走命令的写操作（身份建议、撤销忽略）用，结束后同样刷新调用方的列表。
+  return useMemo(() => ({ state, submit, retry, dismiss: reset, refresh }), [state, submit, retry, reset, refresh]);
 }
 
 export type ArtistCommands = ReturnType<typeof useArtistCommands>;

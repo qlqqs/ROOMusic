@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CircleCheck, MousePointerClick } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
@@ -217,6 +217,12 @@ export function InboxView(props: InboxViewProps) {
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const wide = useContainerWide(containerRef, TWO_COLUMN_MIN_WIDTH);
+  // 认领成功之后提交按钮随预览一起被换掉，焦点不能掉到 body：落在详情一栏上（结果弹在顶部）。
+  const detailRef = useRef<HTMLDivElement>(null);
+  const claimed = releaseCommands.state.status === "succeeded" && releaseCommands.state.command.kind === "claim" ? releaseCommands.state.command.key : null;
+  useEffect(() => {
+    if (claimed !== null) detailRef.current?.focus();
+  }, [claimed]);
   const pagination = inbox.data?.pagination;
   const outOfRange = useClampedPage({
     page,
@@ -289,7 +295,8 @@ export function InboxView(props: InboxViewProps) {
       {selectedRelease === null ? null : (
         <ReleaseCommandNotice
           state={releaseCommands.state}
-          releaseId={selectedRelease}
+          // 认领的命令记在新版本上，旧页面也不按发行过滤；只有专辑详情按发行过滤。
+          releaseId={search.item?.startsWith("claim:") === true ? null : selectedRelease}
           hideFailure={false}
           onUndo={(command, result) => {
             const intent = releaseUndoIntent(command, result);
@@ -313,12 +320,14 @@ export function InboxView(props: InboxViewProps) {
         {columns ? (
           <>
             {list}
-            <div className={styles.detailColumn}>{detail}</div>
+            <div ref={detailRef} tabIndex={-1} className={styles.detailColumn}>
+              {detail}
+            </div>
           </>
         ) : search.item === undefined ? (
           list
         ) : (
-          <div className={styles.detailColumn}>
+          <div ref={detailRef} tabIndex={-1} className={styles.detailColumn}>
             <Link from="/inbox" to="/inbox" search={(previous) => ({ ...previous, item: undefined, target: undefined })} className={styles.back}>
               <ArrowLeft size={16} aria-hidden="true" /> 返回列表
             </Link>

@@ -470,11 +470,14 @@ const externalSummaryDecoder = d.object({
   date: d.string({ max: 32 }),
   country: d.string({ max: 32 }),
 });
+// 插件点名没有 MusicBrainz 编号：matched_mbid、mbid 只在 MB 时出现；source、external_id 回显请求。
 const externalMatchPreviewDecoder = d.object({
+  source: d.optional(d.string({ min: 1, max: 100 })),
+  external_id: d.optional(d.string({ min: 1, max: 128 })),
   target: d.string({ max: 64 }),
   edition: externalSummaryDecoder,
   level: d.oneOf(["release", "release_group"] as const),
-  matched_mbid: d.string({ max: 64 }),
+  matched_mbid: d.optional(d.string({ max: 64 })),
   changes: d.nullable(d.array(d.object({ field: d.string({ min: 1, max: 100 }) }), { max: 200 })),
 });
 /** POST /admin/curation/releases/{id}/external-match/preview。 */
@@ -483,11 +486,13 @@ export type ExternalMatchPreviewDTO = d.Infer<typeof externalMatchPreviewDecoder
 const externalMatchResultDecoder = d.object({
   release_id: d.uuid(),
   entity: d.string({ max: 32 }),
-  mbid: d.string({ max: 64 }),
+  source: d.optional(d.string({ min: 1, max: 100 })),
+  external_id: d.optional(d.string({ min: 1, max: 128 })),
+  mbid: d.optional(d.string({ max: 64 })),
   operation_id: d.optional(d.uuid()),
   operation_ids: d.nullable(d.array(d.uuid(), { max: 50 })),
   level: d.oneOf(["release", "release_group"] as const),
-  matched_mbid: d.string({ max: 64 }),
+  matched_mbid: d.optional(d.string({ max: 64 })),
   message: d.string({ max: 1000 }),
 });
 /** POST /admin/curation/releases/{id}/external-match。 */

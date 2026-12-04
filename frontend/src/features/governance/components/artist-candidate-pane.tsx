@@ -88,6 +88,7 @@ function SameExternalPane({ item, commands }: PaneProps & { item: SameExternalCa
     onSuccess: () => {
       setHandled({ kind: "restored" });
       if (scope.isCurrent()) void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
+      void commands.refresh();
     },
   });
   const [left, right] = item.same_external.artists;
@@ -135,7 +136,7 @@ function SameExternalPane({ item, commands }: PaneProps & { item: SameExternalCa
   );
 }
 
-function IdentityPane({ item }: { item: IdentityCandidateDTO }) {
+function IdentityPane({ item, commands }: PaneProps & { item: IdentityCandidateDTO }) {
   const queryClient = useQueryClient();
   const scope = useViewerScope();
   const keys = useRef(new Map<string, string>());
@@ -146,6 +147,7 @@ function IdentityPane({ item }: { item: IdentityCandidateDTO }) {
   };
   const invalidate = () => {
     if (scope.isCurrent()) void queryClient.invalidateQueries({ queryKey: governanceKeys.all(scope.generation) });
+    void commands.refresh();
   };
   const decide = useMutation({
     mutationFn: ({ exceptionId, decision }: { exceptionId: string; decision: "accept" | "decline" }) => decideIdentitySuggestion(exceptionId, decision, keyFor(`${exceptionId}/${decision}`)),
@@ -157,8 +159,13 @@ function IdentityPane({ item }: { item: IdentityCandidateDTO }) {
     onSuccess: invalidate,
   });
   useMutationToast(decide, { success: () => ({ tone: "success", message: decide.variables?.decision === "accept" ? "已采纳这个外部身份" : "已拒绝这条建议" }) });
+  // 撤销之后再判定是一次新操作：换新的幂等键，判定按钮回来。
+  const undone = () => {
+    keys.current.clear();
+    verify.reset();
+  };
   useMutationToast(verify, {
-    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位艺人" : "已确认不是同一位艺人", action: <UndoOperationButton operationId={data.operation_id} /> }),
+    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位艺人" : "已确认不是同一位艺人", action: <UndoOperationButton operationId={data.operation_id} onUndone={undone} /> }),
     failure: { title: "无法保存核对结果", messages: governanceFailureMessages },
   });
   const identity = item.identity;
@@ -192,6 +199,6 @@ function IdentityPane({ item }: { item: IdentityCandidateDTO }) {
  */
 export function ArtistCandidatePane({ candidate, ignored, commands }: { candidate: ArtistCandidateRowDTO; ignored: boolean; commands: ArtistCommands }) {
   if (candidate.kind === "same_external") return <SameExternalPane item={candidate} commands={commands} />;
-  if (candidate.kind === "identity") return <IdentityPane item={candidate} />;
+  if (candidate.kind === "identity") return <IdentityPane item={candidate} commands={commands} />;
   return <NamePane candidate={candidate} ignored={ignored} commands={commands} />;
 }

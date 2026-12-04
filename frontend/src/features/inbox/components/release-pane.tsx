@@ -86,7 +86,8 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
   const wanted = view === "open" ? "open" : "reviewed";
   const unidentifiedOpen = data.unidentified?.status === "open";
   const fields = data.fields.filter((field) => field.kind !== "plugin_unverified" && (view === "open" || field.status === "reviewed"));
-  const pluginFields = data.fields.filter((field) => field.kind === "plugin_unverified" && (view === "open" || field.status === "reviewed"));
+  // 插件资料保留之后就不再是待处理（与归组、缺失曲目一样离开详情）；已处理视图里列出保留过的。
+  const pluginFields = data.fields.filter((field) => field.kind === "plugin_unverified" && field.status === wanted);
   const matchData = matches.data;
   const done = view === "done" ? (item?.done ?? []) : [];
   const ignored = done.some((mark) => mark.category === "ignored");
