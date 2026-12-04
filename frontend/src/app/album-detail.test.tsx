@@ -967,7 +967,7 @@ describe("专辑详情：外部识别", () => {
     await user.click(await screen.findByText("外部识别"));
     const row = (await screen.findByText("有冲突")).closest("li");
     if (row === null) throw new Error("缺少冲突来源行");
-    expect(within(row).getByText(/按文件中的编号查找/)).toBeTruthy();
+    expect(within(row).getByLabelText("按文件中的编号查找：按文件编号")).toBeTruthy();
   });
 
   it("按文件编号匹配的发行摘要显示文件编号标签", async () => {
@@ -1084,11 +1084,11 @@ describe("专辑详情：外部识别", () => {
     const disclosure = title.closest("details");
     if (disclosure === null) throw new Error("外部识别缺少折叠区块");
     const block = within(disclosure);
-    expect(block.getByText("（未匹配 · MusicBrainz；未匹配 · AcoustID；已匹配 · Cover Art Archive；有冲突 · LRCLIB）")).toBeTruthy();
+    expect(block.getByText("（MusicBrainz 未匹配，AcoustID 未匹配，Cover Art Archive 已匹配，LRCLIB 有冲突）")).toBeTruthy();
     expect(block.queryByRole("list")).toBeNull();
     await user.click(title);
 
-    const rows = within(await block.findByRole("list")).getAllByRole("listitem");
+    const rows = Array.from((await block.findByRole("list", { name: "各来源的识别结果" })).children).filter((row): row is HTMLElement => row instanceof HTMLElement);
     expect(rows).toHaveLength(4);
     const [musicbrainz, revoked, matched, conflict] = rows.map((row) => within(row));
     if (musicbrainz === undefined || revoked === undefined || matched === undefined || conflict === undefined) {
@@ -1096,7 +1096,7 @@ describe("专辑详情：外部识别", () => {
     }
     expect(musicbrainz.getByText("未匹配")).toBeTruthy();
     expect(musicbrainz.getByText("MusicBrainz")).toBeTruthy();
-    expect(musicbrainz.getByText(`，${formatDateTime(checkedAt)} 查询`).closest('[aria-hidden="true"]')).toBeNull();
+    expect(musicbrainz.getByText(formatDateTime(checkedAt))).toBeTruthy();
     expect(revoked.getByText("未匹配")).toBeTruthy();
     expect(revoked.getByText("AcoustID")).toBeTruthy();
     expect(revoked.getByText(/候选已撤销/).closest('[aria-hidden="true"]')).toBeNull();
@@ -1104,7 +1104,7 @@ describe("专辑详情：外部识别", () => {
     expect(matched.getByText("Cover Art Archive")).toBeTruthy();
     expect(conflict.getByText("有冲突")).toBeTruthy();
     expect(conflict.getByText("LRCLIB")).toBeTruthy();
-    expect(conflict.getByText(/曲数不同/).closest('[aria-hidden="true"]')).toBeNull();
+    expect(conflict.getByLabelText("冲突：曲数不同")).toBeTruthy();
     for (const row of [revoked, matched, conflict]) expect(row.queryByRole("button")).toBeNull();
 
     await user.click(musicbrainz.getByRole("button", { name: "重新查询" }));

@@ -16,6 +16,13 @@
   border-bottom: 1px solid var(--color-divider);
 }
 
+/* 手机宽度收紧页签间距，五个页签仍排在一行，不让最后一个单独掉到第二行。 */
+@media (max-width: 479px) {
+  .tabGroup {
+    column-gap: var(--space-4);
+  }
+}
+
 /* 页签下面紧跟的区块不再画上边线：页签的底线已经把它们分开，两条线挨着显得重复（同 Page 页头后的第一个区块）。 */
 .tabGroup + [data-panel] {
   padding-top: 0;

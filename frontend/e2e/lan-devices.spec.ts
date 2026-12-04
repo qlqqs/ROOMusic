@@ -43,7 +43,7 @@ for (const width of [390, 1440]) {
     await expect(shared).not.toBeChecked();
 
     await expect(devices.getByRole("button", { name: "手动添加" })).toHaveCount(1);
-    await empty.getByRole("button", { name: "手动添加" }).click();
+    await devices.getByRole("button", { name: "手动添加" }).click();
     const add = page.getByRole("dialog", { name: "手动添加设备" });
     await expectPanelFits(add);
     await add.getByRole("textbox", { name: "设备地址" }).fill(rendererIp);

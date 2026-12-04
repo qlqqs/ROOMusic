@@ -1,7 +1,12 @@
 /* 基础样式用 :where() 降为零优先级：使用方传入的类（抽屉、对话框尺寸）总能覆盖，与样式表加载顺序无关。 */
+/*
+ * 对话框固定在离顶部 12vh（最多 96px）处、只向下伸展：出现报错或内容变高时不重新居中，标题和正在输入的框不跳。
+ * 抽屉、底部弹出层与全屏对话框各自写 margin，不受影响。
+ */
 :where(.dialog) {
   max-width: calc(100vw - 2 * var(--space-4));
-  max-height: calc(100dvh - 2 * var(--space-4));
+  max-height: calc(100dvh - min(12vh, 96px) - var(--space-4));
+  margin: min(12vh, 96px) auto auto;
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-divider);

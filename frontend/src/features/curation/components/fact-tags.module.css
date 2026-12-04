@@ -1,0 +1,13 @@
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 标签外观（StatusTag）：一致的是中性档，需要留意的（不一致、冲突、发行存疑）是金色档，不另设警示色。 */
+.tag {
+  composes: tag from "../../../shared/ui/status-tag.module.css";
+}

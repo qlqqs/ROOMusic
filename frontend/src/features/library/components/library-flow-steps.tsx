@@ -7,6 +7,7 @@ import { useActiveScan } from "../hooks/use-active-scan";
 import { summarizeRoots, useRoots } from "../hooks/use-roots";
 import { useScanHistory } from "../hooks/use-scan-history";
 import { progressPercent } from "../scan-progress";
+import { scanPhase } from "../scan-status";
 
 /**
  * 曲库流程条的前两步：目录（启用的个数与监听方式，有停用的另写）与扫描（进行中写百分比，否则写最近一次的结束时间）；都切到“目录与扫描”。
@@ -35,9 +36,11 @@ export function LibraryFlowSteps({ redo = null }: { redo?: { title: string; left
     scan === undefined
       ? null
       : scan !== null
-        ? percent === null
-          ? "正在准备"
-          : `正在扫描 ${percent}%`
+        ? scanPhase(scan) === "cancel_requested"
+          ? "正在停止"
+          : percent === null
+            ? "正在准备"
+            : `正在扫描 ${percent}%`
         : last === undefined || last.finished_at === null
           ? history.data === undefined
             ? null

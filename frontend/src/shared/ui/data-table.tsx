@@ -20,6 +20,8 @@ export type Column<Row> = {
   besideRowHeader?: boolean;
   /** 宽表里只占一行，过长末尾省略；cellTitle 给出悬停时看到的全文。省略的列应给 width（占表宽的比例），否则列宽分配不稳定。 */
   truncate?: boolean;
+  /** 宽表里不换行（时间、短类别、按钮）：同一表里有长文字列时，短列不会被挤成一列一个字，剩下的宽度由长文字列吸收。 */
+  nowrap?: boolean;
   width?: string;
   cellTitle?: (row: Row) => string | undefined;
   /** 窄屏堆叠时不带标签，与其他 secondary 列在行标题下合成一行淡色小字，用“·”隔开（曲目的“艺人 · 专辑”）。 */
@@ -51,7 +53,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
         <thead role="rowgroup">
           <tr role="row">
             {columns.map((column) => (
-              <th key={column.id} scope="col" role="columnheader" className={cx(column.numeric && styles.numeric, column.besideRowHeader && styles.beside)} style={column.width === undefined ? undefined : { width: column.width }}>
+              <th key={column.id} scope="col" role="columnheader" className={cx(column.numeric && styles.numeric, column.besideRowHeader && styles.beside, column.nowrap && styles.nowrap)} style={column.width === undefined ? undefined : { width: column.width }}>
                 {column.headerContent ?? column.header}
               </th>
             ))}
@@ -70,7 +72,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
                 const content = <div className={styles.value} title={column.cellTitle?.(row)}>{column.cell(row)}</div>;
                 if (column.rowHeader) {
                   return (
-                    <th key={column.id} scope="row" role="rowheader" className={cx(styles.rowHeader, column.truncate && styles.truncate)}>
+                    <th key={column.id} scope="row" role="rowheader" className={cx(styles.rowHeader, column.truncate && styles.truncate, column.nowrap && styles.nowrap)}>
                       {content}
                     </th>
                   );
@@ -86,6 +88,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
                       column.besideRowHeader && styles.beside,
                       column.truncate && styles.truncate,
                       column.secondary && styles.secondary,
+                      column.nowrap && styles.nowrap,
                     )}
                   >
                     {content}

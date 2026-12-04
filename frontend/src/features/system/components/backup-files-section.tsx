@@ -1,6 +1,7 @@
 import { Download, MoreHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatBytes } from "../../../shared/lib/bytes";
+import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, DataTable, FailureNotice, MenuButton, Notice, QueryContent, SettingsGroup, Skeleton, VisuallyHidden, type Column } from "../../../shared/ui";
 import { BACKUP_LIST_LIMIT, type BackupFileDTO } from "../api/decoders";
@@ -38,7 +39,7 @@ function downloadBackups(files: readonly BackupFileDTO[]) {
 
 /**
  * 备份页的“备份文件”卡片：最新的在前，最多列出最近 500 份。与状态区段共用同一个查询。
- * 全选是表头的复选框（部分勾选时半选）；勾选后表格上方出现批量操作条（已选几份、下载、删除…）。每行的下载与删除在行尾的“更多”菜单里。
+ * 全选是表头的复选框（部分勾选时半选）；表格上方的操作条一直在：没有勾选时写共几份，勾选后换成已选几份与下载、删除…，高度不变，表格不跳动。每行的下载与删除在行尾的“更多”菜单里。
  * 窄容器里表头是隐藏的，全选改放在操作条上（两个全选同一时刻只显示一个）。勾选按文件名记，列表变化后已经不在的自动去掉。
  * 删除成功后被删的行已经不在，焦点回到区段标题，结果只告诉读屏。已经不在的备份（404 或 missing）按删除成功处理。
  */
@@ -148,9 +149,9 @@ export function BackupFilesSection() {
         </label>
       ),
     },
-    { id: "time", header: "时间", rowHeader: true, cell: (file) => formatDateTime(file.created_at) },
-    { id: "source", header: "来源", cell: (file) => backupSourceLabels[file.source] },
-    { id: "size", header: "大小", numeric: true, cell: (file) => formatBytes(file.size_bytes) },
+    { id: "time", header: "时间", rowHeader: true, nowrap: true, width: "38%", cell: (file) => formatDateTime(file.created_at) },
+    { id: "source", header: "来源", nowrap: true, width: "32%", cell: (file) => backupSourceLabels[file.source] },
+    { id: "size", header: "大小", numeric: true, nowrap: true, cell: (file) => formatBytes(file.size_bytes) },
     {
       id: "actions",
       header: "操作",
@@ -193,12 +194,14 @@ export function BackupFilesSection() {
               <p>还没有备份。</p>
             ) : (
               <>
-                {/* 操作条：宽容器里只在有勾选时出现；窄容器里一直在，带着全选。 */}
+                {/* 操作条一直在（勾选前后高度相同）；窄容器里带着全选。 */}
                 <div className={styles.bulk} data-empty={chosen.length === 0 ? "" : undefined}>
                   <span className={styles.barSelectAll}>
                     <SelectAll total={data.backups.length} count={chosen.length} label="全选" onChange={selectAll} />
                   </span>
-                  {chosen.length === 0 ? null : (
+                  {chosen.length === 0 ? (
+                    <span className={styles.total}>{formatCount(data.backups.length)} 份</span>
+                  ) : (
                     <>
                       <span className={styles.selectedCount}>{selectedCountText(chosen.length)}</span>
                       <span className={styles.bulkActions}>

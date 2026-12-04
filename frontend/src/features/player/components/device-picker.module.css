@@ -4,8 +4,8 @@
   display: inline-flex;
   flex: none;
 }
-/* 颜色写在图标上：图标按钮悬停时会改按钮的字色，强调色不随悬停丢掉。 */
-.device[data-remote] svg {
+/* 颜色写在图标上：图标按钮悬停时会改按钮的字色，强调色不随悬停丢掉。只给按钮自己的图标：设备列表弹层也渲染在 .device 里面，不能连它的图标一起染色。 */
+.device[data-remote] > button svg {
   color: var(--text-accent);
 }
 /* 事件流断开：右下角一个警示色圆点（右上角的强调色圆点表示正在控制别的设备，两者可以同时出现）。 */
@@ -116,7 +116,12 @@ button.select {
 .actions {
   display: flex;
   flex-wrap: nowrap;
+  justify-content: flex-end;
   gap: 2px;
+}
+.slot {
+  width: var(--control-height);
+  flex: none;
 }
 /* 已编组的主设备：编组图标用强调色（读屏名写出台数）。 */
 .groupButton {

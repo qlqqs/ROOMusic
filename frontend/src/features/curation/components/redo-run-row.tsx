@@ -109,7 +109,9 @@ function StopRun({ run }: { run: RedoRunDTO }) {
   useMutationToast(cancel, { failure: { messages: redoFailureMessages } });
   return (
     <>
-      <Button variant="icon" icon={<Square size={14} />} label="停止全库重扫" busy={cancel.isPending} onClick={() => cancel.mutate(run.id)} />
+      <Button icon={<Square size={12} fill="currentColor" />} aria-label="停止全库重扫" busy={cancel.isPending} onClick={() => cancel.mutate(run.id)}>
+        停止
+      </Button>
     </>
   );
 }
@@ -118,7 +120,7 @@ function StopRun({ run }: { run: RedoRunDTO }) {
  * “全库处理”表里的全库重扫（排在每天自动扫描上面）：从头依次跑程序扫描、模型修正、外部查询、模型判断。
  * 做法下拉加“开始”：默认“保留已确定的结果”（重新查询没定的、只重判没定论的）；可选“撤销全部整理，从头重做”（ADR 0013），
  * 先整库备份、撤销全部整理结果再跑上面四步，确认框列出要撤销的操作数并警告只能从备份恢复，备份不可用时不能开始。
- * 进行中时现状写第几步（共几步）与剩余数，操作换成停止图标；完成后有没能撤销、改由清扫清除的操作时写出条数。没配模型或模型层暂停时照样能跑，模型的两步跳过（确认框写明）。
+ * 进行中时现状写第几步（共几步）与剩余数，操作换成“停止”按钮；完成后有没能撤销、改由清扫清除的操作时写出条数。没配模型或模型层暂停时照样能跑，模型的两步跳过（确认框写明）。
  * 从未打开过自动整理时不显示（那时自动整理收成一行）。
  */
 export function RedoRunRow() {

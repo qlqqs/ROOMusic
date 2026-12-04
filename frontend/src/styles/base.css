@@ -17,6 +17,10 @@
   body {
     margin: 0;
     min-width: 320px;
+    /* 换行时各行均衡，提示、菜单项与说明文字不会把最后一两个字单独挤到下一行（不换行的元素不受影响）。 */
+    text-wrap: pretty;
+    /* 原生单选框、复选框、滑杆跟主题色走，不再出现浏览器默认的蓝色。 */
+    accent-color: var(--color-accent-700);
     background: var(--color-bg);
     color: var(--text-primary);
     font-family: var(--font-body);
@@ -81,6 +85,12 @@
   :focus-visible {
     outline: var(--focus-ring);
     outline-offset: var(--focus-offset);
+  }
+
+  /* 程序把焦点带到的标题、段落（删除后回到区段标题、打开对话框落在标题上）：焦点框离开文字一点、带圆角，和控件的焦点框一致。 */
+  :where(h1, h2, h3, h4, p, [role="status"])[tabindex="-1"]:focus-visible {
+    outline-offset: 4px;
+    border-radius: var(--radius-md);
   }
 
   ::selection {

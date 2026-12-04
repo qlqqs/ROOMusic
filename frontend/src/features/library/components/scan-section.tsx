@@ -24,7 +24,7 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
 /**
  * “全库处理”表里程序扫描的一行（表由曲库页拼装，后面接自动整理的几行）。
  * 现状是进行中的百分比（链到详情）或最近一次的结束时间与结果；操作是做法下拉加“开始”：默认“扫描改动”（只读新增、改动和删除的文件），
- * 可选“全部重新扫描”（每个文件都重读，先确认），作用写在“开始”的悬停提示里。进行中时操作换成“停止扫描”图标。
+ * 可选“全部重新扫描”（每个文件都重读，先确认），作用写在“开始”的悬停提示里。进行中时操作换成“停止”按钮（读屏名“停止扫描”）。
  * 还没有启用的目录时现状写明先添加目录，下拉与“开始”停用。开始扫描的结果、停止失败的提示排在这一行下方。
  * 每天自动扫描是单独的一行（ScanScheduleControl），由曲库页排在表的最后。
  * expectScan：全库重扫正在备份或撤销、下一步就是扫描（由曲库页传入），这时没有活动扫描也轮询，扫描一开始这一行就显示进度。
@@ -103,7 +103,9 @@ function StopScan({ scanId, requested }: { scanId: string; requested: boolean })
   useMutationToast(cancel, { failure: { messages: scanFailureMessages } });
   return (
     <>
-      <Button variant="icon" icon={<Square size={14} />} label={requested ? "正在停止扫描…" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()} />
+      <Button icon={<Square size={12} fill="currentColor" />} aria-label={requested ? "正在停止扫描…" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()}>
+        停止
+      </Button>
     </>
   );
 }

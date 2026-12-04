@@ -156,7 +156,8 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
             {/* Google Cast 与 AirPlay 的格式由管理员在“局域网设备”里按设备设置。 */}
             {device.lan === null || device.kind !== "upnp" ? null : <Button variant="icon" icon={<AudioWaveform size={16} />} label="采样率上限" onClick={() => setRateRow(row)} />}
             <Button variant="icon" icon={<Pencil size={16} />} label="改名" onClick={() => setRenaming(row)} />
-            {device.online ? null : <Button variant="icon" icon={<Trash2 size={16} />} label="删除" onClick={() => { setDeleteError(null); setDeleting(row); }} />}
+            {/* 最右一格固定留给“删除”（只有离线设备有），没有时空着：各行的改名与左边的图标上下对齐，换控制目标时也不跳列。 */}
+            {device.online ? <span className={styles.slot} aria-hidden="true" /> : <Button variant="icon" icon={<Trash2 size={16} />} label="删除" onClick={() => { setDeleteError(null); setDeleting(row); }} />}
           </div>
         </li>;
       })}

@@ -40,7 +40,7 @@ function renderSettings() {
 }
 
 describe("设置 › 局域网设备", () => {
-  it("启用后加载列表时隐藏手动添加，空列表只在紧凑空状态里显示入口", async () => {
+  it("手动添加一直在标题右侧：加载中与空列表时都在同一处，空状态里不再放入口", async () => {
     const { api } = setup({ enabled: true });
     const pending = deferred<Response>();
     api.on("GET", devicesPath, () => pending.promise);
@@ -48,14 +48,14 @@ describe("设置 › 局域网设备", () => {
 
     const devices = within(await screen.findByRole("region", { name: "设备" }));
     expect(await devices.findByText("正在加载设备…")).toBeTruthy();
-    expect(devices.queryByRole("button", { name: "手动添加" })).toBeNull();
+    const add = devices.getByRole<HTMLButtonElement>("button", { name: "手动添加" });
+    expect(add.disabled).toBe(false);
 
     pending.resolve(jsonResponse(200, { items: [] }));
     const empty = (await devices.findByText("还没有找到设备")).closest("[data-compact]");
     if (!(empty instanceof HTMLElement)) throw new Error("缺少设备空状态");
     expect(within(empty).getByText("请确认设备和服务器在同一个局域网中，也可以手动添加。")).toBeTruthy();
-    const add = within(empty).getByRole<HTMLButtonElement>("button", { name: "手动添加" });
-    expect(add.disabled).toBe(false);
+    expect(within(empty).queryByRole("button", { name: "手动添加" })).toBeNull();
     expect(devices.getAllByRole("button", { name: "手动添加" })).toEqual([add]);
   });
 

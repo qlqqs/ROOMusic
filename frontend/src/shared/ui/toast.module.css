@@ -78,6 +78,7 @@
   --control-height: 28px;
 
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 44px;
@@ -122,8 +123,10 @@
   font-size: var(--fs-13);
 }
 
+/* 提示正文通常一两行：折行时两行长度接近，不留一个很短的第二行。 */
 .message {
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .message > p {
@@ -135,6 +138,14 @@
   flex: none;
   align-items: center;
   gap: 2px;
+}
+
+/* 两个以上的按钮（撤销、下一项、打开……）另起一行靠右，正文不被挤成好几行；关闭按钮留在第一行。 */
+.actions:has(> :nth-child(2)) {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  margin-top: -4px;
 }
 
 /* 第一个按钮实心（深底浅字，深色主题里反过来）；后面的按钮和链接是淡色文字。 */

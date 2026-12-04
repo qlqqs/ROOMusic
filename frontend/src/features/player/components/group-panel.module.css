@@ -96,9 +96,9 @@
   opacity: 0.45;
 }
 
+/* 毫秒输入与它的报错直接排进 .controls 这一行：报错另起一整行靠右，不把同一行的音量滑杆挤短。 */
 .delay {
-  display: grid;
-  gap: var(--space-1);
+  display: contents;
 }
 .delayInput {
   display: inline-flex;
@@ -126,8 +126,13 @@
   font-size: var(--fs-12);
   color: var(--text-secondary);
 }
+.delay > :not(.delayInput) {
+  flex-basis: 100%;
+}
+
 .fieldError {
-  margin: 0;
+  margin: calc(-1 * var(--space-1)) 0 0;
+  text-align: end;
   font-size: var(--fs-12);
   color: var(--text-primary);
 }

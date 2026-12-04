@@ -30,10 +30,11 @@ export function SuppressionsSection({ page }: { page: number }) {
   });
 
   const columns: Column<SuppressionDTO>[] = [
-    { id: "created", header: "时间", rowHeader: true, cell: (item) => formatDateTime(item.created_at) },
+    { id: "created", header: "时间", rowHeader: true, nowrap: true, cell: (item) => formatDateTime(item.created_at) },
     {
       id: "target",
       header: "对象",
+      nowrap: true,
       cell: (item) =>
         item.target_type === "release" ? (
           <Link to="/settings/operations" search={{ release: item.target_id }}>
@@ -49,12 +50,13 @@ export function SuppressionsSection({ page }: { page: number }) {
           suppressionTargetText(item)
         ),
     },
-    { id: "subject", header: "类别", cell: (item) => suppressionSubjectText(item) },
+    { id: "subject", header: "类别", nowrap: true, cell: (item) => suppressionSubjectText(item) },
     { id: "value", header: "值", cell: (item) => <span className={styles.untrusted}>{suppressionValueText(item)}</span> },
     {
       id: "actions",
       header: "操作",
       hideLabelWhenStacked: true,
+      nowrap: true,
       cell: (item) => (
         <Button onClick={() => setTarget(item)}>
           取消忽略

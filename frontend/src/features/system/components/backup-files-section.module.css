@@ -4,7 +4,7 @@
   font-size: var(--fs-13);
 }
 
-/* 表格上方的批量操作条：浅金色底，“已选 n 个”在左、下载与删除在右。宽容器里没有勾选时不显示（全选在表头）。 */
+/* 表格上方的操作条：一直显示，没有勾选时只写共几份；勾选后浅金色底，“已选 n 个”在左、下载与删除在右。 */
 .bulk {
   display: flex;
   flex-wrap: wrap;
@@ -15,12 +15,13 @@
 }
 
 .bulk[data-empty] {
-  display: none;
+  background: transparent;
 }
 
-/* 隐藏的操作条之后，表格是卡片里看得见的第一项，不再画顶部分隔线。 */
-.bulk[data-empty] + .table {
-  border-top: 0;
+.total {
+  margin-inline-end: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .barSelectAll {
@@ -55,20 +56,6 @@
 
 /* 窄容器：表头隐藏，全选放到操作条上，操作条一直显示（没有勾选时只有全选）。 */
 @container (max-width: 639px) {
-  .bulk,
-  .bulk[data-empty] {
-    display: flex;
-    background: transparent;
-  }
-
-  .bulk:not([data-empty]) {
-    background: var(--color-accent-100);
-  }
-
-  .bulk[data-empty] + .table {
-    border-top: 1px solid var(--color-divider);
-  }
-
   .barSelectAll {
     display: inline-flex;
   }

@@ -42,7 +42,7 @@ export function CurationProgressSection({ settings, refresh }: { settings: Curat
               <span className={styles.value}>未打开 · 曲库共 {formatCount(data.releases.total)} 个发行</span>
             </SettingRow>
           ) : (
-            <ProgressRows progress={data} refresh={refresh} />
+            <ProgressRows progress={data} settings={settings} refresh={refresh} />
           )
         }
       </QueryContent>
@@ -50,9 +50,20 @@ export function CurationProgressSection({ settings, refresh }: { settings: Curat
   );
 }
 
-function ProgressRows({ progress, refresh }: { progress: CurationProgressDTO; refresh: () => void }) {
+/**
+ * 状态的说法：刚关掉或暂停时后台还要一会儿才停下，进度仍是“正在整理”；这时按开关写“正在停止”“正在暂停”，不和开关矛盾。
+ */
+function stateText(progress: CurationProgressDTO, settings: CurationSettingsDTO | undefined): string {
+  if (progress.state === "running" && settings !== undefined) {
+    if (!settings.enabled) return "正在停止";
+    if (settings.paused) return "正在暂停";
+  }
+  return programStateText[progress.state];
+}
+
+function ProgressRows({ progress, settings, refresh }: { progress: CurationProgressDTO; settings: CurationSettingsDTO | undefined; refresh: () => void }) {
   const { releases } = progress;
-  const state = programStateText[progress.state];
+  const state = stateText(progress, settings);
   const finished = progress.state === "idle" && progress.last_pass_finished_at !== null ? `，上一轮完成于 ${formatDateTime(progress.last_pass_finished_at)}` : "";
   return (
     <>

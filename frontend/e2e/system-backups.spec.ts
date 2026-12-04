@@ -39,7 +39,7 @@ for (const width of [1440, 375]) {
     await expect(page).toHaveURL(/\/settings\/backups$/);
 
     await button.click();
-    const busy = page.getByRole("button", { name: "正在备份…" });
+    const busy = page.getByRole("button", { name: "正在备份" });
     await expect(busy).toHaveAttribute("aria-busy", "true");
     await expect(busy).not.toHaveAttribute("disabled");
     await expectSingleTextLine(busy);
