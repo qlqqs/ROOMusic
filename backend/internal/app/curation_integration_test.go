@@ -337,7 +337,7 @@ func TestPostgreSQLCurationSuppression(t *testing.T) {
 	op := f.apply(t, f.a, "fixture", "", values)
 	undo := f.undo(t, op)
 	rejected, err := f.writer.Apply(t.Context(), autoRequest(f.a, "fixture", "", values))
-	requireCurationProblem(t, err, "nothing_to_apply", "不再提出")
+	requireCurationProblem(t, err, "nothing_to_apply", "已忽略")
 	if rejected.Skipped["title"] != "suppressed" {
 		t.Fatalf("跳过原因=%v", rejected.Skipped)
 	}
@@ -365,7 +365,7 @@ func TestPostgreSQLCurationEnabler(t *testing.T) {
 		_, err := f.writer.Apply(t.Context(), autoRequest(f.a, "fixture", "", map[string]any{"title": "禁止"}))
 		requireCurationProblem(t, err, "curation_disabled", reason)
 	}
-	reject("开关")
+	reject("自动整理已停用")
 	f.enable(t)
 	write()
 	list, _ := f.list(t, "?source=curation&provider=fixture")
@@ -376,12 +376,12 @@ func TestPostgreSQLCurationEnabler(t *testing.T) {
 	if _, err := f.writer.SetSettings(t.Context(), f.admin.id, false); err != nil {
 		t.Fatal(err)
 	}
-	reject("开关")
+	reject("自动整理已停用")
 	f.textOwner(t, "label", "自动厂牌", op)
 	f.enable(t)
 	for _, q := range []string{"UPDATE users SET disabled_at=now() WHERE id=$1", "UPDATE users SET disabled_at=NULL,role='user' WHERE id=$1"} {
 		mustExec(t, f.application, q, f.admin.id)
-		reject("开启者")
+		reject("启用自动整理的账号")
 		s, err := f.writer.Settings(t.Context())
 		if err != nil || !s.Enabled || s.Active || s.InactiveReason == nil || *s.InactiveReason != "enabler_unavailable" {
 			t.Fatalf("开启者失效时的设置=%+v, %v", s, err)

@@ -83,7 +83,7 @@ func TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict(t *testing.T) {
 			original, work := readConflict(), selectedWorkState(t, f, release)
 			matcher := newSelectedAlbumPostgresMatcher(f, finder.releases)
 			key := uuid.New()
-			var owner, method, channel string
+			var owner, method string
 			switch entry {
 			case "冲突候选":
 				out, err := matcher.SelectMatch(ctx, release, f.adminID, key, choice)
@@ -91,7 +91,7 @@ func TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict(t *testing.T) {
 				if out.Status != "matched" || out.Selection == nil || out.Selection.ExternalID != remote.ID || len(out.Selection.OperationIDs) == 0 {
 					t.Fatalf("应返回所选候选及对应操作，实际 %+v", out)
 				}
-				owner, method, channel = out.Selection.OperationIDs[0], "catalog_number", "curation"
+				owner, method = out.Selection.OperationIDs[0], "catalog_number"
 			case "网页外部编号":
 				in := ExternalMatchInput{ReleaseID: release, Entity: "release", MBID: remote.ID}
 				preview, err := matcher.PreviewConflictExternal(ctx, in, f.adminID)
@@ -104,12 +104,12 @@ func TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict(t *testing.T) {
 				if out.Level != "release" || out.MatchedMBID != remote.ID {
 					t.Fatalf("应返回所选发行，实际 %+v", out)
 				}
-				owner, method, channel = out.OperationID, "model", "web"
+				owner, method = out.OperationID, "model"
 			}
 			pairs := testTrackPairs(e.Tracks[:12], remote.Media[0].Tracks)
 			pairs = append(pairs, testTrackPairs(e.Tracks[12:], remote.Media[1].Tracks)...)
 			requireStoredSelectedRelease(t, f, release, remote, method, owner, pairs)
-			requireSelectedOrigin(t, f, owner, channel, "musicbrainz", "人工选定")
+			requireSelectedOrigin(t, f, owner, "web", "musicbrainz", "人工选定")
 
 			_, err = operations.Run(ctx, f.db, operations.Spec{
 				ActorID: f.adminID, Type: operations.TypeRevert, Key: uuid.New(),

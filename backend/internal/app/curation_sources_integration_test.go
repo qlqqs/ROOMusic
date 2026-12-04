@@ -104,7 +104,7 @@ func TestPostgreSQLCurationSourcesGate(t *testing.T) {
 			t.Fatalf("两个对话工具合计出站 %d 次，期望 2", n)
 		}
 	}
-	check("开关", "curation_disabled")
+	check("自动整理已停用", "curation_disabled")
 	f.enable(t)
 	toggle := func(enabled bool) {
 		t.Helper()
@@ -113,12 +113,12 @@ func TestPostgreSQLCurationSourcesGate(t *testing.T) {
 		}
 	}
 	toggle(false)
-	check("外部源", "source_disabled")
+	check("外部来源已停用", "source_disabled")
 	toggle(true)
 	mustExec(t, f.application, `UPDATE users SET disabled_at=now() WHERE id=$1`, f.admin.id)
-	check("开启者", "curation_disabled")
+	check("启用自动整理的账号", "curation_disabled")
 	mustExec(t, f.application, `UPDATE users SET disabled_at=NULL,role='user' WHERE id=$1`, f.admin.id)
-	check("开启者", "curation_disabled")
+	check("启用自动整理的账号", "curation_disabled")
 }
 
 func TestPostgreSQLCurationSourcesGateDuringWait(t *testing.T) {
@@ -175,7 +175,7 @@ func TestPostgreSQLCurationSourcesGateDuringWait(t *testing.T) {
 			if n := hits.Load(); n != 1 {
 				t.Errorf("关掉开关后又收到 %d 次请求", n-1)
 			}
-			requireCurationProblem(t, err, "curation_disabled", "开关")
+			requireCurationProblem(t, err, "curation_disabled", "自动整理已停用")
 		})
 	}
 }
@@ -335,19 +335,19 @@ func TestPostgreSQLCurationSourcesCoverAndLyricsGate(t *testing.T) {
 		if !slices.Equal(list.Items[1].Capabilities, []sources.Capability{sources.CoverArt}) || !slices.Equal(list.Items[2].Capabilities, []sources.Capability{sources.LyricsLookup}) {
 			t.Fatalf("封面和歌词的能力声明分别为 %v、%v", list.Items[1].Capabilities, list.Items[2].Capabilities)
 		}
-		checkBoth(t, "curation_disabled", "开关")
+		checkBoth(t, "curation_disabled", "自动整理已停用")
 	})
 	f.enable(t)
 	t.Run("enabled", func(t *testing.T) { checkBoth(t, "", "") })
 	t.Run("cover_source_disabled", func(t *testing.T) {
 		setSource(t, "coverartarchive", false)
-		checkCovers(t, "source_disabled", "外部源")
+		checkCovers(t, "source_disabled", "外部来源已停用")
 		checkLyrics(t, "", "")
 	})
 	setSource(t, "coverartarchive", true)
 	t.Run("lyrics_source_disabled", func(t *testing.T) {
 		setSource(t, "lrclib", false)
-		checkLyrics(t, "source_disabled", "外部源")
+		checkLyrics(t, "source_disabled", "外部来源已停用")
 		checkCovers(t, "", "")
 	})
 	setSource(t, "lrclib", true)
@@ -355,16 +355,16 @@ func TestPostgreSQLCurationSourcesCoverAndLyricsGate(t *testing.T) {
 		if _, err := f.writer.SetSettings(t.Context(), f.admin.id, false); err != nil {
 			t.Fatal(err)
 		}
-		checkBoth(t, "curation_disabled", "开关")
+		checkBoth(t, "curation_disabled", "自动整理已停用")
 	})
 	f.enable(t)
 	t.Run("enabler_disabled", func(t *testing.T) {
 		mustExec(t, f.application, `UPDATE users SET disabled_at=now() WHERE id=$1`, f.admin.id)
-		checkBoth(t, "curation_disabled", "开启者")
+		checkBoth(t, "curation_disabled", "启用自动整理的账号")
 	})
 	t.Run("enabler_demoted", func(t *testing.T) {
 		mustExec(t, f.application, `UPDATE users SET disabled_at=NULL,role='user' WHERE id=$1`, f.admin.id)
-		checkBoth(t, "curation_disabled", "开启者")
+		checkBoth(t, "curation_disabled", "启用自动整理的账号")
 	})
 }
 

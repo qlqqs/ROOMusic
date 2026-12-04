@@ -72,7 +72,7 @@ func runResetPassword(ctx context.Context, args []string, env resetPasswordEnv) 
 		return 1
 	}
 	if !identity.ValidPassword(password) {
-		fmt.Fprintln(env.stderr, strings.TrimPrefix(identity.PasswordRuleMessage, "新")+"。")
+		fmt.Fprintln(env.stderr, strings.TrimPrefix(identity.PasswordRuleMessage, "新"))
 		return 1
 	}
 	databaseURL, err := env.databaseURL()

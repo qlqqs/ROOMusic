@@ -85,7 +85,7 @@ func TestPostgreSQLCurationConcurrent(t *testing.T) {
 				if a.status != 200 {
 					t.Fatalf("先取得锁的撤销 HTTP %d", a.status)
 				}
-				requireCurationProblem(t, b.err, "nothing_to_apply", "不再提出")
+				requireCurationProblem(t, b.err, "nothing_to_apply", "已忽略")
 				if b.applied.Skipped["title"] != "suppressed" {
 					t.Fatalf("后续写入跳过原因=%+v", b.applied)
 				}

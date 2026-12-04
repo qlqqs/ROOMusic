@@ -235,8 +235,8 @@ func TestPostgreSQLMatchReleaseSummary(t *testing.T) {
 		"media":[{"track-count":3},{"tracks":[{},{}]}]
 	}`)
 	saveResult(f.a, "musicbrainz", "matched", "")
-	saveResult(f.a, "synthetic-conflict", "conflict", snapshotID)
-	saveResult(f.a, "synthetic-unmatched", "unmatched", snapshotID)
+	saveResult(f.a, "plugin:synthetic-conflict", "conflict", snapshotID)
+	saveResult(f.a, "plugin:synthetic-unmatched", "unmatched", snapshotID)
 	rows := read(f.a)
 	if len(rows) != 3 {
 		t.Fatalf("期望三个来源的对应结论，实际 %+v", rows)
@@ -248,7 +248,7 @@ func TestPostgreSQLMatchReleaseSummary(t *testing.T) {
 	}
 	assertSummary(rows["musicbrainz"], want)
 	for _, status := range []string{"conflict", "unmatched"} {
-		row := rows["synthetic-"+status]
+		row := rows["plugin:synthetic-"+status]
 		if _, has := row["release_summary"]; row["status"] != status || has {
 			t.Errorf("%s 结论应省略 release_summary，实际 %+v", status, row)
 		}

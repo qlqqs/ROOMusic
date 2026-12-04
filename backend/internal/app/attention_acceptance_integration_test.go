@@ -114,16 +114,29 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 			var httpDetail, stewardDetail governance.ReleaseIssues
 			getJSON(t, app, &f.admin, "/api/v1/releases/"+id+"/issues", &httpDetail)
 			invoke("get_release_issues", map[string]string{"id": id}, &stewardDetail)
-			if stewardDetail.Unidentified != nil && stewardDetail.Unidentified.Review != nil &&
-				stewardDetail.Unidentified.Review.Reviewer != (governance.Reviewer{}) {
-				t.Errorf("管家输出泄露识别不了的核对人：%+v", stewardDetail.Unidentified.Review)
-			}
-			if stewardDetail.CorrectionShelved != nil && stewardDetail.CorrectionShelved.Review != nil &&
-				stewardDetail.CorrectionShelved.Review.Reviewer != (governance.Reviewer{}) {
-				t.Errorf("管家输出泄露修正搁置的核对人：%+v", stewardDetail.CorrectionShelved.Review)
-			}
 			for _, detail := range []*governance.ReleaseIssues{&httpDetail, &stewardDetail} {
 				var got counts
+				checkReview := func(review *governance.IssueReviewInfo) {
+					if review == nil {
+						return
+					}
+					if detail == &stewardDetail {
+						if review.Reviewer != (governance.Reviewer{}) || len(review.By) != 0 {
+							t.Errorf("管家返回了核对人身份：%+v", review)
+						}
+						return
+					}
+					var by struct {
+						Kind string
+						User struct{ ID string }
+					}
+					requireCurationOK(t, json.Unmarshal(review.By, &by))
+					if by.Kind != "user" || by.User.ID != f.admin.id {
+						t.Errorf("网页核对记录的处理者错误：%s", review.By)
+					}
+					review.By = nil
+					review.Reviewer = governance.Reviewer{}
+				}
 				for i := range detail.Fields {
 					field := &detail.Fields[i]
 					state := &got.open
@@ -148,9 +161,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					raw, err := json.Marshal(evidence)
 					requireCurationOK(t, err)
 					field.Evidence = raw
-					if field.Review != nil {
-						field.Review.Reviewer = governance.Reviewer{}
-					}
+					checkReview(field.Review)
 				}
 				if group := detail.Grouping; group != nil {
 					if group.Status == governance.IssueStatusOpen {
@@ -158,9 +169,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					} else {
 						got.reviewed.Grouping++
 					}
-					if group.Review != nil {
-						group.Review.Reviewer = governance.Reviewer{}
-					}
+					checkReview(group.Review)
 				}
 				if missing := detail.MissingTracks; missing != nil {
 					for _, track := range missing.Tracks {
@@ -170,9 +179,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 							got.open.MissingTracks++
 						}
 					}
-					if missing.Review != nil {
-						missing.Review.Reviewer = governance.Reviewer{}
-					}
+					checkReview(missing.Review)
 				}
 				if unidentified := detail.Unidentified; unidentified != nil {
 					if unidentified.Status == governance.IssueStatusOpen {
@@ -180,9 +187,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					} else {
 						got.reviewed.Unidentified++
 					}
-					if unidentified.Review != nil {
-						unidentified.Review.Reviewer = governance.Reviewer{}
-					}
+					checkReview(unidentified.Review)
 				}
 				if shelved := detail.CorrectionShelved; shelved != nil {
 					if detail == &httpDetail {
@@ -195,9 +200,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 					} else {
 						got.reviewed.CorrectionShelved++
 					}
-					if shelved.Review != nil {
-						shelved.Review.Reviewer = governance.Reviewer{}
-					}
+					checkReview(shelved.Review)
 				}
 				total := count.open.Fields + count.open.Grouping + count.open.MissingTracks + count.open.Unidentified + count.open.CorrectionShelved
 				if n, exists := attention[id]; !exists || n != total || detail.Release.AttentionCount != total || detail.ReleaseID != id || got != count {

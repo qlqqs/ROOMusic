@@ -702,11 +702,12 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	for _, tc := range []struct {
 		item curation.PendingItem
 		size int
-	}{{a, 900}, {long, 3150}, {short, 30}} {
+	}{{a, 3200}, {long, 3500}, {short, 30}} {
 		mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
 			tc.item.ID, strings.Repeat("中日한", tc.size))
 	}
-	const budget = 22500
+	// 两个长项的正文合计估算为 40200 个 token，单项仍有容纳系统提示和核对依据的余量。
+	const budget = 38000
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": budget, "daily_token_limit": nil})
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, short.ID)

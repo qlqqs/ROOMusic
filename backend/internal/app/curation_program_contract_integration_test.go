@@ -45,7 +45,7 @@ func TestPostgreSQLProgramMatchResultsAPI(t *testing.T) {
 		t.Helper()
 		requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, f.a, row))
 	}
-	save(curation.ReleaseMatchResult{Source: "synthetic", Status: "conflict", Conflicts: []string{"track_count"}})
+	save(curation.ReleaseMatchResult{Source: "plugin:synthetic", Status: "conflict", Conflicts: []string{"track_count"}})
 	save(curation.ReleaseMatchResult{Source: "musicbrainz", Status: "unmatched", CheckedAt: &at, Reason: "candidates_revoked"})
 	save(curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched"})
 	rows := read(f.a)
@@ -56,7 +56,7 @@ func TestPostgreSQLProgramMatchResultsAPI(t *testing.T) {
 		mb.CheckedAt.Location() != time.UTC || !mb.CheckedAt.Equal(at) || len(mb.Conflicts) != 0 {
 		t.Fatalf("MusicBrainz 结论与 UTC 时间错误：%+v", mb)
 	}
-	if other := rows[1]; other.Source != "synthetic" || other.Status != "conflict" || other.CheckedAt != nil ||
+	if other := rows[1]; other.Source != "plugin:synthetic" || other.Status != "conflict" || other.CheckedAt != nil ||
 		!slices.Equal(other.Conflicts, []string{"track_count"}) {
 		t.Fatalf("另一来源结论或历史未知时间被覆盖：%+v", other)
 	}

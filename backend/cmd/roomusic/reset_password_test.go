@@ -27,7 +27,7 @@ const (
 	resetTestNewPassword  = " new-cli-password-456 "
 	resetTestUsage        = "用法：roomusic reset-password <用户名>\n"
 	resetTestCommandUsage = "用法：\n  roomusic reset-password <用户名>\n  roomusic backup\n  roomusic restore <备份文件>\n  roomusic --version\n"
-	resetTestRule         = "密码需要 12 到 72 位英文字母、数字或符号。\n"
+	resetTestRule         = "密码须为 12 至 72 个字符，可使用英文字母、数字或符号。\n"
 )
 
 // 默认夹具禁止读取配置或连接数据库，防止前置拒绝路径意外产生副作用。

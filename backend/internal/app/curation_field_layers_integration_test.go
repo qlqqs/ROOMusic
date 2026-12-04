@@ -394,7 +394,7 @@ func TestPostgreSQLFieldLayersUnchangedIntentAndBasis(t *testing.T) {
 	first := f.apply(t, f.a, "musicbrainz", "", values)
 
 	again, err := f.writer.Apply(t.Context(), autoRequest(f.a, "musicbrainz", "", values))
-	requireCurationProblem(t, err, "nothing_to_apply", "字段值相同")
+	requireCurationProblem(t, err, "nothing_to_apply", "与现有内容相同")
 	if again.OperationID != "" || len(again.Written) != 0 || again.Skipped["edition"] != "unchanged" {
 		t.Errorf("同意图同扫描依据应标记 unchanged，实际 %+v", again)
 	}

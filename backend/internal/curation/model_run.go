@@ -77,7 +77,7 @@ func (w *Writer) writerActor(ctx context.Context, batch, confirmed, conversation
 		return "", err
 	}
 	if actor == nil {
-		return "", operations.Conflict("curation_disabled", "自动整理开关已关闭")
+		return "", operations.Conflict("curation_disabled", "自动整理已停用。请先启用自动整理。")
 	}
 	return *actor, nil
 }
@@ -104,7 +104,7 @@ func checkWrite(ctx context.Context, tx *sql.Tx, spec operations.Spec, confirmed
 		return err
 	}
 	if !enabled && manualSourceActor(ctx) == "" {
-		return operations.Conflict("curation_disabled", "自动整理开关已关闭")
+		return operations.Conflict("curation_disabled", "自动整理已停用。请先启用自动整理。")
 	}
 	admin, err := identity.IsEnabledAdmin(ctx, tx, confirmed)
 	if err != nil {

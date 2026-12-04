@@ -369,7 +369,7 @@ func TestPostgreSQLStewardReviewManualMatchProtection(t *testing.T) {
 		path := curationBase + "/releases/" + fixture.a + "/match-dismissal"
 		requireStewardAPIStatus(t, app.request(t, http.MethodPost, path, dismissal, &fixture.admin, idempotencyHeader(uuid.New())), http.StatusOK)
 		fixture.assertCount(t, 1, `SELECT count(*) FROM curation_active_match_dismissals d
- JOIN operations o ON o.id=d.operation_id WHERE d.release_id=$1 AND o.origin IS NULL`, fixture.a)
+ JOIN operations o ON o.id=d.operation_id WHERE d.release_id=$1 AND o.origin->>'source'='web'`, fixture.a)
 		check(t, fixture, choice, func(t *testing.T) {
 			mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
  WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, fixture.a)
