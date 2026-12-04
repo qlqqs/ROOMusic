@@ -4,7 +4,7 @@ import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { formatDateTime, UNKNOWN_TIME } from "../../../shared/lib/time";
-import { DataTable, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden, type Column } from "../../../shared/ui";
+import { type Column, DataTable, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useScanHistory } from "../hooks/use-scan-history";
 import { scanPhase, skippedFileCount, skippedFilesText } from "../scan-status";
@@ -12,9 +12,12 @@ import { ScanModeTag } from "./scan-mode-tag";
 import { ScanPhaseTag } from "./scan-phase-tag";
 import { ScanTriggerIcon } from "./scan-trigger-tag";
 import styles from "./scan-history-section.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 /** 状态标签，完整重扫另有标签（触发方式在单独一列，只放图标）；成功但跳过了文件时，旁边的“跳过 N 个文件”进入这次扫描的详情看诊断。 */
 function ScanStatusCell({ scan }: { scan: ScanDTO }) {
+  const m = useMessages(libraryMessages);
   const skipped = skippedFileCount(scan);
   return (
     <span className={styles.status}>
@@ -23,7 +26,7 @@ function ScanStatusCell({ scan }: { scan: ScanDTO }) {
       {skipped === null ? null : (
         <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }}>
           {skippedFilesText(skipped)}
-          <VisuallyHidden>（{formatDateTime(scan.started_at)} 开始的扫描）</VisuallyHidden>
+          <VisuallyHidden>{m.scanStartedAt(formatDateTime(scan.started_at))}</VisuallyHidden>
         </Link>
       )}
     </span>
@@ -31,22 +34,22 @@ function ScanStatusCell({ scan }: { scan: ScanDTO }) {
 }
 
 const columns: Column<ScanDTO>[] = [
-  { id: "started", header: "开始时间", rowHeader: true, cell: (scan) => formatDateTime(scan.started_at) },
-  { id: "status", header: "状态", cell: (scan) => <ScanStatusCell scan={scan} /> },
-  { id: "trigger", header: "触发", cell: (scan) => <ScanTriggerIcon trigger={scan.trigger} /> },
+  { id: "started", get header() { return messagesFor(libraryMessages).startTime; }, rowHeader: true, cell: (scan) => formatDateTime(scan.started_at) },
+  { id: "status", get header() { return messagesFor(libraryMessages).status; }, cell: (scan) => <ScanStatusCell scan={scan} /> },
+  { id: "trigger", get header() { return messagesFor(libraryMessages).trigger; }, cell: (scan) => <ScanTriggerIcon trigger={scan.trigger} /> },
   {
     id: "finished",
-    header: "结束时间",
-    cell: (scan) => (scan.status === "running" ? "进行中" : scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at)),
+    get header() { return messagesFor(libraryMessages).endTime; },
+    cell: (scan) => (scan.status === "running" ? messagesFor(libraryMessages).inProgress : scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at)),
   },
-  { id: "diagnostics", header: "诊断数", numeric: true, cell: (scan) => formatCount(scan.diagnostics.total) },
+  { id: "diagnostics", get header() { return messagesFor(libraryMessages).diagnosticCountHeader; }, numeric: true, cell: (scan) => formatCount(scan.diagnostics.total) },
   {
     id: "detail",
-    header: "详情",
+    get header() { return messagesFor(libraryMessages).detail; },
     hideLabelWhenStacked: true,
     // 每一行的链接文字相同：开始时间放进可访问名称，读屏的链接列表里能分辨是哪一次扫描。
     cell: (scan) => (
-      <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }} className={styles.detailLink} aria-label={`查看详情（${formatDateTime(scan.started_at)} 开始的扫描）`}>
+      <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }} className={styles.detailLink} aria-label={messagesFor(libraryMessages).viewDetailOf(formatDateTime(scan.started_at))}>
         <ChevronRight size={16} aria-hidden="true" />
       </Link>
     ),
@@ -59,6 +62,7 @@ const columns: Column<ScanDTO>[] = [
  * 诊断数是扫描发现的问题数，不是进度。
  */
 export function ScanHistorySection({ page }: { page: number }) {
+  const m = useMessages(libraryMessages);
   const history = useScanHistory(page);
   const navigate = useNavigate();
 
@@ -75,13 +79,13 @@ export function ScanHistorySection({ page }: { page: number }) {
   const listed = data !== undefined && !outOfRange && data.pagination.total > 0;
   return (
     <SettingsGroup
-      title="扫描记录"
+      title={m.scanHistory}
       footer={
         listed ? (
           <div aria-busy={history.isPlaceholderData} className={styles.footer}>
-            <p className={styles.note}>共 {formatCount(data.pagination.total)} 次扫描</p>
+            <p className={styles.note}>{m.scanTotal(data.pagination.total)}</p>
             <Pagination
-              label="扫描记录分页"
+              label={m.scanHistoryPagination}
               page={data.pagination.page}
               pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
               renderLink={(target, props) => (
@@ -92,15 +96,15 @@ export function ScanHistorySection({ page }: { page: number }) {
         ) : null
       }
     >
-      <QueryContent query={history} loading={<Skeleton label="正在加载扫描记录…" lines={3} />}>
+      <QueryContent query={history} loading={<Skeleton label={m.loadingScanHistory} lines={3} />}>
         {(result) =>
           outOfRange ? (
-            <Skeleton label="正在加载扫描记录…" lines={3} />
+            <Skeleton label={m.loadingScanHistory} lines={3} />
           ) : result.pagination.total === 0 ? (
-            <p>还没有扫描记录。</p>
+            <p>{m.noScanHistory}</p>
           ) : (
             <div aria-busy={history.isPlaceholderData}>
-              <DataTable caption="扫描记录" columns={columns} rows={result.items} rowKey={(scan) => scan.id} />
+              <DataTable caption={m.scanHistory} columns={columns} rows={result.items} rowKey={(scan) => scan.id} />
             </div>
           )
         }

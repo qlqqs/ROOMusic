@@ -3,38 +3,41 @@ import { ArrowRightLeft } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, DataTable, FactList, Pagination, Panel, QueryContent, Skeleton, StatusTag, type Column } from "../../../shared/ui";
+import { Button, type Column, DataTable, FactList, Pagination, Panel, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import type { AddedAlbumDTO, ChangeCountsDTO, ScanDTO, ScanReportDTO } from "../api/decoders";
 import { isReportUnavailable, useScanReport } from "../hooks/use-scan-report";
 import styles from "./scan-report.module.css";
-
-const UNAVAILABLE_TEXT = "无法生成本次报告，扫描结果已保存。";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type ChangeRow = { id: string; label: string; counts: ChangeCountsDTO };
 
 const changeColumns: Column<ChangeRow>[] = [
-  { id: "kind", header: "类别", cell: (row) => row.label, rowHeader: true },
-  { id: "added", header: "新增", cell: (row) => formatCount(row.counts.added), numeric: true },
-  { id: "updated", header: "更新", cell: (row) => formatCount(row.counts.updated), numeric: true },
-  { id: "missing", header: "消失", cell: (row) => formatCount(row.counts.missing), numeric: true },
+  { id: "kind", get header() { return messagesFor(libraryMessages).category; }, cell: (row) => row.label, rowHeader: true },
+  { id: "added", get header() { return messagesFor(libraryMessages).added_; }, cell: (row) => formatCount(row.counts.added), numeric: true },
+  { id: "updated", get header() { return messagesFor(libraryMessages).updated; }, cell: (row) => formatCount(row.counts.updated), numeric: true },
+  { id: "missing", get header() { return messagesFor(libraryMessages).missing; }, cell: (row) => formatCount(row.counts.missing), numeric: true },
 ];
 
 function filesText(report: ScanReportDTO): string {
+  const m = messagesFor(libraryMessages);
   const { files } = report;
-  const processed = `${report.status === "ready" ? "发现" : "已处理"} ${formatCount(files.processed)} 个`;
-  const found = files.changed && files.total !== null ? `${processed}（统计时为 ${formatCount(files.total)} 个）` : processed;
-  return files.waiting_for_write ? `${found}，等待 ${formatCount(files.waiting_for_write)} 个文件写入完成` : found;
+  const processed = m.filesFound(report.status === "ready", files.processed);
+  const found = files.changed && files.total !== null ? m.filesFoundCounted(processed, files.total) : processed;
+  return files.waiting_for_write ? m.waitingForWrite(found, files.waiting_for_write) : found;
 }
 
 function issuesText(report: ScanReportDTO): string {
+  const m = messagesFor(libraryMessages);
   const { issues } = report;
-  if (issues.may_be_truncated) return `至少 ${formatCount(issues.recorded)} 条`;
-  return issues.recorded === 0 ? "没有" : `${formatCount(issues.recorded)} 条`;
+  if (issues.may_be_truncated) return m.atLeastIssues(issues.recorded);
+  return issues.recorded === 0 ? m.noIssuesShort : m.issueCount(issues.recorded);
 }
 
 /** 一张新增的专辑：标题与艺人是扫描时的样子；现在还看得到就链接到它现在所在的专辑，可能接替了旧版本时给出认领入口。 */
 function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
-  const title = item.title_at_scan.trim() === "" ? "（无标题）" : item.title_at_scan;
+  const m = useMessages(libraryMessages);
+  const title = item.title_at_scan.trim() === "" ? m.untitled : item.title_at_scan;
   return (
     <li className={styles.album}>
       <span className={styles.albumLine}>
@@ -46,21 +49,21 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
           <span className={styles.albumTitle}>{title}</span>
         )}
         <span className={styles.artist}>{item.artist_at_scan}</span>
-        {item.album === null ? <StatusTag tone="outline">已不可见</StatusTag> : null}
+        {item.album === null ? <StatusTag tone="outline">{m.noLongerVisible}</StatusTag> : null}
       </span>
       {item.claim_hints.length === 0 ? null : (
-        <ul className={styles.hints} aria-label={`《${title}》可能已取代不可见的发行`}>
+        <ul className={styles.hints} aria-label={m.mayReplace(title)}>
           {item.claim_hints.map((hint) => (
             <li key={hint.id} className={styles.hint}>
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
-              <span>可能接替了《{hint.title}》</span>
+              <span>{m.mayHaveReplaced(hint.title)}</span>
               <Link
                 to="/inbox"
                 search={{ item: `claim:${hint.id}`, target: item.release_id }}
                 className={styles.hintLink}
-                aria-label={`查看并认领《${hint.title}》，它可能已被《${title}》取代`}
+                aria-label={m.viewAndClaim(hint.title, title)}
               >
-                查看并认领
+                {m.viewAndClaimShort}
               </Link>
             </li>
           ))}
@@ -71,6 +74,7 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
 }
 
 function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; isUpdating: boolean; onPage: (page: number) => void }) {
+  const m = useMessages(libraryMessages);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { items, pagination } = report.added_albums;
@@ -82,10 +86,10 @@ function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; is
   return (
     <section aria-labelledby={headingId} className={styles.added}>
       <h3 id={headingId} ref={headingRef} tabIndex={-1} className={styles.subheading}>
-        新增的专辑
+        {m.newAlbums}
       </h3>
       {pagination.total === 0 ? (
-        <p>本次没有新增专辑。</p>
+        <p>{m.noNewAlbums}</p>
       ) : (
         <>
           <ul className={styles.albums} aria-busy={isUpdating}>
@@ -94,7 +98,7 @@ function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; is
             ))}
           </ul>
           <Pagination
-            label="新增专辑分页"
+            label={m.newAlbumsPagination}
             page={pagination.page}
             pageCount={pageCountOf(pagination.total, pagination.page_size)}
             renderLink={(target, props) => (
@@ -110,38 +114,40 @@ function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; is
 }
 
 function ReportBody({ report, isUpdating, onPage }: { report: ScanReportDTO; isUpdating: boolean; onPage: (page: number) => void }) {
+  const m = useMessages(libraryMessages);
   const rows: ChangeRow[] = [
-    { id: "albums", label: "专辑", counts: report.albums },
-    { id: "tracks", label: "曲目", counts: report.tracks },
+    { id: "albums", label: m.albums, counts: report.albums },
+    { id: "tracks", label: m.tracks, counts: report.tracks },
   ];
   return (
     <div className={styles.report}>
-      {report.status === "partial" ? <p>扫描未完成，此处只显示停止前已保存的变化。</p> : null}
+      {report.status === "partial" ? <p>{m.partialReport}</p> : null}
       <FactList
         items={[
-          { label: "文件", value: filesText(report) },
-          { label: "问题", value: issuesText(report) },
+          { label: m.files, value: filesText(report) },
+          { label: m.issues, value: issuesText(report) },
         ]}
       />
-      <DataTable caption="专辑与曲目的变化" columns={changeColumns} rows={rows} rowKey={(row) => row.id} />
+      <DataTable caption={m.changesCaption} columns={changeColumns} rows={rows} rowKey={(row) => row.id} />
       <AddedAlbums report={report} isUpdating={isUpdating} onPage={onPage} />
     </div>
   );
 }
 
 function ScanReportContent({ scanId }: { scanId: string }) {
+  const m = useMessages(libraryMessages);
   const [page, setPage] = useState(1);
   const report = useScanReport(scanId, page, true);
   if (report.status === "error" && isReportUnavailable(report.error)) {
     return (
-      <Panel title="扫描报告">
-        <p>{UNAVAILABLE_TEXT}</p>
+      <Panel title={m.scanReport}>
+        <p>{m.reportUnavailable}</p>
       </Panel>
     );
   }
   return (
-    <Panel title="扫描报告">
-      <QueryContent query={report} loading={<Skeleton label="正在加载扫描报告…" lines={4} />}>
+    <Panel title={m.scanReport}>
+      <QueryContent query={report} loading={<Skeleton label={m.loadingReport} lines={4} />}>
         {(data) => <ReportBody report={data} isUpdating={report.isPlaceholderData} onPage={setPage} />}
       </QueryContent>
     </Panel>
@@ -154,6 +160,7 @@ function ScanReportContent({ scanId }: { scanId: string }) {
  * 没有成功结束的扫描显示停下之前已经保存的那部分变化。
  */
 export function ScanReport({ scan }: { scan: ScanDTO }) {
+  const m = useMessages(libraryMessages);
   switch (scan.report_status) {
     case undefined:
     case "legacy":
@@ -161,8 +168,8 @@ export function ScanReport({ scan }: { scan: ScanDTO }) {
       return null;
     case "unavailable":
       return (
-        <Panel title="扫描报告">
-          <p>{UNAVAILABLE_TEXT}</p>
+        <Panel title={m.scanReport}>
+          <p>{m.reportUnavailable}</p>
         </Panel>
       );
     case "ready":

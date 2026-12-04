@@ -3,20 +3,23 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { FailureNotice, MenuButton, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
-import { capabilitiesText, sourceInactiveText, writesOwnChanges, isPluginSource } from "../curation-text";
+import { capabilitiesText, isPluginSource, sourceInactiveText, writesOwnChanges } from "../curation-text";
 import { useCurationSources, useSetCurationSource, useSetCurationSourceKey } from "../hooks/use-curation";
 import { sourcesGroupNote, useProviderRevert } from "./provider-revert";
 import { keyLabel, SourceKeyRow } from "./source-key-row";
 import { requirementsMissing } from "./source-requirements";
 import styles from "./curation-sections.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
-const requirementNames: Record<NonNullable<CurationSourceDTO["requirements"]>[number]["kind"], string> = { model: "对话模型", search: "搜索来源" };
+const requirementNames: Record<NonNullable<CurationSourceDTO["requirements"]>[number]["kind"], string> = { get model() { return messagesFor(curationMessages).reqModel; }, get search() { return messagesFor(curationMessages).reqSearch; } };
 
 /**
  * 一个源的说明：第一行写它提供什么；这一行自己不能用的原因另起一行、用提示色。
  * 关掉的源不写原因（开关已经说明）；依赖没配好（网络搜索要对话模型与搜索来源）时写缺什么并链接到管家设置，不再另写同义的原因。
  */
 function SourceDescription({ source }: { source: CurationSourceDTO }) {
+  const m = useMessages(curationMessages);
   const missing = (source.requirements ?? []).filter((requirement) => !requirement.ready).map((requirement) => requirementNames[requirement.kind]);
   const reason = source.inactive_reason === "source_disabled" || (missing.length > 0 && source.inactive_reason === "search_unconfigured") ? null : sourceInactiveText(source.inactive_reason);
   return (
@@ -25,7 +28,7 @@ function SourceDescription({ source }: { source: CurationSourceDTO }) {
       {reason === null ? null : <span className={styles.reason}>{reason}</span>}
       {missing.length === 0 ? null : (
         <span className={styles.reason}>
-          需要先在管家设置中配置{missing.join("和")}。<Link to="/settings/agent">前往设置</Link>
+          {m.needsAgentSetup(missing.join(m.reqJoin))}<Link to="/settings/agent">{m.goToSettings}</Link>
         </span>
       )}
     </>
@@ -38,26 +41,27 @@ function SourceDescription({ source }: { source: CurationSourceDTO }) {
  * 只用来识别、自己不写入的源（AcoustID）没有这个菜单。需要密钥的源开着时，下面每把密钥一行（AcoustID 在发布镜像里只有用户密钥，没有内置应用密钥的构建另有应用密钥），没填时收成“未填写 · 填写”。
  */
 export function CurationSourcesSection({ settings, refresh }: { settings: CurationSettingsDTO | undefined; refresh: () => void }) {
+  const m = useMessages(curationMessages);
   const sources = useCurationSources();
   const setSource = useSetCurationSource();
   const setKey = useSetCurationSourceKey();
   const revert = useProviderRevert(refresh);
   const navigate = useNavigate();
-  const note = sourcesGroupNote(settings, "外部来源");
+  const note = sourcesGroupNote(settings, "sources");
 
   return (
     <SettingsGroup
-      title="外部来源"
+      title={m.externalSources}
       footer={
         <>
-          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title="无法更改外部来源状态" /> : null}
-          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={`无法${setKey.variables.key === null ? "清除" : "保存"}${keyLabel(setKey.variables.id, setKey.variables.name)}`} /> : null}
+          {setSource.isError ? <FailureNotice error={setSource.error} context="write" title={m.changeSourceFailed} /> : null}
+          {setKey.isError ? <FailureNotice error={setKey.error} context="write" title={m.saveKeyFailed(setKey.variables.key === null, keyLabel(setKey.variables.id, setKey.variables.name))} /> : null}
           {revert.result}
         </>
       }
     >
       {note === null ? null : <p className={styles.groupNote}>{note}</p>}
-      <QueryContent query={sources} loading={<Skeleton label="正在加载外部来源…" lines={3} />}>
+      <QueryContent query={sources} loading={<Skeleton label={m.loadingSources} lines={3} />}>
         {(data) => (
           <div className={styles.sourceGrid} data-settings-flush="">
             {data.items.filter((source) => !isPluginSource(source)).map((source) => {
@@ -65,10 +69,10 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
               const actions = [
                 {
                   id: "view",
-                  label: `查看来自 ${source.name} 的修改`,
+                  label: m.viewChangesFrom(source.name),
                   onSelect: () => void navigate({ to: "/settings/operations", search: { provider: source.id } }),
                 },
-                { id: "revert", label: `撤销来自 ${source.name} 的全部自动修改`, danger: true, onSelect: () => revert.ask(source) },
+                { id: "revert", label: m.revertAllFrom(source.name), danger: true, onSelect: () => revert.ask(source) },
               ];
               const keys = checked ? (source.keys ?? []) : [];
               return (
@@ -97,7 +101,7 @@ export function CurationSourcesSection({ settings, refresh }: { settings: Curati
                             onChange={(enabled) => setSource.mutate({ id: source.id, enabled })}
                           />
                           {writesOwnChanges(source) ? (
-                            <MenuButton label={`${source.name} 的更多操作`} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
+                            <MenuButton label={m.moreActionsFor(source.name)} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
                           ) : (
                             <span className={styles.menuSpacer} aria-hidden="true" />
                           )}

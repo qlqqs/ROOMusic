@@ -1,24 +1,28 @@
-import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Info, ScanSearch, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Info, type LucideIcon, ScanSearch, UserRound } from "lucide-react";
 import { Button, EmptyState, QueryContent, SettingsGroup, Skeleton, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { SourceOrderCapability, SourceOrderDTO } from "../api/source-order";
 import { useSetSourceOrder, useSourceOrders } from "../hooks/use-source-order";
 import styles from "./source-order-section.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 const capabilityMeta: Record<SourceOrderCapability, { label: string; icon: LucideIcon }> = {
-  identification: { label: "识别", icon: ScanSearch },
-  cover_art: { label: "封面", icon: Image },
-  lyrics: { label: "歌词", icon: FileText },
-  artist_image: { label: "艺人图片", icon: UserRound },
-  artist_bio: { label: "艺人简介", icon: BookUser },
+  identification: { get label() { return messagesFor(curationMessages).orderIdentification; }, icon: ScanSearch },
+  cover_art: { get label() { return messagesFor(curationMessages).orderCoverArt; }, icon: Image },
+  lyrics: { get label() { return messagesFor(curationMessages).orderLyrics; }, icon: FileText },
+  artist_image: { get label() { return messagesFor(curationMessages).orderArtistImage; }, icon: UserRound },
+  artist_bio: { get label() { return messagesFor(curationMessages).orderArtistBio; }, icon: BookUser },
 };
 
 function sourceLabel(source: SourceOrderDTO["sources"][number]): string {
-  return source.id.startsWith("plugin:") ? `${source.name}（插件）` : source.name;
+  const m = messagesFor(curationMessages);
+  return source.id.startsWith("plugin:") ? m.pluginSuffix(source.name) : source.name;
 }
 
 /** 识别一列的先后管显示：多个来源给了同一字段时取靠前的；插件总在 MusicBrainz 有结论后再查。 */
 function DisplayOrderHint() {
-  const text = "多个来源提供同一字段时，按此顺序显示";
+  const m = useMessages(curationMessages);
+  const text = m.displayOrderHint;
   const tip = useTooltip(text);
   return (
     <span className={styles.hint} tabIndex={0} {...tip.triggerProps}>
@@ -30,6 +34,7 @@ function DisplayOrderHint() {
 }
 
 function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: number, to: number) => void }) {
+  const m = useMessages(curationMessages);
   const { label, icon: Icon } = capabilityMeta[item.capability];
   return (
     <div className={styles.cell}>
@@ -38,7 +43,7 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
         {label}
         {item.capability === "identification" ? <DisplayOrderHint /> : null}
       </h3>
-      <ol className={styles.list} aria-label={`${label}的来源顺序`}>
+      <ol className={styles.list} aria-label={m.sourceOrderOf(label)}>
         {item.sources.map((source, index) => {
           const name = sourceLabel(source);
           return (
@@ -48,8 +53,8 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
               </span>
               <span className={styles.name}>{name}</span>
               <span className={styles.moves}>
-                <Button variant="icon" icon={<ChevronUp size={16} />} label={`上移 ${name}`} disabled={index === 0} onClick={() => onMove(index, index - 1)} />
-                <Button variant="icon" icon={<ChevronDown size={16} />} label={`下移 ${name}`} disabled={index === item.sources.length - 1} onClick={() => onMove(index, index + 1)} />
+                <Button variant="icon" icon={<ChevronUp size={16} />} label={m.moveUp(name)} disabled={index === 0} onClick={() => onMove(index, index - 1)} />
+                <Button variant="icon" icon={<ChevronDown size={16} />} label={m.moveDown(name)} disabled={index === item.sources.length - 1} onClick={() => onMove(index, index + 1)} />
               </span>
             </li>
           );
@@ -65,21 +70,22 @@ function OrderList({ item, onMove }: { item: SourceOrderDTO; onMove: (from: numb
  * 只列出有两个以上来源的能力。移动即提交，成功不打扰；失败或被别人先改过时弹出提示，并回到服务器上的先后。
  */
 export function SourceOrderSection() {
+  const m = useMessages(curationMessages);
   const orders = useSourceOrders();
   const setOrder = useSetSourceOrder();
   useMutationToast(setOrder, {
-    failure: { title: "无法更改来源顺序", messages: { order_conflict: "来源顺序已被修改，已更新为最新顺序，请重新调整。" } },
+    failure: { title: m.orderChangeFailed, messages: { order_conflict: m.orderConflict } },
     key: "source-order",
   });
   return (
-    <SettingsGroup title="来源顺序">
-      <QueryContent query={orders} loading={<Skeleton label="正在加载来源顺序…" lines={3} />}>
+    <SettingsGroup title={m.sourceOrder}>
+      <QueryContent query={orders} loading={<Skeleton label={m.loadingOrder} lines={3} />}>
         {(items) => {
           const adjustable = items.filter((item) => item.sources.length > 1);
           if (adjustable.length === 0) {
             return (
-              <EmptyState compact icon={<ArrowDownUp />} title="每类信息目前只有一个来源">
-                安装更多数据来源插件后，可以在这里调整先后。
+              <EmptyState compact icon={<ArrowDownUp />} title={m.oneSourceEach}>
+                {m.oneSourceEachHint}
               </EmptyState>
             );
           }

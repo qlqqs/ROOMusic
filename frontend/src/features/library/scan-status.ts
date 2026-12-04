@@ -1,5 +1,6 @@
-import { formatCount } from "../../shared/lib/number";
 import type { ScanDTO } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { libraryMessages } from "./messages";
 
 /**
  * 界面区分的六种扫描阶段：后端只有五种状态，“取消请求中”是 running 加上 cancel_requested_at。
@@ -13,12 +14,12 @@ export function scanPhase(scan: Pick<ScanDTO, "status" | "cancel_requested_at">)
 }
 
 export const scanPhaseLabels: Record<ScanPhase, string> = {
-  running: "运行中",
-  cancel_requested: "取消请求中",
-  succeeded: "成功",
-  failed: "失败",
-  canceled: "已取消",
-  incomplete: "不完整",
+  get running() { return messagesFor(libraryMessages).statusRunning; },
+  get cancel_requested() { return messagesFor(libraryMessages).statusCancelRequested; },
+  get succeeded() { return messagesFor(libraryMessages).statusSucceeded; },
+  get failed() { return messagesFor(libraryMessages).statusFailed; },
+  get canceled() { return messagesFor(libraryMessages).statusCanceled; },
+  get incomplete() { return messagesFor(libraryMessages).statusIncomplete; },
 };
 
 /** 扫描是否已经结束：只有 running 还会变化，轮询据此停止。 */
@@ -34,12 +35,12 @@ export function isScanFinished(scan: Pick<ScanDTO, "status">): boolean {
  */
 export const scanPhaseNotes: Record<ScanPhase, string | null> = {
   running: null,
-  cancel_requested: "正在取消，当前步骤完成后将停止。",
+  get cancel_requested() { return messagesFor(libraryMessages).noteCancelRequested; },
   // 第一次扫描也这么写会让人以为有文件丢了；这次没找到的文件有多少，报告的“消失”一栏写得清楚。
-  succeeded: "扫描完成。",
-  failed: "扫描失败，未扫描的曲目保持不变。",
-  canceled: "扫描已取消，未扫描的曲目保持不变。",
-  incomplete: "部分目录未扫描完成，其中的曲目保持不变。",
+  get succeeded() { return messagesFor(libraryMessages).noteSucceeded; },
+  get failed() { return messagesFor(libraryMessages).noteFailed; },
+  get canceled() { return messagesFor(libraryMessages).noteCanceled; },
+  get incomplete() { return messagesFor(libraryMessages).noteIncomplete; },
 };
 
 /**
@@ -50,4 +51,4 @@ export function skippedFileCount(scan: Pick<ScanDTO, "status" | "skipped_files">
   return scan.status === "succeeded" && scan.skipped_files !== null && scan.skipped_files > 0 ? scan.skipped_files : null;
 }
 
-export const skippedFilesText = (count: number) => `跳过 ${formatCount(count)} 个文件`;
+export const skippedFilesText = (count: number) => messagesFor(libraryMessages).skippedFiles(count);

@@ -4,6 +4,8 @@ import { Meter, PendingStatusRow, StatusRow, VisuallyHidden } from "../../../sha
 import { useActiveScan } from "../hooks/use-active-scan";
 import { progressPercent, progressStageText, progressValueText } from "../scan-progress";
 import styles from "./scan-summary.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 const icon = <RefreshCw size={16} />;
 
@@ -13,32 +15,33 @@ const icon = <RefreshCw size={16} />;
  * 管理员整行可点：进行中进入扫描详情，否则进入扫描目录；成员只能看状态。
  */
 export function ScanSummary({ canManage }: { canManage: boolean }) {
+  const m = useMessages(libraryMessages);
   const scan = useActiveScan();
-  if (scan.data === undefined) return <PendingStatusRow icon={icon} label="扫描" query={scan} />;
+  if (scan.data === undefined) return <PendingStatusRow icon={icon} label={m.scan} query={scan} />;
   const active = scan.data;
   if (active === null) {
     return (
       <StatusRow
         icon={icon}
-        label="扫描"
-        detail="没有正在运行的扫描"
+        label={m.scan}
+        detail={m.noRunningScan}
         renderLink={canManage ? ({ className, children }) => <Link to="/settings/library" className={className}>{children}</Link> : undefined}
       />
     );
   }
   const percent = progressPercent(active);
   const stage = progressStageText(active);
-  const detail = active.cancel_requested_at !== null ? "正在取消" : percent === null ? "正在准备" : stage === null ? "正在扫描" : `正在扫描 · ${stage}`;
+  const detail = active.cancel_requested_at !== null ? m.canceling : percent === null ? m.preparing : stage === null ? m.scanning : m.scanningStage(stage);
   return (
     <StatusRow
       icon={icon}
-      label="扫描"
+      label={m.scan}
       detail={detail}
       value={percent === null ? undefined : `${percent}%`}
       meter={
         <>
           <span className={styles.track}>
-            <Meter label="扫描进度" value={percent} max={100} valueText={progressValueText(active)} thin />
+            <Meter label={m.scanProgress} value={percent} max={100} valueText={progressValueText(active)} thin />
           </span>
           {/* 礼貌型播报：只在阶段或目录变化时读一次，不读每次轮询的数字。 */}
           <VisuallyHidden>

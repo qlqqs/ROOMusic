@@ -1,15 +1,16 @@
 import { Check, CircleAlert, CircleCheck, EyeOff, Globe, Link2, Search, SearchX, Undo2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { isUuid } from "../../../shared/lib/ids";
-import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, FailureNotice, Skeleton, TextField, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
-import { SOURCE_INACTIVE_REASONS, type IdentificationSourceDTO, type MatchCandidateDTO, type ReleaseMatchResultDTO, type ReleaseMatchResultsDTO } from "../api/decoders";
+import { type IdentificationSourceDTO, type MatchCandidateDTO, type ReleaseMatchResultDTO, type ReleaseMatchResultsDTO, SOURCE_INACTIVE_REASONS } from "../api/decoders";
 import { matchConflictText, sourceInactiveText } from "../curation-text";
 import { useDismissReleaseSources, useExternalMatch, usePluginCandidates, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
 import { UndoOperationButton } from "../../governance";
 import { DismissForm } from "./dismiss-form";
 import styles from "./source-table.module.css";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 const TOAST_KEY = "release-sources";
 
@@ -42,17 +43,18 @@ export function sourcesVerdict(data: ReleaseMatchResultsDTO, unidentified: boole
 
 /** 来源状态小标签（专辑头部）：认出、分不出、没认出各一个图标；停用的来源不列。 */
 export function SourcePills({ data, unidentified }: { data: ReleaseMatchResultsDTO; unidentified: boolean }) {
+  const m = useMessages(curationMessages);
   return (
     <>
       {data.sources.map((source) => {
         const state = rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified);
         if (state === "off") return null;
-        const text = state === "matched" ? "已认出" : state === "conflict" ? "分不出版本" : state === "pending" ? "还没查" : state === "dismissed" ? "已确认不匹配" : "没认出";
+        const text = state === "matched" ? m.stateMatched : state === "conflict" ? m.stateConflict : state === "pending" ? m.statePending : state === "dismissed" ? m.confirmedNoMatch : m.stateUnmatched;
         return (
           <span key={source.id} className={styles.pill} data-state={state}>
             {state === "matched" ? <CircleCheck size={13} aria-hidden="true" /> : state === "conflict" ? <CircleAlert size={13} aria-hidden="true" /> : <SearchX size={13} aria-hidden="true" />}
             {source.name}
-            <VisuallyHidden>：{text}</VisuallyHidden>
+            <VisuallyHidden>{m.colonText(text)}</VisuallyHidden>
           </span>
         );
       })}
@@ -62,11 +64,12 @@ export function SourcePills({ data, unidentified }: { data: ReleaseMatchResultsD
 
 /** 从粘贴的内容里取 MusicBrainz 发行编号：编号本身或发行页地址；发行组、录音的地址不收。 */
 function parseReleaseId(text: string): { id: string } | { error: string } {
+  const m = messagesFor(curationMessages);
   const trimmed = text.trim();
-  if (trimmed === "") return { error: "粘贴 MusicBrainz 发行的编号或地址。" };
-  if (/release-group|recording/i.test(trimmed)) return { error: "此处需要发行（release）编号，而不是发行组或录音编号。" };
+  if (trimmed === "") return { error: m.pasteMbid };
+  if (/release-group|recording/i.test(trimmed)) return { error: m.notReleaseId };
   const match = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(trimmed);
-  if (match === null || !isUuid(match[0])) return { error: "无法识别发行编号，应为 36 位编号或发行页地址。" };
+  if (match === null || !isUuid(match[0])) return { error: m.badReleaseId };
   return { id: match[0].toLowerCase() };
 }
 
@@ -77,15 +80,16 @@ function isRemoved(source: IdentificationSourceDTO): boolean {
 
 /** 行首第二行：怎么查的、什么时候查的；停用的来源写原因。 */
 function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, state: RowState): string {
-  if (isRemoved(source)) return "插件已删除";
+  const m = messagesFor(curationMessages);
+  if (isRemoved(source)) return m.pluginRemoved;
   if (state === "off") {
     const reason = SOURCE_INACTIVE_REASONS.find((known) => known === source.inactive_reason);
-    return (reason === undefined ? null : sourceInactiveText(reason)) ?? "已停用";
+    return (reason === undefined ? null : sourceInactiveText(reason)) ?? m.disabled;
   }
-  if (state === "unidentified") return "本地线索不足";
-  if (result === undefined) return "还没有查询";
-  if (result.selection !== null) return `${result.selection.by.kind === "steward" ? "管家选定" : "人工选定"} · ${formatDateTime(result.selection.selected_at)}`;
-  const how = result.route === "file_id" ? "按文件编号" : "按名字搜索";
+  if (state === "unidentified") return m.localCluesInsufficient;
+  if (result === undefined) return m.notQueried;
+  if (result.selection !== null) return m.pickedAt(result.selection.by.kind === "steward", formatDateTime(result.selection.selected_at));
+  const how = result.route === "file_id" ? m.byFileId : m.byName;
   return result.checked_at === null ? how : `${how} · ${formatDateTime(result.checked_at)}`;
 }
 
@@ -100,19 +104,21 @@ function withUndo(operationId: string | undefined, next: ReactNode): ReactNode {
 }
 
 function candidateFacts(candidate: MatchCandidateDTO): string {
-  return [candidate.artist, candidate.date.slice(0, 4), candidate.country, candidate.track_count > 0 ? `${formatCount(candidate.track_count)} 首` : ""].filter((part) => part !== "").join(" · ");
+  const m = messagesFor(curationMessages);
+  return [candidate.artist, candidate.date.slice(0, 4), candidate.country, candidate.track_count > 0 ? m.trackCount(candidate.track_count) : ""].filter((part) => part !== "").join(" · ");
 }
 
 /** MusicBrainz：粘贴编号或地址，先预览再确认。 */
 function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; refresh: () => void; next: ReactNode }) {
+  const m = useMessages(curationMessages);
   const external = useExternalMatch(releaseId, refresh);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   useMutationToast(external.apply, {
     key: TOAST_KEY,
-    success: (data) => ({ tone: "success", message: "已对应到 MusicBrainz 的发行，封面、歌词和信息将在后台补全。", action: withUndo(data.operation_id, next) }),
-    failure: { messages: { item_stale: "此专辑的状态已更改，请刷新页面后重新确认。" } },
+    success: (data) => ({ tone: "success", message: m.matchedMbRelease, action: withUndo(data.operation_id, next) }),
+    failure: { messages: { item_stale: m.albumStale } },
   });
   const close = () => {
     setPicked(null);
@@ -136,9 +142,9 @@ function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; ref
         }}
       >
         <TextField
-          label="MusicBrainz 发行编号或地址"
+          label={m.mbIdOrUrl}
           labelHidden
-          placeholder="粘贴发行编号或地址"
+          placeholder={m.pasteIdPlaceholder}
           value={text}
           error={error}
           disabled={external.preview.isPending || external.apply.isPending}
@@ -147,28 +153,28 @@ function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; ref
             setError(null);
           }}
         />
-        <Button type="submit" variant="icon" icon={<Link2 size={16} />} label="预览此发行" busy={external.preview.isPending} />
+        <Button type="submit" variant="icon" icon={<Link2 size={16} />} label={m.previewRelease} busy={external.preview.isPending} />
       </form>
       {picked === null || external.apply.isSuccess ? null : external.preview.isError ? (
-        <FailureNotice error={external.preview.error} action={<Button onClick={close}>关闭</Button>} />
+        <FailureNotice error={external.preview.error} action={<Button onClick={close}>{m.close}</Button>} />
       ) : preview === undefined ? (
-        <Skeleton label="正在预览此发行…" lines={2} />
+        <Skeleton label={m.previewing} lines={2} />
       ) : (
         <div className={styles.preview}>
           <p>
-            《{preview.edition.title === "" ? "（无标题）" : preview.edition.title}》
+            {punct().work(preview.edition.title === "" ? m.untitled : preview.edition.title)}
             <span className={styles.dim}>
               {" "}
-              {[preview.edition.artist, preview.edition.date, preview.edition.track_count === undefined ? "" : `${formatCount(preview.edition.track_count)} 首`].filter((part) => part !== "").join(" · ")}
+              {[preview.edition.artist, preview.edition.date, preview.edition.track_count === undefined ? "" : m.trackCount(preview.edition.track_count)].filter((part) => part !== "").join(" · ")}
             </span>
           </p>
-          <p className={styles.dim}>{(preview.changes?.length ?? 0) === 0 ? "不更改字段。" : `将更改 ${formatCount(preview.changes?.length ?? 0)} 个字段。`}</p>
+          <p className={styles.dim}>{(preview.changes?.length ?? 0) === 0 ? m.noFieldChanges : m.willChangeFields(preview.changes?.length ?? 0)}</p>
           <div className={styles.previewActions}>
             <Button onClick={close} disabled={external.apply.isPending}>
-              取消
+              {m.cancel}
             </Button>
             <Button variant="primary" icon={<Check size={16} />} busy={external.apply.isPending} onClick={() => external.apply.mutate({ source: "musicbrainz", externalId: picked })}>
-              就是这张
+              {m.thisIsIt}
             </Button>
           </div>
         </div>
@@ -179,10 +185,11 @@ function MusicBrainzPaste({ releaseId, refresh, next }: { releaseId: string; ref
 
 /** 冲突的候选：MusicBrainz 按快照选（match-selection），插件直接点名（external-match）。 */
 function ConflictCandidates({ releaseId, result, refresh, next }: { releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void; next: ReactNode }) {
+  const m = useMessages(curationMessages);
   const select = useSelectMatchCandidate(releaseId, refresh);
   const external = useExternalMatch(releaseId, refresh);
-  useMutationToast(select, { key: TOAST_KEY, success: (response) => ({ tone: "success", message: "已选定这个版本，字段会按它补齐。", action: withUndo(response.data.selection?.operation_id, next) }), failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
-  useMutationToast(external.apply, { key: TOAST_KEY, success: (data) => ({ tone: "success", message: "已选定这个版本。", action: withUndo(data.operation_id, next) }), failure: { messages: { item_stale: "候选已更改，请刷新页面后重新确认。" } } });
+  useMutationToast(select, { key: TOAST_KEY, success: (response) => ({ tone: "success", message: m.versionPicked, action: withUndo(response.data.selection?.operation_id, next) }), failure: { messages: { item_stale: m.candidateStale } } });
+  useMutationToast(external.apply, { key: TOAST_KEY, success: (data) => ({ tone: "success", message: m.versionPickedShort, action: withUndo(data.operation_id, next) }), failure: { messages: { item_stale: m.candidateStale } } });
   const busy = select.isPending || external.apply.isPending;
   const done = select.isSuccess || external.apply.isSuccess;
   const pick = (candidate: MatchCandidateDTO) => {
@@ -199,9 +206,9 @@ function ConflictCandidates({ releaseId, result, refresh, next }: { releaseId: s
               <b>{name}</b>
               <span className={styles.dim}>{candidateFacts(candidate)}</span>
             </span>
-            {candidate.conflicts === undefined || candidate.conflicts.length === 0 ? null : <span className={styles.diff}>{[...new Set(candidate.conflicts.map(matchConflictText))].join("、")}</span>}
-            <Button icon={<Check size={16} />} disabled={busy || done} onClick={() => pick(candidate)} aria-label={`选这个：${name}`}>
-              选这个
+            {candidate.conflicts === undefined || candidate.conflicts.length === 0 ? null : <span className={styles.diff}>{[...new Set(candidate.conflicts.map(matchConflictText))].join(m.listJoin)}</span>}
+            <Button icon={<Check size={16} />} disabled={busy || done} onClick={() => pick(candidate)} aria-label={m.pickThis(name)}>
+              {m.pickThisShort}
             </Button>
           </li>
         );
@@ -212,18 +219,19 @@ function ConflictCandidates({ releaseId, result, refresh, next }: { releaseId: s
 
 /** 插件：按名字搜候选，选“就是这张”直接点名（不核对结构，ADR 0012 D12）。 */
 function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: string; source: IdentificationSourceDTO; refresh: () => void; next: ReactNode }) {
+  const m = useMessages(curationMessages);
   const candidates = usePluginCandidates(releaseId, source.id, true);
   const external = useExternalMatch(releaseId, refresh);
   useMutationToast(external.apply, {
     key: TOAST_KEY,
-    success: (data) => ({ tone: "success", message: `已对应到 ${source.name} 的专辑，封面、歌词和信息将在后台补全。`, action: withUndo(data.operation_id, next) }),
-    failure: { messages: { item_stale: "此专辑的状态已更改，请刷新页面后重新确认。" } },
+    success: (data) => ({ tone: "success", message: m.matchedSourceAlbum(source.name), action: withUndo(data.operation_id, next) }),
+    failure: { messages: { item_stale: m.albumStale } },
   });
-  if (candidates.isPending) return <Skeleton label={`正在搜索 ${source.name}…`} lines={2} />;
+  if (candidates.isPending) return <Skeleton label={m.searching(source.name)} lines={2} />;
   if (candidates.isError) return <FailureNotice error={candidates.error} />;
   const data = candidates.data;
-  if (data.items.length === 0) return <p className={styles.dim}>{source.name} 没有找到《{data.title}》。</p>;
-  const local = `${formatCount(data.local_track_count)} 首`;
+  if (data.items.length === 0) return <p className={styles.dim}>{m.notFoundIn(source.name, data.title)}</p>;
+  const local = m.trackCount(data.local_track_count);
   return (
     <ul className={styles.candidates}>
       {data.items.map((item) => {
@@ -236,8 +244,8 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
               <span className={styles.dim}>{item.artist}</span>
             </span>
             {item.track_count === null ? <span /> : (
-              <span className={differs ? styles.diff : styles.dim} title={differs ? `本地 ${local}` : undefined}>
-                {formatCount(item.track_count)} 首
+              <span className={differs ? styles.diff : styles.dim} title={differs ? m.localTracks(local) : undefined}>
+                {m.trackCount(item.track_count)}
               </span>
             )}
             <Button
@@ -245,9 +253,9 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
               busy={external.apply.isPending && external.apply.variables.externalId === item.external_id}
               disabled={external.apply.isPending || external.apply.isSuccess}
               onClick={() => external.apply.mutate({ source: source.id, externalId: item.external_id })}
-              aria-label={`就是这张：${name}`}
+              aria-label={m.thisIsItNamed(name)}
             >
-              就是这张
+              {m.thisIsIt}
             </Button>
           </li>
         );
@@ -257,15 +265,16 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
 }
 
 function StateCell({ state, result }: { state: RowState; result: ReleaseMatchResultDTO | undefined }) {
+  const m = useMessages(curationMessages);
   switch (state) {
     case "matched": {
       const summary = result?.release_summary;
-      const facts = summary === undefined ? "" : [summary.track_count === null ? "" : `${formatCount(summary.track_count)} 首`, summary.date?.slice(0, 4) ?? ""].filter((part) => part !== "").join(" · ");
+      const facts = summary === undefined ? "" : [summary.track_count === null ? "" : m.trackCount(summary.track_count), summary.date?.slice(0, 4) ?? ""].filter((part) => part !== "").join(" · ");
       return (
         <span className={styles.state} data-state="matched">
           <CircleCheck size={15} aria-hidden="true" />
           <span>
-            {summary?.title ?? "已认出"}
+            {summary?.title ?? m.stateMatched}
             {facts === "" ? null : <small>{facts}</small>}
           </span>
         </span>
@@ -275,32 +284,32 @@ function StateCell({ state, result }: { state: RowState; result: ReleaseMatchRes
       return (
         <span className={styles.state} data-state="conflict">
           <CircleAlert size={15} aria-hidden="true" />
-          {formatCount(result?.candidates.length ?? 0)} 个版本都对得上
+          {m.versionsAllFit(result?.candidates.length ?? 0)}
         </span>
       );
     case "dismissed":
       return (
         <span className={styles.state} data-state="dismissed">
           <EyeOff size={15} aria-hidden="true" />
-          已确认不匹配
+          {m.confirmedNoMatch}
         </span>
       );
     case "unidentified":
       return (
         <span className={styles.state} data-state="unmatched">
           <SearchX size={15} aria-hidden="true" />
-          线索不足，没法查
+          {m.tooFewCluesShort}
         </span>
       );
     case "pending":
-      return <span className={styles.state}>还没查</span>;
+      return <span className={styles.state}>{m.statePending}</span>;
     case "off":
       return <span className={styles.state} data-state="off">—</span>;
     case "unmatched":
       return (
         <span className={styles.state} data-state="unmatched">
           <SearchX size={15} aria-hidden="true" />
-          没有找到
+          {m.notFound}
         </span>
       );
   }
@@ -308,24 +317,25 @@ function StateCell({ state, result }: { state: RowState; result: ReleaseMatchRes
 
 /** 一个来源一行：名称与查询经过、结论、操作；候选、预览占整行。 */
 function SourceRow({ releaseId, source, result, state, refresh, next, locked }: { releaseId: string; source: IdentificationSourceDTO; result: ReleaseMatchResultDTO | undefined; state: RowState; refresh: () => void; next: ReactNode; locked: boolean }) {
+  const m = useMessages(curationMessages);
   const plugin = source.id !== "musicbrainz";
   const [searching, setSearching] = useState(false);
   const undo = useUndoDismissal(releaseId, refresh);
-  useMutationToast(undo, { key: TOAST_KEY, success: "已撤销对应。", failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } } });
+  useMutationToast(undo, { key: TOAST_KEY, success: m.undoMatchDoneShort, failure: { messages: { revert_conflict: m.revertConflictLater } } });
   // 人工或管家选定的撤销那次选定；已删除插件的自动对应没有别处可撤，用当前对应的操作。
   const undoMatch = result?.selection?.operation_id ?? (isRemoved(source) ? (result?.operation_id ?? null) : null);
   let action: ReactNode = null;
   const dismissal = result?.dismissal ?? null;
   if (state === "matched" && undoMatch !== null && !undo.isSuccess) {
-    action = <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销对应：${source.name}`} tooltip="撤销对应" busy={undo.isPending} onClick={() => undo.mutate(undoMatch)} />;
+    action = <Button variant="icon" icon={<Undo2 size={16} />} label={m.undoMatchNamed(source.name)} tooltip={m.undoMatch} busy={undo.isPending} onClick={() => undo.mutate(undoMatch)} />;
   } else if (state === "dismissed" && dismissal !== null && !undo.isSuccess) {
     action = (
-      <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销确认不匹配：${source.name}`} tooltip={`撤销确认不匹配（${dismissal.reason}）`} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />
+      <Button variant="icon" icon={<Undo2 size={16} />} label={m.undoNoMatchNamed(source.name)} tooltip={m.undoNoMatchTip(dismissal.reason)} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />
     );
   } else if (!locked && (state === "unmatched" || state === "unidentified" || state === "pending")) {
     action = plugin ? (
       <Button icon={<Search size={16} />} aria-expanded={searching} onClick={() => setSearching((open) => !open)}>
-        找候选
+        {m.findCandidates}
       </Button>
     ) : null;
   }
@@ -342,7 +352,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
       <span className={styles.name}>
         <b>
           {source.name}
-          {plugin ? <small className={styles.plugin}>插件</small> : null}
+          {plugin ? <small className={styles.plugin}>{m.pluginTag}</small> : null}
         </b>
         <small>{howText(source, result, state)}</small>
       </span>
@@ -358,6 +368,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
  * 人工或管家选定的可以撤销对应。都没认出时标题右侧“确认都不匹配…”：一次忽略所有来源，本地文件变了才重新识别，可以撤销。
  */
 export function SourceTable({ releaseId, data, unidentified, refresh, next }: SourceTableProps) {
+  const m = useMessages(curationMessages);
   const dismiss = useDismissReleaseSources(releaseId, refresh);
   const undoDismiss = useUndoDismissal(releaseId, refresh);
   const [confirming, setConfirming] = useState(false);
@@ -365,17 +376,17 @@ export function SourceTable({ releaseId, data, unidentified, refresh, next }: So
     key: TOAST_KEY,
     success: (result) => ({
       tone: "success",
-      message: "已确认外部来源里没有这张专辑；本地文件变化时才会重新识别。",
+      message: m.dismissedToast,
       action: (
         <>
-          <ToastButton onClick={() => undoDismiss.mutate(result.operation_id)}>撤销</ToastButton>
+          <ToastButton onClick={() => undoDismiss.mutate(result.operation_id)}>{m.undo}</ToastButton>
           {next}
         </>
       ),
     }),
-    failure: { messages: { item_stale: "本地文件或识别结论已更改，请刷新页面后重新确认。" } },
+    failure: { messages: { item_stale: m.localChanged } },
   });
-  useMutationToast(undoDismiss, { key: TOAST_KEY, success: "已撤销，这张专辑回到待处理。", failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } } });
+  useMutationToast(undoDismiss, { key: TOAST_KEY, success: m.undoDismissDone, failure: { messages: { revert_conflict: m.revertConflictLater } } });
   const verdict = sourcesVerdict(data, unidentified);
   // 没有任何来源给出“没认出”（都停用或还没查）时，不说“都没认出”，也没有可以确认不匹配的结论。
   const states = data.sources.map((source) => rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified));
@@ -386,12 +397,12 @@ export function SourceTable({ releaseId, data, unidentified, refresh, next }: So
       <div className={styles.head}>
         <h3 id={`sources-${releaseId}`} className={styles.title}>
           <Globe size={16} aria-hidden="true" />
-          外部来源
-          <em>{locked ? "已确认都不匹配" : verdict === "matched" ? "已认出" : verdict === "conflict" ? "分不出版本" : concluded ? "都没认出" : "还没有结论"}</em>
+          {m.externalSources}
+          <em>{locked ? m.allNoMatch : verdict === "matched" ? m.stateMatched : verdict === "conflict" ? m.stateConflict : concluded ? m.allUnmatched : m.noConclusion}</em>
         </h3>
         {verdict === "matched" || !concluded || locked || confirming ? null : (
           <Button icon={<EyeOff size={16} />} onClick={() => setConfirming(true)}>
-            确认都不匹配…
+            {m.confirmNoneMatchEllipsis}
           </Button>
         )}
       </div>

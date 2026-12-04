@@ -1,9 +1,10 @@
-import { CirclePause, Folder, FolderMinus, FolderPen, MoreHorizontal, RotateCcw, Ban } from "lucide-react";
-import { formatCount } from "../../../shared/lib/number";
-import { MenuButton, StatusTag, type MenuAction } from "../../../shared/ui";
+import { Ban, CirclePause, Folder, FolderMinus, FolderPen, MoreHorizontal, RotateCcw } from "lucide-react";
+import { type MenuAction, MenuButton, StatusTag } from "../../../shared/ui";
 import type { RootDTO, RootListItemDTO } from "../api/decoders";
 import { RootWatchMode } from "./root-watch-mode";
 import styles from "./root-table.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type RootTableProps = {
   roots: readonly RootListItemDTO[];
@@ -17,9 +18,10 @@ type RootTableProps = {
 
 /** 只有停用的目录有状态标签：正常扫描的目录是常态，每行都写“启用”只是噪声。 */
 function RootStatusTag({ status }: { status: RootDTO["status"] }) {
+  const m = useMessages(libraryMessages);
   return status === "active" ? null : (
     <StatusTag tone="outline" icon={<CirclePause size={14} />}>
-      已停用
+      {m.disabled}
     </StatusTag>
   );
 }
@@ -30,22 +32,23 @@ function RootStatusTag({ status }: { status: RootDTO["status"] }) {
  * 停用要确认，恢复直接执行；改路径与不扫描的文件夹在对话框里设置。
  */
 export function RootTable({ roots, busy, onDisable, onRestore, onEditExclusions, onRelocate }: RootTableProps) {
+  const m = useMessages(libraryMessages);
   return (
-    <ul className={styles.list} aria-label="音乐目录列表" data-settings-flush="">
+    <ul className={styles.list} aria-label={m.rootList} data-settings-flush="">
       {roots.map((root) => {
         const actions: MenuAction[] = [
-          { id: "exclusions", label: "不扫描的文件夹…", icon: <FolderMinus size={16} />, onSelect: () => onEditExclusions(root) },
-          { id: "relocate", label: "改路径…", icon: <FolderPen size={16} />, disabled: busy, onSelect: () => onRelocate(root) },
+          { id: "exclusions", label: m.exclusionsMenu, icon: <FolderMinus size={16} />, onSelect: () => onEditExclusions(root) },
+          { id: "relocate", label: m.relocateMenu, icon: <FolderPen size={16} />, disabled: busy, onSelect: () => onRelocate(root) },
           root.status === "active"
-            ? { id: "disable", label: "停用目录", icon: <Ban size={16} />, disabled: busy, danger: true, onSelect: () => onDisable(root) }
-            : { id: "restore", label: "恢复目录", icon: <RotateCcw size={16} />, disabled: busy, onSelect: () => onRestore(root) },
+            ? { id: "disable", label: m.disableRoot, icon: <Ban size={16} />, disabled: busy, danger: true, onSelect: () => onDisable(root) }
+            : { id: "restore", label: m.restoreRoot, icon: <RotateCcw size={16} />, disabled: busy, onSelect: () => onRestore(root) },
         ];
         return (
           <li key={root.id} className={styles.row}>
             <Folder className={styles.icon} size={18} aria-hidden="true" />
             <span className={styles.text}>
               <span className={styles.name}>{root.name}</span>
-              <span className={styles.count}>{formatCount(root.track_count)} 首</span>
+              <span className={styles.count}>{m.trackCount(root.track_count)}</span>
             </span>
             <span className={styles.watch}>
               <RootWatchMode root={root} />
@@ -53,7 +56,7 @@ export function RootTable({ roots, busy, onDisable, onRestore, onEditExclusions,
             <span className={styles.status}>
               <RootStatusTag status={root.status} />
             </span>
-            <MenuButton iconOnly icon={<MoreHorizontal size={18} />} label={`目录 ${root.name} 的更多操作`} actions={actions} />
+            <MenuButton iconOnly icon={<MoreHorizontal size={18} />} label={m.rootActions(root.name)} actions={actions} />
           </li>
         );
       })}

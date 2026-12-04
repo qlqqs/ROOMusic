@@ -1,11 +1,13 @@
 import { Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { Button, TextField } from "../../../shared/ui";
 import type { RootCommands } from "../hooks/use-root-commands";
 import styles from "./add-root-form.module.css";
 import { FolderBrowser } from "./folder-browser";
 import { rootFailureMessages } from "./root-messages";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type AddRootFormProps = {
   commands: RootCommands;
@@ -24,6 +26,7 @@ type AddRootFormProps = {
  * 这里只处理字段本身的错误：没填，或后端以 invalid_library_path 拒绝了这个路径。失败时保留输入，成功后清空。
  */
 export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }: AddRootFormProps) {
+  const m = useMessages(libraryMessages);
   const [missing, setMissing] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const browserId = useId();
@@ -59,7 +62,7 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
     state.command.kind === "create" &&
     state.command.path === trimmed &&
     isHttpFailure(state.failure, 400, "invalid_library_path");
-  const error = missing ? "请输入目录的绝对路径。" : rejected ? rootFailureMessages.invalid_library_path : null;
+  const error = missing ? m.pathRequired : rejected ? rootFailureMessages.invalid_library_path : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,7 +84,7 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
       <div ref={areaRef} className={styles.area} onKeyDown={onAreaKeyDown}>
         <TextField
           ref={inputRef}
-          label="目录路径"
+          label={m.folderPath}
           value={path}
           error={error}
           autoComplete="off"
@@ -119,11 +122,11 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
       <div className={styles.actions}>
         {onCancel === undefined ? null : (
           <Button disabled={busy} onClick={onCancel}>
-            取消
+            {m.cancel}
           </Button>
         )}
         <Button type="submit" variant="primary" icon={<Plus size={16} />} busy={busy}>
-          {busy && state.command.kind === "create" ? "正在添加…" : "添加目录"}
+          {busy && state.command.kind === "create" ? m.adding : m.addFolder}
         </Button>
       </div>
     </form>

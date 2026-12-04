@@ -2,6 +2,8 @@ import type { ScanDTO } from "../api/decoders";
 import { Meter, VisuallyHidden } from "../../../shared/ui";
 import { progressFilesText, progressPercent, progressRootFilesText, progressStageText, progressValueText } from "../scan-progress";
 import styles from "./scan-progress.module.css";
+import { punct, useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type ScanProgressProps = {
   scan: ScanDTO;
@@ -15,6 +17,7 @@ type ScanProgressProps = {
  * 没有进度数据时进度条不给数值：运行中说“正在准备”，已结束的旧扫描不显示这一块。
  */
 export function ScanProgress({ scan, showRoot = false }: ScanProgressProps) {
+  const m = useMessages(libraryMessages);
   const running = scan.status === "running";
   const percent = progressPercent(scan);
   if (percent === null && !running) return null;
@@ -28,23 +31,23 @@ export function ScanProgress({ scan, showRoot = false }: ScanProgressProps) {
   return (
     <div className={styles.progress}>
       <div className={styles.track}>
-        <Meter label="扫描进度" value={percent} max={100} valueText={progressValueText(scan)} tone={stopped ? "muted" : "accent"} />
+        <Meter label={m.scanProgress} value={percent} max={100} valueText={progressValueText(scan)} tone={stopped ? "muted" : "accent"} />
       </div>
       <p className={styles.summary} aria-hidden="true">
         {percent === null ? (
-          <span>正在准备…</span>
+          <span>{m.preparingEllipsis}</span>
         ) : (
           <>
             <span className={styles.percent}>{percent}%</span>
-            {stage === null ? null : <span>{stopped ? `停止于${stage}` : stage}</span>}
+            {stage === null ? null : <span>{stopped ? m.stoppedAt(stage) : stage}</span>}
           </>
         )}
       </p>
       {files === null ? null : <p className={styles.meta}>{files}</p>}
       {rootName === null ? null : (
         <p className={styles.meta}>
-          当前目录：{rootName}
-          {rootFiles === null ? null : `（${rootFiles}）`}
+          {m.currentFolder(rootName)}
+          {rootFiles === null ? null : punct().paren(rootFiles)}
         </p>
       )}
       {/* 礼貌型播报：只在阶段或目录变化时读一次（文字不变就不播报），不读每次轮询的数字。用 aria-live 而不是 role="status"：

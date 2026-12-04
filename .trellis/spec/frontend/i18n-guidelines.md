@@ -19,6 +19,7 @@
 - 模块顶层的常量表（导航项、设置栏目、标签页）里的名字写成 getter：`get label() { return messagesFor(x).key; }`，取值时按当前语言，不在模块加载时定死。导出的文案常量改成函数（如 `passwordHint()`、`roleLabel(role)`、`queueFullText()`）。
 - 按键取文字的模块级表（`Record<Kind, string>`、错误码覆盖表）改成 getter 对象：`{ get zone_offline() { return messagesFor(x).rejectionZoneOffline; } }`，调用处 `labels[key]` 与 `messages={table}` 不用改。
 - 迁移时中文词条保持原文一字不改（包括还没按用语规范改写的旧说法），现有测试照旧按中文断言；改写中文另起任务。
+- 拼接用的标点（顿号、逗号、分号、冒号、括号、书名号）用 `punct()`（`shared/i18n/punctuation.ts`）：`punct().list`、`punct().labelValue(a, b)`、`punct().paren(x)`、`punct().work(title)`；检查脚本也会报出代码里的全角标点。
 - 几句提示拼在一起时用词条里的连接符（如 `sentenceJoin`：中文空串、英文一个空格），不要在代码里直接拼。
 - 报错：`describeFailure` / `describeError` 按错误码给当前语言的文案；遇到未知错误码时显示后端原文（后端暂不翻译）。不是 ApiError 的错误一律用 `describeError`，不要在各处手写“未知错误”。
 

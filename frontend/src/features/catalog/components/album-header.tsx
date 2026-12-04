@@ -15,7 +15,7 @@ import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import { EVIDENCE_SECTION_ID } from "./evidence-section";
 import { allCueTracks } from "./release-media";
 import { sharedTrackCredits, type TrackCreditGroup } from "../track-credits";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 type AlbumHeaderProps = {
@@ -66,15 +66,15 @@ function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
     // 组与组之间只靠留白分开：读屏另有看不见的标点（“全部曲目：作曲：甲；钢琴：乙”），不连成一串。
     <p className={styles.credits}>
       <span className={styles.creditsLead}>{m.allTracks}</span>
-      <VisuallyHidden>：</VisuallyHidden>
+      <VisuallyHidden>{punct().colon}</VisuallyHidden>
       {groups.map((group, groupIndex) => (
         <span key={group.key} className={styles.credit}>
-          {groupIndex === 0 ? null : <VisuallyHidden>；</VisuallyHidden>}
+          {groupIndex === 0 ? null : <VisuallyHidden>{punct().item}</VisuallyHidden>}
           <span className={styles.creditLabel}>{group.label}</span>
-          <VisuallyHidden>：</VisuallyHidden>{" "}
+          <VisuallyHidden>{punct().colon}</VisuallyHidden>{" "}
           {group.entries.map((credit, index) => (
             <span key={`${credit.name}:${index}`} className={styles.creditName}>
-              {index === 0 ? null : "、"}
+              {index === 0 ? null : punct().list}
               <ArtistNames text={credit.name} refs={credit.artist_refs} />
             </span>
           ))}
@@ -126,7 +126,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
             <ul ref={factsRef} className={styles.facts} aria-label={m.overview}>
               {facts.map((fact) => (
                 <li key={fact.label}>
-                  <VisuallyHidden>{fact.label}：</VisuallyHidden>
+                  <VisuallyHidden>{fact.label}{punct().colon}</VisuallyHidden>
                   {fact.value}
                   {fact.field !== undefined && hasFieldMark(marks, fact.field) ? (
                     <span className={styles.factTag}>

@@ -1,14 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Disc3, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, UserRound } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button, MenuButton, useRowContextMenu, VisuallyHidden, type MenuAction } from "../../shared/ui";
+import { Button, type MenuAction, MenuButton, useRowContextMenu, VisuallyHidden } from "../../shared/ui";
 import { useMediaQuery } from "../../shared/lib/use-media-query";
 import { useArtistLinksReady } from "../../features/catalog";
-import { AddToPlaylistDialog, FavoriteButton, RatingBadge, useFavoriteMenuAction, useRatingMenuAction, type FavoriteTarget } from "../../features/personal";
-import { usePlaybackCapabilities, usePlayerEngine, type CapabilityTable, type PlayerController, type PlayerTrack } from "../../features/player";
+import { AddToPlaylistDialog, FavoriteButton, type FavoriteTarget, RatingBadge, useFavoriteMenuAction, useRatingMenuAction } from "../../features/personal";
+import { type CapabilityTable, type PlayerController, type PlayerTrack, usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
 import { unplayableReason } from "./track-playback";
 import styles from "./track-actions.module.css";
-import { messagesFor, useMessages } from "../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../shared/i18n";
 import { routeMessages } from "./messages";
 
 // 曲目行的统一动作：行内播放、心形与“更多操作”（下一首播放、加入队列、添加到歌单…；前往艺人、前往专辑；再加页面自己的项）。
@@ -151,7 +151,7 @@ export function TrackActions({ track, present, playLabel, onPlay, retryHint, ext
         <AddToPlaylistDialog
           open
           trackIds={[track.trackId]}
-          subject={`《${track.title}》`}
+          subject={punct().work(track.title)}
           onClose={() => setAdding(false)}
           onAdded={(message) => {
             setAdding(false);

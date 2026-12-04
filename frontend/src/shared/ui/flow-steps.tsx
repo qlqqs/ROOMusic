@@ -1,6 +1,7 @@
-import { useRef, type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useScrollFade } from "../lib/use-scroll-fade";
 import styles from "./flow-steps.module.css";
+import { punct } from "../i18n";
 
 export type FlowStepLinkProps = { className: string; "aria-label": string; children: ReactNode };
 
@@ -23,7 +24,7 @@ export function FlowStep({ icon, name, value, valueText, tone = "default", rende
     <li className={styles.step} data-tone={tone}>
       {renderLink({
         className: styles.link ?? "",
-        "aria-label": `${name}：${valueText}`,
+        "aria-label": punct().labelValue(name, valueText),
         children: (
           <>
             <span className={styles.knob} aria-hidden="true">

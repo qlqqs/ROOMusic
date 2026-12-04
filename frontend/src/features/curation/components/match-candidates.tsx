@@ -1,19 +1,21 @@
 import { Check } from "lucide-react";
 import { regionName } from "../../catalog";
-import { formatCount } from "../../../shared/lib/number";
 import { Button, FailureNotice, useMutationToast } from "../../../shared/ui";
 import { UndoOperationButton } from "../../governance";
 import type { MatchCandidateDTO } from "../api/decoders";
 import { useSelectMatchCandidate } from "../hooks/use-match-decisions";
-import { FactTags, type FactTag } from "./fact-tags";
+import { type FactTag, FactTags } from "./fact-tags";
 import styles from "./match-candidates.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /** 候选的小标签：日期、地区、曲数（有才写），与已匹配发行的标签同一写法。 */
 function candidateTags(candidate: MatchCandidateDTO): FactTag[] {
+  const m = messagesFor(curationMessages);
   const tags: FactTag[] = [];
-  if (candidate.date !== "") tags.push({ key: "date", text: candidate.date, tip: "发行日期" });
-  if (candidate.country !== "") tags.push({ key: "country", text: regionName(candidate.country), tip: "地区" });
-  if (candidate.track_count > 0) tags.push({ key: "count", text: `${formatCount(candidate.track_count)} 首` });
+  if (candidate.date !== "") tags.push({ key: "date", text: candidate.date, tip: m.releaseDate });
+  if (candidate.country !== "") tags.push({ key: "country", text: regionName(candidate.country), tip: m.region });
+  if (candidate.track_count > 0) tags.push({ key: "count", text: m.trackCount(candidate.track_count) });
   return tags;
 }
 
@@ -34,12 +36,13 @@ export function MatchCandidates({
   candidates: readonly MatchCandidateDTO[];
   refresh: () => void;
 }) {
+  const m = useMessages(curationMessages);
   const select = useSelectMatchCandidate(releaseId, refresh);
   // 选定后这一行变成已匹配、候选收起；结果弹在顶部并带“撤销”。失败留在候选下面。
   useMutationToast(select, {
     success: (response) => {
       const operationId = response.data.selection?.operation_id;
-      return { tone: "success", message: "已选定此候选，字段将按它补全。", ...(operationId === undefined ? {} : { action: <UndoOperationButton operationId={operationId} /> }) };
+      return { tone: "success", message: m.candidatePicked, ...(operationId === undefined ? {} : { action: <UndoOperationButton operationId={operationId} /> }) };
     },
     failure: false,
   });
@@ -49,7 +52,7 @@ export function MatchCandidates({
   const selectable = source === "musicbrainz";
   return (
     <>
-      <ul className={styles.list} aria-label="候选">
+      <ul className={styles.list} aria-label={m.candidates}>
         {candidates.map((candidate) => {
           const name = candidate.title === "" ? candidate.external_id.slice(0, 8) : candidate.title;
           return (
@@ -61,13 +64,13 @@ export function MatchCandidates({
                 </p>
                 <FactTags tags={candidateTags(candidate)} />
               </div>
-              {pending === candidate.external_id ? <span className={styles.pending}>正在保存…</span> : null}
+              {pending === candidate.external_id ? <span className={styles.pending}>{m.saving}</span> : null}
               {selectable ? (
                 <Button
                   variant="icon"
                   icon={<Check size={16} />}
-                  label={`选择此候选：${name}`}
-                  tooltip="选择此候选"
+                  label={m.pickCandidate(name)}
+                  tooltip={m.pickCandidateShort}
                   disabled={select.isPending || select.isSuccess}
                   onClick={() => select.mutate({ source, snapshotId, externalId: candidate.external_id })}
                 />
@@ -80,7 +83,7 @@ export function MatchCandidates({
         <FailureNotice
           error={select.error}
           context="write"
-          messages={{ item_stale: "候选已更改，请刷新页面后重新确认。" }}
+          messages={{ item_stale: m.candidateStale }}
         />
       ) : null}
     </>

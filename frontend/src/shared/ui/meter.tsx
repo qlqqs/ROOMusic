@@ -1,5 +1,6 @@
 import { cx } from "../lib/class-names";
 import styles from "./meter.module.css";
+import { punct } from "../i18n";
 
 export type MeterPart = { key: string; value: number; pattern?: "solid" | "light" | "stripe" | "muted" };
 
@@ -23,7 +24,7 @@ export function Meter(props: MeterProps) {
   const { label, valueText, thin = false, tone = "accent", max } = props;
   if (props.parts !== undefined) {
     return (
-      <div className={cx(styles.track, thin && styles.thin)} data-tone={tone} role="img" aria-label={valueText === undefined ? label : `${label}：${valueText}`}>
+      <div className={cx(styles.track, thin && styles.thin)} data-tone={tone} role="img" aria-label={valueText === undefined ? label : punct().labelValue(label, valueText)}>
         {props.parts.map((part) => (
           <span key={part.key} className={styles.fill} data-pattern={part.pattern ?? "solid"} style={{ width: `${percent(part.value, max)}%` }} />
         ))}

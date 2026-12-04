@@ -7,7 +7,7 @@ import type { PlaybackDeviceRow } from "../zones/controller";
 import type { Device, GroupMemberState } from "../zones/model";
 import { groupMemberStateLabels } from "./player-labels";
 import styles from "./group-panel.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { playerMessages } from "../messages";
 
 /** 每组最多 8 台（含主设备），与服务端一致。 */
@@ -142,7 +142,7 @@ function MemberRow({ device, leader = false, state, pending = false, onRemove }:
       {leader
         ? <Hint text={m.mainDevice} className={styles.stateIcon}><Crown size={14} aria-hidden="true" /><span className={styles.visuallyHidden}>{m.mainDevicePrefix}</span></Hint>
         : StateIcon === null || stateLabel === null ? null
-        : <Hint text={stateLabel} className={styles.stateIcon} ><StateIcon size={14} aria-hidden="true" data-state={state} /><span className={styles.visuallyHidden}>{stateLabel}：</span></Hint>}
+        : <Hint text={stateLabel} className={styles.stateIcon} ><StateIcon size={14} aria-hidden="true" data-state={state} /><span className={styles.visuallyHidden}>{stateLabel}{punct().colon}</span></Hint>}
       <span className={styles.nameText}>{name}</span>
       {onRemove === undefined ? null : <Button variant="icon" icon={<Unlink size={16} />} label={m.removeFromGroupNamed(name)} tooltip={m.removeFromGroup} busy={pending} onClick={onRemove} />}
     </div>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import styles from "./curation-sections.module.css";
+import { punct } from "../../../shared/i18n";
 
 /**
  * 自动整理统计行右侧的一组图标计数：每项是图标加数，名字写在提示和读屏名里，项与项之间只留空隙、不用分隔符。
@@ -23,7 +24,7 @@ export function IconCount({ icon, label, count, unit = "", display, extra }: { i
       data-zero={count === 0 ? "" : undefined}
       title={display === undefined ? label : `${label} ${exact}`}
       role="img"
-      aria-label={`${label} ${exact}${extra === undefined ? "" : `，${extra}`}`}
+      aria-label={`${label} ${exact}${extra === undefined ? "" : `${punct().clause}${extra}`}`}
     >
       {icon}
       <span aria-hidden="true">{display ?? formatCount(count)}</span>

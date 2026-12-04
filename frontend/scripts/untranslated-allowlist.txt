@@ -15,3 +15,9 @@ src/features/artists/components/artist-bio.tsx: lang={shown.lang === "zh" ? "zh-
 
 # 输出会话的内部错误，只进日志与开发诊断。
 src/features/player/output/output.ts: new Error("没有输出会话")
+
+# 拆分多位艺人名的正则，同时认中英文分隔符。
+src/features/search/match-note.ts: text.split(
+
+# 去掉后端报错末尾句号的正则。
+src/features/curation/components/plugins-section.tsx: .replace(/。$/, "")

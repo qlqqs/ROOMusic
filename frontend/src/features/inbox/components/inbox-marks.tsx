@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { QueueMark } from "../../../shared/ui";
 import type { DoneCategory, DoneMarkDTO, HandledByDTO, InboxItemDTO, OpenCategory } from "../api/decoders";
-import { messagesFor } from "../../../shared/i18n";
+import { messagesFor, punct } from "../../../shared/i18n";
 import { inboxMessages } from "../messages";
 
 export const openCategoryLabels: Readonly<Record<OpenCategory, string>> = {
@@ -119,6 +119,6 @@ export function doneMarksOf(done: readonly DoneMarkDTO[], viewerId: string | nul
         {latest === null ? null : <QueueMark icon={<HandlerIcon by={latest.by} />} />}
       </>
     ),
-    text: done.map((mark) => `${doneCategoryLabels[mark.category]}（${handlerName(mark.by, viewerId)}）`).join(" · "),
+    text: done.map((mark) => `${doneCategoryLabels[mark.category]}${punct().paren(handlerName(mark.by, viewerId))}`).join(" · "),
   };
 }

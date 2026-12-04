@@ -1,9 +1,11 @@
 import { FileText, FolderOpen } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../../shared/ui";
 import type { CorrectionSourceDTO } from "../api/decoders";
 import { correctionSourceParts } from "../curation-text";
 import styles from "./correction-source-popover.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /** 引文里修正后的值标出来（第一次出现处，按原文大小写）；找不到时整句原样显示。 */
 function highlighted(quote: string, value: string): ReactNode {
@@ -23,6 +25,7 @@ function highlighted(quote: string, value: string): ReactNode {
  * 点按钮、按 Esc 或点浮层外面关闭；Esc 关闭后焦点回到按钮。出处都是不可信文本，按文本节点显示。
  */
 export function CorrectionSourcePopover({ label, sources, value }: { label: string; sources: readonly CorrectionSourceDTO[]; value: string }) {
+  const m = useMessages(curationMessages);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -48,7 +51,7 @@ export function CorrectionSourcePopover({ label, sources, value }: { label: stri
   if (sources.length === 0) return null;
   return (
     <span ref={wrapRef} className={styles.wrap}>
-      <Button variant="icon" icon={<FileText size={15} />} label={label} tooltip="查看出处" aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog" onClick={() => setOpen((current) => !current)} />
+      <Button variant="icon" icon={<FileText size={15} />} label={label} tooltip={m.viewSource} aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog" onClick={() => setOpen((current) => !current)} />
       {open ? (
         <div id={id} role="dialog" aria-label={label} className={styles.popover}>
           <ul className={styles.list}>
@@ -64,7 +67,7 @@ export function CorrectionSourcePopover({ label, sources, value }: { label: stri
                   )}
                   <p className={styles.quote}>
                     {parts.where === "" ? null : <span className={styles.where}>{parts.where}</span>}
-                    <span>「{highlighted(parts.quote, value)}」</span>
+                    <span>{m.quoteOpen}{highlighted(parts.quote, value)}{m.quoteClose}</span>
                   </p>
                 </li>
               );

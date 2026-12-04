@@ -3,13 +3,17 @@ import { fetchOperations } from "../../governance/api/endpoints";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
 import { useScopeRevert } from "../hooks/use-scope-revert";
 import { ScopeRevertDialog, ScopeRevertResult, type ScopeRevertTarget } from "./scope-revert-dialog";
+import { messagesFor } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /** 分组层面的说明：总开关关着、打开它的管理员不可用或已暂停时，这一组的源都不会被后台使用；noun 是这一组的叫法（外部源、插件）。 */
-export function sourcesGroupNote(settings: CurationSettingsDTO | undefined, noun: string): string | null {
+export function sourcesGroupNote(settings: CurationSettingsDTO | undefined, kind: "sources" | "plugins"): string | null {
+  const m = messagesFor(curationMessages);
+  const plugins = kind === "plugins";
   if (settings === undefined) return null;
-  if (!settings.enabled) return `自动整理未启用，后台不会使用任何${noun}。`;
-  if (settings.inactive_reason === "enabler_unavailable") return `启用自动整理的管理员已不可用，后台不会使用任何${noun}。`;
-  if (settings.paused) return `自动整理已暂停，后台暂时不会使用${noun}。`;
+  if (!settings.enabled) return plugins ? m.groupOffPlugins : m.groupOffSources;
+  if (settings.inactive_reason === "enabler_unavailable") return plugins ? m.groupEnablerPlugins : m.groupEnablerSources;
+  if (settings.paused) return plugins ? m.groupPausedPlugins : m.groupPausedSources;
   return null;
 }
 

@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
 import type { RootDTO } from "../api/decoders";
-import { useRootCommands, type RootTarget } from "../hooks/use-root-commands";
+import { type RootTarget, useRootCommands } from "../hooks/use-root-commands";
 import { useRoots } from "../hooks/use-roots";
 import { useBeginScan } from "../hooks/use-scan-commands";
 import { AddRootDialog } from "./add-root-dialog";
@@ -12,6 +12,8 @@ import { RootExclusionsDialog } from "./root-exclusions-dialog";
 import { RelocateRootDialog } from "./relocate-root-dialog";
 import { RootTable } from "./root-table";
 import { StartScanFeedback } from "./start-scan-feedback";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 const toTarget = (root: RootDTO): RootTarget => ({ id: root.id, name: root.name, revision: root.revision });
 
@@ -20,6 +22,7 @@ const toTarget = (root: RootDTO): RootTarget => ({ id: root.id, name: root.name,
  * 改完路径自动开始扫描。命令结果显示在卡片下方（有对话框开着时显示在对话框里）。
  */
 export function RootSection() {
+  const m = useMessages(libraryMessages);
   const roots = useRoots();
   const commands = useRootCommands();
   const [confirming, setConfirming] = useState<RootTarget | null>(null);
@@ -47,7 +50,7 @@ export function RootSection() {
   return (
     // 页面标题已经是“音乐目录”，这一组只叫“目录”，不重复同一个词。
     <SettingsGroup
-      title="目录"
+      title={m.folders}
       action={
         // 还没有目录时这是第一步，用主要按钮的样子（此时“扫描改动”不可用，页面上仍只有一个主要操作）。
         <Button
@@ -58,7 +61,7 @@ export function RootSection() {
             setAdding(true);
           }}
         >
-          添加目录…
+          {m.addFolderEllipsis}
         </Button>
       }
       footer={
@@ -71,10 +74,10 @@ export function RootSection() {
         </>
       }
     >
-      <QueryContent query={roots} loading={<Skeleton label="正在加载目录…" lines={3} />}>
+      <QueryContent query={roots} loading={<Skeleton label={m.loadingRoots} lines={3} />}>
         {(items) =>
           items.length === 0 ? (
-            <p>还没有音乐目录。添加存放音乐的目录并扫描后，专辑会出现在曲库中。</p>
+            <p>{m.noRootsHint}</p>
           ) : (
             <RootTable
               roots={items}

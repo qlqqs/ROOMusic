@@ -1,8 +1,20 @@
-import { formatCount } from "../../shared/lib/number";
 import type { RedoRunDTO, RedoStage } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { curationMessages } from "./messages";
 
-export const redoStageName: Record<RedoStage, string> = { backup: "备份", reset: "撤销整理结果", scan: "程序扫描", corrections: "模型修正", query: "外部查询", judgement: "模型判断" };
-export const redoStageUnit: Record<RedoStage, string> = { backup: "", reset: "项", scan: "", corrections: "个目录", query: "张", judgement: "项" };
+export const redoStageName: Record<RedoStage, string> = {
+  get backup() { return messagesFor(curationMessages).stageBackup; },
+  get reset() { return messagesFor(curationMessages).stageReset; },
+  get scan() { return messagesFor(curationMessages).stageScan; },
+  get corrections() { return messagesFor(curationMessages).stageCorrections; },
+  get query() { return messagesFor(curationMessages).stageQuery; },
+  get judgement() { return messagesFor(curationMessages).stageJudgement; },
+};
+/** 这一步还剩多少的写法（带单位）；备份与扫描没有可数的剩余，是 null。 */
+export function redoStageLeft(stage: RedoStage, remaining: number | null): string | null {
+  if (remaining === null || stage === "backup" || stage === "scan") return null;
+  return messagesFor(curationMessages).stageLeft(stage, remaining);
+}
 
 /** 流程条上的落点：备份、撤销与扫描在“扫描”一步，修正、查询与判断在“识别”一步。 */
 const scanNodeStages: ReadonlySet<RedoStage> = new Set(["backup", "reset", "scan"]);
@@ -22,24 +34,25 @@ export type RedoFlow = {
 
 /** 进行中的全库重扫正在执行哪一步；没有在跑的为 null。 */
 export function redoFlow(run: RedoRunDTO | null | undefined): RedoFlow | null {
+  const m = messagesFor(curationMessages);
   if (run?.state !== "running") return null;
   const current = run.stages.find((stage) => stage.state === "running");
   if (current === undefined) return null;
-  const unit = redoStageUnit[current.name];
-  const left = current.remaining === null || unit === "" ? "" : `剩余 ${formatCount(current.remaining)} ${unit}`;
-  const step = `全库重扫 ${formatCount(run.stage_index + 1)}/${formatCount(run.stages.length)}`;
+  const left = redoStageLeft(current.name, current.remaining) ?? "";
+  const step = m.redoStep(run.stage_index + 1, run.stages.length);
   return {
     node: scanNodeStages.has(current.name) ? "scan" : "identify",
     stage: current.name,
     left,
     text: [step, redoStageName[current.name], left].filter((part) => part !== "").join(" · "),
-    title: `全库重扫 · ${redoStageName[current.name]}`,
-    brief: left === "" ? "全库重扫中" : `全库重扫 · ${left}`,
+    title: m.redoTitle(redoStageName[current.name]),
+    brief: left === "" ? m.redoing : m.redoLeft(left),
   };
 }
 
 /** 全库处理表里正在执行那一步对应的一行，现状改写成重扫进度（其余行照常）。 */
 export function redoRowStatus(flow: RedoFlow | null, stage: RedoStage): string | null {
+  const m = messagesFor(curationMessages);
   if (flow === null || flow.stage !== stage) return null;
-  return flow.left === "" ? "全库重扫中" : `全库重扫中 · ${flow.left}`;
+  return flow.left === "" ? m.redoing : m.redoingLeft(flow.left);
 }

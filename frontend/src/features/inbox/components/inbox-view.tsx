@@ -21,7 +21,7 @@ import { doneCategoryIcons, doneCategoryLabels, doneMarksOf, openCategoryIcons, 
 import { ReleasePane } from "./release-pane";
 import { CurationBulkMenu } from "../../curation";
 import styles from "./inbox-view.module.css";
-import { useMessages } from "../../../shared/i18n";
+import { punct, useMessages } from "../../../shared/i18n";
 import { inboxMessages } from "../messages";
 
 /** 两栏的最小容器宽度：列表加详情的合理宽度；更窄时先列表、后详情。 */
@@ -88,7 +88,7 @@ function InboxList({ entries, view, selected }: { entries: readonly Entry[]; vie
               to="/inbox"
               search={(previous) => ({ ...previous, item: item.key, target: undefined })}
               aria-current={item.key === selected ? "page" : undefined}
-              aria-label={[title, meta, state].filter((part) => part !== "").join("，")}
+              aria-label={[title, meta, state].filter((part) => part !== "").join(punct().clause)}
               className={queueRowClassName}
             >
               <QueueRowContent cover={<RowCover item={item} />} title={title} meta={meta} done={done} marks={marks.marks} />

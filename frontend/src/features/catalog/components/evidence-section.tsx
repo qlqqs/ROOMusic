@@ -9,7 +9,7 @@ import { type ConsistentItem, differenceKindLabel, digestProvenance, type Digest
 import { EvidenceSourceButton } from "./evidence-source";
 import styles from "./evidence-section.module.css";
 import { FieldLayerMark } from "./field-mark-tag";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 /** 采用外部写法的按钮由页面按角色给出（catalog 不发写请求）：names 是这一行能采用的写法，label 是按钮的读屏名与提示。 */
@@ -64,7 +64,7 @@ function Value({ side, prefix, extra, note }: { side: DigestSide | null; prefix:
         {side?.shown === true ? <CircleCheck size={15} /> : null}
       </span>
       <span className={styles.text}>
-        <VisuallyHidden>{prefix}：</VisuallyHidden>
+        <VisuallyHidden>{prefix}{punct().colon}</VisuallyHidden>
         {side === null ? (
           <>
             <span className={styles.empty} aria-hidden="true">—</span>
@@ -126,7 +126,7 @@ function FilledChip({ item }: { item: FilledItem }) {
   const tip = useTooltip(text);
   const name = evidenceFieldLabel(item.field);
   return (
-    <li className={styles.chip} data-tone="neutral" tabIndex={0} aria-label={`${name}：${text}`} {...tip.triggerProps}>
+    <li className={styles.chip} data-tone="neutral" tabIndex={0} aria-label={punct().labelValue(name, text)} {...tip.triggerProps}>
       <span aria-hidden="true">
         {name}
         {item.target === "track" ? <span className={styles.chipCount}>{formatCount(item.count)}</span> : null}

@@ -4,6 +4,8 @@ import { cx } from "../../../shared/lib/class-names";
 import { Button, Skeleton, StatusTag } from "../../../shared/ui";
 import { useFolderListing } from "../hooks/use-folder-listing";
 import styles from "./folder-browser.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type FolderBrowserProps = {
   id: string;
@@ -21,6 +23,7 @@ type FolderBrowserProps = {
  * 行内都是普通按钮（不是 listbox），Tab 顺序自然；进入新文件夹后焦点移到顶部的当前路径，读屏读出新位置。
  */
 export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBrowserProps) {
+  const m = useMessages(libraryMessages);
   const [current, setCurrent] = useState<string | null>(null);
   const listing = useFolderListing(current, rootId ?? null);
   const data = listing.data;
@@ -36,29 +39,29 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
   };
 
   return (
-    <div id={id} role={inline ? "group" : "dialog"} aria-label="选择文件夹" className={cx(styles.browser, inline && styles.inline)}>
+    <div id={id} role={inline ? "group" : "dialog"} aria-label={m.chooseFolder} className={cx(styles.browser, inline && styles.inline)}>
       <div className={styles.header}>
-        {data?.can_go_up === true ? <Button variant="icon" icon={<ArrowUp size={16} />} label="上一级" onClick={() => go(data.parent)} /> : null}
+        {data?.can_go_up === true ? <Button variant="icon" icon={<ArrowUp size={16} />} label={m.upOneLevel} onClick={() => go(data.parent)} /> : null}
         <p ref={locationRef} tabIndex={-1} className={styles.location}>
           {data === undefined ? (current ?? "") : data.path}
         </p>
-        {data?.registered ? <StatusTag>已添加</StatusTag> : null}
+        {data?.registered ? <StatusTag>{m.added}</StatusTag> : null}
         {data?.selectable === true ? (
-          <Button aria-label={`选择 ${data.path}`} onClick={() => onSelect(data.path)}>
-            选择
+          <Button aria-label={m.selectPath(data.path)} onClick={() => onSelect(data.path)}>
+            {m.select}
           </Button>
         ) : null}
       </div>
       <div className={styles.body}>
         {listing.isError ? (
           <div className={styles.message}>
-            <p>无法打开此文件夹。</p>
-            {current === null ? null : <Button onClick={() => go(null)}>回到开头</Button>}
+            <p>{m.cannotOpenFolder}</p>
+            {current === null ? null : <Button onClick={() => go(null)}>{m.backToStart}</Button>}
           </div>
         ) : data === undefined ? (
-          <Skeleton label="正在加载文件夹…" lines={3} />
+          <Skeleton label={m.loadingFolders} lines={3} />
         ) : data.items.length === 0 ? (
-          <p className={styles.message}>此文件夹中没有子文件夹。</p>
+          <p className={styles.message}>{m.noSubfolders}</p>
         ) : (
           <>
             <ul className={styles.list}>
@@ -68,17 +71,17 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
                     <Folder size={16} aria-hidden="true" />
                     <span className={styles.name}>{item.name}</span>
                   </button>
-                  {item.registered ? <StatusTag>已添加</StatusTag> : null}
+                  {item.registered ? <StatusTag>{m.added}</StatusTag> : null}
                   {item.selectable ? (
-                    <Button aria-label={`选择 ${item.name}`} onClick={() => onSelect(item.path)}>
-                      选择
+                    <Button aria-label={m.selectPath(item.name)} onClick={() => onSelect(item.path)}>
+                      {m.select}
                     </Button>
                   ) : null}
                 </li>
               ))}
             </ul>
             {data.truncated ? (
-              <p className={styles.message}>{rootId === undefined ? "文件夹过多，未全部列出。可以直接输入路径。" : "文件夹过多，未全部列出。"}</p>
+              <p className={styles.message}>{rootId === undefined ? m.tooManyFoldersTypePath : m.tooManyFolders}</p>
             ) : null}
           </>
         )}

@@ -7,7 +7,7 @@ import { ArtistNames } from "./artist-names";
 import { creditRoleLabel } from "../labels";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import styles from "./release-facts.module.css";
-import { useMessages } from "../../../shared/i18n";
+import { punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 type ReleaseFactsProps = {
@@ -59,7 +59,7 @@ export function ReleaseFacts({ release, versioned }: ReleaseFactsProps) {
                 <dd>
                   {group.entries.map((credit, index) => (
                     <Fragment key={`${credit.name}:${index}`}>
-                      {index === 0 ? null : "、"}
+                      {index === 0 ? null : punct().list}
                       <ArtistNames text={credit.name} refs={credit.artist_refs} />
                     </Fragment>
                   ))}

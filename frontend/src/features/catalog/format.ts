@@ -1,7 +1,7 @@
 import { formatDuration } from "../../shared/lib/duration";
 import type { FieldJSON, ReleaseCreditDTO, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
 import { creditRoleLabel } from "./labels";
-import { messagesFor, regionNames } from "../../shared/i18n";
+import { messagesFor, punct, regionNames } from "../../shared/i18n";
 import { catalogMessages } from "./messages";
 
 /**
@@ -69,8 +69,8 @@ export function groupCredits(credits: readonly Pick<ReleaseCreditDTO, "role" | "
 /** 曲目行里的署名：“作曲：甲、乙；指挥：丙”。没有署名时是空字符串。 */
 export function creditsText(credits: readonly Pick<ReleaseCreditDTO, "role" | "name">[]): string {
   return groupCredits(credits)
-    .map((group) => `${creditRoleLabel(group.role)}：${group.names.join("、")}`)
-    .join("；");
+    .map((group) => punct().labelValue(creditRoleLabel(group.role), group.names.join(punct().list)))
+    .join(punct().item);
 }
 
 /** 侧栏条目：field 是它对应的字段名（与证据、人工修正里的字段名相同），用来标出“人工修正”。 */

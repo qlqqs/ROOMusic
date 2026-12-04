@@ -6,6 +6,8 @@ import type { RootCommands } from "../hooks/use-root-commands";
 import { FolderBrowser } from "./folder-browser";
 import { exclusionFailureMessages } from "./root-messages";
 import styles from "./root-exclusions-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type RootExclusionsDialogProps = {
   /** 要设置的目录（取自目录列表的缓存，增删后跟着刷新）；null 表示对话框关闭。 */
@@ -35,6 +37,7 @@ export function RootExclusionsDialog({ root, commands, onClose }: RootExclusions
 }
 
 function ExclusionsBody({ root, titleId, commands, onClose }: { root: RootDTO; titleId: string; commands: RootCommands; onClose: () => void }) {
+  const m = useMessages(libraryMessages);
   const [adding, setAdding] = useState(false);
   const browserId = useId();
   const addRef = useRef<HTMLButtonElement>(null);
@@ -52,7 +55,7 @@ function ExclusionsBody({ root, titleId, commands, onClose }: { root: RootDTO; t
 
   return (
     <>
-      <DialogHeader titleId={titleId} title={`“${root.name}”里不扫描的文件夹`} />
+      <DialogHeader titleId={titleId} title={m.exclusionsTitle(root.name)} />
       <DialogBody>
         {root.excluded_paths.length === 0 ? null : (
           <ul className={styles.list}>
@@ -62,8 +65,8 @@ function ExclusionsBody({ root, titleId, commands, onClose }: { root: RootDTO; t
                 <Button
                   variant="icon"
                   icon={<X size={16} />}
-                  label={`恢复扫描 ${path}`}
-                  tooltip="恢复扫描"
+                  label={m.resumeScanPath(path)}
+                  tooltip={m.resumeScan}
                   busy={pending}
                   onClick={() => commands.submit({ kind: "unexclude", root: target, relativePath: path }, settled)}
                 />
@@ -87,20 +90,20 @@ function ExclusionsBody({ root, titleId, commands, onClose }: { root: RootDTO; t
             error={failed.error}
             context="write"
             messages={exclusionFailureMessages}
-            title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
-            action={failed.uncertain ? <Button onClick={() => commands.retry(settled)}>重试</Button> : undefined}
+            title={failed.uncertain ? m.outcomeUnknown : m.actionFailed}
+            action={failed.uncertain ? <Button onClick={() => commands.retry(settled)}>{m.retry}</Button> : undefined}
           />
         )}
       </DialogBody>
       <DialogFooter
         status={
           <Button ref={addRef} icon={<Plus size={16} />} aria-expanded={adding} aria-controls={adding ? browserId : undefined} onClick={() => setAdding(!adding)}>
-            添加
+            {m.add}
           </Button>
         }
       >
         <Button variant="primary" disabled={pending} onClick={onClose}>
-          关闭
+          {m.close}
         </Button>
       </DialogFooter>
     </>

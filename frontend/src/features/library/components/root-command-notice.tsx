@@ -1,8 +1,10 @@
 import { Play } from "lucide-react";
-import { describeFailure, isHttpFailure } from "../../../shared/api";
-import { Notice, ToastButton, useResultToast, type ToastInput } from "../../../shared/ui";
+import { describeError, isHttpFailure } from "../../../shared/api";
+import { Notice, ToastButton, type ToastInput, useResultToast } from "../../../shared/ui";
 import type { RootCommandResult, RootCommandState } from "../hooks/use-root-commands";
 import { rootFailureMessages } from "./root-messages";
+import { messagesFor } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type RootCommandNoticeProps = {
   state: RootCommandState;
@@ -16,20 +18,21 @@ type RootCommandNoticeProps = {
 
 /** 不扫描的子文件夹的增删在对话框里完成，列表本身就是结果，页面上不再提示。 */
 function successText(result: RootCommandResult): { tone: "success" | "info" | "warning"; text: string } | null {
+  const m = messagesFor(libraryMessages);
   switch (result.kind) {
     case "create":
       if (result.root.status === "disabled") {
-        return { tone: "warning", text: `目录“${result.root.name}”已添加，目前处于停用状态。如需扫描，请先在列表中恢复。` };
+        return { tone: "warning", text: m.rootAddedDisabled(result.root.name) };
       }
       return result.alreadyListed
-        ? { tone: "info", text: `目录“${result.root.name}”已添加。` }
-        : { tone: "success", text: `已添加目录“${result.root.name}”，扫描后即可看到其中的专辑` };
+        ? { tone: "info", text: m.rootAddedInfo(result.root.name) }
+        : { tone: "success", text: m.rootAdded(result.root.name) };
     case "disable":
-      return { tone: "success", text: `已停用目录“${result.name}”，其中的曲目暂时无法播放，恢复后即可播放` };
+      return { tone: "success", text: m.rootDisabled(result.name) };
     case "restore":
-      return { tone: "success", text: `已恢复目录“${result.name}”，其中的曲目现在可以播放` };
+      return { tone: "success", text: m.rootRestored(result.name) };
     case "relocate":
-      return { tone: "success", text: `已修改目录“${result.name}”的路径` };
+      return { tone: "success", text: m.rootRelocated(result.name) };
     case "exclude":
     case "unexclude":
       return null;
@@ -37,26 +40,24 @@ function successText(result: RootCommandResult): { tone: "success" | "info" | "w
 }
 
 function resultOf({ state, onRetry, onStartScan }: RootCommandNoticeProps): ToastInput | null {
+  const m = messagesFor(libraryMessages);
   if (state.status === "succeeded") {
     const success = successText(state.result);
     const { result } = state;
     const scannable = result.kind === "create" && !result.alreadyListed && result.root.status === "active" && onStartScan !== undefined;
     if (success === null) return null;
-    return { key: TOAST_KEY, tone: success.tone, message: success.text, ...(scannable ? { action: <ToastButton variant="primary" icon={<Play size={16} />} onClick={onStartScan}>扫描改动</ToastButton> } : {}) };
+    return { key: TOAST_KEY, tone: success.tone, message: success.text, ...(scannable ? { action: <ToastButton variant="primary" icon={<Play size={16} />} onClick={onStartScan}>{m.scanChanges}</ToastButton> } : {}) };
   }
   if (state.status !== "failed") return null;
   if (state.command.kind === "create" && isHttpFailure(state.failure, 400, "invalid_library_path")) return null;
-  const description =
-    state.failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
-      : describeFailure(state.failure, { context: "write", messages: rootFailureMessages });
+  const description = describeError(state.error, { context: "write", messages: rootFailureMessages });
   return {
     key: TOAST_KEY,
     tone: "error",
-    title: state.uncertain ? "无法确认结果" : "无法完成操作",
+    title: state.uncertain ? m.outcomeUnknown : m.actionFailed,
     requestId: description.requestId,
     message: description.message,
-    ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),
+    ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>{m.retry}</ToastButton> } : {}),
   };
 }
 

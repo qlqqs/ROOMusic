@@ -8,7 +8,7 @@ import { groupTrackCredits, ownTrackCredits } from "../track-credits";
 import { ArtistNames } from "./artist-names";
 import { FieldMarkTag } from "./field-mark-tag";
 import styles from "./track-info.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 /** 选中曲目在版本里的位置：多张介质时写第几张。 */
@@ -84,7 +84,7 @@ export function TrackInfo({ track, place, albumArtist, sharedCredits, renderExtr
           <>
             <dt>{m.work}</dt>
             <dd>
-              {works.join("、")}
+              {works.join(punct().list)}
               <FieldMarkTag layers={track.field_layers} field="works" />
             </dd>
           </>
@@ -95,7 +95,7 @@ export function TrackInfo({ track, place, albumArtist, sharedCredits, renderExtr
             <dd>
               {group.entries.map((credit, index) => (
                 <Fragment key={`${credit.name}:${index}`}>
-                  {index === 0 ? null : "、"}
+                  {index === 0 ? null : punct().list}
                   <ArtistNames text={credit.name} refs={credit.artist_refs} />
                 </Fragment>
               ))}

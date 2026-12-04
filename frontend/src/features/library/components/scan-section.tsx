@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ScanLine, Square } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
@@ -12,13 +12,15 @@ import { progressPercent } from "../scan-progress";
 import { scanPhase } from "../scan-status";
 import { scanFailureMessages } from "./root-messages";
 import { StartScanFeedback } from "./start-scan-feedback";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 /** 最近一次扫描结束的说法：时间加结果。 */
 const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
-  succeeded: "完成",
-  failed: "失败",
-  canceled: "已停止",
-  incomplete: "未完成",
+  get succeeded() { return messagesFor(libraryMessages).lastDone; },
+  get failed() { return messagesFor(libraryMessages).lastFailed; },
+  get canceled() { return messagesFor(libraryMessages).lastStopped; },
+  get incomplete() { return messagesFor(libraryMessages).lastIncomplete; },
 };
 
 /**
@@ -30,6 +32,7 @@ const finishedWord: Record<Exclude<ScanDTO["status"], "running">, string> = {
  * expectScan：全库重扫正在备份或撤销、下一步就是扫描（由曲库页传入），这时没有活动扫描也轮询，扫描一开始这一行就显示进度。
  */
 export function ScanRows({ expectScan = false }: { expectScan?: boolean }) {
+  const m = useMessages(libraryMessages);
   const active = useActiveScan(expectScan);
   const roots = useRoots();
   const history = useScanHistory(1);
@@ -42,24 +45,24 @@ export function ScanRows({ expectScan = false }: { expectScan?: boolean }) {
   let status: ReactNode;
   let action: ReactNode = null;
   if (active.isError) {
-    status = "无法加载扫描状态";
-    action = <Button variant="outline" onClick={() => void active.refetch()}>重试</Button>;
+    status = m.scanStatusLoadFailed;
+    action = <Button variant="outline" onClick={() => void active.refetch()}>{m.retry}</Button>;
   } else if (scan === undefined) {
-    status = "正在加载…";
+    status = m.loadingEllipsis;
   } else if (scan !== null) {
     const percent = progressPercent(scan);
     const stopping = scanPhase(scan) === "cancel_requested";
     status = (
       <Link to="/settings/library/scans/$scanId" params={{ scanId: scan.id }}>
-        {stopping ? "正在停止" : percent === null ? "正在准备" : `正在扫描 ${percent}%`}
+        {stopping ? m.stopping : percent === null ? m.preparing : m.scanningPercent(percent)}
       </Link>
     );
     action = <StopScan scanId={scan.id} requested={scan.cancel_requested_at !== null} />;
   } else {
     status = noRoots ? (
-      "还没有目录，请先在上方添加"
+      m.addFolderFirst
     ) : last === undefined || last.status === "running" || last.finished_at === null ? (
-      history.data === undefined ? null : "还没有扫描过"
+      history.data === undefined ? null : m.neverScanned
     ) : (
       <Link to="/settings/library/scans/$scanId" params={{ scanId: last.id }}>
         {formatDateTime(last.finished_at)} {finishedWord[last.status]}
@@ -67,31 +70,31 @@ export function ScanRows({ expectScan = false }: { expectScan?: boolean }) {
     );
     action = (
       <ProcessAction
-        label="程序扫描的做法"
+        label={m.scanMethod}
         options={[
-          { value: "incremental", label: "扫描改动", tooltip: "只读取新增、更改和删除的文件，跳过未更改的文件，速度较快" },
-          { value: "full", label: "全部重新扫描", tooltip: "重新读取每个文件，速度比扫描改动慢得多" },
+          { value: "incremental", label: m.scanChanges, tooltip: m.scanChangesTooltip },
+          { value: "full", label: m.rescanAll, tooltip: m.rescanAllTooltip },
         ]}
         disabled={noRoots}
         busy={start.isPending}
-        busyText="正在开始扫描…"
+        busyText={m.startingScan}
         onStart={(mode) => (mode === "full" ? setConfirmFull(true) : begin())}
       />
     );
   }
 
   return (
-    <ProcessRow icon={<ScanLine size={16} />} name="程序扫描" status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
+    <ProcessRow icon={<ScanLine size={16} />} name={m.programScan} status={status} action={action} feedback={<StartScanFeedback start={start} begin={begin} />}>
       <ConfirmDialog
         open={confirmFull}
-        title="全部重新扫描？"
-        confirmLabel="全部重新扫描"
+        title={m.rescanAllQuestion}
+        confirmLabel={m.rescanAll}
         pending={start.isPending}
         onCancel={() => setConfirmFull(false)}
         onConfirm={() => start.mutate("full", { onSettled: () => setConfirmFull(false) })}
       >
-        <p>重新扫描整个曲库。启用自动整理时，只有内容发生变化的专辑会进入模型处理。</p>
-        <p>如需让模型单独重做，请使用“全部重新修正”或“全部重新判断”。</p>
+        <p>{m.rescanAllBody1}</p>
+        <p>{m.rescanAllBody2}</p>
       </ConfirmDialog>
     </ProcessRow>
   );
@@ -99,12 +102,13 @@ export function ScanRows({ expectScan = false }: { expectScan?: boolean }) {
 
 /** “停止扫描”：请求被接受后按钮停用并改名“正在停止扫描”，终态以后续读取为准；失败提示排在扫描行下方。 */
 function StopScan({ scanId, requested }: { scanId: string; requested: boolean }) {
+  const m = useMessages(libraryMessages);
   const cancel = useCancelScan(scanId);
   useMutationToast(cancel, { failure: { messages: scanFailureMessages } });
   return (
     <>
-      <Button icon={<Square size={12} fill="currentColor" />} aria-label={requested ? "正在停止扫描…" : "停止扫描"} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()}>
-        停止
+      <Button icon={<Square size={12} fill="currentColor" />} aria-label={requested ? m.stoppingScan : m.stopScan} busy={cancel.isPending} disabled={requested} onClick={() => cancel.mutate()}>
+        {m.stop}
       </Button>
     </>
   );

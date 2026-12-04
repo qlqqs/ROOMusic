@@ -6,14 +6,15 @@ import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
 import { sentToSourceText } from "../curation-text";
 import { useCurationSettings, useCurationSources, useUpdateCurationSettings } from "../hooks/use-curation";
 import styles from "./curation-sections.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /** 总开关那一行的说明：开着时写谁在什么时候打开；打开它的管理员不可用时说明后台已停止；关着时说明打开后会做什么。 */
 function switchDescription(settings: CurationSettingsDTO): string {
-  if (!settings.enabled) return "启用后，后台会查询外部来源并自动补全信息。已写入的内容随时可以撤销。";
-  if (settings.inactive_reason === "enabler_unavailable") return "启用它的管理员已不可用，后台已停止。";
-  const who = settings.enabled_by === null ? "" : `由 ${settings.enabled_by.username} `;
-  const when = settings.enabled_at === null ? "" : `于 ${formatDateTime(settings.enabled_at)} `;
-  return `${who}${when}启用。停用后后台将停止查询，已写入的内容仍可按来源撤销。`;
+  const m = messagesFor(curationMessages);
+  if (!settings.enabled) return m.switchOffDescription;
+  if (settings.inactive_reason === "enabler_unavailable") return m.enablerGone;
+  return m.enabledBy(settings.enabled_by?.username ?? null, settings.enabled_at === null ? null : formatDateTime(settings.enabled_at));
 }
 
 /**
@@ -23,6 +24,7 @@ function switchDescription(settings: CurationSettingsDTO): string {
  * 保存中显示要改成的值，失败时回到服务器的值并就近提示。
  */
 export function CurationSwitchSection() {
+  const m = useMessages(curationMessages);
   const settings = useCurationSettings();
   const sources = useCurationSources();
   const update = useUpdateCurationSettings();
@@ -33,15 +35,15 @@ export function CurationSwitchSection() {
 
   return (
     <SettingsGroup
-      title="自动整理"
-      footer={update.isError ? <FailureNotice error={update.error} context="write" title="无法更改设置" /> : null}
+      title={m.curation}
+      footer={update.isError ? <FailureNotice error={update.error} context="write" title={m.changeFailed} /> : null}
     >
-      <QueryContent query={settings} loading={<Skeleton label="正在加载自动整理设置…" lines={2} />}>
+      <QueryContent query={settings} loading={<Skeleton label={m.loadingSettings} lines={2} />}>
         {(data) => {
           const enabled = pendingEnabled ?? data.enabled;
           return (
             <>
-              <SettingRow label="自动整理" description={switchDescription(data)}>
+              <SettingRow label={m.curation} description={switchDescription(data)}>
                 {({ controlId, descriptionId }) => (
                   <Switch
                     id={controlId}
@@ -59,8 +61,8 @@ export function CurationSwitchSection() {
       </QueryContent>
       <ConfirmDialog
         open={confirming}
-        title="启用自动整理？"
-        confirmLabel="启用"
+        title={m.enableQuestion}
+        confirmLabel={m.enable}
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
@@ -78,17 +80,18 @@ export function CurationSwitchSection() {
  * 开启者不可用、后台已经停了（总开关的说明写了原因）时不写“运行中”。
  */
 function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean; stopped: boolean; saving: boolean; busy: boolean; onChange: (paused: boolean) => void }) {
-  const verb = paused ? "继续" : "暂停";
+  const m = useMessages(curationMessages);
+  const verb = paused ? m.resume : m.pause;
   return (
     <SettingRow
-      label={paused ? "后台已暂停" : stopped ? "后台未运行" : "后台运行中"}
-      description={paused ? "匹配和下载已停止，已写入的内容保持不变。" : "暂停后匹配和下载将停止，已写入的内容保持不变。"}
+      label={paused ? m.backgroundPaused : stopped ? m.backgroundStopped : m.backgroundRunning}
+      description={paused ? m.pausedDescription : m.runningDescription}
       nested
       plainLabel
     >
       {({ descriptionId }) => (
         <Button variant="outline" icon={paused ? <Play size={16} /> : <Pause size={16} />} aria-describedby={descriptionId} busy={busy} onClick={() => onChange(!paused)}>
-          {saving ? (paused ? "正在暂停…" : "正在继续…") : verb}
+          {saving ? (paused ? m.pausing : m.resuming) : verb}
         </Button>
       )}
     </SettingRow>
@@ -97,23 +100,24 @@ function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean
 
 /** 打开前的说明：这台服务器会直接连接哪些网站、各自收到什么；不发送什么；之后不再逐项询问。 */
 function EnableConsent({ sources }: { sources: readonly CurationSourceDTO[] | undefined }) {
+  const m = useMessages(curationMessages);
   const enabled = (sources ?? []).filter((source) => source.enabled);
   return (
     <div className={styles.consent}>
-      <p>启用后，此服务器会在后台直接连接以下网站，将曲库与其信息进行匹配，并自动补全封面、歌词和缺失的信息：</p>
+      <p>{m.enableIntro}</p>
       {enabled.length === 0 ? (
-        <p>自动整理可使用的外部来源目前均未启用。</p>
+        <p>{m.noSourcesEnabled}</p>
       ) : (
         <ul>
           {enabled.map((source) => (
             <li key={source.id}>
               <strong>{source.name}</strong>
-              {source.keys?.some((key) => !key.configured && key.optional !== true) === true ? "（填入密钥后）" : ""}：{sentToSourceText(source)}
+              {source.keys?.some((key) => !key.configured && key.optional !== true) === true ? m.afterKey : ""}{m.sentDelimiter}{sentToSourceText(source)}
             </li>
           ))}
         </ul>
       )}
-      <p>不会发送音频、文件路径和此服务器的信息。之后不再逐项询问；每一项自动修改都可以撤销。</p>
+      <p>{m.enableOutro}</p>
     </div>
   );
 }

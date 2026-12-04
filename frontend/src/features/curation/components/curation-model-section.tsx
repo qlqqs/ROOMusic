@@ -1,18 +1,20 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Archive, Check, Clock, DatabasePlus, DatabaseZap, LoaderCircle, PlugZap } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { Archive, ArrowDown, ArrowUp, Check, Clock, DatabasePlus, DatabaseZap, LoaderCircle, PlugZap } from "lucide-react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { formatCount, formatTokens } from "../../../shared/lib/number";
+import { formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings } from "../curation-text";
-import { useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings, type CurationSettingsChange } from "../hooks/use-curation";
+import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
 import { CorrectionsRow } from "./corrections-row";
 import { IconCount, IconCounts } from "./icon-counts";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 const AGENT_SETTINGS = "/settings/agent";
 const MAX_MODEL_BYTES = 200;
@@ -30,12 +32,13 @@ const MAX_LIMIT_TOKENS = 1_000_000_000_000;
  * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）。
  */
 export function CurationModelSection({ settings, mine, sameReviewModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean }) {
+  const m = useMessages(curationMessages);
   const progress = useCurationProgress(settings);
   const [savedText, setSavedText] = useState("");
   const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
   return (
     <SettingsGroup
-      title="模型判断"
+      title={m.modelJudgement}
       status={
         <p role="status" className={styles.saved}>
           {savedText === "" ? null : (
@@ -48,9 +51,9 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
       }
     >
       {neverEnabled ? (
-        <p className={styles.groupNote}>启用总开关并在 Agent 设置中配置模型接口后，识别仍按规则自动完成；模型会依据本地文件名和标签修正扫描结果（每个值都会核对来源），并负责以下核对：错字还是有意写法、是否为同一位艺人、艺人合并、同一专辑的两份副本合并。</p>
+        <p className={styles.groupNote}>{m.modelGroupNote}</p>
       ) : (
-        <QueryContent query={progress} loading={<Skeleton label="正在加载模型判断…" lines={4} />}>
+        <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
           {(data) =>
             settings === undefined ? null : (
               <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
@@ -77,71 +80,72 @@ function ModelRows({
   sameReviewModel: boolean;
   onSaved: (text: string) => void;
 }) {
+  const m = useMessages(curationMessages);
   const reason = model.unavailable_reason;
   const items = model.items;
   const total = model.today.input_tokens + model.today.output_tokens;
   const limit = model.daily_token_limit;
   // 整理链 E 起不再有等人处理的项（waiting_human 固定为 0），这里不列。
   const counts = [
-    { label: "等待模型", count: items.waiting_model, icon: <Clock size={16} aria-hidden="true" /> },
-    { label: "处理中", count: items.in_progress, icon: <LoaderCircle size={16} aria-hidden="true" /> },
-    { label: "搁置", count: items.shelved, icon: <Archive size={16} aria-hidden="true" /> },
+    { label: m.waitingModel, count: items.waiting_model, icon: <Clock size={16} aria-hidden="true" /> },
+    { label: m.inProgressShort, count: items.in_progress, icon: <LoaderCircle size={16} aria-hidden="true" /> },
+    { label: m.shelved, count: items.shelved, icon: <Archive size={16} aria-hidden="true" /> },
   ];
   // 接口的输入已含缓存读取与创建；四格照 sub2api 拆开写（未走缓存的输入、输出、缓存读取、缓存创建，四格之和是总量），
   // 命中率是缓存读取占全部输入的比例，没有输入时不写。
   const { cached_input_tokens: cacheRead, cache_write_tokens: cacheWrite, input_tokens: input, output_tokens: output } = model.today;
   const uncached = Math.max(0, input - cacheRead - cacheWrite);
-  const cacheRate = input === 0 ? undefined : `命中 ${Math.round((cacheRead / input) * 100)}%`;
+  const cacheRate = input === 0 ? undefined : m.cacheHit(Math.round((cacheRead / input) * 100));
   const todayNote =
     model.state === "limit_reached"
       ? model.retry_at === null
-        ? "已达上限，明天继续。"
-        : `已达上限，将于 ${formatDateTime(model.retry_at)} 继续。`
-      : `服务器日期 ${model.today.date}，整理与艺人联网共用，不含管家对话。`;
+        ? m.limitReachedTomorrow
+        : m.limitReachedAt(formatDateTime(model.retry_at))
+      : m.todayNote(model.today.date);
   // 本地每日上限由状态本身说明；其余暂停写出原因与恢复方式，优先于笼统的不可用原因。
   const pause = model.pause_kind === null || model.pause_kind === "daily_limit" ? null : modelPauseText(model.pause_kind, model.reason_detail, model.retry_at);
   return (
     <>
-      <SettingRow label="状态" plainLabel>
+      <SettingRow label={m.status} plainLabel>
         <span className={styles.value}>
           {modelStateText[model.state]}
-          {model.running > 0 ? ` · 同时 ${formatCount(model.running)}/${formatCount(model.concurrency)} 项` : ""}
-          {pause !== null ? `：${pause}。` : model.state === "unavailable" && reason !== null ? `：${modelUnavailableText(reason, mine)}` : ""}
+          {model.running > 0 ? m.concurrentItems(model.running, model.concurrency) : ""}
+          {pause !== null ? m.pauseSuffix(pause) : model.state === "unavailable" && reason !== null ? m.reasonSuffix(modelUnavailableText(reason, mine)) : ""}
           {mine && needsAgentSettings(reason) ? (
             <>
               {" "}
-              <Link to={AGENT_SETTINGS}>前往 Agent 设置</Link>
+              <Link to={AGENT_SETTINGS}>{m.goToAgentSettings}</Link>
             </>
           ) : null}
         </span>
         {model.can_retry ? <RetryModelButton /> : null}
       </SettingRow>
       <ModelForm settings={settings} hint={model.context_hint} sameReviewModel={sameReviewModel} onSaved={onSaved} />
-      <SettingRow label="今天" description={todayNote} plainLabel>
+      <SettingRow label={m.today} description={todayNote} plainLabel>
         <span className={styles.meterValue}>
           {limit === null ? null : (
-            <span className={styles.meter} title={`共 ${formatTokens(total)} / ${formatTokens(limit)} token`}>
-              <Meter label="今天的用量" value={total} max={limit} />
+            <span className={styles.meter} title={m.totalTokens(formatTokens(total), formatTokens(limit))}>
+              <Meter label={m.todayUsage} value={total} max={limit} />
             </span>
           )}
           <IconCounts grid>
-            <IconCount icon={<ArrowUp size={16} aria-hidden="true" />} label="输入（不含缓存）" count={uncached} unit="token" display={formatTokens(uncached)} />
-            <IconCount icon={<ArrowDown size={16} aria-hidden="true" />} label="输出" count={output} unit="token" display={formatTokens(output)} />
-            <IconCount icon={<DatabaseZap size={16} aria-hidden="true" />} label="缓存读取" count={cacheRead} unit="token" display={formatTokens(cacheRead)} {...(cacheRate === undefined ? {} : { extra: cacheRate })} />
-            <IconCount icon={<DatabasePlus size={16} aria-hidden="true" />} label="缓存创建" count={cacheWrite} unit="token" display={formatTokens(cacheWrite)} />
+            <IconCount icon={<ArrowUp size={16} aria-hidden="true" />} label={m.inputUncached} count={uncached} unit="token" display={formatTokens(uncached)} />
+            <IconCount icon={<ArrowDown size={16} aria-hidden="true" />} label={m.output} count={output} unit="token" display={formatTokens(output)} />
+            <IconCount icon={<DatabaseZap size={16} aria-hidden="true" />} label={m.cacheRead} count={cacheRead} unit="token" display={formatTokens(cacheRead)} {...(cacheRate === undefined ? {} : { extra: cacheRate })} />
+            <IconCount icon={<DatabasePlus size={16} aria-hidden="true" />} label={m.cacheWrite} count={cacheWrite} unit="token" display={formatTokens(cacheWrite)} />
           </IconCounts>
         </span>
       </SettingRow>
-      <SettingRow label="待定项" plainLabel>
+      <SettingRow label={m.pendingItems} plainLabel>
         {counts.every((entry) => entry.count === 0) ? (
-          <span className={`${styles.value} ${styles.none}`}>没有</span>
+          <span className={`${styles.value} ${styles.none}`}>{m.none}</span>
         ) : (
           <IconCounts>
-            {counts.map((entry) => (entry.count === 0 ? null : <IconCount key={entry.label} icon={entry.icon} label={entry.label} count={entry.count} unit="项" />))}
+            {counts.map((entry) => (entry.count === 0 ? null : <IconCount key={entry.label} icon={entry.icon} label={entry.label} count={entry.count} unit={m.itemUnit} />))}
           </IconCounts>
         )}
       </SettingRow>
-      {items.shelved > 0 ? <Disclosure title="搁置项" detail={`（${formatCount(items.shelved)}）`}><ShelvedItems /></Disclosure> : null}
+      {items.shelved > 0 ? <Disclosure title={m.shelvedItems} detail={m.countParen(items.shelved)}><ShelvedItems /></Disclosure> : null}
       <CorrectionsRow correction={correction} />
       <RecentConversations />
     </>
@@ -176,23 +180,24 @@ const integerIn = (text: string, min: number, max: number): number | null => {
 
 /** 校验草稿并算出要提交的改动（只含和服务器不同的字段）；有错误时 change 为 null。 */
 function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: CurationSettingsChange | null; errors: ModelErrors } {
+  const m = messagesFor(curationMessages);
   const errors: ModelErrors = {};
   const change: CurationSettingsChange = {};
   const model = draft.model.trim();
-  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = "模型名称过长（最多 200 字节）。";
+  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = m.modelNameTooLong;
   else if (model !== settings.model) change.model = model;
   const concurrency = integerIn(draft.concurrency, 1, 16);
-  if (concurrency === null) errors.concurrency = "请输入 1 到 16 之间的整数。";
+  if (concurrency === null) errors.concurrency = m.concurrencyInvalid;
   else if (concurrency !== settings.model_concurrency) change.model_concurrency = concurrency;
   const requestSize = integerIn(draft.requestSize, 1, MAX_LIMIT_TOKENS);
-  if (requestSize === null) errors.requestSize = `请输入 1 到 ${formatCount(MAX_LIMIT_TOKENS)} 之间的整数。`;
+  if (requestSize === null) errors.requestSize = m.rangeInvalid(MAX_LIMIT_TOKENS);
   else if (requestSize !== settings.max_request_tokens) change.max_request_tokens = requestSize;
   if (draft.unlimited) {
     if (settings.daily_token_limit !== null) change.daily_token_limit = null;
   } else {
     const unit = limitUnit(settings.daily_token_limit);
     const limit = integerIn(draft.limit, 1, MAX_LIMIT_TOKENS / unit);
-    if (limit === null) errors.limit = `请输入 1 到 ${formatCount(MAX_LIMIT_TOKENS / unit)} 之间的整数。`;
+    if (limit === null) errors.limit = m.rangeInvalid(MAX_LIMIT_TOKENS / unit);
     else if (limit * unit !== settings.daily_token_limit) change.daily_token_limit = limit * unit;
   }
   return { change: Object.keys(errors).length > 0 ? null : change, errors };
@@ -204,6 +209,7 @@ function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: C
  * 成功后写“已保存。”并回到服务器的值，失败时保留草稿并就近提示。
  */
 function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: CurationSettingsDTO; hint: string | null; sameReviewModel: boolean; onSaved: (text: string) => void }) {
+  const m = useMessages(curationMessages);
   const update = useUpdateCurationSettings();
   const [draft, setDraft] = useState<ModelDraft | null>(null);
   const [errors, setErrors] = useState<ModelErrors>({});
@@ -226,7 +232,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
     update.mutate(change, {
       onSuccess: () => {
         setDraft((current) => (current === submitted ? null : current));
-        onSaved("已保存");
+        onSaved(m.saved);
       },
     });
   };
@@ -238,25 +244,25 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
   const unit = limitUnit(settings.daily_token_limit);
   const modelDescription = sameReviewModel ? (
     <>
-      审查模型与此模型相同，审查的独立性有限。可以在 <Link to={AGENT_SETTINGS}>Agent 设置</Link>中另选审查模型。
+      {m.sameReviewModelBefore}<Link to={AGENT_SETTINGS}>{m.agentSettings}</Link>{m.sameReviewModelAfter}
     </>
   ) : (
-    "留空则使用启用者的对话模型。"
+    m.blankUsesChatModel
   );
   return (
     <>
-      <SettingRow label="整理用的模型" description={modelDescription} plainLabel>
+      <SettingRow label={m.curationModel} description={modelDescription} plainLabel>
         {(ids) => (
           <div className={styles.field}>
             <input
               id={ids.controlId}
               className={styles.input}
-              aria-label="整理用的模型"
+              aria-label={m.curationModel}
               aria-describedby={ids.descriptionId}
               aria-invalid={errors.model === undefined ? undefined : true}
               spellCheck={false}
               autoComplete="off"
-              placeholder="与对话模型相同"
+              placeholder={m.sameAsChatModel}
               value={form.model}
               onChange={(event) => edit({ model: event.target.value }, "model")}
               onKeyDown={onKeyDown}
@@ -265,7 +271,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label="同时运行" description="模型同时处理的项数；同一艺人的项不会同时处理。服务商限速时会自动降低速度。">
+      <SettingRow label={m.concurrency} description={m.concurrencyDescription}>
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -284,14 +290,14 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 onKeyDown={onKeyDown}
               />
               <span className={styles.unit} aria-hidden="true">
-                项
+                {m.itemUnit}
               </span>
             </div>
             <ErrorLine error={errors.concurrency ?? null} />
           </div>
         )}
       </SettingRow>
-      <SettingRow label="单次最多发送" description={`单次请求最多发送的 token 数，只计算发送内容，超出时分批发送。${hint ?? ""}`}>
+      <SettingRow label={m.maxPerRequest} description={m.maxPerRequestDescription(hint ?? "")}>
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -317,7 +323,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label="每日上限" description={limitDescription(settings.daily_token_limit)} plainLabel>
+      <SettingRow label={m.dailyLimit} description={limitDescription(settings.daily_token_limit)} plainLabel>
         {(ids) => (
           <div role="group" aria-labelledby={ids.labelId} className={styles.field}>
             <div className={styles.limitRow}>
@@ -330,7 +336,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 max={MAX_LIMIT_TOKENS / unit}
                 step={1}
                 className={styles.limitInput}
-                aria-label="每日上限"
+                aria-label={m.dailyLimit}
                 aria-invalid={errors.limit === undefined || form.unlimited ? undefined : true}
                 disabled={form.unlimited}
                 value={form.limit}
@@ -348,7 +354,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                   if (!unlimited) limitRef.current?.focus();
                 }}
               >
-                不限
+                {m.unlimited}
               </CheckboxRow>
             </div>
             <ErrorLine error={form.unlimited ? null : (errors.limit ?? null)} />
@@ -356,7 +362,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
         )}
       </SettingRow>
       <div className={styles.saveRow}>
-        {dirty ? <span className={styles.unsaved}>有未保存的更改</span> : null}
+        {dirty ? <span className={styles.unsaved}>{m.unsavedChanges}</span> : null}
         {dirty ? (
           <Button
             onClick={() => {
@@ -365,11 +371,11 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
               update.reset();
             }}
           >
-            放弃更改
+            {m.discardChanges}
           </Button>
         ) : null}
         <Button variant="primary" busy={update.isPending} disabled={!dirty} onClick={submit}>
-          {update.isPending ? "正在保存…" : "保存"}
+          {update.isPending ? m.saving : m.save}
         </Button>
       </div>
       {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
@@ -378,15 +384,17 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
 }
 
 function limitDescription(limit: number | null): string {
-  return limit === null ? "不限：整理和艺人联网不受每日用量限制。" : `整理和艺人联网每天共用 ${formatTokens(limit)} token，达到后当天不再发起新请求。`;
+  const m = messagesFor(curationMessages);
+  return limit === null ? m.limitUnlimited : m.limitShared(formatTokens(limit));
 }
 
 /** 状态行尾的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */
 function RetryModelButton() {
+  const m = useMessages(curationMessages);
   const retry = useRetryCurationModel();
   return (
     <>
-      <Button variant="icon" icon={<PlugZap size={16} />} label="测试模型连接" onClick={() => retry.mutate()} disabled={retry.isPending} />
+      <Button variant="icon" icon={<PlugZap size={16} />} label={m.testModel} onClick={() => retry.mutate()} disabled={retry.isPending} />
       {retry.isError ? <FailureNotice error={retry.error} context="write" /> : null}
     </>
   );
@@ -394,20 +402,21 @@ function RetryModelButton() {
 
 /** 最近的后台会话（当前管理员名下）：每个一个链接到管家的会话页；没有时不显示这一行。 */
 function RecentConversations() {
+  const m = useMessages(curationMessages);
   const conversations = useCurationConversations();
   const data = conversations.data;
   if (data === undefined || data.items.length === 0) return null;
   return (
     <SettingRow
-      label="后台会话"
-      description={data.pagination.total > data.items.length ? `共 ${formatCount(data.pagination.total)} 个，此处列出最近的 ${formatCount(data.items.length)} 个。` : "点击可以查看模型查询的内容和判断依据。"}
+      label={m.backgroundSessions}
+      description={data.pagination.total > data.items.length ? m.sessionsListed(data.pagination.total, data.items.length) : m.sessionsHint}
       plainLabel
     >
       <ul className={styles.linkList}>
         {data.items.map((item) => (
           <li key={item.id}>
             <Link to="/steward/$conversationId" params={{ conversationId: item.id }}>
-              {item.title === "" ? "自动整理" : item.title}
+              {item.title === "" ? m.curation : item.title}
             </Link>
             <span className={styles.meta}> · {formatDateTime(item.updated_at)}</span>
           </li>

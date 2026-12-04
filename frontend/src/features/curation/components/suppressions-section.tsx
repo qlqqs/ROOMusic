@@ -3,11 +3,13 @@ import { useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { formatDateTime } from "../../../shared/lib/time";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, ConfirmDialog, DataTable, FailureNotice, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden, type Column } from "../../../shared/ui";
+import { Button, type Column, ConfirmDialog, DataTable, FailureNotice, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { SuppressionDTO } from "../api/decoders";
 import { isPairedIdentityMarker, suppressionSubjectText, suppressionTargetText, suppressionValueText } from "../curation-text";
 import { useClearSuppression, useSuppressions } from "../hooks/use-curation";
 import styles from "./curation-sections.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /**
  * “不再提出”卡片：撤销过的自动修改留下的标记，最新的在前；清除一条之后后台可以再次写入同一个值。
@@ -15,6 +17,7 @@ import styles from "./curation-sections.module.css";
  * 目标是发行的行链接到这个发行的操作记录。页码来自 URL（marker_page）。
  */
 export function SuppressionsSection({ page }: { page: number }) {
+  const m = useMessages(curationMessages);
   const suppressions = useSuppressions(page);
   const clear = useClearSuppression();
   const navigate = useNavigate();
@@ -30,16 +33,16 @@ export function SuppressionsSection({ page }: { page: number }) {
   });
 
   const columns: Column<SuppressionDTO>[] = [
-    { id: "created", header: "时间", rowHeader: true, nowrap: true, cell: (item) => formatDateTime(item.created_at) },
+    { id: "created", header: m.time, rowHeader: true, nowrap: true, cell: (item) => formatDateTime(item.created_at) },
     {
       id: "target",
-      header: "对象",
+      header: m.object,
       nowrap: true,
       cell: (item) =>
         item.target_type === "release" ? (
           <Link to="/settings/operations" search={{ release: item.target_id }}>
             {suppressionTargetText(item)}
-            <VisuallyHidden>的操作记录</VisuallyHidden>
+            <VisuallyHidden>{m.activitySuffix}</VisuallyHidden>
           </Link>
         ) : item.target_type === "artist" ? (
           // 自动合并艺人的标记（M7 G）：链到这位艺人。
@@ -50,18 +53,18 @@ export function SuppressionsSection({ page }: { page: number }) {
           suppressionTargetText(item)
         ),
     },
-    { id: "subject", header: "类别", nowrap: true, cell: (item) => suppressionSubjectText(item) },
-    { id: "value", header: "值", cell: (item) => <span className={styles.untrusted}>{suppressionValueText(item)}</span> },
+    { id: "subject", header: m.category, nowrap: true, cell: (item) => suppressionSubjectText(item) },
+    { id: "value", header: m.value, cell: (item) => <span className={styles.untrusted}>{suppressionValueText(item)}</span> },
     {
       id: "actions",
-      header: "操作",
+      header: m.actions,
       hideLabelWhenStacked: true,
       nowrap: true,
       cell: (item) => (
         <Button onClick={() => setTarget(item)}>
-          取消忽略
+          {m.unignore}
           <VisuallyHidden>
-            {formatDateTime(item.created_at)} 的{suppressionSubjectText(item)}标记
+            {m.markerOf(formatDateTime(item.created_at), suppressionSubjectText(item))}
           </VisuallyHidden>
         </Button>
       ),
@@ -72,11 +75,11 @@ export function SuppressionsSection({ page }: { page: number }) {
   const listed = data !== undefined && !outOfRange && data.pagination.total > 0 ? data : null;
   return (
     <SettingsGroup
-      title="已忽略"
+      title={m.ignored}
       footer={
         listed === null ? null : (
           <Pagination
-            label="已忽略分页"
+            label={m.ignoredPagination}
             page={listed.pagination.page}
             pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
             renderLink={(targetPage, props) => (
@@ -86,25 +89,25 @@ export function SuppressionsSection({ page }: { page: number }) {
         )
       }
     >
-      <p className={styles.groupNote}>撤销过的自动修改不会再自动写入。取消忽略后，后台可以再次写入同一个值。</p>
-      <QueryContent query={suppressions} loading={<Skeleton label="正在加载已忽略的修改…" lines={3} />}>
+      <p className={styles.groupNote}>{m.ignoredNote}</p>
+      <QueryContent query={suppressions} loading={<Skeleton label={m.loadingIgnored} lines={3} />}>
         {(page) => {
           const rows = page.items.filter((item) => !isPairedIdentityMarker(item));
           return outOfRange ? (
-            <Skeleton label="正在加载已忽略的修改…" lines={3} />
+            <Skeleton label={m.loadingIgnored} lines={3} />
           ) : page.pagination.total === 0 ? (
-            <p>还没有已忽略的修改。</p>
+            <p>{m.noIgnored}</p>
           ) : (
             <div aria-busy={suppressions.isPlaceholderData}>
-              <DataTable caption="已忽略的修改" columns={columns} rows={rows} rowKey={(item) => item.id} />
+              <DataTable caption={m.ignoredCaption} columns={columns} rows={rows} rowKey={(item) => item.id} />
             </div>
           );
         }}
       </QueryContent>
       <ConfirmDialog
         open={target !== null}
-        title="取消忽略此项？"
-        confirmLabel="取消忽略"
+        title={m.unignoreQuestion}
+        confirmLabel={m.unignore}
         pending={clear.isPending}
         error={clear.isError ? <FailureNotice error={clear.error} context="write" /> : undefined}
         onCancel={() => {
@@ -118,7 +121,7 @@ export function SuppressionsSection({ page }: { page: number }) {
       >
         {target === null ? null : (
           <p>
-            取消忽略后，后台可以再次将{suppressionTargetText(target)}的{suppressionSubjectText(target)}写为“<span className={styles.untrusted}>{suppressionValueText(target)}</span>”。
+            {m.unignoreBodyBefore(suppressionTargetText(target), suppressionSubjectText(target))}<span className={styles.untrusted}>{suppressionValueText(target)}</span>{m.unignoreBodyAfter}
           </p>
         )}
       </ConfirmDialog>

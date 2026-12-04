@@ -7,7 +7,7 @@ import { comparisonRows, versionLabel } from "../comparison";
 import { useReleaseComparison } from "../hooks/use-release-comparison";
 import { ComparisonTable } from "./comparison-table";
 import styles from "./version-comparison-dialog.module.css";
-import { useMessages } from "../../../shared/i18n";
+import { punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 type VersionComparisonDialogProps = {
@@ -51,7 +51,7 @@ function ComparisonBody({ comparison, groupId, list, onClose }: Pick<ContentProp
             onClick={onClose}
           >
             {m.viewRelease}
-            <VisuallyHidden>（{versionLabel(index)}）</VisuallyHidden>
+            <VisuallyHidden>{punct().paren(versionLabel(index))}</VisuallyHidden>
           </Link>
         )}
       />

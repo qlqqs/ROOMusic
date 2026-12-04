@@ -3,8 +3,10 @@ import type { MusicBrainzNameDTO } from "../../catalog";
 import { Button, FailureNotice } from "../../../shared/ui";
 import { useAdoptMusicBrainzNames } from "../hooks/use-match-decisions";
 import styles from "./adopt-names-button.module.css";
+import { messagesFor } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
-const failureMessages = { revision_conflict: "写法已更改，请刷新页面后重新确认。", item_stale: "依据已更改，请刷新页面后重新确认。" } as const;
+const failureMessages = { get revision_conflict() { return messagesFor(curationMessages).adoptRevisionConflict; }, get item_stale() { return messagesFor(curationMessages).adoptItemStale; } } as const;
 
 /**
  * 取值来历一行里的“采用外部写法”（管理员）：一项走单条采用，多项（曲目层合成的一行）整组采用，写入同一批，可在修改记录里整批撤销。

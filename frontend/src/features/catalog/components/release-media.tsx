@@ -10,7 +10,7 @@ import { ArtistNames } from "./artist-names";
 import { Equalizer } from "./equalizer";
 import { FieldMarkTag, hasFieldMark } from "./field-mark-tag";
 import styles from "./release-media.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { catalogMessages } from "../messages";
 
 /** 一次定位请求：token 区分不同的到达（同一首曲目在后退、前进时会以新的 token 再来一次）。 */
@@ -133,7 +133,7 @@ const TrackRow = memo(function TrackRow({
   const title = shownTitle.trim() === "" ? m.untitled : shownTitle;
   const artist = track.artist.trim();
   const composers = composersOf(track, columns.sharedCredits);
-  const composerText = composers.map((credit) => credit.name).join("、");
+  const composerText = composers.map((credit) => credit.name).join(punct().list);
   const cueTag = !columns.allCue && isCueTrack(track);
   const rowRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -206,7 +206,7 @@ const TrackRow = memo(function TrackRow({
                 <VisuallyHidden>{m.composerPrefix}</VisuallyHidden>
                 {composers.map((credit, index) => (
                   <span key={`${credit.name}:${index}`}>
-                    {index === 0 ? null : "、"}
+                    {index === 0 ? null : punct().list}
                     <ArtistNames text={credit.name} refs={credit.artist_refs} />
                   </span>
                 ))}

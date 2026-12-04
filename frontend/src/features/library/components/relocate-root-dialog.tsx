@@ -5,6 +5,8 @@ import type { RootCommands } from "../hooks/use-root-commands";
 import { FolderBrowser } from "./folder-browser";
 import { relocateFailureMessages } from "./root-messages";
 import styles from "./relocate-root-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type RelocateRootDialogProps = {
   /** 要改路径的目录（取自目录列表的缓存，revision 跟着列表刷新）；null 表示对话框关闭。 */
@@ -43,6 +45,7 @@ type RelocateBodyProps = {
 };
 
 function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: RelocateBodyProps) {
+  const m = useMessages(libraryMessages);
   const [selected, setSelected] = useState<string | null>(null);
   const browserId = useId();
   const { state } = commands;
@@ -57,7 +60,7 @@ function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: Reloca
 
   return (
     <>
-      <DialogHeader titleId={titleId} title={`修改“${root.name}”的路径`} onClose={onCancel} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.relocateTitle(root.name)} onClose={onCancel} closeDisabled={pending} />
       <DialogBody>
         <FolderBrowser
           id={browserId}
@@ -68,7 +71,7 @@ function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: Reloca
         />
         {selected === null ? null : (
           <p className={styles.selected}>
-            <span className={styles.label}>新路径</span>
+            <span className={styles.label}>{m.newPath}</span>
             <span className={styles.path}>{selected}</span>
           </p>
         )}
@@ -77,17 +80,17 @@ function RelocateBody({ root, titleId, commands, onCancel, onRelocated }: Reloca
             error={failed.error}
             context="write"
             messages={relocateFailureMessages}
-            title={failed.uncertain ? "无法确认结果" : "无法完成操作"}
-            action={failed.uncertain ? <Button onClick={() => commands.retry(callbacks)}>重试</Button> : undefined}
+            title={failed.uncertain ? m.outcomeUnknown : m.actionFailed}
+            action={failed.uncertain ? <Button onClick={() => commands.retry(callbacks)}>{m.retry}</Button> : undefined}
           />
         )}
       </DialogBody>
       <DialogFooter>
         <Button disabled={pending} onClick={onCancel}>
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={selected === null} onClick={submit}>
-          确定
+          {m.ok}
         </Button>
       </DialogFooter>
     </>

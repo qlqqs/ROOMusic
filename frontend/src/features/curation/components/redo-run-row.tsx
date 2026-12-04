@@ -1,17 +1,18 @@
-import { ArchiveRestore, Globe, PenLine, Repeat, RotateCcw, Scale, ScanLine, Square, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { ArchiveRestore, Globe, type LucideIcon, PenLine, Repeat, RotateCcw, Scale, ScanLine, Square } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
 import type { RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useCancelRedoRun, useRedoPreview, useStartRedoRun } from "../hooks/use-redo";
-import { redoStageName as stageName, redoStageUnit as stageUnit } from "../redo-flow";
+import { redoStageLeft, redoStageName as stageName } from "../redo-flow";
 import { Caution, redoFailureMessages } from "./redo-actions";
 import styles from "./redo.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 const stageIcon: Record<RedoStage, LucideIcon> = { backup: ArchiveRestore, reset: RotateCcw, scan: ScanLine, corrections: PenLine, query: Globe, judgement: Scale };
-const modeName: Record<RedoRunMode, string> = { keep_settled: "保留已确定的结果", redo_settled: "撤销全部整理，从头重做" };
+const modeName: Record<RedoRunMode, string> = { get keep_settled() { return messagesFor(curationMessages).modeKeep; }, get redo_settled() { return messagesFor(curationMessages).modeRedo; } };
 const modeStages: Record<RedoRunMode, readonly RedoStage[]> = {
   keep_settled: ["scan", "corrections", "query", "judgement"],
   redo_settled: ["backup", "reset", "scan", "corrections", "query", "judgement"],
@@ -24,36 +25,40 @@ function resetFailed(run: RedoRunDTO): number {
 
 /** 现状：进行中写第几步、哪一步、还剩多少；结束了写时间与结果，没做完写原因。 */
 function runStatus(run: RedoRunDTO): ReactNode {
+  const m = messagesFor(curationMessages);
   if (run.state === "running") {
     const current = run.stages.find((stage) => stage.state === "running");
-    if (current === undefined) return "正在准备";
-    const left = current.remaining === null || stageUnit[current.name] === "" ? "" : `（剩余 ${formatCount(current.remaining)} ${stageUnit[current.name]}）`;
+    if (current === undefined) return m.preparing;
+    const stageLeft = redoStageLeft(current.name, current.remaining);
+    const left = stageLeft === null ? "" : m.stageLeftParen(stageLeft);
     // 进行中的 reason 是这一步在等什么（每日额度、模型暂停等）。
-    return `第 ${formatCount(run.stage_index + 1)}/${formatCount(run.stages.length)} 步 ${stageName[current.name]}${left}${run.reason === null ? "" : ` · ${run.reason}`}`;
+    return m.stepOf(run.stage_index + 1, run.stages.length, stageName[current.name], left, run.reason);
   }
   const when = run.finished_at === null ? "" : `${formatDateTime(run.finished_at)} `;
   const failed = resetFailed(run);
-  if (run.state === "succeeded") return failed === 0 ? `${when}完成` : `${when}完成 · ${formatCount(failed)} 项未能撤销，已直接清除`;
-  if (run.state === "canceled") return `${when}已停止`;
+  if (run.state === "succeeded") return failed === 0 ? m.finishedAt(when) : m.finishedWithFailures(when, failed);
+  if (run.state === "canceled") return m.stoppedAtTime(when);
   // 原因写在行下方的提示里。
-  return `${when}未完成`;
+  return m.incompleteAt(when);
 }
 
 /** 确认框里一步的范围：模型不能用或外部查询停用时写“跳过”与原因。 */
 function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO): { scope: string; skipped: boolean } {
-  if (stage === "backup") return { scope: "备份整个曲库，作为恢复用的退路", skipped: false };
-  if (stage === "reset") return { scope: `撤销 ${formatCount(data.reset.operations)} 项整理操作`, skipped: false };
-  if (stage === "scan") return { scope: "重新读取每个文件", skipped: false };
+  const m = messagesFor(curationMessages);
+  if (stage === "backup") return { scope: m.scopeBackup, skipped: false };
+  if (stage === "reset") return { scope: m.scopeReset(data.reset.operations), skipped: false };
+  if (stage === "scan") return { scope: m.scopeScan, skipped: false };
   if (stage === "query") {
-    if (!data.query.available) return { scope: `跳过：${data.query.reason ?? "外部查询停用"}`, skipped: true };
-    return mode === "keep_settled" ? { scope: `未确定的 ${formatCount(data.query.unsettled)} 张`, skipped: false } : { scope: "全部专辑从头匹配", skipped: false };
+    if (!data.query.available) return { scope: m.skippedBecause(data.query.reason ?? m.queryDisabled), skipped: true };
+    return mode === "keep_settled" ? { scope: m.scopeQueryUnsettled(data.query.unsettled), skipped: false } : { scope: m.scopeQueryAll, skipped: false };
   }
-  if (!data.model.available) return { scope: `跳过：${data.model.reason ?? "整理模型不可用"}`, skipped: true };
-  if (stage === "corrections") return mode === "keep_settled" ? { scope: `${formatCount(data.corrections.scopes)} 个目录`, skipped: false } : { scope: "全部目录", skipped: false };
-  return mode === "keep_settled" ? { scope: `无结论的 ${formatCount(data.judgement.unsettled)} 项`, skipped: false } : { scope: "重做后新产生的待定项", skipped: false };
+  if (!data.model.available) return { scope: m.skippedBecause(data.model.reason ?? m.modelUnavailableShort), skipped: true };
+  if (stage === "corrections") return mode === "keep_settled" ? { scope: m.scopeFolders(data.corrections.scopes), skipped: false } : { scope: m.scopeAllFolders, skipped: false };
+  return mode === "keep_settled" ? { scope: m.scopeJudgementUnsettled(data.judgement.unsettled), skipped: false } : { scope: m.scopeJudgementNew, skipped: false };
 }
 
 function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () => void }) {
+  const m = useMessages(curationMessages);
   const preview = useRedoPreview(mode !== null);
   const start = useStartRedoRun();
   const data = preview.data;
@@ -63,8 +68,8 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
   return (
     <ConfirmDialog
       open={mode !== null}
-      title={`全库重扫：${modeName[shown]}？`}
-      confirmLabel="开始重扫"
+      title={m.redoQuestion(modeName[shown])}
+      confirmLabel={m.startRedo}
       pending={start.isPending}
       confirmDisabled={data === undefined || noBackup}
       error={start.isError ? <FailureNotice error={start.error} context="write" messages={redoFailureMessages} /> : preview.isError ? <FailureNotice error={preview.error} context="read" /> : undefined}
@@ -72,10 +77,10 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
       onConfirm={() => start.mutate(shown, { onSuccess: onClose })}
     >
       {data === undefined ? (
-        <p className={styles.quiet}>正在统计…</p>
+        <p className={styles.quiet}>{m.counting}</p>
       ) : (
         <>
-          <ol className={styles.stages} aria-label="依次执行">
+          <ol className={styles.stages} aria-label={m.stagesInOrder}>
             {modeStages[shown].map((stage) => {
               const { scope, skipped } = stageScope(stage, shown, data);
               const Icon = stageIcon[stage];
@@ -90,12 +95,12 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
               );
             })}
           </ol>
-          <p className={styles.quiet}>{shown === "redo_settled" ? "上一步完成后才开始下一步；备份失败时不会撤销任何内容。" : "上一步完成后才开始下一步；扫描失败或停止时，后续步骤不再执行。"}</p>
+          <p className={styles.quiet}>{shown === "redo_settled" ? m.redoOrderNoteRedo : m.redoOrderNoteKeep}</p>
           {shown === "redo_settled" ? (
             noBackup ? (
-              <Caution>无法备份：{data.backup.reason ?? "备份不可用"}。备份可用后才能开始。</Caution>
+              <Caution>{m.cannotBackup(data.backup.reason ?? m.backupUnavailable)}</Caution>
             ) : (
-              <Caution>将撤销全部整理结果，包括你手动修改的字段、合并、认领和艺人调整，结果与第一次添加曲库相同。收藏、评分、歌单和播放记录保持不变。开始后无法撤销，只能从备份恢复，恢复会同时退回备份之后的收藏、评分等改动。</Caution>
+              <Caution>{m.redoCaution}</Caution>
             )
           ) : null}
         </>
@@ -105,12 +110,13 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
 }
 
 function StopRun({ run }: { run: RedoRunDTO }) {
+  const m = useMessages(curationMessages);
   const cancel = useCancelRedoRun();
   useMutationToast(cancel, { failure: { messages: redoFailureMessages } });
   return (
     <>
-      <Button icon={<Square size={12} fill="currentColor" />} aria-label="停止全库重扫" busy={cancel.isPending} onClick={() => cancel.mutate(run.id)}>
-        停止
+      <Button icon={<Square size={12} fill="currentColor" />} aria-label={m.stopRedo} busy={cancel.isPending} onClick={() => cancel.mutate(run.id)}>
+        {m.stop}
       </Button>
     </>
   );
@@ -124,6 +130,7 @@ function StopRun({ run }: { run: RedoRunDTO }) {
  * 从未打开过自动整理时不显示（那时自动整理收成一行）。
  */
 export function RedoRunRow() {
+  const m = useMessages(curationMessages);
   const settings = useCurationSettings();
   const progress = useCurationProgress(settings.data);
   const [mode, setMode] = useState<RedoRunMode | null>(null);
@@ -135,23 +142,23 @@ export function RedoRunRow() {
   return (
     <ProcessRow
       icon={<Repeat size={16} />}
-      name="全库重扫"
+      name={m.fullRedo}
       status={run === null ? null : runStatus(run)}
       action={
         running ? (
           <StopRun run={run} />
         ) : (
           <ProcessAction
-            label="全库重扫的做法"
+            label={m.fullRedoMethod}
             options={[
-              { value: "keep_settled", label: modeName.keep_settled, tooltip: "从头依次重新运行整个整理流程；已确定的匹配和结论保持不变" },
-              { value: "redo_settled", label: modeName.redo_settled, tooltip: "先备份，再撤销全部整理结果（包括手动修改），然后像第一次添加曲库一样从头整理" },
+              { value: "keep_settled", label: modeName.keep_settled, tooltip: m.keepTip },
+              { value: "redo_settled", label: modeName.redo_settled, tooltip: m.redoTip },
             ]}
             onStart={(value) => setMode(value === "redo_settled" ? "redo_settled" : "keep_settled")}
           />
         )
       }
-      feedback={run !== null && run.state === "failed" && run.reason !== null ? <Notice tone="warning">全库重扫没做完：{run.reason}</Notice> : null}
+      feedback={run !== null && run.state === "failed" && run.reason !== null ? <Notice tone="warning">{m.redoUnfinished(run.reason)}</Notice> : null}
     >
       <RunDialog mode={mode} onClose={() => setMode(null)} />
     </ProcessRow>

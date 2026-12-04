@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { SecretField, SettingRow } from "../../../shared/ui";
 import type { CurationSourceDTO } from "../api/decoders";
 import styles from "./curation-sections.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 type SourceKey = NonNullable<CurationSourceDTO["keys"]>[number];
 
@@ -9,48 +11,49 @@ type SourceKey = NonNullable<CurationSourceDTO["keys"]>[number];
 // alwaysOptional：这把密钥本来就可以不填（标签里已写明），不再另加“不填也能用”。
 const keyGuides: Record<string, { label: string; url: string; linkText: string; alwaysOptional?: true; how: (link: ReactNode) => ReactNode }> = {
   "acoustid.application": {
-    label: "应用密钥",
+    get label() { return messagesFor(curationMessages).keyAcoustidApp; },
     url: "https://acoustid.org/new-application",
-    linkText: "注册一个应用",
-    how: (link) => <>在 AcoustID 网站上{link}即可免费获得，仅限非商业使用。</>,
+    get linkText() { return messagesFor(curationMessages).linkRegisterApp; },
+    how: (link) => <>{messagesFor(curationMessages).howAcoustidAppBefore}{link}{messagesFor(curationMessages).howAcoustidAppAfter}</>,
   },
   "acoustid.user": {
-    label: "用户密钥",
+    get label() { return messagesFor(curationMessages).keyAcoustidUser; },
     url: "https://acoustid.org/api-key",
-    linkText: "此页面",
-    how: (link) => <>登录 AcoustID 后在{link}生成。2027 年起，查询必须提供此密钥。</>,
+    get linkText() { return messagesFor(curationMessages).linkThisPage; },
+    how: (link) => <>{messagesFor(curationMessages).howAcoustidUserBefore}{link}{messagesFor(curationMessages).howAcoustidUserAfter}</>,
   },
   "fanarttv.project": {
-    label: "项目密钥",
+    get label() { return messagesFor(curationMessages).keyFanartProject; },
     url: "https://fanart.tv/get-an-api-key/",
-    linkText: "申请页面",
-    how: (link) => <>在 Fanart.tv 的{link}免费申请。</>,
+    get linkText() { return messagesFor(curationMessages).linkApplyPage; },
+    how: (link) => <>{messagesFor(curationMessages).howFanartProjectBefore}{link}{messagesFor(curationMessages).howFanartProjectAfter}</>,
   },
   "fanarttv.personal": {
-    label: "个人密钥（可选）",
+    get label() { return messagesFor(curationMessages).keyFanartPersonal; },
     url: "https://fanart.tv/get-an-api-key/",
-    linkText: "此页面",
+    get linkText() { return messagesFor(curationMessages).linkThisPage; },
     alwaysOptional: true,
-    how: (link) => <>登录 Fanart.tv 后在{link}获取。填写后可以更早使用新上传的图片。</>,
+    how: (link) => <>{messagesFor(curationMessages).howFanartPersonalBefore}{link}{messagesFor(curationMessages).howFanartPersonalAfter}</>,
   },
   "theaudiodb.api_key": {
-    label: "API 密钥",
+    get label() { return messagesFor(curationMessages).keyAudioDb; },
     url: "https://www.theaudiodb.com/free_music_api",
-    linkText: "此页面",
-    how: (link) => <>在{link}查看。免费测试密钥为 123，订阅后可以更换为自己的密钥。</>,
+    get linkText() { return messagesFor(curationMessages).linkThisPage; },
+    how: (link) => <>{messagesFor(curationMessages).howAudioDbBefore}{link}{messagesFor(curationMessages).howAudioDbAfter}</>,
   },
 };
 
 /** 密钥的说明：无效时先说无效；去哪里申请只在没填或无效时写（填好了就不用再看）。什么都不用写时是 null。 */
 function keyDescription(source: CurationSourceDTO, sourceKey: SourceKey): ReactNode {
+  const m = messagesFor(curationMessages);
   const guide = keyGuides[`${source.id}.${sourceKey.name}`];
   const invalid = sourceKey.status === "invalid";
   // 可选的密钥说明不填也能用；Fanart.tv 的项目密钥可选是因为发布版内置了一把。标签里已写“可选”的不再重复。
   const optional =
     sourceKey.optional === true && !sourceKey.configured && guide?.alwaysOptional !== true
       ? source.id === "fanarttv" && sourceKey.name === "project"
-        ? "ROOMusic 已内置此密钥，可以不填写。"
-        : "可选，可以不填写。"
+        ? m.keyBundled
+        : m.keyOptional
       : null;
   const how =
     guide === undefined || (sourceKey.configured && !invalid) ? null : (
@@ -63,7 +66,7 @@ function keyDescription(source: CurationSourceDTO, sourceKey: SourceKey): ReactN
   if (!invalid && optional === null && how === null) return null;
   return (
     <>
-      {invalid ? <span className={styles.reason}>{source.name} 拒绝了此密钥，请更换。</span> : null}
+      {invalid ? <span className={styles.reason}>{m.keyRejected(source.name)}</span> : null}
       {optional}
       {how}
     </>
@@ -91,6 +94,7 @@ export function SourceKeyRow({
   busy: boolean;
   onSave: (key: string | null, done: () => void) => void;
 }) {
+  const m = useMessages(curationMessages);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const label = keyLabel(source.id, sourceKey.name);
@@ -107,7 +111,7 @@ export function SourceKeyRow({
       {({ controlId, descriptionId }) => (
         <SecretField
           fill
-          name={`${source.name} 的${label}`}
+          name={m.keyOf(source.name, label)}
           id={controlId}
           describedBy={descriptionId}
           saved={saved}
@@ -121,7 +125,7 @@ export function SourceKeyRow({
             if (key !== "") onSave(key, finish);
           }}
           onClear={showSaved ? () => onSave(null, finish) : undefined}
-          placeholder={saved === null ? "未填写" : `新的${label}`}
+          placeholder={saved === null ? m.notFilled : m.newKey(label)}
           invalid={sourceKey.status === "invalid"}
           busy={busy}
           clearing={busy}

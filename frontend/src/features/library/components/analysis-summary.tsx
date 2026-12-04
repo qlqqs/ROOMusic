@@ -1,7 +1,8 @@
 import { AudioLines } from "lucide-react";
-import { formatCount } from "../../../shared/lib/number";
 import { PendingStatusRow, StatusRow } from "../../../shared/ui";
 import { useAnalysisProgress } from "../hooks/use-analysis-progress";
+import { punct, useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 const icon = <AudioLines size={16} />;
 
@@ -11,21 +12,22 @@ const icon = <AudioLines size={16} />;
  * 曲库里还没有曲目时不出现：“已分析 0 首、已完成”没有意义。
  */
 export function AnalysisSummary() {
+  const m = useMessages(libraryMessages);
   const progress = useAnalysisProgress();
-  if (progress.data === undefined) return <PendingStatusRow icon={icon} label="音频分析" query={progress} />;
+  if (progress.data === undefined) return <PendingStatusRow icon={icon} label={m.audioAnalysis} query={progress} />;
   const data = progress.data;
-  if (data.state === "unavailable") return <StatusRow icon={icon} label="音频分析" value="未运行" />;
+  if (data.state === "unavailable") return <StatusRow icon={icon} label={m.audioAnalysis} value={m.notRunning} />;
   if (data.total === 0) return null;
-  const failed = data.failed > 0 ? `${formatCount(data.failed)} 首无法分析` : null;
+  const failed = data.failed > 0 ? m.failedAnalysis(data.failed) : null;
   if (data.analyzed + data.failed >= data.total) {
-    return <StatusRow icon={icon} label="音频分析" detail={failed ?? `已分析 ${formatCount(data.analyzed)} 首`} value="已完成" />;
+    return <StatusRow icon={icon} label={m.audioAnalysis} detail={failed ?? m.analyzed(data.analyzed)} value={m.done} />;
   }
-  const parts = [`已分析 ${formatCount(data.analyzed)} / ${formatCount(data.total)} 首`, data.state === "waiting_for_scan" ? "扫描结束后继续" : null, failed];
+  const parts = [m.analyzedOf(data.analyzed, data.total), data.state === "waiting_for_scan" ? m.continueAfterScan : null, failed];
   return (
     <StatusRow
       icon={icon}
-      label="音频分析"
-      detail={parts.filter((part): part is string => part !== null).join("，")}
+      label={m.audioAnalysis}
+      detail={parts.filter((part): part is string => part !== null).join(punct().clause)}
       value={`${Math.floor((data.analyzed / data.total) * 100)}%`}
     />
   );

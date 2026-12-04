@@ -1,4 +1,4 @@
-import { correctionFieldLabels, displayValue, sourceName, trackFieldLabels, type CorrectableField } from "../governance";
+import { type CorrectableField, correctionFieldLabels, displayValue, sourceName, trackFieldLabels } from "../governance";
 import { formatCount } from "../../shared/lib/number";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
@@ -17,39 +17,41 @@ import type {
   SourceInactiveReason,
   SuppressionDTO,
 } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { curationMessages } from "./messages";
 
 /** 后台状态的一句话。 */
 export const programStateText: Record<ProgramState, string> = {
-  running: "正在整理",
-  waiting_for_scan: "扫描结束后继续",
-  idle: "已完成，等待新内容",
-  paused: "已暂停",
-  disabled: "未启用",
-  unavailable: "后台整理未运行",
+  get running() { return messagesFor(curationMessages).programRunning; },
+  get waiting_for_scan() { return messagesFor(curationMessages).programWaitingForScan; },
+  get idle() { return messagesFor(curationMessages).programIdle; },
+  get paused() { return messagesFor(curationMessages).programPaused; },
+  get disabled() { return messagesFor(curationMessages).programDisabled; },
+  get unavailable() { return messagesFor(curationMessages).programUnavailable; },
 };
 
 /** 六条程序队列的名字（行名用短名，读屏名与提示用“…队列”）。 */
 export const queueNames: Record<CurationQueueDTO["id"], string> = {
-  release: "识别",
-  artwork: "封面",
-  lyrics: "歌词",
-  artist_media: "艺人信息",
-  fingerprint: "声纹",
-  plugin_release: "插件识别",
+  get release() { return messagesFor(curationMessages).queueRelease; },
+  get artwork() { return messagesFor(curationMessages).queueArtwork; },
+  get lyrics() { return messagesFor(curationMessages).queueLyrics; },
+  get artist_media() { return messagesFor(curationMessages).queueArtistMedia; },
+  get fingerprint() { return messagesFor(curationMessages).queueFingerprint; },
+  get plugin_release() { return messagesFor(curationMessages).queuePluginRelease; },
 };
 
 const queuePauseText: Record<NonNullable<CurationQueueDTO["pause_reason"]>, string> = {
-  disabled: "未启用",
-  paused: "已暂停",
-  waiting_for_scan: "等待扫描结束",
-  waiting_for_stability: "等待文件复制完成",
-  waiting_for_fingerprint: "等待声纹计算完成",
-  source_disabled: "来源未启用",
-  rate_limited: "限流",
-  source_unavailable: "暂时无法连接",
-  invalid_response: "返回的数据无效",
-  invalid_query: "查询条件无效",
-  fingerprint_failed: "无法计算声纹",
+  get disabled() { return messagesFor(curationMessages).pauseDisabled; },
+  get paused() { return messagesFor(curationMessages).pausePaused; },
+  get waiting_for_scan() { return messagesFor(curationMessages).pauseWaitingForScan; },
+  get waiting_for_stability() { return messagesFor(curationMessages).pauseWaitingForStability; },
+  get waiting_for_fingerprint() { return messagesFor(curationMessages).pauseWaitingForFingerprint; },
+  get source_disabled() { return messagesFor(curationMessages).pauseSourceDisabled; },
+  get rate_limited() { return messagesFor(curationMessages).pauseRateLimited; },
+  get source_unavailable() { return messagesFor(curationMessages).pauseSourceUnavailable; },
+  get invalid_response() { return messagesFor(curationMessages).pauseInvalidResponse; },
+  get invalid_query() { return messagesFor(curationMessages).pauseInvalidQuery; },
+  get fingerprint_failed() { return messagesFor(curationMessages).pauseFingerprintFailed; },
 };
 
 /** 专辑专属错误：等的是这一张的重试，不是整个来源恢复。 */
@@ -57,10 +59,11 @@ const albumRetryReasons = new Set<NonNullable<CurationQueueDTO["pause_reason"]>>
 
 /** 预计时间：不到一分钟写“不到 1 分钟”，一小时内按分钟，再长按小时（保留一位小数）。 */
 export function etaText(seconds: number): string {
-  if (seconds < 60) return "不到 1 分钟";
-  if (seconds < 3600) return `约 ${formatCount(Math.round(seconds / 60))} 分钟`;
+  const m = messagesFor(curationMessages);
+  if (seconds < 60) return m.etaUnderMinute;
+  if (seconds < 3600) return m.etaMinutes(Math.round(seconds / 60));
   const hours = seconds / 3600;
-  return `约 ${hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : formatCount(Math.round(hours))} 小时`;
+  return m.etaHours(hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : formatCount(Math.round(hours)));
 }
 
 /**
@@ -68,51 +71,53 @@ export function etaText(seconds: number): string {
  * 否则写剩余、实测速度（每分钟多少项）与预计时间，没有速度样本时只写剩余。
  */
 export function queueText(queue: CurationQueueDTO, formatTime: (iso: string) => string): string {
+  const m = messagesFor(curationMessages);
   if (queue.inactive_reason !== undefined) {
     if (queue.inactive_reason === "key_missing") {
-      const name = queue.missing_key === "application" ? "应用密钥" : queue.missing_key === "user" ? "用户密钥" : "密钥";
-      return `未启用，缺少${name}`;
+      const name = queue.missing_key === "application" ? m.appKey : queue.missing_key === "user" ? m.userKey : m.key;
+      return m.offMissing(name);
     }
-    if (queue.inactive_reason === "source_disabled") return "未启用，来源开关已关闭";
-    return `未启用，${sourceInactiveText(queue.inactive_reason) ?? "自动整理未启用"}`;
+    if (queue.inactive_reason === "source_disabled") return m.offSourceSwitch;
+    return m.offReason(sourceInactiveText(queue.inactive_reason) ?? m.curationOff);
   }
   if (queue.pause_reason !== null) {
     const reason = queuePauseText[queue.pause_reason];
     const albumRetry = albumRetryReasons.has(queue.pause_reason);
     // 本机算声纹失败时来源是内部的 local_fingerprint，不写出来。
     const source = queue.source === null || queue.pause_reason === "fingerprint_failed" ? "" : `${sourceName(queue.source)} `;
-    const until = queue.retry_at === null ? "" : `，约 ${formatTime(queue.retry_at)} ${albumRetry ? "重试此专辑" : "恢复"}`;
-    const left = queue.remaining > 0 ? ` · 剩余 ${formatCount(queue.remaining)}` : "";
+    const until = queue.retry_at === null ? "" : albumRetry ? m.retryAlbumAt(formatTime(queue.retry_at)) : m.resumeAt(formatTime(queue.retry_at));
+    const left = queue.remaining > 0 ? m.remainingSuffix(queue.remaining) : "";
     return `${source}${reason}${until}${left}`;
   }
-  if (queue.remaining === 0) return "已完成";
-  const parts = [`剩余 ${formatCount(queue.remaining)}`];
+  if (queue.remaining === 0) return m.done;
+  const parts = [m.remaining(queue.remaining)];
   if (queue.completed_items_per_second !== null) {
     const perMinute = queue.completed_items_per_second * 60;
-    parts.push(`每分钟 ${perMinute >= 10 ? formatCount(Math.round(perMinute)) : perMinute.toFixed(1).replace(/\.0$/, "")} 项`);
+    parts.push(m.perMinute(perMinute >= 10 ? formatCount(Math.round(perMinute)) : perMinute.toFixed(1).replace(/\.0$/, "")));
   }
   if (queue.eta_seconds !== null) parts.push(etaText(queue.eta_seconds));
   return parts.join(" · ");
 }
 
 const capabilityText: Record<SourceCapability, string> = {
-  release_lookup: "发行",
-  recording_lookup: "录音",
-  artist_lookup: "艺人",
-  cover_art: "封面",
-  lyrics: "歌词",
-  fingerprint_lookup: "声学指纹",
-  artist_image: "艺人图片",
-  artist_bio: "艺人简介",
-  track_search: "曲目搜索",
-  album_search: "专辑搜索",
-  album_tracks: "专辑曲表",
-  file_id_lookup: "按文件编号查找专辑",
+  get release_lookup() { return messagesFor(curationMessages).capabilityReleaseLookup; },
+  get recording_lookup() { return messagesFor(curationMessages).capabilityRecordingLookup; },
+  get artist_lookup() { return messagesFor(curationMessages).capabilityArtistLookup; },
+  get cover_art() { return messagesFor(curationMessages).capabilityCoverArt; },
+  get lyrics() { return messagesFor(curationMessages).capabilityLyrics; },
+  get fingerprint_lookup() { return messagesFor(curationMessages).capabilityFingerprintLookup; },
+  get artist_image() { return messagesFor(curationMessages).capabilityArtistImage; },
+  get artist_bio() { return messagesFor(curationMessages).capabilityArtistBio; },
+  get track_search() { return messagesFor(curationMessages).capabilityTrackSearch; },
+  get album_search() { return messagesFor(curationMessages).capabilityAlbumSearch; },
+  get album_tracks() { return messagesFor(curationMessages).capabilityAlbumTracks; },
+  get file_id_lookup() { return messagesFor(curationMessages).capabilityFileIdLookup; },
 };
 
 /** 一个源能提供什么，如“发行、录音、艺人”。 */
 export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capabilities">): string {
-  return capabilities.length === 0 ? "没有可用的能力" : capabilities.map((capability) => capabilityText[capability]).join("、");
+  const m = messagesFor(curationMessages);
+  return capabilities.length === 0 ? m.noCapabilities : capabilities.map((capability) => capabilityText[capability]).join(m.listJoin);
 }
 
 /**
@@ -120,19 +125,20 @@ export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capa
  * 指纹工具、内置应用密钥与密钥几条只对 AcoustID 出现。
  */
 export function sourceInactiveText(reason: SourceInactiveReason | null): string | null {
+  const m = messagesFor(curationMessages);
   switch (reason) {
     case "source_disabled":
-      return "已停用，后台不会使用。";
+      return m.inactiveDisabled;
     case "fingerprint_unavailable":
-      return "此服务器缺少指纹工具（fpcalc），暂时无法使用。";
+      return m.inactiveNoFpcalc;
     case "bundled_key_rejected":
-      return "AcoustID 拒绝了 ROOMusic 内置的应用密钥，升级到新版本后即可恢复。";
+      return m.inactiveBundledRejected;
     case "key_missing":
-      return "填写下方密钥后才能使用。";
+      return m.inactiveKeyMissing;
     case "key_invalid":
-      return "密钥无效，请重新填写。";
+      return m.inactiveKeyInvalid;
     case "search_unconfigured":
-      return "启用自动整理的管理员尚未在管家设置中选择搜索来源，暂时无法使用。";
+      return m.inactiveSearchUnconfigured;
     default:
       return null;
   }
@@ -150,54 +156,57 @@ export function isPluginSource(source: Pick<CurationSourceDTO, "id">): boolean {
 
 /** 一个源会收到什么：内置源按下表；插件源写出它会访问的地址（来自它的清单），查询内容由插件决定。 */
 export function sentToSourceText(source: Pick<CurationSourceDTO, "id" | "upstreams">): string {
-  if (isPluginSource(source)) return `由插件决定的查询内容，仅发送到 ${(source.upstreams ?? []).join("、") || "它声明的地址"}`;
-  return sentToSource[source.id] ?? "查询需要的信息";
+  const m = messagesFor(curationMessages);
+  if (isPluginSource(source)) return m.pluginSends((source.upstreams ?? []).join(m.listJoin) || null);
+  return sentToSource[source.id] ?? m.queryInfo;
 }
 
 /** 打开总开关前列出：每个开着的源会收到什么（ADR 0006 第 8 节）。 */
 export const sentToSource: Record<string, string> = {
-  web_search: "未匹配到外部条目的艺人名称、别名及部分专辑名和曲名（通过管家设置中的对话模型和搜索来源）",
-  musicbrainz: "外部编号、条码、ISRC、厂牌与编号、标题与艺人的查询词、由曲目时长推出的光盘目录",
-  coverartarchive: "外部编号",
-  lrclib: "曲目标题、艺人、专辑名、时长",
-  acoustid: "由音频计算出的声学指纹（无法还原为音频）和时长，以及应用密钥和你填写的用户密钥",
-  wikidata: "艺人的 MusicBrainz 编号与 Wikidata 条目编号",
-  commons: "Wikidata 给出的图片文件名",
-  wikipedia: "维基百科的条目名",
-  fanarttv: "艺人的 MusicBrainz 编号，以及项目密钥和你填写的个人密钥",
-  theaudiodb: "艺人的 MusicBrainz 编号和你填写的密钥",
+  get web_search() { return messagesFor(curationMessages).sentWebSearch; },
+  get musicbrainz() { return messagesFor(curationMessages).sentMusicbrainz; },
+  get coverartarchive() { return messagesFor(curationMessages).sentCoverartarchive; },
+  get lrclib() { return messagesFor(curationMessages).sentLrclib; },
+  get acoustid() { return messagesFor(curationMessages).sentAcoustid; },
+  get wikidata() { return messagesFor(curationMessages).sentWikidata; },
+  get commons() { return messagesFor(curationMessages).sentCommons; },
+  get wikipedia() { return messagesFor(curationMessages).sentWikipedia; },
+  get fanarttv() { return messagesFor(curationMessages).sentFanarttv; },
+  get theaudiodb() { return messagesFor(curationMessages).sentTheaudiodb; },
 };
 
 /** 范围撤销里跳过的原因；未知的码给兜底文案，临时性失败提示可以再试。 */
 export function skippedReason(code: string): string {
+  const m = messagesFor(curationMessages);
   switch (code) {
     case "revert_conflict":
-      return "之后已被修改";
+      return m.skipRevertConflict;
     case "already_reverted":
-      return "已撤销";
+      return m.skipAlreadyReverted;
     case "not_revertible":
-      return "无法撤销";
+      return m.skipNotRevertible;
     case "not_found":
-      return "目标已不存在";
+      return m.skipNotFound;
     case "database_unavailable":
     case "operation_failed":
-      return "暂时无法撤销，请重试";
+      return m.skipRetry;
     default:
-      return "无法撤销";
+      return m.skipNotRevertible;
   }
 }
 
 /** 范围撤销的跳过项按原因归类计数，如“之后又被改动 2 条”。 */
 export function skippedSummary(skipped: readonly { code: string }[]): string[] {
+  const m = messagesFor(curationMessages);
   const counts = new Map<string, number>();
   for (const item of skipped) {
     const reason = skippedReason(item.code);
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
-  return [...counts].map(([reason, n]) => `${reason} ${n} 条`);
+  return [...counts].map(([reason, count]) => m.skippedItem(reason, count));
 }
 
-const targetText: Record<SuppressionDTO["target_type"], string> = { release: "发行", track: "曲目", release_group: "专辑", artist: "艺人" };
+const targetText: Record<SuppressionDTO["target_type"], string> = { get release() { return messagesFor(curationMessages).targetRelease; }, get track() { return messagesFor(curationMessages).targetTrack; }, get release_group() { return messagesFor(curationMessages).targetReleaseGroup; }, get artist() { return messagesFor(curationMessages).targetArtist; } };
 
 /** 标记的对象类型。 */
 export function suppressionTargetText(item: SuppressionDTO): string {
@@ -205,14 +214,14 @@ export function suppressionTargetText(item: SuppressionDTO): string {
 }
 
 const subjectText: Record<string, string> = {
-  artwork: "封面",
-  lyrics: "歌词",
-  external_link: "外部匹配",
-  group_join: "归组",
+  get artwork() { return messagesFor(curationMessages).subjectArtwork; },
+  get lyrics() { return messagesFor(curationMessages).subjectLyrics; },
+  get external_link() { return messagesFor(curationMessages).subjectExternalLink; },
+  get group_join() { return messagesFor(curationMessages).subjectGroupJoin; },
   // 自动合并的两位艺人（M7 G）：撤销之后不再自动合并。
-  artist_merge: "自动合并艺人",
+  get artist_merge() { return messagesFor(curationMessages).subjectArtistMerge; },
   // 自动合并的两个发行（M7 H）：撤销或不采纳之后不再自动提出合并它们。
-  release_merge: "自动合并发行",
+  get release_merge() { return messagesFor(curationMessages).subjectReleaseMerge; },
 };
 
 /** 标记的类别：字段名，或封面、歌词、外部对应、归组；曲目上的标题与艺人（M7 I）写“曲目标题”“曲目艺人”。 */
@@ -229,12 +238,13 @@ export function isPairedIdentityMarker(item: SuppressionDTO): boolean {
 
 /** 标记的值（不可信文本）：字段的意图写值或“留空”，归组写“归入另一张专辑”，其余写来源与外部编号。 */
 export function suppressionValueText(item: SuppressionDTO): string {
+  const m = messagesFor(curationMessages);
   const value = item.value;
-  if (item.subject === "group_join") return "归入另一张专辑";
-  if (item.subject === "artist_merge") return typeof value["name"] === "string" ? `与“${value["name"]}”合并` : "与另一位艺人合并";
-  if (item.subject === "release_merge") return typeof value["title"] === "string" ? `与《${value["title"]}》合并` : "与另一个发行合并";
+  if (item.subject === "group_join") return m.joinedOtherAlbum;
+  if (item.subject === "artist_merge") return typeof value["name"] === "string" ? m.mergedWithArtist(value["name"]) : m.mergedWithAnotherArtist;
+  if (item.subject === "release_merge") return typeof value["title"] === "string" ? m.mergedWithRelease(value["title"]) : m.mergedWithAnotherRelease;
   if (item.subject in correctionFieldLabels) {
-    if (value["mode"] === "null") return "留空";
+    if (value["mode"] === "null") return m.leftBlank;
     const raw = value["value"];
     if (typeof raw === "string" || typeof raw === "number") return displayValue(raw);
     if (Array.isArray(raw) && raw.every((part) => typeof part === "string")) return displayValue(raw as string[], item.subject);
@@ -249,39 +259,40 @@ export function suppressionValueText(item: SuppressionDTO): string {
 
 /** 模型层状态的一句话。 */
 export const modelStateText: Record<ModelState, string> = {
-  idle: "空闲",
-  running: "正在判断",
-  waiting_review: "审查恢复后重新审查",
-  paused: "已暂停",
-  disabled: "未启用",
-  waiting_for_scan: "扫描结束后继续",
-  limit_reached: "今日用量已达上限，明天继续",
-  unavailable: "暂时无法判断",
+  get idle() { return messagesFor(curationMessages).modelIdle; },
+  get running() { return messagesFor(curationMessages).modelRunning; },
+  get waiting_review() { return messagesFor(curationMessages).modelWaitingReview; },
+  get paused() { return messagesFor(curationMessages).modelPaused; },
+  get disabled() { return messagesFor(curationMessages).modelDisabled; },
+  get waiting_for_scan() { return messagesFor(curationMessages).modelWaitingForScan; },
+  get limit_reached() { return messagesFor(curationMessages).modelLimitReached; },
+  get unavailable() { return messagesFor(curationMessages).modelUnavailable; },
 };
 
 /** 模型层不可用的原因；mine 表示当前管理员就是启用者（原因说的是他自己的设置）。 */
 export function modelUnavailableText(reason: ModelUnavailableReason, mine: boolean): string {
+  const m = messagesFor(curationMessages);
   switch (reason) {
     case "not_configured":
-      return mine ? "你尚未配置管家的模型接口。" : "启用者尚未配置管家的模型接口。";
+      return mine ? m.notConfiguredMine : m.notConfigured;
     case "key_needs_reentry":
-      return mine ? "模型接口的密钥需要重新填写。" : "启用者的模型接口密钥需要重新填写。";
+      return mine ? m.keyReentryMine : m.keyReentry;
     case "tool_unsupported":
-      return mine ? "当前模型不支持工具调用，请更换支持的模型。" : "启用者配置的模型不支持工具调用。";
+      return mine ? m.toolUnsupportedMine : m.toolUnsupported;
     case "tool_unsupported_override":
-      return mine ? "你在 Agent 设置中将此模型标记为不支持工具调用。请更换模型或修改此设置。" : "启用者在 Agent 设置中将模型标记为不支持工具调用。";
+      return mine ? m.toolOverrideMine : m.toolOverride;
     case "enabler_unavailable":
-      return "启用者已不是有效的管理员。重新启用总开关后将由你接管。";
+      return m.enablerUnavailable;
     case "source_disabled":
-      return "MusicBrainz 已停用，模型判断需要使用它查询信息。";
+      return m.mbDisabledForModel;
     case "provider_error":
-      return "模型接口近期出错，稍后将自动重试。";
+      return m.providerError;
     case "configuration":
-      return "模型接口拒绝了请求。修正配置或测试连接成功后继续。";
+      return m.providerRejected;
     case "provider_quota":
-      return "服务商额度或余额不足，将定时自动重试。";
+      return m.providerQuota;
     case "empty_replies":
-      return "模型未按要求的格式提交结果，测试连接成功后继续。";
+      return m.emptyReplies;
   }
 }
 
@@ -290,19 +301,20 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
  * 本地每日上限由状态本身（limit_reached）说明，调用方不再重复。
  */
 export function modelPauseText(kind: ModelPauseKind, detail: string | null, retryAt: string | null): string {
-  const because = detail === null || detail === "" ? "" : `（${detail}）`;
+  const m = messagesFor(curationMessages);
+  const because = detail === null || detail === "" ? "" : m.because(detail);
   const at = retryAt === null ? null : formatDateTime(retryAt);
   switch (kind) {
     case "configuration":
-      return `模型接口拒绝了请求${because}，修正配置或测试连接成功后继续`;
+      return m.pauseConfiguration(because);
     case "provider_quota":
-      return `服务商额度或余额不足${because}${at === null ? "" : `，${at} 自动再试一次`}`;
+      return m.pauseQuota(because, at);
     case "temporary":
-      return `服务商暂时出错${because}${at === null ? "" : `，${at} 再试`}`;
+      return m.pauseTemporary(because, at);
     case "empty_replies":
-      return `${detail || "模型未按要求的格式提交结果"}，测试连接成功后继续`;
+      return m.pauseEmpty(detail);
     case "daily_limit":
-      return `已达每日上限${at === null ? "" : `，${at} 继续`}`;
+      return m.pauseDaily(at);
   }
 }
 
@@ -319,137 +331,141 @@ export function needsAgentSettings(reason: ModelUnavailableReason | null): boole
 }
 
 /** 一个来源的识别结论（ADR 0009 第 4.6 节）。 */
-export const matchStatusText: Record<MatchResultStatus, string> = { matched: "已匹配", unmatched: "未匹配", conflict: "有冲突" };
+export const matchStatusText: Record<MatchResultStatus, string> = { get matched() { return messagesFor(curationMessages).matchMatched; }, get unmatched() { return messagesFor(curationMessages).matchUnmatched; }, get conflict() { return messagesFor(curationMessages).matchConflict; } };
 
 /** 按什么认到的（外部识别里的小标签）。 */
 export const matchMethodText: Record<string, string> = {
-  acoustid: "声纹",
-  tag_id: "标签里的编号",
+  get acoustid() { return messagesFor(curationMessages).methodAcoustid; },
+  get tag_id() { return messagesFor(curationMessages).methodTagId; },
   isrc: "ISRC",
-  artist_credit: "艺人与曲目",
-  split_credit: "拆分后的署名",
-  album_structure: "专辑结构",
-  search: "搜索",
-  barcode: "条码",
-  catalog_number: "目录号",
-  disc_id: "光盘编号",
-  model: "模型线索",
-  independent_review: "人工复核",
-  file_id: "文件编号",
+  get artist_credit() { return messagesFor(curationMessages).methodArtistCredit; },
+  get split_credit() { return messagesFor(curationMessages).methodSplitCredit; },
+  get album_structure() { return messagesFor(curationMessages).methodAlbumStructure; },
+  get search() { return messagesFor(curationMessages).methodSearch; },
+  get barcode() { return messagesFor(curationMessages).methodBarcode; },
+  get catalog_number() { return messagesFor(curationMessages).methodCatalogNumber; },
+  get disc_id() { return messagesFor(curationMessages).methodDiscId; },
+  get model() { return messagesFor(curationMessages).methodModel; },
+  get independent_review() { return messagesFor(curationMessages).methodIndependentReview; },
+  get file_id() { return messagesFor(curationMessages).methodFileId; },
 };
 
 /** 未匹配专辑的声纹一步：没走到、用不了、用过（后端结论的原始值）。 */
-export const fingerprintStepText: Record<string, string> = { not_reached: "未使用声纹", unavailable: "声纹不可用", used: "已使用声纹" };
+export const fingerprintStepText: Record<string, string> = { get not_reached() { return messagesFor(curationMessages).fpStepNotReached; }, get unavailable() { return messagesFor(curationMessages).fpStepUnavailable; }, get used() { return messagesFor(curationMessages).fpStepUsed; } };
 
 // 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {
-  track_count: "曲数不同",
-  media_count_mismatch: "碟数不同",
-  video_media_absent: "外部多出视频碟",
-  position_conflict: "曲序不一致",
-  inferred_positions: "曲号由推断得出",
-  flattened_discs: "多张碟片在同一文件夹",
-  duration_mismatch: "时长不一致",
-  duration_soft: "时长略有出入",
-  duration_outlier: "有一首时长相差较大",
-  duration_missing: "缺少时长",
-  title_mismatch: "标题不一致",
-  artist_mismatch: "艺人不一致",
-  title_artist_mismatch: "标题和艺人均不一致",
-  tag_text_mismatch: "曲名不一致",
-  barcode_mismatch: "条码不一致",
-  catalog_mismatch: "目录号不一致",
-  media_format_mismatch: "介质不同",
-  isrc_mismatch: "ISRC 不一致",
-  isrc_spread: "ISRC 分属不同发行",
-  acoustid_mismatch: "声纹不匹配",
-  release_tag_mismatch: "和标签里的发行编号不符",
-  mixed_release_tags: "标签里有几个发行编号",
-  group_tag_mismatch: "和标签里的发行组编号不符",
-  artist_tag_mismatch: "和标签里的艺人编号不符",
-  disc_tag_mismatch: "和标签里的光盘编号不符",
-  recording_tag_mismatch: "和标签里的录音编号不符",
-  track_tag_mismatch: "和标签里的曲目编号不符",
-  pseudo_release: "外部条目是译写版",
-  existing_link: "已匹配到其他专辑",
-  suppressed: "之前已撤销",
-  different_release_groups: "同名专辑不在同一组",
-  too_many: "候选过多",
-  list_truncated: "候选列表不完整",
-  ambiguous: "无法区分多个候选",
-  request_limit: "查询次数已用完",
+  get track_count() { return messagesFor(curationMessages).conflictTrackCount; },
+  get media_count_mismatch() { return messagesFor(curationMessages).conflictMediaCountMismatch; },
+  get video_media_absent() { return messagesFor(curationMessages).conflictVideoMediaAbsent; },
+  get position_conflict() { return messagesFor(curationMessages).conflictPositionConflict; },
+  get inferred_positions() { return messagesFor(curationMessages).conflictInferredPositions; },
+  get flattened_discs() { return messagesFor(curationMessages).conflictFlattenedDiscs; },
+  get duration_mismatch() { return messagesFor(curationMessages).conflictDurationMismatch; },
+  get duration_soft() { return messagesFor(curationMessages).conflictDurationSoft; },
+  get duration_outlier() { return messagesFor(curationMessages).conflictDurationOutlier; },
+  get duration_missing() { return messagesFor(curationMessages).conflictDurationMissing; },
+  get title_mismatch() { return messagesFor(curationMessages).conflictTitleMismatch; },
+  get artist_mismatch() { return messagesFor(curationMessages).conflictArtistMismatch; },
+  get title_artist_mismatch() { return messagesFor(curationMessages).conflictTitleArtistMismatch; },
+  get tag_text_mismatch() { return messagesFor(curationMessages).conflictTagTextMismatch; },
+  get barcode_mismatch() { return messagesFor(curationMessages).conflictBarcodeMismatch; },
+  get catalog_mismatch() { return messagesFor(curationMessages).conflictCatalogMismatch; },
+  get media_format_mismatch() { return messagesFor(curationMessages).conflictMediaFormatMismatch; },
+  get isrc_mismatch() { return messagesFor(curationMessages).conflictIsrcMismatch; },
+  get isrc_spread() { return messagesFor(curationMessages).conflictIsrcSpread; },
+  get acoustid_mismatch() { return messagesFor(curationMessages).conflictAcoustidMismatch; },
+  get release_tag_mismatch() { return messagesFor(curationMessages).conflictReleaseTagMismatch; },
+  get mixed_release_tags() { return messagesFor(curationMessages).conflictMixedReleaseTags; },
+  get group_tag_mismatch() { return messagesFor(curationMessages).conflictGroupTagMismatch; },
+  get artist_tag_mismatch() { return messagesFor(curationMessages).conflictArtistTagMismatch; },
+  get disc_tag_mismatch() { return messagesFor(curationMessages).conflictDiscTagMismatch; },
+  get recording_tag_mismatch() { return messagesFor(curationMessages).conflictRecordingTagMismatch; },
+  get track_tag_mismatch() { return messagesFor(curationMessages).conflictTrackTagMismatch; },
+  get pseudo_release() { return messagesFor(curationMessages).conflictPseudoRelease; },
+  get existing_link() { return messagesFor(curationMessages).conflictExistingLink; },
+  get suppressed() { return messagesFor(curationMessages).conflictSuppressed; },
+  get different_release_groups() { return messagesFor(curationMessages).conflictDifferentReleaseGroups; },
+  get too_many() { return messagesFor(curationMessages).conflictTooMany; },
+  get list_truncated() { return messagesFor(curationMessages).conflictListTruncated; },
+  get ambiguous() { return messagesFor(curationMessages).conflictAmbiguous; },
+  get request_limit() { return messagesFor(curationMessages).conflictRequestLimit; },
 };
 
 /** 冲突在哪：已知的代码写成短语，其余写“其他差异”。 */
 export function matchConflictText(code: string): string {
-  return matchConflictTexts[code] ?? "其他差异";
+  const m = messagesFor(curationMessages);
+  return matchConflictTexts[code] ?? m.otherDifference;
 }
 
 /** 冲突类别（外部匹配页的筛选）：短名放在悬停提示与读屏名里，图标由组件给。 */
 export const conflictCategoryLabels: Readonly<Record<ConflictCategory, string>> = {
-  structure: "曲目结构不一致",
-  duration: "时长不一致",
-  text: "标题或艺人不一致",
-  identifier: "条码、ISRC 等编号不一致",
-  grouping: "无法确定是哪个发行",
-  other: "其他差异",
+  get structure() { return messagesFor(curationMessages).categoryStructure; },
+  get duration() { return messagesFor(curationMessages).categoryDuration; },
+  get text() { return messagesFor(curationMessages).categoryText; },
+  get identifier() { return messagesFor(curationMessages).categoryIdentifier; },
+  get grouping() { return messagesFor(curationMessages).categoryGrouping; },
+  get other() { return messagesFor(curationMessages).categoryOther; },
 };
 
 const conflictReasonTexts: Record<string, string> = {
-  ambiguous_editions: "多个发行都匹配，无法确定是哪一个",
-  different_release_groups: "多张同名专辑不在同一个发行组",
+  get ambiguous_editions() { return messagesFor(curationMessages).reasonAmbiguousEditions; },
+  get different_release_groups() { return messagesFor(curationMessages).reasonDifferentReleaseGroups; },
 };
 
 /** 有冲突的原因：已知的写成一句，其余按冲突代码写“冲突在哪”。 */
 export function conflictReasonText(reason: string, conflicts: readonly string[]): string {
+  const m = messagesFor(curationMessages);
   const known = conflictReasonTexts[reason];
   if (known !== undefined) return known;
-  if (conflicts.length > 0) return `冲突：${[...new Set(conflicts.map(matchConflictText))].join("、")}`;
-  return "与本地不一致";
+  if (conflicts.length > 0) return m.conflictList([...new Set(conflicts.map(matchConflictText))]);
+  return m.differsFromLocal;
 }
 
 export function shelvedReasonText(code: string, detail: string): string {
+  const m = messagesFor(curationMessages);
   switch (code) {
-    case "unhandled": return "模型多次未处理这项任务";
-    case "no_result": return "模型未提交结果";
-    case "content_too_long": return "内容超过单次请求上限";
-    case "item_limit": return "已达到单项用量上限";
-    case "request_rejected": return detail || "模型拒绝了请求";
-    default: return detail || "模型暂时无法判断";
+    case "unhandled": return m.shelvedUnhandled;
+    case "no_result": return m.shelvedNoResult;
+    case "content_too_long": return m.shelvedTooLong;
+    case "item_limit": return m.shelvedItemLimit;
+    case "request_rejected": return detail || m.shelvedRejected;
+    default: return detail || m.shelvedDefault;
   }
 }
 
 // ---- 模型修正（ADR 0010 第 3 节）----
 
 const modelCorrectionFieldLabels: Record<CorrectionField, string> = {
-  album: "专辑名",
-  album_artist: "专辑艺人",
-  year: "年份",
-  release_date: "发行日期",
-  label: "厂牌",
-  genre: "流派",
-  edition: "版本",
-  catalog_number: "目录号",
-  barcode: "条码",
-  title: "曲名",
-  artist: "曲目艺人",
+  get album() { return messagesFor(curationMessages).fieldAlbum; },
+  get album_artist() { return messagesFor(curationMessages).fieldAlbumArtist; },
+  get year() { return messagesFor(curationMessages).fieldYear; },
+  get release_date() { return messagesFor(curationMessages).fieldReleaseDate; },
+  get label() { return messagesFor(curationMessages).fieldLabel; },
+  get genre() { return messagesFor(curationMessages).fieldGenre; },
+  get edition() { return messagesFor(curationMessages).fieldEdition; },
+  get catalog_number() { return messagesFor(curationMessages).fieldCatalogNumber; },
+  get barcode() { return messagesFor(curationMessages).fieldBarcode; },
+  get title() { return messagesFor(curationMessages).fieldTitle; },
+  get artist() { return messagesFor(curationMessages).fieldArtist; },
   isrc: "ISRC",
-  album_type: "专辑类型",
-  region: "地区",
-  medium: "介质",
-  alias: "别名",
-  group: "共同专辑名（已停用）",
-  lyricist: "作词署名拆分",
-  composer: "作曲署名拆分",
-  arranger: "编曲署名拆分",
-  conductor: "指挥署名拆分",
-  performer: "演奏署名拆分",
-  producer: "制作人署名拆分",
+  get album_type() { return messagesFor(curationMessages).fieldAlbumType; },
+  get region() { return messagesFor(curationMessages).fieldRegion; },
+  get medium() { return messagesFor(curationMessages).fieldMedium; },
+  get alias() { return messagesFor(curationMessages).fieldAlias; },
+  get group() { return messagesFor(curationMessages).fieldGroup; },
+  get lyricist() { return messagesFor(curationMessages).fieldLyricist; },
+  get composer() { return messagesFor(curationMessages).fieldComposer; },
+  get arranger() { return messagesFor(curationMessages).fieldArranger; },
+  get conductor() { return messagesFor(curationMessages).fieldConductor; },
+  get performer() { return messagesFor(curationMessages).fieldPerformer; },
+  get producer() { return messagesFor(curationMessages).fieldProducer; },
 };
 
 /** 修正的字段名；别名按目标写成“专辑艺人的别名”“曲目艺人的别名”。 */
 export function correctionFieldText(entry: Pick<CorrectionEntryDTO, "field" | "track_id">): string {
-  if (entry.field === "alias") return entry.track_id === null ? "专辑艺人的别名" : "曲目艺人的别名";
+  const m = messagesFor(curationMessages);
+  if (entry.field === "alias") return entry.track_id === null ? m.albumArtistAlias : m.trackArtistAlias;
   return modelCorrectionFieldLabels[entry.field];
 }
 
@@ -460,31 +476,34 @@ export function correctionForMatchingOnly(field: CorrectionField): boolean {
 
 /** 一处出处拆成三段（不可信文本，按文本节点显示）：文件路径或目录、取自哪里（标签、旧编码、路径段或 CUE 路径段）、引文。 */
 export function correctionSourceParts(source: CorrectionSourceDTO): { path: string; where: string; quote: string } {
+  const m = messagesFor(curationMessages);
   if (source.directory !== undefined) {
-    return { path: source.directory, where: source.segment === undefined ? "目录名" : `目录名第 ${formatCount(source.segment + 1)} 段`, quote: source.quote };
+    return { path: source.directory, where: source.segment === undefined ? m.folderName : m.folderSegment(source.segment + 1), quote: source.quote };
   }
   let where = "";
-  if (source.tag !== undefined) where = source.encoding === undefined ? `标签 ${source.tag}` : `标签 ${source.tag}（按 ${source.encoding} 解码）`;
-  if (source.tag !== undefined && source.occurrence_index !== undefined) where += ` 第 ${formatCount(source.occurrence_index + 1)} 项`;
-  else if (source.cue_segment !== undefined) where = `CUE 路径第 ${formatCount(source.cue_segment + 1)} 段`;
-  else if (source.segment !== undefined) where = `路径第 ${formatCount(source.segment + 1)} 段`;
+  if (source.tag !== undefined) where = source.encoding === undefined ? m.tagWhere(source.tag) : m.tagEncoded(source.tag, source.encoding);
+  if (source.tag !== undefined && source.occurrence_index !== undefined) where += m.occurrence(source.occurrence_index + 1);
+  else if (source.cue_segment !== undefined) where = m.cueSegment(source.cue_segment + 1);
+  else if (source.segment !== undefined) where = m.pathSegment(source.segment + 1);
   const path = source.cue !== undefined && source.cue_segment !== undefined ? source.cue : (source.path ?? "");
   return { path, where, quote: source.quote };
 }
 
 /** 一处出处的一句话（读屏名与悬停提示）：文件路径或目录，取自哪个标签、旧编码、路径段或 CUE 路径段，以及引文。 */
 export function correctionSourceText(source: CorrectionSourceDTO): string {
+  const m = messagesFor(curationMessages);
   if (source.directory !== undefined) {
-    const segment = source.segment === undefined ? "" : ` · 第 ${formatCount(source.segment + 1)} 段`;
-    return `目录 ${source.directory}${segment}：“${source.quote}”`;
+    const segment = source.segment === undefined ? "" : m.segmentSuffix(source.segment + 1);
+    return m.dirSource(source.directory, segment, source.quote);
   }
   const { path, where, quote } = correctionSourceParts(source);
-  return `${path}${where === "" ? "" : ` · ${where}`}：「${quote}」`;
+  return m.fileSource(path, where, quote);
 }
 
 /** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */
 export function correctionPauseText(rate: number | null): string {
-  const share = rate === null ? "" : `（${Math.round(rate * 100)}%）`;
-  return `核对时被拒绝的比例过高${share}，修正已暂停。请更换整理模型，或在“目录与扫描 › 全库处理”中继续修正。`;
+  const m = messagesFor(curationMessages);
+  const share = rate === null ? "" : m.because(`${Math.round(rate * 100)}%`);
+  return m.correctionPaused(share);
 }
 

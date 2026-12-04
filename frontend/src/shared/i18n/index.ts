@@ -12,3 +12,4 @@ export {
   type LocalePreference,
 } from "./locale";
 export { defineMessages, messagesFor, useMessages, type MessageCatalog, type Translation } from "./messages";
+export { punct, punctuation } from "./punctuation";

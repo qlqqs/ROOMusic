@@ -4,8 +4,7 @@ import { useRef } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatDateTime, UNKNOWN_TIME } from "../../../shared/lib/time";
-import { formatCount } from "../../../shared/lib/number";
-import { BackLink, Button, buttonClassName, FactList, Page, Panel, QueryContent, Skeleton, StatusPage, ToastButton, useMutationToast, type Fact } from "../../../shared/ui";
+import { BackLink, Button, buttonClassName, type Fact, FactList, Page, Panel, QueryContent, Skeleton, StatusPage, ToastButton, useMutationToast } from "../../../shared/ui";
 import type { ScanDTO } from "../api/decoders";
 import { useCancelScan } from "../hooks/use-scan-commands";
 import { useScan } from "../hooks/use-scan";
@@ -18,39 +17,47 @@ import { ScanPhaseTag } from "./scan-phase-tag";
 import { ScanTriggerTag } from "./scan-trigger-tag";
 import { ScanProgress } from "./scan-progress";
 import { ScanReport } from "./scan-report";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
-const backToLibrary = <BackLink label="曲库" accessibleName="返回曲库" renderLink={(props) => <Link to="/settings/library" {...props} />} />;
+function BackToLibrary() {
+  const m = useMessages(libraryMessages);
+  return <BackLink label={m.library} accessibleName={m.backToLibrary} renderLink={(props) => <Link to="/settings/library" {...props} />} />;
+}
 
 function ScanNotFound() {
+  const m = useMessages(libraryMessages);
   return (
     <StatusPage
       icon={<FolderSearch />}
-      title="扫描不存在"
-      description="请检查地址是否正确。"
-      action={<Link to="/settings/library" className={buttonClassName("primary")}>返回曲库</Link>}
+      title={m.scanNotFoundTitle}
+      description={m.checkAddress}
+      action={<Link to="/settings/library" className={buttonClassName("primary")}>{m.backToLibrary}</Link>}
     />
   );
 }
 
 function ScanFacts({ scan }: { scan: ScanDTO }) {
+  const m = useMessages(libraryMessages);
   const facts: Fact[] = [
-    { label: "开始时间", value: formatDateTime(scan.started_at) },
-    { label: "结束时间", value: scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at) },
-    ...(scan.cancel_requested_at === null ? [] : [{ label: "请求取消", value: formatDateTime(scan.cancel_requested_at) }]),
-    { label: "诊断", value: `${formatCount(scan.diagnostics.total)} 条` },
+    { label: m.startTime, value: formatDateTime(scan.started_at) },
+    { label: m.endTime, value: scan.finished_at === null ? UNKNOWN_TIME : formatDateTime(scan.finished_at) },
+    ...(scan.cancel_requested_at === null ? [] : [{ label: m.cancelRequested, value: formatDateTime(scan.cancel_requested_at) }]),
+    { label: m.diagnostics, value: m.diagnosticCount(scan.diagnostics.total) },
   ];
   return <FactList items={facts} />;
 }
 
 function CancelScan({ scanId }: { scanId: string }) {
+  const m = useMessages(libraryMessages);
   const cancel = useCancelScan(scanId);
   const request = () => cancel.mutate();
-  useMutationToast(cancel, { failure: { messages: scanFailureMessages, action: <ToastButton onClick={request}>重试</ToastButton> } });
+  useMutationToast(cancel, { failure: { messages: scanFailureMessages, action: <ToastButton onClick={request}>{m.retry}</ToastButton> } });
   return (
     <div className={styles.cancel}>
       <div>
         <Button icon={<Ban size={16} />} busy={cancel.isPending} onClick={request}>
-          {cancel.isPending ? "正在请求取消…" : "取消扫描"}
+          {cancel.isPending ? m.requestingCancel : m.cancelScan}
         </Button>
       </div>
     </div>
@@ -59,10 +66,11 @@ function CancelScan({ scanId }: { scanId: string }) {
 
 /** 状态区：成功但跳过了文件时，状态旁的“跳过 N 个文件”把焦点带到下面的诊断。 */
 function ScanStatusPanel({ scan, onShowDiagnostics }: { scan: ScanDTO; onShowDiagnostics: () => void }) {
+  const m = useMessages(libraryMessages);
   const phase = scanPhase(scan);
   const skipped = skippedFileCount(scan);
   return (
-    <Panel title="状态">
+    <Panel title={m.status}>
       <div className={styles.status}>
         {/* 礼貌型 live region：只在阶段变化时播报一次，轮询得到相同的阶段不会重复播报。 */}
         <p role="status">
@@ -81,13 +89,14 @@ function ScanStatusPanel({ scan, onShowDiagnostics }: { scan: ScanDTO; onShowDia
 }
 
 function ScanDetailContent({ scanId }: { scanId: string }) {
+  const m = useMessages(libraryMessages);
   const scan = useScan(scanId);
   const diagnosticsHeading = useRef<HTMLHeadingElement>(null);
   if (scan.status === "error" && isHttpFailure(failureOf(scan.error), 404)) return <ScanNotFound />;
   const finished = scan.data !== undefined && isScanFinished(scan.data);
   return (
-    <Page title="扫描详情" back={backToLibrary}>
-      <QueryContent query={scan} loading={<Skeleton label="正在加载扫描…" lines={3} />}>
+    <Page title={m.scanDetail} back={<BackToLibrary />}>
+      <QueryContent query={scan} loading={<Skeleton label={m.loadingScan} lines={3} />}>
         {(data) => <ScanStatusPanel scan={data} onShowDiagnostics={() => diagnosticsHeading.current?.focus()} />}
       </QueryContent>
       {scan.data === undefined ? null : <ScanReport scan={scan.data} />}

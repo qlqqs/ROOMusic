@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { ToastButton, useMutationToast } from "../../../shared/ui";
 import type { useBeginScan } from "../hooks/use-scan-commands";
 import { scanFailureMessages } from "./root-messages";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type StartScanFeedbackProps = Pick<ReturnType<typeof useBeginScan>, "start" | "begin">;
 
@@ -10,21 +12,22 @@ type StartScanFeedbackProps = Pick<ReturnType<typeof useBeginScan>, "start" | "b
  * 新建的扫描就地出现在扫描行里，不弹。
  */
 export function StartScanFeedback({ start, begin }: StartScanFeedbackProps) {
+  const m = useMessages(libraryMessages);
   useMutationToast(start, {
     key: "start-scan",
     success: (result) =>
       result.status === 200
         ? {
             tone: "info",
-            message: "已有扫描正在运行。",
+            message: m.scanAlreadyRunning,
             action: (
               <Link to="/settings/library/scans/$scanId" params={{ scanId: result.data.id }}>
-                查看此扫描
+                {m.viewThisScan}
               </Link>
             ),
           }
         : null,
-    failure: { messages: scanFailureMessages, action: <ToastButton onClick={() => begin(start.variables)}>重试</ToastButton> },
+    failure: { messages: scanFailureMessages, action: <ToastButton onClick={() => begin(start.variables)}>{m.retry}</ToastButton> },
   });
   return null;
 }

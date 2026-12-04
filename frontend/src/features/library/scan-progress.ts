@@ -1,12 +1,14 @@
 import { formatCount } from "../../shared/lib/number";
 import type { ScanDTO, ScanProgressPhase } from "./api/decoders";
+import { messagesFor } from "../../shared/i18n";
+import { libraryMessages } from "./messages";
 
 /** 四个工作阶段的中文名：阶段说的是当前目录在做什么，不是整次扫描。 */
 export const progressPhaseLabels: Record<ScanProgressPhase, string> = {
-  counting: "统计文件",
-  reading_tags: "读取标签",
-  organizing: "整理专辑",
-  saving: "保存",
+  get counting() { return messagesFor(libraryMessages).phaseCounting; },
+  get reading_tags() { return messagesFor(libraryMessages).phaseReadingTags; },
+  get organizing() { return messagesFor(libraryMessages).phaseOrganizing; },
+  get saving() { return messagesFor(libraryMessages).phaseSaving; },
 };
 
 type ProgressSource = Pick<ScanDTO, "status" | "progress" | "root_progress">;
@@ -24,9 +26,10 @@ export function progressPercent(scan: ProgressSource): number | null {
 
 /** 多个目录时的“第 i / 共 R 个目录”；只有一个目录、或全部目录已处理完（没有当前目录）时为 null。 */
 function rootPosition(scan: ProgressSource): string | null {
+  const m = messagesFor(libraryMessages);
   const root = scan.root_progress ?? null;
   if (root === null || root.index === null || root.total <= 1) return null;
-  return `第 ${formatCount(root.index)} / 共 ${formatCount(root.total)} 个目录`;
+  return m.rootPosition(root.index, root.total);
 }
 
 /**
@@ -35,17 +38,18 @@ function rootPosition(scan: ProgressSource): string | null {
  * 成功的扫描没有“当前”可说，为 null；失败、取消、不完整的扫描说的是停下的位置。
  */
 export function progressStageText(scan: ProgressSource): string | null {
+  const m = messagesFor(libraryMessages);
   const progress = scan.progress ?? null;
   if (progress === null || scan.status === "succeeded") return null;
   if (progress.phase === "counting") {
-    const counting = scan.status === "running" ? "正在统计文件" : "统计文件";
-    return progress.total > 1 ? `${counting}，已检查 ${formatCount(progress.completed)} / ${formatCount(progress.total)} 个目录` : counting;
+    const counting = scan.status === "running" ? m.countingNow : m.phaseCounting;
+    return progress.total > 1 ? m.countingFolders(counting, progress.completed, progress.total) : counting;
   }
   const root = scan.root_progress ?? null;
-  if (root !== null && root.index === null) return "保存扫描结果";
+  if (root !== null && root.index === null) return m.savingResults;
   const position = rootPosition(scan);
   const phase = progressPhaseLabels[progress.phase];
-  return position === null ? phase : `${position}，${phase}`;
+  return position === null ? phase : `${position}${m.progressJoin}${phase}`;
 }
 
 /**
@@ -54,28 +58,31 @@ export function progressStageText(scan: ProgressSource): string | null {
  * 计数没有完成（取消在计数阶段）时没有总数，只说已处理多少。
  */
 export function progressFilesText(scan: ProgressSource): string | null {
+  const m = messagesFor(libraryMessages);
   const progress = scan.progress ?? null;
   if (progress === null) return null;
-  if (progress.phase === "counting") return `已统计 ${formatCount(progress.files_counted)} 个文件`;
+  if (progress.phase === "counting") return m.filesCounted(progress.files_counted);
   const processed = formatCount(progress.files_processed);
-  if (progress.files_total === null) return `已处理 ${processed} 个文件`;
-  if (progress.files_processed > progress.files_total) return `已处理 ${processed} 个文件（统计时为 ${formatCount(progress.files_total)} 个）`;
-  return `已处理 ${processed} / ${formatCount(progress.files_total)} 个文件`;
+  if (progress.files_total === null) return m.filesProcessed(processed);
+  if (progress.files_processed > progress.files_total) return m.filesProcessedOver(processed, progress.files_total);
+  return m.filesProcessedOf(processed, progress.files_total);
 }
 
 /** 管理员详情里当前目录正在读取标签时的局部计数，明确是“这个目录”的数，不和全局累计混淆。 */
 export function progressRootFilesText(scan: ProgressSource): string | null {
+  const m = messagesFor(libraryMessages);
   const progress = scan.progress ?? null;
   if (progress === null || progress.phase !== "reading_tags" || progress.total === 0) return null;
-  return `当前目录 ${formatCount(progress.completed)} / ${formatCount(progress.total)} 个文件`;
+  return m.rootFiles(progress.completed, progress.total);
 }
 
 /** 进度条的 aria-valuetext：当前目录与阶段、全局文件累计与整体百分比，读屏不必再拼可见文字。 */
 export function progressValueText(scan: ProgressSource): string {
+  const m = messagesFor(libraryMessages);
   const percent = progressPercent(scan);
-  if (percent === null) return scan.status === "running" ? "正在准备" : "暂无进度数据";
+  if (percent === null) return scan.status === "running" ? m.preparing : m.noProgress;
   const stage = progressStageText(scan);
   const stopped = scan.status !== "running" && scan.status !== "succeeded";
-  const parts = [stage === null ? null : stopped ? `停止于${stage}` : stage, progressFilesText(scan), `整体进度 ${percent}%`];
-  return parts.filter((part): part is string => part !== null).join("，");
+  const parts = [stage === null ? null : stopped ? m.stoppedAt(stage) : stage, progressFilesText(scan), m.overall(percent)];
+  return parts.filter((part): part is string => part !== null).join(m.progressJoin);
 }

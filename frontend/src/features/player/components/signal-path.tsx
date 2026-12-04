@@ -7,7 +7,7 @@ import { usePlayerSelector } from "../player-provider";
 import type { Signal, SignalQuality, SignalStep } from "../zones/model";
 import { gainLabel, sourceFormat } from "./player-labels";
 import styles from "./signal-path.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { playerMessages } from "../messages";
 
 const qualityLabels: Record<SignalQuality, string> = { get lossless() { return messagesFor(playerMessages).qualityLossless; }, get enhanced() { return messagesFor(playerMessages).qualityEnhanced; }, get high() { return messagesFor(playerMessages).qualityHigh; }, get low() { return messagesFor(playerMessages).qualityLow; } };
@@ -18,15 +18,15 @@ const codecNames = new Map([
   ["wavpack", "WavPack"],
   ["wavpack_hybrid", "WavPack"],
   ["aiff", "AIFF"],
-  ["dsf", "DSD（DSF）"],
-  ["dff", "DSD（DFF）"],
   ["opus", "Opus"],
   ["vorbis", "Vorbis"],
 ]);
 
 /** 编码名：表里有的用短名，其他写成大写。 */
 function codecName(codec: string): string {
-  return codecNames.get(codec.toLowerCase()) ?? codec.toUpperCase();
+  const lower = codec.toLowerCase();
+  if (lower === "dsf" || lower === "dff") return `DSD${punct().paren(lower.toUpperCase())}`;
+  return codecNames.get(lower) ?? codec.toUpperCase();
 }
 
 function rateLabel(sampleRate: number): string {

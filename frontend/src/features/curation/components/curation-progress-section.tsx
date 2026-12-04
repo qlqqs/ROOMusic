@@ -10,6 +10,8 @@ import { useCurationClassifications, useCurationProgress } from "../hooks/use-cu
 import { EvidenceProviderRow } from "./evidence-provider-row";
 import { IconCount, IconCounts } from "./icon-counts";
 import styles from "./curation-sections.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { curationMessages } from "../messages";
 
 /** 已处理的比例：没有发行时为 0。 */
 export function processedRatio(progress: CurationProgressDTO): number {
@@ -31,15 +33,16 @@ const queueIcons: Record<CurationQueueDTO["id"], ReactNode> = {
  * 从未打开过时收成一行；后台工作时每 10 秒刷新（见 progressRefetchInterval）。
  */
 export function CurationProgressSection({ settings, refresh }: { settings: CurationSettingsDTO | undefined; refresh: () => void }) {
+  const m = useMessages(curationMessages);
   const progress = useCurationProgress(settings);
   const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
   return (
-    <SettingsGroup title="进度">
-      <QueryContent query={progress} loading={<Skeleton label="正在加载进度…" lines={3} />}>
+    <SettingsGroup title={m.progress}>
+      <QueryContent query={progress} loading={<Skeleton label={m.loadingProgress} lines={3} />}>
         {(data) =>
           neverEnabled ? (
-            <SettingRow label="状态" plainLabel>
-              <span className={styles.value}>未打开 · 曲库共 {formatCount(data.releases.total)} 个发行</span>
+            <SettingRow label={m.status} plainLabel>
+              <span className={styles.value}>{m.notOpened(data.releases.total)}</span>
             </SettingRow>
           ) : (
             <ProgressRows progress={data} settings={settings} refresh={refresh} />
@@ -54,46 +57,48 @@ export function CurationProgressSection({ settings, refresh }: { settings: Curat
  * 状态的说法：刚关掉或暂停时后台还要一会儿才停下，进度仍是“正在整理”；这时按开关写“正在停止”“正在暂停”，不和开关矛盾。
  */
 function stateText(progress: CurationProgressDTO, settings: CurationSettingsDTO | undefined): string {
+  const m = messagesFor(curationMessages);
   if (progress.state === "running" && settings !== undefined) {
-    if (!settings.enabled) return "正在停止";
-    if (settings.paused) return "正在暂停";
+    if (!settings.enabled) return m.stopping;
+    if (settings.paused) return m.pausing_;
   }
   return programStateText[progress.state];
 }
 
 function ProgressRows({ progress, settings, refresh }: { progress: CurationProgressDTO; settings: CurationSettingsDTO | undefined; refresh: () => void }) {
+  const m = useMessages(curationMessages);
   const { releases } = progress;
   const state = stateText(progress, settings);
-  const finished = progress.state === "idle" && progress.last_pass_finished_at !== null ? `，上一轮完成于 ${formatDateTime(progress.last_pass_finished_at)}` : "";
+  const finished = progress.state === "idle" && progress.last_pass_finished_at !== null ? m.lastPassFinished(formatDateTime(progress.last_pass_finished_at)) : "";
   return (
     <>
-      <SettingRow label="状态" plainLabel>
+      <SettingRow label={m.status} plainLabel>
         <span className={styles.value}>
           {state}
           {finished}
         </span>
       </SettingRow>
-      <SettingRow label="已处理" plainLabel>
+      <SettingRow label={m.processed} plainLabel>
         <span className={styles.meterValue}>
           <span className={styles.meter}>
-            <Meter label="已处理的发行" value={releases.processed} max={releases.total} />
+            <Meter label={m.processedReleases} value={releases.processed} max={releases.total} />
           </span>
           <span className={styles.value}>
             {formatCount(releases.processed)} / {formatCount(releases.total)}
           </span>
         </span>
       </SettingRow>
-      <SettingRow label="结果" plainLabel>
+      <SettingRow label={m.result} plainLabel>
         <ResultBar releases={releases} />
-        <Link to="/settings/library" search={{}} className={styles.countLink} aria-label="重新查询位于“目录与扫描 › 全库处理”">
-          <span aria-hidden="true">全库处理</span>
+        <Link to="/settings/library" search={{}} className={styles.countLink} aria-label={m.requeryLocation}>
+          <span aria-hidden="true">{m.fullLibrary}</span>
           <ChevronRight size={16} aria-hidden="true" />
         </Link>
       </SettingRow>
       {progress.state === "unavailable" ? null : (
-        <div className={styles.queueGrid} role="list" aria-label="后台队列" data-settings-flush="">
+        <div className={styles.queueGrid} role="list" aria-label={m.backgroundQueues} data-settings-flush="">
           {progress.queues.map((queue) => (
-            <div key={queue.id} role="listitem" className={styles.queueCell} data-state={queue.state} aria-label={`${queueNames[queue.id]}队列：${queueText(queue, formatDateTime)}`}>
+            <div key={queue.id} role="listitem" className={styles.queueCell} data-state={queue.state} aria-label={m.queueLabel(queueNames[queue.id], queueText(queue, formatDateTime))}>
               <span className={styles.queueName} aria-hidden="true">
                 {queueIcons[queue.id]}
                 {queueNames[queue.id]}
@@ -108,11 +113,11 @@ function ProgressRows({ progress, settings, refresh }: { progress: CurationProgr
       <ClassificationRow />
       <EvidenceProviderRow refresh={refresh} />
       {progress.batch === null ? null : (
-        <SettingRow label="当前批次" plainLabel>
+        <SettingRow label={m.currentBatch} plainLabel>
           <span className={styles.value}>
-            {formatDateTime(progress.batch.opened_at)} 开始，已写 {formatCount(progress.batch.operations)} 条 ·{" "}
+            {m.batchStarted(formatDateTime(progress.batch.opened_at), progress.batch.operations)}{" "}
             <Link to="/settings/operations" search={{ batch: progress.batch.id }}>
-              查看修改
+              {m.viewChanges}
             </Link>
           </span>
         </SettingRow>
@@ -129,13 +134,14 @@ function ProgressRows({ progress, settings, refresh }: { progress: CurationProgr
 const partPattern = { matched: "solid", unmatched: "muted", conflict: "stripe" } as const;
 
 function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) {
+  const m = useMessages(curationMessages);
   const parts = [
-    { key: "matched", label: "已匹配", count: releases.matched },
-    { key: "unmatched", label: "未匹配", count: releases.unmatched },
-    { key: "conflict", label: "有冲突", count: releases.conflict },
+    { key: "matched", label: m.matched, count: releases.matched },
+    { key: "unmatched", label: m.unmatched, count: releases.unmatched },
+    { key: "conflict", label: m.conflicted, count: releases.conflict },
   ] as const;
   const sum = parts.reduce((total, part) => total + part.count, 0);
-  const summary = parts.map((part) => `${part.label} ${formatCount(part.count)}`).join("，");
+  const summary = parts.map((part) => m.labelCount(part.label, part.count)).join(m.clauseJoin);
   return (
     <span className={styles.result}>
       {sum === 0 ? null : (
@@ -145,11 +151,11 @@ function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) 
         {parts.map((part) => (
           <span key={part.key} className={styles.legendItem}>
             <span className={styles.dot} data-part={part.key} aria-hidden="true" />
-            {part.key === "conflict" && part.count > 0 ? <Link to="/inbox" search={{ category: "source" }}>有冲突 {formatCount(part.count)}</Link> : `${part.label} ${formatCount(part.count)}`}
+            {part.key === "conflict" && part.count > 0 ? <Link to="/inbox" search={{ category: "source" }}>{m.conflictCount(part.count)}</Link> : m.labelCount(part.label, part.count)}
           </span>
         ))}
-        {releases.try_later > 0 ? <span className={styles.legendItem}>等待重试 {formatCount(releases.try_later)}</span> : null}
-        {releases.query_error > 0 ? <span className={styles.legendItem}>查询出错 {formatCount(releases.query_error)}</span> : null}
+        {releases.try_later > 0 ? <span className={styles.legendItem}>{m.tryLater(releases.try_later)}</span> : null}
+        {releases.query_error > 0 ? <span className={styles.legendItem}>{m.queryError(releases.query_error)}</span> : null}
       </span>
     </span>
   );
@@ -157,17 +163,18 @@ function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) 
 
 /** 本地分类（整理链 A）：可见发行按信息完整程度的四类计数，按查询先后排列，决定排队的先后。读不到时不显示这一行。 */
 function ClassificationRow() {
+  const m = useMessages(curationMessages);
   const classifications = useCurationClassifications();
   const data = classifications.data;
   if (data === undefined) return null;
   const { releases } = data;
   return (
-    <SettingRow label="本地分类" description="按标签完整程度决定查询先后，信息不足的只在有声纹时识别。" plainLabel>
+    <SettingRow label={m.localCategories} description={m.localCategoriesDescription} plainLabel>
       <IconCounts>
-        <IconCount icon={<Hash size={16} aria-hidden="true" />} label="带外部编号" count={releases.tagged_id} />
-        <IconCount icon={<CircleDashed size={16} aria-hidden="true" />} label="有缺口" count={releases.has_gaps} />
-        <IconCount icon={<CircleCheck size={16} aria-hidden="true" />} label="本地完整" count={releases.local_complete} />
-        <IconCount icon={<CircleQuestionMark size={16} aria-hidden="true" />} label="信息不足" count={releases.insufficient} />
+        <IconCount icon={<Hash size={16} aria-hidden="true" />} label={m.taggedId} count={releases.tagged_id} />
+        <IconCount icon={<CircleDashed size={16} aria-hidden="true" />} label={m.hasGaps} count={releases.has_gaps} />
+        <IconCount icon={<CircleCheck size={16} aria-hidden="true" />} label={m.localComplete} count={releases.local_complete} />
+        <IconCount icon={<CircleQuestionMark size={16} aria-hidden="true" />} label={m.insufficient} count={releases.insufficient} />
       </IconCounts>
     </SettingRow>
   );

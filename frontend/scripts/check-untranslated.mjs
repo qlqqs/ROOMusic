@@ -13,7 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const list = args.includes("--list");
 const targets = args.filter((arg) => !arg.startsWith("--"));
-const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+const CJK = /[\u3001-\u303f\u3400-\u9fff\uf900-\ufaff\uff01-\uff60]/;
 /** 写死语言的格式化：应改用 shared/i18n 的 perLocale 或 shared/lib 的格式化函数。 */
 const FIXED_LOCALE = /["']zh-CN["']/;
 const DEV_ONLY = /throw new [\w.]*Error\(|new [\w.]*DecodeError\(|console\.(log|info|warn|error|debug)\(/;

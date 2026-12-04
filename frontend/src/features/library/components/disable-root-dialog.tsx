@@ -1,6 +1,8 @@
-import { FailureNotice, ConfirmDialog } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice } from "../../../shared/ui";
 import type { RootCommands, RootTarget } from "../hooks/use-root-commands";
 import { rootFailureMessages } from "./root-messages";
+import { useMessages } from "../../../shared/i18n";
+import { libraryMessages } from "../messages";
 
 type DisableRootDialogProps = {
   /** 要停用的目录；null 表示对话框关闭。 */
@@ -15,6 +17,7 @@ type DisableRootDialogProps = {
  * 成功或明确的拒绝（例如目录已变化的 409）则关闭对话框，由页面上的提示说明结果。
  */
 export function DisableRootDialog({ root, commands, onClose }: DisableRootDialogProps) {
+  const m = useMessages(libraryMessages);
   const { state } = commands;
   const pending = state.status === "pending";
   const uncertainFailure = state.status === "failed" && state.uncertain ? state : null;
@@ -29,12 +32,12 @@ export function DisableRootDialog({ root, commands, onClose }: DisableRootDialog
   return (
     <ConfirmDialog
       open={root !== null}
-      title={`停用目录“${root?.name ?? ""}”？`}
-      confirmLabel={uncertainFailure === null ? "停用目录" : "重试停用"}
+      title={m.disableRootQuestion(root?.name ?? "")}
+      confirmLabel={uncertainFailure === null ? m.disableRoot : m.retryDisable}
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={rootFailureMessages} title="无法确认结果" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={rootFailureMessages} title={m.outcomeUnknown} />
         )
       }
       onConfirm={() => {
@@ -47,7 +50,7 @@ export function DisableRootDialog({ root, commands, onClose }: DisableRootDialog
         onClose();
       }}
     >
-      <p>停用后，扫描将跳过此目录，其中的曲目也无法播放。恢复后即可再次播放。</p>
+      <p>{m.disableRootBody}</p>
     </ConfirmDialog>
   );
 }

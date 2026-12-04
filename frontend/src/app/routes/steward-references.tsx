@@ -95,7 +95,7 @@ function TrackPlay({ trackId, title }: { trackId: string; title: string }) {
       }
       const track = playerTrackOfSummary(item);
       const reason = unplayableReason(track, item.present, table);
-      if (reason !== null) toast.show({ key: playToast, tone: "warning", message: `《${track.title}》${reason}` });
+      if (reason !== null) toast.show({ key: playToast, tone: "warning", message: m.unplayableTitle(track.title, reason) });
       else if (engine.playTracks([track]) === "queue_full") toast.show({ key: playToast, tone: "warning", message: queueFullText() });
       else toast.show({ key: playToast, tone: "info", message: m.nowPlayingTitle(track.title) });
     } catch {
