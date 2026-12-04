@@ -4,7 +4,7 @@ import { isUuid } from "../../../shared/lib/ids";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, FailureNotice, Skeleton, TextField, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
-import type { IdentificationSourceDTO, MatchCandidateDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO } from "../api/decoders";
+import { SOURCE_INACTIVE_REASONS, type IdentificationSourceDTO, type MatchCandidateDTO, type ReleaseMatchResultDTO, type ReleaseMatchResultsDTO } from "../api/decoders";
 import { matchConflictText, sourceInactiveText } from "../curation-text";
 import { useDismissReleaseSources, useExternalMatch, usePluginCandidates, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
 import { DismissForm } from "./dismiss-form";
@@ -69,9 +69,18 @@ function parseReleaseId(text: string): { id: string } | { error: string } {
   return { id: match[0].toLowerCase() };
 }
 
+/** 删除插件不撤销它做过的整理：这张专辑还留着它的结论，灰显一行。 */
+function isRemoved(source: IdentificationSourceDTO): boolean {
+  return source.inactive_reason === "removed";
+}
+
 /** 行首第二行：怎么查的、什么时候查的；停用的来源写原因。 */
 function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, state: RowState): string {
-  if (state === "off") return sourceInactiveText(source.inactive_reason) ?? "已停用";
+  if (isRemoved(source)) return "插件已删除";
+  if (state === "off") {
+    const reason = SOURCE_INACTIVE_REASONS.find((known) => known === source.inactive_reason);
+    return (reason === undefined ? null : sourceInactiveText(reason)) ?? "已停用";
+  }
   if (state === "unidentified") return "本地线索不足";
   if (result === undefined) return "还没有查询";
   if (result.selection !== null) return `${result.selection.by.kind === "steward" ? "管家选定" : "人工选定"} · ${formatDateTime(result.selection.selected_at)}`;
@@ -290,11 +299,12 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
   const [searching, setSearching] = useState(false);
   const undo = useUndoDismissal(releaseId, refresh);
   useMutationToast(undo, { key: TOAST_KEY, success: "已撤销对应。", failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } } });
-  const selection = result?.selection ?? null;
+  // 人工或管家选定的撤销那次选定；已删除插件的自动对应没有别处可撤，用当前对应的操作。
+  const undoMatch = result?.selection?.operation_id ?? (isRemoved(source) ? (result?.operation_id ?? null) : null);
   let action: ReactNode = null;
   const dismissal = result?.dismissal ?? null;
-  if (state === "matched" && selection !== null && !undo.isSuccess) {
-    action = <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销对应：${source.name}`} tooltip="撤销对应" busy={undo.isPending} onClick={() => undo.mutate(selection.operation_id)} />;
+  if (state === "matched" && undoMatch !== null && !undo.isSuccess) {
+    action = <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销对应：${source.name}`} tooltip="撤销对应" busy={undo.isPending} onClick={() => undo.mutate(undoMatch)} />;
   } else if (state === "dismissed" && dismissal !== null && !undo.isSuccess) {
     action = (
       <Button variant="icon" icon={<Undo2 size={16} />} label={`撤销确认不匹配：${source.name}`} tooltip={`撤销确认不匹配（${dismissal.reason}）`} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />
@@ -315,7 +325,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
       <PluginCandidates releaseId={releaseId} source={source} refresh={refresh} next={next} />
     ) : null;
   return (
-    <li className={styles.row} data-off={state === "off" ? "" : undefined}>
+    <li className={styles.row} data-off={state === "off" || isRemoved(source) ? "" : undefined}>
       <span className={styles.name}>
         <b>
           {source.name}

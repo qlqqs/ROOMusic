@@ -298,6 +298,8 @@ const matchResultShape = {
   candidates: d.array(matchCandidateDecoder, { max: 50 }),
   snapshot_id: d.nullable(d.uuid()),
   selection: d.nullable(matchSelectionDecoder),
+  // 已认出时当前对应的那次操作（程序自动对应也有）；其他状态为 null。已删除插件的对应靠它撤销。
+  operation_id: d.nullable(d.uuid()),
 };
 const matchResultDecoder = d.object(matchResultShape);
 // sources：所有能识别专辑的来源，按识别顺序（MusicBrainz 第一），含停用的；results 只有跑过的来源，按 id 对上。
@@ -306,7 +308,9 @@ const identificationSourceDecoder = d.object({
   name: d.string({ max: 200 }),
   enabled: d.boolean(),
   active: d.boolean(),
-  inactive_reason: d.nullable(d.oneOf(SOURCE_INACTIVE_REASONS)),
+  // 内置来源与已登记的插件用 SOURCE_INACTIVE_REASONS；还没登记的插件是 source_unavailable 或插件自己的停用原因，按开放字符串解码。
+  // removed：插件已删除但这张专辑还留着它的结论，排在已安装来源之后。
+  inactive_reason: d.nullable(d.string({ min: 1, max: 200 })),
 });
 const matchResultsDecoder = d.object({
   recheckable: d.optional(d.boolean()),
