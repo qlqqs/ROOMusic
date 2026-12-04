@@ -229,21 +229,52 @@
   color: var(--color-warning);
 }
 
-/* 窄屏：名称与操作一行，结论在下面一行。 */
+/* 窄屏：每行自成网格，名称与操作一行，结论在下面一行，候选与粘贴框占整行。 */
 @media (max-width: 599px) {
   .table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .row {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name action"
+      "state state"
+      "full full";
+    border-block-end: 1px solid var(--color-divider);
+  }
+
+  .row > .name {
+    grid-area: name;
+    min-height: 0;
+    padding-block-end: 0;
+  }
+
+  .row > .action {
+    grid-area: action;
+    min-height: 0;
   }
 
   .row > .state {
-    grid-column: 1 / -1;
-    order: 0;
+    grid-area: state;
     min-height: 0;
     padding-inline-start: 0;
   }
 
   .row > .name,
-  .row > .action {
+  .row > .action,
+  .row > .state {
     border-block-end: none;
+  }
+
+  .row > .full {
+    grid-area: full;
+    border-block-end: none;
+  }
+
+  /* 停用的来源没有结论，第二行的“—”不占一行。 */
+  .row > .state[data-state="off"] {
+    display: none;
   }
 }

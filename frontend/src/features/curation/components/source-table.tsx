@@ -364,16 +364,19 @@ export function SourceTable({ releaseId, data, unidentified, refresh, next }: So
   });
   useMutationToast(undoDismiss, { key: TOAST_KEY, success: "已撤销，这张专辑回到待处理。", failure: { messages: { revert_conflict: "之后已有新的处理，无法直接撤销。请在操作记录中查看。" } } });
   const verdict = sourcesVerdict(data, unidentified);
-  const locked = dismiss.isSuccess && !undoDismiss.isSuccess;
+  // 没有任何来源给出“没认出”（都停用或还没查）时，不说“都没认出”，也没有可以确认不匹配的结论。
+  const states = data.sources.map((source) => rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified));
+  const concluded = states.some((state) => state === "unmatched" || state === "conflict" || state === "unidentified");
+  const locked = (dismiss.isSuccess && !undoDismiss.isSuccess) || (!concluded && states.includes("dismissed"));
   return (
     <section className={styles.block} aria-labelledby={`sources-${releaseId}`}>
       <div className={styles.head}>
         <h3 id={`sources-${releaseId}`} className={styles.title}>
           <Globe size={16} aria-hidden="true" />
           外部来源
-          <em>{locked ? "已确认都不匹配" : verdict === "matched" ? "已认出" : verdict === "conflict" ? "分不出版本" : "都没认出"}</em>
+          <em>{locked ? "已确认都不匹配" : verdict === "matched" ? "已认出" : verdict === "conflict" ? "分不出版本" : concluded ? "都没认出" : "还没有结论"}</em>
         </h3>
-        {verdict === "matched" || locked || confirming ? null : (
+        {verdict === "matched" || !concluded || locked || confirming ? null : (
           <Button icon={<EyeOff size={16} />} onClick={() => setConfirming(true)}>
             确认都不匹配…
           </Button>
