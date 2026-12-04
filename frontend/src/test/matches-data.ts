@@ -28,7 +28,6 @@ function conflictOf(group: ReleaseGroupSummaryDTO, index: number, candidates: Ma
     candidates,
     snapshot_id: id(50 + index),
     selection: null,
-    operation_id: null,
     accepted_differences: [],
     found_via_hint: false,
   };
@@ -128,7 +127,9 @@ export function matchedMusicBrainz(): ReleaseMatchResultDTO {
   };
 }
 
-export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckable = false): ReleaseMatchResultsDTO {
+/** 识别结果；冲突列表的条目没有 operation_id（冲突时本来就是 null），这里补上。 */
+export function matchResultsFixture(items: (Omit<ReleaseMatchResultDTO, "operation_id"> & { operation_id?: string | null })[], recheckable = false): ReleaseMatchResultsDTO {
+  const results = items.map((item) => ({ ...item, operation_id: item.operation_id ?? null }));
   return {
     results, recheckable,
     sources: [

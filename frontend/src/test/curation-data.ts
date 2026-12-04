@@ -789,9 +789,9 @@ export function matchResultsOf(data: CurationData, releaseId: string): ReturnTyp
   const registered = data.matchResults.get(releaseId);
   if (registered !== undefined) return registered;
   const conflicts = data.conflicts.filter((conflict) => conflict.release_id === releaseId)
-    .map(({ release_id: _release, group_id: _group, directory: _directory, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result }) => result);
+    .map(({ release_id: _release, group_id: _group, directory: _directory, title: _title, artist: _artist, artwork: _artwork, categories: _categories, ...result }) => ({ ...result, operation_id: null }));
   const unmatched = data.unmatched.filter((item) => item.release_id === releaseId).map((item) => ({
-    ...unmatchedResult(item.source), checked_at: item.checked_at, snapshot_id: item.snapshot_id, dismissal: item.dismissal,
+    ...unmatchedResult(item.source), checked_at: item.checked_at, snapshot_id: item.snapshot_id, dismissal: item.dismissal, operation_id: null,
   }));
   const results = [...conflicts, ...unmatched];
   const sources = data.sources.filter((source) => source.id === "musicbrainz" || (source.id.startsWith("plugin:") && source.capabilities.includes("track_search")))
