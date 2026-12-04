@@ -493,8 +493,8 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 | 工具 | 最低身份 | 参数（* 必填） | 调用的读取方法与输出 | 相对 REST 去掉或收窄的内容 |
 | --- | --- | --- | --- | --- |
-| `search_library` | 成员 | `q`*（≤ 200）、`type`*：`albums/tracks/artists`、分页 | `catalog.Store.Search` | — |
-| `list_albums` | 成员 | `q`、`attention`：`required`、分页 | `ListReleaseGroups` → `{items, pagination}` | — |
+| `search_library` | 成员 | `type`*：`albums/tracks/artists`、`q`（≤ 200，无 `where` 时必填）、`where`、分页 | 关键词用 `Search`；`SearchFiltered` 另给每项 `matched`，专辑另带 `matched_release_id` | 仅专辑和曲目支持条件 |
+| `list_albums` | 成员 | `q`、`attention`：`required`、`where`、分页 | `ListReleaseGroups` 或 `FilterReleaseGroups` → `{items, pagination}`；带条件时每组另附 `matched_release_id` 和 `matched` | — |
 | `get_album` | 成员 | `id`*、分页 | `LoadReleaseGroup`；`pagination` 只分 `releases`，另带 `releases_truncated` | 版本最多是服务层给出的前 100 个 |
 | `get_release` | 成员 | `id`*、分页 | 版本摘要、头信息、`media`、署名、证据摘要；`pagination` 对所有介质的曲目统一分页，空介质不返回 | 没有歌词；曲目来源只有文件名 |
 | `get_track` | 成员 | `id`* | `LoadTrackSummaries` 的摘要 + `detail`（所在版本里的 `ReleaseTrack`，缺失曲目为 `null`） | 没有歌词 |
@@ -510,6 +510,9 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `get_scan_status` | 成员 | 无 | `ActiveScan` → `{scan}`，无活动扫描时 `null` | `root_progress` 没有名称；成员另外没有 `id` |
 | `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
 
+- 两个工具的 `where` 取 `{"all":[...]}` 或 `{"any":[...]}`，可再嵌一层组，最多八个 `{field,op,value}`。同一可见版本满足条件才命中，同组有多个命中版本时取 ID 最小者；曲目必须现存，按其当前版本判断专辑条件。可叠加关键词；待关注按整组判断。管家工具数量不变。
+- 专辑字段为 `album.title/artist/year/label/catalog_number/barcode/types/media_type/added_at/latest_scan_added/mb_match`，曲目字段为 `track.title/artist/artist_link/number/disc/duration/isrc`。类型、链接名及 ISRC 按任一项匹配。入库时间用 RFC 3339，时长用秒。仅管理员可选 `*.source.*`（人工、模型、扫描、外部、程序显示层）、`album.mb_match`（`release/release_group/none`）和 `album.latest_scan_added`（最后成功扫描）。成员使用这些字段时返回 `validation_failed` 和“仅管理员可筛选 <字段>”。聊天和 MCP 入口都会把 `permission_denied` 的说明换成“无权调用此工具”，使用 `validation_failed` 可保留具体字段名。
+- `eq/ne` 比较值，`contains/not_contains` 按字面子串比较，文本忽略大小写。`regex/not_regex` 用区分大小写的 PostgreSQL 正则，限 200 字符。`gt/gte/lt/lte` 限数字和时间，`empty/not_empty` 省略值，否定条件含空值。每项 `matched` 只含条件引用的显示值。查询同一只读快照，单条语句限 8 秒，超时返回 `validation_failed` 并提示缩小范围。总数精确，搜索分页另带 `total_relation="eq"` 和 `has_more`。
 - `get_album`、`get_release`、`get_track` 从同一快照返回详情和 `field_layers`。键取显示字段名，值含 `layer`，外部层另含 `source`，如 `{"year":{"layer":"external","source":"musicbrainz"}}`。专辑采用代表版本的显示层。
 - `role` 取值：曲目角色 `track_artist/lyricist/composer/arranger/conductor/performer/producer`；`list_artists` 另可取 `release_artist/album_artist`。
 - `q` 去掉首尾空白后最多 200 字节，含非空白控制字符时返回 `validation_failed`。

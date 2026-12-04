@@ -24,11 +24,11 @@ const (
 	// 常量里的 releases.* 都解析到子查询自己的行，而不是外层的代表版本。
 	releaseGroupAttentionExpression = `(SELECT COALESCE(SUM(` + releasesql.ReleaseAttentionExpression + `), 0)::bigint
 		FROM ` + releasesql.ReleaseSource + ` WHERE releases.group_id = ranked.group_id AND ` + releasesql.ReleaseVisiblePredicate + `)`
-
-	// releaseGroupAnyMemberMatchesSearch 在任一可见成员命中 /releases 的搜索条件时为真。
-	releaseGroupAnyMemberMatchesSearch = `EXISTS (SELECT 1 FROM ` + releasesql.ReleaseSource + `
-		WHERE releases.group_id = ranked.group_id AND ` + releasesql.ReleaseVisiblePredicate + ` AND ` + releaseSearchPredicate + `)`
 )
+
+// releaseGroupAnyMemberMatchesSearch 在任一可见成员命中 /releases 的搜索条件时为真。
+var releaseGroupAnyMemberMatchesSearch = `EXISTS (SELECT 1 FROM ` + releasesql.ReleaseSource + `
+		WHERE releases.group_id = ranked.group_id AND ` + releasesql.ReleaseVisiblePredicate + ` AND ` + releaseSearchPredicate + `)`
 
 // releaseGroupRankedCTE 为每个可见 Release 标出它在组内的名次（1 为代表版本）与组内可见成员数。onlyGroup 为真时只看
 // 参数 $1 指定的组（详情）。

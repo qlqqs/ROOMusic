@@ -24,21 +24,20 @@ const (
 
 	MaxEvidenceSourceRefs = 100
 	legacyCandidateKind   = "legacy"
-	// releaseSearchPredicate 是 Release 搜索的命中条件（参数 $1 已转义 LIKE 通配符）：标题、艺人、专辑艺人，
-	// 或任一 present 曲目的标题。/releases 与 /release-groups 共用它，保证搜索语义一致。
-	releaseSearchPredicate = `(
-		releases.title ILIKE '%' || $1 || '%' ESCAPE '~'
-		OR releases.artist ILIKE '%' || $1 || '%' ESCAPE '~'
-		OR COALESCE(releases.album_artist, '') ILIKE '%' || $1 || '%' ESCAPE '~'
+)
+
+var releaseSearchPredicate = releaseKeywordPredicate("$1", "releases.title", "releases.artist", "releases.album_artist", "track_effective", "t.title")
+
+// 参数是已转义的关键词；列和曲目投影只由目录查询选择。
+func releaseKeywordPredicate(param, title, artist, albumArtist, tracks, trackTitle string) string {
+	like := " ILIKE '%' || " + param + " || '%' ESCAPE '~'"
+	return "(" + title + like + " OR " + artist + like + " OR coalesce(" + albumArtist + ",'')" + like + `
 		OR EXISTS (
 			SELECT 1 FROM media search_media
-			JOIN track_effective search_track ON search_track.medium_id = search_media.id
+			JOIN ` + tracks + ` t ON t.medium_id = search_media.id
 			WHERE search_media.release_id = releases.id
-			  AND search_track.source_status = 'present'
-			  AND search_track.title ILIKE '%' || $1 || '%' ESCAPE '~'
-		)
-	)`
-)
+			  AND t.source_status = 'present' AND ` + trackTitle + like + "))"
+}
 
 // VisibleReleaseIDsSQL 返回至少有一首现存曲目的发行，供集合查询复用。
 const VisibleReleaseIDsSQL = "SELECT releases.id FROM releases WHERE " + releasesql.ReleaseVisiblePredicate
@@ -632,9 +631,7 @@ func floatPointerFromNull(value sql.NullFloat64) *float64 {
 }
 
 func escapeLikePattern(query string) string {
-	query = strings.ReplaceAll(query, `~`, `~~`)
-	query = strings.ReplaceAll(query, `%`, `~%`)
-	return strings.ReplaceAll(query, `_`, `~_`)
+	return releasesql.EscapeLikePattern(query)
 }
 
 func validateArtworkRef(id string) error {

@@ -14,6 +14,10 @@ const (
 	MaxEvidenceStringBytes = 500
 )
 
+var likeEscaper = strings.NewReplacer("~", "~~", "%", "~%", "_", "~_")
+
+func EscapeLikePattern(query string) string { return likeEscaper.Replace(query) }
+
 func DecodeBoundedStringArray(raw string, limit int, sourceRefs bool) ([]string, bool, error) {
 	var decoded []string
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {

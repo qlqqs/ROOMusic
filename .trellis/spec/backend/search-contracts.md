@@ -2,6 +2,8 @@
 
 ## 范围与所有权
 
+管家 `search_library` 带 `where` 时直接筛选目录显示字段，关键词按字面 ILIKE 叠加，专辑按代表版本标题、曲目按专辑标题和碟号曲序排列，返回精确总数。条件查询不经过搜索索引。
+
 目录搜索由 catalog 拥有，PostgreSQL 是唯一权威，搜索表仅为可重建派生。④只有专辑、曲目两栏；不安装艺人实体、别名治理或第三栏。已裁决设计见任务 `11-04-classical-m5-search/design.md` §2–§4、§9。
 
 - `catalog/textnorm`：纯规范化叶子，无内部依赖；仅标准库及既有 `golang.org/x/text`。
