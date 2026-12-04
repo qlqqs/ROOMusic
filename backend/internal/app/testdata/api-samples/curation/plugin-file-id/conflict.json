@@ -9,13 +9,14 @@
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
         "reason": "",
         "release_summary": {
           "artist": "纸屿",
           "country": "CN",
           "date": "2021-05-14",
           "disc_count": 1,
-          "external_id": "00000000-0000-4000-8000-000000000001",
+          "external_id": "00000000-0000-4000-8000-000000000002",
           "label": "折线合成唱片",
           "local_disc_count": 1,
           "local_track_count": 2,
@@ -24,7 +25,7 @@
           "track_count": 2
         },
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000002",
+        "snapshot_id": "00000000-0000-4000-8000-000000000003",
         "source": "musicbrainz",
         "status": "matched"
       },
@@ -58,13 +59,30 @@
         ],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": null,
         "reason": "duration_mismatch",
         "route": "file_id",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000003",
+        "snapshot_id": "00000000-0000-4000-8000-000000000004",
         "source": "plugin:itunes-demo",
         "source_name": "iTunes 示例音乐源",
         "status": "conflict"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:itunes-demo",
+        "inactive_reason": null,
+        "name": "iTunes 示例音乐源"
       }
     ]
   },
