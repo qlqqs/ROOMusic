@@ -547,11 +547,13 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 | 管理员接口（前缀 `/api/v1/admin/curation`） | 请求与响应 |
 | --- | --- |
-| `GET /progress` | `correction` 含 `corrected_releases/written_fields/waiting/in_progress/shelved` 整数、可空 `rejection_rate` 比例及可空 `pause_reason/reason_detail`。前两项按当前有效记录计，后面三项按范围计。 |
-| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。可选 `release_id`（发行 UUID）同时限定条目与修正摘要的范围。可选参数 `state` 取 `active` 或 `inactive`，默认 `active`，重复传入或值无效时返回 `400 invalid_input`。至少一条修正生效的可见发行归入 active，所有修正均失效的可见发行归入 inactive。每张都列出全部字段。响应 `items[{release_id,group_id,title,artist,artwork,fields[{track_id,field,before,after,sources,directory_key,operation_id,active,inactive_reason}]}]`、筛选后的 `pagination{page,page_size,total}` 和全体可见修正发行数 `summary{active,inactive}`。字段生效时 `inactive_reason` 为 `null`，失效时按顺序取首个成立的原因。`reverted` 表示已撤销。`manual` 表示同一字段已有人工修正。`local_changed` 表示目录范围已不存在、原文摘要不同或发行已移出范围。`basis_invalid` 表示范围仍由这一轮持有，但该轮已无对应的有效模型字段投影，涵盖扫描依据不符、旧值未通过现行字段校验、同一字段的另一模型候选胜出三种情形。`superseded` 表示目录原文摘要和发行成员资格仍匹配，但当前操作编号不同或为空，包括新一轮未写值的情况。文件出处含 `file_id/path/quote` 及相应定位键；目录出处为 `{directory,segment,quote}`，directory 是还原后的相对目录。 |
+| `GET /progress` | `correction` 含 `corrected_releases/written_fields/waiting/in_progress/shelved` 整数、可空 `rejection_rate` 比例及可空 `pause_reason/reason_detail`。`corrected_releases` 和 `written_fields` 分别统计当前生效的修正所涉及的不同发行数和修正字段数，排除原样抄写。`waiting/in_progress/shelved` 按范围计。 |
+| `GET /corrections` | `page/page_size` 默认 1/50，最多 100。可选 `release_id`（发行 UUID）同时限定条目与修正摘要的范围。可选参数 `state` 取 `active` 或 `inactive`，默认 `active`，重复传入或值无效时返回 `400 invalid_input`。原样抄写指修正前后值相同（均为 `NULL` 时也相同）、`album_types` 为 `NULL`，且不存在同一操作、同一目标及对应角色的两段以上艺人拆分。拆分目标有曲目时取曲目，否则取发行。`artist` 对应角色 `track_artist`，其他署名字段对应同名角色。排除原样抄写后，至少有一条生效修正的可见发行归入 `active`，仅列生效字段。至少有一条修正且全部失效的可见发行归入 `inactive`，列出全部失效字段。仅有原样抄写的发行不算有修正，不进入列表、修正摘要或分页总数。响应 `items[{release_id,group_id,title,artist,artwork,fields[{track_id,field,before,after,sources,directory_key,operation_id,active,inactive_reason}]}]`、筛选后的 `pagination{page,page_size,total}` 和全体可见修正发行数 `summary{active,inactive}`。字段生效时 `inactive_reason` 为 `null`，失效时按顺序取首个成立的原因。`reverted` 表示已撤销。`manual` 表示同一字段已有人工修正。`local_changed` 表示目录范围已不存在、原文摘要不同或发行已移出范围。`basis_invalid` 表示范围仍由这一轮持有，但该轮已无对应的有效模型字段投影，涵盖扫描依据不符、旧值未通过现行字段校验、同一字段的另一模型候选胜出三种情形。`superseded` 表示目录原文摘要和发行成员资格仍匹配，但当前操作编号不同或为空，包括新一轮未写值的情况。文件出处含 `file_id/path/quote` 及相应定位键；目录出处为 `{directory,segment,quote}`，directory 是还原后的相对目录。 |
 | `POST /corrections/revert` | `{"scope":"all"}` 或 `{"scope":"release","release_id":"UUID"}`，返回 `{reverted,skipped:[{operation_id,code}],next_cursor:null}`。按发行撤销跨发行操作时仅撤目标成员的修正和署名拆分，识别线索按目标和值写抑制。 |
 | `POST /corrections/retry` | 空请求体，将搁置范围放回待修正并解除拒绝率暂停，返回 `{"count":范围数}`。 |
 | `POST /releases/{id}/correction` | 空请求体，令该发行所在范围重新等待领取，返回 `{"count":范围数}`。 |
+
+已处理的「已修正」（`corrected`）要求发行至少有一条生效的模型修正，原样抄写不计入。
 
 写请求带可信 Origin 及 UUID 格式的 `Idempotency-Key`。沿用整理错误信封 `{error:{code,message},request_id}`。分页无效为 400 `invalid_pagination`，JSON 无效为 400 `invalid_json`，不合法的范围、幂等键或发行号为 400 `invalid_input/invalid_id`，没有目标目录为 404 `not_found`，同键用于其他范围为 409 `idempotency_conflict`。撤销冲突以 `skipped[].code` 返回。认证、管理员和 Origin 校验沿用通用接口。
 

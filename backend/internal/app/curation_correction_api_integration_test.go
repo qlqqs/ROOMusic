@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -196,6 +197,157 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting' AND attempts=0 AND last_error IS NULL`)
 }
 
+func TestPostgreSQLCorrectionListExcludesVerbatimHistory(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	batch := f.batch(t, "model")
+	release, track := seedCorrectionRelease(t, app, f.rootID, "历史目录 [WEB]", "扫描历史专辑")
+	mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"2024"}]}' WHERE id=$1`, track)
+	projectCorrections(t, app, release)
+	run, first := claimCorrection(t, f.writer)
+	input := first.Releases[0]
+	file := input.Files[0].ID
+	segment := 0
+	completeCorrection(t, f, run, batch, first, correctionPathAlbum(input),
+		curation.FillField{Target: release, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: file, Segment: &segment, Quote: "[WEB]"}},
+		curation.FillField{Target: release, Field: "year", Value: "2024", Source: curation.FillCitation{File: file, Tag: "COMMENT", Quote: "2024"}})
+	previous := correctionScopeOperation(t, f, first)
+	// 当前写入会跳过同值专辑名，在已有操作中补出旧版保存的原样抄写。
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=value WHERE operation_id=$1 AND field='album'`, previous)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values WHERE operation_id=$1 AND before_value=value`, previous)
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values WHERE operation_id=$1 AND before_value<>value`, previous)
+	run, current := claimCorrectionAgain(t, f, release, first)
+	completeCorrection(t, f, run, batch, current, correctionPathAlbum(current.Releases[0]))
+	owner := correctionScopeOperation(t, f, current)
+	if !uuid.Valid(owner) || owner == previous {
+		t.Fatalf("当前操作 %q 应与旧操作 %q 不同", owner, previous)
+	}
+
+	verbatim, _ := seedCorrectionRelease(t, app, f.rootID, "原样抄写目录", "扫描原样专辑")
+	projectCorrections(t, app, verbatim)
+	run, copyOnly := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, batch, copyOnly, correctionPathAlbum(copyOnly.Releases[0]))
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=value WHERE release_id=$1`, verbatim)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values v JOIN curation_correction_scopes s
+		ON s.operation_id=v.operation_id WHERE v.release_id=$1 AND v.before_value=v.value`, verbatim)
+
+	type summary struct{ Active, Inactive int }
+	type field struct {
+		Field          string
+		OperationID    string `json:"operation_id"`
+		Active         bool
+		InactiveReason string `json:"inactive_reason"`
+	}
+	checkPage := func(query string, counts summary, fields ...field) {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				ReleaseID string `json:"release_id"`
+				Fields    []field
+			}
+			Pagination struct{ Total int }
+			Summary    summary
+		}
+		getJSON(t, app, &f.admin, correctionAPI+query, &page)
+		wantTotal := 0
+		if len(fields) != 0 {
+			wantTotal = 1
+		}
+		if page.Summary != counts || page.Pagination.Total != wantTotal || len(page.Items) != wantTotal {
+			t.Fatalf("修正列表 %s 为 %+v，期望统计 %+v、总数和返回数均为 %d", query, page, counts, wantTotal)
+		}
+		if wantTotal == 1 && (page.Items[0].ReleaseID != release || !slices.Equal(page.Items[0].Fields, fields)) {
+			t.Fatalf("修正列表 %s 为 %+v，期望发行 %s 的字段 %+v", query, page.Items, release, fields)
+		}
+	}
+	checkProgress := func(releases, fields int) {
+		t.Helper()
+		if got := correctionProgress(t, f); got.CorrectedReleases != releases || got.WrittenFields != fields {
+			t.Fatalf("修正进度 %+v，期望 %d 张发行、%d 个字段", got, releases, fields)
+		}
+	}
+	active := summary{Active: 1}
+	checkPage("?state=active", active, field{Field: "album", OperationID: owner, Active: true})
+	checkPage("?state=inactive", active)
+	checkPage("?state=active&release_id="+verbatim, summary{})
+	checkProgress(1, 1)
+
+	run, current = claimCorrectionAgain(t, f, release, current)
+	completeCorrection(t, f, run, batch, current)
+	run, copyOnly = claimCorrectionAgain(t, f, verbatim, copyOnly)
+	completeCorrection(t, f, run, batch, copyOnly)
+	inactive := summary{Inactive: 1}
+	checkPage("?state=active", inactive)
+	checkPage("?state=inactive", inactive,
+		field{Field: "album", OperationID: owner, InactiveReason: "superseded"},
+		field{Field: "year", OperationID: previous, InactiveReason: "superseded"},
+		field{Field: "medium", OperationID: previous, InactiveReason: "superseded"})
+	checkPage("?state=inactive&release_id="+verbatim, summary{})
+	checkProgress(0, 0)
+}
+
+func TestPostgreSQLCorrectionListKeepsSameValueStructuredFields(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	batch := f.batch(t, "model")
+	release, track := seedCorrectionRelease(t, app, f.rootID, "署名拆分目录", "扫描拆分专辑")
+	const albumArtist = "青空 & 白云"
+	const trackArtist = "星河 feat. 月光"
+	const albumType = "现场版"
+	tagRun := uuid.New()
+	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, tagRun)
+	mustExec(t, app, `UPDATE releases SET album_artist=$2,album_types=ARRAY['Album'] WHERE id=$1`, release, albumArtist)
+	mustExec(t, app, `UPDATE tracks SET artist=$2,scan_tags='{"comments":[{"key":"COMMENT","value":"现场版"}]}' WHERE id=$1`, track, trackArtist)
+	mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+		VALUES($1,$2,'album_artist','tag',false,$3),($1,$2,'artist','tag',false,$4)`, track, tagRun, albumArtist, trackArtist)
+	refreshCorrectionArtists(t, f, release)
+	projectCorrections(t, app, release)
+	run, item := claimCorrection(t, f.writer)
+	file := item.Releases[0].Files[0].ID
+	proposal := func(target, field, tag, value string) curation.FillField {
+		return curation.FillField{Target: target, Field: field, Value: value, Source: curation.FillCitation{File: file, Tag: tag, Quote: value}}
+	}
+	completeCorrection(t, f, run, batch, item,
+		proposal(release, "album_artist", "album_artist", "青空"), proposal(release, "album_artist", "album_artist", "白云"),
+		proposal(file, "artist", "artist", "星河"), proposal(file, "artist", "artist", "月光"),
+		proposal(release, "album_type", "COMMENT", albumType))
+	// 模拟字段显示原文相同、实际仍有结构化改动的历史记录。
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=value WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1
+		AND before_value=value AND field='album_type' AND album_types=ARRAY['Album','Live']`, release)
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_correction_values v JOIN local_credit_parts p ON p.operation_id=v.operation_id
+		WHERE v.release_id=$1 AND v.before_value=v.value AND jsonb_array_length(p.parts)=2
+		AND ((v.field='album_artist' AND p.target_id=v.release_id AND p.role='album_artist')
+		OR (v.field='artist' AND p.target_id=v.track_id AND p.role='track_artist'))`, release)
+
+	single, singleTrack := seedCorrectionRelease(t, app, f.rootID, "单段署名目录", "单段扫描专辑")
+	mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+		VALUES($1,$2,'album_artist','tag',false,'独立艺人')`, singleTrack, tagRun)
+	projectCorrections(t, app, single)
+	run, item = claimCorrection(t, f.writer)
+	file = item.Releases[0].Files[0].ID
+	completeCorrection(t, f, run, batch, item, proposal(single, "album_artist", "album_artist", "独立艺人"))
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=value WHERE release_id=$1`, single)
+	mustExec(t, app, `INSERT INTO local_credit_parts(operation_id,target_id,role,source_ref,raw,parts,joins)
+		SELECT operation_id,release_id,'album_artist',release_id||'/scan/album_artist',value,jsonb_build_array(value),'[]'
+		FROM curation_correction_values WHERE release_id=$1 AND field='album_artist'`, single)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM local_credit_parts WHERE target_id=$1 AND parts='["独立艺人"]'`, single)
+
+	want := []modelCorrectionListField{
+		{Field: "album_type", After: albumType, Active: true},
+		{Field: "artist", TrackID: track, After: trackArtist, Active: true},
+		{Field: "album_artist", After: albumArtist, Active: true},
+	}
+	if got := modelCorrectionListFields(t, f, release, "active"); !slices.Equal(got, want) {
+		t.Fatalf("同值结构化修正为 %+v，期望 %+v", got, want)
+	}
+	if got := correctionProgress(t, f); got.CorrectedReleases != 1 || got.WrittenFields != len(want) {
+		t.Fatalf("同值结构化修正的进度 %+v，期望 1 张发行、%d 个字段", got, len(want))
+	}
+}
+
 func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
@@ -280,7 +432,7 @@ func TestPostgreSQLCorrectionInactiveReasons(t *testing.T) {
 	}
 	checkPage("active", initialCounts, activeFields)
 	f.correct(t, manual, 1, map[string]any{"title": setChange("人工修正专辑")})
-	activeFields[manual]["album"] = "manual"
+	delete(activeFields[manual], "album")
 	checkPage("active", initialCounts, activeFields)
 	checkPage("inactive", initialCounts, map[string]reasonsByField{legacy: {"group": "basis_invalid"}})
 
@@ -458,6 +610,7 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	if decodeJSONMap(t, reverted)["reverted"] != float64(1) {
 		t.Fatalf("样本需要成功撤销：%s", reverted.Body)
 	}
+	get("corrections-page-inactive", correctionAPI+"?state=inactive&page=1&page_size=1")
 	skipped := post("corrections-revert-skipped", correctionAPI+"/revert", uuid.New(), all, 200)
 	result := decodeJSONMap(t, skipped)
 	if result["reverted"] != float64(0) || len(result["skipped"].([]any)) != 0 {

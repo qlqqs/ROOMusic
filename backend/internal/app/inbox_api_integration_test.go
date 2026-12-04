@@ -396,6 +396,30 @@ func recordInboxDone(t *testing.T, f relaxedMatchFixture, samples *apiSampleReco
 	}
 }
 
+func TestPostgreSQLInboxCorrectedExcludesVerbatim(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	release, _ := seedCorrectionRelease(t, app, f.rootID, "原样修正目录", "扫描专辑")
+	projectCorrections(t, app, release)
+	run, item := claimCorrection(t, f.writer)
+	completeCorrection(t, f, run, f.batch(t, "model"), item, correctionPathAlbum(item.Releases[0]))
+	const query = "?view=done&category=corrected"
+	page, _ := readInbox(t, app, &f.admin, query)
+	requireInboxKeys(t, page, "release:"+release)
+	if page.Pagination.Total != 1 || page.Summary["done"]["corrected"] != 1 {
+		t.Fatalf("生效修正应计入已修正，实际 %+v", page)
+	}
+
+	// 保留当前范围与操作，只把该字段改为历史原样抄写。
+	mustExec(t, app, `UPDATE curation_correction_values SET before_value=value WHERE release_id=$1`, release)
+	page, _ = readInbox(t, app, &f.admin, query)
+	requireInboxKeys(t, page)
+	if page.Pagination.Total != 0 || page.Summary["done"]["corrected"] != 0 {
+		t.Fatalf("只有原样抄写的发行不计入已修正，实际 %+v", page)
+	}
+}
+
 func TestPostgreSQLInboxStewardTool(t *testing.T) {
 	f := newCurationFixture(t)
 	seedUnmatchedResult(t, f.application, f.a, nil)

@@ -739,6 +739,7 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/classifications": { status: 200, decode: decodeCurationClassifications },
   "curation/corrections-page": { status: 200, decode: decodeCorrectionPage },
+  "curation/corrections-page-inactive": { status: 200, decode: decodeCorrectionPage },
   "curation/corrections-revert": { status: 200, decode: decodeCorrectionRevert },
   "curation/corrections-revert-skipped": { status: 200, decode: decodeCorrectionRevert },
   "curation/corrections-retry": { status: 200, decode: decodeRetryCount },
@@ -1521,13 +1522,18 @@ describe("API 样本契约", () => {
     expect(decodeConflictPage({ ...page, items: [{ ...item, directory: "" }] }).items[0]?.directory).toBe("");
   });
 
-  it("放宽匹配样本含封面和空封面，模型修正样本保留生效和失效字段", () => {
+  it("放宽匹配样本含封面和空封面，模型修正生效页只列生效字段、失效页带失效原因", () => {
     const relaxed = decodeRelaxedMatchPage(loadApiSample("curation/relaxed-matches/version-uncertain-page").body);
     expect(relaxed.items.map((item) => item.artwork)).toEqual([expect.objectContaining({ mime: "image/webp" }), null]);
     const corrections = decodeCorrectionPage(loadApiSample("curation/corrections-page").body);
     expect(corrections.summary).toEqual({ active: 1, inactive: 0 });
     expect(corrections.items[0]?.artwork).toMatchObject({ mime: "image/webp" });
-    expect(corrections.items[0]?.fields.map((field) => field.active)).toEqual([true, false]);
+    expect(corrections.items[0]?.fields.map((field) => field.active)).toEqual([true]);
+    const inactive = decodeCorrectionPage(loadApiSample("curation/corrections-page-inactive").body);
+    expect(inactive.items[0]?.fields.map((field) => [field.active, field.inactive_reason])).toEqual([
+      [false, "reverted"],
+      [false, "reverted"],
+    ]);
   });
 
   it("发行问题样本覆盖有曲目数和未记录曲目数，目录样本覆盖有曲目和空目录", () => {

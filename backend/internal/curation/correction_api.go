@@ -16,6 +16,12 @@ import (
 const correctionScopeJoin = ` LEFT JOIN curation_correction_scopes s ON s.directory_key=v.directory_key
  AND s.source_digest=v.source_digest AND v.release_id=ANY(s.release_ids)`
 
+const correctionVerbatimSQL = `(v.before_value IS NOT DISTINCT FROM v.value AND v.album_types IS NULL
+ AND NOT EXISTS (SELECT FROM local_credit_parts p WHERE p.operation_id=v.operation_id
+   AND p.target_id=coalesce(v.track_id,v.release_id)
+   AND p.role=CASE v.field WHEN 'artist' THEN 'track_artist' ELSE v.field END
+   AND jsonb_array_length(p.parts)>1))`
+
 const correctionInactiveReason = `CASE
  WHEN v.withdrawn_by IS NOT NULL THEN '` + apicontract.CorrectionInactiveReasonReverted + `'
  WHEN EXISTS(SELECT FROM release_corrections m WHERE v.track_id IS NULL AND m.release_id=v.release_id
@@ -48,7 +54,7 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 	var p CorrectionProgress
 	err := w.db.QueryRowContext(ctx, correctionWindow+`, current_values AS (
  SELECT v.release_id FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id`+correctionScopeJoin+`
- WHERE (`+correctionInactiveReason+`) IS NULL)
+ WHERE NOT `+correctionVerbatimSQL+` AND (`+correctionInactiveReason+`) IS NULL)
  SELECT (SELECT count(DISTINCT release_id) FROM current_values),(SELECT count(*) FROM current_values),
  count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE `+correctionRedoPending+` AND run_id IS NULL),
  count(*) FILTER(WHERE run_id IS NOT NULL),count(*) FILTER(WHERE status='shelved'),
@@ -73,7 +79,8 @@ func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, 
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
    SELECT v.id,v.release_id,`+correctionInactiveReason+` AS inactive_reason
-   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+` WHERE ($4='' OR v.release_id=nullif($4,'')::uuid)
+   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+`
+   WHERE ($4='' OR v.release_id=nullif($4,'')::uuid) AND NOT `+correctionVerbatimSQL+`
  ),
  corrected AS (
    SELECT release_id,bool_or(inactive_reason IS NULL) AS active FROM correction_status GROUP BY release_id
@@ -84,7 +91,9 @@ func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, 
    SELECT c.release_id,jsonb_agg(jsonb_build_object('track_id',v.track_id,'track_title',t.title,'field',v.field,'before',v.before_value,'after',v.value,
      'sources',v.sources,'review_basis',v.review_basis,'model',o.origin->>'provider','directory_key',v.directory_key,'operation_id',v.operation_id,
      'active',c.inactive_reason IS NULL,'inactive_reason',c.inactive_reason) ORDER BY v.id DESC) AS fields
-   FROM paged p JOIN correction_status c USING (release_id) JOIN curation_correction_values v ON v.id=c.id JOIN operations o ON o.id=v.operation_id LEFT JOIN track_effective t ON t.id=v.track_id GROUP BY c.release_id
+   FROM paged p JOIN correction_status c USING (release_id) JOIN curation_correction_values v ON v.id=c.id JOIN operations o ON o.id=v.operation_id LEFT JOIN track_effective t ON t.id=v.track_id
+   WHERE NOT $3::boolean OR c.inactive_reason IS NULL
+   GROUP BY c.release_id
  )
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',f.fields) ORDER BY p.release_id)
  FROM paged p JOIN paged_fields f USING (release_id)),'[]'),

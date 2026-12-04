@@ -1,0 +1,71 @@
+{
+  "body": {
+    "items": [
+      {
+        "artist": "合成艺人",
+        "artwork": {
+          "height": 240,
+          "mime": "image/webp",
+          "resource_id": "curation-cover.webp",
+          "width": 320
+        },
+        "fields": [
+          {
+            "active": false,
+            "after": "web",
+            "before": "",
+            "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
+            "field": "medium",
+            "inactive_reason": "reverted",
+            "model": "mock-model",
+            "operation_id": "00000000-0000-4000-8000-000000000001",
+            "review_basis": null,
+            "sources": [
+              {
+                "file_id": "0000000000000000000000000000000000000000000000000000000000000002",
+                "path": "合成修正 [WEB]/合成扫描.flac",
+                "quote": "[WEB]",
+                "segment": 0
+              }
+            ],
+            "track_id": null,
+            "track_title": null
+          },
+          {
+            "active": false,
+            "after": "合成修正 [WEB]",
+            "before": "合成扫描",
+            "directory_key": "0000000000000000000000000000000000000000000000000000000000000001",
+            "field": "album",
+            "inactive_reason": "reverted",
+            "model": "mock-model",
+            "operation_id": "00000000-0000-4000-8000-000000000001",
+            "review_basis": null,
+            "sources": [
+              {
+                "directory": "合成修正 [WEB]",
+                "quote": "合成修正 [WEB]",
+                "segment": 0
+              }
+            ],
+            "track_id": null,
+            "track_title": null
+          }
+        ],
+        "group_id": "00000000-0000-4000-8000-000000000002",
+        "release_id": "00000000-0000-4000-8000-000000000003",
+        "title": "人工核对的合成专辑"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 1,
+      "total": 1
+    },
+    "summary": {
+      "active": 0,
+      "inactive": 1
+    }
+  },
+  "status": 200
+}
