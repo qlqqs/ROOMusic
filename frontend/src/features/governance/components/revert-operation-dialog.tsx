@@ -5,6 +5,8 @@ import { operationTypeLabel, revertLines } from "../change-summary";
 import type { ReleaseCommands, ReleaseIntent, ReleaseTarget } from "../hooks/use-release-commands";
 import { governanceFailureMessages } from "./governance-messages";
 import styles from "./revert-operation-dialog.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type RevertIntent = Extract<ReleaseIntent, { kind: "revert" }>;
 
@@ -44,26 +46,26 @@ function revertIntentOf(item: OperationItemDTO, current: ReleaseTarget | undefin
 }
 
 const titles = {
-  release_correction: "撤销此次修改？",
-  release_group_change: "撤销此次归组调整？",
-  release_group_default: "撤销此次默认发行调整？",
-  release_issue_review: "撤销此次核对？",
-  release_claim: "撤销此次认领？",
-  release_merge: "撤销此次合并？",
-  release_auto_merge: "撤销此次自动合并？",
-  local_model_grouping: "撤销此次模型归组？",
-  model_correction: "撤销此次模型修正？",
-  release_auto_correction: "撤销此次自动补全？",
-  track_correction: "撤销此次曲目修改？",
-  track_auto_correction: "撤销此次曲目的自动补全？",
-  release_external_artwork: "移除自动补全的封面？",
-  track_external_lyrics: "移除自动补全的歌词？",
-  artist_external_artwork: "移除自动补全的艺人图片？",
-  artist_external_bio: "移除自动补全的艺人简介？",
-  external_link: "解除此外部匹配？",
-  artist_merge: "撤销此次艺人合并？",
-  artist_rename: "撤销此次改名？",
-  artist_candidate_ignore: "撤销此次忽略或恢复提示？",
+  get release_correction() { return messagesFor(governanceMessages).rtCorrection; },
+  get release_group_change() { return messagesFor(governanceMessages).rtGroupChange; },
+  get release_group_default() { return messagesFor(governanceMessages).rtGroupDefault; },
+  get release_issue_review() { return messagesFor(governanceMessages).rtReview; },
+  get release_claim() { return messagesFor(governanceMessages).rtClaim; },
+  get release_merge() { return messagesFor(governanceMessages).rtMerge; },
+  get release_auto_merge() { return messagesFor(governanceMessages).rtAutoMerge; },
+  get local_model_grouping() { return messagesFor(governanceMessages).rtModelGrouping; },
+  get model_correction() { return messagesFor(governanceMessages).rtModelCorrection; },
+  get release_auto_correction() { return messagesFor(governanceMessages).rtAutoCorrection; },
+  get track_correction() { return messagesFor(governanceMessages).rtTrackCorrection; },
+  get track_auto_correction() { return messagesFor(governanceMessages).rtTrackAuto; },
+  get release_external_artwork() { return messagesFor(governanceMessages).rtArtwork; },
+  get track_external_lyrics() { return messagesFor(governanceMessages).rtLyrics; },
+  get artist_external_artwork() { return messagesFor(governanceMessages).rtArtistArtwork; },
+  get artist_external_bio() { return messagesFor(governanceMessages).rtArtistBio; },
+  get external_link() { return messagesFor(governanceMessages).rtLink; },
+  get artist_merge() { return messagesFor(governanceMessages).rtArtistMerge; },
+  get artist_rename() { return messagesFor(governanceMessages).rtRename; },
+  get artist_candidate_ignore() { return messagesFor(governanceMessages).rtCandidateIgnore; },
 } as const;
 
 /**
@@ -72,6 +74,7 @@ const titles = {
  * 由页面上的提示说明结果，列表随刷新显示最新的“能不能撤销”。
  */
 export function RevertOperationDialog({ item, current, commands, onClose }: RevertOperationDialogProps) {
+  const m = useMessages(governanceMessages);
   const { state } = commands;
   const pending = state.status === "pending" && state.command.kind === "revert";
   const uncertainFailure = state.status === "failed" && state.command.kind === "revert" && state.uncertain ? state : null;
@@ -86,12 +89,12 @@ export function RevertOperationDialog({ item, current, commands, onClose }: Reve
   return (
     <ConfirmDialog
       open={item !== null}
-      title={item === null || !(item.type in titles) ? "撤销此操作？" : titles[item.type as keyof typeof titles]}
-      confirmLabel={uncertainFailure === null ? "撤销" : "重试撤销"}
+      title={item === null || !(item.type in titles) ? m.rtDefault : titles[item.type as keyof typeof titles]}
+      confirmLabel={uncertainFailure === null ? m.undo : m.retryUndo}
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title={m.outcomeUnknown} />
         )
       }
       onConfirm={() => {
@@ -111,15 +114,14 @@ export function RevertOperationDialog({ item, current, commands, onClose }: Reve
       {item === null ? null : (
         <>
           <p>
-            撤销 {item.actor.username} 在 {formatDateTime(item.created_at)} 执行的“{operationTypeLabel(item)}”。
-            {item.artist !== null && item.artist !== undefined ? `“${item.artist.name}”` : `《${(item.release ?? item.album)?.title ?? ""}》`}会改回：
+            {m.rtIntro(item.actor.username, formatDateTime(item.created_at), operationTypeLabel(item), item.artist !== null && item.artist !== undefined ? m.quoted(item.artist.name) : m.work((item.release ?? item.album)?.title ?? ""))}
           </p>
           <ul className={styles.lines}>
             {revertLines(item).map((line, index) => (
               <li key={index}>{line}</li>
             ))}
           </ul>
-          <p>撤销后无法再次撤销，需要时可以重新修改。</p>
+          <p>{m.rtFinal}</p>
         </>
       )}
     </ConfirmDialog>

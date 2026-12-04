@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { describeFailure, isHttpFailure } from "../../../shared/api";
-import { Button, Notice, ToastButton, useResultToast, type ToastInput } from "../../../shared/ui";
+import { Button, Notice, ToastButton, type ToastInput, useResultToast } from "../../../shared/ui";
 import type { ArtistCommand, ArtistCommandResult, ArtistCommandState } from "../hooks/use-artist-commands";
 import { artistFailureMessages } from "./governance-messages";
 import { UndoOperationButton } from "./undo-operation-button";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ArtistCommandNoticeProps = {
   state: ArtistCommandState;
@@ -17,20 +19,21 @@ type ArtistCommandNoticeProps = {
 };
 
 function successText(command: ArtistCommand, result: ArtistCommandResult): string {
+  const m = messagesFor(governanceMessages);
   switch (result.kind) {
     case "merge":
-      return command.kind === "merge" ? `已将“${command.source.name}”并入“${command.artist.name}”，“${command.source.name}”已成为别名` : "已合并";
+      return command.kind === "merge" ? m.anMergedInto(command.source.name, command.artist.name) : m.anMerged;
     case "split":
-      return command.kind === "split" ? `已拆分出“${command.targetName}”` : "已拆分";
+      return command.kind === "split" ? m.anSplitOut(command.targetName) : m.anSplit;
     case "rename":
-      return result.result.name_source === "auto" ? `主名已恢复为最常见的写法：“${result.result.display_name}”` : `主名已改为“${result.result.display_name}”`;
+      return result.result.name_source === "auto" ? m.anAutoName(result.result.display_name) : m.anRenamed(result.result.display_name);
     case "alias_add":
-      return `已添加别名“${result.result.name}”，可以用它搜索此艺人`;
+      return m.anAliasAdded(result.result.name);
     case "alias_remove":
-      return `已删除别名“${result.result.name}”`;
+      return m.anAliasRemoved(result.result.name);
     case "ignore":
-      if (command.kind !== "ignore") return "已更新";
-      return result.result.ignored ? `不再提示“${command.artist.name}”和“${command.other.name}”重复` : `已恢复“${command.artist.name}”和“${command.other.name}”的重复提示`;
+      if (command.kind !== "ignore") return m.anUpdated;
+      return result.result.ignored ? m.anIgnored(command.artist.name, command.other.name) : m.anRestored(command.artist.name, command.other.name);
   }
 }
 
@@ -55,20 +58,21 @@ function involves(command: ArtistCommand, artistId: string): boolean {
 }
 
 function successToast(command: ArtistCommand, result: ArtistCommandResult, artistId: string | null, onUnignore: ArtistCommandNoticeProps["onUnignore"]): ToastInput {
+  const m = messagesFor(governanceMessages);
   const operationId = undoableOperation(result);
   const links = (
     <>
       {result.kind === "split" ? (
         <Link to="/artists/$artistId" params={{ artistId: result.result.target.id }}>
-          {command.kind === "split" ? `打开“${command.targetName}”` : "打开新艺人"}
+          {command.kind === "split" ? m.openNamed(command.targetName) : m.anOpenNew}
         </Link>
       ) : null}
       {result.kind === "merge" && command.kind === "merge" && artistId === null ? (
         <Link to="/artists/$artistId" params={{ artistId: command.artist.id }}>
-          打开“{command.artist.name}”
+          {m.openNamed(command.artist.name)}
         </Link>
       ) : null}
-      {result.kind === "ignore" && result.result.ignored && onUnignore !== undefined ? <Button onClick={() => onUnignore(command, result)}>恢复提示</Button> : null}
+      {result.kind === "ignore" && result.result.ignored && onUnignore !== undefined ? <Button onClick={() => onUnignore(command, result)}>{m.anRestoreHint}</Button> : null}
       {operationId === null ? null : <UndoOperationButton operationId={operationId} />}
     </>
   );
@@ -83,25 +87,26 @@ const TOAST_KEY = "artist-command";
  * 明确的拒绝与结果不确定不自动消失，不确定时可以重试。失败由打开着的对话框显示时这里不弹。
  */
 export function ArtistCommandNotice({ state, artistId, hideFailure, onUnignore, onRetry }: ArtistCommandNoticeProps) {
+  const m = useMessages(governanceMessages);
   useResultToast(state, () => {
     if (state.status === "idle" || state.status === "pending") return null;
     if (artistId !== null && !involves(state.command, artistId)) return null;
     if (state.status === "succeeded") return successToast(state.command, state.result, artistId, onUnignore);
     if (hideFailure) return null;
     if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) {
-      return { key: TOAST_KEY, tone: "warning", title: "艺人已被修改", message: "页面已刷新。请查看后再操作。" };
+      return { key: TOAST_KEY, tone: "warning", title: m.anChanged, message: m.anChangedBody };
     }
     const description =
       state.failure === null
-        ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
+        ? { message: m.unknownError, requestId: null }
         : describeFailure(state.failure, { context: "write", messages: artistFailureMessages });
     return {
       key: TOAST_KEY,
       tone: "error",
-      title: state.uncertain ? "无法确认结果" : "无法完成操作",
+      title: state.uncertain ? m.outcomeUnknown : m.actionFailed,
       requestId: description.requestId,
       message: description.message,
-      ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),
+      ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>{m.retry}</ToastButton> } : {}),
     };
   });
   return null;
@@ -109,20 +114,21 @@ export function ArtistCommandNotice({ state, artistId, hideFailure, onUnignore, 
 
 /** 对话框里的失败：与上面同一套文案，结果不确定时由对话框的主按钮变成“重试”。 */
 export function ArtistDialogFailure({ state, kind }: { state: ArtistCommandState; kind: ArtistCommand["kind"] }) {
+  const m = useMessages(governanceMessages);
   if (state.status !== "failed" || state.command.kind !== kind) return null;
   if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) {
     return (
-      <Notice tone="warning" title="艺人已被修改">
-        页面已刷新。请重新确认。
+      <Notice tone="warning" title={m.anChanged}>
+        {m.anConfirmAgain}
       </Notice>
     );
   }
   const description =
     state.failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
+      ? { message: m.unknownError, requestId: null }
       : describeFailure(state.failure, { context: "write", messages: artistFailureMessages });
   return (
-    <Notice tone="error" title={state.uncertain ? "无法确认结果" : "无法完成"} requestId={description.requestId}>
+    <Notice tone="error" title={state.uncertain ? m.outcomeUnknown : m.anFailed} requestId={description.requestId}>
       {description.message}
     </Notice>
   );

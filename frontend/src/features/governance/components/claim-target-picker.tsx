@@ -1,11 +1,13 @@
 import { Search, X } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Button, LoadFailure, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO, type ReleaseSummaryDTO } from "../../catalog";
+import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, type ReleaseSummaryDTO, useAlbum, useAlbumSearchResults } from "../../catalog";
 import type { ClaimSuggestionDTO } from "../api/decoders";
 import { suggestionReasonText } from "../claim-text";
 import styles from "./claim-target-picker.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type PickerProps = {
   suggestions: readonly ClaimSuggestionDTO[];
@@ -16,6 +18,7 @@ type PickerProps = {
 
 /** 单选项：封面、标题与说明；整块是一个 label，点哪里都选中。 */
 function Option({ name, checked, onChange, release, extra, recommended = false }: { name: string; checked: boolean; onChange: () => void; release: ReleaseSummaryDTO; extra: string; recommended?: boolean }) {
+  const m = useMessages(governanceMessages);
   return (
     <label className={styles.option}>
       <input type="radio" name={name} checked={checked} onChange={onChange} className={styles.radio} />
@@ -25,7 +28,7 @@ function Option({ name, checked, onChange, release, extra, recommended = false }
       <span className={styles.text}>
         <span className={styles.optionTitle}>
           {release.title}
-          {recommended ? <span className={styles.recommended}>推荐</span> : null}
+          {recommended ? <span className={styles.recommended}>{m.ctRecommended}</span> : null}
         </span>
         <span className={styles.optionMeta}>
           {albumArtistOf(release)} · {albumMeta(release)}
@@ -38,10 +41,11 @@ function Option({ name, checked, onChange, release, extra, recommended = false }
 
 /** 推荐的发行：按旧版本最后的文件路径推荐，每项写明理由。 */
 function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
-  if (suggestions.length === 0) return <p className={styles.hint}>没有找到文件或目录相同的发行，可以点击搜索图标查找。</p>;
+  const m = useMessages(governanceMessages);
+  if (suggestions.length === 0) return <p className={styles.hint}>{m.ctNoSuggestions}</p>;
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.hiddenLegend}>推荐的发行</legend>
+      <legend className={styles.hiddenLegend}>{m.ctSuggested}</legend>
       <ul className={styles.cards}>
         {suggestions.map((suggestion, index) => (
           <li key={suggestion.release.id}>
@@ -62,12 +66,13 @@ function Suggestions({ suggestions, selectedId, onSelect }: PickerProps) {
 
 /** 专辑里的版本：专辑只有一个版本时不用再选，直接选中它；有多个版本时让管理员选其中一个。 */
 function GroupVersions({ group, selectedId, onSelect }: { group: ReleaseGroupSummaryDTO; selectedId: string | undefined; onSelect: (releaseId: string) => void }) {
+  const m = useMessages(governanceMessages);
   const detail = useAlbum(group.id);
   if (detail.status === "error") return <QueryFailure query={detail} />;
-  if (detail.data === undefined) return <Skeleton label="正在加载此专辑的发行…" lines={2} />;
+  if (detail.data === undefined) return <Skeleton label={m.ctLoading} lines={2} />;
   return (
     <fieldset className={styles.group}>
-      <legend className={styles.legend}>选择《{group.representative.title}》的发行</legend>
+      <legend className={styles.legend}>{m.ctChooseRelease(group.representative.title)}</legend>
       <ul className={styles.list}>
         {detail.data.releases.map((release) => (
           <li key={release.id}>
@@ -81,19 +86,20 @@ function GroupVersions({ group, selectedId, onSelect }: { group: ReleaseGroupSum
 
 /** 搜索结果：只给最相关的前几张；选中一张专辑后再选它的版本。 */
 function SearchResults({ query, selectedId, onSelect }: { query: string; selectedId: string | undefined; onSelect: (releaseId: string) => void }) {
+  const m = useMessages(governanceMessages);
   const results = useAlbumSearchResults(query);
   const [groupId, setGroupId] = useState<string | null>(null);
   if (results.data === undefined) {
-    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="无法搜索专辑" /> : <Skeleton label="正在搜索专辑…" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title={m.searchFailed} /> : <Skeleton label={m.searching} lines={3} />;
   }
   const groups = results.data.items;
   const more = results.data.pagination.total > groups.length;
-  if (groups.length === 0) return <p className={styles.hint}>没有找到匹配的专辑。请尝试其他搜索词。</p>;
+  if (groups.length === 0) return <p className={styles.hint}>{m.ctNoMatch}</p>;
   const chosen = groups.find((group) => group.id === groupId) ?? null;
   return (
     <>
       <fieldset className={styles.group}>
-        <legend className={styles.legend}>选择专辑</legend>
+        <legend className={styles.legend}>{m.chooseAlbum}</legend>
         <ul className={styles.list}>
           {groups.map((group) => (
             <li key={group.id}>
@@ -106,12 +112,12 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
                   if (group.release_count === 1) onSelect(group.representative.id);
                 }}
                 release={group.representative}
-                extra={group.release_count > 1 ? `${group.release_count} 个发行` : ""}
+                extra={group.release_count > 1 ? m.releasesCount(group.release_count) : ""}
               />
             </li>
           ))}
         </ul>
-        {more ? <p className={styles.hint}>只显示最相关的 {groups.length} 张专辑，找不到可以换个更准确的词。</p> : null}
+        {more ? <p className={styles.hint}>{m.jaShownFirst(groups.length)}</p> : null}
       </fieldset>
       {chosen !== null && chosen.release_count > 1 ? <GroupVersions group={chosen} selectedId={selectedId} onSelect={onSelect} /> : null}
     </>
@@ -123,6 +129,7 @@ function SearchResults({ query, selectedId, onSelect }: { query: string; selecte
  * 选中专辑后再选它的版本（专辑只有一个版本就直接选中）。别的目录、别的扫描目录里的版本都能这样选到。选择写进地址，由调用方持有。
  */
 export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerProps) {
+  const m = useMessages(governanceMessages);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -133,12 +140,12 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
     event.preventDefault();
     const bytes = utf8ByteLength(draft.trim());
     if (bytes > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词过长。");
+      setSearchError(m.queryTooLong);
       return;
     }
     const text = parseSearchText(draft);
     if (text === undefined) {
-      setSearchError("请输入搜索词。");
+      setSearchError(m.queryEmpty);
       return;
     }
     setSearchError(null);
@@ -153,11 +160,11 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
   return (
     <div className={styles.picker}>
       <div className={styles.toolbar} ref={toggleRef}>
-        <span className={styles.legend}>{suggestions.length === 0 ? "没有推荐的发行" : "推荐的发行"}</span>
+        <span className={styles.legend}>{suggestions.length === 0 ? m.ctNoneSuggested : m.ctSuggested}</span>
         <Button
           variant="icon"
           icon={open ? <X size={16} /> : <Search size={16} />}
-          label={open ? "收起搜索" : "搜索其他发行"}
+          label={open ? m.ctCollapse : m.ctSearchOther}
           aria-expanded={open}
           onClick={() => (open ? close() : setOpen(true))}
         />
@@ -165,7 +172,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
       {open ? (
         <form
           role="search"
-          aria-label="搜索其他发行"
+          aria-label={m.ctSearchOther}
           className={styles.search}
           onSubmit={search}
           onKeyDown={(event) => {
@@ -178,7 +185,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
           <div className={styles.searchRow}>
             <div className={styles.searchField}>
               <TextField
-                label="搜索其他发行"
+                label={m.ctSearchOther}
                 type="text"
                 inputMode="search"
                 enterKeyHint="search"
@@ -190,7 +197,7 @@ export function ClaimTargetPicker({ suggestions, selectedId, onSelect }: PickerP
               />
             </div>
             <div className={styles.searchButton}>
-              <Button type="submit">搜索</Button>
+              <Button type="submit">{m.search}</Button>
             </div>
           </div>
         </form>

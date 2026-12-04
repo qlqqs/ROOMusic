@@ -1,6 +1,8 @@
 import type { FieldJSON } from "../catalog/api/decoders";
 import type { ClaimSummaryDTO, DefaultVersionDTO, OperationChangesDTO, OperationItemDTO, OperationOriginDTO } from "./api/decoders";
 import { displayValue, releaseFieldLabel, reviewIssueLabel, trackFieldLabel } from "./labels";
+import { messagesFor } from "../../shared/i18n";
+import { governanceMessages } from "./messages";
 
 /**
  * 操作的来源标签：审查批准后自动执行的写“管家（审查通过）”（C7），管家确认方案后执行的写“管家（确认）”，管家直接执行的写“管家（直接执行）”，
@@ -8,29 +10,30 @@ import { displayValue, releaseFieldLabel, reviewIssueLabel, trackFieldLabel } fr
  * 审查转给用户、由用户确认执行的项仍是“管家（确认）”。
  */
 export function operationOriginLabel(origin: OperationOriginDTO | null | undefined): string | null {
+  const m = messagesFor(governanceMessages);
   if (origin === null || origin === undefined || origin.source === "web") return null;
   if (origin.source === "mcp") return "MCP";
-  if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? "自动整理" : `自动整理 · ${sourceName(origin.provider)}`;
+  if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? m.curation : m.curationFrom(sourceName(origin.provider));
   const reviewed = origin.review_id !== null && origin.review_id !== undefined && (origin.review_decision ?? "approved") === "approved";
-  if (reviewed) return "管家（审查通过）";
-  return origin.plan_id === null || origin.plan_id === undefined ? "管家（直接执行）" : "管家（确认）";
+  if (reviewed) return m.stewardReviewed;
+  return origin.plan_id === null || origin.plan_id === undefined ? m.stewardDirect : m.stewardConfirmed;
 }
 
 // 外部源的显示名：已知的内置源写名字，其他的写标识本身（标识来自后端的声明，不是用户输入）。
 const sourceNames: Record<string, string> = {
-  local_tracks: "本地曲目",
+  get local_tracks() { return messagesFor(governanceMessages).srcLocalTracks; },
   musicbrainz: "MusicBrainz",
   coverartarchive: "Cover Art Archive",
   lrclib: "LRCLIB",
   wikidata: "Wikidata",
   commons: "Wikimedia Commons",
-  wikipedia: "维基百科",
+  get wikipedia() { return messagesFor(governanceMessages).srcWikipedia; },
   fanarttv: "Fanart.tv",
   theaudiodb: "TheAudioDB",
   acoustid: "AcoustID",
-  web_search: "网络搜索",
+  get web_search() { return messagesFor(governanceMessages).srcWebSearch; },
   // 模型依据库内写法写入的修改（整理链 E），不是外部源，但按同样的方式筛选与撤销。
-  library_evidence: "库内佐证",
+  get library_evidence() { return messagesFor(governanceMessages).srcLibraryEvidence; },
 };
 
 /**
@@ -49,109 +52,112 @@ export function sourceName(source: string): string {
 
 /** 记录自己的类型：修正、归组、默认版本、核对与认领按它改的东西命名；撤销记录写“撤销”，并说明撤销的是哪一类（记录坏了读不出改动时只写“撤销”）。 */
 export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "changes">): string {
+  const m = messagesFor(governanceMessages);
   switch (item.type) {
     case "release_correction":
-      return "修改发行信息";
+      return m.opReleaseCorrection;
     case "release_group_change":
-      return "调整归组";
+      return m.opGroupChange;
     case "release_group_default":
-      return "设定默认发行";
+      return m.opDefault;
     case "release_issue_review":
-      return "核对问题";
+      return m.opReview;
     case "release_claim":
-      return "认领";
+      return m.opClaim;
     case "release_merge":
-      return "合并发行";
+      return m.opMerge;
     case "release_auto_merge":
-      return "自动合并发行";
+      return m.opAutoMerge;
     case "local_model_grouping":
-      return "模型归组";
+      return m.opModelGrouping;
     case "release_auto_correction":
-      return item.changes?.kind === "release_auto_invalidation" ? "自动值作废" : "自动补全发行信息";
+      return item.changes?.kind === "release_auto_invalidation" ? m.opAutoInvalidation : m.opAutoRelease;
     case "track_correction":
-      return "修改曲目信息";
+      return m.opTrackCorrection;
     case "track_auto_correction":
-      return item.changes?.kind === "track_auto_invalidation" ? "曲目的自动值作废" : "自动补全曲目信息";
+      return item.changes?.kind === "track_auto_invalidation" ? m.opTrackAutoInvalidation : m.opTrackAuto;
     case "release_external_artwork":
-      return "自动补全封面";
+      return m.opArtwork;
     case "track_external_lyrics":
-      return "自动补全歌词";
+      return m.opLyrics;
     case "artist_external_artwork":
-      return "自动补全艺人图片";
+      return m.opArtistArtwork;
     case "artist_external_bio":
-      return "自动补全艺人简介";
+      return m.opArtistBio;
     case "external_link":
-      return "匹配外部信息";
+      return m.opExternalLink;
     case "artist_merge":
-      return "合并艺人";
+      return m.opArtistMerge;
     case "artist_split":
-      return "拆分艺人";
+      return m.opArtistSplit;
     case "artist_rename":
-      return "修改艺人主名";
+      return m.opArtistRename;
     case "artist_alias_add":
-      return "添加艺人别名";
+      return m.opAliasAdd;
     case "artist_alias_remove":
-      return "删除艺人别名";
+      return m.opAliasRemove;
     case "artist_candidate_ignore":
-      return item.changes?.kind === "artist_candidate_ignore" && !item.changes.ignored ? "恢复重复艺人提示" : "忽略重复艺人提示";
+      return item.changes?.kind === "artist_candidate_ignore" && !item.changes.ignored ? m.opRestoreDuplicateHint : m.opIgnoreDuplicateHint;
     case "model_correction":
-      return "模型修正";
+      return m.opModelCorrection;
     case "model_correction_withdrawal":
-      return "撤销单张专辑的模型修正";
+      return m.opModelWithdrawal;
     case "curation_match_dismissal":
-      return "确认不匹配外部信息";
+      return m.opDismissal;
     case "verification_decision":
-      return item.changes?.kind === "verification_decision" && item.changes.verdict === "keep" ? "保留现有署名" : "确认不是同一位";
+      return item.changes?.kind === "verification_decision" && item.changes.verdict === "keep" ? m.opKeepCredit : m.opNotSame;
     case "revert":
-      if (item.changes?.kind === "release_correction") return "撤销修改";
-      if (item.changes?.kind === "release_group_change") return "撤销归组调整";
-      if (item.changes?.kind === "release_group_default") return "撤销默认发行调整";
-      if (item.changes?.kind === "release_issue_review") return "撤销核对";
-      if (item.changes?.kind === "release_claim") return "撤销认领";
-      if (item.changes?.kind === "release_merge" || item.changes?.kind === "release_auto_merge") return "撤销合并";
-      if (item.changes?.kind === "local_model_grouping") return "撤销模型归组";
-      if (item.changes?.kind === "model_correction") return "撤销模型修正";
-      if (item.changes?.kind === "release_auto_correction") return "撤销自动补全";
-      if (item.changes?.kind === "track_correction") return "撤销曲目修改";
-      if (item.changes?.kind === "track_auto_correction") return "撤销曲目的自动补全";
-      if (item.changes?.kind === "release_auto_invalidation") return "恢复作废的自动值";
-      if (item.changes?.kind === "track_auto_invalidation") return "恢复曲目作废的自动值";
-      if (item.changes?.kind === "release_external_artwork") return "撤销自动补全的封面";
-      if (item.changes?.kind === "track_external_lyrics") return "撤销自动补全的歌词";
-      if (item.changes?.kind === "artist_external_artwork") return "撤销自动补全的艺人图片";
-      if (item.changes?.kind === "artist_external_bio") return "撤销自动补全的艺人简介";
-      if (item.changes?.kind === "external_link") return "解除外部匹配";
-      if (item.changes?.kind === "curation_match_dismissal") return "撤销确认不匹配";
-      if (item.changes?.kind === "verification_decision") return "撤销身份核对";
-      if (item.changes?.kind === "artist_merge") return "撤销合并艺人";
-      if (item.changes?.kind === "artist_rename") return "撤销修改主名";
-      if (item.changes?.kind === "artist_alias_add") return "撤销添加别名";
-      if (item.changes?.kind === "artist_alias_remove") return "撤销删除别名";
-      if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? "撤销忽略提示" : "撤销恢复提示";
-      return "撤销";
+      if (item.changes?.kind === "release_correction") return m.rvCorrection;
+      if (item.changes?.kind === "release_group_change") return m.rvGroup;
+      if (item.changes?.kind === "release_group_default") return m.rvDefault;
+      if (item.changes?.kind === "release_issue_review") return m.rvReview;
+      if (item.changes?.kind === "release_claim") return m.rvClaim;
+      if (item.changes?.kind === "release_merge" || item.changes?.kind === "release_auto_merge") return m.rvMerge;
+      if (item.changes?.kind === "local_model_grouping") return m.rvModelGrouping;
+      if (item.changes?.kind === "model_correction") return m.rvModelCorrection;
+      if (item.changes?.kind === "release_auto_correction") return m.rvAuto;
+      if (item.changes?.kind === "track_correction") return m.rvTrack;
+      if (item.changes?.kind === "track_auto_correction") return m.rvTrackAuto;
+      if (item.changes?.kind === "release_auto_invalidation") return m.rvInvalidation;
+      if (item.changes?.kind === "track_auto_invalidation") return m.rvTrackInvalidation;
+      if (item.changes?.kind === "release_external_artwork") return m.rvArtwork;
+      if (item.changes?.kind === "track_external_lyrics") return m.rvLyrics;
+      if (item.changes?.kind === "artist_external_artwork") return m.rvArtistArtwork;
+      if (item.changes?.kind === "artist_external_bio") return m.rvArtistBio;
+      if (item.changes?.kind === "external_link") return m.rvExternalLink;
+      if (item.changes?.kind === "curation_match_dismissal") return m.rvDismissal;
+      if (item.changes?.kind === "verification_decision") return m.rvVerification;
+      if (item.changes?.kind === "artist_merge") return m.rvArtistMerge;
+      if (item.changes?.kind === "artist_rename") return m.rvRename;
+      if (item.changes?.kind === "artist_alias_add") return m.rvAliasAdd;
+      if (item.changes?.kind === "artist_alias_remove") return m.rvAliasRemove;
+      if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? m.rvIgnoreHint : m.rvRestoreHint;
+      return m.rvGeneric;
   }
 }
 
 /** 默认版本的显示：没有指定是“自动选择”；指定的版本写《标题》，年份与版本说明有才写，如“《Sample》（2015 · Remaster）”。 */
 export function defaultVersionText(version: DefaultVersionDTO | null): string {
-  if (version === null) return "自动选择";
+  const m = messagesFor(governanceMessages);
+  if (version === null) return m.autoSelect;
   const detail = [version.year === null ? null : String(version.year), version.edition].filter((part) => part !== null).join(" · ");
-  return detail === "" ? `《${version.title}》` : `《${version.title}》（${detail}）`;
+  return detail === "" ? m.work(version.title) : m.workWithDetail(version.title, detail);
 }
 
 /** 认领迁移了（或保留了）哪几类：修正写字段名，专辑、默认版本与核对写类别，如“修正 标题、流派；专辑；默认版本；核对 来源类型”。没有内容时是 null。 */
 function claimPartsText(summary: ClaimSummaryDTO): string | null {
+  const m = messagesFor(governanceMessages);
   const parts = [
-    summary.corrections.length === 0 ? null : `修正 ${summary.corrections.map((field) => releaseFieldLabel(field)).join("、")}`,
-    summary.track_corrections === undefined ? null : `曲目修正 ${summary.track_corrections} 项`,
-    summary.album ? "专辑" : null,
-    summary.defaults === 0 ? null : summary.defaults === 1 ? "默认发行" : `默认发行（${summary.defaults} 张专辑）`,
-    summary.links === undefined ? null : `外部匹配 ${summary.links} 项`,
-    summary.suppressions === undefined ? null : `已忽略 ${summary.suppressions} 项`,
-    summary.match_dismissals === undefined ? null : `确认不匹配 ${summary.match_dismissals} 项`,
-    summary.reviews.length === 0 ? null : `核对 ${summary.reviews.map((issue) => reviewIssueLabel(issue)).join("、")}`,
+    summary.corrections.length === 0 ? null : m.claimCorrections(summary.corrections.map((field) => releaseFieldLabel(field)).join(m.listJoin)),
+    summary.track_corrections === undefined ? null : m.claimTrackCorrections(summary.track_corrections),
+    summary.album ? m.claimAlbum : null,
+    summary.defaults === 0 ? null : summary.defaults === 1 ? m.claimDefault : m.claimDefaults(summary.defaults),
+    summary.links === undefined ? null : m.claimLinks(summary.links),
+    summary.suppressions === undefined ? null : m.claimSuppressions(summary.suppressions),
+    summary.match_dismissals === undefined ? null : m.claimDismissals(summary.match_dismissals),
+    summary.reviews.length === 0 ? null : m.claimReviews(summary.reviews.map((issue) => reviewIssueLabel(issue)).join(m.listJoin)),
   ].filter((part) => part !== null);
-  return parts.length === 0 ? null : parts.join("；");
+  return parts.length === 0 ? null : parts.join(m.itemJoin);
 }
 
 /**
@@ -163,37 +169,50 @@ function claimPartsText(summary: ClaimSummaryDTO): string | null {
  */
 /** 一次艺人治理影响的范围：“1 个名字、12 个版本、150 首曲目”，为 0 的不写。 */
 function artistScopeText(scope: { name_count: number; release_count: number; track_count: number }): string {
+  const m = messagesFor(governanceMessages);
   return [
-    scope.name_count === 0 ? null : `${scope.name_count} 个名称`,
-    scope.release_count === 0 ? null : `${scope.release_count} 个发行`,
-    scope.track_count === 0 ? null : `${scope.track_count} 首曲目`,
+    scope.name_count === 0 ? null : m.scopeNames(scope.name_count),
+    scope.release_count === 0 ? null : m.scopeReleases(scope.release_count),
+    scope.track_count === 0 ? null : m.scopeTracks(scope.track_count),
   ]
     .filter((part) => part !== null)
-    .join("、");
+    .join(m.listJoin);
 }
 
 /** 自动层的一个值：没有自动值写“无”，明确留空写“留空”，其余写值本身。 */
 type HistoryIntent = { mode: "set" | "null"; value?: FieldJSON | undefined };
 
 function autoText(auto: HistoryIntent | null, field: string): string {
-  if (auto === null) return "无";
-  return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value, field);
+  const m = messagesFor(governanceMessages);
+  if (auto === null) return m.none;
+  return auto.mode === "null" || auto.value === undefined ? m.leftBlank : displayValue(auto.value, field);
 }
 
 /** 曲目的自动值：没有写“（无）”（与曲目记录原来的写法一致）。 */
 function trackAutoText(auto: HistoryIntent | null, field: string): string {
-  if (auto === null) return "（无）";
-  return auto.mode === "null" || auto.value === undefined ? "留空" : displayValue(auto.value, field);
+  const m = messagesFor(governanceMessages);
+  if (auto === null) return m.noneParen;
+  return auto.mode === "null" || auto.value === undefined ? m.leftBlank : displayValue(auto.value, field);
 }
 
 // 匹配依据的中文名：程序层的六种依据；以后新增的（如模型判断）按标识原样显示。
-const linkMethodLabels: Record<string, string> = { tag_id: "标签里的编号", barcode: "条码", catalog_number: "厂牌编号", isrc: "ISRC", disc_id: "光盘目录", acoustid: "声学指纹", search: "标题、艺人与曲目结构", model: "模型判断" };
+const linkMethodLabels: Record<string, string> = {
+  get tag_id() { return messagesFor(governanceMessages).linkTagId; },
+  get barcode() { return messagesFor(governanceMessages).linkBarcode; },
+  get catalog_number() { return messagesFor(governanceMessages).linkCatalog; },
+  isrc: "ISRC",
+  get disc_id() { return messagesFor(governanceMessages).linkDiscId; },
+  get acoustid() { return messagesFor(governanceMessages).linkAcoustid; },
+  get search() { return messagesFor(governanceMessages).linkSearch; },
+  get model() { return messagesFor(governanceMessages).linkModel; },
+};
 
 /** 外部发行的一行说明：《标题》— 艺人（年份 · 地区），空的部分不写。 */
 function externalReleaseText(external: { title: string; artist: string; date: string; country: string }): string {
+  const m = messagesFor(governanceMessages);
   const detail = [external.date.slice(0, 4), external.country].filter((part) => part !== "").join(" · ");
-  const title = external.title === "" ? "外部发行" : `《${external.title}》`;
-  return `${title}${external.artist === "" ? "" : `— ${external.artist}`}${detail === "" ? "" : `（${detail}）`}`;
+  const title = external.title === "" ? m.externalRelease : m.work(external.title);
+  return m.externalReleaseText(title, external.artist, detail);
 }
 
 function sameValue(a: FieldJSON | null, b: FieldJSON | null): boolean {
@@ -201,95 +220,95 @@ function sameValue(a: FieldJSON | null, b: FieldJSON | null): boolean {
 }
 
 function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[] {
-  if (changes === null) return ["无法显示修改内容"];
+  const m = messagesFor(governanceMessages);
+  if (changes === null) return [m.cannotShow];
   // 艺人的治理：合并写“‘甲’并入‘乙’”，拆开写拆出到谁，改名写“主名：前 → 后”（改回自动时注明）；撤销（M7 G）时反过来写。
   if (changes.kind === "artist_merge") {
     const scope = artistScopeText(changes);
-    if (reverse) return [`“${changes.source.name}”从“${changes.target.name}”中拆分出来`, ...(scope === "" ? [] : [`涉及 ${scope}`])];
-    return [`“${changes.source.name}”并入“${changes.target.name}”`, ...(scope === "" ? [] : [`涉及 ${scope}`])];
+    if (reverse) return [m.splitFrom(changes.source.name, changes.target.name), ...(scope === "" ? [] : [m.involves(scope)])];
+    return [m.mergedInto(changes.source.name, changes.target.name), ...(scope === "" ? [] : [m.involves(scope)])];
   }
   if (changes.kind === "artist_split") {
     const scope = artistScopeText(changes);
-    const how = changes.mode === "aliases" ? "将别名拆分为" : "按专辑将署名分配给";
-    return [`从“${changes.source.name}”${how}“${changes.target.name}”`, ...(scope === "" ? [] : [`涉及 ${scope}`])];
+    const how = changes.mode === "aliases" ? m.splitAliases : m.splitByAlbum;
+    return [m.splitAction(changes.source.name, how, changes.target.name), ...(scope === "" ? [] : [m.involves(scope)])];
   }
   if (changes.kind === "artist_alias_add" || changes.kind === "artist_alias_remove") {
     const added = (changes.kind === "artist_alias_add") !== reverse;
-    return [added ? `添加别名“${changes.name}”` : `删除别名“${changes.name}”`];
+    return [added ? m.aliasAdded(changes.name) : m.aliasRemoved(changes.name)];
   }
   if (changes.kind === "artist_rename") {
-    if (reverse) return [`主名：${changes.to.name} → ${changes.from.name}`];
-    const note = changes.to.source === "auto" ? "（按最常见的写法）" : "";
-    return [`主名：${changes.from.name} → ${changes.to.name}${note}`];
+    if (reverse) return [m.renamed(changes.to.name, changes.from.name, false)];
+    return [m.renamed(changes.from.name, changes.to.name, changes.to.source === "auto")];
   }
   if (changes.kind === "artist_candidate_ignore") {
     const ignored = reverse ? !changes.ignored : changes.ignored;
-    return [ignored ? `不再提示与“${changes.other_artist.name}”重复` : `恢复与“${changes.other_artist.name}”重复的提示`];
+    return [ignored ? m.ignoreDuplicate(changes.other_artist.name) : m.restoreDuplicate(changes.other_artist.name)];
   }
   if (changes.kind === "release_group_change") {
-    return reverse ? [`从《${changes.to.group_title}》移回《${changes.from.group_title}》`] : [`从《${changes.from.group_title}》移到《${changes.to.group_title}》`];
+    return reverse ? [m.movedBack(changes.to.group_title, changes.from.group_title)] : [m.moved(changes.from.group_title, changes.to.group_title)];
   }
   if (changes.kind === "release_group_default") {
     const [from, to] = reverse ? [changes.to, changes.from] : [changes.from, changes.to];
-    return [`默认发行：${defaultVersionText(from.default)} → ${defaultVersionText(to.default)}`];
+    return [m.defaultChanged(defaultVersionText(from.default), defaultVersionText(to.default))];
   }
   if (changes.kind === "release_claim") {
-    const source = `《${changes.source.title}》${changes.source.visible ? "" : "（已不可见）"}`;
+    const source = m.claimSource(changes.source.title, changes.source.visible);
     // 撤销记录（没有 moved 与 skipped），以及撤销认领之前的确认（reverse），都只能说修改回到了旧版本。
-    if (reverse || changes.moved === undefined || changes.skipped === undefined) return [`将迁移的修改还给${source}`];
+    if (reverse || changes.moved === undefined || changes.skipped === undefined) return [m.giveBack(source)];
     const moved = claimPartsText(changes.moved);
     const kept = claimPartsText(changes.skipped);
     return [
-      moved === null ? `从${source}认领：未迁移任何修改` : `从${source}认领：${moved}`,
-      ...(kept === null ? [] : [`保留此发行原有的：${kept}`]),
+      moved === null ? m.claimedNone(source) : m.claimed(source, moved),
+      ...(kept === null ? [] : [m.keptOwn(kept)]),
     ];
   }
   // 模型修正（ADR 0010 第 3 节）：写出这次修正了几个字段；撤销是回到修正前的值。逐字段的前后与出处在自动整理页的“模型修正的专辑”里。
   if (changes.kind === "model_correction") {
-    return reverse ? ["恢复为模型修正之前的值"] : [`按本地文件名和标签修正 ${changes.fields} 个字段`];
+    return reverse ? [m.restoredBeforeModel] : [m.modelCorrectedFields(changes.fields)];
   }
-  if (changes.kind === "model_correction_withdrawal") return ["撤销此专辑的模型修正，同一目录中其他专辑的修正保留"];
+  if (changes.kind === "model_correction_withdrawal") return [m.withdrawalNote];
   if (changes.kind === "curation_match_dismissal") {
-    return reverse ? [`回到${sourceName(changes.source)}的待处理冲突`] : [`与${sourceName(changes.source)}的候选均不匹配：${changes.reason}`];
+    return reverse ? [m.backToConflicts(sourceName(changes.source))] : [m.noCandidateMatched(sourceName(changes.source), changes.reason)];
   }
   if (changes.kind === "verification_decision") {
-    return reverse ? ["回到待核对的身份建议"] : [changes.reason];
+    return reverse ? [m.backToIdentity] : [changes.reason];
   }
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;
-    if (to === null || to.length === 0) return ["恢复为扫描时的归组"];
+    if (to === null || to.length === 0) return [m.restoredScanGrouping];
     const albums = new Set(to.map((row) => row.album)).size;
     const discs = new Set(to.map((row) => `${row.album}/${row.disc}`)).size;
-    return [albums === 1 ? `按模型判断将 ${to.length} 个文件归为一张专辑${discs > 1 ? `（${discs} 碟）` : ""}` : `按模型判断将 ${to.length} 个文件分为 ${albums} 张专辑`];
+    return [albums === 1 ? m.groupedOne(to.length, discs) : m.groupedMany(to.length, albums)];
   }
   // 发行整张并入（M7 H）：来源的碟接在这个版本后面；撤销时把碟还给来源，来源恢复为单独的发行。
   if (changes.kind === "release_merge" || changes.kind === "release_auto_merge") {
-    const discs = changes.medium_count === 0 ? "" : `（${changes.medium_count} 碟）`;
-    return reverse ? [`《${changes.source.title}》恢复为单独的发行${discs}`] : [`将《${changes.source.title}》整张并入${discs}`];
+    const discs = changes.medium_count === 0 ? "" : m.discsParen(changes.medium_count);
+    return reverse ? [m.separatedAgain(changes.source.title, discs)] : [m.mergedWhole(changes.source.title, discs)];
   }
   if (changes.kind === "release_issue_review") {
     const [from, to] = reverse ? [changes.to, changes.from] : [changes.from, changes.to];
     const trackCount = (to.reviewed ? to : from).track_count;
-    const label = trackCount === null ? reviewIssueLabel(changes.issue) : `${reviewIssueLabel(changes.issue)}（${trackCount} 首）`;
-    return [`${label}：${to.reviewed ? "标记为已核对" : "取消核对"}`];
+    const label = trackCount === null ? reviewIssueLabel(changes.issue) : m.issueTracks(reviewIssueLabel(changes.issue), trackCount);
+    return [m.reviewed(label, to.reviewed)];
   }
   // 外部封面与外部歌词只在本地没有时补上，撤销就是去掉；本地的封面与歌词不受影响。
   if (changes.kind === "release_external_artwork") {
-    const what = `${changes.artwork.width}×${changes.artwork.height} 的封面，来自 ${sourceName(changes.source)}`;
-    return [reverse ? `移除自动补全的封面（${what}）` : `补全 ${what}`];
+    const what = m.artworkWhat(changes.artwork.width, changes.artwork.height, sourceName(changes.source));
+    return [reverse ? m.removeArtwork(what) : m.fillIn(what)];
   }
   if (changes.kind === "track_external_lyrics") {
-    const what = `${changes.lyrics_kind === "synced" ? "同步歌词" : "歌词"}（${changes.lines} 行），来自 ${sourceName(changes.source)}`;
-    return [reverse ? `移除为《${changes.track.title}》自动补全的${what}` : `为《${changes.track.title}》补全${what}`];
+    const what = m.lyricsWhat(changes.lyrics_kind === "synced", changes.lines, sourceName(changes.source));
+    return [reverse ? m.removeLyrics(changes.track.title, what) : m.fillLyrics(changes.track.title, what)];
   }
   if (changes.kind === "artist_external_artwork") {
-    const what = `${changes.artwork.width}×${changes.artwork.height} 的艺人图片，来自 ${sourceName(changes.source)}`;
-    return [reverse ? `移除自动补全的${what}` : `补全 ${what}`];
+    const what = m.artistArtworkWhat(changes.artwork.width, changes.artwork.height, sourceName(changes.source));
+    return [reverse ? m.removeAuto(what) : m.fillIn(what)];
   }
   if (changes.kind === "artist_external_bio") {
-    const what = `${changes.lang === "zh" ? "中文" : "英文"}简介（${changes.length} 字），来自 ${sourceName(changes.source)}`;
-    return [reverse ? `移除自动补全的${what}` : `补全${what}`];
+    const what = m.bioWhat(changes.lang === "zh", changes.length, sourceName(changes.source));
+    return [reverse ? m.removeAuto(what) : m.fillInJoined(what)];
   }
   // 外部对应：撤销就是去掉这些对应（专辑与曲目的对应一并去掉）。
   if (changes.kind === "external_link") {
@@ -299,36 +318,36 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     const album = changes.links.some((link) => link.object_type === "release_group");
     // 只认定到外部专辑（发行组）这一层时，没有具体版本的对应。
     const groupOnly = changes.links.some((link) => link.object_type === "release_group_match") && !changes.links.some((link) => link.object_type === "release");
-    const extra = [album ? "专辑" : null, tracks === 0 ? null : `${tracks} 首曲目`, artists === 0 ? null : `${artists} 位艺人`].filter((part) => part !== null).join("、");
-    const what = `${source}${groupOnly ? " 的专辑" : ""}：${externalReleaseText(changes.external)}`;
-    if (reverse) return [`解除与 ${what} 的匹配`, ...(extra === "" ? [] : [`同时移除${extra}的匹配`])];
-    return [`匹配 ${what}`, `依据${linkMethodLabels[changes.method] ?? changes.method}${extra === "" ? "" : `，同时匹配${extra}`}`];
+    const extra = [album ? m.linkAlbum : null, tracks === 0 ? null : m.linkTracks(tracks), artists === 0 ? null : m.linkArtists(artists)].filter((part) => part !== null).join(m.listJoin);
+    const what = m.linkWhat(source, groupOnly, externalReleaseText(changes.external));
+    if (reverse) return [m.unlink(what), ...(extra === "" ? [] : [m.alsoUnlink(extra)])];
+    return [m.link(what), m.linkBasis(linkMethodLabels[changes.method] ?? changes.method, extra)];
   }
   // 曲目字段（M7 I）：每行带曲目名，字段名是“曲目标题”“曲目艺人”。
   if (changes.kind === "track_correction") {
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-      const note = to.correction === null ? "（恢复为扫描值或自动补全的值）" : "";
-      return `《${changes.track.title}》${trackFieldLabel(field.field)}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
+      const note = to.correction === null ? m.restoredScanOrAuto : "";
+      return m.trackFieldChange(changes.track.title, trackFieldLabel(field.field), displayValue(from.effective, field.field), displayValue(to.effective, field.field), note);
     });
   }
   if (changes.kind === "track_auto_correction") {
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-      const label = `《${changes.track.title}》${trackFieldLabel(field.field)}`;
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${trackAutoText(from.auto, field.field)} → ${trackAutoText(to.auto, field.field)}（页面显示的仍是人工修改或文件中的值）`;
-      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${to.auto === null ? "（取消自动补全）" : ""}`;
+      const label = m.trackFieldLabel(changes.track.title, trackFieldLabel(field.field));
+      if (sameValue(from.effective, to.effective)) return m.autoChanged(label, trackAutoText(from.auto, field.field), trackAutoText(to.auto, field.field));
+      return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), to.auto === null ? m.autoCanceled : "");
     });
   }
   // 自动值作废：依据的扫描值变了，显示回到新的扫描值；撤销是恢复自动值。
   if (changes.kind === "release_auto_invalidation" || changes.kind === "track_auto_invalidation") {
-    const prefix = changes.kind === "track_auto_invalidation" ? `《${changes.track.title}》` : "";
+    const prefix = changes.kind === "track_auto_invalidation" ? m.work(changes.track.title) : "";
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
       const label = `${prefix}${changes.kind === "track_auto_invalidation" ? trackFieldLabel(field.field) : releaseFieldLabel(field.field)}`;
-      const note = reverse ? "（恢复自动值）" : "（标签已更改，自动值作废）";
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值作废，显示不变（页面显示的是人工修改或文件中的值）`;
-      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
+      const note = reverse ? m.restoreAuto : m.tagChanged;
+      if (sameValue(from.effective, to.effective)) return m.invalidatedSame(label);
+      return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), note);
     });
   }
   if (changes.kind === "release_auto_correction") {
@@ -336,15 +355,15 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
       const label = releaseFieldLabel(field.field);
       // 人工修改与文件里的值排在外部值前面：它们在时自动值不显示，显示的值没有变，这时写自动值本身的变化并说明原因。
-      if (sameValue(from.effective, to.effective)) return `${label}：自动值 ${autoText(from.auto, field.field)} → ${autoText(to.auto, field.field)}（页面显示的仍是人工修改或文件中的值）`;
-      const note = to.auto === null ? "（取消自动补全）" : to.auto.mode === "null" ? "（留空）" : "";
-      return `${label}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
+      if (sameValue(from.effective, to.effective)) return m.autoChanged(label, autoText(from.auto, field.field), autoText(to.auto, field.field));
+      const note = to.auto === null ? m.autoCanceled : to.auto.mode === "null" ? m.blankParen : "";
+      return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), note);
     });
   }
   return changes.fields.map((field) => {
     const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
-    const note = to.correction === null ? "（恢复为扫描值）" : to.correction.mode === "null" ? "（留空）" : "";
-    return `${releaseFieldLabel(field.field)}：${displayValue(from.effective, field.field)} → ${displayValue(to.effective, field.field)}${note}`;
+    const note = to.correction === null ? m.restoredScan : to.correction.mode === "null" ? m.blankParen : "";
+    return m.valueChange(releaseFieldLabel(field.field), displayValue(from.effective, field.field), displayValue(to.effective, field.field), note);
   });
 }
 
@@ -367,27 +386,28 @@ export function revertLines(item: Pick<OperationItemDTO, "changes">): string[] {
 
 /** 这条记录现在为什么不能撤销（可以撤销时是 null）：列表在“撤销”按钮的位置写出原因，不让用户猜。 */
 export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "revertible" | "reverted_by" | "release" | "album">): string | null {
+  const m = messagesFor(governanceMessages);
   if (item.revertible) return null;
-  if (item.type === "revert") return "已完成";
+  if (item.type === "revert") return m.stDone;
   // 拆分不可撤销（M7 G）：它就是纠正错误合并的手段，需要时再合并。
-  if (item.type === "artist_split") return "需要时可以重新合并";
-  if (item.reverted_by !== null) return "已撤销";
+  if (item.type === "artist_split") return m.stCanRemerge;
+  if (item.reverted_by !== null) return m.stReverted;
   // 合并、改名、忽略候选可以撤销（M7 G）：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
-  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_alias_add" || item.type === "artist_alias_remove" || item.type === "artist_candidate_ignore") return "之后已有修改";
+  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_alias_add" || item.type === "artist_alias_remove" || item.type === "artist_candidate_ignore") return m.stChangedLater;
   // 自动补全的撤销不看专辑是否可见，也不受之后的人工修改影响：撤不了只可能是同一个字段又被更晚的自动整理改写了。
-  if (item.type === "release_auto_correction" || item.type === "track_auto_correction") return "之后已被自动整理改写";
+  if (item.type === "release_auto_correction" || item.type === "track_auto_correction") return m.stRewrittenByCuration;
   // 曲目的人工修改：撤不了是这首曲目之后又被修改过，或已经不在库里。
-  if (item.type === "track_correction") return "此曲目之后已被修改";
+  if (item.type === "track_correction") return m.stTrackChanged;
   // 外部封面与外部歌词同理：撤不了只可能是它已经不在了（恢复备份后图片文件丢失、被新的一张替换）。
-  if (item.type === "release_external_artwork" || item.type === "track_external_lyrics" || item.type === "artist_external_artwork" || item.type === "artist_external_bio") return "已被替换";
+  if (item.type === "release_external_artwork" || item.type === "track_external_lyrics" || item.type === "artist_external_artwork" || item.type === "artist_external_bio") return m.stReplaced;
   // 外部对应从不被替换：撤不了只可能是其中某一项已经不在（被别的撤销去掉了）。
-  if (item.type === "external_link") return "匹配已被修改";
+  if (item.type === "external_link") return m.stMatchChanged;
   // 认领的撤销不要求新版本可见（它的目的就是把修改还给旧版本），所以不写“专辑已不可见”：能不能撤销只看之后有没有修改。
-  if (item.type === "release_claim") return "之后已有修改";
+  if (item.type === "release_claim") return m.stChangedLater;
   // 整张并入：撤不了是被并入的版本之后又被改动，或（自动合并）之后又有人工的归组、认领或合并。
-  if (item.type === "release_merge" || item.type === "release_auto_merge") return "之后已有修改";
+  if (item.type === "release_merge" || item.type === "release_auto_merge") return m.stChangedLater;
   // 目标是发行的记录看发行，目标是专辑的记录看专辑：专辑没有可见版本了，就没有可以撤销的东西。
   const target = item.release ?? item.album;
-  if (target === null || !target.visible) return "专辑已不可见";
-  return "之后已有修改";
+  if (target === null || !target.visible) return m.stAlbumHidden;
+  return m.stChangedLater;
 }

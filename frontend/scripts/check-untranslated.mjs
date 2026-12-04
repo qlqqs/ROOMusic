@@ -104,7 +104,7 @@ let total = 0;
 for (const target of targets.length > 0 ? targets : ["src"]) {
   for (const file of walk(join(root, target))) {
     const path = relative(root, file);
-    if (/\.test\.tsx?$/.test(path) || path.startsWith("src/test/") || path.endsWith("/messages.ts") || path.endsWith("/decoders.ts") || path.startsWith("src/shared/i18n/") || allow.files.has(path)) continue;
+    if (/\.test\.tsx?$/.test(path) || path.startsWith("src/test/") || /\/messages\.tsx?$/.test(path) || path.endsWith("/decoders.ts") || path.startsWith("src/shared/i18n/") || allow.files.has(path)) continue;
     const fragments = allow.fragments.get(path) ?? [];
     // 写在 messages.ts 以外的 defineMessages(...)：zh 一段是词条本身，不算。
     let inZh = false;

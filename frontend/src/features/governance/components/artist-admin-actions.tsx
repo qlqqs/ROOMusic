@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Combine, History, PencilLine, Split } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { MenuAction } from "../../../shared/ui";
 import type { ArtistCommands } from "../hooks/use-artist-commands";
 import { ArtistCommandNotice } from "./artist-command-notice";
@@ -8,6 +8,8 @@ import { MergeArtistDialog } from "./merge-artist-dialog";
 import { RenameArtistDialog } from "./rename-artist-dialog";
 import { SplitArtistDialog } from "./split-artist-dialog";
 import styles from "./release-admin-actions.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ArtistAdminActionsProps = {
   /** 页面读到的艺人：revision 是人工修改版本号（合并、拆开、改名的预期版本），nameSource 是主名来自最常见写法还是管理员。 */
@@ -16,7 +18,6 @@ type ArtistAdminActionsProps = {
 };
 
 /** “更多”菜单里“管理”分组的组名（与专辑页相同）。 */
-const ADMIN_GROUP = "管理";
 
 /**
  * 艺人页头部里管理员的操作（只有管理员看到；后端仍独立鉴权），与专辑页的 useReleaseAdminActions 同一种组合方式。返回两部分，由页面组合：
@@ -26,6 +27,7 @@ const ADMIN_GROUP = "管理";
  * 菜单项打开对话框时，菜单先把焦点还给“更多”按钮，对话框关闭后焦点回到那里。
  */
 export function useArtistAdminActions({ artist, commands }: ArtistAdminActionsProps): { actions: MenuAction[]; panel: ReactNode } {
+  const m = useMessages(governanceMessages);
   const [dialog, setDialog] = useState<"merge" | "split" | "rename" | null>(null);
   const navigate = useNavigate();
   const open = (next: "merge" | "split" | "rename") => {
@@ -34,11 +36,11 @@ export function useArtistAdminActions({ artist, commands }: ArtistAdminActionsPr
   };
   const close = () => setDialog(null);
   const actions: MenuAction[] = [
-    { id: "merge", group: ADMIN_GROUP, label: "合并艺人…", icon: <Combine size={16} />, onSelect: () => open("merge") },
-    { id: "split", group: ADMIN_GROUP, label: "拆分…", icon: <Split size={16} />, onSelect: () => open("split") },
-    { id: "rename", group: ADMIN_GROUP, label: "修改主名…", icon: <PencilLine size={16} />, onSelect: () => open("rename") },
+    { id: "merge", group: m.adminGroup, label: m.aaMerge, icon: <Combine size={16} />, onSelect: () => open("merge") },
+    { id: "split", group: m.adminGroup, label: m.aaSplit, icon: <Split size={16} />, onSelect: () => open("split") },
+    { id: "rename", group: m.adminGroup, label: m.aaRename, icon: <PencilLine size={16} />, onSelect: () => open("rename") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
-    { id: "operations", group: ADMIN_GROUP, label: "操作记录", icon: <History size={16} />, onSelect: () => void navigate({ to: "/settings/operations", search: { artist: artist.id } }) },
+    { id: "operations", group: m.adminGroup, label: m.activityLog, icon: <History size={16} />, onSelect: () => void navigate({ to: "/settings/operations", search: { artist: artist.id } }) },
   ];
   const panel = (
     <div className={styles.admin}>

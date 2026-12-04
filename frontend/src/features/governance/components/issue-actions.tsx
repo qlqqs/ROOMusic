@@ -14,6 +14,8 @@ import { EditReleaseDialog } from "./edit-release-dialog";
 import { EditTrackDialog } from "./edit-track-dialog";
 import type { ReviewSubject } from "./release-issues-detail";
 import styles from "./issue-actions.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ReleaseRef = Pick<ReleaseIssuesDTO, "release_id" | "revision"> & { title: string };
 
@@ -27,16 +29,18 @@ const INLINE_VALUE_MAX = 20;
 
 /** 核对按钮写明确认的是什么：“确认是 CD”“确实是几个版本”“不需要了”。字段没有值时退回“标记为已核对”。 */
 function confirmText(subject: ReviewSubject): string {
-  if (subject.issue.startsWith("plugin_unverified")) return "保留";
-  if (subject.issue === "grouping") return "确实是几个发行";
-  if (subject.issue === "missing_tracks") return "不再需要";
-  if (subject.issue === "unidentified") return "不需要外部信息";
-  if (subject.issue === "correction_shelved") return "不再修正";
-  if (!("value" in subject) || subject.value === null) return "标记为已核对";
-  return [...subject.value].length > INLINE_VALUE_MAX ? "确认当前值" : `确认是 ${subject.value}`;
+  const m = messagesFor(governanceMessages);
+  if (subject.issue.startsWith("plugin_unverified")) return m.iaKeep;
+  if (subject.issue === "grouping") return m.iaSeveral;
+  if (subject.issue === "missing_tracks") return m.iaNotNeeded;
+  if (subject.issue === "unidentified") return m.iaNoExternal;
+  if (subject.issue === "correction_shelved") return m.iaNoCorrect;
+  if (!("value" in subject) || subject.value === null) return m.iaMarkReviewed;
+  return [...subject.value].length > INLINE_VALUE_MAX ? m.iaConfirmCurrent : m.iaConfirmValue(subject.value);
 }
 
 export function ReviewAction({ subject, release, commands }: { subject: ReviewSubject; release: ReleaseRef; commands: ReleaseCommands }) {
+  const m = useMessages(governanceMessages);
   const label = reviewIssueLabel(subject.issue);
   const rowRef = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
@@ -57,18 +61,18 @@ export function ReviewAction({ subject, release, commands }: { subject: ReviewSu
     commands.dismiss();
     commands.submit({ kind: "review", release: target, revision: release.revision, issue: subject.issue, action, basis: action === "review" ? subject.basis : undefined });
   };
-  const reviewText = pendingAction === "review" ? "正在保存…" : subject.review === null ? confirmText(subject) : "按当前情况重新核对";
-  const unreviewText = pendingAction === "unreview" ? "正在取消…" : "取消核对";
+  const reviewText = pendingAction === "review" ? m.saving : subject.review === null ? confirmText(subject) : m.iaRereview;
+  const unreviewText = pendingAction === "unreview" ? m.canceling : m.iaUnreview;
   // 可访问名称用 aria-label 一次写全：看不见的后缀单独成段时，浏览器会在全角冒号前插入空格。
   return (
     <div ref={rowRef} className={styles.row}>
       {subject.status === "open" ? (
-        <Button icon={<BadgeCheck size={16} />} busy={pendingAction === "review"} aria-label={`${reviewText}：${label}`} onClick={() => submit("review")}>
+        <Button icon={<BadgeCheck size={16} />} busy={pendingAction === "review"} aria-label={m.actionFor(reviewText, label)} onClick={() => submit("review")}>
           {reviewText}
         </Button>
       ) : null}
       {subject.review === null ? null : (
-        <Button icon={<Undo2 size={16} />} busy={pendingAction === "unreview"} aria-label={`${unreviewText}：${label}`} onClick={() => submit("unreview")}>
+        <Button icon={<Undo2 size={16} />} busy={pendingAction === "unreview"} aria-label={m.actionFor(unreviewText, label)} onClick={() => submit("unreview")}>
           {unreviewText}
         </Button>
       )}
@@ -86,6 +90,7 @@ type Editing =
  * 可以核对的字段也有铅笔：核对只是确认当前值，值不对时要能直接改。保存成功后问题页重新读取，结果提示在详情上方。
  */
 export function useFieldIssueActions({ release, commands, refresh }: { release: ReleaseRef; commands: ReleaseCommands; refresh: () => Promise<unknown> | void }) {
+  const m = useMessages(governanceMessages);
   const [editing, setEditing] = useState<Editing | null>(null);
   const open = (next: Editing) => {
     commands.dismiss();
@@ -94,7 +99,7 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
   return {
     header: (
       <Button icon={<PencilLine size={16} />} onClick={() => open({ kind: "release", focus: null, reason: null })}>
-        编辑发行信息
+        {m.erTitleButton}
       </Button>
     ),
     field: (field: FieldIssueDTO) => {
@@ -110,8 +115,8 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
           <Button
             variant="icon"
             icon={<PencilLine size={16} />}
-            label={`在修正曲目信息中修改${trackTitle === "" ? "" : `《${trackTitle}》的`}${name}`}
-            tooltip="在修正曲目信息中修改"
+            label={m.iaEditTrackLabel(trackTitle, name)}
+            tooltip={m.iaEditTrackTip}
             onClick={() => open({ kind: "track", trackId, trackTitle, focus: trackField, reason })}
           />
         );
@@ -122,8 +127,8 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
         <Button
           variant="icon"
           icon={<PencilLine size={16} />}
-          label={`在编辑发行信息中处理${correctionFieldLabels[target]}`}
-          tooltip="在编辑发行信息中修改或确认"
+          label={m.iaEditReleaseLabel(correctionFieldLabels[target])}
+          tooltip={m.iaEditReleaseTip}
           onClick={() => open({ kind: "release", focus: target, reason })}
         />
       );
@@ -151,6 +156,7 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
  * 重新修正同一次点击沿用同一个幂等键。
  */
 export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unidentified" | "correction_shelved" }) {
+  const m = useMessages(governanceMessages);
   const queryClient = useQueryClient();
   const scope = useViewerScope();
   const [key] = useState(newIdempotencyKey);
@@ -161,13 +167,13 @@ export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue:
   };
   const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });
   const retry = useMutation({ mutationFn: () => retryReleaseCorrection(releaseId, key).then((response) => response.data), onSuccess: settled });
-  useMutationToast(recheck, { success: { tone: "info", message: "已加入重新查询队列，结果将由后台写入。" } });
-  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? "此专辑目前没有已搁置的目录。" : "已重新加入修正队列，修正成功后此项将自动消失。" }) });
+  useMutationToast(recheck, { success: { tone: "info", message: m.iaRecheckQueued } });
+  useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? m.iaNoShelved : m.iaRetryQueued }) });
   const mutation = issue === "unidentified" ? recheck : retry;
-  const label = issue === "unidentified" ? "重新查询" : "重新修正";
+  const label = issue === "unidentified" ? m.iaRecheck : m.iaRetryCorrect;
   return (
     <Button icon={<RotateCcw size={16} />} busy={mutation.isPending} disabled={mutation.isSuccess} onClick={() => mutation.mutate()}>
-      {mutation.isSuccess ? `已加入${label}队列` : label}
+      {mutation.isSuccess ? (issue === "unidentified" ? m.iaRecheckDone : m.iaRetryDone) : label}
     </Button>
   );
 }

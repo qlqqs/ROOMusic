@@ -9,12 +9,14 @@ import type { ArtistCandidateDTO, IdentityCandidateDTO, SameExternalCandidateDTO
 import { decideIdentitySuggestion, decideVerification, revertOperation } from "../api/endpoints";
 import type { ArtistCommands } from "../hooks/use-artist-commands";
 import { governanceKeys } from "../query-keys";
-import { SameExternalItem, VerifyIdentityItem, WebIdentityItem, type SameExternalHandled, type Verdict } from "./artist-candidate-sections";
+import { type SameExternalHandled, SameExternalItem, type Verdict, VerifyIdentityItem, WebIdentityItem } from "./artist-candidate-sections";
 import { CandidateItem, type Handled } from "./artist-candidates-view";
 import { governanceFailureMessages } from "./governance-messages";
 import { MergeCandidateDialog } from "./merge-artist-dialog";
 import { UndoOperationButton } from "./undo-operation-button";
 import styles from "./artist-candidates-view.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 export type ArtistCandidateRowDTO = ArtistCandidateDTO | SameExternalCandidateDTO | IdentityCandidateDTO;
 
@@ -31,6 +33,7 @@ function useRevisionOf() {
 }
 
 function NamePane({ candidate, ignored, commands }: PaneProps & { candidate: ArtistCandidateDTO; ignored: boolean }) {
+  const m = useMessages(governanceMessages);
   const revisionOf = useRevisionOf();
   const [handled, setHandled] = useState<Handled | null>(null);
   const [merging, setMerging] = useState(false);
@@ -55,7 +58,7 @@ function NamePane({ candidate, ignored, commands }: PaneProps & { candidate: Art
   const pending = commands.state.status === "pending" && commands.state.command.kind === "ignore" && commands.state.command.artist.id === candidate.left.id;
   return (
     <>
-      {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>关闭</Button>} />}
+      {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>{m.close}</Button>} />}
       <ul className={styles.list} data-single="">
         <CandidateItem
           candidate={candidate}
@@ -76,6 +79,7 @@ function NamePane({ candidate, ignored, commands }: PaneProps & { candidate: Art
 }
 
 function SameExternalPane({ item, commands }: PaneProps & { item: SameExternalCandidateDTO }) {
+  const m = useMessages(governanceMessages);
   const revisionOf = useRevisionOf();
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -111,8 +115,8 @@ function SameExternalPane({ item, commands }: PaneProps & { item: SameExternalCa
   };
   return (
     <>
-      {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>关闭</Button>} />}
-      {restore.isError ? <FailureNotice error={restore.error} action={<Button onClick={() => restore.reset()}>关闭</Button>} /> : null}
+      {loadError === null ? null : <FailureNotice error={loadError} action={<Button onClick={() => setLoadError(null)}>{m.close}</Button>} />}
+      {restore.isError ? <FailureNotice error={restore.error} action={<Button onClick={() => restore.reset()}>{m.close}</Button>} /> : null}
       <ul className={styles.list} data-single="">
         <SameExternalItem
           item={item}
@@ -137,6 +141,7 @@ function SameExternalPane({ item, commands }: PaneProps & { item: SameExternalCa
 }
 
 function IdentityPane({ item, commands }: PaneProps & { item: IdentityCandidateDTO }) {
+  const m = useMessages(governanceMessages);
   const queryClient = useQueryClient();
   const scope = useViewerScope();
   const keys = useRef(new Map<string, string>());
@@ -155,23 +160,23 @@ function IdentityPane({ item, commands }: PaneProps & { item: IdentityCandidateD
   });
   const verify = useMutation({
     mutationFn: ({ itemId, verdict }: { itemId: string; verdict: Verdict }) =>
-      decideVerification(itemId, verdict, verdict === "same" ? "管理员确认是同一位" : "管理员确认不是同一位", keyFor(`${itemId}/${verdict}`)),
+      decideVerification(itemId, verdict, verdict === "same" ? m.apSameReason : m.apDifferentReason, keyFor(`${itemId}/${verdict}`)),
     onSuccess: invalidate,
   });
-  useMutationToast(decide, { success: () => ({ tone: "success", message: decide.variables?.decision === "accept" ? "已采纳这个外部身份" : "已拒绝这条建议" }) });
+  useMutationToast(decide, { success: () => ({ tone: "success", message: decide.variables?.decision === "accept" ? m.apAccepted : m.apDeclined }) });
   // 撤销之后再判定是一次新操作：换新的幂等键，判定按钮回来。
   const undone = () => {
     keys.current.clear();
     verify.reset();
   };
   useMutationToast(verify, {
-    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? "已确认是同一位艺人" : "已确认不是同一位艺人", action: <UndoOperationButton operationId={data.operation_id} onUndone={undone} /> }),
-    failure: { title: "无法保存核对结果", messages: governanceFailureMessages },
+    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? m.apSame : m.apDifferent, action: <UndoOperationButton operationId={data.operation_id} onUndone={undone} /> }),
+    failure: { title: m.apSaveFailed, messages: governanceFailureMessages },
   });
   const identity = item.identity;
   return (
     <>
-      {decide.isError ? <FailureNotice error={decide.error} action={<Button onClick={() => decide.reset()}>关闭</Button>} /> : null}
+      {decide.isError ? <FailureNotice error={decide.error} action={<Button onClick={() => decide.reset()}>{m.close}</Button>} /> : null}
       <ul className={styles.list} data-single="">
         {identity.kind === "resolve_artist_identity" ? (
           <WebIdentityItem

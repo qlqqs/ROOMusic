@@ -1,15 +1,17 @@
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { Button, DialogBody, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbum, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
+import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, useAlbum, useAlbumSearchResults } from "../../catalog";
 import type { MergePreviewDTO } from "../api/decoders";
 import { useMergePreview } from "../hooks/use-merge-preview";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { governanceFailureMessages } from "./governance-messages";
 import styles from "./join-album-dialog.module.css";
 import own from "./merge-release-dialog.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type MergeReleaseDialogProps = {
   open: boolean;
@@ -49,33 +51,36 @@ function VersionOptions({ versions, name, selectedId, disabled, legend, onSelect
 
 /** 这张专辑的其他版本；只有当前版本时什么也不显示。 */
 function SiblingVersions({ groupId, releaseId, selectedId, disabled, onSelect }: { groupId: string; releaseId: string; selectedId: string | null; disabled: boolean; onSelect: (version: VersionChoice) => void }) {
+  const m = useMessages(governanceMessages);
   const album = useAlbum(groupId);
   const siblings = album.data?.releases.filter((version) => version.id !== releaseId) ?? [];
   if (siblings.length === 0) return null;
-  return <VersionOptions versions={siblings} name="merge-sibling" legend="此专辑的其他发行" selectedId={selectedId} disabled={disabled} onSelect={onSelect} />;
+  return <VersionOptions versions={siblings} name="merge-sibling" legend={m.mrSiblings} selectedId={selectedId} disabled={disabled} onSelect={onSelect} />;
 }
 
 /** 搜到的专辑里选一个之后，列出它的版本（不含目标本身）。 */
 function AlbumVersions({ groupId, releaseId, selectedId, disabled, onSelect }: { groupId: string; releaseId: string; selectedId: string | null; disabled: boolean; onSelect: (version: VersionChoice) => void }) {
+  const m = useMessages(governanceMessages);
   const album = useAlbum(groupId);
   if (album.data === undefined) {
-    return album.isError ? <LoadFailure error={album.error} onRetry={album.refetch} title="无法加载专辑的发行" /> : <Skeleton label="正在加载专辑的发行…" lines={2} />;
+    return album.isError ? <LoadFailure error={album.error} onRetry={album.refetch} title={m.mrLoadFailed} /> : <Skeleton label={m.mrLoading} lines={2} />;
   }
   const versions = album.data.releases.filter((version) => version.id !== releaseId);
-  if (versions.length === 0) return <p className={styles.hint}>此专辑没有其他可并入的发行。</p>;
-  return <VersionOptions versions={versions} name="merge-found" legend={`《${album.data.representative.title}》的发行`} selectedId={selectedId} disabled={disabled} onSelect={onSelect} />;
+  if (versions.length === 0) return <p className={styles.hint}>{m.mrNoOthers}</p>;
+  return <VersionOptions versions={versions} name="merge-found" legend={m.mrReleasesOf(album.data.representative.title)} selectedId={selectedId} disabled={disabled} onSelect={onSelect} />;
 }
 
 function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }: { query: string; currentGroupId: string; selectedId: string | null; disabled: boolean; onSelect: (group: ReleaseGroupSummaryDTO) => void }) {
+  const m = useMessages(governanceMessages);
   const results = useAlbumSearchResults(query);
   if (results.data === undefined) {
-    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="无法搜索专辑" /> : <Skeleton label="正在搜索专辑…" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title={m.searchFailed} /> : <Skeleton label={m.searching} lines={3} />;
   }
   const groups = results.data.items.filter((group) => group.id !== currentGroupId);
-  if (groups.length === 0) return <p className={styles.hint}>没有找到其他专辑。请尝试其他搜索词。</p>;
+  if (groups.length === 0) return <p className={styles.hint}>{m.mrNoAlbums}</p>;
   return (
     <fieldset className={styles.results} disabled={disabled}>
-      <legend className={styles.legend}>选择专辑</legend>
+      <legend className={styles.legend}>{m.chooseAlbum}</legend>
       <ul className={styles.list}>
         {groups.map((group) => (
           <li key={group.id}>
@@ -88,7 +93,7 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
                 <span className={styles.optionTitle}>{group.representative.title}</span>{" "}
                 <span className={styles.optionMeta}>
                   {albumArtistOf(group.representative)} · {albumMeta(group.representative)}
-                  {group.release_count > 1 ? ` · ${group.release_count} 个发行` : ""}
+                  {group.release_count > 1 ? m.releasesSuffix(group.release_count) : ""}
                 </span>
               </span>
             </label>
@@ -101,34 +106,37 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
 
 /** 合并期间不生效、撤销之后恢复的来源上的内容；没有时是 null。 */
 function hiddenText(preview: MergePreviewDTO): string | null {
+  const m = messagesFor(governanceMessages);
   const { hidden } = preview;
   const parts = [
-    hidden.corrections === 0 ? null : `${formatCount(hidden.corrections)} 项信息修正`,
-    hidden.reviews === 0 ? null : `${formatCount(hidden.reviews)} 项问题核对`,
-    hidden.default_version ? "默认发行的设定" : null,
-    hidden.external_artwork ? "自动补全的封面" : null,
-    hidden.links === 0 ? null : "外部信息的匹配",
-    hidden.artist_overrides === 0 ? null : "按专辑指定的艺人",
+    hidden.corrections === 0 ? null : m.mrCorrections(formatCount(hidden.corrections)),
+    hidden.reviews === 0 ? null : m.mrReviews(formatCount(hidden.reviews)),
+    hidden.default_version ? m.mrDefault : null,
+    hidden.external_artwork ? m.mrArtwork : null,
+    hidden.links === 0 ? null : m.mrLinks,
+    hidden.artist_overrides === 0 ? null : m.mrArtists,
   ].filter((part) => part !== null);
-  return parts.length === 0 ? null : `《${preview.source.title}》上的${parts.join("、")}在合并期间不生效，撤销后恢复。`;
+  return parts.length === 0 ? null : m.mrHidden(preview.source.title, parts.join(m.listJoin));
 }
 
 /** 一碟的说明：“第 2 碟 · 来自《…》 · 12 首”；碟有自己的标题时写上（扫描给没有标题的碟记的是“Medium”）。 */
 function mediumText(medium: MergePreviewDTO["media"][number], preview: MergePreviewDTO): string {
+  const m = messagesFor(governanceMessages);
   const from = medium.from_release === preview.source.id ? preview.source.title : preview.target.title;
-  const title = medium.title === "" || medium.title === "Medium" ? "" : ` · ${medium.title}`;
-  return `第 ${medium.position_after} 碟${title} · 来自《${from}》 · ${formatCount(medium.track_count)} 首`;
+  const title = medium.title === "" || medium.title === "Medium" ? "" : medium.title;
+  return m.mrMedium(medium.position_after, title, from, formatCount(medium.track_count));
 }
 
 function MergePreview({ release, source, commands, onClose }: { release: ReleaseTarget; source: VersionChoice; commands: ReleaseCommands; onClose: () => void }) {
+  const m = useMessages(governanceMessages);
   const preview = useMergePreview(release.id, source.id);
   const state = commands.state;
   const pending = state.status === "pending" && state.command.kind === "merge";
   const failed = state.status === "failed" && state.command.kind === "merge" ? state : null;
   if (preview.status === "error") {
-    return <QueryFailure query={preview} messages={governanceFailureMessages} title="不能并入此发行" />;
+    return <QueryFailure query={preview} messages={governanceFailureMessages} title={m.mrCannot} />;
   }
-  if (preview.data === undefined) return <Skeleton label="正在生成合并预览…" lines={4} />;
+  if (preview.data === undefined) return <Skeleton label={m.mrPreviewing} lines={4} />;
   const data = preview.data;
   const hidden = hiddenText(data);
   const confirm = () => {
@@ -141,9 +149,9 @@ function MergePreview({ release, source, commands, onClose }: { release: Release
   return (
     <section className={own.preview} aria-labelledby="merge-preview-title">
       <h3 id="merge-preview-title" className={own.previewTitle}>
-        并入后的《{data.target.title}》
+        {m.mrAfter(data.target.title)}
       </h3>
-      <ol className={own.media} aria-label="并入后的碟">
+      <ol className={own.media} aria-label={m.mrMedia}>
         {data.media.map((medium) => (
           <li key={medium.medium_id} data-source={medium.from_release === data.source.id ? "" : undefined}>
             {mediumText(medium, data)}
@@ -151,19 +159,19 @@ function MergePreview({ release, source, commands, onClose }: { release: Release
         ))}
       </ol>
       <ul className={own.notes}>
-        <li>《{data.source.title}》不再单独出现；重新扫描之后合并仍然保持。</li>
+        <li>{m.mrSourceGone(data.source.title)}</li>
         {hidden === null ? null : <li>{hidden}</li>}
-        {data.favorites_moved === 0 ? null : <li>《{data.source.title}》所在的专辑已没有其他发行，{formatCount(data.favorites_moved)} 个相关收藏将转移到此专辑，撤销时转回。</li>}
-        <li>之后可以在此发行的“管理”或操作记录中撤销。</li>
+        {data.favorites_moved === 0 ? null : <li>{m.mrFavorites(data.source.title, formatCount(data.favorites_moved))}</li>}
+        <li>{m.mrUndoHint}</li>
       </ul>
       {failed === null ? null : failed.uncertain ? (
-        <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+        <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.outcomeUnknown} />
       ) : isHttpFailure(failed.failure, 409, "merge_changed") ? (
-        <Notice tone="warning" title="两个发行已被修改">
-          预览已重新加载，请查看后再并入。
+        <Notice tone="warning" title={m.mrChanged}>
+          {m.mrChangedBody}
         </Notice>
       ) : (
-        <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法并入" />
+        <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.mrFailed} />
       )}
       <div className={styles.actions}>
         <Button
@@ -173,10 +181,10 @@ function MergePreview({ release, source, commands, onClose }: { release: Release
           }}
           disabled={pending}
         >
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} onClick={confirm}>
-          {pending ? "正在并入…" : failed?.uncertain ? "重试并入" : `将《${data.source.title}》并入此发行`}
+          {pending ? m.mrMerging : failed?.uncertain ? m.mrRetry : m.mrConfirm(data.source.title)}
         </Button>
       </div>
     </section>
@@ -184,6 +192,7 @@ function MergePreview({ release, source, commands, onClose }: { release: Release
 }
 
 function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onClose }: Omit<MergeReleaseDialogProps, "open"> & { titleId: string; headingRef: RefObject<HTMLHeadingElement | null> }) {
+  const m = useMessages(governanceMessages);
   const [source, setSource] = useState<VersionChoice | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState<string | undefined>(undefined);
@@ -198,12 +207,12 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (utf8ByteLength(draft.trim()) > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词过长。");
+      setSearchError(m.queryTooLong);
       return;
     }
     const text = parseSearchText(draft);
     if (text === undefined) {
-      setSearchError("请输入搜索词。");
+      setSearchError(m.queryEmpty);
       return;
     }
     setSearchError(null);
@@ -213,15 +222,15 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
 
   return (
     <>
-      <DialogHeader titleId={titleId} title="将另一个发行并入此发行" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.mrTitle} headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       <DialogBody>
-      <p className={styles.lead}>扫描把一张专辑拆成了几个发行时（例如每张碟各成一个），选一个发行，它的全部碟会接在《{release.title}》后面，合成一个发行。</p>
+      <p className={styles.lead}>{m.mrLead(release.title)}</p>
       <SiblingVersions groupId={groupId} releaseId={release.id} selectedId={source?.id ?? null} disabled={pending} onSelect={choose} />
-      <form role="search" aria-label="搜索其他专辑的发行" className={styles.search} onSubmit={search}>
+      <form role="search" aria-label={m.mrSearchForm} className={styles.search} onSubmit={search}>
         <div className={styles.searchRow}>
           <div className={styles.searchField}>
             <TextField
-              label="搜索其他专辑"
+              label={m.mrSearchLabel}
               type="text"
               inputMode="search"
               enterKeyHint="search"
@@ -234,7 +243,7 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
           </div>
           <div className={styles.searchButton}>
             <Button type="submit" disabled={pending}>
-              搜索
+              {m.search}
             </Button>
           </div>
         </div>
@@ -243,7 +252,7 @@ function MergeReleaseForm({ titleId, headingRef, release, groupId, commands, onC
       {albumId === null ? null : <AlbumVersions groupId={albumId} releaseId={release.id} selectedId={source?.id ?? null} disabled={pending} onSelect={choose} />}
       {source === null ? (
         <div className={styles.actions}>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{m.cancel}</Button>
         </div>
       ) : (
         <MergePreview release={release} source={source} commands={commands} onClose={onClose} />

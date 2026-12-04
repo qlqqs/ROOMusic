@@ -1,8 +1,10 @@
 import { CircleAlert, X } from "lucide-react";
-import { useId, type ClipboardEvent, type KeyboardEvent } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useId } from "react";
 import { Button } from "../../../shared/ui";
 import { addGenres, hasGenreSeparator } from "../field-draft";
 import styles from "./genre-tags-input.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type GenreTagsInputProps = {
   label: string;
@@ -19,6 +21,7 @@ type GenreTagsInputProps = {
  * 粘贴“a; b”拆成两个；输入框为空时退格删掉最后一个；重复的不再添加。
  */
 export function GenreTagsInput({ label, list, text, error, onChange }: GenreTagsInputProps) {
+  const m = useMessages(governanceMessages);
   const id = useId();
   const errorId = `${id}-error`;
   const commit = (value: string) => onChange(addGenres(list, value), "");
@@ -55,7 +58,7 @@ export function GenreTagsInput({ label, list, text, error, onChange }: GenreTags
             {list.map((genre, index) => (
               <li key={genre} className={styles.tag}>
                 <span>{genre}</span>
-                <Button variant="icon" icon={<X size={12} />} label={`删除 ${genre}`} onClick={() => onChange(list.filter((_, at) => at !== index), text)} />
+                <Button variant="icon" icon={<X size={12} />} label={m.gtRemove(genre)} onClick={() => onChange(list.filter((_, at) => at !== index), text)} />
               </li>
             ))}
           </ul>
@@ -64,7 +67,7 @@ export function GenreTagsInput({ label, list, text, error, onChange }: GenreTags
           id={id}
           className={styles.input}
           value={text}
-          placeholder="添加流派"
+          placeholder={m.gtAdd}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}

@@ -13,6 +13,8 @@ import { displayValue, trackFieldLabels } from "../labels";
 import { governanceKeys } from "../query-keys";
 import styles from "./edit-release-dialog.module.css";
 import { governanceFailureMessages } from "./governance-messages";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type TrackField = TrackCorrectionStateDTO["fields"][number];
 type Draft = { custom: boolean; text: string };
@@ -20,26 +22,27 @@ type FieldValueJSON = TrackField["effective_value"];
 
 const trackMessages: Readonly<Record<string, string>> = {
   ...governanceFailureMessages,
-  revision_conflict: "此曲目已被修改，已重新加载，请核对后再保存。",
-  no_changes: "与当前显示的内容相同，没有需要保存的修改。",
+  get revision_conflict() { return messagesFor(governanceMessages).etRevision; },
+  get no_changes() { return messagesFor(governanceMessages).etNoChanges; },
 };
 
 /** 一行一项的字段：角色署名每行“角色：名字”，作品每行一个作品名；歌词是多行原文。 */
 const MULTILINE: readonly TrackCorrectableField[] = ["role_credits", "works", "lyrics"];
 const REQUIRED: readonly TrackCorrectableField[] = ["title", "artist"];
 const hints: Partial<Record<TrackCorrectableField, string>> = {
-  role_credits: "每行一位，格式为“作曲：张三”；角色可以使用中文名或 composer 这样的键。",
-  works: "每行一个作品名。",
-  track_number: "可以是数字，也可以是 A1 这样的面编号。",
+  get role_credits() { return messagesFor(governanceMessages).etHintCredits; },
+  get works() { return messagesFor(governanceMessages).etHintWorks; },
+  get track_number() { return messagesFor(governanceMessages).etHintTrackNumber; },
 };
 
 type WorkJSON = { title: string; mbid?: string; credits: { role: string; name: string; mbid?: string }[] };
 
 /** 值在输入框里的写法。 */
 function textOf(field: TrackCorrectableField, value: FieldValueJSON | null | undefined): string {
+  const m = messagesFor(governanceMessages);
   if (value === null || value === undefined) return "";
   if (field === "role_credits" && Array.isArray(value)) {
-    return (value as { role: string; name: string }[]).map((credit) => `${creditRoleLabel(credit.role)}：${credit.name}`).join("\n");
+    return (value as { role: string; name: string }[]).map((credit) => `${creditRoleLabel(credit.role)}${m.roleSep}${credit.name}`).join("\n");
   }
   if (field === "works" && Array.isArray(value)) return (value as WorkJSON[]).map((work) => work.title).join("\n");
   return typeof value === "string" ? value : String(value);
@@ -47,17 +50,18 @@ function textOf(field: TrackCorrectableField, value: FieldValueJSON | null | und
 
 /** 输入框里的文字换成要提交的值；不合格式时给出错误。空内容表示留空（标题与艺人除外）。 */
 function valueOf(field: TrackField, text: string): { value: FieldValueJSON | null } | { error: string } {
+  const m = messagesFor(governanceMessages);
   const label = trackFieldLabels[field.field] ?? field.field;
   const trimmed = field.field === "lyrics" ? text.replace(/\s+$/u, "") : text.trim();
-  if (trimmed === "") return REQUIRED.includes(field.field) ? { error: `${label}不能留空。` } : { value: null };
+  if (trimmed === "") return REQUIRED.includes(field.field) ? { error: m.draftCannotBlank(label) } : { value: null };
   switch (field.field) {
     case "disc_number":
-      return /^\d{1,3}$/.test(trimmed) && Number(trimmed) >= 1 ? { value: Number(trimmed) } : { error: "请填写从 1 开始的碟号。" };
+      return /^\d{1,3}$/.test(trimmed) && Number(trimmed) >= 1 ? { value: Number(trimmed) } : { error: m.etDiscNumber };
     case "role_credits": {
       const credits: { role: string; name: string }[] = [];
       for (const line of trimmed.split("\n").map((item) => item.trim()).filter((item) => item !== "")) {
         const match = /^([^：:]+)[：:](.+)$/u.exec(line);
-        if (match === null || match[1] === undefined || match[2] === undefined || match[2].trim() === "") return { error: `“${line}”应写成“角色：名称”。` };
+        if (match === null || match[1] === undefined || match[2] === undefined || match[2].trim() === "") return { error: m.etRoleFormat(line) };
         credits.push({ role: creditRoleKey(match[1]), name: match[2].trim() });
       }
       return { value: credits };
@@ -104,6 +108,7 @@ function planOf(state: TrackCorrectionStateDTO, edits: Partial<Record<TrackCorre
 type FieldEditorProps = { field: TrackField; focused: boolean; reason: string | null; draft: Draft; error: string | null; disabled: boolean; onChange: (draft: Draft) => void };
 
 function FieldEditor({ field, focused, reason, draft, error, disabled, onChange }: FieldEditorProps) {
+  const m = useMessages(governanceMessages);
   const ref = useRef<HTMLFieldSetElement>(null);
   // 从元数据页的字段条目打开时定位到这个字段（与编辑发行信息相同：滚到中间、焦点落在选中的单选项上、金色框）。
   useEffect(() => {
@@ -120,28 +125,28 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
         {label}
         {field.correction === null ? null : (
           <StatusTag tone="accent" icon={<PencilLine size={12} />}>
-            人工修正
+            {m.manualCorrection}
           </StatusTag>
         )}
       </legend>
       {focused && reason !== null ? (
         <p className={styles.focusReason}>
-          <TriangleAlert size={13} aria-hidden="true" /> 无法确定：{reason}
+          <TriangleAlert size={13} aria-hidden="true" /> {m.undetermined(reason)}
         </p>
       ) : null}
       <div className={styles.facts}>
         <p className={styles.fact}>
-          <span className={styles.factLabel}>扫描值</span>
+          <span className={styles.factLabel}>{m.scannedValue}</span>
           <span className={styles.factValue}>{displayValue(field.scan_value, field.field)}</span>
           {field.uncertain ? (
             <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
-              扫描结果不确定
+              {m.scanUncertain}
             </StatusTag>
           ) : null}
         </p>
         {field.auto === null || !autoShown ? null : (
           <p className={styles.fact}>
-            <span className={styles.factLabel}>自动补全</span>
+            <span className={styles.factLabel}>{m.autoFilled}</span>
             <span className={styles.factValue}>{displayValue(field.auto.value ?? null, field.field)}</span>
             <StatusTag tone="neutral" icon={<Wand size={12} />}>
               {sourceName(field.auto.provider)}
@@ -152,16 +157,16 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
       <div className={styles.modes}>
         <label className={styles.mode}>
           <input type="radio" name={name} checked={!draft.custom} onChange={() => onChange({ ...draft, custom: false })} />
-          {autoShown ? "使用自动补全的值" : "使用扫描值"}
+          {autoShown ? m.modeAuto : m.modeScan}
         </label>
         <label className={styles.mode}>
           <input type="radio" name={name} checked={draft.custom} onChange={() => onChange({ ...draft, custom: true })} />
-          自定义
+          {m.modeCustom}
         </label>
       </div>
       {!draft.custom ? null : MULTILINE.includes(field.field) ? (
         <TextArea
-          label={`${label}（自定义）`}
+          label={m.customLabel(label)}
           value={draft.text}
           error={error}
           rows={field.field === "lyrics" ? 8 : 4}
@@ -170,7 +175,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
         />
       ) : (
         <TextField
-          label={`${label}（自定义）`}
+          label={m.customLabel(label)}
           value={draft.text}
           error={error}
           autoComplete="off"
@@ -186,6 +191,7 @@ function FieldEditor({ field, focused, reason, draft, error, disabled, onChange 
 type EditFieldsProps = { state: TrackCorrectionStateDTO; trackId: string; focusField: TrackCorrectableField | null; focusReason: string | null; refresh: () => Promise<unknown> | void; onClose: () => void };
 
 function EditFields({ state, trackId, focusField, focusReason, refresh, onClose }: EditFieldsProps) {
+  const m = useMessages(governanceMessages);
   const summaryId = useId();
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -209,7 +215,7 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
   const failure = save.isError ? failureOf(save.error) : null;
   const uncertain = failure !== null && isOutcomeUncertain(failure);
   const summary =
-    errorCount > 0 ? `有 ${errorCount} 个字段需要修正后才能保存。` : plan.fields.length === 0 ? "还没有修改任何字段。" : `将修改：${plan.fields.map((field) => trackFieldLabels[field] ?? field).join("、")}。`;
+    errorCount > 0 ? m.fieldsNeedFix(errorCount) : plan.fields.length === 0 ? m.noChangesYet : m.willChange(plan.fields.map((field) => trackFieldLabels[field] ?? field).join(m.listJoin));
   return (
     <>
       <DialogBody>
@@ -233,11 +239,11 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
         notes={
           save.isError ? (
             isHttpFailure(failure, 409, "revision_conflict") ? (
-              <Notice tone="warning" title="此曲目已被修改">
-                已重新加载，你的输入已保留，请核对后再保存。
+              <Notice tone="warning" title={m.trackChanged}>
+                {m.reloadedKept}
               </Notice>
             ) : (
-              <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? "无法确认结果" : "无法保存"} />
+              <FailureNotice error={save.error} context="write" messages={trackMessages} title={uncertain ? m.outcomeUnknown : m.saveFailed} />
             )
           ) : undefined
         }
@@ -248,10 +254,10 @@ function EditFields({ state, trackId, focusField, focusReason, refresh, onClose 
         }
       >
         <Button onClick={onClose} disabled={save.isPending}>
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={save.isPending} disabled={(plan.fields.length === 0 || errorCount > 0) && !uncertain} aria-describedby={summaryId} onClick={() => save.mutate()}>
-          {save.isPending ? "正在保存…" : uncertain ? "重试保存" : "保存修改"}
+          {save.isPending ? m.saving : uncertain ? m.retrySave : m.saveChanges}
         </Button>
       </DialogFooter>
     </>
@@ -280,6 +286,7 @@ export function EditTrackDialog({
   refresh: () => Promise<unknown> | void;
   onClose: () => void;
 }) {
+  const m = useMessages(governanceMessages);
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const { generation } = useViewerScope();
@@ -294,16 +301,16 @@ export function EditTrackDialog({
   const gone = corrections.isError && isHttpFailure(failureOf(corrections.error), 404);
   return (
     <ModalDialog open titleId={titleId} initialFocus={headingRef} size="lg" onRequestClose={onClose}>
-      <DialogHeader titleId={titleId} title={`修正曲目信息：${trackTitle}`} headingRef={headingRef} onClose={onClose} />
+      <DialogHeader titleId={titleId} title={m.etTitle(trackTitle)} headingRef={headingRef} onClose={onClose} />
       {corrections.data !== undefined ? (
         <EditFields state={corrections.data} trackId={trackId} focusField={focusField} focusReason={focusReason} refresh={refresh} onClose={onClose} />
       ) : (
         <>
           <DialogBody>
             {corrections.isError ? (
-              gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title="无法加载曲目信息" />
+              gone ? <FailureNotice error={corrections.error} messages={trackMessages} /> : <LoadFailure error={corrections.error} messages={trackMessages} onRetry={corrections.refetch} title={m.etLoadFailed} />
             ) : (
-              <Skeleton label="正在加载曲目信息…" lines={4} />
+              <Skeleton label={m.etLoading} lines={4} />
             )}
           </DialogBody>
         </>

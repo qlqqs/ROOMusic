@@ -1,7 +1,9 @@
-import { MAX_GENRES, type CorrectableField, type CorrectionFieldDTO, type CorrectionStateDTO, type FieldValue } from "./api/decoders";
+import { type CorrectableField, type CorrectionFieldDTO, type CorrectionStateDTO, type FieldValue, MAX_GENRES } from "./api/decoders";
 import type { CorrectionChangeBody, CorrectionChanges } from "./api/endpoints";
 import { canBeEmpty, correctionFieldLabels } from "./labels";
 import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../catalog/format";
+import { messagesFor } from "../../shared/i18n";
+import { governanceMessages } from "./messages";
 
 // 编辑发行信息的草稿模型。每个字段三选一：使用扫描值（没有修正）、自定义（改成某个值）、留空（明确设为空）。
 // 草稿只记录用户动过的字段（DraftEdits）：没动过的字段始终显示最新的基线，所以别人在此期间改了某个字段、基线刷新之后，
@@ -97,34 +99,35 @@ export function draftOf(field: CorrectionFieldDTO, edits: DraftEdits): FieldDraf
 
 /** 字段输入的校验错误；通过时是 null。只有“自定义”需要检查内容，“留空”只检查这个字段能不能留空。 */
 export function fieldError(field: CorrectableField, draft: FieldDraft): string | null {
+  const m = messagesFor(governanceMessages);
   const label = correctionFieldLabels[field];
   if (draft.mode === "scan") return null;
-  if (draft.mode === "empty") return canBeEmpty(field) ? null : `${label}不能留空。`;
+  if (draft.mode === "empty") return canBeEmpty(field) ? null : m.draftCannotBlank(label);
   if (field === "album_type") {
     // 选择框只给出类型表里的值；一个都没选时按“留空”提交，不算错误。
-    return draft.list.filter(isPrimaryAlbumType).length > 1 ? "主类型只能选一个。" : null;
+    return draft.list.filter(isPrimaryAlbumType).length > 1 ? m.draftOnePrimary : null;
   }
   if (field === "genre") {
     // 一个都没有时按“留空”提交，不算错误。
     const genres = genresOf(draft);
-    if (genres.length > MAX_GENRES) return `最多 ${MAX_GENRES} 个。`;
-    if (genres.some(hasControlCharacter)) return "含有不允许的字符。";
-    if (genres.some((genre) => new TextEncoder().encode(genre).length > MAX_TEXT_BYTES)) return "内容过长。";
+    if (genres.length > MAX_GENRES) return m.draftMaxGenres(MAX_GENRES);
+    if (genres.some(hasControlCharacter)) return m.draftBadChars;
+    if (genres.some((genre) => new TextEncoder().encode(genre).length > MAX_TEXT_BYTES)) return m.draftTooLong;
     return null;
   }
   const text = normalizeText(draft.text);
-  if (text === "") return canBeEmpty(field) ? "请输入内容；如需清空此字段，请选择“留空”。" : `${label}不能为空。`;
+  if (text === "") return canBeEmpty(field) ? m.draftEnterOrBlank : m.draftCannotEmpty(label);
   if (field === "year") {
-    return /^\d{1,4}$/.test(text) && Number(text) >= 1 ? null : "请填写有效的年份。";
+    return /^\d{1,4}$/.test(text) && Number(text) >= 1 ? null : m.draftYear;
   }
   if (field === "release_date" || field === "first_release_date") {
-    return validDate(text) ? null : "请按 2021、2021-05 或 2021-05-14 填写。";
+    return validDate(text) ? null : m.draftDate;
   }
   if (field === "country") {
-    return /^[A-Za-z]{2}$/.test(text) ? null : "请填写两位地区代码，如 CN、JP、US；全球写 XW。";
+    return /^[A-Za-z]{2}$/.test(text) ? null : m.draftCountry;
   }
-  if (hasControlCharacter(text)) return "含有不允许的字符。";
-  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return "内容过长。";
+  if (hasControlCharacter(text)) return m.draftBadChars;
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) return m.draftTooLong;
   return null;
 }
 

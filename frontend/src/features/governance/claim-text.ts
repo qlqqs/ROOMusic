@@ -2,17 +2,20 @@ import type { FieldJSON } from "../catalog/api/decoders";
 import type { ClaimDetailDTO, ClaimEntryDTO, ClaimItemDTO, ClaimResultDTO, ClaimSuggestionDTO, ReviewableIssue } from "./api/decoders";
 import { sourceName } from "./change-summary";
 import { displayValue, releaseFieldLabel, reviewIssueLabel, trackFieldLabel } from "./labels";
+import { messagesFor } from "../../shared/i18n";
+import { governanceMessages } from "./messages";
 
 /** 列表行与详情里一句话说明旧版本留着什么，如“修正 3 项 · 曲目修正 2 项 · 专辑 · 默认版本 · 外部对应 1 项 · 不再提出 1 项 · 核对 1 项”；没有的类别不写。 */
 export function holdsText(holds: ClaimEntryDTO["holds"]): string {
+  const m = messagesFor(governanceMessages);
   const parts: string[] = [];
-  if (holds.corrections.length > 0) parts.push(`修正 ${holds.corrections.length} 项`);
-  if (holds.track_corrections > 0) parts.push(`曲目修正 ${holds.track_corrections} 项`);
-  if (holds.album) parts.push("专辑");
-  if (holds.default) parts.push("默认发行");
-  if (holds.links > 0) parts.push(`外部匹配 ${holds.links} 项`);
-  if (holds.suppressions > 0) parts.push(`已忽略 ${holds.suppressions} 项`);
-  if (holds.reviews.length > 0) parts.push(`核对 ${holds.reviews.length} 项`);
+  if (holds.corrections.length > 0) parts.push(m.holdsCorrections(holds.corrections.length));
+  if (holds.track_corrections > 0) parts.push(m.claimTrackCorrections(holds.track_corrections));
+  if (holds.album) parts.push(m.claimAlbum);
+  if (holds.default) parts.push(m.claimDefault);
+  if (holds.links > 0) parts.push(m.claimLinks(holds.links));
+  if (holds.suppressions > 0) parts.push(m.claimSuppressions(holds.suppressions));
+  if (holds.reviews.length > 0) parts.push(m.holdsReviews(holds.reviews.length));
   return parts.join(" · ");
 }
 
@@ -23,11 +26,13 @@ export function locationText(location: ClaimEntryDTO["location"]): string {
 
 /** 修正字段与核对类别的中文名列表，如“标题、流派”。 */
 export function correctionNames(fields: readonly string[]): string {
-  return fields.map((field) => releaseFieldLabel(field)).join("、");
+  const m = messagesFor(governanceMessages);
+  return fields.map((field) => releaseFieldLabel(field)).join(m.listJoin);
 }
 
 export function reviewNames(issues: readonly ReviewableIssue[]): string {
-  return issues.map((issue) => reviewIssueLabel(issue)).join("、");
+  const m = messagesFor(governanceMessages);
+  return issues.map((issue) => reviewIssueLabel(issue)).join(m.listJoin);
 }
 
 /**
@@ -35,18 +40,19 @@ export function reviewNames(issues: readonly ReviewableIssue[]): string {
  * 理由码按字符串解码，后端新增理由时原样显示，不让页面失败。
  */
 export function suggestionReasonText(suggestion: Pick<ClaimSuggestionDTO, "reasons" | "same_files">): string {
+  const m = messagesFor(governanceMessages);
   return suggestion.reasons
     .map((reason) => {
       switch (reason) {
         case "same_files":
-          return `同样的文件（${suggestion.same_files} 个）`;
+          return m.sameFiles(suggestion.same_files);
         case "same_directory":
-          return "同一目录";
+          return m.sameDirectory;
         default:
           return reason;
       }
     })
-    .join("、");
+    .join(m.listJoin);
 }
 
 /**
@@ -54,114 +60,122 @@ export function suggestionReasonText(suggestion: Pick<ClaimSuggestionDTO, "reaso
  * 新版本已经接替了旧版本。
  */
 export function claimResultText(sourceTitle: string, targetTitle: string, result: ClaimResultDTO): string {
+  const m = messagesFor(governanceMessages);
   const part = (summary: ClaimResultDTO["moved"]): string | null => {
     const parts = [
-      summary.corrections.length === 0 ? null : `修正 ${correctionNames(summary.corrections)}`,
-      summary.track_corrections === undefined ? null : `曲目修正 ${summary.track_corrections} 项`,
-      summary.album ? "专辑" : null,
-      summary.links === undefined ? null : `外部匹配 ${summary.links} 项`,
-      summary.suppressions === undefined ? null : `已忽略 ${summary.suppressions} 项`,
-      summary.reviews.length === 0 ? null : `核对 ${reviewNames(summary.reviews)}`,
+      summary.corrections.length === 0 ? null : m.claimCorrections(correctionNames(summary.corrections)),
+      summary.track_corrections === undefined ? null : m.claimTrackCorrections(summary.track_corrections),
+      summary.album ? m.claimAlbum : null,
+      summary.links === undefined ? null : m.claimLinks(summary.links),
+      summary.suppressions === undefined ? null : m.claimSuppressions(summary.suppressions),
+      summary.reviews.length === 0 ? null : m.claimReviews(reviewNames(summary.reviews)),
     ].filter((item) => item !== null);
-    return parts.length === 0 ? null : parts.join("；");
+    return parts.length === 0 ? null : parts.join(m.itemJoin);
   };
-  const moved = [part(result.moved), result.defaults.moved.length === 0 ? null : "默认发行"].filter((item) => item !== null).join("；");
+  const moved = [part(result.moved), result.defaults.moved.length === 0 ? null : m.claimDefault].filter((item) => item !== null).join(m.itemJoin);
   const kept = part(result.skipped);
   const sentences = [
     moved === ""
-      ? `《${targetTitle}》已取代《${sourceTitle}》：未迁移任何修改，其原有内容全部保留。`
-      : `已将《${sourceTitle}》上的修改认领到《${targetTitle}》：${moved}`,
-    kept === null || moved === "" ? null : `保留此发行原有的：${kept}`,
-    result.defaults.reset.length === 0 ? null : `有 ${result.defaults.reset.length} 张专辑的默认发行已恢复为自动选择。`,
-    result.skipped.match_dismissals === undefined ? null : "旧发行上的确认不匹配只对其当时的文件有效，未迁移。",
+      ? m.claimReplaced(targetTitle, sourceTitle)
+      : m.claimMoved(sourceTitle, targetTitle, moved),
+    kept === null || moved === "" ? null : m.keptOwn(kept),
+    result.defaults.reset.length === 0 ? null : m.defaultsReset(result.defaults.reset.length),
+    result.skipped.match_dismissals === undefined ? null : m.dismissalsNotMoved,
   ];
-  return sentences.filter((item) => item !== null).join("");
+  return sentences.filter((item) => item !== null).join(m.sentenceJoin);
 }
 
 /** 修正意图的说明：改成某个值，或明确设为空。值按字段解码（署名、作品等结构化的值也在内），显示交给 displayValue。 */
 export function intentText(intent: { mode: "set" | "null"; value?: unknown }, field?: string): string {
-  return intent.mode === "null" ? "设为空值" : `改为“${displayValue((intent.value ?? null) as FieldJSON, field)}”`;
+  const m = messagesFor(governanceMessages);
+  return intent.mode === "null" ? m.intentNull : m.intentSet(displayValue((intent.value ?? null) as FieldJSON, field));
 }
 
 /** 曲目项定位旧曲目：“第 1 碟第 3 首《曲名》”；没有碟号曲序（历史核对指向的曲目已离开）时只写曲名或泛称。 */
 function trackPlace(item: ClaimItemDTO): string {
-  const place = item.disc === undefined || item.position === undefined ? "" : `第 ${item.disc} 碟第 ${item.position} 首`;
-  const title = item.track_title === undefined || item.track_title === "" ? "" : `《${item.track_title}》`;
-  return place === "" && title === "" ? "一首曲目" : `${place}${title}`;
+  const m = messagesFor(governanceMessages);
+  const place = item.disc === undefined || item.position === undefined ? "" : m.trackPlace(item.disc, item.position);
+  const title = item.track_title === undefined || item.track_title === "" ? "" : m.work(item.track_title);
+  return place === "" && title === "" ? m.aTrack : [place, title].filter((part) => part !== "").join(m.placeJoin);
 }
 
 /** “不再提出”标记的类别：字段名，或外部对应、归组等；修正与拆分署名的标记写成“模型修正的标题”“专辑艺人的署名拆分”。 */
 const suppressionSubjects: Readonly<Record<string, string>> = {
-  artwork: "封面",
-  lyrics: "歌词",
-  artwork_source: "封面来源",
-  lyrics_source: "歌词来源",
-  external_link: "外部匹配",
-  group_join: "归组",
-  release_merge: "自动合并发行",
-  split_credit: "拆分署名",
+  get artwork() { return messagesFor(governanceMessages).supArtwork; },
+  get lyrics() { return messagesFor(governanceMessages).supLyrics; },
+  get artwork_source() { return messagesFor(governanceMessages).supArtworkSource; },
+  get lyrics_source() { return messagesFor(governanceMessages).supLyricsSource; },
+  get external_link() { return messagesFor(governanceMessages).supExternalLink; },
+  get group_join() { return messagesFor(governanceMessages).supGroupJoin; },
+  get release_merge() { return messagesFor(governanceMessages).supReleaseMerge; },
+  get split_credit() { return messagesFor(governanceMessages).supSplitCredit; },
 };
 function suppressionSubjectName(item: ClaimItemDTO): string {
+  const m = messagesFor(governanceMessages);
   const subject = item.subject ?? "";
   const known = suppressionSubjects[subject];
   if (known !== undefined) return known;
   const label = item.object === "track" ? trackFieldLabel : releaseFieldLabel;
-  if (subject.startsWith("correction_")) return `模型修正的${label(subject.slice("correction_".length))}`;
-  if (subject.startsWith("credit_parts_")) return `${label(subject.slice("credit_parts_".length))}的署名拆分`;
-  return subject === "" ? "一项" : label(subject);
+  if (subject.startsWith("correction_")) return m.supModelCorrection(label(subject.slice("correction_".length)));
+  if (subject.startsWith("credit_parts_")) return m.supCreditParts(label(subject.slice("credit_parts_".length)));
+  return subject === "" ? m.supOneItem : label(subject);
 }
 
 /** 预览里一项的去向的短标签：会迁移、保留，还是改回自动选择。用文字表达，不只靠颜色。 */
 export function claimActionLabel(item: Pick<ClaimItemDTO, "action">): string {
+  const m = messagesFor(governanceMessages);
   switch (item.action) {
     case "move":
-      return "迁移";
+      return m.actionMove;
     case "skip":
-      return "保留";
+      return m.actionSkip;
     case "reset":
-      return "改回自动选择";
+      return m.actionReset;
   }
 }
 
 /** 一张专辑的标题：先在旧版本详情里找（原来所在的专辑、作为默认版本的专辑），找不到就泛称。 */
 function albumTitleIn(detail: Pick<ClaimDetailDTO, "album" | "default_of">, groupId: string | undefined): string {
+  const m = messagesFor(governanceMessages);
   if (groupId !== undefined) {
-    if (detail.album?.id === groupId) return `《${detail.album.title}》`;
+    if (detail.album?.id === groupId) return m.work(detail.album.title);
     const named = detail.default_of.find((album) => album.id === groupId);
-    if (named !== undefined) return `《${named.title}》`;
+    if (named !== undefined) return m.work(named.title);
   }
-  return "原专辑";
+  return m.originalAlbum;
 }
 
 /** 迁移的核对在新版本上的效果。 */
 function reviewEffectText(item: ClaimItemDTO): string {
-  if (item.effect === "valid") return "此发行有相同的问题，核对将直接生效。";
-  if (item.effect === "stale") return "此发行的同类问题情况不同，核对不会生效，问题将再次提醒。";
-  if (item.effect === "no_issue") return "此发行目前没有此类问题，之后出现相同问题时才会生效。";
+  const m = messagesFor(governanceMessages);
+  if (item.effect === "valid") return m.effectValid;
+  if (item.effect === "stale") return m.effectStale;
+  if (item.effect === "no_issue") return m.effectNoIssue;
   return "";
 }
 
 /** 跳过的原因。 */
 function skipReasonText(item: ClaimItemDTO, albumTitle: string): string {
+  const m = messagesFor(governanceMessages);
   switch (item.reason) {
     case "target_has_correction":
-      return `此发行已有自己的修正（${item.to === undefined ? "" : intentText(item.to, item.field)}），以它为准。`;
+      return m.skipHasCorrection(item.to === undefined ? "" : intentText(item.to, item.field));
     case "target_has_review":
-      return "此发行已核对过此类问题，以此发行为准。";
+      return m.skipHasReview;
     case "target_in_album":
-      return `此发行已在另一张专辑中，不会归入${albumTitle}；如有需要，可以在专辑页手动归入。`;
+      return m.skipInAlbum(albumTitle);
     case "already_in_album":
-      return `此发行已在${albumTitle}中。`;
+      return m.skipAlreadyInAlbum(albumTitle);
     case "target_has_link":
-      return "此发行已有自己的外部匹配，以此发行为准。";
+      return m.skipHasLink;
     case "target_has_suppression":
-      return "此发行上已有相同的“已忽略”项。";
+      return m.skipHasSuppression;
     case "no_matching_track":
-      return "新发行中没有同一文件的曲目，此项保留在旧发行。";
+      return m.skipNoTrack;
     case "not_transferable":
-      if (item.kind === "match_dismissal") return "确认不匹配只对旧发行当时的文件有效，不迁移；新发行不匹配时会重新列出。";
-      if (item.issue === "unidentified" || item.issue === "correction_shelved") return "此项核对针对旧发行当时的文件，不迁移；新发行有相同问题时会重新列出。";
-      return "缺失曲目的核对只属于旧发行，不迁移。";
+      if (item.kind === "match_dismissal") return m.skipDismissal;
+      if (item.issue === "unidentified" || item.issue === "correction_shelved") return m.skipFileReview;
+      return m.skipMissingTracks;
     default:
       return item.reason ?? "";
   }
@@ -169,52 +183,53 @@ function skipReasonText(item: ClaimItemDTO, albumTitle: string): string {
 
 /** 预览里一项的说明：标题（哪一类）与一句话（会怎样）。detail 用来给专辑项补上专辑的名字。 */
 export function claimItemText(item: ClaimItemDTO, detail: Pick<ClaimDetailDTO, "album" | "default_of">): { heading: string; body: string } {
+  const m = messagesFor(governanceMessages);
   const albumTitle = albumTitleIn(detail, item.group);
   switch (item.kind) {
     case "correction": {
-      const name = item.field === undefined ? "字段" : releaseFieldLabel(item.field);
+      const name = item.field === undefined ? m.aField : releaseFieldLabel(item.field);
       const old = item.from === undefined ? "" : intentText(item.from, item.field);
       return item.action === "move"
-        ? { heading: `修正 · ${name}`, body: `旧发行的“${name}”${old}，迁移到此发行。` }
-        : { heading: `修正 · ${name}`, body: `${skipReasonText(item, albumTitle)}旧发行的“${name}”${old}。` };
+        ? { heading: m.headCorrection(name), body: m.bodyCorrectionMove(name, old) }
+        : { heading: m.headCorrection(name), body: m.bodyCorrectionSkip(skipReasonText(item, albumTitle), name, old) };
     }
     case "album":
       return item.action === "move"
-        ? { heading: "所在的专辑", body: `此发行将归入旧发行原来的专辑${albumTitle}，旧发行将离开该专辑。` }
-        : { heading: "所在的专辑", body: `${skipReasonText(item, albumTitle)}旧发行将离开${albumTitle}。` };
+        ? { heading: m.headAlbum, body: m.bodyAlbumMove(albumTitle) }
+        : { heading: m.headAlbum, body: m.bodyAlbumSkip(skipReasonText(item, albumTitle), albumTitle) };
     case "default":
       return item.action === "move"
-        ? { heading: "默认发行", body: `此发行将成为${albumTitle}的默认发行。` }
-        : { heading: "默认发行", body: `此发行不会归入${albumTitle}，因此其默认发行将恢复为自动选择。` };
+        ? { heading: m.headDefault, body: m.bodyDefaultMove(albumTitle) }
+        : { heading: m.headDefault, body: m.bodyDefaultSkip(albumTitle) };
     case "review": {
-      const name = item.issue === undefined ? "问题" : reviewIssueLabel(item.issue);
+      const name = item.issue === undefined ? m.anIssue : reviewIssueLabel(item.issue);
       const where = item.track === undefined ? "" : trackPlace(item);
       return item.action === "move"
-        ? { heading: `核对 · ${name}`, body: `旧发行上${where}的核对迁移到此发行${item.track === undefined ? "" : "的同一首"}。${reviewEffectText(item)}` }
-        : { heading: `核对 · ${name}`, body: skipReasonText(item, albumTitle) };
+        ? { heading: m.headReview(name), body: m.bodyReviewMove(where, item.track !== undefined, reviewEffectText(item)) }
+        : { heading: m.headReview(name), body: skipReasonText(item, albumTitle).trim() };
     }
     case "track_correction": {
-      const name = item.field === undefined ? "字段" : trackFieldLabel(item.field);
+      const name = item.field === undefined ? m.aField : trackFieldLabel(item.field);
       const old = item.from === undefined ? "" : intentText(item.from, item.field);
-      const heading = `曲目修正 · ${trackPlace(item)}的${name}`;
+      const heading = m.headTrackCorrection(trackPlace(item), name);
       return item.action === "move"
-        ? { heading, body: `旧发行中此曲目的“${name}”${old}，迁移到新发行的同一曲目。` }
-        : { heading, body: `${skipReasonText(item, albumTitle)}旧发行中此曲目的“${name}”${old}。` };
+        ? { heading, body: m.bodyTrackCorrectionMove(name, old) }
+        : { heading, body: m.bodyTrackCorrectionSkip(skipReasonText(item, albumTitle), name, old) };
     }
     case "external_link": {
-      const source = item.source === undefined ? "外部" : sourceName(item.source);
-      const heading = item.object === "track" ? `外部匹配 · ${trackPlace(item)}` : "外部匹配";
+      const source = item.source === undefined ? m.external : sourceName(item.source);
+      const heading = item.object === "track" ? m.headTrackLink(trackPlace(item)) : m.headLink;
       return item.action === "move"
-        ? { heading, body: `旧发行${item.object === "track" ? "此曲目" : ""}在 ${source} 上的人工匹配迁移到${item.object === "track" ? "新发行的同一曲目" : "此发行"}。` }
-        : { heading, body: skipReasonText(item, albumTitle) };
+        ? { heading, body: m.bodyLinkMove(item.object === "track", source) }
+        : { heading, body: skipReasonText(item, albumTitle).trim() };
     }
     case "suppression": {
-      const heading = `已忽略 · ${item.object === "track" ? `${trackPlace(item)}的` : ""}${suppressionSubjectName(item)}`;
+      const heading = m.headSuppression(item.object === "track" ? trackPlace(item) : null, suppressionSubjectName(item));
       return item.action === "move"
-        ? { heading, body: `旧发行上的“已忽略”项迁移到${item.object === "track" ? "新发行的同一曲目" : "此发行"}，不会再自动提出同一项。` }
-        : { heading, body: skipReasonText(item, albumTitle) };
+        ? { heading, body: m.bodySuppressionMove(item.object === "track") }
+        : { heading, body: skipReasonText(item, albumTitle).trim() };
     }
     case "match_dismissal":
-      return { heading: `确认不匹配 · ${item.source === undefined ? "外部" : sourceName(item.source)}`, body: skipReasonText(item, albumTitle) };
+      return { heading: m.headDismissal(item.source === undefined ? m.external : sourceName(item.source)), body: skipReasonText(item, albumTitle).trim() };
   }
 }

@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRightLeft, Bookmark, ClipboardCheck, Combine, Merge, PencilLine, RotateCcw, Split } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Spinner, type MenuAction } from "../../../shared/ui";
+import { type ReactNode, useState } from "react";
+import { type MenuAction, Spinner } from "../../../shared/ui";
 import { useClaimHints } from "../hooks/use-claims";
 import type { ReleaseCommand, ReleaseCommandResult, ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { DetachAlbumDialog } from "./detach-album-dialog";
@@ -10,6 +10,8 @@ import { JoinAlbumDialog } from "./join-album-dialog";
 import { MergeReleaseDialog } from "./merge-release-dialog";
 import { ReleaseCommandNotice } from "./release-command-notice";
 import styles from "./release-admin-actions.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ReleaseAdminActionsProps = {
   /** 当前选中的版本；revision 是页面读到的人工修改版本号，归组与撤销用它做预期版本；attentionCount 大于 0 时有“查看问题”。 */
@@ -49,7 +51,6 @@ export function undoIntent(command: ReleaseCommand, result: ReleaseCommandResult
 }
 
 /** “更多”菜单里“管理”分组的组名。 */
-const ADMIN_GROUP = "管理";
 
 /**
  * 专辑详情头部里管理员的操作（只有管理员看到；后端仍独立鉴权）。返回两部分，由页面组合：
@@ -62,6 +63,7 @@ const ADMIN_GROUP = "管理";
  * 菜单项打开对话框时，菜单先把焦点还给“更多”按钮，对话框关闭后焦点回到那里。
  */
 export function useReleaseAdminActions({ release, groupId, releaseCount, groupRevision, defaultReleaseId, commands, mergedReleases = [] }: ReleaseAdminActionsProps): { actions: MenuAction[]; panel: ReactNode } {
+  const m = useMessages(governanceMessages);
   const [dialog, setDialog] = useState<"edit" | "join" | "detach" | "merge" | null>(null);
   const navigate = useNavigate();
   // 提示只是线索：读取中、失败或没有时什么也不显示，不打扰页面。
@@ -75,13 +77,13 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
   };
   const close = () => setDialog(null);
   const actions: MenuAction[] = [
-    { id: "edit", group: ADMIN_GROUP, label: "编辑发行信息", icon: <PencilLine size={16} />, onSelect: () => open("edit") },
+    { id: "edit", group: m.adminGroup, label: m.raEdit, icon: <PencilLine size={16} />, onSelect: () => open("edit") },
     ...(releaseCount > 1
       ? [
           {
             id: "default",
-            group: ADMIN_GROUP,
-            label: defaultPending ? "正在保存…" : isDefault ? "恢复为自动选择" : "设为默认发行",
+            group: m.adminGroup,
+            label: defaultPending ? m.raSaving : isDefault ? m.raAuto : m.raSetDefault,
             icon: defaultPending ? <Spinner /> : isDefault ? <RotateCcw size={16} /> : <Bookmark size={16} />,
             disabled: defaultPending,
             onSelect: () => {
@@ -91,48 +93,48 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
           },
         ]
       : []),
-    { id: "join", group: ADMIN_GROUP, label: "归入其他专辑…", icon: <Combine size={16} />, onSelect: () => open("join") },
-    ...(releaseCount > 1 ? [{ id: "detach", group: ADMIN_GROUP, label: "移出为独立专辑", icon: <Split size={16} />, onSelect: () => open("detach") }] : []),
-    { id: "merge", group: ADMIN_GROUP, label: "并入另一个发行…", icon: <Merge size={16} />, onSelect: () => open("merge") },
+    { id: "join", group: m.adminGroup, label: m.raJoin, icon: <Combine size={16} />, onSelect: () => open("join") },
+    ...(releaseCount > 1 ? [{ id: "detach", group: m.adminGroup, label: m.raDetach, icon: <Split size={16} />, onSelect: () => open("detach") }] : []),
+    { id: "merge", group: m.adminGroup, label: m.raMerge, icon: <Merge size={16} />, onSelect: () => open("merge") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
-    ...(release.attentionCount > 0 ? [{ id: "issues", group: ADMIN_GROUP, label: "查看问题", icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/inbox", search: { item: `release:${release.id}` } }) }] : []),
+    ...(release.attentionCount > 0 ? [{ id: "issues", group: m.adminGroup, label: m.raIssues, icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/inbox", search: { item: `release:${release.id}` } }) }] : []),
   ];
   const panel = (
     <div className={styles.admin}>
       {hints.length === 0 ? null : (
-        <ul className={styles.hints} aria-label="可能已取代不可见的发行">
+        <ul className={styles.hints} aria-label={m.raHints}>
           {hints.map((hint) => (
             <li key={hint.id} className={styles.hint}>
               <ArrowRightLeft size={16} aria-hidden="true" className={styles.hintIcon} />
-              <span>可能接替了已不可见的《{hint.title}》</span>
-              <Link to="/inbox" search={{ item: `claim:${hint.id}`, target: release.id }} className={styles.hintLink} aria-label={`查看并认领《${hint.title}》，它可能已被此发行取代`}>
-                查看并认领
+              <span>{m.raMayReplace(hint.title)}</span>
+              <Link to="/inbox" search={{ item: `claim:${hint.id}`, target: release.id }} className={styles.hintLink} aria-label={m.raClaimLabel(hint.title)}>
+                {m.raClaim}
               </Link>
             </li>
           ))}
         </ul>
       )}
       {mergedReleases.length === 0 ? null : (
-        <ul className={styles.hints} aria-label="已并入此发行的其他发行">
+        <ul className={styles.hints} aria-label={m.raMergedList}>
           {mergedReleases.map((merged) => (
             <li key={merged.id} className={styles.hint}>
               <Merge size={16} aria-hidden="true" className={styles.hintIcon} />
-              <span>已并入《{merged.title}》</span>
+              <span>{m.raMerged(merged.title)}</span>
               {merged.revertible ? (
                 <button
                   type="button"
                   className={styles.hintLink}
                   disabled={revertPending}
-                  aria-label={`撤销合并，《${merged.title}》恢复为独立发行`}
+                  aria-label={m.raUndoMergeLabel(merged.title)}
                   onClick={() => {
                     commands.dismiss();
                     commands.submit({ kind: "revert", release, operationId: merged.operation_id, subject: "merge" });
                   }}
                 >
-                  撤销合并
+                  {m.raUndoMerge}
                 </button>
               ) : (
-                <span className={styles.hintNote}>之后已有修改，无法撤销</span>
+                <span className={styles.hintNote}>{m.raCannotUndo}</span>
               )}
             </li>
           ))}

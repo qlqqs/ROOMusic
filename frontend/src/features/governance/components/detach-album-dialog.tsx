@@ -1,6 +1,8 @@
 import { ConfirmDialog, FailureNotice } from "../../../shared/ui";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { governanceFailureMessages } from "./governance-messages";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type DetachAlbumDialogProps = {
   /** 要移出的版本；null 表示对话框关闭。revision 是页面读到的人工修改版本号，提交时作为预期版本。 */
@@ -16,6 +18,7 @@ type DetachAlbumDialogProps = {
  * 结果不确定时对话框保持打开，“确认”变成用同一个幂等键“重试移出”；成功或明确的拒绝（例如 409）关闭对话框，由页面上的提示说明结果。
  */
 export function DetachAlbumDialog({ release, isDefault, commands, onClose }: DetachAlbumDialogProps) {
+  const m = useMessages(governanceMessages);
   const { state } = commands;
   const pending = state.status === "pending" && state.command.kind === "detach";
   const uncertainFailure = state.status === "failed" && state.command.kind === "detach" && state.uncertain ? state : null;
@@ -31,12 +34,12 @@ export function DetachAlbumDialog({ release, isDefault, commands, onClose }: Det
   return (
     <ConfirmDialog
       open={release !== null}
-      title="将此发行移出为独立专辑？"
-      confirmLabel={uncertainFailure === null ? "移出" : "重试移出"}
+      title={m.daTitle}
+      confirmLabel={uncertainFailure === null ? m.daDetach : m.daRetry}
       pending={pending}
       error={
         uncertainFailure === null ? undefined : (
-          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+          <FailureNotice error={uncertainFailure.error} context="write" messages={governanceFailureMessages} title={m.outcomeUnknown} />
         )
       }
       onConfirm={() => {
@@ -49,9 +52,9 @@ export function DetachAlbumDialog({ release, isDefault, commands, onClose }: Det
         onClose();
       }}
     >
-      <p>《{release?.title ?? ""}》会从现在的专辑里分出来，成为单独的一张专辑。</p>
-      {isDefault ? <p>此发行是该专辑的默认发行，移出后将自动另选一个。</p> : null}
-      <p>之后可以撤销。</p>
+      <p>{m.daLead(release?.title ?? "")}</p>
+      {isDefault ? <p>{m.daDefault}</p> : null}
+      <p>{m.undoableLater}</p>
     </ConfirmDialog>
   );
 }

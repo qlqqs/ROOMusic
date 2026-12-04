@@ -4,6 +4,8 @@ import { Button, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { OperationItemDTO } from "../api/decoders";
 import { changeLines, notRevertibleReason, operationOriginLabel, operationTypeLabel } from "../change-summary";
 import styles from "./operation-list.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type OperationListProps = {
   /** 列表的可访问名称。 */
@@ -20,6 +22,7 @@ type OperationListProps = {
  * 已不可见的只写标题，不给打不开的链接；目标已不存在时说明这一点。
  */
 function TargetCell({ item }: { item: OperationItemDTO }) {
+  const m = useMessages(governanceMessages);
   const { release, album, artist } = item;
   // 目标是艺人的记录（M5 ⑤）：链接到艺人页（已经合并进别的艺人时，艺人页会带到现在的艺人）；没有可显示的曲目时只写名字。
   if (artist !== null) {
@@ -31,14 +34,14 @@ function TargetCell({ item }: { item: OperationItemDTO }) {
       <>{artist.name}</>
     );
   }
-  if (release === null && album === null) return <span className={styles.muted}>专辑已不存在</span>;
+  if (release === null && album === null) return <span className={styles.muted}>{m.olAlbumGone}</span>;
   const target = release ?? album;
   if (target === null) return null;
   if (!target.visible) {
     return (
       <>
         {target.title}
-        <span className={styles.muted}>（已不可见）</span>
+        <span className={styles.muted}>{m.hiddenParen}</span>
       </>
     );
   }
@@ -62,6 +65,7 @@ function TargetCell({ item }: { item: OperationItemDTO }) {
  * 读屏的按钮列表里能分辨是哪一条。
  */
 export function OperationList({ caption, items, showRelease, onRevert }: OperationListProps) {
+  const m = useMessages(governanceMessages);
   return (
     <ul className={styles.list} aria-label={caption}>
       {items.map((item) => {
@@ -86,7 +90,7 @@ export function OperationList({ caption, items, showRelease, onRevert }: Operati
                 ))}
               </ul>
             )}
-            {basis === null ? null : <p className={styles.basis}>依据：{basis}</p>}
+            {basis === null ? null : <p className={styles.basis}>{m.basis(basis)}</p>}
             <p className={styles.meta}>
               <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
               <span className={styles.actor}>{item.actor.username}</span>
@@ -97,9 +101,9 @@ export function OperationList({ caption, items, showRelease, onRevert }: Operati
                 <span className={styles.reason}>{reason}</span>
               ) : (
                 <Button onClick={() => onRevert(item)}>
-                  撤销
+                  {m.undo}
                   <VisuallyHidden>
-                    （{formatDateTime(item.created_at)} 的{operationTypeLabel(item)}）
+                    {m.olUndoHidden(formatDateTime(item.created_at), operationTypeLabel(item))}
                   </VisuallyHidden>
                 </Button>
               )}

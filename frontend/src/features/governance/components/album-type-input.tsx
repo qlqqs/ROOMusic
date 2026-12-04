@@ -3,6 +3,8 @@ import { FilterChip } from "../../../shared/ui";
 import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../../catalog/format";
 import { isPrimaryAlbumType, sortAlbumTypes } from "../field-draft";
 import styles from "./album-type-input.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type AlbumTypeInputProps = {
   label: string;
@@ -17,6 +19,7 @@ type AlbumTypeInputProps = {
  * 按下即选中、再按一次取消。选择结果按规范顺序交出。
  */
 export function AlbumTypeInput({ label, list, error, onChange }: AlbumTypeInputProps) {
+  const m = useMessages(governanceMessages);
   const id = useId();
   const primaryId = `${id}-primary`;
   const secondaryId = `${id}-secondary`;
@@ -30,10 +33,10 @@ export function AlbumTypeInput({ label, list, error, onChange }: AlbumTypeInputP
       <legend className={styles.label}>{label}</legend>
       <div className={styles.row}>
         <label htmlFor={primaryId} className={styles.sublabel}>
-          主类型
+          {m.atPrimary}
         </label>
         <select id={primaryId} className={styles.select} value={primary} onChange={(event) => pickPrimary(event.target.value)}>
-          <option value="">无</option>
+          <option value="">{m.atNone}</option>
           {ALBUM_PRIMARY_TYPES.map((type) => (
             <option key={type} value={type}>
               {type}
@@ -43,7 +46,7 @@ export function AlbumTypeInput({ label, list, error, onChange }: AlbumTypeInputP
       </div>
       <div className={styles.row}>
         <span id={secondaryId} className={styles.sublabel}>
-          副类型
+          {m.atSecondary}
         </span>
         <div role="group" aria-labelledby={secondaryId} className={styles.chips}>
           {ALBUM_SECONDARY_TYPES.map((type) => (

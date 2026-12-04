@@ -6,6 +6,8 @@ import type { SameExternalCandidateDTO, VerifyIdentityDTO, WebIdentityDTO } from
 import { sourceName } from "../change-summary";
 import { ArtistFace } from "./artist-face";
 import styles from "./artist-candidates-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 function ArtistLink({ artist, end = false }: { artist: ArtistSummaryDTO; end?: boolean }) {
   const meta = artistMetaText(artist);
@@ -58,9 +60,10 @@ export function SameExternalItem({
   onIgnore: () => void;
   onRestore: (operationId: string) => void;
 }) {
+  const m = useMessages(governanceMessages);
   const [left, right] = item.same_external.artists;
   if (left === undefined || right === undefined) return null;
-  const label = `“${left.name}”和“${right.name}”`;
+  const label = m.acPair(left.name, right.name);
   const blocked = item.same_external.blocked;
   return (
     <li className={styles.item} data-handled={handled?.kind ?? undefined}>
@@ -68,37 +71,37 @@ export function SameExternalItem({
         <ArtistLink artist={left} />
         <span className={styles.link}>
           <Link2 size={18} aria-hidden="true" />
-          <VisuallyHidden>和</VisuallyHidden>
+          <VisuallyHidden>{m.acAnd}</VisuallyHidden>
         </span>
         <ArtistLink artist={right} end />
       </p>
       {handled?.kind === "ignored" ? (
         <div className={styles.handled} role="status">
           <EyeOff size={16} aria-hidden="true" />
-          <span>已忽略，这两位艺人不再列出</span>
-          <Button busy={busy} onClick={() => onRestore(handled.operationId)} aria-label={`撤销忽略：${label}`}>
-            撤销
+          <span>{m.acIgnored}</span>
+          <Button busy={busy} onClick={() => onRestore(handled.operationId)} aria-label={m.acUndoIgnore(label)}>
+            {m.undo}
           </Button>
         </div>
       ) : handled !== null ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>{handled.kind === "merged" ? "已合并" : handled.kind === "restored" ? "已撤销忽略，已移回待处理" : "已处理"}</span>
+          <span>{handled.kind === "merged" ? m.acMerged : handled.kind === "restored" ? m.acRestored : m.acHandled}</span>
         </div>
       ) : (
         <>
           <ul className={styles.reasons}>
             <li>
-              两位艺人均匹配到 <ExternalId source="musicbrainz" id={item.same_external.external_id} /> 这位外部艺人
+              {m.acSameExternal(<ExternalId source="musicbrainz" id={item.same_external.external_id} />)}
             </li>
-            {blocked === null ? null : <li>没有自动合并：{blocked.message}</li>}
+            {blocked === null ? null : <li>{m.acNotMerged(blocked.message)}</li>}
           </ul>
           <div className={styles.foot}>
             <span />
             <div className={styles.actions}>
-              <Button variant="icon" icon={<EyeOff size={16} />} label={`忽略${label}`} tooltip="忽略：确实是两位不同的艺人" busy={busy} onClick={onIgnore} />
-              <Button icon={<GitMerge size={16} />} busy={busy} onClick={onMerge} aria-label={`合并${label}…`}>
-                合并…
+              <Button variant="icon" icon={<EyeOff size={16} />} label={m.acIgnoreLabel(label)} tooltip={m.acIgnoreTip} busy={busy} onClick={onIgnore} />
+              <Button icon={<GitMerge size={16} />} busy={busy} onClick={onMerge} aria-label={m.acMergeLabel(label)}>
+                {m.acMergeEllipsis}
               </Button>
             </div>
           </div>
@@ -109,6 +112,7 @@ export function SameExternalItem({
 }
 
 export function WebIdentityItem({ identity, busy, decided, onDecide }: { identity: WebIdentityDTO; busy: boolean; decided: "accept" | "decline" | null; onDecide: (decision: "accept" | "decline") => void }) {
+  const m = useMessages(governanceMessages);
   return (
     <li className={styles.item} data-handled={decided ?? undefined}>
       <p className={styles.pair}>
@@ -118,12 +122,12 @@ export function WebIdentityItem({ identity, busy, decided, onDecide }: { identit
             <Link to="/artists/$artistId" params={{ artistId: identity.artist.id }} className={styles.name}>
               {identity.artist.name}
             </Link>
-            <span className={styles.meta}>网页查证的身份建议</span>
+            <span className={styles.meta}>{m.acWebIdentity}</span>
           </span>
         </span>
         <span className={styles.link}>
           <Link2 size={18} aria-hidden="true" />
-          <VisuallyHidden>建议匹配</VisuallyHidden>
+          <VisuallyHidden>{m.acSuggested}</VisuallyHidden>
         </span>
         <span className={styles.artist} data-end="">
           <ExternalId source={identity.source} id={identity.external_id} />
@@ -132,7 +136,7 @@ export function WebIdentityItem({ identity, busy, decided, onDecide }: { identit
       {decided !== null ? (
         <div className={styles.handled} role="status">
           <Check size={16} aria-hidden="true" />
-          <span>{decided === "accept" ? "已采纳，此艺人已匹配到该外部身份" : "已拒绝此建议"}</span>
+          <span>{decided === "accept" ? m.acAccepted : m.acDeclined}</span>
         </div>
       ) : (
         <>
@@ -151,9 +155,9 @@ export function WebIdentityItem({ identity, busy, decided, onDecide }: { identit
           <div className={styles.foot}>
             <span />
             <div className={styles.actions}>
-              <Button variant="icon" icon={<X size={16} />} label={`拒绝：${identity.artist.name} 的身份建议`} tooltip="拒绝此建议" busy={busy} onClick={() => onDecide("decline")} />
-              <Button icon={<Check size={16} />} busy={busy} onClick={() => onDecide("accept")} aria-label={`采纳：${identity.artist.name} 的身份建议`}>
-                采纳
+              <Button variant="icon" icon={<X size={16} />} label={m.acDeclineLabel(identity.artist.name)} tooltip={m.acDeclineTip} busy={busy} onClick={() => onDecide("decline")} />
+              <Button icon={<Check size={16} />} busy={busy} onClick={() => onDecide("accept")} aria-label={m.acAcceptLabel(identity.artist.name)}>
+                {m.acAccept}
               </Button>
             </div>
           </div>
@@ -167,26 +171,33 @@ export type Verdict = "same" | "different";
 
 // 署名位置的叫法与搜索里的一致；发行艺人与专辑艺人都叫“专辑艺人”。
 const roleNames: Readonly<Record<string, string>> = {
-  release_artist: "专辑艺人",
-  album_artist: "专辑艺人",
-  track_artist: "曲目艺人",
-  lyricist: "作词",
-  composer: "作曲",
-  arranger: "编曲",
-  conductor: "指挥",
-  performer: "演奏",
-  producer: "制作人",
+  get release_artist() { return messagesFor(governanceMessages).roleReleaseArtist; },
+  get album_artist() { return messagesFor(governanceMessages).roleReleaseArtist; },
+  get track_artist() { return messagesFor(governanceMessages).roleTrackArtist; },
+  get lyricist() { return messagesFor(governanceMessages).roleLyricist; },
+  get composer() { return messagesFor(governanceMessages).roleComposer; },
+  get arranger() { return messagesFor(governanceMessages).roleArranger; },
+  get conductor() { return messagesFor(governanceMessages).roleConductor; },
+  get performer() { return messagesFor(governanceMessages).rolePerformer; },
+  get producer() { return messagesFor(governanceMessages).roleProducer; },
 };
 
 /** 本地署名在哪里：“曲目艺人 · 曲名”，专辑一级只写角色。 */
 function creditPlace(local: NonNullable<VerifyIdentityDTO["local"]>): string {
+  const m = messagesFor(governanceMessages);
   const role = roleNames[local.role] ?? local.role;
-  return local.track_title === undefined || local.track_title === "" ? role : `${role} · ${local.track_title}`;
+  return local.track_title === undefined || local.track_title === "" ? role : m.acCreditPlace(role, local.track_title);
 }
 
 const verdictDone: Readonly<Record<VerifyIdentityDTO["kind"], Record<Verdict, string>>> = {
-  verify_artist_credit: { same: "已确认是同一位艺人，已关联到该外部艺人，署名不变", different: "已确认不是同一位艺人，不再提示" },
-  verify_artist_merge: { same: "已合并这两位艺人", different: "已确认不是同一位艺人，不再提示" },
+  verify_artist_credit: {
+    get same() { return messagesFor(governanceMessages).vdCreditSame; },
+    get different() { return messagesFor(governanceMessages).vdDifferent; },
+  },
+  verify_artist_merge: {
+    get same() { return messagesFor(governanceMessages).vdMergeSame; },
+    get different() { return messagesFor(governanceMessages).vdDifferent; },
+  },
 };
 
 /**
@@ -194,11 +205,12 @@ const verdictDone: Readonly<Record<VerifyIdentityDTO["kind"], Record<Verdict, st
  * “同一位”对署名只建立外部关联、不改署名，对合并是并成一位；“不是”记为不同，之后不再提出。都能从操作记录撤销。
  */
 export function VerifyIdentityItem({ identity, busy, decided, onDecide }: { identity: VerifyIdentityDTO; busy: boolean; decided: Verdict | null; onDecide: (verdict: Verdict) => void }) {
+  const m = useMessages(governanceMessages);
   const credit = identity.kind === "verify_artist_credit";
   const [first, second] = identity.artists;
   const localName = identity.local?.name ?? identity.before ?? first?.name ?? "";
   const otherName = credit ? (identity.external?.primary_name ?? "") : (identity.after ?? second?.name ?? "");
-  const subject = `${localName} 与 ${otherName}`;
+  const subject = m.acSubject(localName, otherName);
   return (
     <li className={styles.item} data-handled={decided ?? undefined}>
       <p className={styles.pair}>
@@ -212,12 +224,12 @@ export function VerifyIdentityItem({ identity, busy, decided, onDecide }: { iden
                 {localName}
               </Link>
             )}
-            <span className={styles.meta}>{identity.local === undefined ? "本地艺人" : creditPlace(identity.local)}</span>
+            <span className={styles.meta}>{identity.local === undefined ? m.acLocalArtist : creditPlace(identity.local)}</span>
           </span>
         </span>
         <span className={styles.link}>
           <CircleHelp size={18} aria-hidden="true" />
-          <VisuallyHidden>{credit ? "是否同一位" : "是否合并"}</VisuallyHidden>
+          <VisuallyHidden>{credit ? m.acSameQuestion : m.acMergeQuestion}</VisuallyHidden>
         </span>
         <span className={styles.artist} data-end="">
           {credit ? (
@@ -236,7 +248,7 @@ export function VerifyIdentityItem({ identity, busy, decided, onDecide }: { iden
                     {otherName}
                   </Link>
                 )}
-                <span className={styles.meta}>本地艺人</span>
+                <span className={styles.meta}>{m.acLocalArtist}</span>
               </span>
             </>
           )}
@@ -259,16 +271,16 @@ export function VerifyIdentityItem({ identity, busy, decided, onDecide }: { iden
               <span />
             ) : (
               <Link to="/albums/$groupId" params={{ groupId: identity.release.group_id }} search={{ release: identity.release.id }} className={styles.meta}>
-                <Disc3 size={14} aria-hidden="true" /> 《{identity.release.title === "" ? "（无标题）" : identity.release.title}》
+                <Disc3 size={14} aria-hidden="true" /> {m.work(identity.release.title === "" ? m.untitledParen : identity.release.title)}
               </Link>
             )}
             <div className={styles.actions}>
-              <Button variant="icon" icon={<X size={16} />} label={`不是同一位：${subject}`} tooltip="不是同一位" busy={busy} onClick={() => onDecide("different")} />
+              <Button variant="icon" icon={<X size={16} />} label={m.acNotSameLabel(subject)} tooltip={m.acNotSameTip} busy={busy} onClick={() => onDecide("different")} />
               <Button
                 variant="icon"
                 icon={credit ? <Link2 size={16} /> : <GitMerge size={16} />}
-                label={credit ? `是同一位，关联外部艺人：${subject}` : `是同一位，合并：${subject}`}
-                tooltip={credit ? "是同一位，关联外部艺人" : "是同一位，合并"}
+                label={credit ? m.acSameLinkLabel(subject) : m.acSameMergeLabel(subject)}
+                tooltip={credit ? m.acSameLinkTip : m.acSameMergeTip}
                 busy={busy}
                 onClick={() => onDecide("same")}
               />

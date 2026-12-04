@@ -7,6 +7,8 @@ import { claimActionLabel, claimItemText } from "../claim-text";
 import { useClaimPreview } from "../hooks/use-claims";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
 import styles from "./claim-preview.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ClaimPreviewProps = {
   detail: ClaimDetailDTO;
@@ -23,8 +25,9 @@ const actionIcons: Readonly<Record<ClaimPreviewDTO["items"][number]["action"], R
 };
 
 function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: ClaimDetailDTO }) {
+  const m = useMessages(governanceMessages);
   return (
-    <ul className={styles.items} aria-label="认领将如何处理旧发行上的修改">
+    <ul className={styles.items} aria-label={m.cpItems}>
       {preview.items.map((item, index) => {
         const text = claimItemText(item, detail);
         return (
@@ -50,6 +53,7 @@ function PreviewItems({ preview, detail }: { preview: ClaimPreviewDTO; detail: C
  * 预览带令牌与两个版本的版本号，提交时一并带回：页面打开之后又扫描或修改过，后端拒绝（claim_changed、revision_conflict），预览随之重新读取。
  */
 export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) {
+  const m = useMessages(governanceMessages);
   const preview = useClaimPreview(detail.release.id, targetId);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "claim";
   const uncertain = commands.state.status === "failed" && commands.state.command.kind === "claim" && commands.state.uncertain;
@@ -57,11 +61,11 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
 
   if (preview.status === "error") {
     const failure = failureOf(preview.error);
-    if (isHttpFailure(failure, 404, "not_found")) return <Notice tone="warning">所选发行已不存在，请重新选择。</Notice>;
-    if (isHttpFailure(failure, 409, "not_claimable")) return <Notice tone="warning">此旧发行已无需认领。</Notice>;
+    if (isHttpFailure(failure, 404, "not_found")) return <Notice tone="warning">{m.cpGone}</Notice>;
+    if (isHttpFailure(failure, 409, "not_claimable")) return <Notice tone="warning">{m.cpNotClaimable}</Notice>;
     return <LoadFailure error={preview.error} onRetry={preview.refetch} />;
   }
-  if (preview.data === undefined) return <Skeleton label="正在生成认领预览…" lines={4} />;
+  if (preview.data === undefined) return <Skeleton label={m.cpLoading} lines={4} />;
 
   const data = preview.data;
   const submit = () => {
@@ -81,13 +85,13 @@ export function ClaimPreview({ detail, targetId, commands }: ClaimPreviewProps) 
   return (
     <section className={styles.preview} aria-labelledby="claim-preview-title">
       <h3 id="claim-preview-title" className={styles.title} tabIndex={-1}>
-        认领到《{data.release.title}》的预览
+        {m.cpTitle(data.release.title)}
       </h3>
-      {data.items.length === 0 ? <p className={styles.empty}>旧发行上没有可迁移的修改。</p> : <PreviewItems preview={data} detail={detail} />}
-      <p className={styles.note}>认领后可以撤销。</p>
+      {data.items.length === 0 ? <p className={styles.empty}>{m.cpEmpty}</p> : <PreviewItems preview={data} detail={detail} />}
+      <p className={styles.note}>{m.cpUndoable}</p>
       <div className={styles.submit}>
         <Button variant="primary" busy={pending} onClick={submit}>
-          {pending ? "正在认领…" : uncertain ? "重试认领" : `认领到《${data.release.title}》`}
+          {pending ? m.cpClaiming : uncertain ? m.cpRetry : m.cpClaim(data.release.title)}
         </Button>
       </div>
     </section>

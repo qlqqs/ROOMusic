@@ -1,15 +1,16 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { artistMetaText, MAX_SEARCH_BYTES, parseSearchText, type ArtistSummaryDTO } from "../../catalog";
+import { artistMetaText, type ArtistSummaryDTO, MAX_SEARCH_BYTES, parseSearchText } from "../../catalog";
 import { useArtist, useArtistsPage } from "../../artists";
 import type { ArtistCommands, ArtistTarget } from "../hooks/use-artist-commands";
 import { ArtistDialogFailure } from "./artist-command-notice";
 import { ArtistFace } from "./artist-face";
 import styles from "./artist-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 /** 合并之后可以从操作记录撤销（M7 G）；之后又有修改时要先撤销更晚的那些。 */
-export const MERGE_IRREVERSIBLE_TEXT = "合并后可以在操作记录中撤销。";
 
 type MergeTarget = ArtistTarget & { revision: number };
 
@@ -37,23 +38,24 @@ function ArtistOption({ artist, checked, disabled, onSelect, name }: { artist: A
 }
 
 function SearchResults({ query, target, selectedId, disabled, onSelect }: { query: string; target: MergeTarget; selectedId: string | null; disabled: boolean; onSelect: (artist: ArtistSummaryDTO) => void }) {
+  const m = useMessages(governanceMessages);
   const results = useArtistsPage({ q: query, sort: "name", page: 1, pageSize: PICKER_PAGE_SIZE });
   const radioName = useId();
   if (results.data === undefined) {
-    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title="没有找到艺人" /> : <Skeleton label="正在查找艺人…" lines={3} />;
+    return results.isError ? <LoadFailure error={results.error} onRetry={results.refetch} title={m.maNotFound} /> : <Skeleton label={m.maFinding} lines={3} />;
   }
   const artists = results.data.items.filter((artist) => artist.id !== target.id);
-  if (artists.length === 0) return <p className={styles.hint}>没有找到可并入的艺人。请尝试其他名称。</p>;
+  if (artists.length === 0) return <p className={styles.hint}>{m.maNone}</p>;
   const more = results.data.pagination.total > results.data.items.length;
   return (
     <fieldset className={styles.results} disabled={disabled}>
-      <legend className={styles.legend}>选择要并入的艺人</legend>
+      <legend className={styles.legend}>{m.maChoose}</legend>
       <ul className={styles.list}>
         {artists.map((artist) => (
           <ArtistOption key={artist.id} artist={artist} name={radioName} checked={selectedId === artist.id} disabled={disabled} onSelect={() => onSelect(artist)} />
         ))}
       </ul>
-      {more ? <p className={styles.hint}>只显示最相关的 {results.data.items.length} 位。如果找不到，请尝试更准确的名称。</p> : null}
+      {more ? <p className={styles.hint}>{m.maShownFirst(results.data.items.length)}</p> : null}
     </fieldset>
   );
 }
@@ -76,6 +78,7 @@ export function MergeArtistDialog({ open, target, commands, onClose }: MergeArti
 }
 
 function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<MergeArtistDialogProps, "open"> & { titleId: string; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
+  const m = useMessages(governanceMessages);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -88,12 +91,12 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (utf8ByteLength(draft.trim()) > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词过长。");
+      setSearchError(m.queryTooLong);
       return;
     }
     const text = parseSearchText(draft);
     if (text === undefined) {
-      setSearchError("请输入搜索词。");
+      setSearchError(m.queryEmpty);
       return;
     }
     setSearchError(null);
@@ -116,16 +119,16 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
 
   return (
     <>
-      <DialogHeader titleId={titleId} title="合并艺人" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.maTitle} headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       <DialogBody>
-        <form role="search" aria-label="查找要并入的艺人" className={styles.search} onSubmit={search}>
+        <form role="search" aria-label={m.maFindForm} className={styles.search} onSubmit={search}>
           <div className={styles.searchRow}>
             <div className={styles.searchField}>
-              <TextField label="查找艺人" type="text" inputMode="search" enterKeyHint="search" autoComplete="off" value={draft} error={searchError} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
+              <TextField label={m.maFind} type="text" inputMode="search" enterKeyHint="search" autoComplete="off" value={draft} error={searchError} disabled={pending} onChange={(event) => setDraft(event.target.value)} />
             </div>
             <div className={styles.searchButton}>
               <Button type="submit" disabled={pending}>
-                查找
+                {m.find}
               </Button>
             </div>
           </div>
@@ -138,10 +141,11 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
           <>
             {selected === null ? null : (
               <p className={styles.preview} role="status">
-                “{selected.name}”将并入“{target.name}”，其名称将成为“{target.name}”的别名。{MERGE_IRREVERSIBLE_TEXT}
+                {m.maPreview(selected.name, target.name)}
+                {m.maIrreversible}
               </p>
             )}
-            {source.error === null ? null : <FailureNotice error={source.error} action={<Button onClick={source.retry}>重试</Button>} />}
+            {source.error === null ? null : <FailureNotice error={source.error} action={<Button onClick={source.retry}>{m.retry}</Button>} />}
             <ArtistDialogFailure state={state} kind="merge" />
           </>
         }
@@ -153,10 +157,10 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
           }}
           disabled={pending}
         >
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={!failed?.uncertain && (selected === null || source.revision === null)} onClick={confirm}>
-          {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : "合并"}
+          {pending ? m.maMerging : failed?.uncertain ? m.maRetry : m.maMerge}
         </Button>
       </DialogFooter>
     </>
@@ -165,11 +169,12 @@ function MergeForm({ titleId, headingRef, target, commands, onClose }: Omit<Merg
 
 /** 从重复艺人合并时的一位：头像、名字与参与数，整块是单选；选中的写“留下”。 */
 function KeepCard({ artist, checked, disabled, onSelect, name }: { artist: ArtistSummaryDTO; checked: boolean; disabled: boolean; onSelect: () => void; name: string }) {
+  const m = useMessages(governanceMessages);
   const meta = artistMetaText(artist);
   return (
     <label className={styles.keepCard}>
       <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onSelect} className={styles.keepRadio} />
-      {checked ? <span className={styles.keepMark}>保留</span> : null}
+      {checked ? <span className={styles.keepMark}>{m.maKeep}</span> : null}
       <ArtistFace name={artist.name} image={artist.image} size={48} />
       <span className={styles.keepName}>{artist.name}</span>
       {meta === "" ? null : <span className={styles.optionMeta}>{meta}</span>}
@@ -200,6 +205,7 @@ function defaultKept(pair: CandidatePair): "left" | "right" {
 }
 
 function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMerged }: { titleId: string; headingRef: React.RefObject<HTMLHeadingElement | null>; pair: CandidatePair; commands: ArtistCommands; onClose: () => void; onMerged?: (() => void) | undefined }) {
+  const m = useMessages(governanceMessages);
   const [kept, setKept] = useState<"left" | "right">(() => defaultKept(pair));
   const radioName = useId();
   const keep = kept === "left" ? pair.left : pair.right;
@@ -228,10 +234,10 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
   const loadError = keepDetail.isError ? keepDetail.error : mergedDetail.isError ? mergedDetail.error : null;
   return (
     <>
-      <DialogHeader titleId={titleId} title="合并为同一位艺人" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.maSameTitle} headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       <DialogBody>
         <fieldset className={styles.results} disabled={pending}>
-          <legend className={styles.legend}>选择要保留的艺人；另一位的名称将成为别名，曲目、收藏和评分都将归入保留的艺人。</legend>
+          <legend className={styles.legend}>{m.maKeepLegend}</legend>
           <div className={styles.keepCards}>
             <KeepCard artist={pair.left} name={radioName} checked={kept === "left"} disabled={pending} onSelect={() => setKept("left")} />
             <KeepCard artist={pair.right} name={radioName} checked={kept === "right"} disabled={pending} onSelect={() => setKept("right")} />
@@ -243,7 +249,8 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
         notes={
           <>
             <p className={styles.preview} role="status">
-              “{merged.name}”将并入“{keep.name}”，其名称将成为别名。{MERGE_IRREVERSIBLE_TEXT}
+              {m.maSamePreview(merged.name, keep.name)}
+              {m.maIrreversible}
             </p>
             {loadError === null ? null : (
               <FailureNotice
@@ -255,7 +262,7 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
                       void mergedDetail.refetch();
                     }}
                   >
-                    重试
+                    {m.retry}
                   </Button>
                 }
               />
@@ -271,10 +278,10 @@ function CandidateMergeForm({ titleId, headingRef, pair, commands, onClose, onMe
           }}
           disabled={pending}
         >
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={!failed?.uncertain && !ready} onClick={confirm}>
-          {pending ? "正在合并…" : failed?.uncertain ? "重试合并" : `合并到 ${keep.name}`}
+          {pending ? m.maMerging : failed?.uncertain ? m.maRetry : m.maMergeTo(keep.name)}
         </Button>
       </DialogFooter>
     </>

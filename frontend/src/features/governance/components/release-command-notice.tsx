@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { describeFailure, isHttpFailure } from "../../../shared/api";
-import { ToastButton, useResultToast, type ToastInput } from "../../../shared/ui";
+import { ToastButton, type ToastInput, useResultToast } from "../../../shared/ui";
 import type { ClaimResultDTO } from "../api/decoders";
 import { claimResultText } from "../claim-text";
 import type { ReleaseCommand, ReleaseCommandResult, ReleaseCommandState, RevertSubject } from "../hooks/use-release-commands";
 import { correctionFieldLabels, reviewIssueLabel } from "../labels";
 import { governanceFailureMessages } from "./governance-messages";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type ReleaseCommandNoticeProps = {
   state: ReleaseCommandState;
@@ -23,37 +25,38 @@ type ReleaseCommandNoticeProps = {
 };
 
 const revertedText: Readonly<Record<RevertSubject, string>> = {
-  correct: "已撤销此次修改，相关字段已恢复为修改前的状态",
-  join: "已撤销归组，此发行已回到原专辑",
-  detach: "已撤销移出，此发行已回到原专辑",
-  group: "已撤销此次归组调整，此发行已回到原专辑",
-  default: "已撤销默认发行调整",
-  review: "已撤销此次核对，问题已恢复为之前的状态",
-  claim: "已撤销此次认领，修改已还给旧发行",
-  merge: "已撤销合并，被并入的发行已恢复为独立发行",
-  artist: "已撤销，艺人已恢复为此次操作前的状态",
-  other: "已撤销",
+  get correct() { return messagesFor(governanceMessages).rvdCorrect; },
+  get join() { return messagesFor(governanceMessages).rvdJoin; },
+  get detach() { return messagesFor(governanceMessages).rvdDetach; },
+  get group() { return messagesFor(governanceMessages).rvdGroup; },
+  get default() { return messagesFor(governanceMessages).rvdDefault; },
+  get review() { return messagesFor(governanceMessages).rvdReview; },
+  get claim() { return messagesFor(governanceMessages).rvdClaim; },
+  get merge() { return messagesFor(governanceMessages).rvdMerge; },
+  get artist() { return messagesFor(governanceMessages).rvdArtist; },
+  get other() { return messagesFor(governanceMessages).rvdOther; },
 };
 
 function successText(command: ReleaseCommand, result: ReleaseCommandResult): string {
+  const m = messagesFor(governanceMessages);
   switch (result.kind) {
     case "correct":
-      return `已保存修改：${(command.kind === "correct" ? command.fields : []).map((field) => correctionFieldLabels[field]).join("、")}`;
+      return m.rcSaved((command.kind === "correct" ? command.fields : []).map((field) => correctionFieldLabels[field]).join(m.listJoin));
     case "join":
-      return `已将此发行归入《${result.groupTitle}》`;
+      return m.rcJoined(result.groupTitle);
     case "detach":
-      return "已将此发行移出为独立专辑";
+      return m.rcDetached;
     case "default":
       return result.result.default_release_id === null
-        ? "已恢复为自动选择：此专辑默认显示年份最早的发行"
-        : "已将此发行设为默认发行";
+        ? m.rcDefaultAuto
+        : m.rcDefaultSet;
     case "claim":
       return claimResultText(command.kind === "claim" ? command.source.title : "", command.release.title, result.result);
     case "merge":
-      return `已将《${command.kind === "merge" ? command.source.title : ""}》并入此发行`;
+      return m.rcMerged(command.kind === "merge" ? command.source.title : "");
     case "review": {
       const label = reviewIssueLabel(result.result.issue);
-      return result.result.reviewed ? `已将“${label}”标记为已核对` : `已取消“${label}”的核对`;
+      return result.result.reviewed ? m.rcReviewed(label) : m.rcUnreviewed(label);
     }
     case "revert":
       return revertedText[command.kind === "revert" ? command.subject : "other"];
@@ -62,9 +65,10 @@ function successText(command: ReleaseCommand, result: ReleaseCommandResult): str
 
 /** 认领成功之后“打开这张专辑”：新版本现在所在的专辑（认领可能把它归入了旧版本原来的专辑）。 */
 function OpenClaimedAlbum({ command, result }: { command: ReleaseCommand; result: ClaimResultDTO }) {
+  const m = useMessages(governanceMessages);
   return (
     <Link to="/albums/$groupId" params={{ groupId: result.group_id }} search={{ release: command.release.id }}>
-      打开此专辑
+      {m.openAlbum}
     </Link>
   );
 }
@@ -76,11 +80,12 @@ function warning(title: string, message: string): ToastInput {
 }
 
 function resultToast({ state, releaseId, hideFailure, onUndo, onRetry, extraAction }: ReleaseCommandNoticeProps): ToastInput | null {
+  const m = messagesFor(governanceMessages);
   if (state.status === "idle" || (releaseId !== null && state.command.release.id !== releaseId)) return null;
-  if (state.status === "pending") return state.command.kind === "revert" ? { key: TOAST_KEY, message: "正在撤销…", duration: null } : null;
+  if (state.status === "pending") return state.command.kind === "revert" ? { key: TOAST_KEY, message: m.reverting, duration: null } : null;
   if (state.status === "succeeded") {
     const { command, result } = state;
-    const undo = result.kind === "revert" || onUndo === undefined ? null : <ToastButton onClick={() => onUndo(command, result)}>撤销</ToastButton>;
+    const undo = result.kind === "revert" || onUndo === undefined ? null : <ToastButton onClick={() => onUndo(command, result)}>{m.undo}</ToastButton>;
     const open = result.kind === "claim" ? <OpenClaimedAlbum command={command} result={result.result} /> : null;
     const hasAction = undo !== null || open !== null || extraAction !== undefined;
     return {
@@ -101,26 +106,26 @@ function resultToast({ state, releaseId, hideFailure, onUndo, onRetry, extraActi
     };
   }
   if (hideFailure) return null;
-  if (!state.uncertain && isHttpFailure(state.failure, 409, "issue_changed")) return warning("此问题已发生变化", "扫描改变了此问题，已重新加载，请查看后再核对。");
+  if (!state.uncertain && isHttpFailure(state.failure, 409, "issue_changed")) return warning(m.wIssueChanged, m.wIssueChangedBody);
   if (!state.uncertain && state.command.kind === "claim" && (isHttpFailure(state.failure, 409, "claim_changed") || isHttpFailure(state.failure, 409, "revision_conflict"))) {
-    return warning("两个发行已被修改", "预览后有新的扫描或修改，已重新加载。请查看新的预览后再认领。");
+    return warning(m.wClaimChanged, m.wClaimChangedBody);
   }
-  if (!state.uncertain && state.command.kind === "claim" && isHttpFailure(state.failure, 409, "not_claimable")) return warning("此旧发行已无需认领", "可能其文件已恢复，或已被认领。");
+  if (!state.uncertain && state.command.kind === "claim" && isHttpFailure(state.failure, 409, "not_claimable")) return warning(m.wNotClaimable, m.wNotClaimableBody);
   if (!state.uncertain && state.command.kind === "revert" && state.command.subject === "merge" && isHttpFailure(state.failure, 409, "revert_conflict")) {
-    return warning("此次合并无法撤销", "被并入的发行之后已被修改，或合并后又有人工归组、认领或合并。");
+    return warning(m.wMergeRevert, m.wMergeRevertBody);
   }
-  if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) return warning("此专辑已被修改", "页面已刷新。请核对当前内容后再重新操作。");
+  if (!state.uncertain && isHttpFailure(state.failure, 409, "revision_conflict")) return warning(m.wRevision, m.wRevisionBody);
   const description =
     state.failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
+      ? { message: m.unknownError, requestId: null }
       : describeFailure(state.failure, { context: "write", messages: governanceFailureMessages });
   return {
     key: TOAST_KEY,
     tone: "error",
-    title: state.uncertain ? "无法确认结果" : "无法完成操作",
+    title: state.uncertain ? m.outcomeUnknown : m.actionFailed,
     requestId: description.requestId,
     message: description.message,
-    ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>重试</ToastButton> } : {}),
+    ...(state.uncertain ? { action: <ToastButton onClick={onRetry}>{m.retry}</ToastButton> } : {}),
   };
 }
 

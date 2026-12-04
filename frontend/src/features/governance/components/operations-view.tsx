@@ -7,13 +7,15 @@ import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { EmptyState, Pagination, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
 import type { OperationPageDTO } from "../api/decoders";
 import { sourceName } from "../change-summary";
-import { OPERATION_PAGE_SIZE, useOperations, type CurationFilter } from "../hooks/use-operations";
+import { type CurationFilter, OPERATION_PAGE_SIZE, useOperations } from "../hooks/use-operations";
 import type { ReleaseCommands } from "../hooks/use-release-commands";
 import { useRevertFlow } from "../hooks/use-revert-flow";
 import { OperationList } from "./operation-list";
 import { ReleaseCommandNotice } from "./release-command-notice";
 import { RevertOperationDialog } from "./revert-operation-dialog";
 import styles from "./operations-view.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type OperationsViewProps = {
   /** URL 里的页码，从 1 起。 */
@@ -47,28 +49,29 @@ function FilterNote({
   curation: CurationFilter | undefined;
   data: OperationPageDTO | undefined;
 }) {
+  const m = useMessages(governanceMessages);
   const target = releaseId !== undefined || groupId !== undefined || artistId !== undefined;
   const title = data?.items.find((item) => item.release !== null)?.release?.title;
   const artistName = data?.items.find((item) => item.artist?.id === artistId)?.artist?.name;
   const subject =
     artistId !== undefined && releaseId === undefined && groupId === undefined
       ? artistName === undefined
-        ? "此艺人"
-        : `“${artistName}”`
+        ? m.ovThisArtist
+        : m.quoted(artistName)
       : groupId === undefined
         ? title === undefined
-          ? "此发行"
-          : `《${title}》`
+          ? m.ovThisRelease
+          : m.work(title)
         : releaseId === undefined
-          ? "此专辑"
-          : "此发行和它所在的专辑";
+          ? m.ovThisAlbum
+          : m.ovReleaseAndAlbum;
   const automatic = curationText(curation);
-  const text = target && automatic !== null ? `只显示${subject}${automatic}的记录。` : target ? `只显示${subject}的记录。` : `只显示${automatic ?? ""}的记录。`;
+  const text = target && automatic !== null ? m.ovFilterBoth(subject, automatic) : target ? m.ovFilterSubject(subject) : m.ovFilterAuto(automatic ?? "");
   return (
     <p className={styles.filter}>
       <span>{text}</span>
       <Link to="/settings/operations" search={{}}>
-        查看全部记录
+        {m.ovViewAll}
       </Link>
     </p>
   );
@@ -76,13 +79,11 @@ function FilterNote({
 
 /** 自动整理筛选的说明：这一批、来自某个源，或全部自动整理；没有筛选时为 null。 */
 function curationText(curation: CurationFilter | undefined): string | null {
+  const m = messagesFor(governanceMessages);
   if (curation === undefined) return null;
-  const parts = [
-    curation.batchId === undefined ? null : "此批次",
-    curation.provider === undefined ? null : `来自 ${sourceName(curation.provider)} 的`,
-  ].filter((part) => part !== null);
-  if (parts.length > 0) return `${parts.join("、")}自动整理`;
-  return curation.source === "curation" ? "自动整理" : null;
+  const provider = curation.provider === undefined ? null : sourceName(curation.provider);
+  if (curation.batchId !== undefined || provider !== null) return m.ovCuration(curation.batchId !== undefined, provider);
+  return curation.source === "curation" ? m.ovCuration(false, null) : null;
 }
 
 /**
@@ -91,6 +92,7 @@ function curationText(curation: CurationFilter | undefined): string | null {
  * 撤销之后记录与“能不能撤销”都来自服务器的最新状态：命令让 governance 的查询失效，列表随之刷新。
  */
 export function OperationsView({ page, releaseId, groupId, artistId, curation, commands }: OperationsViewProps) {
+  const m = useMessages(governanceMessages);
   const operations = useOperations({ releaseId, groupId, artistId, curation, page, pageSize: OPERATION_PAGE_SIZE });
   const automatic = curationText(curation) !== null;
   const targeted = releaseId !== undefined || groupId !== undefined || artistId !== undefined;
@@ -115,16 +117,16 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
       {filtered ? <FilterNote releaseId={releaseId} groupId={groupId} artistId={artistId} curation={curation} data={operations.data} /> : null}
       <ReleaseCommandNotice state={commands.state} releaseId={null} hideFailure={revert.target !== null} onRetry={() => commands.retry()} />
       <SettingsGroup
-        title={!filtered ? "全部记录" : !targeted ? "自动整理的记录" : artistId !== undefined && releaseId === undefined && groupId === undefined ? "此艺人的记录" : groupId === undefined ? "此发行的记录" : releaseId === undefined ? "此专辑的记录" : "此发行和专辑的记录"}
+        title={!filtered ? m.ovAll : !targeted ? m.ovCurationRecords : artistId !== undefined && releaseId === undefined && groupId === undefined ? m.ovArtistRecords : groupId === undefined ? m.ovReleaseRecords : releaseId === undefined ? m.ovAlbumRecords : m.ovBothRecords}
         headingRef={headingRef}
         footer={
           listed ? (
             <div aria-busy={operations.isPlaceholderData} className={styles.footer}>
               <p className={styles.note}>
-                共 {formatCount(listed.pagination.total)} 条记录
+                {m.ovTotal(formatCount(listed.pagination.total))}
               </p>
               <Pagination
-                label="操作记录分页"
+                label={m.ovPagination}
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(target, props) => (
@@ -135,21 +137,21 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
           ) : null
         }
       >
-        <QueryContent query={operations} loading={<Skeleton label="正在加载操作记录…" lines={4} />}>
+        <QueryContent query={operations} loading={<Skeleton label={m.ovLoading} lines={4} />}>
           {(data) =>
             outOfRange ? (
-              <Skeleton label="正在加载操作记录…" lines={4} />
+              <Skeleton label={m.ovLoading} lines={4} />
             ) : data.pagination.total === 0 ? (
               <EmptyState
                 compact
                 icon={<History />}
-                title={!filtered ? "还没有操作记录" : !targeted ? "还没有这些自动整理的记录" : groupId === undefined ? "此发行还没有操作记录" : "还没有这些记录"}
+                title={!filtered ? m.ovEmpty : !targeted ? m.ovEmptyCuration : groupId === undefined ? m.ovEmptyRelease : m.ovEmptyFiltered}
               >
-                {filtered ? undefined : "修改发行信息、调整归组或自动整理后，记录会显示在这里。"}
+                {filtered ? undefined : m.ovEmptyHint}
               </EmptyState>
             ) : (
               <div aria-busy={operations.isPlaceholderData} data-settings-flush="">
-                <OperationList caption="操作记录" items={data.items} showRelease onRevert={revert.open} />
+                <OperationList caption={m.ovCaption} items={data.items} showRelease onRevert={revert.open} />
               </div>
             )
           }

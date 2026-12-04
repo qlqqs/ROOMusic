@@ -1,11 +1,13 @@
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
-import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, useAlbumSearchResults, type ReleaseGroupSummaryDTO } from "../../catalog";
+import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, useAlbumSearchResults } from "../../catalog";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { governanceFailureMessages } from "./governance-messages";
 import styles from "./join-album-dialog.module.css";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 /** 要移动的版本：revision 是页面读到的人工修改版本号，提交时作为预期版本。 */
 type MovingRelease = ReleaseTarget & { revision: number };
@@ -20,7 +22,8 @@ type JoinAlbumDialogProps = {
 };
 
 function versionsText(group: ReleaseGroupSummaryDTO): string {
-  return group.release_count > 1 ? ` · ${group.release_count} 个发行` : "";
+  const m = messagesFor(governanceMessages);
+  return group.release_count > 1 ? m.releasesSuffix(group.release_count) : "";
 }
 
 type ResultsProps = {
@@ -33,22 +36,23 @@ type ResultsProps = {
 
 /** 搜索结果：不含版本现在所在的组。只给最相关的前几张，结果更多时提示输入更精确的搜索词。 */
 function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }: ResultsProps) {
+  const m = useMessages(governanceMessages);
   const results = useAlbumSearchResults(query);
   if (results.data === undefined) {
     return results.isError ? (
-      <LoadFailure error={results.error} onRetry={results.refetch} title="无法搜索专辑" />
+      <LoadFailure error={results.error} onRetry={results.refetch} title={m.searchFailed} />
     ) : (
-      <Skeleton label="正在搜索专辑…" lines={3} />
+      <Skeleton label={m.searching} lines={3} />
     );
   }
   const groups = results.data.items.filter((group) => group.id !== currentGroupId);
   const more = results.data.pagination.total > results.data.items.length;
   if (groups.length === 0) {
-    return <p className={styles.hint}>{more ? "没有找到可归入的专辑，请尝试更准确的搜索词。" : "没有找到可归入的专辑。请尝试其他搜索词。"}</p>;
+    return <p className={styles.hint}>{more ? m.jaNoneMore : m.jaNone}</p>;
   }
   return (
     <fieldset className={styles.results} disabled={disabled}>
-      <legend className={styles.legend}>选择要归入的专辑</legend>
+      <legend className={styles.legend}>{m.jaChoose}</legend>
       <ul className={styles.list}>
         {groups.map((group) => (
           <li key={group.id}>
@@ -68,7 +72,7 @@ function SearchResults({ query, currentGroupId, selectedId, disabled, onSelect }
           </li>
         ))}
       </ul>
-      {more ? <p className={styles.hint}>只显示最相关的 {results.data.items.length} 张专辑，找不到可以换个更准确的词。</p> : null}
+      {more ? <p className={styles.hint}>{m.jaShownFirst(results.data.items.length)}</p> : null}
     </fieldset>
   );
 }
@@ -83,6 +87,7 @@ type FormProps = {
 };
 
 function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands, onClose }: FormProps) {
+  const m = useMessages(governanceMessages);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -99,12 +104,12 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
     event.preventDefault();
     const bytes = utf8ByteLength(draft.trim());
     if (bytes > MAX_SEARCH_BYTES) {
-      setSearchError("搜索词过长。");
+      setSearchError(m.queryTooLong);
       return;
     }
     const text = parseSearchText(draft);
     if (text === undefined) {
-      setSearchError("请输入搜索词。");
+      setSearchError(m.queryEmpty);
       return;
     }
     setSearchError(null);
@@ -125,16 +130,16 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
 
   return (
     <>
-      <DialogHeader titleId={titleId} title="将此发行归入其他专辑" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.jaTitle} headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       <DialogBody>
         <p className={styles.lead}>
-          《{release.title}》将与你选择的专辑合并，之后可以撤销。
+          {m.jaLead(release.title)}
         </p>
-        <form role="search" aria-label="搜索要归入的专辑" className={styles.search} onSubmit={search}>
+        <form role="search" aria-label={m.jaSearchForm} className={styles.search} onSubmit={search}>
           <div className={styles.searchRow}>
             <div className={styles.searchField}>
               <TextField
-                label="搜索专辑"
+                label={m.jaSearch}
                 type="text"
                 inputMode="search"
                 enterKeyHint="search"
@@ -147,7 +152,7 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
             </div>
             <div className={styles.searchButton}>
               <Button type="submit" disabled={pending}>
-                搜索
+                {m.search}
               </Button>
             </div>
           </div>
@@ -160,17 +165,17 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
           <>
             {selected === null ? null : (
               <p className={styles.preview} role="status">
-                归入后，此发行将与《{selected.representative.title}》的 {selected.release_count} 个发行同属一张专辑。
+                {m.jaPreview(selected.representative.title, selected.release_count)}
               </p>
             )}
             {failed === null ? null : failed.uncertain ? (
-              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.outcomeUnknown} />
             ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-              <Notice tone="warning" title="此发行已被修改">
-                页面已刷新。请重新确认要归入的专辑。
+              <Notice tone="warning" title={m.jaChanged}>
+                {m.jaChangedBody}
               </Notice>
             ) : (
-              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法归入" />
+              <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.jaFailed} />
             )}
           </>
         }
@@ -182,10 +187,10 @@ function JoinAlbumForm({ titleId, headingRef, release, currentGroupId, commands,
           }}
           disabled={pending}
         >
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={selected === null && !failed?.uncertain} onClick={confirm}>
-          {pending ? "正在归入…" : failed?.uncertain ? "重试归入" : "归入此专辑"}
+          {pending ? m.jaJoining : failed?.uncertain ? m.jaRetry : m.jaJoin}
         </Button>
       </DialogFooter>
     </>

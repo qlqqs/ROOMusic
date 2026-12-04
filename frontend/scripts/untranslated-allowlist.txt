@@ -21,3 +21,15 @@ src/features/search/match-note.ts: text.split(
 
 # 去掉后端报错末尾句号的正则。
 src/features/curation/components/plugins-section.tsx: .replace(/。$/, "")
+
+# 拆分流派的分隔符，同时认半角、全角分号与顿号。
+src/features/governance/field-draft.ts: const GENRE_SEPARATORS
+
+# 解析“角色：名称”，同时认半角与全角冒号。
+src/features/governance/components/edit-track-dialog.tsx: const match = /^([^
+
+# 取出括号里的名字，同时认半角与全角括号。
+src/features/governance/components/artist-candidates-view.tsx: bracketed.match(
+
+# 拆分流派的分隔符，同时认半角、全角分号与顿号。
+src/features/governance/components/genre-tags-input.tsx: value.split(/[;

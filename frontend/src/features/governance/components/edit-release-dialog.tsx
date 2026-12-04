@@ -1,10 +1,10 @@
 import { PencilLine, TriangleAlert, Wand } from "lucide-react";
 import { autoValueShown, sourceName } from "../change-summary";
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, FieldError, LoadFailure, ModalDialog, Notice, Segmented, Skeleton, StatusTag, TextField } from "../../../shared/ui";
 import type { CorrectableField, CorrectionFieldDTO, CorrectionStateDTO } from "../api/decoders";
-import { confirmScanDraft, draftOf, planChanges, type DraftEdits, type FieldDraft, type FieldMode } from "../field-draft";
+import { confirmScanDraft, type DraftEdits, draftOf, type FieldDraft, type FieldMode, planChanges } from "../field-draft";
 import { useReleaseCorrections } from "../hooks/use-release-corrections";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { canBeEmpty, correctionFieldLabels, displayValue } from "../labels";
@@ -12,6 +12,8 @@ import styles from "./edit-release-dialog.module.css";
 import { AlbumTypeInput } from "./album-type-input";
 import { GenreTagsInput } from "./genre-tags-input";
 import { governanceFailureMessages } from "./governance-messages";
+import { messagesFor, useMessages } from "../../../shared/i18n";
+import { governanceMessages } from "../messages";
 
 type EditReleaseDialogProps = {
   open: boolean;
@@ -36,20 +38,25 @@ type FieldEditorProps = {
   onChange: (draft: FieldDraft) => void;
 };
 
-const modeLabels: Readonly<Record<FieldMode, string>> = { scan: "使用扫描值", custom: "自定义", empty: "留空" };
+const modeLabels: Readonly<Record<FieldMode, string>> = {
+  get scan() { return messagesFor(governanceMessages).modeScan; },
+  get custom() { return messagesFor(governanceMessages).modeCustom; },
+  get empty() { return messagesFor(governanceMessages).modeEmpty; },
+};
 
 /** 字段表的分组（只是展示，表单数据与提交不变）；组内按接口给的顺序，没有归组的字段排在“其他”。 */
 const fieldGroups: readonly { title: string; fields: readonly CorrectableField[] }[] = [
-  { title: "名称与艺人", fields: ["title", "album_title", "album_artist"] },
-  { title: "日期与地区", fields: ["year", "release_date", "first_release_date", "country"] },
-  { title: "厂牌与编号", fields: ["label", "catalog_number", "barcode", "edition"] },
-  { title: "分类", fields: ["genre", "album_type", "media_type", "source_type"] },
+  { get title() { return messagesFor(governanceMessages).fgName; }, fields: ["title", "album_title", "album_artist"] },
+  { get title() { return messagesFor(governanceMessages).fgDate; }, fields: ["year", "release_date", "first_release_date", "country"] },
+  { get title() { return messagesFor(governanceMessages).fgLabel; }, fields: ["label", "catalog_number", "barcode", "edition"] },
+  { get title() { return messagesFor(governanceMessages).fgClass; }, fields: ["genre", "album_type", "media_type", "source_type"] },
 ];
 
 function groupFields(fields: readonly CorrectionFieldDTO[]): { title: string; fields: CorrectionFieldDTO[] }[] {
+  const m = messagesFor(governanceMessages);
   const grouped = fieldGroups.map((group) => ({ title: group.title, fields: fields.filter((field) => group.fields.includes(field.field)) }));
   const rest = fields.filter((field) => !fieldGroups.some((group) => group.fields.includes(field.field)));
-  return [...grouped, { title: "其他", fields: rest }].filter((group) => group.fields.length > 0);
+  return [...grouped, { title: m.fgOther, fields: rest }].filter((group) => group.fields.length > 0);
 }
 
 /**
@@ -59,6 +66,7 @@ function groupFields(fields: readonly CorrectionFieldDTO[]): { title: string; fi
  * 显示的值与扫描值不同时（有人工修正或自动补全），值下面小字写出扫描值。
  */
 function FieldEditor({ field, focused, reason, draft, changed, error, disabled, onChange }: FieldEditorProps) {
+  const m = useMessages(governanceMessages);
   const ref = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (!focused) return;
@@ -73,7 +81,7 @@ function FieldEditor({ field, focused, reason, draft, changed, error, disabled, 
   const canConfirm = field.uncertain && field.correction === null && !autoShown && draft.mode === "scan";
   // 显示名没有扫描值：不改时按完整原名与版本说明、类型自动得出。
   const derived = field.field === "album_title";
-  const modeLabel = (mode: FieldMode) => (mode === "scan" && derived ? "按原名自动得出" : mode === "scan" && autoShown ? "使用自动补全的值" : modeLabels[mode]);
+  const modeLabel = (mode: FieldMode) => (mode === "scan" && derived ? m.modeDerived : mode === "scan" && autoShown ? m.modeAuto : modeLabels[mode]);
   const shown = displayValue(field.effective_value, field.field);
   const scanned = displayValue(field.scan_value, field.field);
   const scanDiffers = !derived && (field.correction !== null || autoShown) && scanned !== shown;
@@ -87,44 +95,44 @@ function FieldEditor({ field, focused, reason, draft, changed, error, disabled, 
         <span className={styles.current} title={shown}>
           {shown}
         </span>
-        {derived ? <span className={styles.hint}>按原名得出</span> : null}
+        {derived ? <span className={styles.hint}>{m.erDerived}</span> : null}
         {field.correction === null ? null : (
           <StatusTag tone="accent" icon={<PencilLine size={12} />}>
-            人工修正
+            {m.manualCorrection}
           </StatusTag>
         )}
         {field.correction === null && autoShown && field.auto !== null ? (
           <StatusTag tone="neutral" icon={<Wand size={12} />}>
-            自动补全 · {sourceName(field.auto.provider)}
+            {m.autoFrom(sourceName(field.auto.provider))}
           </StatusTag>
         ) : null}
         {field.uncertain ? (
           <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>
-            扫描结果不确定
+            {m.scanUncertain}
           </StatusTag>
         ) : null}
-        {scanDiffers ? <span className={styles.scanned}>扫描值 {scanned}</span> : null}
+        {scanDiffers ? <span className={styles.scanned}>{m.scannedInline(scanned)}</span> : null}
       </div>
       <div className={styles.choice}>
         <Segmented labelId={labelId} options={modes.map((mode) => ({ value: mode, label: modeLabel(mode) }))} value={draft.mode} disabled={disabled} onChange={(mode) => onChange({ mode, text: draft.text, list: draft.list })} />
       </div>
       {focused && reason !== null ? (
         <p className={styles.extra} data-kind="reason">
-          <TriangleAlert size={13} aria-hidden="true" /> 无法确定：{reason}
+          <TriangleAlert size={13} aria-hidden="true" /> {m.undetermined(reason)}
         </p>
       ) : null}
       {draft.mode === "custom" && field.field === "album_type" ? (
         <div className={styles.extra}>
-          <AlbumTypeInput label={`${label}（自定义）`} list={draft.list} error={error} onChange={(list) => onChange({ mode: "custom", text: "", list })} />
+          <AlbumTypeInput label={m.customLabel(label)} list={draft.list} error={error} onChange={(list) => onChange({ mode: "custom", text: "", list })} />
         </div>
       ) : draft.mode === "custom" && field.field === "genre" ? (
         <div className={styles.extra}>
-          <GenreTagsInput label={`${label}（自定义）`} list={draft.list} text={draft.text} error={error} onChange={(list, text) => onChange({ mode: "custom", text, list })} />
+          <GenreTagsInput label={m.customLabel(label)} list={draft.list} text={draft.text} error={error} onChange={(list, text) => onChange({ mode: "custom", text, list })} />
         </div>
       ) : draft.mode === "custom" ? (
         <div className={styles.extra}>
           <TextField
-            label={`${label}（自定义）`}
+            label={m.customLabel(label)}
             labelHidden
             value={draft.text}
             error={error}
@@ -141,7 +149,7 @@ function FieldEditor({ field, focused, reason, draft, changed, error, disabled, 
       {canConfirm ? (
         <div className={styles.extra}>
           <Button size="sm" onClick={() => onChange(confirmScanDraft(field))}>
-            {field.scan_value === null ? "确认为空" : "确认扫描值"}
+            {field.scan_value === null ? m.confirmEmpty : m.confirmScan}
           </Button>
         </div>
       ) : null}
@@ -150,9 +158,10 @@ function FieldEditor({ field, focused, reason, draft, changed, error, disabled, 
 }
 
 function summaryOf(changedFields: readonly CorrectableField[], errorCount: number): string {
-  if (errorCount > 0) return `有 ${errorCount} 个字段需要修正后才能保存。`;
-  if (changedFields.length === 0) return "还没有修改任何字段。";
-  return `将修改：${changedFields.map((field) => correctionFieldLabels[field]).join("、")}。`;
+  const m = messagesFor(governanceMessages);
+  if (errorCount > 0) return m.fieldsNeedFix(errorCount);
+  if (changedFields.length === 0) return m.noChangesYet;
+  return m.willChange(changedFields.map((field) => correctionFieldLabels[field]).join(m.listJoin));
 }
 
 type EditFieldsProps = {
@@ -166,6 +175,7 @@ type EditFieldsProps = {
 };
 
 function EditFields({ focusField, focusReason, release, state, commands, onClose }: EditFieldsProps) {
+  const m = useMessages(governanceMessages);
   const summaryId = useId();
   const [edits, setEdits] = useState<DraftEdits>({});
   const planned = useMemo(() => planChanges(state, edits), [state, edits]);
@@ -212,13 +222,13 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
         divided
         notes={
           failed === null ? undefined : failed.uncertain ? (
-            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法确认结果" />
+            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.outcomeUnknown} />
           ) : isHttpFailure(failed.failure, 409, "revision_conflict") ? (
-            <Notice tone="warning" title="此专辑已被修改">
-              已重新加载，你的输入已保留，请核对后再保存。
+            <Notice tone="warning" title={m.albumChanged}>
+              {m.reloadedKept}
             </Notice>
           ) : (
-            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title="无法保存" />
+            <FailureNotice error={failed.error} context="write" messages={governanceFailureMessages} title={m.saveFailed} />
           )
         }
         status={
@@ -234,10 +244,10 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
           }}
           disabled={pending}
         >
-          取消
+          {m.cancel}
         </Button>
         <Button variant="primary" busy={pending} disabled={!canSave && !failed?.uncertain} aria-describedby={summaryId} onClick={save}>
-          {pending ? "正在保存…" : failed?.uncertain ? "重试保存" : "保存修改"}
+          {pending ? m.saving : failed?.uncertain ? m.retrySave : m.saveChanges}
         </Button>
       </DialogFooter>
     </>
@@ -247,12 +257,13 @@ function EditFields({ focusField, focusReason, release, state, commands, onClose
 type EditReleaseFormProps = { focusField: CorrectableField | null; focusReason: string | null; titleId: string; headingRef: RefObject<HTMLHeadingElement | null>; release: ReleaseTarget; commands: ReleaseCommands; onClose: () => void };
 
 function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release, commands, onClose }: EditReleaseFormProps) {
+  const m = useMessages(governanceMessages);
   const corrections = useReleaseCorrections(release.id);
   const gone = corrections.isError && isHttpFailure(failureOf(corrections.error), 404);
   const pending = commands.state.status === "pending" && commands.state.command.kind === "correct";
   return (
     <>
-      <DialogHeader titleId={titleId} title="编辑发行信息" description="没有改的字段继续跟随扫描结果。" headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.erTitle} description={m.erDescription} headingRef={headingRef} onClose={() => { commands.dismiss(); onClose(); }} closeDisabled={pending} />
       {corrections.data !== undefined ? (
         <EditFields focusField={focusField} focusReason={focusReason} titleId={titleId} release={release} state={corrections.data} commands={commands} onClose={onClose} />
       ) : (
@@ -262,10 +273,10 @@ function EditReleaseForm({ focusField, focusReason, titleId, headingRef, release
               gone ? (
                 <FailureNotice error={corrections.error} messages={governanceFailureMessages} />
               ) : (
-                <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title="无法加载发行信息" />
+                <LoadFailure error={corrections.error} messages={governanceFailureMessages} onRetry={corrections.refetch} title={m.erLoadFailed} />
               )
             ) : (
-              <Skeleton label="正在加载发行信息…" lines={6} />
+              <Skeleton label={m.erLoading} lines={6} />
             )}
           </DialogBody>
         </>
