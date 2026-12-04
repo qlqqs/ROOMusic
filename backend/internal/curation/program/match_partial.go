@@ -29,7 +29,8 @@ func isVariousArtistsRelease(r sources.Release) bool {
 }
 
 func partialTrackArtistMatches(t catalog.CurationTrack, rt sources.Track) bool {
-	return !t.ArtistPlaceholder && matchesSearchArtist(t.Artist, credits(rt.Artists))
+	credit := matchingTrackCredit(t)
+	return !t.ArtistPlaceholder && matchesSearchArtist(credit.artist, credits(credit.external(rt.Artists)))
 }
 
 // 群星子集在曲目配对时核对艺人，摘要只能按标题筛选。

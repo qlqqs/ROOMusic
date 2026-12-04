@@ -60,13 +60,19 @@ func provenRecordingNames(t catalog.CurationTrack, r sources.Recording, method s
 	default:
 		return false
 	}
-	return relatedRecordingTitle(t.Title, r.Title, r.Artists, nil, "") && relatedRecordingArtist(t.Artist, r.Artists)
+	credit := matchingTrackCredit(t)
+	return relatedRecordingTitle(t.Title, r.Title, r.Artists, nil, "") && relatedRecordingArtist(credit.artist, credit.external(r.Artists))
 }
 
 func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method string) *MatchVerification {
+	return compareRecording(e, r, method, matchingTrackCredit(e.Tracks[0]))
+}
+
+func compareRecording(e catalog.CurationEvidence, r sources.Recording, method string, credit trackMatchCredit) *MatchVerification {
 	t := e.Tracks[0]
-	artist := credits(r.Artists)
-	v := &MatchVerification{Method: "independent_review", LocalTracks: 1, ExternalTracks: 1, TitleMatch: !t.TitlePlaceholder && sameText(t.Title, r.Title), ArtistMatch: !t.ArtistPlaceholder && matchesSearchArtist(t.Artist, artist) || creditID(r.Artists, e.ArtistMBID)}
+	artists := credit.external(r.Artists)
+	artist := credits(artists)
+	v := &MatchVerification{Method: "independent_review", LocalTracks: 1, ExternalTracks: 1, TitleMatch: !t.TitlePlaceholder && sameText(t.Title, r.Title), ArtistMatch: !t.ArtistPlaceholder && matchesSearchArtist(credit.artist, artist) || creditID(artists, e.ArtistMBID)}
 	v.Conflicts = linkConflicts(e, "track", t.ID, t.ExternalID, r.ID)
 	if _, bad := compareISRCs(trackISRCs(t), r.ISRCs); bad {
 		v.Conflicts = append(v.Conflicts, "isrc_mismatch")
@@ -98,8 +104,8 @@ func recordingComparison(e catalog.CurationEvidence, r sources.Recording, method
 			v.Conflicts = append(v.Conflicts, "title_mismatch")
 		}
 	}
-	if !v.ArtistMatch && (requireNames || !t.ArtistPlaceholder && t.Artist != "" && artist != "") {
-		if provenNames || v.TitleMatch && !t.ArtistPlaceholder && (relaxedName(t.Artist, artist) || crossScript(t.Artist, artist)) {
+	if !v.ArtistMatch && (requireNames || !t.ArtistPlaceholder && credit.artist != "" && credits(r.Artists) != "") {
+		if provenNames || v.TitleMatch && !t.ArtistPlaceholder && (relaxedName(credit.artist, artist) || crossScript(credit.artist, artist)) {
 			v.AcceptedDifferences = append(v.AcceptedDifferences, "artist_mismatch")
 		} else {
 			v.Conflicts = append(v.Conflicts, "artist_mismatch")

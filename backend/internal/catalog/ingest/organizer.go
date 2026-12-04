@@ -995,6 +995,9 @@ func mergeSingleCueEvidence(physical SourceObservation, cues []SourceObservation
 		// 原样交给 PersistCandidate 的 ValidateArtistTagEvidence，使整个候选失败并回滚。
 		physical.ArtistTagEvidence = evidence
 	}
+	if !physical.InferredFields["title"] {
+		physical.ScanTags = physical.ScanTags.WithTitleFeaturedArtist(physical.Title, physical.Artist, physical.ArtistTagEvidence)
+	}
 	if cue.Year > 0 && physical.Year == 0 {
 		physical.Year = cue.Year
 		physical.FieldSources["year"] = cue.FieldSources["year"]

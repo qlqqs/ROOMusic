@@ -68,8 +68,8 @@ func TestParseDeclaredFileIDs(t *testing.T) {
 }
 
 func TestCacheVersionWithFileIDKeys(t *testing.T) {
-	if got := CacheVersion(".m4a"); got != "c10.f3" {
-		t.Errorf("无声明键的版本 = %q，期望原版本 c10.f3", got)
+	if got := CacheVersion(".m4a"); got != "c11.f3" {
+		t.Errorf("无声明键的版本 = %q，期望 c11.f3", got)
 	}
 	single := CacheVersion(".m4a", "plID")
 	multiple := CacheVersion(".m4a", "plID", "Archive Album")

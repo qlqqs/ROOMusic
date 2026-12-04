@@ -100,7 +100,7 @@ func reverseTracks(e catalog.CurationEvidence) []catalog.CurationTrack {
 func pluginTrackQuery(t catalog.CurationTrack) sources.TrackSearchQuery {
 	q := sources.TrackSearchQuery{Title: t.Title, DurationSeconds: t.DurationSeconds}
 	if !t.ArtistPlaceholder {
-		q.Artist = t.Artist
+		q.Artist = matchingTrackCredit(t).artist
 	}
 	return q
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -17,20 +18,21 @@ import (
 
 // VerificationCandidate 的 before/after 与外部定位由生产提案的后端提供，提交判断的工具只接收结论。
 type VerificationCandidate struct {
-	PairLow       string `json:"pair_low,omitempty"`
-	PairHigh      string `json:"pair_high,omitempty"`
-	ReleaseID     string `json:"release_id"`
-	TrackID       string `json:"track_id,omitempty"`
-	Field         string `json:"field"`
-	Before        string `json:"before"`
-	After         string `json:"after"`
-	ArtistA       string `json:"artist_a,omitempty"`
-	ArtistB       string `json:"artist_b,omitempty"`
-	ExternalID    string `json:"external_id,omitempty"`
-	ExternalType  string `json:"external_type,omitempty"`
-	ExternalValue string `json:"external_value,omitempty"`
-	OperationID   string `json:"operation_id,omitempty"`
-	Structure     bool   `json:"structure,omitempty"`
+	PairLow             string `json:"pair_low,omitempty"`
+	PairHigh            string `json:"pair_high,omitempty"`
+	ReleaseID           string `json:"release_id"`
+	TrackID             string `json:"track_id,omitempty"`
+	Field               string `json:"field"`
+	Before              string `json:"before"`
+	After               string `json:"after"`
+	ArtistA             string `json:"artist_a,omitempty"`
+	ArtistB             string `json:"artist_b,omitempty"`
+	ExternalID          string `json:"external_id,omitempty"`
+	ExternalType        string `json:"external_type,omitempty"`
+	ExternalValue       string `json:"external_value,omitempty"`
+	TitleFeaturedSuffix string `json:"title_featured_suffix,omitempty"`
+	OperationID         string `json:"operation_id,omitempty"`
+	Structure           bool   `json:"structure,omitempty"`
 }
 
 // NameLinkTarget 返回名字佐证在 external_links 中绑定的本地对象。
@@ -46,13 +48,20 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 
 func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
 
+func (v VerificationCandidate) NearbyName() bool {
+	if v.TitleFeaturedSuffix != "" {
+		return nearbyName(strings.Join(metadata.CanonicalArtistNames(v.Before), " / "), strings.Join(metadata.CanonicalArtistNames(v.After), " / "))
+	}
+	return nearbyName(v.Before, v.After)
+}
+
 // QueueVerification 供程序匹配及巡检提交候选，已结清的同一证据不会重新排队。
 func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v VerificationCandidate) error {
 	if kind != "verify_name" && kind != "verify_artist_merge" || !uuid.Valid(v.ReleaseID) || digest == "" {
 		return operations.Invalid("invalid_input", "核对项种类或目标无效。")
 	}
 	// 文字纠正跳过规范化后相同的写法；不同本地身份即使仅有标点之别，也交给合并佐证规则。
-	if v.Before == "" || v.After == "" || (kind == "verify_name" && (!v.Structure || !nearbyName(v.Before, v.After))) {
+	if v.Before == "" || v.After == "" || (kind == "verify_name" && (!v.Structure || !v.NearbyName())) {
 		return nil
 	}
 	if kind == "verify_artist_merge" && (!uuid.Valid(v.ArtistA) || !uuid.Valid(v.ArtistB) || v.ArtistA == v.ArtistB) {
@@ -253,7 +262,7 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		}
 		*v = nameProof.VerificationCandidate
 		p.nameProof = nameProof
-		if !v.Structure || !nearbyName(v.Before, v.After) {
+		if !v.Structure || !v.NearbyName() {
 			return p, noEvidence()
 		}
 		var original string
@@ -281,7 +290,7 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 			return p, err
 		}
 		p.NameMatch = &match
-		if v.ExternalValue != "" && normalizedName(v.ExternalValue) == normalizedName(v.After) {
+		if v.ExternalValue != "" && normalizedName(v.ExternalValue+v.TitleFeaturedSuffix) == normalizedName(v.After) {
 			p.Method = "external_value"
 			return p, nil
 		}

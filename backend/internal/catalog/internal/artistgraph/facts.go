@@ -172,6 +172,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		}
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
+ COALESCE(t.scan_tags->>'title_featured_artist',''),
  COALESCE((SELECT jsonb_agg(e.raw_value ORDER BY e.occurrence_index,e.tag_key) FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
  FROM tracks t JOIN media m ON m.id=t.medium_id LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
@@ -184,12 +185,13 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		raw               sql.NullString
 		source            string
 		inferred          bool
+		titleFeatured     string
 		evidence, credits []byte
 	}
 	var tracks []track
 	for rows.Next() {
 		var t track
-		if err = rows.Scan(&t.id, &t.artist, &t.raw, &t.source, &t.inferred, &t.evidence, &t.credits); err != nil {
+		if err = rows.Scan(&t.id, &t.artist, &t.raw, &t.source, &t.inferred, &t.titleFeatured, &t.evidence, &t.credits); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -220,7 +222,9 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 			return nil, err
 		}
 		raw := t.artist
-		if len(rawNames) > 0 {
+		if t.titleFeatured != "" {
+			raw = t.titleFeatured
+		} else if len(rawNames) > 0 {
 			raw = strings.Join(rawNames, " / ")
 		} else if t.raw.Valid {
 			raw = t.raw.String

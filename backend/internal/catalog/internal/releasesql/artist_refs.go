@@ -48,7 +48,8 @@ var releaseSummaryArtistRefsProjection = releaseArtistRefsProjection + `,` + rel
 // 扫描层会把曲目艺人按姓名排序并以斜杠连接。展示多名署名时从对应标签取回原来的顺序和连接词。
 const TrackArtistTagText = `CASE WHEN t.artist LIKE '% / %' AND EXISTS (
  SELECT FROM catalog_field_layers f WHERE f.track_id=t.id AND f.field='artist' AND f.layer='scan' AND f.shown
- ) THEN coalesce((SELECT string_agg(tags.raw_value,' / ' ORDER BY tags.occurrence,tags.tag,tags.raw_value COLLATE "C") FROM (
+ ) THEN coalesce((SELECT scan_tags->>'title_featured_artist' FROM tracks WHERE id=t.id),
+ (SELECT string_agg(tags.raw_value,' / ' ORDER BY tags.occurrence,tags.tag,tags.raw_value COLLATE "C") FROM (
  SELECT e.raw_value,min(e.occurrence_index) AS occurrence,min(e.tag_key COLLATE "C") AS tag
  FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist' GROUP BY e.raw_value
  ) tags),(SELECT o.value FROM track_observations o WHERE o.track_id=t.id AND o.field_name='artist')) END`

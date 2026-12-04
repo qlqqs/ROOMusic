@@ -32,11 +32,12 @@ type FillField struct {
 	Source FillCitation `json:"source"`
 }
 type FillCheck struct {
-	Carried     bool `json:"carried,omitempty"`
-	reviewBasis *FillCheck
-	Repaired    bool `json:"repaired"`
-	Unverified  bool `json:"unverified,omitempty"`
-	omitted     bool
+	Carried            bool `json:"carried,omitempty"`
+	reviewBasis        *FillCheck
+	Repaired           bool `json:"repaired"`
+	Unverified         bool `json:"unverified,omitempty"`
+	omitted            bool
+	sameFeaturedArtist bool
 	FillField
 	Parts     []string `json:"parts,omitempty"`
 	Joins     []string `json:"joins,omitempty"`
@@ -347,6 +348,7 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 	quoteRoles := map[citedText]int{}
 	valueRoles := map[citedText]int{}
 	locations := make([]location, len(fields))
+	featuredRows := map[string][]int{}
 	for i, p := range fields {
 		if fillSubstringField(p.Field) && strings.IndexFunc(p.Value, unicode.IsControl) < 0 {
 			p.Value = strings.TrimSpace(p.Value)
@@ -359,6 +361,9 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			continue
 		}
 		checks[i] = c
+		if f := lookup[p.Target].file; p.Field == "artist" && f != nil && f.ScanTags.TitleFeaturedArtist != "" {
+			featuredRows[p.Target] = append(featuredRows[p.Target], i)
+		}
 		if fillArtist(p.Field) {
 			count[fieldKey{p.Target, p.Field}]++
 		}
@@ -433,6 +438,17 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 			valueRoles[citedText{loc, p.Value}] |= role
 		}
 	}
+	for target, indices := range featuredRows {
+		var values []string
+		for _, i := range indices {
+			values = append(values, checks[i].Value)
+		}
+		if lookup[target].file.sameFeaturedArtist(strings.Join(values, " / ")) {
+			for _, i := range indices {
+				checks[i].sameFeaturedArtist = true
+			}
+		}
+	}
 	artists := map[fieldKey][]int{}
 	protected := map[fieldKey]bool{}
 	years := map[string]string{}
@@ -481,6 +497,9 @@ func checkFillFields(item FillItem, fields []FillField) []FillCheck {
 		scan := map[string]bool{}
 		c := checks[indices[0]]
 		ref := refs[indices[0]]
+		if c.sameFeaturedArtist {
+			continue
+		}
 		stored := scannedFillArtists(ref.release, ref.file, c.Field)
 		if len(stored) == 0 && c.Scan != "" {
 			scan[c.Scan] = true
@@ -882,6 +901,9 @@ func scannedFillArtists(r *FillRelease, f *FillFile, field string) []string {
 	case "album_artist":
 		return r.Artists
 	case "artist":
+		if f.ScanTags.TitleFeaturedArtist != "" {
+			return f.originalArtistNames()
+		}
 		return f.Artists
 	}
 	return nil
