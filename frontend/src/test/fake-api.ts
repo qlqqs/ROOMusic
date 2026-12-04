@@ -1,7 +1,10 @@
 import { sampleBody } from "./api-samples";
+import { catalogDataOf } from "./catalog-data";
 import { clientErrorResponder } from "./diagnostics-data";
 import { installCurationApi } from "./fake-curation";
+import { installInboxApi } from "./fake-inbox";
 import { installPersonalApi } from "./fake-personal";
+import { governanceDataOf } from "./governance-data";
 import { jsonResponse, sampleResponse, stubFetch, type RecordedRequest } from "./http";
 import { respondToSearch, searchDataOf, type SearchData } from "./search-data";
 import { withValue } from "./mutate";
@@ -71,7 +74,8 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
   // 新心形和默认收藏页需要明确的空状态；测试可再次安装带 catalog 的完整替身。
   installPersonalApi(api, { session });
   // 管理员概览读取自动整理的设置与进度（M7 E1）：默认是从未打开、曲库里没有可整理的发行，不出现一次性提示。
-  installCurationApi(api);
+  const governance = governanceDataOf(catalogDataOf());
+  installInboxApi(api, governance, installCurationApi(api, governance), null, session);
 
   api.on("GET", "/api/v1/setup/status", () => jsonResponse(200, { setup_required: session.setupRequired }));
   api.on("GET", "/api/v1/auth/me", () => {
@@ -109,7 +113,7 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
   api.on("GET", "/api/v1/release-groups/recently-added", () => viewer() === null ? sampleResponse("errors/unauthorized") : sampleResponse("scan-feedback/recent-empty"));
   // 专辑详情的“外部识别”只给管理员；默认这张专辑还没有任何来源的识别记录，具体场景可覆盖。
   api.on("GET", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/match-results$/, () =>
-    viewer()?.role === "admin" ? jsonResponse(200, { results: [] }) : sampleResponse("errors/unauthorized"),
+    viewer()?.role === "admin" ? jsonResponse(200, { results: [], sources: [] }) : sampleResponse("errors/unauthorized"),
   );
   // 报告只给管理员；未登记的扫描返回 404，不能以默认成功掩盖遗漏的场景或错误的扫描 ID。
   api.on("GET", /^\/api\/v1\/scans\/[^/]+\/report$/, () => {

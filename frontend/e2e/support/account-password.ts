@@ -43,17 +43,21 @@ export type AccountScene = (typeof accountAxeScenes)[number];
 export async function openAccountScene(page: Page, mock: ApiMock, scene: AccountScene): Promise<void> {
   if (scene.startsWith("候选")) {
     seedArtistsE2E(mock);
-    await page.goto("/artist-candidates");
+    await page.goto("/inbox?category=artist");
+    await page.getByRole("region", { name: "待处理的事项" }).getByRole("link", { name: /可能是同一位艺人/ }).first().click();
     await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
     if (scene === "候选待处理") return;
     if (scene !== "候选已忽略空态") {
       await page.getByRole("button", { name: /^忽略“/ }).click();
       await expect(page.getByText("已忽略，这两个名称不再提示", { exact: true })).toBeVisible();
     }
-    await page.goto("/artist-candidates?status=ignored");
-    await expect(page.getByRole("navigation", { name: "候选状态" }).getByRole("link", { name: /^已忽略，\d+ 条$/ })).toHaveAttribute("aria-current", "page");
-    if (scene === "候选已忽略空态") await expect(page.getByText("没有已忽略的候选。", { exact: true })).toBeVisible();
-    else await expect(page.getByRole("button", { name: /^恢复提示：/ })).toBeVisible();
+    await page.goto("/inbox?view=done&category=ignored");
+    await expect(page.getByRole("navigation", { name: "待处理与已处理" }).getByRole("link", { name: "已处理" })).toHaveAttribute("aria-current", "page");
+    if (scene === "候选已忽略空态") await expect(page.getByText("还没有已处理的事项。", { exact: true })).toBeVisible();
+    else {
+      await page.getByRole("region", { name: "已处理的事项" }).getByRole("link", { name: /已忽略（你）/ }).first().click();
+      await expect(page.getByRole("button", { name: /^恢复提示：/ })).toBeVisible();
+    }
     return;
   }
   if (scene.startsWith("成员") || scene.includes("重置")) {

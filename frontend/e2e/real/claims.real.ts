@@ -117,10 +117,10 @@ test("旧版本出现在“待认领”：写明原来的专辑、位置和留�
   const hints = page.getByRole("list", { name: "可能已取代不可见的发行" });
   await expect(hints.getByText(`可能接替了已不可见的《${one.corrected}》`)).toBeVisible();
 
-  await page.goto("/claims");
+  await page.goto("/inbox?category=claim");
   const row = page.getByRole("link", { name: new RegExp(`^${one.corrected.replace(/[()]/g, "\\$&")}`) });
   await expect(row).toBeVisible();
-  await expect(row).toHaveAccessibleName(new RegExp(`原属于专辑《${two}》.*claims/set.*修正 1 项 · 专辑 · 默认发行 · 核对 1 项`));
+  await expect(row).toHaveAccessibleName(/待认领.*2 处修改/);
   await row.click();
   await expect(level2(page, one.corrected)).toBeVisible();
 
@@ -144,7 +144,7 @@ test("旧版本出现在“待认领”：写明原来的专辑、位置和留�
 test("在页面上认领：预览四类都迁移、核对立即生效；认领之后专辑页、默认版本与“需要关注”都在新版本上，旧版本不再待认领", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   expect((await issuesOf(page.request, newOneId)).release.attention_count).toBe(1);
-  await page.goto(`/claims?release=${oldOne.releaseId}`);
+  await page.goto(`/inbox?category=claim&item=claim%3A${oldOne.releaseId}`);
   await page.getByRole("group", { name: "推荐的发行" }).getByRole("radio").first().check();
   await expect(page).toHaveURL(new RegExp(`target=${newOneId}`));
   const items = page.getByRole("list", { name: "认领将如何处理旧发行上的修改" }).getByRole("listitem");
@@ -209,7 +209,7 @@ test("撤销认领：新版本回到认领之前，旧版本又在待认领里�
   expect(claims.items[0]?.holds).toEqual({ corrections: ["title"], album: true, default: true, reviews: ["grouping"], track_corrections: 0, links: 0, suppressions: 0, field_reviews: 0 });
 
   // 撤销之后又能认领，回到同一个结果。
-  await page.goto(`/claims?release=${oldOne.releaseId}&target=${newOneId}`);
+  await page.goto(`/inbox?category=claim&item=claim%3A${oldOne.releaseId}&target=${newOneId}`);
   await claimButton(page).click();
   await expect(claimedNotice(page)).toBeVisible();
   expect((await releaseOf(page.request, newOneId)).title).toBe(one.corrected);
@@ -222,9 +222,10 @@ test("普通成员没有入口，待认领的读写接口都是 403", async ({ p
   await body(await post(request, "/api/v1/users", member));
   await login(page.request, member);
   await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "待认领" })).toHaveCount(0);
-  await page.goto("/claims");
+  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "待处理" })).toHaveCount(0);
+  await page.goto("/inbox?category=claim");
   await expect(page.getByRole("heading", { level: 1, name: "需要管理员权限" })).toBeVisible();
+  expect((await page.request.get("/api/v1/admin/inbox")).status()).toBe(403);
   expect((await page.request.get("/api/v1/release-claims")).status()).toBe(403);
   expect((await page.request.get(`/api/v1/release-claims/${oldOne.releaseId}`)).status()).toBe(403);
   expect((await page.request.get(`/api/v1/releases/${newOneId}/claim-hints`)).status()).toBe(403);

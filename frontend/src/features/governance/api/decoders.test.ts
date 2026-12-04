@@ -166,7 +166,15 @@ describe("decodeIssuePage", () => {
 
 describe("decodeReleaseIssues", () => {
   const issues = sampleBody("release-issues/get");
-  const reviewed = sampleBody("release-issues/get-reviewed");
+  const reviewUser = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
+  const reviewing = (kind: "steward" | "user", operationId: string) => ({
+    operation_id: operationId, reviewed_at: "2026-01-05T00:00:00Z", reviewer: reviewUser,
+    by: { kind, user: kind === "user" ? reviewUser : null, model: null },
+  });
+  const reviewed = withValue(
+    withValue(sampleBody("release-issues/get-reviewed"), ["grouping", "review"], reviewing("steward", "00000000-0000-4000-8000-000000000011")),
+    ["missing_tracks", "review"], reviewing("user", "00000000-0000-4000-8000-000000000012"),
+  );
 
   it("解码版本的问题：字段（只有来源与介质类型可以核对）、归组冲突与同一目录的其他版本、缺失曲目", () => {
     const decoded = decodeReleaseIssues(issues);
@@ -180,8 +188,8 @@ describe("decodeReleaseIssues", () => {
     const decoded = decodeReleaseIssues(reviewed);
     // 2026-11-29 起推断值是当前显示值时列为拿不准（inferred_value），这个样本里文件名推断出的曲目艺人又列出来了。
     expect(decoded.fields.some((field) => field.track_id && field.reason_code === "inferred_value")).toBe(true);
-    expect(decoded.grouping).toMatchObject({ status: "reviewed", review: { reviewer: { username: "curator" } } });
-    expect(decoded.missing_tracks).toMatchObject({ count: 2, status: "open", review: { reviewer: { username: "curator" } } });
+    expect(decoded.grouping).toMatchObject({ status: "reviewed", review: { reviewer: { username: "curator" }, by: { kind: "steward" } } });
+    expect(decoded.missing_tracks).toMatchObject({ count: 2, status: "open", review: { reviewer: { username: "curator" }, by: { kind: "user", user: reviewUser } } });
     expect(decoded.missing_tracks?.tracks.map((track) => track.reviewed)).toEqual([true, false]);
   });
 
@@ -196,6 +204,8 @@ describe("decodeReleaseIssues", () => {
     ["缺失曲目为空却不是 null", withValue(issues, ["missing_tracks", "tracks"], [])],
     ["曲目缺少最后一次看到的时间", without(issues, ["missing_tracks", "tracks", 0, "last_seen_at"])],
     ["核对缺少核对人", withValue(reviewed, ["grouping", "review", "reviewer"], null)],
+    ["核对缺少处理者", without(reviewed, ["grouping", "review", "by"])],
+    ["核对处理者未知", withValue(reviewed, ["grouping", "review", "by", "kind"], "anonymous")],
     ["同一目录的版本缺少标题", without(issues, ["grouping", "siblings", 0, "title"])],
     ["缺少 revision", without(issues, ["revision"])],
   ])("拒绝：%s", (_name, input) => {

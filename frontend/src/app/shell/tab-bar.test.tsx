@@ -21,9 +21,7 @@ describe("地址属于哪个标签", () => {
     ["/me/liked", "me"],
     ["/me/playlists/00000000-0000-4000-8000-000000000003", "me"],
     ["/settings/account", "me"],
-    ["/issues", "me"],
-    ["/claims", "me"],
-    ["/artist-candidates", "me"],
+    ["/inbox", "me"],
     ["/search", null],
     // 前缀相同但不是子路径的地址不算。
     ["/albumsx", null],

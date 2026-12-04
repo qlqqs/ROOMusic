@@ -923,14 +923,14 @@ describe("页面上下文", () => {
     expect(state.runs).toHaveLength(0);
   });
 
-  it("待认领页的空白对话建议与“交给小蓝”填入的提示相同", async () => {
+  it("待处理页的空白对话建议与“交给小蓝”填入的提示相同", async () => {
     const { api } = setupClaims();
     const state = installStewardApi(api, { settings: settingsOf({ display_name: "小蓝" }) });
-    renderApp({ path: "/claims" });
+    renderApp({ path: "/inbox" });
     const panel = await openPanel();
     const suggestions = within(await panel.findByRole("list", { name: "建议" }));
-    const suggestion = suggestions.getByRole("button", { name: "处理待认领页的发行" });
-    expect(suggestions.getAllByRole("button")).toEqual([suggestion]);
+    const suggestion = suggestions.getByRole("button", { name: "处理待处理页的事项" });
+    expect(suggestions.getAllByRole("button")).toContain(suggestion);
 
     const handoff = await screen.findByRole("button", { name: "交给小蓝" });
     await waitFor(() => expect(handoff.getAttribute("aria-disabled")).not.toBe("true"));

@@ -53,7 +53,7 @@ describe("设置页与权限", () => {
     const nav = within(screen.getByRole("navigation", { name: "主导航" }));
     for (const name of ["曲库", "成员", "操作记录", "备份"]) expect(nav.queryByRole("link", { name })).toBeNull();
     expect(nav.queryByText("系统")).toBeNull();
-    for (const name of ["元数据", "外部匹配", "待认领", "重复艺人"]) expect(await nav.findByRole("link", { name })).toBeTruthy();
+    for (const name of ["待处理"]) expect(await nav.findByRole("link", { name })).toBeTruthy();
   });
 
   it("成员只看到账号、播放、Agent 与关于栏，仍能修改自己的密码，不请求管理接口", async () => {
@@ -76,12 +76,12 @@ describe("设置页与权限", () => {
     for (const apiPath of managementApis) expect(api.requestsTo("GET", apiPath)).toHaveLength(0);
   });
 
-  it("成员直接访问外部匹配被拦截，不读取整理接口", async () => {
+  it("成员直接访问待处理页被拦截，不读取汇总接口", async () => {
     const api = setup("listener");
-    renderApp({ path: "/matches" });
+    renderApp({ path: "/inbox" });
     expect(await screen.findByRole("heading", { level: 1, name: "需要管理员权限" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "外部匹配" })).toBeNull();
-    expect(api.requests.filter((request) => request.path.startsWith("/api/v1/admin/curation"))).toHaveLength(0);
+    expect(screen.queryByRole("link", { name: "待处理" })).toBeNull();
+    expect(api.requestsTo("GET", "/api/v1/admin/inbox")).toHaveLength(0);
   });
 
   it("/settings 默认进入账号栏并替换历史项", async () => {

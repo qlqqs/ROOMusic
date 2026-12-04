@@ -69,8 +69,9 @@ export async function openArtistScene(page: Page, data: ArtistSceneData, scene: 
     return;
   }
   if (scene === "candidates") {
-    await page.goto("/artist-candidates");
-    await expect(page.getByRole("heading", { name: "重复艺人", exact: true })).toBeVisible();
+    await page.goto("/inbox?category=artist");
+    await expect(page.getByRole("heading", { name: "待处理", exact: true })).toBeVisible();
+    await page.getByRole("region", { name: "待处理的事项" }).getByRole("link", { name: /可能是同一位艺人/ }).first().click();
     await expect(page.getByRole("button", { name: /^忽略“/ }).first()).toBeVisible();
     return;
   }

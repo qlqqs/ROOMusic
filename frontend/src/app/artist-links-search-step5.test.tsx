@@ -164,14 +164,12 @@ describe("I5 艺人入口能力状态", () => {
     const nav = await screen.findByRole("navigation", { name: "主导航" });
     if (state === "ready" || state === "preparing") {
       expect(await within(nav).findByRole("link", { name: "艺人" })).toBeTruthy();
-      expect(within(nav).getByRole("link", { name: "重复艺人" })).toBeTruthy();
       const categories = await screen.findByRole("navigation", { name: "收藏分类" });
       expect(within(categories).getByRole("link", { name: "艺人" })).toBeTruthy();
     } else {
       // 只剩专辑一栏时不显示切换。
       await screen.findByText("还没有收藏的专辑。");
       expect(within(nav).queryByRole("link", { name: "艺人" })).toBeNull();
-      expect(within(nav).queryByRole("link", { name: "重复艺人" })).toBeNull();
       expect(screen.queryByRole("navigation", { name: "收藏分类" })).toBeNull();
     }
   });

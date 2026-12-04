@@ -204,7 +204,7 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
     if (first === undefined || hint === undefined) throw new Error("报告样本缺少认领提示");
     renderDetail(scan);
     const link = await screen.findByRole("link", { name: `查看并认领《${hint.title}》，它可能已被《${first.title_at_scan}》取代` });
-    expect(link.getAttribute("href")).toBe(`/claims?release=${hint.id}&target=${first.release_id}`);
+    expect(link.getAttribute("href")).toBe(`/inbox?item=claim%3A${hint.id}&target=${first.release_id}`);
     expect(screen.getByText(`可能接替了《${hint.title}》`)).toBeTruthy();
   });
 
@@ -276,12 +276,11 @@ describe("扫描报告：新增列表、分页与动态认领", () => {
     for (const key of cachedPages) runtime.queryClient.setQueryData(key, { data: withHint });
     expect(api.requestsTo("GET", reportPath(scan.id))).toHaveLength(1);
     await userEvent.click(link);
-    await waitFor(() => expect(history.location.pathname).toBe("/claims"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     await userEvent.click(await screen.findByRole("button", { name: "认领到《Alpha Suites New Rip》" }));
-    await screen.findByText(/已将《Alpha Suites \(corrected\)》上的修改认领到《Alpha Suites New Rip》/);
-    expect(governance.claims.has(sourceId)).toBe(false);
+    await waitFor(() => expect(governance.claims.has(sourceId)).toBe(false));
     for (const key of [libraryKeys.scanReportPage(generation, scan.id, 1, 20), ...cachedPages]) {
-      expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      await waitFor(() => expect(runtime.queryClient.getQueryState(key)?.isInvalidated).toBe(true));
     }
     await act(async () => { history.back(); });
     await screen.findByRole("table", { name: "专辑与曲目的变化" });

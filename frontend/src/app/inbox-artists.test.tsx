@@ -2,10 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { decodeArtistCandidatePage, type IdentityCandidateDTO, type SameExternalCandidateDTO } from "../features/governance/api/decoders";
-import { artistDataOf, seedArtist } from "../test/artist-data";
+import { artistDataOf, artistTestId, seedArtist, seedArtistCandidates } from "../test/artist-data";
 import { sampleBody } from "../test/api-samples";
 import { installArtistsApi, installFakeApi, installFakeSession } from "../test/fake-api";
 import { FakeAudio } from "../test/fake-audio";
+import { catalogDataOf } from "../test/catalog-data";
+import { curationDataOf } from "../test/curation-data";
+import { installInboxApi } from "../test/fake-inbox";
+import { governanceDataOf } from "../test/governance-data";
+import { artistInboxKey } from "../test/inbox-data";
+import { inboxItemPath } from "../test/inbox-setup";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
@@ -24,21 +30,21 @@ function setup() {
   data.sameExternal = decodeArtistCandidatePage(sampleBody("governance/artist-candidates-same-external")).items.filter((item): item is SameExternalCandidateDTO => item.kind === "same_external");
   data.identity = decodeArtistCandidatePage(sampleBody("governance/artist-candidates-identity")).items.filter((item): item is IdentityCandidateDTO => item.kind === "identity");
   for (const item of data.sameExternal) for (const artist of item.same_external.artists) seedArtist(data, artist);
+  const governance = governanceDataOf(catalogDataOf());
+  installInboxApi(api, governance, curationDataOf(governance), data, session);
   return { api, data, user: userEvent.setup() };
 }
 
 it("同一外部艺人：写明没有自动合并的原因；忽略带外部编号、不带键对，卡片里撤销那次忽略", async () => {
-  const { api, user } = setup();
+  const { api, data, user } = setup();
   const ignorePath = /^\/api\/v1\/artists\/[^/]+\/candidate-ignore$/;
   api.on("POST", ignorePath, () => sampleResponse("governance/artist-ignore-same-external"));
   const revertPath = /^\/api\/v1\/operations\/[^/]+\/revert$/;
   api.on("POST", revertPath, () => sampleResponse("operations/artist-candidate-external-ignore-reverted"));
-  renderApp({ path: "/artist-candidates?kind=same_external" });
+  const item = data.sameExternal[0];
+  if (item === undefined) throw new Error("缺少同一外部艺人夹具");
+  renderApp({ path: inboxItemPath(artistInboxKey(item)) });
 
-  const tabs = within(await screen.findByRole("navigation", { name: "候选类别" }));
-  expect(await tabs.findByRole("link", { name: "同一外部艺人，1 条", current: "page" })).toBeTruthy();
-  expect(tabs.getByRole("link", { name: "身份建议，3 条" })).toBeTruthy();
-  expect(screen.queryByRole("navigation", { name: "候选状态" })).toBeNull();
   expect(await screen.findByText("没有自动合并：两位艺人没有唯一且一致的 MusicBrainz 对应。")).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "忽略“潮岸合奏”和“山径独奏”" }));
@@ -52,15 +58,22 @@ it("同一外部艺人：写明没有自动合并的原因；忽略带外部编�
 });
 
 it("身份建议可采纳有引用的网页建议，搁置的合并核对显示双方并可打开专辑", async () => {
-  const { api, user } = setup();
+  const { api, data, user } = setup();
   const exceptionId = "00000000-0000-4000-8000-000000000002";
   const acceptPath = `/api/v1/admin/curation/exceptions/${exceptionId}/accept`;
   api.on("POST", acceptPath, () => jsonResponse(200, { exception: { id: exceptionId }, operation_ids: ["30000000-0000-4000-8000-0000000000a1"] }));
-  renderApp({ path: "/artist-candidates?kind=identity" });
+  const { runtime } = renderApp({ path: inboxItemPath(`artist:identity:exception:${exceptionId}`) });
 
   expect(await screen.findByText("两份演出名录都使用这个署名。")).toBeTruthy();
   expect(screen.getByRole("link", { name: "https://artists.example.org/z-profile" })).toBeTruthy();
-  const mergeRow = screen.getByRole("link", { name: "山径独奏" }).closest("li");
+  await user.click(screen.getByRole("button", { name: "采纳：港湾三重奏 的身份建议" }));
+  expect(await screen.findByText("已采纳，此艺人已匹配到该外部身份")).toBeTruthy();
+  const [accept] = api.requestsTo("POST", acceptPath);
+  expect(accept?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+  const mergeItem = data.identity.find((item) => item.identity.kind === "verify_artist_merge");
+  if (mergeItem === undefined) throw new Error("缺少合并核对夹具");
+  await runtime.router.navigate({ to: "/inbox", search: { item: artistInboxKey(mergeItem) } });
+  const mergeRow = (await screen.findByRole("link", { name: "山径独奏" })).closest("li");
   if (mergeRow === null) throw new Error("合并核对项缺少列表行");
   const merge = within(mergeRow);
   expect(merge.getByRole("link", { name: "潮岸合奏" })).toBeTruthy();
@@ -68,10 +81,44 @@ it("身份建议可采纳有引用的网页建议，搁置的合并核对显示�
   expect(merge.getByRole<HTMLButtonElement>("button", { name: "是同一位，合并：山径独奏 与 潮岸合奏" }).disabled).toBe(false);
   expect(merge.getByRole<HTMLButtonElement>("button", { name: "不是同一位：山径独奏 与 潮岸合奏" }).disabled).toBe(false);
 
-  await user.click(screen.getByRole("button", { name: "采纳：港湾三重奏 的身份建议" }));
-  expect(await screen.findByText("已采纳，此艺人已匹配到该外部身份")).toBeTruthy();
-  const [accept] = api.requestsTo("POST", acceptPath);
-  expect(accept?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
+
+});
+
+it("名称相近的候选说明理由，忽略后在已处理恢复，提交双方最新版本和原键对", async () => {
+  const { api, data, user } = setup();
+  const [pair] = seedArtistCandidates(data);
+  if (pair === undefined) throw new Error("缺少名称候选夹具");
+  const reason = {
+    kind: "album_track_one_to_one", left_name: "B", right_name: "A",
+    album_artist_name: "A", track_artist_name: "B", release_id: artistTestId(30_000),
+  };
+  pair.reasons = [
+    reason,
+    { ...reason, release_id: artistTestId(30_001) },
+    { ...reason, release_id: artistTestId(30_002), album_artist_name: "B", track_artist_name: "A" },
+  ];
+  pair.evidence_count = 3;
+  const key = artistInboxKey(pair);
+  renderApp({ path: inboxItemPath(key, { category: "artist" }) });
+  const first = await screen.findByText((_text, element) => element?.tagName === "LI" && element.textContent === "同一张专辑的专辑艺人写“A”，曲目艺人写“B”");
+  expect(screen.getByText((_text, element) => element?.tagName === "LI" && element.textContent === "同一张专辑的专辑艺人写“B”，曲目艺人写“A”")).toBeTruthy();
+  expect(first.querySelectorAll("mark")).toHaveLength(2);
+  const ignoreName = `忽略“${pair.left.name}”和“${pair.right.name}”`;
+  await user.click(screen.getByRole("button", { name: ignoreName }));
+  expect(await screen.findByText("已忽略，这两个名称不再提示")).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: "已处理" }));
+  await user.click(await screen.findByRole("link", { name: /已忽略（你）/ }));
+  const restore = await screen.findByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
+  const left = data.details.get(pair.left.id);
+  const right = data.details.get(pair.right.id);
+  if (left === undefined || right === undefined) throw new Error("缺少艺人详情夹具");
+  left.revision = 7;
+  right.revision = 9;
+  await user.click(restore);
+  expect(await screen.findByText(/已恢复提示/)).toBeTruthy();
+  const [ignore, restored] = api.requestsTo("POST", `/api/v1/artists/${pair.left.id}/candidate-ignore`);
+  expect(restored?.body).toMatchObject({ expected_revision: 7, other_artist_id: pair.right.id, other_expected_revision: 9, key_pairs: pair.key_pairs, ignored: false });
+  expect(restored?.headers.get("Idempotency-Key")).not.toBe(ignore?.headers.get("Idempotency-Key"));
 });
 
 it.each([
@@ -83,7 +130,7 @@ it.each([
     data.identity = data.identity.filter(({ identity }) => identity.kind !== "verify_artist_credit");
     return jsonResponse(200, { operation_id: creditOperationId, pending_item_id: creditId, resolution: verdict });
   });
-  renderApp({ path: "/artist-candidates?kind=identity" });
+  renderApp({ path: inboxItemPath(`artist:identity:pending:${creditId}`) });
 
   const decide = await screen.findByRole("button", { name: button });
   const row = decide.closest("li");
@@ -127,15 +174,15 @@ it("撤销署名核对后，服务端恢复的身份建议可再次核对", asyn
       revision: 3,
     });
   });
-  renderApp({ path: "/artist-candidates?kind=identity" });
+  renderApp({ path: inboxItemPath(`artist:identity:pending:${creditId}`) });
 
   const name = "不是同一位：潮岸合奏 与 Tide Ensemble";
   await user.click(await screen.findByRole("button", { name }));
-  expect(await screen.findByRole("link", { name: "身份建议，2 条" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "艺人，3 项" })).toBeTruthy();
   await user.click(await screen.findByRole("button", { name: "撤销" }));
   expect(await screen.findByText("已撤销")).toBeTruthy();
   expect(api.requestsTo("POST", revertPath)).toHaveLength(1);
-  expect(await screen.findByRole("link", { name: "身份建议，3 条" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "艺人，4 项" })).toBeTruthy();
   const decideAgain = screen.queryByRole<HTMLButtonElement>("button", { name });
   if (decideAgain === null) throw new Error("撤销已成功且列表恢复三条建议，署名核对仍缺少判定按钮");
   await user.click(decideAgain);

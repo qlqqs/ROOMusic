@@ -1,8 +1,9 @@
 import { curationDataOf, respondToCorrectionRefill, respondToCorrectionRetry, respondToCorrectionRevert, respondToCorrections, respondToRelaxedCounts, respondToRelaxedMatches, respondToRelaxedRevert, respondToCurationConflicts, respondToCurationUnmatched, respondToMatchSelection, respondToMatchDismissal, respondToMatchResults, respondToAcceptException, respondToClearSuppression, respondToCurationConversations, respondToDeclineException, respondToCurationBatch, respondToCurationBatches, respondToCurationClassifications, respondToCurationProgress, respondToRetryCurationModel, respondToCurationSettings, respondToCurationSources, respondToScopeRevert, respondToSetCurationSource, respondToSetCurationSourceKey, respondToSuppressions, respondToUpdateCurationSettings, type CurationData } from "./curation-data";
 import { respondToCancelRedoRun, respondToRedoCorrections, respondToRedoJudgements, respondToRedoPreview, respondToRequeryAll, respondToStartRedoRun } from "./curation-data";
+import { respondToCurationOperationRevert, respondToExternalMatch, respondToPluginCandidates } from "./curation-data";
 import { failure } from "./catalog-data";
 import type { FakeApi } from "./fake-api";
-import type { GovernanceData } from "./governance-data";
+import { respondToRevert, type GovernanceData } from "./governance-data";
 import { jsonResponse } from "./http";
 
 const idFrom = (path: string, pattern: RegExp): string => decodeURIComponent(pattern.exec(path.split("?")[0] ?? path)?.[1] ?? "");
@@ -55,6 +56,11 @@ export function installCurationApi(api: FakeApi, governance: GovernanceData | nu
   api.on("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/correction$/, (request) => answer(respondToCorrectionRefill(data, idFrom(request.path, /\/releases\/([^/]+)\/correction$/))));
   const resultsPath = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/match-results$/;
   api.on("GET", resultsPath, (request) => answer(respondToMatchResults(data, idFrom(request.path, resultsPath))));
+  const externalMatchPath = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/external-match(?:\/preview)?$/;
+  api.on("POST", externalMatchPath, ({ path, body }) => answer(respondToExternalMatch(data, idFrom(path, externalMatchPath), body, path.endsWith("/preview"))));
+  const candidatesPath = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/plugin-candidates$/;
+  api.on("GET", candidatesPath, ({ path }) => answer(respondToPluginCandidates(data, idFrom(path, candidatesPath), searchOf(path))));
+  api.on("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/recheck$/, () => answer({ status: 202, body: null }));
   api.on("POST", /^\/api\/v1\/admin\/curation\/releases\/[^/]+\/match-dismissal$/, (request) =>
     answer(respondToMatchDismissal(data, idFrom(request.path, /\/releases\/([^/]+)\/match-dismissal$/), request.body, "30000000-0000-4000-8000-0000000000d1")),
   );
@@ -64,5 +70,12 @@ export function installCurationApi(api: FakeApi, governance: GovernanceData | nu
   api.on("POST", /^\/api\/v1\/admin\/curation\/exceptions\/[^/]+\/accept$/, (request) => answer(respondToAcceptException(data, idFrom(request.path, /\/exceptions\/([^/]+)\/accept$/))));
   api.on("POST", /^\/api\/v1\/admin\/curation\/exceptions\/[^/]+\/decline$/, (request) => answer(respondToDeclineException(data, idFrom(request.path, /\/exceptions\/([^/]+)\/decline$/))));
   api.on("GET", `${base}/conversations`, (request) => answer(respondToCurationConversations(data, searchOf(request.path))));
+  if (governance !== null) {
+    const undoPath = /^\/api\/v1\/operations\/([^/]+)\/revert$/;
+    api.on("POST", undoPath, ({ path, headers }) => {
+      const id = idFrom(path, undoPath);
+      return answer(respondToCurationOperationRevert(data, id) ?? respondToRevert(governance, id, headers.get("Idempotency-Key")));
+    });
+  }
   return data;
 }

@@ -100,6 +100,9 @@ export type IssueSeed = {
   fields?: readonly { field: string; value: string | null; reason: string; candidates: readonly string[]; candidateTrackCounts?: readonly number[] }[];
   grouping?: { sourceRefs: readonly string[]; siblings?: readonly { releaseId: string; groupId: string; title: string }[] } | null;
   missing?: readonly { id: string; title: string; medium: number; position: number; source: string; lastSeenAt: string }[];
+  extraFields?: ReleaseIssuesDTO["fields"];
+  unidentified?: ReleaseIssuesDTO["unidentified"];
+  correctionShelved?: ReleaseIssuesDTO["correction_shelved"];
 };
 
 type IssueReview = { basis: string; operationId: string; reviewedAt: string };
@@ -895,6 +898,10 @@ const fieldOf = (seed: IssueSeed, field: string) => seed.fields?.find((candidate
 
 /** 一类问题现在的依据令牌；问题现在不存在时为 null。 */
 function issueBasis(seed: IssueSeed, issue: ReviewableIssue): string | null {
+  if (issue === "unidentified") return seed.unidentified?.basis ?? null;
+  if (issue === "correction_shelved") return seed.correctionShelved?.basis ?? null;
+  const extra = seed.extraFields?.find((field) => field.issue === issue);
+  if (extra !== undefined) return extra.basis;
   if (issue === "grouping") return seed.grouping == null ? null : tokenOf(seed.grouping.sourceRefs);
   if (issue === "missing_tracks") return seed.missing === undefined || seed.missing.length === 0 ? null : tokenOf(seed.missing.map((track) => [track.id, track.lastSeenAt]));
   const field = fieldOf(seed, issue);
@@ -986,7 +993,11 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
   const groupId = groupIdOf(data.catalog, releaseId) as string;
   const reviewOf = (issue: ReviewableIssue) => {
     const review = state.reviews.get(issue);
-    return review === undefined ? null : { operation_id: review.operationId, reviewed_at: review.reviewedAt, reviewer: data.actor, by: { kind: "user" as const, user: data.actor, model: null } };
+    const origin = data.operations.find((record) => record.id === review?.operationId)?.origin?.source;
+    const by = origin === "chat" || origin === "mcp"
+      ? { kind: "steward" as const, user: null, model: null }
+      : { kind: "user" as const, user: data.actor, model: null };
+    return review === undefined ? null : { operation_id: review.operationId, reviewed_at: review.reviewedAt, reviewer: data.actor, by };
   };
   const fields = (state.seed.fields ?? [])
     .filter((field) => fieldStillOpen(data, releaseId, field.field))
@@ -1020,7 +1031,9 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
     revision: stateOf(data, releaseId)?.revision ?? 1,
     release: { ...summary, attention_count: sumOf(counts.open) },
     edition: detail?.edition ?? null,
-    fields,
+    fields: [...fields, ...(state.seed.extraFields ?? []).map((field): FieldIssueDTO =>
+      field.issue !== undefined && reviewValid(state, field.issue) ? { ...field, status: "reviewed", review: reviewOf(field.issue) } : field,
+    )],
     grouping:
       grouping == null
         ? null
@@ -1052,17 +1065,25 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
             status: counts.open.missing_tracks > 0 ? "open" : "reviewed",
             review: reviewOf("missing_tracks"),
           },
-    // 夹具不登记识别不了与修正搁置，这两类由各自的测试直接给接口响应。
-    unidentified: null,
-    correction_shelved: null,
+    unidentified: state.seed.unidentified != null && reviewValid(state, "unidentified")
+      ? { ...state.seed.unidentified, status: "reviewed", review: reviewOf("unidentified") }
+      : state.seed.unidentified ?? null,
+    correction_shelved: state.seed.correctionShelved != null && reviewValid(state, "correction_shelved")
+      ? { ...state.seed.correctionShelved, status: "reviewed", review: reviewOf("correction_shelved") }
+      : state.seed.correctionShelved ?? null,
   };
 }
 
 /** GET /releases/{id}/issues：版本不可见 404；没有登记问题的版本返回空的问题。 */
-export function respondToReleaseIssues(data: GovernanceData, releaseId: string): ApiResult {
-  if (releaseDetailFor(data.catalog, releaseId) === undefined || groupIdOf(data.catalog, releaseId) === undefined) return failure(404, "not_found", "发行不存在。");
+export function releaseIssuesOf(data: GovernanceData, releaseId: string): ReleaseIssuesDTO | undefined {
+  if (releaseDetailFor(data.catalog, releaseId) === undefined || groupIdOf(data.catalog, releaseId) === undefined) return undefined;
   const state: IssueState = data.issues.get(releaseId) ?? { seed: {}, reviews: new Map() };
-  return { status: 200, body: issueDetailOf(data, releaseId, state) };
+  return issueDetailOf(data, releaseId, state);
+}
+
+export function respondToReleaseIssues(data: GovernanceData, releaseId: string): ApiResult {
+  const detail = releaseIssuesOf(data, releaseId);
+  return detail === undefined ? failure(404, "not_found", "发行不存在。") : { status: 200, body: detail };
 }
 
 const ISSUE_PAGE_MAX = 100;
@@ -1139,7 +1160,8 @@ export function respondToIssueReview(data: GovernanceData, releaseId: string, ke
   const raw = (body ?? {}) as RawReviewBody;
   if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
   if (typeof raw.expected_revision !== "number" || raw.expected_revision < 1) return failure(400, "invalid_input", "版本号无效。");
-  const issue = REVIEWABLE_ISSUES.find((candidate) => candidate === raw.issue);
+  const issue = REVIEWABLE_ISSUES.find((candidate) => candidate === raw.issue)
+    ?? data.issues.get(releaseId)?.seed.extraFields?.find((field) => field.issue === raw.issue)?.issue;
   if (issue === undefined) return failure(400, "invalid_input", "此类问题无法标记为已核对。");
   if (raw.action === "review" && (typeof raw.basis !== "string" || raw.basis === "")) return failure(400, "invalid_input", "请先提供核对依据。");
   if (raw.action !== "review" && raw.action !== "unreview") return failure(400, "invalid_input", "核对动作无效。");
@@ -1202,7 +1224,7 @@ export function seedClaim(data: GovernanceData, detail: ClaimDetailDTO, effects:
 const CLAIM_PAGE_MAX = 100;
 
 /** 详情里列表项的部分：release、album、location、last_seen_at 与 holds。 */
-function claimEntryOf(detail: ClaimDetailDTO): ClaimEntryDTO {
+export function claimEntryOf(detail: ClaimDetailDTO): ClaimEntryDTO {
   return { release: detail.release, album: detail.album, location: detail.location, last_seen_at: detail.last_seen_at, holds: detail.holds, suggestions: detail.suggestions };
 }
 

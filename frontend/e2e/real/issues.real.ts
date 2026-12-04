@@ -88,7 +88,7 @@ test("问题页列出同一目录拆出的版本；在页面上核对归组冲�
   await page.setViewportSize({ width: 1440, height: 900 });
   const before = await attentionOf(page.request, splitA.releaseId);
   expect(before).toBe(2);
-  await page.goto("/issues");
+  await page.goto("/inbox");
   await expect(page.getByRole("link", { name: new RegExp(`^${albumA}`) })).toBeVisible();
   await expect(page.getByRole("link", { name: new RegExp(`^${albumB}`) })).toBeVisible();
   await page.getByRole("link", { name: new RegExp(`^${albumA}`) }).click();
@@ -104,7 +104,7 @@ test("问题页列出同一目录拆出的版本；在页面上核对归组冲�
   await expect(page.getByText(/已将“归组冲突”标记为已核对/)).toBeVisible();
   await section(page, /^缺失的曲目/).getByRole("button", { name: "不再需要：缺失曲目" }).click();
   await expect(page.getByText(/已将“缺失曲目”标记为已核对/)).toBeVisible();
-  await expect(detail(page).getByText("此发行已没有待处理的问题。")).toBeVisible();
+  await expect(page.getByText("这一项处理完了", { exact: true })).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 
   // 专辑列表的“只看需要关注”不再列出 A（B 与 C 的归组冲突还在）。
@@ -130,7 +130,7 @@ test("原样重扫之后核对保持，扫描不改核对与操作记录；A 多
   expect(issues.release.attention_count).toBe(1);
   expect(await operationTotal(page.request)).toBe(records);
 
-  await page.goto(`/issues?release=${splitA.releaseId}`);
+  await page.goto(`/inbox?item=release%3A${splitA.releaseId}`);
   await expect(section(page, /^同一目录的归组冲突$/).getByText("核对后涉及的文件已更改")).toBeVisible();
   await section(page, /^同一目录的归组冲突$/).getByRole("button", { name: "按当前情况重新核对：归组冲突" }).click();
   await expect(page.getByText(/已将“归组冲突”标记为已核对/)).toBeVisible();
@@ -138,7 +138,7 @@ test("原样重扫之后核对保持，扫描不改核对与操作记录；A 多
 });
 
 test("取消核对之后重新计入；在专辑的“修改记录”里撤销这次取消，核对回来；更早的核对之后又有修改，不能撤销", async ({ page }) => {
-  await page.goto(`/issues?release=${splitA.releaseId}`);
+  await page.goto(`/inbox?view=done&category=reviewed&item=release%3A${splitA.releaseId}`);
   await section(page, /^缺失的曲目/).getByRole("button", { name: "取消核对：缺失曲目" }).click();
   await expect(page.getByText("已取消“缺失曲目”的核对")).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(1);
@@ -177,10 +177,11 @@ test("问题列表接口：各类数目之和等于“需要关注”；普通�
   decodeID(await body(await post(request, "/api/v1/users", member)));
   await login(page.request, member);
   await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "元数据" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "待处理" })).toHaveCount(0);
   await page.goto(`/albums/${splitB.groupId}`);
   await expect(page.getByRole("heading", { level: 1, name: albumB })).toBeVisible();
   await expect(page.getByRole("link", { name: "查看问题" })).toHaveCount(0);
+  expect((await page.request.get("/api/v1/admin/inbox")).status()).toBe(403);
   expect((await page.request.get("/api/v1/release-issues")).status()).toBe(403);
   expect((await page.request.get(`/api/v1/releases/${splitB.releaseId}/issues`)).status()).toBe(403);
   const write = await page.request.post(`/api/v1/releases/${splitB.releaseId}/issue-review`, {

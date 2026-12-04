@@ -39,6 +39,11 @@ import {
 } from "../../src/test/governance-data";
 import {
   curationDataOf,
+  respondToCurationOperationRevert,
+  respondToExternalMatch,
+  respondToMatchDismissal,
+  respondToPluginCandidates,
+  respondToCurationUnmatched,
   respondToCancelRedoRun,
   respondToClearSuppression,
   respondToCurationBatch,
@@ -72,6 +77,7 @@ import {
   respondToUpdateCurationSettings,
   type CurationData,
 } from "../../src/test/curation-data";
+import { respondToInbox } from "../../src/test/inbox-data";
 import { personalTracksOf, personalDataOf, respondToPersonal, type PersonalData } from "../../src/test/personal-data";
 import { respondToSearch, searchDataOf, type SearchData } from "../../src/test/search-data";
 import { backupFileAt, backupNotFound, respondToSystem, systemDataOf, type SystemData } from "../../src/test/system-data";
@@ -542,6 +548,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       if (suffix === "issue-review" && method === "POST") return guarded(method, path, true, () => respondToIssueReview(mock.governance, releaseId, key, body));
       return sample("errors/method-not-allowed");
     }
+    if (key === "GET /api/v1/admin/inbox") return guarded(method, path, true, () => respondToInbox(mock.governance, mock.curation, mock.artists, search));
     if (key === "GET /api/v1/release-issues") return guarded(method, path, true, () => respondToIssues(mock.governance, search));
     if (key === "GET /api/v1/release-claims") return guarded(method, path, true, () => respondToClaims(mock.governance, search));
     const claimRead = /^\/api\/v1\/release-claims\/([^/]+)$/.exec(path);
@@ -586,13 +593,17 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     const curationMarker = /^\/api\/v1\/admin\/curation\/suppressions\/([^/]+)$/.exec(path);
     if (curationMarker !== null && method === "DELETE") return guarded(method, path, true, () => respondToClearSuppression(mock.curation, curationMarker[1] ?? ""));
     if (key === "GET /api/v1/admin/curation/conflicts") return guarded(method, path, true, () => respondToCurationConflicts(mock.curation, search));
-    const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction|adopt-names?)$/.exec(path);
+    if (key === "GET /api/v1/admin/curation/unmatched") return guarded(method, path, true, () => respondToCurationUnmatched(mock.curation, search));
+    const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction|adopt-names?|external-match(?:\/preview)?|plugin-candidates|match-dismissal)$/.exec(path);
     if (releaseCuration !== null) {
       const [, releaseId = "", action] = releaseCuration;
       if (method === "POST" && (action === "adopt-name" || action === "adopt-names")) {
         return guarded(method, path, true, () => respondToAdoptNames(mock.governance, releaseId, headers["idempotency-key"] ?? null, body, action === "adopt-names"));
       }
       if (action === "match-results" && method === "GET") return guarded(method, path, true, () => respondToMatchResults(mock.curation, releaseId));
+      if (action === "plugin-candidates" && method === "GET") return guarded(method, path, true, () => respondToPluginCandidates(mock.curation, releaseId, search));
+      if ((action === "external-match" || action === "external-match/preview") && method === "POST") return guarded(method, path, true, () => respondToExternalMatch(mock.curation, releaseId, body, action.endsWith("/preview")));
+      if (action === "match-dismissal" && method === "POST") return guarded(method, path, true, () => respondToMatchDismissal(mock.curation, releaseId, body, "30000000-0000-4000-8000-0000000000d1"));
       if (action === "recheck" && method === "POST") return guarded(method, path, true, () => ({ status: 202, body: null }));
       if (action === "correction" && method === "POST") return guarded(method, path, true, () => respondToCorrectionRefill(mock.curation, releaseId));
     }
@@ -614,7 +625,10 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (key === "GET /api/v1/operations") return guarded(method, path, true, () => respondToOperations(mock.governance, search));
     const operationRevert = /^\/api\/v1\/operations\/([^/]+)\/revert$/.exec(path);
     if (operationRevert !== null && method === "POST") {
-      return guarded(method, path, true, () => respondToRevert(mock.governance, operationRevert[1] ?? "", headers["idempotency-key"] ?? null));
+      return guarded(method, path, true, () => {
+        const id = operationRevert[1] ?? "";
+        return respondToCurationOperationRevert(mock.curation, id) ?? respondToRevert(mock.governance, id, headers["idempotency-key"] ?? null);
+      });
     }
 
     // 专辑级的接口：版本对比（登录即可读）与默认版本的设定（只有管理员）。

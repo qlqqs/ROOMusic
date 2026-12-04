@@ -68,15 +68,15 @@ test("普通成员没有艺人管理入口，候选页不请求管理接口", as
   await page.goto(`/artists/${seed.artist.id}`);
   await expect(page.getByRole("heading", { name: seed.artist.name, exact: true, level: 1 })).toBeVisible();
   for (const name of ["合并艺人…", "拆分…", "修改主名…"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "重复艺人", exact: true })).toHaveCount(0);
-  await page.goto("/artist-candidates");
+  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "待处理", exact: true })).toHaveCount(0);
+  await page.goto("/inbox?category=artist");
   await expect(page.getByRole("heading", { name: "需要管理员权限", exact: true })).toBeVisible();
-  expect(mock.callsTo("GET", "/api/v1/artist-candidates")).toHaveLength(0);
+  expect(mock.callsTo("GET", "/api/v1/admin/inbox")).toHaveLength(0);
   expect(mock.callsTo("GET", /\/merged-sources$/)).toHaveLength(0);
   expect(mock.callsTo("POST", /\/artists\//)).toHaveLength(0);
 });
 
-for (const path of ["/artists", "detail", "/me/favorites?tab=artists", "/artist-candidates"]) {
+for (const path of ["/artists", "detail", "/me/favorites?tab=artists"]) {
   test(`整理中 ${path}：只显示专用提示，ready 后同页恢复`, async ({ page, backend }) => {
     await page.clock.install();
     const mock = await backend.start({ signedInAs: "curator" });
@@ -92,7 +92,6 @@ for (const path of ["/artists", "detail", "/me/favorites?tab=artists", "/artist-
     await page.clock.fastForward(3_100);
     await expect(hint).toHaveCount(0);
     if (path === "detail") await expect(page.getByRole("heading", { name: seed.artist.name, exact: true, level: 1 })).toBeVisible();
-    else if (path === "/artist-candidates") await expect(page.getByRole("button", { name: /^忽略“/ })).toBeVisible();
     else await expect(page.locator("#main").getByRole("link", { name: seed.artist.name, exact: true })).toBeVisible();
   });
 }

@@ -1,7 +1,7 @@
 import type { ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
-import type { ConflictPageDTO, CorrectionPageDTO, MatchCandidateDTO, RelaxedMatchDTO } from "../features/curation/api/decoders";
+import type { ConflictPageDTO, CorrectionPageDTO, MatchCandidateDTO, RelaxedMatchDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO } from "../features/curation/api/decoders";
 import { albumGroup, releaseDetailOf, type CatalogData } from "./catalog-data";
-import { enableCuration, type CurationData } from "./curation-data";
+import { enableCuration, unmatchedResult, type CurationData } from "./curation-data";
 
 const id = (index: number) => `00000000-0000-4000-8000-00000000${String(index).padStart(4, "0")}`;
 
@@ -28,6 +28,7 @@ function conflictOf(group: ReleaseGroupSummaryDTO, index: number, candidates: Ma
     candidates,
     snapshot_id: id(50 + index),
     selection: null,
+    operation_id: null,
     accepted_differences: [],
     found_via_hint: false,
   };
@@ -110,4 +111,76 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
   curation.corrections.progress = { ...curation.corrections.progress, corrected_releases: 1, written_fields: 1 };
 
   return { first, next, matching, mismatch, relaxed, corrected };
+}
+
+export const inboxPlugin = { id: "plugin:synthetic", name: "合成唱片档案", enabled: true, active: true, inactive_reason: null };
+export const inboxPluginCandidate = { external_id: "album:42", title: "档案馆版潮线", artist: "纸屿", source_url: "https://example.test/albums/42", disc_count: 1, track_count: 10 };
+
+export function matchedMusicBrainz(): ReleaseMatchResultDTO {
+  return {
+    ...unmatchedResult("musicbrainz"),
+    status: "matched",
+    operation_id: id(600),
+    release_summary: {
+      external_id: "00000000-0000-4000-8000-000000000001", title: "Album A", artist: "Artist A", label: "唱片社",
+      date: "2020-03-01", country: null, disc_count: 1, track_count: 1, local_disc_count: 1, local_track_count: 1, method: "tag_id",
+    },
+  };
+}
+
+export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckable = false): ReleaseMatchResultsDTO {
+  return {
+    results, recheckable,
+    sources: [
+      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
+      ...results.filter((item) => item.source.startsWith("plugin:")).map((item) => ({
+        id: item.source, name: item.source_name ?? item.source, enabled: true, active: true, inactive_reason: null,
+      })),
+    ],
+  };
+}
+
+export function seedInboxSources(curation: CurationData, releaseId: string) {
+  curation.matchResults.set(releaseId, {
+    recheckable: true,
+    sources: [
+      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
+      inboxPlugin,
+      { id: "plugin:disabled", name: "停用唱片档案", enabled: false, active: false, inactive_reason: "source_disabled" },
+    ],
+    results: [unmatchedResult("musicbrainz"), unmatchedResult(inboxPlugin.id)],
+  });
+  curation.pluginCandidates.set(`${releaseId}/${inboxPlugin.id}`, {
+    source: inboxPlugin.id, release_id: releaseId, title: conflictAlbumTitle, artist: "纸屿",
+    local_disc_count: 1, local_track_count: 10, items: [inboxPluginCandidate],
+  });
+}
+
+export function seedRemovedInboxSources(curation: CurationData, releaseId: string) {
+  const matched = { id: "plugin:removed-matched", name: "已删除的唱片档案", enabled: false, active: false, inactive_reason: "removed" };
+  const unmatched = { ...matched, id: "plugin:removed-unmatched", name: "已删除的失配来源" };
+  const operationId = id(610);
+  const remaining = {
+    sources: [
+      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
+      unmatched,
+    ],
+    results: [unmatchedResult(unmatched.id)],
+    recheckable: true,
+  };
+  const retained: ReleaseMatchResultDTO = {
+    ...unmatchedResult(matched.id),
+    status: "matched",
+    operation_id: operationId,
+  };
+  curation.matchResults.set(releaseId, {
+    ...remaining,
+    sources: [...remaining.sources, matched],
+    results: [...remaining.results, retained],
+  });
+  curation.matchUndo.set(operationId, {
+    releaseId,
+    restore: () => { curation.matchResults.set(releaseId, remaining); },
+  });
+  return { matched, unmatched, operationId };
 }

@@ -1,5 +1,5 @@
 import { decodeReleaseDetail } from "../src/features/catalog/api/decoders";
-import { decodeReleaseMatchResults } from "../src/features/curation/api/decoders";
+import { matchedMusicBrainz, matchResultsFixture } from "../src/test/matches-data";
 import { sampleBody } from "../src/test/api-samples";
 import { albumGroup, groupDetailOf, releaseDetailOf, releaseVersions } from "../src/test/catalog-data";
 import { markUncertain, respondToCorrect } from "../src/test/governance-data";
@@ -518,7 +518,7 @@ test.describe("操作记录", () => {
         overridden: [{ layer: "external", source: "musicbrainz", value: name.musicbrainz_value, valid: true }],
       })),
     });
-    mock.curation.matchResults.set(release.id, decodeReleaseMatchResults(sampleBody("curation/match-results-matched")));
+    mock.curation.matchResults.set(release.id, matchResultsFixture([matchedMusicBrainz()]));
 
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(detailPath());

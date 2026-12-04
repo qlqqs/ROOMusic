@@ -59,7 +59,7 @@ describe("“我的”页（/me）", () => {
     await waitFor(() => expect(playlists.getAllByRole("link").map((link) => link.textContent)).toEqual(["周末聆听2 首", "晚间聆听0 首"]));
     expect(playlists.getByRole("button", { name: "新建歌单" })).toBeTruthy();
     // 管理员的“管理”分组：与侧栏同样的三项（目录状态就绪，有艺人能力）。
-    await waitFor(() => expect(linkNames(section("管理"))).toEqual(["元数据", "外部匹配", "待认领", "重复艺人"]));
+    await waitFor(() => expect(linkNames(section("管理"))).toEqual(["待处理"]));
     const settings = section("设置与退出");
     expect(settings.getByRole("link", { name: "设置" }).getAttribute("href")).toBe("/settings");
     expect(settings.getByRole("button", { name: "退出登录" })).toBeTruthy();
@@ -71,7 +71,7 @@ describe("“我的”页（/me）", () => {
     await screen.findByRole("heading", { level: 1, name: "我的" });
     expect(main().getByRole("link", { name: /^listener .+，账号设置$/ })).toBeTruthy();
     expect(main().queryByRole("region", { name: "管理" })).toBeNull();
-    expect(main().queryByRole("link", { name: "元数据" })).toBeNull();
+    expect(main().queryByRole("link", { name: "待处理" })).toBeNull();
     expect(linkNames(section("我的音乐"))).toEqual(["我喜欢的音乐", "我的收藏", "我的评分", "播放历史"]);
   });
 

@@ -2,13 +2,15 @@ import { fireEvent, isInaccessible, screen, waitFor, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeReleaseDetail, type ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
-import { decodeConflictPage, decodeReleaseMatchResults, type ReleaseMatchResultDTO } from "../features/curation/api/decoders";
+import type { ReleaseMatchResultDTO } from "../features/curation/api/decoders";
 import { formatDateTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
-import { albumGroup, albumGroups, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions, seedEvidenceComparison } from "../test/catalog-data";
+import { albumGroup, albumGroups, catalogDataOf, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions, seedEvidenceComparison } from "../test/catalog-data";
+import { curationDataOf, unmatchedResult } from "../test/curation-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { jsonResponse, sampleResponse } from "../test/http";
+import { matchedMusicBrainz, matchResultsFixture, seedMatches } from "../test/matches-data";
 import { renderApp } from "../test/render-app";
 
 /** 双碟三首曲目的专辑：详情按摘要合成，两张介质各 2 首与 1 首，总时长 344 秒（5:44）。 */
@@ -888,7 +890,7 @@ describe("专辑详情：外部识别", () => {
     const album = symphonies();
     const { api } = setup({ role, groups: [album] });
     const path = matchPath(album.representative.id);
-    if (role === "admin") api.on("GET", path, () => sampleResponse("curation/match-results-empty"));
+    if (role === "admin") api.on("GET", path, () => jsonResponse(200, matchResultsFixture([])));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
 
@@ -900,8 +902,8 @@ describe("专辑详情：外部识别", () => {
   it("已匹配且没有发行摘要时显示原来的结论行", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    const [matched] = decodeReleaseMatchResults(sampleBody("curation/match-results-matched")).results;
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [{ ...matched, release_summary: undefined }] }));
+    const { release_summary: _summary, ...matched } = matchedMusicBrainz();
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([matched])));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -916,12 +918,10 @@ describe("专辑详情：外部识别", () => {
   it.each([true, false])("有发行摘要时显示对应发行与标签，碟曲数一致=%s", async (sameCounts) => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    const [matched] = decodeReleaseMatchResults(sampleBody("curation/match-results-matched")).results;
+    const matched = matchedMusicBrainz();
     if (matched?.release_summary === undefined) throw new Error("缺少对应发行摘要");
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, {
-      recheckable: true,
-      results: [{ ...matched, release_summary: { ...matched.release_summary, country: "GB", local_disc_count: sameCounts ? 1 : 2, local_track_count: sameCounts ? 1 : 3 } }],
-    }));
+    const summary = { ...matched.release_summary, country: "GB", local_disc_count: sameCounts ? 1 : 2, local_track_count: sameCounts ? 1 : 3 };
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([{ ...matched, release_summary: summary }], true)));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -946,7 +946,8 @@ describe("专辑详情：外部识别", () => {
   it("放宽规则和模型线索写进对应发行的标签与提示", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/match-results-relaxed-hint"));
+    const match = { ...matchedMusicBrainz(), accepted_differences: ["barcode_mismatch"], found_via_hint: true };
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([match])));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -958,7 +959,8 @@ describe("专辑详情：外部识别", () => {
   it("按文件编号产生的冲突行包含路线的读屏文字", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/plugin-file-id/conflict"));
+    const match: ReleaseMatchResultDTO = { ...unmatchedResult("plugin:synthetic"), status: "conflict", route: "file_id", conflicts: ["track_count"] };
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([match])));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -971,7 +973,10 @@ describe("专辑详情：外部识别", () => {
   it("按文件编号匹配的发行摘要显示文件编号标签", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => sampleResponse("curation/plugin-file-id/matched"));
+    const match: ReleaseMatchResultDTO = { ...matchedMusicBrainz(), source: "plugin:synthetic", route: "file_id" };
+    const summary = match.release_summary;
+    if (summary === undefined) throw new Error("缺少插件发行摘要");
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([{ ...match, release_summary: { ...summary, method: "file_id" } }])));
 
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
@@ -983,9 +988,8 @@ describe("专辑详情：外部识别", () => {
   it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    const item = decodeConflictPage(sampleBody("curation/conflicts")).items[0];
-    if (item === undefined) throw new Error("缺少冲突候选样本");
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [item], recheckable: true }));
+    const { next: item } = seedMatches(curationDataOf(), catalogDataOf());
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([item], true)));
     const recheck = `/api/v1/admin/curation/releases/${album.representative.id}/recheck`;
     api.on("POST", recheck, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
 
@@ -1007,7 +1011,7 @@ describe("专辑详情：外部识别", () => {
   it("搁置发行没有来源结果时仍可重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, { results: [], recheckable: true }));
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([], true)));
     const user = userEvent.setup();
     renderApp({ path: `/albums/${album.id}` });
 
@@ -1064,7 +1068,7 @@ describe("专辑详情：外部识别", () => {
     const { api } = setup({ groups: [album] });
     const user = userEvent.setup();
     const checkedAt = "2026-01-05T08:30:00Z";
-    const queried = { checked_at: checkedAt, reason: "", conflicts: [], accepted_differences: [], found_via_hint: false, candidates: [], snapshot_id: null, selection: null };
+    const queried = { ...unmatchedResult("musicbrainz"), checked_at: checkedAt };
     const results: ReleaseMatchResultDTO[] = [
       { ...queried, source: "musicbrainz", status: "unmatched" },
       { ...queried, source: "acoustid", status: "unmatched", reason: "candidates_revoked" },
@@ -1072,7 +1076,7 @@ describe("专辑详情：外部识别", () => {
       { ...queried, source: "lrclib", status: "conflict", conflicts: ["track_count"], candidates: [], snapshot_id: null, selection: null },
     ];
     const recheck = `/api/v1/admin/curation/releases/${id}/recheck`;
-    api.on("GET", matchPath(id), () => jsonResponse(200, { results }));
+    api.on("GET", matchPath(id), () => jsonResponse(200, matchResultsFixture(results, true)));
     api.on("POST", recheck, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
 
     renderApp({ path: `/albums/${album.id}` });

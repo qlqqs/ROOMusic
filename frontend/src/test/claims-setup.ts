@@ -3,7 +3,9 @@ import { albumGroup, groupDetailOf, releaseVersions } from "./catalog-data";
 import { claimDetail, suggestionOf } from "./claim-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "./fake-api";
 import { installCatalogApi } from "./fake-catalog";
+import { installCurationApi } from "./fake-curation";
 import { installGovernanceApi } from "./fake-governance";
+import { installInboxApi } from "./fake-inbox";
 import { seedClaim, type GovernanceData } from "./governance-data";
 
 // 待认领页的测试场景（读取与认领的 Vitest 共用）。
@@ -57,11 +59,12 @@ export const delta = () => albumGroup(4, { title: "Delta Concertos", artist: "De
 
 export function setup(options: { role?: "admin" | "user" } = {}) {
   const api = installFakeApi();
-  installFakeSession(api, { current: options.role === "user" ? "listener" : "curator" });
+  const session = installFakeSession(api, { current: options.role === "user" ? "listener" : "curator" });
   installOverviewApi(api);
   const catalog = installCatalogApi(api, { groups: [alpha(), beta(), delta()] });
   catalog.groupDetails.set(delta().id, groupDetailOf(delta(), releaseVersions(delta(), 2)));
   const governance = installGovernanceApi(api, catalog);
+  installInboxApi(api, governance, installCurationApi(api, governance), null, session);
   seed(governance);
   return { api, catalog, governance };
 }

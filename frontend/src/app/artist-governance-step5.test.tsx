@@ -10,7 +10,12 @@ import { jsonResponse, type RecordedRequest } from "../test/http";
 import { renderApp } from "../test/render-app";
 import { FakeAudio } from "../test/fake-audio";
 import { deferred } from "../test/deferred";
-import { catalogStateKeys } from "../features/catalog/query-keys";
+import { catalogDataOf } from "../test/catalog-data";
+import { curationDataOf } from "../test/curation-data";
+import { installInboxApi } from "../test/fake-inbox";
+import { governanceDataOf } from "../test/governance-data";
+import { artistInboxKey } from "../test/inbox-data";
+import { inboxItemPath } from "../test/inbox-setup";
 
 beforeEach(() => { vi.stubGlobal("Audio", class { constructor() { return new FakeAudio(); } }); });
 
@@ -29,6 +34,8 @@ function setup(member = false) {
   const api = installFakeApi();
   const session = installFakeSession(api, { current: member ? "listener" : "curator" });
   const data = installArtistsApi(api, artistDataOf(), session);
+  const governance = governanceDataOf(catalogDataOf());
+  installInboxApi(api, governance, curationDataOf(governance), data, session);
   const detail = data.details.get(primary);
   if (detail === undefined) throw new Error("缺少艺人详情夹具");
   const source = seedArtist(data, { ...detail.artist, id: otherId, name: "待合并艺人", track_count: 2 });
@@ -419,7 +426,7 @@ describe("候选和操作记录", () => {
     if (pair === undefined) throw new Error("缺少候选夹具");
     pair.left.track_count = 1;
     pair.right.track_count = 10;
-    renderApp({ path: "/artist-candidates" });
+    renderApp({ path: inboxItemPath(artistInboxKey(pair)) });
     await context.user.click(await screen.findByRole("button", { name: `合并“${pair.left.name}”和“${pair.right.name}”…` }));
     const dialog = within(await screen.findByRole("dialog", { name: "合并为同一位艺人" }));
     expect(checked(dialog.getByRole("radio", { name: `保留${pair.right.name}${artistMetaText(pair.right)}` }))).toBe(true);
@@ -438,14 +445,14 @@ describe("候选和操作记录", () => {
     const context = setup();
     const pair = seedArtistCandidates(context.data)[0];
     if (pair === undefined) throw new Error("缺少候选夹具");
-    renderApp({ path: "/artist-candidates" });
+    renderApp({ path: inboxItemPath(artistInboxKey(pair)) });
     const ignoreName = `忽略“${pair.left.name}”和“${pair.right.name}”`;
     const ignore = await screen.findByRole("button", { name: ignoreName });
     expect(screen.getAllByText(/括号中写有|去掉括号后为|同一张专辑的专辑艺人写/).length).toBeGreaterThan(0);
     const card = within(ignore.closest("li") as HTMLElement);
     await context.user.click(ignore);
     expect(await card.findByRole("status")).toHaveProperty("textContent", "已忽略，这两个名称不再提示恢复提示");
-    expect(screen.queryByText(`不再提示“${pair.left.name}”和“${pair.right.name}”重复`)).toBeNull();
+    expect(await screen.findByText(`不再提示“${pair.left.name}”和“${pair.right.name}”重复`)).toBeTruthy();
     expect(card.queryByRole("button", { name: ignoreName })).toBeNull();
     const restore = card.getByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
     await context.user.click(restore);
@@ -455,7 +462,6 @@ describe("候选和操作记录", () => {
     expect(writes[0]?.body).toEqual({ expected_revision: 1, other_artist_id: pair.right.id, other_expected_revision: 1, key_pairs: pair.key_pairs, ignored: true });
     expect(writes[1]?.body).toEqual({ expected_revision: 2, other_artist_id: pair.right.id, other_expected_revision: 2, key_pairs: pair.key_pairs, ignored: false });
     expect(writes[1]?.headers.get("Idempotency-Key")).not.toBe(writes[0]?.headers.get("Idempotency-Key"));
-    expect(screen.queryByRole("button", { name: /撤销/ })).toBeNull();
   });
 
   it("管理员：合并、拆开、修改主名与操作记录在页头“更多”的“管理”分组里；对话框关闭后焦点回到“更多”，操作记录带着这位艺人", async () => {
@@ -588,7 +594,7 @@ describe("艺人治理：边界补充", () => {
       if (first) { first = false; throw new TypeError("模拟请求未到达"); }
       return context.reply(request);
     });
-    renderApp({ path: "/artist-candidates" });
+    renderApp({ path: inboxItemPath(artistInboxKey(pair)) });
     await context.user.click(await screen.findByRole("button", { name: `忽略“${pair.left.name}”和“${pair.right.name}”` }));
     await screen.findByText("无法确认结果");
     await context.user.click(screen.getByRole("button", { name: "重试" }));
@@ -597,14 +603,14 @@ describe("艺人治理：边界补充", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[\da-f-]{36}$/);
     expect(requests[1]?.headers.get("Idempotency-Key")).toBe(requests[0]?.headers.get("Idempotency-Key"));
     expect(requests[1]?.body).toEqual(requests[0]?.body);
-    await screen.findByRole("button", { name: `恢复提示：“${pair.left.name}”和“${pair.right.name}”` });
+    await screen.findByText(`不再提示“${pair.left.name}”和“${pair.right.name}”重复`);
   });
 
-  it.each(["/artist-candidates", "/settings/operations"])("成员直接访问 %s 也不能加载治理列表", async (path) => {
+  it.each(["/inbox", "/settings/operations"])("成员直接访问 %s 也不能加载治理列表", async (path) => {
     const context = setup(true);
     renderApp({ path });
     await screen.findByRole("heading", { name: "需要管理员权限" });
-    expect(context.api.requestsTo("GET", path === "/settings/operations" ? "/api/v1/operations" : "/api/v1/artist-candidates")).toHaveLength(0);
+    expect(context.api.requestsTo("GET", path === "/settings/operations" ? "/api/v1/operations" : "/api/v1/admin/inbox")).toHaveLength(0);
   });
 
   it("操作记录中不可见艺人只显示名称，已合并艺人仍保留旧身份链接", async () => {
@@ -663,32 +669,5 @@ describe("浏览器已确认的艺人治理回归", () => {
     await waitFor(() => expect(delivered?.status).toBe(200));
     await waitFor(() => expect(history.location.pathname).toBe(`/artists/${otherId}`));
     expect(await screen.findByRole("heading", { name: "待合并艺人", level: 1 })).toBeTruthy();
-  });
-
-  it("候选从 preparing 发布为 ready 且 epoch 增大时，同页自动重读并恢复候选", async () => {
-    const context = setup();
-    const pair = seedArtistCandidates(context.data)[0];
-    if (pair === undefined) throw new Error("缺少候选夹具");
-    context.data.state = "preparing";
-    context.api.on("GET", "/api/v1/catalog/status", () => jsonResponse(200, {
-      artists_state: context.data.state, epoch: context.data.epoch, search_mode: "normalized",
-    }));
-    const { runtime, history } = renderApp({ path: "/artist-candidates" });
-    // 保留 503 重试次数，只将默认退避缩为零，先让整理态稳定，再验证 epoch 发布。
-    runtime.queryClient.setDefaultOptions({ queries: { ...runtime.queryClient.getDefaultOptions().queries, retryDelay: 0 } });
-    await screen.findByText("艺人信息正在整理，请稍后重试。");
-    const beforeReads = context.api.requestsTo("GET", "/api/v1/artist-candidates").length;
-    const statusReads = context.api.requestsTo("GET", "/api/v1/catalog/status").length;
-    context.data.state = "ready";
-    context.data.epoch += 1;
-    // 驱动下一次目录状态请求（同轮询返回），只刷新状态，不替产品刷新 governance 查询。
-    await act(async () => {
-      await runtime.queryClient.invalidateQueries({ queryKey: catalogStateKeys.current(runtime.session.currentGeneration()) });
-    });
-    expect(context.api.requestsTo("GET", "/api/v1/catalog/status").length).toBeGreaterThan(statusReads);
-    expect(history.location.pathname).toBe("/artist-candidates");
-    await waitFor(() => expect(context.api.requestsTo("GET", "/api/v1/artist-candidates").length).toBeGreaterThan(beforeReads));
-    expect(screen.queryByText("艺人信息正在整理，请稍后重试。")).toBeNull();
-    expect(await screen.findByRole("button", { name: `忽略“${pair.left.name}”和“${pair.right.name}”` })).toBeTruthy();
   });
 });

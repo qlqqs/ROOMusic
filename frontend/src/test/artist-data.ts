@@ -22,6 +22,7 @@ export type ArtistData = {
   sameExternal: SameExternalCandidateDTO[];
   identity: IdentityCandidateDTO[];
   ignored: Set<string>;
+  inboxIgnores: Map<string, { operation_id: string; at: string }>;
   replays: Map<string, { fingerprint: string; response: ArtistResponse }>;
   scopeVersion: number;
   nextOperation: number;
@@ -41,7 +42,7 @@ export function seedArtist(data: ArtistData, summary: ArtistSummary, options: Pa
 }
 
 export function artistDataOf(): ArtistData {
-  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], sameExternal: [], identity: [], ignored: new Set(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
+  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], sameExternal: [], identity: [], ignored: new Set(), inboxIgnores: new Map(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
   for (const summary of decodeArtistPage(sampleBody("artists/list-name")).items) seedArtist(data, summary);
   const detail = firstDetail();
   data.details.set(detail.artist.id, detail);
@@ -69,6 +70,11 @@ const record = (value: unknown): Record<string, unknown> => typeof value === "ob
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 const text = (value: unknown): string => typeof value === "string" ? value : "";
 const pairKey = (left: string, right: string) => [left, right].sort().join(":");
+export function nameCandidatesOf(data: ArtistData, ignored: boolean): ArtistCandidateDTO[] {
+  return data.candidates
+    .map((item) => ({ ...item, key_pairs: item.key_pairs.filter((pair) => data.ignored.has(pairKey(pair.left_key_id, pair.right_key_id)) === ignored) }))
+    .filter((item) => item.key_pairs.length > 0 && !data.details.get(item.left.id)?.redirect_artist_id && !data.details.get(item.right.id)?.redirect_artist_id);
+}
 function page<T>(items: T[], query: URLSearchParams, fallback = 50) {
   const page = Number(query.get("page") || 1);
   const pageSize = Number(query.get("page_size") || fallback);
@@ -151,9 +157,7 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
     if (kind === "identity") return ok({ ...page(data.identity, query), summary });
     const order = [...data.ignored];
     const ignoredAt = (item: ArtistCandidateDTO) => Math.max(...item.key_pairs.map((pair) => order.indexOf(pairKey(pair.left_key_id, pair.right_key_id))));
-    const items = data.candidates
-      .map((item) => ({ ...item, key_pairs: item.key_pairs.filter((pair) => data.ignored.has(pairKey(pair.left_key_id, pair.right_key_id)) === ignoredView) }))
-      .filter((item) => item.key_pairs.length > 0 && !data.details.get(item.left.id)?.redirect_artist_id && !data.details.get(item.right.id)?.redirect_artist_id);
+    const items = nameCandidatesOf(data, ignoredView);
     return ok({ ...page(ignoredView ? items.sort((left, right) => ignoredAt(right) - ignoredAt(left)) : items, query), summary });
   }
   if (path === "/api/v1/artists" && method === "GET") {
@@ -277,6 +281,9 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
       if (input.ignored === true) data.ignored.add(identity); else data.ignored.delete(identity);
     }
     other.revision += 1;
+    const inboxKey = [id, other.artist.id].sort().join(":");
+    if (input.ignored === true) data.inboxIgnores.set(inboxKey, { operation_id: result.operation_id, at: "2026-01-05T08:00:00Z" });
+    else data.inboxIgnores.delete(inboxKey);
     response = ok({ ...result, other_revision: other.revision, ignored: input.ignored === true });
   } else return loadApiSample("errors/not-found-api");
   // 合并/拆回会改变收藏投影；同键重放在函数入口返回，不再次推进集合版本。
