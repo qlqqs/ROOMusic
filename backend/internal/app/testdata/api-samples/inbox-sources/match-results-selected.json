@@ -1,0 +1,96 @@
+{
+  "body": {
+    "recheckable": true,
+    "results": [
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:00Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "operation_id": null,
+        "reason": "",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "musicbrainz",
+        "status": "unmatched"
+      },
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:01Z",
+        "conflicts": [],
+        "dismissal": null,
+        "found_via_hint": false,
+        "operation_id": "00000000-0000-4000-8000-000000000001",
+        "reason": "user_selected",
+        "release_summary": {
+          "artist": null,
+          "country": null,
+          "date": null,
+          "disc_count": 1,
+          "external_id": "album-1",
+          "label": null,
+          "local_disc_count": 1,
+          "local_track_count": 4,
+          "method": "search",
+          "title": null,
+          "track_count": 4
+        },
+        "selection": {
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000002",
+              "username": "合成待处理管理员"
+            }
+          },
+          "external_id": "album-1",
+          "operation_id": "00000000-0000-4000-8000-000000000001",
+          "operation_ids": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "selected_at": "2026-01-01T00:00:02Z",
+          "selected_by": "00000000-0000-4000-8000-000000000002"
+        },
+        "snapshot_id": "00000000-0000-4000-8000-000000000003",
+        "source": "plugin:track-nested-demo",
+        "source_name": "示例曲目源（专辑档案）",
+        "status": "matched"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:third-archive",
+        "inactive_reason": null,
+        "name": "示例曲目源（专辑档案）"
+      },
+      {
+        "active": false,
+        "enabled": false,
+        "id": "plugin:second-archive",
+        "inactive_reason": "source_disabled",
+        "name": "第二档案源"
+      },
+      {
+        "active": true,
+        "enabled": true,
+        "id": "plugin:track-nested-demo",
+        "inactive_reason": null,
+        "name": "示例曲目源（专辑档案）"
+      }
+    ]
+  },
+  "status": 200
+}

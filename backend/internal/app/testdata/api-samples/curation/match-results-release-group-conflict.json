@@ -912,11 +912,21 @@
         ],
         "dismissal": null,
         "found_via_hint": false,
+        "operation_id": null,
         "reason": "ambiguous_editions",
         "selection": null,
         "snapshot_id": "00000000-0000-4000-8000-000000000053",
         "source": "musicbrainz",
         "status": "conflict"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
       }
     ]
   },

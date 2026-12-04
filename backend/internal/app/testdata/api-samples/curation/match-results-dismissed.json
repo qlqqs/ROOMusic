@@ -24,16 +24,34 @@
         "checked_at": "2026-01-01T00:00:00Z",
         "conflicts": [],
         "dismissal": {
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "username": "合成管理员"
+            }
+          },
           "created_at": "2026-01-01T00:00:01Z",
-          "operation_id": "00000000-0000-4000-8000-000000000003",
+          "operation_id": "00000000-0000-4000-8000-000000000004",
           "reason": "候选的信息不足以确认对应"
         },
         "found_via_hint": false,
+        "operation_id": null,
         "reason": "ambiguous_editions",
         "selection": null,
-        "snapshot_id": "00000000-0000-4000-8000-000000000004",
+        "snapshot_id": "00000000-0000-4000-8000-000000000005",
         "source": "musicbrainz",
         "status": "conflict"
+      }
+    ],
+    "sources": [
+      {
+        "active": true,
+        "enabled": true,
+        "id": "musicbrainz",
+        "inactive_reason": null,
+        "name": "MusicBrainz"
       }
     ]
   },

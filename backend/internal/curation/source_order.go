@@ -114,6 +114,58 @@ func (s *Sources) loadOrder(ctx context.Context, q sourceOrderQueryer, capabilit
 	return item, nil
 }
 
+type MatchSource struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Enabled        bool    `json:"enabled"`
+	Active         bool    `json:"active"`
+	InactiveReason *string `json:"inactive_reason"`
+}
+
+func (s *Sources) MatchSources(ctx context.Context) ([]MatchSource, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	items, err := s.matchSources(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	return items, tx.Commit()
+}
+
+func (s *Sources) matchSources(ctx context.Context, tx *sql.Tx) ([]MatchSource, error) {
+	order, err := s.loadOrder(ctx, tx, sources.Identification)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := loadSettings(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]MatchSource, 0, len(order.Sources))
+	for _, source := range order.Sources {
+		row := MatchSource{ID: source.ID, Name: source.Name}
+		if reg, ok := s.lookup(source.ID); ok {
+			state, err := s.sourceState(ctx, tx, reg, settings)
+			if err != nil {
+				return nil, err
+			}
+			row.Enabled, row.Active, row.InactiveReason = state.Enabled, state.Active, state.InactiveReason
+		} else {
+			// 已安装记录可能先于运行时登记可见。
+			err := tx.QueryRowContext(ctx, `SELECT coalesce(c.enabled,false),coalesce(nullif(p.disabled_reason,''),'source_unavailable')
+   FROM source_plugins p LEFT JOIN curation_source_settings c ON c.source='plugin:'||p.id WHERE 'plugin:'||p.id=$1`, source.ID).Scan(&row.Enabled, &row.InactiveReason)
+			if err != nil {
+				return nil, err
+			}
+		}
+		items = append(items, row)
+	}
+	return items, nil
+}
+
 func (s *Sources) ListOrders(ctx context.Context) ([]SourceOrder, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

@@ -20,9 +20,9 @@ func TestPostgreSQLStewardAdminQueuesConflictPlan(t *testing.T) {
 	const selectTool = "api_select_match"
 	before := countRows(t, app, "SELECT count(*) FROM operations")
 
-	response := model.askSteps(t, conversation, "处理外部匹配页有冲突的专辑",
+	response := model.askSteps(t, conversation, "处理待处理页有冲突的专辑",
 		stewardAPIStep{"load_skill", map[string]any{"name": "admin-queues"}},
-		stewardAPIStep{"find_api", map[string]any{"query": "冲突", "page": "外部匹配"}},
+		stewardAPIStep{"find_api", map[string]any{"query": "冲突", "page": "待处理"}},
 		stewardAPIStep{"call_api", map[string]any{"tool": listTool, "input": map[string]any{"page": 1, "page_size": 10}}},
 		stewardAPIStep{"call_api", map[string]any{"tool": selectTool, "input": map[string]any{
 			"id": fixture.a, "source": choice.Source, "snapshot_id": choice.SnapshotID, "external_id": choice.ExternalID,
@@ -138,7 +138,7 @@ func TestPostgreSQLStewardAdminQueuesUnmatched(t *testing.T) {
 		return page
 	}
 	response := model.askSteps(t, conversation, "处理外部匹配页未匹配的专辑",
-		stewardAPIStep{"find_api", map[string]any{"page": "外部匹配"}},
+		stewardAPIStep{"find_api", map[string]any{"page": "待处理"}},
 		stewardAPIStep{"call_api", map[string]any{"tool": listTool, "input": map[string]any{"state": "open"}}},
 		stewardAPIStep{"call_api", map[string]any{"tool": dismissTool, "input": map[string]any{
 			"id": f.a, "source": "musicbrainz", "file_digest": digest, "reason": reason,
@@ -150,9 +150,9 @@ func TestPostgreSQLStewardAdminQueuesUnmatched(t *testing.T) {
 	var found struct{ Items []apitools.Endpoint }
 	requireCurationOK(t, json.Unmarshal(search.Output, &found))
 	if !slices.ContainsFunc(found.Items, func(endpoint apitools.Endpoint) bool {
-		return endpoint.Tool == listTool && endpoint.Page == "外部匹配" && !endpoint.Write
+		return endpoint.Tool == listTool && endpoint.Page == "待处理" && !endpoint.Write
 	}) {
-		t.Fatalf("外部匹配页检索缺少只读的未匹配列表工具：%s", search.Output)
+		t.Fatalf("待处理页检索缺少只读的未匹配列表工具：%s", search.Output)
 	}
 
 	open := read()

@@ -32,6 +32,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/dspsettings/irload"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	identityapi "github.com/qlqq/roomusic/backend/internal/identity/httpapi"
+	inboxapi "github.com/qlqq/roomusic/backend/internal/inbox/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/insights"
 	insightsapi "github.com/qlqq/roomusic/backend/internal/insights/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -457,6 +458,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.ReservedLibraryPaths(), logger).Register(mux)
 	libraryapi.RegisterUploads(mux, uploadService, guard)
+	inboxapi.Register(mux, guard, database, program.MatchRuleVersion, logger)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
 	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)

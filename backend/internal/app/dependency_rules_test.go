@@ -26,6 +26,8 @@ type packageRule struct {
 // 新增包必须先在这里声明规则，测试才会通过。
 var packageRules = map[string]packageRule{
 	"apicontract":                       {},
+	"inbox":                             {imports: []string{"apicontract", "catalog", "catalog/governance", "operations", "curation"}},
+	"inbox/httpapi":                     {imports: []string{"inbox", "identity", "platform/httpserver"}, http: true},
 	"scrobbling":                        {imports: []string{"catalog", "platform/buildinfo", "platform/egress", "platform/secret", "platform/uuid", "sources"}, http: true},
 	"scrobbling/httpapi":                {imports: []string{"identity", "platform/egress", "platform/httpserver", "scrobbling"}, http: true},
 	"insights":                          {imports: []string{"insights/schema", "platform/egress", "sources"}, http: true},
@@ -175,7 +177,7 @@ var packageRules = map[string]packageRule{
 	"library/httpapi":                   {imports: []string{"apicontract", "identity", "library", "library/upload", "platform/httpserver", "platform/uuid"}, http: true},
 	"playback/httpapi":                  {imports: []string{"identity", "platform/httpserver", "platform/uuid", "playback"}, http: true},
 	"listening/httpapi":                 {imports: []string{"identity", "listening", "platform/httpserver", "platform/uuid"}, http: true},
-	"app": {imports: []string{"platform/pathutil", "steward/apitools", "networkproxy", "networkproxy/httpapi", "platform/egress", "subsonic/auth", "subsonic/httpapi", "insights", "insights/httpapi", "platform/buildinfo", "plugins", "plugins/httpapi",
+	"app": {imports: []string{"inbox/httpapi", "platform/pathutil", "steward/apitools", "networkproxy", "networkproxy/httpapi", "platform/egress", "subsonic/auth", "subsonic/httpapi", "insights", "insights/httpapi", "platform/buildinfo", "plugins", "plugins/httpapi",
 		"curation", "curation/program", "curation/httpapi", "curation/model", "curation/stewardtools", "steward/provider", "sources", "sources/acoustid", "playback/fingerprint", "sources/musicbrainz", "sources/coverartarchive", "sources/lrclib",
 		"sources/wikidata", "sources/commons", "sources/wikipedia", "sources/fanarttv", "sources/theaudiodb",
 		"platform/diagnostics", "platform/diagnostics/httpapi", "platform/diagnostics/stewardtools", "backup/stewardtools", "identity/stewardtools", "playback/stewardtools", "dspsettings/stewardtools",

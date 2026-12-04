@@ -1,0 +1,109 @@
+{
+  "body": {
+    "items": [
+      {
+        "at": "2026-01-01T00:00:01Z",
+        "done": [
+          {
+            "at": "2026-01-01T00:00:01Z",
+            "by": {
+              "kind": "program",
+              "model": null,
+              "user": null
+            },
+            "category": "relaxed",
+            "count": 1
+          }
+        ],
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000001",
+        "key": "release:00000000-0000-4000-8000-000000000002",
+        "kind": "release",
+        "open": null,
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 011",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000002",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 011",
+          "track_count": 1,
+          "year": null
+        }
+      },
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "done": [
+          {
+            "at": "2026-01-01T00:00:00Z",
+            "by": {
+              "kind": "program",
+              "model": null,
+              "user": null
+            },
+            "category": "relaxed",
+            "count": 1
+          }
+        ],
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000003",
+        "key": "release:00000000-0000-4000-8000-000000000004",
+        "kind": "release",
+        "open": null,
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 010",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000004",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 010",
+          "track_count": 1,
+          "year": null
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 2
+    },
+    "summary": {
+      "done": {
+        "all": 7,
+        "corrected": 2,
+        "ignored": 1,
+        "relaxed": 2,
+        "reviewed": 2
+      },
+      "open": {
+        "all": 9,
+        "artist": 4,
+        "claim": 1,
+        "correction_shelved": 1,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "source": 3
+      }
+    }
+  },
+  "status": 200
+}

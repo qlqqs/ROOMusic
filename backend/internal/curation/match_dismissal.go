@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,6 +16,7 @@ import (
 )
 
 type MatchDismissal struct {
+	Scope      string `json:"scope,omitempty"`
 	Source     string `json:"source"`
 	SnapshotID string `json:"snapshot_id"`
 	Reason     string `json:"reason"`
@@ -24,6 +26,15 @@ type MatchDismissal struct {
 func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string, in MatchDismissal, requestID string) (json.RawMessage, error) {
 	key, ok := operations.NormalizeKey(key)
 	id, in.SnapshotID, in.Reason = strings.ToLower(id), strings.ToLower(in.SnapshotID), strings.TrimSpace(in.Reason)
+	if in.Scope == "release" {
+		if !ok || !uuid.Valid(id) || in.Source != "" || in.FileDigest != "" || in.SnapshotID != "" || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
+			return nil, operations.Invalid("invalid_input", "请选择发行，并填写 1 至 1,000 字的不匹配原因。")
+		}
+		return w.dismissRelease(ctx, id, actor, key, in, requestID)
+	}
+	if in.Scope != "" {
+		return nil, operations.Invalid("invalid_input", "忽略范围无效。")
+	}
 	if in.SnapshotID == "" && in.FileDigest == "" || in.SnapshotID != "" && !uuid.Valid(in.SnapshotID) {
 		return nil, operations.Invalid("invalid_input", "请提供当前匹配结果的编号，或未匹配发行的文件摘要。")
 	}
@@ -31,9 +42,7 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 		return nil, operations.Invalid("invalid_input", "请选择当前发行，并填写 1 至 1,000 字的不匹配原因。")
 	}
 	spec := operations.Spec{ActorID: actor, Key: key, RequestID: requestID, Type: operations.TypeMatchDismissal, Fingerprint: operations.Fingerprint([]any{operations.TypeMatchDismissal, id, in})}
-	if operations.HasReviewOrigin(ctx) {
-		spec.Origin = &operations.Origin{Source: "chat"}
-	}
+	spec.Origin = operations.EntryOrigin(ctx)
 	res, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		var out operations.Outcome
 		release, err := governance.LockAutoRelease(ctx, tx, id)
@@ -93,6 +102,13 @@ func (MatchDismissalOperations) Revert(ctx context.Context, tx *sql.Tx, _ string
 	if err != nil {
 		return operations.Outcome{}, err
 	}
+	var group releaseDismissal
+	if err := json.Unmarshal(original.After, &group); err != nil {
+		return operations.Outcome{}, err
+	}
+	if group.Scope == "release" {
+		return revertReleaseDismissal(ctx, tx, release, original, group)
+	}
 	r, err := tx.ExecContext(ctx, `DELETE FROM curation_match_dismissals WHERE operation_id=$1`, original.ID)
 	if err = requireChanged(r, err, "revert_conflict", "该确认已由新的操作取代。"); err != nil {
 		return operations.Outcome{}, err
@@ -111,18 +127,23 @@ func (MatchDismissalOperations) Describe(ctx context.Context, q operations.Query
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.QueryContext(ctx, `SELECT operation_id FROM curation_match_dismissals WHERE release_id=ANY($1::uuid[])`, ids)
+	rows, err := q.QueryContext(ctx, `SELECT operation_id,'match' FROM curation_match_dismissals WHERE release_id=ANY($1::uuid[]) UNION ALL SELECT operation_id,'review' FROM release_issue_reviews WHERE issue='unidentified' AND release_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	owners := map[string]bool{}
+	reviews := map[string]bool{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, kind string
+		if err := rows.Scan(&id, &kind); err != nil {
 			return nil, err
 		}
-		owners[id] = true
+		if kind == "review" {
+			reviews[id] = true
+		} else {
+			owners[id] = true
+		}
 	}
 	result := make(map[string]operations.Description, len(records))
 	for _, r := range records {
@@ -132,13 +153,17 @@ func (MatchDismissalOperations) Describe(ctx context.Context, q operations.Query
 		}
 		var change struct {
 			Kind string `json:"kind"`
-			MatchDismissal
+			releaseDismissal
 		}
 		if err := json.Unmarshal(raw, &change); err != nil {
 			return nil, err
 		}
 		change.Kind = operations.TypeMatchDismissal
-		d := operations.Description{Changes: change, Revertible: owners[r.ID]}
+		revertible := owners[r.ID]
+		if change.Scope == "release" {
+			revertible = (!slices.Contains(change.Sources, "musicbrainz") || owners[r.ID]) && (!change.Reviewed || reviews[r.ID])
+		}
+		d := operations.Description{Changes: change, Revertible: revertible}
 		if info, ok := releases[r.TargetID]; ok {
 			d.Release = &info
 		}

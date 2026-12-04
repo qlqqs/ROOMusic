@@ -2,6 +2,22 @@ package operations
 
 import "context"
 
+type entryOriginKey struct{}
+
+// WithEntryOrigin 保留管家工具经内部 HTTP 入口执行时的来源。
+func WithEntryOrigin(ctx context.Context, origin Origin) context.Context {
+	return context.WithValue(ctx, entryOriginKey{}, origin)
+}
+func EntryOrigin(ctx context.Context) *Origin {
+	if origin, ok := ctx.Value(entryOriginKey{}).(Origin); ok {
+		return &origin
+	}
+	if HasReviewOrigin(ctx) {
+		return &Origin{Source: "chat"}
+	}
+	return &Origin{Source: "web"}
+}
+
 type reviewOriginKey struct{}
 type reviewOrigin struct{ ID, Decision string }
 

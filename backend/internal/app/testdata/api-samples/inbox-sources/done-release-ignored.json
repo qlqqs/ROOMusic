@@ -1,0 +1,86 @@
+{
+  "body": {
+    "items": [
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "done": [
+          {
+            "at": "2026-01-01T00:00:00Z",
+            "by": {
+              "kind": "user",
+              "model": null,
+              "user": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "username": "合成待处理管理员"
+              }
+            },
+            "category": "ignored",
+            "count": 2
+          },
+          {
+            "at": "2026-01-01T00:00:00Z",
+            "by": {
+              "kind": "user",
+              "model": null,
+              "user": {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "username": "合成待处理管理员"
+              }
+            },
+            "category": "reviewed",
+            "count": 1
+          }
+        ],
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000002",
+        "key": "release:00000000-0000-4000-8000-000000000003",
+        "kind": "release",
+        "open": null,
+        "release": {
+          "album_artist": "合成室内乐团",
+          "album_artist_refs": [],
+          "album_title": "合成发行手记",
+          "album_types": [],
+          "artist": "合成室内乐团",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000003",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行手记",
+          "track_count": 4,
+          "year": null
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 1
+    },
+    "summary": {
+      "done": {
+        "all": 1,
+        "corrected": 0,
+        "ignored": 1,
+        "relaxed": 0,
+        "reviewed": 1
+      },
+      "open": {
+        "all": 0,
+        "artist": 0,
+        "claim": 0,
+        "correction_shelved": 0,
+        "fields": 0,
+        "grouping": 0,
+        "missing_tracks": 0,
+        "source": 0
+      }
+    }
+  },
+  "status": 200
+}

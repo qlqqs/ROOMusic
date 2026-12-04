@@ -72,7 +72,7 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	}
 	if !e.paginated {
 		if e.Tool == "api_get_match_results" {
-			return nil, &tool.Error{Code: "result_too_large", Message: "该发行的候选简表超过工具上限，请在外部匹配页查看候选编号。"}
+			return nil, &tool.Error{Code: "result_too_large", Message: "该发行的候选简表超过工具上限，请在待处理页查看候选编号。"}
 		}
 		return out, nil
 	}
@@ -114,7 +114,7 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	}
 	if len(out) > tool.DefaultMaxOutputBytes && (e.Tool == "api_list_conflicts" || e.Tool == "api_get_match_candidate") {
 		// 曲表页已经缩到单项。保留明确的失败状态，避免把不完整的曲目当作版本证据。
-		return nil, &tool.Error{Code: "result_too_large", Message: fmt.Sprintf("第 %d 页的单项证据超过工具上限。可在外部匹配页查看该项。", offset/page.Size+1)}
+		return nil, &tool.Error{Code: "result_too_large", Message: fmt.Sprintf("第 %d 页的单项证据超过工具上限。请在待处理页查看。", offset/page.Size+1)}
 	}
 	return out, nil
 }

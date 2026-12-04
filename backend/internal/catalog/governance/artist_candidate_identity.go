@@ -43,9 +43,11 @@ type identityCandidateRow struct {
 	Identity json.RawMessage `json:"identity"`
 }
 
-func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int) ([]identityCandidateRow, error) {
-	rows, err := tx.QueryContext(ctx, identityCandidatesSQL+`, paged AS MATERIALIZED (
- SELECT * FROM candidates ORDER BY occurred_at DESC,id DESC,kind LIMIT $1 OFFSET $2)
+const identityOrder = "occurred_at DESC,id DESC,kind"
+
+func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int, positions ...int) ([]identityCandidateRow, error) {
+	window, args := candidateWindow("candidates", identityOrder, page, size, positions)
+	rows, err := tx.QueryContext(ctx, identityCandidatesSQL+`, paged AS MATERIALIZED (`+window+` )
  SELECT CASE WHEN c.kind='resolve_artist_identity' THEN jsonb_build_object(
  'kind',c.kind,'exception_id',c.id,'artist',jsonb_build_object('id',a.artist_id,'name',a.effective_display_name),
  'source',c.input->>'source','external_id',c.input->>'external_id','note',c.input#>>'{basis,note}',
@@ -55,7 +57,7 @@ func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int) ([]
  ELSE `+verificationIdentityJSON+` END
  FROM paged c LEFT JOIN artist_profiles a ON a.artist_id=c.first_artist LEFT JOIN artist_profiles b ON b.artist_id=c.second_artist
  LEFT JOIN track_effective t ON t.id=(c.input#>>'{local,track_id}')::uuid
- LEFT JOIN release_effective r ON r.id=c.release_id ORDER BY c.occurred_at DESC,c.id DESC,c.kind`, size, (page-1)*size)
+ LEFT JOIN release_effective r ON r.id=c.release_id ORDER BY c.occurred_at DESC,c.id DESC,c.kind`, args...)
 	if err != nil {
 		return nil, err
 	}

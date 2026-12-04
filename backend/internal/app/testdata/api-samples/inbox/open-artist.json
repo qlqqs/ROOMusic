@@ -1,0 +1,216 @@
+{
+  "body": {
+    "items": [
+      {
+        "artist": {
+          "identity": {
+            "artist": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "name": "港湾三重奏"
+            },
+            "changes": [
+              {
+                "after": {
+                  "name": "纸屿"
+                },
+                "field": "artist_link"
+              }
+            ],
+            "citations": [
+              {
+                "title": "",
+                "url": "https://artists.example.org/z-profile"
+              },
+              {
+                "title": "",
+                "url": "https://artists.example.org/a-program"
+              }
+            ],
+            "evidence": {},
+            "exception_id": "00000000-0000-4000-8000-000000000002",
+            "external_id": "00000000-0000-4000-8000-000000000003",
+            "kind": "resolve_artist_identity",
+            "note": "两份演出名录都使用这个署名。",
+            "reason_code": "no_evidence",
+            "reasons": [],
+            "source": "musicbrainz"
+          },
+          "key_pairs": [],
+          "kind": "identity"
+        },
+        "at": "2026-01-01T00:00:03Z",
+        "done": null,
+        "key": "artist:identity:exception:00000000-0000-4000-8000-000000000002",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "artist": {
+          "identity": {
+            "after": "潮岸合奏",
+            "artist_a": "00000000-0000-4000-8000-000000000004",
+            "artist_b": "00000000-0000-4000-8000-000000000005",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "name": "山径独奏"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000005",
+                "name": "潮岸合奏"
+              }
+            ],
+            "basis": {
+              "field": "artist_merge"
+            },
+            "before": "山径独奏",
+            "external_id": "00000000-0000-4000-8000-000000000003",
+            "kind": "verify_artist_merge",
+            "pending_item_id": "00000000-0000-4000-8000-000000000006",
+            "release": {
+              "group_id": "00000000-0000-4000-8000-000000000007",
+              "id": "00000000-0000-4000-8000-000000000008",
+              "title": "合成专辑 山径独奏"
+            },
+            "state": "shelved"
+          },
+          "key_pairs": [],
+          "kind": "identity"
+        },
+        "at": "2026-01-01T00:00:02Z",
+        "done": null,
+        "key": "artist:identity:pending:00000000-0000-4000-8000-000000000006",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "artist": {
+          "key_pairs": [],
+          "kind": "same_external",
+          "same_external": {
+            "artists": [
+              {
+                "album_count": 1,
+                "available": true,
+                "id": "00000000-0000-4000-8000-000000000004",
+                "image": null,
+                "initial_group": "S",
+                "name": "山径独奏",
+                "roles": [
+                  "release_artist",
+                  "album_artist",
+                  "track_artist"
+                ],
+                "track_count": 1
+              },
+              {
+                "album_count": 1,
+                "available": true,
+                "id": "00000000-0000-4000-8000-000000000001",
+                "image": null,
+                "initial_group": "G",
+                "name": "港湾三重奏",
+                "roles": [
+                  "release_artist",
+                  "album_artist",
+                  "track_artist"
+                ],
+                "track_count": 1
+              }
+            ],
+            "blocked": {
+              "code": "no_strong_evidence",
+              "message": "两位艺人没有唯一且一致的 MusicBrainz 对应。"
+            },
+            "external_id": "00000000-0000-4000-8000-000000000003"
+          }
+        },
+        "at": "2026-01-01T00:00:01Z",
+        "done": null,
+        "key": "artist:same_external:00000000-0000-4000-8000-000000000003",
+        "kind": "artist",
+        "open": null
+      },
+      {
+        "artist": {
+          "evidence_count": 1,
+          "key_pairs": [
+            {
+              "left_key_id": "00000000-0000-4000-8000-000000000009",
+              "right_key_id": "00000000-0000-4000-8000-000000000010"
+            }
+          ],
+          "kind": "name",
+          "left": {
+            "album_count": 1,
+            "available": true,
+            "id": "00000000-0000-4000-8000-000000000005",
+            "image": null,
+            "initial_group": "C",
+            "name": "潮岸合奏",
+            "roles": [
+              "release_artist",
+              "album_artist",
+              "track_artist"
+            ],
+            "track_count": 1
+          },
+          "reasons": [
+            {
+              "album_artist_name": "潮岸合奏",
+              "kind": "album_track_one_to_one",
+              "left_name": "潮岸合奏",
+              "release_id": "00000000-0000-4000-8000-000000000011",
+              "right_name": "山径独奏",
+              "track_artist_name": "山径独奏"
+            }
+          ],
+          "right": {
+            "album_count": 1,
+            "available": true,
+            "id": "00000000-0000-4000-8000-000000000004",
+            "image": null,
+            "initial_group": "S",
+            "name": "山径独奏",
+            "roles": [
+              "release_artist",
+              "album_artist",
+              "track_artist"
+            ],
+            "track_count": 1
+          }
+        },
+        "at": "2026-01-01T00:00:00Z",
+        "done": null,
+        "key": "artist:name:00000000-0000-4000-8000-000000000005:00000000-0000-4000-8000-000000000004",
+        "kind": "artist",
+        "open": null
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 4
+    },
+    "summary": {
+      "done": {
+        "all": 7,
+        "corrected": 2,
+        "ignored": 1,
+        "relaxed": 2,
+        "reviewed": 2
+      },
+      "open": {
+        "all": 9,
+        "artist": 4,
+        "claim": 1,
+        "correction_shelved": 1,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "source": 3
+      }
+    }
+  },
+  "status": 200
+}

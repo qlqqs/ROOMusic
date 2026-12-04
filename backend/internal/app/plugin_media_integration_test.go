@@ -205,7 +205,7 @@ func TestPostgreSQLPluginMediaReviewSamplesAndRevert(t *testing.T) {
 	f.coverPlugin(t)
 	id, track := f.oneTrack(t, "潮线以北", "潮汐信箱", "纸屿")
 	f.link(t, identFirst, "release", id, "no-jacket")
-	mustExec(t, f.integrationTestApplication, `UPDATE users SET username='合成管理员' WHERE id=$1`, f.admin.id)
+	mustExec(t, f.integrationTestApplication, `UPDATE users SET username=$2 WHERE id=$1`, f.admin.id, inboxUsername)
 	f.run(t)
 	samples := newAPISampleRecorder(t, f.integrationTestApplication)
 	samples.scope = pluginMediaIssues
@@ -261,6 +261,12 @@ func TestPostgreSQLPluginMediaReviewSamplesAndRevert(t *testing.T) {
 		}
 	}
 	list("open", 2, true)
+	page, response := readInbox(t, f.integrationTestApplication, &f.admin, "?category=fields")
+	requireInboxKeys(t, page, "release:"+id)
+	if open := page.Items[0].Open; open == nil || open.Fields != 2 || open.Plugin != 2 || page.Summary["open"]["fields"] != 1 {
+		t.Fatalf("插件资料应计入字段及插件子计数：%+v", page)
+	}
+	samples.record(pluginMediaIssues+"/inbox-open-fields", response, 200)
 	list("reviewed", 0, false)
 	ops := map[string]string{}
 	for _, key := range []string{"plugin_unverified:artwork", "plugin_unverified:" + track + ":lyrics"} {
@@ -280,6 +286,20 @@ func TestPostgreSQLPluginMediaReviewSamplesAndRevert(t *testing.T) {
 		if !field.Reviewable || field.Status != "open" || field.Basis == nil || evidence.Version == "" || evidence.ExternalID == "" || !uuid.Valid(evidence.OperationID) {
 			t.Fatalf("缺少核对依据 %+v", field)
 		}
+		var plugin struct {
+			Source     string
+			SourceName string `json:"source_name"`
+			ExternalID string `json:"external_id"`
+		}
+		requireCurationOK(t, json.Unmarshal(field.Plugin, &plugin))
+		name := programString(t, f.integrationTestApplication,
+			`SELECT manifest->>'name' FROM source_plugins WHERE 'plugin:'||id=$1`, evidence.Source)
+		if plugin.Source != evidence.Source || plugin.SourceName == "" || plugin.SourceName != name || plugin.ExternalID != evidence.ExternalID {
+			t.Fatalf("插件资料=%+v，依据=%+v，插件名=%q", plugin, evidence, name)
+		}
+		if field.Field == "lyrics" && (field.TrackID == nil || *field.TrackID != track || field.TrackTitle == nil || *field.TrackTitle != "潮汐信箱") {
+			t.Fatalf("歌词问题缺少曲目信息：%+v", field)
+		}
 		ops[evidence.Source] = evidence.OperationID
 		r := f.request(t, "POST", issueReviewPath(id), reviewBody(issues.Revision, key, *field.Basis), &f.admin, idempotencyHeader(uuid.New()))
 		if r.Code != 200 {
@@ -288,6 +308,12 @@ func TestPostgreSQLPluginMediaReviewSamplesAndRevert(t *testing.T) {
 	}
 	list("open", 0, false)
 	list("reviewed", 2, true)
+	for _, field := range detail().Fields {
+		if field.Review == nil {
+			t.Fatalf("已核对问题缺少记录：%+v", field)
+		}
+		requireInboxActor(t, field.Review.By, "user", f.admin.id, "")
+	}
 	samples.finish()
 	f.count(t, 1, `SELECT count(*) FROM release_external_artworks WHERE release_id=$1 AND source=$2`, id, mediaCover)
 	f.count(t, 1, `SELECT count(*) FROM track_external_lyrics WHERE track_id=$1 AND lyrics LIKE '%潮汐%'`, track)

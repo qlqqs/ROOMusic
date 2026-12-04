@@ -1,0 +1,41 @@
+package httpapi
+
+import (
+	"database/sql"
+	"log/slog"
+	"net/http"
+
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/inbox"
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+)
+
+func Register(mux *http.ServeMux, guard *identity.Guard, db *sql.DB, rule int16, logger *slog.Logger) {
+	mux.HandleFunc("GET /api/v1/admin/inbox", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := guard.RequireAdmin(w, r); !ok {
+			return
+		}
+		page, size, err := httpserver.ParsePagination(r, 50, 100)
+		if err != nil {
+			httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效。")
+			return
+		}
+		query := r.URL.Query()
+		view := query.Get("view")
+		if !query.Has("view") {
+			view = "open"
+		}
+		category := query.Get("category")
+		if len(query["view"]) > 1 || len(query["category"]) > 1 || !inbox.ValidFilter(view, category) {
+			httpserver.WriteError(w, r, 400, "invalid_filter", "待处理筛选条件无效。")
+			return
+		}
+		result, err := inbox.List(r.Context(), db, rule, view, category, page, size)
+		if err != nil {
+			logger.ErrorContext(r.Context(), "无法加载待处理列表", "error", err)
+			httpserver.WriteError(w, r, 503, "database_unavailable", "无法加载待处理列表。")
+			return
+		}
+		httpserver.WriteJSON(w, http.StatusOK, result)
+	})
+}

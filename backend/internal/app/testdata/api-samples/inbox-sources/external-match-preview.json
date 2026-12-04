@@ -1,0 +1,20 @@
+{
+  "body": {
+    "changes": [],
+    "edition": {
+      "artist": "",
+      "country": "",
+      "date": "",
+      "disc_count": 1,
+      "local_disc_count": 1,
+      "local_track_count": 4,
+      "title": "",
+      "track_count": 4
+    },
+    "external_id": "album-1",
+    "level": "release",
+    "source": "plugin:track-nested-demo",
+    "target": "合成发行手记"
+  },
+  "status": 200
+}

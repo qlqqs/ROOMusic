@@ -25,7 +25,7 @@
 | `unidentified` | 发行识别工作状态为 `done` 且冲突含 `insufficient_evidence`，按发行出一项，依据为 `mode` 与 `method`。 |
 | `correction_shelved` | 发行有搁置的修正范围，按发行出一项。依据的 `scopes` 按目录键排序，每项保存 `directory_key`、`last_error`、`attempts`、`model`。 |
 | `model_rejected` | 当前完成范围中无法写入的核对结果按目标字段合并，保留范围、出处摘要、模型、原值、引文和原因。无法还原目标或字段的结果归到范围首个发行的 `model_rejected:model_output`。 |
-| `plugin_unverified` | 迁移 0152。无回显的外部封面或歌词写入时，在同一事务生成问题。封面键为 `plugin_unverified:artwork`，歌词键为 `plugin_unverified:<曲目 UUID>:lyrics`。依据含 `source`、`external_id`、`plugin_version`、`operation_id`；详情的 `evidence` 返回依据，`basis` 返回核对令牌。可核对保留、取消核对或撤销媒体操作。撤下媒体后问题消失。 |
+| `plugin_unverified` | 迁移 0152。无回显的外部封面或歌词写入时，在同一事务生成问题。封面键为 `plugin_unverified:artwork`，歌词键为 `plugin_unverified:<曲目 UUID>:lyrics`。依据含 `source`、`external_id`、`plugin_version`、`operation_id`；详情的 `plugin:{source,source_name,external_id}` 标明资料来源，歌词项带 `track_id,track_title`。`evidence` 返回依据，`basis` 返回核对令牌。可核对保留、取消核对或撤销媒体操作。撤下媒体后问题消失。 |
 | `model_unverified` | 已写入并展示、仍需人工核实的模型值。依据包含当前修正值的编号、原始核对记录和候选值。核实前识别与归组跳过这些值；逐项核实或修改后可采用。 |
 | `grouping` | 扫描归组原因非空，依据为原因与有序来源引用。同一来源目录内至少两个有同目录冲突的在库版本全部归入同一专辑组，且有成员的当前归入来自人工决定时，退出归组待办。归组与撤销记录写入后，在同一事务重算原组和目标组全部成员。 |
 | `missing` | 缺失且未被在库的同一物理或 CUE 来源替代；按来源身份去重。依据包含最后看到时间（Unix 微秒）和来源引用。 |
@@ -87,7 +87,7 @@
     （`source_root_id` 与 `relative_directory` 相同）的其他可见版本，最多 20 个。
   - `missing_tracks`：`{count, tracks: [{id, title, medium_position, position, source, last_seen_at, reviewed}], truncated, basis, status, review}`，最多列 1000 首，
     依据始终覆盖全部。路径经 `SafeRelativeSourceRef` 处理（与证据的来源路径一致，不返回绝对路径）。
-  - `status` 是 `open` 或 `reviewed`；`review` 是 `{operation_id, reviewed_at, reviewer: {id, username}}`，有核对行就给（时间与操作者取自操作记录，
+  - `status` 是 `open` 或 `reviewed`；`review` 是 `{operation_id, reviewed_at, reviewer: {id, username}, by}`，`by` 沿用[待处理合同](./inbox-contracts.md)的处理者结构；有核对行时返回 `review`（时间与操作者取自操作记录，
     用户名由 HTTP 层经 `identity.Guard.Usernames` 批量补上）。有核对行而 `status` 是 `open`，就是“核对之后情况变了”。
   - 明细读取条目表，缺失曲目与摘要按同一来源口径计数。
 

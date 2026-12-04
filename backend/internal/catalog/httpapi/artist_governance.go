@@ -80,7 +80,11 @@ func decodeArtistCommand(w http.ResponseWriter, r *http.Request, destination any
 	return true
 }
 func (h *ArtistGovernanceHandlers) run(w http.ResponseWriter, r *http.Request, actor, key, kind, fingerprint string, execute operations.Executor) {
-	result, err := operations.Run(r.Context(), h.base.database, operations.Spec{ActorID: actor, Key: key, Type: kind, Fingerprint: fingerprint, RequestID: r.Header.Get("X-Request-ID")}, execute)
+	spec := operations.Spec{ActorID: actor, Key: key, Type: kind, Fingerprint: fingerprint, RequestID: r.Header.Get("X-Request-ID")}
+	if kind == operations.TypeArtistCandidateIgnore {
+		spec.Origin = operations.EntryOrigin(r.Context())
+	}
+	result, err := operations.Run(r.Context(), h.base.database, spec, execute)
 	if err != nil {
 		h.base.writeOperationError(w, r, err)
 		return

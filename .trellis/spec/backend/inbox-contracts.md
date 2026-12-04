@@ -1,0 +1,35 @@
+# 待处理列表合同
+
+`GET /api/v1/admin/inbox` 仅管理员可读。无会话返回 401，普通成员返回 403。
+`view` 缺省为 `open`，另可取 `done`。`category` 可省略，只接受当前视图的单个类别；非法筛选返回 `400 invalid_filter`。
+`page` 从 1 起，`page_size` 默认 50、最大 100；非法分页返回 `400 invalid_pagination`。
+
+响应包含 `items`、`pagination:{page,page_size,total}` 和 `summary:{open,done}`。
+两份摘要各自包含 `all` 和下表列出的全部类别，空类别返回 0。一个对象在每个命中的类别计一次，在 `all` 中只计一次。
+`total` 是本次筛选的对象数。摘要覆盖全库，与当前视图、筛选和页码无关。列表、摘要和本页详情共用一个只读可重复读事务。
+
+| 视图 | 类别 | 纳入条件 |
+| --- | --- | --- |
+| open | source | 可见且有整理资格的发行没有任何来源认出，且 MusicBrainz 或仍安装的插件有尚未忽略的当前未匹配或冲突；或发行有未核对的 unidentified 问题 |
+| open | fields | 未核对的字段问题，含插件资料 |
+| open | grouping、missing_tracks、correction_shelved | 分别有未核对的归组、缺失曲目、修正搁置问题 |
+| open | claim | 满足旧发行认领条件 |
+| open | artist | 已发布的艺人资料中有未忽略的名称候选、同一外部艺人或待决定的身份建议 |
+| done | reviewed | 有与当前依据相符的核对；缺失曲目按逐曲依据判断 |
+| done | ignored | 当前文件摘要对应的来源忽略仍生效，或名称候选仍被忽略 |
+| done | relaxed | 当前仍生效的 MusicBrainz 放宽匹配 |
+| done | corrected | 有生效中的模型修正值 |
+
+每项含 `key,kind,at,open,done`。发行使用 `release:<id>`，带与问题列表相同的 `release,group_id,edition`；认领使用 `claim:<id>`，带与认领列表项相同的完整 `claim`；艺人使用 `artist:name:<left>:<right>`、`artist:same_external:<外部编号>`、`artist:identity:<exception|pending>:<id>`，带原队列项 `artist`。同一艺人键有多个可操作的名字分块或艺人对时，显示最新的一项；同时间按原队列先后取首项。处理后可继续处理该键下的其余候选。艺人索引正在重建时，只统计其余已可读的对象。
+
+待处理发行的 `open` 含 `source,fields,plugin,grouping,missing_tracks,correction_shelved`。`source` 为空或 `{state,candidates}`，状态按 conflict、unmatched、unidentified 的优先顺序选取，候选数为尚未忽略来源的候选条数之和。`plugin` 是 `fields` 中 plugin_unverified 的子计数。归组和搁置为布尔值，字段和缺失曲目为条数。其余对象的 `open` 为 null。已处理对象的 `done` 按类别给出 `{category,count,at,by}` 数组；待处理对象的 `done` 为 null。
+
+已删除插件的有效对应仍算已认出。它留下的未匹配或冲突结论仅在详情可见，不计入 open 列表、摘要、候选数或整张忽略。撤销最后一个对应后，有已安装来源的待处理结论时，该发行才因该结论重新进入来源类别。
+
+全表按 `at` 降序、`key` 按字节升序排列后分页。时间为 RFC 3339。
+
+- 待处理发行取尚未忽略来源的 `checked_at` 与未核对问题的 `detected_at` 的最大值。历史来源结论无时间且没有问题时取发行创建时间。
+- 认领取原列表的 `last_seen_at`。名称候选用证据发行的归组观测时间，缺少归组证据时用发行创建时间。同一外部艺人用该编号最近建立艺人对应的时间。身份例外用创建时间，待核实项用更新时间。
+- 已处理发行取最新有效操作的创建时间。同一类别有多项时，`count` 为有效条数，`by` 属于最新操作；时间相同时优先操作 UUID 升序。名称候选取所示分块最近忽略操作的时间和处理者。
+
+`by:{kind,user,model}` 从操作记录推断。网页用 `user`，返回 `user:{id,username}`；早期未写 origin 的网页核对、忽略同样按操作者记录展示。聊天或 MCP 用 `steward`。整理来源的 `provider_kind=model` 用 `model`，模型名取 `provider`。其余自动处理和放宽匹配用 `program`。对应类型之外的 `user` 和 `model` 均为 null。

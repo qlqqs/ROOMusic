@@ -60,13 +60,20 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
 	return p, err
 }
 func (w *Writer) Corrections(ctx context.Context, page, size int, states ...string) (json.RawMessage, error) {
+	return w.FilteredCorrections(ctx, "", page, size, states...)
+}
+
+func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, size int, states ...string) (json.RawMessage, error) {
+	if release != "" && !uuid.Valid(release) {
+		return nil, operations.Invalid("invalid_input", "发行编号无效。")
+	}
 	if len(states) > 1 || (len(states) == 1 && !slices.Contains(apicontract.CorrectionStates(), states[0])) {
 		return nil, operations.Invalid("invalid_input", "模型修正状态无效。")
 	}
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
    SELECT v.id,v.release_id,`+correctionInactiveReason+` AS inactive_reason
-   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+`
+   FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+` WHERE ($4='' OR v.release_id=nullif($4,'')::uuid)
  ),
  corrected AS (
    SELECT release_id,bool_or(inactive_reason IS NULL) AS active FROM correction_status GROUP BY release_id
@@ -82,7 +89,7 @@ func (w *Writer) Corrections(ctx context.Context, page, size int, states ...stri
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',f.fields) ORDER BY p.release_id)
  FROM paged p JOIN paged_fields f USING (release_id)),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
- 'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, page, size, active)
+ 'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, page, size, active, release)
 	return w.pageWithArtworks(ctx, row)
 }
 

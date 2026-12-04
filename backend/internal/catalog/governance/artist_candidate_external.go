@@ -47,8 +47,11 @@ type sameExternalCandidateRow struct {
 	SameExternal sameExternalCandidate `json:"same_external"`
 }
 
-func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int) ([]sameExternalCandidateRow, error) {
-	rows, err := tx.QueryContext(ctx, sameExternalPairsSQL+` SELECT external_id,first_id,second_id FROM pairs ORDER BY external_id COLLATE "C",first_id,second_id LIMIT $1 OFFSET $2`, size, (page-1)*size)
+const sameExternalOrder = `external_id COLLATE "C",first_id,second_id`
+
+func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int, positions ...int) ([]sameExternalCandidateRow, error) {
+	window, args := candidateWindow("pairs", sameExternalOrder, page, size, positions)
+	rows, err := tx.QueryContext(ctx, sameExternalPairsSQL+` SELECT external_id,first_id,second_id FROM (`+window+`) p ORDER BY `+sameExternalOrder, args...)
 	if err != nil {
 		return nil, err
 	}

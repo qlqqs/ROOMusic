@@ -144,7 +144,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 		if len(ids) == 0 {
 			return staleItem()
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE operations SET before_state=jsonb_set(before_state,'{previous_conflict}',$2::jsonb) WHERE id=$1`, ids[0], previousConflict); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE operations SET before_state=jsonb_set(before_state,'{previous_conflict}',$2::jsonb),origin=origin || $3::jsonb WHERE id=$1`, ids[0], previousConflict, jsonValue(operations.EntryOrigin(ctx))); err != nil {
 			return err
 		}
 		saved := map[string]any{"external_id": in.ExternalID, "selected_by": actor, "selected_at": time.Now().UTC(), "operation_ids": ids, "key": key, "snapshot_id": snapshot}

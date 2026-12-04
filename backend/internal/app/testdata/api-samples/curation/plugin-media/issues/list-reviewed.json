@@ -16,6 +16,11 @@
             "field": "artwork",
             "issue": "plugin_unverified:artwork",
             "kind": "plugin_unverified",
+            "plugin": {
+              "external_id": "0000000000000000000000000000000000000000000000000000000000000001",
+              "source": "plugin:media-cover",
+              "source_name": "合成封面源"
+            },
             "reason": null,
             "reviewed": true,
             "shown_value": null,
@@ -33,6 +38,11 @@
             "field": "lyrics",
             "issue": "plugin_unverified:00000000-0000-4000-8000-000000000004:lyrics",
             "kind": "plugin_unverified",
+            "plugin": {
+              "external_id": "demo-tide",
+              "source": "plugin:lyrics-demo",
+              "source_name": "示例歌词源"
+            },
             "reason": null,
             "reviewed": true,
             "shown_value": null,

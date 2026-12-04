@@ -302,6 +302,7 @@ func recordMatchListCoverageSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
 	f := newCurationFixture(t)
 	app := f.application
+	mustExec(t, app, `UPDATE users SET username='合成管理员' WHERE id=$1`, f.admin.id)
 	samples.forbid(f.admin.token)
 	checked := time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC)
 	identified := uuid.New()

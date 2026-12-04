@@ -19,13 +19,21 @@
           }
         ],
         "dismissal": {
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "username": "合成管理员"
+            }
+          },
           "created_at": "2026-01-01T00:00:00Z",
-          "operation_id": "00000000-0000-4000-8000-000000000001",
+          "operation_id": "00000000-0000-4000-8000-000000000002",
           "reason": "查不到对应的外部发行"
         },
         "file_digest": "0000000000000000000000000000000000000000000000000000000000000001",
         "fingerprint": "not_reached",
-        "group_id": "00000000-0000-4000-8000-000000000002",
+        "group_id": "00000000-0000-4000-8000-000000000003",
         "has_disc_id": false,
         "local": {
           "fields": {
@@ -40,14 +48,14 @@
               "identifiers": [],
               "position": 1,
               "title": "Album A track 1",
-              "track_id": "00000000-0000-4000-8000-000000000003"
+              "track_id": "00000000-0000-4000-8000-000000000004"
             }
           ]
         },
         "method": "search",
         "mode": "album",
         "reason": "",
-        "release_id": "00000000-0000-4000-8000-000000000004",
+        "release_id": "00000000-0000-4000-8000-000000000005",
         "search_pages": null,
         "skipped_sources": null,
         "snapshot_id": null,

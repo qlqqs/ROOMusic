@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
 // 问题的读取（阶段 M4 第二项，只有管理员）：问题列表按版本列出各类待处理与已核对的数目，版本的问题逐条给出原因、依据与核对状态。
@@ -97,9 +98,14 @@ type IssuePage struct {
 	Summary IssueSummary
 }
 
+const issuePluginSQL = `jsonb_build_object('source',a.basis->>'source','external_id',a.basis->>'external_id',
+ 'source_name',coalesce((SELECT manifest->>'name' FROM source_plugins WHERE 'plugin:'||id=a.basis->>'source'),'已移除的插件'))`
+
 // issueCountsCTE 为每个可见版本按状态、类别和字段种类统计条目，列表、总数与筛选项数字都从它读。
-const issueCountsCTE = `issue_counts AS (
-		SELECT releases.id,NOT state.ready AS processing,
+const issueCountsCTE = `visible AS (` + catalog.VisibleReleaseIDsSQL + `), ` + visibleIssueCountsCTE
+
+const visibleIssueCountsCTE = `issue_counts AS (
+		SELECT releases.id,NOT state.ready AS processing, max(a.detected_at) FILTER (WHERE NOT a.reviewed) AS open_at,
         count(*) FILTER (WHERE a.kind IS NOT NULL AND NOT a.reviewed) AS open_all,
         count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified') AND NOT a.reviewed) AS open_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND NOT a.reviewed) AS open_uncertain,
@@ -120,9 +126,9 @@ const issueCountsCTE = `issue_counts AS (
         count(*) FILTER (WHERE a.kind='correction_shelved' AND a.reviewed) AS reviewed_correction_shelved,
         count(*) FILTER (WHERE a.kind='grouping' AND a.reviewed) AS reviewed_grouping,
         count(*) FILTER (WHERE a.kind='missing' AND a.reviewed) AS reviewed_missing
-        FROM releases JOIN catalog_attention_release_state state ON state.release_id=releases.id
+        FROM visible releases JOIN catalog_attention_release_state state ON state.release_id=releases.id
         LEFT JOIN catalog_attention_reviews a ON a.release_id=releases.id
-        WHERE ` + releasesql.ReleaseVisiblePredicate + ` GROUP BY releases.id,state.ready
+        GROUP BY releases.id,state.ready
 	)`
 
 // issueFilter 返回状态与类别对应的条件（列来自 issue_counts）；参数已经校验过。
@@ -204,7 +210,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
            'candidates',a.basis->'candidates','reason',a.basis->'reason',
            'basis',CASE WHEN a.kind='missing' THEN jsonb_build_object('last_seen_at',to_timestamp((a.basis->>'seen_at')::numeric/1000000))
              ELSE a.basis-ARRAY['source_refs','layers','decisions','candidates','value','shown','reason'] END,
-           'track_title',t.title)
+           'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL+`) ELSE '{}'::jsonb END
            ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
            WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
            ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified'))
@@ -240,9 +246,10 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 
 // IssueReviewInfo 是一条核对行的展示信息：设下它的操作、时间与核对人（用户名由传输层补上）。
 type IssueReviewInfo struct {
-	OperationID string    `json:"operation_id"`
-	ReviewedAt  time.Time `json:"reviewed_at"`
-	Reviewer    Reviewer  `json:"reviewer"`
+	By          json.RawMessage `json:"by"`
+	OperationID string          `json:"operation_id"`
+	ReviewedAt  time.Time       `json:"reviewed_at"`
+	Reviewer    Reviewer        `json:"reviewer"`
 }
 
 // Reviewer 是核对人；Username 由传输层按 ID 批量补上（用户不存在时为空）。
@@ -253,6 +260,7 @@ type Reviewer struct {
 
 // FieldIssue 给出字段问题的种类、对象及候选。Issue 与 Basis 一起标识本次核对。
 type FieldIssue struct {
+	Plugin               json.RawMessage  `json:"plugin,omitempty"`
 	ShownValue           json.RawMessage  `json:"shown_value,omitempty"`
 	Evidence             json.RawMessage  `json:"evidence,omitempty"`
 	Kind                 string           `json:"kind"`
@@ -446,7 +454,7 @@ func (s *Store) LoadReleaseIssues(ctx context.Context, releaseID string) (Releas
 
 // 核对人数随字段与曲目数变化，一次读取操作的作者与时间。
 func (s *Store) loadIssueReviews(ctx context.Context, releaseID string) (map[string]*IssueReviewInfo, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT r.issue,o.id::text,o.created_at,o.actor_id::text
+	rows, err := s.database.QueryContext(ctx, `SELECT r.issue,o.id::text,o.created_at,o.actor_id::text, `+operations.HandledBySQL+`
       FROM release_issue_reviews r JOIN operations o ON o.id=r.operation_id WHERE r.release_id=$1`, releaseID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: load reviews: %w", catalog.ErrQuery, err)
@@ -456,7 +464,7 @@ func (s *Store) loadIssueReviews(ctx context.Context, releaseID string) (map[str
 	for rows.Next() {
 		var key string
 		var review IssueReviewInfo
-		if err := rows.Scan(&key, &review.OperationID, &review.ReviewedAt, &review.Reviewer.ID); err != nil {
+		if err := rows.Scan(&key, &review.OperationID, &review.ReviewedAt, &review.Reviewer.ID, &review.By); err != nil {
 			return nil, err
 		}
 		reviews[key] = &review
@@ -468,7 +476,8 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 	rows, err := s.database.QueryContext(ctx, `SELECT field,kind,track_id::text,t.title,coalesce(t.disc_number,m.position),t.position,issue,coalesce(basis->>'value',basis->>'shown',''),coalesce(basis->'shown',basis->'value'),
      coalesce(basis->>'reason',kind),coalesce((SELECT jsonb_agg(v #>> '{}' ORDER BY n)
         FROM jsonb_array_elements(nullif(basis->'candidates','null')) WITH ORDINALITY e(v,n)),'[]')::text,
-     nullif(basis->'candidate_track_counts','null'),basis::text,reviewed
+     nullif(basis->'candidate_track_counts','null'),basis::text,reviewed,
+ CASE WHEN kind='plugin_unverified' THEN `+issuePluginSQL+` END
      FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
      LEFT JOIN media m ON m.id=t.medium_id
      WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified')
@@ -480,11 +489,12 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
 	for rows.Next() {
 		var issue FieldIssue
 		var value, reason, candidates, basis string
-		var counts, shown []byte
+		var counts, shown, plugin []byte
 		var reviewed bool
-		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.TrackTitle, &issue.Disc, &issue.Position, &issue.Issue, &value, &shown, &reason, &candidates, &counts, &basis, &reviewed); err != nil {
+		if err := rows.Scan(&issue.Field, &issue.Kind, &issue.TrackID, &issue.TrackTitle, &issue.Disc, &issue.Position, &issue.Issue, &value, &shown, &reason, &candidates, &counts, &basis, &reviewed, &plugin); err != nil {
 			return err
 		}
+		issue.Plugin = plugin
 		issue.ShownValue = shown
 		issue.Evidence = json.RawMessage(basis)
 		if bounded := releasesql.BoundedDisplayString(value); bounded != "" {

@@ -19,9 +19,19 @@ const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible J
  OR s.status='done' AND s.result->'conflicts' ? 'insufficient_evidence' OR EXISTS(SELECT FROM curation_pending_items p
  WHERE p.target_id=s.target_id AND p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL + `)))`
 
-const queueRecheckSQL = `UPDATE curation_work_states s SET needs_work=true,
+const enabledIdentificationPlugins = `SELECT p.source FROM curation_plugin_order_sources p JOIN curation_source_settings cfg USING(source)
+ JOIN source_plugins plugin ON p.source='plugin:'||plugin.id
+ WHERE p.capability='identification' AND cfg.enabled AND plugin.disabled_reason=''`
+
+const singleRecheckEligibleSQL = "(" + recheckEligibleSQL + ` OR s.subject='release' AND EXISTS (
+ SELECT FROM curation_release_match_results m JOIN curation_eligible_releases e ON e.id=m.release_id
+ WHERE m.release_id=s.target_id AND m.source IN (` + enabledIdentificationPlugins + `) AND m.status IN ('unmatched','conflict')
+ AND ` + noMatchedSourceSQL + `))`
+
+const recheckUpdateSQL = `UPDATE curation_work_states s SET needs_work=true,
  manual_requested_at=COALESCE(s.manual_requested_at,clock_timestamp()),next_attempt_at=LEAST(COALESCE(s.next_attempt_at,now()),now()),updated_at=now()
- WHERE ` + recheckEligibleSQL
+ WHERE `
+const queueRecheckSQL = recheckUpdateSQL + recheckEligibleSQL
 
 // 预览和入队共用人工、管家和模型匹配的排除条件。散曲的对应挂在曲目上。
 const requeryReleasesCTE = visibleReleasesCTE + `, protected_links AS (
@@ -92,8 +102,13 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	}
 	var visible, queued bool
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`), queued AS (
- `+queueRecheckSQL+` AND target_id=$1
- RETURNING target_id)
+ `+recheckUpdateSQL+singleRecheckEligibleSQL+` AND target_id=$1
+ RETURNING target_id,queue_added_at,manual_requested_at), plugins AS (
+ INSERT INTO curation_work_states AS p(subject,target_id,queue_release_id,queue_added_at,rule_version,input_digest,status,needs_work,manual_requested_at)
+ SELECT 'plugin_release',target_id,target_id,queue_added_at,0,'','pending',true,manual_requested_at FROM queued WHERE EXISTS (`+enabledIdentificationPlugins+`)
+ ON CONFLICT(subject,target_id) DO UPDATE SET status='pending',needs_work=true,result='{}',generation=p.generation+1,
+ manual_requested_at=excluded.manual_requested_at,next_attempt_at=NULL,retry_count=0,updated_at=now()
+ WHERE p.status<>'matched' AND p.manual_requested_at IS DISTINCT FROM excluded.manual_requested_at)
  SELECT EXISTS(SELECT FROM visible WHERE id=$1), EXISTS(SELECT FROM queued)`, releaseID).Scan(&visible, &queued)
 	if err != nil {
 		return err

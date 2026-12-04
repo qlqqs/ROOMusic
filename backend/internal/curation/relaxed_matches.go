@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 const relaxedRows = visibleReleasesCTE + `, matches AS (
@@ -27,10 +28,17 @@ func validMatchScope(scope string) bool {
 }
 
 func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size int) (json.RawMessage, error) {
+	return w.ReleaseRelaxedMatches(ctx, "", scope, page, size)
+}
+
+func (w *Writer) ReleaseRelaxedMatches(ctx context.Context, release, scope string, page, size int) (json.RawMessage, error) {
+	if release != "" && !uuid.Valid(release) {
+		return nil, operations.Invalid("invalid_input", "发行编号无效。")
+	}
 	if !validMatchScope(scope) {
 		return nil, operations.Invalid("invalid_input", "匹配范围无效。")
 	}
-	row := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT * FROM matches WHERE $1='all' OR version_uncertain),
+	row := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT * FROM matches WHERE ($1='all' OR version_uncertain) AND ($4='' OR release_id=nullif($4,'')::uuid)),
  paged AS (SELECT * FROM filtered ORDER BY checked_at DESC,release_id LIMIT $3 OFFSET ($2::bigint-1)*$3)
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(m)||jsonb_build_object(
  'source','musicbrainz','method',o.after_state->'method','basis',o.origin->'basis','external',o.after_state->'external',
@@ -44,7 +52,7 @@ func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size in
  JOIN curation_release_match_results result ON result.release_id=m.release_id AND result.source='musicbrainz' AND result.match_operation_id=m.operation_id
  LEFT JOIN external_snapshots snap ON snap.id=result.snapshot_id AND snap.source=result.source AND snap.entity_type='release' AND snap.entity_id=m.external_id
  LEFT JOIN curation_work_states w ON w.subject='release' AND w.target_id=m.release_id),'[]'),
- 'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::integer,'total',(SELECT count(*) FROM filtered)))`, scope, page, size)
+ 'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::integer,'total',(SELECT count(*) FROM filtered)))`, scope, page, size, release)
 	return w.pageWithArtworks(ctx, row)
 }
 

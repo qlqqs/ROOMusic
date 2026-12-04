@@ -25,6 +25,15 @@ FROM summary_release_ids JOIN ` + releasesql.ReleaseSource + ` ON releases.id=su
 // LoadReleaseSummaries 批量读取可见版本的现有摘要及所在组、地区和厂牌。
 // 忽略无效 UUID、按小写去重，最多接受 1,000 个不同的有效 ID。
 func (s *Store) LoadReleaseSummaries(ctx context.Context, input []string) (map[string]ReleaseReferenceSummary, error) {
+	return s.loadReleaseSummaries(ctx, input, false)
+}
+
+// LoadMetadataReleaseSummaries 为管理列表保留元数据中的原艺人名称。
+func (s *Store) LoadMetadataReleaseSummaries(ctx context.Context, input []string) (map[string]ReleaseReferenceSummary, error) {
+	return s.loadReleaseSummaries(ctx, input, true)
+}
+
+func (s *Store) loadReleaseSummaries(ctx context.Context, input []string, metadata bool) (map[string]ReleaseReferenceSummary, error) {
 	ids, err := personalReadIDs(input, 1000)
 	if err != nil {
 		return nil, fmt.Errorf("load release summaries: %w", err)
@@ -45,7 +54,11 @@ func (s *Store) LoadReleaseSummaries(ctx context.Context, input []string) (map[s
 		if err := rows.Scan(targets...); err != nil {
 			return nil, fmt.Errorf("load release summaries: %w", err)
 		}
-		item.ReleaseSummary, err = columns.Summary()
+		if metadata {
+			item.ReleaseSummary, err = columns.MetadataSummary()
+		} else {
+			item.ReleaseSummary, err = columns.Summary()
+		}
 		if err != nil {
 			return nil, fmt.Errorf("load release summaries: %w", err)
 		}

@@ -1831,7 +1831,7 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
-	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues} {
+	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
 		}
@@ -1931,6 +1931,9 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"errors/backup-busy.json", false, false},
 		{emptyScanInvalidationSample + ".json", false, false},
 		{"release-groups/list.json", true, false},
+		{inboxSamples + "/open.json", false, false},
+		{inboxSourceSamples + "/match-results.json", false, false},
+		{inboxRemovedSamples + "/matched.json", false, false},
 		{"scans/active.json", true, false},
 		{"library-roots/scan-interval-put.json", true, false},
 		{"library-uploads/targets.json", false, false},

@@ -172,8 +172,15 @@ func (s *Store) ListClaims(ctx context.Context, params ClaimListParams) (ClaimPa
 	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+releasesql.ReleaseSource+` WHERE `+releaseClaimablePredicate).Scan(&page.Total); err != nil {
 		return ClaimPage{}, fmt.Errorf("%w: count claims: %w", catalog.ErrQuery, err)
 	}
-	rows, err := s.database.QueryContext(ctx, `SELECT `+claimEntryProjection+claimEntrySource+` WHERE `+releaseClaimablePredicate+`
-		ORDER BY `+claimLastSeen+` DESC, releases.id LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize)
+	return s.readClaimEntries(ctx, page, releaseClaimablePredicate+` ORDER BY `+claimLastSeen+` DESC,releases.id LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize)
+}
+
+func (s *Store) InboxClaims(ctx context.Context, ids []string) (ClaimPage, error) {
+	return s.readClaimEntries(ctx, ClaimPage{Items: []ClaimEntry{}}, `releases.id=ANY($1::uuid[])`, ids)
+}
+
+func (s *Store) readClaimEntries(ctx context.Context, page ClaimPage, where string, args ...any) (ClaimPage, error) {
+	rows, err := s.database.QueryContext(ctx, `SELECT `+claimEntryProjection+claimEntrySource+` WHERE `+where, args...)
 	if err != nil {
 		return ClaimPage{}, fmt.Errorf("%w: list claims: %w", catalog.ErrQuery, err)
 	}

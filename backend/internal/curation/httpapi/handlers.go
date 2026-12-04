@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -64,7 +65,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		rows, err := h.writer.Corrections(r.Context(), page, size, r.URL.Query()["state"]...)
+		rows, err := h.writer.FilteredCorrections(r.Context(), r.URL.Query().Get("release_id"), page, size, r.URL.Query()["state"]...)
 		h.respond(w, r, rows, err)
 	}))
 	mux.HandleFunc("POST "+base+"/corrections/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
@@ -103,7 +104,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 		if scope == "" {
 			scope = apicontract.RelaxedMatchAll
 		}
-		rows, err := h.writer.RelaxedMatches(r.Context(), scope, page, size)
+		rows, err := h.writer.ReleaseRelaxedMatches(r.Context(), r.URL.Query().Get("release_id"), scope, page, size)
 		h.respond(w, r, rows, err)
 	}))
 	mux.HandleFunc("POST "+base+"/relaxed-matches/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
@@ -510,8 +511,8 @@ func (h *Handlers) clearSuppression(w http.ResponseWriter, r *http.Request, _ id
 }
 
 func (h *Handlers) releaseMatchResults(w http.ResponseWriter, r *http.Request, _ identity.User) {
-	results, eligible, err := h.writer.MatchResultsWithEligibility(r.Context(), r.PathValue("id"))
-	h.respond(w, r, map[string]any{"results": results, "recheckable": eligible}, err)
+	details, err := h.sources.ReleaseMatchDetails(r.Context(), r.PathValue("id"))
+	h.respond(w, r, details, err)
 }
 
 func (h *Handlers) matchCandidateEvidence(w http.ResponseWriter, r *http.Request, _ identity.User) {
@@ -552,20 +553,32 @@ func (h *Handlers) matchList(unmatched bool) func(http.ResponseWriter, *http.Req
 	}
 }
 
+var releaseNumber = regexp.MustCompile(`(?i)[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}`)
+
 func (h *Handlers) externalMatch(preview bool) func(http.ResponseWriter, *http.Request, identity.User) {
 	return func(w http.ResponseWriter, r *http.Request, actor identity.User) {
 		var body struct {
-			Entity string `json:"entity"`
-			MBID   string `json:"mbid"`
+			Entity     string `json:"entity"`
+			Source     string `json:"source"`
+			ExternalID string `json:"external_id"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		if body.Entity != "release" {
-			h.respond(w, r, nil, operations.Invalid("invalid_input", "请先提供要建立发行组对应的发行编号。"))
+		if body.Entity != "release" || (body.Source != "musicbrainz" && !strings.HasPrefix(body.Source, "plugin:")) {
+			h.respond(w, r, nil, operations.Invalid("invalid_input", "请选择发行和识别来源。"))
 			return
 		}
-		in := curation.ExternalMatchInput{ReleaseID: r.PathValue("id"), Entity: body.Entity, MBID: body.MBID}
+		in := curation.ExternalMatchInput{ReleaseID: r.PathValue("id"), Entity: body.Entity, Source: body.Source, ExternalID: body.ExternalID}
+		if in.Source == "musicbrainz" {
+			value := strings.ToLower(in.ExternalID)
+			in.MBID = releaseNumber.FindString(value)
+			if strings.Contains(value, "release-group") || strings.Contains(value, "recording") || !uuid.Valid(in.MBID) {
+				h.respond(w, r, nil, operations.Invalid("invalid_input", "请输入 MusicBrainz 发行编号或发行页地址。"))
+				return
+			}
+			in.ExternalID = ""
+		}
 		if preview {
 			result, err := h.matcher.PreviewConflictExternal(r.Context(), in, actor.ID)
 			h.respond(w, r, result, err)
