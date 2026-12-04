@@ -77,18 +77,20 @@ type fillRate struct {
 	Rate   *float64 `json:"rate"`
 }
 type FillSummary struct {
-	Items        int                 `json:"items"`
-	Fields       map[string]fillRate `json:"fields"`
-	Reasons      map[string]int      `json:"rejections"`
-	Swaps        int                 `json:"field_swaps"`
-	Different    int                 `json:"scan_differences"`
-	Local        int                 `json:"local_hints"`
-	Memory       int                 `json:"memory_hints"`
-	Probe        *fillRate           `json:"hint_probe,omitempty"`
-	Found        int                 `json:"hints_found"`
-	InputTokens  int64               `json:"input_tokens"`
-	OutputTokens int64               `json:"output_tokens"`
-	MissingUsage int                 `json:"calls_without_complete_usage"`
+	Items             int                 `json:"items"`
+	Fields            map[string]fillRate `json:"fields"`
+	Reasons           map[string]int      `json:"rejections"`
+	Swaps             int                 `json:"field_swaps"`
+	Different         int                 `json:"scan_differences"`
+	Local             int                 `json:"local_hints"`
+	Memory            int                 `json:"memory_hints"`
+	Probe             *fillRate           `json:"hint_probe,omitempty"`
+	Found             int                 `json:"hints_found"`
+	InputTokens       int64               `json:"input_tokens"`
+	OutputTokens      int64               `json:"output_tokens"`
+	CachedInputTokens int64               `json:"cached_input_tokens"`
+	CacheWriteTokens  int64               `json:"cache_write_tokens"`
+	MissingUsage      int                 `json:"calls_without_complete_usage"`
 }
 type FillReport struct {
 	Options  FillOptions   `json:"options"`
@@ -503,6 +505,12 @@ func summarizeFill(r FillReport) FillSummary {
 		}
 		if a.Usage.OutputTokens != nil {
 			s.OutputTokens += *a.Usage.OutputTokens
+		}
+		if a.Usage.CachedInputTokens != nil {
+			s.CachedInputTokens += *a.Usage.CachedInputTokens
+		}
+		if a.Usage.CacheWriteTokens != nil {
+			s.CacheWriteTokens += *a.Usage.CacheWriteTokens
 		}
 		if a.Usage.InputTokens == nil || a.Usage.OutputTokens == nil {
 			s.MissingUsage++

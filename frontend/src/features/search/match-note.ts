@@ -2,6 +2,7 @@ import type { MatchField, MatchRole, SearchMatchDTO } from "./api/decoders";
 
 // “匹配到了什么”的小字：命中的不是这一行已经显示的文字时（例如作曲者、厂牌、编号），用一小段“字段：原文”说明，
 // 不加别的解释，不做高亮（规范化会改变字数，按偏移高亮会错位）。
+// 命中的是艺人本身（专辑艺人、曲目艺人、艺人名、别名）时不写：结果行已经写着艺人，再写一遍“专辑艺人：周杰伦”“别名：周杰伦”没有信息。
 
 // 发行艺人与专辑艺人都叫“专辑艺人”（I6）。
 const roleNames: Readonly<Record<MatchRole, string>> = {
@@ -31,8 +32,11 @@ const fieldNames: Readonly<Record<MatchField, string>> = {
   artist_alias: "别名",
 };
 
+/** 命中艺人本身的字段与署名角色：不写说明。 */
+const artistFields: ReadonlySet<MatchField> = new Set(["release_artist", "album_artist", "track_artist", "artist_name", "artist_alias"]);
+const artistRoles: ReadonlySet<MatchRole> = new Set(["release_artist", "album_artist", "track_artist"]);
+
 function labelOf(match: SearchMatchDTO): string {
-  if (match.field === "artist_alias") return fieldNames.artist_alias;
   if (match.field === "credit" && match.role !== null) return roleNames[match.role];
   return fieldNames[match.field];
 }
@@ -48,12 +52,12 @@ function shownParts(shown: readonly string[]): Set<string> {
 }
 
 /**
- * 一条结果的命中说明；不需要说明时是 null。shown 是这一行已经显示的文字（标题、艺人、专辑名）：
- * 命中的原文就是其中之一（或多位艺人里的一位）时不再重复。别名命中写匹配到的别名（“别名：Teresa Teng”）。
+ * 一条结果的命中说明；不需要说明时是 null。命中艺人本身时不写；shown 是这一行已经显示的文字（标题、艺人、专辑名）：
+ * 命中的原文就是其中之一（或多位艺人里的一位）时也不再重复。
  */
 export function matchNote(match: SearchMatchDTO, shown: readonly string[]): string | null {
-  const text = match.field === "artist_alias" ? (match.alias ?? match.original) : match.original;
-  if (text.trim() === "") return null;
-  if (match.field !== "artist_alias" && shownParts(shown).has(text.trim())) return null;
+  if (artistFields.has(match.field) || (match.field === "credit" && match.role !== null && artistRoles.has(match.role))) return null;
+  const text = match.original;
+  if (text.trim() === "" || shownParts(shown).has(text.trim())) return null;
   return `${labelOf(match)}：${text}`;
 }

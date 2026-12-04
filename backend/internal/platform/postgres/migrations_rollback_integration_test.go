@@ -429,6 +429,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 154 {
+				rollbackExec(t, db, `INSERT INTO curation_model_usage(day,input_tokens,output_tokens)
+					VALUES('2026-01-02',41,13)`)
+			}
 			if m.Version == 149 {
 				rollbackExec(t, db, `INSERT INTO source_plugins(id,manifest,capabilities,sha256,wasm_hash,manifest_hash,disabled_reason)
  VALUES('manifest-rollback-fixture',
@@ -792,6 +796,21 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 154 {
+				var in, out, cached, cacheWrite int64
+				err := db.QueryRowContext(t.Context(), `SELECT input_tokens,output_tokens,cached_input_tokens,cache_write_tokens
+					FROM curation_model_usage WHERE day='2026-01-02'`).Scan(&in, &out, &cached, &cacheWrite)
+				if err != nil || in != 41 || out != 13 || cached != 0 || cacheWrite != 0 {
+					t.Fatalf("0154 升级后旧日账输入/输出/缓存读取/缓存创建为 %d/%d/%d/%d，期望 41/13/0/0，错误 %v", in, out, cached, cacheWrite, err)
+				}
+				for _, column := range []string{"cached_input_tokens", "cache_write_tokens"} {
+					_, err := db.ExecContext(t.Context(), "UPDATE curation_model_usage SET "+column+"=-1 WHERE day='2026-01-02'")
+					var check *pgconn.PgError
+					if !errors.As(err, &check) || check.Code != "23514" {
+						t.Fatalf("0154 列 %s 应拒绝负数，实际错误 %v", column, err)
+					}
+				}
+			}
 			if m.Version == 131 {
 				assertCurrentCorrectionScopeMigration(t, db, true)
 			}
@@ -806,6 +825,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				assertCorrectionGroupMigration(t, db)
 			}
 			s1 := rollbackSnapshot(t, db)
+			if m.Version == 154 {
+				rollbackExec(t, db, `UPDATE curation_model_usage SET cached_input_tokens=17,cache_write_tokens=11 WHERE day='2026-01-02'`)
+			}
 			if m.Version == 117 {
 				// 已提交的入口移动和治理历史在降级后继续保留。
 				s0.Data["releases"] = s1.Data["releases"]
@@ -1063,6 +1085,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 154 && s1.Data["curation_model_usage"] != s3.Data["curation_model_usage"] {
+				t.Fatalf("0154 再升级未恢复旧日账与缓存列的默认值：%s → %s", s1.Data["curation_model_usage"], s3.Data["curation_model_usage"])
+			}
 			if m.Version == 135 {
 				assertNumberedArtworkRollbackState(t, db, "folder", false)
 				rollbackExec(t, db, numberedArtworkRollbackFixture)

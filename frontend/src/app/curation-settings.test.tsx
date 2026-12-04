@@ -227,7 +227,10 @@ describe("进度", () => {
     expect(within(progress).getByRole("img", { name: "已匹配 3，未匹配 0，有冲突 1" })).toBeTruthy();
     expect(within(progress).getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/matches");
     expect(within(progress).getByText("等待重试 2")).toBeTruthy();
-    expect(within(await group("模型判断")).getByText("等待模型 1 · 处理中 0 · 搁置 0")).toBeTruthy();
+    const model = within(await group("模型判断"));
+    expect(await model.findByRole("img", { name: "等待模型 1 项" })).toBeTruthy();
+    expect(model.queryByRole("img", { name: /^(处理中|搁置) \d+ 项$/ })).toBeNull();
+    expect(model.queryByText("没有", { exact: true })).toBeNull();
     expect(within(progress).getByRole("link", { name: "查看修改" }).getAttribute("href")).toBe(`/settings/operations?batch=${BATCH}`);
   });
 });
@@ -497,7 +500,9 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     expect(await within(progress).findByRole("img", { name: "已匹配 6，未匹配 4，有冲突 0" })).toBeTruthy();
     expect(within(progress).getByText("有冲突 0")).toBeTruthy();
     expect(within(progress).queryByRole("link", { name: "有冲突 0" })).toBeNull();
-    expect(await within(progress).findByText("带编号 2 · 有缺口 5 · 本地完整 2 · 信息不足 1")).toBeTruthy();
+    for (const name of ["带外部编号 2", "有缺口 5", "本地完整 2", "信息不足 1"]) {
+      expect(await within(progress).findByRole("img", { name })).toBeTruthy();
+    }
   });
 
   it("查询出错有计数时追加结果提示", async () => {
@@ -517,8 +522,8 @@ describe("进度：队列、分类与佐证来源（整理链 G）", () => {
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=curation" });
     const progress = await group("进度");
-    expect(await within(progress).findByLabelText("库内佐证 1 条")).toBeTruthy();
-    expect(await within(progress).findByLabelText("网络搜索 0 条")).toBeTruthy();
+    expect(await within(progress).findByRole("img", { name: "库内佐证 1 条" })).toBeTruthy();
+    expect(await within(progress).findByRole("img", { name: "网络搜索 0 条" })).toBeTruthy();
     await user.click(within(progress).getByRole("button", { name: "依据库内或网页写入的更多操作" }));
     expect(screen.getByRole("menuitem", { name: "查看依据库内佐证的修改" })).toBeTruthy();
     await user.click(screen.getByRole("menuitem", { name: "撤销依据库内佐证的全部自动修改" }));
@@ -716,8 +721,8 @@ describe("模型修正（ADR 0010）", () => {
     const link = await model.findByRole("link", { name: "已修正 1 张，在外部匹配中查看" });
     expect(link.getAttribute("href")).toBe("/matches?tab=corrections");
     expect(model.queryByRole("button", { name: "模型修正的更多操作" })).toBeNull();
-    expect(model.getByLabelText("待修正 5 个目录")).toBeTruthy();
-    expect(model.getByLabelText("搁置 2 个目录")).toBeTruthy();
+    expect(model.getByRole("img", { name: "待修正 5 个目录" })).toBeTruthy();
+    expect(model.getByRole("img", { name: "搁置 2 个目录" })).toBeTruthy();
     expect(model.getByText("核对时被拒绝的比例过高（31%），修正已暂停。请更换整理模型，或在“目录与扫描 › 全库处理”中继续修正。")).toBeTruthy();
     expect(model.queryByRole("button", { name: "重试模型修正" })).toBeNull();
 
@@ -736,9 +741,20 @@ describe("模型修正（ADR 0010）", () => {
 
     await user.click(tabs.getByRole("link", { name: "自动整理" }));
     const refreshed = within(await group("模型判断"));
-    expect(await refreshed.findByLabelText("待修正 7 个目录")).toBeTruthy();
-    expect(refreshed.queryByLabelText(/搁置 \d+ 个目录/)).toBeNull();
+    expect(await refreshed.findByRole("img", { name: "待修正 7 个目录" })).toBeTruthy();
+    expect(refreshed.queryByRole("img", { name: /搁置 \d+ 个目录/ })).toBeNull();
     expect(refreshed.queryByText(/修正已暂停/)).toBeNull();
+  });
+
+  it("没有待修正目录时只显示搁置数和已修正张数链接", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.corrections.progress = progressOf({ waiting: 0, in_progress: 0, shelved: 2 });
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    expect(await model.findByRole("img", { name: "搁置 2 个目录" })).toBeTruthy();
+    expect(model.queryByRole("img", { name: /^待修正 \d+ 个目录$/ })).toBeNull();
+    expect(model.getByRole("link", { name: "已修正 1 张，在外部匹配中查看" }).getAttribute("href")).toBe("/matches?tab=corrections");
   });
 
   it("修正的专辑默认收起，展开后逐个字段写修正前后与出处；只供识别、已不再生效的有标注；专辑名链到这一版", async () => {
@@ -1153,8 +1169,67 @@ describe("模型判断（E2）", () => {
     const meter = within(model).getByRole("progressbar", { name: "今天的用量" });
     expect(meter.getAttribute("aria-valuenow")).toBe("2000000");
     expect(meter.getAttribute("aria-valuemax")).toBe("10000000");
-    expect(within(model).getByText("等待模型 3 · 处理中 2 · 搁置 1")).toBeTruthy();
+    for (const name of ["等待模型 3 项", "处理中 2 项", "搁置 1 项"]) {
+      expect(within(model).getByRole("img", { name })).toBeTruthy();
+    }
     expect((await within(model).findByRole("link", { name: "自动整理 01-05 08:00" })).getAttribute("href")).toBe("/steward/00000000-0000-4000-9000-000000000099");
+  });
+
+  it("待定项全部为零时显示没有", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    expect(await model.findByText("待定项", { exact: true })).toBeTruthy();
+    expect(model.getByText("没有", { exact: true })).toBeTruthy();
+    expect(model.queryByRole("img", { name: /^(等待模型|处理中|搁置) \d+ 项$/ })).toBeNull();
+  });
+
+  it("今天分别显示未缓存输入、输出、缓存读取和创建，比例条使用全量输入和输出", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.model.today = { input_tokens: 3_200_000, output_tokens: 800_000, cached_input_tokens: 1_617_000, cache_write_tokens: 100_000 };
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const meter = await model.findByRole("progressbar", { name: "今天的用量" });
+    expect(meter.getAttribute("aria-valuenow")).toBe("4000000");
+    expect(model.getByTitle("共 4M / 10M token").contains(meter)).toBe(true);
+    expect(model.getByText("服务器日期 2026-01-05，整理与艺人联网共用，不含管家对话。")).toBeTruthy();
+    for (const [name, display] of [
+      ["输入（不含缓存） 1,483,000 token", "1.5M"],
+      ["输出 800,000 token", "800K"],
+      ["缓存读取 1,617,000 token，命中 51%", "1.6M"],
+      ["缓存创建 100,000 token", "100K"],
+    ] as const) {
+      const cell = model.getByRole("img", { name });
+      expect(within(cell).getByText(display, { exact: true })).toBeTruthy();
+      expect(cell.hasAttribute("data-zero")).toBe(false);
+    }
+    expect(model.getByText("命中 51%", { exact: true })).toBeTruthy();
+  });
+
+  it("今天用量全为零时四格均转灰，输入为零时省略命中率", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    for (const label of ["输入（不含缓存）", "输出", "缓存读取", "缓存创建"]) {
+      const cell = await model.findByRole("img", { name: `${label} 0 token` });
+      expect(within(cell).getByText("0", { exact: true })).toBeTruthy();
+      expect(cell.hasAttribute("data-zero")).toBe(true);
+    }
+    expect(model.queryByText(/^命中 \d+%$/)).toBeNull();
+  });
+
+  it("缓存读写的和超过总输入时，未缓存输入仍显示零", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.model.today = { input_tokens: 100, output_tokens: 10, cached_input_tokens: 80, cache_write_tokens: 30 };
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const input = await model.findByRole("img", { name: "输入（不含缓存） 0 token" });
+    expect(input.hasAttribute("data-zero")).toBe(true);
+    expect(model.getByRole("img", { name: "缓存读取 80 token，命中 80%" })).toBeTruthy();
   });
 
   const retryAt = new Date(2026, 0, 5, 8, 30).toISOString();
@@ -1288,7 +1363,7 @@ describe("模型判断（E2）", () => {
     const save = model.getByRole("button", { name: "保存" });
     const requests = () => api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
     expect(save).toHaveProperty("disabled", true);
-    expect(model.getByText("整理和艺人联网每天共用 1,000 万 token，达到后当天不再发起新请求。")).toBeTruthy();
+    expect(model.getByText("整理和艺人联网每天共用 10M token，达到后当天不再发起新请求。")).toBeTruthy();
     expect(model.queryByText("联网每日上限")).toBeNull();
 
     await user.type(name, "  curation-model  ");
@@ -1304,13 +1379,13 @@ describe("模型判断（E2）", () => {
     expect(model.getByText("有未保存的更改")).toBeTruthy();
     expect(requests()).toEqual([]);
     await user.click(save);
-    expect(model.getByText("请输入 1 到 100,000,000 之间的整数。")).toBeTruthy();
+    expect(model.getByText("请输入 1 到 1,000,000 之间的整数。")).toBeTruthy();
     expect(requests()).toEqual([]);
     await user.clear(limit);
-    await user.type(limit, "500{Enter}");
+    await user.type(limit, "5{Enter}");
     expect(await model.findByText("已保存")).toBeTruthy();
     expect(requests()).toEqual([{ model: "curation-model", model_concurrency: 8, max_request_tokens: 64_000, daily_token_limit: 5_000_000 }]);
-    expect(model.getByText("整理和艺人联网每天共用 500 万 token，达到后当天不再发起新请求。")).toBeTruthy();
+    expect(model.getByText("整理和艺人联网每天共用 5M token，达到后当天不再发起新请求。")).toBeTruthy();
 
     const unlimited = model.getByRole("checkbox", { name: "不限" });
     await user.click(unlimited);
@@ -1327,6 +1402,34 @@ describe("模型判断（E2）", () => {
     await user.click(model.getByRole("button", { name: "放弃更改" }));
     expect(unlimited).toHaveProperty("checked", true);
     expect(requests()).toHaveLength(2);
+  });
+
+  it.each([
+    { current: 10_000_000, unit: "M token", draft: "10", edit: "12", saved: 12_000_000 },
+    { current: 1_500_000, unit: "K token", draft: "1500", edit: "1600", saved: 1_600_000 },
+    { current: 1_555, unit: "token", draft: "1555", edit: "1863", saved: 1_863 },
+    { current: null, unit: "M token", draft: "10", edit: "10", saved: 10_000_000 },
+  ])("每日上限 $current 用 $unit 编辑并换算为 $saved", async ({ current, unit, draft, edit, saved }) => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.settings.daily_token_limit = current;
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/library?tab=curation" });
+    const model = within(await group("模型判断"));
+    const field = within(await model.findByRole("group", { name: "每日上限" }));
+    const limit = field.getByRole("spinbutton", { name: "每日上限" });
+    expect(limit).toHaveProperty("value", draft);
+    expect(field.getByText(unit, { exact: true })).toBeTruthy();
+    if (current === null) {
+      expect(limit).toHaveProperty("disabled", true);
+      await user.click(field.getByRole("checkbox", { name: "不限" }));
+    } else {
+      await user.clear(limit);
+      await user.type(limit, edit);
+    }
+    await user.click(model.getByRole("button", { name: "保存" }));
+    expect(await model.findByText("已保存")).toBeTruthy();
+    expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ daily_token_limit: saved }]);
   });
 
   it("保存尚未返回时编辑的字段在请求成功后继续保留为草稿", async () => {

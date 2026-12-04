@@ -65,7 +65,7 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 			"input_tokens", reply.Input, "output_tokens", reply.Output, "cached_input_tokens", reply.Cached, "cache_write_tokens", reply.CacheWrite)
 	}
 	if reply.Input+reply.Output > 0 {
-		if err := s.writer.AddModelUsage(context.WithoutCancel(ctx), s.options.Now(), reply.Input, reply.Output); err != nil {
+		if err := s.writer.AddModelUsage(context.WithoutCancel(ctx), s.options.Now(), reply.Input, reply.Output, reply.Cached, reply.CacheWrite); err != nil {
 			return err
 		}
 	}

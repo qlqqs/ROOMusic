@@ -51,9 +51,15 @@ for (const width of [1440, 375, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
     seedCuration(mock);
+    mock.curation.classifications = { total: 12, tagged_id: 2, has_gaps: 5, local_complete: 4, insufficient: 1 };
     await page.goto(curationPath);
     await expect(page.getByRole("heading", { name: "曲库", exact: true, level: 1 })).toBeVisible();
-    for (const name of ["进度", "模型判断"]) await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+    const progress = page.getByRole("region", { name: "进度", exact: true });
+    await expect(progress).toBeVisible();
+    await expect(page.getByRole("region", { name: "模型判断", exact: true })).toBeVisible();
+    for (const name of ["带外部编号 2", "有缺口 5", "本地完整 4", "信息不足 1", "库内佐证 0 条", "网络搜索 0 条"]) {
+      await expect(progress.getByRole("img", { name, exact: true })).toBeVisible();
+    }
     await expect(page.getByText("正在整理", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page, `自动整理 ${width}`);
     await expectNoSeriousViolations(page, `自动整理 ${width}`);
@@ -113,9 +119,10 @@ for (const width of [1440, 390]) {
       state: "running",
       unavailableReason: null,
       effectiveModel: "a-very-long-provider/model-name-that-should-wrap-2026-11",
-      today: { input_tokens: 3_200_000, output_tokens: 800_000 },
+      today: { input_tokens: 3_200_000, output_tokens: 800_000, cached_input_tokens: 1_600_000, cache_write_tokens: 100_000 },
       items: { in_progress: 5, shelved: 2, waiting_human: 0, waiting_model: 41 },
     };
+    mock.curation.corrections.progress.waiting = 3;
     mock.curation.conversations = [
       {
         created_at: "2026-01-05T08:00:00Z",
@@ -138,6 +145,22 @@ for (const width of [1440, 390]) {
     const model = page.getByRole("region", { name: "模型判断", exact: true });
     await expect(model.getByText("正在判断", { exact: true })).toBeVisible();
     await expect(model.getByRole("progressbar", { name: "今天的用量" })).toBeVisible();
+    const input = model.getByRole("img", { name: "输入（不含缓存） 1,500,000 token", exact: true });
+    const output = model.getByRole("img", { name: "输出 800,000 token", exact: true });
+    const cacheRead = model.getByRole("img", { name: "缓存读取 1,600,000 token，命中 50%", exact: true });
+    const cacheWrite = model.getByRole("img", { name: "缓存创建 100,000 token", exact: true });
+    for (const [cell, text] of [[input, "1.5M"], [output, "800K"], [cacheRead, "1.6M"], [cacheWrite, "100K"]] as const) {
+      await expect(cell.getByText(text, { exact: true })).toBeVisible();
+    }
+    const top = (cell: typeof input) => cell.evaluate((element) => element.getBoundingClientRect().top);
+    const [inputY, outputY, cacheReadY, cacheWriteY] = await Promise.all([top(input), top(output), top(cacheRead), top(cacheWrite)]);
+    expect(inputY).toBe(outputY);
+    expect(cacheReadY).toBe(cacheWriteY);
+    expect(cacheReadY).toBeGreaterThan(inputY);
+    for (const name of ["等待模型 41 项", "处理中 5 项", "搁置 2 项", "待修正 3 个目录"]) {
+      await expect(model.getByRole("img", { name, exact: true })).toBeVisible();
+    }
+    await expect(model.getByRole("img", { name: /^搁置 \d+ 个目录$/ })).toHaveCount(0);
     await expect(model.getByRole("link", { name: "自动整理 01-05 08:00" })).toBeVisible();
     await expect(model.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
     await expectNoHorizontalOverflow(page, `模型判断 ${width}`);

@@ -131,8 +131,8 @@ test("艺人稳定性：收藏、别名搜索打开同一艺人，取消收藏�
   await openArtistScene(page, seed, "favorites");
   await expect(page.getByRole("navigation", { name: "收藏分类" }).getByRole("link", { name: "艺人", exact: true })).toHaveAttribute("aria-current", "page");
   await openArtistScene(page, seed, "search");
-  await expect(page.getByText(`别名：${seed.query}`, { exact: true }).first()).toBeVisible();
-  await artistKeyActivate(page, page.locator("#main").getByRole("link", { name: seed.artist.name, exact: true }).first());
+  const result = page.getByRole("region", { name: "艺人", exact: true }).getByRole("link").filter({ has: page.getByText(seed.artist.name, { exact: true }) });
+  await artistKeyActivate(page, result);
   await expect(page).toHaveURL(new RegExp(`/artists/${seed.artist.id}$`));
   await expect(heart).toHaveAttribute("aria-pressed", "true");
   await artistKeyActivate(page, heart);

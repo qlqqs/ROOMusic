@@ -347,6 +347,19 @@ func TestSummarizeFillCountsChangedTargetsAndSwappedFields(t *testing.T) {
 	}
 }
 
+func TestSummarizeFillIncludesCacheUsage(t *testing.T) {
+	count := func(n int64) *int64 { return &n }
+	summary := summarizeFill(FillReport{Attempts: []fillAttempt{
+		{Usage: provider.Usage{InputTokens: count(17), OutputTokens: count(5), CachedInputTokens: count(8), CacheWriteTokens: count(3)}},
+		{Usage: provider.Usage{InputTokens: count(29), OutputTokens: count(7), CachedInputTokens: count(4), CacheWriteTokens: count(2)}},
+		{Usage: provider.Usage{InputTokens: count(11), OutputTokens: count(1)}},
+		{},
+	}})
+	if summary.InputTokens != 57 || summary.OutputTokens != 13 || summary.CachedInputTokens != 12 || summary.CacheWriteTokens != 5 || summary.MissingUsage != 1 {
+		t.Fatalf("试填用量汇总错误：%+v", summary)
+	}
+}
+
 func TestFillCallErrorClassification(t *testing.T) {
 	delay := 2 * time.Second
 	for _, tc := range []struct {

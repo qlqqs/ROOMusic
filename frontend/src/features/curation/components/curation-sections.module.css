@@ -141,6 +141,48 @@
   color: var(--text-accent);
 }
 
+/* 统计行的图标计数（icon-counts.tsx）：图标加数，项间只留空隙；为 0 的项转灰，次要文字（缓存率）用次要色。 */
+.iconCounts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 两列网格：列宽按内容，各列靠左，图标上下对齐。 */
+.iconCounts[data-grid] {
+  display: inline-grid;
+  grid-template-columns: repeat(2, auto);
+  justify-items: start;
+}
+
+.iconCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.iconCount svg {
+  color: var(--text-accent);
+}
+
+.iconCount[data-zero],
+.iconCount[data-zero] svg {
+  color: var(--text-secondary);
+}
+
+.iconCountExtra {
+  color: var(--text-secondary);
+}
+
+/* 没有可数的项（待定项为空）时的“没有”。 */
+.none {
+  color: var(--text-secondary);
+}
+
 /* 链到外部匹配的计数（模型修正的张数）：金色文字加箭头，整块是一个链接。 */
 .countLink {
   display: inline-flex;

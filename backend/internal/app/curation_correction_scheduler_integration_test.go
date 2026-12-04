@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/upstreammock"
 )
 
@@ -109,6 +110,33 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	after := f.progress(t).Today
 	if after.InputTokens-usage.InputTokens != 24 || after.OutputTokens-usage.OutputTokens != 16 {
 		t.Fatalf("两次修正应累计 mock 的输入／输出用量，调用前 %+v，调用后 %+v", usage, after)
+	}
+}
+
+func TestPostgreSQLCorrectionSchedulerCacheUsage(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.update(t, http.MethodPut, stewardBase+"/settings", map[string]string{"endpoint": f.endpoint, "protocol": string(provider.ProtocolMessages), "model": "test-main"})
+	schedulerCorrectionScopes(t, f, 1)
+	f.enable(t)
+	request := f.next(t, false)
+	blocks := decodeFillCacheWire[[]fillCacheWireBlock](t, request.Messages[len(request.Messages)-1].Content)
+	if len(blocks) != 1 {
+		t.Fatalf("修正请求应有一个用户文字块：%+v", blocks)
+	}
+	var items []fillModelInput
+	requireCurationOK(t, json.Unmarshal([]byte(blocks[0].Text), &items))
+	if len(items) != 1 {
+		t.Fatalf("修正批次项目数为 %d，期望 1", len(items))
+	}
+	answer := fillTestReply(t, items[0])
+	request.reply <- fillCacheFrames(t, provider.ProtocolMessages, false, string(answer),
+		`{"input_tokens":25,"cache_read_input_tokens":19,"cache_creation_input_tokens":7}`)
+	schedulerWait(t, "修正完成", func() bool {
+		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == 1
+	})
+	want := curation.ModelUsage{Date: f.clock.options().Now().Format(time.DateOnly), InputTokens: 51, OutputTokens: 5, CachedInputTokens: 19, CacheWriteTokens: 7}
+	if got := f.progress(t).Today; got != want {
+		t.Fatalf("修正批次用量 = %+v，期望 %+v", got, want)
 	}
 }
 

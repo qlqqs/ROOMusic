@@ -4,11 +4,12 @@ import { formatCount } from "../../../shared/lib/number";
 import { SettingRow, useResultToast } from "../../../shared/ui";
 import type { CorrectionProgressDTO } from "../api/decoders";
 import { correctionPauseText, skippedSummary } from "../curation-text";
+import { IconCount, IconCounts } from "./icon-counts";
 import styles from "./curation-sections.module.css";
 
 /**
  * 设置 › 曲库 › 自动整理里的“模型修正”一行（ADR 0010 第 3 节）：模型只依据本地文件名、目录名与标签修正扫描的解读，每个值都核对过出处。
- * 写当前仍生效的已修正张数（链到“外部匹配 › 模型修正”）、待修正（含正在修正）的目录数，有搁置时写搁置的目录数；
+ * 写当前仍生效的已修正张数（链到“外部匹配 › 模型修正”）；待修正（含正在修正）与搁置的目录数只在不为 0 时出现；
  * 拒绝率过高而暂停时另起一行写明原因。继续修正与重新修正搁置的目录在“目录与扫描 › 全库处理”，逐张的修正与撤销在外部匹配页。
  */
 export function CorrectionsRow({ correction }: { correction: CorrectionProgressDTO }) {
@@ -16,23 +17,14 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
   const paused = correction.pause_reason !== null;
   return (
     <>
-      <SettingRow label="模型修正" description="模型只依据本地文件名、目录名和标签修正扫描结果，每个值都已核对来源；显示优先级低于人工修改，高于扫描结果和外部信息。" plainLabel>
+      <SettingRow label="模型修正" description="模型依据本地文件名、目录名和标签修正扫描结果，每个值都核对过来源。" plainLabel>
         <span className={styles.footerRow}>
-          <span className={styles.value}>
-            <span className={styles.iconLabel} title="待修正的目录" role="img" aria-label={`待修正 ${formatCount(pending)} 个目录`}>
-              <Hourglass size={16} aria-hidden="true" />
-              <span aria-hidden="true">{formatCount(pending)}</span>
-            </span>
-            {correction.shelved > 0 ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className={styles.iconLabel} title="已搁置的目录：模型三次均未给出可用结果" role="img" aria-label={`搁置 ${formatCount(correction.shelved)} 个目录`}>
-                  <Archive size={16} aria-hidden="true" />
-                  <span aria-hidden="true">{formatCount(correction.shelved)}</span>
-                </span>
-              </>
-            ) : null}
-          </span>
+          {pending > 0 || correction.shelved > 0 ? (
+            <IconCounts>
+              {pending > 0 ? <IconCount icon={<Hourglass size={16} aria-hidden="true" />} label="待修正" count={pending} unit="个目录" /> : null}
+              {correction.shelved > 0 ? <IconCount icon={<Archive size={16} aria-hidden="true" />} label="搁置" count={correction.shelved} unit="个目录" /> : null}
+            </IconCounts>
+          ) : null}
           <Link to="/matches" search={{ tab: "corrections" }} className={styles.countLink} aria-label={`已修正 ${formatCount(correction.corrected_releases)} 张，在外部匹配中查看`}>
             <PenLine size={16} aria-hidden="true" />
             <span aria-hidden="true">{formatCount(correction.corrected_releases)} 张</span>

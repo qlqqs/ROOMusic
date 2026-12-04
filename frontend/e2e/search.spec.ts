@@ -336,7 +336,7 @@ test("类别切换与分页写进地址，刷新和历史导航保持结果", as
 });
 
 for (const width of [320, 375, 1024, 1440]) {
-  test(`${width}px 搜索艺人书架：显示艺人概况和别名且不溢出`, async ({ page, backend }) => {
+  test(`${width}px 搜索艺人书架：别名匹配显示艺人概况且不溢出`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "listener" });
     const seed = seedArtistsE2E(mock, { merged: true });
@@ -345,7 +345,7 @@ for (const width of [320, 375, 1024, 1440]) {
     const card = section.getByRole("link").filter({ hasText: seed.artist.name });
     await expect(card).toBeVisible();
     await expect(card.getByText(seed.artist.name, { exact: true })).toBeVisible();
-    await expect(card.getByText(`别名：${seed.query}`, { exact: true })).toBeVisible();
+    await expect(card.getByText(/^别名：/)).toHaveCount(0);
     const counts = [`${seed.artist.album_count} 张专辑`, `${seed.artist.track_count} 首曲目`];
     const meta = card.getByText(counts.join(" · "), { exact: true });
     await expect(meta).toBeVisible();

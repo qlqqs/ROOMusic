@@ -130,7 +130,7 @@ features/governance/
   （`renderAdminActions`、`renderAdminSections`）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
   governance 不知道别的 feature 的查询键，也不依赖路由的页面。
 - `search`（M5 ④）拥有全局搜索：顶栏与窄屏搜索层的搜索框（组合框、建议与最近搜索）、结果页 `/search` 的 URL 状态（`q`、`type`、`page`）、类别切换、“全部”总览与最佳匹配、各类结果与专用分页、
-  “匹配到了什么”的小字（`match-note.ts`）。它只经 catalog 的 `api/decoders` 与 `api/track-summary` 复用组摘要、曲目安全摘要（`trackSummaryDecoder`，曲目结果在它之外再解码 `match`）与目录状态的解码器，
+  “匹配到了什么”的小字（`match-note.ts`；命中艺人本身——专辑艺人、曲目艺人、艺人名、别名——时不写，2026-12-04）。它只经 catalog 的 `api/decoders` 与 `api/track-summary` 复用组摘要、曲目安全摘要（`trackSummaryDecoder`，曲目结果在它之外再解码 `match`）与目录状态的解码器，
   曲目标题与艺人的显示规则用 catalog 公开的 `trackTitleOf`、`trackArtistOf`，
   经公开入口读目录状态（`useCatalogState`）；**不导入 player 与 personal**：曲目行用统一的 `TrackActions`（播放、心形、“更多”里的下一首播放、加入队列、添加到歌单…），
   由 app（`app/routes/search-playback.tsx`）经插槽 `renderTrackActions` 组合，一页曲目的收藏状态经插槽 `renderTrackRowsScope` 由 `TrackFavoritesScope` 一次读出（`app/routes/search-page.tsx`）；

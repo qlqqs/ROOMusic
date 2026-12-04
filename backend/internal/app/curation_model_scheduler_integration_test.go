@@ -145,7 +145,7 @@ func newSchedulerFixtureWithSources(t *testing.T, lookup model.LookupQueue, fake
 			f.remote.writeMusicBrainz(w)
 			return
 		}
-		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") && r.URL.Path != "/v1/messages" {
 			if fakeSource != nil {
 				fakeSource.ServeHTTP(w, r)
 			} else {

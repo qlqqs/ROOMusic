@@ -48,7 +48,7 @@ export type CurationData = {
     state: CurationModelProgressDTO["state"] | null;
     unavailableReason: CurationModelProgressDTO["unavailable_reason"];
     effectiveModel: string;
-    today: { input_tokens: number; output_tokens: number };
+    today: { input_tokens: number; output_tokens: number; cached_input_tokens?: number; cache_write_tokens?: number };
     items: CurationModelProgressDTO["items"];
     /** 同时在跑的项数；不设时为 0。 */
     running?: number;
@@ -515,7 +515,7 @@ function modelProgressOf(data: CurationData): CurationModelProgressDTO {
     items: data.model.items,
     model: state === "idle" || state === "running" ? data.settings.model || data.model.effectiveModel : "",
     state,
-    today: { date: "2026-01-05", ...data.model.today },
+    today: { date: "2026-01-05", cached_input_tokens: 0, cache_write_tokens: 0, ...data.model.today },
     unavailable_reason: state === "unavailable" ? data.model.unavailableReason : null,
     configured: !(state === "unavailable" && data.model.unavailableReason === "not_configured"),
     pause_kind: data.model.pause?.kind ?? null,

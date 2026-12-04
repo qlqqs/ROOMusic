@@ -1,11 +1,11 @@
 import { BookOpenCheck, Globe, MoreHorizontal } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatCount } from "../../../shared/lib/number";
 import { MenuButton, SettingRow } from "../../../shared/ui";
 import { sourceName } from "../../governance";
 import { useEvidenceCount } from "../hooks/use-curation";
 import { useScopeRevert } from "../hooks/use-scope-revert";
+import { IconCount, IconCounts } from "./icon-counts";
 import { ScopeRevertDialog, ScopeRevertResult, type ScopeRevertTarget } from "./scope-revert-dialog";
 import styles from "./curation-sections.module.css";
 
@@ -43,21 +43,22 @@ export function EvidenceProviderRow({ refresh }: { refresh: () => void }) {
 
   return (
     <>
-      <SettingRow label="依据库内或网页写入" description="模型依据库内写法或带引用的网页写入的修改；这些修改不像外部来源那样有曲目结构作为佐证。" plainLabel>
+      <SettingRow label="依据库内或网页写入" description="模型依据库内写法或带引用的网页写入的修改，没有外部来源的曲目结构佐证。" plainLabel>
         <span className={styles.footerRow}>
-          <span className={styles.value}>
-            {PROVIDERS.map((provider, index) => {
+          <IconCounts>
+            {PROVIDERS.map((provider) => {
               const count = counts[provider.id].data;
               const name = sourceName(provider.id);
-              return (
-                <span key={provider.id} className={styles.iconLabel} title={name} role="img" aria-label={`${name} ${count === undefined ? "加载中" : `${formatCount(count)} 条`}`}>
-                  {index > 0 ? <span aria-hidden="true"> · </span> : null}
+              return count === undefined ? (
+                <span key={provider.id} className={styles.iconCount} data-zero="" title={name} role="img" aria-label={`${name} 加载中`}>
                   {provider.icon}
-                  <span aria-hidden="true">{count === undefined ? "…" : formatCount(count)}</span>
+                  <span aria-hidden="true">…</span>
                 </span>
+              ) : (
+                <IconCount key={provider.id} icon={provider.icon} label={name} count={count} unit="条" />
               );
             })}
-          </span>
+          </IconCounts>
           <MenuButton label="依据库内或网页写入的更多操作" iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
         </span>
       </SettingRow>

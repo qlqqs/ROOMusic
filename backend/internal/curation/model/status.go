@@ -291,7 +291,7 @@ func (s *Scheduler) probe(ctx context.Context, p schedulingConditions, actor str
 	defer cancel()
 	in, out, f, err := s.launcher.Probe(probeCtx, actor, p.Model, manual)
 	if in+out > 0 {
-		if usageErr := s.writer.AddModelUsage(ctx, now, in, out); usageErr != nil {
+		if usageErr := s.writer.AddModelUsage(ctx, now, in, out, 0, 0); usageErr != nil {
 			return usageErr
 		}
 	}

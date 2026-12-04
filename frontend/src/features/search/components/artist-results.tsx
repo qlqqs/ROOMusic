@@ -14,7 +14,7 @@ type ArtistResultsProps = {
 };
 
 /**
- * 艺人结果：圆形头像（有艺人图片时是图片，没有时是名字缩写）、名字与概况，整张卡片是去艺人页的链接；按别名找到时再写一行“别名：Teresa Teng”。
+ * 艺人结果：圆形头像（有艺人图片时是图片，没有时是名字缩写）、名字与概况，整张卡片是去艺人页的链接；按别名找到时不另写说明。
  * 给了 renderPlay 时头像右下角有播放键（精确指针设备上悬停或聚焦时出现）。
  */
 export function ArtistResults({ items, listRef, renderPlay }: ArtistResultsProps) {

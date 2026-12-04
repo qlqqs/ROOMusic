@@ -306,7 +306,7 @@ func testRedoRunModelWait(t *testing.T) {
 	f.configure(t, &f.admin)
 	const limit = 30000
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"daily_token_limit": limit, "model_concurrency": 1})
-	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), clock.options().Now(), limit, 0))
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), clock.options().Now(), limit, 0, 0, 0))
 	run := f.startCorrections(t, apicontract.RedoKeepSettled)
 	item := f.judgement(t, f.releases[0], "resolved", "undetermined")
 	waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", redoReason("已达到每日模型用量上限"))

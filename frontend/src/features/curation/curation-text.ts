@@ -318,11 +318,6 @@ export function needsAgentSettings(reason: ModelUnavailableReason | null): boole
   );
 }
 
-/** token 数：整万写“n 万”，否则写原数。 */
-export function tokenText(tokens: number): string {
-  return tokens % 10_000 === 0 && tokens >= 10_000 ? `${formatCount(tokens / 10_000)} 万` : formatCount(tokens);
-}
-
 /** 一个来源的识别结论（ADR 0009 第 4.6 节）。 */
 export const matchStatusText: Record<MatchResultStatus, string> = { matched: "已匹配", unmatched: "未匹配", conflict: "有冲突" };
 

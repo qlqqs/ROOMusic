@@ -82,9 +82,10 @@ export async function openArtistScene(page: Page, data: ArtistSceneData, scene: 
   }
   if (scene === "search") {
     await page.goto(`/search?q=${encodeURIComponent(query)}`);
-    await expect(page.getByRole("heading", { name: "艺人", exact: true })).toBeVisible();
-    await expect(page.locator("#main").getByRole("link", { name: artist.name, exact: true }).first()).toBeVisible();
-    await expect(page.getByText(`别名：${query}`, { exact: true }).first()).toBeVisible();
+    const section = page.getByRole("region", { name: "艺人", exact: true });
+    const card = section.getByRole("link").filter({ has: page.getByText(artist.name, { exact: true }) });
+    await expect(card).toBeVisible();
+    await expect(card.getByText(/^别名：/)).toHaveCount(0);
     return;
   }
   await page.goto(`/artists/${artist.id}`);

@@ -1,21 +1,25 @@
 import { Link } from "@tanstack/react-router";
-import { Check, PlugZap } from "lucide-react";
+import { ArrowDown, ArrowUp, Archive, Check, Clock, DatabasePlus, DatabaseZap, LoaderCircle, PlugZap } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { formatCount } from "../../../shared/lib/number";
+import { formatCount, formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
-import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings, tokenText } from "../curation-text";
+import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings } from "../curation-text";
 import { useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings, type CurationSettingsChange } from "../hooks/use-curation";
 import { CorrectionsRow } from "./corrections-row";
+import { IconCount, IconCounts } from "./icon-counts";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
 
 const AGENT_SETTINGS = "/settings/agent";
 const MAX_MODEL_BYTES = 200;
-const WAN = 10_000;
+const MILLION = 1_000_000;
+const THOUSAND = 1_000;
+/** 每日上限按哪一档编辑，以及输入框后面写的单位。 */
+const LIMIT_UNIT_TEXT: Readonly<Record<number, string>> = { [MILLION]: "M token", [THOUSAND]: "K token", 1: "token" };
 const MAX_LIMIT_TOKENS = 1_000_000_000_000;
 
 /**
@@ -79,16 +83,21 @@ function ModelRows({
   const limit = model.daily_token_limit;
   // 整理链 E 起不再有等人处理的项（waiting_human 固定为 0），这里不列。
   const counts = [
-    ["等待模型", items.waiting_model],
-    ["处理中", items.in_progress],
-    ["搁置", items.shelved],
-  ] as const;
+    { label: "等待模型", count: items.waiting_model, icon: <Clock size={16} aria-hidden="true" /> },
+    { label: "处理中", count: items.in_progress, icon: <LoaderCircle size={16} aria-hidden="true" /> },
+    { label: "搁置", count: items.shelved, icon: <Archive size={16} aria-hidden="true" /> },
+  ];
+  // 接口的输入已含缓存读取与创建；四格照 sub2api 拆开写（未走缓存的输入、输出、缓存读取、缓存创建，四格之和是总量），
+  // 命中率是缓存读取占全部输入的比例，没有输入时不写。
+  const { cached_input_tokens: cacheRead, cache_write_tokens: cacheWrite, input_tokens: input, output_tokens: output } = model.today;
+  const uncached = Math.max(0, input - cacheRead - cacheWrite);
+  const cacheRate = input === 0 ? undefined : `命中 ${Math.round((cacheRead / input) * 100)}%`;
   const todayNote =
     model.state === "limit_reached"
       ? model.retry_at === null
         ? "已达上限，明天继续。"
         : `已达上限，将于 ${formatDateTime(model.retry_at)} 继续。`
-      : `按服务器日期（${model.today.date}）统计，由整理和艺人联网共用；管家对话不计入。`;
+      : `服务器日期 ${model.today.date}，整理与艺人联网共用，不含管家对话。`;
   // 本地每日上限由状态本身说明；其余暂停写出原因与恢复方式，优先于笼统的不可用原因。
   const pause = model.pause_kind === null || model.pause_kind === "daily_limit" ? null : modelPauseText(model.pause_kind, model.reason_detail, model.retry_at);
   return (
@@ -111,17 +120,26 @@ function ModelRows({
       <SettingRow label="今天" description={todayNote} plainLabel>
         <span className={styles.meterValue}>
           {limit === null ? null : (
-            <span className={styles.meter}>
+            <span className={styles.meter} title={`共 ${formatTokens(total)} / ${formatTokens(limit)} token`}>
               <Meter label="今天的用量" value={total} max={limit} />
             </span>
           )}
-          <span className={styles.value}>
-            输入 {formatCount(model.today.input_tokens)} · 输出 {formatCount(model.today.output_tokens)}，共 {formatCount(total)}
-          </span>
+          <IconCounts grid>
+            <IconCount icon={<ArrowUp size={16} aria-hidden="true" />} label="输入（不含缓存）" count={uncached} unit="token" display={formatTokens(uncached)} />
+            <IconCount icon={<ArrowDown size={16} aria-hidden="true" />} label="输出" count={output} unit="token" display={formatTokens(output)} />
+            <IconCount icon={<DatabaseZap size={16} aria-hidden="true" />} label="缓存读取" count={cacheRead} unit="token" display={formatTokens(cacheRead)} {...(cacheRate === undefined ? {} : { extra: cacheRate })} />
+            <IconCount icon={<DatabasePlus size={16} aria-hidden="true" />} label="缓存创建" count={cacheWrite} unit="token" display={formatTokens(cacheWrite)} />
+          </IconCounts>
         </span>
       </SettingRow>
       <SettingRow label="待定项" plainLabel>
-        <span className={styles.value}>{counts.every(([, n]) => n === 0) ? "没有" : counts.map(([label, n]) => `${label} ${formatCount(n)}`).join(" · ")}</span>
+        {counts.every((entry) => entry.count === 0) ? (
+          <span className={`${styles.value} ${styles.none}`}>没有</span>
+        ) : (
+          <IconCounts>
+            {counts.map((entry) => (entry.count === 0 ? null : <IconCount key={entry.label} icon={entry.icon} label={entry.label} count={entry.count} unit="项" />))}
+          </IconCounts>
+        )}
       </SettingRow>
       {items.shelved > 0 ? <Disclosure title="搁置项" detail={`（${formatCount(items.shelved)}）`}><ShelvedItems /></Disclosure> : null}
       <CorrectionsRow correction={correction} />
@@ -133,9 +151,10 @@ function ModelRows({
 type ModelDraft = { model: string; concurrency: string; requestSize: string; limit: string; unlimited: boolean };
 type ModelErrors = Partial<Record<"model" | "concurrency" | "requestSize" | "limit", string>>;
 
-/** 每日上限的单位：服务器的值是整万（或不限）时按万 token 编辑，否则按 token（编辑时不四舍五入）。 */
+/** 每日上限的单位：服务器的值是整 M（或不限）时按 M 编辑，整 K 时按 K，否则按 token（编辑时不四舍五入）。 */
 function limitUnit(limit: number | null): number {
-  return limit === null || limit % WAN === 0 ? WAN : 1;
+  if (limit === null || limit % MILLION === 0) return MILLION;
+  return limit % THOUSAND === 0 ? THOUSAND : 1;
 }
 
 function draftOf(settings: CurationSettingsDTO): ModelDraft {
@@ -144,7 +163,7 @@ function draftOf(settings: CurationSettingsDTO): ModelDraft {
     model: settings.model,
     concurrency: String(settings.model_concurrency),
     requestSize: String(settings.max_request_tokens),
-    limit: settings.daily_token_limit === null ? String(1000) : String(settings.daily_token_limit / unit),
+    limit: settings.daily_token_limit === null ? String(10) : String(settings.daily_token_limit / unit),
     unlimited: settings.daily_token_limit === null,
   };
 }
@@ -319,7 +338,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
                 onKeyDown={onKeyDown}
               />
               <span className={styles.unit} aria-hidden="true">
-                {unit === WAN ? "万 token" : "token"}
+                {LIMIT_UNIT_TEXT[unit]}
               </span>
               <CheckboxRow
                 checked={form.unlimited}
@@ -359,7 +378,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
 }
 
 function limitDescription(limit: number | null): string {
-  return limit === null ? "不限：整理和艺人联网不受每日用量限制。" : `整理和艺人联网每天共用 ${tokenText(limit)} token，达到后当天不再发起新请求。`;
+  return limit === null ? "不限：整理和艺人联网不受每日用量限制。" : `整理和艺人联网每天共用 ${formatTokens(limit)} token，达到后当天不再发起新请求。`;
 }
 
 /** 状态行尾的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */

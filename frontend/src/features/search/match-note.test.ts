@@ -17,13 +17,14 @@ describe("匹配说明", () => {
   it.each<{ field: MatchField; original: string; label: string }>([
     { field: "label", original: "音樂廠牌", label: "厂牌" },
     { field: "catalog_number", original: "ＳＲＣＬ-1234", label: "编号" },
-    { field: "track_artist", original: "Beyoncé", label: "曲目艺人" },
     { field: "release_title", original: "ＡＢＣ 愛", label: "专辑" },
+    { field: "work_title", original: "幻想交響曲", label: "作品" },
+    { field: "work_catalog", original: "Ｈ 48", label: "作品编号" },
   ])("$field 保留实际命中的原文", ({ field, original, label }) => {
     expect(matchNote(match({ field, original, role: null }), [])).toBe(`${label}：${original}`);
   });
 
-  it.each<MatchField>(["release_title", "track_title", "release_artist", "album_artist", "track_artist", "credit", "label", "catalog_number"])(
+  it.each<MatchField>(["release_title", "track_title", "credit", "label", "catalog_number", "work_title", "work_catalog"])(
     "%s 已显示原文时不再重复", (field) => {
       expect(matchNote(match({ field }), ["Summer", "久石譲", "电影原声"])).toBeNull();
     },
@@ -37,8 +38,13 @@ describe("匹配说明", () => {
     expect(matchNote(match({ original }), [])).toBeNull();
   });
 
-  it("别名优先显示实际 alias，角色不能把别名误写成艺人名", () => {
-    expect(matchNote(match({ field: "artist_alias", role: "track_artist", original: "邓丽君", alias: "Teresa Teng" }), ["邓丽君"])).toBe("别名：Teresa Teng");
-    expect(matchNote(match({ field: "artist_alias", original: "Teresa Teng", alias: null }), [])).toBe("别名：Teresa Teng");
+  it.each<MatchField>(["release_artist", "album_artist", "track_artist", "artist_name", "artist_alias"])(
+    "%s 即使原文不同于结果显示的艺人名也省略说明", (field) => {
+      expect(matchNote(match({ field, role: null, original: "Teresa Teng", alias: "Teresa Teng" }), ["邓丽君"])).toBeNull();
+    },
+  );
+
+  it.each<MatchRole>(["release_artist", "album_artist", "track_artist"])("艺人署名 %s 不写命中说明", (role) => {
+    expect(matchNote(match({ field: "credit", role, original: "Teresa Teng" }), [])).toBeNull();
   });
 });

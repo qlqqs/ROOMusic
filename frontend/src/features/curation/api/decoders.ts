@@ -94,7 +94,14 @@ export type ModelUnavailableReason = (typeof MODEL_UNAVAILABLE_REASONS)[number];
 export const MODEL_PAUSE_KINDS = ["configuration", "provider_quota", "temporary", "empty_replies", "daily_limit"] as const;
 export type ModelPauseKind = (typeof MODEL_PAUSE_KINDS)[number];
 
-const usageDecoder = d.object({ date: d.string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }), input_tokens: count(), output_tokens: count() });
+// input_tokens 已含缓存读写：cached_input_tokens 是其中的缓存读取，cache_write_tokens 是缓存创建。
+const usageDecoder = d.object({
+  date: d.string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+  input_tokens: count(),
+  output_tokens: count(),
+  cached_input_tokens: count(),
+  cache_write_tokens: count(),
+});
 // 模型层（M7 D）：状态与不可用的原因、今天（服务器时区）的用量与上限、待定项各状态的数目（只算可见发行）。
 const modelProgressDecoder = d.object({
   // 当前同时在跑的项数与并发上限（R24）。

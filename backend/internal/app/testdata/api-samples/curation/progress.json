@@ -39,6 +39,8 @@
       "running": 0,
       "state": "paused",
       "today": {
+        "cache_write_tokens": 0,
+        "cached_input_tokens": 0,
         "date": "2026-01-02",
         "input_tokens": 0,
         "output_tokens": 0

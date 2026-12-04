@@ -31,6 +31,12 @@ test.describe("管家对话", () => {
     const table = panel.getByRole("table");
     await expect(table.getByRole("cell", { name: "拜罗伊特" })).toBeVisible();
     await expect(table.getByRole("cell", { name: "1942" })).toBeVisible();
+    const usage = panel.getByRole("button", { name: "本轮用量" });
+    await usage.click();
+    for (const text of ["输入 1.2K", "输出 500", "缓存读取 2.4K（命中 50%）", "缓存创建 1.2K"]) {
+      await expect(panel.getByText(text, { exact: true })).toBeVisible();
+    }
+    await usage.click();
     await expectNoHorizontalOverflow(page, "面板打开时的概览");
 
     await summary.click();
@@ -44,6 +50,11 @@ test.describe("管家对话", () => {
     await expect(page.getByRole("link").and(page.getByLabel("小蓝", { exact: true }))).toHaveAttribute("aria-current", "page");
     const conversation = page.getByRole("region", { name: "对话" });
     await expect(conversation.getByRole("table").getByRole("cell", { name: "柏林" })).toBeVisible();
+    await page.reload();
+    await conversation.getByRole("button", { name: /^上下文 \d+%/ }).click();
+    const contextUsage = conversation.getByRole("group", { name: "上下文用量" });
+    await expect(contextUsage.getByRole("term")).toHaveText(["已用", "上一轮输入", "上一轮输出", "上一轮缓存读取", "上一轮缓存创建"]);
+    await expect(contextUsage.getByRole("definition")).toHaveText([/^4\.8K \/ /, "1.2K", "500", "2.4K（命中 50%）", "1.2K"]);
     await expect(page.getByRole("navigation", { name: "对话" }).getByRole("link", { name: /贝九有几版/ })).toHaveAttribute("aria-current", "page");
     await expectNoHorizontalOverflow(page, "整页对话");
   });

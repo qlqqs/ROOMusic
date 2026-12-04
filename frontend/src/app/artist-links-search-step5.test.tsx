@@ -209,11 +209,14 @@ describe("全局搜索的艺人栏", () => {
     const requests = (kind: "artists" | "albums" | "tracks") => fixture.api.requestsTo("GET", "/api/v1/search").filter((request) => new URL(request.path, "http://test").searchParams.get("type") === kind);
     return { ...fixture, requests, artists, albums, tracks };
   }
-  it("ready 显示别名命中，总览艺人书架可切换到艺人类别并独立翻页", async () => {
-    const { requests } = searchSetup();
+  it("ready 的别名匹配显示艺人名，总览艺人书架可切换到艺人类别并独立翻页", async () => {
+    const { requests, artists } = searchSetup();
     const { history } = renderApp({ path: "/search?q=Teresa" });
     const section = await screen.findByRole("region", { name: "艺人" });
-    expect(await within(section).findByText("别名：Teresa Teng")).toBeTruthy();
+    const first = artists[0];
+    if (first === undefined) throw new Error("缺少艺人搜索结果");
+    const card = await within(section).findByRole("link", { name: (name) => name.startsWith(first.artist.name) });
+    expect(within(card).queryByText(/^别名：/)).toBeNull();
     const albumSection = screen.getByRole("region", { name: "专辑" });
     const trackSection = screen.getByRole("region", { name: "曲目" });
     expect(await within(albumSection).findAllByRole("link", { name: /^搜索专辑 / })).toHaveLength(10);

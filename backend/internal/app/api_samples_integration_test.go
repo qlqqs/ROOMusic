@@ -648,7 +648,7 @@ func recordManualArtistWebSearchSamples(t *testing.T, samples *apiSampleRecorder
 	record("queue-start", http.MethodPost, queue, 202, "")
 	record("queue-stop", http.MethodDelete, queue, 200, "")
 	mustExec(t, f.application, `UPDATE curation_settings SET model_daily_token_limit=1000`)
-	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), f.clock.options().Now(), 900, 100))
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), f.clock.options().Now(), 900, 100, 0, 0))
 	record("queue-daily-limit", http.MethodPost, queue, 202, "")
 
 	g := newArtistWebSearchFixture(t, "candidates", true, true, nil)

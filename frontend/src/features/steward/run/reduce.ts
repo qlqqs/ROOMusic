@@ -37,7 +37,8 @@ export type StepItem = {
 };
 
 /** 一步的用量（usage 事件是这一步的最终快照；落库的是助手消息上的计数）；未知的项是 null。 */
-export type StepUsage = { input: number | null; output: number | null; cached: number | null; reasoning: number | null };
+/** input 含缓存读取（cached）与缓存创建（cacheWrite）。 */
+export type StepUsage = { input: number | null; output: number | null; cached: number | null; cacheWrite: number | null; reasoning: number | null };
 
 /**
  * 一个回合：一条用户消息，加上到下一条用户消息之前的全部助手与工具消息。
@@ -203,9 +204,15 @@ function reduceEvent(view: RunView, event: RunEvent): RunView {
     case "citations":
       return { ...view, citations: mergeCitations(view.citations, event.citations) };
     case "usage": {
-      const { input_tokens, output_tokens, cached_input_tokens, reasoning_tokens } = event.usage;
+      const { input_tokens, output_tokens, cached_input_tokens, cache_write_tokens, reasoning_tokens } = event.usage;
       const usages = [...view.usages];
-      usages[event.step - 1] = { input: input_tokens ?? null, output: output_tokens ?? null, cached: cached_input_tokens ?? null, reasoning: reasoning_tokens ?? null };
+      usages[event.step - 1] = {
+        input: input_tokens ?? null,
+        output: output_tokens ?? null,
+        cached: cached_input_tokens ?? null,
+        cacheWrite: cache_write_tokens ?? null,
+        reasoning: reasoning_tokens ?? null,
+      };
       return { ...view, usages };
     }
     case "run_started":
@@ -294,7 +301,13 @@ export function turnsFromMessages(messages: readonly MessageDTO[]): Turn[] {
       turns.push(turn);
     }
     turn.texts.push(textOf(message));
-    turn.usage.push({ input: message.input_tokens, output: message.output_tokens, cached: message.cached_input_tokens ?? null, reasoning: message.reasoning_tokens ?? null });
+    turn.usage.push({
+      input: message.input_tokens,
+      output: message.output_tokens,
+      cached: message.cached_input_tokens ?? null,
+      cacheWrite: message.cache_write_tokens ?? null,
+      reasoning: message.reasoning_tokens ?? null,
+    });
     // 模型自带搜索（C8）发生在这一步生成的过程中，排在这一步的工具调用之前；来源合进回合，按地址去重。
     for (const search of message.searches ?? []) turn.items.push(searchItemOf(search, turn.texts.length));
     turn.citations = mergeCitations(turn.citations, message.citations ?? []);
@@ -374,14 +387,21 @@ export function turnElapsedMs(turn: Pick<Turn, "startedAt" | "endedAt">): number
 }
 
 /** 回合用量的合计：各步已知的计数相加（全都未知的项是 null），上下文占用取最后一步的输入。输入与输出都未知时返回 null。 */
-export type UsageTotal = { input: number | null; cached: number | null; output: number | null; reasoning: number | null; lastInput: number | null };
+export type UsageTotal = { input: number | null; cached: number | null; cacheWrite: number | null; output: number | null; reasoning: number | null; lastInput: number | null };
 
 export function sumUsage(steps: readonly StepUsage[]): UsageTotal | null {
   const total = (key: keyof StepUsage) => {
     const known = steps.map((step) => step[key]).filter((value): value is number => value !== null);
     return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
   };
-  const usage = { input: total("input"), cached: total("cached"), output: total("output"), reasoning: total("reasoning"), lastInput: steps.at(-1)?.input ?? null };
+  const usage = {
+    input: total("input"),
+    cached: total("cached"),
+    cacheWrite: total("cacheWrite"),
+    output: total("output"),
+    reasoning: total("reasoning"),
+    lastInput: steps.at(-1)?.input ?? null,
+  };
   return usage.input === null && usage.output === null ? null : usage;
 }
 

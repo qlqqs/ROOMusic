@@ -11,8 +11,43 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
+
+func TestPostgreSQLCurationBackgroundCacheUsage(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.update(t, "PUT", stewardBase+"/settings", map[string]string{"endpoint": f.endpoint, "protocol": string(provider.ProtocolMessages), "model": "test-main"})
+	const usage = `{"input_tokens":6,"cache_read_input_tokens":8,"cache_creation_input_tokens":3}`
+	day := f.clock.options().Now().Format(time.DateOnly)
+	chat := f.startChat(t)
+	f.next(t, false).reply <- fillCacheFrames(t, provider.ProtocolMessages, false, "合成回复", usage)
+	finishSchedulerChat(t, chat)
+	if got := f.progress(t).Today; got != (curation.ModelUsage{Date: day}) {
+		t.Fatalf("普通管家对话的缓存用量进入了整理进度：%+v", got)
+	}
+
+	item := f.verification(t, f.a)
+	f.enable(t)
+	request := f.next(t, false)
+	answer := answerJSON(t, map[string][]curation.VerificationInput{
+		"items": {{ItemID: item.ID, Verdict: "keep", Reason: "合成本地证据不足"}},
+	})
+	request.reply <- fillCacheFrames(t, provider.ProtocolMessages, false, string(answer), usage)
+	modelWaitResolution(t, f, item.ID, "kept")
+	var progress struct {
+		Model struct {
+			Today map[string]any `json:"today"`
+		} `json:"model"`
+	}
+	getJSON(t, f.application, &f.admin, curationBase+"/progress", &progress)
+	want := map[string]any{"date": day, "input_tokens": float64(17), "output_tokens": float64(5), "cached_input_tokens": float64(8), "cache_write_tokens": float64(3)}
+	for key, value := range want {
+		if got := progress.Model.Today[key]; got != value {
+			t.Errorf("整理进度 model.today.%s = %v，期望 %v", key, got, value)
+		}
+	}
+}
 
 func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 	f := newSchedulerFixture(t)
@@ -68,7 +103,7 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 		t.Fatalf("次日用量 %+v", usage)
 	}
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"daily_token_limit": nil})
-	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), f.clock.options().Now(), limit, 0))
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), f.clock.options().Now(), limit, 0, 0, 0))
 	tomorrow.complete(t)
 	schedulerWait(t, "空答安排下一次尝试", func() bool { return f.item(t, second.ID).NextAttemptAt != nil })
 	f.clock.now.Store(f.item(t, second.ID).NextAttemptAt.UnixNano())
@@ -227,7 +262,7 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	}
 
 	// 独立艺人队列按合同直接写共享账，不需要整理会话或待定项。
-	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 100, 25))
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 100, 25, 0, 0))
 	a, b := f.verification(t, f.a), f.verification(t, f.b)
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{
 		"enabled": true, "daily_token_limit": 125, "model_concurrency": 1,
@@ -277,7 +312,7 @@ func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
 	item := f.verification(t, f.a)
 	const limit = 30000
 	now := f.clock.options().Now()
-	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, limit-5, 0))
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, limit-5, 0, 0, 0))
 	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "daily_token_limit": limit})
 	nextDay := curation.NextBudgetDay(now)
 	schedulerWait(t, "输入放不下时保留项至次日", func() bool {

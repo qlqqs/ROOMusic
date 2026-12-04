@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AudioWaveform, ChevronRight, Disc3, FileText, Image, Puzzle, UserRound } from "lucide-react";
+import { AudioWaveform, ChevronRight, CircleCheck, CircleDashed, CircleQuestionMark, Disc3, FileText, Hash, Image, Puzzle, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -8,6 +8,7 @@ import type { CurationProgressDTO, CurationQueueDTO, CurationSettingsDTO } from 
 import { programStateText, queueNames, queueText } from "../curation-text";
 import { useCurationClassifications, useCurationProgress } from "../hooks/use-curation";
 import { EvidenceProviderRow } from "./evidence-provider-row";
+import { IconCount, IconCounts } from "./icon-counts";
 import styles from "./curation-sections.module.css";
 
 /** 已处理的比例：没有发行时为 0。 */
@@ -143,17 +144,20 @@ function ResultBar({ releases }: { releases: CurationProgressDTO["releases"] }) 
   );
 }
 
-/** 本地分类（整理链 A）：可见发行按信息完整程度的四类计数，决定排队的先后。读不到时不显示这一行。 */
+/** 本地分类（整理链 A）：可见发行按信息完整程度的四类计数，按查询先后排列，决定排队的先后。读不到时不显示这一行。 */
 function ClassificationRow() {
   const classifications = useCurationClassifications();
   const data = classifications.data;
   if (data === undefined) return null;
   const { releases } = data;
   return (
-    <SettingRow label="本地分类" description="按标签完整程度排队：带外部编号的优先查询，信息不足的仅在有声纹时识别。" plainLabel>
-      <span className={styles.value}>
-        带编号 {formatCount(releases.tagged_id)} · 有缺口 {formatCount(releases.has_gaps)} · 本地完整 {formatCount(releases.local_complete)} · 信息不足 {formatCount(releases.insufficient)}
-      </span>
+    <SettingRow label="本地分类" description="按标签完整程度决定查询先后，信息不足的只在有声纹时识别。" plainLabel>
+      <IconCounts>
+        <IconCount icon={<Hash size={16} aria-hidden="true" />} label="带外部编号" count={releases.tagged_id} />
+        <IconCount icon={<CircleDashed size={16} aria-hidden="true" />} label="有缺口" count={releases.has_gaps} />
+        <IconCount icon={<CircleCheck size={16} aria-hidden="true" />} label="本地完整" count={releases.local_complete} />
+        <IconCount icon={<CircleQuestionMark size={16} aria-hidden="true" />} label="信息不足" count={releases.insufficient} />
+      </IconCounts>
     </SettingRow>
   );
 }

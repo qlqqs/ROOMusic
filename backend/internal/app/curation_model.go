@@ -130,14 +130,20 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 		BeforeRequest:    func(ctx context.Context) error { return curationRunError(p.BeforeRequest(ctx)) },
 		BeforeStep:       func(ctx context.Context) error { return curationRunError(p.BeforeStep(ctx)) },
 		Usage: func(ctx context.Context, _ runtime.UsageKind, u provider.Usage) {
-			var in, out int64
+			var in, out, cached, cacheWrite int64
 			if u.InputTokens != nil {
 				in = *u.InputTokens
 			}
 			if u.OutputTokens != nil {
 				out = *u.OutputTokens
 			}
-			p.Usage(ctx, in, out)
+			if u.CachedInputTokens != nil {
+				cached = *u.CachedInputTokens
+			}
+			if u.CacheWriteTokens != nil {
+				cacheWrite = *u.CacheWriteTokens
+			}
+			p.Usage(ctx, in, out, cached, cacheWrite)
 		},
 	}
 	applyTaskPrompt(&params, p)

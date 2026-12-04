@@ -54,6 +54,7 @@ const sample = (route: Route, name: string) => {
 /** 回答里的表格（Markdown），冒烟断言它按表格渲染。 */
 export const ANSWER_TABLE = ["一共 **2 版**：", "", "| 版本 | 年份 |", "| --- | --- |", "| 拜罗伊特 | 1951 |", "| 柏林 | 1942 |"].join("\n");
 const ANSWER_CREATED_AT = "2026-11-16T00:00:01Z";
+const ANSWER_USAGE = { input_tokens: 4_800, output_tokens: 500, cached_input_tokens: 2_400, cache_write_tokens: 1_200 };
 
 let counter = 0;
 const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -81,7 +82,7 @@ function persistRun(conversation: Conversation, question: string) {
     ]),
   );
   conversation.messages.push(message(conversation, "tool", [{ type: "tool_result", tool_result: { call_id: "call-1", content: "{}", is_error: false } }]));
-  conversation.messages.push({ ...message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]), created_at: ANSWER_CREATED_AT });
+  conversation.messages.push({ ...message(conversation, "assistant", [{ type: "text", text: ANSWER_TABLE }]), ...ANSWER_USAGE, created_at: ANSWER_CREATED_AT });
   if (conversation.title === "") conversation.title = question.slice(0, 32);
   conversation.updated_at = new Date().toISOString();
 }
@@ -90,10 +91,10 @@ function persistRun(conversation: Conversation, question: string) {
 function runEvents(): string {
   const events: [string, unknown][] = [
     ["text", { type: "text", step: 1, text: "我查一下。" }],
-    ["usage", { type: "usage", step: 1, usage: { input_tokens: 10, output_tokens: 5 } }],
     ["tool_started", { type: "tool_started", step: 1, tool_started: { call_id: "call-1", name: "list_albums", input: { q: "贝九" } } }],
     ["tool_finished", { type: "tool_finished", step: 1, tool_finished: { call_id: "call-1", status: "succeeded", output: { items: [], pagination: { page: 1, page_size: 20, total: 2 } }, truncated: false, untrusted: true } }],
     ["text", { type: "text", step: 2, text: ANSWER_TABLE }],
+    ["usage", { type: "usage", step: 2, usage: ANSWER_USAGE }],
     ["done", { type: "done", step: 2, end: { reason: "completed" } }],
   ];
   return `: ping\n\n${events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("")}`;

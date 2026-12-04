@@ -167,7 +167,7 @@ func TestPostgreSQLCurationModelDailyUsage(t *testing.T) {
 	today := time.Date(2026, 11, 23, 0, 30, 0, 0, time.FixedZone("UTC+8", 8*60*60))
 	yesterday := today.AddDate(0, 0, -1)
 	tomorrow := today.AddDate(0, 0, 1)
-	requireCurationOK(t, f.writer.AddModelUsage(ctx, yesterday, 41, 13))
+	requireCurationOK(t, f.writer.AddModelUsage(ctx, yesterday, 41, 13, 17, 11))
 
 	const workers = 12
 	start := make(chan struct{})
@@ -177,7 +177,7 @@ func TestPostgreSQLCurationModelDailyUsage(t *testing.T) {
 		go func() {
 			ready <- struct{}{}
 			<-start
-			results <- f.writer.AddModelUsage(ctx, today, 7, 3)
+			results <- f.writer.AddModelUsage(ctx, today, 7, 3, 4, 2)
 		}()
 	}
 	for range workers {
@@ -193,8 +193,8 @@ func TestPostgreSQLCurationModelDailyUsage(t *testing.T) {
 		at   time.Time
 		want curation.ModelUsage
 	}{
-		{yesterday, curation.ModelUsage{Date: "2026-11-22", InputTokens: 41, OutputTokens: 13}},
-		{today, curation.ModelUsage{Date: "2026-11-23", InputTokens: workers * 7, OutputTokens: workers * 3}},
+		{yesterday, curation.ModelUsage{Date: "2026-11-22", InputTokens: 41, OutputTokens: 13, CachedInputTokens: 17, CacheWriteTokens: 11}},
+		{today, curation.ModelUsage{Date: "2026-11-23", InputTokens: workers * 7, OutputTokens: workers * 3, CachedInputTokens: workers * 4, CacheWriteTokens: workers * 2}},
 		{tomorrow, curation.ModelUsage{Date: "2026-11-24"}},
 	} {
 		got, err := f.writer.TodayUsage(ctx, tc.at)

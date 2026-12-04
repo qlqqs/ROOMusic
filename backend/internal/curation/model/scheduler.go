@@ -57,7 +57,7 @@ type RunParams struct {
 	Text          string
 	BeforeRequest func(context.Context) error
 	BeforeStep    func(context.Context) error
-	Usage         func(context.Context, int64, int64)
+	Usage         func(ctx context.Context, in, out, cached, cacheWrite int64)
 	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
 	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
@@ -634,13 +634,13 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		}
 		return nil
 	}
-	params.Usage = func(ctx context.Context, in, out int64) {
+	params.Usage = func(ctx context.Context, in, out, cached, cacheWrite int64) {
 		id := ""
 		if kind == ArtistWeb {
 			id = p.ID
 			tokens += in + out
 		}
-		err := s.writer.RecordItemUsage(ctx, s.options.Now(), id, conversation, in, out)
+		err := s.writer.RecordItemUsage(ctx, s.options.Now(), id, conversation, in, out, cached, cacheWrite)
 		if err != nil {
 			usageErr = err
 			s.logger.ErrorContext(ctx, "记录后台模型用量失败", "conversation_id", conversation, "error", err)

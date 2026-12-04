@@ -506,36 +506,40 @@ describe("进度与用量", () => {
     const view = [
       { type: "run_started", started_at: "2026-11-16T00:00:00Z" } as RunEvent,
       { type: "text", step: 1, text: "我查" } as RunEvent,
-      usage(1, { input_tokens: 1000, output_tokens: 50, cached_input_tokens: 800 }),
+      usage(1, { input_tokens: 1000, output_tokens: 50, cached_input_tokens: 800, cache_write_tokens: 150 }),
       { type: "tool_started", step: 2, tool_started: { call_id: "c1", name: "list_albums", input: {} } } as RunEvent,
       usage(2, { input_tokens: 1200 }),
     ].reduce(applyRunEvent, emptyRunView);
     expect(view.startedAt).toBe("2026-11-16T00:00:00Z");
     expect(view.step).toBe(2);
     expect(view.usages).toEqual([
-      { input: 1000, output: 50, cached: 800, reasoning: null },
-      { input: 1200, output: null, cached: null, reasoning: null },
+      { input: 1000, output: 50, cached: 800, cacheWrite: 150, reasoning: null },
+      { input: 1200, output: null, cached: null, cacheWrite: null, reasoning: null },
     ]);
   });
 
   it("落库的回合带用户消息与最后一条消息的时间与各步用量；实际等待时间按两者算，缺一个时为 null", () => {
     const user = { ...message("user", [{ type: "text", text: "问" }]), created_at: "2026-11-16T00:00:00Z" };
-    const first = { ...message("assistant", [{ type: "text", text: "查" }]), id: "m2", sequence: 2, created_at: "2026-11-16T00:00:04Z", input_tokens: 1000, output_tokens: 20, cached_input_tokens: 900 };
+    const first = { ...message("assistant", [{ type: "text", text: "查" }]), id: "m2", sequence: 2, created_at: "2026-11-16T00:00:04Z", input_tokens: 1000, output_tokens: 20, cached_input_tokens: 900, cache_write_tokens: 60 };
     const last = { ...message("assistant", [{ type: "text", text: "好" }]), id: "m3", sequence: 3, created_at: "2026-11-16T00:00:09Z", input_tokens: 1500, output_tokens: 80, reasoning_tokens: 30 };
     const [turn] = turnsFromMessages([user, first, last]);
     expect(turn?.usage).toEqual([
-      { input: 1000, output: 20, cached: 900, reasoning: null },
-      { input: 1500, output: 80, cached: null, reasoning: 30 },
+      { input: 1000, output: 20, cached: 900, cacheWrite: 60, reasoning: null },
+      { input: 1500, output: 80, cached: null, cacheWrite: null, reasoning: 30 },
     ]);
     expect(turn === undefined ? null : turnElapsedMs(turn)).toBe(9_000);
     expect(turnElapsedMs({ startedAt: null, endedAt: "2026-11-16T00:00:09Z" })).toBeNull();
   });
 
   it("用量合计：已知的相加，全都未知的项是 null，上下文取最后一步的输入；输入输出都未知时是 null", () => {
-    expect(sumUsage([{ input: 1000, output: 20, cached: 900, reasoning: null }, { input: 1500, output: 80, cached: null, reasoning: 30 }])).toEqual({
-      input: 2500, output: 100, cached: 900, reasoning: 30, lastInput: 1500,
+    expect(sumUsage([
+      { input: 1000, output: 20, cached: 900, cacheWrite: 60, reasoning: null },
+      { input: 1500, output: 80, cached: null, cacheWrite: 300, reasoning: 30 },
+    ])).toEqual({
+      input: 2500, output: 100, cached: 900, cacheWrite: 360, reasoning: 30, lastInput: 1500,
     });
-    expect(sumUsage([{ input: null, output: null, cached: 5, reasoning: null }])).toBeNull();
+    expect(sumUsage([{ input: 100, output: 0, cached: null, cacheWrite: null, reasoning: null }])?.cacheWrite).toBeNull();
+    expect(sumUsage([{ input: null, output: null, cached: 5, cacheWrite: null, reasoning: null }])).toBeNull();
     expect(sumUsage([])).toBeNull();
   });
 

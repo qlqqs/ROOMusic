@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, Meter } from "../../../shared/ui";
 import { sumUsage, type Turn } from "../run/reduce";
 import styles from "./context-ring.module.css";
-import { DEFAULT_CONTEXT_WINDOW, formatTokens } from "./turn-usage";
+import { formatTokens } from "../../../shared/lib/number";
+import { cacheReadText, DEFAULT_CONTEXT_WINDOW, uncachedInput } from "./turn-usage";
 import { RING_WARNING_RATIO, UsageRing } from "./usage-ring";
 
 function percentOf(part: number, whole: number): number {
@@ -66,13 +67,25 @@ export function ContextRing({ turns, contextLength }: { turns: readonly Turn[]; 
             {usage.input === null ? null : (
               <>
                 <dt>上一轮输入</dt>
-                <dd>{`${formatTokens(usage.input)}${usage.cached !== null && usage.input > 0 ? `（缓存命中 ${percentOf(usage.cached, usage.input)}%）` : ""}`}</dd>
+                <dd>{formatTokens(uncachedInput({ ...usage, input: usage.input }))}</dd>
               </>
             )}
             {usage.output === null ? null : (
               <>
                 <dt>上一轮输出</dt>
                 <dd>{`${formatTokens(usage.output)}${usage.reasoning !== null ? `（推理 ${formatTokens(usage.reasoning)}）` : ""}`}</dd>
+              </>
+            )}
+            {usage.cached === null ? null : (
+              <>
+                <dt>上一轮缓存读取</dt>
+                <dd>{cacheReadText(usage.cached, usage.input)}</dd>
+              </>
+            )}
+            {usage.cacheWrite === null ? null : (
+              <>
+                <dt>上一轮缓存创建</dt>
+                <dd>{formatTokens(usage.cacheWrite)}</dd>
               </>
             )}
           </dl>

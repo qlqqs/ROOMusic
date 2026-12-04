@@ -1462,6 +1462,18 @@ describe("API 样本契约", () => {
     if (contract.preservesWireShape !== false) expect(decoded).toEqual(contract.expectedDecoded === undefined ? sample.body : contract.expectedDecoded(sample.body));
   });
 
+  it("整理进度样本要求缓存读取和创建计数，并保留非零值", () => {
+    const sample = loadApiSample("curation/progress");
+    const progress = decodeCurationProgress(sample.body);
+    const { cache_write_tokens: cacheWrite, ...today } = progress.model.today;
+    expect(today.cached_input_tokens).toBe(0);
+    expect(cacheWrite).toBe(0);
+    const withToday = (next: object) => ({ ...progress, model: { ...progress.model, today: next } });
+    const usage = { ...today, input_tokens: 100, cached_input_tokens: 30, cache_write_tokens: 20 };
+    expect(decodeCurationProgress(withToday(usage)).model.today).toEqual(usage);
+    expect(() => decodeCurationProgress(withToday(today))).toThrow(/\.model\.today\.cache_write_tokens/);
+  });
+
   it("冲突样本包含六类计数，以及发行的专辑组、相对目录和可空封面", () => {
     const page = decodeConflictPage(loadApiSample("curation/conflicts").body);
     expect(page.summary.total).toBe(page.pagination.total);
