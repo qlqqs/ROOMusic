@@ -1609,3 +1609,27 @@ VerifyEvidence 提示词按名字核对、艺人身份、发行并入分块，�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 105: 全库重扫：插件重查、全新重做与旧操作清理
+<!-- trellis-session: v=2 fp=2f649ceb27c61bce -->
+
+**Date**: 2026-12-04
+**Task**: 全库重扫：插件重查、全新重做与旧操作清理
+**Branch**: `main`
+
+### Summary
+
+全库重扫加入插件重查与全新重做（迁移0155），进度同步流程条；修插件候选碟数可空的解码失败；全新重做完成时删除清扫前操作记录（迁移0156），撤销未归类错误写日志。生产依次部署 local-a4f3182f、local-bddbe7b7、local-254a732c，未推送。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a4f3182f` | feat(curation): 全库重扫加入插件重查与全新重做，进度同步到流程条 |
+| `bddbe7b7` | fix(inbox): 插件候选没有碟数、曲数时照常列出 |
+| `254a732c` | fix(curation): 全新重做完成时删除清扫前的操作记录 |
+
+### Status
+
+[OK] **Completed**
