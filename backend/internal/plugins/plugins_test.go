@@ -92,20 +92,20 @@ func TestPluginPackagePreviewValidation(t *testing.T) {
 		data   func(*testing.T) []byte
 		reason string
 	}{
-		{"invalid_zip", func(*testing.T) []byte { return []byte("invalid zip") }, "zip"},
-		{"invalid_json", func(t *testing.T) []byte { return bundleFixture(t, []byte("{"), good, zip.Deflate, false) }, "清单"},
+		{"invalid_zip", func(*testing.T) []byte { return []byte("invalid zip") }, "ZIP 压缩包须包含 manifest.json 和 plugin.wasm"},
+		{"invalid_json", func(t *testing.T) []byte { return bundleFixture(t, []byte("{"), good, zip.Deflate, false) }, "清单标识、作者、版本或名称无效"},
 		{"invalid_id", func(t *testing.T) []byte {
 			return bundleFixture(t, bytes.Replace(manifest, []byte("lyrics-demo"), []byte("../Demo"), 1), good, zip.Deflate, false)
-		}, "标识"},
-		{"missing_describe", func(t *testing.T) []byte { return bundleFixture(t, manifest, noDescribe, zip.Deflate, false) }, "describe"},
-		{"inconsistent_exports", func(t *testing.T) []byte { return bundleFixture(t, manifest, mismatch, zip.Deflate, false) }, `"track_search"，但模块未导出`},
-		{"extra_file", func(t *testing.T) []byte { return bundleFixture(t, manifest, good, zip.Deflate, true) }, "zip"},
+		}, "清单标识、作者、版本或名称无效"},
+		{"missing_describe", func(t *testing.T) []byte { return bundleFixture(t, manifest, noDescribe, zip.Deflate, false) }, "插件缺少功能声明"},
+		{"inconsistent_exports", func(t *testing.T) []byte { return bundleFixture(t, manifest, mismatch, zip.Deflate, false) }, `"track_search"，但未提供相应实现`},
+		{"extra_file", func(t *testing.T) []byte { return bundleFixture(t, manifest, good, zip.Deflate, true) }, "ZIP 压缩包须包含 manifest.json 和 plugin.wasm"},
 		{"oversized_package", func(t *testing.T) []byte {
 			return bundleFixture(t, manifest, make([]byte, MaxPackage), zip.Store, false)
-		}, "大小"},
+		}, "插件包大小超过 32 MiB 上限"},
 		{"oversized_uncompressed", func(t *testing.T) []byte {
 			return bundleFixture(t, manifest, make([]byte, MaxPackage+1), zip.Deflate, false)
-		}, "大"},
+		}, "ZIP 压缩包中的文件重复、超过大小限制或类型无效"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := store.Preview(t.Context(), tc.data(t))
@@ -141,11 +141,11 @@ func main() {}
 	for _, tc := range []struct {
 		name, declaration, parameter, reason string
 	}{
-		{"unknown", `{"capabilities":["release_details"]}`, "", `不支持的能力 "release_details"`},
-		{"duplicate", `{"capabilities":["track_search","track_search"]}`, "", `重复声明能力 "track_search"`},
-		{"wrong_signature", `{"capabilities":["track_search"]}`, "limit uint32", "track_search 应为无参数并返回 i32"},
-		{"missing_album_search", `{"capabilities":["track_search","album_search"]}`, "", `"album_search"，但模块未导出该函数`},
-		{"missing_album_tracks", `{"capabilities":["track_search","album_tracks"]}`, "", `"album_tracks"，但模块未导出该函数`},
+		{"unknown", `{"capabilities":["release_details"]}`, "", `声明的功能 "release_details" 不受支持`},
+		{"duplicate", `{"capabilities":["track_search","track_search"]}`, "", `重复声明功能 "track_search"`},
+		{"wrong_signature", `{"capabilities":["track_search"]}`, "limit uint32", "track_search 的函数签名无效，应无参数并返回 32 位整数"},
+		{"missing_album_search", `{"capabilities":["track_search","album_search"]}`, "", `"album_search"，但未提供相应实现`},
+		{"missing_album_tracks", `{"capabilities":["track_search","album_tracks"]}`, "", `"album_tracks"，但未提供相应实现`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(dir, tc.name+".go")
