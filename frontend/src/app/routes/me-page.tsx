@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, ListMusic, LogOut, Settings, SunMoon } from "lucide-react";
+import { ChevronRight, Languages, ListMusic, LogOut, Settings, SunMoon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { roleLabel, useLogout, useViewerScope } from "../../features/auth";
 import { useCachedInboxCount } from "../../features/inbox";
@@ -8,10 +8,11 @@ import { formatCount } from "../../shared/lib/number";
 import { Avatar, Button, CountBadge, EmptyState, FailureNotice, Page } from "../../shared/ui";
 import { visibleNavGroups, type NavItem } from "../shell/nav-items";
 import { ColorSchemeSwitch } from "../shell/color-scheme-switch";
+import { LocaleSwitch } from "../shell/locale-switch";
 import { NewPlaylistButton } from "../shell/new-playlist-button";
 import { useArtistsAvailable } from "../shell/primary-nav";
 import styles from "./me-page.module.css";
-import { useMessages } from "../../shared/i18n";
+import { LOCALE_SWITCH_ENABLED, useMessages } from "../../shared/i18n";
 import { shellMessages } from "../shell/messages";
 import { routeMessages } from "./messages";
 
@@ -19,7 +20,7 @@ import { routeMessages } from "./messages";
  * “我的”（/me）：窄屏底部标签栏的第四项，汇集宽屏侧栏里“我的音乐”、歌单、管理员的“管理”分组与侧栏底部的设置、退出登录，
  * 手机上不需要另开菜单。入口与侧栏同源（visibleNavGroups），宽屏侧栏不链接这一页，直接打开地址也能用。
  * 外观仿手机设置页：每组一张圆角卡片，进入子页的行尾有箭头，“退出登录”是动作、没有箭头。
- * 最后一组的第一行是「外观」：右侧三个配色图标（浅色、深色、跟随系统），与宽屏头像菜单里的一行相同。
+ * 最后一组的前两行是「外观」与「语言」：右侧各三个图标（配色：浅色、深色、跟随系统；语言：中文、英文、跟随浏览器），与宽屏头像菜单里的两行相同。
  */
 export function MePage() {
   const shell = useMessages(shellMessages);
@@ -34,6 +35,7 @@ export function MePage() {
   const manage = groups.find((group) => group.label === shell.groupManage)?.items ?? [];
   const roleText = logout.isPending ? m.signingOut : roleLabel(viewer.role);
   const appearanceId = useId();
+  const languageId = useId();
   return (
     <Page title={m.me}>
       <div className={styles.sections}>
@@ -78,6 +80,17 @@ export function MePage() {
                 <ColorSchemeSwitch labelId={appearanceId} />
               </div>
             </li>
+            {LOCALE_SWITCH_ENABLED ? (
+              <li>
+                <div className={styles.row} data-static="">
+                  <Languages size={18} aria-hidden="true" />
+                  <span id={languageId} className={styles.label}>
+                    {m.language}
+                  </span>
+                  <LocaleSwitch labelId={languageId} />
+                </div>
+              </li>
+            ) : null}
             <li>
               <Link to="/settings" className={styles.row}>
                 <Settings size={18} aria-hidden="true" />

@@ -1,0 +1,16 @@
+/* 语言的字形图标：与 16px 的线条图标同一个方框，字重与线条图标的笔画接近。 */
+.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 16px;
+  block-size: 16px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.glyph:lang(en) {
+  font-size: 11px;
+}

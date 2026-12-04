@@ -11,10 +11,10 @@ export type LocalePreference = Locale | "system";
 export const LOCALE_STORAGE_KEY = "roomusic:locale";
 
 /**
- * 全部界面文字迁入词条之前保持 false：不显示切换入口，跟随浏览器一律按简体中文处理；显式存下的 "en" 仍然生效，供开发和截图使用。
+ * 语言切换的总开关：为 true 时显示切换入口，跟随浏览器按首选语言解析；改回 false 就回到只用简体中文（显式存下的 "en" 仍然生效）。
  * index.html 内联脚本里的 switchEnabled 必须同步修改（有测试核对）。
  */
-export const LOCALE_SWITCH_ENABLED = false;
+export const LOCALE_SWITCH_ENABLED = true;
 
 /** 首选语言是任何一种中文（zh、zh-TW、zh-Hans…）时用简体中文，其他一律用英文。 */
 export function resolveLocale(preference: LocalePreference, languages: readonly string[], switchEnabled: boolean = LOCALE_SWITCH_ENABLED): Locale {

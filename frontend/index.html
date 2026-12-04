@@ -17,7 +17,7 @@
       })();
       // 界面语言：首屏前写好 <html lang>；规则与开放开关同 src/shared/i18n/locale.ts（switchEnabled 改动时两处同步，有测试核对）。
       (function () {
-        var switchEnabled = false;
+        var switchEnabled = true;
         var saved = null;
         try {
           saved = localStorage.getItem("roomusic:locale");

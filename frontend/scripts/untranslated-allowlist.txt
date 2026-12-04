@@ -42,3 +42,7 @@ src/features/steward/settings/agent-model.tsx: failure.message.replace(/。$/
 
 # 引用卡片后面可以去掉的标点，同时认中英文标点。
 src/features/steward/references/references.ts: const trailing = /
+
+# 语言切换的选项值与字形的 lang（语言代码，不是界面文字）。
+src/app/shell/locale-switch.tsx: value: "zh-CN",
+src/app/shell/locale-switch.tsx: lang="zh-CN"

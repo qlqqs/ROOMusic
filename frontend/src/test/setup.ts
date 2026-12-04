@@ -37,6 +37,10 @@ window.matchMedia = (query: string): MediaQueryList => ({
   dispatchEvent: () => false,
 });
 
+// 界面语言跟随浏览器：jsdom 的首选语言是 en-US，这里设成简体中文，现有用例按中文断言；测英文的用例自己用 applyLocale 切换。
+Object.defineProperty(window.navigator, "languages", { value: ["zh-CN"], configurable: true });
+Object.defineProperty(window.navigator, "language", { value: "zh-CN", configurable: true });
+
 afterEach(() => {
   cleanup();
 });

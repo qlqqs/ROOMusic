@@ -43,6 +43,19 @@ describe("“我的”页（/me）", () => {
     expect(window.localStorage.getItem("roomusic:color-scheme")).toBe("light");
   });
 
+  it("「外观」下面是「语言」：三个语言单选，当前是跟随浏览器；选 English 记在本机", async () => {
+    setup();
+    renderApp({ path: "/me" });
+    await screen.findByRole("heading", { level: 1, name: "我的" });
+    const language = section("设置与退出").getByRole("radiogroup", { name: "语言" });
+    const radios = within(language).getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual(["简体中文", "English", "跟随浏览器"]);
+    expect(within(language).getByRole("radio", { name: "跟随浏览器" })).toHaveProperty("checked", true);
+    await userEvent.click(within(language).getByRole("radio", { name: "English" }));
+    expect(window.localStorage.getItem("roomusic:locale")).toBe("en");
+    window.localStorage.removeItem("roomusic:locale");
+  });
+
   it("/me 不再转到“我喜欢的音乐”，而是渲染“我的”页：账号、我的音乐、歌单、管理、设置与退出登录", async () => {
     setup();
     const { history } = renderApp({ path: "/me" });

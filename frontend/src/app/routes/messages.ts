@@ -187,6 +187,7 @@ export const routeMessages = defineMessages({
     rating: "评分",
     saveAsPlaylist: "存为歌单",
     savedAsPlaylist: (name: string, n: number) => `已存为《${name}》，共 ${formatCount(n)} 首。`,
+    language: "语言",
   },
   en: {
     about: "About",
@@ -361,5 +362,6 @@ export const routeMessages = defineMessages({
     rating: "Rating",
     saveAsPlaylist: "Save as playlist",
     savedAsPlaylist: (name, n) => `Saved as “${name}” with ${tracksEn(n)}.`,
+    language: "Language",
   },
 });

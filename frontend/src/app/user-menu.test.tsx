@@ -41,13 +41,27 @@ describe("顶栏头像菜单", () => {
     expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "跟随系统" }));
     await user.keyboard("{ArrowRight}");
     expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "跟随系统" }));
+    // 下一排是「语言」。
     await user.keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "退出登录" }));
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "简体中文" }));
     await user.keyboard("{ArrowUp}{ArrowLeft}{ArrowLeft}");
     expect(document.activeElement).toBe(within(row).getByRole("menuitemradio", { name: "浅色" }));
     await user.keyboard("{Enter}");
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(screen.getByRole("menu", { name: "账号" })).toBeTruthy();
+  });
+
+  it("「语言」一行在「外观」下面：三个语言图标，当前是跟随浏览器；选 English 记在本机", async () => {
+    const user = userEvent.setup();
+    const { trigger } = await setup();
+    await user.click(trigger);
+    const row = within(screen.getByRole("menu", { name: "账号" })).getByRole("group", { name: "语言" });
+    const options = within(row).getAllByRole("menuitemradio");
+    expect(options.map((option) => option.getAttribute("aria-label"))).toEqual(["简体中文", "English", "跟随浏览器"]);
+    expect(options.map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    await user.click(within(row).getByRole("menuitemradio", { name: "English" }));
+    expect(window.localStorage.getItem("roomusic:locale")).toBe("en");
+    window.localStorage.removeItem("roomusic:locale");
   });
 
   it("头像读屏名包含用户名与角色，向下打开以用户名分组的“账号”菜单", async () => {

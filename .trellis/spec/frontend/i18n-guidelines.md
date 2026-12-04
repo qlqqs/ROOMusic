@@ -1,12 +1,12 @@
 # 界面多语言
 
-> 2026-12-04 起。首批支持简体中文和英文，只覆盖前端界面。后端写出的说明和管家回复暂时保持中文。迁移分批进行，全部迁完之前不开放切换。
+> 2026-12-04 起。支持简体中文和英文，只覆盖前端界面。后端写出的说明和管家回复暂时保持中文。全部界面文字已迁入词条，语言切换已开放。
 
 ## 语言状态（`shared/i18n/locale.ts`）
 
 - 取值为 `"zh-CN" | "en"`。偏好多一个 `"system"`（跟随浏览器），存在 localStorage 的 `roomusic:locale` 键里，每台设备各记各的，读写都包在 try/catch 里。
 - 跟随浏览器时只看首选语言 `navigator.languages[0]`：任何 `zh*`（包括 zh-TW）解析为 `zh-CN`，其他一律解析为 `en`。
-- `LOCALE_SWITCH_ENABLED` 为 false 时（迁移完成前）：跟随浏览器一律解析为 `zh-CN`，不显示切换入口。显式存下的 `"en"` 仍然生效，供开发、截图和 e2e 使用。
+- `LOCALE_SWITCH_ENABLED` 现在是 true：跟随浏览器按首选语言解析，头像菜单「外观」下的「语言」一行和「我的」页显示切换入口（`app/shell/locale-switch.tsx`：中、En、跟随浏览器三个图标，语言名用它自己的文字写）。出问题时改回 false 即可回滚：跟随浏览器一律解析为 `zh-CN`，入口隐藏，显式存下的 `"en"` 仍然生效。
 - `index.html` 的内联脚本按同一规则在首屏前写好 `<html lang>`。脚本里的 `switchEnabled` 必须和常量同步，`i18n.test.ts` 会核对两者。
 - 切换语言 = 写入偏好后整页重载（`setLocalePreference`）。所以模块级缓存的格式化器、Query 里已经拼好的文字不需要订阅语言变化。`applyLocale` 用于在测试里不重载就换语言。
 
@@ -38,10 +38,11 @@
 ## 迁移进度检查
 
 - `node scripts/check-untranslated.mjs [目录…] [--list]`：列出还剩下的中文字面量和写死的 `"zh-CN"`，不统计测试、`messages.ts(x)`、`decoders.ts`（解码报错只用于开发诊断）、注释、写在其他文件里的 `defineMessages` 的 `zh` 段，以及只给开发者看的 `throw new …Error`、`new …DecodeError(` 和 `console.*`。
-- 例外写在 `scripts/untranslated-allowlist.txt` 里，每条注明原因。目前的例外：`decode.ts` 的解码诊断，以及 `time.ts` 里只取数字部分的日期格式化。
-- 每批收尾时，对本批目录运行这个脚本应输出 0。只有全量输出 0 之后，才能把 `LOCALE_SWITCH_ENABLED` 改成 true，并加上切换入口。
+- 例外写在 `scripts/untranslated-allowlist.txt` 里，每条注明原因，例如解码诊断、同时认中英文标点的正则、语言代码、后端写出的取值。
+- `npm run lint` 会在 ESLint 之后运行这个脚本，全量必须输出 0，CI 也因此检查。新写界面文字一律放进词条；确实不是界面文字的，加进例外并写明原因。
 
 ## 测试
 
-- Vitest 环境里偏好为空、开关关闭，所以是中文，现有中文断言不用动。
+- Vitest 环境里偏好为空，`src/test/setup.ts` 把浏览器首选语言设成 `zh-CN`，所以是中文，现有中文断言不用动。
 - 测英文时在 `beforeEach` 里调用 `applyLocale("en", "en")`，在 `afterEach` 里调用 `applyLocale("system", "zh-CN")`。参照 `shared/i18n/english.test.tsx`。
+- 英文界面的浏览器检查在 `e2e/locale.spec.ts`：浏览器语言决定登录页语言与 `<html lang>`；头像菜单切换后整页重载、刷新保持、选跟随浏览器回到默认；英文界面在 375、768、1280 宽度与深浅两种配色下不横向溢出、axe 无严重问题。新增主要页面时把路径加进它的页面清单。
