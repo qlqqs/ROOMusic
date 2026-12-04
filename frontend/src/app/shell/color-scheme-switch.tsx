@@ -3,12 +3,14 @@ import { useId } from "react";
 import { setColorSchemePreference, useColorScheme, type ColorSchemePreference } from "../../shared/lib/color-scheme";
 import { useTooltip } from "../../shared/ui";
 import styles from "./color-scheme-switch.module.css";
+import { messagesFor } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 三种配色：头像菜单的「外观」一行与「我的」页共用同一组图标与名称。 */
 export const colorSchemeOptions: readonly { value: ColorSchemePreference; label: string; icon: LucideIcon }[] = [
-  { value: "light", label: "浅色", icon: Sun },
-  { value: "dark", label: "深色", icon: Moon },
-  { value: "system", label: "跟随系统", icon: Monitor },
+  { value: "light", get label() { return messagesFor(shellMessages).light; }, icon: Sun },
+  { value: "dark", get label() { return messagesFor(shellMessages).dark; }, icon: Moon },
+  { value: "system", get label() { return messagesFor(shellMessages).system; }, icon: Monitor },
 ];
 
 /**

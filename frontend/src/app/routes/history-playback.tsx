@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { formatCount } from "../../shared/lib/number";
 import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { HISTORY_QUEUE_LIMIT, useHistoryQueue, type HistoryItemDTO } from "../../features/listening";
 import { usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
-import { QUEUE_FULL_TEXT, TrackActions } from "./track-actions";
+import { queueFullText, TrackActions } from "./track-actions";
 import { playerTrackOfSummary, unplayableReason } from "./track-playback";
 import styles from "./play-all.module.css";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 // 历史页的播放动作由 app 组合：listening 不导入 player（player 已导入 listening 的上报器），player 也不认识历史条目。
 // 行内动作是各页共用的 TrackActions（播放、心形、“更多”），“从历史中移除”作为这一页自己的菜单项接在后面。
@@ -15,15 +16,16 @@ import styles from "./play-all.module.css";
  * “更多”里有“下一首播放”“加入队列”“添加到歌单…”与“从历史中移除”。
  */
 export function HistoryTrackActions({ item, onRemove }: { item: HistoryItemDTO; onRemove: () => void }) {
+  const m = useMessages(routeMessages);
   const track = playerTrackOfSummary(item);
   return (
     <TrackActions
       track={track}
       present={item.present}
-      playLabel={`播放 ${track.title}`}
+      playLabel={m.playTrack(track.title)}
       playPlacement="lead"
-      retryHint="请在“播放全部”旁重试。"
-      extraActions={[{ id: "remove", label: "从历史中移除", onSelect: onRemove }]}
+      retryHint={m.retryAtPlayAll}
+      extraActions={[{ id: "remove", label: m.removeFromHistory, onSelect: onRemove }]}
     />
   );
 }
@@ -34,13 +36,14 @@ export function HistoryTrackActions({ item, onRemove }: { item: HistoryItemDTO; 
  * 一首都不能播放时不动当前队列。
  */
 export function HistoryPlayAll({ trailing }: { trailing?: ReactNode }) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const queue = useHistoryQueue();
   const [notice, setNotice] = useState("");
   // 只是“已选择 N 首”、没有跳过或省略时，结果只给读屏播报，不显示。
   const [quiet, setQuiet] = useState(false);
-  const disabledReason = capability.isError ? "无法检查播放能力，请重试。" : capability.data === undefined ? "正在检查播放能力…" : null;
+  const disabledReason = capability.isError ? m.checkPlaybackFailed : capability.data === undefined ? m.checkingPlayback : null;
   function start() {
     const table = capability.data;
     if (table === undefined) return;
@@ -50,16 +53,16 @@ export function HistoryPlayAll({ trailing }: { trailing?: ReactNode }) {
       onLoaded: (data) => {
         const tracks = data.items.filter((item) => unplayableReason(playerTrackOfSummary(item), item.present, table) === null).map(playerTrackOfSummary);
         const skipped = data.items.length - tracks.length;
-        const scope = data.truncated ? `播放历史过长，只选取最近的 ${formatCount(HISTORY_QUEUE_LIMIT)} 首。` : "";
+        const scope = data.truncated ? m.historyTruncated(HISTORY_QUEUE_LIMIT) : "";
         if (tracks.length === 0) {
-          setNotice(`${data.items.length === 0 ? "播放历史中已没有曲目" : `这 ${formatCount(data.items.length)} 首都无法播放`}，队列未更改。${scope}`);
+          setNotice([data.items.length === 0 ? m.historyEmpty : m.historyNonePlayable(data.items.length), scope].filter((part) => part !== "").join(m.sentenceJoin));
           return;
         }
         if (engine.playTracks(tracks) === "queue_full") {
-          setNotice(QUEUE_FULL_TEXT);
+          setNotice(queueFullText());
           return;
         }
-        const text = `已选择 ${formatCount(tracks.length)} 首${skipped === 0 ? "。" : `，跳过 ${formatCount(skipped)} 首不可播放的曲目。`}${scope}`;
+        const text = [m.historySelected(tracks.length, skipped), scope].filter((part) => part !== "").join(m.sentenceJoin);
         setNotice(text);
         setQuiet(skipped === 0 && scope === "");
       },
@@ -68,12 +71,12 @@ export function HistoryPlayAll({ trailing }: { trailing?: ReactNode }) {
   return (
     <div className={styles.playAll}>
       <div className={styles.actions}>
-        <PlayButton size="page" tone="ink" label={queue.pending ? "正在读取历史…" : "播放全部"} disabled={disabledReason !== null} busy={queue.pending} onClick={start} />
+        <PlayButton size="page" tone="ink" label={queue.pending ? m.loadingHistory : m.playAll} disabled={disabledReason !== null} busy={queue.pending} onClick={start} />
         {trailing}
       </div>
       {disabledReason === null ? null : <p>{disabledReason}</p>}
-      {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>重试检查</Button>} /> : null}
-      {queue.error === null ? null : <FailureNotice error={queue.error} title="无法读取历史" action={<Button onClick={start}>重试</Button>} />}
+      {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>{m.retryCheck}</Button>} /> : null}
+      {queue.error === null ? null : <FailureNotice error={queue.error} title={m.loadHistoryFailed} action={<Button onClick={start}>{m.retry}</Button>} />}
       <p role="status" className={quiet ? styles.quiet : undefined}>{notice}</p>
     </div>
   );

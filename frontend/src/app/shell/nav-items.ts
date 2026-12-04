@@ -1,5 +1,7 @@
 import { Award, Disc3, Heart, History, Inbox, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
 import type { UserRole } from "../../features/auth";
+import { messagesFor } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 管家的图标（星光，常见的 AI 标识）：侧栏、宽屏顶栏、窄屏标签栏与设置里的管家页共用。机器人只表示“模型写的值”，不用于管家。 */
 export const StewardIcon: LucideIcon = Sparkles;
@@ -24,17 +26,20 @@ export type NavItem = {
 
 // 只列真实可用的页面。扫描目录、成员、操作记录与备份在设置页里（入口在侧栏底部，固定在导航下方）。
 // 管理员的待办工具叫“管理”而不是“资料库”：常见音乐应用里“资料库”指自己的音乐，容易误会。
+/** 名字按当前语言取（getter），换语言重载后跟着换。 */
+const t = () => messagesFor(shellMessages);
+
 const navItems: readonly NavItem[] = [
-  { to: "/", label: "概览", icon: LayoutDashboard, adminOnly: false, group: "聆听" },
-  { to: "/steward", label: "管家", icon: StewardIcon, adminOnly: false, group: "聆听", steward: true, todo: "steward" },
-  { to: "/albums", label: "专辑", icon: Disc3, adminOnly: false, group: "聆听" },
-  { to: "/artists", label: "艺人", icon: MicVocal, adminOnly: false, group: "聆听", artists: true },
-  { to: "/me/liked", label: "我喜欢的音乐", icon: Heart, adminOnly: false, group: "我的音乐" },
-  { to: "/me/favorites", label: "我的收藏", icon: Star, adminOnly: false, group: "我的音乐" },
-  { to: "/me/ratings", label: "我的评分", icon: Award, adminOnly: false, group: "我的音乐" },
-  { to: "/me/history", label: "播放历史", icon: History, adminOnly: false, group: "我的音乐" },
-  { to: "/me/playlists", label: "我的歌单", icon: ListMusic, adminOnly: false, group: "我的音乐", playlists: true },
-  { to: "/inbox", label: "待处理", icon: Inbox, adminOnly: true, group: "管理", todo: "inbox" },
+  { to: "/", get label() { return t().overview; }, icon: LayoutDashboard, adminOnly: false, get group() { return t().groupListen; } },
+  { to: "/steward", get label() { return t().steward; }, icon: StewardIcon, adminOnly: false, get group() { return t().groupListen; }, steward: true, todo: "steward" },
+  { to: "/albums", get label() { return t().albums; }, icon: Disc3, adminOnly: false, get group() { return t().groupListen; } },
+  { to: "/artists", get label() { return t().artists; }, icon: MicVocal, adminOnly: false, get group() { return t().groupListen; }, artists: true },
+  { to: "/me/liked", get label() { return t().liked; }, icon: Heart, adminOnly: false, get group() { return t().groupMyMusic; } },
+  { to: "/me/favorites", get label() { return t().favorites; }, icon: Star, adminOnly: false, get group() { return t().groupMyMusic; } },
+  { to: "/me/ratings", get label() { return t().ratings; }, icon: Award, adminOnly: false, get group() { return t().groupMyMusic; } },
+  { to: "/me/history", get label() { return t().history; }, icon: History, adminOnly: false, get group() { return t().groupMyMusic; } },
+  { to: "/me/playlists", get label() { return t().playlists; }, icon: ListMusic, adminOnly: false, get group() { return t().groupMyMusic; }, playlists: true },
+  { to: "/inbox", get label() { return t().inbox; }, icon: Inbox, adminOnly: true, get group() { return t().groupManage; }, todo: "inbox" },
 ];
 
 /** 侧栏里这个地址的名字；不是侧栏入口时是 undefined（管家的页面上下文用它给列表页起名）。 */

@@ -10,6 +10,8 @@ import { AlbumCardPlay } from "./album-card-play";
 import styles from "./overview-page.module.css";
 import { CurationSummary } from "../../features/curation";
 import { InsightsNotice } from "../../features/insights";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 最近播放：卡片上的播放键由这里组合（listening 不导入 player）。 */
 function RecentPlays() {
@@ -24,10 +26,11 @@ function RecentPlays() {
  * 主内容窄时右栏整体排到主栏下面。
  */
 export function OverviewPage() {
+  const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   const isAdmin = viewer.role === "admin";
   return (
-    <Page title="概览">
+    <Page title={m.overview}>
       <div className={styles.layout}>
         <div className={styles.columns}>
           <div className={styles.main}>
@@ -39,7 +42,7 @@ export function OverviewPage() {
           </div>
           <div className={styles.side}>
             <LibraryStats />
-            <StatusTable title="资料库状态">
+            <StatusTable title={m.libraryStatus}>
               <ScanSummary canManage={isAdmin} />
               <AnalysisSummary />
               <AttentionSummary />

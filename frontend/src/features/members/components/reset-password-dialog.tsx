@@ -3,6 +3,8 @@ import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, TextField 
 import { passwordHint, validateNewPassword, type NewPasswordErrors } from "../../auth";
 import type { MemberDTO } from "../api/decoders";
 import styles from "./reset-password-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { memberMessages } from "../messages";
 
 type ResetPasswordDialogProps = {
   /** 要重置密码的成员；null 表示对话框关闭。 */
@@ -36,6 +38,7 @@ function ResetPasswordForm({
   onSubmit,
   onCancel,
 }: Omit<ResetPasswordDialogProps, "member"> & { member: MemberDTO; titleId: string; headingRef: RefObject<HTMLHeadingElement | null> }) {
+  const m = useMessages(memberMessages);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [errors, setErrors] = useState<NewPasswordErrors>({});
@@ -54,16 +57,16 @@ function ResetPasswordForm({
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title={`重置“${member.username}”的密码`} headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.resetTitle(member.username)} headingRef={headingRef} onClose={onCancel} closeDisabled={pending} />
       <DialogBody>
-        <p className={styles.body}>{member.disabled ? "该成员仍处于停用状态，重新启用后才能登录。" : "该成员需要使用新密码重新登录。"}</p>
+        <p className={styles.body}>{member.disabled ? m.resetBodyDisabled : m.resetBody}</p>
         <div className={styles.fields}>
           <TextField
             ref={passwordRef}
-            label="新密码"
+            label={m.newPassword}
             type="password"
             autoComplete="new-password"
-            description={passwordHint}
+            description={passwordHint()}
             value={password}
             error={errors.password ?? null}
             onChange={(event) => {
@@ -73,7 +76,7 @@ function ResetPasswordForm({
           />
           <TextField
             ref={confirmationRef}
-            label="确认新密码"
+            label={m.confirmNewPassword}
             type="password"
             autoComplete="new-password"
             value={confirmation}
@@ -87,10 +90,10 @@ function ResetPasswordForm({
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在重置…" : "重置密码"}
+          {pending ? m.resetting : m.resetPassword}
         </Button>
       </DialogFooter>
     </form>

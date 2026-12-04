@@ -27,6 +27,8 @@ import { DockResizer } from "./dock-resizer";
 import { TabBar } from "./tab-bar";
 import { useCatalogEpochSync } from "./use-catalog-epoch-sync";
 import { STEWARD_DOCK_ID, STEWARD_ENTRY_ID, TopBar } from "./top-bar";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 与外壳样式表的断点一致：窄于 768px 时没有侧栏，底部是标签栏。 */
 const NARROW = "(max-width: 767px)";
@@ -80,6 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function ShellFrame({ children }: { children: ReactNode }) {
+  const m = useMessages(shellMessages);
   const { viewer } = useViewerScope();
   // 只订阅“播放栏要不要显示”：外壳不随播放状态、音量等每次变化重绘。队列为空但有可重试的故障时，播放栏仍然显示，重试入口不会消失；
   // 有别的在线设备或别的设备上还有曲目时也显示，设备按钮在播放栏里。
@@ -178,11 +181,11 @@ function ShellFrame({ children }: { children: ReactNode }) {
     <div ref={frameRef} className={styles.frame} data-player={hasPlayer ? "visible" : undefined} data-steward={showDock ? "open" : undefined}>
       <PlayerAnnouncement />
       <a href="#main" className={styles.skipLink} onClick={skipToMain}>
-        跳到主要内容
+        {m.skipToContent}
       </a>
       <header className={styles.topbar}>
         <Brand />
-        <Button variant="icon" icon={<Search size={20} />} label="搜索全部音乐" onClick={() => setSearchOpen(true)} />
+        <Button variant="icon" icon={<Search size={20} />} label={m.searchAllMusic} onClick={() => setSearchOpen(true)} />
       </header>
       <div className={styles.sidebar}>
         <Brand />
@@ -211,10 +214,10 @@ function ShellFrame({ children }: { children: ReactNode }) {
       <ModalDialog open={searchOpen} titleId={searchTitleId} className={styles.searchSheet} onRequestClose={() => setSearchOpen(false)}>
         <div ref={searchContentRef} className={styles.searchContent}>
           <h2 id={searchTitleId} className={styles.searchTitle}>
-            搜索全部音乐
+            {m.searchAllMusic}
           </h2>
           <span className={styles.searchBack}>
-            <Button variant="icon" icon={<ArrowLeft size={20} />} label="返回" onClick={() => setSearchOpen(false)} />
+            <Button variant="icon" icon={<ArrowLeft size={20} />} label={m.back} onClick={() => setSearchOpen(false)} />
           </span>
           <SearchSheetBox currentQuery={searchQuery} onNavigate={() => setSearchOpen(false)} />
         </div>

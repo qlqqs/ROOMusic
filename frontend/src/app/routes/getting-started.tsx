@@ -5,13 +5,16 @@ import { useCatalogStats } from "../../features/catalog";
 import { useCurationSettings } from "../../features/curation";
 import { useLibrarySetup } from "../../features/library";
 import { AgentSettingsLink, useStewardEntry } from "../../features/steward";
-import { formatCount } from "../../shared/lib/number";
 import { Button, buttonClassName, Panel, ProcessRow, ProcessTable, VisuallyHidden } from "../../shared/ui";
 import { StewardIcon } from "../shell/nav-items";
 import { gettingStartedSteps, readCollapsed, writeCollapsed, type GettingStartedStep, type StepKey } from "./getting-started-steps";
 import styles from "./getting-started.module.css";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
-const names: Record<StepKey, string> = { library: "音乐目录", steward: "管家模型", curation: "自动整理" };
+function nameOf(key: StepKey, m: (typeof routeMessages)["en"]): string {
+  return key === "library" ? m.stepLibrary : key === "steward" ? m.stepSteward : m.stepCuration;
+}
 
 const icons: Record<StepKey, ReactNode> = {
   library: <FolderOpen size={16} />,
@@ -22,26 +25,27 @@ const icons: Record<StepKey, ReactNode> = {
 const linkClass = buttonClassName("outline");
 
 function StepAction({ step }: { step: GettingStartedStep }) {
+  const m = useMessages(routeMessages);
   switch (step.action) {
     case "add-root":
       return (
         <Link to="/settings/library" className={linkClass}>
           <FolderPlus size={16} aria-hidden="true" />
-          添加目录
+          {m.addFolder}
         </Link>
       );
     case "view-library":
       return (
         <Link to="/settings/library" className={linkClass}>
-          查看
+          {m.view}
         </Link>
       );
     case "steward":
-      return <AgentSettingsLink className={linkClass}>去设置</AgentSettingsLink>;
+      return <AgentSettingsLink className={linkClass}>{m.goToSettings}</AgentSettingsLink>;
     case "curation":
       return (
         <Link to="/settings/library" search={{ tab: "curation" }} className={linkClass}>
-          去设置
+          {m.goToSettings}
         </Link>
       );
     case null:
@@ -54,6 +58,7 @@ function StepAction({ step }: { step: GettingStartedStep }) {
  * 四项数据都读到才出现（读取失败时不出现）；三步都完成时整块不出现。标题行写剩余步数，可以收起，收起状态记在这个浏览器上。
  */
 export function GettingStarted({ userId }: { userId: string }) {
+  const m = useMessages(routeMessages);
   const library = useLibrarySetup();
   const stats = useCatalogStats();
   const steward = useStewardEntry();
@@ -75,14 +80,14 @@ export function GettingStarted({ userId }: { userId: string }) {
   };
   return (
     <Panel
-      title="开始使用"
+      title={m.gettingStarted}
       action={
         <span className={styles.header}>
-          <span className={styles.left}>还差 {formatCount(left)} 步</span>
+          <span className={styles.left}>{m.stepsLeft(left)}</span>
           <Button
             variant="icon"
             icon={collapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-            label={collapsed ? "展开开始使用" : "收起开始使用"}
+            label={collapsed ? m.expandGettingStarted : m.collapseGettingStarted}
             aria-expanded={!collapsed}
             aria-controls={listId}
             onClick={toggle}
@@ -91,16 +96,16 @@ export function GettingStarted({ userId }: { userId: string }) {
       }
     >
       <div id={listId} className={styles.card} hidden={collapsed}>
-        <ProcessTable label="开始使用的步骤">
+        <ProcessTable label={m.gettingStartedSteps}>
           {steps.map((step) => (
             <ProcessRow
               key={step.key}
               icon={step.done ? <CircleCheck size={16} className={styles.done} /> : icons[step.key]}
-              name={names[step.key]}
+              name={nameOf(step.key, m)}
               status={
                 <>
                   {step.status}
-                  {step.done ? <VisuallyHidden>，已完成</VisuallyHidden> : null}
+                  {step.done ? <VisuallyHidden>{m.stepDone}</VisuallyHidden> : null}
                 </>
               }
               action={step.action === null ? undefined : <StepAction step={step} />}

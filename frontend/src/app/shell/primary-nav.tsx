@@ -12,6 +12,8 @@ import { NewPlaylistButton } from "./new-playlist-button";
 import { visibleNavGroups, type NavItem } from "./nav-items";
 import { useNowPlayingOrigin } from "./playback-origin";
 import styles from "./primary-nav.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 艺人入口只在后端有艺人能力（整理中或已就绪）时出现；unavailable、状态还没读到或读取失败时不出现。 */
 export function useArtistsAvailable(): boolean {
@@ -21,12 +23,13 @@ export function useArtistsAvailable(): boolean {
 
 /** 主导航：导航用链接，当前页由 aria-current 表达。 */
 export function PrimaryNav({ role }: { role: UserRole }) {
+  const m = useMessages(shellMessages);
   const artists = useArtistsAvailable();
   const steward = useStewardEntry();
   const todoCounts = { inbox: useCachedInboxCount(), steward: steward.unread };
   const nowPlaying = useNowPlayingOrigin();
   return (
-    <nav className={styles.nav} aria-label="主导航">
+    <nav className={styles.nav} aria-label={m.mainNavigation}>
       {visibleNavGroups(role, { artists, steward: steward.available }).map((group) => (
         <div key={group.label ?? "default"} className={styles.group}>
           {group.label === null ? null : <p className={styles.groupLabel}>{group.label}</p>}
@@ -52,17 +55,16 @@ export function PrimaryNav({ role }: { role: UserRole }) {
 
 /** 侧栏底部的设置：固定在导航下方、不随导航滚动；在任何设置栏目里都是当前项。 */
 export function SidebarSettingsLink() {
+  const m = useMessages(shellMessages);
   return (
     <Link to="/settings" className={styles.link}>
       <Settings size={18} aria-hidden="true" />
-      <span className={styles.label}>设置</span>
+      <span className={styles.label}>{m.settings}</span>
     </Link>
   );
 }
 
-const todoDescriptions = { inbox: "项待处理", steward: "个对话有新回答" } as const;
 
-const NOW_PLAYING_TEXT = "正在播放这里的曲目";
 
 /** 正在播放的来源旁的三根音柱：真的在播放时跳动，暂停、加载时与减少动态效果时静止。装饰性的，文字经 aria-describedby 给读屏。 */
 function NowPlayingBars({ playing }: { playing: boolean }) {
@@ -80,6 +82,7 @@ function NowPlayingBars({ playing }: { playing: boolean }) {
  * 正在播放的来源（“我喜欢的音乐”）右侧有音柱，同样经 aria-describedby 说明。
  */
 function NavLinkItem({ item, count, marker }: { item: NavItem; count: number | null; marker: { playing: boolean } | null }) {
+  const m = useMessages(shellMessages);
   const descriptionId = useId();
   const showCount = item.todo !== undefined && count !== null && count > 0;
   const described = showCount || marker !== null;
@@ -97,11 +100,11 @@ function NavLinkItem({ item, count, marker }: { item: NavItem; count: number | n
       </Link>
       {showCount && item.todo !== undefined ? (
         <span id={descriptionId} hidden>
-          {formatCount(count)} {todoDescriptions[item.todo]}
+          {item.todo === "inbox" ? m.inboxCount(formatCount(count)) : m.stewardUnread(formatCount(count))}
         </span>
       ) : marker !== null ? (
         <span id={descriptionId} hidden>
-          {NOW_PLAYING_TEXT}
+          {m.nowPlayingHere}
         </span>
       ) : null}
     </li>
@@ -115,6 +118,7 @@ type NowPlaying = ReturnType<typeof useNowPlayingOrigin>;
 
 /** “我的歌单”：名字是去歌单列表页的链接，旁边是“新建歌单”（＋）与展开收起按钮。 */
 function PlaylistsNavItem({ item, nowPlaying }: { item: NavItem; nowPlaying: NowPlaying }) {
+  const m = useMessages(shellMessages);
   const listId = useId();
   const [expanded, setExpanded] = useState(() => window.localStorage.getItem(EXPANDED_KEY) !== "0");
   const toggle = () => {
@@ -135,8 +139,8 @@ function PlaylistsNavItem({ item, nowPlaying }: { item: NavItem; nowPlaying: Now
           <Button
             variant="icon"
             icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-            label="歌单列表"
-            tooltip={expanded ? "收起" : "展开"}
+            label={m.playlistList}
+            tooltip={expanded ? m.collapse : m.expand}
             aria-expanded={expanded}
             aria-controls={expanded ? listId : undefined}
             onClick={toggle}
@@ -155,6 +159,7 @@ function PlaylistsNavItem({ item, nowPlaying }: { item: NavItem; nowPlaying: Now
  * 列表元素始终在（加载中、出错或没有歌单时是空的），展开按钮的 aria-controls 才总有指向。
  */
 function PlaylistLinks({ id, nowPlaying }: { id: string; nowPlaying: NowPlaying }) {
+  const m = useMessages(shellMessages);
   const data = usePlaylists(1).data;
   const descriptionId = useId();
   return (
@@ -176,7 +181,7 @@ function PlaylistLinks({ id, nowPlaying }: { id: string; nowPlaying: NowPlaying 
             </Link>
             {current ? (
               <span id={descriptionId} hidden>
-                {NOW_PLAYING_TEXT}
+                {m.nowPlayingHere}
               </span>
             ) : null}
           </li>
@@ -185,7 +190,7 @@ function PlaylistLinks({ id, nowPlaying }: { id: string; nowPlaying: NowPlaying 
       {data !== undefined && data.pagination.total > data.items.length ? (
         <li>
           <Link to="/me/playlists" className={styles.sublink} data-kind="all" activeOptions={{ exact: true }}>
-            <span className={styles.sublabel}>全部歌单</span>
+            <span className={styles.sublabel}>{m.allPlaylists}</span>
           </Link>
         </li>
       ) : null}

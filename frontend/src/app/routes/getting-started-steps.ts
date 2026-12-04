@@ -1,4 +1,5 @@
-import { formatCount } from "../../shared/lib/number";
+import { messagesFor } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 清单的三步，按做的顺序。 */
 export type StepKey = "library" | "steward" | "curation";
@@ -19,16 +20,17 @@ export type GettingStartedInput = {
 };
 
 function libraryStep({ library, albums }: GettingStartedInput): GettingStartedStep {
+  const m = messagesFor(routeMessages);
   if (library.roots > 0 && albums > 0) {
-    return { key: "library", done: true, status: `${formatCount(library.roots)} 个目录，${formatCount(albums)} 张专辑`, action: null };
+    return { key: "library", done: true, status: m.libraryReady(library.roots, albums), action: null };
   }
-  if (library.roots === 0) return { key: "library", done: false, status: "还没有音乐目录", action: "add-root" };
+  if (library.roots === 0) return { key: "library", done: false, status: m.noFolders, action: "add-root" };
   const scan = library.scan;
   if (scan !== null) {
-    const status = scan.stopping ? "正在停止扫描" : scan.percent === null ? "正在准备扫描" : `正在扫描 ${scan.percent}%`;
+    const status = scan.stopping ? m.stoppingScan : scan.percent === null ? m.preparingScan : m.scanning(scan.percent);
     return { key: "library", done: false, status, action: null };
   }
-  return { key: "library", done: false, status: "还没有扫到专辑", action: "view-library" };
+  return { key: "library", done: false, status: m.noAlbumsYet, action: "view-library" };
 }
 
 /**
@@ -36,14 +38,15 @@ function libraryStep({ library, albums }: GettingStartedInput): GettingStartedSt
  * 完成的步骤留在原位打勾，不移走，剩余步数变化时其他行不跳动。
  */
 export function gettingStartedSteps(input: GettingStartedInput): GettingStartedStep[] {
+  const m = messagesFor(routeMessages);
   return [
     libraryStep(input),
     input.stewardConfigured
-      ? { key: "steward", done: true, status: "已接上", action: null }
-      : { key: "steward", done: false, status: "接上你自己的模型后，可以对话、查询和整理曲库", action: "steward" },
+      ? { key: "steward", done: true, status: m.stewardConnected, action: null }
+      : { key: "steward", done: false, status: m.stewardPitch, action: "steward" },
     input.curation.everEnabled
-      ? { key: "curation", done: true, status: input.curation.enabled ? "已打开" : "已关闭", action: null }
-      : { key: "curation", done: false, status: "自动补全封面、歌词和缺失的信息，每一项都可以撤销", action: "curation" },
+      ? { key: "curation", done: true, status: input.curation.enabled ? m.curationOn : m.curationOff, action: null }
+      : { key: "curation", done: false, status: m.curationPitch, action: "curation" },
   ];
 }
 

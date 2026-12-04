@@ -1,7 +1,9 @@
-import { describeFailure, isHttpFailure } from "../../../shared/api";
+import { describeError, isHttpFailure } from "../../../shared/api";
 import { Notice, useResultToast, type ToastInput } from "../../../shared/ui";
 import type { MemberCommand, MemberCommandState } from "../hooks/use-member-commands";
 import { memberFailureMessages, resetPasswordFailureMessages } from "./member-messages";
+import { messagesFor } from "../../../shared/i18n";
+import { memberMessages } from "../messages";
 
 type MemberCommandNoticeProps = {
   state: MemberCommandState;
@@ -10,42 +12,41 @@ type MemberCommandNoticeProps = {
 };
 
 function successText(command: MemberCommand): string {
+  const m = messagesFor(memberMessages);
   switch (command.kind) {
     case "create":
-      return `已创建成员“${command.username}”`;
+      return m.created(command.username);
     case "disable":
-      return `已停用成员“${command.member.username}”，该成员已退出登录`;
+      return m.disabled(command.member.username);
     case "enable":
-      return `已重新启用成员“${command.member.username}”`;
+      return m.enabled(command.member.username);
     case "revoke":
-      return `成员“${command.member.username}”已退出所有设备，需要重新登录`;
+      return m.revoked(command.member.username);
     case "reset-password":
-      return `已重置成员“${command.member.username}”的密码`;
+      return m.passwordReset(command.member.username);
   }
 }
 
 /** 结果的文字：成功、明确的拒绝（4xx）与结果不确定；不属于这个位置的结果是 null。 */
 function resultOf(state: MemberCommandState, scope: MemberCommandNoticeProps["scope"]): ToastInput | null {
+  const m = messagesFor(memberMessages);
   if (state.status !== "succeeded" && state.status !== "failed") return null;
   const inDialog = state.status === "failed" && state.command.kind === "create";
   if (inDialog !== (scope === "create")) return null;
   if (state.status === "succeeded") return { key: "member-command", tone: "success", message: successText(state.command) };
   if (state.command.kind === "create" && isHttpFailure(state.failure, 409, "username_taken")) return null;
   const resetting = state.command.kind === "reset-password";
-  const description =
-    state.failure === null
-      ? { message: "发生未知错误，请刷新页面后重试。", requestId: null }
-      : describeFailure(state.failure, { context: "write", messages: resetting ? resetPasswordFailureMessages : memberFailureMessages });
+  const description = describeError(state.error, { context: "write", messages: resetting ? resetPasswordFailureMessages() : memberFailureMessages() });
   // 列表看不出密码有没有换：重置的结果不确定时直接请用户再重置一次（再设一次同样的密码没有坏处）。
   if (resetting && state.uncertain) {
-    return { key: "member-command", tone: "error", title: "无法确认结果", requestId: description.requestId, message: "无法确认密码是否已重置，请再次重置。" };
+    return { key: "member-command", tone: "error", title: m.outcomeUnknown, requestId: description.requestId, message: m.resetOutcomeUnknown };
   }
   return {
     key: "member-command",
     tone: "error",
-    title: state.uncertain ? "无法确认结果" : "无法完成操作",
+    title: state.uncertain ? m.outcomeUnknown : m.actionFailed,
     requestId: description.requestId,
-    message: state.uncertain ? `${description.message}列表已刷新，请确认成员的当前状态后再操作。` : description.message,
+    message: state.uncertain ? m.refreshedCheckState(description.message) : description.message,
   };
 }
 

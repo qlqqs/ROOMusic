@@ -40,3 +40,16 @@ export function useActiveScan(expectScan = false) {
 
   return query;
 }
+
+/**
+ * 只读活动扫描（与 useActiveScan 同一份缓存），自己不轮询、不触发扫描后的刷新。
+ * 同页已有 useActiveScan 负责轮询与刷新时用（概览“开始使用”清单与资料库状态表同在概览），避免每个实例各刷新一次 catalog。
+ */
+export function useActiveScanSnapshot() {
+  const { generation } = useViewerScope();
+  return useQuery({
+    queryKey: libraryKeys.activeScan(generation),
+    queryFn: ({ signal }) => fetchActiveScan(signal),
+    select: (response) => response.data.scan,
+  });
+}

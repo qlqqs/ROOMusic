@@ -4,8 +4,10 @@ import { useCurrentTrackMarker, usePlaybackCapabilities, usePlayerEngine } from 
 import { Button, FailureNotice, PlayButton, useToast } from "../../shared/ui";
 import { AlbumCardPlay } from "./album-card-play";
 import { ArtistRowPlay } from "./artist-row-play";
-import { QUEUE_FULL_TEXT, TrackActions } from "./track-actions";
+import { queueFullText, TrackActions } from "./track-actions";
 import { playerTrackOfSummary, unplayableReason } from "./track-playback";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 // 搜索里的播放由 app 组合：search 不导入 player 与 personal，player 也不认识搜索结果。
 // 结果页曲目行的动作是各页共用的 TrackActions（播放、心形、“更多”里的下一首播放、加入队列、添加到歌单…），与历史、收藏、歌单页一致；
@@ -15,15 +17,17 @@ import { playerTrackOfSummary, unplayableReason } from "./track-playback";
  * 一行的动作：“播放”替换当前队列并只播放这一首；文件缺失或不能播放时播放与入队不可用，但仍可以收藏、加入歌单。
  */
 export function SearchTrackActions({ item }: { item: SearchTrackItemDTO }) {
+  const m = useMessages(routeMessages);
   const track = playerTrackOfSummary(item);
-  return <TrackActions track={track} present={item.present} playLabel={`播放 ${track.title}`} retryHint="请在曲目列表上方重试。" />;
+  return <TrackActions track={track} present={item.present} playLabel={m.playTrack(track.title)} retryHint={m.retryAboveTracks} />;
 }
 
 /** 曲目列表上方：无法检查播放能力时给一次重试（不在每一行重复）；能检查时不渲染。 */
 export function SearchPlaybackNotice() {
+  const m = useMessages(routeMessages);
   const capability = usePlaybackCapabilities();
   if (!capability.isError) return null;
-  return <FailureNotice error={capability.error} title="无法检查播放能力" action={<Button onClick={() => void capability.refetch()}>重试检查</Button>} />;
+  return <FailureNotice error={capability.error} title={m.checkPlaybackFailedTitle} action={<Button onClick={() => void capability.refetch()}>{m.retryCheck}</Button>} />;
 }
 
 /**
@@ -31,6 +35,7 @@ export function SearchPlaybackNotice() {
  * nowPlaying 给建议里同一首的封面画音柱。
  */
 export function useSearchTrackPlay(): { onPlayTrack: (item: SearchTrackItemDTO) => void; nowPlaying: SearchNowPlaying } {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const toast = useToast();
@@ -38,18 +43,18 @@ export function useSearchTrackPlay(): { onPlayTrack: (item: SearchTrackItemDTO) 
   const onPlayTrack = useCallback(
     (item: SearchTrackItemDTO) => {
       const track = playerTrackOfSummary(item);
-      const reason = item.present && capability.isError ? "无法检查播放能力，请稍后重试。" : unplayableReason(track, item.present, capability.data);
+      const reason = item.present && capability.isError ? m.checkPlaybackFailedLater : unplayableReason(track, item.present, capability.data);
       if (reason !== null) {
-        toast.show({ key: "search-play", tone: "warning", message: `《${track.title}》${reason}` });
+        toast.show({ key: "search-play", tone: "warning", message: m.unplayableTitle(track.title, reason) });
         return;
       }
       if (engine.playTracks([track]) === "queue_full") {
-        toast.show({ key: "search-play", tone: "warning", message: QUEUE_FULL_TEXT });
+        toast.show({ key: "search-play", tone: "warning", message: queueFullText() });
         return;
       }
-      toast.show({ key: "search-play", tone: "info", message: `正在播放《${track.title}》` });
+      toast.show({ key: "search-play", tone: "info", message: m.nowPlayingTitle(track.title) });
     },
-    [engine, capability.isError, capability.data, toast],
+    [engine, capability.isError, capability.data, toast, m],
   );
   const nowPlaying = marker.trackId === undefined ? null : { trackId: marker.trackId, playing: marker.playing };
   return { onPlayTrack, nowPlaying };
@@ -63,10 +68,11 @@ export function SearchBestMatchPlay({ best }: { best: BestMatch }) {
 }
 
 function BestTrackPlay({ item }: { item: SearchTrackItemDTO }) {
+  const m = useMessages(routeMessages);
   const { onPlayTrack } = useSearchTrackPlay();
   const capability = usePlaybackCapabilities();
   const track = playerTrackOfSummary(item);
   const reason = unplayableReason(track, item.present, capability.data);
-  return <PlayButton size="card" tone="accent" label={`播放 ${track.title}`} tooltip={reason ?? undefined} disabled={reason !== null} onClick={() => onPlayTrack(item)} />;
+  return <PlayButton size="card" tone="accent" label={m.playTrack(track.title)} tooltip={reason ?? undefined} disabled={reason !== null} onClick={() => onPlayTrack(item)} />;
 }
 

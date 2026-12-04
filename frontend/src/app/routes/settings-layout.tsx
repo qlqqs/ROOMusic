@@ -4,6 +4,8 @@ import { useViewerScope } from "../../features/auth";
 import { groupSettingsSections, settingsSectionAt, visibleSettingsSections } from "./settings-sections";
 import styles from "./settings-layout.module.css";
 import { useScrollFade } from "../../shared/lib/use-scroll-fade";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /**
  * 设置页：≥1024px 左侧分栏（栏首“设置”，管理员栏目在“管理”小标题下），更窄时内容上方一行可横向滑动的胶囊标签（不显示小标题），
@@ -12,6 +14,7 @@ import { useScrollFade } from "../../shared/lib/use-scroll-fade";
  * 布局不渲染 h1：每一栏的内容自带 Page，仍是该页唯一的 h1 与文档标题。权限由各栏路由的 AdminGate 把关，这里只决定列出哪些栏。
  */
 export function SettingsLayout() {
+  const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   const groupId = useId();
   const wide = useLocation({ select: (location) => settingsSectionAt(location.pathname)?.wide === true });
@@ -19,8 +22,8 @@ export function SettingsLayout() {
   const tabs = useScrollEdges(pathname);
   return (
     <div className={styles.settings}>
-      <nav aria-label="设置" className={styles.nav}>
-        <p className={styles.navTitle}>设置</p>
+      <nav aria-label={m.settings} className={styles.nav}>
+        <p className={styles.navTitle}>{m.settings}</p>
         <div ref={tabs} className={styles.tabs}>
           {groupSettingsSections(visibleSettingsSections(viewer.role)).map(({ group, sections }, index) => (
             <div key={group ?? ""} className={styles.section}>

@@ -6,16 +6,19 @@ import { StewardIcon } from "./nav-items";
 import { useArtistsAvailable } from "./primary-nav";
 import { StewardMarks, stewardStatusText } from "./steward-marks";
 import styles from "./tab-bar.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
+import { messagesFor } from "../../shared/i18n";
 
 type Tab = { id: "overview" | "albums" | "artists" | "steward" | "me"; to: "/" | "/albums" | "/artists" | "/steward" | "/me"; label: string; icon: LucideIcon };
 
 // 管家的标签名取自设置里的名字。
 const tabs: readonly Tab[] = [
-  { id: "overview", to: "/", label: "概览", icon: LayoutDashboard },
-  { id: "albums", to: "/albums", label: "专辑", icon: Disc3 },
-  { id: "artists", to: "/artists", label: "艺人", icon: MicVocal },
-  { id: "steward", to: "/steward", label: "管家", icon: StewardIcon },
-  { id: "me", to: "/me", label: "我的", icon: Heart },
+  { id: "overview", to: "/", get label() { return messagesFor(shellMessages).overview; }, icon: LayoutDashboard },
+  { id: "albums", to: "/albums", get label() { return messagesFor(shellMessages).albums; }, icon: Disc3 },
+  { id: "artists", to: "/artists", get label() { return messagesFor(shellMessages).artists; }, icon: MicVocal },
+  { id: "steward", to: "/steward", get label() { return messagesFor(shellMessages).steward; }, icon: StewardIcon },
+  { id: "me", to: "/me", get label() { return messagesFor(shellMessages).me; }, icon: Heart },
 ];
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
@@ -38,6 +41,7 @@ export function tabAt(pathname: string): Tab["id"] | null {
  * 外壳按它的实际高度给迷你播放栏与主内容留位置。
  */
 export function TabBar({ ref }: { ref: RefObject<HTMLElement | null> }) {
+  const m = useMessages(shellMessages);
   const artists = useArtistsAvailable();
   const steward = useStewardEntry();
   const current = useRouterState({ select: (state) => tabAt(state.location.pathname) });
@@ -46,7 +50,7 @@ export function TabBar({ ref }: { ref: RefObject<HTMLElement | null> }) {
   const status = stewardStatusText(activity);
   const unread = steward.unread > 0;
   return (
-    <nav ref={ref} className={styles.bar} aria-label="主导航">
+    <nav ref={ref} className={styles.bar} aria-label={m.mainNavigation}>
       <ul className={styles.list}>
         {tabs
           .filter((tab) => (tab.id !== "artists" || artists) && (tab.id !== "steward" || (steward.available && (steward.configured || unread))))

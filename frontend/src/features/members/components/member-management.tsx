@@ -10,6 +10,8 @@ import { MemberActionDialog, type MemberAction } from "./member-action-dialog";
 import { MemberCommandNotice } from "./member-command-notice";
 import { MemberTable } from "./member-table";
 import { ResetPasswordDialog } from "./reset-password-dialog";
+import { useMessages } from "../../../shared/i18n";
+import { memberMessages } from "../messages";
 
 const toTarget = (member: MemberDTO) => ({ id: member.id, username: member.username });
 
@@ -19,6 +21,7 @@ const toTarget = (member: MemberDTO) => ({ id: member.id, username: member.usern
  * 因为成员写操作没有幂等保证，结果不确定时不提供重试，只刷新列表让用户核对。
  */
 export function MemberManagement() {
+  const m = useMessages(memberMessages);
   const { viewer } = useViewerScope();
   const members = useMembers();
   const commands = useMemberCommands();
@@ -36,7 +39,7 @@ export function MemberManagement() {
   return (
     <>
       <SettingsGroup
-        title="成员列表"
+        title={m.memberList}
         action={
           <Button
             icon={<UserPlus size={16} />}
@@ -45,12 +48,12 @@ export function MemberManagement() {
               setCreating(true);
             }}
           >
-            新建成员
+            {m.newMember}
           </Button>
         }
       >
         <MemberCommandNotice state={state} scope="list" />
-        <QueryContent query={members} loading={<Skeleton label="正在加载成员…" lines={3} />}>
+        <QueryContent query={members} loading={<Skeleton label={m.loadingMembers} lines={3} />}>
           {(items) => (
             <MemberTable
               members={items}

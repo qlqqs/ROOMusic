@@ -16,16 +16,19 @@ import { renderStewardArt, renderStewardPlay, renderStewardPlaybackCard } from "
 import { useArtistDataRefresh } from "../routes/use-artist-refresh";
 import { useReleaseDataRefresh } from "../routes/use-release-refresh";
 import { navLabelOf } from "./nav-items";
+import { messagesFor } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 // 管家的页面上下文与数据刷新的接线（C5、C6）：steward 不导入其他 feature，“正在看”“正在播放”由这里从路由、查询缓存与播放器组合，
 // 管家的工具改了收藏、歌单、播放历史或曲库之后，按这里给的查询键让缓存失效。
 
 /** 列表页等没有对象的页面：侧栏里没有的几个页面的名字。 */
-const extraPageNames: Readonly<Record<string, string>> = { "/me": "我的", "/search": "搜索结果" };
-
 function pageNameOf(pathname: string): string | undefined {
-  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "设置";
-  return navLabelOf(pathname) ?? extraPageNames[pathname];
+  const m = messagesFor(shellMessages);
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) return m.settings;
+  if (pathname === "/me") return m.me;
+  if (pathname === "/search") return m.searchResults;
+  return navLabelOf(pathname);
 }
 
 /** 缓存里最近读到的那份数据取出的标题；没有读过时是 undefined。只看缓存，不发请求。 */

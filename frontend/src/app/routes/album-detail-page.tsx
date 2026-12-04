@@ -8,12 +8,13 @@ import { AdoptNamesButton, ReleaseMatchResults } from "../../features/curation";
 import { AddToPlaylistButton, FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurrentTrackMarker } from "../../features/player";
 import { useViewerScope } from "../../features/auth";
-import { formatCount } from "../../shared/lib/number";
 import { MenuButton, type MenuAction } from "../../shared/ui";
-import { QUEUE_FULL_TEXT, TrackActions } from "./track-actions";
+import { queueFullText, TrackActions } from "./track-actions";
 import { unplayableReason } from "./track-playback";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import styles from "./album-detail-page.module.css";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 type AlbumDetailPageProps = {
   groupId: string;
@@ -48,6 +49,7 @@ const noActions: readonly MenuAction[] = [];
  * 把当前版本整张加入歌单、“更多操作”（下一首播放、加入队列，管理员另有“管理”分组）；下方是播放的状态与结果、管理员的线索与结果提示。
  */
 function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel = null }: { release: ReleaseDetailDTO; groupId: string; adminActions?: readonly MenuAction[]; adminPanel?: ReactNode }) {
+  const m = useMessages(routeMessages);
   const playback = useAlbumPlayback({ release, groupId });
   const count = release.media.reduce((total, medium) => total + medium.tracks.length, 0);
   return (
@@ -59,8 +61,8 @@ function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel
         </span>
         <FavoriteButton target={{ kind: "album", id: groupId, title: release.title }} />
         <RatingControl target={{ kind: "album", id: groupId, title: release.title }} placement="header" />
-        <AddToPlaylistButton iconOnly trackIds={() => trackIdsOf(release)} subject={`《${release.title}》的 ${formatCount(count)} 首`} disabled={count === 0} />
-        <MenuButton label="更多操作" iconOnly icon={<MoreHorizontal size={18} />} actions={[...playback.actions, ...adminActions]} />
+        <AddToPlaylistButton iconOnly trackIds={() => trackIdsOf(release)} subject={m.albumTracksSubject(release.title, count)} disabled={count === 0} />
+        <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={18} />} actions={[...playback.actions, ...adminActions]} />
       </div>
       {playback.status}
       {adminPanel}
@@ -91,22 +93,23 @@ const renderTrackFacts = (trackId: string) => <TrackLoudness trackId={trackId} /
  * 菜单（含右键）最后多一项“曲目信息”：选中这一行并把焦点移到右栏的曲目信息。
  */
 function AlbumTrackActions({ release, track, groupId, showInfo, onEdit }: { release: ReleaseDetailDTO; track: ReleaseTrackDTO; groupId: string; showInfo: () => void; onEdit: ((track: ReleaseTrackDTO) => void) | undefined }) {
+  const m = useMessages(routeMessages);
   const item = playerTrackOf(release, track, groupId);
-  const info: MenuAction = { id: "info", label: "曲目信息", icon: <Info size={16} />, onSelect: showInfo };
+  const info: MenuAction = { id: "info", label: m.trackInfo, icon: <Info size={16} />, onSelect: showInfo };
   return (
     <TrackActions
-      extraActions={onEdit === undefined ? [info] : [{ id: "correct", label: "修正曲目信息…", icon: <PencilLine size={16} />, onSelect: () => onEdit(track) }, info]}
+      extraActions={onEdit === undefined ? [info] : [{ id: "correct", label: m.correctTrackInfo, icon: <PencilLine size={16} />, onSelect: () => onEdit(track) }, info]}
       track={item}
       present
       playPlacement="lead"
       albumLink={false}
-      playLabel="从此曲目开始播放"
-      retryHint="请在专辑头部重试。"
+      playLabel={m.playFromTrack}
+      retryHint={m.retryAtAlbumHeader}
       onPlay={({ engine, table }) => {
         const playable = playerTracksOf(release, groupId).filter((entry) => unplayableReason(entry, true, table) === null);
-        if (engine.playTracks(playable, playable.findIndex((entry) => entry.trackId === track.id)) === "queue_full") return QUEUE_FULL_TEXT;
+        if (engine.playTracks(playable, playable.findIndex((entry) => entry.trackId === track.id)) === "queue_full") return queueFullText();
         const skipped = release.media.reduce((total, medium) => total + medium.tracks.length, 0) - playable.length;
-        return skipped > 0 ? `跳过 ${skipped} 首不可播放的曲目。` : "";
+        return m.skippedUnplayable(skipped);
       }}
     />
   );

@@ -7,9 +7,11 @@ import type { StewardReferenceArt, StewardReferencePlay } from "../../features/s
 import { Button, useResultToast, useToast } from "../../shared/ui";
 import { useRecordPlaybackOrigin } from "../shell/playback-origin";
 import { personalQueueNotice, playableOf } from "./personal-playback";
-import { QUEUE_FULL_TEXT } from "./track-actions";
+import { queueFullText } from "./track-actions";
 import { playerTrackOfSummary, unplayableReason } from "./track-playback";
 import styles from "./steward-references.module.css";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 // 管家对话卡片的封面、播放键与播放控制卡（由 app 组合：steward 不导入 catalog、personal 与 player）。
 // 播放的结果用顶部提示（同一个 key，连续播放只留最新一条）。
@@ -48,6 +50,7 @@ const playIcon = <Play size={16} fill="currentColor" />;
 
 /** 放整张版本（专辑放代表版本）里能播放的曲目，替换当前队列。 */
 function ReleasePlay({ releaseId, groupId, title }: { releaseId: string; groupId: string; title: string }) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const loadRelease = useReleaseLoader();
@@ -60,21 +63,22 @@ function ReleasePlay({ releaseId, groupId, title }: { releaseId: string; groupId
     try {
       const detail = await loadRelease(releaseId);
       const tracks = playerTracksOf(detail, groupId).filter((track) => unplayableReason(track, true, table) === null);
-      if (tracks.length === 0) toast.show({ key: playToast, tone: "warning", message: `《${title}》没有能播放的曲目。` });
-      else if (engine.playTracks(tracks) === "queue_full") toast.show({ key: playToast, tone: "warning", message: QUEUE_FULL_TEXT });
-      else toast.show({ key: playToast, tone: "info", message: `正在播放《${title}》` });
+      if (tracks.length === 0) toast.show({ key: playToast, tone: "warning", message: m.noPlayableIn(title) });
+      else if (engine.playTracks(tracks) === "queue_full") toast.show({ key: playToast, tone: "warning", message: queueFullText() });
+      else toast.show({ key: playToast, tone: "info", message: m.nowPlayingTitle(title) });
     } catch {
       // 401 由请求层结束会话；其余失败说一句，再按一次就是重试。
-      toast.show({ key: playToast, tone: "error", message: `无法加载《${title}》，请重试。` });
+      toast.show({ key: playToast, tone: "error", message: m.loadTitleFailed(title) });
     } finally {
       setPending(false);
     }
   }
-  return <Button variant="icon" icon={playIcon} label={`播放《${title}》`} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />;
+  return <Button variant="icon" icon={playIcon} label={m.playTitle(title)} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />;
 }
 
 /** 只放这一首（与搜索结果里曲目的播放相同）。 */
 function TrackPlay({ trackId, title }: { trackId: string; title: string }) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const toast = useToast();
@@ -86,31 +90,32 @@ function TrackPlay({ trackId, title }: { trackId: string; title: string }) {
     try {
       const item = (await fetchTrackSummaries([trackId])).data.items[0];
       if (item === undefined) {
-        toast.show({ key: playToast, tone: "warning", message: `没找到《${title}》。` });
+        toast.show({ key: playToast, tone: "warning", message: m.notFoundTitleNamed(title) });
         return;
       }
       const track = playerTrackOfSummary(item);
       const reason = unplayableReason(track, item.present, table);
       if (reason !== null) toast.show({ key: playToast, tone: "warning", message: `《${track.title}》${reason}` });
-      else if (engine.playTracks([track]) === "queue_full") toast.show({ key: playToast, tone: "warning", message: QUEUE_FULL_TEXT });
-      else toast.show({ key: playToast, tone: "info", message: `正在播放《${track.title}》` });
+      else if (engine.playTracks([track]) === "queue_full") toast.show({ key: playToast, tone: "warning", message: queueFullText() });
+      else toast.show({ key: playToast, tone: "info", message: m.nowPlayingTitle(track.title) });
     } catch {
-      toast.show({ key: playToast, tone: "error", message: `无法加载《${title}》，请重试。` });
+      toast.show({ key: playToast, tone: "error", message: m.loadTitleFailed(title) });
     } finally {
       setPending(false);
     }
   }
-  return <Button variant="icon" icon={playIcon} label={`播放《${title}》`} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />;
+  return <Button variant="icon" icon={playIcon} label={m.playTitle(title)} disabled={capability.data === undefined} busy={pending} onClick={() => void play()} />;
 }
 
 /** 放歌单里能播放的曲目（与歌单页的“播放全部”相同：每次读最新的，替换当前队列）。 */
 function PlaylistPlay({ playlistId, title }: { playlistId: string; title: string }) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const queue = usePersonalQueue({ kind: "playlist", playlistId });
   const recordOrigin = useRecordPlaybackOrigin();
   const toast = useToast();
-  useResultToast(queue.error, () => (queue.error === null ? null : { key: playToast, tone: "error", message: `无法加载歌单《${title}》的曲目，请重试。` }));
+  useResultToast(queue.error, () => (queue.error === null ? null : { key: playToast, tone: "error", message: m.loadPlaylistFailed(title) }));
   function start() {
     const table = capability.data;
     if (table === undefined) return;
@@ -118,11 +123,11 @@ function PlaylistPlay({ playlistId, title }: { playlistId: string; title: string
       onLoaded: (data) => {
         const { tracks, unsupported } = playableOf(data, table);
         if (tracks.length === 0) {
-          toast.show({ key: playToast, tone: "warning", message: data.total === 0 ? `歌单《${title}》还没有曲目。` : personalQueueNotice(0, data, unsupported) });
+          toast.show({ key: playToast, tone: "warning", message: data.total === 0 ? m.playlistEmpty(title) : personalQueueNotice(0, data, unsupported) });
           return;
         }
         if (engine.playTracks(tracks) === "queue_full") {
-          toast.show({ key: playToast, tone: "warning", message: QUEUE_FULL_TEXT });
+          toast.show({ key: playToast, tone: "warning", message: queueFullText() });
           return;
         }
         recordOrigin({ key: `playlist:${playlistId}`, trackIds: tracks.map((track) => track.trackId) });
@@ -130,7 +135,7 @@ function PlaylistPlay({ playlistId, title }: { playlistId: string; title: string
       },
     });
   }
-  return <Button variant="icon" icon={playIcon} label={`播放歌单《${title}》`} disabled={capability.data === undefined} busy={queue.pending} onClick={start} />;
+  return <Button variant="icon" icon={playIcon} label={m.playPlaylist(title)} disabled={capability.data === undefined} busy={queue.pending} onClick={start} />;
 }
 
 /**
@@ -138,6 +143,7 @@ function PlaylistPlay({ playlistId, title }: { playlistId: string; title: string
  * 只显示正在控制的播放区；管家放的是别的播放区（转移到别处）时不显示，由播放栏切换。
  */
 function StewardPlaybackCard({ zoneId }: { zoneId: string | null }) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const controlled = usePlayerSelector((snapshot) => snapshot.zone?.zoneId ?? null);
   const zoneName = usePlayerSelector((snapshot) => snapshot.device?.name ?? "");
@@ -145,7 +151,7 @@ function StewardPlaybackCard({ zoneId }: { zoneId: string | null }) {
   const playing = usePlayerSelector((snapshot) => snapshot.zone?.intent === "play");
   if (controlled === null || track === null || (zoneId !== null && zoneId !== controlled)) return null;
   return (
-    <section className={styles.card} aria-label="正在播放">
+    <section className={styles.card} aria-label={m.nowPlaying}>
       <span className={styles.art} aria-hidden="true">
         {track.artworkId === null ? <Music /> : <ArtImage key={track.artworkId} resourceId={track.artworkId} />}
       </span>
@@ -154,8 +160,8 @@ function StewardPlaybackCard({ zoneId }: { zoneId: string | null }) {
         <span className={styles.meta}>{[track.artist, zoneName].filter((part) => part !== "").join(" · ")}</span>
       </span>
       <span className={styles.controls}>
-        <Button variant="icon" icon={playing ? <Pause size={16} fill="currentColor" /> : playIcon} label={playing ? "暂停" : "播放"} onClick={() => engine.togglePlayback()} />
-        <Button variant="icon" icon={<SkipForward size={16} />} label="下一首" onClick={() => engine.next()} />
+        <Button variant="icon" icon={playing ? <Pause size={16} fill="currentColor" /> : playIcon} label={playing ? m.pause : m.play} onClick={() => engine.togglePlayback()} />
+        <Button variant="icon" icon={<SkipForward size={16} />} label={m.nextTrack} onClick={() => engine.next()} />
       </span>
     </section>
   );

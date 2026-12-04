@@ -1,9 +1,12 @@
 import { SetupForm } from "../../features/auth";
 import { AuthLayout } from "./auth-layout";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 export function SetupPage() {
+  const m = useMessages(routeMessages);
   return (
-    <AuthLayout title="创建管理员" description="首次使用，请先创建管理员账号。">
+    <AuthLayout title={m.createAdmin} description={m.setupDescription}>
       <SetupForm />
     </AuthLayout>
   );

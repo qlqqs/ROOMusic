@@ -3,18 +3,21 @@ import { FailureNotice, Notice, TextField, Button } from "../../../shared/ui";
 import type { SessionNotice } from "../session/session-controller";
 import { useLogin } from "../hooks/use-session-actions";
 import styles from "./auth-form.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { authMessages } from "../messages";
 
-const noticeText: Record<SessionNotice, string> = {
-  signed_out: "已退出登录。",
-  expired: "登录已失效，请重新登录。",
-  setup_complete: "管理员已创建，请登录。",
-  setup_closed: "初始化已完成，请登录。",
-};
-
-const failureText = {
-  invalid_credentials: "用户名或密码错误。",
-  too_many_attempts: "登录失败次数过多，请几分钟后再试。",
-};
+function noticeText(notice: SessionNotice, m: (typeof authMessages)["en"]): string {
+  switch (notice) {
+    case "signed_out":
+      return m.signedOut;
+    case "expired":
+      return m.expired;
+    case "setup_complete":
+      return m.setupComplete;
+    case "setup_closed":
+      return m.setupClosed;
+  }
+}
 
 type FieldErrors = { username?: string; password?: string };
 
@@ -25,6 +28,7 @@ type LoginFormProps = {
 };
 
 export function LoginForm({ notice, initialUsername }: LoginFormProps) {
+  const m = useMessages(authMessages);
   const [username, setUsername] = useState(initialUsername ?? "");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -35,8 +39,8 @@ export function LoginForm({ notice, initialUsername }: LoginFormProps) {
   function submit(event: FormEvent) {
     event.preventDefault();
     const next: FieldErrors = {};
-    if (username.trim() === "") next.username = "请输入用户名。";
-    if (password === "") next.password = "请输入密码。";
+    if (username.trim() === "") next.username = m.usernameRequired;
+    if (password === "") next.password = m.passwordRequired;
     setErrors(next);
     if (next.username !== undefined) return usernameRef.current?.focus();
     if (next.password !== undefined) return passwordRef.current?.focus();
@@ -44,15 +48,15 @@ export function LoginForm({ notice, initialUsername }: LoginFormProps) {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate aria-label="登录">
-      {notice === null ? null : <Notice>{noticeText[notice]}</Notice>}
+    <form className={styles.form} onSubmit={submit} noValidate aria-label={m.signIn}>
+      {notice === null ? null : <Notice>{noticeText(notice, m)}</Notice>}
       {login.isError ? (
-        <FailureNotice error={login.error} messages={failureText} />
+        <FailureNotice error={login.error} messages={{ invalid_credentials: m.invalidCredentials, too_many_attempts: m.loginThrottled }} />
       ) : null}
       <div className={styles.fields}>
         <TextField
           ref={usernameRef}
-          label="用户名"
+          label={m.username}
           autoComplete="username"
           value={username}
           error={errors.username ?? null}
@@ -60,7 +64,7 @@ export function LoginForm({ notice, initialUsername }: LoginFormProps) {
         />
         <TextField
           ref={passwordRef}
-          label="密码"
+          label={m.password}
           type="password"
           autoComplete="current-password"
           value={password}
@@ -70,7 +74,7 @@ export function LoginForm({ notice, initialUsername }: LoginFormProps) {
       </div>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" busy={login.isPending}>
-          {login.isPending ? "正在登录…" : "登录"}
+          {login.isPending ? m.signingIn : m.signIn}
         </Button>
       </div>
     </form>

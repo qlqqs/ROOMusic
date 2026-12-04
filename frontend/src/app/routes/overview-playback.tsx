@@ -6,9 +6,11 @@ import { useRecentReleases, type RecentReleaseDTO } from "../../features/listeni
 import { playerTracksOf, usePlaybackCapabilities, usePlayerEngine, usePlayerSelector } from "../../features/player";
 import { formatRelativeTime } from "../../shared/lib/time";
 import { Button, FailureNotice, PlayButton } from "../../shared/ui";
-import { QUEUE_FULL_TEXT } from "./track-actions";
+import { queueFullText } from "./track-actions";
 import { unplayableReason } from "./track-playback";
 import styles from "./overview-playback.module.css";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 // 概览里的播放入口由 app 组合：listening 给出最近播放，player 负责播放，二者互不导入。
 
@@ -21,6 +23,7 @@ type StartResult = { kind: "text"; text: string } | { kind: "failed"; error: unk
  * 给了 trackId 时从那一首开始（那首现在不能播放时从第一首开始）。结果只在失败、队列已满或一首都不能播放时有文字。
  */
 function useReleaseStarter() {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const loadRelease = useReleaseLoader();
@@ -35,11 +38,11 @@ function useReleaseStarter() {
       const release = await loadRelease(target.releaseId);
       const playable = playerTracksOf(release, target.groupId).filter((track) => unplayableReason(track, true, table) === null);
       if (playable.length === 0) {
-        setResult({ kind: "text", text: `《${target.title}》没有可播放的曲目。` });
+        setResult({ kind: "text", text: m.noPlayableIn(target.title) });
         return;
       }
       const at = target.trackId === null ? 0 : Math.max(0, playable.findIndex((track) => track.trackId === target.trackId));
-      setResult(engine.playTracks(playable, at) === "queue_full" ? { kind: "text", text: QUEUE_FULL_TEXT } : null);
+      setResult(engine.playTracks(playable, at) === "queue_full" ? { kind: "text", text: queueFullText() } : null);
     } catch (error) {
       setResult({ kind: "failed", error, target });
     } finally {
@@ -52,20 +55,21 @@ function useReleaseStarter() {
         {result.text}
       </p>
     ) : (
-      <FailureNotice error={result.error} title="无法开始播放" action={<Button onClick={() => void start(result.target)}>重试</Button>} />
+      <FailureNotice error={result.error} title={m.startPlaybackFailed} action={<Button onClick={() => void start(result.target)}>{m.retry}</Button>} />
     );
   return { start, pending, ready: capability.data !== undefined, status };
 }
 
 /** “最近播放”的卡片操作：每张卡片封面右下角的播放键，从上次播放的那一首开始放这张专辑；结果统一显示在横排下方。 */
 export function useRecentCardPlayback(): { renderCardAction: (item: RecentReleaseDTO) => ReactNode; status: ReactNode } {
+  const m = useMessages(routeMessages);
   const starter = useReleaseStarter();
   return {
     renderCardAction: (item) => (
       <PlayButton
         size="card"
         tone="accent"
-        label={`播放《${item.release.title}》`}
+        label={m.playTitle(item.release.title)}
         disabled={!starter.ready}
         busy={starter.pending === item.release.id}
         onClick={() => void starter.start({ groupId: item.group_id, releaseId: item.release.id, title: item.release.title, trackId: item.last_track.id })}
@@ -123,12 +127,13 @@ function ResumeLayout({ kicker, albumTitle, groupId, releaseId, sub, artworkId, 
 }
 
 function LastPlayedResume({ item }: { item: RecentReleaseDTO }) {
+  const m = useMessages(routeMessages);
   const starter = useReleaseStarter();
   const { release } = item;
-  const trackTitle = item.last_track.title.trim() === "" ? "（无标题）" : item.last_track.title;
+  const trackTitle = item.last_track.title.trim() === "" ? m.untitled : item.last_track.title;
   return (
     <ResumeLayout
-      kicker="继续播放"
+      kicker={m.resume}
       albumTitle={release.title}
       groupId={item.group_id}
       releaseId={release.id}
@@ -136,14 +141,14 @@ function LastPlayedResume({ item }: { item: RecentReleaseDTO }) {
       artworkId={release.artwork?.resource_id ?? null}
       extra={
         <p className={styles.when}>
-          上次播放 <time dateTime={item.last_played_at}>{formatRelativeTime(item.last_played_at)}</time>
+          {m.lastPlayed} <time dateTime={item.last_played_at}>{formatRelativeTime(item.last_played_at)}</time>
         </p>
       }
       button={
         <PlayButton
           size="page"
           tone="ink"
-          label={`从《${trackTitle}》继续播放`}
+          label={m.resumeFrom(trackTitle)}
           disabled={!starter.ready}
           busy={starter.pending !== null}
           onClick={() => void starter.start({ groupId: item.group_id, releaseId: release.id, title: release.title, trackId: item.last_track.id })}

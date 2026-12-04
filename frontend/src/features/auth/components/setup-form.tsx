@@ -3,8 +3,11 @@ import { Button, FailureNotice, TextField } from "../../../shared/ui";
 import { invalidAccountMessage, passwordHint, validateNewAccount, type NewAccountErrors } from "../account-rules";
 import { useSetupAdmin } from "../hooks/use-session-actions";
 import styles from "./auth-form.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { authMessages } from "../messages";
 
 export function SetupForm() {
+  const m = useMessages(authMessages);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -25,21 +28,21 @@ export function SetupForm() {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit} noValidate aria-label="创建管理员">
+    <form className={styles.form} onSubmit={submit} noValidate aria-label={m.createAdmin}>
       {setup.isError ? (
         <FailureNotice
           error={setup.error}
           context="write"
           messages={{
-            invalid_input: invalidAccountMessage,
-            setup_closed: "初始化已完成，请登录。",
+            invalid_input: invalidAccountMessage(),
+            setup_closed: m.setupClosed,
           }}
         />
       ) : null}
       <div className={styles.fields}>
         <TextField
           ref={usernameRef}
-          label="用户名"
+          label={m.username}
           autoComplete="username"
           value={username}
           error={errors.username ?? null}
@@ -47,17 +50,17 @@ export function SetupForm() {
         />
         <TextField
           ref={passwordRef}
-          label="密码"
+          label={m.password}
           type="password"
           autoComplete="new-password"
-          description={passwordHint}
+          description={passwordHint()}
           value={password}
           error={errors.password ?? null}
           onChange={(event) => setPassword(event.target.value)}
         />
         <TextField
           ref={confirmationRef}
-          label="确认密码"
+          label={m.confirmPassword}
           type="password"
           autoComplete="new-password"
           value={confirmation}
@@ -67,7 +70,7 @@ export function SetupForm() {
       </div>
       <div className={styles.actions}>
         <Button type="submit" variant="primary" busy={setup.isPending}>
-          {setup.isPending ? "正在创建…" : "创建管理员并登录"}
+          {setup.isPending ? m.creating : m.createAdminAndSignIn}
         </Button>
       </div>
     </form>

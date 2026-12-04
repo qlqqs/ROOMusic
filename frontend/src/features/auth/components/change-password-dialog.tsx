@@ -1,16 +1,19 @@
 import { KeyRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
-import { describeFailure, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
+import { describeError, failureOf, isHttpFailure, isOutcomeUncertain } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice, TextField } from "../../../shared/ui";
 import { newPasswordRuleMessage, passwordHint, validatePasswordChange, type PasswordChangeErrors } from "../account-rules";
 import { usePasswordChange, type PasswordChangeMutation } from "../hooks/use-password-change";
 import { useViewerScope } from "../session/session-context";
 import styles from "./change-password-dialog.module.css";
+import { useMessages } from "../../../shared/i18n";
+import { authMessages } from "../messages";
 
 /**
  * 设置 › 账号里的“修改密码”：按钮与对话框。成功的结果显示在对话框里，当前页面不掉线。
  */
 export function ChangePasswordButton() {
+  const m = useMessages(authMessages);
   const { viewer } = useViewerScope();
   const mutation = usePasswordChange();
   const [open, setOpen] = useState(false);
@@ -23,7 +26,7 @@ export function ChangePasswordButton() {
           setOpen(true);
         }}
       >
-        修改密码
+        {m.changePassword}
       </Button>
       <ChangePasswordDialog
         open={open}
@@ -80,6 +83,7 @@ function ChangePasswordContent(props: ContentProps) {
  * 结果文字经 aria-describedby 关联到“完成”，读屏在焦点到达时一起读出。
  */
 function PasswordChanged({ titleId, headingRef, onClose }: ContentProps) {
+  const m = useMessages(authMessages);
   const resultId = useId();
   const doneRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -87,15 +91,15 @@ function PasswordChanged({ titleId, headingRef, onClose }: ContentProps) {
   }, []);
   return (
     <>
-      <DialogHeader titleId={titleId} title="修改密码" headingRef={headingRef} />
+      <DialogHeader titleId={titleId} title={m.changePassword} headingRef={headingRef} />
       <DialogBody>
         <p id={resultId} className={styles.lead}>
-          密码已修改。
+          {m.passwordChanged}
         </p>
       </DialogBody>
       <DialogFooter>
         <Button ref={doneRef} variant="primary" aria-describedby={resultId} onClick={onClose}>
-          完成
+          {m.done}
         </Button>
       </DialogFooter>
     </>
@@ -113,6 +117,7 @@ function ChangePasswordForm({
   onClose,
   onSucceeded,
 }: ContentProps & { onSucceeded: () => void }) {
+  const m = useMessages(authMessages);
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -145,12 +150,12 @@ function ChangePasswordForm({
         onFailed: (error) => {
           const apiFailure = failureOf(error);
           if (isHttpFailure(apiFailure, 403, "current_password_incorrect")) {
-            setErrors({ current: "当前密码不正确。" });
+            setErrors({ current: m.currentPasswordWrong });
             currentRef.current?.focus();
             return;
           }
           if (isHttpFailure(apiFailure, 400, "invalid_input")) {
-            setErrors({ password: newPasswordRuleMessage });
+            setErrors({ password: newPasswordRuleMessage() });
             passwordRef.current?.focus();
             return;
           }
@@ -162,15 +167,15 @@ function ChangePasswordForm({
 
   return (
     <form onSubmit={submit} noValidate>
-      <DialogHeader titleId={titleId} title="修改密码" headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
+      <DialogHeader titleId={titleId} title={m.changePassword} headingRef={headingRef} onClose={onClose} closeDisabled={pending} />
       <DialogBody>
-        <p className={styles.lead}>修改后，其他设备需要重新登录。</p>
+        <p className={styles.lead}>{m.otherDevicesSignOut}</p>
         <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
         <div className={styles.fields}>
           {requiresCurrent ? (
             <TextField
               ref={currentRef}
-              label="当前密码"
+              label={m.currentPassword}
               type="password"
               autoComplete="current-password"
               value={current}
@@ -180,17 +185,17 @@ function ChangePasswordForm({
           ) : null}
           <TextField
             ref={passwordRef}
-            label="新密码"
+            label={m.newPassword}
             type="password"
             autoComplete="new-password"
-            description={passwordHint}
+            description={passwordHint()}
             value={password}
             error={errors.password ?? null}
             onChange={edited(setPassword)}
           />
           <TextField
             ref={confirmationRef}
-            label="确认新密码"
+            label={m.confirmNewPassword}
             type="password"
             autoComplete="new-password"
             value={confirmation}
@@ -202,26 +207,24 @@ function ChangePasswordForm({
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} disabled={pending}>
-          取消
+          {m.cancel}
         </Button>
         <Button type="submit" variant="primary" busy={pending}>
-          {pending ? "正在修改…" : "修改密码"}
+          {pending ? m.changingPassword : m.changePassword}
         </Button>
       </DialogFooter>
     </form>
   );
 }
 
-/** 当前密码输错太多次被限速：不是这个字段填错了，放在对话框的失败提示里，不放字段旁。 */
-const failureText = { too_many_attempts: "当前密码错误次数过多，请几分钟后再试。" };
-
 /** 字段以外的失败：结果不确定时告诉用户怎么核对（不自动重试），其余按错误码选文案。 */
 function PasswordChangeFailure({ failure }: { failure: Failure }) {
-  const apiFailure = failureOf(failure.error);
-  const description = apiFailure === null ? { message: "发生未知错误，请刷新页面后重试。", requestId: null } : describeFailure(apiFailure, { context: "write", messages: failureText });
+  const m = useMessages(authMessages);
+  // 当前密码输错太多次被限速：不是这个字段填错了，放在对话框的失败提示里，不放字段旁。
+  const description = describeError(failure.error, { context: "write", messages: { too_many_attempts: m.changeThrottled } });
   return (
-    <Notice tone="error" title={failure.uncertain ? "无法确认结果" : "无法修改密码"} requestId={description.requestId}>
-      {failure.uncertain ? "无法确认密码是否已修改。请退出后使用新密码登录验证。" : description.message}
+    <Notice tone="error" title={failure.uncertain ? m.outcomeUnknownTitle : m.changeFailedTitle} requestId={description.requestId}>
+      {failure.uncertain ? m.changeOutcomeUnknown : description.message}
     </Notice>
   );
 }

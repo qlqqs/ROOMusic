@@ -1,5 +1,7 @@
 import { Component, Suspense, type ReactNode } from "react";
 import { Button, Notice, Skeleton } from "../../shared/ui";
+import { messagesFor, useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 type BoundaryState = { failed: boolean };
 
@@ -14,9 +16,10 @@ class LazyPageBoundary extends Component<{ children: ReactNode }, BoundaryState>
   override render() {
     if (!this.state.failed) return this.props.children;
     // lazyRouteComponent 会记住失败的导入，只有刷新页面才会重新下载代码块。
+    const m = messagesFor(routeMessages);
     return (
-      <Notice tone="error" title="页面没能加载" action={<Button onClick={() => window.location.reload()}>刷新页面</Button>}>
-        可能是网络中断，或应用已更新。请刷新页面后重试。
+      <Notice tone="error" title={m.pageLoadFailed} action={<Button onClick={() => window.location.reload()}>{m.reloadPage}</Button>}>
+        {m.pageLoadFailedHint}
       </Notice>
     );
   }
@@ -27,9 +30,10 @@ class LazyPageBoundary extends Component<{ children: ReactNode }, BoundaryState>
  * 放在 AdminGate 之内，非管理员不会下载这些代码块。
  */
 export function LazyPage({ children }: { children: ReactNode }) {
+  const m = useMessages(routeMessages);
   return (
     <LazyPageBoundary>
-      <Suspense fallback={<Skeleton label="正在加载页面" />}>{children}</Suspense>
+      <Suspense fallback={<Skeleton label={m.loadingPage} />}>{children}</Suspense>
     </LazyPageBoundary>
   );
 }

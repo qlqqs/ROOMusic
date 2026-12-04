@@ -2,12 +2,15 @@ import type { StewardActivity } from "../../features/steward";
 import { formatCount } from "../../shared/lib/number";
 import { CountBadge } from "../../shared/ui";
 import styles from "./steward-marks.module.css";
+import { messagesFor } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 入口记号的说明（读屏经 aria-describedby 读到；记号本身是装饰）：存在的几种状态，用分号连起来；都没有时是空字符串。 */
 export function stewardStatusText({ running, awaiting, unread }: StewardActivity): string {
-  return [running ? "正在回答" : null, awaiting > 0 ? `${formatCount(awaiting)} 项修改等待你确认` : null, unread > 0 ? `${formatCount(unread)} 个对话有新回答` : null]
+  const m = messagesFor(shellMessages);
+  return [running ? m.stewardAnswering : null, awaiting > 0 ? m.stewardAwaiting(formatCount(awaiting)) : null, unread > 0 ? m.stewardUnread(formatCount(unread)) : null]
     .filter((part) => part !== null)
-    .join("；");
+    .join(m.statusSeparator);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, ListMusic, LogOut, Settings, SunMoon } from "lucide-react";
 import { useId, type ReactNode } from "react";
-import { roleLabels, useLogout, useViewerScope } from "../../features/auth";
+import { roleLabel, useLogout, useViewerScope } from "../../features/auth";
 import { useCachedInboxCount } from "../../features/inbox";
 import { PlaylistCover, usePlaylists } from "../../features/personal";
 import { formatCount } from "../../shared/lib/number";
@@ -11,6 +11,9 @@ import { ColorSchemeSwitch } from "../shell/color-scheme-switch";
 import { NewPlaylistButton } from "../shell/new-playlist-button";
 import { useArtistsAvailable } from "../shell/primary-nav";
 import styles from "./me-page.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "../shell/messages";
+import { routeMessages } from "./messages";
 
 /**
  * “我的”（/me）：窄屏底部标签栏的第四项，汇集宽屏侧栏里“我的音乐”、歌单、管理员的“管理”分组与侧栏底部的设置、退出登录，
@@ -19,20 +22,22 @@ import styles from "./me-page.module.css";
  * 最后一组的第一行是「外观」：右侧三个配色图标（浅色、深色、跟随系统），与宽屏头像菜单里的一行相同。
  */
 export function MePage() {
+  const shell = useMessages(shellMessages);
+  const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   const artists = useArtistsAvailable();
   const todoCounts = { inbox: useCachedInboxCount(), steward: null };
   const logout = useLogout();
   // 管家在手机底部标签栏里，这一页不重复列。
   const groups = visibleNavGroups(viewer.role, { artists, steward: false });
-  const myMusic = groups.find((group) => group.label === "我的音乐")?.items.filter((item) => item.playlists !== true) ?? [];
-  const manage = groups.find((group) => group.label === "管理")?.items ?? [];
-  const roleText = logout.isPending ? "正在退出…" : roleLabels[viewer.role];
+  const myMusic = groups.find((group) => group.label === shell.groupMyMusic)?.items.filter((item) => item.playlists !== true) ?? [];
+  const manage = groups.find((group) => group.label === shell.groupManage)?.items ?? [];
+  const roleText = logout.isPending ? m.signingOut : roleLabel(viewer.role);
   const appearanceId = useId();
   return (
-    <Page title="我的">
+    <Page title={m.me}>
       <div className={styles.sections}>
-        <Link to="/settings/account" className={styles.account} aria-label={`${viewer.username} ${roleText}，账号设置`}>
+        <Link to="/settings/account" className={styles.account} aria-label={m.accountSettings(viewer.username, roleText)}>
           <Avatar name={viewer.username} size="md" />
           <span className={styles.who}>
             <span className={styles.name}>{viewer.username}</span>
@@ -41,34 +46,34 @@ export function MePage() {
           <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
         </Link>
 
-        <Section title="我的音乐">
+        <Section title={m.myMusic}>
           {myMusic.map((item) => (
             <EntryRow key={item.to} item={item} />
           ))}
         </Section>
 
-        <Section title="我的歌单" action={<NewPlaylistButton />}>
+        <Section title={m.playlists} action={<NewPlaylistButton />}>
           <PlaylistRows />
         </Section>
 
         {manage.length === 0 ? null : (
-          <Section title="管理">
+          <Section title={m.manage}>
             {manage.map((item) => (
               <EntryRow key={item.to} item={item} count={item.todo === undefined ? null : todoCounts[item.todo]} />
             ))}
           </Section>
         )}
 
-        <section aria-label="设置与退出" className={styles.section}>
+        <section aria-label={m.settingsAndSignOut} className={styles.section}>
           {logout.isError ? (
-            <FailureNotice error={logout.error} context="write" title="退出失败" action={<Button onClick={() => logout.mutate()}>重试</Button>} />
+            <FailureNotice error={logout.error} context="write" title={m.signOutFailed} action={<Button onClick={() => logout.mutate()}>{m.retry}</Button>} />
           ) : null}
           <ul className={styles.list}>
             <li>
               <div className={styles.row} data-static="">
                 <SunMoon size={18} aria-hidden="true" />
                 <span id={appearanceId} className={styles.label}>
-                  外观
+                  {m.appearance}
                 </span>
                 <ColorSchemeSwitch labelId={appearanceId} />
               </div>
@@ -76,14 +81,14 @@ export function MePage() {
             <li>
               <Link to="/settings" className={styles.row}>
                 <Settings size={18} aria-hidden="true" />
-                <span className={styles.label}>设置</span>
+                <span className={styles.label}>{m.settings}</span>
                 <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
               </Link>
             </li>
             <li>
               <button type="button" className={styles.row} aria-busy={logout.isPending || undefined} onClick={() => logout.mutate()}>
                 <LogOut size={18} aria-hidden="true" />
-                <span className={styles.label}>{logout.isPending ? "正在退出…" : "退出登录"}</span>
+                <span className={styles.label}>{logout.isPending ? m.signingOut : m.signOut}</span>
               </button>
             </li>
           </ul>
@@ -108,10 +113,9 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-const todoDescriptions = { inbox: "项待处理", steward: "个对话有新回答" } as const;
-
 /** 一个入口：图标、名称；待办入口有数量（大于 0）时右侧是计数，可访问名称仍是入口名，数量经 aria-describedby 补充。 */
 function EntryRow({ item, count = null }: { item: NavItem; count?: number | null }) {
+  const shell = useMessages(shellMessages);
   const descriptionId = useId();
   const showCount = item.todo !== undefined && count !== null && count > 0;
   return (
@@ -128,7 +132,7 @@ function EntryRow({ item, count = null }: { item: NavItem; count?: number | null
       </Link>
       {showCount && item.todo !== undefined ? (
         <span id={descriptionId} hidden>
-          {formatCount(count)} {todoDescriptions[item.todo]}
+          {item.todo === "inbox" ? shell.inboxCount(formatCount(count)) : shell.stewardUnread(formatCount(count))}
         </span>
       ) : null}
     </li>
@@ -140,13 +144,14 @@ function EntryRow({ item, count = null }: { item: NavItem; count?: number | null
  * 还没读到或读取失败时只留“全部歌单”，进歌单页看完整的状态与重试；没有歌单时写一句并给新建的提示。
  */
 function PlaylistRows() {
+  const m = useMessages(routeMessages);
   const playlists = usePlaylists(1);
   const data = playlists.data;
   if (data !== undefined && data.items.length === 0) {
     return (
       <li data-kind="plain">
-        <EmptyState compact icon={<ListMusic />} title="还没有歌单">
-          点击“＋”新建歌单。
+        <EmptyState compact icon={<ListMusic />} title={m.noPlaylists}>
+          {m.noPlaylistsHint}
         </EmptyState>
       </li>
     );
@@ -160,7 +165,7 @@ function PlaylistRows() {
               <PlaylistCover playlist={playlist} size="thumb" />
             </span>
             <span className={styles.label}>{playlist.name}</span>
-            <span className={styles.meta}>{formatCount(playlist.track_count)} 首</span>
+            <span className={styles.meta}>{m.trackCount(playlist.track_count)}</span>
             <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
           </Link>
         </li>
@@ -168,7 +173,7 @@ function PlaylistRows() {
       {data === undefined || data.pagination.total > data.items.length ? (
         <li data-kind="plain">
           <Link to="/me/playlists" className={styles.row} data-kind="all">
-            <span className={styles.label}>全部歌单</span>
+            <span className={styles.label}>{m.allPlaylists}</span>
             <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
           </Link>
         </li>

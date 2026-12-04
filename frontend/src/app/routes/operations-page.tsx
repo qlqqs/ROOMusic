@@ -1,6 +1,8 @@
 import { OperationsView, useReleaseCommands, type CurationFilter } from "../../features/governance";
 import { Page } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 操作记录页不跟随归组的变化：撤销之后留在记录页，专辑的新位置由列表里的链接给出。 */
 function stayOnPage() {}
@@ -22,10 +24,11 @@ export function OperationsPage({
   artistId?: string | undefined;
   curation?: CurationFilter | undefined;
 }) {
+  const m = useMessages(routeMessages);
   const refresh = useReleaseDataRefresh();
   const commands = useReleaseCommands({ refresh, onMoved: stayOnPage });
   return (
-    <Page title="操作记录" description="只有最近一次修改可以撤销。">
+    <Page title={m.operations} description={m.operationsDescription}>
       <OperationsView page={page} releaseId={releaseId} groupId={groupId} artistId={artistId} curation={curation} commands={commands} />
     </Page>
   );

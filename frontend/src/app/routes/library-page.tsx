@@ -6,6 +6,8 @@ import { useStewardModels } from "../../features/steward";
 import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import styles from "./library-page.module.css";
+import { messagesFor, useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 曲库的标签页（目录与扫描是默认的，不写进地址）与“记录”里的分段（扫描记录是默认的）；upload_page 是最近上传的页码。 */
 export type LibrarySearch = {
@@ -18,18 +20,18 @@ export type LibrarySearch = {
 };
 
 const tabs = [
-  { key: "dirs", label: "目录与扫描" },
-  { key: "upload", label: "上传" },
-  { key: "curation", label: "自动整理" },
-  { key: "sources", label: "外部来源" },
-  { key: "records", label: "记录" },
+  { key: "dirs", get label() { return messagesFor(routeMessages).tabDirs; } },
+  { key: "upload", get label() { return messagesFor(routeMessages).tabUpload; } },
+  { key: "curation", get label() { return messagesFor(routeMessages).tabCuration; } },
+  { key: "sources", get label() { return messagesFor(routeMessages).tabSources; } },
+  { key: "records", get label() { return messagesFor(routeMessages).tabRecords; } },
 ] as const;
 
 const logs = [
-  { key: "scans", label: "扫描" },
-  { key: "roots", label: "目录操作" },
-  { key: "batches", label: "整理批次" },
-  { key: "markers", label: "已忽略" },
+  { key: "scans", get label() { return messagesFor(routeMessages).recordScans; } },
+  { key: "roots", get label() { return messagesFor(routeMessages).recordRoots; } },
+  { key: "batches", get label() { return messagesFor(routeMessages).recordBatches; } },
+  { key: "markers", get label() { return messagesFor(routeMessages).recordMarkers; } },
 ] as const;
 
 type TabKey = (typeof tabs)[number]["key"];
@@ -42,11 +44,12 @@ type LogKey = (typeof logs)[number]["key"];
  * 全库重扫在备份或撤销时，程序扫描一行跟着轮询，扫描一开始就显示进度。
  */
 function ProcessingSection() {
+  const m = useMessages(routeMessages);
   const settings = useCurationSettings();
   const redo = useRedoFlow(settings.data);
   return (
-    <SettingsGroup title="全库处理">
-      <ProcessTable label="全库处理">
+    <SettingsGroup title={m.fullLibraryProcessing}>
+      <ProcessTable label={m.fullLibraryProcessing}>
         <ScanRows expectScan={redo !== null && (redo.stage === "backup" || redo.stage === "reset")} />
         <CurationProcessRows />
         <RedoRunRow />
@@ -86,6 +89,7 @@ function SourcesTab() {
 }
 
 function RecordsTab({ search }: { search: LibrarySearch }) {
+  const m = useMessages(routeMessages);
   const refresh = useReleaseDataRefresh();
   const log: LogKey = search.log ?? "scans";
   const items: LinkSegment[] = logs.map((item) => ({ key: item.key, label: item.label, current: log === item.key, accessibleName: item.label }));
@@ -93,7 +97,7 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
     <>
       <div className={styles.logs}>
         <LinkSegments
-          label="记录"
+          label={m.tabRecords}
           variant="segments"
           items={items}
           renderLink={(item, props) => <Link to="/settings/library" search={{ tab: "records", log: item.key === "scans" ? undefined : (item.key as Exclude<LogKey, "scans">) }} activeOptions={{ explicitUndefined: true }} {...props} />}
@@ -113,18 +117,19 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
  * 管理员专用，由路由层的 AdminGate 把关。各分区组件沿用原来的，只是按标签页重新组合。
  */
 export function LibraryPage({ search }: { search: LibrarySearch }) {
+  const m = useMessages(routeMessages);
   const settings = useCurationSettings();
   const redo = useRedoFlow(settings.data);
   const tab: TabKey = search.tab ?? "dirs";
   const items: LinkSegment[] = tabs.map((item) => ({ key: item.key, label: item.label, current: tab === item.key, accessibleName: item.label }));
   return (
-    <Page title="曲库" description="从目录读取音乐，并自动匹配外部信息。">
-      <FlowSteps label="曲库的处理流程">
+    <Page title={m.library} description={m.libraryDescription}>
+      <FlowSteps label={m.libraryFlow}>
         <LibraryFlowSteps redo={redo?.node === "scan" ? redo : null} />
         <CurationFlowSteps settings={settings.data} />
       </FlowSteps>
       <LinkSegments
-        label="曲库"
+        label={m.library}
         variant="tabs"
         items={items}
         renderLink={(item, props) => <Link to="/settings/library" search={{ tab: item.key === "dirs" ? undefined : (item.key as Exclude<TabKey, "dirs">) }} activeOptions={{ explicitUndefined: true }} {...props} />}

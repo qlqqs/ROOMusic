@@ -1,6 +1,8 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { DOCK_WIDTH_DEFAULT, DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, setDockWidth } from "../../features/steward";
 import styles from "./app-shell.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 方向键每次改多少（px）。 */
 const STEP = 10;
@@ -10,6 +12,7 @@ const STEP = 10;
  * 宽度夹在 360–560px，记在这个浏览器里；窗口放不下时样式按现有规则收窄（这里不管）。
  */
 export function DockResizer({ width }: { width: number | null }) {
+  const m = useMessages(shellMessages);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const current = width ?? DOCK_WIDTH_DEFAULT;
 
@@ -45,7 +48,7 @@ export function DockResizer({ width }: { width: number | null }) {
       className={styles.dockResizer}
       role="separator"
       aria-orientation="vertical"
-      aria-label="调整管家卡片宽度"
+      aria-label={m.resizeDock}
       aria-valuemin={DOCK_WIDTH_MIN}
       aria-valuemax={DOCK_WIDTH_MAX}
       aria-valuenow={current}

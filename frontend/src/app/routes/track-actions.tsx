@@ -8,6 +8,8 @@ import { AddToPlaylistDialog, FavoriteButton, RatingBadge, useFavoriteMenuAction
 import { usePlaybackCapabilities, usePlayerEngine, type CapabilityTable, type PlayerController, type PlayerTrack } from "../../features/player";
 import { unplayableReason } from "./track-playback";
 import styles from "./track-actions.module.css";
+import { messagesFor, useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 // 曲目行的统一动作：行内播放、心形与“更多操作”（下一首播放、加入队列、添加到歌单…；前往艺人、前往专辑；再加页面自己的项）。
 // 专辑、历史、收藏、歌单（以后还有搜索结果与艺人页）都用它，由 app 组合：player 与 personal 互不导入。
@@ -15,7 +17,9 @@ import styles from "./track-actions.module.css";
 // 评过分的曲目在动作图标左边显示只读的小星；评分在“更多操作”的第一项“评分…”，弹出星级浮层。
 // 所在行加 data-context-row 后，右键这一行（或行内按菜单键、Shift+F10）弹出同一组动作，最前面多一项“播放”。
 
-export const QUEUE_FULL_TEXT = "队列已满，请先移除部分条目。";
+export function queueFullText(): string {
+  return messagesFor(routeMessages).queueFull;
+}
 
 type TrackActionsProps = {
   track: PlayerTrack;
@@ -45,9 +49,10 @@ const NARROW = "(max-width: 767px)";
 
 /** 窄屏的“更多操作”：最前面多一项“收藏”或“取消收藏”。单独成组件：宽屏不为每一行多订阅一份收藏切换。 */
 function NarrowTrackMenu({ favorite, report, actions }: { favorite: FavoriteTarget; report: (text: string) => void; actions: readonly MenuAction[] }) {
+  const m = useMessages(routeMessages);
   const { action: favoriteAction, retry } = useFavoriteMenuAction(favorite, report);
   return <>
-    <MenuButton label="更多操作" iconOnly icon={<MoreHorizontal size={16} />} actions={[favoriteAction, ...actions]} />
+    <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={16} />} actions={[favoriteAction, ...actions]} />
     {retry}
   </>;
 }
@@ -57,7 +62,8 @@ function NarrowTrackMenu({ favorite, report, actions }: { favorite: FavoriteTarg
  * 播放按钮带 data-track-play：专辑曲目行双击时按它（等同于点它）。不能播放（文件缺失、格式或浏览器不支持）时播放、下一首与入队不可用，原因经 aria-describedby 可读；
  * 文件缺失已由行里的“文件缺失”标签显示，这里只给读屏说明。结果提示就近显示在这一行。
  */
-export function TrackActions({ track, present, playLabel = "播放", onPlay, retryHint, extraActions = noActions, playPlacement = "inline", albumLink = true }: TrackActionsProps) {
+export function TrackActions({ track, present, playLabel, onPlay, retryHint, extraActions = noActions, playPlacement = "inline", albumLink = true }: TrackActionsProps) {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const navigate = useNavigate();
   // 艺人数据就绪才有艺人页可去；多位艺人时去第一位。
@@ -71,7 +77,7 @@ export function TrackActions({ track, present, playLabel = "播放", onPlay, ret
   const root = useRef<HTMLDivElement>(null);
   const favoriteTarget: FavoriteTarget = { kind: "track", id: track.trackId, title: track.title };
   const rating = useRatingMenuAction(favoriteTarget);
-  const reason = present && capability.isError ? `无法检查播放能力，${retryHint}` : unplayableReason(track, present, capability.data);
+  const reason = present && capability.isError ? m.checkPlaybackFailedWith(retryHint) : unplayableReason(track, present, capability.data);
   function play() {
     const table = capability.data;
     if (table === undefined) return;
@@ -79,20 +85,20 @@ export function TrackActions({ track, present, playLabel = "播放", onPlay, ret
       setNotice(onPlay({ engine, table }));
       return;
     }
-    setNotice(engine.playTracks([track]) === "queue_full" ? QUEUE_FULL_TEXT : "");
+    setNotice(engine.playTracks([track]) === "queue_full" ? queueFullText() : "");
   }
   function add(kind: "next" | "enqueue") {
     const result = kind === "next" ? engine.playNext([track]) : engine.enqueue([track]);
-    setNotice(result === "queue_full" ? QUEUE_FULL_TEXT : kind === "next" ? "已设为下一首播放。" : "已加入队列。");
+    setNotice(result === "queue_full" ? queueFullText() : kind === "next" ? m.playNextDone : m.enqueued);
   }
   // 图标与专辑页头的“更多”同一套；跳转类的项单独一组（菜单项是按钮，在 onSelect 里跳转，与用户菜单的“设置”相同）。
   const actions: MenuAction[] = [
     rating.action,
-    { id: "next", label: "下一首播放", icon: <ListStart size={16} />, disabled: reason !== null, onSelect: () => add("next") },
-    { id: "enqueue", label: "加入队列", icon: <ListEnd size={16} />, disabled: reason !== null, onSelect: () => add("enqueue") },
+    { id: "next", label: m.playNext, icon: <ListStart size={16} />, disabled: reason !== null, onSelect: () => add("next") },
+    { id: "enqueue", label: m.addToQueue, icon: <ListEnd size={16} />, disabled: reason !== null, onSelect: () => add("enqueue") },
     {
       id: "playlist",
-      label: "添加到歌单…",
+      label: m.addToPlaylist,
       icon: <ListPlus size={16} />,
       onSelect: () => {
         setNotice("");
@@ -101,14 +107,14 @@ export function TrackActions({ track, present, playLabel = "播放", onPlay, ret
     },
     ...(artist === undefined
       ? []
-      : [{ id: "artist", group: "go", untitledGroup: true, label: "前往艺人", hint: artist.name, icon: <UserRound size={16} />, onSelect: () => void navigate({ to: "/artists/$artistId", params: { artistId: artist.artist_id } }) }]),
+      : [{ id: "artist", group: "go", untitledGroup: true, label: m.goToArtist, hint: artist.name, icon: <UserRound size={16} />, onSelect: () => void navigate({ to: "/artists/$artistId", params: { artistId: artist.artist_id } }) }]),
     ...(albumLink
       ? [
           {
             id: "album",
             group: "go",
             untitledGroup: true,
-            label: "前往专辑",
+            label: m.goToAlbum,
             hint: track.albumTitle,
             icon: <Disc3 size={16} />,
             onSelect: () => void navigate({ to: "/albums/$groupId", params: { groupId: track.groupId }, search: { release: track.releaseId, track: track.trackId } }),
@@ -118,8 +124,8 @@ export function TrackActions({ track, present, playLabel = "播放", onPlay, ret
     ...extraActions,
   ];
   const contextMenu = useRowContextMenu({
-    label: `《${track.title}》的操作`,
-    actions: [{ id: "play", label: "播放", icon: <Play size={16} />, disabled: reason !== null, onSelect: play }, ...actions],
+    label: m.trackActions(track.title),
+    actions: [{ id: "play", label: m.play, icon: <Play size={16} />, disabled: reason !== null, onSelect: play }, ...actions],
     inside: root,
   });
   return (
@@ -127,14 +133,14 @@ export function TrackActions({ track, present, playLabel = "播放", onPlay, ret
       <div className={styles.actions}>
         <RatingBadge kind="track" id={track.trackId} />
         <span className={playPlacement === "lead" ? styles.lead : styles.inline}>
-          <Button variant="icon" icon={<Play size={16} />} label={playLabel} disabled={reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={play} data-track-play="" />
+          <Button variant="icon" icon={<Play size={16} />} label={playLabel ?? m.play} disabled={reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={play} data-track-play="" />
         </span>
         {narrow ? (
           <NarrowTrackMenu favorite={favoriteTarget} report={setNotice} actions={actions} />
         ) : (
           <>
             <FavoriteButton target={favoriteTarget} message={setNotice} />
-            <MenuButton label="更多操作" iconOnly icon={<MoreHorizontal size={16} />} actions={actions} />
+            <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={16} />} actions={actions} />
           </>
         )}
       </div>

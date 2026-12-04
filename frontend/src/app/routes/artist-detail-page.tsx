@@ -13,11 +13,14 @@ import { TrackFavoritesScope } from "./track-favorites-scope";
 import { playerTrackOfSummary } from "./track-playback";
 import { useArtistMediaRefresh } from "./use-artist-media-refresh";
 import { useArtistDataRefresh } from "./use-artist-refresh";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 艺人页一行的动作：与历史、收藏、歌单、搜索结果同一套（播放、心形、“更多”）。缺失的曲目不能播放，仍可收藏、加入歌单。 */
 function ArtistTrackActions({ item }: { item: TrackSummaryDTO }) {
+  const m = useMessages(routeMessages);
   const track = playerTrackOfSummary(item);
-  return <TrackActions track={track} present={item.present} playLabel={`播放 ${track.title}`} retryHint="请在“播放全部”旁重试。" />;
+  return <TrackActions track={track} present={item.present} playLabel={m.playTrack(track.title)} retryHint={m.retryAtPlayAll} />;
 }
 
 /** 收藏这位艺人与本人评分（艺人的收藏状态与评分各单独一次读取）。 */
@@ -40,6 +43,7 @@ function ArtistHeaderActions({ detail }: { detail: ArtistDetailDTO }) {
 
 /** 管理员的操作行：再加“更多”，里面是“管理”分组（合并艺人…、拆开…、修改主名…、操作记录）；结果提示与对话框在操作行下方。 */
 function AdminArtistHeaderActions({ detail, commands }: { detail: ArtistDetailDTO; commands: ArtistCommands }) {
+  const m = useMessages(routeMessages);
   const admin = useArtistAdminActions({ artist: { id: detail.artist.id, name: detail.artist.name, revision: detail.revision, nameSource: detail.name_source }, commands });
   return (
     <>
@@ -48,7 +52,7 @@ function AdminArtistHeaderActions({ detail, commands }: { detail: ArtistDetailDT
         extra={
           <>
             <ArtistFavorite detail={detail} />
-            <MenuButton label="更多操作" iconOnly icon={<MoreHorizontal size={18} />} actions={admin.actions} />
+            <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={18} />} actions={admin.actions} />
           </>
         }
       />

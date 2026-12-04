@@ -7,13 +7,16 @@ import { Page } from "../../shared/ui";
 import { PersonalPlayAll } from "./personal-playback";
 import { TrackActions } from "./track-actions";
 import { playerTrackOfSummary } from "./track-playback";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 const favoritesSource = { kind: "favorites" } as const;
 
 /** 收藏的一首曲目的行内动作：心形与“更多”，播放按钮在序号的位置（与专辑曲目行相同）。 */
 function FavoriteTrackActions({ item }: { item: FavoriteTrackDTO }) {
+  const m = useMessages(routeMessages);
   const track = playerTrackOfSummary(item.track);
-  return <TrackActions track={track} present={item.track.present} playLabel={`播放 ${track.title}`} playPlacement="lead" retryHint="请在“播放全部”旁重试。" />;
+  return <TrackActions track={track} present={item.track.present} playLabel={m.playTrack(track.title)} playPlacement="lead" retryHint={m.retryAtPlayAll} />;
 }
 
 /**
@@ -34,11 +37,12 @@ export function LikedPage({ page }: { page: number }) {
 
 /** 我的收藏：合集页头（星形封面，没有“播放全部”），下面是收藏的专辑与艺人两栏；tab 与 page 来自地址。 */
 export function FavoritesPage({ tab, page }: { tab: FavoritesTab; page: number }) {
+  const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   return (
     <Page
-      title="我的收藏"
-      header={<CollectionHero title="我的收藏" cover={<IconCover artwork={null} icon={<Star strokeWidth={1.5} />} />} tint="var(--color-accent-100)" owner={viewer.username} actions={null} />}
+      title={m.favorites}
+      header={<CollectionHero title={m.favorites} cover={<IconCover artwork={null} icon={<Star strokeWidth={1.5} />} />} tint="var(--color-accent-100)" owner={viewer.username} actions={null} />}
     >
       <FavoritesView tab={tab} page={page} />
     </Page>

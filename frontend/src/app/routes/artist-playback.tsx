@@ -1,26 +1,25 @@
 import { Shuffle } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { formatCount } from "../../shared/lib/number";
 import { newIdempotencyKey } from "../../shared/lib/ids";
 import { Button, FailureNotice, PlayButton } from "../../shared/ui";
 import { ARTIST_QUEUE_LIMIT, useArtistQueue, type ArtistQueueDTO, type ArtistQueueOrder } from "../../features/artists";
 import { usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
-import { QUEUE_FULL_TEXT } from "./track-actions";
+import { queueFullText } from "./track-actions";
 import { playerTrackOfSummary, unplayableReason } from "./track-playback";
 import styles from "./artist-playback.module.css";
+import { messagesFor, useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /**
  * 放进队列的提示：放了几首；跳过了几首（文件缺失的与这个浏览器放不了的分开说）；超过 10,000 首时一句话说明这次只放了前 10,000 首。
  */
 export function artistQueueNotice(queued: number, queue: Pick<ArtistQueueDTO, "missing_total" | "truncated">, unsupported: number): string {
-  const skipped = [
-    queue.missing_total > 0 ? `${formatCount(queue.missing_total)} 首文件缺失` : "",
-    unsupported > 0 ? `${formatCount(unsupported)} 首无法在此播放` : "",
-  ].filter((part) => part !== "");
-  const head = queued === 0 ? "没有可播放的曲目，队列未更改。" : `已选择 ${formatCount(queued)} 首。`;
-  const skippedText = skipped.length === 0 ? "" : `已跳过 ${skipped.join("、")}。`;
-  const truncated = queue.truncated ? `曲目较多，本次最多播放 ${formatCount(ARTIST_QUEUE_LIMIT)} 首。` : "";
-  return `${head}${skippedText}${truncated}`;
+  const m = messagesFor(routeMessages);
+  const skipped = [queue.missing_total > 0 ? m.missingFiles(queue.missing_total) : "", unsupported > 0 ? m.unsupportedHere(unsupported) : ""].filter((part) => part !== "");
+  const head = queued === 0 ? m.nothingPlayable : m.selectedTracks(queued);
+  const skippedText = skipped.length === 0 ? "" : m.skippedList(skipped);
+  const truncated = queue.truncated ? m.artistTruncated(ARTIST_QUEUE_LIMIT) : "";
+  return [head, skippedText, truncated].filter((part) => part !== "").join(m.sentenceJoin);
 }
 
 type ArtistPlayback = {
@@ -42,6 +41,7 @@ type ArtistPlayback = {
  * 艺人页头部与艺人列表每一行的播放键共用它。
  */
 export function useArtistPlayback(artistId: string): ArtistPlayback {
+  const m = useMessages(routeMessages);
   const engine = usePlayerEngine();
   const capability = usePlaybackCapabilities();
   const queue = useArtistQueue(artistId);
@@ -49,7 +49,7 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
   // 只是“已选择 N 首”、没有跳过或省略时，结果只给读屏播报，不显示。
   const [quiet, setQuiet] = useState(false);
   const [lastOrder, setLastOrder] = useState<ArtistQueueOrder["kind"]>("album");
-  const disabledReason = capability.isError ? "无法检查播放能力，请重试。" : capability.data === undefined ? "正在检查播放能力…" : null;
+  const disabledReason = capability.isError ? m.checkPlaybackFailed : capability.data === undefined ? m.checkingPlayback : null;
   function start(kind: ArtistQueueOrder["kind"]) {
     const table = capability.data;
     if (table === undefined) return;
@@ -62,11 +62,11 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
       const tracks = data.items.map(playerTrackOfSummary).filter((track) => unplayableReason(track, true, table) === null);
       const unsupported = data.items.length - tracks.length;
       if (tracks.length === 0) {
-        setNotice(data.total === 0 && data.missing_total === 0 ? "还没有曲目，队列未更改。" : artistQueueNotice(0, data, unsupported));
+        setNotice(data.total === 0 && data.missing_total === 0 ? m.noTracksQueueUnchanged : artistQueueNotice(0, data, unsupported));
         return;
       }
       if (engine.playTracks(tracks) === "queue_full") {
-        setNotice(QUEUE_FULL_TEXT);
+        setNotice(queueFullText());
         return;
       }
       setNotice(artistQueueNotice(tracks.length, data, unsupported));
@@ -76,13 +76,13 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
   return {
     start,
     pending: queue.pending,
-    brief: queue.error === null ? { text: notice, quiet } : { text: "无法加载曲目，请重试。", quiet: false },
+    brief: queue.error === null ? { text: notice, quiet } : { text: m.loadTracksFailedRetry, quiet: false },
     disabledReason,
     status: (
       <>
         {disabledReason === null ? null : <p>{disabledReason}</p>}
-        {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>重试检查</Button>} /> : null}
-        {queue.error === null ? null : <FailureNotice error={queue.error} title="无法加载曲目" action={<Button onClick={() => start(lastOrder)}>重试</Button>} />}
+        {capability.isError ? <FailureNotice error={capability.error} action={<Button onClick={() => void capability.refetch()}>{m.retryCheck}</Button>} /> : null}
+        {queue.error === null ? null : <FailureNotice error={queue.error} title={m.loadTracksFailed} action={<Button onClick={() => start(lastOrder)}>{m.retry}</Button>} />}
         <p role="status" className={quiet ? styles.quiet : undefined}>
           {notice}
         </p>
@@ -96,16 +96,17 @@ export function useArtistPlayback(artistId: string): ArtistPlayback {
  * 结果与说明在操作行下方。
  */
 export function ArtistPlayActions({ artistId, extra }: { artistId: string; extra?: ReactNode }) {
+  const m = useMessages(routeMessages);
   const playback = useArtistPlayback(artistId);
   const disabled = playback.disabledReason !== null;
   return (
     <div className={styles.playAll}>
       <div className={styles.actions}>
         <span className={styles.disc}>
-          <PlayButton size="page" tone="ink" label="播放全部" disabled={disabled} busy={playback.pending === "album"} onClick={() => playback.start("album")} />
+          <PlayButton size="page" tone="ink" label={m.playAll} disabled={disabled} busy={playback.pending === "album"} onClick={() => playback.start("album")} />
         </span>
         <Button icon={<Shuffle size={16} />} disabled={disabled} busy={playback.pending === "random"} onClick={() => playback.start("random")}>
-          {playback.pending === "random" ? "正在加载…" : "随机播放"}
+          {playback.pending === "random" ? m.loadingEllipsis : m.shuffle}
         </Button>
         {extra}
       </div>

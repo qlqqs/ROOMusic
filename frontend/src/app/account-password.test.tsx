@@ -211,8 +211,8 @@ describe("V1/V5：设置账号栏修改密码", () => {
     context.api.on("POST", passwordPath, () => sampleResponse("errors/invalid-input-password"));
     await fill(context);
     await submit(context);
-    await context.dialog.findByText(newPasswordRuleMessage);
-    expectFieldError(context, "新密码", newPasswordRuleMessage);
+    await context.dialog.findByText(newPasswordRuleMessage());
+    expectFieldError(context, "新密码", newPasswordRuleMessage());
     expect(context.dialog.queryByRole("alert")).toBeNull();
     expect(context.dialog.getByLabelText<HTMLInputElement>("当前密码").value).toBe(oldPassword);
     expect(context.dialog.queryByText(/用户名不能为空|新密码需要 12 到 72/)).toBeNull();

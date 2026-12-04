@@ -3,16 +3,22 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { ConnectionMonitor, ConnectionPhase, ConnectionSnapshot } from "../../shared/api";
 import { Spinner, VisuallyHidden } from "../../shared/ui";
 import styles from "./connection-pill.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 读屏播报的一句话：只在阶段变化时播报，倒计时的秒数不播报。 */
-const announcements: Record<ConnectionPhase, string> = {
-  online: "",
-  waiting: "",
-  browser_offline: "网络已断开，恢复后会自动重新连接。",
-  unreachable: "无法连接服务器，稍后将自动重新连接。",
-  probing: "",
-  recovered: "已恢复连接。",
-};
+function announcementOf(phase: ConnectionPhase, m: (typeof shellMessages)["en"]): string {
+  switch (phase) {
+    case "browser_offline":
+      return m.offlineAnnouncement;
+    case "unreachable":
+      return m.unreachableAnnouncement;
+    case "recovered":
+      return m.recoveredAnnouncement;
+    default:
+      return "";
+  }
+}
 
 function useConnection(connection: ConnectionMonitor): ConnectionSnapshot {
   return useSyncExternalStore(connection.subscribe, connection.snapshot, connection.snapshot);
@@ -41,6 +47,7 @@ function useSecondsUntil(at: number | null): number | null {
  * 正常与宽限期内返回 null。
  */
 export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
+  const m = useMessages(shellMessages);
   const { phase, nextProbeAt } = useConnection(connection);
   const seconds = useSecondsUntil(phase === "unreachable" ? nextProbeAt : null);
   if (phase === "online" || phase === "waiting") return null;
@@ -48,7 +55,7 @@ export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
     return (
       <div className={styles.pill} data-tone="success" aria-hidden="true">
         <CircleCheck size={15} />
-        <span>已恢复连接</span>
+        <span>{m.recovered}</span>
       </div>
     );
   }
@@ -56,7 +63,7 @@ export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
     return (
       <div className={styles.pill} aria-hidden="true">
         <WifiOff size={15} />
-        <span>网络已断开</span>
+        <span>{m.offline}</span>
       </div>
     );
   }
@@ -65,12 +72,12 @@ export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
     <div className={styles.pill}>
       {probing ? <Spinner size={15} /> : <CloudOff size={15} aria-hidden="true" />}
       <span aria-hidden="true">
-        {probing ? "正在重连" : "连不上服务器"}
-        {probing || seconds === null ? null : <span className={styles.countdown}>{seconds} 秒后重连</span>}
+        {probing ? m.reconnecting : m.unreachable}
+        {probing || seconds === null ? null : <span className={styles.countdown}>{m.reconnectIn(seconds)}</span>}
       </span>
-      <button type="button" className={styles.retry} disabled={probing} aria-label="重试连接" onClick={connection.retryNow}>
+      <button type="button" className={styles.retry} disabled={probing} aria-label={m.retryConnection} onClick={connection.retryNow}>
         <RotateCcw size={13} aria-hidden="true" />
-        重试
+        {m.retry}
       </button>
     </div>
   );
@@ -78,13 +85,14 @@ export function useConnectionPill(connection: ConnectionMonitor): ReactNode {
 
 /** 常驻的读屏播报：胶囊本身随状态挂载卸载，新插入的 live region 不一定被读出，所以播报单独放。 */
 export function ConnectionAnnouncement({ connection }: { connection: ConnectionMonitor }) {
+  const m = useMessages(shellMessages);
   const { phase } = useConnection(connection);
   // 探测中沿用上一句，避免“连不上”与“正在重连”来回播报。
   const [spoken, setSpoken] = useState<ConnectionPhase>(phase);
   if (phase !== "probing" && phase !== spoken) setSpoken(phase);
   return (
     <VisuallyHidden>
-      <span role="status">{announcements[spoken]}</span>
+      <span role="status">{announcementOf(spoken, m)}</span>
     </VisuallyHidden>
   );
 }

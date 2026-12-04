@@ -1,5 +1,7 @@
 import { ConfirmDialog, Notice } from "../../../shared/ui";
 import type { MemberDTO } from "../api/decoders";
+import { useMessages } from "../../../shared/i18n";
+import { memberMessages } from "../messages";
 
 export type MemberAction = { kind: "disable" | "revoke"; member: MemberDTO };
 
@@ -18,22 +20,23 @@ type MemberActionDialogProps = {
  * 停用最后一个管理员会被服务器拒绝（409 last_admin），对话框里先说明这一点。
  */
 export function MemberActionDialog({ action, isSelf, pending, onConfirm, onCancel }: MemberActionDialogProps) {
+  const m = useMessages(memberMessages);
   const name = action?.member.username ?? "";
   const disabling = action?.kind === "disable";
   return (
     <ConfirmDialog
       open={action !== null}
-      title={disabling ? `停用成员“${name}”？` : `让成员“${name}”退出所有设备？`}
-      confirmLabel={disabling ? "停用成员" : "退出所有设备"}
+      title={disabling ? m.confirmDisable(name) : m.confirmRevoke(name)}
+      confirmLabel={disabling ? m.disableMember : m.revokeAll}
       pending={pending}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      {isSelf ? <Notice tone="warning">这是你自己的账号，确认后你将立即退出登录。</Notice> : null}
+      {isSelf ? <Notice tone="warning">{m.selfWarning}</Notice> : null}
       {disabling ? (
-        <p>停用后，该成员将立即退出登录，之后可以重新启用。</p>
+        <p>{m.disableBody}</p>
       ) : (
-        <p>该成员将在所有设备上退出登录，之后需要重新登录。</p>
+        <p>{m.revokeBody}</p>
       )}
     </ConfirmDialog>
   );

@@ -1,6 +1,5 @@
 import { ListPlus, Star } from "lucide-react";
 import { useMemo, useState } from "react";
-import { formatCount } from "../shared/lib/number";
 import { Button } from "../shared/ui";
 import {
   CreatePlaylistDialog,
@@ -15,6 +14,8 @@ import {
 } from "../features/personal";
 import type { PlayerTrack } from "../features/player";
 import styles from "./player-personal-actions.module.css";
+import { useMessages } from "../shared/i18n";
+import { routeMessages } from "./routes/messages";
 
 // 播放器上的收藏、评分与歌单入口：player 只提供中立的插槽（当前曲目、队列里的曲目），这里把 personal 的组件放进去。
 // player 不导入 personal，也不从播放器调用个人数据接口。
@@ -40,17 +41,18 @@ export function CurrentTrackPersonal({ track, variant }: { track: PlayerTrack; v
 
 /** 播放器栏的星：读屏名“评分《标题》：3 星”，点开评分浮层（浮在播放器栏上方）。 */
 function BarRating({ target }: { target: RatingTarget }) {
+  const m = useMessages(routeMessages);
   const status = useRatingStatus();
   const rating = status.ratingOf(target.kind, target.id);
   const { open, isOpen, popover } = useRatingPopover(target);
-  const value = rating === undefined ? (status.failed ? "暂时无法加载评分" : "正在加载评分…") : rating === 0 ? "未评分" : `${rating} 星`;
+  const value = rating === undefined ? (status.failed ? m.ratingLoadFailed : m.ratingLoading) : rating === 0 ? m.unrated : m.stars(rating);
   return (
     <span className={styles.barRating} data-rated={rating !== undefined && rating > 0 ? "" : undefined}>
       <Button
         variant="icon"
         icon={<Star size={16} fill={rating !== undefined && rating > 0 ? "currentColor" : "none"} />}
-        label={`评分《${target.title}》：${value}`}
-        tooltip={rating === undefined || rating === 0 ? "评分" : value}
+        label={m.rateTitle(target.title, value)}
+        tooltip={rating === undefined || rating === 0 ? m.rating : value}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         disabled={rating === undefined}
@@ -73,6 +75,7 @@ export function distinctTrackIds(tracks: readonly PlayerTrack[]): string[] {
 
 /** 队列的“存为歌单”：按此刻的队列顺序（重复的只留第一次）新建一个歌单，名字预填“队列 年-月-日”。 */
 export function SaveQueueAsPlaylist({ tracks }: { tracks: readonly PlayerTrack[] }) {
+  const m = useMessages(routeMessages);
   const [snapshot, setSnapshot] = useState<{ trackIds: string[]; name: string } | null>(null);
   const [notice, setNotice] = useState("");
   return (
@@ -80,7 +83,7 @@ export function SaveQueueAsPlaylist({ tracks }: { tracks: readonly PlayerTrack[]
       <Button
         variant="icon"
         icon={<ListPlus size={16} />}
-        label="存为歌单"
+        label={m.saveAsPlaylist}
         onClick={() => {
           setNotice("");
           setSnapshot({ trackIds: distinctTrackIds(tracks), name: queuePlaylistName() });
@@ -91,14 +94,14 @@ export function SaveQueueAsPlaylist({ tracks }: { tracks: readonly PlayerTrack[]
       </span>
       <CreatePlaylistDialog
         open={snapshot !== null}
-        title="存为歌单"
-        submitLabel="存为歌单"
+        title={m.saveAsPlaylist}
+        submitLabel={m.saveAsPlaylist}
         initialName={snapshot?.name ?? ""}
         trackIds={snapshot?.trackIds ?? []}
         onClose={() => setSnapshot(null)}
         onCreated={(result) => {
           setSnapshot(null);
-          setNotice(`已存为《${result.playlist.name}》，共 ${formatCount(result.playlist.track_count)} 首。`);
+          setNotice(m.savedAsPlaylist(result.playlist.name, result.playlist.track_count));
         }}
       />
     </span>

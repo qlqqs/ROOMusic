@@ -5,11 +5,14 @@ import type { MenuAction } from "../../shared/ui";
 import { PersonalPlayAll } from "./personal-playback";
 import { TrackActions } from "./track-actions";
 import { playerTrackOfSummary } from "./track-playback";
+import { useMessages } from "../../shared/i18n";
+import { routeMessages } from "./messages";
 
 /** 歌单的一行：与各页相同的心形与“更多”，播放按钮在序号的位置，歌单自己的移动与移除接在菜单后面。 */
 function PlaylistTrackActions({ item, actions }: { item: PlaylistItemDTO; actions: readonly MenuAction[] }) {
+  const m = useMessages(routeMessages);
   const track = playerTrackOfSummary(item.track);
-  return <TrackActions track={track} present={item.track.present} playLabel={`播放 ${track.title}`} playPlacement="lead" retryHint="请在“播放全部”旁重试。" extraActions={actions} />;
+  return <TrackActions track={track} present={item.track.present} playLabel={m.playTrack(track.title)} playPlacement="lead" retryHint={m.retryAtPlayAll} extraActions={actions} />;
 }
 
 /**

@@ -3,13 +3,16 @@ import { useViewerScope } from "../../features/auth";
 import { useBuildInfo } from "../../features/system";
 import { BrandMark } from "../brand/brand-mark";
 import styles from "./brand.module.css";
+import { useMessages } from "../../shared/i18n";
+import { shellMessages } from "./messages";
 
 /** 品牌标志；管理员在它旁边另见当前版本（版本接口只对管理员开放）。 */
 export function Brand({ onNavigate }: { onNavigate?: () => void }) {
+  const m = useMessages(shellMessages);
   const { viewer } = useViewerScope();
   return (
     <span className={styles.row}>
-      <Link to="/" className={styles.brand} onClick={onNavigate} aria-label="ROOMusic 概览">
+      <Link to="/" className={styles.brand} onClick={onNavigate} aria-label={m.brandHome}>
         <BrandMark />
       </Link>
       {viewer.role === "admin" ? <VersionTag onNavigate={onNavigate} /> : null}
@@ -19,12 +22,13 @@ export function Brand({ onNavigate }: { onNavigate?: () => void }) {
 
 /** 版本号：跟在字标后面；读到前和读取失败时不占位，开发构建没有版本号时显示 dev。点开是“设置 › 关于”，悬停只加下划线，不弹提示（会挡住字标）。 */
 function VersionTag({ onNavigate }: { onNavigate: (() => void) | undefined }) {
+  const m = useMessages(shellMessages);
   const build = useBuildInfo();
   const version = build.data?.version;
   const label = version === undefined ? null : version === null ? "dev" : version;
   if (label === null) return null;
   return (
-    <Link to="/settings/about" className={styles.version} onClick={onNavigate} aria-label={version === null ? "开发版本，关于" : `版本 ${version}，关于`}>
+    <Link to="/settings/about" className={styles.version} onClick={onNavigate} aria-label={version === null ? m.devVersion : m.versionAbout(label)}>
       {label}
     </Link>
   );
