@@ -25,11 +25,11 @@ const (
 // NormalizeArtistName 只规范显示空白，不用搜索键替换显示文字。
 func NormalizeArtistName(name string) (string, error) {
 	if !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || len(name) > 4096 {
-		return "", operations.Invalid("invalid_artist_name", i18n.Zh("艺人名称含有不允许的字符或超过 4,096 字节。"))
+		return "", operations.Invalid("invalid_artist_name", i18n.T("艺人名称含有不允许的字符或超过 4,096 字节。", "The artist name contains invalid characters or exceeds 4,096 bytes."))
 	}
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" {
-		return "", operations.Invalid("invalid_artist_name", i18n.Zh("艺人名不能为空。"))
+		return "", operations.Invalid("invalid_artist_name", i18n.T("艺人名不能为空。", "The artist name can't be empty."))
 	}
 	return name, nil
 }
@@ -54,17 +54,17 @@ func artistIDs(ids []string, limit int, required bool) ([]string, error) {
 	return out, nil
 }
 func invalidArtistScope() error {
-	return operations.Invalid("invalid_artist_scope", i18n.Zh("艺人范围无效。"))
+	return operations.Invalid("invalid_artist_scope", i18n.T("艺人范围无效。", "The selected artist scope is invalid."))
 }
 func artistScopeChanged() error {
-	return operations.Conflict("artist_scope_changed", i18n.Zh("署名范围已变化。请重新预览。"))
+	return operations.Conflict("artist_scope_changed", i18n.T("署名范围已变化。请重新预览。", "The set of credits has changed. Open the preview again."))
 }
 func artistScopeTooLarge() error {
-	return operations.Conflict("artist_scope_too_large", i18n.Zh("本次影响范围过大。请缩小范围。"))
+	return operations.Conflict("artist_scope_too_large", i18n.T("本次影响范围过大。请缩小范围。", "This change affects too many items. Narrow the selection."))
 }
 func validArtistRevision(id string, revision int64) error {
 	if !uuid.Valid(id) || revision < 1 || revision >= 9007199254740991 {
-		return operations.Invalid("invalid_input", i18n.Zh("艺人标识或信息版本无效。"))
+		return operations.Invalid("invalid_input", i18n.T("艺人标识或信息版本无效。", "The artist ID or revision number is invalid."))
 	}
 	return nil
 }
@@ -196,7 +196,7 @@ func (r *ArtistRenameRequest) Normalize() error {
 	switch r.Mode {
 	case apicontract.ArtistRenameSet:
 		if r.Name == nil {
-			return operations.Invalid("invalid_artist_name", i18n.Zh("艺人名不能为空。"))
+			return operations.Invalid("invalid_artist_name", i18n.T("艺人名不能为空。", "The artist name can't be empty."))
 		}
 		name, err := NormalizeArtistName(*r.Name)
 		if err != nil {
@@ -205,10 +205,10 @@ func (r *ArtistRenameRequest) Normalize() error {
 		r.Name = &name
 	case apicontract.ArtistRenameAuto:
 		if r.Name != nil {
-			return operations.Invalid("invalid_input", i18n.Zh("恢复自动名称时，请勿填写名称。"))
+			return operations.Invalid("invalid_input", i18n.T("恢复自动名称时，请勿填写名称。", "Leave the name field empty when restoring the automatic name."))
 		}
 	default:
-		return operations.Invalid("invalid_input", i18n.Zh("名称修改方式无效。"))
+		return operations.Invalid("invalid_input", i18n.T("名称修改方式无效。", "The name change option is invalid."))
 	}
 	return nil
 }

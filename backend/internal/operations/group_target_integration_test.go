@@ -22,7 +22,7 @@ func (fixture *runFixture) bumpGroupOf(groupID string, expected int64) Executor 
 			return Outcome{}, err
 		}
 		if changed, _ := result.RowsAffected(); changed != 1 {
-			return Outcome{}, Conflict("revision_conflict", i18n.Zh("专辑版本已变化"))
+			return Outcome{}, Conflict("revision_conflict", i18n.T("专辑版本已变化", "The album has changed"))
 		}
 		return Outcome{
 			TargetType: TargetReleaseGroup, TargetID: groupID,
@@ -49,7 +49,7 @@ func (fakeGroupKind) Revert(ctx context.Context, tx *sql.Tx, _ string, original 
 		return Outcome{}, err
 	}
 	if revision != original.ResultRevision {
-		return Outcome{}, Conflict("revert_conflict", i18n.Zh("之后又被修改过"))
+		return Outcome{}, Conflict("revert_conflict", i18n.T("之后又被修改过", "It was changed again later"))
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE release_groups SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID); err != nil {
 		return Outcome{}, err

@@ -24,7 +24,7 @@ func (h *Handlers) authenticateArtistRead(w http.ResponseWriter, r *http.Request
 func artistReadID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.Zh("艺人标识无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.T("艺人标识无效。", "The artist ID is invalid."))
 		return "", false
 	}
 	return strings.ToLower(id), true
@@ -33,7 +33,7 @@ func artistReadID(w http.ResponseWriter, r *http.Request) (string, bool) {
 func artistReadPagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
 	page, size, err := httpserver.ParsePagination(r, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return 0, 0, false
 	}
 	return page, size, true
@@ -65,12 +65,12 @@ func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.Arti
 	p.Page, p.PageSize = page, size
 	p.Query, err = parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_query", i18n.Zh("搜索条件无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return p, false
 	}
 	p.Role, err = artistReadEnum(r, "role", "", "release_artist", "album_artist", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.Zh("署名角色无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.T("署名角色无效。", "The credit role is invalid."))
 		return p, false
 	}
 	initials := []string{"kana", "#"}
@@ -79,12 +79,12 @@ func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.Arti
 	}
 	p.Initial, err = artistReadEnum(r, "initial", "", initials...)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_artist_initial", i18n.Zh("首字母分组无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_artist_initial", i18n.T("首字母分组无效。", "The initial-letter group is invalid."))
 		return p, false
 	}
 	p.Sort, err = artistReadEnum(r, "sort", "name", "name", "album_count")
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_artist_sort", i18n.Zh("艺人排序无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_artist_sort", i18n.T("艺人排序无效。", "The artist sort order is invalid."))
 		return p, false
 	}
 	return p, true
@@ -144,16 +144,16 @@ func parseArtistAlbumOptions(w http.ResponseWriter, r *http.Request) (catalog.Ar
 	var err error
 	option.Participation, err = artistReadEnum(r, "participation", "", "any", "appears_on")
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_artist_participation", i18n.Zh("专辑参与范围无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_artist_participation", i18n.T("专辑参与范围无效。", "The filter for artist appearances on albums is invalid."))
 		return option, false
 	}
 	if len(r.URL.Query()["q"]) > 1 {
-		httpserver.WriteError(w, r, 400, "invalid_query", i18n.Zh("搜索条件无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return option, false
 	}
 	option.Query, err = parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_query", i18n.Zh("搜索条件无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return option, false
 	}
 	return option, true
@@ -196,7 +196,7 @@ func (h *Handlers) artistTracks(w http.ResponseWriter, r *http.Request) {
 	}
 	role, err := artistReadEnum(r, "role", "", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
 	if err != nil || role == "" {
-		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.Zh("署名角色无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.T("署名角色无效。", "The credit role is invalid."))
 		return
 	}
 	result, err := h.store.ListArtistTracks(r.Context(), id, role, page, size)
@@ -233,9 +233,9 @@ func (h *Handlers) artistQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	order, seed, err := parseArtistQueue(r)
 	if err != nil {
-		code, message := "invalid_seed", i18n.Zh("随机种子无效。")
+		code, message := "invalid_seed", i18n.T("随机种子无效。", "The random seed is invalid.")
 		if order == "" {
-			code, message = "invalid_queue_order", i18n.Zh("队列排序无效。")
+			code, message = "invalid_queue_order", i18n.T("队列排序无效。", "The queue sort order is invalid.")
 		}
 		httpserver.WriteError(w, r, 400, code, message)
 		return
@@ -250,13 +250,13 @@ func (h *Handlers) artistQueue(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) writeArtistReadError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
 		w.Header().Set("Retry-After", "3")
-		httpserver.WriteError(w, r, 503, "artist_catalog_preparing", i18n.Zh("艺人资料正在整理。请稍后重试。"))
+		httpserver.WriteError(w, r, 503, "artist_catalog_preparing", i18n.T("艺人资料正在整理。请稍后重试。", "Artist information is being updated. Try again later."))
 		return
 	}
 	if errors.Is(err, catalog.ErrArtistNotFound) {
-		httpserver.WriteError(w, r, 404, "not_found", i18n.Zh("艺人不存在。"))
+		httpserver.WriteError(w, r, 404, "not_found", i18n.T("艺人不存在。", "Artist not found."))
 		return
 	}
 	h.logger.ErrorContext(r.Context(), "艺人读取失败", "error", err)
-	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("暂时无法加载艺人信息。"))
+	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("暂时无法加载艺人信息。", "Artist information is temporarily unavailable."))
 }

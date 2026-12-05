@@ -52,7 +52,7 @@ func checkMergeRevert(ctx context.Context, tx *sql.Tx, r operations.Record, sour
 		var exists bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_merges WHERE operation_id=$1 AND target_release_id=$2 AND source_release_id=$3)`, r.ID, r.TargetID, source).Scan(&exists)
 		if err == nil && !exists {
-			err = operations.Conflict("merge_changed", i18n.Zh("原专辑的并入关系已变化。"))
+			err = operations.Conflict("merge_changed", i18n.T("原专辑的并入关系已变化。", "The releases merged into the original album have changed."))
 		}
 		return false, err
 	}
@@ -73,20 +73,20 @@ func checkMergeRevert(ctx context.Context, tx *sql.Tx, r operations.Record, sour
 		WHEN EXISTS (SELECT 1`+activeLaterMergeTargetSQL+` AND `+manualGroupChangeSQL+`) THEN 'group_changed'
 		ELSE '' END`+originalMerge, r.ID, r.TargetID, source).Scan(&conflict)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, operations.Conflict("merge_changed", i18n.Zh("原专辑的并入关系已变化。"))
+		return false, operations.Conflict("merge_changed", i18n.T("原专辑的并入关系已变化。", "The releases merged into the original album have changed."))
 	}
 	if err != nil {
 		return false, err
 	}
 	switch conflict {
 	case "later_claim":
-		return false, operations.Conflict(conflict, i18n.Zh("并入后有发行被认领。"))
+		return false, operations.Conflict(conflict, i18n.T("并入后有发行被认领。", "At least one release has been claimed since the merge."))
 	case "later_merge":
-		return false, operations.Conflict(conflict, i18n.Zh("并入后有发行再次参与并入。"))
+		return false, operations.Conflict(conflict, i18n.T("并入后有发行再次参与并入。", "At least one release has been involved in a later merge."))
 	case "source_has_media":
-		return false, operations.Conflict(conflict, i18n.Zh("来源发行已有自己的碟。"))
+		return false, operations.Conflict(conflict, i18n.T("来源发行已有自己的碟。", "The source release already has its own discs."))
 	case "source_revision_changed":
-		return false, operations.Conflict(conflict, i18n.Zh("来源发行已有更新。"))
+		return false, operations.Conflict(conflict, i18n.T("来源发行已有更新。", "The source release has changed."))
 	}
 	return conflict == "group_changed", nil
 }

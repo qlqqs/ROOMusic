@@ -15,11 +15,11 @@ import (
 
 // releaseIDFromPath 校验路由里的发行 ID 并规范成小写，使指纹和记录不受大小写影响；无效时写出 400 并返回 false。
 func releaseIDFromPath(responseWriter http.ResponseWriter, request *http.Request) (string, bool) {
-	return correctionIDFromPath(responseWriter, request, i18n.Zh("发行标识无效。"))
+	return correctionIDFromPath(responseWriter, request, i18n.T("发行标识无效。", "The release ID is invalid."))
 }
 
 func trackIDFromPath(responseWriter http.ResponseWriter, request *http.Request) (string, bool) {
-	return correctionIDFromPath(responseWriter, request, i18n.Zh("曲目标识无效。"))
+	return correctionIDFromPath(responseWriter, request, i18n.T("曲目标识无效。", "The track ID is invalid."))
 }
 
 func correctionIDFromPath(responseWriter http.ResponseWriter, request *http.Request, invalidMessage i18n.Text) (string, bool) {
@@ -69,13 +69,13 @@ func (handlers *Handlers) trackCorrections(responseWriter http.ResponseWriter, r
 func writeCorrectionState(responseWriter http.ResponseWriter, request *http.Request, state any, err error) {
 	switch {
 	case errors.Is(err, catalog.ErrTrackNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("曲目不存在。", "Track not found."))
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("发行不存在。", "Release not found."))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载修正状态。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载修正状态。", "Couldn't load the correction status."))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, state)
 	}
@@ -112,7 +112,7 @@ func (handlers *Handlers) patchCorrection(responseWriter http.ResponseWriter, re
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	var body struct {
@@ -123,7 +123,7 @@ func (handlers *Handlers) patchCorrection(responseWriter http.ResponseWriter, re
 		return
 	}
 	if body.ExpectedRevision < 1 {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("版本号无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("版本号无效。", "The revision number is invalid."))
 		return
 	}
 	changes, err := parseChanges(body.Changes)

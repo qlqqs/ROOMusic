@@ -38,7 +38,7 @@ func RestoreUnidentifiedReview(ctx context.Context, tx *sql.Tx, id, op string, p
 		return err
 	}
 	if current == nil || current.OperationID != op {
-		return operations.Conflict("revert_conflict", i18n.Zh("此问题的核对已变化。"))
+		return operations.Conflict("revert_conflict", i18n.T("此问题的核对已变化。", "The review for this issue has changed."))
 	}
 	var prior *issueReviewSnapshot
 	if err := json.Unmarshal(previous, &prior); err != nil {

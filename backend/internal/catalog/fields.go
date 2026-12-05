@@ -21,6 +21,7 @@ type CorrectableField struct {
 	Declaration fieldresolve.Field
 	Name        string
 	Label       string // 用于错误说明的中文名
+	LabelEn     string
 	IsYear      bool
 	IsList      bool
 	Required    bool // 不能设为空：标题与专辑艺人
@@ -28,15 +29,15 @@ type CorrectableField struct {
 
 // CorrectableFields 的顺序就是接口里 fields 的顺序，也是 correctionValueProjection 的列顺序。
 var CorrectableFields = []CorrectableField{
-	{Name: "title", Label: "标题", Required: true},
-	{Name: "album_artist", Label: "专辑艺人", Required: true},
-	{Name: "year", Label: "年份", IsYear: true},
-	{Name: "genre", Label: "流派", IsList: true},
-	{Name: "label", Label: "厂牌"},
-	{Name: "catalog_number", Label: "编号"},
-	{Name: "edition", Label: "版本说明"},
-	{Name: "barcode", Label: "条码"},
-	{Name: "album_type", Label: "专辑类型", IsList: true},
+	{Name: "title", Label: "标题", LabelEn: "Title", Required: true},
+	{Name: "album_artist", Label: "专辑艺人", LabelEn: "Album artist", Required: true},
+	{Name: "year", Label: "年份", LabelEn: "Year", IsYear: true},
+	{Name: "genre", Label: "流派", LabelEn: "Genre", IsList: true},
+	{Name: "label", Label: "厂牌", LabelEn: "Label"},
+	{Name: "catalog_number", Label: "编号", LabelEn: "Catalog no."},
+	{Name: "edition", Label: "版本说明", LabelEn: "Edition"},
+	{Name: "barcode", Label: "条码", LabelEn: "Barcode"},
+	{Name: "album_type", Label: "专辑类型", LabelEn: "Album type", IsList: true},
 }
 
 // 人工入口由字段表决定。先列出原有字段，以保持操作摘要和编辑接口的顺序。
@@ -61,7 +62,10 @@ func editableFields(object fieldresolve.ObjectType, legacy []CorrectableField) [
 	}
 	for _, f := range manualRegistry.Fields {
 		if f.Object == object && f.Editable && !seen[f.Name] {
-			fields = append(fields, CorrectableField{Name: f.Name, Label: f.Name, IsList: f.Kind == fieldresolve.List, Declaration: f})
+			fields = append(fields, CorrectableField{
+				Name: f.Name, Label: f.Name, LabelEn: additionalFieldLabels[f.Name].en,
+				IsList: f.Kind == fieldresolve.List, Declaration: f,
+			})
 		}
 	}
 	return fields
@@ -221,8 +225,8 @@ func loadAutomaticValues(ctx context.Context, q Queryer, predicate, id string) (
 }
 
 var TrackCorrectableFields = []CorrectableField{
-	{Name: "title", Label: "曲目标题", Required: true},
-	{Name: "artist", Label: "曲目艺人", Required: true},
+	{Name: "title", Label: "曲目标题", LabelEn: "Track title", Required: true},
+	{Name: "artist", Label: "曲目艺人", LabelEn: "Track artist", Required: true},
 }
 
 func LoadTrackCorrectionIntents(ctx context.Context, database Queryer, trackID string) (map[string]CorrectionIntent, error) {
@@ -287,22 +291,55 @@ func (s *Store) shownLayers(ctx context.Context, ids []string, tracks bool) (map
 
 // FieldLabel 返回问题与修正预览共用的中文字段名。
 func FieldLabel(track bool, name string) string {
+	return fieldLabels(track, name).zh
+}
+
+// EnglishFieldLabel 返回报错中使用的英文字段名。
+func EnglishFieldLabel(track bool, name string) string {
+	return fieldLabels(track, name).en
+}
+
+func fieldLabels(track bool, name string) fieldLabel {
 	fields := EditableReleaseFields
 	if track {
 		fields = EditableTrackFields
 	}
 	for _, field := range fields {
 		if field.Name == name && field.Label != name {
-			return field.Label
+			return fieldLabel{zh: field.Label, en: field.LabelEn}
 		}
 	}
 	return additionalFieldLabels[name]
 }
 
-var additionalFieldLabels = map[string]string{
-	"album_title": "专辑名", "source_type": "来源类型", "media_type": "介质类型", "release_date": "发行日期",
-	"first_release_date": "首发日期", "country": "地区", "status": "发行状态", "packaging": "包装", "language": "语言",
-	"script": "文字", "release_group_title": "发行组标题", "media_formats": "碟格式", "disc_ids": "碟 ID",
-	"artwork": "封面", "role_credits": "角色署名", "track_number": "曲号", "disc_number": "碟号", "duration_ms": "时长",
-	"lyrics": "歌词", "isrc": "ISRC", "recording_title": "录音标题", "works": "作品", "group": "共同专辑名（已停用）", "alias": "别名",
+type fieldLabel struct {
+	zh string
+	en string
+}
+
+var additionalFieldLabels = map[string]fieldLabel{
+	"album_title":         {"专辑名", "Album title"},
+	"source_type":         {"来源类型", "Source type"},
+	"media_type":          {"介质类型", "Media type"},
+	"release_date":        {"发行日期", "Release date"},
+	"first_release_date":  {"首发日期", "First release date"},
+	"country":             {"地区", "Country"},
+	"status":              {"发行状态", "Release status"},
+	"packaging":           {"包装", "Packaging"},
+	"language":            {"语言", "Language"},
+	"script":              {"文字", "Script"},
+	"release_group_title": {"发行组标题", "Release group title"},
+	"media_formats":       {"碟格式", "Disc formats"},
+	"disc_ids":            {"碟 ID", "Disc IDs"},
+	"artwork":             {"封面", "Cover art"},
+	"role_credits":        {"角色署名", "Role credits"},
+	"track_number":        {"曲号", "Track no."},
+	"disc_number":         {"碟号", "Disc no."},
+	"duration_ms":         {"时长", "Duration"},
+	"lyrics":              {"歌词", "Lyrics"},
+	"isrc":                {"ISRC", "ISRC"},
+	"recording_title":     {"录音标题", "Recording title"},
+	"works":               {"作品", "Works"},
+	"group":               {"共同专辑名（已停用）", "Shared album title (retired)"},
+	"alias":               {"别名", "Alias"},
 }

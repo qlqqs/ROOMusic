@@ -123,10 +123,13 @@ func revertAutoFields(ctx context.Context, tx *sql.Tx, original operations.Recor
 		if exists && current.OperationID == original.ID {
 			next[name] = old
 		} else if !operations.ForcedRevert(ctx) {
+			label := catalog.EnglishFieldLabel(store.target == "track", fieldName(name))
 			if !exists {
-				return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(name+"的自动值已移除。"))
+				return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Tf("%[1]s的自动值已移除。",
+					"The automatic value for \"%[2]s\" has been removed.", name, label))
 			}
-			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(name+"已由操作 "+current.OperationID+" 修改。"))
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Tf("%[1]s已由操作 %[2]s 修改。",
+				"Another operation changed the value for \"%[3]s\".", name, current.OperationID, label))
 		}
 	}
 	var out operations.Outcome

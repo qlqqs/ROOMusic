@@ -27,12 +27,12 @@ func (handlers *Handlers) setReleaseGroupDefault(responseWriter http.ResponseWri
 	}
 	groupID := request.PathValue("id")
 	if !uuid.Valid(groupID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("发行组标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.T("发行组标识无效。", "The release group ID is invalid."))
 		return
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	// release_id 必须出现：UUID 表示设定，null 表示改回自动选择；缺少、不是字符串或不是 UUID 都是无效输入，
@@ -46,9 +46,9 @@ func (handlers *Handlers) setReleaseGroupDefault(responseWriter http.ResponseWri
 	}
 	releaseID, valid := parseDefaultRelease(body.ReleaseID)
 	if body.ExpectedRevision < 1 || !valid {
-		message := i18n.Zh("版本号无效。")
+		message := i18n.T("版本号无效。", "The revision number is invalid.")
 		if body.ExpectedRevision >= 1 {
-			message = i18n.Zh("请选择有效的默认发行，或恢复自动选择。")
+			message = i18n.T("请选择有效的默认发行，或恢复自动选择。", "Select a valid default release or restore automatic selection.")
 		}
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
 		return

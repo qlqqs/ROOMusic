@@ -17,7 +17,7 @@ func (g *ArtistGovernance) MergeExecutor(request ArtistMergeRequest) operations.
 			return operations.Outcome{}, err
 		}
 		if request.ArtistID == request.SourceArtistID {
-			return operations.Outcome{}, operations.Conflict("same_artist", i18n.Zh("不能合并同一位艺人。"))
+			return operations.Outcome{}, operations.Conflict("same_artist", i18n.T("不能合并同一位艺人。", "You can't merge an artist with themselves."))
 		}
 		identities, err := lockArtists(ctx, tx, request.ArtistID, request.SourceArtistID)
 		if err != nil {
@@ -178,14 +178,14 @@ func (g *ArtistGovernance) CurationMergeExecutor(a, b string, check func(context
 			return operations.Outcome{}, err
 		}
 		if a == b {
-			return operations.Outcome{}, operations.Conflict("same_artist", i18n.Zh("不能合并同一位艺人。"))
+			return operations.Outcome{}, operations.Conflict("same_artist", i18n.T("不能合并同一位艺人。", "You can't merge an artist with themselves."))
 		}
 		ids, err := lockArtists(ctx, tx, a, b)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
 		if ids[a].RedirectArtistID != nil || ids[b].RedirectArtistID != nil {
-			return operations.Outcome{}, operations.Conflict("artist_redirected", i18n.Zh("艺人已合并。请刷新后重试。"))
+			return operations.Outcome{}, operations.Conflict("artist_redirected", i18n.T("艺人已合并。请刷新后重试。", "This artist has been merged. Refresh the page and try again."))
 		}
 		target, err := autoMergeTarget(ctx, tx, a, b)
 		if err != nil {

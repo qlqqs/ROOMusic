@@ -29,7 +29,7 @@ func (handlers *Handlers) changeReleaseGroup(responseWriter http.ResponseWriter,
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	var body struct {
@@ -42,16 +42,16 @@ func (handlers *Handlers) changeReleaseGroup(responseWriter http.ResponseWriter,
 	}
 	switch {
 	case body.ExpectedRevision < 1:
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("版本号无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("版本号无效。", "The revision number is invalid."))
 		return
 	case body.Action == governance.GroupJoin && !uuid.Valid(body.GroupID):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("目标专辑标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("目标专辑标识无效。", "The target album ID is invalid."))
 		return
 	case body.Action == governance.GroupDetach && body.GroupID != "":
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("移出为独立专辑时，请勿选择目标专辑。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("移出为独立专辑时，请勿选择目标专辑。", "Leave the target album unselected when moving the release to its own album."))
 		return
 	case body.Action != governance.GroupJoin && body.Action != governance.GroupDetach:
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("归组动作无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("归组动作无效。", "The grouping action is invalid."))
 		return
 	}
 	change := governance.GroupChangeRequest{ReleaseID: releaseID, ExpectedRevision: body.ExpectedRevision, Action: body.Action, GroupID: strings.ToLower(body.GroupID)}

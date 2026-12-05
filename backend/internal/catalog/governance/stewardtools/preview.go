@@ -40,7 +40,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 	case "correct_track":
 		state, err := a.reads.LoadTrackCorrectionState(ctx, p.TrackID)
 		if errors.Is(err, catalog.ErrTrackNotFound) || err == nil && state.ReleaseID != p.ReleaseID {
-			return result, operations.NotFound("not_found", i18n.Zh("曲目不存在"))
+			return result, operations.NotFound("not_found", i18n.T("曲目不存在", "Track not found"))
 		}
 		if err != nil {
 			return result, err
@@ -132,7 +132,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 			return result, err
 		}
 		if merge.Token != p.Token {
-			return result, operations.Conflict("merge_changed", i18n.Zh("合并预览已变化，请重新预览"))
+			return result, operations.Conflict("merge_changed", i18n.T("合并预览已变化，请重新预览", "The merge preview has changed. Open the preview again"))
 		}
 		result.Target = merge.Target.Title
 		add("source", merge.Source, merge.Target)

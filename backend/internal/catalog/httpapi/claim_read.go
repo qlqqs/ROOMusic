@@ -18,16 +18,16 @@ func (handlers *Handlers) listReleaseClaims(responseWriter http.ResponseWriter, 
 	}
 	page, pageSize, err := httpserver.ParsePagination(request, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	result, err := handlers.governance.ListClaims(request.Context(), governance.ClaimListParams{Page: page, PageSize: pageSize})
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载待认领的发行。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载待认领的发行。", "Couldn't load releases waiting to be claimed."))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -55,11 +55,11 @@ func (handlers *Handlers) releaseClaim(responseWriter http.ResponseWriter, reque
 	}
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("发行不存在。", "Release not found."))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载待认领的发行。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载待认领的发行。", "Couldn't load releases waiting to be claimed."))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, detail)
 	}
@@ -78,11 +78,11 @@ func (handlers *Handlers) releaseClaimHints(responseWriter http.ResponseWriter, 
 	hints, err := handlers.governance.LoadClaimHints(request.Context(), releaseID)
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("发行不存在。", "Release not found."))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载认领提示。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载认领提示。", "Couldn't load claim suggestions."))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{"items": hints})
 	}

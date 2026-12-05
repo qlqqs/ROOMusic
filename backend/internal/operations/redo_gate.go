@@ -26,7 +26,7 @@ func GuardRedoWrite(ctx context.Context, tx *sql.Tx, manual bool) error {
 		return err
 	}
 	if blocked {
-		return Conflict("redo_running", i18n.Zh("全库重扫正在进行。请等待当前任务结束。"))
+		return Conflict("redo_running", i18n.T("全库重扫正在进行。请等待当前任务结束。", "A full library rescan is in progress. Wait for it to finish."))
 	}
 	return nil
 }

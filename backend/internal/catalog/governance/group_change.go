@@ -130,14 +130,14 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 		case GroupJoin:
 			target = strings.ToLower(request.GroupID)
 			if target == current {
-				return operations.Outcome{}, operations.Conflict("same_group", i18n.Zh("此发行已在此专辑中。"))
+				return operations.Outcome{}, operations.Conflict("same_group", i18n.T("此发行已在此专辑中。", "This release is already in that album."))
 			}
 			existing, err := lockGroups(ctx, tx, current, target)
 			if err != nil {
 				return operations.Outcome{}, err
 			}
 			if !existing[target] {
-				return operations.Outcome{}, operations.NotFound("group_not_found", i18n.Zh("目标专辑不存在。"))
+				return operations.Outcome{}, operations.NotFound("group_not_found", i18n.T("目标专辑不存在。", "Target album not found."))
 			}
 			if request.LocalEvidence != nil {
 				// 等候组行锁时可能刚有用户收藏或评分；在同一把锁内再读一次。
@@ -146,7 +146,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 					return operations.Outcome{}, err
 				}
 				if saved {
-					return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("原专辑已有收藏、评分或指定的默认发行。"))
+					return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("原专辑已有收藏、评分或指定的默认发行。", "The original album has favorites, ratings, or a manually selected default release."))
 				}
 			}
 			members, err := visibleMembersExcept(ctx, tx, target, request.ReleaseID)
@@ -154,7 +154,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 				return operations.Outcome{}, err
 			}
 			if members == 0 {
-				return operations.Outcome{}, operations.NotFound("group_not_found", i18n.Zh("目标专辑不存在。"))
+				return operations.Outcome{}, operations.NotFound("group_not_found", i18n.T("目标专辑不存在。", "Target album not found."))
 			}
 			if targetTitle, err = representativeTitle(ctx, tx, target); err != nil {
 				return operations.Outcome{}, err
@@ -168,7 +168,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 				return operations.Outcome{}, err
 			}
 			if members == 0 {
-				return operations.Outcome{}, operations.Conflict("already_alone", i18n.Zh("此发行已是独立专辑。"))
+				return operations.Outcome{}, operations.Conflict("already_alone", i18n.T("此发行已是独立专辑。", "This release is already a standalone album."))
 			}
 			target = uuid.New()
 			if _, err := tx.ExecContext(ctx, `INSERT INTO release_groups(id) VALUES($1::uuid)`, target); err != nil {
@@ -178,7 +178,7 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 				return operations.Outcome{}, err
 			}
 		default:
-			return operations.Outcome{}, operations.Invalid("invalid_input", i18n.Zh("归组动作无效。"))
+			return operations.Outcome{}, operations.Invalid("invalid_input", i18n.T("归组动作无效。", "The grouping action is invalid."))
 		}
 
 		currentTitle, err := representativeTitle(ctx, tx, current)

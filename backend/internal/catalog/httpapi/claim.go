@@ -31,7 +31,7 @@ func (handlers *Handlers) claimRelease(responseWriter http.ResponseWriter, reque
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	var body struct {
@@ -46,13 +46,13 @@ func (handlers *Handlers) claimRelease(responseWriter http.ResponseWriter, reque
 	var message i18n.Text
 	switch {
 	case body.ExpectedRevision < 1 || body.SourceRevision < 1:
-		message = i18n.Zh("版本号无效。")
+		message = i18n.T("版本号无效。", "The revision number is invalid.")
 	case !uuid.Valid(body.SourceReleaseID):
-		message = i18n.Zh("旧发行标识无效。")
+		message = i18n.T("旧发行标识无效。", "The old release ID is invalid.")
 	case strings.EqualFold(body.SourceReleaseID, releaseID):
-		message = i18n.Zh("无法用此发行认领自身。")
+		message = i18n.T("无法用此发行认领自身。", "You can't claim changes from a release into itself.")
 	case body.Preview == "":
-		message = i18n.Zh("请先查看认领预览。")
+		message = i18n.T("请先查看认领预览。", "Open the claim preview first.")
 	}
 	if message != (i18n.Text{}) {
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
@@ -85,25 +85,25 @@ func (handlers *Handlers) claimPreview(responseWriter http.ResponseWriter, reque
 	}
 	sources := request.URL.Query()["source"]
 	if len(sources) != 1 || !uuid.Valid(sources[0]) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("旧发行标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.T("旧发行标识无效。", "The old release ID is invalid."))
 		return
 	}
 	sourceID := strings.ToLower(sources[0])
 	if sourceID == releaseID {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("无法用此发行认领自身。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("无法用此发行认领自身。", "You can't claim changes from a release into itself."))
 		return
 	}
 	preview, err := handlers.governance.PreviewClaim(request.Context(), sourceID, releaseID)
 	var failure *operations.Failure
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("发行不存在。", "Release not found."))
 	case errors.As(err, &failure):
 		handlers.writeOperationError(responseWriter, request, failure)
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载认领预览。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载认领预览。", "Couldn't load the claim preview."))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, preview)
 	}

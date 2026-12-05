@@ -84,7 +84,7 @@ func (fixture *runFixture) bump(expected int64, calls *atomic.Int32) Executor {
 			return Outcome{}, err
 		}
 		if changed, _ := result.RowsAffected(); changed != 1 {
-			return Outcome{}, Conflict("revision_conflict", i18n.Zh("发行版本已变化"))
+			return Outcome{}, Conflict("revision_conflict", i18n.T("发行版本已变化", "The release has changed"))
 		}
 		return Outcome{
 			TargetType: TargetRelease, TargetID: fixture.releaseID,
@@ -233,7 +233,7 @@ func TestPostgreSQLRunRollsBackWhenExecutionFails(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id = $1::uuid`, fixture.releaseID); err != nil {
 			return Outcome{}, err
 		}
-		return Outcome{}, Conflict("revision_conflict", i18n.Zh("发行版本已变化"))
+		return Outcome{}, Conflict("revision_conflict", i18n.T("发行版本已变化", "The release has changed"))
 	})
 	if status, code, _ := Problem(err); status != 409 || code != "revision_conflict" {
 		t.Fatalf("Run error = %v (status %d, code %q), want 409 revision_conflict", err, status, code)
@@ -313,7 +313,7 @@ func TestPostgreSQLRunAfterCommit(t *testing.T) {
 		if err != nil {
 			return out, err
 		}
-		return out, Conflict("fixture_failure", i18n.Zh("合成执行器失败"))
+		return out, Conflict("fixture_failure", i18n.T("合成执行器失败", "The test operation failed"))
 	})
 	if status, code, _ := Problem(err); status != 409 || code != "fixture_failure" || calls != 0 || f.recordCount() != 0 || f.revision() != 1 {
 		t.Fatalf("执行失败后的状态：错误=%v，回调=%d，记录=%d，版本=%d", err, calls, f.recordCount(), f.revision())

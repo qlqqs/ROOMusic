@@ -126,7 +126,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		if _, _, exists, err := lockReleaseRow(ctx, tx, id); err != nil {
 			return operations.Outcome{}, err
 		} else if !exists {
-			return operations.Outcome{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
+			return operations.Outcome{}, operations.NotFound("not_found", i18n.T("发行不存在。", "Release not found."))
 		}
 	}
 	groupIDs := make([]string, 0, len(before.Groups))

@@ -50,14 +50,14 @@ func (h *ArtistGovernanceHandlers) authorize(w http.ResponseWriter, r *http.Requ
 	actorID = actor.ID
 	id = r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("艺人标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("艺人标识无效。", "The artist ID is invalid."))
 		return
 	}
 	id = strings.ToLower(id)
 	if write {
 		key, allowed = operations.NormalizeKey(r.Header.Get("Idempotency-Key"))
 		if !allowed {
-			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 			return
 		}
 	}
@@ -74,7 +74,7 @@ func decodeArtistCommand(w http.ResponseWriter, r *http.Request, destination any
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal(raw, &fields)
 		if _, exists := fields["name"]; exists {
-			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("恢复自动名称时，请勿填写名称。"))
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("恢复自动名称时，请勿填写名称。", "Leave the name field empty when restoring the automatic name."))
 			return false
 		}
 	}
@@ -205,17 +205,17 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 	}
 	ignored, err := artistReadEnum(r, "ignored", "false", "true", "false")
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.Zh("候选筛选条件无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.T("候选筛选条件无效。", "The candidate filter is invalid."))
 		return
 	}
 	kind, err := artistReadEnum(r, "kind", "name", "name", "same_external", "identity")
 	if err != nil || (ignored == "true" && kind != "name") {
-		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.Zh("候选筛选条件无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.T("候选筛选条件无效。", "The candidate filter is invalid."))
 		return
 	}
 	page, size, err := httpserver.ParsePagination(r, 50, 100)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	result, err := governance.ReadArtistCandidateQueue(r.Context(), h.base.database, kind, ignored == "true", page, size)
@@ -228,7 +228,7 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 func (h *ArtistGovernanceHandlers) readError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, governance.ErrArtistPreviewPreparing) {
 		w.Header().Set("Retry-After", "3")
-		httpserver.WriteError(w, r, 503, "artist_catalog_preparing", i18n.Zh("艺人资料正在整理。"))
+		httpserver.WriteError(w, r, 503, "artist_catalog_preparing", i18n.T("艺人资料正在整理。", "Artist information is being updated."))
 		return
 	}
 	var failure *operations.Failure
@@ -237,5 +237,5 @@ func (h *ArtistGovernanceHandlers) readError(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	h.base.logger.Error("read artist governance", "request_id", r.Header.Get("X-Request-ID"), "error", err)
-	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 }

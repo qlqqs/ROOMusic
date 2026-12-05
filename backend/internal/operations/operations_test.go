@@ -38,10 +38,10 @@ func TestProblemMapsFailuresToStableResponses(t *testing.T) {
 		code    string
 		message string
 	}{
-		{"invalid", Invalid("invalid_correction", i18n.Zh("值无效")), 400, "invalid_correction", "值无效"},
-		{"not found", NotFound("not_found", i18n.Zh("不存在")), 404, "not_found", "不存在"},
-		{"conflict", Conflict("revision_conflict", i18n.Zh("已变化")), 409, "revision_conflict", "已变化"},
-		{"wrapped failure", fmt.Errorf("context: %w", Conflict("same_group", i18n.Zh("已在这张专辑里"))), 409, "same_group", "已在这张专辑里"},
+		{"invalid", Invalid("invalid_correction", i18n.T("值无效", "Invalid value")), 400, "invalid_correction", "值无效"},
+		{"not found", NotFound("not_found", i18n.T("不存在", "Not found")), 404, "not_found", "不存在"},
+		{"conflict", Conflict("revision_conflict", i18n.T("已变化", "It has changed")), 409, "revision_conflict", "已变化"},
+		{"wrapped failure", fmt.Errorf("context: %w", Conflict("same_group", i18n.T("已在这张专辑里", "Already in this album"))), 409, "same_group", "已在这张专辑里"},
 		{"unavailable", fmt.Errorf("%w: begin: boom", ErrUnavailable), 503, "database_unavailable", "服务暂时不可用。"},
 		{"operation failed", fmt.Errorf("%w: insert: SQL internals", ErrOperationFailed), 500, "operation_failed", "无法完成操作。"},
 		{"unknown", errors.New("anything else"), 500, "operation_failed", "无法完成操作。"},
@@ -54,7 +54,7 @@ func TestProblemMapsFailuresToStableResponses(t *testing.T) {
 }
 
 func TestClassifySeparatesConnectionFailuresFromServerFailures(t *testing.T) {
-	failure := Conflict("revision_conflict", i18n.Zh("已变化"))
+	failure := Conflict("revision_conflict", i18n.T("已变化", "It has changed"))
 	if got := classify("execute", failure); got != error(failure) {
 		t.Fatalf("a classified failure must pass through unchanged, got %v", got)
 	}

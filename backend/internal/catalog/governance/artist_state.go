@@ -40,7 +40,7 @@ func lockArtistCatalog(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if !ready {
-		return operations.Conflict("artist_catalog_not_ready", i18n.Zh("艺人资料正在整理。请稍后重试。"))
+		return operations.Conflict("artist_catalog_not_ready", i18n.T("艺人资料正在整理。请稍后重试。", "Artist information is being updated. Try again later."))
 	}
 	return nil
 }
@@ -98,17 +98,17 @@ func lockArtists(ctx context.Context, tx *sql.Tx, ids ...string) (map[string]art
 	}
 	for _, id := range ids {
 		if _, ok := result[id]; !ok {
-			return nil, operations.NotFound("not_found", i18n.Zh("艺人不存在。"))
+			return nil, operations.NotFound("not_found", i18n.T("艺人不存在。", "Artist not found."))
 		}
 	}
 	return result, nil
 }
 func checkArtist(a artistIdentity, revision int64, allowRedirect bool) error {
 	if a.Revision != revision {
-		return operations.Conflict("revision_conflict", i18n.Zh("艺人信息已更新。请刷新后重试。"))
+		return operations.Conflict("revision_conflict", i18n.T("艺人信息已更新。请刷新后重试。", "This artist has been updated. Refresh the page and try again."))
 	}
 	if !allowRedirect && a.RedirectArtistID != nil {
-		return operations.Conflict("artist_redirected", i18n.Zh("艺人已合并。请刷新后重试。"))
+		return operations.Conflict("artist_redirected", i18n.T("艺人已合并。请刷新后重试。", "This artist has been merged. Refresh the page and try again."))
 	}
 	return nil
 }

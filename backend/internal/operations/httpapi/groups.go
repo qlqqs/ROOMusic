@@ -44,7 +44,7 @@ func (handlers *Handlers) listOperationGroups(w http.ResponseWriter, r *http.Req
 		var err error
 		limit, err = strconv.Atoi(values[0])
 		if len(values) != 1 || err != nil || limit < 1 || limit > apicontract.MaxOperationGroupLimit {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("每页须为 1 至 50 条。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.T("每页须为 1 至 50 条。", "The page size must be between 1 and 50 items."))
 			return
 		}
 	}

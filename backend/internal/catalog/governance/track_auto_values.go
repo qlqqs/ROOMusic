@@ -37,9 +37,9 @@ func lockAutoTrack(ctx context.Context, tx *sql.Tx, id string, present bool) (*L
  WHERE t.id=$1 AND (NOT $2 OR t.source_status='present') FOR UPDATE OF r`, id, present).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		if present {
-			return nil, operations.NotFound("not_found", i18n.Zh("曲目不存在。"))
+			return nil, operations.NotFound("not_found", i18n.T("曲目不存在。", "Track not found."))
 		}
-		return nil, operations.Conflict("revert_conflict", i18n.Zh("曲目已不存在。"))
+		return nil, operations.Conflict("revert_conflict", i18n.T("曲目已不存在。", "The track no longer exists."))
 	}
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (t *LockedAutoTrack) Write(ctx context.Context, id string, fields map[strin
 
 func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAutoIntent) (operations.Outcome, error) {
 	if len(next) == 0 {
-		return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("没有可应用至曲目的自动整理结果。"))
+		return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("没有可应用至曲目的自动整理结果。", "There are no automatic curation results to apply to this track."))
 	}
 	before := trackAutoSnapshot(t.state, next, t.current)
 	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, before.Fields); err != nil {

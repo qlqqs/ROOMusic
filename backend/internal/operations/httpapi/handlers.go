@@ -95,21 +95,21 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 	}
 	page, pageSize, err := httpserver.ParsePagination(request, defaultOperationPageSize, maxOperationPageSize)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	query := request.URL.Query()
 	params := operations.ListParams{Page: page, PageSize: pageSize, Source: query.Get("source"), Provider: query.Get("provider"), BatchID: query.Get("batch_id")}
 	if params.Source != "" && params.Source != apicontract.OperationSourceCuration {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("操作来源无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("操作来源无效。", "The operation source is invalid."))
 		return
 	}
 	if params.Provider != "" && !providerPattern.MatchString(params.Provider) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("整理来源标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("整理来源标识无效。", "The curation source ID is invalid."))
 		return
 	}
 	if params.BatchID != "" && !uuid.Valid(params.BatchID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("批次标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.T("批次标识无效。", "The batch ID is invalid."))
 		return
 	}
 	if !parseAlbumTargets(responseWriter, request, &params) {
@@ -118,7 +118,7 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 
 	if artistID := request.URL.Query().Get("artist_id"); artistID != "" {
 		if !uuid.Valid(artistID) {
-			httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("艺人标识无效。"))
+			httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.T("艺人标识无效。", "The artist ID is invalid."))
 			return
 		}
 		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetArtist, ID: strings.ToLower(artistID)})
@@ -168,7 +168,7 @@ func parseAlbumTargets(w http.ResponseWriter, r *http.Request, params *operation
 	query := r.URL.Query()
 	if releaseID := query.Get("release_id"); releaseID != "" {
 		if !uuid.Valid(releaseID) {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.Zh("发行标识无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.T("发行标识无效。", "The release ID is invalid."))
 			return false
 		}
 		releaseID = strings.ToLower(releaseID)
@@ -177,7 +177,7 @@ func parseAlbumTargets(w http.ResponseWriter, r *http.Request, params *operation
 	}
 	if groupID := query.Get("group_id"); groupID != "" {
 		if !uuid.Valid(groupID) {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.Zh("专辑标识无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.T("专辑标识无效。", "The album ID is invalid."))
 			return false
 		}
 		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetReleaseGroup, ID: strings.ToLower(groupID)})
@@ -214,9 +214,9 @@ func canRevert(record operations.Record, description operations.Description) boo
 
 func (handlers *Handlers) writeListError(responseWriter http.ResponseWriter, request *http.Request, err error) {
 	handlers.logger.Error("list operations", "request_id", request.Header.Get("X-Request-ID"), "error", err)
-	status, code, message := http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载操作记录。")
+	status, code, message := http.StatusServiceUnavailable, "database_error", i18n.T("无法加载操作记录。", "Couldn't load the operation history.")
 	if errors.Is(err, operations.ErrQuery) {
-		code, message = "database_unavailable", i18n.Zh("服务暂时不可用。")
+		code, message = "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable.")
 	}
 	httpserver.WriteError(responseWriter, request, status, code, message)
 }
@@ -234,20 +234,20 @@ func (handlers *Handlers) revertOperation(responseWriter http.ResponseWriter, re
 	}
 	operationID := request.PathValue("id")
 	if !uuid.Valid(operationID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("操作记录标识无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.T("操作记录标识无效。", "The operation ID is invalid."))
 		return
 	}
 	operationID = strings.ToLower(operationID)
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	// 事务外先读一次记录，只用来按类型找到 Kind；是否已被撤销等判断都在事务内重新做（锁住原记录之后）。
 	original, err := operations.Load(request.Context(), handlers.database, operationID)
 	if err != nil {
 		if errors.Is(err, operations.ErrNotFound) {
-			httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("操作记录不存在。"))
+			httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("操作记录不存在。", "Operation not found."))
 			return
 		}
 		handlers.writeListError(responseWriter, request, err)
@@ -255,9 +255,9 @@ func (handlers *Handlers) revertOperation(responseWriter http.ResponseWriter, re
 	}
 	kind, registered := handlers.kinds[original.Type]
 	if !registered {
-		message := i18n.Zh("此类操作不支持撤销。")
+		message := i18n.T("此类操作不支持撤销。", "This type of operation can't be undone.")
 		if original.Type == operations.TypeRevert {
-			message = i18n.Zh("撤销操作无法再撤销。如需恢复，请重新修改。")
+			message = i18n.T("撤销操作无法再撤销。如需恢复，请重新修改。", "You can't undo an undo. To restore the changes, make them again.")
 		}
 		httpserver.WriteError(responseWriter, request, http.StatusConflict, "not_revertible", message)
 		return

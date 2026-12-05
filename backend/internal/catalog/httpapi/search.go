@@ -51,17 +51,17 @@ func (handlers *Handlers) search(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "albums", "tracks", "artists":
 	default:
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_search_type", i18n.Zh("搜索类型无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_search_type", i18n.T("搜索类型无效。", "The search type is invalid."))
 		return
 	}
 	query, err := parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.Zh("搜索条件无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return
 	}
 	page, pageSize, err := httpserver.ParsePagination(r, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	result, err := handlers.store.Search(r.Context(), catalog.SearchParams{Query: query, Type: kind, Page: page, PageSize: pageSize})
@@ -80,12 +80,12 @@ func (handlers *Handlers) searchSuggestions(w http.ResponseWriter, r *http.Reque
 	}
 	query, err := parseGlobalSearchQuery(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.Zh("搜索条件无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return
 	}
 	limit, err := parseSearchLimit(r)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_limit", i18n.Zh("建议数量无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_limit", i18n.T("建议数量无效。", "The number of suggestions is invalid."))
 		return
 	}
 	result, err := handlers.store.SearchSuggestions(r.Context(), query, limit)
@@ -116,9 +116,9 @@ func (handlers *Handlers) writeSearchError(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if errors.Is(err, catalog.ErrUnsupportedSearchType) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "unsupported_search_type", i18n.Zh("暂不支持搜索艺人。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "unsupported_search_type", i18n.T("暂不支持搜索艺人。", "Artist search is not currently supported."))
 		return
 	}
 	handlers.logger.ErrorContext(r.Context(), "目录搜索读取失败", "error", err)
-	httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("暂时无法加载搜索结果。"))
+	httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("暂时无法加载搜索结果。", "Search results are temporarily unavailable."))
 }

@@ -28,7 +28,7 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 	}
 	key, ok := operations.NormalizeKey(request.Header.Get("Idempotency-Key"))
 	if !ok {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key (UUID)."))
 		return
 	}
 	var body struct {
@@ -43,15 +43,15 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 	var message i18n.Text
 	switch {
 	case body.ExpectedRevision < 1:
-		message = i18n.Zh("版本号无效。")
+		message = i18n.T("版本号无效。", "The revision number is invalid.")
 	case !governance.ReviewableIssue(body.Issue):
-		message = i18n.Zh("此类问题无法标记为已核对。")
+		message = i18n.T("此类问题无法标记为已核对。", "This type of issue can't be marked as reviewed.")
 	case body.Action == governance.IssueReview && (body.Basis == nil || *body.Basis == ""):
-		message = i18n.Zh("请先提供核对依据。")
+		message = i18n.T("请先提供核对依据。", "Provide evidence before marking the issue as reviewed.")
 	case body.Action == governance.IssueUnreview && body.Basis != nil:
-		message = i18n.Zh("取消核对时，请勿提交依据。")
+		message = i18n.T("取消核对时，请勿提交依据。", "Do not include evidence when unmarking an issue as reviewed.")
 	case body.Action != governance.IssueReview && body.Action != governance.IssueUnreview:
-		message = i18n.Zh("核对动作无效。")
+		message = i18n.T("核对动作无效。", "The review action is invalid.")
 	}
 	if message != (i18n.Text{}) {
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
@@ -80,23 +80,23 @@ func (handlers *Handlers) listReleaseIssues(responseWriter http.ResponseWriter, 
 	}
 	page, pageSize, err := httpserver.ParsePagination(request, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	query := request.URL.Query()
 	status, validStatus := governance.ParseIssueListStatus(query["status"])
 	category, validCategory := governance.ParseIssueListCategory(query["category"])
 	if !validStatus || !validCategory {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_filter", i18n.Zh("问题筛选条件无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_filter", i18n.T("问题筛选条件无效。", "The issue filter is invalid."))
 		return
 	}
 	result, err := handlers.governance.ListIssues(request.Context(), governance.IssueListParams{Status: status, Category: category, Page: page, PageSize: pageSize})
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载问题列表。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载问题列表。", "Couldn't load the issue list."))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -125,11 +125,11 @@ func (handlers *Handlers) releaseIssues(responseWriter http.ResponseWriter, requ
 	}
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("发行不存在。", "Release not found."))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载此发行的问题。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.T("无法加载此发行的问题。", "Couldn't load issues for this release."))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, issues)
 	}

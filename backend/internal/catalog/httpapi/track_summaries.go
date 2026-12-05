@@ -28,7 +28,7 @@ func (handlers *Handlers) trackSummaries(w http.ResponseWriter, r *http.Request)
 	}
 	summaries, err := handlers.store.LoadTrackSummaries(r.Context(), ids)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载曲目摘要。"))
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法加载曲目摘要。", "Couldn't load the track summaries."))
 		return
 	}
 	items := make([]catalog.TrackSummary, 0, len(summaries))
@@ -44,11 +44,11 @@ func (handlers *Handlers) trackSummaries(w http.ResponseWriter, r *http.Request)
 func decodeTrackSummaryIDs(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || !utf8.Valid(raw) || !json.Valid(raw) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.Zh("请求格式无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 		return nil, false
 	}
 	invalid := func() ([]string, bool) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("曲目标识列表无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.T("曲目标识列表无效。", "The list of track IDs is invalid."))
 		return nil, false
 	}
 	// 复用严格对象检查，拒绝重复字段（包括转义后等价的字段名），不采用最后一个值。
