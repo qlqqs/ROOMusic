@@ -14,6 +14,8 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 var ErrStopped = errors.New("后台整理条件已变更")
@@ -316,6 +318,18 @@ func (s *Scheduler) reserve(w *modelWork, keys []string, concurrency int) bool {
 	return true
 }
 
+func (s *Scheduler) createConversation(ctx context.Context, actor string, title i18n.Text, model string) (string, error) {
+	user, err := identity.EnabledUser(ctx, s.db, actor)
+	if err != nil {
+		return "", err
+	}
+	locale := i18n.ZhCN
+	if user.Locale != nil {
+		locale = *user.Locale
+	}
+	return s.launcher.CreateConversation(ctx, actor, title.In(locale), model)
+}
+
 func (s *Scheduler) process(ctx context.Context, w *modelWork) error {
 	if w.queueKind == string(Correction) {
 		return s.processCorrections(ctx, w)
@@ -333,7 +347,8 @@ func (s *Scheduler) process(ctx context.Context, w *modelWork) error {
 			return err
 		}
 		now := s.options.Now()
-		conversation, err = s.launcher.CreateConversation(ctx, w.actor, "自动整理 "+now.Format("01-02 15:04"), w.model)
+		timestamp := now.Format("01-02 15:04")
+		conversation, err = s.createConversation(ctx, w.actor, i18n.T("自动整理 "+timestamp, "Curation "+timestamp), w.model)
 		if err != nil {
 			return err
 		}

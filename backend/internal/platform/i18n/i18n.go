@@ -54,12 +54,7 @@ func Tf(zhFormat, enFormat string, args ...any) Text {
 	return T(fmt.Sprintf(zhFormat, args...), fmt.Sprintf(enFormat, args...))
 }
 
-// Zh 用于只提供中文的过渡调用，第 5 批删除。
-func Zh(zh string) Text {
-	return Text{Zh: zh}
-}
-
-// In 取指定语言的文字；英文为空时退回中文（只用于过渡期）。
+// In 取指定语言的文字，英文为空时退回中文，让 Stored 读取的旧记录按原文显示。
 func (text Text) In(locale Locale) string {
 	if locale == En && text.En != "" {
 		return text.En

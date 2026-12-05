@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 )
 
@@ -57,6 +58,34 @@ func writeBackup(t *testing.T, dir, name string, at time.Time) {
 }
 func testSettings(dir string) config.Backup {
 	return config.Backup{Directory: dir, DatabaseURL: "postgres://test:secret@localhost/test?sslmode=disable", Location: time.UTC, Hour: 3, KeepDays: 14}
+}
+
+func Test重做备份不可用原因有中英文(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "普通文件")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	missing := testSettings(filepath.Join(dir, "不存在"))
+	create := missing
+	create.CreateDirectory = true
+	for _, tc := range []struct {
+		name    string
+		service *Service
+		want    i18n.Text
+	}{
+		{"未配置", nil, i18n.T("未配置备份服务", "The backup service is not configured.")},
+		{"目录不存在", NewService(missing, nil), i18n.T("备份目录不存在", "The backup directory does not exist.")},
+		{"目录不可写", NewService(testSettings(file), nil), i18n.T("备份目录不能写入", "The backup directory is not writable.")},
+		{"可创建目录", NewService(create, nil), i18n.Text{}},
+		{"目录可用", NewService(testSettings(dir), nil), i18n.Text{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.service.RedoBackupAvailability(); got != tc.want {
+				t.Errorf("备份不可用原因 = %+v，期望 %+v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestServiceRetentionOnlyAfterSuccess(t *testing.T) {

@@ -992,7 +992,7 @@ export const governanceMessages = defineMessages({
     scopeNames: (count) => (count === 1 ? "1 name" : `${count} names`),
     scopeReleases: (count) => (count === 1 ? "1 release" : `${count} releases`),
     scopeTracks: (count) => (count === 1 ? "1 track" : `${count} tracks`),
-    none: "None",
+    none: "(none)",
     noneParen: "(none)",
     leftBlank: "Left blank",
     linkTagId: "IDs in tags",
@@ -1070,7 +1070,8 @@ export const governanceMessages = defineMessages({
     emptyParen: "(empty)",
     trackPrefix: "Track ",
     issueWithKind: (prefix, field, kind) => `${prefix}${prefix === "" ? field : field.toLowerCase()} (${kind.charAt(0).toLowerCase()}${kind.slice(1)})`,
-    trackFieldFallback: (field) => `Track ${field.toLowerCase()}`,
+    // 普通词首字母改小写（Recording title → recording title），缩写保持原样（ISRC）。
+    trackFieldFallback: (field) => `Track ${/^[A-Z][a-z]/.test(field) ? field.charAt(0).toLowerCase() + field.slice(1) : field}`,
     holdsCorrections: (count) => `${count} ${count === 1 ? "correction" : "corrections"}`,
     holdsReviews: (count) => `${count} ${count === 1 ? "review" : "reviews"}`,
     sameFiles: (count) => `Same files (${count})`,

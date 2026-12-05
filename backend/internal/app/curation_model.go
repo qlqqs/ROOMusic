@@ -54,7 +54,8 @@ func (l backgroundLauncher) Probe(ctx context.Context, actor, name string, tools
 func backgroundFailure(err error) *curation.ModelFailure {
 	var pe *provider.Error
 	if errors.As(err, &pe) {
-		message := i18n.T(pe.Message, "")
+		// 模型端点返回的原文两种语言都原样显示。
+		message := i18n.T(pe.Message, pe.Message)
 		if message.Zh == "" && pe.StatusCode != 0 {
 			message = i18n.Tf("模型端点返回 HTTP %d", "The model endpoint returned HTTP %d.", pe.StatusCode)
 		}

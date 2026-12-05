@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type TaskKind string
@@ -81,7 +82,7 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 		if err != nil || point.Reason != "" {
 			return nil, err
 		}
-		w.conversation, err = s.launcher.CreateConversation(ctx, actor, "整理艺人", progress.Model)
+		w.conversation, err = s.createConversation(ctx, actor, i18n.T("整理艺人", "Curate artists"), progress.Model)
 		if err != nil {
 			return nil, err
 		}

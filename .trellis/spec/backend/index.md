@@ -46,6 +46,7 @@ Before writing or reviewing backend code:
 | [数据库验证](./database-verification.md) | 隔离库、执行器与迁移回退往返验证 |
 | [Database Guidelines](./database-guidelines.md) | PostgreSQL ownership, transactions, migrations, revisions, and idempotency |
 | [Error Handling](./error-handling.md) | Classified application errors and stable REST responses |
+| [后端多语言合同](./i18n-contracts.md) | 请求语言与账号语言、i18n.Text 与存库双语、各类说明和管家文字的语言规则 |
 | [Logging Guidelines](./logging-guidelines.md) | Structured JSON events, correlation, and redaction |
 | [Core 0 当前运行合同](./core0-runtime-contracts.md) | 总览：平台层 REST 通则、HTTP 缓存、迁移、环境、CI、完成日志，以及专题文件表（后续技术债在 [core0-tech-debt.md](./core0-tech-debt.md)） |
 | [部署环境与 CI 合同](./deployment-environment-contracts.md) | 生产初始化、凭据文件、目录挂载、备份与 CI 作业 |

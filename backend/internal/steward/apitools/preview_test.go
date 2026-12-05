@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -30,6 +31,31 @@ func registeredPreviews(t *testing.T, names Names) *tool.Registry {
 		}
 	}
 	return registry
+}
+
+func Test接口工具方案预览按运行语言显示标签(t *testing.T) {
+	registry := registeredPreviews(t, nil)
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	for _, tc := range []struct {
+		name           string
+		locale         i18n.Locale
+		action, target string
+		param          tool.Param
+	}{
+		{"中文", i18n.ZhCN, "重查全库匹配", "自动整理设置", tool.Param{Label: "范围", Value: "全部"}},
+		{"英文", i18n.En, "Recheck all library matches", "Automatic curation settings", tool.Param{Label: "Scope", Value: "All"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := i18n.WithLocale(t.Context(), tc.locale)
+			preview, err := registry.PreviewCall(ctx, caller, "api_requery_all_releases", json.RawMessage(`{"scope":"all"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if preview.Label != tc.action || preview.Target != tc.target || !slices.Equal(preview.Params, []tool.Param{tc.param}) {
+				t.Errorf("预览 = %+v，期望动作 %q、对象 %q、参数 %+v", preview, tc.action, tc.target, tc.param)
+			}
+		})
+	}
 }
 
 func TestWriteEndpointActions(t *testing.T) {

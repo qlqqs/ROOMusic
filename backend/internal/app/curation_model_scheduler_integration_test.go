@@ -358,6 +358,52 @@ func TestPostgreSQLCurationModelStartsCurationConversation(t *testing.T) {
 	request.complete(t)
 }
 
+func TestPostgreSQL后台整理会话标题使用账号语言(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		locale             any
+		automatic, artists string
+	}{
+		{"英文账号", "en", "Curation 01-02 15:04", "Curate artists"},
+		{"账号未设置语言", nil, "自动整理 01-02 15:04", "整理艺人"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Run("自动整理", func(t *testing.T) {
+				f := newSchedulerFixture(t)
+				f.clock.now.Store(time.Date(2026, time.January, 2, 15, 4, 0, 0, time.UTC).UnixNano())
+				mustExec(t, f.application, `UPDATE users SET locale=$2 WHERE id=$1`, f.admin.id, tc.locale)
+				f.configure(t, &f.admin)
+				item := f.verification(t, f.a)
+				f.enable(t)
+				request := f.next(t, false)
+				requireCurationConversationTitle(t, f.curationFixture, f.item(t, item.ID).ConversationID, tc.automatic)
+				f.pause(t)
+				request.complete(t)
+			})
+
+			t.Run("艺人整理", func(t *testing.T) {
+				f := newControlledArtistWebSearch(t, nil)
+				mustExec(t, f.application, `UPDATE users SET locale=$2 WHERE id=$1`, f.admin.id, tc.locale)
+				artist := f.addArtist(t, "合成待整理艺人")
+				item := f.startArtist(t, artist)
+				request := f.next(t, false)
+				requireCurationConversationTitle(t, f.curationFixture, f.artistItem(t, artist).ConversationID, tc.artists)
+				request.tool(t, "shelve_pending_item", map[string]string{"item_id": item.ID, "reason": "没有身份候选"})
+				f.waitArtistResolution(t, item.ID, "no_result")
+			})
+		})
+	}
+}
+
+func requireCurationConversationTitle(t *testing.T, f *curationFixture, id, want string) {
+	t.Helper()
+	detail, err := runtime.NewStore(f.application.database).GetConversation(t.Context(), f.admin.id, id)
+	requireCurationOK(t, err)
+	if detail.Conversation.Title != want {
+		t.Errorf("后台会话 %s 标题 = %q，期望 %q", id, detail.Conversation.Title, want)
+	}
+}
+
 func TestPostgreSQLCurationModelShelveAndReopen(t *testing.T) {
 	f := newSchedulerFixture(t)
 	item := f.pending(t, f.a)

@@ -7,6 +7,8 @@
 - 取值为 `"zh-CN" | "en"`。偏好多一个 `"system"`（跟随浏览器），存在 localStorage 的 `roomusic:locale` 键里，每台设备各记各的，读写都包在 try/catch 里。
 - 跟随浏览器时只看首选语言 `navigator.languages[0]`：任何 `zh*`（包括 zh-TW）解析为 `zh-CN`，其他一律解析为 `en`。
 - `LOCALE_SWITCH_ENABLED` 现在是 true：跟随浏览器按首选语言解析，头像菜单「外观」下的「语言」一行和「我的」页显示切换入口（`app/shell/locale-switch.tsx`：中、En、跟随浏览器三个图标，语言名用它自己的文字写）。出问题时改回 false 即可回滚：跟随浏览器一律解析为 `zh-CN`，入口隐藏，显式存下的 `"en"` 仍然生效。
+- 请求带界面语言：`shared/api/request.ts` 给 fetch、上传 XHR 和事件流请求都加 `X-ROOMusic-Locale`，后端按它选报错和说明的语言（见 `.trellis/spec/backend/i18n-contracts.md`）。
+- 账号语言：已登录时 `features/auth/session/account-locale.ts` 注册 `setAccountLocaleSync`。切换语言时，先 `PUT /api/v1/auth/me/locale` 写入解析后的语言（失败不阻止切换），再整页重载；`auth/me` 的 `locale` 为 null 时补写一次当前语言。管家按账号语言写。
 - `index.html` 的内联脚本按同一规则在首屏前写好 `<html lang>`。脚本里的 `switchEnabled` 必须和常量同步，`i18n.test.ts` 会核对两者。
 - 切换语言 = 写入偏好后整页重载（`setLocalePreference`）。所以模块级缓存的格式化器、Query 里已经拼好的文字不需要订阅语言变化。`applyLocale` 用于在测试里不重载就换语言。
 
