@@ -133,7 +133,7 @@ features/governance/
 - `inbox`（2026-12-04）拥有管理员的“待处理”页（`/inbox`）：汇总接口的解码器、查询键与 URL 校验（`inbox-search.ts`），列表（一个对象一行，行尾按类别的图标与数目）与按对象种类的详情窗格。
   原元数据、外部匹配、待认领、重复艺人四页合在这里。详情由 curation（外部来源对照、已处理里的放宽匹配与模型修正、批量撤销）与 governance（字段、归组、缺失曲目、修正搁置、认领、艺人候选）的公开组件组成，
   只经它们的公开入口导入；处理者的解码器取 governance 的 `api/decoders`。刷新缓存与写操作命令由 app 的 `app/routes/inbox-page.tsx` 传入。
-- `search`（M5 ④）拥有全局搜索：顶栏与窄屏搜索层的搜索框（组合框、建议与最近搜索）、结果页 `/search` 的 URL 状态（`q`、`type`、`page`）、类别切换、“全部”总览与最佳匹配、各类结果与专用分页、
+- `search`（M5 ④）拥有全局搜索：顶栏与窄屏搜索层的搜索框（组合框、建议与最近搜索）、结果页 `/search` 的 URL 状态（`q`、`type`、`page`）、类别切换、“全部”总览与最佳匹配、各类结果与分页（共用 `Pagination` 的 `hasMore`）、
   “匹配到了什么”的小字（`match-note.ts`；命中艺人本身——专辑艺人、曲目艺人、艺人名、别名——时不写，2026-12-04）。它只经 catalog 的 `api/decoders` 与 `api/track-summary` 复用组摘要、曲目安全摘要（`trackSummaryDecoder`，曲目结果在它之外再解码 `match`）与目录状态的解码器，
   曲目标题与艺人的显示规则用 catalog 公开的 `trackTitleOf`、`trackArtistOf`，
   经公开入口读目录状态（`useCatalogState`）；**不导入 player 与 personal**：曲目行用统一的 `TrackActions`（播放、心形、“更多”里的下一首播放、加入队列、添加到歌单…），
