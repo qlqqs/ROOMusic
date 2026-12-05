@@ -2,6 +2,8 @@ package apitools
 
 // Exclusions 按应用主路由表的完整模式逐条说明排除原因。
 var Exclusions = map[string]string{
+	"GET /api/v1/admin/update-check":                          "管理员关于页的新版本提示",
+	"PUT /api/v1/admin/update-check":                          "管理员在关于页设置是否检查新版本",
 	"GET /api/v1/library/uploads":                             "管理员网页上传记录",
 	"GET /api/v1/library/uploads/{$}":                         "管理员网页上传记录",
 	"POST /api/v1/library/uploads":                            "管理员从浏览器提交本地文件",

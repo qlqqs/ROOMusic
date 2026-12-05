@@ -1,0 +1,14 @@
+{
+  "body": {
+    "current_version": "0.8.13",
+    "enabled": false,
+    "forced_off": true,
+    "last_attempt_at": null,
+    "last_error": null,
+    "last_success_at": null,
+    "latest_version": null,
+    "release_url": null,
+    "update_available": false
+  },
+  "status": 200
+}

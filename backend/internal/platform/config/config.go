@@ -36,6 +36,7 @@ type Server struct {
 	PTPAddress          string
 	LANURL              string
 	UpstreamMockURL     string
+	UpdateCheckDisabled bool
 	InsightsDisabled    bool
 	InsightsURL         string
 	InsightsURLExplicit bool
@@ -105,6 +106,10 @@ func Load() (Server, error) {
 	}
 	config := Server{PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
+		return Server{}, err
+	}
+	config.UpdateCheckDisabled, err = configuredDisabled("ROOMUSIC_UPDATE_CHECK_DISABLED")
+	if err != nil {
 		return Server{}, err
 	}
 	config.AllowedOrigins, err = configuredAllowedOrigins(publicURL)
@@ -262,16 +267,24 @@ func configuredScanWorkers() (int, error) {
 const DefaultInsightsURL = "https://roomusic.org/api/v1/heartbeat"
 const DefaultSourceURL = buildinfo.ProjectURL
 
-func configureInsights(s *Server) error {
-	disabled := strings.TrimSpace(os.Getenv("ROOMUSIC_INSIGHTS_DISABLED"))
-	if disabled != "" {
-		value, err := strconv.ParseBool(disabled)
-		if err != nil {
-			return fmt.Errorf("ROOMUSIC_INSIGHTS_DISABLED 必须是布尔值")
-		}
-		s.InsightsDisabled = value
+func configuredDisabled(key string) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return false, nil
 	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s 必须是布尔值", key)
+	}
+	return value, nil
+}
+
+func configureInsights(s *Server) error {
 	var err error
+	s.InsightsDisabled, err = configuredDisabled("ROOMUSIC_INSIGHTS_DISABLED")
+	if err != nil {
+		return err
+	}
 	s.InsightsURL, err = configuredHTTPURL("ROOMUSIC_INSIGHTS_URL", DefaultInsightsURL)
 	if err != nil {
 		return err

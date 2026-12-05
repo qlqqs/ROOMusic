@@ -14,6 +14,7 @@ services:
       ROOMUSIC_PTP_ADDR: "127.0.0.1:55440"
       ROOMUSIC_LAN_URL: ""
       ROOMUSIC_INSIGHTS_DISABLED: "false"
+      ROOMUSIC_UPDATE_CHECK_DISABLED: "false"
       ROOMUSIC_INSIGHTS_URL: ""
       ROOMUSIC_SOURCE_URL: ""
       ROOMUSIC_DATABASE_URL: "postgres://roomusic@127.0.0.1:55439/roomusic?sslmode=disable"

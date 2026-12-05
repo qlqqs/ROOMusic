@@ -98,6 +98,12 @@ func New(opts Options) (*Server, error) {
 	s.route("GET /plugins/itunes-demo/artwork1/Music/{album}/{image}", itunesArtwork)
 	s.route("GET /lrclib/api/get", s.lyrics)
 	s.route("GET /lrclib/api/search", s.lyrics)
+	s.route("GET /github/repos/qlqqs/ROOMusic/releases/latest", func(_ *http.Request, notFound bool) response {
+		if notFound {
+			return missing()
+		}
+		return githubRelease("ok")
+	})
 	s.route("POST /insights/api/v1/heartbeat", func(_ *http.Request, notFound bool) response {
 		if notFound {
 			return missing()
@@ -174,6 +180,21 @@ func ok(v any) response { return response{status: 200, json: v} }
 func problem(status int, msg string) response {
 	return response{status: status, json: object{"error": msg}}
 }
+func githubRelease(scenario string) response {
+	release := object{"tag_name": "v99.0.0", "html_url": "https://github.com/qlqqs/ROOMusic/releases/tag/v99.0.0", "draft": false, "prerelease": false}
+	switch scenario {
+	case "forbidden":
+		return problem(http.StatusForbidden, "访问受限")
+	case "invalid_tag":
+		release["tag_name"] = "vnext"
+	case "prerelease":
+		release["prerelease"] = true
+	case "invalid_html_url":
+		release["html_url"] = "https://example.invalid/releases/tag/v99.0.0"
+	}
+	return ok(release)
+}
+
 func missing() response { return problem(404, "未找到") }
 
 // 按路由模板归类，编号、查询内容和服务密钥都不进入计数键。
@@ -305,6 +326,8 @@ func (s *Server) route(pattern string, handler func(*http.Request, bool) respons
 		}
 		var res response
 		switch sc.Name {
+		case "forbidden", "invalid_tag", "prerelease", "invalid_html_url":
+			res = githubRelease(sc.Name)
 		case "invalid_credential":
 			if service == "lastfm" {
 				res = ok(object{"error": 9})

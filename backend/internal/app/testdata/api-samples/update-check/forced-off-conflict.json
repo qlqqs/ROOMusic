@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "update_check_forced_off",
+      "message": "部署配置已关闭新版本检查。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

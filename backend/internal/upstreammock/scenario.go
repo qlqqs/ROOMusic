@@ -24,7 +24,7 @@ func (s *Server) reset() {
 	s.scrobbles = newMockScrobbles()
 	s.counters = make(map[string]map[string]int)
 	s.lastRequest = make(map[string]time.Time)
-	for _, service := range []string{"lastfm", "listenbrainz", "insights", "plugins", "musicbrainz", "coverartarchive", "lrclib", "acoustid", "wikidata", "commons", "wikipedia", "fanarttv", "theaudiodb", "openai", "anthropic", "tavily", "searxng"} {
+	for _, service := range []string{"lastfm", "listenbrainz", "insights", "github", "plugins", "musicbrainz", "coverartarchive", "lrclib", "acoustid", "wikidata", "commons", "wikipedia", "fanarttv", "theaudiodb", "openai", "anthropic", "tavily", "searxng"} {
 		s.scenarios[service] = defaultScenario()
 	}
 	clear(s.records[:])
@@ -38,6 +38,10 @@ func (s *Server) setScenario(service string, sc Scenario) error {
 		return fmt.Errorf("未知服务 %q", service)
 	}
 	switch sc.Name {
+	case "forbidden", "invalid_tag", "prerelease", "invalid_html_url":
+		if service != "github" {
+			return fmt.Errorf("当前服务不支持此情景")
+		}
 	case "invalid_credential", "ignored":
 		if service != "lastfm" && (service != "listenbrainz" || sc.Name == "ignored") {
 			return fmt.Errorf("当前服务不支持此情景")

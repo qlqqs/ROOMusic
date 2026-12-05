@@ -78,6 +78,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	subsonicauth "github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	subsonicapi "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/updatecheck"
+	updatecheckapi "github.com/qlqq/roomusic/backend/internal/updatecheck/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 	zonesapi "github.com/qlqq/roomusic/backend/internal/zones/httpapi"
 )
@@ -104,6 +106,7 @@ type App struct {
 type Option func(*options)
 
 type options struct {
+	updateCheckVersion  string
 	fingerprinter       *fingerprint.Fingerprinter
 	acoustid            acoustid.Options
 	diagnosticLogs      *diagnostics.LogRing
@@ -199,7 +202,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	var assembly options
+	assembly := options{updateCheckVersion: buildinfo.Current().Version}
 	for _, apply := range applied {
 		apply(&assembly)
 	}
@@ -440,6 +443,11 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}, insights.Options{Endpoint: endpoint, Version: buildinfo.Current().Version, ForcedOff: settings.InsightsDisabled,
 		ExplicitURL: settings.InsightsURLExplicit, MockURL: settings.UpstreamMockURL})
 	insightsapi.Register(mux, guard, insightService, sourceURL)
+	updateService := updatecheck.New(database, updatecheck.Options{Version: assembly.updateCheckVersion, ForcedOff: settings.UpdateCheckDisabled, MockURL: settings.UpstreamMockURL})
+	updatecheckapi.Register(mux, guard, updateService)
+	if lifecycle != nil && database != nil && assembly.updateCheckVersion != "" && !settings.UpdateCheckDisabled {
+		go updateService.Run(lifecycle)
+	}
 	if lifecycle != nil && database != nil {
 		go insightService.Run(lifecycle)
 	}

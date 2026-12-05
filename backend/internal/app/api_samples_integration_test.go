@@ -265,7 +265,6 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	loginResponse := call(http.MethodPost, "/api/v1/auth/login", credentials("curator", sampleAdminPassword), nil)
 	samples.record("auth/login", loginResponse, http.StatusOK)
 	admin := login(loginResponse)
-	recordDiagnosticsSamples(t, samples, call, admin)
 	samples.record("auth/me-admin", call(http.MethodGet, "/api/v1/auth/me", nil, admin), http.StatusOK)
 
 	// 空库状态：没有扫描、没有发行组、没有目录。
@@ -848,18 +847,25 @@ func recordRootScanIntervalSamples(t *testing.T, samples *apiSampleRecorder, cal
 	}
 }
 
-func recordDiagnosticsSamples(t *testing.T, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
-	t.Helper()
+func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
+	app := newIntegrationTestApplication(t)
+	admin := app.createUser(t, "admin")
+	samples := newAPISampleRecorder(t, app)
+	samples.scope = "diagnostics"
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		return app.request(t, method, path, body, &admin, map[string]string{"X-Request-ID": sampleRequestID})
+	}
 	const path = "/api/v1/diagnostics/client-errors"
 	report := map[string]string{"kind": "render", "name": "TypeError", "message": "合成页面报错", "route": "/albums/$groupId"}
 	send := func() {
 		t.Helper()
-		if r := call("POST", path, report, admin); r.Code != http.StatusNoContent {
+		if r := call("POST", path, report); r.Code != http.StatusNoContent {
 			t.Fatalf("上报页面报错：HTTP %d %s", r.Code, r.Body)
 		}
 	}
 	send()
-	r := call("GET", "/api/v1/admin/diagnostics", nil, admin)
+	r := call("GET", "/api/v1/admin/diagnostics", nil)
 	var body map[string]any
 	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil || r.Code != 200 {
 		t.Fatalf("读取诊断样本：HTTP %d %s", r.Code, r.Body)
@@ -891,11 +897,12 @@ func recordDiagnosticsSamples(t *testing.T, samples *apiSampleRecorder, call api
 		t.Fatal(err)
 	}
 	samples.record("diagnostics/admin", r, 200)
-	samples.record("diagnostics/invalid-client-error", call("POST", path, map[string]string{}, admin), 400)
+	samples.record("diagnostics/invalid-client-error", call("POST", path, map[string]string{}), 400)
 	for i := 1; i < 20; i++ {
 		send()
 	}
-	samples.record("diagnostics/client-errors-throttled", call("POST", path, report, admin), 429)
+	samples.record("diagnostics/client-errors-throttled", call("POST", path, report), 429)
+	samples.finish()
 }
 
 // recordRootRelocateSamples 用独立连接持有扫描锁产生冲突，再释放锁录制成功响应。
@@ -1842,7 +1849,7 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
-	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples} {
+	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "diagnostics", "update-check"} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
 		}

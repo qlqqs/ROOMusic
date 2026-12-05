@@ -1,0 +1,14 @@
+{
+  "body": {
+    "current_version": "0.8.13",
+    "enabled": true,
+    "forced_off": false,
+    "last_attempt_at": "2026-01-01T00:00:01Z",
+    "last_error": "http_403",
+    "last_success_at": "2026-01-01T00:00:00Z",
+    "latest_version": "0.8.14",
+    "release_url": "https://github.com/qlqqs/ROOMusic/releases/tag/v0.8.14",
+    "update_available": true
+  },
+  "status": 200
+}
