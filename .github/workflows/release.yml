@@ -59,6 +59,10 @@ jobs:
             echo "::error::缺少更新说明 $notes"
             exit 1
           fi
+          if ! awk '/^---$/{n++;next} n==0&&NF{zh=1} n==1&&NF{en=1} END{exit !(n==1&&zh&&en)}' "$notes"; then
+            echo "::error::更新说明须为中英双语：中文、单独一行 ---、英文"
+            exit 1
+          fi
           echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
           echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Check Docker Hub configuration
@@ -309,11 +313,13 @@ jobs:
             cat "docs/releases/$TAG.md"
             if [[ -n "$HUB_IMAGE" ]]; then
               printf '\n镜像：\x60%s:%s\x60（Docker Hub）或 \x60%s:%s\x60，支持 \x60linux/amd64\x60 和 \x60linux/arm64\x60。\n' "${HUB_IMAGE#docker.io/}" "$VERSION" "$IMAGE" "$VERSION"
+              printf 'Images: \x60%s:%s\x60 (Docker Hub) or \x60%s:%s\x60, for \x60linux/amd64\x60 and \x60linux/arm64\x60.\n' "${HUB_IMAGE#docker.io/}" "$VERSION" "$IMAGE" "$VERSION"
             else
               printf '\n镜像：\x60%s:%s\x60，支持 \x60linux/amd64\x60 和 \x60linux/arm64\x60。\n' "$IMAGE" "$VERSION"
+              printf 'Image: \x60%s:%s\x60, for \x60linux/amd64\x60 and \x60linux/arm64\x60.\n' "$IMAGE" "$VERSION"
             fi
             if [[ -n "$previous" ]]; then
-              printf '\n**完整变更**：%s/%s/compare/%s...%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$TAG"
+              printf '\n**完整变更 / Full changelog**: %s/%s/compare/%s...%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$TAG"
             fi
           } > "$notes"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \

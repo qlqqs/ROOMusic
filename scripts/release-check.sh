@@ -20,6 +20,9 @@ fi
 notes="docs/releases/$version.md"
 git cat-file -e "HEAD:$notes" 2>/dev/null || fail "缺少更新说明：先提交 $notes"
 [[ -n "$(git show "HEAD:$notes" | tr -d '[:space:]')" ]] || fail "更新说明为空：$notes"
+# 中英双语：中文在前，单独一行 --- 分隔，英文在后，两段都不能为空。
+git show "HEAD:$notes" | awk '/^---$/{n++;next} n==0&&NF{zh=1} n==1&&NF{en=1} END{exit !(n==1&&zh&&en)}' \
+  || fail "更新说明须为中英双语：中文、单独一行 ---、英文：$notes"
 # 只检查 HEAD 的 Git 对象；不读取工作树中的 .env 或其他私密文件。
 # 首发包含根提交，不能遗漏第一个提交里引入的文件。
 base="$(git tag --merged HEAD --list 'v*' | sort -V | tail -n 1)"
