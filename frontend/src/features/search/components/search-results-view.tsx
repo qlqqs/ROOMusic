@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { History, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { cx } from "../../../shared/lib/class-names";
-import { Button, type LinkSegment, LinkSegments, LoadFailure, Page, Skeleton, useShelf } from "../../../shared/ui";
+import { Button, type LinkSegment, LinkSegments, LoadFailure, Page, type PaginationLinkProps, Skeleton, useShelf } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { AlbumGridSkeleton, type ArtistSummaryDTO, type ReleaseGroupSummaryDTO, useCatalogState } from "../../catalog";
 import type { SearchTrackItemDTO } from "../api/decoders";
@@ -285,7 +285,7 @@ function Category({
 }: SearchResultsViewProps & { q: string; type: SearchCategory; queries: OverviewQueries }) {
   const m = useMessages(searchMessages);
   const label = categoryLabel(type, m);
-  const renderPageLink = (target: number, linkProps: { className: string; rel: "prev" | "next"; children: ReactNode; onClick: () => void }) => (
+  const renderPageLink = (target: number, linkProps: PaginationLinkProps & { onClick: () => void }) => (
     <Link to="/search" search={{ ...search, q, type, page: target > 1 ? target : undefined }} {...linkProps} />
   );
   if (type === "tracks") {

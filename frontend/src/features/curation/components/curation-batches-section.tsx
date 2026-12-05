@@ -83,6 +83,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
             {listed === null ? null : (
               <Pagination
                 label={m.batchPagination}
+                align="end"
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(targetPage, props) => (

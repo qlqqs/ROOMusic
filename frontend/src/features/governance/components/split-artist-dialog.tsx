@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
-import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Pagination, Skeleton, TextField } from "../../../shared/ui";
 import { useViewerScope, utf8ByteLength } from "../../auth";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { artistRolesText, MAX_SEARCH_BYTES, parseSearchText } from "../../catalog";
@@ -337,19 +337,7 @@ function AlbumChoices({ artistId, selected, disabled, onToggle }: { artistId: st
               </li>
             ))}
           </ul>
-          {pageCount > 1 ? (
-            <div className={styles.pager}>
-              <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                {m.prevPage}
-              </Button>
-              <span className={styles.optionMeta}>
-                {m.pageOf(page, pageCount)}
-              </span>
-              <Button disabled={page >= pageCount} onClick={() => setPage(page + 1)}>
-                {m.nextPage}
-              </Button>
-            </div>
-          ) : null}
+          <Pagination label={m.saAlbumsPagination} page={page} pageCount={pageCount} align="end" onPageChange={setPage} />
         </fieldset>
       )}
     </div>

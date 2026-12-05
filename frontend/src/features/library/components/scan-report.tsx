@@ -3,7 +3,7 @@ import { ArrowRightLeft } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, type Column, DataTable, FactList, Pagination, Panel, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
+import { type Column, DataTable, FactList, Pagination, Panel, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import type { AddedAlbumDTO, ChangeCountsDTO, ScanDTO, ScanReportDTO } from "../api/decoders";
 import { isReportUnavailable, useScanReport } from "../hooks/use-scan-report";
 import styles from "./scan-report.module.css";
@@ -99,13 +99,10 @@ function AddedAlbums({ report, isUpdating, onPage }: { report: ScanReportDTO; is
           </ul>
           <Pagination
             label={m.newAlbumsPagination}
+            align="end"
             page={pagination.page}
             pageCount={pageCountOf(pagination.total, pagination.page_size)}
-            renderLink={(target, props) => (
-              <Button onClick={() => goTo(target)}>
-                {props.children}
-              </Button>
-            )}
+            onPageChange={goTo}
           />
         </>
       )}

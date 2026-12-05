@@ -80,6 +80,7 @@ export function SuppressionsSection({ page }: { page: number }) {
         listed === null ? null : (
           <Pagination
             label={m.ignoredPagination}
+            align="end"
             page={listed.pagination.page}
             pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
             renderLink={(targetPage, props) => (

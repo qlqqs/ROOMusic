@@ -1,7 +1,6 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
-import { Button, DialogBody, DialogHeader, ModalDialog, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
+import { DialogBody, DialogHeader, ModalDialog, Pagination, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
 import type { ArtistDetailDTO, ArtistNameDTO } from "../api/decoders";
 import { useArtistNames } from "../hooks/use-artists";
 import styles from "./artist-aliases.module.css";
@@ -85,15 +84,7 @@ function AllNamesDialog({ detail, renderName, onClose }: { detail: ArtistDetailD
             </ul>
           )}
         </QueryContent>
-        {pageCount > 1 ? (
-          <div className={styles.pager}>
-            <Button variant="icon" icon={<ChevronLeft size={16} />} label={m.previousPage} disabled={page <= 1} onClick={() => setPage(page - 1)} />
-            <span className={styles.pageText}>
-              {page} / {pageCount}
-            </span>
-            <Button variant="icon" icon={<ChevronRight size={16} />} label={m.nextPage} disabled={page >= pageCount} onClick={() => setPage(page + 1)} />
-          </div>
-        ) : null}
+        <Pagination label={m.namesPagination} page={page} pageCount={pageCount} align="end" onPageChange={setPage} />
       </DialogBody>
     </ModalDialog>
   );

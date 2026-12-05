@@ -15,3 +15,31 @@ export function parsePageParam(value: unknown): number | undefined {
 export function pageCountOf(total: number, pageSize: number): number {
   return total <= 0 || pageSize <= 0 ? 0 : Math.ceil(total / pageSize);
 }
+
+/** 页码条上的一项：页码，或收起的一段（省略号）。 */
+export type PageWindowItem = number | "gap";
+
+/**
+ * 页码条显示哪些页。已知总页数时首尾两页常驻，当前页两侧各留一页，其余收成省略号，总共不超过 7 项；
+ * 越界的当前页按末页显示。总页数未知（搜索只知道有没有下一页）时显示当前页往前两页、有下一页再加一页，
+ * 前面不是从 1 开始的就补上第 1 页。
+ */
+export function pageWindow(page: number, extent: { pageCount: number } | { hasMore: boolean }): PageWindowItem[] {
+  if ("pageCount" in extent) {
+    const count = extent.pageCount;
+    const current = Math.min(Math.max(page, 1), count);
+    if (count <= 7) return range(1, count);
+    if (current <= 4) return [...range(1, 5), "gap", count];
+    if (current >= count - 3) return [1, "gap", ...range(count - 4, count)];
+    return [1, "gap", current - 1, current, current + 1, "gap", count];
+  }
+  const start = Math.max(1, page - 2);
+  const items: PageWindowItem[] = range(start, extent.hasMore ? page + 1 : page);
+  if (start > 2) items.unshift("gap");
+  if (start > 1) items.unshift(1);
+  return items;
+}
+
+function range(from: number, to: number): number[] {
+  return Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index);
+}

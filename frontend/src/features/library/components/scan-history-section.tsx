@@ -86,6 +86,7 @@ export function ScanHistorySection({ page }: { page: number }) {
             <p className={styles.note}>{m.scanTotal(data.pagination.total)}</p>
             <Pagination
               label={m.scanHistoryPagination}
+              align="end"
               page={data.pagination.page}
               pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
               renderLink={(target, props) => (

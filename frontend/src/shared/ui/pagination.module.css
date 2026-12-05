@@ -1,32 +1,85 @@
+/* 列表下方居中；设置卡片底部与对话框里靠右（.end），和上方的间距交给父级的 gap。 */
 .pagination {
-  margin-block-start: var(--space-3);
+  display: flex;
+  justify-content: center;
+  margin-block-start: var(--space-6);
+}
+
+.end {
+  justify-content: flex-end;
+  margin-block-start: 0;
 }
 
 .list {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
 }
 
-/* 链接与不可用文字有相同的最小高度：触屏与窄屏上命中区域不低于控件高度。 */
-.link,
-.unavailable,
-.current {
+/* 每一格不小于控件高度：桌面 32px，触屏与窄屏 44px。 */
+.cell {
   display: inline-flex;
   align-items: center;
-  min-height: var(--control-height);
+  justify-content: center;
+  min-width: var(--control-height);
+  height: var(--control-height);
+  padding-inline: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.unavailable,
-.current {
+a.cell:hover,
+button.cell:hover {
+  background: var(--color-hover);
+}
+
+.unavailable {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gap {
   color: var(--text-secondary);
+  cursor: default;
 }
 
+/* 当前页：全站“从一组里选一项”的写法，金色浅底、强调色文字加粗。 */
 .current {
-  font-variant-numeric: tabular-nums;
+  padding-inline: var(--space-2);
+  background: var(--color-selected);
+  color: var(--text-accent);
+  font-weight: 600;
+  cursor: default;
+}
+
+/* 窄屏才写出总页数：页码收起后只剩“‹ 5 / 20 ›”，不再是一组里选一项，去掉浅底，总页数用次要色。 */
+.total {
+  display: none;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+@media (max-width: 767px) {
+  .number,
+  .gap {
+    display: none;
+  }
+
+  .current {
+    background: none;
+  }
+
+  .total {
+    display: inline;
+  }
 }

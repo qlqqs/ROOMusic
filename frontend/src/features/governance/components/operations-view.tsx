@@ -127,6 +127,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
               </p>
               <Pagination
                 label={m.ovPagination}
+                align="end"
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(target, props) => (

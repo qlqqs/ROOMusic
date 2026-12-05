@@ -1,9 +1,8 @@
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
-import { type PaginationLinkProps, Panel, QueryContent, type QuerySource, Skeleton, VisuallyHidden } from "../../../shared/ui";
+import { Pagination, type PaginationLinkProps, Panel, QueryContent, type QuerySource, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { SearchPaginationDTO } from "../api/decoders";
-import { SearchPagination } from "./search-pagination";
 import styles from "./result-section.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { type SearchCategory } from "../search-params";
@@ -104,7 +103,7 @@ export function CategorySection<T>({ title, query, emptyText, renderPageLink, lo
               ) : (
                 children(items)
               )}
-              <SearchPagination
+              <Pagination
                 label={m.resultPagination(title)}
                 page={pagination.page}
                 hasMore={pagination.has_more}

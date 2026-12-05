@@ -96,16 +96,3 @@
 .row:last-child {
   border-bottom: 0;
 }
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.pageText {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  font-variant-numeric: tabular-nums;
-}

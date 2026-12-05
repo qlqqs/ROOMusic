@@ -119,14 +119,6 @@
   max-width: 28rem;
 }
 
-.pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  font-variant-numeric: tabular-nums;
-}
-
 /* 从重复艺人合并：两张头像卡片二选一，选中的金色边框、浅底并写“留下”。原生单选框只给读屏与键盘。 */
 .keepCards {
   display: grid;

@@ -28,8 +28,7 @@ export function ShelvedItems() {
               </li>
             ))}
           </ul>
-          <Pagination label={m.shelvedPagination} page={page} pageCount={Math.ceil(pagination.total / pagination.page_size)}
-            renderLink={(next, props) => <button type="button" className={props.className} onClick={() => setPage(next)}>{props.children}</button>} />
+          <Pagination label={m.shelvedPagination} page={page} pageCount={Math.ceil(pagination.total / pagination.page_size)} align="end" onPageChange={setPage} />
         </>
       )}
     </QueryContent>
