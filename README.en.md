@@ -30,10 +30,10 @@
 </p>
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/albums-dark.png"><img src="docs/screenshots/albums-light.png" alt="ROOMusic album wall" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/albums-dark.png"><img src="docs/screenshots/en/albums-light.png" alt="ROOMusic album wall" width="900"></picture>
 </p>
 
-> **Language note:** the web interface is currently available in Simplified Chinese only, and most linked documentation is in Chinese. Album, artist and track names are shown as they appear in your library.
+> **Language note:** the web interface is available in English and Simplified Chinese. It follows your browser language, and you can switch it in the avatar menu. Most linked documentation is still in Chinese. Album, artist and track names are shown as they appear in your library.
 
 ## How it compares
 
@@ -69,28 +69,28 @@ Other products were checked against their public stable releases as of 2026-11-3
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/steward-demo.gif" alt="Animation: asking the steward a question; it searches the library and replies with a curation plan" width="900">
+  <img src="docs/screenshots/en/steward-demo.gif" alt="Animation: asking the steward a question; it searches the library and replies with a curation plan" width="900">
 </p>
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steward-dark.png"><img src="docs/screenshots/steward-light.png" alt="Steward chat: after eight lookups it lists the editions of two albums and what metadata is missing"></picture><br><sub>The AI steward searches your library and proposes a plan before changing anything</sub></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/curation-dark.png"><img src="docs/screenshots/curation-light.png" alt="Model corrections: every correction shows its evidence and can be undone per album"></picture><br><sub>Every model correction cites its evidence and can be undone item by item or per album</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/steward-dark.png"><img src="docs/screenshots/en/steward-light.png" alt="Steward chat: after eight lookups it lists the editions of two albums and what metadata is missing"></picture><br><sub>The AI steward searches your library and proposes a plan before changing anything</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/curation-dark.png"><img src="docs/screenshots/en/curation-light.png" alt="Model corrections: every correction shows its evidence and can be undone per album"></picture><br><sub>Every model correction cites its evidence and can be undone item by item or per album</sub></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/album-versions-dark.png"><img src="docs/screenshots/album-versions-light.png" alt="Edition comparison: label, barcode and media of two editions side by side, differences highlighted"></picture><br><sub>Editions of the same album compared side by side</sub></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-lyrics-dark.png"><img src="docs/screenshots/player-lyrics-light.png" alt="Full-screen player with line-synced lyrics on the right"></picture><br><sub>Full-screen player with line-synced lyrics</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/album-versions-dark.png"><img src="docs/screenshots/en/album-versions-light.png" alt="Edition comparison: label, barcode and media of two editions side by side, differences highlighted"></picture><br><sub>Editions of the same album compared side by side</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/player-lyrics-dark.png"><img src="docs/screenshots/en/player-lyrics-light.png" alt="Full-screen player with line-synced lyrics on the right"></picture><br><sub>Full-screen player with line-synced lyrics</sub></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/signal-path-dark.png"><img src="docs/screenshots/signal-path-light.png" alt="Signal path: every processing step on the server"></picture><br><sub>Signal path: every step the server applies is visible</sub></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/peq-dark.png"><img src="docs/screenshots/peq-light.png" alt="Parametric EQ editor: response curve and filters"></picture><br><sub>Parametric EQ; paste in a headphone EQ profile</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/signal-path-dark.png"><img src="docs/screenshots/en/signal-path-light.png" alt="Signal path: every processing step on the server"></picture><br><sub>Signal path: every step the server applies is visible</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/peq-dark.png"><img src="docs/screenshots/en/peq-light.png" alt="Parametric EQ editor: response curve and filters"></picture><br><sub>Parametric EQ; paste in a headphone EQ profile</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-home-dark.png"><img src="docs/screenshots/mobile-home-light.png" alt="Home screen on a phone" width="240"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-steward-dark.png"><img src="docs/screenshots/mobile-steward-light.png" alt="Steward chat on a phone" width="240"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-player-dark.png"><img src="docs/screenshots/mobile-player-light.png" alt="Full-screen player on a phone" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/mobile-home-dark.png"><img src="docs/screenshots/en/mobile-home-light.png" alt="Home screen on a phone" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/mobile-steward-dark.png"><img src="docs/screenshots/en/mobile-steward-light.png" alt="Steward chat on a phone" width="240"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/mobile-player-dark.png"><img src="docs/screenshots/en/mobile-player-light.png" alt="Full-screen player on a phone" width="240"></picture>
 </p>
 
 Screenshots follow your system's light or dark appearance and come from the author's own library.
@@ -170,7 +170,7 @@ Start it:
 docker compose up -d --wait
 ```
 
-Open `http://<host>:38988`, create the admin account, add `/music` under scan folders (扫描目录), and start listening once the scan finishes.
+Open `http://<host>:38988`, create the admin account, add `/music` under Settings › Library › Folders & scans (the Get started checklist on Home links there), and start listening once the scan finishes.
 
 The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The default container names are `roomusic-app`, `roomusic-postgres` and `roomusic-ptp` (clock sync for AirPlay 2); change them in `.env` if needed.
 
@@ -180,7 +180,7 @@ The database password is generated on first start. All data lives in `secrets/`,
 
 ROOMusic works without a model: playback, scanning, and automatic fill-in from tags and open databases all run as usual. When something has several plausible answers, the program doesn't guess; it leaves it as is until a model is configured.
 
-Model decisions in automatic curation, web search and the steward all use your own model provider. Enter its URL and key under Settings › Agent › Model (设置 › Agent › 模型). Three APIs are supported: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. These providers are recognized from their URL:
+Model decisions in automatic curation, web search and the steward all use your own model provider. Enter its URL and key under Settings › Agent › Model. Three APIs are supported: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages. These providers are recognized from their URL:
 
 - Cloud: OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI, Moonshot, SiliconFlow, Zhipu, Ollama Cloud
 - Local: Ollama, LM Studio, vLLM
@@ -199,7 +199,7 @@ For ports, reverse proxies, backup and restore, and troubleshooting, see the [de
 
 ## Anonymous statistics
 
-By default ROOMusic sends the project one anonymous report a day: version, library size in coarse ranges, and which features are in use. It never includes tracks, file names, accounts or IP addresses. Turn it off under Settings › Anonymous statistics (设置 › 匿名统计), or set `ROOMUSIC_INSIGHTS_DISABLED=true` in `.env` before the first start to never send anything. The fields are listed in [docs/insights.md](docs/insights.md) (Chinese), and the aggregated results are public at [roomusic.org/stats](https://roomusic.org/stats).
+By default ROOMusic sends the project one anonymous report a day: version, library size in coarse ranges, and which features are in use. It never includes tracks, file names, accounts or IP addresses. Turn it off under Settings › Anonymous statistics, or set `ROOMUSIC_INSIGHTS_DISABLED=true` in `.env` before the first start to never send anything. The fields are listed in [docs/insights.md](docs/insights.md) (Chinese), and the aggregated results are public at [roomusic.org/stats](https://roomusic.org/stats).
 
 ## Contributing
 
