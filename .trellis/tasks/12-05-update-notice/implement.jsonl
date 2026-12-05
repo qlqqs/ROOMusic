@@ -1,6 +1,0 @@
-{"file":".trellis/spec/backend/insights-contracts.md","reason":"同类单行表、部署关闭变量、调度与出站写法的先例"}
-{"file":".trellis/spec/backend/outbound-proxy-contracts.md","reason":"出站必须经 egress 客户端，代理对它生效"}
-{"file":".trellis/spec/backend/database-guidelines.md","reason":"迁移与单行表规范"}
-{"file":".trellis/spec/backend/error-handling.md","reason":"接口错误码与 409/400 写法"}
-{"file":".trellis/spec/frontend/component-guidelines.md","reason":"侧栏版本号与关于页组件改动"}
-{"file":".trellis/spec/frontend/ui-copy-guidelines.md","reason":"新版本提示与开关文案"}
