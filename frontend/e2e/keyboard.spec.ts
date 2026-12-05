@@ -131,13 +131,15 @@ test.describe("键盘", () => {
     mock.seedHistory(25);
     await page.goto("/settings/library?tab=records");
     const nav = page.getByRole("navigation", { name: "扫描记录分页" });
-    await expect(nav.getByText("第 1 / 2 页")).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toContainText("第 1 / 2 页");
 
-    await nav.getByRole("link", { name: "下一页" }).focus();
+    await nav.getByRole("link", { name: "第 2 页" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name: "下一页" })).toBeFocused();
     await expectVisibleFocusRing(page, "下一页链接");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/settings\/library\?tab=records&scan_page=2$/);
-    await expect(nav.getByText("第 2 / 2 页")).toBeVisible();
+    await expect(nav.locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
 
     const detail = page.getByRole("table", { name: "扫描记录" }).getByRole("link", { name: /^查看详情/ }).first();
     await detail.focus();
@@ -258,9 +260,13 @@ test.describe("键盘", () => {
     await expect(page).toHaveURL(/\/albums\?q=Album&attention=required$/);
     await expect(page.getByRole("region", { name: "“Album”中需要关注的专辑" })).toBeVisible();
 
-    // 翻页：页码链接在 48 张卡片之后，直接聚焦它；Enter 之后焦点被带到结果标题，Tab 是第一张卡片。
+    // 翻页：从第 2 页链接 Tab 经过第 3 页链接到下一页。Enter 后焦点回到结果标题，Tab 是第一张卡片。
+    await pager.getByRole("link", { name: "第 2 页" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(pager.getByRole("link", { name: "第 3 页" })).toBeFocused();
+    await page.keyboard.press("Tab");
     const next = pager.getByRole("link", { name: "下一页" });
-    await next.focus();
+    await expect(next).toBeFocused();
     await expectVisibleFocusRing(page, "下一页链接");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/albums\?q=Album&attention=required&page=2$/);
@@ -311,7 +317,7 @@ test.describe("键盘", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/albums\?q=Album&attention=required&page=2$/);
     await expect(heading(page, "专辑")).toBeVisible();
-    await expect(pager.getByText("第 2 / 3 页")).toBeVisible();
+    await expect(pager.locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
     await expect(cards.first()).toContainText("Album Choral");
   });
 });

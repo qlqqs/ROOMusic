@@ -34,7 +34,7 @@ test.describe("专辑列表", () => {
     await expect(heading(page, "专辑")).toBeVisible();
     await expect(cards(page)).toHaveCount(48);
     await expect(page.getByText("共 120 张专辑")).toBeVisible();
-    await expect(pager(page).getByText("第 1 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 1 / 3 页");
 
     // 即时筛选：分两次停顿输入，地址跟着变，没有提交按钮。
     await searchBox(page).pressSequentially("Album 0");
@@ -73,14 +73,14 @@ test.describe("专辑列表", () => {
     // 翻页写进地址；后退、前进与刷新都还原对应的页。
     await pager(page).getByRole("link", { name: "下一页" }).click();
     await expect(page).toHaveURL(/\/albums\?page=2$/);
-    await expect(pager(page).getByText("第 2 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
     await expect(cards(page).first()).toContainText("Album 049");
     await page.goBack();
     await expect(page).toHaveURL(/\/albums$/);
-    await expect(pager(page).getByText("第 1 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 1 / 3 页");
     await page.goForward();
     await page.reload();
-    await expect(pager(page).getByText("第 2 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
 
     // 超出末页：替换为末页，后退不会回到越界的页码。
     await page.goto("/albums?page=99");
@@ -126,7 +126,7 @@ test.describe("专辑列表", () => {
     // 页码链接在结果的下面：先滚到底，再翻页。
     await page.locator("#main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
     await pager(page).getByRole("link", { name: "下一页" }).click();
-    await expect(pager(page).getByText("第 2 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
     await expect(cards(page).first()).toContainText("Album 049");
 
     const resultsHeading = page.getByRole("heading", { level: 2, name: "全部专辑" });
@@ -402,7 +402,7 @@ test.describe("专辑详情", () => {
     await expect(page).toHaveURL(/\/albums\/[0-9a-f-]{36}$/);
     await page.getByRole("link", { name: "返回专辑列表" }).click();
     await expect(page).toHaveURL(/\/albums\?q=Album&attention=required&page=2$/);
-    await expect(pager(page).getByText("第 2 / 3 页")).toBeVisible();
+    await expect(pager(page).locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
     await expect(cards(page).first()).toContainText("Album 049");
   });
 

@@ -327,12 +327,12 @@ test("类别切换与分页写进地址，刷新和历史导航保持结果", as
   await expect(page).toHaveURL((url) => url.searchParams.get("type") === "albums" && url.searchParams.get("page") === "2");
   await page.reload();
   await expect(tab).toHaveAttribute("aria-current", "page");
-  await expect(pager.getByText("第 2 页")).toBeVisible();
+  await expect(pager.locator('[aria-current="page"]')).toContainText("第 2 页");
   await expect(page.getByRole("link", { name: /^爱之合成专辑 25\s/ })).toBeVisible();
   await page.goBack();
-  await expect(pager.getByText("第 1 页")).toBeVisible();
+  await expect(pager.locator('[aria-current="page"]')).toContainText("第 1 页");
   await page.goForward();
-  await expect(pager.getByText("第 2 页")).toBeVisible();
+  await expect(pager.locator('[aria-current="page"]')).toContainText("第 2 页");
 });
 
 for (const width of [320, 375, 1024, 1440]) {

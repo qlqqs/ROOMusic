@@ -173,6 +173,12 @@ test("概览全部历史链接直达历史页，/me 是“我的”页，地址�
   await allHistory.click();
   await expect(page).toHaveURL(/\/me\/history$/);
   await expect(table(page)).toBeVisible();
+  const pagination = page.getByRole("navigation", { name: "播放历史分页" });
+  const current = pagination.locator('[aria-current="page"]');
+  await expect(current).toContainText("第 1 / 2 页");
+  await pagination.getByRole("link", { name: "第 2 页" }).click();
+  await expect(page).toHaveURL(/\/me\/history\?page=2$/);
+  await expect(current).toContainText("第 2 / 2 页");
   // /me 是“我的”页（窄屏标签栏的“我的”），不再转到“我喜欢的音乐”。
   await page.goto("/me");
   await expect(page).toHaveURL(/\/me$/);
@@ -186,6 +192,7 @@ test("概览全部历史链接直达历史页，/me 是“我的”页，地址�
   await expect(row(page, "历史曲目 1")).toHaveCount(0);
   await page.reload();
   await expect(row(page, "历史曲目 51")).toBeVisible();
+  await expect(current).toContainText("第 2 / 2 页");
   await page.goto("/me/history?page=9");
   await expect(page.getByText(/此页没有记录。/)).toBeVisible();
   await expect(page).toHaveURL(/\?page=9$/);

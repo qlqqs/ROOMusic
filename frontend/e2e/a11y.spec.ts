@@ -162,7 +162,19 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.groups = albumGroups(100, (index) => ({ artwork: index % 2 === 0, attention_count: index % 7 === 0 ? 1 : 0 }));
       await page.goto("/albums?page=2");
-      await expect(page.getByRole("navigation", { name: "专辑分页" }).getByText("第 2 / 3 页")).toBeVisible();
+      const pagination = page.getByRole("navigation", { name: "专辑分页" });
+      const current = pagination.locator('[aria-current="page"]');
+      await expect(current).toContainText("第 2 / 3 页");
+      const total = current.getByText("/ 3", { exact: true });
+      const pageLink = pagination.getByRole("link", { name: "第 3 页", exact: true });
+      if (page.viewportSize()?.width === 375) {
+        await expect(total).toBeVisible();
+        await expect(pageLink).toHaveCount(0);
+        await expect(pagination.getByRole("link")).toHaveCount(2);
+      } else {
+        await expect(total).toBeHidden();
+        await expect(pageLink).toBeVisible();
+      }
     },
   },
   {
@@ -356,7 +368,7 @@ const states: State[] = [
       mock.seedHistory(25);
       await page.goto("/settings/library?tab=records");
       await expect(page.getByRole("table", { name: "扫描记录" })).toBeVisible();
-      await expect(page.getByRole("navigation", { name: "扫描记录分页" }).getByText("第 1 / 2 页")).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "扫描记录分页" }).locator('[aria-current="page"]')).toContainText("第 1 / 2 页");
     },
   },
   {
@@ -365,7 +377,7 @@ const states: State[] = [
     reach: async (page, mock) => {
       mock.seedHistory(25);
       await page.goto("/settings/library?tab=records&scan_page=2");
-      await expect(page.getByRole("navigation", { name: "扫描记录分页" }).getByText("第 2 / 2 页")).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "扫描记录分页" }).locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
     },
   },
   {

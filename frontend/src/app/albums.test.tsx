@@ -368,7 +368,7 @@ describe("专辑列表：分页与地址", () => {
     const { api } = setup();
     const { history } = renderApp({ path: "/albums" });
     const nav = await pagination();
-    expect(within(nav).getByText("第 1 / 3 页").getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByText("第 1 / 3 页").parentElement?.getAttribute("aria-current")).toBe("page");
     expect(within(nav).queryByRole("link", { name: "上一页" })).toBeNull();
     await waitFor(() => expect(albumLinks()).toHaveLength(48));
 

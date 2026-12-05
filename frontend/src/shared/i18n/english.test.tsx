@@ -36,7 +36,9 @@ describe("英文界面的公共文字与格式", () => {
 
   it("组件随语言显示英文", () => {
     render(<Pagination label="Albums" page={2} pageCount={5} renderLink={(_, props) => <a href="#" {...props} />} />);
-    expect(screen.getByText("Page 2 of 5")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Previous" })).toBeTruthy();
+    expect(screen.getByText("Page 2 of 5").parentElement?.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Previous page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Next page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Page 5" }).textContent).toBe("5");
   });
 });

@@ -313,7 +313,7 @@ describe("曲库：扫描记录", () => {
     seedHistory(library, 45);
     const { history } = renderApp({ path: "/settings/library?tab=records" });
     const nav = await screen.findByRole("navigation", { name: "扫描记录分页" });
-    expect(within(nav).getByText("第 1 / 3 页").getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByText("第 1 / 3 页").parentElement?.getAttribute("aria-current")).toBe("page");
     expect(within(nav).queryByRole("link", { name: "上一页" })).toBeNull();
     expect(historyRows(await historyTable())).toHaveLength(20);
     expect(lastScanListRequest(api)).toBe("/api/v1/scans?page=1&page_size=20");

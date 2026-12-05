@@ -210,8 +210,10 @@ describe("艺人浏览与详情（⑤）", () => {
     const dialog = within(await screen.findByRole("dialog"));
     await dialog.findByText("别名50");
     expect(dialog.getByText("主名")).toBeTruthy();
-    await userEvent.click(dialog.getByRole("button", { name: "下一页" }));
+    const pagination = within(dialog.getByRole("navigation", { name: "名称分页" }));
+    await userEvent.click(pagination.getByRole("button", { name: "第 2 页" }));
     expect(await dialog.findByText("别名51")).toBeTruthy();
+    expect(pagination.getByText("第 2 / 2 页").parentElement?.getAttribute("aria-current")).toBe("page");
     expect(dialog.queryByText("别名1", { exact: true })).toBeNull();
     expect(history.location.search).toBe("");
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageCountOf, parsePageParam } from "./pagination";
+import { pageCountOf, pageWindow, parsePageParam } from "./pagination";
 
 describe("parsePageParam", () => {
   it("接受 2 及以上的整数，数字与纯数字字符串都可以", () => {
@@ -43,5 +43,37 @@ describe("pageCountOf", () => {
 
   it("页大小不合法时不除零", () => {
     expect(pageCountOf(10, 0)).toBe(0);
+  });
+});
+
+describe("pageWindow", () => {
+  it.each([
+    { pageCount: 0, page: 1, items: [] },
+    { pageCount: 1, page: 1, items: [1] },
+    { pageCount: 7, page: 4, items: [1, 2, 3, 4, 5, 6, 7] },
+    { pageCount: 8, page: 4, items: [1, 2, 3, 4, 5, "gap", 8] },
+    { pageCount: 8, page: 5, items: [1, "gap", 4, 5, 6, 7, 8] },
+    { pageCount: 20, page: 4, items: [1, 2, 3, 4, 5, "gap", 20] },
+    { pageCount: 20, page: 5, items: [1, "gap", 4, 5, 6, "gap", 20] },
+    { pageCount: 20, page: 16, items: [1, "gap", 15, 16, 17, "gap", 20] },
+    { pageCount: 20, page: 17, items: [1, "gap", 16, 17, 18, 19, 20] },
+    { pageCount: 20, page: 21, items: [1, "gap", 16, 17, 18, 19, 20] },
+  ])("已知总数 $pageCount，第 $page 页", ({ pageCount, page, items }) => {
+    expect(pageWindow(page, { pageCount })).toEqual(items);
+  });
+
+  it.each([
+    { page: 1, hasMore: false, items: [1] },
+    { page: 1, hasMore: true, items: [1, 2] },
+    { page: 2, hasMore: false, items: [1, 2] },
+    { page: 2, hasMore: true, items: [1, 2, 3] },
+    { page: 3, hasMore: false, items: [1, 2, 3] },
+    { page: 3, hasMore: true, items: [1, 2, 3, 4] },
+    { page: 4, hasMore: false, items: [1, 2, 3, 4] },
+    { page: 4, hasMore: true, items: [1, 2, 3, 4, 5] },
+    { page: 5, hasMore: false, items: [1, "gap", 3, 4, 5] },
+    { page: 5, hasMore: true, items: [1, "gap", 3, 4, 5, 6] },
+  ])("未知总数，第 $page 页，hasMore 为 $hasMore", ({ page, hasMore, items }) => {
+    expect(pageWindow(page, { hasMore })).toEqual(items);
   });
 });

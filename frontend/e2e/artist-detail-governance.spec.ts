@@ -108,8 +108,9 @@ test("艺人稳定性：I2 纯键盘按专辑拆开，作曲参与、跨页与�
   await expect(albumBox(first.group.representative.title)).toBeVisible();
   await artistKeyActivate(page, albumBox(first.group.representative.title), "Space");
   await expect(albumBox(first.group.representative.title)).toBeChecked();
-  await artistKeyActivate(page, dialog.getByRole("button", { name: "下一页", exact: true }));
-  await expect(dialog.getByText("第 2 / 2 页", { exact: true })).toBeVisible();
+  const pagination = dialog.getByRole("navigation", { name: "专辑分页" });
+  await artistKeyActivate(page, pagination.getByRole("button", { name: "下一页", exact: true }));
+  await expect(pagination.locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
   await artistKeyActivate(page, albumBox(last.group.representative.title), "Space");
   await expect(dialog.getByRole("group", { name: "分出去的专辑（已选 2 张）" })).toBeVisible();
   const filter = dialog.getByRole("textbox", { name: "按专辑名筛选" });
@@ -118,7 +119,7 @@ test("艺人稳定性：I2 纯键盘按专辑拆开，作曲参与、跨页与�
   await page.keyboard.press("Enter");
   await expect(albumBox(first.group.representative.title)).toBeChecked();
   await expect(dialog.getByRole("group", { name: "分出去的专辑（已选 2 张）" })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "下一页", exact: true })).toHaveCount(0);
+  await expect(pagination).toHaveCount(0);
   await artistKeyActivate(page, dialog.getByRole("button", { name: "预览", exact: true }));
   await artistKeyActivate(page, dialog.getByRole("button", { name: "拆分", exact: true }));
   await expect(dialog).toBeHidden();

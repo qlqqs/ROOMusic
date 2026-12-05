@@ -431,10 +431,11 @@ test.describe("操作记录", () => {
     seedLabelCorrections(mock, 22);
     await page.goto("/settings/operations");
     await expect(page.getByRole("list", { name: "操作记录" }).locator(":scope > li")).toHaveCount(20);
-    await page.getByRole("link", { name: "下一页" }).click();
+    const pagination = page.getByRole("navigation", { name: "操作记录分页" });
+    await pagination.getByRole("link", { name: "下一页" }).click();
     await expect(page).toHaveURL(/\/settings\/operations\?page=2$/);
     await expect(page.getByRole("list", { name: "操作记录" }).locator(":scope > li")).toHaveCount(2);
-    await expect(page.getByText("第 2 / 2 页")).toBeVisible();
+    await expect(pagination.locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
 
     await page.goto(`/settings/operations?release=${quartets().representative.id}`);
     await expect(page.getByText("此发行还没有操作记录")).toBeVisible();

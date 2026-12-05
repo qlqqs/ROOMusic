@@ -118,25 +118,25 @@ test.describe("扫描记录", () => {
     await page.goto("/settings/library?tab=records");
     const nav = () => page.getByRole("navigation", { name: "扫描记录分页" });
     const rows = () => page.getByRole("table", { name: "扫描记录" }).getByRole("row");
-    await expect(nav().getByText("第 1 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 1 / 3 页");
     await expect(rows()).toHaveCount(21);
 
     await nav().getByRole("link", { name: "下一页" }).click();
     await expect(page).toHaveURL(/\/settings\/library\?tab=records&scan_page=2$/);
-    await expect(nav().getByText("第 2 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
 
     await page.goBack();
     await expect(page).toHaveURL(/\/settings\/library\?tab=records$/);
-    await expect(nav().getByText("第 1 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 1 / 3 页");
     await page.goForward();
-    await expect(nav().getByText("第 2 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
     await page.reload();
-    await expect(nav().getByText("第 2 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 2 / 3 页");
 
     // 超出末页：用替换历史的方式改到末页，后退不会回到越界的页码。
     await page.goto("/settings/library?tab=records&scan_page=99");
     await expect(page).toHaveURL(/\/settings\/library\?tab=records&scan_page=3$/);
-    await expect(nav().getByText("第 3 / 3 页")).toBeVisible();
+    await expect(nav().locator('[aria-current="page"]')).toContainText("第 3 / 3 页");
     await expect(rows()).toHaveCount(6);
   });
 
