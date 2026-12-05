@@ -447,8 +447,8 @@ func TestPrepareSelectedSupersetRejectsSuppressedRecording(t *testing.T) {
 		t.Errorf("冲突详情应标明抑制，实际 %v", failure.Details)
 	}
 	for _, part := range []string{"第 1 碟第 9 首《曲9》", "外部录音 rec9", "对应已忽略", "取消忽略"} {
-		if !strings.Contains(failure.Message, part) {
-			t.Errorf("拒绝说明缺少 %q，实际 %q", part, failure.Message)
+		if !strings.Contains(failure.Message.Zh, part) {
+			t.Errorf("拒绝说明缺少 %q，实际 %q", part, failure.Message.Zh)
 		}
 	}
 }

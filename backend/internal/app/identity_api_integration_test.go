@@ -67,8 +67,8 @@ func sessionTokenFrom(t *testing.T, response *httptest.ResponseRecorder) string 
 	return ""
 }
 
-// requireIdentityBody 断言响应恰好是 {id, username, role}，id 是小写 UUID，并返回 id。
-func requireIdentityBody(t *testing.T, response *httptest.ResponseRecorder, status int, username, role string) string {
+// requireIdentityBody 校验查看者字段和预期的空字段，返回小写 UUID。
+func requireIdentityBody(t *testing.T, response *httptest.ResponseRecorder, status int, username, role string, nullFields ...string) string {
 	t.Helper()
 	if response.Code != status {
 		t.Fatalf("expected HTTP %d, got %d: %s", status, response.Code, response.Body.String())
@@ -78,7 +78,12 @@ func requireIdentityBody(t *testing.T, response *httptest.ResponseRecorder, stat
 	if !uuid.Valid(id) || id != strings.ToLower(id) {
 		t.Fatalf("response id %q is not a lowercase UUID: %s", id, response.Body.String())
 	}
-	if body["username"] != username || body["role"] != role || len(body) != 3 {
+	for _, field := range nullFields {
+		if value, ok := body[field]; !ok || value != nil {
+			t.Fatalf("期望 %s 为 null，实际响应 %s", field, response.Body.String())
+		}
+	}
+	if body["username"] != username || body["role"] != role || len(body) != 3+len(nullFields) {
 		t.Fatalf("unexpected identity body: %s", response.Body.String())
 	}
 	return id
@@ -93,23 +98,79 @@ func apiErrorMessage(t *testing.T, response *httptest.ResponseRecorder) string {
 	return envelope.Error.Message
 }
 
+func TestPostgreSQL账号语言写入后可从当前用户和登录读取(t *testing.T) {
+	application := newIntegrationTestApplication(t)
+	setup := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil)
+	requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
+	admin := loginPasswordUser(t, application, "curator", identityTestPassword, "admin")
+	credentials := accountBody("listener", identityTestPassword)
+	created := application.request(t, http.MethodPost, "/api/v1/users", credentials, &admin, nil)
+	memberID := requireIdentityBody(t, created, http.StatusCreated, "listener", "user")
+	login := application.request(t, http.MethodPost, "/api/v1/auth/login", credentials, nil, nil)
+	requireIdentityBody(t, login, http.StatusOK, "listener", "user", "locale")
+	member := &integrationTestUser{id: memberID, token: sessionTokenFrom(t, login)}
+	me := application.request(t, http.MethodGet, "/api/v1/auth/me", nil, member, nil)
+	requireIdentityBody(t, me, http.StatusOK, "listener", "user", "locale")
+
+	updated := application.request(t, http.MethodPut, "/api/v1/auth/me/locale", map[string]string{"locale": "en"}, member, nil)
+	if updated.Code != http.StatusNoContent || updated.Body.Len() != 0 {
+		t.Fatalf("设置语言应返回 204 空响应，实际为 HTTP %d：%s", updated.Code, updated.Body.String())
+	}
+	for _, test := range []struct {
+		name     string
+		response *httptest.ResponseRecorder
+	}{
+		{"当前会话", application.request(t, http.MethodGet, "/api/v1/auth/me", nil, member, nil)},
+		{"重新登录", application.request(t, http.MethodPost, "/api/v1/auth/login", credentials, nil, nil)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.response.Code != http.StatusOK {
+				t.Fatalf("期望 HTTP 200，实际为 HTTP %d：%s", test.response.Code, test.response.Body.String())
+			}
+			if body := decodeJSONMap(t, test.response); body["id"] != memberID || body["locale"] != "en" {
+				t.Fatalf("期望成员 %s 的 locale 为 en，实际响应 %s", memberID, test.response.Body.String())
+			}
+		})
+	}
+}
+
+func TestPostgreSQL账号语言写入校验取值会话和来源(t *testing.T) {
+	application := newIntegrationTestApplication(t)
+	member := application.createUser(t, "user")
+	const path = "/api/v1/auth/me/locale"
+	valid := map[string]string{"locale": "en"}
+	invalid := map[string]string{"locale": "fr"}
+
+	requireAPIError(t, application.request(t, http.MethodPut, path, invalid, &member, nil), http.StatusBadRequest, "invalid_input")
+	requireAPIError(t, application.request(t, http.MethodPut, path, valid, nil, nil), http.StatusUnauthorized, "unauthorized")
+	requireAPIError(t, application.request(t, http.MethodPut, path, valid, &member, map[string]string{"Origin": ""}), http.StatusForbidden, "origin_required")
+	requireAPIError(t, application.request(t, http.MethodPut, path, valid, &member, map[string]string{"Origin": "http://untrusted.example"}), http.StatusForbidden, "origin_forbidden")
+	me := application.request(t, http.MethodGet, "/api/v1/auth/me", nil, &member, nil)
+	if me.Code != http.StatusOK {
+		t.Fatalf("期望 HTTP 200，实际为 HTTP %d：%s", me.Code, me.Body.String())
+	}
+	if value, present := decodeJSONMap(t, me)["locale"]; !present || value != nil {
+		t.Fatalf("拒绝写入后 locale 应为 null，实际响应 %s", me.Body.String())
+	}
+}
+
 func TestPostgreSQLIdentityResponsesCarryUserID(t *testing.T) {
 	application := newIntegrationTestApplication(t)
 
 	setup := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil)
-	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	var storedID string
 	if err := application.database.QueryRow(`SELECT id::text FROM users WHERE username='curator'`).Scan(&storedID); err != nil || storedID != adminID {
 		t.Fatalf("setup response id %q does not match the stored user %q (%v)", adminID, storedID, err)
 	}
 
 	login := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody("curator", identityTestPassword), nil, nil)
-	if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin"); got != adminID {
+	if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale"); got != adminID {
 		t.Fatalf("login id %q, want %q", got, adminID)
 	}
 	admin := &integrationTestUser{id: adminID, token: sessionTokenFrom(t, login)}
 	me := application.request(t, http.MethodGet, "/api/v1/auth/me", nil, admin, nil)
-	if got := requireIdentityBody(t, me, http.StatusOK, "curator", "admin"); got != adminID {
+	if got := requireIdentityBody(t, me, http.StatusOK, "curator", "admin", "locale"); got != adminID {
 		t.Fatalf("me id %q, want %q", got, adminID)
 	}
 
@@ -131,12 +192,12 @@ func TestPostgreSQLIdentityResponsesCarryUserID(t *testing.T) {
 	}
 
 	memberLogin := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody("listener", identityTestPassword), nil, nil)
-	if got := requireIdentityBody(t, memberLogin, http.StatusOK, "listener", "user"); got != memberID {
+	if got := requireIdentityBody(t, memberLogin, http.StatusOK, "listener", "user", "locale"); got != memberID {
 		t.Fatalf("member login id %q, want %q", got, memberID)
 	}
 	member := &integrationTestUser{id: memberID, token: sessionTokenFrom(t, memberLogin)}
 	memberMe := application.request(t, http.MethodGet, "/api/v1/auth/me", nil, member, nil)
-	if got := requireIdentityBody(t, memberMe, http.StatusOK, "listener", "user"); got != memberID {
+	if got := requireIdentityBody(t, memberMe, http.StatusOK, "listener", "user", "locale"); got != memberID {
 		t.Fatalf("member me id %q, want %q", got, memberID)
 	}
 }
@@ -222,9 +283,9 @@ CREATE TRIGGER mark_setup_completed AFTER INSERT ON users FOR EACH ROW EXECUTE F
 
 		// 恰好 72 位 ASCII 的密码可以完成初始化，之后用同一个密码登录。
 		longPassword := strings.Repeat("a", 72)
-		requireIdentityBody(t, setup(t, application, longPassword), http.StatusCreated, "curator", "admin")
+		requireIdentityBody(t, setup(t, application, longPassword), http.StatusCreated, "curator", "admin", "locale")
 		login := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody("curator", longPassword), nil, nil)
-		requireIdentityBody(t, login, http.StatusOK, "curator", "admin")
+		requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale")
 	})
 }
 
@@ -285,7 +346,7 @@ func TestPostgreSQLCreateUserMapsOnlyUniqueViolationsToUsernameTaken(t *testing.
 		}
 		requireIdentityBody(t, response, http.StatusCreated, username, "user")
 		login := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody(username, testCase.password), nil, nil)
-		requireIdentityBody(t, login, http.StatusOK, username, "user")
+		requireIdentityBody(t, login, http.StatusOK, username, "user", "locale")
 	}
 	requireAPIError(t, create("  ", identityTestPassword), http.StatusBadRequest, "invalid_input")
 	// 非对象的请求体：只写出一个 invalid_json 信封。
@@ -388,7 +449,7 @@ func newPasswordEnvironment(t *testing.T) *passwordEnvironment {
 	t.Helper()
 	a := newIntegrationTestApplication(t)
 	setup := a.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil)
-	requireIdentityBody(t, setup, 201, "curator", "admin")
+	requireIdentityBody(t, setup, 201, "curator", "admin", "locale")
 	admin := loginPasswordUser(t, a, "curator", identityTestPassword, "admin")
 	created := a.request(t, http.MethodPost, "/api/v1/users", accountBody("listener", identityTestPassword), &admin, nil)
 	requireIdentityBody(t, created, 201, "listener", "user")
@@ -400,7 +461,7 @@ func newPasswordEnvironment(t *testing.T) *passwordEnvironment {
 func loginPasswordUser(t *testing.T, a *integrationTestApplication, username, password, role string) integrationTestUser {
 	t.Helper()
 	response := a.request(t, http.MethodPost, "/api/v1/auth/login", accountBody(username, password), nil, nil)
-	return integrationTestUser{id: requireIdentityBody(t, response, 200, username, role), token: sessionTokenFrom(t, response)}
+	return integrationTestUser{id: requireIdentityBody(t, response, 200, username, role, "locale"), token: sessionTokenFrom(t, response)}
 }
 
 func ownPasswordBody(current, next string) map[string]string {
@@ -842,7 +903,7 @@ func requireOriginSessionCookie(t *testing.T, response *httptest.ResponseRecorde
 func TestPostgreSQLAllowedOriginsIdentityLifecycle(t *testing.T) {
 	application := newAllowedOriginsIntegrationTestApplication(t)
 	setup := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil)
-	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	password := identityTestPassword
 	for _, tc := range []struct {
 		name, origin, nextPassword string
@@ -856,7 +917,7 @@ func TestPostgreSQLAllowedOriginsIdentityLifecycle(t *testing.T) {
 			headers := map[string]string{"Origin": tc.origin, "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http", "Forwarded": "host=evil.example;proto=http"}
 			before := countRows(t, application, `SELECT count(*) FROM sessions`)
 			login := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody("curator", password), nil, headers)
-			if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin"); got != adminID {
+			if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale"); got != adminID {
 				t.Fatalf("登录返回 ID %q，期望 %q", got, adminID)
 			}
 			requireOriginSessionCookie(t, login, tc.secure, false)
@@ -891,9 +952,9 @@ func TestPostgreSQLAllowedOriginsIdentityLifecycle(t *testing.T) {
 func TestPostgreSQLAllowedOriginsRejectBeforeIdentityWrites(t *testing.T) {
 	application := newAllowedOriginsIntegrationTestApplication(t)
 	setup := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil)
-	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	login := application.request(t, http.MethodPost, "/api/v1/auth/login", accountBody("curator", identityTestPassword), nil, map[string]string{"Origin": "https://music.example.com"})
-	requireIdentityBody(t, login, http.StatusOK, "curator", "admin")
+	requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale")
 	user := &integrationTestUser{id: adminID, token: sessionTokenFrom(t, login)}
 	for _, tc := range []struct{ name, origin, code string }{
 		{"http scheme mismatch", "http://music.example.com", "origin_forbidden"},
@@ -1014,7 +1075,7 @@ func (application *integrationTestApplication) requestWithHost(t *testing.T, met
 func TestPostgreSQLSameHostIdentityLifecycle(t *testing.T) {
 	application := newSameHostIntegrationTestApplication(t)
 	setup := application.requestWithHost(t, http.MethodPost, "/api/v1/setup/admin", "192.168.50.206:18090", accountBody("curator", identityTestPassword), nil, nil)
-	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	password := identityTestPassword
 	for _, tc := range []struct {
 		name, origin, host string
@@ -1038,7 +1099,7 @@ func TestPostgreSQLSameHostIdentityLifecycle(t *testing.T) {
 			}
 			before := countRows(t, application, `SELECT count(*) FROM sessions`)
 			login := application.requestWithHost(t, http.MethodPost, "/api/v1/auth/login", tc.host, accountBody("curator", password), nil, headers)
-			if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin"); got != adminID {
+			if got := requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale"); got != adminID {
 				t.Fatalf("登录返回 ID %q，期望 %q", got, adminID)
 			}
 			requireOriginSessionCookie(t, login, tc.secure, false)
@@ -1074,9 +1135,9 @@ func TestPostgreSQLSameHostIdentityLifecycle(t *testing.T) {
 func TestPostgreSQLSameHostRejectBeforeIdentityWrites(t *testing.T) {
 	application := newSameHostIntegrationTestApplication(t)
 	setup := application.requestWithHost(t, http.MethodPost, "/api/v1/setup/admin", "192.168.50.206:18090", accountBody("curator", identityTestPassword), nil, nil)
-	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	adminID := requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	login := application.requestWithHost(t, http.MethodPost, "/api/v1/auth/login", "music.qlqqs.com:8888", accountBody("curator", identityTestPassword), nil, map[string]string{"Origin": "https://music.qlqqs.com:8888"})
-	requireIdentityBody(t, login, http.StatusOK, "curator", "admin")
+	requireIdentityBody(t, login, http.StatusOK, "curator", "admin", "locale")
 	user := &integrationTestUser{id: adminID, token: sessionTokenFrom(t, login)}
 	for _, tc := range []struct {
 		name, host, origin, code string

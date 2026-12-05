@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
@@ -18,11 +19,11 @@ import (
 type inputObject map[string]json.RawMessage
 
 func invalidInput(w http.ResponseWriter, r *http.Request) {
-	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", "请求参数无效。")
+	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("请求参数无效。"))
 }
 
 func invalidJSON(w http.ResponseWriter, r *http.Request) {
-	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效。")
+	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.Zh("请求格式无效。"))
 }
 
 // decodeInput 保持 1 MiB 大小限制；完整读完后再解码，拒绝尾随 JSON 和超限空白。
@@ -104,7 +105,7 @@ func (input inputObject) only(allowed ...string) bool {
 func pathID(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	id := r.PathValue(name)
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", "标识无效。")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.Zh("标识无效。"))
 		return "", false
 	}
 	return strings.ToLower(id), true

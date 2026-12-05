@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (g *ArtistGovernance) MergeExecutor(request ArtistMergeRequest) operations.Executor {
@@ -16,7 +17,7 @@ func (g *ArtistGovernance) MergeExecutor(request ArtistMergeRequest) operations.
 			return operations.Outcome{}, err
 		}
 		if request.ArtistID == request.SourceArtistID {
-			return operations.Outcome{}, operations.Conflict("same_artist", "不能合并同一位艺人。")
+			return operations.Outcome{}, operations.Conflict("same_artist", i18n.Zh("不能合并同一位艺人。"))
 		}
 		identities, err := lockArtists(ctx, tx, request.ArtistID, request.SourceArtistID)
 		if err != nil {
@@ -177,14 +178,14 @@ func (g *ArtistGovernance) CurationMergeExecutor(a, b string, check func(context
 			return operations.Outcome{}, err
 		}
 		if a == b {
-			return operations.Outcome{}, operations.Conflict("same_artist", "不能合并同一位艺人。")
+			return operations.Outcome{}, operations.Conflict("same_artist", i18n.Zh("不能合并同一位艺人。"))
 		}
 		ids, err := lockArtists(ctx, tx, a, b)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
 		if ids[a].RedirectArtistID != nil || ids[b].RedirectArtistID != nil {
-			return operations.Outcome{}, operations.Conflict("artist_redirected", "艺人已合并。请刷新后重试。")
+			return operations.Outcome{}, operations.Conflict("artist_redirected", i18n.Zh("艺人已合并。请刷新后重试。"))
 		}
 		target, err := autoMergeTarget(ctx, tx, a, b)
 		if err != nil {

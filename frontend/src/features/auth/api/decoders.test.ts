@@ -8,8 +8,8 @@ describe("decodeViewer", () => {
   const admin = sampleBody("auth/me-admin");
 
   it("解码管理员与成员", () => {
-    expect(decodeViewer(admin)).toEqual({ id: "00000000-0000-4000-8000-000000000001", username: "curator", role: "admin" });
-    expect(decodeViewer(sampleBody("auth/me-user"))).toEqual({ id: "00000000-0000-4000-8000-000000000001", username: "listener", role: "user" });
+    expect(decodeViewer(admin)).toEqual({ id: "00000000-0000-4000-8000-000000000001", username: "curator", role: "admin", locale: null });
+    expect(decodeViewer(sampleBody("auth/me-user"))).toEqual({ id: "00000000-0000-4000-8000-000000000001", username: "listener", role: "user", locale: null });
   });
 
   it.each([

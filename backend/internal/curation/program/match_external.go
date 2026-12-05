@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -24,13 +25,13 @@ func normalizeExternalInput(in *ExternalMatchInput) error {
 	}
 	if strings.HasPrefix(in.Source, "plugin:") {
 		if !uuid.Valid(in.ReleaseID) || in.Entity != "release" || in.MBID != "" || strings.TrimSpace(in.ExternalID) == "" || strings.ContainsRune(in.ExternalID, 0) || utf8.RuneCountInString(in.ExternalID) > 128 {
-			return operations.Invalid("invalid_input", "请提供发行编号和插件专辑编号。")
+			return operations.Invalid("invalid_input", i18n.Zh("请提供发行编号和插件专辑编号。"))
 		}
 		in.ReleaseID = strings.ToLower(in.ReleaseID)
 		return nil
 	}
 	if in.ExternalID != "" || in.Source != "" || !uuid.Valid(in.ReleaseID) || !uuid.Valid(in.MBID) || in.Entity != "release" && in.Entity != "recording" {
-		return operations.Invalid("invalid_input", "请输入有效的发行编号、外部类型和 MusicBrainz 编号。")
+		return operations.Invalid("invalid_input", i18n.Zh("请输入有效的发行编号、外部类型和 MusicBrainz 编号。"))
 	}
 	in.ReleaseID, in.MBID = strings.ToLower(in.ReleaseID), strings.ToLower(in.MBID)
 	return nil
@@ -49,14 +50,14 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	}
 	e, visible := entries[in.ReleaseID]
 	if !visible {
-		return MatchPlan{}, state, operations.NotFound("not_found", "发行不存在或不可见。")
+		return MatchPlan{}, state, operations.NotFound("not_found", i18n.Zh("发行不存在或不可见。"))
 	}
 	var eligible bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_eligible_releases WHERE id=$1)`, e.ID).Scan(&eligible); err != nil {
 		return MatchPlan{}, state, err
 	}
 	if !eligible {
-		return MatchPlan{}, state, operations.Conflict("not_eligible", "《"+selectedValue(e.Title)+"》不符合整理条件。发行须有在库音频，且须归类为音乐。播客和有声书无法参与整理。")
+		return MatchPlan{}, state, operations.Conflict("not_eligible", i18n.Zh("《"+selectedValue(e.Title)+"》不符合整理条件。发行须有在库音频，且须归类为音乐。播客和有声书无法参与整理。"))
 	}
 	if openMatchOnly {
 		if err := checkOpenMatchResult(ctx, tx, in.ReleaseID); err != nil {
@@ -132,7 +133,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		return out, err
 	}
 	if !uuid.Valid(actor) || !uuid.Valid(key) || origin.Source != "web" && origin.Source != "chat" && origin.Source != "mcp" {
-		return out, operations.Invalid("invalid_input", "操作用户、请求标识或操作来源无效。")
+		return out, operations.Invalid("invalid_input", i18n.Zh("操作用户、请求标识或操作来源无效。"))
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
 	err := m.writer.MatchWrite(ctx, origin, requestID, func(tx *sql.Tx, writer *curation.Writer) error {
@@ -145,7 +146,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 				return err
 			}
 			if out.ExternalMatchInput != in || out.Level == "" {
-				return operations.Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
+				return operations.Conflict("idempotency_conflict", i18n.Zh("此请求标识已用于其他操作。"))
 			}
 			return nil
 		}
@@ -264,7 +265,7 @@ func checkOpenMatchResult(ctx context.Context, tx *sql.Tx, id string) error {
  AND s.file_digest=curation_release_file_digest(m.release_id)
  AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id, MatchRuleVersion).Scan(&current)
 	if err == nil && !current {
-		return operations.Conflict("item_stale", "当前 MusicBrainz 匹配结果已变化。请刷新列表。")
+		return operations.Conflict("item_stale", i18n.Zh("当前 MusicBrainz 匹配结果已变化。请刷新列表。"))
 	}
 	return err
 }

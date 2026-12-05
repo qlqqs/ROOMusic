@@ -32,7 +32,7 @@ function setup(initial: ScanDTO | null | undefined) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <SessionProvider controller={session}>
-        <ViewerScopeProvider generation={generation} viewer={{ id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin" }}>
+        <ViewerScopeProvider generation={generation} viewer={{ id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin", locale: "zh-CN" }}>
           {children}
         </ViewerScopeProvider>
       </SessionProvider>

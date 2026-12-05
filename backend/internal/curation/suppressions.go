@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -80,7 +81,7 @@ func (w *Writer) Suppressions(ctx context.Context, releaseID string, page, pageS
 	var args []any
 	if releaseID != "" {
 		if !uuid.Valid(releaseID) {
-			return nil, 0, operations.Invalid("invalid_id", "发行标识无效。")
+			return nil, 0, operations.Invalid("invalid_id", i18n.Zh("发行标识无效。"))
 		}
 		filter = ` WHERE (target_type IN ('release','release_group_match') AND target_id=$1::uuid)
  OR (target_type='release_group' AND target_id=(SELECT group_id FROM releases WHERE id=$1::uuid))
@@ -116,7 +117,7 @@ func (w *Writer) Suppressions(ctx context.Context, releaseID string, page, pageS
 
 func (w *Writer) ClearSuppression(ctx context.Context, id string) error {
 	if !uuid.Valid(id) {
-		return operations.Invalid("invalid_id", "标记标识无效。")
+		return operations.Invalid("invalid_id", i18n.Zh("标记标识无效。"))
 	}
 	// 按 ID 顺序锁定标记，避免同时清除一对标记的两端时互相等待。
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -153,7 +154,7 @@ func (w *Writer) ClearSuppression(ctx context.Context, id string) error {
 		return err
 	}
 	if !removed {
-		return operations.NotFound("not_found", "已忽略的记录不存在。")
+		return operations.NotFound("not_found", i18n.Zh("已忽略的记录不存在。"))
 	}
 	return tx.Commit()
 }

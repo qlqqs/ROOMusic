@@ -13,6 +13,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 认领的撤销与展示（阶段 M4 第三项）。撤销把两个发行的修正与核对（连同原来的 operation_id，核对人仍是原来的人）、所在的专辑和
@@ -125,7 +126,7 @@ func (claimKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, ori
 		if _, _, exists, err := lockReleaseRow(ctx, tx, id); err != nil {
 			return operations.Outcome{}, err
 		} else if !exists {
-			return operations.Outcome{}, operations.NotFound("not_found", "发行不存在。")
+			return operations.Outcome{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 		}
 	}
 	groupIDs := make([]string, 0, len(before.Groups))

@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type operationGroup struct {
@@ -43,7 +44,7 @@ func (handlers *Handlers) listOperationGroups(w http.ResponseWriter, r *http.Req
 		var err error
 		limit, err = strconv.Atoi(values[0])
 		if len(values) != 1 || err != nil || limit < 1 || limit > apicontract.MaxOperationGroupLimit {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", "每页须为 1 至 50 条。")
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("每页须为 1 至 50 条。"))
 			return
 		}
 	}

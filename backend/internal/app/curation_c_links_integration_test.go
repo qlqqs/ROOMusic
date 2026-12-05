@@ -43,7 +43,7 @@ func curationCRequireProblem(t *testing.T, err error, status int, code string) {
 		t.Fatalf("期望 %d %s，实际成功", status, code)
 	}
 	if gotStatus, gotCode, message := operations.Problem(err); gotStatus != status || gotCode != code {
-		t.Fatalf("实际错误 %d %s %q，期望 %d %s", gotStatus, gotCode, message, status, code)
+		t.Fatalf("实际错误 %d %s %q，期望 %d %s", gotStatus, gotCode, message.Zh, status, code)
 	}
 }
 

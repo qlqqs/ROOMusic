@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyLocale } from "../i18n";
 import { jsonResponse, stubFetch } from "../../test/http";
 import { decode as d } from "./index";
 import { ApiError, errorBodyOf, failureOf, type ApiFailure } from "./errors";
@@ -35,10 +36,22 @@ describe("apiRequest 请求形态", () => {
     expect(request?.method).toBe("GET");
     expect(request?.headers.get("X-Request-ID")).toMatch(/^web-[0-9a-f]{16}$/);
     expect(request?.headers.get("Accept")).toBe("application/json");
+    expect(request?.headers.get("X-ROOMusic-Locale")).toBe("zh-CN");
     expect(request?.headers.has("Content-Type")).toBe(false);
     expect(request?.body).toBeUndefined();
     expect(request?.init.credentials).toBe("same-origin");
     expect(request?.init.cache).toBe("no-store");
+  });
+
+  it("请求头带当前界面语言，后端据此选报错与说明的语言", async () => {
+    const requests = stubFetch(() => jsonResponse(200, { ok: true }));
+    applyLocale("en", "en");
+    try {
+      await apiRequest({ method: "GET", path: "/api/v1/auth/me" }, decodeOk);
+    } finally {
+      applyLocale("system", "zh-CN");
+    }
+    expect(requests[0]?.headers.get("X-ROOMusic-Locale")).toBe("en");
   });
 
   it("POST 携带 JSON 请求体与幂等键", async () => {

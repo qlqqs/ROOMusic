@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 调用方已锁定发行。只核对当前未核对的依据，同时保存可能已过期的原核对行。
@@ -37,7 +38,7 @@ func RestoreUnidentifiedReview(ctx context.Context, tx *sql.Tx, id, op string, p
 		return err
 	}
 	if current == nil || current.OperationID != op {
-		return operations.Conflict("revert_conflict", "此问题的核对已变化。")
+		return operations.Conflict("revert_conflict", i18n.Zh("此问题的核对已变化。"))
 	}
 	var prior *issueReviewSnapshot
 	if err := json.Unmarshal(previous, &prior); err != nil {

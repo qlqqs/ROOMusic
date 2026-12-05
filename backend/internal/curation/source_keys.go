@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -34,7 +35,7 @@ func (s *Sources) keyedSource(id string) (SourceRegistration, error) {
 		return r, unknownSource()
 	}
 	if len(r.Declaration.Keys) == 0 {
-		return r, operations.Invalid("key_not_supported", "此外部来源不使用密钥。")
+		return r, operations.Invalid("key_not_supported", i18n.Zh("此外部来源不使用密钥。"))
 	}
 	return r, nil
 }
@@ -42,7 +43,7 @@ func (s *Sources) keyedSource(id string) (SourceRegistration, error) {
 func (s *Sources) namedKey(id, name string) (SourceRegistration, error) {
 	r, err := s.keyedSource(id)
 	if err == nil && !slices.Contains(r.Declaration.Keys, name) {
-		err = operations.NotFound("not_found", "此外部来源没有此密钥设置。")
+		err = operations.NotFound("not_found", i18n.Zh("此外部来源没有此密钥设置。"))
 	}
 	return r, err
 }
@@ -58,7 +59,7 @@ func (s *Sources) SetKey(ctx context.Context, id, name, actorID, key string) (So
 	}
 	key = strings.TrimSpace(key)
 	if len(key) < 1 || len(key) > 128 || strings.IndexFunc(key, func(c rune) bool { return c < ' ' || c > '~' }) >= 0 {
-		return SourceSettings{}, operations.Invalid("invalid_input", "密钥须为 1 到 128 个可打印的 ASCII 字符。")
+		return SourceSettings{}, operations.Invalid("invalid_input", i18n.Zh("密钥须为 1 到 128 个可打印的 ASCII 字符。"))
 	}
 	ciphertext, err := s.keys.Seal("instance", sourceKeyPurpose(id, name), []byte(key))
 	if err != nil {

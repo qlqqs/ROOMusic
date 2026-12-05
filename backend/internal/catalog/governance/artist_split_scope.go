@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -56,7 +57,7 @@ type artistSplitPlan struct {
 // PreviewArtistSplit 在一个只读快照里计算依据；不创建审批对象，不取得业务写锁。
 func PreviewArtistSplit(ctx context.Context, db *sql.DB, id string, scope ArtistSplitScope) (ArtistSplitPreview, error) {
 	if !uuid.Valid(id) {
-		return ArtistSplitPreview{}, operations.Invalid("invalid_id", "艺人标识无效。")
+		return ArtistSplitPreview{}, operations.Invalid("invalid_id", i18n.Zh("艺人标识无效。"))
 	}
 	id = strings.ToLower(id)
 	if err := scope.Normalize(); err != nil {
@@ -80,7 +81,7 @@ func PreviewArtistSplit(ctx context.Context, db *sql.DB, id string, scope Artist
 	}
 	a, ok := artists[id]
 	if !ok {
-		return ArtistSplitPreview{}, operations.NotFound("not_found", "艺人不存在。")
+		return ArtistSplitPreview{}, operations.NotFound("not_found", i18n.Zh("艺人不存在。"))
 	}
 	if err := checkArtist(a, a.Revision, false); err != nil {
 		return ArtistSplitPreview{}, err
@@ -125,7 +126,7 @@ func buildArtistSplitPlan(ctx context.Context, q operations.Queryer, artist arti
 		return plan, err
 	}
 	if len(keyBindings) != len(scope.NameKeyIDs) {
-		return plan, operations.NotFound("not_found", "名字不存在。")
+		return plan, operations.NotFound("not_found", i18n.Zh("名字不存在。"))
 	}
 	if scope.Mode == "aliases" {
 		for _, b := range keyBindings {
@@ -168,7 +169,7 @@ func buildArtistSplitPlan(ctx context.Context, q operations.Queryer, artist arti
 			return plan, err
 		}
 		if len(summary.Groups) != len(scope.GroupIDs) {
-			return plan, operations.NotFound("not_found", "专辑不存在。")
+			return plan, operations.NotFound("not_found", i18n.Zh("专辑不存在。"))
 		}
 		if len(selectedReleases) == 0 {
 			return plan, artistScopeChanged()

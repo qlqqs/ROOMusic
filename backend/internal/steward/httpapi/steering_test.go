@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
@@ -81,7 +82,7 @@ func TestStewardProgressSSE(t *testing.T) {
 func assertRunEventSSE(t *testing.T, event runtime.Event, body string) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	if err := (&Handlers{}).writeRunEvent(w, event); err != nil {
+	if err := (&Handlers{}).writeRunEvent(w, event, i18n.ZhCN); err != nil {
 		t.Fatal(err)
 	}
 	prefix := fmt.Sprintf("id: %d\nevent: %s\ndata: ", event.Seq, event.Type)

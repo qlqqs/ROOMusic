@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // MusicBrainzSpecialArtist 排除用于汇总多人或缺失署名的公共身份。
@@ -38,7 +39,7 @@ func checkArtistEvidence(ctx context.Context, q operations.Queryer, a, b, extern
  AND o.after_state->'links' @> jsonb_build_array(jsonb_build_object('object_type','artist','object_id',l.object_id,'external_id',l.external_id))
  AND NOT EXISTS(SELECT 1 FROM operations r WHERE r.reverts_operation_id=o.id))=2`, a, b, externalID).Scan(&strong)
 	if err == nil && !strong {
-		return operations.Conflict("no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
+		return operations.Conflict("no_strong_evidence", i18n.Zh("两位艺人没有唯一且一致的 MusicBrainz 对应。"))
 	}
 	return err
 }
@@ -73,13 +74,13 @@ func CheckArtistSeparation(ctx context.Context, tx operations.Queryer, a, b stri
 		return err
 	}
 	if together {
-		return operations.Conflict("no_strong_evidence", "两位艺人曾在同一首曲目上并列署名。")
+		return operations.Conflict("no_strong_evidence", i18n.Zh("两位艺人曾在同一首曲目上并列署名。"))
 	}
 	if suppressed {
-		return operations.Conflict("nothing_to_apply", "两位艺人的自动合并已忽略。")
+		return operations.Conflict("nothing_to_apply", i18n.Zh("两位艺人的自动合并已忽略。"))
 	}
 	if manual {
-		return operations.Conflict("manual_structure", "两位艺人已标记为分别保留。")
+		return operations.Conflict("manual_structure", i18n.Zh("两位艺人已标记为分别保留。"))
 	}
 	return nil
 }

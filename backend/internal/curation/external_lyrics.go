@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -39,11 +40,11 @@ type lyricsState struct {
 func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (ExternalApplied, error) {
 	normalized, ok := metadata.NormalizeLyrics(request.Text)
 	if !ok {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "歌词文本无效")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("歌词文本无效"))
 	}
 	parsed, ok := catalog.ParseLyrics(normalized)
 	if !ok {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "歌词没有可显示的行")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("歌词没有可显示的行"))
 	}
 	id := strings.ToLower(request.TrackID)
 	hash := hashExternalValue(normalized)
@@ -147,7 +148,7 @@ func (k lyricsKind) Revert(ctx context.Context, tx *sql.Tx, id string, original 
 	var trackID string
 	err = tx.QueryRowContext(ctx, `DELETE FROM track_external_lyrics WHERE track_id=$1 AND operation_id=$2 RETURNING track_id`, change.marker.targetID, original.ID).Scan(&trackID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Outcome{}, operations.Conflict("item_stale", "外部歌词已经变化。")
+		return operations.Outcome{}, operations.Conflict("item_stale", i18n.Zh("外部歌词已经变化。"))
 	}
 	if err != nil {
 		return operations.Outcome{}, err

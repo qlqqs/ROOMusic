@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -98,7 +99,7 @@ func queueMBRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Ti
    manual_requested_at=$1,redo_requested_at=$1,result=result-'full_requery',next_attempt_at=NULL,updated_at=now() WHERE `+requeryMBEnabledSQL+` AND `+recheckEligibleSQL, stamp)
 	}
 	if scope != apicontract.RequeryAll {
-		return nil, operations.Invalid("invalid_input", "重查范围无效。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("重查范围无效。"))
 	}
 	return tx.ExecContext(ctx, requeryReleasesCTE+` INSERT INTO curation_work_states AS s
  (subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work,manual_requested_at,redo_requested_at,result)
@@ -128,7 +129,7 @@ func requeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Tim
 // RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、搁置以及可以精确换版的对应。
 func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	if !uuid.Valid(releaseID) {
-		return operations.Invalid("invalid_input", "发行编号无效。")
+		return operations.Invalid("invalid_input", i18n.Zh("发行编号无效。"))
 	}
 	var visible, queued bool
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -152,10 +153,10 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 		return err
 	}
 	if !visible {
-		return operations.NotFound("not_found", "发行不存在。")
+		return operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 	}
 	if !queued {
-		return operations.Conflict("not_unlisted", "当前发行没有可重新查询的匹配。")
+		return operations.Conflict("not_unlisted", i18n.Zh("当前发行没有可重新查询的匹配。"))
 	}
 	return tx.Commit()
 }
@@ -172,7 +173,7 @@ func (w *Writer) FinishUnlisted(ctx context.Context, itemID, expectedIdentity, c
  WHERE id=$1 AND kind IN ('release_match','recording_match') AND identity_digest=$2 AND status='in_progress' AND route IN ('lookup','web')
  AND conversation_id=NULLIF($3,'')::uuid FOR UPDATE`, itemID, expectedIdentity, conversation).Scan(&releaseID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Conflict("item_stale", "待定项已变更")
+		return operations.Conflict("item_stale", i18n.Zh("待定项已变更"))
 	}
 	if err != nil {
 		return err
@@ -182,11 +183,11 @@ func (w *Writer) FinishUnlisted(ctx context.Context, itemID, expectedIdentity, c
 		return err
 	}
 	if e, ok := entries[releaseID]; !ok || ReleaseIdentityDigest(e) != expectedIdentity {
-		return operations.Conflict("item_stale", "发行识别依据已变化")
+		return operations.Conflict("item_stale", i18n.Zh("发行识别依据已变化"))
 	}
 	r, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET result=result-'route',updated_at=now()
  WHERE subject='release' AND target_id=$1 AND identity_digest=$2 AND status IN ('conflict','unmatched')`, releaseID, expectedIdentity)
-	if err = requireChanged(r, err, "item_stale", "发行识别依据已变化"); err != nil {
+	if err = requireChanged(r, err, "item_stale", i18n.Zh("发行识别依据已变化")); err != nil {
 		return err
 	}
 	if err = FinishFactualSuggestions(ctx, tx, itemID, conversation); err != nil {

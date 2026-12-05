@@ -19,6 +19,7 @@ export { SetupForm } from "./components/setup-form";
 export { useLogin, useLogout, useSetupAdmin } from "./hooks/use-session-actions";
 export { roleLabel } from "./roles";
 export { sanitizeRedirect } from "./session/redirect";
+export { syncAccountLocale } from "./session/account-locale";
 export { createBroadcastSessionChannel, type SessionChannel } from "./session/session-channel";
 export {
   SessionProvider,

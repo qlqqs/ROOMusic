@@ -8,6 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type displayedMedia struct {
@@ -39,7 +40,7 @@ func (w *Writer) RejectArtistMedia(ctx context.Context, r ArtistEditRequest, fie
 		manual, auto = manualBioKind(w), artistBioKind(w)
 	case apicontract.ArtistMediaImage:
 	default:
-		return operations.Result{}, operations.Invalid("invalid_input", "艺人资料选项无效。")
+		return operations.Result{}, operations.Invalid("invalid_input", i18n.Zh("艺人资料选项无效。"))
 	}
 	canonical, readErr := effectiveArtist(ctx, w.db, r.ArtistID)
 	var observed displayedMedia
@@ -61,7 +62,7 @@ func (w *Writer) RejectArtistMedia(ctx context.Context, r ArtistEditRequest, fie
 			var err error
 			original, err = operations.LoadForUpdate(ctx, tx, observed.operationID)
 			if errors.Is(err, operations.ErrNotFound) || err == nil && (original.Type != auto.Type() || original.TargetID != observed.artistID || original.RevertedByID != "") {
-				return operations.Outcome{}, operations.Conflict("revert_conflict", "自动补全的信息已变化。")
+				return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("自动补全的信息已变化。"))
 			}
 			if err != nil {
 				return operations.Outcome{}, err
@@ -76,13 +77,13 @@ func (w *Writer) RejectArtistMedia(ctx context.Context, r ArtistEditRequest, fie
 			return operations.Outcome{}, err
 		}
 		if canonical != id || current != observed {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "当前显示的艺人资料已变化。")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("当前显示的艺人资料已变化。"))
 		}
 		if err := checkArtistRevision(revision, r.ExpectedRevision); err != nil {
 			return operations.Outcome{}, err
 		}
 		if current.operationID == "" {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", "此艺人没有此项信息。")
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("此艺人没有此项信息。"))
 		}
 		if current.manual {
 			return manual.change(ctx, tx, operationID, id, current.artistID, nil, "manual")

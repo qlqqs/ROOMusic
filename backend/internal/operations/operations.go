@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -94,32 +95,32 @@ const (
 type Failure struct {
 	Class   Class
 	Code    string
-	Message string
+	Message i18n.Text
 	Details map[string]string
 }
 
-func (failure *Failure) Error() string { return failure.Code + ": " + failure.Message }
+func (failure *Failure) Error() string { return failure.Code + ": " + failure.Message.Zh }
 
 // Invalid、NotFound 与 Conflict 构造对应类别的 Failure。
-func Invalid(code, message string) *Failure {
+func Invalid(code string, message i18n.Text) *Failure {
 	return &Failure{Class: ClassInvalid, Code: code, Message: message}
 }
 
 // NotFound 构造目标不存在的 Failure。
-func NotFound(code, message string) *Failure {
+func NotFound(code string, message i18n.Text) *Failure {
 	return &Failure{Class: ClassNotFound, Code: code, Message: message}
 }
 
 // Conflict 构造与当前状态冲突的 Failure。
-func Conflict(code, message string) *Failure {
+func Conflict(code string, message i18n.Text) *Failure {
 	return &Failure{Class: ClassConflict, Code: code, Message: message}
 }
 
-var errIdempotencyConflict = Conflict("idempotency_conflict", "此请求标识已用于其他操作。")
+var errIdempotencyConflict = Conflict("idempotency_conflict", i18n.Zh("此请求标识已用于其他操作。"))
 
 // Problem 把 Run 与执行器返回的错误翻译成传输层需要的三项：HTTP 状态码、稳定错误码与说明。
 // 状态码只是整数，operations 本身不导入 net/http。500 与 503 由调用方记录日志，响应里不含内部细节。
-func Problem(err error) (status int, code, message string) {
+func Problem(err error) (status int, code string, message i18n.Text) {
 	var failure *Failure
 	switch {
 	case errors.As(err, &failure):
@@ -133,9 +134,9 @@ func Problem(err error) (status int, code, message string) {
 		}
 		return status, failure.Code, failure.Message
 	case errors.Is(err, ErrUnavailable):
-		return 503, "database_unavailable", "服务暂时不可用。"
+		return 503, "database_unavailable", i18n.Zh("服务暂时不可用。")
 	default:
-		return 500, "operation_failed", "无法完成操作。"
+		return 500, "operation_failed", i18n.Zh("无法完成操作。")
 	}
 }
 

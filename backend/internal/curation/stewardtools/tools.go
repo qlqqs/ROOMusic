@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
@@ -45,7 +46,7 @@ func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sourc
 func toolError(err error) error {
 	var f *operations.Failure
 	if errors.As(err, &f) {
-		return &tool.Error{Code: tool.ErrorCode(f.Code), Message: f.Message}
+		return &tool.Error{Code: tool.ErrorCode(f.Code), Message: f.Message.Zh}
 	}
 	if errors.Is(err, operations.ErrUnavailable) {
 		return &tool.Error{Code: "database_unavailable", Message: "数据库暂不可用"}
@@ -90,7 +91,7 @@ func (a adapter) claimed(ctx context.Context, c tool.Caller) (*curation.ModelRun
 		return run.ClaimDigests != nil && run.ClaimDigests[p.ID] != p.ModelClaimDigest()
 	})
 	if len(items) == 0 && run.ClaimDigests != nil {
-		return nil, nil, toolError(operations.Conflict("item_stale", "领取时的证据已变化或已结清"))
+		return nil, nil, toolError(operations.Conflict("item_stale", i18n.Zh("领取时的证据已变化或已结清")))
 	}
 	return run, items, err
 }

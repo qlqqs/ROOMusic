@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"net/url"
 	"strings"
@@ -16,7 +17,7 @@ import (
 func ParseArtistWebURL(address string) (*url.URL, error) {
 	u, err := url.ParseRequestURI(address)
 	if err != nil || len(address) > 2048 || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.HasSuffix(u.Host, ":") {
-		return nil, operations.Invalid("invalid_input", "请输入不含用户名和密码的 HTTP 或 HTTPS 网址。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("请输入不含用户名和密码的 HTTP 或 HTTPS 网址。"))
 	}
 	return u, nil
 }
@@ -140,12 +141,12 @@ func (w *Writer) ArtistWebSearch(ctx context.Context, artistID, actor string) (A
 
 func (w *Writer) CheckArtistCandidate(ctx context.Context, id string) error {
 	if !uuid.Valid(id) {
-		return operations.Invalid("invalid_id", "候选标识无效。")
+		return operations.Invalid("invalid_id", i18n.Zh("候选标识无效。"))
 	}
 	var exists bool
 	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_model_exceptions x JOIN curation_pending_items p ON p.id=x.pending_item_id WHERE x.id=$1 AND x.tool='resolve_artist_identity' AND p.kind='artist_identity' AND p.target_type='artist')`, id).Scan(&exists)
 	if err == nil && !exists {
-		return operations.NotFound("not_found", "艺人候选不存在。")
+		return operations.NotFound("not_found", i18n.Zh("艺人候选不存在。"))
 	}
 	return err
 }

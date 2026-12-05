@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -300,7 +301,7 @@ func (p *artistRevertPlan) forcedMergeState(ctx context.Context, tx *sql.Tx, r o
 		return state, err
 	}
 	if split {
-		return state, operations.Conflict("later_artist_split", "后续拆分已涉及并入的艺人或署名。")
+		return state, operations.Conflict("later_artist_split", i18n.Zh("后续拆分已涉及并入的艺人或署名。"))
 	}
 	var id string
 	var raw []byte
@@ -311,23 +312,23 @@ func (p *artistRevertPlan) forcedMergeState(ctx context.Context, tx *sql.Tx, r o
 		return state, err
 	}
 	if len(state.Artists) != len(p.after.Artists) {
-		return state, operations.Conflict("artist_missing", "合并涉及的艺人已不存在。")
+		return state, operations.Conflict("artist_missing", i18n.Zh("合并涉及的艺人已不存在。"))
 	}
 	for i, artist := range state.Artists {
 		expected := p.after.Artists[i]
 		if !sameString(artist.RedirectArtistID, expected.RedirectArtistID) || !sameString(artist.RedirectOperationID, expected.RedirectOperationID) {
-			return state, operations.Conflict("artist_redirect_changed", "艺人 "+artist.ID+" 的合并去向已变化。")
+			return state, operations.Conflict("artist_redirect_changed", i18n.Zh("艺人 "+artist.ID+" 的合并去向已变化。"))
 		}
 	}
 	if !p.matches(state) {
-		return state, operations.Conflict("artist_mapping_changed", "合并涉及的艺人署名归属已变化。")
+		return state, operations.Conflict("artist_mapping_changed", i18n.Zh("合并涉及的艺人署名归属已变化。"))
 	}
 	state.Changes = p.change
 	return state, nil
 }
 
 func artistRevertConflict() error {
-	return operations.Conflict("revert_conflict", "此艺人已有后续修改，无法撤销此次操作。")
+	return operations.Conflict("revert_conflict", i18n.Zh("此艺人已有后续修改，无法撤销此次操作。"))
 }
 
 // 写回旧的 operation_id 会在提交时检查外键。先取得相应记录的 KEY SHARE，
@@ -385,7 +386,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 	if _, err := lockArtists(ctx, tx, slices.Clone(p.ids)...); err != nil {
 		if status, _, _ := operations.Problem(err); status == 404 {
 			if forcedMerge {
-				return operations.Outcome{}, operations.Conflict("artist_missing", "合并涉及的艺人已不存在。")
+				return operations.Outcome{}, operations.Conflict("artist_missing", i18n.Zh("合并涉及的艺人已不存在。"))
 			}
 			return operations.Outcome{}, artistRevertConflict()
 		}
@@ -406,7 +407,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 			return operations.Outcome{}, err
 		}
 		if len(current.Artists) != len(p.ids) {
-			return operations.Outcome{}, operations.Conflict("artist_missing", "操作涉及的艺人已不存在。")
+			return operations.Outcome{}, operations.Conflict("artist_missing", i18n.Zh("操作涉及的艺人已不存在。"))
 		}
 		current.Changes = p.change
 	} else if !ok && forcedMerge {

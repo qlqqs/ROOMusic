@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"regexp"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
@@ -28,7 +30,8 @@ func Middleware(logger *slog.Logger, next http.Handler) http.Handler {
 		request.Header.Set("X-Request-ID", requestID)
 		responseWriter.Header().Set("X-Request-ID", requestID)
 		observation := &requestObservation{}
-		request = request.WithContext(context.WithValue(request.Context(), requestObservationKey{}, observation))
+		ctx := i18n.WithLocale(request.Context(), i18n.Parse(request.Header.Get("X-ROOMusic-Locale")))
+		request = request.WithContext(context.WithValue(ctx, requestObservationKey{}, observation))
 		routeTemplate := "<unmatched>"
 		if mux, ok := next.(*http.ServeMux); ok {
 			_, routeTemplate = mux.Handler(request)

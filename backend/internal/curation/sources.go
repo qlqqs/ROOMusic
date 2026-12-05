@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -114,7 +115,9 @@ func (s *Sources) lookup(id string) (SourceRegistration, bool) {
 	return SourceRegistration{}, false
 }
 
-func unknownSource() error { return operations.NotFound("not_found", "外部来源不存在。") }
+func unknownSource() error {
+	return operations.NotFound("not_found", i18n.Zh("外部来源不存在。"))
+}
 
 type manualSourceActorKey struct{}
 
@@ -248,10 +251,10 @@ func lockPluginSettings(ctx context.Context, tx *sql.Tx, r SourceRegistration, e
 		return err
 	}
 	if digest != r.PluginHash {
-		return operations.Conflict("plugin_changed", "插件已更新。请刷新设置。")
+		return operations.Conflict("plugin_changed", i18n.Zh("插件已更新。请刷新设置。"))
 	}
 	if enabling && reason != "" {
-		return operations.Conflict(reason, "插件文件已变化。请重新进行安装预检。")
+		return operations.Conflict(reason, i18n.Zh("插件文件已变化。请重新进行安装预检。"))
 	}
 	return nil
 }
@@ -336,13 +339,13 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 		return err
 	}
 	if manualSourceActor(ctx) == "" && !settings.Enabled {
-		return operations.Conflict("curation_disabled", "自动整理已停用。请先启用自动整理。")
+		return operations.Conflict("curation_disabled", i18n.Zh("自动整理已停用。请先启用自动整理。"))
 	}
 	if manualSourceActor(ctx) == "" && !settings.Active {
-		return operations.Conflict("curation_disabled", "启用自动整理的账号已停用或已失去管理员权限。")
+		return operations.Conflict("curation_disabled", i18n.Zh("启用自动整理的账号已停用或已失去管理员权限。"))
 	}
 	if manualSourceActor(ctx) == "" && settings.Paused {
-		return operations.Conflict("curation_paused", "自动整理已暂停。")
+		return operations.Conflict("curation_paused", i18n.Zh("自动整理已暂停。"))
 	}
 	item, err := s.sourceState(ctx, tx, r, settings)
 	if err != nil {
@@ -361,7 +364,7 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 			return err
 		}
 		if running {
-			return operations.Conflict("scan_running", "曲库扫描进行中。")
+			return operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中。"))
 		}
 	}
 	if item.InactiveReason != nil {
@@ -369,7 +372,7 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 	}
 	for _, r := range item.Requirements {
 		if r.Kind == "model" && !r.Ready {
-			return operations.Conflict("source_disabled", "请先由启用自动整理的管理员设置可用的管家模型。")
+			return operations.Conflict("source_disabled", i18n.Zh("请先由启用自动整理的管理员设置可用的管家模型。"))
 		}
 	}
 	return nil
@@ -389,7 +392,7 @@ func disabledSource(reason string) error {
 	case "key_invalid":
 		message = "外部来源的密钥无效。请重新填写。"
 	}
-	return operations.Conflict("source_disabled", message)
+	return operations.Conflict("source_disabled", i18n.Zh(message))
 }
 
 func (s *Sources) EnabledPluginCount(ctx context.Context) (int, error) {

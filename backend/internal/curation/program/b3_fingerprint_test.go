@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -418,7 +419,7 @@ func TestB3FingerprintReachAndFallback(t *testing.T) {
 			}
 		}
 	})
-	for _, upstream := range []error{&sources.InvalidKeyError{Name: "user"}, operations.Conflict("source_disabled", "测试途中关闭指纹源")} {
+	for _, upstream := range []error{&sources.InvalidKeyError{Name: "user"}, operations.Conflict("source_disabled", i18n.Zh("测试途中关闭指纹源"))} {
 		t.Run(upstream.Error(), func(t *testing.T) {
 			e, r := b3Album(2)
 			f := &b3MatchFinder{search: []sources.Release{r}}

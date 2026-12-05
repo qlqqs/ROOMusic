@@ -64,7 +64,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 			err = nil
 		case "no_strong_evidence", "manual_structure", "nothing_to_apply":
 			v.blocked = true
-			v.in.Reason = v.in.Reason + "（" + failure.Message + "）"
+			v.in.Reason = v.in.Reason + "（" + failure.Message.Zh + "）"
 			err = nil
 		case "item_stale":
 			v.stale = true

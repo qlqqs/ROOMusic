@@ -193,7 +193,7 @@ func TestLocalGroupingPositionSources(t *testing.T) {
 			got, err := a.checkedGrouping(in, nil)
 			if tc.rejectedPosition != "" {
 				_, code, message := operations.Problem(err)
-				if len(got) != 0 || code != "invalid_grouping" || !strings.Contains(message, tc.rejectedPosition) {
+				if len(got) != 0 || code != "invalid_grouping" || !strings.Contains(message.Zh, tc.rejectedPosition) {
 					t.Fatalf("应拒绝修改%s，实际位次 %+v，错误 %v", tc.rejectedPosition, got, err)
 				}
 				return

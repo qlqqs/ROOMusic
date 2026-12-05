@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -354,11 +355,11 @@ func loadClaimSnapshot(ctx context.Context, database operations.Queryer, sourceI
 	return snapshot, nil
 }
 
-var errNotClaimable = operations.Conflict("not_claimable", "无需认领此发行。此发行仍然可见，或没有人工修改。")
+var errNotClaimable = operations.Conflict("not_claimable", i18n.Zh("无需认领此发行。此发行仍然可见，或没有人工修改。"))
 
 // errClaimChanged 表示提交时的状态与页面预览的不同（页面打开之后又扫描或修改过）。
 func errClaimChanged() error {
-	return operations.Conflict("claim_changed", "两项发行的状态已在预览后变化。请重新预览。")
+	return operations.Conflict("claim_changed", i18n.Zh("两项发行的状态已在预览后变化。请重新预览。"))
 }
 
 // ClaimPreview 是预览：新版本、旧版本、两个版本号、逐项去向与令牌。
@@ -515,7 +516,7 @@ func ClaimExecutor(request ClaimRequest) operations.Executor {
 		exists := map[string]bool{firstID: firstExists, secondID: secondExists}
 		visible := map[string]bool{firstID: firstVisible, secondID: secondVisible}
 		if !exists[sourceID] || !exists[targetID] || !visible[targetID] {
-			return operations.Outcome{}, operations.NotFound("not_found", "发行不存在。")
+			return operations.Outcome{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 		}
 		if err := lockClaimGroups(ctx, tx, sourceID, targetID); err != nil {
 			return operations.Outcome{}, err
@@ -523,7 +524,7 @@ func ClaimExecutor(request ClaimRequest) operations.Executor {
 
 		snapshot, err := loadClaimSnapshot(ctx, tx, sourceID, targetID)
 		if errors.Is(err, catalog.ErrReleaseNotFound) {
-			return operations.Outcome{}, operations.NotFound("not_found", "发行不存在。")
+			return operations.Outcome{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 		}
 		if err != nil {
 			return operations.Outcome{}, err

@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // AutoSuppressionWriter 由 curation 实现，在撤销事务中记录被撤掉的规范化意图与本次撤销者。
@@ -123,9 +124,9 @@ func revertAutoFields(ctx context.Context, tx *sql.Tx, original operations.Recor
 			next[name] = old
 		} else if !operations.ForcedRevert(ctx) {
 			if !exists {
-				return operations.Outcome{}, operations.Conflict("revert_conflict", name+"的自动值已移除。")
+				return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(name+"的自动值已移除。"))
 			}
-			return operations.Outcome{}, operations.Conflict("revert_conflict", name+"已由操作 "+current.OperationID+" 修改。")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(name+"已由操作 "+current.OperationID+" 修改。"))
 		}
 	}
 	var out operations.Outcome

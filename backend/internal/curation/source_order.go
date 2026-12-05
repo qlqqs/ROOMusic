@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -182,7 +183,7 @@ func (s *Sources) ListOrders(ctx context.Context) ([]SourceOrder, error) {
 func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version int64, ids []string) (SourceOrder, error) {
 	capability := sources.Capability(capabilityName)
 	if !slices.Contains(orderCapabilities, capability) {
-		return SourceOrder{}, operations.Invalid("invalid_input", "来源能力无效。")
+		return SourceOrder{}, operations.Invalid("invalid_input", i18n.Zh("来源能力无效。"))
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -203,7 +204,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 		return SourceOrder{}, err
 	}
 	if version != current {
-		return SourceOrder{}, operations.Conflict("order_conflict", "来源先后已更新。请刷新设置。")
+		return SourceOrder{}, operations.Conflict("order_conflict", i18n.Zh("来源先后已更新。请刷新设置。"))
 	}
 	item, err := s.loadOrder(ctx, tx, capability)
 	if err != nil {
@@ -235,7 +236,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 }
 
 func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
-	invalid := operations.Invalid("invalid_input", "请提交支持此功能的全部来源，每个来源只能出现一次。")
+	invalid := operations.Invalid("invalid_input", i18n.Zh("请提交支持此功能的全部来源，每个来源只能出现一次。"))
 	if len(ids) != len(o.Sources) {
 		return SourceOrder{}, invalid
 	}

@@ -14,7 +14,7 @@ import (
 func TestPostgreSQLClaimCoverageAPIResponseSamples(t *testing.T) {
 	app := newIntegrationTestApplication(t)
 	setup := app.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", sampleAdminPassword), nil, nil)
-	requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin")
+	requireIdentityBody(t, setup, http.StatusCreated, "curator", "admin", "locale")
 	admin := loginPasswordUser(t, app, "curator", sampleAdminPassword, "admin")
 	samples := newAPISampleRecorder(t, app)
 	samples.scope = "release-claims"

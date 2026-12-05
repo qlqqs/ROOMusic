@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/listening"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -54,7 +55,7 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 	}
 	key := strings.TrimSpace(request.Header.Get("Idempotency-Key"))
 	if !uuid.Valid(key) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "播放请求缺少有效标识。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放请求缺少有效标识。"))
 		return
 	}
 	var input playRequest
@@ -62,7 +63,7 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 		return
 	}
 	if input.TrackID == nil || !uuid.Valid(*input.TrackID) || input.PlayedSeconds == nil || !listening.ValidPlayedSeconds(*input.PlayedSeconds) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "播放记录的曲目或时长无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放记录的曲目或时长无效。"))
 		return
 	}
 	recorded, err := handlers.service.Record(request.Context(), user.ID, key, *input.TrackID, *input.PlayedSeconds)
@@ -70,15 +71,15 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 	case err == nil:
 		httpserver.WriteJSON(responseWriter, http.StatusCreated, recorded)
 	case errors.Is(err, listening.ErrInvalidPlay):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", "播放记录的曲目或时长无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放记录的曲目或时长无效。"))
 	case errors.Is(err, listening.ErrTrackNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
 	case errors.Is(err, listening.ErrPlayTooShort):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "play_too_short", "播放时长未达到要求，无法计入播放历史。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "play_too_short", i18n.Zh("播放时长未达到要求，无法计入播放历史。"))
 	case errors.Is(err, listening.ErrIdempotencyConflict):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "idempotency_conflict", "此请求标识已用于另一次播放。")
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "idempotency_conflict", i18n.Zh("此请求标识已用于另一次播放。"))
 	default:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法记录播放。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法记录播放。"))
 	}
 }
 
@@ -91,7 +92,7 @@ func (handlers *Handlers) recentReleases(responseWriter http.ResponseWriter, req
 	}
 	recent, err := handlers.service.RecentReleases(request.Context(), user.ID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载最近播放。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载最近播放。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, recent)
@@ -109,7 +110,7 @@ func (handlers *Handlers) clear(responseWriter http.ResponseWriter, request *htt
 	}
 	deleted, err := handlers.service.Clear(request.Context(), user.ID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法清除播放历史。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法清除播放历史。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]int64{"deleted": deleted})

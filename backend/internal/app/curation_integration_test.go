@@ -88,8 +88,8 @@ func requireCurationProblem(t *testing.T, err error, code, reason string) {
 		t.Fatalf("期望 %s（%s），实际成功", code, reason)
 	}
 	status, got, message := operations.Problem(err)
-	if status != 409 || got != code || !strings.Contains(message, reason) {
-		t.Fatalf("实际错误 %d %s %q，期望 409 %s 且含 %q", status, got, message, code, reason)
+	if status != 409 || got != code || !strings.Contains(message.Zh, reason) {
+		t.Fatalf("实际错误 %d %s %q，期望 409 %s 且含 %q", status, got, message.Zh, code, reason)
 	}
 }
 

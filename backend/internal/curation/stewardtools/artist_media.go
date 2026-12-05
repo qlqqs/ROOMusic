@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -55,7 +56,7 @@ func (in *mediaInput) validate() error {
 	}
 	if in.Image != nil {
 		if !pageCited {
-			return operations.Invalid("invalid_input", "图片所在网页须列在引用中")
+			return operations.Invalid("invalid_input", i18n.Zh("图片所在网页须列在引用中"))
 		}
 		if _, err := curation.ParseArtistWebURL(in.Image.URL); err != nil {
 			return err
@@ -65,7 +66,7 @@ func (in *mediaInput) validate() error {
 		in.Bio.Text = sources.PlainText(in.Bio.Text)
 		length := utf8.RuneCountInString(in.Bio.Text)
 		if length < 20 || length > 4000 || (in.Bio.Lang != "zh" && in.Bio.Lang != "en") {
-			return operations.Invalid("invalid_input", "简介须为 20 至 4000 字的中文或英文纯文本")
+			return operations.Invalid("invalid_input", i18n.Zh("简介须为 20 至 4000 字的中文或英文纯文本"))
 		}
 	}
 	return nil
@@ -77,7 +78,7 @@ func (a adapter) checkPort(u *url.URL) error {
 	}
 	port, err := strconv.Atoi(u.Port())
 	if err != nil || port < 1 || port > 65535 || !a.mockHost.Allows(u.Hostname(), port) {
-		return operations.Invalid("invalid_input", "网页端口未获放行")
+		return operations.Invalid("invalid_input", i18n.Zh("网页端口未获放行"))
 	}
 	return nil
 }
@@ -88,7 +89,7 @@ func mediaRequestError(err error) error {
 	}
 	var rejected *operations.Failure
 	if errors.Is(err, egress.ErrDenied) || errors.As(err, &rejected) {
-		return operations.Invalid("invalid_input", "图片或出处的地址不允许访问")
+		return operations.Invalid("invalid_input", i18n.Zh("图片或出处的地址不允许访问"))
 	}
 	return sources.ErrTryLater
 }
@@ -150,7 +151,7 @@ func (a adapter) prepareMedia(ctx context.Context, in mediaInput, download bool)
 		return nil, sources.ErrTryLater
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, operations.Invalid("invalid_input", "图片下载失败")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("图片下载失败"))
 	}
 	const maxBytes = 16 << 20
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
@@ -158,7 +159,7 @@ func (a adapter) prepareMedia(ctx context.Context, in mediaInput, download bool)
 		return nil, mediaRequestError(err)
 	}
 	if len(data) > maxBytes {
-		return nil, operations.Invalid("invalid_input", "图片超过 16 MiB")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("图片超过 16 MiB"))
 	}
 	return data, nil
 }
@@ -251,7 +252,7 @@ func (a adapter) submitMedia(ctx context.Context, c tool.Caller, raw json.RawMes
 			return nil, err
 		}
 		if proof.Contradicted {
-			return nil, toolError(operations.Conflict("no_evidence", "没有可以核实的媒体出处"))
+			return nil, toolError(operations.Conflict("no_evidence", i18n.Zh("没有可以核实的媒体出处")))
 		}
 		data, err := a.prepareMedia(ctx, in, needImage)
 		if err != nil {

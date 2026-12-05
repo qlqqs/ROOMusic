@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -68,7 +69,7 @@ func (h *Handlers) route(mux *http.ServeMux, pattern string, write bool, handler
 // HEAD 只鉴权并拒绝，不订阅事件，也不消耗只能取一次的音频流。
 func (h *Handlers) rejectStreamHead(w http.ResponseWriter, r *http.Request, _ string) {
 	w.Header().Set("Allow", "GET")
-	httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "请求的操作不受支持。")
+	httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", i18n.Zh("请求的操作不受支持。"))
 }
 
 func (h *Handlers) snapshot(w http.ResponseWriter, r *http.Request, userID string) {
@@ -181,51 +182,51 @@ func respond(w http.ResponseWriter, r *http.Request, status int, result any, err
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code, message := http.StatusServiceUnavailable, "database_unavailable", "播放区暂时不可用。"
+	status, code, message := http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("播放区暂时不可用。")
 	var busy *zones.DeviceBusyError
 	switch {
 	case errors.As(err, &busy):
-		status, code, message = http.StatusConflict, "device_busy", busy.Occupant.DisplayName+" 正在使用此设备。"
+		status, code, message = http.StatusConflict, "device_busy", i18n.Zh(busy.Occupant.DisplayName+" 正在使用此设备。")
 	case errors.Is(err, zones.ErrUnsupportedProtocol):
-		status, code, message = http.StatusBadRequest, "unsupported_protocol", "不支持此输出端的协议版本。"
+		status, code, message = http.StatusBadRequest, "unsupported_protocol", i18n.Zh("不支持此输出端的协议版本。")
 	case errors.Is(err, zones.ErrOutputSuperseded):
-		status, code, message = http.StatusConflict, "output_superseded", "输出连接已被接替。"
+		status, code, message = http.StatusConflict, "output_superseded", i18n.Zh("输出连接已被接替。")
 	case errors.Is(err, zones.ErrOutputUnknown):
-		status, code, message = http.StatusNotFound, "output_unknown", "输出连接不存在。"
+		status, code, message = http.StatusNotFound, "output_unknown", i18n.Zh("输出连接不存在。")
 	case errors.Is(err, zones.ErrStreamGone):
-		status, code, message = http.StatusGone, "stream_gone", "音频流已失效。"
+		status, code, message = http.StatusGone, "stream_gone", i18n.Zh("音频流已失效。")
 	case errors.Is(err, zones.ErrInvalidInput):
-		status, code, message = http.StatusBadRequest, "invalid_input", "请求参数无效。"
+		status, code, message = http.StatusBadRequest, "invalid_input", i18n.Zh("请求参数无效。")
 	case errors.Is(err, zones.ErrSegmentMissing):
-		status, code, message = http.StatusNotFound, "not_found", "音频分片不存在。"
+		status, code, message = http.StatusNotFound, "not_found", i18n.Zh("音频分片不存在。")
 	case errors.Is(err, zones.ErrNotFound):
-		status, code, message = http.StatusNotFound, "not_found", "播放区或设备不存在。"
+		status, code, message = http.StatusNotFound, "not_found", i18n.Zh("播放区或设备不存在。")
 	case errors.Is(err, zones.ErrTrackNotFound):
-		status, code, message = http.StatusNotFound, "track_not_found", "曲目不存在。"
+		status, code, message = http.StatusNotFound, "track_not_found", i18n.Zh("曲目不存在。")
 	case errors.Is(err, zones.ErrQueueFull):
-		status, code, message = http.StatusConflict, "queue_full", "队列已满。"
+		status, code, message = http.StatusConflict, "queue_full", i18n.Zh("队列已满。")
 	case errors.Is(err, zones.ErrDevicePairingRequired):
-		status, code, message = http.StatusConflict, "airplay_pairing_required", "请先为 AirPlay 设备完成 PIN 配对。"
+		status, code, message = http.StatusConflict, "airplay_pairing_required", i18n.Zh("请先为 AirPlay 设备完成 PIN 配对。")
 	case errors.Is(err, zones.ErrClientPlayback):
-		status, code, message = http.StatusConflict, "device_unsupported", err.Error()
+		status, code, message = http.StatusConflict, "device_unsupported", i18n.Zh(err.Error())
 	case errors.Is(err, zones.ErrPrecisionUnavailable):
-		status, code, message = http.StatusConflict, "device_unsupported", zones.ErrPrecisionUnavailable.Error()
+		status, code, message = http.StatusConflict, "device_unsupported", i18n.Zh(zones.ErrPrecisionUnavailable.Error())
 	case errors.Is(err, zones.ErrDeviceUnsupported):
-		status, code, message = http.StatusConflict, "device_unsupported", "此设备的认证方式不受支持。"
+		status, code, message = http.StatusConflict, "device_unsupported", i18n.Zh("此设备的认证方式不受支持。")
 	case errors.Is(err, zones.ErrDeviceGrouped):
-		status, code, message = http.StatusConflict, "device_grouped", "设备已加入播放组。请先将设备移出播放组。"
+		status, code, message = http.StatusConflict, "device_grouped", i18n.Zh("设备已加入播放组。请先将设备移出播放组。")
 	case errors.Is(err, zones.ErrGroupUnsupported):
-		status, code, message = http.StatusConflict, "group_unsupported", "当前设备或输出不支持编组。"
+		status, code, message = http.StatusConflict, "group_unsupported", i18n.Zh("当前设备或输出不支持编组。")
 	case errors.Is(err, zones.ErrGroupFull):
-		status, code, message = http.StatusConflict, "group_full", "每个播放组最多容纳 8 台设备。请先移除部分设备。"
+		status, code, message = http.StatusConflict, "group_full", i18n.Zh("每个播放组最多容纳 8 台设备。请先移除部分设备。")
 	case errors.Is(err, zones.ErrZoneOffline):
-		status, code, message = http.StatusConflict, "zone_offline", "播放设备已离线。"
+		status, code, message = http.StatusConflict, "zone_offline", i18n.Zh("播放设备已离线。")
 	case errors.Is(err, zones.ErrDeviceOnline):
-		status, code, message = http.StatusConflict, "device_online", "播放设备仍在线。"
+		status, code, message = http.StatusConflict, "device_online", i18n.Zh("播放设备仍在线。")
 	case errors.Is(err, zones.ErrVolumeFixed):
-		status, code, message = http.StatusConflict, "volume_fixed", "此设备不支持调整音量。"
+		status, code, message = http.StatusConflict, "volume_fixed", i18n.Zh("此设备不支持调整音量。")
 	case errors.Is(err, zones.ErrRendererUnavailable):
-		code, message = "renderer_unavailable", "播放暂时不可用。"
+		code, message = "renderer_unavailable", i18n.Zh("播放暂时不可用。")
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }

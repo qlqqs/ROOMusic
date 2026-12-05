@@ -93,7 +93,8 @@ import { demoPlugin, PLUGINS_API, pluginsMock } from "./plugins";
 
 type Role = "admin" | "user";
 type Handled = { status: number; body: unknown; headers?: Record<string, string> } | "abort";
-type Account = { id: string; password: string; role: Role };
+/** locale 是账号语言；替身默认已是简体中文，不触发首次补写。 */
+type Account = { id: string; password: string; role: Role; locale?: "zh-CN" | "en" | null };
 
 export type MockOptions = {
   /** 初始是否需要初始化（全新库）。 */
@@ -296,7 +297,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
 
   const viewer = () => {
     const account = mock.session === null ? undefined : mock.accounts.get(mock.session);
-    return mock.session === null || account === undefined ? null : { id: account.id, username: mock.session, role: account.role };
+    return mock.session === null || account === undefined ? null : { id: account.id, username: mock.session, role: account.role, locale: account.locale === undefined ? "zh-CN" : account.locale };
   };
   // 普通成员只能看到目录序号，不能收到管理员目录身份。
   const scanForViewer = (scan: ScanDTO | null): ScanDTO | null => {
@@ -386,10 +387,10 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         if (!mock.setupRequired) return sample("errors/setup-closed");
         const { username, password } = body as { username: string; password: string };
         const id = uuidOf("e", counter++);
-        mock.accounts.set(username, { id, password, role: "admin" });
+        mock.accounts.set(username, { id, password, role: "admin", locale: null });
         mock.users = [...mock.users, { id, username, role: "admin", disabled: false, created_at: now() }];
         mock.setupRequired = false;
-        return json({ id, username, role: "admin" }, 201);
+        return json({ id, username, role: "admin", locale: null }, 201);
       }
       case "GET /api/v1/auth/me": {
         const current = viewer();
@@ -401,7 +402,15 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         const disabled = mock.users.find((user) => user.username === username)?.disabled === true;
         if (account === undefined || account.password !== password || disabled) return sample("errors/invalid-credentials");
         mock.session = username;
-        return json({ id: account.id, username, role: account.role });
+        return json({ id: account.id, username, role: account.role, locale: account.locale === undefined ? "zh-CN" : account.locale });
+      }
+      case "PUT /api/v1/auth/me/locale": {
+        const account = mock.session === null ? undefined : mock.accounts.get(mock.session);
+        if (account === undefined) return sample("errors/unauthorized");
+        const locale = (body as { locale?: unknown } | null)?.locale;
+        if (locale !== "zh-CN" && locale !== "en") return json({ error: { code: "invalid_input", message: "语言无效。" }, request_id: "mock" }, 400);
+        account.locale = locale;
+        return { status: 204, body: null };
       }
       case "POST /api/v1/auth/logout":
         mock.session = null;

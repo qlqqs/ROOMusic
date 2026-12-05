@@ -399,15 +399,17 @@ func (c diagnosticsTestConn) QueryContext(_ context.Context, _ string, args []dr
 	}
 	rows := &diagnosticsSessionRows{}
 	if user, ok := c.sessions[string(hash)]; ok {
-		rows.values = []driver.Value{user.ID, user.Username, user.Role}
+		rows.values = []driver.Value{user.ID, user.Username, user.Role, nil}
 	}
 	return rows, nil
 }
 
 type diagnosticsSessionRows struct{ values []driver.Value }
 
-func (*diagnosticsSessionRows) Columns() []string { return []string{"id", "username", "role"} }
-func (*diagnosticsSessionRows) Close() error      { return nil }
+func (*diagnosticsSessionRows) Columns() []string {
+	return []string{"id", "username", "role", "locale"}
+}
+func (*diagnosticsSessionRows) Close() error { return nil }
 
 func (r *diagnosticsSessionRows) Next(dest []driver.Value) error {
 	if len(r.values) == 0 {

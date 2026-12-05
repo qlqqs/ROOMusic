@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type artistMediaKind struct {
@@ -66,7 +67,7 @@ func (k artistMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		return operations.Outcome{}, err
 	}
 	if n == 0 && !fresh {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", "艺人资料已移除，或已由其他操作更新。")
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("艺人资料已移除，或已由其他操作更新。"))
 	}
 	if err := insertSuppression(ctx, tx, "artist", original.TargetID, k.subject, value.identityHash(), value.externalIdentity, operationID, operations.ActorID(ctx)); err != nil {
 		return operations.Outcome{}, err

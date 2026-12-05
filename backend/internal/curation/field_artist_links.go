@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -218,14 +219,14 @@ func (w *Writer) SplitArtistCredit(ctx context.Context, request LinkRequest, spl
     AND NOT EXISTS(SELECT FROM release_match_credit_parts p WHERE p.release_id=$4 AND p.role=$5 AND p.track_id IS NOT DISTINCT FROM NULLIF($6,'')::uuid)
     AND NOT EXISTS(SELECT FROM curation_suppressions WHERE target_type='release' AND target_id=$4 AND subject='split_credit' AND value_hash=$7)`, split.BasisType, basisObject, split.BasisID, id, split.Role, split.TrackID, fp).Scan(&basis)
 		if errors.Is(err, sql.ErrNoRows) {
-			return empty, operations.Conflict("nothing_to_apply", "署名没有新的拆分依据")
+			return empty, operations.Conflict("nothing_to_apply", i18n.Zh("署名没有新的拆分依据"))
 		}
 		if err != nil {
 			return empty, err
 		}
 		for i, c := range split.Credits {
 			if strings.TrimSpace(c.Name) == "" || !validExternalID(c.ArtistID) || MusicBrainzSpecialArtist(c.ArtistID) {
-				return empty, operations.Conflict("nothing_to_apply", "署名没有可识别的艺人")
+				return empty, operations.Conflict("nothing_to_apply", i18n.Zh("署名没有可识别的艺人"))
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO release_match_credit_parts(release_id,track_id,role,position,local_text,name,artist_mbid,basis_link_id,operation_id)
        VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5,$6,$7,$8,$9)`, id, split.TrackID, split.Role, i+1, split.LocalText, c.Name, c.ArtistID, basis, op); err != nil {
@@ -257,7 +258,7 @@ func (w *Writer) SplitArtistCredit(ctx context.Context, request LinkRequest, spl
 			return empty, err
 		}
 		if len(links) != len(split.Credits) {
-			return empty, operations.Conflict("nothing_to_apply", "署名已变化")
+			return empty, operations.Conflict("nothing_to_apply", i18n.Zh("署名已变化"))
 		}
 		for i, l := range links {
 			skip, _, err := addUnoccupiedLink(ctx, tx, Link{Source: "musicbrainz", ObjectType: "artist", ObjectID: l.ObjectID, ExternalID: l.ExternalID, Method: "split_credit", Confidence: "certain", OperationID: op})
@@ -265,7 +266,7 @@ func (w *Writer) SplitArtistCredit(ctx context.Context, request LinkRequest, spl
 				return empty, err
 			}
 			if skip == "suppressed" || skip == "occupied" {
-				return empty, operations.Conflict("nothing_to_apply", "署名对应已人工决定")
+				return empty, operations.Conflict("nothing_to_apply", i18n.Zh("署名对应已人工决定"))
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE release_match_credit_parts p SET artist_link_id=l.id FROM external_links l WHERE p.operation_id=$1 AND p.position=$2
     AND l.object_type='artist' AND l.source='musicbrainz' AND l.object_id=$3 AND l.external_id=$4`, op, i+1, l.ObjectID, l.ExternalID); err != nil {

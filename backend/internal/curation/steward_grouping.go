@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -37,14 +38,14 @@ type GroupingRelease struct {
 
 func (in *StewardGrouping) normalize() error {
 	if !uuid.Valid(in.RootID) {
-		return operations.Invalid("invalid_input", "根目录 ID 无效")
+		return operations.Invalid("invalid_input", i18n.Zh("根目录 ID 无效"))
 	}
 	in.RootID = strings.ToLower(in.RootID)
 	if in.Directory == "" {
 		in.Directory = "."
 	}
 	if !fs.ValidPath(in.Directory) || strings.ContainsRune(in.Directory, 0) {
-		return operations.Invalid("invalid_grouping", "目录必须是根内的相对路径")
+		return operations.Invalid("invalid_grouping", i18n.Zh("目录必须是根内的相对路径"))
 	}
 	return nil
 }
@@ -78,7 +79,7 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 		return localAlbum{}, err
 	}
 	if len(seeds) == 0 {
-		return localAlbum{}, operations.NotFound("not_found", "目录中没有已扫描的音频文件")
+		return localAlbum{}, operations.NotFound("not_found", i18n.Zh("目录中没有已扫描的音频文件"))
 	}
 	for {
 		scopes, err := loadLocalScopes(ctx, tx, seeds, nil, true)
@@ -86,12 +87,12 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 			return localAlbum{}, err
 		}
 		if len(scopes) != 1 {
-			return localAlbum{}, operations.Invalid("invalid_grouping", "目录中的发行不属于一个可归组的连通范围")
+			return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Zh("目录中的发行不属于一个可归组的连通范围"))
 		}
 		a := scopes[0]
 		for _, id := range seeds {
 			if !slices.Contains(a.ReleaseIDs, id) {
-				return localAlbum{}, operations.Invalid("invalid_grouping", "目录含有无法归组的发行 "+id)
+				return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Zh("目录含有无法归组的发行 "+id))
 			}
 		}
 		if slices.Equal(seeds, a.ReleaseIDs) {
@@ -107,7 +108,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		return localAlbum{}, nil, err
 	}
 	if running {
-		return localAlbum{}, nil, operations.Conflict("scan_running", "曲库扫描进行中")
+		return localAlbum{}, nil, operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中"))
 	}
 	a, err := in.scope(ctx, tx)
 	if err != nil {
@@ -118,7 +119,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		return a, nil, err
 	}
 	if !stable {
-		return a, nil, operations.Conflict("not_stable", "目录内的发行尚未完成稳定性确认")
+		return a, nil, operations.Conflict("not_stable", i18n.Zh("目录内的发行尚未完成稳定性确认"))
 	}
 	var protected []string
 	loose := map[string]bool{}
@@ -128,7 +129,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		}
 		for _, t := range r.Tracks {
 			if t.Root != in.RootID {
-				return a, nil, operations.Invalid("invalid_grouping", "连通范围跨越曲库根目录")
+				return a, nil, operations.Invalid("invalid_grouping", i18n.Zh("连通范围跨越曲库根目录"))
 			}
 		}
 		if r.Kind == "loose_unknown" && len(r.Tracks) == 1 {
@@ -136,7 +137,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		}
 	}
 	if len(protected) > 0 {
-		return a, nil, operations.Conflict("protected", strings.Join(protected, "；")+"。请先用 revert_operation 撤销相应操作")
+		return a, nil, operations.Conflict("protected", i18n.Zh(strings.Join(protected, "；")+"。请先用 revert_operation 撤销相应操作"))
 	}
 	var group LocalGroup
 	paths := map[string]string{}
@@ -158,7 +159,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 	for _, album := range in.Albums {
 		for _, file := range album.Files {
 			if loose[file.Path] && len(album.Files) > 1 {
-				return a, nil, operations.Invalid("invalid_grouping", fmt.Sprintf("散曲 %q 不能与其他文件归为一张专辑", file.Path))
+				return a, nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("散曲 %q 不能与其他文件归为一张专辑", file.Path)))
 			}
 		}
 	}
@@ -191,7 +192,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 	}
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(confirmedBy) || (origin.Source != "chat" && origin.Source != "mcp") {
-		return operations.Result{}, operations.Invalid("invalid_input", "确认者、来源或幂等键无效")
+		return operations.Result{}, operations.Invalid("invalid_input", i18n.Zh("确认者、来源或幂等键无效"))
 	}
 	origin.ConfirmedBy = strings.ToLower(confirmedBy)
 	spec := operations.Spec{ActorID: confirmedBy, Type: groupKind, Key: key, RequestID: requestID, Origin: &origin, Fingerprint: operations.Fingerprint([]any{groupKind, in})}
@@ -202,7 +203,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 			return out, err
 		}
 		if !admin {
-			return out, operations.Conflict("permission_denied", "需要启用的管理员确认")
+			return out, operations.Conflict("permission_denied", i18n.Zh("需要启用的管理员确认"))
 		}
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 			return out, err
@@ -211,7 +212,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE scan_runs IN EXCLUSIVE MODE NOWAIT"); err != nil {
 			var failure interface{ SQLState() string }
 			if errors.As(err, &failure) && failure.SQLState() == "55P03" {
-				return out, operations.Conflict("scan_running", "曲库扫描进行中")
+				return out, operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中"))
 			}
 			return out, err
 		}

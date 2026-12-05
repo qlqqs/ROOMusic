@@ -40,7 +40,7 @@ describe("认领、撤销与归组后的报告缓存", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>
         <SessionProvider controller={session}>
-          <ViewerScopeProvider viewer={{ id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin" }} generation={generation}>
+          <ViewerScopeProvider viewer={{ id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin", locale: "zh-CN" }} generation={generation}>
             {children}
           </ViewerScopeProvider>
         </SessionProvider>

@@ -16,6 +16,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type Handlers struct {
@@ -55,7 +56,7 @@ func decode(w http.ResponseWriter, r *http.Request, body any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(body) != nil || decoder.Decode(new(any)) != io.EOF {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", "请求格式无效。")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.Zh("请求格式无效。"))
 		return false
 	}
 	return true
@@ -70,36 +71,36 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 		httpserver.WriteJSON(w, http.StatusOK, result)
 		return
 	}
-	status, code, message := http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。"
+	status, code, message := http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。")
 	switch {
 	case errors.Is(err, devices.ErrAirPlayDisabled):
-		status, code, message = 409, "airplay_disabled", devices.ErrAirPlayDisabled.Error()
+		status, code, message = 409, "airplay_disabled", i18n.Zh(devices.ErrAirPlayDisabled.Error())
 	case errors.Is(err, devices.ErrCastDisabled):
-		status, code, message = 409, "cast_disabled", devices.ErrCastDisabled.Error()
+		status, code, message = 409, "cast_disabled", i18n.Zh(devices.ErrCastDisabled.Error())
 	case errors.Is(err, cast.ErrAddress), errors.Is(err, airplay.ErrAddress):
-		status, code, message = 400, "invalid_address", err.Error()
+		status, code, message = 400, "invalid_address", i18n.Zh(err.Error())
 	case errors.Is(err, lan.ErrDisabled):
-		status, code, message = 409, "upnp_disabled", lan.ErrDisabled.Error()
+		status, code, message = 409, "upnp_disabled", i18n.Zh(lan.ErrDisabled.Error())
 	case errors.Is(err, devices.ErrUnknownDevice):
-		status, code, message = 404, "not_found", devices.ErrUnknownDevice.Error()
+		status, code, message = 404, "not_found", i18n.Zh(devices.ErrUnknownDevice.Error())
 	case errors.Is(err, devices.ErrManualDevice):
-		status, code, message = 404, "not_found", devices.ErrManualDevice.Error()
+		status, code, message = 404, "not_found", i18n.Zh(devices.ErrManualDevice.Error())
 	case errors.Is(err, devices.ErrPairingBusy):
-		status, code, message = 409, "pairing_busy", err.Error()
+		status, code, message = 409, "pairing_busy", i18n.Zh(err.Error())
 	case errors.Is(err, devices.ErrPairingExpired):
-		status, code, message = 409, "pairing_expired", err.Error()
+		status, code, message = 409, "pairing_expired", i18n.Zh(err.Error())
 	case errors.Is(err, devices.ErrPairingRejected):
-		status, code, message = 422, "pairing_rejected", err.Error()
+		status, code, message = 422, "pairing_rejected", i18n.Zh(err.Error())
 	case errors.Is(err, devices.ErrPairingInput), errors.Is(err, devices.ErrAirPlayFormat), errors.Is(err, devices.ErrSlimProtoFormat), errors.Is(err, devices.ErrFormat), errors.Is(err, devices.ErrKind):
-		status, code, message = 400, "invalid_input", err.Error()
+		status, code, message = 400, "invalid_input", i18n.Zh(err.Error())
 	case errors.Is(err, devices.ErrGrantUser):
-		status, code, message = 400, "invalid_input", devices.ErrGrantUser.Error()
+		status, code, message = 400, "invalid_input", i18n.Zh(devices.ErrGrantUser.Error())
 	case errors.Is(err, upnp.ErrDeviceAddress):
-		status, code, message = 400, "invalid_address", "请输入局域网设备的 IP 地址，或同一设备的 HTTP 描述地址。"
+		status, code, message = 400, "invalid_address", i18n.Zh("请输入局域网设备的 IP 地址，或同一设备的 HTTP 描述地址。")
 	case errors.Is(err, devices.ErrProbe):
-		status, code, message = 422, "device_unreachable", devices.ErrProbe.Error()
+		status, code, message = 422, "device_unreachable", i18n.Zh(devices.ErrProbe.Error())
 	case errors.Is(err, devices.ErrDiscovery):
-		status, code, message = 503, "discovery_unavailable", devices.ErrDiscovery.Error()
+		status, code, message = 503, "discovery_unavailable", i18n.Zh(devices.ErrDiscovery.Error())
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }
@@ -115,7 +116,7 @@ func (h *Handlers) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body == (devices.SettingsUpdate{}) {
-		httpserver.WriteError(w, r, 400, "invalid_input", "请指定是否启用设备或共享设备。")
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请指定是否启用设备或共享设备。"))
 		return
 	}
 	v, err := h.service.UpdateSettings(r.Context(), body)

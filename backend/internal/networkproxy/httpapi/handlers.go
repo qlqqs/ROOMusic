@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/networkproxy"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func Register(mux *http.ServeMux, guard *identity.Guard, service *networkproxy.Service) {
@@ -26,11 +27,11 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *networkproxy.S
 			switch {
 			case err == nil:
 			case errors.Is(err, networkproxy.ErrInvalid):
-				httpserver.WriteError(w, r, 400, "invalid_input", "代理设置无效。")
+				httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("代理设置无效。"))
 			case errors.Is(err, networkproxy.ErrConflict):
-				httpserver.WriteError(w, r, 409, "version_conflict", "设置已更新。请重新加载。")
+				httpserver.WriteError(w, r, 409, "version_conflict", i18n.Zh("设置已更新。请重新加载。"))
 			default:
-				httpserver.WriteError(w, r, 503, "settings_unavailable", "代理设置暂不可用。")
+				httpserver.WriteError(w, r, 503, "settings_unavailable", i18n.Zh("代理设置暂不可用。"))
 			}
 		}
 	}

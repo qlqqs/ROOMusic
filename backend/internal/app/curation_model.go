@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
@@ -97,7 +98,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 	}
 	p.Run.EvidencePage = func(ctx context.Context, item, address string) (string, error) {
 		if item == "" || item != p.Run.PendingItemID || p.Run.TaskKind != string(model.ArtistWeb) {
-			return "", operations.Invalid("invalid_citation", "引用不属于当前联网项")
+			return "", operations.Invalid("invalid_citation", i18n.Zh("引用不属于当前联网项"))
 		}
 		if err := l.sources.Check(ctx, "web_search"); err != nil {
 			return "", err
@@ -107,7 +108,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 			return "", err
 		}
 		if !found {
-			return "", operations.Invalid("invalid_citation", "引用没有出现在当前项的搜索结果中")
+			return "", operations.Invalid("invalid_citation", i18n.Zh("引用没有出现在当前项的搜索结果中"))
 		}
 		if page != "" {
 			return page, nil
@@ -420,7 +421,7 @@ func withBackgroundPolicy(d tool.Definition, c stewardConfig) tool.Definition {
 			if err := permit(ctx); err != nil {
 				var f *operations.Failure
 				if errors.As(err, &f) {
-					return nil, &tool.Error{Code: tool.ErrorCode(f.Code), Message: f.Message}
+					return nil, &tool.Error{Code: tool.ErrorCode(f.Code), Message: f.Message.Zh}
 				}
 				return nil, err
 			}

@@ -28,7 +28,7 @@ func newLoginThrottleApplication(t *testing.T) (*integrationTestApplication, *lo
 	clock := &loginThrottleClock{now: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)}
 	throttle := identity.NewLoginThrottle(clock.read)
 	a := newIntegrationTestApplication(t, WithLoginThrottle(throttle))
-	requireIdentityBody(t, a.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil), 201, "curator", "admin")
+	requireIdentityBody(t, a.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody("curator", identityTestPassword), nil, nil), 201, "curator", "admin", "locale")
 	return a, clock, throttle
 }
 
@@ -88,11 +88,11 @@ func TestPostgreSQLLoginThrottleLocksAndRecovers(t *testing.T) {
 	clock.advance(500 * time.Millisecond)
 	response := throttleRequest(t, a, "/api/v1/auth/login", accountBody("curator", identityTestPassword), nil, "192.0.2.10:5000", map[string]string{"X-Forwarded-For": "192.0.2.99", "X-Real-IP": "192.0.2.99"})
 	requireTooManyAttempts(t, response, "60")
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:4000"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:4000"), 200, "curator", "admin", "locale")
 	clock.advance(59 * time.Second)
 	requireTooManyAttempts(t, throttleLogin(t, a, "curator", identityTestPassword, remote), "1")
 	clock.advance(500 * time.Millisecond)
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, remote), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, remote), 200, "curator", "admin", "locale")
 }
 
 func TestPostgreSQLLoginThrottleSuccessClearsCombination(t *testing.T) {
@@ -101,11 +101,11 @@ func TestPostgreSQLLoginThrottleSuccessClearsCombination(t *testing.T) {
 		requireAPIError(t, throttleLogin(t, a, "curator", "wrong-password", "192.0.2.10:1"), 401, "invalid_credentials")
 		requireAPIError(t, throttleLogin(t, a, "curator", "wrong-password", "192.0.2.11:1"), 401, "invalid_credentials")
 	}
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.10:1"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.10:1"), 200, "curator", "admin", "locale")
 	for i := 0; i < 4; i++ {
 		requireAPIError(t, throttleLogin(t, a, "curator", "wrong-password", "192.0.2.10:1"), 401, "invalid_credentials")
 	}
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.10:1"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.10:1"), 200, "curator", "admin", "locale")
 	requireAPIError(t, throttleLogin(t, a, "curator", "wrong-password", "192.0.2.11:1"), 401, "invalid_credentials")
 	requireTooManyAttempts(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), "60")
 }
@@ -139,12 +139,12 @@ func TestPostgreSQLLoginThrottleSourceLimitAndRecovery(t *testing.T) {
 		requireAPIError(t, throttleLogin(t, a, fmt.Sprintf("missing-%d", i), "wrong-password", remote), 401, "invalid_credentials")
 	}
 	requireTooManyAttempts(t, throttleLogin(t, a, "curator", identityTestPassword, remote), "60")
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), 200, "curator", "admin", "locale")
 	// 来源暂停必须先于查库；专用业务连接池已关闭，仍应返回 429 而非 503。
 	unavailable := closedLoginDatabaseApplication(t, a, throttle)
 	requireTooManyAttempts(t, throttleLogin(t, unavailable, "curator", identityTestPassword, remote), "60")
 	clock.advance(time.Minute)
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, remote), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, remote), 200, "curator", "admin", "locale")
 }
 
 func closedLoginDatabaseApplication(t *testing.T, a *integrationTestApplication, throttle *identity.LoginThrottle) *integrationTestApplication {
@@ -195,7 +195,7 @@ func TestPostgreSQLLoginThrottleDatabaseErrorsDoNotCount(t *testing.T) {
 		t.Fatalf("数据库错误被计入账号次数：%d", attempt.Failures())
 	}
 	attempt.Succeeded()
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, source+":1"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, source+":1"), 200, "curator", "admin", "locale")
 	// 直接在同一注入实例检查来源额度，避免用 30 次 bcrypt 掩盖“不计数”的断言。
 	for i := 0; i < 30; i++ {
 		if _, err := throttle.Begin(fmt.Sprintf("probe-%d", i), source, [8]byte{}); err != nil {
@@ -219,7 +219,7 @@ func TestPostgreSQLLoginThrottleSessionWriteErrorsDoNotCount(t *testing.T) {
 		}
 	}
 	mustExec(t, a, `DROP TRIGGER reject_sessions_insert ON sessions`)
-	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), 200, "curator", "admin")
+	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), 200, "curator", "admin", "locale")
 }
 
 func TestPostgreSQLLoginThrottleResetPasswordImmediatelyUnlocks(t *testing.T) {
@@ -244,7 +244,7 @@ func TestPostgreSQLLoginThrottleResetPasswordImmediatelyUnlocks(t *testing.T) {
 				}
 				requirePasswordSuccess(t, a.request(t, http.MethodPost, "/api/v1/users/"+id+"/password", map[string]string{"password": next}, &admin, nil), "password_reset")
 			}
-			requireIdentityBody(t, throttleLogin(t, a, "listener", next, "192.0.2.10:1"), 200, "listener", "user")
+			requireIdentityBody(t, throttleLogin(t, a, "listener", next, "192.0.2.10:1"), 200, "listener", "user", "locale")
 		})
 	}
 }
@@ -266,7 +266,7 @@ func TestPostgreSQLPasswordThrottleAcrossSourcesKeepsSession(t *testing.T) {
 	requirePasswordStateUnchanged(t, a, before)
 	requirePasswordSession(t, a, &user, 200)
 	// 登录与改密码的命名空间独立。
-	requireIdentityBody(t, throttleLogin(t, a, "listener", identityTestPassword, "192.0.2.10:1"), 200, "listener", "user")
+	requireIdentityBody(t, throttleLogin(t, a, "listener", identityTestPassword, "192.0.2.10:1"), 200, "listener", "user", "locale")
 	clock.advance(time.Minute)
 	requirePasswordSuccess(t, throttleRequest(t, a, "/api/v1/auth/password", ownPasswordBody(identityTestPassword, identityTestPassword), &user, "192.0.2.11:1", nil), "password_changed")
 	requirePasswordSession(t, a, &user, 200)

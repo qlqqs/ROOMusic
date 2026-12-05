@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const MaxChunkSize = 32 << 20
@@ -119,18 +121,18 @@ type RecentPage struct {
 
 type Error struct {
 	Code    string
-	Message string
+	Message i18n.Text
 	Offset  int64
 }
 
-func (e *Error) Error() string { return e.Message }
+func (e *Error) Error() string { return e.Message.Zh }
 
 var (
-	errInvalid     = &Error{Code: "invalid_input", Message: "上传清单、路径或文件大小无效。"}
-	errUnavailable = &Error{Code: "upload_unwritable", Message: "无法写入上传目录。"}
-	errSpace       = &Error{Code: "insufficient_space", Message: "上传目录空间不足。"}
-	errDisabled    = &Error{Code: "root_disabled", Message: "所选音乐目录已停用、移除或更改路径。"}
-	errClosed      = &Error{Code: "upload_state_conflict", Message: "上传状态已变化。"}
-	errMissing     = &Error{Code: "not_found", Message: "此上传任务不存在。"}
-	errChunkSize   = &Error{Code: "chunk_too_large", Message: "分块超过 32 MiB。"}
+	errInvalid     = &Error{Code: "invalid_input", Message: i18n.Zh("上传清单、路径或文件大小无效。")}
+	errUnavailable = &Error{Code: "upload_unwritable", Message: i18n.Zh("无法写入上传目录。")}
+	errSpace       = &Error{Code: "insufficient_space", Message: i18n.Zh("上传目录空间不足。")}
+	errDisabled    = &Error{Code: "root_disabled", Message: i18n.Zh("所选音乐目录已停用、移除或更改路径。")}
+	errClosed      = &Error{Code: "upload_state_conflict", Message: i18n.Zh("上传状态已变化。")}
+	errMissing     = &Error{Code: "not_found", Message: i18n.Zh("此上传任务不存在。")}
+	errChunkSize   = &Error{Code: "chunk_too_large", Message: i18n.Zh("分块超过 32 MiB。")}
 )

@@ -1,6 +1,8 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
+import type { Locale } from "../../../shared/i18n";
 import {
+  decodeLocaleSaved,
   decodeLoggedOut,
   decodePasswordChanged,
   decodeSetupStatus,
@@ -20,6 +22,11 @@ export function fetchSetupStatus(signal?: AbortSignal): Promise<ApiResponse<Setu
 
 export function fetchCurrentViewer(signal?: AbortSignal): Promise<ApiResponse<ViewerDTO>> {
   return apiRequest({ method: "GET", path: "/api/v1/auth/me", signal, session: "none" }, decodeViewer);
+}
+
+/** 把界面语言存到账号：管家（含后台运行）按账号语言写回复、理由和摘要。 */
+export function putAccountLocale(locale: Locale): Promise<ApiResponse<null>> {
+  return apiRequest({ method: "PUT", path: "/api/v1/auth/me/locale", body: { locale } }, decodeLocaleSaved);
 }
 
 export function postSetupAdmin(credentials: Credentials): Promise<ApiResponse<ViewerDTO>> {

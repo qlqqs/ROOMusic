@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -130,17 +131,17 @@ func (w *Worker) ready(ctx context.Context) error {
 		return err
 	}
 	if !settings.Active {
-		return operations.Conflict("curation_disabled", "自动整理未启用")
+		return operations.Conflict("curation_disabled", i18n.Zh("自动整理未启用"))
 	}
 	if settings.Paused {
-		return operations.Conflict("curation_paused", "自动整理已暂停")
+		return operations.Conflict("curation_paused", i18n.Zh("自动整理已暂停"))
 	}
 	running, err := w.scanRunning(ctx)
 	if err != nil {
 		return err
 	}
 	if running {
-		return operations.Conflict("scan_running", "曲库扫描进行中")
+		return operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中"))
 	}
 	if a := currentAttempt(ctx); a != nil && a.item.ReleaseID != "" {
 		var stable bool

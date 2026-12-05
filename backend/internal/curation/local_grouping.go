@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type groupPlacement struct {
@@ -34,7 +35,7 @@ func (a localAlbum) checkGrouping(input *LocalGroup) []groupPlacement {
 
 func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]string) ([]groupPlacement, error) {
 	if !a.Group || input == nil {
-		return nil, operations.Invalid("invalid_grouping", "缺少归组方案")
+		return nil, operations.Invalid("invalid_grouping", i18n.Zh("缺少归组方案"))
 	}
 	files := map[string][]localTrack{}
 	for _, r := range a.Releases {
@@ -48,7 +49,7 @@ func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]stri
 	var result []groupPlacement
 	for index, album := range input.Albums {
 		if len(album.Files) == 0 {
-			return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("第 %d 张专辑缺少文件", index+1))
+			return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("第 %d 张专辑缺少文件", index+1)))
 		}
 		var paths []string
 		for _, f := range album.Files {
@@ -60,47 +61,47 @@ func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]stri
 		for _, f := range album.Files {
 			tracks := files[f.FileID]
 			if len(tracks) == 0 {
-				return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 不在该目录的连通范围内", pathsByID[f.FileID]))
+				return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 不在该目录的连通范围内", pathsByID[f.FileID])))
 			}
 			file := tracks[0].Path
 			if seen[f.FileID] {
-				return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 重复", file))
+				return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 重复", file)))
 			}
 			seen[f.FileID] = true
 			slots := f.Tracks
 			if len(slots) == 0 && len(tracks) == 1 {
 				p := f.LocalPosition
 				if p.TrackID != "" && p.TrackID != tracks[0].ID {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的曲目 ID 不匹配", file))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 的曲目 ID 不匹配", file)))
 				}
 				p.TrackID = tracks[0].ID
 				slots = []LocalPosition{p}
 			} else if f.Disc != 0 || f.Track != 0 {
-				return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 同时指定了文件和分轨位次", file))
+				return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 同时指定了文件和分轨位次", file)))
 			}
 			if len(slots) != len(tracks) {
-				return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 需要 %d 个分轨位次", file, len(tracks)))
+				return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 需要 %d 个分轨位次", file, len(tracks))))
 			}
 			for _, t := range tracks {
 				i := slices.IndexFunc(slots, func(p LocalPosition) bool { return p.TrackID == t.ID })
 				if i < 0 {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 缺少曲目 %s 的位次", file, t.ID))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 缺少曲目 %s 的位次", file, t.ID)))
 				}
 				p := slots[i]
 				pos := [2]int{p.Disc, p.Track}
 				if p.Disc < 1 || p.Track < 1 {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的碟号和曲号必须为正整数", file))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 的碟号和曲号必须为正整数", file)))
 				}
 				if prior, ok := used[pos]; ok {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("第 %d 张专辑的碟 %d 曲 %d 重复：%q、%q", index+1, p.Disc, p.Track, prior, t.SourcePath))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("第 %d 张专辑的碟 %d 曲 %d 重复：%q、%q", index+1, p.Disc, p.Track, prior, t.SourcePath)))
 				}
 				used[pos] = t.SourcePath
 				if t.Track > 0 && !t.Observations["track_number"].Inferred && t.Track != p.Track {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的真实曲号为 %d，与提交的 %d 冲突", t.SourcePath, t.Track, p.Track))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 的真实曲号为 %d，与提交的 %d 冲突", t.SourcePath, t.Track, p.Track)))
 				}
 				disc := t.Observations["disc_number"]
 				if disc.Value != "" && !disc.Inferred && t.Disc != p.Disc {
-					return nil, operations.Invalid("invalid_grouping", fmt.Sprintf("文件 %q 的真实碟号为 %d，与提交的 %d 冲突", t.SourcePath, t.Disc, p.Disc))
+					return nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("文件 %q 的真实碟号为 %d，与提交的 %d 冲突", t.SourcePath, t.Disc, p.Disc)))
 				}
 				result = append(result, groupPlacement{t.SourcePath, t.Path, key, p.Disc, p.Track, t.Size, t.Modified, t.Root, t.CueStart, t.CueEnd})
 			}
@@ -114,10 +115,10 @@ func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]stri
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return nil, operations.Invalid("invalid_grouping", "遗漏文件："+strings.Join(missing, "、"))
+		return nil, operations.Invalid("invalid_grouping", i18n.Zh("遗漏文件："+strings.Join(missing, "、")))
 	}
 	if len(result) == 0 {
-		return nil, operations.Invalid("invalid_grouping", "归组中没有文件")
+		return nil, operations.Invalid("invalid_grouping", i18n.Zh("归组中没有文件"))
 	}
 	slices.SortFunc(result, func(a, b groupPlacement) int { return strings.Compare(a.Path, b.Path) })
 	return result, nil
@@ -183,7 +184,7 @@ func (w *Writer) writeLocalGrouping(ctx context.Context, s localSubmission, a lo
 			return out, err
 		}
 		if blocked {
-			return out, operations.Conflict("nothing_to_apply", "已撤销此归组")
+			return out, operations.Conflict("nothing_to_apply", i18n.Zh("已撤销此归组"))
 		}
 		out, err = saveLocalGrouping(ctx, tx, lock, id, a, plan.Grouping, false)
 
@@ -258,7 +259,7 @@ func (k LocalGroupingOperations) Revert(ctx context.Context, tx *sql.Tx, id stri
 		return out, err
 	}
 	if n != 1 && operations.FreshRedoID(ctx) == "" {
-		return out, operations.Conflict("revert_conflict", "归组已由其他操作修改。")
+		return out, operations.Conflict("revert_conflict", i18n.Zh("归组已由其他操作修改。"))
 	}
 	if before.Owner != "" {
 		if err = storeGroup(ctx, tx, before); err != nil {

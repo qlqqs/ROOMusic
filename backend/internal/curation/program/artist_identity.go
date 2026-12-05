@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -173,7 +174,7 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 			return curation.ResolvePendingItem(ctx, tx, plan.item.ID, opt.ConversationID, "model_linked")
 		}
 	} else if opt.ConfirmedBy == "" && plan.item.ArtistWebGeneration != nil {
-		return curation.ArtistLinkApplied{}, operations.Conflict("no_evidence", "请先确认艺人候选。")
+		return curation.ArtistLinkApplied{}, operations.Conflict("no_evidence", i18n.Zh("请先确认艺人候选。"))
 	}
 	return m.writer.ApplyArtistIdentity(ctx, plan.preview, curation.ArtistLinkRequest{
 		Source: opt.Source, Key: opt.Key, BatchID: opt.Batch, ConfirmedBy: opt.ConfirmedBy, ConversationID: opt.ConversationID,

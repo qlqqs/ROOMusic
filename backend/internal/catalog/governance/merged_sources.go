@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -32,7 +33,7 @@ type ArtistMergedSources struct {
 // ReadArtistMergedSources 不从显示摘要猜测身份；恢复依据来自治理拥有的类型化持久快照。
 func ReadArtistMergedSources(ctx context.Context, database catalog.ReadTransactionBeginner, artistID string) (ArtistMergedSources, error) {
 	if !uuid.Valid(artistID) {
-		return ArtistMergedSources{}, operations.Invalid("invalid_id", "艺人标识无效。")
+		return ArtistMergedSources{}, operations.Invalid("invalid_id", i18n.Zh("艺人标识无效。"))
 	}
 	return catalog.ReadWithLocalJITOff(ctx, database, func(tx *sql.Tx) (ArtistMergedSources, error) {
 		return readArtistMergedSources(ctx, tx, strings.ToLower(artistID))

@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 受治理操作的撤销与列表展示：字段修正与人工归组各实现一个 operations.Kind，由 app 注册给 operations/httpapi。
@@ -20,7 +21,7 @@ import (
 
 // errRevertConflict 表示目标在这条操作之后又被修改过。
 func errRevertConflict() error {
-	return operations.Conflict("revert_conflict", "此专辑已有后续修改，无法撤销此次操作。")
+	return operations.Conflict("revert_conflict", i18n.Zh("此专辑已有后续修改，无法撤销此次操作。"))
 }
 
 // CorrectionOperations 返回字段修正操作的撤销与展示能力。

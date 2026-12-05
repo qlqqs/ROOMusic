@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const artistImageLimit = 16 << 20
@@ -20,9 +21,9 @@ func (h *Handlers) putArtistImage(w http.ResponseWriter, r *http.Request, cmd cu
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			httpserver.WriteError(w, r, http.StatusRequestEntityTooLarge, "invalid_input", "图片超过大小限制。")
+			httpserver.WriteError(w, r, http.StatusRequestEntityTooLarge, "invalid_input", i18n.Zh("图片超过大小限制。"))
 		} else {
-			httpserver.WriteError(w, r, 400, "invalid_input", "请提供最新的艺人信息版本和图片文件。")
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请提供最新的艺人信息版本和图片文件。"))
 		}
 		return
 	}

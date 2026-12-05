@@ -45,7 +45,7 @@ describe("启动", () => {
     await controller.start();
     expect(controller.getSnapshot()).toEqual({
       status: "authenticated",
-      viewer: { id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin" },
+      viewer: { id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin", locale: "zh-CN" },
       generation: 1,
     });
     expect(controller.currentGeneration()).toBe(1);
@@ -213,7 +213,7 @@ describe("会话结束与清理", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       session.current = "curator";
       order.push("login:end");
-      return jsonResponse(200, { id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin" });
+      return jsonResponse(200, { id: "00000000-0000-4000-8000-000000000002", username: "curator", role: "admin", locale: "zh-CN" });
     });
     api.on("POST", "/api/v1/auth/logout", () => {
       order.push("logout");

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // Kind 是一种操作类型的撤销与展示能力，由拥有对应业务表的包实现，经 app 注册给传输层（operations/httpapi），
@@ -113,18 +115,18 @@ func RevertExecutor(kind Kind, originalID string) Executor {
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (Outcome, error) {
 		original, err := LoadForUpdate(ctx, tx, originalID)
 		if errors.Is(err, ErrNotFound) {
-			return Outcome{}, NotFound("not_found", "操作记录不存在。")
+			return Outcome{}, NotFound("not_found", i18n.Zh("操作记录不存在。"))
 		}
 		if err != nil {
 			return Outcome{}, err
 		}
 		switch {
 		case original.Type == TypeRevert:
-			return Outcome{}, Conflict("not_revertible", "撤销操作无法再撤销。如需恢复，请重新修改。")
+			return Outcome{}, Conflict("not_revertible", i18n.Zh("撤销操作无法再撤销。如需恢复，请重新修改。"))
 		case original.Type != kind.Type():
-			return Outcome{}, Conflict("not_revertible", "此类操作不支持撤销。")
+			return Outcome{}, Conflict("not_revertible", i18n.Zh("此类操作不支持撤销。"))
 		case original.RevertedByID != "":
-			return Outcome{}, Conflict("already_reverted", "此操作已撤销。")
+			return Outcome{}, Conflict("already_reverted", i18n.Zh("此操作已撤销。"))
 		}
 		outcome, err := kind.Revert(ctx, tx, operationID, original)
 		if err != nil {

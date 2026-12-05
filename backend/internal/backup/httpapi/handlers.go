@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/buildinfo"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type Handlers struct {
@@ -59,7 +60,7 @@ func (h *Handlers) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	overview, err := h.service.Overview(r.Context())
 	if err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 		return
 	}
 	httpserver.WriteJSON(w, 200, overview)
@@ -73,11 +74,11 @@ func (h *Handlers) start(w http.ResponseWriter, r *http.Request) {
 	}
 	status, started, err := h.service.StartManual(r.Context(), h.db)
 	if errors.Is(err, backup.ErrBusy) {
-		httpserver.WriteError(w, r, 409, "backup_busy", "已有备份正在进行。请稍后重试。")
+		httpserver.WriteError(w, r, 409, "backup_busy", i18n.Zh("已有备份正在进行。请稍后重试。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 		return
 	}
 	code := 200
@@ -95,7 +96,7 @@ func (h *Handlers) download(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	file, info, err := h.service.OpenBackup(name)
 	if err != nil {
-		httpserver.WriteError(w, r, 404, "backup_not_found", "备份不存在。")
+		httpserver.WriteError(w, r, 404, "backup_not_found", i18n.Zh("备份不存在。"))
 		return
 	}
 	defer file.Close()
@@ -136,13 +137,13 @@ func (h *Handlers) removeMany(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fields, ok := decodeBackupObject(w, r, "要删除的备份无效。")
+	fields, ok := decodeBackupObject(w, r, i18n.Zh("要删除的备份无效。"))
 	if !ok {
 		return
 	}
 	names, ok := decodeDeletionNames(fields["names"])
 	if !ok {
-		httpserver.WriteError(w, r, 400, "invalid_input", "要删除的备份无效。")
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("要删除的备份无效。"))
 		return
 	}
 	result, err := h.service.DeleteBackups(r.Context(), names, user.ID)
@@ -169,13 +170,13 @@ func (h *Handlers) saveRetention(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fields, ok := decodeBackupObject(w, r, "清理设置无效。")
+	fields, ok := decodeBackupObject(w, r, i18n.Zh("清理设置无效。"))
 	if !ok {
 		return
 	}
 	rule, confirm, ok := decodeRetention(fields)
 	if !ok {
-		httpserver.WriteError(w, r, 400, "invalid_input", "清理设置无效。")
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("清理设置无效。"))
 		return
 	}
 	result, err := h.service.SaveRetention(r.Context(), rule, confirm, user.ID)
@@ -206,19 +207,19 @@ func (h *Handlers) saveRetention(w http.ResponseWriter, r *http.Request) {
 func writeBackupMutationError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, backup.ErrNotFound):
-		httpserver.WriteError(w, r, 404, "backup_not_found", "备份不存在。")
+		httpserver.WriteError(w, r, 404, "backup_not_found", i18n.Zh("备份不存在。"))
 	case errors.Is(err, backup.ErrNotWritable):
-		httpserver.WriteError(w, r, 503, "backup_directory_not_writable", "无法写入备份目录。")
+		httpserver.WriteError(w, r, 503, "backup_directory_not_writable", i18n.Zh("无法写入备份目录。"))
 	default:
-		httpserver.WriteError(w, r, 503, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 	}
 }
 
 // decodeBackupObject 将 JSON 语法错误与合法 JSON 的输入形状错误分开，拒绝尾随第二个值。
-func decodeBackupObject(w http.ResponseWriter, r *http.Request, message string) (map[string]json.RawMessage, bool) {
+func decodeBackupObject(w http.ResponseWriter, r *http.Request, message i18n.Text) (map[string]json.RawMessage, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || !utf8.Valid(body) || !json.Valid(body) {
-		httpserver.WriteError(w, r, 400, "invalid_json", "请求格式无效。")
+		httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
 		return nil, false
 	}
 	var fields map[string]json.RawMessage

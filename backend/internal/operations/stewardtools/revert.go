@@ -100,7 +100,7 @@ func RevertTools(db *sql.DB, kinds ...operations.Kind) []tool.Definition {
 				Fingerprint: operations.Fingerprint(map[string]any{"type": operations.TypeRevert, "operation_id": record.ID}), Origin: &operations.Origin{Source: caller.Source, ConversationID: caller.ConversationID, PlanID: caller.PlanID, Mode: caller.Mode, TokenID: caller.TokenID}}, operations.RevertExecutor(kind, record.ID))
 			if err != nil {
 				_, code, message := operations.Problem(err)
-				return nil, &tool.Error{Code: tool.ErrorCode(code), Message: message}
+				return nil, &tool.Error{Code: tool.ErrorCode(code), Message: message.Zh}
 			}
 			return result.Response, nil
 		}}}

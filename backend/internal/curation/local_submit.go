@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -101,7 +102,7 @@ func (s localSubmission) read(ctx context.Context, tx *sql.Tx) (localAlbum, erro
 			return a, nil
 		}
 	}
-	return localAlbum{}, operations.Conflict("item_stale", "本地内容、署名或分组已变化")
+	return localAlbum{}, operations.Conflict("item_stale", i18n.Zh("本地内容、署名或分组已变化"))
 }
 func localTextKey(value string) string {
 	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
@@ -279,18 +280,18 @@ func (r localRelease) checkedTargets(in LocalInput) []localTarget {
 func (w *Writer) SubmitLocal(ctx context.Context, in LocalInput) error {
 	run, ok := ModelRunFrom(ctx)
 	if !ok || !uuid.Valid(in.ItemID) || run.TaskKind != "local" {
-		return operations.Conflict("out_of_batch", "缺少本地整理运行")
+		return operations.Conflict("out_of_batch", i18n.Zh("缺少本地整理运行"))
 	}
 	digest, owned := run.ClaimDigests[in.ItemID]
 	if !owned || run.PendingItemID != "" && run.PendingItemID != in.ItemID {
-		return operations.Conflict("out_of_batch", "待定项不属于本次运行")
+		return operations.Conflict("out_of_batch", i18n.Zh("待定项不属于本次运行"))
 	}
 	item, err := w.PendingItem(ctx, in.ItemID)
 	if err != nil {
 		return err
 	}
 	if item.RuleVersion != LocalRuleVersion || item.Kind != "local_cleanup" || item.Status != "in_progress" || item.ConversationID != run.ConversationID || digest != item.ModelClaimDigest() {
-		return operations.Conflict("item_stale", "本地整理项已变化")
+		return operations.Conflict("item_stale", i18n.Zh("本地整理项已变化"))
 	}
 	targetRun := *run
 	targetRun.PendingItemID = item.ID
@@ -312,11 +313,11 @@ func (w *Writer) SubmitLocal(ctx context.Context, in LocalInput) error {
 		return w.FinishUndetermined(ctx, item, run.ConversationID, in.Reason)
 	}
 	if in.Decision != "apply" {
-		return operations.Invalid("invalid_input", "请选择提交或说明无法判断的原因")
+		return operations.Invalid("invalid_input", i18n.Zh("请选择提交或说明无法判断的原因"))
 	}
 	plan := localPlan{Provider: NormalizeProvider(run.Model), Grouping: a.checkGrouping(in.Grouping)}
 	if len(plan.Grouping) == 0 || len(in.Texts)+len(in.Encodings)+len(in.Splits) > 0 {
-		return operations.Invalid("invalid_input", "请提交可核对的归组与曲序")
+		return operations.Invalid("invalid_input", i18n.Zh("请提交可核对的归组与曲序"))
 	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
@@ -326,7 +327,7 @@ func (w *Writer) SubmitLocal(ctx context.Context, in LocalInput) error {
  WHERE id=$1 AND status='in_progress' AND conversation_id=$2 AND input_digest=$3
  RETURNING evidence->'local_submission'`, item.ID, run.ConversationID, item.InputDigest, raw).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Conflict("item_stale", "本地整理项已变化")
+		return operations.Conflict("item_stale", i18n.Zh("本地整理项已变化"))
 	}
 	if err != nil {
 		return err

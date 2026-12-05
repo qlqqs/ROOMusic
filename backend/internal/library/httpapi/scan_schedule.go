@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (handlers *Handlers) loadScanSchedule(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +17,7 @@ func (handlers *Handlers) loadScanSchedule(w http.ResponseWriter, r *http.Reques
 	}
 	settings, err := handlers.service.LoadScanSchedule(r.Context())
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "无法加载定时扫描设置。")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载定时扫描设置。"))
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, settings)
@@ -35,9 +36,9 @@ func (handlers *Handlers) saveScanSchedule(w http.ResponseWriter, r *http.Reques
 	}
 	switch {
 	case errors.Is(err, library.ErrInvalidScanSchedule):
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", "定时扫描设置无效。")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("定时扫描设置无效。"))
 	case err != nil:
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "无法保存定时扫描设置。")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法保存定时扫描设置。"))
 	default:
 		httpserver.WriteJSON(w, http.StatusOK, settings)
 	}

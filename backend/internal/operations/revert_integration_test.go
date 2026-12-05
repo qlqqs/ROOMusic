@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -25,7 +26,7 @@ func (kind fakeKind) Revert(ctx context.Context, tx *sql.Tx, _ string, original 
 		return Outcome{}, err
 	}
 	if revision != original.ResultRevision {
-		return Outcome{}, Conflict("revert_conflict", "之后又被修改过")
+		return Outcome{}, Conflict("revert_conflict", i18n.Zh("之后又被修改过"))
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, original.TargetID); err != nil {
 		return Outcome{}, err

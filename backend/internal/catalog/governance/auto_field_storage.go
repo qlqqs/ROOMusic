@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type fieldStorage struct {
@@ -104,7 +105,7 @@ func (s *fieldStorage) write(ctx context.Context, field string, value *ownedAuto
 	}
 	_, blocked, err := writeLayerValue(ctx, s.tx, change)
 	if blocked {
-		return operations.Conflict("nothing_to_apply", "此信息已忽略。")
+		return operations.Conflict("nothing_to_apply", i18n.Zh("此信息已忽略。"))
 	}
 	return err
 }

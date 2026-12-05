@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type trackCorrectionKind struct{}
@@ -22,7 +23,7 @@ func (trackCorrectionKind) Revert(ctx context.Context, tx *sql.Tx, operationID s
 	}
 	state, err := lockTrackCorrectionState(ctx, tx, before.TrackID)
 	if errors.Is(err, catalog.ErrTrackNotFound) || (err == nil && state.Revision != original.ResultRevision && operations.FreshRedoID(ctx) == "") {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", "此曲目已有后续修改，无法撤销此次操作。")
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("此曲目已有后续修改，无法撤销此次操作。"))
 	}
 	if err != nil {
 		return operations.Outcome{}, err

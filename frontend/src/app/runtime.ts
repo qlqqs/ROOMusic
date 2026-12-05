@@ -1,6 +1,6 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
-import { createBroadcastSessionChannel, createSessionController, type SessionChannel, type SessionController } from "../features/auth";
+import { createBroadcastSessionChannel, createSessionController, syncAccountLocale, type SessionChannel, type SessionController } from "../features/auth";
 import { resetStewardState } from "../features/steward";
 import { createConnectionMonitor, probeServer, setConnectionReporter, setSessionBoundary, shouldRetryQuery, windowOnline, type ConnectionMonitor } from "../shared/api";
 import { createAppRouter, type AppRouter } from "./router";
@@ -33,7 +33,8 @@ export type AppRuntimeOptions = {
  * - 请求层的 401 通知会话控制器（带请求发出时的代次）；
  * - 会话状态一变就重新执行路由守卫（登录后离开登录页、会话失效后去登录）；
  * - 离开已登录状态时先取消再清空全部查询与写操作缓存，随后才渲染新状态；管家进行中的回答一并中止；
- * - 页面重新可见时核对会话。
+ * - 页面重新可见时核对会话；
+ * - 已登录时界面语言同步到账号（管家按账号语言写）。
  */
 export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
   const queryClient = new QueryClient({
@@ -54,6 +55,7 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
 
   setSessionBoundary({ currentGeneration: session.currentGeneration, onUnauthorized: session.handleUnauthorized });
   const stopRouting = session.subscribe(() => void router.invalidate());
+  const stopLocaleSync = syncAccountLocale(session);
   const stopCleanup = session.onEnded(() => {
     resetStewardState();
     void queryClient.cancelQueries();
@@ -73,6 +75,7 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
     dispose: () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stopRouting();
+      stopLocaleSync();
       stopCleanup();
       setSessionBoundary(null);
       setConnectionReporter(null);

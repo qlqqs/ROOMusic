@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func TestFingerprintIgnoresMapOrderAndSeparatesContent(t *testing.T) {
@@ -37,23 +38,23 @@ func TestProblemMapsFailuresToStableResponses(t *testing.T) {
 		code    string
 		message string
 	}{
-		{"invalid", Invalid("invalid_correction", "值无效"), 400, "invalid_correction", "值无效"},
-		{"not found", NotFound("not_found", "不存在"), 404, "not_found", "不存在"},
-		{"conflict", Conflict("revision_conflict", "已变化"), 409, "revision_conflict", "已变化"},
-		{"wrapped failure", fmt.Errorf("context: %w", Conflict("same_group", "已在这张专辑里")), 409, "same_group", "已在这张专辑里"},
+		{"invalid", Invalid("invalid_correction", i18n.Zh("值无效")), 400, "invalid_correction", "值无效"},
+		{"not found", NotFound("not_found", i18n.Zh("不存在")), 404, "not_found", "不存在"},
+		{"conflict", Conflict("revision_conflict", i18n.Zh("已变化")), 409, "revision_conflict", "已变化"},
+		{"wrapped failure", fmt.Errorf("context: %w", Conflict("same_group", i18n.Zh("已在这张专辑里"))), 409, "same_group", "已在这张专辑里"},
 		{"unavailable", fmt.Errorf("%w: begin: boom", ErrUnavailable), 503, "database_unavailable", "服务暂时不可用。"},
 		{"operation failed", fmt.Errorf("%w: insert: SQL internals", ErrOperationFailed), 500, "operation_failed", "无法完成操作。"},
 		{"unknown", errors.New("anything else"), 500, "operation_failed", "无法完成操作。"},
 	} {
 		status, code, message := Problem(testCase.err)
-		if status != testCase.status || code != testCase.code || message != testCase.message {
-			t.Errorf("%s: Problem = (%d, %q, %q), want (%d, %q, %q)", testCase.name, status, code, message, testCase.status, testCase.code, testCase.message)
+		if status != testCase.status || code != testCase.code || message.Zh != testCase.message {
+			t.Errorf("%s: Problem = (%d, %q, %q), want (%d, %q, %q)", testCase.name, status, code, message.Zh, testCase.status, testCase.code, testCase.message)
 		}
 	}
 }
 
 func TestClassifySeparatesConnectionFailuresFromServerFailures(t *testing.T) {
-	failure := Conflict("revision_conflict", "已变化")
+	failure := Conflict("revision_conflict", i18n.Zh("已变化"))
 	if got := classify("execute", failure); got != error(failure) {
 		t.Fatalf("a classified failure must pass through unchanged, got %v", got)
 	}

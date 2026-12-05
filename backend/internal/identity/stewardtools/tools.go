@@ -33,7 +33,7 @@ func decode(raw json.RawMessage) (input, error) {
 func failure(err error) error {
 	var typed *identity.UserManagementError
 	if errors.As(err, &typed) {
-		return &tool.Error{Code: tool.ErrorCode(typed.Code), Message: typed.Message}
+		return &tool.Error{Code: tool.ErrorCode(typed.Code), Message: typed.Message.Zh}
 	}
 	return err
 }

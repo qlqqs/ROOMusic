@@ -40,7 +40,7 @@ func TestParseCorrectionGenreChanges(t *testing.T) {
 				"genre": {Mode: "set", Value: json.RawMessage(test.value)},
 			})
 			var failure *operations.Failure
-			if !errors.As(err, &failure) || failure.Code != "invalid_correction" || failure.Message != test.message {
+			if !errors.As(err, &failure) || failure.Code != "invalid_correction" || failure.Message.Zh != test.message {
 				t.Fatalf("错误 = %v；期望 invalid_correction / %s", err, test.message)
 			}
 		})

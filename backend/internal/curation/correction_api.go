@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -71,10 +72,10 @@ func (w *Writer) Corrections(ctx context.Context, page, size int, states ...stri
 
 func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, size int, states ...string) (json.RawMessage, error) {
 	if release != "" && !uuid.Valid(release) {
-		return nil, operations.Invalid("invalid_input", "发行编号无效。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("发行编号无效。"))
 	}
 	if len(states) > 1 || (len(states) == 1 && !slices.Contains(apicontract.CorrectionStates(), states[0])) {
-		return nil, operations.Invalid("invalid_input", "模型修正状态无效。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("模型修正状态无效。"))
 	}
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
@@ -133,7 +134,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		})
 	}
 	if release != "" && !uuid.Valid(release) {
-		return 0, operations.Invalid("invalid_id", "发行编号无效。")
+		return 0, operations.Invalid("invalid_id", i18n.Zh("发行编号无效。"))
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
@@ -154,7 +155,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 			return nil, err
 		}
 		if release != "" && n == 0 {
-			return nil, operations.NotFound("not_found", "此发行没有可修正的目录。")
+			return nil, operations.NotFound("not_found", i18n.Zh("此发行没有可修正的目录。"))
 		}
 		if release != "" {
 			rows, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes WHERE $1=ANY(release_ids)`, release)

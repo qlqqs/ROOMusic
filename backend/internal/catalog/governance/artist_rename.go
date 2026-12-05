@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operations.Executor {
@@ -24,7 +25,7 @@ func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operation
 			return operations.Outcome{}, err
 		}
 		if (request.Mode == "auto" && beforeArtist.DisplayName == nil) || (request.Name != nil && beforeArtist.DisplayName != nil && *request.Name == *beforeArtist.DisplayName) {
-			return operations.Outcome{}, operations.Invalid("no_changes", "没有可修改的内容。")
+			return operations.Outcome{}, operations.Invalid("no_changes", i18n.Zh("没有可修改的内容。"))
 		}
 		releases, _, err := affectedArtistReleases(ctx, tx, []string{request.ArtistID})
 		if err != nil {

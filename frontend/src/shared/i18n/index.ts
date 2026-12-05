@@ -6,6 +6,7 @@ export {
   LOCALE_STORAGE_KEY,
   LOCALE_SWITCH_ENABLED,
   resolveLocale,
+  setAccountLocaleSync,
   setLocalePreference,
   useLocale,
   type Locale,

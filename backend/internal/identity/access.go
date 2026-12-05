@@ -13,8 +13,8 @@ func (guard *Guard) EnabledUser(ctx context.Context, id string) (User, error) {
 
 func EnabledUser(ctx context.Context, db *sql.DB, id string) (User, error) {
 	var user User
-	err := db.QueryRowContext(ctx, `SELECT id::text,username,role FROM users
- WHERE id=$1::uuid AND disabled_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role)
+	err := db.QueryRowContext(ctx, `SELECT id::text,username,role,locale FROM users
+ WHERE id=$1::uuid AND disabled_at IS NULL`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Locale)
 	return user, err
 }
 

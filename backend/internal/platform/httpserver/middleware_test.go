@@ -10,7 +10,26 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
+
+func Test中间件把请求语言写入上下文(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/anything", nil)
+	request.Header.Set("X-ROOMusic-Locale", "en")
+	response := httptest.NewRecorder()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := Middleware(logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := i18n.FromContext(r.Context()); got != i18n.En {
+			t.Fatalf("请求上下文的语言 = %q，期望 %q", got, i18n.En)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("HTTP 状态码 = %d，期望 %d", response.Code, http.StatusNoContent)
+	}
+}
 
 func TestRequestIDMiddlewareRejectsUnboundedInput(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/healthz", nil)

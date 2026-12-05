@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/weborigin"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -39,7 +40,10 @@ func GenerateSessionToken() string {
 }
 
 // User 是当前会话对应的已启用用户。
-type User struct{ ID, Username, Role string }
+type User struct {
+	ID, Username, Role string
+	Locale             *i18n.Locale
+}
 
 // Guard 校验请求的会话与来源。它只读 sessions、users 表，写响应时使用统一错误信封。
 type Guard struct {
@@ -99,7 +103,7 @@ func (guard *Guard) Authenticate(request *http.Request) (User, error) {
 		return User{}, errors.New("authentication required")
 	}
 	var user User
-	err = guard.database.QueryRowContext(request.Context(), `SELECT u.id::text,u.username,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > NOW() AND u.disabled_at IS NULL`, HashSessionToken(cookie.Value)).Scan(&user.ID, &user.Username, &user.Role)
+	err = guard.database.QueryRowContext(request.Context(), `SELECT u.id::text,u.username,u.role,u.locale FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > NOW() AND u.disabled_at IS NULL`, HashSessionToken(cookie.Value)).Scan(&user.ID, &user.Username, &user.Role, &user.Locale)
 	if err != nil {
 		return User{}, errors.New("authentication required")
 	}
@@ -115,7 +119,7 @@ func (guard *Guard) RequireAdmin(w http.ResponseWriter, r *http.Request) (User, 
 		return User{}, false
 	}
 	if u.Role != "admin" {
-		httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", "此操作需要管理员权限。")
+		httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.Zh("此操作需要管理员权限。"))
 		return User{}, false
 	}
 	return u, true
@@ -124,7 +128,7 @@ func (guard *Guard) RequireAdmin(w http.ResponseWriter, r *http.Request) (User, 
 // WriteUnauthenticated 写出 401 unauthorized。所有需要登录的接口共用这条消息，不提及角色：
 // 普通用户的会话失效时也会收到它。
 func (guard *Guard) WriteUnauthenticated(responseWriter http.ResponseWriter, request *http.Request) {
-	httpserver.WriteError(responseWriter, request, http.StatusUnauthorized, "unauthorized", "请先登录。")
+	httpserver.WriteError(responseWriter, request, http.StatusUnauthorized, "unauthorized", i18n.Zh("请先登录。"))
 }
 
 // RequireSameOrigin 要求写请求带有可信的 Origin；失败时已写出 403，返回 false。
@@ -134,20 +138,20 @@ func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, reques
 	}
 	origin := request.Header.Get("Origin")
 	if origin == "" {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", "无法验证请求来源。")
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", i18n.Zh("无法验证请求来源。"))
 		return false
 	}
 	if guard.allowedOrigins != nil || guard.sameHost {
 		if _, trusted := guard.trustedOrigin(request); !trusted {
 			guard.logRejectedOrigin(request)
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", "请求来源不受信任。")
+			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
 			return false
 		}
 		return true
 	}
 	originURL, err := url.Parse(origin)
 	if err != nil || originURL.User != nil || originURL.Path != "" || originURL.RawQuery != "" || originURL.Fragment != "" {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", "请求来源不受信任。")
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
 		return false
 	}
 	allowedScheme := "http"
@@ -155,19 +159,19 @@ func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, reques
 		allowedScheme = "https"
 	}
 	if originURL.Scheme != allowedScheme {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", "请求来源不受信任。")
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
 		return false
 	}
 	if guard.publicURL != "" {
 		publicURL, _ := url.Parse(guard.publicURL)
 		if originURL.Host != publicURL.Host {
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", "请求来源不受信任。")
+			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
 			return false
 		}
 		return true
 	}
 	if originURL.Host != request.Host {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", "请求来源不受信任。")
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
 		return false
 	}
 	return true

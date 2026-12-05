@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -110,20 +111,20 @@ func (w *Writer) ApplyArtistImage(ctx context.Context, r ArtistImageRequest) (Ex
 	switch image.Source {
 	case "commons":
 		if strings.TrimSpace(image.License) == "" {
-			return ExternalApplied{Skipped: "license_missing"}, operations.Conflict("nothing_to_apply", "图片缺少可用许可")
+			return ExternalApplied{Skipped: "license_missing"}, operations.Conflict("nothing_to_apply", i18n.Zh("图片缺少可用许可"))
 		}
 	case "theaudiodb", "fanarttv", "web_search":
 	default:
 		if !strings.HasPrefix(image.Source, "plugin:") || !externalProviderPattern.MatchString(image.Source) {
-			return ExternalApplied{}, operations.Invalid("invalid_input", "艺人图片来源无效")
+			return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("艺人图片来源无效"))
 		}
 	}
 	stored, err := w.artworks.Describe(image.Data)
 	if err != nil {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "艺人图片无效")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("艺人图片无效"))
 	}
 	if image.Source == "web_search" && min(stored.Width, stored.Height) < 200 {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "网络搜索图片的短边至少需要 200 像素")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("网络搜索图片的短边至少需要 200 像素"))
 	}
 	value := mediaAttribution(image.Attribution, image.ID)
 	value.Resource, value.MIME, value.Width, value.Height = stored.Key, stored.MIMEType, stored.Width, stored.Height
@@ -159,7 +160,7 @@ func (w *Writer) ApplyArtistBio(ctx context.Context, r ArtistBioRequest) (Extern
 	bio := r.Bio
 	if (bio.Source != "theaudiodb" && bio.Source != "wikipedia" && bio.Source != "web_search" && !strings.HasPrefix(bio.Source, "plugin:")) || (bio.Lang != "zh" && bio.Lang != "en") ||
 		strings.TrimSpace(bio.Text) == "" || !utf8.ValidString(bio.Text) || utf8.RuneCountInString(bio.Text) > 4000 {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "艺人简介来源、语言或文本无效")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("艺人简介来源、语言或文本无效"))
 	}
 	value := mediaAttribution(bio.Attribution, bio.ID)
 	value.Text, value.Lang = bio.Text, bio.Lang
@@ -182,7 +183,7 @@ func (v artistMediaValue) citationJSON() json.RawMessage {
 
 func ValidateArtistMediaCitations(citations []catalog.Citation) error {
 	if len(citations) < 1 || len(citations) > 5 {
-		return operations.Invalid("invalid_input", "网络搜索资料需要一至五个引用网页")
+		return operations.Invalid("invalid_input", i18n.Zh("网络搜索资料需要一至五个引用网页"))
 	}
 	for _, citation := range citations {
 		if _, err := ParseArtistWebURL(citation.URL); err != nil {
@@ -191,7 +192,7 @@ func ValidateArtistMediaCitations(citations []catalog.Citation) error {
 		title := citation.Title
 		// 与艺人页的标题长度校验使用同一单位。
 		if !utf8.ValidString(title) || strings.ContainsRune(title, 0) || len(utf16.Encode([]rune(title))) > 500 {
-			return operations.Invalid("invalid_input", "引用标题需要为至多 500 字的纯文本")
+			return operations.Invalid("invalid_input", i18n.Zh("引用标题需要为至多 500 字的纯文本"))
 		}
 	}
 	return nil
@@ -202,21 +203,21 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 	validMB := link.Source == "musicbrainz" && uuid.Valid(link.ExternalID)
 	validWD := link.Source == "wikidata" && sources.ValidWikidataID(link.ExternalID)
 	if r.value.SourceURL == "" || r.value.ExternalID == "" {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "艺人资料缺少外部条目标识或链接")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("艺人资料缺少外部条目标识或链接"))
 	}
 	var conversation, itemID, model string
 	source := Source{Kind: "source", Provider: r.value.Source}
 	switch {
 	case r.value.Source == "web_search":
 		if link != (ArtistMediaLink{}) {
-			return ExternalApplied{}, operations.Invalid("invalid_input", "网络搜索资料依据须为已领取的艺人待定项")
+			return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("网络搜索资料依据须为已领取的艺人待定项"))
 		}
 		if err := ValidateArtistMediaCitations(r.value.Citations); err != nil {
 			return ExternalApplied{}, err
 		}
 		run, ok := ModelRunFrom(ctx)
 		if !ok || !uuid.Valid(run.PendingItemID) || !uuid.Valid(run.ConversationID) || !uuid.Valid(r.batchID) || run.ActorID == "" {
-			return ExternalApplied{}, operations.Conflict("out_of_batch", "网络搜索资料需要已领取的艺人待定项")
+			return ExternalApplied{}, operations.Conflict("out_of_batch", i18n.Zh("网络搜索资料需要已领取的艺人待定项"))
 		}
 		conversation, itemID, model = run.ConversationID, run.PendingItemID, run.Model
 		source.Kind, source.Basis = "model", "艺人身份待定项 "+itemID
@@ -227,7 +228,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 	case link == (ArtistMediaLink{}) && r.value.Name != "" && strings.HasPrefix(r.value.Source, "plugin:"):
 		source.Basis = "按本地艺人名查询"
 	default:
-		return ExternalApplied{}, operations.Invalid("invalid_input", "艺人资料缺少有效依据")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("艺人资料缺少有效依据"))
 	}
 	fp := operations.Fingerprint(map[string]any{"type": r.kind.Type(), "artist_id": r.artistID, "value": r.value})
 	if run, ok := ModelRunFrom(ctx); ok && r.value.Source == "web_search" && run.ToolInputDigest != "" {
@@ -245,7 +246,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 			return operations.Outcome{}, err
 		}
 		if canonical != r.artistID {
-			return operations.Outcome{}, operations.Conflict("evidence_changed", "艺人已合并")
+			return operations.Outcome{}, operations.Conflict("evidence_changed", i18n.Zh("艺人已合并"))
 		}
 		if err := checkExternalWriter(ctx, tx, spec); err != nil {
 			return operations.Outcome{}, err
@@ -273,7 +274,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 			return operations.Outcome{}, err
 		}
 		if !valid {
-			return operations.Outcome{}, operations.Conflict("evidence_changed", "艺人的外部对应已变化")
+			return operations.Outcome{}, operations.Conflict("evidence_changed", i18n.Zh("艺人的外部对应已变化"))
 		}
 		if occupied {
 			return applied.skip("occupied")
@@ -344,13 +345,13 @@ func lockArtistMedia(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	resolved, err := catalog.NewStore(tx).ResolveArtists(ctx, []string{id})
 	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-		return operations.Conflict("artist_catalog_not_ready", "艺人资料正在整理。")
+		return operations.Conflict("artist_catalog_not_ready", i18n.Zh("艺人资料正在整理。"))
 	}
 	if err != nil {
 		return err
 	}
 	if resolved[id] == "" {
-		return operations.NotFound("not_found", "艺人不存在。")
+		return operations.NotFound("not_found", i18n.Zh("艺人不存在。"))
 	}
 	_, err = tx.ExecContext(ctx, `SELECT id FROM artists WHERE id=$1::uuid FOR UPDATE`, id)
 	return err

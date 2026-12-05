@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (handlers *Handlers) saveRootScanInterval(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +22,7 @@ func (handlers *Handlers) saveRootScanInterval(w http.ResponseWriter, r *http.Re
 	}
 	minutes, ok := decodeRootInterval(w, r)
 	if !ok {
-		httpserver.WriteError(w, r, 400, "invalid_input", "定时扫描间隔无效。")
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("定时扫描间隔无效。"))
 		return
 	}
 	if err := handlers.service.SavePollInterval(r.Context(), id, minutes); err != nil {

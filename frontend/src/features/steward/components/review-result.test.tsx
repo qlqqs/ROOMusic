@@ -49,7 +49,7 @@ function renderReview(phase: PlanEntry["phase"], items: PlanItemDTO[], runningNo
   };
   const onContinue = vi.fn();
   const controller = createSessionController({ channel: null });
-  const viewer = { id: conversationId, username: "curator", role: "admin" as const };
+  const viewer = { id: conversationId, username: "curator", role: "admin" as const, locale: "zh-CN" as const };
   render(
     <QueryClientProvider client={new QueryClient()}>
       <SessionProvider controller={controller}>

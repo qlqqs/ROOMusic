@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal/albumfavorites"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -63,7 +64,7 @@ type mergeSnapshot struct {
 
 func validMergeIDs(target, source string) error {
 	if !uuid.Valid(target) || !uuid.Valid(source) || strings.EqualFold(target, source) {
-		return operations.Invalid("invalid_input", "请选择两个不同的有效发行。")
+		return operations.Invalid("invalid_input", i18n.Zh("请选择两个不同的有效发行。"))
 	}
 	return nil
 }
@@ -77,7 +78,7 @@ func loadMergeSnapshot(ctx context.Context, q operations.Queryer, targetID, sour
 	target, hasTarget := infos[targetID]
 	source, hasSource := infos[sourceID]
 	if !hasTarget || !hasSource {
-		return state, operations.NotFound("not_found", "发行不存在。")
+		return state, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 	}
 
 	var merged, chain bool
@@ -87,11 +88,11 @@ func loadMergeSnapshot(ctx context.Context, q operations.Queryer, targetID, sour
 	}
 	switch {
 	case merged:
-		return state, operations.Conflict("release_merged", "发行已经并入其他发行。")
+		return state, operations.Conflict("release_merged", i18n.Zh("发行已经并入其他发行。"))
 	case chain:
-		return state, operations.Conflict("merge_chain", "已有其他发行并入来源发行。")
+		return state, operations.Conflict("merge_chain", i18n.Zh("已有其他发行并入来源发行。"))
 	case !target.info.Visible || !source.info.Visible:
-		return state, operations.NotFound("not_found", "发行不存在。")
+		return state, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 	}
 	state.target = MergeReleaseRef{targetID, target.info.Title, target.info.GroupID}
 	state.source = MergeReleaseRef{sourceID, source.info.Title, source.info.GroupID}
@@ -154,7 +155,7 @@ func checkMergeLimits(ctx context.Context, q operations.Queryer, target, source 
 		return err
 	}
 	if media > catalog.MaxReleaseMedia || tracks > catalog.MaxReleaseTrackRows || credits > catalog.MaxReleaseTrackCredits {
-		return operations.Conflict("release_too_large", "并入后超过发行的碟、曲目或曲目署名上限。")
+		return operations.Conflict("release_too_large", i18n.Zh("并入后超过发行的碟、曲目或曲目署名上限。"))
 	}
 	return nil
 }

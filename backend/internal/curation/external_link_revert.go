@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type externalLinkKind struct{}
@@ -46,7 +47,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		if operations.FreshRedoID(ctx) != "" || operations.ForcedRevert(ctx) {
 			return false, nil
 		}
-		return false, operations.Conflict("revert_conflict", "外部对应已移除。")
+		return false, operations.Conflict("revert_conflict", i18n.Zh("外部对应已移除。"))
 	}
 	if err != nil {
 		return false, err
@@ -60,7 +61,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 			if link.OperationID != "" {
 				message += " 修改操作：" + link.OperationID
 			}
-			return false, operations.Conflict("revert_conflict", message)
+			return false, operations.Conflict("revert_conflict", i18n.Zh(message))
 		}
 		if !manual {
 			return false, nil
@@ -77,7 +78,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Class == operations.ClassNotFound {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "外部对应所属的发行已移除。")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("外部对应所属的发行已移除。"))
 		}
 		return operations.Outcome{}, err
 	}
@@ -92,7 +93,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		}
 		if n, err := r.RowsAffected(); err != nil || (n == 0 && operations.FreshRedoID(ctx) == "") {
 			if err == nil {
-				err = operations.Conflict("revert_conflict", "拆分依据已失效。")
+				err = operations.Conflict("revert_conflict", i18n.Zh("拆分依据已失效。"))
 			}
 			return operations.Outcome{}, err
 		}
@@ -122,7 +123,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			return operations.Outcome{}, err
 		}
 		if restoredDecision && !removed && operations.FreshRedoID(ctx) == "" {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "此次核对建立的艺人对应已变化。")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("此次核对建立的艺人对应已变化。"))
 		}
 		if removed {
 			removedCount++

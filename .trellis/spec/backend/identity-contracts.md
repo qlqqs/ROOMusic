@@ -9,9 +9,11 @@
 ## 2. 接口签名
 
 - 用户更新请求：`{ "disabled": boolean }`；响应：`{ "disabled": boolean }`。
-- 查看者：初始化管理员（`POST /setup/admin`，201）、登录（`POST /auth/login`）与当前用户（`GET /auth/me`）三处响应同形，
+- 查看者：初始化管理员（`POST /setup/admin`，201）、登录（`POST /auth/login`）的响应为
   `{ "id": UUID, "username": string, "role": "admin" | "user" }`。前端用 `id` 与 `role` 判断是否同一查看者、成员表里哪一行是“你”，
   用户名只用于显示。
+- 当前用户 `GET /auth/me` 返回上述查看者字段，另含 `locale`。已设置时为 `"zh-CN"` 或 `"en"`，未设置时为 `null`。
+- 登录用户通过同源请求 `PUT /auth/me/locale` 更新自己的账号语言。请求体为 `{"locale":"en"}` 或 `{"locale":"zh-CN"}`，成功返回 204 空响应；缺少字段或取值无效返回 400。迁移 `0158_user_locale` 在 `users.locale` 保存此值，回退删除该列。
 - 自助改密码：`POST /auth/password`，请求 `{ "current_password"?: string, "new_password": string }`，
   管理员的 `current_password` 可省略，若提供则忽略；成员仍需提供，省略按空串处理并得到 `403 current_password_incorrect`。
   响应 `200 { "password_changed": true }`，不重新设置 Cookie。“再输入一次”只在前端比较。

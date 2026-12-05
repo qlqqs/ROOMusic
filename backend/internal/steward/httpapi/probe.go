@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
@@ -77,7 +78,7 @@ func (h *Handlers) probe(w http.ResponseWriter, r *http.Request, user identity.U
 			if p.code == "provider_timeout" {
 				kind = provider.ErrorTimeout
 			}
-			result.Failures = []provider.ProbeFailure{{Step: "endpoint", Error: &provider.Error{Kind: kind, Message: p.message}}}
+			result.Failures = []provider.ProbeFailure{{Step: "endpoint", Error: &provider.Error{Kind: kind, Message: p.message.In(i18n.FromContext(ctx))}}}
 			return update, err
 		}
 		result, err = provider.Probe(provider.WithStrictSchemaLogger(ctx, h.logger), client, update.Endpoint, plaintext, update.Model)
@@ -111,7 +112,7 @@ func (h *Handlers) probe(w http.ResponseWriter, r *http.Request, user identity.U
 			ProbeResult provider.ProbeResult `json:"probe_result"`
 			// ProbedAt 是本次探测时间。
 			ProbedAt time.Time `json:"probed_at"`
-		}{httpserver.APIError{Error: httpserver.APIErrorDetail{Code: failure.code, Message: failure.message}, RequestID: w.Header().Get("X-Request-ID")}, result, probedAt})
+		}{httpserver.APIError{Error: httpserver.APIErrorDetail{Code: failure.code, Message: failure.message.In(i18n.FromContext(r.Context()))}, RequestID: w.Header().Get("X-Request-ID")}, result, probedAt})
 		return
 	}
 	if err != nil {

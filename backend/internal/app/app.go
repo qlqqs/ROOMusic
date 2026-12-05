@@ -52,6 +52,7 @@ import (
 	diagnosticsapi "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/playback/fingerprint"
@@ -689,7 +690,7 @@ func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("/upnp/streams", http.NotFound)
 	mux.HandleFunc("/upnp/streams/", http.NotFound)
 	httpserver.RegisterAPIFallback(mux, http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 	}))
 	mux.Handle("/", httpserver.Frontend(frontend, logger))
 	return httpserver.Middleware(logger, mux)

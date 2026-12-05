@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 分开意图属于艺人对。重定向身份的外部对应、忽略与抑制都沿当前闭包解析。
@@ -88,7 +89,7 @@ func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int, positions
 			if status != 409 {
 				return nil, err
 			}
-			item.Blocked = &artistCandidateBlock{Code: code, Message: message}
+			item.Blocked = &artistCandidateBlock{Code: code, Message: message.In(i18n.FromContext(ctx))}
 		}
 	}
 	return items, nil
@@ -96,7 +97,7 @@ func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int, positions
 
 func autoMergeCandidateCheck(ctx context.Context, tx *sql.Tx, a, b, externalID string) error {
 	if MusicBrainzSpecialArtist(externalID) {
-		return operations.Conflict("no_strong_evidence", "特殊用途艺人不能作为合并依据。")
+		return operations.Conflict("no_strong_evidence", i18n.Zh("特殊用途艺人不能作为合并依据。"))
 	}
 	if err := checkArtistEvidence(ctx, tx, a, b, externalID, ""); err != nil {
 		return err

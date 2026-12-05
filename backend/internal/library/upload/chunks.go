@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"path"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"golang.org/x/sys/unix"
 )
 
@@ -70,7 +71,7 @@ func (s *Service) Put(ctx context.Context, batch, id string, offset int64, chunk
 		return File{}, err
 	}
 	if f.Received != offset {
-		return File{}, &Error{Code: "offset_conflict", Message: "请从已接收的位置继续上传。", Offset: f.Received}
+		return File{}, &Error{Code: "offset_conflict", Message: i18n.Zh("请从已接收的位置继续上传。"), Offset: f.Received}
 	}
 	if loc.status != "uploading" || (f.State != "pending" && f.State != "failed") {
 		// 终块回执丢失时允许空块重试发布或扫描。

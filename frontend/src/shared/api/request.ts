@@ -1,6 +1,10 @@
+import { currentLocale } from "../i18n";
 import { newRequestId } from "../lib/ids";
 import { decodeErrorEnvelope } from "./envelope";
 import { ApiError } from "./errors";
+
+/** 界面语言：后端按它选报错与说明的语言，没带时用简体中文。 */
+const LOCALE_HEADER = "X-ROOMusic-Locale";
 
 export type ApiPath = `/api/v1/${string}`;
 
@@ -86,7 +90,7 @@ export async function apiRequest<T>(spec: ApiRequestSpec, decode: (input: unknow
   const requestId = newRequestId();
   const generation = sessionBoundary?.currentGeneration() ?? 0;
 
-  const headers = new Headers({ Accept: "application/json", "X-Request-ID": requestId });
+  const headers = new Headers({ Accept: "application/json", "X-Request-ID": requestId, [LOCALE_HEADER]: currentLocale() });
   const init: RequestInit = { method: spec.method, headers, credentials: "same-origin", cache: "no-store" };
   if (spec.signal !== undefined) init.signal = spec.signal;
   if (spec.keepalive === true) init.keepalive = true;
@@ -196,6 +200,7 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
     xhr.open(spec.method ?? "POST", spec.path);
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("X-Request-ID", requestId);
+    xhr.setRequestHeader(LOCALE_HEADER, currentLocale());
     if (spec.idempotencyKey !== undefined) xhr.setRequestHeader("Idempotency-Key", spec.idempotencyKey);
     if (spec.form instanceof Blob) xhr.setRequestHeader("Content-Type", "application/octet-stream");
     const { onProgress } = spec;
@@ -248,7 +253,7 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
 export async function apiStream(spec: { path: ApiPath; signal: AbortSignal; method?: "GET" | "POST"; body?: unknown; lastEventId?: string }): Promise<Response> {
   const requestId = newRequestId();
   const generation = sessionBoundary?.currentGeneration() ?? 0;
-  const headers = new Headers({ Accept: "text/event-stream", "X-Request-ID": requestId });
+  const headers = new Headers({ Accept: "text/event-stream", "X-Request-ID": requestId, [LOCALE_HEADER]: currentLocale() });
   if (spec.lastEventId !== undefined) headers.set("Last-Event-ID", spec.lastEventId);
   const init: RequestInit = { method: spec.method ?? "GET", headers, credentials: "same-origin", cache: "no-store", signal: spec.signal };
   if (spec.body !== undefined) {

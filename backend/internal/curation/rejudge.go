@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type rejudgeEvidence struct {
@@ -51,7 +52,7 @@ func ValidRejudgeVerdict(item PendingItem, verdict string) bool {
 // 先持久化回答，再使用影子项派生的键撤销；进程中断后可从回答接续。
 func (w *Writer) SubmitRejudge(ctx context.Context, item PendingItem, verdict, reason, model string) (string, error) {
 	if !ValidRejudgeVerdict(item, verdict) || strings.TrimSpace(reason) == "" {
-		return "", operations.Invalid("invalid_input", "重新判断的结论与核对项类型不匹配。")
+		return "", operations.Invalid("invalid_input", i18n.Zh("重新判断的结论与核对项类型不匹配。"))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -65,7 +66,7 @@ func (w *Writer) SubmitRejudge(ctx context.Context, item PendingItem, verdict, r
  status='waiting_model',claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
  WHERE id=$1 AND conversation_id=$2 AND kind='rejudge' AND status='in_progress' AND NOT evidence ? 'verdict'
  AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=(evidence->>'operation_id')::uuid)`, item.ID, item.ConversationID, verdict, reason, model)
-	if err = requireChanged(r, err, "item_stale", "重判项已变更。"); err != nil {
+	if err = requireChanged(r, err, "item_stale", i18n.Zh("重判项已变更。")); err != nil {
 		return "", err
 	}
 	if err = tx.Commit(); err != nil {
@@ -81,7 +82,7 @@ func (w *Writer) CompleteRejudge(ctx context.Context, id string) (string, error)
 	}
 	var s rejudgeEvidence
 	if item.Kind != "rejudge" {
-		return "", operations.Invalid("invalid_input", "请先选择要重新判断的待定项。")
+		return "", operations.Invalid("invalid_input", i18n.Zh("请先选择要重新判断的待定项。"))
 	}
 	if err = json.Unmarshal(item.Evidence, &s); err != nil {
 		return "", err
@@ -90,7 +91,7 @@ func (w *Writer) CompleteRejudge(ctx context.Context, id string) (string, error)
 		return *item.Resolution, nil
 	}
 	if !ValidRejudgeVerdict(item, s.Verdict) {
-		return "", operations.Invalid("invalid_input", "缺少有效的重判结论。")
+		return "", operations.Invalid("invalid_input", i18n.Zh("缺少有效的重判结论。"))
 	}
 	outcome := "rejudge_unchanged"
 	details := map[string]any{}
@@ -117,7 +118,7 @@ func (w *Writer) CompleteRejudge(ctx context.Context, id string) (string, error)
 				}
 			}
 			if low == "" || high == "" {
-				err = operations.Conflict("missing_pair", "原判断缺少两位艺人的名称。")
+				err = operations.Conflict("missing_pair", i18n.Zh("原判断缺少两位艺人的名称。"))
 			}
 		}
 		var reverted operations.ForcedRevertResult
@@ -134,7 +135,7 @@ func (w *Writer) CompleteRejudge(ctx context.Context, id string) (string, error)
 			}
 			outcome = "rejudge_failed"
 			details["outcome"] = outcome + ":" + code
-			details["error_code"], details["error_detail"] = code, detail
+			details["error_code"], details["error_detail"] = code, detail.Zh
 		} else {
 			switch {
 			case reverted.Superseded:

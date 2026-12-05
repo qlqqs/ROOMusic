@@ -71,7 +71,7 @@ func TestParseCorrectionChanges(t *testing.T) {
 	} {
 		_, err := ParseCorrectionChanges(raw)
 		var failure *operations.Failure
-		if !errors.As(err, &failure) || failure.Code != "invalid_correction" || failure.Class != operations.ClassInvalid || failure.Message == "" {
+		if !errors.As(err, &failure) || failure.Code != "invalid_correction" || failure.Class != operations.ClassInvalid || failure.Message.Zh == "" {
 			t.Errorf("%s: error = %v, want an invalid_correction failure", name, err)
 		}
 		if failure != nil {
@@ -79,8 +79,8 @@ func TestParseCorrectionChanges(t *testing.T) {
 				"control character":        "流派含有不允许的字符。",
 				"text over the byte limit": "流派超过 4096 字节。",
 			}[name]
-			if wantMessage != "" && failure.Message != wantMessage {
-				t.Errorf("%s: message = %q, want %q", name, failure.Message, wantMessage)
+			if wantMessage != "" && failure.Message.Zh != wantMessage {
+				t.Errorf("%s: message = %q, want %q", name, failure.Message.Zh, wantMessage)
 			}
 		}
 	}

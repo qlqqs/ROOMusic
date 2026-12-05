@@ -6,6 +6,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (handlers *Handlers) rootImage(w http.ResponseWriter, r *http.Request) {
@@ -19,11 +20,11 @@ func (handlers *Handlers) rootImage(w http.ResponseWriter, r *http.Request) {
 	img, err := handlers.service.LibraryThumbnail(r.Context(), id, r.URL.Query().Get("path"))
 	switch {
 	case errors.Is(err, library.ErrInvalidLibraryPath):
-		httpserver.WriteError(w, r, 400, "invalid_library_path", "请输入相对于曲库根目录的路径。")
+		httpserver.WriteError(w, r, 400, "invalid_library_path", i18n.Zh("请输入相对于曲库根目录的路径。"))
 	case errors.Is(err, library.ErrLibraryPathNotFound):
-		httpserver.WriteError(w, r, 404, "not_found", "图片不存在。")
+		httpserver.WriteError(w, r, 404, "not_found", i18n.Zh("图片不存在。"))
 	case errors.Is(err, library.ErrInvalidLibraryFile):
-		httpserver.WriteError(w, r, 422, "invalid_file", "无法解析文件内容。")
+		httpserver.WriteError(w, r, 422, "invalid_file", i18n.Zh("无法解析文件内容。"))
 	case err != nil:
 		handlers.writeRootOperationError(w, r, err)
 	default:

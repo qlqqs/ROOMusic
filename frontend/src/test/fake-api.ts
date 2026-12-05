@@ -45,7 +45,8 @@ export function installFakeApi(): FakeApi {
   };
 }
 
-export type FakeAccount = { id: string; password: string; role: "admin" | "user" };
+/** locale 是账号语言；替身默认已设为简体中文，不触发首次补写。 */
+export type FakeAccount = { id: string; password: string; role: "admin" | "user"; locale?: "zh-CN" | "en" | null };
 
 /** 后端会话的替身状态：测试可以直接改 current 来模拟另一个标签页登录、退出或会话失效。 */
 export type FakeSession = {
@@ -68,7 +69,7 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
   };
   const viewer = () => {
     const account = session.current === null ? undefined : session.accounts[session.current];
-    return session.current === null || account === undefined ? null : { id: account.id, username: session.current, role: account.role };
+    return session.current === null || account === undefined ? null : { id: account.id, username: session.current, role: account.role, locale: account.locale === undefined ? "zh-CN" : account.locale };
   };
 
   // 新心形和默认收藏页需要明确的空状态；测试可再次安装带 catalog 的完整替身。
@@ -81,6 +82,14 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
   api.on("GET", "/api/v1/auth/me", () => {
     const current = viewer();
     return current === null ? sampleResponse("errors/unauthorized") : jsonResponse(200, current);
+  });
+  api.on("PUT", "/api/v1/auth/me/locale", ({ body }) => {
+    const account = session.current === null ? undefined : session.accounts[session.current];
+    if (account === undefined) return sampleResponse("errors/unauthorized");
+    const locale = (body as { locale?: unknown } | null)?.locale;
+    if (locale !== "zh-CN" && locale !== "en") return jsonResponse(400, { error: { code: "invalid_input", message: "语言无效。" }, request_id: "fake" });
+    account.locale = locale;
+    return new Response(null, { status: 204 });
   });
   api.on("GET", "/api/v1/admin/diagnostics", () => {
     const current = viewer();
@@ -127,7 +136,7 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
     const account = session.accounts[username];
     if (account === undefined || account.password !== password) return sampleResponse("errors/invalid-credentials");
     session.current = username;
-    return jsonResponse(200, { id: account.id, username, role: account.role });
+    return jsonResponse(200, { id: account.id, username, role: account.role, locale: account.locale === undefined ? "zh-CN" : account.locale });
   });
   api.on("POST", "/api/v1/auth/logout", () => {
     session.current = null;
@@ -148,9 +157,9 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
     if (!session.setupRequired) return sampleResponse("errors/setup-closed");
     const { username, password } = request.body as { username: string; password: string };
     const id = "00000000-0000-4000-8000-0000000000f0";
-    session.accounts[username] = { id, password, role: "admin" };
+    session.accounts[username] = { id, password, role: "admin", locale: null };
     session.setupRequired = false;
-    return jsonResponse(201, { id, username, role: "admin" });
+    return jsonResponse(201, { id, username, role: "admin", locale: null });
   });
   return session;
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const ArtistWebRuleVersion = 1
@@ -85,7 +86,7 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			return err
 		}
 		if canonical != artist {
-			return operations.Conflict("artist_redirected", "此艺人已并入另一位艺人。")
+			return operations.Conflict("artist_redirected", i18n.Zh("此艺人已并入另一位艺人。"))
 		}
 	}
 	var pending bool
@@ -125,9 +126,9 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			return err
 		}
 		if linked {
-			return operations.Conflict("artist_already_linked", "艺人已有 MusicBrainz 对应。")
+			return operations.Conflict("artist_already_linked", i18n.Zh("艺人已有 MusicBrainz 对应。"))
 		}
-		return operations.Conflict("artist_out_of_scope", "此艺人没有以主要艺人身份署名的在库内容。")
+		return operations.Conflict("artist_out_of_scope", i18n.Zh("此艺人没有以主要艺人身份署名的在库内容。"))
 	}
 	added := false
 	for _, e := range entries {
@@ -215,7 +216,7 @@ func checkArtistWebActor(ctx context.Context, tx *sql.Tx, actor string) error {
 		return err
 	}
 	if !admin {
-		return operations.Conflict("artist_web_disabled", "发起查找的管理员账号已停用。")
+		return operations.Conflict("artist_web_disabled", i18n.Zh("发起查找的管理员账号已停用。"))
 	}
 	return nil
 }
@@ -233,7 +234,7 @@ func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingIte
 	var evidence []byte
 	err := q.QueryRowContext(ctx, artistWebInputs, item.ArtistID, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && digest != item.InputDigest {
-		return operations.Conflict("item_stale", "艺人署名或专辑证据已变化。")
+		return operations.Conflict("item_stale", i18n.Zh("艺人署名或专辑证据已变化。"))
 	}
 	return err
 }

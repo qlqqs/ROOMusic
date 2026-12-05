@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -28,18 +29,18 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 	id, in.SnapshotID, in.Reason = strings.ToLower(id), strings.ToLower(in.SnapshotID), strings.TrimSpace(in.Reason)
 	if in.Scope == "release" {
 		if !ok || !uuid.Valid(id) || in.Source != "" || in.FileDigest != "" || in.SnapshotID != "" || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
-			return nil, operations.Invalid("invalid_input", "请选择发行，并填写 1 至 1,000 字的不匹配原因。")
+			return nil, operations.Invalid("invalid_input", i18n.Zh("请选择发行，并填写 1 至 1,000 字的不匹配原因。"))
 		}
 		return w.dismissRelease(ctx, id, actor, key, in, requestID)
 	}
 	if in.Scope != "" {
-		return nil, operations.Invalid("invalid_input", "忽略范围无效。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("忽略范围无效。"))
 	}
 	if in.SnapshotID == "" && in.FileDigest == "" || in.SnapshotID != "" && !uuid.Valid(in.SnapshotID) {
-		return nil, operations.Invalid("invalid_input", "请提供当前匹配结果的编号，或未匹配发行的文件摘要。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("请提供当前匹配结果的编号，或未匹配发行的文件摘要。"))
 	}
 	if !ok || !uuid.Valid(id) || in.Source != apicontract.MusicBrainz || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
-		return nil, operations.Invalid("invalid_input", "请选择当前发行，并填写 1 至 1,000 字的不匹配原因。")
+		return nil, operations.Invalid("invalid_input", i18n.Zh("请选择当前发行，并填写 1 至 1,000 字的不匹配原因。"))
 	}
 	spec := operations.Spec{ActorID: actor, Key: key, RequestID: requestID, Type: operations.TypeMatchDismissal, Fingerprint: operations.Fingerprint([]any{operations.TypeMatchDismissal, id, in})}
 	spec.Origin = operations.EntryOrigin(ctx)
@@ -61,7 +62,7 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
  AND ($2='' OR s.status='unmatched' AND file_digest=$2)
  AND EXISTS (SELECT FROM curation_eligible_releases WHERE id=s.target_id) RETURNING file_digest`, id, in.FileDigest).Scan(&files)
 		if errors.Is(err, sql.ErrNoRows) {
-			return out, operations.Conflict("item_stale", "发行的文件或整理条件已变化。")
+			return out, operations.Conflict("item_stale", i18n.Zh("发行的文件或整理条件已变化。"))
 		}
 		if err != nil {
 			return out, err
@@ -78,12 +79,12 @@ func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string
 			return out, err
 		}
 		if !current {
-			return out, operations.Conflict("item_stale", "匹配结论已变化。")
+			return out, operations.Conflict("item_stale", i18n.Zh("匹配结论已变化。"))
 		}
 		r, err := tx.ExecContext(ctx, `INSERT INTO curation_match_dismissals AS d(release_id,source,file_digest,snapshot_id,reason,operation_id)
  VALUES ($1,$2,$3,nullif($4,'')::uuid,$5,$6) ON CONFLICT(release_id,source) DO UPDATE SET file_digest=excluded.file_digest,snapshot_id=excluded.snapshot_id,
  reason=excluded.reason,operation_id=excluded.operation_id,created_at=excluded.created_at WHERE d.file_digest<>excluded.file_digest`, id, in.Source, files, in.SnapshotID, in.Reason, op)
-		if err = requireChanged(r, err, "conflict", "此发行已确认不匹配。"); err != nil {
+		if err = requireChanged(r, err, "conflict", i18n.Zh("此发行已确认不匹配。")); err != nil {
 			return out, err
 		}
 		out, err = externalOutcome(ctx, release, struct{}{}, in)
@@ -110,7 +111,7 @@ func (MatchDismissalOperations) Revert(ctx context.Context, tx *sql.Tx, _ string
 		return revertReleaseDismissal(ctx, tx, release, original, group)
 	}
 	r, err := tx.ExecContext(ctx, `DELETE FROM curation_match_dismissals WHERE operation_id=$1`, original.ID)
-	if err = requireChanged(r, err, "revert_conflict", "该确认已由新的操作取代。"); err != nil {
+	if err = requireChanged(r, err, "revert_conflict", i18n.Zh("该确认已由新的操作取代。")); err != nil {
 		return operations.Outcome{}, err
 	}
 	out, err := externalOutcome(ctx, release, original.After, original.Before)

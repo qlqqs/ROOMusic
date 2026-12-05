@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -83,7 +84,7 @@ func (fixture *runFixture) bump(expected int64, calls *atomic.Int32) Executor {
 			return Outcome{}, err
 		}
 		if changed, _ := result.RowsAffected(); changed != 1 {
-			return Outcome{}, Conflict("revision_conflict", "发行版本已变化")
+			return Outcome{}, Conflict("revision_conflict", i18n.Zh("发行版本已变化"))
 		}
 		return Outcome{
 			TargetType: TargetRelease, TargetID: fixture.releaseID,
@@ -232,7 +233,7 @@ func TestPostgreSQLRunRollsBackWhenExecutionFails(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id = $1::uuid`, fixture.releaseID); err != nil {
 			return Outcome{}, err
 		}
-		return Outcome{}, Conflict("revision_conflict", "发行版本已变化")
+		return Outcome{}, Conflict("revision_conflict", i18n.Zh("发行版本已变化"))
 	})
 	if status, code, _ := Problem(err); status != 409 || code != "revision_conflict" {
 		t.Fatalf("Run error = %v (status %d, code %q), want 409 revision_conflict", err, status, code)
@@ -249,8 +250,8 @@ func TestPostgreSQLRunRollsBackWhenExecutionFails(t *testing.T) {
 		return Outcome{}, errors.New("secret internal detail")
 	})
 	status, code, message := Problem(err)
-	if status != 500 || code != "operation_failed" || strings.Contains(message, "secret") || !errors.Is(err, ErrOperationFailed) {
-		t.Fatalf("Run error = %v (status %d, code %q, message %q), want an opaque 500 operation_failed", err, status, code, message)
+	if status != 500 || code != "operation_failed" || strings.Contains(message.Zh, "secret") || !errors.Is(err, ErrOperationFailed) {
+		t.Fatalf("Run error = %v (status %d, code %q, message %q), want an opaque 500 operation_failed", err, status, code, message.Zh)
 	}
 	if fixture.revision() != 1 || fixture.recordCount() != 0 {
 		t.Fatalf("after an executor error: revision %d, records %d; want 1, 0", fixture.revision(), fixture.recordCount())
@@ -274,8 +275,8 @@ func TestPostgreSQLRunRollsBackWhenTheRecordCannotBeWritten(t *testing.T) {
 	key := uuid.New()
 	_, err := Run(ctx, fixture.database, fixture.spec(fixture.actorID, key, TypeReleaseCorrection, parts), fixture.bump(1, nil))
 	status, code, message := Problem(err)
-	if status != 500 || code != "operation_failed" || strings.Contains(message, "refused") {
-		t.Fatalf("Run error = %v (status %d, code %q, message %q), want an opaque 500 operation_failed", err, status, code, message)
+	if status != 500 || code != "operation_failed" || strings.Contains(message.Zh, "refused") {
+		t.Fatalf("Run error = %v (status %d, code %q, message %q), want an opaque 500 operation_failed", err, status, code, message.Zh)
 	}
 	if fixture.revision() != 1 || fixture.recordCount() != 0 {
 		t.Fatalf("after a refused record: revision %d, records %d; want 1, 0", fixture.revision(), fixture.recordCount())
@@ -312,7 +313,7 @@ func TestPostgreSQLRunAfterCommit(t *testing.T) {
 		if err != nil {
 			return out, err
 		}
-		return out, Conflict("fixture_failure", "合成执行器失败")
+		return out, Conflict("fixture_failure", i18n.Zh("合成执行器失败"))
 	})
 	if status, code, _ := Problem(err); status != 409 || code != "fixture_failure" || calls != 0 || f.recordCount() != 0 || f.revision() != 1 {
 		t.Fatalf("执行失败后的状态：错误=%v，回调=%d，记录=%d，版本=%d", err, calls, f.recordCount(), f.revision())

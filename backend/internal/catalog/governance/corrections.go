@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"maps"
 	"reflect"
 	"strings"
@@ -80,8 +81,8 @@ func (change CorrectionChange) SetValue(name string) any {
 	}
 }
 
-func invalidCorrection(format string, arguments ...any) *operations.Failure {
-	return operations.Invalid("invalid_correction", fmt.Sprintf(format, arguments...))
+func invalidCorrection(message i18n.Text) *operations.Failure {
+	return operations.Invalid("invalid_correction", message)
 }
 
 // ParseCorrectionChanges 校验请求里的修改并规范化文本。键必须是可修正字段；set 的值按字段类型解释
@@ -90,7 +91,7 @@ func invalidCorrection(format string, arguments ...any) *operations.Failure {
 func ParseCorrectionChanges(raw map[string]RawCorrectionChange) (map[string]CorrectionChange, error) {
 	if _, legacy := raw["album_type"]; legacy {
 		if _, duplicate := raw["album_types"]; duplicate {
-			return nil, invalidCorrection("专辑类型重复。")
+			return nil, invalidCorrection(i18n.Zh("专辑类型重复。"))
 		}
 		raw = maps.Clone(raw)
 		canonicalAlbumType(raw)
@@ -107,7 +108,7 @@ func parseCorrectionChanges(raw map[string]RawCorrectionChange, fields []catalog
 	for name, item := range raw {
 		field, known := findCorrectionField(fields, name)
 		if !known {
-			return nil, invalidCorrection("无法修正此项信息。")
+			return nil, invalidCorrection(i18n.Zh("无法修正此项信息。"))
 		}
 		change, err := parseCorrectionChange(field, item)
 		if err != nil {
@@ -123,27 +124,27 @@ func parseCorrectionChange(field catalog.CorrectableField, item RawCorrectionCha
 	switch item.Mode {
 	case catalog.CorrectionClear:
 		if hasValue {
-			return CorrectionChange{}, invalidCorrection("清除%s的修正时，请勿填写内容。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("清除%s的修正时，请勿填写内容。", field.Label)))
 		}
 		return CorrectionChange{Mode: catalog.CorrectionClear}, nil
 	case catalog.CorrectionNull:
 		if field.Required {
-			return CorrectionChange{}, invalidCorrection("%s不能留空。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s不能留空。", field.Label)))
 		}
 		if hasValue {
-			return CorrectionChange{}, invalidCorrection("将%s留空时，请勿填写内容。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("将%s留空时，请勿填写内容。", field.Label)))
 		}
 		return CorrectionChange{Mode: catalog.CorrectionNull}, nil
 	case catalog.CorrectionSet:
 		if !hasValue {
 			if field.IsList {
-				return CorrectionChange{}, invalidCorrection("%s必须是文本列表。", field.Label)
+				return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s必须是文本列表。", field.Label)))
 			}
-			return CorrectionChange{}, invalidCorrection("请填写%s，或选择留空。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("请填写%s，或选择留空。", field.Label)))
 		}
 		return parseCorrectionValue(field, item.Value)
 	default:
-		return CorrectionChange{}, invalidCorrection("%s：修改方式无效。", field.Label)
+		return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s：修改方式无效。", field.Label)))
 	}
 }
 
@@ -151,18 +152,18 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	if field.IsYear {
 		var year int
 		if err := json.Unmarshal(raw, &year); err != nil || year < 1 || year > 9999 {
-			return CorrectionChange{}, invalidCorrection("年份须为 1 至 9,999 的整数。")
+			return CorrectionChange{}, invalidCorrection(i18n.Zh("年份须为 1 至 9,999 的整数。"))
 		}
 		return CorrectionChange{Mode: catalog.CorrectionSet, Year: year}, nil
 	}
 	if field.Name == "album_type" || field.Name == "album_types" {
 		var values []string
 		if err := json.Unmarshal(raw, &values); err != nil {
-			return CorrectionChange{}, invalidCorrection("%s必须是文本列表。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s必须是文本列表。", field.Label)))
 		}
 		types, valid := catalog.NormalizeAlbumTypes(values)
 		if !valid || len(types) == 0 {
-			return CorrectionChange{}, invalidCorrection("请从列表中选择专辑类型，最多选择 1 个主类型。")
+			return CorrectionChange{}, invalidCorrection(i18n.Zh("请从列表中选择专辑类型，最多选择 1 个主类型。"))
 		}
 		return CorrectionChange{Mode: catalog.CorrectionSet, AlbumTypes: types}, nil
 	}
@@ -172,7 +173,7 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	if field.Declaration.Editable {
 		value, valid := field.Declaration.ManualValue(raw)
 		if !valid {
-			return CorrectionChange{}, invalidCorrection("%s的格式无效。", field.Label)
+			return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s的格式无效。", field.Label)))
 		}
 		if field.Declaration.Kind != fieldresolve.Text || field.Name == "lyrics" {
 			return CorrectionChange{Mode: catalog.CorrectionSet, Value: value}, nil
@@ -181,14 +182,14 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
-		return CorrectionChange{}, invalidCorrection("%s必须是文本。", field.Label)
+		return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("%s必须是文本。", field.Label)))
 	}
 	text, err := normalizeCorrectionText(field, text)
 	if err != nil {
 		return CorrectionChange{}, err
 	}
 	if text == "" {
-		return CorrectionChange{}, invalidCorrection("请填写%s，或选择留空。", field.Label)
+		return CorrectionChange{}, invalidCorrection(i18n.Zh(fmt.Sprintf("请填写%s，或选择留空。", field.Label)))
 	}
 	return CorrectionChange{Mode: catalog.CorrectionSet, Text: text}, nil
 }
@@ -197,9 +198,9 @@ func normalizeCorrectionText(field catalog.CorrectableField, text string) (strin
 	text = metadata.NormalizeValue(text)
 	switch {
 	case !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0:
-		return "", invalidCorrection("%s含有不允许的字符。", field.Label)
+		return "", invalidCorrection(i18n.Zh(fmt.Sprintf("%s含有不允许的字符。", field.Label)))
 	case len(text) > maxCorrectionTextBytes:
-		return "", invalidCorrection("%s超过 %d 字节。", field.Label, maxCorrectionTextBytes)
+		return "", invalidCorrection(i18n.Zh(fmt.Sprintf("%s超过 %d 字节。", field.Label, maxCorrectionTextBytes)))
 	}
 	return text, nil
 }
@@ -207,14 +208,14 @@ func normalizeCorrectionText(field catalog.CorrectableField, text string) (strin
 func parseGenreCorrection(field catalog.CorrectableField, raw json.RawMessage) (CorrectionChange, error) {
 	var values []any
 	if err := json.Unmarshal(raw, &values); err != nil || values == nil {
-		return CorrectionChange{}, invalidCorrection("流派必须是文本列表。")
+		return CorrectionChange{}, invalidCorrection(i18n.Zh("流派必须是文本列表。"))
 	}
 	genres := []string{}
 	seen := map[string]bool{}
 	for _, value := range values {
 		text, ok := value.(string)
 		if !ok {
-			return CorrectionChange{}, invalidCorrection("流派必须是文本列表。")
+			return CorrectionChange{}, invalidCorrection(i18n.Zh("流派必须是文本列表。"))
 		}
 		text, err := normalizeCorrectionText(field, text)
 		if err != nil {
@@ -230,10 +231,10 @@ func parseGenreCorrection(field catalog.CorrectableField, raw json.RawMessage) (
 		}
 	}
 	if len(genres) == 0 {
-		return CorrectionChange{}, invalidCorrection("请至少填写一个流派，或选择留空。")
+		return CorrectionChange{}, invalidCorrection(i18n.Zh("请至少填写一个流派，或选择留空。"))
 	}
 	if len(genres) > maxCorrectionGenres {
-		return CorrectionChange{}, invalidCorrection("流派最多 20 个。")
+		return CorrectionChange{}, invalidCorrection(i18n.Zh("流派最多 20 个。"))
 	}
 	return CorrectionChange{Mode: catalog.CorrectionSet, Genres: genres}, nil
 }
@@ -530,14 +531,14 @@ func lockRelease(ctx context.Context, tx *sql.Tx, releaseID string, requireVisib
 	err := tx.QueryRowContext(ctx, `SELECT releases.edit_revision, releases.group_id::text, `+releasesql.ReleaseVisiblePredicate+` FROM releases WHERE releases.id=$1::uuid FOR UPDATE`, releaseID).
 		Scan(&locked.revision, &locked.groupID, &visible)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && requireVisible && !visible) {
-		return lockedRelease{}, operations.NotFound("not_found", "发行不存在。")
+		return lockedRelease{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
 	}
 	return locked, err
 }
 
 // errRevisionConflict 表示预期版本与发行当前的人工修改版本号不一致。
 func errRevisionConflict() error {
-	return operations.Conflict("revision_conflict", "此专辑已更新。请刷新后重试。")
+	return operations.Conflict("revision_conflict", i18n.Zh("此专辑已更新。请刷新后重试。"))
 }
 
 // CorrectionExecutor 返回字段修正的执行器，由 operations.Run 在事务里调用：锁发行行、核对预期版本、
@@ -589,7 +590,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 			}
 		}
 		if len(changedFields) == 0 {
-			return operations.Outcome{}, operations.Invalid("no_changes", "没有可修改的内容。")
+			return operations.Outcome{}, operations.Invalid("no_changes", i18n.Zh("没有可修改的内容。"))
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE releases SET edit_revision = edit_revision + 1 WHERE id=$1::uuid`, request.ReleaseID); err != nil {
 			return operations.Outcome{}, err

@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal/albumfavorites"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type ReleaseMergeRequest struct {
@@ -94,7 +95,7 @@ func releaseMergeExecutor(request ReleaseMergeRequest, check func(context.Contex
 			}
 		}
 		if request.Token != plan.Token {
-			return empty, operations.Conflict("merge_changed", "发行内容已在预览后变化。请重新预览。")
+			return empty, operations.Conflict("merge_changed", i18n.Zh("发行内容已在预览后变化。请重新预览。"))
 		}
 
 		before := mergeRecordState{Source: mergeRecordedSource{s.source, s.sourceRevision}, Target: s.target, Media: []mergeRecordedMedium{}}

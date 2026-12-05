@@ -132,7 +132,7 @@ func backgroundOutboundFailure(err error) error {
 	case "provider_timeout":
 		kind = provider.ErrorTimeout
 	}
-	return &provider.Error{Kind: kind, Code: problem.code, Message: problem.message}
+	return &provider.Error{Kind: kind, Code: problem.code, Message: problem.message.Zh}
 }
 
 func (h *Handlers) ProbeCurationModel(ctx context.Context, actor, model string, tools bool) (provider.Usage, error) {

@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -18,7 +19,7 @@ func (h *Handlers) releaseMergePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	sources := r.URL.Query()["source"]
 	if len(sources) != 1 {
-		h.writeOperationError(w, r, operations.Invalid("invalid_input", "请选择一个要并入的发行。"))
+		h.writeOperationError(w, r, operations.Invalid("invalid_input", i18n.Zh("请选择一个要并入的发行。")))
 		return
 	}
 	preview, err := h.governance.PreviewReleaseMerge(r.Context(), strings.ToLower(r.PathValue("id")), strings.ToLower(sources[0]))
@@ -27,9 +28,9 @@ func (h *Handlers) releaseMergePreview(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &failure):
 		h.writeOperationError(w, r, failure)
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 	case err != nil:
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_error", "无法加载发行合并预览。")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载发行合并预览。"))
 	default:
 		httpserver.WriteJSON(w, http.StatusOK, preview)
 	}
@@ -45,7 +46,7 @@ func (h *Handlers) mergeReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	key, ok := operations.NormalizeKey(r.Header.Get("Idempotency-Key"))
 	if !ok {
-		h.writeOperationError(w, r, operations.Invalid("invalid_input", "请求缺少 Idempotency-Key（UUID）。"))
+		h.writeOperationError(w, r, operations.Invalid("invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。")))
 		return
 	}
 	var body struct {
@@ -57,7 +58,7 @@ func (h *Handlers) mergeReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	change := governance.ReleaseMergeRequest{TargetID: strings.ToLower(r.PathValue("id")), SourceID: strings.ToLower(body.SourceID), Token: body.Token}
 	if !uuid.Valid(change.TargetID) || !uuid.Valid(change.SourceID) || change.TargetID == change.SourceID || change.Token == "" {
-		h.writeOperationError(w, r, operations.Invalid("invalid_input", "请选择两个不同的发行，并先查看合并预览。"))
+		h.writeOperationError(w, r, operations.Invalid("invalid_input", i18n.Zh("请选择两个不同的发行，并先查看合并预览。")))
 		return
 	}
 	result, err := operations.Run(r.Context(), h.database, operations.Spec{

@@ -27,7 +27,7 @@ it.each([
   const host = { page: null, playback: null, refreshData };
   const client = new QueryClient();
   const controller = createSessionController({ channel: null });
-  const viewer = { id, username: "curator", role: "admin" as const };
+  const viewer = { id, username: "curator", role: "admin" as const, locale: "zh-CN" as const };
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>

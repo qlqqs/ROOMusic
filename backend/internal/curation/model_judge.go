@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -119,7 +120,7 @@ type JudgeCursor struct {
 // 持久化模型答案和程序断点，在同一事务释放模型领取。
 func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAnswer) error {
 	if !answer.ValidHints() {
-		return operations.Invalid("invalid_input", "识别线索超过上限或编号无效")
+		return operations.Invalid("invalid_input", i18n.Zh("识别线索超过上限或编号无效"))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -134,7 +135,7 @@ func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAns
 		return err
 	}
 	if e, ok := entries[p.TargetID]; !ok || ReleaseDigest(e) != p.InputDigest || ReleaseIdentityDigest(e) != p.IdentityDigest {
-		return operations.Conflict("item_stale", "本地证据已变化")
+		return operations.Conflict("item_stale", i18n.Zh("本地证据已变化"))
 	}
 	raw, err := json.Marshal(answer)
 	if err != nil {
@@ -154,7 +155,7 @@ func (w *Writer) SubmitJudge(ctx context.Context, p PendingItem, answer JudgeAns
  AND input_digest=$3 AND identity_digest=$4 AND file_digest=curation_release_file_digest(target_id)
  AND NOT EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)
  AND target_id IN (SELECT id FROM curation_eligible_releases)`, p.TargetID, p.ID, p.InputDigest, p.IdentityDigest, model, p.ConversationID)
-	if err = requireChanged(r, err, "item_stale", "本地证据已变化"); err != nil {
+	if err = requireChanged(r, err, "item_stale", i18n.Zh("本地证据已变化")); err != nil {
 		return err
 	}
 	if err = ResolvePendingItem(ctx, tx, p.ID, p.ConversationID, "judge_submitted"); err != nil {
@@ -212,7 +213,7 @@ func negativeVerificationPair(ctx context.Context, tx *sql.Tx, p PendingItem, ma
 			err = artistPairNames(ctx, tx, pair)
 		}
 	} else {
-		return "", "", operations.Invalid("invalid_input", "艺人核对项无效。")
+		return "", "", operations.Invalid("invalid_input", i18n.Zh("艺人核对项无效。"))
 	}
 	if err != nil {
 		return "", "", err

@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/dspsettings/irload"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -65,29 +66,29 @@ func respond(w http.ResponseWriter, r *http.Request, status int, result any, err
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code, message := http.StatusInternalServerError, "internal", "DSP 设置暂时不可用。"
+	status, code, message := http.StatusInternalServerError, "internal", i18n.Zh("DSP 设置暂时不可用。")
 	var cfg *irload.CFGError
 	switch {
 	case errors.As(err, &cfg):
-		status, code, message = http.StatusBadRequest, "ir_cfg_invalid", fmt.Sprintf("CFG 文件第 %d 行的格式无效。", cfg.Line)
+		status, code, message = http.StatusBadRequest, "ir_cfg_invalid", i18n.Zh(fmt.Sprintf("CFG 文件第 %d 行的格式无效。", cfg.Line))
 	case errors.Is(err, irload.ErrTooLarge):
-		status, code, message = http.StatusRequestEntityTooLarge, "ir_too_large", "IR 文件或解码结果超过大小限制。"
+		status, code, message = http.StatusRequestEntityTooLarge, "ir_too_large", i18n.Zh("IR 文件或解码结果超过大小限制。")
 	case errors.Is(err, irload.ErrFormatUnsupported):
-		status, code, message = http.StatusBadRequest, "ir_format_unsupported", "不支持此 IR 文件的格式。"
+		status, code, message = http.StatusBadRequest, "ir_format_unsupported", i18n.Zh("不支持此 IR 文件的格式。")
 	case errors.Is(err, irload.ErrDecodeFailed):
-		status, code, message = http.StatusBadRequest, "ir_decode_failed", "无法解码 IR 文件。"
+		status, code, message = http.StatusBadRequest, "ir_decode_failed", i18n.Zh("无法解码 IR 文件。")
 	case errors.Is(err, dspsettings.ErrIRLimitReached):
-		status, code, message = http.StatusConflict, "ir_limit_reached", "最多保存 50 个 IR 文件。请先删除部分文件。"
+		status, code, message = http.StatusConflict, "ir_limit_reached", i18n.Zh("最多保存 50 个 IR 文件。请先删除部分文件。")
 	case errors.Is(err, dspsettings.ErrInvalidInput), errors.Is(err, zones.ErrInvalidInput):
-		status, code, message = http.StatusBadRequest, "invalid_input", "请求参数无效。"
+		status, code, message = http.StatusBadRequest, "invalid_input", i18n.Zh("请求参数无效。")
 	case errors.Is(err, dspsettings.ErrNotFound), errors.Is(err, zones.ErrNotFound):
-		status, code, message = http.StatusNotFound, "not_found", "内容不存在。"
+		status, code, message = http.StatusNotFound, "not_found", i18n.Zh("内容不存在。")
 	case errors.Is(err, dspsettings.ErrImportEmpty):
-		status, code, message = http.StatusBadRequest, "peq_import_empty", "没有可导入的滤波段。"
+		status, code, message = http.StatusBadRequest, "peq_import_empty", i18n.Zh("没有可导入的滤波段。")
 	case errors.Is(err, dspsettings.ErrPresetNameTaken):
-		status, code, message = http.StatusConflict, "peq_preset_name_taken", "预设名称已存在。"
+		status, code, message = http.StatusConflict, "peq_preset_name_taken", i18n.Zh("预设名称已存在。")
 	case errors.Is(err, dspsettings.ErrPresetLimit):
-		status, code, message = http.StatusConflict, "peq_preset_limit", "最多保存 200 个预设。请先删除部分预设。"
+		status, code, message = http.StatusConflict, "peq_preset_limit", i18n.Zh("最多保存 200 个预设。请先删除部分预设。")
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }

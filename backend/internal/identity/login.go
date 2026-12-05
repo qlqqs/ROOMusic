@@ -55,7 +55,7 @@ func CheckLogin(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userna
 	}
 	user := User{Username: username}
 	var hash string
-	err := db.QueryRowContext(ctx, "SELECT id::text,password_hash,role FROM users WHERE username=$1 AND disabled_at IS NULL", username).Scan(&user.ID, &hash, &user.Role)
+	err := db.QueryRowContext(ctx, "SELECT id::text,password_hash,role,locale FROM users WHERE username=$1 AND disabled_at IS NULL", username).Scan(&user.ID, &hash, &user.Role, &user.Locale)
 	found := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", nil, fmt.Errorf("read login user: %w", err)

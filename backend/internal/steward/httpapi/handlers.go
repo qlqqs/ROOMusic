@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/steward/memory"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
@@ -110,7 +111,7 @@ func (h *Handlers) routeWithMemberAccess(mux *http.ServeMux, pattern string, adm
 			return
 		}
 		if admin && user.Role != "admin" {
-			httpserver.WriteError(w, r, 403, "forbidden", "此操作需要管理员权限。")
+			httpserver.WriteError(w, r, 403, "forbidden", i18n.Zh("此操作需要管理员权限。"))
 			return
 		}
 		if user.Role != "admin" && !allowDisabled {

@@ -186,5 +186,5 @@ func failure(err error) error {
 		return &tool.Error{Code: "artist_catalog_preparing", Message: "艺人资料正在整理"}
 	}
 	_, code, message := operations.Problem(err)
-	return &tool.Error{Code: tool.ErrorCode(code), Message: message}
+	return &tool.Error{Code: tool.ErrorCode(code), Message: message.Zh}
 }

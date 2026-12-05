@@ -12,6 +12,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -19,13 +20,13 @@ import (
 type object map[string]json.RawMessage
 
 func invalidInput(w http.ResponseWriter, r *http.Request) {
-	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", "请求参数无效。")
+	httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("请求参数无效。"))
 }
 
 func decodeObject(w http.ResponseWriter, r *http.Request, empty bool, allowed ...string) (object, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_json", "请求格式无效。")
+		httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
 		return nil, false
 	}
 	body = bytes.TrimSpace(body)
@@ -33,7 +34,7 @@ func decodeObject(w http.ResponseWriter, r *http.Request, empty bool, allowed ..
 		return object{}, true
 	}
 	if !utf8.Valid(body) || !json.Valid(body) {
-		httpserver.WriteError(w, r, 400, "invalid_json", "请求格式无效。")
+		httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
 		return nil, false
 	}
 	if body[0] != '{' || !uniqueKeys(json.NewDecoder(bytes.NewReader(body))) {
@@ -137,7 +138,7 @@ func query(w http.ResponseWriter, r *http.Request, allowed ...string) (url.Value
 		}
 		if len(entries) != 1 || entries[0] == "" {
 			if key == "page" || key == "page_size" {
-				httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效。")
+				httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.Zh("分页参数无效。"))
 			} else {
 				invalidInput(w, r)
 			}
@@ -157,7 +158,7 @@ func parsePage(w http.ResponseWriter, r *http.Request, defaultSize, maxSize int,
 	}
 	page, size, err := httpserver.ParsePagination(r, defaultSize, maxSize)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_pagination", "分页参数无效。")
+		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.Zh("分页参数无效。"))
 		return personal.Page{}, false
 	}
 	result := personal.Page{Number: page, Size: size}

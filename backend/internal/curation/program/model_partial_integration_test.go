@@ -104,8 +104,8 @@ func TestPostgreSQL模型提交部分吻合补读异组(t *testing.T) {
 					t.Fatalf("两组均吻合时应拒绝提交并返回 track_count，得到 %v", err)
 				}
 				for _, want := range []string{"有多个同样匹配的发行组，无法确定。", original.Group.ID + "《" + original.Group.Title + "》", other.Group.ID + "《" + other.Group.Title + "》"} {
-					if !strings.Contains(failure.Message, want) {
-						t.Errorf("错误文本 %q 缺少 %q", failure.Message, want)
+					if !strings.Contains(failure.Message.Zh, want) {
+						t.Errorf("错误文本 %q 缺少 %q", failure.Message.Zh, want)
 					}
 				}
 				return

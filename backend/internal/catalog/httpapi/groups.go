@@ -6,6 +6,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -33,11 +34,11 @@ func (handlers *Handlers) listReleaseGroups(responseWriter http.ResponseWriter, 
 		result, err = handlers.store.ListReleaseGroups(request.Context(), params)
 	}
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载发行组。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载发行组。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -53,16 +54,16 @@ func (handlers *Handlers) releaseGroupDetail(responseWriter http.ResponseWriter,
 	}
 	groupID := request.PathValue("id")
 	if !uuid.Valid(groupID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "发行组标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("发行组标识无效。"))
 		return
 	}
 	detail, err := handlers.store.LoadReleaseGroup(request.Context(), groupID)
 	if errors.Is(err, catalog.ErrReleaseGroupNotFound) {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行组不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行组不存在。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载发行组。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载发行组。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, detail)
@@ -77,16 +78,16 @@ func (handlers *Handlers) releaseGroupComparison(responseWriter http.ResponseWri
 	}
 	groupID := request.PathValue("id")
 	if !uuid.Valid(groupID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "发行组标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("发行组标识无效。"))
 		return
 	}
 	comparison, err := handlers.store.LoadReleaseComparison(request.Context(), groupID)
 	if errors.Is(err, catalog.ErrReleaseGroupNotFound) {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行组不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行组不存在。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载发行对比。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载发行对比。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, comparison)

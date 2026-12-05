@@ -7,6 +7,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // listReleaseClaims 返回待认领的旧版本的一页（管理员）：已不可见、但留有人工修改的版本，按最后一次被看到的时间倒序。
@@ -17,16 +18,16 @@ func (handlers *Handlers) listReleaseClaims(responseWriter http.ResponseWriter, 
 	}
 	page, pageSize, err := httpserver.ParsePagination(request, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", "分页参数无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
 		return
 	}
 	result, err := handlers.governance.ListClaims(request.Context(), governance.ClaimListParams{Page: page, PageSize: pageSize})
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载待认领的发行。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载待认领的发行。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -54,11 +55,11 @@ func (handlers *Handlers) releaseClaim(responseWriter http.ResponseWriter, reque
 	}
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载待认领的发行。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载待认领的发行。"))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, detail)
 	}
@@ -77,11 +78,11 @@ func (handlers *Handlers) releaseClaimHints(responseWriter http.ResponseWriter, 
 	hints, err := handlers.governance.LoadClaimHints(request.Context(), releaseID)
 	switch {
 	case errors.Is(err, catalog.ErrReleaseNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
 	case errors.Is(err, catalog.ErrQuery):
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载认领提示。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载认领提示。"))
 	default:
 		httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{"items": hints})
 	}

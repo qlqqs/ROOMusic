@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -108,7 +109,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	r, ok := w.sources.ReleaseFinder("musicbrainz")
 	f, okRec := w.sources.RecordingFinder("musicbrainz")
 	if !ok || !okRec {
-		return MatchResult{}, operations.Conflict("source_disabled", "识别来源未启用")
+		return MatchResult{}, operations.Conflict("source_disabled", i18n.Zh("识别来源未启用"))
 	}
 	a, _ := w.sources.ArtistFinder("musicbrainz")
 	if u.fullRequery && hasRecheckableLink(e) {

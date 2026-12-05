@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -181,7 +182,7 @@ func partialGroupConflict(rows []sources.Release) error {
 		}
 	}
 	if len(labels) > 1 {
-		return operations.Conflict("track_count", "有多个同样匹配的发行组，无法确定。匹配的发行组："+strings.Join(labels, "、")+"。请勿重复提交同一编号。")
+		return operations.Conflict("track_count", i18n.Zh("有多个同样匹配的发行组，无法确定。匹配的发行组："+strings.Join(labels, "、")+"。请勿重复提交同一编号。"))
 	}
-	return operations.Conflict("track_count", "曲目数量不一致，无法从现有候选中确定唯一的部分匹配发行组。")
+	return operations.Conflict("track_count", i18n.Zh("曲目数量不一致，无法从现有候选中确定唯一的部分匹配发行组。"))
 }

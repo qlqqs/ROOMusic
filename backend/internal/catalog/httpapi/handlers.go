@@ -17,6 +17,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -129,17 +130,17 @@ const (
 func parseReleaseListParams(responseWriter http.ResponseWriter, request *http.Request) (catalog.ListParams, bool) {
 	page, pageSize, err := httpserver.ParsePagination(request, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", "分页参数无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
 		return catalog.ListParams{}, false
 	}
 	searchQuery, err := parseReleaseSearch(request)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_query", "搜索条件无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_query", i18n.Zh("搜索条件无效。"))
 		return catalog.ListParams{}, false
 	}
 	attentionRequired, err := parseReleaseAttention(request)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_attention", "检查筛选条件无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_attention", i18n.Zh("检查筛选条件无效。"))
 		return catalog.ListParams{}, false
 	}
 	return catalog.ListParams{Search: searchQuery, AttentionRequired: attentionRequired, Page: page, PageSize: pageSize}, true
@@ -157,11 +158,11 @@ func (handlers *Handlers) listReleases(responseWriter http.ResponseWriter, reque
 
 	result, err := handlers.store.ListReleases(request.Context(), params)
 	if errors.Is(err, catalog.ErrQuery) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "服务暂时不可用。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载发行。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载发行。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
@@ -178,7 +179,7 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 	}
 	releaseID := request.PathValue("id")
 	if !uuid.Valid(releaseID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "发行标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("发行标识无效。"))
 		return
 	}
 
@@ -207,7 +208,7 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 	if user.Role == "admin" {
 		merged, err := handlers.governance.LoadMergedReleases(request.Context(), releaseID)
 		if err != nil {
-			httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载已并入的发行。")
+			httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载已并入的发行。"))
 			return
 		}
 		response.MergedReleases = &merged
@@ -217,10 +218,10 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 
 func (handlers *Handlers) writeReleaseLoadError(responseWriter http.ResponseWriter, request *http.Request, err error) {
 	if errors.Is(err, catalog.ErrReleaseNotFound) {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
 		return
 	}
-	httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载发行。")
+	httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载发行。"))
 }
 
 func (handlers *Handlers) releaseEvidence(responseWriter http.ResponseWriter, request *http.Request) {
@@ -229,23 +230,23 @@ func (handlers *Handlers) releaseEvidence(responseWriter http.ResponseWriter, re
 	}
 	releaseID := request.PathValue("id")
 	if !uuid.Valid(releaseID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "发行标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("发行标识无效。"))
 		return
 	}
 	store := handlers.store
 	exists, err := store.ReleaseExists(request.Context(), releaseID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载整理证据。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载整理证据。"))
 		return
 	}
 	if !exists {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "发行不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("发行不存在。"))
 		return
 	}
 
 	result, err := store.LoadReleaseEvidence(request.Context(), releaseID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", "无法加载整理证据。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_error", i18n.Zh("无法加载整理证据。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, result)
@@ -258,16 +259,16 @@ func (handlers *Handlers) trackDetail(responseWriter http.ResponseWriter, reques
 	}
 	trackID := request.PathValue("id")
 	if !uuid.Valid(trackID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "曲目标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("曲目标识无效。"))
 		return
 	}
 	track, err := handlers.store.LoadTrackDetail(request.Context(), trackID)
 	if errors.Is(err, catalog.ErrTrackNotFound) {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载曲目详情。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载曲目详情。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, track)
@@ -282,16 +283,16 @@ func (handlers *Handlers) trackLyrics(responseWriter http.ResponseWriter, reques
 	}
 	trackID := request.PathValue("id")
 	if !uuid.Valid(trackID) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", "曲目标识无效。")
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_id", i18n.Zh("曲目标识无效。"))
 		return
 	}
 	lyrics, err := handlers.store.LoadTrackLyrics(request.Context(), trackID)
 	if errors.Is(err, catalog.ErrTrackNotFound) {
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", "曲目不存在。")
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", "无法加载歌词。")
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载歌词。"))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, lyrics)
@@ -306,17 +307,17 @@ func (handlers *Handlers) trackAnalysis(w http.ResponseWriter, r *http.Request) 
 	}
 	trackID := r.PathValue("id")
 	if !uuid.Valid(trackID) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", "曲目标识无效。")
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.Zh("曲目标识无效。"))
 		return
 	}
 	result, err := handlers.store.LoadTrackAnalysis(r.Context(), strings.ToLower(trackID), handlers.analysisVersion)
 	if errors.Is(err, catalog.ErrAnalysisTrackNotFound) {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "曲目不存在。")
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
 		return
 	}
 	if err != nil {
 		handlers.logger.ErrorContext(r.Context(), "曲目分析读取失败", "error", err)
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "暂时无法加载曲目分析。")
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("暂时无法加载曲目分析。"))
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, result)
@@ -330,7 +331,7 @@ func (handlers *Handlers) artworkResource(w http.ResponseWriter, r *http.Request
 	// 先鉴权、再确认资源存在，最后才比较校验值：未登录与不存在的资源不会因为带着匹配的 ETag 得到 304。
 	resource, err := handlers.artwork.Lookup(r.Context(), handlers.database, r.PathValue("id"))
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在。")
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("封面不存在。"))
 		return
 	}
 	// 资源标识是内容哈希加扩展名，同一个标识的字节永远不变，直接作为强校验值。private, no-cache 让浏览器每次显示前
@@ -342,7 +343,7 @@ func (handlers *Handlers) artworkResource(w http.ResponseWriter, r *http.Request
 	}
 	data, err := handlers.artwork.Read(resource)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", "封面不存在。")
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("封面不存在。"))
 		return
 	}
 	setArtworkCacheHeaders(w, resource)

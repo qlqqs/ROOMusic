@@ -37,7 +37,7 @@ func newSubsonicTestApplication(t *testing.T) *integrationTestApplication {
 func setupSubsonicAdmin(t *testing.T, a *integrationTestApplication) integrationTestUser {
 	t.Helper()
 	response := a.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody(subsonicAdmin, subsonicPassword), nil, nil)
-	requireIdentityBody(t, response, http.StatusCreated, subsonicAdmin, "admin")
+	requireIdentityBody(t, response, http.StatusCreated, subsonicAdmin, "admin", "locale")
 	return loginPasswordUser(t, a, subsonicAdmin, subsonicPassword, "admin")
 }
 

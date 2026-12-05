@@ -58,6 +58,9 @@ output cannot grant that capability.
 
 ## REST Error Contract
 
+请求头 `X-ROOMusic-Locale` 接受 `zh-CN` 和 `en`；缺省或未知值按简体中文处理。
+分类报错传递 `i18n.Text`，由 `httpserver.WriteError` 或 `WriteErrorDetails` 根据请求上下文选出 `error.message` 字符串。过渡期间缺少英文时显示中文。
+
 Planned versioned REST shape:
 
 ```json

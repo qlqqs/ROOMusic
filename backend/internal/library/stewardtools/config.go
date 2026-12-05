@@ -238,7 +238,7 @@ func configError(err error) error {
 	}
 	var rootErr *library.RootOperationError
 	if errors.As(err, &rootErr) {
-		return &tool.Error{Code: tool.ErrorCode(rootErr.Code), Message: rootErr.Message}
+		return &tool.Error{Code: tool.ErrorCode(rootErr.Code), Message: rootErr.Message.Zh}
 	}
 	switch {
 	case errors.Is(err, library.ErrScanNotFound):

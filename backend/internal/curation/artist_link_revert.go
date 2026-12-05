@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type artistLinkKind struct{}
@@ -56,7 +57,7 @@ func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows 
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count != int64(len(rows)) {
-		return operations.Conflict("revert_conflict", "原艺人资料的归属或内容已变化。")
+		return operations.Conflict("revert_conflict", i18n.Zh("原艺人资料的归属或内容已变化。"))
 	}
 	return err
 }
@@ -170,7 +171,7 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	message := conflicts[r.ID]
 	forced := operations.ForcedRevert(ctx) || operations.FreshRedoID(ctx) != ""
 	if message != "" && !forced {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", message)
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(message))
 	}
 	// 归属冲突时仅撤销对应，保留后续图片和简介。
 	restoreMedia := message == ""

@@ -228,11 +228,11 @@ func requireStewardGroupingFailure(t *testing.T, writer *curation.Writer, caller
 	_, err := writer.SubmitStewardGrouping(t.Context(), input, caller.User.ID, uuid.New(), "steward-grouping-test", operations.Origin{Source: "chat"})
 	_, got, msg := operations.Problem(err)
 	if err == nil || got != code {
-		t.Fatalf("归组请求错误 = %v（%s %q），期望 %s", err, got, msg, code)
+		t.Fatalf("归组请求错误 = %v（%s %q），期望 %s", err, got, msg.Zh, code)
 	}
 	for _, detail := range details {
-		if !strings.Contains(msg, detail) {
-			t.Errorf("错误 %s 的原因 %q 缺少 %q", got, msg, detail)
+		if !strings.Contains(msg.Zh, detail) {
+			t.Errorf("错误 %s 的原因 %q 缺少 %q", got, msg.Zh, detail)
 		}
 	}
 }

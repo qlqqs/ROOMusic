@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 	"golang.org/x/net/html"
@@ -102,7 +103,7 @@ func (a adapter) checkImagePage(ctx context.Context, page, asset string) error {
 		return sources.ErrTryLater
 	}
 	if res.StatusCode != http.StatusOK {
-		return operations.Conflict("no_evidence", "未取得图片出处")
+		return operations.Conflict("no_evidence", i18n.Zh("未取得图片出处"))
 	}
 	z := html.NewTokenizer(io.LimitReader(res.Body, 2<<20))
 	for {
@@ -144,7 +145,7 @@ func (a adapter) checkImagePage(ctx context.Context, page, asset string) error {
 			}
 		}
 	}
-	return operations.Conflict("no_evidence", "出处页没有引用拟提交的图片")
+	return operations.Conflict("no_evidence", i18n.Zh("出处页没有引用拟提交的图片"))
 }
 
 func missingPageEvidence(err error) bool {
@@ -161,7 +162,7 @@ func missingPageEvidence(err error) bool {
 
 func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curation.PendingItem, urls []string) ([]string, []curation.VerificationCitation, error) {
 	if run.EvidencePage == nil {
-		return nil, nil, operations.Conflict("no_evidence", "需要本项读取的出处页")
+		return nil, nil, operations.Conflict("no_evidence", i18n.Zh("需要本项读取的出处页"))
 	}
 	var local struct {
 		Names []string `json:"names"`
@@ -189,7 +190,7 @@ func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curati
 			}
 		}
 		if start < 0 {
-			return nil, nil, operations.Conflict("no_evidence", "出处未提及该艺人")
+			return nil, nil, operations.Conflict("no_evidence", i18n.Zh("出处未提及该艺人"))
 		}
 		proof = append(proof, curation.VerificationCitation{URL: ref, Quote: string(text[max(0, start-500):min(len(text), start+1500)])})
 	}

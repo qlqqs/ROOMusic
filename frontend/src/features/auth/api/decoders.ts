@@ -8,6 +8,8 @@ const viewerDecoder = d.object({
   id: d.uuid(),
   username: d.string({ min: 1 }),
   role: d.oneOf(userRoles),
+  // 账号语言：管家按它写回复；还没设过时为 null，由应用补写当前界面语言。
+  locale: d.nullable(d.oneOf(["zh-CN", "en"] as const)),
 });
 
 export const decodeViewer = d.defineDecoder(viewerDecoder);
@@ -17,6 +19,9 @@ const setupStatusDecoder = d.object({ setup_required: d.boolean() });
 
 export const decodeSetupStatus = d.defineDecoder(setupStatusDecoder);
 export type SetupStatusDTO = d.Infer<typeof setupStatusDecoder>;
+
+// PUT /auth/me/locale 成功是 204，没有响应体。
+export const decodeLocaleSaved = d.defineDecoder((): null => null);
 
 export const decodeLoggedOut = d.defineDecoder(d.object({ logged_out: d.literal(true) }));
 

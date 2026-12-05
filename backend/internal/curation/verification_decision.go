@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -31,7 +32,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 	id = strings.ToLower(id)
 	in.Reason = strings.TrimSpace(in.Reason)
 	if !ok || !uuid.Valid(id) || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
-		return out, operations.Invalid("invalid_input", "核对项编号和请求标识须有效，理由须为 1 至 1,000 字。")
+		return out, operations.Invalid("invalid_input", i18n.Zh("核对项编号和请求标识须有效，理由须为 1 至 1,000 字。"))
 	}
 	resolution := in.Verdict
 	switch in.Verdict {
@@ -39,7 +40,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 	case "keep":
 		resolution = "kept"
 	default:
-		return out, operations.Invalid("invalid_input", "请选择同一艺人、不同艺人或保留现状。")
+		return out, operations.Invalid("invalid_input", i18n.Zh("请选择同一艺人、不同艺人或保留现状。"))
 	}
 	spec := operations.Spec{Type: operations.TypeVerificationDecision, ActorID: actor, Key: key, RequestID: requestID, Fingerprint: operations.Fingerprint([]any{operations.TypeVerificationDecision, id, in})}
 	origin := operations.Origin{Source: "web", ConfirmedBy: actor, DecisionReason: in.Reason}
@@ -61,16 +62,16 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 		}
 		item, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE id=$1 FOR UPDATE`, id))
 		if errors.Is(err, sql.ErrNoRows) {
-			return operations.NotFound("not_found", "核对项不存在。")
+			return operations.NotFound("not_found", i18n.Zh("核对项不存在。"))
 		}
 		if err != nil {
 			return err
 		}
 		if item.Kind != "verify_artist_credit" && item.Kind != "verify_artist_merge" {
-			return operations.Invalid("invalid_input", "该项不属于艺人身份核对。")
+			return operations.Invalid("invalid_input", i18n.Zh("该项不属于艺人身份核对。"))
 		}
 		if item.Status != "shelved" && !(item.Status == "resolved" && item.Resolution != nil && *item.Resolution == "undetermined") {
-			return operations.Conflict("item_stale", "此核对项的状态已变化。")
+			return operations.Conflict("item_stale", i18n.Zh("此核对项的状态已变化。"))
 		}
 		release, err := governance.LockAutoRelease(ctx, tx, item.TargetID)
 		if err != nil {
@@ -117,7 +118,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 					}
 					if oldPair == nil {
 						res, insertErr := tx.ExecContext(ctx, `INSERT INTO curation_artist_negative_pairs(name_low,name_high,reason,model) VALUES($1,$2,$3,'manual') ON CONFLICT DO NOTHING`, low, high, in.Reason)
-						err = requireChanged(res, insertErr, "item_stale", "此艺人组合已有其他核对结论。")
+						err = requireChanged(res, insertErr, "item_stale", i18n.Zh("此艺人组合已有其他核对结论。"))
 					}
 				} else if item.RejudgingDifferent() {
 					_, err = tx.ExecContext(ctx, `DELETE FROM curation_artist_negative_pairs WHERE name_low=$1 AND name_high=$2`, low, high)

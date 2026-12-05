@@ -3,6 +3,8 @@ package operations
 import (
 	"context"
 	"database/sql"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 启动与写入先取得同一把事务锁，再用新快照读取运行状态。备份开始前已放行的修改会先提交。
@@ -24,7 +26,7 @@ func GuardRedoWrite(ctx context.Context, tx *sql.Tx, manual bool) error {
 		return err
 	}
 	if blocked {
-		return Conflict("redo_running", "全库重扫正在进行。请等待当前任务结束。")
+		return Conflict("redo_running", i18n.Zh("全库重扫正在进行。请等待当前任务结束。"))
 	}
 	return nil
 }

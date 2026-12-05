@@ -8,6 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/insights"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func Register(mux *http.ServeMux, guard *identity.Guard, s *insights.Service, sourceURL string) {
@@ -26,7 +27,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *insights.Service, so
 		}
 	}
 	unavailable := func(w http.ResponseWriter, r *http.Request) {
-		httpserver.WriteError(w, r, 503, "insights_unavailable", "统计设置暂不可用。")
+		httpserver.WriteError(w, r, 503, "insights_unavailable", i18n.Zh("统计设置暂不可用。"))
 	}
 	status := func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Status(r.Context())
@@ -45,12 +46,12 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *insights.Service, so
 			return
 		}
 		if in.Enabled == nil {
-			httpserver.WriteError(w, r, 400, "invalid_input", "请指定是否启用匿名统计。")
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请指定是否启用匿名统计。"))
 			return
 		}
 		err := s.SetEnabled(r.Context(), *in.Enabled)
 		if errors.Is(err, insights.ErrForcedOff) {
-			httpserver.WriteError(w, r, 409, "insights_forced_off", "匿名统计已在部署设置中停用。")
+			httpserver.WriteError(w, r, 409, "insights_forced_off", i18n.Zh("匿名统计已在部署设置中停用。"))
 			return
 		}
 		if err != nil {

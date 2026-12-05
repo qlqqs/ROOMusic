@@ -8,6 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -35,17 +36,17 @@ type ReleaseMergeApplied struct {
 func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (ReleaseMergeApplied, error) {
 	var applied ReleaseMergeApplied
 	if !uuid.Valid(r.ItemID) || r.Source.Kind != "model" {
-		return applied, operations.Invalid("invalid_input", "此并入操作需要模型来源和待定项。")
+		return applied, operations.Invalid("invalid_input", i18n.Zh("此并入操作需要模型来源和待定项。"))
 	}
 	conversation := r.ConversationID
 	if r.ConfirmedBy == "" {
 		run, ok := ModelRunFrom(ctx)
 		if !ok || run.PendingItemID != r.ItemID || !uuid.Valid(run.ActorID) || !uuid.Valid(run.ConversationID) || !uuid.Valid(r.BatchID) || NormalizeProvider(run.Model) != r.Source.Provider {
-			return applied, operations.Conflict("out_of_batch", "待定项不属于本次模型运行。")
+			return applied, operations.Conflict("out_of_batch", i18n.Zh("待定项不属于本次模型运行。"))
 		}
 		conversation = run.ConversationID
 	} else if !uuid.Valid(r.ExceptionID) {
-		return applied, operations.Invalid("invalid_input", "请先选择要采纳并入建议的例外项。")
+		return applied, operations.Invalid("invalid_input", i18n.Zh("请先选择要采纳并入建议的例外项。"))
 	}
 	item, err := w.PendingItem(ctx, r.ItemID)
 	if err != nil {
@@ -72,7 +73,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 				return err
 			}
 			if !valid {
-				return operations.Conflict("out_of_batch", "批次不属于本次模型运行。")
+				return operations.Conflict("out_of_batch", i18n.Zh("批次不属于本次模型运行。"))
 			}
 		}
 		if r.ConfirmedBy != "" {
@@ -83,7 +84,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 				return err
 			}
 			if !valid {
-				return operations.Conflict("exception_stale", "例外或待定项已变更。")
+				return operations.Conflict("exception_stale", i18n.Zh("例外或待定项已变更。"))
 			}
 		}
 		if err := CheckMatchItem(ctx, tx, item, conversation, r.ConfirmedBy != ""); err != nil {
@@ -97,7 +98,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 			return err
 		}
 		if p.inputDigest() != item.InputDigest {
-			return operations.Conflict("item_stale", "发行并入待定项的摘要已更新。")
+			return operations.Conflict("item_stale", i18n.Zh("发行并入待定项的摘要已更新。"))
 		}
 		if r.CheckPreview != nil {
 			return r.CheckPreview(preview)
@@ -132,7 +133,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 // MergeProgramEdition 只接受能逐碟逐轨证实的同版互补发行。
 func (w *Writer) MergeProgramEdition(ctx context.Context, edition sources.Release, preview governance.ReleaseMergePreview, source Source, batch, key string) error {
 	if source.Kind != "source" || source.Provider != "musicbrainz" || !uuid.Valid(batch) {
-		return operations.Invalid("invalid_input", "自动并入需要 MusicBrainz 来源和自动整理批次。")
+		return operations.Invalid("invalid_input", i18n.Zh("自动并入需要 MusicBrainz 来源和自动整理批次。"))
 	}
 	request := governance.ReleaseMergeRequest{TargetID: preview.Target.ID, SourceID: preview.Source.ID, Token: preview.Token}
 	spec, err := w.sourceSpec(ctx, operations.TypeReleaseAutoMerge, request.TargetID, operations.Fingerprint(request), source, batch, key, "", "", "")
@@ -157,7 +158,7 @@ func (w *Writer) MergeProgramEdition(ctx context.Context, edition sources.Releas
 			return err
 		}
 		if pair.Target.ExternalID != edition.ID || !coversEdition(edition, current, entries) {
-			return operations.Conflict("item_stale", "发行的曲目对应或碟序已变化。")
+			return operations.Conflict("item_stale", i18n.Zh("发行的曲目对应或碟序已变化。"))
 		}
 		return nil
 	}))

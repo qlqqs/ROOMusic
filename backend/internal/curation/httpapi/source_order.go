@@ -5,6 +5,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func (h *Handlers) listSourceOrders(w http.ResponseWriter, r *http.Request, _ identity.User) {
@@ -21,7 +22,7 @@ func (h *Handlers) setSourceOrder(w http.ResponseWriter, r *http.Request, _ iden
 		return
 	}
 	if body.Version == nil || *body.Version < 0 || body.Sources == nil {
-		h.respond(w, r, nil, operations.Invalid("invalid_input", "请提供当前设置版本和完整的来源列表。"))
+		h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.Zh("请提供当前设置版本和完整的来源列表。")))
 		return
 	}
 	item, err := h.sources.SetOrder(r.Context(), r.PathValue("capability"), *body.Version, body.Sources)

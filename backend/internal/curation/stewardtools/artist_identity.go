@@ -8,6 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -165,7 +166,7 @@ func (a adapter) resolveIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 			return nil, err
 		}
 		if proof.Contradicted {
-			return nil, toolError(operations.Conflict("no_evidence", "身份对应缺少网页佐证"))
+			return nil, toolError(operations.Conflict("no_evidence", i18n.Zh("身份对应缺少网页佐证")))
 		}
 	}
 	batch, err := run.Batch(ctx)

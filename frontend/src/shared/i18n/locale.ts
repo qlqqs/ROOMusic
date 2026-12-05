@@ -52,8 +52,16 @@ export function currentLocale(): Locale {
   return current().locale;
 }
 
-/** 写入偏好后整页重载；存不下时只换本次页面的语言。 */
-export function setLocalePreference(preference: LocalePreference): void {
+let accountSync: ((locale: Locale) => Promise<unknown>) | null = null;
+
+/** 已登录时由应用装配注册：切换语言时先把解析后的语言存到账号（管家按账号语言写），失败不拦切换。 */
+export function setAccountLocaleSync(sync: ((locale: Locale) => Promise<unknown>) | null): void {
+  accountSync = sync;
+}
+
+/** 写入偏好后整页重载；存不下时只换本次页面的语言。已登录时先同步账号语言。 */
+export async function setLocalePreference(preference: LocalePreference): Promise<void> {
+  if (accountSync !== null) await accountSync(resolveLocale(preference, browserLanguages())).catch(() => undefined);
   try {
     if (preference === "system") window.localStorage.removeItem(LOCALE_STORAGE_KEY);
     else window.localStorage.setItem(LOCALE_STORAGE_KEY, preference);

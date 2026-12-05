@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -36,7 +37,7 @@ func (w *Writer) externalSpec(ctx context.Context, kind, targetField, targetID, 
 		validID = validPluginExternalID
 	}
 	if !validID(externalID) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "外部编号无效")
+		return operations.Spec{}, operations.Invalid("invalid_input", i18n.Zh("外部编号无效"))
 	}
 	fingerprint := operations.Fingerprint(map[string]any{"type": kind, targetField: targetID, "content_hash": hash, "provider": source.Provider, "external_id": externalID})
 	return w.sourceSpec(ctx, kind, targetID, fingerprint, source, batchID, key, requestID, "", "")
@@ -53,10 +54,10 @@ func validPluginExternalID(id string) bool {
 func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint string, source Source, batchID, key, requestID, confirmedBy, conversation string) (operations.Spec, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(targetID) || (batchID != "" && !uuid.Valid(batchID)) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "目标、整理批次或请求标识无效。")
+		return operations.Spec{}, operations.Invalid("invalid_input", i18n.Zh("目标、整理批次或请求标识无效。"))
 	}
 	if (source.Kind != "source" && source.Kind != "model") || !externalProviderPattern.MatchString(source.Provider) || len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, 0) {
-		return operations.Spec{}, operations.Invalid("invalid_input", "来源或依据无效。")
+		return operations.Spec{}, operations.Invalid("invalid_input", i18n.Zh("来源或依据无效。"))
 	}
 	actor, err := w.writerActor(ctx, batchID, confirmedBy, conversation)
 	if err != nil {
@@ -73,7 +74,7 @@ func checkExternalWriter(ctx context.Context, tx *sql.Tx, spec operations.Spec) 
 		return err
 	}
 	if actor != spec.ActorID {
-		return operations.Conflict("curation_disabled", "启用自动整理的管理员已变化。请重试。")
+		return operations.Conflict("curation_disabled", i18n.Zh("启用自动整理的管理员已变化。请重试。"))
 	}
 	if spec.BatchID != "" {
 		return requireOpenBatch(ctx, tx, spec.BatchID)
@@ -83,7 +84,7 @@ func checkExternalWriter(ctx context.Context, tx *sql.Tx, spec operations.Spec) 
 
 func (a *ExternalApplied) skip(reason string) (operations.Outcome, error) {
 	a.Skipped = reason
-	return operations.Outcome{}, operations.Conflict("nothing_to_apply", "没有需要补充的内容")
+	return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("没有需要补充的内容"))
 }
 
 func externalOutcome(ctx context.Context, release *governance.LockedAutoRelease, before, after any) (operations.Outcome, error) {
@@ -106,7 +107,7 @@ type artworkValue struct {
 func (w *Writer) ApplyArtwork(ctx context.Context, request ArtworkRequest) (ExternalApplied, error) {
 	stored, err := w.artworks.Describe(request.Data)
 	if err != nil {
-		return ExternalApplied{}, operations.Invalid("invalid_input", "封面图片无效")
+		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.Zh("封面图片无效"))
 	}
 	id := strings.ToLower(request.ReleaseID)
 	spec, err := w.externalSpec(ctx, operations.TypeReleaseExternalArtwork, "release_id", id, stored.Hash, request.Source, request.ExternalID, request.BatchID, request.Key, request.RequestID)
@@ -230,7 +231,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Class == operations.ClassNotFound {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", "补全信息所属的发行已移除。")
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("补全信息所属的发行已移除。"))
 		}
 		return operations.Outcome{}, err
 	}
@@ -248,7 +249,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 		return operations.Outcome{}, err
 	}
 	if n == 0 && !fresh {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", "补全的信息已移除，或已由其他操作替换。")
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("补全的信息已移除，或已由其他操作替换。"))
 	}
 	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
 		return operations.Outcome{}, err

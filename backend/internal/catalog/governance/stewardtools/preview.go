@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -39,7 +40,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 	case "correct_track":
 		state, err := a.reads.LoadTrackCorrectionState(ctx, p.TrackID)
 		if errors.Is(err, catalog.ErrTrackNotFound) || err == nil && state.ReleaseID != p.ReleaseID {
-			return result, operations.NotFound("not_found", "曲目不存在")
+			return result, operations.NotFound("not_found", i18n.Zh("曲目不存在"))
 		}
 		if err != nil {
 			return result, err
@@ -131,7 +132,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 			return result, err
 		}
 		if merge.Token != p.Token {
-			return result, operations.Conflict("merge_changed", "合并预览已变化，请重新预览")
+			return result, operations.Conflict("merge_changed", i18n.Zh("合并预览已变化，请重新预览"))
 		}
 		result.Target = merge.Target.Title
 		add("source", merge.Source, merge.Target)
