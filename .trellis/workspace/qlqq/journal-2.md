@@ -1708,3 +1708,28 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 109: 统一翻页组件
+<!-- trellis-session: v=2 fp=bfaa55d7ab3a1094 -->
+
+**Date**: 2026-12-05
+**Task**: 统一翻页组件
+**Branch**: `main`
+
+### Summary
+
+全站翻页统一为页码条（设计稿 B：当前页金色浅底，窄屏收成 ‹ 5 / 20 ›）；支持 hasMore 与按钮模式、align=end；删除 SearchPagination 与两个对话框手写翻页；修复路由 Link 把第 1 页标成 aria-current（activeOptions exact）；Codex 补 pageWindow 与组件单测、更新 9 个 e2e spec；更新组件目录与设计指南；已推送 main。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e39b921e` | feat(ui): 统一翻页为页码条，删除搜索与对话框里各自的翻页写法 |
+| `ad094a30` | fix(ui): 翻页链接按完整查询参数判断当前页，不再把第 1 页标成 aria-current |
+| `52a04021` | test(ui): 翻页组件与页码窗口的单测，更新受影响的页面单测与 e2e |
+| `41a6e60c` | docs(ui): 记录统一后的翻页组件合同与样式 |
+
+### Status
+
+[OK] **Completed**
