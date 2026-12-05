@@ -12,6 +12,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 待认领的读取（阶段 M4 第三项，只有管理员）：列表、一个旧版本的详情（留着的修改明细与推荐），以及专辑详情用的“可能接替了……”提示。
@@ -133,7 +134,7 @@ func (columns *claimEntryColumns) finish(ctx context.Context, database catalog.Q
 	entry := columns.entry
 	entry.Release.Year = releasesql.IntPointerFromNull(columns.year)
 	entry.Release.Edition = releasesql.StringPointerFromNull(columns.edition)
-	entry.Location.RootName, entry.Location.Directory = claimLocation(columns.rootName, columns.directory)
+	entry.Location.RootName, entry.Location.Directory = claimLocation(ctx, columns.rootName, columns.directory)
 	entry.Holds.Corrections, entry.Holds.Reviews = identifiers(columns.corrections), identifiers(columns.reviews)
 	for _, issue := range entry.Holds.Reviews {
 		if strings.Contains(issue, ":") {
@@ -152,10 +153,10 @@ func (columns *claimEntryColumns) finish(ctx context.Context, database catalog.Q
 }
 
 // claimLocation 返回旧版本最后所在的位置：扫描目录的显示名，以及经 releasesql.SafeRelativeSourceRef 清理过的相对目录（不安全或为空时是空串）。
-func claimLocation(rootName, directory sql.NullString) (string, string) {
+func claimLocation(ctx context.Context, rootName, directory sql.NullString) (string, string) {
 	name := strings.TrimSpace(rootName.String)
 	if name == "" {
-		name = "未命名的扫描目录"
+		name = i18n.T("未命名的扫描目录", "Unnamed scan folder").In(i18n.FromContext(ctx))
 	}
 	if !directory.Valid || strings.TrimSpace(directory.String) == "" {
 		return name, ""

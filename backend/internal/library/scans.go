@@ -12,6 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -292,40 +293,40 @@ func safeDiagnosticKind(kind string) string {
 
 const incompleteFileMessage = "文件不完整，可能还在下载"
 
-func safeDiagnosticMessage(kind, _ string) string {
+func safeDiagnosticMessage(kind, _ string, locale i18n.Locale) string {
 	switch kind {
 	case "root_empty":
-		return "目录是空的，可能还没挂载"
+		return i18n.T("目录是空的，可能还没挂载", "The directory is empty. It may not be mounted.").In(locale)
 	case "artwork_unreadable":
-		return "封面文件读不了"
+		return i18n.T("封面文件读不了", "The cover image file could not be read.").In(locale)
 	case "root_unavailable":
-		return "注册目录当前不可用"
+		return i18n.T("注册目录当前不可用", "The registered music folder is unavailable.").In(locale)
 	case "walk_error":
-		return "文件夹读不了"
+		return i18n.T("文件夹读不了", "The folder could not be read.").In(locale)
 	case "broken_or_escaped_link":
-		return "文件链接目标不可安全读取"
+		return i18n.T("文件链接目标不可安全读取", "The file link target could not be read safely.").In(locale)
 	case "unsupported_cue":
-		return "CUE 文件无法安全处理"
+		return i18n.T("CUE 文件无法安全处理", "The CUE file could not be processed safely.").In(locale)
 	case "parse_failure":
-		return "音频文件解析失败"
+		return i18n.T("音频文件解析失败", "The audio file could not be parsed.").In(locale)
 	case "unsupported_format":
-		return "音频格式暂不支持"
+		return i18n.T("音频格式暂不支持", "This audio format is unsupported.").In(locale)
 	case "incomplete_file":
-		return incompleteFileMessage
+		return i18n.T(incompleteFileMessage, "The file is incomplete. It may still be downloading.").In(locale)
 	case "staging_write_failure", "staging_read_failure":
-		return "扫描观察暂存失败"
+		return i18n.T("扫描观察暂存失败", "Scan observations could not be staged.").In(locale)
 	case "non_regular_file":
-		return "音频来源不是普通文件"
+		return i18n.T("音频来源不是普通文件", "The audio source is not a regular file.").In(locale)
 	case "catalog_write_failure":
-		return "发行目录保存失败"
+		return i18n.T("发行目录保存失败", "The release catalog could not be saved.").In(locale)
 	case "artwork_failure":
-		return "封面处理失败"
+		return i18n.T("封面处理失败", "The cover image could not be processed.").In(locale)
 	case "rip_log_unreadable":
-		return "抓轨日志无法读取"
+		return i18n.T("抓轨日志无法读取", "The ripping log could not be read.").In(locale)
 	case "database_error":
-		return "扫描数据库操作失败"
+		return i18n.T("扫描数据库操作失败", "A scan database operation failed.").In(locale)
 	default:
-		return "扫描发现需要检查的问题"
+		return i18n.T("扫描发现需要检查的问题", "The scan found an issue that needs review.").In(locale)
 	}
 }
 
@@ -610,7 +611,7 @@ func (service *Service) Diagnostics(ctx context.Context, scanID string) (Diagnos
 		if err := rows.Scan(&id, &kind, &relativePath, &message); err != nil {
 			return DiagnosticsPage{}, err
 		}
-		item := Diagnostic{ID: id, Kind: safeDiagnosticKind(kind), Message: safeDiagnosticMessage(kind, message)}
+		item := Diagnostic{ID: id, Kind: safeDiagnosticKind(kind), Message: safeDiagnosticMessage(kind, message, i18n.FromContext(ctx))}
 		if safePath, safe := catalog.SafeRelativeSourceRef(relativePath); safe {
 			item.Path = &safePath
 		}

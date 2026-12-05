@@ -220,13 +220,13 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 			return ExternalApplied{}, operations.Conflict("out_of_batch", i18n.T("网络搜索资料需要已领取的艺人待定项", "Details from web search require a claimed pending artist item"))
 		}
 		conversation, itemID, model = run.ConversationID, run.PendingItemID, run.Model
-		source.Kind, source.Basis = "model", "艺人身份待定项 "+itemID
+		source.Kind, source.BasisText = "model", i18n.Tf("艺人身份待定项 %s", "Pending artist identity item %s", itemID)
 	case validMB:
-		source.Basis = "MusicBrainz 艺人 " + link.ExternalID
+		source.BasisText = i18n.Tf("MusicBrainz 艺人 %s", "MusicBrainz artist %s", link.ExternalID)
 	case validWD:
 		source.Basis = "Wikidata " + link.ExternalID
 	case link == (ArtistMediaLink{}) && r.value.Name != "" && strings.HasPrefix(r.value.Source, "plugin:"):
-		source.Basis = "按本地艺人名查询"
+		source.BasisText = i18n.T("按本地艺人名查询", "Looked up by local artist name")
 	default:
 		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.T("艺人资料缺少有效依据", "The artist details lack valid evidence"))
 	}

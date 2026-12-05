@@ -107,14 +107,15 @@ func (handlers *Handlers) listOperationGroups(w http.ResponseWriter, r *http.Req
 			return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Type, b.Type))
 		})
 		if !item.Revertable {
-			reason := "当前无法撤销"
+			reason := i18n.T("当前无法撤销", "Undo is currently unavailable.")
 			switch {
 			case item.Type == operations.TypeRevert:
-				reason = "已完成"
+				reason = i18n.T("已完成", "Completed")
 			case allReverted:
-				reason = "已撤销"
+				reason = i18n.T("已撤销", "Undone")
 			}
-			item.NotRevertibleReason = &reason
+			detail := reason.In(i18n.FromContext(ctx))
+			item.NotRevertibleReason = &detail
 		}
 		item.FieldSummary, err = operations.SummarizeFields(group, descriptions)
 		if err != nil {

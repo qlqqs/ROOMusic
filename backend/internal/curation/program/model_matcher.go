@@ -389,6 +389,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		opt.Source.WriterLevel = catalog.LevelModelExternal
 	}
 	if proof != nil && proof.Method != "" {
+		opt.Source.BasisText = i18n.Text{}
 		opt.Source.Basis = proof.Method
 		p.links.Method = proof.Method
 	}

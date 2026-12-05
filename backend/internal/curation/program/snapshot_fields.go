@@ -119,7 +119,7 @@ func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer
 }
 
 func writeSnapshotFields(ctx context.Context, w *curation.Writer, p matchWritePlan, request curation.LinkRequest, write matchStep, record func(string)) error {
-	source := curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: request.Source.Basis,
+	source := curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, BasisText: request.Source.BasisText, Basis: request.Source.Basis,
 		MatchOperationID: request.Source.MatchOperationID, Snapshot: &curation.ReleaseFieldSnapshot{ID: p.snapshotID, FetchedAt: p.snapshotFetchedAt, FileDigest: p.evidence.FileDigest}}
 	if len(p.fields) > 0 {
 		if err := write(ctx, "release_snapshot_fields", func(batch, key string) error {

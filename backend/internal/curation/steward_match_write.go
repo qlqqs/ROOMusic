@@ -46,6 +46,7 @@ func (w *Writer) runMatchOperation(ctx context.Context, spec operations.Spec, ex
 	}
 	entry := scope.origin
 	if spec.Origin != nil {
+		entry.BasisText = spec.Origin.BasisText
 		entry.ProviderKind, entry.Provider, entry.Basis = spec.Origin.ProviderKind, spec.Origin.Provider, spec.Origin.Basis
 	}
 	spec.Origin, spec.RequestID = &entry, scope.requestID

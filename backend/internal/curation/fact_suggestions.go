@@ -107,8 +107,9 @@ func FinishFactualSuggestions(ctx context.Context, tx *sql.Tx, itemID, conversat
 		if err != nil {
 			return err
 		}
-		e := ModelException{PendingItemID: itemID, Tool: "correct_release", Input: input, Preview: preview, Provider: claim.Provider, ReasonCode: "unverified_fact", Reasons: []string{"未能从匹配的外部条目核实该字段", claim.Reason}, ConversationID: &conversation}
-		if _, err = insertSuggestion(ctx, tx, e, digest); err != nil {
+		e := ModelException{PendingItemID: itemID, Tool: "correct_release", Input: input, Preview: preview, Provider: claim.Provider, ReasonCode: "unverified_fact", Reasons: []string{claim.Reason}, ConversationID: &conversation}
+		reason := i18n.T("未能从匹配的外部条目核实该字段", "The matched external entry could not verify this field.")
+		if _, err = insertSuggestion(ctx, tx, e, digest, &reason); err != nil {
 			return err
 		}
 	}

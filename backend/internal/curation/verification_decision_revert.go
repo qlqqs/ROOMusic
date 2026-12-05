@@ -26,7 +26,7 @@ func restoreVerificationDecision(ctx context.Context, tx *sql.Tx, op string) (bo
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status=$3::jsonb->>'status',resolution=$3::jsonb->>'resolution',
  resolved_at=($3::jsonb->>'resolved_at')::timestamptz,decision_operation_id=($3::jsonb->>'decision_operation_id')::uuid,
- shelved_reason=$3::jsonb->>'shelved_reason',model_stop_code=$3::jsonb->>'model_stop_code',updated_at=now(),
+ shelved_reason=$3::jsonb->>'shelved_reason',shelved_reason_en=$3::jsonb->>'shelved_reason_en',model_stop_code=$3::jsonb->>'model_stop_code',updated_at=now(),
  evidence=(evidence-ARRAY['decision_reason','rejudge'])||jsonb_strip_nulls(jsonb_build_object('decision_reason',$3::jsonb->'reason','rejudge',$3::jsonb->'rejudge'))
  FROM curation_verification_decisions d WHERE p.id=$1 AND d.operation_id=$2 AND p.decision_operation_id=d.operation_id
  AND p.status='resolved' AND p.updated_at=d.decided_at`, id, op, prior)
@@ -118,8 +118,8 @@ func (VerificationDecisionOperations) Describe(ctx context.Context, q operations
 	}
 	return result, rows.Err()
 }
-func (VerificationDecisionOperations) PreviewRevert(_ context.Context, _ operations.Queryer, r operations.Record) ([]operations.PreviewChange, error) {
-	return []operations.PreviewChange{{Field: "身份核对", Before: r.After, After: r.Before}}, nil
+func (VerificationDecisionOperations) PreviewRevert(ctx context.Context, _ operations.Queryer, r operations.Record) ([]operations.PreviewChange, error) {
+	return []operations.PreviewChange{{Field: i18n.T("身份核对", "Identity verification").In(i18n.FromContext(ctx)), Before: r.After, After: r.Before}}, nil
 }
 
 type verificationMergeKind struct{ operations.Kind }

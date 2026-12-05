@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -312,7 +313,7 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 			return err
 		}
 	} else {
-		if err := w.writer.WithdrawEditionMatch(ctx, tx, owner, "edition-upgrade-recheck", "规则升级后重新核对不通过"); err != nil {
+		if err := w.writer.WithdrawEditionMatch(ctx, tx, owner, "edition-upgrade-recheck", i18n.T("规则升级后重新核对不通过", "Verification failed under the updated matching rules.")); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, e.ID, owner); err != nil {
@@ -395,18 +396,18 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 	// 升级重查已有完整识别结论；精确编号查询得到的候选需要在撤回旧对应后核对。
 	verified := m.Status == "matched"
 	groupID := previous.ExternalGroupID
-	scope, basis := "exact-edition", "本地编号精确命中同组版本"
+	scope, basis := "exact-edition", i18n.T("本地编号精确命中同组版本", "The local ID matches an edition in the same release group.")
 	if verified {
 		groupID = previous.ReleaseGroupMatchID
-		scope, basis = "edition-upgrade-match", "规则升级后认到确切版本"
+		scope, basis = "edition-upgrade-match", i18n.T("规则升级后认到确切版本", "The updated rules identified the exact edition.")
 		review, err := previousReview(u.releaseState)
 		if err != nil {
 			return err
 		}
 		if stateFullRequery(u.releaseState, review) {
-			groupID, scope, basis = existingMatchGroup(previous, u.releaseState), "full-requery-edition", "全部重新查询后认到同组确切版本"
+			groupID, scope, basis = existingMatchGroup(previous, u.releaseState), "full-requery-edition", i18n.T("全部重新查询后认到同组确切版本", "A full lookup identified the exact edition in the same release group.")
 		} else if review.VersionCluesChanged {
-			basis = "本地版本线索变化后认到确切版本"
+			basis = i18n.T("本地版本线索变化后认到确切版本", "Updated local edition information identified the exact edition.")
 		}
 	}
 	return w.writer.MatchWrite(ctx, operations.Origin{Source: "curation"}, "", func(tx *sql.Tx, writer *curation.Writer) error {
@@ -443,7 +444,7 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		}
 		p.links.RequireAll = true
 		if verified {
-			p.links.Source.Basis = basis
+			p.links.Source.BasisText = basis
 		}
 		write := func(ctx context.Context, step string, fn func(string, string) error) error {
 			err := fn(batch, curation.DerivedKey(key, step))

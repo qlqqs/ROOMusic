@@ -138,7 +138,7 @@ func (m *ModelMatcher) ApplyArtistIdentity(ctx context.Context, plan ArtistIdent
 					if err != nil {
 						return err
 					}
-					links.Source = curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: links.Source.Basis, MatchOperationID: owner}
+					links.Source = curation.Source{Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, BasisText: links.Source.BasisText, Basis: links.Source.Basis, MatchOperationID: owner}
 					write := func(ctx context.Context, step string, fn func(string, string) error) error {
 						err := fn(opt.Batch, curation.DerivedKey(links.Key, step))
 						if failureCode(err) == "nothing_to_apply" {

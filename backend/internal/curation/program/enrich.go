@@ -19,11 +19,18 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
-var methodNames = map[string]string{
-	"tag_id": "标签标识", "barcode": "条码", "catalog_number": "唱片编号", "isrc": "ISRC", "disc_id": "光盘目录", "acoustid": "声学指纹", "search": "文字与曲目结构",
+var methodNames = map[string]i18n.Text{
+	"tag_id":         i18n.T("标签标识", "tag ID"),
+	"barcode":        i18n.T("条码", "barcode"),
+	"catalog_number": i18n.T("唱片编号", "catalog number"),
+	"isrc":           i18n.T("ISRC", "ISRC"),
+	"disc_id":        i18n.T("光盘目录", "disc ID"),
+	"acoustid":       i18n.T("声学指纹", "audio fingerprint"),
+	"search":         i18n.T("文字与曲目结构", "text and track list"),
 }
 
 func hasMarker(markers []catalog.CurationSuppression, objectType, objectID, subject, raw string) bool {
@@ -51,6 +58,10 @@ func summaryText(value string) string {
 		end--
 	}
 	return value[:end]
+}
+
+func summaryBasis(text i18n.Text) i18n.Text {
+	return i18n.T(summaryText(text.Zh), summaryText(text.En))
 }
 
 func externalLabel(labels []sources.Label, number bool) string {
@@ -108,7 +119,7 @@ func externalReleaseFields(e catalog.CurationEvidence, m sources.Release) map[st
 }
 
 func albumTypeSource(matchOperationID string) curation.Source {
-	return curation.Source{MatchOperationID: matchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: "MusicBrainz 发行组类型"}
+	return curation.Source{MatchOperationID: matchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, BasisText: i18n.T("MusicBrainz 发行组类型", "MusicBrainz release group type")}
 }
 
 func groupAlbumTypes(g sources.Group) []string {
@@ -320,7 +331,8 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 	request := curation.LinkRequest{ExternalSource: "musicbrainz"}
 	var fields map[string]catalog.CorrectionIntent
 	request.ReleaseID, request.Method, request.Confidence = e.ID, m.Method, "certain"
-	var basis string
+	var basis i18n.Text
+	method := methodNames[m.Method]
 	groupID := m.GroupID
 	if m.Release != nil {
 		groupID = m.Release.Group.ID
@@ -343,25 +355,25 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 			}
 			request.External.TrackCount += count
 		}
-		basis = fmt.Sprintf("MusicBrainz 发行 %s，依据%s", r.ID, methodNames[m.Method])
+		basis = i18n.T(fmt.Sprintf("MusicBrainz 发行 %s，依据%s", r.ID, method.Zh), fmt.Sprintf("MusicBrainz release %s, matched by %s", r.ID, method.En))
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release", ObjectID: e.ID, ExternalID: r.ID, ExternalGroupID: r.Group.ID})
 	} else if m.Level == "release_group" {
 		fields = groupFields(e, m)
 		request = groupMatchLinks(e, m)
-		basis = fmt.Sprintf("MusicBrainz 发行组 %s，依据%s", m.GroupID, methodNames[m.Method])
+		basis = i18n.T(fmt.Sprintf("MusicBrainz 发行组 %s，依据%s", m.GroupID, method.Zh), fmt.Sprintf("MusicBrainz release group %s, matched by %s", m.GroupID, method.En))
 	} else if m.Level == "artist" {
 		request.External = curation.ExternalSummary{Artist: summaryText(credits(m.Credits))}
-		basis = "MusicBrainz 录音候选的共同署名"
+		basis = i18n.T("MusicBrainz 录音候选的共同署名", "Shared artist credit across MusicBrainz recording candidates")
 	} else {
 		r := m.Recording
 		request.External = curation.ExternalSummary{Title: summaryText(r.Title), Artist: summaryText(credits(r.Artists))}
-		basis = fmt.Sprintf("MusicBrainz 录音 %s，依据%s", r.ID, methodNames[m.Method])
+		basis = i18n.T(fmt.Sprintf("MusicBrainz 录音 %s，依据%s", r.ID, method.Zh), fmt.Sprintf("MusicBrainz recording %s, matched by %s", r.ID, method.En))
 	}
 	if plan.link {
 		request.Links = append(request.Links, curation.LinkIntent{ObjectType: "release_group", ObjectID: e.GroupID, ExternalID: groupID})
 	}
 	request.External.LocalDiscCount, request.External.LocalTrackCount = len(e.DiscPositions()), len(e.Tracks)
-	request.Source = curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", Basis: basis}
+	request.Source = curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", BasisText: basis}
 	for _, pair := range m.Pairs {
 		if pair.RecordingID != "" {
 			request.Links = append(request.Links, curation.LinkIntent{ObjectType: "track", ObjectID: pair.TrackID, ExternalID: pair.RecordingID})
@@ -433,7 +445,7 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 	}
 	artistRequest := request
 	if len(p.artists)+len(p.splits) > 0 && request.Source.Kind == "model" {
-		artistRequest.Source = curation.Source{MatchOperationID: request.Source.MatchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, Basis: "MusicBrainz 发行的艺人署名"}
+		artistRequest.Source = curation.Source{MatchOperationID: request.Source.MatchOperationID, Kind: "source", Provider: "musicbrainz", WriterLevel: catalog.LevelProgramExternal, BasisText: i18n.T("MusicBrainz 发行的艺人署名", "Artist credits from the MusicBrainz release")}
 	}
 	if err := writeCreditSplits(ctx, writer, artistRequest, p.splits, write); err != nil {
 		return "", err
@@ -490,7 +502,11 @@ func writeMatchFields(ctx context.Context, writer *curation.Writer, p matchWrite
 	}
 	trackOrigin := request
 	if p.trackTitleSource != "" {
-		trackOrigin.Source.Basis += "，曲名取自发行 " + p.trackTitleSource
+		basis := trackOrigin.Source.BasisText
+		if basis.Zh == "" {
+			basis = i18n.T(trackOrigin.Source.Basis, trackOrigin.Source.Basis)
+		}
+		trackOrigin.Source.BasisText = i18n.T(basis.Zh+"，曲名取自发行 "+p.trackTitleSource, basis.In(i18n.En)+", track title from release "+p.trackTitleSource)
 	}
 	if err := writeTrackFields(ctx, writer, p.tracks, trackOrigin, write, record); err != nil {
 		return err
@@ -532,7 +548,7 @@ func (w *Worker) finishEditionMerge(ctx context.Context, u *unit, edition source
 		return err
 	}
 	if action != nil && action.JoinRelease != "" {
-		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", Basis: "同版发行含相同录音，保留两份并归入同组"}
+		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", BasisText: i18n.T("同版发行含相同录音，保留两份并归入同组", "Both copies of this edition contain the same recordings and were kept in the same group.")}
 		err = u.writeInBatch(ctx, "duplicate_group/"+action.JoinRelease+"/"+action.JoinGroup, func(batch, key string) error {
 			_, err := w.writer.JoinGroup(ctx, curation.JoinRequest{ReleaseID: action.JoinRelease, GroupID: action.JoinGroup, ExternalSource: "musicbrainz", Source: source, BatchID: batch, Key: key})
 			return err
@@ -547,7 +563,7 @@ func (w *Worker) finishEditionMerge(ctx context.Context, u *unit, edition source
 	}
 	if action != nil && action.Merge != nil {
 		preview := action.Merge
-		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", Basis: "两个发行的整碟录音对应完整覆盖同一 MusicBrainz 版本"}
+		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", BasisText: i18n.T("两个发行的整碟录音对应完整覆盖同一 MusicBrainz 版本", "The recordings on both releases cover the same MusicBrainz edition in full.")}
 		err = u.writeInBatch(ctx, "release_merge/"+preview.Target.ID+"/"+preview.Source.ID, func(batch, key string) error {
 			return w.writer.MergeProgramEdition(ctx, edition, *preview, source, batch, key)
 		})

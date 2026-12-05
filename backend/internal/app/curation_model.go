@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -55,11 +54,11 @@ func (l backgroundLauncher) Probe(ctx context.Context, actor, name string, tools
 func backgroundFailure(err error) *curation.ModelFailure {
 	var pe *provider.Error
 	if errors.As(err, &pe) {
-		message := pe.Message
-		if message == "" && pe.StatusCode != 0 {
-			message = fmt.Sprintf("模型端点返回 HTTP %d", pe.StatusCode)
+		message := i18n.T(pe.Message, "")
+		if message.Zh == "" && pe.StatusCode != 0 {
+			message = i18n.Tf("模型端点返回 HTTP %d", "The model endpoint returned HTTP %d.", pe.StatusCode)
 		}
-		return &curation.ModelFailure{Class: pe.BackgroundClass(), Code: pe.Code, Status: pe.StatusCode, Message: message, Delay: pe.RetryDelay}
+		return &curation.ModelFailure{Class: pe.BackgroundClass(), Code: pe.Code, Status: pe.StatusCode, Message: message.Zh, MessageEn: message.En, Delay: pe.RetryDelay}
 	}
 	var unavailable *stewardapi.ModelUnavailable
 	if errors.As(err, &unavailable) {

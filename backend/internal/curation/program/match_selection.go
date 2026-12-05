@@ -112,7 +112,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 		return out, err
 	}
 	receipt := jsonValue(map[string]any{"external_id": in.ExternalID, "selected_by": actor, "snapshot_id": snapshot, "key": key, "input": plan.item.InputDigest, "plan": json.RawMessage(proof)})
-	source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: in.Source, Basis: "人工选定"}
+	source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: in.Source, BasisText: i18n.T("人工选定", "Selected manually")}
 	opt := ApplyOptions{Key: key, ConfirmedBy: actor, Source: source}
 	var previousConflict []byte
 	opt.checkSelection = func(ctx context.Context, tx *sql.Tx) error {

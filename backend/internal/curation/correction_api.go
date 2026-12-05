@@ -61,7 +61,7 @@ func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, er
  count(*) FILTER(WHERE run_id IS NOT NULL),count(*) FILTER(WHERE status='shelved'),
  (SELECT rejected::float8/nullif(n,0) FROM rates),(SELECT correction_pause FROM curation_model_state WHERE id) FROM curation_correction_scopes`).Scan(&p.CorrectedReleases, &p.WrittenFields, &p.Waiting, &p.RedoWaiting, &p.InProgress, &p.Shelved, &p.RejectionRate, &p.PauseReason)
 	if p.PauseReason != nil {
-		detail := "最近完成范围的拒绝率超过 25%，建议更换整理模型或手动重试。"
+		detail := i18n.T("最近完成范围的拒绝率超过 25%，建议更换整理模型或手动重试。", "The rejection rate for recently completed scopes exceeded 25%. Try another curation model or retry manually.").In(i18n.FromContext(ctx))
 		p.ReasonDetail = &detail
 	}
 	return p, err

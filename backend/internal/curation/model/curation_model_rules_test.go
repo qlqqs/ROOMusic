@@ -215,7 +215,7 @@ func (d correctionUsageDB) QueryContext(_ context.Context, query string, _ []dri
 	case strings.Contains(query, "FROM curation_model_usage"):
 		values = []driver.Value{int64(0), int64(0), int64(0), int64(0)}
 	case strings.HasPrefix(query, "SELECT config_key,model_key"):
-		values = []driver.Value{"synthetic-config", "", nil, nil, nil, nil, false}
+		values = []driver.Value{"synthetic-config", "", nil, nil, nil, nil, nil, false}
 	case strings.HasPrefix(query, "SELECT correction_pause IS NOT NULL"):
 		values = []driver.Value{false}
 	default:

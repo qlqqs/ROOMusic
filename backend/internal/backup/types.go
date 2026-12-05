@@ -2,9 +2,9 @@
 package backup
 
 import (
-	"errors"
-	"fmt"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type Source string
@@ -18,9 +18,9 @@ const (
 )
 
 var (
-	ErrBusy        = errors.New("另一份备份正在进行")
-	ErrNotFound    = errors.New("备份不存在")
-	ErrNotWritable = errors.New("备份目录不能写入")
+	ErrBusy        = i18n.NewError(i18n.T("另一份备份正在进行", "Another backup is in progress."))
+	ErrNotFound    = i18n.NewError(i18n.T("备份不存在", "Backup not found."))
+	ErrNotWritable = i18n.NewError(i18n.T("备份目录不能写入", "The backup directory is not writable."))
 )
 
 type File struct {
@@ -70,6 +70,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("备份失败（阶段：%s，原因：%s）", e.Stage, e.Reason)
+	return e.Text().Zh
+}
+func (e *Error) Text() i18n.Text {
+	return i18n.Tf("备份失败（阶段：%s，原因：%s）", "Backup failed (stage: %s, reason: %s).", e.Stage, e.Reason)
 }
 func failure(stage, reason string) error { return &Error{Stage: stage, Reason: reason, ExitCode: -1} }

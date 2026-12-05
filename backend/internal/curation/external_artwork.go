@@ -56,7 +56,7 @@ func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint str
 	if !ok || !uuid.Valid(targetID) || (batchID != "" && !uuid.Valid(batchID)) {
 		return operations.Spec{}, operations.Invalid("invalid_input", i18n.T("目标、整理批次或请求标识无效。", "The target, curation batch, or request ID is invalid."))
 	}
-	if (source.Kind != "source" && source.Kind != "model") || !externalProviderPattern.MatchString(source.Provider) || len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, 0) {
+	if (source.Kind != "source" && source.Kind != "model") || !externalProviderPattern.MatchString(source.Provider) || !source.validBasis() {
 		return operations.Spec{}, operations.Invalid("invalid_input", i18n.T("来源或依据无效。", "The source or supporting evidence is invalid."))
 	}
 	actor, err := w.writerActor(ctx, batchID, confirmedBy, conversation)
@@ -64,7 +64,7 @@ func (w *Writer) sourceSpec(ctx context.Context, kind, targetID, fingerprint str
 		return operations.Spec{}, err
 	}
 	return operations.Spec{MatchOperationID: source.MatchOperationID, Type: kind, ActorID: actor, Key: key, BatchID: batchID, RequestID: requestID,
-		Origin:      &operations.Origin{ConversationID: conversation, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis},
+		Origin:      &operations.Origin{ConversationID: conversation, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis, BasisText: source.BasisText},
 		Fingerprint: fingerprint}, nil
 }
 

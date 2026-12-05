@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -238,7 +239,7 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		return err
 	default:
 		u := unit{w: w, ruleVersion: s.RuleVersion, subject: s.Subject, id: e.ID, generation: s.Generation, fixedGeneration: true, releaseID: e.ID, inputDigest: s.InputDigest, releaseState: s}
-		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", Basis: "按已有 MusicBrainz 对应补全"}
+		source := curation.Source{WriterLevel: catalog.LevelProgramExternal, Kind: "source", Provider: "musicbrainz", BasisText: i18n.T("按已有 MusicBrainz 对应补全", "Filled in from the existing MusicBrainz match")}
 		if merges && match.Release == nil {
 			if err := w.writer.DiscoverReleaseMerges(ctx, e.ExternalID, resourceRuleVersion); err != nil {
 				return err
@@ -279,7 +280,7 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		}
 		if tracks {
 			requests := planTrackFields(*e, match)
-			source.Basis = "按已有 MusicBrainz 对应补全曲目字段"
+			source.BasisText = i18n.T("按已有 MusicBrainz 对应补全曲目字段", "Track fields filled in from the existing MusicBrainz match")
 			if err := writeTrackFields(ctx, w.writer, requests, curation.LinkRequest{Source: source}, u.write, nil); err != nil {
 				return err
 			}

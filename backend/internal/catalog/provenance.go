@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 详情按介质、曲目顺序读取显示行；来源取自同一事务内的物化行。
@@ -48,6 +50,7 @@ func (s *Store) LoadProvenance(ctx context.Context, releaseID string) ([]FieldPr
 
 // 证据查询单独用于管理员。模型引文的形状沿用修正记录；程序输入按推导时引用的字段、层和来源回读。
 func (s *Store) layerEvidence(ctx context.Context, releaseID string) ([]ReleaseFieldEvidence, error) {
+	locale := i18n.FromContext(ctx)
 	rows, err := s.database.QueryContext(ctx, `WITH layers AS MATERIALIZED (
  SELECT f.*,coalesce(f.evidence->'original',f.evidence) AS detail FROM catalog_field_layers f WHERE release_id=$1
  )
@@ -64,14 +67,14 @@ func (s *Store) layerEvidence(ctx context.Context, releaseID string) ([]ReleaseF
      'confidence',d.confidence,'inferred',obs.inferred,'observed_value',obs.value,'reason',nullif(d.reason,''),
      'tags',tags.items))
  WHEN 'program' THEN jsonb_build_object('rule_id',f.source,'description',CASE f.field
-     WHEN 'album_title' THEN '按显示的版本说明和专辑类型去掉标题末尾括注'
-     WHEN 'edition' THEN '从标题后缀提取版本说明' WHEN 'album_types' THEN '从标题后缀提取专辑类型'
-     WHEN 'role_credits' THEN '按角色署名分隔规则拆分扫描原文' END,
+     WHEN 'album_title' THEN $2::text
+     WHEN 'edition' THEN $3::text WHEN 'album_types' THEN $4::text
+     WHEN 'role_credits' THEN $5::text END,
      'inputs',coalesce((SELECT jsonb_agg(jsonb_build_object('field',i.field,'layer',i.layer,'value',i.value) ORDER BY ref.ord)
      FROM jsonb_array_elements(f.detail) WITH ORDINALITY ref(item,ord)
      JOIN catalog_field_layers i ON i.release_id=f.release_id AND i.track_id IS NOT DISTINCT FROM f.track_id AND i.field=ref.item->>'field'
          AND i.layer=ref.item->>'layer' AND i.source=coalesce(ref.item->>'source','')),'[]'::jsonb))
- ELSE jsonb_strip_nulls(jsonb_build_object('operation_id',f.operation_id)) END || jsonb_strip_nulls(jsonb_build_object('description',f.evidence->>'description'))
+ ELSE jsonb_strip_nulls(jsonb_build_object('operation_id',f.operation_id)) END || jsonb_strip_nulls(jsonb_build_object('description',coalesce(f.evidence->'description_i18n'->$6::text,f.evidence->'description')))
  FROM layers f LEFT JOIN tracks t ON t.id=f.track_id LEFT JOIN media m ON m.id=t.medium_id
  JOIN releases r ON r.id=f.release_id
  LEFT JOIN release_field_decisions d ON f.layer='scan' AND f.track_id IS NULL AND d.release_id=f.release_id
@@ -90,7 +93,11 @@ func (s *Store) layerEvidence(ctx context.Context, releaseID string) ([]ReleaseF
  LEFT JOIN operations op ON f.layer='model' AND op.id=f.operation_id
  LEFT JOIN LATERAL (SELECT s.model FROM curation_correction_scopes s WHERE f.layer='model'
      AND s.operation_id=f.operation_id ORDER BY s.directory_key LIMIT 1) scope ON true
- `+fieldLayerOrder+`,f.rank,f.source COLLATE "C"`, releaseID)
+ `+fieldLayerOrder+`,f.rank,f.source COLLATE "C"`, releaseID,
+		i18n.T("按显示的版本说明和专辑类型去掉标题末尾括注", "Removed the trailing title annotation using the displayed edition and album type.").In(locale),
+		i18n.T("从标题后缀提取版本说明", "Extracted the edition from the title suffix.").In(locale),
+		i18n.T("从标题后缀提取专辑类型", "Extracted the album type from the title suffix.").In(locale),
+		i18n.T("按角色署名分隔规则拆分扫描原文", "Split the scanned text using role credit separators.").In(locale), locale)
 	if err != nil {
 		return nil, err
 	}

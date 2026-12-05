@@ -28,6 +28,7 @@ type ModelProgress struct {
 	Concurrency       int                         `json:"concurrency"`
 	Configured        bool                        `json:"configured"`
 	PauseKind         *string                     `json:"pause_kind"`
+	ReasonText        i18n.Text                   `json:"-"`
 	ReasonDetail      *string                     `json:"reason_detail"`
 	RetryAt           *time.Time                  `json:"retry_at"`
 	CanRetry          bool                        `json:"can_retry"`

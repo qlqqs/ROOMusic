@@ -7,6 +7,8 @@ import (
 	pathpkg "path"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const (
@@ -105,11 +107,11 @@ func BoundedDisplayString(value string) string {
 	return value
 }
 
-func SafeSourceLabel(relativePath string) string {
+func SafeSourceLabel(relativePath string, locale i18n.Locale) string {
 	relativePath = strings.ReplaceAll(relativePath, `\`, "/")
 	label := BoundedDisplayString(pathpkg.Base(relativePath))
 	if label == "" || label == "." || label == "/" {
-		return "未知来源"
+		return i18n.T("未知来源", "Unknown source").In(locale)
 	}
 	return label
 }

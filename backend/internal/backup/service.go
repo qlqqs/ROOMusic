@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 )
 
@@ -208,23 +209,27 @@ func (s *Service) RunNow(ctx context.Context, db *sql.DB, source Source) (File, 
 	return s.runReserved(ctx, db, source, 0, true)
 }
 
-func (s *Service) RedoBackupAvailability() string {
+func (s *Service) RedoBackupAvailability() i18n.Text {
 	if s == nil {
-		return "未配置备份服务"
+		return i18n.T("未配置备份服务", "The backup service is not configured.")
 	}
 	switch s.directoryStatus() {
 	case "missing":
 		if !s.settings.CreateDirectory {
-			return "备份目录不存在"
+			return i18n.T("备份目录不存在", "The backup directory does not exist.")
 		}
 	case "not_writable":
-		return ErrNotWritable.Error()
+		return ErrNotWritable.Text
 	}
-	return ""
+	return i18n.Text{}
 }
 
 func (s *Service) BackupBeforeRedo(ctx context.Context, db *sql.DB) (string, error) {
 	file, err := s.RunNow(ctx, db, SourcePreRedo)
+	var failure *Error
+	if errors.As(err, &failure) {
+		err = i18n.WrapError(failure.Text(), err)
+	}
 	return file.Name, err
 }
 func (s *Service) BackupBeforeMigration(ctx context.Context, db *sql.DB, change postgres.MigrationChange) (string, error) {

@@ -59,18 +59,21 @@ func (w *Writer) rewriteNameTypo(ctx context.Context, tx *sql.Tx, itemID, releas
 	}
 	var source Source
 	// 显示值、原写入者和模型层须同时相符，避免覆盖同值的后来写入。
-	err := tx.QueryRowContext(ctx, `SELECT a.source,a.writer_level,o.origin->>'provider_kind',o.origin->>'basis'
+	err := tx.QueryRowContext(ctx, `SELECT a.source,a.writer_level,o.origin->>'provider_kind',o.origin->>'basis',coalesce(o.origin#>>'{basis_i18n,en}','')
  FROM catalog_automatic_values a JOIN operations o ON o.id=a.operation_id
  WHERE a.release_id=$1 AND a.track_id IS NOT DISTINCT FROM nullif($2,'')::uuid AND a.field=$3
  AND a.operation_id=$4 AND a.model AND a.shown AND a.text_value=$5
  AND ((a.track_id IS NULL AND a.release_id IN (`+catalog.VisibleReleaseIDsSQL+`))
  OR EXISTS(SELECT FROM tracks t WHERE t.id=a.track_id AND t.source_status='present'))`,
-		releaseID, v.TrackID, v.Field, owner, v.After).Scan(&source.Provider, &source.WriterLevel, &source.Kind, &source.Basis)
+		releaseID, v.TrackID, v.Field, owner, v.After).Scan(&source.Provider, &source.WriterLevel, &source.Kind, &source.Basis, &source.BasisText.En)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if source.BasisText.En != "" {
+		source.BasisText.Zh = source.Basis
 	}
 	out, err := w.applyFields(ctx, Request{ReleaseID: releaseID, Source: source,
 		Fields: map[string]catalog.CorrectionIntent{v.Field: {Mode: catalog.CorrectionSet, Value: patched}},

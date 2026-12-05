@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -131,7 +132,7 @@ func groupLocalAlbumEditions(ctx context.Context, tx *sql.Tx, members []catalog.
 			proof, _ := compareAlbumTracks(layouts[anchor], layouts[i])
 			proof.AnchorReleaseID = dest.ID
 			_, err := scoped.JoinGroup(ctx, JoinRequest{ReleaseID: m.ID, GroupID: dest.Group, localEvidence: &proof,
-				Source: Source{Kind: "source", Provider: "local_tracks", Basis: "专辑名和艺人相同，曲目按碟号和曲序核对一致"}, Key: uuid.New()})
+				Source: Source{Kind: "source", Provider: "local_tracks", BasisText: i18n.T("专辑名和艺人相同，曲目按碟号和曲序核对一致", "Album title, artist, disc numbers, and track order match.")}, Key: uuid.New()})
 			var failure *operations.Failure
 			if errors.As(err, &failure) && failure.Code == "nothing_to_apply" {
 				continue

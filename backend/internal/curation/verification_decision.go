@@ -60,7 +60,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 		if err = governance.LockCatalogWrites(ctx, tx); err != nil {
 			return err
 		}
-		item, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE id=$1 FOR UPDATE`, id))
+		item, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE id=$1 FOR UPDATE`, id))
 		if errors.Is(err, sql.ErrNoRows) {
 			return operations.NotFound("not_found", i18n.T("核对项不存在。", "Verification item not found."))
 		}
@@ -80,7 +80,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 		var prior json.RawMessage
 		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('status',status,'resolution',resolution,'resolved_at',resolved_at,
     'reason',evidence->'decision_reason','rejudge',evidence->'rejudge','decision_operation_id',decision_operation_id,
-    'shelved_reason',shelved_reason,'model_stop_code',model_stop_code,'proposal',(SELECT status FROM curation_artist_credit_proposals WHERE id=p.id))
+    'shelved_reason',shelved_reason,'shelved_reason_en',shelved_reason_en,'model_stop_code',model_stop_code,'proposal',(SELECT status FROM curation_artist_credit_proposals WHERE id=p.id))
     FROM curation_pending_items p WHERE p.id=$1 AND EXISTS(SELECT FROM curation_eligible_releases WHERE id=p.target_id)`, id).Scan(&prior)
 		if errors.Is(err, sql.ErrNoRows) {
 			return staleVerification()
@@ -142,7 +142,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$2,resolved_at=now(),updated_at=now(),
-   decision_operation_id=$3,shelved_reason=NULL,model_stop_code=NULL,evidence=(evidence-'rejudge')||jsonb_build_object('decision_reason',$4::text)
+   decision_operation_id=$3,shelved_reason=NULL,shelved_reason_en=NULL,model_stop_code=NULL,evidence=(evidence-'rejudge')||jsonb_build_object('decision_reason',$4::text)
    WHERE id=$1`, id, resolution, out.OperationID, in.Reason)
 		if err != nil {
 			return err

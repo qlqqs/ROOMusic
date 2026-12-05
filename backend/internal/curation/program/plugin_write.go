@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -216,10 +217,10 @@ func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e cat
 	var out MatchApplied
 	batch, key := opt.Batch, opt.Key
 	links := pluginLinks(e.ID, m)
-	source := curation.Source{Kind: "source", Provider: plugin.ID, WriterLevel: catalog.LevelProgramExternal, Basis: summaryText(plugin.Name + " " + links[0].ExternalID + "，依据结构核对")}
+	source := curation.Source{Kind: "source", Provider: plugin.ID, WriterLevel: catalog.LevelProgramExternal, BasisText: summaryBasis(i18n.Tf("%s %s，依据结构核对", "%s %s, matched by track structure", plugin.Name, links[0].ExternalID))}
 	request := curation.LinkRequest{ReleaseID: e.ID, Source: source, ExternalSource: plugin.ID, Links: links, Method: "search", Confidence: "strong", RequireAll: true, BatchID: batch, Key: curation.DerivedKey(key, "links")}
 	if opt.ConfirmedBy != "" {
-		source.Basis = summaryText(plugin.Name + " " + links[0].ExternalID + "，人工选定")
+		source.BasisText = summaryBasis(i18n.Tf("%s %s，人工选定", "%s %s, selected manually", plugin.Name, links[0].ExternalID))
 		request.Source = source
 		request.Key, request.ConfirmedBy, request.ConversationID = key, opt.ConfirmedBy, opt.ConversationID
 	}

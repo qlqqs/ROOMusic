@@ -171,7 +171,7 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 			return Settings{}, err
 		}
 		if *patch.MaxRequestTokens > old {
-			if _, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',model_stop_code=NULL,shelved_reason=NULL,updated_at=now() WHERE status='shelved' AND model_stop_code='content_too_long'`); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,updated_at=now() WHERE status='shelved' AND model_stop_code='content_too_long'`); err != nil {
 				return Settings{}, err
 			}
 		}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 func TestBoundedDisplayString(t *testing.T) {
@@ -93,7 +95,7 @@ func TestSafeSourceLabel(t *testing.T) {
 		{value: "/", want: "未知来源"},
 		{value: "Album/" + strings.Repeat("a", MaxEvidenceStringBytes+1), want: strings.Repeat("a", MaxEvidenceStringBytes)},
 	} {
-		if got := SafeSourceLabel(test.value); got != test.want {
+		if got := SafeSourceLabel(test.value, i18n.ZhCN); got != test.want {
 			t.Errorf("SafeSourceLabel(%q) = %q, want %q", test.value, got, test.want)
 		}
 	}

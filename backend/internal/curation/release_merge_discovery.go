@@ -122,7 +122,7 @@ func (w *Writer) discoverReleaseMerges(ctx context.Context, tx *sql.Tx, external
 	if !configured {
 		return nil
 	}
-	item, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE kind='release_merge' AND target_id=$1 AND status<>'resolved' FOR UPDATE`, target))
+	item, err := scanPending(tx.QueryRowContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE kind='release_merge' AND target_id=$1 AND status<>'resolved' FOR UPDATE`, target))
 	existing := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

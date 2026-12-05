@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const (
@@ -263,7 +264,7 @@ func (s *Store) loadReleaseMedia(ctx context.Context, releaseID, trackID string)
 			Title:           trackTitle,
 			Artist:          trackArtist,
 			Position:        trackPosition,
-			Source:          releasesql.SafeSourceLabel(sourcePath),
+			Source:          releasesql.SafeSourceLabel(sourcePath, i18n.FromContext(ctx)),
 			SourceKind:      sourceKind,
 			DurationSeconds: floatPointerFromNull(duration),
 			Codec:           releasesql.StringPointerFromNull(codec),

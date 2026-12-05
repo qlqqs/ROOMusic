@@ -242,7 +242,8 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, result any, e
 	}
 	var active *curation.RedoRunning
 	if errors.As(err, &active) {
-		httpserver.WriteJSON(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "redo_running", "message": active.Error(), "details": apicontract.RedoRunResult{Run: active.Run}}, "request_id": w.Header().Get("X-Request-ID")})
+		_, _, message := operations.Problem(active)
+		httpserver.WriteJSON(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "redo_running", "message": message.In(i18n.FromContext(r.Context())), "details": apicontract.RedoRunResult{Run: active.Run}}, "request_id": w.Header().Get("X-Request-ID")})
 		return
 	}
 	status, code, message := operations.Problem(err)

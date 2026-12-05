@@ -28,7 +28,7 @@ type redoModel interface {
 }
 
 type RedoBackup interface {
-	RedoBackupAvailability() string
+	RedoBackupAvailability() i18n.Text
 	BackupBeforeRedo(context.Context, *sql.DB) (string, error)
 }
 
@@ -72,18 +72,19 @@ func (r *RedoRunner) Run(ctx context.Context) {
 
 type redoRow struct {
 	apicontract.RedoRun
+	reasonEn    *string
 	actor       string
 	scanID      *string
 	stamp       *time.Time
 	afterCommit []func()
 }
 
-const redoColumns = `id,mode,state,stage,stages,to_json(skipped),reason,started_at,finished_at,requested_by,scan_id,stage_stamp,backup_name,reset`
+const redoColumns = `id,mode,state,stage,stages,to_json(skipped),reason,reason_en,started_at,finished_at,requested_by,scan_id,stage_stamp,backup_name,reset`
 
 func readRedo(row *sql.Row) (*redoRow, error) {
 	var v redoRow
 	var stages, skipped, reset []byte
-	err := row.Scan(&v.ID, &v.Mode, &v.State, &v.Stage, &stages, &skipped, &v.Reason, &v.StartedAt, &v.FinishedAt, &v.actor, &v.scanID, &v.stamp, &v.BackupName, &reset)
+	err := row.Scan(&v.ID, &v.Mode, &v.State, &v.Stage, &stages, &skipped, &v.Reason, &v.reasonEn, &v.StartedAt, &v.FinishedAt, &v.actor, &v.scanID, &v.stamp, &v.BackupName, &reset)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +124,24 @@ func currentRedo(ctx context.Context, q operations.Queryer, activeOnly bool) (*a
 	if err != nil {
 		return nil, err
 	}
-	return &row.RedoRun, nil
+	return row.localized(ctx), nil
+}
+
+func (row *redoRow) localized(ctx context.Context) *apicontract.RedoRun {
+	run := row.RedoRun
+	if i18n.FromContext(ctx) == i18n.En && row.reasonEn != nil {
+		run.Reason = row.reasonEn
+	}
+	return &run
+}
+func (row *redoRow) setReason(reason i18n.Text) {
+	row.Reason, row.reasonEn = nil, nil
+	if reason.Zh != "" {
+		row.Reason = &reason.Zh
+	}
+	if reason.En != "" {
+		row.reasonEn = &reason.En
+	}
 }
 
 type RedoRunning struct{ Run *apicontract.RedoRun }
@@ -229,8 +247,8 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 			if !available {
 				return operations.Conflict("scan_running", i18n.T("曲库正在扫描。", "A library scan is in progress."))
 			}
-			if reason := r.backup.RedoBackupAvailability(); reason != "" {
-				return operations.Conflict("backup_unavailable", i18n.Zh(reason))
+			if reason := r.backup.RedoBackupAvailability(); reason != (i18n.Text{}) {
+				return operations.Conflict("backup_unavailable", reason)
 			}
 		}
 		run = initialRun(uuid.New(), mode, time.Time{})
@@ -296,12 +314,12 @@ func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicon
 			return nil, err
 		}
 		row.State = "canceled"
-		row.Reason = nil
+		row.setReason(i18n.Text{})
 		if err = row.save(ctx, tx); err != nil {
 			return nil, err
 		}
 	}
-	return &row.RedoRun, tx.Commit()
+	return row.localized(ctx), tx.Commit()
 }
 
 func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) error {
@@ -326,7 +344,7 @@ func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) 
 		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status=evidence#>>'{redo,prior_status}',resolution=evidence#>>'{redo,prior_resolution}',
  resolved_at=(evidence#>>'{redo,prior_resolved_at}')::timestamptz,
  conversation_id=(SELECT id FROM steward_conversations WHERE id=(evidence#>>'{redo,prior_conversation_id}')::uuid FOR KEY SHARE),
- shelved_reason=evidence#>>'{redo,prior_shelved_reason}',model_stop_code=evidence#>>'{redo,prior_model_stop_code}',
+ shelved_reason=evidence#>>'{redo,prior_shelved_reason}',shelved_reason_en=evidence#>>'{redo,prior_shelved_reason_en}',model_stop_code=evidence#>>'{redo,prior_model_stop_code}',
  evidence=CASE WHEN evidence#>>'{redo,prior_status}'='resolved' THEN evidence-'redo'-'rejudge' ELSE evidence-'redo' END,
  reset_item_usage_on_claim=false,updated_at=now() WHERE evidence#>>'{redo,run}'=$1 AND status IN ('waiting_model','waiting_route')`, row.ID)
 		if err == nil {
@@ -347,8 +365,8 @@ func (row *redoRow) save(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	return tx.QueryRowContext(ctx, `UPDATE curation_redo_runs SET state=$2,stage=$3,stages=$4,skipped=$5,reason=$6,
+	return tx.QueryRowContext(ctx, `UPDATE curation_redo_runs SET state=$2,stage=$3,stages=$4,skipped=$5,reason=$6,reason_en=$10,
  stage_stamp=$7,backup_name=$8,reset=CASE WHEN $9::jsonb IS NULL THEN NULL ELSE coalesce(reset,'{}'::jsonb)||$9 END,
  finished_at=CASE WHEN $2<>'running' THEN coalesce(finished_at,clock_timestamp()) END WHERE id=$1 RETURNING finished_at`,
-		row.ID, row.State, row.Stage, stages, row.Skipped, row.Reason, row.stamp, row.BackupName, row.Reset).Scan(&row.FinishedAt)
+		row.ID, row.State, row.Stage, stages, row.Skipped, row.Reason, row.stamp, row.BackupName, row.Reset, row.reasonEn).Scan(&row.FinishedAt)
 }

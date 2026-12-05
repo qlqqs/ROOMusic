@@ -133,7 +133,7 @@ func (k artistMediaKind) Describe(ctx context.Context, q operations.Queryer, rec
 					names = append(names, entry.Source)
 				}
 				change["replaced"] = names
-				change["note"] = "替换了 " + strings.Join(names, "、") + "，撤销不恢复"
+				change["note"] = i18n.T("替换了 "+strings.Join(names, "、")+"，撤销不恢复", "Replaced "+strings.Join(names, ", ")+". Undo will not restore these sources.").In(i18n.FromContext(ctx))
 			}
 			d.Changes = change
 			d.Revertible = artist.Name != "" && r.Type != operations.TypeRevert && r.RevertedByID == "" && owners[r.TargetID] == r.ID

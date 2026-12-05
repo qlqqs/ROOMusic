@@ -8,6 +8,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -43,7 +44,7 @@ func (w *Writer) invalidateFields(ctx context.Context, releaseID string, candida
 		kind = governance.TypeTrackAutoCorrection
 	}
 	spec := operations.Spec{Type: kind, ActorID: actor, Key: uuid.New(),
-		Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "scan", Basis: "对应字段的扫描值已变化"},
+		Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "scan", BasisText: i18n.T("对应字段的扫描值已变化", "The scanned value for this field has changed.")},
 		Fingerprint: operations.Fingerprint([]any{kind, releaseID, candidate})}
 	_, err = operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 		out, err := governance.InvalidateAutoFields(ctx, tx, releaseID, candidate)

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type ObjectType string
@@ -185,11 +187,13 @@ func (f Field) inheritTitle(rows Rows, original LayerRow) Rows {
 	inherited := original
 	inherited.Field = f.Name
 	inherited.Rank = len(f.Layers)
+	description := i18n.T("与完整原名相同", "Same as the full original title.")
 	inherited.Evidence = encode(struct {
-		InheritedFrom string          `json:"inherited_from"`
-		Description   string          `json:"description"`
-		Original      json.RawMessage `json:"original,omitempty"`
-	}{original.Field, "与完整原名相同", original.Evidence})
+		InheritedFrom   string          `json:"inherited_from"`
+		Description     string          `json:"description"`
+		DescriptionI18n i18n.Text       `json:"description_i18n"`
+		Original        json.RawMessage `json:"original,omitempty"`
+	}{original.Field, description.Zh, description, original.Evidence})
 	for i, row := range rows {
 		if row.Layer == inherited.Layer && row.Source == inherited.Source {
 			if row.Valid {

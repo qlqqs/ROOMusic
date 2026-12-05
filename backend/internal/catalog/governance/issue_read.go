@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 问题的读取（阶段 M4 第二项，只有管理员）：问题列表按版本列出各类待处理与已核对的数目，版本的问题逐条给出原因、依据与核对状态。
@@ -98,8 +99,12 @@ type IssuePage struct {
 	Summary IssueSummary
 }
 
-const issuePluginSQL = `jsonb_build_object('source',a.basis->>'source','external_id',a.basis->>'external_id',
- 'source_name',coalesce((SELECT manifest->>'name' FROM source_plugins WHERE 'plugin:'||id=a.basis->>'source'),'已移除的插件'))`
+var removedPluginName = i18n.T("已移除的插件", "Removed plugin")
+
+func issuePluginSQL(nameParam string) string {
+	return `jsonb_build_object('source',a.basis->>'source','external_id',a.basis->>'external_id',
+ 'source_name',coalesce((SELECT manifest->>'name' FROM source_plugins WHERE 'plugin:'||id=a.basis->>'source'), ` + nameParam + `::text))`
+}
 
 // issueCountsCTE 为每个可见版本按状态、类别和字段种类统计条目，列表、总数与筛选项数字都从它读。
 const issueCountsCTE = `visible AS (` + catalog.VisibleReleaseIDsSQL + `), ` + visibleIssueCountsCTE
@@ -210,7 +215,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
            'candidates',a.basis->'candidates','reason',a.basis->'reason',
            'basis',CASE WHEN a.kind='missing' THEN jsonb_build_object('last_seen_at',to_timestamp((a.basis->>'seen_at')::numeric/1000000))
              ELSE a.basis-ARRAY['source_refs','layers','decisions','candidates','value','shown','reason'] END,
-           'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL+`) ELSE '{}'::jsonb END
+           'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL("$5")+`) ELSE '{}'::jsonb END
            ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
            WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
            ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified'))
@@ -222,7 +227,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
 		WHERE `+issueFilter(params.Status, params.Category)+`
 		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
-		LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize, params.Status == IssueStatusReviewed, params.Category)
+		LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize, params.Status == IssueStatusReviewed, params.Category, removedPluginName.In(i18n.FromContext(ctx)))
 	if err != nil {
 		return IssuePage{}, fmt.Errorf("%w: list issues: %w", catalog.ErrQuery, err)
 	}
@@ -477,11 +482,11 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
      coalesce(basis->>'reason',kind),coalesce((SELECT jsonb_agg(v #>> '{}' ORDER BY n)
         FROM jsonb_array_elements(nullif(basis->'candidates','null')) WITH ORDINALITY e(v,n)),'[]')::text,
      nullif(basis->'candidate_track_counts','null'),basis::text,reviewed,
- CASE WHEN kind='plugin_unverified' THEN `+issuePluginSQL+` END
+ CASE WHEN kind='plugin_unverified' THEN `+issuePluginSQL("$2")+` END
      FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
      LEFT JOIN media m ON m.id=t.medium_id
      WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified')
-     ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID)
+     ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID, removedPluginName.In(i18n.FromContext(ctx)))
 	if err != nil {
 		return fmt.Errorf("%w: load field issues: %w", catalog.ErrQuery, err)
 	}
@@ -634,7 +639,7 @@ func (s *Store) loadMissingTracksIssue(ctx context.Context, result *ReleaseIssue
 		if safe, ok := releasesql.SafeRelativeSourceRef(path); ok {
 			track.Source = safe
 		} else {
-			track.Source = releasesql.SafeSourceLabel(path)
+			track.Source = releasesql.SafeSourceLabel(path, i18n.FromContext(ctx))
 		}
 		track.Title = releasesql.BoundedDisplayString(track.Title)
 		issue.Tracks = append(issue.Tracks, track)

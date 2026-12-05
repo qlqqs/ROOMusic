@@ -5,6 +5,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -38,7 +39,7 @@ func (w *Worker) snapshotArtwork(ctx context.Context, u *unit, e catalog.Curatio
 		if err != nil {
 			return "", err
 		}
-		return w.writeArtwork(ctx, u, e, curation.ArtworkRequest{ReleaseID: e.ID, Data: data, ExternalID: id, Source: curation.Source{Kind: "source", Provider: source, Basis: summaryText("插件专辑 " + a.AlbumID + " 的快照封面")}})
+		return w.writeArtwork(ctx, u, e, curation.ArtworkRequest{ReleaseID: e.ID, Data: data, ExternalID: id, Source: curation.Source{Kind: "source", Provider: source, BasisText: summaryBasis(i18n.Tf("插件专辑 %s 的快照封面", "Cover from the snapshot of plugin album %s", a.AlbumID))}})
 	}
 	return "no_match", nil
 }

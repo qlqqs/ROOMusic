@@ -158,7 +158,7 @@ func requestGroupScan(ctx context.Context, tx *sql.Tx, g groupingState, immediat
 	return ingest.RequestGroupingConfirmation(ctx, tx, g.Root, paths, immediate)
 }
 func (w *Writer) writeLocalGrouping(ctx context.Context, s localSubmission, a localAlbum, plan localPlan, batch, conversation string) error {
-	source := Source{Kind: "model", Provider: plan.Provider, Basis: "依据本地文件推断归组与曲序"}
+	source := Source{Kind: "model", Provider: plan.Provider, BasisText: i18n.T("依据本地文件推断归组与曲序", "Grouping and track order inferred from local files")}
 	hash := groupFingerprint(a.DirectoryKey, plan.Grouping)
 	spec, err := w.sourceSpec(ctx, groupKind, s.item.TargetID, hash, source, batch, DerivedKey(s.item.ID, "grouping"), "", "", conversation)
 	if err != nil {

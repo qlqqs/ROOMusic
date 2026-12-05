@@ -152,18 +152,19 @@ func NormalizeKey(header string) (key string, ok bool) {
 
 // Origin 记录后端入口提供的来源，不参与操作指纹。
 type Origin struct {
-	DecisionReason string `json:"decision_reason,omitempty"`
-	ConfirmedBy    string `json:"confirmed_by,omitempty"`
-	ProviderKind   string `json:"provider_kind,omitempty"`
-	Provider       string `json:"provider,omitempty"`
-	Basis          string `json:"basis,omitempty"`
-	ReviewID       string `json:"review_id,omitempty"`
-	ReviewDecision string `json:"review_decision,omitempty"`
-	Source         string `json:"source"`
-	ConversationID string `json:"conversation_id,omitempty"`
-	PlanID         string `json:"plan_id,omitempty"`
-	Mode           string `json:"mode,omitempty"`
-	TokenID        string `json:"token_id,omitempty"`
+	DecisionReason string    `json:"decision_reason,omitempty"`
+	ConfirmedBy    string    `json:"confirmed_by,omitempty"`
+	ProviderKind   string    `json:"provider_kind,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	BasisText      i18n.Text `json:"-"`
+	Basis          string    `json:"basis,omitempty"`
+	ReviewID       string    `json:"review_id,omitempty"`
+	ReviewDecision string    `json:"review_decision,omitempty"`
+	Source         string    `json:"source"`
+	ConversationID string    `json:"conversation_id,omitempty"`
+	PlanID         string    `json:"plan_id,omitempty"`
+	Mode           string    `json:"mode,omitempty"`
+	TokenID        string    `json:"token_id,omitempty"`
 }
 
 // Spec 是一次操作的请求侧信息，由入口在鉴权与校验之后构造。
@@ -288,7 +289,15 @@ func RunInTx(ctx context.Context, tx *sql.Tx, spec Spec, execute Executor) (Resu
 		if review, ok := ctx.Value(reviewOriginKey{}).(reviewOrigin); ok {
 			originValue.ReviewID, originValue.ReviewDecision = review.ID, review.Decision
 		}
-		encoded, err := json.Marshal(originValue)
+		// 中文依据也供匹配复核直接查询。双语副本仅对程序生成的说明写入。
+		if originValue.BasisText.Zh != "" {
+			originValue.Basis = originValue.BasisText.Zh
+		}
+		stored := struct {
+			Origin
+			Translations i18n.Stored `json:"basis_i18n,omitzero"`
+		}{originValue, i18n.Stored(originValue.BasisText)}
+		encoded, err := json.Marshal(stored)
 		if err != nil {
 			return Result{}, nil, err
 		}

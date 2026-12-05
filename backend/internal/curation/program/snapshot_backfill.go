@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -64,7 +65,7 @@ func (w *Worker) backfillReleaseSnapshot(ctx context.Context, e catalog.Curation
 					return sources.ErrInvalidResponse
 				}
 				snapshot = p.snapshotID
-				source := curation.Source{MatchOperationID: e.MatchOperationID, Basis: "按已有 MusicBrainz 对应补全发行字段"}
+				source := curation.Source{MatchOperationID: e.MatchOperationID, BasisText: i18n.T("按已有 MusicBrainz 对应补全发行字段", "Release fields filled in from the existing MusicBrainz match")}
 				write := func(_ context.Context, step string, fn func(string, string) error) error {
 					err := fn(batch, u.key("snapshot_fields/"+req.Key+"/"+step))
 					if failureCode(err) == "nothing_to_apply" {

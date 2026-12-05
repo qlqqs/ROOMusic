@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 规则升级作废的是程序验证的旧依据，只有人工撤销才产生抑制记录。
@@ -33,7 +34,7 @@ func (w *Writer) WithdrawModelLink(ctx context.Context, tx *sql.Tx, releaseID, k
 	undo := func(kind operations.Kind, original string) error {
 		spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(original, "match-rule-109"),
 			Fingerprint: operations.Fingerprint([]string{original, "match-rule-109"}),
-			Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", Basis: "匹配规则升级后原对应未通过核对"}}
+			Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", BasisText: i18n.T("匹配规则升级后原对应未通过核对", "The previous match failed verification under the updated matching rules.")}}
 		_, _, err := operations.RunInTx(ctx, tx, spec, operations.RevertExecutor(kind, original))
 		return err
 	}
@@ -87,7 +88,7 @@ func (k editionFieldWithdrawal) Revert(ctx context.Context, tx *sql.Tx, id strin
 }
 
 // WithdrawEditionMatch 在调用方事务中撤回旧对应及其仍持有的补值，并为每项记录撤回依据。
-func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, keyScope, basis string) error {
+func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, keyScope string, basis i18n.Text) error {
 	actor, err := activeEnabler(ctx, tx)
 	if err != nil {
 		return err
@@ -136,7 +137,7 @@ func (w *Writer) WithdrawEditionMatch(ctx context.Context, tx *sql.Tx, owner, ke
 		spec := operations.Spec{
 			Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(item.ID, keyScope),
 			Fingerprint: operations.Fingerprint([]string{item.ID, keyScope}),
-			Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", Basis: basis},
+			Origin:      &operations.Origin{Source: "curation", ProviderKind: "source", Provider: "musicbrainz", BasisText: basis},
 		}
 		if _, _, err = operations.RunInTx(ctx, tx, spec, operations.RevertExecutor(kind, item.ID)); err != nil {
 			return err

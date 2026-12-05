@@ -9,6 +9,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type schedulingConditions struct {
@@ -98,7 +99,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		}
 	}
 	p.budget = settings.MaxRequestTokens
-	p.ContextHint = "使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。"
+	p.ContextHint = i18n.T("使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。", "For a local model, set the per-request token limit to the context length loaded by the model service.").In(i18n.FromContext(ctx))
 	manualActor := curation.ArtistWebActor(ctx)
 	if (manualActor == "" && (settings.EnabledBy == nil || settings.Enabled && !settings.Active)) || s.launcher == nil {
 		reason := "not_configured"
@@ -162,14 +163,17 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		if p.Configured {
 			kind := "configuration"
 			p.PauseKind = &kind
-			detail := "模型不支持工具调用"
+			detail := i18n.T("模型不支持工具调用", "The model does not support tool calls.")
 			if reason == "key_needs_reentry" {
-				detail = "模型密钥需要重新输入"
+				detail = i18n.T("模型密钥需要重新输入", "Enter the model API key again.")
 			}
-			p.ReasonDetail = &detail
+			p.ReasonText = detail
+			message := detail.In(i18n.FromContext(ctx))
+			p.ReasonDetail = &message
 			p.CanRetry = reason == "tool_unsupported"
 			if state.Pause != nil {
 				p.PauseKind, p.ReasonDetail, p.RetryAt = state.Pause, state.Detail, state.RetryAt
+				p.ReasonText = state.DetailText
 			}
 		}
 	} else {
@@ -179,6 +183,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		p.State = "idle"
 		p.CanRetry = true
 		p.PauseKind, p.ReasonDetail, p.RetryAt = state.Pause, state.Detail, state.RetryAt
+		p.ReasonText = state.DetailText
 		if state.Pause != nil && *state.Pause == "temporary" && state.RetryAt != nil && !state.RetryAt.After(now) {
 			p.PauseKind, p.ReasonDetail, p.RetryAt = nil, nil, nil
 		}
@@ -301,7 +306,7 @@ func (s *Scheduler) probe(ctx context.Context, p schedulingConditions, actor str
 	if f != nil {
 		hardPause := p.PauseKind != nil && (*p.PauseKind == "configuration" || *p.PauseKind == "empty_replies")
 		if f.Class == "empty_reply" || f.Class == "request_rejected" || manual && hardPause && f.Class != "configuration" {
-			return s.writer.RecordProbeDetail(ctx, p.config.Key, f.Message)
+			return s.writer.RecordProbeDetail(ctx, p.config.Key, f.MessageText())
 		}
 		return s.writer.SetModelFailure(ctx, p.config.Key, *f, now)
 	}

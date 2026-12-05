@@ -148,7 +148,7 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 	if err = FinishFactualSuggestions(ctx, tx, item.ID, *e.ConversationID); err != nil {
 		return "", err
 	}
-	id, err := insertSuggestion(ctx, tx, e, item.InputDigest)
+	id, err := insertSuggestion(ctx, tx, e, item.InputDigest, nil)
 	if err != nil {
 		return "", err
 	}
@@ -159,8 +159,15 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 	return id, tx.Commit()
 }
 
-func insertSuggestion(ctx context.Context, tx *sql.Tx, e ModelException, digest string) (string, error) {
-	reasons, err := json.Marshal(e.Reasons)
+func insertSuggestion(ctx context.Context, tx *sql.Tx, e ModelException, digest string, programReason *i18n.Text) (string, error) {
+	reasonList := make([]any, 0, len(e.Reasons)+1)
+	if programReason != nil {
+		reasonList = append(reasonList, i18n.Stored(*programReason))
+	}
+	for _, reason := range e.Reasons {
+		reasonList = append(reasonList, reason)
+	}
+	reasons, err := json.Marshal(reasonList)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +205,7 @@ const exceptionSelect = `SELECT x.id,x.pending_item_id,COALESCE(x.plan_item_id::
  LEFT JOIN track_effective t ON t.id=CASE WHEN x.tool='correct_track' THEN NULLIF(x.input->>'track_id','')::uuid
  WHEN x.tool='submit_verification' AND p.kind='verify_name' THEN NULLIF(p.evidence->>'track_id','')::uuid END`
 
-func scanException(row interface{ Scan(...any) error }) (ModelException, error) {
+func scanException(ctx context.Context, row interface{ Scan(...any) error }) (ModelException, error) {
 	var e ModelException
 	var trackID, title, releaseID, releaseTitle, releaseArtist, artistID, artistName *string
 	var reasons, ops []byte
@@ -215,8 +222,13 @@ func scanException(row interface{ Scan(...any) error }) (ModelException, error) 
 	if trackID != nil {
 		e.Track = &ExceptionTrack{ID: *trackID, Title: *title}
 	}
-	if err = json.Unmarshal(reasons, &e.Reasons); err != nil {
+	var stored []i18n.Stored
+	if err = json.Unmarshal(reasons, &stored); err != nil {
 		return e, err
+	}
+	e.Reasons = make([]string, len(stored))
+	for i, r := range stored {
+		e.Reasons[i] = r.In(i18n.FromContext(ctx))
 	}
 	if e.Review.ID != "" {
 		e.Review.Reasons = e.Reasons
@@ -261,7 +273,7 @@ func WithSuggestionDecision(ctx context.Context, id, actor string, declining boo
 }
 
 func (w *Writer) Exception(ctx context.Context, id string) (ModelException, error) {
-	e, err := scanException(w.db.QueryRowContext(ctx, exceptionSelect+" WHERE x.id=$1", id))
+	e, err := scanException(ctx, w.db.QueryRowContext(ctx, exceptionSelect+" WHERE x.id=$1", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, operations.NotFound("not_found", i18n.T("例外不存在。", "Exception not found."))
 	}
@@ -288,7 +300,7 @@ func (w *Writer) ListExceptions(ctx context.Context, status string, page, size i
 	defer rows.Close()
 	items := []ModelException{}
 	for rows.Next() {
-		e, err := scanException(rows)
+		e, err := scanException(ctx, rows)
 		if err != nil {
 			return nil, 0, err
 		}

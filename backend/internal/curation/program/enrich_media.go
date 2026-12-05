@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -108,12 +107,12 @@ func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvi
 		if externalID == "" {
 			externalID = image.ID
 		}
-		basis := "Cover Art Archive 主封面 " + externalID
+		basis := i18n.Tf("Cover Art Archive 主封面 %s", "Cover Art Archive front cover %s", externalID)
 		if provider != "coverartarchive" {
-			basis = provider + " 主封面 " + externalID
+			basis = i18n.Tf("%s 主封面 %s", "%s front cover %s", provider, externalID)
 		}
 		request := curation.ArtworkRequest{ReleaseID: e.ID, Data: file.Data, ExternalID: externalID,
-			Source: curation.Source{Kind: "source", Provider: provider, Basis: basis}}
+			Source: curation.Source{Kind: "source", Provider: provider, BasisText: basis}}
 		if strings.HasPrefix(provider, "plugin:") && image.Echo == nil {
 			request.UnverifiedPluginVersion = &image.PluginVersion
 		}
@@ -429,12 +428,12 @@ func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvid
 		hasMarker(e.Suppressions, "track", t.ID, "lyrics_source", provider+"\x00"+choice.id) {
 		return "done", nil
 	}
-	basis := fmt.Sprintf("LRCLIB 记录 %s，标题、艺人和时长核对相合", choice.id)
+	basis := i18n.Tf("LRCLIB 记录 %s，标题、艺人和时长核对相合", "LRCLIB entry %s, matched by title, artist, and duration", choice.id)
 	if provider != "lrclib" {
-		basis = summaryText(provider + " 歌词 " + choice.id)
+		basis = summaryBasis(i18n.Tf("%s 歌词 %s", "%s lyrics %s", provider, choice.id))
 	}
 	request := curation.LyricsRequest{UnverifiedPluginVersion: choice.unverifiedVersion, TrackID: t.ID, Text: choice.text, ExternalID: choice.id,
-		Source: curation.Source{Kind: "source", Provider: provider, Basis: basis}}
+		Source: curation.Source{Kind: "source", Provider: provider, BasisText: basis}}
 	err = u.write(ctx, "lyrics", func(batch, key string) error {
 		request.BatchID, request.Key = batch, key
 		_, err := w.writer.ApplyLyrics(ctx, request)

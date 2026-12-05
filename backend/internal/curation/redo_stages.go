@@ -8,29 +8,31 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-func redoAvailability(reason string) apicontract.RedoAvailability {
+func redoAvailability(ctx context.Context, text i18n.Text) apicontract.RedoAvailability {
+	reason := text.In(i18n.FromContext(ctx))
 	if reason == "" {
 		return apicontract.RedoAvailability{Available: true}
 	}
 	return apicontract.RedoAvailability{Reason: &reason}
 }
 
-func modelRedoAvailability(m ModelProgress) apicontract.RedoAvailability {
+func modelRedoAvailability(ctx context.Context, m ModelProgress) apicontract.RedoAvailability {
 	switch {
 	case !m.Configured:
-		return redoAvailability("还没配置整理模型")
+		return redoAvailability(ctx, i18n.T("还没配置整理模型", "The curation model is not configured."))
 	case m.State == "disabled":
-		return redoAvailability("自动整理未启用")
+		return redoAvailability(ctx, i18n.T("自动整理未启用", "Automatic curation is disabled."))
 	case m.State == "paused":
-		return redoAvailability("自动整理已暂停")
+		return redoAvailability(ctx, i18n.T("自动整理已暂停", "Automatic curation is paused."))
 	case m.PauseKind != nil && *m.PauseKind != "daily_limit" && *m.PauseKind != "temporary" && *m.PauseKind != "provider_quota":
-		return redoAvailability("模型层已暂停")
+		return redoAvailability(ctx, i18n.T("模型层已暂停", "Model processing is paused."))
 	case m.State == "unavailable" && m.PauseKind == nil && (m.UnavailableReason == nil || *m.UnavailableReason != "provider_error"):
-		return redoAvailability("整理模型不可用")
+		return redoAvailability(ctx, i18n.T("整理模型不可用", "The curation model is unavailable."))
 	}
-	return redoAvailability("")
+	return redoAvailability(ctx, i18n.Text{})
 }
 
 func (r *RedoRunner) queryAvailability(ctx context.Context, q operations.Queryer) (apicontract.RedoAvailability, error) {
@@ -46,14 +48,14 @@ func (r *RedoRunner) queryAvailability(ctx context.Context, q operations.Queryer
 			return apicontract.RedoAvailability{}, err
 		}
 		if !plugins {
-			return redoAvailability("MusicBrainz 已停用"), nil
+			return redoAvailability(ctx, i18n.T("MusicBrainz 已停用", "MusicBrainz is disabled.")), nil
 		}
 	}
-	return redoAvailability(""), nil
+	return redoAvailability(ctx, i18n.Text{}), nil
 }
 
 func (r *RedoRunner) Preview(ctx context.Context) (p apicontract.RedoPreview, err error) {
-	p.Backup = redoAvailability(r.backup.RedoBackupAvailability())
+	p.Backup = redoAvailability(ctx, r.backup.RedoBackupAvailability())
 	if err = r.writer.db.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.operation_type<>'revert'
  AND NOT EXISTS(SELECT FROM operations undone WHERE undone.reverts_operation_id=o.id)`).Scan(&p.Reset.Operations); err != nil {
 		return p, err
@@ -79,7 +81,7 @@ func (r *RedoRunner) Preview(ctx context.Context) (p apicontract.RedoPreview, er
 	if err != nil {
 		return p, err
 	}
-	p.Model = modelRedoAvailability(model)
+	p.Model = modelRedoAvailability(ctx, model)
 	p.Run, err = currentRedo(ctx, r.writer.db, true)
 	return p, err
 }
@@ -114,15 +116,12 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 		return err
 	}
 	stage := &row.Stages[row.StageIndex]
-	previousRemaining, previousReason := stage.Remaining, row.Reason
+	previousRemaining, previousReason, previousReasonEn := stage.Remaining, row.Reason, row.reasonEn
 	completed, reason, err := r.stageProgress(ctx, tx, row)
 	if err != nil {
 		return err
 	}
-	row.Reason = nil
-	if reason != "" {
-		row.Reason = &reason
-	}
+	row.setReason(reason)
 	if completed && row.State == "running" {
 		if stage.State != "skipped" {
 			stage.State = "done"
@@ -130,7 +129,7 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 		if err = r.enterNextStage(ctx, tx, row); err != nil {
 			return err
 		}
-	} else if row.State == "running" && row.Stage != "reset" && sameRedoValue(previousRemaining, stage.Remaining) && sameRedoValue(previousReason, row.Reason) {
+	} else if row.State == "running" && row.Stage != "reset" && sameRedoValue(previousRemaining, stage.Remaining) && sameRedoValue(previousReason, row.Reason) && sameRedoValue(previousReasonEn, row.reasonEn) {
 		return nil
 	}
 	if err = row.save(ctx, tx); err != nil {
@@ -153,35 +152,35 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 
 func sameRedoValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
-func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow) (bool, string, error) {
+func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow) (bool, i18n.Text, error) {
 	if row.Stage == "reset" {
 		done, err := r.advanceReset(ctx, tx, row)
-		return done, "", err
+		return done, i18n.Text{}, err
 	}
 	if row.Stage == "scan" {
 		var status string
 		var finished *time.Time
 		err := tx.QueryRowContext(ctx, "SELECT status,finished_at FROM scan_runs WHERE id=$1", row.scanID).Scan(&status, &finished)
 		if err != nil {
-			return false, "", err
+			return false, i18n.Text{}, err
 		}
 		switch status {
 		case "running":
-			return false, "", nil
+			return false, i18n.Text{}, nil
 		case "succeeded":
 			if r.program != nil {
 				if last := r.program.LastPassFinishedAt(); finished != nil && last != nil && !last.Before(*finished) {
-					return true, "", nil
+					return true, i18n.Text{}, nil
 				}
 			}
 			reason, err := r.programWaitReason(ctx, tx)
-			if reason == "" {
-				reason = "等待程序整理完成一轮"
+			if reason == (i18n.Text{}) {
+				reason = i18n.T("等待程序整理完成一轮", "Waiting for a curation pass to finish.")
 			}
 			return false, reason, err
 		default:
 			row.State = "failed"
-			return false, map[string]string{"failed": "程序扫描失败", "canceled": "程序扫描已取消", "incomplete": "程序扫描不完整"}[status], nil
+			return false, map[string]i18n.Text{"failed": i18n.T("程序扫描失败", "The scan failed."), "canceled": i18n.T("程序扫描已取消", "The scan was canceled."), "incomplete": i18n.T("程序扫描不完整", "The scan was incomplete.")}[status], nil
 		}
 	}
 	if row.Stage == "query" {
@@ -190,83 +189,86 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
  needs_work=(status='pending'),result=result-'full_requery' WHERE subject='release' AND redo_requested_at=$1
  AND manual_requested_at=redo_requested_at AND NOT `+requeryMBEnabledSQL+` AND EXISTS(`+enabledIdentificationPlugins+`)`, row.stamp)
 		if err != nil {
-			return false, "", err
+			return false, i18n.Text{}, err
 		}
 	}
 	remaining, err := r.remaining(ctx, tx, row)
 	if err != nil {
-		return false, "", err
+		return false, i18n.Text{}, err
 	}
 	row.Stages[row.StageIndex].Remaining = &remaining
 	if remaining == 0 {
-		return true, "", nil
+		return true, i18n.Text{}, nil
 	}
 	if row.Stage == "query" {
 		available, err := r.queryAvailability(ctx, tx)
 		if err != nil {
-			return false, "", err
+			return false, i18n.Text{}, err
 		}
 		if !available.Available {
 			if err = r.cancelStage(ctx, tx, row); err != nil {
-				return false, "", err
+				return false, i18n.Text{}, err
 			}
 			row.Skipped = append(row.Skipped, row.Stage)
 			row.Stages[row.StageIndex].State = "skipped"
 			row.Stages[row.StageIndex].Remaining = nil
-			return true, "", nil
+			return true, i18n.Text{}, nil
 		}
 		reason, err := r.programWaitReason(ctx, tx)
-		if err == nil && reason == "" && r.program != nil {
+		if err == nil && reason == (i18n.Text{}) && r.program != nil {
 			if r.program.State() == "waiting_for_scan" {
-				return false, "等待曲库扫描结束", nil
+				return false, i18n.T("等待曲库扫描结束", "Waiting for the library scan to finish."), nil
 			}
 			var deferred bool
 			err = tx.QueryRowContext(ctx, `SELECT coalesce(bool_and(s.status='try_later' AND s.next_attempt_at IS NOT NULL AND s.next_attempt_at>now()),false)
  FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
  WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at=$1`, row.stamp).Scan(&deferred)
 			if deferred {
-				reason = "等待外部查询重试"
+				reason = i18n.T("等待外部查询重试", "Waiting to retry the external lookup.")
 			}
 		}
 		return false, reason, err
 	}
 	model, err := r.model.RedoModelStatus(ctx)
 	if err != nil {
-		return false, "", err
+		return false, i18n.Text{}, err
 	}
-	reason := ""
+	var reason i18n.Text
 	switch {
 	case model.State == "limit_reached" || model.PauseKind != nil && *model.PauseKind == "daily_limit":
-		reason = "已达到每日模型用量上限"
+		reason = i18n.T("已达到每日模型用量上限", "The daily model usage limit has been reached.")
 	case model.State == "waiting_for_scan":
-		reason = "等待曲库扫描结束"
+		reason = i18n.T("等待曲库扫描结束", "Waiting for the library scan to finish.")
 	case model.State == "paused" || model.State == "disabled" || model.State == "unavailable":
-		reason = "等待整理模型恢复"
+		reason = i18n.T("等待整理模型恢复", "Waiting for the curation model to become available.")
 		if model.ReasonDetail != nil {
-			reason = *model.ReasonDetail
+			reason = model.ReasonText
+			if reason.Zh == "" {
+				reason = i18n.T(*model.ReasonDetail, *model.ReasonDetail)
+			}
 		}
 	case row.Stage == "corrections":
 		var pause *string
 		err = tx.QueryRowContext(ctx, `SELECT correction_pause FROM curation_model_state WHERE id`).Scan(&pause)
 		if pause != nil {
-			reason = "模型修正已暂停"
+			reason = i18n.T("模型修正已暂停", "Model corrections are paused.")
 		}
 	}
 	return false, reason, err
 }
 
-func (r *RedoRunner) programWaitReason(ctx context.Context, tx *sql.Tx) (string, error) {
+func (r *RedoRunner) programWaitReason(ctx context.Context, tx *sql.Tx) (i18n.Text, error) {
 	s, err := loadSettings(ctx, tx)
 	if err != nil {
-		return "", err
+		return i18n.Text{}, err
 	}
 	switch {
 	case !s.Active:
-		return "等待启用自动整理", nil
+		return i18n.T("等待启用自动整理", "Waiting for automatic curation to be enabled."), nil
 	case s.Paused:
-		return "自动整理已暂停", nil
+		return i18n.T("自动整理已暂停", "Automatic curation is paused."), nil
 	}
-	return "", nil
+	return i18n.Text{}, nil
 }
 
 func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (int, error) {
@@ -292,7 +294,7 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 	for i := row.StageIndex + 1; i < len(row.Stages); i++ {
 		stage := &row.Stages[i]
 		row.Stage, row.StageIndex = stage.Name, i
-		row.Reason = nil
+		row.setReason(i18n.Text{})
 		if row.Stage == "scan" {
 			stage.State = "running"
 			row.stamp = nil
@@ -305,7 +307,7 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 		} else {
 			var model ModelProgress
 			model, err = r.model.RedoModelStatus(ctx)
-			availability = modelRedoAvailability(model)
+			availability = modelRedoAvailability(ctx, model)
 		}
 		if err != nil {
 			return err

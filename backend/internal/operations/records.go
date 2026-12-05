@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -64,13 +65,32 @@ const (
 		LEFT JOIN operations original ON original.id = o.reverts_operation_id`
 )
 
-func scanRecord(row interface{ Scan(...any) error }, extra ...any) (Record, error) {
+func scanRecord(ctx context.Context, row interface{ Scan(...any) error }, extra ...any) (Record, error) {
 	var record Record
 	var before, after []byte
 	columns := []any{&record.ID, &record.ActorID, &record.Type, &record.TargetType, &record.TargetID,
 		&record.ExpectedRevision, &record.ResultRevision, &before, &after, &record.RevertsID, &record.OriginalType, &record.RevertedByID, &record.CreatedAt, (*[]byte)(&record.Origin), &record.BatchID}
 	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return Record{}, err
+	}
+	if len(record.Origin) != 0 {
+		var origin map[string]json.RawMessage
+		if err := json.Unmarshal(record.Origin, &origin); err != nil {
+			return Record{}, err
+		}
+		if raw, exists := origin["basis_i18n"]; exists {
+			delete(origin, "basis_i18n")
+			var basis i18n.Stored
+			if err := json.Unmarshal(raw, &basis); err != nil {
+				return Record{}, err
+			}
+			origin["basis"], _ = json.Marshal(basis.In(i18n.FromContext(ctx)))
+			var err error
+			record.Origin, err = json.Marshal(origin)
+			if err != nil {
+				return Record{}, err
+			}
+		}
 	}
 	record.Before, record.After = before, after
 	return record, nil
@@ -81,7 +101,7 @@ func Load(ctx context.Context, database Queryer, id string) (Record, error) {
 	if !uuid.Valid(id) {
 		return Record{}, ErrNotFound
 	}
-	record, err := scanRecord(database.QueryRowContext(ctx, "SELECT "+recordProjection+recordSource+" WHERE o.id = $1::uuid", id))
+	record, err := scanRecord(ctx, database.QueryRowContext(ctx, "SELECT "+recordProjection+recordSource+" WHERE o.id = $1::uuid", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -193,7 +213,7 @@ func List(ctx context.Context, database Queryer, params ListParams) (Page, error
 	defer rows.Close()
 	items := make([]Record, 0, params.PageSize)
 	for rows.Next() {
-		record, scanErr := scanRecord(rows)
+		record, scanErr := scanRecord(ctx, rows)
 		if scanErr != nil {
 			return Page{}, scanErr
 		}

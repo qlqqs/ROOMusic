@@ -141,13 +141,13 @@ func ReopenNoResultItems(ctx context.Context, tx *sql.Tx, releases []string, mat
  reopened AS (
  UPDATE curation_pending_items p SET
  status=CASE WHEN p.route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
- empty_count=0,attempts=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ empty_count=0,attempts=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now(),match_rule_version=$2
  FROM curation_work_states w WHERE w.subject='release' AND p.target_id=w.target_id
  AND p.target_id=ANY($1::uuid[]) AND p.status='shelved' AND p.model_stop_code='no_result'
  AND p.kind NOT IN ('release_match','recording_match') AND COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2
  RETURNING p.id)
- UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,streak_items='{}',streak_key=''
+ UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,reason_detail_en=NULL,retry_at=NULL,streak_items='{}',streak_key=''
  WHERE pause_kind='empty_replies' AND (EXISTS(SELECT FROM reopened WHERE id=ANY(streak_items)) OR EXISTS(SELECT FROM closed WHERE id=ANY(streak_items)))`, releases, matchVersion)
 	return err
 }
@@ -180,6 +180,7 @@ func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
  single_request=p.single_request AND COALESCE(p.identity_digest,p.input_digest)=COALESCE(excluded.identity_digest,excluded.input_digest),
  model_stop_code=NULL,
  attempts=CASE WHEN p.status='shelved' THEN 0 ELSE p.attempts END,
+ shelved_reason_en=CASE WHEN p.status='in_progress' THEN p.shelved_reason_en END,
  shelved_reason=CASE WHEN p.status='in_progress' THEN p.shelved_reason END,
  conversation_id=CASE WHEN p.status='in_progress' THEN p.conversation_id END,
  claimed_at=CASE WHEN p.status='in_progress' THEN p.claimed_at END,

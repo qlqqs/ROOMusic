@@ -115,7 +115,7 @@ func (w *Writer) WithdrawLyrics(ctx context.Context, trackID, batchID, key strin
 	if err != nil {
 		return err
 	}
-	source := Source{Kind: "source", Provider: provider, Basis: "当前曲名标明器乐或伴奏版本"}
+	source := Source{Kind: "source", Provider: provider, BasisText: i18n.T("当前曲名标明器乐或伴奏版本", "The track title identifies an instrumental or backing track version.")}
 	spec, err := w.sourceSpec(ctx, operations.TypeRevert, trackID, operations.Fingerprint(owner), source, batchID, key, "", "", "")
 	if err != nil {
 		return err

@@ -173,10 +173,10 @@ func (MatchDismissalOperations) Describe(ctx context.Context, q operations.Query
 	return result, rows.Err()
 }
 
-func (MatchDismissalOperations) PreviewRevert(_ context.Context, _ operations.Queryer, original operations.Record) ([]operations.PreviewChange, error) {
+func (MatchDismissalOperations) PreviewRevert(ctx context.Context, _ operations.Queryer, original operations.Record) ([]operations.PreviewChange, error) {
 	var in MatchDismissal
 	if err := json.Unmarshal(original.After, &in); err != nil {
 		return nil, err
 	}
-	return []operations.PreviewChange{{Field: "确认不对应", Before: in.Reason, After: nil}}, nil
+	return []operations.PreviewChange{{Field: i18n.T("确认不对应", "Confirmed mismatch").In(i18n.FromContext(ctx)), Before: in.Reason, After: nil}}, nil
 }

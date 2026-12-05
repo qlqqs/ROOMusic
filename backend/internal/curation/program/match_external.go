@@ -131,6 +131,11 @@ func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInpu
 	return out, tx.Commit()
 }
 
+type externalMatchReceipt struct {
+	ExternalMatchResult
+	Message i18n.Stored `json:"message"`
+}
+
 func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string) (ExternalMatchResult, error) {
 	var out ExternalMatchResult
 	if err := normalizeExternalInput(&in); err != nil {
@@ -146,9 +151,12 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		}
 		saved, err := operations.LookupResult(ctx, tx, actor, key)
 		if err == nil {
-			if err := json.Unmarshal(saved.Response, &out); err != nil {
+			var receipt externalMatchReceipt
+			if err := json.Unmarshal(saved.Response, &receipt); err != nil {
 				return err
 			}
+			out = receipt.ExternalMatchResult
+			out.Message = receipt.Message.In(i18n.FromContext(ctx))
 			if out.ExternalMatchInput != in || out.Level == "" {
 				return operations.Conflict("idempotency_conflict", i18n.T("此请求标识已用于其他操作。", "This request ID has already been used for another action."))
 			}
@@ -174,10 +182,10 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		scoped := *m
 		scoped.writer = writer
 		opt := ApplyOptions{selectionTx: tx, groupChangeSource: origin.Source, Key: key, ConfirmedBy: actor, ConversationID: origin.ConversationID,
-			Source: curation.Source{Kind: "source", Provider: "steward", WriterLevel: catalog.LevelProgramExternal, Basis: "管家选定"}}
+			Source: curation.Source{Kind: "source", Provider: "steward", WriterLevel: catalog.LevelProgramExternal, BasisText: i18n.T("管家选定", "Selected by the Steward")}}
 		if origin.Source == "web" {
 			opt.Source.Provider = "musicbrainz"
-			opt.Source.Basis = "人工选定"
+			opt.Source.BasisText = i18n.T("人工选定", "Selected manually")
 		}
 		var previousResult []byte
 		locked := false
@@ -205,7 +213,9 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			if len(ids) == 0 {
 				return staleItem()
 			}
-			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: in.MBID, Message: "署名、封面等稍后自动补齐"}
+			out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: MatchApplied{OperationID: ids[0], OperationIDs: ids}, Level: plan.match.Level, MatchedMBID: in.MBID}
+			message := i18n.Stored(i18n.T("署名、封面等稍后自动补齐", "Credits, cover art, and other details will be filled in automatically."))
+			out.Message = message.In(i18n.FromContext(ctx))
 			// 旧的冲突选择不属于这次新对应。
 			if _, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET selection=NULL, match_operation_id=$2, checked_at=statement_timestamp() WHERE release_id=$1 AND source='musicbrainz'`, in.ReleaseID, ids[0]); err != nil {
 				return err
@@ -213,7 +223,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			// 运行时也按首条操作的键恢复结果，整次执行的收据随结案一起落库。
 			_, err := tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb,
  before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE jsonb_set(before_state,'{previous_conflict}',$3::jsonb) END
- WHERE id=$1`, ids[0], jsonValue(out), previousResult)
+ WHERE id=$1`, ids[0], jsonValue(externalMatchReceipt{out, message}), previousResult)
 			return err
 		}
 		_, err = scoped.Apply(ctx, plan, opt)

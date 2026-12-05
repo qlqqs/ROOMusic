@@ -39,7 +39,7 @@ SELECT ` + listRecordProjection + `, g.total` + recordSource + `
 	page := GroupPage{Groups: make([][]Record, 0, limit)}
 	var lastBatchID string
 	for rows.Next() {
-		record, err := scanRecord(rows, &page.Total)
+		record, err := scanRecord(ctx, rows, &page.Total)
 		if err != nil {
 			return GroupPage{}, err
 		}

@@ -3,6 +3,7 @@ package curation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -205,7 +206,11 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 	}
 	origin.ConfirmedBy = strings.ToLower(confirmedBy)
 	spec := operations.Spec{ActorID: confirmedBy, Type: groupKind, Key: key, RequestID: requestID, Origin: &origin, Fingerprint: operations.Fingerprint([]any{groupKind, in})}
-	return operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+	type receipt struct {
+		OperationID string      `json:"operation_id"`
+		Message     i18n.Stored `json:"message"`
+	}
+	result, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 		var out operations.Outcome
 		admin, err := identity.IsEnabledAdmin(ctx, tx, confirmedBy)
 		if err != nil {
@@ -240,10 +245,19 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 		for _, rid := range a.ReleaseIDs {
 			out.Targets = append(out.Targets, operations.Target{Type: operations.TargetRelease, ID: rid})
 		}
-		out.Response = map[string]string{"operation_id": id, "message": "下一次扫描完成后生效，可用 list_library_directory 确认"}
+		out.Response = receipt{id, i18n.Stored(i18n.T("下一次扫描完成后生效，可用 list_library_directory 确认", "The change takes effect after the next scan. Use list_library_directory to check it."))}
 		out.AfterCommit = w.groupingConfirmation(ctx)
 		return out, nil
 	})
+	if err != nil {
+		return result, err
+	}
+	var saved receipt
+	if err = json.Unmarshal(result.Response, &saved); err != nil {
+		return result, err
+	}
+	result.Response, err = json.Marshal(map[string]string{"operation_id": saved.OperationID, "message": saved.Message.In(i18n.FromContext(ctx))})
+	return result, err
 }
 
 func (w *Writer) WithGroupingConfirmation(start func(context.Context) error) *Writer {

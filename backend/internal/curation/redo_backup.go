@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // 备份期间只持有推进器之间的互斥锁，取消请求仍可立即写入运行终态。
@@ -30,8 +32,13 @@ func (r *RedoRunner) advanceBackup(ctx context.Context, tx *sql.Tx, id string) e
 		return err
 	}
 	if backupErr != nil {
-		reason := backupErr.Error()
-		row.State, row.Reason = "failed", &reason
+		reason := i18n.T(backupErr.Error(), backupErr.Error())
+		var localized *i18n.Error
+		if errors.As(backupErr, &localized) {
+			reason = localized.Text
+		}
+		row.State = "failed"
+		row.setReason(reason)
 	} else {
 		row.BackupName = &name
 		row.Stages[row.StageIndex].State = "done"

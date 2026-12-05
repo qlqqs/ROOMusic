@@ -13,8 +13,14 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-const pendingColumns = `id,target_type,coalesce(target_id::text,''),coalesce(artist_id::text,''),kind,status,rule_version,input_digest,evidence,candidates,conflicts,
- resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,review_retries,shelved_reason,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
+func pendingColumns(ctx context.Context) string {
+	reason := "shelved_reason"
+	if i18n.FromContext(ctx) == i18n.En {
+		reason = "coalesce(shelved_reason_en,shelved_reason)"
+	}
+	return `id,target_type,coalesce(target_id::text,''),coalesce(artist_id::text,''),kind,status,rule_version,input_digest,evidence,candidates,conflicts,
+ resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,review_retries,` + reason + `,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
+}
 
 func scanPending(row interface{ Scan(...any) error }) (PendingItem, error) {
 	var p PendingItem
@@ -38,7 +44,7 @@ func pendingRows(rows *sql.Rows, err error) ([]PendingItem, error) {
 }
 
 func (w *Writer) PendingItem(ctx context.Context, id string) (PendingItem, error) {
-	p, err := scanPending(w.db.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE id=$1`, id))
+	p, err := scanPending(w.db.QueryRowContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, operations.NotFound("not_found", i18n.T("待定项不存在。", "Pending item not found."))
 	}
@@ -213,12 +219,12 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	} else {
 		query += ")"
 	}
-	return pendingRows(w.db.QueryContext(ctx, query+` SELECT `+pendingColumns+` FROM (SELECT c.*,p.priority,p.albums FROM `+rows+` c JOIN picked p ON p.id=c.id) ordered
+	return pendingRows(w.db.QueryContext(ctx, query+` SELECT `+pendingColumns(ctx)+` FROM (SELECT c.*,p.priority,p.albums FROM `+rows+` c JOIN picked p ON p.id=c.id) ordered
  ORDER BY albums DESC,priority,created_at,id`, args...))
 }
 
 func (w *Writer) ClaimedItems(ctx context.Context, conversation string) ([]PendingItem, error) {
-	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items
+	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items
  WHERE status='in_progress' AND conversation_id=$1 ORDER BY created_at,id`, conversation))
 }
 
@@ -231,7 +237,7 @@ func (w *Writer) ReleaseModelItems(ctx context.Context, conversation string, ids
  attempts=attempts+$2::boolean::int,status=CASE WHEN $2 AND attempts>=2 THEN 'shelved' WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
  source_retry_count=CASE WHEN $2 THEN 0 WHEN $3::timestamptz IS NOT NULL AND claim_source_recovery_at IS NOT NULL THEN source_retry_count+1 ELSE source_retry_count END,
  claim_source_recovery_at=CASE WHEN $3::timestamptz IS NOT NULL THEN NULL ELSE claim_source_recovery_at END,
- shelved_reason=CASE WHEN $2 AND attempts>=2 THEN 'unhandled' END,
+ shelved_reason_en=NULL,shelved_reason=CASE WHEN $2 AND attempts>=2 THEN 'unhandled' END,
  conversation_id=NULL,claimed_at=NULL,review_retries=0,next_attempt_at=$3,updated_at=now()
  WHERE status='in_progress' AND conversation_id=$1 AND ($4::uuid[] IS NULL OR id=ANY($4::uuid[]))`, conversation, countAttempt, nextAttemptAt, ids)
 	return err
@@ -252,7 +258,7 @@ func (w *Writer) ClearResolvedSourceFailures(ctx context.Context, itemID, conver
 }
 
 func (w *Writer) InterruptedSourceItems(ctx context.Context) ([]PendingItem, error) {
-	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE status='in_progress'
+	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE status='in_progress'
  AND (claim_source_recovery_at IS NOT NULL OR source_retry_count>0)`))
 }
 
@@ -294,7 +300,7 @@ func (w *Writer) ShelvePendingItem(ctx context.Context, id, conversation, reason
 			return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',shelved_reason=$3,next_attempt_at=NULL,updated_at=now()
+	result, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',shelved_reason=$3,shelved_reason_en=NULL,next_attempt_at=NULL,updated_at=now()
  WHERE id=$1 AND conversation_id=$2 AND status='in_progress'`, id, conversation, reason)
 	if err := requireChanged(result, err, "out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run")); err != nil {
 		return err

@@ -21,11 +21,11 @@ func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMess
 	var data []byte
 	err := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, shelved AS (
  SELECT p.id,p.target_id release_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
- coalesce(p.model_stop_code,CASE WHEN p.shelved_reason IN ('unhandled','item_limit') THEN p.shelved_reason ELSE 'shelved' END) reason,coalesce(p.shelved_reason,'') detail,p.updated_at shelved_at
+ coalesce(p.model_stop_code,CASE WHEN p.shelved_reason IN ('unhandled','item_limit') THEN p.shelved_reason ELSE 'shelved' END) reason,coalesce(CASE WHEN $3='en' THEN p.shelved_reason_en END,p.shelved_reason,'') detail,p.updated_at shelved_at
  FROM curation_pending_items p JOIN release_effective r ON r.id=p.target_id WHERE `+shelvedFilterSQL+`)
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY shelved_at DESC,id)
  FROM (SELECT * FROM shelved ORDER BY shelved_at DESC,id LIMIT $2 OFFSET ($1::int-1)*$2) i),'[]'),
- 'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM shelved)))`, page, size).Scan(&data)
+ 'pagination',jsonb_build_object('page',$1::int,'page_size',$2::int,'total',(SELECT count(*) FROM shelved)))`, page, size, i18n.FromContext(ctx)).Scan(&data)
 	return data, err
 }
 
@@ -52,7 +52,7 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
 		} else {
 			return tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_pending_items p SET
  status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
- attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
  WHERE `+shelvedFilterSQL+` AND ($1='shelved' OR p.id::text=$1)`, scope)
 		}
@@ -116,10 +116,10 @@ func queueReopenedJudgements(ctx context.Context, tx *sql.Tx, runID, status stri
 	return tx.ExecContext(ctx, reopenJudgementsCTE(status)+` UPDATE curation_pending_items p SET
  evidence=(p.evidence-'rejudge')||CASE WHEN p.resolution='different' OR p.status='shelved' AND p.evidence @> '{"rejudge":true}' THEN '{"rejudge":true}'::jsonb ELSE '{}'::jsonb END||jsonb_build_object('redo',jsonb_build_object('run',$2::uuid,'prior_status',p.status,
  'prior_resolution',p.resolution,'prior_resolved_at',p.resolved_at,'prior_conversation_id',p.conversation_id,
- 'prior_shelved_reason',p.shelved_reason,'prior_model_stop_code',p.model_stop_code)),
+ 'prior_shelved_reason',p.shelved_reason,'prior_shelved_reason_en',p.shelved_reason_en,'prior_model_stop_code',p.model_stop_code)),
  status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
  resolution=NULL,resolved_at=NULL,attempts=0,empty_count=0,review_retries=0,single_request=false,
- model_stop_code=NULL,shelved_reason=NULL,conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,
+ model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,
  reset_item_usage_on_claim=true,claim_source_recovery_at=NULL,updated_at=now()
  FROM reopen WHERE p.id=reopen.id AND `+status, LocalRuleVersion, runID)
 }
@@ -265,7 +265,7 @@ func (w *Writer) QueueAllJudgements(ctx context.Context, tx *sql.Tx, actor, runI
  FROM shadow WHERE decision_operation_id IS NOT NULL ORDER BY id
  ON CONFLICT ((evidence->>'of')) WHERE kind='rejudge' AND status<>'resolved' DO UPDATE
  SET evidence=excluded.evidence,status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,
- attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,
+ attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,
  reset_item_usage_on_claim=true,updated_at=now() WHERE existing.status='shelved'
  RETURNING id,evidence->>'operation_id',evidence->>'snapshot' IS NULL`, actor, runID)
 	if err != nil {

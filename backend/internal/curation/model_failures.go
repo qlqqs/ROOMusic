@@ -10,34 +10,50 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // ModelFailure 是应用层已分类、可安全展示的调用失败。
 type ModelFailure struct {
 	Class, Code, Message string
+	MessageEn            string `json:"-"`
 	Status               int
 	Delay                *time.Duration
 }
 
+func (f ModelFailure) MessageText() i18n.Text { return i18n.T(f.Message, f.MessageEn) }
+
 func (f *ModelFailure) Error() string { return f.Message }
 
 type ModelState struct {
+	DetailText          i18n.Text `json:"-"`
 	ConfigKey, ModelKey string
 	Pause, Code, Detail *string
 	RetryAt             *time.Time
 	Verified            bool
 }
 
-const modelStateColumns = "config_key,model_key,pause_kind,reason_code,reason_detail,retry_at,tools_verified"
+const modelStateColumns = "config_key,model_key,pause_kind,reason_code,reason_detail,reason_detail_en,retry_at,tools_verified"
 
-func readModelState(row *sql.Row) (s ModelState, err error) {
-	err = row.Scan(&s.ConfigKey, &s.ModelKey, &s.Pause, &s.Code, &s.Detail, &s.RetryAt, &s.Verified)
+func readModelState(ctx context.Context, row *sql.Row) (s ModelState, err error) {
+	var en *string
+	err = row.Scan(&s.ConfigKey, &s.ModelKey, &s.Pause, &s.Code, &s.Detail, &en, &s.RetryAt, &s.Verified)
+	if s.Detail != nil {
+		s.DetailText.Zh = *s.Detail
+	}
+	if en != nil {
+		s.DetailText.En = *en
+		if i18n.FromContext(ctx) == i18n.En {
+			s.Detail = en
+		}
+	}
 	return
 }
 
 // ModelState 供整理及独立艺人队列读取同一端点的暂停状态。
 func (w *Writer) ModelState(ctx context.Context) (ModelState, error) {
-	return readModelState(w.db.QueryRowContext(ctx, "SELECT "+modelStateColumns+" FROM curation_model_state WHERE id"))
+	return readModelState(ctx, w.db.QueryRowContext(ctx, "SELECT "+modelStateColumns+" FROM curation_model_state WHERE id"))
 }
 
 func (w *Writer) SyncModelConfig(ctx context.Context, config, model string) (ModelState, error) {
@@ -55,7 +71,7 @@ func (w *Writer) SyncModelConfig(ctx context.Context, config, model string) (Mod
 			return ModelState{}, err
 		}
 	}
-	current, err = readModelState(tx.QueryRowContext(ctx, "SELECT "+modelStateColumns+" FROM curation_model_state WHERE id FOR UPDATE"))
+	current, err = readModelState(ctx, tx.QueryRowContext(ctx, "SELECT "+modelStateColumns+" FROM curation_model_state WHERE id FOR UPDATE"))
 	if err != nil {
 		return ModelState{}, err
 	}
@@ -65,14 +81,14 @@ func (w *Writer) SyncModelConfig(ctx context.Context, config, model string) (Mod
 	if current.ModelKey != "" && current.ModelKey != model {
 		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET
             status=CASE WHEN status='shelved' THEN 'waiting_model' ELSE status END,
-            model_stop_code=NULL,shelved_reason=NULL,empty_count=0,single_request=false,next_attempt_at=NULL,updated_at=now()
+            model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,empty_count=0,single_request=false,next_attempt_at=NULL,updated_at=now()
             WHERE model_stop_code IS NOT NULL OR empty_count>0 OR single_request`)
 		if err != nil {
 			return ModelState{}, err
 		}
 	}
-	current, err = readModelState(tx.QueryRowContext(ctx, `UPDATE curation_model_state SET config_key=$1,model_key=$2,
-        correction_pause=CASE WHEN model_key=$2 THEN correction_pause END,correction_since=CASE WHEN model_key=$2 THEN correction_since ELSE now() END,pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,backoff_seconds=0,streak_key='',streak_items='{}',tools_verified=false WHERE id RETURNING `+modelStateColumns, config, model))
+	current, err = readModelState(ctx, tx.QueryRowContext(ctx, `UPDATE curation_model_state SET config_key=$1,model_key=$2,
+        correction_pause=CASE WHEN model_key=$2 THEN correction_pause END,correction_since=CASE WHEN model_key=$2 THEN correction_since ELSE now() END,pause_kind=NULL,reason_code=NULL,reason_detail=NULL,reason_detail_en=NULL,retry_at=NULL,backoff_seconds=0,streak_key='',streak_items='{}',tools_verified=false WHERE id RETURNING `+modelStateColumns, config, model))
 	if err != nil {
 		return ModelState{}, err
 	}
@@ -181,7 +197,7 @@ func (w *Writer) SetModelFailure(ctx context.Context, config string, f ModelFail
 			f.Code = fmt.Sprintf("http_%d", f.Status)
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=$1,reason_code=$2,reason_detail=$3,retry_at=$4,backoff_seconds=$5 WHERE config_key=$6`, f.Class, f.Code, f.Message, retry, backoff, config)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=$1,reason_code=$2,reason_detail=$3,reason_detail_en=NULLIF($7,''),retry_at=$4,backoff_seconds=$5 WHERE config_key=$6`, f.Class, f.Code, f.Message, retry, backoff, config, f.MessageEn)
 	if err != nil {
 		return err
 	}
@@ -197,13 +213,13 @@ func (w *Writer) StartQuotaProbe(ctx context.Context, key string, now time.Time)
 	return n == 1, err
 }
 
-func (w *Writer) RecordProbeDetail(ctx context.Context, key, detail string) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_model_state SET reason_detail=$2 WHERE config_key=$1`, key, detail)
+func (w *Writer) RecordProbeDetail(ctx context.Context, key string, detail i18n.Text) error {
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_model_state SET reason_detail=$2,reason_detail_en=NULLIF($3,'') WHERE config_key=$1`, key, detail.Zh, detail.En)
 	return err
 }
 
 func (w *Writer) ModelProbeSucceeded(ctx context.Context, key string, tools bool) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,retry_at=NULL,
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,reason_detail_en=NULL,retry_at=NULL,
         streak_key='',streak_items='{}',backoff_seconds=0,tools_verified=tools_verified OR $2 WHERE config_key=$1 AND ($2 OR pause_kind='provider_quota')`, key, tools)
 	return err
 }
@@ -272,6 +288,16 @@ func (w *Writer) RefreshStaleSubmissions(ctx context.Context, conversation strin
 	return remaining, tx.Commit()
 }
 
+func limitShelvedReason(reason string) string {
+	if len(reason) > 1000 {
+		reason = reason[:1000]
+		for !utf8.ValidString(reason) {
+			reason = reason[:len(reason)-1]
+		}
+	}
+	return reason
+}
+
 func (w *Writer) FailModelItems(ctx context.Context, config, conversation string, items []PendingItem, f ModelFailure, now time.Time) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -300,35 +326,31 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 	}
 	split := f.Class == "request_rejected" && f.Status == 400 && len(items) > 1
 	for _, p := range items {
-		state, code, reason, series := "shelved", f.Class, f.Message, ""
+		state, code, series := "shelved", f.Class, ""
+		reason := f.MessageText()
 		var next *time.Time
 		empty := p.EmptyCount
 		switch {
 		case split:
-			state, code, reason = "waiting_model", "", ""
+			state, code, reason = "waiting_model", "", i18n.Text{}
 		case f.Class == "empty_reply":
 			series = "empty"
 			empty = min(3, empty+1)
 			if empty < 3 {
-				state, code, reason = "waiting_model", "", ""
+				state, code, reason = "waiting_model", "", i18n.Text{}
 				t := now.Add((5 * time.Second) << (empty - 1))
 				next = &t
 			} else {
-				code, reason = "no_result", "模型没给出结果"
+				code, reason = "no_result", i18n.T("模型没给出结果", "The model returned no result.")
 			}
 		case f.Class == "request_rejected":
 			series = rejectionKey(f)
-			reason = "模型拒绝了请求：" + reason
+			reason = i18n.T("模型拒绝了请求："+reason.Zh, "The model rejected the request: "+reason.In(i18n.En))
 		}
-		if len(reason) > 1000 {
-			reason = reason[:1000]
-			for !utf8.ValidString(reason) {
-				reason = reason[:len(reason)-1]
-			}
-		}
-		r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status=$5,model_stop_code=NULLIF($6,''),shelved_reason=NULLIF($7,''),
+
+		r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status=$5,model_stop_code=NULLIF($6,''),shelved_reason=NULLIF($7,''),shelved_reason_en=NULLIF($11,''),
             empty_count=$8,single_request=(single_request OR $9),conversation_id=NULL,claimed_at=NULL,next_attempt_at=$10,updated_at=now()
-            WHERE id=$1 AND conversation_id=$2 AND input_digest=$3 AND coalesce(identity_digest,'')=$4 AND status='in_progress'`, p.ID, conversation, p.InputDigest, p.IdentityDigest, state, code, reason, empty, split, next)
+            WHERE id=$1 AND conversation_id=$2 AND input_digest=$3 AND coalesce(identity_digest,'')=$4 AND status='in_progress'`, p.ID, conversation, p.InputDigest, p.IdentityDigest, state, code, limitShelvedReason(reason.Zh), empty, split, next, limitShelvedReason(reason.En))
 		if err != nil {
 			return err
 		}
@@ -347,11 +369,11 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 		}
 	}
 	if len(ids) >= 10 {
-		kind, reason := "configuration", "模型连续拒绝了十项相同类型的请求："+f.Message
+		kind, reason := "configuration", i18n.T("模型连续拒绝了十项相同类型的请求："+f.Message, "The model rejected ten consecutive requests of the same type: "+f.MessageText().In(i18n.En))
 		if key == "empty" {
-			kind, reason = "empty_replies", "模型没有按要求的格式提交结果"
+			kind, reason = "empty_replies", i18n.T("模型没有按要求的格式提交结果", "The model did not submit a result in the required format.")
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=$1,reason_code=$1,reason_detail=$2,retry_at=NULL WHERE config_key=$3 AND (pause_kind IS NULL OR pause_kind='temporary')`, kind, reason, config)
+		_, err = tx.ExecContext(ctx, `UPDATE curation_model_state SET pause_kind=$1,reason_code=$1,reason_detail=$2,reason_detail_en=$4,retry_at=NULL WHERE config_key=$3 AND (pause_kind IS NULL OR pause_kind='temporary')`, kind, reason.Zh, config, reason.En)
 		if err != nil {
 			return err
 		}
@@ -385,9 +407,10 @@ func (w *Writer) StopLongInputs(ctx context.Context, config string, budget int64
 	if _, err = tx.ExecContext(ctx, `SELECT id FROM curation_pending_items WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, ids); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',model_stop_code='content_too_long',shelved_reason='内容太长',next_attempt_at=NULL,updated_at=now()
+	reason := i18n.T("内容太长", "The content is too long.")
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',model_stop_code='content_too_long',shelved_reason=$4,shelved_reason_en=$5,next_attempt_at=NULL,updated_at=now()
         WHERE (id,updated_at) IN (SELECT * FROM unnest($1::uuid[],$2::timestamptz[])) AND status IN ('waiting_model','waiting_route')
-        AND EXISTS(SELECT FROM curation_model_state WHERE config_key=$3 FOR SHARE)`, ids, versions, config)
+        AND EXISTS(SELECT FROM curation_model_state WHERE config_key=$3 FOR SHARE)`, ids, versions, config, reason.Zh, reason.En)
 	if err != nil {
 		return err
 	}

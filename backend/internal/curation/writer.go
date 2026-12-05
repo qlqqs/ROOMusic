@@ -29,7 +29,17 @@ type Source struct {
 	WriterLevel      catalog.AutoWriterLevel `json:"-"`
 	Kind             string
 	Provider         string
+	BasisText        i18n.Text `json:"-"`
 	Basis            string
+}
+
+func (s Source) validBasis() bool {
+	for _, value := range []string{s.Basis, s.BasisText.Zh, s.BasisText.En} {
+		if len(value) > 500 || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return false
+		}
+	}
+	return true
 }
 
 type Request struct {
@@ -96,7 +106,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	}
 	source := request.Source
 	if (source.Kind != "source" && source.Kind != "model") || !providerPattern.MatchString(source.Provider) ||
-		len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, '\x00') {
+		!source.validBasis() {
 		return Applied{}, operations.Invalid("invalid_input", i18n.T("自动整理来源或依据无效。", "The automatic curation source or supporting evidence is invalid."))
 	}
 	level := source.WriterLevel
@@ -164,7 +174,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	}
 	spec := operations.Spec{
 		MatchOperationID: source.MatchOperationID, ActorID: actor, Key: key, Type: kind, BatchID: request.BatchID, RequestID: request.RequestID,
-		Origin:      &operations.Origin{ConversationID: request.ConversationID, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis},
+		Origin:      &operations.Origin{ConversationID: request.ConversationID, Source: "curation", ProviderKind: source.Kind, Provider: source.Provider, Basis: source.Basis, BasisText: source.BasisText},
 		Fingerprint: operations.Fingerprint(fingerprint),
 	}
 	fingerprint["only_empty"] = true

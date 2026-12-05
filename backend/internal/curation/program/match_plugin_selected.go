@@ -161,7 +161,8 @@ func (m *ModelMatcher) selectPlugin(ctx context.Context, tx *sql.Tx, writer *cur
 			return out, err
 		}
 	}
-	out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: applied, Level: "release", Message: "封面和歌词稍后自动补齐"}
-	_, err = tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb, before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE before_state || jsonb_build_object('previous_plugin_result',$3::jsonb,'file_digest',$4::text) END WHERE id=$1`, applied.OperationID, jsonValue(out), previous, e.FileDigest)
+	message := i18n.Stored(i18n.T("封面和歌词稍后自动补齐", "Cover art and lyrics will be filled in automatically."))
+	out = ExternalMatchResult{ExternalMatchInput: in, MatchApplied: applied, Level: "release", Message: message.In(i18n.FromContext(ctx))}
+	_, err = tx.ExecContext(ctx, `UPDATE operations SET response=response || $2::jsonb, before_state=CASE WHEN $3::jsonb IS NULL THEN before_state ELSE before_state || jsonb_build_object('previous_plugin_result',$3::jsonb,'file_digest',$4::text) END WHERE id=$1`, applied.OperationID, jsonValue(externalMatchReceipt{out, message}), previous, e.FileDigest)
 	return out, err
 }
