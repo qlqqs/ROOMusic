@@ -16,7 +16,10 @@ export type PaginationLinkProps = {
   children: ReactNode;
 };
 
-/** 翻到哪一页：路由页面由调用方生成链接（通常是路由 Link），对话框与卡片内的列表用按钮改本地状态。 */
+/**
+ * 翻到哪一页：路由页面由调用方生成链接（通常是路由 Link），对话框与卡片内的列表用按钮改本地状态。
+ * 路由 Link 要带 activeOptions={{ exact: true }}：默认按查询参数的子集判断“当前”，指向第 1 页（不带 page）的链接会被标成 aria-current。
+ */
 type Target =
   | { renderLink: (page: number, props: PaginationLinkProps) => ReactNode; onPageChange?: never }
   | { onPageChange: (page: number) => void; renderLink?: never };

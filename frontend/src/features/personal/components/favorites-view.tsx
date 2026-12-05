@@ -139,6 +139,7 @@ function FavoriteAlbumsSection({ page }: { page: number }) {
             pageCount={pageCount}
             renderLink={(target, props) => (
               <Link
+                activeOptions={{ exact: true }}
                 to="/me/favorites"
                 search={tabSearch("albums", target)}
                 onClick={() => {
@@ -240,6 +241,7 @@ function FavoriteArtistsSection({ page }: { page: number }) {
             pageCount={pageCount}
             renderLink={(target, props) => (
               <Link
+                activeOptions={{ exact: true }}
                 to="/me/favorites"
                 search={tabSearch("artists", target)}
                 onClick={() => {

@@ -91,7 +91,7 @@ export function PlaylistsView({ page }: { page: number }) {
                   label={m.playlistPagination}
                   page={data.pagination.page}
                   pageCount={pageCount}
-                  renderLink={(target, props) => <Link to="/me/playlists" search={{ page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}
+                  renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/me/playlists" search={{ page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}
                 />
               </div>
             )

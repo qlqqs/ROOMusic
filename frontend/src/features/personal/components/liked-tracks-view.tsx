@@ -114,6 +114,7 @@ export function LikedTracksView({ page, renderPlayAll, renderTrackActions }: Lik
               pageCount={pageCount}
               renderLink={(target, props) => (
                 <Link
+                  activeOptions={{ exact: true }}
                   to="/me/liked"
                   search={pageSearch(target)}
                   onClick={() => {

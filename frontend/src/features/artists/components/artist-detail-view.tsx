@@ -211,7 +211,7 @@ function AlbumShelf({ artistId, title, pageKey, query, metaOf }: { artistId: str
                 label={m.pagination(title)}
                 page={page.pagination.page}
                 pageCount={pageCountOf(page.pagination.total, page.pagination.page_size)}
-                renderLink={(target, props) => <Link to="/artists/$artistId" params={{ artistId }} search={(previous) => ({ ...previous, [pageKey]: target > 1 ? target : undefined })} onClick={showTop} {...props} />}
+                renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/artists/$artistId" params={{ artistId }} search={(previous) => ({ ...previous, [pageKey]: target > 1 ? target : undefined })} onClick={showTop} {...props} />}
               />
             </div>
           )
@@ -356,7 +356,7 @@ function RoleTracks({ detail, roles, role, search, renderTrackActions, renderTra
                 label={m.trackPagination}
                 page={data.pagination.page}
                 pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-                renderLink={(target, props) => <Link to="/artists/$artistId" params={{ artistId: detail.artist.id }} search={(previous) => ({ ...previous, track_role: role, tracks_page: target > 1 ? target : undefined })} onClick={showTop} {...props} />}
+                renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/artists/$artistId" params={{ artistId: detail.artist.id }} search={(previous) => ({ ...previous, track_role: role, tracks_page: target > 1 ? target : undefined })} onClick={showTop} {...props} />}
               />
             </div>
           );

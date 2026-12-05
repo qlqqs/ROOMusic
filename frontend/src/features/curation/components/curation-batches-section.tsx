@@ -87,7 +87,7 @@ export function CurationBatchesSection({ page, refresh }: { page: number; refres
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(targetPage, props) => (
-                  <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: "batches", batch_page: targetPage > 1 ? targetPage : undefined })} {...props} />
+                  <Link activeOptions={{ exact: true }} to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: "batches", batch_page: targetPage > 1 ? targetPage : undefined })} {...props} />
                 )}
               />
             )}

@@ -279,7 +279,7 @@ export function InboxView(props: InboxViewProps) {
                 label={m.listPagination}
                 page={data.pagination.page}
                 pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-                renderLink={(target, linkProps) => <Link from="/inbox" to="/inbox" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...linkProps} />}
+                renderLink={(target, linkProps) => <Link activeOptions={{ exact: true }} from="/inbox" to="/inbox" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...linkProps} />}
               />
             </div>
           )

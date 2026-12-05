@@ -429,7 +429,7 @@ function RecentUploads({ page }: { page: number }) {
             align="end"
             page={data.pagination.page}
             pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-            renderLink={(target, props) => <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "upload", upload_page: target > 1 ? target : undefined })} {...props} />}
+            renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/settings/library" search={(previous) => ({ ...previous, tab: "upload", upload_page: target > 1 ? target : undefined })} {...props} />}
           />
         ) : null
       }

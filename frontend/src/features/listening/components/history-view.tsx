@@ -164,7 +164,7 @@ export function HistoryView({ page, renderPlayAll, renderTrackActions, renderRow
                   label={m.historyPagination}
                   page={data.pagination.page}
                   pageCount={pageCount}
-                  renderLink={(target, props) => <Link to="/me/history" search={{ page: target > 1 ? target : undefined }} onClick={showResultsTop} {...props} />}
+                  renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/me/history" search={{ page: target > 1 ? target : undefined }} onClick={showResultsTop} {...props} />}
                 />
               </div>
             );

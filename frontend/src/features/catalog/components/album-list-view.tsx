@@ -106,6 +106,7 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
                   pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
                   renderLink={(target, props) => (
                     <Link
+                      activeOptions={{ exact: true }}
                       to="/albums"
                       search={{ q: search.q, attention: search.attention, sort: search.sort, page: target > 1 ? target : undefined }}
                       onClick={showResultsTop}

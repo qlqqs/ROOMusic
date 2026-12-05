@@ -131,7 +131,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
                 page={listed.pagination.page}
                 pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
                 renderLink={(target, props) => (
-                  <Link to="/settings/operations" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...props} />
+                  <Link activeOptions={{ exact: true }} to="/settings/operations" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...props} />
                 )}
               />
             </div>

@@ -90,7 +90,7 @@ export function ScanHistorySection({ page }: { page: number }) {
               page={data.pagination.page}
               pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
               renderLink={(target, props) => (
-                <Link to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: undefined, scan_page: target > 1 ? target : undefined })} {...props} />
+                <Link activeOptions={{ exact: true }} to="/settings/library" search={(previous) => ({ ...previous, tab: "records", log: undefined, scan_page: target > 1 ? target : undefined })} {...props} />
               )}
             />
           </div>

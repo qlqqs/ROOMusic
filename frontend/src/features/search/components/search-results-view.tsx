@@ -286,7 +286,7 @@ function Category({
   const m = useMessages(searchMessages);
   const label = categoryLabel(type, m);
   const renderPageLink = (target: number, linkProps: PaginationLinkProps & { onClick: () => void }) => (
-    <Link to="/search" search={{ ...search, q, type, page: target > 1 ? target : undefined }} {...linkProps} />
+    <Link to="/search" search={{ ...search, q, type, page: target > 1 ? target : undefined }} activeOptions={{ exact: true }} {...linkProps} />
   );
   if (type === "tracks") {
     return (

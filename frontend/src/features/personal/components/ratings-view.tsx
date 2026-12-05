@@ -161,7 +161,7 @@ function RatedSection<T>({
         label={m.ratedPagination(tab)}
         page={page}
         pageCount={pageCount}
-        renderLink={(target, props) => <Link to="/me/ratings" search={ratingsSearch({ tab, ...filter, page: target })} {...props} />}
+        renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/me/ratings" search={ratingsSearch({ tab, ...filter, page: target })} {...props} />}
       />
     </div>
   );

@@ -273,6 +273,7 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
                 pageCount={pageCount}
                 renderLink={(target, linkProps) => (
                   <Link
+                    activeOptions={{ exact: true }}
                     to="/me/playlists/$playlistId"
                     params={{ playlistId }}
                     search={{ page: target > 1 ? target : undefined }}

@@ -188,7 +188,7 @@ export function ArtistsListView({ search, renderArtistPlay }: { search: ArtistsS
                     label={m.artistPagination}
                     page={data.pagination.page}
                     pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-                    renderLink={(target, props) => <Link to="/artists" search={{ ...search, page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}
+                    renderLink={(target, props) => <Link activeOptions={{ exact: true }} to="/artists" search={{ ...search, page: target > 1 ? target : undefined }} onClick={showTop} {...props} />}
                   />
                 </div>
               );
