@@ -22,17 +22,16 @@
   position: relative;
   display: inline-flex;
   min-width: 0;
-  /* 给右上角的圆点留出位置。 */
-  padding-right: 7px;
   color: var(--text-secondary);
   text-decoration: none;
 }
 
-/* 有新版本：6px 金色圆点，深浅色都用同一档强调色。 */
+/* 有新版本：6px 金色圆点，深浅色都用同一档强调色。
+   挂在外框右侧外面、落进侧栏内边距，不占品牌行的宽度：侧栏一行刚好放下“ROOMusic 0.8.13”，再占 7px 版本号就会被截断。 */
 .updateDot {
   position: absolute;
   top: -3px;
-  right: 0;
+  right: -7px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
