@@ -17,6 +17,28 @@
   text-decoration: none;
 }
 
+/* 链接外框：版本号可能被截断，圆点挂在外框右上角，不随文字一起被裁掉。 */
+.versionLink {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  /* 给右上角的圆点留出位置。 */
+  padding-right: 7px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+/* 有新版本：6px 金色圆点，深浅色都用同一档强调色。 */
+.updateDot {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent-500);
+}
+
 /* 等宽次要色小字（设计最小字号 12px），不抢品牌的分量；预发布版本号较长时截断，完整版本在读屏名里。 */
 .version {
   min-width: 0;
@@ -32,7 +54,7 @@
   white-space: nowrap;
 }
 
-.version:hover {
+.versionLink:hover .version {
   color: var(--text-accent);
   text-decoration: underline;
 }

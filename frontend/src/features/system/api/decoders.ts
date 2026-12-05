@@ -96,6 +96,25 @@ const buildInfoDecoder = d.object({
 export const decodeBuildInfo = d.defineDecoder(buildInfoDecoder);
 export type BuildInfoDTO = d.Infer<typeof buildInfoDecoder>;
 
+// 检查新版本（管理员，合同见 .trellis/spec/backend/update-check-contracts.md）。
+// 开关关闭、部署关闭时 latest_version 与 release_url 为 null，update_available 恒为 false；开发构建 current_version 为 null。
+// 与后端 buildinfo.ValidVersion 相同：各段不带前导零。
+const semver = d.string({ pattern: /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/ });
+const updateCheckDecoder = d.object({
+  enabled: d.boolean(),
+  forced_off: d.boolean(),
+  current_version: d.nullable(semver),
+  latest_version: d.nullable(semver),
+  release_url: d.nullable(d.string({ min: 1, max: 2048, pattern: /^https:\/\/github\.com\// })),
+  update_available: d.boolean(),
+  last_attempt_at: d.nullable(d.timestamp()),
+  last_success_at: d.nullable(d.timestamp()),
+  last_error: d.nullable(d.string({ min: 1, max: 64 })),
+});
+
+export const decodeUpdateCheck = d.defineDecoder(updateCheckDecoder);
+export type UpdateCheckDTO = d.Infer<typeof updateCheckDecoder>;
+
 // 诊断报告（仅管理员）：整份原样交给管理员粘贴进 issue，界面不读其中字段。
 // 这里只核对外形（生成时间与三个分区），结果是排版好的 JSON 文本；后端加字段不影响前端。
 export type DiagnosticsReport = { generatedAt: string; text: string };

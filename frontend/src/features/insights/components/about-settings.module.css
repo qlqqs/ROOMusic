@@ -57,6 +57,21 @@
   text-decoration: underline;
 }
 
+/* 有新版本：版本号下方一行强调色小字，带外链箭头，链到该版本的 Release 页面。 */
+.newVersion {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-accent);
+  font-size: var(--fs-13);
+  line-height: var(--lh-body);
+  text-decoration: none;
+}
+
+.newVersion:hover {
+  text-decoration: underline;
+}
+
 /* 版本读取中占住一行，读到后下面的列表不跳动。 */
 .buildPlaceholder {
   display: block;

@@ -8,6 +8,7 @@ import {
   decodeDiagnosticsReport,
   decodeNoContent,
   decodeRetentionSave,
+  decodeUpdateCheck,
   type BackupCommandDTO,
   type BackupDeletionsDTO,
   type BackupOverviewDTO,
@@ -15,6 +16,7 @@ import {
   type BuildInfoDTO,
   type DiagnosticsReport,
   type RetentionSaveDTO,
+  type UpdateCheckDTO,
 } from "./decoders";
 
 /** 备份状态与最近的备份文件（仅管理员）。 */
@@ -30,6 +32,16 @@ export function startBackup(): Promise<ApiResponse<BackupCommandDTO>> {
 /** 当前运行的版本（仅管理员）。 */
 export function fetchBuildInfo(signal?: AbortSignal): Promise<ApiResponse<BuildInfoDTO>> {
   return apiRequest({ method: "GET", path: "/api/v1/system/version", signal }, decodeBuildInfo);
+}
+
+/** 检查新版本的开关与上次结果（仅管理员）。 */
+export function fetchUpdateCheck(signal?: AbortSignal): Promise<ApiResponse<UpdateCheckDTO>> {
+  return apiRequest({ method: "GET", path: "/api/v1/admin/update-check", signal }, decodeUpdateCheck);
+}
+
+/** 打开或关闭检查新版本；部署配置关闭时 409 update_check_forced_off。 */
+export function setUpdateCheckEnabled(enabled: boolean): Promise<ApiResponse<UpdateCheckDTO>> {
+  return apiRequest({ method: "PUT", path: "/api/v1/admin/update-check", body: { enabled } }, decodeUpdateCheck);
 }
 
 /** 下载一份备份的直链：不经过 apiRequest，它不是 JSON；同源请求带着会话 Cookie。 */

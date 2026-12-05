@@ -1,12 +1,13 @@
 import { ArrowUpRight, Blocks, Check, Code, Copy, Download, MessageSquareWarning, Scale, ScrollText, Stethoscope } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useViewerScope } from "../../auth";
-import { useBuildInfo, useDiagnosticsExport } from "../../system";
-import { FailureNotice, QueryContent, SettingsGroup, Skeleton, useTooltip, VisuallyHidden } from "../../../shared/ui";
+import { type UpdateCheckDTO, useBuildInfo, useDiagnosticsExport, useSetUpdateCheck, useUpdateCheck } from "../../system";
+import { FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
+import { formatDateTime } from "../../../shared/lib/time";
 import { useAbout } from "../hooks/use-insights";
 import { type BuildLine, projectLinks } from "./project-links";
 import styles from "./about-settings.module.css";
-import { useMessages } from "../../../shared/i18n";
+import { messagesFor, useMessages } from "../../../shared/i18n";
 import { insightsMessages } from "../messages";
 
 const ICON = 18;
@@ -29,7 +30,8 @@ export function AboutSettings({ mark }: { mark: ReactNode }) {
 function AdminAbout({ mark, sourceUrl }: { mark: ReactNode; sourceUrl: string }) {
   const build = useBuildInfo();
   const diagnostics = useDiagnosticsExport();
-  return <About mark={mark} sourceUrl={sourceUrl} build={build.data ?? null} buildPending={build.isPending} diagnostics={diagnostics} />;
+  const update = useUpdateCheck();
+  return <About mark={mark} sourceUrl={sourceUrl} build={build.data ?? null} buildPending={build.isPending} diagnostics={diagnostics} update={update.data} />;
 }
 
 type AboutProps = {
@@ -39,9 +41,11 @@ type AboutProps = {
   build: BuildLine | null;
   buildPending?: boolean;
   diagnostics?: ReturnType<typeof useDiagnosticsExport>;
+  /** 新版本检查（管理员）；成员与读取前为 undefined。 */
+  update?: UpdateCheckDTO | undefined;
 };
 
-function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: AboutProps) {
+function About({ mark, sourceUrl, build, buildPending = false, diagnostics, update }: AboutProps) {
   const m = useMessages(insightsMessages);
   const nameId = useId();
   const links = projectLinks(sourceUrl, build);
@@ -56,6 +60,12 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: Ab
           ROOMusic
         </h2>
         {build !== null ? <Build build={build} commitUrl={links.commit} /> : buildPending ? <span className={styles.buildPlaceholder} /> : null}
+        {update?.update_available === true && update.latest_version !== null && update.release_url !== null ? (
+          <a className={styles.newVersion} href={update.release_url} target="_blank" rel="noreferrer" aria-label={m.newVersionNotes(update.latest_version)}>
+            {m.newVersion(update.latest_version)}
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+        ) : null}
       </section>
       <SettingsGroup title={m.project}>
         <ul className={styles.list} data-settings-flush="">
@@ -73,6 +83,7 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics }: Ab
           {links.thirdParty === null ? null : <LinkRow href={links.thirdParty} label={m.thirdPartyLicenses} icon={<Blocks size={ICON} aria-hidden="true" />} />}
         </ul>
       </SettingsGroup>
+      {update === undefined ? null : <UpdateCheckGroup status={update} />}
       {links.feedback === null && diagnostics === undefined ? null : (
         <SettingsGroup
           title={m.feedback}
@@ -107,6 +118,31 @@ function Build({ build, commitUrl }: { build: BuildLine; commitUrl: string | nul
         </>
       )}
     </p>
+  );
+}
+
+const updateFailures = { get update_check_forced_off() { return messagesFor(insightsMessages).updateCheckForcedOff; } } as const;
+
+/** 版本更新（管理员）：检查新版本的开关；上次检查失败时在说明里写明，下一轮自动重试。 */
+function UpdateCheckGroup({ status }: { status: UpdateCheckDTO }) {
+  const m = useMessages(insightsMessages);
+  const set = useSetUpdateCheck();
+  useMutationToast(set, { failure: { title: m.changeFailed, messages: updateFailures } });
+  const enabled = set.isPending ? set.variables : status.enabled;
+  const failed = !status.forced_off && status.enabled && status.last_error !== null && status.last_attempt_at !== null;
+  const description = status.forced_off
+    ? m.checkUpdatesForcedOff
+    : failed && status.last_attempt_at !== null
+      ? `${m.checkUpdatesDescription} ${m.checkUpdatesFailed(formatDateTime(status.last_attempt_at))}`
+      : m.checkUpdatesDescription;
+  return (
+    <SettingsGroup title={m.updates}>
+      <SettingRow label={m.checkUpdates} description={description}>
+        {({ controlId, descriptionId }) => (
+          <Switch id={controlId} aria-describedby={descriptionId} checked={!status.forced_off && enabled} disabled={status.forced_off || set.isPending} onChange={(next) => set.mutate(next)} />
+        )}
+      </SettingRow>
+    </SettingsGroup>
   );
 }
 
