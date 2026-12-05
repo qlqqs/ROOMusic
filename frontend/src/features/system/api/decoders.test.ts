@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import { withValue, without } from "../../../test/mutate";
 import { systemDataOf } from "../../../test/system-data";
-import { decodeBackupDeletions, decodeBackupOverview, decodeDiagnosticsReport, decodeRetentionSave } from "./decoders";
+import { decodeBackupDeletions, decodeBackupOverview, decodeDiagnosticsReport, decodeRetentionSave, decodeUpdateCheck } from "./decoders";
 
 function overview() {
   const data = systemDataOf();
@@ -72,5 +72,24 @@ describe("诊断报告解码", () => {
 
   it.each([["generated_at", "昨天"], ["status", []], ["disks", {}], ["logs", null]])("拒绝格式不符的 %s", (field, value) => {
     expect(() => decodeDiagnosticsReport(withValue(report, [field], value))).toThrow(field);
+  });
+});
+
+describe("新版本检查解码", () => {
+  const status = sampleBody("update-check/status");
+
+  it.each(["status", "no-update", "disabled", "forced-off", "failed"])("接受 %s 样本", (name) => {
+    const sample = sampleBody(`update-check/${name}`);
+    expect(decodeUpdateCheck(sample)).toEqual(sample);
+  });
+
+  it.each([
+    ["release_url", "https://example.invalid/releases/tag/v0.8.14"],
+    ["release_url", "https://github.com.example.invalid/releases/tag/v0.8.14"],
+    ["current_version", "dev"],
+    ["latest_version", "0.8"],
+    ["latest_version", "0.08.14"],
+  ])("拒绝非法的 %s=%s", (field, value) => {
+    expect(() => decodeUpdateCheck(withValue(status, [field], value))).toThrow(field);
   });
 });

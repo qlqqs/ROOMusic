@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { decodeUpdateCheck } from "../features/system/api/decoders";
 import { decode as d } from "../shared/api";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession } from "../test/fake-api";
-import { jsonResponse } from "../test/http";
+import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
 const statusPath = "/api/v1/admin/insights";
@@ -13,8 +14,10 @@ const ackPath = "/api/v1/admin/insights/notice-acknowledgement";
 const aboutPath = "/api/v1/system/about";
 const versionPath = "/api/v1/system/version";
 const diagnosticsPath = "/api/v1/admin/diagnostics";
+const updatePath = "/api/v1/admin/update-check";
 const repo = "https://github.com/qlqqs/ROOMusic";
-const version = "0.8.1";
+const version = "0.8.13";
+const updateLinkName = "有新版本 0.8.14，查看更新说明";
 const commit = "b6654580039af4cd484397f8d5d42de14eca3641";
 const enabledBody = d.defineDecoder(d.object({ enabled: d.boolean() }));
 type Status = Record<string, unknown> & { enabled: boolean; forced_off: boolean; notice_acknowledged: boolean };
@@ -37,9 +40,10 @@ function setup({ current = "curator", status = {} }: { current?: "curator" | "li
   return api;
 }
 
-function renderAbout(current: "curator" | "listener" = "curator") {
+function renderAbout(current: "curator" | "listener" = "curator", update: "status" | "no-update" | "forced-off" | "failed" = "no-update") {
   const api = setup({ current });
   api.on("GET", versionPath, () => jsonResponse(200, { version, commit }));
+  api.on("GET", updatePath, () => sampleResponse(`update-check/${update}`));
   renderApp({ path: "/settings/about" });
   return api;
 }
@@ -110,7 +114,7 @@ describe("匿名统计", () => {
 describe("设置 › 关于", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("成员看到项目与反馈链接，版本和诊断信息仅供管理员查看", async () => {
+  it("成员看到项目与反馈链接，没有版本、诊断信息或检查新版本开关", async () => {
     const api = renderAbout("listener");
     const project = within(await screen.findByRole("region", { name: "项目" }));
     const feedback = within(screen.getByRole("region", { name: "反馈" }));
@@ -129,8 +133,10 @@ describe("设置 › 关于", () => {
     expect(main.queryByText(version)).toBeNull();
     expect(main.queryByRole("link", { name: "b665458" })).toBeNull();
     expect(main.queryByRole("button", { name: /诊断信息/ })).toBeNull();
+    expect(main.queryByRole("switch", { name: "检查新版本" })).toBeNull();
     expect(api.requestsTo("GET", versionPath)).toHaveLength(0);
     expect(api.requestsTo("GET", diagnosticsPath)).toHaveLength(0);
+    expect(api.requestsTo("GET", updatePath)).toHaveLength(0);
   });
 
   it("管理员看到版本、commit 和带版本的反馈链接", async () => {
@@ -141,7 +147,58 @@ describe("设置 › 关于", () => {
     const project = within(screen.getByRole("region", { name: "项目" }));
     const feedback = within(screen.getByRole("region", { name: "反馈" }));
     expect(project.getByRole("link", { name: `${version} 的更新说明` }).getAttribute("href")).toBe(`${repo}/releases/tag/v${version}`);
-    expect(feedback.getByRole("link", { name: "反馈问题" }).getAttribute("href")).toBe(`${repo}/issues/new?template=bug_report.yml&version=0.8.1+%28b665458%29`);
+    expect(feedback.getByRole("link", { name: "反馈问题" }).getAttribute("href")).toBe(`${repo}/issues/new?template=bug_report.yml&version=${version}+%28b665458%29`);
+  });
+
+  it("管理员看到新版本号，可在新标签页打开该版本的更新说明", async () => {
+    renderAbout("curator", "status");
+    const about = within(await screen.findByRole("region", { name: "ROOMusic" }));
+    const link = await about.findByRole("link", { name: updateLinkName });
+    expect(link.textContent).toBe("有新版本 0.8.14");
+    expect(link.getAttribute("href")).toBe(`${repo}/releases/tag/v0.8.14`);
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("开关发送 PUT，关闭时隐藏新版本，重新开启后恢复提示", async () => {
+    const user = userEvent.setup();
+    const api = renderAbout("curator", "status");
+    const status = decodeUpdateCheck(sampleBody("update-check/status"));
+    api.on("PUT", updatePath, ({ body }) => jsonResponse(200,
+      enabledBody(body).enabled ? status : { ...status, enabled: false, update_available: false, latest_version: null, release_url: null },
+    ));
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "检查新版本" });
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByRole("link", { name: updateLinkName })).toBeTruthy();
+
+    await user.click(toggle);
+    await waitFor(() => {
+      expect(toggle.checked).toBe(false);
+      expect(toggle.disabled).toBe(false);
+      expect(screen.queryByRole("link", { name: updateLinkName })).toBeNull();
+    });
+    await user.click(toggle);
+    expect(await screen.findByRole("link", { name: updateLinkName })).toBeTruthy();
+    expect(toggle.checked).toBe(true);
+    expect(api.requestsTo("PUT", updatePath).map(({ body }) => body)).toEqual([{ enabled: false }, { enabled: true }]);
+  });
+
+  it("部署关闭时开关不可改，说明关联到该开关", async () => {
+    const api = renderAbout("curator", "forced-off");
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "检查新版本" });
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.checked).toBe(false);
+    const description = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");
+    expect(description?.textContent).toContain("已由部署配置（ROOMUSIC_UPDATE_CHECK_DISABLED）关闭");
+    await userEvent.click(toggle);
+    expect(api.requestsTo("PUT", updatePath)).toHaveLength(0);
+  });
+
+  it("上一次检查失败时显示失败说明并保留新版本提示", async () => {
+    renderAbout("curator", "failed");
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "检查新版本" });
+    const description = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");
+    expect(description?.textContent).toContain("检查失败，将于明天重试");
+    expect(screen.getByRole("link", { name: updateLinkName })).toBeTruthy();
   });
 
   it("管理员点击后复制带 JSON 围栏的诊断报告并更新按钮读屏名", async () => {

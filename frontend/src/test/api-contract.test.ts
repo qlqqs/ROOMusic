@@ -22,7 +22,7 @@ import {
   decodeSettings,
   decodeTokenList,
 } from "../features/steward/api/decoders";
-import { decodeBackupOverview, decodeBackupCommand, decodeBackupDeletions, decodeDiagnosticsReport, decodeRetentionSave, decodeBuildInfo } from "../features/system/api/decoders";
+import { decodeBackupOverview, decodeBackupCommand, decodeBackupDeletions, decodeDiagnosticsReport, decodeRetentionSave, decodeBuildInfo, decodeUpdateCheck } from "../features/system/api/decoders";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -935,6 +935,11 @@ const successContracts: Record<string, Contract> = {
   "insights/status": { status: 200, decode: decodeInsightsStatus },
   "insights/disabled": { status: 200, decode: decodeInsightsStatus },
   "insights/about": { status: 200, decode: decodeAbout },
+  "update-check/status": { status: 200, decode: decodeUpdateCheck },
+  "update-check/no-update": { status: 200, decode: decodeUpdateCheck },
+  "update-check/disabled": { status: 200, decode: decodeUpdateCheck },
+  "update-check/forced-off": { status: 200, decode: decodeUpdateCheck },
+  "update-check/failed": { status: 200, decode: decodeUpdateCheck },
   "subsonic/me-ready": { status: 200, decode: decodeSubsonicConnection },
   "subsonic/me-needs-confirmation": { status: 200, decode: decodeSubsonicConnection },
   "subsonic/me-put": { status: 200, decode: decodeSubsonicConnection },
@@ -1001,6 +1006,7 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "upnp/cast-invalid-format": { status: 400, code: "invalid_input" },
   "upnp/airplay-pair-expired": { status: 409, code: "pairing_expired" },
   "insights/forced-off": { status: 409, code: "insights_forced_off" },
+  "update-check/forced-off-conflict": { status: 409, code: "update_check_forced_off" },
   "scrobbling/errors/address-not-allowed": { status: 403, code: "address_not_allowed" },
   "scrobbling/errors/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "scrobbling/errors/invalid-credential": { status: 400, code: "invalid_credential" },
