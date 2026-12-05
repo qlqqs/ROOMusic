@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 
+NOTES = "合成更新说明\n\n---\n\nSynthetic release notes\n"
 SCRIPT = Path(__file__).resolve().parents[1] / "release-check.sh"
 
 
@@ -32,7 +33,7 @@ class ReleaseCheckTests(unittest.TestCase):
         self.git("config", "core.hooksPath", "/dev/null")
         self.write("scripts/release-check.sh", SCRIPT.read_text())
         self.write("tracked.txt", "合成已跟踪文件\n")
-        self.write("docs/releases/v1.0.0.md", "合成更新说明\n")
+        self.write("docs/releases/v1.0.0.md", NOTES)
         self.commit()
         self.origin = self.root / "origin.git"
         self.git("clone", "--bare", str(self.repo), str(self.origin))
@@ -84,7 +85,7 @@ class ReleaseCheckTests(unittest.TestCase):
         self.check("v1.2.0", contains="版本标签已存在")
         self.check("v1.1.9", contains="新版本必须大于")
         for version in ["v1.2.1", "v1.10.0"]:
-            self.write(f"docs/releases/{version}.md", "合成更新说明\n")
+            self.write(f"docs/releases/{version}.md", NOTES)
         self.commit()
         self.check("v1.2.1", success=True)
         self.check("v1.10.0", success=True)
@@ -94,6 +95,14 @@ class ReleaseCheckTests(unittest.TestCase):
         self.write("docs/releases/v1.0.1.md", " \n\t\n")
         self.commit()
         self.check("v1.0.1", contains="更新说明为空：docs/releases/v1.0.1.md")
+
+    def test_release_notes_must_be_bilingual(self):
+        for notes in ["合成更新说明\n", "合成更新说明\n\n---\n", "---\n\nSynthetic release notes\n",
+                      "合成更新说明\n---\nSynthetic\n---\nextra\n"]:
+            with self.subTest(notes=notes):
+                self.write("docs/releases/v1.0.1.md", notes)
+                self.commit()
+                self.check("v1.0.1", contains="更新说明须为中英双语")
 
     def test_dirty_tracked_and_untracked_worktree(self):
         self.write("untracked.txt", "合成未跟踪文件\n")
