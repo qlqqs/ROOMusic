@@ -63,7 +63,7 @@ func (h *Handlers) conversationPage(w http.ResponseWriter, r *http.Request, user
 	}
 	page, size, err := httpserver.ParsePagination(r, 20, 100)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.Zh("分页参数无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
 	conversations, err := list(r.Context(), user.ID, runtime.ConversationPage{Number: page, Size: size})
@@ -102,7 +102,7 @@ func (h *Handlers) createConversation(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 	if input.Mode != "" && !validConversationMode(input.Mode) {
-		httpserver.WriteError(w, r, 400, "invalid_request", i18n.Zh("会话模式无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_request", i18n.T("会话模式无效。", "The conversation mode is invalid."))
 		return
 	}
 	if !validText(input.Title) {
@@ -278,7 +278,7 @@ func (h *Handlers) renameConversation(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 	if input.Mode != nil && !validConversationMode(*input.Mode) {
-		httpserver.WriteError(w, r, 400, "invalid_request", i18n.Zh("会话模式无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_request", i18n.T("会话模式无效。", "The conversation mode is invalid."))
 		return
 	}
 	if (input.Title == nil && input.Model == nil && input.Mode == nil) || (input.Title != nil && !validText(*input.Title)) || (input.Model != nil && !validText(*input.Model)) {

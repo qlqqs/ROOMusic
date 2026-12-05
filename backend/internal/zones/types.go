@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/zones/queue"
 )
 
 var (
-	ErrClientPlayback        = errors.New("第三方客户端设备不能作为播放目标")
+	ErrClientPlayback        = i18n.NewError(i18n.T("第三方客户端设备不能作为播放目标", "Third-party client devices cannot be used for playback"))
 	ErrDevicePairingRequired = errors.New("device_pairing_required")
-	ErrPrecisionUnavailable  = errors.New("精确对时不可用")
+	ErrPrecisionUnavailable  = i18n.NewError(i18n.T("精确对时不可用", "Precise timing is unavailable"))
 	ErrDeviceUnsupported     = errors.New("device_unsupported")
 	ErrDeviceGrouped         = errors.New("device_grouped")
 	ErrGroupUnsupported      = errors.New("group_unsupported")

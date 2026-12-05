@@ -98,7 +98,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 	}
 	p.Run.EvidencePage = func(ctx context.Context, item, address string) (string, error) {
 		if item == "" || item != p.Run.PendingItemID || p.Run.TaskKind != string(model.ArtistWeb) {
-			return "", operations.Invalid("invalid_citation", i18n.Zh("引用不属于当前联网项"))
+			return "", operations.Invalid("invalid_citation", i18n.T("引用不属于当前联网项", "The citation does not belong to this web search task"))
 		}
 		if err := l.sources.Check(ctx, "web_search"); err != nil {
 			return "", err
@@ -108,7 +108,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 			return "", err
 		}
 		if !found {
-			return "", operations.Invalid("invalid_citation", i18n.Zh("引用没有出现在当前项的搜索结果中"))
+			return "", operations.Invalid("invalid_citation", i18n.T("引用没有出现在当前项的搜索结果中", "The citation was not found in this task's search results"))
 		}
 		if page != "" {
 			return page, nil

@@ -690,7 +690,7 @@ func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("/upnp/streams", http.NotFound)
 	mux.HandleFunc("/upnp/streams/", http.NotFound)
 	httpserver.RegisterAPIFallback(mux, http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	}))
 	mux.Handle("/", httpserver.Frontend(frontend, logger))
 	return httpserver.Middleware(logger, mux)

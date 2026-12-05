@@ -53,7 +53,7 @@ func readMessageInput(w http.ResponseWriter, r *http.Request) (messageInput, boo
 	}
 	normalized, err := runtime.NormalizeContext(input.Context)
 	if err != nil {
-		httpserver.WriteError(w, r, 400, "invalid_request", i18n.Zh("页面上下文无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_request", i18n.T("页面上下文无效。", "The page context is invalid."))
 		return input, false
 	}
 	input.Context = normalized
@@ -93,7 +93,7 @@ func (h *Handlers) withdrawMessage(w http.ResponseWriter, r *http.Request, user 
 	}
 	queuedID := r.PathValue("queued_id")
 	if !uuid.Valid(queuedID) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("插话标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("插话标识无效。", "The queued message ID is invalid."))
 		return
 	}
 	if _, err := h.store.ConversationKind(r.Context(), user.ID, id); err != nil {
@@ -116,19 +116,19 @@ func (h *Handlers) continueConversation(w http.ResponseWriter, r *http.Request, 
 	if r.Body != nil && r.Body != http.NoBody {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 		if err != nil {
-			httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
+			httpserver.WriteError(w, r, 400, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 			return
 		}
 		if len(strings.TrimSpace(string(body))) != 0 {
 			if !utf8.Valid(body) || !json.Valid(body) {
-				httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
+				httpserver.WriteError(w, r, 400, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 				return
 			}
 			var input struct{}
 			decoder := json.NewDecoder(bytes.NewReader(body))
 			decoder.DisallowUnknownFields()
 			if bytes.TrimSpace(body)[0] != '{' || decoder.Decode(&input) != nil {
-				httpserver.WriteError(w, r, 400, "invalid_request", i18n.Zh("继续回答时，请勿添加额外内容。"))
+				httpserver.WriteError(w, r, 400, "invalid_request", i18n.T("继续回答时，请勿添加额外内容。", "Continue the response without adding a new message."))
 				return
 			}
 		}

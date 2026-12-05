@@ -17,7 +17,7 @@ func (handlers *Handlers) loadScanSchedule(w http.ResponseWriter, r *http.Reques
 	}
 	settings, err := handlers.service.LoadScanSchedule(r.Context())
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载定时扫描设置。"))
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法加载定时扫描设置。", "Couldn't load scheduled scan settings."))
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, settings)
@@ -36,9 +36,9 @@ func (handlers *Handlers) saveScanSchedule(w http.ResponseWriter, r *http.Reques
 	}
 	switch {
 	case errors.Is(err, library.ErrInvalidScanSchedule):
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.Zh("定时扫描设置无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_input", i18n.T("定时扫描设置无效。", "The scheduled scan settings are invalid."))
 	case err != nil:
-		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法保存定时扫描设置。"))
+		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法保存定时扫描设置。", "Couldn't save scheduled scan settings."))
 	default:
 		httpserver.WriteJSON(w, http.StatusOK, settings)
 	}

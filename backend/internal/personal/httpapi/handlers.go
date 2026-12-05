@@ -98,27 +98,27 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 	httpserver.WriteJSON(w, http.StatusOK, result)
 }
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code, message := 503, "database_unavailable", i18n.Zh("个人音乐暂时不可用。")
+	status, code, message := 503, "database_unavailable", i18n.T("个人音乐暂时不可用。", "Your personal library is temporarily unavailable.")
 	switch {
 	case errors.Is(err, personal.ErrArtistCatalogPreparing):
-		status, code, message = 503, "artist_catalog_preparing", i18n.Zh("艺人资料正在整理。请稍后重试。")
+		status, code, message = 503, "artist_catalog_preparing", i18n.T("艺人资料正在整理。请稍后重试。", "The artist's information is being curated. Try again later.")
 		w.Header().Set("Retry-After", "3")
 	case errors.Is(err, personal.ErrArtistCatalogNotReady):
-		status, code, message = 409, "artist_catalog_not_ready", i18n.Zh("艺人资料正在整理。请稍后重试。")
+		status, code, message = 409, "artist_catalog_not_ready", i18n.T("艺人资料正在整理。请稍后重试。", "The artist's information is being curated. Try again later.")
 	case errors.Is(err, personal.ErrInvalidInput):
-		status, code, message = 400, "invalid_input", i18n.Zh("请求参数无效。")
+		status, code, message = 400, "invalid_input", i18n.T("请求参数无效。", "The request parameters are invalid.")
 	case errors.Is(err, personal.ErrNotFound):
-		status, code, message = 404, "not_found", i18n.Zh("内容不存在。")
+		status, code, message = 404, "not_found", i18n.T("内容不存在。", "The requested content was not found.")
 	case errors.Is(err, personal.ErrRevisionConflict):
-		status, code, message = 409, "revision_conflict", i18n.Zh("歌单已在其他页面修改。请刷新后重试。")
+		status, code, message = 409, "revision_conflict", i18n.T("歌单已在其他页面修改。请刷新后重试。", "The playlist was changed on another page. Refresh and try again.")
 	case errors.Is(err, personal.ErrFavoritesChanged):
-		status, code, message = 409, "favorites_changed", i18n.Zh("收藏已更新。请刷新后重试。")
+		status, code, message = 409, "favorites_changed", i18n.T("收藏已更新。请刷新后重试。", "Your favorites have changed. Refresh and try again.")
 	case errors.Is(err, personal.ErrIdempotencyConflict):
-		status, code, message = 409, "idempotency_conflict", i18n.Zh("此请求标识已用于其他操作。")
+		status, code, message = 409, "idempotency_conflict", i18n.T("此请求标识已用于其他操作。", "This request ID has already been used for another operation.")
 	case errors.Is(err, personal.ErrPlaylistLimit):
-		status, code, message = 409, "playlist_limit_reached", i18n.Zh("最多创建 1,000 个歌单。请先删除部分歌单。")
+		status, code, message = 409, "playlist_limit_reached", i18n.T("最多创建 1,000 个歌单。请先删除部分歌单。", "You can create up to 1,000 playlists. Delete some playlists first.")
 	case errors.Is(err, personal.ErrTrackLimit):
-		status, code, message = 409, "playlist_track_limit_reached", i18n.Zh("每张歌单最多包含 10,000 首曲目。请先移除部分曲目。")
+		status, code, message = 409, "playlist_track_limit_reached", i18n.T("每张歌单最多包含 10,000 首曲目。请先移除部分曲目。", "A playlist can contain up to 10,000 tracks. Remove some tracks first.")
 	}
 	httpserver.WriteError(w, r, status, code, message)
 }

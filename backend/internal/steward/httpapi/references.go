@@ -147,7 +147,7 @@ func readReferenceRequest(w http.ResponseWriter, r *http.Request) (ReferenceRequ
 	var fields map[string][]string
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	invalid := func() (ReferenceRequest, bool) {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_request", i18n.Zh("引用摘要请求无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_request", i18n.T("引用摘要请求无效。", "The reference summary request is invalid."))
 		return ReferenceRequest{}, false
 	}
 	if err != nil || !utf8.Valid(raw) || httpserver.UniqueJSONObject(raw) != nil || json.Unmarshal(raw, &fields) != nil {

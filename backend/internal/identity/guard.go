@@ -119,7 +119,7 @@ func (guard *Guard) RequireAdmin(w http.ResponseWriter, r *http.Request) (User, 
 		return User{}, false
 	}
 	if u.Role != "admin" {
-		httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.Zh("此操作需要管理员权限。"))
+		httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.T("此操作需要管理员权限。", "This action requires administrator permissions."))
 		return User{}, false
 	}
 	return u, true
@@ -128,7 +128,7 @@ func (guard *Guard) RequireAdmin(w http.ResponseWriter, r *http.Request) (User, 
 // WriteUnauthenticated 写出 401 unauthorized。所有需要登录的接口共用这条消息，不提及角色：
 // 普通用户的会话失效时也会收到它。
 func (guard *Guard) WriteUnauthenticated(responseWriter http.ResponseWriter, request *http.Request) {
-	httpserver.WriteError(responseWriter, request, http.StatusUnauthorized, "unauthorized", i18n.Zh("请先登录。"))
+	httpserver.WriteError(responseWriter, request, http.StatusUnauthorized, "unauthorized", i18n.T("请先登录。", "Sign in first."))
 }
 
 // RequireSameOrigin 要求写请求带有可信的 Origin；失败时已写出 403，返回 false。
@@ -138,20 +138,20 @@ func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, reques
 	}
 	origin := request.Header.Get("Origin")
 	if origin == "" {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", i18n.Zh("无法验证请求来源。"))
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", i18n.T("无法验证请求来源。", "Couldn't verify the request origin."))
 		return false
 	}
 	if guard.allowedOrigins != nil || guard.sameHost {
 		if _, trusted := guard.trustedOrigin(request); !trusted {
 			guard.logRejectedOrigin(request)
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 			return false
 		}
 		return true
 	}
 	originURL, err := url.Parse(origin)
 	if err != nil || originURL.User != nil || originURL.Path != "" || originURL.RawQuery != "" || originURL.Fragment != "" {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 		return false
 	}
 	allowedScheme := "http"
@@ -159,19 +159,19 @@ func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, reques
 		allowedScheme = "https"
 	}
 	if originURL.Scheme != allowedScheme {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 		return false
 	}
 	if guard.publicURL != "" {
 		publicURL, _ := url.Parse(guard.publicURL)
 		if originURL.Host != publicURL.Host {
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 			return false
 		}
 		return true
 	}
 	if originURL.Host != request.Host {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 		return false
 	}
 	return true

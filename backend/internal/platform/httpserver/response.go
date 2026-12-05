@@ -34,7 +34,7 @@ func WriteErrorDetails(responseWriter http.ResponseWriter, request *http.Request
 // DecodeJSON 以 1 MiB 上限解码请求体；失败时写出 400 invalid_json 并返回 false。
 func DecodeJSON(responseWriter http.ResponseWriter, request *http.Request, destination any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(responseWriter, request.Body, 1<<20)).Decode(destination); err != nil {
-		WriteError(responseWriter, request, 400, "invalid_json", i18n.Zh("请求格式无效。"))
+		WriteError(responseWriter, request, 400, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 		return false
 	}
 	return true

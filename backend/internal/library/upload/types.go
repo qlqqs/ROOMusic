@@ -128,11 +128,11 @@ type Error struct {
 func (e *Error) Error() string { return e.Message.Zh }
 
 var (
-	errInvalid     = &Error{Code: "invalid_input", Message: i18n.Zh("上传清单、路径或文件大小无效。")}
-	errUnavailable = &Error{Code: "upload_unwritable", Message: i18n.Zh("无法写入上传目录。")}
-	errSpace       = &Error{Code: "insufficient_space", Message: i18n.Zh("上传目录空间不足。")}
-	errDisabled    = &Error{Code: "root_disabled", Message: i18n.Zh("所选音乐目录已停用、移除或更改路径。")}
-	errClosed      = &Error{Code: "upload_state_conflict", Message: i18n.Zh("上传状态已变化。")}
-	errMissing     = &Error{Code: "not_found", Message: i18n.Zh("此上传任务不存在。")}
-	errChunkSize   = &Error{Code: "chunk_too_large", Message: i18n.Zh("分块超过 32 MiB。")}
+	errInvalid     = &Error{Code: "invalid_input", Message: i18n.T("上传清单、路径或文件大小无效。", "The upload manifest, path, or file size is invalid.")}
+	errUnavailable = &Error{Code: "upload_unwritable", Message: i18n.T("无法写入上传目录。", "Couldn't write to the upload folder.")}
+	errSpace       = &Error{Code: "insufficient_space", Message: i18n.T("上传目录空间不足。", "There is not enough space in the upload folder.")}
+	errDisabled    = &Error{Code: "root_disabled", Message: i18n.T("所选音乐目录已停用、移除或更改路径。", "The selected music folder was disabled, removed, or moved to a different path.")}
+	errClosed      = &Error{Code: "upload_state_conflict", Message: i18n.T("上传状态已变化。", "The upload status has changed.")}
+	errMissing     = &Error{Code: "not_found", Message: i18n.T("此上传任务不存在。", "This upload was not found.")}
+	errChunkSize   = &Error{Code: "chunk_too_large", Message: i18n.T("分块超过 32 MiB。", "The upload chunk exceeds 32 MiB.")}
 )

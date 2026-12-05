@@ -24,20 +24,21 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *plugins.Store) {
 				return
 			}
 			if s == nil {
-				httpserver.WriteError(w, r, 503, "plugins_unavailable", i18n.Zh("插件服务暂时不可用。"))
+				httpserver.WriteError(w, r, 503, "plugins_unavailable", i18n.T("插件服务暂时不可用。", "The plugin service is temporarily unavailable."))
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, plugins.MaxPackage+(64<<10))
 			out, err := fn(r)
+			var invalid *i18n.Error
 			switch {
-			case errors.Is(err, plugins.ErrInvalidManifest):
-				httpserver.WriteError(w, r, 400, "invalid_manifest", i18n.Zh(err.Error()))
-			case errors.Is(err, plugins.ErrInvalid):
-				httpserver.WriteError(w, r, 400, "invalid_plugin", i18n.Zh(err.Error()))
+			case errors.Is(err, plugins.ErrInvalidManifest) && errors.As(err, &invalid):
+				httpserver.WriteError(w, r, 400, "invalid_manifest", invalid.Text)
+			case errors.Is(err, plugins.ErrInvalid) && errors.As(err, &invalid):
+				httpserver.WriteError(w, r, 400, "invalid_plugin", invalid.Text)
 			case errors.Is(err, plugins.ErrNotFound):
-				httpserver.WriteError(w, r, 404, "not_found", i18n.Zh("插件不存在。"))
+				httpserver.WriteError(w, r, 404, "not_found", i18n.T("插件不存在。", "Plugin not found."))
 			case err != nil:
-				httpserver.WriteError(w, r, 503, "plugins_unavailable", i18n.Zh("无法完成插件操作。"))
+				httpserver.WriteError(w, r, 503, "plugins_unavailable", i18n.T("无法完成插件操作。", "Couldn't complete the plugin operation."))
 			case status == 204:
 				w.WriteHeader(status)
 			default:

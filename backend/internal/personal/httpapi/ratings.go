@@ -83,27 +83,27 @@ func ratingQuery(w http.ResponseWriter, r *http.Request, paginated bool) (person
 	params := personal.RatedListParams{MinRating: 1, Sort: "rating"}
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.Zh("查询参数无效。"))
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.T("查询参数无效。", "The query parameters are invalid."))
 		return params, false
 	}
 	for key, entries := range values {
 		allowed := key == "min_rating" || key == "sort" || paginated && (key == "page" || key == "page_size")
 		if !allowed || len(entries) != 1 {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.Zh("查询参数无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.T("查询参数无效。", "The query parameters are invalid."))
 			return params, false
 		}
 	}
 	if raw, exists := values["min_rating"]; exists {
 		rating, err := strconv.Atoi(raw[0])
 		if err != nil || rating < 1 || rating > 5 {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_rating", i18n.Zh("最低评分须为 1 至 5 的整数。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_rating", i18n.T("最低评分须为 1 至 5 的整数。", "The minimum rating must be a whole number from 1 to 5."))
 			return params, false
 		}
 		params.MinRating = rating
 	}
 	if raw, exists := values["sort"]; exists {
 		if raw[0] != "rating" && raw[0] != "recent" {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_sort", i18n.Zh("评分排序方式无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_sort", i18n.T("评分排序方式无效。", "The rating sort order is invalid."))
 			return params, false
 		}
 		params.Sort = raw[0]
@@ -111,7 +111,7 @@ func ratingQuery(w http.ResponseWriter, r *http.Request, paginated bool) (person
 	if paginated {
 		page, size, err := httpserver.ParsePagination(r, 50, 100)
 		if err != nil || values.Has("page") && values.Get("page") == "" || values.Has("page_size") && values.Get("page_size") == "" {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.Zh("分页参数无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 			return params, false
 		}
 		params.Page = personal.Page{Number: page, Size: size}

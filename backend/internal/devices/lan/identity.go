@@ -1,11 +1,12 @@
 package lan
 
 import (
-	"errors"
 	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-var ErrDisabled = errors.New("局域网设备开关已关闭")
+var ErrDisabled = i18n.NewError(i18n.T("局域网设备开关已关闭", "LAN devices are disabled"))
 
 type ManualDevice struct {
 	UDN, Address string

@@ -67,6 +67,23 @@ func (text Text) In(locale Locale) string {
 	return text.Zh
 }
 
+// Error 携带可显示的双语报错，并保留原错误链。
+type Error struct {
+	Text
+	cause error
+}
+
+// NewError 构造带双语文字的错误。
+func NewError(text Text) *Error { return &Error{Text: text} }
+
+// WrapError 给现有错误附加可显示的双语文字。
+func WrapError(text Text, cause error) *Error {
+	return &Error{Text: text, cause: cause}
+}
+
+func (err *Error) Error() string { return err.Zh }
+func (err *Error) Unwrap() error { return err.cause }
+
 // Stored 在数据库中保存双语文字，同时读取旧记录的纯字符串。
 type Stored Text
 

@@ -49,7 +49,7 @@ func (routes uploadRoutes) handle(status int, action uploadAction) http.HandlerF
 		for _, field := range []string{"batch", "folder", "file"} {
 			if id := r.PathValue(field); id != "" {
 				if !uuid.Valid(id) {
-					httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("上传标识无效。"))
+					httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("上传标识无效。", "The upload ID is invalid."))
 					return
 				}
 				r.SetPathValue(field, strings.ToLower(id))
@@ -73,15 +73,15 @@ func writeUploadError(w http.ResponseWriter, r *http.Request, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		if r.Method == http.MethodPut {
-			httpserver.WriteError(w, r, 413, "chunk_too_large", i18n.Zh("分块超过 32 MiB。"))
+			httpserver.WriteError(w, r, 413, "chunk_too_large", i18n.T("分块超过 32 MiB。", "The upload chunk exceeds 32 MiB."))
 		} else {
-			httpserver.WriteError(w, r, 413, "manifest_too_large", i18n.Zh("上传清单过大。"))
+			httpserver.WriteError(w, r, 413, "manifest_too_large", i18n.T("上传清单过大。", "The upload manifest is too large."))
 		}
 		return
 	}
 	var known *upload.Error
 	if !errors.As(err, &known) {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("上传服务暂不可用。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("上传服务暂不可用。", "The upload service is temporarily unavailable."))
 		return
 	}
 	status := 400
@@ -119,7 +119,7 @@ func decodeUpload(r *http.Request, value any) error {
 	if errors.As(err, &limit) {
 		return err
 	}
-	return &upload.Error{Code: "invalid_json", Message: i18n.Zh("请求格式无效。")}
+	return &upload.Error{Code: "invalid_json", Message: i18n.T("请求格式无效。", "The request format is invalid.")}
 }
 
 func (routes uploadRoutes) targets(r *http.Request, _ string) (any, error) {
@@ -134,7 +134,7 @@ func (routes uploadRoutes) recent(r *http.Request, _ string) (any, error) {
 		var err error
 		page, err = strconv.ParseInt(r.URL.Query().Get("page"), 10, 32)
 		if err != nil || page < 1 {
-			return nil, &upload.Error{Code: "invalid_input", Message: i18n.Zh("页码无效。")}
+			return nil, &upload.Error{Code: "invalid_input", Message: i18n.T("页码无效。", "The page number is invalid.")}
 		}
 	}
 	return routes.Recent(r.Context(), int(page))
@@ -152,11 +152,11 @@ func (routes uploadRoutes) create(r *http.Request, actor string) (any, error) {
 func (routes uploadRoutes) chunk(r *http.Request, _ string) (any, error) {
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media != "application/octet-stream" {
-		return nil, &upload.Error{Code: "unsupported_media_type", Message: i18n.Zh("上传分块须使用二进制格式。")}
+		return nil, &upload.Error{Code: "unsupported_media_type", Message: i18n.T("上传分块须使用二进制格式。", "Upload chunks must use binary format.")}
 	}
 	offset, err := strconv.ParseInt(r.URL.Query().Get("offset"), 10, 64)
 	if err != nil || offset < 0 {
-		return nil, &upload.Error{Code: "invalid_input", Message: i18n.Zh("分块偏移无效。")}
+		return nil, &upload.Error{Code: "invalid_input", Message: i18n.T("分块偏移无效。", "The upload chunk offset is invalid.")}
 	}
 	chunk, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -164,7 +164,7 @@ func (routes uploadRoutes) chunk(r *http.Request, _ string) (any, error) {
 		if errors.As(err, &limit) {
 			return nil, err
 		}
-		return nil, &upload.Error{Code: "invalid_input", Message: i18n.Zh("无法读取上传分块。")}
+		return nil, &upload.Error{Code: "invalid_input", Message: i18n.T("无法读取上传分块。", "Couldn't read the upload chunk.")}
 	}
 	return routes.Put(r.Context(), r.PathValue("batch"), r.PathValue("file"), offset, chunk)
 }

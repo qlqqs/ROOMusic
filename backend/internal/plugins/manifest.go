@@ -3,8 +3,6 @@ package plugins
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"regexp"
@@ -12,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -34,21 +33,25 @@ type FileID struct {
 	Scope   string   `json:"scope"`
 }
 
-var ErrInvalidManifest = errors.New("插件清单无效")
+var ErrInvalidManifest = i18n.NewError(i18n.T("插件清单无效", "The plugin manifest is invalid"))
+
+func invalidManifestError(detail i18n.Text) error {
+	return i18n.WrapError(i18n.T(ErrInvalidManifest.Zh+"："+detail.Zh, ErrInvalidManifest.En+". "+detail.En), ErrInvalidManifest)
+}
 
 func validateFileIDs(ids []FileID) error {
 	if len(ids) > 8 {
-		return fmt.Errorf("%w：文件编号声明最多 8 条。", ErrInvalidManifest)
+		return invalidManifestError(i18n.T("文件编号声明最多 8 条。", "A plugin can declare up to 8 file identifiers."))
 	}
 	for _, id := range ids {
 		if !label(id.Key, 64) || id.Scope != "album" || len(id.Formats) == 0 {
-			return fmt.Errorf("%w：文件编号的名称、适用范围或格式无效。", ErrInvalidManifest)
+			return invalidManifestError(i18n.T("文件编号的名称、适用范围或格式无效。", "The file identifier name, scope, or format is invalid."))
 		}
 		for _, format := range id.Formats {
 			switch format {
 			case "flac", "mp3", "ogg", "opus", "wav", "m4a", "ape", "wv", "aif", "aiff", "dsf", "dff":
 			default:
-				return fmt.Errorf("%w：不支持文件编号格式 %q。", ErrInvalidManifest, format)
+				return invalidManifestError(i18n.Tf("不支持文件编号格式 %q。", "The file identifier format %q is not supported.", format))
 			}
 		}
 	}
@@ -99,10 +102,10 @@ func webURL(raw string) (*url.URL, bool) {
 func parseManifest(b []byte) (Manifest, error) {
 	var m Manifest
 	if !strict(b, &m) || !pluginID.MatchString(m.ID) || !label(m.Name, 160) || !label(m.Version, 64) || !label(m.Author, 160) {
-		return m, errors.New("清单标识、作者、版本或名称无效。")
+		return m, i18n.NewError(i18n.T("清单标识、作者、版本或名称无效。", "The manifest ID, author, version, or name is invalid."))
 	}
 	if m.ABI != ABIVersion {
-		return m, fmt.Errorf("插件 ABI %d 不受支持，当前需要 ABI %d。", m.ABI, ABIVersion)
+		return m, i18n.NewError(i18n.Tf("插件 ABI %d 不受支持，当前需要 ABI %d。", "Plugin ABI %d is not supported. ABI %d is required.", m.ABI, ABIVersion))
 	}
 	if err := validateFileIDs(m.FileIDs); err != nil {
 		return m, err
@@ -111,7 +114,7 @@ func parseManifest(b []byte) (Manifest, error) {
 	for _, up := range m.Upstreams {
 		u, ok := webURL(up.BaseURL)
 		if !ok || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || !safePath(u.EscapedPath()) || !upstreamID.MatchString(up.ID) || ups[up.ID] || up.MinIntervalMS < 0 || up.MinIntervalMS > 86400000 {
-			return m, errors.New("清单中的外部服务地址、标识或请求间隔无效。")
+			return m, i18n.NewError(i18n.T("清单中的外部服务地址、标识或请求间隔无效。", "The address, ID, or request interval for an external service in the manifest is invalid."))
 		}
 		ups[up.ID] = true
 	}
@@ -120,17 +123,17 @@ func parseManifest(b []byte) (Manifest, error) {
 	for _, k := range m.Keys {
 		target := k.Upstream + "/" + k.Inject.In + "/" + strings.ToLower(k.Inject.Name)
 		if !keyID.MatchString(k.Name) || names[k.Name] || targets[target] || !ups[k.Upstream] || !httpguts.ValidHeaderFieldName(k.Inject.Name) || len(k.Inject.Name) > 128 {
-			return m, errors.New("清单中的密钥名称、位置或外部服务无效。")
+			return m, i18n.NewError(i18n.T("清单中的密钥名称、位置或外部服务无效。", "The key name, location, or external service in the manifest is invalid."))
 		}
 		switch k.Inject.In {
 		case "query":
 		case "header":
 			switch strings.ToLower(k.Inject.Name) {
 			case "host", "user-agent", "accept", "connection", "transfer-encoding", "content-length", "upgrade", "proxy-authorization", "accept-encoding":
-				return m, errors.New("密钥不能覆盖请求控制头。")
+				return m, i18n.NewError(i18n.T("密钥不能覆盖请求控制头。", "A key cannot override a request control header."))
 			}
 		default:
-			return m, errors.New("请将密钥位置设为请求标头或查询参数。")
+			return m, i18n.NewError(i18n.T("请将密钥位置设为请求标头或查询参数。", "Set the key location to a request header or query parameter."))
 		}
 		names[k.Name] = true
 		targets[target] = true

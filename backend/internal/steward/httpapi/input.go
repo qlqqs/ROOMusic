@@ -19,14 +19,14 @@ import (
 )
 
 func invalidInput(w http.ResponseWriter, r *http.Request) {
-	httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请求参数无效。"))
+	httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("请求参数无效。", "The request parameters are invalid."))
 }
 
 // decodeInput 沿用平台的 1 MiB 上限及错误信封，拒绝尾随 JSON 和未声明字段。
 func decodeInput(w http.ResponseWriter, r *http.Request, target any) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || !utf8.Valid(body) || !json.Valid(body) {
-		httpserver.WriteError(w, r, 400, "invalid_json", i18n.Zh("请求格式无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 		return false
 	}
 	body = bytes.TrimSpace(body)
@@ -49,7 +49,7 @@ func validText(value string) bool { return !strings.ContainsRune(value, 0) }
 func conversationID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("会话标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("会话标识无效。", "The conversation ID is invalid."))
 		return "", false
 	}
 	return strings.ToLower(id), true

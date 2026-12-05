@@ -16,6 +16,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/mdns"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	raopService    = "_raop._tcp.local."
 )
 
-var ErrAddress = errors.New("需要局域网 IPv4 地址")
+var ErrAddress = i18n.NewError(i18n.T("需要局域网 IPv4 地址", "Enter a LAN IPv4 address"))
 
 // nullableText 在设备能力中保留字段，空文本以 JSON null 表示。
 type nullableText string

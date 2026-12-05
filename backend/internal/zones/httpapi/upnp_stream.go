@@ -31,7 +31,7 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", i18n.Zh("请求的操作不受支持。"))
+		httpserver.WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", i18n.T("请求的操作不受支持。", "The requested action is not supported."))
 		return
 	}
 	source := identity.SourceOf(r.RemoteAddr)
@@ -53,7 +53,7 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 	}
 	if errors.Is(err, zones.ErrStreamGone) {
 		if !h.streamThrottled(w, r, h.streamThrottle.Failed(source)) {
-			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("音频流不存在。"))
+			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("音频流不存在。", "Audio stream not found."))
 		}
 		return
 	}
@@ -83,13 +83,13 @@ func (h *Handlers) serveUPnPResource(w http.ResponseWriter, r *http.Request, art
 
 func (h *Handlers) serveUPnPArtwork(w http.ResponseWriter, r *http.Request, resourceID string) {
 	if resourceID == "" || h.streamArtwork == nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("封面不存在。"))
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("封面不存在。", "Cover art not found."))
 		return
 	}
 	head := r.Method == http.MethodHead
 	mime, data, err := h.streamArtwork(r.Context(), resourceID, head)
 	if err != nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.Zh("封面不存在。"))
+		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("封面不存在。", "Cover art not found."))
 		return
 	}
 	w.Header().Set("Content-Type", mime)
@@ -106,6 +106,6 @@ func (h *Handlers) streamThrottled(w http.ResponseWriter, r *http.Request, err e
 	}
 	throttled := err.(*identity.ThrottledError)
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(throttled.RetryAfter.Seconds()))))
-	httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts", i18n.Zh("请稍后重试。"))
+	httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts", i18n.T("请稍后重试。", "Try again later."))
 	return true
 }

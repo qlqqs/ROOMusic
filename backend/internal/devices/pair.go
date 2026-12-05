@@ -2,18 +2,18 @@ package devices
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/hap"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtsp"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 var (
-	ErrPairingExpired  = errors.New("屏幕 PIN 配对已过期，请重新开始")
-	ErrPairingBusy     = errors.New("此设备已在配对中")
-	ErrPairingRejected = errors.New("接收端未接受配对，请重新开始并核对屏幕 PIN")
-	ErrPairingInput    = errors.New("请输入四位数字 PIN")
+	ErrPairingExpired  = i18n.NewError(i18n.T("屏幕 PIN 配对已过期，请重新开始", "PIN pairing has expired. Start pairing again"))
+	ErrPairingBusy     = i18n.NewError(i18n.T("此设备已在配对中", "This device is already pairing"))
+	ErrPairingRejected = i18n.NewError(i18n.T("接收端未接受配对，请重新开始并核对屏幕 PIN", "The receiver rejected pairing. Start again and check the PIN shown on the screen"))
+	ErrPairingInput    = i18n.NewError(i18n.T("请输入四位数字 PIN", "Enter a 4-digit PIN"))
 )
 
 type pinChallenge struct {

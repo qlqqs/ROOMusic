@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type DeviceFormat struct {
@@ -35,9 +36,9 @@ type storedFormat struct {
 	paired bool
 }
 
-var ErrKind = errors.New("需要有效的局域网设备种类")
-var ErrFormat = errors.New("需要有效的 Cast 编码格式与采样率上限")
-var ErrAirPlayFormat = errors.New("AirPlay 支持 44.1 kHz/16 位 ALAC，AirPlay 2 还可选择 48 kHz/24 位")
+var ErrKind = i18n.NewError(i18n.T("需要有效的局域网设备种类", "Select a valid LAN device type"))
+var ErrFormat = i18n.NewError(i18n.T("需要有效的 Cast 编码格式与采样率上限", "Select a valid Cast audio format and maximum sample rate"))
+var ErrAirPlayFormat = i18n.NewError(i18n.T("AirPlay 支持 44.1 kHz/16 位 ALAC，AirPlay 2 还可选择 48 kHz/24 位", "AirPlay supports 44.1 kHz, 16-bit ALAC. AirPlay 2 also supports 48 kHz, 24-bit ALAC"))
 
 func (s *Service) formats(ctx context.Context) (map[string]storedFormat, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT udn,codec,max_sample_rate,0,false,'' FROM cast_device_formats

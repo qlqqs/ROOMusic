@@ -26,7 +26,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Se
 		}
 		status, err := service.SystemStatus(r.Context())
 		if err != nil {
-			httpserver.WriteError(w, r, http.StatusServiceUnavailable, "diagnostics_unavailable", i18n.Zh("暂时无法加载诊断信息。"))
+			httpserver.WriteError(w, r, http.StatusServiceUnavailable, "diagnostics_unavailable", i18n.T("暂时无法加载诊断信息。", "Diagnostics are temporarily unavailable."))
 			return
 		}
 		disks, err := service.DiskUsage(r.Context())
@@ -59,7 +59,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Se
 			switch key {
 			case "kind", "name", "message", "route":
 			default:
-				httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.Zh("请求格式无效。"))
+				httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_json", i18n.T("请求格式无效。", "The request format is invalid."))
 				return
 			}
 		}
@@ -70,11 +70,11 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Se
 		if (kind != "error" && kind != "unhandledrejection" && kind != "render") ||
 			!errorName.MatchString(name) || !hasMessage || utf8.RuneCountInString(message) > 500 ||
 			!clientRoute.MatchString(route) {
-			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_client_error", i18n.Zh("页面报错信息无效。"))
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_client_error", i18n.T("页面报错信息无效。", "The page error report is invalid."))
 			return
 		}
 		if !limiter.allow(user.ID) {
-			httpserver.WriteError(w, r, http.StatusTooManyRequests, "client_errors_throttled", i18n.Zh("页面报错上报过于频繁。请稍后重试。"))
+			httpserver.WriteError(w, r, http.StatusTooManyRequests, "client_errors_throttled", i18n.T("页面报错上报过于频繁。请稍后重试。", "Too many page error reports. Try again later."))
 			return
 		}
 		logger.WarnContext(r.Context(), "client error reported", "event", "client.error.reported", "module", "frontend",

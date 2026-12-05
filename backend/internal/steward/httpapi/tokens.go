@@ -129,7 +129,7 @@ func (h *Handlers) issueToken(w http.ResponseWriter, r *http.Request, user ident
 func (h *Handlers) revokeToken(w http.ResponseWriter, r *http.Request, user identity.User) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("令牌标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("令牌标识无效。", "The token ID is invalid."))
 		return
 	}
 	if err := h.tokens.Revoke(r.Context(), user.ID, strings.ToLower(id)); err != nil {
@@ -144,9 +144,9 @@ func (h *Handlers) writeTokenError(w http.ResponseWriter, r *http.Request, err e
 	case errors.Is(err, token.ErrInvalidInput):
 		invalidInput(w, r)
 	case errors.Is(err, token.ErrLimitReached):
-		httpserver.WriteError(w, r, 409, "token_limit_reached", i18n.Zh("最多保留 20 个有效的访问令牌。请先撤销部分令牌。"))
+		httpserver.WriteError(w, r, 409, "token_limit_reached", i18n.T("最多保留 20 个有效的访问令牌。请先撤销部分令牌。", "You can keep up to 20 active access tokens. Revoke some tokens first."))
 	case errors.Is(err, token.ErrNotFound):
-		httpserver.WriteError(w, r, 404, "not_found", i18n.Zh("令牌不存在。"))
+		httpserver.WriteError(w, r, 404, "not_found", i18n.T("令牌不存在。", "Token not found."))
 	default:
 		h.logFailure(r, databaseProblem.code)
 		writeProblem(w, r, databaseProblem)

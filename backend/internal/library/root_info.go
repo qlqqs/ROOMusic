@@ -60,7 +60,7 @@ func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
 			ON counts.source_root_id=roots.id::uuid
 		ORDER BY roots.path`)
 	if err != nil {
-		return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.Zh("服务暂时不可用。"), Err: err}
+		return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: err}
 	}
 	defer rows.Close()
 	roots := []RootInfo{}
@@ -68,13 +68,13 @@ func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
 		var trackCount int
 		root, scanErr := scanRootResponse(rows, &trackCount)
 		if scanErr != nil {
-			return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.Zh("服务暂时不可用。"), Err: scanErr}
+			return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: scanErr}
 		}
 		root.RootMonitoring = &RootMonitoring{TrackCount: trackCount, PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
 		roots = append(roots, root)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {
-		return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.Zh("服务暂时不可用。"), Err: rowsErr}
+		return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: rowsErr}
 	}
 	return roots, nil
 }

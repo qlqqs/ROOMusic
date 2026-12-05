@@ -55,7 +55,7 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 	}
 	key := strings.TrimSpace(request.Header.Get("Idempotency-Key"))
 	if !uuid.Valid(key) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放请求缺少有效标识。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("播放请求缺少有效标识。", "The playback request needs a valid ID."))
 		return
 	}
 	var input playRequest
@@ -63,7 +63,7 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 		return
 	}
 	if input.TrackID == nil || !uuid.Valid(*input.TrackID) || input.PlayedSeconds == nil || !listening.ValidPlayedSeconds(*input.PlayedSeconds) {
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放记录的曲目或时长无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("播放记录的曲目或时长无效。", "The track or duration in the playback record is invalid."))
 		return
 	}
 	recorded, err := handlers.service.Record(request.Context(), user.ID, key, *input.TrackID, *input.PlayedSeconds)
@@ -71,15 +71,15 @@ func (handlers *Handlers) record(responseWriter http.ResponseWriter, request *ht
 	case err == nil:
 		httpserver.WriteJSON(responseWriter, http.StatusCreated, recorded)
 	case errors.Is(err, listening.ErrInvalidPlay):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.Zh("播放记录的曲目或时长无效。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", i18n.T("播放记录的曲目或时长无效。", "The track or duration in the playback record is invalid."))
 	case errors.Is(err, listening.ErrTrackNotFound):
-		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("曲目不存在。"))
+		httpserver.WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("曲目不存在。", "Track not found."))
 	case errors.Is(err, listening.ErrPlayTooShort):
-		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "play_too_short", i18n.Zh("播放时长未达到要求，无法计入播放历史。"))
+		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "play_too_short", i18n.T("播放时长未达到要求，无法计入播放历史。", "Playback was too short to count in your play history."))
 	case errors.Is(err, listening.ErrIdempotencyConflict):
-		httpserver.WriteError(responseWriter, request, http.StatusConflict, "idempotency_conflict", i18n.Zh("此请求标识已用于另一次播放。"))
+		httpserver.WriteError(responseWriter, request, http.StatusConflict, "idempotency_conflict", i18n.T("此请求标识已用于另一次播放。", "This request ID has already been used for another playback event."))
 	default:
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法记录播放。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法记录播放。", "Couldn't record playback."))
 	}
 }
 
@@ -92,7 +92,7 @@ func (handlers *Handlers) recentReleases(responseWriter http.ResponseWriter, req
 	}
 	recent, err := handlers.service.RecentReleases(request.Context(), user.ID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法加载最近播放。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法加载最近播放。", "Couldn't load recently played tracks."))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, recent)
@@ -110,7 +110,7 @@ func (handlers *Handlers) clear(responseWriter http.ResponseWriter, request *htt
 	}
 	deleted, err := handlers.service.Clear(request.Context(), user.ID)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.Zh("无法清除播放历史。"))
+		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法清除播放历史。", "Couldn't clear play history."))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]int64{"deleted": deleted})

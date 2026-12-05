@@ -14,13 +14,14 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/devices/cast/castv2"
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/mdns"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"golang.org/x/sync/errgroup"
 )
 
 const service = "_googlecast._tcp.local."
 const refreshInterval = 30 * time.Second
 
-var ErrAddress = errors.New("需要局域网 IPv4 地址")
+var ErrAddress = i18n.NewError(i18n.T("需要局域网 IPv4 地址", "Enter a LAN IPv4 address"))
 
 type Device struct {
 	Key, Name, Model, Address, LocalAddress string

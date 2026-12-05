@@ -21,16 +21,16 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 	if query.Has("root_id") {
 		rootID := query.Get("root_id")
 		if !uuid.Valid(rootID) {
-			httpserver.WriteError(responseWriter, request, 400, "invalid_id", i18n.Zh("目录标识无效。"))
+			httpserver.WriteError(responseWriter, request, 400, "invalid_id", i18n.T("目录标识无效。", "The music folder ID is invalid."))
 			return
 		}
 		root, loadErr := library.LoadRootLocation(request.Context(), handlers.database, strings.ToLower(rootID))
 		if errors.Is(loadErr, library.ErrRootNotFound) {
-			httpserver.WriteError(responseWriter, request, 404, "not_found", i18n.Zh("目录不存在。"))
+			httpserver.WriteError(responseWriter, request, 404, "not_found", i18n.T("目录不存在。", "Music folder not found."))
 			return
 		}
 		if loadErr != nil {
-			httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+			httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 			return
 		}
 		listing, err = library.ListFoldersWithin(query.Get("path"), root.Path, handlers.reservedPaths, 2000)
@@ -38,7 +38,7 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 		listing, err = library.ListFolders(query.Get("path"), handlers.reservedPaths, 2000)
 	}
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, 400, "invalid_library_path", i18n.Zh("无法打开此文件夹。"))
+		httpserver.WriteError(responseWriter, request, 400, "invalid_library_path", i18n.T("无法打开此文件夹。", "Couldn't open this folder."))
 		return
 	}
 
@@ -49,7 +49,7 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 	}
 	rows, err := handlers.database.QueryContext(request.Context(), "SELECT path FROM library_roots WHERE path = ANY($1::text[])", paths)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	defer rows.Close()
@@ -57,13 +57,13 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 	for rows.Next() {
 		var path string
 		if err := rows.Scan(&path); err != nil {
-			httpserver.WriteError(responseWriter, request, 503, "database_error", i18n.Zh("无法加载目录。"))
+			httpserver.WriteError(responseWriter, request, 503, "database_error", i18n.T("无法加载目录。", "Couldn't load the music folder."))
 			return
 		}
 		registered[path] = true
 	}
 	if err := rows.Err(); err != nil {
-		httpserver.WriteError(responseWriter, request, 503, "database_error", i18n.Zh("无法加载目录。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_error", i18n.T("无法加载目录。", "Couldn't load the music folder."))
 		return
 	}
 	listing.Registered = registered[listing.Path]

@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/plugins/runtime"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -49,8 +49,21 @@ type pending struct {
 	expires time.Time
 }
 
-var ErrInvalid = errors.New("插件包或预检信息无效")
+var ErrInvalid = i18n.NewError(i18n.T("插件包或预检信息无效", "The plugin package or preview information is invalid"))
 var ErrNotFound = errors.New("插件不存在")
+
+func invalidPluginError(detail i18n.Text) error {
+	return i18n.WrapError(i18n.T(ErrInvalid.Zh+"："+detail.Zh, ErrInvalid.En+". "+detail.En), ErrInvalid)
+}
+
+func joinInvalidPlugin(err error) error {
+	joined := errors.Join(ErrInvalid, err)
+	var localized *i18n.Error
+	if errors.As(err, &localized) {
+		return i18n.WrapError(i18n.T(joined.Error(), ErrInvalid.En+". "+localized.En), joined)
+	}
+	return i18n.WrapError(i18n.T(joined.Error(), ErrInvalid.En+". Couldn't read the ZIP archive."), joined)
+}
 
 const (
 	hashChanged     = "hash_changed"
@@ -231,7 +244,7 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		return Preview{}, err
 	}
 	if err != nil {
-		return Preview{}, errors.Join(ErrInvalid, err)
+		return Preview{}, joinInvalidPlugin(err)
 	}
 	s.mu.RLock()
 	res, err := s.engine.Call(ctx, b.manifest.ID, func(context.Context) ([]byte, error) { return b.wasm, nil }, "describe", []byte("{}"), nil)
@@ -240,24 +253,24 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 		Capabilities []sources.Capability `json:"capabilities"`
 	}
 	if errors.Is(err, runtime.ErrExport) {
-		return Preview{}, errors.Join(ErrInvalid, err)
+		return Preview{}, joinInvalidPlugin(err)
 	}
 	if err != nil || res.Code != 0 || !strict(res.Output, &desc) {
-		return Preview{}, errors.Join(ErrInvalid, errors.New("无法读取插件的功能声明。"))
+		return Preview{}, joinInvalidPlugin(i18n.NewError(i18n.T("无法读取插件的功能声明。", "Couldn't read the plugin's capability declaration.")))
 	}
 	declared := make(map[sources.Capability]bool, len(desc.Capabilities))
 	if len(b.manifest.FileIDs) > 0 && (!hasFileIDCapabilities(b.manifest, desc.Capabilities) || !res.Exports[string(sources.FileIDLookup)] || !res.Exports[string(sources.AlbumTracks)]) {
-		return Preview{}, fmt.Errorf("%w：已声明文件编号，但缺少按编号查找专辑或获取专辑曲目列表的功能。", ErrInvalidManifest)
+		return Preview{}, invalidManifestError(i18n.T("已声明文件编号，但缺少按编号查找专辑或获取专辑曲目列表的功能。", "The plugin declares file identifiers. It must support looking up albums by file identifier and listing album tracks."))
 	}
 	for _, c := range desc.Capabilities {
 		if !slices.Contains(supportedCapabilities, c) {
-			return Preview{}, fmt.Errorf("%w：声明的功能 %q 不受支持。", ErrInvalid, c)
+			return Preview{}, invalidPluginError(i18n.Tf("声明的功能 %q 不受支持。", "The declared capability %q is not supported.", c))
 		}
 		if declared[c] {
-			return Preview{}, fmt.Errorf("%w：重复声明功能 %q。", ErrInvalid, c)
+			return Preview{}, invalidPluginError(i18n.Tf("重复声明功能 %q。", "The capability %q is declared more than once.", c))
 		}
 		if !res.Exports[string(c)] {
-			return Preview{}, fmt.Errorf("%w：插件声明了功能 %q，但未提供相应实现。", ErrInvalid, c)
+			return Preview{}, invalidPluginError(i18n.Tf("插件声明了功能 %q，但未提供相应实现。", "The plugin must implement its declared capability %q.", c))
 		}
 		declared[c] = true
 	}
@@ -265,13 +278,13 @@ func (s *Store) Preview(ctx context.Context, data []byte) (Preview, error) {
 	for _, c := range supportedCapabilities {
 		if res.Exports[string(c)] {
 			if !declared[c] {
-				return Preview{}, fmt.Errorf("%w：插件提供的功能 %q 未在功能列表中声明。", ErrInvalid, c)
+				return Preview{}, invalidPluginError(i18n.Tf("插件提供的功能 %q 未在功能列表中声明。", "Add the capability %q to the plugin's list of declared capabilities.", c))
 			}
 			exports = append(exports, c)
 		}
 	}
 	if len(exports) == 0 {
-		return Preview{}, fmt.Errorf("%w：插件须至少提供 1 项功能。", ErrInvalid)
+		return Preview{}, invalidPluginError(i18n.T("插件须至少提供 1 项功能。", "The plugin must provide at least 1 capability."))
 	}
 	prev := Preview{Metadata: Metadata{b.manifest, exports, b.hash}, Token: rand.Text()}
 	s.mu.Lock()

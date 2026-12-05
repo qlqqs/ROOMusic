@@ -143,6 +143,7 @@ var Exclusions = map[string]string{
 	"POST /api/v1/setup/admin":                                                 "身份认证与首次初始化",
 	"POST /api/v1/tracks/summaries":                                            "普通曲库浏览接口",
 	"PUT /api/v1/artists/{id}/image":                                           "艺人图片文件上传",
+	"PUT /api/v1/auth/me/locale":                                               "界面语言由用户本人选择",
 	"PUT /api/v1/me/playback/devices/{device_id}/sample-rate":                  "个人播放设备协议与播放区控制",
 	"PUT /api/v1/me/playback/devices/{device_id}/sync-delay":                   "个人播放设备协议与播放区控制",
 	"PUT /api/v1/me/playback/devices/{device_id}/volume":                       "个人播放设备协议与播放区控制",

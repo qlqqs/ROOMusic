@@ -27,7 +27,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *insights.Service, so
 		}
 	}
 	unavailable := func(w http.ResponseWriter, r *http.Request) {
-		httpserver.WriteError(w, r, 503, "insights_unavailable", i18n.Zh("统计设置暂不可用。"))
+		httpserver.WriteError(w, r, 503, "insights_unavailable", i18n.T("统计设置暂不可用。", "Statistics settings are temporarily unavailable."))
 	}
 	status := func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.Status(r.Context())
@@ -46,12 +46,12 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *insights.Service, so
 			return
 		}
 		if in.Enabled == nil {
-			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请指定是否启用匿名统计。"))
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("请指定是否启用匿名统计。", "Specify whether to enable anonymous statistics."))
 			return
 		}
 		err := s.SetEnabled(r.Context(), *in.Enabled)
 		if errors.Is(err, insights.ErrForcedOff) {
-			httpserver.WriteError(w, r, 409, "insights_forced_off", i18n.Zh("匿名统计已在部署设置中停用。"))
+			httpserver.WriteError(w, r, 409, "insights_forced_off", i18n.T("匿名统计已在部署设置中停用。", "Anonymous statistics are disabled in the deployment settings."))
 			return
 		}
 		if err != nil {

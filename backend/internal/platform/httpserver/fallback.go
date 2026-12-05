@@ -30,10 +30,10 @@ func APINotFoundHandler(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		if allowed := allowedAPIMethods(mux, request); len(allowed) > 0 {
 			responseWriter.Header().Set("Allow", strings.Join(allowed, ", "))
-			WriteError(responseWriter, request, http.StatusMethodNotAllowed, "method_not_allowed", i18n.Zh("请求的操作不受支持。"))
+			WriteError(responseWriter, request, http.StatusMethodNotAllowed, "method_not_allowed", i18n.T("请求的操作不受支持。", "The requested action is not supported."))
 			return
 		}
-		WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.Zh("请求的功能不存在。"))
+		WriteError(responseWriter, request, http.StatusNotFound, "not_found", i18n.T("请求的功能不存在。", "The requested feature was not found."))
 	})
 }
 

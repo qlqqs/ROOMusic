@@ -16,7 +16,7 @@ import (
 func (handlers *Handlers) writeRootOperationError(w http.ResponseWriter, r *http.Request, err error) {
 	var operationError *library.RootOperationError
 	if !errors.As(err, &operationError) {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	if operationError.RecordFailure {
@@ -63,7 +63,7 @@ func operationKey(r *http.Request) string { return strings.TrimSpace(r.Header.Ge
 func rootIDFromPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("目录标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("目录标识无效。", "The music folder ID is invalid."))
 		return "", false
 	}
 	return strings.ToLower(id), true
@@ -75,7 +75,7 @@ func (handlers *Handlers) rootOperations(w http.ResponseWriter, r *http.Request)
 	}
 	rows, err := handlers.database.QueryContext(r.Context(), `SELECT id::text,root_id::text,operation_type,status,result_revision,error_code,created_at FROM library_root_operations ORDER BY created_at DESC LIMIT 100`)
 	if err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	defer rows.Close()
@@ -86,7 +86,7 @@ func (handlers *Handlers) rootOperations(w http.ResponseWriter, r *http.Request)
 		var rev sql.NullInt64
 		var created interface{}
 		if err := rows.Scan(&id, &rootID, &typ, &status, &rev, &code, &created); err != nil {
-			httpserver.WriteError(w, r, 503, "database_error", i18n.Zh("无法加载操作历史。"))
+			httpserver.WriteError(w, r, 503, "database_error", i18n.T("无法加载操作历史。", "Couldn't load the operation history."))
 			return
 		}
 		item := map[string]any{"id": id, "operation": typ, "status": status, "created_at": created}
@@ -125,7 +125,7 @@ func (handlers *Handlers) updateRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Status != apicontract.LibraryRootDisabled || in.ExpectedRevision < 1 {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("目录状态或版本无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("目录状态或版本无效。", "The music folder status or revision is invalid."))
 		return
 	}
 	result, err := handlers.service.DisableRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision)
@@ -152,7 +152,7 @@ func (handlers *Handlers) restoreRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.ExpectedRevision < 1 {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("目录版本无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("目录版本无效。", "The music folder revision is invalid."))
 		return
 	}
 	result, err := handlers.service.RestoreRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision)
@@ -173,7 +173,7 @@ func (handlers *Handlers) relocateRoot(w http.ResponseWriter, r *http.Request) {
 	}
 	key := operationKey(r)
 	if key == "" {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("操作请求缺少标识。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("操作请求缺少标识。", "The operation request is missing an ID."))
 		return
 	}
 	var in struct {
@@ -184,7 +184,7 @@ func (handlers *Handlers) relocateRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Path == "" || in.ExpectedRevision < 1 {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("目录路径或版本无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("目录路径或版本无效。", "The music folder path or revision is invalid."))
 		return
 	}
 	result, err := handlers.service.RelocateRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision, in.Path, handlers.reservedPaths)

@@ -379,7 +379,7 @@ func (s fillCacheSettings) QueryContext(_ context.Context, query string, args []
 	var values []driver.Value
 	switch {
 	case strings.Contains(query, "FROM users"):
-		values = []driver.Value{fillCacheActor, "synthetic-admin", "admin"}
+		values = []driver.Value{fillCacheActor, "synthetic-admin", "admin", nil}
 	case strings.Contains(query, "FROM steward_user_settings"):
 		values = []driver.Value{fillCacheActor, s.endpoint, nil, "", s.protocol, "synthetic-model",
 			"", nil, nil, []byte(s.overrides), time.Unix(0, 0), "", "none", "", "", nil, "", "assistant"}

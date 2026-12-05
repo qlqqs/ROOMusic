@@ -19,7 +19,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *scrobbling.Service) 
 		mux.HandleFunc(method+" "+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || (site == "same-site" && r.Header.Get("Origin") == "") {
-				httpserver.WriteError(w, r, 403, "origin_forbidden", i18n.Zh("请求来源不受信任。"))
+				httpserver.WriteError(w, r, 403, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 				return
 			}
 			if (method != "GET" || r.Header.Get("Origin") != "") && !guard.RequireSameOrigin(w, r) {
@@ -99,20 +99,20 @@ func Register(mux *http.ServeMux, guard *identity.Guard, s *scrobbling.Service) 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, scrobbling.ErrInvalid):
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("听歌同步参数无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("听歌同步参数无效。", "The scrobbling settings are invalid."))
 	case errors.Is(err, scrobbling.ErrState):
-		httpserver.WriteError(w, r, 400, "invalid_state", i18n.Zh("授权已过期或无效。请重新连接。"))
+		httpserver.WriteError(w, r, 400, "invalid_state", i18n.T("授权已过期或无效。请重新连接。", "The authorization has expired or is invalid. Reconnect to continue."))
 	case errors.Is(err, scrobbling.ErrCredential):
-		httpserver.WriteError(w, r, 400, "invalid_credential", i18n.Zh("听歌同步服务拒绝了登录凭据。"))
+		httpserver.WriteError(w, r, 400, "invalid_credential", i18n.T("听歌同步服务拒绝了登录凭据。", "The scrobbling service rejected your credentials."))
 	case errors.Is(err, egress.ErrDenied):
-		httpserver.WriteError(w, r, 403, "address_not_allowed", i18n.Zh("此服务地址未获准访问。"))
+		httpserver.WriteError(w, r, 403, "address_not_allowed", i18n.T("此服务地址未获准访问。", "Access to this service address is not allowed."))
 	case errors.Is(err, scrobbling.ErrMissing):
-		httpserver.WriteError(w, r, 409, "lastfm_unavailable", i18n.Zh("请先由管理员设置 Last.fm 应用密钥。"))
+		httpserver.WriteError(w, r, 409, "lastfm_unavailable", i18n.T("请先由管理员设置 Last.fm 应用密钥。", "Ask an administrator to set up the Last.fm application key first."))
 	case errors.Is(err, scrobbling.ErrDisconnected):
-		httpserver.WriteError(w, r, 409, "not_connected", i18n.Zh("请先连接 ListenBrainz。"))
+		httpserver.WriteError(w, r, 409, "not_connected", i18n.T("请先连接 ListenBrainz。", "Connect to ListenBrainz first."))
 	case errors.Is(err, scrobbling.ErrConflict):
-		httpserver.WriteError(w, r, 409, "idempotency_conflict", i18n.Zh("此请求标识已用于其他操作。"))
+		httpserver.WriteError(w, r, 409, "idempotency_conflict", i18n.T("此请求标识已用于其他操作。", "This request ID has already been used for another operation."))
 	default:
-		httpserver.WriteError(w, r, 503, "scrobbling_unavailable", i18n.Zh("听歌同步暂不可用。"))
+		httpserver.WriteError(w, r, 503, "scrobbling_unavailable", i18n.T("听歌同步暂不可用。", "Scrobbling is temporarily unavailable."))
 	}
 }

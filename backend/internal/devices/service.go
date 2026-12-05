@@ -17,18 +17,19 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
 	"github.com/qlqq/roomusic/backend/internal/devices/upnp"
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
 var (
-	ErrAirPlayDisabled = errors.New("AirPlay 发现已关闭")
-	ErrCastDisabled    = errors.New("Google Cast 发现已关闭")
-	ErrUnknownDevice   = errors.New("找不到这个设备")
-	ErrManualDevice    = errors.New("找不到手动添加的设备")
-	ErrGrantUser       = errors.New("需要有效的账号列表")
-	ErrProbe           = errors.New("无法读取渲染器信息")
-	ErrDiscovery       = errors.New("无法启动设备发现")
+	ErrAirPlayDisabled = i18n.NewError(i18n.T("AirPlay 发现已关闭", "AirPlay discovery is disabled"))
+	ErrCastDisabled    = i18n.NewError(i18n.T("Google Cast 发现已关闭", "Google Cast discovery is disabled"))
+	ErrUnknownDevice   = i18n.NewError(i18n.T("找不到这个设备", "Device not found"))
+	ErrManualDevice    = i18n.NewError(i18n.T("找不到手动添加的设备", "Manually added device not found"))
+	ErrGrantUser       = i18n.NewError(i18n.T("需要有效的账号列表", "Provide a valid list of accounts"))
+	ErrProbe           = i18n.NewError(i18n.T("无法读取渲染器信息", "Couldn't read information from the playback device"))
+	ErrDiscovery       = i18n.NewError(i18n.T("无法启动设备发现", "Couldn't start device discovery"))
 )
 
 type Settings struct {

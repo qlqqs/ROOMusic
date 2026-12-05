@@ -396,7 +396,7 @@ func (s *Service) SavePollInterval(ctx context.Context, id string, minutes int) 
 	switch minutes {
 	case 15, 60, 240, 720, 1440:
 	default:
-		return &RootOperationError{Code: "invalid_input", Message: i18n.Zh("定时扫描间隔无效。")}
+		return &RootOperationError{Code: "invalid_input", Message: i18n.T("定时扫描间隔无效。", "The scheduled scan interval is invalid.")}
 	}
 	result, err := s.database.ExecContext(ctx, `UPDATE library_roots SET poll_interval_minutes=$2 WHERE id=$1`, id, minutes)
 	if err != nil {
@@ -407,7 +407,7 @@ func (s *Service) SavePollInterval(ctx context.Context, id string, minutes int) 
 		return err
 	}
 	if n == 0 {
-		return &RootOperationError{Code: "not_found", Message: i18n.Zh("目录不存在。")}
+		return &RootOperationError{Code: "not_found", Message: i18n.T("目录不存在。", "Music folder not found.")}
 	}
 	wakeWatch(s.watch.refresh)
 	return nil

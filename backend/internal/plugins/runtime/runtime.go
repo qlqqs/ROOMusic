@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"sync"
@@ -15,6 +14,8 @@ import (
 	extism "github.com/extism/go-sdk"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const Timeout = 10 * time.Second
@@ -22,7 +23,11 @@ const Timeout = 10 * time.Second
 // 来宾模块与 Extism 的交换区各有一份线性内存，共享 64 MiB 预算。
 const pagesPerMemory = 512
 
-var ErrExport = errors.New("插件与当前运行环境不兼容")
+var ErrExport = i18n.NewError(i18n.T("插件与当前运行环境不兼容", "The plugin is incompatible with this runtime"))
+
+func invalidExport(detail i18n.Text) error {
+	return i18n.WrapError(i18n.T(ErrExport.Zh+"："+detail.Zh, ErrExport.En+". "+detail.En), ErrExport)
+}
 
 type Engine struct {
 	exportNames []string
@@ -117,7 +122,7 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 	functions := mod.ExportedFunctions()
 	result := map[string]bool{}
 	if functions["describe"] == nil {
-		return nil, fmt.Errorf("%w：插件缺少功能声明。", ErrExport)
+		return nil, invalidExport(i18n.T("插件缺少功能声明。", "The plugin is missing its capability declaration."))
 	}
 	for _, name := range e.exportNames {
 		def := functions[name]
@@ -125,7 +130,7 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 			continue
 		}
 		if len(def.ParamTypes()) != 0 || len(def.ResultTypes()) != 1 || def.ResultTypes()[0] != api.ValueTypeI32 {
-			return nil, fmt.Errorf("%w：%s 的函数签名无效，应无参数并返回 32 位整数。", ErrExport, name)
+			return nil, invalidExport(i18n.Tf("%s 的函数签名无效，应无参数并返回 32 位整数。", "%s has an invalid function signature. It must take no arguments and return a 32-bit integer.", name))
 		}
 		result[name] = true
 	}

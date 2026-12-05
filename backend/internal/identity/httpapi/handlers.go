@@ -6,7 +6,6 @@ package httpapi
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,7 +22,8 @@ import (
 )
 
 // invalidAccountMessage 是用户名或密码不合规时的提示；密码只允许可打印 ASCII，长度范围取自 identity 的规则。
-var invalidAccountMessage = i18n.Zh(fmt.Sprintf("请输入用户名。密码须为 %d 至 %d 个字符，可使用英文字母、数字或符号。", identity.MinPasswordLength, identity.MaxPasswordLength))
+var invalidAccountMessage = i18n.Tf("请输入用户名。密码须为 %d 至 %d 个字符，可使用英文字母、数字或符号。",
+	"Enter a username. The password must be %d to %d characters and use only letters, numbers, and symbols.", identity.MinPasswordLength, identity.MaxPasswordLength)
 
 // isUniqueViolation 报告 err 是否为 PostgreSQL 唯一约束冲突（SQLSTATE 23505）。
 // 只有它才表示“已存在”；其他数据库错误必须如实报告为不可用，不能伪装成冲突。
@@ -36,7 +36,7 @@ func isUniqueViolation(err error) bool {
 func userIDFromPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
-		httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("用户标识无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("用户标识无效。", "The user ID is invalid."))
 		return "", false
 	}
 	return id, true
@@ -83,7 +83,7 @@ func (handlers *Handlers) setupStatus(responseWriter http.ResponseWriter, reques
 	var completed bool
 	err := handlers.database.QueryRowContext(request.Context(), "SELECT EXISTS (SELECT 1 FROM setup_state)").Scan(&completed)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	httpserver.WriteJSON(responseWriter, 200, map[string]bool{"setup_required": !completed})
@@ -106,22 +106,22 @@ func (handlers *Handlers) setupAdmin(responseWriter http.ResponseWriter, request
 	}
 	passwordHash, err := identity.HashPassword(input.Password)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, 500, "internal_error", i18n.Zh("无法创建管理员。"))
+		httpserver.WriteError(responseWriter, request, 500, "internal_error", i18n.T("无法创建管理员。", "Couldn't create the administrator."))
 		return
 	}
 	tx, err := handlers.database.BeginTx(request.Context(), nil)
 	if err != nil {
-		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	defer tx.Rollback()
 	var setupExists bool
 	if err = tx.QueryRowContext(request.Context(), "SELECT EXISTS (SELECT 1 FROM setup_state)").Scan(&setupExists); err != nil {
-		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	if setupExists {
-		httpserver.WriteError(responseWriter, request, 409, "setup_closed", i18n.Zh("管理员初始化已完成。"))
+		httpserver.WriteError(responseWriter, request, 409, "setup_closed", i18n.T("管理员初始化已完成。", "Administrator setup is already complete."))
 		return
 	}
 	userID := uuid.New()
@@ -144,10 +144,10 @@ func (handlers *Handlers) setupAdmin(responseWriter http.ResponseWriter, request
 // 才是 setup_closed，其他数据库错误如实报告为不可用。
 func writeSetupWriteError(responseWriter http.ResponseWriter, request *http.Request, err error) {
 	if isUniqueViolation(err) {
-		httpserver.WriteError(responseWriter, request, 409, "setup_closed", i18n.Zh("管理员初始化已完成。"))
+		httpserver.WriteError(responseWriter, request, 409, "setup_closed", i18n.T("管理员初始化已完成。", "Administrator setup is already complete."))
 		return
 	}
-	httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+	httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 }
 
 func (handlers *Handlers) login(responseWriter http.ResponseWriter, request *http.Request) {
@@ -167,7 +167,7 @@ func (handlers *Handlers) login(responseWriter http.ResponseWriter, request *htt
 	switch {
 	case errors.Is(err, identity.ErrInvalidCredentials):
 		handlers.logLoginFailure(request, input.Username, source, attempt)
-		httpserver.WriteError(responseWriter, request, 401, "invalid_credentials", i18n.Zh("用户名或密码错误。"))
+		httpserver.WriteError(responseWriter, request, 401, "invalid_credentials", i18n.T("用户名或密码错误。", "The username or password is incorrect."))
 		return
 	case errors.As(err, &throttled):
 		if throttled.Started {
@@ -175,10 +175,10 @@ func (handlers *Handlers) login(responseWriter http.ResponseWriter, request *htt
 				"module", "identity", "request_id", request.Header.Get("X-Request-ID"), "scope", "source",
 				"source", source, "retry_after_seconds", identity.RetryAfterSeconds(throttled.RetryAfter))
 		}
-		writeThrottledError(responseWriter, request, throttled, i18n.Zh("登录失败次数过多。请几分钟后重试。"))
+		writeThrottledError(responseWriter, request, throttled, i18n.T("登录失败次数过多。请几分钟后重试。", "Too many failed sign-in attempts. Try again in a few minutes."))
 		return
 	case err != nil:
-		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	handlers.guard.SetSessionCookie(responseWriter, request, result.Token)
@@ -247,7 +247,7 @@ func (handlers *Handlers) setLocale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Locale != i18n.ZhCN && input.Locale != i18n.En {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("语言设置无效。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("语言设置无效。", "The language setting is invalid."))
 		return
 	}
 	var locale i18n.Locale
@@ -257,7 +257,7 @@ func (handlers *Handlers) setLocale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -296,33 +296,33 @@ func (handlers *Handlers) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := identity.HashPassword(in.Password)
 	if err != nil {
-		httpserver.WriteError(w, r, 500, "internal_error", i18n.Zh("无法创建用户。"))
+		httpserver.WriteError(w, r, 500, "internal_error", i18n.T("无法创建用户。", "Couldn't create the user."))
 		return
 	}
 	id := uuid.New()
 	tx, err := handlers.database.BeginTx(r.Context(), nil)
 	if err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("无法创建用户。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法创建用户。", "Couldn't create the user."))
 		return
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(r.Context(), "INSERT INTO users(id,username,password_hash,role) VALUES($1::uuid,$2,$3,'user')", id, in.Username, hash)
 	if err != nil {
 		if isUniqueViolation(err) {
-			httpserver.WriteError(w, r, 409, "username_taken", i18n.Zh("用户名已存在。"))
+			httpserver.WriteError(w, r, 409, "username_taken", i18n.T("用户名已存在。", "This username is already in use."))
 			return
 		}
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("无法创建用户。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法创建用户。", "Couldn't create the user."))
 		return
 	}
 	if handlers.passwordObserver != nil {
 		if err := handlers.passwordObserver.ObservePassword(r.Context(), tx, id, in.Password); err != nil {
-			httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("无法创建用户。"))
+			httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法创建用户。", "Couldn't create the user."))
 			return
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("无法创建用户。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法创建用户。", "Couldn't create the user."))
 		return
 	}
 	httpserver.WriteJSON(w, 201, map[string]string{"id": id, "username": in.Username, "role": "user"})
@@ -346,7 +346,7 @@ func (handlers *Handlers) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Disabled == nil {
-		httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请指定是否停用此用户。"))
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("请指定是否停用此用户。", "Specify whether to disable this user."))
 		return
 	}
 	if err := identity.SetUserDisabled(r.Context(), handlers.database, id, *in.Disabled, handlers.sessionRevoked); err != nil {
@@ -377,7 +377,7 @@ func (handlers *Handlers) revokeUserSessions(w http.ResponseWriter, r *http.Requ
 func writeUserManagementError(w http.ResponseWriter, r *http.Request, err error) {
 	var managementError *identity.UserManagementError
 	if !errors.As(err, &managementError) {
-		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("服务暂时不可用。"))
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
 	status := http.StatusServiceUnavailable

@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/devices/slimproto"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type slimRegistry struct{ *slimproto.Registry }
@@ -61,7 +62,7 @@ func (r slimRegistry) Lookup(key string) (Entry, bool) {
 	return slimEntry(row), true
 }
 
-var ErrSlimProtoFormat = errors.New("SlimProto 需要 FLAC、播放器支持的采样率上限和有效的音量方式")
+var ErrSlimProtoFormat = i18n.NewError(i18n.T("SlimProto 需要 FLAC、播放器支持的采样率上限和有效的音量方式", "SlimProto requires FLAC, a maximum sample rate supported by the player, and a valid volume mode"))
 
 func (s *Service) configureSlimPlayer(ctx context.Context, key string, declared int) (bool, error) {
 	var fixed bool

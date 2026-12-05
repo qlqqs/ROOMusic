@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 var (
@@ -14,8 +16,12 @@ var (
 	ErrSessionEnded         = errors.New("session is no longer active")
 )
 
-// PasswordRuleMessage 是 HTTP 与命令行共用的新密码规则提示。
-var PasswordRuleMessage = fmt.Sprintf("新密码须为 %d 至 %d 个字符，可使用英文字母、数字或符号。", MinPasswordLength, MaxPasswordLength)
+// PasswordRuleText 是新密码规则的双语提示。
+var PasswordRuleText = i18n.Tf("新密码须为 %d 至 %d 个字符，可使用英文字母、数字或符号。",
+	"The new password must be %d to %d characters and use only letters, numbers, and symbols.", MinPasswordLength, MaxPasswordLength)
+
+// PasswordRuleMessage 是命令行使用的新密码规则提示。
+var PasswordRuleMessage = PasswordRuleText.Zh
 
 // PasswordHashError 区分哈希生成失败与数据库错误，供传输层映射为 500。
 type PasswordHashError struct{ Err error }

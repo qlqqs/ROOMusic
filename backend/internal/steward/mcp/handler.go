@@ -85,7 +85,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !enabled {
-			httpserver.WriteError(w, r, 403, "steward_disabled", i18n.Zh("管理员已停用成员的管家功能。"))
+			httpserver.WriteError(w, r, 403, "steward_disabled", i18n.T("管理员已停用成员的管家功能。", "The administrator has disabled the Steward for members."))
 			return
 		}
 	}
@@ -98,7 +98,7 @@ func (h *Handler) unauthenticated(w http.ResponseWriter, r *http.Request, source
 		return
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
-	httpserver.WriteError(w, r, 401, "unauthorized", i18n.Zh("访问令牌无效。"))
+	httpserver.WriteError(w, r, 401, "unauthorized", i18n.T("访问令牌无效。", "The access token is invalid."))
 }
 
 func (h *Handler) writeThrottled(w http.ResponseWriter, r *http.Request, source string, err error) {
@@ -110,12 +110,12 @@ func (h *Handler) writeThrottled(w http.ResponseWriter, r *http.Request, source 
 			"message", "MCP 认证失败来源已暂停", "module", "steward", "request_id", r.Header.Get("X-Request-ID"),
 			"source", source, "retry_after_seconds", seconds)
 	}
-	httpserver.WriteError(w, r, 429, "too_many_attempts", i18n.Zh("认证尝试过于频繁。请稍后重试。"))
+	httpserver.WriteError(w, r, 429, "too_many_attempts", i18n.T("认证尝试过于频繁。请稍后重试。", "Too many authentication attempts. Try again later."))
 }
 
 func (h *Handler) databaseUnavailable(w http.ResponseWriter, r *http.Request) {
 	h.logger.ErrorContext(r.Context(), "MCP 认证数据暂时不可用", "event", "steward.request.failed",
 		"message", "MCP 认证数据暂时不可用", "module", "steward", "request_id", r.Header.Get("X-Request-ID"),
 		"error_code", "database_unavailable")
-	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.Zh("管家数据暂时不可用。"))
+	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("管家数据暂时不可用。", "Steward data is temporarily unavailable."))
 }

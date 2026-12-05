@@ -51,7 +51,7 @@ func TestWriteJSONNeverAllowsCaching(t *testing.T) {
 	WriteJSON(success, http.StatusOK, map[string]string{"status": "ok"})
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/anything", nil)
 	failure := httptest.NewRecorder()
-	WriteError(failure, request, http.StatusNotFound, "not_found", i18n.Zh("不存在"))
+	WriteError(failure, request, http.StatusNotFound, "not_found", i18n.T("不存在", "Not found"))
 
 	for name, response := range map[string]*httptest.ResponseRecorder{"success": success, "error envelope": failure} {
 		if got := response.Header().Get("Cache-Control"); got != "no-store" {

@@ -34,7 +34,7 @@ func (handlers *Handlers) changeExclusion(w http.ResponseWriter, r *http.Request
 	if remove {
 		input.Path = r.URL.Query().Get("path")
 		if err := library.ValidateExclusionRelativePath(input.Path); err != nil {
-			httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("排除路径无效。"))
+			httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("排除路径无效。", "The exclusion path is invalid."))
 			return
 		}
 	} else if !httpserver.DecodeJSON(w, r, &input) {
