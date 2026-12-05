@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // Role 是工具要求的最低身份。
@@ -99,10 +100,17 @@ type Param struct {
 type UserField struct {
 	Name     string `json:"name"`
 	Label    string `json:"label"`
+	LabelEn  string `json:"-"`
 	Secret   bool   `json:"secret"`
 	Optional bool   `json:"optional,omitempty"`
 	// EmptyAsNull 对只写密钥保留 HTTP 接口的显式清除语义。
 	EmptyAsNull bool `json:"-"`
+}
+
+func (f UserField) in(locale i18n.Locale) UserField {
+	f.Label = i18n.T(f.Label, f.LabelEn).In(locale)
+	f.LabelEn = ""
+	return f
 }
 
 // Preview 是只读计算的展示快照，执行器仍负责最终校验。
@@ -135,6 +143,7 @@ type Basis struct {
 // description、anyOf、enum、items、minimum、maximum、minLength、maxLength、minItems、maxItems；不支持的关键字在注册时拒绝。
 type Definition struct {
 	Deferred   bool
+	LabelEn    string      `json:"-"`
 	Label      string      `json:"label,omitempty"`
 	Sensitive  bool        `json:"sensitive,omitempty"`
 	UserFields []UserField `json:"user_fields,omitempty"`

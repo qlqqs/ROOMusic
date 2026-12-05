@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -13,8 +14,8 @@ func (a adapter) rejudgeTool(allowed availability) tool.Definition {
 	return tool.Definition{
 		Name: "submit_rejudge", Description: "提交本批重判结论", Scope: tool.ScopeShared, MinRole: tool.RoleAdmin, Available: allowed,
 		Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"verdict":{"type":"string","enum":["same","different","typo","keep","merge","undetermined"]},"reason":` + noteSchema + `},"required":["item_id","verdict","reason"]}`), Output: json.RawMessage(`{"type":"object"}`),
-		Preview: func(context.Context, tool.Caller, json.RawMessage) (tool.Preview, error) {
-			return tool.Preview{Summary: "按本次全库重判请求执行结论", BackgroundDirect: true}, nil
+		Preview: func(ctx context.Context, _ tool.Caller, _ json.RawMessage) (tool.Preview, error) {
+			return tool.Preview{Summary: i18n.T("按本次全库重判请求执行结论", "Apply the decision from this library-wide reassessment").In(i18n.FromContext(ctx)), BackgroundDirect: true}, nil
 		},
 		Handler: a.submitRejudge,
 	}

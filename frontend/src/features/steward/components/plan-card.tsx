@@ -105,7 +105,8 @@ function outcomeOf(entry: PlanEntry, item: PlanItemDTO, step: StepItem | undefin
 }
 
 // 核对状态的值写成标签：未核对灰色，已核对绿色（与后端预览的写法一致）。
-const reviewTones: Readonly<Record<string, "muted" | "done">> = { 未核对: "muted", 已核对: "done" };
+// 后端按账号语言写核对状态：中文与英文两套取值都认。
+const reviewTones: Readonly<Record<string, "muted" | "done">> = { 未核对: "muted", 已核对: "done", "Not reviewed": "muted", Reviewed: "done" };
 
 /** 值的片段：改动的字包在 mark 里（旧值深一档红、新值深一档绿）。 */
 function Segments({ segments }: { segments: readonly DiffSegment[] }) {

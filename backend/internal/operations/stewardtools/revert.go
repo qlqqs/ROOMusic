@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -52,7 +53,7 @@ func RevertTools(db *sql.DB, kinds ...operations.Kind) []tool.Definition {
 				return tool.Preview{}, err
 			}
 			d := descriptions[record.ID]
-			p := tool.Preview{Summary: "撤销操作", Changes: []tool.Change{}}
+			p := tool.Preview{Summary: i18n.T("撤销操作", "Undo change").In(i18n.FromContext(ctx)), Changes: []tool.Change{}}
 			if d.Release != nil {
 				p.Target = d.Release.Title
 			}
@@ -68,7 +69,14 @@ func RevertTools(db *sql.DB, kinds ...operations.Kind) []tool.Definition {
 					return p, err
 				}
 				for _, change := range changes {
-					p.Changes = append(p.Changes, tool.Change{Field: change.Field, Before: change.Before, After: change.After})
+					field := change.Field
+					switch field {
+					case "确认不对应":
+						field = i18n.T("确认不对应", "Dismiss match").In(i18n.FromContext(ctx))
+					case "身份核对":
+						field = i18n.T("身份核对", "Identity review").In(i18n.FromContext(ctx))
+					}
+					p.Changes = append(p.Changes, tool.Change{Field: field, Before: change.Before, After: change.After})
 				}
 				return p, nil
 			}

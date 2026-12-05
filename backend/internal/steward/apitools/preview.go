@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -24,12 +24,26 @@ type previewNames struct {
 }
 
 func (n previewNames) get(kind, id string) string {
+	if kind == "source" {
+		if id == "web_search" {
+			return webSearchLabel.In(i18n.FromContext(n.ctx))
+		}
+		if product := SourceProductName(id); product != "" {
+			return product
+		}
+	}
 	if n.names == nil || id == "" {
 		return ""
 	}
 	value, found, err := n.names.Name(n.ctx, kind, id)
 	if err != nil || !found {
 		return ""
+	}
+	// 扫描名称由时间戳和固定前缀组成；曲库对象的名称由用户提供，原样显示。
+	if kind == "scan" {
+		if timestamp, ok := strings.CutPrefix(value, "扫描 · "); ok {
+			return i18n.Tf("扫描 · %s", "Scan · %s", timestamp).In(i18n.FromContext(n.ctx))
+		}
 	}
 	return strings.TrimSpace(value)
 }
@@ -41,7 +55,7 @@ func (e Endpoint) previewer(names Names, nameAdoption tool.Previewer) tool.Previ
 		}
 		return func(ctx context.Context, c tool.Caller, raw json.RawMessage) (tool.Preview, error) {
 			p, err := nameAdoption(ctx, c, raw)
-			p.Label, p.Icon = e.Action, e.Icon
+			p.Label, p.Icon = i18n.T(e.Action, e.actionEn).In(i18n.FromContext(ctx)), e.Icon
 			return p, err
 		}
 	}
@@ -52,27 +66,28 @@ func (e Endpoint) previewer(names Names, nameAdoption tool.Previewer) tool.Previ
 
 // 开关决定方案标题。关闭定时扫描时，扫描时间也从展示参数中省略。
 var toggleActions = map[string]struct {
-	field, on, off       string
+	field                string
+	on, off              i18n.Text
 	offIcon, omitWhenOff string
 }{
-	"api_set_source_enabled":      {field: "enabled", on: "开启外部来源", off: "关闭外部来源"},
-	"api_set_subsonic_enabled":    {field: "enabled", on: "开启客户端接入", off: "关闭客户端接入"},
-	"api_set_insights_enabled":    {field: "enabled", on: "开启匿名统计", off: "关闭匿名统计"},
-	"api_update_user":             {field: "disabled", on: "停用成员", off: "启用成员"},
-	"api_ignore_artist_candidate": {field: "ignored", on: "忽略重复艺人提醒", off: "恢复重复艺人提醒", offIcon: "revert"},
-	"api_set_scan_schedule":       {field: "enabled", on: "设置定时扫描", off: "关闭定时扫描", omitWhenOff: "hour"},
+	"api_set_source_enabled":      {field: "enabled", on: i18n.T("开启外部来源", "Enable external source"), off: i18n.T("关闭外部来源", "Disable external source")},
+	"api_set_subsonic_enabled":    {field: "enabled", on: i18n.T("开启客户端接入", "Enable client access"), off: i18n.T("关闭客户端接入", "Disable client access")},
+	"api_set_insights_enabled":    {field: "enabled", on: i18n.T("开启匿名统计", "Enable anonymous statistics"), off: i18n.T("关闭匿名统计", "Disable anonymous statistics")},
+	"api_update_user":             {field: "disabled", on: i18n.T("停用成员", "Disable member"), off: i18n.T("启用成员", "Enable member")},
+	"api_ignore_artist_candidate": {field: "ignored", on: i18n.T("忽略重复艺人提醒", "Ignore duplicate artist alert"), off: i18n.T("恢复重复艺人提醒", "Restore duplicate artist alert"), offIcon: "revert"},
+	"api_set_scan_schedule":       {field: "enabled", on: i18n.T("设置定时扫描", "Schedule scans"), off: i18n.T("关闭定时扫描", "Turn off scheduled scans"), omitWhenOff: "hour"},
 }
 
-func (e Endpoint) applyToggle(p *tool.Preview, args map[string]json.RawMessage) {
+func (e Endpoint) applyToggle(locale i18n.Locale, p *tool.Preview, args map[string]json.RawMessage) {
 	rule, ok := toggleActions[e.Tool]
 	if !ok {
 		return
 	}
 	switch string(args[rule.field]) {
 	case "true":
-		p.Label = rule.on
+		p.Label = rule.on.In(locale)
 	case "false":
-		p.Label = rule.off
+		p.Label = rule.off.In(locale)
 		if rule.offIcon != "" {
 			p.Icon = rule.offIcon
 		}
@@ -90,7 +105,8 @@ func (e Endpoint) preview(ctx context.Context, c tool.Caller, raw json.RawMessag
 	if err != nil {
 		return tool.Preview{}, err
 	}
-	p := tool.Preview{Label: e.Action, Icon: e.Icon, Summary: e.Summary, Target: e.Page, Sensitive: e.Sensitive, UserFields: e.UserFields, Changes: []tool.Change{}}
+	locale := i18n.FromContext(ctx)
+	p := tool.Preview{Label: i18n.T(e.Action, e.actionEn).In(locale), Icon: e.Icon, Summary: i18n.T(e.Summary, e.summaryEn).In(locale), Target: i18n.T(e.Page, e.pageEn).In(locale), Sensitive: e.Sensitive, Changes: []tool.Change{}}
 	if c.ReviewPreview {
 		// 独立审查读取字段证据，方案卡的翻译与名称查询只用于用户预览。
 		for _, k := range slices.Sorted(maps.Keys(args)) {
@@ -98,7 +114,7 @@ func (e Endpoint) preview(ctx context.Context, c tool.Caller, raw json.RawMessag
 		}
 		return p, nil
 	}
-	e.applyToggle(&p, args)
+	e.applyToggle(locale, &p, args)
 	n := previewNames{ctx: ctx, names: names}
 	if target := n.get(e.targetKind, stringValue(args[e.targetField])); target != "" {
 		p.Target = target
@@ -123,12 +139,12 @@ func (e Endpoint) preview(ctx context.Context, c tool.Caller, raw json.RawMessag
 				p.Statement += statement
 			}
 		case "changes":
-			p.Params = append(p.Params, correctionParams(e.Tool == "api_correct_track", value)...)
+			p.Params = append(p.Params, correctionParams(locale, e.Tool == "api_correct_track", value)...)
 		case "overrides":
 			var overrides map[string]json.RawMessage
 			if json.Unmarshal(value, &overrides) == nil {
 				for _, field := range slices.Sorted(maps.Keys(overrides)) {
-					addParam(&p, "手动指定"+paramLabels[field], displayScalar(field, overrides[field]))
+					addParam(&p, i18n.Tf("手动指定%s", "%s override", paramLabels[field].In(locale)).In(locale), displayScalar(locale, field, overrides[field]))
 				}
 			}
 		default:
@@ -146,53 +162,54 @@ func addParam(p *tool.Preview, label, value string) {
 }
 
 func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (string, string) {
+	locale := i18n.FromContext(n.ctx)
 	id := stringValue(raw)
 	switch key {
 	case "source_artist_id":
-		return "并入", n.get("artist", id)
+		return i18n.T("并入", "Merge into").In(locale), n.get("artist", id)
 	case "other_artist_id":
-		return "另一位艺人", n.get("artist", id)
+		return i18n.T("另一位艺人", "Other artist").In(locale), n.get("artist", id)
 	case "source_release_id":
 		if e.Tool == "api_claim_release" {
-			return "旧版本", n.get("release", id)
+			return i18n.T("旧版本", "Older release").In(locale), n.get("release", id)
 		}
-		return "并入", n.get("release", id)
+		return i18n.T("并入", "Merge into").In(locale), n.get("release", id)
 	case "release_id":
 		if string(raw) == "null" && e.Tool == "api_set_group_default" {
-			return "默认版本", "自动选择"
+			return i18n.T("默认版本", "Default release").In(locale), i18n.T("自动选择", "Select automatically").In(locale)
 		}
-		return "版本", n.get("release", id)
+		return i18n.T("版本", "Release").In(locale), n.get("release", id)
 	case "group_id":
-		return "移入专辑", n.get("release_group", id)
+		return i18n.T("移入专辑", "Move to album").In(locale), n.get("release_group", id)
 	case "alias_id":
-		return "别名", n.get("alias", id)
+		return i18n.T("别名", "Alias").In(locale), n.get("alias", id)
 	case "group_ids":
-		return "专辑", n.list("release_group", raw)
+		return i18n.T("专辑", "Albums").In(locale), n.list("release_group", raw)
 	case "name_key_ids":
-		return "署名", n.list("name_key", raw)
+		return i18n.T("署名", "Credits").In(locale), n.list("name_key", raw)
 	case "user_ids":
 		if len(stringList(raw)) == 0 {
-			return "成员", "无人"
+			return i18n.T("成员", "Members").In(locale), i18n.T("无人", "No one").In(locale)
 		}
-		return "成员", n.list("user", raw)
+		return i18n.T("成员", "Members").In(locale), n.list("user", raw)
 	case "names":
-		return "备份", strings.Join(stringList(raw), "、")
+		return i18n.T("备份", "Backups").In(locale), strings.Join(stringList(raw), i18n.T("、", ", ").In(locale))
 	case "source":
-		return "来源", n.source(id)
+		return i18n.T("来源", "Source").In(locale), n.get("source", id)
 	case "sources":
 		ids := stringList(raw)
 		for i, id := range ids {
-			if name := n.source(id); name != "" {
+			if name := n.get("source", id); name != "" {
 				ids[i] = name
 			}
 		}
-		return "来源先后", strings.Join(ids, "、")
+		return i18n.T("来源先后", "Source order").In(locale), strings.Join(ids, i18n.T("、", ", ").In(locale))
 	case "name":
 		switch e.Tool {
 		case "api_set_source_key", "api_clear_source_key":
-			return "密钥类型", keyName(id)
+			return i18n.T("密钥类型", "Key type").In(locale), keyName(id, locale)
 		case "api_add_artist_alias":
-			return "别名", id
+			return i18n.T("别名", "Alias").In(locale), id
 		}
 	case "scope":
 		if e.Tool == "api_revert_curation_scope" {
@@ -203,9 +220,9 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 			if json.Unmarshal(raw, &scope) == nil {
 				switch scope.Kind {
 				case "provider":
-					return "撤销范围", joinDetails("按来源", n.source(scope.Provider))
+					return i18n.T("撤销范围", "Undo scope").In(locale), joinDetails(i18n.T("按来源", "By source").In(locale), n.get("source", scope.Provider))
 				case "batch":
-					return "撤销范围", joinDetails("按批次", n.get("batch", scope.ID), n.get("release", scope.ReleaseID))
+					return i18n.T("撤销范围", "Undo scope").In(locale), joinDetails(i18n.T("按批次", "By batch").In(locale), n.get("batch", scope.ID), n.get("release", scope.ReleaseID))
 				}
 			}
 			return "", ""
@@ -219,24 +236,25 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 		if json.Unmarshal(raw, &target) == nil {
 			switch target.Kind {
 			case "new":
-				return "拆分到", joinDetails("新建艺人", target.DisplayName)
+				return i18n.T("拆分到", "Split into").In(locale), joinDetails(i18n.T("新建艺人", "New artist").In(locale), target.DisplayName)
 			case "restore":
-				return "拆分到", joinDetails("恢复原艺人", n.get("artist", target.ArtistID))
+				return i18n.T("拆分到", "Split into").In(locale), joinDetails(i18n.T("恢复原艺人", "Restore original artist").In(locale), n.get("artist", target.ArtistID))
 			}
 		}
 		return "", ""
 	case "issue":
-		return "问题", n.issueLabel(id)
+		return i18n.T("问题", "Issue").In(locale), n.issueLabel(id)
 	}
-	label := paramLabels[key]
+	label := paramLabels[key].In(locale)
 	if label == "" {
 		// 只投影有显示规则的字段，包括编号在内的其余输入留在执行快照。
 		return "", ""
 	}
-	return label, displayScalar(key, raw)
+	return label, displayScalar(locale, key, raw)
 }
 
 func (n previewNames) list(kind string, raw json.RawMessage) string {
+	locale := i18n.FromContext(n.ctx)
 	ids := stringList(raw)
 	var values []string
 	for _, id := range ids {
@@ -245,9 +263,9 @@ func (n previewNames) list(kind string, raw json.RawMessage) string {
 		}
 	}
 	if len(values) < len(ids) {
-		values = append(values, fmt.Sprintf("共 %d 项", len(ids)))
+		values = append(values, i18n.Tf("共 %d 项", "Total: %d", len(ids)).In(locale))
 	}
-	return strings.Join(values, "、")
+	return strings.Join(values, i18n.T("、", ", ").In(locale))
 }
 
 func joinDetails(label string, details ...string) string {
@@ -274,26 +292,26 @@ func stringList(raw json.RawMessage) []string {
 	return values
 }
 
-func displayScalar(key string, raw json.RawMessage) string {
+func displayScalar(locale i18n.Locale, key string, raw json.RawMessage) string {
 	if string(raw) == "null" {
 		switch key {
 		case "max_sample_rate", "daily_token_limit":
-			return "不限"
+			return i18n.T("不限", "Unlimited").In(locale)
 		}
 		return ""
 	}
 	if values, ok := enumLabels[key]; ok {
-		return values[stringValue(raw)]
+		return values[stringValue(raw)].In(locale)
 	}
-	return scalar(raw)
+	return scalar(locale, raw)
 }
 
-func scalar(raw json.RawMessage) string {
+func scalar(locale i18n.Locale, raw json.RawMessage) string {
 	switch string(raw) {
 	case "true":
-		return "开"
+		return i18n.T("开", "On").In(locale)
 	case "false":
-		return "关"
+		return i18n.T("关", "Off").In(locale)
 	}
 	if len(raw) != 0 && (raw[0] == '-' || raw[0] >= '0' && raw[0] <= '9') {
 		return string(raw)
@@ -301,7 +319,7 @@ func scalar(raw json.RawMessage) string {
 	return stringValue(raw)
 }
 
-func correctionParams(track bool, raw json.RawMessage) []tool.Param {
+func correctionParams(locale i18n.Locale, track bool, raw json.RawMessage) []tool.Param {
 	var changes map[string]struct {
 		Mode  string
 		Value json.RawMessage
@@ -311,7 +329,7 @@ func correctionParams(track bool, raw json.RawMessage) []tool.Param {
 	}
 	var params []tool.Param
 	for _, field := range slices.Sorted(maps.Keys(changes)) {
-		label := catalog.FieldLabel(track, field)
+		label := fieldLabel(locale, track, field)
 		if label == "" || strings.HasSuffix(field, "_ids") || strings.HasSuffix(field, "_id") {
 			continue
 		}
@@ -319,19 +337,19 @@ func correctionParams(track bool, raw json.RawMessage) []tool.Param {
 		var value string
 		switch change.Mode {
 		case "set":
-			value = scalar(change.Value)
+			value = scalar(locale, change.Value)
 			if field == "lyrics" {
-				value = "更新歌词"
+				value = i18n.T("更新歌词", "Update lyrics").In(locale)
 			} else if value == "" {
-				value = strings.Join(stringList(change.Value), "、")
+				value = strings.Join(stringList(change.Value), i18n.T("、", ", ").In(locale))
 			}
 			if value == "" {
-				value = "更新" + label
+				value = i18n.Tf("更新%s", "Update %s", label).In(locale)
 			}
 		case "clear":
-			value = "移除人工修正"
+			value = i18n.T("移除人工修正", "Remove manual correction").In(locale)
 		case "null":
-			value = "设为空"
+			value = i18n.T("设为空", "Leave blank").In(locale)
 		default:
 			continue
 		}
@@ -341,34 +359,42 @@ func correctionParams(track bool, raw json.RawMessage) []tool.Param {
 }
 
 func (n previewNames) issueLabel(issue string) string {
+	locale := i18n.FromContext(n.ctx)
 	switch issue {
 	case "unidentified":
-		return "识别不了"
+		return i18n.T("识别不了", "Unidentified").In(locale)
 	case "correction_shelved":
-		return "修正搁置"
+		return i18n.T("修正搁置", "Correction on hold").In(locale)
 	case "grouping":
-		return "专辑归组"
+		return i18n.T("专辑归组", "Album grouping").In(locale)
 	case "missing_tracks":
-		return "缺失曲目"
+		return i18n.T("缺失曲目", "Missing tracks").In(locale)
 	}
 	parts := strings.Split(issue, ":")
-	field := catalog.FieldLabel(len(parts) == 3, parts[len(parts)-1])
+	field := fieldLabel(locale, len(parts) == 3, parts[len(parts)-1])
 	if field == "" || len(parts) == 1 {
 		return field
 	}
 	var reason string
 	switch parts[0] {
 	case "uncertain":
-		reason = "拿不准"
+		reason = i18n.T("拿不准", "Uncertain").In(locale)
 	case "plugin_unverified":
-		reason = "插件资料未核对"
+		reason = i18n.T("插件资料未核对", "Plugin data not reviewed").In(locale)
 	case "model_unverified":
-		reason = "模型修正待核实"
+		reason = i18n.T("模型修正待核实", "Model correction unverified").In(locale)
 	case "model_rejected":
-		reason = "模型修正未通过核对"
+		reason = i18n.T("模型修正未通过核对", "Model correction failed verification").In(locale)
 	}
 	if len(parts) == 3 {
-		return joinDetails("曲目"+field, n.get("track", parts[1]), reason)
+		return joinDetails(i18n.Tf("曲目%s", "Track %s", field).In(locale), n.get("track", parts[1]), reason)
 	}
 	return joinDetails(field, reason)
+}
+
+func fieldLabel(locale i18n.Locale, track bool, field string) string {
+	if locale == i18n.En {
+		return catalog.EnglishFieldLabel(track, field)
+	}
+	return catalog.FieldLabel(track, field)
 }

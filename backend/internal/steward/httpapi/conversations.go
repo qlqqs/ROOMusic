@@ -184,7 +184,7 @@ type toolCallResponse struct {
 	DurationMS *int64 `json:"duration_ms"`
 }
 
-func messageView(message runtime.Message, runner *runtime.Runner) (messageResponse, error) {
+func messageView(message runtime.Message, runner *runtime.Runner, locale i18n.Locale) (messageResponse, error) {
 	var content struct {
 		provider.Message
 		Searches  []provider.Search   `json:"searches"`
@@ -214,7 +214,7 @@ func messageView(message runtime.Message, runner *runtime.Runner) (messageRespon
 	}
 	for _, call := range message.ToolCalls {
 		result.ToolCalls = append(result.ToolCalls, toolCallResponse{
-			Write: runner.WritesSharedData(call.Name), DeferredInfo: runner.DeferredToolInfo(call.Name), ID: call.ID, Name: call.Name, Input: call.Input, Output: call.Output,
+			Write: runner.WritesSharedData(call.Name), DeferredInfo: runner.DeferredToolInfo(call.Name, locale), ID: call.ID, Name: call.Name, Input: call.Input, Output: call.Output,
 			Truncated: call.Truncated, Untrusted: call.Untrusted, Status: call.Status, ErrorCode: call.ErrorCode, DurationMS: call.DurationMS,
 		})
 	}
@@ -237,7 +237,7 @@ func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user 
 		runner = h.curationRunner
 	}
 	for _, stored := range detail.Messages {
-		message, err := messageView(stored, runner)
+		message, err := messageView(stored, runner, accountLocale(user))
 		if err != nil {
 			h.logFailure(r, "internal")
 			writeProblem(w, r, internalProblem)

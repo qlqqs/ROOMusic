@@ -32,7 +32,8 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 	p.ReleaseID = strings.ToLower(p.ReleaseID)
 	p.GroupID = strings.ToLower(p.GroupID)
 	p.ArtistID = strings.ToLower(p.ArtistID)
-	result := tool.Preview{Summary: "修改曲库资料", Changes: []tool.Change{}}
+	locale := i18n.FromContext(ctx)
+	result := tool.Preview{Summary: i18n.T("修改曲库资料", "Edit library metadata").In(locale), Changes: []tool.Change{}}
 	add := func(field string, before, after any) {
 		result.Changes = append(result.Changes, tool.Change{Field: field, Before: before, After: after})
 	}
@@ -146,7 +147,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 		}
 		result.Target = issues.Release.Title
 		if name == "change_release_group" {
-			var target any = "独立专辑"
+			var target any = i18n.T("独立专辑", "Separate album").In(locale)
 			if p.Action == "join" {
 				group, err := a.catalog.LoadReleaseGroup(ctx, p.GroupID)
 				if err != nil {
@@ -156,13 +157,15 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 			}
 			add("group", issues.GroupID, target)
 		} else {
-			before := "未核对"
+			unreviewed := i18n.T("未核对", "Not reviewed").In(locale)
+			reviewed := i18n.T("已核对", "Reviewed").In(locale)
+			before := unreviewed
 			for _, field := range issues.Fields {
 				if field.Issue != p.Issue {
 					continue
 				}
 				if field.Review != nil {
-					before = "已核对"
+					before = reviewed
 				}
 				if field.TrackID != nil && field.TrackTitle != nil && field.Position != nil {
 					position := strconv.Itoa(*field.Position)
@@ -175,17 +178,17 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 			}
 			if p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil && issues.Unidentified.Review != nil ||
 				p.Issue == governance.IssueCategoryCorrectionShelved && issues.CorrectionShelved != nil && issues.CorrectionShelved.Review != nil {
-				before = "已核对"
+				before = reviewed
 			}
 			if p.Issue == governance.IssueGrouping && issues.Grouping != nil && issues.Grouping.Review != nil {
-				before = "已核对"
+				before = reviewed
 			}
 			if p.Issue == governance.IssueMissingTracks && issues.MissingTracks != nil && issues.MissingTracks.Review != nil {
-				before = "已核对"
+				before = reviewed
 			}
-			after := "未核对"
+			after := unreviewed
 			if p.Action == "review" {
-				after = "已核对"
+				after = reviewed
 			}
 			add(p.Issue, before, after)
 			result.Outcome, err = a.keepIssue(ctx, p, issues)
@@ -234,7 +237,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 			if err != nil {
 				return result, err
 			}
-			target := "新艺人"
+			target := i18n.T("新艺人", "New artist").In(locale)
 			if c.Target.DisplayName != nil {
 				target = *c.Target.DisplayName
 			}
@@ -272,6 +275,19 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 	if kind := p.Outcome.Kind; kind != "" && kind != "step" && (result.Outcome == nil || result.Outcome.Kind != kind) {
 		return result, &tool.Error{Code: tool.CodeInvalidInput, Message: "本次预览无法生成所选的单字段改法"}
 	}
-	result.Summary = map[string]string{"correct_track": "修正曲目信息", "correct_release": "修正元数据", "change_release_group": "调整版本归组", "set_default_release": "设置默认版本", "review_release_issue": "更新问题核对", "claim_release": "认领旧版本修改", "merge_releases": "合并发行", "merge_artists": "合并艺人", "split_artist": "拆分艺人", "rename_artist": "修改艺人主名", "ignore_artist_candidate": "更新候选提示"}[name] + "：" + result.Target
+	action := map[string]i18n.Text{
+		"correct_track":           i18n.T("修正曲目信息", "Correct track info"),
+		"correct_release":         i18n.T("修正元数据", "Correct album info"),
+		"change_release_group":    i18n.T("调整版本归组", "Change grouping"),
+		"set_default_release":     i18n.T("设置默认版本", "Set default release"),
+		"review_release_issue":    i18n.T("更新问题核对", "Review issue"),
+		"claim_release":           i18n.T("认领旧版本修改", "Claim changes from an older release"),
+		"merge_releases":          i18n.T("合并发行", "Merge releases"),
+		"merge_artists":           i18n.T("合并艺人", "Merge artists"),
+		"split_artist":            i18n.T("拆分艺人", "Split artist"),
+		"rename_artist":           i18n.T("修改艺人主名", "Change artist main name"),
+		"ignore_artist_candidate": i18n.T("更新候选提示", "Update duplicate artist suggestion"),
+	}[name].In(locale)
+	result.Summary = i18n.Tf("%s：%s", "%s: %s", action, result.Target).In(locale)
 	return result, nil
 }

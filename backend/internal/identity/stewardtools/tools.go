@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -49,13 +50,13 @@ func StewardTools(db *sql.DB, logger *slog.Logger, revoked ...func(string)) []to
 	for _, name := range []string{"set_member_disabled", "revoke_member_sessions"} {
 		properties := `"member_id":{"type":"string","minLength":36,"maxLength":36}`
 		required := `"member_id"`
-		description := "撤销指定成员的全部登录会话，不返回会话标识。不可撤销。"
+		description := i18n.T("撤销指定成员的全部登录会话，不返回会话标识。不可撤销。", "Sign the member out of all sessions. Session IDs are not shown. This cannot be undone.")
 		if name == "set_member_disabled" {
 			properties += `,"disabled":{"type":"boolean"}`
 			required += `,"disabled"`
-			description = "停用或启用成员，不能停用最后一个管理员。停用会撤销该成员登录会话。不可撤销。"
+			description = i18n.T("停用或启用成员，不能停用最后一个管理员。停用会撤销该成员登录会话。不可撤销。", "Disable or enable the member. Disabling signs them out of all sessions. The last administrator must stay enabled. This cannot be undone.")
 		}
-		definitions = append(definitions, tool.Definition{Name: name, Description: description, MinRole: tool.RoleAdmin, Scope: tool.ScopeShared, Revertible: false, Untrusted: true,
+		definitions = append(definitions, tool.Definition{Name: name, Description: description.Zh, MinRole: tool.RoleAdmin, Scope: tool.ScopeShared, Revertible: false, Untrusted: true,
 			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{` + properties + `},"required":[` + required + `]}`), Output: json.RawMessage(`{"type":"object"}`),
 			Preview: func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (tool.Preview, error) {
 				p, err := decode(raw)
@@ -65,18 +66,18 @@ func StewardTools(db *sql.DB, logger *slog.Logger, revoked ...func(string)) []to
 				if strings.EqualFold(p.MemberID, caller.User.ID) {
 					return tool.Preview{}, selfTargetError()
 				}
-				preview := tool.Preview{Target: p.MemberID, Changes: []tool.Change{}, Summary: description}
+				preview := tool.Preview{Target: p.MemberID, Changes: []tool.Change{}, Summary: description.In(i18n.FromContext(ctx))}
 				members, err := identity.ListUsers(ctx, db)
 				if err != nil {
 					return preview, failure(err)
 				}
 				for _, member := range members {
 					if member.ID == p.MemberID {
-						preview.Target = member.Username + "（" + member.Role + "）"
+						preview.Target = i18n.Tf("%s（%s）", "%s (%s)", member.Username, member.Role).In(i18n.FromContext(ctx))
 						if name == "set_member_disabled" {
 							preview.Changes = []tool.Change{{Field: "disabled", Before: member.Disabled, After: p.Disabled}}
 						} else {
-							preview.Changes = []tool.Change{{Field: "action", Before: nil, After: description}}
+							preview.Changes = []tool.Change{{Field: "action", Before: nil, After: preview.Summary}}
 						}
 						return preview, nil
 					}

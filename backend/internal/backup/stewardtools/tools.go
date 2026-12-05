@@ -9,6 +9,7 @@ import (
 	"log/slog"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -57,8 +58,9 @@ func StewardTools(service *backup.Service, db *sql.DB, logger *slog.Logger) []to
 		}
 		return json.Marshal(map[string]any{"status": status, "started": started})
 	})
-	start.Preview = func(context.Context, tool.Caller, json.RawMessage) (tool.Preview, error) {
-		return tool.Preview{Target: "backup", Changes: []tool.Change{{Field: "action", Before: nil, After: "启动手动备份，完成后按现有保留规则清理；不可撤销"}}, Summary: "启动手动备份，完成后按现有保留规则清理；不可撤销"}, nil
+	start.Preview = func(ctx context.Context, _ tool.Caller, _ json.RawMessage) (tool.Preview, error) {
+		summary := i18n.T("启动手动备份，完成后按现有保留规则清理；不可撤销", "Start a manual backup, then clean up backups using the current retention rules. This cannot be undone.").In(i18n.FromContext(ctx))
+		return tool.Preview{Target: "backup", Changes: []tool.Change{{Field: "action", Before: nil, After: summary}}, Summary: summary}, nil
 	}
 	save := makeDefinition("set_backup_retention", "保存不会清理现有备份的保留规则；需要清理时请到设置页操作。keep_days 为 1–3650，keep_count 为 1–1000；两项必填，null 表示不限。不可撤销。", tool.ScopeShared, `"keep_days":{},"keep_count":{}`, `"keep_days","keep_count"`, func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 		rule, err := retention(raw)
@@ -92,7 +94,7 @@ func StewardTools(service *backup.Service, db *sql.DB, logger *slog.Logger) []to
 		if count > 0 {
 			return tool.Preview{}, retentionWouldDelete()
 		}
-		return tool.Preview{Target: "backup_retention", Changes: []tool.Change{{Field: "retention", Before: before.Retention, After: rule}}, Summary: "保存保留规则，不清理现有备份；不可撤销"}, nil
+		return tool.Preview{Target: "backup_retention", Changes: []tool.Change{{Field: "retention", Before: before.Retention, After: rule}}, Summary: i18n.T("保存保留规则，不清理现有备份；不可撤销", "Save retention rules and keep existing backups. This cannot be undone.").In(i18n.FromContext(ctx))}, nil
 	}
 	return []tool.Definition{overview, start, save}
 }

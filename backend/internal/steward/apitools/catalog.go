@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -29,6 +30,8 @@ type Endpoint struct {
 	Query       []string         `json:"-"`
 	preventSelf bool
 	paginated   bool
+
+	actionEn, summaryEn, pageEn string
 }
 
 type access int
@@ -56,7 +59,7 @@ const (
 func required(name, schema string) field { return field{name, json.RawMessage(schema), true} }
 func optional(name, schema string) field { return field{name, json.RawMessage(schema), false} }
 
-func endpoint(route, name, summary, page string, policy access, fields ...field) Endpoint {
+func endpoint(route, name string, summary, page i18n.Text, policy access, fields ...field) Endpoint {
 	method, path, _ := strings.Cut(route, " ")
 	props := map[string]json.RawMessage{}
 	requiredNames := []string{}
@@ -76,7 +79,7 @@ func endpoint(route, name, summary, page string, policy access, fields ...field)
 		panic(err)
 	}
 	paginated := policy == read && method == "GET" && props["page"] != nil && props["page_size"] != nil
-	return Endpoint{paginated: paginated, Tool: "api_" + name, Method: method, Pattern: "/api/v1/" + path, Summary: summary, Page: page, Input: schema, Write: policy != read, Revertible: policy == reversible, Sensitive: policy == sensitive, ModelSafe: true, UserFields: []tool.UserField{}}
+	return Endpoint{paginated: paginated, Tool: "api_" + name, Method: method, Pattern: "/api/v1/" + path, Summary: summary.Zh, summaryEn: summary.En, Page: page.Zh, pageEn: page.En, Input: schema, Write: policy != read, Revertible: policy == reversible, Sensitive: policy == sensitive, ModelSafe: true, UserFields: []tool.UserField{}}
 }
 func (e Endpoint) redact(paths ...string) Endpoint        { e.Redact = paths; return e }
 func (e Endpoint) user(fields ...tool.UserField) Endpoint { e.UserFields = fields; return e }
@@ -84,8 +87,8 @@ func (e Endpoint) otherMember() Endpoint                  { e.preventSelf = true
 func (e Endpoint) query(names ...string) Endpoint         { e.Query = names; return e }
 func (e Endpoint) unsafeOutput() Endpoint                 { e.ModelSafe = false; return e }
 
-func (e Endpoint) action(label, icon string) Endpoint {
-	e.Action, e.Icon = label, icon
+func (e Endpoint) action(label i18n.Text, icon string) Endpoint {
+	e.Action, e.actionEn, e.Icon = label.Zh, label.En, icon
 	return e
 }
 

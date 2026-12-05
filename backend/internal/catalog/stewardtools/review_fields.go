@@ -7,6 +7,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -108,10 +109,14 @@ func NameAdoptionPreview(store *catalog.Store) tool.Previewer {
 		if err != nil {
 			return tool.Preview{}, err
 		}
+		fieldLabel := catalog.FieldLabel
+		if i18n.FromContext(ctx) == i18n.En {
+			fieldLabel = catalog.EnglishFieldLabel
+		}
 		return tool.Preview{
-			Target: n.EffectiveValue, Summary: "采用 MusicBrainz 名称", Changes: []tool.Change{nameChange(n)},
+			Target: n.EffectiveValue, Summary: i18n.T("采用 MusicBrainz 名称", "Use MusicBrainz name").In(i18n.FromContext(ctx)), Changes: []tool.Change{nameChange(n)},
 			Outcome: &tool.Outcome{Kind: "adopt", OutcomeValues: tool.OutcomeValues{
-				Field: catalog.FieldLabel(n.TargetType == "track", n.Field), Current: &n.EffectiveValue, Next: &n.MusicBrainzValue, Source: "MusicBrainz",
+				Field: fieldLabel(n.TargetType == "track", n.Field), Current: &n.EffectiveValue, Next: &n.MusicBrainzValue, Source: "MusicBrainz",
 			}},
 		}, nil
 	}

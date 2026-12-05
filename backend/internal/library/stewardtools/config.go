@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -108,8 +109,9 @@ func (a configAdapter) write(name, description, properties, required string) too
 		}}
 }
 func (a configAdapter) preview(ctx context.Context, name string, p configInput) (tool.Preview, error) {
+	locale := i18n.FromContext(ctx)
 	var selected library.RootInfo
-	preview := tool.Preview{Changes: []tool.Change{}, Summary: "此配置操作不可撤销"}
+	preview := tool.Preview{Changes: []tool.Change{}, Summary: i18n.T("此配置操作不可撤销", "This configuration change cannot be undone.").In(locale)}
 	if p.RootID != "" {
 		roots, err := a.service.ListRoots(ctx)
 		if err != nil {
@@ -146,14 +148,14 @@ func (a configAdapter) preview(ctx context.Context, name string, p configInput) 
 			return preview, err
 		}
 		preview.Target = displayLibraryPath(path)
-		preview.Summary = "添加音乐目录「" + preview.Target + "」，不可撤销"
+		preview.Summary = i18n.Tf("添加音乐目录「%s」，不可撤销", "Add music folder “%s”. This cannot be undone.", preview.Target).In(locale)
 	case "add_root_exclusion":
-		preview.Summary = "在音乐目录「" + preview.Target + "」添加子目录「" + displayLibraryPath(p.Path) + "」的排除规则，不可撤销"
+		preview.Summary = i18n.Tf("在音乐目录「%s」添加子目录「%s」的排除规则，不可撤销", "Exclude subfolder “%[2]s” from scans of “%[1]s”. This cannot be undone.", preview.Target, displayLibraryPath(p.Path)).In(locale)
 	case "remove_root_exclusion":
 		if err := library.ValidateExclusionRelativePath(p.Path); err != nil {
 			return preview, &tool.Error{Code: "invalid_input", Message: "排除路径必须是根内相对路径"}
 		}
-		preview.Summary = "在音乐目录「" + preview.Target + "」移除子目录「" + p.Path + "」的排除规则，不可撤销"
+		preview.Summary = i18n.Tf("在音乐目录「%s」移除子目录「%s」的排除规则，不可撤销", "Resume scanning subfolder “%[2]s” in “%[1]s”. This cannot be undone.", preview.Target, p.Path).In(locale)
 	case "start_scan":
 		roots, err := a.service.ListRoots(ctx)
 		if err != nil {
@@ -165,11 +167,11 @@ func (a configAdapter) preview(ctx context.Context, name string, p configInput) 
 				names = append(names, root.Name)
 			}
 		}
-		preview.Target = "全部启用音乐目录"
-		preview.Summary = "启动全库扫描（" + p.Mode + "）：" + strings.Join(names, "、") + "；不可撤销"
+		preview.Target = i18n.T("全部启用音乐目录", "All enabled music folders").In(locale)
+		preview.Summary = i18n.Tf("启动全库扫描（%s）：%s；不可撤销", "Start a library scan (%s) of %s. This cannot be undone.", p.Mode, strings.Join(names, i18n.T("、", ", ").In(locale))).In(locale)
 	case "cancel_scan":
 		preview.Target = p.ScanID
-		preview.Summary = "请求取消扫描，不可撤销"
+		preview.Summary = i18n.T("请求取消扫描，不可撤销", "Request scan cancellation. This cannot be undone.").In(locale)
 	}
 	if len(preview.Changes) == 0 {
 		preview.Changes = []tool.Change{{Field: "action", Before: nil, After: preview.Summary}}

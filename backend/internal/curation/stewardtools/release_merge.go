@@ -6,6 +6,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -38,7 +39,7 @@ func (a adapter) previewMerge(ctx context.Context, c tool.Caller, raw json.RawMe
 	if err != nil {
 		return tool.Preview{}, toolError(err)
 	}
-	p := tool.Preview{BackgroundDirect: true, Target: plan.Target.Title, Summary: "整张并入来源发行"}
+	p := tool.Preview{BackgroundDirect: true, Target: plan.Target.Title, Summary: i18n.T("整张并入来源发行", "Merge the entire source release").In(i18n.FromContext(ctx))}
 	for _, change := range program.ReleaseMergeChanges(plan.Source, plan.Target, plan.Token, plan.Hidden, plan.FavoritesMoved) {
 		p.Changes = append(p.Changes, tool.Change{Field: change.Field, Before: change.Before, After: change.After})
 	}

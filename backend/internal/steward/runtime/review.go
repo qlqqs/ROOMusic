@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"io"
 	"net"
 	"slices"
@@ -325,6 +326,7 @@ func (s *runState) reviewEvidence(ctx context.Context, items []PlanItem) ([]revi
 }
 
 type reviewOptions struct {
+	locale     i18n.Locale
 	background bool
 	effort     string
 	protocol   provider.Protocol
@@ -355,11 +357,11 @@ func callReview(ctx context.Context, p provider.Provider, model string, items []
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	prompt := ReviewSystemPrompt
 	var opts reviewOptions
 	if len(options) > 0 {
 		opts = options[0]
 	}
+	prompt := reviewSystemPrompt(opts.locale)
 	if opts.background {
 		prompt += "\n这是后台整理的提案。审查未批准时结束该项，记为未采用的建议。"
 	}

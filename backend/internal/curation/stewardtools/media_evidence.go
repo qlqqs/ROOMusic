@@ -43,7 +43,7 @@ func (a adapter) previewMedia(ctx context.Context, c tool.Caller, raw json.RawMe
 	if citationErr != nil && !missingPageEvidence(citationErr) {
 		return tool.Preview{}, toolError(citationErr)
 	}
-	p := tool.Preview{Target: strings.Join(names, " / "), Summary: "依据出处页补充艺人资料"}
+	p := tool.Preview{Target: strings.Join(names, " / "), Summary: i18n.T("依据出处页补充艺人资料", "Add artist details from the source page").In(i18n.FromContext(ctx))}
 	if in.Image != nil {
 		if citationErr == nil {
 			citationErr = a.checkImagePage(ctx, in.Image.PageURL, in.Image.URL)

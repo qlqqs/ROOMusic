@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 // DefaultMaxOutputBytes 是单个工具结果的 JSON 编码上限（64 KiB），不含 Result 的元数据。
@@ -34,12 +36,12 @@ type DeferredInfo struct {
 	Sensitive bool   `json:"sensitive"`
 }
 
-func (registry *Registry) DeferredInfo(name string) *DeferredInfo {
+func (registry *Registry) DeferredInfo(name string, locale i18n.Locale) *DeferredInfo {
 	d := registry.tools[name].definition
 	if !d.Deferred {
 		return nil
 	}
-	return &DeferredInfo{Label: d.Label, Sensitive: d.Sensitive}
+	return &DeferredInfo{Label: i18n.T(d.Label, d.LabelEn).In(locale), Sensitive: d.Sensitive}
 }
 
 func (registry *Registry) WritesSharedData(name string) bool {
@@ -92,10 +94,15 @@ func (registry *Registry) List(caller Caller) []Definition {
 
 // ListContext 在请求上下文中按身份与当前设置筛选工具。
 func (registry *Registry) ListContext(ctx context.Context, caller Caller) []Definition {
+	locale := i18n.FromContext(ctx)
 	definitions := make([]Definition, 0, len(registry.tools))
 	for _, registered := range registry.tools {
 		if registered.definition.MinRole.Allows(caller.User) && (registered.definition.Available == nil || registered.definition.Available(ctx, caller)) {
 			definition := cloneDefinition(registered.definition)
+			definition.Label = i18n.T(definition.Label, definition.LabelEn).In(locale)
+			for i, field := range definition.UserFields {
+				definition.UserFields[i] = field.in(locale)
+			}
 			definition.Handler = nil
 			definition.Preview = nil
 			definition.Available = nil
@@ -254,11 +261,16 @@ func (registry *Registry) PreviewCall(ctx context.Context, caller Caller, name s
 	if registered.definition.Preview == nil {
 		return Preview{}, &Error{Code: CodeUnsupportedScope, Tool: name, Message: "工具不支持预览"}
 	}
+	locale := i18n.FromContext(ctx)
 	preview, err := registered.definition.Preview(ctx, caller, input)
 	if !registered.definition.Deferred || preview.Label == "" {
-		preview.Label = registered.definition.Label
+		preview.Label = i18n.T(registered.definition.Label, registered.definition.LabelEn).In(locale)
 	}
-	preview.Sensitive, preview.UserFields = registered.definition.Sensitive, append([]UserField(nil), registered.definition.UserFields...)
+	preview.Sensitive = registered.definition.Sensitive
+	preview.UserFields = nil
+	for _, field := range registered.definition.UserFields {
+		preview.UserFields = append(preview.UserFields, field.in(locale))
+	}
 	return preview, err
 }
 

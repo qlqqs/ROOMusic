@@ -3,10 +3,10 @@ package stewardtools
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -33,7 +33,7 @@ func RegroupLocalFiles(w *curation.Writer) tool.Definition {
 			if target == "" {
 				target = "."
 			}
-			return tool.Preview{Target: target, Summary: fmt.Sprintf("将 %d 个现有发行的文件分为 %d 张专辑", len(before), len(in.Albums)), Changes: []tool.Change{{Field: "grouping", Before: before, After: in.Albums}}}, nil
+			return tool.Preview{Target: target, Summary: i18n.Tf("将 %d 个现有发行的文件分为 %d 张专辑", "Regroup files (existing releases: %d, resulting albums: %d)", len(before), len(in.Albums)).In(i18n.FromContext(ctx)), Changes: []tool.Change{{Field: "grouping", Before: before, After: in.Albums}}}, nil
 		},
 		Handler: func(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 			var in curation.StewardGrouping

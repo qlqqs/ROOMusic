@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -21,13 +22,13 @@ func (a adapter) localCleanupTool(allowed availability) tool.Definition {
 "properties":{"file_id":{"type":"string"},"disc":{"type":"integer","minimum":1},"track":{"type":"integer","minimum":1},"tracks":{"type":"array","items":{"type":"object",
 "properties":{"track_id":{"type":"string"},"disc":{"type":"integer","minimum":1},"track":{"type":"integer","minimum":1}},"required":["track_id","disc","track"],"additionalProperties":false}}},"required":["file_id"],"additionalProperties":false}}},"required":["files"],"additionalProperties":false}}},"required":["albums"],"additionalProperties":false}},"required":["item_id","decision"],"additionalProperties":false}`),
 		Output:  json.RawMessage(`{"type":"object"}`),
-		Preview: a.submissionPreview("local_cleanup", "整理文件归组与碟曲顺序"),
+		Preview: a.submissionPreview("local_cleanup", i18n.T("整理文件归组与碟曲顺序", "Organize file grouping and disc and track order")),
 		Handler: a.submitLocalCleanup,
 	}
 }
 
 // 两类提交均由后端核对批次，实际写入再校验当前数据和字段来源。
-func (a adapter) submissionPreview(kind, summary string) func(context.Context, tool.Caller, json.RawMessage) (tool.Preview, error) {
+func (a adapter) submissionPreview(kind string, summary i18n.Text) func(context.Context, tool.Caller, json.RawMessage) (tool.Preview, error) {
 	return func(ctx context.Context, c tool.Caller, raw json.RawMessage) (tool.Preview, error) {
 		var in struct {
 			ItemID string `json:"item_id"`
@@ -39,7 +40,7 @@ func (a adapter) submissionPreview(kind, summary string) func(context.Context, t
 		if err != nil {
 			return tool.Preview{}, err
 		}
-		return tool.Preview{Target: item.TargetID, Summary: summary, BackgroundDirect: true}, nil
+		return tool.Preview{Target: item.TargetID, Summary: summary.In(i18n.FromContext(ctx)), BackgroundDirect: true}, nil
 	}
 }
 

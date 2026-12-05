@@ -6,6 +6,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -24,12 +25,13 @@ func MatchReleaseExternal(m *program.ModelMatcher) tool.Definition {
 			if err != nil {
 				return tool.Preview{}, toolError(err)
 			}
-			level := map[string]string{"release": "版本", "release_group": "发行组", "recording": "录音"}[p.Level]
-			out := tool.Preview{Target: p.Target, Summary: "将《" + p.Target + "》对应到 MusicBrainz " + level + "《" + p.Edition.Title + "》", Changes: []tool.Change{
+			locale := i18n.FromContext(ctx)
+			level := map[string]i18n.Text{"release": i18n.T("版本", "release"), "release_group": i18n.T("发行组", "release group"), "recording": i18n.T("录音", "recording")}[p.Level].In(locale)
+			out := tool.Preview{Target: p.Target, Summary: i18n.Tf("将《%s》对应到 MusicBrainz %s《%s》", "Match “%s” to the MusicBrainz %s “%s”", p.Target, level, p.Edition.Title).In(locale), Changes: []tool.Change{
 				{Field: "musicbrainz", After: p.Edition}, {Field: "matched_mbid", After: p.MatchedMBID}, {Field: "level", After: p.Level},
 			}}
 			if p.Source != "" {
-				out.Summary = "将《" + p.Target + "》对应到 " + p.Source + " 专辑《" + p.Edition.Title + "》"
+				out.Summary = i18n.Tf("将《%s》对应到 %s 专辑《%s》", "Match “%s” to the %s album “%s”", p.Target, p.Source, p.Edition.Title).In(locale)
 				out.Changes = []tool.Change{{Field: "source", After: p.Source}, {Field: "external_id", After: p.ExternalID}, {Field: "release", After: p.Edition}}
 			}
 			for _, c := range p.Changes {

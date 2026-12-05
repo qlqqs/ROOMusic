@@ -21,10 +21,10 @@ func Definitions(mux *http.ServeMux, logger *slog.Logger, nameAdoption tool.Prev
 		if !e.ModelSafe && !e.Write {
 			continue
 		}
-		d := tool.Definition{Name: e.Tool, Label: e.Summary, Description: e.Summary, MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: !e.Write, Revertible: e.Revertible, Deferred: true, Sensitive: e.Sensitive, Untrusted: true, UserFields: e.UserFields, Input: e.Input, Output: json.RawMessage(`{}`)}
+		d := tool.Definition{Name: e.Tool, Label: e.Summary, LabelEn: e.summaryEn, Description: e.Summary, MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: !e.Write, Revertible: e.Revertible, Deferred: true, Sensitive: e.Sensitive, Untrusted: true, UserFields: e.UserFields, Input: e.Input, Output: json.RawMessage(`{}`)}
 		if e.Write {
 			d.Scope = tool.ScopeShared
-			d.Label = e.Action
+			d.Label, d.LabelEn = e.Action, e.actionEn
 			d.Preview = e.previewer(names, nameAdoption)
 		}
 		d.Handler = func(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {

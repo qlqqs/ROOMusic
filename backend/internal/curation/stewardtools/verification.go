@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -52,7 +53,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 		return v, invalid()
 	}
 	if v.item.RejudgingDifferent() && (v.in.Verdict == "different" || v.in.Verdict == "undetermined") {
-		v.preview = tool.Preview{Summary: "保留不同身份的原判断", BackgroundDirect: true}
+		v.preview = tool.Preview{Summary: i18n.T("保留不同身份的原判断", "Keep the existing decision that these are different identities").In(i18n.FromContext(ctx)), BackgroundDirect: true}
 		return v, nil
 	}
 	v.plan, err = a.matcher.VerificationPlan(ctx, v.item, v.in)
@@ -86,7 +87,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 		return v, err
 	}
 	candidate := v.plan.Candidate
-	v.preview = tool.Preview{Summary: "核对名字与身份", Target: candidate.Before, BackgroundDirect: true, Verification: proof}
+	v.preview = tool.Preview{Summary: i18n.T("核对名字与身份", "Review name and identity").In(i18n.FromContext(ctx)), Target: candidate.Before, BackgroundDirect: true, Verification: proof}
 	if candidate.Field != "" {
 		v.preview.Changes = []tool.Change{{Field: candidate.Field, Before: candidate.Before, After: candidate.After}}
 	}

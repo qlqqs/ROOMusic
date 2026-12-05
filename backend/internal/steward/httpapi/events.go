@@ -136,6 +136,13 @@ func (h *Handlers) continueConversation(w http.ResponseWriter, r *http.Request, 
 	h.startRun(w, r, user, id, "", true, nil)
 }
 
+func accountLocale(user identity.User) i18n.Locale {
+	if user.Locale == nil {
+		return i18n.ZhCN
+	}
+	return *user.Locale
+}
+
 func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identity.User, id, text string, continuation bool, messageContext json.RawMessage, decisions ...*runtime.PlanDecision) {
 	var decision *runtime.PlanDecision
 	if len(decisions) > 0 {
@@ -199,6 +206,7 @@ func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identit
 	}
 	vision, contextWindow := conversationModelCapabilities(settings, modelName)
 	run, err := h.supervisor.Start(r.Context(), runtime.RunParams{
+		Locale:   accountLocale(user),
 		Finished: closeClient,
 		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: tool.SourceChat, CanViewImages: vision, RequestID: r.Header.Get("X-Request-ID")},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,

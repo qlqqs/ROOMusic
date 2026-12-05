@@ -87,7 +87,7 @@ func (a adapter) previewIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 		if in.Source != "musicbrainz" || !uuid.Valid(in.ExternalID) {
 			return tool.Preview{}, invalid()
 		}
-		return tool.Preview{BackgroundDirect: true, Summary: "程序核对艺人候选"}, nil
+		return tool.Preview{BackgroundDirect: true, Summary: i18n.T("程序核对艺人候选", "Verify the artist candidate automatically").In(i18n.FromContext(ctx))}, nil
 	}
 	plan, err := a.matcher.PlanArtistIdentity(ctx, item, in.Source, in.ExternalID)
 	if err != nil {
@@ -99,7 +99,7 @@ func (a adapter) previewIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 	if err = json.Unmarshal(item.Evidence, &evidence); err != nil {
 		return tool.Preview{}, err
 	}
-	p := tool.Preview{Summary: "建立艺人外部对应", Target: strings.Join(evidence.Names, " / ")}
+	p := tool.Preview{Summary: i18n.T("建立艺人外部对应", "Match artist to an external source").In(i18n.FromContext(ctx)), Target: strings.Join(evidence.Names, " / ")}
 	for _, change := range plan.Changes {
 		p.Changes = append(p.Changes, tool.Change{Field: change.Field, Before: change.Before, After: change.After})
 	}

@@ -3,11 +3,11 @@ package stewardtools
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -32,7 +32,7 @@ func (a adapter) fieldValues(ctx context.Context, releaseID, trackID, field, sou
 	if err != nil {
 		return tool.OutcomeValues{}, err
 	}
-	values := tool.OutcomeValues{Field: catalog.FieldLabel(trackID != "", field)}
+	values := tool.OutcomeValues{Field: outcomeFieldLabel(ctx, trackID != "", field)}
 	for _, row := range rows {
 		if row.Shown {
 			values.Current, err = displayValue(row.Value)
@@ -68,19 +68,22 @@ func (a adapter) keepIssue(ctx context.Context, p input, issues governance.Relea
 	values := tool.OutcomeValues{}
 	switch {
 	case p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil:
-		values.Field = "外部匹配"
-		state := "识别不了"
+		values.Field = i18n.T("外部匹配", "External match").In(i18n.FromContext(ctx))
+		state := i18n.T("识别不了", "Unidentified").In(i18n.FromContext(ctx))
 		values.Current = &state
 	case p.Issue == governance.IssueCategoryCorrectionShelved && issues.CorrectionShelved != nil:
-		values.Field = "模型修正"
-		state := "修正搁置"
+		values.Field = i18n.T("模型修正", "Model correction").In(i18n.FromContext(ctx))
+		state := i18n.T("修正搁置", "Correction on hold").In(i18n.FromContext(ctx))
 		values.Current = &state
 	case p.Issue == governance.IssueGrouping && issues.Grouping != nil:
-		values.Field = "版本归组"
+		values.Field = i18n.T("版本归组", "Release grouping").In(i18n.FromContext(ctx))
 		values.Current = &issues.GroupID
 	case p.Issue == governance.IssueMissingTracks && issues.MissingTracks != nil:
-		values.Field = "缺失曲目"
-		count := strconv.FormatInt(issues.MissingTracks.Count, 10) + " 首"
+		values.Field = i18n.T("缺失曲目", "Missing tracks").In(i18n.FromContext(ctx))
+		count := i18n.Tf("%d 首", "%d tracks", issues.MissingTracks.Count).In(i18n.FromContext(ctx))
+		if issues.MissingTracks.Count == 1 && i18n.FromContext(ctx) == i18n.En {
+			count = "1 track"
+		}
 		values.Current = &count
 	default:
 		for _, f := range issues.Fields {
@@ -96,7 +99,7 @@ func (a adapter) keepIssue(ctx context.Context, p input, issues governance.Relea
 					return nil, err
 				}
 				current := evidence.Source + " " + evidence.ExternalID
-				values.Field = catalog.FieldLabel(f.TrackID != nil, f.Field)
+				values.Field = outcomeFieldLabel(ctx, f.TrackID != nil, f.Field)
 				values.Current = &current
 				break
 			}
@@ -138,14 +141,14 @@ func (a adapter) editOutcome(ctx context.Context, name string, p input, changes 
 		if c.Field == "lyrics" || p.Changes[c.Field].Mode == catalog.CorrectionClear {
 			return nil, nil
 		}
-		label = catalog.FieldLabel(name == "correct_track", c.Field)
+		label = outcomeFieldLabel(ctx, name == "correct_track", c.Field)
 	case "rename_artist":
 		if p.Mode != "set" {
 			return nil, nil
 		}
-		label = "艺人主名"
+		label = i18n.T("艺人主名", "Artist main name").In(i18n.FromContext(ctx))
 	case "set_default_release":
-		label = "默认版本"
+		label = i18n.T("默认版本", "Default release").In(i18n.FromContext(ctx))
 	default:
 		return nil, nil
 	}
@@ -169,4 +172,11 @@ func (a adapter) editOutcome(ctx context.Context, name string, p input, changes 
 		return nil, err
 	}
 	return &tool.Outcome{Kind: "set", OutcomeValues: tool.OutcomeValues{Field: label, Current: before, Next: after}}, nil
+}
+
+func outcomeFieldLabel(ctx context.Context, track bool, field string) string {
+	if i18n.FromContext(ctx) == i18n.En {
+		return catalog.EnglishFieldLabel(track, field)
+	}
+	return catalog.FieldLabel(track, field)
 }

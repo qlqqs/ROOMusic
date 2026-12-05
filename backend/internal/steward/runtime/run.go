@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/skills"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
@@ -49,6 +50,7 @@ type runState struct {
 // 正常结束、限额、取消与模型错误通过 done 表达，返回 nil；存储错误返回调用方，
 // 不冒充模型错误。所有退出路径均尝试释放已占用的会话，释放失败也通过返回值报告。
 func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err error) {
+	ctx = i18n.WithLocale(ctx, params.Locale)
 	params.Context, err = NormalizeContext(params.Context)
 	if err != nil {
 		return err
@@ -587,7 +589,7 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 	if !p.Background && slices.ContainsFunc(tools, func(d provider.ToolDefinition) bool { return d.Name == skills.LoadToolName }) {
 		prompt += skillPrompt(skills.List(p.Caller.User))
 	}
-	return provider.Request{Model: p.Model, System: prompt + p.SystemSuffix + memory, PromptCacheKey: p.ConversationID,
+	return provider.Request{Model: p.Model, System: prompt + replyLanguageRule(p.Locale) + p.SystemSuffix + memory, PromptCacheKey: p.ConversationID,
 		Messages: messages, Tools: tools, ReasoningEffort: p.historyEffort(messages), NativeSearch: p.NativeSearch}
 }
 

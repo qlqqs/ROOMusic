@@ -86,7 +86,7 @@ func (s *runState) modelAPIMessage(message provider.Message) provider.Message {
 	var wrapped map[string]*provider.ToolCall
 	for i, block := range message.Content {
 		call := block.ToolCall
-		if block.Type != provider.BlockToolCall || s.DeferredToolInfo(call.Name) == nil {
+		if block.Type != provider.BlockToolCall || s.DeferredToolInfo(call.Name, s.params.Locale) == nil {
 			continue
 		}
 		if wrapped == nil {

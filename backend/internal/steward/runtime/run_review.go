@@ -131,7 +131,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 			}
 		}
 		var returned []ReviewItem
-		opts := reviewOptions{background: plan.Background, effort: s.params.modelEffort(model), protocol: s.params.Protocol}
+		opts := reviewOptions{locale: s.params.Locale, background: plan.Background, effort: s.params.modelEffort(model), protocol: s.params.Protocol}
 		var estimate int64
 		if plan.Background {
 			opts.prepare = func(ctx context.Context, req provider.Request) (provider.Request, error) {

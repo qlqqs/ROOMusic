@@ -187,7 +187,7 @@ func (a adapter) preview(ctx context.Context, c tool.Caller, raw json.RawMessage
 	if err != nil {
 		return tool.Preview{}, err
 	}
-	p := tool.Preview{Target: plan.Target, Summary: "建立 MusicBrainz 对应", Verification: facts, BackgroundDirect: plan.Verification.Direct, Contradicted: plan.Verification.Contradicted}
+	p := tool.Preview{Target: plan.Target, Summary: i18n.T("建立 MusicBrainz 对应", "Match to MusicBrainz").In(i18n.FromContext(ctx)), Verification: facts, BackgroundDirect: plan.Verification.Direct, Contradicted: plan.Verification.Contradicted}
 	for _, v := range plan.Changes {
 		p.Changes = append(p.Changes, tool.Change{Field: v.Field, Before: v.Before, After: v.After})
 	}

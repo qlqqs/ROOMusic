@@ -345,7 +345,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		code := ""
 		started := time.Now()
 		label := item.Label
-		if info := s.DeferredToolInfo(item.Tool); info != nil {
+		if info := s.DeferredToolInfo(item.Tool, s.params.Locale); info != nil {
 			label = info.Label
 		}
 		s.sink(Event{Type: EventToolStarted, ToolStarted: &ToolStarted{CallID: item.CallID, Write: item.Decision == "accepted", Name: item.Tool, Label: label, Sensitive: item.Sensitive, UserFields: item.UserFields, Input: item.Input}})

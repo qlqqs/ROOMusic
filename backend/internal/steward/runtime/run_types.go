@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"log/slog"
 	"time"
 
@@ -25,8 +26,8 @@ func NewRunner(store RunStore, registry *tool.Registry, logger *slog.Logger) *Ru
 }
 
 // DeferredToolInfo 按当前注册信息展示历史工具调用。
-func (r *Runner) DeferredToolInfo(name string) *tool.DeferredInfo {
-	return r.registry.DeferredInfo(name)
+func (r *Runner) DeferredToolInfo(name string, locale i18n.Locale) *tool.DeferredInfo {
+	return r.registry.DeferredInfo(name, locale)
 }
 
 func (r *Runner) WritesSharedData(name string) bool {
@@ -87,6 +88,8 @@ type RunParams struct {
 	Continue bool
 	// DisplayName 是调用者当前设置中的管家名字。
 	DisplayName string
+	// Locale 是对话所属账号的语言（users.locale，没有时为简体中文），决定管家给用户看的文字用哪种语言写；前台和后台运行相同。
+	Locale i18n.Locale
 	// Provider 是调用方按用户配置构造的适配器。
 	Provider provider.Provider
 	// Model 是本次使用的模型名。
