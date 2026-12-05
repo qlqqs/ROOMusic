@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/insights-contracts.md","reason":"核对调度、出站、强制关闭行为与先例一致"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"后端质量门槛"}
+{"file":".trellis/spec/frontend/quality-verification-layers.md","reason":"前端验证层次"}
+{"file":".trellis/spec/frontend/i18n-guidelines.md","reason":"中英文案齐全"}

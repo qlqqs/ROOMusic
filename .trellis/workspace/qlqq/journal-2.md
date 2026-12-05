@@ -1733,3 +1733,29 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 110: 新版本提示与更新说明双语
+<!-- trellis-session: v=2 fp=005b80b44daef9ee -->
+
+**Date**: 2026-12-05
+**Task**: 新版本提示与更新说明双语
+**Branch**: `main`
+
+### Summary
+
+更新说明改为中英双语并由检查脚本与发布流程核对，v0.8.13 Release 补英文；新增检查新版本：每天查 GitHub 最新正式版（经全局代理），迁移 0160，管理员侧栏版本号金色圆点、关于页新版本链接与开关，ROOMUSIC_UPDATE_CHECK_DISABLED 部署关闭，ADR 0014
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `30039f1e` | docs(release): 更新说明改为中英双语，发布前检查双语结构 |
+| `607bd908` | feat(update-check): 每天查询 GitHub 最新正式版，管理员接口与部署关闭变量 |
+| `318297d3` | feat(ui): 侧栏版本号新版本圆点，关于页新版本链接与检查开关 |
+| `4b8f5fec` | test(update-check): 版本比较、调度失败场景、接口权限与前端圆点和开关 |
+| `8b0e4fc9` | docs(update-check): ADR 0014、接口合同与部署关闭方法 |
+
+### Status
+
+[OK] **Completed**
