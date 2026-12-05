@@ -100,6 +100,7 @@ Before writing or reviewing backend code:
 | [问题反馈诊断合同](./diagnostics-contracts.md) | 管理员导出系统状态、磁盘与脱敏日志，已登录用户上报页面报错及按用户限流 |
 | [Subsonic 兼容接口合同](./subsonic-contracts.md) | 迁移 0081：`/rest/` 外壳与错误码、`p`/`enc:`/`t+s` 鉴权与共用限流、加密的登录密码副本与写入时机、实例开关、网页端设置接口、浏览与搜索、本人评分输出、封面缩放与缓存、日志脱敏、测试 |
 | [匿名统计合同](./insights-contracts.md) | 心跳的调度、载荷与分档、管理员接口、公开的“关于”、统计端的校验、限速与存储 |
+| [新版本检查合同](./update-check-contracts.md) | 最新正式版的检查周期、GitHub 出站、部署与管理员开关、状态样本 |
 | [Music Steward And Operation Guidelines](./agent-and-operation-guidelines.md) | Agent modes, Review Subagent, tools, Change Sets, and recovery |
 | [管家运行时合同](./steward-runtime-contracts.md) | M6 C2：迁移 0051、工具合同与 16 个只读工具、设置与探测、会话接口与 SSE 事件、循环上限、三种模型协议、出站与密钥的落地数值、错误码、日志、测试 |
 | [管家配置与诊断合同](./steward-config-contracts.md) | C9：24 个工具、身份与确认、日志环脱敏、磁盘/系统状态、配置事件和测试交接 |
