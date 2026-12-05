@@ -18,7 +18,7 @@ func (run *ModelRun) ArtistToolFingerprint(kind string) string {
 func (w *Writer) ReplayArtistTool(ctx context.Context, key, kind string) (json.RawMessage, error) {
 	run, ok := ModelRunFrom(ctx)
 	if !ok || run.ToolInputDigest == "" {
-		return nil, operations.Invalid("invalid_input", i18n.Zh("艺人工具缺少调用依据"))
+		return nil, operations.Invalid("invalid_input", i18n.T("艺人工具缺少调用依据", "The artist tool requires supporting evidence"))
 	}
 	var fingerprint string
 	var response json.RawMessage
@@ -30,7 +30,7 @@ func (w *Writer) ReplayArtistTool(ctx context.Context, key, kind string) (json.R
 		return nil, errors.Join(operations.ErrUnavailable, err)
 	}
 	if fingerprint != run.ArtistToolFingerprint(kind) {
-		return nil, operations.Conflict("idempotency_conflict", i18n.Zh("该幂等键已用于不同的输入"))
+		return nil, operations.Conflict("idempotency_conflict", i18n.T("该幂等键已用于不同的输入", "This idempotency key has already been used with different input"))
 	}
 	return response, nil
 }
@@ -39,7 +39,7 @@ func (w *Writer) ReplayArtistTool(ctx context.Context, key, kind string) (json.R
 func (w *Writer) FinishArtistMedia(ctx context.Context, item PendingItem) error {
 	run, ok := ModelRunFrom(ctx)
 	if !ok || run.PendingItemID != item.ID {
-		return operations.Conflict("out_of_batch", i18n.Zh("待定项不属于本次运行"))
+		return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {

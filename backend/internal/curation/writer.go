@@ -92,12 +92,12 @@ type autoFieldTarget interface {
 func (w *Writer) applyFields(ctx context.Context, request Request, trackID string, track bool) (Applied, error) {
 	key, ok := operations.NormalizeKey(request.Key)
 	if !ok || (track && !uuid.Valid(trackID)) || ((!track || request.ReleaseID != "") && !uuid.Valid(request.ReleaseID)) || (request.BatchID != "" && !uuid.Valid(request.BatchID)) {
-		return Applied{}, operations.Invalid("invalid_input", i18n.Zh("发行、整理批次或请求标识无效。"))
+		return Applied{}, operations.Invalid("invalid_input", i18n.T("发行、整理批次或请求标识无效。", "The release, curation batch, or request ID is invalid."))
 	}
 	source := request.Source
 	if (source.Kind != "source" && source.Kind != "model") || !providerPattern.MatchString(source.Provider) ||
 		len(source.Basis) > 500 || !utf8.ValidString(source.Basis) || strings.ContainsRune(source.Basis, '\x00') {
-		return Applied{}, operations.Invalid("invalid_input", i18n.Zh("自动整理来源或依据无效。"))
+		return Applied{}, operations.Invalid("invalid_input", i18n.T("自动整理来源或依据无效。", "The automatic curation source or supporting evidence is invalid."))
 	}
 	level := source.WriterLevel
 	if level == 0 {
@@ -107,7 +107,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		}
 	}
 	if level < catalog.LevelModelLocal || level > catalog.LevelProgramExternal || (source.Kind == "source") != (level == catalog.LevelProgramExternal) {
-		return Applied{}, operations.Invalid("invalid_input", i18n.Zh("修改方式与来源不匹配。"))
+		return Applied{}, operations.Invalid("invalid_input", i18n.T("修改方式与来源不匹配。", "The change method does not match the source."))
 	}
 	normalize := governance.NormalizeAutoFields
 	kind, target, idField, id := operations.TypeReleaseAutoCorrection, "release", "release_id", strings.ToLower(request.ReleaseID)
@@ -120,7 +120,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	if source.Snapshot != nil {
 		snapshotID = source.Snapshot.ID
 		if !uuid.Valid(snapshotID) || (source.Provider != "musicbrainz" && !pluginLinkSource(source.Provider)) || level != catalog.LevelProgramExternal {
-			return Applied{}, operations.Invalid("invalid_input", i18n.Zh("缺少可用的原发行信息。"))
+			return Applied{}, operations.Invalid("invalid_input", i18n.T("缺少可用的原发行信息。", "The original release information is unavailable."))
 		}
 	} else {
 		var err error
@@ -181,7 +181,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			t, err = governance.LockAutoTrack(ctx, tx, id)
 			if err == nil {
 				if releaseID != "" && releaseID != t.ReleaseID() {
-					return operations.Outcome{}, operations.Conflict("item_stale", i18n.Zh("曲目所属发行已变更。"))
+					return operations.Outcome{}, operations.Conflict("item_stale", i18n.T("曲目所属发行已变更。", "The track now belongs to a different release."))
 				}
 				releaseID = t.ReleaseID()
 				locked = t
@@ -229,7 +229,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 					return operations.Outcome{}, err
 				}
 				if !same {
-					return operations.Outcome{}, operations.Conflict("item_stale", i18n.Zh("整理方案依据的扫描信息已变化。"))
+					return operations.Outcome{}, operations.Conflict("item_stale", i18n.T("整理方案依据的扫描信息已变化。", "The scan information used for the curation plan has changed."))
 				}
 			}
 		}
@@ -271,7 +271,7 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			}
 		}
 		if len(write) == 0 {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("此信息与现有内容相同或已忽略。"))
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("此信息与现有内容相同或已忽略。", "This information matches existing content or is ignored."))
 		}
 		out, err := locked.Write(ctx, operationID, write, level, basis, snapshotID)
 		if err != nil {

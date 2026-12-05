@@ -86,7 +86,7 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			return err
 		}
 		if canonical != artist {
-			return operations.Conflict("artist_redirected", i18n.Zh("此艺人已并入另一位艺人。"))
+			return operations.Conflict("artist_redirected", i18n.T("此艺人已并入另一位艺人。", "This artist has been merged into another artist."))
 		}
 	}
 	var pending bool
@@ -126,9 +126,9 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			return err
 		}
 		if linked {
-			return operations.Conflict("artist_already_linked", i18n.Zh("艺人已有 MusicBrainz 对应。"))
+			return operations.Conflict("artist_already_linked", i18n.T("艺人已有 MusicBrainz 对应。", "The artist already has a MusicBrainz match."))
 		}
-		return operations.Conflict("artist_out_of_scope", i18n.Zh("此艺人没有以主要艺人身份署名的在库内容。"))
+		return operations.Conflict("artist_out_of_scope", i18n.T("此艺人没有以主要艺人身份署名的在库内容。", "This artist has no primary artist credits for content in the library."))
 	}
 	added := false
 	for _, e := range entries {
@@ -216,7 +216,7 @@ func checkArtistWebActor(ctx context.Context, tx *sql.Tx, actor string) error {
 		return err
 	}
 	if !admin {
-		return operations.Conflict("artist_web_disabled", i18n.Zh("发起查找的管理员账号已停用。"))
+		return operations.Conflict("artist_web_disabled", i18n.T("发起查找的管理员账号已停用。", "The administrator who started the lookup has a disabled account."))
 	}
 	return nil
 }
@@ -234,7 +234,7 @@ func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingIte
 	var evidence []byte
 	err := q.QueryRowContext(ctx, artistWebInputs, item.ArtistID, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && digest != item.InputDigest {
-		return operations.Conflict("item_stale", i18n.Zh("艺人署名或专辑证据已变化。"))
+		return operations.Conflict("item_stale", i18n.T("艺人署名或专辑证据已变化。", "The artist credits or album evidence have changed."))
 	}
 	return err
 }

@@ -27,7 +27,7 @@ func (k CorrectionWithdrawalOperations) Describe(_ context.Context, _ operations
 	return out, nil
 }
 func (CorrectionWithdrawalOperations) Revert(context.Context, *sql.Tx, string, operations.Record) (operations.Outcome, error) {
-	return operations.Outcome{}, operations.Conflict("not_revertible", i18n.Zh("此操作已撤销指定发行的修正。"))
+	return operations.Outcome{}, operations.Conflict("not_revertible", i18n.T("此操作已撤销指定发行的修正。", "This action has already undone corrections for the specified release."))
 }
 
 func (CorrectionOperations) Type() string { return correctionMode }
@@ -102,9 +102,9 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 			return out, err
 		}
 		if superseded {
-			return out, operations.Conflict("revert_conflict", i18n.Zh("此范围已没有此操作的修正。"))
+			return out, operations.Conflict("revert_conflict", i18n.T("此范围已没有此操作的修正。", "This action has no corrections left in the selected scope."))
 		}
-		return out, operations.Conflict("already_reverted", i18n.Zh("修正值已经撤销。"))
+		return out, operations.Conflict("already_reverted", i18n.T("修正值已经撤销。", "The correction has already been undone."))
 	}
 	changedIDs := slices.Sorted(maps.Keys(targets))
 	before, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
@@ -174,7 +174,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 	out := RevertResult{Skipped: []SkippedRevert{}}
 	key, valid := operations.NormalizeKey(key)
 	if !valid || (release != "" && !uuid.Valid(release)) {
-		return out, operations.Invalid("invalid_input", i18n.Zh("撤销范围或请求标识无效。"))
+		return out, operations.Invalid("invalid_input", i18n.T("撤销范围或请求标识无效。", "The scope for undoing changes or the request ID is invalid."))
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -191,7 +191,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 		return out, err
 	}
 	if saved != scope {
-		return out, operations.Conflict("idempotency_conflict", i18n.Zh("此请求标识已用于其他范围。"))
+		return out, operations.Conflict("idempotency_conflict", i18n.T("此请求标识已用于其他范围。", "This request ID has already been used for a different scope."))
 	}
 	if response != nil {
 		err = json.Unmarshal(response, &out)
@@ -236,7 +236,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 				}
 				k, ok := r.kinds[correctionMode].(CorrectionOperations)
 				if !ok {
-					return operations.Outcome{}, operations.Conflict("not_revertible", i18n.Zh("不支持此修正操作。"))
+					return operations.Outcome{}, operations.Conflict("not_revertible", i18n.T("不支持此修正操作。", "This correction action is unsupported."))
 				}
 				return k.withdraw(ctx, tx, id, record, release)
 			}

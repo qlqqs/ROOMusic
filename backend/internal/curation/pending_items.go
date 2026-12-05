@@ -40,7 +40,7 @@ func pendingRows(rows *sql.Rows, err error) ([]PendingItem, error) {
 func (w *Writer) PendingItem(ctx context.Context, id string) (PendingItem, error) {
 	p, err := scanPending(w.db.QueryRowContext(ctx, `SELECT `+pendingColumns+` FROM curation_pending_items WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return p, operations.NotFound("not_found", i18n.Zh("待定项不存在。"))
+		return p, operations.NotFound("not_found", i18n.T("待定项不存在。", "Pending item not found."))
 	}
 	return p, err
 }
@@ -62,7 +62,7 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
 		return err
 	}
 	if !valid {
-		return operations.Conflict("item_stale", i18n.Zh("待定项已变更。"))
+		return operations.Conflict("item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
 	}
 	return nil
 }
@@ -262,7 +262,7 @@ func (w *Writer) DeferModelItem(ctx context.Context, item PendingItem, conversat
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=$5,review_retries=0,source_retry_count=source_retry_count+1,claim_source_recovery_at=NULL,reset_item_usage_on_claim=$8,updated_at=now()
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress'
  AND COALESCE(identity_digest,'')=$6 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, next, item.IdentityDigest, item.Route, resetOnClaim)
-	return requireChanged(r, err, "item_stale", i18n.Zh("待定项已变更。"))
+	return requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
 }
 
 func (w *Writer) RetryClaimedReview(ctx context.Context, conversation string, next time.Time) error {
@@ -278,7 +278,7 @@ func (w *Writer) RecoverInProgress(ctx context.Context) error {
 
 func (w *Writer) ShelvePendingItem(ctx context.Context, id, conversation, reason string) error {
 	if len(reason) == 0 || len(reason) > 1000 {
-		return operations.Invalid("invalid_input", i18n.Zh("搁置原因长度无效"))
+		return operations.Invalid("invalid_input", i18n.T("搁置原因长度无效", "The reason for shelving this item has an invalid length"))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -291,12 +291,12 @@ func (w *Writer) ShelvePendingItem(ctx context.Context, id, conversation, reason
 			return err
 		}
 		if actor != run.ActorID || run.ConversationID != conversation || run.PendingItemID != id {
-			return operations.Conflict("out_of_batch", i18n.Zh("待定项不属于本次运行"))
+			return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
 		}
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',shelved_reason=$3,next_attempt_at=NULL,updated_at=now()
  WHERE id=$1 AND conversation_id=$2 AND status='in_progress'`, id, conversation, reason)
-	if err := requireChanged(result, err, "out_of_batch", i18n.Zh("待定项不属于本次运行")); err != nil {
+	if err := requireChanged(result, err, "out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run")); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -310,7 +310,7 @@ func ResolvePendingItem(ctx context.Context, q Execer, id, conversation, resolut
 	}
 	result, err := q.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$3,resolved_at=coalesce(resolved_at,now()),updated_at=now(),next_attempt_at=NULL
  WHERE id=$1 AND ((status='in_progress' AND conversation_id=NULLIF($2,'')::uuid) OR (status='waiting_human' AND $2='') OR (status='resolved' AND resolution=$3))`, id, conversation, resolution)
-	return requireChanged(result, err, "item_stale", i18n.Zh("待定项状态已变更。"))
+	return requireChanged(result, err, "item_stale", i18n.T("待定项状态已变更。", "The pending item status has changed."))
 }
 
 func requireChanged(result sql.Result, err error, code string, message i18n.Text) error {
@@ -342,7 +342,7 @@ func (w *Writer) RecordRejectedModelTool(ctx context.Context, item PendingItem, 
 // AdvanceModelItem 同时释放本档领取、登记下一档并重置单项用量。
 func (w *Writer) AdvanceModelItem(ctx context.Context, item PendingItem, conversation, from, route, reason string) error {
 	if route != "lookup" && route != "web" {
-		return operations.Invalid("invalid_input", i18n.Zh("模型处理路线无效。"))
+		return operations.Invalid("invalid_input", i18n.T("模型处理路线无效。", "The selected model processing option is invalid."))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -358,7 +358,7 @@ func (w *Writer) AdvanceModelItem(ctx context.Context, item PendingItem, convers
 		}
 		e, ok := rows[item.TargetID]
 		if !ok || ReleaseDigest(e) != item.InputDigest {
-			return operations.Conflict("item_stale", i18n.Zh("发行识别依据已变化。"))
+			return operations.Conflict("item_stale", i18n.T("发行识别依据已变化。", "The evidence used to identify this release has changed."))
 		}
 		identity = ReleaseIdentityDigest(e)
 		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET identity_digest=$3
@@ -372,7 +372,7 @@ func (w *Writer) AdvanceModelItem(ctx context.Context, item PendingItem, convers
  jsonb_build_object('from',$8::text,'to',$4::text,'reason',$9::text)),
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,attempts=0,review_retries=0,item_tool_calls=0,item_tokens=0,source_retry_count=0,claim_source_recovery_at=NULL,reset_item_usage_on_claim=false,updated_at=now()
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress' AND COALESCE(identity_digest,'')=$5 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, item.IdentityDigest, identity, item.Route, from, reason)
-	if err := requireChanged(r, err, "item_stale", i18n.Zh("待定项已变更。")); err != nil {
+	if err := requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed.")); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -396,5 +396,5 @@ func finishModelItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversa
 	}
 	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$4,resolved_at=now(),updated_at=now(),claimed_at=NULL,next_attempt_at=NULL
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress' AND COALESCE(identity_digest,'')=$5`, item.ID, item.InputDigest, conversation, resolution, item.IdentityDigest)
-	return requireChanged(r, err, "item_stale", i18n.Zh("待定项已变更。"))
+	return requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
 }

@@ -81,18 +81,18 @@ func (r LinkRequest) linkSource() (string, error) {
 		if r.Source.Kind == "source" && r.ExternalSource == r.Source.Provider {
 			return r.ExternalSource, nil
 		}
-		return "", operations.Invalid("invalid_input", i18n.Zh("外部编号与对应来源须来自同一插件。"))
+		return "", operations.Invalid("invalid_input", i18n.T("外部编号与对应来源须来自同一插件。", "The external ID and the match source must come from the same plugin."))
 	}
 	return musicBrainzSource(r.ExternalSource, r.Source)
 }
 
 func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 	if len(r.Links) == 0 || !linkCode.MatchString(r.Method) || !linkCode.MatchString(r.Confidence) {
-		return nil, operations.Invalid("invalid_input", i18n.Zh("对应、匹配方法或置信度无效。"))
+		return nil, operations.Invalid("invalid_input", i18n.T("对应、匹配方法或置信度无效。", "The match, matching method, or confidence level is invalid."))
 	}
 	for _, value := range []string{r.External.Title, r.External.Artist, r.External.Label, r.External.Date, r.External.Country} {
 		if len(value) > 500 || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
-			return nil, operations.Invalid("invalid_input", i18n.Zh("外部展示信息无效。"))
+			return nil, operations.Invalid("invalid_input", i18n.T("外部展示信息无效。", "The external display information is invalid."))
 		}
 	}
 	validID := validExternalID
@@ -105,23 +105,23 @@ func (r LinkRequest) normalizedLinks() ([]LinkIntent, error) {
 		l := &links[i]
 		l.ObjectID = strings.ToLower(l.ObjectID)
 		if pluginLinkSource(r.ExternalSource) && l.ObjectType != "release" && l.ObjectType != "track" {
-			return nil, operations.Invalid("invalid_input", i18n.Zh("插件识别只支持发行和曲目对应。"))
+			return nil, operations.Invalid("invalid_input", i18n.T("插件识别只支持发行和曲目对应。", "Plugin matching supports release and track matches only."))
 		}
 		if (l.ObjectType != "release" && l.ObjectType != "track" && l.ObjectType != "release_group_match" && l.ObjectType != "release_group" && l.ObjectType != "artist") || !uuid.Valid(l.ObjectID) || !validID(l.ExternalID) || (l.ExternalGroupID != "" && (l.ObjectType != "release" || !validExternalID(l.ExternalGroupID))) || seen[l.key()] {
-			return nil, operations.Invalid("invalid_input", i18n.Zh("外部对应的对象或编号无效。"))
+			return nil, operations.Invalid("invalid_input", i18n.T("外部对应的对象或编号无效。", "The target or ID for the external match is invalid."))
 		}
 		if r.Source.Kind != "source" || r.Source.Provider != "musicbrainz" {
 			switch l.ObjectType {
 			case "artist":
 				if r.verification == nil || r.verification.item.Kind != "verify_artist_credit" {
-					return nil, operations.Invalid("invalid_input", i18n.Zh("艺人对应缺少 MusicBrainz 署名依据。"))
+					return nil, operations.Invalid("invalid_input", i18n.T("艺人对应缺少 MusicBrainz 署名依据。", "The artist match lacks supporting MusicBrainz credits."))
 				}
 			case "release_group_match":
 				reviewed := r.Method == "independent_review" && (uuid.Valid(r.ApprovedReviewID) || r.ConfirmedBy != "")
 				steward := r.Source.Kind == "source" && r.Source.Provider == "steward" && uuid.Valid(r.ConfirmedBy) && r.RequireAll && r.Method == "search"
 				model := r.Source.Kind == "model" && (r.Method == "album_structure" || r.Method == "model" || reviewed)
 				if !(steward || model) || r.ExternalSource != "musicbrainz" || r.CheckEvidence == nil {
-					return nil, operations.Invalid("invalid_input", i18n.Zh("此发行组对应缺少 MusicBrainz 曲目结构核对。"))
+					return nil, operations.Invalid("invalid_input", i18n.T("此发行组对应缺少 MusicBrainz 曲目结构核对。", "This release group match requires verification against the MusicBrainz track list."))
 				}
 			}
 		}
@@ -137,7 +137,7 @@ func validateLinkMembers(ctx context.Context, tx *sql.Tx, releaseID string, link
 	if slices.ContainsFunc(links, func(l LinkIntent) bool { return l.ObjectType == "artist" }) {
 		credits, err := catalog.LoadCurationArtistCredits(ctx, tx, releaseID)
 		if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-			return operations.Conflict("artist_catalog_not_ready", i18n.Zh("艺人资料正在整理。请稍后重试。"))
+			return operations.Conflict("artist_catalog_not_ready", i18n.T("艺人资料正在整理。请稍后重试。", "Artist details are being updated. Try again later."))
 		}
 		if err != nil {
 			return err
@@ -155,7 +155,7 @@ func validateLinkMembers(ctx context.Context, tx *sql.Tx, releaseID string, link
 		}
 		for _, l := range links {
 			if l.ObjectType == "artist" && !members[l.ObjectID] {
-				return operations.Invalid("invalid_input", i18n.Zh("此艺人未在此发行中署名。"))
+				return operations.Invalid("invalid_input", i18n.T("此艺人未在此发行中署名。", "This artist is absent from the credits for this release."))
 			}
 		}
 	}
@@ -170,7 +170,7 @@ func validateLinkMembers(ctx context.Context, tx *sql.Tx, releaseID string, link
  ELSE false END)
  FROM releases r CROSS JOIN jsonb_to_recordset($2::jsonb) AS l(object_type text,object_id uuid) WHERE r.id=$1`, releaseID, raw).Scan(&valid)
 	if err == nil && !valid {
-		return operations.Invalid("invalid_input", i18n.Zh("对应的对象不属于此发行。"))
+		return operations.Invalid("invalid_input", i18n.T("对应的对象不属于此发行。", "The matched item does not belong to this release."))
 	}
 	return err
 }
@@ -226,7 +226,7 @@ func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item P
 		return LinkApplied{}, err
 	}
 	if !allowed {
-		return LinkApplied{}, operations.Conflict("item_stale", i18n.Zh("发行不属于本次艺人核对。"))
+		return LinkApplied{}, operations.Conflict("item_stale", i18n.T("发行不属于本次艺人核对。", "The release is outside the scope of this artist verification."))
 	}
 	applied, err := w.applyLinks(ctx, tx, request)
 	var failure *operations.Failure
@@ -304,11 +304,11 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 			}
 			if skip != "" {
 				if (request.RequireAll || request.Source.Kind == "model" || intent.ObjectType == "release_group_match") && skip != "unchanged" {
-					message := "对象 " + l.ObjectID + " 已对应外部编号 " + existing + "，本次选择的编号为 " + l.ExternalID
+					message := i18n.Tf("对象 %s 已对应外部编号 %s，本次选择的编号为 %s", "Item %s is already matched to external ID %s. You selected ID %s", l.ObjectID, existing, l.ExternalID)
 					if skip == "suppressed" {
-						message = "对象 " + l.ObjectID + " 与外部编号 " + l.ExternalID + " 的对应已忽略。"
+						message = i18n.Tf("对象 %s 与外部编号 %s 的对应已忽略。", "The match between item %s and external ID %s is ignored.", l.ObjectID, l.ExternalID)
 					}
-					return operations.Outcome{}, operations.Conflict(skip, i18n.Zh(message))
+					return operations.Outcome{}, operations.Conflict(skip, message)
 				}
 				applied.Skipped[intent.key()] = skip
 				continue
@@ -319,7 +319,7 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 			applied.Written = append(applied.Written, intent)
 		}
 		if len(applied.Written) == 0 {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("没有需要建立的对应。"))
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("没有需要建立的对应。", "There are no new matches to create."))
 		}
 		if err := catalog.RefreshMergedArtistProfiles(ctx, tx, linkedArtists); err != nil {
 			return operations.Outcome{}, err
@@ -357,7 +357,8 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 // 调用方已锁住发行，已有的版本身份与独立确认的组身份必须相容。
 func checkReleaseGroupCompatibility(ctx context.Context, tx *sql.Tx, id string, links []LinkIntent) error {
 	for _, l := range links {
-		var existing, message string
+		var existing string
+		var message i18n.Text
 		switch l.ObjectType {
 		case "release_group_match":
 			err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT r.external_id FROM external_links r WHERE r.source='musicbrainz' AND r.object_type='release' AND r.object_id=$1
@@ -366,16 +367,16 @@ func checkReleaseGroupCompatibility(ctx context.Context, tx *sql.Tx, id string, 
 			if err != nil {
 				return err
 			}
-			message = "本地已有发行对应 " + existing + "，其所属发行组与此次选择的发行组 " + l.ExternalID + " 的关系无法核实。"
+			message = i18n.Tf("本地已有发行对应 %s，其所属发行组与此次选择的发行组 %s 的关系无法核实。", "The local release already matches release %s. Its release group could not be verified against your selected group %s.", existing, l.ExternalID)
 		case "release":
 			err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT external_id FROM external_links WHERE source='musicbrainz' AND object_type='release_group_match' AND object_id=$1 AND external_id<>$2),'')`, id, l.ExternalGroupID).Scan(&existing)
 			if err != nil {
 				return err
 			}
-			message = "本地已有发行组对应 " + existing + "，所选外部发行 " + l.ExternalID + " 的发行组为 " + l.ExternalGroupID
+			message = i18n.Tf("本地已有发行组对应 %s，所选外部发行 %s 的发行组为 %s", "The local release already matches release group %s. Your selected external release %s belongs to release group %s", existing, l.ExternalID, l.ExternalGroupID)
 		}
 		if existing != "" {
-			return operations.Conflict("existing_link", i18n.Zh(message))
+			return operations.Conflict("existing_link", message)
 		}
 	}
 	return nil

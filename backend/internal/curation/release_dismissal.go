@@ -89,7 +89,7 @@ func (w *Writer) dismissRelease(ctx context.Context, id, actor, key string, in M
 			return out, err
 		}
 		if len(after.Sources) == 0 && !after.Reviewed {
-			return out, operations.Conflict("item_stale", i18n.Zh("此发行没有待确认的匹配。"))
+			return out, operations.Conflict("item_stale", i18n.T("此发行没有待确认的匹配。", "This release has no matches to confirm."))
 		}
 		if slices.Contains(after.Sources, "musicbrainz") {
 			_, err = tx.ExecContext(ctx, `INSERT INTO curation_match_dismissals(release_id,source,file_digest,snapshot_id,reason,operation_id)
@@ -124,7 +124,7 @@ func revertReleaseDismissal(ctx context.Context, tx *sql.Tx, r *governance.Locke
 	}
 	if slices.Contains(group.Sources, "musicbrainz") {
 		res, err := tx.ExecContext(ctx, `DELETE FROM curation_match_dismissals WHERE operation_id=$1`, original.ID)
-		if err = requireChanged(res, err, "revert_conflict", i18n.Zh("此发行的忽略记录已变化。")); err != nil {
+		if err = requireChanged(res, err, "revert_conflict", i18n.T("此发行的忽略记录已变化。", "The ignored records for this release have changed.")); err != nil {
 			return out, err
 		}
 		if len(before.MB) > 0 && string(before.MB) != "null" {

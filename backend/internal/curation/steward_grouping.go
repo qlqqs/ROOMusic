@@ -38,14 +38,14 @@ type GroupingRelease struct {
 
 func (in *StewardGrouping) normalize() error {
 	if !uuid.Valid(in.RootID) {
-		return operations.Invalid("invalid_input", i18n.Zh("根目录 ID 无效"))
+		return operations.Invalid("invalid_input", i18n.T("根目录 ID 无效", "The library root ID is invalid"))
 	}
 	in.RootID = strings.ToLower(in.RootID)
 	if in.Directory == "" {
 		in.Directory = "."
 	}
 	if !fs.ValidPath(in.Directory) || strings.ContainsRune(in.Directory, 0) {
-		return operations.Invalid("invalid_grouping", i18n.Zh("目录必须是根内的相对路径"))
+		return operations.Invalid("invalid_grouping", i18n.T("目录必须是根内的相对路径", "The folder path must be relative to the library root"))
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 		return localAlbum{}, err
 	}
 	if len(seeds) == 0 {
-		return localAlbum{}, operations.NotFound("not_found", i18n.Zh("目录中没有已扫描的音频文件"))
+		return localAlbum{}, operations.NotFound("not_found", i18n.T("目录中没有已扫描的音频文件", "The folder contains no scanned audio files"))
 	}
 	for {
 		scopes, err := loadLocalScopes(ctx, tx, seeds, nil, true)
@@ -87,12 +87,12 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 			return localAlbum{}, err
 		}
 		if len(scopes) != 1 {
-			return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Zh("目录中的发行不属于一个可归组的连通范围"))
+			return localAlbum{}, operations.Invalid("invalid_grouping", i18n.T("目录中的发行不属于一个可归组的连通范围", "The releases in this folder cannot be regrouped together"))
 		}
 		a := scopes[0]
 		for _, id := range seeds {
 			if !slices.Contains(a.ReleaseIDs, id) {
-				return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Zh("目录含有无法归组的发行 "+id))
+				return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Tf("目录含有无法归组的发行 %s", "This folder contains release %s, which cannot be regrouped", id))
 			}
 		}
 		if slices.Equal(seeds, a.ReleaseIDs) {
@@ -108,7 +108,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		return localAlbum{}, nil, err
 	}
 	if running {
-		return localAlbum{}, nil, operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中"))
+		return localAlbum{}, nil, operations.Conflict("scan_running", i18n.T("曲库扫描进行中", "A library scan is in progress"))
 	}
 	a, err := in.scope(ctx, tx)
 	if err != nil {
@@ -119,25 +119,34 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		return a, nil, err
 	}
 	if !stable {
-		return a, nil, operations.Conflict("not_stable", i18n.Zh("目录内的发行尚未完成稳定性确认"))
+		return a, nil, operations.Conflict("not_stable", i18n.T("目录内的发行尚未完成稳定性确认", "The releases in this folder are still being checked for stability"))
 	}
-	var protected []string
+	var protectedZh, protectedEn []string
 	loose := map[string]bool{}
 	for _, r := range a.Releases {
 		if r.Protected {
-			protected = append(protected, fmt.Sprintf("%s《%s》：%s", r.ID, r.displayTitle, strings.Join(r.protection, "、")))
+			var reasonsZh, reasonsEn []string
+			for _, reason := range r.protection {
+				reasonsZh = append(reasonsZh, reason.Zh)
+				reasonsEn = append(reasonsEn, reason.En)
+			}
+			protectedZh = append(protectedZh, fmt.Sprintf("%s《%s》：%s", r.ID, r.displayTitle, strings.Join(reasonsZh, "、")))
+			protectedEn = append(protectedEn, fmt.Sprintf("Release %s %q is protected (%s)", r.ID, r.displayTitle, strings.Join(reasonsEn, ", ")))
 		}
 		for _, t := range r.Tracks {
 			if t.Root != in.RootID {
-				return a, nil, operations.Invalid("invalid_grouping", i18n.Zh("连通范围跨越曲库根目录"))
+				return a, nil, operations.Invalid("invalid_grouping", i18n.T("连通范围跨越曲库根目录", "The files to be grouped span multiple library roots"))
 			}
 		}
 		if r.Kind == "loose_unknown" && len(r.Tracks) == 1 {
 			loose[r.Tracks[0].Path] = true
 		}
 	}
-	if len(protected) > 0 {
-		return a, nil, operations.Conflict("protected", i18n.Zh(strings.Join(protected, "；")+"。请先用 revert_operation 撤销相应操作"))
+	if len(protectedZh) > 0 {
+		return a, nil, operations.Conflict("protected", i18n.T(
+			strings.Join(protectedZh, "；")+"。请先用 revert_operation 撤销相应操作",
+			strings.Join(protectedEn, ". ")+". Undo the corresponding actions first",
+		))
 	}
 	var group LocalGroup
 	paths := map[string]string{}
@@ -159,7 +168,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 	for _, album := range in.Albums {
 		for _, file := range album.Files {
 			if loose[file.Path] && len(album.Files) > 1 {
-				return a, nil, operations.Invalid("invalid_grouping", i18n.Zh(fmt.Sprintf("散曲 %q 不能与其他文件归为一张专辑", file.Path)))
+				return a, nil, operations.Invalid("invalid_grouping", i18n.Tf("散曲 %q 不能与其他文件归为一张专辑", "Standalone track %q cannot be grouped with other files into one album", file.Path))
 			}
 		}
 	}
@@ -192,7 +201,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 	}
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(confirmedBy) || (origin.Source != "chat" && origin.Source != "mcp") {
-		return operations.Result{}, operations.Invalid("invalid_input", i18n.Zh("确认者、来源或幂等键无效"))
+		return operations.Result{}, operations.Invalid("invalid_input", i18n.T("确认者、来源或幂等键无效", "The confirming user, source, or idempotency key is invalid"))
 	}
 	origin.ConfirmedBy = strings.ToLower(confirmedBy)
 	spec := operations.Spec{ActorID: confirmedBy, Type: groupKind, Key: key, RequestID: requestID, Origin: &origin, Fingerprint: operations.Fingerprint([]any{groupKind, in})}
@@ -203,7 +212,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 			return out, err
 		}
 		if !admin {
-			return out, operations.Conflict("permission_denied", i18n.Zh("需要启用的管理员确认"))
+			return out, operations.Conflict("permission_denied", i18n.T("需要启用的管理员确认", "Confirmation from an active administrator is required"))
 		}
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 			return out, err
@@ -212,7 +221,7 @@ func (w *Writer) SubmitStewardGrouping(ctx context.Context, in StewardGrouping, 
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE scan_runs IN EXCLUSIVE MODE NOWAIT"); err != nil {
 			var failure interface{ SQLState() string }
 			if errors.As(err, &failure) && failure.SQLState() == "55P03" {
-				return out, operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中"))
+				return out, operations.Conflict("scan_running", i18n.T("曲库扫描进行中", "A library scan is in progress"))
 			}
 			return out, err
 		}

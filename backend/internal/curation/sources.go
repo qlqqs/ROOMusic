@@ -116,7 +116,7 @@ func (s *Sources) lookup(id string) (SourceRegistration, bool) {
 }
 
 func unknownSource() error {
-	return operations.NotFound("not_found", i18n.Zh("外部来源不存在。"))
+	return operations.NotFound("not_found", i18n.T("外部来源不存在。", "External source not found."))
 }
 
 type manualSourceActorKey struct{}
@@ -251,10 +251,10 @@ func lockPluginSettings(ctx context.Context, tx *sql.Tx, r SourceRegistration, e
 		return err
 	}
 	if digest != r.PluginHash {
-		return operations.Conflict("plugin_changed", i18n.Zh("插件已更新。请刷新设置。"))
+		return operations.Conflict("plugin_changed", i18n.T("插件已更新。请刷新设置。", "The plugin has been updated. Refresh the settings."))
 	}
 	if enabling && reason != "" {
-		return operations.Conflict(reason, i18n.Zh("插件文件已变化。请重新进行安装预检。"))
+		return operations.Conflict(reason, i18n.T("插件文件已变化。请重新进行安装预检。", "The plugin file has changed. Run the installation check again."))
 	}
 	return nil
 }
@@ -339,13 +339,13 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 		return err
 	}
 	if manualSourceActor(ctx) == "" && !settings.Enabled {
-		return operations.Conflict("curation_disabled", i18n.Zh("自动整理已停用。请先启用自动整理。"))
+		return operations.Conflict("curation_disabled", i18n.T("自动整理已停用。请先启用自动整理。", "Automatic curation is disabled. Enable it first."))
 	}
 	if manualSourceActor(ctx) == "" && !settings.Active {
-		return operations.Conflict("curation_disabled", i18n.Zh("启用自动整理的账号已停用或已失去管理员权限。"))
+		return operations.Conflict("curation_disabled", i18n.T("启用自动整理的账号已停用或已失去管理员权限。", "The account that enabled automatic curation has been disabled or has lost administrator permissions."))
 	}
 	if manualSourceActor(ctx) == "" && settings.Paused {
-		return operations.Conflict("curation_paused", i18n.Zh("自动整理已暂停。"))
+		return operations.Conflict("curation_paused", i18n.T("自动整理已暂停。", "Automatic curation is paused."))
 	}
 	item, err := s.sourceState(ctx, tx, r, settings)
 	if err != nil {
@@ -364,7 +364,7 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 			return err
 		}
 		if running {
-			return operations.Conflict("scan_running", i18n.Zh("曲库扫描进行中。"))
+			return operations.Conflict("scan_running", i18n.T("曲库扫描进行中。", "A library scan is in progress."))
 		}
 	}
 	if item.InactiveReason != nil {
@@ -372,27 +372,27 @@ func (s *Sources) Check(ctx context.Context, id string) error {
 	}
 	for _, r := range item.Requirements {
 		if r.Kind == "model" && !r.Ready {
-			return operations.Conflict("source_disabled", i18n.Zh("请先由启用自动整理的管理员设置可用的管家模型。"))
+			return operations.Conflict("source_disabled", i18n.T("请先由启用自动整理的管理员设置可用的管家模型。", "Ask the administrator who enabled automatic curation to configure an available Steward model first."))
 		}
 	}
 	return nil
 }
 
 func disabledSource(reason string) error {
-	message := "外部来源已停用。请先启用此外部来源。"
+	message := i18n.T("外部来源已停用。请先启用此外部来源。", "The external source is disabled. Enable it first.")
 	switch reason {
 	case "search_unconfigured":
-		message = "请先由启用自动整理的管理员设置可用的搜索来源。"
+		message = i18n.T("请先由启用自动整理的管理员设置可用的搜索来源。", "Ask the administrator who enabled automatic curation to configure an available search source first.")
 	case "fingerprint_unavailable":
-		message = "声学指纹工具不可用。"
+		message = i18n.T("声学指纹工具不可用。", "The audio fingerprinting tool is unavailable.")
 	case "bundled_key_rejected":
-		message = "外部来源拒绝使用内置密钥。"
+		message = i18n.T("外部来源拒绝使用内置密钥。", "The external source rejected the built-in key.")
 	case "key_missing":
-		message = "请先填写外部来源所需的密钥。"
+		message = i18n.T("请先填写外部来源所需的密钥。", "Enter the key required by the external source first.")
 	case "key_invalid":
-		message = "外部来源的密钥无效。请重新填写。"
+		message = i18n.T("外部来源的密钥无效。请重新填写。", "The key for the external source is invalid. Enter a new key.")
 	}
-	return operations.Conflict("source_disabled", i18n.Zh(message))
+	return operations.Conflict("source_disabled", message)
 }
 
 func (s *Sources) EnabledPluginCount(ctx context.Context) (int, error) {

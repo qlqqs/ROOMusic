@@ -183,7 +183,7 @@ func (s *Sources) ListOrders(ctx context.Context) ([]SourceOrder, error) {
 func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version int64, ids []string) (SourceOrder, error) {
 	capability := sources.Capability(capabilityName)
 	if !slices.Contains(orderCapabilities, capability) {
-		return SourceOrder{}, operations.Invalid("invalid_input", i18n.Zh("来源能力无效。"))
+		return SourceOrder{}, operations.Invalid("invalid_input", i18n.T("来源能力无效。", "The source capability is invalid."))
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -204,7 +204,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 		return SourceOrder{}, err
 	}
 	if version != current {
-		return SourceOrder{}, operations.Conflict("order_conflict", i18n.Zh("来源先后已更新。请刷新设置。"))
+		return SourceOrder{}, operations.Conflict("order_conflict", i18n.T("来源先后已更新。请刷新设置。", "The source order has been updated. Refresh the settings."))
 	}
 	item, err := s.loadOrder(ctx, tx, capability)
 	if err != nil {
@@ -236,7 +236,7 @@ func (s *Sources) SetOrder(ctx context.Context, capabilityName string, version i
 }
 
 func (o SourceOrder) reordered(ids []string) (SourceOrder, error) {
-	invalid := operations.Invalid("invalid_input", i18n.Zh("请提交支持此功能的全部来源，每个来源只能出现一次。"))
+	invalid := operations.Invalid("invalid_input", i18n.T("请提交支持此功能的全部来源，每个来源只能出现一次。", "Include every source that supports this feature exactly once."))
 	if len(ids) != len(o.Sources) {
 		return SourceOrder{}, invalid
 	}

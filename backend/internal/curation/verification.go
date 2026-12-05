@@ -84,7 +84,7 @@ func writableNameTypo(local, external string) string {
 // QueueVerification 供程序匹配及巡检提交候选，已结清的同一证据不会重新排队。
 func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v VerificationCandidate) error {
 	if kind != "verify_name" && kind != "verify_artist_merge" || !uuid.Valid(v.ReleaseID) || digest == "" {
-		return operations.Invalid("invalid_input", i18n.Zh("核对项种类或目标无效。"))
+		return operations.Invalid("invalid_input", i18n.T("核对项种类或目标无效。", "The verification item type or target is invalid."))
 	}
 	// 文字纠正跳过规范化后相同的写法；不同本地身份即使仅有标点之别，也交给合并佐证规则。
 	if v.Before == "" || v.After == "" {
@@ -99,7 +99,7 @@ func QueueVerification(ctx context.Context, tx *sql.Tx, kind, digest string, v V
 		version = nameTypoRuleVersion
 	}
 	if kind == "verify_artist_merge" && (!uuid.Valid(v.ArtistA) || !uuid.Valid(v.ArtistB) || v.ArtistA == v.ArtistB) {
-		return operations.Invalid("invalid_input", i18n.Zh("艺人组合无效。"))
+		return operations.Invalid("invalid_input", i18n.T("艺人组合无效。", "The artist pair is invalid."))
 	}
 	if kind == "verify_artist_merge" {
 		v.PairLow, v.PairHigh = namePair(v.Before, v.After)
@@ -216,10 +216,10 @@ func webArtistIdentity(body, quote, first, second string) bool {
 }
 
 func noEvidence() error {
-	return operations.Conflict("no_evidence", i18n.Zh("没有可核实的依据。"))
+	return operations.Conflict("no_evidence", i18n.T("没有可核实的依据。", "There is no verifiable evidence."))
 }
 func staleVerification() error {
-	return operations.Conflict("item_stale", i18n.Zh("核对项依据已变化。"))
+	return operations.Conflict("item_stale", i18n.T("核对项依据已变化。", "The evidence for the verification item has changed."))
 }
 
 // 只从已发布、仍生效的对应读取署名依据，再逐位核对本地名字。
@@ -376,7 +376,7 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		}
 		p.Method = "model_identity"
 	default:
-		return p, operations.Invalid("invalid_input", i18n.Zh("无法识别此核对项。"))
+		return p, operations.Invalid("invalid_input", i18n.T("无法识别此核对项。", "The verification item could not be identified."))
 	}
 	return p, nil
 }
@@ -513,7 +513,7 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if linked {
-			return operations.Conflict("item_stale", i18n.Zh("本地艺人已有 MusicBrainz 对应。请重新核对。"))
+			return operations.Conflict("item_stale", i18n.T("本地艺人已有 MusicBrainz 对应。请重新核对。", "The local artist already has a MusicBrainz match. Verify the artist again."))
 		}
 	}
 	if v.plan.nameProof != nil {
@@ -635,7 +635,7 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 		err = json.Unmarshal(res.Response, &out)
 		return out.OperationID, err
 	}
-	return "", operations.Invalid("invalid_input", i18n.Zh("没有可应用的核对项。"))
+	return "", operations.Invalid("invalid_input", i18n.T("没有可应用的核对项。", "There are no verification items to apply."))
 }
 
 func (w *Writer) AcceptVerification(ctx context.Context, e ModelException, actor, key string) error {
@@ -691,7 +691,7 @@ func (w *Writer) HandleStaleVerification(ctx context.Context, item PendingItem, 
 	case "verify_artist_merge":
 		evidence, err = refreshedArtistPair(ctx, tx, item)
 	default:
-		return false, operations.Invalid("invalid_input", i18n.Zh("无法识别此核对项。"))
+		return false, operations.Invalid("invalid_input", i18n.T("无法识别此核对项。", "The verification item could not be identified."))
 	}
 	if err != nil {
 		return false, err
@@ -705,7 +705,7 @@ func (w *Writer) HandleStaleVerification(ctx context.Context, item PendingItem, 
  attempts=0,empty_count=0,single_request=false,review_retries=0,item_tool_calls=0,item_tokens=0,source_retry_count=0,claim_source_recovery_at=NULL,reset_item_usage_on_claim=false,updated_at=now()
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress'`,
 				item.ID, item.InputDigest, item.ConversationID, digest, identity, evidence)
-			if err := requireChanged(result, err, "item_stale", i18n.Zh("待定项状态已变更。")); err != nil {
+			if err := requireChanged(result, err, "item_stale", i18n.T("待定项状态已变更。", "The pending item status has changed.")); err != nil {
 				return false, err
 			}
 			return true, tx.Commit()

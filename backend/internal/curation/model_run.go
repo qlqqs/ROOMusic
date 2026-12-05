@@ -53,16 +53,16 @@ func musicBrainzSource(external string, source Source) (string, error) {
 	if external == "musicbrainz" || (external == "" && source.Kind == "source" && source.Provider == "musicbrainz") {
 		return "musicbrainz", nil
 	}
-	return "", operations.Invalid("invalid_input", i18n.Zh("外部源必须是 MusicBrainz"))
+	return "", operations.Invalid("invalid_input", i18n.T("外部源必须是 MusicBrainz", "The external source must be MusicBrainz"))
 }
 
 func (w *Writer) writerActor(ctx context.Context, batch, confirmed, conversation string) (string, error) {
 	if conversation != "" && !uuid.Valid(conversation) {
-		return "", operations.Invalid("invalid_input", i18n.Zh("会话编号无效"))
+		return "", operations.Invalid("invalid_input", i18n.T("会话编号无效", "The conversation ID is invalid"))
 	}
 	if confirmed != "" {
 		if batch != "" || !uuid.Valid(confirmed) {
-			return "", operations.Invalid("invalid_input", i18n.Zh("人工采纳的操作者或批次无效"))
+			return "", operations.Invalid("invalid_input", i18n.T("人工采纳的操作者或批次无效", "The user or batch for manually adopting the suggestion is invalid"))
 		}
 		return strings.ToLower(confirmed), nil
 	}
@@ -78,14 +78,14 @@ func (w *Writer) writerActor(ctx context.Context, batch, confirmed, conversation
 		return "", err
 	}
 	if actor == nil {
-		return "", operations.Conflict("curation_disabled", i18n.Zh("自动整理已停用。请先启用自动整理。"))
+		return "", operations.Conflict("curation_disabled", i18n.T("自动整理已停用。请先启用自动整理。", "Automatic curation is disabled. Enable it first."))
 	}
 	return *actor, nil
 }
 
 func checkWrite(ctx context.Context, tx *sql.Tx, spec operations.Spec, confirmed, targetID string, expected, current int64) error {
 	if expected != 0 && expected != current {
-		return operations.Conflict("revision_conflict", i18n.Zh("版本已变更"))
+		return operations.Conflict("revision_conflict", i18n.T("版本已变更", "The record version has changed"))
 	}
 	if confirmed == "" {
 		if err := checkExternalWriter(ctx, tx, spec); err != nil {
@@ -105,14 +105,14 @@ func checkWrite(ctx context.Context, tx *sql.Tx, spec operations.Spec, confirmed
 		return err
 	}
 	if !enabled && manualSourceActor(ctx) == "" {
-		return operations.Conflict("curation_disabled", i18n.Zh("自动整理已停用。请先启用自动整理。"))
+		return operations.Conflict("curation_disabled", i18n.T("自动整理已停用。请先启用自动整理。", "Automatic curation is disabled. Enable it first."))
 	}
 	admin, err := identity.IsEnabledAdmin(ctx, tx, confirmed)
 	if err != nil {
 		return err
 	}
 	if !admin {
-		return operations.Conflict("curation_disabled", i18n.Zh("采纳者须是启用的管理员"))
+		return operations.Conflict("curation_disabled", i18n.T("采纳者须是启用的管理员", "Only an active administrator can adopt the suggestion"))
 	}
 	return nil
 }
@@ -127,13 +127,13 @@ func checkClaimedTarget(ctx context.Context, tx *sql.Tx, run *ModelRun, targetID
  WHERE id=$1 AND `+predicate+` AND conversation_id=$3 AND status='in_progress' AND ($4='' OR kind=$4) FOR SHARE`,
 		run.PendingItemID, targetID, run.ConversationID, kind).Scan(&current.InputDigest, &current.IdentityDigest)
 	if err == sql.ErrNoRows {
-		return operations.Conflict("out_of_batch", i18n.Zh("待定项不属于本次运行"))
+		return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
 	}
 	if err != nil {
 		return err
 	}
 	if run.ClaimDigests != nil && run.ClaimDigests[run.PendingItemID] != current.ModelClaimDigest() {
-		return operations.Conflict("item_stale", i18n.Zh("领取时的证据已变化"))
+		return operations.Conflict("item_stale", i18n.T("领取时的证据已变化", "The evidence has changed since the item was claimed"))
 	}
 	return nil
 }

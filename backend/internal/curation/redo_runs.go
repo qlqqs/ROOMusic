@@ -132,7 +132,7 @@ func (*RedoRunning) Error() string {
 	return "全库重扫正在进行。请等待当前任务结束。"
 }
 func (*RedoRunning) Unwrap() error {
-	return operations.Conflict("redo_running", i18n.Zh("全库重扫正在进行。请等待当前任务结束。"))
+	return operations.Conflict("redo_running", i18n.T("全库重扫正在进行。请等待当前任务结束。", "A full library rescan is in progress. Wait for it to finish."))
 }
 
 // 即便没有运行行，启动与各独立入队命令也要串行检查，以免同时排入两批工作。
@@ -180,7 +180,7 @@ func (r *RedoRunner) previousStart(ctx context.Context, q operations.Queryer, ac
 		return nil, err
 	}
 	if scope != "redo/start/"+mode || id == nil {
-		return nil, operations.Conflict("idempotency_conflict", i18n.Zh("此请求标识已用于其他操作。"))
+		return nil, operations.Conflict("idempotency_conflict", i18n.T("此请求标识已用于其他操作。", "This request ID has already been used for another action."))
 	}
 	return initialRun(*id, mode, *started), nil
 }
@@ -188,10 +188,10 @@ func (r *RedoRunner) previousStart(ctx context.Context, q operations.Queryer, ac
 func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apicontract.RedoRun, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
-		return nil, operations.Invalid("invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		return nil, operations.Invalid("invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key header with a UUID."))
 	}
 	if mode != apicontract.RedoKeepSettled && mode != apicontract.RedoSettled {
-		return nil, operations.Invalid("invalid_input", i18n.Zh("全库重扫方式无效。"))
+		return nil, operations.Invalid("invalid_input", i18n.T("全库重扫方式无效。", "The full library rescan mode is invalid."))
 	}
 	// 启动前检查重放和互斥；真正创建时在扫描事务内再次核对。
 	preflight := func() (*apicontract.RedoRun, error) {
@@ -227,7 +227,7 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 				return err
 			}
 			if !available {
-				return operations.Conflict("scan_running", i18n.Zh("曲库正在扫描。"))
+				return operations.Conflict("scan_running", i18n.T("曲库正在扫描。", "A library scan is in progress."))
 			}
 			if reason := r.backup.RedoBackupAvailability(); reason != "" {
 				return operations.Conflict("backup_unavailable", i18n.Zh(reason))
@@ -260,7 +260,7 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 		if prior, e := preflight(); e != nil || prior != nil {
 			return prior, e
 		}
-		return nil, operations.Conflict("scan_running", i18n.Zh("曲库正在扫描。"))
+		return nil, operations.Conflict("scan_running", i18n.T("曲库正在扫描。", "A library scan is in progress."))
 	}
 	if err != nil {
 		return nil, err
@@ -272,7 +272,7 @@ func (r *RedoRunner) Start(ctx context.Context, actor, key, mode string) (*apico
 func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicontract.RedoRun, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(id) {
-		return nil, operations.Invalid("invalid_input", i18n.Zh("整理任务编号或请求标识无效。"))
+		return nil, operations.Invalid("invalid_input", i18n.T("整理任务编号或请求标识无效。", "The curation task ID or request ID is invalid."))
 	}
 	id = strings.ToLower(id)
 	tx, err := r.writer.db.BeginTx(ctx, nil)
@@ -286,7 +286,7 @@ func (r *RedoRunner) Cancel(ctx context.Context, actor, key, id string) (*apicon
 	}
 	row, err := readRedo(tx.QueryRowContext(ctx, "SELECT "+redoColumns+" FROM curation_redo_runs WHERE id=$1 FOR UPDATE", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.NotFound("not_found", i18n.Zh("全库重扫运行不存在。"))
+		return nil, operations.NotFound("not_found", i18n.T("全库重扫运行不存在。", "Full library rescan not found."))
 	}
 	if err != nil {
 		return nil, err

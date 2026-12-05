@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, in curation.MatchChoice) (curation.ReleaseMatchResult, error) {
 	var out curation.ReleaseMatchResult
 	if !uuid.Valid(id) || !uuid.Valid(actor) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz {
-		return out, operations.Invalid("invalid_input", i18n.Zh("选择参数无效。"))
+		return out, operations.Invalid("invalid_input", i18n.T("选择参数无效。", "The selection parameters are invalid."))
 	}
 	// 在多步治理操作之间串行化同张发行的选择。事务关闭自动释放锁。
 	serial, err := m.db.BeginTx(ctx, nil)
@@ -184,25 +183,38 @@ func priorSelectionResult(ctx context.Context, tx *sql.Tx, id, key string) ([]by
 	return previous, err
 }
 
-func selectedValue(s string) string { return cmp.Or(summaryText(s), "未提供") }
+func selectedValue(s string) i18n.Text {
+	if value := summaryText(s); value != "" {
+		return i18n.T(value, value)
+	}
+	return i18n.T("未提供", "Not provided")
+}
 
 func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEvidence, selected Candidate) (MatchPlan, error) {
 	existing := cmp.Or(e.ExternalID, e.ReleaseGroupMatchID)
 	target, id := "release", e.ID
 	if selected.Entity == "recording" {
 		if e.CandidateKind != "loose_unknown" || len(e.Tracks) != 1 {
-			return MatchPlan{}, operations.Invalid("invalid_input", i18n.Zh("录音对应仅适用于单轨散曲。"))
+			return MatchPlan{}, operations.Invalid("invalid_input", i18n.T("录音对应仅适用于单轨散曲。", "Recording matches are available only for standalone single-track releases."))
 		}
 		target, id = "track", e.Tracks[0].ID
 		existing = cmp.Or(existing, e.Tracks[0].ExternalID)
 	} else if e.CandidateKind == "loose_unknown" {
-		return MatchPlan{}, operations.Invalid("invalid_input", i18n.Zh("请为散曲选择录音对应。"))
+		return MatchPlan{}, operations.Invalid("invalid_input", i18n.T("请为散曲选择录音对应。", "Select a recording match for the standalone track."))
 	}
 	if existing != "" {
-		return MatchPlan{}, operations.Conflict("already_matched", i18n.Zh("本地《"+selectedValue(e.Title)+"》已有 MusicBrainz 对应 "+existing+"，此次选择的是 "+selected.ExternalID+"。请先撤销原对应。"))
+		title := selectedValue(e.Title)
+		return MatchPlan{}, operations.Conflict("already_matched", i18n.T(
+			"本地《"+title.Zh+"》已有 MusicBrainz 对应 "+existing+"，此次选择的是 "+selected.ExternalID+"。请先撤销原对应。",
+			"Local item \""+title.En+"\" already matches MusicBrainz ID "+existing+". You selected "+selected.ExternalID+". Undo the existing match first.",
+		))
 	}
 	if hasMarker(e.Suppressions, target, id, "external_link", "musicbrainz\x00"+selected.ExternalID) {
-		return MatchPlan{}, operations.Conflict("suppressed", i18n.Zh("本地《"+selectedValue(e.Title)+"》与 MusicBrainz 编号 "+selected.ExternalID+" 的对应已忽略。请先在自动整理设置中取消忽略。"))
+		title := selectedValue(e.Title)
+		return MatchPlan{}, operations.Conflict("suppressed", i18n.T(
+			"本地《"+title.Zh+"》与 MusicBrainz 编号 "+selected.ExternalID+" 的对应已忽略。请先在自动整理设置中取消忽略。",
+			"The match between local item \""+title.En+"\" and MusicBrainz ID "+selected.ExternalID+" is ignored. Unignore it in automatic curation settings first.",
+		))
 	}
 
 	match := newMatch("album", selected.Method)
@@ -229,7 +241,7 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 			return MatchPlan{}, err
 		}
 		if r.Group.ID != "" && hasMarker(e.Suppressions, "release_group_match", e.ID, "external_link", "musicbrainz\x00"+r.Group.ID) {
-			return MatchPlan{}, operations.Conflict("suppressed", i18n.Zh("所选发行所属的发行组 "+r.Group.ID+" 已忽略。"))
+			return MatchPlan{}, operations.Conflict("suppressed", i18n.Tf("所选发行所属的发行组 %s 已忽略。", "The selected release belongs to release group %s, which is ignored.", r.Group.ID))
 		}
 		match.Level, match.Release, match.GroupID = "release", &r, r.Group.ID
 		match.Candidates = []Candidate{releaseCandidate(selected.Method, r)}
@@ -250,7 +262,7 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 
 func selectedDetailError(want, got string, err error) error {
 	if errors.Is(err, sources.ErrNotFound) || err == nil && got == "" {
-		return operations.NotFound("not_found", i18n.Zh("MusicBrainz 中没有匹配的条目。所选编号："+want))
+		return operations.NotFound("not_found", i18n.Tf("MusicBrainz 中没有匹配的条目。所选编号：%s", "No MusicBrainz entry matches the selected ID %s", want))
 	}
 	if err == nil && got != want {
 		return sources.ErrUnavailable
@@ -267,13 +279,22 @@ func checkSelectedTrackLinks(e catalog.CurationEvidence, pairs []TrackPair) erro
 		t := tracks[pair.TrackID]
 		codes := linkConflicts(e, "track", t.ID, t.ExternalID, pair.RecordingID)
 		if slices.Contains(codes, "suppressed") {
-			message := fmt.Sprintf("第 %d 碟第 %d 首《%s》与外部录音 %s 的对应已忽略。请先在自动整理设置中取消忽略。", t.Disc, t.Position, selectedValue(t.Title), pair.RecordingID)
-			err := operations.Conflict("suppressed", i18n.Zh(message))
+			title := selectedValue(t.Title)
+			message := i18n.Tf(
+				"第 %d 碟第 %d 首《%[3]s》与外部录音 %s 的对应已忽略。请先在自动整理设置中取消忽略。",
+				"The match between disc %d, track %d \"%[5]s\" and external recording %[4]s is ignored. Unignore it in automatic curation settings first.",
+				t.Disc, t.Position, title.Zh, pair.RecordingID, title.En,
+			)
+			err := operations.Conflict("suppressed", message)
 			err.Details = map[string]string{"conflicts": "suppressed"}
 			return err
 		}
 		if slices.Contains(codes, "existing_link") {
-			return operations.Conflict("already_matched", i18n.Zh("曲目《"+selectedValue(t.Title)+"》已有录音对应 "+t.ExternalID+"，此次选择的录音是 "+pair.RecordingID))
+			title := selectedValue(t.Title)
+			return operations.Conflict("already_matched", i18n.T(
+				"曲目《"+title.Zh+"》已有录音对应 "+t.ExternalID+"，此次选择的录音是 "+pair.RecordingID,
+				"Track \""+title.En+"\" already matches recording "+t.ExternalID+". You selected recording "+pair.RecordingID,
+			))
 		}
 	}
 	return nil

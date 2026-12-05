@@ -419,7 +419,7 @@ func TestB3FingerprintReachAndFallback(t *testing.T) {
 			}
 		}
 	})
-	for _, upstream := range []error{&sources.InvalidKeyError{Name: "user"}, operations.Conflict("source_disabled", i18n.Zh("测试途中关闭指纹源"))} {
+	for _, upstream := range []error{&sources.InvalidKeyError{Name: "user"}, operations.Conflict("source_disabled", i18n.T("测试途中关闭指纹源", "The fingerprint source was disabled during the test"))} {
 		t.Run(upstream.Error(), func(t *testing.T) {
 			e, r := b3Album(2)
 			f := &b3MatchFinder{search: []sources.Release{r}}

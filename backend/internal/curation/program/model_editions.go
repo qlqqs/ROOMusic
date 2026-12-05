@@ -173,16 +173,20 @@ func (m *ModelMatcher) checkModelPartialEditions(ctx context.Context, e catalog.
 }
 
 func partialGroupConflict(rows []sources.Release) error {
-	var labels []string
+	var labelsZh, labelsEn []string
 	seen := map[string]bool{}
 	for _, r := range rows {
 		if r.Group.ID != "" && !seen[r.Group.ID] {
 			seen[r.Group.ID] = true
-			labels = append(labels, r.Group.ID+"《"+r.Group.Title+"》")
+			labelsZh = append(labelsZh, r.Group.ID+"《"+r.Group.Title+"》")
+			labelsEn = append(labelsEn, r.Group.ID+" \""+r.Group.Title+"\"")
 		}
 	}
-	if len(labels) > 1 {
-		return operations.Conflict("track_count", i18n.Zh("有多个同样匹配的发行组，无法确定。匹配的发行组："+strings.Join(labels, "、")+"。请勿重复提交同一编号。"))
+	if len(labelsZh) > 1 {
+		return operations.Conflict("track_count", i18n.T(
+			"有多个同样匹配的发行组，无法确定。匹配的发行组："+strings.Join(labelsZh, "、")+"。请勿重复提交同一编号。",
+			"Several release groups match equally well: "+strings.Join(labelsEn, ", ")+". Avoid submitting the same ID again.",
+		))
 	}
-	return operations.Conflict("track_count", i18n.Zh("曲目数量不一致，无法从现有候选中确定唯一的部分匹配发行组。"))
+	return operations.Conflict("track_count", i18n.T("曲目数量不一致，无法从现有候选中确定唯一的部分匹配发行组。", "The track counts differ, and the available candidates do not point to a unique partial release group match."))
 }

@@ -35,7 +35,7 @@ func (s *Sources) keyedSource(id string) (SourceRegistration, error) {
 		return r, unknownSource()
 	}
 	if len(r.Declaration.Keys) == 0 {
-		return r, operations.Invalid("key_not_supported", i18n.Zh("此外部来源不使用密钥。"))
+		return r, operations.Invalid("key_not_supported", i18n.T("此外部来源不使用密钥。", "This external source does not use a key."))
 	}
 	return r, nil
 }
@@ -43,7 +43,7 @@ func (s *Sources) keyedSource(id string) (SourceRegistration, error) {
 func (s *Sources) namedKey(id, name string) (SourceRegistration, error) {
 	r, err := s.keyedSource(id)
 	if err == nil && !slices.Contains(r.Declaration.Keys, name) {
-		err = operations.NotFound("not_found", i18n.Zh("此外部来源没有此密钥设置。"))
+		err = operations.NotFound("not_found", i18n.T("此外部来源没有此密钥设置。", "This key setting is unavailable for the external source."))
 	}
 	return r, err
 }
@@ -59,7 +59,7 @@ func (s *Sources) SetKey(ctx context.Context, id, name, actorID, key string) (So
 	}
 	key = strings.TrimSpace(key)
 	if len(key) < 1 || len(key) > 128 || strings.IndexFunc(key, func(c rune) bool { return c < ' ' || c > '~' }) >= 0 {
-		return SourceSettings{}, operations.Invalid("invalid_input", i18n.Zh("密钥须为 1 到 128 个可打印的 ASCII 字符。"))
+		return SourceSettings{}, operations.Invalid("invalid_input", i18n.T("密钥须为 1 到 128 个可打印的 ASCII 字符。", "The key must contain 1 to 128 printable ASCII characters."))
 	}
 	ciphertext, err := s.keys.Seal("instance", sourceKeyPurpose(id, name), []byte(key))
 	if err != nil {

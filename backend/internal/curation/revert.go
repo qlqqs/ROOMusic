@@ -51,13 +51,13 @@ func NewReverter(db *sql.DB, kinds ...operations.Kind) *Reverter {
 func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope, cursor, key, requestID string) (RevertResult, error) {
 	key, ok := operations.NormalizeKey(key)
 	if !ok {
-		return RevertResult{}, operations.Invalid("invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+		return RevertResult{}, operations.Invalid("invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key header with a UUID."))
 	}
 	switch {
 	case scope.Kind == apicontract.CurationRevertBatch && uuid.Valid(scope.ID) && scope.Provider == "" && (scope.ReleaseID == "" || uuid.Valid(scope.ReleaseID)):
 	case scope.Kind == apicontract.CurationRevertProvider && scope.ID == "" && scope.ReleaseID == "" && providerPattern.MatchString(scope.Provider):
 	default:
-		return RevertResult{}, operations.Invalid("invalid_input", i18n.Zh("撤销范围无效。"))
+		return RevertResult{}, operations.Invalid("invalid_input", i18n.T("撤销范围无效。", "The scope for undoing changes is invalid."))
 	}
 	var before time.Time
 	var beforeID string
@@ -65,7 +65,7 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 		stamp, id, ok := strings.Cut(cursor, "/")
 		parsed, err := time.Parse(time.RFC3339Nano, stamp)
 		if !ok || !uuid.Valid(id) || err != nil {
-			return RevertResult{}, operations.Invalid("invalid_input", i18n.Zh("分页参数无效。"))
+			return RevertResult{}, operations.Invalid("invalid_input", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		}
 		before, beforeID = parsed, id
 	}
@@ -116,7 +116,7 @@ func (r *Reverter) RevertScope(ctx context.Context, actorID string, scope Scope,
 func (r *Reverter) revertOperation(actor, key, requestID string, op operations.RevertCandidate) (operations.Spec, operations.Executor, error) {
 	kind, ok := r.kinds[op.Type]
 	if !ok {
-		return operations.Spec{}, nil, operations.Conflict("not_revertible", i18n.Zh("此操作不支持撤销。"))
+		return operations.Spec{}, nil, operations.Conflict("not_revertible", i18n.T("此操作不支持撤销。", "This action cannot be undone."))
 	}
 	spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: DerivedKey(key, op.ID), RequestID: requestID,
 		Fingerprint: operations.Fingerprint(map[string]any{"type": operations.TypeRevert, "operation_id": op.ID})}
@@ -128,14 +128,14 @@ func (r *Reverter) RevertForced(ctx context.Context, actor, key, operationID str
 	var result operations.ForcedRevertResult
 	key, ok := operations.NormalizeKey(key)
 	if !ok || !uuid.Valid(actor) || !uuid.Valid(operationID) {
-		return result, operations.Invalid("invalid_input", i18n.Zh("撤销操作的用户、请求标识或操作编号无效。"))
+		return result, operations.Invalid("invalid_input", i18n.T("撤销操作的用户、请求标识或操作编号无效。", "The user, request ID, or action ID for undoing the change is invalid."))
 	}
 	spec := operations.Spec{Type: operations.TypeRevert, ActorID: actor, Key: key,
 		Fingerprint: operations.Fingerprint([]string{"forced_revert", operationID})}
 	run, err := operations.Run(operations.WithForcedRevert(ctx), r.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 		record, err := operations.Load(ctx, tx, operationID)
 		if errors.Is(err, operations.ErrNotFound) {
-			return operations.Outcome{}, operations.NotFound("not_found", i18n.Zh("操作记录不存在。"))
+			return operations.Outcome{}, operations.NotFound("not_found", i18n.T("操作记录不存在。", "Action record not found."))
 		}
 		if err != nil {
 			return operations.Outcome{}, err
@@ -147,7 +147,7 @@ func (r *Reverter) RevertForced(ctx context.Context, actor, key, operationID str
 			}
 		}
 		if origin.ProviderKind != "model" || origin.ReviewDecision == "human" || origin.ConfirmedBy != "" {
-			return operations.Outcome{}, operations.Conflict("not_revertible", i18n.Zh("此判断并非由模型自动执行。"))
+			return operations.Outcome{}, operations.Conflict("not_revertible", i18n.T("此判断并非由模型自动执行。", "This decision was made outside automatic model processing."))
 		}
 		switch record.Type {
 		case operations.TypeReleaseAutoCorrection, governance.TypeTrackAutoCorrection, operations.TypeArtistLink, operations.TypeExternalLink, operations.TypeArtistMerge, operations.TypeReleaseAutoMerge:
@@ -159,7 +159,7 @@ func (r *Reverter) RevertForced(ctx context.Context, actor, key, operationID str
 				return out, err
 			}
 		}
-		return operations.Outcome{}, operations.Conflict("not_revertible", i18n.Zh("无法通过重判撤销此操作。"))
+		return operations.Outcome{}, operations.Conflict("not_revertible", i18n.T("无法通过重判撤销此操作。", "Reassessment cannot undo this action."))
 	})
 	if err != nil {
 		return result, err

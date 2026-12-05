@@ -53,7 +53,7 @@ type ApplyOptions struct {
 type MatchApplied = curation.MatchApplied
 
 func staleItem() error {
-	return operations.Conflict("item_stale", i18n.Zh("待定项证据已变更。"))
+	return operations.Conflict("item_stale", i18n.T("待定项证据已变更。", "The evidence for the pending item has changed."))
 }
 func (m *ModelMatcher) evidence(ctx context.Context, q operations.Queryer, id string) (catalog.CurationEvidence, error) {
 	var entries map[string]catalog.CurationEvidence
@@ -179,7 +179,7 @@ func sameArtistSamples(stored map[string]json.RawMessage, current artistEvidence
 
 func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, externalID string) (MatchPlan, error) {
 	if !uuid.Valid(externalID) {
-		return MatchPlan{}, operations.Invalid("invalid_input", i18n.Zh("MusicBrainz 编号无效。"))
+		return MatchPlan{}, operations.Invalid("invalid_input", i18n.T("MusicBrainz 编号无效。", "The MusicBrainz ID is invalid."))
 	}
 	externalID = strings.ToLower(externalID)
 	e, err := m.evidence(ctx, m.db, item.TargetID)
@@ -242,7 +242,7 @@ func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, exte
 		return MatchPlan{}, matchConflict("suppressed")
 	}
 	if !linkNeeded(e, p.links.Links) {
-		return MatchPlan{}, operations.Conflict("nothing_to_apply", i18n.Zh("已有相同的外部对应。"))
+		return MatchPlan{}, operations.Conflict("nothing_to_apply", i18n.T("已有相同的外部对应。", "The same external match already exists."))
 	}
 	if match.Level == "release_group" {
 		plan.Changes = []MatchChange{{Field: "release_group_match", Before: optionalText(e.ReleaseGroupMatchID), After: groupID}}
@@ -279,7 +279,7 @@ func optionalText(value string) any {
 	return value
 }
 func matchConflict(code string) error {
-	return operations.Conflict(code, i18n.Zh("所选外部信息与本地曲目或已有对应冲突。"))
+	return operations.Conflict(code, i18n.T("所选外部信息与本地曲目或已有对应冲突。", "The selected external information conflicts with local tracks or existing matches."))
 }
 
 func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string, snapshot MatchSnapshot) (MatchResult, error) {
@@ -293,7 +293,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		}
 		finder, ok := m.sources.RecordingFinder("musicbrainz")
 		if !ok {
-			return r, operations.Conflict("source_disabled", i18n.Zh("请先启用录音查询。"))
+			return r, operations.Conflict("source_disabled", i18n.T("请先启用录音查询。", "Enable recording lookup first."))
 		}
 		rec, err := finder.RecordingByID(ctx, id)
 		if err != nil {
@@ -312,7 +312,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		r.FoundViaHint = true
 		finder, ok := m.sources.ReleaseFinder("musicbrainz")
 		if !ok {
-			return r, operations.Conflict("source_disabled", i18n.Zh("请先启用发行查询。"))
+			return r, operations.Conflict("source_disabled", i18n.T("请先启用发行查询。", "Enable release lookup first."))
 		}
 		release, err := finder.ReleaseByID(ctx, id)
 		if err != nil {
@@ -363,13 +363,13 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		r.Status, r.Release, r.Pairs = "matched", &release, c.pairs
 		return r, nil
 	default:
-		return MatchResult{}, operations.Invalid("invalid_input", i18n.Zh("待定项种类无效。"))
+		return MatchResult{}, operations.Invalid("invalid_input", i18n.T("待定项种类无效。", "The pending item type is invalid."))
 	}
 }
 func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptions) (MatchApplied, error) {
 	p := plan.write
 	if !uuid.Valid(opt.Key) || (opt.Source.Kind != "model" && opt.checkSelection == nil) || p.evidence.ID == "" || (opt.PendingItemID != "" && opt.PendingItemID != plan.item.ID) {
-		return MatchApplied{}, operations.Invalid("invalid_input", i18n.Zh("匹配信息无效。"))
+		return MatchApplied{}, operations.Invalid("invalid_input", i18n.T("匹配信息无效。", "The match information is invalid."))
 	}
 	proof := plan.match.Verification
 	if proof != nil && proof.Contradicted {
@@ -377,7 +377,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 	}
 	if opt.ConfirmedBy == "" && !proof.Direct {
 		if !uuid.Valid(opt.ApprovedReviewID) {
-			return MatchApplied{}, operations.Conflict("approval_required", i18n.Zh("此编号需要独立审查。"))
+			return MatchApplied{}, operations.Conflict("approval_required", i18n.T("此编号需要独立审查。", "This ID requires independent review."))
 		}
 		ctx = operations.WithReviewOrigin(ctx, opt.ApprovedReviewID, "approved")
 	}

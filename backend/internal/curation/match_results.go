@@ -199,7 +199,7 @@ func (s *Sources) ReleaseMatchDetails(ctx context.Context, id string) (MatchDeta
 
 func readMatchDetails(ctx context.Context, q operations.Queryer, id string) (MatchDetails, error) {
 	if !uuid.Valid(id) {
-		return MatchDetails{}, operations.Invalid("invalid_input", i18n.Zh("发行编号无效。"))
+		return MatchDetails{}, operations.Invalid("invalid_input", i18n.T("发行编号无效。", "The release ID is invalid."))
 	}
 	var data []byte
 	var visible, eligible bool
@@ -235,7 +235,7 @@ func readMatchDetails(ctx context.Context, q operations.Queryer, id string) (Mat
 		return MatchDetails{}, err
 	}
 	if !visible {
-		return MatchDetails{}, operations.NotFound("not_found", i18n.Zh("发行不存在。"))
+		return MatchDetails{}, operations.NotFound("not_found", i18n.T("发行不存在。", "Release not found."))
 	}
 	var stored []releaseMatchRead
 	if err := json.Unmarshal(data, &stored); err != nil {
@@ -287,7 +287,7 @@ func matchListState(states []string) (string, error) {
 		return apicontract.ConflictOpen, nil
 	}
 	if len(states) != 1 || !slices.Contains(apicontract.ConflictStates(), states[0]) {
-		return "", operations.Invalid("invalid_input", i18n.Zh("匹配处理状态无效。"))
+		return "", operations.Invalid("invalid_input", i18n.T("匹配处理状态无效。", "The match resolution status is invalid."))
 	}
 	return states[0], nil
 }
@@ -300,7 +300,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
 	category := ""
 	if len(filter) > 0 {
 		if len(filter) != 1 || !validConflictCategory(filter[0]) {
-			return nil, operations.Invalid("invalid_input", i18n.Zh("冲突类别无效。"))
+			return nil, operations.Invalid("invalid_input", i18n.T("冲突类别无效。", "The conflict category is invalid."))
 		}
 		category = filter[0]
 	}

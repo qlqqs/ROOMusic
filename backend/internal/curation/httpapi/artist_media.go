@@ -31,14 +31,14 @@ func (h *Handlers) artistCommand(write bool, handle func(http.ResponseWriter, *h
 	return h.admin(func(w http.ResponseWriter, r *http.Request, user identity.User) {
 		id := strings.ToLower(r.PathValue("id"))
 		if !uuid.Valid(id) {
-			httpserver.WriteError(w, r, 400, "invalid_id", i18n.Zh("艺人标识无效。"))
+			httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("艺人标识无效。", "The artist ID is invalid."))
 			return
 		}
 		cmd := curation.ArtistEditRequest{ArtistID: id, ActorID: user.ID, RequestID: r.Header.Get("X-Request-ID")}
 		if write {
 			key, ok := operations.NormalizeKey(r.Header.Get("Idempotency-Key"))
 			if !ok {
-				httpserver.WriteError(w, r, 400, "invalid_input", i18n.Zh("请求缺少 Idempotency-Key（UUID）。"))
+				httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("请求缺少 Idempotency-Key（UUID）。", "The request is missing an Idempotency-Key header with a UUID."))
 				return
 			}
 			cmd.Key = key
@@ -122,7 +122,7 @@ func (h *Handlers) artistWebSearch(w http.ResponseWriter, r *http.Request, cmd c
 
 func (h *Handlers) startArtistWeb(r *http.Request, actor, artist, reason string) error {
 	if reason != "" {
-		return operations.Conflict(reason, i18n.Zh("请检查管家模型和网页搜索设置。"))
+		return operations.Conflict(reason, i18n.T("请检查管家模型和网页搜索设置。", "Check the Steward model and web search settings."))
 	}
 	if err := h.writer.StartArtistWeb(r.Context(), actor, artist); err != nil {
 		return err

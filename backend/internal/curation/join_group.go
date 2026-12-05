@@ -26,7 +26,7 @@ func (w *Writer) JoinGroup(ctx context.Context, request JoinRequest) (governance
 	id, group := strings.ToLower(request.ReleaseID), strings.ToLower(request.GroupID)
 	_, sourceErr := musicBrainzSource(request.ExternalSource, request.Source)
 	if !uuid.Valid(group) || (request.localEvidence == nil && sourceErr != nil) {
-		return governance.GroupChangeResult{}, operations.Invalid("invalid_input", i18n.Zh("目标专辑或归组来源无效。"))
+		return governance.GroupChangeResult{}, operations.Invalid("invalid_input", i18n.T("目标专辑或归组来源无效。", "The target album or grouping source is invalid."))
 	}
 	fp := map[string]any{"type": operations.TypeReleaseGroupChange, "release_id": id, "action": governance.GroupJoin, "group_id": group, "provider": request.Source.Provider}
 	if request.localEvidence != nil {
@@ -63,14 +63,14 @@ func (w *Writer) JoinGroup(ctx context.Context, request JoinRequest) (governance
 			return operations.Outcome{}, err
 		}
 		if manual {
-			return operations.Outcome{}, operations.Conflict("manual_structure", i18n.Zh("发行最近的归组由人工决定。"))
+			return operations.Outcome{}, operations.Conflict("manual_structure", i18n.T("发行最近的归组由人工决定。", "The release was last grouped manually."))
 		}
 		blocked, err := suppressionExists(ctx, tx, "release", id, "group_join", hashExternalValue(group))
 		if err != nil {
 			return operations.Outcome{}, err
 		}
 		if blocked {
-			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.Zh("已忽略归入此专辑的建议。"))
+			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("已忽略归入此专辑的建议。", "The suggestion to group this release into the album is ignored."))
 		}
 		change := governance.GroupChangeRequest{LocalEvidence: request.localEvidence, ReleaseID: id, ExpectedRevision: release.EditRevision(), Action: governance.GroupJoin, GroupID: group}
 		return governance.GroupChangeExecutor(change)(ctx, tx, operationID)
@@ -95,7 +95,7 @@ func checkGroupEvidence(ctx context.Context, tx *sql.Tx, releaseID, groupID stri
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)
  FOR SHARE OF l,g)`, releaseID, groupID).Scan(&strong)
 	if err == nil && !strong {
-		return operations.Conflict("no_strong_evidence", i18n.Zh("发行与目标专辑缺少一致的外部对应。"))
+		return operations.Conflict("no_strong_evidence", i18n.T("发行与目标专辑缺少一致的外部对应。", "The release and target album do not have a consistent external match."))
 	}
 	return err
 }

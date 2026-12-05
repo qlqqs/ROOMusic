@@ -37,13 +37,13 @@ func (r ArtistEditRequest) spec(kind, action string, value any) operations.Spec 
 func effectiveArtist(ctx context.Context, q catalog.Queryer, id string) (string, error) {
 	resolved, err := catalog.NewStore(q).ResolveArtists(ctx, []string{id})
 	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-		return "", operations.Conflict("artist_catalog_not_ready", i18n.Zh("艺人资料正在整理。"))
+		return "", operations.Conflict("artist_catalog_not_ready", i18n.T("艺人资料正在整理。", "Artist details are being updated."))
 	}
 	if err != nil {
 		return "", err
 	}
 	if resolved[id] == "" {
-		return "", operations.NotFound("not_found", i18n.Zh("艺人不存在。"))
+		return "", operations.NotFound("not_found", i18n.T("艺人不存在。", "Artist not found."))
 	}
 	return resolved[id], nil
 }
@@ -63,10 +63,10 @@ func lockEffectiveArtist(ctx context.Context, tx *sql.Tx, id string) (string, in
 
 func checkArtistRevision(current, expected int64) error {
 	if expected < 1 || expected >= 9007199254740991 {
-		return operations.Invalid("invalid_input", i18n.Zh("艺人信息版本无效。"))
+		return operations.Invalid("invalid_input", i18n.T("艺人信息版本无效。", "The artist information version is invalid."))
 	}
 	if current != expected {
-		return operations.Conflict("revision_conflict", i18n.Zh("艺人信息已更新。请刷新后重试。"))
+		return operations.Conflict("revision_conflict", i18n.T("艺人信息已更新。请刷新后重试。", "The artist information has been updated. Refresh and try again."))
 	}
 	return nil
 }
@@ -182,7 +182,7 @@ func (k manualMediaKind) put(ctx context.Context, r ArtistEditRequest, value man
 func (w *Writer) PutArtistBio(ctx context.Context, r ArtistEditRequest, text, lang string) (operations.Result, error) {
 	text = strings.TrimSpace(text)
 	if !slices.Contains(apicontract.ArtistBioLanguages(), lang) || text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 4000 {
-		return operations.Result{}, operations.Invalid("invalid_input", i18n.Zh("艺人简介文本或语言无效。"))
+		return operations.Result{}, operations.Invalid("invalid_input", i18n.T("艺人简介文本或语言无效。", "The artist biography text or language is invalid."))
 	}
 	return manualBioKind(w).put(ctx, r, manualMedia{Text: text, Lang: lang}, nil)
 }
@@ -190,7 +190,7 @@ func (w *Writer) PutArtistBio(ctx context.Context, r ArtistEditRequest, text, la
 func (w *Writer) PutArtistImage(ctx context.Context, r ArtistEditRequest, data []byte) (operations.Result, error) {
 	stored, err := w.artworks.Describe(data)
 	if err != nil || stored.MIMEType == "image/gif" || stored.Width > math.MaxInt32 || stored.Height > math.MaxInt32 {
-		return operations.Result{}, operations.Invalid("invalid_input", i18n.Zh("艺人图片格式或尺寸无效。"))
+		return operations.Result{}, operations.Invalid("invalid_input", i18n.T("艺人图片格式或尺寸无效。", "The artist image format or dimensions are invalid."))
 	}
 	value := manualMedia{Resource: stored.Key, MIME: stored.MIMEType, Width: stored.Width, Height: stored.Height}
 	wrote := false

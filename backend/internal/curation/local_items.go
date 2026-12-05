@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 const LocalRuleVersion int16 = 5
@@ -43,7 +44,7 @@ type localTrack struct {
 }
 type localRelease struct {
 	displayTitle   string
-	protection     []string
+	protection     []i18n.Text
 	stewardGrouped bool
 	ID             string          `json:"release_id"`
 	Title          string          `json:"title"`
@@ -209,13 +210,13 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 			r.Protected = true
 		}
 		if r.Protected {
-			r.protection = append(r.protection, "已有外部对应")
+			r.protection = append(r.protection, i18n.T("已有外部对应", "Existing external match"))
 		}
 		if protected {
-			r.protection = append(r.protection, "人工合并或调整专辑组")
+			r.protection = append(r.protection, i18n.T("人工合并或调整专辑组", "Manual album merge or regrouping"))
 		}
 		if grouped {
-			r.protection = append(r.protection, "管家已人工重新归组")
+			r.protection = append(r.protection, i18n.T("管家已人工重新归组", "Manually regrouped by the Steward"))
 			r.stewardGrouped = true
 			r.Reasons, r.Fields, r.Encodings, r.Credits = nil, nil, nil, nil
 			for i := range r.Tracks {

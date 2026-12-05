@@ -55,7 +55,7 @@ type MergeCandidate struct {
 func ReleaseMergeCandidate(item PendingItem) (MergeCandidate, error) {
 	var candidates []MergeCandidate
 	if item.Kind != "release_merge" || json.Unmarshal(item.Candidates, &candidates) != nil || len(candidates) != 1 || !uuid.Valid(candidates[0].ReleaseID) || candidates[0].ReleaseID == item.TargetID {
-		return MergeCandidate{}, operations.Conflict("item_stale", i18n.Zh("无法确定待定项的唯一来源发行。"))
+		return MergeCandidate{}, operations.Conflict("item_stale", i18n.T("无法确定待定项的唯一来源发行。", "A unique source release could not be identified for the pending item."))
 	}
 	return candidates[0], nil
 }
@@ -168,10 +168,10 @@ func (p ReleaseMergeEvidence) inputDigest() string {
 func (p ReleaseMergeEvidence) check(ctx context.Context, q operations.Queryer) error {
 	a, b := p.Target, p.Source
 	if a.ExternalID == "" || a.ExternalID != b.ExternalID || a.OperationID == "" || b.OperationID == "" || a.RecordingCount == 0 || b.RecordingCount == 0 {
-		return operations.Conflict("no_strong_evidence", i18n.Zh("两项发行须有对应同一外部发行的依据，且已对应的录音不得重复。"))
+		return operations.Conflict("no_strong_evidence", i18n.T("两项发行须有对应同一外部发行的依据，且已对应的录音不得重复。", "Both releases must have evidence that they match the same external release, and each matched recording must be unique."))
 	}
 	if p.RecordingsOverlap {
-		return operations.Conflict("no_strong_evidence", i18n.Zh("录音重复的发行须分别保留。"))
+		return operations.Conflict("no_strong_evidence", i18n.T("录音重复的发行须分别保留。", "Releases with duplicate recordings must be kept separate."))
 	}
 	return p.checkStructure(ctx, q)
 }
@@ -184,7 +184,7 @@ func (p ReleaseMergeEvidence) checkStructure(ctx context.Context, q operations.Q
 		return err
 	}
 	if blocked {
-		return operations.Conflict("nothing_to_apply", i18n.Zh("两项发行之间的并入建议已忽略。"))
+		return operations.Conflict("nothing_to_apply", i18n.T("两项发行之间的并入建议已忽略。", "The suggestion to merge these releases is ignored."))
 	}
 	if a.group != b.group {
 		var manual bool
@@ -198,7 +198,7 @@ func (p ReleaseMergeEvidence) checkStructure(ctx context.Context, q operations.Q
 			return err
 		}
 		if manual {
-			return operations.Conflict("manual_structure", i18n.Zh("两项发行已在最近一次手动归组中分开。"))
+			return operations.Conflict("manual_structure", i18n.T("两项发行已在最近一次手动归组中分开。", "The two releases were separated in the latest manual grouping."))
 		}
 	}
 	return nil
@@ -231,10 +231,10 @@ func ReadReleaseMergeEvidence(ctx context.Context, q operations.Queryer, target,
 		return ReleaseMergeEvidence{}, err
 	}
 	if _, ok := m[target]; !ok {
-		return ReleaseMergeEvidence{}, operations.NotFound("not_found", i18n.Zh("目标发行当前不可见。"))
+		return ReleaseMergeEvidence{}, operations.NotFound("not_found", i18n.T("目标发行当前不可见。", "The target release is currently hidden."))
 	}
 	if _, ok := m[source]; !ok {
-		return ReleaseMergeEvidence{}, operations.NotFound("not_found", i18n.Zh("来源发行当前不可见。"))
+		return ReleaseMergeEvidence{}, operations.NotFound("not_found", i18n.T("来源发行当前不可见。", "The source release is currently hidden."))
 	}
 	pair := mergePair(m[target], m[source])
 	if includeLayout {
@@ -346,7 +346,7 @@ func (w *Writer) readMergedReleaseEvidence(ctx context.Context, tx *sql.Tx, oper
 		return empty, err
 	}
 	if chain {
-		return empty, operations.Conflict("merge_chain", i18n.Zh("无法恢复原核对项。后续并入已修改碟的来源。"))
+		return empty, operations.Conflict("merge_chain", i18n.T("无法恢复原核对项。后续并入已修改碟的来源。", "The original verification item could not be restored. A later merge changed the disc sources."))
 	}
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{plan.Target.ID}, w.ArtworkExists)
 	if err != nil {
@@ -354,7 +354,7 @@ func (w *Writer) readMergedReleaseEvidence(ctx context.Context, tx *sql.Tx, oper
 	}
 	target, ok := entries[plan.Target.ID]
 	if !ok {
-		return empty, operations.NotFound("not_found", i18n.Zh("并入目标不可见。"))
+		return empty, operations.NotFound("not_found", i18n.T("并入目标不可见。", "The merge target is hidden."))
 	}
 	source := catalog.CurationEvidence{ID: plan.Source.ID, Title: plan.Source.Title, GroupID: plan.Source.GroupID}
 	if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT external_id FROM external_links WHERE source='musicbrainz' AND object_type='release' AND object_id=$1),'')`, source.ID).Scan(&source.ExternalID); err != nil {
@@ -395,7 +395,7 @@ func (w *Writer) readMergedReleaseEvidence(ctx context.Context, tx *sql.Tx, oper
 		for _, id := range ids {
 			t, ok := tracks[id]
 			if !ok {
-				return empty, operations.Conflict("merge_changed", i18n.Zh("并入后的曲目已变化。"))
+				return empty, operations.Conflict("merge_changed", i18n.T("并入后的曲目已变化。", "The tracks have changed since the merge."))
 			}
 			t.Disc = m.PositionBefore
 			member.Tracks = append(member.Tracks, t)
@@ -408,7 +408,7 @@ func (w *Writer) readMergedReleaseEvidence(ctx context.Context, tx *sql.Tx, oper
 	}
 	rows.Close()
 	if len(source.Media) == 0 {
-		return empty, operations.Conflict("merge_changed", i18n.Zh("原并入来源的碟已不存在。"))
+		return empty, operations.Conflict("merge_changed", i18n.T("原并入来源的碟已不存在。", "The discs from the original source release no longer exist."))
 	}
 	entries[target.ID], entries[source.ID] = target, source
 	members, err := releaseMergeMembers(ctx, tx, []string{target.ID, source.ID}, entries)

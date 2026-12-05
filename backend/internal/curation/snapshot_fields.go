@@ -25,7 +25,7 @@ func snapshotScanBasis(ctx context.Context, tx *sql.Tx, id, track string, r Requ
  AND ($2='' OR EXISTS(SELECT FROM external_links t WHERE t.source=l.source AND t.object_type='track'
  AND t.object_id=nullif($2,'')::uuid AND t.external_id=$6)) FOR SHARE OF l,s`, id, track, r.Source.Snapshot.ID, r.Source.Snapshot.FileDigest, r.Source.MatchOperationID, r.recordingID, r.Source.Snapshot.FetchedAt, r.Source.Provider).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, operations.Conflict("item_stale", i18n.Zh("原记录对应的发行或曲目已变化。"))
+		return nil, operations.Conflict("item_stale", i18n.T("原记录对应的发行或曲目已变化。", "The release or track for the original record has changed."))
 	}
 	if err != nil {
 		return nil, err

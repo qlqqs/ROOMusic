@@ -166,7 +166,7 @@ func (a adapter) resolveIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 			return nil, err
 		}
 		if proof.Contradicted {
-			return nil, toolError(operations.Conflict("no_evidence", i18n.Zh("身份对应缺少网页佐证")))
+			return nil, toolError(operations.Conflict("no_evidence", i18n.T("身份对应缺少网页佐证", "The identity match needs supporting evidence from a web page")))
 		}
 	}
 	batch, err := run.Batch(ctx)

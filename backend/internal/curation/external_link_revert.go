@@ -47,7 +47,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		if operations.FreshRedoID(ctx) != "" || operations.ForcedRevert(ctx) {
 			return false, nil
 		}
-		return false, operations.Conflict("revert_conflict", i18n.Zh("外部对应已移除。"))
+		return false, operations.Conflict("revert_conflict", i18n.T("外部对应已移除。", "The external match has been removed."))
 	}
 	if err != nil {
 		return false, err
@@ -57,11 +57,11 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 			if objectType == "artist" && writerType == operations.TypeArtistLink {
 				return false, nil
 			}
-			message := "外部对应已修改。"
+			message := i18n.T("外部对应已修改。", "The external match has changed.")
 			if link.OperationID != "" {
-				message += " 修改操作：" + link.OperationID
+				message = i18n.Tf("外部对应已修改。 修改操作：%s", "The external match has changed (action ID %s)", link.OperationID)
 			}
-			return false, operations.Conflict("revert_conflict", i18n.Zh(message))
+			return false, operations.Conflict("revert_conflict", message)
 		}
 		if !manual {
 			return false, nil
@@ -78,7 +78,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Class == operations.ClassNotFound {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("外部对应所属的发行已移除。"))
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("外部对应所属的发行已移除。", "The release for this external match has been removed."))
 		}
 		return operations.Outcome{}, err
 	}
@@ -93,7 +93,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		}
 		if n, err := r.RowsAffected(); err != nil || (n == 0 && operations.FreshRedoID(ctx) == "") {
 			if err == nil {
-				err = operations.Conflict("revert_conflict", i18n.Zh("拆分依据已失效。"))
+				err = operations.Conflict("revert_conflict", i18n.T("拆分依据已失效。", "The evidence for the split is no longer valid."))
 			}
 			return operations.Outcome{}, err
 		}
@@ -123,7 +123,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			return operations.Outcome{}, err
 		}
 		if restoredDecision && !removed && operations.FreshRedoID(ctx) == "" {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("此次核对建立的艺人对应已变化。"))
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("此次核对建立的艺人对应已变化。", "The artist match created by this verification has changed."))
 		}
 		if removed {
 			removedCount++

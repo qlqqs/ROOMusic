@@ -105,10 +105,10 @@ func activeEnabler(ctx context.Context, tx *sql.Tx) (string, error) {
 		return "", err
 	}
 	if !s.Enabled {
-		return "", operations.Conflict("curation_disabled", i18n.Zh("自动整理已停用。请先启用自动整理。"))
+		return "", operations.Conflict("curation_disabled", i18n.T("自动整理已停用。请先启用自动整理。", "Automatic curation is disabled. Enable it first."))
 	}
 	if !s.Active {
-		return "", operations.Conflict("curation_disabled", i18n.Zh("启用自动整理的账号已停用或已失去管理员权限。"))
+		return "", operations.Conflict("curation_disabled", i18n.T("启用自动整理的账号已停用或已失去管理员权限。", "The account that enabled automatic curation has been disabled or has lost administrator permissions."))
 	}
 	return s.EnabledBy.ID, nil
 }
@@ -152,13 +152,13 @@ func invalidTokenLimit(limit *int64) bool {
 
 func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enabled, paused *bool, patch ModelSettingsPatch) (Settings, error) {
 	if patch.Model != nil && len(*patch.Model) > 200 || invalidTokenLimit(patch.DailyTokenLimit) || invalidTokenLimit(patch.MaxRequestTokens) {
-		return Settings{}, operations.Invalid("invalid_input", i18n.Zh("模型名称或每日用量上限无效。"))
+		return Settings{}, operations.Invalid("invalid_input", i18n.T("模型名称或每日用量上限无效。", "The model name or daily usage limit is invalid."))
 	}
 	if patch.ModelConcurrency != nil && (*patch.ModelConcurrency < 1 || *patch.ModelConcurrency > 16) {
-		return Settings{}, operations.Invalid("invalid_input", i18n.Zh("模型并发数必须是 1 到 16 的整数。"))
+		return Settings{}, operations.Invalid("invalid_input", i18n.T("模型并发数必须是 1 到 16 的整数。", "The number of concurrent model requests must be an integer from 1 to 16."))
 	}
 	if enabled == nil && paused == nil && patch.ModelConcurrency == nil && patch.Model == nil && !patch.SetDailyTokenLimit && patch.MaxRequestTokens == nil {
-		return Settings{}, operations.Invalid("invalid_input", i18n.Zh("请指定是否启用或暂停自动整理。"))
+		return Settings{}, operations.Invalid("invalid_input", i18n.T("请指定是否启用或暂停自动整理。", "Specify whether to enable or pause automatic curation."))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {

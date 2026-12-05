@@ -57,7 +57,7 @@ func (k manualMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 			return operations.Outcome{}, err
 		}
 		if family != canonical {
-			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("艺人资料的归属已变化。"))
+			return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("艺人资料的归属已变化。", "The artist details are now linked to a different artist."))
 		}
 	}
 	current, err := k.read(ctx, tx, owner)
@@ -69,7 +69,7 @@ func (k manualMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		currentID = current.OperationID
 	}
 	if !c.matches(currentID) && operations.FreshRedoID(ctx) == "" {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("人工资料已变化。"))
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("人工资料已变化。", "The manually edited artist details have changed."))
 	}
 	if err := k.replace(ctx, tx, owner, c.before); err != nil {
 		return operations.Outcome{}, err

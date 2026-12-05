@@ -51,16 +51,16 @@ type proposal struct {
 }
 
 func staleException() error {
-	return operations.Conflict("exception_stale", i18n.Zh("例外预览已更新。"))
+	return operations.Conflict("exception_stale", i18n.T("例外预览已更新。", "The exception preview has been updated."))
 }
 func decidedException() error {
-	return operations.Conflict("exception_decided", i18n.Zh("例外已处理。"))
+	return operations.Conflict("exception_decided", i18n.T("例外已处理。", "The exception has already been processed."))
 }
 
 func (r *ExceptionResolver) load(ctx context.Context, id string) (curation.ModelException, proposal, error) {
 	var in proposal
 	if !uuid.Valid(id) {
-		return curation.ModelException{}, in, operations.Invalid("invalid_id", i18n.Zh("例外标识无效。"))
+		return curation.ModelException{}, in, operations.Invalid("invalid_id", i18n.T("例外标识无效。", "The exception ID is invalid."))
 	}
 	e, err := r.writer.Exception(ctx, id)
 	if err == nil {
@@ -100,7 +100,7 @@ func (r *ExceptionResolver) Accept(ctx context.Context, id, actor, requestID str
 	defer r.accepting.Delete(e.ID)
 	if !e.CanAccept {
 		if e.Status == "open" {
-			return e, operations.Conflict("nothing_to_apply", i18n.Zh("此建议没有可采纳的修改。"))
+			return e, operations.Conflict("nothing_to_apply", i18n.T("此建议没有可采纳的修改。", "This suggestion has no changes to adopt."))
 		}
 		return e, decidedException()
 	}
@@ -143,7 +143,7 @@ func (r *ExceptionResolver) Accept(ctx context.Context, id, actor, requestID str
 			}
 		}
 	default:
-		err = operations.Conflict("nothing_to_apply", i18n.Zh("此建议没有可执行的修改。"))
+		err = operations.Conflict("nothing_to_apply", i18n.T("此建议没有可执行的修改。", "This suggestion has no changes to apply."))
 	}
 	if err != nil {
 		var failure *operations.Failure
@@ -291,7 +291,7 @@ func classifyChange(err error) error {
 		case "curation_paused", "scan_running":
 			return operations.Conflict("curation_disabled", f.Message)
 		case "no_changes":
-			return operations.Conflict("nothing_to_apply", i18n.Zh("没有可执行的修改。"))
+			return operations.Conflict("nothing_to_apply", i18n.T("没有可执行的修改。", "There are no changes to apply."))
 		}
 	}
 	if curation.IsMissingSourceMatch(err) {

@@ -89,7 +89,7 @@ func (w *Writer) CheckModelCorrection(ctx context.Context, id string, revision i
 
 func (w *Writer) CheckModelTrackCorrection(ctx context.Context, releaseID, trackID string, revision int64, changes map[string]catalog.CorrectionIntent, level catalog.AutoWriterLevel) error {
 	if !uuid.Valid(trackID) {
-		return operations.Invalid("invalid_input", i18n.Zh("曲目标识无效"))
+		return operations.Invalid("invalid_input", i18n.T("曲目标识无效", "The track ID is invalid"))
 	}
 	return w.checkModelFields(ctx, releaseID, trackID, true, revision, changes, level)
 }
@@ -117,7 +117,7 @@ func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string
 			return err
 		}
 		if !strings.EqualFold(t.ReleaseID(), releaseID) {
-			return operations.Conflict("item_stale", i18n.Zh("曲目所属发行已变更"))
+			return operations.Conflict("item_stale", i18n.T("曲目所属发行已变更", "The track now belongs to a different release"))
 		}
 		locked = t
 	} else {
@@ -127,7 +127,7 @@ func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string
 		return err
 	}
 	if revision != locked.EditRevision() {
-		return operations.Conflict("revision_conflict", i18n.Zh("版本已变更"))
+		return operations.Conflict("revision_conflict", i18n.T("版本已变更", "The record version has changed"))
 	}
 	written, result, err := filterAutoFields(ctx, tx, target, id, locked, fields, level, nil, "")
 	if err != nil {
@@ -135,11 +135,11 @@ func (w *Writer) checkModelFields(ctx context.Context, releaseID, trackID string
 	}
 	for _, reason := range result.Skipped {
 		if reason == "suppressed" {
-			return operations.Conflict("nothing_to_apply", i18n.Zh("提案含已标记不再提出的字段值"))
+			return operations.Conflict("nothing_to_apply", i18n.T("提案含已标记不再提出的字段值", "The proposal includes field values that are already ignored"))
 		}
 	}
 	if len(written) == 0 {
-		return operations.Conflict("nothing_to_apply", i18n.Zh("没有需要写入的自动值"))
+		return operations.Conflict("nothing_to_apply", i18n.T("没有需要写入的自动值", "There are no automatic values to save"))
 	}
 	return tx.Commit()
 }

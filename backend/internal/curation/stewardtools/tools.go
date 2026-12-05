@@ -91,7 +91,7 @@ func (a adapter) claimed(ctx context.Context, c tool.Caller) (*curation.ModelRun
 		return run.ClaimDigests != nil && run.ClaimDigests[p.ID] != p.ModelClaimDigest()
 	})
 	if len(items) == 0 && run.ClaimDigests != nil {
-		return nil, nil, toolError(operations.Conflict("item_stale", i18n.Zh("领取时的证据已变化或已结清")))
+		return nil, nil, toolError(operations.Conflict("item_stale", i18n.T("领取时的证据已变化或已结清", "The evidence has changed since the item was claimed, or the item has already been resolved")))
 	}
 	return run, items, err
 }

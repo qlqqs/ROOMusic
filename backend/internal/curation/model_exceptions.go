@@ -93,7 +93,7 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
  WHERE id=$1 AND conversation_id=$2 AND (status='in_progress' OR (status='resolved' AND resolution='suggestion_recorded'))
  RETURNING id,kind,input_digest,COALESCE(identity_digest,''),evidence,artist_web_generation,COALESCE(artist_id::text,'')`, e.PendingItemID, e.ConversationID).Scan(&item.ID, &item.Kind, &item.InputDigest, &item.IdentityDigest, &item.Evidence, &item.ArtistWebGeneration, &item.ArtistID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", operations.Conflict("item_stale", i18n.Zh("此建议对应的待定项已更新。"))
+		return "", operations.Conflict("item_stale", i18n.T("此建议对应的待定项已更新。", "The pending item for this suggestion has been updated."))
 	}
 	if err != nil {
 		return "", err
@@ -102,10 +102,10 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 		return "", err
 	}
 	if run, ok := ModelRunFrom(ctx); ok && run.ClaimDigests != nil && run.ClaimDigests[item.ID] != item.ModelClaimDigest() {
-		return "", operations.Conflict("item_stale", i18n.Zh("此建议依据的任务摘要已更新。"))
+		return "", operations.Conflict("item_stale", i18n.T("此建议依据的任务摘要已更新。", "The task summary used for this suggestion has been updated."))
 	}
 	if e.ExpectedClaimDigest != "" && e.ExpectedClaimDigest != item.ModelClaimDigest() {
-		return "", operations.Conflict("item_stale", i18n.Zh("此建议依据的任务摘要已更新。"))
+		return "", operations.Conflict("item_stale", i18n.T("此建议依据的任务摘要已更新。", "The task summary used for this suggestion has been updated."))
 	}
 	if e.ReasonCode == "" {
 		switch e.Review.Decision {
@@ -263,13 +263,13 @@ func WithSuggestionDecision(ctx context.Context, id, actor string, declining boo
 func (w *Writer) Exception(ctx context.Context, id string) (ModelException, error) {
 	e, err := scanException(w.db.QueryRowContext(ctx, exceptionSelect+" WHERE x.id=$1", id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return e, operations.NotFound("not_found", i18n.Zh("例外不存在。"))
+		return e, operations.NotFound("not_found", i18n.T("例外不存在。", "Exception not found."))
 	}
 	return e, err
 }
 func (w *Writer) ListExceptions(ctx context.Context, status string, page, size int) ([]ModelException, int64, error) {
 	if (status != "open" && status != "all") || page < 1 || size < 1 || size > 100 {
-		return nil, 0, operations.Invalid("invalid_input", i18n.Zh("分页或例外状态无效。"))
+		return nil, 0, operations.Invalid("invalid_input", i18n.T("分页或例外状态无效。", "The pagination parameters or exception status are invalid."))
 	}
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
@@ -312,7 +312,7 @@ func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
 	err = tx.QueryRowContext(ctx, `SELECT p.id FROM curation_pending_items p JOIN curation_model_exceptions x ON x.pending_item_id=p.id
  WHERE x.id=$1 AND p.status='resolved' AND (p.resolution='suggestion_recorded' OR x.reason_code='unverified_fact') FOR UPDATE OF p`, id).Scan(&p)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Conflict("exception_decided", i18n.Zh("建议已失效。"))
+		return operations.Conflict("exception_decided", i18n.T("建议已失效。", "The suggestion is no longer valid."))
 	}
 	if err != nil {
 		return err
@@ -321,20 +321,20 @@ func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
  WHERE x.id=$1 AND (x.status='open' OR (x.status='accepting' AND x.decided_by=$2))
  AND NOT EXISTS (SELECT FROM curation_model_exceptions sibling WHERE sibling.pending_item_id=$3 AND sibling.id<>x.id
  AND x.tool IN ('resolve_release_match','resolve_artist_identity','merge_releases') AND sibling.tool=x.tool AND sibling.status='accepting')`, id, actor, p)
-	if err = requireChanged(r, err, "exception_decided", i18n.Zh("建议已由其他操作处理。")); err != nil {
+	if err = requireChanged(r, err, "exception_decided", i18n.T("建议已由其他操作处理。", "Another action has already processed the suggestion.")); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 func (w *Writer) ReopenException(ctx context.Context, id, actor string) error {
 	r, err := w.db.ExecContext(ctx, `UPDATE curation_model_exceptions SET status='open',decided_by=NULL,preview=preview-'confirmation_snapshot' WHERE id=$1 AND decided_by=$2 AND status='accepting'`, id, actor)
-	return requireChanged(r, err, "exception_decided", i18n.Zh("例外状态已变更。"))
+	return requireChanged(r, err, "exception_decided", i18n.T("例外状态已变更。", "The exception status has changed."))
 }
 
 // 与采纳操作或抑制标记共用事务；原待定项在产生建议时已经结清。
 func FinishException(ctx context.Context, tx *sql.Tx, id, actor, decision string, operationIDs []string) error {
 	if decision != "accepted" && decision != "declined" {
-		return operations.Invalid("invalid_input", i18n.Zh("例外结论无效。"))
+		return operations.Invalid("invalid_input", i18n.T("例外结论无效。", "The exception decision is invalid."))
 	}
 	if err := operations.GuardRedoWrite(ctx, tx, true); err != nil {
 		return err
@@ -342,14 +342,14 @@ func FinishException(ctx context.Context, tx *sql.Tx, id, actor, decision string
 	var pending, tool string
 	err := tx.QueryRowContext(ctx, `SELECT p.id,x.tool FROM curation_pending_items p JOIN curation_model_exceptions x ON x.pending_item_id=p.id WHERE x.id=$1 FOR UPDATE OF p`, id).Scan(&pending, &tool)
 	if errors.Is(err, sql.ErrNoRows) {
-		return operations.NotFound("not_found", i18n.Zh("例外不存在。"))
+		return operations.NotFound("not_found", i18n.T("例外不存在。", "Exception not found."))
 	}
 	if err != nil {
 		return err
 	}
 	r, err := tx.ExecContext(ctx, `UPDATE curation_model_exceptions SET status=$3,decided_by=$2,decided_at=now(),preview=preview-'confirmation_snapshot',operation_ids=coalesce($4::uuid[],'{}')
  WHERE id=$1 AND ((status='accepting' AND decided_by=$2 AND $3='accepted') OR (status='open' AND $3='declined'))`, id, actor, decision, operationIDs)
-	if err := requireChanged(r, err, "exception_decided", i18n.Zh("例外已处理。")); err != nil {
+	if err := requireChanged(r, err, "exception_decided", i18n.T("例外已处理。", "The exception has already been processed.")); err != nil {
 		return err
 	}
 	if (tool == "resolve_artist_identity" || tool == "resolve_release_match" || tool == "merge_releases") && decision == "accepted" {

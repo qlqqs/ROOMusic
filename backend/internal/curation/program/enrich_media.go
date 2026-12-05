@@ -51,7 +51,7 @@ func (w *Worker) applyArtwork(ctx context.Context, u *unit, e catalog.CurationEv
 func (w *Worker) artworkFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, provider string) (string, error) {
 	finder, ok := w.sources.CoverFinder(provider)
 	if !ok {
-		return "", operations.Conflict("source_disabled", i18n.Zh("封面源不可用"))
+		return "", operations.Conflict("source_disabled", i18n.T("封面源不可用", "The artwork source is unavailable"))
 	}
 	var targets []sources.CoverTarget
 	for _, a := range e.PluginAlbums {
@@ -407,7 +407,7 @@ func lookupLyrics(ctx context.Context, finder sources.LyricsFinder, e catalog.Cu
 func (w *Worker) lyricsFrom(ctx context.Context, u *unit, e catalog.CurationEvidence, t catalog.CurationTrack, provider string, preferred bool) (string, error) {
 	finder, ok := w.sources.LyricsFinder(provider)
 	if !ok {
-		return "", operations.Conflict("source_disabled", i18n.Zh("歌词源不可用"))
+		return "", operations.Conflict("source_disabled", i18n.T("歌词源不可用", "The lyrics source is unavailable"))
 	}
 	var choice lyricsChoice
 	var status string
@@ -492,7 +492,7 @@ func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capabil
 		return "", retry
 	}
 	if last == "" {
-		return "", operations.Conflict("source_disabled", i18n.Zh("没有启用的资料源"))
+		return "", operations.Conflict("source_disabled", i18n.T("没有启用的资料源", "No information sources are enabled"))
 	}
 	return "no_match", nil
 }

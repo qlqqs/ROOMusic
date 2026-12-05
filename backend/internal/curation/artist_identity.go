@@ -42,14 +42,14 @@ func isArtistEntity(entry ArtistLinkPreview) bool {
 func (w *Writer) PreviewArtistIdentity(ctx context.Context, gate *Sources, item PendingItem, source, externalID string) (ArtistIdentityPreview, error) {
 	plan := ArtistIdentityPreview{item: item}
 	if item.Kind != "artist_identity" || item.TargetType != "artist" {
-		return plan, operations.Invalid("invalid_input", i18n.Zh("请先选择艺人身份待定项。"))
+		return plan, operations.Invalid("invalid_input", i18n.T("请先选择艺人身份待定项。", "Select a pending artist identity item first."))
 	}
 	switch {
 	case source == "musicbrainz" && uuid.Valid(externalID):
 		externalID = strings.ToLower(externalID)
 	case item.ArtistWebGeneration == nil && source == "wikidata" && sources.ValidWikidataID(externalID):
 	default:
-		return plan, operations.Invalid("invalid_input", i18n.Zh("外部艺人编号无效。"))
+		return plan, operations.Invalid("invalid_input", i18n.T("外部艺人编号无效。", "The external artist ID is invalid."))
 	}
 	id, err := effectiveArtist(ctx, w.db, item.ArtistID)
 	if err != nil {
@@ -69,26 +69,26 @@ func (w *Writer) PreviewArtistIdentity(ctx context.Context, gate *Sources, item 
 		return plan, err
 	}
 	if suppressed {
-		return plan, operations.Conflict("suppressed", i18n.Zh("此艺人对应已忽略。"))
+		return plan, operations.Conflict("suppressed", i18n.T("此艺人对应已忽略。", "This artist match is ignored."))
 	}
 	if occupied {
-		return plan, operations.Conflict("occupied", i18n.Zh("艺人已有外部对应。"))
+		return plan, operations.Conflict("occupied", i18n.T("艺人已有外部对应。", "The artist already has an external match."))
 	}
 	plan.Entry, err = w.PreviewArtistLink(ctx, gate, id, externalID)
 	if err != nil {
 		return plan, err
 	}
 	if !strings.EqualFold(plan.Entry.entryID, externalID) {
-		return plan, operations.Conflict("identity_mismatch", i18n.Zh("外部来源返回的条目编号与候选不一致。"))
+		return plan, operations.Conflict("identity_mismatch", i18n.T("外部来源返回的条目编号与候选不一致。", "The entry returned by the external source has a different ID from the candidate."))
 	}
 	if !isArtistEntity(plan.Entry) {
-		return plan, operations.Invalid("not_an_artist", i18n.Zh("条目类型不是个人或音乐团体。"))
+		return plan, operations.Invalid("not_an_artist", i18n.T("条目类型不是个人或音乐团体。", "The entry does not represent a person or a music group."))
 	}
 	if item.ArtistWebGeneration != nil {
 		plan.Entry.WikidataID = nil
 	}
 	if item.ArtistWebGeneration == nil && !plan.Entry.NameMatch {
-		return plan, operations.Invalid("identity_mismatch", i18n.Zh("条目名称与本地艺人的名称或别名不匹配。"))
+		return plan, operations.Invalid("identity_mismatch", i18n.T("条目名称与本地艺人的名称或别名不匹配。", "The entry name does not match the local artist's name or aliases."))
 	}
 	return plan, nil
 }

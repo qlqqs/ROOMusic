@@ -50,7 +50,7 @@ func (s *Sources) LookupFileID(ctx context.Context, sourceID string, q sources.F
 func (s *Sources) PluginAlbumFinder(ctx context.Context, id string, capability sources.Capability) (sources.AlbumFinder, SourceSettings, error) {
 	r, ok := s.lookup(id)
 	if !pluginLinkSource(id) || !ok || r.Albums == nil || !slices.Contains(r.Declaration.Capabilities, capability) {
-		return nil, SourceSettings{}, operations.Invalid("invalid_input", i18n.Zh("请选择支持此专辑所需功能的插件来源。"))
+		return nil, SourceSettings{}, operations.Invalid("invalid_input", i18n.T("请选择支持此专辑所需功能的插件来源。", "Select a plugin source that supports the features this album needs."))
 	}
 	if err := s.Check(ctx, id); err != nil {
 		return nil, SourceSettings{}, err

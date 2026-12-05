@@ -30,25 +30,25 @@ func restoreVerificationDecision(ctx context.Context, tx *sql.Tx, op string) (bo
  evidence=(evidence-ARRAY['decision_reason','rejudge'])||jsonb_strip_nulls(jsonb_build_object('decision_reason',$3::jsonb->'reason','rejudge',$3::jsonb->'rejudge'))
  FROM curation_verification_decisions d WHERE p.id=$1 AND d.operation_id=$2 AND p.decision_operation_id=d.operation_id
  AND p.status='resolved' AND p.updated_at=d.decided_at`, id, op, prior)
-	if err = requireChanged(res, err, "revert_conflict", i18n.Zh("核对项已被重新处理。")); err != nil {
+	if err = requireChanged(res, err, "revert_conflict", i18n.T("核对项已被重新处理。", "The verification item has been processed again.")); err != nil {
 		return false, err
 	}
 	if verdict == "same" && proposal.Valid {
 		res, err = tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals SET status=$2 WHERE id=$1 AND status='accepted'`, id, proposal.String)
-		if err = requireChanged(res, err, "revert_conflict", i18n.Zh("署名建议已重新处理。")); err != nil {
+		if err = requireChanged(res, err, "revert_conflict", i18n.T("署名建议已重新处理。", "The credit suggestion has been processed again.")); err != nil {
 			return false, err
 		}
 	}
 	if string(before) != string(after) {
 		if after != nil {
 			res, err = tx.ExecContext(ctx, `DELETE FROM curation_artist_negative_pairs n WHERE name_low=$1::jsonb->>'name_low' AND name_high=$1::jsonb->>'name_high' AND to_jsonb(n)=$1::jsonb`, after)
-			if err = requireChanged(res, err, "revert_conflict", i18n.Zh("不同身份记录已变化。")); err != nil {
+			if err = requireChanged(res, err, "revert_conflict", i18n.T("不同身份记录已变化。", "The record that identifies these as different artists has changed.")); err != nil {
 				return false, err
 			}
 		}
 		if before != nil {
 			res, err = tx.ExecContext(ctx, `INSERT INTO curation_artist_negative_pairs SELECT * FROM jsonb_populate_record(NULL::curation_artist_negative_pairs,$1) ON CONFLICT DO NOTHING`, before)
-			if err = requireChanged(res, err, "revert_conflict", i18n.Zh("不同身份记录已变化。")); err != nil {
+			if err = requireChanged(res, err, "revert_conflict", i18n.T("不同身份记录已变化。", "The record that identifies these as different artists has changed.")); err != nil {
 				return false, err
 			}
 		}
@@ -69,7 +69,7 @@ func (VerificationDecisionOperations) Revert(ctx context.Context, tx *sql.Tx, _ 
 		return operations.Outcome{}, err
 	}
 	if !restored {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh("无法取得核对项的原始状态。"))
+		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("无法取得核对项的原始状态。", "The original state of the verification item could not be retrieved."))
 	}
 	return externalOutcome(ctx, release, r.After, r.Before)
 }

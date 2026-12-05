@@ -57,7 +57,7 @@ func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows 
 	}
 	count, err := result.RowsAffected()
 	if err == nil && count != int64(len(rows)) {
-		return operations.Conflict("revert_conflict", i18n.Zh("原艺人资料的归属或内容已变化。"))
+		return operations.Conflict("revert_conflict", i18n.T("原艺人资料的归属或内容已变化。", "The original artist details have changed or are linked to a different artist."))
 	}
 	return err
 }
@@ -75,7 +75,7 @@ const artistLinkRevertMedia = `EXISTS (
 	SELECT FROM external_links l WHERE l.object_type='artist' AND l.object_id=p.target_id AND l.operation_id=p.operation_id
 	  AND l.source=m.basis_source AND l.external_id=m.basis_id)`
 
-func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks []artistLinkRevertCheck) (map[string]string, error) {
+func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks []artistLinkRevertCheck) (map[string]i18n.Text, error) {
 	if len(checks) == 0 {
 		return nil, nil
 	}
@@ -109,7 +109,7 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 		return nil, err
 	}
 	defer rows.Close()
-	conflicts := make(map[string]string)
+	conflicts := make(map[string]i18n.Text)
 	for rows.Next() {
 		var id string
 		var linksOK, mediaOK bool
@@ -118,9 +118,9 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 		}
 		switch {
 		case !linksOK:
-			conflicts[id] = "艺人对应已移除，或已由其他操作修改。"
+			conflicts[id] = i18n.T("艺人对应已移除，或已由其他操作修改。", "The artist match has been removed or changed by another action.")
 		case !mediaOK:
-			conflicts[id] = "原艺人资料的归属或内容已变化。"
+			conflicts[id] = i18n.T("原艺人资料的归属或内容已变化。", "The original artist details have changed or are linked to a different artist.")
 		}
 	}
 	return conflicts, rows.Err()
@@ -168,13 +168,13 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	message := conflicts[r.ID]
+	message, hasConflict := conflicts[r.ID]
 	forced := operations.ForcedRevert(ctx) || operations.FreshRedoID(ctx) != ""
-	if message != "" && !forced {
-		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.Zh(message))
+	if hasConflict && !forced {
+		return operations.Outcome{}, operations.Conflict("revert_conflict", message)
 	}
 	// 归属冲突时仅撤销对应，保留后续图片和简介。
-	restoreMedia := message == ""
+	restoreMedia := !hasConflict
 	if restoreMedia {
 		if err := removeArtistLinkMedia(ctx, tx, id, r.TargetID, r.ID, op); err != nil {
 			return operations.Outcome{}, err
@@ -332,7 +332,8 @@ func (artistLinkKind) Describe(ctx context.Context, q operations.Queryer, record
 	}
 	for _, check := range checks {
 		d := out[check.OperationID]
-		d.Revertible = conflicts[check.OperationID] == ""
+		_, hasConflict := conflicts[check.OperationID]
+		d.Revertible = !hasConflict
 		out[check.OperationID] = d
 	}
 	return out, nil
