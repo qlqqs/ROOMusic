@@ -1,0 +1,70 @@
+name: 整理结果不对 / Wrong curation result
+description: 专辑的艺人、曲目、分碟、归组、版本或封面整理得不对。An album's artist, tracks, discs, grouping, edition or cover came out wrong.
+labels: [curation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请不要上传音频文件，也不要贴下载链接。文件列表和标签已经足够定位问题。
+        Please don't upload audio files or share download links. A file list and tags are enough to find the problem.
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: |
+        设置 › 关于 里的版本号（管理员可见）。
+        The version in Settings › About (visible to admins).
+      placeholder: 0.8.14 (abc1234)
+  - type: input
+    id: album
+    attributes:
+      label: 哪张专辑 / Album
+      description: |
+        艺人与专辑名。
+        Artist and album title.
+      placeholder: 艺人 – 专辑名 / Artist – Album
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: 哪里不对 / What's wrong
+      description: |
+        现在显示的是什么，应该是什么。可以附专辑页的截图。
+        What ROOMusic shows now and what it should be. A screenshot of the album page helps.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 依据 / Evidence
+      description: |
+        能说明正确结果的链接，如 MusicBrainz 发行页、唱片公司或艺人官网、实体唱片的照片。
+        Links that show the correct result, such as a MusicBrainz release, the label's or artist's site, or photos of the physical release.
+  - type: textarea
+    id: files
+    attributes:
+      label: 文件列表 / File list
+      description: |
+        专辑文件夹里的文件和子文件夹，例如 `ls -R` 或 `tree` 的输出。可以删掉文件夹以上的路径。
+        Files and subfolders in the album folder, such as the output of `ls -R` or `tree`. You can trim the path above the folder.
+      render: text
+  - type: textarea
+    id: tags
+    attributes:
+      label: 原始标签 / Original tags
+      description: |
+        一两首曲目的标签，例如 `ffprobe` 的输出或 Mp3tag、foobar2000 的截图。
+        Tags of one or two tracks, such as `ffprobe` output or a screenshot from Mp3tag or foobar2000.
+      render: text
+  - type: checkboxes
+    id: setup
+    attributes:
+      label: 整理设置 / Curation setup
+      description: |
+        勾选符合的情况。
+        Check all that apply.
+      options:
+        - label: 开着自动整理 / Automatic curation is on
+        - label: 配置了整理模型 / A curation model is configured
+        - label: 手动改过这张专辑 / I edited this album by hand

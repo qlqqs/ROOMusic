@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { COMMUNITY } from "../features/insights/components/community-links";
 import { decodeUpdateCheck } from "../features/system/api/decoders";
 import { decode as d } from "../shared/api";
 import { sampleBody } from "../test/api-samples";
@@ -128,6 +129,13 @@ describe("设置 › 关于", () => {
       expect(project.getByRole("link", { name }).getAttribute("href")).toBe(href);
     }
     expect(feedback.getByRole("link", { name: "反馈问题" }).getAttribute("href")).toBe(`${repo}/issues/new?template=bug_report.yml`);
+    const community = within(screen.getByRole("region", { name: "社群" }));
+    expect(community.getByText(COMMUNITY.qqGroup)).toBeTruthy();
+    expect(community.queryByRole("button", { name: /QQ 群号/ })).toBeNull();
+    expect(community.queryByRole("link", { name: /QQ/ })).toBeNull();
+    const discussions = community.getByRole("link", { name: "讨论区" });
+    expect(discussions.getAttribute("href")).toBe("https://github.com/qlqqs/ROOMusic/discussions");
+    expect(discussions.getAttribute("target")).toBe("_blank");
     const main = within(screen.getByRole("main"));
     expect(main.queryByText("版本")).toBeNull();
     expect(main.queryByText(version)).toBeNull();
@@ -199,6 +207,17 @@ describe("设置 › 关于", () => {
     const description = document.getElementById(toggle.getAttribute("aria-describedby") ?? "");
     expect(description?.textContent).toContain("检查失败，将于明天重试");
     expect(screen.getByRole("link", { name: updateLinkName })).toBeTruthy();
+  });
+
+  it("能用剪贴板时点击 QQ 群这一行复制群号，读屏名换成已复制", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("isSecureContext", true);
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    renderAbout("listener");
+    const community = within(await screen.findByRole("region", { name: "社群" }));
+    await user.click(community.getByRole("button", { name: `复制 QQ 群号 ${COMMUNITY.qqGroup}` }));
+    expect(await community.findByRole("button", { name: `已复制 QQ 群号 ${COMMUNITY.qqGroup}` })).toBeTruthy();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(COMMUNITY.qqGroup);
   });
 
   it("管理员点击后复制带 JSON 围栏的诊断报告并更新按钮读屏名", async () => {

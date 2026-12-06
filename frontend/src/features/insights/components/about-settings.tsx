@@ -1,11 +1,12 @@
-import { ArrowUpRight, Blocks, Check, Code, Copy, Download, MessageSquareWarning, Scale, ScrollText, Stethoscope } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { ArrowUpRight, Blocks, Check, Code, Copy, Download, MessagesSquare, MessageSquareWarning, Scale, ScrollText, Stethoscope, UsersRound } from "lucide-react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useViewerScope } from "../../auth";
 import { type UpdateCheckDTO, useBuildInfo, useDiagnosticsExport, useSetUpdateCheck, useUpdateCheck } from "../../system";
 import { FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { formatDateTime } from "../../../shared/lib/time";
 import { useAbout } from "../hooks/use-insights";
 import { type BuildLine, projectLinks } from "./project-links";
+import { COMMUNITY } from "./community-links";
 import styles from "./about-settings.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { insightsMessages } from "../messages";
@@ -14,7 +15,7 @@ const ICON = 18;
 
 /**
  * 设置 › 关于（所有人）：居中的标志、名称（管理员另见版本与 commit），下面两组列表：
- * 项目（源代码、更新说明、许可、第三方许可）与反馈（反馈问题，管理员另有复制诊断信息）。每行图标、短名称、右侧的值，整行可点。
+ * 项目（源代码、更新说明、许可、第三方许可）、反馈（反馈问题，管理员另有复制诊断信息）与社群（QQ 群、讨论区）。每行图标、短名称、右侧的值，整行可点。
  */
 export function AboutSettings({ mark }: { mark: ReactNode }) {
   const m = useMessages(insightsMessages);
@@ -95,6 +96,12 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics, upda
           </ul>
         </SettingsGroup>
       )}
+      <SettingsGroup title={m.community}>
+        <ul className={styles.list} data-settings-flush="">
+          <QqGroupRow number={COMMUNITY.qqGroup} />
+          <LinkRow href={COMMUNITY.discussions} label={m.discussions} icon={<MessagesSquare size={ICON} aria-hidden="true" />} value="GitHub Discussions" />
+        </ul>
+      </SettingsGroup>
     </>
   );
 }
@@ -179,6 +186,53 @@ function DiagnosticsRow({ diagnostics }: { diagnostics: ReturnType<typeof useDia
       </button>
       <span className={styles.liveRegion} role="status">
         {diagnostics.done !== null ? label : ""}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * QQ 群：整行复制群号，复制后行尾换成对勾、读屏名换成“已复制”，两秒后复原。
+ * 加群分享链接里带着分享人的 QQ 号，所以不放链接。浏览器不提供剪贴板接口时（经 http 访问局域网里的实例）只显示群号，手动选中复制。
+ */
+function QqGroupRow({ number }: { number: string }) {
+  const m = useMessages(insightsMessages);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const icon = <UsersRound size={ICON} aria-hidden="true" />;
+  if (typeof navigator === "undefined" || navigator.clipboard === undefined || !window.isSecureContext) {
+    return (
+      <li>
+        <div className={styles.row} data-static="">
+          {icon}
+          <span className={styles.label}>{m.qqGroup}</span>
+          <span className={styles.value}>{number}</span>
+        </div>
+      </li>
+    );
+  }
+  const Trail = copied ? Check : Copy;
+  return (
+    <li>
+      <button
+        type="button"
+        className={styles.row}
+        aria-label={copied ? m.copiedQqGroup(number) : m.copyQqGroup(number)}
+        onClick={() => {
+          void navigator.clipboard.writeText(number).then(() => setCopied(true));
+        }}
+      >
+        {icon}
+        <span className={styles.label}>{m.qqGroup}</span>
+        <span className={styles.value}>{number}</span>
+        <Trail className={styles.trail} data-done={copied ? "" : undefined} size={16} aria-hidden="true" />
+      </button>
+      <span className={styles.liveRegion} role="status">
+        {copied ? m.copiedQqGroup(number) : ""}
       </span>
     </li>
   );

@@ -1,27 +1,35 @@
-name: 功能建议
-description: 提议新功能或改进现有功能
+name: 功能建议 / Feature request
+description: 提议新功能或改进现有功能。Suggest a new feature or an improvement.
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: 想解决什么问题
-      description: 你在什么场景下遇到了什么不便。先说问题，再说做法，方便一起找更合适的方案。
+      label: 想解决什么问题 / What problem should this solve
+      description: |
+        你在什么场景下遇到了什么不便。先说问题，再说做法，方便一起找更合适的方案。
+        What got in your way, and when. Describe the problem before the solution so we can find the best approach together.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 希望怎么做
-      description: 你设想的做法；可以附上其他软件里类似功能的截图或链接。
+      label: 希望怎么做 / Proposed solution
+      description: |
+        你设想的做法；可以附上其他软件里类似功能的截图或链接。
+        How you imagine it working. Screenshots or links to similar features in other apps are welcome.
   - type: textarea
     id: alternatives
     attributes:
-      label: 现在怎么应对
-      description: 目前用什么办法绕过，或者考虑过哪些别的做法。
+      label: 现在怎么应对 / Current workaround
+      description: |
+        目前用什么办法绕过，或者考虑过哪些别的做法。
+        How you work around it today, or other approaches you've considered.
   - type: input
     id: version
     attributes:
-      label: 版本
-      description: 设置 › 关于 里的版本号（管理员可见）。
+      label: 版本 / Version
+      description: |
+        设置 › 关于 里的版本号（管理员可见）。
+        The version in Settings › About (visible to admins).
       placeholder: 0.8.5 (abc1234)

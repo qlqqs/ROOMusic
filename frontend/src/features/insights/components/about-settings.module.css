@@ -149,6 +149,17 @@
   }
 }
 
+/* 只能看、不能点的行（浏览器不能复制时的 QQ 群号）：没有按下与悬停底色，群号可以选中。 */
+.row[data-static] {
+  cursor: auto;
+  user-select: text;
+}
+
+.row[data-static]:active,
+.row[data-static]:hover {
+  background: transparent;
+}
+
 .row:focus-visible {
   outline: var(--focus-ring);
   outline-offset: -3px;
