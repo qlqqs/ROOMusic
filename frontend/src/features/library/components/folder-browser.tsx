@@ -62,7 +62,7 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
             ) : (
               <div className={styles.reason}>
                 <p>{m.folderPermissionDenied}</p>
-                <p>{m.folderPermissionHint(denied.uid, denied.gid)}</p>
+                <p>{denied.uid === "0" ? m.folderPermissionRootHint : m.folderPermissionHint(denied.uid, denied.gid)}</p>
               </div>
             )}
             {current === null ? null : <Button onClick={() => go(null)}>{m.backToStart}</Button>}

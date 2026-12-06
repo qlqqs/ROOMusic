@@ -105,6 +105,12 @@ services:
             chmod 0700 "$$dir" || echo "无法收紧 $$dir 的权限（网络存储或 ACL），请在 NAS 上只给 $$PUID:$$PGID 读写" >&2
           fi
         done
+        # 以普通用户运行时，把 data、backups 里属主或属组不对的文件改回 PUID:PGID：以 root 运行过或换过 PUID 留下的文件，
+        # app 才读写得了。PUID 为 0 时 root 不受属主限制，不动这些文件。-h 只改链接本身，不改链接指向的文件。
+        if [ "$$PUID" != 0 ]; then
+          find /prep/data /prep/backups \( ! -user "$$PUID" -o ! -group "$$PGID" \) -exec chown -h "$$PUID:$$PGID" {} + ||
+            echo "无法把 data、backups 里的文件属主改为 $$PUID:$$PGID（网络存储或 ACL），请在 NAS 上手动修改" >&2
+        fi
         chown "$$PUID:$$PGID" "$$password_file" || echo "请在 NAS 上将密码文件属主设为 $$PUID:$$PGID" >&2
         if [ "$$(stat -c %a "$$password_file")" != 600 ]; then
           chmod 0600 "$$password_file" || echo "无法收紧密码文件的权限，请在 NAS 上只给 $$PUID:$$PGID 读取" >&2

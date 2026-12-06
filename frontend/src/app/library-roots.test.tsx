@@ -227,6 +227,22 @@ describe("浏览文件夹", () => {
     await userEvent.click(within(browser).getByRole("button", { name: "回到开头" }));
     expect(await within(browser).findByRole("button", { name: /^music$/ })).toBeTruthy();
   });
+
+  it("以 root 运行仍没有读取权限时提示网络存储可能降权", async () => {
+    const { api } = await openLibrary();
+    const musicQuery = new URLSearchParams({ path: "/music" });
+    api.on("GET", `/api/v1/library-folders?${musicQuery}`, () => jsonResponse(400, {
+      error: { code: "library_folder_permission_denied", message: "没有读取此文件夹的权限。", details: { uid: "0", gid: "0" } },
+      request_id: "sample-request",
+    }));
+    await userEvent.click(within(await openAddDialog()).getByRole("combobox", { name: "目录路径" }));
+    const browser = await screen.findByRole("dialog", { name: "选择文件夹" });
+    await userEvent.click(await within(browser).findByRole("button", { name: /^music$/ }));
+
+    expect(await within(browser).findByText("没有读取此文件夹的权限。")).toBeTruthy();
+    expect(within(browser).getByText("ROOMusic 以 root 运行仍读不了。音乐在网络存储上时 root 可能被降权（如开了 root_squash 的 NFS），请把 PUID、PGID 改为音乐目录的属主。")).toBeTruthy();
+    expect(within(browser).queryByText(/ROOMusic 以 UID 0、/)).toBeNull();
+  });
 });
 
 describe("新增目录", () => {

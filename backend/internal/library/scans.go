@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -293,7 +294,30 @@ func safeDiagnosticKind(kind string) string {
 
 const incompleteFileMessage = "文件不完整，可能还在下载"
 
+var scanProcessIsRoot = os.Geteuid() == 0
+
 func safeDiagnosticMessage(kind, _ string, locale i18n.Locale) string {
+	// 网络存储的 root_squash 针对 root 身份，只有以 root 运行时才提示这种可能。
+	if scanProcessIsRoot {
+		switch kind {
+		case "permission_error":
+			return i18n.T(
+				"以 root 运行仍读不了这个文件。音乐在网络存储上时 root 可能被降权（如开了 root_squash 的 NFS），请把 PUID、PGID 改为音乐目录的属主。",
+				"The file can't be read even as root. If the music is on network storage, root may be squashed (for example NFS with root_squash). Set PUID and PGID to the owner of the music folder.",
+			).In(locale)
+		case "walk_error":
+			return i18n.T(
+				"以 root 运行仍读不了这个文件夹。音乐在网络存储上时 root 可能被降权（如开了 root_squash 的 NFS），请把 PUID、PGID 改为音乐目录的属主。",
+				"The folder can't be read even as root. If the music is on network storage, root may be squashed (for example NFS with root_squash). Set PUID and PGID to the owner of the music folder.",
+			).In(locale)
+		case "root_unavailable":
+			return i18n.T(
+				"注册目录当前不可用。如果它在网络存储上，以 root 运行时可能被降权（如开了 root_squash 的 NFS），请把 PUID、PGID 改为音乐目录的属主。",
+				"The registered music folder is unavailable. If it's on network storage, root may be squashed (for example NFS with root_squash). Set PUID and PGID to the owner of the music folder.",
+			).In(locale)
+		}
+	}
+
 	switch kind {
 	case "root_empty":
 		return i18n.T("目录是空的，可能还没挂载", "The directory is empty. It may not be mounted.").In(locale)

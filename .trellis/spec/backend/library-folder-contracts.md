@@ -34,6 +34,9 @@
 | 相对路径、含 `..`/`.`/重复分隔符/尾斜杠的非规范路径 | 400 invalid_library_path / 打不开这个文件夹 |
 | 越界、不存在、非目录、任一层符号链接、路径校验失败或读取目录时发生权限错误以外的错误 | 同上，不泄露路径 |
 | 当前目录存在但运行身份无读取权限（`os.ReadDir` 返回权限错误） | 400 `library_folder_permission_denied` / 没有读取此文件夹的权限。`details` 带 `uid`、`gid`（进程有效 UID/GID），不含路径 |
+
+以 root 运行仍被拒绝读取，通常是网络存储把 root 降权了（开了 root_squash 的 NFS），DAC_OVERRIDE 不起作用：文件夹浏览收到 `uid` 为 `"0"` 时，界面改说这种可能并建议把 PUID、PGID 改为音乐目录的属主；扫描诊断在读取时按进程身份生成文字（`scans.go` 的 `scanProcessIsRoot`），root 下 `permission_error`、`walk_error`、`root_unavailable` 补同样的处理办法，非 root 时文字不变。
+部署模板的 postgres 准备脚本在 `PUID` 非 0 时把 `data`、`backups` 里属主或属组不对的文件改回 `PUID:PGID`（`chown -h`，改不了只告警），以 root 运行过再改回普通用户时不用手动 `chown -R`；`PUID` 为 0 时不动。
 | 目录内模式 root_id 非 UUID / 登记根不存在 | 400 invalid_id / 404 not_found，角色校验先于存在性 |
 | 目录内模式路径在登记根外 | 400 invalid_library_path / 打不开这个文件夹 |
 | 登记查询失败 | 既有安全 503 数据库错误信封，不返回部分标记 |
