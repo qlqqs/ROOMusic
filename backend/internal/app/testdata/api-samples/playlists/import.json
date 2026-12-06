@@ -1,0 +1,29 @@
+{
+  "body": {
+    "playlist": {
+      "created_at": "2026-01-01T00:00:00Z",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "合成导入",
+      "over_limit_count": 0,
+      "revision": 1,
+      "track_count": 1,
+      "track_limit": 10000,
+      "updated_at": "2026-01-01T00:00:00Z"
+    },
+    "stats": {
+      "by_name": 0,
+      "by_path": 1,
+      "duplicates": 1,
+      "imported": 1,
+      "over_limit": 0,
+      "unmatched_total": 1
+    },
+    "unmatched": [
+      {
+        "line": 5,
+        "text": "不存在.flac"
+      }
+    ]
+  },
+  "status": 201
+}

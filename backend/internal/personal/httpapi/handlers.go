@@ -50,6 +50,12 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	// 静态反查路径与 {playlist_id}/items 在 ServeMux 中并非互为更具体，必须分开匹配，避免启动时路由冲突。
 	playlists := http.NewServeMux()
 	membership := http.NewServeMux()
+	imports := http.NewServeMux()
+	h.route(imports, "POST /api/v1/me/playlists/import", true, func(w http.ResponseWriter, r *http.Request, user string) {
+		h.execute(w, r, user, "import")
+	})
+	httpserver.RegisterAPIFallback(imports, httpserver.APINotFoundHandler(imports))
+	h.route(playlists, "GET /api/v1/me/playlists/{playlist_id}/export", false, h.exportPlaylist)
 	h.route(membership, "GET /api/v1/me/playlists/containing-track/{track_id}", false, h.containingTrack)
 	h.route(playlists, "GET /api/v1/me/playlists", false, h.playlists)
 	h.route(playlists, "GET /api/v1/me/playlists/{playlist_id}", false, h.playlist)
@@ -70,6 +76,10 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	httpserver.RegisterAPIFallback(membership, httpserver.APINotFoundHandler(membership))
 	mux.Handle("/api/v1/me/playlists", playlists)
 	mux.HandleFunc("/api/v1/me/playlists/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/me/playlists/import" {
+			imports.ServeHTTP(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/v1/me/playlists/containing-track/") {
 			membership.ServeHTTP(w, r)
 			return
@@ -117,6 +127,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, message = 409, "idempotency_conflict", i18n.T("此请求标识已用于其他操作。", "This request ID has already been used for another operation.")
 	case errors.Is(err, personal.ErrPlaylistLimit):
 		status, code, message = 409, "playlist_limit_reached", i18n.T("最多创建 1,000 个歌单。请先删除部分歌单。", "You can create up to 1,000 playlists. Delete some playlists first.")
+	case errors.Is(err, personal.ErrPlaylistFileTooLarge):
+		status, code, message = 413, "playlist_file_too_large", i18n.T("歌单文件不能超过 2 MiB。", "Playlist files must be 2 MiB or smaller.")
+	case errors.Is(err, personal.ErrPlaylistImportEmpty):
+		status, code, message = 422, "playlist_import_empty", i18n.T("歌单里没有能在曲库中找到的曲目。", "No tracks in this playlist matched your library.")
 	case errors.Is(err, personal.ErrTrackLimit):
 		status, code, message = 409, "playlist_track_limit_reached", i18n.T("每张歌单最多包含 10,000 首曲目。请先移除部分曲目。", "A playlist can contain up to 10,000 tracks. Remove some tracks first.")
 	}

@@ -1,5 +1,5 @@
 import type { ApiResponse } from "../../../shared/api";
-import { apiRequest } from "../../../shared/api";
+import { apiRequest, apiUpload } from "../../../shared/api";
 import {
   decodeContainingTrack,
   decodeItemMoved,
@@ -9,6 +9,7 @@ import {
   decodePlaylistCreated,
   decodePlaylistDeleted,
   decodePlaylistDetail,
+  decodePlaylistImported,
   decodePlaylistItemsPage,
   decodePlaylistQueue,
   decodePlaylistRenamed,
@@ -21,6 +22,7 @@ import {
   type PlaylistCreatedDTO,
   type PlaylistDeletedDTO,
   type PlaylistDetailDTO,
+  type PlaylistImportedDTO,
   type PlaylistItemsPageDTO,
   type PlaylistQueueDTO,
   type PlaylistRenamedDTO,
@@ -46,6 +48,20 @@ export function fetchPlaylists(params: { page: number; pageSize: number; signal?
 export function createPlaylist(input: { name: string; trackIds: readonly string[] }, idempotencyKey: string): Promise<ApiResponse<PlaylistCreatedDTO>> {
   const body = input.trackIds.length === 0 ? { name: input.name } : { name: input.name, track_ids: input.trackIds };
   return apiRequest({ method: "POST", path: playlistsPath, body, idempotencyKey }, decodePlaylistCreated);
+}
+
+/**
+ * 把一份 M3U/M3U8 文件导入为新歌单：请求体是文件原样的字节，文件名（没有 #PLAYLIST: 时作歌单名）放在查询参数里。
+ * 一个文件一个幂等键；成功是 201。一首都对不上时 422 playlist_import_empty，不建歌单。
+ */
+export function importPlaylist(file: File, idempotencyKey: string): Promise<ApiResponse<PlaylistImportedDTO>> {
+  const query = new URLSearchParams({ filename: file.name });
+  return apiUpload({ path: `${playlistsPath}/import?${query}`, form: file, idempotencyKey }, decodePlaylistImported);
+}
+
+/** 导出为 .m3u8 的下载地址（附件响应，交给浏览器下载）。 */
+export function playlistExportPath(playlistId: string): string {
+  return `${playlistPath(playlistId)}/export`;
 }
 
 /** 歌单的摘要（名字、曲目数、总时长、封面）。 */

@@ -24,9 +24,27 @@ func TestPostgreSQLPersonalAPIResponseSamples(t *testing.T) {
 	recordPersonalPlaylistSamples(t, f, recorder)
 	recordPersonalRestoreSamples(t, f, recorder)
 	recordPersonalLimitSamples(t, recorder)
+	recordPersonalPlaylistImportSamples(f, recorder)
 	recordPersonalRatingSamples(t, f, recorder)
 	recordPersonalRatingViewSamples(t, f, recorder)
 	finishPersonalSamples(t, recorder)
+}
+
+func TestPostgreSQLPersonalPlaylistImportAPIResponseSamples(t *testing.T) {
+	f := newPersonalFixture(t, 1)
+	recorder := newAPISampleRecorder(t, f.app)
+	recorder.forbid(f.user.token)
+	recordPersonalPlaylistImportSamples(f, recorder)
+	finishPersonalSampleFiles(t, recorder, strings.Fields(personalPlaylistImportSampleNames))
+}
+
+func recordPersonalPlaylistImportSamples(f *personalFixture, s *apiSampleRecorder) {
+	importURL := playlistsURL + "/import?filename=sample.m3u8"
+	headers := map[string]string{"Content-Type": "audio/x-mpegurl"}
+	s.record("playlists/import", personalRaw(f.app, "POST", importURL,
+		"#EXTM3U\n#PLAYLIST:合成导入\npersonal-0.flac\npersonal-0.flac\n不存在.flac\n", &f.user, headers), 201)
+	s.record("playlists/import-empty", personalRaw(f.app, "POST", importURL,
+		"#EXTM3U\n不存在.flac\n", &f.user, headers), 422)
 }
 
 func recordPersonalFavoriteSamples(t *testing.T, f *personalFixture, s *apiSampleRecorder) {
@@ -269,9 +287,8 @@ func recordPersonalLimitSamples(t *testing.T, s *apiSampleRecorder) {
 	s.record("errors/personal-playlist-limit", f.call("POST", playlistsURL, map[string]string{"name": "超过配额"}), 409)
 }
 
-func finishPersonalSamples(t *testing.T, recorder *apiSampleRecorder) {
+func finishPersonalSampleFiles(t *testing.T, recorder *apiSampleRecorder, names []string) {
 	t.Helper()
-	names := strings.Fields(personalSampleNames)
 	if len(recorder.samples) != len(names) {
 		t.Fatalf("样本清单 %d 项，实际 %d 项", len(names), len(recorder.samples))
 	}
@@ -298,6 +315,12 @@ func finishPersonalSamples(t *testing.T, recorder *apiSampleRecorder) {
 			}
 		}
 	}
+}
+
+func finishPersonalSamples(t *testing.T, recorder *apiSampleRecorder) {
+	t.Helper()
+	names := strings.Fields(personalSampleNames + personalPlaylistImportSampleNames)
+	finishPersonalSampleFiles(t, recorder, names)
 	// 新增或遗漏本能力文件均应显式更新合同，其他能力样本不在本测试范围内。
 	if err := filepath.WalkDir(apiSamplesDirectory, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -319,6 +342,8 @@ func finishPersonalSamples(t *testing.T, recorder *apiSampleRecorder) {
 	}
 	t.Logf("已核对 %d 个真实 handler 个人响应样本", len(names))
 }
+
+const personalPlaylistImportSampleNames = `playlists/import playlists/import-empty`
 
 const personalSampleNames = `
 favorites/tracks favorites/tracks-empty favorites/tracks-missing favorites/tracks-out-of-range

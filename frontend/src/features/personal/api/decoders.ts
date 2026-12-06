@@ -378,6 +378,28 @@ const itemMovedDecoder = checked(d.object({ playlist: playlistStateDecoder, move
   result.moved.position > result.playlist.track_count ? "moved.position 超过曲目数" : null,
 );
 
+// 导入 M3U 的回执：新歌单与逐项统计。imported = by_path + by_name；没对上的行最多给前 200 条，另给总数。
+export const MAX_IMPORT_UNMATCHED = 200;
+const playlistImportedDecoder = checked(
+  d.object({
+    playlist: playlistStateDecoder,
+    stats: d.object({
+      imported: count(),
+      by_path: count(),
+      by_name: count(),
+      duplicates: count(),
+      over_limit: count(),
+      unmatched_total: count(),
+    }),
+    unmatched: d.array(d.object({ line: d.integer({ min: 1 }), text: d.string() }), { max: MAX_IMPORT_UNMATCHED }),
+  }),
+  (result) => {
+    if (result.stats.imported !== result.stats.by_path + result.stats.by_name) return "imported 不等于 by_path + by_name";
+    if (result.stats.imported !== result.playlist.track_count) return "imported 与 track_count 不一致";
+    return result.unmatched.length > result.stats.unmatched_total ? "unmatched 多于 unmatched_total" : null;
+  },
+);
+
 // 歌单的候选还要与歌单本身对上：total 就是曲目数。
 const playlistQueueDecoder = checked(d.object({ ...queueCountsShape, playlist: playlistStateDecoder }), (queue) =>
   queueCountsProblem(queue) ?? (queue.total === queue.playlist.track_count ? null : "total 与 track_count 不一致"),
@@ -406,6 +428,7 @@ export const decodeRatedArtistsPage = d.defineDecoder(ratedArtistsPageDecoder);
 export const decodeRatingQueue = d.defineDecoder(ratingQueueDecoder);
 export const decodePlaylistsPage = d.defineDecoder(playlistsPageDecoder);
 export const decodePlaylistCreated = d.defineDecoder(playlistCreatedDecoder);
+export const decodePlaylistImported = d.defineDecoder(playlistImportedDecoder);
 export const decodePlaylistDetail = d.defineDecoder(playlistDetailDecoder);
 export const decodePlaylistRenamed = d.defineDecoder(playlistRenamedDecoder);
 export const decodePlaylistDeleted = d.defineDecoder(playlistDeletedDecoder);
@@ -439,6 +462,7 @@ export type PlaylistStateDTO = d.Infer<typeof playlistStateDecoder>;
 export type PlaylistSummaryDTO = d.Infer<typeof playlistSummaryDecoder>;
 export type PlaylistsPageDTO = d.Infer<typeof playlistsPageDecoder>;
 export type PlaylistCreatedDTO = d.Infer<typeof playlistCreatedDecoder>;
+export type PlaylistImportedDTO = d.Infer<typeof playlistImportedDecoder>;
 export type PlaylistDetailDTO = d.Infer<typeof playlistDetailDecoder>;
 export type PlaylistRenamedDTO = d.Infer<typeof playlistRenamedDecoder>;
 export type PlaylistDeletedDTO = d.Infer<typeof playlistDeletedDecoder>;

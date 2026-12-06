@@ -25,3 +25,91 @@
   color: var(--text-secondary);
   font-size: var(--fs-13);
 }
+
+/* 标题行与空状态的按钮组：导入（图标）与新建歌单。 */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.emptyDrop {
+  margin-top: var(--space-1);
+}
+
+/*
+ * 拖文件进窗口时的放下提示：盖住整个窗口的半透明底，中间一圈虚线框写着“松开以导入歌单”。
+ * 只是提示（不接收指针事件），放下由窗口上的监听处理，所以落在哪里都算。
+ */
+.dropOverlay {
+  position: fixed;
+  z-index: calc(var(--z-toast) - 1);
+  inset: 0;
+  display: grid;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--color-bg) 82%, transparent);
+  pointer-events: none;
+  animation: drop-in var(--duration-fast) var(--ease-out);
+  backdrop-filter: blur(4px);
+}
+
+.dropFrame {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  border: 1.5px dashed var(--color-accent-600);
+  border-radius: var(--radius-xl);
+  background: var(--color-selected);
+  text-align: center;
+}
+
+.dropIcon {
+  margin-bottom: var(--space-2);
+  color: var(--text-accent);
+}
+
+.dropTitle {
+  font-family: var(--font-heading);
+  font-size: var(--fs-18);
+  font-weight: var(--font-heading-weight);
+  line-height: var(--lh-heading);
+}
+
+.dropHint {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 刚导入的歌单：封面外描一圈强调色，2.4 秒内淡出（时长与 playlists-view.tsx 的 FRESH_MS 一致）；减少动态效果时只描边不动画。 */
+.item[data-fresh] .card > :first-child {
+  animation: fresh 2400ms var(--ease-standard) forwards;
+}
+
+@keyframes fresh {
+  0%,
+  45% {
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent-600);
+  }
+
+  100% {
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropOverlay {
+    animation: none;
+  }
+
+  .item[data-fresh] .card > :first-child {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent-600);
+  }
+}

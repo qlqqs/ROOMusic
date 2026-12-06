@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -63,13 +64,13 @@ func (s *Service) Execute(ctx context.Context, userID, key string, c Command) (R
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Result{}, fmt.Errorf("read personal receipt: %w", err)
 	}
-	if c.Kind == "create" || c.Kind == "delete" {
+	if c.Kind == "create" || c.Kind == "import" || c.Kind == "delete" {
 		if err = lockPersonal(ctx, tx, personalQuotaLock, userID); err != nil {
 			return Result{}, err
 		}
 	}
 	var p PlaylistState
-	if c.Kind != "create" {
+	if c.Kind != "create" && c.Kind != "import" {
 		p, err = scanPlaylist(tx.QueryRowContext(ctx, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid AND id=$2::uuid FOR UPDATE`, userID, c.PlaylistID))
 		if errors.Is(err, sql.ErrNoRows) {
 			return Result{}, ErrNotFound
@@ -104,6 +105,14 @@ func (s *Service) Execute(ctx context.Context, userID, key string, c Command) (R
 
 func normalizeCommand(c Command) (Command, error) {
 	switch c.Kind {
+	case "import":
+		if len(c.FileBytes) > MaxPlaylistFileBytes {
+			return c, ErrPlaylistFileTooLarge
+		}
+		if c.Filename == "" || !utf8.ValidString(c.Filename) {
+			return c, ErrInvalidInput
+		}
+		return c, nil
 	case "create", "rename", "delete", "add_items", "remove_item", "restore_item", "move_item", "replace_items":
 	default:
 		return c, ErrInvalidInput
@@ -188,6 +197,9 @@ func (s *Service) runCommand(ctx context.Context, tx *sql.Tx, user, key string, 
 	case "create":
 		status = 201
 		body, p, err = s.createPlaylist(ctx, tx, user, c)
+	case "import":
+		status = 201
+		body, p, err = s.importPlaylist(ctx, tx, user, c)
 	case "rename":
 		body, err = renamePlaylist(ctx, tx, user, p, c.Name)
 	case "delete":

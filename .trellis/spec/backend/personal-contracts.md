@@ -128,6 +128,20 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 
 服务端不推断浏览器格式能力；前端对返回窗口再过滤格式不支持，不从窗口外补位。播放全部替换旧队列，旧队列已满不阻止；下一首/加入队列仍按剩余容量整批拒绝，这是 player 的独立合同。
 
+### 3.7 M3U 导入导出（2026-12-06，迁移 0161）
+
+| 方法和路径 | 请求 | 成功 |
+| --- | --- | --- |
+| POST `/me/playlists/import?filename=` | 原始文件字节（任意 Content-Type），≤2 MiB（`MaxPlaylistFileBytes`），带幂等键 | 201 `{playlist:PlaylistState,stats:{imported,by_path,by_name,duplicates,over_limit,unmatched_total},unmatched:[{line,text}]}` |
+| GET `.../{playlist_id}/export` | 无 | 200 `audio/x-mpegurl; charset=utf-8`，`Content-Disposition: attachment; filename*=UTF-8''<名>.m3u8`，`no-store` |
+
+- 导入是歌单命令 `import`（0161 把它加进 `personal_playlist_requests` 的 command CHECK；down 先删 import 收据再还原 CHECK）。与创建一样取 PQUO 配额锁、计入 1,000 歌单上限，成功复用 `createPlaylist`。指纹含文件名与完整文件字节。
+- 解码（`playlist_m3u.go`）：UTF-8（去 BOM）优先，不合法时按 GB18030。歌单名取第一个 `#PLAYLIST:`，没有就用文件名去扩展名，走普通歌单名规则。条目路径统一 `/`、去盘符、解 `file://` 百分号编码、折叠 `..`，再 NFC + 小写；`http(s)://` 等网络地址不参与匹配，直接记为未找到。
+- 匹配（`playlist_import.go`）：先按路径后缀——用 catalog `PlaylistPathCandidates` 按文件名取候选（present 曲目；CUE 分轨用它引用的音频文件路径），从最长后缀起取**唯一**命中；对不上且有 `#EXTINF` 时按“艺人 - 歌名”（第一个 ` - ` 切分）规范化后与界面值或原始标签相等、时长差 ≤2 秒，**恰好一首**才收（`PlaylistNameCandidates` 扫 tracks、observations、field layers；十万首以上的库会慢几秒，暂不优化）。
+- 统计恒等式：`imported = by_path + by_name = playlist.track_count`；同文件重复命中计 duplicates，超过 10,000 首计 over_limit；`unmatched` 最多 200 条、每条原文截到 300 字节，`unmatched_total` 是全部数目。收据整体必须 ≤64 KiB（`limitReceipt`）。一条都没命中返回 422 `playlist_import_empty`，不建歌单、不留收据；超 2 MiB 是 413 `playlist_file_too_large`；缺 `filename` 是 400 `invalid_input`。
+- 导出（`playlist_export.go`）：`#EXTM3U`，每首 `#EXTINF:<四舍五入秒，未知为 -1>,<艺人> - <歌名>` 加相对路径（CUE 分轨写引用的音频文件），按歌单顺序，缺失曲目照样导出；只有歌单主人能读，其他人 404。CUE 分轨与艺人名本身含 ` - ` 的曲目导出后再导入要靠歌名匹配，后者可能对不上。
+- 必测：`playlist_m3u_test.go`（解码、路径、EXTINF、后缀树、歌名窗口、收据上限）、`playlist_m3u_integration_test.go`（10,000 上限、JSONB 收据）、`httpapi/playlist_m3u_integration_test.go`（编码与顺序、匹配与重放、错误、导出往返与私有）；样本 `playlists/import`、`playlists/import-empty`。
+
 ## 4. 校验与错误矩阵
 
 信封沿平台：`{error:{code,message},request_id}`，request_id 在顶层。不得返回 SQL、路径、Cookie、收据原文或跨用户计数。

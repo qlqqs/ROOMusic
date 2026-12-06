@@ -1,22 +1,25 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ListMusic, Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { FileUp, ListMusic, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { Button, EmptyState, Pagination, Panel, QueryContent } from "../../../shared/ui";
+import { Button, EmptyState, Pagination, Panel, QueryContent, useToast } from "../../../shared/ui";
 import { AlbumGridLayout, AlbumGridSkeleton } from "../../catalog";
 import type { PlaylistSummaryDTO } from "../api/decoders";
+import { useImportPlaylists } from "../hooks/use-import-playlists";
+import { isPlaylistFile, usePlaylistFileDrop } from "../hooks/use-playlist-file-drop";
 import { usePlaylists } from "../hooks/use-playlists";
 import { playlistMetaText } from "../playlist-text";
 import { CreatePlaylistDialog } from "./create-playlist-dialog";
+import { ImportPlaylistsDialog } from "./import-playlists-dialog";
 import { PlaylistCover } from "./playlist-cover";
 import styles from "./playlists-view.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { personalMessages } from "../messages";
 
-function PlaylistCard({ playlist }: { playlist: PlaylistSummaryDTO }) {
+function PlaylistCard({ playlist, fresh }: { playlist: PlaylistSummaryDTO; fresh: boolean }) {
   return (
-    <li className={styles.item}>
+    <li className={styles.item} data-fresh={fresh || undefined}>
       <Link to="/me/playlists/$playlistId" params={{ playlistId: playlist.id }} className={styles.card}>
         <PlaylistCover playlist={playlist} />
         <span className={styles.name}>{playlist.name}</span> <span className={styles.meta}>{playlistMetaText(playlist)}</span>
@@ -28,12 +31,42 @@ function PlaylistCard({ playlist }: { playlist: PlaylistSummaryDTO }) {
 /**
  * 我的歌单：本人的歌单，按最近修改倒序，卡片显示封面、名字、曲目数与总时长。
  * “新建歌单”只要名字，建好后直接进入这个歌单。还没有歌单时“新建歌单”放在居中的空状态里，标题行不再重复。
+ * 旁边的图标按钮导入 M3U/M3U8 文件（可多选），也可以把文件拖到页面上的任何地方；每个文件建一个歌单，结果在对话框里逐个列出。
+ * 关掉结果对话框后，刚建好的歌单卡片描一圈强调色再淡出，指明新歌单在哪里。
  */
+/** 关掉导入结果后新歌单卡片强调的时长，与 playlists-view.module.css 的 fresh 动画一致。 */
+const FRESH_MS = 2400;
+
 export function PlaylistsView({ page }: { page: number }) {
   const m = useMessages(personalMessages);
   const list = usePlaylists(page);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const imports = useImportPlaylists();
+  const toaster = useToast();
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (fresh.size === 0) return;
+    const timer = window.setTimeout(() => setFresh(new Set()), FRESH_MS);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+  /** 选好或拖进来的文件：不是 .m3u/.m3u8 的不导入，弹出提示说明忽略了几个。 */
+  const take = (files: readonly File[]) => {
+    const accepted = files.filter(isPlaylistFile);
+    const ignored = files.length - accepted.length;
+    if (accepted.length === 0) toaster.show({ tone: "warning", message: m.dropNoPlaylists });
+    else if (ignored > 0) toaster.show({ message: m.dropIgnored(ignored) });
+    if (accepted.length > 0) imports.start(accepted);
+  };
+  const dragging = usePlaylistFileDrop(take);
+  const closeImports = () => {
+    setFresh(new Set(imports.jobs.flatMap((job) => (job.status === "done" ? [job.result.playlist.id] : []))));
+    imports.reset();
+  };
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const importButton = (
+    <Button variant="icon" icon={<FileUp size={18} />} label={m.importPlaylists} tooltip={m.importTooltip} onClick={() => fileInputRef.current?.click()} />
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const ready = list.data !== undefined && !list.isPlaceholderData;
   const empty = list.data !== undefined && list.data.pagination.total === 0;
@@ -57,9 +90,12 @@ export function PlaylistsView({ page }: { page: number }) {
         headingRef={headingRef}
         action={
           empty ? undefined : (
-            <Button icon={<Plus size={16} />} onClick={() => setCreating(true)}>
-              {m.newPlaylist}
-            </Button>
+            <div className={styles.actions}>
+              {importButton}
+              <Button icon={<Plus size={16} />} onClick={() => setCreating(true)}>
+                {m.newPlaylist}
+              </Button>
+            </div>
           )
         }
       >
@@ -72,18 +108,22 @@ export function PlaylistsView({ page }: { page: number }) {
                 icon={<ListMusic />}
                 title={m.noPlaylistsTitle}
                 action={
-                  <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>
-                    {m.newPlaylist}
-                  </Button>
+                  <div className={styles.actions}>
+                    <Button variant="primary" icon={<Plus size={16} />} onClick={() => setCreating(true)}>
+                      {m.newPlaylist}
+                    </Button>
+                    {importButton}
+                  </div>
                 }
               >
-                {m.noPlaylistsHint}
+                <p>{m.noPlaylistsHint}</p>
+                <p className={styles.emptyDrop}>{m.noPlaylistsDropHint}</p>
               </EmptyState>
             ) : (
               <div className={styles.results} aria-busy={list.isPlaceholderData}>
                 <AlbumGridLayout>
                   {data.items.map((playlist) => (
-                    <PlaylistCard key={playlist.id} playlist={playlist} />
+                    <PlaylistCard key={playlist.id} playlist={playlist} fresh={fresh.has(playlist.id)} />
                   ))}
                 </AlbumGridLayout>
                 <p className={styles.note}>{m.totalPlaylists(data.pagination.total)}</p>
@@ -98,6 +138,28 @@ export function PlaylistsView({ page }: { page: number }) {
           }
         </QueryContent>
       </Panel>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".m3u,.m3u8,audio/x-mpegurl,audio/mpegurl"
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length > 0) take(files);
+        }}
+      />
+      {dragging && imports.jobs.length === 0 ? (
+        <div className={styles.dropOverlay} aria-hidden="true">
+          <div className={styles.dropFrame}>
+            <FileUp className={styles.dropIcon} size={28} strokeWidth={1.5} />
+            <p className={styles.dropTitle}>{m.dropTitle}</p>
+            <p className={styles.dropHint}>{m.dropHint}</p>
+          </div>
+        </div>
+      ) : null}
+      <ImportPlaylistsDialog jobs={imports.jobs} busy={imports.busy} dropping={dragging} onRetry={imports.retry} onClose={closeImports} />
       <CreatePlaylistDialog
         open={creating}
         title={m.newPlaylist}

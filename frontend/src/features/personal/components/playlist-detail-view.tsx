@@ -2,7 +2,7 @@ import { type Announcements, closestCenter, DndContext, type DragEndEvent, Keybo
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { GripVertical, ListMusic, MoreHorizontal } from "lucide-react";
+import { Download, GripVertical, ListMusic, MoreHorizontal, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
@@ -12,7 +12,7 @@ import { Button, buttonClassName, ConfirmDialog, EmptyState, FailureNotice, fail
 import { useViewerScope } from "../../auth";
 import { trackTitleOf, useArtworkTint } from "../../catalog";
 import type { ItemMovedDTO, ItemRemovedDTO, ItemRestoredDTO, PlaylistItemDTO, PlaylistItemsPageDTO, PlaylistSummaryDTO } from "../api/decoders";
-import type { PlaylistMove } from "../api/playlists";
+import { playlistExportPath, type PlaylistMove } from "../api/playlists";
 import type { CommandCallbacks } from "../hooks/use-idempotent-command";
 import { PLAYLIST_ITEMS_PAGE_SIZE, usePlaylistCommands, usePlaylistDetail, usePlaylistItems } from "../hooks/use-playlists";
 import { overLimitText, playlistDurationText, playlistFailureMessages } from "../playlist-text";
@@ -36,6 +36,16 @@ type PlaylistDetailViewProps = {
   renderTrackActions: (item: PlaylistItemDTO, actions: readonly MenuAction[]) => ReactNode;
 };
 
+
+/** 导出为 .m3u8：附件响应，交给浏览器下载，不经过 JSON 请求。 */
+function downloadPlaylist(playlistId: string) {
+  const link = document.createElement("a");
+  link.href = playlistExportPath(playlistId);
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
 
 function NotFound() {
   const m = useMessages(personalMessages);
@@ -225,7 +235,10 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
             iconOnly
             icon={<MoreHorizontal size={16} />}
             label={m.playlistActions}
-            actions={[{ id: "delete", label: m.deletePlaylist, disabled: state === undefined, onSelect: () => setDeleting(true) }]}
+            actions={[
+              { id: "export", label: m.exportPlaylist, icon: <Download size={16} />, onSelect: () => downloadPlaylist(playlistId) },
+              { id: "delete", label: m.deletePlaylist, icon: <Trash2 size={16} />, disabled: state === undefined, onSelect: () => setDeleting(true) },
+            ]}
           />,
         )}
       />

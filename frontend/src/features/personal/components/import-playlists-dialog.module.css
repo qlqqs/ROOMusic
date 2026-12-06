@@ -1,0 +1,305 @@
+/*
+ * 导入歌单：每个文件一行，三列——状态图标、歌单名（未建成时是文件名）、右对齐的“收入 / 条目”。
+ * 下面的细计量条与说明从第二列起排，和名字左对齐；没对上的条目在说明行右侧展开。
+ */
+.jobs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  list-style: none;
+  outline: 1.5px dashed transparent;
+  outline-offset: 4px;
+  transition: outline-color var(--duration-fast) var(--ease-standard);
+}
+
+.jobs:focus {
+  outline-color: transparent;
+}
+
+.jobs[data-dropping] {
+  outline-color: var(--color-accent-600);
+}
+
+.job {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.job:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.job:last-child {
+  padding-bottom: 0;
+}
+
+/* 图标与名字的第一行居中对齐：名字 15px、行高 1.45，图标 16px。 */
+.glyph {
+  display: flex;
+  align-self: start;
+  height: calc(var(--fs-15) * var(--lh-ui));
+  align-items: center;
+}
+
+.waiting {
+  color: var(--text-secondary);
+}
+
+.ok {
+  color: var(--color-success);
+}
+
+.alert {
+  color: var(--color-warning);
+}
+
+.playlist,
+.file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-15);
+  line-height: var(--lh-ui);
+}
+
+.playlist {
+  color: var(--text-primary);
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  text-decoration: none;
+}
+
+.playlist:hover {
+  color: var(--text-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.job[data-status="waiting"] .file {
+  color: var(--text-secondary);
+}
+
+.figure {
+  justify-self: end;
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-ui);
+  white-space: nowrap;
+}
+
+.figure:has(button) {
+  align-self: center;
+  margin: -6px -8px -6px 0;
+}
+
+.of {
+  color: var(--text-secondary);
+}
+
+/* 第二列到最后一列：计量条、说明、展开的列表与提示文字。 */
+.span,
+.meta,
+.linesBox,
+.quiet,
+.error {
+  grid-column: 2 / -1;
+}
+
+.span {
+  padding: var(--space-1) 0 2px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.source {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 图例小块：与计量条同样的斜纹与灰色，把说明和条上的那一段对上。 */
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.swatch[data-pattern="stripe"] {
+  background: repeating-linear-gradient(-45deg, var(--color-accent-700) 0 2px, var(--color-accent-400) 2px 4px);
+}
+
+.swatch[data-pattern="muted"] {
+  background: var(--color-neutral-600);
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: -2px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.toggle:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.chevron {
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.toggle[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.quiet,
+.error {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
+
+.error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--color-warning);
+}
+
+/* 没对上的条目：浅底、细线分行，最多约八行高，超出在框内滚动。 */
+.linesBox {
+  margin-top: var(--space-2);
+  max-height: 296px;
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--color-hover);
+  overscroll-behavior: contain;
+}
+
+.linesBox[hidden] {
+  display: none;
+}
+
+.lines {
+  margin: 0;
+  padding: 0 var(--space-3);
+  list-style: none;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.line:first-child {
+  border-top: 0;
+}
+
+.lineIcon {
+  align-self: start;
+  margin-top: 3px;
+  color: var(--text-secondary);
+}
+
+.lineMain {
+  display: grid;
+  min-width: 0;
+}
+
+.lineName,
+.lineUrl {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.lineUrl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lineDir {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lineNo {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.firstOf {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.summary {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobs,
+  .chevron {
+    transition: none;
+  }
+}

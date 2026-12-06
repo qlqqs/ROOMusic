@@ -24,6 +24,8 @@ var (
 	ErrRevisionConflict       = errors.New("playlist revision conflict")
 	ErrFavoritesChanged       = errors.New("favorites changed")
 	ErrIdempotencyConflict    = errors.New("personal idempotency conflict")
+	ErrPlaylistImportEmpty    = errors.New("no matching playlist tracks")
+	ErrPlaylistFileTooLarge   = errors.New("playlist file too large")
 	ErrPlaylistLimit          = errors.New("playlist limit reached")
 	ErrTrackLimit             = errors.New("playlist track limit reached")
 	ErrArtistCatalogPreparing = errors.New("artist catalog preparing")
@@ -94,6 +96,8 @@ type Command struct {
 	Token            string   `json:"token"`
 	Action           string   `json:"action"`
 	BeforeItemID     *string  `json:"before_item_id"`
+	Filename         string   `json:"filename,omitempty"`
+	FileBytes        []byte   `json:"file_bytes,omitempty"`
 }
 
 // Result 保存首次业务响应；传输层按 Status 和 Body 原样呈现，重放不重新投影。
