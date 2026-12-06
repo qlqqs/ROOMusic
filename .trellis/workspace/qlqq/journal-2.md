@@ -1781,3 +1781,38 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 112: 诊断信息补设置摘要，专辑页复制整理信息
+<!-- trellis-session: v=2 fp=3abf2298ad067e68 -->
+
+**Date**: 2026-12-06
+**Task**: 诊断信息补设置摘要，专辑页复制整理信息
+**Branch**: `qlqqs/diagnostics-curation-report`
+
+### Summary
+
+诊断导出加 features 与 problem_logs；新增专辑整理报告接口与专辑页「复制整理信息」；超 60000 字符改下载；issue 模板合并整理信息
+
+### Main Changes
+
+- 后端：features 摘要、日志 MinLevel、release-groups 整理报告（共同标签、脱敏、错误码、300 文件与 30 秒上限）
+- 前端：useReportExport 泛化，专辑页管理菜单加复制整理信息，顶部提示
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `44dcaf39` | feat(diagnostics): 诊断信息补设置摘要，专辑页复制整理信息 |
+
+### Testing
+
+- [OK] diagnostics 包、catalog/app/steward httpapi/apitools 整包单测、三个 PostgreSQL 诊断集成用例、api-contract 1067 条、专辑页 5 条、关于页与解码器 62 条、typecheck、eslint
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- TODO：管家按条件建歌单
