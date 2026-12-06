@@ -33,6 +33,14 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 				"basis": field.Basis, "status": field.Status, "review": presentReview(field.Review),
 			})
 		}
+		var artworkUnselected any
+		if issue := issues.ArtworkUnselected; issue != nil {
+			artworkUnselected = map[string]any{"basis": issue.Basis, "status": issue.Status, "review": presentReview(issue.Review), "reason": issue.Reason, "attachments": issue.Attachments}
+		}
+		var artworkMissing any
+		if issue := issues.ArtworkMissing; issue != nil {
+			artworkMissing = map[string]any{"basis": issue.Basis, "status": issue.Status, "review": presentReview(issue.Review), "reason": issue.Reason, "links": issue.Links}
+		}
 		var grouping, missing, unidentified, shelved any
 		if u := issues.Unidentified; u != nil {
 			unidentified = map[string]any{"mode": u.Mode, "method": u.Method, "basis": u.Basis, "status": u.Status, "review": presentReview(u.Review)}
@@ -60,7 +68,7 @@ func issueReader(store *governance.Store) func(context.Context, input) (any, err
 		return map[string]any{
 			"release_id": issues.ReleaseID, "group_id": issues.GroupID, "revision": issues.Revision,
 			"release": issues.Release, "edition": issues.Edition, "fields": fields,
-			"grouping": grouping, "missing_tracks": missing, "unidentified": unidentified, "correction_shelved": shelved,
+			"artwork_unselected": artworkUnselected, "artwork_missing": artworkMissing, "grouping": grouping, "missing_tracks": missing, "unidentified": unidentified, "correction_shelved": shelved,
 		}, nil
 	}
 }

@@ -1,0 +1,67 @@
+/* 左栏现在的封面固定宽度，右栏附图网格占满；窄屏上下排，现在的封面缩小并排在一行里。 */
+.layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.now {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin: 0;
+  padding-right: var(--space-6);
+  border-right: 1px solid var(--color-divider);
+}
+
+/* 封面组件自带裱边，这里只给宽度。 */
+.nowFrame {
+  display: block;
+  width: 100%;
+}
+
+.caption {
+  font-size: var(--fs-12);
+}
+
+.choices {
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .now {
+    grid-template-columns: 72px auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 0 var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-divider);
+  }
+}
+
+/* 拖着图片经过对话框：整块淡金底加虚线框，中间一枚“加图片”图标。 */
+.dropHint {
+  position: absolute;
+  inset: -8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--color-accent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 90%, var(--color-accent));
+  color: var(--color-accent-700);
+  pointer-events: none;
+}
+
+.emptyText {
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}

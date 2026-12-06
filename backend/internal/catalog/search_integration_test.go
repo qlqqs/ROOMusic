@@ -327,6 +327,7 @@ func TestPostgreSQLSearchEffectiveFieldsAndGroupAttention(t *testing.T) {
 	f.decision(representative.releaseID, "source_type", "uncertain_apply")
 	f.correct(member.releaseID, "title", "修正标题")
 	f.correct(member.releaseID, "album_artist", "修正艺人")
+	testsupport.PendingArtworkFixture(t, f.database, representative.releaseID, member.releaseID)
 	testsupport.CompleteAttentionFixture(t, f.database, representative.releaseID, member.releaseID)
 	for _, query := range []string{"修正标题", "修正艺人"} {
 		if got := searchFixturePage(t, f.store, "albums", query); got.Pagination.Total != 1 {

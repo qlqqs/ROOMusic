@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -104,6 +105,7 @@ func testCorrectionRedoReplacement(t *testing.T) {
 	f.enable(t)
 	app := f.application
 	release, track := seedCorrectionRelease(t, app, f.rootID, "首轮专辑", "扫描专辑")
+	requireCurationOK(t, artwork.NewStore(app.dataDirectory).Save(t.Context(), app.database, release, externalFixturePNG(t, 4, 4), "embedded"))
 	mustExec(t, app, `UPDATE releases SET label='扫描厂牌',year=2020 WHERE id=$1`, release)
 	mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[
 		{"key":"COMMENT","value":"扫描厂牌"},{"key":"COMMENT","value":"首轮厂牌"},{"key":"COMMENT","value":"新厂牌"},

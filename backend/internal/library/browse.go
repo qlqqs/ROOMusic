@@ -29,7 +29,7 @@ type LibraryDirectoryEntry struct {
 
 // ListLibraryDirectory 返回按名称排序的一页直接子项及过滤后的总数。
 func (s *Service) ListLibraryDirectory(ctx context.Context, rootID, relative string, page, pageSize int) ([]LibraryDirectoryEntry, int, error) {
-	root, filter, err := s.openBrowseRoot(ctx, rootID, relative)
+	root, filter, err := openBrowseRoot(ctx, s.database, rootID, relative)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -96,13 +96,13 @@ func (s *Service) ListLibraryDirectory(ctx context.Context, rootID, relative str
 	return items, len(visible), nil
 }
 
-func (s *Service) openBrowseRoot(ctx context.Context, rootID, relative string) (*os.Root, scanFilter, error) {
+func openBrowseRoot(ctx context.Context, q RootQuerier, rootID, relative string) (*os.Root, scanFilter, error) {
 	if relative != "" && (relative == "." || !fs.ValidPath(relative) || strings.ContainsRune(relative, '\x00') || len(relative) > 4096) {
 		return nil, scanFilter{}, ErrInvalidLibraryPath
 	}
 	var location string
 	var encoded []byte
-	err := s.database.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT r.path,to_json(ARRAY(SELECT e.relative_path FROM library_root_exclusions e WHERE e.root_id=r.id))
 FROM library_roots r WHERE r.id=$1::uuid AND r.status='active'`, rootID).Scan(&location, &encoded)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -161,11 +161,11 @@ func openBrowseDirectory(root *os.Root, relative string) (*os.Root, error) {
 	return root, nil
 }
 
-func (s *Service) openBrowseFile(ctx context.Context, rootID, relative string) (*os.File, int64, error) {
+func openBrowseFile(ctx context.Context, q RootQuerier, rootID, relative string) (*os.File, int64, error) {
 	if relative == "" {
 		return nil, 0, ErrInvalidLibraryPath
 	}
-	root, _, err := s.openBrowseRoot(ctx, rootID, relative)
+	root, _, err := openBrowseRoot(ctx, q, rootID, relative)
 	if err != nil {
 		return nil, 0, err
 	}

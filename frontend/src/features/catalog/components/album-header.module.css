@@ -15,6 +15,7 @@
 
 /* 窄容器（手机）：封面放大到 250px 居中，文字与操作行一起居中；宽容器里封面在左（见文件末尾的容器查询）。 */
 .cover {
+  position: relative;
   justify-self: center;
   width: min(100%, 250px);
 }

@@ -51,7 +51,7 @@ func (s *Service) ReadLibraryFile(ctx context.Context, rootID, relative string) 
 }
 
 func (s *Service) readLibraryFile(ctx context.Context, rootID, relative string, limit int, thumbnail bool) (LibraryFileRead, error) {
-	file, size, err := s.openBrowseFile(ctx, rootID, relative)
+	file, size, err := openBrowseFile(ctx, s.database, rootID, relative)
 	if err != nil {
 		return LibraryFileRead{}, err
 	}

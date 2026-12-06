@@ -28,17 +28,18 @@ type Matcher interface {
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
 }
 type Handlers struct {
-	redo       *curation.RedoRunner
-	candidates curation.ExceptionResolver
-	matcher    Matcher
-	model      curation.ModelScheduler
-	program    curation.ProgramStatus
-	versions   curation.RuleVersions
-	sources    *curation.Sources
-	writer     *curation.Writer
-	reverter   *curation.Reverter
-	guard      *identity.Guard
-	logger     *slog.Logger
+	readAttachment curation.AttachmentReader
+	redo           *curation.RedoRunner
+	candidates     curation.ExceptionResolver
+	matcher        Matcher
+	model          curation.ModelScheduler
+	program        curation.ProgramStatus
+	versions       curation.RuleVersions
+	sources        *curation.Sources
+	writer         *curation.Writer
+	reverter       *curation.Reverter
+	guard          *identity.Guard
+	logger         *slog.Logger
 }
 
 func New(writer *curation.Writer, reverter *curation.Reverter, sources *curation.Sources, program curation.ProgramStatus, model curation.ModelScheduler, matcher Matcher, candidates curation.ExceptionResolver, versions curation.RuleVersions, guard *identity.Guard, logger *slog.Logger) *Handlers {
@@ -52,6 +53,7 @@ func (h *Handlers) WithRedoRunner(redo *curation.RedoRunner) *Handlers {
 
 func (h *Handlers) Register(mux *http.ServeMux) {
 	h.registerArtistMedia(mux)
+	h.registerReleaseArtwork(mux)
 	const base = "/api/v1/admin/curation"
 	if h.redo != nil {
 		mux.HandleFunc("GET "+base+"/redo/preview", h.admin(h.redoPreview))

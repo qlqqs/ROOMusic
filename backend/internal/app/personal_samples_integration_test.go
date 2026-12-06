@@ -17,6 +17,7 @@ import (
 // 样本全部经过真实 app handler；仅对本能力清单写入，绝不清空共享样本目录。
 func TestPostgreSQLPersonalAPIResponseSamples(t *testing.T) {
 	f := newPersonalFixture(t, 3)
+	testsupport.PendingArtworkFixture(t, f.app.database, f.releases...)
 	testsupport.CompleteAttentionFixture(t, f.app.database, f.releases...)
 	recorder := newAPISampleRecorder(t, f.app)
 	recorder.forbid(f.user.token)

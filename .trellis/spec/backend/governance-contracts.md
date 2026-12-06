@@ -254,6 +254,12 @@ app注入 `RefreshArtistResolution(ctx,tx,mapping)`；治理不得直接访问pe
 
 I1 来源读取仍遵循[艺人合同](./artist-contracts.md)，不改治理记录或 revision。
 
+## 人工封面（迁移 0162）
+
+- 人工层的 artwork 只接受 artwork 存储中已存在的键（`governance.ValidateArtworkRef`，写事务内加锁核对）。PATCH corrections、`correct_release` 与可编辑曲目的 artwork 都经过这道校验；网址、`{root_id,path}` 或不存在的键返回 `invalid_correction`，提示改用设封面功能。
+- 设封面走 `PUT /api/v1/releases/{id}/artwork`（附图：`root_id`+`path`，必须是该发行 `kind='image'` 的附件；外部：`provider`+`kind`+`external_id`，后端经 `CoverFinder` 取正封面，不接受 URL）、`PUT …/artwork/upload`（multipart，只给界面，管家排除）与 `DELETE …/artwork`（恢复自动）。都在 `operations.Run` 内执行，带版本号与幂等键，可撤销；被替换的人工图放进 `artwork_retained`。
+- `manual_artwork_resources` 登记人工引用的 MIME 与尺寸，供显示摘要；存储清理把扫描、外部、人工与撤销保留的引用都算作在用。
+
 ## 曲目修正（人工层）
 
 管理员通过 `GET /api/v1/tracks/{id}/corrections` 读取一首在库曲目的 `track_id`、当前 `release_id`、曲目人工版本 `revision` 和 `fields`。字段以 `title`、`artist` 开头，其余按声明次序排列，每项含 `field`、`scan_value`、`correction`、`auto`、`effective_value`、`uncertain`。后者取扫描观察的推断标记。没有意图时对应层返回 JSON null。管理员校验先于 UUID 校验，曲目缺失或不存在返回 404。

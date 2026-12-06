@@ -410,6 +410,7 @@ func TestPostgreSQLConfirmingTheScannedValueClearsAttention(t *testing.T) {
 	fixture.decision(release.releaseID, "title", "uncertain_apply")
 	fixture.decision(release.releaseID, "artist", "uncertain_apply")
 	fixture.decision(release.releaseID, "year", "uncertain_apply")
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	attention := func() int64 {
 		t.Helper()

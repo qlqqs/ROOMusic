@@ -456,7 +456,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		curation.ArtistManualImageOperations(curationWriter), curation.ArtistManualBioOperations(curationWriter), curation.ArtistLinkOperations(curationWriter),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(curationWriter)),
 		curation.WithFieldArtistLinks(governance.TrackAutoCorrectionOperations(curationWriter)),
-		governance.CorrectionOperations(), governance.TrackCorrectionOperations(), governance.GroupChangeOperations(curationWriter), governance.GroupDefaultOperations(),
+		curationWriter.ReleaseCorrectionOperations(), governance.TrackCorrectionOperations(), governance.GroupChangeOperations(curationWriter), governance.GroupDefaultOperations(),
 		governance.IssueReviewOperations(), governance.ClaimOperations(),
 		governance.ReleaseMergeOperations(operations.TypeReleaseMerge, curationWriter), governance.ReleaseMergeOperations(operations.TypeReleaseAutoMerge, curationWriter)}
 	for _, kind := range governance.ArtistOperations(artistGovernance, curationWriter) {
@@ -490,7 +490,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	reportSettings.registerReports(diagnosticService, catalogStore, libraryService)
 	diagnosticsapi.Register(mux, guard, diagnosticService, logger)
-	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	coversStore := artwork.NewStore(settings.DataDirectory)
+	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {
@@ -520,14 +521,13 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	} else {
 		close(redoDone)
 	}
-	curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).Register(mux)
+	curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment).Register(mux)
 	playbackapi.New(guard, playbackService, lifecycle, logger, playbackapi.Options{
 		AnalysisProgress: progress,
 	}).Register(mux)
 	listeningapi.New(guard, listeningService).Register(mux)
 	scrobblingapi.Register(mux, guard, scrobbleService)
 	personalapi.New(guard, personalService).Register(mux)
-	coversStore := artwork.NewStore(settings.DataDirectory)
 	readArtwork := func(ctx context.Context, id string, head bool) (string, []byte, error) {
 		resource, err := coversStore.Lookup(ctx, database, id)
 		if err != nil || head {

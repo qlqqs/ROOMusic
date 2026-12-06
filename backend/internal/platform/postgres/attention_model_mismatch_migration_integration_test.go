@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
@@ -98,13 +97,14 @@ func TestPostgreSQLRemoveMismatchAttentionMigrationRoundTrip(t *testing.T) {
 	check := func(step string, wantMismatch bool, wantCount int64) {
 		t.Helper()
 		var mismatch, uncertain bool
+		var count int64
 		err := db.QueryRowContext(t.Context(), `SELECT
 		 EXISTS(SELECT FROM catalog_attention_items WHERE release_id=$1 AND field='label' AND kind='model_external_mismatch'),
-		 EXISTS(SELECT FROM catalog_attention_items WHERE release_id=$1 AND field='year' AND kind='uncertain')`, release).Scan(&mismatch, &uncertain)
-		summary, summaryErr := catalog.NewStore(db).LoadReleaseSummary(t.Context(), release)
-		if err != nil || summaryErr != nil || mismatch != wantMismatch || !uncertain || summary.AttentionCount != wantCount {
-			t.Fatalf("%s：差异项=%t（期望 %t），年份关注项=%t，计数=%d（期望 %d），错误 %v / %v",
-				step, mismatch, wantMismatch, uncertain, summary.AttentionCount, wantCount, err, summaryErr)
+		 EXISTS(SELECT FROM catalog_attention_items WHERE release_id=$1 AND field='year' AND kind='uncertain'),
+         (SELECT count(*) FROM catalog_attention_reviews WHERE release_id=$1 AND NOT reviewed)`, release).Scan(&mismatch, &uncertain, &count)
+		if err != nil || mismatch != wantMismatch || !uncertain || count != wantCount {
+			t.Fatalf("%s：差异项=%t（期望 %t），年份关注项=%t，计数=%d（期望 %d），错误 %v",
+				step, mismatch, wantMismatch, uncertain, count, wantCount, err)
 		}
 	}
 	check("0133 初始", true, 2)

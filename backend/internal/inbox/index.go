@@ -14,9 +14,11 @@ var indexSQL = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
  SELECT id,greatest(i.open_at,s.at) at,
  array_remove(ARRAY[
  CASE WHEN s.id IS NOT NULL OR i.open_unidentified>0 THEN 'source' END,
+ CASE WHEN i.open_artwork_missing+i.open_artwork_unselected>0 THEN 'artwork' END,
  CASE WHEN i.open_fields>0 THEN 'fields' END,CASE WHEN i.open_grouping>0 THEN 'grouping' END,
  CASE WHEN i.open_missing>0 THEN 'missing_tracks' END,CASE WHEN i.open_correction_shelved>0 THEN 'correction_shelved' END],NULL) categories,
  jsonb_build_object('source',CASE WHEN s.id IS NOT NULL OR i.open_unidentified>0 THEN jsonb_build_object('state',coalesce(s.state,'unidentified'),'candidates',coalesce(s.candidates,0)) END,
+ 'artwork',CASE WHEN i.open_artwork_missing>0 THEN 'artwork_missing' WHEN i.open_artwork_unselected>0 THEN 'artwork_unselected' END,
  'fields',coalesce(i.open_fields,0),'plugin',coalesce(i.open_plugin_unverified,0),'grouping',coalesce(i.open_grouping>0,false),
  'missing_tracks',coalesce(i.open_missing,0),'correction_shelved',coalesce(i.open_correction_shelved>0,false)) detail
  FROM issues i FULL JOIN sources s USING(id)),

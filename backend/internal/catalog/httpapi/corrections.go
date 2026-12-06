@@ -134,11 +134,11 @@ func (handlers *Handlers) patchCorrection(responseWriter http.ResponseWriter, re
 	spec := operations.Spec{ActorID: actor.ID, Key: key, RequestID: request.Header.Get("X-Request-ID")}
 	var execute operations.Executor
 	if track {
-		correction := governance.TrackCorrectionRequest{TrackID: id, ExpectedRevision: body.ExpectedRevision, Changes: changes}
+		correction := governance.TrackCorrectionRequest{TrackID: id, BindArtwork: handlers.artwork.BindManualRef, ExpectedRevision: body.ExpectedRevision, Changes: changes}
 		spec.Type, spec.Fingerprint = governance.TypeTrackCorrection, correction.Fingerprint()
 		execute = governance.TrackCorrectionExecutor(correction)
 	} else {
-		correction := governance.CorrectionRequest{ReleaseID: id, ExpectedRevision: body.ExpectedRevision, Changes: changes}
+		correction := governance.CorrectionRequest{ReleaseID: id, BindArtwork: handlers.artwork.BindManualRef, ExpectedRevision: body.ExpectedRevision, Changes: changes}
 		spec.Type, spec.Fingerprint = operations.TypeReleaseCorrection, correction.Fingerprint()
 		execute = governance.CorrectionExecutor(correction)
 	}

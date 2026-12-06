@@ -29,6 +29,11 @@ func artistMediaCommand(t *testing.T, app *integrationTestApplication, user *int
 
 func artistImageUpload(t *testing.T, app *integrationTestApplication, user *integrationTestUser, artist, key string, revision int64, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
+	return imageUpload(t, app, user, "/api/v1/artists/"+artist+"/image", key, revision, data)
+}
+
+func imageUpload(t *testing.T, app *integrationTestApplication, user *integrationTestUser, path, key string, revision int64, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	requireCurationOK(t, form.WriteField("expected_revision", fmt.Sprint(revision)))
@@ -38,7 +43,7 @@ func artistImageUpload(t *testing.T, app *integrationTestApplication, user *inte
 	requireCurationOK(t, err)
 	requireCurationOK(t, form.Close())
 
-	req := httptest.NewRequest(http.MethodPut, app.origin+"/api/v1/artists/"+artist+"/image", &body)
+	req := httptest.NewRequest(http.MethodPut, app.origin+path, &body)
 	req.Header.Set("Origin", app.origin)
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	req.Header.Set("Idempotency-Key", key)

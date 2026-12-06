@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -28,6 +29,7 @@ func refreshAttentionFixture(t *testing.T, f *correctionFixture, ids ...string) 
 
 func setAttentionWorkState(f *correctionFixture, id, status string) {
 	f.t.Helper()
+	testsupport.PendingArtworkFixture(f.t, f.database, id)
 	f.exec(`INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
 		VALUES('release',$1,1,'synthetic-attention',$2)
 		ON CONFLICT(subject,target_id) DO UPDATE SET status=excluded.status`, id, status)

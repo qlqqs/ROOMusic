@@ -1,5 +1,7 @@
 {
   "body": {
+    "artwork_missing": null,
+    "artwork_unselected": null,
     "correction_shelved": null,
     "edition": null,
     "fields": [

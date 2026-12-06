@@ -163,13 +163,13 @@ const groupDefaultResultDecoder = d.object({
 });
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
-export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type", "unidentified", "correction_shelved"] as const;
+export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type", "unidentified", "correction_shelved", "artwork_unselected", "artwork_missing"] as const;
 const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified", "plugin_unverified"] as const;
 type FieldIssueKind = (typeof FIELD_ISSUE_KINDS)[number];
 export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
 const issueKeyDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|plugin_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|artwork_unselected|artwork_missing|(uncertain|model_rejected|model_unverified|plugin_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>;
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
@@ -206,6 +206,8 @@ const issueCountsDecoder = d.object({
   missing_tracks: d.integer({ min: 0 }),
   unidentified: d.integer({ min: 0, max: 1 }),
   correction_shelved: d.integer({ min: 0, max: 1 }),
+  artwork_unselected: d.integer({ min: 0, max: 1 }),
+  artwork_missing: d.integer({ min: 0, max: 1 }),
 });
 const issueSummaryCountsDecoder = d.object({
   all: d.integer({ min: 0 }),
@@ -214,6 +216,8 @@ const issueSummaryCountsDecoder = d.object({
   missing_tracks: d.integer({ min: 0 }),
   unidentified: d.integer({ min: 0 }),
   correction_shelved: d.integer({ min: 0 }),
+  artwork_unselected: d.integer({ min: 0 }),
+  artwork_missing: d.integer({ min: 0 }),
 });
 
 // 插件资料未核对的条目才有：是哪个插件给的（名称是插件作者写的不可信文本）。列表与详情共用。
@@ -332,6 +336,23 @@ const correctionShelvedIssueDecoder = d.object({
   review: d.nullable(issueReviewDecoder),
 });
 
+// 缺封面：有附图却没选出封面（列出附图的相对路径与尺寸），或没有附图、外部来源也没补上（列出已有的外部对应）。
+const MAX_ARTWORK_ATTACHMENTS = 200;
+const artworkUnselectedIssueDecoder = d.object({
+  attachments: d.array(d.object({ path: issueTextDecoder, width: d.integer({ min: 1 }), height: d.integer({ min: 1 }) }), { min: 1, max: MAX_ARTWORK_ATTACHMENTS }),
+  basis: basisDecoder,
+  status: d.oneOf(ISSUE_STATUSES),
+  reason: d.nullable(d.string({ max: 1000 })),
+  review: d.nullable(issueReviewDecoder),
+});
+const artworkMissingIssueDecoder = d.object({
+  links: d.array(d.object({ source: d.string({ min: 1, max: 100 }), external_id: d.string({ min: 1, max: 128 }) }), { max: 100 }),
+  basis: basisDecoder,
+  status: d.oneOf(ISSUE_STATUSES),
+  reason: d.nullable(d.string({ max: 1000 })),
+  review: d.nullable(issueReviewDecoder),
+});
+
 // 一个版本的全部问题：release 是版本摘要（页面的标题与“需要关注”），edition 是版本说明；
 // status 为 open 而 review 不为 null，就是“核对之后情况变了”。
 const releaseIssuesDecoder = d.object({
@@ -345,6 +366,36 @@ const releaseIssuesDecoder = d.object({
   missing_tracks: d.nullable(missingTracksIssueDecoder),
   unidentified: d.nullable(unidentifiedIssueDecoder),
   correction_shelved: d.nullable(correctionShelvedIssueDecoder),
+  artwork_unselected: d.nullable(artworkUnselectedIssueDecoder),
+  artwork_missing: d.nullable(artworkMissingIssueDecoder),
+});
+
+// 发行的图片附件（管理员，更换封面用）：revision 是发行的人工修改版本号；manual_ref 是当前手动封面（没有为 null），
+// 手动封面来自附图时 manual_path 是那张附图的相对路径。缩略图地址是同源的库根图片接口。
+const releaseAttachmentsDecoder = d.object({
+  release_id: d.uuid(),
+  revision: d.integer({ min: 1 }),
+  manual_ref: d.nullable(d.string({ min: 1, max: 200 })),
+  manual_path: d.nullable(d.string({ min: 1, max: 4096 })),
+  items: d.array(
+    d.object({ root_id: d.uuid(), path: d.string({ min: 1, max: 4096 }), width: d.integer({ min: 1 }), height: d.integer({ min: 1 }), thumbnail_url: d.string({ min: 1, max: 8192 }) }),
+    { max: MAX_ARTWORK_ATTACHMENTS },
+  ),
+});
+// 设封面、上传或恢复自动的结果：新的版本号、这次操作（撤销用）、手动封面与现在显示的封面（恢复自动后可能没有）。
+const releaseArtworkResultDecoder = d.object({
+  release_id: d.uuid(),
+  revision: d.integer({ min: 1 }),
+  operation_id: d.uuid(),
+  manual_ref: d.nullable(d.string({ min: 1, max: 200 })),
+  artwork: d.nullable(d.object({ resource_id: d.string({ min: 1, max: 200 }), mime: d.string({ min: 1, max: 100 }), width: d.integer({ min: 1 }), height: d.integer({ min: 1 }) })),
+});
+// 外部来源正封面的预览（只读，管家用）：原图尺寸与缩小后的图片。
+const externalCoverDecoder = d.object({
+  width: d.integer({ min: 1 }),
+  height: d.integer({ min: 1 }),
+  mime: d.string({ min: 1, max: 100 }),
+  preview: d.string({ min: 1, max: Number.MAX_SAFE_INTEGER }),
 });
 
 // 操作记录（管理员）。type 是记录自己的类型；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
@@ -525,7 +576,7 @@ const issueReviewChangesDecoder = d.object({
 // （含历史上的 model_external_mismatch 与 model_rejected:model_output）。
 const claimIssueDecoder = d.string({
   max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|(uncertain|model_rejected|model_unverified|plugin_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
+  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|artwork_unselected|artwork_missing|(uncertain|model_rejected|model_unverified|plugin_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
 }) as d.Decoder<ReviewableIssue>; // 历史核对里的 model_external_mismatch 键在类型上按字段级键处理
 // 认领迁移的发行修正可以是编辑发行信息里的任何字段（含外部资料补上的那些，如 album_types、status）。
 const claimReleaseField = d.oneOf(releaseManualFields);
@@ -1179,6 +1230,9 @@ export const decodeGroupDefaultResult = d.defineDecoder(groupDefaultResultDecode
 export const decodeIssueReviewResult = d.defineDecoder(issueReviewResultDecoder);
 export const decodeIssuePage = d.defineDecoder(issuePageDecoder);
 export const decodeReleaseIssues = d.defineDecoder(releaseIssuesDecoder);
+export const decodeReleaseAttachments = d.defineDecoder(releaseAttachmentsDecoder);
+export const decodeReleaseArtworkResult = d.defineDecoder(releaseArtworkResultDecoder);
+export const decodeExternalCover = d.defineDecoder(externalCoverDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
 export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);
 export const decodeBatchRevert = d.defineDecoder(batchRevertDecoder);
@@ -1215,6 +1269,9 @@ export const decodeCorrectionRetry = d.defineDecoder(d.object({ count: d.integer
 export type UnidentifiedIssueDTO = d.Infer<typeof unidentifiedIssueDecoder>;
 export type CorrectionShelvedIssueDTO = d.Infer<typeof correctionShelvedIssueDecoder>;
 export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
+export type ReleaseAttachmentsDTO = d.Infer<typeof releaseAttachmentsDecoder>;
+export type ReleaseAttachmentDTO = ReleaseAttachmentsDTO["items"][number];
+export type ReleaseArtworkResultDTO = d.Infer<typeof releaseArtworkResultDecoder>;
 export type DefaultVersionDTO = d.Infer<typeof defaultVersionDecoder>;
 export type OperationItemDTO = d.Infer<typeof operationItemDecoder>;
 export type OperationGroupDTO = d.Infer<typeof operationGroupDecoder>;

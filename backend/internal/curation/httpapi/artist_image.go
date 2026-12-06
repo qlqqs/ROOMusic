@@ -17,7 +17,7 @@ import (
 const artistImageLimit = 16 << 20
 
 func (h *Handlers) putArtistImage(w http.ResponseWriter, r *http.Request, cmd curation.ArtistEditRequest) {
-	data, revision, err := readArtistImage(w, r)
+	data, revision, err := readImageUpload(w, r)
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
@@ -32,7 +32,7 @@ func (h *Handlers) putArtistImage(w http.ResponseWriter, r *http.Request, cmd cu
 	h.respond(w, r, result.Response, err)
 }
 
-func readArtistImage(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
+func readImageUpload(w http.ResponseWriter, r *http.Request) ([]byte, int64, error) {
 	controller := http.NewResponseController(w)
 	if err := controller.SetReadDeadline(time.Now().Add(time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return nil, 0, err

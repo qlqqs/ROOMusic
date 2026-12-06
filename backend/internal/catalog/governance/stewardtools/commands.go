@@ -40,14 +40,14 @@ func (a adapter) command(name string, raw json.RawMessage) (command, error) {
 		if err != nil {
 			return command{}, err
 		}
-		c := governance.TrackCorrectionRequest{ReleaseID: p.ReleaseID, TrackID: strings.ToLower(p.TrackID), ExpectedRevision: p.ExpectedRevision, Changes: changes}
+		c := governance.TrackCorrectionRequest{ReleaseID: p.ReleaseID, TrackID: strings.ToLower(p.TrackID), ExpectedRevision: p.ExpectedRevision, Changes: changes, BindArtwork: a.bindArtwork}
 		return command{governance.TypeTrackCorrection, c.Fingerprint(), governance.TrackCorrectionExecutor(c)}, nil
 	case "correct_release":
 		changes, err := governance.ParseCorrectionChanges(p.Changes)
 		if err != nil {
 			return command{}, err
 		}
-		c := governance.CorrectionRequest{ReleaseID: p.ReleaseID, ExpectedRevision: p.ExpectedRevision, Changes: changes}
+		c := governance.CorrectionRequest{ReleaseID: p.ReleaseID, ExpectedRevision: p.ExpectedRevision, Changes: changes, BindArtwork: a.bindArtwork}
 		return command{operations.TypeReleaseCorrection, c.Fingerprint(), governance.CorrectionExecutor(c)}, nil
 	case "change_release_group":
 		if (p.Action == "join" && !uuid.Valid(p.GroupID)) || (p.Action == "detach" && p.GroupID != "") || (p.Action != "join" && p.Action != "detach") {
@@ -69,7 +69,11 @@ func (a adapter) command(name string, raw json.RawMessage) (command, error) {
 		if !governance.ReviewableIssue(p.Issue) || (p.Action == "review" && p.BasisToken == "") || (p.Action == "unreview" && fields["basis_token"] != nil) || (p.Action != "review" && p.Action != "unreview") {
 			return command{}, invalid()
 		}
-		c := governance.IssueReviewRequest{ReleaseID: p.ReleaseID, ExpectedRevision: p.ExpectedRevision, Issue: p.Issue, Action: p.Action, Basis: p.BasisToken}
+		reason := strings.TrimSpace(p.Reason)
+		if reason == "" && p.Action == "review" && (p.Issue == governance.IssueCategoryArtworkMissing || p.Issue == governance.IssueCategoryArtworkUnselected) {
+			reason = strings.TrimSpace(p.Basis.Note)
+		}
+		c := governance.IssueReviewRequest{Reason: reason, ReleaseID: p.ReleaseID, ExpectedRevision: p.ExpectedRevision, Issue: p.Issue, Action: p.Action, Basis: p.BasisToken}
 		return command{operations.TypeReleaseIssueReview, c.Fingerprint(), governance.IssueReviewExecutor(c)}, nil
 	case "claim_release":
 		if !uuid.Valid(p.SourceReleaseID) || strings.EqualFold(p.SourceReleaseID, p.ReleaseID) || p.SourceRevision < 1 || p.Preview == "" {

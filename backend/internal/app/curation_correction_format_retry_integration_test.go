@@ -32,6 +32,7 @@ func TestPostgreSQLCorrectionFormatErrorDoesNotQueueRedo(t *testing.T) {
 			AND attempts=1 AND verify_version=$3 AND operation_id IS NOT NULL AND jsonb_array_length(result)=2
 			AND result @> '[{"field":"album","accepted":true,"different":true},{"field":"label","accepted":false,"different":false,"reason":"invalid_source"}]'`,
 			item.ID, item.Digest, curation.FillVerifyVersion)
+		testsupport.PendingArtworkFixture(t, app.database, release)
 		testsupport.CompleteAttentionFixture(t, app.database, release)
 		var detail catalog.ReleaseDetail
 		getJSON(t, app, &f.ordinary, "/api/v1/releases/"+release, &detail)

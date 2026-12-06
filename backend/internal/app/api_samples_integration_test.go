@@ -554,6 +554,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordGroupDefaultSamples(t, application, samples, call, admin)
 	// 核对问题（M4 第二项）：新建一张有问题的合成专辑，放在最后，已有样本不受影响。
 	recordIssueReviewSamples(t, samples)
+	recordReleaseArtworkSamples(t, samples)
 	recordAudioAnalysisSamples(t, application, samples, call, admin)
 	// 改路径样本放在最后，不改变之前的目录、操作记录与扫描样本。
 	recordRootRelocateSamples(t, application, samples, call, admin, rootB)
@@ -1420,6 +1421,32 @@ func recordGroupDefaultSamples(t *testing.T, application *integrationTestApplica
 	samples.record("operations/reverted-default", call(http.MethodPost, revertPath(setOperation), nil, admin, key("0404")), http.StatusOK)
 }
 
+func recordReleaseArtworkSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	app, _, _ := newCurationMockApplication(t, "", newProgramClock())
+	admin := app.createUser(t, "admin")
+	root := b3Root(t, app)
+	id, _ := insertGroupedRelease(t, app, root, groupedRelease{title: "Sleeve", artist: "Sample Quartet", tracks: []string{"present"}})
+	testsupport.CompleteAttentionFixture(t, app.database, id)
+	base := "/api/v1/releases/" + id
+	call := func(method, path string, body any) *httptest.ResponseRecorder {
+		return app.request(t, method, path, body, &admin, idempotencyHeader(uuid.New()))
+	}
+	samples.record("release-issues/artwork-missing", call("GET", base+"/issues", nil), 200)
+	const path = "Sleeve/booklet.png"
+	requireCurationOK(t, os.MkdirAll(filepath.Join(app.allowedRoot, "Sleeve"), 0755))
+	requireCurationOK(t, os.WriteFile(filepath.Join(app.allowedRoot, path), externalFixturePNG(t, 7, 9), 0600))
+	mustExec(t, app, `INSERT INTO release_attachments(release_id,relative_path,kind,image_format,width,height) VALUES($1,$2,'image','png',7,9)`, id, path)
+	refreshFixtureLayers(t, app, id)
+	samples.record("release-issues/artwork-unselected", call("GET", base+"/issues", nil), 200)
+	samples.record("release-artwork/attachments", call("GET", base+"/attachments", nil), 200)
+	samples.record("release-artwork/set", call("PUT", base+"/artwork", map[string]any{"source": "attachment", "root_id": root, "path": path, "expected_revision": 1}), 200)
+	samples.record("release-artwork/upload", imageUpload(t, app, &admin, base+"/artwork/upload", uuid.New(), 2, externalFixturePNG(t, 8, 8)), 200)
+	samples.record("release-artwork/clear", call("DELETE", base+"/artwork", map[string]int{"expected_revision": 3}), 200)
+	const external = "30000000-0000-4000-8000-000000000001"
+	samples.record("release-artwork/external-cover", call("GET", base+"/external-cover?kind=release&provider=coverartarchive&external_id="+external, nil), 200)
+}
+
 // recordIssueReviewSamples 记录问题的读取与核对接口：问题列表（待处理、已核对、按类别筛选）与版本的问题（字段、归组冲突与同一目录的
 // 另一个版本、缺失曲目；最后一份带已核对的归组与“核对之后又有曲目缺失”），核对归组冲突、核对缺失曲目、取消核对与撤销取消核对的响应，
 // 依据已变化、过期版本号与筛选条件无效三种错误，以及这张专辑的操作记录。素材是直接写库的两张同一目录的合成专辑：
@@ -1958,6 +1985,12 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"errors/backup-busy.json", false, false},
 		{emptyScanInvalidationSample + ".json", false, false},
 		{"release-groups/list.json", true, false},
+		{"release-artwork/attachments.json", true, false},
+		{"release-artwork/set.json", true, false},
+		{"release-artwork/upload.json", true, false},
+		{"release-artwork/clear.json", true, false},
+		{"release-artwork/external-cover.json", true, false},
+
 		{inboxSamples + "/open.json", false, false},
 		{inboxSourceSamples + "/match-results.json", false, false},
 		{inboxRemovedSamples + "/matched.json", false, false},

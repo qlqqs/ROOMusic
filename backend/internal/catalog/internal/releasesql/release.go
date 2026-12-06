@@ -52,6 +52,7 @@ const (
       UNION ALL SELECT storage_key,mime_type,width,height FROM release_external_artworks WHERE storage_key=cover.value->>'ref'
       UNION ALL SELECT storage_key,mime,width,height FROM artist_manual_artworks WHERE storage_key=cover.value->>'ref'
       UNION ALL SELECT storage_key,mime,width,height FROM artist_external_artworks WHERE storage_key=cover.value->>'ref'
+      UNION ALL SELECT storage_key,mime_type,width,height FROM manual_artwork_resources WHERE storage_key=cover.value->>'ref'
       LIMIT 1
     ) release_artwork ON true`
 

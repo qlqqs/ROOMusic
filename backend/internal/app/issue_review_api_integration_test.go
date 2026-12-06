@@ -39,6 +39,7 @@ func newIssueEnvironment(t *testing.T) *issueEnvironment {
 	mustExec(t, environment.application, `INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason) VALUES($1::uuid,'same_dir_split','organizer_v2','["a/01.flac","a/02.flac"]','same_directory_conflict')`, environment.a)
 	mustExec(t, environment.application, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
 		SELECT $2::uuid, media.id, 9, 'Missing', 'Artist A', 1, $3::uuid, 'a/09.flac', 'missing', NOW(), 'physical' FROM media WHERE media.release_id=$1::uuid`, environment.a, uuid.New(), environment.rootID)
+	testsupport.PendingArtworkFixture(t, environment.application.database, environment.a, environment.b)
 	testsupport.CompleteAttentionFixture(t, environment.application.database, environment.a, environment.b)
 	return environment
 }
@@ -294,6 +295,7 @@ func TestPostgreSQLIssueReviewsSurviveARealRescan(t *testing.T) {
 		return releaseID
 	}
 	albumOne, suites := idOf("Album One"), idOf("Suites")
+	testsupport.PendingArtworkFixture(t, application.database, albumOne, suites)
 	testsupport.CompleteAttentionFixture(t, application.database, albumOne, suites)
 	revisionOf := func(releaseID string) int64 {
 		t.Helper()

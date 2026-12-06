@@ -139,7 +139,7 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	done, r := readInbox(t, app, &f.admin, "?view=done&category=ignored")
 	requireInboxKeys(t, done, "release:"+id)
 	samples.record(inboxSourceSamples+"/done-release-ignored", r, 200)
-	if done.Summary["open"]["all"] != 0 || done.Summary["done"]["all"] != 1 || len(done.Items[0].Done) != 2 {
+	if done.Summary["open"]["all"] != 1 || done.Summary["open"]["artwork"] != 1 || done.Summary["done"]["all"] != 1 || len(done.Items[0].Done) != 2 {
 		t.Errorf("整张忽略后应有一条含忽略与核对的记录：%+v", done)
 	}
 	for _, entry := range done.Items[0].Done {

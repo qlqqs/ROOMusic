@@ -130,6 +130,7 @@ func TestPostgreSQLReleaseGroupListMirrorsReleaseList(t *testing.T) {
 		VALUES($1::uuid,$2,'image/webp',640,480,'mirror-cover.webp','embedded')`, releaseIDs["Gamma"], strings.Repeat("c", 64)); err != nil {
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
+	testsupport.PendingArtworkFixture(t, application.database, releaseIDs["Beta 专辑"], releaseIDs["Gamma"], releaseIDs["Hidden Shell"])
 	testsupport.CompleteAttentionFixture(t, application.database, releaseIDs["Beta 专辑"], releaseIDs["Gamma"], releaseIDs["Hidden Shell"])
 	groupOf := map[string]string{}
 	rows, err := application.database.Query(`SELECT id::text,group_id::text FROM releases`)
@@ -228,6 +229,7 @@ func TestPostgreSQLReleaseGroupRepresentativeAndCounts(t *testing.T) {
 	uncertainMember, _ := insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupE, title: "Uncertain Member", artist: "Artist", year: 2005, tracks: []string{"present"}, uncertain: 2})
 	_, groupF := insertGroupedRelease(t, application, rootID, groupedRelease{title: "Quiet Group", artist: "Artist", year: 1990, tracks: []string{"present"}})
 	noisyHidden, _ := insertGroupedRelease(t, application, rootID, groupedRelease{groupID: groupF, title: "Noisy Hidden Member", artist: "Artist", year: 2005, tracks: []string{"missing"}, uncertain: 3})
+	testsupport.PendingArtworkFixture(t, application.database, original, hidden, uncertainMember, noisyHidden)
 	testsupport.CompleteAttentionFixture(t, application.database, original, hidden, uncertainMember, noisyHidden)
 	b3RequireCount(t, application, 4, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1`, noisyHidden)
 

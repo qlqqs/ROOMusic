@@ -32,6 +32,8 @@ type AlbumHeaderProps = {
    * catalog 不知道里面有什么，只负责位置。
    */
   actions?: ReactNode;
+  /** 盖在封面上的管理员入口（更换封面）；由页面给出，catalog 只负责位置。 */
+  coverAction?: ReactNode;
 };
 
 /** 概况只写值；label 只给读屏。field 是这项对应的字段名，有人工修正时标出“人工修正”。 */
@@ -92,7 +94,7 @@ function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
  */
 const noFilters: AlbumSearch = {};
 
-export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions }: AlbumHeaderProps) {
+export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions, coverAction }: AlbumHeaderProps) {
   const m = useMessages(catalogMessages);
   const marks: FieldLayers = detail === undefined ? {} : detail.field_layers;
   const artist = albumArtistOf(release);
@@ -107,6 +109,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
       <div className={styles.hero}>
         <div className={styles.cover}>
           <Cover artwork={release.artwork} title={release.album_title} variant="detail" />
+          {coverAction}
         </div>
         <div className={styles.info}>
           <div className={styles.heading} data-compact={compactTitle ? "" : undefined}>

@@ -1,0 +1,159 @@
+/* 附图网格：正方形格子里 contain 显示原图比例，不裁切；尺寸用等宽数字放在图下。选中是一圈 2px 强调色描边和右上角的对勾。 */
+.groups {
+  display: grid;
+  gap: var(--space-4);
+  --tile: 120px;
+}
+
+.groups[data-size="sm"] {
+  --tile: 112px;
+}
+
+.group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dir {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--tile));
+  gap: var(--space-3);
+}
+
+.tile {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.frame {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  aspect-ratio: 1;
+  padding: 6px;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.tile:hover .frame {
+  border-color: var(--color-neutral-500);
+}
+
+.tile[data-on] .frame {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+.tile:focus-visible {
+  outline: none;
+}
+
+.tile:focus-visible .frame {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-700);
+  color: var(--color-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.current {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  color: var(--color-accent-700);
+  box-shadow: var(--shadow-sm);
+}
+
+.dims {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+}
+
+.tile[data-on] .dims {
+  color: var(--color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame {
+    transition: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 上传格子：与图片格子同大的虚线框，中间一枚“加图片”图标。 */
+.add {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  padding: 0;
+  border: 1px dashed var(--color-neutral-600);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.add:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent-700);
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+}
+
+.add:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.file {
+  display: none;
+}

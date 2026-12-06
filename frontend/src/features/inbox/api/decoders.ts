@@ -4,8 +4,8 @@ import { candidateRowDecoder, claimEntryDecoder, handledByDecoder } from "../../
 
 export type { HandledByDTO } from "../../governance/api/decoders";
 
-/** 待处理里的问题类别：发行的六类、待认领的旧发行与艺人候选。 */
-export const OPEN_CATEGORIES = ["source", "fields", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"] as const;
+/** 待处理里的问题类别：发行的七类（含缺封面）、待认领的旧发行与艺人候选。 */
+export const OPEN_CATEGORIES = ["source", "fields", "artwork", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"] as const;
 export type OpenCategory = (typeof OPEN_CATEGORIES)[number];
 /** 已处理的四类：已核对、已忽略、放宽匹配、模型修正。 */
 export const DONE_CATEGORIES = ["reviewed", "ignored", "relaxed", "corrected"] as const;
@@ -23,6 +23,8 @@ const openMarksDecoder = d.object({
   grouping: d.boolean(),
   missing_tracks: count(),
   correction_shelved: d.boolean(),
+  // 缺封面：有附图未设封面，或没有附图也没有封面；没有这一项时为 null。
+  artwork: d.nullable(d.oneOf(["artwork_unselected", "artwork_missing"] as const)),
 });
 const doneMarkDecoder = d.object({
   category: d.oneOf(DONE_CATEGORIES),

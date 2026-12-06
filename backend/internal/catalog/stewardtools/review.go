@@ -49,7 +49,7 @@ type reviewArtist struct {
 func SupportsReviewEvidence(name string) bool {
 	switch name {
 	case "correct_track", "correct_release", "change_release_group", "set_default_release", "review_release_issue", "claim_release",
-		"match_release_external", "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias",
+		"match_release_external", "api_set_release_artwork", "api_clear_release_artwork", "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias",
 		"api_decide_verification", "api_adopt_musicbrainz_name", "resolve_artist_identity", "merge_releases", "merge_artists", "rename_artist", "ignore_artist_candidate":
 		return true
 	default:
@@ -152,6 +152,12 @@ func ReadReviewTargets(ctx context.Context, store *catalog.Store, issues *govern
 			if field.Status == governance.IssueStatusOpen {
 				data.OpenIssues["fields"]++
 			}
+		}
+		if current.ArtworkUnselected != nil && current.ArtworkUnselected.Status == governance.IssueStatusOpen {
+			data.OpenIssues[governance.IssueCategoryArtworkUnselected]++
+		}
+		if current.ArtworkMissing != nil && current.ArtworkMissing.Status == governance.IssueStatusOpen {
+			data.OpenIssues[governance.IssueCategoryArtworkMissing]++
 		}
 		if current.Unidentified != nil && current.Unidentified.Status == governance.IssueStatusOpen {
 			data.OpenIssues[governance.IssueCategoryUnidentified]++

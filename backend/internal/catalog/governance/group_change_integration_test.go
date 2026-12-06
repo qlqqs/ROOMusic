@@ -65,6 +65,7 @@ func TestPostgreSQLJoinMovesAVersionIntoAnotherAlbum(t *testing.T) {
 	fixture.decision(target.releaseID, "year", "uncertain_apply")
 	fixture.decision(target.releaseID, "label", "uncertain_apply")
 
+	testsupport.PendingArtworkFixture(t, fixture.database, moved.releaseID, target.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, moved.releaseID, target.releaseID)
 
 	result, operation := fixture.mustChangeGroup(moved.releaseID, 1, GroupJoin, target.groupID)

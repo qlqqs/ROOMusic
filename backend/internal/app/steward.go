@@ -57,6 +57,7 @@ import (
 )
 
 type stewardConfig struct {
+	artwork        governancetools.ArtworkStore
 	devices        *devices.Service
 	forgetPassword func(string)
 	tavilyEndpoint string
@@ -116,13 +117,15 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	reads := governance.NewStore(database)
 	definitions := catalogtools.StewardTools(catalog.NewStore(database), reads)
 	var configuration stewardConfig
-	definitions = append(definitions, governancetools.StewardTools(database, artistResolutionAdapter{})...)
+	if len(configurations) > 0 {
+		configuration = configurations[0]
+	}
+	definitions = append(definitions, governancetools.StewardToolsWithArtwork(database, artistResolutionAdapter{}, configuration.artwork)...)
 	definitions = append(definitions, operationtools.RevertTools(database, kinds...)...)
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
 	definitions = append(definitions, skills.Tool(), runtime.AskUserTool())
 	if len(configurations) > 0 {
-		configuration = configurations[0]
 		if configuration.matcher != nil {
 			definitions = append(definitions, curationtools.MatchReleaseExternal(configuration.matcher))
 		}
@@ -336,7 +339,7 @@ func reviewTargetInput(ctx context.Context, db *sql.DB, item runtime.PlanItem) (
 		item.Tool, item.Input = name, raw
 	}
 	switch item.Tool {
-	case "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias":
+	case "api_set_release_artwork", "api_clear_release_artwork", "api_select_match", "api_dismiss_match_conflict", "api_add_artist_alias":
 		return catalogtools.ReviewAPIInput(ctx, governance.NewStore(db), item.Tool, item.Input)
 	case "merge_releases":
 		var in struct {

@@ -50,6 +50,11 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 		if err != nil {
 			return result, err
 		}
+		if err := governance.ValidateArtworkRef(changes, func(key string) (bool, error) {
+			return a.artwork != nil && a.artwork.Exists(key), nil
+		}); err != nil {
+			return result, err
+		}
 		for _, field := range state.Fields {
 			if field.Field == "title" {
 				result.Target = field.EffectiveValue.(string)
@@ -74,6 +79,11 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 		}
 		changes, err := governance.ParseCorrectionChanges(p.Changes)
 		if err != nil {
+			return result, err
+		}
+		if err := governance.ValidateArtworkRef(changes, func(key string) (bool, error) {
+			return a.artwork != nil && a.artwork.Exists(key), nil
+		}); err != nil {
 			return result, err
 		}
 		for _, field := range state.Fields {
@@ -176,7 +186,7 @@ func (a adapter) previewChanges(ctx context.Context, name string, raw json.RawMe
 				}
 				break
 			}
-			if p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil && issues.Unidentified.Review != nil ||
+			if p.Issue == governance.IssueCategoryArtworkUnselected && issues.ArtworkUnselected != nil && issues.ArtworkUnselected.Status == governance.IssueStatusReviewed || p.Issue == governance.IssueCategoryArtworkMissing && issues.ArtworkMissing != nil && issues.ArtworkMissing.Status == governance.IssueStatusReviewed || p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil && issues.Unidentified.Review != nil ||
 				p.Issue == governance.IssueCategoryCorrectionShelved && issues.CorrectionShelved != nil && issues.CorrectionShelved.Review != nil {
 				before = reviewed
 			}

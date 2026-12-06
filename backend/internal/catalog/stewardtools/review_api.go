@@ -42,7 +42,7 @@ func ReviewAPIInput(ctx context.Context, reads *governance.Store, name string, r
 	switch name {
 	case "api_add_artist_alias":
 		return json.Marshal(map[string]string{"artist_id": id})
-	case "api_select_match", "api_dismiss_match_conflict":
+	case "api_set_release_artwork", "api_clear_release_artwork", "api_select_match", "api_dismiss_match_conflict":
 		// 匹配接口只用路径上的发行编号定位目标。
 		return json.Marshal(map[string]string{"release_id": id})
 	}

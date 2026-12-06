@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 )
@@ -62,6 +63,7 @@ func TestPostgreSQLCorrectionReverifySavedAnswers(t *testing.T) {
 	const label = "合成音像"
 	const directory = "夜潮 {合成音像, SYN-8740, 2CD}"
 	release, _ := seedCorrectionRelease(t, app, f.rootID, directory, "夜潮")
+	requireCurationOK(t, artwork.NewStore(app.dataDirectory).Save(t.Context(), app.database, release, externalFixturePNG(t, 4, 4), "embedded"))
 	mustExec(t, app, `UPDATE releases SET media_type='cd' WHERE id=$1`, release)
 	projectCorrections(t, app, release)
 	f.enable(t)

@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"image"
 	"io"
@@ -66,4 +67,22 @@ func (s *Service) LibraryThumbnail(ctx context.Context, rootID, path string) (*L
 		return nil, ErrLibraryPathNotFound
 	}
 	return file.Image, nil
+}
+
+// ReadArtworkAttachment 从已校验的普通文件句柄读取原图，限制读取量也覆盖打开后文件变大的情况。
+func ReadArtworkAttachment(ctx context.Context, tx *sql.Tx, rootID, path string) ([]byte, error) {
+	file, size, err := openBrowseFile(ctx, tx, rootID, path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	const limit = 16 << 20
+	if size > limit {
+		return nil, ErrLibraryFileTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if len(data) > limit {
+		return nil, ErrLibraryFileTooLarge
+	}
+	return data, err
 }

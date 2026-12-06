@@ -130,6 +130,24 @@ func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, r
 	if success && (len(bytes.TrimSpace(recorder.Body.Bytes())) == 0 || !e.ModelSafe) {
 		return json.RawMessage(`{}`), nil
 	}
+	if success && e.Tool == "api_get_external_cover" {
+		var img struct {
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+			MIME   string `json:"mime"`
+			Data   []byte `json:"preview"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &img); err != nil {
+			return nil, err
+		}
+		attached := c.Attach(tool.Attachment{MIME: img.MIME, Data: img.Data, Label: "外部正封面"})
+		var note *string
+		if !attached {
+			v := "当前模型不能看图，无法选择封面"
+			note = &v
+		}
+		return json.Marshal(map[string]any{"width": img.Width, "height": img.Height, "mime": img.MIME, "attached": attached, "note": note})
+	}
 	var result any
 	dec := json.NewDecoder(recorder.Body)
 	dec.UseNumber()

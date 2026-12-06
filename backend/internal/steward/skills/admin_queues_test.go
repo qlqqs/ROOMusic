@@ -107,6 +107,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 		"fields", "uncertain", "model_rejected", "model_unverified", "grouping", "missing_tracks", "next_offset", "fetched_at",
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",
 		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster", "pending_item_id",
+		"artwork_unselected", "artwork_missing", "root_id", "path", "revision", "provider", "coverartarchive", "kind", "release", "release_group", "album",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")
 	for _, match := range inlineName.FindAllStringSubmatch(content, -1) {

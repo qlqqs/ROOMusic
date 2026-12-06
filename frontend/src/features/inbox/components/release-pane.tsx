@@ -8,6 +8,7 @@ import { useViewerScope } from "../../auth";
 import { albumArtistOf, Cover } from "../../catalog";
 import { RecheckButton, ReleaseCorrections, ReleaseRelaxedMatch, SourcePills, sourcesVerdict, SourceTable, useReleaseMatchResults } from "../../curation";
 import {
+  ArtworkIssueSection,
   CorrectionShelvedSection,
   FieldsSection,
   GroupingSection,
@@ -121,6 +122,7 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
       )}
       {showSources ? <SourceTable releaseId={data.release_id} data={matchData} unidentified={unidentifiedOpen} refresh={refreshVoid} /> : null}
       {fields.length === 0 ? null : <FieldsSection fields={fields} renderFieldAction={fieldActions.field} renderReviewAction={reviewAction} />}
+      {(data.artwork_unselected ?? data.artwork_missing)?.status === wanted ? <ArtworkIssueSection data={data} renderReviewAction={reviewAction} /> : null}
       {pluginFields.length === 0 ? null : <PluginDataSection fields={pluginFields} release={data.release} revision={data.revision} commands={commands} refresh={refresh} />}
       {data.grouping === null || data.grouping.status !== wanted ? null : <GroupingSection grouping={data.grouping} renderReviewAction={reviewAction} />}
       {data.missing_tracks === null || data.missing_tracks.status !== wanted ? null : <MissingTracksSection missing={data.missing_tracks} renderReviewAction={reviewAction} />}

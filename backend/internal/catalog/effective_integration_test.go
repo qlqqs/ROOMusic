@@ -378,6 +378,7 @@ func TestPostgreSQLAttentionIgnoresCorrectedFields(t *testing.T) {
 	fixture.exec(`INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason) VALUES($1::uuid,'ordinary_directory','organizer_v2','[]','same_directory_conflict')`, release.releaseID)
 	fixture.track(release, "缺失的曲目", "missing", 10.0)
 
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID, untouched.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID, untouched.releaseID)
 
 	attention := func(releaseID string) int64 {
@@ -421,6 +422,7 @@ func TestPostgreSQLAttentionIgnoresCorrectedFields(t *testing.T) {
 	fixture.clearCorrection(release.releaseID, "title")
 	fixture.clearCorrection(release.releaseID, "album_artist")
 	fixture.clearCorrection(release.releaseID, "label")
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	if got := attention(release.releaseID); got != 6 {
 		t.Fatalf("attention after clearing the corrections = %d, want 6 again", got)

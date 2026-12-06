@@ -151,6 +151,7 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	target, _ := env.releaseIDs(t, "replaced")
 	newAlbum, _ := env.releaseIDs(t, "new")
 	// 报告读取当前目录投影。模拟识别已经查过但没有匹配，以展示真实标签冲突。
+	testsupport.PendingArtworkFixture(t, app.database, target, newAlbum, updated)
 	testsupport.CompleteAttentionFixture(t, app.database, target, newAlbum, updated)
 	reportPath := "/api/v1/scans/" + scanID + "/report"
 	ready := call("report-ready", reportPath, &env.admin, 200)

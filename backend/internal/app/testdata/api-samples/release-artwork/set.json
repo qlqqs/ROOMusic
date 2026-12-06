@@ -1,0 +1,15 @@
+{
+  "body": {
+    "artwork": {
+      "height": 9,
+      "mime": "image/png",
+      "resource_id": "d98b1a56a16a839046994a682ddb04b54a71ef1caa45fb329e808e4b3f5b2c2d.png",
+      "width": 7
+    },
+    "manual_ref": "d98b1a56a16a839046994a682ddb04b54a71ef1caa45fb329e808e4b3f5b2c2d.png",
+    "operation_id": "00000000-0000-4000-8000-000000000001",
+    "release_id": "00000000-0000-4000-8000-000000000002",
+    "revision": 2
+  },
+  "status": 200
+}

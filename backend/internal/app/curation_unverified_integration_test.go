@@ -27,6 +27,7 @@ func TestPostgreSQLModelUnverifiedReviewActions(t *testing.T) {
 		bad := correctionPathAlbum(item.Releases[0])
 		bad.Value, bad.Source.Quote = suggested, "不存在的引文"
 		completeCorrection(t, f, run, batch, item, bad)
+		testsupport.PendingArtworkFixture(t, app.database, release)
 		testsupport.CompleteAttentionFixture(t, app.database, release)
 	}
 	assertList := func(status string, open, reviewed int64, want ...string) {
@@ -87,6 +88,7 @@ func TestPostgreSQLModelUnverifiedReviewActions(t *testing.T) {
 	assertTitle(keep, suggested, suggested)
 	// 核实后排入识别复查。待识别结束后重新投影已核对关注项。
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, keep)
+	testsupport.PendingArtworkFixture(t, app.database, keep)
 	testsupport.CompleteAttentionFixture(t, app.database, keep)
 	assertList("open", 2, 1, correct, withdraw)
 	assertList("reviewed", 2, 1, keep)

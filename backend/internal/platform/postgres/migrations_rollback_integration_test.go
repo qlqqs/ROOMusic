@@ -19,6 +19,13 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	162: `WITH added AS (
+ INSERT INTO catalog_attention_items(release_id,field,kind,basis)
+ SELECT 'e1130000-0000-4000-8000-000000000002','artwork',kind,'{}'
+ FROM unnest(ARRAY['artwork_unselected','artwork_missing']) AS kinds(kind)
+ RETURNING release_id,kind,basis
+ ) INSERT INTO release_issue_reviews(release_id,issue,basis,operation_id)
+ SELECT a.release_id,a.kind,a.basis,o.id FROM added a JOIN operations o ON o.target_id=a.release_id AND o.operation_type='release_issue_review';`,
 	161: `INSERT INTO personal_playlist_requests(user_id,idempotency_key,command,playlist_id,request_hash,response_status,response_body)
  VALUES('f1610000-0000-4000-8000-000000000001',gen_random_uuid(),'import',gen_random_uuid(),decode(repeat('00',32),'hex'),201,'{}');`,
 	155: `INSERT INTO curation_redo_runs(id,mode,state,stage,stages,requested_by,request_key,backup_name,reset)
@@ -457,7 +464,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 140 || m.Version == 150 || m.Version == 151 {
 				rollbackExec(t, db, correctionRollbackSeed)
 			}
-			if m.Version == 137 || m.Version == 139 || m.Version == 152 {
+			if m.Version == 137 || m.Version == 139 || m.Version == 152 || m.Version == 162 {
 				rollbackExec(t, db, correctionRollbackSeed)
 				rollbackExec(t, db, correctionOperationSQL, "release_issue_review")
 			}

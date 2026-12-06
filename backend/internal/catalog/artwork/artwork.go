@@ -44,6 +44,9 @@ func (s *Store) Lookup(ctx context.Context, database Queryer, resourceID string)
  UNION ALL SELECT storage_key,mime_type FROM release_external_artworks WHERE storage_key=$1
  UNION ALL SELECT storage_key,mime FROM artist_external_artworks WHERE storage_key=$1
  UNION ALL SELECT storage_key,mime FROM artist_manual_artworks WHERE storage_key=$1
+ UNION ALL SELECT storage_key,mime_type FROM manual_artwork_resources WHERE storage_key=$1 AND (
+ EXISTS(SELECT FROM release_corrections WHERE field='artwork' AND value->>'ref'=$1)
+ OR EXISTS(SELECT FROM track_corrections WHERE field='artwork' AND value->>'ref'=$1))
  UNION ALL SELECT storage_key,'image/' || split_part(storage_key,'.',-1) FROM artwork_retained WHERE storage_key=$1 LIMIT 1`, resourceID).Scan(&key, &mime); err != nil {
 		return Resource{}, err
 	}
@@ -130,6 +133,33 @@ func (s *Store) Exists(key string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// BindManualRef 在键锁内核对文件存在并保留尺寸，使人工层独立于扫描或外部关联。
+func (s *Store) BindManualRef(ctx context.Context, tx *sql.Tx, key string) (bool, error) {
+	if !safeStorageKey(key) {
+		return false, nil
+	}
+	if err := lockStorageKey(ctx, tx, key); err != nil {
+		return false, err
+	}
+	if !s.Exists(key) {
+		return false, nil
+	}
+	var known bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM manual_artwork_resources WHERE storage_key=$1)`, key).Scan(&known); err != nil || known {
+		return known, err
+	}
+	data, err := s.Read(Resource{ID: key})
+	if err != nil {
+		return false, err
+	}
+	stored, err := s.Describe(data)
+	if err != nil {
+		return false, nil
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO manual_artwork_resources(storage_key,mime_type,width,height) VALUES($1,$2,$3,$4)`, key, stored.MIMEType, stored.Width, stored.Height)
+	return err == nil, err
+}
+
 // Write 确认 Describe 对应的文件存在，并持有键锁直到关联事务结束。
 func (s *Store) Write(ctx context.Context, tx *sql.Tx, data []byte, stored Stored) error {
 	_, err := s.WriteIfChanged(ctx, tx, data, stored)
@@ -209,10 +239,15 @@ func (s *Store) Discard(ctx context.Context, db TxBeginner, key string) error {
  + (SELECT count(*) FROM release_external_artworks WHERE storage_key=$1)
  + (SELECT count(*) FROM artist_external_artworks WHERE storage_key=$1)
  + (SELECT count(*) FROM artist_manual_artworks WHERE storage_key=$1)
+ + (SELECT count(*) FROM release_corrections WHERE field='artwork' AND value->>'ref'=$1)
+ + (SELECT count(*) FROM track_corrections WHERE field='artwork' AND value->>'ref'=$1)
  + (SELECT count(*) FROM artwork_retained WHERE storage_key=$1)`, key).Scan(&references); err != nil {
 		return err
 	}
 	if references == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM manual_artwork_resources WHERE storage_key=$1`, key); err != nil {
+			return err
+		}
 		if err := os.Remove(filepath.Join(s.directory, key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

@@ -35,6 +35,7 @@ function confirmText(subject: ReviewSubject): string {
   if (subject.issue === "missing_tracks") return m.iaNotNeeded;
   if (subject.issue === "unidentified") return m.iaNoExternal;
   if (subject.issue === "correction_shelved") return m.iaNoCorrect;
+  if (subject.issue === "artwork_unselected" || subject.issue === "artwork_missing") return m.iaNoCover;
   if (!("value" in subject) || subject.value === null) return m.iaMarkReviewed;
   return [...subject.value].length > INLINE_VALUE_MAX ? m.iaConfirmCurrent : m.iaConfirmValue(subject.value);
 }

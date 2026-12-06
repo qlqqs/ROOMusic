@@ -103,6 +103,8 @@ export type IssueSeed = {
   extraFields?: ReleaseIssuesDTO["fields"];
   unidentified?: ReleaseIssuesDTO["unidentified"];
   correctionShelved?: ReleaseIssuesDTO["correction_shelved"];
+  artworkUnselected?: ReleaseIssuesDTO["artwork_unselected"];
+  artworkMissing?: ReleaseIssuesDTO["artwork_missing"];
 };
 
 type IssueReview = { basis: string; operationId: string; reviewedAt: string };
@@ -900,6 +902,8 @@ const fieldOf = (seed: IssueSeed, field: string) => seed.fields?.find((candidate
 function issueBasis(seed: IssueSeed, issue: ReviewableIssue): string | null {
   if (issue === "unidentified") return seed.unidentified?.basis ?? null;
   if (issue === "correction_shelved") return seed.correctionShelved?.basis ?? null;
+  if (issue === "artwork_unselected") return seed.artworkUnselected?.basis ?? null;
+  if (issue === "artwork_missing") return seed.artworkMissing?.basis ?? null;
   const extra = seed.extraFields?.find((field) => field.issue === issue);
   if (extra !== undefined) return extra.basis;
   if (issue === "grouping") return seed.grouping == null ? null : tokenOf(seed.grouping.sourceRefs);
@@ -944,6 +948,8 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       missing_tracks: missing.filter((track) => !trackReviewed(state, track)).length,
       unidentified: 0,
       correction_shelved: 0,
+      artwork_unselected: state.seed.artworkUnselected != null && !reviewValid(state, "artwork_unselected") ? 1 : 0,
+      artwork_missing: state.seed.artworkMissing != null && !reviewValid(state, "artwork_missing") ? 1 : 0,
     },
     reviewed: {
       fields: fields.filter((field) => reviewedField(field.field)).length,
@@ -955,11 +961,13 @@ function countsOf(data: GovernanceData, releaseId: string, state: IssueState): {
       missing_tracks: missing.filter((track) => trackReviewed(state, track)).length,
       unidentified: 0,
       correction_shelved: 0,
+      artwork_unselected: state.seed.artworkUnselected != null && reviewValid(state, "artwork_unselected") ? 1 : 0,
+      artwork_missing: state.seed.artworkMissing != null && reviewValid(state, "artwork_missing") ? 1 : 0,
     },
   };
 }
 
-const sumOf = (counts: IssueCountsDTO) => counts.fields + counts.grouping + counts.missing_tracks;
+const sumOf = (counts: IssueCountsDTO) => counts.fields + counts.grouping + counts.missing_tracks + counts.artwork_unselected + counts.artwork_missing;
 
 /** 把版本的“需要关注”写回专辑数据的各处（列表、组详情的成员与合计、版本详情），与后端用同一个算法得到的数一致。 */
 function syncAttention(data: GovernanceData, releaseId: string): void {
@@ -1071,6 +1079,12 @@ function issueDetailOf(data: GovernanceData, releaseId: string, state: IssueStat
     correction_shelved: state.seed.correctionShelved != null && reviewValid(state, "correction_shelved")
       ? { ...state.seed.correctionShelved, status: "reviewed", review: reviewOf("correction_shelved") }
       : state.seed.correctionShelved ?? null,
+    artwork_unselected: state.seed.artworkUnselected != null && reviewValid(state, "artwork_unselected")
+      ? { ...state.seed.artworkUnselected, status: "reviewed", review: reviewOf("artwork_unselected") }
+      : state.seed.artworkUnselected ?? null,
+    artwork_missing: state.seed.artworkMissing != null && reviewValid(state, "artwork_missing")
+      ? { ...state.seed.artworkMissing, status: "reviewed", review: reviewOf("artwork_missing") }
+      : state.seed.artworkMissing ?? null,
   };
 }
 
@@ -1136,6 +1150,8 @@ export function respondToIssues(data: GovernanceData, query: URLSearchParams): A
     missing_tracks: rows.filter((row) => has(row[side], "missing_tracks")).length,
     unidentified: rows.filter((row) => has(row[side], "unidentified")).length,
     correction_shelved: rows.filter((row) => has(row[side], "correction_shelved")).length,
+    artwork_unselected: rows.filter((row) => has(row[side], "artwork_unselected")).length,
+    artwork_missing: rows.filter((row) => has(row[side], "artwork_missing")).length,
   });
   const matching = rows.filter((row) => has(row[status], category));
   const start = (page - 1) * pageSize;

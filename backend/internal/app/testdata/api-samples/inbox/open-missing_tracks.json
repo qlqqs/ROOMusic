@@ -9,6 +9,7 @@
         "key": "release:00000000-0000-4000-8000-000000000002",
         "kind": "release",
         "open": {
+          "artwork": "artwork_unselected",
           "correction_shelved": true,
           "fields": 2,
           "grouping": true,
@@ -30,7 +31,7 @@
             }
           ],
           "artwork": null,
-          "attention_count": 5,
+          "attention_count": 6,
           "edition": null,
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000002",
@@ -59,6 +60,7 @@
       "open": {
         "all": 9,
         "artist": 4,
+        "artwork": 2,
         "claim": 1,
         "correction_shelved": 1,
         "fields": 1,

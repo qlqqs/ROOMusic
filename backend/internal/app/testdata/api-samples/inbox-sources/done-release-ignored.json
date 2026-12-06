@@ -44,7 +44,7 @@
           "artist": "合成室内乐团",
           "artist_refs": [],
           "artwork": null,
-          "attention_count": 0,
+          "attention_count": 1,
           "edition": null,
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000003",
@@ -71,8 +71,9 @@
         "reviewed": 1
       },
       "open": {
-        "all": 0,
+        "all": 1,
         "artist": 0,
+        "artwork": 1,
         "claim": 0,
         "correction_shelved": 0,
         "fields": 0,

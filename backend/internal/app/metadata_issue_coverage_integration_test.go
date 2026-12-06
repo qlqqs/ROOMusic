@@ -192,6 +192,7 @@ func TestPostgreSQLMetadataIssueCorrectionRetry(t *testing.T) {
 	f.enable(t)
 	id, _ := seedCorrectionRelease(t, app, f.rootID, "合成搁置重试目录", "合成搁置重试专辑")
 	projectCorrections(t, app, id)
+	testsupport.PendingArtworkFixture(t, app.database, id)
 	testsupport.CompleteAttentionFixture(t, app.database, id)
 	mustExec(t, app, `UPDATE curation_settings SET model='synthetic-model' WHERE id=1`)
 	mustExec(t, app, `INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason)

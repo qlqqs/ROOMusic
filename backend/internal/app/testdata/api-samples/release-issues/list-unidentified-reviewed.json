@@ -22,6 +22,8 @@
           }
         ],
         "open": {
+          "artwork_missing": 1,
+          "artwork_unselected": 0,
           "correction_shelved": 0,
           "fields": 3,
           "grouping": 0,
@@ -40,7 +42,7 @@
           "artist": "Sample Quartet",
           "artist_refs": [],
           "artwork": null,
-          "attention_count": 4,
+          "attention_count": 5,
           "edition": "Live",
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000002",
@@ -52,6 +54,8 @@
           "year": 2012
         },
         "reviewed": {
+          "artwork_missing": 0,
+          "artwork_unselected": 0,
           "correction_shelved": 1,
           "fields": 0,
           "grouping": 1,
@@ -72,6 +76,8 @@
     "summary": {
       "open": {
         "all": 2,
+        "artwork_missing": 2,
+        "artwork_unselected": 0,
         "correction_shelved": 0,
         "fields": 1,
         "grouping": 1,
@@ -85,6 +91,8 @@
       "processing": 1,
       "reviewed": {
         "all": 1,
+        "artwork_missing": 0,
+        "artwork_unselected": 0,
         "correction_shelved": 1,
         "fields": 0,
         "grouping": 1,

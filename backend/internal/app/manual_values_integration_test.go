@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -117,6 +119,11 @@ func (target manualValueTarget) assertField(t *testing.T, state governance.Corre
 
 func TestPostgreSQLManualDisplayFieldCorrections(t *testing.T) {
 	release, track := manualValueTargets(t)
+	data := externalFixturePNG(t, 4, 4)
+	key := fmt.Sprintf("%x.png", sha256.Sum256(data))
+	dir := filepath.Join(release.app.dataDirectory, "artwork")
+	requireCurationOK(t, os.MkdirAll(dir, 0750))
+	requireCurationOK(t, os.WriteFile(filepath.Join(dir, key), data, 0640))
 	type fieldCase struct {
 		name        string
 		input, want any
@@ -150,7 +157,7 @@ func TestPostgreSQLManualDisplayFieldCorrections(t *testing.T) {
 			{"album_types", []string{"live", " ep ", "Live"}, []string{"EP", "Live"}, false},
 			{"media_formats", []string{"Vinyl", "", "CD", "Vinyl"}, []string{"Vinyl", "", "CD", "Vinyl"}, false},
 			{"disc_ids", []string{"DiscB", "DiscA"}, []string{"DiscB", "DiscA"}, false},
-			{"artwork", map[string]any{"ref": "manual/release-cover"}, map[string]any{"ref": "manual/release-cover"}, false},
+			{"artwork", map[string]any{"ref": key}, map[string]any{"ref": key}, false},
 		}},
 		{"track", track, []fieldCase{
 			{"title", "  人工曲名  ", "人工曲名", true},
@@ -175,7 +182,7 @@ func TestPostgreSQLManualDisplayFieldCorrections(t *testing.T) {
 				{"title": "合成作品", "credits": []map[string]any{{"role": "arranger", "name": "合成编曲者"}}},
 				{"title": "第二部作品", "mbid": "b1000000-0000-4000-8000-000000000002", "credits": []any{}},
 			}, false},
-			{"artwork", map[string]any{"ref": "manual/track-cover"}, map[string]any{"ref": "manual/track-cover"}, false},
+			{"artwork", map[string]any{"ref": key}, map[string]any{"ref": key}, false},
 		}},
 	} {
 		t.Run(group.name, func(t *testing.T) {

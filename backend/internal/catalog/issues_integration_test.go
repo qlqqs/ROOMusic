@@ -143,6 +143,7 @@ func TestPostgreSQLIssueReviewsExcludeReviewedIssuesFromAttention(t *testing.T) 
 	again := fixture.track(release, "回来后又缺失的曲目", "missing", 10.0)
 	fixture.uncertainField(sibling.releaseID, "label", "原厂牌", []string{"原厂牌", "另一厂牌"})
 
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID, sibling.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID, sibling.releaseID)
 
 	check := func(label string, want issueCounts, wantGroup int64) {
@@ -173,19 +174,23 @@ func TestPostgreSQLIssueReviewsExcludeReviewedIssuesFromAttention(t *testing.T) 
 	// 扫描原样重写依据不算变化；候选变了的介质类型、来源路径变了的归组冲突重新计入。
 	fixture.uncertainField(release.releaseID, "source_type", "CD", []string{"CD", "SACD"})
 	fixture.groupingConflict(release.releaseID, `["dir/01.flac","dir/02.flac"]`)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after an unchanged rescan", issueCounts{openFields: 1, reviewedFields: 2, reviewedGrouping: 1, reviewedMissing: 2}, 2)
 	fixture.uncertainField(release.releaseID, "media_type", "CD", []string{"CD", "Vinyl", "SACD"})
 	fixture.groupingConflict(release.releaseID, `["dir/01.flac","dir/03.flac"]`)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after the basis changed", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, reviewedMissing: 2}, 4)
 
 	// 缺失曲目逐首判断：回来又缺失（最后一次看到的时间变了）的与核对之后新缺失的曲目重新计入，其余仍不计；回来了的不计。
 	fixture.exec(`UPDATE tracks SET observed_at = observed_at + INTERVAL '1 microsecond' WHERE id=$1::uuid`, again)
 	fixture.track(release, "核对之后新缺失的曲目", "missing", 10.0)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after one track went missing again and another went missing", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, openMissing: 2, reviewedMissing: 1}, 6)
 	fixture.exec(`UPDATE tracks SET source_status='present', observed_at=NOW() WHERE id=$1::uuid`, returned)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	check("after a reviewed track came back", issueCounts{openFields: 2, reviewedFields: 1, openGrouping: 1, openMissing: 2}, 6)
 

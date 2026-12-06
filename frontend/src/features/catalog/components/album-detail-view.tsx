@@ -58,6 +58,8 @@ type AdminSlots = {
   renderAdminSections?: ((context: { release: ReleaseDetailDTO; groupId: string }) => ReactNode) | undefined;
   /** 取值来历里“采用外部写法”的按钮（管理员）：catalog 不发写请求，由页面给出。 */
   renderAdoptNames?: RenderAdoptNames | undefined;
+  /** 盖在页头封面上的管理员入口（更换封面）；catalog 不发写请求，由页面给出。传入稳定的函数引用。 */
+  renderCoverAction?: ((release: ReleaseSummaryDTO) => ReactNode) | undefined;
 };
 
 type AlbumDetailViewProps = PlaybackSlots & AdminSlots & {
@@ -248,7 +250,7 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
  * 选中版本的整页：页头（经 Page 的 header 插槽，由 AlbumHeader 渲染 h1）、版本导航、曲目、发行信息与证据。
  * 头部用组详情里的摘要先渲染，操作区与曲目区等版本详情；组详情刷新失败但还有旧数据时，错误显示在页头下方。
  */
-function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
+function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderCoverAction, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
   const m = useMessages(catalogMessages);
   const detail = useRelease(selected.id);
   const gone = detail.isError && isHttpFailure(failureOf(detail.error), 404);
@@ -259,7 +261,7 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
   const content = (
     <Page
       title={selected.album_title}
-      header={<AlbumHeader release={selected} detail={detail.data} list={list} compactTitle={selected.album_title.length > LONG_TITLE_CHARS} actions={actions} />}
+      header={<AlbumHeader release={selected} detail={detail.data} list={list} compactTitle={selected.album_title.length > LONG_TITLE_CHARS} actions={actions} coverAction={isAdmin ? renderCoverAction?.(selected) : undefined} />}
     >
       {groupFailure}
       {group.release_count > 1 ? (
@@ -283,7 +285,7 @@ function canonicalRelease(group: ReleaseGroupDetailDTO, requested: string | unde
   return member === undefined || member.id === group.representative.id ? undefined : member.id;
 }
 
-function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin, renderReleaseActions, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying }: AlbumDetailViewProps) {
+function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin, renderReleaseActions, renderCoverAction, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying }: AlbumDetailViewProps) {
   const m = useMessages(catalogMessages);
   const group = useAlbum(groupId);
   const navigate = useNavigate();
@@ -327,7 +329,7 @@ function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin,
     );
   }
   const groupFailure = group.status === "error" ? <FailureNotice error={group.error} action={<Button onClick={() => void group.refetch()}>{m.retry}</Button>} /> : null;
-  return <ReleaseBody groupId={groupId} group={data} groupFailure={groupFailure} selected={selected} list={list} isAdmin={isAdmin} renderReleaseActions={renderReleaseActions} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} renderReleaseScope={renderReleaseScope} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />;
+  return <ReleaseBody groupId={groupId} group={data} groupFailure={groupFailure} selected={selected} list={list} isAdmin={isAdmin} renderReleaseActions={renderReleaseActions} renderCoverAction={renderCoverAction} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} renderReleaseScope={renderReleaseScope} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />;
 }
 
 /**

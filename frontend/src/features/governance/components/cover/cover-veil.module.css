@@ -1,0 +1,43 @@
+.veil {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-neutral-100);
+  cursor: pointer;
+  transition: background-color var(--duration-base) var(--ease-standard);
+}
+
+.veil svg {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard);
+}
+
+.veil:hover,
+.veil:focus-visible {
+  background: color-mix(in srgb, var(--color-text) 36%, transparent);
+}
+
+.veil:hover svg,
+.veil:focus-visible svg {
+  opacity: 1;
+  transform: none;
+}
+
+.veil:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* 没有封面时，悬停换成实底盖住占位的唱片图标，只留“更换封面”图标，避免两枚图标叠在一起。 */
+.veil[data-empty]:hover,
+.veil[data-empty]:focus-visible {
+  background: var(--color-neutral-200);
+  color: var(--color-accent-700);
+}

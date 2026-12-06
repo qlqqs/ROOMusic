@@ -26,13 +26,15 @@ export const correctionFieldLabels: Readonly<Record<CorrectableField, string>> =
 };
 
 /** 对象级、可以标记为已核对的问题的中文名：问题页、操作记录与“修改记录”共用。 */
-export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks" | "source_type" | "media_type" | "unidentified" | "correction_shelved", string>> = {
+export const reviewableIssueLabels: Readonly<Record<"grouping" | "missing_tracks" | "source_type" | "media_type" | "unidentified" | "correction_shelved" | "artwork_unselected" | "artwork_missing", string>> = {
   get grouping() { return messagesFor(governanceMessages).issueGrouping; },
   get missing_tracks() { return messagesFor(governanceMessages).issueMissingTracks; },
   get source_type() { return messagesFor(governanceMessages).issueSourceType; },
   get media_type() { return messagesFor(governanceMessages).issueMediaType; },
   get unidentified() { return messagesFor(governanceMessages).issueUnidentified; },
   get correction_shelved() { return messagesFor(governanceMessages).issueCorrectionShelved; },
+  get artwork_unselected() { return messagesFor(governanceMessages).issueArtworkUnselected; },
+  get artwork_missing() { return messagesFor(governanceMessages).issueArtworkMissing; },
 };
 
 /** 字段条目的种类：扫描拿不准、模型的修正没有通过核对、模型的修正已写入但待核实。 */

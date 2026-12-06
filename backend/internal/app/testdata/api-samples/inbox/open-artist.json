@@ -203,6 +203,7 @@
       "open": {
         "all": 9,
         "artist": 4,
+        "artwork": 2,
         "claim": 1,
         "correction_shelved": 1,
         "fields": 1,

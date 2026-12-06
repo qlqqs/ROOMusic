@@ -191,7 +191,7 @@
         "WaitDuration": 0
       },
       "errors": [],
-      "migration_version": 161,
+      "migration_version": 162,
       "started_at": "2026-01-01T00:00:00Z",
       "uptime_seconds": 2
     }

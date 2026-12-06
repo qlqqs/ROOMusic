@@ -51,6 +51,8 @@
           }
         ],
         "open": {
+          "artwork_missing": 0,
+          "artwork_unselected": 0,
           "correction_shelved": 0,
           "fields": 2,
           "grouping": 0,
@@ -86,6 +88,8 @@
           "year": null
         },
         "reviewed": {
+          "artwork_missing": 0,
+          "artwork_unselected": 0,
           "correction_shelved": 0,
           "fields": 0,
           "grouping": 0,
@@ -106,6 +110,8 @@
     "summary": {
       "open": {
         "all": 1,
+        "artwork_missing": 0,
+        "artwork_unselected": 0,
         "correction_shelved": 0,
         "fields": 1,
         "grouping": 0,
@@ -119,6 +125,8 @@
       "processing": 1,
       "reviewed": {
         "all": 0,
+        "artwork_missing": 0,
+        "artwork_unselected": 0,
         "correction_shelved": 0,
         "fields": 0,
         "grouping": 0,

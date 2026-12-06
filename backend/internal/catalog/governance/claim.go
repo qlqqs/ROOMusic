@@ -62,7 +62,7 @@ var claimedFieldOrder = func() []string {
 // claimReviewOrder 是核对类别的固定顺序。
 var claimReviewOrder = []string{
 	IssueSourceType, IssueMediaType, IssueGrouping, IssueMissingTracks,
-	IssueCategoryUnidentified, IssueCategoryCorrectionShelved,
+	IssueCategoryArtworkUnselected, IssueCategoryArtworkMissing, IssueCategoryUnidentified, IssueCategoryCorrectionShelved,
 }
 
 // ClaimItem 是预览里的一项：类别、字段或问题、去向、跳过的原因，以及旧值与新版本现在的值。

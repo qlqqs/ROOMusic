@@ -111,6 +111,7 @@ func (s *Store) loadTrackCorrectionState(ctx context.Context, trackID string, pr
 }
 
 type TrackCorrectionRequest struct {
+	BindArtwork      ArtworkBinder
 	TrackID          string
 	ReleaseID        string // 按发行选曲的调用方可指定，写入前在锁内核对。
 	ExpectedRevision int64
@@ -167,6 +168,9 @@ func TrackCorrectionExecutor(request TrackCorrectionRequest) operations.Executor
 		}
 		if state.Revision != request.ExpectedRevision {
 			return operations.Outcome{}, operations.Conflict("revision_conflict", i18n.T("此曲目已更新。请刷新后重试。", "This track has been updated. Refresh the page and try again."))
+		}
+		if err := request.BindArtwork.validate(ctx, tx, request.Changes); err != nil {
+			return operations.Outcome{}, err
 		}
 		changes := map[string]*catalog.CorrectionIntent{}
 		for _, field := range catalog.EditableTrackFields {

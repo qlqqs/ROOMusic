@@ -67,6 +67,10 @@ func (a adapter) keepIssue(ctx context.Context, p input, issues governance.Relea
 	}
 	values := tool.OutcomeValues{}
 	switch {
+	case p.Issue == governance.IssueCategoryArtworkMissing && issues.ArtworkMissing != nil || p.Issue == governance.IssueCategoryArtworkUnselected && issues.ArtworkUnselected != nil:
+		values.Field = i18n.T("封面", "Cover").In(i18n.FromContext(ctx))
+		value := i18n.T("没有封面", "No cover").In(i18n.FromContext(ctx))
+		values.Current = &value
 	case p.Issue == governance.IssueCategoryUnidentified && issues.Unidentified != nil:
 		values.Field = i18n.T("外部匹配", "External match").In(i18n.FromContext(ctx))
 		state := i18n.T("识别不了", "Unidentified").In(i18n.FromContext(ctx))

@@ -28,7 +28,7 @@ type ReleaseIssuesDetailProps = {
 /** 可以核对的一条问题：一个字段条目（核对键见 reviewIssueLabel）或者整节（归组冲突、缺失曲目）。 */
 export type ReviewSubject =
   | { issue: ReviewableIssue; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
-  | { issue: "grouping" | "missing_tracks" | "unidentified" | "correction_shelved"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
+  | { issue: "grouping" | "missing_tracks" | "unidentified" | "correction_shelved" | "artwork_unselected" | "artwork_missing"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
 
 function NoneValue() {
   const m = useMessages(governanceMessages);

@@ -20,7 +20,7 @@ min_role: admin
 
 例如用 `review_release_issue` 核对曲目艺人时，传入 `action=review` 和问题令牌即可；要指定外部对照来源时，可传 `"outcome":{"kind":"keep","source":"MusicBrainz"}`。
 
-1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型修正未通过核对用 `model_rejected`，模型修正已写入但待核实用 `model_unverified`，插件资料未核对用 `plugin_unverified`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`，识别不了用 `unidentified`，修正搁置用 `correction_shelved`。没有类别筛选时遍历全部待处理版本。
+1. 用 `list_release_issues` 按 `status=open` 列出待处理版本。沿用用户的类别筛选。全部字段用 `fields`，扫描拿不准用 `uncertain`，模型修正未通过核对用 `model_rejected`，模型修正已写入但待核实用 `model_unverified`，插件资料未核对用 `plugin_unverified`，归组冲突用 `grouping`，缺失曲目用 `missing_tracks`，识别不了用 `unidentified`，修正搁置用 `correction_shelved`，有附图未设封面用 `artwork_unselected`，没有附图也没有封面用 `artwork_missing`。没有类别筛选时遍历全部待处理版本。
 2. 用 `get_release_issues` 看该版本每项问题的现值、候选、状态和核对依据。用 `get_release`、`get_release_evidence` 看曲表和字段来历，曲目级字段再用 `get_track`。对属于当前筛选且仍待处理的问题逐项查证。
    - **拿不准的字段**。比对标签原文、CUE、NFO 与当前值和候选。证据明确且字段可编辑时，用 `correct_release` 或 `correct_track` 修正相应层级。证据支持现值且该问题可核对时，用 `review_release_issue`，传回该条目的 `issue` 和 `basis` 令牌（作为 `basis_token`），以及详情里的发行版本号。
    - **推断值与曲目艺人名单**。原因是 `inferred_value` 时读取本地文件，核实目录或文件名推断的显示值。原因是 `album_artist_track_roster` 时对照专辑艺人标签、各曲主艺人及封套署名。查明应改的值就编辑相应字段，核实可保留时回传该字段的核对键和依据。
@@ -30,6 +30,26 @@ min_role: admin
    - **插件资料未核对**。从 `get_release_issues` 读取该条封面或歌词的 `evidence`。核对保留时，用 `review_release_issue` 传问题键、依据令牌和发行版本号；不能确定时也保留，在 `basis.note` 写明查过的线索及理由。确认资源错误时用 `revert_operation` 撤销 `evidence.operation_id`。待核实的封面与歌词只供显示。
    - **归组冲突**。从同目录版本和来源相对路径入手，比对目录内标签、CUE、抓轨日志中的专辑归属、碟号和曲序。文件落进了错误发行或需要拆分时，用 `regroup_local_files` 按查证结果重新归组。确认两条发行属于同一版本的不同碟、可整张并入时，先用 `preview_release_merge` 核对合并后的碟序、隐藏项目与收藏去向，再用 `merge_releases`。
    - **缺失曲目**。按需翻页读缺失明细，核对最后看到的记录、当前曲表、目录里的音频和 CUE 分轨。确认这些缺失确实存在并可接受时，只用 `review_release_issue` 核对，传入 `issue=missing_tracks` 和本次详情的依据令牌。
+
+### 缺封面
+
+扫描按以下顺序自动选封面，前一步命中就停：
+
+1. 专辑目录及其他封面目录中名为 cover、folder、front 的图片（jpg、jpeg、png，cover 另含 webp）；
+2. 音频内嵌封面；
+3. 文件名含 front 的图片，再到附属子目录（Scans、Booklet、Covers、Artwork、Images 等）找上面两类名字；
+4. 文件名等于专辑名或“艺人 - 专辑名”的图片；
+5. 专辑目录里只有一张图片时用这张；
+6. 附属子目录中同一前缀、按编号排列的图片取编号最小的一张。
+
+都没命中时扫描不设封面，之后再由外部来源补。用户问为什么没有自动选上，对照附图的文件名说明没命中哪几条，例如目录里有三张图、名字既不是 cover 也不含 front。
+
+手动设定的封面始终优先，之后扫描出 cover.jpg 或外部补上封面都不会替换它；用户要回到自动选择时，用 `api_clear_release_artwork`。封面只能通过设封面工具写入，`correct_release` 不接受封面网址或文件路径。
+
+- **有附图未设封面**（`artwork_unselected`）。用 `api_list_release_attachments` 读附图的库根 ID、相对路径和尺寸，用 `read_library_file` 逐张查看，从附图里选正封面，用 `api_set_release_artwork` 传 `source=attachment`、`root_id`、`path` 和返回的 `revision`。附图里有正封面时不改用外部图。附图都是封底、内页或碟面时，按下一条查外部来源。
+- **没有附图也没有封面**（`artwork_missing`）。先看该发行已有的外部对应，以及启用插件的候选。用 `api_get_external_cover` 传来源、对象类型和外部编号预览正封面，`provider` 为 `coverartarchive` 或 `plugin:<插件 ID>`，`kind` 为 `release`、`release_group` 或插件的 `album`。核对与本地版本一致后，用 `api_set_release_artwork` 传 `source=external` 和同样的三个参数。只能用 MusicBrainz 封面库和启用插件提供的图，不使用网页上找到的图片地址。
+- **保持没有封面**。附图里没有正封面、外部来源也没有可用的图时，用 `review_release_issue` 核对该项，传问题键、依据令牌和发行版本号，在 `basis.note` 写明看过哪些图、查过哪些来源。附图增减或建立新的外部对应后，这一项会重新出现。
+- **当前模型不能看图**。工具会说明无法查看图片。这时不按文件名或尺寸猜，告诉用户在专辑页“更换封面”或待处理的“封面”一节里自己选，也可以上传本地图片。
 
 ## 外部匹配
 

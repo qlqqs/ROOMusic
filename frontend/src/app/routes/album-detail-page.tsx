@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Info, MoreHorizontal, PencilLine } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { AlbumDetailView, type AlbumSearch, type ReleaseActionsContext, type ReleaseDetailDTO, type ReleaseTrackDTO, type RenderAdoptNames } from "../../features/catalog";
-import { EditTrackDialog, governanceKeys, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
+import { AlbumDetailView, type AlbumSearch, type ReleaseActionsContext, type ReleaseDetailDTO, type ReleaseSummaryDTO, type ReleaseTrackDTO, type RenderAdoptNames } from "../../features/catalog";
+import { EditTrackDialog, governanceKeys, ReleaseCoverVeil, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
 import { AdoptNamesButton, ReleaseMatchResults } from "../../features/curation";
 import { AddToPlaylistButton, FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurrentTrackMarker } from "../../features/player";
@@ -76,7 +76,7 @@ function AdminAlbumActionRow({ context, commands }: { context: ReleaseActionsCon
   const { release, groupId, releaseCount, groupRevision, defaultReleaseId } = context;
   const curationReport = useCurationReportAction(groupId);
   const admin = useReleaseAdminActions({
-    release: { id: release.id, title: release.title, revision: release.revision, attentionCount: release.attention_count },
+    release: { id: release.id, title: release.title, revision: release.revision, attentionCount: release.attention_count, artwork: release.artwork },
     mergedReleases: release.merged_releases,
     groupId,
     releaseCount,
@@ -178,6 +178,8 @@ export function AlbumDetailPage(props: AlbumDetailPageProps) {
     ),
     [historyCommands, refresh],
   );
+  // 封面上的“更换封面”：换版本时用 key 重新开始，对话框的开合不带到另一个版本。
+  const renderCoverAction = useCallback((release: ReleaseSummaryDTO) => <ReleaseCoverVeil key={`cover-${release.id}`} release={{ id: release.id, title: release.album_title, artwork: release.artwork }} />, []);
   // 采用后同时刷新曲目显示、写法对照与已展开的修改记录。
   const refreshAfterAdopt = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: governanceKeys.all(generation) });
@@ -190,7 +192,7 @@ export function AlbumDetailPage(props: AlbumDetailPageProps) {
         currentTrackId={marker.trackId} currentTrackLabel={marker.label} currentTrackPlaying={marker.playing}
         renderReleaseScope={renderReleaseScope}
         renderReleaseActions={renderReleaseActions} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts}
-        {...(isAdmin ? { renderAdminSections, renderAdoptNames } : {})} />
+        {...(isAdmin ? { renderAdminSections, renderAdoptNames, renderCoverAction } : {})} />
       {editingTrack === null ? null : <EditTrackDialog trackId={editingTrack.id} trackTitle={editingTrack.title} refresh={refresh} onClose={() => setEditingTrack(null)} />}
     </>
   );

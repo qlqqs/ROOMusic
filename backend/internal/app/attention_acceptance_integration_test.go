@@ -29,6 +29,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	mustExec(t, app, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,model,result,finished_at)
 		VALUES('synthetic-reader',ARRAY[$1::uuid],'synthetic','done','synthetic-model',jsonb_build_array(jsonb_build_object(
 		'target',$1::text,'field','album','value','未通过核对的专辑名','accepted',false,'reason','quote_not_found')),now())`, f.b)
+	testsupport.PendingArtworkFixture(t, app.database, clean, f.a, f.b)
 	testsupport.CompleteAttentionFixture(t, app.database, clean, f.a, f.b)
 	seedUnidentifiedMetadataIssue(t, app, f.a)
 	seedShelvedMetadataIssue(t, app, f.b)
@@ -284,6 +285,7 @@ func TestPostgreSQLAttentionReaderParity(t *testing.T) {
 	}
 	want[f.a] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}, reviewed: governance.IssueCounts{Grouping: 1, MissingTracks: 1, Unidentified: 1}}
 	want[f.b] = counts{open: governance.IssueCounts{Fields: 2, Uncertain: 2}, reviewed: governance.IssueCounts{Fields: 1, ModelRejected: 1, CorrectionShelved: 1}}
+	testsupport.PendingArtworkFixture(t, app.database, processing)
 	testsupport.CompleteAttentionFixture(t, app.database, processing)
 	want[processing] = counts{open: governance.IssueCounts{Fields: 1, Uncertain: 1}}
 	t.Run("open_and_reviewed", func(t *testing.T) { assertReads(t, want, 0) })

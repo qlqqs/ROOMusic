@@ -180,6 +180,9 @@ func parseCorrectionValue(field catalog.CorrectableField, raw json.RawMessage) (
 	if field.Declaration.Editable {
 		value, valid := field.Declaration.ManualValue(raw)
 		if !valid {
+			if field.Name == "artwork" {
+				return CorrectionChange{}, invalidArtworkRef()
+			}
 			return CorrectionChange{}, invalidCorrection(i18n.Tf("%[1]s的格式无效。",
 				"The value for \"%[2]s\" has an invalid format.", field.Label, field.LabelEn))
 		}
@@ -251,8 +254,45 @@ func parseGenreCorrection(field catalog.CorrectableField, raw json.RawMessage) (
 	return CorrectionChange{Mode: catalog.CorrectionSet, Genres: genres}, nil
 }
 
+// ArtworkBinder 在写入事务中锁住受管文件，并确认键仍存在。
+type ArtworkBinder func(context.Context, *sql.Tx, string) (bool, error)
+
+func invalidArtworkRef() error {
+	return invalidCorrection(i18n.T("封面引用必须是已存储的图片键。请使用“设封面”功能选择图片。", "The artwork reference must be an existing stored image key. Use Set cover to choose an image."))
+}
+
+func (bind ArtworkBinder) validate(ctx context.Context, tx *sql.Tx, changes map[string]CorrectionChange) error {
+	return ValidateArtworkRef(changes, func(key string) (bool, error) {
+		if bind == nil {
+			return false, nil
+		}
+		return bind(ctx, tx, key)
+	})
+}
+
+// ValidateArtworkRef 供提案预览和正式写入共用；正式写入在事务内持有图片键锁。
+func ValidateArtworkRef(changes map[string]CorrectionChange, check func(string) (bool, error)) error {
+	change := changes["artwork"]
+	if change.Mode != catalog.CorrectionSet {
+		return nil
+	}
+	ref, ok := change.Value.(fieldresolve.ArtworkRef)
+	if !ok {
+		return invalidArtworkRef()
+	}
+	exists, err := check(ref.Ref)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return invalidArtworkRef()
+	}
+	return nil
+}
+
 // CorrectionRequest 是一次已校验的字段修正：目标发行、预期版本与规范化的修改。
 type CorrectionRequest struct {
+	BindArtwork      ArtworkBinder
 	ReleaseID        string // 小写 UUID
 	ExpectedRevision int64
 	Changes          map[string]CorrectionChange
@@ -511,8 +551,9 @@ func (s *Store) LoadCorrectionState(ctx context.Context, releaseID string) (Corr
 // correctionRecordState 是操作记录里的类型化状态：被改字段的修正意图（null 表示没有修正）与这些字段当时的有效值。
 // 撤销用前态的意图恢复，不把历史有效值写回扫描列；有效值只供操作记录显示。
 type correctionRecordState struct {
-	Fields    map[string]*catalog.CorrectionIntent `json:"fields"`
-	Effective map[string]any                       `json:"effective"`
+	ArtworkSource any                                  `json:"artwork_source,omitempty"`
+	Fields        map[string]*catalog.CorrectionIntent `json:"fields"`
+	Effective     map[string]any                       `json:"effective"`
 }
 
 func canonicalAlbumType[V any](fields map[string]V) {
@@ -557,6 +598,15 @@ func errRevisionConflict() error {
 // 只处理真正改变状态的条目（没有修正时 clear、与现有意图相同的 set 或 null 被忽略，全部被忽略返回 400 no_changes）、
 // 写或删修正行、人工修改版本号加一，并把前后意图与有效值快照交给操作记录。
 func CorrectionExecutor(request CorrectionRequest) operations.Executor {
+	return correctionExecutor(request, nil, nil)
+}
+
+// ReleaseArtworkExecutor 在锁住发行并核对版本后保存文件，再复用字段修正的快照、投影与撤销。
+func ReleaseArtworkExecutor(request CorrectionRequest, source any, prepare func(context.Context, *sql.Tx) (string, error)) operations.Executor {
+	return correctionExecutor(request, source, prepare)
+}
+
+func correctionExecutor(request CorrectionRequest, source any, prepare func(context.Context, *sql.Tx) (string, error)) operations.Executor {
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
 		locked, err := lockVisibleRelease(ctx, tx, request.ReleaseID)
 		if err != nil {
@@ -565,6 +615,20 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 		revision := locked.revision
 		if revision != request.ExpectedRevision {
 			return operations.Outcome{}, errRevisionConflict()
+		}
+		if prepare != nil {
+			key, err := prepare(ctx, tx)
+			if err != nil {
+				return operations.Outcome{}, err
+			}
+			change := CorrectionChange{Mode: catalog.CorrectionClear}
+			if key != "" {
+				change = CorrectionChange{Mode: catalog.CorrectionSet, Value: fieldresolve.ArtworkRef{Ref: key}}
+			}
+			request.Changes = map[string]CorrectionChange{"artwork": change}
+		}
+		if err := request.BindArtwork.validate(ctx, tx, request.Changes); err != nil {
+			return operations.Outcome{}, err
 		}
 		current, err := catalog.LoadCorrectionIntents(ctx, tx, request.ReleaseID)
 		if err != nil {
@@ -576,7 +640,7 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 		}
 
 		before := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
-		after := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
+		after := correctionRecordState{ArtworkSource: source, Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
 		withManualValues(effectiveBefore, current)
 		var changedFields []string
 		for _, field := range catalog.EditableReleaseFields {
@@ -588,6 +652,20 @@ func CorrectionExecutor(request CorrectionRequest) operations.Executor {
 			previous, hadPrevious := current[field.Name]
 			if sameIntent(field, previous, hadPrevious, next) {
 				continue
+			}
+			if field.Name == "artwork" && hadPrevious {
+				var raw []byte
+				if err := tx.QueryRowContext(ctx, `SELECT o.after_state->'artwork_source' FROM release_corrections c JOIN operations o ON o.id=c.operation_id WHERE c.release_id=$1 AND c.field='artwork'`, request.ReleaseID).Scan(&raw); err != nil {
+					return operations.Outcome{}, err
+				}
+				if len(raw) > 0 {
+					before.ArtworkSource = json.RawMessage(raw)
+				}
+				if _, err := tx.ExecContext(ctx, `INSERT INTO artwork_retained(storage_key,operation_id)
+                   SELECT value->>'ref',$2 FROM release_corrections WHERE release_id=$1 AND field='artwork'
+                   AND value->>'ref' ~ '^[A-Za-z0-9_.-]{1,255}$' ON CONFLICT DO NOTHING`, request.ReleaseID, operationID); err != nil {
+					return operations.Outcome{}, err
+				}
 			}
 			changedFields = append(changedFields, field.Name)
 			if hadPrevious {

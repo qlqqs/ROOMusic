@@ -9,6 +9,7 @@
         "key": "release:00000000-0000-4000-8000-000000000002",
         "kind": "release",
         "open": {
+          "artwork": null,
           "correction_shelved": false,
           "fields": 2,
           "grouping": false,
@@ -58,6 +59,7 @@
       "open": {
         "all": 1,
         "artist": 0,
+        "artwork": 0,
         "claim": 0,
         "correction_shelved": 0,
         "fields": 1,

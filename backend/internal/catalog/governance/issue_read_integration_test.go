@@ -68,6 +68,7 @@ func TestPostgreSQLReleaseMissingCountsDistinguishCueSources(t *testing.T) {
 		}
 	}
 
+	testsupport.PendingArtworkFixture(t, f.database, r.releaseID)
 	testsupport.CompleteAttentionFixture(t, f.database, r.releaseID)
 	ctx := t.Context()
 	wantCount := int64(len(wantMissing))
@@ -109,6 +110,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	hidden := fixture.release("Delta 看不见")
 	fixture.groupingConflict(hidden.releaseID, `["hidden/01.flac"]`)
 	fixture.exec(`UPDATE releases SET edition='Remastered' WHERE id=$1::uuid`, both.releaseID)
+	testsupport.PendingArtworkFixture(t, fixture.database, both.releaseID, fields.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, both.releaseID, fields.releaseID)
 
 	// 每一行：三类数目之和等于 attention_count；不可见与没有问题的版本不在列表里。
@@ -138,6 +140,7 @@ func TestPostgreSQLIssueListCountsFiltersAndSummary(t *testing.T) {
 	fixture.mustReview(both.releaseID, IssueGrouping, IssueReview)
 	fixture.mustReview(both.releaseID, IssueMissingTracks, IssueReview)
 	fixture.track(both, "核对之后缺失", "missing", 10.0)
+	testsupport.PendingArtworkFixture(t, fixture.database, both.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, both.releaseID)
 	open = fixture.listIssues(IssueStatusOpen, "", 1, 50)
 	requireSums(open)
@@ -195,9 +198,11 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 	fixture.exec(`UPDATE release_field_decisions SET candidate_track_counts='[2]' WHERE release_id=$1 AND field_key='source_type'`, release.releaseID)
 	fixture.uncertainField(release.releaseID, "label", "厂牌 A", []string{"厂牌 A", "厂牌 B"})
 	fixture.correct(release.releaseID, "label", "厂牌 A")
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	// 同一目录的另一个可见版本，与一个不可见的。
 	sibling := fixture.visibleRelease("同一目录的另一个版本")
+	testsupport.PendingArtworkFixture(t, fixture.database, sibling.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, sibling.releaseID)
 	invisible := fixture.release("同一目录但不可见")
 	for _, other := range []placementRelease{sibling, invisible} {
@@ -266,6 +271,7 @@ func TestPostgreSQLReleaseIssuesDetail(t *testing.T) {
 		t.Fatalf("revision after two reviews = %d, want 3", issues.Revision)
 	}
 	fixture.track(release, "核对之后缺失", "missing", 10.0)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	issues = fixture.releaseIssues(release.releaseID)
 	if issues.MissingTracks.Status != IssueStatusOpen || issues.MissingTracks.Review == nil || issues.MissingTracks.Count != 3 ||
@@ -309,6 +315,7 @@ func TestPostgreSQLReleaseIssuesBounds(t *testing.T) {
 		SELECT gen_random_uuid(), $1::uuid, 100 + n, 'Missing ' || n, '艺术家', 1, $2::uuid, 'many/' || n || '.flac', 'missing', NOW(), 'physical'
 		FROM generate_series(1, $3::int) AS n`, release.mediumID, fixture.rootID, maxIssueMissingTracks+5)
 	fixture.groupingConflict(release.releaseID, `["many/1.flac"]`)
+	testsupport.PendingArtworkFixture(t, fixture.database, release.releaseID)
 	testsupport.CompleteAttentionFixture(t, fixture.database, release.releaseID)
 	for index := 0; index < maxIssueSiblings+2; index++ {
 		other := fixture.visibleRelease(fmt.Sprintf("同目录 %02d", index))

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -36,6 +37,7 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 		Issue            string  `json:"issue"`
 		Action           string  `json:"action"`
 		Basis            *string `json:"basis"`
+		Reason           string  `json:"reason"`
 	}
 	if !httpserver.DecodeJSON(responseWriter, request, &body) {
 		return
@@ -57,7 +59,7 @@ func (handlers *Handlers) reviewReleaseIssue(responseWriter http.ResponseWriter,
 		httpserver.WriteError(responseWriter, request, http.StatusBadRequest, "invalid_input", message)
 		return
 	}
-	change := governance.IssueReviewRequest{ReleaseID: releaseID, ExpectedRevision: body.ExpectedRevision, Issue: body.Issue, Action: body.Action}
+	change := governance.IssueReviewRequest{ReleaseID: releaseID, ExpectedRevision: body.ExpectedRevision, Issue: body.Issue, Action: body.Action, Reason: strings.TrimSpace(body.Reason)}
 	if body.Basis != nil {
 		change.Basis = *body.Basis
 	}

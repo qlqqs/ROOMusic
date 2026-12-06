@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BadgeCheck, Bot, CircleAlert, CirclePause, Cpu, EqualApproximately, EyeOff, FileX, Globe, PencilLine, Plug, SearchX, Sparkles, Split, Tag, UserRound, Users } from "lucide-react";
+import { ImageOff, ArrowLeftRight, BadgeCheck, Bot, CircleAlert, CirclePause, Cpu, EqualApproximately, EyeOff, FileX, Globe, PencilLine, Plug, SearchX, Sparkles, Split, Tag, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { QueueMark } from "../../../shared/ui";
@@ -9,6 +9,7 @@ import { inboxMessages } from "../messages";
 export const openCategoryLabels: Readonly<Record<OpenCategory, string>> = {
   get source() { return messagesFor(inboxMessages).catSource; },
   get fields() { return messagesFor(inboxMessages).catFields; },
+  get artwork() { return messagesFor(inboxMessages).catArtwork; },
   get grouping() { return messagesFor(inboxMessages).catGrouping; },
   get missing_tracks() { return messagesFor(inboxMessages).catMissingTracks; },
   get correction_shelved() { return messagesFor(inboxMessages).catCorrectionShelved; },
@@ -26,6 +27,7 @@ export const doneCategoryLabels: Readonly<Record<DoneCategory, string>> = {
 export const openCategoryIcons: Readonly<Record<OpenCategory, ReactNode>> = {
   source: <SearchX size={14} />,
   fields: <Tag size={14} />,
+  artwork: <ImageOff size={14} />,
   grouping: <Split size={14} />,
   missing_tracks: <FileX size={14} />,
   correction_shelved: <CirclePause size={14} />,
@@ -90,6 +92,7 @@ export function openMarksOf(item: InboxItemDTO): { marks: ReactNode; text: strin
       const fields = open.fields - open.plugin;
       if (fields > 0) parts.push({ key: "fields", icon: <Tag size={14} />, count: formatCount(fields), text: m.fieldsCount(fields) });
       if (open.plugin > 0) parts.push({ key: "plugin", icon: <Plug size={14} />, count: formatCount(open.plugin), text: m.pluginDataCount(open.plugin) });
+      if (open.artwork !== null) parts.push({ key: "artwork", icon: <ImageOff size={14} />, text: open.artwork === "artwork_missing" ? m.artworkMissing : m.artworkUnselected });
       if (open.grouping) parts.push({ key: "grouping", icon: <Split size={14} />, text: m.catGrouping });
       if (open.missing_tracks > 0) parts.push({ key: "missing", icon: <FileX size={14} />, count: formatCount(open.missing_tracks), text: m.missingCount(open.missing_tracks) });
       if (open.correction_shelved) parts.push({ key: "shelved", icon: <CirclePause size={14} />, text: m.catCorrectionShelved });

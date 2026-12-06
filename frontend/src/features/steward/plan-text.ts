@@ -12,6 +12,8 @@ const fieldLabels: Readonly<Record<string, string>> = {
   get missing_tracks() { return messagesFor(stewardMessages).fMissingTracks; },
   get unidentified() { return messagesFor(stewardMessages).fUnidentified; },
   get correction_shelved() { return messagesFor(stewardMessages).fShelved; },
+  get artwork_unselected() { return messagesFor(stewardMessages).fArtworkUnselected; },
+  get artwork_missing() { return messagesFor(stewardMessages).fArtworkMissing; },
   get source_type() { return messagesFor(stewardMessages).fSourceType; },
   get media_type() { return messagesFor(stewardMessages).fMediaType; },
   get name() { return messagesFor(stewardMessages).fName; },

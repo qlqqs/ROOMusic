@@ -43,14 +43,15 @@ function releaseRows(governance: GovernanceData, curation: CurationData, open: I
       grouping: detail.grouping != null && detail.grouping.status !== "reviewed",
       missing_tracks: detail.missing_tracks?.tracks.filter((track) => !track.reviewed).length ?? 0,
       correction_shelved: detail.correction_shelved != null && detail.correction_shelved.status !== "reviewed",
+      artwork: detail.artwork_unselected?.status === "open" ? "artwork_unselected" : detail.artwork_missing?.status === "open" ? "artwork_missing" : null,
     };
     const item = { kind: "release" as const, key: `release:${id}`, release: detail.release, group_id: detail.group_id, edition: detail.edition };
-    if (marks.source !== null || marks.fields > 0 || marks.grouping || marks.missing_tracks > 0 || marks.correction_shelved) {
+    if (marks.source !== null || marks.fields > 0 || marks.grouping || marks.missing_tracks > 0 || marks.correction_shelved || marks.artwork !== null) {
       open.push({ ...item, at: [at, ...results.flatMap((result) => result.checked_at === null ? [] : [result.checked_at])].sort().at(-1) ?? at, open: marks, done: null });
     }
 
     const handled: DoneMarkDTO[] = [];
-    const latestReview = [...detail.fields, detail.grouping, detail.missing_tracks, detail.unidentified, detail.correction_shelved]
+    const latestReview = [...detail.fields, detail.grouping, detail.missing_tracks, detail.unidentified, detail.correction_shelved, detail.artwork_unselected, detail.artwork_missing]
       .flatMap((issue) => issue?.status === "reviewed" && issue.review !== null ? [issue.review] : [])
       .sort((a, b) => b.reviewed_at.localeCompare(a.reviewed_at));
     const review = latestReview[0];
@@ -75,6 +76,7 @@ const openCategoriesOf = (item: InboxItemDTO): OpenCategory[] => {
   return [
     ...(marks.source === null ? [] : ["source"] as const),
     ...(marks.fields === 0 ? [] : ["fields"] as const),
+    ...(marks.artwork === null ? [] : ["artwork"] as const),
     ...(marks.grouping ? ["grouping"] as const : []),
     ...(marks.missing_tracks === 0 ? [] : ["missing_tracks"] as const),
     ...(marks.correction_shelved ? ["correction_shelved"] as const : []),
@@ -89,7 +91,7 @@ export function respondToInbox(governance: GovernanceData, curation: CurationDat
   const pageSize = Number(query.get("page_size") ?? "50");
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效。");
   const summary: InboxPageDTO["summary"] = {
-    open: { all: 0, source: 0, fields: 0, grouping: 0, missing_tracks: 0, correction_shelved: 0, claim: 0, artist: 0 },
+    open: { all: 0, source: 0, fields: 0, artwork: 0, grouping: 0, missing_tracks: 0, correction_shelved: 0, claim: 0, artist: 0 },
     done: { all: 0, reviewed: 0, ignored: 0, relaxed: 0, corrected: 0 },
   };
   if ((view !== "open" && view !== "done") || (category !== null && (category === "all" || !Object.hasOwn(summary[view], category)))) {

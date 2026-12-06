@@ -38,7 +38,7 @@ const (
 // ReviewableIssue 报告 issue 是否是可以核对的问题。
 func ReviewableIssue(issue string) bool {
 	switch issue {
-	case IssueCategoryUnidentified, IssueCategoryCorrectionShelved, IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType, "model_rejected:model_output":
+	case IssueCategoryArtworkMissing, IssueCategoryArtworkUnselected, IssueCategoryUnidentified, IssueCategoryCorrectionShelved, IssueGrouping, IssueMissingTracks, IssueSourceType, IssueMediaType, "model_rejected:model_output":
 		return true
 	}
 	parts := strings.Split(issue, ":")
@@ -95,6 +95,7 @@ func issueBasisToken(basis string) string {
 
 // IssueReviewRequest 是一次已校验的核对请求：Action 是 review 或 unreview，review 时 Basis 是页面读到的依据令牌。
 type IssueReviewRequest struct {
+	Reason           string
 	ReleaseID        string // 小写 UUID
 	ExpectedRevision int64
 	Issue            string
@@ -104,10 +105,14 @@ type IssueReviewRequest struct {
 
 // Fingerprint 返回请求的规范化指纹：含操作类型、小写的发行 ID、预期版本、问题、动作与依据令牌。
 func (request IssueReviewRequest) Fingerprint() string {
-	return operations.Fingerprint(map[string]any{
+	parts := map[string]any{
 		"type": operations.TypeReleaseIssueReview, "release_id": strings.ToLower(request.ReleaseID),
 		"expected_revision": request.ExpectedRevision, "issue": request.Issue, "action": request.Action, "basis": request.Basis,
-	})
+	}
+	if request.Reason != "" {
+		parts["reason"] = request.Reason
+	}
+	return operations.Fingerprint(parts)
 }
 
 // IssueReviewResult 是核对或取消核对成功的响应：发行、问题、现在是否有核对、新的版本号与这次操作的 ID（撤销用）。
@@ -127,6 +132,7 @@ type issueReviewSnapshot struct {
 
 // issueReviewState 是操作记录里的类型化状态：问题与它的核对行（nil 表示没有核对）。撤销把核对行恢复成前态的 Review。
 type issueReviewState struct {
+	Reason string               `json:"reason,omitempty"`
 	Issue  string               `json:"issue"`
 	Review *issueReviewSnapshot `json:"review"`
 }
@@ -177,6 +183,10 @@ func errIssueChanged() error {
 // （过期的行也可以取消），否则删除。最后发行的人工修改版本号加一。
 func IssueReviewExecutor(request IssueReviewRequest) operations.Executor {
 	return func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
+		coverReview := request.Action == IssueReview && (request.Issue == IssueCategoryArtworkUnselected || request.Issue == IssueCategoryArtworkMissing)
+		if coverReview && (strings.TrimSpace(request.Reason) == "" || len([]rune(request.Reason)) > 1000) || !coverReview && request.Reason != "" {
+			return operations.Outcome{}, operations.Invalid("invalid_input", i18n.T("保持没有封面时，请填写 1 至 1000 字的理由。", "Provide a reason of 1 to 1,000 characters when keeping a release without a cover."))
+		}
 		releaseID := strings.ToLower(request.ReleaseID)
 		locked, err := lockVisibleRelease(ctx, tx, releaseID)
 		if err != nil {
@@ -217,7 +227,7 @@ func IssueReviewExecutor(request IssueReviewRequest) operations.Executor {
 			TargetType: operations.TargetRelease, TargetID: releaseID,
 			ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
 			Before: issueReviewState{Issue: request.Issue, Review: previous},
-			After:  issueReviewState{Issue: request.Issue, Review: next},
+			After:  issueReviewState{Issue: request.Issue, Review: next, Reason: request.Reason},
 			Response: IssueReviewResult{
 				ReleaseID: releaseID, Issue: request.Issue, Reviewed: next != nil,
 				Revision: locked.revision + 1, OperationID: operationID,

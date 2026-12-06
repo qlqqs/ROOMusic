@@ -134,6 +134,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	seedInboxDone(t, f)
 	sourceA, sourceB, unidentified := f.release(t, 1), f.release(t, 2), f.release(t, 3)
 	hiddenByPlugin, hiddenByMB := f.release(t, 4), f.release(t, 5)
+	testsupport.PendingArtworkFixture(t, app.database, sourceA, sourceB, hiddenByPlugin, hiddenByMB)
 	for _, id := range []string{sourceA, sourceB, hiddenByPlugin} {
 		seedUnmatchedResult(t, app, id, &f.checkedAt)
 	}
@@ -143,6 +144,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	seedInboxPluginResult(t, app, hiddenByPlugin, identFirst, "matched", f.checkedAt)
 	seedInboxPluginResult(t, app, hiddenByMB, identFirst, "unmatched", f.checkedAt)
 	requireCurationOK(t, curation.SaveReleaseMatchResult(t.Context(), app.database, hiddenByMB, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched"}))
+	mustExec(t, app, `INSERT INTO release_attachments(release_id,relative_path,kind,image_format,width,height) VALUES ($1,'b/booklet.png','image','png',7,9)`, f.b)
 	testsupport.CompleteAttentionFixture(t, app.database, f.b, unidentified)
 	seedUnidentifiedMetadataIssue(t, app, unidentified)
 	mustExec(t, app, `UPDATE catalog_attention_items SET detected_at=$2 WHERE release_id=$1`, unidentified, f.checkedAt.Add(time.Hour))
@@ -150,7 +152,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	open, response := readInbox(t, app, &f.admin, "")
 	samples.record("inbox/open", response, 200)
 	wantSummary := map[string]map[string]int{
-		"open": {"all": 9, "source": 3, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4},
+		"open": {"all": 9, "artwork": 2, "source": 3, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4},
 		"done": {"all": 7, "reviewed": 2, "ignored": 1, "relaxed": 2, "corrected": 2},
 	}
 	if !reflect.DeepEqual(open.Summary, wantSummary) || open.Pagination.Page != 1 || open.Pagination.Size != 50 || open.Pagination.Total != wantSummary["open"]["all"] ||
@@ -164,7 +166,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 		}
 	}
 	sourceKeys := []string{"release:" + unidentified, "release:" + sourceA, "release:" + sourceB}
-	for _, category := range []string{"source", "fields", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"} {
+	for _, category := range []string{"source", "fields", "artwork", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"} {
 		t.Run(category, func(t *testing.T) {
 			page, response := readInbox(t, app, &f.admin, "?view=open&category="+category)
 			samples.record("inbox/open-"+category, response, 200)
@@ -180,6 +182,8 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 						t.Fatalf("%s 来源状态：%+v", page.Items[i].Key, s)
 					}
 				}
+			case "artwork":
+				requireInboxKeys(t, page, "release:"+f.b, "release:"+unidentified)
 			case "claim", "artist":
 				assertInboxObjects(t, f, page, category, objectKeys)
 			default:
@@ -318,6 +322,7 @@ func seedInboxDone(t *testing.T, f relaxedMatchFixture) {
 	app := f.application
 	for i, origin := range []string{"chat", "mcp"} {
 		id, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "合成核对 " + origin, artist: "合成乐团", tracks: []string{"present"}})
+		testsupport.PendingArtworkFixture(t, app.database, id)
 		testsupport.CompleteAttentionFixture(t, app.database, id)
 		seedUnidentifiedMetadataIssue(t, app, id)
 		var detail governance.ReleaseIssues

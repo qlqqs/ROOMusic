@@ -1,10 +1,18 @@
 {
   "body": {
+    "artwork_missing": {
+      "basis": "0000000000000000000000000000000000000000000000000000000000000001",
+      "links": [],
+      "reason": null,
+      "review": null,
+      "status": "open"
+    },
+    "artwork_unselected": null,
     "correction_shelved": null,
     "edition": "Live",
     "fields": [
       {
-        "basis": "0000000000000000000000000000000000000000000000000000000000000001",
+        "basis": "0000000000000000000000000000000000000000000000000000000000000002",
         "candidate_track_counts": null,
         "candidates": [
           "CD",
@@ -55,7 +63,7 @@
     ],
     "group_id": "00000000-0000-4000-8000-000000000001",
     "grouping": {
-      "basis": "0000000000000000000000000000000000000000000000000000000000000002",
+      "basis": "0000000000000000000000000000000000000000000000000000000000000003",
       "reason_codes": [
         "same_directory_conflict"
       ],
@@ -75,7 +83,7 @@
       "truncated": false
     },
     "missing_tracks": {
-      "basis": "0000000000000000000000000000000000000000000000000000000000000003",
+      "basis": "0000000000000000000000000000000000000000000000000000000000000004",
       "count": 1,
       "review": null,
       "status": "open",
@@ -100,7 +108,7 @@
       "artist": "Sample Quartet",
       "artist_refs": [],
       "artwork": null,
-      "attention_count": 3,
+      "attention_count": 4,
       "edition": "Live",
       "group_title": null,
       "id": "00000000-0000-4000-8000-000000000005",

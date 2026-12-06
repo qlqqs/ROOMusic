@@ -39,7 +39,13 @@ func GroupChangeOperations(suppressions GroupSuppressionWriter) operations.Kind 
 	return groupChangeKind{suppressions}
 }
 
-type correctionKind struct{}
+func CorrectionOperationsWithArtwork(discard func(context.Context, string, string)) operations.Kind {
+	return correctionKind{discard: discard}
+}
+
+type correctionKind struct {
+	discard func(context.Context, string, string)
+}
 
 func (correctionKind) Type() string { return operations.TypeReleaseCorrection }
 
@@ -93,7 +99,7 @@ func restoredIntent(field catalog.CorrectableField, intent *catalog.CorrectionIn
 }
 
 // Revert 把被这条修正改过的字段恢复成它之前的意图（没有修正、设值或设空），清除修正后显示当前自动值或扫描值。
-func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
+func (k correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string, original operations.Record) (operations.Outcome, error) {
 	locked, err := lockVisibleRelease(ctx, tx, original.TargetID)
 	if err != nil {
 		return operations.Outcome{}, err
@@ -121,8 +127,9 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	}
 
 	withManualValues(effectiveBefore, current)
-	before := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
-	after := correctionRecordState{Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
+	before := correctionRecordState{ArtworkSource: written.ArtworkSource, Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
+	after := correctionRecordState{ArtworkSource: recorded.ArtworkSource, Fields: map[string]*catalog.CorrectionIntent{}, Effective: map[string]any{}}
+	var replacedKey *string
 	for _, field := range catalog.EditableReleaseFields {
 		intent, wasChanged := recorded.Fields[field.Name]
 		if !wasChanged {
@@ -131,6 +138,11 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 		restored, err := restoredIntent(field, intent)
 		if err != nil {
 			return operations.Outcome{}, err
+		}
+		if field.Name == "artwork" && k.discard != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT (SELECT m.storage_key FROM release_corrections c JOIN manual_artwork_resources m ON m.storage_key=c.value->>'ref' WHERE c.release_id=$1 AND c.field='artwork')`, original.TargetID).Scan(&replacedKey); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 		if now, has := current[field.Name]; has {
 			before.Fields[field.Name] = &now
@@ -166,11 +178,15 @@ func (correctionKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 			}
 		}
 	}
-	return operations.Outcome{
+	out := operations.Outcome{
 		TargetType: operations.TargetRelease, TargetID: original.TargetID,
 		ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
 		Before: before, After: after,
-	}, nil
+	}
+	if replacedKey != nil {
+		out.AfterCommit = func() { k.discard(ctx, *replacedKey, original.TargetID) }
+	}
+	return out, nil
 }
 
 // correctionFieldChange 是列表里一个字段的改动：改动前后的修正意图（null 表示没有修正）与当时的有效值。

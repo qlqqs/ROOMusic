@@ -120,6 +120,7 @@ func TestPostgreSQLScanFieldVotesConflictAndCorrection(t *testing.T) {
 		t.Fatalf("连续首数的 2:2 标题平票 = %+v，期望一张未知专辑", releases)
 	}
 	id := releases[0].ID
+	testsupport.PendingArtworkFixture(t, f.database, id)
 	testsupport.CompleteAttentionFixture(t, f.database, id)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1::uuid AND label IS NULL`, 1, id)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM release_field_decisions WHERE release_id=$1::uuid AND field_key IN ('title','label')

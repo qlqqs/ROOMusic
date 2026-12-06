@@ -1,9 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRightLeft, Bookmark, ClipboardCheck, Combine, Merge, PencilLine, RotateCcw, Split } from "lucide-react";
+import { ArrowRightLeft, Bookmark, ClipboardCheck, Combine, ImageUp, Merge, PencilLine, RotateCcw, Split } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type MenuAction, Spinner } from "../../../shared/ui";
 import { useClaimHints } from "../hooks/use-claims";
 import type { ReleaseCommand, ReleaseCommandResult, ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
+import type { ArtworkDTO } from "../../catalog";
+import { ReleaseCoverDialog } from "./cover/release-cover-dialog";
 import { DetachAlbumDialog } from "./detach-album-dialog";
 import { EditReleaseDialog } from "./edit-release-dialog";
 import { JoinAlbumDialog } from "./join-album-dialog";
@@ -14,8 +16,8 @@ import { useMessages } from "../../../shared/i18n";
 import { governanceMessages } from "../messages";
 
 type ReleaseAdminActionsProps = {
-  /** 当前选中的版本；revision 是页面读到的人工修改版本号，归组与撤销用它做预期版本；attentionCount 大于 0 时有“查看问题”。 */
-  release: ReleaseTarget & { revision: number; attentionCount: number };
+  /** 当前选中的版本；revision 是页面读到的人工修改版本号，归组与撤销用它做预期版本；attentionCount 大于 0 时有“查看问题”；artwork 是现在显示的封面（更换封面用）。 */
+  release: ReleaseTarget & { revision: number; attentionCount: number; artwork: ArtworkDTO | null };
   /** 整张并入这个版本的其他版本（M7 H，发行详情的 merged_releases）：面板里列出它们，能撤销的带“撤销合并”。 */
   mergedReleases?: readonly MergedReleaseRef[] | undefined;
   /** 版本现在所在的组，以及这个组里可见的版本数（只有一个版本时没有“移出为独立专辑”与默认版本的按钮）。 */
@@ -66,14 +68,14 @@ export function undoIntent(command: ReleaseCommand, result: ReleaseCommandResult
  */
 export function useReleaseAdminActions({ release, groupId, releaseCount, groupRevision, defaultReleaseId, commands, mergedReleases = [], extraActions = [] }: ReleaseAdminActionsProps): { actions: MenuAction[]; panel: ReactNode } {
   const m = useMessages(governanceMessages);
-  const [dialog, setDialog] = useState<"edit" | "join" | "detach" | "merge" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "join" | "detach" | "merge" | "cover" | null>(null);
   const navigate = useNavigate();
   // 提示只是线索：读取中、失败或没有时什么也不显示，不打扰页面。
   const hints = useClaimHints(release.id).data ?? [];
   const isDefault = release.id === defaultReleaseId;
   const defaultPending = commands.state.status === "pending" && commands.state.command.kind === "default";
   const revertPending = commands.state.status === "pending" && commands.state.command.kind === "revert";
-  const open = (next: "edit" | "join" | "detach" | "merge") => {
+  const open = (next: "edit" | "join" | "detach" | "merge" | "cover") => {
     commands.dismiss();
     setDialog(next);
   };
@@ -95,6 +97,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
           },
         ]
       : []),
+    { id: "cover", group: m.adminGroup, label: m.raCover, icon: <ImageUp size={16} />, onSelect: () => open("cover") },
     { id: "join", group: m.adminGroup, label: m.raJoin, icon: <Combine size={16} />, onSelect: () => open("join") },
     ...(releaseCount > 1 ? [{ id: "detach", group: m.adminGroup, label: m.raDetach, icon: <Split size={16} />, onSelect: () => open("detach") }] : []),
     { id: "merge", group: m.adminGroup, label: m.raMerge, icon: <Merge size={16} />, onSelect: () => open("merge") },
@@ -153,6 +156,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
         }}
         onRetry={() => commands.retry()}
       />
+      <ReleaseCoverDialog release={{ id: release.id, title: release.title, artwork: release.artwork }} open={dialog === "cover"} onClose={close} />
       <EditReleaseDialog open={dialog === "edit"} release={release} commands={commands} onClose={close} />
       <JoinAlbumDialog open={dialog === "join"} release={release} currentGroupId={groupId} commands={commands} onClose={close} />
       <MergeReleaseDialog open={dialog === "merge"} release={release} groupId={groupId} commands={commands} onClose={close} />

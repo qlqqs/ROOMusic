@@ -55,6 +55,17 @@ func CompleteAttentionFixture(t testing.TB, db *sql.DB, ids ...string) {
 	}
 }
 
+// PendingArtworkFixture 让只核对字段、归组等问题的夹具保持封面待补齐。
+func PendingArtworkFixture(t testing.TB, db *sql.DB, ids ...string) {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status)
+		SELECT 'artwork',id,1,'fixture','pending' FROM unnest($1::uuid[]) id
+		ON CONFLICT(subject,target_id) DO NOTHING`, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // RefreshFieldLayers 为直接写 releases、tracks 等扫描事实的夹具重算取值表，显示读取才能看到这些值。
 // 不传编号时重算全部发行。生产写入路径在各自事务里重算，不经过这里。
 func RefreshFieldLayers(t testing.TB, db *sql.DB, releaseIDs ...string) {

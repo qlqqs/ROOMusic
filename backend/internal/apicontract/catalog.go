@@ -23,6 +23,8 @@ const (
 	IssueCategoryModelUnverified   = "model_unverified"
 	IssueCategoryPluginUnverified  = "plugin_unverified"
 	IssueCategoryUnidentified      = "unidentified"
+	IssueCategoryArtworkUnselected = "artwork_unselected"
+	IssueCategoryArtworkMissing    = "artwork_missing"
 	IssueCategoryCorrectionShelved = "correction_shelved"
 	IssueCategoryGrouping          = "grouping"
 	IssueCategoryMissingTracks     = "missing_tracks"
@@ -36,7 +38,7 @@ const (
 func IssueListStatuses() []string { return []string{IssueStatusOpen, IssueStatusReviewed} }
 
 func IssueListCategories() []string {
-	return []string{IssueCategoryFields, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified, IssueCategoryPluginUnverified, IssueCategoryGrouping, IssueCategoryMissingTracks, IssueCategoryUnidentified, IssueCategoryCorrectionShelved}
+	return []string{IssueCategoryFields, IssueCategoryUncertain, IssueCategoryModelRejected, IssueCategoryModelUnverified, IssueCategoryPluginUnverified, IssueCategoryGrouping, IssueCategoryMissingTracks, IssueCategoryUnidentified, IssueCategoryArtworkUnselected, IssueCategoryArtworkMissing, IssueCategoryCorrectionShelved}
 }
 
 func IssueReviewActions() []string  { return []string{IssueReview, IssueUnreview} }

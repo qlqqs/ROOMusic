@@ -3,6 +3,8 @@
 export { OperationsView } from "./components/operations-view";
 export { parseOperationsSearch, type OperationsSearch } from "./operations-search";
 export { useReleaseAdminActions } from "./components/release-admin-actions";
+export { ReleaseCoverVeil } from "./components/cover/cover-veil";
+export { ArtworkIssueSection } from "./components/cover/artwork-issue-section";
 export { ReleaseHistory } from "./components/release-history";
 export { useReleaseCommands, type ReleaseCommands } from "./hooks/use-release-commands";
 export { useArtistAdminActions } from "./components/artist-admin-actions";

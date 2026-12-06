@@ -1,0 +1,47 @@
+{
+  "body": {
+    "artwork_missing": null,
+    "artwork_unselected": {
+      "attachments": [
+        {
+          "height": 9,
+          "path": "Sleeve/booklet.png",
+          "width": 7
+        }
+      ],
+      "basis": "0000000000000000000000000000000000000000000000000000000000000001",
+      "reason": null,
+      "review": null,
+      "status": "open"
+    },
+    "correction_shelved": null,
+    "edition": null,
+    "fields": [],
+    "group_id": "00000000-0000-4000-8000-000000000001",
+    "grouping": null,
+    "missing_tracks": null,
+    "release": {
+      "album_artist": null,
+      "album_artist_refs": [],
+      "album_title": "Sleeve",
+      "album_types": [],
+      "artist": "Sample Quartet",
+      "artist_refs": [],
+      "artwork": null,
+      "attention_count": 1,
+      "edition": null,
+      "group_title": null,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "media_type": null,
+      "medium_count": 1,
+      "source_type": null,
+      "title": "Sleeve",
+      "track_count": 1,
+      "year": null
+    },
+    "release_id": "00000000-0000-4000-8000-000000000002",
+    "revision": 1,
+    "unidentified": null
+  },
+  "status": 200
+}

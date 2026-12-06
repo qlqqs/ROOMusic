@@ -9,6 +9,7 @@
         "key": "release:00000000-0000-4000-8000-000000000002",
         "kind": "release",
         "open": {
+          "artwork": "artwork_unselected",
           "correction_shelved": true,
           "fields": 2,
           "grouping": true,
@@ -30,7 +31,7 @@
             }
           ],
           "artwork": null,
-          "attention_count": 5,
+          "attention_count": 6,
           "edition": null,
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000002",
@@ -50,6 +51,7 @@
         "key": "release:00000000-0000-4000-8000-000000000005",
         "kind": "release",
         "open": {
+          "artwork": "artwork_missing",
           "correction_shelved": false,
           "fields": 0,
           "grouping": false,
@@ -68,7 +70,7 @@
           "artist": "扫描艺人",
           "artist_refs": [],
           "artwork": null,
-          "attention_count": 1,
+          "attention_count": 2,
           "edition": null,
           "group_title": null,
           "id": "00000000-0000-4000-8000-000000000005",
@@ -88,6 +90,7 @@
         "key": "release:00000000-0000-4000-8000-000000000007",
         "kind": "release",
         "open": {
+          "artwork": null,
           "correction_shelved": false,
           "fields": 0,
           "grouping": false,
@@ -126,6 +129,7 @@
         "key": "release:00000000-0000-4000-8000-000000000009",
         "kind": "release",
         "open": {
+          "artwork": null,
           "correction_shelved": false,
           "fields": 0,
           "grouping": false,
@@ -393,6 +397,7 @@
       "open": {
         "all": 9,
         "artist": 4,
+        "artwork": 2,
         "claim": 1,
         "correction_shelved": 1,
         "fields": 1,

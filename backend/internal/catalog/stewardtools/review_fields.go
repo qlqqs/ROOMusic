@@ -54,6 +54,14 @@ func selectedReviewIssue(issues governance.ReleaseIssues, key string) (*reviewIs
 		}
 	}
 	switch key {
+	case governance.IssueCategoryArtworkUnselected:
+		if issue := issues.ArtworkUnselected; issue != nil {
+			return &reviewIssue{Key: key, Kind: key, Field: "artwork", Status: issue.Status}, ""
+		}
+	case governance.IssueCategoryArtworkMissing:
+		if issue := issues.ArtworkMissing; issue != nil {
+			return &reviewIssue{Key: key, Kind: key, Field: "artwork", Status: issue.Status}, ""
+		}
 	case governance.IssueCategoryUnidentified:
 		if issue := issues.Unidentified; issue != nil {
 			return &reviewIssue{Key: key, Kind: key, Status: issue.Status}, ""

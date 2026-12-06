@@ -1,5 +1,5 @@
 import type { ApiResponse } from "../../../shared/api";
-import { apiRequest } from "../../../shared/api";
+import { apiRequest, apiUpload } from "../../../shared/api";
 import {
   decodeCorrectionRetry,
   decodeArtistCandidatePage,
@@ -29,6 +29,8 @@ import {
   decodeOperationGroupPage,
   decodeBatchRevert,
   decodeReleaseIssues,
+  decodeReleaseAttachments,
+  decodeReleaseArtworkResult,
   decodeRevertResult,
   type ArtistCandidateKind,
   type ArtistCandidatePageDTO,
@@ -58,6 +60,8 @@ import {
   type IssueReviewResultDTO,
   type OperationPageDTO,
   type ReleaseIssuesDTO,
+  type ReleaseAttachmentsDTO,
+  type ReleaseArtworkResultDTO,
   type ReviewableIssue,
   type RevertResultDTO,
 } from "./decoders";
@@ -165,6 +169,32 @@ export function revertOperation(operationId: string, idempotencyKey: string): Pr
 /** 一个版本的全部问题（仅管理员）：字段、归组冲突与缺失曲目，可以核对的问题带依据令牌与核对状态。 */
 export function fetchReleaseIssues(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<ReleaseIssuesDTO>> {
   return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/issues`, signal }, decodeReleaseIssues);
+}
+
+/** 发行的图片附件与当前手动封面（仅管理员，更换封面用）。 */
+export function fetchReleaseAttachments(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<ReleaseAttachmentsDTO>> {
+  return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/attachments`, signal }, decodeReleaseAttachments);
+}
+
+/** 把一张附图设为手动封面：带附图列表读到的版本号。 */
+export function setReleaseArtwork(releaseId: string, body: { expectedRevision: number; rootId: string; path: string }, idempotencyKey: string): Promise<ApiResponse<ReleaseArtworkResultDTO>> {
+  return apiRequest(
+    { method: "PUT", path: `/api/v1/releases/${releaseId}/artwork`, body: { source: "attachment", root_id: body.rootId, path: body.path, expected_revision: body.expectedRevision }, idempotencyKey },
+    decodeReleaseArtworkResult,
+  );
+}
+
+/** 上传一张本地图片作为手动封面（存进曲库数据目录，不写音乐文件夹）。 */
+export function uploadReleaseArtwork(releaseId: string, params: { expectedRevision: number; file: File }, idempotencyKey: string): Promise<ApiResponse<ReleaseArtworkResultDTO>> {
+  const form = new FormData();
+  form.set("expected_revision", String(params.expectedRevision));
+  form.set("image", params.file);
+  return apiUpload({ method: "PUT", path: `/api/v1/releases/${releaseId}/artwork/upload`, form, idempotencyKey }, decodeReleaseArtworkResult);
+}
+
+/** 清除手动封面，恢复自动选择。 */
+export function clearReleaseArtwork(releaseId: string, expectedRevision: number, idempotencyKey: string): Promise<ApiResponse<ReleaseArtworkResultDTO>> {
+  return apiRequest({ method: "DELETE", path: `/api/v1/releases/${releaseId}/artwork`, body: { expected_revision: expectedRevision }, idempotencyKey }, decodeReleaseArtworkResult);
 }
 
 /** 核对的请求体：review 带页面读到的依据令牌（页面打开之后问题变了时 409 issue_changed），unreview 取消核对。 */

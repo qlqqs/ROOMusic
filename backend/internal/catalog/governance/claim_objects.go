@@ -241,7 +241,7 @@ func (s claimSnapshot) reviewItems() []ClaimItem {
 			}
 		}
 		switch {
-		case issue == IssueMissingTracks || issue == IssueCategoryUnidentified || issue == IssueCategoryCorrectionShelved:
+		case issue == IssueCategoryArtworkUnselected || issue == IssueCategoryArtworkMissing || issue == IssueMissingTracks || issue == IssueCategoryUnidentified || issue == IssueCategoryCorrectionShelved:
 			item.Action, item.Reason = ClaimActionSkip, ClaimSkipNotTransferable
 		case item.Action == ClaimActionSkip:
 		case occupied[item.targetIssue()]:

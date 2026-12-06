@@ -1,0 +1,18 @@
+{
+  "body": {
+    "items": [
+      {
+        "height": 9,
+        "path": "Sleeve/booklet.png",
+        "root_id": "00000000-0000-4000-8000-000000000001",
+        "thumbnail_url": "/api/v1/library-roots/00000000-0000-4000-8000-000000000001/image?path=Sleeve%2Fbooklet.png",
+        "width": 7
+      }
+    ],
+    "manual_path": null,
+    "manual_ref": null,
+    "release_id": "00000000-0000-4000-8000-000000000002",
+    "revision": 1
+  },
+  "status": 200
+}
