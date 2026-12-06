@@ -1759,3 +1759,25 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 111: 社群方案与社群入口
+<!-- trellis-session: v=2 fp=4a650397877ac7c7 -->
+
+**Date**: 2026-12-06
+**Task**: 社群方案与社群入口
+**Branch**: `main`
+
+### Summary
+
+定社群方案（GitHub 留底、中文 QQ 群、英文 Discord、TG 只发更新，草案在 temp/community/plan.md）；关于页加社群分组（QQ 群号点击复制、讨论区），新增整理结果不对的 issue 模板并把三个模板改双语，README 中英文加社群一节；QQ 加群分享链接带分享人 QQ 号，改为只放群号
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b2fffa6b` | feat: 关于页与 README 加社群入口，新增整理结果不对的 issue 模板 |
+
+### Status
+
+[OK] **Completed**
