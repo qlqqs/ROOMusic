@@ -1816,3 +1816,27 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Next Steps
 
 - TODO：管家按条件建歌单
+
+
+## Session 113: M3U 歌单导入导出；以 root 运行的两个权限风险
+<!-- trellis-session: v=2 fp=879b981ddfbdd3e8 -->
+
+**Date**: 2026-12-06
+**Task**: M3U 歌单导入导出；以 root 运行的两个权限风险
+**Branch**: `main`
+
+### Summary
+
+个人歌单支持上传或拖入 M3U/M3U8 导入（路径后缀唯一命中、EXTINF 艺人歌名时长±2秒唯一命中，UTF-8/GB18030，迁移 0161）与导出 M3U8；结果对话框重做为分段计量条加可展开的未找到条目，导入后新歌单卡片短暂高亮。部署模板在 PUID 非 0 时自动把 data、backups 属主改回运行身份；以 root 运行仍读不了时，文件夹浏览与扫描诊断提示网络存储降权、改用音乐属主的 PUID/PGID。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `03c3cd1c` | feat(playlists): M3U 歌单导入导出 |
+| `ba39dada` | fix(playlists): 导入汇总的分隔符按界面语言取 |
+| `ec8dc366` | fix(deploy): 以 root 运行的两个权限风险 |
+
+### Status
+
+[OK] **Completed**
