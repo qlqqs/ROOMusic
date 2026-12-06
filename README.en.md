@@ -24,9 +24,9 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#community">Community</a> ·
   <a href="#how-it-compares">How it compares</a> ·
-  <a href="https://github.com/qlqqs/ROOMusic/releases">Releases</a> ·
-  <a href="#community">Community</a>
+  <a href="https://github.com/qlqqs/ROOMusic/releases">Releases</a>
 </p>
 
 <p align="center">
@@ -34,6 +34,18 @@
 </p>
 
 > **Language note:** the web interface is available in English and Simplified Chinese. It follows your browser language, and you can switch it in the avatar menu. Most linked documentation is still in Chinese. Album, artist and track names are shown as they appear in your library.
+
+## Community
+
+Ask questions in the QQ group or in Discussions. For errors or wrong curation results, please open an issue so it can be tracked.
+
+| Where | What for |
+| --- | --- |
+| QQ group 1126177897 | Help with installing, sharing tips (mostly Chinese) |
+| [Discussions](https://github.com/qlqqs/ROOMusic/discussions) | Questions, ideas, showing off your library, in English or Chinese |
+| [Issues](https://github.com/qlqqs/ROOMusic/issues/new/choose) | Bugs and wrong curation results |
+
+Please don't ask for or share music downloads.
 
 ## How it compares
 
@@ -200,18 +212,6 @@ For ports, reverse proxies, backup and restore, and troubleshooting, see the [de
 ## Anonymous statistics
 
 By default ROOMusic sends the project one anonymous report a day: version, library size in coarse ranges, and which features are in use. It never includes tracks, file names, accounts or IP addresses. Turn it off under Settings › Anonymous statistics, or set `ROOMUSIC_INSIGHTS_DISABLED=true` in `.env` before the first start to never send anything. The fields are listed in [docs/insights.md](docs/insights.md) (Chinese), and the aggregated results are public at [roomusic.org/stats](https://roomusic.org/stats).
-
-## Community
-
-Ask questions in the QQ group or in Discussions. For errors or wrong curation results, please open an issue so it can be tracked.
-
-| Where | What for |
-| --- | --- |
-| QQ group 1126177897 | Help with installing, sharing tips (mostly Chinese) |
-| [Discussions](https://github.com/qlqqs/ROOMusic/discussions) | Questions, ideas, showing off your library, in English or Chinese |
-| [Issues](https://github.com/qlqqs/ROOMusic/issues/new/choose) | Bugs and wrong curation results |
-
-Please don't ask for or share music downloads.
 
 ## Contributing
 
