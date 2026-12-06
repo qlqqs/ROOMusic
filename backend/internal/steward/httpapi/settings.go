@@ -341,14 +341,39 @@ func (h *Handlers) resolveModelConfig(ctx context.Context, userID string) (runti
 func modelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store) (runtime.UserSettings, string, error) {
 	return backgroundModelConfig(settings, userID, secrets, "", false, true)
 }
-func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store, override string, verified, needsTools bool) (runtime.UserSettings, string, error) {
+
+// BackgroundModelSelection 只投影整理模型采用的协议和模型名，无需解密凭据。
+func BackgroundModelSelection(raw runtime.UserSettings, override string) (protocol, model string, err error) {
+	settings, _, err := selectedBackgroundModel(raw, override)
+	if err != nil {
+		return "", "", err
+	}
+	return backgroundProtocol(settings), settings.Model, nil
+}
+
+func backgroundProtocol(settings runtime.UserSettings) string {
+	if settings.Protocol == string(provider.ProtocolOpenAI) && nativeSearchEnabled(settings) {
+		return string(provider.ProtocolResponses)
+	}
+	return settings.Protocol
+}
+
+func selectedBackgroundModel(settings runtime.UserSettings, override string) (runtime.UserSettings, provider.ToolSupport, error) {
 	settings, support, err := effectiveSettings(settings)
 	if err != nil {
-		return settings, "", errInvalidModelConfig
+		return settings, support, errInvalidModelConfig
 	}
 	if override != "" && override != settings.Model {
 		settings.Model = override
 		support = provider.ToolSupportUnconfirmed
+	}
+	return settings, support, nil
+}
+
+func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets *secret.Store, override string, verified, needsTools bool) (runtime.UserSettings, string, error) {
+	settings, support, err := selectedBackgroundModel(settings, override)
+	if err != nil {
+		return settings, "", err
 	}
 	if !settings.IsConfigured() {
 		return settings, "", &ModelUnavailable{Reason: "not_configured"}
@@ -361,8 +386,8 @@ func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets
 		}
 	}
 	// 默认协议仍为 Chat Completions；自带搜索及其手动覆盖生效时使用 Responses。
-	if settings.SearchSource == "native" && settings.Protocol == string(provider.ProtocolOpenAI) && effectiveNativeSearch(settings, settingsUpdate(settings)) == provider.NativeSearchSupported {
-		settings.Protocol = string(provider.ProtocolResponses)
+	if protocol := backgroundProtocol(settings); protocol != settings.Protocol {
+		settings.Protocol = protocol
 		settings.EffortUnsupportedModel = ""
 		// Chat Completions 的工具结论不能当作 Responses 的结论；显式覆盖仍优先。
 		var overrides manualOverrides

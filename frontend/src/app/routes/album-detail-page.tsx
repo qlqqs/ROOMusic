@@ -8,6 +8,7 @@ import { AdoptNamesButton, ReleaseMatchResults } from "../../features/curation";
 import { AddToPlaylistButton, FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurrentTrackMarker } from "../../features/player";
 import { useViewerScope } from "../../features/auth";
+import { useCurationReportAction } from "../../features/system";
 import { MenuButton, type MenuAction } from "../../shared/ui";
 import { queueFullText, TrackActions } from "./track-actions";
 import { unplayableReason } from "./track-playback";
@@ -73,6 +74,7 @@ function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel
 /** 管理员的操作区：管理员的项并入“更多操作”的“管理”分组，线索、结果提示与对话框放在操作行下方。 */
 function AdminAlbumActionRow({ context, commands }: { context: ReleaseActionsContext; commands: ReleaseCommands }) {
   const { release, groupId, releaseCount, groupRevision, defaultReleaseId } = context;
+  const curationReport = useCurationReportAction(groupId);
   const admin = useReleaseAdminActions({
     release: { id: release.id, title: release.title, revision: release.revision, attentionCount: release.attention_count },
     mergedReleases: release.merged_releases,
@@ -81,6 +83,7 @@ function AdminAlbumActionRow({ context, commands }: { context: ReleaseActionsCon
     groupRevision,
     defaultReleaseId,
     commands,
+    extraActions: [curationReport],
   });
   return <AlbumActionRow release={release} groupId={groupId} adminActions={admin.actions} adminPanel={admin.panel} />;
 }

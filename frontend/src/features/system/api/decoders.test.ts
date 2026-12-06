@@ -66,11 +66,11 @@ describe("诊断报告解码", () => {
     });
   });
 
-  it.each(["generated_at", "status", "disks", "logs"])("拒绝缺失 %s", (field) => {
+  it.each(["generated_at", "status", "features", "disks", "problem_logs", "logs"])("拒绝缺失 %s", (field) => {
     expect(() => decodeDiagnosticsReport(without(report, [field]))).toThrow(field);
   });
 
-  it.each([["generated_at", "昨天"], ["status", []], ["disks", {}], ["logs", null]])("拒绝格式不符的 %s", (field, value) => {
+  it.each([["generated_at", "昨天"], ["status", []], ["features", null], ["disks", {}], ["problem_logs", {}], ["logs", null]])("拒绝格式不符的 %s", (field, value) => {
     expect(() => decodeDiagnosticsReport(withValue(report, [field], value))).toThrow(field);
   });
 });

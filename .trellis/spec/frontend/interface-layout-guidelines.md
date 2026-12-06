@@ -147,7 +147,7 @@
   “反馈”——反馈问题（值 GitHub Issues）、管理员的“复制诊断信息”按钮行（没有剪贴板时“下载诊断信息”，行尾复制或下载图标，完成两秒对勾），诊断失败的错误在分组卡片下方。
   链接都从 `/api/v1/system/about` 的 `source_url` 推出（`features/insights/components/project-links.ts`）：只有 github.com 地址才有更新说明、反馈、第三方许可与 commit 链接；
   管理员的链接指向运行版本（`releases/tag/v<版本>`、`blob/v<版本>/THIRD-PARTY-NOTICES.md`），成员指向最新；反馈打开 `issues/new?template=bug_report.yml`，管理员预填 `version=<版本> (<commit7>)`
-  （模板在 `.github/ISSUE_TEMPLATE/bug_report.yml`）。诊断信息取自 `GET /api/v1/admin/diagnostics`（合同见[诊断合同](../backend/diagnostics-contracts.md)），复制成 ```json 代码块；剪贴板写入在点击当刻用 `ClipboardItem` 交出 Promise（Safari 在 await 后拒绝写入），被拒时退回下载。
+  （模板在 `.github/ISSUE_TEMPLATE/bug_report.yml`）。诊断信息取自 `GET /api/v1/admin/diagnostics`（合同见[诊断合同](../backend/diagnostics-contracts.md)），复制成 ```json 代码块；剪贴板写入在点击当刻用 `ClipboardItem` 交出 Promise（Safari 在 await 后拒绝写入），被拒时退回下载。包好的文本超过 60000 字符（GitHub issue 正文上限 65536）时让交出的 Promise 拒绝、改为下载 `.json`，提示照实说“已下载”（2026-12-06）。这套写法在 `features/system/hooks/use-report-export.ts` 的 `useReportExport({fetch, filename})`，专辑页共用：管理员「更多操作 › 管理」末尾的「复制整理信息」（没有剪贴板时「下载整理信息」）读 `GET /api/v1/admin/diagnostics/release-groups/{id}`，结果用顶部弹出提示（已复制 / 内容较长已下载请拖进 issue / 失败显示后端错误文字）。
 - 页面报错上报（`features/system/client-errors.ts`）：已登录布局里挂一次，监听 window 的 `error`、`unhandledrejection`，并由 `main.tsx` 的 `onCaughtError`/`onUncaughtError` 交来渲染错误；
   发往 `POST /api/v1/diagnostics/client-errors`，路由报模板（`/albums/$groupId`）不报实际地址；ApiError（后端已按请求 ID 记日志）、AbortError、“Script error.”与 ResizeObserver 循环提示不报；同一错误去重，每页最多 10 条，消息截到 500 字符，上报失败不重试。
 - 账号、成员、备份、操作记录按同样的卡片与行排；“新建成员”“立即备份”在卡片标题旁。

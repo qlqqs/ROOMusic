@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        请不要上传音频文件，也不要贴下载链接。文件列表和标签已经足够定位问题。
-        Please don't upload audio files or share download links. A file list and tags are enough to find the problem.
+        请不要上传音频文件，也不要贴下载链接。整理信息、文件名和标签已经足够定位问题。
+        Please don't upload audio files or share download links. Curation info, file names and tags are enough to find the problem.
   - type: input
     id: version
     attributes:
@@ -42,29 +42,11 @@ body:
         能说明正确结果的链接，如 MusicBrainz 发行页、唱片公司或艺人官网、实体唱片的照片。
         Links that show the correct result, such as a MusicBrainz release, the label's or artist's site, or photos of the physical release.
   - type: textarea
-    id: files
+    id: curation
     attributes:
-      label: 文件列表 / File list
+      label: 整理信息 / Curation info
       description: |
-        专辑文件夹里的文件和子文件夹，例如 `ls -R` 或 `tree` 的输出。可以删掉文件夹以上的路径。
-        Files and subfolders in the album folder, such as the output of `ls -R` or `tree`. You can trim the path above the folder.
-      render: text
-  - type: textarea
-    id: tags
-    attributes:
-      label: 原始标签 / Original tags
-      description: |
-        一两首曲目的标签，例如 `ffprobe` 的输出或 Mp3tag、foobar2000 的截图。
-        Tags of one or two tracks, such as `ffprobe` output or a screenshot from Mp3tag or foobar2000.
-      render: text
-  - type: checkboxes
-    id: setup
-    attributes:
-      label: 整理设置 / Curation setup
-      description: |
-        勾选符合的情况。
-        Check all that apply.
-      options:
-        - label: 开着自动整理 / Automatic curation is on
-        - label: 配置了整理模型 / A curation model is configured
-        - label: 手动改过这张专辑 / I edited this album by hand
+        管理员在专辑页「更多操作 › 复制整理信息」复制后粘贴到这里，里面有文件列表、原始标签、整理依据和整理设置；内容太长时会下载为文件，把文件拖进这里即可。文件只给专辑文件夹里的相对路径，网址和密钥已替换，但会公开显示，提交前请再看一眼。
+        不是管理员时，写出专辑文件夹里的文件名和一两首曲目的标签（例如 `ffprobe` 的输出或 Mp3tag 的截图）。
+        Admins can use "More › Copy curation info" on the album page and paste it here. It has the file list, original tags, curation evidence and settings. If it's too long, it downloads as a file instead; drag the file here. Only paths inside the album folder are included, and URLs and keys are replaced, but this is public, so please review it before submitting.
+        If you're not an admin, list the file names in the album folder and the tags of one or two tracks (such as `ffprobe` output or a screenshot from Mp3tag).

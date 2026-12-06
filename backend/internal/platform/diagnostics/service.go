@@ -3,6 +3,8 @@ package diagnostics
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/buildinfo"
@@ -17,14 +19,26 @@ type Directory struct {
 	Path   string
 }
 
+var (
+	ErrNotFound = errors.New("diagnostic report target not found")
+	ErrInvalid  = errors.New("invalid diagnostic report target")
+)
+
+// FeatureErrors 只包含可公开的子项错误码。
+type FeatureErrors []string
+
+func (e FeatureErrors) Error() string { return strings.Join(e, ", ") }
+
 type Service struct {
-	Database         *sql.DB
-	StartedAt        time.Time
-	Logs             *LogRing
-	DataDirectory    string
-	BackupDirectory  string
-	MusicDirectories func(context.Context) ([]Directory, error)
-	CatalogStats     func(context.Context) (any, error)
+	Features           func(context.Context) (any, error)
+	ReleaseGroupReport func(context.Context, string) (any, error)
+	Database           *sql.DB
+	StartedAt          time.Time
+	Logs               *LogRing
+	DataDirectory      string
+	BackupDirectory    string
+	MusicDirectories   func(context.Context) ([]Directory, error)
+	CatalogStats       func(context.Context) (any, error)
 }
 
 type Status struct {
@@ -38,13 +52,17 @@ type Status struct {
 	Errors            []string          `json:"errors"`
 }
 
-func (s *Service) SystemStatus(ctx context.Context) (Status, error) {
+func BuildSummary() map[string]string {
 	build := buildinfo.Current()
 	version := build.Version
 	if version == "" {
 		version = "dev"
 	}
-	out := Status{Build: map[string]string{"version": version, "commit": build.Commit}, StartedAt: s.StartedAt.UTC(), UptimeSeconds: max(0, int64(time.Since(s.StartedAt).Seconds())), Errors: []string{}}
+	return map[string]string{"version": version, "commit": build.Commit}
+}
+
+func (s *Service) SystemStatus(ctx context.Context) (Status, error) {
+	out := Status{Build: BuildSummary(), StartedAt: s.StartedAt.UTC(), UptimeSeconds: max(0, int64(time.Since(s.StartedAt).Seconds())), Errors: []string{}}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}

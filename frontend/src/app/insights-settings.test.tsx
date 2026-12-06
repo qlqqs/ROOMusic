@@ -271,6 +271,28 @@ describe("设置 › 关于", () => {
     expect(screen.getByRole("button", { name: "复制诊断信息" })).toBeTruthy();
   });
 
+  it("诊断报告超过剪贴板上限时不写剪贴板，改为下载", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("ClipboardItem", undefined);
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = vi.fn().mockReturnValue("blob:diagnostics");
+      static revokeObjectURL = vi.fn();
+    });
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    const api = renderAbout();
+    const body = sampleBody("diagnostics/admin") as Record<string, unknown>;
+    api.on("GET", diagnosticsPath, () => jsonResponse(200, { ...body, padding: "x".repeat(60001) }));
+    await user.click(await screen.findByRole("button", { name: "复制诊断信息" }));
+    expect(await screen.findByRole("button", { name: "已下载诊断信息" })).toBeTruthy();
+    expect(downloads).toEqual(["roomusic-diagnostics-2026-01-01T00-00-02Z.json"]);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it.each([
     { scenario: "非安全上下文", secureContext: false, buttonName: "下载诊断信息", writeAttempts: 0 },
     { scenario: "剪贴板写入被拒绝后", secureContext: true, buttonName: "复制诊断信息", writeAttempts: 1 },

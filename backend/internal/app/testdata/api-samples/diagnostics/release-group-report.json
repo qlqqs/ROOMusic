@@ -1,0 +1,454 @@
+{
+  "body": {
+    "build": {
+      "commit": "",
+      "version": "dev"
+    },
+    "curation": {
+      "active": false,
+      "enabled": false,
+      "inactive_reason": "disabled",
+      "model": "",
+      "model_protocol": "",
+      "paused": false
+    },
+    "errors": [],
+    "generated_at": "2026-01-01T00:00:00Z",
+    "group_id": "00000000-0000-4000-8000-000000000001",
+    "releases": [
+      {
+        "attention": [],
+        "common_tags": [
+          {
+            "key": "ALBUM",
+            "truncated": false,
+            "value": "合成整理专辑"
+          },
+          {
+            "key": "ARTIST",
+            "truncated": false,
+            "value": "合成演奏者"
+          }
+        ],
+        "evidence": {
+          "fields": [
+            {
+              "evidence": {
+                "candidates": [
+                  "合成演奏者"
+                ],
+                "confidence": "low",
+                "field_key": "album_artist",
+                "reason": "inferred_value",
+                "rule_id": "artist_distribution_v3",
+                "source_kind": "artist_distribution"
+              },
+              "field": "album_artist",
+              "layer": "scan",
+              "shown": true,
+              "valid": true,
+              "value": "合成演奏者"
+            },
+            {
+              "evidence": {
+                "description": "与完整原名相同",
+                "operation_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "field": "album_title",
+              "layer": "manual",
+              "shown": true,
+              "valid": true,
+              "value": "人工修正的专辑标题"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  []
+                ]
+              },
+              "field": "album_types",
+              "layer": "scan",
+              "reason": "invalid_value",
+              "shown": false,
+              "valid": false,
+              "value": []
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  []
+                ]
+              },
+              "field": "genre",
+              "layer": "scan",
+              "reason": "invalid_value",
+              "shown": false,
+              "valid": false,
+              "value": []
+            },
+            {
+              "evidence": {
+                "operation_id": "00000000-0000-4000-8000-000000000002"
+              },
+              "field": "title",
+              "layer": "manual",
+              "shown": true,
+              "valid": true,
+              "value": "人工修正的专辑标题"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成整理专辑"
+                ],
+                "confidence": "high",
+                "field_key": "title",
+                "rule_id": "majority_v1",
+                "source_kind": "tag"
+              },
+              "field": "title",
+              "layer": "scan",
+              "shown": false,
+              "valid": true,
+              "value": "合成整理专辑"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成演奏者"
+                ],
+                "field_key": "artist",
+                "inferred": false,
+                "observed_value": "合成演奏者",
+                "path": "Album/01.flac",
+                "source_kind": "flac_vorbis_comment",
+                "tags": [
+                  {
+                    "path": "Album/01.flac",
+                    "quote": "合成演奏者",
+                    "tag": "ARTIST"
+                  }
+                ]
+              },
+              "field": "artist",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000003",
+              "valid": true,
+              "value": "合成演奏者"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  1
+                ],
+                "path": "Album/01.flac"
+              },
+              "field": "disc_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000003",
+              "valid": true,
+              "value": 1
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  240000
+                ],
+                "path": "Album/01.flac"
+              },
+              "field": "duration_ms",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000003",
+              "valid": true,
+              "value": 240000
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成曲目 1"
+                ],
+                "field_key": "title",
+                "inferred": false,
+                "observed_value": "合成曲目 1",
+                "path": "Album/01.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "title",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000003",
+              "valid": true,
+              "value": "合成曲目 1"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "1"
+                ],
+                "field_key": "track_number",
+                "inferred": false,
+                "observed_value": "1",
+                "path": "Album/01.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "track_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000003",
+              "valid": true,
+              "value": "1"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成演奏者"
+                ],
+                "field_key": "artist",
+                "inferred": false,
+                "observed_value": "合成演奏者",
+                "path": "Album/02.flac",
+                "source_kind": "flac_vorbis_comment",
+                "tags": [
+                  {
+                    "path": "Album/02.flac",
+                    "quote": "合成演奏者",
+                    "tag": "ARTIST"
+                  }
+                ]
+              },
+              "field": "artist",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000004",
+              "valid": true,
+              "value": "合成演奏者"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  1
+                ],
+                "path": "Album/02.flac"
+              },
+              "field": "disc_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000004",
+              "valid": true,
+              "value": 1
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  240000
+                ],
+                "path": "Album/02.flac"
+              },
+              "field": "duration_ms",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000004",
+              "valid": true,
+              "value": 240000
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成曲目 2"
+                ],
+                "field_key": "title",
+                "inferred": false,
+                "observed_value": "合成曲目 2",
+                "path": "Album/02.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "title",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000004",
+              "valid": true,
+              "value": "合成曲目 2"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "2"
+                ],
+                "field_key": "track_number",
+                "inferred": false,
+                "observed_value": "2",
+                "path": "Album/02.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "track_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000004",
+              "valid": true,
+              "value": "2"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成演奏者"
+                ],
+                "field_key": "artist",
+                "inferred": false,
+                "observed_value": "合成演奏者",
+                "path": "Album/03.flac",
+                "source_kind": "flac_vorbis_comment",
+                "tags": [
+                  {
+                    "path": "Album/03.flac",
+                    "quote": "合成演奏者",
+                    "tag": "ARTIST"
+                  }
+                ]
+              },
+              "field": "artist",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000005",
+              "valid": true,
+              "value": "合成演奏者"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  1
+                ],
+                "path": "Album/03.flac"
+              },
+              "field": "disc_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000005",
+              "valid": true,
+              "value": 1
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  240000
+                ],
+                "path": "Album/03.flac"
+              },
+              "field": "duration_ms",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000005",
+              "valid": true,
+              "value": 240000
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "合成曲目 3"
+                ],
+                "field_key": "title",
+                "inferred": false,
+                "observed_value": "合成曲目 3",
+                "path": "Album/03.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "title",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000005",
+              "valid": true,
+              "value": "合成曲目 3"
+            },
+            {
+              "evidence": {
+                "candidates": [
+                  "3"
+                ],
+                "field_key": "track_number",
+                "inferred": false,
+                "observed_value": "3",
+                "path": "Album/03.flac",
+                "source_kind": "flac_vorbis_comment"
+              },
+              "field": "track_number",
+              "layer": "scan",
+              "shown": true,
+              "track_id": "00000000-0000-4000-8000-000000000005",
+              "valid": true,
+              "value": "3"
+            }
+          ],
+          "grouping": {
+            "candidate_kind": "ordinary_directory",
+            "reason_codes": [],
+            "rule_id": "organizer_v2",
+            "source_refs": [
+              "Album/01.flac",
+              "Album/02.flac",
+              "Album/03.flac"
+            ]
+          },
+          "release_id": "00000000-0000-4000-8000-000000000006",
+          "truncated": false
+        },
+        "external_links": [],
+        "files": [
+          {
+            "format": "flac",
+            "path": "Album/01.flac",
+            "root_id": "00000000-0000-4000-8000-000000000007",
+            "source_status": "present",
+            "tags": [
+              {
+                "key": "TITLE",
+                "truncated": false,
+                "value": "合成曲目 1"
+              },
+              {
+                "key": "TRACKNUMBER",
+                "truncated": false,
+                "value": "1"
+              },
+              {
+                "key": "COMMENT",
+                "truncated": false,
+                "value": "录音资料见 [redacted]"
+              }
+            ]
+          },
+          {
+            "format": "flac",
+            "path": "Album/02.flac",
+            "root_id": "00000000-0000-4000-8000-000000000007",
+            "source_status": "present",
+            "tags": [
+              {
+                "key": "TITLE",
+                "truncated": false,
+                "value": "合成曲目 2"
+              },
+              {
+                "key": "TRACKNUMBER",
+                "truncated": false,
+                "value": "2"
+              }
+            ]
+          },
+          {
+            "error_code": "file_not_found",
+            "path": "Album/03.flac",
+            "root_id": "00000000-0000-4000-8000-000000000007",
+            "source_status": "present"
+          }
+        ],
+        "manual_corrections": true,
+        "release_id": "00000000-0000-4000-8000-000000000006",
+        "title": "人工修正的专辑标题"
+      }
+    ],
+    "truncated": false
+  },
+  "status": 200
+}

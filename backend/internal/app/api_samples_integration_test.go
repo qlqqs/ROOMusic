@@ -848,10 +848,12 @@ func recordRootScanIntervalSamples(t *testing.T, samples *apiSampleRecorder, cal
 }
 
 func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
-	app := newIntegrationTestApplication(t)
+	app := newIntegrationTestApplication(t, withPausedScanTimers)
 	admin := app.createUser(t, "admin")
 	samples := newAPISampleRecorder(t, app)
 	samples.scope = "diagnostics"
+	samples.forbid(admin.token)
+	samples.forbid(diagnosticsCommentURL)
 	call := func(method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
 		return app.request(t, method, path, body, &admin, map[string]string{"X-Request-ID": sampleRequestID})
@@ -884,14 +886,19 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 		}
 	}
 	// 启动和鉴权日志因运行环境而异，样本只选取本次请求实际产生的报错事件。
-	var reports []any
-	for _, entry := range body["logs"].([]any) {
-		fields := entry.(map[string]any)["fields"].(map[string]any)
-		if fields["event"] == "client.error.reported" {
-			reports = append(reports, entry)
+	for _, field := range []string{"logs", "problem_logs"} {
+		var reports []any
+		for _, entry := range body[field].([]any) {
+			fields := entry.(map[string]any)["fields"].(map[string]any)
+			if fields["event"] == "client.error.reported" {
+				reports = append(reports, entry)
+			}
 		}
+		body[field] = reports
 	}
-	body["logs"] = reports
+	// 固定不同架构与 Go 工具链产生的环境值。
+	env := body["features"].(map[string]any)["runtime"].(map[string]any)
+	env["os"], env["arch"], env["go_version"] = "linux", "amd64", "go1.25.10"
 	r.Body.Reset()
 	if err := json.NewEncoder(r.Body).Encode(body); err != nil {
 		t.Fatal(err)
@@ -902,6 +909,8 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 		send()
 	}
 	samples.record("diagnostics/client-errors-throttled", call("POST", path, report), 429)
+	_, groupID, _ := prepareDiagnosticsRelease(t, app, &admin)
+	samples.record("diagnostics/release-group-report", call(http.MethodGet, diagnosticsReleasePath+groupID, nil), http.StatusOK)
 	samples.finish()
 }
 

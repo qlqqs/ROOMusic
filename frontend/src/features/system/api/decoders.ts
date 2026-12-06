@@ -115,28 +115,42 @@ const updateCheckDecoder = d.object({
 export const decodeUpdateCheck = d.defineDecoder(updateCheckDecoder);
 export type UpdateCheckDTO = d.Infer<typeof updateCheckDecoder>;
 
-// 诊断报告（仅管理员）：整份原样交给管理员粘贴进 issue，界面不读其中字段。
-// 这里只核对外形（生成时间与三个分区），结果是排版好的 JSON 文本；后端加字段不影响前端。
-export type DiagnosticsReport = { generatedAt: string; text: string };
+// 诊断报告与专辑整理报告（仅管理员）：整份原样交给管理员粘贴进 issue，界面不读其中字段。
+// 这里只核对外形，结果是排版好的 JSON 文本；后端加字段不影响前端。
+export type ReportText = { generatedAt: string; text: string };
+export type DiagnosticsReport = ReportText;
+
+const objectField = (input: unknown, path: string) => {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new d.DecodeError(path, "应为对象");
+  return input;
+};
+const arrayField = (input: unknown, path: string) => {
+  if (!Array.isArray(input)) throw new d.DecodeError(path, "应为数组");
+  return input;
+};
 
 const diagnosticsShape = d.object({
   generated_at: d.timestamp(),
-  status: (input: unknown, path: string) => {
-    if (typeof input !== "object" || input === null || Array.isArray(input)) throw new d.DecodeError(path, "应为对象");
-    return input;
-  },
-  disks: (input: unknown, path: string) => {
-    if (!Array.isArray(input)) throw new d.DecodeError(path, "应为数组");
-    return input;
-  },
-  logs: (input: unknown, path: string) => {
-    if (!Array.isArray(input)) throw new d.DecodeError(path, "应为数组");
-    return input;
-  },
+  status: objectField,
+  features: objectField,
+  disks: arrayField,
+  problem_logs: arrayField,
+  logs: arrayField,
 });
 
 export const decodeDiagnosticsReport = d.defineDecoder((input, path): DiagnosticsReport => {
   const report = diagnosticsShape(input, path);
+  return { generatedAt: report.generated_at, text: JSON.stringify(input, null, 2) };
+});
+
+const curationShape = d.object({
+  generated_at: d.timestamp(),
+  group_id: d.string({ min: 1 }),
+  releases: arrayField,
+});
+
+export const decodeCurationReport = d.defineDecoder((input, path): ReportText => {
+  const report = curationShape(input, path);
   return { generatedAt: report.generated_at, text: JSON.stringify(input, null, 2) };
 });
 

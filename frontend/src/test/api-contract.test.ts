@@ -22,7 +22,7 @@ import {
   decodeSettings,
   decodeTokenList,
 } from "../features/steward/api/decoders";
-import { decodeBackupOverview, decodeBackupCommand, decodeBackupDeletions, decodeDiagnosticsReport, decodeRetentionSave, decodeBuildInfo, decodeUpdateCheck } from "../features/system/api/decoders";
+import { decodeBackupOverview, decodeBackupCommand, decodeBackupDeletions, decodeCurationReport, decodeDiagnosticsReport, decodeRetentionSave, decodeBuildInfo, decodeUpdateCheck } from "../features/system/api/decoders";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -963,6 +963,7 @@ const successContracts: Record<string, Contract> = {
   "scrobbling/key-custom": { status: 200, decode: decodeLastfmKey },
   "scrobbling/key-cleared": { status: 200, decode: decodeLastfmKey },
   "diagnostics/admin": { status: 200, decode: decodeDiagnosticsReport, preservesWireShape: false },
+  "diagnostics/release-group-report": { status: 200, decode: decodeCurationReport, preservesWireShape: false },
   "upnp/playback-snapshot": { status: 200, decode: decodeSnapshot, preservesWireShape: false },
   "upnp/playback-occupied": { status: 200, decode: decodeDeviceResult, preservesWireShape: false },
   "plugins/preview": { status: 200, decode: decodePluginPreview },

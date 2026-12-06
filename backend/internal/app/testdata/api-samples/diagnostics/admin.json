@@ -15,8 +15,143 @@
         "total_bytes": null
       }
     ],
+    "features": {
+      "curation": {
+        "active": false,
+        "enabled": false,
+        "inactive_reason": "disabled",
+        "model": "",
+        "model_protocol": "",
+        "paused": false
+      },
+      "insights": {
+        "enabled": true
+      },
+      "proxy": {
+        "enabled": false,
+        "scheme": "http"
+      },
+      "runtime": {
+        "arch": "amd64",
+        "audio_analysis": false,
+        "environment": "",
+        "ffmpeg_path_custom": false,
+        "fpcalc_path_custom": false,
+        "go_version": "go1.25.10",
+        "origin_mode": "",
+        "os": "linux",
+        "scan_workers": 0
+      },
+      "sources": [
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "musicbrainz",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "coverartarchive",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "lrclib",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "bundled_application_key_present": false,
+          "bundled_application_key_rejected": false,
+          "configured": {
+            "application": false,
+            "user": false
+          },
+          "enabled": true,
+          "id": "acoustid",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "wikidata",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "commons",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "wikipedia",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {
+            "personal": false,
+            "project": false
+          },
+          "enabled": true,
+          "id": "fanarttv",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {
+            "api_key": false
+          },
+          "enabled": true,
+          "id": "theaudiodb",
+          "inactive_reason": "curation_disabled"
+        },
+        {
+          "active": false,
+          "configured": {},
+          "enabled": true,
+          "id": "web_search",
+          "inactive_reason": "curation_disabled"
+        }
+      ],
+      "steward": {
+        "has_mcp_token": false,
+        "members_enabled": true,
+        "model_configured": false
+      },
+      "update_check": {
+        "enabled": true,
+        "forced_off": false
+      }
+    },
     "generated_at": "2026-01-01T00:00:02Z",
     "logs": [
+      {
+        "fields": {
+          "actor_id": "00000000-0000-4000-8000-000000000001",
+          "client_route": "/albums/$groupId",
+          "error_kind": "TypeError",
+          "event": "client.error.reported",
+          "kind": "render",
+          "module": "frontend",
+          "msg": "client error reported",
+          "request_id": "sample-request"
+        },
+        "level": "WARN",
+        "time": "2026-01-01T00:00:01Z"
+      }
+    ],
+    "problem_logs": [
       {
         "fields": {
           "actor_id": "00000000-0000-4000-8000-000000000001",

@@ -14,12 +14,14 @@ const LogCapacity = 1000
 
 // LogRecord 只保存白名单字段和固定事件文本，不保存自由消息正文。
 type LogRecord struct {
-	Time   time.Time      `json:"time"`
-	Level  string         `json:"level"`
-	Fields map[string]any `json:"fields"`
+	severity slog.Level
+	Time     time.Time      `json:"time"`
+	Level    string         `json:"level"`
+	Fields   map[string]any `json:"fields"`
 }
 
 type LogFilter struct {
+	MinLevel   slog.Leveler
 	Level      string
 	Module     string
 	Start, End time.Time
@@ -50,10 +52,17 @@ func (r *LogRing) Recent(filter LogFilter) []LogRecord {
 	if limit > 200 {
 		limit = 200
 	}
+	var minLevel slog.Level
+	if filter.MinLevel != nil {
+		minLevel = filter.MinLevel.Level()
+	}
 	r.mu.Lock()
 	result := make([]LogRecord, 0, limit)
 	for i := 0; i < r.count && len(result) < limit; i++ {
 		record := r.records[(r.next-1-i+LogCapacity)%LogCapacity]
+		if filter.MinLevel != nil && record.severity < minLevel {
+			continue
+		}
 		if filter.Level != "" && record.Level != filter.Level {
 			continue
 		}
@@ -167,7 +176,7 @@ func (h *Handler) capture(record slog.Record) {
 	if err != nil || len(raw) > 16*1024 {
 		return
 	}
-	entry := LogRecord{Time: record.Time.UTC(), Level: record.Level.String(), Fields: fields}
+	entry := LogRecord{severity: record.Level, Time: record.Time.UTC(), Level: record.Level.String(), Fields: fields}
 	if !h.ring.mu.TryLock() {
 		return
 	}

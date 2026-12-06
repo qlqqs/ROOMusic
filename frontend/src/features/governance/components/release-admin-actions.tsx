@@ -25,6 +25,8 @@ type ReleaseAdminActionsProps = {
   groupRevision: number;
   defaultReleaseId: string | null;
   commands: ReleaseCommands;
+  /** 页面另外放进“管理”分组末尾的项（如“复制整理信息”），分组由这里统一设定。 */
+  extraActions?: readonly MenuAction[];
 };
 
 type MergedReleaseRef = { id: string; title: string; operation_id: string; revertible: boolean };
@@ -62,7 +64,7 @@ export function undoIntent(command: ReleaseCommand, result: ReleaseCommandResult
  * 代表版本变了），由命令 hook 的 onMoved（页面提供）负责。换版本时调用方用 key 让对话框的开合状态重新开始。
  * 菜单项打开对话框时，菜单先把焦点还给“更多”按钮，对话框关闭后焦点回到那里。
  */
-export function useReleaseAdminActions({ release, groupId, releaseCount, groupRevision, defaultReleaseId, commands, mergedReleases = [] }: ReleaseAdminActionsProps): { actions: MenuAction[]; panel: ReactNode } {
+export function useReleaseAdminActions({ release, groupId, releaseCount, groupRevision, defaultReleaseId, commands, mergedReleases = [], extraActions = [] }: ReleaseAdminActionsProps): { actions: MenuAction[]; panel: ReactNode } {
   const m = useMessages(governanceMessages);
   const [dialog, setDialog] = useState<"edit" | "join" | "detach" | "merge" | null>(null);
   const navigate = useNavigate();
@@ -98,6 +100,7 @@ export function useReleaseAdminActions({ release, groupId, releaseCount, groupRe
     { id: "merge", group: m.adminGroup, label: m.raMerge, icon: <Merge size={16} />, onSelect: () => open("merge") },
     // 导航类菜单项：菜单项是按钮，在 onSelect 里跳转（与用户菜单的“设置”相同）。
     ...(release.attentionCount > 0 ? [{ id: "issues", group: m.adminGroup, label: m.raIssues, icon: <ClipboardCheck size={16} />, onSelect: () => void navigate({ to: "/inbox", search: { item: `release:${release.id}` } }) }] : []),
+    ...extraActions.map((action) => ({ ...action, group: m.adminGroup })),
   ];
   const panel = (
     <div className={styles.admin}>

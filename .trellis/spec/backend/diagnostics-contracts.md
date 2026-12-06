@@ -11,13 +11,46 @@
 | `generated_at` | 生成报告的时间，RFC 3339 UTC |
 | `status` | 管家 `get_system_status` 使用的 `SystemStatus`。含构建信息、启动时刻、运行秒数、数据库连通性、连接池、迁移版本、曲库统计和分类错误列表 |
 | `disks` | 管家 `get_disk_usage` 的 `items` 数组。每项含用途、目录末级名称、总字节数、可用字节数，末级名称命中凭据规则时替换成 `[redacted]`，音乐根另有 `root_id`。单项探测失败时保留该项，两项容量为 null，`error_code` 为 `disk_unavailable` |
-| `logs` | 日志环的 `Recent` 快照，与管家 `list_recent_logs` 的 `items` 相同。最新在前，最多 200 条，每条含 `time`、`level`、`fields`。空环返回 `[]` |
+| `features` | 功能设置摘要，字段见下表 |
+| `problem_logs` | 遍历整个日志环，按时间从新到旧取最多 100 条 WARN 及以上日志 |
+| `logs` | 最近 100 条各级别日志。两份日志列表每条均含 `time`、`level`、`fields`，无匹配项时返回 `[]` |
+
+| `features` 子项 | 字段 |
+| --- | --- |
+| `curation` | `enabled`、`paused`、`active`、`inactive_reason`、`model_protocol`、`model`。按启用者的管家设置、手动覆盖及整理专用模型选择协议和模型名，未配置时为空串 |
+| `steward` | `members_enabled`（成员可用）、`model_configured`（存在已配置模型）、`has_mcp_token`（存在未撤销令牌） |
+| `sources[]` | `id`、`enabled`、`active`、`inactive_reason`；`configured` 按声明的密钥名记录是否已设置。AcoustID 另含布尔值 `bundled_application_key_present` 和 `bundled_application_key_rejected` |
+| `proxy` | `enabled`、`scheme` |
+| `update_check` | `enabled`、`forced_off` |
+| `insights` | `enabled` |
+| `runtime` | `os`、`arch`、`go_version`、`environment`、`origin_mode`、`audio_analysis`、`scan_workers`、`ffmpeg_path_custom`、`fpcalc_path_custom`；最后两项为布尔值 |
+
+子项读取失败时该项为 null，响应仍为 200，`status.errors` 增加 `features_<子项>_unavailable`。整理模型单独读取失败时仅两个模型字段为 null，子项码为 `curation_model`。管家三个布尔值分别读取，对应子项码为 `steward_members_enabled`、`steward_model_configured`、`steward_has_mcp_token`。
 
 磁盘列表整体读取失败时仍返回 200，`disks` 为 `[]`，并在 `status.errors` 追加 `disk_unavailable`。
 若 `SystemStatus` 返回请求上下文错误，返回 `503 diagnostics_unavailable`，消息为“暂时无法读取诊断信息”。
 导出复用管家的脱敏结果，仅含诊断字段、固定消息和分类错误。字段白名单及凭据、路径、自由日志正文的处理见[日志规范](./logging-guidelines.md)。
 
 日志环的文本字段使用统一的路径脱敏规则，音乐文件的绝对路径在入环前替换为 `[redacted]`。
+
+## 管理员导出专辑整理信息
+
+`GET /api/v1/admin/diagnostics/release-groups/{id}` 先执行 `RequireAdmin`。未登录返回 `401 unauthorized`，普通成员返回 `403 forbidden`。管理员提交非 UUID 返回 `400 invalid_id`，组不存在或没有可见成员返回 `404 not_found`。读取必需的目录快照失败返回 `503 diagnostics_unavailable`。成功与错误响应均带 `Cache-Control: no-store`。此接口从磁盘读取原始文件，供管理员人工反馈，登记在管家接口排除表。
+
+| 层级 | 字段 |
+| --- | --- |
+| 顶层 | `generated_at`、`build: {version, commit}`、`curation`（与全局诊断同口径）、`group_id`、`releases`、`truncated`、`errors`（设置读取错误码数组，正常时为 `[]`） |
+| `releases[]` | `release_id`、`title`、`external_links`、`attention`（未处理的 kind 去重列表）、`manual_corrections`（存在人工字段层）、`evidence`、`common_tags`、`files` |
+| `external_links[]` | `source`、`external_id`、`method`、`confidence`，均为字符串。包含发行对应与以该发行为目标的发行组匹配 |
+| `evidence` | 与同一版本的 `GET /api/v1/releases/{id}/evidence` 共用目录投影，含 `release_id`、`fields`、`grouping`、`truncated`。引文、字段值和路径文本经诊断脱敏 |
+| `files[]` | `root_id`、`path`（根内相对路径）、`source_status`（扫描记录中的原值）。成功时含 `format` 和 `tags`；原始标签数量或总字节达到解析器上限时含 `tags_truncated: true`。读取失败时含 `error_code`；超额时含 `tags_omitted: true` |
+| `common_tags[]`、`files[].tags[]` | `key`、`value`、`truncated`（单个值被解析器截短）。只收文本，逐值使用 `Redactor.Text` 处理网址、绝对路径和疑似凭据 |
+
+整理设置读取失败时仍返回 200，`curation` 为 null，顶层 `errors` 包含 `features_curation_unavailable`。仅整理模型读取失败时保留其余整理设置，两个模型字段为 null，`errors` 包含 `features_curation_model_unavailable`。
+
+组内列出全部可见版本，沿用组详情的成员次序。文件清单包含扫描标记为 `missing` 的曲目，读取结果以本次访问磁盘为准。CUE 分轨取父音频路径，同一路径有多种扫描状态时分别列项，每个登记根与相对路径的组合在整份报告中只读取一次。每个版本按原始键值与出现次数取可读文件的交集，放入 `common_tags`，其余标签留在各文件下。
+
+单组最多读取 300 个不同文件；超额文件仅列根 ID、相对路径、扫描状态和省略标记，顶层 `truncated` 为 true。报告使用 30 秒的总读取期限。文件读取超时保留此前的结果，尚未完成的文件标记 `timeout`。文件不存在标记 `file_not_found`、无法解析标记 `invalid_file`、其他读取失败标记 `file_unavailable`。
 
 ## 已登录用户上报页面报错
 

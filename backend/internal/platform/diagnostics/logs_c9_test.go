@@ -75,6 +75,27 @@ func TestC9LogRingCapacityFiltersAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestLogRingMinimumLevel(t *testing.T) {
+	ring := NewLogRing()
+	h := NewHandler(slog.NewJSONHandler(io.Discard, nil), ring)
+	levels := []slog.Level{slog.LevelWarn, slog.LevelError, slog.LevelInfo, slog.LevelError + 1, slog.LevelWarn - 1}
+	for i, level := range levels {
+		if err := c9Record(h, time.Now(), level, slog.Int("count", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ring.Recent(LogFilter{MinLevel: slog.LevelWarn, Limit: 3})
+	want := []int64{3, 1, 0}
+	if len(got) != len(want) {
+		t.Fatalf("最低级别为 WARN 时得到 %v，期望 %d 条记录", got, len(want))
+	}
+	for i, count := range want {
+		if got[i].Fields["count"] != count || got[i].Level != levels[count].String() {
+			t.Errorf("记录 %d = %+v，期望级别 %s、count=%d", i, got[i], levels[count], count)
+		}
+	}
+}
+
 func TestC9LogRingRedaction(t *testing.T) {
 	ring := NewLogRing("/synthetic/music", "/synthetic/music/nested", "/synthetic/data")
 	h := NewHandler(slog.NewJSONHandler(io.Discard, nil), ring)

@@ -59,6 +59,8 @@ func TestAdminDiagnosticsExport(t *testing.T) {
 	fixture.service.DataDirectory = t.TempDir()
 	fixture.service.BackupDirectory = t.TempDir()
 	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(io.Discard, nil), fixture.service.Logs))
+	logger.Warn("synthetic diagnostic warning", "count", 1)
+	logger.Error("synthetic diagnostic error", "count", 2)
 	for i := range 205 {
 		logger.Info("synthetic diagnostic log", "count", i)
 	}
@@ -76,13 +78,87 @@ func TestAdminDiagnosticsExport(t *testing.T) {
 		}
 		delete(directories, disk.Kind)
 	}
-	if len(body.Logs) != 200 {
-		t.Fatalf("logs 有 %d 条，期望 200 条", len(body.Logs))
+	if len(body.Logs) != 100 {
+		t.Fatalf("logs 有 %d 条，期望 100 条", len(body.Logs))
 	}
 	for i, record := range body.Logs {
 		if want := float64(204 - i); record.Fields["count"] != want || record.Time.IsZero() || record.Level != "INFO" {
 			t.Fatalf("logs[%d] = %+v，期望 count=%v、时间和 INFO 级别", i, record, want)
 		}
+	}
+	if len(body.ProblemLogs) != 2 {
+		t.Fatalf("problem_logs 有 %d 条，期望保留较早的 WARN 和 ERROR", len(body.ProblemLogs))
+	}
+	for i, want := range []string{"ERROR", "WARN"} {
+		if record := body.ProblemLogs[i]; record.Level != want || record.Fields["count"] != float64(2-i) {
+			t.Errorf("problem_logs[%d] = %+v，期望级别 %s、count=%d", i, record, want, 2-i)
+		}
+	}
+}
+
+func TestAdminDiagnosticsFeatureUnavailable(t *testing.T) {
+	fixture := newDiagnosticsFixture(t)
+	fixture.service.Features = func(context.Context) (any, error) {
+		return map[string]any{"proxy": nil, "insights": map[string]bool{"enabled": true}},
+			diagnostics.FeatureErrors{"features_proxy_unavailable"}
+	}
+
+	response := fixture.serve(diagnosticsRequest(t, http.MethodGet, diagnosticsPath, adminSession, ""))
+	body := readDiagnosticsExport(t, response)
+	if got := string(body.Features["proxy"]); got != "null" {
+		t.Errorf("features.proxy = %q，期望显式 null", got)
+	}
+	if got := string(body.Features["insights"]); got != `{"enabled":true}` {
+		t.Errorf("features.insights = %q，期望保留可用的设置", got)
+	}
+	if want := []string{"database_unavailable", "features_proxy_unavailable"}; !slices.Equal(body.Status.Errors, want) {
+		t.Errorf("status.errors = %v，期望 %v", body.Status.Errors, want)
+	}
+}
+
+func TestReleaseGroupDiagnosticsRoute(t *testing.T) {
+	fixture := newDiagnosticsFixture(t)
+	const groupID = "10000000-0000-4000-8000-000000000005"
+	for _, tc := range []struct {
+		name, session, code string
+		status              int
+		reportErr           error
+	}{
+		{"anonymous", "", "unauthorized", http.StatusUnauthorized, nil},
+		{"member", memberSession, "forbidden", http.StatusForbidden, nil},
+		{"not found", adminSession, "not_found", http.StatusNotFound, diagnostics.ErrNotFound},
+		{"invalid", adminSession, "invalid_id", http.StatusBadRequest, diagnostics.ErrInvalid},
+		{"success", adminSession, "", http.StatusOK, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture.service.ReleaseGroupReport = func(_ context.Context, id string) (any, error) {
+				if tc.session != adminSession {
+					t.Fatal("鉴权拒绝后仍读取了专辑报告")
+				}
+				if id != groupID {
+					t.Errorf("报告收到组 ID %q，期望 %q", id, groupID)
+				}
+				if tc.reportErr != nil {
+					return nil, fmt.Errorf("synthetic report error: %w", tc.reportErr)
+				}
+				return map[string]string{"group_id": id}, nil
+			}
+			response := fixture.serve(diagnosticsRequest(t, http.MethodGet, diagnosticsPath+"/release-groups/"+groupID, tc.session, ""))
+			if got := response.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q，期望 no-store", got)
+			}
+			if tc.code != "" {
+				requireDiagnosticsError(t, response, tc.status, tc.code)
+				return
+			}
+			if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("专辑报告返回 HTTP %d，响应头 %v，正文 %s", response.Code, response.Header(), response.Body)
+			}
+			var report map[string]string
+			if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || report["group_id"] != groupID {
+				t.Fatalf("专辑报告 = %v，解码错误 = %v", report, err)
+			}
+		})
 	}
 }
 
@@ -247,10 +323,12 @@ func TestClientErrorLogging(t *testing.T) {
 }
 
 type diagnosticsExport struct {
-	GeneratedAt string                  `json:"generated_at"`
-	Status      *diagnostics.Status     `json:"status"`
-	Disks       []diagnostics.DiskUsage `json:"disks"`
-	Logs        []diagnostics.LogRecord `json:"logs"`
+	GeneratedAt string                     `json:"generated_at"`
+	Status      *diagnostics.Status        `json:"status"`
+	Disks       []diagnostics.DiskUsage    `json:"disks"`
+	Features    map[string]json.RawMessage `json:"features"`
+	ProblemLogs []diagnostics.LogRecord    `json:"problem_logs"`
+	Logs        []diagnostics.LogRecord    `json:"logs"`
 }
 
 func readDiagnosticsExport(t *testing.T, response *httptest.ResponseRecorder) diagnosticsExport {
@@ -316,6 +394,7 @@ func newDiagnosticsFixture(t *testing.T) diagnosticsFixture {
 	discard := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	guard := identity.NewGuardWithSameHost(db).WithLogger(discard)
 	service := &diagnostics.Service{
+		Features:  func(context.Context) (any, error) { return nil, nil },
 		StartedAt: time.Now(),
 		Logs:      diagnostics.NewLogRing(),
 		MusicDirectories: func(context.Context) ([]diagnostics.Directory, error) {

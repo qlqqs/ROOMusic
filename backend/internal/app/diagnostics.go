@@ -38,3 +38,8 @@ func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Ser
 		},
 	}
 }
+
+func (d diagnosticSettings) registerReports(service *diagnostics.Service, store *catalog.Store, scans *library.Service) {
+	service.Features = d.features
+	service.ReleaseGroupReport = func(ctx context.Context, id string) (any, error) { return releaseGroupReport(ctx, id, store, scans, d) }
+}

@@ -41,8 +41,8 @@ body:
     attributes:
       label: 诊断信息 / Diagnostics
       description: |
-        管理员在 设置 › 关于 点听诊器图标复制（或下载）诊断信息后粘贴到这里。内容已去掉密钥与文件路径，但会公开显示，提交前请再看一眼。
-        Admins can copy (or download) diagnostics with the stethoscope icon in Settings › About and paste them here. Keys and file paths are removed, but this is public, so please review it before submitting.
+        管理员在 设置 › 关于 点听诊器图标复制诊断信息后粘贴到这里；内容太长或浏览器不允许复制时会下载为文件，把文件拖进这里即可。内容已去掉密钥与文件路径，但会公开显示，提交前请再看一眼。
+        Admins can copy diagnostics with the stethoscope icon in Settings › About and paste them here. If it's too long or the browser doesn't allow copying, it downloads as a file instead; drag the file here. Keys and file paths are removed, but this is public, so please review it before submitting.
   - type: textarea
     id: environment
     attributes:

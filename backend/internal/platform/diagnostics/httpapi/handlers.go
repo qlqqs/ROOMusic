@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -34,10 +35,36 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Se
 			disks = []diagnostics.DiskUsage{}
 			status.Errors = append(status.Errors, "disk_unavailable")
 		}
+		features, err := service.Features(r.Context())
+		var codes diagnostics.FeatureErrors
+		if errors.As(err, &codes) {
+			status.Errors = append(status.Errors, codes...)
+		} else if err != nil {
+			status.Errors = append(status.Errors, "features_unavailable")
+		}
 		httpserver.WriteJSON(w, http.StatusOK, map[string]any{
 			"generated_at": time.Now().UTC(), "status": status, "disks": disks,
-			"logs": service.Logs.Recent(diagnostics.LogFilter{Limit: 200}),
+			"features":     features,
+			"problem_logs": service.Logs.Recent(diagnostics.LogFilter{MinLevel: slog.LevelWarn, Limit: 100}),
+			"logs":         service.Logs.Recent(diagnostics.LogFilter{Limit: 100}),
 		})
+	})
+
+	mux.HandleFunc("GET /api/v1/admin/diagnostics/release-groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := guard.RequireAdmin(w, r); !ok {
+			return
+		}
+		report, err := service.ReleaseGroupReport(r.Context(), r.PathValue("id"))
+		switch {
+		case errors.Is(err, diagnostics.ErrInvalid):
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_id", i18n.T("专辑标识无效。", "The album ID is invalid."))
+		case errors.Is(err, diagnostics.ErrNotFound):
+			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("专辑不存在。", "Album not found."))
+		case err != nil:
+			httpserver.WriteError(w, r, http.StatusServiceUnavailable, "diagnostics_unavailable", i18n.T("暂时无法读取专辑整理信息。", "The album curation report is temporarily unavailable."))
+		default:
+			httpserver.WriteJSON(w, http.StatusOK, report)
+		}
 	})
 
 	limiter := reportLimiter{reports: make(map[string][]time.Time)}
