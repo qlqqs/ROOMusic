@@ -566,8 +566,10 @@ func realisticRelease(t *testing.T, summary catalog.ReleaseSummary, release int)
 		}
 	}
 	year := 1990 + (release-1)/8000
-	if summary.ID != realisticID(2, release) || summary.Title != fmt.Sprintf("合成发行 %d", release) || summary.Artist != "合成艺人" || summary.AlbumArtist == nil || *summary.AlbumArtist != "合成艺人" || summary.Year == nil || *summary.Year != year || summary.TrackCount != 10-missing || summary.MediumCount != 1 || summary.AttentionCount != missing || summary.Artwork != nil {
-		t.Fatalf("发行摘要 %d: %+v", release, summary)
+	// 合成发行已整理就绪，无封面、附图或可用于外部补齐的对应，因此还有一条 artwork_missing。
+	wantAttention := missing + 1
+	if summary.ID != realisticID(2, release) || summary.Title != fmt.Sprintf("合成发行 %d", release) || summary.Artist != "合成艺人" || summary.AlbumArtist == nil || *summary.AlbumArtist != "合成艺人" || summary.Year == nil || *summary.Year != year || summary.TrackCount != 10-missing || summary.MediumCount != 1 || summary.AttentionCount != wantAttention || summary.Artwork != nil {
+		t.Fatalf("发行摘要 %d（预期待处理数 %d）: %+v", release, wantAttention, summary)
 	}
 }
 func realisticTrackSummary(t *testing.T, summary catalog.TrackSummary, track int) {

@@ -1,6 +1,7 @@
 import { ImageUp } from "lucide-react";
 import { useState } from "react";
 import { useMessages } from "../../../../shared/i18n";
+import { useTooltip } from "../../../../shared/ui";
 import { governanceMessages } from "../../messages";
 import { type CoverRelease, ReleaseCoverDialog } from "./release-cover-dialog";
 import styles from "./cover-veil.module.css";
@@ -9,11 +10,13 @@ import styles from "./cover-veil.module.css";
 export function ReleaseCoverVeil({ release }: { release: CoverRelease }) {
   const m = useMessages(governanceMessages);
   const [open, setOpen] = useState(false);
+  const tip = useTooltip(m.coverTitle);
   return (
     <>
-      <button type="button" className={styles.veil} data-empty={release.artwork === null ? "" : undefined} aria-label={m.coverTitle} title={m.coverTitle} onClick={() => setOpen(true)}>
+      <button type="button" className={styles.veil} data-empty={release.artwork === null ? "" : undefined} aria-label={m.coverTitle} {...tip.triggerProps} onClick={() => setOpen(true)}>
         <ImageUp size={26} strokeWidth={1.5} aria-hidden="true" />
       </button>
+      {tip.tooltip}
       <ReleaseCoverDialog release={release} open={open} onClose={() => setOpen(false)} />
     </>
   );

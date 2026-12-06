@@ -25,7 +25,7 @@
 | `unidentified` | 发行识别工作状态为 `done` 且冲突含 `insufficient_evidence`，按发行出一项，依据为 `mode` 与 `method`。 |
 | `correction_shelved` | 发行有搁置的修正范围，按发行出一项。依据的 `scopes` 按目录键排序，每项保存 `directory_key`、`last_error`、`attempts`、`model`。 |
 | `artwork_unselected` | 迁移 0162。就绪发行没有显示中的 artwork，且有 `kind='image'` 的附件。依据 `{"attachments":[{path,width,height}]}` 按路径排序，附图增减后重新打开。 |
-| `artwork_missing` | 迁移 0162。就绪发行没有显示中的 artwork、没有图片附件，且 artwork 工作状态不是待做或稍后重试（外部补齐已结束）。依据 `{"links":[{source,external_id}]}`，新建外部对应后重新打开。`curation_work_states` 的 artwork subject 变化会触发对账。 |
+| `artwork_missing` | 迁移 0162。就绪发行没有显示中的 artwork、没有图片附件，且 artwork 工作状态不是待做或稍后重试（外部补齐已结束）。依据 `{"links":[{source,external_id}]}`，新建外部对应后重新打开。`curation_work_states` 的 artwork subject 变化会触发对账。两类封面项的 `review` 必须带 1 至 1000 字的 `reason`（其他类不接受 `reason`），缺了返回 `400 invalid_input`；界面上的“不设封面”没有输入框，前端发送固定理由（`iaNoCoverReason`），管家写自己的理由。 |
 | `model_rejected` | 当前完成范围中无法写入的核对结果按目标字段合并，保留范围、出处摘要、模型、原值、引文和原因。无法还原目标或字段的结果归到范围首个发行的 `model_rejected:model_output`。 |
 | `plugin_unverified` | 迁移 0152。无回显的外部封面或歌词写入时，在同一事务生成问题。封面键为 `plugin_unverified:artwork`，歌词键为 `plugin_unverified:<曲目 UUID>:lyrics`。依据含 `source`、`external_id`、`plugin_version`、`operation_id`；详情的 `plugin:{source,source_name,external_id}` 标明资料来源，歌词项带 `track_id,track_title`。`evidence` 返回依据，`basis` 返回核对令牌。可核对保留、取消核对或撤销媒体操作。撤下媒体后问题消失。 |
 | `model_unverified` | 已写入并展示、仍需人工核实的模型值。依据包含当前修正值的编号、原始核对记录和候选值。核实前识别与归组跳过这些值；逐项核实或修改后可采用。 |

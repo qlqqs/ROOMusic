@@ -2,6 +2,7 @@ import { Check, ImagePlus, Star, Upload } from "lucide-react";
 import { useRef } from "react";
 import { formatCount } from "../../../../shared/lib/number";
 import { useMessages } from "../../../../shared/i18n";
+import { useTooltip } from "../../../../shared/ui";
 import { governanceMessages } from "../../messages";
 import styles from "./cover-picker.module.css";
 
@@ -25,6 +26,7 @@ type CoverPickerProps = {
 export function CoverPicker({ tiles, selected, current, onSelect, onConfirm, size = "md", onFile }: CoverPickerProps) {
   const m = useMessages(governanceMessages);
   const fileRef = useRef<HTMLInputElement>(null);
+  const uploadTip = useTooltip(m.coverUploadHint);
   const dirs = [...new Set(tiles.map((tile) => tile.dir))];
   if (dirs.length === 0) dirs.push("");
   return (
@@ -36,52 +38,15 @@ export function CoverPicker({ tiles, selected, current, onSelect, onConfirm, siz
           <div key={dir} className={styles.group}>
             {dirs.length > 1 ? <p className={styles.dir}>{label}</p> : null}
             <div role="radiogroup" aria-label={dirs.length > 1 ? m.coverImagesIn(label) : m.coverFolderImages} className={styles.grid}>
-              {group.map((tile) => {
-                const on = selected === tile.key;
-                const isCurrent = current === tile.key;
-                const width = formatCount(tile.width);
-                const height = formatCount(tile.height);
-                return (
-                  <button
-                    key={tile.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    aria-label={m.coverTile(tile.local === true ? m.coverLocal : tile.name, width, height, isCurrent)}
-                    title={tile.name}
-                    className={styles.tile}
-                    data-on={on ? "" : undefined}
-                    onClick={() => onSelect(tile.key)}
-                    onDoubleClick={() => onConfirm?.(tile.key)}
-                  >
-                    <span className={styles.frame}>
-                      <img className={styles.image} src={tile.src} alt="" width={tile.width} height={tile.height} loading="lazy" decoding="async" />
-                      {on ? (
-                        <span className={styles.check} aria-hidden="true">
-                          <Check size={14} strokeWidth={2.5} />
-                        </span>
-                      ) : null}
-                      {tile.local === true ? (
-                        <span className={styles.current} aria-hidden="true">
-                          <Upload size={12} />
-                        </span>
-                      ) : isCurrent ? (
-                        <span className={styles.current} aria-hidden="true">
-                          <Star size={12} />
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className={styles.dims}>
-                      {width} × {height}
-                    </span>
-                  </button>
-                );
-              })}
+              {group.map((tile) => (
+                <TileButton key={tile.key} tile={tile} on={selected === tile.key} isCurrent={current === tile.key} onSelect={onSelect} onConfirm={onConfirm} />
+              ))}
               {onFile !== undefined && index === 0 ? (
                 <span className={styles.tile}>
-                  <button type="button" className={styles.add} aria-label={m.coverUpload} title={m.coverUploadHint} onClick={() => fileRef.current?.click()}>
+                  <button type="button" className={styles.add} aria-label={m.coverUpload} {...uploadTip.triggerProps} onClick={() => fileRef.current?.click()}>
                     <ImagePlus size={22} strokeWidth={1.5} aria-hidden="true" />
                   </button>
+                  {uploadTip.tooltip}
                   <span className={styles.dims} aria-hidden="true">
                     &nbsp;
                   </span>
@@ -104,5 +69,56 @@ export function CoverPicker({ tiles, selected, current, onSelect, onConfirm, siz
         );
       })}
     </div>
+  );
+}
+
+type TileButtonProps = {
+  tile: CoverTile;
+  on: boolean;
+  isCurrent: boolean;
+  onSelect: (key: string) => void;
+  onConfirm?: ((key: string) => void) | undefined;
+};
+
+/** 一张图的单选按钮；悬停提示显示文件名。 */
+function TileButton({ tile, on, isCurrent, onSelect, onConfirm }: TileButtonProps) {
+  const m = useMessages(governanceMessages);
+  const tip = useTooltip(tile.local === true ? m.coverLocal : tile.name);
+  const width = formatCount(tile.width);
+  const height = formatCount(tile.height);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      aria-label={m.coverTile(tile.local === true ? m.coverLocal : tile.name, width, height, isCurrent)}
+      className={styles.tile}
+      data-on={on ? "" : undefined}
+      {...tip.triggerProps}
+      onClick={() => onSelect(tile.key)}
+      onDoubleClick={() => onConfirm?.(tile.key)}
+    >
+      <span className={styles.frame}>
+        <img className={styles.image} src={tile.src} alt="" width={tile.width} height={tile.height} loading="lazy" decoding="async" />
+        {on ? (
+          <span className={styles.check} aria-hidden="true">
+            <Check size={14} strokeWidth={2.5} />
+          </span>
+        ) : null}
+        {tile.local === true ? (
+          <span className={styles.current} aria-hidden="true">
+            <Upload size={12} />
+          </span>
+        ) : isCurrent ? (
+          <span className={styles.current} aria-hidden="true">
+            <Star size={12} />
+          </span>
+        ) : null}
+      </span>
+      <span className={styles.dims}>
+        {width} × {height}
+      </span>
+      {tip.tooltip}
+    </button>
   );
 }

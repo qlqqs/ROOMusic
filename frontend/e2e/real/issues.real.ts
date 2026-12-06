@@ -87,7 +87,8 @@ const section = (page: Page, name: RegExp) => page.locator("section").filter({ h
 test("问题页列出同一目录拆出的版本；在页面上核对归组冲突与缺失曲目，“需要关注”随之变少，专辑列表的“只看需要关注”不再列出它", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const before = await attentionOf(page.request, splitA.releaseId);
-  expect(before).toBe(2);
+  // 归组冲突、缺失曲目，加上合成目录没有图片的“没有封面”。
+  expect(before).toBe(3);
   await page.goto("/inbox");
   await expect(page.getByRole("link", { name: new RegExp(`^${albumA}`) })).toBeVisible();
   await expect(page.getByRole("link", { name: new RegExp(`^${albumB}`) })).toBeVisible();
@@ -104,6 +105,9 @@ test("问题页列出同一目录拆出的版本；在页面上核对归组冲�
   await expect(page.getByText(/已将“归组冲突”标记为已核对/)).toBeVisible();
   await section(page, /^缺失的曲目/).getByRole("button", { name: "不再需要：缺失曲目" }).click();
   await expect(page.getByText(/已将“缺失曲目”标记为已核对/)).toBeVisible();
+  await expect(section(page, /^封面/)).toBeVisible();
+  await page.getByRole("button", { name: "不设封面：没有封面" }).click();
+  await expect(page.getByText(/已将“没有封面”标记为已核对/)).toBeVisible();
   await expect(page.getByText("这一项处理完了", { exact: true })).toBeVisible();
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 
@@ -157,8 +161,10 @@ test("取消核对之后重新计入；在专辑的“修改记录”里撤销�
   expect(await attentionOf(page.request, splitA.releaseId)).toBe(0);
 
   const records = decodeOperationPage(await body(await page.request.get(`/api/v1/operations?release_id=${splitA.releaseId}`)));
+  // 新到旧：撤销、取消核对缺失曲目、重新核对归组冲突、不设封面、核对缺失曲目、核对归组冲突。
   expect(records.items.map((item) => [item.type, item.revertible])).toEqual([
     ["revert", false],
+    ["release_issue_review", false],
     ["release_issue_review", false],
     ["release_issue_review", false],
     ["release_issue_review", false],
@@ -168,7 +174,7 @@ test("取消核对之后重新计入；在专辑的“修改记录”里撤销�
 
 test("问题列表接口：各类数目之和等于“需要关注”；普通成员没有入口，读写接口都是 403", async ({ page, request }) => {
   const list = decodeIssuePage(await body(await page.request.get("/api/v1/release-issues?page_size=100")));
-  for (const item of list.items) expect(item.open.fields + item.open.grouping + item.open.missing_tracks + item.open.unidentified + item.open.correction_shelved).toBe(item.release.attention_count);
+  for (const item of list.items) expect(item.open.fields + item.open.grouping + item.open.missing_tracks + item.open.unidentified + item.open.correction_shelved + item.open.artwork_unselected + item.open.artwork_missing).toBe(item.release.attention_count);
   const reviewed = decodeIssuePage(await body(await page.request.get("/api/v1/release-issues?status=reviewed&page_size=100")));
   expect(reviewed.items.map((item) => item.release.id)).toContain(splitA.releaseId);
 

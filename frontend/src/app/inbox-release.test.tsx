@@ -517,6 +517,21 @@ describe("待处理：外部来源", () => {
   });
 });
 
+describe("待处理：封面", () => {
+  it("“不设封面”带上固定理由：后端要求保持没有封面时必须写理由", async () => {
+    const { api, governance, catalog } = setup();
+    const group = albumGroup(11, { title: "没有封面的专辑" });
+    const id = group.representative.id;
+    catalog.groups.push(group);
+    seedIssues(governance, id, { artworkMissing: { links: [], basis: "c".repeat(64), status: "open", reason: null, review: null } });
+    renderApp({ path: inboxItemPath(`release:${id}`) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "不设封面：没有封面" }));
+    expect(await screen.findByText(/已将“没有封面”标记为已核对/)).toBeTruthy();
+    expect(api.requestsTo("POST", reviewPath(id))[0]?.body).toEqual({ expected_revision: expect.any(Number), issue: "artwork_missing", action: "review", basis: "c".repeat(64), reason: "管理员选择不设封面" });
+  });
+});
+
 describe("待处理：插件给的资料", () => {
   function pluginDataSetup() {
     const { api, governance, catalog } = setup();

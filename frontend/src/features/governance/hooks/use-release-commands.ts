@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { failureOf, isOutcomeUncertain, type ApiFailure } from "../../../shared/api";
+import { messagesFor } from "../../../shared/i18n";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ClaimResultDTO, CorrectableField, CorrectionResultDTO, GroupChangeResultDTO, GroupDefaultResultDTO, IssueReviewResultDTO, MergeResultDTO, RevertResultDTO, ReviewableIssue } from "../api/decoders";
 import { changeReleaseGroup, claimRelease, correctRelease, mergeRelease, reviewReleaseIssue, revertOperation, setGroupDefault, type CorrectionChanges } from "../api/endpoints";
+import { governanceMessages } from "../messages";
 import { governanceKeys } from "../query-keys";
 
 /** 命令作用的发行：id 用来发请求，title 只用来写提示文字。 */
@@ -146,7 +148,12 @@ export function useReleaseCommands({ refresh, onMoved }: ReleaseCommandsOptions)
           return { kind: "default", result: data };
         }
         case "review": {
-          const body = command.action === "review" ? { action: "review" as const, basis: command.basis ?? "" } : { action: "unreview" as const };
+          // 界面上“不设封面”没有输入框，按艺人核对的做法带一句固定理由。
+          const cover = command.issue === "artwork_unselected" || command.issue === "artwork_missing";
+          const body =
+            command.action === "review"
+              ? { action: "review" as const, basis: command.basis ?? "", ...(cover ? { reason: messagesFor(governanceMessages).iaNoCoverReason } : {}) }
+              : { action: "unreview" as const };
           const { data } = await reviewReleaseIssue(command.release.id, command.revision, command.issue, body, command.key);
           return { kind: "review", result: data };
         }

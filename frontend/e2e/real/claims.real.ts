@@ -84,7 +84,10 @@ test.beforeAll(async ({ request }) => {
   const basis = (await issuesOf(request, oldOne.releaseId)).grouping?.basis;
   expect(basis).toMatch(/^[0-9a-f]{64}$/);
   await body(await post(request, `/api/v1/releases/${oldOne.releaseId}/issue-review`, { expected_revision: await revision(), issue: "grouping", action: "review", basis }));
-  expect((await issuesOf(request, oldOne.releaseId)).release.attention_count).toBe(0);
+  // 合成目录没有图片，识别结束后旧版本还剩“没有封面”这一项（同一目录拆出的版本不取文件夹封面）。
+  const oldIssues = await issuesOf(request, oldOne.releaseId);
+  expect(oldIssues.artwork_missing?.status).toBe("open");
+  expect(oldIssues.release.attention_count).toBe(1);
 
   // 把 One 的三首换成另一份音频（同路径、同标签），改修改时间：扫描证明不了是同一个版本，新建发行。
   for (const track of oneTracks) {
@@ -93,6 +96,10 @@ test.beforeAll(async ({ request }) => {
   await scan(request);
   newOneId = (await locate(request, one.album)).releaseId;
   settleFixtureRecognition([newOneId]);
+  // 新版本的“没有封面”按“不设封面”收尾，下面的“需要关注”只计认领相关的项。
+  const newArtwork = (await issuesOf(request, newOneId)).artwork_missing?.basis;
+  expect(newArtwork).toMatch(/^[0-9a-f]{64}$/);
+  await body(await post(request, `/api/v1/releases/${newOneId}/issue-review`, { expected_revision: (await releaseOf(request, newOneId)).revision, issue: "artwork_missing", action: "review", basis: newArtwork, reason: "合成目录没有图片" }));
   expect(newOneId).not.toBe(oldOne.releaseId);
   expect((await claimsOf(request)).items.map((item) => item.release.id)).toEqual([oldOne.releaseId]);
 });

@@ -198,7 +198,8 @@ export function clearReleaseArtwork(releaseId: string, expectedRevision: number,
 }
 
 /** 核对的请求体：review 带页面读到的依据令牌（页面打开之后问题变了时 409 issue_changed），unreview 取消核对。 */
-export type IssueReviewBody = { action: "review"; basis: string } | { action: "unreview" };
+/** reason 只用于两类封面待处理：保持没有封面时必须写理由。 */
+export type IssueReviewBody = { action: "review"; basis: string; reason?: string } | { action: "unreview" };
 
 /** 核对或取消核对一类问题：要带页面读到的发行的人工修改版本号。 */
 export function reviewReleaseIssue(
