@@ -110,8 +110,9 @@ func publishFile(base, batch string, f storedFile) (string, error) {
 	}
 	defer dest.Close()
 	name := path.Base(f.RelativePath)
+	stageFD, destFD := int(stage.Fd()), int(dest.Fd())
 	var st unix.Stat_t
-	err = unix.Fstatat(int(stage.Fd()), f.ID, &st, unix.AT_SYMLINK_NOFOLLOW)
+	err = unix.Fstatat(stageFD, f.ID, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, fs.ErrNotExist) {
 		// rename 已成功但数据库事务未提交时，核对目标内容后补记发布。
 		actual, readErr := digestAt(dest, name)
@@ -126,10 +127,11 @@ func publishFile(base, batch string, f storedFile) (string, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "", errInvalid
 	}
-	err = renameNew(int(stage.Fd()), f.ID, int(dest.Fd()), name)
+	inheritOwner(destFD, stageFD, f.ID)
+	err = renameNew(stageFD, f.ID, destFD, name)
 	if errors.Is(err, fs.ErrExist) {
 		var existing unix.Stat_t
-		if unix.Fstatat(int(dest.Fd()), name, &existing, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Dev == existing.Dev && st.Ino == existing.Ino {
+		if unix.Fstatat(destFD, name, &existing, unix.AT_SYMLINK_NOFOLLOW) == nil && st.Dev == existing.Dev && st.Ino == existing.Ino {
 			// 硬链接发布后进程中断，清理暂存时会移除原链接。
 			return "published", nil
 		}

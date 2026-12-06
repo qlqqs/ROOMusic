@@ -48,8 +48,8 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]
-    # 默认以 root 运行并保留绕过文件权限的能力，以读取任意属主的音乐；PUID 非 0 时该能力不生效。
-    cap_add: [DAC_OVERRIDE]
+    # 默认以 root 运行：DAC_OVERRIDE 读取任意属主的音乐，CHOWN 让网页上传的文件沿用所在文件夹的属主；PUID 非 0 时这两项不生效。
+    cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres: { condition: service_healthy, restart: true }

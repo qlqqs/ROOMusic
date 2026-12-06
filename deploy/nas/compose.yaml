@@ -1,5 +1,5 @@
 # 安装时将所有 /path/to/music 和 /path/to/roomusic 分别替换为音乐目录和部署目录的绝对路径。
-# 默认以 root 运行，可读取任意属主的音乐，网页上传的文件属于 root。想以普通用户运行时，将 app 的 user 以及 postgres 的 PUID、PGID 改为该用户的 UID 和 GID，该用户需要能读写音乐目录。
+# 默认以 root 运行，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主。想以普通用户运行时，将 app 的 user 以及 postgres 的 PUID、PGID 改为该用户的 UID 和 GID，该用户需要能读写音乐目录。
 name: roomusic-server
 
 services:
@@ -42,8 +42,8 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]
-    # 默认以 root 运行并保留绕过文件权限的能力，以读取任意属主的音乐；改为普通用户时该能力不生效。
-    cap_add: [DAC_OVERRIDE]
+    # 默认以 root 运行：DAC_OVERRIDE 读取任意属主的音乐，CHOWN 让网页上传的文件沿用所在文件夹的属主；改为普通用户时这两项不生效。
+    cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres: { condition: service_healthy, restart: true }

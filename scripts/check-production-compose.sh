@@ -55,7 +55,7 @@ compose required.env config --format json | jq -e '
   ([.services.app.volumes[] | select(.target == "/run/secrets") | .read_only] == [true]) and
   ([.services.app.volumes[] | select(.target == "/music") | .read_only // false] == [false]) and
   .services.app.cap_drop == ["ALL"] and
-  .services.app.cap_add == ["DAC_OVERRIDE"] and
+  .services.app.cap_add == ["CHOWN", "DAC_OVERRIDE"] and
   .services.ptp.container_name == "roomusic-ptp" and
   .services.ptp.image == .services.app.image and
   .services.ptp.entrypoint == ["/app/roomusic-ptp"] and

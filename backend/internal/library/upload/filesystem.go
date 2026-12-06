@@ -48,6 +48,21 @@ func openDirectoryAt(parent int, name string) (int, error) {
 	return unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 }
 
+func inheritOwner(parent, fd int, name string) {
+	if os.Geteuid() != 0 {
+		return
+	}
+	var st unix.Stat_t
+	if unix.Fstat(parent, &st) != nil {
+		return
+	}
+	if name == "" {
+		_ = unix.Fchown(fd, int(st.Uid), int(st.Gid))
+		return
+	}
+	_ = unix.Fchownat(fd, name, int(st.Uid), int(st.Gid), unix.AT_SYMLINK_NOFOLLOW)
+}
+
 // 逐段固定目录描述符；检查到写入之间即使目录被换成链接也不会跟随它。
 func openDir(base, relative string, create bool) (*os.File, error) {
 	absolute, err := filepath.Abs(base)
@@ -80,6 +95,8 @@ func openDir(base, relative string, create bool) (*os.File, error) {
 						openErr = unix.Fchmod(next, 0755)
 						if openErr != nil {
 							unix.Close(next)
+						} else {
+							inheritOwner(fd, next, "")
 						}
 					}
 				} else {

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestUploadManifestPaths(t *testing.T) {
@@ -228,6 +230,53 @@ func TestUploadStagingResumePublishAndDiscard(t *testing.T) {
 	}
 }
 
+func TestUploadPublishOwnerNewDirectories(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("需要以 root 运行才能为测试根目录设置其他用户的属主和属组")
+	}
+	const uid, gid = 1234, 2345
+	base := t.TempDir()
+	if err := os.Chown(base, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := publishUploadFixture(t, base, "专辑/CD1/01.flac")
+	assertUploadOwner(t, filepath.Join(base, "专辑"), uid, gid)
+	assertUploadOwner(t, filepath.Dir(dest), uid, gid)
+	assertUploadOwner(t, dest, uid, gid)
+}
+
+func TestUploadPublishOwnerExistingDirectory(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("需要以 root 运行才能为测试目标目录设置其他用户的属主和属组")
+	}
+	const uid, gid = 3456, 4567
+	base := t.TempDir()
+	album := filepath.Join(base, "专辑")
+	if err := os.Mkdir(album, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(album, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := publishUploadFixture(t, base, "专辑/01.flac")
+	assertUploadOwner(t, album, uid, gid)
+	assertUploadOwner(t, dest, uid, gid)
+}
+
+func TestUploadPublishOwnerNonRoot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("需要以非 root 身份运行以验证普通用户的上传属主")
+	}
+	uid, gid := os.Geteuid(), os.Getegid()
+	base := t.TempDir()
+	dest := publishUploadFixture(t, base, "专辑/CD1/01.flac")
+	assertUploadOwner(t, filepath.Join(base, "专辑"), uid, gid)
+	assertUploadOwner(t, filepath.Dir(dest), uid, gid)
+	assertUploadOwner(t, dest, uid, gid)
+}
+
 func TestUploadPublishRejectsNewSymlink(t *testing.T) {
 	base, outside := t.TempDir(), t.TempDir()
 	f := storedFile{File: File{ID: "file", RelativePath: "Album/01.flac", Size: 1}, folder: "folder"}
@@ -274,6 +323,43 @@ func writeUploadFixture(t *testing.T, name string, content []byte) {
 	t.Helper()
 	if err := os.WriteFile(name, content, 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func publishUploadFixture(t *testing.T, base, relative string) string {
+	t.Helper()
+	const batch, folder, fileID, content = "batch", "folder", "file", "upload"
+	stage := filepath.Join(staging, batch, folder)
+	dir, err := openDir(base, stage, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeUploadFixture(t, filepath.Join(base, stage, fileID), []byte(content))
+	digest := sha256.Sum256([]byte(content))
+	f := storedFile{
+		File:   File{ID: fileID, RelativePath: relative, Size: int64(len(content))},
+		folder: folder,
+		digest: digest[:],
+	}
+	if state, err := publishFile(base, batch, f); err != nil || state != "published" {
+		t.Fatalf("发布状态为 %q，预期 published，错误 %v", state, err)
+	}
+	dest := filepath.Join(base, relative)
+	assertUploadFile(t, dest, content)
+	return dest
+}
+
+func assertUploadOwner(t *testing.T, name string, uid, gid int) {
+	t.Helper()
+	var stat unix.Stat_t
+	if err := unix.Stat(name, &stat); err != nil {
+		t.Fatal(err)
+	}
+	if int(stat.Uid) != uid || int(stat.Gid) != gid {
+		t.Errorf("%s 的属主为 %d:%d，预期 %d:%d", name, stat.Uid, stat.Gid, uid, gid)
 	}
 }
 
