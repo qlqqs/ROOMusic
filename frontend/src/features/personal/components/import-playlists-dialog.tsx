@@ -3,7 +3,7 @@ import { Check, ChevronDown, CircleDashed, CircleSlash, FileAudio, Globe, Rotate
 import { useId, useRef, useState } from "react";
 import { describeError, failureOf, isHttpFailure } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, Meter, ModalDialog, RequestIdButton, Spinner } from "../../../shared/ui";
-import { useMessages } from "../../../shared/i18n";
+import { punct, useMessages } from "../../../shared/i18n";
 import type { PlaylistImportedDTO } from "../api/decoders";
 import type { ImportJob } from "../hooks/use-import-playlists";
 import { personalMessages } from "../messages";
@@ -162,7 +162,7 @@ function Summary({ jobs, busy }: { jobs: readonly ImportJob[]; busy: boolean }) 
     ? m.importProgress(done.length + failed + 1, jobs.length)
     : [done.length > 0 ? m.importSummary(done.length, done.reduce((sum, job) => sum + job.result.stats.imported, 0)) : null, failed > 0 ? m.importFailedFiles(failed) : null]
         .filter((part) => part !== null)
-        .join("，");
+        .join(punct().clause);
   return (
     <span role="status" className={styles.summary}>
       {text}
