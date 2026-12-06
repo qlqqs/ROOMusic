@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,16 @@ type FolderListing struct {
 	Truncated  bool         `json:"truncated"`
 	Items      []FolderItem `json:"items"`
 }
+
+// FolderPermissionError 记录读取目录失败时进程的有效 UID 和 GID。
+type FolderPermissionError struct {
+	UID   int
+	GID   int
+	cause error
+}
+
+func (e *FolderPermissionError) Error() string { return "没有读取此文件夹的权限。" }
+func (e *FolderPermissionError) Unwrap() error { return e.cause }
 
 // ListFolders 从文件系统根开始浏览；首层只显示用户挂载所在的顶层目录。
 func ListFolders(input string, reservedPaths []string, limit int) (FolderListing, error) {
@@ -95,6 +106,9 @@ func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map
 	}
 	entries, err := os.ReadDir(current)
 	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return FolderListing{}, &FolderPermissionError{UID: os.Geteuid(), GID: os.Getegid(), cause: err}
+		}
 		return FolderListing{}, err
 	}
 	for _, entry := range entries {

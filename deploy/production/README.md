@@ -20,7 +20,7 @@ chmod 600 .env
 
 | 变量 | 填写内容 |
 | --- | --- |
-| `ROOMUSIC_MUSIC_DIR` | 音乐目录的绝对路径，需要应用用户（默认 1000:1000）可读写，挂载到 `/music`；只读时不能在网页上传 |
+| `ROOMUSIC_MUSIC_DIR` | 音乐目录的绝对路径，需要应用用户可读写（默认以 root 运行，不受属主限制），挂载到 `/music`；只读时不能在网页上传 |
 
 启动服务：
 
@@ -70,7 +70,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `ROOMUSIC_IMAGE` | `qlqqs/roomusic` | 应用镜像仓库；同一镜像也发布在 `ghcr.io/qlqqs/roomusic` |
-| `PUID`、`PGID` | `1000`、`1000` | 应用的用户和组 ID，按 NAS 音乐目录权限填写 |
+| `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件属于 root；改为普通用户时，该用户需要能读写音乐目录 |
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
 | `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |
 | `ROOMUSIC_POSTGRES_CONTAINER_NAME` | `roomusic-postgres` | 数据库固定容器名，同机多实例分别设置 |

@@ -168,7 +168,7 @@ curl -fL -o .env https://raw.githubusercontent.com/qlqqs/ROOMusic/main/.env.prod
 chmod 600 .env
 ```
 
-Edit `.env` and set your music folder. If the user that can read your music isn't uid 1000, set its user and group IDs too:
+Edit `.env` and set your music folder. The app runs as root by default so it can read music owned by any user. To run it as a regular user instead, set that user's user and group IDs:
 
 ```ini
 ROOMUSIC_MUSIC_DIR=/path/to/music     # absolute path to your music folder

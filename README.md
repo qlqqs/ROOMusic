@@ -172,7 +172,7 @@ curl -fL -o .env https://raw.githubusercontent.com/qlqqs/ROOMusic/main/.env.prod
 chmod 600 .env
 ```
 
-编辑 `.env`，填写音乐目录；读取音乐的用户不是 uid 1000 时，同时填写它的用户与组 ID：
+编辑 `.env`，填写音乐目录。应用默认以 root 运行，能读取任意属主的音乐；想以普通用户运行时，填写它的用户与组 ID：
 
 ```ini
 ROOMUSIC_MUSIC_DIR=/path/to/music     # 音乐目录的绝对路径

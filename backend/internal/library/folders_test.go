@@ -1,6 +1,8 @@
 package library
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -264,4 +266,80 @@ func realTestPath(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return real
+}
+
+func TestListFoldersPermissionError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 可以绕过目录权限位，无法用 chmod 000 触发读取权限错误")
+	}
+	root := realTestPath(t, t.TempDir())
+	child := filepath.Join(root, "unreadable")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(child, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(child, 0o755); err != nil {
+			t.Errorf("恢复合成目录权限：%v", err)
+		}
+	})
+
+	uid, gid := os.Geteuid(), os.Getegid()
+	for _, test := range []struct {
+		name string
+		list func() (FolderListing, error)
+	}{
+		{name: "普通模式", list: func() (FolderListing, error) {
+			return ListFolders(child, nil, 2000)
+		}},
+		{name: "目录内模式", list: func() (FolderListing, error) {
+			return ListFoldersWithin(child, root, nil, 2000)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := test.list()
+			var permissionError *FolderPermissionError
+			if !errors.As(err, &permissionError) {
+				t.Fatalf("错误 = %T (%v)，预期 *FolderPermissionError", err, err)
+			}
+			if permissionError.UID != uid || permissionError.GID != gid {
+				t.Errorf("UID/GID = %d/%d，预期 %d/%d", permissionError.UID, permissionError.GID, uid, gid)
+			}
+			if !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("错误链应包含 fs.ErrPermission，实际为 %v", err)
+			}
+		})
+	}
+}
+
+func TestListFoldersMissingPathError(t *testing.T) {
+	root := realTestPath(t, t.TempDir())
+	missing := filepath.Join(root, "missing")
+	for _, test := range []struct {
+		name string
+		list func() (FolderListing, error)
+	}{
+		{name: "普通模式", list: func() (FolderListing, error) {
+			return ListFolders(missing, nil, 2000)
+		}},
+		{name: "目录内模式", list: func() (FolderListing, error) {
+			return ListFoldersWithin(missing, root, nil, 2000)
+		}},
+		{name: "读取目录时发现路径不存在", list: func() (FolderListing, error) {
+			return listFoldersAt(missing, 2000, pathBoundary{}, nil)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := test.list()
+			if err == nil {
+				t.Fatal("不存在的路径应返回错误")
+			}
+			var permissionError *FolderPermissionError
+			if errors.As(err, &permissionError) {
+				t.Errorf("不存在的路径返回了权限错误：%v", err)
+			}
+		})
+	}
 }

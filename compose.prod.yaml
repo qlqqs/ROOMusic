@@ -11,7 +11,7 @@ x-logging: &logging
 services:
   app:
     container_name: "${ROOMUSIC_APP_CONTAINER_NAME:-roomusic-app}"
-    user: "${PUID:-1000}:${PGID:-1000}"
+    user: "${PUID:-0}:${PGID:-0}"
     image: "${ROOMUSIC_IMAGE:-qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
     network_mode: host
     environment:
@@ -48,6 +48,8 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]
+    # 默认以 root 运行并保留绕过文件权限的能力，以读取任意属主的音乐；PUID 非 0 时该能力不生效。
+    cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres: { condition: service_healthy, restart: true }
@@ -111,8 +113,8 @@ services:
         fi
         exec docker-entrypoint.sh postgres
     environment:
-      PUID: "${PUID:-1000}"
-      PGID: "${PGID:-1000}"
+      PUID: "${PUID:-0}"
+      PGID: "${PGID:-0}"
       POSTGRES_DB: roomusic
       POSTGRES_USER: roomusic
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password

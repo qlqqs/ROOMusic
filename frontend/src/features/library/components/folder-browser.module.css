@@ -109,3 +109,8 @@
   color: var(--text-secondary);
   font-size: var(--fs-13);
 }
+
+.reason {
+  display: grid;
+  gap: var(--space-1);
+}

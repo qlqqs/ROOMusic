@@ -40,7 +40,7 @@ expect_missing empty.env ROOMUSIC_MUSIC_DIR
 compose required.env config --format json | jq -e '
   .name == "roomusic-server" and
   (.services | keys) == ["app", "postgres", "ptp"] and
-  .services.app.user == "1000:1000" and
+  .services.app.user == "0:0" and
   .services.app.image == "qlqqs/roomusic:latest" and
   .services.app.container_name == "roomusic-app" and
   .services.postgres.container_name == "roomusic-postgres" and
@@ -55,7 +55,7 @@ compose required.env config --format json | jq -e '
   ([.services.app.volumes[] | select(.target == "/run/secrets") | .read_only] == [true]) and
   ([.services.app.volumes[] | select(.target == "/music") | .read_only // false] == [false]) and
   .services.app.cap_drop == ["ALL"] and
-  (.services.app.cap_add | length) == 0 and
+  .services.app.cap_add == ["DAC_OVERRIDE"] and
   .services.ptp.container_name == "roomusic-ptp" and
   .services.ptp.image == .services.app.image and
   .services.ptp.entrypoint == ["/app/roomusic-ptp"] and

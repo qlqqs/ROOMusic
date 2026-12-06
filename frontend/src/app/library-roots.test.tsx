@@ -209,6 +209,24 @@ describe("浏览文件夹", () => {
     expect(within(browser).queryByRole("button", { name: "回到开头" })).toBeNull();
     expect(api.requestsTo("POST", rootsPath)).toHaveLength(0);
   });
+
+  it("没有读取权限时说明运行身份，可以回到开头", async () => {
+    const { api } = await openLibrary();
+    const musicQuery = new URLSearchParams({ path: "/music" });
+    api.on("GET", `/api/v1/library-folders?${musicQuery}`, () => jsonResponse(400, {
+      error: { code: "library_folder_permission_denied", message: "没有读取此文件夹的权限。", details: { uid: "1000", gid: "100" } },
+      request_id: "sample-request",
+    }));
+    await userEvent.click(within(await openAddDialog()).getByRole("combobox", { name: "目录路径" }));
+    const browser = await screen.findByRole("dialog", { name: "选择文件夹" });
+    await userEvent.click(await within(browser).findByRole("button", { name: /^music$/ }));
+
+    expect(await within(browser).findByText("没有读取此文件夹的权限。")).toBeTruthy();
+    expect(within(browser).getByText("ROOMusic 以 UID 1000、GID 100 运行。请为它放开读取权限，或在 .env 中修改 PUID、PGID。")).toBeTruthy();
+    expect(within(browser).queryByText("无法打开此文件夹。")).toBeNull();
+    await userEvent.click(within(browser).getByRole("button", { name: "回到开头" }));
+    expect(await within(browser).findByRole("button", { name: /^music$/ })).toBeTruthy();
+  });
 });
 
 describe("新增目录", () => {

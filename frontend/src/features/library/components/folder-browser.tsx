@@ -2,6 +2,7 @@ import { ArrowUp, Folder } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../../shared/lib/class-names";
 import { Button, Skeleton, StatusTag } from "../../../shared/ui";
+import { folderPermissionIds } from "../api/endpoints";
 import { useFolderListing } from "../hooks/use-folder-listing";
 import styles from "./folder-browser.module.css";
 import { useMessages } from "../../../shared/i18n";
@@ -27,6 +28,7 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
   const [current, setCurrent] = useState<string | null>(null);
   const listing = useFolderListing(current, rootId ?? null);
   const data = listing.data;
+  const denied = listing.isError ? folderPermissionIds(listing.error) : null;
   const locationRef = useRef<HTMLParagraphElement>(null);
   // 只在用户换了文件夹之后移动焦点；刚打开时焦点留在路径框里。
   const navigated = useRef(false);
@@ -55,7 +57,14 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
       <div className={styles.body}>
         {listing.isError ? (
           <div className={styles.message}>
-            <p>{m.cannotOpenFolder}</p>
+            {denied === null ? (
+              <p>{m.cannotOpenFolder}</p>
+            ) : (
+              <div className={styles.reason}>
+                <p>{m.folderPermissionDenied}</p>
+                <p>{m.folderPermissionHint(denied.uid, denied.gid)}</p>
+              </div>
+            )}
             {current === null ? null : <Button onClick={() => go(null)}>{m.backToStart}</Button>}
           </div>
         ) : data === undefined ? (

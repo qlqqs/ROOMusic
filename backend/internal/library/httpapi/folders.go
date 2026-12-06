@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -38,6 +39,13 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 		listing, err = library.ListFolders(query.Get("path"), handlers.reservedPaths, 2000)
 	}
 	if err != nil {
+		var permissionError *library.FolderPermissionError
+		if errors.As(err, &permissionError) {
+			httpserver.WriteErrorDetails(responseWriter, request, 400, "library_folder_permission_denied",
+				i18n.T("没有读取此文件夹的权限。", "No permission to read this folder."),
+				map[string]string{"uid": strconv.Itoa(permissionError.UID), "gid": strconv.Itoa(permissionError.GID)})
+			return
+		}
 		httpserver.WriteError(responseWriter, request, 400, "invalid_library_path", i18n.T("无法打开此文件夹。", "Couldn't open this folder."))
 		return
 	}
