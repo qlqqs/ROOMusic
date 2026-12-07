@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -40,25 +43,44 @@ func requireDirectoryPruningPaths(t *testing.T, f *libraryFixture, scanID string
 
 func requireDirectorySignatures(t *testing.T, f *libraryFixture, root registeredRoot, scanID string, want ...string) {
 	t.Helper()
-	var got []string
+	runs := directorySignatureRuns(t, f, root)
+	for dir, run := range runs {
+		if scanID != "" && run != scanID {
+			t.Errorf("目录 %q 的签名扫描 = %s，期望 %s", dir, run, scanID)
+		}
+	}
+	got := slices.Sorted(maps.Keys(runs))
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("有效签名目录 = %q，期望 %q", got, want)
+	}
+}
+
+func requireDirectorySignatureRuns(t *testing.T, f *libraryFixture, root registeredRoot, want map[string]string) {
+	t.Helper()
+	if got := directorySignatureRuns(t, f, root); !maps.Equal(got, want) {
+		t.Fatalf("有效目录签名及扫描 = %v，期望 %v", got, want)
+	}
+}
+
+func directorySignatureRuns(t *testing.T, f *libraryFixture, root registeredRoot) map[string]string {
+	t.Helper()
+	runs := make(map[string]string)
 	rows, err := f.database.Query(`SELECT directory, signature IS NOT NULL, scan_run_id::text
-		FROM library_directory_states WHERE root_id=$1 ORDER BY directory`, root.ID)
+		FROM library_directory_states WHERE root_id=$1`, root.ID)
 	directoryOK(t, err)
 	defer rows.Close()
 	for rows.Next() {
 		var dir, run string
 		var complete bool
 		directoryOK(t, rows.Scan(&dir, &complete, &run))
-		if !complete || scanID != "" && run != scanID {
-			t.Errorf("目录 %q 签名状态 = %v，扫描 = %s，期望有效签名且扫描 = %q", dir, complete, run, scanID)
+		if !complete {
+			t.Errorf("目录 %q 仍为扫描 %s 的签名占位", dir, run)
 		}
-		got = append(got, dir)
+		runs[dir] = run
 	}
 	directoryOK(t, rows.Err())
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("有效签名目录 = %q，期望 %q", got, want)
-	}
+	return runs
 }
 
 func scanDirectoryMode(t *testing.T, s *Service, mode string) Scan {
@@ -351,8 +373,10 @@ func TestPostgreSQLDirectoryScanStatesExclusions(t *testing.T) {
 	}
 	_, err := s.AddExclusion(t.Context(), change(), root.ID, filepath.Join(root.Path, "Exclude"), nil)
 	directoryOK(t, err)
-	requireDirectorySignatures(t, f, root, "")
+	requireDirectorySignatures(t, f, root, first.ID, "", "Empty1", "Empty2", "Exclude", "Include")
 	requireDirectorySignatures(t, f, other, first.ID, "", "Other")
+	// 忽略变化只影响根的子目录摘要和 Exclude，低于整根重扫阈值。
+	// 未变化的 Include 也进入暂存，证明忽略设置的版本摘要触发了整根重扫。
 	included := scanDirectoryMode(t, s, ScanModeIncremental)
 	requireDirectoryPruningPaths(t, f, included.ID, root, a)
 	requireDirectoryPruningPaths(t, f, included.ID, other)
@@ -360,18 +384,12 @@ func TestPostgreSQLDirectoryScanStatesExclusions(t *testing.T) {
 
 	_, err = s.RemoveExclusion(t.Context(), change(), root.ID, "Exclude")
 	directoryOK(t, err)
-	requireDirectorySignatures(t, f, root, "")
+	requireDirectorySignatures(t, f, root, included.ID, "", "Empty1", "Empty2", "Include")
 	unexcluded := scanDirectoryMode(t, s, ScanModeIncremental)
 	requireDirectoryPruningPaths(t, f, unexcluded.ID, root, a, b)
+	requireDirectoryPruningPaths(t, f, unexcluded.ID, other)
 	requireDirectorySignatures(t, f, root, unexcluded.ID, "", "Empty1", "Empty2", "Exclude", "Include")
-
-	// 保留旧签名，只改忽略集合。根目录和删除的子目录合计 2/5，
-	// 此时未变的 Include 进入暂存，才能证明是摘要变化触发了整根扫描。
-	directoryExec(t, f, `INSERT INTO library_root_exclusions(root_id,relative_path) VALUES($1,'Exclude')`, root.ID)
-	requireDirectorySignatures(t, f, root, unexcluded.ID, "", "Empty1", "Empty2", "Exclude", "Include")
-	digest := scanDirectoryMode(t, s, ScanModeIncremental)
-	requireDirectoryPruningPaths(t, f, digest.ID, root, a)
-	requireDirectorySignatures(t, f, root, digest.ID, "", "Empty1", "Empty2", "Include")
+	requireDirectorySignatures(t, f, other, first.ID, "", "Other")
 }
 
 func TestPostgreSQLDirectoryScanStatesReleaseMerge(t *testing.T) {
@@ -380,18 +398,91 @@ func TestPostgreSQLDirectoryScanStatesReleaseMerge(t *testing.T) {
 	dirs := []string{"", "A", "A/CD1", "B", "B/CD1"}
 	paths := []string{"A/CD1/01.flac", "A/CD1/02.flac", "B/CD1/01.flac", "B/CD1/02.flac"}
 	requireDirectorySignatures(t, f.libraryFixture, f.root, "", dirs...)
+	initialRun := directorySignatureRuns(t, f.libraryFixture, f.root)[""]
 	f.merge()
-	requireDirectorySignatures(t, f.libraryFixture, f.root, "")
+	requireDirectorySignatures(t, f.libraryFixture, f.root, initialRun, "", "A", "B")
 	merged := scanDirectoryMode(t, f.service, ScanModeIncremental)
 	requireDirectoryPruningPaths(t, f.libraryFixture, merged.ID, f.root, paths...)
-	requireDirectorySignatures(t, f.libraryFixture, f.root, merged.ID, dirs...)
+	requireDirectorySignatureRuns(t, f.libraryFixture, f.root, map[string]string{
+		"": initialRun, "A": merged.ID, "A/CD1": merged.ID, "B": merged.ID, "B/CD1": merged.ID,
+	})
 	f.checkMerged(4, 2)
 
 	f.revert()
-	requireDirectorySignatures(t, f.libraryFixture, f.root, "")
+	requireDirectorySignatureRuns(t, f.libraryFixture, f.root, map[string]string{"": initialRun, "A": merged.ID, "B": merged.ID})
 	reverted := scanDirectoryMode(t, f.service, ScanModeIncremental)
 	requireDirectoryPruningPaths(t, f.libraryFixture, reverted.ID, f.root, paths...)
-	requireDirectorySignatures(t, f.libraryFixture, f.root, reverted.ID, dirs...)
+	requireDirectorySignatureRuns(t, f.libraryFixture, f.root, map[string]string{
+		"": initialRun, "A": reverted.ID, "A/CD1": reverted.ID, "B": reverted.ID, "B/CD1": reverted.ID,
+	})
 	assertDatabaseCount(t, f.libraryFixture, `SELECT count(*) FROM releases r JOIN media m ON m.release_id=r.id
 		JOIN tracks t ON t.medium_id=m.id WHERE r.id=$1 AND t.source_status='present'`, 2, f.source)
+}
+
+func TestPostgreSQLDirectoryScanStatesManualGroupChangeAndRevert(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "manual-group-change")
+	s := scannerTestApplication(f)
+	auditDirectoryStaging(t, f)
+	moved := directoryStateTrack(t, root, "Moved", "Moved Track", 1)
+	partner := directoryStateTrack(t, root, "ModelPartner", "Model Partner Track", 2)
+	directoryStateTrack(t, root, "JoinTarget", "Join Target Track", 3)
+	directoryStateTrack(t, root, "Unrelated", "Unrelated Track", 4)
+	initial := scanDirectoryMode(t, s, ScanModeFull)
+	requireDirectorySignatures(t, f, root, initial.ID, "", "Moved", "ModelPartner", "JoinTarget", "Unrelated")
+	ids := releaseIDsByTitle(t, f, root.ID)
+	movedID, targetID := ids["Moved"], ids["JoinTarget"]
+	var originalGroup, targetGroup string
+	var revision int64
+	directoryOK(t, f.database.QueryRow(`SELECT group_id,edit_revision FROM releases WHERE id=$1`, movedID).Scan(&originalGroup, &revision))
+	directoryOK(t, f.database.QueryRow(`SELECT group_id FROM releases WHERE id=$1`, targetID).Scan(&targetGroup))
+
+	actor, plan := uuid.New(), uuid.New()
+	directoryExec(t, f, `INSERT INTO users(id,username,password_hash,role) VALUES($1,'scan-admin','synthetic','admin')`, actor)
+	// 保留完整扫描的签名，写入一份基于实际源指纹的待消费归组方案。
+	// ModelPartner 属于另一发行，其签名只能通过方案关联失效。
+	directoryExec(t, f, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+		expected_revision,result_revision,before_state,after_state,response,request_id)
+		VALUES($1,$2,'local_model_grouping','release',$3,$4,'synthetic-plan',1,2,'{}','{}','{}','directory-group-change')`,
+		plan, actor, movedID, uuid.New())
+	directoryExec(t, f, `INSERT INTO local_model_groupings(root_id,directory_key,operation_id,source_digest,directories,assignments,other_paths)
+		SELECT $1,'synthetic-model',$2,'synthetic-sources',ARRAY['Moved','ModelPartner'],
+			jsonb_agg(jsonb_build_object('path',relative_path,'file',relative_path,'album','model-album',
+				'disc',CASE WHEN relative_path=$3 THEN 1 ELSE 2 END,'track',1,
+				'size',source_size,'modified',(extract(epoch FROM source_modified_at)*1000000)::bigint,'root_id',source_root_id)),
+			'{}'
+		FROM tracks WHERE source_root_id=$1 AND relative_path IN ($3,$4)`, root.ID, plan, moved, partner)
+	const memberReleases = `SELECT count(DISTINCT m.release_id) FROM tracks t JOIN media m ON m.id=t.medium_id
+		WHERE t.source_root_id=$1 AND t.relative_path IN ($2,$3) AND t.source_status='present'`
+	assertDatabaseCount(t, f, memberReleases, 2, root.ID, moved, partner)
+
+	change := governance.GroupChangeRequest{ReleaseID: movedID, ExpectedRevision: revision, Action: governance.GroupJoin, GroupID: targetGroup}
+	op, err := operations.Run(t.Context(), f.database, operations.Spec{
+		ActorID: actor, Type: operations.TypeReleaseGroupChange, Key: uuid.New(), Fingerprint: change.Fingerprint(), RequestID: "directory-group-change",
+	}, governance.GroupChangeExecutor(change))
+	directoryOK(t, err)
+	checkRescan := func() {
+		t.Helper()
+		requireDirectorySignatures(t, f, root, initial.ID, "", "JoinTarget", "Unrelated")
+		scan := scanDirectoryMode(t, s, ScanModeIncremental)
+		requireDirectoryPruningPaths(t, f, scan.ID, root, moved, partner)
+		requireDirectorySignatureRuns(t, f, root, map[string]string{
+			"": initial.ID, "JoinTarget": initial.ID, "Unrelated": initial.ID, "Moved": scan.ID, "ModelPartner": scan.ID,
+		})
+	}
+	checkRescan()
+	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, 1, movedID, targetGroup)
+	assertDatabaseCount(t, f, memberReleases, 2, root.ID, moved, partner)
+
+	kind := governance.GroupChangeOperations(curation.NewWriter(f.database, "", nil))
+	_, err = operations.Run(t.Context(), f.database, operations.Spec{
+		ActorID: actor, Type: operations.TypeRevert, Key: uuid.New(), Fingerprint: op.OperationID, RequestID: "directory-group-change-revert",
+	}, operations.RevertExecutor(kind, op.OperationID))
+	directoryOK(t, err)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND group_id=$2`, 1, movedID, originalGroup)
+	checkRescan()
+	// 撤销解除人工决定对模型归组的阻断，未变化的源文件可重新使用该方案。
+	assertDatabaseCount(t, f, memberReleases, 1, root.ID, moved, partner)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id
+		WHERE t.source_root_id=$1 AND t.relative_path=$2 AND t.source_status='present' AND m.position=2`, 1, root.ID, partner)
 }
