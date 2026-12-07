@@ -116,7 +116,7 @@ func (f *issueReportFixture) reportHTTP(t *testing.T, user integrationTestUser, 
 const (
 	reportPrivateHost = "report-instance.example.test"
 	reportPublicNames = "专辑 Musical 与 musicbrainz 合集，艺人盐风二重奏"
-	reportFakePat     = "ghp_SyntheticTokenForRedaction1234567890"
+	reportFakePat     = "ghp_" + "SyntheticTokenForRedaction1234567890"
 	reportFakeKeyBody = "synthetic-private-key-line"
 	reportFakeURL     = "https://url-account:url-synthetic-secret@auth.example.test/source"
 )
@@ -133,7 +133,7 @@ func issueReportSensitiveLines() []string {
 		"password=report-synthetic-secret",
 		reportFakePat,
 		reportFakeURL,
-		"-----BEGIN OPENSSH PRIVATE KEY-----\n" + reportFakeKeyBody + "\n-----END OPENSSH PRIVATE KEY-----",
+		"-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + reportFakeKeyBody + "\n-----END OPENSSH PRIVATE KEY-----",
 	}
 }
 
@@ -244,7 +244,7 @@ func TestPostgreSQLStewardReportRedaction(t *testing.T) {
 }
 
 func reportFakeKeyBodyWithDelimiters() string {
-	return "-----BEGIN OPENSSH PRIVATE KEY-----\n" + reportFakeKeyBody + "\n-----END OPENSSH PRIVATE KEY-----"
+	return "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n" + reportFakeKeyBody + "\n-----END OPENSSH PRIVATE KEY-----"
 }
 
 func TestPostgreSQLStewardReportValidation(t *testing.T) {

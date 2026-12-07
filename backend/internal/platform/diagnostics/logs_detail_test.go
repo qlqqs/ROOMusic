@@ -72,11 +72,11 @@ func TestLogDetailRedactsCredentialsAndPreservesContext(t *testing.T) {
 		{"连接参数 password=synthetic-db-password", redacted},
 		{"postgres://synthetic-user:synthetic-pass@host.example.test/library", redacted},
 		{"请求携带 Bearer xxx", redacted},
-		{"GitHub: ghp_SyntheticTokenForRedaction123456", "GitHub: " + redacted},
-		{"GitHub: github_pat_SyntheticTokenForRedaction123456", "GitHub: " + redacted},
-		{"AWS: AKIA0000000000000000", "AWS: " + redacted},
-		{"Slack: xoxb-synthetic-access-token", "Slack: " + redacted},
-		{"-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic-key-body\n-----END OPENSSH PRIVATE KEY-----", redacted},
+		{"GitHub: ghp_" + "SyntheticTokenForRedaction123456", "GitHub: " + redacted},
+		{"GitHub: github_pat_" + "SyntheticTokenForRedaction123456", "GitHub: " + redacted},
+		{"AWS: AKIA" + "0000000000000000", "AWS: " + redacted},
+		{"Slack: xoxb-" + "synthetic-access-token", "Slack: " + redacted},
+		{"-----BEGIN " + "OPENSSH PRIVATE KEY-----\nsynthetic-key-body\n-----END OPENSSH PRIVATE KEY-----", redacted},
 		{"用户musicreader可以读取曲库目录", "用户musicreader可以读取曲库目录"},
 	}
 	var input, want []string

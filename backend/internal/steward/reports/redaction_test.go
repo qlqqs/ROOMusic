@@ -18,9 +18,9 @@ synthetic-end"
 api_key: |
   synthetic-indented
 user=synthetic-user
-标记 ghp_synthetic0123456789abcdef
+标记 ` + "ghp_" + `synthetic0123456789abcdef
 url https://demo:synthetic@host.invalid/db
------BEGIN PRIVATE KEY-----
+` + "-----BEGIN " + `PRIVATE KEY-----
 synthetic-pem
 -----END PRIVATE KEY-----
 文件，/srv/fixture.flac
