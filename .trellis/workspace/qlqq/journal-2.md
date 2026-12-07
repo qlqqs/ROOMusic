@@ -1840,3 +1840,26 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 114: 扫描收尾卡在 99% 的修复
+<!-- trellis-session: v=2 fp=38150af3842e8e12 -->
+
+**Date**: 2026-12-07
+**Task**: 扫描收尾卡在 99% 的修复
+**Branch**: `main`
+
+### Summary
+
+外部诊断包显示扫描停在 99%：收尾共用 30 秒期限，失败只记日志，记录停在 running。期限放宽到 120 分钟；收尾失败经连接池补写 incomplete/finalize_failed 并清暂存；StartScan 提交确认丢失按 start_failed 收口；补两条集成测试，更新扫描协调合同。用户决定不记失败步骤，排查交管家自查任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c6756fd6` | fix(scan): 收尾失败补写未完成终态，期限放宽到 120 分钟 |
+| `74ed92e1` | docs(trellis): 扫描收尾卡在 99% 的任务记录 |
+
+### Status
+
+[OK] **Completed**

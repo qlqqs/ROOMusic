@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 113
-- **Last Active**: 2026-12-06
+- **Total Sessions**: 114
+- **Last Active**: 2026-12-07
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1842 | Active |
+| `journal-2.md` | ~1865 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 114 | 2026-12-07 | 扫描收尾卡在 99% 的修复 | `c6756fd6`, `74ed92e1` | `main` |
 | 113 | 2026-12-06 | M3U 歌单导入导出；以 root 运行的两个权限风险 | `03c3cd1c`, `ba39dada`, `ec8dc366` | `main` |
 | 112 | 2026-12-06 | 诊断信息补设置摘要，专辑页复制整理信息 | `44dcaf39` | `qlqqs/diagnostics-curation-report` |
 | 111 | 2026-12-06 | 社群方案与社群入口 | `b2fffa6b` | `main` |
