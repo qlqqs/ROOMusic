@@ -20,7 +20,8 @@
   "subtasks": [],
   "children": [
     "12-07-steward-read-anything",
-    "12-07-steward-issue-report"
+    "12-07-steward-issue-report",
+    "12-07-steward-client-diagnostics"
   ],
   "parent": null,
   "relatedFiles": [],

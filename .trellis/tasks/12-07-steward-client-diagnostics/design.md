@@ -1,0 +1,123 @@
+# 设计：管家前端诊断
+
+## 1. 总体
+
+```
+浏览器（每个标签页）                                  后端                                   管家
+  采集层（全局拦截）──批量上传──> POST client-events ──> client_diagnostic_* 表 ──query_database──> 模型
+  探测执行器 <──推送通道 diagnostics.probe── 探测中转 <──probe_client_page── 模型
+             ──POST probes/{id}/result──>  中转 ──结果（含截图）──>
+```
+
+- 查询被动记录：不做专门工具，表进应用 schema，由只读诊断的启动授权自动开放给 `query_database`。管家技能 `diagnostics.md` 写明表结构和常用查询。
+- 现场探测：新增两个管理员只读工具，`list_client_pages` 和 `probe_client_page`。
+- 现有 `POST /api/v1/diagnostics/client-errors` 和 `frontend/src/features/system/client-errors.ts` 由新机制取代，见 §8。
+
+## 2. 前端采集层（`frontend/src/shared/diagnostics/`）
+
+在入口挂一次，登录前也运行。所有采集写进同一个内存环（2000 条），按页面 ID 归属。页面 ID 是每个标签页加载时生成的随机值。
+
+| 来源 | 做法 | 记录内容 |
+| --- | --- | --- |
+| 接口与其他请求 | 全局包装 `window.fetch` 和 `XMLHttpRequest`，不在各功能里埋点；`apiRequest` 另把解码失败的细节按请求 ID 补进同一条 | 方法、路径（查询串经屏蔽）、状态码、耗时、请求与响应大小、`X-Request-ID`。失败时（网络错误、非 2xx、非 JSON、解码失败）另记全部响应头（Set-Cookie 除外）、响应体前 64 KiB、请求体前 16 KiB（键名屏蔽）、解码失败的字段路径与原因 |
+| 成功请求聚合 | 同一方法、路由、状态码的成功请求在 60 秒窗口内合并成一条 | 次数、最短、最长、平均耗时；轮询不会刷屏 |
+| 流式连接 | 包装层识别 `text/event-stream` 与管家运行流 | 打开、断开（原因）、重连次数 |
+| JS 错误 | `error`、`unhandledrejection`，React 根的 `onCaughtError`/`onUncaughtError` | 类名、消息、完整调用栈、组件栈 |
+| 控制台 | 包装 `console.error`/`warn` | 参数序列化后的文本（每条 4 KiB） |
+| 资源加载 | `document` 捕获阶段的 `error` 事件，加上 `PerformanceObserver('resource')` | 脚本分块、样式、图片、字体的地址、类型、失败或耗时异常 |
+| 音频 | `document` 捕获阶段的媒体事件 | `error`（MediaError 码与消息）、`stalled`、`waiting`、播放地址（经屏蔽）、`readyState`、`networkState` |
+| 操作轨迹 | 路由订阅，`click` 捕获阶段取最近的按钮或链接的读屏名，提示组件与错误提示组件上报 | 路由模板与实际路径、按钮名、用户看到的提示与报错文字 |
+| 环境 | 启动时、变化时（在线状态、可见性、窗口尺寸、语言）记一条 | 前端构建号与后端版本是否一致、浏览器、平台、屏幕、视口、设备像素比、语言、时区、`isSecureContext`、`location.origin` 与实例公开地址是否一致、Service Worker、存储用量与配额、`navigator.connection` |
+
+前端构建号：`vite.config.ts` 用 `define` 注入构建号；后端在 `GET /api/v1/system/version` 返回它嵌入的前端构建号。两者不一致，就说明标签页还停在升级前的旧页面。
+
+上传：
+- 每 15 秒、页面隐藏、`pagehide` 时，把环里未上传的部分用 `fetch keepalive` 发到 `POST /api/v1/diagnostics/client-events`。
+- 未登录时只缓存在 `sessionStorage`（至多 500 条）；登录后连同原时间戳一起上传。不开放匿名上传入口。
+- 上传请求本身不记录，避免循环。
+
+## 3. 屏蔽（前端先做，后端再做一遍）
+
+- 网址：查询参数名匹配 `token|key|sig|signature|password|secret|auth|code` 的值替换成 `[redacted]`；网址里的用户名和密码去掉。
+- 请求头：不记 `Authorization`、`Cookie`；响应头不记 `Set-Cookie`。
+- 请求体与 JSON 响应体：键名匹配 `password|secret|token|key|credential|pin|cipher` 的值替换成 `[redacted]`。
+- 私人正文：管家对话、消息、记忆相关路由（`/api/v1/me/steward/conversations*`、`/memories*` 等，清单写在代码里）不记请求体和响应体，只记元数据。
+- 页面内容：显示对话正文、记忆正文的元素加 `data-diagnostics-private`。读页面文字时这些元素替换成“[已屏蔽]”，截图时盖色块；密码输入框的值任何时候都不读。
+- 前端缓存：管家对话和记忆的查询结果只给键名和条数。
+- 本地存储：键名匹配上面规则的值屏蔽。
+- 后端入库前用 `diagnostics.Redactor` 的通用凭据规则再过一遍字符串字段。
+
+## 4. 存储
+
+迁移新增三张表：
+
+- `client_diagnostic_pages`：`page_id`（主键）、`user_id`、`started_at`、`last_seen_at`、`frontend_build`、`backend_version`、`user_agent`、`origin`、`environment jsonb`。
+- `client_diagnostic_events`：`id bigserial`、`page_id`、`user_id`、`occurred_at`、`received_at`、`kind`（`request`、`request_summary`、`stream`、`error`、`console`、`resource`、`media`、`action`、`notice`、`environment`、`dropped`）、`route`、`request_id`、`status`、`data jsonb`。索引为 `(user_id, occurred_at)`、`(kind, occurred_at)`、`(request_id)`。
+- `client_diagnostic_probes`：`id`、`page_id`、`page_user_id`、`requested_by`（管理员）、`conversation_id`、`checks`、`status`、`requested_at`、`completed_at`、`error`。用于审计谁在什么时候检查了谁的页面；不存截图和响应体。
+
+保留 30 天。应用里每小时清理一次过期行，分批删除。
+
+额度：每个用户每 10 分钟至多入库 3000 条。超出的批次丢弃，并补一条 `dropped` 事件记下丢弃条数。单批至多 200 条、1 MiB。
+
+错误类事件（`error`、失败的 `request`、`resource`、`media`）同时写一条 WARN 日志 `client.event.reported`（白名单字段），保持现在“日志环与诊断导出里有页面报错”的行为。
+
+只读诊断的防漏合同测试会扫到新表。列名没有凭据样式，不需要登记；`data` 里的内容由 §3 负责。
+
+## 5. 现场探测
+
+### 通道
+
+- 推送：页面打开播放事件流时带上 `page` 参数（页面 ID）。`zones/httpapi/events.go` 的事件循环再订阅诊断中转的页面信道，收到指令写出 `event: diagnostics.probe`。中转只是一个内存表，不让 zones 业务依赖诊断。
+- 回传：`POST /api/v1/diagnostics/probes/{id}/result`，同源校验、登录校验，探测必须属于这个用户的这个页面；截图走 multipart。
+- 隐藏超过 30 秒的控制端标签页没有事件流，不能探测，由被动记录补位；`list_client_pages` 标明每个页面是否可探测。
+
+### 工具
+
+| 工具 | 输入 | 输出 |
+| --- | --- | --- |
+| `list_client_pages` | `user`（可选）、`online_only` | 页面 ID、用户、当前路由、构建号、是否与后端一致、是否可探测、最后活动时间 |
+| `probe_client_page` | `page_id`，`checks`（可多选，见下表），`fetch`（`fetch` 检查的参数） | 各检查的结果；截图作为图片交给模型查看 |
+
+| 检查 | 内容 |
+| --- | --- |
+| `fetch` | 经页面发起本站 GET 或 HEAD：`path` 必须以 `/` 开头且同源，可带 `Accept`；返回状态码、全部响应头（Set-Cookie 除外）、Content-Type、耗时、响应体前 256 KiB（按 §3 屏蔽），是否经过 Service Worker |
+| `page` | 当前路由、标题、可访问性树形式的页面结构与文字（至多 128 KiB），可见元素的位置与尺寸，焦点元素，打开的对话框 |
+| `cache` | 前端查询缓存：每个键的状态、更新时间、错误，以及数据（按 §3 屏蔽，单键至多 16 KiB） |
+| `storage` | `localStorage`、`sessionStorage` 的键与值（屏蔽），Cookie 只给名字，存储配额 |
+| `player` | 播放器状态与队列摘要、所有媒体元素的 `src`（屏蔽）、`currentTime`、`buffered`、`readyState`、`networkState`、`error` |
+| `resources` | `performance.getEntriesByType('resource'/'navigation')` 全量 |
+| `console` | 内存环里本页最近的控制台输出与错误（不论是否已上传） |
+| `environment` | §2 的环境项现值 |
+| `screenshot` | 当前视口截图（JPEG，至多 2 MiB，长边至多 2560 像素）；私人元素先盖色块 |
+
+- 等待结果至多 20 秒，超时返回“页面没有响应”（页面关闭或休眠），探测记为超时。
+- 页面执行时不发任何写请求。`fetch` 检查只允许 GET、HEAD，由执行器和后端在下发前双重校验。
+- 截图库用 `modern-screenshot`（或同类、无运行时依赖、按需动态加载，不进首屏包），实现前核对许可证并登记第三方声明。
+- 检查其他成员的页面时，对方页面弹出提示：“管理员正在检查这个页面”，同一页面 1 分钟内只提示一次。检查管理员自己的页面不提示。
+
+工具定义：`MinRole: admin`、`Scope: read`、`Untrusted: true`（页面文字和响应体可能来自曲库标签），`MaxOutputBytes` 调到 512 KiB。截图复用管家看封面的图片通道（`CanViewImages`）；模型不支持看图时只返回截图的尺寸和“当前模型不能看图”。
+
+## 6. 管家技能与 ADR
+
+- `backend/internal/steward/skills/diagnostics.md` 增加一节“浏览器端问题”：先用 `query_database` 查 `client_diagnostic_events`（按请求 ID、用户、时间），再用 `probe_client_page` 现场核实；附三张表的列说明和几条常用查询。
+- ADR 0005 修订：
+  - 第 3 节：所有登录用户浏览器端的请求、错误、操作轨迹和环境，对管理员的管家可读；对话与记忆正文屏蔽。
+  - 第 4 节：现场探测是固定的只读检查，不能执行任意代码；检查其他成员的页面有提示，有审计记录。
+  - 第 7 节：剩余风险“截图与页面文字可能包含屏幕上的其他个人信息”。
+
+## 7. 接口登记
+
+- 新路由 `POST /api/v1/diagnostics/client-events`、`POST /api/v1/diagnostics/probes/{id}/result` 是页面自用的上报入口，登记进 `steward/apitools/exclusions.go`。
+- 合同写进 `.trellis/spec/backend/diagnostics-contracts.md`，取代原“页面报错上报”一节。
+
+## 8. 替换旧上报（用户决定：不兼容，2026-12-07）
+
+旧接口 `POST /api/v1/diagnostics/client-errors` 删除，新的采集层取代 `client-errors.ts`。
+
+- 兼容对象：升级前已打开、尚未刷新的旧版标签页。
+- 不兼容的影响：这些标签页报的页面错误得到 404，被前端吞掉，刷新后恢复；没有别的调用方。
+- 兼容的影响：要保留旧接口和旧合同一个版本，再找时机删除。
+
+## 9. 回滚
+
+功能分布在前端采集层、上传与探测路由、两个工具注册三处，去掉注册与挂载即停用。三张表只增不改，down 迁移删表。
