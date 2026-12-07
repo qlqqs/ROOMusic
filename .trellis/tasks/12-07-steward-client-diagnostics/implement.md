@@ -17,7 +17,7 @@
    - `zones/httpapi/events.go` 接 `page` 参数，并入中转信道，写出 `diagnostics.probe` 事件。
    - 路由 `POST /api/v1/diagnostics/probes/{id}/result`（JSON 与 multipart）。
    - 工具 `list_client_pages`、`probe_client_page`，在 `backend/internal/app/steward.go` 注册；截图走图片通道。
-   - `GET /api/v1/system/version` 增加前端构建号；路由登记进 `exclusions.go`。
+   - `/api/` 响应加 `X-RooMusic-Frontend` 头（从内嵌 index.html 解析入口脚本名）；新路由登记进 `exclusions.go`。
 3. 前端采集层（主代理）
    - `shared/diagnostics/`：环、屏蔽、各采集器、上传、登录前缓存；`vite.config.ts` 注入构建号。
    - `apiRequest` 把解码失败的路径和原因补进记录；删除 `features/system/client-errors.ts` 及其挂载。

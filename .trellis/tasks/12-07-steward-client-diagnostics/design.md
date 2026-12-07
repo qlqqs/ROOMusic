@@ -27,9 +27,9 @@
 | 资源加载 | `document` 捕获阶段的 `error` 事件，加上 `PerformanceObserver('resource')` | 脚本分块、样式、图片、字体的地址、类型、失败或耗时异常 |
 | 音频 | `document` 捕获阶段的媒体事件 | `error`（MediaError 码与消息）、`stalled`、`waiting`、播放地址（经屏蔽）、`readyState`、`networkState` |
 | 操作轨迹 | 路由订阅，`click` 捕获阶段取最近的按钮或链接的读屏名，提示组件与错误提示组件上报 | 路由模板与实际路径、按钮名、用户看到的提示与报错文字 |
-| 环境 | 启动时、变化时（在线状态、可见性、窗口尺寸、语言）记一条 | 前端构建号与后端版本是否一致、浏览器、平台、屏幕、视口、设备像素比、语言、时区、`isSecureContext`、`location.origin` 与实例公开地址是否一致、Service Worker、存储用量与配额、`navigator.connection` |
+| 环境 | 启动时、变化时（在线状态、可见性、窗口尺寸、语言）记一条 | 前端构建号与后端是否一致、浏览器、平台、屏幕、视口、设备像素比、语言、时区、`isSecureContext`、`location.origin`、Service Worker、存储用量与配额、`navigator.connection` |
 
-前端构建号：`vite.config.ts` 用 `define` 注入构建号；后端在 `GET /api/v1/system/version` 返回它嵌入的前端构建号。两者不一致，就说明标签页还停在升级前的旧页面。
+前端构建号：取页面入口脚本的文件名（Vite 产物带内容哈希，如 `index-abc123.js`，由 `import.meta.url` 得到）。后端启动时从内嵌的 `web/dist/index.html` 解析出入口脚本文件名，在每个 `/api/` 响应上加头 `X-RooMusic-Frontend`。前端比较两者，不一致说明标签页还停在升级前的旧页面。所有用户都能拿到，不依赖只给管理员的版本接口。访问地址是否被信任由后端判断：上传时按现有 Origin 信任规则记 `origin_trusted`。
 
 上传：
 - 每 15 秒、页面隐藏、`pagehide` 时，把环里未上传的部分用 `fetch keepalive` 发到 `POST /api/v1/diagnostics/client-events`。
@@ -121,3 +121,74 @@
 ## 9. 回滚
 
 功能分布在前端采集层、上传与探测路由、两个工具注册三处，去掉注册与挂载即停用。三张表只增不改，down 迁移删表。
+
+## 10. 接口合同（前后端并行实现的依据）
+
+### 编号
+
+- 页面 ID：`page-` 加 16 位小写十六进制，用 `crypto.getRandomValues` 生成（局域网 HTTP 不是安全上下文，不能用 `randomUUID`）。
+- 探测 ID：后端生成的 UUID。
+
+### `POST /api/v1/diagnostics/client-events`
+
+同源校验（`RequireSameOrigin`）后验证登录。请求体至多 1 MiB，未知键拒绝：
+
+```json
+{
+  "page": {
+    "page_id": "page-0123456789abcdef",
+    "started_at": "2026-12-07T05:00:00.000Z",
+    "frontend_build": "index-abc123.js",
+    "user_agent": "...",
+    "origin": "https://music.example.com",
+    "environment": { "...": "任意 JSON 对象，至多 16 KiB" }
+  },
+  "events": [
+    {
+      "occurred_at": "2026-12-07T05:00:01.234Z",
+      "kind": "request",
+      "route": "/settings/devices",
+      "request_id": "web-0123456789abcdef",
+      "status": 200,
+      "data": { "...": "任意 JSON 对象，单条至多 96 KiB" }
+    }
+  ]
+}
+```
+
+- `kind` 取值：`request`、`request_summary`、`stream`、`error`、`console`、`resource`、`media`、`action`、`notice`、`environment`、`dropped`。
+- `route` 是实际路径（不含查询串），至多 512 字符；`request_id`、`status` 可为 null。
+- `events` 1 到 200 条；`occurred_at` 不早于 30 天前，不晚于收到时间后 5 分钟。
+- `page` 按 `page_id` 插入或更新（`last_seen_at` 取收到时间）；页面已属于其他用户时拒绝。后端另记 `backend_version`（`buildinfo`）和 `origin_trusted`。
+- 后端对所有字符串值再过一遍 `Redactor`。
+- 成功返回 204。格式错误返回 `400 invalid_json` 或 `400 invalid_client_events`。超过额度时仍返回 204，丢弃本批，并补记或累加一条 `dropped`（`data.count`）。
+
+### 推送通道
+
+- `GET /api/v1/me/playback/events` 增加可选查询参数 `page`（格式同页面 ID）；不合格时忽略，不报错。
+- 指令事件：
+
+```
+event: diagnostics.probe
+data: {"probe_id":"<uuid>","checks":["fetch","page","screenshot"],"fetch":{"method":"GET","path":"/api/v1/admin/upnp/devices","accept":"application/json"},"notify":true}
+```
+
+- `notify` 为 true 表示检查者不是页面的主人，页面要弹出提示。
+- `fetch` 只在 `checks` 含 `fetch` 时出现：`method` 为 `GET` 或 `HEAD`，`path` 以 `/` 开头、不以 `//` 开头，至多 2048 字符。
+
+### `POST /api/v1/diagnostics/probes/{probe_id}/result`
+
+- 同源校验后验证登录；探测必须发给这个用户的页面，且仍在等待，否则返回 `404 not_found`。
+- multipart，总计至多 4 MiB：
+  - `result`：JSON 对象 `{"page_id": "...", "results": {"<检查项>": {...} 或 {"error": "..."}}}`，至多 1 MiB。
+  - `screenshot`（可选）：`image/jpeg`，至多 2 MiB。
+- 返回 204。后端把结果交给等待中的工具调用，更新审计表的 `status`（`completed`、`timeout`、`failed`）与 `completed_at`。
+
+### 响应头
+
+- 所有 `/api/` 响应带 `X-RooMusic-Frontend: <入口脚本文件名>`；开发模式（没有内嵌产物）不带。
+
+### 工具输出
+
+- `list_client_pages`：`{"pages":[{"page_id","user_id","username","route","frontend_build","frontend_current","probeable","started_at","last_seen_at"}]}`。`frontend_current` 表示与后端当前产物一致；`probeable` 表示推送通道在线。
+- `probe_client_page`：`{"probe_id","page_id","status","results":{...},"screenshot":{"width","height"}}`，截图本身作为图片交给模型。
