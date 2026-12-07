@@ -119,13 +119,19 @@ services:
         if [ "$$(stat -c %a "$$password_file")" != 600 ]; then
           chmod 0600 "$$password_file" || echo "无法收紧密码文件的权限，请在 NAS 上只给 $$PUID:$$PGID 读取" >&2
         fi
-        exec docker-entrypoint.sh postgres
+        # 数据库参数取自下方环境变量，主文件可在 .env 中覆盖；内存小于 2 GB 的机器可调低 shared_buffers。
+        exec docker-entrypoint.sh postgres -c shared_buffers="$$PG_SHARED_BUFFERS" -c work_mem="$$PG_WORK_MEM" \
+          -c maintenance_work_mem="$$PG_MAINTENANCE_WORK_MEM" -c max_wal_size="$$PG_MAX_WAL_SIZE" -c wal_compression=lz4
     environment:
       PUID: "${PUID:-0}"
       PGID: "${PGID:-0}"
       POSTGRES_DB: roomusic
       POSTGRES_USER: roomusic
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PG_SHARED_BUFFERS: "${ROOMUSIC_PG_SHARED_BUFFERS:-512MB}"
+      PG_WORK_MEM: "${ROOMUSIC_PG_WORK_MEM:-16MB}"
+      PG_MAINTENANCE_WORK_MEM: "${ROOMUSIC_PG_MAINTENANCE_WORK_MEM:-256MB}"
+      PG_MAX_WAL_SIZE: "${ROOMUSIC_PG_MAX_WAL_SIZE:-2GB}"
     volumes:
       - ./postgres:/var/lib/postgresql
       - ./secrets:/run/secrets
@@ -136,6 +142,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    shm_size: 256mb
     stop_grace_period: 60s
     networks: [roomusic]
     restart: unless-stopped

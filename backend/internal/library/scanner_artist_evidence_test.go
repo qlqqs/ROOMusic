@@ -104,10 +104,13 @@ func TestArtistEvidenceScanRejectsOverflowWithDiagnostic(t *testing.T) {
 			}
 			writeFixtureFile(t, registeredRoot{Path: root}, "track."+format, data)
 			diagnosticError := errors.New("诊断已捕获")
-			executor := &cleanupFailureScanExecutor{diagnosticError: diagnosticError}
+			executor := newCleanupFailureScanExecutor(t, cleanupFailureScanExecutor{diagnosticError: diagnosticError})
 			err := (&Service{}).scanRoot(context.Background(), executor, "scan", registeredRoot{ID: "root", Path: root})
 			if !errors.Is(err, diagnosticError) || strings.Join(executor.diagnosticKinds, ",") != kind {
 				t.Fatalf("未拒绝超限候选并记录诊断：err=%v kinds=%v", err, executor.diagnosticKinds)
+			}
+			if executor.exitCommits != 1 || executor.exitRollbacks != 0 {
+				t.Fatalf("退出清理事务提交 %d 次、回滚 %d 次，期望仅提交一次", executor.exitCommits, executor.exitRollbacks)
 			}
 		})
 	}

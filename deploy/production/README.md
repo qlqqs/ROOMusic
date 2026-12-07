@@ -82,6 +82,10 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | `ROOMUSIC_TIMEZONE` | `Asia/Shanghai` | 自动备份使用的时区 |
 | `ROOMUSIC_BACKUP_KEEP_DAYS` | `14` | 网页上从未设置过自动清理时，备份保留几天 |
 | `ROOMUSIC_ALLOWED_ORIGINS` | 空 | 反向代理改写了 Host 时使用，见第 5 节 |
+| `ROOMUSIC_PG_SHARED_BUFFERS` | `512MB` | 数据库缓存。内存 2 GB 以下的机器可改为 `256MB` |
+| `ROOMUSIC_PG_WORK_MEM` | `16MB` | 数据库单个排序、连接可用的内存 |
+| `ROOMUSIC_PG_MAINTENANCE_WORK_MEM` | `256MB` | 数据库建索引、清理时可用的内存 |
+| `ROOMUSIC_PG_MAX_WAL_SIZE` | `2GB` | 两次检查点之间允许的预写日志量，大曲库扫描时减少整页写入 |
 | `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名，用于网络等 Compose 资源；同机多个实例分别设置 |
 
 指定其他备份目录时，在 `.env` 写 `ROOMUSIC_BACKUP_DIR=/srv/roomusic-backups`。

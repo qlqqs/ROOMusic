@@ -171,6 +171,26 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 	return observations, rows.Err()
 }
 
+// StagedScanIDs 列出任一暂存表中还有记录的扫描，供持锁方核实终态后清理。
+func StagedScanIDs(ctx context.Context, database queryer) ([]string, error) {
+	rows, err := database.QueryContext(ctx, `SELECT scan_run_id::text FROM (
+		SELECT scan_run_id FROM scan_observations UNION SELECT scan_run_id FROM scan_held_sources
+	) staged`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // ClearScansStaging 清理调用方已经确认终态的扫描暂存；终态判断与协调锁由 library 负责。
 // 分块传参避免把恢复清理变成无界的 SQL 参数集合，不读取其他能力的私有表。
 func ClearScansStaging(ctx context.Context, database Execer, scanIDs []string) error {

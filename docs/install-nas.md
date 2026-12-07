@@ -128,3 +128,4 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 | 上传页把音乐目录标为“只读” | 运行身份对这个音乐文件夹没有写入权限，在 NAS 的共享文件夹权限里改为“读写”；用的是旧版 Compose 时，再删掉 `/music` 挂载下的 `read_only: true` 后重新启动 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，或者权限被 ACL 拦住；在 NAS 界面里给 PUID 对应的用户读写权限 |
 | 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
+| NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 postgres 的 `PG_SHARED_BUFFERS` 改为 `256MB` |

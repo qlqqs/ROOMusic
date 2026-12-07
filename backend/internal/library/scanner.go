@@ -136,6 +136,9 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		service.scanMutex.Unlock()
 		wakeWatch(service.watch.refresh)
 	}()
+	if err := withStagingCleanup(execution.connection, service.stagingCleanupBudget, clearTerminalStaging); err != nil {
+		service.logger.Warn("终态扫描遗留暂存清理失败", "event", "library.scan.staging_cleanup_failed", "module", "library", "scan_run_id", scanID, "error", err)
+	}
 	executor := uncancelableScanExecutor{scanExecutor: execution.connection}
 	options := StartOptions{Mode: mode}
 	if service.fileIDKeys != nil {
@@ -386,15 +389,14 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		return cleanupError
 	}
 	defer func() {
-		// 退出清理使用独立期限，直接交给持锁连接执行。
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		cleanupError := ingest.ClearStagedObservations(cleanupCtx, connection, scanID, root.ID)
+		cleanupError := withStagingCleanup(connection, service.stagingCleanupBudget, func(ctx context.Context, tx stagingCleanupTx) error {
+			return ingest.ClearStagedObservations(ctx, tx, scanID, root.ID)
+		})
 		if cleanupError == nil {
 			return
 		}
 		cleanupError = fmt.Errorf("%w: %w", errStagingCleanup, cleanupError)
-		if diagnosticError := service.recordDiagnosticWith(cleanupCtx, connection, scanID, "", "staging_write_failure", "无法清理扫描暂存观察"); diagnosticError != nil {
+		if diagnosticError := service.recordDiagnosticWith(ctx, executor, scanID, "", "staging_write_failure", "无法清理扫描暂存观察"); diagnosticError != nil {
 			cleanupError = errors.Join(cleanupError, fmt.Errorf("record staging cleanup diagnostic: %w", diagnosticError))
 		}
 		returnError = errors.Join(returnError, cleanupError)
@@ -551,6 +553,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				captureProcessingError(diagnosticError)
 			}
 		}
+		feedback.organizingProgress(ctx, 1, organizingSteps)
 		if markErr := ingest.AlignDiscStagingScopes(ctx, executor, scanID, root.ID); markErr != nil {
 			complete = false
 			captureProcessingError(markErr)
@@ -558,12 +561,14 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				captureProcessingError(diagnosticError)
 			}
 		}
+		feedback.organizingProgress(ctx, 2, organizingSteps)
 		if complete {
 			if err := ingest.AlignModelStagingScopes(ctx, executor, scanID, root.ID); err != nil {
 				complete = false
 				captureProcessingError(err)
 			}
 		}
+		feedback.organizingProgress(ctx, organizingAlignmentSteps, organizingSteps)
 		if len(pipeline.incompleteDirs) > 0 {
 			// 与目录补扫共用多碟、CUE 和已有分组的范围，避免只保存半张专辑。
 			dirs, err := root.expandDirectories(ctx, executor, scanTarget{directories: slices.Collect(maps.Keys(pipeline.incompleteDirs))})

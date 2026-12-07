@@ -24,7 +24,7 @@
 - 缓存只保存 parser 原始观察，不保存 organizer 推断结果；命中后仍经槽位按序构造并暂存观察，排空后执行 CUE 对齐、碟父目录范围对齐和 organizer。文件名的轨号、碟号与标题清理每轮重新判定，不因解析缓存冻结；附属目录封面候选在保存阶段按当前过滤规则列举，只有候选需要重写时才读取封面。
 - 解析成功或得到稳定的未知格式结果时，在槽位按序应用时于扫描 holder 上 upsert，写 `seen_scan_id=本次`；不等待候选提交，因为缓存只取决于源文件与解析器版本。I/O、文件不完整、已识别格式的解析失败、读取中变化均不缓存；两类命中项应用时登记 seen，按有界批次更新，目录切换及根排空后刷新。
 - 遍历结束、未取消且无 `walk_error` 时清理本根 `seen_scan_id IS DISTINCT FROM 本次` 的缓存项，涵盖过滤、排除、删除和读失败来源；取消或目录读失败不清理。缓存读写/清理失败只记 WARN `library.scan.parse_cache_failed`，按未命中处理，不改变扫描完整性，不额外重试或引入替代存储。
-- 缓存命中且 MIME 非空时，观察置 `ArtworkDeferred=true`；`StageObservation` 在同一 `organization_scope` 且同一 `artwork_scope` 内去重，把 `artwork` 或 `artwork_deferred` 都算封面，后来者同时清除字节、MIME 与 deferred；因此同目录不同专辑、同一多碟专辑的各物理碟目录各按格式保留一份，同目录同专辑的不同格式版本各保留一份，无专辑证据的根目录文件，以及无专辑证据且标题与曲目艺人均来自标签的子目录物理文件，各按路径保留内嵌封面。`EmbeddedArtworks()` 按碟序/曲序列出全部有字节或 deferred 的观察，`EmbeddedArtwork()` 返回其首个。
+- 解析出封面 MIME 时（全量与增量、缓存命中与否相同，2026-12-07 起），物理轨与 CUE 虚拟轨观察置 `ArtworkDeferred=true` 并清空 `Artwork` 字节，暂存 JSON 不带封面；10 万首全量扫描时带封面的暂存行曾平均 60 KB、暂存表 6.4 GB。`StageObservation` 在同一 `organization_scope` 且同一 `artwork_scope` 内去重，把 `artwork` 或 `artwork_deferred` 都算封面，后来者同时清除字节、MIME 与 deferred；因此同目录不同专辑、同一多碟专辑的各物理碟目录各按格式保留一份，同目录同专辑的不同格式版本各保留一份，无专辑证据的根目录文件，以及无专辑证据且标题与曲目艺人均来自标签的子目录物理文件，各按路径保留内嵌封面。`EmbeddedArtworks()` 按碟序/曲序列出全部有字节或 deferred 的观察，`EmbeddedArtwork()` 返回其首个。
 - 保存候选封面时，deferred 观察经路径安全校验后现读音频取封面；读取失败记 `artwork_unreadable` 后继续下一首内嵌、再下一档文件夹封面；第 1 档精确名命中时不读 deferred（`artwork_deferred_loads` 只统计实际现读次数）。受管封面存储/绑定/清理失败仍阻断完整成功。候选被跳过时不触发 deferred 读取。
 
 #### 版本号与升版本规则

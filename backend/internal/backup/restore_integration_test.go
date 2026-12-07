@@ -5,16 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
-	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 func TestPostgreSQLBackupRestoreIndependentDatabaseRowCounts(t *testing.T) {
@@ -24,10 +24,14 @@ func TestPostgreSQLBackupRestoreIndependentDatabaseRowCounts(t *testing.T) {
 	if _, err := source.Exec(`CREATE TABLE schema_migrations(version bigint PRIMARY KEY); INSERT INTO schema_migrations VALUES(1),(2); CREATE TABLE users(id int); INSERT INTO users VALUES(1),(2),(3); CREATE TABLE releases(id int); INSERT INTO releases VALUES(1),(2); CREATE TABLE tracks(id int); INSERT INTO tracks SELECT generate_series(1,7); CREATE TABLE favorite_tracks(id int); INSERT INTO favorite_tracks VALUES(1); CREATE TABLE favorite_albums(id int);`); err != nil {
 		t.Fatal(err)
 	}
-	// 沿用本测试的极简 schema，只增加原文件与播放区选择，不运行整套迁移。
+	// 沿用现有恢复夹具的最小表定义，扫描暂存表也放在 public 下。
 	if _, err := source.ExecContext(ctx, `
 		CREATE TABLE dsp_ir_files(id uuid PRIMARY KEY, user_id int NOT NULL, content bytea NOT NULL);
 		CREATE TABLE playback_zones(id uuid PRIMARY KEY, user_id int NOT NULL, convolution jsonb NOT NULL);
+		CREATE TABLE public.scan_observations(id integer PRIMARY KEY);
+		CREATE TABLE public.scan_held_sources(id integer PRIMARY KEY);
+		INSERT INTO public.scan_observations VALUES (1);
+		INSERT INTO public.scan_held_sources VALUES (1);
 	`); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +57,31 @@ func TestPostgreSQLBackupRestoreIndependentDatabaseRowCounts(t *testing.T) {
 	archive, err := s.RunNow(ctx, source, SourceManual)
 	if err != nil {
 		t.Fatal(err)
+	}
+	input, _, err := s.OpenBackup(archive.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	_, sourceEnv, err := connectionArguments(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list bytes.Buffer
+	if err := (ExecRunner{}).Run(ctx, Command{
+		Path: filepath.Join(settings.PGBinDirectory, "pg_restore"), Args: []string{"--list"},
+		Env: sourceEnv, Stdin: input, Stdout: &list,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries := list.String()
+	for _, table := range []string{"scan_observations", "scan_held_sources"} {
+		if !strings.Contains(entries, " TABLE public "+table+" ") || strings.Contains(entries, " TABLE DATA public "+table+" ") {
+			t.Errorf("归档应包含 %s 的表结构且省略表数据，目录为：\n%s", table, entries)
+		}
+	}
+	if !strings.Contains(entries, " TABLE DATA public backup_probe ") {
+		t.Errorf("归档缺少普通表 backup_probe 的数据，目录为：\n%s", entries)
 	}
 	targetURL := postgrestest.NewDatabase(t, "restore_target_")
 	target, err := postgres.Connect(ctx, targetURL)
@@ -99,6 +128,14 @@ func TestPostgreSQLBackupRestoreIndependentDatabaseRowCounts(t *testing.T) {
 	var count int
 	if err := restored.QueryRow(`SELECT count(*) FROM backup_probe`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("独立库内容未恢复：%d %v", count, err)
+	}
+	var observations, heldSources int
+	if err := restored.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM public.scan_observations),
+		(SELECT count(*) FROM public.scan_held_sources)`).Scan(&observations, &heldSources); err != nil {
+		t.Fatalf("恢复后读取扫描暂存表：%v", err)
+	}
+	if observations != 0 || heldSources != 0 {
+		t.Errorf("恢复后扫描暂存表应为空，scan_observations 有 %d 行，scan_held_sources 有 %d 行", observations, heldSources)
 	}
 	var restoredIR, restoredConvolution []byte
 	if err := restored.QueryRowContext(ctx, `

@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描阶段、暂存清理合同（第 68 行兜底清理失败令 root 不完整）"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "延迟封面规则：R1 全量扫描改走 deferred"}
+{"file": ".trellis/spec/backend/library-scan-contracts.md", "reason": "ClearStagedObservations/ClearScansStaging 与 scan_held_sources 合同"}
+{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "协调锁连接、终态写入与中断恢复：R4"}
+{"file": ".trellis/spec/backend/scan-feedback-contracts.md", "reason": "扫描反馈快照语句：R3"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "SQL 写法、语句预算与索引约定：R2、R3、R4"}
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "pg_dump 参数与恢复：R6"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "compose 与备份说明：R6、R7"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "清理失败 WARN 日志事件"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码质量约定"}

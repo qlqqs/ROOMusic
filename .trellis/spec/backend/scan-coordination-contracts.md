@@ -86,7 +86,7 @@ mutex 只保护本进程的 worker 引用。
   停机只等 10 秒，进程退出时收尾事务回滚，由重启恢复收口。
 - `finalizeScan` 返回错误时，worker 先记 ERROR `library.scan.terminal_write_failed`（带原始错误），再经连接池另开
   10 秒短事务调用 `markScansInterrupted`，只把本扫描 ID、仍为 `running` 且非 `upgrade_pending` 的行改为
-  `incomplete` / `finalize_failed` / 报告 `unavailable` 并清暂存；命中零行记 `library.scan.finalize_recovery_skipped`，
+  `incomplete` / `finalize_failed` / 报告 `unavailable`，提交后再按暂存清理预算单独清本扫描暂存（失败只记 WARN `library.scan.staging_cleanup_failed`，不影响补写结果）；命中零行记 `library.scan.finalize_recovery_skipped`，
   成功记 `library.scan.finalize_recovered`，失败记 ERROR `library.scan.finalize_recovery_failed` 并留给后续恢复。
   这个补写不取协调锁：扫描不会被其他实例接管或续扫，ID 只属于本 worker；原 holder 存活时锁仍在它手里，另一连接取锁必然失败。
   补写只收口状态，不写 missing、报告或任何扫描数据。不记失败步骤，也不加扫描诊断。
@@ -204,7 +204,7 @@ go app.runScan(scanID, execution) // worker 由应用生命周期和持久化取
 
 终态事务先锁scan_runs，取消意图优先；仅succeeded做一次全根missing。missing的catalog锁序为全部既有发行升序FOR UPDATE→独立锁后重读→组升序FOR SHARE，不能持组再加发行锁；扫描不取治理操作锁。报告savepoint失败不得回滚核心missing。
 
-RecoverInterruptedScans与StartScan遗留恢复在取得协调锁后同一事务分批读取至多256个running ID，经 `markScansInterrupted`（原因 `process_restarted`）改incomplete/unavailable并经ingest.ClearScansStaging清对应暂存。不得清理其他活扫描，也不重算进度或missing。若取消正在执行的SQL使holder断连，worker退出且连接/锁释放后由此恢复路径收口，而不是借另一个连接继续stale write；worker 对自己扫描行的状态补写（见第 3 节收尾失败补写）不属于 stale write。
+RecoverInterruptedScans与StartScan遗留恢复在取得协调锁后同一事务分批读取至多256个running ID，经 `markScansInterrupted`（原因 `process_restarted`）改incomplete/unavailable；终态事务只改状态，提交后再经 `ingest.ClearScansStaging` 尽力清对应暂存（服务端预算，失败记 WARN `library.scan.staging_cleanup_failed`）。每次 `runScan` 开头在持锁连接上回收所有非 `running` 扫描遗留在 `scan_observations`/`scan_held_sources` 的行（`ingest.StagedScanIDs` 列出后由 library 按 `scan_runs.status` 筛选），失败只记 WARN、不阻断本次扫描。不得清理其他活扫描，也不重算进度或missing。若取消正在执行的SQL使holder断连，worker退出且连接/锁释放后由此恢复路径收口，而不是借另一个连接继续stale write；worker 对自己扫描行的状态补写（见第 3 节收尾失败补写）不属于 stale write。
 
 
 ## 9. 定时扫描

@@ -141,8 +141,7 @@ func (f *ScanFeedback) finishCandidate(ctx context.Context, tx *sql.Tx, releaseI
 		if err := collectFeedbackReleases(ctx, tx, releaseID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id) SELECT DISTINCT r.group_id FROM releases r
-   JOIN scan_feedback_releases s ON s.id=r.id ON CONFLICT DO NOTHING`); err != nil {
+		if err := collectFeedbackGroups(ctx, tx); err != nil {
 			return err
 		}
 		if err := snapshotFeedbackGraph(ctx, tx, true); err != nil {

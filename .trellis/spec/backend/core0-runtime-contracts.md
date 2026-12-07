@@ -136,7 +136,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   降级底线为 0.1.0（迁移 30）。作者规则见 [database-guidelines.md](./database-guidelines.md)“回退 SQL 规则”。
 - 迁移前备份：已有库且有待执行的升级或降级时，执行器先调用 `MigrationBackups.BackupBeforeMigration`，失败即不迁移。
   备份前迁移事务只允许持有迁移 advisory lock 和不高于 `AccessShareLock` 的表锁；任何 DDL（含加回退列、执行 0001、执行 0008）都放在备份成功之后；
-  `pg_dump` 带 `--lock-wait-timeout=60s`。
+  `pg_dump` 带 `--lock-wait-timeout=60s`，并以 `--exclude-table-data` 排除 `scan_observations`、`scan_held_sources` 的数据。
 - 迁移 SQL、DDL 和记录写入同一事务；锁等待取消或任一步失败都会回滚，只有
   提交成功后才执行中断扫描恢复并进入 ready。
 

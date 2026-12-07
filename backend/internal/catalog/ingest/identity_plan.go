@@ -65,6 +65,8 @@ type PlanOptions struct {
 	WalkComplete bool
 	// Fingerprinter 用来计算没有免费指纹、也不能复用已存指纹的来源文件；不能为空。
 	Fingerprinter Fingerprinter
+	// Progress 在规划步骤或指纹批次完成后串行调用，total 在本次规划内固定。
+	Progress func(done, total int)
 }
 
 // RootPlan 是一个 root 的规划结果：计数用于日志，诊断由调用方写入扫描诊断。
@@ -91,23 +93,47 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 	if options.Fingerprinter == nil {
 		return plan, errors.New("identity planning requires a fingerprinter")
 	}
+	const stepUnits = 1000
+	const totalUnits = 10 * stepUnits
+	done := 0
+	stepDone := func() {
+		done += stepUnits
+		if options.Progress != nil {
+			options.Progress(done, totalUnits)
+		}
+	}
 	if err := assignCandidateKeys(ctx, database, scanID, rootID, &plan); err != nil {
 		return plan, err
 	}
+	if err := analyzeScanObservations(ctx, database); err != nil {
+		return plan, err
+	}
+	stepDone()
 	if _, err := database.ExecContext(ctx, `UPDATE scan_observations o SET matched_track_id=t.id
 		FROM tracks t
 		WHERE o.scan_run_id=$1::uuid AND o.root_id=$2::uuid AND o.candidate_key IS NOT NULL AND NOT o.withheld
 		  AND t.source_identity=o.source_identity`, scanID, rootID); err != nil {
 		return plan, err
 	}
+	stepDone()
 	if options.WalkComplete && options.Mode == "incremental" && plan.ScopeFailures == 0 {
 		if err := borrowFingerprints(ctx, database, scanID, rootID, options.Directories, &plan); err != nil {
 			return plan, err
 		}
 	}
-	if err := resolveFingerprints(ctx, database, scanID, rootID, options, &plan); err != nil {
+	stepDone()
+	var batchDone func(processed, total int)
+	if options.Progress != nil {
+		batchDone = func(processed, total int) {
+			// 留一单位给整个指纹步骤完成时推进。
+			units := min(int64(stepUnits-1), int64(processed)*stepUnits/int64(total))
+			options.Progress(done+int(units), totalUnits)
+		}
+	}
+	if err := resolveFingerprints(ctx, database, scanID, rootID, options, &plan, batchDone); err != nil {
 		return plan, err
 	}
+	stepDone()
 	if _, err := database.ExecContext(ctx, `UPDATE scan_observations o SET
 			content_changed=(t.content_fingerprint IS NOT NULL AND o.content_fingerprint IS NOT NULL AND t.content_fingerprint<>o.content_fingerprint),
 			planned_track_id=CASE WHEN t.content_fingerprint IS NOT NULL AND o.content_fingerprint IS NOT NULL AND t.content_fingerprint<>o.content_fingerprint
@@ -117,6 +143,10 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 		  AND o.matched_track_id=t.id`, scanID, rootID); err != nil {
 		return plan, err
 	}
+	if err := analyzeScanObservations(ctx, database); err != nil {
+		return plan, err
+	}
+	stepDone()
 
 	// 只有遍历完整、且规划中没有失败时，本轮缺失的证据才足以判断“移动”。
 	if options.WalkComplete && plan.FingerprintFailures == 0 && plan.ScopeFailures == 0 {
@@ -126,24 +156,38 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 	} else if err := withholdSuspiciousScopes(ctx, database, scanID, rootID, options.Directories, &plan); err != nil {
 		return plan, err
 	}
+	if err := analyzeScanObservations(ctx, database); err != nil {
+		return plan, err
+	}
+	stepDone()
 	if err := allocateReleases(ctx, database, scanID, rootID); err != nil {
 		return plan, err
 	}
+	stepDone()
 	// 候选写入前保存沿用曲目的原发行，供本根保存完成后计算被腾空组的收藏接收方。
 	if _, err := database.ExecContext(ctx, `UPDATE scan_observations o SET previous_release_id=COALESCE(m.origin_release_id,m.release_id)
 		FROM tracks t JOIN media m ON m.id=t.medium_id
 		WHERE o.scan_run_id=$1::uuid AND o.root_id=$2::uuid AND NOT o.withheld AND o.planned_track_id=t.id`, scanID, rootID); err != nil {
 		return plan, err
 	}
+	stepDone()
 	if err := summarizePlan(ctx, database, scanID, rootID, &plan); err != nil {
 		return plan, err
 	}
+	stepDone()
 	// 规划完成：保留下来且没有被暂缓的观察才允许写入。
 	if _, err := database.ExecContext(ctx, `UPDATE scan_observations SET planned=TRUE
 		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND candidate_key IS NOT NULL AND NOT withheld`, scanID, rootID); err != nil {
 		return plan, err
 	}
+	stepDone()
 	return plan, nil
+}
+
+// 身份规划批量改写暂存列后，旧统计会低估行数，导致规划器选择逐行执行子查询的嵌套循环。
+func analyzeScanObservations(ctx context.Context, database Execer) error {
+	_, err := database.ExecContext(ctx, `ANALYZE scan_observations`)
+	return err
 }
 
 // assignCandidateKeys 逐 scope 读取暂存（不含封面字节）并整理，为 organizer 保留下来的观察写入候选键。
@@ -236,7 +280,7 @@ func borrowFingerprints(ctx context.Context, database StagingDB, scanID, rootID 
 // resolveFingerprints 为保留下来、还没有指纹的观察补齐指纹：文件大小与修改时间都没变的匹配观察复用已存指纹，
 // 其余（新出现的文件、文件已变化的、迁移后尚未保存指纹的）经 Fingerprinter 计算，同一文件只算一次。
 // 计算失败的文件所在的 scope 暂缓写入。
-func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID string, options PlanOptions, plan *RootPlan) error {
+func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID string, options PlanOptions, plan *RootPlan, batchDone func(processed, total int)) error {
 	reused, err := database.ExecContext(ctx, `UPDATE scan_observations o SET content_fingerprint=t.content_fingerprint
 		FROM tracks t
 		WHERE o.scan_run_id=$1::uuid AND o.root_id=$2::uuid AND o.candidate_key IS NOT NULL AND NOT o.withheld
@@ -250,8 +294,14 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 		plan.FingerprintsReused = int(count)
 	}
 	after := ""
+	processed, total := 0, 0
 	for {
-		rows, err := database.QueryContext(ctx, `SELECT fingerprint_path,min(source_size),min(source_modified_at) FROM scan_observations
+		// 首批按分组后的文件路径计数，后续翻页沿用该总数。
+		count := "0"
+		if batchDone != nil && processed == 0 {
+			count = "count(*) OVER ()"
+		}
+		rows, err := database.QueryContext(ctx, `SELECT fingerprint_path,min(source_size),min(source_modified_at),`+count+` FROM scan_observations
 			WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND candidate_key IS NOT NULL AND NOT withheld
 			  AND content_fingerprint IS NULL AND fingerprint_path IS NOT NULL AND fingerprint_path>$3
 			GROUP BY fingerprint_path ORDER BY fingerprint_path LIMIT $4`, scanID, rootID, after, fingerprintPathPageSize)
@@ -264,9 +314,10 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 			modified sql.NullTime
 		}
 		paths := make([]source, 0, fingerprintPathPageSize)
+		var pageTotal int
 		for rows.Next() {
 			var path source
-			if err := rows.Scan(&path.path, &path.size, &path.modified); err != nil {
+			if err := rows.Scan(&path.path, &path.size, &path.modified, &pageTotal); err != nil {
 				rows.Close()
 				return err
 			}
@@ -325,6 +376,14 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 			after = ""
 		} else {
 			after = paths[len(paths)-1].path
+		}
+		if batchDone != nil {
+			if processed == 0 {
+				total = pageTotal
+			}
+			// 撤回变动的 CUE 后可能出现更多路径，仍沿用首批确定的总数。
+			processed = min(total, processed+len(paths))
+			batchDone(processed, total)
 		}
 	}
 }

@@ -16,6 +16,11 @@ import (
 
 const maxFeedbackCount int64 = 9007199254740991
 
+const (
+	organizingAlignmentSteps = 3
+	organizingSteps          = 12
+)
+
 // ScanProgress 是持久化的工作量快照；阶段分子属于当前根，文件累计属于整次扫描。
 type ScanProgress struct {
 	Version        int       `json:"version"`
@@ -166,6 +171,15 @@ func (f *scanFeedback) processed(ctx context.Context) {
 		n := min(f.progress.Completed, f.progress.Total)
 		f.fraction(3*n, 5*f.progress.Total)
 	}
+	f.units++
+	f.flush(ctx, false)
+}
+func (f *scanFeedback) organizingProgress(ctx context.Context, done, total int) {
+	if f == nil || ctx.Err() != nil {
+		return
+	}
+	n, d := int64(done), int64(total)
+	f.fraction(3*d+n, 5*d)
 	f.units++
 	f.flush(ctx, false)
 }

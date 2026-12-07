@@ -1,6 +1,7 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -342,52 +343,103 @@ func TestPostgreSQLScanExitCleanupHonorsDeadline(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "blocked-exit-cleanup")
 	writeAudio(t, root, "Album/01.flac", audioFile{seed: 1, title: "Track", album: "Album", track: 1})
+	writeFixtureFile(t, root, "Album/broken.cue", []byte("TRACK broken AUDIO\n"))
 	service := scannerTestApplication(fixture)
+	service.stagingCleanupBudget = 2 * time.Second
+	var logs bytes.Buffer
+	service.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		directoryOK(t, service.WaitForScans(ctx))
 	})
 
-	// 入口清理时暂存表为空。退出清理会被拦住，补写已把状态改为 incomplete 后可删除暂存。
-	_, err := fixture.database.ExecContext(t.Context(), `CREATE FUNCTION block_staging_delete() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN
-			IF EXISTS (SELECT 1 FROM scan_runs WHERE id=OLD.scan_run_id AND status='running') THEN
-				PERFORM pg_advisory_xact_lock(TG_RELID::int, 1);
-			END IF;
-			RETURN OLD;
-		END $$;
-		CREATE TRIGGER block_staging_delete BEFORE DELETE ON scan_observations
-		FOR EACH ROW EXECUTE FUNCTION block_staging_delete()`)
-	directoryOK(t, err)
+	// 候选保存等待投影锁时，两张暂存表已经写入。锁住后删的保留来源行，以验证先删的观察也会回滚。
+	projectionGate := blockDirectoryProjection(t, fixture)
+	scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeIncremental})
+	projectionGate.wait(t)
+	assertScanInterruptionStaging(t, fixture, scanID, 1)
 	gate := beginDirectoryGate(t, fixture)
-	_, err = gate.tx.ExecContext(t.Context(), `SELECT pg_advisory_xact_lock('scan_observations'::regclass::int, 1)`)
-	directoryOK(t, err)
-	started, err := service.StartScan(t.Context())
-	if err != nil || !started.Started {
-		t.Fatalf("启动扫描：started=%v err=%v", started.Started, err)
+	var heldPath string
+	directoryOK(t, gate.tx.QueryRowContext(t.Context(), `SELECT relative_path FROM scan_held_sources
+		WHERE scan_run_id=$1 AND root_id=$2 FOR UPDATE`, scanID, root.ID).Scan(&heldPath))
+	if heldPath != "Album/broken.cue" {
+		t.Fatalf("被保留的来源为 %q，期望 Album/broken.cue", heldPath)
 	}
-	gate.wait(t)
-
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	if err := service.WaitForScans(ctx); err != nil {
-		t.Fatalf("退出清理被锁住后，扫描工作者未在期限内退出：%v", err)
-	}
-	// pgx 异步关闭超时连接，等数据库确认协调锁已释放再启动下一轮。
-	waitDirectoryCondition(t, "退出清理超时后释放扫描协调锁", func() bool {
-		acquired, err := TryLockScanCoordination(t.Context(), gate.tx)
-		directoryOK(t, err)
-		return acquired
+	projectionGate.release(t)
+	waitDirectoryCondition(t, "退出清理删除保留来源时等待行锁", func() bool {
+		var waiting bool
+		directoryOK(t, fixture.database.QueryRowContext(t.Context(), `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE query LIKE 'DELETE FROM scan_held_sources%'
+			AND $1=ANY(pg_blocking_pids(pid)))`, gate.pid).Scan(&waiting))
+		return waiting
 	})
-	gate.release(t)
-	scan, err := service.GetScan(t.Context(), started.Scan.ID)
-	directoryOK(t, err)
-	if scan.Status != "incomplete" {
-		t.Fatalf("清理超时的扫描状态为 %q，期望 incomplete", scan.Status)
+
+	waitDirectoryScan(t, service, scanID, "incomplete")
+	if !strings.Contains(logs.String(), "canceling statement due to statement timeout (SQLSTATE 57014)") {
+		t.Fatalf("未记录 PostgreSQL 语句超时：%s", &logs)
 	}
-	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, started.Scan.ID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_runs
+		WHERE id=$1 AND status='incomplete' AND finished_at IS NOT NULL AND error_message='scan_incomplete'`, 1, scanID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1 AND kind='staging_write_failure'`, 1, scanID)
+	assertScanInterruptionStaging(t, fixture, scanID, 1)
+
+	gate.release(t)
 	boundaryCompletedScan(t, service)
+	assertScanInterruptionStaging(t, fixture, scanID, 0)
+}
+
+func TestPostgreSQLScanInterruptionCommitsDespiteStagingCleanupFailure(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "interruption-cleanup-failure")
+	service := scannerTestApplication(fixture)
+	var logs bytes.Buffer
+	service.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	scanID := feedbackFixtureScan(t, fixture)
+	directoryOK(t, stageScanInterruptionFixture(t.Context(), fixture.database, scanID, root.ID))
+
+	// 补写清理使用固定预算。直接拒绝第二张表的删除，以验证清理事务整体回滚。
+	directoryExec(t, fixture, `CREATE FUNCTION reject_interrupted_staging_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION '受控的中断扫描暂存清理失败'; END $$;
+		CREATE TRIGGER reject_interrupted_staging_cleanup BEFORE DELETE ON scan_held_sources
+		FOR EACH ROW EXECUTE FUNCTION reject_interrupted_staging_cleanup()`)
+	interrupted, err := service.persistScanInterruption(scanID, "finalize_failed", false)
+	directoryOK(t, err)
+	if !interrupted {
+		t.Fatal("补写未报告终态已提交")
+	}
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_runs WHERE id=$1 AND status='incomplete'
+		AND finished_at IS NOT NULL AND error_message='finalize_failed' AND report_state='unavailable'`, 1, scanID)
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "event=library.scan.staging_cleanup_failed") {
+		t.Fatalf("未记录暂存清理告警：%s", &logs)
+	}
+	assertScanInterruptionStaging(t, fixture, scanID, 1)
+
+	directoryExec(t, fixture, `DROP TRIGGER reject_interrupted_staging_cleanup ON scan_held_sources`)
+	boundaryCompletedScan(t, service)
+	assertScanInterruptionStaging(t, fixture, scanID, 0)
+}
+
+func TestPostgreSQLClearTerminalStagingPreservesRunningScan(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "terminal-staging-scope")
+	ctx := t.Context()
+	runningID := insertRunningScan(t, fixture)
+	observationOnlyID := insertRunningScan(t, fixture)
+	heldOnlyID := insertRunningScan(t, fixture)
+	directoryExec(t, fixture, `UPDATE scan_runs SET status='incomplete',finished_at=NOW() WHERE id IN ($1,$2)`, observationOnlyID, heldOnlyID)
+	directoryOK(t, stageScanInterruptionFixture(ctx, fixture.database, runningID, root.ID))
+	directoryOK(t, ingest.StageObservation(ctx, fixture.database, observationOnlyID, root.ID, ingest.SourceObservation{
+		RelativePath: "Album/01.flac", Directory: "Album",
+	}))
+	directoryOK(t, ingest.HoldSource(ctx, fixture.database, heldOnlyID, root.ID, ingest.HeldFile, "Album/02.flac"))
+
+	// 启动扫描会先恢复孤立的 running 记录，直接执行回收以验证仍在运行的记录受到保护。
+	directoryOK(t, withStagingCleanup(fixture.database, 0, clearTerminalStaging))
+	assertScanInterruptionStaging(t, fixture, observationOnlyID, 0)
+	assertScanInterruptionStaging(t, fixture, heldOnlyID, 0)
+	assertScanInterruptionStaging(t, fixture, runningID, 1)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_runs WHERE id=$1 AND status='running'`, 1, runningID)
 }
 
 const candidateReleaseInsert = "INSERT INTO releases("

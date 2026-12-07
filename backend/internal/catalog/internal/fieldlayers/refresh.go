@@ -82,9 +82,12 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 	if err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
+		return err
+	}
 	// 曲目移入其他发行后，旧发行上的取值也须在本次替换中删除。
-	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])
-		OR track_id IN (SELECT t.id FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]))`, releaseIDs); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers f USING tracks t,media m
+		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
 		return err
 	}
 	batch := []projected{}

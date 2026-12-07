@@ -284,7 +284,13 @@ func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version in
 	}
 	defer partial.Close()
 	defer os.Remove(partial.Name())
-	if err = s.command(ctx, "pg_dump", "pg_dump", []string{"--format=custom", "--no-password", "--lock-wait-timeout=60s", "--dbname=" + address}, env, nil, partial); err != nil {
+	dumpArgs := []string{
+		"--format=custom", "--no-password", "--lock-wait-timeout=60s",
+		"--exclude-table-data=public.scan_observations",
+		"--exclude-table-data=public.scan_held_sources",
+		"--dbname=" + address,
+	}
+	if err = s.command(ctx, "pg_dump", "pg_dump", dumpArgs, env, nil, partial); err != nil {
 		return File{}, err
 	}
 	if err = s.verify(ctx, partial, env); err != nil {

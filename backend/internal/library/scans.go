@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -40,6 +41,79 @@ var (
 const scanAdvisoryLockClass int32 = 0x5343414e
 
 const scanInterruptionTimeout = 10 * time.Second
+
+const defaultStagingCleanupBudget = 2 * time.Minute
+
+type stagingCleanupTx struct {
+	*sql.Tx
+	deadline time.Time
+}
+
+// 两张暂存表的删除共用预算；每条语句都由服务端先超时，以便回滚后继续使用持锁连接。
+func (tx stagingCleanupTx) setStatementTimeout(ctx context.Context) error {
+	ms := time.Until(tx.deadline).Milliseconds()
+	if ms <= 0 {
+		return context.DeadlineExceeded
+	}
+	_, err := tx.Tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL statement_timeout=%d", ms))
+	return err
+}
+
+func (tx stagingCleanupTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if err := tx.setStatementTimeout(ctx); err != nil {
+		return nil, err
+	}
+	return tx.Tx.ExecContext(ctx, query, args...)
+}
+
+func (tx stagingCleanupTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if err := tx.setStatementTimeout(ctx); err != nil {
+		return nil, err
+	}
+	return tx.Tx.QueryContext(ctx, query, args...)
+}
+
+func withStagingCleanup(connection ingest.TxBeginner, budget time.Duration, cleanup func(context.Context, stagingCleanupTx) error) error {
+	if budget == 0 {
+		budget = defaultStagingCleanupBudget
+	}
+	deadline := time.Now().Add(budget)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(15*time.Second))
+	defer cancel()
+	tx, err := connection.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := cleanup(ctx, stagingCleanupTx{Tx: tx, deadline: deadline}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func clearInterruptedStaging(connection ingest.TxBeginner, ids []string, logger *slog.Logger) {
+	if len(ids) == 0 {
+		return
+	}
+	err := withStagingCleanup(connection, defaultStagingCleanupBudget, func(ctx context.Context, tx stagingCleanupTx) error {
+		return ingest.ClearScansStaging(ctx, tx, ids)
+	})
+	if err != nil {
+		logger.Warn("中断扫描暂存清理失败", "event", "library.scan.staging_cleanup_failed", "module", "library", "scan_count", len(ids), "error", err)
+	}
+}
+
+func clearTerminalStaging(ctx context.Context, tx stagingCleanupTx) error {
+	staged, err := ingest.StagedScanIDs(ctx, tx)
+	if err != nil || len(staged) == 0 {
+		return err
+	}
+	terminal, err := readScanIDs(tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE id=ANY($1::uuid[]) AND status <> 'running'`, staged))
+	if err != nil {
+		return err
+	}
+	return ingest.ClearScansStaging(ctx, tx, terminal)
+}
 
 // TryLockScanCoordination 尝试在事务内取得同一 schema 的扫描协调锁，提交或回滚时自动释放。
 // 返回 false 表示已有持锁者，调用方不得修改扫描根路径。
@@ -481,7 +555,7 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 			return StartResult{}, ErrRedoRunning
 		}
 	}
-	if err := recoverScanRows(ctx, transaction); err != nil {
+	if _, err := recoverScanRows(ctx, transaction); err != nil {
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())
 		return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
@@ -706,68 +780,59 @@ func RecoverInterruptedScans(ctx context.Context, database *sql.DB) (err error) 
 		return fmt.Errorf("begin scan recovery: %w", err)
 	}
 	defer transaction.Rollback()
-	if err := recoverScanRows(ctx, transaction); err != nil {
+	interrupted, err := recoverScanRows(ctx, transaction)
+	if err != nil {
 		return fmt.Errorf("recover interrupted scans: %w", err)
 	}
 	if err := registerUpgradeScan(ctx, transaction); err != nil {
 		return err
 	}
-	return transaction.Commit()
+	if err := transaction.Commit(); err != nil {
+		return err
+	}
+	clearInterruptedStaging(holder.connection, interrupted, slog.Default())
+	return nil
 }
 
-// 调用者必须先持有协调锁；仅清理本事务确认转为终态的扫描，不碰其它活扫描。
-func recoverScanRows(ctx context.Context, tx *sql.Tx) error {
+// 调用者持有协调锁；返回本事务转为终态的扫描，供提交后清理暂存。
+func recoverScanRows(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	var interrupted []string
 	for {
-		rows, err := tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' AND NOT upgrade_pending ORDER BY id LIMIT 256 FOR UPDATE`)
+		ids, err := readScanIDs(tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' AND NOT upgrade_pending ORDER BY id LIMIT 256 FOR UPDATE`))
 		if err != nil {
-			return err
-		}
-		ids := make([]string, 0, 256)
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
+			return nil, err
 		}
 		if len(ids) == 0 {
-			return nil
+			return interrupted, nil
 		}
-		if _, err := markScansInterrupted(ctx, tx, ids, "process_restarted"); err != nil {
-			return err
+		updated, err := markScansInterrupted(ctx, tx, ids, "process_restarted")
+		if err != nil {
+			return nil, err
 		}
+		interrupted = append(interrupted, updated...)
 	}
 }
 
 func markScansInterrupted(ctx context.Context, tx *sql.Tx, ids []string, reason string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `UPDATE scan_runs SET status='incomplete',finished_at=NOW(),error_message=$2,
+	return readScanIDs(tx.QueryContext(ctx, `UPDATE scan_runs SET status='incomplete',finished_at=NOW(),error_message=$2,
  report_state=CASE WHEN feedback_version=1 THEN 'unavailable' ELSE report_state END
- WHERE id=ANY($1::uuid[]) AND status='running' AND NOT upgrade_pending RETURNING id::text`, ids, reason)
+ WHERE id=ANY($1::uuid[]) AND status='running' AND NOT upgrade_pending RETURNING id::text`, ids, reason))
+}
+
+func readScanIDs(rows *sql.Rows, err error) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	interrupted := make([]string, 0, len(ids))
+	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		interrupted = append(interrupted, id)
+		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := ingest.ClearScansStaging(ctx, tx, interrupted); err != nil {
-		return nil, err
-	}
-	return interrupted, nil
+	return ids, rows.Err()
 }
 
 // 补写使用连接池中的独立事务，避免沿用已超时的上下文或已失效的扫描连接。
@@ -797,5 +862,6 @@ func (service *Service) persistScanInterruption(scanID, reason string, requireCo
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
+	clearInterruptedStaging(service.database, interrupted, service.logger.With("scan_run_id", scanID))
 	return len(interrupted) > 0, nil
 }

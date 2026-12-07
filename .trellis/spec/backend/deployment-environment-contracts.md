@@ -54,12 +54,13 @@
   入口等数据库接受连接后启动，`/readyz` 用于镜像健康检查。生产的 `ROOMUSIC_ALLOWED_ORIGINS` 可选，不配时按主机一致模式，反代须保留 Host（含端口）与 Origin；格式与冲突由后端校验。
 - `ROOMUSIC_TIMEZONE`（默认 `Asia/Shanghai`）同时用于备份与定时扫描；启动时校验为有效时区，经 `config.Server.Backup.Location` 传入调度器。定时扫描默认每天 4 点、备份默认 3 点；扫描开关与整点由数据库设置接口管理，详见[扫描协调合同](./scan-coordination-contracts.md)第 9 节。
 - 备份内置在应用（`backend/internal/backup`）：镜像含与数据库同主版本的 `postgresql18-client`；按 `ROOMUSIC_TIMEZONE` 每天
-  `ROOMUSIC_BACKUP_HOUR` 点后 `pg_dump -Fc`，成功后按保留规则清理（天数与份数两个上限，最新一份不删；规则存于备份目录，
+  `ROOMUSIC_BACKUP_HOUR` 点后 `pg_dump -Fc`（带 `--exclude-table-data=public.scan_observations --exclude-table-data=public.scan_held_sources`：两表只在扫描期间有效，导出结构不导出数据，恢复后为空），成功后按保留规则清理（天数与份数两个上限，最新一份不删；规则存于备份目录，
   从未在网页保存时用 `ROOMUSIC_BACKUP_KEEP_DAYS` 天，见[备份管理](./backup-management-contracts.md)），另有手动、迁移前与恢复前备份；
   写临时文件经 `pg_restore --list` 校验后原子发布，advisory lock `ROOMBACK` 串行；不备份 `/data` 或音乐文件。
   停止使用 `stop` 或 `down`，目录数据保留；密码恢复用 `docker compose exec app /app/roomusic reset-password <用户名>`。
   运维与恢复步骤见[部署说明](../../../deploy/production/README.md)。
 
+- 生产 postgres 参数（2026-12-07）：`compose.prod.yaml` 以 `ROOMUSIC_PG_SHARED_BUFFERS`（默认 `512MB`）、`ROOMUSIC_PG_WORK_MEM`（`16MB`）、`ROOMUSIC_PG_MAINTENANCE_WORK_MEM`（`256MB`）、`ROOMUSIC_PG_MAX_WAL_SIZE`（`2GB`）设容器环境变量 `PG_*`，入口脚本以 `-c` 传给 postgres，另固定 `wal_compression=lz4`、`shm_size: 256mb`；`deploy/nas/compose.yaml` 写同样的默认值，`scripts/check-production-compose.sh` 校验默认值、覆盖值和两文件等价。只对更新了 compose 的部署生效；dev/test/smoke compose 不跟随。
 - `ROOMUSIC_SCAN_WORKERS`：空值默认 4，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_SCAN_WORKERS must be an integer between 1 and 16`。`config.Server.ScanWorkers` 经 app 的 `library.NewService(...).WithScanConcurrency(...)` 传给解析池与指纹规划；设为 1 串行读盘，数据库始终单写入者。生产 compose 使用 `${ROOMUSIC_SCAN_WORKERS:-4}`，`.env.prod.example` 提供注释示例，不要求配置者额外填写。
 
 ### CI 质量门禁

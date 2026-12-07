@@ -61,6 +61,54 @@ func assertArtworkPriorityBinding(t *testing.T, fixture *libraryFixture, service
 	return releaseID
 }
 
+func TestPostgreSQLFullScanDefersEmbeddedArtwork(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "full-scan-embedded-artwork")
+	service, logs := newIncrementalTestService(t, fixture)
+	const firstTrack = "Album/01.flac"
+	const secondTrack = "Album/02.flac"
+	const cueParent = "Cue/image.flac"
+	const cueSheet = "Cue/album.cue"
+	const cueTrack = cueSheet + "#track-1@" + cueParent + "#index-0"
+	physicalCover, cueCover := jpegArtworkOfWidth(4), jpegArtworkOfWidth(8)
+	writeArtworkPriorityFLAC(t, root, firstTrack, "合成专辑", 1, 1, physicalCover)
+	writeScanFixtureFile(t, root, secondTrack, parsertest.FLACWithAudio(t, [16]byte{2}, []byte{2},
+		"TITLE=第二首", "ARTIST=合成艺人", "ALBUM=合成专辑", "TRACKNUMBER=2", "DISCNUMBER=1"))
+	writeArtworkPriorityFLAC(t, root, cueParent, "Cue Album", 1, 3, cueCover)
+	writeScanFixtureFile(t, root, cueSheet, filterCueDocument("image.flac"))
+
+	// 在插入时留存原始 JSON，供扫描清理暂存表后核对。
+	scanReadExec(t, fixture, `CREATE TABLE scan_artwork_staging_capture (scan_id uuid, relative_path text, payload jsonb);
+		CREATE FUNCTION scan_artwork_capture() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  INSERT INTO scan_artwork_staging_capture VALUES (NEW.scan_run_id, NEW.relative_path, NEW.observation);
+		  RETURN NEW;
+		END $$;
+		CREATE TRIGGER scan_artwork_capture AFTER INSERT ON scan_observations
+		FOR EACH ROW EXECUTE FUNCTION scan_artwork_capture()`)
+
+	scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeFull})
+	scan := waitDirectoryScan(t, service, scanID, "succeeded")
+	summary := logs.summary(t, scanID, root.ID)
+	if scan.Mode != ScanModeFull || summary.Mode != ScanModeFull || summary.ArtworkDeferredLoads <= 0 {
+		t.Fatalf("全量扫描应在保存阶段现读内嵌封面：扫描模式=%s，摘要=%+v", scan.Mode, summary)
+	}
+
+	physicalID := assertArtworkPriorityBinding(t, fixture, service, root, firstTrack, "", "embedded", physicalCover)
+	if secondID := assertArtworkPriorityBinding(t, fixture, service, root, secondTrack, "", "embedded", physicalCover); secondID != physicalID {
+		t.Fatal("两首物理曲目应属于同一发行")
+	}
+	assertArtworkPriorityBinding(t, fixture, service, root, cueTrack, "", "embedded", cueCover)
+
+	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM scan_artwork_staging_capture
+		WHERE scan_id=$1 AND payload ? 'artwork'`, 0, scanID)
+	for _, track := range []struct{ relative, artworkSource string }{{firstTrack, firstTrack}, {cueTrack, cueParent}} {
+		assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM scan_artwork_staging_capture
+			WHERE scan_id=$1 AND relative_path=$2 AND payload @> '{"artwork_deferred":true,"artwork_mime":"image/jpeg"}'
+			AND payload->>'artwork_relative_path'=$3`, 1, scanID, track.relative, track.artworkSource)
+	}
+}
+
 // AC2：原目录只命中 front 子串时，内嵌封面优先。
 func TestPostgreSQLArtworkPriority内嵌优先于front子串(t *testing.T) {
 	fixture := newLibraryFixture(t)
@@ -426,11 +474,11 @@ func TestPostgreSQLArtworkPriority增量升版重选未改动文件封面(t *tes
 				files[relative], infos[relative] = data, info
 			}
 			_, second := runIncrementalTestScan(t, service, logs, root)
-			wantParsed, wantHits, wantDeferred := int64(0), int64(3), int64(1)
+			wantParsed, wantHits := int64(0), int64(3)
 			if oldParser {
-				wantParsed, wantHits, wantDeferred = 3, 0, 0
+				wantParsed, wantHits = 3, 0
 			}
-			if second.FilesParsed != wantParsed || second.ParseCacheHits != wantHits || second.CandidatesWritten != 3 || second.CandidatesSkipped != 0 || second.ArtworkDeferredLoads != wantDeferred {
+			if second.FilesParsed != wantParsed || second.ParseCacheHits != wantHits || second.CandidatesWritten != 3 || second.CandidatesSkipped != 0 || second.ArtworkDeferredLoads != 1 {
 				t.Fatalf("版本失效后未按预期重新选择封面：%+v", second)
 			}
 			assertArtworkPriorityBinding(t, fixture, service, root, "Album/01.flac", "", "folder", exact)

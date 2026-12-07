@@ -66,11 +66,16 @@
   **身份规划** `ingest.PlanStagedRoot`：逐 scope 有界读取并运行纯 organizer，为保留下来的观察写入候选键；按来源身份
   匹配在库曲目；复用大小与修改时间都没变的已存指纹，其余经 catalog/ingest 定义的 `ingest.Fingerprinter` 端口（library 在注册
   root 内校验后调用 parser）计算；分类为同内容匹配、换内容、未匹配；遍历完整时配对重绑定，不完整时暂缓可疑 scope；
-  最后为每个候选分配要沿用的 Release。规划只做 SQL 与读文件，不持有长事务，结果写在暂存行上。随后按 organization
+  最后为每个候选分配要沿用的 Release。规划只做 SQL 与读文件，不持有长事务，结果写在暂存行上。写候选键、写曲目身份、
+  配对或暂缓这三步整表改写暂存列，之后各执行一次 `ANALYZE scan_observations` 再进入下一步，不依赖自动分析的时机
+  （旧统计会让配对查询选中逐行嵌套循环，见 [数据库规范](./database-guidelines.md)）。随后按 organization
   scope 有界读取，每个 candidate 使用独立短事务按规划写入 Release Graph（只写已规划的观察，被暂缓的 scope 不写入），
   解析失败不阻止其它有效 candidate 提交。无论成功或失败都清理本次 staging；只有全局 `succeeded` 才执行 missing 对账。
 - root 遍历开始前的 staging 清理失败必须立即中止该 root，结束时的兜底清理失败必须
-  令 root 保持不完整并写入 `staging_write_failure`。每个 scope 最多读取 10,000 条
+  令 root 保持不完整并写入 `staging_write_failure`。结束时的清理在持锁连接上开事务，每条删除先
+  `SET LOCAL statement_timeout` 为剩余预算（`Service.stagingCleanupBudget`，零值 2 分钟；客户端期限多 15 秒），超时由服务端取消
+  语句并回滚，连接与协调锁保持可用、随后照常写终态；不得用客户端 context 超时取消持锁连接上的删除（会断开 holder，
+  2026-12-07 前 10 秒客户端超时使 10 万首扫描停在 running）。每个 scope 最多读取 10,000 条
   observation，单条 JSON 最多 24 MiB，scope 名按 256 条分页遍历；不得退回 root 级
   无界内存 slice。
 - **曲目身份**（阶段 I）：曲目 UUID 在同一 root 内随音频内容延续，不再随路径改变。物理 Track 的来源身份是 root +

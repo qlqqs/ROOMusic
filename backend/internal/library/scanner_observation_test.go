@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -34,25 +35,39 @@ func (executor failingScanExecutor) QueryRowContext(context.Context, string, ...
 }
 
 type cleanupFailureScanExecutor struct {
-	cleanupCalls       int
-	cleanupFailureAt   int
-	cleanupError       error
-	diagnosticError    error
-	diagnosticKinds    []string
-	diagnosticMessages []string
+	database            *sql.DB
+	cleanupCalls        int
+	initialCleanupError error
+	exitCleanupError    error
+	exitCommits         int
+	exitRollbacks       int
+	diagnosticError     error
+	diagnosticKinds     []string
+	diagnosticMessages  []string
 }
 
-func (executor *cleanupFailureScanExecutor) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
-	return nil, errors.New("unexpected transaction")
+func newCleanupFailureScanExecutor(t *testing.T, fixture cleanupFailureScanExecutor) *cleanupFailureScanExecutor {
+	t.Helper()
+	fixture.database = sql.OpenDB(cleanupScanTestDriver{executor: &fixture})
+	t.Cleanup(func() {
+		if err := fixture.database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return &fixture
+}
+
+func (executor *cleanupFailureScanExecutor) BeginTx(ctx context.Context, options *sql.TxOptions) (*sql.Tx, error) {
+	if executor.database == nil {
+		return nil, errors.New("unexpected transaction")
+	}
+	return executor.database.BeginTx(ctx, options)
 }
 
 func (executor *cleanupFailureScanExecutor) ExecContext(_ context.Context, query string, arguments ...any) (sql.Result, error) {
 	if strings.HasPrefix(query, "DELETE FROM scan_observations") {
 		executor.cleanupCalls++
-		if executor.cleanupCalls == executor.cleanupFailureAt {
-			return nil, executor.cleanupError
-		}
-		return nil, nil
+		return nil, executor.initialCleanupError
 	}
 	if strings.HasPrefix(query, "DELETE FROM scan_held_sources") {
 		return nil, nil
@@ -78,6 +93,53 @@ func (executor *cleanupFailureScanExecutor) QueryContext(context.Context, string
 }
 
 func (executor *cleanupFailureScanExecutor) QueryRowContext(context.Context, string, ...any) *sql.Row {
+	return nil
+}
+
+type cleanupScanTestDriver struct {
+	executor *cleanupFailureScanExecutor
+}
+
+func (d cleanupScanTestDriver) Connect(context.Context) (driver.Conn, error) {
+	return cleanupScanTestConn{executor: d.executor}, nil
+}
+
+func (d cleanupScanTestDriver) Driver() driver.Driver { return d }
+
+func (cleanupScanTestDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("use the test connector")
+}
+
+type cleanupScanTestConn struct {
+	executor *cleanupFailureScanExecutor
+}
+
+func (cleanupScanTestConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("unexpected prepared statement")
+}
+
+func (cleanupScanTestConn) Close() error { return nil }
+
+func (c cleanupScanTestConn) Begin() (driver.Tx, error) { return c, nil }
+
+func (c cleanupScanTestConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	switch {
+	case strings.HasPrefix(query, "SET LOCAL statement_timeout="), strings.HasPrefix(query, "DELETE FROM scan_held_sources"):
+		return driver.RowsAffected(0), nil
+	case strings.HasPrefix(query, "DELETE FROM scan_observations"):
+		return driver.RowsAffected(0), c.executor.exitCleanupError
+	default:
+		return nil, errors.New("unexpected cleanup transaction statement")
+	}
+}
+
+func (c cleanupScanTestConn) Commit() error {
+	c.executor.exitCommits++
+	return nil
+}
+
+func (c cleanupScanTestConn) Rollback() error {
+	c.executor.exitRollbacks++
 	return nil
 }
 
@@ -257,7 +319,7 @@ func TestScanRootFailsWhenInitialStagingCleanupFails(t *testing.T) {
 
 func TestScanRootRecordsInitialStagingCleanupFailure(t *testing.T) {
 	cleanupError := errors.New("initial cleanup failed")
-	executor := &cleanupFailureScanExecutor{cleanupFailureAt: 1, cleanupError: cleanupError}
+	executor := &cleanupFailureScanExecutor{initialCleanupError: cleanupError}
 
 	err := (&Service{}).scanRoot(context.Background(), executor, "scan-id", registeredRoot{ID: "root-id", Path: t.TempDir()})
 	if !errors.Is(err, cleanupError) {
@@ -273,15 +335,15 @@ func TestScanRootRecordsInitialStagingCleanupFailure(t *testing.T) {
 
 func TestScanRootPreservesEarlyFailureWhenExitStagingCleanupFails(t *testing.T) {
 	cleanupError := errors.New("exit cleanup failed")
-	executor := &cleanupFailureScanExecutor{cleanupFailureAt: 2, cleanupError: cleanupError}
+	executor := newCleanupFailureScanExecutor(t, cleanupFailureScanExecutor{exitCleanupError: cleanupError})
 	missingRoot := filepath.Join(t.TempDir(), "missing")
 
 	err := (&Service{}).scanRoot(context.Background(), executor, "scan-id", registeredRoot{ID: "root-id", Path: missingRoot})
 	if !errors.Is(err, cleanupError) || !strings.Contains(err.Error(), "root unavailable") {
 		t.Fatalf("scan root did not preserve both failures: %v", err)
 	}
-	if executor.cleanupCalls != 2 {
-		t.Fatalf("staging cleanup calls = %d, want 2", executor.cleanupCalls)
+	if executor.exitCommits != 0 || executor.exitRollbacks != 1 {
+		t.Fatalf("退出清理事务提交 %d 次、回滚 %d 次，期望仅回滚一次", executor.exitCommits, executor.exitRollbacks)
 	}
 	if strings.Join(executor.diagnosticKinds, ",") != "root_unavailable,staging_write_failure" {
 		t.Fatalf("diagnostic kinds = %v", executor.diagnosticKinds)
@@ -290,7 +352,7 @@ func TestScanRootPreservesEarlyFailureWhenExitStagingCleanupFails(t *testing.T) 
 
 func TestScanRootReturnsDiagnosticPersistenceFailure(t *testing.T) {
 	diagnosticError := errors.New("diagnostic insert failed")
-	executor := &cleanupFailureScanExecutor{diagnosticError: diagnosticError}
+	executor := newCleanupFailureScanExecutor(t, cleanupFailureScanExecutor{diagnosticError: diagnosticError})
 	root := t.TempDir()
 	writeFixtureFile(t, registeredRoot{Path: root}, "broken.cue", []byte("TRACK broken AUDIO\n"))
 
@@ -300,5 +362,8 @@ func TestScanRootReturnsDiagnosticPersistenceFailure(t *testing.T) {
 	}
 	if strings.Join(executor.diagnosticKinds, ",") != "unsupported_cue" {
 		t.Fatalf("diagnostic kinds = %v", executor.diagnosticKinds)
+	}
+	if executor.exitCommits != 1 || executor.exitRollbacks != 0 {
+		t.Fatalf("退出清理事务提交 %d 次、回滚 %d 次，期望仅提交一次", executor.exitCommits, executor.exitRollbacks)
 	}
 }

@@ -50,6 +50,11 @@ compose required.env config --format json | jq -e '
   .services.app.environment.ROOMUSIC_FPCALC_PATH == "/usr/local/bin/fpcalc" and
   .services.app.environment.ROOMUSIC_DB_PASSWORD_FILE == "/run/secrets/postgres_password" and
   .services.postgres.environment.POSTGRES_PASSWORD_FILE == "/run/secrets/postgres_password" and
+  .services.postgres.environment.PG_SHARED_BUFFERS == "512MB" and
+  .services.postgres.environment.PG_WORK_MEM == "16MB" and
+  .services.postgres.environment.PG_MAINTENANCE_WORK_MEM == "256MB" and
+  .services.postgres.environment.PG_MAX_WAL_SIZE == "2GB" and
+  .services.postgres.shm_size == "268435456" and
   .services.app.read_only and
   (.services.app.security_opt | index("no-new-privileges:true") != null) and
   ([.services.app.volumes[] | select(.target == "/run/secrets") | .read_only] == [true]) and
@@ -86,12 +91,13 @@ compose required.env -f compose.yaml config --format json | jq -S 'del(."x-loggi
 compose '' -f nas.yaml config --format json | jq -S . > "$work/nas.json"
 diff -u "$work/main.json" "$work/nas.json"
 
-printf '%s\n' 'ROOMUSIC_IMAGE=example/roomusic' 'PUID=1026' 'PGID=100' >> "$work/bind.env"
+printf '%s\n' 'ROOMUSIC_IMAGE=example/roomusic' 'PUID=1026' 'PGID=100' 'ROOMUSIC_PG_SHARED_BUFFERS=256MB' >> "$work/bind.env"
 compose bind.env config --format json | jq -e '
   .services.app.image == "example/roomusic:latest" and
   .services.app.user == "1026:100" and
   .services.postgres.environment.PUID == "1026" and
   .services.postgres.environment.PGID == "100" and
+  .services.postgres.environment.PG_SHARED_BUFFERS == "256MB" and
   ([.services.app.volumes[] | select(.target == "/backups") | .source] == ["/srv/x"]) and
   ([.services.postgres.volumes[] | select(.target == "/prep/backups") | .source] == ["/srv/x"])
 ' > /dev/null

@@ -47,7 +47,7 @@ type scanAudio struct {
 }
 
 func (audio scanAudio) deferred() bool {
-	return audio.cached && audio.observation.ArtworkMIME != ""
+	return audio.observation.ArtworkMIME != ""
 }
 
 type scanPipeline struct {
@@ -283,6 +283,9 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 			}
 			observation := buildPhysicalSourceObservation(audio.observation, slot.relative, pipeline.cache.fileIDKeys[audio.observation.Format]...)
 			observation.ArtworkDeferred = audio.deferred()
+			if observation.ArtworkDeferred {
+				observation.Artwork = nil
+			}
 			observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
 			if observation.Directory == "" && observation.InferredFields["album"] {
 				observation.Album = ""
@@ -447,6 +450,9 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 		}
 		observation := buildCueVirtualObservation(audio.observation, document, cue, slot.relative, pipeline.cache.fileIDKeys[audio.observation.Format]...)
 		observation.ArtworkDeferred = audio.deferred()
+		if observation.ArtworkDeferred {
+			observation.Artwork = nil
+		}
 		observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
 		if err := pipeline.stage(slot.relative, observation, "无法暂存 CUE 观察"); err != nil {
 			return err

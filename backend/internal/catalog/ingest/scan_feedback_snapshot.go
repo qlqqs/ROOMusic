@@ -25,9 +25,25 @@ func createFeedbackTables(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 func collectFeedbackReleases(ctx context.Context, tx *sql.Tx, releaseID string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_releases(id)
+	// 候选通常只有几十首，收尾对账可能覆盖全库。临时表需要在填充后显式更新统计。
+	if _, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_tracks`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_releases(id)
   SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id JOIN scan_feedback_tracks s ON s.id=t.id
-  UNION SELECT id FROM releases WHERE id=$1::uuid ON CONFLICT DO NOTHING`, nullableString(releaseID))
+  UNION SELECT id FROM releases WHERE id=$1::uuid ON CONFLICT DO NOTHING`, nullableString(releaseID)); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_releases`)
+	return err
+}
+
+func collectFeedbackGroups(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id)
+  SELECT DISTINCT r.group_id FROM releases r JOIN scan_feedback_releases s ON s.id=r.id ON CONFLICT DO NOTHING`); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_groups`)
 	return err
 }
 
@@ -46,8 +62,7 @@ func lockFeedbackGraph(ctx context.Context, tx *sql.Tx) error {
 		// 集合失效时不追加锁、不重试：回滚当前反馈尝试后立即降级，保持核心路径。
 		return errFeedbackLockSetChanged
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id)
-  SELECT DISTINCT r.group_id FROM releases r JOIN scan_feedback_releases s ON s.id=r.id`); err != nil {
+	if err := collectFeedbackGroups(ctx, tx); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `SELECT COUNT(*) FROM (SELECT g.id FROM release_groups g
