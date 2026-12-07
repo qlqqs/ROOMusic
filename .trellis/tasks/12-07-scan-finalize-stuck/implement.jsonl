@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "扫描协调锁、运行记录与重启恢复"}
-{"file": ".trellis/spec/backend/scan-feedback-contracts.md", "reason": "扫描进度、报告与终态写入"}
-{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "结构化日志事件命名"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "实现质量要求"}
