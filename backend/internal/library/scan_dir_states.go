@@ -440,7 +440,7 @@ func (root registeredRoot) excludeUnstableDirectories(p *scanPipeline, f *scanFe
 	}
 }
 
-// 预遍历签名命中的目录也提供了本轮观察。缺失对账已完成，这里只扩大成员确认的范围。
+// 预遍历签名命中的目录也提供了本轮观察。缺失对账已完成，这里只把成员确认扩大到整根。
 func (f *scanFeedback) observeSkippedDirectories(ctx context.Context, tx *sql.Tx, scan *ingest.ConfirmationScan) error {
 	coverage := maps.Clone(f.coverage)
 	for _, root := range f.completedWholeRoots {
@@ -472,7 +472,8 @@ func (f *scanFeedback) observeSkippedDirectories(ctx context.Context, tx *sql.Tx
 		if !slices.Contains(scan.RootIDs, root.ID) {
 			scan.RootIDs = append(scan.RootIDs, root.ID)
 		}
-		coverage[root.ID] = append(slices.Clone(coverage[root.ID]), dirs...)
+		// 完整预遍历已经看过整棵树：确认按整根处理，与完整扫描一致。逐目录列出时确认语句要在数千项的数组里线性查找。
+		coverage[root.ID] = nil
 	}
 	scan.Coverage = coverage.json()
 	return nil

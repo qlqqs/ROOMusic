@@ -175,12 +175,14 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		}
 	}
 	// 除本候选的扫描碟，也清掉因来源文件搬进目标目录而刚被腾空的并入碟。
+	// planned_release_id 只由 allocateReleases 写在获胜候选自己的暂存行上，限定本候选键与原条件等价，
+	// 并能走候选键索引；不限定时子查询按顺序扫描整张暂存表，大曲库下每个候选都触发 JIT 编译。
 	if _, err = tx.ExecContext(ctx, `DELETE FROM media m
 		WHERE (m.origin_release_id=$1::uuid OR (m.release_id=$1::uuid AND
 		    (m.origin_release_id IS NULL OR EXISTS (
-		        SELECT 1 FROM scan_observations o WHERE o.scan_run_id=$2::uuid AND o.root_id=$3::uuid
+		        SELECT 1 FROM scan_observations o WHERE o.scan_run_id=$2::uuid AND o.root_id=$3::uuid AND o.candidate_key=$4
 		            AND o.planned_release_id=$1::uuid AND o.previous_release_id=m.origin_release_id AND NOT o.withheld))))
-		    AND NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.medium_id=m.id)`, releaseID, scanID, rootID); err != nil {
+		    AND NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.medium_id=m.id)`, releaseID, scanID, rootID, CandidateIdentity(rootID, candidate.Anchor)); err != nil {
 		return savedCandidate{}, err
 	}
 	if mergeTargetID != "" || hasMergeSources {

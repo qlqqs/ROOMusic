@@ -125,6 +125,14 @@ complete and successful.
 
 延迟敏感的只读请求可在 `BeginTx` 成功后、业务查询前，用该 `*sql.Tx.ExecContext(ctx, "SET LOCAL jit = off")` 去除 JIT 编译开销；设置失败按查询错误返回并回滚，不能继续读取。只影响当前事务，禁止会话级 `SET`、连接池初始化参数或数据库全局修改。采用者必须有集成测试验证事务内 `current_setting('jit')='off'`，提交/回滚后在同一连接（核对 backend PID）恢复调用前默认值，并测试设置失败后不执行业务查询、不泄漏事务。应保留实际规模的执行计划与延迟证据，尽量从查询形状修复空表误估；禁止更改 `enable_*` 等 planner 开关、其他优化器参数、在业务事务执行 `ANALYZE` 或缩小性能夹具。该许可不扩展到写事务。
 
+### 扫描保存路径的逐条语句不得带暂存表非索引子查询
+
+扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写事务不能关 JIT，只能改语句形状：
+
+- 先用唯一索引做轻量查询，确有目标时才执行带暂存表判断的写入（`vacateSourceIdentity`）。
+- 能由规划不变式推出的范围，补上带索引的条件（删空碟语句加 `candidate_key`：`planned_release_id` 只写在获胜候选自己的暂存行上）。
+- 不为此新增暂存表索引；新增逐条语句时，用实际规模的 `EXPLAIN` 确认计划走索引、总成本低于 `jit_above_cost`。
+
 ## Domain Integrity
 
 - Encode required uniqueness, foreign keys, and lifecycle constraints in

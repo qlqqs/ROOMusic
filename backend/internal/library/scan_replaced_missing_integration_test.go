@@ -31,6 +31,8 @@ func addMissingSource(t *testing.T, f *libraryFixture, root registeredRoot, path
 	SELECT $1,id,10,'Missing','Artist',$2,$3,now()-interval '1 day','missing','flac_vorbis_comment'
 	FROM medium ORDER BY position LIMIT 1`, release.track, root.ID, path, release.release)
 	assertDatabaseCount(t, f, "SELECT COUNT(*) FROM tracks WHERE id=$1 AND source_status='missing'", 1, release.track)
+	// 真实的缺失来源都伴随目录变化；夹具直接写库，清掉该根的目录签名，让下一轮扫描重新读取。
+	directoryExec(t, f, "DELETE FROM library_directory_states WHERE root_id=$1", root.ID)
 	return release
 }
 

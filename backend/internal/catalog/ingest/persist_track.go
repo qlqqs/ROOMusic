@@ -111,16 +111,22 @@ func persistTrack(ctx context.Context, tx *sql.Tx, rootID, mediumID, identity st
 // vacateSourceIdentity 腾出被另一条曲目持有的来源身份：内容被替换的原曲目，或互换文件名时尚未改名的一方。
 // 被腾出的曲目失去来源身份；它若没有在本轮计划中被别的观察沿用，内容已不在该路径，同时置为 missing。
 // 计划由后续候选接手的曲目保持 present，扫描中途取消时，下一次完整遍历仍能把它放进消失集合重新配对。
+// 先按来源身份唯一索引查持有者：带暂存表子查询的更新只在确有曲目要腾位时执行，避免每条曲目都触发 JIT 编译。
 func vacateSourceIdentity(ctx context.Context, tx *sql.Tx, scanID, rootID, identity, plannedTrackID string) (string, error) {
 	var id string
-	err := tx.QueryRowContext(ctx, `UPDATE tracks SET source_identity=NULL,
-			source_status=CASE WHEN EXISTS (SELECT 1 FROM scan_observations planned
-				WHERE planned.scan_run_id=$3::uuid AND planned.root_id=$4::uuid AND planned.planned_track_id=tracks.id)
-				THEN source_status ELSE 'missing' END
-		WHERE source_identity=$1 AND id IS DISTINCT FROM $2::uuid RETURNING id::text`, identity, nullableString(plannedTrackID), scanID, rootID).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id::text FROM tracks WHERE source_identity=$1 AND id IS DISTINCT FROM $2::uuid`,
+		identity, nullableString(plannedTrackID)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE tracks SET source_identity=NULL,
+			source_status=CASE WHEN EXISTS (SELECT 1 FROM scan_observations planned
+				WHERE planned.scan_run_id=$2::uuid AND planned.root_id=$3::uuid AND planned.planned_track_id=tracks.id)
+				THEN source_status ELSE 'missing' END
+		WHERE id=$1::uuid`, id, scanID, rootID)
 	return id, err
 }
 

@@ -170,7 +170,8 @@ func TestPostgreSQLScanGroupingManualMergeKeepsNewBonusOrigin(t *testing.T) {
 	assertDatabaseCount(t, f.libraryFixture, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id
 		WHERE t.id=$1::uuid AND m.release_id=$2::uuid AND m.origin_release_id=$3::uuid AND m.origin_position=2
 		AND m.position=3 AND m.title='Bonus'`, 1, bonusID, f.target, f.source)
-	if stats := f.scan(); stats.CandidatesSkipped != 2 || stats.CandidatesWritten != 0 {
+	// 目录签名未变时整根跳过，不读取也不写入任何候选。
+	if stats := f.scan(); stats.CandidatesWritten != 0 || stats.FilesParsed != 0 {
 		t.Errorf("人工并入后的附加碟重扫未稳定：%+v", stats)
 	}
 	f.revert()
