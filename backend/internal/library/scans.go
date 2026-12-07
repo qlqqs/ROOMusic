@@ -39,6 +39,8 @@ var (
 // scanAdvisoryLockClass 是扫描锁的固定类别（ASCII 的 SCAN）；第二个键限定当前 schema。
 const scanAdvisoryLockClass int32 = 0x5343414e
 
+const scanInterruptionTimeout = 10 * time.Second
+
 // TryLockScanCoordination 尝试在事务内取得同一 schema 的扫描协调锁，提交或回滚时自动释放。
 // 返回 false 表示已有持锁者，调用方不得修改扫描根路径。
 func TryLockScanCoordination(ctx context.Context, tx *sql.Tx) (bool, error) {
@@ -527,6 +529,12 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 	if err := transaction.Commit(); err != nil {
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())
+		// 数据库可能已经提交，而客户端在收到确认前断开。此时没有启动扫描协程。
+		if recovered, recoveryErr := service.persistScanInterruption(scanID, "start_failed", true); recoveryErr != nil {
+			service.logger.Error("scan start recovery failed", "event", "library.scan.start_recovery_failed", "scan_run_id", scanID, "error", recoveryErr)
+		} else if recovered {
+			service.logger.Info("scan recovered after start failure", "event", "library.scan.start_recovered", "scan_run_id", scanID, "outcome", "incomplete")
+		}
 		return StartResult{}, fmt.Errorf("%w: %v", ErrStartFailed, err)
 	}
 	service.runningScan = scanID
@@ -731,13 +739,63 @@ func recoverScanRows(ctx context.Context, tx *sql.Tx) error {
 		if len(ids) == 0 {
 			return nil
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE scan_runs SET status='incomplete',finished_at=NOW(),error_message='process_restarted',
- report_state=CASE WHEN feedback_version=1 THEN 'unavailable' ELSE report_state END
- WHERE id=ANY($1::uuid[]) AND status='running'`, ids); err != nil {
-			return err
-		}
-		if err := ingest.ClearScansStaging(ctx, tx, ids); err != nil {
+		if _, err := markScansInterrupted(ctx, tx, ids, "process_restarted"); err != nil {
 			return err
 		}
 	}
+}
+
+func markScansInterrupted(ctx context.Context, tx *sql.Tx, ids []string, reason string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `UPDATE scan_runs SET status='incomplete',finished_at=NOW(),error_message=$2,
+ report_state=CASE WHEN feedback_version=1 THEN 'unavailable' ELSE report_state END
+ WHERE id=ANY($1::uuid[]) AND status='running' AND NOT upgrade_pending RETURNING id::text`, ids, reason)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	interrupted := make([]string, 0, len(ids))
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		interrupted = append(interrupted, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := ingest.ClearScansStaging(ctx, tx, interrupted); err != nil {
+		return nil, err
+	}
+	return interrupted, nil
+}
+
+// 补写使用连接池中的独立事务，避免沿用已超时的上下文或已失效的扫描连接。
+// 仅在目标扫描确实转为未完成且事务提交成功时返回 true。
+func (service *Service) persistScanInterruption(scanID, reason string, requireCoordination bool) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), scanInterruptionTimeout)
+	defer cancel()
+	tx, err := service.database.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if requireCoordination {
+		// 启动失败时原锁已释放，重新取得锁才能排除升级扫描已被其他执行器接手的情况。
+		acquired, err := TryLockScanCoordination(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if !acquired {
+			return false, ErrCoordinationUnavailable
+		}
+	}
+	interrupted, err := markScansInterrupted(ctx, tx, []string{scanID}, reason)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return len(interrupted) > 0, nil
 }

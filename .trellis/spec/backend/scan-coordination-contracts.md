@@ -81,7 +81,17 @@ mutex 只保护本进程的 worker 引用。
   driver 因查询中取消而关闭持锁连接；文件遍历与标签读取仍响应扫描取消，短 SQL 随后收口。
   连接池 `MaxOpenConns=1` 无法同时容纳 holder 与控制查询，必须拒绝启动而不是进入死锁。
 - 只有持有同一协调锁的恢复路径可以把遗留 `running` 改为 `incomplete`；锁竞争时必须
-  保持活动行不变。正常停机先取消 worker、有限等待，再关闭数据库。
+  保持活动行不变。例外是 worker 收口自己的扫描，见下方收尾失败补写。正常停机先取消 worker、有限等待，再关闭数据库。
+- 收尾期限 `scanFinalizeTimeout` 为 120 分钟，从 `context.Background()` 起算（2026-12-07 前是 30 秒，大曲库收尾来不及做完）。
+  停机只等 10 秒，进程退出时收尾事务回滚，由重启恢复收口。
+- `finalizeScan` 返回错误时，worker 先记 ERROR `library.scan.terminal_write_failed`（带原始错误），再经连接池另开
+  10 秒短事务调用 `markScansInterrupted`，只把本扫描 ID、仍为 `running` 且非 `upgrade_pending` 的行改为
+  `incomplete` / `finalize_failed` / 报告 `unavailable` 并清暂存；命中零行记 `library.scan.finalize_recovery_skipped`，
+  成功记 `library.scan.finalize_recovered`，失败记 ERROR `library.scan.finalize_recovery_failed` 并留给后续恢复。
+  这个补写不取协调锁：扫描不会被其他实例接管或续扫，ID 只属于本 worker；原 holder 存活时锁仍在它手里，另一连接取锁必然失败。
+  补写只收口状态，不写 missing、报告或任何扫描数据。不记失败步骤，也不加扫描诊断。
+- `StartScan` 提交扫描行返回错误时，数据库可能已提交而客户端未收到确认。释放原锁后用事务级协调锁探测，取得锁才把该 ID
+  的 `running` 行改为 `incomplete` / `start_failed`；取不到锁就保持原状，由后续恢复处理。
 - `finalizeScan` 先 `SELECT ... FOR UPDATE` 锁定扫描行。持久化取消优先收敛为
   `canceled`；只有完整 `succeeded` 才能在同一事务执行所有 root 的 `missing` 对账和
   终态更新。`canceled`、`failed`、`incomplete` 与协调故障均禁止负向对账。
@@ -147,6 +157,9 @@ mutex 只保护本进程的 worker 引用。
   后，close 仍释放原键，原 schema 的独立连接可以重新取得锁。
 - PostgreSQL 恢复：活 holder 存在时遗留行保持 `running`；释放后恢复为
   `incomplete`，且不创建替代扫描。
+- PostgreSQL 收尾失败（`TestPostgreSQLScanFinalizeTimeoutPersistsIncomplete`、`TestPostgreSQLScanInterruptionOnlyUpdatesTarget`）：
+  另一事务持投影写锁并缩短 `service.scanFinalizeTimeout`，收尾超时后行为 `incomplete` / `finalize_failed`、暂存清空、
+  活动查询为空；等协调锁可取（pgx 异步关闭超时连接）后能启动新扫描。补写不改其他 `running`、终态或 `upgrade_pending` 行。
 - PostgreSQL 终态：取消请求覆盖成功候选并得到 `canceled`；取消、失败和不完整均保持
   旧来源 `present`；成功扫描的所有 root 对账与 `succeeded` 更新一起提交或回滚。
 - 后端并发与生命周期：取消轮询、停机等待、holder 释放和本进程 worker 引用通过
@@ -191,7 +204,7 @@ go app.runScan(scanID, execution) // worker 由应用生命周期和持久化取
 
 终态事务先锁scan_runs，取消意图优先；仅succeeded做一次全根missing。missing的catalog锁序为全部既有发行升序FOR UPDATE→独立锁后重读→组升序FOR SHARE，不能持组再加发行锁；扫描不取治理操作锁。报告savepoint失败不得回滚核心missing。
 
-RecoverInterruptedScans与StartScan遗留恢复在取得协调锁后同一事务分批读取至多256个running ID、改incomplete/unavailable并经ingest.ClearScansStaging清对应暂存。不得清理其他活扫描，也不重算进度或missing。若取消正在执行的SQL使holder断连，worker退出且连接/锁释放后由此恢复路径收口，而不是借另一个连接继续stale write。
+RecoverInterruptedScans与StartScan遗留恢复在取得协调锁后同一事务分批读取至多256个running ID，经 `markScansInterrupted`（原因 `process_restarted`）改incomplete/unavailable并经ingest.ClearScansStaging清对应暂存。不得清理其他活扫描，也不重算进度或missing。若取消正在执行的SQL使holder断连，worker退出且连接/锁释放后由此恢复路径收口，而不是借另一个连接继续stale write；worker 对自己扫描行的状态补写（见第 3 节收尾失败补写）不属于 stale write。
 
 
 ## 9. 定时扫描

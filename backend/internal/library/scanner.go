@@ -95,6 +95,8 @@ type scanOutcome struct {
 	Failed   bool
 }
 
+const scanFinalizeTimeout = 120 * time.Minute
+
 var errArtworkSource = errors.New("artwork source failure")
 var errArtworkBinding = errors.New("artwork binding failure")
 var errStagingCleanup = errors.New("staging cleanup failure")
@@ -206,7 +208,11 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			outcome.Failed = true
 		}
 	}
-	finalizeContext, finalizeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	finalizeTimeout := service.scanFinalizeTimeout
+	if finalizeTimeout == 0 {
+		finalizeTimeout = scanFinalizeTimeout
+	}
+	finalizeContext, finalizeCancel := context.WithTimeout(context.Background(), finalizeTimeout)
 	defer finalizeCancel()
 	if scanContext.Err() == nil && outcome.Complete {
 		feedback.progress.Phase = "saving"
@@ -219,7 +225,17 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 	feedback.logProgressError(feedback.writeProgress(finalizeContext))
 	status, updateError := service.finalizeScan(finalizeContext, execution.connection, scanID, rootIDs, outcome, feedback)
 	if updateError != nil {
-		service.logger.Error("scan terminal status persistence failed", "event", "library.scan.terminal_write_failed", "scan_id", scanID, "error", updateError)
+		service.logger.Error("scan terminal status persistence failed", "event", "library.scan.terminal_write_failed", "scan_run_id", scanID, "error", updateError)
+		recovered, err := service.persistScanInterruption(scanID, "finalize_failed", false)
+		if err != nil {
+			service.logger.Error("scan finalization recovery failed", "event", "library.scan.finalize_recovery_failed", "scan_run_id", scanID, "error", err)
+			return
+		}
+		if recovered {
+			service.logger.Info("scan recovered after finalization failure", "event", "library.scan.finalize_recovered", "scan_run_id", scanID, "outcome", "incomplete")
+		} else {
+			service.logger.Info("scan finalization recovery skipped because the scan is no longer running", "event", "library.scan.finalize_recovery_skipped", "scan_run_id", scanID)
+		}
 		return
 	}
 	service.logger.Info("scan completed", "event", "library.scan.completed", "scan_run_id", scanID, "outcome", status)

@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -211,6 +213,131 @@ func TestPostgreSQLCancelDuringScanSQLFinalizesAndReleasesHolder(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLScanFinalizeTimeoutPersistsIncomplete(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	insertScannerRoot(t, fixture, "finalize-timeout")
+	stagedRoot := insertScannerRoot(t, fixture, "disabled-staging-root")
+	// 逐根遍历会清理活动根的暂存。把夹具放在停用根，才能验证收尾补写确实清理了两张表。
+	directoryExec(t, fixture, `UPDATE library_roots SET status='disabled' WHERE id=$1`, stagedRoot.ID)
+	service := scannerTestApplication(fixture)
+	service.scanFinalizeTimeout = time.Second
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		directoryOK(t, service.WaitForScans(ctx))
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	gate := blockDirectoryProjection(t, fixture)
+	scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeIncremental, onCreate: func(tx *sql.Tx, scanID string) error {
+		return stageScanInterruptionFixture(ctx, tx, scanID, stagedRoot.ID)
+	}})
+	waitDirectoryCondition(t, "扫描进入收尾并等待投影写锁", func() bool {
+		var waiting bool
+		err := fixture.database.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))
+		) AND EXISTS (
+			SELECT 1 FROM scan_runs WHERE id=$2 AND status='running' AND phase='saving' AND progress_bp=9900
+		) AND EXISTS (SELECT 1 FROM scan_observations WHERE scan_run_id=$2)
+		  AND EXISTS (SELECT 1 FROM scan_held_sources WHERE scan_run_id=$2)`, gate.pid, scanID).Scan(&waiting)
+		directoryOK(t, err)
+		return waiting
+	})
+
+	directoryOK(t, service.WaitForScans(ctx))
+	var status, reason, reportState string
+	var finished bool
+	var feedbackVersion int
+	directoryOK(t, fixture.database.QueryRowContext(ctx, `SELECT status,COALESCE(error_message,''),finished_at IS NOT NULL,feedback_version,report_state
+		FROM scan_runs WHERE id=$1`, scanID).Scan(&status, &reason, &finished, &feedbackVersion, &reportState))
+	if status != "incomplete" || reason != "finalize_failed" || !finished || feedbackVersion != 1 || reportState != "unavailable" {
+		t.Fatalf("收尾超时后的扫描记录为 status=%q reason=%q finished=%v feedback_version=%d report_state=%q，期望 incomplete、finalize_failed、已结束、版本 1、unavailable",
+			status, reason, finished, feedbackVersion, reportState)
+	}
+	assertScanInterruptionStaging(t, fixture, scanID, 0)
+	active, err := service.ActiveScan(ctx)
+	directoryOK(t, err)
+	if active != nil {
+		t.Fatalf("收尾补写后仍返回活动扫描：%+v", active)
+	}
+
+	// pgx 异步关闭超时连接。旧协调锁释放后，回滚闸门事务也会释放探测取得的协调锁。
+	waitDirectoryCondition(t, "收尾超时后释放扫描协调锁", func() bool {
+		acquired, err := TryLockScanCoordination(ctx, gate.tx)
+		directoryOK(t, err)
+		return acquired
+	})
+	gate.release(t)
+	service.scanFinalizeTimeout = 0
+	nextID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeIncremental})
+	if nextID == scanID {
+		t.Fatalf("再次启动复用了已结束的扫描 %s", scanID)
+	}
+	waitDirectoryScan(t, service, nextID, "succeeded")
+}
+
+func TestPostgreSQLScanInterruptionOnlyUpdatesTarget(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	service := scannerTestApplication(fixture)
+	root := insertScannerRoot(t, fixture, "interruption-scope")
+	ctx := t.Context()
+	targetID := feedbackFixtureScan(t, fixture)
+	otherRunningID := feedbackFixtureScan(t, fixture)
+	completedID := feedbackFixtureScan(t, fixture)
+	directoryExec(t, fixture, `UPDATE scan_runs SET status='succeeded',finished_at=NOW(),report_state='ready',phase='saving',progress_bp=10000 WHERE id=$1`, completedID)
+	pendingID := uuid.New()
+	directoryExec(t, fixture, newScanSQL, pendingID, ScanModeIncremental, ScanTriggerUpgrade, true, true)
+
+	readRow := func(id string) string {
+		t.Helper()
+		var row string
+		directoryOK(t, fixture.database.QueryRowContext(ctx, `SELECT to_jsonb(scan_runs)::text FROM scan_runs WHERE id=$1`, id).Scan(&row))
+		return row
+	}
+	otherIDs := []string{otherRunningID, completedID, pendingID}
+	before := make(map[string]string, len(otherIDs))
+	for _, id := range otherIDs {
+		before[id] = readRow(id)
+		directoryOK(t, stageScanInterruptionFixture(ctx, fixture.database, id, root.ID))
+	}
+	directoryOK(t, stageScanInterruptionFixture(ctx, fixture.database, targetID, root.ID))
+
+	_, err := service.persistScanInterruption(targetID, "finalize_failed", false)
+	directoryOK(t, err)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_runs WHERE id=$1 AND status='incomplete' AND error_message='finalize_failed'`, 1, targetID)
+	assertScanInterruptionStaging(t, fixture, targetID, 0)
+	for _, id := range otherIDs {
+		if after := readRow(id); after != before[id] {
+			t.Fatalf("补写目标扫描时改写了扫描 %s：之前 %s，之后 %s", id, before[id], after)
+		}
+		assertScanInterruptionStaging(t, fixture, id, 1)
+	}
+
+	// 即使补写直接指向终态或尚未接手的升级扫描，也应保留记录和暂存。
+	for _, id := range []string{completedID, pendingID} {
+		_, err := service.persistScanInterruption(id, "finalize_failed", false)
+		directoryOK(t, err)
+		if after := readRow(id); after != before[id] {
+			t.Fatalf("补写改写了受保护的目标扫描 %s：之前 %s，之后 %s", id, before[id], after)
+		}
+		assertScanInterruptionStaging(t, fixture, id, 1)
+	}
+}
+
+func stageScanInterruptionFixture(ctx context.Context, database ingest.StagingDB, scanID, rootID string) error {
+	observation := ingest.SourceObservation{RelativePath: "Album/01.flac", Directory: "Album"}
+	if err := ingest.StageObservation(ctx, database, scanID, rootID, observation); err != nil {
+		return err
+	}
+	return ingest.HoldSource(ctx, database, scanID, rootID, ingest.HeldFile, "Album/02.flac")
+}
+
+func assertScanInterruptionStaging(t *testing.T, fixture *libraryFixture, scanID string, expected int) {
+	t.Helper()
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, expected, scanID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_held_sources WHERE scan_run_id=$1`, expected, scanID)
+}
+
 func TestPostgreSQLScanExitCleanupHonorsDeadline(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "blocked-exit-cleanup")
@@ -222,9 +349,14 @@ func TestPostgreSQLScanExitCleanupHonorsDeadline(t *testing.T) {
 		directoryOK(t, service.WaitForScans(ctx))
 	})
 
-	// 入口清理时暂存表为空，行级触发器只会拦住退出清理。
+	// 入口清理时暂存表为空。退出清理会被拦住，补写已把状态改为 incomplete 后可删除暂存。
 	_, err := fixture.database.ExecContext(t.Context(), `CREATE FUNCTION block_staging_delete() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN PERFORM pg_advisory_xact_lock(TG_RELID::int, 1); RETURN OLD; END $$;
+		BEGIN
+			IF EXISTS (SELECT 1 FROM scan_runs WHERE id=OLD.scan_run_id AND status='running') THEN
+				PERFORM pg_advisory_xact_lock(TG_RELID::int, 1);
+			END IF;
+			RETURN OLD;
+		END $$;
 		CREATE TRIGGER block_staging_delete BEFORE DELETE ON scan_observations
 		FOR EACH ROW EXECUTE FUNCTION block_staging_delete()`)
 	directoryOK(t, err)
@@ -249,13 +381,13 @@ func TestPostgreSQLScanExitCleanupHonorsDeadline(t *testing.T) {
 		return acquired
 	})
 	gate.release(t)
-	boundaryCompletedScan(t, service)
 	scan, err := service.GetScan(t.Context(), started.Scan.ID)
 	directoryOK(t, err)
 	if scan.Status != "incomplete" {
 		t.Fatalf("清理超时的扫描状态为 %q，期望 incomplete", scan.Status)
 	}
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, started.Scan.ID)
+	boundaryCompletedScan(t, service)
 }
 
 const candidateReleaseInsert = "INSERT INTO releases("
