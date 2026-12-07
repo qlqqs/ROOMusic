@@ -1,0 +1,6 @@
+{"file": "docs/architecture/adr/0005-steward-data-and-egress.md", "reason": "发给模型的数据范围与边界；本任务修订第 3、4、7 节"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家工具注册、输出上限与不可信文本"}
+{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断服务、日志环与脱敏规则，新工具放在同一包"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移、视图与 SQL 约定"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "只读账号密码不得进日志"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "数据目录与数据库部署方式"}
