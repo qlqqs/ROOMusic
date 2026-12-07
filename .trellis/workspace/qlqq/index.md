@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 116
+- **Total Sessions**: 117
 - **Last Active**: 2026-12-07
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~1925 | Active |
+| `journal-2.md` | ~1947 | Active |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 117 | 2026-12-07 | MP3 首帧前多余字节的识别 | `c3a0f30d` | `main` |
 | 116 | 2026-12-07 | 管家前端诊断：浏览器端全量记录与现场只读检查 | `40dc5252` | `qlqqs/steward-client-diagnostics` |
 | 115 | 2026-12-07 | 管家问题报告与权限一次定全 | `53b399cf`, `aa2a1250` | `main` |
 | 114 | 2026-12-07 | 扫描收尾卡在 99% 的修复 | `c6756fd6`, `74ed92e1` | `main` |

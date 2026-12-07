@@ -1923,3 +1923,25 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Next Steps
 
 - 推送 main 并按发版流程部署；有问题的反代实例更新后让管家查原因
+
+
+## Session 117: MP3 首帧前多余字节的识别
+<!-- trellis-session: v=2 fp=7c711367e8820687 -->
+
+**Date**: 2026-12-07
+**Task**: MP3 首帧前多余字节的识别
+**Branch**: `main`
+
+### Summary
+
+他人诊断里 58 个 .mp3 报格式暂不支持：判型要求首帧紧跟 ID3 或位于第 0 字节。改为仅 .mp3 扩展名在 64 KiB 内用两帧校验找首帧，时长找不到时回退旧单帧头规则；未知格式缓存升 .unknown3，下次扫描生效（用户选择，不自动扫、不加迁移）。Codex 实现与测试分开派，验收标准 A1–A7 有对应用例；已快进合入 main，未推送。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c3a0f30d` | fix(scan): MP3 首帧前有填充或杂字节时仍能识别 |
+
+### Status
+
+[OK] **Completed**
