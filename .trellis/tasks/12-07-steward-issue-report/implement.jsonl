@@ -1,9 +1,0 @@
-{"file": "docs/architecture/adr/0005-steward-data-and-egress.md", "reason": "出站请求与发给外部的数据"}
-{"file": "docs/architecture/adr/0006-auto-curation-and-sources.md", "reason": "后台运行身份与每日用量"}
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "后台运行、工具注册、技能"}
-{"file": ".trellis/spec/backend/inbox-contracts.md", "reason": "收件箱新增 report 条目"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断导出与 Redactor 复用"}
-{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "ERROR 旁路不能改变日志写入"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理开关、开启者与用量上限"}
-{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "对话卡片渲染"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "卡片与待处理文案"}
