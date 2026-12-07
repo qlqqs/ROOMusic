@@ -1863,3 +1863,26 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 115: 管家问题报告与权限一次定全
+<!-- trellis-session: v=2 fp=32ff2ca0dc744430 -->
+
+**Date**: 2026-12-07
+**Task**: 管家问题报告与权限一次定全
+**Branch**: `main`
+
+### Summary
+
+问题报告卡片与后台问题调查（迁移 0164）、管理员管家读日志能看到错误原文；管家权限按“默认可用、只列例外”一次定全：通用接口工具 list_api_routes/api_get/api_request（写入经确认）、文件 list_files/read_file/search_files（范围不扩）、完整 JSON 日志滚动写入数据目录 logs/、后台调查按只读属性自动纳入工具；ADR 0005 第 3 节改为总表。未推送、未部署。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `53b399cf` | feat(steward): 问题报告卡片、后台问题调查与日志错误原文 |
+| `aa2a1250` | feat(steward): 管家权限按“默认可用、只列例外”一次定全 |
+
+### Status
+
+[OK] **Completed**
