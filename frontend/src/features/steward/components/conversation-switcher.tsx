@@ -9,6 +9,7 @@ import styles from "./panel.module.css";
 import { groupSessions, isRunningItem, sessionStateOf } from "./session-list";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 /** 下拉里最多列出的对话数。 */
 const SWITCHER_LIMIT = 8;
@@ -45,11 +46,11 @@ export function ConversationSwitcher({ name, title, currentId, onAll }: { name: 
     }
   }
   actions.push({ id: "all", label: m.allConversations, icon: <History size={14} />, group: "all", untitledGroup: true, onSelect: onAll });
-  const menu = useMenu({ label: m.switchConversation, actions, matchTriggerWidth: true });
+  const menu = useMenu({ label: m.switchConversation, actions, matchTriggerWidth: true, private: true });
   return (
     <>
       <h2 className={styles.heading}>
-        <button type="button" className={styles.switcher} {...menu.triggerProps} aria-label={m.switcherLabel(name, title === "" ? m.untitled : title)}>
+        <button type="button" className={styles.switcher} {...PRIVATE_PROPS} {...menu.triggerProps} aria-label={m.switcherLabel(name, title === "" ? m.untitled : title)}>
           <span className={styles.name}>{name}</span>
           <span className={styles.session}>{title === "" ? m.untitled : title}</span>
           <ChevronDown className={styles.switcherChevron} size={14} aria-hidden="true" />

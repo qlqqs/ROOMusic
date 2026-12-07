@@ -138,14 +138,12 @@
     "logs": [
       {
         "fields": {
-          "actor_id": "00000000-0000-4000-8000-000000000001",
-          "client_route": "/albums/$groupId",
-          "error_kind": "TypeError",
-          "event": "client.error.reported",
-          "kind": "render",
+          "event": "client.event.reported",
+          "kind": "error",
           "module": "frontend",
-          "msg": "client error reported",
-          "request_id": "sample-request"
+          "msg": "client event reported",
+          "page_id": "page-0123456789abcdef",
+          "user_id": "00000000-0000-4000-8000-000000000001"
         },
         "level": "WARN",
         "time": "2026-01-01T00:00:01Z"
@@ -154,14 +152,12 @@
     "problem_logs": [
       {
         "fields": {
-          "actor_id": "00000000-0000-4000-8000-000000000001",
-          "client_route": "/albums/$groupId",
-          "error_kind": "TypeError",
-          "event": "client.error.reported",
-          "kind": "render",
+          "event": "client.event.reported",
+          "kind": "error",
           "module": "frontend",
-          "msg": "client error reported",
-          "request_id": "sample-request"
+          "msg": "client event reported",
+          "page_id": "page-0123456789abcdef",
+          "user_id": "00000000-0000-4000-8000-000000000001"
         },
         "level": "WARN",
         "time": "2026-01-01T00:00:01Z"
@@ -191,7 +187,7 @@
         "WaitDuration": 0
       },
       "errors": [],
-      "migration_version": 164,
+      "migration_version": 165,
       "read_only_database_pool": null,
       "started_at": "2026-01-01T00:00:00Z",
       "uptime_seconds": 2

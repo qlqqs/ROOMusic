@@ -49,6 +49,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/buildinfo"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
+	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics/clientevents"
 	diagnosticsapi "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
@@ -297,6 +298,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		libraryService.WithDirectoryWatchClock(assembly.directoryWatchClock)
 	}
 	mux := http.NewServeMux()
+	web := httpserver.Frontend(frontend, logger)
 	mux.HandleFunc("GET /healthz", httpserver.HealthHandler)
 	networkproxyapi.Register(mux, guard, networkProxy)
 	var tavilyEndpoint string
@@ -493,10 +495,15 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		proxy: networkProxy, updates: updateService, insights: insightService,
 	}
 	reportSettings.registerReports(diagnosticService, catalogStore, libraryService)
-	diagnosticsapi.Register(mux, guard, diagnosticService, logger)
+	clientEvents := clientevents.New(database, logger)
+	clientPages := clientevents.NewPages(database, web.Build)
+	diagnosticsapi.Register(mux, guard, diagnosticService, clientEvents, clientPages)
+	if database != nil && lifecycle != nil {
+		go clientEvents.RunCleanup(lifecycle)
+	}
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	issueReports := newIssueReports(database, settings, diagnosticService)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {
@@ -553,14 +560,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		return resource.MIMEType, data, err
 	}
 	lanDevices.WithAirPlayArtwork(readArtwork)
-	zonesapi.New(guard, zonesService).WithStreamArtwork(readArtwork).Register(mux)
+	zonesapi.New(guard, zonesService).WithStreamArtwork(readArtwork).WithPagePresence(clientPages).Register(mux)
 	devicesapi.New(guard, lanDevices).Register(mux)
 	dspsettingsapi.New(guard, dspSettingsService, dspsettingsapi.WithIRDeleter(zonesService)).Register(mux)
 	if assembly.backups != nil {
 		backupapi.New(assembly.backups, database, guard, lifecycle).Register(mux)
 	}
 	httpserver.RegisterAPIFallback(mux, httpserver.APINotFoundHandler(mux))
-	mux.Handle("/", httpserver.Frontend(frontend, logger))
+	mux.Handle("/", web)
 	catalogDone := make(chan struct{})
 	catalogOrderDone := make(chan struct{})
 	if database != nil && !assembly.pauseCatalogMaintenance {
@@ -604,7 +611,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil {
 		lifecycleDone = lifecycle.Done()
 	}
-	return &App{trial: trial, steward: supervisor, mux: mux, handler: httpserver.Middleware(logger, mux), library: libraryService,
+	return &App{trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Middleware(logger, mux)), library: libraryService,
 		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
 		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
 }
@@ -715,6 +722,7 @@ func (application *App) WaitForScans(ctx context.Context) error {
 // Degraded 返回数据库不可用时的 handler：健康检查与前端页面照常，/readyz 报告未就绪，所有 /api 请求返回 503。
 func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+	web := httpserver.Frontend(frontend, logger)
 	mux.HandleFunc("GET /healthz", httpserver.HealthHandler)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return false }))
 	mux.HandleFunc("/upnp/streams", http.NotFound)
@@ -722,8 +730,8 @@ func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	httpserver.RegisterAPIFallback(mux, http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 	}))
-	mux.Handle("/", httpserver.Frontend(frontend, logger))
-	return httpserver.Middleware(logger, mux)
+	mux.Handle("/", web)
+	return web.WithAPIBuildHeader(httpserver.Middleware(logger, mux))
 }
 
 // artistResolutionAdapter 在身份变更事务内刷新收藏并收尾已并入艺人的建议。

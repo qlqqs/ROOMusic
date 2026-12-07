@@ -14,6 +14,11 @@ export function newRequestId(): string {
   return `web-${toHex(randomBytes(8))}`;
 }
 
+/** 标签页的诊断编号：page- 加 16 位十六进制，每次加载页面生成一个。后端 clientevents/batch.go 与迁移 0165 按同一格式校验。 */
+export function newPageId(): string {
+  return `page-${toHex(randomBytes(8))}`;
+}
+
 /** 目录操作的幂等键（UUID v4）。每个新的操作意图生成一个，结果未知后的重试沿用同一个。 */
 export function newIdempotencyKey(): string {
   const bytes = randomBytes(16).map((byte, index) => {

@@ -2,6 +2,7 @@
 // 断开按 1、2、5、10 秒退避重连，之后每 10 秒；页面重新可见时立即重连。控制端标签页隐藏 30 秒后断开（HTTP/1.1 每个主机只有 6 条连接），
 // 输出端标签页始终保持（流连着即视为输出端在线）。重连后服务端先发快照，状态靠它对齐，不补发。
 import { failureOf } from "../../../shared/api";
+import { handleProbeCommand } from "../../../shared/diagnostics";
 import { SseParser } from "../../../shared/lib/sse";
 import { decodeStreamEvent, type StreamEvent } from "./decoders";
 
@@ -104,6 +105,11 @@ export class EventStream {
           const { done, value } = await reader.read();
           if (done || this.token !== token) break;
           for (const message of parser.push(decoder.decode(value, { stream: true }))) {
+            // 管家的现场检查借这条流下发，交给页面诊断执行，不属于播放区事件。
+            if (message.event === "diagnostics.probe") {
+              handleProbeCommand(message.data);
+              continue;
+            }
             let event: StreamEvent | null;
             try {
               event = decodeStreamEvent(message.event, message.data);

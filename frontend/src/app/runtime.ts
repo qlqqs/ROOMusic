@@ -1,9 +1,14 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
 import { createBroadcastSessionChannel, createSessionController, syncAccountLocale, type SessionChannel, type SessionController } from "../features/auth";
-import { resetStewardState } from "../features/steward";
+import { curationPrivateQueries } from "../features/curation";
+import { resetStewardState, stewardPrivateQueries } from "../features/steward";
 import { createConnectionMonitor, probeServer, setConnectionReporter, setSessionBoundary, shouldRetryQuery, windowOnline, type ConnectionMonitor } from "../shared/api";
+import { registerProbeSource, setDiagnosticsAuthenticated } from "../shared/diagnostics";
+import { queryCacheSnapshot } from "./query-cache-snapshot";
 import { createAppRouter, type AppRouter } from "./router";
+
+const privateQueries = [...stewardPrivateQueries, ...curationPrivateQueries];
 
 /** 页面重新可见时，距上次核对超过这么久才重新核对会话。 */
 const VISIBILITY_RECHECK_MS = 30_000;
@@ -34,7 +39,8 @@ export type AppRuntimeOptions = {
  * - 会话状态一变就重新执行路由守卫（登录后离开登录页、会话失效后去登录）；
  * - 离开已登录状态时先取消再清空全部查询与写操作缓存，随后才渲染新状态；管家进行中的回答一并中止；
  * - 页面重新可见时核对会话；
- * - 已登录时界面语言同步到账号（管家按账号语言写）。
+ * - 已登录时界面语言同步到账号（管家按账号语言写）；
+ * - 页面诊断（main.tsx 安装）跟着登录状态上传，现场检查能读到查询缓存，管家的私人内容不进记录。
  */
 export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
   const queryClient = new QueryClient({
@@ -56,6 +62,10 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
   setSessionBoundary({ currentGeneration: session.currentGeneration, onUnauthorized: session.handleUnauthorized });
   const stopRouting = session.subscribe(() => void router.invalidate());
   const stopLocaleSync = syncAccountLocale(session);
+  const syncDiagnostics = () => setDiagnosticsAuthenticated(session.getSnapshot().status === "authenticated");
+  syncDiagnostics();
+  const stopDiagnosticsSync = session.subscribe(syncDiagnostics);
+  const stopCacheSource = registerProbeSource("cache", () => queryCacheSnapshot(queryClient, privateQueries));
   const stopCleanup = session.onEnded(() => {
     resetStewardState();
     void queryClient.cancelQueries();
@@ -76,6 +86,8 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stopRouting();
       stopLocaleSync();
+      stopDiagnosticsSync();
+      stopCacheSource();
       stopCleanup();
       setSessionBoundary(null);
       setConnectionReporter(null);

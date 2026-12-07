@@ -21,3 +21,4 @@ export { SourcePills, SourceTable, sourcesVerdict } from "./components/source-ta
 export { CurationBulkMenu, ReleaseCorrections, ReleaseRelaxedMatch } from "./components/done-sections";
 export { RecheckButton } from "./components/release-match-results";
 export { useReleaseMatchResults } from "./hooks/use-curation";
+export { curationPrivateQueries } from "./query-keys";

@@ -5,7 +5,6 @@ import { expect, test } from "./support/fixtures";
 const repo = "https://github.com/qlqqs/ROOMusic";
 const commit = "b6654580039af4cd484397f8d5d42de14eca3641";
 const diagnosticsPath = "/api/v1/admin/diagnostics";
-const clientErrorsPath = "/api/v1/diagnostics/client-errors";
 
 for (const width of [1440, 375]) {
   test(`管理员的关于页显示版本并复制诊断信息 @${width}px`, async ({ page, context, backend }) => {
@@ -62,23 +61,3 @@ for (const width of [1440, 375]) {
     expect(mock.calls.filter(({ path }) => path === diagnosticsPath || path === "/api/v1/system/version")).toHaveLength(0);
   });
 }
-
-test("浏览器上报成员的页面错误并忽略原生 AbortError", async ({ page, backend }) => {
-  const mock = await backend.start({ signedInAs: "listener" });
-  await page.goto("/settings/about?source=feedback");
-  await expect(page.getByRole("region", { name: "ROOMusic" })).toBeVisible();
-
-  const response = page.waitForResponse((candidate) => new URL(candidate.url()).pathname === clientErrorsPath);
-  await page.evaluate(() => {
-    window.dispatchEvent(new PromiseRejectionEvent("unhandledrejection", {
-      promise: Promise.resolve(),
-      reason: new DOMException("请求取消", "AbortError"),
-    }));
-    const error = new TypeError("页面读取失败");
-    window.dispatchEvent(new ErrorEvent("error", { error, message: error.message }));
-  });
-  expect((await response).status()).toBe(204);
-  expect(mock.calls.filter(({ path }) => path === clientErrorsPath).map(({ method, body }) => ({ method, body }))).toEqual([
-    { method: "POST", body: { kind: "error", name: "TypeError", message: "页面读取失败", route: "/settings/about" } },
-  ]);
-});

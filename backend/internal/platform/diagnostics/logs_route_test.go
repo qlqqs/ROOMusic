@@ -6,16 +6,8 @@ import (
 	"testing"
 )
 
-func TestDiagnosticLogClientRouteRedaction(t *testing.T) {
+func TestDiagnosticLogRouteTemplateRedaction(t *testing.T) {
 	for _, tc := range []struct{ key, input, want string }{
-		{"client_route", "/albums/$groupId", "/albums/$groupId"},
-		{"client_route", "/settings/about", "/settings/about"},
-		{"client_route", "/", "/"},
-		{"client_route", "/me/", "/me/"},
-		{"client_route", "/$", "/$"},
-		{"client_route", "/albums/123", "[redacted]"},
-		{"client_route", "/albums/30000000-0000-4000-8000-000000000001", "[redacted]"},
-		{"client_route", "/settings/sk-synthetic", "[redacted]"},
 		{"route_template", "GET /api/v1/releases/{id}", "GET /api/v1/releases/{id}"},
 		{"route_template", "/readyz", "/readyz"},
 		{"route_template", "<unmatched>", "<unmatched>"},
@@ -41,7 +33,7 @@ func TestDiagnosticLogHandlerDoesNotDuplicateForSameRing(t *testing.T) {
 	output := &c9Handler{}
 	wrapped := NewHandler(output, ring)
 	logger := slog.New(NewHandler(wrapped, ring))
-	logger.Warn("client error reported", "event", "client.error.reported")
+	logger.Warn("client event reported", "event", "client.event.reported")
 
 	if len(output.records) != 1 {
 		t.Errorf("原 Handler 收到 %d 条日志，期望 1 条", len(output.records))

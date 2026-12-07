@@ -14,6 +14,7 @@ import { SessionList } from "./session-list";
 import styles from "./steward-page.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 /** 与外壳一致：窄于 768px 时对话与列表分两屏。 */
 const NARROW = "(max-width: 767px)";
@@ -154,7 +155,7 @@ function ConversationHeader({
   return (
     <header className={styles.head}>
       {narrow ? <Button variant="icon" icon={<Menu size={20} />} label={m.allConversations} onClick={onShowList} /> : null}
-      <h1 className={styles.title}>{title === "" ? name : title}</h1>
+      <h1 className={styles.title} {...PRIVATE_PROPS}>{title === "" ? name : title}</h1>
       {data?.kind === "curation" ? <StatusTag tone="neutral">{m.curation}</StatusTag> : data?.kind === "diagnosis" ? <StatusTag tone="neutral">{m.diagnosis}</StatusTag> : null}
       {narrow ? <Button variant="icon" icon={<Plus size={20} />} label={m.newConversation} onClick={onNew} /> : null}
       {!narrow && data !== undefined ? (

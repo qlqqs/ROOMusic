@@ -203,13 +203,10 @@ Authorization Basic/Token/Bearer、Cookie、裸 sk-/sk-ant- 密钥和无协议 u
 
 进程入口在装配应用前为同一日志环启用 `<数据目录>/logs/roomusic.log`。文件接收原 JSON Handler 已编码的完整记录，逐个处理同名字段，按键及字符串内容屏蔽凭据。持久日志按 `persistentCredentialExempt` 保留计量字段和令牌记录 ID `token_id`。当前文件以追加模式打开，写入将超过 20 MiB 时依次改名为 `.1`、`.2`，保留含当前文件在内的三份。创建、追加或滚动失败时停用文件输出，原 JSON Handler 释放输出锁后通过同一 logger 告警一次。启用文件前的记录仍进入标准输出与日志环。实例备份使用 `pg_dump`，只备份数据库。
 
-页面报错接口成功接收一条上报时记一条 WARN，固定消息为 `client error reported`。
-属性包括 `event=client.error.reported`、`module=frontend`、`kind`、`error_kind`（错误类名）、
-`actor_id`、`request_id`、`client_route` 和 `message`。自由正文 `message` 同时进入管理员可读的脱敏详情。
-环中 `msg` 是固定消息。通过凭据检查后，`client_route` 可原样保留根路径 `/` 或符合模板结构的完整路径，可带末尾斜杠。
-每段可以是单独的 `$`、以 `$` 开头的参数名（首字符为英文字母，其后可含英文字母或数字），或以单个连字符分隔的小写英文单词。
-例如 `/albums/$groupId`、`/settings/about` 原样入环，含数字编号或查询串的值记为 `[redacted]`。
-超额或无效上报只走通用 HTTP 完成日志，不产生页面报错事件。
+浏览器诊断记录成功入库后，其中的错误、失败的请求、资源与媒体事件各记一条 WARN，固定消息为 `client event reported`。
+属性只有 `event=client.event.reported`、`module=frontend`、`kind`、`user_id`、`page_id`，有状态码时加 `status`，
+请求 ID 符合 `web-` 加 16 位十六进制或 `req-` 加数字时加 `request_id`。错误正文、地址和响应体不进日志，只在 `client_diagnostic_events` 里。
+超额或无效的批次只走通用 HTTP 完成日志，不产生这条事件。
 接口权限、限流和导出内容见[问题反馈诊断合同](./diagnostics-contracts.md)。
 
 成功的管家配置写入（含分区设置和套用 PEQ）记一条 INFO：

@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, us
 import styles from "./composer.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 type ComposerProps = {
   value: string;
@@ -71,6 +72,7 @@ export function Composer({ value, onChange, placeholder, running, queueable = fa
         <textarea
           ref={textarea}
           className={styles.input}
+          {...PRIVATE_PROPS}
           rows={2}
           value={value}
           placeholder={placeholder}

@@ -4,7 +4,6 @@ import { decodeRootList, type DiagnosticsPageDTO, type RootListItemDTO, type Roo
 import type { RecentReleaseDTO } from "../../src/features/listening/api/decoders";
 import type { MemberDTO } from "../../src/features/members/api/decoders";
 import { loadApiSample, sampleBody } from "../../src/test/api-samples";
-import { clientErrorResponder } from "../../src/test/diagnostics-data";
 import {
   albumGroups,
   catalogDataOf,
@@ -157,8 +156,10 @@ export type ApiMock = CatalogData & {
   recentPlays: RecentReleaseDTO[];
   /** 是否有任何播放记录：true 而 recentPlays 为空表示播放过的曲目都已不在资料库里。清除历史后为 false。 */
   hasPlayHistory: boolean;
-  /** 已收到的接口调用，按先后顺序。 */
+  /** 已收到的接口调用，按先后顺序；页面诊断的上传不在其中（见 clientDiagnostics）。 */
   calls: RecordedCall[];
+  /** 页面诊断的上传（client-events 的请求体）与现场检查的回传（原始 multipart 文本），按先后顺序。 */
+  clientDiagnostics: { path: string; body: unknown }[];
   /** 会话在服务端失效（过期或被撤销）：之后的受保护请求得到 401。 */
   expireSession: () => void;
   /** 预置一个扫描；缺省是运行中，withActive 为 true 时同时作为活动扫描。 */
@@ -231,6 +232,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     scanOutcome: "succeeded",
     forbid: new Set(),
     calls: [],
+    clientDiagnostics: [],
     expireSession: () => {
       mock.session = null;
     },
@@ -331,16 +333,10 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     mock.operations.unshift({ id: uuidOf("b", counter++), created_at: now(), ...item });
   };
 
-  const respondToClientError = clientErrorResponder();
   const handle = (method: string, path: string, headers: Record<string, string>, body: unknown, search: URLSearchParams, requestOrigin: string, invalidJSON: boolean, requestURL: URL): Handled => {
     const key = `${method} ${path}`;
     if (key === "GET /api/v1/admin/diagnostics") {
       return guarded(method, path, true, () => ({ status: 200, body: sampleBody("diagnostics/admin"), headers: { "Cache-Control": "no-store" } }));
-    }
-    if (key === "POST /api/v1/diagnostics/client-errors") {
-      if (headers["origin"] === undefined) return sample("errors/personal-origin-required");
-      if (headers["origin"] !== requestOrigin) return sample("errors/origin-forbidden");
-      return respondToClientError(viewer()?.id ?? null, body, invalidJSON);
     }
     if (mock.artists !== null && /^\/api\/v1\/(artists(?:\/|$)|artist-candidates$)/.test(path)) {
       const artists = mock.artists;
@@ -753,13 +749,32 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
   await context.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    // 页面诊断的上传与现场检查的回传：单独收下（204），不混进各用例核对的 calls。
+    if (request.method() === "POST" && (url.pathname === "/api/v1/diagnostics/client-events" || /^\/api\/v1\/diagnostics\/probes\/[^/]+\/result$/.test(url.pathname))) {
+      if (viewer() === null) {
+        const unauthorized = loadApiSample("errors/unauthorized");
+        await route.fulfill({ status: unauthorized.status, contentType: "application/json", body: JSON.stringify(unauthorized.body) });
+        return;
+      }
+      const raw = request.postData();
+      let uploaded: unknown = raw;
+      if (url.pathname.endsWith("client-events") && raw !== null) {
+        try {
+          uploaded = JSON.parse(raw) as unknown;
+        } catch {
+          uploaded = raw;
+        }
+      }
+      mock.clientDiagnostics.push({ path: url.pathname, body: uploaded });
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
     let body: unknown;
     let invalidJSON = false;
     try {
       // Playwright 对无请求体也返回 null，必须与显式 JSON null 区分，心形 PUT/DELETE 合法地不带 body。
       const raw = request.postData();
       body = raw === null ? undefined : url.pathname === `${PLUGINS_API}/preview` ? raw : request.postDataJSON();
-      if (url.pathname === "/api/v1/diagnostics/client-errors" && raw !== null) invalidJSON = Buffer.byteLength(raw) > 4096;
     } catch {
       invalidJSON = true;
       body = undefined;

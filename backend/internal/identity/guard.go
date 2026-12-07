@@ -141,45 +141,41 @@ func (guard *Guard) RequireSameOrigin(responseWriter http.ResponseWriter, reques
 		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_required", i18n.T("无法验证请求来源。", "Couldn't verify the request origin."))
 		return false
 	}
-	if guard.allowedOrigins != nil || guard.sameHost {
-		if _, trusted := guard.trustedOrigin(request); !trusted {
-			guard.logRejectedOrigin(request)
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
-			return false
-		}
+	if guard.OriginTrusted(request, origin) {
 		return true
+	}
+	if guard.allowedOrigins != nil || guard.sameHost {
+		guard.logRejectedOrigin(request)
+	}
+	httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
+	return false
+}
+
+// OriginTrusted 按当前实例的来源模式判断浏览器来源，与写请求校验共用规则。
+func (guard *Guard) OriginTrusted(request *http.Request, origin string) bool {
+	if guard.allowedOrigins != nil || guard.sameHost {
+		_, trusted := guard.trustedOrigin(request, origin)
+		return trusted
 	}
 	originURL, err := url.Parse(origin)
 	if err != nil || originURL.User != nil || originURL.Path != "" || originURL.RawQuery != "" || originURL.Fragment != "" {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
 		return false
 	}
 	allowedScheme := "http"
 	if guard.secureCookies {
 		allowedScheme = "https"
 	}
-	if originURL.Scheme != allowedScheme {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
-		return false
-	}
+	host := request.Host
 	if guard.publicURL != "" {
 		publicURL, _ := url.Parse(guard.publicURL)
-		if originURL.Host != publicURL.Host {
-			httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
-			return false
-		}
-		return true
+		host = publicURL.Host
 	}
-	if originURL.Host != request.Host {
-		httpserver.WriteError(responseWriter, request, http.StatusForbidden, "origin_forbidden", i18n.T("请求来源不受信任。", "The request comes from an untrusted origin."))
-		return false
-	}
-	return true
+	return originURL.Scheme == allowedScheme && originURL.Host == host
 }
 
 // trustedOrigin 返回已规范化且被当前模式接受的来源；仅用于清单模式与主机一致模式。
-func (guard *Guard) trustedOrigin(request *http.Request) (string, bool) {
-	origin, err := weborigin.ParseRequest(request.Header.Get("Origin"))
+func (guard *Guard) trustedOrigin(request *http.Request, raw string) (string, bool) {
+	origin, err := weborigin.ParseRequest(raw)
 	if err != nil {
 		return "", false
 	}
@@ -228,7 +224,7 @@ func (guard *Guard) cookieSecure(request *http.Request) bool {
 	if guard.allowedOrigins == nil && !guard.sameHost {
 		return guard.secureCookies
 	}
-	origin, trusted := guard.trustedOrigin(request)
+	origin, trusted := guard.trustedOrigin(request, request.Header.Get("Origin"))
 	return trusted && strings.HasPrefix(origin, "https://")
 }
 

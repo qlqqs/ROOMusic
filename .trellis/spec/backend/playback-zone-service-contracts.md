@@ -143,7 +143,7 @@ func (s *Service) AfterFunc(time.Duration, func()) Timer
 | `POST /outputs/{session_id}/release` | `{stream_seq:integer?,stream_seconds:number}` | `204`；未知会话也成功 |
 | `GET /zones/{zone_id}/streams/{seq}` | 无 | `200` 原始音频 |
 | `GET /zones/{zone_id}/streams/{seq}/{file}` | 无 | HLS 播放列表、初始化段或分片；经 `GetHLSMedia` 取得，可重复取，见协议 §5.2 |
-| `GET /events[?output_session=UUID]` | 无 | SSE，首条 `snapshot` |
+| `GET /events[?output_session=UUID][&page=页面编号]` | 无 | SSE，首条 `snapshot` |
 
 - `kind` 为 `status/ended/fault`；状态为 `loading/playing/paused/buffering`；故障为 `autoplay_blocked/stream_lost`，非故障回报的 `fault` 为 null。
 - 两条长响应路由的 HEAD 在鉴权后返回 `405 method_not_allowed`、`Allow: GET`，不订阅、不取流；防止 Go 的 GET 隐式匹配 HEAD 消耗单次流。
@@ -152,7 +152,7 @@ func (s *Service) AfterFunc(time.Duration, func()) Timer
 - 流只允许当前/接续且各取一次，忽略 Range；原样读取 Body，每次最多 32 KiB，读到即写出并 Flush。
   头为实际 MIME、`Accept-Ranges: none`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Accel-Buffering: no`，无 Content-Length。
 - 客户端取消使 handler 返回，不关闭会话；唯一 reader 如阻塞在 Read，等会话 Close 后 EOF 结束，不加额外回收定时器。
-- SSE 为 `event: 类型\ndata: 单行JSON\n\n`，不带 id；类型为 `snapshot/zone/queue/device/device_removed`。
+- SSE 为 `event: 类型\ndata: 单行JSON\n\n`，不带 id；类型为 `snapshot/zone/queue/device/device_removed`，另有管家现场检查的 `diagnostics.probe`（由注入的 `PagePresence` 送来，`page` 参数登记在线页面，合同见[诊断合同](./diagnostics-contracts.md)“现场检查”；播放区不依赖诊断包）。
   每 15 秒 `: ping\n\n`，每 60 秒重新认证，失败结束流而不是往流里追加 JSON 错误信封。
 - 当前有效 `output_session` 的订阅维持在线；缺省、无效、其他用户的会话参数按普通控制流处理，不泄漏他人会话。
 - 订阅容量 64，满即断开；队列变化先于状态变化，重连靠全量快照而非重放。

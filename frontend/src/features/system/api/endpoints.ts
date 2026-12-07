@@ -7,7 +7,6 @@ import {
   decodeBuildInfo,
   decodeCurationReport,
   decodeDiagnosticsReport,
-  decodeNoContent,
   decodeRetentionSave,
   decodeUpdateCheck,
   type BackupCommandDTO,
@@ -77,12 +76,4 @@ export function fetchDiagnostics(signal?: AbortSignal): Promise<ApiResponse<Diag
 /** 专辑整理报告（仅管理员）：组内各版本的整理依据、外部对应与每个文件的原始标签，供反馈整理问题时附上。 */
 export function fetchCurationReport(groupId: string, signal?: AbortSignal): Promise<ApiResponse<ReportText>> {
   return apiRequest({ method: "GET", path: `/api/v1/admin/diagnostics/release-groups/${encodeURIComponent(groupId)}`, signal }, decodeCurationReport);
-}
-
-export type ClientErrorKind = "error" | "unhandledrejection" | "render";
-export type ClientErrorReport = { kind: ClientErrorKind; name: string; message: string; route: string };
-
-/** 上报一次页面报错（任何已登录用户）。页面卸载前也要发出，所以 keepalive。 */
-export function postClientError(report: ClientErrorReport): Promise<ApiResponse<null>> {
-  return apiRequest({ method: "POST", path: "/api/v1/diagnostics/client-errors", body: report, keepalive: true }, decodeNoContent);
 }

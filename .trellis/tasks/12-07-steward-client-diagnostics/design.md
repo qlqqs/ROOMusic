@@ -19,7 +19,7 @@
 
 | 来源 | 做法 | 记录内容 |
 | --- | --- | --- |
-| 接口与其他请求 | 全局包装 `window.fetch` 和 `XMLHttpRequest`，不在各功能里埋点；`apiRequest` 另把解码失败的细节按请求 ID 补进同一条 | 方法、路径（查询串经屏蔽）、状态码、耗时、请求与响应大小、`X-Request-ID`。失败时（网络错误、非 2xx、非 JSON、解码失败）另记全部响应头（Set-Cookie 除外）、响应体前 64 KiB、请求体前 16 KiB（键名屏蔽）、解码失败的字段路径与原因 |
+| 接口与其他请求 | 全局包装 `window.fetch` 和 `XMLHttpRequest`，不在各功能里埋点，失败只按状态码判断（网络错误、4xx、5xx）；状态码正常但内容不能用（非 JSON、信封或解码失败）只有请求层知道，由 `apiRequest` 记一条 `invalid_response`，带原因、字段路径与响应体开头 | 方法、路径（查询串经屏蔽）、状态码、耗时、请求与响应大小、`X-Request-ID`。失败时（网络错误、非 2xx、非 JSON、解码失败）另记全部响应头（Set-Cookie 除外）、响应体前 64 KiB、请求体前 16 KiB（键名屏蔽）、解码失败的字段路径与原因 |
 | 成功请求聚合 | 同一方法、路由、状态码的成功请求在 60 秒窗口内合并成一条 | 次数、最短、最长、平均耗时；轮询不会刷屏 |
 | 流式连接 | 包装层识别 `text/event-stream` 与管家运行流 | 打开、断开（原因）、重连次数 |
 | JS 错误 | `error`、`unhandledrejection`，React 根的 `onCaughtError`/`onUncaughtError` | 类名、消息、完整调用栈、组件栈 |
@@ -29,23 +29,27 @@
 | 操作轨迹 | 路由订阅，`click` 捕获阶段取最近的按钮或链接的读屏名，提示组件与错误提示组件上报 | 路由模板与实际路径、按钮名、用户看到的提示与报错文字 |
 | 环境 | 启动时、变化时（在线状态、可见性、窗口尺寸、语言）记一条 | 前端构建号与后端是否一致、浏览器、平台、屏幕、视口、设备像素比、语言、时区、`isSecureContext`、`location.origin`、Service Worker、存储用量与配额、`navigator.connection` |
 
-前端构建号：取页面入口脚本的文件名（Vite 产物带内容哈希，如 `index-abc123.js`，由 `import.meta.url` 得到）。后端启动时从内嵌的 `web/dist/index.html` 解析出入口脚本文件名，在每个 `/api/` 响应上加头 `X-RooMusic-Frontend`。前端比较两者，不一致说明标签页还停在升级前的旧页面。所有用户都能拿到，不依赖只给管理员的版本接口。访问地址是否被信任由后端判断：上传时按现有 Origin 信任规则记 `origin_trusted`。
+前端构建号：取页面入口脚本的文件名（Vite 产物带内容哈希，如 `index-abc123.js`，由页面里 `script[type=module][src]` 的地址得到）。后端启动时从内嵌的 `web/dist/index.html` 解析出入口脚本文件名，在每个 `/api/` 响应上加头 `X-RooMusic-Frontend`。前端比较两者，不一致说明标签页还停在升级前的旧页面。所有用户都能拿到，不依赖只给管理员的版本接口。访问地址是否被信任由后端判断：上传时按现有 Origin 信任规则记 `origin_trusted`。
 
 上传：
 - 每 15 秒、页面隐藏、`pagehide` 时，把环里未上传的部分用 `fetch keepalive` 发到 `POST /api/v1/diagnostics/client-events`。
 - 未登录时只缓存在 `sessionStorage`（至多 500 条）；登录后连同原时间戳一起上传。不开放匿名上传入口。
 - 上传请求本身不记录，避免循环。
 
-## 3. 屏蔽（前端先做，后端再做一遍）
+## 3. 屏蔽
 
-- 网址：查询参数名匹配 `token|key|sig|signature|password|secret|auth|code` 的值替换成 `[redacted]`；网址里的用户名和密码去掉。
-- 请求头：不记 `Authorization`、`Cookie`；响应头不记 `Set-Cookie`。
-- 请求体与 JSON 响应体：键名匹配 `password|secret|token|key|credential|pin|cipher` 的值替换成 `[redacted]`。
-- 私人正文：管家对话、消息、记忆相关路由（`/api/v1/me/steward/conversations*`、`/memories*` 等，清单写在代码里）不记请求体和响应体，只记元数据。
-- 页面内容：显示对话正文、记忆正文的元素加 `data-diagnostics-private`。读页面文字时这些元素替换成“[已屏蔽]”，截图时盖色块；密码输入框的值任何时候都不读。
-- 前端缓存：管家对话和记忆的查询结果只给键名和条数。
-- 本地存储：键名匹配上面规则的值屏蔽。
-- 后端入库前用 `diagnostics.Redactor` 的通用凭据规则再过一遍字符串字段。
+每条规则在一处定义；凭据键名规则要在浏览器和服务器各执行一次，前后端各一份，两边注释互指，改动时一起改。
+
+| 规则 | 唯一定义处 | 作用点 |
+| --- | --- | --- |
+| 凭据样式的键名与查询参数（`password`、`token`、`secret`、`cookie`、`api_key`、`^key$`、`^pin$`、`^code$` 等）的值换成 `[redacted]`；网址去掉用户名与密码；不记 `Authorization`、`Cookie`、`Set-Cookie` | 前端 `shared/diagnostics/redact.ts` 的 `SECRET_KEY`，后端 `clientevents/redact.go` 的 `clientCredentialKey` 与之相同（不用诊断包按子串匹配 `key` 的 `CredentialKey`，免得抹掉 `sort_key` 等普通字段） | 上传前的所有记录、现场检查结果；后端入库前与收到检查结果后再执行一遍 |
+| 通用凭据文本（`diagnostics.RedactCredentials`） | 后端诊断包 | 入库前与现场检查结果回传后对所有字符串再过一遍 |
+| 管家对话与记忆接口（`/api/v1/me/steward/conversations…`、`/api/v1/me/steward/memories…`）的请求体与响应体不入库；现场检查的 `fetch` 拒绝这些路径 | 后端 `clientevents/privacy.go` 的 `privatePrefixes` | 入库时去掉匹配路径的 `request_body`、`response_body`；检查结果里 `fetch` 的 `path` 或 `final_url` 命中时去掉 `body`；下发探测前校验 |
+| 页面上的私人元素：管家对话正文、输入框、会话标题与切换菜单、记忆正文与编辑框展开 `PRIVATE_PROPS`（`data-diagnostics-private`） | 属性与选择器定义在 `shared/diagnostics/redact.ts`，各元素所在组件标注 | 页面文字写成 `[private]`；截图盖灰块；操作轨迹与提示文字里写成 `[private]` |
+| 查询缓存里的管家对话、会话、记忆、引用，整理对话 | `features/steward/query-keys.ts` 的 `stewardPrivateQueries`、`features/curation/query-keys.ts` 的 `curationPrivateQueries`，由 `app/runtime.ts` 传给 `queryCacheSnapshot` | 现场检查的 `cache` 项只给键名与条数 |
+| 密码输入框 | 前端采集器 | 任何时候只给“空/已填” |
+
+后端校验现场检查路径时先规范化：拒绝含 `.`、`..` 段、编码斜杠（`%2f`）、编码点（`%2e`）或编码反斜杠（`%5c`）的路径，再按前缀匹配私人路径清单。
 
 ## 4. 存储
 
@@ -93,7 +97,7 @@
 - 等待结果至多 20 秒，超时返回“页面没有响应”（页面关闭或休眠），探测记为超时。
 - 页面执行时不发任何写请求。`fetch` 检查只允许 GET、HEAD，由执行器和后端在下发前双重校验。
 - 截图库用 `modern-screenshot`（或同类、无运行时依赖、按需动态加载，不进首屏包），实现前核对许可证并登记第三方声明。
-- 检查其他成员的页面时，对方页面弹出提示：“管理员正在检查这个页面”，同一页面 1 分钟内只提示一次。检查管理员自己的页面不提示。
+- 被检查的页面不弹提示（2026-12-07 用户决定），每次检查都写审计表。
 
 工具定义：`MinRole: admin`、`Scope: read`、`Untrusted: true`（页面文字和响应体可能来自曲库标签），`MaxOutputBytes` 调到 512 KiB。截图复用管家看封面的图片通道（`CanViewImages`）；模型不支持看图时只返回截图的尺寸和“当前模型不能看图”。
 
@@ -102,7 +106,7 @@
 - `backend/internal/steward/skills/diagnostics.md` 增加一节“浏览器端问题”：先用 `query_database` 查 `client_diagnostic_events`（按请求 ID、用户、时间），再用 `probe_client_page` 现场核实；附三张表的列说明和几条常用查询。
 - ADR 0005 修订：
   - 第 3 节：所有登录用户浏览器端的请求、错误、操作轨迹和环境，对管理员的管家可读；对话与记忆正文屏蔽。
-  - 第 4 节：现场探测是固定的只读检查，不能执行任意代码；检查其他成员的页面有提示，有审计记录。
+  - 第 4 节：现场探测是固定的只读检查，不能执行任意代码；检查其他成员的页面不提示，有审计记录。
   - 第 7 节：剩余风险“截图与页面文字可能包含屏幕上的其他个人信息”。
 
 ## 7. 接口登记
@@ -160,7 +164,7 @@
 - `route` 是实际路径（不含查询串），至多 512 字符；`request_id`、`status` 可为 null。
 - `events` 1 到 200 条；`occurred_at` 不早于 30 天前，不晚于收到时间后 5 分钟。
 - `page` 按 `page_id` 插入或更新（`last_seen_at` 取收到时间）；页面已属于其他用户时拒绝。后端另记 `backend_version`（`buildinfo`）和 `origin_trusted`。
-- 后端对所有字符串值再过一遍 `Redactor`。
+- 后端对所有字符串值再过一遍 `diagnostics.RedactCredentials`。
 - 成功返回 204。格式错误返回 `400 invalid_json` 或 `400 invalid_client_events`。超过额度时仍返回 204，丢弃本批，并补记或累加一条 `dropped`（`data.count`）。
 
 ### 推送通道
@@ -170,10 +174,9 @@
 
 ```
 event: diagnostics.probe
-data: {"probe_id":"<uuid>","checks":["fetch","page","screenshot"],"fetch":{"method":"GET","path":"/api/v1/admin/upnp/devices","accept":"application/json"},"notify":true}
+data: {"probe_id":"<uuid>","checks":["fetch","page","screenshot"],"fetch":{"method":"GET","path":"/api/v1/admin/upnp/devices","accept":"application/json"}}
 ```
 
-- `notify` 为 true 表示检查者不是页面的主人，页面要弹出提示。
 - `fetch` 只在 `checks` 含 `fetch` 时出现：`method` 为 `GET` 或 `HEAD`，`path` 以 `/` 开头、不以 `//` 开头，至多 2048 字符。
 
 ### `POST /api/v1/diagnostics/probes/{probe_id}/result`

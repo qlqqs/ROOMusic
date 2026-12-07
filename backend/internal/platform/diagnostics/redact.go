@@ -24,12 +24,6 @@ func redactField(value, key string) string {
 		return "[redacted]"
 	}
 	value = uriPattern.ReplaceAllString(value, "[redacted]")
-	if key == "client_route" {
-		if clientRoutePattern.MatchString(value) {
-			return value
-		}
-		return "[redacted]"
-	}
 	if key == "route_template" && (value == "<unmatched>" || routePattern.MatchString(value)) {
 		return value
 	}

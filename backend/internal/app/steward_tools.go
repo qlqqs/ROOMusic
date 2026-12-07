@@ -98,6 +98,7 @@ func (services stewardToolServices) configuredTools(configuration *stewardConfig
 	}
 	definitions = append(definitions, librarytools.ConfigTools(services.scans, configuration.reservedPaths, services.logger)...)
 	definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
+	definitions = append(definitions, diagnostictools.ClientPageTools(configuration.clientPages)...)
 	definitions = append(definitions, backuptools.StewardTools(configuration.backups, services.database, services.logger)...)
 	definitions = append(definitions, identitytools.StewardTools(services.database, services.logger, services.cancelUser, configuration.forgetPassword)...)
 	definitions = append(definitions, playbacktools.StewardTools(configuration.audio, catalog.NewStore(services.database), configuration.progress)...)

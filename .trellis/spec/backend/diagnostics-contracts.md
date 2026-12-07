@@ -52,29 +52,40 @@
 
 单组最多读取 300 个不同文件；超额文件仅列根 ID、相对路径、扫描状态和省略标记，顶层 `truncated` 为 true。报告使用 30 秒的总读取期限。文件读取超时保留此前的结果，尚未完成的文件标记 `timeout`。文件不存在标记 `file_not_found`、无法解析标记 `invalid_file`、其他读取失败标记 `file_unavailable`。
 
-## 已登录用户上报页面报错
+## 浏览器诊断事件
 
-`POST /api/v1/diagnostics/client-errors` 先通过 `RequireSameOrigin` 校验来源，再验证已登录用户。
-缺少 Origin 返回 `403 origin_required`，来源不受信任返回 `403 origin_forbidden`，会话无效返回 `401 unauthorized`。
+`POST /api/v1/diagnostics/client-events` 先用 `RequireSameOrigin` 检查来源，再验证登录。缺少 Origin 返回 `403 origin_required`，来源不受信任返回 `403 origin_forbidden`，会话无效返回 `401 unauthorized`。此端点与现场检查的回传接口都登记在通用接口工具的排除表。
 
-请求为单个 UTF-8 JSON 对象，整个请求体上限 4096 字节。以下四项均为必填字符串。
+请求是至多 1 MiB 的 UTF-8 JSON 对象，含 `page` 和 1 到 200 条 `events`。字段名区分大小写。结构化字段中的未知键、重复键、尾随 JSON 或超限请求返回 `400 invalid_json`，事件约束或页面归属不符返回 `400 invalid_client_events`。页面和事件的时间均为 RFC 3339。
 
-| 字段 | 约束 |
+| 对象 | 字段和约束 |
 | --- | --- |
-| `kind` | `error`、`unhandledrejection`、`render` 之一 |
-| `name` | 错误类名，匹配 `^[A-Za-z][A-Za-z0-9_$]{0,63}$` |
-| `message` | 最多 500 个 Unicode 码点，允许空串 |
-| `route` | 前端路由模板，匹配 `^/[A-Za-z0-9_$./-]{0,199}$`，例如 `/albums/$groupId` |
+| `page` | `page_id` 为 `page-` 加 16 位小写十六进制，另含 `started_at`、`frontend_build`、`user_agent`、`origin`、至多 16 KiB 的 JSON 对象 `environment` |
+| `events[]` | `occurred_at` 介于收到前 30 天与收到后 5 分钟之间，`route` 保存至多 512 字符的实际路径，`request_id`、`status` 允许 null，`data` 是至多 96 KiB 的 JSON 对象 |
+| `kind` | `request`、`request_summary`、`stream`、`error`、`console`、`resource`、`media`、`action`、`notice`、`environment`、`dropped` |
 
-成功返回 204，响应体为空。请求超限、编码或 JSON 无效、未知键、重复键及尾随 JSON 返回 `400 invalid_json`；缺少字段或字段值不符合约束返回 `400 invalid_client_error`。
-每个用户在滚动的 10 分钟内最多成功上报 20 条。超额返回 `429 client_errors_throttled`。额度按用户 ID 在单个应用进程内计数，重启后清空。
-所有错误采用统一信封 `{error: {code, message}, request_id}`。
+后端按认证用户确定页面归属，保存服务端收到时间、构建版本和按实例来源规则计算的 `origin_trusted`。每批在一个事务中更新页面与事件。同一用户在滚动 10 分钟内可写入 3000 条。超额时整批丢弃，补记或累加服务端 `dropped` 事件的 `data.count`。两种结果均返回空的 204。
 
-每次成功上报产生一条 `client.error.reported` WARN，记录固定消息、用户和请求 ID、错误类别、类名、模板和正文。
-stdout 的 JSON 含用户提供的 `message`，持久 JSON 与管理员日志详情保留经凭据屏蔽的正文，诊断导出仅含白名单字段。`client_route` 经通用凭据脱敏后，整体匹配 `^/$|^(/(\$[A-Za-z][A-Za-z0-9]*|\$|[a-z]+(-[a-z]+)*))+/?$` 时原样保留，否则记为 `[redacted]`。
-例如 `/albums/$groupId` 原样保留，含数字资源编号的 `/albums/123` 会脱敏。限流拒绝不产生这条 WARN。
+入库前逐层处理 JSON：凭据样式的键（`clientevents/redact.go` 的 `clientCredentialKey`，与前端 `redact.ts` 的 `SECRET_KEY` 同一条规则）有值时写 `[redacted]`，字符串经 `diagnostics.RedactCredentials`，移除认证和 Cookie 头。对话与记忆接口的私人路径清单由 `clientevents` 维护。请求地址、最终地址或事件路由命中时，已有的 `request_body` 和 `response_body` 改存 `{"omitted":"private"}`。错误、失败的请求、资源及媒体事件在成功提交后写入 `client.event.reported` WARN，日志只含类别、标识和状态等白名单元数据。
 
-接口样本位于 `backend/internal/app/testdata/api-samples/diagnostics/`，由现有 API 样本录制器比对真实 handler 响应。
+迁移 0165 创建 `client_diagnostic_pages`、`client_diagnostic_events` 与 `client_diagnostic_probes`。应用每小时分批清理 30 天前的数据。管理员的只读账号按启动授权读取这些表。
+
+## 页面构建号与在线状态
+
+服务启动时从内嵌的 `web/dist/index.html` 提取模块入口脚本文件名。常规与降级模式的所有 `/api/` 响应通过 `X-RooMusic-Frontend` 返回该文件名，缺少产物时省略此头。
+
+`GET /api/v1/me/playback/events` 的可选参数 `page` 用于登记已登录用户的在线页面。格式无效时忽略此参数。管理员只读工具 `list_client_pages` 接受可选的 `user`、`online_only`，返回 `pages` 数组。各项含 `page_id`、`user_id`、`username`、`route`、`frontend_build`、`frontend_current`、`probeable`、`started_at`、`last_seen_at`。`frontend_current` 比较页面构建号和当前内嵌产物，`probeable` 表示该用户与页面的事件流在线。输出标记为不可信，大小上限 512 KiB。
+
+## 现场检查
+
+- 管理员只读工具 `probe_client_page` 输入 `page_id`、`checks`（`fetch`、`page`、`cache`、`storage`、`player`、`resources`、`console`、`environment`、`screenshot`，与前端 `shared/diagnostics/probe.ts` 的 `PROBE_CHECKS` 一致），`checks` 含 `fetch` 时必须带 `fetch: {method, path, accept?}`，反之不能带。
+- 下发前校验（`clientevents/probes.go`、`privacy.go`）：`method` 只能 `GET`、`HEAD`；`path` 以 `/` 开头、不以 `//` 开头、至多 2048 个字符（按字符计），不含反斜杠、`#`、控制字符，不含 `.`、`..` 段和 `%2f`、`%2e`、`%5c`，规范化后不能命中私人路径清单。私人路径清单只在 `clientevents/privacy.go` 定义，入库和现场检查共用，浏览器端不重复。
+- 先写 `client_diagnostic_probes`（`pending`，编号由数据库生成），再经该页面最新的一条事件流写出 `event: diagnostics.probe`，`data` 为 `{"probe_id","checks","fetch"?}`。页面不在线或通道已满时记 `failed`（`page_offline`）。至多等 20 秒，超时记 `timeout`；调用方取消记 `failed`（`canceled`）；收到结果记 `completed`。审计行不存结果和截图，30 天后清理。
+- 检查不在被检查的页面上提示（2026-12-07 用户决定）。
+- 回传 `POST /api/v1/diagnostics/probes/{probe_id}/result`：同源与登录校验；multipart 总计至多 4 MiB，`result` 部分是 `{"page_id","results":{...}}`、至多 1 MiB，`screenshot` 可选、JPEG、至多 2 MiB；未知部分或重复部分返回 `400 invalid_probe_result`。检查必须发给这个用户的这个页面且仍在等待，否则 `404 not_found`。截图用 `image/jpeg` 读文件头校验。成功 204。结果按入库规则再屏蔽一遍；`fetch` 结果的 `path` 或 `final_url` 命中私人路径时 `body` 换成 `{"omitted":"private"}`（`maskPrivateFetch`，字段名与前端 `probe.ts` 的 `runFetch` 对应）。
+- 前端全部检查项的总时限是 17 秒（`probe.ts` 的 `TOTAL_BUDGET_MS`），超出的项记 `{"error":"deadline"}`；结果按 UTF-8 字节限 1 MiB（`RESULT_LIMIT` 与 `MaxProbeResult`）。工具输出上限是 `MaxProbeResult` 加 16 KiB；工具输入里的检查项由 `ProbeChecks` 生成。
+- 工具输出 `{"probe_id","page_id","results","screenshot"?: {"bytes","attached"}}`；截图经 `tool.Caller.Attach` 交给能看图的对话模型，`attached` 为 false 表示当前入口或模型不能看图。
+- 两个页面自用的接口（`client-events`、`probes/{probe_id}/result`）登记在 `steward/apitools/exclusions.go`，模型不能经 `call_api` 伪造上报或检查结果。
 
 ## 管家只读诊断（2026-12-07）
 

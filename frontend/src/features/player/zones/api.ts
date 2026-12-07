@@ -1,6 +1,7 @@
 // 播放区端点（合同 §3–§5）。所有路径都在 /api/v1/me/playback 下，作用于已鉴权的用户；命令不幂等，调用方不自动重试。
 import type { PeqWire } from "../peq/document";
 import { apiRequest, apiStream, decode as d, type ApiResponse } from "../../../shared/api";
+import { currentPageId } from "../../../shared/diagnostics";
 import type { PlayMode } from "../engine/queue";
 import {
   decodeClaimResult,
@@ -156,9 +157,14 @@ export function releaseOutput(sessionId: string, body: { stream_seq: number | nu
   apiRequest({ method: "POST", path: `${BASE}/outputs/${idOf(sessionId)}/release`, body, keepalive: true }, () => null).catch(() => undefined);
 }
 
-/** 打开事件流；输出端标签页带上自己的输出会话，流连着即视为在线。 */
+/** 打开事件流；输出端标签页带上自己的输出会话，流连着即视为在线。page 是本标签页的诊断编号：管家的现场检查按它找到这条流。 */
 export function openEventStream(outputSessionId: string | null, signal: AbortSignal): Promise<Response> {
-  const query = outputSessionId === null ? "" : `?output_session=${idOf(outputSessionId)}`;
+  const params = new URLSearchParams();
+  if (outputSessionId !== null) params.set("output_session", idOf(outputSessionId));
+  const page = currentPageId();
+  if (page !== null) params.set("page", page);
+  const text = params.toString();
+  const query = text === "" ? "" : `?${text}`;
   return apiStream({ path: `${BASE}/events${query}`, signal });
 }
 

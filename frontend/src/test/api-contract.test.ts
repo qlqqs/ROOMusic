@@ -1042,8 +1042,6 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "subsonic/errors/jukebox-zone-not-found": { status: 404, code: "not_found" },
   "subsonic/errors/subsonic-disabled": { status: 409, code: "subsonic_disabled" },
   "subsonic/errors/too-many-attempts": { status: 429, code: "too_many_attempts" },
-  "diagnostics/invalid-client-error": { status: 400, code: "invalid_client_error" },
-  "diagnostics/client-errors-throttled": { status: 429, code: "client_errors_throttled" },
   "steward/continue-nothing": { status: 409, code: "nothing_to_continue" },
   "steward/conversation-not-found": { status: 404, code: "not_found" },
   "steward/invalid-context": { status: 400, code: "invalid_request" },

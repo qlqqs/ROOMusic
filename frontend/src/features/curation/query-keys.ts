@@ -36,3 +36,6 @@ export const curationKeys = {
   conversations: (generation: number) => viewerQueryKey(generation, "curation", "conversations"),
   plugins: (generation: number) => viewerQueryKey(generation, "curation", "plugins"),
 };
+
+/** 含对话正文的查询（ADR 0005）：现场检查读前端缓存时只给键名与条数。 */
+export const curationPrivateQueries: readonly (readonly [string, string])[] = [["curation", "conversations"]];

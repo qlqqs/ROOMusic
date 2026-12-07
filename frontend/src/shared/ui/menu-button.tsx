@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button } from "./button";
 import { useTooltip } from "./tooltip";
 import styles from "./menu-button.module.css";
+import { PRIVATE_PROPS } from "../diagnostics";
 
 /**
  * group：相邻且 group 相同的项为一组，组与组之间画分隔线；组名不为空时在组首显示组标题（不可聚焦，方向键跳过）。
@@ -65,6 +66,8 @@ type MenuOptions = {
   matchTriggerWidth?: boolean;
   /** 菜单底部一行不可聚焦的小字（例如快捷键提示）；只是视觉提示，读屏不读。 */
   footer?: ReactNode;
+  /** 菜单项是私人内容（管家会话标题）：页面诊断的文字与截图里遮挡。 */
+  private?: boolean;
 };
 
 type MenuTriggerProps = {
@@ -86,7 +89,7 @@ export type OpenMenuAt = (point: { x: number; y: number }, anchor: HTMLElement) 
  * 浮层渲染到触发器所在的模态 <dialog> 里（没有时是 body）：模态对话框之外的内容是惰性的，放在 body 上就点不到。
  * 浮在文档层也避免被曲目分段的 content-visibility 裁切。
  */
-export function useMenu({ label, actions, placement = "below", matchTriggerWidth = false, footer }: MenuOptions): { triggerProps: MenuTriggerProps; menu: ReactNode; open: boolean; openAt: OpenMenuAt } {
+export function useMenu({ label, actions, placement = "below", matchTriggerWidth = false, footer, private: privateItems = false }: MenuOptions): { triggerProps: MenuTriggerProps; menu: ReactNode; open: boolean; openAt: OpenMenuAt } {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   // 按坐标打开时：菜单锚在哪个元素上（滚动移动它就关闭），关闭后焦点回到哪里。按触发器打开时两者都是空的。
@@ -194,7 +197,7 @@ export function useMenu({ label, actions, placement = "below", matchTriggerWidth
     {action.hint === undefined ? null : <>{" "}<span className={styles.hint}>{action.hint}</span></>}
   </button>;
   // 有名字的组用 role="group" 包起来，组标题是它的名称；无名组的项直接放在菜单里，与没有分组时的结构相同。
-  const content = position === null ? null : createPortal(<div id={id} ref={menu} role="menu" aria-label={label} className={styles.menu} style={position.style} onKeyDown={onMenuKey}>
+  const content = position === null ? null : createPortal(<div id={id} ref={menu} role="menu" aria-label={label} className={styles.menu} style={position.style} onKeyDown={onMenuKey} {...(privateItems ? PRIVATE_PROPS : {})}>
     {groupActions(actions).map((group, index, groups) => <Fragment key={`${index}:${group.name}`}>
       {index === 0 ? null : <div role="separator" className={styles.separator} />}
       {/* 同名组里的破坏性项另起一段，不再重复组标题。 */}

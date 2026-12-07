@@ -1,3 +1,4 @@
+import { registerProbeSource } from "../../shared/diagnostics";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { useSessionController, useViewerScope } from "../auth";
@@ -53,8 +54,11 @@ export function PlayerProvider({ userId, children, controller: supplied }: { use
     const unsubscribe = session.onEnded(() => controller.endSession());
     if (isCurrent()) controller.attach();
     else controller.endSession();
+    // 管家的现场检查读播放器状态（只读快照与进度）。
+    const stopProbeSource = registerProbeSource("player", () => ({ snapshot: controller.getSnapshot(), progress: controller.getProgress() }));
     return () => {
       unsubscribe();
+      stopProbeSource();
       if (isCurrent()) controller.detach();
       else controller.endSession();
     };

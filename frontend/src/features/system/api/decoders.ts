@@ -154,5 +154,3 @@ export const decodeCurationReport = d.defineDecoder((input, path): ReportText =>
   return { generatedAt: report.generated_at, text: JSON.stringify(input, null, 2) };
 });
 
-// 页面报错上报：成功是 204，没有响应体。
-export const decodeNoContent = d.defineDecoder((): null => null);

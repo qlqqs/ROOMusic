@@ -10,6 +10,7 @@ import { titleOf, useConversationActions } from "./conversation-actions";
 import styles from "./session-list.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 type Group = { label: string; items: ConversationListItemDTO[] };
 
@@ -144,7 +145,7 @@ export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = t
                         aria-current={item.id === currentId ? "page" : undefined}
                         onClick={onPicked}
                       >
-                        <span className={styles.title}>{titleOf(item)}</span>
+                        <span className={styles.title} {...PRIVATE_PROPS}>{titleOf(item)}</span>
                         <SessionMark item={item} running={running} state={state} />
                       </Link>
                       <span className={styles.more}>

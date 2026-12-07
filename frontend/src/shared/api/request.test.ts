@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recentEvents, startRecorder, stopRecorder } from "../diagnostics/recorder";
 import { applyLocale } from "../i18n";
 import { jsonResponse, stubFetch } from "../../test/http";
 import { decode as d } from "./index";
@@ -170,6 +171,30 @@ describe("apiRequest 无效响应", () => {
     const failure = await failureFrom(apiRequest({ method: "GET", path: "/api/v1/auth/me" }, decodeOk));
     expect(failure.kind).toBe("invalid_response");
     expect(failure.kind === "invalid_response" && failure.requestId).toMatch(/^web-[0-9a-f]{16}$/);
+  });
+
+  it("HTML 回落页记录一次 invalid_response，保留原因与至多 64 KiB 的正文开头", async () => {
+    const html = "<html>" + "曲".repeat(22_000) + "</html>";
+    const requests = stubFetch(() => new Response(html, { headers: { "Content-Type": "text/html" } }));
+    startRecorder({ build: "index-test.js", environment: () => ({}), fetch: vi.fn() });
+    try {
+      const path = "/api/v1/setup/status";
+      expect(await failureFrom(apiRequest({ method: "GET", path }, decodeOk))).toMatchObject({ kind: "invalid_response" });
+      const events = recentEvents();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        kind: "request", request_id: requests[0]?.headers.get("X-Request-ID"), status: 200,
+        data: { outcome: "invalid_response", reason: "not_json_content_type", url: path, content_type: "text/html" },
+      });
+      const body = events[0]?.data.response_body;
+      if (typeof body !== "object" || body === null || !("text" in body) || typeof body.text !== "string") throw new Error("缺少响应体文本");
+      expect(body.text.startsWith("<html>曲")).toBe(true);
+      expect(html.startsWith(body.text)).toBe(true);
+      expect(new Blob([body.text]).size).toBeLessThanOrEqual(64 * 1024);
+      expect(body).toMatchObject({ truncated: true });
+    } finally {
+      stopRecorder();
+    }
   });
 
   it("invalid_response 记录收到的状态码", async () => {

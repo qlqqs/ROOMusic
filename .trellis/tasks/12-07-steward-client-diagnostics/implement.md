@@ -9,7 +9,7 @@
 ## 步骤
 
 1. 后端存储（Codex 实现）
-   - 新增迁移 0164，建三张表和索引；down 迁移删表；同步诊断样本的 `migration_version`。
+   - 新增迁移 0165（0164 已被问题报告任务占用），建三张表和索引；down 迁移删表；同步诊断样本的 `migration_version`。
    - `platform/diagnostics/clientevents`：上传校验、按 §3 二次屏蔽、额度、批量写入、WARN 日志、每小时清理。
    - 路由 `POST /api/v1/diagnostics/client-events`；删除 `client-errors` 路由（按用户的兼容决定）。
 2. 探测中转与推送（Codex 实现）
@@ -25,7 +25,7 @@
 4. 前端探测执行器（主代理）
    - 处理 `diagnostics.probe` 事件，按检查项执行；`fetch` 只允许 GET 和 HEAD。
    - 截图库按需加载；核对许可证，更新 `THIRD-PARTY-NOTICES.md`。
-   - 其他成员的页面被检查时弹出顶部提示（用 toast，文案经用户看过）。
+   - 被检查的页面不弹提示（用户看过提示截图后决定不显示）。
 5. 文档
    - `diagnostics-contracts.md` 写新合同；`steward/skills/diagnostics.md` 增加浏览器端一节；修订 ADR 0005。
 6. 测试（另派 Codex 子代理）
@@ -45,7 +45,7 @@
 
 ## 验收前
 
-- 新的提示界面合入前先用截图给用户看。
+- 本任务没有新的界面：检查提示已按用户决定取消。
 - 生产只读验收：部署后在生产上制造一次请求失败，确认管家能用 `query_database` 查到它，并能对管理员自己的页面执行 `fetch` 与 `screenshot`。
 
 ## 回滚点

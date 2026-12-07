@@ -148,8 +148,9 @@
   链接都从 `/api/v1/system/about` 的 `source_url` 推出（`features/insights/components/project-links.ts`）：只有 github.com 地址才有更新说明、反馈、第三方许可与 commit 链接；
   管理员的链接指向运行版本（`releases/tag/v<版本>`、`blob/v<版本>/THIRD-PARTY-NOTICES.md`），成员指向最新；反馈打开 `issues/new?template=bug_report.yml`，管理员预填 `version=<版本> (<commit7>)`
   （模板在 `.github/ISSUE_TEMPLATE/bug_report.yml`）。诊断信息取自 `GET /api/v1/admin/diagnostics`（合同见[诊断合同](../backend/diagnostics-contracts.md)），复制成 ```json 代码块；剪贴板写入在点击当刻用 `ClipboardItem` 交出 Promise（Safari 在 await 后拒绝写入），被拒时退回下载。包好的文本超过 60000 字符（GitHub issue 正文上限 65536）时让交出的 Promise 拒绝、改为下载 `.json`，提示照实说“已下载”（2026-12-06）。这套写法在 `features/system/hooks/use-report-export.ts` 的 `useReportExport({fetch, filename})`，专辑页共用：管理员「更多操作 › 管理」末尾的「复制整理信息」（没有剪贴板时「下载整理信息」）读 `GET /api/v1/admin/diagnostics/release-groups/{id}`，结果用顶部弹出提示（已复制 / 内容较长已下载请拖进 issue / 失败显示后端错误文字）。
-- 页面报错上报（`features/system/client-errors.ts`）：已登录布局里挂一次，监听 window 的 `error`、`unhandledrejection`，并由 `main.tsx` 的 `onCaughtError`/`onUncaughtError` 交来渲染错误；
-  发往 `POST /api/v1/diagnostics/client-errors`，路由报模板（`/albums/$groupId`）不报实际地址；ApiError（后端已按请求 ID 记日志）、AbortError、“Script error.”与 ResizeObserver 循环提示不报；同一错误去重，每页最多 10 条，消息截到 500 字符，上报失败不重试。
+- 页面诊断（`shared/diagnostics`，`main.tsx` 里 `installDiagnostics()` 装一次）：包装 `fetch` 与 XHR 记录请求，记录错误、控制台、资源与媒体、点击与路由、页面上出现的提示文字和环境，按批上传到 `POST /api/v1/diagnostics/client-events`；
+  管家的现场检查经播放事件流的 `diagnostics.probe` 下发，`probe.ts` 执行固定的只读检查后回传，页面上不提示。合同见[诊断合同](../backend/diagnostics-contracts.md)。
+  页面上的私人内容（管家对话正文、会话标题、输入框、记忆正文与编辑框）加 `data-diagnostics-private`（选择器只在 `shared/diagnostics/redact.ts` 定义），页面文字写成 `[private]`、截图盖灰块；新加显示私人正文的元素同样要加。私人查询缓存由功能模块登记（`features/steward/diagnostics-privacy.ts`）。
 - 账号、成员、备份、操作记录按同样的卡片与行排；“新建成员”“立即备份”在卡片标题旁。
 - 插件（`/settings/plugins`，管理员，设置左栏“管理”组在“曲库”下面，拼图图标；2026-12-03 从曲库 › 外部来源搬出）：一张“已安装”卡片，“上传插件”在卡片标题旁，上传后先预检、确认框写作者与版本、提供什么、会访问的地址、需要的密钥与文件指纹。
   插件一行一个：名称；说明依次是版本 · 作者 · 提供什么、“访问 …”、不能用的原因（`.reason`：文件改动过或清单无效被停用，或源自己的原因；关着不写）、最近一次搜索丢掉的结果；

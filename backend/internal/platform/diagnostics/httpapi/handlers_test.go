@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -25,16 +24,11 @@ import (
 
 const (
 	diagnosticsPath       = "/api/v1/admin/diagnostics"
-	clientErrorsPath      = "/api/v1/diagnostics/client-errors"
 	diagnosticsTestOrigin = "http://roomusic.test"
 	diagnosticsRequestID  = "diagnostics-test-request"
 	adminSession          = "synthetic-admin-session"
 	memberSession         = "synthetic-member-session"
-	secondMemberSession   = "synthetic-member-second-session"
-	otherUserSession      = "synthetic-other-user-session"
 	memberID              = "10000000-0000-4000-8000-000000000002"
-	clientErrorMessage    = "合成页面报错正文"
-	clientErrorBody       = `{"kind":"render","name":"TypeError","message":"` + clientErrorMessage + `","route":"/albums/$groupId"}`
 )
 
 func TestAdminDiagnosticsAuthorization(t *testing.T) {
@@ -200,128 +194,6 @@ func TestAdminDiagnosticsCanceledSystemStatus(t *testing.T) {
 	}
 }
 
-func TestClientErrorOriginAndAuthentication(t *testing.T) {
-	fixture := newDiagnosticsFixture(t)
-	for _, tc := range []struct {
-		name, origin, session string
-		status                int
-		code                  string
-	}{
-		{"cross origin", "http://other.test", memberSession, http.StatusForbidden, "origin_forbidden"},
-		{"origin checked before authentication", "http://other.test", "", http.StatusForbidden, "origin_forbidden"},
-		{"missing origin", "", memberSession, http.StatusForbidden, "origin_required"},
-		{"anonymous", diagnosticsTestOrigin, "", http.StatusUnauthorized, "unauthorized"},
-		{"invalid session", diagnosticsTestOrigin, "synthetic-invalid-session", http.StatusUnauthorized, "unauthorized"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			request := diagnosticsRequest(t, http.MethodPost, clientErrorsPath, tc.session, clientErrorBody)
-			request.Header.Set("Origin", tc.origin)
-			requireDiagnosticsError(t, fixture.serve(request), tc.status, tc.code)
-		})
-	}
-}
-
-func TestClientErrorValidation(t *testing.T) {
-	fixture := newDiagnosticsFixture(t)
-	const messageBody = `{"kind":"error","name":"TypeError","message":"%s","route":"/"}`
-	const bodyLimit = 4 * 1024
-	maxBody := clientErrorBody + strings.Repeat(" ", bodyLimit-len(clientErrorBody))
-	for _, tc := range []struct{ name, body, code string }{
-		{"unknown field", strings.TrimSuffix(clientErrorBody, "}") + `,"stack":"synthetic"}`, "invalid_json"},
-		{"duplicate field", strings.TrimSuffix(clientErrorBody, "}") + `,"kind":"error"}`, "invalid_json"},
-		{"trailing JSON", clientErrorBody + `{}`, "invalid_json"},
-		{"invalid UTF-8", fmt.Sprintf(messageBody, "\xff"), "invalid_json"},
-		{"4097 bytes", maxBody + " ", "invalid_json"},
-		{"invalid kind", `{"kind":"warn","name":"TypeError","message":"","route":"/"}`, "invalid_client_error"},
-		{"invalid name", `{"kind":"error","name":"1TypeError","message":"","route":"/"}`, "invalid_client_error"},
-		{"missing message", `{"kind":"error","name":"TypeError","route":"/"}`, "invalid_client_error"},
-		{"non-string message", `{"kind":"error","name":"TypeError","message":null,"route":"/"}`, "invalid_client_error"},
-		{"501 Chinese characters", fmt.Sprintf(messageBody, strings.Repeat("错", 501)), "invalid_client_error"},
-		{"invalid route", `{"kind":"error","name":"TypeError","message":"","route":"/albums?tab=all"}`, "invalid_client_error"},
-		{"4096 bytes", maxBody, ""},
-		{"500 Chinese characters", fmt.Sprintf(messageBody, strings.Repeat("错", 500)), ""},
-		{"empty message", fmt.Sprintf(messageBody, ""), ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			before := fixture.stdout.Len()
-			response := fixture.serve(diagnosticsRequest(t, http.MethodPost, clientErrorsPath, memberSession, tc.body))
-			if tc.code == "" {
-				requireClientErrorAccepted(t, response)
-				return
-			}
-			requireDiagnosticsError(t, response, http.StatusBadRequest, tc.code)
-			if fixture.stdout.Len() != before {
-				t.Error("无效上报产生日志")
-			}
-		})
-	}
-}
-
-func TestClientErrorRateLimitByUser(t *testing.T) {
-	fixture := newDiagnosticsFixture(t)
-	send := func(session string) *httptest.ResponseRecorder {
-		return fixture.serve(diagnosticsRequest(t, http.MethodPost, clientErrorsPath, session, clientErrorBody))
-	}
-	for range 19 {
-		requireClientErrorAccepted(t, send(memberSession))
-	}
-	requireClientErrorAccepted(t, send(secondMemberSession))
-
-	before := fixture.stdout.Len()
-	requireDiagnosticsError(t, send(memberSession), http.StatusTooManyRequests, "client_errors_throttled")
-	if fixture.stdout.Len() != before {
-		t.Error("被限流的第 21 条上报产生日志")
-	}
-	if got := len(fixture.service.Logs.Recent(diagnostics.LogFilter{Level: "WARN"})); got != 20 {
-		t.Errorf("限流后日志环有 %d 条 WARN，期望 20 条", got)
-	}
-	requireClientErrorAccepted(t, send(otherUserSession))
-}
-
-func TestClientErrorLogging(t *testing.T) {
-	fixture := newDiagnosticsFixture(t)
-	response := fixture.serve(diagnosticsRequest(t, http.MethodPost, clientErrorsPath, memberSession, clientErrorBody))
-	requireClientErrorAccepted(t, response)
-
-	var stdout map[string]any
-	if err := json.Unmarshal(fixture.stdout.Bytes(), &stdout); err != nil {
-		t.Fatalf("期望恰好一条 JSON 日志，得到 %q：%v", fixture.stdout.Bytes(), err)
-	}
-	if stdout["level"] != "WARN" || stdout["msg"] != "client error reported" || stdout["message"] != clientErrorMessage {
-		t.Errorf("stdout 日志的级别、固定消息或上报正文不符：%v", stdout)
-	}
-
-	records := fixture.service.Logs.Recent(diagnostics.LogFilter{})
-	if len(records) != 1 {
-		t.Fatalf("日志环记录数 = %d，期望 1", len(records))
-	}
-	record := records[0]
-	if record.Level != "WARN" || record.Fields["msg"] != "client error reported" {
-		t.Errorf("日志环的级别或固定消息不符：%+v", record)
-	}
-	if _, ok := record.Fields["message"]; ok {
-		t.Error("日志环保留了自由正文 message 字段")
-	}
-	for key, value := range record.Fields {
-		if text, ok := value.(string); ok && strings.Contains(text, clientErrorMessage) {
-			t.Errorf("日志环的 %q 字段含上报正文", key)
-		}
-	}
-	for key, want := range map[string]string{
-		"event":        "client.error.reported",
-		"module":       "frontend",
-		"kind":         "render",
-		"error_kind":   "TypeError",
-		"actor_id":     memberID,
-		"client_route": "/albums/$groupId",
-		"request_id":   diagnosticsRequestID,
-	} {
-		if stdout[key] != want || record.Fields[key] != want {
-			t.Errorf("%s 的值为 stdout=%q、日志环=%q，期望 %q", key, stdout[key], record.Fields[key], want)
-		}
-	}
-}
-
 type diagnosticsExport struct {
 	GeneratedAt string                     `json:"generated_at"`
 	Status      *diagnostics.Status        `json:"status"`
@@ -364,27 +236,17 @@ func requireDiagnosticsError(t *testing.T, response *httptest.ResponseRecorder, 
 	return body.Error
 }
 
-func requireClientErrorAccepted(t *testing.T, response *httptest.ResponseRecorder) {
-	t.Helper()
-	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
-		t.Fatalf("期望 204 空响应，得到 HTTP %d，正文 %q", response.Code, response.Body.Bytes())
-	}
-}
-
 type diagnosticsFixture struct {
 	handler http.Handler
 	service *diagnostics.Service
-	stdout  *bytes.Buffer
 }
 
 func newDiagnosticsFixture(t *testing.T) diagnosticsFixture {
 	t.Helper()
 	member := identity.User{ID: memberID, Username: "member", Role: "user"}
 	sessions := map[string]identity.User{
-		adminSession:        {ID: "10000000-0000-4000-8000-000000000001", Username: "admin", Role: "admin"},
-		memberSession:       member,
-		secondMemberSession: member,
-		otherUserSession:    {ID: "10000000-0000-4000-8000-000000000003", Username: "other", Role: "user"},
+		adminSession:  {ID: "10000000-0000-4000-8000-000000000001", Username: "admin", Role: "admin"},
+		memberSession: member,
 	}
 	hashedSessions := make(map[string]identity.User, len(sessions))
 	for token, user := range sessions {
@@ -401,12 +263,9 @@ func newDiagnosticsFixture(t *testing.T) diagnosticsFixture {
 			return nil, nil
 		},
 	}
-	stdout := &bytes.Buffer{}
-	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(stdout, nil), service.Logs))
 	mux := http.NewServeMux()
-	Register(mux, guard, service, logger)
-	// 保留真实请求 ID 中间件，单独捕获页面报错日志。
-	return diagnosticsFixture{handler: httpserver.Middleware(discard, mux), service: service, stdout: stdout}
+	Register(mux, guard, service, nil, nil)
+	return diagnosticsFixture{handler: httpserver.Middleware(discard, mux), service: service}
 }
 
 func (f diagnosticsFixture) serve(request *http.Request) *httptest.ResponseRecorder {

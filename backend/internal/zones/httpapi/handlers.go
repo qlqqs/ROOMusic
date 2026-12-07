@@ -16,6 +16,7 @@ type Handlers struct {
 	service        *zones.Service
 	streamThrottle *identity.SourceThrottle
 	streamArtwork  StreamArtwork
+	pagePresence   PagePresence
 }
 
 func New(guard *identity.Guard, service *zones.Service) *Handlers {

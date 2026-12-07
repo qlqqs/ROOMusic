@@ -1,5 +1,7 @@
+import { recordInvalidResponse } from "../diagnostics";
 import { currentLocale } from "../i18n";
 import { newRequestId } from "../lib/ids";
+import { DecodeError } from "./decode";
 import { decodeErrorEnvelope } from "./envelope";
 import { ApiError } from "./errors";
 
@@ -67,17 +69,38 @@ function offlineFailure(requestId: string): ApiError | null {
   return typeof navigator !== "undefined" && navigator.onLine === false ? new ApiError({ kind: "network", requestId, notSent: true }) : null;
 }
 
-type JsonBody = { ok: true; value: unknown } | { ok: false };
+/** text：读到的响应体原文，响应不能用时交给诊断记录；notJson：内容类型不是 JSON（例如反向代理返回的 HTML 页）。 */
+type JsonBody = { ok: true; value: unknown; text: string } | { ok: false; text: string; notJson: boolean };
 
-async function readJsonBody(response: Response): Promise<JsonBody> {
-  if (!jsonContentType.test(response.headers.get("Content-Type") ?? "")) return { ok: false };
-  const text = await response.text();
+function parseJsonBody(text: string, contentType: string | null): JsonBody {
+  if (!jsonContentType.test(contentType ?? "")) return { ok: false, text, notJson: true };
   try {
     const value: unknown = JSON.parse(text);
-    return { ok: true, value };
+    return { ok: true, value, text };
   } catch {
-    return { ok: false };
+    return { ok: false, text, notJson: false };
   }
+}
+
+async function readJsonBody(response: Response): Promise<JsonBody> {
+  return parseJsonBody(await response.text(), response.headers.get("Content-Type"));
+}
+
+/** 响应不能用时补一条诊断记录：原因、解码失败的字段路径、响应体开头（是否屏蔽由诊断模块处理）。 */
+type ResponseInfo = { method: string; path: string; contentType: string | null };
+
+function invalidResponse(info: ResponseInfo, status: number, requestId: string, body: JsonBody, reason: string, cause?: unknown): ApiError {
+  recordInvalidResponse({
+    requestId,
+    method: info.method,
+    path: info.path,
+    status,
+    contentType: info.contentType,
+    reason: cause instanceof Error ? `${reason}: ${cause.message}` : reason,
+    decodePath: cause instanceof DecodeError ? cause.path : null,
+    body: body.text,
+  });
+  return new ApiError({ kind: "invalid_response", status, requestId }, cause === undefined ? undefined : { cause });
 }
 
 /**
@@ -127,19 +150,19 @@ export async function apiRequest<T>(spec: ApiRequestSpec, decode: (input: unknow
     throw failed(error);
   }
 
-  return settle(response.status, body, requestId, generation, spec.session, decode);
+  return settle(response.status, body, requestId, generation, spec.session, decode, { method: spec.method, path: spec.path, contentType: response.headers.get("Content-Type") });
 }
 
 /** 拿到响应体之后的共同收尾：错误信封转成 ApiError（401 通知会话边界），成功时解码。 */
-function settle<T>(status: number, body: JsonBody, requestId: string, generation: number, session: "required" | "none" | undefined, decode: (input: unknown, status: number) => T): ApiResponse<T> {
-  if (!body.ok) throw new ApiError({ kind: "invalid_response", status, requestId });
+function settle<T>(status: number, body: JsonBody, requestId: string, generation: number, session: "required" | "none" | undefined, decode: (input: unknown, status: number) => T, info: ResponseInfo): ApiResponse<T> {
+  if (!body.ok) throw invalidResponse(info, status, requestId, body, body.notJson ? "not_json_content_type" : "invalid_json");
 
   if (status < 200 || status > 299) {
     let envelope: ReturnType<typeof decodeErrorEnvelope>;
     try {
       envelope = decodeErrorEnvelope(body.value);
     } catch (error) {
-      throw new ApiError({ kind: "invalid_response", status, requestId }, { cause: error });
+      throw invalidResponse(info, status, requestId, body, "invalid_error_envelope", error);
     }
     if (status === 401 && envelope.error.code === "unauthorized" && session !== "none") {
       sessionBoundary?.onUnauthorized(generation);
@@ -159,7 +182,7 @@ function settle<T>(status: number, body: JsonBody, requestId: string, generation
   try {
     return { status, data: decode(body.value, status) };
   } catch (error) {
-    throw new ApiError({ kind: "invalid_response", status, requestId }, { cause: error });
+    throw invalidResponse(info, status, requestId, body, "decode_failed", error);
   }
 }
 
@@ -217,16 +240,9 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
         return;
       }
       connectionReporter?.("ok");
-      let body: JsonBody = { ok: false };
-      if (jsonContentType.test(xhr.getResponseHeader("Content-Type") ?? "")) {
-        try {
-          body = { ok: true, value: JSON.parse(xhr.responseText) as unknown };
-        } catch {
-          body = { ok: false };
-        }
-      }
+      const body = parseJsonBody(xhr.responseText, xhr.getResponseHeader("Content-Type"));
       try {
-        resolve(settle(xhr.status, body, requestId, generation, "required", decode));
+        resolve(settle(xhr.status, body, requestId, generation, "required", decode, { method: spec.method ?? "POST", path: spec.path, contentType: xhr.getResponseHeader("Content-Type") }));
       } catch (error) {
         reject(error instanceof Error ? error : new ApiError({ kind: "invalid_response", status: xhr.status, requestId }));
       }
@@ -281,12 +297,14 @@ export async function apiStream(spec: { path: ApiPath; signal: AbortSignal; meth
   } catch (error) {
     throw new ApiError({ kind: "network", requestId }, { cause: error });
   }
-  if (response.ok || !body.ok) throw new ApiError({ kind: "invalid_response", status, requestId });
+  const info: ResponseInfo = { method: spec.method ?? "GET", path: spec.path, contentType: response.headers.get("Content-Type") };
+  if (response.ok) throw invalidResponse(info, status, requestId, body, "stream_without_body");
+  if (!body.ok) throw invalidResponse(info, status, requestId, body, body.notJson ? "not_json_content_type" : "invalid_json");
   let envelope: ReturnType<typeof decodeErrorEnvelope>;
   try {
     envelope = decodeErrorEnvelope(body.value);
   } catch (error) {
-    throw new ApiError({ kind: "invalid_response", status, requestId }, { cause: error });
+    throw invalidResponse(info, status, requestId, body, "invalid_error_envelope", error);
   }
   if (status === 401 && envelope.error.code === "unauthorized") sessionBoundary?.onUnauthorized(generation);
   throw new ApiError({ kind: "http", status, code: envelope.error.code, message: envelope.error.message, requestId: envelope.request_id === "" ? requestId : envelope.request_id });

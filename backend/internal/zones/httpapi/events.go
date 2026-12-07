@@ -12,6 +12,16 @@ const (
 	credentialCheckInterval = 60 * time.Second
 )
 
+// PagePresence 将已鉴权的页面连接登记到应用装配的在线列表中；返回的通道送来要写给页面的现场检查指令。
+type PagePresence interface {
+	Connect(userID, pageID string) (commands <-chan []byte, disconnect func())
+}
+
+func (h *Handlers) WithPagePresence(pages PagePresence) *Handlers {
+	h.pagePresence = pages
+	return h
+}
+
 func (h *Handlers) events(w http.ResponseWriter, r *http.Request, userID string) {
 	// Service 原子地关联在线状态、生成首条快照并订阅；非法会话只作为控制端连接。
 	sessionID := r.URL.Query().Get("output_session")
@@ -48,6 +58,12 @@ func (h *Handlers) events(w http.ResponseWriter, r *http.Request, userID string)
 		payload = append(payload, '\n', '\n')
 		// 取到 Events 后可能已溢出；写前再检查，不能排空已失效的旧缓冲。
 		return !stopped() && writeAndFlush(w, payload) == nil
+	}
+	var probes <-chan []byte
+	if h.pagePresence != nil {
+		commands, disconnect := h.pagePresence.Connect(userID, r.URL.Query().Get("page"))
+		defer disconnect()
+		probes = commands
 	}
 	streamingHeaders(w, "text/event-stream")
 	w.WriteHeader(http.StatusOK)
@@ -109,6 +125,10 @@ func (h *Handlers) events(w http.ResponseWriter, r *http.Request, userID string)
 			heartbeat, heartbeatTimer = h.eventTimer(eventHeartbeatInterval)
 		case event, ok := <-sub.Events:
 			if !ok || stopped() || !verifyIfDue() || !writeEvent(event) {
+				return
+			}
+		case command := <-probes:
+			if stopped() || !verifyIfDue() || !writeEvent(zones.Message{Kind: "diagnostics.probe", Data: command}) {
 				return
 			}
 		}

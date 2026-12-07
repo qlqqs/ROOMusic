@@ -23,6 +23,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
+	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics/clientevents"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
@@ -53,6 +54,7 @@ type stewardConfig struct {
 	music          *musicbrainz.Client
 	covers         *coverartarchive.Client
 	diagnostics    *diagnostics.Service
+	clientPages    *clientevents.Pages
 	backups        *backup.Service
 	reservedPaths  []string
 	audio          *playback.Service

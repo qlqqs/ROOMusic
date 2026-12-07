@@ -73,7 +73,7 @@ export function RequestIdButton({ requestId }: { requestId: string }) {
     );
   };
   return (
-    <span className={styles.requestId}>
+    <span className={styles.requestId} data-request-id={requestId}>
       {state === "shown" ? (
         <code ref={text} className={styles.requestIdText}>
           {requestId}

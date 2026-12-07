@@ -21,7 +21,8 @@ export default [
     },
   },
   {
-    files: ["src/shared/api/request.ts"],
+    // 请求层本身，以及页面诊断（包装全局 fetch 记录所有请求；现场检查经浏览器重发本站 GET）。
+    files: ["src/shared/api/request.ts", "src/shared/diagnostics/network.ts", "src/shared/diagnostics/probe.ts"],
     rules: { "no-restricted-globals": "off", "no-restricted-properties": "off" },
   },
 ];

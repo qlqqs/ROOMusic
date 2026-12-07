@@ -29,6 +29,8 @@ var Exclusions = map[string]string{
 	"PUT /api/v1/library/uploads/{batch}/files/{file}":  "上传分块需要二进制文件内容",
 	"POST /api/v1/admin/curation/redo-runs":             "全库重扫只由用户在界面上开始（ADR 0011）",
 	"POST /api/v1/admin/curation/redo-runs/{id}/cancel": "全库重扫只由用户在界面上停止（ADR 0011）",
+	"POST /api/v1/diagnostics/client-events":            "页面诊断记录只由浏览器上传",
+	"POST /api/v1/diagnostics/probes/{probe_id}/result": "现场检查结果只由被检查的页面回传",
 }
 
 // 会话写入统一拒用，只为运行与方案控制给出具体提示。

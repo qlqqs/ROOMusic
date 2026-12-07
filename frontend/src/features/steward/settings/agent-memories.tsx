@@ -8,6 +8,7 @@ import { defaultStewardName } from "../hooks/use-steward-settings";
 import styles from "./settings.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 /** 字数按 Unicode 字符计（与后端的上限一致），首尾空白不算。 */
 const characters = (text: string) => [...text.trim()].length;
@@ -100,7 +101,7 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
                 <ul className={styles.memories} aria-label={m.memories}>
                   {list.items.map((memory) => (
                     <li key={memory.id} className={styles.memory}>
-                      <p id={`${listId}-${memory.id}`} className={styles.memoryText}>
+                      <p id={`${listId}-${memory.id}`} className={styles.memoryText} {...PRIVATE_PROPS}>
                         {memory.content}
                       </p>
                       <div className={styles.memoryMeta}>
@@ -156,7 +157,7 @@ export function AgentMemories({ readOnly }: { readOnly: boolean }) {
           remove.mutate(removing.id, { onSuccess: done, onError: done });
         }}
       >
-        <p className={styles.memoryText}>{removing?.content}</p>
+        <p className={styles.memoryText} {...PRIVATE_PROPS}>{removing?.content}</p>
         <p>{m.memDeleteBody(defaultStewardName())}</p>
       </ConfirmDialog>
       <ConfirmDialog
@@ -226,6 +227,7 @@ function MemoryDialog({
             ref={field}
             id={fieldId}
             className={styles.textarea}
+            {...PRIVATE_PROPS}
             value={value}
             rows={4}
             aria-describedby={counterId}

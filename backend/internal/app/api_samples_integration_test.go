@@ -859,15 +859,21 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 		t.Helper()
 		return app.request(t, method, path, body, &admin, map[string]string{"X-Request-ID": sampleRequestID})
 	}
-	const path = "/api/v1/diagnostics/client-errors"
-	report := map[string]string{"kind": "render", "name": "TypeError", "message": "合成页面报错", "route": "/albums/$groupId"}
-	send := func() {
-		t.Helper()
-		if r := call("POST", path, report); r.Code != http.StatusNoContent {
-			t.Fatalf("上报页面报错：HTTP %d %s", r.Code, r.Body)
-		}
+	now := time.Now().UTC()
+	batch := map[string]any{
+		"page": map[string]any{
+			"page_id": "page-0123456789abcdef", "started_at": now,
+			"frontend_build": "index-sample.js", "user_agent": "roomusic-test", "origin": app.origin,
+			"environment": map[string]any{},
+		},
+		"events": []map[string]any{{
+			"occurred_at": now, "kind": "error", "route": "/albums",
+			"request_id": nil, "status": nil, "data": map[string]string{"name": "TypeError"},
+		}},
 	}
-	send()
+	if r := call(http.MethodPost, "/api/v1/diagnostics/client-events", batch); r.Code != http.StatusNoContent {
+		t.Fatalf("上报诊断事件：HTTP %d %s", r.Code, r.Body)
+	}
 	r := call("GET", "/api/v1/admin/diagnostics", nil)
 	var body map[string]any
 	if err := json.Unmarshal(r.Body.Bytes(), &body); err != nil || r.Code != 200 {
@@ -891,7 +897,7 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 		var reports []any
 		for _, entry := range body[field].([]any) {
 			fields := entry.(map[string]any)["fields"].(map[string]any)
-			if fields["event"] == "client.error.reported" {
+			if fields["event"] == "client.event.reported" {
 				reports = append(reports, entry)
 			}
 		}
@@ -905,11 +911,6 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	samples.record("diagnostics/admin", r, 200)
-	samples.record("diagnostics/invalid-client-error", call("POST", path, map[string]string{}), 400)
-	for i := 1; i < 20; i++ {
-		send()
-	}
-	samples.record("diagnostics/client-errors-throttled", call("POST", path, report), 429)
 	_, groupID, _ := prepareDiagnosticsRelease(t, app, &admin)
 	samples.record("diagnostics/release-group-report", call(http.MethodGet, diagnosticsReleasePath+groupID, nil), http.StatusOK)
 	samples.finish()

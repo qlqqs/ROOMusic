@@ -78,6 +78,7 @@ request.
   扫描详情到达终态；失效按 `libraryKeys.scanHistory(generation)` 前缀覆盖所有页。翻页用 `keepPreviousData` 保留上一页，
   新页到达前表格不闪空。
 - 响应不是 JSON、信封不合法或 decoder 失败时按 `invalid_response` 失败，结果不进入缓存。
+  这类失败只有请求层知道（网络层只按状态码判断），由 `apiRequest` 调用 `shared/diagnostics` 的 `recordInvalidResponse` 记一条诊断，带原因、字段路径与响应体开头（按 UTF-8 字节限 64 KiB），管家查 `client_diagnostic_events` 能看到。
 - 专辑（M1b，`features/catalog/query-keys.ts` 的 `catalogKeys`）：列表一页一个条目（搜索词、筛选、排序与页码都在键里；M5 ⑥ 起排序规范化为
   `title | added_at_desc`，省略与按标题是同一条目，“最近新增”不复用标题排序的缓存），概览的“最近新增”是 `catalogKeys.recentlyAdded`（在 `all` 前缀下），翻页与改筛选时用 `keepPreviousData` 保留上一份结果，
   页面标明“正在更新”，保留的结果是占位数据，不能用来判断页码是否越界；组详情、版本详情各按 ID 一个条目；完整证据只有管理员且点了“查看完整证据”才 `enabled`，

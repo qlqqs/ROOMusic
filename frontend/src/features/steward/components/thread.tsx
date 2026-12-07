@@ -17,6 +17,7 @@ import { TurnUsage } from "./turn-usage";
 import styles from "./thread.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { PRIVATE_PROPS } from "../../../shared/diagnostics";
 
 const nonEmpty = (text: string) => text.trim() !== "";
 
@@ -153,7 +154,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
         pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;
       }}
     >
-      <div className={styles.threadBody}>
+      <div className={styles.threadBody} {...PRIVATE_PROPS}>
         {view.turns.length === 0 && view.end === null ? empty : null}
         {view.turns.map((turn, index) => (
           <Fragment key={turn.key}>
