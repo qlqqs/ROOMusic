@@ -5,6 +5,10 @@
 ### 扫描完整性、暂存、身份、CUE 与封面
 
 - 支持 FLAC、MP3、Ogg Vorbis、Opus、WAV、M4A、APE、WavPack、AIFF/AIFF-C、DSF 和 DFF。缓存未命中时以文件头识别真实格式，带 ID3 前缀时检查负载。完整 ID3v2 恰好到文件尾可作空负载 MP3 读取。
+  扩展名为 `.mp3` 且上述规则都不匹配时（首帧前有填充或杂字节、ID3v2 长度写小、连续多个 ID3v2、无标签但开头有杂数据），
+  在去掉开头 ID3v2 后的 64 KiB 内找连续两个帧头合法且版本、层、采样率一致的位置作首帧（`findMP3FirstFrame`）；超出窗口仍报
+  unsupported_format。其他扩展名不走这条搜索，避免损坏的其他格式被判成 MP3。时长先用同一首帧，找不到时回退到窗口内第一个单帧头，
+  保持只有一个帧头的短文件结果不变。内容指纹判型同样使用扩展名，哈希范围不变（2026-12-07）。
   APE 为 `ape_apev2/ape`；WavPack 为 `wavpack_apev2`，编码区分 `wavpack`、`wavpack_hybrid`、`wavpack_float`、`wavpack_dsd`；
   AIFF/AIFF-C 为 `aiff_id3`，整数 PCM 为 `aiff`，浮点为 `aiff_float`，其他压缩为 `aifc_<压缩类型小写去空白>`。
   扫描保留这些音频参数和标签，不在此拒绝浮点、DSD 或特殊位深；播放白名单与位深关卡另行决定能否交付。

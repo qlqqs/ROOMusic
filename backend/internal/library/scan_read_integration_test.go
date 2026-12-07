@@ -300,6 +300,52 @@ func TestPostgreSQLScanReadID3PrefixedFLACInvalidatesUnknownCache(t *testing.T) 
 	}
 }
 
+func TestPostgreSQLScanReadMP3填充使旧未知格式缓存失效(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "padded-mp3")
+	service, logs := newIncrementalTestService(t, f)
+	const paddedPath = "Album/01.mp3"
+	const normalPath = "Album/02.mp3"
+	// MPEG-1 Layer III，128 kbps，44.1 kHz，帧长 417 字节。
+	frame := make([]byte, 417)
+	copy(frame, []byte{0xff, 0xfb, 0x90, 0x00})
+	paddedID3 := parsertest.ID3v23([]byte("TIT2\x00\x00\x00\x0b\x00\x00\x00Padded MP3"))
+	writeFixtureFile(t, root, paddedPath, bytes.Join([][]byte{paddedID3, make([]byte, 4096), frame, frame}, nil))
+	normalID3 := parsertest.ID3v23([]byte("TIT2\x00\x00\x00\x0b\x00\x00\x00Normal MP3"))
+	writeFixtureFile(t, root, normalPath, bytes.Join([][]byte{normalID3, frame, frame}, nil))
+
+	seed, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.FilesParsed != 2 || stats.ParseCacheWrites != 2 || stats.ParseCacheHits != 0 {
+		t.Fatalf("首次扫描统计 %+v，期望解析并缓存两个 MP3", stats)
+	}
+	seedCache := readIncrementalTestCache(t, f, root)
+	// 模拟旧扫描留下未知格式缓存、但未入库的状态。源文件及缓存中的文件状态保持原样。
+	scanReadExec(t, f, `UPDATE library_parse_cache SET parser_version='c11.unknown2',observation='{}'
+		WHERE root_id=$1 AND relative_path=$2`, root.ID, paddedPath)
+	scanReadExec(t, f, `DELETE FROM tracks WHERE source_root_id=$1 AND relative_path=$2`, root.ID, paddedPath)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache
+		WHERE root_id=$1 AND relative_path=$2 AND parser_version='c11.unknown2' AND observation='{}' AND seen_scan_id=$3`, 1, root.ID, paddedPath, seed.ID)
+
+	scan, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.FilesParsed != 1 || stats.ParseCacheHits != 1 || stats.ParseCacheWrites != 1 {
+		t.Errorf("再次扫描统计 %+v，期望只重新解析带填充的 MP3，普通 MP3 命中缓存", stats)
+	}
+	cache := readIncrementalTestCache(t, f, root)
+	padded := cache[paddedPath]
+	if padded.ParserVersion != parser.CacheVersion(".mp3") || padded.SeenScanID != scan.ID || padded.Observation.Format != ".mp3" {
+		t.Errorf("带填充 MP3 的缓存版本 %q、所在扫描 %q、格式 %q，期望更新到本轮的 MP3 解析结果",
+			padded.ParserVersion, padded.SeenScanID, padded.Observation.Format)
+	}
+	normal := cache[normalPath]
+	if normal.SeenScanID != scan.ID || normal.ParserVersion != seedCache[normalPath].ParserVersion || !normal.UpdatedAt.Equal(seedCache[normalPath].UpdatedAt) {
+		t.Errorf("普通 MP3 的缓存版本 %q、所在扫描 %q、更新时间 %v，期望本轮命中并沿用原缓存",
+			normal.ParserVersion, normal.SeenScanID, normal.UpdatedAt)
+	}
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND relative_path=$2
+		AND source_status='present' AND codec='mp3' AND title='Padded MP3'`, 1, root.ID, paddedPath)
+	requireDiagnosticCount(t, f, scan.ID, "unsupported_format", 0)
+}
+
 func scanReadAlbumLayout(t *testing.T, f *libraryFixture, releaseID string) string {
 	t.Helper()
 	var layout string

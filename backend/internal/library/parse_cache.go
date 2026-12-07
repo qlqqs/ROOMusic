@@ -17,8 +17,8 @@ const (
 	maxParseCacheBytes       = 1 << 20
 )
 
-// 旧的 unknown 项可能来自未下载的文件头，升级后单独重探这类缓存。
-var unknownFormatCacheVersion = "c" + strconv.Itoa(parser.CommonVersion) + ".unknown2"
+// 升级后，下次扫描重新判型旧的未知格式缓存项。
+var unknownFormatCacheVersion = "c" + strconv.Itoa(parser.CommonVersion) + ".unknown3"
 
 type incrementalStats struct {
 	filesParsed, parseCacheHits, parseCacheWrites              int64

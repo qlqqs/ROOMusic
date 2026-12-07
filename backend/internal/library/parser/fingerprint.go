@@ -12,6 +12,7 @@ import (
 	"hash"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -52,15 +53,15 @@ func ContentFingerprint(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ContentFingerprintOf(ctx, "", file, info.Size())
+	return ContentFingerprintOf(ctx, filepath.Ext(path), file, info.Size())
 }
 
-// ContentFingerprintOf 读取已打开文件的容器头并计算该格式的内容指纹；保留扩展名参数以兼容调用方。
-func ContentFingerprintOf(ctx context.Context, _ string, reader io.ReaderAt, size int64) (string, error) {
+// ContentFingerprintOf 根据已打开文件的容器头和扩展名判型，并计算内容指纹。
+func ContentFingerprintOf(ctx context.Context, extension string, reader io.ReaderAt, size int64) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	format, streamStart, err := detectFormat(reader, size)
+	format, streamStart, err := detectFormat(reader, size, strings.ToLower(extension))
 	if err != nil {
 		return "", err
 	}

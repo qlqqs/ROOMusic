@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
@@ -101,7 +103,7 @@ func ParseAudioFileWithFileIDs(path string, keys map[string][]string) (AudioObse
 	return parseOpenedAudioFile(file, path, nil, keys)
 }
 
-// ParseOpenedAudioFile 从已打开的句柄解析容器和标签。name 只用于文件名推断，句柄仍由调用方关闭。
+// ParseOpenedAudioFile 从已打开的句柄解析容器和标签。name 用于判型和文件名推断，句柄仍由调用方关闭。
 func ParseOpenedAudioFile(file *os.File, name string) (AudioObservation, error) {
 	return parseOpenedAudioFile(file, name, nil, nil)
 }
@@ -121,7 +123,7 @@ func parseOpenedAudioFile(file *os.File, name string, rawTags *rawTagCollector, 
 	if err != nil {
 		return AudioObservation{}, err
 	}
-	format, streamStart, err := detectFormat(file, info.Size())
+	format, streamStart, err := detectFormat(file, info.Size(), strings.ToLower(filepath.Ext(name)))
 	if err != nil {
 		return AudioObservation{}, err
 	}

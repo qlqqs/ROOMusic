@@ -18,7 +18,7 @@
 #### 缓存与延迟封面
 
 - 缓存值为 `parser.AudioObservation` 去掉 `Artwork` 字节后的 JSON，保留 `ArtworkMIME`；超过 1 MiB 不缓存。缓存只保存解析器原始输出，不能把 organizer 或 CUE 覆盖后的观察写回缓存。
-- 增量命中必须同时满足 root/规范相对路径、文件大小、mtime 截到微秒和缓存版本一致。成功解析使用真实格式的 `parser.CacheVersion`；稳定读取后的未知格式存 `c<CommonVersion>.unknown2` 及空 JSON 对象。旧 `.unknown` 项在升级后重新判型。全零文件头导致的 `incomplete_file` 撤回旧缓存，下轮即使大小、mtime 都相同也重新解析。未知格式命中直接报告 unsupported_format 并保住旧来源。不做整秒降精度、Unicode 身份合并或内存目录树缓存。
+- 增量命中必须同时满足 root/规范相对路径、文件大小、mtime 截到微秒和缓存版本一致。成功解析使用真实格式的 `parser.CacheVersion`；稳定读取后的未知格式存 `c<CommonVersion>.unknown3` 及空 JSON 对象。判型规则放宽时只升这个后缀，旧的未知格式项在下次扫描时重新判型，成功解析的缓存照常命中（`.unknown3` 起于 2026-12-07 的 MP3 首帧搜索）。全零文件头导致的 `incomplete_file` 撤回旧缓存，下轮即使大小、mtime 都相同也重新解析。未知格式命中直接报告 unsupported_format 并保住旧来源。不做整秒降精度、Unicode 身份合并或内存目录树缓存。
 - `ParseCueDocument(path, duration CueDurationReader, containmentRoot ...string)` 的父音频时长由调用方注入（`CueDurationReader func(string) (float64,error)`，直接解析实现为 `parser.AudioDuration`）：scanner 使用同一解析缓存，未命中才解析、计入 `files_parsed` 并写缓存；parser 其他调用方显式传入直接解析的默认实现，不保留旧签名包装，CUE sheet 每轮解析和末轨区间语义不变（2026-11-08 用户批准补充）。
 - 物理文件通过过滤、安全校验和 Stat 后才查缓存；CUE sheet 每次重新解析以保留诊断，父音频复用同一缓存。进入目录查询 `LIMIT 2001`，内存至多保留 2000 条；溢出部分及跨目录 CUE 父文件逐条查询。
 - 缓存只保存 parser 原始观察，不保存 organizer 推断结果；命中后仍经槽位按序构造并暂存观察，排空后执行 CUE 对齐、碟父目录范围对齐和 organizer。文件名的轨号、碟号与标题清理每轮重新判定，不因解析缓存冻结；附属目录封面候选在保存阶段按当前过滤规则列举，只有候选需要重写时才读取封面。

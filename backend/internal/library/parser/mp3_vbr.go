@@ -15,42 +15,55 @@ func applyMP3StreamFacts(reader io.ReaderAt, fileSize int64, observation *AudioO
 	if err != nil || end <= start {
 		return
 	}
-	data := make([]byte, int(min(end-start, maxMP3FrameSearchBytes)))
-	if _, err := reader.ReadAt(data, start); err != nil {
+	frame, ok := findMP3FirstFrame(reader, start, end)
+	// 两帧校验用于跳过杂字节里的假帧头，回退可保留只有一个帧头的短文件的原有结果。
+	if !ok {
+		frame, ok = findMP3FrameByHeader(reader, start, end)
+	}
+	if !ok {
 		return
+	}
+	// 另读首帧头部，避免搜索窗口末尾截断 Xing/Info 或 VBRI。
+	header := make([]byte, int(min(end-frame, 64)))
+	if _, err := reader.ReadAt(header, frame); err != nil {
+		return
+	}
+	bitrate, sampleRate, channels, valid := decodeMP3FrameHeader(header)
+	if !valid {
+		return
+	}
+	version := (header[1] >> 3) & 3
+	samples := 576
+	if version == 3 {
+		samples = 1152
+	}
+	frames, audioBytes := mp3VBRCounts(header, version, channels)
+	duration := float64(end-frame) * 8 / float64(bitrate*1000)
+	if frames > 0 {
+		duration = float64(frames) * float64(samples) / float64(sampleRate)
+		bytes := float64(audioBytes)
+		if audioBytes == 0 {
+			bytes = float64(end - frame)
+		}
+		bitrate = int(math.Round(bytes * 8 / duration / 1000))
+	}
+	observation.Bitrate = bitrate
+	observation.SampleRate = sampleRate
+	observation.Channels = channels
+	observation.DurationSeconds = duration
+}
+
+func findMP3FrameByHeader(reader io.ReaderAt, start, end int64) (int64, bool) {
+	data := make([]byte, min(end-start, maxMP3FrameSearchBytes))
+	if _, err := reader.ReadAt(data, start); err != nil {
+		return 0, false
 	}
 	for offset := 0; offset+4 <= len(data); offset++ {
-		bitrate, sampleRate, channels, valid := decodeMP3FrameHeader(data[offset : offset+4])
-		if !valid {
-			continue
+		if _, _, _, valid := decodeMP3FrameHeader(data[offset : offset+4]); valid {
+			return start + int64(offset), true
 		}
-		frame := start + int64(offset)
-		// 另读首帧头部，避免搜索窗口末尾截断 Xing/Info 或 VBRI。
-		header := make([]byte, int(min(end-frame, 64)))
-		if _, err := reader.ReadAt(header, frame); err != nil {
-			return
-		}
-		version := (header[1] >> 3) & 3
-		samples := 576
-		if version == 3 {
-			samples = 1152
-		}
-		frames, audioBytes := mp3VBRCounts(header, version, channels)
-		duration := float64(end-frame) * 8 / float64(bitrate*1000)
-		if frames > 0 {
-			duration = float64(frames) * float64(samples) / float64(sampleRate)
-			bytes := float64(audioBytes)
-			if audioBytes == 0 {
-				bytes = float64(end - frame)
-			}
-			bitrate = int(math.Round(bytes * 8 / duration / 1000))
-		}
-		observation.Bitrate = bitrate
-		observation.SampleRate = sampleRate
-		observation.Channels = channels
-		observation.DurationSeconds = duration
-		return
 	}
+	return 0, false
 }
 
 // mp3VBRCounts 读取可选的帧数与字节数，不解析 TOC 或编码延迟。

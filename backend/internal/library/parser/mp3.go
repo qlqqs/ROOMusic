@@ -32,8 +32,6 @@ func parseMP3(file *os.File, readers tagReaders) (AudioObservation, error) {
 		if err := parseID3Frames(data, &observation, header[3], header[5]); err != nil {
 			return observation, err
 		}
-	} else if header[0] != 0xff || header[1]&0xe0 != 0xe0 {
-		return observation, fmt.Errorf("invalid MP3 stream")
 	}
 	if info, statErr := file.Stat(); statErr == nil {
 		if readers.rawTags != nil && !readers.rawTags.truncated {

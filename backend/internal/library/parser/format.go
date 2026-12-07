@@ -10,7 +10,7 @@ import (
 var ErrUnknownFormat = errors.New("无法识别音频格式")
 var ErrIncompleteFile = fmt.Errorf("%w：文件不完整，可能还在下载", ErrUnknownFormat)
 
-func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
+func detectFormat(reader io.ReaderAt, size int64, extension string) (string, int64, error) {
 	var head [4096]byte
 	n, err := reader.ReadAt(head[:], 0)
 	if err != nil && err != io.EOF {
@@ -42,13 +42,33 @@ func detectFormat(reader io.ReaderAt, size int64) (string, int64, error) {
 		if _, _, _, ok := decodeMP3FrameHeader(b); ok {
 			return ".mp3", end, nil
 		}
+		if detectMP3AfterLeadingBytes(reader, size, extension) {
+			return ".mp3", end, nil
+		}
 		return "", 0, ErrUnknownFormat
 	}
 	format, err := detectUntaggedFormat(reader, size, b)
-	if errors.Is(err, ErrUnknownFormat) && n > 0 && len(bytes.Trim(b, "\x00")) == 0 {
-		err = ErrIncompleteFile
+	if errors.Is(err, ErrUnknownFormat) {
+		if detectMP3AfterLeadingBytes(reader, size, extension) {
+			return ".mp3", 0, nil
+		}
+		if n > 0 && len(bytes.Trim(b, "\x00")) == 0 {
+			err = ErrIncompleteFile
+		}
 	}
 	return format, 0, err
+}
+
+func detectMP3AfterLeadingBytes(reader io.ReaderAt, size int64, extension string) bool {
+	if extension != ".mp3" {
+		return false
+	}
+	start, end, err := mp3AudioRange(reader, size)
+	if err != nil {
+		return false
+	}
+	_, ok := findMP3FirstFrame(reader, start, end)
+	return ok
 }
 
 func detectUntaggedFormat(reader io.ReaderAt, size int64, b []byte) (string, error) {
