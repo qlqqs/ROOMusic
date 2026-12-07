@@ -25,6 +25,15 @@ func TestPostgreSQLTokenMigration52ConstraintsAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 0163 的脱敏视图依赖本表，降级前先撤掉视图，升级后再建回。
+	viewsUp, err := migrations.Files.ReadFile("0163_steward_masked_views.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewsDown, err := migrations.Files.ReadFile("0163_steward_masked_views.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
 	initial, err := postgrestest.Snapshot(ctx, db)
 	if err != nil {
 		t.Fatal(err)
@@ -64,14 +73,14 @@ func TestPostgreSQLTokenMigration52ConstraintsAndRoundTrip(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM steward_access_tokens`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("级联删除：count=%d err=%v", count, err)
 	}
-	if _, err := db.Exec(string(down)); err != nil {
+	if _, err := db.Exec(string(viewsDown) + string(down)); err != nil {
 		t.Fatal(err)
 	}
 	var removed bool
 	if err := db.QueryRow(`SELECT to_regclass('steward_access_tokens') IS NULL`).Scan(&removed); err != nil || !removed {
 		t.Fatalf("down 未删除表：%v", err)
 	}
-	if _, err := db.Exec(string(up)); err != nil {
+	if _, err := db.Exec(string(up) + string(viewsUp)); err != nil {
 		t.Fatal(err)
 	}
 	after, err := postgrestest.Snapshot(ctx, db)

@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	ErrInvalid    = errors.New("invalid client events")
+	ErrInvalid = errors.New("invalid client events")
 	// 页面编号由前端 shared/lib/ids.ts 的 newPageId 生成，迁移 0165 的 CHECK 约束同一格式。
 	pageIDPattern = regexp.MustCompile("^page-[0-9a-f]{16}$")
 )

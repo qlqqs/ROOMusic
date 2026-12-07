@@ -340,7 +340,8 @@ func TestPostgreSQLStewardHTTPStoredKeyAbsentFromAllColumnsAndLogs(t *testing.T)
 	if end.StatusCode != 401 || end.ErrorKind != "authentication" || strings.Contains(end.Message, apiSyntheticKey) || end.Message == "" {
 		t.Errorf("脱敏结束事件=%+v", end)
 	}
-	rows, err := f.db.Query(`SELECT table_name,column_name,data_type FROM information_schema.columns WHERE table_schema=current_schema() AND table_name LIKE 'steward\_%' ESCAPE '\' AND data_type IN ('text','character varying','bytea','json','jsonb') ORDER BY table_name,column_name`)
+	// 只查基表：*_masked 视图的列来自基表，不另存数据。
+	rows, err := f.db.Query(`SELECT c.table_name,c.column_name,c.data_type FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema,table_name) WHERE c.table_schema=current_schema() AND t.table_type='BASE TABLE' AND c.table_name LIKE 'steward\_%' ESCAPE '\' AND c.data_type IN ('text','character varying','bytea','json','jsonb') ORDER BY c.table_name,c.column_name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,13 +377,13 @@ func TestPostgreSQLStewardHTTPStoredKeyAbsentFromAllColumnsAndLogs(t *testing.T)
 			t.Errorf("密钥明文出现在 %s.%s", c.table, c.name)
 		}
 	}
-	// 实例开关表只有整数和布尔列；令牌、方案、审查和记忆也纳入明文检索。
-	for _, name := range []string{"steward_access_tokens", "steward_conversations", "steward_egress_allowlist", "steward_memories", "steward_messages", "steward_plan_items", "steward_plans", "steward_reviews", "steward_tool_calls", "steward_user_settings"} {
+	// 实例开关表只有整数和布尔列；令牌、方案、审查、记忆和问题报告也纳入明文检索。
+	for _, name := range []string{"steward_access_tokens", "steward_conversations", "steward_egress_allowlist", "steward_memories", "steward_messages", "steward_plan_items", "steward_plans", "steward_reports", "steward_reviews", "steward_tool_calls", "steward_user_settings"} {
 		if !tables[name] {
 			t.Errorf("未检索表 %s", name)
 		}
 	}
-	if len(tables) != 10 {
+	if len(tables) != 11 {
 		t.Errorf("检索表=%v", tables)
 	}
 	assertPrivateLogs(t, f)

@@ -319,7 +319,8 @@ func TestPostgreSQLStewardAPIReadWriteParityAndHistory(t *testing.T) {
 		for _, item := range request.Tools {
 			name := item.Function.Name
 			names[name] = true
-			if strings.HasPrefix(name, "api_") {
+			// api_get 与 api_request 是常驻的通用接口工具，其余 api_ 前缀都是按需加载的目录工具。
+			if strings.HasPrefix(name, "api_") && name != "api_get" && name != "api_request" {
 				t.Errorf("延迟定义进入模型工具列表 %s", name)
 			}
 		}

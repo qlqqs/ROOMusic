@@ -46,3 +46,9 @@ src/features/steward/references/references.ts: const trailing = /
 # 语言切换的选项值与字形的 lang（语言代码，不是界面文字）。
 src/app/shell/locale-switch.tsx: value: "zh-CN",
 src/app/shell/locale-switch.tsx: lang="zh-CN"
+
+# 提交到 GitHub 的问题正文与仓库模板 bug_report.yml 一致，固定中英双语，不随界面语言变。
+src/features/steward/report/issue-link.ts
+
+# 拆“设置名称：现值 → 新值”的正则，同时认半角与全角冒号。
+src/features/steward/report/report-card.tsx: line.search(/[：:]/)

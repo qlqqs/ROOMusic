@@ -124,7 +124,7 @@ func recoverSteward(lifecycle context.Context, mux *http.ServeMux, store *runtim
 	}
 	cancel()
 	if err != nil {
-		logger.Error("管家会话状态恢复失败", "event", "steward.recovery.failed", "message", "管家会话状态恢复失败", "module", "steward")
+		logger.Error("管家会话状态恢复失败", "event", "steward.recovery.failed", "message", "管家会话状态恢复失败", "module", "steward", "error", err)
 		unavailable := func(w http.ResponseWriter, r *http.Request) {
 			httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法恢复管家会话状态。", "Couldn't restore the Steward conversation state."))
 		}

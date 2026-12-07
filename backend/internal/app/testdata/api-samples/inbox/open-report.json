@@ -17,7 +17,7 @@
           "origin": "background",
           "rechecked_at": null,
           "report": {
-            "diagnostics": "version: dev\ncommit: \nmigration_version: 164\nruntime: {\"os\":\"linux\",\"arch\":\"amd64\",\"go_version\":\"go1.25.10\",\"environment\":\"\",\"origin_mode\":\"\",\"audio_analysis\":false,\"scan_workers\":0,\"ffmpeg_path_custom\":false,\"fpcalc_path_custom\":false}",
+            "diagnostics": "version: dev\ncommit: \nmigration_version: 165\nruntime: {\"os\":\"linux\",\"arch\":\"amd64\",\"go_version\":\"go1.25.10\",\"environment\":\"\",\"origin_mode\":\"\",\"audio_analysis\":false,\"scan_workers\":0,\"ffmpeg_path_custom\":false,\"fpcalc_path_custom\":false}",
             "duplicates": [],
             "environment": "",
             "fix": {
