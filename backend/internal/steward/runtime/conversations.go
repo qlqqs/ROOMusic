@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -91,6 +92,15 @@ func (s *Store) DiagnosisOwner(ctx context.Context, id string) (string, error) {
 		return "", nil
 	}
 	return owner, err
+}
+
+// 日志里的会话标识按存储的 UUID 原文匹配，其他文本不指向调查会话。
+func (s *Store) IsDiagnosisConversation(ctx context.Context, logID string) (bool, error) {
+	if !uuid.Valid(logID) || logID != strings.ToLower(logID) {
+		return false, nil
+	}
+	owner, err := s.DiagnosisOwner(ctx, logID)
+	return owner != "", err
 }
 
 // ListConversations 按更新时间倒序分页列出当前用户的会话，同一时间按 ID 升序排列。

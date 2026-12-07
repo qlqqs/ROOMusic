@@ -173,14 +173,11 @@ Subagent 响应当作执行已提交的证据。批准引用、执行状态和�
 
 日志环保存 `{time,level,fields,detail?}`。`fields` 是白名单字段，`detail` 是仅供管理员管家读取的凭据脱敏原文。
 
-白名单按产品 slog 调用点整理（实现为 `diagnostics/logs.go:safeLogKey`）：
+字段名及可接受的值类型由 `platform/diagnostics/logattrs.go` 的 `safeLogKey` 统一定义。
 
-- 字符串键：`event`、`module`、`level`、`msg`、`kind`、`status`、`reason`、`tool`、`mode`、`source_kind`、`outcome`、`error_code`、`error_kind`、`route_template`、`client_route`、`method`、`mime_type`、`category`、`stage`、`trigger`、`direction`、`capability`、`phase`、`yield_status`、`operation`。
-- 标识键：`request_id` 以及所有以 `_id` 结尾的键；标识必须是后端记录 ID，不是凭据明文。
-- 仅数值键：`count`、`total`、`bytes`、`duration_ms`、`response_bytes`、`status_code`、`exit_code`、`keep_days`、`keep_count`、`conversations`、`analyzed`、`completed`、`written`、`batch_size`、`skipped_current`、`batch_ms`、`yield_ms`、`elapsed_ms`、`eta_ms`、`live_updated`、`target_generation`、`from_version`、`to_version`、`version`、`textnorm_version`、`search_projection_version`、`artist_projection_version`、`track_budget`、`name_budget`、`estimated_tracks`、`estimated_input_names`、`files_parsed`、`parse_cache_hits`、`parse_cache_writes`、`candidates_written`、`candidates_skipped`、`artwork_deferred_loads`、`matched`、`rebound`、`ambiguous_keys`、`content_replaced`、`deferred_scopes`、`fingerprints_borrowed`、`fingerprints_computed`、`fingerprints_reused`、`fingerprint_failures`、`scope_failures`、`step`、`steps`、`input_tokens`、`output_tokens`、`input_tokens_before`、`input_tokens_after`、`input_limit`、`folded_results`、`usage_known_steps`、`search_count`、`failed_count`、`result_count`、`approved`、`rejected`、`needs_human_confirmation`。`status` 同时接受数值状态码。
-- 数值键只接收 int/uint/float/duration，以及现有模型用量的 `*int`/`*int64`；不接受字符串或任意容器，duration 转毫秒。
-- `fields` 丢弃所有其它键，包括 `err`、`error`、`detail`、`path`、`username`、`source`、`host`、`sql`、`env`、`message`、`key`、`model`、`domain`。
-  不根据数值类型自动放行未知键。命名组与容器整项丢弃；匿名组只展开白名单子属性。键名使用上述小写精确匹配。
+- `event`、`module`、`subsonic_endpoint` 等接收字符串，`*_id` 保存后端记录 ID。
+- 计量字段如 `duration_ms`、`input_tokens` 接收数值，duration 转为毫秒；模型用量可以为 `*int` 或 `*int64`。`status` 同时接受字符串与数值。
+- `fields` 只取顶层或匿名组中的白名单属性。命名组的展开字段、`error`、`path`、`message` 等其余属性按下述详情规则处理。
 
 清单覆盖 HTTP 完成、身份拒绝、扫描/身份规划/增量统计、备份、目录投影批次、管家用量/审查/工具以及播放失败分类。
 `fields.msg` 只保留 `diagnostics/messages.go` 中从产品调用点核对的固定文本，仍经过值脱敏。
@@ -190,25 +187,25 @@ Subagent 响应当作执行已提交的证据。批准引用、执行状态和�
 Authorization Basic/Token/Bearer、Cookie、裸 sk-/sk-ant- 密钥和无协议 user:pass@host；检测到凭据形态时整串替为 `[redacted]`。
 文本中的 Unix/Windows 绝对路径整体替换，空格属于路径直到引号/分隔符，不残留中间目录名；
 `route_template` 只保留已登记 API/健康路由形状或 `<unmatched>`，MIME 值中的斜杠不作为绝对路径。
-不执行未知 Any/LogValuer/Stringer；每条最多 64 个属性、匿名组深度 8、字段名 128 字节、字符串 4096 字节，
+白名单字段不执行未知对象方法；每条最多 64 个属性、匿名组深度 8、字段名 128 字节、字符串 4096 字节，
 过长字符串替为 `[omitted]`；脱敏后字段超过 16 KiB 则丢弃整条。脱敏与大小校验全部在取得环锁之前完成，锁内只写入。
 
 `detail` 是可省略的字符串映射。动态 `slog.Record.Message` 写入 `detail.msg`，显式 `msg` 属性仍按白名单规则处理。
-`error`、`err` 从顶层日志属性和 `WithAttrs` 绑定属性提取，匿名组跟随原有遍历，命名组跳过。
-字符串直接取值，实现 `error` 接口的值调用 `Error()`，其它类型跳过。`Error()` 发生 panic 时跳过该值。
+记录和 `WithAttrs` 的非白名单属性进入详情，命名组用点连接层级。字符串直接保留，数字与布尔转文字，error 取 `Error()`，其余用 `fmt.Sprint`。不调用 LogValuer；跳过抛出 panic 的 Error 值；凭据键的值替换为 `[redacted]`。
 
-`RedactLogDetail` 先整块屏蔽私钥，再逐行屏蔽 GitHub、AWS、Slack 等常见无键名令牌，并复用
-`RedactDeploymentValue` 整行屏蔽含凭据的文本、屏蔽带认证的网址。屏蔽标记为 `[redacted]`，其余文本保留路径、根目录和用户名。
+`RedactLogDetail` 使用 `RedactCredentials` 屏蔽私钥块、跨行引号或缩进的凭据赋值、常见裸令牌和带认证的网址。屏蔽标记为 `[redacted]`，其余文本保留路径、根目录和用户名。
 脱敏结果单值最多 2048 字节，超长时在 UTF-8 字符边界截断并计入末尾的 `…`。
-每条记录的详情值合计最多 4096 字节，跳过超出预算的条目，另按原有 16 KiB 上限校验 `fields`。
+每条记录的详情值合计最多 8192 字节，跳过超出预算的条目，另按原有 16 KiB 上限校验 `fields`。
 
 只有管理员管家的 `list_recent_logs` 以 `LogFilter.Detail=true` 读取详情，后台调查通过 `Errors()` 取得触发记录的详情。
 两处都得到独立的详情映射。管理员诊断页和问题报告的诊断信息使用默认筛选，仅含 `time`、`level`、`fields`。
 验证时核对两条读取路径的凭据屏蔽和映射隔离，以及默认筛选序列化时省略 `detail`。
 
+进程入口在装配应用前为同一日志环启用 `<数据目录>/logs/roomusic.log`。文件接收原 JSON Handler 已编码的完整记录，逐个处理同名字段，按键及字符串内容屏蔽凭据。持久日志按 `persistentCredentialExempt` 保留计量字段和令牌记录 ID `token_id`。当前文件以追加模式打开，写入将超过 20 MiB 时依次改名为 `.1`、`.2`，保留含当前文件在内的三份。创建、追加或滚动失败时停用文件输出，原 JSON Handler 释放输出锁后通过同一 logger 告警一次。启用文件前的记录仍进入标准输出与日志环。实例备份使用 `pg_dump`，只备份数据库。
+
 页面报错接口成功接收一条上报时记一条 WARN，固定消息为 `client error reported`。
 属性包括 `event=client.error.reported`、`module=frontend`、`kind`、`error_kind`（错误类名）、
-`actor_id`、`request_id`、`client_route` 和 `message`。自由正文 `message` 只写入 stdout 的 JSON 日志。
+`actor_id`、`request_id`、`client_route` 和 `message`。自由正文 `message` 同时进入管理员可读的脱敏详情。
 环中 `msg` 是固定消息。通过凭据检查后，`client_route` 可原样保留根路径 `/` 或符合模板结构的完整路径，可带末尾斜杠。
 每段可以是单独的 `$`、以 `$` 开头的参数名（首字符为英文字母，其后可含英文字母或数字），或以单个连字符分隔的小写英文单词。
 例如 `/albums/$groupId`、`/settings/about` 原样入环，含数字编号或查询串的值记为 `[redacted]`。
@@ -223,6 +220,5 @@ Authorization Basic/Token/Bearer、Cookie、裸 sk-/sk-ant- 密钥和无协议 u
 
 MCP 的 source=mcp、token_id 为令牌记录 UUID，conversation_id 为空；绝不记录令牌明文。
 目标只用后端稳定 ID 或固定用途名。事件不记输入、配置值、成员用户名、目录路径或提示词。
-对话/令牌记录 ID 作为 `_id` 白名单字段保留；`source` 整项丢弃。登录失败/节流/来源拒绝的进程日志字段不变，
-其 username/source/host 不进入日志环。
+对话/令牌记录 ID 作为 `_id` 白名单字段保留，`source`、`username` 和 `host` 进入脱敏详情。
 日志仅表示实际变更或已发起动作（started=false 或 requested=false 不记配置变更；启动不表示后台任务已完成），不替代目录操作收据或统一幂等对账。

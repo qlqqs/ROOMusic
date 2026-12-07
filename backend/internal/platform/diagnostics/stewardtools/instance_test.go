@@ -17,7 +17,7 @@ import (
 func newInstanceTestRegistry(t *testing.T, service *diagnostics.Service) *tool.Registry {
 	t.Helper()
 	registry := tool.NewRegistry()
-	for _, definition := range InstanceTools(service) {
+	for _, definition := range StewardTools(service) {
 		if err := registry.Register(definition); err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestStewardInstanceDataFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	registry := newInstanceTestRegistry(t, &diagnostics.Service{DataDirectory: data, BackupDirectory: backup})
+	registry := newInstanceTestRegistry(t, &diagnostics.Service{DataDirectory: data, BackupDirectory: backup, InstanceKeyPath: key})
 	for _, tc := range []struct{ name, path string }{
 		{"上级路径", "../outside.txt"},
 		{"绝对路径", outside},
@@ -99,7 +99,11 @@ func TestStewardInstanceDataFiles(t *testing.T) {
 		{"密钥原路径", "steward/instance.key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw, err := invokeInstanceTestTool(t, registry, "read_instance_file", map[string]string{"area": "data", "path": tc.path})
+			path := tc.path
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(data, path)
+			}
+			raw, err := invokeInstanceTestTool(t, registry, "read_file", map[string]string{"path": path})
 			checkInstanceError(t, err, tool.CodeInvalidInput, "")
 			if len(raw) != 0 {
 				t.Error("受保护文件返回了输出")
@@ -107,12 +111,12 @@ func TestStewardInstanceDataFiles(t *testing.T) {
 		})
 	}
 	t.Run("密钥目录项可见", func(t *testing.T) {
-		raw, err := invokeInstanceTestTool(t, registry, "list_instance_directory", map[string]string{"area": "data", "path": "steward"})
+		raw, err := invokeInstanceTestTool(t, registry, "list_files", map[string]string{"path": filepath.Join(data, "steward")})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var listing struct {
-			Items []fileEntry `json:"items"`
+			Items []diagnostics.FileEntry `json:"items"`
 		}
 		decodeInstanceTestJSON(t, raw, &listing)
 		if len(listing.Items) != 1 || listing.Items[0].Name != "instance.key" ||
@@ -131,7 +135,7 @@ func TestStewardInstanceDataFiles(t *testing.T) {
 		{"backups/fixture.dump", len("PGDMP\x00synthetic")},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			raw, err := invokeInstanceTestTool(t, registry, "read_instance_file", map[string]string{"area": "data", "path": tc.path})
+			raw, err := invokeInstanceTestTool(t, registry, "read_file", map[string]string{"path": filepath.Join(data, tc.path)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,13 +144,13 @@ func TestStewardInstanceDataFiles(t *testing.T) {
 			var size int
 			decodeInstanceTestJSON(t, fields["size"], &size)
 			if len(fields) != 4 || fields["content"] != nil || string(fields["type"]) != `"binary"` ||
-				string(fields["path"]) != "\""+tc.path+"\"" || fields["modified_at"] == nil || size != tc.size {
+				string(fields["path"]) != "\""+filepath.Join(data, tc.path)+"\"" || fields["modified_at"] == nil || size != tc.size {
 				t.Fatalf("非文本文件应只返回路径、大小、时间、类型，得到 %v", fields)
 			}
 		})
 	}
 	t.Run("长文本", func(t *testing.T) {
-		raw, err := invokeInstanceTestTool(t, registry, "read_instance_file", map[string]string{"area": "data", "path": "long.txt"})
+		raw, err := invokeInstanceTestTool(t, registry, "read_file", map[string]string{"path": filepath.Join(data, "long.txt")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,15 +188,15 @@ func TestStewardInstanceDeployFiles(t *testing.T) {
 	for _, dir := range []string{"secrets", "postgres", "data", "backups"} {
 		t.Run(dir, func(t *testing.T) {
 			for _, path := range []string{dir, dir + "/nested"} {
-				_, err := invokeInstanceTestTool(t, registry, "list_instance_directory", map[string]string{"area": "deploy", "path": path})
+				_, err := invokeInstanceTestTool(t, registry, "list_files", map[string]string{"path": filepath.Join(deploy, path)})
 				checkInstanceError(t, err, tool.CodeInvalidInput, "禁止")
 			}
-			_, err := invokeInstanceTestTool(t, registry, "read_instance_file", map[string]string{"area": "deploy", "path": dir + "/nested/fixture.txt"})
+			_, err := invokeInstanceTestTool(t, registry, "read_file", map[string]string{"path": filepath.Join(deploy, dir, "nested", "fixture.txt")})
 			checkInstanceError(t, err, tool.CodeInvalidInput, "禁止")
 		})
 	}
 	t.Run("compose 可读且脱敏", func(t *testing.T) {
-		raw, err := invokeInstanceTestTool(t, registry, "read_instance_file", map[string]string{"area": "deploy", "path": "compose.yaml"})
+		raw, err := invokeInstanceTestTool(t, registry, "read_file", map[string]string{"path": filepath.Join(deploy, "compose.yaml")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,9 +215,9 @@ func TestStewardInstanceDeployFiles(t *testing.T) {
 	})
 	t.Run("未配置部署目录", func(t *testing.T) {
 		registry := newInstanceTestRegistry(t, &diagnostics.Service{})
-		for _, name := range []string{"list_instance_directory", "read_instance_file"} {
-			_, err := invokeInstanceTestTool(t, registry, name, map[string]string{"area": "deploy", "path": "compose.yaml"})
-			checkInstanceError(t, err, tool.CodeInvalidInput, "未挂载部署目录")
+		for _, name := range []string{"list_files", "read_file"} {
+			_, err := invokeInstanceTestTool(t, registry, name, map[string]string{"path": filepath.Join(deploy, "compose.yaml")})
+			checkInstanceError(t, err, tool.CodeInvalidInput, "禁止")
 		}
 	})
 }

@@ -97,7 +97,7 @@ func TestLogRingMinimumLevel(t *testing.T) {
 }
 
 func TestC9LogRingRedaction(t *testing.T) {
-	ring := NewLogRing("/synthetic/music", "/synthetic/music/nested", "/synthetic/data")
+	ring := NewLogRing()
 	h := NewHandler(slog.NewJSONHandler(io.Discard, nil), ring)
 	attrs := []slog.Attr{
 		slog.String("module", "library"), slog.String("password", "password-sentinel"), slog.String("API_KEY", "api-sentinel"), slog.String("Authorization", "Bearer bearer-sentinel"), slog.String("COOKIE", "cookie-sentinel"), slog.String("DATABASE_URL", "postgres://user:dsn-sentinel@db/app"), slog.String("Message", "body-sentinel"),
@@ -186,7 +186,7 @@ func TestC9LogHandlerPreservesOriginalOnFailureAndContention(t *testing.T) {
 }
 
 func TestC9LogRingConcurrent(t *testing.T) {
-	ring := NewLogRing("/synthetic")
+	ring := NewLogRing()
 	h := NewHandler(slog.NewJSONHandler(io.Discard, nil), ring)
 	var wg sync.WaitGroup
 	for worker := 0; worker < 12; worker++ {
@@ -194,7 +194,6 @@ func TestC9LogRingConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 300; i++ {
-				ring.SetRoots("/synthetic")
 				_ = c9Record(h, time.Now(), slog.LevelInfo, slog.String("reason", "/synthetic/album with space/01.flac"), slog.String("request_id", "api_key=c9-synthetic"))
 				_ = ring.Recent(LogFilter{Limit: 5})
 			}

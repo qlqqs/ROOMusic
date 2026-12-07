@@ -50,7 +50,7 @@
 | `DELETE /api/v1/me/scrobbling/{service}` | | 状态。删除连接，队列随级联删除 |
 | `GET/PUT/DELETE /api/v1/admin/scrobbling/lastfm-key` | PUT `{api_key, shared_secret}` | `{source, api_key_last_four, shared_secret_last_four}`，`source` 为 `bundled`、`custom`、`missing` |
 
-管家：管理员密钥的三个接口登记为管家工具 `get_lastfm_key`（只读）、`set_lastfm_key`、`clear_lastfm_key`（敏感操作，逐次确认；`api_key`、`shared_secret` 由用户在确认卡片里填写，不经模型），响应的末四位脱敏，做法同外部来源密钥。成员的 6 个接口在 `apitools.Exclusions` 中排除，连接授权和歌单公开设置由成员本人操作。
+管家：管理员密钥的三个接口登记为管家工具 `api_get_lastfm_key`（只读）、`api_set_lastfm_key`、`api_clear_lastfm_key`（敏感操作，逐次确认；`api_key`、`shared_secret` 由用户在确认卡片里填写，不经模型），响应的末四位脱敏，做法同外部来源密钥。`/me/scrobbling` 路由按当前登录账号读取或修改本人的连接。管理员的管家访问这些路由时遵循主路由的通用接口规则：读取走 `api_get`，写入经 `api_request` 确认。通用写入会拒绝请求体中的非空凭据，Last.fm 和 ListenBrainz 的连接令牌由用户在设置页提交。
 
 `state` 为 `<到期秒>.<HMAC>`，HMAC 由 `secret.Store.Sign` 绑定成员、用途 `scrobble.lastfm.state`、到期时间和当时的 API key，有效 10 分钟；换了密钥的旧 `state` 也失效。
 

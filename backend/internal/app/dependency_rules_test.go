@@ -61,7 +61,7 @@ var packageRules = map[string]packageRule{
 	"steward/mcp":                       {imports: []string{"platform/i18n", "platform/uuid", "identity", "platform/buildinfo", "platform/httpserver", "steward/token", "steward/tool"}, http: true},
 	"steward/memory":                    {imports: []string{"platform/uuid", "steward/tool"}},
 	"steward/runtime":                   {imports: []string{"platform/i18n", "steward/memory", "platform/uuid", "steward/provider", "steward/skills", "steward/tool"}},
-	"steward/apitools":                  {imports: []string{"platform/i18n", "apicontract", "catalog", "identity", "steward/tool"}, http: true},
+	"steward/apitools":                  {imports: []string{"platform/i18n", "apicontract", "catalog", "identity", "platform/diagnostics", "steward/tool"}, http: true},
 	"steward/skills":                    {imports: []string{"identity", "steward/tool"}},
 	"upstreammock":                      {imports: []string{"catalog/metadata", "catalog/textnorm", "insights/schema", "platform/uuid"}, http: true},
 	"subsonic/protocol":                 {http: true},

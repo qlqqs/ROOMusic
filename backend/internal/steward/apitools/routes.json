@@ -1,0 +1,1552 @@
+[
+  {
+    "method": "*",
+    "pattern": "/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/httpserver.Frontend.serveFrontend.func2"
+  },
+  {
+    "method": "*",
+    "pattern": "/api",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func39"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func39"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/mcp",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/mcp.(*Handler).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/favorites",
+    "handler": "net/http.(*ServeMux).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/favorites/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).Register.func1"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/playlists",
+    "handler": "net/http.(*ServeMux).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/playlists/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).Register.func4"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/ratings/tracks",
+    "handler": "net/http.(*ServeMux).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/ratings/tracks/",
+    "handler": "net/http.(*ServeMux).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/api/v1/me/ratings/tracks/queue",
+    "handler": "net/http.(*ServeMux).ServeHTTP"
+  },
+  {
+    "method": "*",
+    "pattern": "/rest/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).rest-fm"
+  },
+  {
+    "method": "*",
+    "pattern": "/upnp/streams",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).upnpResource.func2"
+  },
+  {
+    "method": "*",
+    "pattern": "/upnp/streams/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).upnpResource.func2"
+  },
+  {
+    "method": "*",
+    "pattern": "/upnp/streams/{token}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).upnpResource.func2"
+  },
+  {
+    "method": "*",
+    "pattern": "/upnp/streams/{token}/artwork",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).upnpResource.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/curation/artist-web-search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).admin.func3"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/curation/sources/{id}/keys/{name}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func49"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/curation/suppressions/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func73"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/plugins/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/plugins/httpapi.Register.Register.func1.func9"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/scrobbling/lastfm-key",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func10"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/steward/egress-allowlist",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/admin/upnp/devices/{udn}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func5"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/artists/{id}/aliases/{alias_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).alias-fm"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/library-roots/{id}/exclusions",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).removeExclusion-fm"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/library/uploads/{batch}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func5"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/library/uploads/{batch}/folders/{folder}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func6"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/dsp/ir-files/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func4"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/dsp/peq-presets/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func12"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/playback/devices/{device_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func15"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/group/members/{device_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func20"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/plays",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).clear-fm"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/plays/tracks/{track_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).deleteTrack-fm"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/ratings/albums/{group_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func10"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/ratings/artists/{artist_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func10"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/scrobbling/{service}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func7"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/steward/conversations/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/steward/conversations/{id}/queued-messages/{queued_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/steward/memories",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/steward/memories/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/steward/tokens/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).tokenRoute.func1"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/me/subsonic/api-keys/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).apiKey-fm"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/releases/{id}/artwork",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerReleaseArtwork.(*Handlers).admin.func5"
+  },
+  {
+    "method": "DELETE",
+    "pattern": "/api/v1/system/backups/{name}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).remove-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/artist-web-search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).admin.func3"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/batches",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func69"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/batches/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func70"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/classifications",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func50"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/conflicts",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func32"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/conversations",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/corrections",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func19"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/progress",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func65"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/redo/preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func14"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/relaxed-matches",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func29"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/relaxed-matches/counts",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func28"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/releases/{id}/match-candidates/{external_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func52"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/releases/{id}/match-results",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func51"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/releases/{id}/plugin-candidates",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func27"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func67"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/shelved",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func60"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/source-order",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func45"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/sources",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func44"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/suppressions",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func72"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/curation/unmatched",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func34"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/diagnostics",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/diagnostics/release-groups/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.func2"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/inbox",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.Register.func33"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/insights",
+    "handler": "github.com/qlqq/roomusic/backend/internal/insights/httpapi.Register.Register.func2.func7"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/network/proxy",
+    "handler": "github.com/qlqq/roomusic/backend/internal/networkproxy/httpapi.Register.Register.func1.func5"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/plugins",
+    "handler": "github.com/qlqq/roomusic/backend/internal/plugins/httpapi.Register.Register.func1.func8"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/scrobbling/lastfm-key",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func8"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/steward/egress-allowlist",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/steward/reports/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/steward/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/subsonic",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).admin-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/update-check",
+    "handler": "github.com/qlqq/roomusic/backend/internal/updatecheck/httpapi.Register.Register.func1.func5"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/upnp/devices",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func3"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/upnp/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artist-candidates",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).candidates-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listArtists-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistDetail-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/albums",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistAlbums-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/merged-sources",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistMergedSources-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/names",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistNames-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/queue",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistQueue-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/tracks",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistTracks-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artists/{id}/web-search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func9"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/artworks/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artworkResource-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/audio-analysis/progress",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).analysisProgress-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/auth/me",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).me-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/catalog/stats",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).catalogStats-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/catalog/status",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).catalogStatus-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library-folders",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).listFolders-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library-root-operations",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).rootOperations-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library-roots",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).listRoots-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library-roots/{id}/image",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).rootImage-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library/uploads",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func2"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library/uploads/targets",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func3"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library/uploads/{$}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func2"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/library/uploads/{batch}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func4"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/dsp/ir-files",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/dsp/opra/products/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func6"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/dsp/opra/search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func5"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/dsp/peq-presets",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func9"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/playback",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func3"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/playback/events",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func4"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/queue",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func12"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/streams/{seq}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func6"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/streams/{seq}/{file}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func8"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/plays/queue",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).queue-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/plays/recent-releases",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).recentReleases-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/plays/tracks",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).tracks-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/ratings/albums",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func5"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/ratings/artists",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func6"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/scrobbling",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func2"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/conversations",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/conversations/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/conversations/{id}/events",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/memories",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/steward/tokens",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).tokenRoute.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/subsonic",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).me-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/subsonic/api-keys",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).apiKeys-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/subsonic/api-keys/{id}/secret",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).apiKey-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/operations",
+    "handler": "github.com/qlqq/roomusic/backend/internal/operations/httpapi.(*Handlers).listOperations-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/operations/groups",
+    "handler": "github.com/qlqq/roomusic/backend/internal/operations/httpapi.(*Handlers).listOperationGroups-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/playback/formats",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).formats-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-claims",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listReleaseClaims-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-claims/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseClaim-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-groups",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listReleaseGroups-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-groups/recently-added",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).recentlyAddedReleaseGroups-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-groups/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseGroupDetail-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-groups/{id}/comparison",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseGroupComparison-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/release-issues",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listReleaseIssues-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listReleases-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseDetail-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/attachments",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerReleaseArtwork.(*Handlers).admin.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/claim-hints",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseClaimHints-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/claim-preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).claimPreview-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/corrections",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseCorrections-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/evidence",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseEvidence-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/external-cover",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerReleaseArtwork.(*Handlers).admin.func2"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/issues",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseIssues-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/merge-preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseMergePreview-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scan-schedule",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).loadScanSchedule-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scans",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).listScans-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scans/active",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).activeScan-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scans/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).scanStatus-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scans/{id}/diagnostics",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).diagnostics-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/scans/{id}/report",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).scanReport-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).search-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/search/suggestions",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).searchSuggestions-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/setup/status",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).setupStatus-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/system/about",
+    "handler": "github.com/qlqq/roomusic/backend/internal/insights/httpapi.Register.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/system/backups",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).overview-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/system/backups/{name}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).download-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/system/version",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).version-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackDetail-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}/analysis",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackAnalysis-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}/audio",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).audio-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}/corrections",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackCorrections-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}/lyrics",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackLyrics-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/{id}/playback",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).preflight-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/users",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).listUsers-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/healthz",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/httpserver.HealthHandler"
+  },
+  {
+    "method": "GET",
+    "pattern": "/readyz",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.ReadyHandler.func32"
+  },
+  {
+    "method": "HEAD",
+    "pattern": "/api/v1/me/playback/events",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func5"
+  },
+  {
+    "method": "HEAD",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/streams/{seq}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func7"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/artists/{id}/name",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).rename-fm"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/library-roots/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).updateRoot-fm"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/me/dsp/ir-files/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func3"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/me/dsp/peq-presets/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func11"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/me/playback/devices/{device_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func14"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/me/steward/conversations/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/me/steward/memories/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/releases/{id}/corrections",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).correctRelease-fm"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/tracks/{id}/corrections",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).correctTrack-fm"
+  },
+  {
+    "method": "PATCH",
+    "pattern": "/api/v1/users/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).updateUser-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/artist-web-search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).admin.func3"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/corrections/redo",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func24"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/corrections/retry",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func22"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/corrections/revert",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func20"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/exceptions/{id}/accept",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func17"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/exceptions/{id}/decline",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func18"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/judgements/redo",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func57"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/model/retry",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func66"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/musicbrainz/fields/backfill",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func55"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/recheck",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func59"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/redo-runs",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func15"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/redo-runs/{id}/cancel",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func16"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/relaxed-matches/revert",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func30"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/adopt-name",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func42"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/adopt-names",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func43"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/correction",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func26"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/external-match",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func38"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/external-match/preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func36"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/match-dismissal",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func40"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/match-selection",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func41"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/releases/{id}/recheck",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func53"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/requery",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func56"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/reverts",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func71"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/shelved/retry",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func62"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/shelved/{id}/retry",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func64"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/curation/verifications/{pending_item_id}/decision",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func39"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/insights/notice-acknowledgement",
+    "handler": "github.com/qlqq/roomusic/backend/internal/insights/httpapi.Register.Register.func2.func9"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/network/proxy/test",
+    "handler": "github.com/qlqq/roomusic/backend/internal/networkproxy/httpapi.Register.Register.func1.func7"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/plugins",
+    "handler": "github.com/qlqq/roomusic/backend/internal/plugins/httpapi.Register.Register.func1.func7"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/plugins/preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/plugins/httpapi.Register.Register.func1.func6"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/steward/egress-allowlist",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/steward/reports/{id}/close",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/steward/reports/{id}/opened",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/upnp/devices",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func4"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/upnp/devices/{udn}/pair/finish",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func7"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/upnp/devices/{udn}/pair/start",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func6"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/aliases",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).alias-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/candidate-ignore",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).ignore-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/link-preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func14"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/media/reject",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func15"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/merge",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).merge-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/split",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).split-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/split-preview",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*ArtistGovernanceHandlers).splitPreview-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/artists/{id}/web-search",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func10"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/auth/login",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).login-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/auth/logout",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).logout-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/auth/password",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).changePassword-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/diagnostics/client-errors",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.func3"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library-roots",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).addRoot-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library-roots/{id}/exclusions",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).addExclusion-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library-roots/{id}/relocate",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).relocateRoot-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library-roots/{id}/restore",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).restoreRoot-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library/uploads",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/library/uploads/{$}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/dsp/ir-files",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func2"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/dsp/peq-presets",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func10"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/dsp/peq/import",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func7"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/dsp/peq/response",
+    "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func8"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/devices",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func13"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/devices/{device_id}/activate",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func17"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/devices/{device_id}/output",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func9"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/outputs/{session_id}/release",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func11"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/outputs/{session_id}/reports",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func10"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/commands",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func23"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/group/members",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func19"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/plays",
+    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).record-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/ratings/lookup",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func11"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/scrobbling/lastfm/authorize",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func3"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/scrobbling/lastfm/complete",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func4"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/cancel",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/continue",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/messages",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/plans/{plan_id}/decision",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/plans/{plan_id}/review",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/queued-messages",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/conversations/{id}/read",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/memories",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/references",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/settings/probe",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/settings/search-test",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/steward/tokens",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).tokenRoute.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/subsonic/api-keys",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).apiKeys-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/me/subsonic/confirm-password",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).confirm-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/operations/{id}/revert",
+    "handler": "github.com/qlqq/roomusic/backend/internal/operations/httpapi.(*Handlers).revertOperation-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/release-groups/{id}/default",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).setReleaseGroupDefault-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/releases/{id}/claim",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).claimRelease-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/releases/{id}/group",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).changeReleaseGroup-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/releases/{id}/issue-review",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).reviewReleaseIssue-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/releases/{id}/merge",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).mergeReleases-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/scans",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).startScan-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/scans/{id}/cancel",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).cancelScan-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/setup/admin",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).setupAdmin-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/system/backups",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).start-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/system/backups/deletions",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).removeMany-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/tracks/summaries",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackSummaries-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/users",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).createUser-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/users/{id}/password",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).resetPassword-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/users/{id}/sessions/revoke",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).revokeUserSessions-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/curation/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func68"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/curation/source-order/{capability}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func46"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/curation/sources/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func47"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/curation/sources/{id}/keys/{name}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func48"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/insights",
+    "handler": "github.com/qlqq/roomusic/backend/internal/insights/httpapi.Register.Register.func2.func8"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/network/proxy",
+    "handler": "github.com/qlqq/roomusic/backend/internal/networkproxy/httpapi.Register.Register.func1.func6"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/scrobbling/lastfm-key",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func9"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/steward/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/subsonic",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).setEnabled-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/update-check",
+    "handler": "github.com/qlqq/roomusic/backend/internal/updatecheck/httpapi.Register.Register.func1.func6"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/upnp/devices/{udn}/format",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func8"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/upnp/devices/{udn}/grants",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func9"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/upnp/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/devices/httpapi.(*Handlers).Register.(*Handlers).admin.func2"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/artists/{id}/bio",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func12"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/artists/{id}/image",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func11"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/artists/{id}/links",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).artistCommand.(*Handlers).admin.func13"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/auth/me/locale",
+    "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).setLocale-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/library-roots/{id}/scan-interval",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).saveRootScanInterval-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/library/uploads/{batch}/files/{file}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func7"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/playback/devices/{device_id}/sample-rate",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func18"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/playback/devices/{device_id}/sync-delay",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func22"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/playback/devices/{device_id}/volume",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func16"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/playback/zones/{zone_id}/group/volume",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func21"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/ratings/albums/{group_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func10"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/ratings/artists/{artist_id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/personal/httpapi.(*Handlers).registerRatings.(*Handlers).route.func10"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/scrobbling/listenbrainz",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func5"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/scrobbling/listenbrainz/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi.Register.Register.func1.func6"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/steward/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/me/subsonic",
+    "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).setJukeboxZone-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/releases/{id}/artwork",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerReleaseArtwork.(*Handlers).admin.func3"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/releases/{id}/artwork/upload",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerReleaseArtwork.(*Handlers).admin.func4"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/scan-schedule",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).saveScanSchedule-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/system/backups/retention",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).saveRetention-fm"
+  }
+]

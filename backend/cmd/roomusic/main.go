@@ -39,7 +39,7 @@ func main() {
 	}
 	startedAt := time.Now()
 	diagnosticLogs := diagnostics.NewLogRing()
-	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(os.Stdout, nil), diagnosticLogs))
+	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(diagnosticLogs.Output(os.Stdout), nil), diagnosticLogs))
 	build := buildinfo.Current()
 	version := build.Version
 	if version == "" {
@@ -53,7 +53,6 @@ func main() {
 		logger.Error("roomusic configuration invalid", "event", "platform.config.invalid", "error", configErr)
 		os.Exit(1)
 	}
-	diagnosticLogs.SetRoots(settings.ReservedLibraryPaths()...)
 	backups := backup.NewService(settings.Backup, logger)
 	database, databaseErr := openDatabase(applicationContext, settings.DatabaseURL, postgres.WithMigrationBackups(backups), postgres.WithLogger(logger))
 	if databaseErr != nil {
@@ -92,6 +91,7 @@ func main() {
 		backups.Start(applicationContext, database)
 		appOptions = append(appOptions, app.WithBackups(backups))
 		var openErr error
+		diagnosticLogs.EnableFileLog(applicationContext, settings.DataDirectory, logger)
 		application, openErr = app.Open(applicationContext, settings, database, frontend, logger, appOptions...)
 		if openErr != nil {
 			if errors.Is(openErr, app.ErrLegacyMediaCache) {

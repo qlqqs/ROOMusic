@@ -1,6 +1,6 @@
 package diagnostics
 
-// fixedLogMessages 来自产品 slog 调用点的固定文本；动态正文不进入模型可读日志。
+// fixedLogMessages 来自产品 slog 调用点的固定文本；动态正文进入凭据屏蔽后的 detail。
 var fixedLogMessages = map[string]struct{}{
 	"MCP 工具调用异常":                              {},
 	"MCP 工具调用结束":                              {},

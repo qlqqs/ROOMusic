@@ -12,13 +12,14 @@ import (
 
 func Definitions(mux *http.ServeMux, logger *slog.Logger, nameAdoption tool.Previewer, names Names) []tool.Definition {
 	defs := []tool.Definition{
-		{Name: "find_api", Description: "优先使用专用工具；没有专用工具时按关键词或页面查找管理接口，用 call_api 调用结果中的工具。user_fields 由用户确认时填写。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"page":{"type":"string"}},"additionalProperties":false}`), Output: json.RawMessage(`{"type":"object"}`), Handler: find},
-		{Name: "call_api", Description: "按 find_api 返回的工具名及 input_schema 调用接口。不要填写 user_fields。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"tool":{"type":"string"},"input":{"type":"object"}},"required":["tool","input"],"additionalProperties":false}`), Output: json.RawMessage(`{}`), Handler: func(context.Context, tool.Caller, json.RawMessage) (json.RawMessage, error) {
+		{Name: "find_api", ExcludeFromMCP: true, Description: "优先使用专用工具；没有专用工具时按关键词或页面查找管理接口，用 call_api 调用结果中的工具。user_fields 由用户确认时填写。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"page":{"type":"string"}},"additionalProperties":false}`), Output: json.RawMessage(`{"type":"object"}`), Handler: find},
+		{Name: "call_api", ExcludeFromMCP: true, Description: "按 find_api 返回的工具名及 input_schema 调用接口。不要填写 user_fields。", MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: true, Input: json.RawMessage(`{"type":"object","properties":{"tool":{"type":"string"},"input":{"type":"object"}},"required":["tool","input"],"additionalProperties":false}`), Output: json.RawMessage(`{}`), Handler: func(context.Context, tool.Caller, json.RawMessage) (json.RawMessage, error) {
 			return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "请选择 find_api 登记的接口工具，并提供 input 对象"}
 		}},
 	}
+	defs = append(defs, genericDefinitions(mux, logger)...)
 	for _, e := range Endpoints {
-		if !e.ModelSafe && !e.Write {
+		if !e.availableToModel() {
 			continue
 		}
 		d := tool.Definition{Name: e.Tool, Label: e.Summary, LabelEn: e.summaryEn, Description: e.Summary, MinRole: tool.RoleAdmin, Scope: tool.ScopePersonal, ReadOnly: !e.Write, Revertible: e.Revertible, Deferred: true, Sensitive: e.Sensitive, Untrusted: true, UserFields: e.UserFields, Input: e.Input, Output: json.RawMessage(`{}`)}
@@ -42,7 +43,7 @@ func find(_ context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessag
 	}
 	matches := []Endpoint{}
 	for _, e := range Endpoints {
-		if !e.ModelSafe && !e.Write {
+		if !e.availableToModel() {
 			continue
 		}
 		if !strings.Contains(e.Page, strings.TrimSpace(in.Page)) {

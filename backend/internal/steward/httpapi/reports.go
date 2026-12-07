@@ -19,7 +19,7 @@ func (h *Handlers) WithReports(service *reports.Service, diagnosisPrompt string)
 }
 
 func (h *Handlers) report(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}

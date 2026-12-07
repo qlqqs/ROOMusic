@@ -38,6 +38,7 @@ type Service struct {
 	StartedAt          time.Time
 	Logs               *LogRing
 	DataDirectory      string
+	InstanceKeyPath    string
 	BackupDirectory    string
 	MusicDirectories   func(context.Context) ([]Directory, error)
 	CatalogStats       func(context.Context) (any, error)
@@ -69,16 +70,12 @@ func (s *Service) SystemStatus(ctx context.Context) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if s.ReadOnlyDatabase != nil {
-		stats := s.ReadOnlyDatabase.Stats()
-		out.ReadOnlyDatabasePool = &stats
-	}
+	out.ReadOnlyDatabasePool = poolStats(s.ReadOnlyDatabase)
 	if s.Database == nil {
 		out.Errors = append(out.Errors, "database_unavailable")
 		return out, nil
 	}
-	stats := s.Database.Stats()
-	out.DatabasePool = &stats
+	out.DatabasePool = poolStats(s.Database)
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	err := s.Database.PingContext(pingCtx)
 	cancel()

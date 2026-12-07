@@ -44,6 +44,7 @@ const (
 func TestPostgreSQLOutboundProxySettings(t *testing.T) {
 	logger, logs := jsonLogger()
 	ring := diagnostics.NewLogRing()
+	logger = slog.New(diagnostics.NewHandler(logger.Handler(), ring))
 	a := newIntegrationTestApplicationWithLogger(t, logger, WithDiagnostics(ring, time.Now()))
 	t.Cleanup(func() { egress.SetProxy(nil) })
 	admin, member := a.createUser(t, "admin"), a.createUser(t, "user")
@@ -152,7 +153,7 @@ func TestPostgreSQLOutboundProxySettings(t *testing.T) {
 	requireOutboundActive(t, client, &accepted, 3)
 
 	source := sources.NewRequester(sources.Declaration{ID: "fixture"}, sources.Options{
-		Logger:  slog.New(diagnostics.NewHandler(logger.Handler(), ring)),
+		Logger:  logger,
 		Limiter: sources.NewLimiter(0, nil, nil),
 		NewClient: func(opts egress.Options) (*http.Client, error) {
 			opts.LookupNetIP = outboundFixtureLookup

@@ -12,7 +12,7 @@ import (
 )
 
 func detailTestLogger() (*LogRing, *slog.Logger) {
-	ring := NewLogRing("/music")
+	ring := NewLogRing()
 	return ring, slog.New(NewHandler(slog.NewJSONHandler(io.Discard, nil), ring))
 }
 
@@ -133,14 +133,14 @@ func TestLogDetailSkipsValuesOverRecordBudget(t *testing.T) {
 	ring, logger := detailTestLogger()
 	message := strings.Repeat("m", 2048)
 	errText := strings.Repeat("e", 2048)
-	logger.WarnContext(t.Context(), message, "error", errText, "err", "超出总量")
+	logger.WarnContext(t.Context(), message, "error", errText, "first", errText, "second", errText, "err", "超出总量")
 	record := latestDetailTestRecord(t, ring, LogFilter{Detail: true})
 	total := 0
 	for _, value := range record.Detail {
 		total += len(value)
 	}
-	if total != 4096 || record.Detail["msg"] != message || record.Detail["error"] != errText {
-		t.Errorf("详情使用 %d 字节，期望完整保留前两个 2048 字节的值", total)
+	if total != 8192 || record.Detail["msg"] != message || record.Detail["error"] != errText {
+		t.Errorf("详情使用 %d 字节，期望完整保留前四个 2048 字节的值", total)
 	}
 	if _, ok := record.Detail["err"]; ok {
 		t.Error("Detail 包含超出总预算的 err 键")
@@ -222,17 +222,17 @@ func TestLogDetailKeepsRecordWhenErrorPanics(t *testing.T) {
 	}
 }
 
-func TestLogDetailIgnoresNamedGroups(t *testing.T) {
+func TestLogDetailCapturesNamedGroups(t *testing.T) {
 	ring, logger := detailTestLogger()
 	logger.With("err", "顶层错误").WarnContext(t.Context(), "http request completed", slog.Group("g", slog.String("error", "组内错误")))
 	record := latestDetailTestRecord(t, ring, LogFilter{Detail: true})
-	if !maps.Equal(record.Detail, map[string]string{"err": "顶层错误"}) {
-		t.Errorf("命名组日志的 Detail = %#v，期望仅保留顶层错误", record.Detail)
+	if !maps.Equal(record.Detail, map[string]string{"err": "顶层错误", "g.error": "组内错误"}) {
+		t.Errorf("命名组日志的 Detail = %#v，期望保留顶层与命名组的错误", record.Detail)
 	}
 
 	logger.WithGroup("g").With("err", "组内绑定错误").WarnContext(t.Context(), "http request completed", "error", "组内错误")
 	record = latestDetailTestRecord(t, ring, LogFilter{Detail: true})
-	if len(record.Detail) != 0 {
-		t.Errorf("WithGroup 日志的 Detail = %#v，期望为空", record.Detail)
+	if !maps.Equal(record.Detail, map[string]string{"g.err": "组内绑定错误", "g.error": "组内错误"}) {
+		t.Errorf("WithGroup 日志的 Detail = %#v，期望保留组内绑定与本条属性", record.Detail)
 	}
 }

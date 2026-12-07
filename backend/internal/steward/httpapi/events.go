@@ -27,7 +27,7 @@ const (
 )
 
 func (h *Handlers) sendMessage(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -61,7 +61,7 @@ func readMessageInput(w http.ResponseWriter, r *http.Request) (messageInput, boo
 }
 
 func (h *Handlers) queueMessage(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -87,7 +87,7 @@ func (h *Handlers) queueMessage(w http.ResponseWriter, r *http.Request, user ide
 }
 
 func (h *Handlers) withdrawMessage(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -108,7 +108,7 @@ func (h *Handlers) withdrawMessage(w http.ResponseWriter, r *http.Request, user 
 }
 
 func (h *Handlers) continueConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -276,7 +276,7 @@ func sameModelKey(a, b *runtime.EncryptedKey) bool {
 }
 
 func (h *Handlers) conversationEvents(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}

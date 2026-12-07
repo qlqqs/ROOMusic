@@ -1,161 +1,83 @@
 package apitools
 
-// Exclusions 按应用主路由表的完整模式逐条说明排除原因。
+import (
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
+)
+
+// Exclusions 用主路由表的注册模式标识入口，路径参数的实际值不参与判断。
 var Exclusions = map[string]string{
-	"GET /api/v1/admin/diagnostics/release-groups/{id}":       "读取原始文件，供管理员人工反馈，不开放给管家",
-	"GET /api/v1/admin/update-check":                          "管理员关于页的新版本提示",
-	"PUT /api/v1/admin/update-check":                          "管理员在关于页设置是否检查新版本",
-	"GET /api/v1/library/uploads":                             "管理员网页上传记录",
-	"GET /api/v1/library/uploads/{$}":                         "管理员网页上传记录",
-	"POST /api/v1/library/uploads":                            "管理员从浏览器提交本地文件",
-	"POST /api/v1/library/uploads/{$}":                        "管理员从浏览器提交本地文件",
-	"GET /api/v1/library/uploads/targets":                     "管理员网页上传目标目录",
-	"GET /api/v1/library/uploads/{batch}":                     "管理员网页上传进度",
-	"DELETE /api/v1/library/uploads/{batch}":                  "管理员在上传页取消批次",
-	"DELETE /api/v1/library/uploads/{batch}/folders/{folder}": "管理员在上传页取消文件夹",
-	"PUT /api/v1/library/uploads/{batch}/files/{file}":        "上传本地文件的二进制分块",
-	"POST /api/v1/admin/curation/releases/{id}/adopt-names":   "专辑详情按当前名称依据和目标修订号一次采用多项，管家使用单项采用工具",
-	"POST /api/v1/admin/curation/redo-runs":                   "全库重扫可能强制撤销并覆盖人工修改，只由用户在界面上开始（ADR 0011）",
-	"POST /api/v1/admin/curation/redo-runs/{id}/cancel":       "全库重扫只由用户在界面上开始和停止",
-	"/":                                      "前端页面",
-	"/api":                                   "API 未匹配请求处理",
-	"/api/":                                  "API 未匹配请求处理",
-	"/api/v1/mcp":                            "客户端协议入口",
-	"/api/v1/me/favorites":                   "个人资料库子路由",
-	"/api/v1/me/favorites/":                  "个人资料库子路由",
-	"/api/v1/me/playlists":                   "个人资料库子路由",
-	"/api/v1/me/playlists/":                  "个人资料库子路由",
-	"/api/v1/me/ratings/tracks":              "个人资料库子路由",
-	"/api/v1/me/ratings/tracks/":             "个人资料库子路由",
-	"/api/v1/me/ratings/tracks/queue":        "个人资料库子路由",
-	"/rest/":                                 "第三方客户端协议",
-	"/upnp/streams":                          "局域网播放资源",
-	"/upnp/streams/":                         "局域网播放资源",
-	"/upnp/streams/{token}":                  "局域网播放资源",
-	"/upnp/streams/{token}/artwork":          "局域网播放资源",
-	"DELETE /api/v1/me/dsp/ir-files/{id}":    "个人 DSP 设置",
-	"DELETE /api/v1/me/dsp/peq-presets/{id}": "个人 DSP 设置",
-	"DELETE /api/v1/me/playback/devices/{device_id}":                           "个人播放设备协议与播放区控制",
-	"DELETE /api/v1/me/playback/zones/{zone_id}/group/members/{device_id}":     "个人播放设备协议与播放区控制",
-	"DELETE /api/v1/me/plays":                                                  "个人播放历史",
-	"DELETE /api/v1/me/plays/tracks/{track_id}":                                "个人播放历史",
-	"DELETE /api/v1/me/ratings/albums/{group_id}":                              "个人评分",
-	"DELETE /api/v1/me/ratings/artists/{artist_id}":                            "个人评分",
-	"DELETE /api/v1/me/scrobbling/{service}":                                   "个人听歌同步连接，授权与凭据在本人浏览器里完成",
-	"DELETE /api/v1/me/steward/conversations/{id}":                             "用户对话管理",
-	"DELETE /api/v1/me/steward/conversations/{id}/queued-messages/{queued_id}": "运行中插话由用户本人撤回",
-	"DELETE /api/v1/me/steward/memories":                                       "个人记忆管理",
-	"DELETE /api/v1/me/steward/memories/{id}":                                  "个人记忆管理",
-	"DELETE /api/v1/me/steward/tokens/{id}":                                    "个人访问令牌管理",
-	"GET /api/v1/artists":                                                      "普通曲库浏览接口",
-	"GET /api/v1/artists/{id}":                                                 "普通曲库浏览接口",
-	"GET /api/v1/artists/{id}/albums":                                          "普通曲库浏览接口",
-	"GET /api/v1/artists/{id}/names":                                           "普通曲库浏览接口",
-	"GET /api/v1/artists/{id}/queue":                                           "普通曲库浏览接口",
-	"GET /api/v1/artists/{id}/tracks":                                          "普通曲库浏览接口",
-	"GET /api/v1/artworks/{id}":                                                "图片资源",
-	"GET /api/v1/library-roots/{id}/image":                                     "库内图片缩略图，返回图片字节，不是 JSON",
-	"GET /api/v1/audio-analysis/progress":                                      "普通曲库状态读取",
-	"GET /api/v1/auth/me":                                                      "身份认证与首次初始化",
-	"GET /api/v1/catalog/stats":                                                "普通曲库浏览接口",
-	"GET /api/v1/catalog/status":                                               "普通曲库浏览接口",
-	"GET /api/v1/me/dsp/ir-files":                                              "个人 DSP 设置",
-	"GET /api/v1/me/dsp/opra/products/{id}":                                    "个人 DSP 设置",
-	"GET /api/v1/me/dsp/opra/search":                                           "个人 DSP 设置",
-	"GET /api/v1/me/dsp/peq-presets":                                           "个人 DSP 设置",
-	"GET /api/v1/me/playback":                                                  "个人播放设备协议与播放区控制",
-	"GET /api/v1/me/playback/events":                                           "个人播放设备协议与播放区控制",
-	"GET /api/v1/me/playback/zones/{zone_id}/queue":                            "个人播放设备协议与播放区控制",
-	"GET /api/v1/me/playback/zones/{zone_id}/streams/{seq}":                    "个人播放设备协议与播放区控制",
-	"GET /api/v1/me/playback/zones/{zone_id}/streams/{seq}/{file}":             "个人播放设备协议与播放区控制",
-	"GET /api/v1/me/plays/queue":                                               "个人播放历史",
-	"GET /api/v1/me/plays/recent-releases":                                     "个人播放历史",
-	"GET /api/v1/me/plays/tracks":                                              "个人播放历史",
-	"GET /api/v1/me/ratings/albums":                                            "个人评分",
-	"GET /api/v1/me/ratings/artists":                                           "个人评分",
-	"GET /api/v1/me/scrobbling":                                                "个人听歌同步连接，授权与凭据在本人浏览器里完成",
-	"GET /api/v1/me/steward/conversations":                                     "用户对话管理",
-	"GET /api/v1/me/steward/conversations/{id}":                                "用户对话管理",
-	"GET /api/v1/me/steward/conversations/{id}/events":                         "对话事件流",
-	"GET /api/v1/me/steward/memories":                                          "个人记忆管理",
-	"GET /api/v1/me/steward/tokens":                                            "个人访问令牌管理",
-	"GET /api/v1/me/subsonic":                                                  "个人第三方客户端设置",
-	"GET /api/v1/me/subsonic/api-keys":                                         "本人客户端凭据",
-	"POST /api/v1/me/subsonic/api-keys":                                        "生成本人客户端凭据",
-	"GET /api/v1/me/subsonic/api-keys/{id}/secret":                             "读取本人客户端凭据",
-	"DELETE /api/v1/me/subsonic/api-keys/{id}":                                 "吊销本人客户端凭据",
-	"GET /api/v1/playback/formats":                                             "播放器格式协商",
-	"GET /api/v1/release-groups":                                               "普通曲库浏览接口",
-	"GET /api/v1/release-groups/recently-added":                                "普通曲库浏览接口",
-	"GET /api/v1/release-groups/{id}":                                          "普通曲库浏览接口",
-	"GET /api/v1/release-groups/{id}/comparison":                               "普通曲库浏览接口",
-	"GET /api/v1/releases":                                                     "普通曲库浏览接口",
-	"GET /api/v1/releases/{id}":                                                "普通曲库浏览接口",
-	"GET /api/v1/search":                                                       "普通曲库浏览接口",
-	"GET /api/v1/search/suggestions":                                           "普通曲库浏览接口",
-	"GET /api/v1/setup/status":                                                 "身份认证与首次初始化",
-	"GET /api/v1/system/backups/{name}":                                        "备份文件下载",
-	"GET /api/v1/tracks/{id}":                                                  "普通曲库浏览接口",
-	"GET /api/v1/tracks/{id}/analysis":                                         "普通曲库浏览接口",
-	"GET /api/v1/tracks/{id}/audio":                                            "音频资源",
-	"GET /api/v1/tracks/{id}/lyrics":                                           "普通曲库浏览接口",
-	"GET /api/v1/tracks/{id}/playback":                                         "播放前检查",
-	"GET /healthz":                                                             "健康探针",
-	"GET /readyz":                                                              "就绪探针",
-	"HEAD /api/v1/me/playback/events":                                          "个人播放设备协议与播放区控制",
-	"HEAD /api/v1/me/playback/zones/{zone_id}/streams/{seq}":                   "个人播放设备协议与播放区控制",
-	"PATCH /api/v1/me/dsp/ir-files/{id}":                                       "个人 DSP 设置",
-	"PATCH /api/v1/me/dsp/peq-presets/{id}":                                    "个人 DSP 设置",
-	"PATCH /api/v1/me/playback/devices/{device_id}":                            "个人播放设备协议与播放区控制",
-	"PATCH /api/v1/me/steward/conversations/{id}":                              "用户对话管理",
-	"PATCH /api/v1/me/steward/memories/{id}":                                   "个人记忆管理",
-	"POST /api/v1/admin/curation/releases/{id}/external-match/preview":         "管家通过 match_release_external 预览对应",
-	"POST /api/v1/admin/curation/releases/{id}/external-match":                 "管家通过 match_release_external 确认对应",
-	"POST /api/v1/admin/plugins/preview":                                       "上传二进制插件压缩包取得预览令牌",
-	"POST /api/v1/auth/login":                                                  "身份认证与首次初始化",
-	"POST /api/v1/auth/logout":                                                 "身份认证与首次初始化",
-	"POST /api/v1/auth/password":                                               "本人改密依赖原会话 Cookie",
-	"POST /api/v1/diagnostics/client-errors":                                   "浏览器错误上报",
-	"POST /api/v1/me/dsp/ir-files":                                             "上传卷积文件",
-	"POST /api/v1/me/dsp/peq-presets":                                          "个人 DSP 设置",
-	"POST /api/v1/me/dsp/peq/import":                                           "个人 DSP 设置",
-	"POST /api/v1/me/dsp/peq/response":                                         "个人 DSP 设置",
-	"POST /api/v1/me/playback/devices":                                         "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/devices/{device_id}/activate":                    "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/devices/{device_id}/output":                      "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/outputs/{session_id}/release":                    "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/outputs/{session_id}/reports":                    "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/zones/{zone_id}/commands":                        "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/playback/zones/{zone_id}/group/members":                   "个人播放设备协议与播放区控制",
-	"POST /api/v1/me/plays":                                                    "个人播放历史",
-	"POST /api/v1/me/ratings/lookup":                                           "个人评分",
-	"POST /api/v1/me/scrobbling/lastfm/authorize":                              "个人听歌同步连接，授权与凭据在本人浏览器里完成",
-	"POST /api/v1/me/scrobbling/lastfm/complete":                               "个人听歌同步连接，授权与凭据在本人浏览器里完成",
-	"POST /api/v1/me/steward/conversations":                                    "用户对话管理",
-	"POST /api/v1/me/steward/conversations/{id}/cancel":                        "取消对话运行",
-	"POST /api/v1/me/steward/conversations/{id}/continue":                      "继续对话运行",
-	"POST /api/v1/me/steward/conversations/{id}/messages":                      "发起对话运行",
-	"POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/decision":      "由用户本人提交方案取舍和填写值",
-	"POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/review":        "审查控制入口",
-	"POST /api/v1/me/steward/conversations/{id}/queued-messages":               "运行中插话由用户本人发出",
-	"POST /api/v1/me/steward/conversations/{id}/read":                          "用户对话管理",
-	"POST /api/v1/me/steward/memories":                                         "个人记忆管理",
-	"POST /api/v1/me/steward/references":                                       "对话卡片的界面读取",
-	"POST /api/v1/me/steward/tokens":                                           "个人访问令牌管理",
-	"POST /api/v1/me/subsonic/confirm-password":                                "确认本人登录密码依赖原会话 Cookie",
-	"POST /api/v1/setup/admin":                                                 "身份认证与首次初始化",
-	"POST /api/v1/tracks/summaries":                                            "普通曲库浏览接口",
-	"PUT /api/v1/releases/{id}/artwork/upload":                                 "发行封面文件上传",
-	"PUT /api/v1/artists/{id}/image":                                           "艺人图片文件上传",
-	"PUT /api/v1/auth/me/locale":                                               "界面语言由用户本人选择",
-	"PUT /api/v1/me/playback/devices/{device_id}/sample-rate":                  "个人播放设备协议与播放区控制",
-	"PUT /api/v1/me/playback/devices/{device_id}/sync-delay":                   "个人播放设备协议与播放区控制",
-	"PUT /api/v1/me/playback/devices/{device_id}/volume":                       "个人播放设备协议与播放区控制",
-	"PUT /api/v1/me/playback/zones/{zone_id}/group/volume":                     "个人播放设备协议与播放区控制",
-	"PUT /api/v1/me/ratings/albums/{group_id}":                                 "个人评分",
-	"PUT /api/v1/me/ratings/artists/{artist_id}":                               "个人评分",
-	"PUT /api/v1/me/scrobbling/listenbrainz":                                   "个人听歌同步连接，授权与凭据在本人浏览器里完成",
-	"PUT /api/v1/me/scrobbling/listenbrainz/settings":                          "个人歌单公开设置，由成员在本人浏览器里修改",
-	"PUT /api/v1/me/subsonic":                                                  "个人第三方客户端设置",
-	"PUT /api/v1/system/backups/retention":                                     "使用 set_backup_retention 在保存时复核保留规则能否删除现有备份",
+	"/":                             "前端页面由浏览器访问",
+	"/rest/":                        "Subsonic 客户端协议入口",
+	"/api/v1/mcp":                   "MCP 客户端协议入口",
+	"/upnp/streams":                 "UPnP 播放设备的流入口",
+	"/upnp/streams/":                "UPnP 播放设备的流入口",
+	"/upnp/streams/{token}":         "UPnP 播放设备凭令牌读取音频",
+	"/upnp/streams/{token}/artwork": "UPnP 播放设备凭令牌读取封面",
+	"GET /api/v1/setup/status":      "首次初始化流程由安装者完成",
+	"POST /api/v1/setup/admin":      "首个管理员由安装者创建",
+	"POST /api/v1/auth/login":       "登录由用户本人完成",
+	"POST /api/v1/auth/logout":      "登录会话由用户本人结束",
+	"POST /api/v1/auth/password":    "修改本人密码由用户本人完成",
+	"POST /api/v1/me/subsonic/confirm-password":         "客户端凭据的密码复核由用户本人完成",
+	"POST /api/v1/me/subsonic/api-keys":                 "签发时会返回明文客户端凭据",
+	"GET /api/v1/me/subsonic/api-keys/{id}/secret":      "会返回明文客户端凭据",
+	"POST /api/v1/me/steward/tokens":                    "签发时会返回明文访问令牌",
+	"PUT /api/v1/library/uploads/{batch}/files/{file}":  "上传分块需要二进制文件内容",
+	"POST /api/v1/admin/curation/redo-runs":             "全库重扫只由用户在界面上开始（ADR 0011）",
+	"POST /api/v1/admin/curation/redo-runs/{id}/cancel": "全库重扫只由用户在界面上停止（ADR 0011）",
+}
+
+// 会话写入统一拒用，只为运行与方案控制给出具体提示。
+var conversationWriteReasons = map[string]string{
+	"POST /api/v1/me/steward/conversations/{id}/messages":                 "发消息启动管家运行须由用户发起",
+	"POST /api/v1/me/steward/conversations/{id}/continue":                 "继续管家运行须由用户发起",
+	"POST /api/v1/me/steward/conversations/{id}/cancel":                   "取消管家运行须由用户发起",
+	"POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/decision": "方案取舍与填写值由用户提交",
+	"POST /api/v1/me/steward/conversations/{id}/plans/{plan_id}/review":   "重新审查由用户发起",
+}
+
+// RouteAccess 给出通用接口的调用方式。两个公开字段都为空时可直接调用。
+type RouteAccess struct {
+	Tool      string `json:"tool,omitempty"`
+	Exclusion string `json:"exclusion,omitempty"`
+	code      tool.ErrorCode
+}
+
+// ClassifyRoute 以主路由的注册模式识别具名工具与例外，路径同时用于会话写入家族判定。
+func ClassifyRoute(method, path, pattern string) RouteAccess {
+	if pattern == "" || pattern == "/api" || pattern == "/api/" {
+		return RouteAccess{Exclusion: "接口未注册", code: tool.CodeNotFound}
+	}
+	if reason := Exclusions[pattern]; reason != "" {
+		return RouteAccess{Exclusion: reason, code: tool.CodePermissionDenied}
+	}
+	const conversations = "/api/v1/me/steward/conversations"
+	if method != http.MethodGet && method != http.MethodHead && (path == conversations || strings.HasPrefix(path, conversations+"/")) {
+		reason := conversationWriteReasons[pattern]
+		if reason == "" {
+			reason = "对话写入由用户发起"
+		}
+		return RouteAccess{Exclusion: reason, code: tool.CodePermissionDenied}
+	}
+	if endpoint, ok := catalogRoutes[pattern]; ok {
+		if !endpoint.availableToModel() {
+			return RouteAccess{Exclusion: fmt.Sprintf("目录工具 %s 不向模型开放，请使用 find_api 查找可用工具，并通过 call_api 调用", endpoint.Tool), code: tool.CodePermissionDenied}
+		}
+		return RouteAccess{Tool: endpoint.Tool}
+	}
+	return RouteAccess{}
+}
+
+func (access RouteAccess) genericError() error {
+	if access.Exclusion != "" {
+		return &tool.Error{Code: access.code, Message: access.Exclusion}
+	}
+	if access.Tool != "" {
+		return &tool.Error{Code: tool.CodePermissionDenied, Message: fmt.Sprintf("请使用 find_api 查找目录工具 %s，并通过 call_api 调用", access.Tool)}
+	}
+	return nil
 }

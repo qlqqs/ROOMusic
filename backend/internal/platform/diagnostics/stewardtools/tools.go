@@ -4,6 +4,7 @@ package stewardtools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,9 +15,9 @@ import (
 func StewardTools(service *diagnostics.Service) []tool.Definition {
 	read := func(name, description, properties string, run tool.Handler) tool.Definition {
 		return tool.Definition{Name: name, Description: description, MinRole: tool.RoleAdmin, Scope: tool.ScopeRead, Untrusted: true,
-			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{` + properties + `}}`), Output: json.RawMessage(`{"type":"object"}`), Handler: run}
+			Input: json.RawMessage(objectSchema + properties + `}}`), Output: json.RawMessage(`{"type":"object"}`), Handler: run}
 	}
-	return []tool.Definition{
+	definitions := []tool.Definition{
 		read("get_system_status", "查看版本、启动时间、运行时长、数据库连通与连接池、迁移版本、曲库统计。", "", func(ctx context.Context, _ tool.Caller, _ json.RawMessage) (json.RawMessage, error) {
 			out, err := service.SystemStatus(ctx)
 			if err != nil {
@@ -31,7 +32,7 @@ func StewardTools(service *diagnostics.Service) []tool.Definition {
 			}
 			return json.Marshal(map[string]any{"items": out})
 		}),
-		read("list_recent_logs", "查看结构化日志（最新在前）。fields 是白名单字段，detail 是错误原文与动态消息，凭据已屏蔽。level 精确匹配，start/end 为 RFC3339，含边界。limit 默认 100、最多 200。", `"level":{"type":"string","enum":["DEBUG","INFO","WARN","ERROR"]},"module":{"type":"string","maxLength":128},"start":{"type":"string","maxLength":40},"end":{"type":"string","maxLength":40},"limit":{"type":"integer","minimum":1,"maximum":200}`, func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
+		read("list_recent_logs", fmt.Sprintf("查看结构化日志（最新在前）。fields 是白名单字段，detail 是其余属性与动态消息，凭据已屏蔽。level 精确匹配，start/end 为 RFC3339，含边界。limit 默认 %d、最多 %d。", diagnostics.DefaultLogLimit, diagnostics.MaxLogLimit), fmt.Sprintf(`"level":{"type":"string","enum":["DEBUG","INFO","WARN","ERROR"]},"module":{"type":"string","maxLength":128},"start":{"type":"string","maxLength":40},"end":{"type":"string","maxLength":40},"limit":{"type":"integer","minimum":1,"maximum":%d}`, diagnostics.MaxLogLimit), func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 			var p struct {
 				Level, Module, Start, End string
 				Limit                     int
@@ -58,4 +59,5 @@ func StewardTools(service *diagnostics.Service) []tool.Definition {
 			return json.Marshal(map[string]any{"items": service.Logs.Recent(filter)})
 		}),
 	}
+	return append(definitions, instanceTools(service)...)
 }

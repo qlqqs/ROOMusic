@@ -75,7 +75,7 @@ func TestPostgreSQLStewardReportDiagnosisFirstMessageIncludesRedactedLogDetail(t
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	requireCurationOK(t, investigate(ctx, f.service, f.writer, f.api, record))
+	requireCurationOK(t, f.scheduler.investigate(ctx, record))
 	f.requireActivity(t, 1)
 
 	requests := f.modelRequests()

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -165,37 +164,20 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 	locale := i18n.FromContext(n.ctx)
 	id := stringValue(raw)
 	switch key {
-	case "source_artist_id":
-		return i18n.T("并入", "Merge into").In(locale), n.get("artist", id)
-	case "other_artist_id":
-		return i18n.T("另一位艺人", "Other artist").In(locale), n.get("artist", id)
 	case "source_release_id":
 		if e.Tool == "api_claim_release" {
 			return i18n.T("旧版本", "Older release").In(locale), n.get("release", id)
 		}
-		return i18n.T("并入", "Merge into").In(locale), n.get("release", id)
 	case "release_id":
 		if string(raw) == "null" && e.Tool == "api_set_group_default" {
 			return i18n.T("默认版本", "Default release").In(locale), i18n.T("自动选择", "Select automatically").In(locale)
 		}
-		return i18n.T("版本", "Release").In(locale), n.get("release", id)
-	case "group_id":
-		return i18n.T("移入专辑", "Move to album").In(locale), n.get("release_group", id)
-	case "alias_id":
-		return i18n.T("别名", "Alias").In(locale), n.get("alias", id)
-	case "group_ids":
-		return i18n.T("专辑", "Albums").In(locale), n.list("release_group", raw)
-	case "name_key_ids":
-		return i18n.T("署名", "Credits").In(locale), n.list("name_key", raw)
 	case "user_ids":
 		if len(stringList(raw)) == 0 {
 			return i18n.T("成员", "Members").In(locale), i18n.T("无人", "No one").In(locale)
 		}
-		return i18n.T("成员", "Members").In(locale), n.list("user", raw)
 	case "names":
 		return i18n.T("备份", "Backups").In(locale), strings.Join(stringList(raw), i18n.T("、", ", ").In(locale))
-	case "source":
-		return i18n.T("来源", "Source").In(locale), n.get("source", id)
 	case "sources":
 		ids := stringList(raw)
 		for i, id := range ids {
@@ -213,37 +195,18 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 		}
 	case "scope":
 		if e.Tool == "api_revert_curation_scope" {
-			var scope struct {
-				Kind, ID, Provider string
-				ReleaseID          string `json:"release_id"`
-			}
-			if json.Unmarshal(raw, &scope) == nil {
-				switch scope.Kind {
-				case "provider":
-					return i18n.T("撤销范围", "Undo scope").In(locale), joinDetails(i18n.T("按来源", "By source").In(locale), n.get("source", scope.Provider))
-				case "batch":
-					return i18n.T("撤销范围", "Undo scope").In(locale), joinDetails(i18n.T("按批次", "By batch").In(locale), n.get("batch", scope.ID), n.get("release", scope.ReleaseID))
-				}
-			}
-			return "", ""
+			return n.scopeParameter(raw)
 		}
 	case "target":
-		var target struct {
-			Kind        string
-			DisplayName string `json:"display_name"`
-			ArtistID    string `json:"artist_id"`
-		}
-		if json.Unmarshal(raw, &target) == nil {
-			switch target.Kind {
-			case "new":
-				return i18n.T("拆分到", "Split into").In(locale), joinDetails(i18n.T("新建艺人", "New artist").In(locale), target.DisplayName)
-			case "restore":
-				return i18n.T("拆分到", "Split into").In(locale), joinDetails(i18n.T("恢复原艺人", "Restore original artist").In(locale), n.get("artist", target.ArtistID))
-			}
-		}
-		return "", ""
+		return n.targetParameter(raw)
 	case "issue":
 		return i18n.T("问题", "Issue").In(locale), n.issueLabel(id)
+	}
+	if ref, ok := referenceFields[key]; ok {
+		if ref.multiple {
+			return ref.label.In(locale), n.list(ref.kind, raw)
+		}
+		return ref.label.In(locale), n.get(ref.kind, id)
 	}
 	label := paramLabels[key].In(locale)
 	if label == "" {
@@ -356,45 +319,4 @@ func correctionParams(locale i18n.Locale, track bool, raw json.RawMessage) []too
 		params = append(params, tool.Param{Label: label, Value: value})
 	}
 	return params
-}
-
-func (n previewNames) issueLabel(issue string) string {
-	locale := i18n.FromContext(n.ctx)
-	switch issue {
-	case "unidentified":
-		return i18n.T("识别不了", "Unidentified").In(locale)
-	case "correction_shelved":
-		return i18n.T("修正搁置", "Correction on hold").In(locale)
-	case "grouping":
-		return i18n.T("专辑归组", "Album grouping").In(locale)
-	case "missing_tracks":
-		return i18n.T("缺失曲目", "Missing tracks").In(locale)
-	}
-	parts := strings.Split(issue, ":")
-	field := fieldLabel(locale, len(parts) == 3, parts[len(parts)-1])
-	if field == "" || len(parts) == 1 {
-		return field
-	}
-	var reason string
-	switch parts[0] {
-	case "uncertain":
-		reason = i18n.T("拿不准", "Uncertain").In(locale)
-	case "plugin_unverified":
-		reason = i18n.T("插件资料未核对", "Plugin data not reviewed").In(locale)
-	case "model_unverified":
-		reason = i18n.T("模型修正待核实", "Model correction unverified").In(locale)
-	case "model_rejected":
-		reason = i18n.T("模型修正未通过核对", "Model correction failed verification").In(locale)
-	}
-	if len(parts) == 3 {
-		return joinDetails(i18n.Tf("曲目%s", "Track %s", field).In(locale), n.get("track", parts[1]), reason)
-	}
-	return joinDetails(field, reason)
-}
-
-func fieldLabel(locale i18n.Locale, track bool, field string) string {
-	if locale == i18n.En {
-		return catalog.EnglishFieldLabel(track, field)
-	}
-	return catalog.FieldLabel(track, field)
 }

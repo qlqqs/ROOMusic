@@ -41,6 +41,7 @@ import (
 	diagnostictools "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
+	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
@@ -127,7 +128,7 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 		f.exec(t, `INSERT INTO users(id,username,password_hash,role) VALUES($1,$2,'c9-private-hash',$3)`, user.ID, user.Username, user.Role)
 		f.exec(t, `INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')`, identity.HashSessionToken(base.cookies[role]), user.ID)
 	}
-	ring := diagnostics.NewLogRing(dir, music)
+	ring := diagnostics.NewLogRing()
 	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(f.logs, nil), ring))
 	f.scans = library.NewService(ctx, db, dir, logger)
 	f.zones = zones.NewService(db, zones.Options{Renderer: zonestest.NewRenderer(zonestest.Options{})})
@@ -144,14 +145,21 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 	audio := playback.NewService(db, []string{dir, backupDir})
 	progress := playback.NewAnalysisProgressProvider(db, analysis.Version, nil)
 	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
+	f.diagnostics.InstanceKeyPath = secret.InstanceKeyPath(dir)
 	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, reservedPaths: []string{dir, backupDir}, audio: audio, progress: progress, dsp: f.dsp}
 	guard := identity.NewGuardWithSameHost(db)
 	base.tokens = token.NewStore(db, guard)
-	registerSteward(ctx, base.mux, db, guard, newInstanceSecrets(dir), logger, f.scans, nil, f.zones, nil, nil, cfg)
+	registerSteward(ctx, base.mux, db, guard, secret.New(f.diagnostics.InstanceKeyPath), logger, f.scans, nil, f.zones, nil, nil, &cfg)
 	identityapi.New(db, guard, nil, logger).Register(base.mux)
 	libraryapi.New(db, guard, f.scans, []string{dir, backupDir}, logger).Register(base.mux)
 	backupapi.New(f.backups, db, guard, ctx).Register(base.mux)
-	f.defs = append(f.defs, diagnostictools.StewardTools(f.diagnostics)...)
+	// 此夹具固定配置工具的合同，实例诊断工具在各自的注册表用例中验证。
+	for _, d := range diagnostictools.StewardTools(f.diagnostics) {
+		switch d.Name {
+		case "get_system_status", "get_disk_usage", "list_recent_logs":
+			f.defs = append(f.defs, d)
+		}
+	}
 	f.defs = append(f.defs, backuptools.StewardTools(f.backups, db, logger)...)
 	f.defs = append(f.defs, librarytools.ConfigTools(f.scans, []string{dir, backupDir}, logger)...)
 	f.defs = append(f.defs, identitytools.StewardTools(db, logger)...)
@@ -1536,4 +1544,8 @@ func TestPostgreSQLC9MemberModesSelfDeniedAndOthersAllowed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newInstanceSecrets(dataDirectory string) *secret.Store {
+	return secret.New(secret.InstanceKeyPath(dataDirectory))
 }

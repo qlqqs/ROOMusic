@@ -107,7 +107,7 @@ func (d diagnosticSettings) curationSummary(ctx context.Context) (*curationSumma
 			return out, diagnostics.FeatureErrors{"features_curation_model_unavailable"}
 		}
 	}
-	model = diagnostics.NewRedactor().Text(model)
+	model = diagnostics.RedactFieldText(model)
 	out.Model, out.ModelProtocol = &model, &protocol
 	return out, nil
 }
@@ -115,7 +115,7 @@ func (d diagnosticSettings) curationSummary(ctx context.Context) (*curationSumma
 func featureRuntime(s config.Server) runtimeSummary {
 	return runtimeSummary{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version(),
-		Environment: diagnostics.NewRedactor().Text(s.Environment), OriginMode: s.OriginMode,
+		Environment: diagnostics.RedactFieldText(s.Environment), OriginMode: s.OriginMode,
 		AudioAnalysis: s.AudioAnalysis, ScanWorkers: s.ScanWorkers,
 		FFmpegPathCustom: s.FFmpegPath != "", FPCalcPathCustom: s.FPCalcPath != "",
 	}

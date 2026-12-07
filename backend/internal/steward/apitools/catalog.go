@@ -1,4 +1,4 @@
-// Package apitools 将已登记的管理接口作为管家的延迟工具提供。
+// Package apitools 为管家提供具名接口目录与预览，并按主路由的访问规则发现和调用实例内接口。
 package apitools
 
 import (
@@ -85,6 +85,7 @@ func (e Endpoint) redact(paths ...string) Endpoint        { e.Redact = paths; re
 func (e Endpoint) user(fields ...tool.UserField) Endpoint { e.UserFields = fields; return e }
 func (e Endpoint) otherMember() Endpoint                  { e.preventSelf = true; return e }
 func (e Endpoint) query(names ...string) Endpoint         { e.Query = names; return e }
+func (e Endpoint) availableToModel() bool                 { return e.ModelSafe || e.Write }
 func (e Endpoint) unsafeOutput() Endpoint                 { e.ModelSafe = false; return e }
 
 func (e Endpoint) action(label i18n.Text, icon string) Endpoint {

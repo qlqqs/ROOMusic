@@ -155,6 +155,8 @@ type Definition struct {
 	HideRoleDenied bool
 	// MaxOutputBytes 为需要返回全文的只读工具预留 JSON 编码空间；零值沿用通用上限。
 	MaxOutputBytes int
+	// ExcludeFromMCP 将实例内接口入口留给管家对话与获准的后台调查。
+	ExcludeFromMCP bool
 	// ReadOnly 允许 personal 范围的只读工具供只读 MCP 令牌使用。
 	ReadOnly bool
 	// InvalidInputCode 为空时沿用 validation_failed。

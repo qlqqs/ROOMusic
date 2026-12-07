@@ -68,19 +68,18 @@ func releaseGroupReport(ctx context.Context, id string, store *catalog.Store, sc
 		Curation: cur, Releases: make([]releaseReport, 0, len(members)),
 		Errors: append([]string{}, codes...),
 	}
-	redactor := diagnostics.NewRedactor()
 	type fileLocation struct{ rootID, path string }
 	files := map[fileLocation]reportFile{}
 	for _, m := range members {
 		release := releaseReport{
-			ReleaseID: m.ID, Title: redactor.Text(m.Title), ExternalLinks: m.Links,
+			ReleaseID: m.ID, Title: diagnostics.RedactFieldText(m.Title), ExternalLinks: m.Links,
 			Attention: m.Attention, Evidence: m.Evidence, Files: make([]reportFile, 0, len(m.Files)),
 		}
 		for i := range release.ExternalLinks {
 			link := &release.ExternalLinks[i]
-			link.ExternalID = redactor.Text(link.ExternalID)
+			link.ExternalID = diagnostics.RedactFieldText(link.ExternalID)
 		}
-		if err := release.redactEvidence(redactor); err != nil {
+		if err := release.redactEvidence(); err != nil {
 			return nil, err
 		}
 		for _, ref := range m.Files {
@@ -90,7 +89,7 @@ func releaseGroupReport(ctx context.Context, id string, store *catalog.Store, sc
 				file.SourceStatus = ref.SourceStatus
 			} else {
 				file.CurationReportFile = ref
-				file.Path = redactor.Text(ref.Path)
+				file.Path = diagnostics.RedactFieldText(ref.Path)
 				switch {
 				case ctx.Err() != nil:
 					file.ErrorCode = "timeout"
@@ -104,29 +103,29 @@ func releaseGroupReport(ctx context.Context, id string, store *catalog.Store, sc
 			}
 			release.Files = append(release.Files, file)
 		}
-		release.collectCommonTags(redactor)
+		release.collectCommonTags()
 		out.Releases = append(out.Releases, release)
 	}
 	return out, nil
 }
 
-func (r *releaseReport) redactEvidence(redactor *diagnostics.Redactor) error {
+func (r *releaseReport) redactEvidence() error {
 	var err error
 	for i := range r.Evidence.Fields {
 		f := &r.Evidence.Fields[i]
 		if f.Layer == "manual" {
 			r.ManualCorrections = true
 		}
-		if f.Value, err = redactEvidenceJSON(f.Value, redactor); err != nil {
+		if f.Value, err = redactEvidenceJSON(f.Value); err != nil {
 			return err
 		}
-		if f.Evidence, err = redactEvidenceJSON(f.Evidence, redactor); err != nil {
+		if f.Evidence, err = redactEvidenceJSON(f.Evidence); err != nil {
 			return err
 		}
 	}
 	if g := r.Evidence.Grouping; g != nil {
 		for i, ref := range g.SourceRefs {
-			g.SourceRefs[i] = redactor.Text(ref)
+			g.SourceRefs[i] = diagnostics.RedactFieldText(ref)
 		}
 	}
 	return nil
@@ -175,7 +174,7 @@ func readReportFile(ctx context.Context, scans *library.Service, ref catalog.Cur
 }
 
 // 对原始标签按出现次数求交集，再脱敏；不同原文不能因替换成同一占位符而被合并。
-func (r *releaseReport) collectCommonTags(redactor *diagnostics.Redactor) {
+func (r *releaseReport) collectCommonTags() {
 	var counts map[reportTag]int
 	var ordered []reportTag
 	for _, f := range r.Files {
@@ -216,47 +215,47 @@ func (r *releaseReport) collectCommonTags(redactor *diagnostics.Redactor) {
 				counts[tag]--
 				continue
 			}
-			tags = append(tags, tag.redacted(redactor))
+			tags = append(tags, tag.redacted())
 		}
 		f.Tags = tags
 	}
 	for i, tag := range r.CommonTags {
-		r.CommonTags[i] = tag.redacted(redactor)
+		r.CommonTags[i] = tag.redacted()
 	}
 }
 
-func (t reportTag) redacted(redactor *diagnostics.Redactor) reportTag {
-	if redactor.Text(t.Key+"=") == "[redacted]" {
+func (t reportTag) redacted() reportTag {
+	if diagnostics.SensitiveTagKey(t.Key) {
 		t.Value = "[redacted]"
 	} else {
-		t.Value = redactor.Text(t.Value)
+		t.Value = diagnostics.RedactFieldText(t.Value)
 	}
-	t.Key = redactor.Text(t.Key)
+	t.Key = diagnostics.RedactFieldText(t.Key)
 	return t
 }
 
 // 整理依据也包含标签引文、模型输出和相对路径。保留 JSON 的层级与数字精度，只替换文本。
-func redactEvidenceJSON(raw json.RawMessage, r *diagnostics.Redactor) (json.RawMessage, error) {
+func redactEvidenceJSON(raw json.RawMessage) (json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var v any
 	if err := decoder.Decode(&v); err != nil {
 		return nil, err
 	}
-	return json.Marshal(redactEvidenceValue(v, r))
+	return json.Marshal(redactEvidenceValue(v))
 }
 
-func redactEvidenceValue(v any, r *diagnostics.Redactor) any {
+func redactEvidenceValue(v any) any {
 	switch val := v.(type) {
 	case string:
-		return r.Text(val)
+		return diagnostics.RedactFieldText(val)
 	case []any:
 		for i := range val {
-			val[i] = redactEvidenceValue(val[i], r)
+			val[i] = redactEvidenceValue(val[i])
 		}
 	case map[string]any:
 		for k, item := range val {
-			val[k] = redactEvidenceValue(item, r)
+			val[k] = redactEvidenceValue(item)
 		}
 	}
 	return v

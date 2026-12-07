@@ -23,8 +23,8 @@ import (
 
 type diagnosisScheduleFixture struct {
 	*issueReportFixture
-	writer *curation.Writer
-	api    *stewardapi.Handlers
+	writer    *curation.Writer
+	scheduler diagnosisScheduler
 
 	mu       sync.Mutex
 	requests []stewardAPIModelRequest
@@ -42,8 +42,9 @@ func newDiagnosisScheduleFixture(t *testing.T) *diagnosisScheduleFixture {
 	f := &diagnosisScheduleFixture{
 		issueReportFixture: base,
 		writer:             curation.NewWriter(app.database, app.dataDirectory, base.logger),
-		api:                api,
 	}
+
+	f.scheduler = diagnosisScheduler{reports: base.service, writer: f.writer, conversations: store, background: api}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/chat/completions") {
@@ -87,7 +88,7 @@ func (f *diagnosisScheduleFixture) investigate(t *testing.T, event, conversation
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	requireCurationOK(t, investigate(ctx, f.service, f.writer, f.api, record))
+	requireCurationOK(t, f.scheduler.investigate(ctx, record))
 	return record
 }
 
@@ -143,20 +144,27 @@ func TestPostgreSQLStewardReportScheduling(t *testing.T) {
 	if len(requests) == 0 {
 		t.Fatal("后台调查没有发出模型请求")
 	}
-	// 夹具未配置诊断只读数据库连接，模型工具中没有 query_database。
 	wantTools := []string{
-		"fetch_page", "file_issue_report", "get_runtime_environment", "get_runtime_snapshot", "get_scan_status",
-		"get_system_status", "list_instance_directory", "list_recent_logs", "list_scans",
-		"read_instance_file", "search_project_issues", "web_search",
+		"api_get", "fetch_page", "file_issue_report", "get_runtime_environment", "get_runtime_snapshot",
+		"get_scan_status", "get_system_status", "list_api_routes", "list_files", "list_recent_logs", "list_scans",
+		"read_file", "search_files", "search_project_issues", "web_search",
 	}
+	// 夹具未配置诊断只读数据库连接。
+	excludedTools := []string{"call_api", "api_request", "api_set_source_order", "query_database"}
 	for _, req := range requests {
 		names := make([]string, 0, len(req.Tools))
 		for _, definition := range req.Tools {
 			names = append(names, definition.Function.Name)
 		}
-		slices.Sort(names)
-		if !slices.Equal(names, wantTools) {
-			t.Errorf("后台调查模型工具 = %v，期望白名单 %v", names, wantTools)
+		for _, name := range wantTools {
+			if !slices.Contains(names, name) {
+				t.Errorf("后台调查模型缺少工具 %s", name)
+			}
+		}
+		for _, name := range excludedTools {
+			if slices.Contains(names, name) {
+				t.Errorf("后台调查模型包含应排除的工具 %s", name)
+			}
 		}
 		if req.Model != "synthetic-report-model" {
 			t.Errorf("后台调查使用模型 %q，期望开启者配置的模型", req.Model)

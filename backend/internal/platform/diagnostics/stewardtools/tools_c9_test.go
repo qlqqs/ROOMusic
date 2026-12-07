@@ -16,7 +16,7 @@ import (
 )
 
 func TestC9DiagnosticsToolsOutputAndValidation(t *testing.T) {
-	ring := diagnostics.NewLogRing("/synthetic/music")
+	ring := diagnostics.NewLogRing()
 	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(io.Discard, nil), ring))
 	logger.Error("private-message", "module", "library", "PaSsWoRd", "secret-sentinel", "api_KEY", "key-sentinel", "cookie", "cookie-sentinel", "dsn", "postgres://u:dsn-sentinel@db/app", "authorization", "Bearer bearer-sentinel", "body", "body-sentinel", "safe", "/synthetic/music/album/track.flac", "outside", "/outside/private/file.flac", "error", errors.New("error-sentinel /outside/private/file.flac"), "nested", slog.GroupValue(slog.String("ToKeN", "nested-sentinel")))
 	service := &diagnostics.Service{Logs: ring, StartedAt: time.Now(), DataDirectory: t.TempDir(), BackupDirectory: t.TempDir(), MusicDirectories: func(context.Context) ([]diagnostics.Directory, error) { return nil, nil }}
@@ -33,9 +33,9 @@ func TestC9DiagnosticsToolsOutputAndValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			disallowed := []string{"secret-sentinel", "key-sentinel", "cookie-sentinel", "dsn-sentinel", "bearer-sentinel", "body-sentinel", "nested-sentinel", "/synthetic/", "postgres://", "Bearer ", service.DataDirectory, service.BackupDirectory, "ROOMUSIC_"}
+			disallowed := []string{"secret-sentinel", "key-sentinel", "cookie-sentinel", "dsn-sentinel", "bearer-sentinel", "nested-sentinel", "postgres://", "Bearer ", service.DataDirectory, service.BackupDirectory, "ROOMUSIC_"}
 			if name != "list_recent_logs" {
-				disallowed = append(disallowed, "error-sentinel", "private-message", "/outside/")
+				disallowed = append(disallowed, "body-sentinel", "/synthetic/", "error-sentinel", "private-message", "/outside/")
 			}
 			for _, bad := range disallowed {
 				if strings.Contains(string(result.Output), bad) {

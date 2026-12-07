@@ -17,7 +17,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
-func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.Logger, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
+const maxRequestBodyBytes = 64 << 10
+
+func (e Endpoint) catalogRequest(ctx context.Context, c tool.Caller, raw json.RawMessage) (*http.Request, error) {
 	args, err := e.arguments(c, raw)
 	if err != nil {
 		return nil, err
@@ -50,23 +52,21 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 			return nil, err
 		}
 	}
-	if len(data) > 64<<10 {
-		return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "请求体超过 64 KiB"}
+	if encoded := query.Encode(); encoded != "" {
+		path += "?" + encoded
 	}
-	req, err := http.NewRequestWithContext(identity.WithInternalUser(ctx, c.User), e.Method, path, bytes.NewReader(data))
+	return internalRequest(ctx, c, e.Method, path, data, e.Write)
+}
+
+func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.Logger, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
+	req, err := e.catalogRequest(ctx, c, raw)
 	if err != nil {
 		return nil, err
-	}
-	req.URL.RawQuery = query.Encode()
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Request-ID", c.RequestID)
-	if e.Write {
-		req.Header.Set("Idempotency-Key", c.IdempotencyKey)
 	}
 	if _, pattern := mux.Handler(req); pattern != e.Method+" "+e.Pattern {
 		return nil, &tool.Error{Code: tool.CodeNotFound, Message: "接口未注册"}
 	}
-	out, err := e.call(mux, logger, c, req)
+	out, err := e.callCatalog(mux, logger, c, req)
 	if err != nil || len(out) <= tool.DefaultMaxOutputBytes {
 		return out, err
 	}
@@ -76,6 +76,10 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 		}
 		return out, nil
 	}
+	return e.fitPage(mux, logger, c, req, out)
+}
+
+func (e Endpoint) fitPage(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request, out json.RawMessage) (json.RawMessage, error) {
 	type pagination struct {
 		Page int `json:"page"`
 		Size int `json:"page_size"`
@@ -93,9 +97,11 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	if page.Size == 0 {
 		page = envelope.AddedAlbums.Pagination
 	}
+	query := req.URL.Query()
+	var err error
 	offset := (page.Page - 1) * page.Size
 	for page.Size > 1 && len(out) > tool.DefaultMaxOutputBytes {
-		if err := ctx.Err(); err != nil {
+		if err := req.Context().Err(); err != nil {
 			return nil, err
 		}
 		// 新页必须从原页首项开始；奇数页长减半后可能无法对齐原偏移。
@@ -107,7 +113,7 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 		query.Set("page_size", strconv.Itoa(page.Size))
 		retry := req.Clone(req.Context())
 		retry.URL.RawQuery = query.Encode()
-		out, err = e.call(mux, logger, c, retry)
+		out, err = e.callCatalog(mux, logger, c, retry)
 		if err != nil {
 			return nil, err
 		}
@@ -119,13 +125,39 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	return out, nil
 }
 
-func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request) (json.RawMessage, error) {
-	recorder := httptest.NewRecorder()
-	recorder.Header().Set("X-Request-ID", c.RequestID)
-	mux.ServeHTTP(recorder, req)
-	if logger != nil {
-		logger.InfoContext(req.Context(), "管家调用管理接口", "event", "steward.api.finished", "tool", e.Tool, "route_template", e.Pattern, "request_id", c.RequestID, "status", recorder.Code)
+func internalRequest(ctx context.Context, c tool.Caller, method, path string, body []byte, write bool) (*http.Request, error) {
+	if len(body) > maxRequestBodyBytes {
+		return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "请求体超过 64 KiB"}
 	}
+	req, err := http.NewRequestWithContext(identity.WithInternalUser(ctx, c.User), method, path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Request-ID", c.RequestID)
+	if write {
+		req.Header.Set("Idempotency-Key", c.IdempotencyKey)
+	}
+	return req, nil
+}
+
+func call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request, name, pattern string, metadataForNonJSON bool) *apiResponse {
+	recorder := httptest.NewRecorder()
+	response := &apiResponse{recorder: recorder, ResponseWriter: recorder}
+	var writer http.ResponseWriter = recorder
+	if metadataForNonJSON {
+		writer = response
+	}
+	writer.Header().Set("X-Request-ID", c.RequestID)
+	mux.ServeHTTP(writer, req)
+	if logger != nil {
+		logger.InfoContext(req.Context(), "管家调用管理接口", "event", "steward.api.finished", "tool", name, "route_template", pattern, "request_id", c.RequestID, "status", recorder.Code)
+	}
+	return response
+}
+
+func (e Endpoint) callCatalog(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request) (json.RawMessage, error) {
+	recorder := call(mux, logger, c, req, e.Tool, e.Pattern, false).recorder
 	success := recorder.Code >= 200 && recorder.Code < 300
 	if success && (len(bytes.TrimSpace(recorder.Body.Bytes())) == 0 || !e.ModelSafe) {
 		return json.RawMessage(`{}`), nil
@@ -163,15 +195,19 @@ func (e Endpoint) call(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, r
 		return nil, err
 	}
 	if !success {
-		var response struct {
-			Error struct{ Code, Message string }
-		}
-		if json.Unmarshal(out, &response) == nil && response.Error.Code != "" {
-			return nil, &tool.Error{HTTPStatus: recorder.Code, Code: tool.ErrorCode(response.Error.Code), Message: response.Error.Message}
-		}
-		return nil, &tool.Error{Code: "api_error", Message: fmt.Sprintf("HTTP %d：%s", recorder.Code, out)}
+		return nil, responseError(recorder.Code, out)
 	}
 	return out, nil
+}
+
+func responseError(status int, out json.RawMessage) error {
+	var response struct {
+		Error struct{ Code, Message string }
+	}
+	if json.Unmarshal(out, &response) == nil && response.Error.Code != "" {
+		return &tool.Error{HTTPStatus: status, Code: tool.ErrorCode(response.Error.Code), Message: response.Error.Message}
+	}
+	return &tool.Error{HTTPStatus: status, Code: "api_error", Message: fmt.Sprintf("HTTP %d：%s", status, out)}
 }
 
 func maskUserValues(node any, values map[string]string) any {

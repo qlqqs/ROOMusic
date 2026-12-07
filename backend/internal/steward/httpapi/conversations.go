@@ -231,7 +231,7 @@ func messageView(message runtime.Message, runner *runtime.Runner, locale i18n.Lo
 }
 
 func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -272,7 +272,7 @@ func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user 
 }
 
 func (h *Handlers) renameConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -309,7 +309,7 @@ func (h *Handlers) renameConversation(w http.ResponseWriter, r *http.Request, us
 }
 
 func (h *Handlers) deleteConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -321,7 +321,7 @@ func (h *Handlers) deleteConversation(w http.ResponseWriter, r *http.Request, us
 }
 
 func (h *Handlers) cancelConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -334,7 +334,7 @@ func (h *Handlers) cancelConversation(w http.ResponseWriter, r *http.Request, us
 }
 
 func (h *Handlers) readConversation(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}

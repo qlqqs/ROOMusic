@@ -46,7 +46,7 @@ func decodeInput(w http.ResponseWriter, r *http.Request, target any) bool {
 // PostgreSQL 的文本列不能保存 NUL；在实际输入边界报告参数错误。
 func validText(value string) bool { return !strings.ContainsRune(value, 0) }
 
-func conversationID(w http.ResponseWriter, r *http.Request) (string, bool) {
+func resourceID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("id")
 	if !uuid.Valid(id) {
 		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("会话标识无效。", "The conversation ID is invalid."))

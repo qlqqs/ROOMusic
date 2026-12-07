@@ -13,13 +13,14 @@
 由浅到深，前一步能说明原因就停：
 
 1. 读触发记录：`event`、`module`、`error_code`、`request_id`、时间和其余字段，弄清出错的是哪个功能、在哪一步。`detail` 里是错误原文和动态消息，凭据已屏蔽；没有 `detail` 的记录本来就没带错误原文。
-2. 用 `list_recent_logs` 看触发时间前后的 WARN 和 ERROR，找同一 `request_id` 或同一模块的连续记录，确认最先出错的是哪一条。日志环只存最近 1000 条，重启后清空，查不到不等于没发生过。
+2. 用 `list_recent_logs` 看触发时间前后的 WARN 和 ERROR，找同一 `request_id` 或同一模块的连续记录，确认最先出错的是哪一条。日志环只存最近 1000 条；更早的或重启前的日志在数据目录的 `logs/roomusic.log`（滚动的旧文件是 `.1`、`.2`），用 `search_files` 按 `request_id`、`event` 或时间搜，再用 `read_file` 的 `offset` 读上下文。
 3. 和扫描有关时，用 `get_scan_status`、`list_scans` 核对任务状态；整体状态用 `get_system_status`。
 4. 任务像是卡住、超时或在等待时，用 `get_runtime_snapshot` 看调用栈，按包名筛选，重点看等待时间长的组。调用栈停在数据库上，再用 `query_database` 查 `pg_stat_activity` 和 `pg_locks`，找出谁在等、谁在占、占了多久。
 5. 用 `query_database` 核对相关记录的状态。先查 `information_schema.columns` 确认列名；一次一条语句，先用 `count(*)` 或 `limit` 看规模再取明细；语句超过 5 秒会被取消。表报权限错误时改查同名加 `_masked` 后缀的视图，不要尝试绕过。
-6. 怀疑挂载、权限、磁盘或配置时，用 `get_runtime_environment` 看生效的环境变量、挂载表、运行身份和路径读写检查；用 `list_instance_directory`、`read_instance_file` 读数据目录（`area=data`）和部署目录（`area=deploy`）里的配置。
-7. 错误来自外部服务或第三方依赖时，可以用 `web_search`、`fetch_page` 查公开资料，例如服务的状态页或错误码说明。
-8. 要判断是不是程序缺陷，读出错位置的源码，不要只凭现象推断。`get_system_status` 的 `build` 里有提交号；用 `fetch_page` 读 `https://raw.githubusercontent.com/qlqqs/ROOMusic/<提交号>/<路径>`。调用栈里的包名去掉 `github.com/qlqq/roomusic/` 前缀就是仓库里的目录，例如 `backend/internal/library`；不知道文件名时读 `https://api.github.com/repos/qlqqs/ROOMusic/contents/<目录>?ref=<提交号>` 列出目录。提交号是 `unknown` 时用版本标签 `v<版本号>`。
+6. 怀疑挂载、权限、磁盘或配置时，用 `get_runtime_environment` 看生效的环境变量、挂载表、运行身份和路径读写检查；用 `list_files`、`read_file`、`search_files` 按绝对路径读数据目录和部署目录里的配置（只能读这两个目录）。
+7. 要核对某个功能的数据或设置，而没有专用工具时，用 `list_api_routes` 按关键词找接口，再用 `api_get` 读取，读到的就是界面上看到的数据。
+8. 错误来自外部服务或第三方依赖时，可以用 `web_search`、`fetch_page` 查公开资料，例如服务的状态页或错误码说明。
+9. 要判断是不是程序缺陷，读出错位置的源码，不要只凭现象推断。`get_system_status` 的 `build` 里有提交号；用 `fetch_page` 读 `https://raw.githubusercontent.com/qlqqs/ROOMusic/<提交号>/<路径>`。调用栈里的包名去掉 `github.com/qlqq/roomusic/` 前缀就是仓库里的目录，例如 `backend/internal/library`；不知道文件名时读 `https://api.github.com/repos/qlqqs/ROOMusic/contents/<目录>?ref=<提交号>` 列出目录。提交号是 `unknown` 时用版本标签 `v<版本号>`。
 
 ### 判断结论
 

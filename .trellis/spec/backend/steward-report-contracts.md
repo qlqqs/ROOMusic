@@ -22,21 +22,21 @@
 | --- | --- |
 | title、what_happened、steps、request_id、environment | 字符串。缺省的选填栏返回空串 |
 | version | 字符串，当前版本及可用的构建提交 |
-| diagnostics | 多行字符串，后端生成版本、提交、迁移版本、features.runtime 与同特征的 WARN 以上日志。对话中可通过 request_id 或可选的 log_feature（event、module、error_code）关联日志 |
+| diagnostics | 多行字符串，后端生成版本、提交、迁移版本、features.runtime 与最多十条同特征的 WARN 及以上日志。对话中可通过 request_id 或可选的 log_feature（event、module、error_code）关联日志 |
 | duplicates | 数组，元素含 number（正整数）、title（字符串）、state（open 或 closed）、url（按项目仓库与编号生成）。无匹配时返回空数组 |
 | fix | 可省略，仅适用于 environment。in_app 附 tools、changes 两个非空字符串数组；on_server 附 steps 非空字符串数组，可附 commands 字符串数组 |
 
-所有报告均屏蔽凭据样式文本、私钥块和网址里的认证信息。bug 报告准备公开，另对路径、实例地址、用户名、邮箱进行脱敏。用户名及配置的实例主机名按完整词匹配，ASCII 字母、数字、下划线、点、连字符均属词内字符。例如“用户qlqq的”中的 qlqq 会被屏蔽，短用户名 music 与专辑名 Musical 可以区分。
+所有报告通过 diagnostics 的整段文本入口屏蔽凭据赋值及其多行值、裸令牌、私钥块和网址里的认证信息。bug 报告与公开 issue 搜索共用公开文本过滤器，另对路径、网址、实例主机名、用户名和邮箱脱敏。用户名及配置的实例主机名按完整词匹配，ASCII 字母、数字、下划线、点、连字符均属词内字符。例如“用户qlqq的”中的 qlqq 会被屏蔽，短用户名 music 与专辑名 Musical 可以区分。
 
-environment 和 undetermined 报告供管理员处理，保留路径、普通网址、用户名、主机名和邮箱，便于直接使用修复命令。相同规则覆盖各栏正文、修复内容、重复 issue 标题及后端生成的 diagnostics；日志来自已按诊断白名单采集的日志环。复查按本次 verdict 处理传入的全文。项目 issue 链接均由后端按编号构造。
+environment 和 undetermined 报告供管理员处理，保留路径、普通网址、用户名、主机名和邮箱，便于直接使用修复命令。相同规则覆盖各栏正文、修复内容、重复 issue 标题及后端生成的 diagnostics；日志取自环的白名单投影 `time/level/fields`。复查按本次 verdict 处理传入的全文。项目 issue 链接均由后端按编号构造。
 
 ## 调度与续聊
 
-诊断日志处理器将已筛选字段的 ERROR 记录尝试写入容量为 32 的通道。满时丢弃通知；日志输出与日志环沿用原行为。调查上下文中的 ERROR 仅记日志。带调查会话编号的其他 ERROR 由消费者识别。
+诊断日志处理器将 ERROR 记录的白名单 `fields` 及可选的凭据脱敏 `detail` 复制后，尝试写入容量为 32 的通道。满时丢弃通知；日志输出与日志环沿用原行为。调查上下文中的 ERROR 仅记日志。带调查会话编号的其他 ERROR 由消费者识别。
 
 调度要求整理开启者仍是启用的管理员，整理处于活动状态、模型可用且有每日余量。按整理用量使用的本地自然日最多预留三个后台报告；数据库事务同时预留报告与会话，`UNIQUE(app_version,signature)` 跨状态去重。每次模型请求复查开关和剩余额度，提供方返回的用量写入整理日账。结束或进程重启恢复时，尚在 investigating 的报告转为 ready、undetermined，标题为“调查未完成”。
 
-调查会话保存为 `kind=diagnosis,mode=assistant`。后台运行使用 steward 模式与独立工具注册表，包含五个只读诊断工具、扫描状态与历史、系统状态与日志、项目 issue 搜索与报告写入、网页搜索与抓取。调查提示词位于 `backend/internal/app/diagnosis-prompt.md`，由 app 嵌入。后台调查与 diagnosis 会话的互动续聊共用这份系统提示词后缀。后台启动时将触发日志 JSON 放在首条用户消息中，续聊沿用会话历史。
+调查会话保存为 `kind=diagnosis,mode=assistant`。后台运行使用 steward 模式与独立工具注册表，按 `ScopeRead` 自动纳入已注册的只读工具，另外放行 `file_issue_report`。个人范围的 `call_api` 可转发写入，单有 `ReadOnly` 标记无法进入后台注册表；逐次调用仍检查角色和可用性。调查提示词位于 `backend/internal/app/diagnosis-prompt.md`，由 app 嵌入。后台调查与 diagnosis 会话的互动续聊共用这份系统提示词后缀。后台启动时将触发日志 JSON 放在首条用户消息中，续聊沿用会话历史。
 
 管理员从后台会话列表打开调查后，经原消息接口续聊。前台运行使用发消息者的凭据、模型设置、权限与实时运行名额，按会话当前模式生成方案。调查消息正文里的 actor_id 记录发起者，可与同条助手消息的用量对应。互动运行不占后台调查名额，不计入整理日账。
 

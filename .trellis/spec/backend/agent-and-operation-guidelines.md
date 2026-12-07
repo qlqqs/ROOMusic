@@ -41,8 +41,7 @@ operator 对所有用户开放，模式只决定审批路径；鉴权必须先�
 Operator direct execution skips approval only. It does not skip backend
 authorization, allowlists, argument validation, target checks, revision or
 idempotency checks, journaling, logging, or an explicit irreversible marker.
-There is no unrestricted-shell or arbitrary-SQL capability in the product
-contract.
+管理员的数据库诊断使用独立只读账号。通用写请求沿用业务接口的鉴权、确认与记录。
 
 ## Review Subagent Contract
 
@@ -117,7 +116,10 @@ Examples of future capability names are `library_search`,
 `tag_write_back`. Names are not permission: each call is authorized again using
 the current principal and resource state.
 
-允许管理员通过 `find_api` 检索已登记的管理接口，通过 `call_api` 调用对应的具名工具。路径模板、参数、确认条件和返回字段由后端清单决定。禁止暴露 shell、任意 SQL、任意文件路径或任意 HTTP 请求入口。
+管理员优先使用领域专用工具。对已登记且允许模型使用的接口，通过 `find_api` 查目录、`call_api` 调用，沿用具名工具的参数、预览、用户填写字段和结果屏蔽。C9 第 1 节描述专用工具的范围。创建成员、重置密码和删除备份另有具名接口，按敏感方案逐次确认。
+
+`list_api_routes` 列出实例主路由。`tool` 指向具名工具，`exclusion` 给出拒用理由，两者均缺省的路由可经 `api_get` 读取或经 `api_request` 确认后写入。实际处理器仍按本人身份鉴权。诊断 SQL 使用独立只读账号，文件读取限定在实例数据目录与部署目录，并遵循拒读和凭据屏蔽规则。管理员可访问的数据范围见 [ADR 0005 第 3 节](../../../docs/architecture/adr/0005-steward-data-and-egress.md)。
+
 If a future Operator feature needs a system action, add a narrow named tool with
 bounded arguments and an explicit recovery contract.
 

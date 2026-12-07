@@ -254,6 +254,13 @@ function musicEntryOf(input: unknown, output: unknown): string | undefined {
 
 const searchResultsOf = (_input: unknown, output: unknown) => resultCountOf(output, "results");
 
+/** 通用写入接口的参数：方法加路径，例如“PUT /api/v1/admin/…”。 */
+function apiRequestOf(input: unknown): string | undefined {
+  const method = stringField(input, "method");
+  const path = stringField(input, "path");
+  return method && path ? `${method} ${path}` : undefined;
+}
+
 const toolLabels: Readonly<Record<string, ToolLabel>> = {
   // ---- 曲库（只读，C2）----
   search_library: { get label() { return t().tlSearchLibrary; }, icon: Search, unit: (input) => searchUnits[stringField(input, "type") ?? ""] },
@@ -357,8 +364,12 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   list_recent_logs: { get label() { return t().tlListRecentLogs; }, icon: FileText, unit: "entries" },
   query_database: { get label() { return t().tlQueryDatabase; }, icon: Database },
   get_runtime_snapshot: { get label() { return t().tlGetRuntimeSnapshot; }, icon: Cpu },
-  list_instance_directory: { get label() { return t().tlListInstanceDirectory; }, icon: FolderOpen },
-  read_instance_file: { get label() { return t().tlReadInstanceFile; }, icon: FileText },
+  list_files: { get label() { return t().tlListFiles; }, icon: FolderOpen, argument: (input) => stringField(input, "path") },
+  read_file: { get label() { return t().tlReadFile; }, icon: FileText, argument: (input) => stringField(input, "path") },
+  search_files: { get label() { return t().tlSearchFiles; }, icon: FileSearch, argument: (input) => stringField(input, "pattern") },
+  list_api_routes: { get label() { return t().tlListApiRoutes; }, icon: Search, argument: (input) => stringField(input, "query") },
+  api_get: { get label() { return t().tlApiGet; }, icon: Server, argument: (input) => stringField(input, "path") },
+  api_request: { get label() { return t().tlApiRequest; }, icon: Wrench, argument: apiRequestOf, writes: true },
   get_runtime_environment: { get label() { return t().tlGetRuntimeEnvironment; }, icon: Server },
   search_project_issues: { get label() { return t().tlSearchProjectIssues; }, icon: Search, argument: (input) => stringField(input, "query") },
   // 报告卡片单独渲染，过程里只记一行。

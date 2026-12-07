@@ -53,6 +53,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/playback/fingerprint"
@@ -186,7 +187,8 @@ func New(lifecycle context.Context, settings config.Server, database *sql.DB, fr
 
 // Open 在装配各服务前载入出站设置，加载失败时由入口处理。
 func Open(lifecycle context.Context, settings config.Server, database *sql.DB, frontend fs.FS, logger *slog.Logger, applied ...Option) (*App, error) {
-	instanceSecrets := newInstanceSecrets(settings.DataDirectory)
+	instanceKeyPath := secret.InstanceKeyPath(settings.DataDirectory)
+	instanceSecrets := secret.New(instanceKeyPath)
 	mockHost := sources.NewMockHost(settings.UpstreamMockURL)
 	networkProxy := networkproxy.New(database, instanceSecrets, func(cfg *egress.ProxyConfig) {
 		if cfg != nil {
@@ -208,9 +210,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		apply(&assembly)
 	}
 	if assembly.diagnosticLogs == nil {
-		assembly.diagnosticLogs = diagnostics.NewLogRing(settings.ReservedLibraryPaths()...)
+		assembly.diagnosticLogs = diagnostics.NewLogRing()
+		logger = slog.New(diagnostics.NewHandler(logger.Handler(), assembly.diagnosticLogs))
 	}
-	logger = slog.New(diagnostics.NewHandler(logger.Handler(), assembly.diagnosticLogs))
 	var guard *identity.Guard
 	switch settings.OriginMode {
 	case config.OriginModeAllowList:
@@ -484,6 +486,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
 	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithMatchNames(matcher.RefreshMatchNames)).Register(mux)
 	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
+	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
 		server: settings, writer: curationWriter, sources: sourceGate, acoustic: acoustic,
 		models: runtime.NewStore(database), tokens: token.NewStore(database, guard),
@@ -493,7 +496,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	diagnosticsapi.Register(mux, guard, diagnosticService, logger)
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	issueReports := newIssueReports(database, settings, diagnosticService)
-	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {
@@ -518,7 +521,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 			go func() {
 				defer close(diagnosisDone)
 				if issueReports.Logs != nil {
-					runDiagnoses(lifecycle, issueReports, curationWriter, launcher.(backgroundLauncher).api, logger)
+					diagnoses.run(lifecycle, logger)
 				}
 			}()
 			scheduler.Run(lifecycle)

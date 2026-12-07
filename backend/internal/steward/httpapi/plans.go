@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handlers) decidePlan(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}
@@ -35,7 +35,7 @@ func (h *Handlers) decidePlan(w http.ResponseWriter, r *http.Request, user ident
 }
 
 func (h *Handlers) reviewPlan(w http.ResponseWriter, r *http.Request, user identity.User) {
-	id, ok := conversationID(w, r)
+	id, ok := resourceID(w, r)
 	if !ok {
 		return
 	}

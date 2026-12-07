@@ -9,7 +9,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | `generated_at` | 生成报告的时间，RFC 3339 UTC |
-| `status` | 管家 `get_system_status` 使用的 `SystemStatus`。含构建信息、启动时刻、运行秒数、数据库连通性、连接池、迁移版本、曲库统计和分类错误列表 |
+| `status` | 管家 `get_system_status` 使用的 `SystemStatus`。含构建信息、启动时刻、运行秒数、数据库连通性、主池与只读池状态、迁移版本、曲库统计和分类错误列表 |
 | `disks` | 管家 `get_disk_usage` 的 `items` 数组。每项含用途、目录末级名称、总字节数、可用字节数，末级名称命中凭据规则时替换成 `[redacted]`，音乐根另有 `root_id`。单项探测失败时保留该项，两项容量为 null，`error_code` 为 `disk_unavailable` |
 | `features` | 功能设置摘要，字段见下表 |
 | `problem_logs` | 遍历整个日志环，按时间从新到旧取最多 100 条 WARN 及以上日志 |
@@ -31,7 +31,7 @@
 若 `SystemStatus` 返回请求上下文错误，返回 `503 diagnostics_unavailable`，消息为“暂时无法读取诊断信息”。
 导出复用管家的脱敏结果，仅含诊断字段、固定消息和分类错误。字段白名单及凭据、路径、自由日志正文的处理见[日志规范](./logging-guidelines.md)。
 
-日志环的文本字段使用统一的路径脱敏规则，音乐文件的绝对路径在入环前替换为 `[redacted]`。
+日志环的白名单文本字段会屏蔽绝对路径。管理员管家通过 `list_recent_logs` 另取 `detail`，其中保留排查所需的路径、动态消息和其他属性，按凭据规则屏蔽并限制大小。
 
 ## 管理员导出专辑整理信息
 
@@ -44,7 +44,7 @@
 | `external_links[]` | `source`、`external_id`、`method`、`confidence`，均为字符串。包含发行对应与以该发行为目标的发行组匹配 |
 | `evidence` | 与同一版本的 `GET /api/v1/releases/{id}/evidence` 共用目录投影，含 `release_id`、`fields`、`grouping`、`truncated`。引文、字段值和路径文本经诊断脱敏 |
 | `files[]` | `root_id`、`path`（根内相对路径）、`source_status`（扫描记录中的原值）。成功时含 `format` 和 `tags`；原始标签数量或总字节达到解析器上限时含 `tags_truncated: true`。读取失败时含 `error_code`；超额时含 `tags_omitted: true` |
-| `common_tags[]`、`files[].tags[]` | `key`、`value`、`truncated`（单个值被解析器截短）。只收文本，逐值使用 `Redactor.Text` 处理网址、绝对路径和疑似凭据 |
+| `common_tags[]`、`files[].tags[]` | `key`、`value`、`truncated`（单个值被解析器截短）。只收文本，先用 `SensitiveTagKey` 判断标签键（含 `user` 等连接参数），命中即屏蔽值。键与普通值使用 `RedactFieldText` 处理网址、绝对路径和疑似凭据 |
 
 整理设置读取失败时仍返回 200，`curation` 为 null，顶层 `errors` 包含 `features_curation_unavailable`。仅整理模型读取失败时保留其余整理设置，两个模型字段为 null，`errors` 包含 `features_curation_model_unavailable`。
 
@@ -71,14 +71,14 @@
 所有错误采用统一信封 `{error: {code, message}, request_id}`。
 
 每次成功上报产生一条 `client.error.reported` WARN，记录固定消息、用户和请求 ID、错误类别、类名、模板和正文。
-只有 stdout 的 JSON 日志包含用户提供的 `message`。日志环和导出仅保留白名单字段。`client_route` 经通用凭据脱敏后，整体匹配 `^/$|^(/(\$[A-Za-z][A-Za-z0-9]*|\$|[a-z]+(-[a-z]+)*))+/?$` 时原样保留，否则记为 `[redacted]`。
+stdout 的 JSON 含用户提供的 `message`，持久 JSON 与管理员日志详情保留经凭据屏蔽的正文，诊断导出仅含白名单字段。`client_route` 经通用凭据脱敏后，整体匹配 `^/$|^(/(\$[A-Za-z][A-Za-z0-9]*|\$|[a-z]+(-[a-z]+)*))+/?$` 时原样保留，否则记为 `[redacted]`。
 例如 `/albums/$groupId` 原样保留，含数字资源编号的 `/albums/123` 会脱敏。限流拒绝不产生这条 WARN。
 
 接口样本位于 `backend/internal/app/testdata/api-samples/diagnostics/`，由现有 API 样本录制器比对真实 handler 响应。
 
 ## 管家只读诊断（2026-12-07）
 
-- 五个管理员工具：`query_database`、`get_runtime_snapshot`、`list_instance_directory`、`read_instance_file`、`get_runtime_environment`（`backend/internal/platform/diagnostics/stewardtools`），全部 `Scope: read`、`Untrusted: true`，输出上限 256 KiB。数据范围见 ADR 0005 第 3 节“管理员的只读诊断”。
+- 管理员诊断工具：`query_database`、`get_runtime_snapshot`、`list_files`、`read_file`、`search_files`、`get_runtime_environment`（`backend/internal/platform/diagnostics/stewardtools`），全部 `Scope: read`、`Untrusted: true`。查询、快照、环境和列目录的 JSON 输出预算为 256 KiB。读文件与搜索的 JSON 预算为 6 × 256 KiB + 4096 字节，以容纳 JSON 转义；`read_file` 的原始字节窗口最多 256 KiB。系统状态、磁盘与最近日志沿用注册表的 64 KiB 默认预算。文件工具只读实例数据目录与部署目录，规则在 `diagnostics/access.go`。范围见 ADR 0005 第 3 节“管理员的管家能访问什么”总表。
 - `query_database` 只走 `postgres.OpenStewardReadOnly` 返回的只读池：独立登录角色 `roomusic_read_<库与 schema 的短哈希>`，每次启动轮换服务端生成的密码，只在内存；`default_transaction_read_only`、`statement_timeout=5s`、`CONNECTION LIMIT 2`；收回 PUBLIC 的数据库 TEMP 权限。同步失败只记 WARN，工具不可用，应用照常启动。
 - 权限边界在账号上，不检查语句文本。不要给只读角色加任何写权限、角色成员关系（`pg_read_all_stats` 除外）或 `SET` 权限。
 - 文件工具：`data` 区域拒读 `steward/instance.key`（含软硬链接别名）；`deploy` 区域拒读 `secrets/`、`postgres/`、`data/`、`backups/`，多硬链接文件拒读；非文本只给元数据；`.env` 与 compose 中键名像密钥的值与带认证信息的网址替换成 `[redacted]`。

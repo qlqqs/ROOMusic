@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 )
 
+func InstanceKeyPath(dataDirectory string) string {
+	return filepath.Join(dataDirectory, "steward", "instance.key")
+}
+
 func loadKey(path string, create bool) ([]byte, error) {
 	key, err := os.ReadFile(path)
 	if err == nil {
