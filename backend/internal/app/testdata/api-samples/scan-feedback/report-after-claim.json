@@ -3,7 +3,7 @@
     "added_albums": {
       "items": [
         {
-          "added_at": "2026-01-01T00:00:01Z",
+          "added_at": "2026-01-01T00:00:02Z",
           "album": {
             "added_at": "2026-01-01T00:00:00Z",
             "attention_count": 3,
@@ -90,7 +90,7 @@
       "total": 5,
       "waiting_for_write": 0
     },
-    "finalized_at": "2026-01-01T00:00:02Z",
+    "finalized_at": "2026-01-01T00:00:03Z",
     "issues": {
       "may_be_truncated": false,
       "recorded": 2
