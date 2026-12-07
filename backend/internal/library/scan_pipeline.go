@@ -65,6 +65,7 @@ type scanPipeline struct {
 	waitingPaths               map[string]bool
 	waitingDirs                map[string]bool
 	incompleteDirs             map[string]bool
+	diagnosedDirs              map[string]bool
 	waitUntil                  time.Time
 	stageFailed                func(error)
 	seen                       int64
@@ -473,7 +474,14 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 	return nil
 }
 
+// diagnose 记录文件诊断，并让所在目录不留签名：下一轮增量仍进入该目录，扫描报告照常列出这些文件。
 func (pipeline *scanPipeline) diagnose(relative, kind, message string) error {
+	if relative != "" {
+		if pipeline.diagnosedDirs == nil {
+			pipeline.diagnosedDirs = map[string]bool{}
+		}
+		pipeline.diagnosedDirs[ingest.DirectoryOf(relative)] = true
+	}
 	return pipeline.service.recordDiagnosticWith(pipeline.ctx, pipeline.executor, pipeline.scanID, relative, kind, message)
 }
 

@@ -90,6 +90,7 @@ func TestPostgreSQLTrackIdentifiersReplaceAndClear(t *testing.T) {
 		scannedIdentifier{"mb_recording", scanMBID3, 0})
 
 	states := readIncrementalTestCandidateStates(t, fixture, root)
+	forgetDirectoryStates(t, fixture, root.ID)
 	_, unchanged := runIncrementalTestScan(t, service, logs, root)
 	if unchanged.CandidatesWritten != 0 || unchanged.CandidatesSkipped != 1 {
 		t.Errorf("未变候选的扫描摘要 = %+v", unchanged)

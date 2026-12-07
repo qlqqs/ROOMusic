@@ -167,6 +167,7 @@ func TestPostgreSQLConcurrentScanMatchesSerialStagingDiagnosticsAndCache(t *test
 			service, logs := newIncrementalTestService(t, fixture)
 			service.WithScanConcurrency(workers)
 			for pass := range 2 {
+				forgetDirectoryStates(t, fixture, root.ID)
 				snapshot := concurrentSnapshot(t, fixture, service, logs, root)
 				if pass == 0 && snapshot.Summary.ParseCacheWrites != 16+105 {
 					t.Fatalf("冷缓存应写入 16 个成功文件和 105 个未知格式文件：%+v", snapshot.Summary)

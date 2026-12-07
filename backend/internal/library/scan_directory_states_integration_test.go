@@ -15,6 +15,15 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
+// forgetDirectoryStates 清掉根的目录签名，下一轮增量扫描完整遍历，经过解析缓存与候选跳过。
+// 用于直接改库模拟升版，或专门检验缓存命中、候选跳过的用例；真实升版会改变版本摘要，效果相同。
+func forgetDirectoryStates(t *testing.T, f *libraryFixture, rootID string) {
+	t.Helper()
+	if _, err := f.database.Exec("DELETE FROM library_directory_states WHERE root_id=$1::uuid", rootID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // 暂存表在扫描退出前清空，用触发器记录真实写入，避免把已清空误判为从未暂存。
 func auditDirectoryStaging(t *testing.T, f *libraryFixture) {
 	t.Helper()

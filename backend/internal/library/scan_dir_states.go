@@ -428,6 +428,9 @@ func (root registeredRoot) excludeUnstableDirectories(p *scanPipeline, f *scanFe
 	for dir := range p.waitingDirs {
 		exclude(dir)
 	}
+	for dir := range p.diagnosedDirs {
+		exclude(dir)
+	}
 	for path := range p.changed {
 		exclude(ingest.DirectoryOf(path))
 	}

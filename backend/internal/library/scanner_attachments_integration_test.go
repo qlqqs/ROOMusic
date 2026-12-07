@@ -56,6 +56,7 @@ func TestPostgreSQLScanAttachmentSharingAndCueScope(t *testing.T) {
 
 	ids := presentTrackIDs(t, f, root.ID)
 	states := readIncrementalTestCandidateStates(t, f, root)
+	forgetDirectoryStates(t, f, root.ID)
 	_, rescan := runIncrementalTestScan(t, service, logs, root)
 	if rescan.CandidatesSkipped != 3 || rescan.CandidatesWritten != 0 ||
 		!reflect.DeepEqual(ids, presentTrackIDs(t, f, root.ID)) || !reflect.DeepEqual(states, readIncrementalTestCandidateStates(t, f, root)) {

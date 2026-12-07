@@ -98,6 +98,8 @@
 - 比对：签名不同或新目录 → 已变；表中有、磁盘上没有 → `removedTrees`；已变集合交给 `expandDirectories`（碟父子、CUE 双向、模型归组目录）后按目录扫描。
 - 回退整根：显式全量、无有效基线、版本摘要不符、子目录预遍历出错、已变目录占比严格超过 `changedDirectoryPercent`（50%）。
 - 记录：根扫描成功的终态事务里发布本轮处理目录的签名；有文件被写入静默期推迟、读不了、移动中、候选清空签名（见[保存批事务](./library-scan-pipeline.md#保存批事务)）的目录不记录，下次仍视为已变。
+- 有文件诊断的目录不留签名：`scanPipeline.diagnose` 记下诊断所在目录，`excludeUnstableDirectories` 把它们和等待静默期的目录一样排除。下一轮增量仍进入这些目录（解析缓存命中，不重新打开文件），扫描报告照常列出不支持或解析失败的文件。
+- 测试：直接改库模拟升版、或专门断言缓存命中与候选跳过的用例，在重扫前调用 `forgetDirectoryStates` 清掉该根签名；真实升版会改变版本摘要，效果相同。
 - 观察：跳过的目录在收尾事务里、缺失对账之后，用每根一条集合 `UPDATE tracks SET observed_at=now()` 记为本轮观察，并把该根的整理稳定确认范围设为整根（覆盖 JSON 中该根为 `null`，与完整扫描相同；`observeSkippedDirectories`）。不能省：`FinishScanConfirmation` 与“最后一次看到”都依赖 `observed_at`。不能逐目录列出：确认语句对每个成员用 `?` 在该根数组里线性查找，10 万首、约 8000 个跳过目录时收尾确认从 1 秒变成 29 秒。缺失对账的范围不变，仍只含已变目录。
 - 失效入口 `ingest.InvalidateDirectoryStates(ctx, db, DirectoryStateScope)`，与原写入同一事务：按发行 ID（受影响发行曲目所在目录、CUE 父目录、引用这些曲目的 `local_model_groupings` 目录）、按人工改组操作、按整根、或按根内目录。调用方：模型归组写入/撤销、发行合并/撤销、人工改组/撤销、全库重做。忽略设置变化靠版本摘要，不再单独删行。
 

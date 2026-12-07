@@ -105,6 +105,7 @@ func TestPostgreSQLScanReadFormatCache(t *testing.T) {
 		assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1 AND source_kind='cue_virtual' AND cue_parent_relative_path=$2 AND source_status='present'`, 2, root.ID, extensionless)
 		original := readIncrementalTestTracks(t, fixture, root)
 		requireScanReadArtwork(t, fixture, service, root, extensionless, cover)
+		forgetDirectoryStates(t, fixture, root.ID)
 		_, summary = runIncrementalTestScan(t, service, logs, root)
 		if summary.ParseCacheHits != 4 || summary.FilesParsed != 0 {
 			t.Errorf("第二次扫描应按真实格式缓存，含 CUE 父文件复用：%+v", summary)

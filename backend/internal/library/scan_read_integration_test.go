@@ -93,6 +93,7 @@ func TestPostgreSQLScanReadTagsSnapshot(t *testing.T) {
 			}
 		}
 		assertScanTags(first, true)
+		forgetDirectoryStates(t, f, root.ID)
 		cached, stats := runIncrementalTestScan(t, service, logs, root)
 		if stats.ParseCacheHits != 1 || stats.FilesParsed != 0 {
 			t.Errorf("快照缓存未命中：%+v", stats)
@@ -237,6 +238,7 @@ func TestPostgreSQLScanReadCommonVersionUpgrade(t *testing.T) {
 		VALUES($1,'musicbrainz','release',$2,$3,'manual','high')`, linkID, track.ReleaseID, externalID)
 
 	for i := range 2 {
+		forgetDirectoryStates(t, f, root.ID)
 		scan, stats := runIncrementalTestScan(t, service, logs, root)
 		if count := fingerprints.Swap(0); count != 0 {
 			t.Errorf("第 %d 次升版扫描重新计算了 %d 次指纹，期望复用原指纹", i+1, count)
@@ -294,6 +296,7 @@ func TestPostgreSQLScanReadID3PrefixedFLACInvalidatesUnknownCache(t *testing.T) 
 	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
 		WHERE t.source_root_id=$1 AND t.relative_path=$2 AND t.source_status='present' AND t.codec='flac'
 		AND t.source_kind='flac_vorbis_comment' AND t.title='Vorbis Title' AND t.artist='Vorbis Artist' AND r.title='Vorbis Album'`, 1, root.ID, relative)
+	forgetDirectoryStates(t, f, root.ID)
 	_, stats = runIncrementalTestScan(t, service, logs, root)
 	if stats.FilesParsed != 0 || stats.ParseCacheHits != 1 {
 		t.Errorf("后续增量扫描统计为 %+v，期望命中已更新的缓存", stats)
@@ -326,6 +329,7 @@ func TestPostgreSQLScanReadMP3填充使旧未知格式缓存失效(t *testing.T)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache
 		WHERE root_id=$1 AND relative_path=$2 AND parser_version='c11.unknown2' AND observation='{}' AND seen_scan_id=$3`, 1, root.ID, paddedPath, seed.ID)
 
+	forgetDirectoryStates(t, f, root.ID)
 	scan, stats := runIncrementalTestScan(t, service, logs, root)
 	if stats.FilesParsed != 1 || stats.ParseCacheHits != 1 || stats.ParseCacheWrites != 1 {
 		t.Errorf("再次扫描统计 %+v，期望只重新解析带填充的 MP3，普通 MP3 命中缓存", stats)

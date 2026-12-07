@@ -71,6 +71,7 @@ func TestPostgreSQLScanGroupingDiscMediaAndRescan(t *testing.T) {
 	}
 	tracks := readIncrementalTestTracks(t, f, root)
 	states := readIncrementalTestCandidateStates(t, f, root)
+	forgetDirectoryStates(t, f, root.ID)
 	_, next := runIncrementalTestScan(t, service, logs, root)
 	if next.CandidatesSkipped != 4 || next.CandidatesWritten != 0 ||
 		!reflect.DeepEqual(tracks, readIncrementalTestTracks(t, f, root)) ||
@@ -224,6 +225,7 @@ func TestPostgreSQLScanTrackNumbersAcrossReaders(t *testing.T) {
 	if _, err := f.database.Exec(`UPDATE scan_candidate_states SET signature=repeat('0',64) WHERE root_id=$1::uuid`, root.ID); err != nil {
 		t.Fatal(err)
 	}
+	forgetDirectoryStates(t, f, root.ID)
 	_, rescan := runIncrementalTestScan(t, service, logs, root)
 	if rescan.CandidatesWritten != 1 || rescan.ParseCacheHits != 6 || rescan.FilesParsed != 0 {
 		t.Fatalf("重写读取旧解析缓存的统计 = %+v", rescan)
@@ -343,6 +345,7 @@ func TestPostgreSQLScanGroupingFormatGroupsDoNotCrossTitles(t *testing.T) {
 	}
 	before := readIncrementalTestTracks(t, f, root)
 	states := readIncrementalTestCandidateStates(t, f, root)
+	forgetDirectoryStates(t, f, root.ID)
 	_, next := runIncrementalTestScan(t, service, logs, root)
 	if next.CandidatesSkipped != 4 || next.CandidatesWritten != 0 ||
 		!reflect.DeepEqual(before, readIncrementalTestTracks(t, f, root)) ||
