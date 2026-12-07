@@ -76,3 +76,51 @@
 ## 正在写入的来源
 
 音频与 CUE 进入解析或缓存匹配前按 mtime 等待 2 分钟。扫描用保住来源的路径跳过负向对账，报告按每根的物理路径去重记录 `files.waiting_for_write`。每根把涉及目录放入一个监听批次，截止时间取最年轻文件的 mtime 加 2 分钟，网络根和等待首次监听基线的根也能补扫。补扫再发现写入时按新的 mtime 续期。静止窗口过后仍无法判型且文件头全为零时，该物理路径也计入等待。身份规划前按目录补扫范围暂缓相关归组，保留旧曲目，后续扫描重新探测。应用集成夹具默认用写入静止时长 0 立即扫描；验证静止窗口的用例使用 2 分钟。
+
+## 目录签名跳过（2026-12-07）
+
+整根增量在解析缓存与候选签名之前再加一层：预遍历算出每个目录的签名，未变目录整棵不读、不暂存、不规划、不保存。实现集中在 `library/scan_dir_states.go`，签名失效集中在 `catalog/ingest/directory_states.go`。
+
+### 1. 范围与触发
+
+- 只用于整根增量（手动增量、定时、版本补扫）。全量扫描不跳过，但结尾记录全部目录签名；监听器按目录扫描走原路径。
+- 预遍历取代原计数遍历，同时给出进度分母与空根保护用的音频数。
+
+### 2. 签名与存储
+
+- 迁移 `0166_library_directory_states`：`library_directory_states(root_id uuid FK 级联, directory text, signature text NULL CHECK '^[0-9a-f]{64}:[0-9a-f]{64}$', versions_digest text, scan_run_id uuid, PRIMARY KEY(root_id,directory))`；根目录记为空串。`signature=NULL` 是“本轮正在处理”的占位。
+- 签名 = 子目录名哈希 `:` 文件哈希；文件哈希覆盖目录内全部未被忽略的普通文件（所有扩展名）的名称、大小、纳秒修改时间，按名称排序。
+- `versions_digest`（`directoryVersions`）= `parser.CacheVersions(fileIDKeys)`、fileIDKeys、未知格式缓存版本、`ingest.GroupingVersion`、内置忽略目录、根的忽略项。不一致即整根视为已变。
+- 范围用显式枚举 `rootScanScope`：`scanWholeTree`、`scanChangedDirectories`、`scanUnchangedRoot`、`scanSpecifiedDirectories`（监听器），各处按枚举判断，不再从 `directories` 是否为 nil 推导。
+
+### 3. 合同
+
+- 比对：签名不同或新目录 → 已变；表中有、磁盘上没有 → `removedTrees`；已变集合交给 `expandDirectories`（碟父子、CUE 双向、模型归组目录）后按目录扫描。
+- 回退整根：显式全量、无有效基线、版本摘要不符、子目录预遍历出错、已变目录占比严格超过 `changedDirectoryPercent`（50%）。
+- 记录：根扫描成功的终态事务里发布本轮处理目录的签名；有文件被写入静默期推迟、读不了、移动中、候选清空签名（见[保存批事务](./library-scan-pipeline.md#保存批事务)）的目录不记录，下次仍视为已变。
+- 观察：跳过的目录在收尾事务里、缺失对账之后，用每根一条集合 `UPDATE tracks SET observed_at=now()` 记为本轮观察，并并入整理稳定确认的覆盖范围（`observeSkippedDirectories`）。不能省：`FinishScanConfirmation` 与“最后一次看到”都依赖 `observed_at`。
+- 失效入口 `ingest.InvalidateDirectoryStates(ctx, db, DirectoryStateScope)`，与原写入同一事务：按发行 ID（受影响发行曲目所在目录、CUE 父目录、引用这些曲目的 `local_model_groupings` 目录）、按人工改组操作、按整根、或按根内目录。调用方：模型归组写入/撤销、发行合并/撤销、人工改组/撤销、全库重做。忽略设置变化靠版本摘要，不再单独删行。
+
+### 4. 校验与错误
+
+| 情况 | 结果 |
+|---|---|
+| 无变化 | 不暂存、不规划、不保存；曲目不标缺失；`files.processed=0`，`files.counted` 为预遍历数 |
+| 子目录读失败 | 该根回退整根路径 |
+| 静默期内的文件 | 所在目录不记签名，下轮重新处理 |
+| 合并/改组 | 只删受影响目录签名，其余目录继续跳过 |
+
+### 5. 用例
+
+- Good：10 万首无变化增量只做预遍历与一条观察时间更新。
+- Base：改 1% 曲目标签，只处理这些目录及其展开范围。
+- Bad：合并后删整根签名——下一次增量退回整根，跳过失效。
+
+### 6. 必需测试
+
+`library/scan_directory_states_integration_test.go`（范围、阈值、版本摘要、静默期、失效、改组/撤销精确失效）、`library/scan_incremental_integration_test.go`、`curation/redo_directory_states_integration_test.go`、`platform/postgres/directory_states_migration_integration_test.go`（迁移往返）。
+
+### 7. 错误与正确
+
+错误：跳过未变目录后不更新 `observed_at`——新整理的专辑永远等不到稳定确认。正确：收尾事务里按跳过目录集合一次更新，集合与签名比对同源。
+

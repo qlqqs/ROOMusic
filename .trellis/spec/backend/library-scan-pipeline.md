@@ -69,7 +69,7 @@
   最后为每个候选分配要沿用的 Release。规划只做 SQL 与读文件，不持有长事务，结果写在暂存行上。写候选键、写曲目身份、
   配对或暂缓这三步整表改写暂存列，之后各执行一次 `ANALYZE scan_observations` 再进入下一步，不依赖自动分析的时机
   （旧统计会让配对查询选中逐行嵌套循环，见 [数据库规范](./database-guidelines.md)）。随后按 organization
-  scope 有界读取，每个 candidate 使用独立短事务按规划写入 Release Graph（只写已规划的观察，被暂缓的 scope 不写入），
+  scope 有界读取，按[保存批事务](#保存批事务)按规划写入 Release Graph（只写已规划的观察，被暂缓的 scope 不写入），
   解析失败不阻止其它有效 candidate 提交。无论成功或失败都清理本次 staging；只有全局 `succeeded` 才执行 missing 对账。
 - root 遍历开始前的 staging 清理失败必须立即中止该 root，结束时的兜底清理失败必须
   令 root 保持不完整并写入 `staging_write_failure`。结束时的清理在持锁连接上开事务，每条删除先
@@ -130,3 +130,56 @@
 ## M5 ④搜索投影挂接
 
 扫描候选及修正/清除/撤销/claim 双方在同事务刷新目标代次搜索投影；CATP 先于业务行锁，失败回滚，后台持锁重读避免覆盖新值。扫描不写治理表，missing 可见性读取实时过滤。详见[搜索合同](./search-contracts.md)。
+
+## 保存批事务
+
+2026-12-07 起扫描保存阶段按批写入，取代每候选一个事务加封面单独事务（旧路径 10 万首约 1.6 万个事务、每张专辑刷新两次字段层）。
+
+### 1. 范围与触发
+
+- 只用于扫描保存阶段（`library/scan_save_batch.go` → `ingest.CandidateBatch`）。人工修正、整理管家、合并、改组等写入者仍用各自事务，不复用批接口。
+
+### 2. 签名
+
+```go
+// catalog/ingest/candidate_batch.go
+BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFeedback) (*CandidateBatch, error)
+(*CandidateBatch).Persist(ctx, input CandidateWrite, group *CandidateVersionGroup, finish func(*sql.Tx, string) error) (releaseID string, err error)
+(*CandidateBatch).Finish(ctx) error   // 一次 projections.Refresh(projections.Union(...)) + 反馈后快照 + COMMIT + 发布版本组
+(*CandidateBatch).Rollback()
+```
+
+### 3. 合同
+
+- 准备在事务外：载入暂存范围、整理、签名与未变判断、抓轨日志、附件尺寸、封面选择与读取（含延迟内嵌封面），封面按内容寻址在事务外落盘（`artwork.Store.Prepare`），事务内 `Bind` 只在 ARTW 锁下确认文件存在。持 CATP 期间不得有文件或网络 I/O。
+- `Begin`：`BEGIN` → `SET LOCAL synchronous_commit = off`（见[数据库规范 I8](./database-guidelines.md)）→ 取 CATP 一次 → 反馈批开始。
+- `Persist`：每候选一个 `SAVEPOINT`，写源数据、回调绑定封面（封面另套一层保存点：绑定失败只回滚封面、保留源数据、记 `artwork_failure`）、写候选状态；失败 `ROLLBACK TO SAVEPOINT`、记该候选诊断、继续。
+- `Finish`：本批成功候选的 `projections.Changes` 求并集去重后刷新一次（字段层 → 艺人投影 → 搜索，含 `catalog_refresh_attention`）。刷新范围与改批前相同：本发行、候选曲目原所在发行及其 `origin_release_id`、合并目标；不得扩大到“同艺人全部发行”。版本组 ID 只在 COMMIT 成功后写回内存。
+- 收批：满 `scanSaveBatchSize`（50）个候选或累计写入达 `scanSaveBatchDuration`（1 秒）。进度只在批之间写。每批一行 Info 日志 `event=library.scan.save_batch`、`candidate_count`、`lock_held_ms`。
+- 新建 `releases`、`release_groups` 显式写 `created_at=clock_timestamp()`：同批共享事务时间会让代表版本排序落到随机 UUID、扫描报告 `added_at` 并列。
+- 候选清空签名（签名或附件出错、来源变化、封面失败）时，其锚点、封面与来源目录登记为不稳定，不发布目录签名（见[增量扫描](./library-scan-incremental.md)的目录签名跳过）。
+
+### 4. 校验与错误
+
+| 情况 | 结果 |
+|---|---|
+| 单候选写入失败 | 回滚到保存点，诊断记该候选范围，同批其他候选提交 |
+| 封面绑定失败 | 只回滚封面，发行保留，`artwork_failure`，目录不记签名 |
+| 批末刷新或 COMMIT 失败（非取消、非断连） | 整批回滚，本批候选逐个以批大小 1 重试一次；再失败只记该候选 |
+| 取消、断连、批协议错误 | 结束本轮写入，根不完整 |
+| 取消扫描请求 | `scans.go` 对 `scan_runs` 用 `FOR NO KEY UPDATE`，与批内观测外键的 KEY SHARE 兼容，不等批提交 |
+
+### 5. 用例
+
+- Good：50 张新专辑一批提交，字段层、艺人、搜索各刷新一次。
+- Base：批大小设为 1 与 50 的最终目录内容一致（`TestPostgreSQLScanBatchCatalogEquivalenceAndVersionGroups`）。
+- Bad：批末刷新因一张专辑失败而让整根停写（已由逐个重试修复）。
+
+### 6. 必需测试
+
+`library/scan_save_batch_integration_test.go`（保存点隔离、批末失败、刷新范围、K3 作用域、批大小等价与跨批版本组）、`catalog/ingest/candidate_batch_integration_test.go`（批内反馈与逐候选一致、K2 批量插入与逐行一致）、`app/scan_feedback_governance_integration_test.go`（三种取消时序）。
+
+### 7. 错误与正确
+
+错误：在批末对批内涉及艺人的全部发行做 artistgraph 刷新——古典、合辑曲库一批刷几千张并持 CATP。正确：只用各候选 `Changes` 的并集。
+

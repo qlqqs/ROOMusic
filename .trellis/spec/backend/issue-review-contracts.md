@@ -58,7 +58,7 @@
   - 发行的 `edit_revision` 加一；前后状态是 `{issue, review: {basis, operation_id} | null}`。
 - **响应**：`{release_id, issue, reviewed, revision, operation_id}`；同键同义重放返回同一份响应。
 - 与修正、归组共用发行的版本号，所以规则仍是“只能撤销最近一次修改”。取消核对是普通的新操作（预期版本是当前版本号），任何时候都能做。
-- 并发：只锁发行行，不锁组行，不会与归组、默认版本形成环形等待。扫描的 `ingest.PersistCandidate` 先更新发行行再重写证据，所以执行器锁住发行之后读到的依据
+- 并发：只锁发行行，不锁组行，不会与归组、默认版本形成环形等待。扫描的 `CandidateBatch.Persist` 先更新发行行再重写证据，所以执行器锁住发行之后读到的依据
   不会是同一版本扫描写到一半的样子；`ingest.MarkMissingSources` 不锁发行行，它提交后新标为缺失的曲目不在依据里，照常计入。
 
 ## 5. 撤销与展示
