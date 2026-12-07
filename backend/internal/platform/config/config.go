@@ -31,6 +31,7 @@ type Server struct {
 	AllowedOrigins      []string
 	OriginMode          OriginMode
 	SecureCookies       bool
+	DeployDirectory     string
 	DataDirectory       string
 	PublicURL           string
 	PTPAddress          string
@@ -50,7 +51,7 @@ type Server struct {
 
 // ReservedLibraryPaths 返回不能与曲库重叠的程序自用目录。
 func (s Server) ReservedLibraryPaths() []string {
-	return []string{s.DataDirectory, s.Backup.Directory}
+	return []string{s.DataDirectory, s.Backup.Directory, s.DeployDirectory}
 }
 
 // DataDirectory 单独定位实例数据，无需加载数据库凭据。
@@ -104,7 +105,7 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	config := Server{PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
+	config := Server{PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
 	}

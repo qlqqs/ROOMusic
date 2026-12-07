@@ -28,6 +28,11 @@ by the first reviewed migration, not by this documentation example.
 Repository methods return domain or application values, not database row structs.
 SQL nullability, driver types, and JSON representation stop at the adapter.
 
+### 管家只读账号的屏蔽清单（2026-12-07）
+
+- 新增凭据类列（密码、令牌、密文、密钥、签名等）或私人正文列（对话、记忆、工具输入输出），必须登记到 `backend/internal/platform/postgres/steward_reader.go` 的 `maskedColumns`，并在迁移里建或更新 `<表>_masked` 视图（屏蔽列换成 `<列>_present` 布尔列）；列名像凭据但不是凭据的，登记到 `steward_reader_integration_test.go` 的放行表并写理由。
+- 给屏蔽表加列时同步改 `_masked` 视图；其他视图不得引用屏蔽列；不得新建 `SECURITY DEFINER` 函数。合同测试 `TestPostgreSQLStewardReader` 会发现遗漏。
+
 ## Query Rules
 
 - Use explicit columns. Avoid `SELECT *` in application queries and scans.

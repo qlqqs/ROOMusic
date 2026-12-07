@@ -27,6 +27,7 @@ services:
       ROOMUSIC_DB_PASSWORD_FILE: /run/secrets/postgres_password
       ROOMUSIC_ALLOWED_ORIGINS: "${ROOMUSIC_ALLOWED_ORIGINS:-}"
       ROOMUSIC_SCAN_WORKERS: "${ROOMUSIC_SCAN_WORKERS:-4}"
+      ROOMUSIC_DEPLOY_DIR: /deploy
       ROOMUSIC_DATA_DIR: /data
       ROOMUSIC_BACKUP_DIR: /backups
       ROOMUSIC_FPCALC_PATH: /usr/local/bin/fpcalc
@@ -38,6 +39,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'wget -q -O /dev/null "http://127.0.0.1:$${ROOMUSIC_HTTP_ADDR##*:}/readyz"']
     volumes:
+      - .:/deploy:ro
       - type: bind
         source: "${ROOMUSIC_MUSIC_DIR:?请在 .env 里填写 ROOMUSIC_MUSIC_DIR（音乐目录的绝对路径）}"
         target: /music

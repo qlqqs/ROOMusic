@@ -32,6 +32,8 @@ func (e FeatureErrors) Error() string { return strings.Join(e, ", ") }
 type Service struct {
 	Features           func(context.Context) (any, error)
 	ReleaseGroupReport func(context.Context, string) (any, error)
+	ReadOnlyDatabase   *sql.DB
+	DeployDirectory    string
 	Database           *sql.DB
 	StartedAt          time.Time
 	Logs               *LogRing
@@ -42,14 +44,15 @@ type Service struct {
 }
 
 type Status struct {
-	Build             map[string]string `json:"build"`
-	StartedAt         time.Time         `json:"started_at"`
-	UptimeSeconds     int64             `json:"uptime_seconds"`
-	DatabaseConnected bool              `json:"database_connected"`
-	DatabasePool      *sql.DBStats      `json:"database_pool"`
-	MigrationVersion  *int64            `json:"migration_version"`
-	Catalog           any               `json:"catalog"`
-	Errors            []string          `json:"errors"`
+	Build                map[string]string `json:"build"`
+	StartedAt            time.Time         `json:"started_at"`
+	UptimeSeconds        int64             `json:"uptime_seconds"`
+	DatabaseConnected    bool              `json:"database_connected"`
+	DatabasePool         *sql.DBStats      `json:"database_pool"`
+	ReadOnlyDatabasePool *sql.DBStats      `json:"read_only_database_pool"`
+	MigrationVersion     *int64            `json:"migration_version"`
+	Catalog              any               `json:"catalog"`
+	Errors               []string          `json:"errors"`
 }
 
 func BuildSummary() map[string]string {
@@ -65,6 +68,10 @@ func (s *Service) SystemStatus(ctx context.Context) (Status, error) {
 	out := Status{Build: BuildSummary(), StartedAt: s.StartedAt.UTC(), UptimeSeconds: max(0, int64(time.Since(s.StartedAt).Seconds())), Errors: []string{}}
 	if err := ctx.Err(); err != nil {
 		return out, err
+	}
+	if s.ReadOnlyDatabase != nil {
+		stats := s.ReadOnlyDatabase.Stats()
+		out.ReadOnlyDatabasePool = &stats
 	}
 	if s.Database == nil {
 		out.Errors = append(out.Errors, "database_unavailable")

@@ -146,6 +146,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		}
 		definitions = append(definitions, librarytools.ConfigTools(scans, configuration.reservedPaths, logger)...)
 		definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
+		definitions = append(definitions, diagnostictools.InstanceTools(configuration.diagnostics)...)
 		definitions = append(definitions, backuptools.StewardTools(configuration.backups, database, logger)...)
 		definitions = append(definitions, identitytools.StewardTools(database, logger, func(userID string) { supervisor.CancelUser(userID) }, configuration.forgetPassword)...)
 		definitions = append(definitions, playbacktools.StewardTools(configuration.audio, catalog.NewStore(database), configuration.progress)...)

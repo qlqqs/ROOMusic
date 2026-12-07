@@ -64,6 +64,13 @@ func main() {
 	var analyzer *analysis.Analyzer
 	if database != nil {
 		appOptions := []app.Option{app.WithDiagnostics(diagnosticLogs, startedAt)}
+		reader, readerErr := postgres.OpenStewardReadOnly(applicationContext, database, settings.DatabaseURL)
+		if readerErr != nil {
+			logger.Warn("管家只读数据库不可用", "event", "steward.reader.unavailable", "module", "steward", "reason", readerErr.Error())
+		} else {
+			defer reader.Close()
+			appOptions = append(appOptions, app.WithReadOnlyDatabase(reader))
+		}
 		renderTool, renderErr := app.OpenRenderer(applicationContext, settings, logger)
 		if renderErr != nil {
 			logger.Warn("渲染器启动中止", "event", "playback.render.unavailable", "module", "playback", "reason", "startup_canceled")

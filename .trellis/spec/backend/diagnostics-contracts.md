@@ -75,3 +75,11 @@
 例如 `/albums/$groupId` 原样保留，含数字资源编号的 `/albums/123` 会脱敏。限流拒绝不产生这条 WARN。
 
 接口样本位于 `backend/internal/app/testdata/api-samples/diagnostics/`，由现有 API 样本录制器比对真实 handler 响应。
+
+## 管家只读诊断（2026-12-07）
+
+- 五个管理员工具：`query_database`、`get_runtime_snapshot`、`list_instance_directory`、`read_instance_file`、`get_runtime_environment`（`backend/internal/platform/diagnostics/stewardtools`），全部 `Scope: read`、`Untrusted: true`，输出上限 256 KiB。数据范围见 ADR 0005 第 3 节“管理员的只读诊断”。
+- `query_database` 只走 `postgres.OpenStewardReadOnly` 返回的只读池：独立登录角色 `roomusic_read_<库与 schema 的短哈希>`，每次启动轮换服务端生成的密码，只在内存；`default_transaction_read_only`、`statement_timeout=5s`、`CONNECTION LIMIT 2`；收回 PUBLIC 的数据库 TEMP 权限。同步失败只记 WARN，工具不可用，应用照常启动。
+- 权限边界在账号上，不检查语句文本。不要给只读角色加任何写权限、角色成员关系（`pg_read_all_stats` 除外）或 `SET` 权限。
+- 文件工具：`data` 区域拒读 `steward/instance.key`（含软硬链接别名）；`deploy` 区域拒读 `secrets/`、`postgres/`、`data/`、`backups/`，多硬链接文件拒读；非文本只给元数据；`.env` 与 compose 中键名像密钥的值与带认证信息的网址替换成 `[redacted]`。
+- 测试：`TestPostgreSQLStewardReader*`（集成）、`TestStewardInstance*`、`TestStewardDeploymentRedaction` 等。

@@ -109,6 +109,7 @@ type options struct {
 	updateCheckVersion  string
 	fingerprinter       *fingerprint.Fingerprinter
 	acoustid            acoustid.Options
+	readOnlyDatabase    *sql.DB
 	diagnosticLogs      *diagnostics.LogRing
 	startedAt           time.Time
 	backups             *backup.Service

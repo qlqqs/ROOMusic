@@ -15,13 +15,20 @@ import (
 func WithDiagnostics(logs *diagnostics.LogRing, startedAt time.Time) Option {
 	return func(o *options) { o.diagnosticLogs = logs; o.startedAt = startedAt }
 }
+
+func WithReadOnlyDatabase(pool *sql.DB) Option {
+	return func(o *options) { o.readOnlyDatabase = pool }
+}
+
 func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Service, assembly options) *diagnostics.Service {
 	logs := assembly.diagnosticLogs
 	started := assembly.startedAt
 	if started.IsZero() {
 		started = time.Now()
 	}
-	return &diagnostics.Service{Database: database, StartedAt: started, Logs: logs, DataDirectory: settings.DataDirectory, BackupDirectory: settings.Backup.Directory,
+	return &diagnostics.Service{
+		Database: database, ReadOnlyDatabase: assembly.readOnlyDatabase, StartedAt: started, Logs: logs,
+		DataDirectory: settings.DataDirectory, BackupDirectory: settings.Backup.Directory, DeployDirectory: settings.DeployDirectory,
 		CatalogStats: func(ctx context.Context) (any, error) { return catalog.ReadCatalogStats(ctx, database) },
 		MusicDirectories: func(ctx context.Context) ([]diagnostics.Directory, error) {
 			registered, err := scans.ListRootLocations(ctx)

@@ -2,6 +2,7 @@
 package diagnostics
 
 import (
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -79,4 +80,18 @@ func safeBase(path string) string {
 		return "root"
 	}
 	return name
+}
+
+// RedactDeploymentValue 沿用日志的网址和凭据规则，保留诊断所需的挂载路径。
+func RedactDeploymentValue(value string) string {
+	if credentialPattern.MatchString(value) {
+		return "[redacted]"
+	}
+	return uriPattern.ReplaceAllStringFunc(value, func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.User != nil {
+			return "[redacted]"
+		}
+		return raw
+	})
 }
