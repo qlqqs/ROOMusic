@@ -36,8 +36,8 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
   const [showList, setShowList] = useState(false);
   usePageTitle(name);
 
-  // 自动整理的会话（M7 D）不在对话列表里，不记进面板，免得之后打开管家跳到它。
-  const loaded = conversationId !== null && detail.data !== undefined && detail.data.kind !== "curation";
+  // 自动整理与问题调查的会话不在对话列表里，不记进面板，免得之后打开管家跳到它。
+  const loaded = conversationId !== null && detail.data !== undefined && (detail.data.kind ?? "chat") === "chat";
   // 重读时才发现不存在（别处删了）也算：缓存里可能还有旧数据。
   const missing = conversationId !== null && isMissingConversation(detail.error);
   useEffect(() => {
@@ -155,7 +155,7 @@ function ConversationHeader({
     <header className={styles.head}>
       {narrow ? <Button variant="icon" icon={<Menu size={20} />} label={m.allConversations} onClick={onShowList} /> : null}
       <h1 className={styles.title}>{title === "" ? name : title}</h1>
-      {data?.kind === "curation" ? <StatusTag tone="neutral">{m.curation}</StatusTag> : null}
+      {data?.kind === "curation" ? <StatusTag tone="neutral">{m.curation}</StatusTag> : data?.kind === "diagnosis" ? <StatusTag tone="neutral">{m.diagnosis}</StatusTag> : null}
       {narrow ? <Button variant="icon" icon={<Plus size={20} />} label={m.newConversation} onClick={onNew} /> : null}
       {!narrow && data !== undefined ? (
         <MenuButton label={m.conversationOptions} icon={<Settings size={18} />} iconOnly actions={actionsFor(data, runs.has(data.id) || data.status === "running")} />

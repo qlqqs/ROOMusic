@@ -31,7 +31,7 @@ func StewardTools(service *diagnostics.Service) []tool.Definition {
 			}
 			return json.Marshal(map[string]any{"items": out})
 		}),
-		read("list_recent_logs", "查看已脱敏的结构化日志（最新在前），不含消息正文。level 精确匹配；start/end 为 RFC3339，含边界。limit 默认 100、最多 200。", `"level":{"type":"string","enum":["DEBUG","INFO","WARN","ERROR"]},"module":{"type":"string","maxLength":128},"start":{"type":"string","maxLength":40},"end":{"type":"string","maxLength":40},"limit":{"type":"integer","minimum":1,"maximum":200}`, func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
+		read("list_recent_logs", "查看结构化日志（最新在前）。fields 是白名单字段，detail 是错误原文与动态消息，凭据已屏蔽。level 精确匹配，start/end 为 RFC3339，含边界。limit 默认 100、最多 200。", `"level":{"type":"string","enum":["DEBUG","INFO","WARN","ERROR"]},"module":{"type":"string","maxLength":128},"start":{"type":"string","maxLength":40},"end":{"type":"string","maxLength":40},"limit":{"type":"integer","minimum":1,"maximum":200}`, func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 			var p struct {
 				Level, Module, Start, End string
 				Limit                     int
@@ -39,7 +39,7 @@ func StewardTools(service *diagnostics.Service) []tool.Definition {
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return nil, err
 			}
-			filter := diagnostics.LogFilter{Level: p.Level, Module: strings.TrimSpace(p.Module), Limit: p.Limit}
+			filter := diagnostics.LogFilter{Level: p.Level, Module: strings.TrimSpace(p.Module), Limit: p.Limit, Detail: true}
 			for _, entry := range []struct {
 				text   string
 				target *time.Time

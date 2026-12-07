@@ -1,0 +1,338 @@
+/* 问题报告：与方案卡片、选择题同样的白卡；还没处理时顶边金线。 */
+.card {
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.card[data-awaiting] {
+  border-top: 2px solid var(--color-accent);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+
+.title {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+
+/* 标题是将要公开的内容，完整显示，长了就换行。 */
+.title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+.title[data-verdict="bug"] > svg {
+  color: var(--text-accent);
+}
+
+.public {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* 标签一列左对齐，内容一列；窄卡片改成上下排列。 */
+.fields {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.field {
+  display: contents;
+}
+
+.field dt {
+  padding-top: 1px;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.field dd {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-13);
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+.diagnostics summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.diagnostics summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagnostics summary:hover {
+  color: var(--text-primary);
+}
+
+.diagnostics summary svg {
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.diagnostics[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.diagnostics pre {
+  max-height: 160px;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font: var(--fs-12) / 1.55 var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.duplicates,
+.fix {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.duplicates h4,
+.fix h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.fix h4 {
+  color: var(--text-accent);
+}
+
+.duplicates ul,
+.changes,
+.commands {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicate {
+  display: grid;
+  grid-template-columns: 14px 3.2em minmax(0, 1fr) 14px;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: inherit;
+  font-size: var(--fs-13);
+  text-decoration: none;
+}
+
+.duplicate:hover {
+  background: var(--color-hover);
+}
+
+.duplicate:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.number {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.issueTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issueOpen {
+  color: var(--color-success);
+}
+
+.issueClosed {
+  color: var(--text-secondary);
+}
+
+.external {
+  color: var(--text-secondary);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.duplicate:hover .external,
+.duplicate:focus-visible .external {
+  opacity: 1;
+}
+
+.changes {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--fs-13);
+}
+
+.changes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+
+.changeName {
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.changeValues {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.old,
+.new {
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  text-decoration: none;
+}
+
+.old {
+  background: var(--diff-del-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--diff-del-mark);
+}
+
+.new {
+  background: var(--diff-ins-bg);
+}
+
+.arrow {
+  margin: 0 var(--space-2);
+  color: var(--text-secondary);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.3em;
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.commands {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 2px 2px var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  font: var(--fs-12) var(--font-mono);
+  white-space: nowrap;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.grow {
+  flex: 1;
+}
+
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+
+.note > svg {
+  flex: none;
+}
+
+.note[data-tone="warning"] > svg {
+  color: var(--color-warning);
+}
+
+.note[data-tone="success"] > svg {
+  color: var(--color-success);
+}
+
+@container (max-width: 420px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  .field dd {
+    margin-bottom: var(--space-2);
+  }
+}

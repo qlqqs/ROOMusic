@@ -8,6 +8,8 @@ import type { PlacedPlan } from "../hooks/use-plans";
 import type { ThreadView } from "../hooks/use-run";
 import { Answer } from "./answer";
 import { type Question, QuestionCard, questionOf } from "./question-card";
+import { reportOf, type ReportDTO } from "../report/decoders";
+import { ReportCard } from "../report/report-card";
 import { RunEnded } from "./run-ended";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
@@ -23,6 +25,14 @@ function questionsOf(turn: Turn): { key: string; question: Question }[] {
   return turn.items.flatMap((item) => {
     const question = item.name === "ask_user" && item.status === "succeeded" ? questionOf(item.input) : null;
     return question === null ? [] : [{ key: item.callId, question }];
+  });
+}
+
+/** 回合里写下的问题报告（file_issue_report 成功的调用），按出现顺序；复查更新同一份报告时每次都留一张卡片，显示最新状态。 */
+function reportsOf(turn: Turn): { key: string; report: ReportDTO }[] {
+  return turn.items.flatMap((item) => {
+    const report = item.name === "file_issue_report" && item.status === "succeeded" ? reportOf(item.output) : null;
+    return report === null ? [] : [{ key: item.callId, report }];
   });
 }
 
@@ -49,7 +59,7 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
 /**
  * 一个回合：用户的话（右侧浅底），过程，然后是回答。一段文字之后还有执行过的工具调用时，它是过程里的话（“我查一下”），排进过程；
  * 回答区只留其余的文字。有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。
- * 管家的选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
+ * 管家的问题报告卡片与选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是选择题的回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
  */
 function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
   const { renderPlaybackCard } = useStewardHost();
@@ -80,6 +90,9 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
       {plans.map((plan) => renderPlan(plan, turn))}
       {after.map((text, index) => (
         <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} references={references} />
+      ))}
+      {reportsOf(turn).map(({ key, report }) => (
+        <ReportCard key={key} report={report} />
       ))}
       {playback === null || renderPlaybackCard === undefined ? null : renderPlaybackCard(playback.zoneId)}
       {questions.map(({ key, question }) => (

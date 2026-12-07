@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CircleCheck, MousePointerClick } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
+import { formatDateTime } from "../../../shared/lib/time";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { useContainerWide } from "../../../shared/lib/use-container-wide";
@@ -11,7 +12,7 @@ import { Button, DetailPlaceholder, type LinkSegment, LinkSegments, Pagination, 
 import { useViewerScope } from "../../auth";
 import { albumArtistOf, Cover } from "../../catalog";
 import { ArtistCommandNotice, type ArtistCommands, ReleaseCommandNotice, type ReleaseCommands, releaseUndoIntent } from "../../governance";
-import { handoffPrompts, StewardHandoffButton } from "../../steward";
+import { handoffPrompts, ReportIcon, StewardHandoffButton } from "../../steward";
 import { DONE_CATEGORIES, type DoneCategory, type InboxItemDTO, type InboxPageDTO, OPEN_CATEGORIES, type OpenCategory } from "../api/decoders";
 import { useInbox } from "../hooks/use-inbox";
 import type { InboxSearch } from "../inbox-search";
@@ -19,9 +20,10 @@ import { ArtistPane, artistTitleOf } from "./artist-pane";
 import { ClaimPane } from "./claim-pane";
 import { doneCategoryIcons, doneCategoryLabels, doneMarksOf, openCategoryIcons, openCategoryLabels, openMarksOf } from "./inbox-marks";
 import { ReleasePane } from "./release-pane";
+import { ReportPane } from "./report-pane";
 import { CurationBulkMenu } from "../../curation";
 import styles from "./inbox-view.module.css";
-import { punct, useMessages } from "../../../shared/i18n";
+import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { inboxMessages } from "../messages";
 
 /** 两栏的最小容器宽度：列表加详情的合理宽度；更窄时先列表、后详情。 */
@@ -48,6 +50,11 @@ function rowText(item: InboxItemDTO): { title: string; meta: string } {
       return { title: item.claim.release.title, meta: [item.claim.release.edition, item.claim.release.artist].filter((part) => part !== null && part !== "").join(" · ") };
     case "artist":
       return artistTitleOf(item.artist);
+    case "report": {
+      const m = messagesFor(inboxMessages);
+      const verdict = item.report.verdict === "bug" ? m.verdictBug : item.report.verdict === "environment" ? m.verdictEnvironment : m.verdictUndetermined;
+      return { title: item.report.report?.title ?? m.catReport, meta: `${verdict} · ${formatDateTime(item.report.created_at)}` };
+    }
   }
 }
 
@@ -67,6 +74,13 @@ function Faces({ names }: { names: readonly string[] }) {
 function RowCover({ item }: { item: InboxItemDTO }) {
   if (item.kind === "release") return <Cover artwork={item.release.artwork} title={item.release.title} variant="thumb" size={40} />;
   if (item.kind === "claim") return <Cover artwork={null} title={item.claim.release.title} variant="thumb" size={40} />;
+  if (item.kind === "report") {
+    return (
+      <span className={styles.reportIcon} data-verdict={item.report.verdict ?? undefined}>
+        <ReportIcon report={item.report} size={20} />
+      </span>
+    );
+  }
   return <Faces names={artistTitleOf(item.artist).names} />;
 }
 
@@ -174,7 +188,7 @@ function Outcome({ next }: { next: ReactNode }) {
   );
 }
 
-/** 地址里的 key 指向的对象：发行与旧发行带编号，详情各自读取；艺人候选只能从列表里拿。 */
+/** 地址里的 key 指向的对象：发行与旧发行带编号，详情各自读取；艺人候选与问题报告从列表里拿。 */
 function DetailFor({
   itemKey,
   entry,
@@ -209,6 +223,7 @@ function DetailFor({
     );
   }
   if (entry?.item.kind === "artist") return <ArtistPane key={itemKey} item={entry.item} view={view} commands={props.artistCommands} />;
+  if (entry?.item.kind === "report") return <ReportPane key={itemKey} item={entry.item} refresh={() => void props.refresh()} />;
   return <p className={styles.muted}>{m.notInList}</p>;
 }
 

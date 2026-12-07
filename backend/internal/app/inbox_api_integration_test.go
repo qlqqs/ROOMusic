@@ -14,8 +14,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
+	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 const inboxPath = "/api/v1/admin/inbox"
@@ -152,7 +156,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	open, response := readInbox(t, app, &f.admin, "")
 	samples.record("inbox/open", response, 200)
 	wantSummary := map[string]map[string]int{
-		"open": {"all": 9, "artwork": 2, "source": 3, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4},
+		"open": {"all": 9, "artwork": 2, "source": 3, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4, "report": 0},
 		"done": {"all": 7, "reviewed": 2, "ignored": 1, "relaxed": 2, "corrected": 2},
 	}
 	if !reflect.DeepEqual(open.Summary, wantSummary) || open.Pagination.Page != 1 || open.Pagination.Size != 50 || open.Pagination.Total != wantSummary["open"]["all"] ||
@@ -215,7 +219,31 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	}
 	requireAPIError(t, app.request(t, "GET", inboxPath, nil, nil, nil), 401, "unauthorized")
 	requireAPIError(t, app.request(t, "GET", inboxPath, nil, &f.ordinary, nil), 403, "forbidden")
+	recordInboxReportSamples(t, f, samples)
 	samples.finish()
+}
+
+func recordInboxReportSamples(t *testing.T, f relaxedMatchFixture, samples *apiSampleRecorder) {
+	app := f.application
+	ctx := t.Context()
+	service := newIssueReports(app.database, config.Server{}, &diagnostics.Service{})
+	now := time.Now()
+	conversation, err := service.Reserve(ctx, f.admin.id, "dev", "sample", now.Add(-time.Hour), now.Add(time.Hour))
+	requireCurationOK(t, err)
+	file := service.Tools()[1].Handler
+	caller := tool.Caller{User: identity.User{ID: f.admin.id, Role: "admin"}, Source: tool.SourceDiagnosis, ConversationID: conversation}
+	raw, err := file(ctx, caller, json.RawMessage(`{"verdict":"environment","title":"音乐目录只读","what_happened":"扫描无法写入音乐目录。","fix":{"kind":"on_server","steps":["检查测试挂载配置"],"commands":["mount"]}}`))
+	requireCurationOK(t, err)
+	var report struct{ ID string }
+	requireCurationOK(t, json.Unmarshal(raw, &report))
+	path := "/api/v1/admin/steward/reports/" + report.ID
+	_, response := readInbox(t, app, &f.admin, "?category=report")
+	samples.record("inbox/open-report", response, 200)
+	samples.record("inbox/report-fix", app.request(t, "GET", path, nil, &f.admin, nil), 200)
+	_, err = file(ctx, caller, json.RawMessage(`{"verdict":"bug","title":"扫描结束失败","what_happened":"扫描未写入终态。","duplicates":[{"number":42,"title":"扫描未结束","state":"open"}]}`))
+	requireCurationOK(t, err)
+	samples.record("inbox/report-opened", app.request(t, "POST", path+"/opened", nil, &f.admin, nil), 200)
+	samples.record("inbox/report-closed", app.request(t, "POST", path+"/close", nil, &f.admin, nil), 200)
 }
 
 func seedInboxObjects(t *testing.T, f relaxedMatchFixture) map[string]string {

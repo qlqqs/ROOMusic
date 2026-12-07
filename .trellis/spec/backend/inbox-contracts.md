@@ -15,12 +15,15 @@
 | open | grouping、missing_tracks、correction_shelved | 分别有未核对的归组、缺失曲目、修正搁置问题 |
 | open | claim | 满足旧发行认领条件 |
 | open | artist | 已发布的艺人资料中有未忽略的名称候选、同一外部艺人或待决定的身份建议 |
+| open | report | 已有调查结论的后台报告（origin=background、state=ready） |
 | done | reviewed | 有与当前依据相符的核对；缺失曲目按逐曲依据判断 |
 | done | ignored | 当前文件摘要对应的来源忽略仍生效，或名称候选仍被忽略 |
 | done | relaxed | 当前仍生效的 MusicBrainz 放宽匹配 |
 | done | corrected | 有生效中的模型修正值 |
 
 每项含 `key,kind,at,open,done`。发行使用 `release:<id>`，带与问题列表相同的 `release,group_id,edition`；认领使用 `claim:<id>`，带与认领列表项相同的完整 `claim`；艺人使用 `artist:name:<left>:<right>`、`artist:same_external:<外部编号>`、`artist:identity:<exception|pending>:<id>`，带原队列项 `artist`。同一艺人键有多个可操作的名字分块或艺人对时，显示最新的一项；同时间按原队列先后取首项。处理后可继续处理该键下的其余候选。艺人索引正在重建时，只统计其余已可读的对象。
+
+问题报告的键为 `report:<id>`，时间取报告创建时间。独立的 `report` 属性是与按编号读取接口相同的完整报告资源，`open` 与 `done` 均为 null。关闭后从列表和计数中移除。字段见[管家问题报告合同](./steward-report-contracts.md)。
 
 待处理发行的 `open` 含 `source,fields,plugin,grouping,missing_tracks,correction_shelved`。`source` 为空或 `{state,candidates}`，状态按 conflict、unmatched、unidentified 的优先顺序选取，候选数为尚未忽略来源的候选条数之和。`plugin` 是 `fields` 中 plugin_unverified 的子计数。归组和搁置为布尔值，字段和缺失曲目为条数。其余对象的 `open` 为 null。已处理对象的 `done` 按类别给出 `{category,count,at,by}` 数组；待处理对象的 `done` 为 null。
 

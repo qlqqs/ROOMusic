@@ -16,6 +16,15 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
+type diagnosisOwnerKey struct{}
+
+func conversationOwner(r *http.Request, user identity.User) string {
+	if owner, ok := r.Context().Value(diagnosisOwnerKey{}).(string); ok {
+		return owner
+	}
+	return user.ID
+}
+
 type conversationResponse struct {
 	Kind              string          `json:"kind"`
 	ItemCounts        json.RawMessage `json:"item_counts,omitempty"`
@@ -226,7 +235,7 @@ func (h *Handlers) getConversation(w http.ResponseWriter, r *http.Request, user 
 	if !ok {
 		return
 	}
-	detail, err := h.store.GetConversation(r.Context(), user.ID, id)
+	detail, err := h.store.GetConversation(r.Context(), conversationOwner(r, user), id)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return
@@ -291,7 +300,7 @@ func (h *Handlers) renameConversation(w http.ResponseWriter, r *http.Request, us
 	if input.Model != nil {
 		*input.Model = strings.TrimSpace(*input.Model)
 	}
-	conversation, err := h.store.UpdateConversation(r.Context(), user.ID, id, input.Title, input.Model, input.Mode)
+	conversation, err := h.store.UpdateConversation(r.Context(), conversationOwner(r, user), id, input.Title, input.Model, input.Mode)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return
@@ -316,7 +325,7 @@ func (h *Handlers) cancelConversation(w http.ResponseWriter, r *http.Request, us
 	if !ok {
 		return
 	}
-	if _, err := h.store.GetConversation(r.Context(), user.ID, id); err != nil {
+	if _, err := h.store.GetConversation(r.Context(), conversationOwner(r, user), id); err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}
@@ -329,7 +338,7 @@ func (h *Handlers) readConversation(w http.ResponseWriter, r *http.Request, user
 	if !ok {
 		return
 	}
-	if err := h.store.MarkConversationRead(r.Context(), user.ID, id); err != nil {
+	if err := h.store.MarkConversationRead(r.Context(), conversationOwner(r, user), id); err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}

@@ -194,7 +194,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 		review.Items = []ReviewItem{}
 	}
 	cleanup, cancel := context.WithTimeout(ctx, finalizeTimeout)
-	err := store.SaveReview(cleanup, s.params.Caller.User.ID, s.params.ConversationID, review)
+	err := store.SaveReview(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, review)
 	cancel()
 	if ctx.Err() != nil {
 		return nil, EndCancelled, nil
@@ -288,7 +288,7 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 			return nil, "", err
 		}
 	}
-	detail, err := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+	detail, err := s.store.GetConversation(ctx, s.params.ConversationOwnerID, s.params.ConversationID)
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil, EndCancelled, nil
@@ -310,7 +310,7 @@ func (s *runState) checkReviewSnapshot(ctx context.Context, original Plan, revie
 	if review.Status != "completed" || review.PolicyVersion != ReviewPolicyVersion || !time.Now().Before(review.ExpiresAt) {
 		return ErrReviewUnavailable
 	}
-	detail, err := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+	detail, err := s.store.GetConversation(ctx, s.params.ConversationOwnerID, s.params.ConversationID)
 	if err != nil {
 		return err
 	}

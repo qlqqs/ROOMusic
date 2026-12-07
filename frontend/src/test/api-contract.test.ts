@@ -1,5 +1,6 @@
 import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
+import { decodeReport } from "../features/steward/report/decoders";
 import {
   decodeAllowlist,
   decodeAllowlistEntry,
@@ -794,6 +795,10 @@ const successContracts: Record<string, Contract> = {
   "inbox/open-artwork": { status: 200, decode: decodeInboxPage },
   "inbox/open-claim": { status: 200, decode: decodeInboxPage },
   "inbox/open-artist": { status: 200, decode: decodeInboxPage },
+  "inbox/open-report": { status: 200, decode: decodeInboxPage },
+  "inbox/report-fix": { status: 200, decode: decodeReport },
+  "inbox/report-opened": { status: 200, decode: decodeReport },
+  "inbox/report-closed": { status: 200, decode: decodeReport },
   "inbox/done": { status: 200, decode: decodeInboxPage },
   "inbox/done-reviewed": { status: 200, decode: decodeInboxPage },
   "inbox/done-ignored": { status: 200, decode: decodeInboxPage },

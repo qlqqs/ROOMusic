@@ -8,10 +8,13 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/memory"
+	"github.com/qlqq/roomusic/backend/internal/steward/reports"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
@@ -19,6 +22,8 @@ import (
 
 // Handlers 持有管家接口依赖及本进程内按用户隔离的运行取消登记。
 type Handlers struct {
+	reports          *reports.Service
+	diagnosisSuffix  string
 	modelWake        func()
 	memories         *memory.Store
 	web              *web.Service
@@ -59,6 +64,11 @@ func (h *Handlers) WithCredentialCheck(check func(*http.Request, identity.User) 
 
 // Register 注册版本化接口，所有写方法均复用身份模块的同源校验。
 func (h *Handlers) Register(mux *http.ServeMux) {
+	if h.reports != nil {
+		h.route(mux, "GET /api/v1/admin/steward/reports/{id}", true, h.report)
+		h.route(mux, "POST /api/v1/admin/steward/reports/{id}/close", true, h.report)
+		h.route(mux, "POST /api/v1/admin/steward/reports/{id}/opened", true, h.report)
+	}
 	if h.memories != nil {
 		h.registerMemories(mux)
 	}
@@ -123,6 +133,20 @@ func (h *Handlers) routeWithMemberAccess(mux *http.ServeMux, pattern string, adm
 			if !enabled {
 				writeProblem(w, r, disabledProblem)
 				return
+			}
+		}
+		if strings.Contains(pattern, "/me/steward/conversations/{id}") && uuid.Valid(r.PathValue("id")) {
+			owner, err := h.store.DiagnosisOwner(r.Context(), r.PathValue("id"))
+			if err != nil {
+				h.writeStoreError(w, r, err)
+				return
+			}
+			if owner != "" {
+				if user.Role != "admin" {
+					h.writeStoreError(w, r, runtime.ErrNotFound)
+					return
+				}
+				r = r.WithContext(context.WithValue(diagnostics.DuringDiagnosis(r.Context()), diagnosisOwnerKey{}, owner))
 			}
 		}
 		handler(w, r, user)

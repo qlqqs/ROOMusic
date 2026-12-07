@@ -67,7 +67,7 @@
 | --- | --- | --- | --- |
 | `get_system_status` | read / 管理员 | `{}` | `build{version,commit},started_at,uptime_seconds,database_connected,database_pool,migration_version,catalog,errors[]` |
 | `get_disk_usage` | read / 管理员 | `{}` | `items[{kind,root_id?,name,total_bytes,available_bytes,error_code?}]` |
-| `list_recent_logs` | read / 管理员 | `level?,module?,start?,end?,limit?` | `items[{time,level,fields}]` |
+| `list_recent_logs` | read / 管理员 | `level?,module?,start?,end?,limit?` | `items[{time,level,fields,detail?}]` |
 | `get_backup_overview` | read / 管理员 | `{}` | `status,retention,backups[{name,source,created_at,size_bytes}],total` |
 | `start_backup` | shared / 管理员 | `{}` | `status,started` |
 | `set_backup_retention` | shared / 管理员 | `keep_days,keep_count`（整数或 null） | `retention{keep_days,keep_count},deleted,failed` |
@@ -102,7 +102,8 @@
   每项 statfs 独立 2 秒超时（包括等待探测槽位），不可读取或超时返回两项 null 和 `disk_unavailable`，不返回 errno、路径或设备名。同一文件系统的不同用途各列一项。系统调用本身不能中断，全进程最多 4 个在途 statfs；完成后释放槽位，调用者取消照常传播。
 - 日志最新在前，level 精确匹配 `DEBUG|INFO|WARN|ERROR`；module 精确匹配顶层模块；
   start/end 为 RFC3339（可带小数秒），包含边界；limit 默认 100、1–200；module 最多 128 字，时间最多 40 字。
-- 日志环只保留 1000 条，进程重启清空。记录 `{time,level,fields}` 没有自由消息正文。
+- 日志环只保留 1000 条，进程重启清空。`fields` 是白名单字段。`detail` 是错误原文与动态消息的字符串映射，无详情时省略。
+  详情屏蔽私钥块、常见无键名令牌、含凭据的行和带认证的网址，保留路径与用户名。只有 `list_recent_logs` 和后台调查读取详情，完整规则见[日志规范](./logging-guidelines.md)。
 
 ### 业务形状
 

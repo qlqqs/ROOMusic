@@ -81,6 +81,18 @@ func (s *Store) createConversation(ctx context.Context, userID, title, model, mo
 	return conversation, storeError("新建管家会话", err)
 }
 
+const listedDiagnosisSQL = `(kind='diagnosis' AND EXISTS(SELECT FROM users WHERE id=$1::uuid AND role='admin' AND disabled_at IS NULL))`
+
+// DiagnosisOwner 返回共享调查会话的存储归属，其余会话继续按调用者隔离。
+func (s *Store) DiagnosisOwner(ctx context.Context, id string) (string, error) {
+	var owner string
+	err := s.db.QueryRowContext(ctx, `SELECT user_id FROM steward_conversations WHERE id=$1 AND kind='diagnosis'`, id).Scan(&owner)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return owner, err
+}
+
 // ListConversations 按更新时间倒序分页列出当前用户的会话，同一时间按 ID 升序排列。
 func (s *Store) ListConversations(ctx context.Context, userID string, page ConversationPage) ([]Conversation, error) {
 	return s.listConversations(ctx, userID, page, "chat")
@@ -97,12 +109,12 @@ func (s *Store) listConversations(ctx context.Context, userID string, page Conve
 	offset := int64(page.Number-1) * int64(page.Size)
 	rows, err := s.db.QueryContext(ctx, `WITH page AS (
  SELECT `+conversationColumns+` FROM steward_conversations
- WHERE user_id=$1::uuid AND kind=$4 ORDER BY updated_at DESC,id ASC LIMIT $2 OFFSET $3
+ WHERE (user_id=$1::uuid AND kind=$4 OR `+listedDiagnosisSQL+` AND $4='curation') ORDER BY updated_at DESC,id ASC LIMIT $2 OFFSET $3
 ), pending AS (
  SELECT p.conversation_id,COUNT(*) AS item_count
  FROM steward_plans p JOIN steward_plan_items i ON i.plan_id=p.id
  JOIN page c ON c.id::uuid=p.conversation_id
- WHERE p.user_id=$1::uuid AND p.status='pending' AND p.expires_at>NOW()
+ WHERE p.user_id=c.user_id::uuid AND p.status='pending' AND p.expires_at>NOW()
  AND i.decision='pending' AND i.result IS NULL
  GROUP BY p.conversation_id
 ), curation_counts AS (
@@ -378,7 +390,7 @@ func (s *Store) CountCurationConversations(ctx context.Context, userID string) (
 
 func (s *Store) countConversations(ctx context.Context, userID, kind string) (int64, error) {
 	var count int64
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM steward_conversations WHERE user_id=$1::uuid AND kind=$2`, userID, kind).Scan(&count)
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM steward_conversations WHERE user_id=$1::uuid AND kind=$2 OR `+listedDiagnosisSQL+` AND $2='curation'`, userID, kind).Scan(&count)
 	return count, storeError("统计管家会话", err)
 }
 

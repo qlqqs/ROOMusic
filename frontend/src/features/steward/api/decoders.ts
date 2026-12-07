@@ -128,8 +128,11 @@ const conversationShape = {
   id: d.uuid(),
   title: d.string(),
   mode: d.oneOf(stewardModes),
-  /** 会话的类型（M7 D）：chat 是用户自己的对话，curation 是自动整理的后台会话（模式固定 steward，不出现在对话列表）；旧后端没有，按 chat。 */
-  kind: d.optional(d.oneOf(["chat", "curation"] as const)),
+  /**
+   * 会话的类型（M7 D）：chat 是用户自己的对话，curation 是自动整理的后台会话（模式固定 steward，不出现在对话列表），
+   * diagnosis 是后台问题调查的会话（管理员共享，可以接着对话，不出现在对话列表）；旧后端没有，按 chat。
+   */
+  kind: d.optional(d.oneOf(["chat", "curation", "diagnosis"] as const)),
   /** 会话自己的模型；空字符串表示发消息时用设置里当时的模型。 */
   model: d.string(),
   status: d.oneOf(["idle", "running"] as const),

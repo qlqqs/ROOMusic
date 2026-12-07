@@ -79,6 +79,7 @@
         "fields": 0,
         "grouping": 0,
         "missing_tracks": 0,
+        "report": 0,
         "source": 0
       }
     }

@@ -165,7 +165,7 @@ func (s *runState) fitConversationBudget(ctx context.Context, request provider.R
 	if !rejected && original <= soft {
 		return s.params.fitConversationOutput(request, original), RunEnd{}, nil
 	}
-	detail, err := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+	detail, err := s.store.GetConversation(ctx, s.params.ConversationOwnerID, s.params.ConversationID)
 	if err != nil {
 		return request, RunEnd{}, err
 	}

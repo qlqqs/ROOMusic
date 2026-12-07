@@ -168,7 +168,7 @@ func (s *runState) generateSummary(ctx context.Context, history []Message) (Conv
 }
 
 func (s *runState) saveSummary(ctx context.Context, store SummaryStore, next ConversationSummary) bool {
-	if err := store.SaveSummary(ctx, s.params.Caller.User.ID, s.params.ConversationID, next.Text, *next.ThroughMessageID); err != nil {
+	if err := store.SaveSummary(ctx, s.params.ConversationOwnerID, s.params.ConversationID, next.Text, *next.ThroughMessageID); err != nil {
 		s.summaryFailure = "storage_failed"
 		s.logger.WarnContext(ctx, "管家历史摘要保存失败", "event", "steward.history.compaction_failed", "error_code", s.summaryFailure)
 		return false

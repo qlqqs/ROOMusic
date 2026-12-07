@@ -69,7 +69,7 @@ func (h *Handlers) queueMessage(w http.ResponseWriter, r *http.Request, user ide
 	if !ok {
 		return
 	}
-	kind, err := h.store.ConversationKind(r.Context(), user.ID, id)
+	kind, err := h.store.ConversationKind(r.Context(), conversationOwner(r, user), id)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return
@@ -96,7 +96,7 @@ func (h *Handlers) withdrawMessage(w http.ResponseWriter, r *http.Request, user 
 		httpserver.WriteError(w, r, 400, "invalid_id", i18n.T("插话标识无效。", "The queued message ID is invalid."))
 		return
 	}
-	if _, err := h.store.ConversationKind(r.Context(), user.ID, id); err != nil {
+	if _, err := h.store.ConversationKind(r.Context(), conversationOwner(r, user), id); err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}
@@ -152,7 +152,7 @@ func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identit
 	if strings.HasSuffix(r.URL.Path, "/review") {
 		reviewPlanID = strings.ToLower(r.PathValue("plan_id"))
 	}
-	detail, err := h.store.GetConversation(r.Context(), user.ID, id)
+	detail, err := h.store.GetConversation(r.Context(), conversationOwner(r, user), id)
 	if (decision != nil || reviewPlanID != "") && errors.Is(err, runtime.ErrNotFound) {
 		err = runtime.ErrPlanNotFound
 	}
@@ -205,8 +205,13 @@ func (h *Handlers) startRun(w http.ResponseWriter, r *http.Request, user identit
 		modelName = settings.Model
 	}
 	vision, contextWindow := conversationModelCapabilities(settings, modelName)
+	diagnosis := detail.Conversation.Kind == "diagnosis"
+	var systemSuffix string
+	if diagnosis {
+		systemSuffix = h.diagnosisSuffix
+	}
 	run, err := h.supervisor.Start(r.Context(), runtime.RunParams{
-		Locale:   accountLocale(user),
+		Locale: accountLocale(user), ConversationOwnerID: detail.Conversation.UserID, SkipMemory: diagnosis, SystemSuffix: systemSuffix,
 		Finished: closeClient,
 		Check:    h.runCredentialCheck(r, user, settings), Caller: tool.Caller{User: user, Source: tool.SourceChat, CanViewImages: vision, RequestID: r.Header.Get("X-Request-ID")},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
@@ -275,7 +280,7 @@ func (h *Handlers) conversationEvents(w http.ResponseWriter, r *http.Request, us
 	if !ok {
 		return
 	}
-	if _, err := h.store.GetConversation(r.Context(), user.ID, id); err != nil {
+	if _, err := h.store.GetConversation(r.Context(), conversationOwner(r, user), id); err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}

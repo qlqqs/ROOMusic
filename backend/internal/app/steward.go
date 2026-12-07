@@ -47,6 +47,7 @@ import (
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	stewardmcp "github.com/qlqq/roomusic/backend/internal/steward/mcp"
 	"github.com/qlqq/roomusic/backend/internal/steward/memory"
+	"github.com/qlqq/roomusic/backend/internal/steward/reports"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/skills"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
@@ -57,6 +58,7 @@ import (
 )
 
 type stewardConfig struct {
+	reports        *reports.Service
 	artwork        governancetools.ArtworkStore
 	devices        *devices.Service
 	forgetPassword func(string)
@@ -88,9 +90,16 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 		}
 		return runtime.RecordedOperation{ID: result.OperationID, Output: result.Response}, err
 	})
+	var configuration stewardConfig
+	if len(configurations) > 0 {
+		configuration = configurations[0]
+	}
 	if database != nil {
 		ctx, cancel := context.WithTimeout(lifecycle, 10*time.Second)
 		count, err := store.ResetRunningConversations(ctx)
+		if err == nil && configuration.reports != nil {
+			err = configuration.reports.Finish(ctx, "")
+		}
 		cancel()
 		if err != nil {
 			logger.Error("管家会话状态恢复失败", "event", "steward.recovery.failed", "message", "管家会话状态恢复失败", "module", "steward")
@@ -113,13 +122,10 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	memories := memory.NewStore(database)
 	registry := tool.NewRegistry()
 	backgroundRegistry := tool.NewRegistry()
+	diagnosisRegistry := tool.NewRegistry()
 	var supervisor *runtime.Supervisor
 	reads := governance.NewStore(database)
 	definitions := catalogtools.StewardTools(catalog.NewStore(database), reads)
-	var configuration stewardConfig
-	if len(configurations) > 0 {
-		configuration = configurations[0]
-	}
 	definitions = append(definitions, governancetools.StewardToolsWithArtwork(database, artistResolutionAdapter{}, configuration.artwork)...)
 	definitions = append(definitions, operationtools.RevertTools(database, kinds...)...)
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
@@ -143,6 +149,9 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 			if configuration.sources != nil {
 				webService.WithReleaseSnapshots(configuration.sources.VisitMusicBrainzReleaseSnapshots)
 			}
+		}
+		if configuration.reports != nil {
+			definitions = append(definitions, configuration.reports.Tools()...)
 		}
 		definitions = append(definitions, librarytools.ConfigTools(scans, configuration.reservedPaths, logger)...)
 		definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
@@ -194,6 +203,9 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 			}
 		}
 		register(registry, d)
+		if diagnosisTool(d.Name) {
+			register(diagnosisRegistry, d)
+		}
 		if d.Name == "web_search" || d.Name == "fetch_page" {
 			register(backgroundRegistry, d)
 		}
@@ -255,7 +267,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	}
 	runner := runtime.NewRunner(store, registry, logger).WithMemories(memories).WithReviewEvidence(evidence)
 	background := runtime.NewRunner(store, backgroundRegistry, logger)
-	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background}, logger)
+	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background, runtime.NewRunner(store, diagnosisRegistry, logger)}, logger)
 	tokens := token.NewStore(database, guard)
 	mux.Handle("/api/v1/mcp", stewardmcp.New(guard, tokens, store, registry, logger))
 	api := stewardapi.New(guard, store, secrets, runner, logger).WithCurationRunner(background).WithSupervisor(supervisor).WithMemories(memories).WithWeb(webService).WithTokens(tokens).WithCredentialCheck(func(r *http.Request, user identity.User) (bool, error) {
@@ -274,6 +286,7 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	api.WithReferenceResolver(stewardReferenceResolver{
 		catalog: catalog.NewStore(database), personal: personalLibrary, sources: curation.NewSources(database),
 	})
+	api.WithReports(configuration.reports, diagnosisPrompt)
 	api.Register(mux)
 	return supervisor, backgroundLauncher{runner: background, api: api, store: store, sources: configuration.sources, web: webService}
 }

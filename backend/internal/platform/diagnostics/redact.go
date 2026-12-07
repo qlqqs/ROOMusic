@@ -1,4 +1,4 @@
-// Package diagnostics 提供不含凭据与绝对路径的进程诊断。
+// Package diagnostics 提供进程诊断及凭据屏蔽。
 package diagnostics
 
 import (
@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -16,6 +17,11 @@ var (
 	pathPattern        = regexp.MustCompile(`(^|[\s=:"'(\[（：])(?:[A-Za-z]:[\\/]|/|\\\\)[^\r\n<>"'|,;)]*`)
 	routePattern       = regexp.MustCompile(`^(?:[A-Z]+ )?/api(?:/[a-zA-Z0-9_{}.-]+)*/?$|^(?:[A-Z]+ )?/(?:healthz|readyz|metrics)/?$|^/rest/$`)
 	clientRoutePattern = regexp.MustCompile(`^/$|^(/(\$[A-Za-z][A-Za-z0-9]*|\$|[a-z]+(-[a-z]+)*))+/?$`)
+
+	// PrivateKeyBlock 匹配 PEM 私钥块，含缺少结尾标记的块。
+	PrivateKeyBlock = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
+	// PublicToken 匹配无键名的常见 GitHub、AWS 和 Slack 访问令牌。
+	PublicToken = regexp.MustCompile(`(?i)\b(?:gh[pousr]_[a-z0-9_]{16,}|github_pat_[a-z0-9_]{16,}|AKIA[A-Z0-9]{16}|xox[baprs]-[a-z0-9-]{10,})\b`)
 )
 
 // Redactor 只做词法替换，不在日志路径上访问文件系统。
@@ -94,4 +100,24 @@ func RedactDeploymentValue(value string) string {
 		}
 		return raw
 	})
+}
+
+// RedactLogDetail 屏蔽日志原文中的凭据，并将结果限制在 2048 字节以内。
+func RedactLogDetail(value string) string {
+	value = PrivateKeyBlock.ReplaceAllString(value, "[redacted]")
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		lines[i] = RedactDeploymentValue(PublicToken.ReplaceAllString(line, "[redacted]"))
+	}
+	value = strings.Join(lines, "\n")
+	const maxBytes = 2048
+	if len(value) <= maxBytes {
+		return value
+	}
+	const ellipsis = "…"
+	end := maxBytes - len(ellipsis)
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end] + ellipsis
 }

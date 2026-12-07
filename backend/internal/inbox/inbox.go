@@ -34,6 +34,7 @@ type Item struct {
 	Kind string    `json:"kind"`
 	At   time.Time `json:"at"`
 	*ReleaseItem
+	Report json.RawMessage        `json:"report,omitempty"`
 	Claim  *governance.ClaimEntry `json:"claim,omitempty"`
 	Artist any                    `json:"artist,omitempty"`
 	Open   json.RawMessage        `json:"open"`
@@ -140,6 +141,8 @@ func loadItems(ctx context.Context, tx *sql.Tx, view string, rows []indexRow, ou
 			row.ReleaseItem = &ReleaseItem{summary.ReleaseSummary, summary.GroupID, summary.Edition}
 		case "claim":
 			row.Claim = entries[strings.TrimPrefix(row.Key, "claim:")]
+		case "report":
+			row.Report, row.Open = row.Open, nil
 		case "artist":
 			row.Artist = artists[row.ArtistKind][row.Position]
 		}

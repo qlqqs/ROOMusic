@@ -49,6 +49,9 @@ const SourceChat = "chat"
 // SourceCuration 表示由自动整理后台运行发起调用。
 const SourceCuration = "curation"
 
+// SourceDiagnosis 表示后台错误调查。
+const SourceDiagnosis = "diagnosis"
+
 // SourceMCP 表示由 MCP 入口发起调用。
 const SourceMCP = "mcp"
 

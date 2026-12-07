@@ -114,6 +114,7 @@
         "fields": 1,
         "grouping": 1,
         "missing_tracks": 1,
+        "report": 0,
         "source": 3
       }
     }

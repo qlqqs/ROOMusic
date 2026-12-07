@@ -46,6 +46,7 @@ type providerHistory struct {
 }
 
 type messageContent struct {
+	ActorID          string                `json:"actor_id,omitempty"`
 	BackgroundClaims map[string]string     `json:"background_claims,omitempty"`
 	BackgroundItemID string                `json:"background_item_id,omitempty"`
 	BackendActions   []provider.ToolCall   `json:"backend_actions,omitempty"`

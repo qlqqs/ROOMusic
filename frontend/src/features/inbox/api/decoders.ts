@@ -1,11 +1,12 @@
 import { decode as d } from "../../../shared/api";
 import { releaseSummaryDecoder } from "../../catalog/api/decoders";
 import { candidateRowDecoder, claimEntryDecoder, handledByDecoder } from "../../governance/api/decoders";
+import { reportDecoder } from "../../steward";
 
 export type { HandledByDTO } from "../../governance/api/decoders";
 
-/** 待处理里的问题类别：发行的七类（含缺封面）、待认领的旧发行与艺人候选。 */
-export const OPEN_CATEGORIES = ["source", "fields", "artwork", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"] as const;
+/** 待处理里的问题类别：发行的七类（含缺封面）、待认领的旧发行、艺人候选与后台调查的问题报告。 */
+export const OPEN_CATEGORIES = ["source", "fields", "artwork", "grouping", "missing_tracks", "correction_shelved", "claim", "artist", "report"] as const;
 export type OpenCategory = (typeof OPEN_CATEGORIES)[number];
 /** 已处理的四类：已核对、已忽略、放宽匹配、模型修正。 */
 export const DONE_CATEGORIES = ["reviewed", "ignored", "relaxed", "corrected"] as const;
@@ -48,10 +49,12 @@ const releaseItemDecoder = d.object({
 });
 const claimItemDecoder = d.object({ ...itemShape, kind: d.literal("claim"), claim: claimEntryDecoder });
 const artistItemDecoder = d.object({ ...itemShape, kind: d.literal("artist"), artist: candidateRowDecoder });
+const reportItemDecoder = d.object({ ...itemShape, kind: d.literal("report"), report: reportDecoder });
 
 const inboxItemDecoder = (raw: unknown, path: string) => {
-  const kind = d.object({ kind: d.oneOf(["release", "claim", "artist"] as const) })(raw, path).kind;
+  const kind = d.object({ kind: d.oneOf(["release", "claim", "artist", "report"] as const) })(raw, path).kind;
   if (kind === "claim") return claimItemDecoder(raw, path);
+  if (kind === "report") return reportItemDecoder(raw, path);
   if (kind === "artist") return artistItemDecoder(raw, path);
   return releaseItemDecoder(raw, path);
 };
@@ -66,12 +69,13 @@ const inboxPageDecoder = d.object({
   summary: d.object({ open: openSummaryDecoder, done: doneSummaryDecoder }),
 });
 
-/** GET /api/v1/admin/inbox：一个对象一行（发行、待认领的旧发行、艺人候选）。 */
+/** GET /api/v1/admin/inbox：一个对象一行（发行、待认领的旧发行、艺人候选、问题报告）。 */
 export const decodeInboxPage = d.defineDecoder(inboxPageDecoder);
 export type InboxPageDTO = d.Infer<typeof inboxPageDecoder>;
 export type InboxItemDTO = InboxPageDTO["items"][number];
 export type ReleaseInboxItemDTO = d.Infer<typeof releaseItemDecoder>;
 export type ClaimInboxItemDTO = d.Infer<typeof claimItemDecoder>;
 export type ArtistInboxItemDTO = d.Infer<typeof artistItemDecoder>;
+export type ReportInboxItemDTO = d.Infer<typeof reportItemDecoder>;
 export type OpenMarksDTO = d.Infer<typeof openMarksDecoder>;
 export type DoneMarkDTO = d.Infer<typeof doneMarkDecoder>;

@@ -112,14 +112,17 @@ func (d diagnosticSettings) curationSummary(ctx context.Context) (*curationSumma
 	return out, nil
 }
 
-func (d diagnosticSettings) features(ctx context.Context) (any, error) {
-	s := d.server
-	out := diagnosticFeatures{Runtime: runtimeSummary{
+func featureRuntime(s config.Server) runtimeSummary {
+	return runtimeSummary{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version(),
 		Environment: diagnostics.NewRedactor().Text(s.Environment), OriginMode: s.OriginMode,
 		AudioAnalysis: s.AudioAnalysis, ScanWorkers: s.ScanWorkers,
 		FFmpegPathCustom: s.FFmpegPath != "", FPCalcPathCustom: s.FPCalcPath != "",
-	}}
+	}
+}
+
+func (d diagnosticSettings) features(ctx context.Context) (any, error) {
+	out := diagnosticFeatures{Runtime: featureRuntime(d.server)}
 	var codes diagnostics.FeatureErrors
 	out.Curation, codes = d.curationSummary(ctx)
 	readBool := func(name string, read func(context.Context) (bool, error)) *bool {

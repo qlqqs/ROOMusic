@@ -9,6 +9,8 @@ import { resetRuns } from "./run/run-store";
 export { AgentSettings } from "./settings/agent-settings";
 export { StewardHandoffButton } from "./components/handoff-button";
 export { handoffPrompts } from "./handoff-prompts";
+export { ReportCard, ReportIcon } from "./report/report-card";
+export { reportDecoder, type ReportDTO } from "./report/decoders";
 export { DOCK_WIDTH_DEFAULT, DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, preferBlankConversation, setDockOpen, setDockWidth, toggleDock, useDockState } from "./dock-store";
 export { defaultStewardName, useStewardEntry, useStewardModels } from "./hooks/use-steward-settings";
 export { AgentSettingsLink } from "./components/settings-link";

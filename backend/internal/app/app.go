@@ -492,7 +492,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	reportSettings.registerReports(diagnosticService, catalogStore, libraryService)
 	diagnosticsapi.Register(mux, guard, diagnosticService, logger)
 	coversStore := artwork.NewStore(settings.DataDirectory)
-	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	issueReports := newIssueReports(database, settings, diagnosticService)
+	supervisor, launcher := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {
@@ -511,7 +512,18 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	scheduler := model.NewScheduler(database, curationWriter, sourceGate, launcher, logger, assembly.model)
 	modelDone := make(chan struct{})
 	if database != nil && launcher != nil && !assembly.disableModel {
-		go func() { defer close(modelDone); scheduler.Run(lifecycle) }()
+		go func() {
+			defer close(modelDone)
+			diagnosisDone := make(chan struct{})
+			go func() {
+				defer close(diagnosisDone)
+				if issueReports.Logs != nil {
+					runDiagnoses(lifecycle, issueReports, curationWriter, launcher.(backgroundLauncher).api, logger)
+				}
+			}()
+			scheduler.Run(lifecycle)
+			<-diagnosisDone
+		}()
 	} else {
 		close(modelDone)
 	}

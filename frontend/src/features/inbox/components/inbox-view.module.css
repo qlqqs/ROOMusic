@@ -148,3 +148,18 @@
   block-size: 40px;
   font-size: var(--fs-15);
 }
+
+/* 问题报告的行首：与封面同尺寸的浅底方块，图标表示结论，程序问题用强调色。 */
+.reportIcon {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--text-secondary);
+}
+
+.reportIcon[data-verdict="bug"] {
+  color: var(--text-accent);
+}

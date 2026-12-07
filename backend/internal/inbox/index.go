@@ -39,6 +39,8 @@ var indexSQL = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
  queue(view,key,kind,at,categories,open,done,artist_kind,pos) AS MATERIALIZED (
  SELECT 'open','release:'||r.id,'release',coalesce(r.at,base.created_at),r.categories,r.detail,NULL::jsonb,NULL::text,NULL::bigint FROM open_release r JOIN releases base USING(id)
  UNION ALL SELECT 'done','release:'||id,'release',at,categories,NULL,detail,NULL,NULL FROM done_release
+ UNION ALL SELECT 'open','report:'||id,'report',created_at,ARRAY['report'],to_jsonb(r)-'signature',NULL,NULL,NULL
+ FROM steward_reports r WHERE origin='background' AND state='ready'
  UNION ALL SELECT 'open','claim:'||id,'claim',at,ARRAY['claim'],NULL,NULL,NULL,NULL FROM claims
  UNION ALL SELECT view,key,'artist',at,ARRAY[CASE WHEN view='open' THEN 'artist' ELSE 'ignored' END],NULL,
  CASE WHEN view='done' THEN jsonb_build_array(jsonb_build_object('category','ignored','count',1,'at',at,'by',ignored->'by')) END,kind,pos FROM artist_queue),

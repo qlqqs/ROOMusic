@@ -181,9 +181,12 @@ func (l backgroundLauncher) Estimate(ctx context.Context, p model.RunParams) (in
 }
 
 // 两个入口的同名工具各自保留严格的参数合同，共用 Supervisor 的名额与取消机制。
-type curationRunners struct{ interactive, background *runtime.Runner }
+type curationRunners struct{ interactive, background, diagnosis *runtime.Runner }
 
 func (r curationRunners) Run(ctx context.Context, p runtime.RunParams, sink runtime.EventSink) error {
+	if p.Background && p.Caller.Source == tool.SourceDiagnosis {
+		return r.diagnosis.Run(ctx, p, sink)
+	}
 	if p.Background {
 		return r.background.Run(ctx, p, sink)
 	}

@@ -115,7 +115,7 @@ func (s *runState) executeCalls(ctx context.Context, calls []provider.ToolCall, 
 		if !ok {
 			return messages, stop, ErrInvalidInput
 		}
-		plan, err := plans.CreatePlan(ctx, s.params.Caller.User.ID, s.params.ConversationID, pending, s.params.Background)
+		plan, err := plans.CreatePlan(ctx, s.params.ConversationOwnerID, s.params.ConversationID, pending, s.params.Background)
 		if err != nil {
 			if ctx.Err() != nil {
 				return messages, EndCancelled, s.cancelPendingCalls(ctx, pending)
@@ -243,7 +243,7 @@ func (s *runState) finishToolCall(ctx context.Context, call provider.ToolCall, s
 	result := ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status,
 		ErrorCode: errorCode, DurationMS: duration}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-	_, err = s.store.FinishToolCallMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, stored.ID, result, input)
+	_, err = s.store.FinishToolCallMessage(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, stored.ID, result, input)
 	cancel()
 	if err != nil {
 		return provider.Message{}, err
@@ -276,7 +276,7 @@ func (s *runState) cancelPendingCalls(ctx context.Context, items []PlanItem) err
 			return err
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-		_, err = s.store.FinishToolCallMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, item.ToolCallID,
+		_, err = s.store.FinishToolCallMessage(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, item.ToolCallID,
 			ToolCallResult{Output: output, Status: "failed", ErrorCode: &code}, input)
 		cancel()
 		if err != nil {
@@ -422,7 +422,7 @@ func (s *runState) executePlanItems(ctx context.Context, plans PlanStore, items 
 		}
 		duration := time.Since(started).Milliseconds()
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-		err = plans.FinishPlanItem(cleanup, s.params.Caller.User.ID, s.params.ConversationID, item, ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status, ErrorCode: errorCode, DurationMS: &duration}, input)
+		err = plans.FinishPlanItem(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, item, ToolCallResult{Output: output.Output, Truncated: output.Truncated, Status: status, ErrorCode: errorCode, DurationMS: &duration}, input)
 		cancel()
 		if err != nil {
 			return err

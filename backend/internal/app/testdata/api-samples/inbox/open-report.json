@@ -1,0 +1,71 @@
+{
+  "body": {
+    "items": [
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "done": null,
+        "key": "report:00000000-0000-4000-8000-000000000001",
+        "kind": "report",
+        "open": null,
+        "report": {
+          "app_version": "dev",
+          "closed_at": null,
+          "conversation_id": "00000000-0000-4000-8000-000000000002",
+          "created_at": "2026-01-01T00:00:00Z",
+          "id": "00000000-0000-4000-8000-000000000001",
+          "opened_on_github_at": null,
+          "origin": "background",
+          "rechecked_at": null,
+          "report": {
+            "diagnostics": "version: dev\ncommit: \nmigration_version: 164\nruntime: {\"os\":\"linux\",\"arch\":\"amd64\",\"go_version\":\"go1.25.10\",\"environment\":\"\",\"origin_mode\":\"\",\"audio_analysis\":false,\"scan_workers\":0,\"ffmpeg_path_custom\":false,\"fpcalc_path_custom\":false}",
+            "duplicates": [],
+            "environment": "",
+            "fix": {
+              "commands": [
+                "mount"
+              ],
+              "kind": "on_server",
+              "steps": [
+                "检查测试挂载配置"
+              ]
+            },
+            "request_id": "",
+            "steps": "",
+            "title": "音乐目录只读",
+            "version": "dev",
+            "what_happened": "扫描无法写入音乐目录。"
+          },
+          "state": "ready",
+          "verdict": "environment"
+        }
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 1
+    },
+    "summary": {
+      "done": {
+        "all": 7,
+        "corrected": 2,
+        "ignored": 1,
+        "relaxed": 2,
+        "reviewed": 2
+      },
+      "open": {
+        "all": 10,
+        "artist": 4,
+        "artwork": 2,
+        "claim": 1,
+        "correction_shelved": 1,
+        "fields": 1,
+        "grouping": 1,
+        "missing_tracks": 1,
+        "report": 1,
+        "source": 3
+      }
+    }
+  },
+  "status": 200
+}

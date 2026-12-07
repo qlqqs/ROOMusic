@@ -91,7 +91,7 @@ export function respondToInbox(governance: GovernanceData, curation: CurationDat
   const pageSize = Number(query.get("page_size") ?? "50");
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failure(400, "invalid_pagination", "分页参数无效。");
   const summary: InboxPageDTO["summary"] = {
-    open: { all: 0, source: 0, fields: 0, artwork: 0, grouping: 0, missing_tracks: 0, correction_shelved: 0, claim: 0, artist: 0 },
+    open: { all: 0, source: 0, fields: 0, artwork: 0, grouping: 0, missing_tracks: 0, correction_shelved: 0, claim: 0, artist: 0, report: 0 },
     done: { all: 0, reviewed: 0, ignored: 0, relaxed: 0, corrected: 0 },
   };
   if ((view !== "open" && view !== "done") || (category !== null && (category === "all" || !Object.hasOwn(summary[view], category)))) {

@@ -33,7 +33,11 @@ func TestC9DiagnosticsToolsOutputAndValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, bad := range []string{"sentinel", "private-message", "/synthetic/", "/outside/", "postgres://", "Bearer ", service.DataDirectory, service.BackupDirectory, "ROOMUSIC_"} {
+			disallowed := []string{"secret-sentinel", "key-sentinel", "cookie-sentinel", "dsn-sentinel", "bearer-sentinel", "body-sentinel", "nested-sentinel", "/synthetic/", "postgres://", "Bearer ", service.DataDirectory, service.BackupDirectory, "ROOMUSIC_"}
+			if name != "list_recent_logs" {
+				disallowed = append(disallowed, "error-sentinel", "private-message", "/outside/")
+			}
+			for _, bad := range disallowed {
 				if strings.Contains(string(result.Output), bad) {
 					t.Errorf("输出泄露 %q: %s", bad, result.Output)
 				}

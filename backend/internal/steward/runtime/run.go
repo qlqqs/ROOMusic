@@ -55,7 +55,11 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 	if err != nil {
 		return err
 	}
-	userID := params.Caller.User.ID
+	userID := params.ConversationOwnerID
+	if userID == "" {
+		userID = params.Caller.User.ID
+	}
+	params.ConversationOwnerID = userID
 	if params.Decision != nil {
 		plans, ok := r.store.(PlanStore)
 		if !ok {
@@ -125,13 +129,19 @@ func (r *Runner) Run(ctx context.Context, params RunParams, sink EventSink) (err
 	if err != nil {
 		return err
 	}
+	if params.Background && params.Caller.Source == tool.SourceDiagnosis && detail.Conversation.Kind == "diagnosis" {
+		detail.Conversation.Mode = "steward"
+	}
 	if params.Background && detail.Conversation.Mode != "steward" {
 		return ErrReviewNotApplicable
+	}
+	if detail.Conversation.Kind == "diagnosis" {
+		state.logger = state.logger.With("actor_id", params.Caller.User.ID)
 	}
 	state.conversation = detail.Conversation
 	state.summary = detail.Summary
 	if r.memories != nil && !params.SkipMemory {
-		remembered, readErr := r.memories.List(ctx, userID)
+		remembered, readErr := r.memories.List(ctx, params.Caller.User.ID)
 		if readErr != nil {
 			state.logger.WarnContext(ctx, "管家记忆暂不可用", "event", "steward.memory.unavailable", "message", "管家记忆暂不可用")
 		} else {
@@ -279,7 +289,7 @@ func (s *runState) prepare(ctx context.Context) ([]provider.Message, error) {
 		// 第一档只比较这一批的完整候选；历史仍在后台会话中供审计和重审读取。
 		return []provider.Message{content.Message}, nil
 	}
-	detail, err := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+	detail, err := s.store.GetConversation(ctx, s.params.ConversationOwnerID, s.params.ConversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +299,7 @@ func (s *runState) prepare(ctx context.Context) ([]provider.Message, error) {
 			return nil, err
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-		err = s.store.RenameConversation(cleanup, s.params.Caller.User.ID, s.params.ConversationID, title)
+		err = s.store.RenameConversation(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, title)
 		cancel()
 		if err != nil {
 			return nil, err
@@ -299,12 +309,15 @@ func (s *runState) prepare(ctx context.Context) ([]provider.Message, error) {
 }
 
 func (s *runState) appendUserMessage(ctx context.Context, content messageContent, pageContext json.RawMessage) (Message, error) {
+	if s.conversation.Kind == "diagnosis" {
+		content.ActorID = s.params.Caller.User.ID
+	}
 	input, err := messageInput(content, provider.Usage{}, nil)
 	if err != nil {
 		return Message{}, err
 	}
 	input.Context = pageContext
-	return s.store.AppendMessage(ctx, s.params.Caller.User.ID, s.params.ConversationID, input)
+	return s.store.AppendMessage(ctx, s.params.ConversationOwnerID, s.params.ConversationID, input)
 }
 
 func (s *runState) acceptQueued(ctx context.Context) (bool, error) {
@@ -440,12 +453,15 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			if ctx.Err() != nil && len(blocks) > 0 {
 				step.content.Content = blocks
 				step.content.FinishReason = provider.FinishPause
+				if s.conversation.Kind == "diagnosis" {
+					step.content.ActorID = s.params.Caller.User.ID
+				}
 				input, encodeErr := messageInput(step.content, step.usage, nil)
 				if encodeErr != nil {
 					return RunEnd{}, encodeErr
 				}
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-				_, saveErr := s.store.AppendMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, input)
+				_, saveErr := s.store.AppendMessage(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, input)
 				cancel()
 				if saveErr != nil {
 					return RunEnd{}, saveErr
@@ -476,12 +492,15 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			inputCalls = append(inputCalls, ToolCallInput{Name: call.Name, Input: call.Arguments,
 				Untrusted: s.definitions[call.Name].Untrusted})
 		}
+		if s.conversation.Kind == "diagnosis" {
+			step.content.ActorID = s.params.Caller.User.ID
+		}
 		input, err := messageInput(step.content, step.usage, inputCalls)
 		if err != nil {
 			return RunEnd{}, err
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeTimeout)
-		stored, err := s.store.AppendMessage(cleanup, s.params.Caller.User.ID, s.params.ConversationID, input)
+		stored, err := s.store.AppendMessage(cleanup, s.params.ConversationOwnerID, s.params.ConversationID, input)
 		cancel()
 		if err != nil {
 			return RunEnd{}, err
@@ -528,7 +547,7 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			return RunEnd{Reason: EndCompleted}, nil
 		}
 		if accepted || s.conversation.Mode == "steward" || (s.params.Background && s.summaryFailure == "" && step.usage.InputTokens != nil && *step.usage.InputTokens > summaryInputThreshold) {
-			detail, readErr := s.store.GetConversation(ctx, s.params.Caller.User.ID, s.params.ConversationID)
+			detail, readErr := s.store.GetConversation(ctx, s.params.ConversationOwnerID, s.params.ConversationID)
 			if readErr != nil {
 				return RunEnd{}, readErr
 			}

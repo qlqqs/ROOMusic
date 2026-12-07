@@ -20,6 +20,7 @@ func (h *Handlers) OnModelSettingsChanged(wake func()) { h.modelWake = wake }
 
 // BackgroundParams 由调度器提供本次整理批次、首条消息或待重审方案。
 type BackgroundParams struct {
+	Diagnosis bool
 	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
 	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
@@ -221,10 +222,14 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 			return nil
 		}
 	}
+	source := tool.SourceCuration
+	if p.Diagnosis {
+		source = tool.SourceDiagnosis
+	}
 	run, err := h.supervisor.Start(ctx, runtime.RunParams{
 		Locale:            accountLocale(user),
 		DailyOutputBudget: p.DailyOutputBudget, RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.RequestBudget, Background: true, BackgroundItemID: p.ItemID, BackgroundClaims: p.ClaimDigests, Selection: p.Selection, OnToolCalls: p.OnToolCalls, StepLimit: p.StepLimit, NativeSearch: nativeSearch, ConversationID: p.ConversationID, Text: p.Text,
-		Caller:          tool.Caller{User: user, Source: tool.SourceCuration, Mode: "steward"},
+		Caller:          tool.Caller{User: user, Source: source, Mode: "steward"},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Provider: model, Model: p.Model, Protocol: provider.Protocol(settings.Protocol),
 		Endpoint: settings.Endpoint, DisplayName: settings.DisplayName, SkipMemory: true, SystemSuffix: p.SystemSuffix,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,12 +13,13 @@ import (
 
 const LogCapacity = 1000
 
-// LogRecord 只保存白名单字段和固定事件文本，不保存自由消息正文。
+// LogRecord 保存白名单字段和供管理员管家读取的凭据脱敏详情。
 type LogRecord struct {
 	severity slog.Level
-	Time     time.Time      `json:"time"`
-	Level    string         `json:"level"`
-	Fields   map[string]any `json:"fields"`
+	Time     time.Time         `json:"time"`
+	Level    string            `json:"level"`
+	Fields   map[string]any    `json:"fields"`
+	Detail   map[string]string `json:"detail,omitempty"`
 }
 
 type LogFilter struct {
@@ -26,6 +28,7 @@ type LogFilter struct {
 	Module     string
 	Start, End time.Time
 	Limit      int
+	Detail     bool
 }
 
 type LogRing struct {
@@ -33,13 +36,23 @@ type LogRing struct {
 	records     [LogCapacity]LogRecord
 	next, count int
 	redactor    atomic.Pointer[Redactor]
+	errors      chan LogRecord
 }
 
 func NewLogRing(roots ...string) *LogRing {
-	ring := &LogRing{}
+	ring := &LogRing{errors: make(chan LogRecord, 32)}
 	ring.SetRoots(roots...)
 	return ring
 }
+
+type diagnosisContextKey struct{}
+
+// DuringDiagnosis 标记调查产生的日志，仍照常写入输出和诊断环。
+func DuringDiagnosis(ctx context.Context) context.Context {
+	return context.WithValue(ctx, diagnosisContextKey{}, true)
+}
+
+func (r *LogRing) Errors() <-chan LogRecord { return r.errors }
 
 func (r *LogRing) SetRoots(roots ...string) { r.redactor.Store(NewRedactor(roots...)) }
 
@@ -81,6 +94,11 @@ func (r *LogRing) Recent(filter LogFilter) []LogRecord {
 	// 入环后的字段不可变，在锁外复制可减少并发写入被丢弃的机会。
 	for i := range result {
 		result[i].Fields = cloneLogValue(result[i].Fields).(map[string]any)
+		if filter.Detail {
+			result[i].Detail = maps.Clone(result[i].Detail)
+		} else {
+			result[i].Detail = nil
+		}
 	}
 	return result
 }
@@ -126,7 +144,7 @@ func (h *Handler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 func (h *Handler) Handle(ctx context.Context, record slog.Record) error {
 	err := h.next.Handle(ctx, record)
-	h.capture(record)
+	h.capture(ctx, record)
 	return err
 }
 func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -144,13 +162,16 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 	copy.groups = append(append([]string(nil), h.groups...), name)
 	return &copy
 }
-func (h *Handler) capture(record slog.Record) {
+func (h *Handler) capture(ctx context.Context, record slog.Record) {
 	// 诊断旁路的失败不得影响原日志与业务结果；不执行用户提供的 LogValuer/Stringer。
 	defer func() { _ = recover() }()
 	redactor := h.ring.redactor.Load()
 	fields := map[string]any{}
+	var detail logDetail
 	if _, fixed := fixedLogMessages[record.Message]; fixed {
 		fields["msg"] = redactor.Text(record.Message)
+	} else {
+		detail.add("msg", record.Message)
 	}
 	budget := 64
 	add := func(groups []string, attr slog.Attr) {
@@ -158,7 +179,7 @@ func (h *Handler) capture(record slog.Record) {
 		if len(groups) != 0 {
 			return
 		}
-		redactAttr(fields, attr, redactor, 0, &budget)
+		redactAttr(fields, &detail, attr, redactor, 0, &budget)
 	}
 	for _, bound := range h.bound {
 		for _, attr := range bound.attrs {
@@ -176,7 +197,16 @@ func (h *Handler) capture(record slog.Record) {
 	if err != nil || len(raw) > 16*1024 {
 		return
 	}
-	entry := LogRecord{severity: record.Level, Time: record.Time.UTC(), Level: record.Level.String(), Fields: fields}
+	entry := LogRecord{severity: record.Level, Time: record.Time.UTC(), Level: record.Level.String(), Fields: fields, Detail: detail.values}
+	if record.Level >= slog.LevelError && ctx.Value(diagnosisContextKey{}) == nil {
+		notice := entry
+		notice.Fields = cloneLogValue(fields).(map[string]any)
+		notice.Detail = maps.Clone(entry.Detail)
+		select {
+		case h.ring.errors <- notice:
+		default:
+		}
+	}
 	if !h.ring.mu.TryLock() {
 		return
 	}
@@ -186,6 +216,30 @@ func (h *Handler) capture(record slog.Record) {
 	if h.ring.count < LogCapacity {
 		h.ring.count++
 	}
+}
+
+type logDetail struct {
+	values map[string]string
+	size   int
+}
+
+func (d *logDetail) add(key, value string) {
+	value = RedactLogDetail(value)
+	size := d.size - len(d.values[key]) + len(value)
+	if size > 4096 {
+		return
+	}
+	if d.values == nil {
+		d.values = make(map[string]string, 3)
+	}
+	d.values[key] = value
+	d.size = size
+}
+
+func logErrorText(err error) (text string, ok bool) {
+	// 单个 Error 方法出错时仍保留该记录的其他字段。
+	defer func() { _ = recover() }()
+	return err.Error(), true
 }
 
 // safeLogKey 的显式清单与 logging-guidelines.md 同步；数值键不接受字符串。
@@ -212,16 +266,27 @@ func safeLogKey(key string) (text, number bool) {
 	}
 }
 
-func redactAttr(target map[string]any, attr slog.Attr, r *Redactor, depth int, budget *int) {
+func redactAttr(target map[string]any, detail *logDetail, attr slog.Attr, r *Redactor, depth int, budget *int) {
 	if *budget <= 0 || depth > 8 {
 		return
 	}
 	*budget--
 	if attr.Key == "" && attr.Value.Kind() == slog.KindGroup {
 		for _, child := range attr.Value.Group() {
-			redactAttr(target, child, r, depth+1, budget)
+			redactAttr(target, detail, child, r, depth+1, budget)
 			if *budget <= 0 {
 				break
+			}
+		}
+		return
+	}
+	if attr.Key == "error" || attr.Key == "err" {
+		switch value := attr.Value.Any().(type) {
+		case string:
+			detail.add(attr.Key, value)
+		case error:
+			if text, ok := logErrorText(value); ok {
+				detail.add(attr.Key, text)
 			}
 		}
 		return

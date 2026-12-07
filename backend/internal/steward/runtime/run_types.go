@@ -80,6 +80,8 @@ type RunParams struct {
 	Caller tool.Caller
 	// ConversationID 是当前用户的会话标识。
 	ConversationID string
+	// ConversationOwnerID 在管理员共用调查会话时指定存储归属。
+	ConversationOwnerID string
 	// Text 是本次新发的用户消息。
 	Text string
 	// Context 是本次提供的界面状态。

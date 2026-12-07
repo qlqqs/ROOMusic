@@ -412,7 +412,27 @@ features/steward/
   - 工具 `remember`（主要参数是内容，结果“已记下”或带 `id` 时“已改写”）、`forget`（“已删除”）是改动类，`changes: "memories"`：结束后 steward 自己让记忆查询失效
     （`ToolDataScope` 比 app 的 `StewardDataScope` 多这一类）；`list_memories` 只读，单位“条”。
 
-## 15. 测试
+## 15. 问题报告（2026-12-07，`report/`）
+
+后端合同见[问题报告合同](../backend/steward-report-contracts.md)，界面依据 ADR 0005 第 3 节“问题报告”与 ADR 0006 第 9 节。
+
+- 卡片来源：`thread.tsx` 的 `reportsOf(turn)` 取本回合 `file_issue_report` 调用的输出（`reportOf(output)` 解码），在回答之后渲染 `ReportCard`；待处理页的 `report-pane.tsx` 用同一张卡片，
+  上方是“后台调查 · 时间”与“调查过程”链接。卡片数据经 `useReport(snapshot, onChanged)` 放进 `stewardKeys.report(id)`，工具输出作 `initialData`（`initialDataUpdatedAt: 0`，打开即重读），
+  `opened`、`closed` 两个 mutation 用接口返回值更新缓存。
+- 按结论显示：
+  - `bug`：标题旁“将公开”；逐栏列出模板各栏（诊断信息默认折叠）、可能重复的 issue；“在 GitHub 上提交”打开预填链接并调用 `POST …/opened`，打开过之后显示时间、“再次打开”（不再记录）与“关闭报告”；“不提交”关闭；“复制完整内容”给 `issueText(body)`。
+  - `environment`：没有公开标记与 GitHub 按钮。`fix.kind` 为 `in_app` 时把 `changes` 里“名称：现值 → 新值”拆成删除线与新值（`changeOf`，拆不开按原文），按钮“按方案修复”；
+    `on_server` 列出步骤与可复制的命令，按钮“已处理，重新检查”；`rechecked_at` 有值而仍未关闭时提示“复查未通过”。
+  - `undetermined`：只有“发生了什么”等文字与“关闭”。
+  - 已关闭的卡片没有操作按钮；`rechecked_at === closed_at` 时写“复查通过，已关闭”。
+- 续聊按钮不自动发送：`saveDraft(conversationId, 固定文字)` 预填输入框后跳到 `/steward/$conversationId`，用户可补充再发。
+- 预填链接（`issue-link.ts`）：`https://github.com/qlqqs/ROOMusic/issues/new?template=bug_report.yml`，栏位 id 与模板一致（`title`、`version`、`what-happened`、`steps`、`request-id`、`diagnostics`、`environment`），
+  空栏不带；使用环境末尾附双语生成说明。链接上限 `MAX_ISSUE_URL_LENGTH = 7500`，超长时依次截短诊断信息、复现步骤、发生了什么（按编码后长度二分，截在字符边界，末尾带截短说明），卡片提示用复制的完整内容粘贴。
+- 标题是公开内容，完整显示、换行，不截断；卡片用容器查询，窄于 420px 时各栏改为上下排列。
+- 会话类型 `diagnosis`：解码器接受，`steward-page.tsx` 的会话列表只列 `chat`，打开调查会话时标题旁显示“问题调查”。
+- 待处理页：分类 `report`（Bug 图标），只列后台调查且 `state=ready` 的报告；复查未通过的行带标记。
+
+## 16. 测试
 
 | 位置 | 内容 |
 | --- | --- |
@@ -431,6 +451,7 @@ C7 起方案可带 `review`（`reviewOf` 合成）与 `reviewed`（审查已处�
 审查中被停止后不再显示“审查中”；批准之后内容变了；重新审查开流前被拒绝；同一个模型的说明与模型菜单里的审查模型；会话列表的“N 项等你确认” |
 | `src/features/steward/run/review-store.test.ts`、`components/session-list.test.ts` | 审查的界面状态（审查中、结论、运行中与刷新后的取舍、运行结束去掉审查中）、会话名下的状态 |
 | 界面细化（2026-12-03） | `diff-text.test.ts`（变音、末位数字、整体替换、空值、长值、码点）、`run/reduce.test.ts` 的“过程里的话”（含 ask_user 与模型自带搜索）、`components/steps.test.tsx`（摘要、露出的改动行、进行中）、`thread.test.tsx`、`review-result.test.tsx`（分组、规则标签）、`context-ring.test.tsx`（80% 按四舍五入）、`suggestions.test.tsx`（按页面、待认领、点了不发送）、`app/shell/dock-resizer.test.tsx`、`steward-marks.test.tsx`、`tab-bar.test.tsx`；`src/app/steward.test.tsx` 的提问贴在输入框上方、卡片下拉换对话后焦点 |
+| 问题报告（2026-12-07） | `report/issue-link.test.ts`（栏位对应、空栏、生成说明、截短顺序与长度上限、复制内容的格式）、`report/report-card.test.tsx`（三种结论与已关闭的按钮、打开与再次打开、截短提示、续聊预填不发送、`changeOf`）；后端样本 `inbox/open-report`、`report-fix`、`report-opened`、`report-closed` 在 `src/test/api-contract.test.ts` 登记 |
 | `src/app/operations.test.tsx` 的来源标签 | 管家（确认）、管家（直接执行）、MCP、管家（审查通过），没有来源的不显示 |
 | `src/app/steward.test.tsx` 的“页面上下文”“工具结束后刷新个人数据” | 用 `vi.mock` 换掉 `features/player/zones/api` 的 `browserZoneApi`：设了 `fakeZoneServer` 的用例有分区与曲目，其余用例照旧（没有播放区）；专辑页的标签与请求体、点掉后发送、点掉后中断再继续（继续没有请求体）、整页里没有“正在看”、`invalidateQueries` 的键 |
 | `src/app/agent-settings.test.tsx` 的“联网搜索（C8）”、`src/app/steward.test.tsx` 的“联网（C8）” | SearXNG 保存的请求体与测试搜索、测试失败的原因、Tavily 密钥（请求体、末四位、不进 mutation 缓存、清除、需要重新填写）、模型自带的可选条件与“修改自带搜索”、成员的 `egress_denied`、手动选 Responses；运行里的 search 事件、读取网页的域名与失败原因、citations 的来源列表，刷新后从落库的 `searches`、`citations` 显示一致，模型自带搜索失败 |
