@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/library-scan-verification.md", "reason": "扫描验证方法与定向用例"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移与语句验证"}
+{"file": ".trellis/spec/backend/scan-feedback-contracts.md", "reason": "核对批事务下反馈结果与逐候选一致"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "核对增量跳过不误标缺失、不误配移动"}
+{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "核对写锁持有时长与连接使用"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与旧路径删除"}
