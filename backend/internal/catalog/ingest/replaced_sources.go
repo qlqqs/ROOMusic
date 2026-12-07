@@ -91,7 +91,7 @@ func cleanupReplacedSources(ctx context.Context, tx *sql.Tx, rootIDs []string, d
 		SELECT missing_track.id AS track_id, m.release_id, r.group_id
 		FROM replaced_missing_sources replaced JOIN tracks missing_track ON missing_track.id=replaced.id JOIN media m ON m.id=missing_track.medium_id JOIN releases r ON r.id=m.release_id
 		WHERE missing_track.source_root_id=ANY($1::uuid[])
-		AND ($2::jsonb IS NULL OR ($2::jsonb->missing_track.source_root_id::text) ? regexp_replace(
+		AND ($2::jsonb IS NULL OR ($2::jsonb->missing_track.source_root_id::text)='null'::jsonb OR ($2::jsonb->missing_track.source_root_id::text) ? regexp_replace(
 		  CASE WHEN missing_track.source_kind='cue_virtual' THEN missing_track.cue_sheet_path ELSE missing_track.relative_path END,'(^|/)[^/]*$',''))`, rootIDs, directories)
 	if err != nil {
 		return err

@@ -53,6 +53,12 @@ func lockMergeReleases(ctx context.Context, tx *sql.Tx, target, source string) e
 
 func refreshMergeReleases(ctx context.Context, tx *sql.Tx, target, source string) error {
 	ids := []string{target, source}
+	// 合并会改变模型归组是否适用，归组成员可能分布在这两个发行以外的目录。
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library_directory_states WHERE root_id IN (
+		SELECT source_root_id FROM releases WHERE id=ANY($1::uuid[]) UNION
+		SELECT t.source_root_id FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]))`, ids); err != nil {
+		return err
+	}
 	return projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids, SearchReleases: ids})
 }
 

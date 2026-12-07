@@ -40,3 +40,12 @@ func CacheVersion(extension string, keys ...string) string {
 	slices.Sort(keys)
 	return fmt.Sprintf("%s.ids-%x", base, sha256.Sum256([]byte(strings.Join(slices.Compact(keys), "\x00"))))
 }
+
+// CacheVersions 返回当前各格式的有效缓存版本，供整根扫描判定是否需要重读。
+func CacheVersions(keys map[string][]string) map[string]string {
+	versions := make(map[string]string, len(formatVersions))
+	for format := range formatVersions {
+		versions[format] = CacheVersion(format, keys[format]...)
+	}
+	return versions
+}

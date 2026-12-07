@@ -62,9 +62,22 @@ func (root registeredRoot) directoryExists(dir string) (bool, error) {
 	return true, nil
 }
 
-func (root registeredRoot) walk(visit fs.WalkDirFunc) error {
+func (root registeredRoot) walk(listing directoryInventory, visit fs.WalkDirFunc) error {
 	if root.directories == nil {
-		return filepath.WalkDir(root.Path, visit)
+		return filepath.WalkDir(root.Path, func(path string, entry fs.DirEntry, walkErr error) error {
+			if listing == nil || walkErr != nil {
+				return visit(path, entry, walkErr)
+			}
+			dir := safeRelativePath(root.Path, path)
+			if dir != "" {
+				listing.entry(ingest.DirectoryOf(dir), entry, root.filter)
+			}
+			err := visit(path, entry, walkErr)
+			if err == nil && entry.IsDir() {
+				listing.enter(dir)
+			}
+			return err
+		})
 	}
 	if root.published != nil {
 		for _, name := range root.published.loose {
@@ -97,7 +110,9 @@ func (root registeredRoot) walk(visit fs.WalkDirFunc) error {
 		if err != nil {
 			return err
 		}
+		listing.enter(dir)
 		for _, entry := range entries {
+			listing.entry(dir, entry, root.filter)
 			if entry.IsDir() {
 				continue
 			}
@@ -174,7 +189,8 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 			SELECT DISTINCT regexp_replace(cue_sheet_path,'(^|/)[^/]*$','') AS sheet,
 			regexp_replace(coalesce(cue_parent_relative_path,relative_path),'(^|/)[^/]*$','') AS parent
 			FROM tracks WHERE source_root_id=$1::uuid AND source_status='present' AND cue_sheet_path IS NOT NULL
-		) SELECT sheet FROM refs WHERE parent=ANY($2::text[]) UNION SELECT parent FROM refs WHERE sheet=ANY($2::text[]) UNION SELECT unnest(directories) FROM local_model_groupings WHERE root_id=$1 AND directories && $2::text[]`, root.ID, batch)
+		) SELECT sheet FROM refs WHERE parent=ANY($2::text[]) UNION SELECT parent FROM refs WHERE sheet=ANY($2::text[]) UNION SELECT coalesce(nullif(d,'.'),'') FROM local_model_groupings g CROSS JOIN LATERAL unnest(g.directories) d
+			WHERE g.root_id=$1 AND g.directories && array_replace($2::text[],'','.')`, root.ID, batch)
 		if err != nil {
 			return nil, err
 		}

@@ -45,6 +45,10 @@ func (r *RedoRunner) sweepFreshRedo(ctx context.Context, tx *sql.Tx, row *redoRo
 		return err
 	}
 	for _, stmt := range []string{
+		`DELETE FROM library_directory_states WHERE root_id IN (
+			SELECT root_id FROM local_model_groupings UNION
+			SELECT r.source_root_id FROM releases r JOIN release_merges x ON r.id IN (x.source_release_id,x.target_release_id) UNION
+			SELECT t.source_root_id FROM release_merges x JOIN media m ON m.release_id=x.target_release_id JOIN tracks t ON t.medium_id=m.id)`,
 		`UPDATE release_groups SET default_release_id=NULL WHERE default_release_id IS NOT NULL`,
 		`INSERT INTO release_groups(id) SELECT DISTINCT group_id FROM redo_initial_groups ON CONFLICT DO NOTHING`,
 		`UPDATE releases r SET group_id=g.group_id FROM redo_initial_groups g WHERE g.release_id=r.id AND r.group_id<>g.group_id`,

@@ -210,9 +210,9 @@ func (cache *parseCache) flushSeen(ctx context.Context) {
 	cache.seen = cache.seen[:0]
 }
 
-func (cache *parseCache) cleanup(ctx context.Context) {
+func (cache *parseCache) cleanup(ctx context.Context, directories []string) {
 	if _, err := cache.executor.ExecContext(ctx, `DELETE FROM library_parse_cache WHERE root_id=$1::uuid
-        AND seen_scan_id IS DISTINCT FROM $2::uuid`, cache.rootID, cache.scanID); err != nil {
+        AND seen_scan_id IS DISTINCT FROM $2::uuid AND ($3::text[] IS NULL OR directory=ANY($3))`, cache.rootID, cache.scanID, directories); err != nil {
 		cache.warn("cleanup")
 	}
 }
