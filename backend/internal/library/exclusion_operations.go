@@ -75,6 +75,10 @@ func (service *Service) changeExclusion(ctx context.Context, operation RootOpera
 		_, err = tx.ExecContext(ctx, "INSERT INTO library_root_exclusions(root_id,relative_path) VALUES($1::uuid,$2)", id, relativePath)
 		result.ExcludedPaths = slices.Insert(result.ExcludedPaths, index, relativePath)
 	}
+	changed := remove && exists || !remove && !exists
+	if err == nil && changed {
+		_, err = tx.ExecContext(ctx, `DELETE FROM library_directory_states WHERE root_id=$1`, id)
+	}
 	if err != nil {
 		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: err}
 	}

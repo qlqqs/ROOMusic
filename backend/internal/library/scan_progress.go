@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"math/big"
 	"path/filepath"
 	"strings"
@@ -50,7 +49,7 @@ type rootCount struct {
 }
 type scanFeedback struct {
 	completedWholeRoots       []registeredRoot
-	coverage                  []byte
+	coverage                  scanCoverage
 	affectedReleases          []string
 	observedFiles             map[scanFileKey]ingest.ConfirmationFile
 	progress                  ScanProgress
@@ -72,18 +71,34 @@ type scanFeedback struct {
 }
 
 func newScanFeedback(service *Service, executor scanExecutor, scanID string, roots []registeredRoot) *scanFeedback {
-	var coverage []byte
-	dirs := map[string][]string{}
-	for _, root := range roots {
-		if root.directories != nil {
-			dirs[root.ID] = root.directories
-		}
-	}
-	if len(dirs) > 0 {
-		coverage, _ = json.Marshal(dirs)
-	}
-	return &scanFeedback{coverage: coverage, service: service, executor: executor, scanID: scanID, changes: ingest.NewScanFeedback(scanID), now: time.Now,
+	f := &scanFeedback{service: service, executor: executor, scanID: scanID, changes: ingest.NewScanFeedback(scanID), now: time.Now,
 		progress: ScanProgress{Version: 1, Phase: "counting", Unit: "roots", Total: int64(len(roots))}, root: RootProgress{Total: len(roots)}, counts: make([]rootCount, len(roots))}
+	f.setCoverage(roots)
+	return f
+}
+
+type scanCoverage map[string][]string
+
+func (c scanCoverage) json() []byte {
+	if c == nil {
+		return nil
+	}
+	raw, _ := json.Marshal(c)
+	return raw
+}
+
+func (f *scanFeedback) setCoverage(roots []registeredRoot) {
+	dirs := scanCoverage{}
+	var partial bool
+	for _, root := range roots {
+		dirs[root.ID] = root.directories
+		partial = partial || root.directories != nil
+	}
+	if partial {
+		f.coverage = dirs
+	} else {
+		f.coverage = nil
+	}
 }
 
 func feedbackArg(values []*scanFeedback) *scanFeedback {
@@ -254,48 +269,26 @@ func (service *Service) countScanRoots(ctx context.Context, executor scanExecuto
 	}
 	complete := true
 	countComplete := true
-	for index, root := range roots {
+	for index := range roots {
+		root := &roots[index]
 		if ctx.Err() != nil {
 			return false
 		}
-		f.selectRoot(index, root)
+		f.selectRoot(index, *root)
 		f.flush(ctx, true)
 		count := rootCount{complete: true}
-		filter := root.filter
-		if filter.exclusions == nil {
-			filter = newScanFilter(root.Exclusions)
+		if root.filter.exclusions == nil {
+			root.filter = newScanFilter(root.Exclusions)
+		}
+		if root.directories == nil {
+			root.state = &rootDirectoryScan{preview: directoryInventory{}, listed: directoryInventory{}}
 		}
 		if !registeredRootAvailable(root.Path) {
 			count.complete = false
 			_ = service.recordDiagnosticWith(ctx, executor, scanID, "", "root_unavailable", "注册目录当前不可用")
 		} else {
-			err := root.walk(func(path string, entry fs.DirEntry, walkErr error) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if walkErr != nil {
-					countComplete = false
-					if path == root.Path {
-						return errors.New("root unavailable during counting")
-					}
-					return nil // 子目录失败由正式遍历登记保住，不让计数失败阻断对账。
-				}
-				if entry.IsDir() {
-					relative := safeRelativePath(root.Path, path)
-					if relative != "" && filter.skipDir(relative, entry.Name()) {
-						return fs.SkipDir
-					}
-					return nil
-				}
-				if filter.skipFile(entry.Name()) || !isScanCandidate(path) {
-					return nil
-				}
-				f.add(&count.files)
-				f.add(&f.progress.FilesCounted)
-				f.units++
-				f.flush(ctx, false)
-				return nil
-			})
+			listed, err := root.prewalk(ctx, &count, f)
+			countComplete = countComplete && listed
 			if err != nil {
 				count.complete = false
 			}

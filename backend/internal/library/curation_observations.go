@@ -109,7 +109,7 @@ func (f *scanFeedback) checkHeldFiles(root registeredRoot) {
 func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, roots []string, feedback *scanFeedback, succeeded bool) error {
 	scan := ingest.ConfirmationScan{ID: scanID, RootIDs: roots, Succeeded: succeeded}
 	if feedback != nil {
-		scan.Coverage = feedback.coverage
+		scan.Coverage = feedback.coverage.json()
 		scan.AffectedReleases = feedback.affectedReleases
 		scan.Files = slices.Collect(maps.Values(feedback.observedFiles))
 	}
@@ -117,12 +117,12 @@ func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, r
 }
 
 // 记下写入前的发行，才能看到局部扫描中成员转移或删除后留下的发行。
-func (f *scanFeedback) rememberCoveredReleases(ctx context.Context) error {
-	if f.coverage == nil {
+func (f *scanFeedback) rememberCoveredReleases(ctx context.Context, coverage scanCoverage) error {
+	if coverage == nil {
 		return nil
 	}
 	rows, err := f.executor.QueryContext(ctx, `SELECT DISTINCT release_id::text FROM curation_scan_files
-	WHERE ($1::jsonb->root_id::text) ? regexp_replace(path,'(^|/)[^/]*$','')`, f.coverage)
+	WHERE ($1::jsonb->root_id::text) ? regexp_replace(path,'(^|/)[^/]*$','')`, coverage.json())
 	if err != nil {
 		return err
 	}
@@ -135,6 +135,25 @@ func (f *scanFeedback) rememberCoveredReleases(ctx context.Context) error {
 		f.affectedReleases = append(f.affectedReleases, id)
 	}
 	return rows.Err()
+}
+
+// 在写入目录之前补记新发现的 CUE 父目录，缺失对账和成员确认使用同一份范围。
+func (f *scanFeedback) extendCueCoverage(ctx context.Context, root registeredRoot, added []string) error {
+	f.coverage[root.ID] = root.directories
+	var files int64
+	for _, dir := range added {
+		if listing := root.state.preview[dir]; listing != nil {
+			files += listing.files
+		}
+	}
+	if files > 0 {
+		f.counts[f.current].files += files
+		f.progress.Total += files
+		*f.progress.FilesTotal += files
+		f.denominator = *f.progress.FilesTotal
+		f.weight = f.counts[f.current].files
+	}
+	return f.rememberCoveredReleases(ctx, scanCoverage{root.ID: added})
 }
 
 // StartCurationConfirmation 在扫描锁内领取仍到期的成员窗口，与启动扫描同事务。

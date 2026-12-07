@@ -33,6 +33,7 @@ import (
 )
 
 type registeredRoot struct {
+	state              *rootDirectoryScan
 	published          *publishedUpload
 	revision           int64
 	baseline, lastPoll sql.NullTime
@@ -153,16 +154,16 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		roots = nil
 	}
 	feedback := newScanFeedback(service, executor, scanID, roots)
-	if loadError == nil {
-		loadError = feedback.rememberCoveredReleases(scanContext)
+	if loadError == nil && !service.countScanRoots(scanContext, executor, scanID, roots, feedback) {
+		outcome.Complete = false
+	}
+	if loadError == nil && scanContext.Err() == nil {
+		loadError = prepareDirectoryTargets(scanContext, executor, scanID, roots, options, feedback)
 		if loadError != nil {
 			outcome.Complete = false
 			outcome.Failed = true
 			roots = nil
 		}
-	}
-	if loadError == nil && !service.countScanRoots(scanContext, executor, scanID, roots, feedback) {
-		outcome.Complete = false
 	}
 	rootIDs := make([]string, 0, len(roots))
 	for index, root := range roots {
@@ -170,7 +171,9 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			outcome.Complete = false
 			break
 		}
-		rootIDs = append(rootIDs, root.ID)
+		if root.directories == nil || len(root.directories) != 0 || root.published != nil {
+			rootIDs = append(rootIDs, root.ID)
+		}
 		feedback.selectRoot(index, root)
 		feedback.weight = feedback.counts[index].files
 		if feedback.progress.FilesTotal != nil && *feedback.progress.FilesTotal == 0 {
@@ -183,7 +186,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			if errors.Is(rootError, errStagingCleanup) {
 				break
 			}
-		} else if root.directories == nil {
+		} else if root.wholeRequest() {
 			feedback.completedWholeRoots = append(feedback.completedWholeRoots, root)
 		}
 		if scanContext.Err() == nil {
@@ -298,14 +301,14 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 		status = "canceled"
 	}
 	feedback := feedbackArg(feedbacks)
-	if scanStatusAllowsMissingReconciliation(status) {
+	if scanStatusAllowsMissingReconciliation(status) && len(rootIDs) > 0 {
 		var changes *ingest.ScanFeedback
 		if feedback != nil {
 			changes = feedback.changes
 		}
 		var directories []byte
 		if feedback != nil {
-			directories = feedback.coverage
+			directories = feedback.coverage.json()
 		}
 		if err := ingest.MarkMissingInDirectories(ctx, transaction, scanID, rootIDs, directories, changes); err != nil {
 			return "", err
@@ -328,6 +331,11 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 			}
 			if _, err := transaction.ExecContext(ctx, `UPDATE library_roots SET watch_baseline_at=now() WHERE id=$1 AND revision=$2 AND status='active'`, root.ID, root.revision); err != nil {
 				return "", err
+			}
+			if status == "succeeded" {
+				if err := root.publishDirectories(ctx, transaction, scanID); err != nil {
+					return "", err
+				}
 			}
 		}
 	}
@@ -407,6 +415,9 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		}
 		return errors.New("root unavailable")
 	}
+	if root.state != nil && root.directories != nil && len(root.directories) == 0 {
+		return service.checkEmptyRoot(ctx, executor, scanID, root, &scanPipeline{})
+	}
 	complete := feedback == nil || feedback.counts[feedback.current].complete
 	var processingError error
 	processingErrorCount := 0
@@ -427,7 +438,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	defer pipeline.scheduleWaitingFiles()
 	defer pipeline.pool.Close()
 	var lyricsIndex sidecarLyricsIndex
-	err := root.walk(func(path string, entry fs.DirEntry, walkError error) error {
+	err := root.walkScan(ctx, executor, scanID, feedback, func(path string, entry fs.DirEntry, walkError error) error {
 		if err := ctx.Err(); err != nil {
 			complete = false
 			return err
@@ -534,17 +545,11 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		if !registeredRootAvailable(root.Path) {
 			return errors.Join(errors.New("root unavailable before organizing"), service.recordDiagnosticWith(ctx, executor, scanID, "", "root_unavailable", "注册目录当前不可用"))
 		}
-		if root.directories == nil && pipeline.seen == 0 && !pipeline.walkErrorSeen && !pipeline.excludedHit {
-			present, err := ingest.RootHasPresentTracks(ctx, executor, root.ID)
-			if err != nil {
-				return errors.Join(err, service.recordDiagnosticWith(ctx, executor, scanID, "", "database_error", "无法读取目录来源"))
-			}
-			if present {
-				return errors.Join(errors.New("empty root"), service.recordDiagnosticWith(ctx, executor, scanID, "", "root_empty", "目录是空的，可能还没挂载"))
-			}
+		if err := service.checkEmptyRoot(ctx, executor, scanID, root, pipeline); err != nil {
+			return err
 		}
-		if root.directories == nil && !pipeline.walkErrorSeen {
-			cache.cleanup(ctx)
+		if root.wholeRequest() && !pipeline.walkErrorSeen {
+			cache.cleanup(ctx, root.directories)
 		}
 		if alignErr := ingest.AlignCueStagingScopes(ctx, executor, scanID, root.ID); alignErr != nil {
 			complete = false
@@ -616,8 +621,8 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				}
 			}
 			feedback.checkHeldFiles(root)
-			if root.directories == nil && !pipeline.walkErrorSeen && ctx.Err() == nil {
-				if err := ingest.CleanupCandidateStates(ctx, executor, scanID, root.ID); err != nil {
+			if root.wholeRequest() && !pipeline.walkErrorSeen && ctx.Err() == nil {
+				if err := ingest.CleanupCandidateStates(ctx, executor, scanID, root.ID, root.directories); err != nil {
 					service.warnCandidateState(scanID, root.ID, "cleanup")
 				}
 			}
@@ -645,6 +650,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	if !complete {
 		return errors.Join(errors.New("incomplete root"), processingError)
 	}
+	root.excludeUnstableDirectories(pipeline, feedback)
 	return nil
 }
 

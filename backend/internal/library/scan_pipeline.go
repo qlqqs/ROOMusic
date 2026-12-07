@@ -185,6 +185,18 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 		return slot, nil
 	}
 	slot.cue = &document
+	if state := pipeline.root.state; state != nil {
+		for _, ref := range document.Files {
+			if ref.Status == "present" {
+				if state.cueParents != nil {
+					state.cueParents[ingest.DirectoryOf(safeRelativePath(pipeline.root.Path, ref.ResolvedPath))] = true
+				}
+			} else if list := state.listed[ingest.DirectoryOf(slot.relative)]; list != nil {
+				// 引用尚未入库时，父文件的出现无法靠已有 CUE 关系通知 sheet 目录。
+				list.unread = true
+			}
+		}
+	}
 	parents := make(map[string]bool)
 	for _, reference := range document.Files {
 		if reference.Status != "present" || parents[reference.ResolvedPath] {

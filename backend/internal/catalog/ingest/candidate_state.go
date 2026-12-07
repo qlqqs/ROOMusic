@@ -91,11 +91,13 @@ func RecordCandidateState(ctx context.Context, database Execer, rootID, candidat
 
 // CleanupCandidateStates 删除本轮暂存中未出现的候选状态。
 // 调用方必须保证本根遍历完整、未取消，并在清理暂存之前调用。
-func CleanupCandidateStates(ctx context.Context, database Execer, scanID, rootID string) error {
+func CleanupCandidateStates(ctx context.Context, database Execer, scanID, rootID string, directories []string) error {
 	_, err := database.ExecContext(ctx, `DELETE FROM scan_candidate_states s
-		WHERE s.root_id=$2::uuid AND NOT EXISTS (
+		WHERE s.root_id=$2::uuid AND ($3::text[] IS NULL OR EXISTS (
+			SELECT FROM releases r WHERE r.id=s.release_id AND coalesce(r.relative_directory,'')=ANY($3)
+		)) AND NOT EXISTS (
 			SELECT 1 FROM scan_observations o
 			WHERE o.scan_run_id=$1::uuid AND o.root_id=s.root_id AND o.candidate_key=s.candidate_key
-		)`, scanID, rootID)
+		)`, scanID, rootID, directories)
 	return err
 }

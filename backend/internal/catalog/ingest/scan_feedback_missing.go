@@ -12,10 +12,10 @@ func MarkMissingSourcesWithFeedback(ctx context.Context, tx *sql.Tx, scanID stri
 }
 
 // MarkMissingInDirectories 在同一终态事务内更新本轮覆盖的来源和反馈。
-// directories 为根 ID 到直属目录数组的 JSON；nil 表示 rootIDs 各根均已遍历全树。
+// directories 按根 ID 指定直属目录数组；JSON null 代表该根整树，nil 参数代表所有指定根均已遍历全树。
 func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, rootIDs []string, directories []byte, feedback *ScanFeedback) error {
 	const missing = `FROM tracks t WHERE source_status='present' AND source_root_id=ANY($1::uuid[])
-	AND ($3::jsonb IS NULL OR ($3::jsonb->source_root_id::text) ? (` + trackDirectorySQL + `))
+	AND ($3::jsonb IS NULL OR ($3::jsonb->source_root_id::text)='null'::jsonb OR ($3::jsonb->source_root_id::text) ? (` + trackDirectorySQL + `))
 	AND observed_at<(SELECT started_at FROM scan_runs WHERE id=$2::uuid)`
 	if err := LockProjectionWrites(ctx, tx); err != nil {
 		return err
