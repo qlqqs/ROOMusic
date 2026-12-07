@@ -276,8 +276,23 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			a := assistAlbum("first", "Box/First", "Box First", "Two Voices", assistSong("take.flac", "Solo", "1"))
 			b := assistAlbum("second", "Box/Second", "Box Second", "Two Voices", assistSong("take.flac", "Duet", "1"))
-			app, admin := assistScanFixture(t, a, b)
+			app := newIntegrationTestApplication(t)
+			admin := app.createUser(t, "admin")
+			b3Root(t, app)
+			writeMetricSample(t, app.allowedRoot, a)
+			writeMetricSample(t, app.allowedRoot, b)
+			runScan(t, app, &admin)
+			mustExec(t, app, `UPDATE releases SET curation_changed_at=now()-interval '60 seconds'`)
+			// 先建立稳定发行与有效目录签名，后续归组写入和撤销均用增量扫描验证。
+			full := app.request(t, http.MethodPost, "/api/v1/scans", map[string]string{"mode": "full"}, &admin, nil)
+			requireStewardAPIStatus(t, full, http.StatusAccepted)
+			if status := waitForScanToFinish(t, app, decodeJSONMap(t, full)["id"].(string)); status != "succeeded" {
+				t.Fatalf("归组夹具的全量扫描终态 = %s", status)
+			}
 			const left, right = "Box/First/take.flac", "Box/Second/take.flac"
+			const memberSignatures = `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second') AND signature IS NOT NULL`
+			const currentMemberSignatures = memberSignatures + ` AND scan_run_id=(SELECT id FROM scan_runs ORDER BY started_at DESC LIMIT 1)`
+			b3RequireCount(t, app, 2, memberSignatures)
 			l, r := assistReleaseAt(t, app, left), assistReleaseAt(t, app, right)
 			if l == r {
 				t.Fatal("普通兄弟目录在脚本归组前应独立")
@@ -310,6 +325,7 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 			}{Files: files})
 			requireCurationOK(t, writer.SubmitLocal(ctx, curation.LocalInput{ItemID: item.ID, Decision: "apply", Grouping: grouping}))
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings WHERE jsonb_array_length(assignments)=2`)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second')`)
 			if got := assistSnapshot(t, app); got != before {
 				t.Fatalf("提交时已改变成员：%s -> %s", before, got)
 			}
@@ -353,6 +369,7 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 			}
 			if scenario != "未消费按条撤销" {
 				runScan(t, app, &admin)
+				b3RequireCount(t, app, 2, currentMemberSignatures)
 				if assistReleaseAt(t, app, left) != assistReleaseAt(t, app, right) {
 					t.Errorf("无文件变化的增量扫描未消费模型计划，实际 %s", assistSnapshot(t, app))
 				}
@@ -382,7 +399,9 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 				}
 			}
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM local_model_groupings`)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second')`)
 			runScan(t, app, &admin)
+			b3RequireCount(t, app, 2, currentMemberSignatures)
 			if assistReleaseAt(t, app, left) == assistReleaseAt(t, app, right) {
 				t.Error("撤销后的实际扫描仍按模型归组")
 			}

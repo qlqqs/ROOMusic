@@ -5,13 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
@@ -115,10 +112,7 @@ func (w *directoryWatcher) recordLocked(root *watchedRoot, event watchEvent, due
 	batch := &directoryBatch{removedTrees: map[string]bool{}, directories: map[string]bool{}, cookies: map[uint32]bool{}, due: due, waiting: waiting, whole: event.overflow}
 	for _, dir := range event.dirs {
 		batch.directories[dir] = true
-		batch.directories[albumDirectory(dir)] = true
-		if artworkSubdirectories[strings.ToLower(filepath.Base(dir))] {
-			batch.directories[ingest.DirectoryOf(dir)] = true
-		}
+		batch.directories[dependentAlbumDirectory(dir)] = true
 	}
 	if event.removedTree != "" {
 		batch.removedTrees[event.removedTree] = true

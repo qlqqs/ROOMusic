@@ -99,11 +99,11 @@ func TestPostgreSQLReleaseMergeRescanKeeps(t *testing.T) {
 	f := newMergeScanFixture(t, 3, 3)
 	original := presentTrackIDs(t, f.libraryFixture, f.root.ID)
 	f.merge()
-	requireScanStatus(t, runBorrowFullScan(t, f.libraryFixture, f.service, f.root), "succeeded")
+	scanDirectoryMode(t, f.service, ScanModeFull)
 	f.checkMerged(6, 2)
 	stats := f.scan()
-	if stats.CandidatesSkipped != 2 || stats.CandidatesWritten != 0 {
-		t.Fatalf("两侧均无修改，跳过=%d 写入=%d", stats.CandidatesSkipped, stats.CandidatesWritten)
+	if stats.CandidatesSkipped != 0 || stats.CandidatesWritten != 0 {
+		t.Fatalf("两侧目录未变，不应进入候选处理：候选跳过=%d 写入=%d", stats.CandidatesSkipped, stats.CandidatesWritten)
 	}
 	f.write("B", 1, 4)
 	f.scan()

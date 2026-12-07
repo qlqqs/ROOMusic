@@ -41,5 +41,12 @@ func IsDiscDirectory(name string) bool {
 	return ok || standaloneBonusDir(name)
 }
 
-// 虚拟轨由 sheet 负责枚举，单轨 CUE 的物理轨仍由其音频目录负责。
-const trackDirectorySQL = `regexp_replace(CASE WHEN t.source_kind='cue_virtual' THEN t.cue_sheet_path ELSE t.relative_path END, '(^|/)[^/]*$', '')`
+// TrackDirectorySQL 取 tracks 别名 t 的扫描目录：虚拟轨由 sheet 枚举，物理轨由音频目录枚举。
+const TrackDirectorySQL = `regexp_replace(CASE WHEN t.source_kind='cue_virtual' THEN t.cue_sheet_path ELSE t.relative_path END, '(^|/)[^/]*$', '')`
+
+// 扫描覆盖按根记录：整个参数为空表示全库整树，根的值为 JSON null 表示该根整树。
+func directoryCoveredSQL(parameter, root, directory string) string {
+	coverage := parameter + "::jsonb"
+	dirs := "(" + coverage + "->" + root + "::text)"
+	return "(" + coverage + " IS NULL OR " + dirs + "='null'::jsonb OR " + dirs + " ? (" + directory + "))"
+}

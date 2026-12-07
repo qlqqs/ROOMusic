@@ -39,10 +39,11 @@ func testParseCacheVersionUpgrade(t *testing.T, format bool) {
 	}
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "version-upgrade")
+	auditDirectoryStaging(t, fixture)
 	service := scannerTestApplication(fixture)
 	writeAudio(t, root, "Album/01.flac", audioFile{seed: 61, title: "One", album: "Album", track: 1})
 	writeLyricsMP3(t, root, "Other/02.mp3", "Two", "")
-	requireScanStatus(t, runTestScan(t, fixture, service, root), "succeeded")
+	scanDirectoryMode(t, service, ScanModeFull)
 	before := presentTrackIDs(t, fixture, root.ID)
 	statesBefore := readIncrementalTestCandidateStates(t, fixture, root)
 	if len(statesBefore) != 2 {
@@ -192,8 +193,9 @@ func runVersionUpgradedScan(t *testing.T, format bool) {
 	var logs bytes.Buffer
 	service := scannerTestApplication(fixture)
 	service.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	scan := runTestScan(t, fixture, service, root)
-	requireScanStatus(t, scan, "succeeded")
+	scan := scanDirectoryMode(t, service, ScanModeIncremental)
+	requireDirectoryPruningPaths(t, fixture, scan.ID, root, "Album/01.flac", "Other/02.mp3")
+	requireDirectorySignatures(t, fixture, root, scan.ID, "", "Album", "Other")
 	found := false
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
 		var summary struct {
@@ -258,7 +260,7 @@ func TestPostgreSQLScanGroupingVersionTwelveToThirteen(t *testing.T) {
 	assertIncrementalTestCandidateRewrites(t, before, state, release)
 	requireTrackAt(t, presentTrackIDs(t, f, root.ID), "Album/One.flac", ids["Album/One.flac"])
 	_, repeated := runIncrementalTestScan(t, service, logs, root)
-	if repeated.FilesParsed != 0 || repeated.ParseCacheHits != 1 || repeated.CandidatesWritten != 0 || repeated.CandidatesSkipped != 1 ||
+	if repeated.FilesParsed != 0 || repeated.ParseCacheHits != 0 || repeated.CandidatesWritten != 0 || repeated.CandidatesSkipped != 0 ||
 		!reflect.DeepEqual(state, readIncrementalTestCandidateStates(t, f, root)) {
 		t.Errorf("升级后再次未变应跳过：%+v", repeated)
 	}

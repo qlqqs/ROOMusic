@@ -269,7 +269,7 @@ func TestPostgreSQLIncrementalParseCacheSecondScanPreservesIdentityAndReport(t *
 	}
 
 	scan, second := runIncrementalTestScan(t, service, logs, root)
-	if second.FilesParsed != 0 || second.ParseCacheHits != 3 || second.ParseCacheWrites != 0 || second.CandidatesWritten != 0 || second.CandidatesSkipped != 2 {
+	if second.FilesParsed != 0 || second.ParseCacheHits != 0 || second.ParseCacheWrites != 0 || second.CandidatesWritten != 0 || second.CandidatesSkipped != 0 {
 		t.Fatalf("未变音频不应重新解析或覆盖缓存：%+v", second)
 	}
 	if after := readIncrementalTestTracks(t, fixture, root); !reflect.DeepEqual(before, after) {
@@ -282,15 +282,13 @@ func TestPostgreSQLIncrementalParseCacheSecondScanPreservesIdentityAndReport(t *
 	if len(cacheAfter) != 3 {
 		t.Fatalf("第二扫丢失缓存：%+v", cacheAfter)
 	}
-	for path, entry := range cacheAfter {
-		if entry.SeenScanID != scan.ID || !entry.UpdatedAt.Equal(cacheBefore[path].UpdatedAt) {
-			t.Fatalf("缓存命中应只更新存活标记：%s %+v", path, entry)
-		}
+	if !reflect.DeepEqual(cacheAfter, cacheBefore) {
+		t.Fatalf("未变目录的解析缓存发生变化：前=%+v 后=%+v", cacheBefore, cacheAfter)
 	}
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1::uuid AND source_status='missing'`, 0, root.ID)
 	report := incrementalTestReport(t, service, scan.ID)
-	if report.Albums != (ScanReportCounts{}) || report.Tracks != (ScanReportCounts{}) || report.Files.Processed != 3 || report.Files.Counted != 3 {
-		t.Fatalf("缓存命中应保持处理计数且报告零变化：%+v", report)
+	if report.Albums != (ScanReportCounts{}) || report.Tracks != (ScanReportCounts{}) || report.Files.Processed != 0 || report.Files.Counted != 3 {
+		t.Fatalf("目录跳过应计数但不处理文件且报告零变化：%+v", report)
 	}
 
 	for _, mutation := range []struct {
@@ -317,7 +315,7 @@ func TestPostgreSQLIncrementalParseCacheSecondScanPreservesIdentityAndReport(t *
 			statesBefore := readIncrementalTestCandidateStates(t, fixture, root)
 			mutation.apply()
 			_, summary := runIncrementalTestScan(t, service, logs, root)
-			if summary.FilesParsed != 0 || summary.ParseCacheHits != 3 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 1 {
+			if summary.FilesParsed != 0 || summary.ParseCacheHits != 2 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 0 {
 				t.Fatalf("附属文件变化应只重写所在候选，不重新解析：%+v", summary)
 			}
 			assertIncrementalTestCandidateRewrites(t, statesBefore, readIncrementalTestCandidateStates(t, fixture, root), before["Album/01.flac"].ReleaseID)
@@ -366,7 +364,7 @@ func TestPostgreSQLIncrementalParseCacheTagMtimeChangeOnlyReparsesChangedFile(t 
 	if scan.SkippedFiles == nil || *scan.SkippedFiles != 0 {
 		t.Fatalf("缓存命中不应跳过不可读的音频：%+v", scan)
 	}
-	if summary.FilesParsed != 1 || summary.ParseCacheHits != 2 || summary.ParseCacheWrites != 1 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 1 {
+	if summary.FilesParsed != 1 || summary.ParseCacheHits != 1 || summary.ParseCacheWrites != 1 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 0 {
 		t.Fatalf("只应重解析改标签的音频：%+v", summary)
 	}
 	assertIncrementalTestCandidateRewrites(t, statesBefore, readIncrementalTestCandidateStates(t, fixture, root), before[changed].ReleaseID)
@@ -387,8 +385,12 @@ func TestPostgreSQLIncrementalParseCacheTagMtimeChangeOnlyReparsesChangedFile(t 
 	cacheAfter := readIncrementalTestCache(t, fixture, root)
 	for path, old := range cacheBefore {
 		current := cacheAfter[path]
-		if current.SeenScanID != scan.ID {
-			t.Fatalf("缓存未记本轮存活：%s %+v", path, current)
+		wantSeen := scan.ID
+		if path == "Other/01.flac" {
+			wantSeen = old.SeenScanID
+		}
+		if current.SeenScanID != wantSeen {
+			t.Fatalf("缓存存活标记不符：%s %+v，期望 %s", path, current, wantSeen)
 		}
 		if path == changed {
 			if current.Observation.Title != "Fresh 2" || current.Size != old.Size || !current.ModifiedAt.Equal(modifiedAt) {
@@ -403,7 +405,7 @@ func TestPostgreSQLIncrementalParseCacheTagMtimeChangeOnlyReparsesChangedFile(t 
 		t.Fatalf("新标签未入库：title=%q err=%v", title, err)
 	}
 	report := incrementalTestReport(t, service, scan.ID)
-	if report.Tracks != (ScanReportCounts{Updated: 1}) || report.Files.Processed != 3 {
+	if report.Tracks != (ScanReportCounts{Updated: 1}) || report.Files.Processed != 2 {
 		t.Fatalf("改标签应只报告一轨更新：%+v", report)
 	}
 }
@@ -578,6 +580,8 @@ func TestPostgreSQLIncrementalParseCacheCueWithoutArtworkDoesNotOpenParents(t *t
 			}
 		})
 	}
+	// 普通文本文件触发目录扫描，保留本用例对 CUE 缓存命中的验证。
+	writeFixtureFile(t, root, "Sheets/notes.txt", []byte("synthetic notes"))
 	scan, second := runIncrementalTestScan(t, service, logs, root)
 	if scan.SkippedFiles == nil || *scan.SkippedFiles != 0 {
 		t.Fatalf("缓存命中不应跳过不可读的音频：%+v", scan)
@@ -604,7 +608,7 @@ func TestPostgreSQLIncrementalParseCacheCompleteTraversalCleansDeletedFile(t *te
 	service, logs := newIncrementalTestService(t, fixture)
 	writeAudio(t, root, "Album/01.flac", audioFile{seed: 1, title: "Keep", album: "Album", track: 1})
 	writeAudio(t, root, "Other/02.flac", audioFile{seed: 2, title: "Delete", album: "Other", track: 2})
-	runIncrementalTestScan(t, service, logs, root)
+	first, _ := runIncrementalTestScan(t, service, logs, root)
 	before := readIncrementalTestTracks(t, fixture, root)
 	if cache := readIncrementalTestCache(t, fixture, root); len(cache) != 2 {
 		t.Fatalf("首扫缓存未写入：%+v", cache)
@@ -618,8 +622,8 @@ func TestPostgreSQLIncrementalParseCacheCompleteTraversalCleansDeletedFile(t *te
 		t.Fatal(err)
 	}
 	scan, summary := runIncrementalTestScan(t, service, logs, root)
-	if summary.FilesParsed != 0 || summary.ParseCacheHits != 1 || summary.ParseCacheWrites != 0 {
-		t.Fatalf("删除来源后只应命中幸存文件：%+v", summary)
+	if summary.FilesParsed != 0 || summary.ParseCacheHits != 0 || summary.ParseCacheWrites != 0 {
+		t.Fatalf("删除来源后应跳过未变目录：%+v", summary)
 	}
 	statesAfter := readIncrementalTestCandidateStates(t, fixture, root)
 	if len(statesAfter) != 1 {
@@ -631,7 +635,7 @@ func TestPostgreSQLIncrementalParseCacheCompleteTraversalCleansDeletedFile(t *te
 		}
 	}
 	cache := readIncrementalTestCache(t, fixture, root)
-	if len(cache) != 1 || cache["Album/01.flac"].SeenScanID != scan.ID {
+	if len(cache) != 1 || cache["Album/01.flac"].SeenScanID != first.ID {
 		t.Fatalf("完整遍历后未删除消失缓存或丢失幸存缓存：%+v", cache)
 	}
 	after := readIncrementalTestTracks(t, fixture, root)
@@ -640,7 +644,7 @@ func TestPostgreSQLIncrementalParseCacheCompleteTraversalCleansDeletedFile(t *te
 	}
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE id=$1::uuid AND source_status='missing'`, 1, before["Other/02.flac"].ID)
 	report := incrementalTestReport(t, service, scan.ID)
-	if report.Tracks != (ScanReportCounts{Missing: 1}) || report.Files.Processed != 1 {
+	if report.Tracks != (ScanReportCounts{Missing: 1}) || report.Files.Processed != 0 {
 		t.Fatalf("删除文件的报告不符：%+v", report)
 	}
 }

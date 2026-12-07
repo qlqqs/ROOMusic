@@ -130,8 +130,8 @@ func TestPostgreSQLScanModeEmptyBodyMatchesIncremental(t *testing.T) {
 					summary = event
 				}
 			}
-			if summary == nil || summary["mode"] != "incremental" || summary["files_parsed"] != float64(0) || summary["parse_cache_hits"] != float64(1) {
-				t.Fatalf("空请求体、空对象和显式 incremental 都应命中缓存而不解析：%v", summary)
+			if summary == nil || summary["mode"] != "incremental" || summary["files_parsed"] != float64(0) || summary["parse_cache_hits"] != float64(0) {
+				t.Fatalf("空请求体、空对象和显式 incremental 都应跳过未变目录：%v", summary)
 			}
 			var storedMode string
 			if err := application.database.QueryRow(`SELECT scan_mode FROM scan_runs WHERE id=$1::uuid`, scanID).Scan(&storedMode); err != nil {

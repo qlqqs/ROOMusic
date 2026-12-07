@@ -469,6 +469,7 @@ func (scanCancellationTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.Trace
 func TestPostgreSQLCancelDuringCandidateTransactionFinalizesAndReleasesHolder(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "cancel-during-candidate")
+	auditDirectoryStaging(t, fixture)
 	const removed = "Old/01.flac"
 	writeAudio(t, root, removed, audioFile{seed: 1, title: "Old Track", album: "Old Album", track: 1})
 	boundaryCompletedScan(t, scannerTestApplication(fixture))
@@ -543,6 +544,10 @@ func TestPostgreSQLCancelDuringCandidateTransactionFinalizesAndReleasesHolder(t 
 	}
 	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), removed, oldTrackID)
 
-	boundaryCompletedScan(t, service)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM library_directory_states WHERE root_id=$1
+		AND scan_run_id=$2 AND signature IS NOT NULL`, 0, root.ID, started.Scan.ID)
+	retry := boundaryCompletedScan(t, service)
+	requireDirectoryPruningPaths(t, fixture, retry, root, "New/01.flac")
+	requireDirectorySignatures(t, fixture, root, retry, "", "New", "Old")
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE id=$1 AND source_status='missing'`, 1, oldTrackID)
 }

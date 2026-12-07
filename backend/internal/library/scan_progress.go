@@ -92,7 +92,7 @@ func (f *scanFeedback) setCoverage(roots []registeredRoot) {
 	var partial bool
 	for _, root := range roots {
 		dirs[root.ID] = root.directories
-		partial = partial || root.directories != nil
+		partial = partial || root.scope != scanWholeTree
 	}
 	if partial {
 		f.coverage = dirs
@@ -286,7 +286,7 @@ func (service *Service) countScanRoots(ctx context.Context, executor scanExecuto
 		if root.filter.exclusions == nil {
 			root.filter = newScanFilter(root.Exclusions)
 		}
-		if root.directories == nil {
+		if root.scope == scanWholeTree {
 			root.state = &rootDirectoryScan{preview: directoryInventory{}, listed: directoryInventory{}}
 		}
 		if !registeredRootAvailable(root.Path) {

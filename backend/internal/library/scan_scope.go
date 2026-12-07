@@ -14,6 +14,29 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
 
+// 登记根默认遍历整树；局部覆盖由目标选择或签名比对显式设置。
+type rootScanScope uint8
+
+const (
+	scanWholeTree rootScanScope = iota
+	scanChangedDirectories
+	scanUnchangedRoot
+	scanSpecifiedDirectories
+)
+
+func (scope rootScanScope) wholeRequest() bool { return scope != scanSpecifiedDirectories }
+
+func (root registeredRoot) hasReconciliationScope() bool {
+	switch root.scope {
+	case scanUnchangedRoot:
+		return false
+	case scanSpecifiedDirectories:
+		return len(root.directories) > 0 || root.published != nil
+	default:
+		return true
+	}
+}
+
 // nil 范围表示全库；根条目的 nil directories 表示该根整树。
 // revision 绑定发起事件时的登记记录，改址后的根不接收旧事件。
 type scanTarget struct {
@@ -31,6 +54,14 @@ func albumDirectory(dir string) string {
 		return ingest.DirectoryOf(dir)
 	}
 	return dir
+}
+
+// 文件夹封面和多碟的更动都要重扫所属专辑目录。
+func dependentAlbumDirectory(dir string) string {
+	if artworkSubdirectories[strings.ToLower(filepath.Base(dir))] {
+		return ingest.DirectoryOf(dir)
+	}
+	return albumDirectory(dir)
 }
 
 // 局部遍历从登记根逐段校验，避免队列中的旧目录在执行前被换成链接。
@@ -63,7 +94,7 @@ func (root registeredRoot) directoryExists(dir string) (bool, error) {
 }
 
 func (root registeredRoot) walk(listing directoryInventory, visit fs.WalkDirFunc) error {
-	if root.directories == nil {
+	if root.scope == scanWholeTree {
 		return filepath.WalkDir(root.Path, func(path string, entry fs.DirEntry, walkErr error) error {
 			if listing == nil || walkErr != nil {
 				return visit(path, entry, walkErr)
@@ -189,8 +220,8 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 			SELECT DISTINCT regexp_replace(cue_sheet_path,'(^|/)[^/]*$','') AS sheet,
 			regexp_replace(coalesce(cue_parent_relative_path,relative_path),'(^|/)[^/]*$','') AS parent
 			FROM tracks WHERE source_root_id=$1::uuid AND source_status='present' AND cue_sheet_path IS NOT NULL
-		) SELECT sheet FROM refs WHERE parent=ANY($2::text[]) UNION SELECT parent FROM refs WHERE sheet=ANY($2::text[]) UNION SELECT coalesce(nullif(d,'.'),'') FROM local_model_groupings g CROSS JOIN LATERAL unnest(g.directories) d
-			WHERE g.root_id=$1 AND g.directories && array_replace($2::text[],'','.')`, root.ID, batch)
+		) SELECT sheet FROM refs WHERE parent=ANY($2::text[]) UNION SELECT parent FROM refs WHERE sheet=ANY($2::text[]) UNION SELECT unnest(`+ingest.GroupingScanDirectoriesSQL("g.directories")+`) FROM local_model_groupings g
+			WHERE g.root_id=$1 AND `+ingest.GroupingScanDirectoriesSQL("g.directories")+` && $2::text[]`, root.ID, batch)
 		if err != nil {
 			return nil, err
 		}
@@ -200,7 +231,9 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 		}
 		queue = append(queue, dependencies...)
 	}
-	return slices.Sorted(maps.Keys(dirs)), nil
+	result := slices.AppendSeq(make([]string, 0, len(dirs)), maps.Keys(dirs))
+	slices.Sort(result)
+	return result, nil
 }
 
 func readScanDirectories(rows *sql.Rows) ([]string, error) {
@@ -234,12 +267,14 @@ func scopedRoots(ctx context.Context, db scanExecutor, roots []registeredRoot, t
 			if err != nil {
 				return nil, err
 			}
+			root.scope = scanSpecifiedDirectories
 			root.directories = dirs
 		} else if target.directories != nil {
 			dirs, err := root.expandDirectories(ctx, db, target)
 			if err != nil {
 				return nil, err
 			}
+			root.scope = scanSpecifiedDirectories
 			root.directories = dirs
 		}
 		root.published = target.published

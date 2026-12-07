@@ -33,6 +33,7 @@ import (
 )
 
 type registeredRoot struct {
+	scope              rootScanScope
 	state              *rootDirectoryScan
 	published          *publishedUpload
 	revision           int64
@@ -171,7 +172,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			outcome.Complete = false
 			break
 		}
-		if root.directories == nil || len(root.directories) != 0 || root.published != nil {
+		if root.hasReconciliationScope() {
 			rootIDs = append(rootIDs, root.ID)
 		}
 		feedback.selectRoot(index, root)
@@ -186,7 +187,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			if errors.Is(rootError, errStagingCleanup) {
 				break
 			}
-		} else if root.wholeRequest() {
+		} else if root.scope.wholeRequest() {
 			feedback.completedWholeRoots = append(feedback.completedWholeRoots, root)
 		}
 		if scanContext.Err() == nil {
@@ -415,7 +416,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		}
 		return errors.New("root unavailable")
 	}
-	if root.state != nil && root.directories != nil && len(root.directories) == 0 {
+	if root.scope == scanUnchangedRoot {
 		return service.checkEmptyRoot(ctx, executor, scanID, root, &scanPipeline{})
 	}
 	complete := feedback == nil || feedback.counts[feedback.current].complete
@@ -548,7 +549,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		if err := service.checkEmptyRoot(ctx, executor, scanID, root, pipeline); err != nil {
 			return err
 		}
-		if root.wholeRequest() && !pipeline.walkErrorSeen {
+		if root.scope.wholeRequest() && !pipeline.walkErrorSeen {
 			cache.cleanup(ctx, root.directories)
 		}
 		if alignErr := ingest.AlignCueStagingScopes(ctx, executor, scanID, root.ID); alignErr != nil {
@@ -617,7 +618,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				captureProcessingError(evidenceErr)
 			}
 			feedback.checkHeldFiles(root)
-			if root.wholeRequest() && !pipeline.walkErrorSeen && ctx.Err() == nil {
+			if root.scope.wholeRequest() && !pipeline.walkErrorSeen && ctx.Err() == nil {
 				if err := ingest.CleanupCandidateStates(ctx, executor, scanID, root.ID, root.directories); err != nil {
 					service.warnCandidateState(scanID, root.ID, "cleanup")
 				}

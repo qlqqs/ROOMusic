@@ -73,7 +73,7 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 ), signatures AS (
  SELECT release_id,sha256(convert_to(jsonb_agg(jsonb_build_array(root_id,path,size)
  ORDER BY root_id,path COLLATE "C",size)::text,'UTF8')) AS signature,bool_or(blocked) AS blocked,bool_or(moved) AS moved
-  ,bool_and(root_id=ANY($2::uuid[]) AND ($5::jsonb IS NULL OR ($5::jsonb->root_id::text)='null'::jsonb OR ($5::jsonb->root_id::text) ? regexp_replace(path,'(^|/)[^/]*$',''))) AS covered
+  ,bool_and(root_id=ANY($2::uuid[]) AND `+directoryCoveredSQL("$5", "root_id", "regexp_replace(path,'(^|/)[^/]*$','')")+`) AS covered
  FROM members GROUP BY release_id
 ),
 -- 迁移时只能取得父音频大小。按同一份成员和现存音频大小还原旧摘要，
