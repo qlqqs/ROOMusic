@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/library-scan-verification.md", "reason": "扫描验证方法与定向用例"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "数据库语句与迁移验证"}
-{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "核对 deferred 封面行为不回退"}
-{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "核对终态写入与连接保持"}
-{"file": ".trellis/spec/backend/core0-runtime-contracts.md", "reason": "pg_dump 参数合同（第 139 行）"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量检查"}
