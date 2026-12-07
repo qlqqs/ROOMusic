@@ -250,7 +250,7 @@ func borrowFingerprints(ctx context.Context, database StagingDB, scanID, rootID 
         FROM tracks t
         WHERE t.source_root_id=$2::uuid AND t.source_status='present'
           AND t.content_fingerprint IS NOT NULL AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
-          AND ($3::text[] IS NULL OR `+trackDirectorySQL+`=ANY($3))
+          AND ($3::text[] IS NULL OR `+TrackDirectorySQL+`=ANY($3))
           AND NOT `+heldSourceMatches+`
           AND NOT EXISTS (SELECT 1 FROM scan_observations used
               WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.matched_track_id=t.id)
@@ -426,7 +426,7 @@ const (
 		       CASE WHEN t.source_kind='cue_virtual' THEN t.cue_end_frames END AS end_frames
 		FROM tracks t
 		WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND t.content_fingerprint IS NOT NULL
-		  AND ($3::text[] IS NULL OR ` + trackDirectorySQL + `=ANY($3))
+		  AND ($3::text[] IS NULL OR ` + TrackDirectorySQL + `=ANY($3))
           AND NOT ` + heldSourceMatches + `
 		  AND NOT EXISTS (SELECT 1 FROM scan_observations used
 		                  WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.planned_track_id=t.id)

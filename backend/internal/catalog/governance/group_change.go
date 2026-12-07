@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
@@ -193,6 +194,9 @@ func GroupChangeExecutor(request GroupChangeRequest) operations.Executor {
 			Targets:          releaseTargets(request.ReleaseID),
 			ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
 			AfterRecord: func(ctx context.Context, tx *sql.Tx) error {
+				if err := ingest.InvalidateDirectoryStates(ctx, tx, ingest.DirectoryStateScope{GroupChangeOperationID: operationID}); err != nil {
+					return err
+				}
 				return projections.RefreshGroups(ctx, tx, request.ReleaseID, []string{current, target})
 			},
 			Before: groupRecordState{GroupID: current, GroupTitle: currentTitle},

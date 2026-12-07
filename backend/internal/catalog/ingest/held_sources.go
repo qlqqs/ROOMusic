@@ -55,7 +55,7 @@ func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID st
  )
  INSERT INTO scan_held_sources(scan_run_id,root_id,kind,relative_path)
  SELECT $1,$2,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
- AND (`+trackDirectorySQL+`=ANY($3) OR t.relative_path IN (SELECT relative_path FROM discarded))
+ AND (`+TrackDirectorySQL+`=ANY($3) OR t.relative_path IN (SELECT relative_path FROM discarded))
  ON CONFLICT DO NOTHING`, scanID, rootID, directories)
 	return err
 }

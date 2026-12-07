@@ -142,11 +142,6 @@ func groupFingerprint(key string, rows []groupPlacement) string {
 	}
 	return operations.Fingerprint([]any{key, positions})
 }
-func invalidateGroupingDirectories(ctx context.Context, tx *sql.Tx, root string, directories []string) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM library_directory_states WHERE root_id=$1 AND directory=ANY(array_replace($2::text[],'.',''))`, root, directories)
-	return err
-}
-
 func storeGroup(ctx context.Context, tx *sql.Tx, g groupingState) error {
 	raw, err := json.Marshal(g.Rows)
 	if err != nil {
@@ -230,7 +225,7 @@ func saveLocalGrouping(ctx context.Context, tx *sql.Tx, lock *governance.LockedA
 	if err = storeGroup(ctx, tx, after); err != nil {
 		return out, err
 	}
-	if err = invalidateGroupingDirectories(ctx, tx, root, append(slices.Clone(before.Dirs), after.Dirs...)); err != nil {
+	if err = ingest.InvalidateDirectoryStates(ctx, tx, ingest.DirectoryStateScope{RootID: root, Directories: append(slices.Clone(before.Dirs), after.Dirs...)}); err != nil {
 		return out, err
 	}
 	if err = requestGroupScan(ctx, tx, after, immediate); err != nil {
@@ -273,7 +268,7 @@ func (k LocalGroupingOperations) Revert(ctx context.Context, tx *sql.Tx, id stri
 			return out, err
 		}
 	}
-	if err = invalidateGroupingDirectories(ctx, tx, after.Root, append(slices.Clone(before.Dirs), after.Dirs...)); err != nil {
+	if err = ingest.InvalidateDirectoryStates(ctx, tx, ingest.DirectoryStateScope{RootID: after.Root, Directories: append(slices.Clone(before.Dirs), after.Dirs...)}); err != nil {
 		return out, err
 	}
 	var origin operations.Origin

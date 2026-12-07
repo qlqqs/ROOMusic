@@ -157,7 +157,7 @@ func TestPostgreSQLExternalLyricsIncrementalAndCredits(t *testing.T) {
 			before := lyricsDirectorySnapshot(t, root.Path)
 			_, summary := runIncrementalTestScan(t, service, logs, root)
 			requireLyricsDirectoryUnchanged(t, root.Path, before)
-			if summary.FilesParsed != 0 || summary.ParseCacheHits != 3 || summary.ParseCacheWrites != 0 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 1 {
+			if summary.FilesParsed != 0 || summary.ParseCacheHits != 2 || summary.ParseCacheWrites != 0 || summary.CandidatesWritten != 1 || summary.CandidatesSkipped != 0 {
 				t.Fatalf("只改歌词的增量摘要错误：%+v", summary)
 			}
 			if after := presentTrackIDs(t, fixture, root.ID); !reflect.DeepEqual(ids, after) {

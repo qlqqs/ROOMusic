@@ -249,13 +249,13 @@ func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootI
  LEFT JOIN scan_observations s ON s.scan_run_id=$1 AND s.root_id=$2 AND s.relative_path=f.path
  WHERE s.relative_path IS NULL OR s.withheld OR s.source_size IS DISTINCT FROM f.size OR (extract(epoch FROM s.source_modified_at)*1000000)::bigint IS DISTINCT FROM f.modified OR s.cue_index_frames IS DISTINCT FROM f.cue_start OR s.cue_end_frames IS DISTINCT FROM f.cue_end)
  AND NOT EXISTS(SELECT FROM scan_observations s WHERE s.scan_run_id=$1 AND s.root_id=$2
- AND COALESCE(NULLIF(regexp_replace(s.fingerprint_path,'(^|/)[^/]*$',''),''),'.')=ANY(g.directories)
+ AND regexp_replace(s.fingerprint_path,'(^|/)[^/]*$','')=ANY(`+GroupingScanDirectoriesSQL("g.directories")+`)
  AND NOT (s.relative_path=ANY(g.other_paths))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f WHERE s.relative_path IN (f->>'path',f->>'file')))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f JOIN tracks t ON t.source_root_id=g.root_id AND t.relative_path=f->>'path'
  JOIN media m ON m.id=t.medium_id WHERE EXISTS(SELECT FROM release_merges x WHERE x.source_release_id=m.release_id OR x.target_release_id=m.release_id)
  OR EXISTS(SELECT FROM operations o WHERE o.target_id=m.release_id AND o.operation_type IN ('release_merge','release_group_change') AND
- ((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin->>'review_decision'='human') AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))))
+ `+manualGroupingDecisionSQL+` AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))))
  , positions AS (
  SELECT DISTINCT ON (o.id) o.id,p.directory_key,f FROM plans p CROSS JOIN LATERAL jsonb_array_elements(p.assignments) f
  JOIN scan_observations o ON o.scan_run_id=$1 AND o.root_id=$2 AND o.relative_path IN (f->>'path',f->>'file')

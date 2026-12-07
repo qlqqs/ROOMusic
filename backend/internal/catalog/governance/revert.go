@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -321,6 +322,9 @@ func (k groupChangeKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		TargetType: operations.TargetRelease, TargetID: original.TargetID,
 		ExpectedRevision: locked.revision, ResultRevision: locked.revision + 1,
 		AfterRecord: func(ctx context.Context, tx *sql.Tx) error {
+			if err := ingest.InvalidateDirectoryStates(ctx, tx, ingest.DirectoryStateScope{GroupChangeOperationID: original.ID}); err != nil {
+				return err
+			}
 			return projections.RefreshGroups(ctx, tx, original.TargetID, []string{locked.groupID, origin})
 		},
 		Before: groupRecordState{GroupID: locked.groupID, GroupTitle: currentTitle},
