@@ -1886,3 +1886,40 @@ search_library、list_albums 新增 where：all/any 两层、最多 8 个条件�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 116: 管家前端诊断：浏览器端全量记录与现场只读检查
+<!-- trellis-session: v=2 fp=209aab056cc98ea1 -->
+
+**Date**: 2026-12-07
+**Task**: 管家前端诊断：浏览器端全量记录与现场只读检查
+**Branch**: `qlqqs/steward-client-diagnostics`
+
+### Summary
+
+所有登录页面的请求、错误、操作轨迹与环境入库（迁移 0165，保留 30 天）；管家可对在线页面做固定的只读现场检查（含截图），对方页面不提示、有审计；删除旧 client-errors 接口
+
+### Main Changes
+
+- 后端 clientevents 包（入库、屏蔽、额度、清理、在线页面推送与现场检查）、结果回传接口、probe_client_page/list_client_pages 工具、事件流下发 diagnostics.probe
+- 前端 shared/diagnostics（网络、错误、媒体、控制台、操作、环境、记录器、现场检查、截图）；请求层记 invalid_response 带响应体开头
+- 凭据键名规则前后端各一份互指；私人查询由 steward、curation 各自导出；两个页面专用接口进 call_api 排除清单
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `40dc5252` | feat(diagnostics): 管家前端诊断：浏览器端全量记录与现场只读检查 |
+
+### Testing
+
+- [OK] go test ./internal/platform/diagnostics/... ./internal/zones/httpapi/... ./internal/steward/apitools/...；依赖门禁与路由覆盖通过
+- [OK] vitest：shared/diagnostics、query-cache-snapshot、request（91 通过）、api-contract（1079 通过）；tsc、eslint 通过；e2e client-diagnostics 2 例通过（在最后两处修正之前跑的）
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 推送 main 并按发版流程部署；有问题的反代实例更新后让管家查原因
