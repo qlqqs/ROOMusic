@@ -61,9 +61,30 @@ func feedbackCandidate(t *testing.T, db *sql.DB, scanID, rootID, releaseID strin
 	}
 	return organizeSingleCandidate(t, observations...)
 }
+func persistFeedbackFixture(ctx context.Context, db TxBeginner, scanID, root string, candidate OrganizedCandidate, f *ScanFeedback) (string, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err = LockProjectionWrites(ctx, tx); err != nil {
+		return "", err
+	}
+	if err = f.BeginCandidateBatch(ctx, tx); err != nil {
+		return "", err
+	}
+	saved, err := PersistCandidate(ctx, tx, scanID, root, PrepareCandidate(candidate, nil), f)
+	if err != nil {
+		return "", err
+	}
+	if err = FinishCandidateBatch(ctx, tx, []SavedCandidate{saved}, f); err != nil {
+		return "", err
+	}
+	return saved.ReleaseID, tx.Commit()
+}
 func feedbackPersist(t *testing.T, db *sql.DB, f *ScanFeedback, root string, c OrganizedCandidate) string {
 	t.Helper()
-	id, err := PersistCandidateWithFeedback(context.Background(), db, f.scanID, root, c, f)
+	id, err := persistFeedbackFixture(context.Background(), db, f.scanID, root, c, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +318,7 @@ func TestPostgreSQLScanFeedbackWriteFailurePreservesCandidate(t *testing.T) {
 	feedbackExec(t, db, `CREATE TRIGGER feedback_fault BEFORE INSERT ON scan_catalog_changes FOR EACH ROW EXECUTE FUNCTION reject_feedback()`)
 	f := NewScanFeedback(feedbackRun(t, db))
 	c := feedbackCandidate(t, db, f.scanID, root, "", nil, observation("album/a.flac", "A", 1))
-	release, err := PersistCandidateWithFeedback(context.Background(), db, f.scanID, root, c, f)
+	release, err := persistFeedbackFixture(context.Background(), db, f.scanID, root, c, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,7 +770,7 @@ func TestPostgreSQLScanFeedbackGovernanceChangedLockSetFallsBack(t *testing.T) {
 	}
 	finished := make(chan outcome, 1)
 	go func() {
-		id, err := PersistCandidateWithFeedback(ctx, conn, f.scanID, root, candidate, f)
+		id, err := persistFeedbackFixture(ctx, conn, f.scanID, root, candidate, f)
 		finished <- outcome{id, err}
 	}()
 	// 正式入口已经收集旧发行集合，并在第一次发行行锁处等待。

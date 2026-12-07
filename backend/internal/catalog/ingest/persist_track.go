@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -70,12 +69,8 @@ func loadTrackPlans(ctx context.Context, tx *sql.Tx, scanID, rootID string, cand
 }
 
 // persistTrack 按规划写入一条曲目并返回它的 ID：沿用规划指定的曲目（更新路径、来源身份与全部事实），或新建。
-// 写入前先腾出被别的曲目持有的来源身份，因此换内容与互换文件名都与处理顺序无关。
-func persistTrack(ctx context.Context, tx *sql.Tx, scanID, rootID, mediumID string, disc int, placed OrganizedTrack, observation SourceObservation, plan trackPlan, work WorkAssignment) (string, error) {
-	identity := SourceIdentityForObservation(rootID, observation)
-	if err := vacateSourceIdentity(ctx, tx, scanID, rootID, identity, plan.TrackID); err != nil {
-		return "", err
-	}
+// 调用方已腾出该来源身份。
+func persistTrack(ctx context.Context, tx *sql.Tx, rootID, mediumID, identity string, disc int, placed OrganizedTrack, observation SourceObservation, plan trackPlan, work WorkAssignment) (string, error) {
 	var scanTags []byte
 	artist := observation.Artist
 	if observation.ScanTags != nil {
@@ -116,30 +111,17 @@ func persistTrack(ctx context.Context, tx *sql.Tx, scanID, rootID, mediumID stri
 // vacateSourceIdentity 腾出被另一条曲目持有的来源身份：内容被替换的原曲目，或互换文件名时尚未改名的一方。
 // 被腾出的曲目失去来源身份；它若没有在本轮计划中被别的观察沿用，内容已不在该路径，同时置为 missing。
 // 计划由后续候选接手的曲目保持 present，扫描中途取消时，下一次完整遍历仍能把它放进消失集合重新配对。
-func vacateSourceIdentity(ctx context.Context, tx *sql.Tx, scanID, rootID, identity, plannedTrackID string) error {
-	rows, err := tx.QueryContext(ctx, `UPDATE tracks SET source_identity=NULL,
+func vacateSourceIdentity(ctx context.Context, tx *sql.Tx, scanID, rootID, identity, plannedTrackID string) (string, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, `UPDATE tracks SET source_identity=NULL,
 			source_status=CASE WHEN EXISTS (SELECT 1 FROM scan_observations planned
 				WHERE planned.scan_run_id=$3::uuid AND planned.root_id=$4::uuid AND planned.planned_track_id=tracks.id)
 				THEN source_status ELSE 'missing' END
-		WHERE source_identity=$1 AND id IS DISTINCT FROM $2::uuid RETURNING id::text`, identity, nullableString(plannedTrackID), scanID, rootID)
-	if err != nil {
-		return err
+		WHERE source_identity=$1 AND id IS DISTINCT FROM $2::uuid RETURNING id::text`, identity, nullableString(plannedTrackID), scanID, rootID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	return searchindex.RefreshTrackVisibility(ctx, tx, ids)
+	return id, err
 }
 
 func persistTrackFileIDs(ctx context.Context, tx *sql.Tx, trackID string, ids map[string][]string) error {

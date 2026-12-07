@@ -4,6 +4,7 @@ package projections
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
@@ -12,10 +13,36 @@ import (
 
 // Changes 列出事务触及的发行，以及确实改变艺人事实或搜索输入的对象。
 type Changes struct {
-	Releases       []string
-	ArtistReleases []string
-	SearchReleases []string
-	SearchTracks   []string
+	Releases         []string
+	ArtistReleases   []string
+	SearchReleases   []string
+	SearchTracks     []string
+	VisibilityTracks []string
+}
+
+// Union 按投影分别合并候选的影响范围，保证每个对象只发布一次。
+func Union(changes []Changes) Changes {
+	var out Changes
+	for _, c := range changes {
+		out.Releases = append(out.Releases, c.Releases...)
+		out.ArtistReleases = append(out.ArtistReleases, c.ArtistReleases...)
+		out.SearchReleases = append(out.SearchReleases, c.SearchReleases...)
+		out.SearchTracks = append(out.SearchTracks, c.SearchTracks...)
+		out.VisibilityTracks = append(out.VisibilityTracks, c.VisibilityTracks...)
+	}
+	unique := func(ids []string) []string {
+		slices.Sort(ids)
+		return slices.Compact(ids)
+	}
+	out.Releases = unique(out.Releases)
+	out.ArtistReleases = unique(out.ArtistReleases)
+	out.SearchReleases = unique(out.SearchReleases)
+	out.SearchTracks = unique(out.SearchTracks)
+	out.VisibilityTracks = slices.DeleteFunc(unique(out.VisibilityTracks), func(id string) bool {
+		_, changed := slices.BinarySearch(out.SearchTracks, id)
+		return changed
+	})
+	return out
 }
 
 func Refresh(ctx context.Context, tx *sql.Tx, changes Changes) error {
@@ -32,7 +59,10 @@ func Refresh(ctx context.Context, tx *sql.Tx, changes Changes) error {
 			return err
 		}
 	}
-	return searchindex.RefreshTracks(ctx, tx, changes.SearchTracks)
+	if err := searchindex.RefreshTracks(ctx, tx, changes.SearchTracks); err != nil {
+		return err
+	}
+	return searchindex.RefreshTrackVisibility(ctx, tx, changes.VisibilityTracks)
 }
 
 // RefreshGroups 在归组或撤销记录可见后，一起发布旧组和新组的字段与搜索投影。

@@ -195,7 +195,7 @@ func TestPostgreSQLSearchFeedbackCandidateProjectionFailureRollsBack(t *testing.
 				b := observation("new/b.flac", "未提交新曲", 2)
 				b.Album = a.Album
 				candidate := feedbackCandidate(t, db, f.scanID, root, plannedRelease, ids, a, b)
-				if _, err := PersistCandidateWithFeedback(context.Background(), db, f.scanID, root, candidate, f); err == nil || !strings.Contains(err.Error(), "search projection fault") {
+				if _, err := persistFeedbackFixture(context.Background(), db, f.scanID, root, candidate, f); err == nil || !strings.Contains(err.Error(), "search projection fault") {
 					t.Fatalf("投影故障被吞掉：%v", err)
 				}
 				if f.Broken() {
@@ -239,7 +239,7 @@ func TestPostgreSQLSearchFeedbackFailurePreservesCandidateAndMissing(t *testing.
 	f := NewScanFeedback(feedbackRun(t, db))
 	a := observation("album/a.flac", "繁體樂曲", 1)
 	c := feedbackCandidate(t, db, f.scanID, root, "", nil, a)
-	release, err := PersistCandidateWithFeedback(context.Background(), db, f.scanID, root, c, f)
+	release, err := persistFeedbackFixture(context.Background(), db, f.scanID, root, c, f)
 	if err != nil {
 		t.Fatal(err)
 	}

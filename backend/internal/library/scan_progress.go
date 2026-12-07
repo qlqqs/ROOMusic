@@ -184,15 +184,21 @@ func (f *scanFeedback) organizingProgress(ctx context.Context, done, total int) 
 	f.flush(ctx, false)
 }
 func (f *scanFeedback) scopeDone(ctx context.Context) {
+	f.savedScopes(ctx, 1, false)
+}
+
+func (f *scanFeedback) savedScopes(ctx context.Context, count int, batchCommitted bool) {
 	if f == nil || ctx.Err() != nil {
 		return
 	}
-	f.add(&f.progress.Completed)
+	for range count {
+		f.add(&f.progress.Completed)
+	}
 	if f.progress.Total > 0 {
 		f.fraction(4*f.progress.Total+min(f.progress.Completed, f.progress.Total), 5*f.progress.Total)
 	}
-	f.units++
-	f.flush(ctx, false)
+	f.units += int64(count)
+	f.flush(ctx, batchCommitted)
 }
 
 func (f *scanFeedback) flush(ctx context.Context, force bool) {

@@ -10,6 +10,7 @@ import (
 // 一次反馈失败后永久降级，不影响后续核心目录写入或进度反馈。
 type ScanFeedback struct {
 	scanID  string
+	step    int
 	broken  bool
 	failure error
 }
@@ -101,11 +102,17 @@ func (f *ScanFeedback) attempt(ctx context.Context, tx *sql.Tx, work func() erro
 	return releaseErr
 }
 
+// BeginCandidateBatch 建立本批共用的前后快照与对象集合。
+func (f *ScanFeedback) BeginCandidateBatch(ctx context.Context, tx *sql.Tx) error {
+	return f.attempt(ctx, tx, func() error {
+		f.step = 0
+		return createFeedbackTables(ctx, tx)
+	})
+}
+
 func (f *ScanFeedback) beginCandidate(ctx context.Context, tx *sql.Tx, plans map[string]trackPlan, releaseID, rootID string, candidate OrganizedCandidate) error {
 	return f.attempt(ctx, tx, func() error {
-		if err := createFeedbackTables(ctx, tx); err != nil {
-			return err
-		}
+		f.step++
 		trackIDs, identities := []string{}, []string{}
 		for _, plan := range plans {
 			if plan.TrackID != "" {
@@ -115,45 +122,57 @@ func (f *ScanFeedback) beginCandidate(ctx context.Context, tx *sql.Tx, plans map
 		for _, track := range candidate.orderedTracks() {
 			identities = append(identities, SourceIdentityForObservation(rootID, track.Observation))
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id)
-   SELECT id FROM tracks WHERE id=ANY($1::uuid[]) OR source_identity=ANY($2::text[])`, trackIDs, identities); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id,step)
+   SELECT id,$3::integer FROM tracks WHERE id=ANY($1::uuid[]) OR source_identity=ANY($2::text[]) ON CONFLICT(id) DO UPDATE SET step=EXCLUDED.step`, trackIDs, identities, f.step); err != nil {
 			return err
 		}
-		if err := collectFeedbackReleases(ctx, tx, releaseID); err != nil {
-			return err
-		}
-		if err := lockFeedbackGraph(ctx, tx); err != nil {
-			return err
-		}
-		return snapshotFeedbackGraph(ctx, tx, false)
-	})
-}
-
-func (f *ScanFeedback) finishCandidate(ctx context.Context, tx *sql.Tx, releaseID string, trackIDs []string) error {
-	return f.attempt(ctx, tx, func() error {
-		for start := 0; start < len(trackIDs); start += 256 {
-			end := min(start+256, len(trackIDs))
-			if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING`, trackIDs[start:end]); err != nil {
+		if releaseID == "" && candidate.JoinGroupID != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id,step) SELECT id,$2 FROM release_groups WHERE id=$1 ON CONFLICT(id) DO UPDATE SET step=EXCLUDED.step`, candidate.JoinGroupID, f.step); err != nil {
 				return err
 			}
 		}
-		// 这里只加入本事务新建的发行；既有发行集合已在核心写入前锁定并验证。
-		if err := collectFeedbackReleases(ctx, tx, releaseID); err != nil {
+		if releaseID != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_releases(id,step) SELECT target_release_id,$2 FROM release_merges WHERE source_release_id=$1 ON CONFLICT(id) DO UPDATE SET step=EXCLUDED.step`, releaseID, f.step); err != nil {
+				return err
+			}
+		}
+		if err := collectFeedbackReleases(ctx, tx, releaseID, f.step); err != nil {
 			return err
 		}
-		if err := collectFeedbackGroups(ctx, tx); err != nil {
+		if err := lockFeedbackGraph(ctx, tx, f.step); err != nil {
 			return err
 		}
-		if err := snapshotFeedbackGraph(ctx, tx, true); err != nil {
+		return snapshotFeedbackGraph(ctx, tx, f.step)
+	})
+}
+
+// 仅首次在写入后出现的对象登记为空前态。后续候选再次触及时保留各次变化。
+func (f *ScanFeedback) includeWritten(ctx context.Context, tx *sql.Tx, releaseID string, trackIDs []string) error {
+	return f.attempt(ctx, tx, func() error {
+		_, err := tx.ExecContext(ctx, `WITH new_tracks AS (
+   INSERT INTO scan_feedback_tracks(id,step) SELECT unnest($1::uuid[]),$3::integer ON CONFLICT DO NOTHING RETURNING id
+  ), new_release AS (
+   INSERT INTO scan_feedback_releases(id,step,created_title,created_artist) SELECT id,$3,title,artist FROM releases WHERE id=$2 ON CONFLICT DO NOTHING RETURNING id
+  ), new_group AS (
+   INSERT INTO scan_feedback_groups(id,step) SELECT group_id,$3 FROM releases WHERE id=$2 ON CONFLICT DO NOTHING RETURNING id
+  ) INSERT INTO scan_feedback_before(kind,id,step)
+  SELECT 'track',id,$3 FROM new_tracks UNION ALL SELECT 'release',id,$3 FROM new_release UNION ALL SELECT 'album',id,$3 FROM new_group`, trackIDs, releaseID, f.step)
+		return err
+	})
+}
+
+func (f *ScanFeedback) finishBatch(ctx context.Context, tx *sql.Tx) error {
+	return f.attempt(ctx, tx, func() error {
+		if err := snapshotFeedbackGraph(ctx, tx, finalFeedbackStep); err != nil {
 			return err
 		}
 		if err := f.recordChanges(ctx, tx); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO scan_added_releases(scan_run_id,release_id,group_id_at_creation,added_at,title_at_creation,artist_at_creation)
-   SELECT $1::uuid,r.id,r.group_id,r.created_at,r.title,r.artist FROM releases r WHERE r.id=$2::uuid
-   AND NOT EXISTS(SELECT 1 FROM scan_feedback_before b WHERE b.kind='release' AND b.id=r.id)
-   ON CONFLICT DO NOTHING`, f.scanID, releaseID)
+   SELECT $1::uuid,r.id,r.group_id,r.created_at,s.created_title,s.created_artist
+   FROM scan_feedback_releases s JOIN releases r ON r.id=s.id WHERE s.created_title IS NOT NULL
+   ON CONFLICT DO NOTHING`, f.scanID)
 		return err
 	})
 }
@@ -164,18 +183,18 @@ func (f *ScanFeedback) CaptureArtworkBefore(ctx context.Context, tx *sql.Tx, rel
 		if err := createFeedbackTables(ctx, tx); err != nil {
 			return err
 		}
-		if err := collectFeedbackReleases(ctx, tx, releaseID); err != nil {
+		if err := collectFeedbackReleases(ctx, tx, releaseID, 0); err != nil {
 			return err
 		}
-		if err := lockFeedbackGraph(ctx, tx); err != nil {
+		if err := lockFeedbackGraph(ctx, tx, 0); err != nil {
 			return err
 		}
-		return snapshotFeedbackGraph(ctx, tx, false)
+		return snapshotFeedbackGraph(ctx, tx, 0)
 	})
 }
 func (f *ScanFeedback) CaptureArtworkAfter(ctx context.Context, tx *sql.Tx, releaseID string) error {
 	return f.attempt(ctx, tx, func() error {
-		if err := snapshotFeedbackGraph(ctx, tx, true); err != nil {
+		if err := snapshotFeedbackGraph(ctx, tx, finalFeedbackStep); err != nil {
 			return err
 		}
 		return f.recordChanges(ctx, tx)

@@ -135,6 +135,8 @@ func (o SourceObservation) fieldObservations() []fieldObservation {
 
 // fieldObservation 是一条字段观察：字段名、值、来源类别与是否推断，写入 track_observations。
 type fieldObservation struct {
-	Name, Value, SourceKind string
-	Inferred                bool
+	Name       string `json:"field_name"`
+	Value      string `json:"value"`
+	SourceKind string `json:"source_kind"`
+	Inferred   bool   `json:"inferred"`
 }

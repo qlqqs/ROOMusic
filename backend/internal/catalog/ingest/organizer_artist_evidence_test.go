@@ -139,7 +139,7 @@ func TestPostgreSQLSingleCueArtistEvidenceOverflowRollsBackCandidate(t *testing.
 	cue.ArtistTagEvidence = cue.ArtistTagEvidence[:1]
 	scanID := feedbackRun(t, db)
 	candidate := feedbackCandidate(t, db, scanID, root, release, []string{track}, physical, cue)
-	if _, err := PersistCandidate(context.Background(), db, scanID, root, candidate); err == nil || !strings.Contains(err.Error(), "artist tag evidence exceeds item limit") {
+	if _, err := persistFeedbackFixture(context.Background(), db, scanID, root, candidate, nil); err == nil || !strings.Contains(err.Error(), "artist tag evidence exceeds item limit") {
 		t.Fatalf("未将证据溢出传递为候选失败：%v", err)
 	}
 	var artist string

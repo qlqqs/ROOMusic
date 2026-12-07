@@ -27,13 +27,13 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id) SELECT id `+missing, rootIDs, scanID, directories); err != nil {
 			return err
 		}
-		if err := collectFeedbackReleases(ctx, tx, ""); err != nil {
+		if err := collectFeedbackReleases(ctx, tx, "", 0); err != nil {
 			return err
 		}
-		if err := lockFeedbackGraph(ctx, tx); err != nil {
+		if err := lockFeedbackGraph(ctx, tx, 0); err != nil {
 			return err
 		}
-		return snapshotFeedbackGraph(ctx, tx, false)
+		return snapshotFeedbackGraph(ctx, tx, 0)
 	}); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		return err
 	}
 	return feedback.attempt(ctx, tx, func() error {
-		if err := snapshotFeedbackGraph(ctx, tx, true); err != nil {
+		if err := snapshotFeedbackGraph(ctx, tx, finalFeedbackStep); err != nil {
 			return err
 		}
 		return feedback.recordChanges(ctx, tx)

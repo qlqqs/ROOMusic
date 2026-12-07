@@ -440,7 +440,22 @@ func TestPostgreSQLArtistReadFilenameInferredArtist(t *testing.T) {
 	if len(candidates) != 1 {
 		t.Fatalf("文件名观察应只有一个候选: %+v", candidates)
 	}
-	releaseID, err := ingest.PersistCandidate(ctx, f.database, scanID, f.rootID, candidates[0])
+	tx, err := f.database.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err = ingest.LockProjectionWrites(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := ingest.PersistCandidate(ctx, tx, scanID, f.rootID, ingest.PrepareCandidate(candidates[0], nil), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ingest.FinishCandidateBatch(ctx, tx, []ingest.SavedCandidate{saved}, nil); err != nil {
+		t.Fatal(err)
+	}
+	err = tx.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +466,7 @@ func TestPostgreSQLArtistReadFilenameInferredArtist(t *testing.T) {
 	var inferred bool
 	if err := f.database.QueryRow(`SELECT t.id::text,t.title,t.artist,o.source_kind,o.inferred
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN track_observations o ON o.track_id=t.id AND o.field_name='artist'
- WHERE m.release_id=$1::uuid`, releaseID).Scan(&trackID, &title, &artist, &source, &inferred); err != nil {
+ WHERE m.release_id=$1::uuid`, saved.ReleaseID).Scan(&trackID, &title, &artist, &source, &inferred); err != nil {
 		t.Fatal(err)
 	}
 	if title != "示例艺人 - 示例曲" || artist != "未知艺术家" || source != "display_fallback" || !inferred {

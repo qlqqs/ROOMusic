@@ -610,10 +610,6 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			if evidenceErr := service.persistStagedCandidatesWithOptions(ctx, executor, scanID, root, options, stats, feedback); evidenceErr != nil {
 				complete = false
 				captureProcessingError(evidenceErr)
-				kind, message := candidatePersistenceDiagnostic(evidenceErr)
-				if diagnosticError := service.recordDiagnosticWith(ctx, executor, scanID, "", kind, message); diagnosticError != nil {
-					captureProcessingError(diagnosticError)
-				}
 			}
 			feedback.checkHeldFiles(root)
 			if root.directories == nil && !pipeline.walkErrorSeen && ctx.Err() == nil {
@@ -924,116 +920,6 @@ func (service *Service) persistStagedCandidates(ctx context.Context, executor sc
 	return service.persistStagedCandidatesWithOptions(ctx, executor, scanID, root, StartOptions{Mode: ScanModeIncremental}, stats, feedbacks...)
 }
 
-func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, options StartOptions, stats *incrementalStats, feedbacks ...*scanFeedback) error {
-	feedback := feedbackArg(feedbacks)
-	var firstErr error
-	lastScope := ""
-	for {
-		scopePage := ingest.StagedScopes
-		if feedback != nil {
-			scopePage = ingest.PlannedStagedScopes
-		}
-		scopes, err := scopePage(ctx, executor, scanID, root.ID, lastScope)
-		if err != nil {
-			return err
-		}
-		if len(scopes) == 0 {
-			break
-		}
-		for _, scope := range scopes {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			observations, loadErr := ingest.LoadStagedScope(ctx, executor, scanID, root.ID, scope)
-			if loadErr != nil {
-				if firstErr == nil {
-					firstErr = loadErr
-				}
-				feedback.scopeDone(ctx)
-				continue
-			}
-			attachmentsByDir := map[string]attachmentDirectory{}
-			candidates := ingest.OrganizeObservations(observations)
-			versionBatches := map[string][]ingest.OrganizedCandidate{}
-			for _, candidate := range candidates {
-				if candidate.VersionGroup != "" {
-					versionBatches[candidate.VersionGroup] = append(versionBatches[candidate.VersionGroup], candidate)
-				}
-			}
-			groupIDs := map[string]string{}
-			groupErrors := map[string]error{}
-			for _, candidate := range candidates {
-				versionGroup := candidate.VersionGroup
-				if versionGroup != "" {
-					if _, planned := groupIDs[versionGroup]; !planned && groupErrors[versionGroup] == nil {
-						groupIDs[versionGroup], groupErrors[versionGroup] = ingest.PlannedVersionGroup(ctx, executor, scanID, root.ID, versionBatches[versionGroup])
-					}
-					if groupErr := groupErrors[versionGroup]; groupErr != nil {
-						if firstErr == nil {
-							firstErr = groupErr
-						}
-						continue
-					}
-					candidate.JoinGroupID = groupIDs[versionGroup]
-				}
-				feedback.checkCandidate(root, candidate)
-				directory := candidateAttachments(root, candidate, attachmentsByDir)
-				signature, signatureErr := signatureWithAttachments(root, candidate, directory)
-				candidateKey := ingest.CandidateIdentity(root.ID, candidate.Anchor)
-				if signatureErr == nil && options.Mode == ScanModeIncremental {
-					trackIDs, unchanged, stateErr := ingest.CandidateUnchanged(ctx, executor, scanID, root.ID, candidateKey, signature)
-					if stateErr != nil {
-						service.warnCandidateState(scanID, root.ID, "read")
-					} else if unchanged {
-						if touchErr := ingest.TouchTracks(ctx, executor, trackIDs); touchErr != nil {
-							if firstErr == nil {
-								firstErr = touchErr
-							}
-						} else {
-							stats.candidatesSkipped++
-						}
-						// 沿用候选的组已由 PlannedVersionGroup 提供；不进入写入与收藏转移记账。
-						continue
-					}
-				}
-				ripLogRefs, diagnostics := discoverCandidateRipLogEvidence(root, candidate)
-				ingest.ApplyRipLogEvidence(&candidate, ripLogRefs)
-				for _, diagnostic := range diagnostics {
-					if diagnosticErr := service.recordDiagnosticWith(ctx, executor, scanID, diagnostic.RelativePath, diagnostic.Kind, diagnostic.Message); diagnosticErr != nil && firstErr == nil {
-						firstErr = diagnosticErr
-					}
-				}
-				attachments, attachmentErr := directory.read(root)
-				if attachmentErr != nil {
-					signatureErr = attachmentErr
-					if diagErr := service.recordDiagnosticWith(ctx, executor, scanID, candidate.Anchor.Scope, "attachment_unreadable", "无法读取专辑附属文件"); diagErr != nil && firstErr == nil {
-						firstErr = diagErr
-					}
-				}
-				releaseID, persistErr := service.persistOneCandidate(ctx, executor, scanID, root, candidate, stats, attachments, feedback)
-				if persistErr != nil && !errors.Is(persistErr, ingest.ErrSourceChanged) && firstErr == nil {
-					firstErr = persistErr
-				}
-				if persistErr == nil && signatureErr == nil {
-					if err := ingest.RecordCandidateState(ctx, executor, root.ID, candidateKey, releaseID, signature); err != nil {
-						service.warnCandidateState(scanID, root.ID, "record")
-					}
-				}
-				// 封面失败不撤销已提交的发行，后续版本仍须加入它的组。
-				if versionGroup != "" && groupIDs[versionGroup] == "" && releaseID != "" {
-					groupIDs[versionGroup], groupErrors[versionGroup] = ingest.ReleaseGroupOf(ctx, executor, releaseID)
-					if groupErr := groupErrors[versionGroup]; groupErr != nil && firstErr == nil {
-						firstErr = groupErr
-					}
-				}
-			}
-			feedback.scopeDone(ctx)
-		}
-		lastScope = scopes[len(scopes)-1]
-	}
-	return firstErr
-}
-
 func (service *Service) warnCandidateState(scanID, rootID, operation string) {
 	if service.logger != nil {
 		service.logger.Warn("候选状态不可用", "event", "library.scan.candidate_state_failed", "module", "library",
@@ -1204,32 +1090,6 @@ func observationFieldSources(observation parser.AudioObservation) map[string]str
 	return sources
 }
 
-// persistOneCandidate 用 catalog 的独立短事务写入一个候选；封面在事务提交后为该 Release 绑定，
-// 封面失败以 errArtworkBinding 包装返回。曲目沿用还是新建由规划决定，见 planRootIdentities。
-func (service *Service) persistOneCandidate(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, candidate ingest.OrganizedCandidate, stats *incrementalStats, attachments []ingest.Attachment, feedbacks ...*scanFeedback) (string, error) {
-	feedback := feedbackArg(feedbacks)
-	var changes *ingest.ScanFeedback
-	if feedback != nil {
-		changes = feedback.changes
-	}
-	var releaseID string
-	err := withScanTransaction(ctx, func(txCtx context.Context) error {
-		var err error
-		releaseID, err = ingest.PersistCandidateAttachments(txCtx, executor, scanID, root.ID, candidate, changes, attachments)
-		if err == nil {
-			stats.candidatesWritten++
-		}
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	if artworkErr := service.saveArtworkForRelease(ctx, executor, scanID, releaseID, root, candidate, stats, changes); artworkErr != nil {
-		return releaseID, fmt.Errorf("%w: %w", errArtworkBinding, artworkErr)
-	}
-	return releaseID, nil
-}
-
 func safeRelativePath(root, path string) string {
 	relative, err := filepath.Rel(root, path)
 	if err != nil || relative == "." {
@@ -1241,29 +1101,6 @@ func isWithin(root, path string) bool {
 	rootReal, rootError := filepath.EvalSymlinks(root)
 	pathReal, pathError := filepath.EvalSymlinks(path)
 	return rootError == nil && pathError == nil && (pathReal == rootReal || strings.HasPrefix(pathReal, rootReal+string(filepath.Separator)))
-}
-
-// saveArtworkForRelease 依次尝试精确名、内嵌与附属图片。
-// 来源全部不可读时记诊断并保留原关系；受管存储与关联失败仍向上返回。
-func (service *Service) saveArtworkForRelease(ctx context.Context, executor scanExecutor, scanID, releaseID string, root registeredRoot, candidate ingest.OrganizedCandidate, stats *incrementalStats, feedbacks ...*ingest.ScanFeedback) error {
-	data, sourceType, err := service.selectArtwork(ctx, executor, scanID, root, candidate, stats)
-	if errors.Is(err, errArtworkSource) {
-		return service.recordDiagnosticWith(ctx, executor, scanID, candidate.Anchor.Scope, "artwork_unreadable", "封面文件读不了")
-	}
-	if err != nil {
-		return err
-	}
-	store := artwork.NewStore(service.dataDirectory)
-	var feedback artwork.ScanFeedback
-	if len(feedbacks) > 0 && feedbacks[0] != nil {
-		feedback = feedbacks[0]
-	}
-	return withScanTransaction(ctx, func(txCtx context.Context) error {
-		if len(data) == 0 {
-			return store.RemoveWithFeedback(txCtx, executor, releaseID, feedback)
-		}
-		return store.SaveWithFeedback(txCtx, executor, releaseID, data, sourceType, feedback)
-	})
 }
 
 // selectArtwork 只读取来源，存储失败不参与候选回退。
@@ -1637,7 +1474,7 @@ func readFolderArtworkFile(path, name string, readFile func(string) ([]byte, err
 	return data, mimeType, nil
 }
 
-func (service *Service) recordDiagnosticWith(context context.Context, executor scanExecutor, scanID, relativePath, kind, message string) error {
+func (service *Service) recordDiagnosticWith(context context.Context, executor ingest.Execer, scanID, relativePath, kind, message string) error {
 	result, err := executor.ExecContext(context, "INSERT INTO scan_diagnostics(scan_run_id,relative_path,kind,message) SELECT $1::uuid,$2,$3,$4 WHERE (SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid)<100", scanID, relativePath, kind, message)
 	if err != nil {
 		return err

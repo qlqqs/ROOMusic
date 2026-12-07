@@ -8,14 +8,7 @@ import (
 
 // PlannedVersionGroup 返回已有沿用规划中候选键最小者的组；全是新版本时返回空串。
 // 仅读取扫描规划，不移动已有发行，也不修改组的默认版本与修订号。
-func PlannedVersionGroup(ctx context.Context, database queryer, scanID, rootID string, candidates []OrganizedCandidate) (string, error) {
-	keys := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		keys = append(keys, CandidateIdentity(rootID, candidate.Anchor))
-	}
-	if len(keys) == 0 {
-		return "", nil
-	}
+func PlannedVersionGroup(ctx context.Context, database queryer, scanID, rootID string, keys []string) (string, error) {
 	var groupID string
 	err := database.QueryRowContext(ctx, `SELECT r.group_id::text
 		FROM scan_observations o JOIN releases r ON r.id=o.planned_release_id
