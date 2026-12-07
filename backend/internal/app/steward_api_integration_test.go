@@ -13,6 +13,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
@@ -309,6 +310,16 @@ func TestPostgreSQLStewardAPIReadWriteParityAndHistory(t *testing.T) {
 		t.Errorf("网页读取到的标题 %v", title)
 	}
 
+	// 按需加载的目录工具只经 call_api 调用，不进模型的工具列表。
+	deferred := map[string]bool{}
+	for _, d := range apitools.Definitions(http.NewServeMux(), nil, nil, nil) {
+		if d.Deferred {
+			deferred[d.Name] = true
+		}
+	}
+	if !deferred[readTool] || !deferred[writeTool] {
+		t.Fatalf("%s 或 %s 不是延迟定义", readTool, writeTool)
+	}
 	sawRead, sawWrite := false, false
 	for _, raw := range f.modelRequests() {
 		var request stewardAPIModelRequest
@@ -319,8 +330,7 @@ func TestPostgreSQLStewardAPIReadWriteParityAndHistory(t *testing.T) {
 		for _, item := range request.Tools {
 			name := item.Function.Name
 			names[name] = true
-			// api_get 与 api_request 是常驻的通用接口工具，其余 api_ 前缀都是按需加载的目录工具。
-			if strings.HasPrefix(name, "api_") && name != "api_get" && name != "api_request" {
+			if deferred[name] {
 				t.Errorf("延迟定义进入模型工具列表 %s", name)
 			}
 		}
