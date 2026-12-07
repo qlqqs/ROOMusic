@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 )
 
 func upnpRouteRequest(t *testing.T, f *upnpFixture, method, path, peer string) *httptest.ResponseRecorder {
@@ -42,7 +43,7 @@ func TestPostgreSQLUPnPStreamTokens(t *testing.T) {
 	if err := png.Encode(&cover, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
 		t.Fatal(err)
 	}
-	if err := artwork.NewStore(f.dataDirectory).Save(t.Context(), f.database, releaseID, cover.Bytes(), "embedded"); err != nil {
+	if err := testsupport.BindArtwork(t.Context(), f.database, artwork.NewStore(f.dataDirectory), releaseID, cover.Bytes(), "embedded"); err != nil {
 		t.Fatal(err)
 	}
 	f.play(t, &a, da, track)

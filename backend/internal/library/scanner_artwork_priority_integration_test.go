@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 )
@@ -441,13 +442,17 @@ func TestPostgreSQLArtworkPriority增量升版重选未改动文件封面(t *tes
 				if relative == "Album/01.flac" {
 					picture, source = embedded, "embedded"
 				}
-				if err := store.Save(context.Background(), fixture.database, track.ReleaseID, picture, source); err != nil {
+				if err := testsupport.BindArtwork(context.Background(), fixture.database, store, track.ReleaseID, picture, source); err != nil {
 					t.Fatalf("构造旧封面关系失败：%v", err)
 				}
 				assertArtworkPriorityBinding(t, fixture, service, root, relative, "", source, picture)
 			}
 			// 等价于升归组版本后所有候选签名不同，不依赖复制生产签名算法。
 			if _, err := fixture.database.Exec(`UPDATE scan_candidate_states SET signature=$2 WHERE root_id=$1::uuid`, root.ID, strings.Repeat("0", 64)); err != nil {
+				t.Fatal(err)
+			}
+			// 归组版本同时参与目录签名，真实升版会使目录快照失效。
+			if _, err := fixture.database.Exec(`UPDATE library_directory_states SET versions_digest=$2 WHERE root_id=$1`, root.ID, strings.Repeat("0", 64)); err != nil {
 				t.Fatal(err)
 			}
 			if oldParser {

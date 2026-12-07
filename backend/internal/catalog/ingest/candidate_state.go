@@ -80,8 +80,12 @@ func TouchTracks(ctx context.Context, database Execer, trackIDs []string) error 
 	return err
 }
 
-// RecordCandidateState 记录已成功保存且完成封面处理的候选；调用方负责满足该前置条件。
+// RecordCandidateState 发布候选签名；未能取得稳定签名时清除旧值，使下一轮重新读取。
 func RecordCandidateState(ctx context.Context, database Execer, rootID, candidateKey, releaseID, signature string) error {
+	if signature == "" {
+		_, err := database.ExecContext(ctx, `DELETE FROM scan_candidate_states WHERE root_id=$1 AND candidate_key=$2`, rootID, candidateKey)
+		return err
+	}
 	_, err := database.ExecContext(ctx, `INSERT INTO scan_candidate_states(root_id,candidate_key,release_id,signature)
 		VALUES($1::uuid,$2,$3::uuid,$4)
 		ON CONFLICT(root_id,candidate_key) DO UPDATE SET release_id=EXCLUDED.release_id,

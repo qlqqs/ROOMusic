@@ -256,8 +256,11 @@ func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
  CREATE TRIGGER reject_artist_rescan BEFORE INSERT ON artist_tag_evidence FOR EACH ROW EXECUTE FUNCTION reject_artist_rescan()`)
 	failedScan := f.scan("incomplete")
 	assertDatabaseCount(t, fixture, `SELECT last_value FROM artist_rescan_fault_attempts WHERE is_called`, 2)
-	// persistStagedCandidates 尝试全部候选并返回首个错误，scanRoot 据此只记录一条根级诊断。
-	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid AND kind='catalog_write_failure' AND relative_path='' AND message='无法保存整理证据'`, 1, failedScan)
+	// 每个失败候选回滚到保存点后，以自身范围记录诊断。
+	requireDiagnosticCount(t, fixture, failedScan, "catalog_write_failure", 2)
+	for _, scope := range []string{"Beta", "Candidates"} {
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid AND kind='catalog_write_failure' AND relative_path=$2 AND message='无法保存整理证据'`, 1, failedScan, scope)
+	}
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM track_observations WHERE scan_run_id=$1::uuid`, 0, failedScan)
 	if f.intentSnapshot() != before || f.graphSnapshot() != graph {
 		t.Fatal("失败扫描改变艺人图或治理快照")

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
@@ -159,7 +160,7 @@ func TestSubsonicBrowseCoverArt(t *testing.T) {
 		original := get(albumCover, "128", "")
 		requireSubsonicBrowseImage(t, original, "png", 128, 64)
 		opaque := subsonicBrowsePNG(t, 620, 310, 210, false)
-		if err := artwork.NewStore(f.app.dataDirectory).Save(t.Context(), f.app.database, release.release, opaque, "folder"); err != nil {
+		if err := testsupport.BindArtwork(t.Context(), f.app.database, artwork.NewStore(f.app.dataDirectory), release.release, opaque, "folder"); err != nil {
 			t.Fatal(err)
 		}
 		updated := get(albumCover, "128", original.Header().Get("ETag"))

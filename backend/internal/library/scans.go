@@ -570,7 +570,7 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 		}
 	}
 	var scanID string
-	err = transaction.QueryRowContext(ctx, "SELECT id::text FROM scan_runs WHERE upgrade_pending FOR UPDATE").Scan(&scanID)
+	err = transaction.QueryRowContext(ctx, "SELECT id::text FROM scan_runs WHERE upgrade_pending FOR NO KEY UPDATE").Scan(&scanID)
 	if err == nil && trigger != ScanTriggerUpgrade {
 		_ = transaction.Rollback()
 		_ = execution.close(context.Background())
@@ -662,7 +662,7 @@ func (service *Service) CancelScan(ctx context.Context, id, actorID string) (Can
 		return CancelResult{}, err
 	}
 	defer transaction.Rollback()
-	scan, err := scanRow(transaction.QueryRowContext(ctx, "SELECT "+scanSelectColumns+" FROM scan_runs WHERE id=$1::uuid FOR UPDATE", id))
+	scan, err := scanRow(transaction.QueryRowContext(ctx, "SELECT "+scanSelectColumns+" FROM scan_runs WHERE id=$1::uuid FOR NO KEY UPDATE", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return CancelResult{}, ErrScanNotFound
 	}
@@ -798,7 +798,7 @@ func RecoverInterruptedScans(ctx context.Context, database *sql.DB) (err error) 
 func recoverScanRows(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	var interrupted []string
 	for {
-		ids, err := readScanIDs(tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' AND NOT upgrade_pending ORDER BY id LIMIT 256 FOR UPDATE`))
+		ids, err := readScanIDs(tx.QueryContext(ctx, `SELECT id::text FROM scan_runs WHERE status='running' AND NOT upgrade_pending ORDER BY id LIMIT 256 FOR NO KEY UPDATE`))
 		if err != nil {
 			return nil, err
 		}

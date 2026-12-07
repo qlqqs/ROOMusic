@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -447,13 +447,27 @@ func TestPostgreSQLScanFeedbackGovernanceClaimAndRevert(t *testing.T) {
 }
 
 func TestPostgreSQLScanFeedbackGovernanceCancelHolderLossReleasesLocks(t *testing.T) {
-	for _, commitFirst := range []bool{false, true} {
-		t.Run(fmt.Sprintf("prior_candidate_committed_%t", commitFirst), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, album string
+		changed     int
+	}{
+		{"prior_candidate_committed_false", "a", 0},
+		{"prior_candidate_committed_true", "b", 1},
+		{"prior_candidate_in_same_batch", "b", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			env := newClaimRescanEnvironment(t, "a", "b")
 			app := env.application
-			album, changed := "a", 0
-			if commitFirst {
-				album, changed = "b", 1
+			album, changed := tc.album, tc.changed
+			if changed == 1 {
+				// 让第一个候选超过批耗时上限，以覆盖上一批已提交时的取消恢复。
+				first, _ := env.releaseIDs(t, "a")
+				_, err := app.database.Exec(fmt.Sprintf(`CREATE FUNCTION delay_first_candidate() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN PERFORM pg_sleep(1.1); RETURN NEW; END $$;
+ CREATE TRIGGER delay_first_candidate BEFORE UPDATE ON releases FOR EACH ROW WHEN (OLD.id='%s'::uuid) EXECUTE FUNCTION delay_first_candidate()`, first))
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			target, _ := env.releaseIDs(t, album)
 			env.write(t, "a", 1, 11, "Updated")

@@ -189,7 +189,7 @@ func TestPostgreSQLCatalogBackfillCurrentRevisionRollbackAndRepair(t *testing.T)
 	if _, err = tx.ExecContext(f.ctx, `UPDATE releases SET title='新 Beyoncé' WHERE id=$1::uuid`, f.release); err != nil {
 		t.Fatal(err)
 	}
-	if err := fieldlayers.RefreshRelease(f.ctx, tx, f.release); err != nil {
+	if err := fieldlayers.RefreshReleases(f.ctx, tx, []string{f.release}); err != nil {
 		t.Fatal(err)
 	}
 	if err = searchindex.RefreshRelease(f.ctx, tx, f.release); err != nil {
@@ -220,7 +220,7 @@ func TestPostgreSQLCatalogBackfillCurrentRevisionRollbackAndRepair(t *testing.T)
 	if _, err = tx.ExecContext(f.ctx, `UPDATE releases SET title=$2 WHERE id=$1::uuid`, f.release, strings.Repeat("x", 4097)); err != nil {
 		t.Fatal(err)
 	}
-	if err := fieldlayers.RefreshRelease(f.ctx, tx, f.release); err != nil {
+	if err := fieldlayers.RefreshReleases(f.ctx, tx, []string{f.release}); err != nil {
 		t.Fatal(err)
 	}
 	if err = searchindex.RefreshRelease(f.ctx, tx, f.release); err == nil {

@@ -4,15 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
-	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
 // 曲目换发行或从合并来源移出时，旧展示发行与原始发行都要刷新，即使最后一轨已经移走。
@@ -35,47 +32,16 @@ func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candi
 	if err != nil {
 		return nil, err
 	}
-	return readReleaseIDs(rows)
-}
-
-// 既有有效署名给出改名前的身份，已发布的名字索引覆盖本次写入的新署名。
-func sharedArtistReleases(ctx context.Context, tx *sql.Tx, releases, names []string) ([]string, error) {
-	if err := textnorm.LoadEmbedded(); err != nil {
-		return nil, err
-	}
-	keys := map[string]struct{}{}
-	for _, raw := range names {
-		for _, name := range metadata.CanonicalArtistNames(raw) {
-			keys[textnorm.Text(name)] = struct{}{}
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `WITH artists AS (
- SELECT artist_id FROM artist_effective_credits WHERE release_id=ANY($1::uuid[])
- UNION SELECT c.artist_id FROM tracks t JOIN media m ON m.id=t.medium_id
- JOIN artist_effective_credits c ON c.track_id=t.id WHERE m.release_id=ANY($1::uuid[])
- UNION SELECT artist_id FROM artist_search_names n JOIN unnest($2::text[]) k(name)
- ON md5(n.normalized_value)=md5(k.name) AND n.normalized_value=k.name
- WHERE n.manual_alias_id IS NULL AND n.normalization_version=$3
- ) SELECT DISTINCT COALESCE(c.release_id,m.release_id)::text FROM artists a
- JOIN artist_effective_credits c ON c.artist_id=a.artist_id
- LEFT JOIN tracks t ON t.id=c.track_id LEFT JOIN media m ON m.id=t.medium_id`, releases, slices.Collect(maps.Keys(keys)), textnorm.Version)
-	if err != nil {
-		return nil, err
-	}
-	return readReleaseIDs(rows)
-}
-
-func readReleaseIDs(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
-	var ids []string
+	var releases []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		releases = append(releases, id)
 	}
-	return ids, rows.Err()
+	return releases, rows.Err()
 }
 
 func persistArtistEvidence(ctx context.Context, tx *sql.Tx, trackID string, evidence []metadata.ArtistTagEvidence) error {
@@ -85,8 +51,8 @@ func persistArtistEvidence(ctx context.Context, tx *sql.Tx, trackID string, evid
 	if _, err := tx.ExecContext(ctx, `DELETE FROM artist_tag_evidence WHERE track_id=$1::uuid`, trackID); err != nil {
 		return err
 	}
-	if evidence == nil {
-		evidence = []metadata.ArtistTagEvidence{}
+	if len(evidence) == 0 {
+		return nil
 	}
 	data, err := json.Marshal(evidence)
 	if err != nil {

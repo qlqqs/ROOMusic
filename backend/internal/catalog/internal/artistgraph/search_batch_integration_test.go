@@ -24,7 +24,7 @@ func TestPostgreSQLArtistGraphRestoredSearchBatchOnlyChangedTracks(t *testing.T)
 		}
 	}
 	untouched := f.track("不变", "present")
-	if err := fieldlayers.RefreshRelease(f.ctx, f.tx, f.release); err != nil {
+	if err := fieldlayers.RefreshReleases(f.ctx, f.tx, []string{f.release}); err != nil {
 		t.Fatal(err)
 	}
 	if err := searchindex.RefreshTrack(f.ctx, f.tx, untouched); err != nil {

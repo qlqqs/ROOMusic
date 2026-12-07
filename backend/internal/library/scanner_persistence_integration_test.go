@@ -500,7 +500,9 @@ func TestPostgreSQLArtworkLinkFailureRemovesNewManagedFile(t *testing.T) {
 		t.Fatal("artwork link failure unexpectedly succeeded")
 	}
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM releases WHERE source_root_id=$1::uuid`, 1, root.ID)
+	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1::uuid`, 1, root.ID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_artworks`, 0)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1 AND kind='artwork_failure' AND relative_path='Album'`, 1, scanID)
 	entries, err := os.ReadDir(filepath.Join(application.dataDirectory, "artwork"))
 	if err != nil {
 		t.Fatalf("read managed artwork directory: %v", err)

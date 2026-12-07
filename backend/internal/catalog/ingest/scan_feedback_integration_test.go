@@ -62,25 +62,16 @@ func feedbackCandidate(t *testing.T, db *sql.DB, scanID, rootID, releaseID strin
 	return organizeSingleCandidate(t, observations...)
 }
 func persistFeedbackFixture(ctx context.Context, db TxBeginner, scanID, root string, candidate OrganizedCandidate, f *ScanFeedback) (string, error) {
-	tx, err := db.BeginTx(ctx, nil)
+	batch, err := BeginCandidateBatch(ctx, db, scanID, root, f)
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
-	if err = LockProjectionWrites(ctx, tx); err != nil {
-		return "", err
-	}
-	if err = f.BeginCandidateBatch(ctx, tx); err != nil {
-		return "", err
-	}
-	saved, err := PersistCandidate(ctx, tx, scanID, root, PrepareCandidate(candidate, nil), f)
+	defer batch.Rollback()
+	id, err := batch.Persist(ctx, PrepareCandidate(candidate, nil), nil, nil)
 	if err != nil {
 		return "", err
 	}
-	if err = FinishCandidateBatch(ctx, tx, []SavedCandidate{saved}, f); err != nil {
-		return "", err
-	}
-	return saved.ReleaseID, tx.Commit()
+	return id, batch.Finish(ctx)
 }
 func feedbackPersist(t *testing.T, db *sql.DB, f *ScanFeedback, root string, c OrganizedCandidate) string {
 	t.Helper()
@@ -346,14 +337,15 @@ func TestPostgreSQLScanFeedbackGovernanceLockTimeoutReleasesLocks(t *testing.T) 
 	defer blocker.Rollback()
 	feedbackExec(t, blocker, `SELECT id FROM release_groups WHERE id=(SELECT group_id FROM releases WHERE id=$1) FOR UPDATE`, release)
 	f = NewScanFeedback(feedbackRun(t, db))
-	scan, err := db.BeginTx(context.Background(), nil)
+	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer scan.Rollback()
+	defer batch.Rollback()
+	scan := batch.tx
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := f.CaptureArtworkBefore(ctx, scan, release); err != nil {
+	if err := f.beginCandidate(ctx, scan, nil, release, root, OrganizedCandidate{}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.Broken() {
@@ -388,11 +380,12 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 	feedbackExec(t, governance, `SELECT id FROM releases WHERE id=$1 FOR UPDATE`, release)
 	feedbackExec(t, governance, `UPDATE releases SET group_id=$1 WHERE id=$2`, nextGroup, release)
 	f = NewScanFeedback(feedbackRun(t, db))
-	scan, err := db.BeginTx(context.Background(), nil)
+	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer scan.Rollback()
+	defer batch.Rollback()
+	scan := batch.tx
 	var pid int
 	if err := scan.QueryRow(`SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 		t.Fatal(err)
@@ -400,7 +393,7 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { finished <- f.CaptureArtworkBefore(ctx, scan, release) }()
+	go func() { finished <- f.beginCandidate(ctx, scan, nil, release, root, OrganizedCandidate{}) }()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -436,7 +429,7 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 		t.Fatalf("stale group after waiting: %s want %s", observedGroup, nextGroup)
 	}
 	feedbackExec(t, scan, `UPDATE releases SET title='Changed by scan' WHERE id=$1`, release)
-	if err := f.CaptureArtworkAfter(ctx, scan, release); err != nil {
+	if err := f.finishBatch(ctx, scan); err != nil {
 		t.Fatal(err)
 	}
 	if err := scan.Commit(); err != nil {
@@ -560,16 +553,17 @@ func TestPostgreSQLScanFeedbackGovernanceDoesNotRewriteEarlierVisibility(t *test
 	f := NewScanFeedback(feedbackRun(t, db))
 	changeHidden := func(title string) {
 		t.Helper()
-		tx, err := db.BeginTx(context.Background(), nil)
+		batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback()
-		if err := f.CaptureArtworkBefore(context.Background(), tx, hidden); err != nil {
+		defer batch.Rollback()
+		tx := batch.tx
+		if err := f.beginCandidate(context.Background(), tx, nil, hidden, root, OrganizedCandidate{}); err != nil {
 			t.Fatal(err)
 		}
 		feedbackExec(t, tx, `UPDATE releases SET title=$1 WHERE id=$2`, title, hidden)
-		if err := f.CaptureArtworkAfter(context.Background(), tx, hidden); err != nil {
+		if err := f.finishBatch(context.Background(), tx); err != nil {
 			t.Fatal(err)
 		}
 		if f.Broken() {

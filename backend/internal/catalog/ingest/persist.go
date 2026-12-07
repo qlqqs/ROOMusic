@@ -41,51 +41,50 @@ func PrepareCandidate(c OrganizedCandidate, attachments []Attachment) CandidateW
 	return CandidateWrite{OrganizedCandidate: c, works: AssignWorks(c), attachments: attachments}
 }
 
-// SavedCandidate 保留成功候选的发行和刷新范围，供批末统一发布。
-type SavedCandidate struct {
-	ReleaseID   string
-	Changes     projections.Changes
-	artistNames []string
+// savedCandidate 保留成功候选的发行和刷新范围，供批末统一发布。
+type savedCandidate struct {
+	ReleaseID string
+	Changes   projections.Changes
 }
 
-// PersistCandidate 在调用方持有 CATP 的事务中写源数据。nil 附件保留已有清单。
-func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite, feedback *ScanFeedback) (SavedCandidate, error) {
+// persistCandidate 在调用方持有 CATP 的事务中写源数据。nil 附件保留已有清单。
+func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite, feedback *ScanFeedback) (savedCandidate, error) {
 	candidate := input.OrganizedCandidate
 	plans, plannedReleaseID, err := loadTrackPlans(ctx, tx, scanID, rootID, candidate)
 	if err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	changed, err := protectLateReplacements(ctx, tx, scanID, rootID, candidate, plans)
 	if err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if changed {
 		plans, plannedReleaseID, err = loadTrackPlans(ctx, tx, scanID, rootID, candidate)
 		if err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 	}
 	if err = feedback.beginCandidate(ctx, tx, plans, plannedReleaseID, rootID, candidate); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans)
 	if err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	trackIDs := make([]string, 0, len(plans))
 	var visibility []string
 	releaseID, err := persistRelease(ctx, tx, rootID, candidate, plannedReleaseID)
 	if err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 
 	if input.attachments != nil {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM release_attachments WHERE release_id=$1", releaseID); err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 		for _, file := range input.attachments {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO release_attachments(release_id,relative_path,kind,image_format,width,height) VALUES($1,$2,$3,$4,$5,$6)`, releaseID, file.RelativePath, file.Kind, nullableString(file.Format), nullablePositiveInt(file.Width), nullablePositiveInt(file.Height)); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 		}
 	}
@@ -95,7 +94,7 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		COALESCE((SELECT target_release_id::text FROM release_merges WHERE source_release_id=$1::uuid),''),
 		EXISTS(SELECT 1 FROM release_merges WHERE target_release_id=$1::uuid)`, releaseID).Scan(&mergeTargetID, &hasMergeSources)
 	if err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if plannedReleaseID != "" {
 		for _, plan := range plans {
@@ -103,7 +102,7 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 				continue
 			}
 			if err = invalidateMemberConfirmation(ctx, tx, cmp.Or(mergeTargetID, releaseID)); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			break
 		}
@@ -114,69 +113,63 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	}
 	sort.Ints(discs)
 	creditNames := map[string][]string{}
-	artistNames := []string{candidate.Artist, candidate.AlbumArtist}
 	for _, disc := range discs {
 		mediumID, err := persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
 		if err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 		for _, placedTrack := range candidate.Mediums[disc] {
 			observation := placedTrack.Observation
 			observation.RelativePath = NormalizedPath(observation.RelativePath)
 			plan, planned := plans[observation.RelativePath]
 			if !planned {
-				return SavedCandidate{}, errUnplannedObservation
+				return savedCandidate{}, errUnplannedObservation
 			}
 			identity := SourceIdentityForObservation(rootID, observation)
 			vacated, err := vacateSourceIdentity(ctx, tx, scanID, rootID, identity, plan.TrackID)
 			if err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			if vacated != "" {
 				visibility = append(visibility, vacated)
 			}
 			var trackID string
 			if trackID, err = persistTrack(ctx, tx, rootID, mediumID, identity, disc, placedTrack, observation, plan, input.works[observation.RelativePath]); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			trackIDs = append(trackIDs, trackID)
-			artistNames = append(artistNames, observation.Artist)
-			for _, e := range observation.ArtistTagEvidence {
-				artistNames = append(artistNames, e.RawValue)
-			}
 			if _, err = tx.ExecContext(ctx, "DELETE FROM track_observations WHERE track_id=$1::uuid", trackID); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			fields, err := json.Marshal(observation.fieldObservations())
 			if err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO track_observations(track_id,scan_run_id,field_name,value,source_kind,inferred,observed_at)
     SELECT $1::uuid,$2::uuid,field_name,value,source_kind,inferred,NOW()
     FROM jsonb_to_recordset($3::jsonb) AS o(field_name text,value text,source_kind text,inferred boolean)`, trackID, scanID, fields); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			if err = persistTrackIdentifiers(ctx, tx, trackID, observation.Identifiers); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			if err = persistTrackFileIDs(ctx, tx, trackID, observation.FileIDs); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			if _, err = tx.ExecContext(ctx, "DELETE FROM track_credits WHERE track_id=$1::uuid", trackID); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			credits, err := splitKnownCredits(ctx, tx, observation.Credits, creditNames)
 			if err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 			for position, credit := range credits {
-				artistNames = append(artistNames, credit.Name)
 				if _, err = tx.ExecContext(ctx, "INSERT INTO track_credits(track_id,role,name,detail,source,position) VALUES($1::uuid,$2,$3,NULLIF($4,''),$5,$6)", trackID, credit.Role, credit.Name, credit.Detail, credit.Source, position+1); err != nil {
-					return SavedCandidate{}, err
+					return savedCandidate{}, err
 				}
 			}
 			if err = persistArtistEvidence(ctx, tx, trackID, observation.ArtistTagEvidence); err != nil {
-				return SavedCandidate{}, err
+				return savedCandidate{}, err
 			}
 
 		}
@@ -188,7 +181,7 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		        SELECT 1 FROM scan_observations o WHERE o.scan_run_id=$2::uuid AND o.root_id=$3::uuid
 		            AND o.planned_release_id=$1::uuid AND o.previous_release_id=m.origin_release_id AND NOT o.withheld))))
 		    AND NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.medium_id=m.id)`, releaseID, scanID, rootID); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if mergeTargetID != "" || hasMergeSources {
 		targetID := releaseID
@@ -197,33 +190,33 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 			previousReleases = append(previousReleases, targetID)
 		}
 		if err = LayoutMergedMedia(ctx, tx, targetID); err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 	}
 
 	if _, err = tx.ExecContext(ctx, "DELETE FROM release_field_decisions WHERE release_id=$1::uuid", releaseID); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	for _, decision := range candidate.Decisions {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason,scan_run_id,candidate_track_counts)
 			VALUES($1::uuid,$2,CASE WHEN $9='tied_candidates' OR ($7='per_disc_mcn_v1' AND $3::text='') THEN NULL ELSE to_jsonb($3::text) END,$4,$5,$6,$7,to_jsonb($8::text[]),$9,$10::uuid,to_jsonb($11::int[]))`, releaseID, decision.Field, decision.Value, decision.Source, decision.Confidence, decision.Action, decision.RuleID, decision.Candidates, decision.Reason, scanID, decision.CandidateTrackCounts); err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM release_scan_values WHERE release_id=$1::uuid", releaseID); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO release_scan_values(release_id,field,value)
 		SELECT release_id,field_key,selected_value FROM release_field_decisions
 		WHERE release_id=$1::uuid AND field_key=ANY($2::text[]) AND selected_value IS NOT NULL`, releaseID, releaseScanFields); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM release_credits WHERE release_id=$1::uuid", releaseID); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	if candidate.AlbumArtist != "" {
 		if _, err = tx.ExecContext(ctx, "INSERT INTO release_credits(release_id,role,name,position) VALUES($1::uuid,'album_artist',$2,1)", releaseID, candidate.AlbumArtist); err != nil {
-			return SavedCandidate{}, err
+			return savedCandidate{}, err
 		}
 	}
 	refs := append([]string(nil), candidate.GroupingRefs...)
@@ -238,13 +231,13 @@ func PersistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	if _, err = tx.ExecContext(ctx, `INSERT INTO release_grouping_evidence(release_id,candidate_kind,rule_id,source_refs,reason,scan_run_id)
 		VALUES($1::uuid,$2,$3,to_jsonb($4::text[]),$5,$6::uuid)
 		ON CONFLICT(release_id) DO UPDATE SET candidate_kind=EXCLUDED.candidate_kind,rule_id=EXCLUDED.rule_id,source_refs=EXCLUDED.source_refs,reason=EXCLUDED.reason,scan_run_id=EXCLUDED.scan_run_id,observed_at=NOW()`, releaseID, candidate.Anchor.Kind, "organizer_v2", refs, strings.Join(candidate.Attention, ";"), scanID); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
 	affected := append(previousReleases, releaseID)
 	if err := feedback.includeWritten(ctx, tx, releaseID, trackIDs); err != nil {
-		return SavedCandidate{}, err
+		return savedCandidate{}, err
 	}
-	return SavedCandidate{ReleaseID: releaseID, artistNames: artistNames, Changes: projections.Changes{
+	return savedCandidate{ReleaseID: releaseID, Changes: projections.Changes{
 		Releases: affected, ArtistReleases: affected, SearchReleases: affected, SearchTracks: trackIDs, VisibilityTracks: visibility,
 	}}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,7 +65,7 @@ func (s *Store) Read(resource Resource) ([]byte, error) {
 	return os.ReadFile(filepath.Join(s.directory, resource.ID))
 }
 
-// safeStorageKey 只接受 Save 会写出的形状：非空、不超过 255 字节，只含字母、数字、点、下划线与连字符，
+// safeStorageKey 只接受内容寻址存储键的形状：非空、不超过 255 字节，只含字母、数字、点、下划线与连字符，
 // 且不是 "." 或 ".."。这样键既不会逃出数据目录，也不会破坏作为 ETag 写进响应头的引号语法。
 func safeStorageKey(key string) bool {
 	if key == "" || len(key) > 255 || key == "." || key == ".." {
@@ -79,16 +80,11 @@ func safeStorageKey(key string) bool {
 	return true
 }
 
-// Save 校验封面字节并保存为 Release 的受管封面：内容寻址写入数据目录，再写 release_artworks 关联，
-// 关联写入失败时清理刚写入的文件，替换旧封面后清理不再被引用的旧文件。
-// sourceType 记录来源（embedded、folder 或 folder_fallback），字节由调用方提供。
-func (s *Store) Save(ctx context.Context, db TxBeginner, releaseID string, data []byte, sourceType string) error {
-	return s.SaveWithFeedback(ctx, db, releaseID, data, sourceType, nil)
-}
-
 type Stored struct {
 	Key, Hash, MIMEType string
 	Width, Height       int
+	file                *os.File
+	size                int64
 }
 
 // ValidateImage 校验封面源的大小、文件头与尺寸，不访问文件系统或数据库。
@@ -120,7 +116,7 @@ func (s *Store) Describe(data []byte) (Stored, error) {
 }
 
 func lockStorageKey(ctx context.Context, tx *sql.Tx, key string) error {
-	// ARTW 是内容寻址文件的锁类别，同一键的落盘、绑定与清理互斥。
+	// ARTW 是内容寻址文件的锁类别，同一键的绑定、缺失修复与清理互斥。
 	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::integer, hashtext($2))`, 0x41525457, key)
 	return err
 }
@@ -160,13 +156,18 @@ func (s *Store) BindManualRef(ctx context.Context, tx *sql.Tx, key string) (bool
 	return err == nil, err
 }
 
-// Write 确认 Describe 对应的文件存在，并持有键锁直到关联事务结束。
-func (s *Store) Write(ctx context.Context, tx *sql.Tx, data []byte, stored Stored) error {
-	_, err := s.WriteIfChanged(ctx, tx, data, stored)
-	return err
+// Prepare 在扫描事务外校验并发布内容文件。打开的文件描述符保留该内容，
+// 即使另一个清理事务在绑定前删除了目录项，也能按相同字节恢复它。
+func (s *Store) Prepare(data []byte) (Stored, error) {
+	stored, err := s.Describe(data)
+	if err != nil {
+		return Stored{}, err
+	}
+	stored.file, _, err = s.prepareFile(stored.Key, data)
+	stored.size = int64(len(data))
+	return stored, err
 }
 
-// WriteIfChanged 同时返回是否实际写过文件，供关联失败时清理本次写入。
 func (s *Store) WriteIfChanged(ctx context.Context, tx *sql.Tx, data []byte, stored Stored) (bool, error) {
 	if !safeStorageKey(stored.Key) {
 		return false, errors.New("unsafe artwork storage key")
@@ -174,52 +175,58 @@ func (s *Store) WriteIfChanged(ctx context.Context, tx *sql.Tx, data []byte, sto
 	if err := lockStorageKey(ctx, tx, stored.Key); err != nil {
 		return false, err
 	}
-	artworkDirectory := s.directory
-	if err := os.MkdirAll(artworkDirectory, 0o750); err != nil {
-		return false, err
+	file, wrote, err := s.prepareFile(stored.Key, data)
+	if err != nil {
+		return wrote, err
 	}
-	path := filepath.Join(artworkDirectory, stored.Key)
-	needsWrite := true
-	info, statErr := os.Lstat(path)
-	if statErr == nil {
-		if info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
-			existing, readErr := os.ReadFile(path)
-			if readErr != nil {
-				return false, readErr
-			}
-			needsWrite = !bytes.Equal(existing, data)
-		}
-	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return false, statErr
-	}
-	if needsWrite {
-		temporary, createErr := os.CreateTemp(artworkDirectory, ".artwork-*")
-		if createErr != nil {
-			return false, createErr
-		}
-		temporaryPath := temporary.Name()
-		defer os.Remove(temporaryPath)
-		if chmodErr := temporary.Chmod(0o640); chmodErr != nil {
-			temporary.Close()
-			return false, chmodErr
-		}
-		if _, writeErr := temporary.Write(data); writeErr != nil {
-			temporary.Close()
-			return false, writeErr
-		}
-		if closeErr := temporary.Close(); closeErr != nil {
-			return false, closeErr
-		}
-		if renameErr := os.Rename(temporaryPath, path); renameErr != nil {
-			return false, renameErr
-		}
-	}
-	return needsWrite, nil
+	return wrote, file.Close()
 }
 
-// Remove 删除 Release 的封面关联；文件在没有其他 Release 引用时一并删除。
-func (s *Store) Remove(ctx context.Context, db TxBeginner, releaseID string) error {
-	return s.RemoveWithFeedback(ctx, db, releaseID, nil)
+func (s *Store) prepareFile(key string, data []byte) (*os.File, bool, error) {
+	path := filepath.Join(s.directory, key)
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, err
+	}
+	if err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
+		file, err := os.Open(path)
+		if err == nil {
+			existing, readErr := io.ReadAll(io.LimitReader(file, int64(len(data))+1))
+			if readErr == nil && bytes.Equal(existing, data) {
+				return file, false, nil
+			}
+			file.Close()
+			if readErr != nil {
+				return nil, false, readErr
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, false, err
+		}
+	}
+	if err := os.MkdirAll(s.directory, 0o750); err != nil {
+		return nil, false, err
+	}
+	file, err := s.publishFile(key, bytes.NewReader(data))
+	return file, err == nil, err
+}
+
+func (s *Store) publishFile(key string, source io.Reader) (*os.File, error) {
+	file, err := os.CreateTemp(s.directory, ".artwork-*")
+	if err != nil {
+		return nil, err
+	}
+	if err = file.Chmod(0o640); err == nil {
+		_, err = io.Copy(file, source)
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), filepath.Join(s.directory, key))
+	}
+	if err != nil {
+		file.Close()
+		os.Remove(file.Name())
+		return nil, err
+	}
+	return file, nil
 }
 
 func (s *Store) Discard(ctx context.Context, db TxBeginner, key string) error {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/plugins"
@@ -436,7 +437,7 @@ func seedFileIDRelease(t *testing.T, f *identificationFixture, title, artist, va
 	}
 	cover, err := os.ReadFile("../upstreammock/testdata/cover.png")
 	requireCurationOK(t, err)
-	requireCurationOK(t, artwork.NewStore(app.dataDirectory).Save(t.Context(), app.database, id, cover, "embedded"))
+	requireCurationOK(t, testsupport.BindArtwork(t.Context(), app.database, artwork.NewStore(app.dataDirectory), id, cover, "embedded"))
 	refreshFixtureLayers(t, app, id)
 	return id
 }

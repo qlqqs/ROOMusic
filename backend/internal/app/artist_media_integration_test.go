@@ -15,6 +15,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -420,7 +421,7 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 
 	// 发行本地封面和外部艺人图片共享一个存储键。
 	store := artwork.NewStore(app.dataDirectory)
-	requireCurationOK(t, store.Save(ctx, app.database, f.b, data, "embedded"))
+	requireCurationOK(t, testsupport.BindArtwork(ctx, app.database, store, f.b, data, "embedded"))
 	reverted := f.undo(t, originalImageOp)
 	if reverted["target_id"] != f.artist || reverted["target_type"] != "artist" || reverted["revision"] != float64(first.Revision) {
 		t.Fatalf("艺人图片的单条撤销回执=%+v", reverted)
@@ -453,7 +454,7 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 		second.Bio == nil || second.Bio.Source != "theaudiodb" || second.Bio.Text != "另一来源的导语。" {
 		t.Fatalf("重新整理应补入其他来源：图片=%+v，简介=%+v", second.Image, second.Bio)
 	}
-	requireCurationOK(t, store.Remove(ctx, app.database, f.b))
+	requireCurationOK(t, testsupport.BindArtwork(ctx, app.database, store, f.b, nil, ""))
 	requireExternalFile(t, path, data)
 	requireExternalArtworkHTTP(t, app, &f.admin, stored, data)
 	resultScope := f.scope(t, curation.Scope{Kind: "provider", Provider: "theaudiodb"}, "", uuid.New(), "artist-media-scope")

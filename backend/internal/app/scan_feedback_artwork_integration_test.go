@@ -33,9 +33,9 @@ func TestPostgreSQLScanFeedbackGovernanceArtwork(t *testing.T) {
 	gate := newScanFeedbackGate(t, app, "release_artworks", "INSERT", fmt.Sprintf("NEW.release_id='%s'::uuid", a))
 	scan := startScanFeedback(t, app, &env.admin)
 	pid := waitScanFeedbackBlockedBy(t, app.database, gate.pid)
-	// 候选已提交、封面另起事务；默认版本要等该事务的发行/组锁，而不是跨文件 I/O 持锁。
-	if n := countRows(t, app, `SELECT COUNT(*) FROM tracks WHERE observed_at >= (SELECT started_at FROM scan_runs WHERE id=$1)`, scan); n != 2 {
-		t.Fatalf("candidate not committed before artwork: %d", n)
+	// 封面与曲目同批发布，默认版本等待该事务持有的发行及组锁。
+	if n := countRows(t, app, `SELECT COUNT(*) FROM tracks WHERE observed_at >= (SELECT started_at FROM scan_runs WHERE id=$1)`, scan); n != 0 {
+		t.Fatalf("candidate visible before artwork commit: %d", n)
 	}
 	responses := make(chan *httptest.ResponseRecorder, 1)
 	go func() {

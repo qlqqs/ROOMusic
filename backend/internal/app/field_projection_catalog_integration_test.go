@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	catalogtools "github.com/qlqq/roomusic/backend/internal/catalog/stewardtools"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -106,10 +107,10 @@ func TestPostgreSQLFieldProjectionArtworkAndLyrics(t *testing.T) {
 		req := externalArtworkRequest(f.a)
 		store := artwork.NewStore(app.dataDirectory)
 		stored, _ := externalArtworkFile(t, app, req.Data)
-		requireCurationOK(t, store.SaveWithFeedback(t.Context(), app.database, f.a, req.Data, "embedded", nil))
+		requireCurationOK(t, testsupport.BindArtwork(t.Context(), app.database, store, f.a, req.Data, "embedded"))
 		b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND track_id IS NULL
 			AND field='artwork' AND layer='scan' AND value->>'ref'=$2 AND valid AND shown`, f.a, stored.Key)
-		requireCurationOK(t, store.RemoveWithFeedback(t.Context(), app.database, f.a, nil))
+		requireCurationOK(t, testsupport.BindArtwork(t.Context(), app.database, store, f.a, nil, ""))
 		projectedField{f.a, "", "artwork"}.requireNoLayer(t, app, "scan")
 	})
 	t.Run("external_lyrics", func(t *testing.T) {

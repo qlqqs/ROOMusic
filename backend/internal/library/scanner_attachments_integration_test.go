@@ -118,17 +118,19 @@ func TestPostgreSQLScanAttachmentChangesAndRetry(t *testing.T) {
 	writeFixtureFile(t, root, picture, pngArtworkOfWidth(5))
 	assertWritten()
 	_, unchanged := runIncrementalTestScan(t, service, logs, root)
-	if unchanged.CandidatesSkipped != 1 || unchanged.CandidatesWritten != 0 {
+	if unchanged.CandidatesSkipped != 0 || unchanged.CandidatesWritten != 0 || unchanged.ParseCacheHits != 0 {
 		t.Fatalf("二次未变应跳过：%+v", unchanged)
 	}
 
 	writeFixtureFile(t, root, picture, []byte("损坏的图片"))
-	failedRead := runTestScan(t, f, service, root)
+	failedRead := runFilterLifecycleScan(t, service)
 	requireDiagnosticCount(t, f, failedRead.ID, "attachment_unreadable", 1)
 	assertAttachments(1, 5, false)
-	if got := readIncrementalTestCandidateStates(t, f, root); !reflect.DeepEqual(got, states) {
-		t.Errorf("读取失败覆盖成功签名：%+v → %+v", states, got)
-	}
+	assertDatabaseCount(t, f, `SELECT count(*) FROM scan_candidate_states WHERE root_id=$1`, 0, root.ID)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM library_directory_states WHERE root_id=$1 AND directory='Album' AND signature IS NOT NULL`, 0, root.ID)
+	// 文件保持原状，下一轮仍应重读并再次报告不可读附件。
+	retry := runFilterLifecycleScan(t, service)
+	requireDiagnosticCount(t, f, retry.ID, "attachment_unreadable", 1)
 	writeFixtureFile(t, root, picture, pngArtworkOfWidth(8))
 	assertWritten()
 	assertAttachments(1, 8, false)

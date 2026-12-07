@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -29,7 +30,7 @@ func seedArtwork(t *testing.T, application *integrationTestApplication) (string,
 		t.Fatalf("encode artwork fixture: %v", err)
 	}
 	data := encoded.Bytes()
-	if err := artwork.NewStore(application.dataDirectory).Save(context.Background(), application.database, releaseID, data, "embedded"); err != nil {
+	if err := testsupport.BindArtwork(context.Background(), application.database, artwork.NewStore(application.dataDirectory), releaseID, data, "embedded"); err != nil {
 		t.Fatalf("save artwork fixture: %v", err)
 	}
 	return fmt.Sprintf("%x.png", sha256.Sum256(data)), data

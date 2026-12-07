@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -183,12 +184,12 @@ func TestPostgreSQLExternalArtworkApply(t *testing.T) {
 	}
 	local := append(bytes.Clone(req.Data), 10)
 	store := artwork.NewStore(app.dataDirectory)
-	if err := store.Save(t.Context(), app.database, f.a, local, "embedded"); err != nil {
+	if err := testsupport.BindArtwork(t.Context(), app.database, store, f.a, local, "embedded"); err != nil {
 		t.Fatal(err)
 	}
 	reject(t, req, 409, "nothing_to_apply", "local_present")
 	requireExternalFile(t, path, nil)
-	if err := store.Remove(t.Context(), app.database, f.a); err != nil {
+	if err := testsupport.BindArtwork(t.Context(), app.database, store, f.a, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	id := applyExternalArtwork(t, f.writer, req)

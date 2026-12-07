@@ -50,7 +50,7 @@ func TestPostgreSQLFieldProjectionRegistryOrder(t *testing.T) {
 		return raw
 	}
 	before := readStorage()
-	if err := RefreshRelease(ctx, tx, release); err != nil {
+	if err := RefreshReleases(ctx, tx, []string{release}); err != nil {
 		t.Fatal(err)
 	}
 	var persisted string

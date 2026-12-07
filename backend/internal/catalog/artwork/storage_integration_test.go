@@ -58,7 +58,7 @@ func TestPostgreSQLArtworkDescribeWriteDiscard(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		if err := store.Write(ctx, tx, data, stored); err != nil {
+		if _, err := store.WriteIfChanged(ctx, tx, data, stored); err != nil {
 			t.Fatal(err)
 		}
 		if err := tx.Commit(); err != nil {
@@ -84,8 +84,32 @@ func TestPostgreSQLArtworkDescribeWriteDiscard(t *testing.T) {
 	group, release, user := uuid.New(), uuid.New(), uuid.New()
 	exec(`INSERT INTO release_groups(id) VALUES($1)`, group)
 	exec(`INSERT INTO releases(id,group_id,title,artist) VALUES($1,$2,'合成专辑','合成艺人')`, release, group)
-	exec(`INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
-		VALUES($1,$2,$3,$4,$5,$6,'embedded')`, release, hash, stored.MIMEType, stored.Width, stored.Height, stored.Key)
+	// 其他事务可以在准备与绑定之间清理目录项；绑定仍须恢复相同的内容。
+	prepared, err := store.Prepare(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discard()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("待绑定文件未清理: %v", err)
+	}
+	func() {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		binding, err := store.Bind(ctx, tx, release, prepared, "embedded")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err = store.CleanupBinding(ctx, db, prepared, binding, true); err != nil {
+			t.Fatal(err)
+		}
+	}()
 	discard()
 	read()
 	exec(`DELETE FROM release_artworks WHERE release_id=$1`, release)

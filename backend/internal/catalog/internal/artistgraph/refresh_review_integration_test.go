@@ -102,7 +102,7 @@ func (f *graphReviewFixture) track(name, status string) string {
 }
 func (f *graphReviewFixture) refresh() {
 	f.t.Helper()
-	if err := fieldlayers.RefreshRelease(f.ctx, f.tx, f.release); err != nil {
+	if err := fieldlayers.RefreshReleases(f.ctx, f.tx, []string{f.release}); err != nil {
 		f.t.Fatal(err)
 	}
 	if err := artistgraph.Refresh(f.ctx, f.tx, []string{f.release}); err != nil {

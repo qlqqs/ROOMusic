@@ -42,7 +42,7 @@ func TestPostgreSQLFieldLayersConcurrentRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer baseline.Rollback()
-	if err := RefreshRelease(t.Context(), baseline, release); err != nil {
+	if err := RefreshReleases(t.Context(), baseline, []string{release}); err != nil {
 		t.Fatal(err)
 	}
 	if err := baseline.Commit(); err != nil {
@@ -64,7 +64,7 @@ func TestPostgreSQLFieldLayersConcurrentRefresh(t *testing.T) {
 	if err := first.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&firstPID); err != nil {
 		t.Fatal(err)
 	}
-	if err := RefreshRelease(ctx, first, release); err != nil {
+	if err := RefreshReleases(ctx, first, []string{release}); err != nil {
 		t.Fatalf("第一个事务重算失败：%v", err)
 	}
 
@@ -97,7 +97,7 @@ func TestPostgreSQLFieldLayersConcurrentRefresh(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		if err := RefreshRelease(ctx, second, release); err != nil {
+		if err := RefreshReleases(ctx, second, []string{release}); err != nil {
 			done <- err
 			return
 		}
@@ -175,7 +175,7 @@ func TestPostgreSQLFieldLayersRepeatableReadStaleSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Rollback()
-	if err := RefreshRelease(ctx, second, release); err != nil {
+	if err := RefreshReleases(ctx, second, []string{release}); err != nil {
 		t.Fatalf("第二个事务重算失败：%v", err)
 	}
 	if err := second.Commit(); err != nil {
@@ -190,7 +190,7 @@ func TestPostgreSQLFieldLayersRepeatableReadStaleSnapshot(t *testing.T) {
 		t.Fatal("第二个事务提交后没有取值行")
 	}
 
-	err = RefreshRelease(ctx, first, release)
+	err = RefreshReleases(ctx, first, []string{release})
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.SQLState() != "40001" {
 		t.Errorf("旧快照重算应返回 SQLSTATE 40001，实际 %v", err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -127,7 +128,7 @@ func TestPostgreSQLExternalArtworkRevertSharedFile(t *testing.T) {
 			var otherOwner string
 			store := artwork.NewStore(app.dataDirectory)
 			if reference == "本地" {
-				if err := store.Save(t.Context(), app.database, f.b, req.Data, "embedded"); err != nil {
+				if err := testsupport.BindArtwork(t.Context(), app.database, store, f.b, req.Data, "embedded"); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -139,7 +140,7 @@ func TestPostgreSQLExternalArtworkRevertSharedFile(t *testing.T) {
 			requireExternalFile(t, path, req.Data)
 			requireExternalArtworkHTTP(t, app, &f.admin, stored, req.Data)
 			if otherOwner == "" {
-				if err := store.Remove(t.Context(), app.database, f.b); err != nil {
+				if err := testsupport.BindArtwork(t.Context(), app.database, store, f.b, nil, ""); err != nil {
 					t.Fatal(err)
 				}
 			} else {

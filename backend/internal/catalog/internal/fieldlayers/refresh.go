@@ -41,10 +41,6 @@ type projected struct {
 	EqualsShown *bool `json:"equals_shown"`
 }
 
-func RefreshRelease(ctx context.Context, tx *sql.Tx, releaseID string) error {
-	return RefreshReleases(ctx, tx, []string{releaseID})
-}
-
 func RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error {
 	if len(trackIDs) == 0 {
 		return nil

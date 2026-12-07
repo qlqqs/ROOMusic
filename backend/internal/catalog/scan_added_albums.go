@@ -42,7 +42,7 @@ func (s *Store) ListScanAddedAlbums(ctx context.Context, scanID string, page, pa
   CASE WHEN `+releasesql.ReleaseVisiblePredicate+` THEN releases.group_id::text ELSE NULL END
   FROM scan_added_releases added LEFT JOIN releases ON releases.id=added.release_id
   WHERE added.scan_run_id=$1::uuid
-  ORDER BY added.added_at DESC, added.release_id DESC LIMIT $2 OFFSET $3`, scanID, pageSize, (page-1)*pageSize)
+  ORDER BY added.added_at DESC, added.title_at_creation COLLATE "C" DESC, added.artist_at_creation COLLATE "C" DESC, added.release_id DESC LIMIT $2 OFFSET $3`, scanID, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return ScanAddedAlbumPage{}, fmt.Errorf("%w: scan added albums: %w", ErrQuery, err)
 	}

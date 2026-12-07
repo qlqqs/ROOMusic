@@ -4,11 +4,14 @@ package testsupport
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
@@ -98,4 +101,35 @@ func RefreshFieldLayers(t testing.TB, db *sql.DB, releaseIDs ...string) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// BindArtwork 在测试夹具中构造已发布的本地封面。
+func BindArtwork(ctx context.Context, db *sql.DB, store *artwork.Store, id string, data []byte, source string) (err error) {
+	var stored artwork.Stored
+	if len(data) > 0 {
+		stored, err = store.Prepare(data)
+		if err != nil {
+			return err
+		}
+	}
+	var binding artwork.Binding
+	committed := false
+	defer func() { err = errors.Join(err, store.CleanupBinding(ctx, db, stored, binding, committed)) }()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = writegate.Lock(ctx, tx); err != nil {
+		return err
+	}
+	if binding, err = store.Bind(ctx, tx, id, stored, source); err != nil {
+		return err
+	}
+	if err = fieldlayers.RefreshReleases(ctx, tx, []string{id}); err != nil {
+		return err
+	}
+	err = tx.Commit()
+	committed = err == nil
+	return err
 }
