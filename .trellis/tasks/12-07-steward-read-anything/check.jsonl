@@ -1,4 +1,0 @@
-{"file": "docs/architecture/adr/0005-steward-data-and-egress.md", "reason": "核对屏蔽范围与修订后的规则一致"}
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "工具合同"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返与集成测试要求"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断与脱敏"}
