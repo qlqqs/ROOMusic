@@ -19,6 +19,10 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	169: `INSERT INTO steward_access_tokens(id,user_id,name,scope,token_hash,token_tail)
+ VALUES('f1690000-0000-4000-8000-000000000004','f1690000-0000-4000-8000-000000000001','合成上传令牌','upload',decode(repeat('22',32),'hex'),'test');
+ UPDATE upload_batches SET token_id='f1690000-0000-4000-8000-000000000004', token_name='合成上传令牌'
+ WHERE id='f1690000-0000-4000-8000-000000000003';`,
 	167: `INSERT INTO library_root_operations(id,root_id,actor_id,operation_type,status,idempotency_key,fingerprint,expected_revision,result_revision,request_id)
  VALUES('f3000000-0000-4000-8000-000000000005','f1000000-0000-4000-8000-000000000001',
  'f0000000-0000-4000-8000-000000000001','remove','succeeded','回滚移除目录','remove-fixture',1,1,'rollback-remove');`,
@@ -448,6 +452,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 169 {
+				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role)
+ VALUES('f1690000-0000-4000-8000-000000000001','upload-roundtrip','synthetic','admin');
+ INSERT INTO steward_access_tokens(id,user_id,name,scope,token_hash,token_tail)
+ VALUES('f1690000-0000-4000-8000-000000000002','f1690000-0000-4000-8000-000000000001','旧读写令牌','read_write',decode(repeat('11',32),'hex'),'test');
+ INSERT INTO upload_batches(id,created_by,root_path)
+ VALUES('f1690000-0000-4000-8000-000000000003','f1690000-0000-4000-8000-000000000001','/synthetic/upload-roundtrip');`)
+			}
 			if m.Version == 164 {
 				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role) VALUES ('f1640000-0000-4000-8000-000000000001','report-rollback','synthetic','admin');
                 INSERT INTO steward_conversations(id,user_id,model) VALUES ('f1640000-0000-4000-8000-000000000002','f1640000-0000-4000-8000-000000000001','');`)
@@ -1127,6 +1139,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 169 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0169 再次升级未恢复结构及保留旧批次和令牌：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 154 && s1.Data["curation_model_usage"] != s3.Data["curation_model_usage"] {
 				t.Fatalf("0154 再升级未恢复旧日账与缓存列的默认值：%s → %s", s1.Data["curation_model_usage"], s3.Data["curation_model_usage"])
 			}

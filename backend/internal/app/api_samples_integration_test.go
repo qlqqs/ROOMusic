@@ -35,6 +35,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/library/upload"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
+	"github.com/qlqq/roomusic/backend/internal/steward/token"
 )
 
 // API 响应样本：用真实 handler 产生响应，规范化 UUID 与时间后，与提交在 testdata/api-samples 的 JSON 逐字比较。
@@ -89,7 +90,7 @@ func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
 	writeUploadTestFile(t, filepath.Join(base, "single.flac"), []byte("keep"))
 	response := f.call("POST", uploadAPI, input)
 	batch := requireUploadJSON[upload.Batch](t, response, http.StatusCreated)
-	record("create", response, http.StatusCreated)
+	requireUploadTokenName(t, batch.BatchInfo, "")
 	file := batch.Folders[0].Files[0]
 	record("chunk-pending", f.put(batch.ID, file, 0, audio[:10], "pending"), http.StatusOK)
 	recordError("offset_conflict", f.chunk(batch.ID, file.ID, 0, audio[10:]), http.StatusConflict)
@@ -134,14 +135,37 @@ func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
 	}
 	requireUploadAbsent(t, filepath.Join(removedPath, ".roomusic-staging"))
 	record("cancel-batch", response, http.StatusOK)
+
+	const tokenName = "合成下载器"
+	_, plain := issueUploadTestToken(t, f.app, f.admin, token.ScopeUpload, tokenName)
+	samples.forbid(plain)
+	headers := map[string]string{"Authorization": "Bearer " + plain}
+	tokenAudio := uploadTestAudio(t, 72, "Token Upload Sample")
+	response = uploadRequestWithHeaders(t, f.app, http.MethodPost, uploadAPI,
+		uploadManifest(root, "Token Album", "Token Album/01.flac", len(tokenAudio)), headers)
+	tokenBatch := requireUploadJSON[upload.Batch](t, response, http.StatusCreated)
+	requireUploadTokenName(t, tokenBatch.BatchInfo, tokenName)
+	record("create", response, http.StatusCreated)
+	tokenFile := tokenBatch.Folders[0].Files[0]
+	published := uploadRequestWithHeaders(t, f.app, http.MethodPut, uploadFileURL(tokenBatch.ID, tokenFile.ID)+"?offset=0", tokenAudio, headers)
+	if file := requireUploadJSON[upload.File](t, published, http.StatusOK); file.State != "published" {
+		t.Fatalf("令牌上传样本应发布文件：%+v", file)
+	}
+	f.finishedScan(tokenBatch.ID)
+
 	response = f.call("GET", uploadAPI, nil)
 	page := requireUploadJSON[upload.RecentPage](t, response, http.StatusOK)
-	if page.Pagination.Total != 4 || len(page.Items) != 4 || page.Items[0].ID != removed.ID || page.Items[0].RootID != nil || page.Items[0].RootName != nil ||
-		page.Items[0].LooseCount != 1 || page.Items[0].FolderNames == nil || len(page.Items[0].FolderNames) != 0 ||
-		page.Items[3].ID != batch.ID || page.Items[3].LooseCount != 1 || page.Items[3].SkippedCount != 1 || page.Items[3].TrackCount != 1 {
+	if page.Pagination.Total != 5 || len(page.Items) != 5 || page.Items[0].ID != tokenBatch.ID || page.Items[0].TrackCount != 1 ||
+		page.Items[1].ID != removed.ID || page.Items[1].RootID != nil || page.Items[1].RootName != nil ||
+		page.Items[1].LooseCount != 1 || page.Items[1].FolderNames == nil || len(page.Items[1].FolderNames) != 0 ||
+		page.Items[4].ID != batch.ID || page.Items[4].LooseCount != 1 || page.Items[4].SkippedCount != 1 || page.Items[4].TrackCount != 1 {
 		t.Fatalf("最近上传样本的目录字段或文件计数异常：%+v", page)
 	}
-	for _, item := range page.Items[:3] {
+	requireUploadTokenName(t, page.Items[0].BatchInfo, tokenName)
+	for _, item := range page.Items[1:] {
+		requireUploadTokenName(t, item.BatchInfo, "")
+	}
+	for _, item := range page.Items[1:4] {
 		if item.TrackCount != 0 {
 			t.Fatalf("未发布音频的批次曲目数应为零：%+v", item)
 		}

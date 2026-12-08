@@ -27,6 +27,7 @@
     "scan_id": null,
     "scan_status": null,
     "status": "cancelled",
+    "token_name": null,
     "updated_at": "2026-01-01T00:00:01Z"
   },
   "status": 200

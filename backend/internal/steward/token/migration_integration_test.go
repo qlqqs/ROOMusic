@@ -2,7 +2,10 @@ package token
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
@@ -17,23 +20,17 @@ func TestPostgreSQLTokenMigration52ConstraintsAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	up, err := migrations.Files.ReadFile("0052_steward_access_tokens.sql")
-	if err != nil {
-		t.Fatal(err)
+	migrationSQL := func(name string) string {
+		t.Helper()
+		data, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
 	}
-	down, err := migrations.Files.ReadFile("0052_steward_access_tokens.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 0163 的脱敏视图依赖本表，降级前先撤掉视图，升级后再建回。
-	viewsUp, err := migrations.Files.ReadFile("0163_steward_masked_views.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	viewsDown, err := migrations.Files.ReadFile("0163_steward_masked_views.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// 0163 的视图和 0169 的批次外键都依赖令牌表，按迁移顺序升降级。
+	down := migrationSQL("0169_token_upload.down.sql") + migrationSQL("0163_steward_masked_views.down.sql") + migrationSQL("0052_steward_access_tokens.down.sql")
+	up := migrationSQL("0052_steward_access_tokens.sql") + migrationSQL("0163_steward_masked_views.sql") + migrationSQL("0169_token_upload.sql")
 	initial, err := postgrestest.Snapshot(ctx, db)
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +63,23 @@ func TestPostgreSQLTokenMigration52ConstraintsAndRoundTrip(t *testing.T) {
 			}
 		})
 	}
+	// 使用独立的批次创建者，避免 created_by 外键阻止删除令牌所有者。
+	creator, batch := uuid.New(), uuid.New()
+	if _, err := db.Exec(`INSERT INTO users(id,username,password_hash,role) VALUES($1,'synthetic-creator','synthetic-only','admin')`, creator); err != nil {
+		t.Fatal(err)
+	}
+	insertBatch := `INSERT INTO upload_batches(id,created_by,root_path,token_id,token_name) VALUES($1,$2,'/synthetic',$3,$4)`
+	if _, err := db.Exec(insertBatch, batch, creator, id, nil); err != nil {
+		var check *pgconn.PgError
+		if !errors.As(err, &check) || check.Code != "23514" || check.ConstraintName != "upload_batches_token_source_check" {
+			t.Fatalf("缺少令牌名称应触发批次来源 CHECK，得到 %v", err)
+		}
+	} else {
+		t.Fatal("有令牌标识的上传批次必须记录名称")
+	}
+	if _, err := db.Exec(insertBatch, batch, creator, id, "合成"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`DELETE FROM users WHERE id=$1`, user); err != nil {
 		t.Fatal(err)
 	}
@@ -73,14 +87,24 @@ func TestPostgreSQLTokenMigration52ConstraintsAndRoundTrip(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM steward_access_tokens`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("级联删除：count=%d err=%v", count, err)
 	}
-	if _, err := db.Exec(string(viewsDown) + string(down)); err != nil {
+	var keptSnapshot bool
+	if err := db.QueryRow(`SELECT token_id IS NULL AND token_name IS NOT DISTINCT FROM '合成' FROM upload_batches WHERE id=$1`, batch).Scan(&keptSnapshot); err != nil || !keptSnapshot {
+		t.Fatalf("级联删除令牌后应清空标识并保留批次名称：keptSnapshot=%v err=%v", keptSnapshot, err)
+	}
+	if _, err := db.Exec(`DELETE FROM upload_batches WHERE id=$1`, batch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM users WHERE id=$1`, creator); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(down); err != nil {
 		t.Fatal(err)
 	}
 	var removed bool
 	if err := db.QueryRow(`SELECT to_regclass('steward_access_tokens') IS NULL`).Scan(&removed); err != nil || !removed {
 		t.Fatalf("down 未删除表：%v", err)
 	}
-	if _, err := db.Exec(string(up) + string(viewsUp)); err != nil {
+	if _, err := db.Exec(up); err != nil {
 		t.Fatal(err)
 	}
 	after, err := postgrestest.Snapshot(ctx, db)

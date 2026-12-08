@@ -92,9 +92,10 @@ func newC3AppFixture(t *testing.T) *c3AppFixture {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	guard := identity.NewGuardWithSameHost(db)
-	f.tokens = token.NewStore(db, guard)
+	tokens := newAccessTokens(db, guard, logger)
+	f.tokens = tokens.store
 	scans := library.NewService(ctx, db, dir, logger)
-	registerSteward(ctx, f.mux, db, guard, newInstanceSecrets(dir), logger, scans, nil, nil, nil, nil, nil)
+	registerSteward(ctx, f.mux, db, guard, tokens, newInstanceSecrets(dir), logger, scans, nil, nil, nil, nil, nil)
 	identityapi.New(db, guard, nil, logger).Register(f.mux)
 	// 对照注册表使用同一组业务定义，HTTP 一侧必须经过真实 registerSteward 装配。
 	definitions := catalogtools.StewardTools(catalog.NewStore(db), governance.NewStore(db))
@@ -285,30 +286,50 @@ func TestPostgreSQLMCPRealRegistryProtocolsAndIsolation(t *testing.T) {
 func TestPostgreSQLStewardTokenAPIResponseSamples(t *testing.T) {
 	f := newC3AppFixture(t)
 	samples := &apiSampleRecorder{scope: "steward/tokens", t: t, samples: map[string][]byte{}, forbidden: []string{f.cookies["admin"], f.cookies["user"], identity.SessionCookieName}}
-	created := f.request("user", "POST", "me/steward/tokens", "", map[string]any{"name": "合成客户端", "scope": "read"})
-	if created.Code != 201 {
-		t.Fatalf("签发：%d %s", created.Code, created.Body)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(created.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	id, plain := body["id"].(string), body["token"].(string)
-	// 随机凭据只用于本次隔离测试；持久样本用 32 个固定合成字节生成，保留实际格式和末四位关系。
-	synthetic := "rmt_" + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
-	normalize := func(w *httptest.ResponseRecorder) {
-		value := strings.ReplaceAll(w.Body.String(), `"token":"`+plain+`"`, `"token":"`+synthetic+`"`)
-		value = strings.ReplaceAll(value, `"tail":"`+plain[len(plain)-4:]+`"`, `"tail":"`+synthetic[len(synthetic)-4:]+`"`)
+	writeSampleBody := func(w *httptest.ResponseRecorder, body map[string]any) {
+		t.Helper()
 		w.Body.Reset()
-		w.Body.WriteString(value)
+		if err := json.NewEncoder(w.Body).Encode(body); err != nil {
+			t.Fatal(err)
+		}
 	}
-	normalize(created)
-	samples.record("steward/tokens/issued", created, 201)
-	listed := f.request("user", "GET", "me/steward/tokens", "", nil)
-	normalize(listed)
-	samples.record("steward/tokens/list", listed, 200)
-	revoked := f.request("user", "DELETE", "me/steward/tokens/"+id, "", nil)
-	samples.record("steward/tokens/revoked", revoked, 204)
+	type sampleTail struct{ original, synthetic string }
+	tails := make(map[string]sampleTail)
+	issue := func(name string, scope token.Scope, seed byte) (*httptest.ResponseRecorder, string) {
+		t.Helper()
+		w := f.request("admin", http.MethodPost, "me/steward/tokens", "", map[string]any{"name": name, "scope": scope})
+		body := requireUploadJSON[map[string]any](t, w, http.StatusCreated)
+		plain := body["token"].(string)
+		samples.forbid(plain)
+		if len(plain) != 47 || body["tail"] != plain[len(plain)-4:] {
+			t.Fatal("签发响应的令牌末四位不符")
+		}
+		// 使用固定合成字节，保留令牌格式和末四位关系。
+		synthetic := "rmt_" + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{seed}, 32))
+		id := body["id"].(string)
+		tail := sampleTail{original: plain[len(plain)-4:], synthetic: synthetic[len(synthetic)-4:]}
+		tails[id] = tail
+		body["token"], body["tail"] = synthetic, tail.synthetic
+		writeSampleBody(w, body)
+		return w, id
+	}
+	created, readID := issue("合成客户端", token.ScopeRead, 0x42)
+	samples.record("steward/tokens/issued", created, http.StatusCreated)
+	issue("合成下载器", token.ScopeUpload, 0x43)
+	listed := f.request("admin", http.MethodGet, "me/steward/tokens", "", nil)
+	list := requireUploadJSON[map[string]any](t, listed, http.StatusOK)
+	for _, item := range list["tokens"].([]any) {
+		entry := item.(map[string]any)
+		tail, ok := tails[entry["id"].(string)]
+		if !ok || entry["tail"] != tail.original {
+			t.Fatal("列表响应的令牌末四位不符")
+		}
+		entry["tail"] = tail.synthetic
+	}
+	writeSampleBody(listed, list)
+	samples.record("steward/tokens/list", listed, http.StatusOK)
+	revoked := f.request("admin", http.MethodDelete, "me/steward/tokens/"+readID, "", nil)
+	samples.record("steward/tokens/revoked", revoked, http.StatusNoContent)
 	if len(samples.samples) != 3 {
 		t.Fatal("令牌样本覆盖不完整")
 	}

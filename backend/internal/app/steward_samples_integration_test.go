@@ -58,7 +58,8 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mux := http.NewServeMux()
-	supervisor, _, _ := registerSteward(ctx, mux, db, identity.NewGuard(db, false, ""), newInstanceSecrets(dir), logger, library.NewService(ctx, db, dir, logger), nil, nil, nil, nil, nil)
+	guard := identity.NewGuard(db, false, "")
+	supervisor, _, _ := registerSteward(ctx, mux, db, guard, newAccessTokens(db, guard, logger), newInstanceSecrets(dir), logger, library.NewService(ctx, db, dir, logger), nil, nil, nil, nil, nil)
 	var mode atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/search") {

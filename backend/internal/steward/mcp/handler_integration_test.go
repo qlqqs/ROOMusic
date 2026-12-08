@@ -24,6 +24,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
+	"github.com/qlqq/roomusic/backend/internal/steward/token/bearer"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -107,7 +108,8 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 			t.Fatal(err)
 		}
 	}
-	f.handler = httpserver.Middleware(logger, New(guard, f.store, f.settings, f.registry, logger))
+	auth := bearer.New(guard, f.store, identity.NewSourceThrottle(nil), logger)
+	f.handler = httpserver.Middleware(logger, New(auth, f.settings, f.registry, logger))
 	return f
 }
 
@@ -265,6 +267,19 @@ func TestPostgreSQLMCPProtocolsScopesAndResults(t *testing.T) {
 }
 
 func TestPostgreSQLMCPAuthenticationLifecycle(t *testing.T) {
+	t.Run("upload-scope", func(t *testing.T) {
+		f := newMCPFixture(t)
+		_, plaintext, err := f.store.Issue(t.Context(), f.users["admin"].ID, token.IssueInput{Name: "合成上传令牌", Scope: token.ScopeUpload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := f.raw(plaintext, "", "")
+		requireMCPStatus(t, w, http.StatusForbidden)
+		var response httpserver.APIError
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Error.Code != "forbidden" {
+			t.Fatalf("仅上传令牌访问 MCP 应返回 forbidden：%s，错误 %v", w.Body, err)
+		}
+	})
 	for _, change := range []string{"revoked", "expired", "disabled"} {
 		t.Run(change, func(t *testing.T) {
 			f := newMCPFixture(t)
@@ -345,7 +360,7 @@ func TestPostgreSQLMCPAuthThrottleAndLastUsed(t *testing.T) {
 			t.Fatal("Retry-After 无效")
 		}
 	}
-	if got := strings.Count(f.logs.String(), `"event":"steward.mcp.auth.throttled"`); got != 1 {
+	if got := strings.Count(f.logs.String(), `"event":"steward.token.auth.throttled"`); got != 1 {
 		t.Fatalf("限速告警数=%d", got)
 	}
 	for _, secret := range []string{plain, "synthetic-invalid-token"} {

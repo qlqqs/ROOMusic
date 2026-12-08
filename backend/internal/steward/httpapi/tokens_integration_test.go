@@ -174,6 +174,32 @@ func TestPostgreSQLTokenAPIMemberSwitchAndOrigin(t *testing.T) {
 	issueAPIToken(t, f, "member")
 }
 
+func TestPostgreSQLTokenAPIUploadScope(t *testing.T) {
+	f := newTokenAPIFixture(t)
+	input := map[string]string{"name": "合成上传令牌", "scope": "upload"}
+	apiStatus(t, f.request("member", http.MethodPost, tokenPath, input), http.StatusForbidden, "forbidden")
+	created := f.request("admin", http.MethodPost, tokenPath, input)
+	apiStatus(t, created, http.StatusCreated, "")
+	var issued map[string]any
+	if err := json.Unmarshal(created.Body.Bytes(), &issued); err != nil {
+		t.Fatal(err)
+	}
+	if issued["scope"] != "upload" || issued["id"] == "" || issued["id"] == nil {
+		t.Fatal("签发响应应包含 upload 范围和令牌标识")
+	}
+	listed := f.request("admin", http.MethodGet, tokenPath, nil)
+	apiStatus(t, listed, http.StatusOK, "")
+	var list struct {
+		Tokens []map[string]any `json:"tokens"`
+	}
+	if err := json.Unmarshal(listed.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tokens) != 1 || list.Tokens[0]["scope"] != "upload" || list.Tokens[0]["id"] != issued["id"] {
+		t.Fatalf("列表应包含刚签发的 upload 令牌：%+v", list.Tokens)
+	}
+}
+
 func TestPostgreSQLTokenAPIInputBoundaries(t *testing.T) {
 	f := newTokenAPIFixture(t)
 	for _, body := range []any{
