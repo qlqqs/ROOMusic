@@ -6,8 +6,6 @@ import (
 	"io"
 	"math"
 	"math/bits"
-
-	"github.com/qlqq/roomusic/backend/internal/playback/dsdio/dst"
 )
 
 type Container string
@@ -51,8 +49,9 @@ type Layout struct {
 	Samples        uint64
 	MetadataOffset uint64
 
-	channelOrder [32]uint8
-	ordered      bool
+	dstFramesStart int64 // FRTE 后首个待遍历的子块头。
+	channelOrder   [32]uint8
+	ordered        bool
 }
 
 // ByteFrames 返回包含末尾不足八比特样本的每声道字节数，不含 DSF 块填充。
@@ -64,7 +63,7 @@ func (l Layout) ByteFrames() int64 {
 	return int64(frames)
 }
 
-// UnsupportedEncodingError 表示容器已识别，但其音频编码不能作为原始 DSD 读取。
+// UnsupportedEncodingError 表示 CMPR 声明了未知压缩类型。
 // 上层自行映射业务错误，dsdio 不依赖扫描或标签包。
 type UnsupportedEncodingError struct {
 	Encoding string
@@ -106,11 +105,11 @@ func (l Layout) validate() error {
 			return fmt.Errorf("DSD samples exceed payload")
 		}
 	case EncodingDST:
-		frameBytes, err := dst.FrameSize(l.Channels, l.Rate)
+		samples, err := l.dstSamples()
 		if err != nil {
 			return err
 		}
-		if l.Container != DFF || l.DSTFrames == 0 || l.Samples != uint64(l.DSTFrames)*uint64(frameBytes)*8 {
+		if l.Container != DFF || l.DSTFrames == 0 || l.Samples != samples || l.dstFramesStart <= l.DataStart || l.dstFramesStart > l.DataEnd {
 			return fmt.Errorf("invalid DST frame layout")
 		}
 	default:

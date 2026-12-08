@@ -51,14 +51,17 @@ func readDFFChunk(reader io.ReaderAt, position, end int64) (Chunk, error) {
 		return Chunk{}, fmt.Errorf("read DFF chunk header: %w", err)
 	}
 	start := position + int64(len(header))
-	length := binary.BigEndian.Uint64(header[4:])
+	return boundedDFFChunk(string(header[:4]), start, end, binary.BigEndian.Uint64(header[4:]))
+}
+
+func boundedDFFChunk(id string, start, end int64, length uint64) (Chunk, error) {
 	if length > uint64(end-start) {
 		return Chunk{}, fmt.Errorf("DFF chunk exceeds parent: %w", io.ErrUnexpectedEOF)
 	}
 	if int64(length&1) > end-start-int64(length) {
 		return Chunk{}, fmt.Errorf("truncated DFF chunk padding: %w", io.ErrUnexpectedEOF)
 	}
-	return Chunk{ID: string(header[:4]), Start: start, End: start + int64(length)}, nil
+	return Chunk{ID: id, Start: start, End: start + int64(length)}, nil
 }
 
 func (c Chunk) next() int64 { return c.End + ((c.End - c.Start) & 1) }
@@ -118,11 +121,12 @@ func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 			}
 			if chunk.ID == "DST " {
 				audioEncoding = EncodingDST
-				frames, err := readDSTFrameInfo(reader, chunk)
+				frames, firstHeader, err := readDSTFrameInfo(reader, chunk)
 				if err != nil {
 					return err
 				}
 				layout.DSTFrames = frames
+				layout.dstFramesStart = firstHeader
 			}
 			layout.DataStart, layout.DataEnd = chunk.Start, chunk.End
 			foundAudio = true
@@ -139,7 +143,10 @@ func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 		return Layout{}, fmt.Errorf("DFF compression and audio chunk disagree")
 	}
 	if layout.Encoding == EncodingDST {
-		layout.Samples = uint64(layout.DSTFrames) * uint64(layout.Rate/75)
+		layout.Samples, err = layout.dstSamples()
+		if err != nil {
+			return Layout{}, err
+		}
 	} else {
 		if (layout.DataEnd-layout.DataStart)%int64(layout.Channels) != 0 {
 			return Layout{}, fmt.Errorf("incomplete DFF byte frame")
@@ -214,27 +221,6 @@ func readDFFProperties(reader io.ReaderAt, start, end int64, layout *Layout) err
 		return fmt.Errorf("missing DFF sound properties")
 	}
 	return nil
-}
-
-const dstFrameInfoSize = 6
-
-func readDSTFrameInfo(source io.ReaderAt, parent Chunk) (uint32, error) {
-	chunk, err := readDFFChunk(source, parent.Start, parent.End)
-	if err != nil {
-		return 0, err
-	}
-	var data [dstFrameInfoSize]byte
-	if chunk.ID != "FRTE" || chunk.End-chunk.Start != int64(len(data)) {
-		return 0, fmt.Errorf("invalid DST frame information")
-	}
-	n, err := source.ReadAt(data[:], chunk.Start)
-	if err := payloadReadError(n, len(data), err); err != nil {
-		return 0, err
-	}
-	if binary.BigEndian.Uint16(data[4:]) != 75 {
-		return 0, fmt.Errorf("invalid DST frame rate")
-	}
-	return binary.BigEndian.Uint32(data[:4]), nil
 }
 
 func setDFFChannelOrder(layout *Layout, ids []byte) {

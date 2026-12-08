@@ -43,7 +43,7 @@ var renderFormatTable = []Format{
 }
 
 // RenderFormats 返回可渲染组合的副本；发布内置 DSD 或至少有一种对应解码器的组合。
-// DSD 仍要求整体渲染可用，安全打开后核对原始负载与转换采样率并拒绝 DST。
+// DSD 仍要求整体渲染可用，安全打开后核对原始负载与转换采样率。
 // PCM 组合的具体位深与扩展 WAV 子类型在安全打开后再次核对。
 // 保留原六项的表示字段；原派生项和新增 WAV 项仍以 derived 表示服务端处理交付。
 func (service *Service) RenderFormats() []Format {
