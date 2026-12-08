@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/playback-zone-lan-contracts.md", "reason": "§11 编组接口、不变式、错误码，改为同协议编组"}
-{"file": ".trellis/spec/backend/upnp-device-contracts.md", "reason": "AirPlay 与 UPnP 设备合同：推流、对时、配对、发现"}
-{"file": ".trellis/spec/backend/slimproto-device-contracts.md", "reason": "§8 SlimProto 编组结构与测试方式，作为参照且行为不能变"}
-{"file": ".trellis/spec/backend/playback-zone-service-contracts.md", "reason": "播放区服务层与托管输出规则"}
-{"file": ".trellis/spec/frontend/player-design-guidelines.md", "reason": "设备选择器与编组交互"}
-{"file": ".trellis/tasks/archive/2026-11/11-24-airplay-output/research/airplay-notes.md", "reason": "AirPlay 协议来源与许可边界、设备差异（含 Sonos Era）"}
-{"file": ".trellis/tasks/12-08-airplay-groups/design.md", "reason": "通用编组模型与 airplayGroup，Sonos 路径切换复用"}
