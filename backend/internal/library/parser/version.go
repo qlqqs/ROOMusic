@@ -23,7 +23,7 @@ var formatVersions = map[string]int{
 	".wav":  2,
 	".m4a":  3,
 	".dsf":  2,
-	".dff":  3,
+	".dff":  2,
 }
 
 // CacheVersion 返回支持格式的解析版本，未知扩展名返回空串。

@@ -52,7 +52,7 @@ func analysisDSDLayout(file *os.File, candidate catalog.TrackAnalysisCandidate) 
 	}
 	layout, err := dsdio.Probe(file, candidate.SourceSize)
 	if err != nil {
-		// 已识别的 DSD不能退回 ffmpeg，避免另一套转换电平。
+		// 已识别的 DSD 不能退回 ffmpeg，避免另一套转换电平。
 		return nil, &analysis.Failure{Category: "parse", Err: err}
 	}
 	if candidate.SourceKind == "dsf_id3" && layout.Container != dsdio.DSF || candidate.SourceKind == "dff_diin" && layout.Container != dsdio.DFF {

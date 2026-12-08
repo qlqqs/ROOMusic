@@ -105,6 +105,11 @@ func (l Layout) validate() error {
 			return fmt.Errorf("DSD samples exceed payload")
 		}
 	case EncodingDST:
+		// 每帧至少占用一个 DSTF 块头和一个负载字节。
+		const minDSTFrameSize = dffHeaderSize + 1
+		if int64(l.DSTFrames)*minDSTFrameSize > l.DataEnd-l.DataStart {
+			return fmt.Errorf("DST frame count exceeds payload")
+		}
 		samples, err := l.dstSamples()
 		if err != nil {
 			return err
