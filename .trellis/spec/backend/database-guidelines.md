@@ -91,7 +91,7 @@ M3 起，发行字段修正、人工归组与撤销（M4 起还有默认版本�
 三层互不读写对方的表与版本号，见[自动整理合同](./curation-contracts.md)。0058 的回退是有损的，回退之后要做一次完整重扫（该合同第 2 节）。
 迁移 0120 按来源拆出外部值表，显示顺序为人工、模型、扫描、外部，写入与撤销的归属见[自动整理合同](./curation-contracts.md#31-自动字段层)。
 
-迁移 0059、0060（M7 B1）只新增表：`track_identifiers` 归扫描所有（标签里的外部标识，落库时按曲目先删后插，见[扫描标签合同](./library-scan-tags.md)）；
+迁移 0059、0060（M7 B1）只新增表：`track_identifiers` 归扫描所有（标签里的外部标识，落库时按候选比较并写入差异，见[扫描标签合同](./library-scan-tags.md)）；
 `curation_source_settings` 与 `external_links` 归自动整理所有（扫描不写）。回退脚本直接删表：标识可由重扫重建。
 
 迁移 0061（M7 子任务 B2）加 `release_external_artworks` 与 `track_external_lyrics`，同样归自动整理所有、扫描不写；读取时本地的封面与歌词优先。
@@ -129,7 +129,7 @@ complete and successful.
 
 扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写事务不能关 JIT，只能改语句形状：
 
-- 先用唯一索引做轻量查询，确有目标时才执行带暂存表判断的写入（`vacateSourceIdentity`）。
+- 候选内先按来源身份唯一索引一次查出需要腾位的持有者，只有存在冲突时才执行带暂存表判断的更新。必须先为全部目标腾位，再写新建和沿用的曲目，以支持同一候选内互换文件名。
 - 能由规划不变式推出的范围，补上带索引的条件（删空碟语句加 `candidate_key`：`planned_release_id` 只写在获胜候选自己的暂存行上）。
 - 不为此新增暂存表索引；新增逐条语句时，用实际规模的 `EXPLAIN` 确认计划走索引、总成本低于 `jit_above_cost`。
 

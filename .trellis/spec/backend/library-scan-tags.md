@@ -113,7 +113,7 @@
 - 不保存 AcoustID 指纹（`ACOUSTID_FINGERPRINT`）。
 - Vorbis、APEv2、ID3 的 TXXX 描述与 iTunes `com.apple.iTunes` 自由格式名共用标签入口。ID3 的 `UFID` 只识别上述 owner。`ISRC`、`TSRC`、`TXXX:ISRC` 和 `----:ISRC` 均将首个非空原文写入文件浏览的 ISRC，同时把全部合法值按出现顺序加入标识集合。
 - 链路：`AudioObservation.Identifiers` → `SourceObservation.Identifiers`（JSON `identifiers,omitempty`，随观察进入候选签名的元数据摘要；
-  没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按 `track_id` 先删后插，`ordinal` 是同一种类内的出现次序（从 0 起）。
+  没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按候选曲目集合写入差异，`ordinal` 是同一种类内的出现次序（从 0 起）。
 - 多轨 CUE 的虚拟轨只带专辑级的种类（`mb_release`、`mb_release_group`、`mb_album_artist`、`mb_disc`）：父文件的录音、曲目、艺人、作品 ID、
   ISRC 与 AcoustID 属于整轨。CUE 轨自己的 ISRC 仍在 `tracks.cue_isrc`。
 - 扫描反馈里“曲目有变化”的摘要不纳入标识。
@@ -124,7 +124,7 @@
 
 扫描开始时读取所有已安装插件的 `file_ids`，按格式汇总、排序并去重。MP4 读取声明的原子名或 `----` 自由格式名，整数原子转为十进制文本；Vorbis 注释按键名忽略大小写匹配，ID3 按 TXXX 描述匹配。以清单中的键名保存，文本去首尾空白，空值或超过 256 字节的值丢弃。
 
-每轨的 `AudioObservation.FileIDs` 经 `SourceObservation.FileIDs` 写入 `track_file_ids(track_id,key,value,ordinal)`。同一轨同一键的值去重，按原顺序保存；更新时先删后插。CUE 虚拟轨继承父音频的专辑编号。该表只供插件识别取证。
+每轨的 `AudioObservation.FileIDs` 经 `SourceObservation.FileIDs` 写入 `track_file_ids(track_id,key,value,ordinal)`。同一轨同一键的值去重，按原顺序保存，按候选删除消失或换位的行后插入新行。CUE 虚拟轨继承父音频的专辑编号。该表只供插件识别取证。
 
 各格式的解析签名包含本格式声明键集合的摘要。安装、升级或卸载使集合变化时请求增量扫描；已有扫描在跑时，下一次定时扫描按新签名重读相关格式。已安装但停用的插件也计入集合，启停本身不引起重读。
 
