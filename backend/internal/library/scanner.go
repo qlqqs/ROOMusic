@@ -155,8 +155,10 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		service.scanMutex.Unlock()
 		wakeWatch(service.watch.refresh)
 	}()
-	if err := withStagingCleanup(execution.connection, service.stagingCleanupBudget, clearTerminalStaging); err != nil {
-		service.logger.Warn("终态扫描遗留暂存清理失败", "event", "library.scan.staging_cleanup_failed", "module", "library", "scan_run_id", scanID, "error", err)
+	stagingCleanupErr := withStagingCleanup(execution.connection, service.stagingCleanupBudget, clearTerminalStaging)
+	stagingCleanupFailed := stagingCleanupErr != nil
+	if stagingCleanupFailed {
+		service.logger.Warn("终态扫描遗留暂存清理失败", "event", "library.scan.staging_cleanup_failed", "module", "library", "scan_run_id", scanID, "error", stagingCleanupErr)
 	}
 	executor := uncancelableScanExecutor{scanExecutor: execution.connection}
 	options := StartOptions{Mode: mode}
@@ -202,6 +204,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			outcome.Complete = false
 			service.logger.Error("scan root incomplete", "event", "library.scan.root_incomplete", "scan_run_id", scanID, "root_id", root.ID, "error", rootError)
 			if errors.Is(rootError, errStagingCleanup) {
+				stagingCleanupFailed = true
 				break
 			}
 		} else if root.scope.wholeRequest() {
@@ -261,6 +264,9 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			service.logger.Info("scan finalization recovery skipped because the scan is no longer running", "event", "library.scan.finalize_recovery_skipped", "scan_run_id", scanID)
 		}
 		return
+	}
+	if !stagingCleanupFailed {
+		service.reclaimScanStaging(execution.connection, scanID)
 	}
 	service.logger.Info("scan completed", "event", "library.scan.completed", "scan_run_id", scanID, "outcome", status)
 }

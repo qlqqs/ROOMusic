@@ -124,7 +124,7 @@ var packageRules = map[string]packageRule{
 	"operations/httpapi":                {imports: []string{"platform/i18n", "apicontract", "identity", "operations", "platform/httpserver", "platform/uuid"}, http: true},
 	"library/parser":                    {imports: []string{"catalog/metadata", "catalog/classical", "playback/dsdio"}},
 	"library/parser/parsertest":         {},
-	"library":                           {imports: []string{"platform/i18n", "platform/pathutil", "apicontract", "platform/imagefit", "catalog", "catalog/governance", "catalog/artwork", "catalog/ingest", "catalog/metadata", "library/parser", "platform/uuid", "platform/workpool"}},
+	"library":                           {imports: []string{"platform/i18n", "platform/pathutil", "apicontract", "platform/imagefit", "catalog", "catalog/governance", "catalog/artwork", "catalog/ingest", "catalog/metadata", "library/parser", "platform/postgres", "platform/uuid", "platform/workpool"}},
 	"dspsettings/irload":                {imports: []string{"dsp/src", "dsp/convolution", "playback/render/ffmpeg"}},
 	"dsp/convolution":                   {imports: []string{"dsp/internal/fft"}},
 	"dsp/internal/fft":                  {},
