@@ -396,6 +396,120 @@ func TestPostgreSQLScanBatchSynchronousCommitScope(t *testing.T) {
 	assertDatabaseCount(t, fixture, `SELECT count(DISTINCT batch_id) FROM batch_sync_events`, 3)
 }
 
+func TestPostgreSQLScanReadSynchronousCommitScope(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	config, err := pgx.ParseConfig(fixture.databaseURL)
+	directoryOK(t, err)
+	// 测试 Compose 默认关闭同步提交，扫描连接显式使用 on。
+	config.RuntimeParams["synchronous_commit"] = "on"
+	database := stdlib.OpenDB(*config)
+	t.Cleanup(func() { directoryOK(t, database.Close()) })
+	database.SetMaxOpenConns(2)
+	scanFixture := *fixture
+	scanFixture.database = database
+	service := scannerTestApplication(&scanFixture)
+	root := insertScannerRoot(t, fixture, "read-synchronous-commit")
+	path := directoryStateTrack(t, root, "Album", "Track", 1)
+
+	directoryExec(t, fixture, `CREATE TABLE read_sync_events (kind text, pid integer, setting text);
+		CREATE FUNCTION record_read_sync_event() RETURNS trigger LANGUAGE plpgsql AS $$
+		DECLARE event text := TG_ARGV[0];
+		BEGIN
+			IF TG_TABLE_NAME='scan_runs' THEN
+				IF NEW.status<>OLD.status THEN
+					event := 'terminal';
+				ELSIF NEW.progress_seq>OLD.progress_seq THEN
+					event := CASE WHEN NEW.phase='reading_tags' THEN 'reading_progress' ELSE 'progress' END;
+				ELSE
+					RETURN NEW;
+				END IF;
+			END IF;
+			INSERT INTO read_sync_events VALUES(event,pg_backend_pid(),current_setting('synchronous_commit'));
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER record_read_staging AFTER INSERT OR UPDATE OF observation ON scan_observations
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('staging');
+		CREATE TRIGGER record_read_cache_insert AFTER INSERT ON library_parse_cache
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('cache_insert');
+		CREATE TRIGGER record_read_cache_update AFTER UPDATE OF observation ON library_parse_cache
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('cache_update');
+		CREATE TRIGGER record_read_scan AFTER UPDATE ON scan_runs
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('scan');
+		CREATE TRIGGER record_read_directory AFTER UPDATE OF signature ON library_directory_states
+			FOR EACH ROW WHEN (NEW.signature IS NOT NULL) EXECUTE FUNCTION record_read_sync_event('directory');
+		CREATE TRIGGER record_read_diagnostic AFTER INSERT ON scan_diagnostics
+			FOR EACH ROW WHEN (NEW.kind='staging_write_failure') EXECUTE FUNCTION record_read_sync_event('diagnostic')`)
+
+	// 同时借出两个连接，按触发器记录的 PID 核对扫描使用的物理连接。
+	assertReturnedConnection := func(t *testing.T, event string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var scanPID int
+		directoryOK(t, fixture.database.QueryRowContext(ctx, `SELECT pid FROM read_sync_events WHERE kind=$1`, event).Scan(&scanPID))
+		var found bool
+		for range 2 {
+			conn, err := database.Conn(ctx)
+			directoryOK(t, err)
+			defer conn.Close()
+			var pid int
+			var setting string
+			directoryOK(t, conn.QueryRowContext(ctx, `SELECT pg_backend_pid(),current_setting('synchronous_commit')`).Scan(&pid, &setting))
+			if pid == scanPID {
+				found = true
+				if setting != "on" {
+					t.Fatalf("扫描连接 PID %d 回池后 synchronous_commit = %q，期望 on", pid, setting)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("从扫描连接池重新借用时找不到 PID %d", scanPID)
+		}
+	}
+
+	scanDirectoryMode(t, service, ScanModeFull)
+	t.Run("成功提交", func(t *testing.T) {
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='staging' AND setting='off'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='cache_insert' AND setting='off'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='terminal' AND setting='on'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='directory' AND setting='on'`, 2)
+		assertDatabaseCount(t, fixture, `SELECT EXISTS (SELECT FROM read_sync_events WHERE kind='reading_progress' AND setting='on')::int`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events
+			WHERE setting<>CASE WHEN kind IN ('staging','cache_insert','cache_update') THEN 'off' ELSE 'on' END`, 0)
+		assertReturnedConnection(t, "staging")
+	})
+
+	t.Run("暂存写入回滚", func(t *testing.T) {
+		// 诊断触发器在扫描清理前检查失败的观察是否已经回滚。
+		directoryExec(t, fixture, `TRUNCATE read_sync_events;
+			CREATE FUNCTION reject_read_staging() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION '合成暂存写入失败';
+			END $$;
+			CREATE TRIGGER reject_read_staging AFTER INSERT ON scan_observations
+				FOR EACH ROW EXECUTE FUNCTION reject_read_staging();
+			CREATE FUNCTION check_rejected_read_staging() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF EXISTS (SELECT FROM scan_observations
+					WHERE scan_run_id=NEW.scan_run_id AND relative_path=NEW.relative_path) THEN
+					RAISE EXCEPTION '失败的观察在记录诊断前仍未回滚';
+				END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER check_rejected_read_staging BEFORE INSERT ON scan_diagnostics
+				FOR EACH ROW WHEN (NEW.kind='staging_write_failure') EXECUTE FUNCTION check_rejected_read_staging()`)
+		scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeFull})
+		waitDirectoryScan(t, service, scanID, "incomplete")
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics
+			WHERE scan_run_id=$1 AND kind='staging_write_failure' AND relative_path=$2`, 1, scanID, path)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, scanID)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='staging'`, 0)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='diagnostic' AND setting='on'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='cache_update' AND setting='off'`, 1)
+		assertReturnedConnection(t, "diagnostic")
+	})
+}
+
 func TestPostgreSQLScanBatchRefreshScope(t *testing.T) {
 	t.Run("共享艺人", func(t *testing.T) {
 		fixture := newLibraryFixture(t)

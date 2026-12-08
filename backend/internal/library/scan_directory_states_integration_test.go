@@ -1,6 +1,8 @@
 package library
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -153,6 +155,47 @@ func TestPostgreSQLDirectoryScanStatesFullAndUnchanged(t *testing.T) {
 	}
 	if confirmed != 2 {
 		t.Errorf("未变目录中完成静默确认的发行 = %d，期望 2", confirmed)
+	}
+}
+
+func TestPostgreSQLDirectoryScanStatesPublishSignatures(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "publish-signatures")
+	service := scannerTestApplication(f)
+	emptyHash := sha256.Sum256(nil)
+	childHash := sha256.Sum256([]byte("dA\x00dB\x00dUnsigned\x00"))
+	want := map[string]string{"": fmt.Sprintf("%x:%x", childHash, emptyHash)}
+	for i, dir := range []string{"A", "B"} {
+		path := directoryStateTrack(t, root, dir, dir, byte(i+1))
+		modifiedAt := time.Unix(1700000000+int64(i), 0)
+		info := setBorrowFullFileTime(t, root, path, modifiedAt)
+		fileHash := sha256.Sum256([]byte(fmt.Sprintf("f01.flac\x00%d,%d\x00", info.Size(), modifiedAt.UnixNano())))
+		want[dir] = fmt.Sprintf("%x:%x", emptyHash, fileHash)
+	}
+	unsigned := filepath.Join(root.Path, "Unsigned")
+	directoryOK(t, os.Mkdir(unsigned, 0o755))
+	// 音频链接使目录无法生成签名，正式扫描会记录失效链接并继续。
+	directoryOK(t, os.Symlink("missing.flac", filepath.Join(unsigned, "broken.flac")))
+
+	scan := scanDirectoryMode(t, service, ScanModeFull)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1
+		AND relative_path='Unsigned/broken.flac' AND kind='broken_or_escaped_link'`, 1, scan.ID)
+	rows, err := f.database.QueryContext(t.Context(), `SELECT directory,signature,scan_run_id::text
+		FROM library_directory_states WHERE root_id=$1`, root.ID)
+	directoryOK(t, err)
+	defer rows.Close()
+	got := make(map[string]string)
+	for rows.Next() {
+		var dir, signature, runID string
+		directoryOK(t, rows.Scan(&dir, &signature, &runID))
+		if runID != scan.ID {
+			t.Errorf("目录 %q 的签名扫描 = %s，期望 %s", dir, runID, scan.ID)
+		}
+		got[dir] = signature
+	}
+	directoryOK(t, rows.Err())
+	if !maps.Equal(got, want) {
+		t.Fatalf("发布的目录签名 = %v，期望 %v", got, want)
 	}
 }
 

@@ -10,7 +10,8 @@ import (
 )
 
 // scan_observations 是一次扫描中某个 root 的暂存表：library 遍历时写入，catalog 按 organization scope
-// 分页读取并整理，再逐候选写入 Release 图。暂存行随扫描清理，不设外键。除 JSON 载荷外，行上还有
+// 分页读取并整理，再逐候选写入 Release 图。表为 UNLOGGED，暂存行随扫描清理，只对 scan_runs 和 library_roots
+// 设外键，不引用曲目或发行。除 JSON 载荷外，行上还有
 // 身份规划用的专用列：暂存时写入来源身份与指纹依据，其余由 PlanStagedRoot 填写。
 
 const (
