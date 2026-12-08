@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/library-upload-contracts.md", "reason": "上传接口、分块续传与发布合同，认证分流改在这里"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "第 14 节 MCP 入口与访问令牌：范围、认证顺序、限流"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "包依赖方向，library 不能引用 steward"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与 down 规则"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "401/403/429 错误码与响应格式"}
+{"file": ".trellis/spec/backend/identity-origin-contracts.md", "reason": "来源校验与守卫规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "实现质量要求"}
