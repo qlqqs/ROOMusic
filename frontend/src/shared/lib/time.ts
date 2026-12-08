@@ -13,6 +13,12 @@ export function formatDateTime(value: string, timeZone?: string): string {
   return part === null ? UNKNOWN_TIME : `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}`;
 }
 
+/** 把 RFC 3339 时间格式化为 `HH:mm`（24 小时制），时区规则与 formatDateTime 相同。 */
+export function formatTime(value: string, timeZone?: string): string {
+  const part = partsOf(value, timeZone);
+  return part === null ? UNKNOWN_TIME : `${part("hour")}:${part("minute")}`;
+}
+
 /** 把 RFC 3339 时间格式化为 `YYYY-MM-DD`，时区规则与 formatDateTime 相同。 */
 export function formatDate(value: string, timeZone?: string): string {
   const part = partsOf(value, timeZone);
@@ -46,6 +52,23 @@ function calendarDayOf(value: Date, timeZone: string | undefined): number {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(value);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((candidate) => candidate.type === type)?.value);
   return Date.UTC(part("year"), part("month") - 1, part("day"));
+}
+
+/** 按日历日分组用的键（浏览器所在时区的 `YYYY-MM-DD`）；无法解析时是 null。 */
+export function calendarDayKey(value: string, timeZone?: string): string | null {
+  const key = formatDate(value, timeZone);
+  return key === UNKNOWN_TIME ? null : key;
+}
+
+/** 日期分组的标题：当天写“今天”，前一天写“昨天”，更早写日期（`YYYY-MM-DD`）。天数按日历日计，规则与 formatRelativeTime 相同。 */
+export function formatDayLabel(value: string, now: number = Date.now(), timeZone?: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return UNKNOWN_TIME;
+  const m = messagesFor(libMessages);
+  const days = Math.round((calendarDayOf(new Date(now), timeZone) - calendarDayOf(date, timeZone)) / (24 * HOUR_MS));
+  if (days <= 0) return m.today;
+  if (days === 1) return m.yesterday;
+  return formatDate(value, timeZone);
 }
 
 /**

@@ -1,0 +1,26 @@
+/* 页头说明位置放的是块级内容：两行各自成行，不受说明段落的行宽限制。 */
+.meta {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}

@@ -1,0 +1,58 @@
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 一行一张：标题、艺人与标签在左，认领图标在右；行间细线。 */
+.album {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding-block: var(--space-1);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.artist {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.hints {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-accent);
+}
+
+.empty {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+/* 展开、收起在左，分页在右；放不下时分页换到下一行。 */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}

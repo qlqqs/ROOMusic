@@ -68,12 +68,17 @@ export function progressFilesText(scan: ProgressSource): string | null {
   return m.filesProcessedOf(processed, progress.files_total);
 }
 
-/** 管理员详情里当前目录正在读取标签时的局部计数，明确是“这个目录”的数，不和全局累计混淆。 */
-export function progressRootFilesText(scan: ProgressSource): string | null {
+/**
+ * 管理员详情里的当前目录：名称（只在管理员的响应里有），正在读取标签时加上这个目录的局部计数，明确是“这个目录”的数，不和全局累计混淆。
+ * 没有当前目录或没有名称时为 null。
+ */
+export function progressCurrentFolderText(scan: ProgressSource): string | null {
   const m = messagesFor(libraryMessages);
+  const name = scan.root_progress?.name ?? null;
+  if (name === null) return null;
   const progress = scan.progress ?? null;
-  if (progress === null || progress.phase !== "reading_tags" || progress.total === 0) return null;
-  return m.rootFiles(progress.completed, progress.total);
+  if (progress === null || progress.phase !== "reading_tags" || progress.total === 0) return m.currentFolder(name);
+  return m.currentFolderFiles(name, progress.completed, progress.total);
 }
 
 /** 进度条的 aria-valuetext：当前目录与阶段、全局文件累计与整体百分比，读屏不必再拼可见文字。 */

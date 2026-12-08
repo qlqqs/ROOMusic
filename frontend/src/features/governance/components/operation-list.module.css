@@ -1,31 +1,121 @@
-/* 记录列表：放在设置分组的卡片里，一条一行，行间细线；撤销在右侧，与文字垂直居中。 */
-.list {
+/* 操作记录的账簿：按日分组，组头带一条延伸到行尾的细线；组内左列时间、来源圆标串在一条淡金细线上，右列是撤销或原因。 */
+.ledger {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.day {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.dayHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: var(--lh-ui);
+}
+
+.dayHeading::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-divider);
+}
+
+.date {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.entries {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.item {
+.entry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-4);
-  row-gap: 2px;
-  padding: var(--space-3) var(--space-4);
+  grid-template-columns: var(--space-8) var(--space-6) minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  padding-block: var(--space-2);
 }
 
-.item + .item {
-  border-top: 1px solid var(--color-divider);
+.time {
+  padding-top: 2px;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
-.item > :not(.action) {
-  grid-column: 1;
+/* 细线穿过同一天的所有圆标：每条在自己的格子里画一段，首尾两条只画到圆标为止。 */
+.rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.rail::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--space-2));
+  bottom: calc(-1 * var(--space-2));
+  left: 50%;
+  width: 1px;
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
+
+.entry:first-child .rail::before {
+  top: var(--space-3);
+}
+
+.entry:last-child .rail::before {
+  bottom: calc(100% - var(--space-3));
+}
+
+.entry:only-child .rail::before {
+  display: none;
+}
+
+.mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  background: var(--color-bg);
+  color: var(--text-secondary);
+}
+
+.mark[data-source="web"] {
+  border-color: var(--color-accent);
+  color: var(--text-accent);
+}
+
+/* 已撤销的记录：圆标换成虚线框，文字退成次要色，链接仍可点。 */
+.mark[data-off] {
+  border-style: dashed;
+  border-color: var(--color-divider);
+  color: var(--text-secondary);
+}
+
+.body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .what {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px var(--space-2);
+  gap: 0 var(--space-2);
   min-width: 0;
   font-size: var(--fs-14);
 }
@@ -37,6 +127,11 @@
 .target {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.entry[data-off] .type,
+.entry[data-off] .target {
+  color: var(--text-secondary);
 }
 
 .muted {
@@ -54,51 +149,93 @@
   overflow-wrap: anywhere;
 }
 
-/* 自动整理的依据：外部来的不可信文本，次要色小字，任意处换行。 */
-.basis {
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
+.more {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--space-2);
+  gap: 2px var(--space-3);
   margin-top: 2px;
   color: var(--text-secondary);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
-/* 用户名没有长度上限：任意处换行，不撑出横向滚动。 */
-.actor {
+/* 用户名没有长度上限：任意处换行，不撑出横向滚动。自动整理的依据是外部来的文本，同样任意处换行。 */
+.actor,
+.basis {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+.revertedBy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: 2px var(--space-2);
+  border-left: 2px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
 .action {
-  grid-column: 2;
-  grid-row: 1 / span 4;
-  align-self: center;
+  display: flex;
+  align-items: flex-start;
 }
 
 .reason {
+  padding-top: 2px;
   color: var(--text-secondary);
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
   white-space: nowrap;
 }
 
+/* 宽屏时间在左列、原因在右列；窄屏换到操作者那一行。 */
+.narrowTime,
+.narrowReason {
+  display: none;
+}
+
 @media (max-width: 559px) {
-  .item {
-    grid-template-columns: minmax(0, 1fr);
+  .entry {
+    grid-template-columns: var(--space-6) minmax(0, 1fr) auto;
+    column-gap: var(--space-2);
   }
 
-  .action {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: start;
-    margin-top: var(--space-1);
+  .time,
+  .reason {
+    display: none;
+  }
+
+  .narrowTime,
+  .narrowReason {
+    display: inline;
+  }
+
+  /* 撤销按钮只留图标（触控尺寸由按钮自己保证），文字仍是读屏名的一部分。 */
+  .undoText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

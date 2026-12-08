@@ -11,12 +11,34 @@
   overflow-wrap: anywhere;
 }
 
-/* 卡片下方：总条数在左，分页在右；放不下时分页换到下一行。 */
+.section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* 列表标题在左，来源筛选在右；放不下时筛选换到下一行。 */
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.heading h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-top: calc(var(--layout-topbar-height) + var(--space-3));
+}
+
+/* 列表下方：总条数在左，分页在右；放不下时分页换到下一行。 */
 .footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
-  padding: 0 2px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-divider);
 }

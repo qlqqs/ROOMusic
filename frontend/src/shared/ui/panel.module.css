@@ -22,6 +22,14 @@
   scroll-margin-top: calc(var(--layout-topbar-height) + var(--space-3));
 }
 
+.count {
+  margin-inline-start: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .action {
   font-size: var(--fs-13);
 }

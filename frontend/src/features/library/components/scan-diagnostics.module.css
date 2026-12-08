@@ -1,26 +1,74 @@
-.kinds {
+/* 按类别分组：类别名与数目在左列，路径与说明在右列逐行排开；组与组之间细线。 */
+.groups {
+  display: grid;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--space-8) * 5)) minmax(0, 1fr);
+  column-gap: var(--space-4);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-divider);
+}
+
+.kind {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding-block: var(--space-1);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: var(--lh-ui);
+}
+
+.count {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.items {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.kind {
+.item {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: 0 var(--space-3);
+  padding-block: var(--space-1);
   font-size: var(--fs-13);
+  line-height: var(--lh-ui);
 }
 
-.count {
-  font-family: var(--font-heading);
-  font-size: var(--fs-16);
-  font-variant-numeric: tabular-nums;
+.path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.noPath {
+  color: var(--text-secondary);
+}
+
+.message {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
 }
 
 .note {
   color: var(--text-secondary);
   font-size: var(--fs-13);
+}
+
+@media (max-width: 559px) {
+  .group {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

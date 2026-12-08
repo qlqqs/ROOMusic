@@ -1,10 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { History } from "lucide-react";
-import { useRef } from "react";
+import { History, Wand } from "lucide-react";
+import { useId, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { EmptyState, Pagination, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { EmptyState, LinkSegments, Pagination, QueryContent, Skeleton } from "../../../shared/ui";
 import type { OperationPageDTO } from "../api/decoders";
 import { sourceName } from "../change-summary";
 import { type CurationFilter, OPERATION_PAGE_SIZE, useOperations } from "../hooks/use-operations";
@@ -87,6 +87,38 @@ function curationText(curation: CurationFilter | undefined): string | null {
 }
 
 /**
+ * “全部｜自动整理”：写进地址的 source=curation。选“全部”清掉自动整理的三项筛选（来源、外部源、批次），保留按版本、专辑、艺人的筛选；
+ * 带外部源或批次时“自动整理”为选中。切换回到第 1 页。
+ */
+function SourceFilter({ automatic }: { automatic: boolean }) {
+  const m = useMessages(governanceMessages);
+  const items = [
+    { key: "all", label: m.ovFilterAll, current: !automatic, accessibleName: m.ovFilterAll },
+    { key: "curation", label: m.curation, icon: <Wand size={14} />, current: automatic, accessibleName: m.curation },
+  ];
+  return (
+    <LinkSegments
+      label={m.ovFilter}
+      variant="segments"
+      items={items}
+      renderLink={(item, props) => (
+        <Link
+          to="/settings/operations"
+          search={(previous) => ({
+            ...previous,
+            page: undefined,
+            source: item.key === "curation" ? "curation" : undefined,
+            provider: item.key === "curation" ? previous.provider : undefined,
+            batch: item.key === "curation" ? previous.batch : undefined,
+          })}
+          {...props}
+        />
+      )}
+    />
+  );
+}
+
+/**
  * 操作记录页的内容（管理员）：管理员对专辑的修改、归组调整、默认版本、对艺人的合并、拆开与改名，以及撤销，最新的在前，可以按版本、专辑与艺人筛选，可撤销的有“撤销”。
  * 页码来自 URL：页码超出末页时用替换历史的方式改到末页（没有数据时回到第 1 页）。
  * 撤销之后记录与“能不能撤销”都来自服务器的最新状态：命令让 governance 的查询失效，列表随之刷新。
@@ -99,6 +131,7 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
   const filtered = targeted || automatic;
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const revert = useRevertFlow(commands, headingRef);
 
   const pagination = operations.data?.pagination;
@@ -110,34 +143,20 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
       void navigate({ to: "/settings/operations", search: (previous) => ({ ...previous, page: lastPage > 1 ? lastPage : undefined }), replace: true }),
   });
 
-  // 有记录时总条数与分页放在卡片下方。
+  const title = !filtered ? m.ovAll : !targeted ? m.ovCurationRecords : artistId !== undefined && releaseId === undefined && groupId === undefined ? m.ovArtistRecords : groupId === undefined ? m.ovReleaseRecords : releaseId === undefined ? m.ovAlbumRecords : m.ovBothRecords;
+  // 有记录时总条数与分页放在列表下方。
   const listed = operations.data !== undefined && !outOfRange && operations.data.pagination.total > 0 ? operations.data : null;
   return (
     <>
       {filtered ? <FilterNote releaseId={releaseId} groupId={groupId} artistId={artistId} curation={curation} data={operations.data} /> : null}
       <ReleaseCommandNotice state={commands.state} releaseId={null} hideFailure={revert.target !== null} onRetry={() => commands.retry()} />
-      <SettingsGroup
-        title={!filtered ? m.ovAll : !targeted ? m.ovCurationRecords : artistId !== undefined && releaseId === undefined && groupId === undefined ? m.ovArtistRecords : groupId === undefined ? m.ovReleaseRecords : releaseId === undefined ? m.ovAlbumRecords : m.ovBothRecords}
-        headingRef={headingRef}
-        footer={
-          listed ? (
-            <div aria-busy={operations.isPlaceholderData} className={styles.footer}>
-              <p className={styles.note}>
-                {m.ovTotal(formatCount(listed.pagination.total))}
-              </p>
-              <Pagination
-                label={m.ovPagination}
-                align="end"
-                page={listed.pagination.page}
-                pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
-                renderLink={(target, props) => (
-                  <Link activeOptions={{ exact: true }} to="/settings/operations" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...props} />
-                )}
-              />
-            </div>
-          ) : null
-        }
-      >
+      <section className={styles.section} aria-labelledby={headingId}>
+        <div className={styles.heading}>
+          <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+            {title}
+          </h2>
+          <SourceFilter automatic={automatic} />
+        </div>
         <QueryContent query={operations} loading={<Skeleton label={m.ovLoading} lines={4} />}>
           {(data) =>
             outOfRange ? (
@@ -151,13 +170,27 @@ export function OperationsView({ page, releaseId, groupId, artistId, curation, c
                 {filtered ? undefined : m.ovEmptyHint}
               </EmptyState>
             ) : (
-              <div aria-busy={operations.isPlaceholderData} data-settings-flush="">
-                <OperationList caption={m.ovCaption} items={data.items} showRelease onRevert={revert.open} />
+              <div aria-busy={operations.isPlaceholderData}>
+                <OperationList caption={m.ovCaption} items={data.items} onRevert={revert.open} />
               </div>
             )
           }
         </QueryContent>
-      </SettingsGroup>
+        {listed ? (
+          <div aria-busy={operations.isPlaceholderData} className={styles.footer}>
+            <p className={styles.note}>{m.ovTotal(formatCount(listed.pagination.total))}</p>
+            <Pagination
+              label={m.ovPagination}
+              align="end"
+              page={listed.pagination.page}
+              pageCount={pageCountOf(listed.pagination.total, listed.pagination.page_size)}
+              renderLink={(target, props) => (
+                <Link activeOptions={{ exact: true }} to="/settings/operations" search={(previous) => ({ ...previous, page: target > 1 ? target : undefined })} {...props} />
+              )}
+            />
+          </div>
+        ) : null}
+      </section>
       <RevertOperationDialog item={revert.target} commands={commands} onClose={revert.close} />
     </>
   );

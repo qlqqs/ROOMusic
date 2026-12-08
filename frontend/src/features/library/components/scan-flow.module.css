@@ -1,0 +1,181 @@
+/* 文件 → 曲目 → 专辑：扫描详情这一页的重点。三段等宽，中间用金色细箭头连接；下面的进度条与三段之间用细线分开。 */
+.flowSection {
+  display: grid;
+}
+
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(var(--space-8), 1fr) minmax(0, auto) minmax(var(--space-8), 1fr) minmax(0, auto);
+  align-items: start;
+  padding-block: var(--space-2) var(--space-6);
+}
+
+.step {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  font-size: var(--fs-display-m);
+  font-weight: 600;
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.count {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* 还没有统计的段：数字与说明都退成次要色，数字也不再用大字。 */
+.step[data-dim] .value {
+  color: var(--text-secondary);
+  font-size: var(--fs-20);
+  font-weight: 400;
+}
+
+/* “跳过 N 个”：文字链接的样子，点了把焦点带到诊断（页内动作，不是导航，所以是按钮）。 */
+.skipped {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.skipped:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 箭头：1px 金色细线加实心小三角，占满两段之间的空白，高度对着大字的中线（名称一行加间距，再加半个大字）。 */
+.arrow {
+  position: relative;
+  align-self: start;
+  height: 1px;
+  margin-top: calc(var(--fs-13) * var(--lh-ui) + var(--space-1) + var(--fs-display-m) * var(--lh-tight) / 2);
+  margin-inline: var(--space-6);
+  background: var(--color-accent);
+}
+
+.arrow::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  border-block: 3.5px solid transparent;
+  border-left: 5px solid var(--color-accent);
+}
+
+.arrow[data-dim] {
+  background: var(--color-divider);
+}
+
+.arrow[data-dim]::after {
+  border-left-color: var(--color-divider);
+}
+
+.progress {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--color-divider);
+}
+
+.progressLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.percent {
+  color: var(--text-primary);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+
+.note {
+  padding-block: 0 var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+/* 窄屏：三段竖排，名称在左、数字在右，箭头改成竖线。 */
+@media (max-width: 559px) {
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-2) var(--space-4);
+  }
+
+  .step {
+    grid-template-columns: calc(var(--space-8) * 2) minmax(0, 1fr);
+    column-gap: var(--space-3);
+    align-items: baseline;
+  }
+
+  .label {
+    grid-row: 1 / span 2;
+  }
+
+  .sub {
+    grid-column: 2;
+  }
+
+  .value {
+    font-size: var(--fs-display-s);
+  }
+
+  .arrow {
+    width: 1px;
+    height: var(--space-4);
+    margin: var(--space-2) 0 var(--space-2) var(--space-3);
+  }
+
+  .arrow::after {
+    top: auto;
+    right: auto;
+    bottom: -1px;
+    left: -3px;
+    border-inline: 3.5px solid transparent;
+    border-block: 0;
+    border-top: 5px solid var(--color-accent);
+  }
+
+  .arrow[data-dim]::after {
+    border-left-color: transparent;
+    border-top-color: var(--color-divider);
+  }
+}

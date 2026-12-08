@@ -4,6 +4,7 @@ import { defineMessages } from "../i18n";
 export const libMessages = defineMessages({
   zh: {
     justNow: "刚刚",
+    today: "今天",
     minutesAgo: (n: number) => `${n} 分钟前`,
     hoursAgo: (n: number) => `${n} 小时前`,
     yesterday: "昨天",
@@ -15,6 +16,7 @@ export const libMessages = defineMessages({
   },
   en: {
     justNow: "Just now",
+    today: "Today",
     minutesAgo: (n) => (n === 1 ? "1 minute ago" : `${n} minutes ago`),
     hoursAgo: (n) => (n === 1 ? "1 hour ago" : `${n} hours ago`),
     yesterday: "Yesterday",
