@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "核对恢复、上传、恢复状态文件合同是否已写入并与实现一致"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "真实 PostgreSQL 集成测试要求"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量门禁"}
+{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端验证分层与契约测试"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "接口样本、解码器、前端三层一致"}

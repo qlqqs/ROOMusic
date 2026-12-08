@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "备份删除、批量删除、自动清理与状态文件的现有合同，恢复与上传在此扩展"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "备份目录、重启策略与部署环境约束"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "接口错误码与 WriteError 约定"}
+{"file": ".trellis/spec/backend/i18n-contracts.md", "reason": "后端中英文案"}
+{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "恢复阶段日志事件命名与不泄露连接串"}
+{"file": ".trellis/spec/backend/library-upload-contracts.md", "reason": "现有分块上传的块大小与偏移约定，备份上传沿用"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "备份区组件与图标按钮"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "确认框与提示文案"}
