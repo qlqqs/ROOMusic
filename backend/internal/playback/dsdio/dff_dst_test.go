@@ -222,3 +222,78 @@ func TestDSTContainerErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestDSTFrameReadErrorOnRetry(t *testing.T) {
+	f := dsttest.Format{Channels: 1, SampleRate: 44100 * 64}
+	file, raw := dstFile(t, f, 2, dsttest.DFFOptions{Index: true})
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"负载中途截断", io.ErrUnexpectedEOF},
+		{"不支持的分段", dst.ErrUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := bytes.Clone(file)
+			source := bytes.NewReader(data)
+			layout, err := dsdio.Probe(source, int64(len(data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader, err := dsdio.NewReader(source, layout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			size := f.FrameBytes()
+			if got := readChannels(t, reader, 1, size)[0]; !bytes.Equal(got, raw[:size]) {
+				t.Fatal("第一帧内容错误")
+			}
+			// 第一帧已进入解码缓存。只改变第二帧的来源，保留 Probe 得到的长度和 FRTE。
+			second := data[layout.DSTIndex.Start+12 : layout.DSTIndex.End]
+			start := binary.BigEndian.Uint64(second)
+			length := binary.BigEndian.Uint32(second[8:])
+			truncated := tc.want == io.ErrUnexpectedEOF
+			if truncated {
+				source.Reset(data[:start+uint64(length)/2])
+			} else {
+				data[start] = 0xbf
+			}
+			sentinel := []byte{0x31, 0xab, 0x57}
+			for attempt := range 2 {
+				if attempt == 1 && truncated {
+					if err := reader.SeekByteFrame(int64(size)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				out := bytes.Clone(sentinel)
+				n, err := reader.Read([][]byte{out})
+				if n != 0 || !errors.Is(err, tc.want) || !bytes.Equal(out, sentinel) {
+					t.Fatalf("第 %d 次读取坏帧：n=%d，err=%v，输出=%x", attempt+1, n, err, out)
+				}
+			}
+		})
+	}
+}
+
+func TestDSTProbeFrameCountLimit(t *testing.T) {
+	f := dsttest.Format{Channels: 1, SampleRate: 44100 * 64}
+	file, _ := dstFile(t, f, 1, dsttest.DFFOptions{})
+	frte := fieldAt(t, file, "FRTE")
+	first := fieldAt(t, file, "DSTF")
+	// FRTE 占 18 字节，DSTF 占 12 + 22 字节，声音负载恰为 4 × 13。
+	// Probe 只校验声明的帧数与负载范围；帧内容的检查留给读取器。
+	file = append(file[:first], readerTestDFFChunk("DSTF", make([]byte, 22))...)
+	binary.BigEndian.PutUint64(file[frte-8:], uint64(len(file)-frte))
+	binary.BigEndian.PutUint64(file[4:], uint64(len(file)-12))
+	for _, count := range []uint32{4, 5} {
+		binary.BigEndian.PutUint32(file[frte+12:], count)
+		layout, err := dsdio.Probe(bytes.NewReader(file), int64(len(file)))
+		if count == 4 {
+			if err != nil || layout.DSTFrames != count || layout.DataEnd-layout.DataStart != int64(count)*13 {
+				t.Fatalf("恰等于上限：帧数 %d，负载 %d，错误 %v", layout.DSTFrames, layout.DataEnd-layout.DataStart, err)
+			}
+		} else if err == nil {
+			t.Fatalf("52 字节负载接受了 %d 帧", count)
+		}
+	}
+}

@@ -2,10 +2,13 @@ package dsdpcm_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"io"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/playback/dsdio"
+	"github.com/qlqq/roomusic/backend/internal/playback/dsdio/dst"
 	"github.com/qlqq/roomusic/backend/internal/playback/dsdio/dst/dsttest"
 	"github.com/qlqq/roomusic/backend/internal/playback/dsdpcm"
 )
@@ -69,5 +72,38 @@ func TestDSTPCMSeekAndAdjacentCUE(t *testing.T) {
 	}
 	if !bytes.Equal(joined, want[perCue*stride:]) {
 		t.Fatal("相邻 CUE 拼接与未压缩整轨对应样本不符")
+	}
+}
+
+func TestDSTPCMCorruptSecondFrame(t *testing.T) {
+	f := dsttest.Format{Channels: 1, SampleRate: 44100 * 64}
+	raw, err := dsttest.SineDSD(f, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := dsttest.DSTDFF(f, raw, dsttest.DFFOptions{Index: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := bytes.NewReader(file)
+	layout, err := dsdio.Probe(source, int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := binary.BigEndian.Uint64(file[layout.DSTIndex.Start+12:])
+	// 第二帧改成保留位非零的原样帧头，容器、索引和第一帧仍完整。
+	file[second] = 0x01
+	r, err := dsdpcm.New(t.Context(), source, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcm, err := io.ReadAll(r)
+	if !errors.Is(err, dst.ErrCorrupt) {
+		t.Fatalf("损坏的第二帧返回 %v，期望 dst.ErrCorrupt", err)
+	}
+	// DSD64 每个 DSD 字节产生一个 PCM 帧；出错时只能交付第一帧扣除滤波延迟的前缀。
+	wantBytes := (f.FrameBytes() - r.Latency()) * f.Channels * 4
+	if len(pcm) != wantBytes {
+		t.Fatalf("返回了 %d 字节 PCM，第一帧的有效前缀应为 %d", len(pcm), wantBytes)
 	}
 }
