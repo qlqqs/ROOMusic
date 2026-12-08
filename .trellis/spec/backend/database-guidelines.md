@@ -299,11 +299,15 @@ Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-
 
 仅单worker回填**应用批**可选择在该`*sql.Tx`内执行`SET LOCAL synchronous_commit = off`；选择前必须逐项审计写集：只含可从既存权威重建的派生投影及其自身进度/完成代次，二者仍原子提交。崩溃恢复可重做未持久化批，不允许投影和进度分开提交。该许可不是全局默认，也不是必须采用。
 
-禁止用于M3、扫描（下述保存批例外除外）、任何用户写入、治理意图、个人数据、扫描事实或稳定身份权威；发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。只读JIT许可与此独立，不允许写事务关JIT、planner开关或业务ANALYZE。
+M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定身份权威沿用同步提交。扫描仅适用下述两项例外。发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。只读JIT许可与此独立，不允许写事务关JIT、planner开关或业务ANALYZE。
 
 采用者必须集成测试：同一连接/PID原设置在批事务内变为off，COMMIT后恢复原值；ROLLBACK/取消也恢复，设置失败短路且不提交进度；M3/扫描/用户写者没有此设置。必须记录实际采用范围和未采用理由，不得仅靠mock断言SQL字符串。错误示例：连接池初始化关闭同步提交，或对包含个人解析刷新/扫描事实的事务一概关闭；正确示例：明确纯搜索派生应用批中局部设置并与进度原子提交，用户业务事务仍用默认持久性。
 
 **扫描保存批例外（2026-12-07，qlqq 批准）**：`ingest.BeginCandidateBatch` 的批事务内 `SET LOCAL synchronous_commit = off`。成立理由：预写日志按顺序落盘，之后任何同步提交（进度、收尾、人工写入）落盘时，之前的异步批也已落盘，所以不会有持久化的行引用丢失的批；崩溃最多丢最后约 3×`wal_writer_delay` 内提交的批，这些批的候选状态与目录签名尚未发布（终态事务同步提交），下次扫描按未见文件重写。条件：只限扫描保存批事务；进度、终态、缺失对账、目录签名发布、人工与管家写入仍同步；集成测试 `TestPostgreSQLScanBatchSynchronousCommitScope` 用默认值为 on 的连接池核对批内 off、批外恢复。
+
+**扫描读取阶段逐文件写入例外（2026-12-08）**。`library.stageFileObservation` 和 `parseCache.write` 共用 `library.withAsyncCommit`。该函数开启短事务，先执行 `SET LOCAL synchronous_commit = off`，写入后提交。暂存的封面查重 `EXISTS` 与 upsert 共用同一事务。`scan_observations` 为 `UNLOGGED`，但新增观察时的外键检查会锁定持久表 `scan_runs` 与 `library_roots` 的父行并写 WAL，所以仍需异步提交。中断扫描恢复时清除暂存。解析缓存可从源文件重建，命中时核对文件大小、修改时间和解析器版本。断电最多丢失最近约 3 倍 `wal_writer_delay` 窗口内提交的缓存行，下次扫描重新解析。
+
+任一步失败均回滚可用的事务。暂存失败交给 `pipeline.stage` 按原流程处理，缓存失败记录 `cache.warn("write")`，缓存提交成功才计数并更新内存。`flushSeen`、`cleanup`、扫描进度和终态沿用同步提交。集成测试使用默认值为 `on` 的连接池，核对逐文件暂存与解析缓存 upsert 的事务内为 `off`、进度与终态写入时为 `on`，并核对同一连接在提交或回滚并回池后重新借用时恢复为 `on`。
 
 ### 串行回填的计划取证
 

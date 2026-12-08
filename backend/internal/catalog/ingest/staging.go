@@ -40,9 +40,11 @@ func StageObservation(ctx context.Context, database StagingDB, scanID, rootID st
 	// 同一个 artworkScope 只保留第一份内嵌封面（含延迟读取）。
 	if len(observation.Artwork) > 0 || observation.ArtworkDeferred {
 		var alreadyStaged bool
+		// 封面范围包含标签文本。索引用固定长度摘要，查重时再比较完整范围。
 		if err := database.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM scan_observations WHERE scan_run_id=$1::uuid AND root_id=$2::uuid
-			AND organization_scope=$3 AND observation->>'artwork_scope'=$4
+			AND organization_scope=$3 AND md5(observation->>'artwork_scope')=md5($4)
+			AND observation->>'artwork_scope'=$4
 			AND (observation ? 'artwork' OR observation ? 'artwork_deferred'))`, scanID, rootID, scope, observation.ArtworkScope).Scan(&alreadyStaged); err != nil {
 			return err
 		}
