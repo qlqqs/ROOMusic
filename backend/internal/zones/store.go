@@ -34,18 +34,21 @@ type Capabilities struct {
 
 // PersistedDevice 不含在线状态、输出会话等仅属于运行时的字段。
 type PersistedDevice struct {
-	SyncDelayMS       int
-	ExternalID        string
-	MaxSampleRate     int
-	VolumeDisplayOnly bool
-	DeviceID          string
-	Kind              string
-	Name              string
-	Capabilities      Capabilities
-	Volume            float64
-	Muted             bool
-	CreatedAt         time.Time
-	LastSeenAt        time.Time
+	household                string
+	sonosAirPlay             bool
+	airplayRate, airplayBits int
+	SyncDelayMS              int
+	ExternalID               string
+	MaxSampleRate            int
+	VolumeDisplayOnly        bool
+	DeviceID                 string
+	Kind                     string
+	Name                     string
+	Capabilities             Capabilities
+	Volume                   float64
+	Muted                    bool
+	CreatedAt                time.Time
+	LastSeenAt               time.Time
 }
 
 // PersistedZone 保存播放区的持久状态；空 CurrentEntryID 和 nil ImportedAt 表示未设置。
@@ -65,6 +68,7 @@ type PersistedZone struct {
 // UserState 是同一快照内的设备与播放区，均按设备创建时间、设备 ID 升序排列。
 type UserState struct {
 	GroupMembers map[string][]string
+	confirmed    map[string]bool
 	Devices      []PersistedDevice
 	Zones        []PersistedZone
 }
@@ -142,7 +146,7 @@ func (s *Store) writeZoneState(ctx context.Context, userID string, zone Persiste
 		current_entry_id=NULLIF($3,'')::uuid, position_seconds=$4, position_saved_at=$5,
 		history=COALESCE($6::text[]::uuid[],'{}'), shuffle_bag=COALESCE($7::text[]::uuid[],'{}'),
 		revision=$8, queue_revision=$9`+extraAssignments+`
-		WHERE user_id=$1::uuid AND id=$2::uuid AND (NOT $10 OR queue_revision=$11)`, append(args, extraValues...)...)
+		WHERE user_id=$1::uuid AND id=$2::uuid AND NOT archived AND (NOT $10 OR queue_revision=$11)`, append(args, extraValues...)...)
 
 	if err != nil {
 		return fmt.Errorf("update playback zone: %w", err)
@@ -154,7 +158,7 @@ func (s *Store) writeZoneState(ctx context.Context, userID string, zone Persiste
 	if count == 0 {
 		if s.checkQueueRevision {
 			var exists bool
-			if err := s.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM playback_zones WHERE user_id=$1 AND id=$2)`, userID, zone.ZoneID).Scan(&exists); err != nil {
+			if err := s.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM playback_zones WHERE user_id=$1 AND id=$2 AND NOT archived)`, userID, zone.ZoneID).Scan(&exists); err != nil {
 				return err
 			}
 			if exists {

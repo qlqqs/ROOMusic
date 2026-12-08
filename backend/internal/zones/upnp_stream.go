@@ -8,6 +8,7 @@ import (
 
 // UPnPStreamInfo 供托管输出推送 URI 与区分自然流尾、设备端停止。
 type UPnPStreamInfo struct {
+	Ready           <-chan struct{}
 	Path            string
 	Delivered       bool
 	DurationSeconds float64
@@ -98,7 +99,7 @@ func (s *Service) OpenUPnPStream(ctx context.Context, key string, take bool) (UP
 		}
 	}()
 	h := t.handle
-	if h == nil || outputError(out) != nil {
+	if h == nil || h.file != nil || outputError(out) != nil {
 		return UPnPStreamBody{}, ErrStreamGone
 	}
 	if t.reader != nil {

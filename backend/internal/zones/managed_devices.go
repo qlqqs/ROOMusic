@@ -16,13 +16,16 @@ type ManagedOutputs interface {
 }
 
 type ManagedDevice struct {
-	Kind, UDN, Name   string
-	MaxSampleRate     int
-	InitialVolume     *float64
-	Capabilities      Capabilities
-	FormatDeclared    bool
-	UnavailableReason string
-	OccupiedBy        *DeviceOccupant
+	SonosAirPlay             bool
+	Household                string
+	AirPlayRate, AirPlayBits int
+	Kind, UDN, Name          string
+	MaxSampleRate            int
+	InitialVolume            *float64
+	Capabilities             Capabilities
+	FormatDeclared           bool
+	UnavailableReason        string
+	OccupiedBy               *DeviceOccupant
 }
 
 type DeviceOccupant struct {
@@ -50,7 +53,7 @@ func (s *Service) managedOutputs() ManagedOutputs {
 }
 
 func managedKind(kind string) bool {
-	return kind == "upnp" || kind == "cast" || kind == "airplay" || kind == "slimproto"
+	return kind == "sonos" || kind == "upnp" || kind == "cast" || kind == "airplay" || kind == "slimproto"
 }
 
 func (z *zoneRuntime) visible() bool { return !managedKind(z.device.Kind) || z.managedVisible }
@@ -80,12 +83,29 @@ func (s *Service) syncManaged(ctx context.Context, userID string, u *userRuntime
 	}
 	u.projection.Lock()
 	defer u.projection.Unlock()
+	apply := func(items []ManagedDevice, revision uint64) error {
+		return s.applyManaged(ctx, userID, u, items, revision)
+	}
+	if physical, ok := provider.(interface {
+		ProjectDevices(context.Context, string, func([]ManagedDevice, uint64) error) error
+	}); ok {
+		return physical.ProjectDevices(ctx, userID, apply)
+	}
 	items, err := provider.VisibleDevices(ctx, userID)
 	if err != nil {
 		return err
 	}
+	return apply(items, 0)
+}
+func (s *Service) applyManaged(ctx context.Context, userID string, u *userRuntime, items []ManagedDevice, revision uint64) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if revision != u.sonosRevision {
+		if err := s.refreshSonosIdentities(ctx, userID, u); err != nil {
+			return err
+		}
+		u.sonosRevision = revision
+	}
 	existing := make(map[string]*zoneRuntime)
 	for _, z := range u.order {
 		z.mu.Lock()
@@ -132,6 +152,7 @@ func (s *Service) createManaged(ctx context.Context, userID string, u *userRunti
 		volume = *item.InitialVolume
 	}
 	d := PersistedDevice{DeviceID: s.newID(), ExternalID: item.UDN, Kind: item.Kind, Name: managedName(item.Name), MaxSampleRate: item.MaxSampleRate, Capabilities: limitSampleRate(item.Capabilities, item.MaxSampleRate), Volume: volume, VolumeDisplayOnly: item.InitialVolume == nil, CreatedAt: now, LastSeenAt: now}
+	d.applyGroupCapabilities(item)
 	p := PersistedZone{ZoneID: s.newID(), DeviceID: d.DeviceID, Queue: queue.EmptyQueue(), PositionSavedAt: now, Settings: defaultSettings()}
 	if err := s.transact(ctx, func(st *Store) error { return st.CreateDevice(ctx, userID, d, p) }); err != nil {
 		return err
@@ -152,12 +173,16 @@ func (s *Service) refreshManaged(ctx context.Context, userID string, z *zoneRunt
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	d := z.device
+	d.applyGroupCapabilities(item)
 	d.Name = managedName(item.Name)
-	if item.Kind == "cast" || item.Kind == "airplay" || item.Kind == "slimproto" {
+	if item.Kind == "sonos" || item.Kind == "cast" || item.Kind == "airplay" || item.Kind == "slimproto" {
 		d.MaxSampleRate = item.MaxSampleRate
 	}
 	d.Capabilities = limitSampleRate(item.Capabilities, d.MaxSampleRate)
 	formatChanged := !reflect.DeepEqual(d.Capabilities.StreamFormats, z.device.Capabilities.StreamFormats)
+	if z.outputProtocol() == "airplay" && (d.airplayRate != z.device.airplayRate || d.airplayBits != z.device.airplayBits) {
+		formatChanged = true
+	}
 	changed := d.Name != z.device.Name || !reflect.DeepEqual(d.Capabilities, z.device.Capabilities)
 	newlyVisible := !z.managedVisible
 	if newlyVisible || changed || s.Now().Sub(d.LastSeenAt) >= DeviceSeenSaveInterval {
@@ -166,7 +191,8 @@ func (s *Service) refreshManaged(ctx context.Context, userID string, z *zoneRunt
 			return err
 		}
 	}
-	if newlyVisible || changed || z.unavailableReason != item.UnavailableReason || z.formatDeclared != item.FormatDeclared || !reflect.DeepEqual(z.occupiedBy, item.OccupiedBy) {
+	if newlyVisible || changed || z.device.groupCapability() != d.groupCapability() || z.unavailableReason != item.UnavailableReason || z.formatDeclared != item.FormatDeclared || !reflect.DeepEqual(z.occupiedBy, item.OccupiedBy) {
+
 		z.unavailableReason = item.UnavailableReason
 		z.device, z.formatDeclared, z.occupiedBy, z.managedVisible = d, item.FormatDeclared, cloneValue(item.OccupiedBy), true
 		s.publishDevice(userID, deviceOf(z))

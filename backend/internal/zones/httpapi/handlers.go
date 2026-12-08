@@ -25,6 +25,9 @@ func New(guard *identity.Guard, service *zones.Service) *Handlers {
 
 // Register 挂载本人播放区的控制、输出端与实时接口。
 func (h *Handlers) Register(mux *http.ServeMux) {
+	mux.HandleFunc("/sonos/streams/{token}/audio.flac", h.sonosFile)
+	mux.HandleFunc("/sonos/streams", h.sonosFile)
+	mux.HandleFunc("/sonos/streams/", h.sonosFile)
 	mux.HandleFunc("/upnp/streams/{token}/artwork", h.upnpResource(true))
 	audio := h.upnpResource(false)
 	mux.HandleFunc("/upnp/streams/{token}", audio)

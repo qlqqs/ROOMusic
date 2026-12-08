@@ -124,7 +124,7 @@ func (s *session) queueEvent(frame int64, event zones.Event) error {
 // 来源事件按帧排序，遇到前瞻区就停止；不遍历可能很长的延迟区间。
 func (s *session) eventBackpressureLocked() bool {
 	// 低字节长流仍须继续进料或冲刷到 EOF，不能让事件背压挡住客户端起播。
-	if s.needsStreamBytesLocked() {
+	if s.spec.FiniteFile || s.needsStreamBytesLocked() {
 		return false
 	}
 	count := s.outputEvents

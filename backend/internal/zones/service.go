@@ -40,11 +40,12 @@ type Service struct {
 	workers           sync.WaitGroup
 }
 type userRuntime struct {
-	projection sync.Mutex
-	mu         sync.RWMutex
-	zones      map[string]*zoneRuntime
-	devices    map[string]*zoneRuntime
-	order      []*zoneRuntime
+	sonosRevision uint64
+	projection    sync.Mutex
+	mu            sync.RWMutex
+	zones         map[string]*zoneRuntime
+	devices       map[string]*zoneRuntime
+	order         []*zoneRuntime
 }
 type zoneRuntime struct {
 	acquisition       chan struct{}
@@ -52,6 +53,14 @@ type zoneRuntime struct {
 	leaderZoneID      string
 	unavailableReason string
 	managedVisible    bool
+	groupEpoch        uint64
+	rosterEdit        sync.Mutex
+	protocolContext   context.Context
+	cancelProtocol    context.CancelFunc
+	groupContext      context.Context
+	cancelGroup       context.CancelFunc
+	effectiveProtocol string
+	memberProtocol    string
 	formatDeclared    bool
 	occupiedBy        *DeviceOccupant
 	// dispatch 让解锁后的广播仍与同区命令顺序一致；双区始终按 ID 取锁。
@@ -190,7 +199,11 @@ func (s *Service) user(ctx context.Context, userID string) (*userRuntime, error)
 			member := u.devices[id]
 			member.leaderZoneID = zoneID
 			member.offlinePaused = false
-			leader.group = append(leader.group, groupSlot{GroupMemberState: GroupMemberState{id, "offline"}, maxSampleRate: member.device.MaxSampleRate})
+			leader.group = append(leader.group, groupSlot{confirmed: state.confirmed[id], GroupMemberState: GroupMemberState{id, "offline"}, capability: member.device.groupCapability(), maxSampleRate: member.device.MaxSampleRate})
+		}
+		leader.effectiveProtocol = leader.outputProtocol()
+		for _, id := range ids {
+			u.devices[id].memberProtocol = leader.outputProtocol()
 		}
 	}
 	s.users[userID] = u
@@ -350,8 +363,8 @@ func deviceOf(z *zoneRuntime) Device {
 		device.UnavailableReason = z.unavailableReason
 		device.Online, device.OutputSessionID = z.managedVisible, nil
 	}
-	if protocol := GroupProtocol(d.Kind); protocol != "" {
-		device.Capabilities.GroupProtocols = append(device.Capabilities.GroupProtocols, protocol)
+	device.Capabilities.GroupProtocols = d.groupCapability().protocols()
+	if z.allowsSyncDelay() {
 		device.SyncDelayMS = cloneValue(&d.SyncDelayMS)
 	}
 	if z.leaderZoneID != "" {

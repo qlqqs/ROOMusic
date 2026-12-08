@@ -206,7 +206,12 @@ func (s *Service) applyCommandPlan(userID string, z *zoneRuntime, c Command, pla
 	if plan.debounce {
 		s.scheduleRebuild(userID, z)
 	} else if plan.notify && z.session != nil {
-		z.session.NextChanged()
+		if h := z.currentHandle; h != nil && h.file != nil {
+			// 有限单曲的文件不含后继音频；在命令提交时即撤销旧后继。
+			s.refreshSonosNext(userID, z, h)
+		} else {
+			z.session.NextChanged()
+		}
 		if z.nextSession != nil {
 			z.nextSession.NextChanged()
 		}

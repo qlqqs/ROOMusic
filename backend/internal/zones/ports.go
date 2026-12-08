@@ -36,6 +36,7 @@ type StreamFormat struct {
 }
 
 type RenderSpec struct {
+	FiniteFile     bool
 	SingleTrack    bool
 	UserID, ZoneID string
 	Seq            int64

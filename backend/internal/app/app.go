@@ -256,7 +256,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	scrobbleSender := scrobbling.NewSender(scrobbleService)
 	playbackService := newPlaybackService(database, settings, assembly)
 	renderer, closeRenderer := assembleRenderer(database, playbackService, assembly.renderer, logger, dspSettingsService)
-	zoneOptions := zones.Options{Logger: logger, Renderer: renderer, IRReferences: zoneIRReferences{service: dspSettingsService}, PlayRecorder: zonePlayRecorder{service: listeningService}}
+	zoneOptions := zones.Options{TempDir: settings.DataDirectory, Logger: logger, Renderer: renderer, IRReferences: zoneIRReferences{service: dspSettingsService}, PlayRecorder: zonePlayRecorder{service: listeningService}}
 	zoneOptions.NowPlaying = scrobbleSender
 	if renderer != nil {
 		zoneOptions.NewMemberStreamFilter = render.NewMemberStreamFilter(assembly.renderer)
@@ -730,6 +730,8 @@ func Degraded(frontend fs.FS, logger *slog.Logger) http.Handler {
 	web := httpserver.Frontend(frontend, logger)
 	mux.HandleFunc("GET /healthz", httpserver.HealthHandler)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return false }))
+	mux.HandleFunc("/sonos/streams", http.NotFound)
+	mux.HandleFunc("/sonos/streams/", http.NotFound)
 	mux.HandleFunc("/upnp/streams", http.NotFound)
 	mux.HandleFunc("/upnp/streams/", http.NotFound)
 	httpserver.RegisterAPIFallback(mux, http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {

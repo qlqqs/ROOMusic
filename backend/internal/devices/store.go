@@ -2,7 +2,6 @@ package devices
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 
@@ -49,29 +48,32 @@ func (s *Service) saveManual(ctx context.Context, d Device) error {
 	return err
 }
 
-func (s *Service) deleteManual(ctx context.Context, udn string) error {
+func (s *Service) deleteManual(ctx context.Context, keys []string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var removed string
-	err = tx.QueryRowContext(ctx, `DELETE FROM upnp_manual_devices WHERE udn=$1 RETURNING udn`, udn).Scan(&removed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrManualDevice
-	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM upnp_manual_devices WHERE udn=ANY($1)`, keys)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM upnp_device_grants WHERE udn=$1`, udn); err != nil {
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrManualDevice
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM upnp_device_grants WHERE udn=ANY($1)`, keys); err != nil {
 		return err
 	}
-	if lan.DeviceKind(udn) == "airplay" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM airplay_pairings WHERE udn=$1`, udn); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM airplay_device_formats WHERE udn=$1`, udn); err != nil {
-			return err
+	for _, key := range keys {
+		if lan.DeviceKind(key) == "airplay" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM airplay_pairings WHERE udn=$1`, key); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM airplay_device_formats WHERE udn=$1`, key); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

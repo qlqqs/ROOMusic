@@ -25,13 +25,18 @@ type GroupMemberState struct {
 	State    string `json:"state"`
 }
 type ZoneGroup struct {
-	Members []GroupMemberState `json:"members"`
+	Protocol string             `json:"protocol"`
+	Members  []GroupMemberState `json:"members"`
 }
 type groupSlot struct {
 	GroupMemberState
-	maxSampleRate int
+	confirmed, explicit bool
+	maxSampleRate       int
+	capability          groupCapability
 }
 type GroupMember struct {
+	Epoch                           uint64
+	Confirmed, Explicit             bool
 	DeviceID, UDN, State            string
 	Volume                          float64
 	Muted, Fixed, VolumeDisplayOnly bool
@@ -52,7 +57,7 @@ func (s *Service) RemoveGroupMember(ctx context.Context, userID, zoneID, deviceI
 // GroupProtocol 返回托管设备用于同步编组的协议。
 func GroupProtocol(kind string) string {
 	switch kind {
-	case "slimproto", "airplay":
+	case "slimproto", "airplay", "sonos":
 		return kind
 	}
 	return ""
@@ -62,7 +67,7 @@ func checkGroupChange(leader, member *zoneRuntime, add bool) error {
 	if leader.deleted || member.deleted {
 		return ErrNotFound
 	}
-	if protocol := GroupProtocol(leader.device.Kind); protocol == "" || protocol != GroupProtocol(member.device.Kind) || leader == member {
+	if leader == member || add && leader.protocolAfter(member, true) == "" {
 		return ErrGroupUnsupported
 	}
 	if !leader.visible() {
@@ -141,14 +146,34 @@ func (s *Service) changeGroup(ctx context.Context, userID, zoneID, deviceID stri
 		return result, ErrGroupUnsupported
 	}
 
+	leader.rosterEdit.Lock()
+	defer leader.rosterEdit.Unlock()
 	finish, err := member.reserveAcquisition(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer finish()
 	u.mu.Lock()
-	unlock := lockGroupZones([]*zoneRuntime{leader, member})
+	unlock := lockGroupZones(groupChangeZones(u, leader, member))
 	err = checkGroupChange(leader, member, add)
+	before, after := leader.outputProtocol(), leader.protocolAfter(member, add)
+	epoch := leader.groupEpoch
+	leaderKey := leader.device.ExternalID
+	var endpoints []string
+	if after == "airplay" && (before != after || add && member.device.Kind == "sonos") {
+		if leader.device.Kind == "sonos" {
+			endpoints = append(endpoints, leaderKey)
+		}
+		for _, slot := range leader.group {
+			other := u.devices[slot.DeviceID]
+			if other != member && other.device.Kind == "sonos" && other.managedVisible {
+				endpoints = append(endpoints, other.device.ExternalID)
+			}
+		}
+		if add && member.device.Kind == "sonos" {
+			endpoints = append(endpoints, member.device.ExternalID)
+		}
+	}
 	leaderID, udn, output := leader.device.DeviceID, member.device.ExternalID, leader.output
 	unlock()
 	u.mu.Unlock()
@@ -159,8 +184,19 @@ func (s *Service) changeGroup(ctx context.Context, userID, zoneID, deviceID stri
 	if !ok {
 		return result, ErrGroupUnsupported
 	}
+	if adapter, ok := provider.(interface {
+		CheckSonosAirPlay(context.Context, []string) error
+	}); ok && len(endpoints) > 0 {
+		if err := adapter.CheckSonosAirPlay(ctx, endpoints); err != nil {
+			return result, err
+		}
+	}
 	if add {
 		err = provider.AcquireMember(ctx, userID, leaderID, deviceID, udn, takeover)
+	} else if adapter, ok := provider.(interface {
+		DetachSonosMember(context.Context, string, string, string) error
+	}); ok && before == "sonos" {
+		err = adapter.DetachSonosMember(ctx, userID, leaderKey, udn)
 	} else {
 		err = provider.ReleaseMember(ctx, userID, udn)
 	}
@@ -169,13 +205,16 @@ func (s *Service) changeGroup(ctx context.Context, userID, zoneID, deviceID stri
 	}
 
 	u.mu.Lock()
-	unlock = lockGroupZones([]*zoneRuntime{leader, member})
+	unlock = lockGroupZones(groupChangeZones(u, leader, member))
 	err = checkGroupChange(leader, member, add)
+	if err == nil && leader.groupEpoch != epoch {
+		err = ErrRevisionConflict
+	}
 	if add && err == nil && leader.output != output {
 		err = ErrGroupUnsupported
 	}
 	if err == nil {
-		result, err = s.commitGroupChange(ctx, userID, leader, member, add)
+		result, err = s.commitGroupChange(ctx, userID, u, leader, member, add)
 	}
 	if err != nil && !add && member.leaderZoneID == zoneID {
 		err = errors.Join(err, s.setGroupStateLocked(context.WithoutCancel(ctx), userID, leader, deviceID, "waiting"))
@@ -188,38 +227,38 @@ func (s *Service) changeGroup(ctx context.Context, userID, zoneID, deviceID stri
 	return result, err
 }
 
-func (s *Service) commitGroupChange(ctx context.Context, userID string, leader, member *zoneRuntime, add bool) (RegisterDeviceResult, error) {
+// 用户写锁固定成员集合，已有成员也要同步收到协议切换后的设备投影。
+func groupChangeZones(u *userRuntime, leader, member *zoneRuntime) []*zoneRuntime {
+	group := []*zoneRuntime{leader, member}
+	leader.mu.Lock()
+	defer leader.mu.Unlock()
+	for _, m := range leader.group {
+		if z := u.devices[m.DeviceID]; z != member {
+			group = append(group, z)
+		}
+	}
+	return group
+}
+
+func (s *Service) commitGroupChange(ctx context.Context, userID string, u *userRuntime, leader, member *zoneRuntime, add bool) (RegisterDeviceResult, error) {
 	var result RegisterDeviceResult
 	zoneID, id := leader.persisted.ZoneID, member.device.DeviceID
 	tracks, err := s.loadSummaries(ctx, leader.persisted.Queue.Entries)
 	if err != nil {
 		return result, err
 	}
-	p := leader.persisted
-	p.Revision++
-	if err = s.transact(ctx, func(st *Store) error {
-		if err := st.changeGroupMember(ctx, userID, zoneID, id, add); err != nil {
-			return err
-		}
-		return st.UpdateZone(ctx, userID, p)
-	}); err != nil {
+	slots := slices.Clone(leader.group)
+	if add {
+		slots = append(slots, groupSlot{GroupMemberState: GroupMemberState{id, "waiting"}, explicit: true, capability: member.device.groupCapability(), maxSampleRate: member.device.MaxSampleRate})
+	} else {
+		slots = slices.DeleteFunc(slots, func(m groupSlot) bool { return m.DeviceID == id })
+	}
+	err = s.changeRoster(ctx, userID, u, leader, slots, tracks, func(st *Store) error { return st.changeGroupMember(ctx, userID, zoneID, id, add) })
+	if err != nil {
 		return result, err
 	}
-	leader.persisted = p
-	if add {
-		member.leaderZoneID = zoneID
-		member.offlinePaused = false
-		leader.group = append(leader.group, groupSlot{GroupMemberState: GroupMemberState{id, "waiting"}, maxSampleRate: member.device.MaxSampleRate})
-	} else {
-		member.leaderZoneID = ""
-		leader.removeMember(id)
-	}
-	s.regroupNext(userID, leader)
 	result = RegisterDeviceResult{timestamp(s.Now()), deviceOf(member), s.zoneOf(leader, tracks)}
 	s.publishDevice(userID, deviceOf(leader))
-	if member.visible() {
-		s.publishDevice(userID, result.Device)
-	}
 	s.publishZone(userID, result.Zone)
 	return result, nil
 }
@@ -228,8 +267,8 @@ func (s *Service) SetSyncDelay(ctx context.Context, userID, deviceID string, ms 
 	if !validID(deviceID) || ms < -500 || ms > 500 {
 		return DeviceResult{}, ErrInvalidInput
 	}
-	return s.updateDevice(ctx, userID, deviceID, func(_ *zoneRuntime, d *PersistedDevice) error {
-		if GroupProtocol(d.Kind) == "" {
+	return s.updateDevice(ctx, userID, deviceID, func(z *zoneRuntime, d *PersistedDevice) error {
+		if !z.allowsSyncDelay() {
 			return ErrGroupUnsupported
 		}
 		d.SyncDelayMS = ms
@@ -336,4 +375,42 @@ func (z *zoneRuntime) reserveAcquisition(ctx context.Context) (func(), error) {
 		case <-pending:
 		}
 	}
+}
+
+// RemoveExternalMember 记录播放器已完成的移出，避免再向被移走的房间下发动作。
+func (s *Service) RemoveExternalMember(ctx context.Context, userID, sessionID, deviceID string) error {
+	out, err := s.findOutput(userID, sessionID)
+	if err != nil {
+		return err
+	}
+	u, err := s.user(ctx, userID)
+	if err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	member := u.devices[deviceID]
+	if member == nil {
+		return ErrNotFound
+	}
+	leader := out.zone
+	if member == leader {
+		return ErrGroupUnsupported
+	}
+	unlock := lockGroupZones(groupChangeZones(u, leader, member))
+	defer unlock()
+	if err := outputError(out); err != nil {
+		return err
+	}
+	if err := leader.checkGroupEpoch(ctx); err != nil {
+		return err
+	}
+	if member.acquisition != nil {
+		return ErrNotFound
+	}
+	if member.leaderZoneID != leader.persisted.ZoneID {
+		return nil
+	}
+	_, err = s.commitGroupChange(ctx, userID, u, leader, member, false)
+	return err
 }

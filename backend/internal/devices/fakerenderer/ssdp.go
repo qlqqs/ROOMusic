@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
+	"github.com/qlqq/roomusic/backend/internal/devices/mdns"
+	"github.com/qlqq/roomusic/backend/internal/devices/sonos"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/sys/unix"
 )
@@ -69,12 +71,15 @@ func listenSSDP(ctx context.Context, addr string) (net.PacketConn, error) {
 	return config.ListenPacket(ctx, "udp4", addr)
 }
 
-func searchTarget(data []byte, udn string) string {
+func (r *Renderer) searchTarget(data []byte, udn string) string {
 	req, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(data)))
 	if err != nil || req.Method != "M-SEARCH" || req.RequestURI != "*" || !strings.EqualFold(strings.Trim(req.Header.Get("Man"), `"`), "ssdp:discover") {
 		return ""
 	}
 	st := req.Header.Get("ST")
+	if st == sonos.ZonePlayerTarget && r.room != nil {
+		return st
+	}
 	switch st {
 	case deviceType, udn, "upnp:rootdevice":
 		return st
@@ -92,11 +97,14 @@ func (r *Renderer) serveSearches(recv net.PacketConn, send *net.UDPConn, locatio
 		if err != nil {
 			return err
 		}
-		st := searchTarget(packet[:n], udn)
+		st := r.searchTarget(packet[:n], udn)
 		if st == "" {
 			continue
 		}
 		usn := udn
+		if r.room != nil && st == deviceType {
+			usn += "_MR"
+		}
 		if st != udn {
 			usn += "::" + st
 		}
@@ -108,12 +116,24 @@ func (r *Renderer) serveSearches(recv net.PacketConn, send *net.UDPConn, locatio
 }
 
 func (r *Renderer) announce(c *net.UDPConn, location, event string) error {
-	msg := fmt.Sprintf("NOTIFY * HTTP/1.1\r\nHOST: %s\r\nNT: %s\r\nNTS: ssdp:%s\r\nUSN: %s::%s\r\n", group.String(), deviceType, event, r.State().UDN, deviceType)
-	if event == "alive" {
-		msg += "CACHE-CONTROL: max-age=1800\r\nLOCATION: " + location + "\r\nSERVER: ROOMusic/1 UPnP/1.0 FakeRenderer/1\r\n"
+	targets := []string{deviceType}
+	if r.room != nil {
+		targets = append(targets, sonos.ZonePlayerTarget)
 	}
-	_, err := c.WriteToUDP([]byte(msg+"\r\n"), &group)
-	return err
+	for _, target := range targets {
+		udn := r.State().UDN
+		if r.room != nil && target == deviceType {
+			udn += "_MR"
+		}
+		msg := fmt.Sprintf("NOTIFY * HTTP/1.1\r\nHOST: %s\r\nNT: %s\r\nNTS: ssdp:%s\r\nUSN: %s::%s\r\n", group.String(), target, event, udn, target)
+		if event == "alive" {
+			msg += "CACHE-CONTROL: max-age=1800\r\nLOCATION: " + location + "\r\nSERVER: ROOMusic/1 UPnP/1.0 FakeRenderer/1\r\n"
+		}
+		if _, err := c.WriteToUDP([]byte(msg+"\r\n"), &group); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Serve 接管 HTTP 监听器。ready 收到公告中的 HTTP 基址时，SSDP 和 HTTP 监听均已就绪。
@@ -156,7 +176,17 @@ func (r *Renderer) Serve(ctx context.Context, listener net.Listener, ready func(
 
 	server := &http.Server{Handler: r.Handler(), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
 	defer server.Close()
-	done := make(chan error, 3)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 4)
+	if r.room != nil {
+		r.household.setLocation(r.room.UUID, base+"/description.xml")
+		if r.room.AirPlayID != "" {
+			addr, _ := netip.AddrFromSlice(ip)
+			entry := mdns.Entry{Service: "_airplay._tcp.local.", Instance: r.room.Name, Host: strings.ToLower(r.room.UUID) + ".local.", IP: addr.Unmap(), Port: uint16(listener.Addr().(*net.TCPAddr).Port), TXT: map[string]string{"deviceid": r.room.AirPlayID, "model": r.room.Model, "manufacturer": "Sonos"}}
+			go func() { done <- mdns.Advertise(ctx, entry) }()
+		}
+	}
 	location := base + "/description.xml"
 	go func() { done <- server.Serve(listener) }()
 	go func() { done <- r.serveSearches(recv, send, location) }()

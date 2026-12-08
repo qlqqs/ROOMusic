@@ -193,6 +193,9 @@ func (s *Service) ReportOutput(ctx context.Context, userID, sessionID string, in
 			s.publishZone(userID, result.Zone)
 		}
 	}()
+	if err := z.checkGroupEpoch(ctx); err != nil {
+		return OutputResult{}, err
+	}
 	if err = outputError(out); err != nil {
 		return OutputResult{}, err
 	}

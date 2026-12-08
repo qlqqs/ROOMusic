@@ -27,7 +27,7 @@ func (s *Store) UpdateDevice(ctx context.Context, userID string, d PersistedDevi
 	if err != nil {
 		return err
 	}
-	result, err := s.tx.ExecContext(ctx, `UPDATE playback_devices SET name=$3,volume=$4,muted=$5,capabilities=$6,last_seen_at=$7,max_sample_rate=NULLIF($8::integer,0),volume_display_only=$9,sync_delay_ms=$10 WHERE user_id=$1::uuid AND id=$2::uuid`, userID, d.DeviceID, d.Name, d.Volume, d.Muted, caps, d.LastSeenAt, d.MaxSampleRate, d.VolumeDisplayOnly, d.SyncDelayMS)
+	result, err := s.tx.ExecContext(ctx, `UPDATE playback_devices SET name=$3,volume=$4,muted=$5,capabilities=$6,last_seen_at=$7,max_sample_rate=NULLIF($8::integer,0),volume_display_only=$9,sync_delay_ms=$10 WHERE user_id=$1::uuid AND id=$2::uuid AND NOT EXISTS (SELECT FROM playback_zones z WHERE z.device_id=playback_devices.id AND z.archived)`, userID, d.DeviceID, d.Name, d.Volume, d.Muted, caps, d.LastSeenAt, d.MaxSampleRate, d.VolumeDisplayOnly, d.SyncDelayMS)
 	if err != nil {
 		return fmt.Errorf("update playback device: %w", err)
 	}
@@ -41,7 +41,7 @@ func (s *Store) UpdateDevice(ctx context.Context, userID string, d PersistedDevi
 	return nil
 }
 func (s *Store) DeleteDevice(ctx context.Context, userID, deviceID string, before *time.Time) (bool, error) {
-	result, err := s.tx.ExecContext(ctx, `DELETE FROM playback_devices WHERE user_id=$1::uuid AND id=$2::uuid AND ($3::timestamptz IS NULL OR last_seen_at<$3)`, userID, deviceID, before)
+	result, err := s.tx.ExecContext(ctx, `DELETE FROM playback_devices WHERE user_id=$1::uuid AND id=$2::uuid AND NOT EXISTS (SELECT FROM playback_zones z WHERE z.device_id=playback_devices.id AND z.archived) AND ($3::timestamptz IS NULL OR last_seen_at<$3)`, userID, deviceID, before)
 	if err != nil {
 		return false, fmt.Errorf("delete playback device: %w", err)
 	}

@@ -24,7 +24,7 @@ func (s *Service) OpenAirPlayPCM(userID, sessionID string, seq int64) (io.ReadCl
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	h := z.handleFor(&seq)
-	if outputError(out) != nil || !out.managed || z.device.Kind != "airplay" || h == nil || h.taken {
+	if outputError(out) != nil || !out.managed || z.outputProtocol() != "airplay" || h == nil || h.taken {
 		return nil, ErrStreamGone
 	}
 	h.taken = true

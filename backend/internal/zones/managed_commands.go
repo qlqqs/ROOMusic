@@ -65,12 +65,19 @@ func (s *Service) CommandFromOutput(ctx context.Context, userID, sessionID, comm
 	defer z.dispatch.Unlock()
 	z.mu.Lock()
 	defer z.mu.Unlock()
+	if err := z.checkGroupEpoch(ctx); err != nil {
+		return CommandResult{}, err
+	}
 	if err := outputError(out); err != nil {
 		return CommandResult{}, err
 	}
 	if !managedKind(z.device.Kind) {
 		return CommandResult{}, ErrInvalidInput
 	}
+	return s.commandFromOutputLocked(ctx, out, command)
+}
+func (s *Service) commandFromOutputLocked(ctx context.Context, out *outputSession, command string) (CommandResult, error) {
+	z, userID := out.zone, out.userID
 	before := z.persisted.Revision
 	result, err := s.commandLocked(ctx, userID, z, Command{Command: command})
 	if err == nil && result.Zone.Revision != before {

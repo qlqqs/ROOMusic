@@ -21,7 +21,7 @@ func (m *outputManager) leader(userID, deviceID, kind string) *deviceOutput {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, o := range m.owners {
-		if o.leader == nil && o.actor.ID == userID && o.deviceID == deviceID && o.device.Kind == kind && o.ctx.Err() == nil {
+		if o.leader == nil && o.actor.ID == userID && o.deviceID == deviceID && (o.device.Kind == kind || o.device.Kind == "sonos" && kind == "airplay" || o.device.Kind == "airplay" && kind == "sonos") && o.ctx.Err() == nil {
 			return o
 		}
 	}
@@ -93,7 +93,7 @@ func (s *Service) borrowMember(ctx context.Context, leader *deviceOutput, member
 			m.mu.Unlock()
 			return nil, zones.ErrNotFound
 		}
-		if o.leader != leader || o.borrowed != nil && o.device.Kind != "airplay" {
+		if o.leader != leader || o.borrowed != nil && o.device.Kind == "slimproto" {
 			m.mu.Unlock()
 			return nil, &zones.DeviceBusyError{Occupant: zones.DeviceOccupant{UserID: o.actor.ID, DisplayName: o.actor.Username}}
 		}

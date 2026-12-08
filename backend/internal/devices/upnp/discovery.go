@@ -119,14 +119,16 @@ func (n *ssdpNetwork) rescan(ctx context.Context) error {
 
 func (n *ssdpNetwork) search() {
 	group := netip.MustParseAddrPort(ssdpGroup)
-	packet := searchPacket(ssdpGroup)
-	for _, link := range n.links {
-		for range 3 {
-			_, _ = link.search.WriteToUDPAddrPort(packet, group)
+	for _, target := range []string{rendererTarget, zonePlayerTarget} {
+		packet := searchPacket(ssdpGroup, target)
+		for _, link := range n.links {
+			for range 3 {
+				_, _ = link.search.WriteToUDPAddrPort(packet, group)
+			}
+			// 同机渲染器也可位于不回送组播的网卡上。
+			local := netip.AddrPortFrom(link.addr, group.Port())
+			_, _ = link.search.WriteToUDPAddrPort(searchPacket(local.String(), target), local)
 		}
-		// 同机渲染器也可位于不回送组播的网卡上。
-		local := netip.AddrPortFrom(link.addr, group.Port())
-		_, _ = link.search.WriteToUDPAddrPort(searchPacket(local.String()), local)
 	}
 }
 
@@ -199,13 +201,20 @@ func (r *Registry) observe(run *discovery, a announcement) {
 	if run.ctx.Err() != nil {
 		return
 	}
-	rec := r.records[a.udn]
+	rec := r.record(a.udn)
 	if a.byebye {
 		if rec != nil && rec.source == a.source {
 			rec.advertisedUntil, rec.manualUntil = time.Time{}, time.Time{}
 		}
 		if pending := run.pending[a.udn]; pending != nil && (pending.source == a.source || (pending.manual && rec != nil && rec.source == a.source)) {
 			delete(run.pending, a.udn)
+		}
+		if rec != nil && rec.source == a.source {
+			for key := range run.pending {
+				if rec.device.matchesUDN(key) {
+					delete(run.pending, key)
+				}
+			}
 		}
 		return
 	}
@@ -257,7 +266,7 @@ func (r *Registry) applyRefresh(run *discovery, job *refresh, d Device, err erro
 	if run.ctx.Err() != nil {
 		return
 	}
-	rec := r.records[job.udn]
+	rec := r.record(job.udn)
 	if err != nil {
 		if rec != nil && job.manual {
 			rec.manualUntil = time.Time{}
@@ -265,13 +274,23 @@ func (r *Registry) applyRefresh(run *discovery, job *refresh, d Device, err erro
 		return
 	}
 	now := time.Now()
+	if known := r.records[d.UDN]; known != nil {
+		if rec != nil && rec != known {
+			known.manualAddress = rec.manualAddress
+			delete(r.records, job.udn)
+		}
+		rec = known
+	}
 	if rec == nil {
 		if !r.makeRoom(now) {
 			return
 		}
 		rec = &record{}
-		r.records[job.udn] = rec
 	}
+	if job.udn != d.UDN {
+		delete(r.records, job.udn)
+	}
+	r.records[d.UDN] = rec
 	d.discoveryContext = run.ctx
 	rec.device, rec.source, rec.refreshed = d, d.peerIP, now
 	if job.manual {

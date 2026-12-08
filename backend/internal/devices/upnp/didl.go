@@ -8,6 +8,7 @@ import (
 )
 
 type TrackMetadata struct {
+	Finite   bool
 	Title    string
 	Artist   string
 	Album    string
@@ -36,6 +37,9 @@ func BuildDIDL(track TrackMetadata) string {
 		ID: "1", ParentID: "0", Restricted: "1", Title: track.Title, Artist: track.Artist, Album: track.Album, ArtURI: track.ArtURI,
 		Class:    "object.item.audioItem.musicTrack",
 		Resource: resource{Protocol: "http-get:*:" + track.MIMEType + ":DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000", URI: track.URI},
+	}
+	if track.Finite {
+		item.Resource.Protocol = "http-get:*:" + track.MIMEType + ":*"
 	}
 	const root = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">`
 	encoded, _ := xml.Marshal(item)

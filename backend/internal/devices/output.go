@@ -76,9 +76,22 @@ func playbackCaps(c Capabilities) zones.Capabilities {
 	return out
 }
 
+// ProjectDevices 持锁至播放区建档结束，避免旧协议行在首次合并提交之后又写回。
+func (s *Service) ProjectDevices(ctx context.Context, userID string, apply func([]zones.ManagedDevice, uint64) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, err := s.visibleDevices(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return apply(items, s.sonosRevision)
+}
 func (s *Service) VisibleDevices(ctx context.Context, userID string) ([]zones.ManagedDevice, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.visibleDevices(ctx, userID)
+}
+func (s *Service) visibleDevices(ctx context.Context, userID string) ([]zones.ManagedDevice, error) {
 	if !s.running() {
 		return nil, nil
 	}
@@ -98,7 +111,14 @@ func (s *Service) VisibleDevices(ctx context.Context, userID string) ([]zones.Ma
 	defer s.output.mu.Unlock()
 	for _, d := range items {
 		row := zones.ManagedDevice{Kind: d.Kind, MaxSampleRate: d.Capabilities.MaxSampleRate, UDN: d.UDN, Name: d.Name, InitialVolume: d.initialVolume, Capabilities: playbackCaps(d.Capabilities), FormatDeclared: d.Capabilities.FormatDeclared}
-		if info := d.Capabilities.AirPlay; info != nil {
+		if sp := d.renderer.Sonos; sp != nil {
+			row.Household = sp.Household
+		}
+		if f := d.airplayFormat; f != nil {
+			row.AirPlayRate, row.AirPlayBits = f.MaxSampleRate, f.MaxBitDepth
+		}
+		row.SonosAirPlay = d.airplayKey != "" && d.Capabilities.AirPlay != nil && d.Capabilities.AirPlay.AirPlayAddress != ""
+		if info := d.Capabilities.AirPlay; info != nil && d.Kind == "airplay" {
 			row.UnavailableReason = string(info.UnavailableReason)
 		}
 		if info := d.Capabilities.SlimProto; info != nil && info.Unsupported {
@@ -122,7 +142,7 @@ func (s *Service) acquire(ctx context.Context, userID, deviceID, udn string, cap
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := s.output
-	protocol := s.protocols[lan.DeviceKind(udn)]
+	protocol := s.protocols[lan.DiscoveryProtocol(udn)]
 	run := protocol.ctx
 	for {
 		if protocol.ctx != run || run == nil || run.Err() != nil {
@@ -205,17 +225,20 @@ func (s *Service) outputDevice(ctx context.Context, actor identity.User, udn str
 		base, err := s.output.baseURL(device)
 		return device, base, err
 	}
-	info := device.Capabilities.AirPlay
+	return device, "", airplayAvailable(device.Capabilities.AirPlay)
+}
+
+func airplayAvailable(info *airplay.Info) error {
 	if info != nil && info.UnavailableReason == airplay.PrecisionUnavailable {
-		return Device{}, "", zones.ErrPrecisionUnavailable
+		return zones.ErrPrecisionUnavailable
 	}
 	if info == nil || info.UnavailableReason != "" {
-		return Device{}, "", zones.ErrDeviceUnsupported
+		return zones.ErrDeviceUnsupported
 	}
 	if (info.RequiresPIN || info.RequiresPassword) && !info.Paired {
-		return Device{}, "", zones.ErrDevicePairingRequired
+		return zones.ErrDevicePairingRequired
 	}
-	return device, "", nil
+	return nil
 }
 
 func airplayReceiver(device Device) airplay.Device {
@@ -239,11 +262,9 @@ func (s *Service) claimOutput(ctx context.Context, actor identity.User, deviceID
 	m.owners[udn] = o
 	m.mu.Unlock()
 	if device.Kind == "airplay" {
-		p := airplayOutput{deviceOutput: o, receiver: airplayReceiver(device), clock: &s.clock, credentials: s.airplayCredentials, registry: s.protocols["airplay"].registry}
-		p.borrow = func(ctx context.Context, member zones.GroupMember) (*deviceOutput, error) {
-			return s.borrowMember(ctx, o, member, true)
-		}
-		go p.run(sub)
+		go s.airplayOutputFor(o, airplayReceiver(device)).run(sub)
+	} else if device.Kind == "sonos" {
+		go s.runSonos(o, sub, base, claim.Zone)
 	} else if device.Kind == "slimproto" {
 		output := slimproto.Output{Zones: m.zones, UserID: userID, DeviceID: deviceID, ZoneID: o.zoneID, SessionID: o.sessionID, BaseURL: base, Player: device.slimPlayer, Logger: m.logger, Offline: func() { s.slim.Offline(udn, device.slimPlayer) }}
 		output.Member = func(ctx context.Context, member zones.GroupMember, rejoin bool) (slimproto.MemberLease, error) {
@@ -307,8 +328,12 @@ func (s *Service) enforceGrants(ctx context.Context) error {
 		grants, err = s.grants(ctx, "")
 	}
 	stopped := s.cancelOutputs(func(o *deviceOutput) bool {
-		d, exists := s.protocols[lan.DeviceKind(o.udn)].registry.Lookup(o.udn)
-		return !exists || !d.Online || err != nil || (!settings.Shared && o.actor.Role != "admin" && !slices.Contains(grants[d.UDN], o.actor.ID))
+		rawKey := o.udn
+		if o.device.Kind == "sonos" {
+			rawKey = o.device.renderer.UDN
+		}
+		d, exists := s.protocols[lan.DiscoveryProtocol(rawKey)].registry.Lookup(rawKey)
+		return !exists || !d.Online || err != nil || (!settings.Shared && o.actor.Role != "admin" && !slices.Contains(grants[o.udn], o.actor.ID))
 	})
 	s.waitOutputsLocked(stopped)
 	return err
@@ -332,7 +357,8 @@ func (s *Service) SessionRevoked(userID string) {
 }
 
 type deviceOutput struct {
-	leader *deviceOutput
+	sonosControl sync.Mutex
+	leader       *deviceOutput
 	// 受 manager.mu 保护；协调器归还播放器后，成员的物理占用才能交接。
 	borrowed chan struct{}
 	manager  *outputManager

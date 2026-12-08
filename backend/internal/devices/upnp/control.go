@@ -19,6 +19,16 @@ var ErrUnsupportedAction = errors.New("设备未声明该动作")
 
 const soapEnvelope = "http://schemas.xmlsoap.org/soap/envelope/"
 
+type communicationError struct{ error }
+
+func (e *communicationError) Unwrap() error { return e.error }
+
+type ActionFault struct{ Action, Code string }
+
+func (e *ActionFault) Error() string {
+	return fmt.Sprintf("设备拒绝 %s（UPnP %s）", e.Action, e.Code)
+}
+
 type soapArgument struct {
 	XMLName xml.Name
 	Value   string `xml:",chardata"`
@@ -80,7 +90,7 @@ func (d Device) invoke(ctx context.Context, service, action string, args ...soap
 	req.Header.Set("SOAPACTION", `"`+endpoint.urn+"#"+action+`"`)
 	data, status, err := readResponse(req, d.peerIP, soapLimit)
 	if err != nil {
-		return soapResult{}, err
+		return soapResult{}, &communicationError{err}
 	}
 	var response struct {
 		XMLName xml.Name `xml:"Envelope"`
@@ -91,13 +101,13 @@ func (d Device) invoke(ctx context.Context, service, action string, args ...soap
 	parseErr := xml.Unmarshal(data, &response)
 	result := response.Body.Result
 	if result.XMLName.Local == "Fault" {
-		return soapResult{}, fmt.Errorf("设备拒绝 %s（UPnP %s）", action, result.FaultCode)
+		return soapResult{}, &ActionFault{Action: action, Code: result.FaultCode}
 	}
 	if status != http.StatusOK {
-		return soapResult{}, fmt.Errorf("设备动作 %s 返回 HTTP %d", action, status)
+		return soapResult{}, &communicationError{fmt.Errorf("设备动作 %s 返回 HTTP %d", action, status)}
 	}
 	if parseErr != nil || result.XMLName.Local != action+"Response" {
-		return soapResult{}, fmt.Errorf("设备动作 %s 的 SOAP 响应无效", action)
+		return soapResult{}, &communicationError{fmt.Errorf("设备动作 %s 的 SOAP 响应无效", action)}
 	}
 	return result, nil
 }
@@ -142,20 +152,26 @@ func (d Device) GetTransportInfo(ctx context.Context) (string, error) {
 }
 
 func (d Device) GetPositionInfo(ctx context.Context) (time.Duration, error) {
+	_, rel, err := d.TrackPosition(ctx)
+	return rel, err
+}
+func (d Device) TrackPosition(ctx context.Context) (string, time.Duration, error) {
 	r, err := d.transport(ctx, "GetPositionInfo")
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	value := r.field("RelTime")
+	uri := r.field("TrackURI")
 	if value == "NOT_IMPLEMENTED" {
-		return 0, nil
+		return uri, 0, nil
 	}
 	hours, rest, ok := strings.Cut(value, ":")
 	minutes, seconds, ok2 := strings.Cut(rest, ":")
 	if !ok || !ok2 {
-		return 0, errors.New("设备未返回有效的相对时间")
+		return "", 0, errors.New("设备未返回有效的相对时间")
 	}
-	return time.ParseDuration(hours + "h" + minutes + "m" + seconds + "s")
+	pos, err := time.ParseDuration(hours + "h" + minutes + "m" + seconds + "s")
+	return uri, pos, err
 }
 
 func (d Device) GetProtocolInfo(ctx context.Context) (source, sink string, err error) {

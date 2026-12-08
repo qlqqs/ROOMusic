@@ -7,7 +7,7 @@ import (
 )
 
 func loadGroupMembers(ctx context.Context, tx *sql.Tx, userID string, state *UserState) error {
-	rows, err := tx.QueryContext(ctx, `SELECT g.leader_zone_id, g.device_id
+	rows, err := tx.QueryContext(ctx, `SELECT g.leader_zone_id, g.device_id,g.sonos_confirmed
         FROM playback_group_members g JOIN playback_zones z ON z.id=g.leader_zone_id AND z.user_id=g.user_id
         WHERE g.user_id=$1 ORDER BY g.leader_zone_id,g.ordinal`, userID)
 	if err != nil {
@@ -16,11 +16,18 @@ func loadGroupMembers(ctx context.Context, tx *sql.Tx, userID string, state *Use
 	defer rows.Close()
 	for rows.Next() {
 		var leader, member string
-		if err := rows.Scan(&leader, &member); err != nil {
+		var confirmed bool
+		if err := rows.Scan(&leader, &member, &confirmed); err != nil {
 			return err
 		}
 		if state.GroupMembers == nil {
 			state.GroupMembers = make(map[string][]string)
+		}
+		if confirmed {
+			if state.confirmed == nil {
+				state.confirmed = map[string]bool{}
+			}
+			state.confirmed[member] = true
 		}
 		state.GroupMembers[leader] = append(state.GroupMembers[leader], member)
 	}

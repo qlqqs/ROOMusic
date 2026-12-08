@@ -157,7 +157,17 @@ func concreteFormat(spec zones.RenderSpec, source Track) (zones.StreamFormat, re
 	if pcm.SampleRate < 5 || pcm.Channels < 1 {
 		return f, renderPlan{}, ErrNoStreamFormat
 	}
-	conversion, filter, err := chooseSampleRate(pcm.SampleRate, spec.Settings.SampleRate, f)
+	fixedRate := 0
+	if f.Delivery == "push" {
+		fixedRate = f.MaxSampleRate
+	}
+	if spec.FiniteFile {
+		fixedRate = 48000
+		if pcm.SampleRate%11025 == 0 {
+			fixedRate = 44100
+		}
+	}
+	conversion, filter, err := chooseSampleRate(pcm.SampleRate, spec.Settings.SampleRate, f, fixedRate)
 	if err != nil {
 		return f, renderPlan{}, err
 	}
@@ -167,7 +177,7 @@ func concreteFormat(spec zones.RenderSpec, source Track) (zones.StreamFormat, re
 	if err := plan.chooseChannels(spec.Settings.Downmix, maxChannels); err != nil {
 		return f, renderPlan{}, err
 	}
-	if f.Delivery == "push" && plan.outputPCM.Channels == 1 {
+	if (spec.FiniteFile || f.Delivery == "push") && plan.outputPCM.Channels == 1 {
 		in := plan.outputPCM
 		plan.outputPCM.Channels, plan.outputPCM.Layout = 2, chain.DefaultLayout(2)
 		plan.tail = append(plan.tail, chain.Stage{In: in, Out: plan.outputPCM, Node: &monoStereo{}})
@@ -197,14 +207,14 @@ func concreteFormat(spec zones.RenderSpec, source Track) (zones.StreamFormat, re
 			return f, renderPlan{}, ErrNoStreamFormat
 		}
 	}
-	if f.Delivery == "push" {
+	if spec.FiniteFile || f.Delivery == "push" {
 		f.BitDepth = f.MaxBitDepth
 	}
 	return f, plan, nil
 }
 
 // chooseSampleRate 只规划，不生成核；有损交付约束在用户节点之前生效。
-func chooseSampleRate(sourceRate int, document zones.SettingsDocument, f zones.StreamFormat) (src.Plan, string, error) {
+func chooseSampleRate(sourceRate int, document zones.SettingsDocument, f zones.StreamFormat, fixedRate int) (src.Plan, string, error) {
 	settings, err := zones.DecodeSettingsDocument[zones.SampleRateSettings](document)
 	if err != nil {
 		return src.Plan{}, "", err
@@ -219,8 +229,8 @@ func chooseSampleRate(sourceRate int, document zones.SettingsDocument, f zones.S
 	if settings.CustomRate != nil {
 		request.CustomRate = *settings.CustomRate
 	}
-	if f.Delivery == "push" {
-		request.Strategy, request.CustomRate = "custom", f.MaxSampleRate
+	if fixedRate > 0 {
+		request.Strategy, request.CustomRate = "custom", fixedRate
 		plan, err := src.Choose(request)
 		return plan, settings.Filter, err
 	}

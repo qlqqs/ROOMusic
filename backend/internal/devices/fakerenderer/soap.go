@@ -21,7 +21,7 @@ type soapAction struct {
 
 func (r *Renderer) soap(w http.ResponseWriter, req *http.Request) {
 	service := req.PathValue("service")
-	actions, ok := services[service]
+	actions, ok := r.actions(service)
 	if !ok {
 		http.NotFound(w, req)
 		return

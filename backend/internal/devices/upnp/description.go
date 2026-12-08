@@ -29,7 +29,8 @@ type Device struct {
 	LocalAddress string                `json:"-"`
 	Capabilities lan.AudioCapabilities `json:"capabilities"`
 
-	InitialVolume    *float64 `json:"-"`
+	Sonos            *SonosDevice `json:"-"`
+	InitialVolume    *float64     `json:"-"`
 	discoveryContext context.Context
 	peerIP           netip.Addr
 	services         map[string]serviceEndpoint
@@ -50,12 +51,14 @@ type describedService struct {
 }
 
 type describedDevice struct {
-	UDN      string             `xml:"UDN"`
-	Name     string             `xml:"friendlyName"`
-	Model    string             `xml:"modelName"`
-	Type     string             `xml:"deviceType"`
-	Services []describedService `xml:"serviceList>service"`
-	Children []describedDevice  `xml:"deviceList>device"`
+	Manufacturer string             `xml:"manufacturer"`
+	ModelNumber  string             `xml:"modelNumber"`
+	UDN          string             `xml:"UDN"`
+	Name         string             `xml:"friendlyName"`
+	Model        string             `xml:"modelName"`
+	Type         string             `xml:"deviceType"`
+	Services     []describedService `xml:"serviceList>service"`
+	Children     []describedDevice  `xml:"deviceList>device"`
 }
 
 func upnpType(urn, class string) string {
@@ -137,6 +140,20 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 		Capabilities: lan.AudioCapabilities{Volume: "fixed", StreamFormats: []string{"flac"}, MaxSampleRate: 48000, MaxBitDepth: 24},
 		volumeRange:  volumeRange{Min: 0, Max: 100, Step: 1},
 	}
+	sonos := strings.EqualFold(strings.TrimSpace(root.Device.Manufacturer), "Sonos, Inc.") && upnpType(root.Device.Type, "device") == "ZonePlayer" && strings.HasPrefix(root.Device.UDN, "uuid:RINCON_")
+	if sonos {
+		for _, svc := range root.Device.Services {
+			name := upnpType(svc.Type, "service")
+			if name != topologyService && name != propertiesService {
+				continue
+			}
+			control, err := sameDeviceURL(strings.TrimSpace(svc.Control), base, u.Hostname())
+			if err != nil {
+				return Device{}, err
+			}
+			d.services[name] = serviceEndpoint{urn: svc.Type, control: control}
+		}
+	}
 	for _, s := range renderer.Services {
 		name := upnpType(s.Type, "service")
 		if name != transportService && name != renderingService && name != connectionService {
@@ -156,6 +173,9 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 		return Device{}, errors.New("媒体渲染器缺少 AVTransport 服务")
 	}
 	for name, s := range d.services {
+		if s.scpd == nil {
+			continue
+		}
 		if err := d.readSCPD(ctx, name, s); err != nil {
 			return Device{}, err
 		}
@@ -177,6 +197,11 @@ func describeDevice(ctx context.Context, u *url.URL, peerIP netip.Addr) (Device,
 		d.InitialVolume = &level
 	} else if ctx.Err() != nil {
 		return Device{}, ctx.Err()
+	}
+	if sonos {
+		if err := d.readSonos(ctx, root.Device); err != nil {
+			return Device{}, err
+		}
 	}
 	return d, nil
 }

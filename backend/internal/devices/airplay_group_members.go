@@ -64,12 +64,17 @@ func (g *airplayGroup) reconcile(roster []zones.GroupMember, newStream bool) {
 		}
 		present[row.DeviceID] = true
 		m := g.members[row.DeviceID]
+		if m != nil && m.opening && m.Epoch != row.Epoch {
+			g.detach(m)
+			m = nil
+		}
 		if m == nil {
 			m = &airplayPeer{GroupMember: row}
 			g.members[row.DeviceID] = m
 		}
 		previous := m.GroupMember
 		m.GroupMember = row
+		m.controlEpoch.Store(row.Epoch)
 		if row.State == "offline" || row.State == "busy" {
 			g.detach(m)
 			m.tried = true
@@ -93,6 +98,7 @@ func (g *airplayGroup) reconcile(roster []zones.GroupMember, newStream bool) {
 			// 重试使用新对象，丢弃上次握手已经投递的事件。
 			m = &airplayPeer{GroupMember: row, opening: true, tried: true, cancel: cancel}
 			g.members[row.DeviceID] = m
+			m.controlEpoch.Store(row.Epoch)
 			cfg := g.config
 			g.workers.Go(func() { g.runMember(ctx, m, row, cfg) })
 		} else if !row.Fixed && !row.VolumeDisplayOnly && (previous.VolumeDisplayOnly || previous.Volume != row.Volume || previous.Muted != row.Muted) {
@@ -120,7 +126,9 @@ func reanchorAirPlay(shift time.Duration) airplayJob {
 }
 
 func (g *airplayGroup) runMember(ctx context.Context, m *airplayPeer, row zones.GroupMember, cfg airplay.SenderConfig) {
+	epoch := row.Epoch
 	notify := func(event airplayMemberEvent) bool {
+		event.epoch = epoch
 		event.peer = m
 		select {
 		case g.events <- event:
@@ -147,10 +155,25 @@ func (g *airplayGroup) runMember(ctx context.Context, m *airplayPeer, row zones.
 	defer cancel()
 	unwatch := context.AfterFunc(lease.ctx, cancel)
 	defer unwatch()
-	receiver := airplayReceiver(lease.device)
+	var receiver airplay.Device
+	if lease.device.Kind == "sonos" {
+		receiver, err = g.sonosReceiver(run, lease.device)
+		if err != nil {
+			lease.endMediaBorrow()
+			state := "dropped"
+			if errors.Is(err, zones.ErrNotFound) {
+				state = "offline"
+			}
+			notify(airplayMemberEvent{state: state})
+			return
+		}
+	} else {
+		receiver = airplayReceiver(lease.device)
+	}
 	cfg.RequiredPTP = receiver.PTPRequired
 	cfg.GroupMember = true
 	for run.Err() == nil {
+		epoch = m.controlEpoch.Load()
 		var sender *airplay.Sender
 		sender, err = airplay.OpenSender(run, receiver, cfg)
 		if err != nil {
@@ -165,8 +188,9 @@ func (g *airplayGroup) runMember(ctx context.Context, m *airplayPeer, row zones.
 		latency := sender.GroupLatency()
 		jobs := make(chan airplayJob, (cfg.SampleRate+rtp.FramesPerPacket-1)/rtp.FramesPerPacket)
 		select {
-		case g.events <- airplayMemberEvent{peer: m, state: "active", volume: row, jobs: jobs, latency: latency, completed: time.Now()}:
+		case g.events <- airplayMemberEvent{peer: m, epoch: epoch, state: "active", volume: row, jobs: jobs, latency: latency, completed: time.Now()}:
 			err = serveAirPlayPeer(run, sender, jobs)
+			epoch = m.controlEpoch.Load()
 		case <-run.Done():
 			err = run.Err()
 		}
@@ -220,6 +244,11 @@ func (g *airplayGroup) onMember(e airplayMemberEvent, paused bool) error {
 	}
 	m := e.peer
 	if g.members[m.DeviceID] != m || m.cancel == nil {
+		return nil
+	}
+	if e.epoch != m.Epoch {
+		g.detach(m)
+		m.tried = false
 		return nil
 	}
 	switch e.state {

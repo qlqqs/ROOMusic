@@ -209,6 +209,7 @@ type CommandResult struct {
 // Timer 与时钟、随机数和 ID 一起注入，不需要真实等待即可驱动边界。
 type Timer interface{ Stop() bool }
 type Options struct {
+	TempDir               string
 	NewMemberStreamFilter func(StreamFormat) MemberStreamFilter
 	Logger                *slog.Logger
 	Renderer              Renderer

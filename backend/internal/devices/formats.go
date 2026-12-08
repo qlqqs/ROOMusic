@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
@@ -79,6 +80,14 @@ func applyFormat(e *Entry, formats map[string]storedFormat) *DeviceFormat {
 		if f.Codec == "" {
 			f = DeviceFormat{Codec: "mp3", MaxSampleRate: 48000}
 		}
+	case "sonos":
+		if e.airplayKey == "" {
+			return nil
+		}
+		ap := *e
+		ap.Kind, ap.UDN = "airplay", e.airplayKey
+		e.airplayFormat = applyFormat(&ap, formats)
+		return e.airplayFormat
 	case "airplay":
 		native := e.Capabilities.AirPlay != nil && e.Capabilities.AirPlay.AirPlayAddress != ""
 		if f.Codec == "" || !native {
@@ -98,6 +107,17 @@ func applyFormat(e *Entry, formats map[string]storedFormat) *DeviceFormat {
 }
 
 func (s *Service) requireDevice(ctx context.Context, udn string) error {
+	if strings.HasPrefix(udn, "sonos:") {
+		var ok bool
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM sonos_device_aliases WHERE sonos_key=$1 AND NOT hidden)`, udn).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrUnknownDevice
+		}
+		return nil
+	}
 	if _, ok := s.protocols[lan.DeviceKind(udn)].registry.Lookup(udn); ok {
 		return nil
 	}
@@ -120,6 +140,10 @@ func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (De
 	if f.Volume != "" {
 		return DeviceFormat{}, ErrFormat
 	}
+	udn, err := s.airplayKey(ctx, udn)
+	if err != nil {
+		return DeviceFormat{}, err
+	}
 	if lan.DeviceKind(udn) == "airplay" {
 		return s.setAirPlayFormat(ctx, udn, f)
 	}
@@ -132,7 +156,7 @@ func (s *Service) SetFormat(ctx context.Context, udn string, f DeviceFormat) (De
 	if err := s.requireDevice(ctx, udn); err != nil {
 		return DeviceFormat{}, err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO cast_device_formats(udn,codec,max_sample_rate) VALUES($1,$2,$3)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO cast_device_formats(udn,codec,max_sample_rate) VALUES($1,$2,$3)
  ON CONFLICT(udn) DO UPDATE SET codec=excluded.codec,max_sample_rate=excluded.max_sample_rate`, udn, f.Codec, f.MaxSampleRate)
 	return f, err
 }
@@ -146,14 +170,15 @@ func (s *Service) setAirPlayFormat(ctx context.Context, key string, f DeviceForm
 	row, ok := s.protocols["airplay"].registry.Lookup(key)
 	if !ok || row.Capabilities.AirPlay == nil || row.Capabilities.AirPlay.DeviceID == "" {
 		var raw []byte
-		err := s.db.QueryRowContext(ctx, `SELECT capabilities FROM upnp_manual_devices WHERE udn=$1 AND kind='airplay'`, key).Scan(&raw)
+		err := s.db.QueryRowContext(ctx, `SELECT airplay_info FROM sonos_device_aliases WHERE airplay_key=$1
+            UNION ALL SELECT capabilities->'airplay' FROM upnp_manual_devices WHERE udn=$1 AND kind='airplay' LIMIT 1`, key).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return DeviceFormat{}, ErrUnknownDevice
 		}
 		if err != nil {
 			return DeviceFormat{}, err
 		}
-		if err = json.Unmarshal(raw, &row.Capabilities); err != nil {
+		if err = json.Unmarshal(raw, &row.Capabilities.AirPlay); err != nil {
 			return DeviceFormat{}, err
 		}
 	}

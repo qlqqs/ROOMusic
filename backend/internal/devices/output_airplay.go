@@ -61,10 +61,12 @@ func (p *pcmSource) close(ended bool) {
 
 type airplayOutput struct {
 	*deviceOutput
+	protocolContext              context.Context
 	zone                         zones.Zone
 	seq                          *int64
 	clock                        *ptp.Client
 	receiver                     airplay.Device
+	sonosReceiver                func(context.Context, Device) (airplay.Device, error)
 	credentials                  *airplay.CredentialStore
 	registry                     deviceRegistry
 	sender                       *airplay.Sender
@@ -86,24 +88,31 @@ type airplayOutput struct {
 	volumeSent                   *float64
 }
 
+func (p *airplayOutput) runContext() context.Context {
+	if p.protocolContext != nil {
+		return p.protocolContext
+	}
+	return p.deviceOutput.ctx
+}
+
 func (o *airplayOutput) resubscribe() (*zones.Subscription, error) {
-	if err := o.ctx.Err(); err != nil {
+	if err := o.runContext().Err(); err != nil {
 		return nil, err
 	}
 	o.manager.logger.Warn("托管输出订阅已关闭，正在重新订阅", "event", "devices.output.resubscribing", "module", "airplay", "zone_id", o.zoneID)
-	return o.manager.zones.SubscribeOutput(o.ctx, o.actor.ID, o.sessionID)
+	return o.manager.zones.SubscribeOutput(o.runContext(), o.actor.ID, o.sessionID)
 }
 
 func (p *airplayOutput) run(sub *zones.Subscription) {
 	err := p.serve(sub)
 	seq, seconds := p.heardPosition()
 	position := zones.ReleaseOutputInput{StreamSeq: seq, StreamSeconds: seconds}
-	if err != nil && p.ctx.Err() == nil {
+	if err != nil && p.runContext().Err() == nil {
 		p.manager.logger.Warn("AirPlay 输出中断", "event", "airplay.output.disconnected", "udn", p.receiver.Key, "error", err)
 		row, online := p.registry.Lookup(p.receiver.Key)
 		if p.seq != nil && p.zone.Intent == "play" && online && row.Online && connectionLost(err) {
 			// 接收端被其他发送端接管时，控制连接会关闭；由当前持有者发布设备端暂停。
-			if _, pauseErr := p.manager.zones.CommandFromOutput(p.ctx, p.actor.ID, p.sessionID, "pause"); pauseErr != nil {
+			if _, pauseErr := p.manager.zones.CommandFromOutput(p.runContext(), p.actor.ID, p.sessionID, "pause"); pauseErr != nil {
 				p.manager.logger.Warn("AirPlay 设备端暂停回报失败", "zone_id", p.zoneID, "error", pauseErr)
 			}
 		}
@@ -169,7 +178,7 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 		}
 		var subscriptionClosed bool
 		select {
-		case <-p.ctx.Done():
+		case <-p.runContext().Done():
 			return nil
 		case publish <- state:
 			p.group.states = p.group.states[1:]
@@ -270,7 +279,7 @@ func (p *airplayOutput) consume(block pcmBlock) error {
 		if p.group != nil {
 			err = p.group.write(block.bytes)
 		} else {
-			err = p.sender.WritePCM(p.ctx, block.bytes)
+			err = p.sender.WritePCM(p.runContext(), block.bytes)
 		}
 		if err != nil {
 			return err
@@ -342,7 +351,10 @@ func (p *airplayOutput) cancelDrain() {
 }
 
 func (p *airplayOutput) groupRoster() []zones.GroupMember {
-	roster := p.manager.zones.GroupMembers(p.actor.ID, p.sessionID)
+	roster := p.manager.zones.ProtocolMembers(p.actor.ID, p.sessionID, "airplay")
+	if len(roster) <= 1 {
+		return nil
+	}
 	// 格式不符或已经结束渲染的成员也可能持有空闲租约。
 	p.manager.mu.Lock()
 	defer p.manager.mu.Unlock()
@@ -368,7 +380,7 @@ func (p *airplayOutput) idleMembers() error {
 
 		p.manager.mu.Unlock()
 		if owned && row.State != "offline" && row.State != "busy" && row.State != "waiting" {
-			if err := p.manager.zones.ReportGroupMember(p.ctx, p.actor.ID, p.sessionID, row.DeviceID, "waiting"); err != nil && !errors.Is(err, zones.ErrNotFound) {
+			if err := p.manager.zones.ReportGroupMemberAt(p.runContext(), p.actor.ID, p.sessionID, row.DeviceID, "waiting", row.Epoch); err != nil && !errors.Is(err, zones.ErrNotFound) && !errors.Is(err, zones.ErrGroupChanged) {
 				return err
 			}
 		}
@@ -391,6 +403,9 @@ func (p *airplayOutput) closeSender() {
 
 func (p *airplayOutput) applyState() error {
 	z := p.zone
+	if p.device.Kind == "sonos" && (z.Group == nil || z.Group.Protocol != "airplay") {
+		return errChangeOutputProtocol
+	}
 	if z.Stream == nil {
 		p.closeSource()
 		p.closeSender()
@@ -405,7 +420,7 @@ func (p *airplayOutput) applyState() error {
 			if p.group != nil {
 				err = p.group.pause()
 			} else {
-				err = p.sender.Pause(p.ctx)
+				err = p.sender.Pause(p.runContext())
 			}
 			if err != nil {
 				return err
@@ -444,7 +459,7 @@ func (p *airplayOutput) applyState() error {
 			return p.applyState()
 		}
 		if !p.drainComplete && p.group == nil && p.stopDrain == nil && p.sender != nil {
-			ctx, cancel := context.WithCancel(p.ctx)
+			ctx, cancel := context.WithCancel(p.runContext())
 			done := make(chan error, 1)
 			p.stopDrain, p.drained = cancel, done
 			go func(sender *airplay.Sender) { done <- sender.Drain(ctx) }(p.sender)
@@ -457,7 +472,7 @@ func (p *airplayOutput) resume() error {
 	if p.group != nil {
 		return p.group.resume(p.updateVolume)
 	}
-	return p.sender.Resume(p.ctx)
+	return p.sender.Resume(p.runContext())
 }
 
 func (p *airplayOutput) sameFormat(stream *zones.Stream) bool {
@@ -488,13 +503,13 @@ func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) err
 	if newSender {
 		cfg := p.senderConfig(rate, *bits)
 		cfg.RequiredPTP = p.receiver.PTPRequired
-		openCtx := p.ctx
+		openCtx := p.runContext()
 		if roster := p.groupRoster(); len(roster) > 0 {
 			p.group = newAirPlayGroup(p, rate, *bits)
 			p.group.startWindow()
 			p.group.reconcile(roster, true)
 			var cancel context.CancelFunc
-			openCtx, cancel = context.WithDeadline(p.ctx, p.group.deadline)
+			openCtx, cancel = context.WithDeadline(p.runContext(), p.group.deadline)
 			defer cancel()
 		}
 		p.sender, err = airplay.OpenSender(openCtx, p.receiver, cfg)
@@ -512,7 +527,7 @@ func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) err
 		if p.group != nil {
 			err = p.group.reset()
 		} else {
-			err = p.sender.Flush(p.ctx)
+			err = p.sender.Flush(p.runContext())
 		}
 		p.accepted = p.sender.FramesSent()
 	}
@@ -540,12 +555,12 @@ func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) err
 	p.eof, p.drainComplete, p.endedReported, p.goneSeq = false, false, false, nil
 	p.seq = &stream.Seq
 	p.startFrame = p.accepted
-	p.source = readPCM(p.ctx, reader, rtp.FramesPerPacket*2*p.bits/8)
+	p.source = readPCM(p.runContext(), reader, rtp.FramesPerPacket*2*p.bits/8)
 	if p.group != nil && p.group.firstPending {
 		if p.group.deadline.IsZero() {
 			return nil
 		}
-		ctx, cancel := context.WithDeadline(p.ctx, p.group.deadline)
+		ctx, cancel := context.WithDeadline(p.runContext(), p.group.deadline)
 		defer cancel()
 		if err := p.updateVolume(ctx); err != nil {
 			return err
@@ -599,7 +614,7 @@ func (p *airplayOutput) reportPosition(kind string) error {
 		p.awaitingFrames = false
 		p.audibleSeq = nil
 	}
-	r, err := p.manager.zones.ReportOutput(p.ctx, p.actor.ID, p.sessionID, zones.ReportOutputInput{Kind: kind, Status: status, StreamSeq: seq, StreamSeconds: seconds})
+	r, err := p.manager.zones.ReportOutput(p.runContext(), p.actor.ID, p.sessionID, zones.ReportOutputInput{Kind: kind, Status: status, StreamSeq: seq, StreamSeconds: seconds})
 	if err == nil {
 		p.zone = r.Zone
 	}
@@ -613,7 +628,7 @@ func (p *airplayOutput) updateControls() error {
 	if p.group != nil && p.group.firstPending {
 		return nil
 	}
-	if err := p.updateVolume(p.ctx); err != nil {
+	if err := p.updateVolume(p.runContext()); err != nil {
 		return err
 	}
 	current := p.zone.Current
@@ -622,12 +637,12 @@ func (p *airplayOutput) updateControls() error {
 	}
 	meta := airplay.Metadata{Title: current.Track.Title, Artist: current.Track.Artist, Album: current.Track.Release.Title}
 	if art := current.Track.Release.Artwork; art != nil && p.manager.artwork != nil {
-		mime, bytes, err := p.manager.artwork(p.ctx, art.ResourceID, false)
+		mime, bytes, err := p.manager.artwork(p.runContext(), art.ResourceID, false)
 		if err == nil && (mime == "image/jpeg" || mime == "image/png") {
 			meta.ArtworkType, meta.Artwork = mime, bytes
 		}
 	}
-	if err := p.sender.SetMetadata(p.ctx, meta); err != nil {
+	if err := p.sender.SetMetadata(p.runContext(), meta); err != nil {
 		return err
 	}
 	p.metadataEntry = current.EntryID

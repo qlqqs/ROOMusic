@@ -90,13 +90,13 @@ func (h *Handlers) hlsMedia(w http.ResponseWriter, r *http.Request, userID strin
 		return
 	}
 	w.Header().Set("Content-Type", "audio/mp4")
-	http.ServeContent(hlsContentWriter{w}, r, file, time.Time{}, bytes.NewReader(body))
+	http.ServeContent(mediaContentWriter{w}, r, file, time.Time{}, bytes.NewReader(body))
 }
 
 // ServeContent 的 Range 错误会清除缓存头，写出状态前恢复媒体的禁止缓存合同。
-type hlsContentWriter struct{ http.ResponseWriter }
+type mediaContentWriter struct{ http.ResponseWriter }
 
-func (w hlsContentWriter) WriteHeader(status int) {
+func (w mediaContentWriter) WriteHeader(status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.ResponseWriter.WriteHeader(status)
 }

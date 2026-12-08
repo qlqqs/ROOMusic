@@ -44,8 +44,11 @@ func loadUser(ctx context.Context, database *sql.DB, userID string, logger *slog
 
 func loadDevices(ctx context.Context, tx *sql.Tx, userID string, state *UserState) error {
 	rows, err := tx.QueryContext(ctx, `
-SELECT id, kind, name, capabilities, volume, muted, created_at, last_seen_at, COALESCE(external_id,''), COALESCE(max_sample_rate,0), volume_display_only, sync_delay_ms
-FROM playback_devices WHERE user_id=$1::uuid ORDER BY created_at, id`, userID)
+SELECT id, kind, name, capabilities, volume, muted, created_at, last_seen_at, COALESCE(external_id,''), COALESCE(d.max_sample_rate,0), volume_display_only, sync_delay_ms,
+COALESCE(a.household,''), CASE WHEN COALESCE(a.airplay_info->>'airplay_address','')<>'' THEN COALESCE(f.max_sample_rate,44100) ELSE 0 END,
+CASE WHEN COALESCE(a.airplay_info->>'airplay_address','')<>'' THEN COALESCE(f.max_bit_depth,16) ELSE 0 END
+FROM playback_devices d LEFT JOIN sonos_device_aliases a ON a.sonos_key=d.external_id
+LEFT JOIN airplay_device_formats f ON f.udn=a.airplay_key WHERE user_id=$1::uuid AND NOT EXISTS (SELECT FROM playback_zones z WHERE z.device_id=d.id AND z.archived) ORDER BY created_at, id`, userID)
 	if err != nil {
 		return fmt.Errorf("load playback devices: %w", err)
 	}
@@ -56,9 +59,10 @@ FROM playback_devices WHERE user_id=$1::uuid ORDER BY created_at, id`, userID)
 		}}
 		var capabilities []byte
 		if err := rows.Scan(&device.DeviceID, &device.Kind, &device.Name, &capabilities,
-			&device.Volume, &device.Muted, &device.CreatedAt, &device.LastSeenAt, &device.ExternalID, &device.MaxSampleRate, &device.VolumeDisplayOnly, &device.SyncDelayMS); err != nil {
+			&device.Volume, &device.Muted, &device.CreatedAt, &device.LastSeenAt, &device.ExternalID, &device.MaxSampleRate, &device.VolumeDisplayOnly, &device.SyncDelayMS, &device.household, &device.airplayRate, &device.airplayBits); err != nil {
 			return fmt.Errorf("scan playback device: %w", err)
 		}
+		device.sonosAirPlay = device.airplayRate > 0
 		if err := json.Unmarshal(capabilities, &device.Capabilities); err != nil {
 			return fmt.Errorf("decode playback device capabilities: %w", err)
 		}
@@ -78,7 +82,7 @@ SELECT z.id, z.device_id, z.mode, z.current_entry_id,
  z.revision, z.queue_revision, z.imported_at, z.headroom, z.sample_rate, z.downmix, z.peq, z.convolution, z.last_played_at
 FROM playback_zones z
 JOIN playback_devices d ON d.id=z.device_id AND d.user_id=z.user_id
-WHERE z.user_id=$1::uuid ORDER BY d.created_at, d.id, z.id`, userID)
+WHERE z.user_id=$1::uuid AND NOT z.archived ORDER BY d.created_at, d.id, z.id`, userID)
 	if err != nil {
 		return fmt.Errorf("load playback zones: %w", err)
 	}
@@ -124,7 +128,7 @@ SELECT e.zone_id, e.entry_id, e.track_id
 FROM playback_queue_entries e
 JOIN playback_zones z ON z.id=e.zone_id
 JOIN playback_devices d ON d.id=z.device_id AND d.user_id=z.user_id
-WHERE z.user_id=$1::uuid ORDER BY d.created_at, d.id, z.id, e.position, e.entry_id`, userID)
+WHERE z.user_id=$1::uuid AND NOT z.archived ORDER BY d.created_at, d.id, z.id, e.position, e.entry_id`, userID)
 	if err != nil {
 		return fmt.Errorf("load playback queue entries: %w", err)
 	}

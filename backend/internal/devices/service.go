@@ -54,6 +54,7 @@ type Service struct {
 	db                 *sql.DB
 	upnp               *upnp.Registry
 	mu                 sync.RWMutex
+	sonosRevision      uint64
 	protocolMu         sync.Mutex // 协议启停跨越输出收尾，期间允许查询与认领其他设备。
 	slim               *slimproto.Registry
 	cast               *cast.Registry
@@ -155,7 +156,19 @@ func (s *Service) stopProtocols(kinds []string) {
 	for _, kind := range kinds {
 		s.protocols[kind].ctx = nil
 	}
-	stopped := s.cancelOutputs(func(o *deviceOutput) bool { return slices.Contains(kinds, lan.DeviceKind(o.udn)) })
+	stopped := s.cancelOutputs(func(o *deviceOutput) bool {
+		if slices.Contains(kinds, lan.DiscoveryProtocol(o.udn)) {
+			return true
+		}
+		if o.device.Kind != "sonos" || !slices.Contains(kinds, "airplay") {
+			return false
+		}
+		leader := o
+		if o.leader != nil {
+			leader = o.leader
+		}
+		return s.output.zones.ManagedOutputProtocol(leader.actor.ID, leader.sessionID) == "airplay"
+	})
 	s.waitOutputsLocked(stopped)
 	for _, kind := range kinds {
 		p := s.protocols[kind]
@@ -240,16 +253,6 @@ func (s *Service) UpdateSettings(ctx context.Context, changes SettingsUpdate) (S
 	return after, err
 }
 
-func (s *Service) entries() []Entry {
-	var items []Entry
-	for _, p := range s.protocols {
-		if p.ctx != nil {
-			items = append(items, p.registry.List()...)
-		}
-	}
-	return items
-}
-
 // 同一份快照中的所有设备共享一次本地时钟查询。
 func (s *Service) deviceProjection(ctx context.Context, formats map[string]storedFormat) func(*Entry) *DeviceFormat {
 	clock := sync.OnceValue(func() ptp.Status {
@@ -262,7 +265,11 @@ func (s *Service) deviceProjection(ctx context.Context, formats map[string]store
 	return func(e *Entry) *DeviceFormat {
 		if info := e.Capabilities.AirPlay; info != nil {
 			projected := *info
-			projected.ApplyTiming(e.Model, clock)
+			model := e.Model
+			if e.airplayModel != "" {
+				model = e.airplayModel
+			}
+			projected.ApplyTiming(model, clock)
 			e.Capabilities.AirPlay = &projected
 		}
 		return applyFormat(e, formats)
@@ -270,27 +277,22 @@ func (s *Service) deviceProjection(ctx context.Context, formats map[string]store
 }
 
 func (s *Service) Devices(ctx context.Context) ([]AdminDevice, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.adminDevices(ctx)
+}
+func (s *Service) adminDevices(ctx context.Context) ([]AdminDevice, error) {
 	manual, err := s.manualDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := s.physicalEntries(ctx, manual)
 	if err != nil {
 		return nil, err
 	}
 	grants, err := s.grants(ctx, "")
 	if err != nil {
 		return nil, err
-	}
-	entries := make(map[string]Entry, len(manual))
-	for _, e := range s.entries() {
-		entries[e.UDN] = e
-	}
-	for _, d := range manual {
-		e := entries[d.UDN]
-		if e.Name == "" {
-			e.Device = d
-		}
-		e.Manual = true
-		entries[d.UDN] = e
 	}
 	formats, err := s.formats(ctx)
 	if err != nil {
@@ -348,33 +350,52 @@ func (s *Service) Add(ctx context.Context, kind, address string) (AdminDevice, e
 		}
 		return AdminDevice{}, fmt.Errorf("%w: %w", ErrProbe, err)
 	}
-	grants, err := s.grants(ctx, " WHERE udn=$1", d.UDN)
-	if err != nil {
-		return AdminDevice{}, err
-	}
-	formats, err := s.formats(ctx)
-	if err != nil {
-		return AdminDevice{}, err
+	if sp := d.renderer.Sonos; sp != nil {
+		if !sp.Visible {
+			return AdminDevice{}, ErrUnknownDevice
+		}
+		d.UDN = sp.RendererUDN
 	}
 	if err := s.saveManual(ctx, d); err != nil {
 		return AdminDevice{}, err
 	}
 	p.registry.Remember(d)
-	entry := Entry{Device: d, Online: true, Manual: true}
-	format := s.deviceProjection(ctx, formats)(&entry)
-	return AdminDevice{Entry: entry, Format: format, UserIDs: append([]string{}, grants[d.UDN]...)}, nil
+	items, err := s.adminDevices(ctx)
+	if err != nil {
+		return AdminDevice{}, err
+	}
+	for _, item := range items {
+		if item.UDN == d.UDN || slices.Contains(item.aliases, d.UDN) {
+			return item, nil
+		}
+	}
+	return AdminDevice{}, ErrUnknownDevice
 }
 
 func (s *Service) Remove(ctx context.Context, udn string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.deleteManual(ctx, udn); err != nil {
+	keys := []string{udn}
+	if strings.HasPrefix(udn, "sonos:") {
+		aliases, err := s.loadSonosAliases(ctx)
+		if err != nil {
+			return err
+		}
+		a, ok := aliases[udn]
+		if !ok {
+			return ErrManualDevice
+		}
+		keys = append(keys, a.keys()...)
+	}
+	if err := s.deleteManual(ctx, keys); err != nil {
 		return err
 	}
-	if flow := s.pendingPIN[udn]; flow != nil {
-		flow.cancel()
+	for _, udn := range keys {
+		if flow := s.pendingPIN[udn]; flow != nil {
+			flow.cancel()
+		}
+		s.protocols[lan.DiscoveryProtocol(udn)].registry.Forget(udn)
 	}
-	s.protocols[lan.DeviceKind(udn)].registry.Forget(udn)
 	return s.enforceGrants(ctx)
 }
 
@@ -401,8 +422,8 @@ func (s *Service) SetGrants(ctx context.Context, udn string, ids []string) ([]st
 
 // Visible 返回当前会话可见的在线设备，供播放区快照与控制入口使用。
 func (s *Service) Visible(ctx context.Context, actor identity.User) ([]Entry, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.visibleLocked(ctx, actor, "")
 }
 
@@ -418,6 +439,20 @@ func (s *Service) visibleLocked(ctx context.Context, actor identity.User, udn st
 	if !settings.Enabled {
 		return items, nil
 	}
+	var entries map[string]Entry
+	switch lan.DeviceKind(udn) {
+	case "slimproto", "cast":
+		if p := s.protocols[lan.DeviceKind(udn)]; p.ctx != nil {
+			if e, ok := p.registry.Lookup(udn); ok {
+				entries = map[string]Entry{udn: e}
+			}
+		}
+	default:
+		entries, err = s.physicalEntries(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var grants map[string][]string
 	if !settings.Shared && actor.Role != "admin" {
 		grants, err = s.grants(ctx, " WHERE user_id=$1", actor.ID)
@@ -430,16 +465,8 @@ func (s *Service) visibleLocked(ctx context.Context, actor identity.User, udn st
 		return nil, err
 	}
 	project := s.deviceProjection(ctx, formats)
-	var entries []Entry
-	if udn == "" {
-		entries = s.entries()
-	} else if p := s.protocols[lan.DeviceKind(udn)]; p.ctx != nil {
-		if e, ok := p.registry.Lookup(udn); ok {
-			entries = []Entry{e}
-		}
-	}
 	for _, e := range entries {
-		if e.Online && (grants == nil || len(grants[e.UDN]) > 0) {
+		if (udn == "" || e.UDN == udn) && e.Online && (grants == nil || len(grants[e.UDN]) > 0) {
 			project(&e)
 			items = append(items, e)
 		}

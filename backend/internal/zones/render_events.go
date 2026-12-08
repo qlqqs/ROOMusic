@@ -3,6 +3,7 @@ package zones
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 )
 
 type renderHandle struct {
+	file         *sonosFile
 	groupIDs     []string
 	group        *groupStream
 	session      RenderSession
@@ -45,6 +47,9 @@ func (h *renderHandle) close() {
 			h.rebuild.Stop()
 			h.rebuild = nil
 		}
+		if h.file != nil && h.file.path != "" {
+			os.Remove(h.file.path)
+		}
 		close(h.done)
 		h.session.Close()
 	})
@@ -65,32 +70,38 @@ func (z *zoneRuntime) hasRenderSeq(seq int64) bool { return z.handleFor(&seq) !=
 
 // 推送设备的网络编码在发送端完成，固定出口采样格式由管理员的物理设备设置决定。
 func (s *Service) negotiateRender(z *zoneRuntime) (StreamFormat, error) {
-	rate := z.device.MaxSampleRate
-	for _, m := range z.group {
-		if m.expected() {
-			rate = min(rate, m.maxSampleRate)
-		}
-	}
-	if z.device.Kind != "airplay" {
-		caps := z.device.Capabilities
-		if len(z.group) > 0 {
-			caps = limitSampleRate(caps, rate)
-		} else {
-			caps = cloneCapabilities(caps)
-		}
-		return s.options.Renderer.Negotiate(caps, z.persisted.Settings.Quality)
-	}
-	for _, f := range z.device.Capabilities.StreamFormats {
-		if f.Codec == "alac" && f.MaxBitDepth != nil && f.MaxSampleRate != nil {
-			bits, hz := *f.MaxBitDepth, *f.MaxSampleRate
-			if len(z.group) > 0 && rate < 48000 {
-				hz, bits = 44100, 16
+	protocol := z.outputProtocol()
+	if protocol == "airplay" {
+		c := z.device.groupCapability()
+		hz, bits := c.airplayRate, c.airplayBits
+		for _, m := range z.group {
+			if m.expected() {
+				hz = min(hz, m.capability.airplayRate)
+				bits = min(bits, m.capability.airplayBits)
 			}
-			return StreamFormat{Codec: "alac", MimeType: "audio/alac", Quality: "lossless", Delivery: "push",
-				MaxBitDepth: bits, MaxSampleRate: hz, MaxChannels: 2}, nil
 		}
+		if hz == 44100 {
+			bits = 16
+		}
+		if hz == 0 || bits == 0 {
+			return StreamFormat{}, ErrInvalidInput
+		}
+		return StreamFormat{Codec: "alac", MimeType: "audio/alac", Quality: "lossless", Delivery: "push", MaxBitDepth: bits, MaxSampleRate: hz, MaxChannels: 2}, nil
 	}
-	return StreamFormat{}, ErrInvalidInput
+	caps := cloneCapabilities(z.device.Capabilities)
+	quality := z.persisted.Settings.Quality
+	if protocol == "sonos" {
+		quality = "lossless"
+	} else if len(z.group) > 0 {
+		rate := z.device.MaxSampleRate
+		for _, m := range z.group {
+			if m.expected() {
+				rate = min(rate, m.maxSampleRate)
+			}
+		}
+		caps = limitSampleRate(caps, rate)
+	}
+	return s.options.Renderer.Negotiate(caps, quality)
 }
 
 func (s *Service) createRender(userID string, z *zoneRuntime, entryID string, seconds float64) (*renderHandle, string) {
@@ -102,7 +113,9 @@ func (s *Service) createRender(userID string, z *zoneRuntime, entryID string, se
 		return nil, "no_stream_format"
 	}
 	entry := renderEntry(z.persisted.Queue, entryID, z.cursorTracks)
-	spec := RenderSpec{SingleTrack: z.device.Kind == "cast", UserID: userID, ZoneID: z.persisted.ZoneID, Seq: z.persisted.Revision, Start: entry, StartSeconds: seconds, Settings: settingsOf(z.persisted.Settings), Format: format, Cursor: &renderCursor{service: s, zone: z, generation: z.generation, seq: z.persisted.Revision}}
+	protocol := z.outputProtocol()
+	native := protocol == "sonos"
+	spec := RenderSpec{SingleTrack: z.device.Kind == "cast" || native, FiniteFile: native, UserID: userID, ZoneID: z.persisted.ZoneID, Seq: z.persisted.Revision, Start: entry, StartSeconds: seconds, Settings: settingsOf(z.persisted.Settings), Format: format, Cursor: &renderCursor{service: s, zone: z, generation: z.generation, seq: z.persisted.Revision}}
 	session, err := s.options.Renderer.Open(s.ctx, spec)
 	if err != nil || session == nil {
 		if session != nil {
@@ -128,14 +141,14 @@ func (s *Service) createRender(userID string, z *zoneRuntime, entryID string, se
 		mimeType = format.MimeType
 	}
 	url := fmt.Sprintf("/api/v1/me/playback/zones/%s/streams/%d", spec.ZoneID, spec.Seq)
-	if format.Delivery == "push" {
+	if format.Delivery == "push" || native {
 		url = ""
 	} else if format.Delivery == "hls" {
 		url += "/index.m3u8"
 	}
 	stream := &Stream{Seq: spec.Seq, URL: url, MimeType: mimeType, Quality: quality, Format: projected, Segments: []StreamSegment{{EntryID: entryID, Track: z.cursorTracks[entry.TrackID], TrackStartSeconds: seconds}}}
 	var groupIDs []string
-	if len(z.group) > 0 {
+	if protocol == "slimproto" && len(z.group) > 0 {
 		groupIDs = append(groupIDs, z.device.DeviceID)
 		for _, m := range z.group {
 			if m.expected() {
@@ -143,14 +156,15 @@ func (s *Service) createRender(userID string, z *zoneRuntime, entryID string, se
 			}
 		}
 	}
-	return &renderHandle{groupIDs: groupIDs, session: session, stream: stream, generation: z.generation, entryID: entryID, startSeconds: seconds, wake: make(chan struct{}, 1), done: make(chan struct{})}, ""
+	h := &renderHandle{groupIDs: groupIDs, session: session, stream: stream, generation: z.generation, entryID: entryID, startSeconds: seconds, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	if spec.FiniteFile && projected != nil {
+		s.prepareSonosFile(userID, z, h)
+	}
+	return h, ""
 }
 func (s *Service) replaceNext(userID string, z *zoneRuntime, entryID string, seconds float64) string {
 	awaiting := z.nextHandle != nil && z.resumeAwaitingSeq == z.nextHandle.stream.Seq
-	if z.nextHandle != nil {
-		z.nextHandle.close()
-	}
-	z.nextHandle, z.nextSession, z.nextStream = nil, nil, nil
+	z.clearNext()
 	handle, kind := s.createRender(userID, z, entryID, seconds)
 	if handle == nil {
 		return kind
@@ -162,11 +176,38 @@ func (s *Service) replaceNext(userID string, z *zoneRuntime, entryID string, sec
 	s.consumeRender(userID, z, handle)
 	return ""
 }
+func (z *zoneRuntime) clearNext() {
+	if z.nextHandle != nil {
+		z.nextHandle.close()
+	}
+	z.nextHandle, z.nextSession, z.nextStream = nil, nil, nil
+}
+
+func (s *Service) failSonosNext(z *zoneRuntime, entry string) (Entry, bool) {
+	if !failed(z, entry) {
+		z.failures = append(z.failures, Failure{entry, "decode_failed"})
+	}
+	z.event = &ZoneEvent{Seq: z.persisted.Revision, Kind: "track_failed", EntryID: entry, Reason: "decode_failed"}
+	return s.nextRenderEntry(z, entry)
+}
+
 func (s *Service) openNext(userID string, z *zoneRuntime, entryID string, seconds float64) {
 	s.cancelResume(z)
-	if kind := s.replaceNext(userID, z, entryID, seconds); kind != "" {
-		s.renderFault(z, kind)
-		s.schedulePause(userID, z)
+	for {
+		kind := s.replaceNext(userID, z, entryID, seconds)
+		if kind == "" {
+			return
+		}
+		if z.outputProtocol() != "sonos" {
+			s.renderFault(z, kind)
+			s.schedulePause(userID, z)
+			return
+		}
+		next, ok := s.failSonosNext(z, entryID)
+		if !ok {
+			return
+		}
+		entryID, seconds = next.EntryID, 0
 	}
 }
 
@@ -360,6 +401,14 @@ func (s *Service) applyRenderEvent(userID string, z *zoneRuntime, h *renderHandl
 			return true, nil
 		}
 	case "format_boundary":
+		if h.file != nil && z.currentHandle == h {
+			if z.nextHandle != nil && z.nextHandle.entryID == e.NextEntryID {
+				return true, nil
+			}
+			if queue.AdvanceTo(p.Queue, e.NextEntryID, func(id string) bool { return failed(z, id) }).EntryID == "" {
+				return true, nil
+			}
+		}
 		if entryIndex(p.Queue.Entries, e.NextEntryID) < 0 || failed(z, e.NextEntryID) || (e.Reason != "format" && e.Reason != "not_ready") {
 			return true, nil
 		}
@@ -376,7 +425,7 @@ func (s *Service) applyRenderEvent(userID string, z *zoneRuntime, h *renderHandl
 			p.PositionSeconds = 0
 			p.PositionSavedAt = s.Now()
 		}
-	case "rebuild_needed":
+	case "file_failed", "rebuild_needed":
 	case "signal":
 		var err error
 		signal, err = json.Marshal(e.Signal)
@@ -415,14 +464,28 @@ func (s *Service) applyRenderEvent(userID string, z *zoneRuntime, h *renderHandl
 		if e.EntryID == p.Queue.CurrentEntryID {
 			suspendVisit(z)
 		}
-		z.consecutiveFailures++
 		z.event = &ZoneEvent{Seq: p.Revision, Kind: "track_failed", EntryID: e.EntryID, Reason: e.Reason}
+		if z.nextHandle == h && z.currentHandle != nil && z.currentHandle.file != nil {
+			break
+		}
+		z.consecutiveFailures++
 		if z.consecutiveFailures >= 5 {
 			s.cancelTimers(z)
 			s.closeSession(z)
 			s.pauseState(z, s.Now())
 			z.event = &ZoneEvent{Seq: p.Revision, Kind: "failures_stopped"}
 			z.visit = nil
+		}
+	case "file_failed":
+		if h == z.currentHandle {
+			s.cancelTimers(z)
+			s.closeSession(z)
+			s.renderFault(z, "transient")
+			break
+		}
+		z.clearNext()
+		if next, ok := s.failSonosNext(z, h.entryID); ok {
+			s.openNext(userID, z, next.EntryID, 0)
 		}
 	case "format_boundary":
 		if z.nextHandle == h && h.stream.Format != nil {

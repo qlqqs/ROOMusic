@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
@@ -13,6 +14,7 @@ import (
 
 // 所有成员状态和时间线只由输出事件循环修改。每次握手有自己的发送队列，重连不重放旧包。
 type airplayGroup struct {
+	sonosReceiver     func(context.Context, Device) (airplay.Device, error)
 	leader            airplayGroupSender
 	leaderID          string
 	config            airplay.SenderConfig
@@ -58,21 +60,26 @@ type airplayJob func(context.Context, airplayGroupSender) error
 
 type airplayPeer struct {
 	zones.GroupMember
-	cancel     context.CancelFunc
-	jobs       chan airplayJob
-	latency    uint32
-	opening    bool
-	hasAudio   bool
-	tried      bool
-	track      *airplayTrack
-	waiting    bool
-	afterStart *airplayMemberEvent
-	generation int
+	controlEpoch atomic.Uint64
+	cancel       context.CancelFunc
+	jobs         chan airplayJob
+	latency      uint32
+	opening      bool
+	hasAudio     bool
+	tried        bool
+	track        *airplayTrack
+	waiting      bool
+	afterStart   *airplayMemberEvent
+	generation   int
 }
 
-type airplayState struct{ id, state string }
+type airplayState struct {
+	id, state string
+	epoch     uint64
+}
 
 type airplayMemberEvent struct {
+	epoch      uint64
 	err        error
 	volume     zones.GroupMember
 	peer       *airplayPeer
@@ -86,15 +93,15 @@ type airplayMemberEvent struct {
 const airplayStartWindow = 3 * time.Second
 
 func newAirPlayGroup(p *airplayOutput, rate, bits int) *airplayGroup {
-	ctx, cancel := context.WithCancel(p.ctx)
+	ctx, cancel := context.WithCancel(p.runContext())
 	g := &airplayGroup{
 		ctx: ctx, stop: cancel, leaderID: p.deviceID, config: p.senderConfig(rate, bits),
-		borrow: p.borrow, publish: make(chan airplayState),
+		borrow: p.borrow, sonosReceiver: p.sonosReceiver, publish: make(chan airplayState),
 		members: make(map[string]*airplayPeer), events: make(chan airplayMemberEvent, 8),
 		silence: make([]byte, rtp.FramesPerPacket*bits/4),
 	}
 	g.report = func(m *airplayPeer, state string) {
-		g.states = append(g.states, airplayState{m.DeviceID, state})
+		g.states = append(g.states, airplayState{m.DeviceID, state, m.Epoch})
 	}
 	g.workers.Go(func() {
 		for {
@@ -102,8 +109,8 @@ func newAirPlayGroup(p *airplayOutput, rate, bits int) *airplayGroup {
 			case <-ctx.Done():
 				return
 			case change := <-g.publish:
-				err := p.manager.zones.ReportGroupMember(ctx, p.actor.ID, p.sessionID, change.id, change.state)
-				if err != nil && !errors.Is(err, zones.ErrNotFound) {
+				err := p.manager.zones.ReportGroupMemberAt(ctx, p.actor.ID, p.sessionID, change.id, change.state, change.epoch)
+				if err != nil && !errors.Is(err, zones.ErrNotFound) && !errors.Is(err, zones.ErrGroupChanged) {
 					select {
 					case g.events <- airplayMemberEvent{err: err}:
 					case <-ctx.Done():
@@ -227,13 +234,13 @@ func (g *airplayGroup) prepareMembers(job airplayJob) {
 func (g *airplayGroup) prepare(m *airplayPeer, job airplayJob) {
 	m.opening, m.afterStart = true, nil
 	m.generation++
-	generation, jobs := m.generation, m.jobs
+	generation, jobs, epoch := m.generation, m.jobs, m.Epoch
 	g.enqueue(m, func(ctx context.Context, s airplayGroupSender) error {
 		if err := job(ctx, s); err != nil {
 			return err
 		}
 		select {
-		case g.events <- airplayMemberEvent{peer: m, jobs: jobs, latency: s.GroupLatency(), state: "ready", generation: generation, completed: time.Now()}:
+		case g.events <- airplayMemberEvent{peer: m, epoch: epoch, jobs: jobs, latency: s.GroupLatency(), state: "ready", generation: generation, completed: time.Now()}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}

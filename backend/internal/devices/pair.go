@@ -27,6 +27,11 @@ type pinChallenge struct {
 // 连接在等待管理员输入期间归设备协议实例持有。关闭协议、超时或移除设备会结束挑战。
 func (s *Service) BeginAirPlayPIN(ctx context.Context, key string) error {
 	s.mu.Lock()
+	key, err := s.airplayKey(ctx, key)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	proto := s.protocols["airplay"]
 	if proto.ctx == nil {
 		s.mu.Unlock()
@@ -94,6 +99,11 @@ func (s *Service) FinishAirPlayPIN(ctx context.Context, key, pin string) error {
 		}
 	}
 	s.mu.Lock()
+	key, err := s.airplayKey(ctx, key)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	flow := s.pendingPIN[key]
 	if flow == nil || flow.ctx.Err() != nil {
 		s.mu.Unlock()

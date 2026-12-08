@@ -477,7 +477,7 @@ func (s *session) waitToRender(ticker Ticker) (int, error) {
 		outputRate, sourceRate := int64(s.outputPCM.SampleRate), int64(s.sourcePCM.SampleRate)
 		ahead := head + int64(s.chain.Latency())
 		available := ahead/outputRate*sourceRate + ahead%outputRate*sourceRate/outputRate + sourceRate*20 - s.inputSubmitted
-		if available <= 0 && s.needsStreamBytesLocked() {
+		if s.spec.FiniteFile || available <= 0 && s.needsStreamBytesLocked() {
 			available = int64(s.sourcePCM.SampleRate / 5)
 		}
 		if s.eventBackpressureLocked() {

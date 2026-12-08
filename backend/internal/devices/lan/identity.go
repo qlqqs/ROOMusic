@@ -14,6 +14,9 @@ type ManualDevice struct {
 
 // DeviceKind 按设备持久标识的前缀区分协议，已有的 UPnP UDN 沿用默认类型。
 func DeviceKind(udn string) string {
+	if strings.HasPrefix(udn, "sonos:") {
+		return "sonos"
+	}
 	if strings.HasPrefix(udn, "slim:") {
 		return "slimproto"
 	}
@@ -24,4 +27,13 @@ func DeviceKind(udn string) string {
 		return "cast"
 	}
 	return "upnp"
+}
+
+// DiscoveryProtocol 返回负责该设备公告和生命周期的协议。
+func DiscoveryProtocol(udn string) string {
+	kind := DeviceKind(udn)
+	if kind == "sonos" {
+		return "upnp"
+	}
+	return kind
 }

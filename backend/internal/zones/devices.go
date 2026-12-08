@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -240,6 +241,9 @@ func (s *Service) deleteDevice(ctx context.Context, userID, deviceID string, bef
 		related = append(related, u.devices[m.DeviceID])
 	}
 	z.mu.Unlock()
+	if leader != nil {
+		related = groupChangeZones(u, leader, z)
+	}
 	unlock := lockGroupZones(related)
 	defer unlock()
 	if before == nil && !z.visible() {
@@ -254,23 +258,10 @@ func (s *Service) deleteDevice(ctx context.Context, userID, deviceID string, bef
 	if before != nil && !z.device.LastSeenAt.Before(*before) {
 		return nil
 	}
-	var leaderZone Zone
-	if leader != nil {
-		tracks, e := s.loadSummaries(ctx, leader.persisted.Queue.Entries)
-		if e != nil {
-			return e
-		}
-		leaderZone = s.zoneOf(leader, tracks)
-	}
-	err = s.transact(ctx, func(st *Store) error {
+	del := func(st *Store) error {
 		if leader != nil {
-			if e := st.changeGroupMember(ctx, userID, leader.persisted.ZoneID, z.device.DeviceID, false); e != nil {
-				return e
-			}
-			p := leader.persisted
-			p.Revision++
-			if e := st.UpdateZone(ctx, userID, p); e != nil {
-				return e
+			if err := st.changeGroupMember(ctx, userID, leader.persisted.ZoneID, z.device.DeviceID, false); err != nil {
+				return err
 			}
 		}
 		deleted, e := st.DeleteDevice(ctx, userID, z.device.DeviceID, before)
@@ -278,28 +269,30 @@ func (s *Service) deleteDevice(ctx context.Context, userID, deviceID string, bef
 			return ErrNotFound
 		}
 		return e
-	})
+	}
+	if leader != nil {
+		tracks, e := s.loadSummaries(ctx, leader.persisted.Queue.Entries)
+		if e != nil {
+			return e
+		}
+		slots := slices.DeleteFunc(slices.Clone(leader.group), func(slot groupSlot) bool { return slot.DeviceID == z.device.DeviceID })
+		err = s.changeRoster(ctx, userID, u, leader, slots, tracks, del)
+		if err == nil && leader.visible() {
+			s.publishDevice(userID, deviceOf(leader))
+			s.publishZone(userID, s.zoneOf(leader, tracks))
+		}
+	} else {
+		err = s.transact(ctx, del)
+	}
 	if err != nil {
 		if before != nil && errors.Is(err, ErrNotFound) {
 			return nil
 		}
 		return err
 	}
-	if leader != nil {
-		leader.removeMember(z.device.DeviceID)
-		leader.persisted.Revision++
-		leaderZone.Revision, leaderZone.Group = leader.persisted.Revision, leader.zoneGroup()
-		if leader.visible() {
-			s.publishDevice(userID, deviceOf(leader))
-			s.publishZone(userID, leaderZone)
-		}
-	}
 	for _, m := range z.group {
 		member := u.devices[m.DeviceID]
-		member.leaderZoneID = ""
-		if member.visible() {
-			s.publishDevice(userID, deviceOf(member))
-		}
+		s.setMemberRole(userID, member, "", "")
 	}
 	z.deleted = true
 	s.cancelTimers(z)
@@ -401,7 +394,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		return ErrDatabaseUnavailable
 	}
 	cutoff := s.options.Now().Add(-30 * 24 * time.Hour)
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id,id FROM playback_devices WHERE last_seen_at<$1 ORDER BY user_id,id`, cutoff)
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id,id FROM playback_devices WHERE last_seen_at<$1 AND NOT EXISTS (SELECT FROM playback_zones z WHERE z.device_id=playback_devices.id AND z.archived) ORDER BY user_id,id`, cutoff)
 	if err != nil {
 		return databaseError(err)
 	}

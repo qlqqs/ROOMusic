@@ -61,6 +61,21 @@
   },
   {
     "method": "*",
+    "pattern": "/sonos/streams",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).sonosFile-fm"
+  },
+  {
+    "method": "*",
+    "pattern": "/sonos/streams/",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).sonosFile-fm"
+  },
+  {
+    "method": "*",
+    "pattern": "/sonos/streams/{token}/audio.flac",
+    "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).sonosFile-fm"
+  },
+  {
+    "method": "*",
     "pattern": "/upnp/streams",
     "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).upnpResource.func2"
   },

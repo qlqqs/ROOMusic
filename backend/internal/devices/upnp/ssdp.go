@@ -31,8 +31,8 @@ type announcement struct {
 	byebye        bool
 }
 
-func searchPacket(host string) []byte {
-	return []byte("M-SEARCH * HTTP/1.1\r\nHOST: " + host + "\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + rendererTarget + "\r\n\r\n")
+func searchPacket(host, target string) []byte {
+	return []byte("M-SEARCH * HTTP/1.1\r\nHOST: " + host + "\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + target + "\r\n\r\n")
 }
 
 func parseSSDP(data []byte, ip netip.Addr, notify bool, now time.Time) (announcement, bool) {
@@ -60,7 +60,7 @@ func parseSSDP(data []byte, ip netip.Addr, notify bool, now time.Time) (announce
 	if notify {
 		target = h.Get("NT")
 	}
-	if upnpType(target, "device") != "MediaRenderer" {
+	if typ := upnpType(target, "device"); typ != "MediaRenderer" && typ != "ZonePlayer" {
 		return a, false
 	}
 	a.udn, _, _ = strings.Cut(h.Get("USN"), "::")
@@ -209,8 +209,10 @@ func unicastSearch(ctx context.Context, ip netip.Addr) (announcement, error) {
 		return announcement{}, err
 	}
 	for range 3 {
-		if _, err = conn.WriteToUDPAddrPort(searchPacket(target.String()), target); err != nil {
-			return announcement{}, err
+		for _, st := range []string{rendererTarget, zonePlayerTarget} {
+			if _, err = conn.WriteToUDPAddrPort(searchPacket(target.String(), st), target); err != nil {
+				return announcement{}, err
+			}
 		}
 	}
 	var buf [ssdpPacketLimit + 1]byte
@@ -253,7 +255,7 @@ func fetchAnnouncement(ctx context.Context, a announcement) (Device, error) {
 	if err != nil {
 		return Device{}, err
 	}
-	if d.UDN != a.udn {
+	if !d.matchesUDN(a.udn) {
 		return Device{}, errors.New("设备描述与 SSDP 公告的 UDN 不一致")
 	}
 	if a.local.IsValid() {

@@ -37,6 +37,7 @@ func (s nullableText) MarshalJSON() ([]byte, error) {
 }
 
 type Info struct {
+	Manufacturer      string       `json:"manufacturer,omitempty"`
 	DeviceID          string       `json:"device_id"`
 	AirPlayAddress    string       `json:"airplay_address,omitempty"`
 	RAOPAddress       string       `json:"raop_address,omitempty"`
@@ -102,7 +103,7 @@ func parseEntry(e mdns.Entry) (Device, bool) {
 	id := deviceID(e.TXT["deviceid"])
 	name, model, features, flags := e.Instance, e.TXT["model"], e.TXT["features"], e.TXT["flags"]
 	addr := netip.AddrPortFrom(e.IP, e.Port).String()
-	var info Info
+	info := Info{Manufacturer: e.TXT["manufacturer"]}
 	switch e.Service {
 	case airplayService:
 		info.AirPlayAddress = addr
@@ -188,6 +189,9 @@ func merge(native, classic Device) Device {
 	}
 	if classic.Key == "" {
 		return native
+	}
+	if native.Manufacturer == "" {
+		native.Manufacturer = classic.Manufacturer
 	}
 	native.RAOPAddress = classic.RAOPAddress
 	if native.Model == "" {

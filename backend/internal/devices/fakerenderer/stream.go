@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-func (r *Renderer) pull(ctx context.Context, uri string) {
+func (r *Renderer) pull(ctx context.Context, uri string, track int) {
 	defer r.pulls.Done()
+	completed := false
 	defer func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -21,18 +22,48 @@ func (r *Renderer) pull(ctx context.Context, uri string) {
 			r.cancel()
 			r.cancel = nil
 			r.signalLocked()
+			if completed && r.state.NextURI != "" {
+				r.resetURILocked(r.state.NextURI, r.nextMetadata)
+				r.playLocked()
+			}
 		}
 	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
-	if err != nil {
-		return
+	open := func(method, byteRange string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, uri, nil)
+		if err != nil {
+			return nil, err
+		}
+		if byteRange != "" {
+			req.Header.Set("Range", byteRange)
+		}
+		resp, err := r.client.Do(req)
+		if err == nil && track >= 0 {
+			r.mu.Lock()
+			log := &r.state.Tracks[track]
+			log.Requests = append(log.Requests, StreamRequest{method, byteRange, resp.StatusCode})
+			r.mu.Unlock()
+		}
+		return resp, err
 	}
-	resp, err := r.client.Do(req)
+	var byteRange string
+	expected := http.StatusOK
+	if track >= 0 {
+		head, err := open(http.MethodHead, "")
+		if err != nil {
+			return
+		}
+		head.Body.Close()
+		if head.StatusCode != http.StatusOK || head.ContentLength <= 0 {
+			return
+		}
+		byteRange, expected = "bytes=0-", http.StatusPartialContent
+	}
+	resp, err := open(http.MethodGet, byteRange)
 	if err != nil {
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != expected {
 		return
 	}
 
@@ -47,28 +78,32 @@ func (r *Renderer) pull(ctx context.Context, uri string) {
 	r.mu.Unlock()
 
 	var target time.Duration
-	account := func(n int, duration time.Duration) bool {
+	account := func(n int, duration time.Duration, frames int) bool {
 		r.mu.Lock()
 		if ctx.Err() != nil {
 			r.mu.Unlock()
 			return false
 		}
 		r.state.BytesRead += int64(n)
+		if track >= 0 {
+			r.state.Tracks[track].Frames += int64(frames)
+		}
 		r.mu.Unlock()
 		target += duration
 		return r.waitPlayed(ctx, target)
 	}
 	if format.flac {
-		playFLAC(reader, format.sampleRate, account)
+		completed = playFLAC(reader, format.sampleRate, account)
 		return
 	}
 	var block [8192]byte
 	for {
 		n, err := reader.Read(block[:])
-		if n > 0 && !account(n, time.Duration(n)*time.Second/time.Duration(format.bytesPerSecond)) {
+		if n > 0 && !account(n, time.Duration(n)*time.Second/time.Duration(format.bytesPerSecond), 0) {
 			return
 		}
 		if err != nil {
+			completed = err == io.EOF
 			return
 		}
 	}
@@ -174,7 +209,7 @@ func readFormat(r *bufio.Reader) audioFormat {
 }
 
 // 连续 FLAC 没有总时长，压缩的静音帧也可能只有几十字节。按每帧的样本数节流。
-func playFLAC(r *bufio.Reader, rate int, account func(int, time.Duration) bool) {
+func playFLAC(r *bufio.Reader, rate int, account func(int, time.Duration, int) bool) bool {
 	consumed := 0
 	for {
 		b, err := r.ReadSlice(0xff)
@@ -183,14 +218,13 @@ func playFLAC(r *bufio.Reader, rate int, account func(int, time.Duration) bool) 
 			continue
 		}
 		if err != nil {
-			account(consumed, 0)
-			return
+			return account(consumed, 0, 0) && err == io.EOF
 		}
 		h, _ := r.Peek(15)
 		samples := frameSamples(h)
 		if samples > 0 {
-			if !account(consumed, time.Duration(samples)*time.Second/time.Duration(rate)) {
-				return
+			if !account(consumed, time.Duration(samples)*time.Second/time.Duration(rate), samples) {
+				return false
 			}
 			consumed = 0
 		}

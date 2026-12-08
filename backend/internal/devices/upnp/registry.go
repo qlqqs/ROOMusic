@@ -65,11 +65,25 @@ func (r *Registry) List() []Entry {
 	return items
 }
 
+func (d Device) matchesUDN(key string) bool {
+	return d.UDN == key || d.Sonos != nil && d.Sonos.RendererUDN == key
+}
+func (r *Registry) record(key string) *record {
+	if rec := r.records[key]; rec != nil {
+		return rec
+	}
+	for _, rec := range r.records {
+		if rec.device.matchesUDN(key) {
+			return rec
+		}
+	}
+	return nil
+}
 func (r *Registry) Lookup(udn string) (Entry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	rec, ok := r.records[udn]
-	if !ok {
+	rec := r.record(udn)
+	if rec == nil {
 		return Entry{}, false
 	}
 	return rec.entry(time.Now()), true
@@ -115,13 +129,13 @@ func (r *Registry) Remember(d Device) {
 func (r *Registry) Forget(udn string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	rec := r.records[udn]
+	rec := r.record(udn)
 	if rec == nil {
 		return
 	}
 	rec.manualAddress, rec.manualUntil = "", time.Time{}
 	if rec.advertisedUntil.IsZero() {
-		delete(r.records, udn)
+		delete(r.records, rec.device.UDN)
 	}
 	if r.run != nil {
 		delete(r.run.pending, udn)

@@ -227,6 +227,10 @@ func (c *renderCursor) Next(afterEntryID string) (Entry, bool) {
 	if z.deleted || s.closed.Load() || z.generation != c.generation || (c.seq != 0 && !z.hasRenderSeq(c.seq)) {
 		return Entry{}, false
 	}
+	return s.nextRenderEntry(z, afterEntryID)
+}
+
+func (s *Service) nextRenderEntry(z *zoneRuntime, afterEntryID string) (Entry, bool) {
 	q := z.cursorState
 	if entryIndex(q.Entries, afterEntryID) < 0 {
 		return Entry{}, false

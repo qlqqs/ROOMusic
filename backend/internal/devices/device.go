@@ -12,6 +12,7 @@ import (
 )
 
 type Capabilities struct {
+	Sonos     *SonosInfo     `json:"sonos,omitempty"`
 	SlimProto *SlimProtoInfo `json:"slimproto,omitempty"`
 	AirPlay   *airplay.Info  `json:"airplay"`
 	lan.AudioCapabilities
@@ -26,6 +27,10 @@ type Device struct {
 	LocalAddress string       `json:"-"`
 	Capabilities Capabilities `json:"capabilities"`
 
+	aliases       []string
+	airplayKey    string
+	airplayFormat *DeviceFormat
+	airplayModel  string
 	slimPlayer    *slimproto.Player
 	initialVolume *float64
 	renderer      upnp.Device

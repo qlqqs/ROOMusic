@@ -9,9 +9,16 @@ import (
 type upnpRegistry struct{ *upnp.Registry }
 
 func upnpDevice(d upnp.Device) Device {
+	caps := Capabilities{AudioCapabilities: d.Capabilities}
+	if d.Sonos != nil {
+		caps.Sonos = &SonosInfo{}
+		if d.Sonos.Generation != "" {
+			caps.Sonos.Generation = &d.Sonos.Generation
+		}
+	}
 	return Device{
 		Kind: d.Kind, UDN: d.UDN, Name: d.Name, Model: d.Model, Address: d.Address, LocalAddress: d.LocalAddress,
-		Capabilities: Capabilities{AudioCapabilities: d.Capabilities}, initialVolume: d.InitialVolume, renderer: d,
+		Capabilities: caps, initialVolume: d.InitialVolume, renderer: d,
 	}
 }
 
