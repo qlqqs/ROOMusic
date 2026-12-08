@@ -134,26 +134,15 @@ func TestDSDFingerprintIgnoresTagsAndDetectsAudioChanges(t *testing.T) {
 	}
 }
 
-func TestDSTDFFPreservesUnsupportedEncodingErrorChain(t *testing.T) {
-	for _, tc := range []struct{ name, compression, audioID string }{
-		{"CMPR声明DST", "DST ", "DSD "},
-		{"DST音频块", "DSD ", "DST "},
-		{"二者均为DST", "DST ", "DST "},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			data := dsdTestDFF([]byte{1, 2, 3, 4}, tc.compression, tc.audioID)
-			_, err := ParseAudioFile(writeFingerprintFixture(t, "compressed.dff", data))
-			if !errors.Is(err, ErrUnsupportedEncoding) {
-				t.Fatalf("未保留 parser 哨兵：%v", err)
-			}
-			var unsupported *dsdio.UnsupportedEncodingError
-			if !errors.As(err, &unsupported) {
-				t.Fatalf("未保留中性容器错误：%v", err)
-			}
-			if unsupported.Encoding != "DST" {
-				t.Fatalf("编码为 %q，期望 DST", unsupported.Encoding)
-			}
-		})
+func TestDFFUnknownCompressionPreservesUnsupportedEncodingErrorChain(t *testing.T) {
+	data := dsdTestDFF([]byte{1, 2, 3, 4}, "TEST", "DSD ")
+	_, err := ParseAudioFile(writeFingerprintFixture(t, "compressed.dff", data))
+	if !errors.Is(err, ErrUnsupportedEncoding) {
+		t.Fatalf("未保留 parser 哨兵：%v", err)
+	}
+	var unsupported *dsdio.UnsupportedEncodingError
+	if !errors.As(err, &unsupported) || unsupported.Encoding != "TEST" {
+		t.Fatalf("未保留未知压缩类型：%v", err)
 	}
 }
 

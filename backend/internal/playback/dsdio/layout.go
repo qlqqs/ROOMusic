@@ -6,6 +6,8 @@ import (
 	"io"
 	"math"
 	"math/bits"
+
+	"github.com/qlqq/roomusic/backend/internal/playback/dsdio/dst"
 )
 
 type Container string
@@ -13,6 +15,13 @@ type Container string
 const (
 	DSF Container = "dsf"
 	DFF Container = "dff"
+)
+
+type Encoding uint8
+
+const (
+	EncodingDSD Encoding = iota
+	EncodingDST
 )
 
 type BitOrder uint8
@@ -28,6 +37,9 @@ const (
 // Layout 应由 Probe 创建，调用方不得修改后再用于同一文件。
 type Layout struct {
 	Container      Container
+	Encoding       Encoding
+	DSTFrames      uint32
+	DSTIndex       Chunk
 	DataStart      int64
 	DataEnd        int64
 	ContainerEnd   int64
@@ -88,8 +100,21 @@ func (l Layout) validate() error {
 	if l.DataStart < 0 || l.DataEnd < l.DataStart || l.ContainerEnd < l.DataEnd {
 		return fmt.Errorf("invalid DSD payload range")
 	}
-	if l.ByteFrames() > (l.DataEnd-l.DataStart)/int64(l.Channels) {
-		return fmt.Errorf("DSD samples exceed payload")
+	switch l.Encoding {
+	case EncodingDSD:
+		if l.ByteFrames() > (l.DataEnd-l.DataStart)/int64(l.Channels) {
+			return fmt.Errorf("DSD samples exceed payload")
+		}
+	case EncodingDST:
+		frameBytes, err := dst.FrameSize(l.Channels, l.Rate)
+		if err != nil {
+			return err
+		}
+		if l.Container != DFF || l.DSTFrames == 0 || l.Samples != uint64(l.DSTFrames)*uint64(frameBytes)*8 {
+			return fmt.Errorf("invalid DST frame layout")
+		}
+	default:
+		return fmt.Errorf("invalid DSD encoding")
 	}
 	if l.Mask != 0 && bits.OnesCount32(l.Mask) != l.Channels {
 		return fmt.Errorf("invalid DSD channel mask")

@@ -11,6 +11,7 @@ import (
 const (
 	fingerprintDSFData = "dsf-data-v1"
 	fingerprintDFFDSD  = "dff-dsd-v1"
+	fingerprintDFFDST  = "dff-dst-v1"
 )
 
 func dsfFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (string, error) {
@@ -36,6 +37,9 @@ func dsdFingerprint(ctx context.Context, reader io.ReaderAt, size int64, contain
 	hash := sha256.New()
 	if err := hashSection(ctx, hash, reader, layout.DataStart, layout.DataEnd); err != nil {
 		return "", err
+	}
+	if layout.Encoding == dsdio.EncodingDST {
+		kind = fingerprintDFFDST
 	}
 	return formatFingerprint(kind, hash.Sum(nil)), nil
 }

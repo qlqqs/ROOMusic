@@ -34,6 +34,9 @@ func parseDSDFile(file *os.File, container dsdio.Container, tags func(io.ReaderA
 		Bitrate:    int(int64(layout.Rate) * int64(layout.Channels) / 1000),
 		tagReaders: readers,
 	}
+	if layout.Encoding == dsdio.EncodingDST {
+		observation.Bitrate = estimatedBitrateKbps(info.Size(), observation.DurationSeconds)
+	}
 	if err := tags(file, info.Size(), layout, &observation); err != nil {
 		return AudioObservation{}, err
 	}

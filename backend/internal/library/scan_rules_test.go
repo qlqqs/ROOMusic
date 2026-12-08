@@ -162,7 +162,7 @@ func TestScannerOnlyDiagnosesKnownUnsupportedAudioExtensions(t *testing.T) {
 		}
 	}
 
-	t.Run("DST普通及CUE诊断", func(t *testing.T) {
+	t.Run("未知DFF压缩普通及CUE诊断", func(t *testing.T) {
 		root := t.TempDir()
 		chunk := func(id string, body []byte) []byte {
 			data := append([]byte(id), binary.BigEndian.AppendUint64(nil, uint64(len(body)))...)
@@ -174,17 +174,17 @@ func TestScannerOnlyDiagnosesKnownUnsupportedAudioExtensions(t *testing.T) {
 		}
 		properties := append([]byte("SND "), chunk("FS  ", binary.BigEndian.AppendUint32(nil, 2822400))...)
 		properties = append(properties, chunk("CHNL", append(binary.BigEndian.AppendUint16(nil, 2), "SLFTSRGT"...))...)
-		properties = append(properties, chunk("CMPR", []byte{'D', 'S', 'T', ' ', 0})...)
+		properties = append(properties, chunk("CMPR", []byte{'T', 'E', 'S', 'T', 0})...)
 		body := append([]byte("DSD "), chunk("FVER", []byte{1, 5, 0, 0})...)
 		body = append(body, chunk("PROP", properties)...)
-		body = append(body, chunk("DST ", []byte{1, 2, 3, 4})...)
+		body = append(body, chunk("DSD ", []byte{1, 2, 3, 4})...)
 		parent := filepath.Join(root, "compressed.dff")
 		if err := os.WriteFile(parent, chunk("FRM8", body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		_, parseErr := parser.ParseAudioFile(parent)
 		if !errors.Is(parseErr, parser.ErrUnsupportedEncoding) {
-			t.Fatalf("DST 未进入不支持编码分支：%v", parseErr)
+			t.Fatalf("未知 DFF 压缩未进入不支持编码分支：%v", parseErr)
 		}
 		cuePath := filepath.Join(root, "album.cue")
 		if err := os.WriteFile(cuePath, []byte("FILE \"compressed.dff\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"), 0o600); err != nil {

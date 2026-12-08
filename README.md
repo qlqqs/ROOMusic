@@ -156,7 +156,7 @@ Navidrome、Jellyfin 只算内置功能，需另装的官方插件在格内注�
 
 ### 支持的格式
 
-FLAC、ALAC 与 AAC（.m4a）、MP3、Ogg Vorbis、Opus、WAV、AIFF、APE、WavPack、DSD（DSF/DFF），以及 CUE 分轨。
+FLAC、ALAC 与 AAC（.m4a）、MP3、Ogg Vorbis、Opus、WAV、AIFF、APE、WavPack、DSD（DSF、DFF，含 DST 压缩），以及 CUE 分轨。
 
 ## 快速开始
 
