@@ -43,11 +43,13 @@ func PrepareCandidate(c OrganizedCandidate, attachments []Attachment) CandidateW
 // savedCandidate 保留成功候选的发行和刷新范围，供批末统一发布。
 type savedCandidate struct {
 	ReleaseID string
+	TrackIDs  []string
+	Created   bool
 	Changes   projections.Changes
 }
 
 // persistCandidate 在调用方持有 CATP 的事务中写源数据。nil 附件保留已有清单。
-func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite, feedback *ScanFeedback) (savedCandidate, error) {
+func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite) (savedCandidate, error) {
 	candidate := input.OrganizedCandidate
 	plans, plannedReleaseID, err := loadTrackPlans(ctx, tx, scanID, rootID, candidate)
 	if err != nil {
@@ -62,9 +64,6 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		if err != nil {
 			return savedCandidate{}, err
 		}
-	}
-	if err = feedback.beginCandidate(ctx, tx, plans, plannedReleaseID, rootID, candidate); err != nil {
-		return savedCandidate{}, err
 	}
 	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans)
 	if err != nil {
@@ -193,10 +192,7 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		return savedCandidate{}, err
 	}
 	affected := append(previousReleases, releaseID)
-	if err := feedback.includeWritten(ctx, tx, releaseID, tracks.ids); err != nil {
-		return savedCandidate{}, err
-	}
-	return savedCandidate{ReleaseID: releaseID, Changes: projections.Changes{
+	return savedCandidate{ReleaseID: releaseID, TrackIDs: tracks.ids, Created: plannedReleaseID == "", Changes: projections.Changes{
 		Releases: affected, ArtistReleases: affected, SearchReleases: affected, SearchTracks: tracks.ids, VisibilityTracks: visibility,
 	}}, nil
 }

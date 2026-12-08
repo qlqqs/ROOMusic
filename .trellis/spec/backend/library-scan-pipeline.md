@@ -144,8 +144,8 @@
 
 ```go
 // catalog/ingest/candidate_batch.go
-BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFeedback) (*CandidateBatch, error)
-(*CandidateBatch).Persist(ctx, input CandidateWrite, group *CandidateVersionGroup, finish func(*sql.Tx, string) error) (releaseID string, err error)
+BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFeedback, candidates []BatchCandidate) (*CandidateBatch, error)
+(*CandidateBatch).Persist(ctx, index int, finish func(*sql.Tx, string) error) (releaseID string, err error)
 (*CandidateBatch).Finish(ctx) error   // 一次 projections.Refresh(projections.Union(...)) + 反馈后快照 + COMMIT + 发布版本组
 (*CandidateBatch).Rollback()
 ```
@@ -153,8 +153,9 @@ BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFee
 ### 3. 合同
 
 - 准备在事务外：载入暂存范围、整理、签名与未变判断、抓轨日志、附件尺寸、封面选择与读取（含延迟内嵌封面），封面按内容寻址在事务外落盘（`artwork.Store.Prepare`），事务内 `Bind` 只在 ARTW 锁下确认文件存在。持 CATP 期间不得有文件或网络 I/O。
-- `Begin`：`BEGIN` → `SET LOCAL synchronous_commit = off`（见[数据库规范 I8](./database-guidelines.md)）→ 取 CATP 一次 → 反馈批开始。
+- `Begin`：`BEGIN` → `SET LOCAL synchronous_commit = off`（见[数据库规范 I8](./database-guidelines.md)）→ 取 CATP 一次 → 按批首候选、来源身份和版本组规划锁定既有发行、重查归属、锁组并捕获前态。
 - `Persist`：每候选一个 `SAVEPOINT`，写源数据、回调绑定封面（封面另套一层保存点：绑定失败只回滚封面、保留源数据、记 `artwork_failure`）、写候选状态；失败 `ROLLBACK TO SAVEPOINT`、记该候选诊断、继续。
+- 候选保存点释放成功后收集实际写入的曲目、发行和来源身份。到时间提前结束的批次只发布已成功部分；批末从前态恢复这些曲目的旧归属，以新建发行的插入值记录创建标题与艺人，于投影刷新后取后态。详见[扫描反馈合同](./scan-feedback-contracts.md)。
 - 曲目保存以候选为单位。先取得各碟 ID，一次查询需要判定的紧凑斜杠署名，按碟号和碟内曲序在 Go 中规划曲目与子表行，并为新曲目分配 UUID。整组来源身份腾位后，新建曲目用一条 INSERT、沿用曲目用一条 UPDATE。更新行数与沿用数不符时报 `errPlannedTrackMissing`，回滚候选。
 - `track_observations`、`track_identifiers`、`track_file_ids`、`track_credits`、`artist_tag_evidence` 各自按候选曲目 ID 限定范围，先删除目标集合中没有的旧行，再插入缺少的新行。按全部业务列匹配，可空列用 `IS NOT DISTINCT FROM`。编号的 `ordinal` 从 0 起，署名的 `position` 从 1 起。同位置换值须先删后插。
 - 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取 `tracks.observed_at`。

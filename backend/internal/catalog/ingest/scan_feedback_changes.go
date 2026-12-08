@@ -6,7 +6,7 @@ import (
 )
 
 func (f *ScanFeedback) recordChanges(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `CREATE TEMP TABLE scan_feedback_changes ON COMMIT DROP AS
+	_, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_changes(kind,id,existed_before,present_before,present_after,change_mask)
   SELECT COALESCE(a.kind,b.kind) kind,COALESCE(a.id,b.id) id,b.id IS NOT NULL existed_before,
    COALESCE(b.present,false) present_before,COALESCE(a.present,false) present_after,
    (CASE WHEN b.id IS NULL OR a.metadata IS DISTINCT FROM b.metadata THEN $1 ELSE 0 END |
@@ -33,7 +33,6 @@ func (f *ScanFeedback) recordChanges(ctx context.Context, tx *sql.Tx) error {
    ON p.kind=r.kind AND p.id=r.id WHERE r.kind='release' AND r.change_mask<>0 GROUP BY p.group_id
   ) causes WHERE c.kind='album' AND c.id=causes.group_id`,
 		`DELETE FROM scan_feedback_changes WHERE change_mask=0`,
-		`ALTER TABLE scan_feedback_changes ADD PRIMARY KEY(kind,id)`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return err

@@ -35,7 +35,10 @@ library 拥有进度、报告收口与权限呈现；catalog/ingest 拥有扫描
 `scanFeedback.skipped` 对每个登记保住的文件、目录或失败 CUE 加一，不受诊断 100 条上限影响；过滤、确定缺失的 CUE 和封面源问题不计。随进度刷新写 `skipped_files`，终态核心与反馈降级分支都保留此计数；大于零仍可 succeeded 并做 missing。
 进度写使用独立短事务的服务端 `statement_timeout=500ms`，避免为了反馈短超时主动断开holder。失败按批次节流，不逐文件重试。
 整理阶段（organizing，unit `roots`，completed/total 不变）只推进 `percent_bp`：CUE、碟、模型三步对齐占根内整理段前 1/4，`ingest.PlanOptions.Progress(done,total)` 回调的身份规划占后 3/4（10 个规划步骤各 1000 单位，指纹步骤内按首批 `count(*) OVER ()` 定总数逐批推进），经 `scanFeedback.organizingProgress` 走同一节流刷新。
-保存阶段按[保存批事务](./library-scan-pipeline.md#保存批事务)进行：前快照在每个候选的保存点内取，同一批内每个对象只保留首次出现时的前快照；后快照与变更记录在批末统一投影之后取一次。不得把批内后一候选的前快照当作前一候选的发布结果（批内中间值未经艺人投影，会误报更新）。候选反馈的 ID 临时表 `scan_feedback_tracks/releases/groups`（`ON COMMIT DROP`）每批建一次，填充后必须 `ANALYZE` 本表（`collectFeedbackReleases`、`collectFeedbackGroups`）：不分析时规划器按约 1850 行估计，快照与收集语句逐候选整表扫 tracks/media/releases（10 万首时单候选约 2.5 万块，改后约 1 千块）。
+保存阶段按[保存批事务](./library-scan-pipeline.md#保存批事务)进行。批首从候选路径、规划曲目和发行、来源身份占用者及可能沿用的版本组圈定范围，按下述锁顺序取三类对象的前快照。候选保存点成功释放后才登记实际写入的曲目、来源身份和发行。批末用这些成功记录及前快照中的来源身份和旧归属圈定写后范围，剔除仅被失败候选或尚未执行候选涉及的前态；同一对象被多个候选触及时，共用批首快照。新发行的创建标题和艺人取自成功候选插入发行的原始值，后快照与变化记录在统一投影之后发布。
+
+候选反馈的范围、前态、后态和差异表在连接内首次需要时建立，`ON COMMIT DELETE ROWS` 清空批内容。是否已初始化以当前事务可见的临时关系为准，整批回滚和换连接后也适用。保存批使用 UUID 数组条件按目录主键取快照，无逐候选 `ANALYZE`。终态缺失对账独立建立曲目、发行和组的 ID 集合；它们可能覆盖全库，各自在填好后分析一次。
+
 scope分母仅属反馈，查询失败冻结进度但仍保存目录，不破坏报告健康；成功presenter按权威终态补saving/100及finished_at。
 
 ### 扫描变化

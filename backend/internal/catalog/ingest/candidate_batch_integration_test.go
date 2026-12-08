@@ -94,13 +94,17 @@ func TestPostgreSQLScanFeedbackBatchMatchesIndividualCandidates(t *testing.T) {
 func writeFeedbackTestBatch(t *testing.T, db *sql.DB, f *ScanFeedback, root string, candidates []OrganizedCandidate) {
 	t.Helper()
 	ctx := t.Context()
-	batch, err := BeginCandidateBatch(ctx, db, f.scanID, root, f)
+	inputs := make([]BatchCandidate, len(candidates))
+	for i, c := range candidates {
+		inputs[i].CandidateWrite = PrepareCandidate(c, nil)
+	}
+	batch, err := BeginCandidateBatch(ctx, db, f.scanID, root, f, inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer batch.Rollback()
-	for _, c := range candidates {
-		if _, err = batch.Persist(ctx, PrepareCandidate(c, nil), nil, nil); err != nil {
+	for i := range candidates {
+		if _, err = batch.Persist(ctx, i, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

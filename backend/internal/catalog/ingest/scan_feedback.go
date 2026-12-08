@@ -10,7 +10,6 @@ import (
 // 一次反馈失败后永久降级，不影响后续核心目录写入或进度反馈。
 type ScanFeedback struct {
 	scanID  string
-	step    int
 	broken  bool
 	failure error
 }
@@ -102,66 +101,24 @@ func (f *ScanFeedback) attempt(ctx context.Context, tx *sql.Tx, work func() erro
 	return releaseErr
 }
 
-func (f *ScanFeedback) beginCandidate(ctx context.Context, tx *sql.Tx, plans map[string]trackPlan, releaseID, rootID string, candidate OrganizedCandidate) error {
+func (f *ScanFeedback) finishBatch(ctx context.Context, tx *sql.Tx, written feedbackWritten) error {
 	return f.attempt(ctx, tx, func() error {
-		f.step++
-		trackIDs, identities := []string{}, []string{}
-		for _, plan := range plans {
-			if plan.TrackID != "" {
-				trackIDs = append(trackIDs, plan.TrackID)
-			}
-		}
-		for _, track := range candidate.orderedTracks() {
-			identities = append(identities, SourceIdentityForObservation(rootID, track.Observation))
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id,step)
-   SELECT id,$3::integer FROM tracks WHERE id=ANY($1::uuid[]) OR source_identity=ANY($2::text[]) ON CONFLICT(id) DO NOTHING`, trackIDs, identities, f.step); err != nil {
+		if err := written.collect(ctx, tx); err != nil {
 			return err
 		}
-		if releaseID == "" && candidate.JoinGroupID != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id,step) SELECT id,$2 FROM release_groups WHERE id=$1 ON CONFLICT(id) DO NOTHING`, candidate.JoinGroupID, f.step); err != nil {
-				return err
-			}
-		}
-		if releaseID != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_releases(id,step) SELECT target_release_id,$2 FROM release_merges WHERE source_release_id=$1 ON CONFLICT(id) DO NOTHING`, releaseID, f.step); err != nil {
-				return err
-			}
-		}
-		if err := collectFeedbackReleases(ctx, tx, releaseID, f.step); err != nil {
-			return err
-		}
-		if err := lockFeedbackGraph(ctx, tx, f.step); err != nil {
-			return err
-		}
-		return snapshotFeedbackGraph(ctx, tx, f.step)
-	})
-}
-
-// 写入后才出现的对象只进入批末快照。后续候选再次触及它们时不会覆盖首次前态。
-func (f *ScanFeedback) includeWritten(ctx context.Context, tx *sql.Tx, releaseID string, trackIDs []string) error {
-	return f.attempt(ctx, tx, func() error {
-		_, err := tx.ExecContext(ctx, `WITH new_tracks AS (
-   INSERT INTO scan_feedback_tracks(id) SELECT unnest($1::uuid[]) ON CONFLICT DO NOTHING
-  ), new_release AS (
-   INSERT INTO scan_feedback_releases(id,created_title,created_artist) SELECT id,title,artist FROM releases WHERE id=$2 ON CONFLICT DO NOTHING
-  ) INSERT INTO scan_feedback_groups(id) SELECT group_id FROM releases WHERE id=$2 ON CONFLICT DO NOTHING`, trackIDs, releaseID)
-		return err
-	})
-}
-
-func (f *ScanFeedback) finishBatch(ctx context.Context, tx *sql.Tx) error {
-	return f.attempt(ctx, tx, func() error {
-		if err := snapshotFeedbackGraph(ctx, tx, finalFeedbackStep); err != nil {
+		if err := snapshotFeedbackGraph(ctx, tx, true, batchFeedbackSources); err != nil {
 			return err
 		}
 		if err := f.recordChanges(ctx, tx); err != nil {
 			return err
 		}
+		if len(written.createdIDs) == 0 {
+			return nil
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO scan_added_releases(scan_run_id,release_id,group_id_at_creation,added_at,title_at_creation,artist_at_creation)
    SELECT $1::uuid,r.id,r.group_id,r.created_at,s.created_title,s.created_artist
-   FROM scan_feedback_releases s JOIN releases r ON r.id=s.id WHERE s.created_title IS NOT NULL
-   ON CONFLICT DO NOTHING`, f.scanID)
+   FROM unnest($2::uuid[],$3::text[],$4::text[]) s(id,created_title,created_artist) JOIN releases r ON r.id=s.id
+   ON CONFLICT DO NOTHING`, f.scanID, written.createdIDs, written.createdTitles, written.createdArtists)
 		return err
 	})
 }
