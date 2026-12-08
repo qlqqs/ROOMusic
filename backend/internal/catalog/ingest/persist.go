@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,8 +70,6 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	trackIDs := make([]string, 0, len(plans))
-	var visibility []string
 	releaseID, err := persistRelease(ctx, tx, rootID, candidate, plannedReleaseID)
 	if err != nil {
 		return savedCandidate{}, err
@@ -112,68 +109,29 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		discs = append(discs, disc)
 	}
 	sort.Ints(discs)
-	creditNames := map[string][]string{}
+	mediumIDs := make(map[int]string, len(discs))
 	for _, disc := range discs {
-		mediumID, err := persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
+		mediumIDs[disc], err = persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
 		if err != nil {
 			return savedCandidate{}, err
 		}
-		for _, placedTrack := range candidate.Mediums[disc] {
-			observation := placedTrack.Observation
-			observation.RelativePath = NormalizedPath(observation.RelativePath)
-			plan, planned := plans[observation.RelativePath]
-			if !planned {
-				return savedCandidate{}, errUnplannedObservation
-			}
-			identity := SourceIdentityForObservation(rootID, observation)
-			vacated, err := vacateSourceIdentity(ctx, tx, scanID, rootID, identity, plan.TrackID)
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			if vacated != "" {
-				visibility = append(visibility, vacated)
-			}
-			var trackID string
-			if trackID, err = persistTrack(ctx, tx, rootID, mediumID, identity, disc, placedTrack, observation, plan, input.works[observation.RelativePath]); err != nil {
-				return savedCandidate{}, err
-			}
-			trackIDs = append(trackIDs, trackID)
-			if _, err = tx.ExecContext(ctx, "DELETE FROM track_observations WHERE track_id=$1::uuid", trackID); err != nil {
-				return savedCandidate{}, err
-			}
-			fields, err := json.Marshal(observation.fieldObservations())
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO track_observations(track_id,scan_run_id,field_name,value,source_kind,inferred,observed_at)
-    SELECT $1::uuid,$2::uuid,field_name,value,source_kind,inferred,NOW()
-    FROM jsonb_to_recordset($3::jsonb) AS o(field_name text,value text,source_kind text,inferred boolean)`, trackID, scanID, fields); err != nil {
-				return savedCandidate{}, err
-			}
-			if err = persistTrackIdentifiers(ctx, tx, trackID, observation.Identifiers); err != nil {
-				return savedCandidate{}, err
-			}
-			if err = persistTrackFileIDs(ctx, tx, trackID, observation.FileIDs); err != nil {
-				return savedCandidate{}, err
-			}
-			if _, err = tx.ExecContext(ctx, "DELETE FROM track_credits WHERE track_id=$1::uuid", trackID); err != nil {
-				return savedCandidate{}, err
-			}
-			credits, err := splitKnownCredits(ctx, tx, observation.Credits, creditNames)
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			for position, credit := range credits {
-				if _, err = tx.ExecContext(ctx, "INSERT INTO track_credits(track_id,role,name,detail,source,position) VALUES($1::uuid,$2,$3,NULLIF($4,''),$5,$6)", trackID, credit.Role, credit.Name, credit.Detail, credit.Source, position+1); err != nil {
-					return savedCandidate{}, err
-				}
-			}
-			if err = persistArtistEvidence(ctx, tx, trackID, observation.ArtistTagEvidence); err != nil {
-				return savedCandidate{}, err
-			}
-
-		}
 	}
+	creditNames, err := loadCreditNames(ctx, tx, candidate)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	tracks, err := planCandidateTracks(input, rootID, discs, mediumIDs, plans, creditNames)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	visibility, err := tracks.vacateSourceIdentities(ctx, tx, scanID, rootID)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	if err = tracks.persist(ctx, tx, scanID, rootID); err != nil {
+		return savedCandidate{}, err
+	}
+	trackIDs := tracks.ids
 	// 除本候选的扫描碟，也清掉因来源文件搬进目标目录而刚被腾空的并入碟。
 	// planned_release_id 只由 allocateReleases 写在获胜候选自己的暂存行上，限定本候选键与原条件等价，
 	// 并能走候选键索引；不限定时子查询按顺序扫描整张暂存表，大曲库下每个候选都触发 JIT 编译。
@@ -355,25 +313,25 @@ func releaseYear(candidate OrganizedCandidate) any {
 	return nil
 }
 
-func nullableString(value string) any {
+func nullableString(value string) *string {
 	if strings.TrimSpace(value) == "" {
 		return nil
 	}
-	return value
+	return &value
 }
 
-func nullablePositiveInt(value int) any {
+func nullablePositiveInt(value int) *int {
 	if value <= 0 {
 		return nil
 	}
-	return value
+	return &value
 }
 
-func nullableCueFrame(value int, present bool) any {
+func nullableCueFrame(value int, present bool) *int {
 	if !present || value < 0 {
 		return nil
 	}
-	return value
+	return &value
 }
 
 // LockProjectionWrites 在扫描取得 scan_runs 或目录业务行锁前建立统一写入顺序。
