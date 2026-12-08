@@ -100,6 +100,7 @@ if len(plan) > 0 && !confirm {
 - 状态字段为 `version`、`name`、`backup_created_at`、`actor_id`、`requested_at`、`phase`、`safety_backup`（文件名，未生成时为 `null`）、`result`、`reason`、`finished_at`。新请求写 `requested`，同时将本次请求预览中的 `created_at` 保存为 `backup_created_at`。启动在迁移和监听 HTTP 前处理请求。进程内重启也等待 PostgreSQL 可连接，每次探测限时 3 秒，失败后隔 2 秒重试；取消启动会保留原阶段。校验文件，检查建库权限，每秒重查其他客户端连接，最多等 30 秒。完成安全备份后先持久化 `restoring` 和安全备份名，再删除旧库。
 - 成功记 `finished/restored`。改库前失败记 `finished/failed`；原因可为 `connections`、`safety_backup`、`permission`、`invalid_backup`、`newer_version` 或 `restore`。改库后失败，或启动时读到 `restoring`，使用安全备份直接重建（包括目标库已删除的情形）；成功记 `finished/rolled_back`、原因 `restore`。退回失败写 `blocked/failed`、原因 `rollback_failed`。此后每次启动都在迁移前退出，日志给出 `docker compose run --rm app restore <safety_backup>`。人工恢复须输入数据库名确认，复用已有安全备份。这次人工操作没有新生成的安全备份，完成记录的 `safety_backup` 为 `null`。导入及核验成功后才以 `actor_id=cli` 和实际使用的文件名写入 `finished/restored`，`backup_created_at` 取此次命令行恢复所用归档内的创建时间。
 - 概览的 `last_restore` 只在 `finished` 时返回 `{name, backup_created_at, requested_at, finished_at, result, reason, safety_backup}`；其余情况为 `null`。“最近恢复”使用 `backup_created_at`（UTC，RFC 3339）显示备份时间，上传的备份也使用归档内的时间。成功时 `reason` 为 `null`。网页“撤销”使用 `safety_backup` 指定的文件重新打开恢复确认。网页返回的 `requested_at` 与状态里的值一致，可用于关联等待中的请求。
+- 网页等待页不能只靠“先见到 `/readyz` 失败、再见到就绪”判断重启完成：小库重启只要一两秒，2 秒一次的探测常常碰不到停机。就绪后再读概览（`session: "none"`，不触发登出）：`last_restore.requested_at` 等于本次请求且 `finished_at` 非空，或返回 401（库已换成备份里的样子，会话不在了），都按完成处理并刷新；60 秒仍未确认时也刷新。
 
 ## 9. 备份上传
 

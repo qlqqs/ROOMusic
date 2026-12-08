@@ -104,7 +104,7 @@ describe("恢复确认框", () => {
     expect(onRequested).not.toHaveBeenCalled();
 
     reply.resolve(jsonResponse(202, { requested_at: restoreRequestedAt }));
-    await waitFor(() => expect(onRequested).toHaveBeenCalledExactlyOnceWith(backupTime));
+    await waitFor(() => expect(onRequested).toHaveBeenCalledExactlyOnceWith({ backupTime, requestedAt: restoreRequestedAt }));
     expect(onRequested).toHaveReturnedWith(JSON.stringify(expected));
     expect(JSON.parse(sessionStorage.getItem(storageKey) ?? "null")).toEqual(expected);
   });

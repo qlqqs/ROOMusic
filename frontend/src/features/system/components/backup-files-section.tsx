@@ -62,7 +62,7 @@ export function BackupFilesSection() {
   const [failedNames, setFailedNames] = useState<readonly string[]>([]);
   const [announcement, setAnnouncement] = useState("");
   const [restoring, setRestoring] = useState<BackupFileDTO | null>(null);
-  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  const [waitingFor, setWaitingFor] = useState<{ backupTime: string; requestedAt: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
@@ -336,11 +336,11 @@ export function BackupFilesSection() {
       >
         <p>{m.deleteWarning}</p>
       </ConfirmDialog>
-      <RestoreDialog file={restoring} onClose={() => setRestoring(null)} onRequested={(backupTime) => {
+      <RestoreDialog file={restoring} onClose={() => setRestoring(null)} onRequested={(request) => {
         setRestoring(null);
-        setWaitingFor(backupTime);
+        setWaitingFor(request);
       }} />
-      {waitingFor === null ? null : <RestoreWaiting backupTime={waitingFor} />}
+      {waitingFor === null ? null : <RestoreWaiting backupTime={waitingFor.backupTime} requestedAt={waitingFor.requestedAt} />}
     </div>
   );
 }

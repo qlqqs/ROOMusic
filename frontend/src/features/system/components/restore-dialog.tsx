@@ -15,7 +15,7 @@ type Props = {
   file: BackupFileDTO | null;
   onClose: () => void;
   /** 服务器已接受恢复请求（202），应用即将重新启动。 */
-  onRequested: (backupTime: string) => void;
+  onRequested: (request: { backupTime: string; requestedAt: string }) => void;
 };
 
 /**
@@ -37,7 +37,7 @@ export function RestoreDialog({ file, onClose, onRequested }: Props) {
   const confirm = () => {
     if (!ready || blocked || file === null) return;
     const backupTime = formatDateTime(preview.data.created_at);
-    restore.mutate({ name: file.name, backupTime }, { onSuccess: () => onRequested(backupTime) });
+    restore.mutate({ name: file.name, backupTime }, { onSuccess: (response) => onRequested({ backupTime, requestedAt: response.data.requested_at }) });
   };
 
   const title = file === null ? "" : file.source === "uploaded" ? m.restoreUploadedTitle : m.restoreTitle(formatDateTime(file.created_at));

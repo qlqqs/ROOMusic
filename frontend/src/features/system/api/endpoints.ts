@@ -1,5 +1,5 @@
 import type { ApiPath, ApiResponse } from "../../../shared/api";
-import { apiRequest, apiUpload } from "../../../shared/api";
+import { apiRequest, apiUpload, isApiError } from "../../../shared/api";
 import {
   decodeBackupCommand,
   decodeBackupDeletions,
@@ -101,6 +101,20 @@ export function putBackupUploadChunk(id: string, offset: number, chunk: Blob, si
 /** 收全后校验并放进备份列表；不是可用的备份时 422 invalid_backup，服务器已删掉临时文件。 */
 export function completeBackupUpload(id: string): Promise<ApiResponse<BackupFileDTO>> {
   return apiRequest({ method: "POST", path: `${uploadsPath}/${encodeURIComponent(id)}/complete` }, decodeBackupFile);
+}
+
+/**
+ * 恢复等待页在应用就绪后用：概览里这次恢复已有结果，或者会话已不在（数据库换成了备份里的样子），都说明重启已经完成。
+ * 不触发登出；其他失败按未完成处理，下一轮再问。
+ */
+export async function restoreSettled(requestedAt: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const { data } = await apiRequest({ method: "GET", path: "/api/v1/system/backups", signal, session: "none" }, decodeBackupOverview);
+    const last = data.last_restore;
+    return last !== null && last.finished_at !== null && Date.parse(last.requested_at) === Date.parse(requestedAt);
+  } catch (error) {
+    return isApiError(error) && error.failure.kind === "http" && error.failure.status === 401;
+  }
 }
 
 /** 取消上传，服务器删掉已收到的部分。 */
