@@ -23,6 +23,20 @@ function pressEscape() {
 }
 
 describe("ConfirmDialog", () => {
+  it("默认确认按钮用主要外观，tone=danger 时换成警示外观", () => {
+    const { unmount } = render(
+      <ConfirmDialog open title="停用目录" confirmLabel="停用" onConfirm={vi.fn()} onCancel={vi.fn()}>
+        说明
+      </ConfirmDialog>,
+    );
+    expect(screen.getByRole("button", { name: "停用" }).className).toMatch(/primary/);
+    unmount();
+    setup({ tone: "danger", confirmLabel: "移除目录" });
+    const confirm = screen.getByRole("button", { name: "移除目录" });
+    expect(confirm.className).toMatch(/danger/);
+    expect(confirm.className).not.toMatch(/primary/);
+  });
+
   it("关闭时不渲染内容", () => {
     setup({ open: false });
     expect(screen.queryByRole("dialog")).toBeNull();

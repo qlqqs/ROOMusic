@@ -2,6 +2,7 @@
 export { Avatar } from "./avatar";
 export { Button, buttonClassName, type ButtonSize, type ButtonVariant } from "./button";
 export { ConfirmDialog } from "./confirm-dialog";
+export { CountLead } from "./count-lead";
 export { DataTable, type Column } from "./data-table";
 export { Disclosure, revealDisclosure } from "./disclosure";
 export { DetailPlaceholder } from "./detail-placeholder";

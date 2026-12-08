@@ -33,6 +33,8 @@ function successText(result: RootCommandResult): { tone: "success" | "info" | "w
       return { tone: "success", text: m.rootRestored(result.name) };
     case "relocate":
       return { tone: "success", text: m.rootRelocated(result.name) };
+    case "remove":
+      return { tone: "success", text: m.rootRemoved(result.name) };
     case "exclude":
     case "unexclude":
       return null;

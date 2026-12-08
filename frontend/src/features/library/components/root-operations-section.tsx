@@ -17,13 +17,14 @@ const operationLabels: Record<RootOperationDTO["operation"], string> = {
   get exclude() { return messagesFor(libraryMessages).opExclude; },
   get unexclude() { return messagesFor(libraryMessages).opUnexclude; },
   get relocate() { return messagesFor(libraryMessages).opRelocate; },
+  get remove() { return messagesFor(libraryMessages).opRemove; },
 };
 
 /** 后端最多返回最近 100 条；达到上限时提示这不是全部历史。 */
 const OPERATION_LIMIT = 100;
 
 /**
- * 扫描目录页的“目录操作记录”卡片（页面最后一组）：目录的新增、停用、恢复、改路径与不扫描的子文件夹的增删，最新的在前。这是目录管理记录，不是通用审批或回滚点。
+ * 扫描目录页的“目录操作记录”卡片（页面最后一组）：目录的新增、停用、恢复、移除、改路径与不扫描的子文件夹的增删，最新的在前。这是目录管理记录，不是通用审批或回滚点。
  * 失败的记录在结果旁用一句话说明原因，不显示错误码。
  */
 export function RootOperationsSection() {
@@ -35,7 +36,8 @@ export function RootOperationsSection() {
 
   const columns: Column<RootOperationDTO>[] = [
     { id: "time", header: m.time, cell: (item) => formatDateTime(item.created_at) },
-    { id: "root", header: m.folders, cell: (item) => (item.root_id === undefined ? UNKNOWN_TIME : (names.get(item.root_id) ?? UNKNOWN_TIME)) },
+    // 目录还在时用列表里的当前名字（改过路径也是新名字）；已移除的目录用记录里保存的名字。
+    { id: "root", header: m.folders, cell: (item) => (item.root_id === undefined ? undefined : names.get(item.root_id)) ?? item.root_name ?? UNKNOWN_TIME },
     { id: "operation", header: m.operation, cell: (item) => operationLabels[item.operation] },
     {
       id: "status",

@@ -21,7 +21,7 @@ const decodeTrigger: d.Decoder<ScanTrigger> = (input, path) => {
   return scanTriggers.find((trigger) => trigger === code) ?? "unknown";
 };
 
-export const rootOperationKinds = ["create", "disable", "restore", "exclude", "unexclude", "relocate"] as const;
+export const rootOperationKinds = ["create", "disable", "restore", "exclude", "unexclude", "relocate", "remove"] as const;
 export const rootOperationStatuses = ["succeeded", "failed"] as const;
 
 /** 每个目录最多 100 个不扫描的子文件夹。 */
@@ -95,6 +95,17 @@ const rootChangedDecoder = d.object({
 export const decodeRootChanged = d.defineDecoder(rootChangedDecoder);
 export type RootChangedDTO = d.Infer<typeof rootChangedDecoder>;
 
+/** 移除目录的结果：目录与其入库内容已删除，revision 是删除前的版本。 */
+const rootRemovedDecoder = d.object({
+  id: d.uuid(),
+  path: d.string({ min: 1 }),
+  status: d.oneOf(["removed"] as const),
+  revision: d.integer({ min: 1 }),
+});
+
+export const decodeRootRemoved = d.defineDecoder(rootRemovedDecoder);
+export type RootRemovedDTO = d.Infer<typeof rootRemovedDecoder>;
+
 /** 添加与移除不扫描的子文件夹的结果：目录的当前状态与全部排除项（不改变 revision）。 */
 const rootExclusionsDecoder = d.object({
   id: d.uuid(),
@@ -108,13 +119,15 @@ const rootExclusionsDecoder = d.object({
 export const decodeRootExclusions = d.defineDecoder(rootExclusionsDecoder);
 export type RootExclusionsDTO = d.Infer<typeof rootExclusionsDecoder>;
 
-// root_id、revision 与 error_code 在记录没有对应值时被省略（目录被删除、失败操作等）。
+// root_id、revision 与 error_code 在记录没有对应值时被省略（目录已移除、失败操作等）。
+// root_name 是记录里保存的目录名（安全 basename），目录移除后仍能显示是哪个目录。
 const rootOperationDecoder = d.object({
   id: d.uuid(),
   operation: d.oneOf(rootOperationKinds),
   status: d.oneOf(rootOperationStatuses),
   created_at: d.timestamp(),
   root_id: d.optional(d.uuid()),
+  root_name: d.optional(d.string({ min: 1 })),
   revision: d.optional(d.integer({ min: 1 })),
   error_code: d.optional(d.string({ min: 1, max: 64 })),
 });

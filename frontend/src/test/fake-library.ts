@@ -162,6 +162,26 @@ export function installLibraryApi(api: FakeApi, overrides: Partial<FakeLibrary> 
     return unreliable(() => change("restore", request, id, expectedRevision));
   });
 
+  // 移除只接受已停用的目录；该目录此前的记录随目录删除失去 root_id，改带记录里保存的目录名。
+  api.on("DELETE", /^\/api\/v1\/library-roots\/([^/?]+)$/, (request) => {
+    const id = /\/library-roots\/([^/?]+)/.exec(request.path)?.[1] ?? "";
+    const { expected_revision: expectedRevision } = request.body as { expected_revision: number };
+    return unreliable(() => {
+      const fingerprint = { root_id: id, kind: "remove", expected_revision: expectedRevision };
+      const replay = idempotent("remove", request, fingerprint);
+      if (replay !== null) return replay;
+      const root = library.roots.find((candidate) => candidate.id === id);
+      if (root === undefined) return errorResponse(404, "not_found", "目录不存在。");
+      if (root.revision !== expectedRevision || root.status !== "disabled") return sampleResponse("errors/revision-conflict");
+      library.roots = library.roots.filter((candidate) => candidate.id !== id);
+      library.operations = library.operations.map(({ root_id: rootId, ...item }) => (rootId === id ? { ...item, root_name: root.name } : rootId === undefined ? item : { ...item, root_id: rootId }));
+      const body = { id, path: root.name, status: "removed", revision: root.revision };
+      recordOperation({ operation: "remove", status: "succeeded", root_name: root.name, revision: root.revision });
+      remember("remove", request, fingerprint, 200, body);
+      return jsonResponse(200, body);
+    });
+  });
+
   api.on("GET", "/api/v1/scan-schedule", () => jsonResponse(200, library.scanSchedule));
   api.on("PUT", "/api/v1/scan-schedule", (request) => {
     const { enabled, hour } = request.body as ScanScheduleDTO;

@@ -13,7 +13,7 @@ type BaseProps = Omit<ComponentPropsWithRef<"button">, "className" | "style" | "
   size?: ButtonSize;
 };
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "icon";
+export type ButtonVariant = "primary" | "danger" | "secondary" | "outline" | "icon";
 export type ButtonSize = "md" | "sm";
 
 /** 让链接也有按钮外观（空状态里的“添加目录”这类导航入口）。导航仍用链接元素，不用 Button。 */
@@ -32,7 +32,7 @@ export function buttonClassName(variant: Exclude<ButtonVariant, "icon"> = "secon
  */
 type ButtonProps = BaseProps &
   (
-    | { variant?: "primary" | "secondary" | "outline"; icon?: ReactNode; label?: never; tooltip?: string; children?: ReactNode }
+    | { variant?: "primary" | "danger" | "secondary" | "outline"; icon?: ReactNode; label?: never; tooltip?: string; children?: ReactNode }
     | { variant: "icon"; icon: ReactNode; label: string; tooltip?: string; children?: never }
   );
 

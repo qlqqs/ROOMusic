@@ -9,6 +9,7 @@ import {
   decodeRootCreated,
   decodeRootExclusions,
   decodeRootList,
+  decodeRootRemoved,
   decodeRootOperationList,
   decodeRootScanInterval,
   decodeScan,
@@ -22,6 +23,7 @@ import {
   type RootCreatedDTO,
   type RootExclusionsDTO,
   type RootListItemDTO,
+  type RootRemovedDTO,
   type RootOperationDTO,
   type RootScanIntervalDTO,
   type ScanDTO,
@@ -59,7 +61,7 @@ export function folderPermissionIds(error: unknown): { uid: string; gid: string 
   return folderPermissionDecoder(errorBodyOf(error), "$").error.details;
 }
 
-// 目录的新增、停用与恢复都要求幂等键：同一个键、同一个请求体重放会得到第一次的响应，不会重复执行。
+// 目录的新增、停用、恢复与移除都要求幂等键：同一个键、同一个请求体重放会得到第一次的响应，不会重复执行。
 
 /** 新增目录（201）。path 是服务器上的绝对路径，必须在允许的音乐根目录内；已登记的路径返回已有目录。 */
 export function createRoot(path: string, idempotencyKey: string): Promise<ApiResponse<RootCreatedDTO>> {
@@ -83,6 +85,17 @@ export function restoreRoot(id: string, expectedRevision: number, idempotencyKey
   return apiRequest(
     { method: "POST", path: `/api/v1/library-roots/${id}/restore`, body: { expected_revision: expectedRevision }, idempotencyKey },
     decodeRootChanged,
+  );
+}
+
+/**
+ * 移除目录：只接受已停用的目录，必须带界面上看到的 revision。目录登记、其中的曲目与专辑及相关的收藏、歌单条目、播放记录一并删除，磁盘文件不动。
+ * 有扫描在运行时返回 409 scan_running，目录未停用或已变化时返回 409 revision_conflict。
+ */
+export function removeRoot(id: string, expectedRevision: number, idempotencyKey: string): Promise<ApiResponse<RootRemovedDTO>> {
+  return apiRequest(
+    { method: "DELETE", path: `/api/v1/library-roots/${id}`, body: { expected_revision: expectedRevision }, idempotencyKey },
+    decodeRootRemoved,
   );
 }
 
