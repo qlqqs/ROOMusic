@@ -5,6 +5,9 @@
         "capabilities": {
           "dsd": "none",
           "exclusive": false,
+          "group_protocols": [
+            "slimproto"
+          ],
           "max_channels": 2,
           "stream_formats": [
             {
@@ -39,6 +42,9 @@
         "capabilities": {
           "dsd": "none",
           "exclusive": false,
+          "group_protocols": [
+            "slimproto"
+          ],
           "max_channels": 2,
           "stream_formats": [
             {

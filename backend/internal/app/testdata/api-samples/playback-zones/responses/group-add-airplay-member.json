@@ -1,0 +1,106 @@
+{
+  "body": {
+    "device": {
+      "capabilities": {
+        "dsd": "none",
+        "exclusive": false,
+        "group_protocols": [
+          "airplay"
+        ],
+        "max_channels": 2,
+        "stream_formats": [
+          {
+            "codec": "alac",
+            "lossless": true,
+            "max_bit_depth": null,
+            "max_sample_rate": 44100,
+            "mime_type": "audio/alac"
+          }
+        ],
+        "volume": "number"
+      },
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "external_id": "airplay:02:00:00:00:00:02",
+      "format_declared": true,
+      "group": {
+        "role": "member",
+        "zone_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "kind": "airplay",
+      "last_seen_at": "2026-01-01T00:00:00Z",
+      "max_sample_rate": 44100,
+      "muted": false,
+      "name": "AirPlay 2",
+      "online": true,
+      "output_session_id": null,
+      "sync_delay_ms": 0,
+      "volume": 0.5,
+      "zone_id": "00000000-0000-4000-8000-000000000003"
+    },
+    "server_time": "2026-01-01T00:00:00Z",
+    "zone": {
+      "current": null,
+      "device_id": "00000000-0000-4000-8000-000000000004",
+      "event": null,
+      "failures": [],
+      "fault": null,
+      "group": {
+        "members": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "state": "waiting"
+          }
+        ]
+      },
+      "has_next": false,
+      "intent": "pause",
+      "mode": "sequential",
+      "next_stream": null,
+      "paused_at": "2026-01-01T00:00:00Z",
+      "position": {
+        "at": "2026-01-01T00:00:00Z",
+        "duration_seconds": null,
+        "seconds": 0,
+        "seekable": false
+      },
+      "queue_length": 0,
+      "queue_revision": 0,
+      "revision": 2,
+      "settings": {
+        "convolution": {
+          "before_peq": false,
+          "enabled": false,
+          "ir_id": null
+        },
+        "crossfade": false,
+        "crossfade_seconds": 5,
+        "downmix": {
+          "enabled": true
+        },
+        "gapless": true,
+        "headroom": {
+          "clip_indicator": false,
+          "db": -3,
+          "enabled": false
+        },
+        "leveling": "auto",
+        "peq": {
+          "bands": [],
+          "enabled": false,
+          "preamp_db": 0
+        },
+        "quality": "lossless",
+        "sample_rate": {
+          "custom_rate": null,
+          "filter": "linear_precise",
+          "strategy": "none"
+        }
+      },
+      "signal": null,
+      "status": "idle",
+      "stream": null,
+      "zone_id": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  "status": 200
+}

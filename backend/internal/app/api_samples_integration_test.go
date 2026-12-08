@@ -1975,6 +1975,9 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "upnp/") {
 		return recorder.scope == "upnp"
 	}
+	if name == "playback-zones/requests/group-add-airplay-member.json" || name == "playback-zones/responses/group-add-airplay-member.json" {
+		return recorder.scope == "airplay-group"
+	}
 	if strings.HasPrefix(name, "playback-zones/") {
 		return recorder.scope == "playback-zones"
 	}

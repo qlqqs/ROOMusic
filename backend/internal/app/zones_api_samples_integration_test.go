@@ -438,3 +438,32 @@ func (c zonesSampleCalls) groupSamples() {
 func (c zonesSampleCalls) commandError(name, id string, body map[string]any, status int) {
 	c.call("errors/"+name, "POST", "/zones/"+id+"/commands", body, status)
 }
+
+func TestPostgreSQLZonesAirPlayGroupAPISample(t *testing.T) {
+	f := newZonesSampleFixture(t)
+	samples := newAPISampleRecorder(t, f.integrationTestApplication)
+	samples.scope = "airplay-group"
+	samples.forbid(f.user.token)
+	c := zonesSampleCalls{t: t, f: f, samples: samples}
+	outputs := &zonestest.GroupOutputs{Service: f.service}
+	for i := 1; i <= 2; i++ {
+		outputs.Devices = append(outputs.Devices, zones.ManagedDevice{
+			Kind: "airplay", UDN: fmt.Sprintf("airplay:02:00:00:00:00:%02x", i), Name: fmt.Sprintf("AirPlay %d", i),
+			MaxSampleRate: 44100, FormatDeclared: true,
+			Capabilities: zones.Capabilities{
+				MaxChannels: 2, Volume: "number", DSD: "none",
+				StreamFormats: []zones.StreamFormatCapability{{Codec: "alac", MIMEType: "audio/alac", Lossless: true}},
+			},
+		})
+	}
+	f.service.SetManagedOutputs(outputs)
+	snapshot := zonesSampleDecode[zones.Snapshot](t, c.call("", "GET", "", nil, 200), 200)
+	devices := map[string]zones.Device{}
+	for _, d := range snapshot.Devices {
+		devices[d.ExternalID] = d
+	}
+	leader, member := devices[outputs.Devices[0].UDN], devices[outputs.Devices[1].UDN]
+	c.call("", "POST", "/devices/"+leader.DeviceID+"/activate", map[string]bool{"takeover": false}, 200)
+	c.call("group-add-airplay-member", "POST", "/zones/"+leader.ZoneID+"/group/members", map[string]any{"device_id": member.DeviceID, "takeover": false}, 200)
+	samples.finish()
+}

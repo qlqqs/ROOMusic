@@ -2,6 +2,7 @@
 
 import http.cookiejar
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -91,6 +92,10 @@ def setup(base):
 
 
 def library(admin, expected_titles=TRACKS):
+    # 单台与编组套件都只登记本次生成的曲库，文件已经写完。
+    finished = time.time() - 180
+    for track in (Path(os.environ["SLIMPROTO_WORK"]) / "music").glob("*.flac"):
+        os.utime(track, (finished, finished))
     admin.api("POST", "/api/v1/library-roots", {"path": "/music"})
     scan = admin.api("POST", "/api/v1/scans", {})
 

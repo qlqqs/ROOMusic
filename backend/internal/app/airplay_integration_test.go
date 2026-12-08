@@ -1,18 +1,23 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/textproto"
 	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +33,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
+	"github.com/qlqq/roomusic/backend/internal/zones/zonestest"
 )
 
 func advertiseAirPlayFixture(t *testing.T, entry mdns.Entry) func() {
@@ -272,5 +278,292 @@ func TestPostgreSQLAirPlayCredentialsEncryptedAndRestored(t *testing.T) {
 	mustExec(t, app, "UPDATE airplay_pairings SET credentials_ciphertext=$2 WHERE udn=$1", key, stored)
 	if _, err := keyStore().Load(ctx, key); !errors.Is(err, secret.ErrCannotOpen) {
 		t.Fatalf("损坏密文后错误 = %v", err)
+	}
+}
+
+// 租约测试只需一次明文 RAOP 会话。收到真实音频并完成 TEARDOWN 可区分自然结束与握手失败。
+type leaseReceiver struct {
+	key             string
+	audio, teardown <-chan struct{}
+}
+
+func groupLeaseReceiver(t *testing.T, id string, beforeRecord func()) leaseReceiver {
+	t.Helper()
+	listener := lanTestListener(t)
+	address := netip.MustParseAddrPort(listener.Addr().String())
+	udp, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(address.Addr(), 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := udp.LocalAddr().(*net.UDPAddr).Port
+	done := make(chan struct{})
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+		r := textproto.NewReader(bufio.NewReader(conn))
+		for {
+			line, err := r.ReadLine()
+			if err != nil {
+				return
+			}
+			h, err := r.ReadMIMEHeader()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if raw := h.Get("Content-Length"); raw != "" {
+				n, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if _, err := io.CopyN(io.Discard, r.R, n); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+			method, _, _ := strings.Cut(line, " ")
+			extra := ""
+			switch method {
+			case "SETUP":
+				extra = fmt.Sprintf("Session: lease-test\r\nTransport: RTP/AVP/UDP;server_port=%d;control_port=%d\r\n", port, port)
+			case "RECORD":
+				if beforeRecord != nil {
+					beforeRecord()
+				}
+				extra = "Audio-Latency: 11025\r\n"
+			}
+			if _, err := fmt.Fprintf(conn, "RTSP/1.0 200 OK\r\nCSeq: %s\r\n%sContent-Length: 0\r\n\r\n", h.Get("CSeq"), extra); err != nil {
+				t.Error(err)
+				return
+			}
+			if method == "TEARDOWN" {
+				close(done)
+				return
+			}
+		}
+	})
+	t.Cleanup(func() { listener.Close(); udp.Close(); workers.Wait() })
+	received := make(chan struct{})
+	workers.Go(func() {
+		b := make([]byte, 2048)
+		for {
+			n, _, err := udp.ReadFromUDP(b)
+			if err != nil {
+				return
+			}
+			if n > 12 && b[1]&0x7f == 96 {
+				close(received)
+				return
+			}
+		}
+	})
+	advertiseAirPlayFixture(t, mdns.Entry{Service: "_raop._tcp.local.", Instance: strings.ReplaceAll(id, ":", "") + "@Lease" + id[len(id)-2:], IP: address.Addr(), Port: address.Port(), TXT: map[string]string{"am": "ShairportSync", "et": "0"}})
+	return leaseReceiver{"airplay:" + id, received, done}
+}
+
+func TestPostgreSQLAirPlayGroupLeaseAfterPlaylistEnd(t *testing.T) {
+	f := newUPnPFixture(t, true)
+	a, b := f.createUser(t, "user"), f.createUser(t, "user")
+	tracks := f.tracks(t, 2)
+	zonesSampleDecode[devices.Settings](t, f.request(t, "PUT", upnpAdmin+"/settings", map[string]bool{"enabled": true, "upnp_enabled": false, "cast_enabled": false, "airplay_enabled": true}, &f.admin, nil), 200)
+	ready := make(chan struct{}, 2)
+	recordAck := make(chan struct{})
+	release := sync.OnceFunc(func() { close(recordAck) })
+	defer release()
+	beforeRecord := func() func() { return sync.OnceFunc(func() { ready <- struct{}{}; <-recordAck }) }
+	l := groupLeaseReceiver(t, "02:00:00:00:00:71", beforeRecord())
+	m := groupLeaseReceiver(t, "02:00:00:00:00:72", beforeRecord())
+	var leader, member, other zones.Device
+	f.wait(t, 8*time.Second, "两个账号收到设备公告", func() bool {
+		rows := f.snapshot(t, &a)
+		leader, _ = deviceFor(rows, l.key)
+		member, _ = deviceFor(rows, m.key)
+		other, _ = deviceFor(f.snapshot(t, &b), m.key)
+		return leader.Online && member.Online && other.Online
+	})
+	zonesSampleDecode[zones.DeviceResult](t, f.activate(t, &a, leader, false), 200)
+	zonesSampleDecode[zones.RegisterDeviceResult](t, f.request(t, "POST", zonesSamplePrefix+"/zones/"+leader.ZoneID+"/group/members", map[string]string{"device_id": member.DeviceID}, &a, nil), 200)
+	f.play(t, &a, leader, tracks)
+	for range 2 {
+		select {
+		case <-ready:
+		case <-time.After(2 * time.Second):
+			t.Fatal("主设备和成员未同时进入 RECORD")
+		}
+	}
+	tx, err := f.database.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM playback_zones WHERE id=$1 FOR UPDATE", leader.ZoneID); err != nil {
+		t.Fatal(err)
+	}
+	// RECORD 应答放行后让投影更新持锁一秒，首包应直接送到两台接收端。
+	release()
+	time.Sleep(time.Second)
+	for _, peer := range []leaseReceiver{l, m} {
+		select {
+		case <-peer.audio:
+		default:
+			t.Errorf("状态写入阻塞的一秒内 %s 未收到共同首包", peer.key)
+		}
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, 8*time.Second, "两台接收端起播", func() bool {
+		z := f.zone(t, &a, leader)
+		return z.Status == "playing" && z.Group != nil && len(z.Group.Members) == 1 && z.Group.Members[0].State == "active"
+	})
+	for _, done := range []<-chan struct{}{l.teardown, m.teardown} {
+		select {
+		case <-done:
+		case <-time.After(8 * time.Second):
+			t.Fatal("接收端未收齐音频首包和 TEARDOWN")
+		}
+	}
+	f.wait(t, 3*time.Second, "列表结束且成员 waiting", func() bool {
+		z := f.zone(t, &a, leader)
+		return z.Stream == nil && z.Intent == "pause" && z.Group != nil && len(z.Group.Members) == 1 && z.Group.Members[0] == (zones.GroupMemberState{DeviceID: member.DeviceID, State: "waiting"})
+	})
+	requireAPIError(t, f.activate(t, &b, other, false), 409, "device_busy")
+	zonesSampleDecode[zones.DeviceResult](t, f.activate(t, &b, other, true), 200)
+	row, ok := deviceFor(f.snapshot(t, &a), m.key)
+	if !ok || row.OccupiedBy == nil || row.OccupiedBy.UserID != b.id {
+		t.Fatalf("接管后成员占用 = %+v", row.OccupiedBy)
+	}
+}
+
+// 放行前，真实设备服务已归还占用，zones 仍持有移出预约且数据库关系尚在。
+type heldAirPlayRelease struct {
+	*devices.Service
+	released, commit chan struct{}
+}
+
+func (r *heldAirPlayRelease) ReleaseMember(ctx context.Context, userID, udn string) error {
+	if err := r.Service.ReleaseMember(ctx, userID, udn); err != nil {
+		return err
+	}
+	close(r.released)
+	select {
+	case <-r.commit:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type raopTestRenderer struct{ *zonestest.Renderer }
+type raopTestSession struct{ zones.RenderSession }
+
+func (s raopTestSession) Format() zones.StreamFormat {
+	return zones.StreamFormat{Codec: "alac", SampleRate: 44100, BitDepth: 16, Channels: 2}
+}
+func (r raopTestRenderer) Open(ctx context.Context, spec zones.RenderSpec) (zones.RenderSession, error) {
+	s, err := r.Renderer.Open(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return raopTestSession{s}, nil
+}
+
+func TestPostgreSQLAirPlayGroupRemovalDuringRejoin(t *testing.T) {
+	f := newZonesSampleFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	service := zones.NewService(f.database, zones.Options{Renderer: raopTestRenderer{f.renderer.Renderer}})
+	t.Cleanup(service.Close)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	lan := devices.NewService(ctx, f.database, logger, airplay.NewCredentialStore(f.database, nil), "")
+	lan.AttachOutput(service, "", "", logger)
+	r := &heldAirPlayRelease{lan, make(chan struct{}), make(chan struct{})}
+	service.SetManagedOutputs(r)
+	yes, no := true, false
+	if _, err := lan.UpdateSettings(ctx, devices.SettingsUpdate{Enabled: &yes, Shared: &yes, AirPlayEnabled: &yes, UPnPEnabled: &no, CastEnabled: &no, SlimProtoEnabled: &no}); err != nil {
+		t.Fatal(err)
+	}
+	leaderKey := groupLeaseReceiver(t, "02:00:00:00:00:73", nil).key
+	memberKey := groupLeaseReceiver(t, "02:00:00:00:00:74", nil).key
+	t.Cleanup(lan.Close)
+	a, b := f.user, f.createUser(t, "user")
+	var leader, member, other zones.Device
+	snapshot := func(userID string) zones.Snapshot {
+		s, err := service.Snapshot(ctx, userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for !leader.Online || !member.Online || !other.Online {
+		s := snapshot(a.id)
+		leader, _ = deviceFor(s, leaderKey)
+		member, _ = deviceFor(s, memberKey)
+		other, _ = deviceFor(snapshot(b.id), memberKey)
+		if !leader.Online || !member.Online || !other.Online {
+			select {
+			case <-ctx.Done():
+				t.Fatal("未发现两台合成 RAOP 接收端")
+			case <-time.After(40 * time.Millisecond):
+			}
+		}
+	}
+	if _, err := service.ActivateDevice(ctx, a.id, leader.DeviceID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AddGroupMember(ctx, a.id, leader.ZoneID, member.DeviceID, false); err != nil {
+		t.Fatal(err)
+	}
+	sub := service.Subscribe(a.id)
+	defer sub.Close()
+	removed := make(chan error, 1)
+	go func() { _, err := service.RemoveGroupMember(ctx, a.id, leader.ZoneID, member.DeviceID); removed <- err }()
+	select {
+	case <-r.released:
+	case err := <-removed:
+		t.Fatalf("未经过设备释放入口：%v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	release := sync.OnceFunc(func() { close(r.commit) })
+	defer release()
+	if _, err := service.Command(ctx, a.id, leader.ZoneID, zones.Command{Command: "play_tracks", TrackIDs: f.tracks[:1]}); err != nil {
+		t.Fatal(err)
+	}
+	// 认领失败时 runMember 发布 offline，证明借用已发生在提交屏障内。
+	var projection zones.Zone
+	for {
+		select {
+		case msg := <-sub.Events:
+			if msg.ApplyToOutput(&projection, leader.ZoneID, leader.DeviceID) && projection.Group != nil && len(projection.Group.Members) == 1 {
+				state := projection.Group.Members[0].State
+				if state == "active" {
+					t.Fatal("移出未提交时，旧主输出重新取得了成员")
+				}
+				if state == "offline" {
+					goto attempted
+				}
+			}
+		case <-ctx.Done():
+			t.Fatal("未观察到新流的重新认领结果")
+		}
+	}
+attempted:
+	release()
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	row, ok := deviceFor(snapshot(a.id), memberKey)
+	if !ok || row.Group != nil || row.OccupiedBy != nil {
+		t.Fatalf("提交后成员仍有组或占用：%+v", row)
+	}
+	if _, err := service.ActivateDevice(ctx, b.id, other.DeviceID, false); err != nil {
+		t.Fatalf("另一账号普通认领：%v", err)
 	}
 }

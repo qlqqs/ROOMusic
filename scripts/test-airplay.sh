@@ -9,19 +9,22 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 case "${1:-}" in
-  ""|--ptp) ;;
+  ""|--ptp|--group-only) ;;
   --production)
     : "${2:?需要本次演练构建的生产镜像标签}"
     export AIRPLAY_PRODUCTION_IMAGE="$2"
     ;;
-  *) echo "用法：$0 [--ptp | --production 本地生产镜像]" >&2; exit 2 ;;
+  *) echo "用法：$0 [--group-only | --ptp | --production 本地生产镜像]" >&2; exit 2 ;;
 esac
 
 export AIRPLAY_WORK="$work" AIRPLAY_PROBE="$work/airplay-probe"
 export AIRPLAY_FFMPEG
 AIRPLAY_FFMPEG=$("$root/scripts/ffmpeg-pinned.sh")
-(cd "$root/backend" && CGO_ENABLED=0 GOOS=linux mise exec -- go build -o "$work/" ./cmd/airplay-probe ./cmd/roomusic ./cmd/roomusic-ptp ./cmd/roomusic-fake-cast)
-python3 "$root/scripts/airplay/playback.py" generate "$work/music" "$AIRPLAY_FFMPEG"
+commands=(./cmd/roomusic ./cmd/roomusic-ptp)
+if [[ ${1:-} != --group-only ]]; then
+  commands+=(./cmd/airplay-probe ./cmd/roomusic-fake-cast)
+fi
+(cd "$root/backend" && CGO_ENABLED=0 GOOS=linux mise exec -- go build -o "$work/" "${commands[@]}")
 
 project_empty() {
   local label="label=com.docker.compose.project=$1"
@@ -179,6 +182,18 @@ if first is not None:
 # 上游 Docker Hub 的 5.6.3 与 5.6.3-classic 多架构镜像。
 # 每一轮都有独立网络，nqptp 在接收端容器内绑定 UDP 319/320。
 receiver2=mikebrady/shairport-sync@sha256:8ae074fc6ca71dc9e52789afc21e59319d878efe5b06d2ac4e9a08db78ad329c
+group_status=0
+if [[ $# == 0 || ${1:-} == --group-only ]]; then
+  suffix=${work##*.}
+  group_project="roomusic-compose-test-airplay-${suffix,,}-group"
+  project_empty "$group_project"
+  AIRPLAY_TEST_IMAGE="$receiver2" bash "$root/scripts/airplay/test-group.sh" "$group_project" || group_status=$?
+  project_empty "$group_project"
+  if [[ ${1:-} == --group-only ]]; then exit "$group_status"; fi
+fi
+python3 "$root/scripts/airplay/playback.py" generate "$work/music" "$AIRPLAY_FFMPEG"
+# 合成曲库已经写完，越过扫描器等待文件写入的两分钟窗口。
+touch -d '3 minutes ago' "$work"/music/*.flac
 run_fixture airplay2 ROOMusic-AirPlay2 "$receiver2" ptp
 [[ "${1:-}" == --ptp ]] && exit 0
 run_fixture airplay2 ROOMusic-AirPlay2 "$receiver2" occupied
@@ -224,3 +239,4 @@ if [[ $(docker version --format '{{.Server.Arch}}') == amd64 ]]; then
 else
   echo '第三个原生接收端镜像仅提供 linux/amd64，本次仅验证了上方两个多架构接收端。'
 fi
+exit "$group_status"

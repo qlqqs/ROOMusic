@@ -318,3 +318,45 @@ func TestPostgreSQLZonesGroupHTTPValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgreSQLZonesAirPlayGroupMembershipAndRestart(t *testing.T) {
+	f := newControlFixture(t)
+	user := f.user(t, "user")
+	outputs, devices := installGroupOutputs(t, f, user,
+		managedGroupDevice(1, "airplay", "number", 1), managedGroupDevice(2, "airplay", "number", 1),
+		managedGroupDevice(3, "slimproto", "number", 1))
+	leader, member, other := devices[0], devices[1], devices[2]
+	group := "/zones/" + leader.ZoneID + "/group/members"
+	controlDecode[zones.DeviceResult](t, f.request(t, user, "POST", "/devices/"+leader.DeviceID+"/activate", map[string]bool{}, controlOrigin), 200)
+	groupHTTPError(t, f.request(t, user, "POST", group, map[string]string{"device_id": other.DeviceID}, controlOrigin), 409, "group_unsupported")
+	result := controlDecode[zones.RegisterDeviceResult](t, f.request(t, user, "POST", group, map[string]string{"device_id": member.DeviceID}, controlOrigin), 200)
+	if result.Device.Group == nil || result.Device.Group.Role != "member" || result.Device.Group.ZoneID != leader.ZoneID || outputs.MemberLeader(member.ExternalID) != leader.DeviceID {
+		t.Fatalf("AirPlay 成员归属错误：%+v", result.Device)
+	}
+	const delay = -125
+	tuned := controlDecode[zones.DeviceResult](t, f.request(t, user, "PUT", "/devices/"+member.DeviceID+"/sync-delay", map[string]int{"sync_delay_ms": delay}, controlOrigin), 200)
+	if tuned.Device.SyncDelayMS == nil || *tuned.Device.SyncDelayMS != delay {
+		t.Fatalf("同步微调 = %+v", tuned.Device)
+	}
+	f.service.Close()
+	restarted := zones.NewService(f.db, zones.Options{Now: f.clock.current, AfterFunc: f.clock.after})
+	t.Cleanup(restarted.Close)
+	restarted.SetManagedOutputs(&zonestest.GroupOutputs{Service: restarted, Devices: outputs.Devices})
+	snapshot, err := restarted.Snapshot(t.Context(), user.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	membership := groupSnapshotZone(t, snapshot, leader.ZoneID).Group
+	if membership == nil || len(membership.Members) != 1 || membership.Members[0] != (zones.GroupMemberState{DeviceID: member.DeviceID, State: "waiting"}) {
+		t.Fatalf("重启后成员 = %+v", membership)
+	}
+	for _, d := range snapshot.Devices {
+		if d.DeviceID == member.DeviceID {
+			if d.Group == nil || d.Group.ZoneID != leader.ZoneID || d.SyncDelayMS == nil || *d.SyncDelayMS != delay {
+				t.Fatalf("重启后成员归属与微调 = %+v", d)
+			}
+			return
+		}
+	}
+	t.Fatal("重启后缺少 AirPlay 成员设备行")
+}

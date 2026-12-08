@@ -61,6 +61,33 @@ func TestAirPlayDiscoveryMergesAndExpiresAnnouncements(t *testing.T) {
 	}
 }
 
+func TestAirPlayManualRAOPWithOnlyNativeAnnouncement(t *testing.T) {
+	native := nativeAnnouncement()
+	d, _ := parseEntry(native)
+	d.RAOPAddress = "192.168.44.2:5000"
+	d.RAOPEncryption = "0,1"
+	r := NewRegistry()
+	r.receive(native)
+	r.Remember(d)
+	got, _ := r.Lookup(d.Key)
+	if got.RAOPAddress != d.RAOPAddress || got.RAOPEncryption != d.RAOPEncryption {
+		t.Fatalf("手动探测的 RAOP 端点丢失：%+v", got)
+	}
+	native.Port++
+	r.receive(native)
+	got, _ = r.Lookup(d.Key)
+	if got.RAOPAddress != "" {
+		t.Fatalf("新端点沿用了旧的 RAOP 地址：%+v", got)
+	}
+	native.Port--
+	r.receive(native)
+	r.remember(d, time.Now().Add(-time.Second))
+	got, _ = r.Lookup(d.Key)
+	if got.RAOPAddress != "" {
+		t.Fatalf("过期的手动 RAOP 地址仍可用：%+v", got)
+	}
+}
+
 func TestAirPlayDiscoveryValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name string

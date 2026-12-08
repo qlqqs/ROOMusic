@@ -1,0 +1,46 @@
+x-capture: &capture
+  image: nicolaka/netshoot@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+  entrypoint: ["/bin/sh", "-ec"]
+  command:
+    - >-
+      exec tcpdump -i eth0 -p -nn -s 128 -U -Z nobody -w "/capture/$$PLAYER.pcap"
+      "src host $$SENDER_IP and udp and (udp[9] & 0x7f = 96 or udp[9] = 212 or udp[9] = 215 or udp[9] = 214)"
+  cap_drop: [ALL]
+  cap_add: [NET_RAW, SETGID, SETUID]
+  read_only: true
+  stop_signal: SIGINT
+  volumes:
+    - ${AIRPLAY_CAPTURE_DIR:?}:/capture
+
+services:
+  capture-classic:
+    <<: *capture
+    network_mode: service:classic
+    environment: {PLAYER: classic, SENDER_IP: "${AIRPLAY_SENDER_IP:-}"}
+  capture-receiver:
+    <<: *capture
+    network_mode: service:receiver
+    environment: {PLAYER: receiver, SENDER_IP: "${AIRPLAY_SENDER_IP:-}"}
+  capture-member:
+    <<: *capture
+    network_mode: service:member
+    environment: {PLAYER: member, SENDER_IP: "${AIRPLAY_SENDER_IP:-}"}
+  app:
+    ports: ["0.0.0.0::8080"]
+    volumes:
+      - ${AIRPLAY_TEST_DIR:?}/music:/music:ro
+  member:
+    extends:
+      file: compose.yaml
+      service: receiver
+    command: ["--service-type", "airplay2", "-a", "ROOMusic-Group-Member", "-vv", "--statistics", "-o", "pipe"]
+    volumes:
+      - ${AIRPLAY_TEST_DIR:?}/member.fifo:/tmp/roomusic-audio
+  classic:
+    extends:
+      file: compose.yaml
+      service: receiver
+    image: mikebrady/shairport-sync@sha256:364779d502857a88fc7a88068f6f1b85b4bfa1e04ffca34787f6621c7bb35554
+    command: ["--service-type", "classic", "-a", "ROOMusic-Group-Classic", "-vvv", "--statistics", "-o", "pipe"]
+    volumes:
+      - ${AIRPLAY_TEST_DIR:?}/classic.fifo:/tmp/roomusic-audio

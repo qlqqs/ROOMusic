@@ -4,6 +4,7 @@
       "capabilities": {
         "dsd": "none",
         "exclusive": false,
+        "group_protocols": [],
         "max_channels": 2,
         "stream_formats": [],
         "volume": "number"

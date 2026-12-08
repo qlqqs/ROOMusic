@@ -29,6 +29,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/bplist"
+	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtp"
 	"github.com/qlqq/roomusic/backend/internal/devices/lan"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
@@ -36,7 +37,7 @@ import (
 )
 
 func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
-	receiver := newFallbackReceiver(t)
+	receiver := newFallbackReceiver(t, nil).address
 	var available atomic.Bool
 	available.Store(true)
 	clock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -131,7 +132,17 @@ func (logs fallbackLogSink) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func newFallbackReceiver(t *testing.T) string {
+type nativeAudioStream struct {
+	socket *net.UDPConn
+	key    []byte
+}
+
+type fallbackReceiver struct {
+	address string
+	streams chan nativeAudioStream
+}
+
+func newFallbackReceiver(t *testing.T, beforeReply func(fallbackRequest)) *fallbackReceiver {
 	t.Helper()
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -151,6 +162,18 @@ func newFallbackReceiver(t *testing.T) string {
 		events, err := net.Listen("tcp4", bind)
 		if err != nil {
 			t.Fatal(err)
+		}
+		receiver := &fallbackReceiver{address: control.Addr().String(), streams: make(chan nativeAudioStream, 8)}
+		openStream := func(description map[string]any) (int, error) {
+			addr := net.UDPAddrFromAddrPort(netip.AddrPortFrom(prefix.Addr(), 0))
+			conn, err := net.ListenUDP("udp4", addr)
+			if err != nil {
+				return 0, err
+			}
+			t.Cleanup(func() { conn.Close() })
+			key, _ := description["shk"].([]byte)
+			receiver.streams <- nativeAudioStream{conn, key}
+			return conn.LocalAddr().(*net.UDPAddr).Port, nil
 		}
 		var workers sync.WaitGroup
 		workers.Go(func() {
@@ -175,17 +198,17 @@ func newFallbackReceiver(t *testing.T) string {
 				workers.Go(func() {
 					defer conn.Close()
 					_ = conn.SetDeadline(time.Now().Add(12 * time.Second))
-					if err := serveFallbackReceiver(conn, events.Addr().(*net.TCPAddr).Port); err != nil && !errors.Is(err, io.EOF) {
+					if err := serveFallbackReceiver(conn, events.Addr().(*net.TCPAddr).Port, beforeReply, openStream); err != nil && !errors.Is(err, io.EOF) {
 						t.Errorf("合成 AirPlay 接收端：%v", err)
 					}
 				})
 			}
 		})
 		t.Cleanup(func() { control.Close(); events.Close(); workers.Wait() })
-		return control.Addr().String()
+		return receiver
 	}
 	t.Skip("AirPlay 协商需要本机局域网 IPv4 地址")
-	return ""
+	return nil
 }
 
 type fallbackRequest struct {
@@ -222,7 +245,7 @@ func writeFallbackReply(w io.Writer, protocol, seq string, body []byte) error {
 	return err
 }
 
-func serveFallbackReceiver(conn net.Conn, eventPort int) error {
+func serveFallbackReceiver(conn net.Conn, eventPort int, beforeReply func(fallbackRequest), openStream func(map[string]any) (int, error)) error {
 	plain := bufio.NewReader(conn)
 	reader := textproto.NewReader(plain)
 	secret, err := pairFallbackReceiver(reader, conn)
@@ -239,6 +262,9 @@ func serveFallbackReceiver(conn net.Conn, eventPort int) error {
 		if err != nil {
 			return err
 		}
+		if beforeReply != nil {
+			beforeReply(req)
+		}
 		method, _, _ := strings.Cut(req.line, " ")
 		var response map[string]any
 		switch method {
@@ -249,12 +275,17 @@ func serveFallbackReceiver(conn net.Conn, eventPort int) error {
 			if err := bplist.Unmarshal(req.body, &setup); err != nil {
 				return err
 			}
-			if _, stream := setup["streams"]; stream {
-				response = map[string]any{"streams": []any{map[string]any{"dataPort": 49000, "controlPort": 49001}}}
+			if streams, ok := setup["streams"].([]any); ok && len(streams) == 1 {
+				description := streams[0].(map[string]any)
+				port, err := openStream(description)
+				if err != nil {
+					return err
+				}
+				response = map[string]any{"streams": []any{map[string]any{"dataPort": port, "controlPort": port}}}
 			} else {
 				response = map[string]any{"eventPort": eventPort}
 			}
-		case "RECORD", "SETPEERS", "POST", "TEARDOWN":
+		case "RECORD", "SETPEERS", "POST", "TEARDOWN", "SET_PARAMETER", "FLUSH":
 		default:
 			return fmt.Errorf("意外请求 %q", req.line)
 		}
@@ -416,4 +447,164 @@ func (r *fallbackRecords) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+func TestAirPlayGroupOpeningWaitsForInitialVolume(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprint(late), func(t *testing.T) {
+			received, ack := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(ack) })
+			address := newFallbackReceiver(t, func(req fallbackRequest) {
+				if strings.HasPrefix(req.line, "SET_PARAMETER ") && bytes.HasPrefix(req.body, []byte("volume:")) {
+					close(received)
+					<-ack
+				}
+			})
+			f := newPacerFixture(t)
+			g := f.g
+			g.ctx, g.stop = context.WithCancel(t.Context())
+			defer g.close()
+			defer unblock()
+			g.borrow = func(ctx context.Context, row zones.GroupMember) (*deviceOutput, error) {
+				return &deviceOutput{ctx: ctx, manager: &outputManager{}, borrowed: make(chan struct{}), device: Device{UDN: row.UDN, Capabilities: Capabilities{AirPlay: &airplay.Info{AirPlayAddress: address.address}}}}, nil
+			}
+			const id = "volume-member"
+			g.startWindow()
+			g.reconcile([]zones.GroupMember{{DeviceID: id, UDN: "airplay:02:00:00:00:00:78", Volume: 0.35, MaxSampleRate: 44100}}, true)
+			select {
+			case <-received:
+			case e := <-g.events:
+				t.Fatalf("音量应答前投递就绪状态 %s", e.state)
+			case <-time.After(2 * time.Second):
+				t.Fatal("未收到成员音量请求")
+			}
+			select {
+			case e := <-g.events:
+				t.Fatalf("音量阻塞时成员状态 %s", e.state)
+			default:
+			}
+			if !late {
+				unblock()
+			}
+			if err := g.waitReady(); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.states[id]; (late && got != "waiting") || (!late && got != "active") {
+				t.Fatalf("窗口结束后状态 %s", got)
+			}
+			if err := g.write(make([]byte, len(g.silence))); err != nil {
+				t.Fatal(err)
+			}
+			if late {
+				unblock()
+				select {
+				case e := <-g.events:
+					if err := g.onMember(e, false); err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(time.Second):
+					t.Fatal("音量应答后未收到就绪事件")
+				}
+				if g.members[id].track.first != rtp.FramesPerPacket {
+					t.Fatal("超时成员加入时的内容起点错误")
+				}
+			}
+		})
+	}
+}
+
+func TestAirPlayGroupNextStreamReborrowsSlowMember(t *testing.T) {
+	teardown, ack := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(ack) })
+	firstTeardown := sync.OnceFunc(func() {
+		close(teardown)
+		<-ack
+	})
+	slowReceiver := newFallbackReceiver(t, func(req fallbackRequest) {
+		if strings.HasPrefix(req.line, "TEARDOWN ") {
+			firstTeardown()
+		}
+	})
+	healthyReceiver := newFallbackReceiver(t, nil)
+	f := newPacerFixture(t)
+	g := f.g
+	g.ctx, g.stop = context.WithTimeout(t.Context(), 8*time.Second)
+	manager := &outputManager{owners: map[string]*deviceOutput{}}
+	service := &Service{output: manager}
+	leader := &deviceOutput{ctx: g.ctx, deviceID: "leader"}
+	defer manager.finishMembers(leader)
+	defer g.close()
+	defer unblock()
+	roster := []zones.GroupMember{
+		{DeviceID: "slow", UDN: "airplay:02:00:00:00:00:86", Fixed: true, MaxSampleRate: 44100},
+		{DeviceID: "healthy", UDN: "airplay:02:00:00:00:00:87", Fixed: true, MaxSampleRate: 44100},
+	}
+	for i, receiver := range []*fallbackReceiver{slowReceiver, healthyReceiver} {
+		row := roster[i]
+		device := Device{Kind: "airplay", UDN: row.UDN, Capabilities: Capabilities{AirPlay: &airplay.Info{AirPlayAddress: receiver.address}}}
+		if err := manager.claimMember(leader, row.DeviceID, device); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slowBorrows := make(chan struct{}, 2)
+	g.borrow = func(ctx context.Context, row zones.GroupMember) (*deviceOutput, error) {
+		if row.DeviceID == "slow" {
+			slowBorrows <- struct{}{}
+		}
+		return service.borrowMember(ctx, leader, row, false)
+	}
+	g.startWindow()
+	g.reconcile(roster, true)
+	if err := g.waitReady(); err != nil || f.states["slow"] != "active" || f.states["healthy"] != "active" {
+		t.Fatalf("初次借用：%v，状态 %v", err, f.states)
+	}
+	<-slowBorrows
+	<-slowReceiver.streams
+	healthy := <-healthyReceiver.streams
+	slow := g.members["slow"]
+	blocked := make(chan struct{})
+	g.enqueue(slow, func(ctx context.Context, _ airplayGroupSender) error {
+		close(blocked)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	<-blocked
+	const n = rtp.FramesPerPacket
+	write := func(index int) []byte {
+		t.Helper()
+		pcm := framePCM(uint32(index*n+1), n, 4)
+		if err := g.write(pcm); err != nil {
+			t.Fatal(err)
+		}
+		healthy.expectPCM(t, pcm, 16)
+		return pcm
+	}
+	// 堵住一个成员的发送请求，直到它的队列被连续音频包填满。
+	count := cap(slow.jobs) + 1
+	for i := range count {
+		write(i)
+	}
+	if f.states["slow"] != "dropped" {
+		t.Fatalf("发送队列溢出后慢成员状态 %s", f.states["slow"])
+	}
+	select {
+	case <-teardown:
+	case <-time.After(time.Second):
+		t.Fatal("慢成员请求未随队列取消，或未关闭旧会话")
+	}
+	g.startWindow()
+	g.reconcile(roster, true)
+	select {
+	case <-slowBorrows:
+	case <-time.After(time.Second):
+		t.Fatal("下一流没有重新借用该成员")
+	}
+	// 旧会话仍在等应答，另一成员已经收到下一个完整包。
+	write(count)
+	unblock()
+	if err := g.waitReady(); err != nil || f.states["slow"] != "active" {
+		t.Fatalf("旧会话关闭后本流重新借用失败：%v，状态 %v", err, f.states)
+	}
+	joined := <-slowReceiver.streams
+	joined.expectPCM(t, write(count+1), 16)
 }
