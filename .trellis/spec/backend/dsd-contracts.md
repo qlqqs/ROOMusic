@@ -27,6 +27,8 @@
 
 DSD 的 `sample_rate` 为 2822400 等文件采样率，`bit_depth=1`，`bitrate` 沿用既有 kbps 单位，为 `floor(sample_rate×channels/1000)`；DST 改用 `estimatedBitrateKbps(文件大小, 时长)`，与 FLAC 相同。指纹类型由 `dsdFingerprint` 按容器与编码一处决定，DST 哈希 `DST ` 块负载。指纹复用纯包的负载流式哈希，不包含标签。新增缓存版本为 `c2.f1`，不使其他格式缓存失效。普通扫描及 CUE 父解析均将不支持编码哨兵转成 `unsupported_format`；其他错误保留 `parse_failure` 与既有保住来源规则。CUE 扩展名回退表包含 `.dsf/.dff`。
 
+DFF（原始 DSD 与 DST）从文件顶层或 `PROP`（类型为 `SND `）的直接子块读取 `ID3 `。两处都有时只读取顶层 `ID3 `，同一位置出现重复块则报错。`RawTags` 只收录选中的 ID3 帧及 `DIIN` 的原始文本标签，`DIIN` 的 `DITI` 和 `DIAR` 分别补齐空缺的标题和艺人。
+
 渲染表新增 `dsf_id3/dsf`、`dff_diin/dff`、`cue_virtual/dsf`、`cue_virtual/dff` 四行，均为 `derived/audio/flac`。整体渲染未装配时仍返回空表；原始 DSD 与 DST 都不依赖 ffmpeg 的 DSD decoder 清单。安全打开之后重新 Probe 并校验容器、采样率、声道、位深及支持倍率；DST 由 `dsdio.Reader` 内部解码，不转交 ffmpeg，界面与接口不区分 DST，codec 仍为 `dff`。
 
 ### DST 压缩 DFF
@@ -36,7 +38,7 @@ DSD 的 `sample_rate` 为 2822400 等文件采样率，`bit_depth=1`，`bitrate`
 - 位流：帧尾之后按零位读出（算术解码合法预读），累计超过 32 位（`maxPaddingBits`）才是截断。未压缩帧负载必须正好一帧，不补静音。DSTF 负载超过 `2×(一帧未压缩字节+1)` 视为损坏（分配保护）。
 - 定位：帧之间无状态，跳转直接解目标帧。`DSTI` 项数等于 `DSTFrames`、偏移指向 DSTF 负载（DSDIFF 1.5 §3.5）且首末帧块头核对通过才采用，中间帧每次使用前核对 12 字节块头；任一不符就丢弃索引，从已知位置遍历 DSTF 并把帧范围缓存在 Reader。DSTF 少于 `FRTE` 时读到缺失帧返回 `io.ErrUnexpectedEOF`。
 - 已入库 DST 曲目在扫描阶段不解码；坏帧在播放时走读取失败（`decode_failed`），分析记失败。
-- 补扫不靠解析版本：旧版判为不支持的 DST 文件不写解析缓存、诊断不进目录签名，因此目录未变也会被重读入库。`.dff` 解析版本保持 2；只有未压缩 DFF 的解析结果变化时才升，升版本会让每个根首次增量扫描退回整根扫描（`scan_dir_states.go` 的版本摘要含全部格式）。
+- 旧版判为不支持的 DST 文件补扫不靠解析版本。这些文件不写解析缓存、诊断不进目录签名，因此目录未变也会被重读入库。读取 `PROP` 内的 ID3 改变了解析结果，`.dff` 解析版本从 2 升至 3，升级后每个根首次增量扫描会退回整根扫描（`scan_dir_states.go` 的版本摘要含全部格式）。
 
 ### CUE、来源时钟与生命周期
 
