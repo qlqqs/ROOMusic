@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	170: sonosRollbackFixture,
 	169: `INSERT INTO steward_access_tokens(id,user_id,name,scope,token_hash,token_tail)
  VALUES('f1690000-0000-4000-8000-000000000004','f1690000-0000-4000-8000-000000000001','合成上传令牌','upload',decode(repeat('22',32),'hex'),'test');
  UPDATE upload_batches SET token_id='f1690000-0000-4000-8000-000000000004', token_name='合成上传令牌'
@@ -452,6 +453,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 170 {
+				rollbackExec(t, db, sonosRollbackSeed)
+			}
 			if m.Version == 169 {
 				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role)
  VALUES('f1690000-0000-4000-8000-000000000001','upload-roundtrip','synthetic','admin');
@@ -959,6 +963,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 && m.Version != 131 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 170 {
+				mergeSonosRollbackFixture(t, db)
+			}
 			if m.Version == 149 {
 				var invalid bool
 				err := db.QueryRowContext(t.Context(), `SELECT disabled_reason='invalid_manifest' AND manifest='{}'::jsonb
@@ -1055,6 +1062,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, externalSnapshotsRollbackUpgradeData)
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 170 {
+				checkSonosRollbackGroup(t, db)
+				// 编组建于 0170。核对其改指在回退后仍保留，再逐行比对所有 0169 数据。
+				rollbackExec(t, db, `DELETE FROM playback_group_members WHERE device_id='d1700000-0000-4000-8000-000000000001'`)
+			}
 			if m.Version == 155 {
 				var stopped bool
 				err := db.QueryRow(`SELECT state='failed' AND stage='done' AND finished_at IS NOT NULL AND reason IS NOT NULL

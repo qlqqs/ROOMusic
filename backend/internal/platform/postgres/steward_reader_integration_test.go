@@ -482,6 +482,9 @@ var stewardReaderAllowedColumns = map[string]string{
 	"scan_candidate_states.candidate_key":        "扫描候选匹配标识",
 	"scan_observations.candidate_key":            "扫描候选匹配标识",
 	"scrobble_receipts.request_key":              "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
+	"sonos_device_aliases.airplay_key":           "Sonos 设备关联的局域网 AirPlay 接收端标识",
+	"sonos_device_aliases.sonos_key":             "局域网 Sonos 设备标识",
+	"sonos_device_aliases.upnp_key":              "Sonos 设备关联的局域网 UPnP 渲染器标识",
 	"source_plugins.manifest_hash":               "插件清单与程序的完整性校验",
 	"source_plugins.wasm_hash":                   "插件清单与程序的完整性校验",
 	"steward_access_tokens.token_tail":           "管理界面显示的访问令牌末四位",
@@ -493,5 +496,7 @@ var stewardReaderAllowedColumns = map[string]string{
 	"steward_plan_items.idempotency_key":         "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
 	"steward_tool_calls.idempotency_key":         "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
 	"track_external_lyrics.content_hash":         "封面或歌词内容去重和完整性校验",
+	"upload_batches.token_id":                    "上传令牌记录的 UUID 外键，不含令牌值",
+	"upload_batches.token_name":                  "创建上传批次时的令牌名称快照，不含令牌值",
 	"upload_files.hash_state":                    "分块上传的文件散列进度",
 }

@@ -216,8 +216,8 @@ it("从插件菜单撤销该插件的自动修改，再查看按插件来源筛�
   expect(new URLSearchParams(history.location.search).get("provider")).toBe(source.id);
   expect(await screen.findByText(`只显示来自 ${installed.manifest.id} 的自动整理的记录。`)).toBeTruthy();
   expect(await screen.findByText("共 1 条记录")).toBeTruthy();
-  expect(screen.getByText(`自动整理 · ${installed.manifest.id}`)).toBeTruthy();
-  expect(screen.queryByText("自动整理 · LRCLIB")).toBeNull();
+  expect(screen.getByRole("img", { name: `自动整理 · ${installed.manifest.id}` })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: "自动整理 · LRCLIB" })).toBeNull();
 });
 
 it("取消预检确认后不安装，同一个 ZIP 可以再次预检", async () => {

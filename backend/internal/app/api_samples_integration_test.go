@@ -571,8 +571,6 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 
 	// 播放历史（阶段 P）：放在最后，用管理员自己的历史。
 	recordListeningSamples(t, application, samples, call, admin)
-	recordHistorySamples(t, samples)
-	recordSearchSamples(t, samples)
 	// 字段修正（M3）：修正会改变这张专辑的有效值，所以放在所有其他样本之后。
 	recordCorrectionSamples(t, application, samples, call, admin)
 	// 人工归组（M3）：移动合成的 CUE 专辑，放在最后。
@@ -581,9 +579,6 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordOperationSamples(t, application, samples, call, admin)
 	// 默认版本（M4）：它改变这张专辑的代表版本，并新增专辑目标的记录，所以放在上面的样本之后，已有样本不受影响。
 	recordGroupDefaultSamples(t, application, samples, call, admin)
-	// 核对问题（M4 第二项）：新建一张有问题的合成专辑，放在最后，已有样本不受影响。
-	recordIssueReviewSamples(t, samples)
-	recordReleaseArtworkSamples(t, samples)
 	recordAudioAnalysisSamples(t, application, samples, call, admin)
 	// 改路径样本放在最后，不改变之前的目录、操作记录与扫描样本。
 	recordRootRelocateSamples(t, application, samples, call, admin, rootB)
@@ -593,19 +588,44 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	recordReleaseMergeSamples(t, application, samples, call, admin)
 	recordLocalGroupingSample(t, application, samples, call, admin)
 
-	recordCurationSamples(t, samples)
-	recordRedoSamples(t, samples)
-	recordExternalCurationSamples(t, samples)
-	recordCurationCLinkSamples(t, samples)
-	recordReleaseMatchResultSamples(t, samples)
-	recordConflictExternalMatchSamples(t, samples)
-	recordReleaseGroupFallbackSamples(t, samples)
-	recordManualArtistWebSearchSamples(t, samples)
-	recordProgramMatchSamples(t, samples)
-	recordMatchListCoverageSamples(t, samples)
-	recordRelaxedMatchSamples(t, samples)
-	recordAlbumRetryProgressSample(t, samples)
-	recordModelQuotaProgressSample(t, samples)
+	// 每组使用自己的夹具。串行子测试在下一组开始前停止后台任务、关闭连接池并删除 schema。
+	groups := []struct {
+		name   string
+		record func(*testing.T, *apiSampleRecorder)
+	}{
+		{"history", recordHistorySamples},
+		{"search", recordSearchSamples},
+		{"provenance", recordProvenanceSamples},
+		{"issue-review", recordIssueReviewSamples},
+		{"release-artwork", recordReleaseArtworkSamples},
+		{"curation", recordCurationSamples},
+		{"redo", recordRedoSamples},
+		{"external-curation", recordExternalCurationSamples},
+		{"curation-c-links", recordCurationCLinkSamples},
+		{"release-match-results", recordReleaseMatchResultSamples},
+		{"conflict-external-match", recordConflictExternalMatchSamples},
+		{"release-group-fallback", recordReleaseGroupFallbackSamples},
+		{"manual-artist-web-search", recordManualArtistWebSearchSamples},
+		{"program-match", recordProgramMatchSamples},
+		{"match-list-coverage", recordMatchListCoverageSamples},
+		{"relaxed-match", recordRelaxedMatchSamples},
+		{"album-retry-progress", recordAlbumRetryProgressSample},
+		{"model-quota-progress", recordModelQuotaProgressSample},
+	}
+	completed := 0
+	for _, group := range groups {
+		if !t.Run(group.name, func(t *testing.T) {
+			samples.t = t
+			group.record(t, samples)
+			completed++
+		}) {
+			return
+		}
+	}
+	if completed != len(groups) {
+		t.Skip("完整比对或重写样本需要运行全部样本组")
+	}
+	samples.t = t
 	samples.finish()
 }
 
@@ -1310,7 +1330,6 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 // 以及无效修正、没有变化与过期版本三种错误。素材是 recordAlbumDetailSamples 扫描出的合成双碟专辑。
 func recordCorrectionSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
-	recordProvenanceSamples(t, samples)
 	var releaseID string
 	if err := application.database.QueryRow(`SELECT id::text FROM releases WHERE title='Sample Symphonies'`).Scan(&releaseID); err != nil {
 		t.Fatalf("read the release to correct: %v", err)
