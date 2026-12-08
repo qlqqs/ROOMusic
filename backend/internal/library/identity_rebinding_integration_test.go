@@ -232,6 +232,29 @@ func TestPostgreSQLMovedFileKeepsTrackIdentity(t *testing.T) {
 	requireNoMissingTracks(t, fixture, root.ID)
 }
 
+func seedSwapFavorite(t *testing.T, fixture *libraryFixture, trackID string) string {
+	t.Helper()
+	userID := uuid.New()
+	if _, err := fixture.database.Exec(`INSERT INTO users(id,username,password_hash) VALUES($1::uuid,'swap-listener','fixture')`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.database.Exec(`INSERT INTO favorite_tracks(user_id,track_id) VALUES($1::uuid,$2::uuid)`, userID, trackID); err != nil {
+		t.Fatal(err)
+	}
+	return userID
+}
+
+func requireSwappedSourcesAndFavorite(t *testing.T, fixture *libraryFixture, rootID, userID, favoriteTrack, favoritePath, otherTrack, otherPath string) {
+	t.Helper()
+	for path, id := range map[string]string{favoritePath: favoriteTrack, otherPath: otherTrack} {
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE id=$1::uuid AND source_root_id=$2::uuid
+			AND relative_path=$3 AND source_identity=$4 AND source_status='present'`, 1, id, rootID, path, rootID+":physical:v1:"+path)
+	}
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM favorite_tracks WHERE user_id=$1::uuid`, 1, userID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM favorite_tracks f JOIN tracks t ON t.id=f.track_id
+		WHERE f.user_id=$1::uuid AND t.id=$2::uuid AND t.relative_path=$3`, 1, userID, favoriteTrack, favoritePath)
+}
+
 func TestPostgreSQLSwappedFilesFollowContent(t *testing.T) {
 	t.Run("two files exchange names", func(t *testing.T) {
 		fixture := newLibraryFixture(t)
@@ -241,6 +264,7 @@ func TestPostgreSQLSwappedFilesFollowContent(t *testing.T) {
 		writeAudio(t, root, "Album/b.flac", audioFile{seed: 2, title: "Second", album: "Album", track: 2})
 		requireScanStatus(t, runTestScan(t, fixture, service, root), "succeeded")
 		before := presentTrackIDs(t, fixture, root.ID)
+		userID := seedSwapFavorite(t, fixture, before["Album/a.flac"])
 
 		moveFixture(t, root, "Album/a.flac", "Album/tmp.flac")
 		moveFixture(t, root, "Album/b.flac", "Album/a.flac")
@@ -249,6 +273,7 @@ func TestPostgreSQLSwappedFilesFollowContent(t *testing.T) {
 		after := presentTrackIDs(t, fixture, root.ID)
 		requireTrackAt(t, after, "Album/b.flac", before["Album/a.flac"])
 		requireTrackAt(t, after, "Album/a.flac", before["Album/b.flac"])
+		requireSwappedSourcesAndFavorite(t, fixture, root.ID, userID, before["Album/a.flac"], "Album/b.flac", before["Album/b.flac"], "Album/a.flac")
 		assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1::uuid`, 2, root.ID)
 		requireNoMissingTracks(t, fixture, root.ID)
 		var title string
@@ -299,6 +324,7 @@ func TestPostgreSQLSwappedFilesAcrossDirectoriesFollowContent(t *testing.T) {
 	}
 	requireScanStatus(t, runTestScan(t, fixture, service, root), "succeeded")
 	before := presentTrackIDs(t, fixture, root.ID)
+	userID := seedSwapFavorite(t, fixture, before["First/x.flac"])
 	releasesBefore := releaseIDsByTitle(t, fixture, root.ID)
 	if len(releasesBefore) != 2 {
 		t.Fatalf("首次扫描的 Release = %v", releasesBefore)
@@ -311,6 +337,7 @@ func TestPostgreSQLSwappedFilesAcrossDirectoriesFollowContent(t *testing.T) {
 	after := presentTrackIDs(t, fixture, root.ID)
 	requireTrackAt(t, after, "Second/x.flac", before["First/x.flac"])
 	requireTrackAt(t, after, "First/x.flac", before["Second/x.flac"])
+	requireSwappedSourcesAndFavorite(t, fixture, root.ID, userID, before["First/x.flac"], "Second/x.flac", before["Second/x.flac"], "First/x.flac")
 	for _, path := range []string{"First/y.flac", "First/z.flac", "Second/y.flac", "Second/z.flac"} {
 		requireTrackAt(t, after, path, before[path])
 	}

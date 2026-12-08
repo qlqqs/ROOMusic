@@ -2,11 +2,74 @@ package artistgraph_test
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
+
+func TestPostgreSQLArtistGraphKnownNamesMatchesSingleLookups(t *testing.T) {
+	f := newGraphReviewFixture(t)
+	if err := textnorm.LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		current = "Batch Artist"
+		sameKey = "Ｂａｔｃｈ Ａｒｔｉｓｔ"
+		legacy  = "Legacy/Artist"
+		variant = "Duo/Pair"
+		long    = "One/Two/Three/Four"
+		unknown = "Unknown Artist"
+	)
+	if textnorm.Text(current) != textnorm.Text(sameKey) || artistnames.PunctuationSpaceVariants(textnorm.Text(long)) != nil {
+		t.Fatal("夹具应包含同键原文和超过标点变体枚举上限的名字")
+	}
+	for _, key := range []struct {
+		value   string
+		version int
+	}{
+		{textnorm.Text(current), textnorm.Version},
+		{"legacy / artist", 1},
+	} {
+		id := uuid.New()
+		f.exec(`INSERT INTO artists(id,initial_name) VALUES($1::uuid,$2)`, id, key.value)
+		f.exec(`INSERT INTO artist_name_keys(id,normalization_version,normalized_key,key_hash,initial_artist_id)
+			VALUES($1::uuid,$2,$3,sha256(convert_to($3,'UTF8')),$4::uuid)`, uuid.New(), key.version, key.value, id)
+	}
+	// 两个变体仅由搜索投影命中，长名字需要经过按去空格值筛选的分支。
+	for _, spelling := range []string{"Duo / Pair", "One / Two / Three / Four"} {
+		id := uuid.New()
+		f.exec(`INSERT INTO artists(id,initial_name) VALUES($1::uuid,$2)`, id, spelling)
+		f.exec(`INSERT INTO artist_search_names(artist_id,original_value,normalized_value,normalization_version,projection_generation,short_grams)
+			VALUES($1::uuid,$2,lower($2),$3,1,ARRAY[]::text[])`, id, spelling, textnorm.Version)
+	}
+
+	names := []string{sameKey, unknown, legacy, current, variant, long}
+	for _, publishedVersion := range []int{1, textnorm.Version} {
+		f.exec(`UPDATE catalog_projection_state SET published_textnorm_version=$1 WHERE capability='artists'`, publishedVersion)
+		want := map[string]bool{sameKey: true, current: true, variant: true, long: true}
+		if publishedVersion == 1 {
+			want[legacy] = true
+		}
+		got, err := artistgraph.KnownNames(f.ctx, f.tx, names)
+		if err != nil || !maps.Equal(got, want) {
+			t.Fatalf("发布版本 %d 的批量命中 = %v，期望 %v，错误 %v", publishedVersion, got, want, err)
+		}
+		for _, name := range names {
+			known, err := artistgraph.KnownName(f.ctx, f.tx, name)
+			if err != nil || known != got[name] {
+				t.Errorf("发布版本 %d 中 %q 的单名命中 = %t，批量命中 = %t，错误 %v", publishedVersion, name, known, got[name], err)
+			}
+		}
+	}
+	if got, err := artistgraph.KnownNames(f.ctx, f.tx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("空输入的批量命中 = %v，错误 %v", got, err)
+	}
+}
 
 func TestPostgreSQLArtistGraphNamesBatchExistingAndNew(t *testing.T) {
 	f := newGraphReviewFixture(t)

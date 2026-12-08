@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
@@ -23,6 +25,71 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/migrations"
 )
+
+type scannedFieldKey struct {
+	trackID string
+	name    string
+}
+
+type scannedFieldRow struct {
+	id, scanID, xmin, source string
+	value                    sql.NullString
+	inferred                 bool
+	observedAt               time.Time
+}
+
+func readScannedFields(t *testing.T, fixture *libraryFixture, rootID string) map[scannedFieldKey]scannedFieldRow {
+	t.Helper()
+	rows, err := fixture.database.Query(`SELECT o.track_id::text,o.field_name,o.id::text,o.scan_run_id::text,
+		o.xmin::text,o.source_kind,o.value,o.inferred,o.observed_at
+		FROM track_observations o JOIN tracks t ON t.id=o.track_id WHERE t.source_root_id=$1::uuid`, rootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	fields := make(map[scannedFieldKey]scannedFieldRow)
+	for rows.Next() {
+		var key scannedFieldKey
+		var row scannedFieldRow
+		if err := rows.Scan(&key.trackID, &key.name, &row.id, &row.scanID, &row.xmin, &row.source, &row.value, &row.inferred, &row.observedAt); err != nil {
+			t.Fatal(err)
+		}
+		if _, exists := fields[key]; exists {
+			t.Fatalf("重复的字段观察：%+v", key)
+		}
+		fields[key] = row
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return fields
+}
+
+func requireTitleObservationReplaced(t *testing.T, before, after map[scannedFieldKey]scannedFieldRow, trackID, scanID, title string) {
+	t.Helper()
+	key := scannedFieldKey{trackID, "title"}
+	old, exists := before[key]
+	newRow := after[key]
+	if !exists || newRow.id == old.id || newRow.xmin == old.xmin || newRow.scanID != scanID ||
+		!newRow.observedAt.After(old.observedAt) || newRow.value != (sql.NullString{String: title, Valid: true}) ||
+		newRow.source != old.source || newRow.inferred != old.inferred {
+		t.Fatalf("标题观察应以本轮扫描更新为 %q：重扫前 %+v，重扫后 %+v", title, old, newRow)
+	}
+	// 将预期中的标题替换为已核验的新行，再比较整组观察。
+	before[key] = newRow
+}
+
+func requireScannedFieldsEqual(t *testing.T, before, after map[scannedFieldKey]scannedFieldRow) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Fatalf("重扫后的字段观察共 %d 行，期望 %d 行", len(after), len(before))
+	}
+	for key, want := range before {
+		if got := after[key]; got != want {
+			t.Errorf("字段观察 %+v 发生意外变化：重扫前 %+v，重扫后 %+v", key, want, got)
+		}
+	}
+}
 
 func TestPostgreSQLCandidatePersistenceIsIdempotentAndReplacesCurrentEvidence(t *testing.T) {
 	fixture := newLibraryFixture(t)
@@ -46,6 +113,9 @@ func TestPostgreSQLCandidatePersistenceIsIdempotentAndReplacesCurrentEvidence(t 
 	if len(trackIDs) != 2 {
 		t.Fatalf("track count = %d, want 2", len(trackIDs))
 	}
+	firstTrack := presentTrackIDs(t, fixture, root.ID)["Album/01.flac"]
+	firstFields := readScannedFields(t, fixture, root.ID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM track_observations o JOIN tracks t ON t.id=o.track_id WHERE t.source_root_id=$1::uuid AND o.scan_run_id<>$2::uuid`, 0, root.ID, firstScan)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_grouping_evidence WHERE release_id=$1::uuid`, 1, releaseID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_credits WHERE release_id=$1::uuid AND role='album_artist' AND name='Album Artist'`, 1, releaseID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM track_credits credits JOIN tracks ON tracks.id=credits.track_id WHERE tracks.source_root_id=$1::uuid AND credits.role='composer'`, 2, root.ID)
@@ -98,7 +168,9 @@ func TestPostgreSQLCandidatePersistenceIsIdempotentAndReplacesCurrentEvidence(t 
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM releases WHERE source_root_id=$1::uuid`, 1, root.ID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM media WHERE release_id=$1::uuid`, 1, releaseID)
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_grouping_evidence WHERE release_id=$1::uuid`, 1, releaseID)
-	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM track_observations observations JOIN tracks ON tracks.id=observations.track_id WHERE tracks.source_root_id=$1::uuid AND observations.scan_run_id<>$2::uuid`, 0, root.ID, secondScan)
+	secondFields := readScannedFields(t, fixture, root.ID)
+	requireTitleObservationReplaced(t, firstFields, secondFields, firstTrack, secondScan, "First (rescanned)")
+	requireScannedFieldsEqual(t, firstFields, secondFields)
 	var title string
 	var bitDepth int
 	if err := fixture.database.QueryRow(`SELECT title,bit_depth FROM tracks WHERE source_root_id=$1::uuid AND relative_path='Album/01.flac'`, root.ID).Scan(&title, &bitDepth); err != nil {
@@ -119,6 +191,176 @@ func TestPostgreSQLCandidatePersistenceIsIdempotentAndReplacesCurrentEvidence(t 
 	assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM release_artworks WHERE release_id=$1::uuid`, 0, releaseID)
 	if _, err := os.Stat(filepath.Join(application.dataDirectory, "artwork", artworkKey)); !os.IsNotExist(err) {
 		t.Fatalf("unreferenced artwork was not removed: %v", err)
+	}
+}
+
+func TestPostgreSQLCandidatePersistencePreservesUnchangedChildRows(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "child-row-differences")
+	service, logs := newIncrementalTestService(t, fixture)
+	service.WithFileIDKeys(func() map[string][]string { return map[string][]string{".flac": {"ARCHIVE_ID"}} })
+	const firstPath, secondPath = "Album/01.flac", "Album/02.flac"
+	writeTrack := func(path, title, number, fileID, mbid string, seed byte) {
+		t.Helper()
+		writeFixtureFile(t, root, path, parsertest.FLACWithAudio(t, [16]byte{seed}, []byte{seed},
+			"TITLE="+title, "ALBUM=Album", "ARTIST=Artist", "TRACKNUMBER="+number,
+			"MUSICBRAINZ_TRACKID="+mbid, "ARCHIVE_ID="+fileID, "COMPOSER=Composer"))
+	}
+	writeTrack(firstPath, "First", "1", "archive-1", scanMBID1, 1)
+	writeTrack(secondPath, "Second", "2", "archive-2", scanMBID2, 2)
+	firstScan, _ := runIncrementalTestScan(t, service, logs, root)
+	ids := presentTrackIDs(t, fixture, root.ID)
+	if len(ids) != 2 || ids[firstPath] == "" || ids[secondPath] == "" {
+		t.Fatalf("首次扫描应入库两首曲目：%v", ids)
+	}
+	fieldsBefore := readScannedFields(t, fixture, root.ID)
+	for key, row := range fieldsBefore {
+		if row.scanID != firstScan.ID {
+			t.Fatalf("首次的字段观察 %+v 归属扫描 %s，期望 %s", key, row.scanID, firstScan.ID)
+		}
+	}
+	// 整行快照包含业务列、行 ID（表有该列时）和原始事务版本。
+	readChildRows := func(table, trackID string) string {
+		t.Helper()
+		var snapshot sql.NullString
+		if err := fixture.database.QueryRow(`SELECT jsonb_agg(row ORDER BY row)::text FROM
+			(SELECT to_jsonb(c) || jsonb_build_object('xmin',c.xmin::text) AS row FROM `+table+` c WHERE c.track_id=$1::uuid) AS children`, trackID).Scan(&snapshot); err != nil {
+			t.Fatalf("读取 %s 的子表行：%v", table, err)
+		}
+		if !snapshot.Valid {
+			t.Fatalf("曲目 %s 的 %s 没有测试行", trackID, table)
+		}
+		return snapshot.String
+	}
+	tables := []string{"track_identifiers", "track_file_ids", "track_credits", "artist_tag_evidence"}
+	childrenBefore := make(map[string]map[string]string, len(tables))
+	for _, table := range tables {
+		childrenBefore[table] = map[string]string{
+			firstPath:  readChildRows(table, ids[firstPath]),
+			secondPath: readChildRows(table, ids[secondPath]),
+		}
+	}
+
+	const newTitle = "First after retagging"
+	writeTrack(firstPath, newTitle, "1", "archive-1", scanMBID1, 1)
+	secondScan, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.CandidatesWritten != 1 {
+		t.Fatalf("应实际保存一个候选：%+v", stats)
+	}
+	afterIDs := presentTrackIDs(t, fixture, root.ID)
+	requireTrackAt(t, afterIDs, firstPath, ids[firstPath])
+	requireTrackAt(t, afterIDs, secondPath, ids[secondPath])
+	fieldsAfter := readScannedFields(t, fixture, root.ID)
+	requireTitleObservationReplaced(t, fieldsBefore, fieldsAfter, ids[firstPath], secondScan.ID, newTitle)
+	requireScannedFieldsEqual(t, fieldsBefore, fieldsAfter)
+	for _, table := range tables {
+		for _, path := range []string{firstPath, secondPath} {
+			if got, want := readChildRows(table, ids[path]), childrenBefore[table][path]; got != want {
+				t.Errorf("%s 的 %s 发生变化，重扫前 %s，重扫后 %s", path, table, want, got)
+			}
+		}
+	}
+}
+
+func TestPostgreSQLCandidatePersistenceComparesNullableChildValues(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "nullable-child-values")
+	service, logs := newIncrementalTestService(t, fixture)
+	const path = "Album/01.flac"
+	writeLyricsFLAC(t, root, path, 39, 1, "PERFORMER=Soloist", "COMPOSER=Composer")
+	runIncrementalTestScan(t, service, logs, root)
+	trackID := presentTrackIDs(t, fixture, root.ID)[path]
+	readCredit := func(role string, wantDetail sql.NullString) string {
+		t.Helper()
+		var detail sql.NullString
+		var xmin string
+		if err := fixture.database.QueryRow(`SELECT detail,xmin::text FROM track_credits WHERE track_id=$1::uuid AND role=$2`, trackID, role).Scan(&detail, &xmin); err != nil {
+			t.Fatalf("读取 %s 署名：%v", role, err)
+		}
+		if detail != wantDetail {
+			t.Fatalf("%s 署名 detail = %+v，期望 %+v", role, detail, wantDetail)
+		}
+		return xmin
+	}
+	plainDetail := sql.NullString{}
+	violinDetail := sql.NullString{String: "violin", Valid: true}
+	composerXmin := readCredit("composer", plainDetail)
+	performerXmin := readCredit("performer", plainDetail)
+	// 扫描生成文本字段或省略可选字段。直接构造数据库允许保存的旧 NULL 观察。
+	if _, err := fixture.database.Exec(`UPDATE track_observations SET value=NULL WHERE track_id=$1::uuid AND field_name='title'`, trackID); err != nil {
+		t.Fatal(err)
+	}
+	fieldsBefore := readScannedFields(t, fixture, root.ID)
+	if title := fieldsBefore[scannedFieldKey{trackID, "title"}]; title.id == "" || title.value.Valid {
+		t.Fatalf("夹具应包含 NULL 标题观察：%+v", title)
+	}
+
+	writeLyricsFLAC(t, root, path, 39, 1, "PERFORMER=Soloist (violin)", "COMPOSER=Composer")
+	scan, _ := runIncrementalTestScan(t, service, logs, root)
+	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), path, trackID)
+	withDetailXmin := readCredit("performer", violinDetail)
+	if withDetailXmin == performerXmin || readCredit("composer", plainDetail) != composerXmin {
+		t.Fatal("应仅替换 detail 变化的署名")
+	}
+	fieldsAfter := readScannedFields(t, fixture, root.ID)
+	requireTitleObservationReplaced(t, fieldsBefore, fieldsAfter, trackID, scan.ID, "Track 1")
+	requireScannedFieldsEqual(t, fieldsBefore, fieldsAfter)
+
+	writeLyricsFLAC(t, root, path, 39, 1, "PERFORMER=Soloist", "COMPOSER=Composer")
+	runIncrementalTestScan(t, service, logs, root)
+	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), path, trackID)
+	if readCredit("performer", plainDetail) == withDetailXmin || readCredit("composer", plainDetail) != composerXmin {
+		t.Fatal("恢复 NULL detail 时应仅替换演奏者署名")
+	}
+	requireScannedFieldsEqual(t, fieldsAfter, readScannedFields(t, fixture, root.ID))
+}
+
+func TestPostgreSQLCandidatePersistenceMixesNewAndReusedTracksAcrossDiscs(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "mixed-candidate-tracks")
+	service, logs := newIncrementalTestService(t, fixture)
+	// 加入两轨后原成员仍占多数，扫描会沿用发行，把两种曲目写入同一候选。
+	writeLyricsFLAC(t, root, "Album/z.flac", 11, 2, "DISCNUMBER=1")
+	writeLyricsFLAC(t, root, "Album/y.flac", 12, 3, "DISCNUMBER=1")
+	writeLyricsFLAC(t, root, "Album/x.flac", 13, 2, "DISCNUMBER=2")
+	runIncrementalTestScan(t, service, logs, root)
+	beforeIDs := presentTrackIDs(t, fixture, root.ID)
+	if len(beforeIDs) != 3 {
+		t.Fatalf("首次扫描应有三首曲目：%v", beforeIDs)
+	}
+	oldRelease := releaseOfTrack(t, fixture, beforeIDs["Album/z.flac"])
+
+	writeLyricsFLAC(t, root, "Album/b.flac", 14, 1, "DISCNUMBER=1")
+	writeLyricsFLAC(t, root, "Album/a.flac", 15, 1, "DISCNUMBER=2")
+	scan, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.CandidatesWritten != 1 {
+		t.Fatalf("原曲目和新曲目应在同一候选中保存：%+v", stats)
+	}
+	ids := presentTrackIDs(t, fixture, root.ID)
+	for path, id := range beforeIDs {
+		requireTrackAt(t, ids, path, id)
+	}
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE source_root_id=$1::uuid`, 5, root.ID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM releases WHERE source_root_id=$1::uuid`, 1, root.ID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM media WHERE release_id=$1::uuid`, 2, oldRelease)
+	for _, want := range []struct {
+		path           string
+		disc, position int
+	}{
+		{"Album/b.flac", 1, 1},
+		{"Album/z.flac", 1, 2},
+		{"Album/y.flac", 1, 3},
+		{"Album/a.flac", 2, 1},
+		{"Album/x.flac", 2, 2},
+	} {
+		trackID := ids[want.path]
+		if trackID == "" {
+			t.Fatalf("曲目 %s 没有保存", want.path)
+		}
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id
+			JOIN scan_runs s ON s.id=$5::uuid WHERE t.id=$1::uuid AND m.release_id=$2::uuid
+			AND t.disc_number=$3 AND m.position=$3 AND t.position=$4 AND t.observed_at>=s.started_at`, 1,
+			trackID, oldRelease, want.disc, want.position, scan.ID)
 	}
 }
 
