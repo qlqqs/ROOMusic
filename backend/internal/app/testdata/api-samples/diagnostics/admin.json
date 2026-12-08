@@ -187,7 +187,7 @@
         "WaitDuration": 0
       },
       "errors": [],
-      "migration_version": 169,
+      "migration_version": 170,
       "read_only_database_pool": null,
       "started_at": "2026-01-01T00:00:00Z",
       "uptime_seconds": 2
