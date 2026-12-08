@@ -7,4 +7,5 @@ export const backupSourceLabels: Record<BackupSource, string> = {
   get manual() { return messagesFor(systemMessages).sourceManual; },
   get pre_migration() { return messagesFor(systemMessages).sourcePreMigration; },
   get pre_restore() { return messagesFor(systemMessages).sourcePreRestore; },
+  get pre_redo() { return messagesFor(systemMessages).sourcePreRedo; },
 };

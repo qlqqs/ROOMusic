@@ -1,6 +1,6 @@
 import { decode as d } from "../../../shared/api";
 
-export const backupSources = ["scheduled", "manual", "pre_migration", "pre_restore"] as const;
+export const backupSources = ["scheduled", "manual", "pre_migration", "pre_restore", "pre_redo"] as const;
 export type BackupSource = (typeof backupSources)[number];
 
 export const backupDirectoryStates = ["ready", "missing", "not_writable"] as const;
@@ -11,7 +11,7 @@ export const BACKUP_LIST_LIMIT = 500;
 
 // 文件名由后端的命名规则限定（只有 ASCII 字母、数字、连字符与点），下载路径直接用它。
 const backupFileDecoder = d.object({
-  name: d.string({ pattern: /^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore)?\.dump$/ }),
+  name: d.string({ pattern: /^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo)?\.dump$/ }),
   source: d.oneOf(backupSources),
   created_at: d.timestamp(),
   size_bytes: d.integer({ min: 0 }),

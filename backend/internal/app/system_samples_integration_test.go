@@ -40,6 +40,8 @@ func TestPostgreSQLSystemAPIResponseSamples(t *testing.T) {
 		}
 		systemWriteFile(t, dir, file.name, make([]byte, file.size), at)
 	}
+	// 列表样本覆盖每一种来源，前端契约测试据此发现解码器漏掉的来源与文件名。
+	systemWriteFile(t, dir, "roomusic-20261103-120000-pre-redo.dump", make([]byte, 1475210), time.Date(2026, 11, 3, 4, 0, 0, 0, time.UTC))
 	// 状态由第二个Service读取磁盘，验证失败记录的持久化合同。
 	state := []byte(`{"version":1,"last_failure":{"at":"2026-11-06T11:00:00Z","stage":"pg_dump","source":"scheduled"}}`)
 	if err := os.WriteFile(filepath.Join(dir, ".roomusic-backup-state.json"), state, 0600); err != nil {

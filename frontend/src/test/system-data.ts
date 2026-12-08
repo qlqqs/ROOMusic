@@ -75,7 +75,7 @@ export function systemDataOf(overrides: Partial<SystemData> = {}): SystemData {
 /** 进行中的备份已被读取的次数；按替身对象记，测试之间互不影响。 */
 const runningReads = new WeakMap<SystemData, number>();
 
-const suffixes: Record<BackupSource, string> = { scheduled: "", manual: "-manual", pre_migration: "-pre-migration-1", pre_restore: "-pre-restore" };
+const suffixes: Record<BackupSource, string> = { scheduled: "", manual: "-manual", pre_migration: "-pre-migration-1", pre_restore: "-pre-restore", pre_redo: "-pre-redo" };
 
 /** 备份文件名：与后端一样按 UTC+8（默认时区 Asia/Shanghai）的本地时间命名，后缀区分来源。 */
 const backupName = (at: string, source: BackupSource) => {
