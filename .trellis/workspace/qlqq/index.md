@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 121
+- **Total Sessions**: 122
 - **Last Active**: 2026-12-08
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~96 | Active |
+| `journal-3.md` | ~119 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 122 | 2026-12-08 | DFF 读取 PROP 内 ID3 | `9b2bf2b0`, `3dc2e537` | `main` |
 | 121 | 2026-12-08 | DFF 支持 DST 压缩 | `5cc9a3ed`, `b737d9bd`, `b4a2d5b1`, `4bf1aa5c`, `75ed869f`, `a3a9c59d`, `44e50b5e`, `201f9b24`, `a52ed6f6` | `main` |
 | 120 | 2026-12-08 | 扫描提速第三轮合入 | `ef85eccd` | `perf/scan-round3` |
 | 119 | 2026-12-08 | 移除曲库目录 | `7c9ce6ce`, `7345c6c9` | `main` |

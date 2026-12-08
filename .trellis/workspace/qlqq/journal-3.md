@@ -94,3 +94,26 @@ Go 内置 DST 解码（移植 FFmpeg dstdec），DFF 的 DST 文件可扫描入�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 122: DFF 读取 PROP 内 ID3
+<!-- trellis-session: v=2 fp=9baf4e484fdb4afb -->
+
+**Date**: 2026-12-08
+**Task**: DFF 读取 PROP 内 ID3
+**Branch**: `main`
+
+### Summary
+
+真实 DST 文件验收：全帧解码与 FFmpeg PCM 完全一致；发现 SACD Ripper 把 ID3 放在 PROP 内导致标签全丢，改为顶层与 PROP 都读、顶层优先，.dff 解析版本升 3
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9b2bf2b0` | fix(dsd): DFF 读取 PROP 块内的 ID3 标签，.dff 解析版本升至 3 |
+| `3dc2e537` | test(dsd): DFF PROP 内 ID3 的读取、优先级与重复报错 |
+
+### Status
+
+[OK] **Completed**
