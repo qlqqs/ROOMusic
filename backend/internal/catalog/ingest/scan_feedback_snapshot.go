@@ -24,16 +24,22 @@ func createFeedbackTables(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-type feedbackSources struct{ tracks, releases, groups string }
+type feedbackSources struct {
+	tracks, releases, groups string
+	captureSourceIdentity    bool
+}
 
 // 候选集合有批大小上限，用 UUID 数组按主键读取。终态对账可能涉及全库，使用已分析的临时集合。
 var batchFeedbackSources = feedbackSources{
-	`=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='track'))`,
-	`=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='release'))`,
-	`=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='album'))`,
+	tracks:                `=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='track'))`,
+	releases:              `=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='release'))`,
+	groups:                `=ANY(ARRAY(SELECT id FROM scan_feedback_scope WHERE kind='album'))`,
+	captureSourceIdentity: true,
 }
 var missingFeedbackSources = feedbackSources{
-	`IN (SELECT id FROM scan_feedback_tracks)`, `IN (SELECT id FROM scan_feedback_releases)`, `IN (SELECT id FROM scan_feedback_groups)`,
+	tracks:   `IN (SELECT id FROM scan_feedback_tracks)`,
+	releases: `IN (SELECT id FROM scan_feedback_releases)`,
+	groups:   `IN (SELECT id FROM scan_feedback_groups)`,
 }
 
 // 歌词只保留数据库内的比较摘要。来源身份仅用于圈定成功候选曾腾位的曲目。
@@ -43,7 +49,7 @@ func snapshotFeedbackGraph(ctx context.Context, tx *sql.Tx, after bool, sources 
 		table = "scan_feedback_after"
 	}
 	sourceIdentity := "NULL"
-	if !after && sources == batchFeedbackSources {
+	if !after && sources.captureSourceIdentity {
 		sourceIdentity = "t.source_identity"
 	}
 	statements := []string{

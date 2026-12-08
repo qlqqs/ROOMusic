@@ -13,6 +13,8 @@ type releaseInputs struct {
 	fields, artists, search, layout, attention string
 }
 
+// 扫描字段复用 catalog_release_scan_fields。决定证据、艺人、搜索及待关注输入分别与
+// catalog_layer_values、artistgraph.refreshFacts、searchindex.loadReleaseValues 及 catalog_refresh_attention 同步。
 func readReleaseInputs(ctx context.Context, tx *sql.Tx, ids []string) (map[string]releaseInputs, error) {
 	if len(ids) == 0 {
 		return nil, nil

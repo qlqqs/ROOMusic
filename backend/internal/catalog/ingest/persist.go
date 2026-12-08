@@ -5,8 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"maps"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,14 +58,6 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans, plannedReleaseID)
-	if err != nil {
-		return savedCandidate{}, err
-	}
-	before, err := readReleaseInputs(ctx, tx, previousReleases)
-	if err != nil {
-		return savedCandidate{}, err
-	}
 	changed, err := protectLateReplacements(ctx, tx, scanID, rootID, candidate, plans)
 	if err != nil {
 		return savedCandidate{}, err
@@ -77,12 +67,14 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		if err != nil {
 			return savedCandidate{}, err
 		}
-		// 保护已有个人数据只会取消沿用，按实际规划裁剪写入前的发行快照。
-		previousReleases, err = previousTrackReleases(ctx, tx, rootID, candidate, plans, plannedReleaseID)
-		if err != nil {
-			return savedCandidate{}, err
-		}
-		maps.DeleteFunc(before, func(id string, _ releaseInputs) bool { return !slices.Contains(previousReleases, id) })
+	}
+	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans, plannedReleaseID)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	before, err := readReleaseInputs(ctx, tx, previousReleases)
+	if err != nil {
+		return savedCandidate{}, err
 	}
 	releaseID, err := persistRelease(ctx, tx, rootID, candidate, plannedReleaseID)
 	if err != nil {

@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 )
 
 // RefreshScan 的范围只含本批候选、新旧归属及腾位对象。治理和维护入口已有显式的刷新集合。
@@ -50,7 +48,8 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, c Changes, releases, tracks []
 		return err
 	}
 
-	// 目录冲突、跨发行修正范围及被替代的缺失轨读取其他成员。attention 函数自身按 basis 比较并差异写入。
+	// catalog_refresh_attention 的跨成员输入在此核对；发行和曲目自身的扫描输入分别与 ingest.readReleaseInputs、candidateTracks.persist 同步。
+	// 待关注项按 basis 比较并差异写入。
 	rows, err = tx.QueryContext(ctx, `SELECT r.id::text FROM releases r JOIN catalog_attention_release_state a ON a.release_id=r.id AND a.ready
  WHERE r.id=ANY($1::uuid[]) AND (
  EXISTS(SELECT FROM release_grouping_evidence g WHERE g.release_id=r.id AND g.reason='same_directory_conflict')
@@ -73,14 +72,7 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, c Changes, releases, tracks []
 		return err
 	}
 
-	c = Union([]Changes{c})
-	fieldContext := excluding(releases, c.Releases)
-	artistContext := excluding(releases, c.ArtistReleases)
-	roles, err := artistgraph.RoleDependentReleases(ctx, tx, slices.Concat(fieldContext, artistContext))
-	if err != nil {
-		return err
-	}
-	return refresh(ctx, tx, c, excluding(roles, c.Releases), excluding(roles, c.ArtistReleases), fieldContext)
+	return refresh(ctx, tx, Union([]Changes{c}), releases)
 }
 
 func excluding(ids, sorted []string) []string {

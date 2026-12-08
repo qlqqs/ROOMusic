@@ -36,10 +36,10 @@ func PunctuationSpaceVariants(key string) []string {
 	return variants
 }
 
-// Protect 合并本批主署名、已有主署名和 MusicBrainz 对应使用的艺名。
+// Protect 合并当前主署名和 MusicBrainz 对应使用的艺名。replaced 指定已由 known 提供本轮事实的发行。
 func Protect(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, known map[string]bool, keys []string) (map[string]bool, error) {
+}, known map[string]bool, keys, replaced []string) (map[string]bool, error) {
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	if len(keys) == 0 {
@@ -65,12 +65,14 @@ func Protect(ctx context.Context, q interface {
  SELECT k.normalized_key FROM matching k LEFT JOIN artist_name_bindings b ON b.key_id=k.id
  LEFT JOIN artist_overrides o ON o.artist_id=coalesce(b.artist_id,k.initial_artist_id)
  WHERE EXISTS(SELECT FROM artist_names n JOIN artist_credits c ON c.name_id=n.id
- WHERE n.key_id=k.id AND c.role IN ('release_artist','album_artist','track_artist'))
+ LEFT JOIN tracks t ON t.id=c.track_id LEFT JOIN media m ON m.id=t.medium_id
+ WHERE n.key_id=k.id AND c.role IN ('release_artist','album_artist','track_artist')
+ AND coalesce(c.release_id,m.release_id)<>ALL(coalesce($3::uuid[],'{}')))
  OR EXISTS(SELECT FROM linked l WHERE l.artist_id=coalesce(o.redirect_artist_id,b.artist_id,k.initial_artist_id))
  UNION SELECT s.original_value FROM lookup w JOIN artist_search_names s ON md5(s.normalized_value)=md5(w.name)
  AND s.manual_alias_id IS NULL AND s.normalized_value=w.name JOIN linked l USING(artist_id)
  UNION SELECT s.original_value FROM linked l JOIN artist_search_names s USING(artist_id)
- WHERE s.manual_alias_id IS NULL AND replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys)
+ WHERE s.manual_alias_id IS NULL AND replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys, replaced)
 	if err != nil {
 		return nil, err
 	}

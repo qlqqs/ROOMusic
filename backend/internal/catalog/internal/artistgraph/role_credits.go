@@ -18,6 +18,7 @@ type roleSource struct {
 	Parts []string
 }
 
+// 角色标签的扫描输入与 ingest.trackChildren.persist 中 artist_tag_evidence 的变化判定同步。
 func roleSources(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]roleSource, error) {
 	rows, err := tx.QueryContext(ctx, `WITH parts AS (
  SELECT p.target_id,p.role,p.source_ref,p.raw,p.parts
@@ -110,7 +111,7 @@ func trackRoleSources(credits []metadata.Credit, evidence []roleSource) []roleSo
 }
 
 // 只有本批可能拆开的键参与查找。主署名事实和 MusicBrainz 对应提供独立的姓名依据。
-func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]roleSource, facts []creditFact) (map[string]bool, error) {
+func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]roleSource, facts []creditFact, releases []string) (map[string]bool, error) {
 	known := map[string]bool{}
 	for _, f := range facts {
 		known[textnorm.Text(f.Name)] = true
@@ -131,7 +132,7 @@ func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]rol
 			}
 		}
 	}
-	return artistnames.Protect(ctx, tx, known, keys)
+	return artistnames.Protect(ctx, tx, known, keys, releases)
 }
 
 func roleNames(s roleSource, known map[string]bool) []string {

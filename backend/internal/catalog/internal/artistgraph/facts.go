@@ -1,6 +1,7 @@
 package artistgraph
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
-
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
@@ -82,6 +82,7 @@ func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string
 }
 
 // refreshFacts 重建当前扫描事实与发行和曲目艺人的自动层、修正层，返回本次新建身份；解析旧名字键时保留人工治理意图。
+// 调整发行、曲目或署名的扫描输入时，同步更新 ingest 的 readReleaseInputs、candidateTracks.persist 和 trackChildren.persist。
 func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, result *factRefresh) ([]string, error) {
 	resolver := nameResolver{tx: tx, names: map[string]string{}}
 	facts := []creditFact{}
@@ -229,14 +230,18 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 		} else if t.raw.Valid {
 			raw = t.raw.String
 		}
+		display := t.artist
 		if metadata.FieldAuthenticity("artist", raw, t.source, t.inferred, false) != metadata.Placeholder {
 			if err = add("", t.id, "track_artist", raw, "scan"); err != nil {
 				return nil, err
 			}
-			display := metadata.CanonicalTrackArtist(raw)
-			if display != t.artist {
-				changes = append(changes, trackArtistChange{t.id, display})
-			}
+			display = metadata.CanonicalTrackArtist(raw)
+		} else if t.raw.Valid || t.titleFeatured != "" {
+			// 占位证据不建立署名，显示值采用本轮扫描的客串或观察原文。
+			display = metadata.CanonicalTrackArtist(cmp.Or(t.titleFeatured, t.raw.String))
+		}
+		if display != t.artist {
+			changes = append(changes, trackArtistChange{t.id, display})
 		}
 		roleInputs[t.id] = trackRoleSources(credits, roleEvidence[t.id])
 	}
@@ -328,7 +333,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	known, err := protectedRoleNames(ctx, tx, roleInputs, facts)
+	known, err := protectedRoleNames(ctx, tx, roleInputs, facts, ids)
 	if err != nil {
 		return nil, err
 	}

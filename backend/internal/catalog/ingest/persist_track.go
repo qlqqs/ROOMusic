@@ -122,9 +122,6 @@ func plannedTrackRow(rootID, mediumID string, disc int, placed OrganizedTrack, p
 		MovementNumber: nullablePositiveInt(work.MovementNumber), MovementTitle: nullableString(work.MovementTitle),
 		WorkSource: nullableString(work.Source), SortPosition: nullablePositiveInt(placed.SortPosition),
 	}
-	if row.ID == "" {
-		row.ID = uuid.New()
-	}
 	if plan.Fingerprint.Valid {
 		row.Fingerprint = &plan.Fingerprint.String
 	}
@@ -145,7 +142,10 @@ func plannedTrackRow(rootID, mediumID string, disc int, placed OrganizedTrack, p
 		}
 		row.ScanTags = &tags
 	}
-	row.Artist = metadata.CanonicalTrackArtist(artist)
+	if row.ID == "" {
+		row.ID = uuid.New()
+		row.Artist = metadata.CanonicalTrackArtist(artist)
+	}
 	return row
 }
 
@@ -218,7 +218,8 @@ func (t *candidateTracks) vacateSourceIdentities(ctx context.Context, tx *sql.Tx
 	return visibility, err
 }
 
-const trackScanColumns = `medium_id,position,title,artist,disc_number,relative_path,source_kind,source_identity,
+// 显示艺名由艺人投影采用当前扫描观察和标签证据后写回。沿用曲目只更新扫描拥有的列。
+const trackScanColumns = `medium_id,position,title,disc_number,relative_path,source_kind,source_identity,
 	duration_seconds,codec,sample_rate,channels,bitrate,bit_depth,cue_sheet_path,cue_parent_relative_path,
 	cue_referenced_file,cue_index_frames,cue_end_frames,cue_isrc,content_fingerprint,source_size,source_modified_at,
 	lyrics,lyrics_source,work_title,work_catalog,work_index,movement_number,movement_title,work_source,sort_position,scan_tags`
@@ -229,8 +230,8 @@ func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootI
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO tracks(id,source_root_id,source_status,observed_at,`+trackScanColumns+`)
-			SELECT id,$2::uuid,'present',now(),`+trackScanColumns+`
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tracks(id,source_root_id,source_status,observed_at,artist,`+trackScanColumns+`)
+			SELECT id,$2::uuid,'present',now(),artist,`+trackScanColumns+`
 			FROM jsonb_populate_recordset(NULL::tracks,$1::jsonb)`, data, rootID); err != nil {
 			return err
 		}
@@ -240,17 +241,19 @@ func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootI
 		if err != nil {
 			return err
 		}
+		// RETURNING 的字段、艺人、搜索、待关注输入分别与 catalog_track_scan_fields、artistgraph.refreshFacts、
+		// searchindex.loadTrackValues、catalog_refresh_attention 同步。子表输入见 trackChildren.persist。
 		rows, err := tx.QueryContext(ctx, `UPDATE tracks t SET source_status='present',observed_at=now(),
-			(`+trackScanColumns+`)=(n.medium_id,n.position,n.title,n.artist,n.disc_number,n.relative_path,n.source_kind,n.source_identity,
+			(`+trackScanColumns+`)=(n.medium_id,n.position,n.title,n.disc_number,n.relative_path,n.source_kind,n.source_identity,
 			n.duration_seconds,n.codec,n.sample_rate,n.channels,n.bitrate,n.bit_depth,n.cue_sheet_path,n.cue_parent_relative_path,
 			n.cue_referenced_file,n.cue_index_frames,n.cue_end_frames,n.cue_isrc,n.content_fingerprint,n.source_size,n.source_modified_at,
 			n.lyrics,n.lyrics_source,n.work_title,n.work_catalog,n.work_index,n.movement_number,n.movement_title,n.work_source,n.sort_position,n.scan_tags)
 			FROM jsonb_populate_recordset(NULL::tracks,$1::jsonb) n WHERE t.id=n.id
  RETURNING t.id::text,old.medium_id<>new.medium_id, old.source_status<>new.source_status,
- (old.position,old.title,old.artist,old.duration_seconds,old.cue_isrc,old.lyrics,old.work_title)
- IS DISTINCT FROM (new.position,new.title,new.artist,new.duration_seconds,new.cue_isrc,new.lyrics,new.work_title),
- (old.artist,old.scan_tags->>'title_featured_artist') IS DISTINCT FROM (new.artist,new.scan_tags->>'title_featured_artist'),
- (old.title,old.artist,old.work_title,old.work_catalog) IS DISTINCT FROM (new.title,new.artist,new.work_title,new.work_catalog),
+ (old.position,old.title,old.duration_seconds,old.cue_isrc,old.lyrics,old.work_title)
+ IS DISTINCT FROM (new.position,new.title,new.duration_seconds,new.cue_isrc,new.lyrics,new.work_title),
+ (old.scan_tags->>'title_featured_artist') IS DISTINCT FROM (new.scan_tags->>'title_featured_artist'),
+ (old.title,old.work_title,old.work_catalog) IS DISTINCT FROM (new.title,new.work_title,new.work_catalog),
  (old.relative_path,old.sort_position,old.source_kind,old.source_identity,old.cue_sheet_path,old.cue_parent_relative_path,old.cue_index_frames)
  IS DISTINCT FROM (new.relative_path,new.sort_position,new.source_kind,new.source_identity,new.cue_sheet_path,new.cue_parent_relative_path,new.cue_index_frames)`, data)
 		if err != nil {

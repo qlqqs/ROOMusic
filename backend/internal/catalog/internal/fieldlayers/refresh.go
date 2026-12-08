@@ -18,6 +18,7 @@ import (
 // Version 变化时维护入口重新登记搜索与艺人投影，并重算字段。
 const Version = 12
 
+// catalog_layer_values 的扫描列或证据来源变化时，同步更新 ingest 的 readReleaseInputs、candidateTracks.persist 和 trackChildren.persist。
 const candidateQuery = `SELECT release_id::text,track_id::text,field,layer,source,
  value,evidence,scan_basis,operation_id::text,valid_context FROM catalog_layer_values`
 
@@ -308,7 +309,7 @@ func protectRoleNames(ctx context.Context, q queryer, objects map[objectKey]*fie
 			}
 		}
 	}
-	known, err := artistnames.Protect(ctx, q, known, keys)
+	known, err := artistnames.Protect(ctx, q, known, keys, nil)
 	if err != nil {
 		return err
 	}

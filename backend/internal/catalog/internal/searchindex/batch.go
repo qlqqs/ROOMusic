@@ -169,6 +169,7 @@ func writeSubjectChunk(ctx context.Context, tx *sql.Tx, s State, kind string, id
 	return err
 }
 
+// 搜索读取新的扫描列或署名输入时，同步更新 ingest 的 candidateTracks.persist 和 trackChildren.persist。
 func loadTrackValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]value, error) {
 	values := make(map[string][]value, len(ids))
 	rows, err := tx.QueryContext(ctx, `SELECT id::text,title,artist,COALESCE(work_title,''),COALESCE(work_catalog,'')
@@ -214,6 +215,7 @@ func loadTrackValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string]
 	return values, err
 }
 
+// 发行搜索读取新的扫描输入时，同步更新 ingest.readReleaseInputs。
 func loadReleaseValues(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]value, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id::text,title,artist,coalesce(album_artist,''),coalesce(label,''),coalesce(catalog_number,'')
  FROM release_effective WHERE id=ANY($1::uuid[])`, ids)

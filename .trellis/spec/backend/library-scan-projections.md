@@ -12,6 +12,9 @@
 | 搜索 | 发行有效标题、艺人、专辑艺人、厂牌、目录编号；曲目有效标题、艺人、作品名、作品编号及六种角色的姓名与位置。艺人投影从证据恢复显示署名时，将该曲目并入批末集合。扫描原文变化但有效值可能被人工或模型遮盖时，结合同代完成标记比较实际可索引原文及排序标题，只发布有差异的 subject。 |
 
 - 沿用曲目须更新最近观察时间。按写入前后的列值及子表实际增删判断变化，依据可空列使用空值安全比较。文件 ID、音频编码和文件修改时间等不进入上述投影。
+- 投影读取新的扫描输入时，必须同步更新变化判定。发行快照在 `ingest/persist_projection.go` 的 `readReleaseInputs`，沿用轨列在 `ingest/persist_track.go` 的 `UPDATE … RETURNING`，观察、编号、署名和标签证据在 `ingest/persist_children.go`。字段侧对应 `catalog_layer_values` 及其使用的 `catalog_release_scan_fields`、`catalog_track_scan_fields`；艺人侧对应 `internal/artistgraph/facts.go` 和 `role_credits.go`；搜索侧对应 `internal/searchindex/batch.go` 的两个取值查询。修改 `catalog_refresh_attention` 的跨成员输入还须核对 `internal/projections/scan.go`。以上 Go 路径均相对于 `backend/internal/catalog/`。
+- 沿用曲目的艺名输入取自艺人观察、标题客串和标签证据。艺人投影按这些输入维护 `tracks.artist`，显示值变化时刷新字段并核对该轨搜索。相同观察与证据再次扫描时，保留已恢复的显示艺名、字段行和有效署名行。
+- 核对角色拆分时，本轮重算的发行以本轮生成的主署名事实为准，其他发行使用已存主署名，MusicBrainz 对应仍可独立提供保护。主署名事实写入后再核对本批可拆角色的程序拆分行。同批首次提供或撤下唯一完整主艺名，都在当批生效。
 - 新发行、新曲目建立相应投影。换发行、腾位、成员可见性变化要覆盖旧、新显示发行和原始扫描归属。合并碟序比较最终布局。影响范围限定于本批候选与其关联对象。
 - 人工、模型、外部来源顺序及署名绑定由各自的治理事务维护。扫描引起的扫描依据、归属或可见性变化，须使用事务内当前治理值重新推导。
 - 每个候选的字段决定整组写入。保留并列、分碟 MCN、候选顺序与曲数的空值语义。搜索在每个写事务读取当前目标状态，同类 subject 每 128 个集合推进 revision、换值、写完成标记。已封闭清单的 `live_updated` 只增加本次显式刷新且位于当前清单之外的 subject 数量。

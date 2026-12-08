@@ -76,8 +76,10 @@ func (c *trackChildren) add(trackID string, o SourceObservation, creditNames map
 }
 
 func (c *trackChildren) persist(ctx context.Context, tx *sql.Tx, scanID string, ids []string, changes *trackChanges) error {
+	// catalog_layer_values 按 catalog_track_scan_fields 的键关联观察。传空行只取字段集合，子查询与观察行无关。
+	// 艺人和搜索的子表输入分别与 artistgraph.refreshFacts 和 searchindex.loadTrackValues 同步。
 	if err := persistChildRows(ctx, tx, ids, c.observations, scanID, changes,
-		`CASE WHEN field_name IN ('title','artist','track_number','disc_number','lyrics','duration_ms','isrc','role_credits','works') THEN jsonb_build_array(field_name,value,source_kind,inferred)::text END,
+		`CASE WHEN (SELECT catalog_track_scan_fields(NULL::tracks,NULL::media)) ? field_name THEN jsonb_build_array(field_name,value,source_kind,inferred)::text END,
  CASE WHEN field_name='artist' THEN jsonb_build_array(value,source_kind,inferred)::text END,
  CASE WHEN field_name IN ('title','artist') THEN jsonb_build_array(field_name,value,source_kind)::text END`,
 		"track_observations", "track_id,field_name,value,source_kind,inferred",

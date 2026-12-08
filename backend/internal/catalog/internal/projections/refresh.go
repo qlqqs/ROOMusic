@@ -54,11 +54,24 @@ func Union(changes []Changes) Changes {
 }
 
 func Refresh(ctx context.Context, tx *sql.Tx, changes Changes) error {
-	return refresh(ctx, tx, changes, nil, nil, nil)
+	return refresh(ctx, tx, changes, nil)
 }
 
-func refresh(ctx context.Context, tx *sql.Tx, changes Changes, fieldRoles, artistRoles, mainContext []string) error {
-	if err := fieldlayers.RefreshScan(ctx, tx, changes.Releases, fieldRoles, mainContext); err != nil {
+func refresh(ctx context.Context, tx *sql.Tx, changes Changes, scanReleases []string) error {
+	roleScope := scanReleases
+	if len(changes.ArtistReleases) > 0 {
+		roleScope = slices.Concat(roleScope, changes.Releases)
+	}
+	roleReleases, err := artistgraph.RoleDependentReleases(ctx, tx, roleScope)
+	if err != nil {
+		return err
+	}
+	var artistRoles []string
+	if len(scanReleases) > 0 {
+		artistRoles = excluding(roleReleases, changes.ArtistReleases)
+	}
+	mainContext := excluding(scanReleases, changes.Releases)
+	if err := fieldlayers.RefreshScan(ctx, tx, changes.Releases, nil, mainContext); err != nil {
 		return err
 	}
 	if len(changes.AttentionReleases) > 0 {
@@ -75,6 +88,10 @@ func refresh(ctx context.Context, tx *sql.Tx, changes Changes, fieldRoles, artis
 			changes.CheckSearchTracks = append(changes.CheckSearchTracks, restored...)
 			changes = Union([]Changes{changes})
 		}
+	}
+	// 字段先为艺人事实提供本批治理值，程序拆分等主署名替换后再核对。
+	if err := fieldlayers.RefreshScan(ctx, tx, nil, roleReleases, slices.Concat(mainContext, changes.Releases)); err != nil {
+		return err
 	}
 	if err := searchindex.RefreshReleaseInputs(ctx, tx, changes.SearchReleases, changes.CheckSearchReleases); err != nil {
 		return err

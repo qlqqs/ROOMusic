@@ -8,7 +8,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
-// 曲目换发行或从合并来源移出时，旧展示发行与原始发行都要刷新，即使最后一轨已经移走。
+// 保存前收集沿用轨和来源身份持有者的旧展示发行、原始发行，以及规划发行和它的合并目标。
+// 即使最后一轨移出，这些发行仍参与批末快照比较。
 func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candidate OrganizedCandidate, plans map[string]trackPlan, plannedReleaseID string) ([]string, error) {
 	var ids, identities []string
 	for _, p := range plans {
