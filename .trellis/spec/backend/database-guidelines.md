@@ -91,7 +91,7 @@ M3 起，发行字段修正、人工归组与撤销（M4 起还有默认版本�
 三层互不读写对方的表与版本号，见[自动整理合同](./curation-contracts.md)。0058 的回退是有损的，回退之后要做一次完整重扫（该合同第 2 节）。
 迁移 0120 按来源拆出外部值表，显示顺序为人工、模型、扫描、外部，写入与撤销的归属见[自动整理合同](./curation-contracts.md#31-自动字段层)。
 
-迁移 0059、0060（M7 B1）只新增表：`track_identifiers` 归扫描所有（标签里的外部标识，落库时按曲目先删后插，见[扫描标签合同](./library-scan-tags.md)）；
+迁移 0059、0060（M7 B1）只新增表：`track_identifiers` 归扫描所有（标签里的外部标识，落库时按候选比较并写入差异，见[扫描标签合同](./library-scan-tags.md)）；
 `curation_source_settings` 与 `external_links` 归自动整理所有（扫描不写）。回退脚本直接删表：标识可由重扫重建。
 
 迁移 0061（M7 子任务 B2）加 `release_external_artworks` 与 `track_external_lyrics`，同样归自动整理所有、扫描不写；读取时本地的封面与歌词优先。
@@ -129,7 +129,7 @@ complete and successful.
 
 扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写事务不能关 JIT，只能改语句形状：
 
-- 先用唯一索引做轻量查询，确有目标时才执行带暂存表判断的写入（`vacateSourceIdentity`）。
+- 候选内先按来源身份唯一索引一次查出需要腾位的持有者，只有存在冲突时才执行带暂存表判断的更新。必须先为全部目标腾位，再写新建和沿用的曲目，以支持同一候选内互换文件名。
 - 能由规划不变式推出的范围，补上带索引的条件（删空碟语句加 `candidate_key`：`planned_release_id` 只写在获胜候选自己的暂存行上）。
 - 不为此新增暂存表索引；新增逐条语句时，用实际规模的 `EXPLAIN` 确认计划走索引、总成本低于 `jit_above_cost`。
 
@@ -274,7 +274,7 @@ complete and successful.
 - Returning raw SQL errors or constraint names to REST clients.
 - Treating Operation Journal, scan history, and runtime logs as one table.
 - 用 `OR` 把两个可走索引的条件（其中一个是子查询）合进一条 `DELETE`/`UPDATE`：规划器退化为整表顺序扫描 + hashed SubPlan。拆成同一事务内的两条语句（见 `fieldlayers.RefreshReleases`，10 万首时这条语句占全程读盘八成）。
-- 事务内填充后被大表连接的临时表不 `ANALYZE`：规划器按默认行数估计选整表扫，见 [扫描反馈合同](./scan-feedback-contracts.md)。
+- 全库缺失对账的 ID 临时表填充后须各分析一次，避免按默认行数估计选整表扫。保存批的有界集合用 UUID 数组按主键取快照，复用会话临时表，见 [扫描反馈合同](./scan-feedback-contracts.md)。
 - 整表改写规划所依赖的列之后不 `ANALYZE` 就接着查：自动分析有延迟，规划器沿用改写前“该列几乎全空”的统计，把半连接选成逐行重跑子查询的嵌套循环（10 万行 O(n²)，实测整理阶段卡住 13 分钟以上）。`ingest.PlanStagedRoot` 在写候选键、写曲目身份、配对或暂缓之后各执行一次 `ANALYZE scan_observations`（`analyzeScanObservations`），新增同类批量改写也照此处理。
 - 在持有 advisory lock 的连接上用客户端 context 超时取消慢语句：pgx 会关闭连接、锁随之丢失。用事务内 `SET LOCAL statement_timeout` 让服务端取消（见 `scan_progress.go writeProgress`、`library.withStagingCleanup`）。
 
@@ -299,11 +299,17 @@ Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-
 
 仅单worker回填**应用批**可选择在该`*sql.Tx`内执行`SET LOCAL synchronous_commit = off`；选择前必须逐项审计写集：只含可从既存权威重建的派生投影及其自身进度/完成代次，二者仍原子提交。崩溃恢复可重做未持久化批，不允许投影和进度分开提交。该许可不是全局默认，也不是必须采用。
 
-禁止用于M3、扫描（下述保存批例外除外）、任何用户写入、治理意图、个人数据、扫描事实或稳定身份权威；发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。只读JIT许可与此独立，不允许写事务关JIT、planner开关或业务ANALYZE。
+M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定身份权威沿用同步提交。扫描仅适用下述例外。发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。只读JIT许可与此独立，不允许写事务关JIT、planner开关或业务ANALYZE。
 
 采用者必须集成测试：同一连接/PID原设置在批事务内变为off，COMMIT后恢复原值；ROLLBACK/取消也恢复，设置失败短路且不提交进度；M3/扫描/用户写者没有此设置。必须记录实际采用范围和未采用理由，不得仅靠mock断言SQL字符串。错误示例：连接池初始化关闭同步提交，或对包含个人解析刷新/扫描事实的事务一概关闭；正确示例：明确纯搜索派生应用批中局部设置并与进度原子提交，用户业务事务仍用默认持久性。
 
-**扫描保存批例外（2026-12-07，qlqq 批准）**：`ingest.BeginCandidateBatch` 的批事务内 `SET LOCAL synchronous_commit = off`。成立理由：预写日志按顺序落盘，之后任何同步提交（进度、收尾、人工写入）落盘时，之前的异步批也已落盘，所以不会有持久化的行引用丢失的批；崩溃最多丢最后约 3×`wal_writer_delay` 内提交的批，这些批的候选状态与目录签名尚未发布（终态事务同步提交），下次扫描按未见文件重写。条件：只限扫描保存批事务；进度、终态、缺失对账、目录签名发布、人工与管家写入仍同步；集成测试 `TestPostgreSQLScanBatchSynchronousCommitScope` 用默认值为 on 的连接池核对批内 off、批外恢复。
+**扫描保存批例外（2026-12-07，qlqq 批准）**：`ingest.BeginCandidateBatch` 的批事务内 `SET LOCAL synchronous_commit = off`。预写日志按顺序落盘，之后任何同步提交（终态、人工写入）落盘时，之前的异步批也已落盘，所以不会有持久化的行引用丢失的批；崩溃最多丢最后约 3×`wal_writer_delay` 内提交的批，这些批的候选状态与目录签名尚未发布（终态事务同步提交），下次扫描按未见文件重写。集成测试 `TestPostgreSQLScanBatchSynchronousCommitScope` 用默认值为 `on` 的连接池核对批内 `off`、批外恢复。
+
+**扫描读取阶段逐文件写入例外（2026-12-08）**。`library.stageFileObservation` 和 `parseCache.write` 共用 `library.withAsyncCommit`。该函数开启短事务，先执行 `SET LOCAL synchronous_commit = off`，写入后提交。暂存的封面查重 `EXISTS` 与 upsert 共用同一事务。`scan_observations` 为 `UNLOGGED`，但新增观察时的外键检查会锁定持久表 `scan_runs` 与 `library_roots` 的父行并写 WAL，所以仍需异步提交。中断扫描恢复时清除暂存。解析缓存可从源文件重建，命中时核对文件大小、修改时间和解析器版本。断电最多丢失最近约 3 倍 `wal_writer_delay` 窗口内提交的缓存行，下次扫描重新解析。
+
+任一步失败均回滚可用的事务。暂存失败交给 `pipeline.stage` 按原流程处理，缓存失败记录 `cache.warn("write")`，缓存提交成功才计数并更新内存。`flushSeen` 和 `cleanup` 沿用同步提交。集成测试使用默认值为 `on` 的连接池，核对逐文件暂存与解析缓存 upsert 的事务内为 `off`，并核对同一连接在提交或回滚并回池后重新借用时恢复为 `on`。
+
+**扫描非终态进度例外（2026-12-08）**。`scanFeedback.writeProgress` 复用 `library.withAsyncCommit`，只更新运行中的扫描展示快照，范围包括计数、读标签、整理、保存和写入终态前的最后一次快照。按既有频率刷新，提交后即可见。崩溃可能丢失最近的展示进度，恢复流程会把中断扫描标为未完成。终态、扫描中断记录、诊断、目录签名发布、缺失对账、人工与管家写入继续同步提交。集成测试为扫描连接设置默认值 `on`，用触发器核对非终态进度事务内为 `off`、终态及上述关键写入为 `on`，并核对同一连接提交或回滚后恢复为 `on`。
 
 ### 串行回填的计划取证
 

@@ -440,12 +440,12 @@ func TestPostgreSQLArtistReadFilenameInferredArtist(t *testing.T) {
 	if len(candidates) != 1 {
 		t.Fatalf("文件名观察应只有一个候选: %+v", candidates)
 	}
-	batch, err := ingest.BeginCandidateBatch(ctx, f.database, scanID, f.rootID, nil)
+	batch, err := ingest.BeginCandidateBatch(ctx, f.database, scanID, f.rootID, nil, []ingest.BatchCandidate{{CandidateWrite: ingest.PrepareCandidate(candidates[0], nil)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer batch.Rollback()
-	releaseID, err := batch.Persist(ctx, ingest.PrepareCandidate(candidates[0], nil), nil, nil)
+	releaseID, err := batch.Persist(ctx, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

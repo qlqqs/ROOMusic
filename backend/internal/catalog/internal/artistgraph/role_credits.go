@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
@@ -17,6 +18,7 @@ type roleSource struct {
 	Parts []string
 }
 
+// 角色标签的扫描输入与 ingest.trackChildren.persist 中 artist_tag_evidence 的变化判定同步。
 func roleSources(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]roleSource, error) {
 	rows, err := tx.QueryContext(ctx, `WITH parts AS (
  SELECT p.target_id,p.role,p.source_ref,p.raw,p.parts
@@ -109,7 +111,7 @@ func trackRoleSources(credits []metadata.Credit, evidence []roleSource) []roleSo
 }
 
 // 只有本批可能拆开的键参与查找。主署名事实和 MusicBrainz 对应提供独立的姓名依据。
-func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]roleSource, facts []creditFact) (map[string]bool, error) {
+func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]roleSource, facts []creditFact, releases []string) (map[string]bool, error) {
 	known := map[string]bool{}
 	for _, f := range facts {
 		known[textnorm.Text(f.Name)] = true
@@ -130,7 +132,7 @@ func protectedRoleNames(ctx context.Context, tx *sql.Tx, inputs map[string][]rol
 			}
 		}
 	}
-	return artistnames.Protect(ctx, tx, known, keys)
+	return artistnames.Protect(ctx, tx, known, keys, releases)
 }
 
 func roleNames(s roleSource, known map[string]bool) []string {
@@ -151,4 +153,80 @@ func roleNames(s roleSource, known map[string]bool) []string {
 		}
 	}
 	return names
+}
+
+type factRefresh struct {
+	releases, previousArtists, restored []string
+}
+
+// 只有可拆角色会读取其他发行提供的整体艺名。用本批同一次造出的角色事实核对旧署名，
+// 选中发生变化的发行后，再替换它的完整事实和派生行。
+func changedRoleFacts(ctx context.Context, tx *sql.Tx, check []string, facts []creditFact, owners map[string]string) ([]string, error) {
+	type role struct {
+		Track    string `json:"track"`
+		Role     string `json:"role"`
+		Name     string `json:"name"`
+		Position int    `json:"position"`
+	}
+	inputs := []role{}
+	for _, f := range facts {
+		if f.TrackID == nil || f.Layer != "scan" || f.Role == "track_artist" {
+			continue
+		}
+		if _, ok := slices.BinarySearch(check, owners[*f.TrackID]); ok {
+			inputs = append(inputs, role{*f.TrackID, f.Role, f.Name, f.Position})
+		}
+	}
+	data, err := json.Marshal(inputs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH prior AS (
+ SELECT c.track_id,c.role,n.spelling,c.position FROM media m JOIN tracks t ON t.medium_id=m.id
+ JOIN artist_credits c ON c.track_id=t.id JOIN artist_names n ON n.id=c.name_id
+ WHERE m.release_id=ANY($1::uuid[]) AND c.layer='scan' AND c.role<>'track_artist'
+ ), wanted AS (SELECT * FROM jsonb_to_recordset($2::jsonb) v(track uuid,role text,name text,position integer)),
+ diff AS ((SELECT * FROM prior EXCEPT SELECT * FROM wanted) UNION ALL (SELECT * FROM wanted EXCEPT SELECT * FROM prior))
+ SELECT DISTINCT m.release_id::text FROM diff JOIN tracks t ON t.id=diff.track_id JOIN media m ON m.id=t.medium_id`, check, data)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// RoleDependentReleases 按当前角色输入寻找会读取整体艺名依据的发行，同时覆盖只重扫发行部分曲目的情况。
+func RoleDependentReleases(ctx context.Context, tx *sql.Tx, releases []string) ([]string, error) {
+	if len(releases) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `WITH scoped AS MATERIALIZED (SELECT m.release_id,t.id FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[]))
+ SELECT s.release_id::text,c.name FROM scoped s JOIN track_credits c ON c.track_id=s.id
+ UNION SELECT s.release_id::text,e.raw_value FROM scoped s JOIN artist_tag_evidence e ON e.track_id=s.id WHERE e.role NOT IN ('release_artist','album_artist','track_artist')`, releases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		for _, name := range metadata.CanonicalArtistNames(raw) {
+			if len(metadata.RoleCreditJoins(name, false)) > 0 {
+				ids = append(ids, id)
+				break
+			}
+		}
+	}
+	return uniqueIDs(ids), rows.Err()
 }

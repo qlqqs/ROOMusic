@@ -44,11 +44,15 @@ func PrepareCandidate(c OrganizedCandidate, attachments []Attachment) CandidateW
 // savedCandidate 保留成功候选的发行和刷新范围，供批末统一发布。
 type savedCandidate struct {
 	ReleaseID string
+	TrackIDs  []string
+	Created   bool
+	before    map[string]releaseInputs
+	reused    []string
 	Changes   projections.Changes
 }
 
 // persistCandidate 在调用方持有 CATP 的事务中写源数据。nil 附件保留已有清单。
-func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite, feedback *ScanFeedback) (savedCandidate, error) {
+func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, input CandidateWrite) (savedCandidate, error) {
 	candidate := input.OrganizedCandidate
 	plans, plannedReleaseID, err := loadTrackPlans(ctx, tx, scanID, rootID, candidate)
 	if err != nil {
@@ -64,15 +68,14 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 			return savedCandidate{}, err
 		}
 	}
-	if err = feedback.beginCandidate(ctx, tx, plans, plannedReleaseID, rootID, candidate); err != nil {
-		return savedCandidate{}, err
-	}
-	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans)
+	previousReleases, err := previousTrackReleases(ctx, tx, rootID, candidate, plans, plannedReleaseID)
 	if err != nil {
 		return savedCandidate{}, err
 	}
-	trackIDs := make([]string, 0, len(plans))
-	var visibility []string
+	before, err := readReleaseInputs(ctx, tx, previousReleases)
+	if err != nil {
+		return savedCandidate{}, err
+	}
 	releaseID, err := persistRelease(ctx, tx, rootID, candidate, plannedReleaseID)
 	if err != nil {
 		return savedCandidate{}, err
@@ -112,67 +115,30 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		discs = append(discs, disc)
 	}
 	sort.Ints(discs)
-	creditNames := map[string][]string{}
+	mediumIDs := make(map[int]string, len(discs))
 	for _, disc := range discs {
-		mediumID, err := persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
+		mediumIDs[disc], err = persistMedium(ctx, tx, releaseID, mergeTargetID, disc, candidate.MediumTitles[disc])
 		if err != nil {
 			return savedCandidate{}, err
 		}
-		for _, placedTrack := range candidate.Mediums[disc] {
-			observation := placedTrack.Observation
-			observation.RelativePath = NormalizedPath(observation.RelativePath)
-			plan, planned := plans[observation.RelativePath]
-			if !planned {
-				return savedCandidate{}, errUnplannedObservation
-			}
-			identity := SourceIdentityForObservation(rootID, observation)
-			vacated, err := vacateSourceIdentity(ctx, tx, scanID, rootID, identity, plan.TrackID)
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			if vacated != "" {
-				visibility = append(visibility, vacated)
-			}
-			var trackID string
-			if trackID, err = persistTrack(ctx, tx, rootID, mediumID, identity, disc, placedTrack, observation, plan, input.works[observation.RelativePath]); err != nil {
-				return savedCandidate{}, err
-			}
-			trackIDs = append(trackIDs, trackID)
-			if _, err = tx.ExecContext(ctx, "DELETE FROM track_observations WHERE track_id=$1::uuid", trackID); err != nil {
-				return savedCandidate{}, err
-			}
-			fields, err := json.Marshal(observation.fieldObservations())
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO track_observations(track_id,scan_run_id,field_name,value,source_kind,inferred,observed_at)
-    SELECT $1::uuid,$2::uuid,field_name,value,source_kind,inferred,NOW()
-    FROM jsonb_to_recordset($3::jsonb) AS o(field_name text,value text,source_kind text,inferred boolean)`, trackID, scanID, fields); err != nil {
-				return savedCandidate{}, err
-			}
-			if err = persistTrackIdentifiers(ctx, tx, trackID, observation.Identifiers); err != nil {
-				return savedCandidate{}, err
-			}
-			if err = persistTrackFileIDs(ctx, tx, trackID, observation.FileIDs); err != nil {
-				return savedCandidate{}, err
-			}
-			if _, err = tx.ExecContext(ctx, "DELETE FROM track_credits WHERE track_id=$1::uuid", trackID); err != nil {
-				return savedCandidate{}, err
-			}
-			credits, err := splitKnownCredits(ctx, tx, observation.Credits, creditNames)
-			if err != nil {
-				return savedCandidate{}, err
-			}
-			for position, credit := range credits {
-				if _, err = tx.ExecContext(ctx, "INSERT INTO track_credits(track_id,role,name,detail,source,position) VALUES($1::uuid,$2,$3,NULLIF($4,''),$5,$6)", trackID, credit.Role, credit.Name, credit.Detail, credit.Source, position+1); err != nil {
-					return savedCandidate{}, err
-				}
-			}
-			if err = persistArtistEvidence(ctx, tx, trackID, observation.ArtistTagEvidence); err != nil {
-				return savedCandidate{}, err
-			}
-
-		}
+	}
+	creditNames, err := loadCreditNames(ctx, tx, candidate)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	tracks, err := planCandidateTracks(input, rootID, discs, mediumIDs, plans, creditNames)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	visibility, err := tracks.vacateSourceIdentities(ctx, tx, scanID, rootID)
+	if err != nil {
+		return savedCandidate{}, err
+	}
+	var delta trackChanges
+	delta.newTracks(tracks.created)
+	delta.visibility = visibility
+	if err = tracks.persist(ctx, tx, scanID, rootID, &delta); err != nil {
+		return savedCandidate{}, err
 	}
 	// 除本候选的扫描碟，也清掉因来源文件搬进目标目录而刚被腾空的并入碟。
 	// planned_release_id 只由 allocateReleases 写在获胜候选自己的暂存行上，限定本候选键与原条件等价，
@@ -199,9 +165,16 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	if _, err = tx.ExecContext(ctx, "DELETE FROM release_field_decisions WHERE release_id=$1::uuid", releaseID); err != nil {
 		return savedCandidate{}, err
 	}
-	for _, decision := range candidate.Decisions {
+	if len(candidate.Decisions) > 0 {
+		data, err := json.Marshal(candidate.Decisions)
+		if err != nil {
+			return savedCandidate{}, err
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO release_field_decisions(release_id,field_key,selected_value,selected_source,confidence,action,rule_id,candidates,reason,scan_run_id,candidate_track_counts)
-			VALUES($1::uuid,$2,CASE WHEN $9='tied_candidates' OR ($7='per_disc_mcn_v1' AND $3::text='') THEN NULL ELSE to_jsonb($3::text) END,$4,$5,$6,$7,to_jsonb($8::text[]),$9,$10::uuid,to_jsonb($11::int[]))`, releaseID, decision.Field, decision.Value, decision.Source, decision.Confidence, decision.Action, decision.RuleID, decision.Candidates, decision.Reason, scanID, decision.CandidateTrackCounts); err != nil {
+ SELECT $1::uuid,"Field",CASE WHEN "Reason"='tied_candidates' OR ("RuleID"='per_disc_mcn_v1' AND "Value"='') THEN NULL ELSE to_jsonb("Value") END,
+ "Source","Confidence","Action","RuleID","Candidates","Reason",$2::uuid,"CandidateTrackCounts"
+ FROM jsonb_to_recordset($3::jsonb) d("Field" text,"Value" text,"Source" text,"Confidence" text,"Action" text,"RuleID" text,
+ "Candidates" jsonb,"Reason" text,"CandidateTrackCounts" jsonb)`, releaseID, scanID, data); err != nil {
 			return savedCandidate{}, err
 		}
 	}
@@ -236,12 +209,18 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		return savedCandidate{}, err
 	}
 	affected := append(previousReleases, releaseID)
-	if err := feedback.includeWritten(ctx, tx, releaseID, trackIDs); err != nil {
-		return savedCandidate{}, err
+	delta.membership = delta.membership || plannedReleaseID == ""
+	saved := savedCandidate{
+		ReleaseID: releaseID,
+		TrackIDs:  tracks.ids,
+		Created:   plannedReleaseID == "",
+		before:    before,
+		Changes:   delta.projections(cmp.Or(mergeTargetID, releaseID), affected),
 	}
-	return savedCandidate{ReleaseID: releaseID, Changes: projections.Changes{
-		Releases: affected, ArtistReleases: affected, SearchReleases: affected, SearchTracks: trackIDs, VisibilityTracks: visibility,
-	}}, nil
+	for _, r := range tracks.reused {
+		saved.reused = append(saved.reused, r.ID)
+	}
+	return saved, nil
 }
 
 // persistRelease 写入候选的 Release：规划指定沿用 Release 时更新其字段并把锚点记为最近一次的位置，
@@ -355,25 +334,25 @@ func releaseYear(candidate OrganizedCandidate) any {
 	return nil
 }
 
-func nullableString(value string) any {
+func nullableString(value string) *string {
 	if strings.TrimSpace(value) == "" {
 		return nil
 	}
-	return value
+	return &value
 }
 
-func nullablePositiveInt(value int) any {
+func nullablePositiveInt(value int) *int {
 	if value <= 0 {
 		return nil
 	}
-	return value
+	return &value
 }
 
-func nullableCueFrame(value int, present bool) any {
+func nullableCueFrame(value int, present bool) *int {
 	if !present || value < 0 {
 		return nil
 	}
-	return value
+	return &value
 }
 
 // LockProjectionWrites 在扫描取得 scan_runs 或目录业务行锁前建立统一写入顺序。

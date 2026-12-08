@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
+	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 )
 
 const (
@@ -111,6 +112,71 @@ func TestPostgreSQLTrackIdentifiersReplaceAndClear(t *testing.T) {
 	runIncrementalTestScan(t, service, logs, root)
 	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), path, track)
 	requireScannedIdentifiers(t, fixture, track)
+}
+
+func TestPostgreSQLCandidatePersistenceReplacesChildOrdinalsAndClearsTags(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	root := insertScannerRoot(t, fixture, "child-ordinals")
+	service, logs := newIncrementalTestService(t, fixture)
+	service.WithFileIDKeys(func() map[string][]string { return map[string][]string{".flac": {"ARCHIVE_ID"}} })
+	const path = "Album/01.flac"
+	writeTags := func(tags ...string) {
+		t.Helper()
+		comments := append([]string{"TITLE=Track", "ALBUM=Album", "TRACKNUMBER=1"}, tags...)
+		writeFixtureFile(t, root, path, parsertest.FLACWithAudio(t, [16]byte{14}, []byte{14}, comments...))
+	}
+	const newMBID = "a1234567-0000-3000-8000-000000000004"
+	writeTags("COMPOSER=Composer",
+		"MUSICBRAINZ_ARTISTID="+scanMBID1, "MUSICBRAINZ_ARTISTID="+scanMBID2, "MUSICBRAINZ_ARTISTID="+scanMBID3,
+		"ARCHIVE_ID=one", "ARCHIVE_ID=two", "ARCHIVE_ID=three")
+	runIncrementalTestScan(t, service, logs, root)
+	trackID := presentTrackIDs(t, fixture, root.ID)[path]
+	if trackID == "" {
+		t.Fatal("首次扫描没有保存曲目")
+	}
+	requireFileIDs := func(want ...scannedIdentifier) {
+		t.Helper()
+		rows, err := fixture.database.Query(`SELECT key,value,ordinal FROM track_file_ids WHERE track_id=$1::uuid ORDER BY key,ordinal`, trackID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []scannedIdentifier
+		for rows.Next() {
+			var row scannedIdentifier
+			if err := rows.Scan(&row.kind, &row.value, &row.ordinal); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, row)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("文件 ID 行 = %+v，期望 %+v", got, want)
+		}
+	}
+	requireScannedIdentifiers(t, fixture, trackID,
+		scannedIdentifier{"mb_artist", scanMBID1, 0}, scannedIdentifier{"mb_artist", scanMBID2, 1}, scannedIdentifier{"mb_artist", scanMBID3, 2})
+	requireFileIDs(scannedIdentifier{"ARCHIVE_ID", "one", 0}, scannedIdentifier{"ARCHIVE_ID", "two", 1}, scannedIdentifier{"ARCHIVE_ID", "three", 2})
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM track_credits WHERE track_id=$1::uuid AND role='composer' AND name='Composer'`, 1, trackID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM artist_tag_evidence WHERE track_id=$1::uuid AND role='composer' AND raw_value='Composer'`, 1, trackID)
+
+	// 第一项在原位置替换，第二项删除，第三项前移。
+	writeTags("COMPOSER=Composer", "MUSICBRAINZ_ARTISTID="+newMBID, "MUSICBRAINZ_ARTISTID="+scanMBID3,
+		"ARCHIVE_ID=replacement", "ARCHIVE_ID=three")
+	runIncrementalTestScan(t, service, logs, root)
+	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), path, trackID)
+	requireScannedIdentifiers(t, fixture, trackID, scannedIdentifier{"mb_artist", newMBID, 0}, scannedIdentifier{"mb_artist", scanMBID3, 1})
+	requireFileIDs(scannedIdentifier{"ARCHIVE_ID", "replacement", 0}, scannedIdentifier{"ARCHIVE_ID", "three", 1})
+
+	writeTags()
+	runIncrementalTestScan(t, service, logs, root)
+	requireTrackAt(t, presentTrackIDs(t, fixture, root.ID), path, trackID)
+	requireScannedIdentifiers(t, fixture, trackID)
+	requireFileIDs()
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM track_credits WHERE track_id=$1::uuid`, 0, trackID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM artist_tag_evidence WHERE track_id=$1::uuid`, 0, trackID)
 }
 
 func TestPostgreSQLTrackIdentifiersCueVirtual(t *testing.T) {

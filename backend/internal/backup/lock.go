@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"time"
-)
 
-const backupAdvisoryLockKey int64 = 0x524f4f4d4241434b
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
+)
 
 // DatabaseAccess 隔离会话锁与服务端版本查询，便于无数据库的 Service 单元测试。
 // 生产实现持有专用连接直到 release，不允许把持锁连接归还池中。
@@ -27,10 +27,10 @@ func (postgresAccess) Lock(ctx context.Context, db *sql.DB, wait bool) (func(), 
 	}
 	var acquired bool
 	if wait {
-		_, err = conn.ExecContext(ctx, `SELECT pg_advisory_lock($1::bigint)`, backupAdvisoryLockKey)
+		_, err = conn.ExecContext(ctx, `SELECT pg_advisory_lock($1::bigint)`, postgres.BackupAdvisoryLockKey)
 		acquired = err == nil
 	} else {
-		err = conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1::bigint)`, backupAdvisoryLockKey).Scan(&acquired)
+		err = conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1::bigint)`, postgres.BackupAdvisoryLockKey).Scan(&acquired)
 	}
 	if err != nil {
 		// 请求取消可能发生在服务端已取锁之后；不复用结果不确定的连接。
@@ -46,7 +46,7 @@ func (postgresAccess) Lock(ctx context.Context, db *sql.DB, wait bool) (func(), 
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		var unlocked bool
-		if err := conn.QueryRowContext(unlockCtx, `SELECT pg_advisory_unlock($1::bigint)`, backupAdvisoryLockKey).Scan(&unlocked); err != nil || !unlocked {
+		if err := conn.QueryRowContext(unlockCtx, `SELECT pg_advisory_unlock($1::bigint)`, postgres.BackupAdvisoryLockKey).Scan(&unlocked); err != nil || !unlocked {
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 		_ = conn.Close()

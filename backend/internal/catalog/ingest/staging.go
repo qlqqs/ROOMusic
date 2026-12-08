@@ -10,7 +10,8 @@ import (
 )
 
 // scan_observations 是一次扫描中某个 root 的暂存表：library 遍历时写入，catalog 按 organization scope
-// 分页读取并整理，再逐候选写入 Release 图。暂存行随扫描清理，不设外键。除 JSON 载荷外，行上还有
+// 分页读取并整理，再逐候选写入 Release 图。表为 UNLOGGED，暂存行随扫描清理，只对 scan_runs 和 library_roots
+// 设外键，不引用曲目或发行。除 JSON 载荷外，行上还有
 // 身份规划用的专用列：暂存时写入来源身份与指纹依据，其余由 PlanStagedRoot 填写。
 
 const (
@@ -40,9 +41,11 @@ func StageObservation(ctx context.Context, database StagingDB, scanID, rootID st
 	// 同一个 artworkScope 只保留第一份内嵌封面（含延迟读取）。
 	if len(observation.Artwork) > 0 || observation.ArtworkDeferred {
 		var alreadyStaged bool
+		// 封面范围包含标签文本。索引用固定长度摘要，查重时再比较完整范围。
 		if err := database.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM scan_observations WHERE scan_run_id=$1::uuid AND root_id=$2::uuid
-			AND organization_scope=$3 AND observation->>'artwork_scope'=$4
+			AND organization_scope=$3 AND md5(observation->>'artwork_scope')=md5($4)
+			AND observation->>'artwork_scope'=$4
 			AND (observation ? 'artwork' OR observation ? 'artwork_deferred'))`, scanID, rootID, scope, observation.ArtworkScope).Scan(&alreadyStaged); err != nil {
 			return err
 		}
@@ -212,6 +215,25 @@ func ClearStagedObservations(ctx context.Context, database Execer, scanID, rootI
 		return err
 	}
 	_, err = database.ExecContext(ctx, "DELETE FROM scan_held_sources WHERE scan_run_id=$1::uuid AND root_id=$2::uuid", scanID, rootID)
+	return err
+}
+
+// ScanObservationsEmpty 按主键顺序获取第一行，避免在膨胀的空堆上顺序扫描。
+func ScanObservationsEmpty(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var empty bool
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT id FROM scan_observations ORDER BY id LIMIT 1) IS NULL`).Scan(&empty)
+	return empty, err
+}
+
+// ReclaimEmptyScanObservations 在扫描收尾事务中尝试回收空表。调用方须持有扫描协调锁并设置短语句超时。
+func ReclaimEmptyScanObservations(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE scan_observations IN ACCESS EXCLUSIVE MODE NOWAIT`); err != nil {
+		return err
+	}
+	if empty, err := ScanObservationsEmpty(ctx, tx); err != nil || !empty {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `TRUNCATE TABLE scan_observations`)
 	return err
 }
 

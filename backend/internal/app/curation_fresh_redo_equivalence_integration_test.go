@@ -106,6 +106,7 @@ func TestPostgreSQLFreshRedoPluginDoesNotWaitForMusicBrainz(t *testing.T) {
 
 func newFreshRedoLibrary(t *testing.T, logs *c9Buffer) *redoStageFixture {
 	t.Helper()
+	clock := newProgramClock()
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
 	server := httptest.NewServer(mock)
@@ -114,7 +115,8 @@ func newFreshRedoLibrary(t *testing.T, logs *c9Buffer) *redoStageFixture {
 		config.Server{UpstreamMockURL: server.URL}, withPausedScanTimers, redoTestBackup(t),
 		WithCurationSources(sources.Options{Limiter: sources.NewLimiter(0, nil, nil)},
 			coverartarchive.Options{}, sources.Options{}),
-		WithCurationProgram(true, program.Options{PollInterval: 100 * time.Millisecond, ScanInterval: 100 * time.Millisecond, FullPassInterval: 2 * time.Second}))
+		WithCurationProgram(true, clock.options()))
+	clock.wait(t)
 	admin := app.createUser(t, "admin")
 	root := b3Root(t, app)
 	f := &curationFixture{operationsEnvironment: &operationsEnvironment{groupEnvironment: &groupEnvironment{
@@ -143,34 +145,23 @@ func newFreshRedoLibrary(t *testing.T, logs *c9Buffer) *redoStageFixture {
 		}
 	}
 	scanAndConfirmCuration(t, app, &admin)
+	// 首次整理时艺人投影已发布，可在同一轮建立与重做比对的艺人对应。
+	publishSearch(t, app)
 	f.enable(t)
-	stage := &redoStageFixture{schedulerFixture: &schedulerFixture{curationFixture: f}}
+	clock.now.Store(time.Now().UnixNano())
+	clock.advance(t, 0)
+	stage := &redoStageFixture{schedulerFixture: &schedulerFixture{curationFixture: f}, programClock: clock}
 	for i := range 3 {
 		stage.releases = append(stage.releases, programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, redoAlbumDirectory(i)))
 	}
-	for deadline := time.Now().Add(20 * time.Second); ; {
-		if countRows(t, app, `SELECT count(*) FROM curation_release_match_results WHERE source='musicbrainz'
-			AND status=CASE WHEN release_id=$1 THEN 'matched' ELSE 'unmatched' END`, stage.releases[0]) == 3 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("首次添加未完成一张匹配与两张未匹配的整理")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	publishSearch(t, app)
-	for deadline := time.Now().Add(20 * time.Second); ; {
-		var progress curation.Progress
-		getJSON(t, app, &admin, curationBase+"/progress", &progress)
-		if progress.LastPassFinishedAt != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Logf("首次添加的后端错误日志：%s", logs.text())
-			logFreshRedoQueue(t, f, progress)
-			t.Fatal("首次添加尚未完成程序整理的一轮")
-		}
-		time.Sleep(100 * time.Millisecond)
+	b3RequireCount(t, app, 3, `SELECT count(*) FROM curation_release_match_results WHERE source='musicbrainz'
+		AND status=CASE WHEN release_id=$1 THEN 'matched' ELSE 'unmatched' END`, stage.releases[0])
+	var progress curation.Progress
+	getJSON(t, app, &admin, curationBase+"/progress", &progress)
+	if progress.LastPassFinishedAt == nil {
+		t.Logf("首次添加的后端错误日志：%s", logs.text())
+		logFreshRedoQueue(t, f, progress)
+		t.Fatal("首次添加尚未完成程序整理的一轮")
 	}
 	return stage
 }
@@ -293,8 +284,7 @@ func TestPostgreSQLFreshRedoMatchesInitialImport(t *testing.T) {
 	if got := freshRedoSnapshot(t, app); got == freshRedoSnapshot(t, initial.application) {
 		t.Fatal("人工操作没有改变待比较的整理结果")
 	}
-	run := startRedoRun(t, f, apicontract.RedoSettled, uuid.New())
-	waitRedoProgress(t, f, run.ID, "running", "scan", nil)
+	run := dirty.startAndWaitForScan(t, apicontract.RedoSettled)
 	personal()
 	defer func() {
 		if t.Failed() {
@@ -307,6 +297,9 @@ func TestPostgreSQLFreshRedoMatchesInitialImport(t *testing.T) {
 				programString(t, app, `SELECT coalesce((SELECT row_to_json(s)::text FROM scan_runs s WHERE s.id=r.scan_id),'未启动') FROM curation_redo_runs r WHERE r.id=$1`, run.ID))
 		}
 	}()
+	dirty.finishProgramPass(t, run)
+	waitRedoProgress(t, f, run.ID, "running", "query", nil)
+	dirty.programClock.advance(t, time.Second)
 	done := requireRedoDone(t, f, run.ID, "corrections", "judgement")
 	requireFreshSplitFailures(t, done, 1)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results m

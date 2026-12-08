@@ -60,13 +60,13 @@ func TestPostgreSQLScanFeedbackArtworkChanges(t *testing.T) {
 		var binding artwork.Binding
 		committed := false
 		defer func() { err = errors.Join(err, store.CleanupBinding(ctx, db, stored, binding, committed)) }()
-		batch, err := ingest.BeginCandidateBatch(ctx, db, id, root, f)
+		candidate := ingest.OrganizeObservations([]ingest.SourceObservation{observation})[0]
+		batch, err := ingest.BeginCandidateBatch(ctx, db, id, root, f, []ingest.BatchCandidate{{CandidateWrite: ingest.PrepareCandidate(candidate, nil)}})
 		if err != nil {
 			return err
 		}
 		defer batch.Rollback()
-		candidate := ingest.OrganizeObservations([]ingest.SourceObservation{observation})[0]
-		saved, err := batch.Persist(ctx, ingest.PrepareCandidate(candidate, nil), nil, func(tx *sql.Tx, releaseID string) error {
+		saved, err := batch.Persist(ctx, 0, func(tx *sql.Tx, releaseID string) error {
 			if invalid {
 				releaseID = uuid.New()
 			}

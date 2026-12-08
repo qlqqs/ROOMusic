@@ -237,25 +237,20 @@ func (f *scanFeedback) writeProgress(ctx context.Context) error {
 		return nil
 	}
 	f.add(&f.seq)
-	// 服务端语句预算不会因客户端取消查询而直接丢失持有协调锁的连接。
-	tx, err := f.executor.BeginTx(ctx, nil)
-	if err == nil {
-		defer tx.Rollback()
-		_, err = tx.ExecContext(ctx, "SET LOCAL statement_timeout='500ms'")
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE scan_runs SET phase=$2,progress_bp=GREATEST(progress_bp,$3),
+	return withAsyncCommit(ctx, f.executor, func(ctx context.Context, tx *sql.Tx) error {
+		// 由服务端取消超时语句，保留持有扫描协调锁的连接。
+		if _, err := tx.ExecContext(ctx, "SET LOCAL statement_timeout='500ms'"); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE scan_runs SET phase=$2,progress_bp=GREATEST(progress_bp,$3),
  phase_completed=$4,phase_total=$5,progress_updated_at=clock_timestamp(),progress_seq=$6,
  files_counted=GREATEST(files_counted,$7),files_total=$8,files_processed=GREATEST(files_processed,$9),count_complete=$10,files_changed=$11,skipped_files=GREATEST(COALESCE(skipped_files,0),$16),
  roots_total=$12,current_root_index=$13,current_root_id=$14::uuid,current_root_name=$15
  WHERE id=$1::uuid AND status='running' AND feedback_version=1 AND progress_seq<$6`,
-				f.scanID, f.progress.Phase, f.progress.PercentBP, f.progress.Completed, f.progress.Total, f.seq, f.progress.FilesCounted, f.progress.FilesTotal,
-				f.progress.FilesProcessed, f.progress.CountComplete, f.progress.FilesChanged, f.root.Total, f.root.Index, f.root.ID, f.root.Name, f.skipped)
-		}
-		if err == nil {
-			err = tx.Commit()
-		}
-	}
-	return err
+			f.scanID, f.progress.Phase, f.progress.PercentBP, f.progress.Completed, f.progress.Total, f.seq, f.progress.FilesCounted, f.progress.FilesTotal,
+			f.progress.FilesProcessed, f.progress.CountComplete, f.progress.FilesChanged, f.root.Total, f.root.Index, f.root.ID, f.root.Name, f.skipped)
+		return err
+	})
 }
 
 func (f *scanFeedback) logProgressError(err error) {

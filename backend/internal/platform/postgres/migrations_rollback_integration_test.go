@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	167: `INSERT INTO library_root_operations(id,root_id,actor_id,operation_type,status,idempotency_key,fingerprint,expected_revision,result_revision,request_id)
+ VALUES('f3000000-0000-4000-8000-000000000005','f1000000-0000-4000-8000-000000000001',
+ 'f0000000-0000-4000-8000-000000000001','remove','succeeded','回滚移除目录','remove-fixture',1,1,'rollback-remove');`,
 	164: `UPDATE steward_conversations SET kind='diagnosis' WHERE id='f1640000-0000-4000-8000-000000000002';
  INSERT INTO steward_reports(conversation_id,app_version,signature,origin,state) VALUES ('f1640000-0000-4000-8000-000000000002','dev','fixture','background','investigating');`,
 	162: `WITH added AS (
@@ -548,7 +551,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  ('c3000000-0000-4000-8000-000000000035','c2000000-0000-4000-8000-000000000035',1,'作品迁移测试曲目','测试艺人',
  'c6000000-0000-4000-8000-000000000035','synthetic-work.flac',NOW());`)
 			}
-			if m.Version == 34 || m.Version == 35 || m.Version == 41 || m.Version == 42 {
+			if m.Version == 34 || m.Version == 35 || m.Version == 41 || m.Version == 42 || m.Version == 167 {
 				// 升级前保留旧类型收据；回退只能移除新类型，不能误删原目录、扫描或操作记录。
 				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role)
  VALUES('f0000000-0000-4000-8000-000000000001','rollback-filter-admin','test-only','admin');
@@ -1344,6 +1347,47 @@ func assertInsightsMigrationSeed(t *testing.T, db *sql.DB) {
 	if err != nil || !uuid.Valid(id) || id[14] != '4' || !defaults {
 		t.Fatalf("0072 默认记录：实例 ID %q，默认值有效 %t，错误 %v", id, defaults, err)
 	}
+}
+
+func TestPostgreSQLScanStagingMigrationRoundTrip(t *testing.T) {
+	const version = 168
+	available, err := loadMigrations(migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := migrationPrefix(available, version-1), migrationPrefix(available, version)
+	db := openMigrationTestDatabase(t)
+	rollbackApply(t, db, before)
+
+	check := func(t *testing.T, persistence string, indexed bool) {
+		t.Helper()
+		var gotPersistence string
+		var hasIndex, isPartial bool
+		err := db.QueryRowContext(t.Context(), `SELECT c.relpersistence::text,
+			i.indexrelid IS NOT NULL, i.indpred IS NOT NULL
+			FROM pg_class c LEFT JOIN pg_index i ON i.indrelid=c.oid
+			AND i.indexrelid=to_regclass('scan_observations_artwork_scope_idx')
+			WHERE c.oid='scan_observations'::regclass`).Scan(&gotPersistence, &hasIndex, &isPartial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotPersistence != persistence || hasIndex != indexed || isPartial != indexed {
+			t.Fatalf("暂存表持久性、索引存在、部分索引 = %q, %t, %t，期望 %q, %t, %t",
+				gotPersistence, hasIndex, isPartial, persistence, indexed, indexed)
+		}
+	}
+	t.Run("up", func(t *testing.T) {
+		rollbackApply(t, db, after)
+		check(t, "u", true)
+	})
+	t.Run("down", func(t *testing.T) {
+		rollbackApply(t, db, before)
+		check(t, "p", false)
+	})
+	t.Run("up_again", func(t *testing.T) {
+		rollbackApply(t, db, after)
+		check(t, "u", true)
+	})
 }
 
 func TestPostgreSQLSchemaSnapshotDetectsChanges(t *testing.T) {

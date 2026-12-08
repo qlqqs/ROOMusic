@@ -124,8 +124,9 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			scanAndConfirmCuration(t, app, &p.admin)
 			var finished time.Time
 			requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT max(finished_at) FROM scan_runs`).Scan(&finished))
+			// 首轮整理停在首次扫描的终态时间，下一次扫描必须等自己的一轮整理。
 			p.clock.now.Store(finished.UnixNano())
-			p.clock.advance(t, time.Second)
+			p.clock.advance(t, 0)
 			for i := range albums {
 				id := programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, redoAlbumDirectory(i))
 				if mbMatched {
@@ -151,6 +152,7 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			if status := waitForScanToFinish(t, app, redoScanID(t, f, run)); status != "succeeded" {
 				t.Fatalf("重扫状态 = %s，期望 succeeded", status)
 			}
+			waitRedoProgress(t, f, run.ID, "running", "scan", redoReason("等待程序整理完成一轮"))
 			var finishedRedo time.Time
 			requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT finished_at FROM scan_runs WHERE id=$1`, redoScanID(t, f, run)).Scan(&finishedRedo))
 			p.clock.now.Store(finishedRedo.UnixNano())

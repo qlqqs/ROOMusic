@@ -17,6 +17,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 func withScanSaveBatchSize(t *testing.T, size int) {
@@ -26,6 +27,84 @@ func withScanSaveBatchSize(t *testing.T, size int) {
 	t.Cleanup(func() {
 		scanSaveBatchSize, scanSaveBatchDuration = oldSize, oldDuration
 	})
+}
+
+func TestPostgreSQLScanFeedbackBatchDurationRecapturesBefore(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	service := scannerTestApplication(fixture)
+	root := insertScannerRoot(t, fixture, "batch-duration")
+	moved := batchObservation("B", "Moved Album", "Moved Track", 1)
+	independent := batchObservation("C", "Independent Album", "Independent Track", 1)
+	directoryOK(t, persistTestObservations(t.Context(), service, fixture, insertRunningScan(t, fixture), root, moved, independent))
+	movedTrack := scanBatchText(t, fixture, `SELECT id::text FROM tracks WHERE relative_path=$1`, moved.RelativePath)
+	movedRelease := releaseOfTrack(t, fixture, movedTrack)
+	originalGroup := scanBatchText(t, fixture, `SELECT group_id::text FROM releases WHERE id=$1`, movedRelease)
+	independentTrack := scanBatchText(t, fixture, `SELECT id::text FROM tracks WHERE relative_path=$1`, independent.RelativePath)
+	independentRelease := releaseOfTrack(t, fixture, independentTrack)
+	independentGroup := scanBatchText(t, fixture, `SELECT group_id::text FROM releases WHERE id=$1`, independentRelease)
+
+	scanID := insertRunningScan(t, fixture)
+	changes := ingest.NewScanFeedback(scanID)
+	prepare := func(observation ingest.SourceObservation, plannedTrack, plannedRelease, joinGroup string) preparedCandidate {
+		t.Helper()
+		directoryOK(t, stageObservation(t.Context(), fixture.database, scanID, root.ID, observation))
+		candidates := ingest.OrganizeObservations([]ingest.SourceObservation{observation})
+		if len(candidates) != 1 {
+			t.Fatalf("单文件组织得到 %d 个候选", len(candidates))
+		}
+		candidate := candidates[0]
+		key := ingest.CandidateIdentity(root.ID, candidate.Anchor)
+		scanBatchExec(t, fixture, `UPDATE scan_observations SET candidate_key=$4,planned=true,
+			planned_track_id=NULLIF($5,'')::uuid,planned_release_id=NULLIF($6,'')::uuid
+			WHERE scan_run_id=$1 AND root_id=$2 AND relative_path=$3`,
+			scanID, root.ID, observation.RelativePath, key, plannedTrack, plannedRelease)
+		candidate.JoinGroupID = joinGroup
+		return preparedCandidate{key: key, source: ingest.PrepareCandidate(candidate, nil), keepArtwork: true}
+	}
+	first := prepare(batchObservation("A", "First Version", "First Track", 1), "", "", originalGroup)
+	moved.Title = "Moved Track Revised"
+	second := prepare(moved, movedTrack, "", "")
+	independent.Title = "Independent Track Revised"
+	third := prepare(independent, independentTrack, independentRelease, "")
+
+	// 批上限仍为 50，零时间预算使实际写入一首后立即按时间收批。
+	withScanSaveBatchSize(t, 50)
+	scanSaveBatchDuration = 0
+	saver := candidateSaver{service: service, executor: fixture.database, scanID: scanID, root: root, changes: changes}
+	write := func(candidates ...preparedCandidate) {
+		t.Helper()
+		results, _, err := saver.writeBatch(t.Context(), candidates)
+		directoryOK(t, err)
+		if len(results) != 1 {
+			t.Fatalf("时间截断后写入 %d 个候选，期望 1", len(results))
+		}
+		directoryOK(t, results[0].err)
+		if changes.Broken() {
+			t.Fatal(changes.Err())
+		}
+	}
+	write(first, second, third)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_added_releases WHERE scan_run_id=$1 AND group_id_at_creation=$2`, 1, scanID, originalGroup)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes WHERE scan_run_id=$1`, 3, scanID)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes WHERE scan_run_id=$1
+		AND entity_id=ANY($2::uuid[])`, 0, scanID,
+		[]string{movedTrack, movedRelease, independentTrack, independentRelease, independentGroup})
+
+	// 两批之间改组，第二批应捕获这次改组完成后的发行归属。
+	regrouped := uuid.New()
+	scanBatchExec(t, fixture, `INSERT INTO release_groups(id) VALUES($1)`, regrouped)
+	scanBatchExec(t, fixture, `UPDATE releases SET group_id=$1 WHERE id=$2`, regrouped, movedRelease)
+	write(second, third)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes
+		WHERE scan_run_id=$1 AND entity_kind='album' AND entity_id=$2 AND existed_before AND present_before AND NOT present_after`, 1, scanID, regrouped)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes
+		WHERE scan_run_id=$1 AND entity_kind='album' AND entity_id=$2 AND existed_before AND present_before AND present_after`, 1, scanID, originalGroup)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes
+		WHERE scan_run_id=$1 AND entity_id=ANY($2::uuid[])`, 0, scanID, []string{independentTrack, independentRelease, independentGroup})
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE id=$1 AND title=$2`, 1, movedTrack, moved.Title)
+	write(third)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_catalog_changes
+		WHERE scan_run_id=$1 AND entity_id=$2 AND existed_before AND present_before AND present_after`, 1, scanID, independentTrack)
 }
 
 func scanBatchExec(t *testing.T, fixture *libraryFixture, query string, args ...any) {
@@ -390,10 +469,183 @@ func TestPostgreSQLScanBatchSynchronousCommitScope(t *testing.T) {
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='tracks' AND setting='off'`, 2)
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='catalog_field_layers' AND setting='off'`, 1)
 	assertDatabaseCount(t, fixture, `SELECT count(DISTINCT batch_id) FROM batch_sync_events WHERE kind IN ('tracks','catalog_field_layers')`, 1)
-	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='saving_progress' AND setting=$1`, 1, defaultSetting)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='saving_progress' AND setting='off'`, 1)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='saving_progress' AND setting<>'off'`, 0)
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='terminal' AND setting=$1`, 1, defaultSetting)
-	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind IN ('saving_progress','terminal') AND setting<>$1`, 0, defaultSetting)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM batch_sync_events WHERE kind='terminal' AND setting<>$1`, 0, defaultSetting)
 	assertDatabaseCount(t, fixture, `SELECT count(DISTINCT batch_id) FROM batch_sync_events`, 3)
+}
+
+func TestPostgreSQLScanReadSynchronousCommitScope(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	config, err := pgx.ParseConfig(fixture.databaseURL)
+	directoryOK(t, err)
+	// 测试 Compose 默认关闭同步提交，扫描连接显式使用 on。
+	config.RuntimeParams["synchronous_commit"] = "on"
+	database := stdlib.OpenDB(*config)
+	t.Cleanup(func() { directoryOK(t, database.Close()) })
+	database.SetMaxOpenConns(2)
+	scanFixture := *fixture
+	scanFixture.database = database
+	service := scannerTestApplication(&scanFixture)
+	root := insertScannerRoot(t, fixture, "read-synchronous-commit")
+	path := directoryStateTrack(t, root, "Album", "Track", 1)
+
+	directoryExec(t, fixture, `CREATE TABLE read_sync_events (kind text, pid integer, setting text);
+		CREATE FUNCTION record_read_sync_event() RETURNS trigger LANGUAGE plpgsql AS $$
+		DECLARE event text := TG_ARGV[0];
+		BEGIN
+			IF TG_TABLE_NAME='scan_runs' THEN
+				IF NEW.status='incomplete' AND NEW.error_message='finalize_failed' THEN
+					event := 'interruption';
+				ELSIF NEW.status<>OLD.status THEN
+					event := 'terminal';
+				ELSIF NEW.progress_seq>OLD.progress_seq THEN
+					event := CASE WHEN NEW.phase='saving' AND NEW.progress_bp=9900 AND NEW.current_root_id IS NULL
+						THEN 'final_progress' ELSE 'progress_' || NEW.phase END;
+				ELSE
+					RETURN NEW;
+				END IF;
+			END IF;
+			INSERT INTO read_sync_events VALUES(event,pg_backend_pid(),current_setting('synchronous_commit'));
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER record_read_staging AFTER INSERT OR UPDATE OF observation ON scan_observations
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('staging');
+		CREATE TRIGGER record_read_cache_insert AFTER INSERT ON library_parse_cache
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('cache_insert');
+		CREATE TRIGGER record_read_cache_update AFTER UPDATE OF observation ON library_parse_cache
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('cache_update');
+		CREATE TRIGGER record_read_scan AFTER UPDATE ON scan_runs
+			FOR EACH ROW EXECUTE FUNCTION record_read_sync_event('scan');
+		CREATE TRIGGER record_read_directory AFTER UPDATE OF signature ON library_directory_states
+			FOR EACH ROW WHEN (NEW.signature IS NOT NULL) EXECUTE FUNCTION record_read_sync_event('directory');
+		CREATE TRIGGER record_read_diagnostic AFTER INSERT ON scan_diagnostics
+			FOR EACH ROW WHEN (NEW.kind='staging_write_failure') EXECUTE FUNCTION record_read_sync_event('diagnostic');
+		CREATE TRIGGER record_missing_source AFTER UPDATE OF source_status ON tracks
+			FOR EACH ROW WHEN (OLD.source_status='present' AND NEW.source_status='missing')
+			EXECUTE FUNCTION record_read_sync_event('missing')`)
+
+	// 同时借出两个连接，按触发器记录的 PID 核对扫描使用的物理连接。
+	assertReturnedConnection := func(t *testing.T, event string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var scanPID int
+		directoryOK(t, fixture.database.QueryRowContext(ctx, `SELECT pid FROM read_sync_events WHERE kind=$1`, event).Scan(&scanPID))
+		var found bool
+		for range 2 {
+			conn, err := database.Conn(ctx)
+			directoryOK(t, err)
+			defer conn.Close()
+			var pid int
+			var setting string
+			directoryOK(t, conn.QueryRowContext(ctx, `SELECT pg_backend_pid(),current_setting('synchronous_commit')`).Scan(&pid, &setting))
+			if pid == scanPID {
+				found = true
+				if setting != "on" {
+					t.Fatalf("扫描连接 PID %d 回池后 synchronous_commit = %q，期望 on", pid, setting)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("从扫描连接池重新借用时找不到 PID %d", scanPID)
+		}
+	}
+
+	scanDirectoryMode(t, service, ScanModeFull)
+	t.Run("成功提交", func(t *testing.T) {
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='staging' AND setting='off'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='cache_insert' AND setting='off'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='terminal' AND setting='on'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='directory' AND setting='on'`, 2)
+		for _, kind := range []string{"progress_counting", "progress_reading_tags", "progress_organizing", "progress_saving", "final_progress"} {
+			assertDatabaseCount(t, fixture, `SELECT EXISTS (SELECT FROM read_sync_events WHERE kind=$1 AND setting='off')::int`, 1, kind)
+		}
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events
+			WHERE setting<>CASE WHEN kind IN ('staging','cache_insert','cache_update','final_progress')
+				OR left(kind,9)='progress_' THEN 'off' ELSE 'on' END`, 0)
+		assertReturnedConnection(t, "staging")
+	})
+
+	t.Run("暂存写入回滚", func(t *testing.T) {
+		// 诊断触发器在扫描清理前检查失败的观察是否已经回滚。
+		directoryExec(t, fixture, `TRUNCATE read_sync_events;
+			CREATE FUNCTION reject_read_staging() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION '合成暂存写入失败';
+			END $$;
+			CREATE TRIGGER reject_read_staging AFTER INSERT ON scan_observations
+				FOR EACH ROW EXECUTE FUNCTION reject_read_staging();
+			CREATE FUNCTION check_rejected_read_staging() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF EXISTS (SELECT FROM scan_observations
+					WHERE scan_run_id=NEW.scan_run_id AND relative_path=NEW.relative_path) THEN
+					RAISE EXCEPTION '失败的观察在记录诊断前仍未回滚';
+				END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER check_rejected_read_staging BEFORE INSERT ON scan_diagnostics
+				FOR EACH ROW WHEN (NEW.kind='staging_write_failure') EXECUTE FUNCTION check_rejected_read_staging()`)
+		scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeFull})
+		waitDirectoryScan(t, service, scanID, "incomplete")
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics
+			WHERE scan_run_id=$1 AND kind='staging_write_failure' AND relative_path=$2`, 1, scanID, path)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, scanID)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='staging'`, 0)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='diagnostic' AND setting='on'`, 1)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='cache_update' AND setting='off'`, 1)
+		assertReturnedConnection(t, "diagnostic")
+	})
+
+	t.Run("缺失对账与中断补写", func(t *testing.T) {
+		directoryExec(t, fixture, `TRUNCATE read_sync_events;
+			DROP TRIGGER reject_read_staging ON scan_observations`)
+		// 根保留一首可扫描曲目，避免走防止未挂载目录误对账的空根保护。
+		directoryStateTrack(t, root, "Keep", "Kept Track", 2)
+		directoryOK(t, os.Remove(filepath.Join(root.Path, path)))
+		scanDirectoryMode(t, service, ScanModeFull)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='missing' AND setting='on'`, 1)
+
+		// 只拒绝正常终态，让扫描走独立事务的中断补写。
+		directoryExec(t, fixture, `CREATE FUNCTION reject_successful_scan() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			RAISE EXCEPTION '合成终态写入失败';
+		END $$;
+		CREATE TRIGGER reject_successful_scan BEFORE UPDATE ON scan_runs
+			FOR EACH ROW WHEN (OLD.status='running' AND NEW.status='succeeded')
+			EXECUTE FUNCTION reject_successful_scan()`)
+		scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeFull})
+		waitDirectoryScan(t, service, scanID, "incomplete")
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='interruption' AND setting='on'`, 1)
+		assertReturnedConnection(t, "interruption")
+	})
+
+	t.Run("进度写入回滚", func(t *testing.T) {
+		directoryExec(t, fixture, `CREATE FUNCTION reject_scan_progress() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			RAISE EXCEPTION '合成进度写入失败，synchronous_commit=%', current_setting('synchronous_commit');
+		END $$;
+		CREATE TRIGGER reject_scan_progress BEFORE UPDATE ON scan_runs
+			FOR EACH ROW WHEN (OLD.status='running' AND NEW.status='running' AND NEW.progress_seq>OLD.progress_seq)
+			EXECUTE FUNCTION reject_scan_progress()`)
+		scanID := insertRunningScan(t, fixture)
+		directoryExec(t, fixture, `UPDATE scan_runs SET feedback_version=1,progress_seq=0 WHERE id=$1`, scanID)
+		conn, err := database.Conn(t.Context())
+		directoryOK(t, err)
+		defer conn.Close()
+		progress := newScanFeedback(service, conn, scanID, nil)
+		err = progress.writeProgress(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "合成进度写入失败，synchronous_commit=off") {
+			t.Fatalf("进度写入错误 = %v", err)
+		}
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_runs WHERE id=$1 AND progress_seq=0`, 1, scanID)
+		var setting string
+		directoryOK(t, conn.QueryRowContext(t.Context(), `SHOW synchronous_commit`).Scan(&setting))
+		if setting != "on" {
+			t.Fatalf("进度事务回滚后 synchronous_commit = %q，期望 on", setting)
+		}
+	})
 }
 
 func TestPostgreSQLScanBatchRefreshScope(t *testing.T) {

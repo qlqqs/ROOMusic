@@ -128,7 +128,13 @@ func (f *scannerArtistGovernanceFixture) trackArtist(trackID string) string {
 
 func (f *scannerArtistGovernanceFixture) unchangedRescan() {
 	f.t.Helper()
+	f.rescanPreservesGovernance("", "")
+}
+
+func (f *scannerArtistGovernanceFixture) rescanPreservesGovernance(renamedTrack, title string) {
+	f.t.Helper()
 	before, graph := f.intentSnapshot(), f.graphSnapshot()
+	fieldsBefore := readScannedFields(f.t, f.fixture, f.root.ID)
 	scanID := f.scan("succeeded")
 	if f.intentSnapshot() != before {
 		f.t.Fatal("真实重扫覆盖了艺人治理意图、revision 或 operations")
@@ -136,7 +142,13 @@ func (f *scannerArtistGovernanceFixture) unchangedRescan() {
 	if f.graphSnapshot() != graph {
 		f.t.Fatal("真实重扫改变了有效署名归属")
 	}
-	assertDatabaseCount(f.t, f.fixture, `SELECT count(DISTINCT track_id) FROM track_observations WHERE scan_run_id=$1::uuid`, 3, scanID)
+	assertDatabaseCount(f.t, f.fixture, `SELECT count(*) FROM tracks t JOIN scan_runs s ON s.id=$2::uuid
+		WHERE t.source_root_id=$1::uuid AND t.source_status='present' AND t.observed_at>=s.started_at`, 3, f.root.ID, scanID)
+	fieldsAfter := readScannedFields(f.t, f.fixture, f.root.ID)
+	if renamedTrack != "" {
+		requireTitleObservationReplaced(f.t, fieldsBefore, fieldsAfter, renamedTrack, scanID, title)
+	}
+	requireScannedFieldsEqual(f.t, fieldsBefore, fieldsAfter)
 }
 
 func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
@@ -168,12 +180,13 @@ func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
 
 	merge := governance.ArtistMergeRequest{ArtistID: alpha, ExpectedRevision: f.revision(alpha), SourceArtistID: beta, SourceExpectedRevision: f.revision(beta)}
 	f.run(operations.TypeArtistMerge, merge.Fingerprint(), governor.MergeExecutor(merge))
-	f.writeAlpha("Alpha 重扫后的标题")
-	f.unchangedRescan()
+	const rescannedTitle = "Alpha 重扫后的标题"
+	f.writeAlpha(rescannedTitle)
+	f.rescanPreservesGovernance(alphaTrack, rescannedTitle)
 	if f.trackArtist(alphaTrack) != alpha || f.trackArtist(betaTrack) != alpha {
 		t.Fatal("合并后的真实重扫没有保留有效归属")
 	}
-	if got := f.text(`SELECT title FROM tracks WHERE id=$1::uuid`, alphaTrack); got != "Alpha 重扫后的标题" {
+	if got := f.text(`SELECT title FROM tracks WHERE id=$1::uuid`, alphaTrack); got != rescannedTitle {
 		t.Fatalf("没有实际更新扫描事实：%q", got)
 	}
 
@@ -253,7 +266,7 @@ func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
  CREATE FUNCTION reject_artist_rescan() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
  PERFORM nextval('artist_rescan_fault_attempts');
  RAISE EXCEPTION 'artist rescan fault'; END $$;
- CREATE TRIGGER reject_artist_rescan BEFORE INSERT ON artist_tag_evidence FOR EACH ROW EXECUTE FUNCTION reject_artist_rescan()`)
+ CREATE TRIGGER reject_artist_rescan AFTER UPDATE OF observed_at ON tracks FOR EACH ROW EXECUTE FUNCTION reject_artist_rescan()`)
 	failedScan := f.scan("incomplete")
 	assertDatabaseCount(t, fixture, `SELECT last_value FROM artist_rescan_fault_attempts WHERE is_called`, 2)
 	// 每个失败候选回滚到保存点后，以自身范围记录诊断。
@@ -262,12 +275,14 @@ func TestPostgreSQLScannerArtistGovernanceSurvivesRealRescans(t *testing.T) {
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid AND kind='catalog_write_failure' AND relative_path=$2 AND message='无法保存整理证据'`, 1, failedScan, scope)
 	}
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM track_observations WHERE scan_run_id=$1::uuid`, 0, failedScan)
+	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks t JOIN scan_runs s ON s.id=$2::uuid
+		WHERE t.source_root_id=$1::uuid AND t.observed_at>=s.started_at`, 0, f.root.ID, failedScan)
 	if f.intentSnapshot() != before || f.graphSnapshot() != graph {
 		t.Fatal("失败扫描改变艺人图或治理快照")
 	}
 	assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE source_root_id=$1::uuid AND source_status='present'`, 3, f.root.ID)
 	assertManualName()
-	f.exec(`DROP TRIGGER reject_artist_rescan ON artist_tag_evidence`)
+	f.exec(`DROP TRIGGER reject_artist_rescan ON tracks`)
 	f.scan("canceled")
 	if f.intentSnapshot() != before || f.graphSnapshot() != graph {
 		t.Fatal("取消扫描改变艺人图或治理快照")

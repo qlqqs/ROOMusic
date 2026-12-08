@@ -24,16 +24,21 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		if err := createFeedbackTables(ctx, tx); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE scan_feedback_tracks(id uuid PRIMARY KEY) ON COMMIT DROP;
+        CREATE TEMP TABLE scan_feedback_releases(id uuid PRIMARY KEY) ON COMMIT DROP;
+        CREATE TEMP TABLE scan_feedback_groups(id uuid PRIMARY KEY) ON COMMIT DROP`); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_tracks(id) SELECT id `+missing, rootIDs, scanID, directories); err != nil {
 			return err
 		}
-		if err := collectFeedbackReleases(ctx, tx, "", 0); err != nil {
+		if err := collectFeedbackReleases(ctx, tx); err != nil {
 			return err
 		}
-		if err := lockFeedbackGraph(ctx, tx, 0); err != nil {
+		if err := lockMissingFeedbackGraph(ctx, tx); err != nil {
 			return err
 		}
-		return snapshotFeedbackGraph(ctx, tx, 0)
+		return snapshotFeedbackGraph(ctx, tx, false, missingFeedbackSources)
 	}); err != nil {
 		return err
 	}
@@ -75,9 +80,54 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		return err
 	}
 	return feedback.attempt(ctx, tx, func() error {
-		if err := snapshotFeedbackGraph(ctx, tx, finalFeedbackStep); err != nil {
+		if err := snapshotFeedbackGraph(ctx, tx, true, missingFeedbackSources); err != nil {
 			return err
 		}
 		return feedback.recordChanges(ctx, tx)
 	})
+}
+
+func collectFeedbackReleases(ctx context.Context, tx *sql.Tx) error {
+	// 收尾对账可能覆盖全库。临时表需要在填充后显式更新统计。
+	if _, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_tracks`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_releases(id)
+  SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id JOIN scan_feedback_tracks s ON s.id=t.id ON CONFLICT(id) DO NOTHING`); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_releases`)
+	return err
+}
+
+func collectFeedbackGroups(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_groups(id)
+  SELECT DISTINCT r.group_id FROM releases r JOIN scan_feedback_releases s ON s.id=r.id ON CONFLICT(id) DO NOTHING`); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `ANALYZE scan_feedback_groups`)
+	return err
+}
+
+func lockMissingFeedbackGraph(ctx context.Context, tx *sql.Tx) error {
+	// 聚合只返回一个计数，锁集合按 UUID 升序在服务端消费。不可把关联读取合进此语句。
+	if _, err := tx.ExecContext(ctx, `SELECT COUNT(*) FROM (SELECT r.id FROM releases r
+  JOIN scan_feedback_releases s ON s.id=r.id ORDER BY r.id FOR UPDATE OF r) locked`); err != nil {
+		return err
+	}
+	var changed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tracks t JOIN media m ON m.id=t.medium_id
+  JOIN scan_feedback_tracks s ON s.id=t.id WHERE NOT EXISTS(SELECT 1 FROM scan_feedback_releases r WHERE r.id=m.release_id))`).Scan(&changed); err != nil {
+		return err
+	}
+	if changed {
+		// 集合失效时不追加锁、不重试：回滚当前反馈尝试后立即降级，保持核心路径。
+		return errFeedbackLockSetChanged
+	}
+	if err := collectFeedbackGroups(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `SELECT COUNT(*) FROM (SELECT g.id FROM release_groups g
+  JOIN scan_feedback_groups s ON s.id=g.id ORDER BY g.id FOR SHARE OF g) locked`)
+	return err
 }

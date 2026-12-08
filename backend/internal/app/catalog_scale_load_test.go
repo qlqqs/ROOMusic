@@ -64,7 +64,7 @@ func scaleReadProbePhase(ctx context.Context, db *sql.DB) (search, artist, phase
 	return
 }
 
-// 扫描器每轮真实解析同一合成文件；以本轮观察和succeeded核验，避免改音频造成播放source_changed。
+// 扫描器每轮真实解析同一合成文件，核验终态、曲目观察时间和字段值，避免改音频造成播放 source_changed。
 func (l *scaleOnlineLoad) cycle(ctx context.Context, db *sql.DB, request scaleHTTPRequest, start time.Time, number int, rootID string) (cycle scaleProbeCycle, err error) {
 	cycle.Number, cycle.StartedMS, cycle.Label = number, float64(time.Since(start))/float64(time.Millisecond), scaleProbeLabel(number)
 	defer func() { cycle.CompletedMS = float64(time.Since(start)) / float64(time.Millisecond) }()
@@ -108,16 +108,18 @@ func (l *scaleOnlineLoad) cycle(ctx context.Context, db *sql.DB, request scaleHT
 	}
 	cycle.ScanCompleteMS = float64(time.Since(began)) / float64(time.Millisecond)
 	var title, album, artist string
-	var observed bool
-	err = db.QueryRowContext(ctx, `SELECT t.id::text,m.release_id::text,t.title,r.title,t.artist,t.observed_at>=s.started_at AND EXISTS(SELECT 1 FROM track_observations o WHERE o.track_id=t.id AND o.scan_run_id=s.id)
+	var observed, fieldsMatch bool
+	err = db.QueryRowContext(ctx, `SELECT t.id::text,m.release_id::text,t.title,r.title,t.artist,t.observed_at>=s.started_at,
+ NOT EXISTS (SELECT FROM (VALUES ('title','在线探针'),('album','在线探针专辑'),('artist','探针艺人')) AS expected(field_name,value)
+ WHERE NOT EXISTS (SELECT FROM track_observations o WHERE o.track_id=t.id AND o.field_name=expected.field_name AND o.value=expected.value))
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id CROSS JOIN scan_runs s
  WHERE t.source_root_id=$1::uuid AND t.relative_path='probe.flac' AND t.source_status='present'
- AND r.source_root_id=$1::uuid AND s.id=$2::uuid`, rootID, scan.ID).Scan(&cycle.TrackID, &cycle.ReleaseID, &title, &album, &artist, &observed)
+ AND r.source_root_id=$1::uuid AND s.id=$2::uuid`, rootID, scan.ID).Scan(&cycle.TrackID, &cycle.ReleaseID, &title, &album, &artist, &observed, &fieldsMatch)
 	if err != nil {
 		return
 	}
-	if !scaleProbeDirectoryMatches(title, album, artist, observed) {
-		return cycle, fmt.Errorf("扫描succeeded但探针目录/本轮来源观察/观察时间不正确 cycle=%d", number)
+	if !scaleProbeDirectoryMatches(title, album, artist, observed) || !fieldsMatch {
+		return cycle, fmt.Errorf("探针目录、观察时间或字段值与预期不符 cycle=%d observed=%t fields_match=%t", number, observed, fieldsMatch)
 	}
 	l.mu.Lock()
 	l.track = cycle.TrackID

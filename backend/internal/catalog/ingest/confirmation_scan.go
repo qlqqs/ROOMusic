@@ -44,18 +44,24 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,moving bool,tree bool,scope text)
 ), files AS MATERIALIZED (
- SELECT f.* FROM curation_scan_files f
+ SELECT f.*,regexp_replace(f.path,'[^/]*$','') AS directory_prefix FROM curation_scan_files f
  WHERE f.release_id=ANY($6::uuid[]) OR EXISTS (SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=f.release_id
    AND t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
    AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid))
 ), held AS (
- SELECT DISTINCT f.release_id,x.root AS root_id,x.path,x.size,x.moving
- FROM extras x JOIN files f ON f.root_id=x.root
+ -- 路径和目录分别按等值键连接，树前缀只检查暂缓目录。
+ SELECT f.release_id,x.root AS root_id,x.path,x.size,x.moving
+ FROM extras x JOIN files f ON f.root_id=x.root AND f.path=x.path
+ WHERE x.unread
+ UNION
+ SELECT f.release_id,x.root,x.path,x.size,x.moving
+ FROM extras x JOIN files f ON f.root_id=x.root AND f.directory_prefix=x.directory||'/'
  JOIN releases r ON r.id=f.release_id
- WHERE x.unread AND (
-  f.path=x.path OR (x.tree AND starts_with(f.path,x.path||'/'))
-  OR (NOT x.tree AND x.directory<>'' AND r.candidate_kind IS DISTINCT FROM 'loose_unknown'
-    AND regexp_replace(f.path,'[^/]*$','')=x.directory||'/'))
+ WHERE x.unread AND NOT x.tree AND x.directory<>'' AND r.candidate_kind IS DISTINCT FROM 'loose_unknown'
+ UNION
+ SELECT f.release_id,x.root,x.path,x.size,x.moving
+ FROM extras x JOIN files f ON f.root_id=x.root AND starts_with(f.path,x.path||'/')
+ WHERE x.unread AND x.tree
  UNION
  SELECT DISTINCT m.release_id,x.root,x.path,x.size,x.moving
  FROM extras x JOIN releases origin ON origin.source_root_id=x.root

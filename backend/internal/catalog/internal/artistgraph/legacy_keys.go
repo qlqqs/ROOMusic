@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -241,38 +242,80 @@ func UpgradeLegacyKeyBatch(ctx context.Context, tx *sql.Tx, after string) (strin
 	return next, nil
 }
 
-// KnownName 在发行写事务中核对完整名字键和主名、别名的搜索投影，包括正在升级的旧路由。
-func KnownName(ctx context.Context, tx *sql.Tx, raw string) (bool, error) {
+// KnownNames 批量核对完整名字键和主名、别名的搜索投影，返回命中的原始拼写。
+func KnownNames(ctx context.Context, tx *sql.Tx, names []string) (map[string]bool, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
 	if err := textnorm.LoadEmbedded(); err != nil {
-		return false, err
+		return nil, err
 	}
-	key := textnorm.Text(raw)
-	hash := sha256.Sum256([]byte(key))
-	variants := artistnames.PunctuationSpaceVariants(key)
-	var known, published bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM artist_name_keys WHERE normalization_version=$1 AND key_hash=$2 AND normalized_key=$3)
- OR EXISTS(SELECT FROM artist_search_names WHERE manual_alias_id IS NULL AND normalization_version=$1
- AND md5(normalized_value) IN (SELECT md5(v) FROM unnest($4::text[]) v) AND normalized_value=ANY($4)),
- published_textnorm_version=$1 FROM catalog_projection_state WHERE capability='artists'`, textnorm.Version, hash[:], key, variants).Scan(&known, &published)
-	if err != nil || known || (published && variants != nil) {
-		return known, err
+	type lookup struct {
+		Key      string   `json:"key"`
+		Variants []string `json:"variants"`
 	}
-	filter, arg := legacyKeyFilter(key)
-	rows, err := tx.QueryContext(ctx, `SELECT k.normalized_key FROM artist_name_keys k WHERE NOT $3 AND k.normalization_version=1 AND `+filter+`
- UNION ALL SELECT normalized_value FROM artist_search_names WHERE manual_alias_id IS NULL AND ((NOT $3 AND normalization_version=1) OR ($4 AND normalization_version=$5))
- AND replace(normalized_value,' ','')=replace($2,' ','')`, arg, key, published, variants == nil, textnorm.Version)
+	var lookups []lookup
+	byKey := make(map[string][]string)
+	for _, raw := range names {
+		key := textnorm.Text(raw)
+		if _, seen := byKey[key]; !seen {
+			lookups = append(lookups, lookup{key, artistnames.PunctuationSpaceVariants(key)})
+		}
+		byKey[key] = append(byKey[key], raw)
+	}
+	data, err := json.Marshal(lookups)
 	if err != nil {
-		return false, err
+		return nil, err
+	}
+	// 先按索引核对当前键和搜索投影。只有尚未命中的名字需要查旧版本或标点较多的拼写。
+	rows, err := tx.QueryContext(ctx, `WITH checked AS MATERIALIZED (
+		SELECT w.key,w.variants,state.published_textnorm_version=$2 AS published,
+			EXISTS (SELECT FROM artist_name_keys k WHERE k.normalization_version=$2
+				AND k.key_hash=sha256(convert_to(w.key,'UTF8')) AND k.normalized_key=w.key)
+			OR EXISTS (SELECT FROM unnest(w.variants) v(name) JOIN artist_search_names s
+				ON md5(s.normalized_value)=md5(v.name) AND s.normalized_value=v.name
+				WHERE s.normalization_version=$2 AND s.manual_alias_id IS NULL) AS known
+		FROM jsonb_to_recordset($1::jsonb) w(key text,variants text[])
+		CROSS JOIN catalog_projection_state state WHERE state.capability='artists'
+	)
+	SELECT w.key,w.known,m.spelling FROM checked w LEFT JOIN LATERAL (
+		SELECT k.normalized_key AS spelling FROM unnest(w.variants) v(name) JOIN artist_name_keys k
+			ON k.key_hash=sha256(convert_to(v.name,'UTF8'))
+			WHERE NOT w.known AND NOT w.published AND k.normalization_version=1
+		UNION ALL SELECT k.normalized_key FROM artist_name_keys k
+			WHERE NOT w.known AND NOT w.published AND w.variants IS NULL AND k.normalization_version=1
+			AND replace(k.normalized_key,' ','')=replace(w.key,' ','')
+		UNION ALL SELECT s.normalized_value FROM artist_search_names s
+			WHERE NOT w.known AND s.manual_alias_id IS NULL
+			AND (NOT w.published OR w.variants IS NULL)
+			AND ((NOT w.published AND s.normalization_version=1) OR (w.variants IS NULL AND s.normalization_version=$2))
+			AND replace(s.normalized_value,' ','')=replace(w.key,' ','')
+	) m ON true`, data, textnorm.Version)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
+	result := make(map[string]bool)
+	foundState := false
 	for rows.Next() {
-		var old string
-		if err = rows.Scan(&old); err != nil {
-			return false, err
+		foundState = true
+		var key string
+		var known bool
+		var spelling sql.NullString
+		if err := rows.Scan(&key, &known, &spelling); err != nil {
+			return nil, err
 		}
-		if textnorm.CompactPunctuationSpaces(old) == key {
-			return true, nil
+		if known || spelling.Valid && textnorm.CompactPunctuationSpaces(spelling.String) == key {
+			for _, raw := range byKey[key] {
+				result[raw] = true
+			}
 		}
 	}
-	return false, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !foundState {
+		return nil, sql.ErrNoRows
+	}
+	return result, nil
 }

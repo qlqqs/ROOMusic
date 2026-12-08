@@ -79,7 +79,7 @@
 | M4A | ©wrk，其次 ----:WORK | ©mvn | ©mvi（16 位整数） |
 
 - TXXX 与 `com.apple.iTunes` freeform 复用通用键入口；原生键优先。TIT1 只有同文件存在非空 MVNM/MVIN，或能解析出作品编号时才作作品，否则用 WORK 回退。MOVEMENTTOTAL、©mvc、分母不保存；非正数或超出 INTEGER 的乐章号不保存。
-- `AssignWorks(OrganizedCandidate) map[string]WorkAssignment` 在 `ingest.PrepareCandidate`（事务外准备）中计算一次，按碟号、轨位排序；键为规范化相对路径。`WorkAssignment{Title,Catalog,Index,MovementNumber,MovementTitle,Source}` 交给 `persistTrack`，规划阶段不计算，不改变发行/曲目身份或 organizer。
+- `AssignWorks(OrganizedCandidate) map[string]WorkAssignment` 在 `ingest.PrepareCandidate`（事务外准备）中计算一次，按碟号、轨位排序；键为规范化相对路径。`WorkAssignment{Title,Catalog,Index,MovementNumber,MovementTitle,Source}` 交给 `persist_track.go` 中的 `plannedTrackRow` 填入曲目行，规划阶段不计算，不改变发行/曲目身份或 organizer。
 - 有 WORK 总按标签写 `Source="tag"`，不受流派限制；乐章名缺失时只剥曲目标题开头的“作品名 + `: `、`：`、` - `、`, `、`，`”。其余连续无 WORK 段，仅扫描候选流派经 `GenreKey` 等于 `classical/classic/classique/klassik/clásica/clasica/classica/クラシック/클래식` 或精确等于“古典”“古典音乐”“古典乐”时调用 `SplitWorks`，来源为 `title`；人工修正流派不触发重算，Classical Crossover、Neo-Classical 不在名单。
 - `SplitWorks` 返回 `WorkSplit{Work,Movement,Group}`。括号归一化只用于判定，切分取原文；保留空格闸门、调性/缩写/时间戳例外，补全角分隔符闸门及罗马、阿拉伯、“第N乐章”的反向定位。`Concerto: 1. Allegro / 2. Adagio` 由已确认的原文前导定位作品，不放宽公开 `Segments` 的闸门。单曲推断组不产出任何字段。
 - 相邻作品名去首尾空白、小写相同且来源相同才可成组；标签乐章号都有值时须递增，相邻非空乐章名重复则断组，`promenade` 除外；无名不算同名。标题来源以 `SplitWorks.Group` 为准。只给至少两轨的组分配发行内从 1 递增的 Index；单轨标签仍保存作品供搜索。CUE 虚拟轨按 CUE TITLE 参与。重复规则按相邻语义，不采用参考伪码仅首曲更新 lastPart 的错误。
@@ -113,7 +113,7 @@
 - 不保存 AcoustID 指纹（`ACOUSTID_FINGERPRINT`）。
 - Vorbis、APEv2、ID3 的 TXXX 描述与 iTunes `com.apple.iTunes` 自由格式名共用标签入口。ID3 的 `UFID` 只识别上述 owner。`ISRC`、`TSRC`、`TXXX:ISRC` 和 `----:ISRC` 均将首个非空原文写入文件浏览的 ISRC，同时把全部合法值按出现顺序加入标识集合。
 - 链路：`AudioObservation.Identifiers` → `SourceObservation.Identifiers`（JSON `identifiers,omitempty`，随观察进入候选签名的元数据摘要；
-  没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按 `track_id` 先删后插，`ordinal` 是同一种类内的出现次序（从 0 起）。
+  没有标识的观察摘要不变）→ 落库时与 `track_observations` 相同，按候选曲目集合写入差异，`ordinal` 是同一种类内的出现次序（从 0 起）。
 - 多轨 CUE 的虚拟轨只带专辑级的种类（`mb_release`、`mb_release_group`、`mb_album_artist`、`mb_disc`）：父文件的录音、曲目、艺人、作品 ID、
   ISRC 与 AcoustID 属于整轨。CUE 轨自己的 ISRC 仍在 `tracks.cue_isrc`。
 - 扫描反馈里“曲目有变化”的摘要不纳入标识。
@@ -124,7 +124,7 @@
 
 扫描开始时读取所有已安装插件的 `file_ids`，按格式汇总、排序并去重。MP4 读取声明的原子名或 `----` 自由格式名，整数原子转为十进制文本；Vorbis 注释按键名忽略大小写匹配，ID3 按 TXXX 描述匹配。以清单中的键名保存，文本去首尾空白，空值或超过 256 字节的值丢弃。
 
-每轨的 `AudioObservation.FileIDs` 经 `SourceObservation.FileIDs` 写入 `track_file_ids(track_id,key,value,ordinal)`。同一轨同一键的值去重，按原顺序保存；更新时先删后插。CUE 虚拟轨继承父音频的专辑编号。该表只供插件识别取证。
+每轨的 `AudioObservation.FileIDs` 经 `SourceObservation.FileIDs` 写入 `track_file_ids(track_id,key,value,ordinal)`。同一轨同一键的值去重，按原顺序保存，按候选删除消失或换位的行后插入新行。CUE 虚拟轨继承父音频的专辑编号。该表只供插件识别取证。
 
 各格式的解析签名包含本格式声明键集合的摘要。安装、升级或卸载使集合变化时请求增量扫描；已有扫描在跑时，下一次定时扫描按新签名重读相关格式。已安装但停用的插件也计入集合，启停本身不引起重读。
 

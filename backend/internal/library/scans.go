@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -113,6 +114,59 @@ func clearTerminalStaging(ctx context.Context, tx stagingCleanupTx) error {
 		return err
 	}
 	return ingest.ClearScansStaging(ctx, tx, terminal)
+}
+
+func (service *Service) reclaimScanStaging(connection *sql.Conn, scanID string) {
+	ctx := context.Background()
+	err := service.tryReclaimScanStaging(ctx, connection, scanID)
+	if err == nil {
+		return
+	}
+	var failure interface{ SQLState() string }
+	if errors.As(err, &failure) {
+		switch failure.SQLState() {
+		case "55P03", "57014":
+			service.logger.Debug("跳过扫描暂存空间回收", "event", "library.scan.staging_reclaim_skipped", "scan_run_id", scanID, "reason", "lock_or_timeout")
+			return
+		}
+	}
+	service.logger.Warn("扫描暂存空间回收失败", "event", "library.scan.staging_reclaim_failed", "scan_run_id", scanID, "error", err)
+}
+
+func (service *Service) tryReclaimScanStaging(ctx context.Context, connection *sql.Conn, scanID string) error {
+	tx, err := connection.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout='50ms'; SET LOCAL statement_timeout='750ms'`); err != nil {
+		return err
+	}
+	if active, err := service.scanStagingBackupRunning(ctx, tx, scanID); err != nil || active {
+		return err
+	}
+	// 先在读锁下检查死元组，让排他锁内的复查可以利用缓存和索引上的死条目标记。
+	if empty, err := ingest.ScanObservationsEmpty(ctx, tx); err != nil || !empty {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `SET LOCAL statement_timeout='75ms'`); err != nil {
+		return err
+	}
+	if active, err := service.scanStagingBackupRunning(ctx, tx, scanID); err != nil || active {
+		return err
+	}
+	if err := ingest.ReclaimEmptyScanObservations(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (service *Service) scanStagingBackupRunning(ctx context.Context, tx *sql.Tx, scanID string) (bool, error) {
+	backupRunning, err := postgres.BackupLockHeld(ctx, tx)
+	if backupRunning {
+		service.logger.Debug("跳过扫描暂存空间回收", "event", "library.scan.staging_reclaim_skipped", "scan_run_id", scanID, "reason", "backup_running")
+	}
+	return backupRunning, err
 }
 
 // TryLockScanCoordination 尝试在事务内取得同一 schema 的扫描协调锁，提交或回滚时自动释放。

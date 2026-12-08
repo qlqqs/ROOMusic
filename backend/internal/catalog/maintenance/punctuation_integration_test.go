@@ -271,8 +271,8 @@ func TestPostgreSQLArtistPunctuationRebuildPreservesAliasAndNegativePair(t *test
 		raw   string
 		known bool
 	}{{"Harbor, West", true}, {"Harbor,West", true}, {"Harbor West", false}} {
-		if got, err := artistgraph.KnownName(f.ctx, tx, tc.raw); err != nil || got != tc.known {
-			t.Errorf("已知名字 %q = %v，期望 %v，错误 %v", tc.raw, got, tc.known, err)
+		if got, err := artistgraph.KnownNames(f.ctx, tx, []string{tc.raw}); err != nil || got[tc.raw] != tc.known {
+			t.Errorf("已知名字 %q = %v，期望 %v，错误 %v", tc.raw, got[tc.raw], tc.known, err)
 		}
 	}
 }

@@ -86,3 +86,4 @@
 - 插件重查：`TestPostgreSQLRequeryAllPlugins`、`TestPostgreSQLRequeryAllPluginsKeepSettled`；重判排除人定结论：`TestPostgreSQLRejudgePreservesManualDecisions`、`TestPostgreSQLRejudgeSamePreservesManualNegativePair`。
 - 全新重做：`TestPostgreSQLFreshRedoMatchesInitialImport`（与同一批文件首次添加的整理结果逐项相同、个人数据保留、清扫后程序写入不撞旧回执）、`TestPostgreSQLFreshRedoBackupFailure`、`TestPostgreSQLFreshRedoResetCheckpoint`、`TestPostgreSQLFreshRedoWriteGate`。
 - 接口样本：`curation/redo-*.json`（含 `redo-preview-reset-failures`）、`curation/progress-redo.json`、`errors/redo-running.json`、`errors/redo-scan-running.json`。
+- 重做用例的阶段推进用程序时钟（`newProgramClock`、`redoStageFixture.programClock`）逐轮放行：先等推进器报告等待的阶段或原因，再 `advance`。不要让扫描、整理、重查共用一个墙钟期限，也不要把首轮整理时钟设在扫描终态之后，否则推进器可能抢在测试驱动前消费重查。CI 分片并行时两种写法都失败过，扫描提速后更容易触发。
