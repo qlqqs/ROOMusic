@@ -62,12 +62,12 @@ func feedbackCandidate(t *testing.T, db *sql.DB, scanID, rootID, releaseID strin
 	return organizeSingleCandidate(t, observations...)
 }
 func persistFeedbackFixture(ctx context.Context, db TxBeginner, scanID, root string, candidate OrganizedCandidate, f *ScanFeedback) (string, error) {
-	batch, err := BeginCandidateBatch(ctx, db, scanID, root, f)
+	batch, err := BeginCandidateBatch(ctx, db, scanID, root, f, []BatchCandidate{{CandidateWrite: PrepareCandidate(candidate, nil)}})
 	if err != nil {
 		return "", err
 	}
 	defer batch.Rollback()
-	id, err := batch.Persist(ctx, PrepareCandidate(candidate, nil), nil, nil)
+	id, err := batch.Persist(ctx, 0, nil)
 	if err != nil {
 		return "", err
 	}
@@ -337,7 +337,7 @@ func TestPostgreSQLScanFeedbackGovernanceLockTimeoutReleasesLocks(t *testing.T) 
 	defer blocker.Rollback()
 	feedbackExec(t, blocker, `SELECT id FROM release_groups WHERE id=(SELECT group_id FROM releases WHERE id=$1) FOR UPDATE`, release)
 	f = NewScanFeedback(feedbackRun(t, db))
-	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
+	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestPostgreSQLScanFeedbackGovernanceLockTimeoutReleasesLocks(t *testing.T) 
 	scan := batch.tx
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := f.beginCandidate(ctx, scan, nil, release, root, OrganizedCandidate{}); err != nil {
+	if err := f.captureBatch(ctx, scan, root, feedbackInput{releases: []string{release}}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.Broken() {
@@ -380,7 +380,7 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 	feedbackExec(t, governance, `SELECT id FROM releases WHERE id=$1 FOR UPDATE`, release)
 	feedbackExec(t, governance, `UPDATE releases SET group_id=$1 WHERE id=$2`, nextGroup, release)
 	f = NewScanFeedback(feedbackRun(t, db))
-	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
+	batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { finished <- f.beginCandidate(ctx, scan, nil, release, root, OrganizedCandidate{}) }()
+	go func() { finished <- f.captureBatch(ctx, scan, root, feedbackInput{releases: []string{release}}) }()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -429,7 +429,7 @@ func TestPostgreSQLScanFeedbackGovernanceReadsGroupAfterReleaseLock(t *testing.T
 		t.Fatalf("stale group after waiting: %s want %s", observedGroup, nextGroup)
 	}
 	feedbackExec(t, scan, `UPDATE releases SET title='Changed by scan' WHERE id=$1`, release)
-	if err := f.finishBatch(ctx, scan); err != nil {
+	if err := f.finishBatch(ctx, scan, feedbackWritten{releases: []string{release}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := scan.Commit(); err != nil {
@@ -553,17 +553,17 @@ func TestPostgreSQLScanFeedbackGovernanceDoesNotRewriteEarlierVisibility(t *test
 	f := NewScanFeedback(feedbackRun(t, db))
 	changeHidden := func(title string) {
 		t.Helper()
-		batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f)
+		batch, err := BeginCandidateBatch(context.Background(), db, f.scanID, root, f, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer batch.Rollback()
 		tx := batch.tx
-		if err := f.beginCandidate(context.Background(), tx, nil, hidden, root, OrganizedCandidate{}); err != nil {
+		if err := f.captureBatch(context.Background(), tx, root, feedbackInput{releases: []string{hidden}}); err != nil {
 			t.Fatal(err)
 		}
 		feedbackExec(t, tx, `UPDATE releases SET title=$1 WHERE id=$2`, title, hidden)
-		if err := f.finishBatch(context.Background(), tx); err != nil {
+		if err := f.finishBatch(context.Background(), tx, feedbackWritten{releases: []string{hidden}}); err != nil {
 			t.Fatal(err)
 		}
 		if f.Broken() {

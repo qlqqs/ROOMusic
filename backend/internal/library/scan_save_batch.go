@@ -292,7 +292,11 @@ func (s *candidateSaver) flush(ctx context.Context) error {
 }
 
 func (s *candidateSaver) writeBatch(ctx context.Context, candidates []preparedCandidate) (results []candidateResult, finishFailed bool, err error) {
-	b, err := ingest.BeginCandidateBatch(ctx, s.executor, s.scanID, s.root.ID, s.changes)
+	inputs := make([]ingest.BatchCandidate, len(candidates))
+	for i, p := range candidates {
+		inputs[i] = ingest.BatchCandidate{CandidateWrite: p.source, Group: p.group}
+	}
+	b, err := ingest.BeginCandidateBatch(ctx, s.executor, s.scanID, s.root.ID, s.changes, inputs)
 	if err != nil {
 		return nil, false, err
 	}
@@ -302,9 +306,9 @@ func (s *candidateSaver) writeBatch(ctx context.Context, candidates []preparedCa
 			s.service.logger.Info("扫描保存批次", "event", "library.scan.save_batch", "scan_run_id", s.scanID, "candidate_count", len(results), "lock_held_ms", time.Since(b.LockedAt).Milliseconds())
 		}
 	}()
-	for _, p := range candidates {
+	for i, p := range candidates {
 		var result candidateResult
-		_, result.err = b.Persist(ctx, p.source, p.group, func(tx *sql.Tx, id string) error {
+		_, result.err = b.Persist(ctx, i, func(tx *sql.Tx, id string) error {
 			return s.bindAndRecord(ctx, tx, p, id, &result)
 		})
 		results = append(results, result)

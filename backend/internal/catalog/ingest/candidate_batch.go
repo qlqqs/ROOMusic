@@ -15,32 +15,39 @@ type CandidateVersionGroup struct {
 	id   string
 }
 
+// BatchCandidate 将待保存的候选与它的版本组一起交给同一批事务。
+type BatchCandidate struct {
+	CandidateWrite
+	Group *CandidateVersionGroup
+}
+
 // CandidateBatch 在一次提交内保存多个候选并发布它们的投影。
 type CandidateBatch struct {
 	tx             *sql.Tx
 	scanID, rootID string
 	feedback       *ScanFeedback
+	candidates     []BatchCandidate
+	written        feedbackWritten
 	changes        []projections.Changes
 	groups         map[*CandidateVersionGroup]string
 	LockedAt       time.Time
 }
 
 // BeginCandidateBatch 获得目录写锁并在同一事务中初始化扫描反馈。
-func BeginCandidateBatch(ctx context.Context, db TxBeginner, scanID, rootID string, feedback *ScanFeedback) (*CandidateBatch, error) {
+func BeginCandidateBatch(ctx context.Context, db TxBeginner, scanID, rootID string, feedback *ScanFeedback, candidates []BatchCandidate) (*CandidateBatch, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	b := &CandidateBatch{tx: tx, scanID: scanID, rootID: rootID, feedback: feedback, groups: make(map[*CandidateVersionGroup]string)}
+	b := &CandidateBatch{tx: tx, scanID: scanID, rootID: rootID, feedback: feedback, candidates: candidates, groups: make(map[*CandidateVersionGroup]string)}
 	if _, err = tx.ExecContext(ctx, "SET LOCAL synchronous_commit = off"); err == nil {
 		err = LockProjectionWrites(ctx, tx)
 	}
 	if err == nil {
 		b.LockedAt = time.Now()
-		err = feedback.attempt(ctx, tx, func() error {
-			feedback.step = 0
-			return createFeedbackTables(ctx, tx)
-		})
+		if len(candidates) > 0 && feedback != nil && !feedback.Broken() {
+			err = feedback.captureBatch(ctx, tx, rootID, batchFeedbackInput(rootID, candidates))
+		}
 	}
 	if err != nil {
 		b.Rollback()
@@ -56,7 +63,8 @@ func (e *CandidateRejected) Error() string { return e.cause.Error() }
 func (e *CandidateRejected) Unwrap() error { return e.cause }
 
 // Persist 在候选保存点内写入源数据并执行封面和状态回调。
-func (b *CandidateBatch) Persist(ctx context.Context, input CandidateWrite, group *CandidateVersionGroup, finish func(*sql.Tx, string) error) (string, error) {
+func (b *CandidateBatch) Persist(ctx context.Context, index int, finish func(*sql.Tx, string) error) (string, error) {
+	input, group := b.candidates[index].CandidateWrite, b.candidates[index].Group
 	if _, err := b.tx.ExecContext(ctx, "SAVEPOINT scan_candidate"); err != nil {
 		return "", err
 	}
@@ -71,6 +79,9 @@ func (b *CandidateBatch) Persist(ctx context.Context, input CandidateWrite, grou
 	}
 	if err != nil {
 		return "", &CandidateRejected{err}
+	}
+	if b.feedback != nil && !b.feedback.Broken() {
+		b.written.include(b.rootID, input, result)
 	}
 	b.changes = append(b.changes, result.Changes)
 	if group != nil {
@@ -93,7 +104,7 @@ func (b *CandidateBatch) write(ctx context.Context, input CandidateWrite, group 
 			input.JoinGroupID = id
 		}
 	}
-	saved, err := persistCandidate(ctx, b.tx, b.scanID, b.rootID, input, b.feedback)
+	saved, err := persistCandidate(ctx, b.tx, b.scanID, b.rootID, input)
 	if err != nil {
 		return saved, "", err
 	}
@@ -114,7 +125,7 @@ func (b *CandidateBatch) Finish(ctx context.Context) error {
 		if err := projections.Refresh(ctx, b.tx, projections.Union(b.changes)); err != nil {
 			return err
 		}
-		if err := b.feedback.finishBatch(ctx, b.tx); err != nil {
+		if err := b.feedback.finishBatch(ctx, b.tx, b.written); err != nil {
 			return err
 		}
 	}
