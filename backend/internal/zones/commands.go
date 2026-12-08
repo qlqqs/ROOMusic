@@ -135,10 +135,17 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 				return e
 			}
 		}
-		return store.UpdateZone(ctx, userID, plan.persisted)
+		return store.updateZone(ctx, userID, plan.persisted, z.persisted.QueueRevision)
 	}); err != nil {
 		return CommandResult{}, err
 	}
+	z.offlinePaused = false
+	s.applyCommandPlan(userID, z, c, plan, tracks, now)
+	result := CommandResult{ServerTime: timestamp(now), Zone: s.zoneOf(z, tracks), QueueChange: plan.change, Imported: plan.imported, AffectedEntries: affected}
+	return result, nil
+}
+
+func (s *Service) applyCommandPlan(userID string, z *zoneRuntime, c Command, plan commandPlan, tracks map[string]catalog.TrackSummary, now time.Time) {
 	z.persisted = plan.persisted
 	z.positionWrittenAt = now
 	if c.Command == "stop" || c.Command == "clear_queue" || c.Command == "replace_queue" || (c.Command == "remove_entry" && z.visit != nil && z.visit.entryID == c.EntryID) {
@@ -148,7 +155,6 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 		suspendVisit(z)
 	}
 	z.cursorTracks = tracks
-	z.offlinePaused = false
 	if plan.event != nil {
 		plan.event.Seq = z.persisted.Revision
 		z.event = plan.event
@@ -205,9 +211,8 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 			z.nextSession.NextChanged()
 		}
 	}
-	result := CommandResult{ServerTime: timestamp(now), Zone: s.zoneOf(z, tracks), QueueChange: plan.change, Imported: plan.imported, AffectedEntries: affected}
-	return result, nil
 }
+
 func (s *Service) startAllowed(z *zoneRuntime) error {
 	if z.leaderZoneID != "" {
 		return ErrDeviceGrouped
@@ -345,16 +350,9 @@ func (s *Service) plan(ctx context.Context, userID string, z *zoneRuntime, c Com
 		}
 		if removed.RemovedCurrent {
 			position(0)
-			p.close = true
-			if z.intent == "play" && removed.State.CurrentEntryID != "" {
-				if err := start(true); err != nil {
-					return p, err
-				}
-			} else {
-				p.pause = true
-			}
-		} else {
-			p.notify = true
+		}
+		if err := s.planRemovedEntry(z, &p, removed.RemovedCurrent); err != nil {
+			return p, err
 		}
 	case "move_entry":
 		if c.ToIndex >= len(q.Entries) {

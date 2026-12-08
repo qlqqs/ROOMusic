@@ -72,7 +72,8 @@ type UserState struct {
 // Store 将存储原语绑定到调用者的事务，不负责开始、提交或回滚事务。
 // 调用者在播放区锁内组合条目写入与 UpdateZone；任一步失败必须回滚整个事务。
 type Store struct {
-	tx *sql.Tx
+	tx                 *sql.Tx
+	checkQueueRevision bool
 }
 
 func NewStore(tx *sql.Tx) *Store { return &Store{tx: tx} }
@@ -81,6 +82,11 @@ func NewStore(tx *sql.Tx) *Store { return &Store{tx: tx} }
 // Queue.Entries 不参与此操作；条目变更须在同一事务内调用对应原语。
 // 版本号及队列语义由调用者计算，本层不自行递增或验证当前项的归属。
 func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZone) error {
+	return s.updateZone(ctx, userID, zone, zone.QueueRevision)
+}
+
+// 更新队列内容的命令传入写入前的版本，防止并发目录移除提交后旧缓存覆盖新选曲。
+func (s *Store) updateZone(ctx context.Context, userID string, zone PersistedZone, expectedQueueRevision int64) error {
 	document, err := NewHeadroomDocument(zone.Settings.Headroom)
 	if err != nil {
 		return fmt.Errorf("encode playback headroom: %w", err)
@@ -121,19 +127,23 @@ func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZon
 	if err != nil {
 		return fmt.Errorf("encode playback convolution: %w", err)
 	}
-	result, err := s.tx.ExecContext(ctx, `
-UPDATE playback_zones SET
- mode=$3, current_entry_id=NULLIF($4, '')::uuid,
- position_seconds=$5, position_saved_at=$6,
- history=COALESCE($7::text[]::uuid[], '{}'::uuid[]),
- shuffle_bag=COALESCE($8::text[]::uuid[], '{}'::uuid[]),
- leveling=$9, crossfade=$10, crossfade_seconds=$11, gapless=$12, quality=$13,
- revision=$14, queue_revision=$15, imported_at=$16, headroom=$17::jsonb, sample_rate=$18::jsonb, downmix=$19::jsonb, peq=$20::jsonb, convolution=$21::jsonb, last_played_at=$22
-WHERE user_id=$1::uuid AND id=$2::uuid`,
-		userID, zone.ZoneID, zone.Queue.Mode, zone.Queue.CurrentEntryID,
-		zone.PositionSeconds, zone.PositionSavedAt, zone.Queue.History, zone.Queue.Bag,
-		zone.Settings.Leveling, zone.Settings.Crossfade, zone.Settings.CrossfadeSeconds,
-		zone.Settings.Gapless, zone.Settings.Quality, zone.Revision, zone.QueueRevision, zone.ImportedAt, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt)
+	return s.writeZoneState(ctx, userID, zone, expectedQueueRevision,
+		`, mode=$12, leveling=$13, crossfade=$14, crossfade_seconds=$15, gapless=$16, quality=$17,
+		imported_at=$18, headroom=$19::jsonb, sample_rate=$20::jsonb, downmix=$21::jsonb, peq=$22::jsonb, convolution=$23::jsonb, last_played_at=$24`,
+		zone.Queue.Mode, zone.Settings.Leveling, zone.Settings.Crossfade, zone.Settings.CrossfadeSeconds,
+		zone.Settings.Gapless, zone.Settings.Quality, zone.ImportedAt, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt)
+}
+
+// writeZoneState 共用队列、位置和版本的写入；完整播放区命令可同时更新设置。
+func (s *Store) writeZoneState(ctx context.Context, userID string, zone PersistedZone, expectedQueueRevision int64, extraAssignments string, extraValues ...any) error {
+	args := []any{userID, zone.ZoneID, zone.Queue.CurrentEntryID, zone.PositionSeconds, zone.PositionSavedAt,
+		zone.Queue.History, zone.Queue.Bag, zone.Revision, zone.QueueRevision, s.checkQueueRevision, expectedQueueRevision}
+	result, err := s.tx.ExecContext(ctx, `UPDATE playback_zones SET
+		current_entry_id=NULLIF($3,'')::uuid, position_seconds=$4, position_saved_at=$5,
+		history=COALESCE($6::text[]::uuid[],'{}'), shuffle_bag=COALESCE($7::text[]::uuid[],'{}'),
+		revision=$8, queue_revision=$9`+extraAssignments+`
+		WHERE user_id=$1::uuid AND id=$2::uuid AND (NOT $10 OR queue_revision=$11)`, append(args, extraValues...)...)
+
 	if err != nil {
 		return fmt.Errorf("update playback zone: %w", err)
 	}
@@ -142,6 +152,15 @@ WHERE user_id=$1::uuid AND id=$2::uuid`,
 		return fmt.Errorf("count updated playback zones: %w", err)
 	}
 	if count == 0 {
+		if s.checkQueueRevision {
+			var exists bool
+			if err := s.tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM playback_zones WHERE user_id=$1 AND id=$2)`, userID, zone.ZoneID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return ErrRevisionConflict
+			}
+		}
 		return ErrNotFound
 	}
 	return nil

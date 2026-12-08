@@ -27,6 +27,7 @@ var Exclusions = map[string]string{
 	"GET /api/v1/me/subsonic/api-keys/{id}/secret":      "会返回明文客户端凭据",
 	"POST /api/v1/me/steward/tokens":                    "签发时会返回明文访问令牌",
 	"PUT /api/v1/library/uploads/{batch}/files/{file}":  "上传分块需要二进制文件内容",
+	"DELETE /api/v1/library-roots/{id}":                 "移除目录会删除其中的曲目与个人数据，只由用户在界面上操作",
 	"POST /api/v1/admin/curation/redo-runs":             "全库重扫只由用户在界面上开始（ADR 0011）",
 	"POST /api/v1/admin/curation/redo-runs/{id}/cancel": "全库重扫只由用户在界面上停止（ADR 0011）",
 	"POST /api/v1/diagnostics/client-events":            "页面诊断记录只由浏览器上传",

@@ -6,10 +6,12 @@ const (
 )
 
 const (
-	OperationSourceCuration = "curation"
-	LibraryRootDisabled     = "disabled"
-	ScanModeIncremental     = "incremental"
-	ScanModeFull            = "full"
+	OperationSourceCuration    = "curation"
+	LibraryRootDisabled        = "disabled"
+	LibraryRootOperationRemove = "remove"
+	ErrorScanRunning           = "scan_running"
+	ScanModeIncremental        = "incremental"
+	ScanModeFull               = "full"
 )
 
 func ScanModes() []string    { return []string{ScanModeIncremental, ScanModeFull} }

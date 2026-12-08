@@ -1,0 +1,9 @@
+{
+  "body": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "path": "removed-library",
+    "revision": 2,
+    "status": "removed"
+  },
+  "status": 200
+}

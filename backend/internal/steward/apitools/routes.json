@@ -121,6 +121,11 @@
   },
   {
     "method": "DELETE",
+    "pattern": "/api/v1/library-roots/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).removeRoot-fm"
+  },
+  {
+    "method": "DELETE",
     "pattern": "/api/v1/library-roots/{id}/exclusions",
     "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).removeExclusion-fm"
   },

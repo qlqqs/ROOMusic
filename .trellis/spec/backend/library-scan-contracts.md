@@ -33,6 +33,10 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
 {"id":"uuid","name":"Music","path":"Music","status":"active","revision":5,"excluded_paths":[]}
 ```
 
+- `DELETE /api/v1/library-roots/{id}`（移除目录，2026-12-08）：同源、管理员、必需 `Idempotency-Key`；请求 `{"expected_revision":n}`，成功 `200`，
+  响应严格为 `{"id":"uuid","path":"Music","status":"removed","revision":n}`（`path` 为安全 basename，`revision` 为删除前版本）。
+- `GET /api/v1/library-root-operations` 每项可带 `root_name`：取收据 `response` 里的安全 basename（`path`，create 为 `name`），目录移除后 `root_id` 被置空时仍能显示目录名；为空时省略。
+
 ## 3. 合同
 
 ### 目录新增与操作幂等
@@ -65,6 +69,17 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
 - 改路径不迁移来源身份、曲目、Release、收藏、历史、歌单或修正；根 ID 与相对路径不变时来源身份不变。
   新位置内容相同，下一次扫描沿用曲目 UUID 与 Release UUID；内容不同沿用现有换内容、移动配对及 missing 规则。相对排除项不改写。
   前端在改路径提交成功后另行调用 `POST /api/v1/scans`，新扫描返回 `202`、已有扫描返回 `200`；改路径事务本身不启动扫描。
+- 移除目录操作类型为 `remove`，指纹 `{"root_id":<小写 ID>,"expected_revision":n}`。处理顺序：同源 → 管理员 → 路由 ID → 幂等键 → 解码 →
+  `beginRootOperation` → `TryLockScanCoordination`（未取得 `409 scan_running`）→ `FOR UPDATE` 锁目录行 → 必须 `disabled` 且 revision 相符（否则 `409 revision_conflict`）
+  → `ingest.RemoveRootCatalog` → 写收据（`before_state` 含 root_id、basename、状态、revision、曲目数、发行数）→ 删除 `library_roots` → 提交。
+- 移除在同一事务里删除该目录来源的全部曲目、因此变空的发行与组，以及它们的个人数据（收藏、评分、歌单条目与撤销、播放历史、播放队列）、人工修正、整理状态、外部链接、抑制、投影工作与听歌同步队列；
+  不保留带个人数据的曲目（与扫描的 `cleanupReplacedSources` 相反）。组里还有其他目录的发行时组保留；涉及本目录发行的合并记录删除，并入碟放回原发行。
+  本目录的发行里出现其他目录的曲目时整体 `operation_failed` 回滚。`operations` 等审计记录与艺人身份保留。磁盘文件不动；提交后对被删发行的封面键调用 `artwork.Store.Discard`，仍有引用的不删。
+- 播放队列由 zones 负责：catalog 的 `RemoveRootCatalog` 只把曲目 ID 交给回调，library 经 `TrackEntryRemover`（app 装配 zones 的 `RemoveTrackEntries`）在同一事务里处理；这一步放在其余引用清理之后、删除曲目之前，先按 (zone_id, position) 锁待删条目，再按 id 锁播放区，与播放命令同序；当前条目被删时按“从队列删除当前条目”的规则选一次后继，写入最终队列并递增 `revision` 与 `queue_revision`。
+- 提交后发布同一份最终队列：已加载的播放区内存状态直接取事务结果（版本较旧也更新，迟到或已生效的结果按两个修订号跳过），先广播 queue reload 再广播 zone；不清除“离线后自动恢复”资格。内存里还是旧队列的命令写库时按 `queue_revision` 乐观检查，冲突返回 `revision_conflict`。
+- 个人数据的不变量在 catalog 的移除 SQL 里维护：删收藏后递增收藏修订；受影响歌单更新 `revision`、`updated_at` 与 `track_count`。歌单在曲目之前按 id 加锁，范围含撤销记录里的 `track_id` 与 `previous_track_id`。
+- 管家接口工具排除该路由（`steward/apitools/exclusions.go`）。
+- `0167_remove_library_root.sql` 在操作类型约束中加 `remove`；down 先删 `operation_type='remove'` 的记录再恢复原约束。
 - `0035_root_relocate.sql`只放宽 `library_root_operations_operation_type_check`，允许
   `create / disable / restore / exclude / unexclude / relocate`，不回填或迁移业务身份数据。
   `0035_root_relocate.down.sql` 先删除 `operation_type='relocate'` 的记录，再恢复不含 `relocate` 的原五类约束。

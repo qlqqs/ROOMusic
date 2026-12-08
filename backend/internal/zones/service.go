@@ -21,22 +21,23 @@ import (
 
 // Service 的注册表只管理对象生命周期，播放状态由每区锁保护；仅支持单进程。
 type Service struct {
-	managed     ManagedOutputs
-	db          *sql.DB
-	options     Options
-	mu          sync.Mutex
-	users       map[string]*userRuntime
-	hub         *Hub
-	ctx         context.Context
-	cancel      context.CancelFunc
-	closed      atomic.Bool
-	cleanup     Timer
-	entropyMu   sync.Mutex
-	outputMu    sync.Mutex
-	outputs     map[string]*outputSession
-	upnpStreams sync.Map // 随渲染句柄释放，键为随机令牌，值为 *upnpStreamToken。
-	offlineScan Timer
-	workers     sync.WaitGroup
+	queuePublishMutex sync.Mutex
+	managed           ManagedOutputs
+	db                *sql.DB
+	options           Options
+	mu                sync.Mutex
+	users             map[string]*userRuntime
+	hub               *Hub
+	ctx               context.Context
+	cancel            context.CancelFunc
+	closed            atomic.Bool
+	cleanup           Timer
+	entropyMu         sync.Mutex
+	outputMu          sync.Mutex
+	outputs           map[string]*outputSession
+	upnpStreams       sync.Map // 随渲染句柄释放，键为随机令牌，值为 *upnpStreamToken。
+	offlineScan       Timer
+	workers           sync.WaitGroup
 }
 type userRuntime struct {
 	projection sync.Mutex
@@ -199,7 +200,7 @@ func databaseError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrRevisionConflict) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrDatabaseUnavailable, err)
@@ -221,7 +222,9 @@ func (s *Service) transact(ctx context.Context, f func(*Store) error) error {
 		return databaseError(err)
 	}
 	defer tx.Rollback()
-	if err = f(NewStore(tx)); err != nil {
+	store := NewStore(tx)
+	store.checkQueueRevision = true
+	if err = f(store); err != nil {
 		return databaseError(err)
 	}
 	return databaseError(tx.Commit())
