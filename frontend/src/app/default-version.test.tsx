@@ -321,7 +321,7 @@ describe("修改记录与操作记录里的默认版本", () => {
     const user = userEvent.setup();
     const { history } = renderApp({ path: "/settings/operations" });
     await screen.findByRole("heading", { level: 1, name: "操作记录" });
-    const list = await screen.findByRole("list", { name: "操作记录" });
+    const list = await screen.findByRole("group", { name: "操作记录" });
     expect(within(list).getByText("设定默认发行")).toBeTruthy();
     expect(within(list).getByText("默认发行：自动选择 → 《Sample Symphonies》（1999 · Remastered）")).toBeTruthy();
     expect(within(list).getByRole("link", { name: "Sample Symphonies" }).getAttribute("href")).toBe(`/albums/${context.album.id}`);
@@ -332,11 +332,9 @@ describe("修改记录与操作记录里的默认版本", () => {
     expect(await screen.findByText("已撤销默认发行调整")).toBeTruthy();
     expect(history.location.pathname).toBe("/settings/operations");
     expect(context.api.requestsTo("POST", revertPath(operationId))).toHaveLength(1);
-    const [latest, original, ...remaining] = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
-    if (latest === undefined || original === undefined) throw new Error("缺少默认发行操作记录");
-    expect(remaining).toHaveLength(0);
-    expect(within(latest).getByText("撤销默认发行调整")).toBeTruthy();
-    expect(within(original).getByText("已撤销")).toBeTruthy();
+    expect(await within(list).findByText(/撤销了这次修改$/)).toBeTruthy();
+    expect(Array.from(list.querySelectorAll<HTMLLIElement>(":scope > section > ul > li"))).toHaveLength(1);
+    expect(within(list).queryByText("撤销默认发行调整")).toBeNull();
   });
 
   it("专辑之后又有调整时，更早的那条记录不能撤销，并写出原因", async () => {
@@ -344,15 +342,15 @@ describe("修改记录与操作记录里的默认版本", () => {
     seedDefault(context.governance, context.album.id, 1, context.versions[1].id);
     seedDefault(context.governance, context.album.id, 2, null);
     renderApp({ path: "/settings/operations" });
-    const list = await screen.findByRole("list", { name: "操作记录" });
-    const rows = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
+    const list = await screen.findByRole("group", { name: "操作记录" });
+    const rows = Array.from(list.querySelectorAll<HTMLLIElement>(":scope > section > ul > li"));
     expect(rows).toHaveLength(2);
     const [latest, original] = rows;
     if (latest === undefined || original === undefined) throw new Error("缺少默认发行操作记录");
     // 最新的一条（改回自动选择）可以撤销；更早的一条写“之后又有修改”。
     expect(within(latest).getByRole("button", { name: /^撤销/ })).toBeTruthy();
     expect(within(original).queryByRole("button", { name: /^撤销/ })).toBeNull();
-    expect(within(original).getByText("之后已有修改")).toBeTruthy();
+    expect(within(original).getAllByText("之后已有修改")).not.toHaveLength(0);
   });
 
   it("按专辑筛选的记录页：说明在看这张专辑的记录并请求 group_id；与版本一起筛选时说明是这个版本和它所在的专辑", async () => {
@@ -360,7 +358,7 @@ describe("修改记录与操作记录里的默认版本", () => {
     seedDefault(context.governance, context.album.id, 1, context.versions[1].id);
     const first = renderApp({ path: `/settings/operations?group=${context.album.id}` });
     expect(await screen.findByText("只显示此专辑的记录。")).toBeTruthy();
-    await screen.findByRole("list", { name: "操作记录" });
+    await screen.findByRole("group", { name: "操作记录" });
     expect(context.api.requestsTo("GET", "/api/v1/operations")[0]?.path).toContain(`group_id=${context.album.id}`);
     expect(screen.getByRole("heading", { level: 2, name: "此专辑的记录" })).toBeTruthy();
     first.view.unmount();
@@ -377,10 +375,10 @@ describe("修改记录与操作记录里的默认版本", () => {
     context.catalog.groups.splice(0, 1);
     context.catalog.groupDetails.delete(context.album.id);
     renderApp({ path: "/settings/operations" });
-    const list = await screen.findByRole("list", { name: "操作记录" });
+    const list = await screen.findByRole("group", { name: "操作记录" });
     expect(within(list).queryByRole("link", { name: /Sample Symphonies/ })).toBeNull();
     expect(within(list).getByText("（已不可见）")).toBeTruthy();
-    expect(within(list).getByText("专辑已不可见")).toBeTruthy();
+    expect(within(list).getAllByText("专辑已不可见")).not.toHaveLength(0);
     expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
   });
 });
@@ -392,9 +390,9 @@ describe("撤销之间的串行", () => {
     const result = respondToRevert(context.governance, first, nextKey());
     expect(result.status).toBe(200);
     renderApp({ path: "/settings/operations" });
-    const list = await screen.findByRole("list", { name: "操作记录" });
+    const list = await screen.findByRole("group", { name: "操作记录" });
     expect(within(list).queryByRole("button", { name: /^撤销/ })).toBeNull();
-    expect(within(list).getByText("已完成")).toBeTruthy();
-    expect(within(list).getByText("已撤销")).toBeTruthy();
+    expect(within(list).getByText(/撤销了这次修改$/)).toBeTruthy();
+    expect(Array.from(list.querySelectorAll<HTMLLIElement>(":scope > section > ul > li"))).toHaveLength(1);
   });
 });

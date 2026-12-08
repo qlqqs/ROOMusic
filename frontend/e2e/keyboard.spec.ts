@@ -145,7 +145,7 @@ test.describe("键盘", () => {
     await detail.focus();
     await expectVisibleFocusRing(page, "查看详情链接");
     await page.keyboard.press("Enter");
-    await expect(heading(page, "扫描详情")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /的扫描$/ })).toBeVisible();
   });
 
   test("窄屏：顶栏搜索按钮 Enter 打开搜索对话框，焦点进输入框，Esc 关闭并还给按钮；标签栏“我的”进设置分栏", async ({ page, backend }) => {

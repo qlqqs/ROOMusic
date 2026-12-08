@@ -27,7 +27,12 @@ async function scanRow() {
   return within(row);
 }
 
-const statusPanel = () => screen.findByRole("region", { name: "状态" });
+async function scanHeader() {
+  const title = await screen.findByRole("heading", { level: 1, name: /的扫描$/ });
+  const header = title.closest("header");
+  if (header === null) throw new Error("缺少扫描页头");
+  return within(header);
+}
 const scanPath = (scan: ScanDTO) => `/api/v1/scans/${scan.id}`;
 const tick = (ms: number) =>
   act(async () => {
@@ -92,7 +97,7 @@ describe("曲库：全库处理的扫描", () => {
     expect(row.getAllByRole("link")).toEqual([link]);
     expect(link.getAttribute("href")).toBe(`/settings/library/scans/${latest.id}`);
     await userEvent.click(link);
-    expect(await heading("扫描详情")).toBeTruthy();
+    expect(await heading(`${formatDateTime(latest.started_at)} 的扫描`)).toBeTruthy();
     expect(history.location.pathname).toBe(`/settings/library/scans/${latest.id}`);
   });
 
@@ -304,8 +309,8 @@ describe("曲库：扫描记录", () => {
     if (scan === undefined) throw new Error("没有预置扫描");
     renderApp({ path: "/settings/library?tab=records" });
     await userEvent.click(await within(await historyTable()).findByRole("link", { name: /^查看详情/ }));
-    expect(await heading("扫描详情")).toBeTruthy();
-    expect(within(await statusPanel()).getByText("不完整")).toBeTruthy();
+    expect(await heading(`${formatDateTime(scan.started_at)} 的扫描`)).toBeTruthy();
+    expect((await scanHeader()).getByText("不完整")).toBeTruthy();
   });
 
   it("超过一页：显示分页，翻页更新地址（第 1 页不写参数），两端的上一页与下一页不可用，翻页请求带页码与页大小", async () => {
@@ -439,11 +444,11 @@ describe("曲库：扫描记录", () => {
     expect(within(rowAt(await historyTable(), 0)).getByText("运行中")).toBeTruthy();
 
     await userEvent.click(within(await historyTable()).getByRole("link", { name: /^查看详情/ }));
-    const panel = await statusPanel();
+    const header = await scanHeader();
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-02-01T00:01:00Z" });
     library.activeScanId = null;
     await tick(2000);
-    await waitFor(() => expect(within(panel).getByRole("status").textContent).toBe("成功"));
+    await waitFor(() => expect(header.getByRole("status").textContent).toBe("成功"));
 
     await userEvent.click(screen.getByRole("link", { name: "返回曲库" }));
     await userEvent.click(within(await screen.findByRole("navigation", { name: "曲库" })).getByRole("link", { name: "记录" }));
@@ -453,18 +458,17 @@ describe("曲库：扫描记录", () => {
 
 describe("扫描详情：状态", () => {
   const finishedAt = "2026-01-02T00:01:00Z";
-  const phases: { label: string; scan: Partial<ScanDTO>; note: RegExp; reconciles: boolean }[] = [
-    { label: "运行中", scan: {}, note: /^正在准备…$/, reconciles: false },
+  const phases: { label: string; scan: Partial<ScanDTO>; note: RegExp | null }[] = [
+    { label: "运行中", scan: {}, note: null },
     {
       label: "取消请求中",
       scan: { cancel_requested_at: "2026-01-02T00:00:30Z" },
       note: /正在取消，当前步骤完成后将停止/,
-      reconciles: false,
     },
-    { label: "成功", scan: { status: "succeeded", finished_at: finishedAt }, note: /^扫描完成。$/, reconciles: true },
-    { label: "失败", scan: { status: "failed", finished_at: finishedAt }, note: /扫描失败，未扫描的曲目保持不变/, reconciles: false },
-    { label: "已取消", scan: { status: "canceled", finished_at: finishedAt, cancel_requested_at: "2026-01-02T00:00:30Z" }, note: /扫描已取消，未扫描的曲目保持不变/, reconciles: false },
-    { label: "不完整", scan: { status: "incomplete", finished_at: finishedAt }, note: /部分目录未扫描完成，其中的曲目保持不变。/, reconciles: false },
+    { label: "成功", scan: { status: "succeeded", finished_at: finishedAt }, note: null },
+    { label: "失败", scan: { status: "failed", finished_at: finishedAt }, note: /扫描失败，未扫描的曲目保持不变/ },
+    { label: "已取消", scan: { status: "canceled", finished_at: finishedAt, cancel_requested_at: "2026-01-02T00:00:30Z" }, note: /扫描已取消，未扫描的曲目保持不变/ },
+    { label: "不完整", scan: { status: "incomplete", finished_at: finishedAt }, note: /部分目录未扫描完成，其中的曲目保持不变。/ },
   ];
 
   it.each(phases)("$label：旧扫描的阶段说明不混同，没有数据时不伪造百分比或剩余时间", async ({ label, scan: overrides, note }) => {
@@ -472,28 +476,28 @@ describe("扫描详情：状态", () => {
     const scan = seedScan(library, overrides);
     renderApp({ path: `/settings/library/scans/${scan.id}` });
 
-    const panel = await statusPanel();
-    expect(within(panel).getByRole("status").textContent).toBe(label);
-    expect(within(panel).getByText(note)).toBeTruthy();
-    // 旧扫描没有服务端进度快照，不能把诊断条数当进度；新扫描的确定进度另测。
-    expect(panel.textContent).not.toMatch(/\d+\s*%|预计剩余|ETA/);
-    // 六种阶段里只有这一种标签出现。
-    for (const other of phases.filter((phase) => phase.label !== label)) {
-      expect(within(panel).getByRole("status").textContent).not.toBe(other.label);
-    }
-    expect(document.title).toBe("扫描详情 · ROOMusic");
+    const header = await scanHeader();
+    expect(header.getByRole("status").textContent).toBe(label);
+    if (note !== null) expect(header.getByText(note)).toBeTruthy();
+    if (label === "成功") expect(header.queryByText(/^扫描完成。$/)).toBeNull();
+    // 旧扫描没有服务端进度快照。
+    const results = within(screen.getByRole("region", { name: "这次扫描的结果" }));
+    expect(results.queryByText(/\d+\s*%|预计剩余|ETA/)).toBeNull();
+    const title = `${formatDateTime(scan.started_at)} 的扫描`;
+    expect(header.getByRole("heading", { level: 1, name: title })).toBeTruthy();
+    expect(document.title).toBe(`${title} · ROOMusic`);
   });
 
-  it("显示开始、结束与取消请求时间、诊断数；运行中没有结束时间", async () => {
+  it("结束后页头显示用时，取消请求中不显示用时", async () => {
     const { library } = setup();
-    const scan = seedScan(library, { cancel_requested_at: "2026-01-02T00:00:30Z", diagnostics: { total: 3, counts: [{ kind: "parse_failure", count: 3 }] } });
-    renderApp({ path: `/settings/library/scans/${scan.id}` });
-    const panel = await statusPanel();
-    const facts = within(panel).getByText("开始时间").closest("dl");
-    if (facts === null) throw new Error("没有找到事实列表");
-    expect(within(facts).getByText("结束时间").nextElementSibling?.textContent).toBe("—");
-    expect(within(facts).getByText("请求取消")).toBeTruthy();
-    expect(within(facts).getByText("3 条")).toBeTruthy();
+    const running = seedScan(library, { cancel_requested_at: "2026-01-02T00:00:30Z" });
+    const finished = seedScan(library, { status: "succeeded", finished_at: finishedAt });
+    const first = renderApp({ path: `/settings/library/scans/${running.id}` });
+    expect((await scanHeader()).queryByText(/^用时/)).toBeNull();
+    first.view.unmount();
+
+    renderApp({ path: `/settings/library/scans/${finished.id}` });
+    expect((await scanHeader()).getByText("用时 1 分钟")).toBeTruthy();
   });
 
   it("运行中每 2 秒轮询，读到终态就停止；回到扫描目录页时活动扫描已是最新", async () => {
@@ -502,8 +506,8 @@ describe("扫描详情：状态", () => {
     const scan = seedScan(library, {}, true);
     renderApp({ path: "/settings/library" });
     await userEvent.click(await screen.findByRole("link", { name: "正在准备" }));
-    const panel = await statusPanel();
-    expect(within(panel).getByText("运行中")).toBeTruthy();
+    const header = await scanHeader();
+    expect(header.getByText("运行中")).toBeTruthy();
     const reads = () => api.requestsTo("GET", scanPath(scan)).length;
 
     const first = reads();
@@ -516,7 +520,7 @@ describe("扫描详情：状态", () => {
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
     library.activeScanId = null;
     await tick(2000);
-    await waitFor(() => expect(within(panel).getByRole("status").textContent).toBe("成功"));
+    await waitFor(() => expect(header.getByRole("status").textContent).toBe("成功"));
     const settled = reads();
     await tick(30_000);
     expect(reads()).toBe(settled);
@@ -531,7 +535,7 @@ describe("扫描详情：状态", () => {
     const { api, library } = setup();
     const scan = seedScan(library);
     renderApp({ path: `/settings/library/scans/${scan.id}` });
-    await statusPanel();
+    await scanHeader();
     const reads = () => api.requestsTo("GET", scanPath(scan)).length;
 
     setVisibility("hidden");
@@ -548,7 +552,7 @@ describe("扫描详情：状态", () => {
     const { api, library } = setup();
     const scan = seedScan(library, { status: "failed", finished_at: "2026-01-02T00:01:00Z" });
     renderApp({ path: `/settings/library/scans/${scan.id}` });
-    await statusPanel();
+    await scanHeader();
     const first = api.requestsTo("GET", scanPath(scan)).length;
     await tick(60_000);
     expect(api.requestsTo("GET", scanPath(scan))).toHaveLength(first);
@@ -562,15 +566,15 @@ describe("扫描详情：取消", () => {
     renderApp({ path: `/settings/library/scans/${scan.id}` });
     await userEvent.click(await screen.findByRole("button", { name: "取消扫描" }));
 
-    const panel = await statusPanel();
-    await waitFor(() => expect(within(panel).getByRole("status").textContent).toBe("取消请求中"));
-    expect(within(panel).getByText(/正在取消，当前步骤完成后将停止/)).toBeTruthy();
-    expect(within(panel).queryByRole("button", { name: /取消扫描|正在请求取消/ })).toBeNull();
+    const header = await scanHeader();
+    await waitFor(() => expect(header.getByRole("status").textContent).toBe("取消请求中"));
+    expect(header.getByText(/正在取消，当前步骤完成后将停止/)).toBeTruthy();
+    expect(header.queryByRole("button", { name: /取消扫描|正在请求取消/ })).toBeNull();
     expect(screen.queryByText("已取消")).toBeNull();
     expect(api.requestsTo("POST", `${scanPath(scan)}/cancel`)).toHaveLength(1);
   });
 
-  it("取消时扫描恰好结束（200）：状态面板显示终态，取消按钮消失，不显示成已取消", async () => {
+  it("取消时扫描恰好结束（200）：页头显示终态，取消按钮消失，不显示成已取消", async () => {
     const { library } = setup();
     const scan = seedScan(library);
     renderApp({ path: `/settings/library/scans/${scan.id}` });
@@ -578,8 +582,8 @@ describe("扫描详情：取消", () => {
     // 界面还是运行中时，扫描已经结束。
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
     await userEvent.click(cancel);
-    const panel = await statusPanel();
-    await waitFor(() => expect(within(panel).getByRole("status").textContent).toBe("成功"));
+    const header = await scanHeader();
+    await waitFor(() => expect(header.getByRole("status").textContent).toBe("成功"));
     expect(screen.queryByRole("button", { name: "取消扫描" })).toBeNull();
     expect(screen.queryByText("已取消")).toBeNull();
   });
@@ -593,34 +597,11 @@ describe("扫描详情：取消", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("服务暂时不可用，请稍后重试。")).toBeTruthy();
     expect(within(alert).getByRole("button", { name: "重试" })).toBeTruthy();
-    expect(within(await statusPanel()).getByRole("status").textContent).toBe("运行中");
+    expect((await scanHeader()).getByRole("status").textContent).toBe("运行中");
   });
 });
 
 describe("扫描详情：诊断", () => {
-  const multiple = decodeDiagnosticsPage(sampleBody("scans/diagnostics-multiple-kinds"));
-
-  it("按类别汇总并列出明细：已知类别显示中文名，路径只显示相对路径，没有路径的显示占位", async () => {
-    const { library } = setup();
-    const scan = seedScan(library, { status: "failed", finished_at: "2026-01-02T00:01:00Z", diagnostics: multiple.summary });
-    library.diagnostics.set(scan.id, multiple);
-    renderApp({ path: `/settings/library/scans/${scan.id}` });
-
-    const summary = await screen.findByRole("list", { name: "按类别汇总" });
-    expect(within(summary).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "数据库操作失败1",
-      "音频解析失败1",
-      "没有读取权限1",
-      "格式暂不支持1",
-    ]);
-    const table = screen.getByRole("table", { name: "诊断明细" });
-    const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(4);
-    expect(within(rows[0] as HTMLElement).getByText("disc-1/01.flac").tagName).toBe("CODE");
-    expect(within(rows[0] as HTMLElement).getByText("音频文件解析失败")).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getAllByRole("cell")[2]?.textContent).toBe("—");
-  });
-
   it("未知的诊断类别原样显示，不让界面出错", async () => {
     const { library } = setup();
     const scan = seedScan(library, { status: "incomplete", finished_at: "2026-01-02T00:01:00Z" });
@@ -629,10 +610,7 @@ describe("扫描详情：诊断", () => {
     );
     library.diagnostics.set(scan.id, unknown);
     renderApp({ path: `/settings/library/scans/${scan.id}` });
-    const summary = await screen.findByRole("list", { name: "按类别汇总" });
-    expect(within(summary).getByText("brand_new_kind")).toBeTruthy();
-    const table = screen.getByRole("table", { name: "诊断明细" });
-    expect(within(table).getAllByText("brand_new_kind").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("heading", { level: 3, name: /^brand_new_kind\s*2$/ })).toBeTruthy();
   });
 
   it("没有诊断：运行中与已结束分别说明", async () => {
@@ -640,7 +618,7 @@ describe("扫描详情：诊断", () => {
     const running = seedScan(library);
     renderApp({ path: `/settings/library/scans/${running.id}` });
     expect(await screen.findByText("目前未发现需要检查的问题。")).toBeTruthy();
-    expect(screen.queryByRole("table", { name: "诊断明细" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "诊断" })).queryByRole("list")).toBeNull();
   });
 
   it("已结束的扫描没有诊断：说明本次没有发现问题", async () => {
@@ -677,12 +655,14 @@ describe("扫描详情：诊断", () => {
     // 手动刷新。
     library.diagnostics.set(scan.id, decodeDiagnosticsPage(sampleBody("scans/diagnostics")));
     await userEvent.click(screen.getByRole("button", { name: "刷新诊断" }));
-    expect(await screen.findByRole("table", { name: "诊断明细" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 3, name: /^格式暂不支持/ })).toBeTruthy();
     expect(reads()).toBe(2);
 
     // 扫描结束：自动刷新一次，之后不再请求。
     library.scans.set(scan.id, { ...scan, status: "succeeded", finished_at: "2026-01-02T00:01:00Z" });
     await tick(2000);
+    const header = await scanHeader();
+    await waitFor(() => expect(header.getByRole("status").textContent).toBe("成功"));
     await waitFor(() => expect(reads()).toBe(3));
     await tick(30_000);
     expect(reads()).toBe(3);
@@ -731,7 +711,7 @@ describe("扫描详情：访问", () => {
     expect(within(alert).queryByText(/请求 ID/)).toBeNull();
     failing = false;
     await userEvent.click(within(alert).getByRole("button", { name: "重试" }));
-    expect(within(await statusPanel()).getByText("运行中")).toBeTruthy();
+    expect((await scanHeader()).getByText("运行中")).toBeTruthy();
   }, 15_000);
 });
 

@@ -224,7 +224,7 @@ test.describe("默认版本的记录", () => {
     seedDefault(mock, second.id, 1, 1);
 
     await page.goto("/settings/operations");
-    const list = page.getByRole("list", { name: "操作记录" });
+    const list = page.getByRole("group", { name: "操作记录" });
     await expect(list.getByText("设定默认发行", { exact: true })).toBeVisible();
     // 改动明细很长时，操作者的短名字仍在一行里，不在词中间断开（如“curato / r”）。
     await page.setViewportSize({ width: 1440, height: 900 });

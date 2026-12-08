@@ -16,13 +16,13 @@ import { heading } from "./support/locators";
 import { openQueueScene } from "./support/queue";
 
 // 每个页面在五种宽度下都不能出现横向滚动（页面与主内容区都检查）。
-// 页面按 URL 到达，状态由受控后端预置；扫描详情用一个带多类诊断的失败扫描，让表格与汇总都有内容。
+// 页面按 URL 到达，状态由受控后端预置；扫描详情用一个带多类诊断的失败扫描。
 
-type Case = {
+type Case<Title extends string | RegExp = string> = {
   name: string;
   options: MockOptions;
   path: (mock: ApiMock) => string;
-  title: string;
+  title: Title;
   prepare?: (mock: ApiMock) => void;
   /** 到达页面之后、逐个宽度检查之前的操作，例如展开证据。 */
   after?: (page: Page) => Promise<void>;
@@ -196,7 +196,7 @@ const recentPlaysCases: Case[] = [
   },
 ];
 
-const cases: Case[] = [
+const cases: Case<string | RegExp>[] = [
   {
     name: "我喜欢的音乐",
     options: { signedInAs: "listener" },
@@ -269,7 +269,11 @@ const cases: Case[] = [
       mock.diagnostics.set(scan.id, diagnostics);
     },
     path: (mock) => `/settings/library/scans/${[...mock.scans.keys()][0] ?? ""}`,
-    title: "扫描详情",
+    title: /的扫描$/,
+    after: async (page) => {
+      const diagnostics = page.getByRole("region", { name: /^诊断/ });
+      await expect(diagnostics.getByRole("heading", { level: 3 })).toHaveCount(4);
+    },
   },
   ...detailCases,
   ...operationCases,
@@ -285,11 +289,11 @@ test.describe("五种宽度下没有横向溢出", () => {
       const mock = await backend.start(item.options);
       item.prepare?.(mock);
       await page.goto(item.path(mock));
-      await expect(heading(page, item.title)).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: item.title })).toBeVisible();
       await item.after?.(page);
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
-        await expect(heading(page, item.title)).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: item.title })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         await expectNoHorizontalOverflow(page, `${item.name} @${width}px`);
         await expectNoDocumentScroll(page, `${item.name} @${width}px`);

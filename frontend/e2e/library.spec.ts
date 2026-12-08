@@ -11,7 +11,9 @@ import { chooseRootAction, openAddRoot, rootItem } from "./support/library";
 const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库", exact: true });
 const openRecords = (page: Page) => libraryTabs(page).getByRole("link", { name: "记录", exact: true }).click();
 
-const phaseTag = (page: Page) => page.getByRole("region", { name: "状态" }).getByRole("status");
+const scanTitle = (page: Page) => page.getByRole("heading", { level: 1, name: /的扫描$/ });
+const scanHeader = (page: Page) => page.locator("header").filter({ has: scanTitle(page) });
+const phaseTag = (page: Page) => scanHeader(page).getByRole("status");
 const processing = (page: Page) => page.getByRole("region", { name: "全库处理", exact: true });
 const scanStatus = (page: Page, name = "正在准备") => processing(page).getByRole("link", { name, exact: true });
 
@@ -153,7 +155,7 @@ test.describe("扫描记录", () => {
     await processing(page).getByRole("button", { name: "扫描改动" }).click();
     await expect(page).toHaveURL(/\/settings\/library$/);
     await scanStatus(page).click();
-    await expect(heading(page, "扫描详情")).toBeVisible();
+    await expect(scanTitle(page)).toBeVisible();
     await expect(async () => {
       await page.clock.fastForward(2000);
       await expect(phaseTag(page)).toHaveText("成功", { timeout: 500 });
@@ -346,19 +348,19 @@ test.describe("扫描", () => {
     await expect(section.getByRole("button", { name: "停止扫描" })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/library$/);
     await scanStatus(page).click();
-    await expect(heading(page, "扫描详情")).toBeVisible();
+    await expect(scanTitle(page)).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/library\/scans\/[0-9a-f-]{36}$/);
     await expect(phaseTag(page)).toHaveText("运行中");
     const progress = page.getByRole("progressbar", { name: "扫描进度" });
     await expect(progress).toHaveAttribute("aria-valuetext", "正在准备");
     await expect(progress).not.toHaveAttribute("aria-valuenow");
-    await expect(page.getByRole("region", { name: "状态" })).not.toContainText("不显示百分比或剩余时间");
 
     // 每次快进 2 秒触发一次轮询；受控后端在第二次读取时把扫描置为终态。
     await expect(async () => {
       await page.clock.fastForward(2000);
       await expect(phaseTag(page)).toHaveText("成功", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
+    await expect(progress).toHaveCount(0);
     await expect(page.getByText("本次扫描未发现需要检查的问题。")).toBeVisible();
 
     const scanReads = () => mock.callsTo("GET", /\/api\/v1\/scans\/[0-9a-f-]{36}$/).length;
@@ -371,7 +373,7 @@ test.describe("扫描", () => {
     await expect(processing(page).getByRole("button", { name: "扫描改动" })).toBeVisible();
   });
 
-  test("扫描不完整：说明没扫到的曲目保持原样，列出诊断汇总与明细（路径只显示相对路径）", async ({ page, backend }) => {
+  test("扫描不完整：说明没扫到的曲目保持原样，诊断按类别显示相对路径", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.scanOutcome = "incomplete";
     await page.clock.install();
@@ -383,13 +385,12 @@ test.describe("扫描", () => {
       await expect(phaseTag(page)).toHaveText("不完整", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
 
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("部分目录未扫描完成，其中的曲目保持不变。");
-    const summary = page.getByRole("list", { name: "按类别汇总" });
-    await expect(summary).toContainText("目录不可用");
-    await expect(summary).toContainText("格式暂不支持");
-    const table = page.getByRole("table", { name: "诊断明细" });
-    await expect(table.getByRole("row", { name: /broken\.flac/ })).toContainText("音频格式暂不支持");
-    await expect(page.getByRole("region", { name: "诊断" })).not.toContainText("/");
+    await expect(scanHeader(page)).toContainText("部分目录未扫描完成，其中的曲目保持不变。");
+    const diagnostics = page.getByRole("region", { name: /^诊断/ });
+    await expect(diagnostics.getByRole("heading", { level: 3, name: /^目录不可用/ })).toBeVisible();
+    await expect(diagnostics.getByRole("heading", { level: 3, name: /^格式暂不支持/ })).toBeVisible();
+    await expect(diagnostics.getByRole("listitem").filter({ hasText: "broken.flac" })).toContainText("音频格式暂不支持");
+    await expect(diagnostics).not.toContainText("/");
   });
 
   test("就地停止扫描，详情显示“取消请求中”后读到已取消，诊断可手动刷新", async ({ page, backend }) => {
@@ -407,14 +408,14 @@ test.describe("扫描", () => {
     expect(mock.callsTo("POST", `/api/v1/scans/${scan.id}/cancel`)).toHaveLength(1);
     await stopping.click();
     await expect(phaseTag(page)).toHaveText("取消请求中");
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("正在取消，当前步骤完成后将停止");
+    await expect(scanHeader(page)).toContainText("正在取消，当前步骤完成后将停止");
     await expect(page.getByRole("button", { name: "取消扫描" })).toHaveCount(0);
 
     await expect(async () => {
       await page.clock.fastForward(2000);
       await expect(phaseTag(page)).toHaveText("已取消", { timeout: 500 });
     }).toPass({ timeout: 10_000 });
-    await expect(page.getByRole("region", { name: "状态" })).toContainText("未扫描的曲目保持不变");
+    await expect(scanHeader(page)).toContainText("未扫描的曲目保持不变");
 
     const before = mock.callsTo("GET", `/api/v1/scans/${scan.id}/diagnostics`).length;
     await page.getByRole("button", { name: "刷新诊断" }).click();

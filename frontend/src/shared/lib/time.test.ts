@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatRelativeTime, UNKNOWN_TIME } from "./time";
+import { calendarDayKey, formatDateTime, formatDayLabel, formatRelativeTime, formatTime, UNKNOWN_TIME } from "./time";
 
 describe("formatDateTime", () => {
   it("按指定时区格式化为 YYYY-MM-DD HH:mm", () => {
@@ -62,5 +62,36 @@ describe("formatRelativeTime", () => {
 
   it("无法解析时显示未知占位", () => {
     expect(formatRelativeTime("不是时间", now)).toBe(UNKNOWN_TIME);
+  });
+});
+
+describe("formatTime", () => {
+  it("按指定时区显示时分，午夜写 00", () => {
+    const value = "2026-01-01T16:05:09Z";
+    expect(formatTime(value, "UTC")).toBe("16:05");
+    expect(formatTime(value, "Asia/Shanghai")).toBe("00:05");
+    expect(formatTime("不是时间", "UTC")).toBe(UNKNOWN_TIME);
+  });
+});
+
+describe("calendarDayKey", () => {
+  it("按时区取日历日期，无法解析时不给分组键", () => {
+    const value = "2026-01-01T16:05:09Z";
+    expect(calendarDayKey(value, "UTC")).toBe("2026-01-01");
+    expect(calendarDayKey(value, "Asia/Shanghai")).toBe("2026-01-02");
+    expect(calendarDayKey("不是时间", "UTC")).toBeNull();
+  });
+});
+
+describe("formatDayLabel", () => {
+  const now = Date.parse("2026-01-01T16:05:09Z");
+
+  it.each([
+    ["2026-01-01T16:00:00Z", "今天"],
+    ["2026-01-01T15:59:00Z", "昨天"],
+    ["2025-12-31T11:00:00Z", "2025-12-31"],
+    ["不是时间", UNKNOWN_TIME],
+  ])("%s 显示为 %s", (value, label) => {
+    expect(formatDayLabel(value, now, "Asia/Shanghai")).toBe(label);
   });
 });

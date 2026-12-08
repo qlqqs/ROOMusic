@@ -5,42 +5,109 @@
   list-style: none;
 }
 
-/* 一行一张：标题、艺人与标签在左，认领图标在右；行间细线。 */
+/* 一行一张：封面、两行文字、标签、认领图标四列；行间细线。 */
 .album {
-  display: flex;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: var(--control-height);
-  padding-block: var(--space-1);
+  column-gap: var(--space-3);
+  padding-block: var(--space-2);
   border-block-end: 1px solid var(--color-divider);
 }
 
-.line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-3);
+.cover {
+  display: block;
+  line-height: 0;
+}
+
+.text {
+  display: grid;
+  gap: 2px;
   min-width: 0;
 }
 
 .title {
+  overflow: hidden;
+  font-weight: 500;
+  line-height: var(--lh-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 列表行里的标题链接不常驻下划线，悬停时才出现。 */
+a.title {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+a.title:hover {
+  text-decoration: underline;
+}
+
+.sub {
+  display: flex;
   min-width: 0;
-  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-tight);
+  white-space: nowrap;
 }
 
 .artist {
   min-width: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 概况与艺人之间用“ · ”连接（读屏也能分开）；艺人过长时只截断艺人。 */
+.sub > :not(.artist) {
+  flex: none;
+  white-space: pre;
+}
+
+.flags {
+  display: inline-flex;
+  grid-column: 3;
 }
 
 .hints {
   display: inline-flex;
-  flex: none;
+  grid-column: 4;
   color: var(--text-accent);
+}
+
+/* 已不可见：封面褪色，标题降为次要色。 */
+.album[data-hidden] .cover {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.album[data-hidden] .title {
+  color: var(--text-secondary);
+}
+
+/* 窄屏：标签换到文字下方，认领图标仍在行尾。 */
+@media (max-width: 559px) {
+  .album {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    row-gap: var(--space-1);
+  }
+
+  .album[data-hidden] .cover {
+    grid-row: 1 / span 2;
+    align-self: start;
+  }
+
+  .flags {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .hints {
+    grid-row: 1;
+    grid-column: 3;
+  }
 }
 
 .empty {

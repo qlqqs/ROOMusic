@@ -889,7 +889,7 @@ describe("操作记录的自动整理筛选", () => {
     const { history } = renderApp({ path: `/settings/operations?batch=${BATCH}` });
     expect(await screen.findByText("只显示此批次自动整理的记录。")).toBeTruthy();
     expect(await screen.findByText("依据：MusicBrainz 发行，依据条码")).toBeTruthy();
-    expect(screen.getAllByText("自动整理 · MusicBrainz").length).toBe(2);
+    expect(screen.getAllByRole("img", { name: "自动整理 · MusicBrainz" })).toHaveLength(2);
     await user.click(screen.getByRole("link", { name: "查看全部记录" }));
     await waitFor(() => expect(history.location.search).toBe(""));
   });

@@ -21,6 +21,13 @@ function setup() {
   return { api, library };
 }
 
+async function scanHeader() {
+  const title = await screen.findByRole("heading", { level: 1, name: /的扫描$/ });
+  const header = title.closest("header");
+  if (header === null) throw new Error("缺少扫描页头");
+  return within(header);
+}
+
 async function openFullScanConfirmation(user: ReturnType<typeof userEvent.setup>) {
   const processing = within(await screen.findByRole("region", { name: "全库处理" }));
   await user.click(await processStart(processing, "全部重新扫描"));
@@ -73,8 +80,8 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
     expectScanRequest(requests[0], body);
     expect(library.scans.get(library.activeScanId ?? "")?.mode).toBe(mode);
     await user.click(detail);
-    const details = await screen.findByRole("region", { name: "状态" });
-    expect(within(details).queryByText("全部重新读取") !== null).toBe(mode === "full");
+    const details = await scanHeader();
+    expect(details.queryByText("全部重新读取") !== null).toBe(mode === "full");
   });
 
   it("200 返回已有扫描时留在本页，不覆盖服务端实际模式", async () => {
@@ -94,9 +101,8 @@ describe.each(scanModes)("全库处理：$name", ({ mode, body }) => {
     expectScanRequest(requests[0], body);
 
     await userEvent.click(screen.getByRole("link", { name: "查看此扫描" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "扫描详情" })).toBeTruthy();
-    const status = await screen.findByRole("region", { name: "状态" });
-    expect(within(status).queryByText("全部重新读取") !== null).toBe(existing.mode === "full");
+    const status = await scanHeader();
+    expect(status.queryByText("全部重新读取") !== null).toBe(existing.mode === "full");
   });
 
   it("失败后的重试沿用失败模式，两次实际请求的请求体一致", async () => {
@@ -136,15 +142,14 @@ describe("扫描记录与详情的模式标签", () => {
     const table = await screen.findByRole("table", { name: "扫描记录" });
     expect(within(table).queryByText("全部重新读取") !== null).toBe(mode === "full");
     await userEvent.click(within(table).getByRole("link", { name: /查看详情/ }));
-    expect(await screen.findByRole("heading", { level: 1, name: "扫描详情" })).toBeTruthy();
     await waitFor(() => expect(history.location.pathname).toBe(`/settings/library/scans/${scan.id}`));
-    const status = await screen.findByRole("region", { name: "状态" });
-    expect(within(status).getByText("成功")).toBeTruthy();
-    expect(within(status).queryByText("全部重新读取") !== null).toBe(mode === "full");
+    const status = await scanHeader();
+    expect(status.getByText("成功")).toBeTruthy();
+    expect(status.queryByText("全部重新读取") !== null).toBe(mode === "full");
   });
 });
 
-it("扫描报告显示等待写完的文件数", async () => {
+it("扫描结果的文件段显示等待写完的文件数", async () => {
   const { api, library } = setup();
   const scan = seedScan(library, { status: "succeeded", report_status: "ready", finished_at: "2026-01-02T00:01:00Z" });
   const report = decodeScanReport(sampleBody("scan-feedback/report-ready"));
@@ -155,6 +160,6 @@ it("扫描报告显示等待写完的文件数", async () => {
   }));
   renderApp({ path: `/settings/library/scans/${scan.id}` });
 
-  const region = await screen.findByRole("region", { name: "扫描报告" });
-  expect(await within(region).findByText(/等待 3 个文件写入完成/)).toBeTruthy();
+  const region = await screen.findByRole("region", { name: "这次扫描的结果" });
+  expect(await within(region).findByText("等待 3 个写入完成")).toBeTruthy();
 });

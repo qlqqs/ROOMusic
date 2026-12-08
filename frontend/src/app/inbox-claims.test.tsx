@@ -581,7 +581,7 @@ describe("认领记录：修改记录里的撤销", () => {
     await act(async () => {
       await claimed.history.push("/settings/operations");
     });
-    const records = within(await screen.findByRole("list", { name: "操作记录" }));
+    const records = within(await screen.findByRole("group", { name: "操作记录" }));
     await user().click(records.getByRole("button", { name: /^撤销.*认领/ }));
     await user().click(within(await screen.findByRole("dialog", { name: "撤销此次认领？" })).getByRole("button", { name: "撤销" }));
     expect(await screen.findByText("已撤销此次认领，修改已还给旧发行")).toBeTruthy();

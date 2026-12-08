@@ -439,7 +439,8 @@ const states: State[] = [
     reach: async (page, mock) => {
       const scan = failedScan(mock);
       await page.goto(`/settings/library/scans/${scan.id}`);
-      await expect(page.getByRole("table", { name: "诊断明细" })).toBeVisible();
+      const diagnostics = page.getByRole("region", { name: /^诊断/ });
+      await expect(diagnostics.getByRole("heading", { level: 3 })).toHaveCount(4);
     },
   },
   {

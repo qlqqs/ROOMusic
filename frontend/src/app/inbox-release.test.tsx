@@ -609,8 +609,8 @@ describe("操作记录里的核对", () => {
     review("missing_tracks", 2, detail.missing_tracks.basis, "20000000-0000-4000-8000-000000000002");
     review("grouping", 3, undefined, "20000000-0000-4000-8000-000000000003");
     renderApp({ path: "/settings/operations" });
-    const list = await screen.findByRole("list", { name: "操作记录" });
-    const rows = within(list).getAllByRole("listitem").filter((item) => item.parentElement === list);
+    const list = await screen.findByRole("group", { name: "操作记录" });
+    const rows = Array.from(list.querySelectorAll<HTMLLIElement>(":scope > section > ul > li"));
     expect(rows.map((row) => [within(row).getByText(/^核对问题$|^撤销核对$/).textContent, within(row).getByText(/：(标记为已核对|取消核对)$/).textContent])).toEqual([
       ["核对问题", "归组冲突：取消核对"],
       ["核对问题", "缺失曲目（1 首）：标记为已核对"],
@@ -618,7 +618,7 @@ describe("操作记录里的核对", () => {
     ]);
     const [latest, original] = rows;
     if (latest === undefined || original === undefined) throw new Error("缺少核对操作记录");
-    expect(within(original).getByText("之后已有修改")).toBeTruthy();
+    expect(within(original).getAllByText("之后已有修改")).not.toHaveLength(0);
 
     // 在操作记录页撤销最近一条（取消核对）：确认对话框写明会改回什么，成功提示说的是核对，不是字段修改。
     const user = userEvent.setup();

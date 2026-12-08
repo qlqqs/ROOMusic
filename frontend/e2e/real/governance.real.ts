@@ -95,17 +95,24 @@ test("页面上修改标题：重新扫描之后仍是修正值而扫描值随�
 
   // 操作记录页：最新的一条是这次修改，写明前后的有效值，可以撤销（重新扫描不会让它失效）。
   await page.goto("/settings/operations");
-  const list = page.getByRole("list", { name: "操作记录" });
-  const row = list.locator(":scope > li").filter({ hasText: corrected });
+  const filter = page.getByRole("navigation", { name: "按来源筛选" });
+  await expect(filter.getByRole("link", { name: "全部", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(filter.getByRole("link", { name: "自动整理" })).toHaveAttribute("href", "/settings/operations?source=curation");
+  const ledger = page.getByRole("group", { name: "操作记录" });
+  const change = page.getByText(`标题：${alpha.album} → ${corrected}`, { exact: true });
+  const row = ledger.locator(":scope > section > ul > li").filter({ has: change });
   // “撤销”按钮的可访问名称里带着操作类型，所以文字匹配用 exact。
   await expect(row.getByText("修改发行信息", { exact: true })).toBeVisible();
-  await expect(row.getByText(`标题：${alpha.album} → ${corrected}`, { exact: true })).toBeVisible();
+  await expect(row.getByRole("img", { name: "人工修改" })).toBeVisible();
+  await expect(row.locator("../..").getByRole("heading", { level: 3 })).toBeVisible();
   await expect(row.getByText(admin.username, { exact: true })).toBeVisible();
   await row.getByRole("button", { name: /^撤销/ }).click();
   const confirm = page.getByRole("dialog", { name: "撤销此次修改？" });
   await expect(confirm.getByText(`标题：${corrected} → ${alpha.album}（恢复为扫描值）`)).toBeVisible();
   await confirm.getByRole("button", { name: "撤销" }).click();
   await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
+  await expect(row.getByText(/^\d{2}:\d{2} .+ 撤销了这次修改$/)).toBeVisible();
+  await expect(row.getByRole("button", { name: /^撤销/ })).toHaveCount(0);
 
   // 撤销恢复的是“没有修正”这个状态，所以回到现在的扫描值（文件更新后的标签），而不是修改之前那一刻的旧值。
   expect(await titleField(page.request, alphaAlbum.releaseId)).toMatchObject({ scan_value: remastered, correction: null, effective_value: remastered });

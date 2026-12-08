@@ -394,7 +394,7 @@ test.describe("调整归组", () => {
 });
 
 test.describe("操作记录", () => {
-  test("操作记录页：从用户菜单的设置分栏进入；撤销先确认，成功后提示，列表多一条记录并且不再有可撤销的", async ({ page, backend }) => {
+  test("操作记录页：从用户菜单的设置分栏进入；撤销先确认，成功后提示，撤销说明并入原记录", async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     mock.groups = [symphonies()];
     seedLabelCorrections(mock, 2);
@@ -404,11 +404,11 @@ test.describe("操作记录", () => {
     await expect(heading(page, "操作记录")).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/operations$/);
 
-    const list = page.getByRole("list", { name: "操作记录" });
-    await expect(list.locator(":scope > li")).toHaveCount(2);
+    const list = page.getByRole("group", { name: "操作记录" });
+    await expect(list.locator(":scope > section > ul > li")).toHaveCount(2);
     await expect(list.getByRole("link", { name: "Sample Symphonies" }).first()).toHaveAttribute("href", `/albums/${symphonies().id}?release=${releaseId()}`);
     await expect(list.getByText("厂牌：Label 1 → Label 2")).toBeVisible();
-    await expect(list.getByText("之后已有修改")).toBeVisible();
+    await expect(list.getByText("之后已有修改").filter({ visible: true })).toBeVisible();
     await expect(list.getByRole("button", { name: /^撤销/ })).toHaveCount(1);
 
     await list.getByRole("button", { name: /^撤销/ }).click();
@@ -418,8 +418,10 @@ test.describe("操作记录", () => {
     await dialog.getByRole("button", { name: "撤销" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
-    await expect(list.locator(":scope > li")).toHaveCount(3);
-    await expect(list.getByText("撤销修改")).toBeVisible();
+    const original = list.locator(":scope > section > ul > li").filter({ hasText: "厂牌：Label 1 → Label 2" });
+    await expect(original.getByText(/^\d{2}:\d{2} curator 撤销了这次修改$/)).toBeVisible();
+    await expect(list.locator(":scope > section > ul > li")).toHaveCount(2);
+    await expect(list.getByText("撤销修改", { exact: true })).toHaveCount(0);
     await expect(list.getByRole("button", { name: /^撤销/ })).toHaveCount(0);
     const [call] = mock.callsTo("POST", /\/revert$/);
     expect(call?.idempotencyKey).toMatch(uuidPattern);
@@ -430,11 +432,11 @@ test.describe("操作记录", () => {
     mock.groups = [symphonies(), quartets()];
     seedLabelCorrections(mock, 22);
     await page.goto("/settings/operations");
-    await expect(page.getByRole("list", { name: "操作记录" }).locator(":scope > li")).toHaveCount(20);
+    await expect(page.getByRole("group", { name: "操作记录" }).locator(":scope > section > ul > li")).toHaveCount(20);
     const pagination = page.getByRole("navigation", { name: "操作记录分页" });
     await pagination.getByRole("link", { name: "下一页" }).click();
     await expect(page).toHaveURL(/\/settings\/operations\?page=2$/);
-    await expect(page.getByRole("list", { name: "操作记录" }).locator(":scope > li")).toHaveCount(2);
+    await expect(page.getByRole("group", { name: "操作记录" }).locator(":scope > section > ul > li")).toHaveCount(2);
     await expect(pagination.locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
 
     await page.goto(`/settings/operations?release=${quartets().representative.id}`);
@@ -451,7 +453,7 @@ test.describe("操作记录", () => {
     seedLabelCorrections(mock, 1);
     await page.goto("/settings/operations");
     await expect(heading(page, "操作记录")).toBeVisible();
-    await expect(page.getByRole("list", { name: "操作记录" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "操作记录" })).toBeVisible();
 
     await tabTo(page, (name) => name.startsWith("撤销（"), 40);
     await expectVisibleFocusRing(page, "撤销按钮");
@@ -585,8 +587,8 @@ test.describe("操作记录：宽度与无障碍", () => {
     mock.groups = [symphonies()];
     seedLabelCorrections(mock, 23, (index) => (index === 22 ? longTitle : `Label ${index + 1}`));
     await page.goto("/settings/operations");
-    const list = page.getByRole("list", { name: "操作记录" });
-    await expect(list.locator(":scope > li")).toHaveCount(20);
+    const list = page.getByRole("group", { name: "操作记录" });
+    await expect(list.locator(":scope > section > ul > li")).toHaveCount(20);
     await list.getByRole("button", { name: /^撤销/ }).click();
     await page.getByRole("dialog", { name: "撤销此次修改？" }).getByRole("button", { name: "撤销" }).click();
     await expect(page.getByText("已撤销此次修改，相关字段已恢复为修改前的状态")).toBeVisible();
@@ -604,7 +606,7 @@ test.describe("操作记录：宽度与无障碍", () => {
     mock.groups = [symphonies()];
     seedLabelCorrections(mock, 1, () => longTitle);
     await page.goto("/settings/operations");
-    await page.getByRole("list", { name: "操作记录" }).getByRole("button", { name: /^撤销/ }).click();
+    await page.getByRole("group", { name: "操作记录" }).getByRole("button", { name: /^撤销/ }).click();
     const dialog = page.getByRole("dialog", { name: "撤销此次修改？" });
     await expect(dialog).toBeVisible();
     for (const width of widths) {

@@ -3,10 +3,11 @@ import type { Page, TestInfo } from "@playwright/test";
 import { expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { tabTo } from "./support/keyboard";
-import { feedbackWidths, longAlbumTitle, longRootName, seedScanFeedback, setScanFeedback } from "./support/scan-feedback-data";
+import { feedbackWidths, longAlbumTitle, longArtist, longRootName, seedScanFeedback, setScanFeedback } from "./support/scan-feedback-data";
 
 const progress = (page: Page) => page.getByRole("progressbar", { name: "扫描进度" });
-const report = (page: Page) => page.getByRole("region", { name: "扫描报告" });
+const results = (page: Page) => page.getByRole("region", { name: "这次扫描的结果" });
+const albums = (page: Page) => page.getByRole("region", { name: /^新增的专辑/ });
 
 /**
  * 最近新增是一行横排（第 15 条）：接口给的卡片全部渲染、顺序不变，所有卡片在同一行（同一个 top）；
@@ -76,7 +77,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 }
 
 for (const width of feedbackWidths) {
-  test(`${width}px：计数、读取、终态报告与最近新增没有溢出或 axe 违规`, async ({ page, backend }, info) => {
+  test(`${width}px：计数、读取、终态结果与最近新增没有溢出或 axe 违规`, async ({ page, backend }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     const mock = await backend.start({ signedInAs: "curator" });
     const scan = seedScanFeedback(mock);
@@ -98,18 +99,24 @@ for (const width of feedbackWidths) {
     await page.reload();
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "49");
     await expect(progress(page)).toHaveAttribute("aria-valuetext", /停止于.*读取标签/);
-    await expect(report(page)).toContainText("无法生成本次报告，扫描结果已保存。");
+    await expect(results(page).getByText("没有统计", { exact: true })).toHaveCount(2);
     await verifyLayout(page, `${width} 失败冻结`);
     await capture(page, info, "failed");
 
     setScanFeedback(mock, scan, "terminal-succeeded", { report_status: "ready" });
     await page.reload();
-    await expect(progress(page)).toHaveAttribute("aria-valuenow", "100");
-    await expect(report(page).getByRole("link", { name: longAlbumTitle, exact: true })).toBeVisible();
-    await expect(report(page)).toContainText("至少 100 条");
-    await expect(report(page)).toContainText("已不可见");
-    await verifyLayout(page, `${width} 扫描报告`);
-    await capture(page, info, "report");
+    const albumLink = page.getByRole("link", { name: longAlbumTitle, exact: true });
+    const visible = albums(page).getByRole("listitem").filter({ has: albumLink });
+    await expect(visible.getByText(longArtist, { exact: true })).toBeVisible();
+    await expect(visible.getByText("· 2001 · 10 首", { exact: true })).toBeVisible();
+    const hidden = albums(page).getByRole("listitem").filter({ hasText: "新增专辑 02" });
+    await expect(hidden.getByText("已不可见", { exact: true })).toBeVisible();
+    await expect(hidden.getByRole("link")).toHaveCount(0);
+    await expect(hidden.getByText(/\d+ 首/)).toHaveCount(0);
+    await expect(progress(page)).toHaveCount(0);
+    await expect(results(page)).toContainText("1,234,567");
+    await verifyLayout(page, `${width} 扫描结果`);
+    await capture(page, info, "results");
 
     await page.goto("/");
     await expect(page.getByRole("region", { name: "最近新增" })).toBeVisible();
@@ -121,31 +128,38 @@ for (const width of feedbackWidths) {
   });
 }
 
-test("纯键盘打开报告、翻页并把焦点送回新增专辑标题", async ({ page, backend }) => {
+test("纯键盘进入扫描详情、展开新增专辑并翻页，焦点回到区块标题", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   const scan = seedScanFeedback(mock);
   setScanFeedback(mock, scan, "terminal-succeeded", { report_status: "ready" });
   await page.goto("/settings/library?tab=records");
   await expect(page.getByRole("table", { name: "扫描记录" })).toBeVisible();
   await tabTo(page, (name) => name.startsWith("查看详情（"), 55);
-  await expectVisibleFocusRing(page, "打开扫描报告");
+  await expectVisibleFocusRing(page, "打开扫描详情");
   await page.keyboard.press("Enter");
-  await expect(report(page)).toBeVisible();
+  const expand = albums(page).getByRole("button", { name: "展开全部 22 张" });
+  await expect(expand).toBeVisible();
+  const added = albums(page).getByRole("list").filter({ has: page.getByRole("link", { name: longAlbumTitle, exact: true }) });
+  await expect(added.getByRole("listitem")).toHaveCount(5);
+  await tabTo(page, (name) => name === "展开全部 22 张", 40);
+  await expect(expand).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(added.getByRole("listitem")).toHaveCount(20);
   const pagination = page.getByRole("navigation", { name: "新增专辑分页" });
   await tabTo(page, (name) => name === "第 2 页", 40);
   await expect(pagination.getByRole("button", { name: "第 2 页" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(pagination.getByRole("button", { name: "下一页" })).toBeFocused();
-  await expectVisibleFocusRing(page, "报告下一页");
+  await expectVisibleFocusRing(page, "新增专辑下一页");
   await page.keyboard.press("Enter");
   await expect(pagination.locator('[aria-current="page"]')).toContainText("第 2 / 2 页");
-  await expect(report(page).getByRole("heading", { name: "新增的专辑" })).toBeFocused();
-  await expect(report(page).getByRole("link", { name: "新增专辑 21", exact: true })).toBeVisible();
+  await expect(albums(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(albums(page).getByRole("link", { name: "新增专辑 21", exact: true })).toBeVisible();
   await tabTo(page, (name) => name === "上一页", 8);
   await page.keyboard.press("Enter");
   await expect(pagination.locator('[aria-current="page"]')).toContainText("第 1 / 2 页");
-  await expect(report(page).getByRole("heading", { name: "新增的专辑" })).toBeFocused();
-  await expect(report(page).getByRole("link", { name: longAlbumTitle, exact: true })).toBeVisible();
+  await expect(albums(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(albums(page).getByRole("link", { name: longAlbumTitle, exact: true })).toBeVisible();
 });
 
 for (const signedInAs of ["curator", "listener"] as const) {

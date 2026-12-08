@@ -67,14 +67,14 @@ function flowCountsOf(scan: ScanDTO, report: ReturnType<typeof useScanReport>): 
 function ScanBody({ scan, page, onPage }: { scan: ScanDTO; page: number; onPage: (page: number) => void }) {
   const diagnosticsHeading = useRef<HTMLHeadingElement>(null);
   const report = useScanReport(scan.id, page, hasReport(scan));
-  const diagnostics = <ScanDiagnostics scanId={scan.id} finished={isScanFinished(scan)} headingRef={diagnosticsHeading} />;
-  const albums = hasReport(scan) ? <ScanAddedAlbums report={report} page={page} onPage={onPage} /> : null;
-  const succeeded = scanPhase(scan) === "succeeded";
+  // 两段带固定的 key：扫描结束时换顺序只是移动，不会重新挂载（诊断要记得“刚才还在运行”，才会在结束时自动刷新一次）。
+  const diagnostics = <ScanDiagnostics key="diagnostics" scanId={scan.id} finished={isScanFinished(scan)} headingRef={diagnosticsHeading} />;
+  const albums = hasReport(scan) ? <ScanAddedAlbums key="albums" report={report} page={page} onPage={onPage} /> : null;
+  const sections = scanPhase(scan) === "succeeded" ? [albums, diagnostics] : [diagnostics, albums];
   return (
     <>
       <ScanFlow scan={scan} counts={flowCountsOf(scan, report)} onShowDiagnostics={() => diagnosticsHeading.current?.focus()} />
-      {succeeded ? albums : diagnostics}
-      {succeeded ? diagnostics : albums}
+      {sections}
     </>
   );
 }

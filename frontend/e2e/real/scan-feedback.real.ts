@@ -76,12 +76,27 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
 
     await login(page.request);
     await page.goto(`/settings/library/scans/${result.finished.id}`);
-    await expect(page.getByRole("progressbar", { name: "扫描进度" })).toHaveAttribute("aria-valuenow", "100");
-    const panel = page.getByRole("region", { name: "扫描报告" });
-    const table = panel.getByRole("table", { name: "专辑与曲目的变化" });
-    await expect(table.getByRole("row", { name: /^专辑/ }).getByRole("cell")).toHaveText(["2", "0", "0"]);
-    await expect(table.getByRole("row", { name: /^曲目/ }).getByRole("cell")).toHaveText(["3", "0", "0"]);
-    for (const title of titles) await expect(panel.getByRole("link", { name: title, exact: true })).toBeVisible();
+    const title = page.getByRole("heading", { level: 1, name: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} 的扫描$/ });
+    const header = page.locator("header").filter({ has: title });
+    await expect(header.getByRole("status")).toHaveText("成功");
+    await expect(header.getByText("手动开始", { exact: true })).toBeVisible();
+    await expect(header.getByText(/^用时 /)).toBeVisible();
+    const results = page.getByRole("region", { name: "这次扫描的结果" });
+    const step = (label: string) => results.getByText(label, { exact: true }).locator("..");
+    await expect(step("曲目")).toHaveText(/^曲目\s*3\s*新增\s*0\s*更新\s*0\s*消失$/);
+    await expect(step("专辑")).toHaveText(/^专辑\s*2\s*新增\s*0\s*更新\s*0\s*消失$/);
+    await expect(step("文件").getByText(report.files.processed.toLocaleString("zh-CN"), { exact: true })).toBeVisible();
+    await expect(results.getByRole("progressbar")).toHaveCount(0);
+    const addedAlbums = page.getByRole("region", { name: /^新增的专辑\s*2$/ });
+    for (const album of albums) {
+      const link = page.getByRole("link", { name: album.release.title, exact: true });
+      const row = addedAlbums.getByRole("listitem").filter({ has: link });
+      const trackCount = album.release.media.flatMap((medium) => medium.tracks).length;
+      await expect(row.getByText("Scan Feedback Artist", { exact: true })).toBeVisible();
+      await expect(row.getByText(new RegExp(`(?:^| · )${trackCount} 首$`))).toBeVisible();
+    }
+    const diagnostics = page.getByRole("region", { name: "诊断", exact: true });
+    await expect(diagnostics.getByText("本次扫描未发现需要检查的问题。")).toBeVisible();
     const screenshot = info.outputPath("scan-feedback-real-report.png");
     await page.screenshot({ path: screenshot, fullPage: true });
     await info.attach("真实报告", { path: screenshot, contentType: "image/png" });

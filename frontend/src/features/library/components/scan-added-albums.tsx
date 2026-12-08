@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRightLeft } from "lucide-react";
+import { ArrowRightLeft, EyeOff } from "lucide-react";
 import { useRef, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatCount } from "../../../shared/lib/number";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { Button, IconLink, Pagination, Panel, QueryContent, Skeleton, StatusTag } from "../../../shared/ui";
+import { albumMeta, Cover } from "../../catalog";
 import type { AddedAlbumDTO, ScanReportDTO } from "../api/decoders";
 import { isReportUnavailable } from "../hooks/use-scan-report";
 import styles from "./scan-added-albums.module.css";
@@ -15,15 +16,20 @@ import { libraryMessages } from "../messages";
 const COLLAPSED_COUNT = 5;
 
 /**
- * 一张新增的专辑：标题与艺人是扫描时的样子；现在还看得到就链接到它现在所在的专辑。可能接替了已不可见的旧版本时，
+ * 一张新增的专辑，两行：40px 封面、标题，下一行是艺人和年份、碟数、曲目数。标题与艺人是扫描时的样子；现在还看得到就链接到
+ * 它现在所在的专辑，并用现在的封面与概况；已不可见时封面是占位、整行变灰并带“已不可见”。可能接替了已不可见的旧版本时，
  * 行尾每个旧版本一个“认领”图标链接，接替了哪张写在悬停提示与读屏名里。
  */
 function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
   const m = useMessages(libraryMessages);
   const title = item.title_at_scan.trim() === "" ? m.untitled : item.title_at_scan;
+  const release = item.album?.representative ?? null;
   return (
-    <li className={styles.album}>
-      <span className={styles.line}>
+    <li className={styles.album} data-hidden={item.album === null || undefined}>
+      <span className={styles.cover}>
+        <Cover variant="thumb" size={40} artwork={release?.artwork ?? null} title={title} />
+      </span>
+      <span className={styles.text}>
         {item.album !== null && item.current_group_id !== null ? (
           <Link to="/albums/$groupId" params={{ groupId: item.current_group_id }} className={styles.title}>
             {title}
@@ -31,9 +37,18 @@ function AddedAlbum({ item }: { item: AddedAlbumDTO }) {
         ) : (
           <span className={styles.title}>{title}</span>
         )}
-        <span className={styles.artist}>{item.artist_at_scan}</span>
-        {item.album === null ? <StatusTag tone="outline">{m.noLongerVisible}</StatusTag> : null}
+        <span className={styles.sub}>
+          <span className={styles.artist}>{item.artist_at_scan}</span>
+          {release === null ? null : <span>{` · ${albumMeta(release)}`}</span>}
+        </span>
       </span>
+      {item.album === null ? (
+        <span className={styles.flags}>
+          <StatusTag tone="outline" icon={<EyeOff size={14} />}>
+            {m.noLongerVisible}
+          </StatusTag>
+        </span>
+      ) : null}
       {item.claim_hints.length === 0 ? null : (
         <span className={styles.hints}>
           {item.claim_hints.map((hint) => (
@@ -92,7 +107,7 @@ function AddedAlbumList({ report, isUpdating, page, onPage }: { report: ScanRepo
 }
 
 /**
- * 扫描详情里的新增专辑（管理员）：文字列表，标题、艺人、已不可见标签与认领入口。多于 5 张时先只显示 5 张，展开后是整页加分页。
+ * 扫描详情里的新增专辑（管理员）：小封面两行的列表，标题、艺人与概况、已不可见标签与认领入口。多于 5 张时先只显示 5 张，展开后是整页加分页。
  * 报告没能生成时只说一句；其他加载失败由 QueryContent 给出重试。
  */
 export function ScanAddedAlbums({ report, page, onPage }: { report: UseQueryResult<ScanReportDTO>; page: number; onPage: (page: number) => void }) {
