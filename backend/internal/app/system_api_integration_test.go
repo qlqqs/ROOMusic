@@ -23,7 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const systemBackupLock int64 = 0x524f4f4d4241434b
+const systemBackupLock = postgres.BackupAdvisoryLockKey
 
 var systemTestNow = time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
 

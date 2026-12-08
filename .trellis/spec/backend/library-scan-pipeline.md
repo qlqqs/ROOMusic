@@ -50,6 +50,7 @@
 - `0011_scan_staging_and_identity.sql` 增加有界暂存、候选锚点、物理/CUE 身份、音频/CUE 列、字段/归组证据、署名及元数据。
   0010 旧来源身份不兼容（见下方规则）；0032 的列表整理见[多流派合同](./genre-contracts.md)。
 - `0168_scan_staging_unlogged.sql` 将 `scan_observations` 改为 `UNLOGGED`，让暂存表及索引自身的变更免写预写日志。新增暂存行时，外键检查仍会锁定 `scan_runs` 和 `library_roots` 的父行并产生预写日志。扫描读取阶段通过 `library.stageFileObservation` 在异步提交的短事务里完成封面查重及暂存写入，见[数据库规范 I8](./database-guidelines.md#i8纯派生回填批的局部异步提交许可)。暂存只在本次扫描有效，数据库异常重启后清空整表，结果与中断扫描恢复时清暂存相同。以后新增仅在单次扫描内有效且允许整表丢弃的表，也使用 `UNLOGGED`。解析缓存和目录签名等跨扫描保留的数据使用普通持久表。迁移还为 `StageObservation` 的封面查重加入部分表达式索引，按扫描、根、整理范围和封面范围摘要定位，再核对完整封面范围。迁移集成测试检查 `pg_class.relpersistence='u'`，回退后表恢复为持久表且索引删除。
+  - 整次扫描完成根级暂存和 `scan_held_sources` 清理并提交终态后，仍持有扫描协调锁时，用独立的短事务回收空 `scan_observations`。先在普通读锁下按主键顺序预查判空，再用 `NOWAIT` 取得 `ACCESS EXCLUSIVE`，在排他锁内复查为空才 `TRUNCATE`。在预查和取排他锁之前各探测一次数据库级备份会话锁，发现备份则跳过。锁冲突或语句超时时回滚并记录调试日志。根级清理、中断恢复与补写继续按原扫描或根清理两张暂存表。集成测试核对回收后堆大小为零、表有在用行时保留、表锁冲突或备份持锁时跳过，且终态照常提交。
 - `0012_track_credits_and_release_metadata.sql` 增加 Release `edition`/`label`/`barcode`
   以及 `track_credits`。`0038_credit_roles` 扩为 `(track_id,role,name,detail,source,position)`，逐轨角色固定为
   `lyricist → composer → arranger → conductor → performer → producer`。`detail` 为 NULL 或非空且≤256字节的文本，

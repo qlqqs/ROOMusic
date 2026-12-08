@@ -198,10 +198,10 @@ func TestPostgreSQLBackupExternalLockReturnsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1::bigint)`, backupAdvisoryLockKey); err != nil {
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1::bigint)`, postgres.BackupAdvisoryLockKey); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1::bigint)`, backupAdvisoryLockKey)
+	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1::bigint)`, postgres.BackupAdvisoryLockKey)
 	s := NewService(settings, nil)
 	_, started, err := s.StartManual(ctx, db)
 	if !errors.Is(err, ErrBusy) || started {

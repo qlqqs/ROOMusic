@@ -218,6 +218,25 @@ func ClearStagedObservations(ctx context.Context, database Execer, scanID, rootI
 	return err
 }
 
+// ScanObservationsEmpty 按主键顺序获取第一行，避免在膨胀的空堆上顺序扫描。
+func ScanObservationsEmpty(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var empty bool
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT id FROM scan_observations ORDER BY id LIMIT 1) IS NULL`).Scan(&empty)
+	return empty, err
+}
+
+// ReclaimEmptyScanObservations 在扫描收尾事务中尝试回收空表。调用方须持有扫描协调锁并设置短语句超时。
+func ReclaimEmptyScanObservations(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE scan_observations IN ACCESS EXCLUSIVE MODE NOWAIT`); err != nil {
+		return err
+	}
+	if empty, err := ScanObservationsEmpty(ctx, tx); err != nil || !empty {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `TRUNCATE TABLE scan_observations`)
+	return err
+}
+
 // AlignCueStagingScopes 把 CUE 虚拟轨的显式父来源对齐到虚拟轨所在的 scope，使 organizer 能在同一 scope 内
 // 按明确的父子关系消除虚拟/物理重复。
 func AlignCueStagingScopes(ctx context.Context, database Execer, scanID, rootID string) error {
