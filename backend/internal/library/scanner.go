@@ -65,6 +65,23 @@ func withScanTransaction(ctx context.Context, work func(context.Context) error) 
 	return ctx.Err()
 }
 
+func withAsyncCommit(ctx context.Context, executor scanExecutor, write func(context.Context, *sql.Tx) error) error {
+	// 等短事务结束后再处理扫描取消，保住持有扫描协调锁的连接。
+	ctx = context.WithoutCancel(ctx)
+	tx, err := executor.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "SET LOCAL synchronous_commit = off"); err != nil {
+		return err
+	}
+	if err := write(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (executor uncancelableScanExecutor) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	return executor.scanExecutor.ExecContext(context.WithoutCancel(ctx), query, args...)
 }
@@ -902,8 +919,14 @@ const (
 	maxRipLogDiagnostics = 20
 )
 
+func stageFileObservation(ctx context.Context, executor scanExecutor, scanID, rootID string, observation ingest.SourceObservation) error {
+	return withAsyncCommit(ctx, executor, func(txCtx context.Context, tx *sql.Tx) error {
+		return stageObservation(txCtx, tx, scanID, rootID, observation)
+	})
+}
+
 // stageObservation 先校验并规范化观察里的相对路径与 CUE 引用（路径安全属于 library），再交给 catalog 写入暂存表。
-func stageObservation(ctx context.Context, executor scanExecutor, scanID, rootID string, observation ingest.SourceObservation) error {
+func stageObservation(ctx context.Context, database ingest.StagingDB, scanID, rootID string, observation ingest.SourceObservation) error {
 	if err := metadata.ValidateArtistTagEvidence(observation.ArtistTagEvidence); err != nil {
 		return err
 	}
@@ -920,7 +943,7 @@ func stageObservation(ctx context.Context, executor scanExecutor, scanID, rootID
 			return fmt.Errorf("invalid staged CUE reference: %w", err)
 		}
 	}
-	return ingest.StageObservation(ctx, executor, scanID, rootID, observation)
+	return ingest.StageObservation(ctx, database, scanID, rootID, observation)
 }
 
 func (service *Service) persistStagedCandidates(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, stats *incrementalStats, feedbacks ...*scanFeedback) error {

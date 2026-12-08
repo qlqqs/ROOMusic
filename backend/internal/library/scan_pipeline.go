@@ -500,7 +500,7 @@ func (pipeline *scanPipeline) hold(kind, relative string) error {
 }
 
 func (pipeline *scanPipeline) stage(relative string, observation ingest.SourceObservation, message string) error {
-	if err := stageObservation(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, observation); err != nil {
+	if err := stageFileObservation(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, observation); err != nil {
 		pipeline.stageFailed(err)
 		return pipeline.diagnose(relative, "staging_write_failure", message)
 	}

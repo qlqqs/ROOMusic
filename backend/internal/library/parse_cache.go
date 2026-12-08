@@ -178,13 +178,16 @@ func (cache *parseCache) applyAudio(ctx context.Context, audio scanAudio) {
 func (cache *parseCache) write(ctx context.Context, audio scanAudio, version string, payload []byte) {
 	relative, size := audio.relative, audio.info.Size()
 	modifiedAt := audio.info.ModTime().UTC().Truncate(time.Microsecond)
-	_, err := cache.executor.ExecContext(ctx, `INSERT INTO library_parse_cache
+	err := withAsyncCommit(ctx, cache.executor, func(txCtx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(txCtx, `INSERT INTO library_parse_cache
         (root_id,relative_path,directory,source_size,source_modified_at,parser_version,observation,seen_scan_id)
         VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,$8::uuid)
         ON CONFLICT(root_id,relative_path) DO UPDATE SET directory=EXCLUDED.directory,source_size=EXCLUDED.source_size,
         source_modified_at=EXCLUDED.source_modified_at,parser_version=EXCLUDED.parser_version,
         observation=EXCLUDED.observation,seen_scan_id=EXCLUDED.seen_scan_id,updated_at=NOW()`,
-		cache.rootID, relative, ingest.DirectoryOf(relative), size, modifiedAt, version, payload, cache.scanID)
+			cache.rootID, relative, ingest.DirectoryOf(relative), size, modifiedAt, version, payload, cache.scanID)
+		return err
+	})
 	if err != nil {
 		cache.warn("write")
 		return

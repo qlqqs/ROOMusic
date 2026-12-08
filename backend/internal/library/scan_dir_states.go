@@ -378,19 +378,19 @@ func (root registeredRoot) publishDirectories(ctx context.Context, tx *sql.Tx, s
 	if root.scope == scanUnchangedRoot || root.state == nil {
 		return nil
 	}
-	signatures := map[string]string{}
+	directories := make([]string, 0, len(root.state.listed))
+	signatures := make([]string, 0, len(root.state.listed))
 	for dir, list := range root.state.listed {
 		if sum := list.signature(); sum != "" {
-			signatures[dir] = sum
+			directories = append(directories, dir)
+			signatures = append(signatures, sum)
 		}
 	}
-	if len(signatures) > 0 {
-		raw, err := json.Marshal(signatures)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE library_directory_states s SET signature=v.value FROM jsonb_each_text($3) v
-			WHERE root_id=$1 AND scan_run_id=$2 AND directory=v.key`, root.ID, scanID, raw); err != nil {
+	if len(directories) > 0 {
+		// 规划器可按数组长度估算行数，避免反复扫描目录签名集合。
+		if _, err := tx.ExecContext(ctx, `UPDATE library_directory_states s SET signature=v.signature
+			FROM unnest($3::text[], $4::text[]) AS v(directory,signature)
+			WHERE s.root_id=$1 AND s.scan_run_id=$2 AND s.directory=v.directory`, root.ID, scanID, directories, signatures); err != nil {
 			return err
 		}
 	}
