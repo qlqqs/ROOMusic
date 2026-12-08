@@ -72,7 +72,7 @@ Please don't ask for or share music downloads.
 | Reads same-name `.lrc` lyrics from the same folder | ✅ | ✅ | ✅ | — | ✅ |
 | Reads lyrics embedded in audio tags | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Server applies EQ and convolution before streaming | ✅ | ❌ | ❌ | ✅ | — |
-| Synchronized playback (grouping in the app or a sync session) | ✅ Squeezelite | ❌ | ✅ Jellyfin Web SyncPlay | ✅ RAAT, AirPlay, Sonos, etc. | ✅ Caldera endpoints |
+| Synchronized playback (grouping in the app or a sync session) | ✅ Squeezelite, AirPlay | ❌ | ✅ Jellyfin Web SyncPlay | ✅ RAAT, AirPlay, Sonos, etc. | ✅ Caldera endpoints |
 | Cast from the official app (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 1 & 2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA via official plugin | ✅ AirPlay 1 & 2 / Cast | ✅ AirPlay / Cast |
 | Server provides a Subsonic-compatible API | ✅ | ✅ | ❌ | — | — |
 
@@ -125,7 +125,7 @@ Screenshots follow your system's light or dark appearance and come from the auth
 | Browser, phone home screen | Web | Installable as an app on desktop, iPhone and Android |
 | Amplifiers, TVs, player apps | UPnP/DLNA | Discovered automatically; your sound settings still apply |
 | Chromecast, Nest speakers | Google Cast | Discovered automatically |
-| HomePod, Apple TV, Mac | AirPlay 2 | Discovered automatically |
+| HomePod, Apple TV, Mac | AirPlay 2 | Discovered automatically; group several in sync, older AirPlay devices included |
 | piCorePlayer, moOde and other Squeezelite players | SlimProto | Lossless at the original sample rate, up to 768 kHz; group several players in sync, with per-frame clock-drift compensation on the server (about 1 ms deviation) |
 | Symfonium, Feishin, Amperfy and others | OpenSubsonic | Favorites, ratings, playlists, lyrics and play history shared with the web app; jukebox mode controls a playback zone. See [setup](docs/subsonic-clients.md) (Chinese) |
 | Claude Code and other MCP clients | MCP | Search the library and play music with an access token. See [setup](docs/steward-mcp.md) (Chinese) |
