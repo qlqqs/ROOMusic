@@ -48,7 +48,8 @@
 
 ## 5. 接口与前端
 
-- 设备行 `kind: "sonos"`，`capabilities.group_protocols` 如上；`Zone.group` 增加 `protocol`（`slimproto`/`airplay`/`sonos`），表示组当前实际路径。纯原生组的设备行不出现 `sync_delay_ms`。
+- 设备行 `kind: "sonos"`，`capabilities.group_protocols` 如上；`Zone.group` 增加必填的 `protocol`（`slimproto`/`airplay`/`sonos`），表示组当前实际路径。纯原生组的设备行不出现 `sync_delay_ms`。
+- 管理接口（局域网设备列表）的 `sonos` 行：`udn` 为 `sonos:<RINCON>`，`kind: "sonos"`，`model` 为 Sonos 型号，`capabilities.max_sample_rate`/`max_bit_depth` 为原生 FLAC 上限（48000 与 16 或 24），`stream_formats: ["flac"]`，`format_declared: true`；`capabilities.airplay` 为关联的 AirPlay 端点信息，未关联为 `null`；新增 `capabilities.sonos: {generation: "S1"|"S2"|null}`（非 Sonos 行不带）。`format` 在有 AirPlay 端点时为该端点的 ALAC 设置（`PUT …/devices/{sonos 键}/format` 写到原 AirPlay 键），否则为 `null`。配对接口同样接受 `sonos` 键并转到 AirPlay 端点。
 - 前端：`kind` 白名单与标签加 `Sonos`；编组面板显示当前同步方式（如“Sonos 同步”“AirPlay”），协议切换会造成短暂停顿时在加入前提示；原生组不显示同步微调。局域网设备管理列表每台 Sonos 一行。
 
 ## 6. 模拟端与测试
