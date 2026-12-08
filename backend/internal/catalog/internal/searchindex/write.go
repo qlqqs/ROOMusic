@@ -126,12 +126,7 @@ func loadValues(ctx context.Context, tx *sql.Tx, kind, id string) ([]value, erro
 		if err != nil {
 			return nil, err
 		}
-		add("release_title", "", title, 1)
-		add("release_artist", "", artist, 1)
-		add("album_artist", "", albumArtist, 1)
-		add("label", "", label, 1)
-		add("catalog_number", "", number, 1)
-		return values, nil
+		return appendReleaseValues(title, artist, albumArtist, label, number), nil
 	}
 	var title, artist, workTitle, workCatalog string
 	err := tx.QueryRowContext(ctx, `SELECT title,artist,COALESCE(work_title,''),COALESCE(work_catalog,'')

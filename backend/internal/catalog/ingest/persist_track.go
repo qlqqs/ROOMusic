@@ -223,7 +223,7 @@ const trackScanColumns = `medium_id,position,title,artist,disc_number,relative_p
 	cue_referenced_file,cue_index_frames,cue_end_frames,cue_isrc,content_fingerprint,source_size,source_modified_at,
 	lyrics,lyrics_source,work_title,work_catalog,work_index,movement_number,movement_title,work_source,sort_position,scan_tags`
 
-func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootID string) error {
+func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootID string, delta *trackChanges) error {
 	if len(t.created) > 0 {
 		data, err := json.Marshal(t.created)
 		if err != nil {
@@ -240,22 +240,55 @@ func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootI
 		if err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE tracks t SET source_status='present',observed_at=now(),
+		rows, err := tx.QueryContext(ctx, `UPDATE tracks t SET source_status='present',observed_at=now(),
 			(`+trackScanColumns+`)=(n.medium_id,n.position,n.title,n.artist,n.disc_number,n.relative_path,n.source_kind,n.source_identity,
 			n.duration_seconds,n.codec,n.sample_rate,n.channels,n.bitrate,n.bit_depth,n.cue_sheet_path,n.cue_parent_relative_path,
 			n.cue_referenced_file,n.cue_index_frames,n.cue_end_frames,n.cue_isrc,n.content_fingerprint,n.source_size,n.source_modified_at,
 			n.lyrics,n.lyrics_source,n.work_title,n.work_catalog,n.work_index,n.movement_number,n.movement_title,n.work_source,n.sort_position,n.scan_tags)
-			FROM jsonb_populate_recordset(NULL::tracks,$1::jsonb) n WHERE t.id=n.id`, data)
+			FROM jsonb_populate_recordset(NULL::tracks,$1::jsonb) n WHERE t.id=n.id
+ RETURNING t.id::text,old.medium_id<>new.medium_id, old.source_status<>new.source_status,
+ (old.position,old.title,old.artist,old.duration_seconds,old.cue_isrc,old.lyrics,old.work_title)
+ IS DISTINCT FROM (new.position,new.title,new.artist,new.duration_seconds,new.cue_isrc,new.lyrics,new.work_title),
+ (old.artist,old.scan_tags->>'title_featured_artist') IS DISTINCT FROM (new.artist,new.scan_tags->>'title_featured_artist'),
+ (old.title,old.artist,old.work_title,old.work_catalog) IS DISTINCT FROM (new.title,new.artist,new.work_title,new.work_catalog),
+ (old.relative_path,old.sort_position,old.source_kind,old.source_identity,old.cue_sheet_path,old.cue_parent_relative_path,old.cue_index_frames)
+ IS DISTINCT FROM (new.relative_path,new.sort_position,new.source_kind,new.source_identity,new.cue_sheet_path,new.cue_parent_relative_path,new.cue_index_frames)`, data)
 		if err != nil {
 			return err
 		}
-		count, err := result.RowsAffected()
+		count := 0
+		for rows.Next() {
+			var id string
+			var moved, visibility, fields, artists, search, attention bool
+			if err := rows.Scan(&id, &moved, &visibility, &fields, &artists, &search, &attention); err != nil {
+				rows.Close()
+				return err
+			}
+			count++
+			delta.membership = delta.membership || moved
+			delta.fields = delta.fields || fields
+			delta.artists = delta.artists || artists
+			delta.attention = delta.attention || attention
+			if visibility {
+				delta.visibility = append(delta.visibility, id)
+			}
+			if moved || visibility {
+				delta.search = append(delta.search, id)
+			} else if search {
+				delta.checkSearch = append(delta.checkSearch, id)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
 		if err != nil {
 			return err
 		}
-		if count != int64(len(t.reused)) {
+		if count != len(t.reused) {
 			return errPlannedTrackMissing
 		}
 	}
-	return t.children.persist(ctx, tx, scanID, t.ids)
+	if len(t.reused) == 0 {
+		delta = nil
+	}
+	return t.children.persist(ctx, tx, scanID, t.ids, delta)
 }

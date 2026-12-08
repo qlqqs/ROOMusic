@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
@@ -29,6 +31,8 @@ type CandidateBatch struct {
 	candidates     []BatchCandidate
 	written        feedbackWritten
 	changes        []projections.Changes
+	before         map[string]releaseInputs
+	reused         []string
 	groups         map[*CandidateVersionGroup]string
 	LockedAt       time.Time
 }
@@ -83,6 +87,8 @@ func (b *CandidateBatch) Persist(ctx context.Context, index int, finish func(*sq
 	if b.feedback != nil && !b.feedback.Broken() {
 		b.written.include(b.rootID, input, result)
 	}
+	b.collectReleaseInputs(result)
+	b.reused = append(b.reused, result.reused...)
 	b.changes = append(b.changes, result.Changes)
 	if group != nil {
 		b.groups[group] = groupID
@@ -122,7 +128,11 @@ func (b *CandidateBatch) write(ctx context.Context, input CandidateWrite, group 
 // Finish 在合并后的投影和反馈发布成功后提交，并向后续批次公开版本组。
 func (b *CandidateBatch) Finish(ctx context.Context) error {
 	if len(b.changes) > 0 {
-		if err := projections.Refresh(ctx, b.tx, projections.Union(b.changes)); err != nil {
+		releases, err := releaseChanges(ctx, b.tx, b.before)
+		if err != nil {
+			return err
+		}
+		if err := projections.RefreshScan(ctx, b.tx, projections.Union(append(b.changes, releases)), slices.Collect(maps.Keys(b.before)), b.reused); err != nil {
 			return err
 		}
 		if err := b.feedback.finishBatch(ctx, b.tx, b.written); err != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 // 曲目换发行或从合并来源移出时，旧展示发行与原始发行都要刷新，即使最后一轨已经移走。
-func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candidate OrganizedCandidate, plans map[string]trackPlan) ([]string, error) {
+func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candidate OrganizedCandidate, plans map[string]trackPlan, plannedReleaseID string) ([]string, error) {
 	var ids, identities []string
 	for _, p := range plans {
 		if p.TrackID != "" {
@@ -24,7 +24,9 @@ func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candi
 	rows, err := tx.QueryContext(ctx, `WITH owners AS (
  SELECT m.release_id,m.origin_release_id FROM tracks t JOIN media m ON m.id=t.medium_id
  WHERE t.id=ANY($1::uuid[]) OR t.source_identity=ANY($2::text[])
- ) SELECT release_id::text FROM owners UNION SELECT origin_release_id::text FROM owners WHERE origin_release_id IS NOT NULL`, ids, identities)
+ ) SELECT release_id::text FROM owners UNION SELECT origin_release_id::text FROM owners WHERE origin_release_id IS NOT NULL
+ UNION SELECT id::text FROM releases WHERE id=$3::uuid
+ UNION SELECT target_release_id::text FROM release_merges WHERE source_release_id=$3::uuid`, ids, identities, nullableString(plannedReleaseID))
 	if err != nil {
 		return nil, err
 	}
