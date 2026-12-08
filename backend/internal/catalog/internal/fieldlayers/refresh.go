@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistnames"
@@ -60,32 +61,36 @@ func RefreshTracks(ctx context.Context, tx *sql.Tx, trackIDs []string) error {
 }
 
 func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error {
-	if len(releaseIDs) == 0 {
+	return RefreshScan(ctx, tx, releaseIDs, nil, nil)
+}
+
+// RefreshScan 对仅依赖其他发行整体艺名的曲目单独核对程序拆分。
+func RefreshScan(ctx context.Context, tx *sql.Tx, releaseIDs, checkRoles, mainContext []string) error {
+	if len(releaseIDs) == 0 && len(checkRoles) == 0 {
 		return nil
 	}
 	if err := writegate.Lock(ctx, tx); err != nil {
 		return err
 	}
 	// 按发行编号取得行锁，后续读取候选及替换取值共用本事务。
-	if _, err := tx.ExecContext(ctx, `SELECT id FROM releases WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, releaseIDs); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM releases WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, slices.Concat(releaseIDs, checkRoles)); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, candidateQuery+` WHERE release_id=ANY($1::uuid[])`+candidateOrder, releaseIDs)
+	query := candidateQuery + ` WHERE release_id=ANY($1::uuid[])`
+	args := []any{releaseIDs}
+	if len(checkRoles) > 0 {
+		query += ` OR (release_id=ANY($2::uuid[]) AND field='role_credits' AND layer='scan')`
+		args = append(args, checkRoles)
+	}
+	rows, err := tx.QueryContext(ctx, query+candidateOrder, args...)
 	if err != nil {
 		return err
 	}
-	objects, err := loadObjects(ctx, tx, rows)
+	objects, err := loadObjectsWithNames(ctx, tx, rows, mainContext)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
-		return err
-	}
-	// 曲目移入其他发行后，旧发行上的取值也须在本次替换中删除。
-	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers f USING tracks t,media m
-		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
-		return err
-	}
+	var roles []projected
 	batch := []projected{}
 	for key, obj := range objects {
 		var track *string
@@ -95,6 +100,12 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 		resolved := fieldresolve.Resolve(obj.Object, obj.input)
 		for _, row := range resolved {
 			record := projected{ReleaseID: key.release, TrackID: track, LayerRow: row}
+			if _, check := slices.BinarySearch(checkRoles, key.release); check {
+				if row.Layer == fieldresolve.Program && row.Field == "role_credits" {
+					roles = append(roles, record)
+				}
+				continue
+			}
 			if row.Layer == fieldresolve.External && row.Valid {
 				if shown, ok := resolved.Display(row.Field); ok {
 					field, _ := fields.Field(obj.Type, row.Field)
@@ -104,6 +115,40 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 			}
 			batch = append(batch, record)
 		}
+	}
+	if len(roles) > 0 {
+		data, err := json.Marshal(roles)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `WITH changed AS (UPDATE catalog_field_layers f SET value=r.value
+ FROM jsonb_to_recordset($1::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,value jsonb)
+ WHERE (f.release_id,f.track_id,f.field,f.layer,f.source)=(r.release_id,r.track_id,r.field,r.layer,r.source)
+ AND f.value IS DISTINCT FROM r.value RETURNING f.release_id)
+ SELECT DISTINCT release_id::text FROM changed`, data)
+		if err != nil {
+			return err
+		}
+		changed, err := readIDs(rows)
+		if err != nil {
+			return err
+		}
+		if len(changed) > 0 {
+			if _, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, changed); err != nil {
+				return err
+			}
+		}
+	}
+	if len(releaseIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
+		return err
+	}
+	// 曲目移入其他发行后，旧发行上的取值也须在本次替换中删除。
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers f USING tracks t,media m
+		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
+		return err
 	}
 	data, err := json.Marshal(batch)
 	if err != nil {
@@ -130,6 +175,10 @@ func RefreshReleases(ctx context.Context, tx *sql.Tx, releaseIDs []string) error
 }
 
 func loadObjects(ctx context.Context, q queryer, rows *sql.Rows) (map[objectKey]*fieldObject, error) {
+	return loadObjectsWithNames(ctx, q, rows, nil)
+}
+
+func loadObjectsWithNames(ctx context.Context, q queryer, rows *sql.Rows, mainContext []string) (map[objectKey]*fieldObject, error) {
 	defer rows.Close()
 	objects := map[objectKey]*fieldObject{}
 	for rows.Next() {
@@ -189,14 +238,14 @@ func loadObjects(ctx context.Context, q queryer, rows *sql.Rows) (map[objectKey]
 			return nil, err
 		}
 	}
-	if err := protectRoleNames(ctx, q, objects); err != nil {
+	if err := protectRoleNames(ctx, q, objects, mainContext); err != nil {
 		return nil, err
 	}
 	return objects, nil
 }
 
 // 角色拆分与艺人投影共用整体姓名依据。本批新扫描的艺人可能尚未进入艺人投影。
-func protectRoleNames(ctx context.Context, q queryer, objects map[objectKey]*fieldObject) error {
+func protectRoleNames(ctx context.Context, q queryer, objects map[objectKey]*fieldObject, mainContext []string) error {
 	if err := textnorm.LoadEmbedded(); err != nil {
 		return err
 	}
@@ -238,6 +287,22 @@ func protectRoleNames(ctx context.Context, q queryer, objects map[objectKey]*fie
 			if err := json.Unmarshal(row.Value, &raw); err != nil {
 				return err
 			}
+			for _, name := range metadata.CanonicalArtistNames(raw) {
+				known[textnorm.Text(name)] = true
+			}
+		}
+	}
+	if len(mainContext) > 0 {
+		rows, err := q.QueryContext(ctx, `SELECT DISTINCT value #>> '{}' FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])
+ AND shown AND field IN ('album_artist','artist') AND value<>'null'::jsonb`, mainContext)
+		if err != nil {
+			return err
+		}
+		names, err := readIDs(rows)
+		if err != nil {
+			return err
+		}
+		for _, raw := range names {
 			for _, name := range metadata.CanonicalArtistNames(raw) {
 				known[textnorm.Text(name)] = true
 			}

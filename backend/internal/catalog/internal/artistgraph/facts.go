@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
 
@@ -82,7 +82,7 @@ func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string
 }
 
 // refreshFacts 重建当前扫描事实与发行和曲目艺人的自动层、修正层，返回本次新建身份；解析旧名字键时保留人工治理意图。
-func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, error) {
+func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, result *factRefresh) ([]string, error) {
 	resolver := nameResolver{tx: tx, names: map[string]string{}}
 	facts := []creditFact{}
 	// 同一曲目同人同角色的多种细分只建一条事实，避免同批 upsert 重复命中。
@@ -171,7 +171,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 			}
 		}
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,t.artist,o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
+	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,m.release_id::text,t.artist,o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
  COALESCE(t.scan_tags->>'title_featured_artist',''),
  COALESCE((SELECT jsonb_agg(e.raw_value ORDER BY e.occurrence_index,e.tag_key) FROM artist_tag_evidence e WHERE e.track_id=t.id AND e.role='track_artist'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('role',c.role,'name',c.name,'source',c.source) ORDER BY c.role,c.position,c.id) FROM track_credits c WHERE c.track_id=t.id),'[]'::jsonb)
@@ -181,17 +181,17 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 		return nil, err
 	}
 	type track struct {
-		id, artist        string
-		raw               sql.NullString
-		source            string
-		inferred          bool
-		titleFeatured     string
-		evidence, credits []byte
+		id, release, artist string
+		raw                 sql.NullString
+		source              string
+		inferred            bool
+		titleFeatured       string
+		evidence, credits   []byte
 	}
 	var tracks []track
 	for rows.Next() {
 		var t track
-		if err = rows.Scan(&t.id, &t.artist, &t.raw, &t.source, &t.inferred, &t.titleFeatured, &t.evidence, &t.credits); err != nil {
+		if err = rows.Scan(&t.id, &t.release, &t.artist, &t.raw, &t.source, &t.inferred, &t.titleFeatured, &t.evidence, &t.credits); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -259,9 +259,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 	if err = fieldlayers.RefreshTracks(ctx, tx, changedIDs); err != nil {
 		return nil, err
 	}
-	if err = searchindex.RefreshTracks(ctx, tx, changedIDs); err != nil {
-		return nil, err
-	}
+	result.restored = changedIDs
 
 	localSources, err = localArtistNames(ctx, tx, ids)
 	if err != nil {
@@ -346,6 +344,38 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids []string) ([]string, erro
 				facts[i].Position = positions[source.Role]
 			}
 		}
+	}
+	if len(checkRoles) > 0 {
+		owners := make(map[string]string, len(tracks))
+		for _, t := range tracks {
+			owners[t.id] = t.release
+		}
+		changed, err := changedRoleFacts(ctx, tx, checkRoles, facts, owners)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range changedIDs {
+			changed = append(changed, owners[id])
+		}
+		result.releases = uniqueIDs(append(result.releases, changed...))
+		ids = result.releases
+		if len(ids) == 0 {
+			return nil, nil
+		}
+		facts = slices.DeleteFunc(facts, func(f creditFact) bool {
+			var owner string
+			if f.ReleaseID != nil {
+				owner = *f.ReleaseID
+			} else {
+				owner = owners[*f.TrackID]
+			}
+			_, ok := slices.BinarySearch(ids, owner)
+			return !ok
+		})
+	}
+	result.previousArtists, err = affected(ctx, tx, ids)
+	if err != nil {
+		return nil, err
 	}
 	names := make([]string, 0, len(facts))
 	for _, f := range facts {

@@ -146,7 +146,7 @@
 // catalog/ingest/candidate_batch.go
 BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFeedback) (*CandidateBatch, error)
 (*CandidateBatch).Persist(ctx, input CandidateWrite, group *CandidateVersionGroup, finish func(*sql.Tx, string) error) (releaseID string, err error)
-(*CandidateBatch).Finish(ctx) error   // 一次 projections.Refresh(projections.Union(...)) + 反馈后快照 + COMMIT + 发布版本组
+(*CandidateBatch).Finish(ctx) error   // 按变化刷新投影、取反馈后态、提交、发布版本组
 (*CandidateBatch).Rollback()
 ```
 
@@ -159,7 +159,7 @@ BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFee
 - `track_observations`、`track_identifiers`、`track_file_ids`、`track_credits`、`artist_tag_evidence` 各自按候选曲目 ID 限定范围，先删除目标集合中没有的旧行，再插入缺少的新行。按全部业务列匹配，可空列用 `IS NOT DISTINCT FROM`。编号的 `ordinal` 从 0 起，署名的 `position` 从 1 起。同位置换值须先删后插。
 - 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取 `tracks.observed_at`。
 - `track_observations.scan_run_id` 对 `scan_runs` 是 `ON DELETE CASCADE`，未变的观察行会长期引用旧扫描。不得删除旧 `scan_runs` 行；以后要清理扫描历史，须先把外键改为不级联或把仍被引用的扫描排除在外。
-- `Finish`：本批成功候选的 `projections.Changes` 求并集去重后刷新一次（字段层 → 艺人投影 → 搜索，含 `catalog_refresh_attention`）。刷新范围与改批前相同：本发行、候选曲目原所在发行及其 `origin_release_id`、合并目标；不得扩大到“同艺人全部发行”。版本组 ID 只在 COMMIT 成功后写回内存。
+- `Finish` 对成功候选按投影分别合并变化集合。全量扫描只刷新输入变化的投影，修复投影用按代次重建。字段、艺人、搜索的输入和重建触发方式见[扫描批末投影](./library-scan-projections.md)。版本组 ID 在提交成功后发布。
 - 收批：满 `scanSaveBatchSize`（50）个候选或累计写入达 `scanSaveBatchDuration`（1 秒）。进度只在批之间写。每批一行 Info 日志 `event=library.scan.save_batch`、`candidate_count`、`lock_held_ms`。
 - 新建 `releases`、`release_groups` 显式写 `created_at=clock_timestamp()`：同批共享事务时间会让代表版本排序落到随机 UUID、扫描报告 `added_at` 并列。
 - 候选清空签名（签名或附件出错、来源变化、封面失败）时，其锚点、封面与来源目录登记为不稳定，不发布目录签名（见[增量扫描](./library-scan-incremental.md)的目录签名跳过）。
