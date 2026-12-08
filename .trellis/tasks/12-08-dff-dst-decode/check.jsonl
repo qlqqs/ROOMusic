@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/dsd-contracts.md", "reason": "核对 DST 接入后的 DSD 合同与错误矩阵"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "核对补扫机制与缓存版本"}
+{"file": ".trellis/spec/backend/library-scan-checks.md", "reason": "扫描校验矩阵与必需测试"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "代码质量与测试要求"}

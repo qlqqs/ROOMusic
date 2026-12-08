@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/dsd-contracts.md", "reason": "DSD 入库、来源转换与分析合同；DST 现在被拒收的条目要改"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "新包 dsdio/dst 与仅测试包 dsttest 的位置与依赖方向"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存版本与目录签名跳过，决定 R5 补扫做法"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码质量要求"}
+{"file": ".trellis/spec/guides/modular-design.md", "reason": "包边界与依赖方向"}
