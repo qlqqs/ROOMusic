@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "restore_pending",
+      "message": "已有恢复请求。请等待应用重新启动。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

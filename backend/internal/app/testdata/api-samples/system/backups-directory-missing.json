@@ -1,6 +1,7 @@
 {
   "body": {
     "backups": [],
+    "last_restore": null,
     "retention": {
       "keep_count": null,
       "keep_days": 14

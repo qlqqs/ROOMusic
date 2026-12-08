@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_backup",
+      "message": "文件不是可用的 ROOMusic 数据库备份。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 422
+}

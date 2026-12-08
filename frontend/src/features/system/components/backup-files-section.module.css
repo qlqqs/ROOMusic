@@ -101,3 +101,61 @@ td .check {
   padding-inline-start: 1.2em;
   font-variant-numeric: tabular-nums;
 }
+
+/* 拖放区就是整个区段：拖着文件进来时卡片描出金色虚线，中间一句提示；松开即上传。 */
+.dropZone {
+  position: relative;
+  min-width: 0;
+}
+
+.dropHint {
+  position: absolute;
+  inset: calc(var(--control-height) + var(--space-2)) 0 0;
+  z-index: 2;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: 1.5px dashed var(--color-accent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg) 88%, transparent);
+  color: var(--text-accent);
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.dropZone[data-dragging] .dropHint {
+  display: flex;
+}
+
+/* 上传中的一行：与表格行同样的左右边距，淡金底表示它还不是一份备份。 */
+.upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+
+.uploadName {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.fileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.percent {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

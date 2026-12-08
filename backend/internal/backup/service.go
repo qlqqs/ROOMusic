@@ -34,6 +34,9 @@ type Service struct {
 	now                       func() time.Time
 	onWaiting                 func()
 	mu                        sync.Mutex
+	restoreMu                 sync.Mutex
+	uploadMu                  sync.Mutex
+	upload                    *uploadSession
 	retentionMu               sync.Mutex // 串行化规则保存与自动清理，不阻塞手动删除。
 	running                   *Running
 	lastFailure               *Failure
@@ -101,8 +104,7 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		files = []File{}
 	}
 	status := Status{Directory: directory}
-	if len(files) > 0 {
-		at := files[0].CreatedAt
+	if at := latestDatabaseBackup(files); !at.IsZero() {
 		status.LastSuccessAt = &at
 	}
 	s.mu.Lock()
@@ -133,7 +135,15 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	if rule, err := s.effectiveRetention(); err == nil {
 		retention = &rule
 	}
-	return Overview{Status: status, Retention: retention, Backups: files, Total: total}, nil
+	restore, err := s.readRestoreState()
+	if err != nil {
+		return Overview{}, err
+	}
+	var lastRestore *LastRestore
+	if restore != nil && restore.Phase == "finished" {
+		lastRestore = &restore.LastRestore
+	}
+	return Overview{LastRestore: lastRestore, Status: status, Retention: retention, Backups: files, Total: total}, nil
 }
 func (s *Service) reserve(ctx context.Context, source Source, wait bool) error {
 	for {
@@ -293,7 +303,7 @@ func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version in
 	if err = s.command(ctx, "pg_dump", "pg_dump", dumpArgs, env, nil, partial); err != nil {
 		return File{}, err
 	}
-	if err = s.verify(ctx, partial, env); err != nil {
+	if err = s.verify(ctx, partial, env, io.Discard); err != nil {
 		return File{}, err
 	}
 	// 固定时钟与真实时钟都通过最终文件的 mtime 派生成功时间。
@@ -311,7 +321,7 @@ func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version in
 	s.mu.Unlock()
 	s.writeState()
 	s.logger.Info("备份完成", "event", "backup.completed", "source", source, "file", file.Name, "bytes", file.SizeBytes, "duration_ms", s.now().Sub(started).Milliseconds())
-	s.retain()
+	s.retain(file.Name)
 	return file, nil
 }
 func (s *Service) recordFailure(source Source, err error) {

@@ -1,6 +1,6 @@
 import { decode as d } from "../../../shared/api";
 
-export const backupSources = ["scheduled", "manual", "pre_migration", "pre_restore", "pre_redo"] as const;
+export const backupSources = ["scheduled", "manual", "pre_migration", "pre_restore", "pre_redo", "uploaded"] as const;
 export type BackupSource = (typeof backupSources)[number];
 
 export const backupDirectoryStates = ["ready", "missing", "not_writable"] as const;
@@ -10,8 +10,9 @@ export const backupFailureStages = ["directory", "prepare", "pg_dump", "verify",
 export const BACKUP_LIST_LIMIT = 500;
 
 // 文件名由后端的命名规则限定（只有 ASCII 字母、数字、连字符与点），下载路径直接用它。
+const backupName = d.string({ pattern: /^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo|-uploaded)?\.dump$/ });
 const backupFileDecoder = d.object({
-  name: d.string({ pattern: /^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo)?\.dump$/ }),
+  name: backupName,
   source: d.oneOf(backupSources),
   created_at: d.timestamp(),
   size_bytes: d.integer({ min: 0 }),
@@ -36,10 +37,26 @@ const backupRetentionDecoder = d.object({
   keep_count: d.nullable(d.integer(RETENTION_COUNT_RANGE)),
 });
 
+export const restoreResults = ["restored", "failed", "rolled_back"] as const;
+export type RestoreResult = (typeof restoreResults)[number];
+
+// 最近一次网页或命令行恢复：backup_created_at 是备份文件里记录的创建时间；restored 成功；failed 没有改动数据库；rolled_back 改动后失败、已用 safety_backup 退回。
+// 恢复还在等待或进行时（应用此时不在服务）不会读到，所以 finished_at 总有值。safety_backup 是恢复前做的那份，没来得及做时为 null。
+const lastRestoreDecoder = d.object({
+  name: backupName,
+  backup_created_at: d.timestamp(),
+  requested_at: d.timestamp(),
+  finished_at: d.nullable(d.timestamp()),
+  result: d.oneOf(restoreResults),
+  reason: d.nullable(d.string({ max: 64 })),
+  safety_backup: d.nullable(backupName),
+});
+
 // retention 为 null：服务器读不到保存的规则（规则文件损坏），重新保存即可覆盖。
 const backupOverviewDecoder = d.object({
   status: backupStatusDecoder,
   retention: d.nullable(backupRetentionDecoder),
+  last_restore: d.nullable(lastRestoreDecoder),
   backups: d.array(backupFileDecoder, { max: BACKUP_LIST_LIMIT }),
   total: d.integer({ min: 0 }),
 });
@@ -49,6 +66,38 @@ export type BackupOverviewDTO = d.Infer<typeof backupOverviewDecoder>;
 export type BackupStatusDTO = d.Infer<typeof backupStatusDecoder>;
 export type BackupFileDTO = d.Infer<typeof backupFileDecoder>;
 export type BackupRetentionDTO = d.Infer<typeof backupRetentionDecoder>;
+export type LastRestoreDTO = d.Infer<typeof lastRestoreDecoder>;
+
+// 迁移记录的最高版本与行数；没有迁移表时两者都是 0。
+const migrationDecoder = d.object({ version: d.integer({ min: 0 }), rows: d.integer({ min: 0 }) });
+
+export const restoreBlockedReasons = ["newer_version", "permission"] as const;
+
+// GET /system/backups/{name}/restore：created_at 取备份文件里记录的创建时间（上传的文件不是上传时间）。
+// blocked_reason 非 null 时网页上不能恢复：备份来自更新的版本，或数据库用户没有重建数据库的权限。
+const restorePreviewDecoder = d.object({
+  name: backupName,
+  created_at: d.timestamp(),
+  size_bytes: d.integer({ min: 0 }),
+  backup_migration: migrationDecoder,
+  current_migration: migrationDecoder,
+  blocked_reason: d.nullable(d.oneOf(restoreBlockedReasons)),
+});
+
+export const decodeRestorePreview = d.defineDecoder(restorePreviewDecoder);
+export type RestorePreviewDTO = d.Infer<typeof restorePreviewDecoder>;
+
+// POST /system/backups/{name}/restore：202，应用随即停止服务并重新启动。
+const restoreRequestedDecoder = d.object({ requested_at: d.timestamp() });
+export const decodeRestoreRequested = d.defineDecoder(restoreRequestedDecoder);
+export type RestoreRequestedDTO = d.Infer<typeof restoreRequestedDecoder>;
+
+// POST /system/backups/uploads：上传会话与每块的上限（与音乐上传相同，32 MB）。
+const backupUploadDecoder = d.object({ id: d.string({ min: 1, max: 64, pattern: /^[A-Za-z0-9_-]+$/ }), chunk_size: d.integer({ min: 1 }) });
+export const decodeBackupUpload = d.defineDecoder(backupUploadDecoder);
+export type BackupUploadDTO = d.Infer<typeof backupUploadDecoder>;
+
+export const decodeBackupFile = d.defineDecoder(backupFileDecoder);
 
 /** 一次最多删除的份数，与列表上限相同（全选正好不超过）。 */
 export const BACKUP_DELETE_LIMIT = BACKUP_LIST_LIMIT;

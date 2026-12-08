@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "chunk_too_large",
+      "message": "单次上传不能超过 32 MB。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 413
+}

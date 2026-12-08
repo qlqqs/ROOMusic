@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "offset_mismatch",
+      "message": "上传位置不一致。请重试当前分块。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

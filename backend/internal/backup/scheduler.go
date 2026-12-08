@@ -18,10 +18,7 @@ func (s *Service) schedule(ctx context.Context, db *sql.DB) {
 		default:
 		}
 		files, _ := s.listFiles()
-		var last time.Time
-		if len(files) > 0 {
-			last = files[0].CreatedAt
-		}
+		last := latestDatabaseBackup(files)
 		s.mu.Lock()
 		if s.closing {
 			s.mu.Unlock()

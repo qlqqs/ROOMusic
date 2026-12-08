@@ -59,6 +59,16 @@ export async function probeServer(): Promise<boolean> {
   }
 }
 
+/** 应用是否已就绪：/readyz 回 200 且是 JSON。重启期间连不上、反向代理的错误页、数据库未就绪的 503 都算没好（网页恢复等应用重新启动时用）。 */
+export async function probeReady(signal: AbortSignal): Promise<boolean> {
+  try {
+    const response = await fetch("/readyz", { cache: "no-store", credentials: "same-origin", signal });
+    return response.ok && jsonContentType.test(response.headers.get("Content-Type") ?? "");
+  } catch {
+    return false;
+  }
+}
+
 /** 网关错误（502/503/504）且不是 JSON：响应来自反向代理而不是后端，等同于连不上服务器。后端自己的 503 带错误信封，不在此列。 */
 function isGatewayFailure(status: number, contentType: string | null): boolean {
   return (status === 502 || status === 503 || status === 504) && !jsonContentType.test(contentType ?? "");
@@ -240,6 +250,10 @@ export function apiUpload<T>(spec: ApiUploadSpec, decode: (input: unknown, statu
         return;
       }
       connectionReporter?.("ok");
+      if (xhr.status === 204) {
+        resolve({ status: 204, data: decode(null, 204) });
+        return;
+      }
       const body = parseJsonBody(xhr.responseText, xhr.getResponseHeader("Content-Type"));
       try {
         resolve(settle(xhr.status, body, requestId, generation, "required", decode, { method: spec.method ?? "POST", path: spec.path, contentType: xhr.getResponseHeader("Content-Type") }));

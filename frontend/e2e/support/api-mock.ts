@@ -359,8 +359,13 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       if (mock.forbid.has(key)) return guarded(method, path, false, () => sample("errors/forbidden"));
       return respondToPersonal(mock.personal, viewer()?.id ?? null, { method, path: `${path}?${search}`, body, idempotencyKey: headers["idempotency-key"] ?? null });
     }
-    // 下载（GET 单份）在路由层直接给附件；这里是读取、立即备份、删除、批量删除与保存清理规则。写请求先查同源，再查身份。
-    if (path === "/api/v1/system/version" || path === "/api/v1/system/backups" || (method !== "GET" && path.startsWith("/api/v1/system/backups/"))) {
+    // 下载（GET 单份）在路由层直接给附件；这里是读取、立即备份、删除、批量删除、保存清理规则与恢复。写请求先查同源，再查身份。
+    if (
+      path === "/api/v1/system/version" ||
+      path === "/api/v1/system/backups" ||
+      (method !== "GET" && path.startsWith("/api/v1/system/backups/")) ||
+      /^\/api\/v1\/system\/backups\/[^/]+\/restore$/.test(path)
+    ) {
       if (method !== "GET") {
         const origin = headers.origin ?? null;
         if (origin === null) return json({ error: { code: "origin_required", message: "无法验证请求来源。" }, request_id: "sample-request" }, 403);

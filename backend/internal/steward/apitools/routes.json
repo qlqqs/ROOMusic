@@ -221,6 +221,11 @@
   },
   {
     "method": "DELETE",
+    "pattern": "/api/v1/system/backups/uploads/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).cancelUpload-fm"
+  },
+  {
+    "method": "DELETE",
     "pattern": "/api/v1/system/backups/{name}",
     "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).remove-fm"
   },
@@ -783,6 +788,11 @@
     "method": "GET",
     "pattern": "/api/v1/system/backups/{name}",
     "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).download-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/system/backups/{name}/restore",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).previewRestore-fm"
   },
   {
     "method": "GET",
@@ -1376,6 +1386,21 @@
   },
   {
     "method": "POST",
+    "pattern": "/api/v1/system/backups/uploads",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).startUpload-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/system/backups/uploads/{id}/complete",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).completeUpload-fm"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/system/backups/{name}/restore",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).requestRestore-fm"
+  },
+  {
+    "method": "POST",
     "pattern": "/api/v1/tracks/summaries",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackSummaries-fm"
   },
@@ -1558,5 +1583,10 @@
     "method": "PUT",
     "pattern": "/api/v1/system/backups/retention",
     "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).saveRetention-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/system/backups/uploads/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/backup/httpapi.(*Handlers).uploadChunk-fm"
   }
 ]

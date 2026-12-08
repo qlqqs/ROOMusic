@@ -182,9 +182,9 @@ func (s *Service) prepare(ctx context.Context, serverMajor int) (string, []strin
 	return address, env, nil
 }
 
-func (s *Service) verify(ctx context.Context, file *os.File, env []string) error {
+func (s *Service) verify(ctx context.Context, file *os.File, env []string, output io.Writer) error {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return failure("verify", "other")
 	}
-	return s.command(ctx, "verify", "pg_restore", []string{"--list"}, env, file, io.Discard)
+	return s.command(ctx, "verify", "pg_restore", []string{"--list"}, env, file, output)
 }

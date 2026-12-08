@@ -1,4 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
+import { formatDateTime } from "../src/shared/lib/time";
+import { archiveCreatedAt, restorePreview, uploadedBackup } from "../src/test/backup-restore-data";
+import type { SystemData } from "../src/test/system-data";
 import { expectNoHorizontalOverflow, expectNoSeriousViolations, expectSingleTextLine } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 
@@ -11,9 +14,10 @@ for (const width of [1440, 375]) {
     await page.goto("/settings/backups");
     await expect(page.getByRole("heading", { name: "备份", exact: true, level: 1 })).toBeVisible();
     const table = page.getByRole("table", { name: "备份文件" });
-    await expect(table.getByRole("row")).toHaveCount(5);
+    const initialCount = mock.system.backups.length;
+    await expect(backupRows(page)).toHaveCount(initialCount);
     await expect(page.getByText("开发版", { exact: true })).toBeVisible();
-    for (const label of ["自动", "手动", "版本切换前", "恢复前"]) {
+    for (const label of ["自动", "手动", "版本切换前", "恢复前", "全库重扫前"]) {
       const source = table.getByText(label, { exact: true });
       await expect(source).toBeVisible();
       await expectSingleTextLine(source);
@@ -47,14 +51,14 @@ for (const width of [1440, 375]) {
     expect(mock.callsTo("POST", "/api/v1/system/backups")).toHaveLength(1);
     mock.system.backupFinishesAfterReads = 1;
     await expect(page.getByRole("button", { name: "立即备份" })).toBeVisible({ timeout: 6000 });
-    await expect(table.getByRole("row")).toHaveCount(6);
+    await expect(backupRows(page)).toHaveCount(initialCount + 1);
     await expectNoHorizontalOverflow(page, `备份页 ${width}`);
   });
 }
 
 const filesPanel = (page: Page) => page.getByRole("region", { name: "备份文件", exact: true });
-// 删除结果的读屏播报：分组卡片之后紧跟的那个仅供读屏的 status（卡片 SettingsGroup 不接收额外的子节点）。
-const filesAnnouncement = (page: Page) => filesPanel(page).locator("xpath=following-sibling::*[1]").getByRole("status");
+// 按播报内容定位删除结果，保留对 status 语义的检查。
+const filesAnnouncement = (page: Page) => page.getByRole("status").filter({ hasText: /^已删除(?: \d+ 份)?$/ });
 const retentionPanel = (page: Page) => page.getByRole("region", { name: "自动清理", exact: true });
 const singleDeleteDialog = (page: Page) => page.getByRole("dialog", { name: /^删除 .* 的备份？$/ });
 const bulkDeleteDialog = (page: Page) => page.getByRole("dialog", { name: /^删除 \d+ 份备份？$/ });
@@ -83,6 +87,8 @@ test("手机备份行菜单靠近视口底边时保持打开，不因首项聚�
   await trigger.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await trigger.click();
   const menu = page.getByRole("menu", { name: /的备份的更多操作$/ });
+  await expect(menu.getByRole("menuitem", { name: "恢复…", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "下载", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "删除…", exact: true })).toBeFocused();
@@ -151,10 +157,16 @@ async function expectConfirmationLayout(page: Page, dialog: Locator, width: numb
   await expectNoSeriousViolations(page, `备份确认框 @${width}`);
 }
 
+/** 批量操作和清理用例需要固定的四份备份。 */
+function useFourBackups(system: SystemData) {
+  system.backups = system.backups.filter((file) => file.source !== "pre_redo" && file.source !== "uploaded");
+}
+
 for (const width of [1440, 375]) {
   test(`备份删除 ${width}：取消不请求，提交忙碌不重复，完成后刷新与恢复焦点`, async ({ page, backend }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     const mock = await backend.start({ signedInAs: "curator" });
+    useFourBackups(mock.system);
     const file = mock.system.backups[0];
     if (file === undefined) throw new Error("缺少删除种子");
     await page.goto("/settings/backups");
@@ -208,6 +220,7 @@ for (const width of [1440, 375]) {
   test(`备份批删 ${width}：全选和半选、取消、一次请求删除全部、清空选择`, async ({ page, backend }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     const mock = await backend.start({ signedInAs: "curator" });
+    useFourBackups(mock.system);
     const names = mock.system.backups.map((file) => file.name);
     await page.goto("/settings/backups");
     await expect(rowCheckboxes(page)).toHaveCount(4);
@@ -262,6 +275,7 @@ for (const width of [1440, 375]) {
   test(`自动清理 ${width}：字段单行、勾上不限即保存、取消不限等输入、确认前不删、取消恢复原值、确认立即清理`, async ({ page, backend }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     const mock = await backend.start({ signedInAs: "curator" });
+    useFourBackups(mock.system);
     const originalNames = mock.system.backups.map((file) => file.name);
     await page.goto("/settings/backups");
     const panel = retentionPanel(page);
@@ -321,6 +335,7 @@ for (const width of [1440, 375]) {
 
 test("单删：不可写留在确认框可重试；文件已被别处删除时 404 关闭并刷新，无错误", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
+  useFourBackups(mock.system);
   const file = mock.system.backups[0];
   if (file === undefined) throw new Error("缺少删除种子");
   mock.system.undeletable = new Set([file.name]);
@@ -343,6 +358,7 @@ test("单删：不可写留在确认框可重试；文件已被别处删除时 4
 
 test("批删：missing 算成功，部分失败保留时间与勾选，重试只请求失败的备份", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
+  useFourBackups(mock.system);
   const [missing, failed] = mock.system.backups;
   if (missing === undefined || failed === undefined) throw new Error("缺少批删种子");
   const names = mock.system.backups.map((file) => file.name);
@@ -368,6 +384,7 @@ test("批删：missing 算成功，部分失败保留时间与勾选，重试只
 
 test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢复原值后可重试，清理部分失败提示", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
+  useFourBackups(mock.system);
   mock.system.retention = null;
   await page.goto("/settings/backups");
   const panel = retentionPanel(page);
@@ -437,6 +454,7 @@ test("自动清理：越界不请求，损坏规则可覆盖，保存失败恢�
 test("轮询移除备份后自动裁掉勾选，不误删已消失的文件", async ({ page, backend }) => {
   await page.clock.install();
   const mock = await backend.start({ signedInAs: "curator" });
+  useFourBackups(mock.system);
   const removed = mock.system.backups[0];
   const kept = mock.system.backups[1];
   if (removed === undefined || kept === undefined) throw new Error("缺少轮询种子");
@@ -458,4 +476,114 @@ test("轮询移除备份后自动裁掉勾选，不误删已消失的文件", as
   await bulkDeleteDialog(page).getByRole("button", { name: "删除", exact: true }).click();
   await expect(bulkDeleteDialog(page)).toBeHidden();
   expect(mock.callsTo("POST", "/api/v1/system/backups/deletions").map(({ body }) => body)).toEqual([{ names: [kept.name] }]);
+});
+
+
+const restoreDialog = (page: Page) => page.getByRole("dialog", { name: /^恢复.*备份？$/ });
+const waitingDialog = (page: Page) => page.getByRole("dialog", { name: "正在恢复数据库" });
+const restoreButton = (dialog: Locator) => dialog.getByRole("button", { name: "恢复", exact: true });
+
+for (const width of [1440, 375]) {
+  test(`网页恢复 ${width}：行菜单、确认、提交与全屏等待`, async ({ page, backend }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const mock = await backend.start({ signedInAs: "curator" });
+    const file = mock.system.backups[0];
+    if (file === undefined) throw new Error("缺少恢复测试种子");
+    const path = `/api/v1/system/backups/${file.name}/restore`;
+    await page.goto("/settings/backups");
+    const row = backupRows(page).first();
+    const time = await row.getByRole("rowheader").innerText();
+    await chooseRowAction(page, row, "恢复…");
+
+    const dialog = restoreDialog(page);
+    await expect(dialog).toHaveAccessibleName(`恢复 ${time} 的备份？`);
+    await expect(dialog.getByRole("figure")).toBeVisible();
+    await expect(restoreButton(dialog)).toBeEnabled();
+    await expectConfirmationLayout(page, dialog, width);
+    expect(mock.callsTo("GET", path)).toHaveLength(1);
+
+    await restoreButton(dialog).click();
+    const waiting = waitingDialog(page);
+    await expect(waiting).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(waiting.getByText(`恢复到 ${time} 的备份。完成后页面会自动刷新。`)).toBeVisible();
+    await expect(waiting.getByText(/^已用时 \d+:\d{2}$/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(waiting).toBeVisible();
+    expect(mock.callsTo("POST", path)).toHaveLength(1);
+    expect(mock.system.restoreRequested).toBe(file.name);
+    expect(await waiting.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await expectNoHorizontalOverflow(page, `恢复等待页 @${width}`);
+    await expectNoSeriousViolations(page, `恢复等待页 @${width}`);
+  });
+}
+
+test("更新版本的备份被拒绝，确认按钮停用", async ({ page, backend }) => {
+  const width = 375;
+  await page.setViewportSize({ width, height: 844 });
+  const mock = await backend.start({ signedInAs: "curator" });
+  const file = mock.system.backups[0];
+  if (file === undefined) throw new Error("缺少更新版本备份种子");
+  mock.system.newerBackups = new Set([file.name]);
+  const path = `/api/v1/system/backups/${file.name}/restore`;
+  await page.goto("/settings/backups");
+  await chooseRowAction(page, backupRows(page).first(), "恢复…");
+  const dialog = restoreDialog(page);
+  await expect(dialog.getByText("更新的版本", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/先把 ROOMusic 升级到相同或更新的版本/)).toBeVisible();
+  await expect(dialog.getByRole("figure")).toHaveCount(0);
+  await expect(restoreButton(dialog)).toBeDisabled();
+  await expectConfirmationLayout(page, dialog, width);
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(mock.callsTo("POST", path)).toHaveLength(0);
+  expect(mock.system.restoreRequested).toBeNull();
+});
+
+test("上传备份文件，校验发布后打开该文件的恢复确认框", async ({ page, backend }) => {
+  const width = 1440;
+  await page.setViewportSize({ width, height: 844 });
+  const mock = await backend.start({ signedInAs: "curator" });
+  mock.system.backups = mock.system.backups.filter((file) => file.source !== "uploaded");
+  const initialCount = mock.system.backups.length;
+  const upload = "/api/v1/system/backups/uploads";
+  const session = `${upload}/browser-upload`;
+  const chunks: { offset: string; data: string | undefined }[] = [];
+  await page.route(`**${upload}`, async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ size_bytes: 10 });
+    await route.fulfill({ status: 201, json: { id: "browser-upload", chunk_size: 4 } });
+  });
+  await page.route(`**${session}?offset=*`, async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    chunks.push({ offset: new URL(route.request().url()).search, data: route.request().postDataBuffer()?.toString() });
+    await route.fulfill({ status: 204 });
+  });
+  await page.route(`**${session}/complete`, async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(chunks).toEqual([
+      { offset: "?offset=0", data: "0123" },
+      { offset: "?offset=4", data: "4567" },
+      { offset: "?offset=8", data: "89" },
+    ]);
+    mock.system.backups = [uploadedBackup, ...mock.system.backups];
+    await route.fulfill({ status: 200, json: uploadedBackup });
+  });
+  await page.route(`**/api/v1/system/backups/${uploadedBackup.name}/restore`, async (route) => {
+    expect(route.request().method()).toBe("GET");
+    await route.fulfill({ status: 200, json: restorePreview(uploadedBackup) });
+  });
+
+  await page.goto("/settings/backups");
+  await expect(backupRows(page)).toHaveCount(initialCount);
+  const chooser = page.waitForEvent("filechooser");
+  await filesPanel(page).getByRole("button", { name: "上传备份文件" }).click();
+  await (await chooser).setFiles({ name: "import.dump", mimeType: "application/octet-stream", buffer: Buffer.from("0123456789") });
+  const dialog = page.getByRole("dialog", { name: "恢复上传的备份？" });
+  await expect(dialog.getByRole("figure")).toBeVisible();
+  await expect(dialog.getByRole("figure")).toHaveAccessibleName(new RegExp(formatDateTime(archiveCreatedAt)));
+  await expectConfirmationLayout(page, dialog, width);
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(backupRows(page)).toHaveCount(initialCount + 1);
+  await expect(backupRows(page).first().getByText("上传", { exact: true })).toBeVisible();
 });

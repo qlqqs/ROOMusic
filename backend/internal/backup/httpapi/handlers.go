@@ -19,14 +19,19 @@ import (
 )
 
 type Handlers struct {
-	service   *backup.Service
-	db        *sql.DB
-	guard     *identity.Guard
-	lifecycle context.Context
+	requestRestart func()
+	service        *backup.Service
+	db             *sql.DB
+	guard          *identity.Guard
+	lifecycle      context.Context
 }
 
-func New(service *backup.Service, db *sql.DB, guard *identity.Guard, lifecycle context.Context) *Handlers {
-	return &Handlers{service: service, db: db, guard: guard, lifecycle: lifecycle}
+func New(service *backup.Service, db *sql.DB, guard *identity.Guard, lifecycle context.Context, restart ...func()) *Handlers {
+	h := &Handlers{service: service, db: db, guard: guard, lifecycle: lifecycle}
+	if len(restart) > 0 {
+		h.requestRestart = restart[0]
+	}
+	return h
 }
 func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/version", h.version)
@@ -36,6 +41,12 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/system/backups/{name}", h.remove)
 	mux.HandleFunc("POST /api/v1/system/backups/deletions", h.removeMany)
 	mux.HandleFunc("PUT /api/v1/system/backups/retention", h.saveRetention)
+	mux.HandleFunc("GET /api/v1/system/backups/{name}/restore", h.previewRestore)
+	mux.HandleFunc("POST /api/v1/system/backups/{name}/restore", h.requestRestore)
+	mux.HandleFunc("POST /api/v1/system/backups/uploads", h.startUpload)
+	mux.HandleFunc("PUT /api/v1/system/backups/uploads/{id}", h.uploadChunk)
+	mux.HandleFunc("POST /api/v1/system/backups/uploads/{id}/complete", h.completeUpload)
+	mux.HandleFunc("DELETE /api/v1/system/backups/uploads/{id}", h.cancelUpload)
 }
 func (h *Handlers) version(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.guard.RequireAdmin(w, r); !ok {

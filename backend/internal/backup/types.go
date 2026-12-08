@@ -15,6 +15,7 @@ const (
 	SourcePreMigration Source = "pre_migration"
 	SourcePreRestore   Source = "pre_restore"
 	SourcePreRedo      Source = "pre_redo"
+	SourceUploaded     Source = "uploaded"
 )
 
 var (
@@ -46,10 +47,11 @@ type Status struct {
 	NextScheduledAt *time.Time `json:"next_scheduled_at"`
 }
 type Overview struct {
-	Status    Status     `json:"status"`
-	Retention *Retention `json:"retention"`
-	Backups   []File     `json:"backups"`
-	Total     int        `json:"total"`
+	LastRestore *LastRestore `json:"last_restore"`
+	Status      Status       `json:"status"`
+	Retention   *Retention   `json:"retention"`
+	Backups     []File       `json:"backups"`
+	Total       int          `json:"total"`
 }
 
 type DeleteResult struct {

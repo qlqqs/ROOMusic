@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const FileNamePattern = `^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo)?\.dump$`
+const FileNamePattern = `^roomusic-[0-9]{8}-[0-9]{6}(-manual|-pre-migration-[1-9][0-9]{0,9}|-pre-restore|-pre-redo|-uploaded)?\.dump$`
 
 var fileNamePattern = regexp.MustCompile(FileNamePattern)
 var partialPattern = regexp.MustCompile(`^\.roomusic-.*\.partial\..+$`)
@@ -26,6 +26,8 @@ func parseName(name string) (Source, int64, bool) {
 		return "", 0, false
 	}
 	switch {
+	case strings.HasSuffix(name, "-uploaded.dump"):
+		return SourceUploaded, 0, true
 	case strings.HasSuffix(name, "-manual.dump"):
 		return SourceManual, 0, true
 	case strings.HasSuffix(name, "-pre-restore.dump"):
@@ -42,6 +44,8 @@ func parseName(name string) (Source, int64, bool) {
 func fileName(at time.Time, source Source, version int64) string {
 	suffix := ""
 	switch source {
+	case SourceUploaded:
+		suffix = "-uploaded"
 	case SourceManual:
 		suffix = "-manual"
 	case SourcePreRestore:
@@ -81,6 +85,15 @@ func (s *Service) listFiles() ([]File, error) {
 	})
 	return files, nil
 }
+func latestDatabaseBackup(files []File) time.Time {
+	for _, file := range files {
+		if file.Source != SourceUploaded {
+			return file.CreatedAt
+		}
+	}
+	return time.Time{}
+}
+
 func (s *Service) directoryStatus() string {
 	info, err := os.Stat(s.settings.Directory)
 	if errors.Is(err, os.ErrNotExist) {

@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { lastRestore, restorePreview, uploadedBackup } from "../../../test/backup-restore-data";
 import { sampleBody } from "../../../test/api-samples";
 import { withValue, without } from "../../../test/mutate";
 import { systemDataOf } from "../../../test/system-data";
-import { decodeBackupDeletions, decodeBackupOverview, decodeDiagnosticsReport, decodeRetentionSave, decodeUpdateCheck } from "./decoders";
+import {
+  decodeBackupDeletions, decodeBackupFile, decodeBackupOverview, decodeBackupUpload, decodeDiagnosticsReport,
+  decodeRestorePreview, decodeRetentionSave, decodeUpdateCheck,
+} from "./decoders";
 
 function overview() {
   const data = systemDataOf();
-  return { status: data.status, retention: data.retention, backups: data.backups, total: data.backups.length };
+  return { status: data.status, retention: data.retention, last_restore: data.lastRestore, backups: data.backups, total: data.backups.length };
 }
 
 describe("备份 Overview 与清理规则解码", () => {
@@ -26,6 +30,54 @@ describe("备份 Overview 与清理规则解码", () => {
     ["keep_count", 0], ["keep_count", 1001], ["keep_count", 1.5], ["keep_count", false],
   ])("拒绝规则%s=%s", (field, value) => {
     expect(() => decodeBackupOverview(withValue(overview(), ["retention", field], value))).toThrow();
+  });
+});
+
+describe("恢复与上传解码", () => {
+  it.each([null, "newer_version", "permission"] as const)("保留预览的 blocked_reason=%s 与归档创建时间", (blocked_reason) => {
+    const preview = restorePreview(uploadedBackup, { blocked_reason });
+    expect(decodeRestorePreview(preview)).toEqual(preview);
+  });
+
+  it("拒绝缺失或未知的 blocked_reason", () => {
+    const preview = restorePreview(uploadedBackup);
+    expect(() => decodeRestorePreview(without(preview, ["blocked_reason"]))).toThrow("blocked_reason");
+    expect(() => decodeRestorePreview({ ...preview, blocked_reason: "unknown" })).toThrow("blocked_reason");
+  });
+
+  it.each(["restored", "rolled_back", "failed"] as const)("Overview 保留最近恢复的 %s 结果", (result) => {
+    const last = lastRestore(result);
+    expect(decodeBackupOverview({ ...overview(), last_restore: last }).last_restore).toEqual(last);
+  });
+
+  it("无恢复记录是 null，last_restore 仍为必填", () => {
+    expect(decodeBackupOverview(overview()).last_restore).toBeNull();
+    expect(() => decodeBackupOverview(without(overview(), ["last_restore"]))).toThrow("last_restore");
+  });
+
+  it.each(["backup_created_at", "safety_backup"])("有恢复记录时 %s 必填", (field) => {
+    const value = { ...overview(), last_restore: lastRestore("failed") };
+    expect(() => decodeBackupOverview(without(value, ["last_restore", field]))).toThrow(field);
+  });
+
+  it.each([
+    uploadedBackup,
+    { ...uploadedBackup, name: "roomusic-20261208-120000-pre-redo.dump", source: "pre_redo" },
+  ])("保留 $source 来源和对应的文件名后缀", (file) => {
+    expect(decodeBackupFile(file)).toEqual(file);
+    expect(decodeBackupOverview({ ...overview(), backups: [file], total: 1 }).backups).toEqual([file]);
+  });
+
+  it("保留上传会话 ID 和服务器指定的分块大小", () => {
+    const upload = { id: "upload_1-a", chunk_size: 33_554_432 };
+    expect(decodeBackupUpload(upload)).toEqual(upload);
+  });
+
+  it.each([
+    { id: "", chunk_size: 4 }, { id: "a/b", chunk_size: 4 }, { id: "upload_1", chunk_size: 0 },
+    { id: "upload_1", chunk_size: 4.5 }, { id: "upload_1" },
+  ])("拒绝非法上传会话 %j", (upload) => {
+    expect(() => decodeBackupUpload(upload)).toThrow();
   });
 });
 

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网页恢复备份 交互稿</title>
+<style>
+  /* 稿子外框用 Orca 的主题变量；稿子内部是 ROOMusic 的设计令牌，只在 .rm 里生效。 */
+  body { margin: 0; padding: 16px; background: var(--background, #fff); color: var(--foreground, #171717); font-family: var(--font-sans, system-ui, sans-serif); font-size: 13px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--border, #ddd); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: inherit; padding: 6px 10px; font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--accent, #eee); color: var(--accent-foreground, #111); font-weight: 600; }
+  .hint { color: var(--muted-foreground, #666); }
+
+  .rm {
+    --color-bg: #f3f2f2; --color-surface: #eae9e9; --color-text: #201f1d; --color-accent: #b68235;
+    --color-divider: color-mix(in srgb, #201f1d 10%, transparent); --color-raised: #fff; --color-scrim: #2d2b2b;
+    --accent-100: #fff3e4; --accent-300: #facb8d; --accent-400: #e1ad66; --accent-700: #7d5411; --accent-800: #5a3b0a;
+    --n-300: #d7d3d3; --n-400: #bab6b6; --n-600: #7d7979; --text-2: #605d5d;
+    --warning: #b3261e; --success: #3d7548; --selected: color-mix(in srgb, #b68235 11%, transparent);
+    --shadow-md: 0 3px 10px color-mix(in srgb, #2d2b2b 16%, transparent);
+    --shadow-lg: 0 12px 32px color-mix(in srgb, #2d2b2b 22%, transparent);
+    --stripe: repeating-linear-gradient(-45deg, var(--accent-400) 0 2px, transparent 2px 5px);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 14px; line-height: 1.6; color: var(--color-text); background: var(--color-bg);
+    border: 1px solid var(--border, #ddd); border-radius: 8px; position: relative; overflow: hidden;
+    margin: 0 auto; transition: max-width .2s ease;
+  }
+  .rm[data-theme="dark"] {
+    --color-bg: #1f1d1c; --color-surface: #292726; --color-text: #f8f4f4; --color-divider: color-mix(in srgb, #f8f4f4 12%, transparent);
+    --color-raised: #353230; --color-scrim: #000; --accent-100: #3a270d; --accent-300: #7d5411; --accent-400: #a06f24; --accent-700: #facb8d; --accent-800: #ffe3bf;
+    --n-300: #524e4c; --n-400: #6b6765; --n-600: #a9a5a3; --text-2: #b3afac; --warning: #ff8a80; --success: #93cf9f;
+    --selected: color-mix(in srgb, #b68235 16%, transparent);
+    --shadow-md: 0 3px 10px color-mix(in srgb, #000 40%, transparent); --shadow-lg: 0 12px 32px color-mix(in srgb, #000 50%, transparent);
+  }
+  .rm[data-width="wide"] { max-width: 1080px; }
+  .rm[data-width="narrow"] { max-width: 390px; }
+  .rm * { box-sizing: border-box; }
+  .rm svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .shell { display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 640px; }
+  .rm[data-width="narrow"] .shell { grid-template-columns: 1fr; }
+  .side { border-right: 1px solid var(--color-divider); padding: 20px 12px; font-size: 13px; color: var(--text-2); }
+  .rm[data-width="narrow"] .side { display: none; }
+  .side b { display: block; color: var(--color-text); font-size: 15px; margin: 0 8px 16px; }
+  .side a { display: block; padding: 6px 8px; border-radius: 7px; color: inherit; text-decoration: none; }
+  .side a[aria-current] { background: var(--selected); color: var(--accent-700); font-weight: 600; }
+  .main { padding: 24px 32px 40px; min-width: 0; }
+  .rm[data-width="narrow"] .main { padding: 16px; }
+  h1 { font-size: 24px; font-weight: 600; line-height: 1.3; margin: 0 0 4px; }
+  .rm[data-width="narrow"] h1 { font-size: 20px; }
+  .tabs { display: flex; gap: 4px; margin: 12px 0 20px; font-size: 13px; overflow-x: auto; }
+  .tabs span { padding: 4px 10px; border-radius: 999px; color: var(--text-2); white-space: nowrap; }
+  .tabs span[aria-current] { background: var(--selected); color: var(--accent-700); font-weight: 600; }
+  .stack { display: grid; gap: 24px; max-width: 760px; }
+
+  .group { display: grid; gap: 8px; }
+  .ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+  .ghead h2 { font-size: 14px; font-weight: 600; margin: 0 0 0 2px; }
+  .card { border: 1px solid var(--color-divider); border-radius: 7px; background: color-mix(in srgb, var(--color-raised) 45%, var(--color-bg)); position: relative; }
+  .card > * + * { border-top: 1px solid var(--color-divider); }
+  .row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 16px; font-size: 13px; line-height: 1.45; min-height: 40px; align-items: center; }
+  .row .k { color: var(--text-2); }
+  .row .v { font-variant-numeric: tabular-nums; display: inline-flex; gap: 8px; align-items: center; text-align: right; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--color-text); font: 500 13px/1.2 inherit; font-family: inherit; cursor: pointer; }
+  .btn.primary { border-color: var(--color-accent); color: var(--accent-700); }
+  .btn.danger { border-color: var(--warning); color: var(--warning); }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; }
+  .btn.icon { width: 32px; padding: 0; justify-content: center; color: var(--text-2); }
+  .btn.icon:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+  .btn:focus-visible { outline: 2px solid var(--accent-700); outline-offset: 2px; }
+
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 3px; font-size: 12px; line-height: 20px; background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--text-2); }
+  .tag.ok { color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent); }
+  .tag.up { color: var(--accent-800); background: var(--accent-100); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+  th { text-align: left; font-weight: 500; color: var(--text-2); font-size: 12px; padding: 12px 8px 6px; border-bottom: 1px solid var(--color-divider); }
+  td { padding: 8px; border-bottom: 1px solid var(--color-divider); vertical-align: middle; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: 0; }
+  th:first-child, td:first-child { padding-left: 16px; width: 34px; }
+  th:last-child, td:last-child { padding-right: 12px; text-align: right; width: 44px; }
+  td.num, th.num { text-align: right; }
+  input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #7d5411; }
+  .rm[data-width="narrow"] .col-source, .rm[data-width="narrow"] th.col-source { display: none; }
+  .rm[data-width="narrow"] table thead { display: none; }
+
+  .bulk { display: flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--text-2); font-size: 13px; }
+  .bulk .grow { margin-right: auto; font-variant-numeric: tabular-nums; }
+
+  /* 上传中的一行：文件名、计量条、百分比、取消。 */
+  tr.uploading td { background: color-mix(in srgb, var(--color-accent) 5%, transparent); }
+  .upname { display: grid; gap: 4px; min-width: 0; }
+  .upname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meter { height: 4px; border-radius: 999px; background: var(--n-300); overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent-700); transition: width .2s ease; }
+  .pct { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.fresh td { animation: fresh 2.4s ease-out; }
+  @keyframes fresh { from { background: var(--selected); } to { background: transparent; } }
+
+  /* 拖放：整张卡片描出金色虚线，中间一句话。 */
+  .drop { position: absolute; inset: 0; border: 1.5px dashed var(--color-accent); border-radius: 7px; background: color-mix(in srgb, var(--color-bg) 88%, transparent); display: none; place-items: center; z-index: 2; color: var(--accent-700); font-weight: 500; }
+  .drop div { display: grid; justify-items: center; gap: 8px; }
+  .drop svg { width: 24px; height: 24px; }
+  .card[data-drag] .drop { display: grid; }
+
+  /* 行菜单 */
+  .menu { position: absolute; right: 12px; top: 100%; z-index: 3; min-width: 168px; padding: 4px; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-bg); box-shadow: var(--shadow-md); text-align: left; }
+  .menu div { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; font-size: 13px; }
+  .menu div:first-child { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+  .menu .sep { height: 1px; padding: 0; margin: 4px 0; background: var(--color-divider); border-radius: 0; }
+  .menu .danger { color: var(--warning); }
+  td.has-menu { position: relative; }
+
+  /* 对话框 */
+  .scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-scrim) 50%, transparent); display: grid; align-items: start; justify-items: center; padding: 72px 16px 16px; z-index: 5; }
+  .dialog { width: min(520px, 100%); border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); box-shadow: var(--shadow-lg); }
+  .dhead { display: flex; justify-content: space-between; gap: 12px; padding: 16px 16px 0; }
+  .dhead h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .dbody { padding: 16px; display: grid; gap: 16px; }
+  .dfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 16px 16px; }
+
+  /* 时间线：本稿唯一的醒目元素。左端备份时间（实心金点），右端现在（空心墨点），中间斜纹段 = 会被替换的这段时间。 */
+  .span { display: grid; gap: 6px; padding: 4px 2px 0; }
+  .span .line { position: relative; height: 14px; display: flex; align-items: center; }
+  .span .bar { flex: 1; height: 6px; border-radius: 999px; background: var(--stripe), color-mix(in srgb, var(--color-accent) 14%, transparent); margin: 0 6px; }
+  .span .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .span .dot.from { background: var(--color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent); }
+  .span .dot.now { border: 2px solid var(--color-text); background: var(--color-surface); }
+  .span .ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 1.2; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .span .ends b { display: block; font-size: 13px; color: var(--color-text); font-weight: 600; margin-bottom: 2px; }
+  .span .ends > :last-child { text-align: right; }
+  .span .what { text-align: center; font-size: 13px; color: var(--accent-700); margin-top: -2px; }
+
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: 13px; line-height: 1.45; margin: 0; }
+  .facts dt { color: var(--text-2); }
+  .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .notes { display: grid; gap: 6px; margin: 0; padding: 12px 0 0; list-style: none; border-top: 1px solid var(--color-divider); font-size: 13px; line-height: 1.45; }
+  .notes li { display: flex; gap: 8px; align-items: flex-start; }
+  .notes svg { margin-top: 1px; color: var(--text-2); }
+  .notice { display: flex; gap: 8px; padding: 10px 12px; border-radius: 7px; font-size: 13px; line-height: 1.45; background: color-mix(in srgb, var(--warning) 9%, transparent); color: var(--color-text); }
+  .notice svg { color: var(--warning); margin-top: 1px; }
+  .skel { height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+
+  /* 恢复中：整屏，纸面底，中间一个状态块。 */
+  .restoring { position: absolute; inset: 0; z-index: 6; background: var(--color-bg); display: grid; place-items: center; padding: 24px; text-align: center; }
+  .restoring .box { display: grid; justify-items: center; gap: 12px; max-width: 360px; }
+  .ring { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--color-divider); position: relative; display: grid; place-items: center; color: var(--text-2); }
+  .ring::after { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--color-accent); animation: spin 1.4s linear infinite; }
+  .ring svg { width: 26px; height: 26px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring::after { animation: none; border-top-color: transparent; } tr.fresh td { animation: none; } }
+  .restoring h3 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
+  .restoring p { margin: 0; color: var(--text-2); font-size: 13px; }
+  .elapsed { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-2); }
+  .steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; text-align: left; font-size: 13px; width: max-content; justify-self: center; }
+  .steps li { display: flex; gap: 8px; align-items: center; color: var(--text-2); }
+  .steps li[data-s="done"] { color: var(--color-text); }
+  .steps li[data-s="done"] svg { color: var(--success); }
+  .steps li[data-s="now"] { color: var(--color-text); font-weight: 600; }
+  .steps .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--n-300); border-top-color: var(--color-accent); animation: spin 1s linear infinite; margin: 1px; }
+  .steps .wait { width: 6px; height: 6px; border-radius: 50%; background: var(--n-400); margin: 5px; }
+
+  /* 顶部提示 */
+  .toast { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(380px, calc(100% - 32px)); z-index: 7; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border: 1px solid var(--color-divider); border-radius: 12px; background: var(--color-raised); box-shadow: var(--shadow-md); font-size: 13px; line-height: 1.45; }
+  .toast .t { flex: 1; }
+  .toast svg.ok { color: var(--success); }
+  .toast svg.bad { color: var(--warning); }
+  .toast .act { color: var(--accent-700); font-weight: 600; background: none; border: 0; padding: 4px 6px; font: inherit; font-weight: 600; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div class="seg" id="state" role="group" aria-label="状态">
+    <button data-v="list" aria-pressed="true">列表与上传</button>
+    <button data-v="drag">拖放上传</button>
+    <button data-v="menu">行菜单</button>
+    <button data-v="confirm">恢复确认</button>
+    <button data-v="newer">新版本备份</button>
+    <button data-v="restoring">恢复中 A</button>
+    <button data-v="steps">恢复中 B（带阶段）</button>
+    <button data-v="done">完成</button>
+    <button data-v="rolled">失败已退回</button>
+  </div>
+  <div class="seg" id="theme"><button data-v="light" aria-pressed="true">浅色</button><button data-v="dark">深色</button></div>
+  <div class="seg" id="width"><button data-v="wide" aria-pressed="true">宽屏</button><button data-v="narrow">390px</button></div>
+</div>
+
+<div class="rm" id="rm" data-theme="light" data-width="wide">
+  <div class="shell">
+    <nav class="side"><b>ROOMusic</b><a>概览</a><a>专辑</a><a>艺人</a><a>元数据</a><a aria-current="page">设置</a></nav>
+    <main class="main">
+      <h1>设置</h1>
+      <div class="tabs"><span>账号</span><span>成员</span><span>曲库目录</span><span>播放</span><span aria-current="page">备份</span><span>关于</span></div>
+      <div class="stack">
+        <section class="group">
+          <div class="ghead"><h2>状态</h2><button class="btn primary"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>立即备份</button></div>
+          <div class="card">
+            <div class="row"><span class="k">最近一次成功</span><span class="v">2026-12-08 03:00</span></div>
+            <div class="row"><span class="k">下次自动备份</span><span class="v">2026-12-09 03:00</span></div>
+            <div class="row" id="lastRestore"><span class="k">最近恢复</span><span class="v"><span id="lrText" title="2026-12-08 19:42 恢复">2026-12-04 17:02 的备份</span><span class="tag ok" id="lrTag">已恢复</span></span></div>
+            <div class="row"><span class="k">版本</span><span class="v">0.8.22</span></div>
+          </div>
+        </section>
+        <section class="group">
+          <div class="ghead"><h2>自动清理</h2></div>
+          <div class="card"><div class="row"><span class="k">保留</span><span class="v">14 天 · 不限份数</span></div></div>
+        </section>
+        <section class="group">
+          <div class="ghead"><h2>备份文件</h2>
+            <button class="btn icon" title="上传备份文件" aria-label="上传备份文件"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg></button>
+          </div>
+          <div class="card" id="files">
+            <div class="drop"><div><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>松开即可上传备份</div></div>
+            <div class="bulk"><span class="grow">共 52 份</span></div>
+            <table>
+              <thead><tr><th><input type="checkbox" aria-label="全选"></th><th>时间</th><th class="col-source">来源</th><th class="num">大小</th><th></th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="scrim" id="dialog" hidden>
+    <div class="dialog" role="dialog" aria-labelledby="dt">
+      <div class="dhead"><h3 id="dt">恢复 2026-12-04 17:02 的备份？</h3>
+        <button class="btn icon" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+      <div class="dbody">
+        <div class="span" id="span">
+          <div class="line"><span class="dot from"></span><span class="bar"></span><span class="dot now"></span></div>
+          <div class="what">这 4 天的改动会被替换</div>
+          <div class="ends"><span><b>备份时间</b>12-04 17:02</span><span><b>现在</b>12-08 19:40</span></div>
+        </div>
+        <dl class="facts">
+          <dt>来源</dt><dd>全库重扫前</dd>
+          <dt>大小</dt><dd>15.4 MB</dd>
+          <dt>版本</dt><dd id="ver">较早版本，恢复后自动升级</dd>
+        </dl>
+        <div class="notice" id="newerNotice" hidden><svg viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>这份备份来自更新版本的 ROOMusic。先把 ROOMusic 升级到相同或更新的版本，再恢复。</span></div>
+        <ul class="notes" id="notes">
+          <li><svg viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>恢复前会先备份当前数据，之后可以撤销。</li>
+          <li><svg viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>应用会重新启动，所有人的播放都会中断。</li>
+        </ul>
+      </div>
+      <div class="dfoot"><button class="btn">取消</button><button class="btn danger" id="go"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>恢复</button></div>
+    </div>
+  </div>
+
+  <div class="restoring" id="restoring" hidden>
+    <div class="box">
+      <div class="ring"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></div>
+      <h3>正在恢复数据库</h3>
+      <p>恢复到 2026-12-04 17:02 的备份。完成后页面会自动刷新。</p>
+      <span class="elapsed" id="elapsed">已用时 0:12</span>
+      <ul class="steps" id="steps" hidden>
+        <li data-s="done"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>备份当前数据</li>
+        <li data-s="now"><span class="spin"></span>导入备份</li>
+        <li><span class="wait"></span>校验数据</li>
+        <li><span class="wait"></span>重新启动</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden role="status">
+    <svg viewBox="0 0 24 24" class="ok" id="tIcon"><path d="M20 6 9 17l-5-5"/></svg>
+    <span class="t" id="tText">已恢复到 2026-12-04 17:02 的备份</span>
+    <button class="act" id="tAct">撤销</button>
+  </div>
+</div>
+
+<p class="hint" style="margin-top:10px">“恢复中 B”的阶段要后端在恢复期间提供状态，见对话里的选择题；A 只显示真实的已用时间。</p>
+
+<script>
+  const rm = document.getElementById("rm");
+  const rows = [
+    ["2026-12-08 03:00", "定时", "15.7 MB"],
+    ["2026-12-07 17:56", "版本切换前", "15.6 MB"],
+    ["2026-12-07 12:11", "版本切换前", "15.4 MB"],
+    ["2026-12-04 17:02", "全库重扫前", "15.4 MB"],
+    ["2026-12-04 16:54", "版本切换前", "15.4 MB"],
+  ];
+  const more = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>';
+  const menu = `<div class="menu">
+    <div><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>恢复…</div>
+    <div><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>下载</div>
+    <div class="sep"></div>
+    <div class="danger"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>删除…</div></div>`;
+  let upTimer = null;
+  function renderRows(state) {
+    const tb = document.getElementById("rows");
+    let html = "";
+    if (state === "list") {
+      html += `<tr class="uploading"><td></td><td colspan="2"><div class="upname"><span>roomusic-20261201-030000.dump</span><div class="meter"><i id="upbar" style="width:38%"></i></div></div></td><td class="num"><span class="pct" id="uppct">38%</span></td><td><button class="btn icon" aria-label="取消上传" title="取消上传"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></td></tr>`;
+    }
+    rows.forEach((r, i) => {
+      html += `<tr${i === 0 && state === "fresh" ? ' class="fresh"' : ""}><td><input type="checkbox" aria-label="选择 ${r[0]} 的备份"></td><td>${r[0]}</td><td class="col-source">${r[1]}</td><td class="num">${r[2]}</td><td class="${state === "menu" && i === 3 ? "has-menu" : ""}"><button class="btn icon" aria-label="${r[0]} 的备份的更多操作">${more}</button>${state === "menu" && i === 3 ? menu : ""}</td></tr>`;
+    });
+    tb.innerHTML = html;
+    clearInterval(upTimer);
+    if (state === "list") {
+      let p = 38;
+      upTimer = setInterval(() => {
+        p += 3;
+        if (p > 100) {
+          clearInterval(upTimer);
+          rows.unshift(["2026-12-08 19:38", '<span class="tag up">上传</span>', "15.1 MB"]);
+          renderRows("fresh");
+          setTimeout(() => { if (cur === "list") show("confirm", true); }, 900);
+          return;
+        }
+        const bar = document.getElementById("upbar"), pct = document.getElementById("uppct");
+        if (bar) { bar.style.width = p + "%"; pct.textContent = p + "%"; }
+      }, 180);
+    }
+  }
+  let cur = "list", tick = null;
+  function show(v, fromUpload) {
+    cur = v;
+    document.querySelectorAll("#state button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+    if (!fromUpload) { rows.splice(0, rows.length, ...[
+      ["2026-12-08 03:00", "定时", "15.7 MB"], ["2026-12-07 17:56", "版本切换前", "15.6 MB"], ["2026-12-07 12:11", "版本切换前", "15.4 MB"],
+      ["2026-12-04 17:02", "全库重扫前", "15.4 MB"], ["2026-12-04 16:54", "版本切换前", "15.4 MB"]]); renderRows(v === "menu" ? "menu" : v === "list" ? "list" : "plain"); }
+    document.getElementById("files").toggleAttribute("data-drag", v === "drag");
+    const dlg = v === "confirm" || v === "newer";
+    document.getElementById("dialog").hidden = !dlg;
+    const newer = v === "newer";
+    document.getElementById("newerNotice").hidden = !newer;
+    document.getElementById("notes").hidden = newer;
+    document.getElementById("span").hidden = newer;
+    document.getElementById("go").disabled = newer;
+    document.getElementById("ver").textContent = newer ? "更新的版本" : fromUpload ? "与当前版本相同" : "较早版本，恢复后自动升级";
+    document.getElementById("dt").textContent = fromUpload ? "恢复 2026-12-01 03:00 的备份？" : "恢复 2026-12-04 17:02 的备份？";
+    document.querySelector("#span .what").textContent = fromUpload ? "这 7 天的改动会被替换" : "这 4 天的改动会被替换";
+    document.querySelector("#span .ends span b").nextSibling.textContent = fromUpload ? "12-01 03:00" : "12-04 17:02";
+    document.querySelector(".facts dd").textContent = fromUpload ? "上传" : "全库重扫前";
+    const restoring = v === "restoring" || v === "steps";
+    document.getElementById("restoring").hidden = !restoring;
+    document.getElementById("steps").hidden = v !== "steps";
+    clearInterval(tick);
+    if (restoring) { let s = 12; tick = setInterval(() => { s++; document.getElementById("elapsed").textContent = `已用时 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000); }
+    const toast = v === "done" || v === "rolled";
+    document.getElementById("toast").hidden = !toast;
+    document.getElementById("lastRestore").hidden = !(v === "done" || v === "rolled");
+    if (toast) {
+      const ok = v === "done";
+      document.getElementById("tText").textContent = ok ? "已恢复到 2026-12-04 17:02 的备份" : "恢复失败，数据已退回恢复前的状态";
+      document.getElementById("tAct").textContent = ok ? "撤销" : "查看日志";
+      document.getElementById("tAct").hidden = !ok;
+      document.getElementById("tIcon").setAttribute("class", ok ? "ok" : "bad");
+      document.getElementById("tIcon").innerHTML = ok ? '<path d="M20 6 9 17l-5-5"/>' : '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>';
+      
+      const tag = document.getElementById("lrTag");
+      tag.textContent = ok ? "已恢复" : "失败，已退回";
+      tag.className = ok ? "tag ok" : "tag";
+    }
+  }
+  document.getElementById("state").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.v); });
+  for (const id of ["theme", "width"]) document.getElementById(id).addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    rm.dataset[id] = b.dataset.v;
+  });
+  show("list");
+</script>
+</body>
+</html>

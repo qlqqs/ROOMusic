@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "permission",
+      "message": "数据库用户没有重建数据库的权限。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

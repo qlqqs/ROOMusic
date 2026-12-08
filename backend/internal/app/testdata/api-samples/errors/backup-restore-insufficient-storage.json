@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "insufficient_storage",
+      "message": "备份目录空间不足。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 507
+}

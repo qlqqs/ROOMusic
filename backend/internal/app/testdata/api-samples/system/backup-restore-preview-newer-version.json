@@ -1,0 +1,17 @@
+{
+  "body": {
+    "backup_migration": {
+      "rows": 1,
+      "version": 170
+    },
+    "blocked_reason": "newer_version",
+    "created_at": "2026-01-01T00:00:00Z",
+    "current_migration": {
+      "rows": 0,
+      "version": 0
+    },
+    "name": "roomusic-20261105-110000-manual.dump",
+    "size_bytes": 20
+  },
+  "status": 200
+}

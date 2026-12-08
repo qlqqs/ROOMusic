@@ -1,8 +1,12 @@
 import type { ApiPath, ApiResponse } from "../../../shared/api";
-import { apiRequest } from "../../../shared/api";
+import { apiRequest, apiUpload } from "../../../shared/api";
 import {
   decodeBackupCommand,
   decodeBackupDeletions,
+  decodeBackupFile,
+  decodeBackupUpload,
+  decodeRestorePreview,
+  decodeRestoreRequested,
   decodeBackupOverview,
   decodeBuildInfo,
   decodeCurationReport,
@@ -11,6 +15,10 @@ import {
   decodeUpdateCheck,
   type BackupCommandDTO,
   type BackupDeletionsDTO,
+  type BackupFileDTO,
+  type BackupUploadDTO,
+  type RestorePreviewDTO,
+  type RestoreRequestedDTO,
   type BackupOverviewDTO,
   type BackupRetentionDTO,
   type BuildInfoDTO,
@@ -66,6 +74,38 @@ export function saveRetention(rule: BackupRetentionDTO, confirm: boolean): Promi
     { method: "PUT", path: "/api/v1/system/backups/retention", body: { keep_days: rule.keep_days, keep_count: rule.keep_count, confirm } },
     decodeRetentionSave,
   );
+}
+
+/** 恢复前的检查：读备份文件里的创建时间与迁移版本，并说明网页上能不能恢复。不改动任何东西。 */
+export function fetchRestorePreview(name: string, signal?: AbortSignal): Promise<ApiResponse<RestorePreviewDTO>> {
+  return apiRequest({ method: "GET", path: `${backupDownloadPath(name)}/restore`, signal }, decodeRestorePreview);
+}
+
+/** 发起恢复：202 后应用停止服务、恢复数据库并重新启动。已有一次等待中的恢复是 409 restore_pending。 */
+export function requestRestore(name: string): Promise<ApiResponse<RestoreRequestedDTO>> {
+  return apiRequest({ method: "POST", path: `${backupDownloadPath(name)}/restore` }, decodeRestoreRequested);
+}
+
+const uploadsPath = "/api/v1/system/backups/uploads";
+
+/** 开始上传一份备份：先声明大小，服务器检查剩余空间，返回会话与每块上限。同一时间只有一个上传，已有时 409 backup_upload_busy。 */
+export function createBackupUpload(sizeBytes: number): Promise<ApiResponse<BackupUploadDTO>> {
+  return apiRequest({ method: "POST", path: uploadsPath, body: { size_bytes: sizeBytes } }, decodeBackupUpload);
+}
+
+/** 上传一块：offset 必须等于服务器已收到的字节数。onProgress 是这一块已发出的比例。 */
+export function putBackupUploadChunk(id: string, offset: number, chunk: Blob, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<ApiResponse<null>> {
+  return apiUpload({ method: "PUT", path: `${uploadsPath}/${encodeURIComponent(id)}?offset=${offset}`, form: chunk, signal, onProgress }, () => null);
+}
+
+/** 收全后校验并放进备份列表；不是可用的备份时 422 invalid_backup，服务器已删掉临时文件。 */
+export function completeBackupUpload(id: string): Promise<ApiResponse<BackupFileDTO>> {
+  return apiRequest({ method: "POST", path: `${uploadsPath}/${encodeURIComponent(id)}/complete` }, decodeBackupFile);
+}
+
+/** 取消上传，服务器删掉已收到的部分。 */
+export function cancelBackupUpload(id: string): Promise<ApiResponse<null>> {
+  return apiRequest({ method: "DELETE", path: `${uploadsPath}/${encodeURIComponent(id)}` }, () => null);
 }
 
 /** 诊断报告（仅管理员）：系统状态、磁盘与最近的脱敏日志，供反馈问题时附上。 */

@@ -8,6 +8,7 @@ export {
   apiRequest,
   apiStream,
   apiUpload,
+  probeReady,
   probeServer,
   setConnectionReporter,
   setSessionBoundary,

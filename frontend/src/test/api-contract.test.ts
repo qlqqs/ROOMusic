@@ -23,7 +23,11 @@ import {
   decodeSettings,
   decodeTokenList,
 } from "../features/steward/api/decoders";
-import { decodeBackupOverview, decodeBackupCommand, decodeBackupDeletions, decodeCurationReport, decodeDiagnosticsReport, decodeRetentionSave, decodeBuildInfo, decodeUpdateCheck } from "../features/system/api/decoders";
+import {
+  decodeBackupCommand, decodeBackupDeletions, decodeBackupFile, decodeBackupOverview, decodeBackupUpload, decodeBuildInfo,
+  decodeCurationReport, decodeDiagnosticsReport, decodeRestorePreview, decodeRestoreRequested, decodeRetentionSave, decodeUpdateCheck,
+} from "../features/system/api/decoders";
+import { createBackupUpload } from "../features/system/api/endpoints";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -283,6 +287,15 @@ const successContracts: Record<string, Contract> = {
   "system/backups": { status: 200, decode: decodeBackupOverview },
   "system/backups-running": { status: 200, decode: decodeBackupOverview },
   "system/backups-directory-missing": { status: 200, decode: decodeBackupOverview },
+  "system/backups-failed": { status: 200, decode: decodeBackupOverview },
+  "system/backups-restored": { status: 200, decode: decodeBackupOverview },
+  "system/backups-rolled-back": { status: 200, decode: decodeBackupOverview },
+  "system/backup-restore-preview": { status: 200, decode: decodeRestorePreview },
+  "system/backup-restore-preview-newer-version": { status: 200, decode: decodeRestorePreview },
+  "system/backup-restore-preview-permission": { status: 200, decode: decodeRestorePreview },
+  "system/backup-restore-requested": { status: 202, decode: decodeRestoreRequested },
+  "system/backup-upload-started": { status: 201, decode: decodeBackupUpload },
+  "system/backup-upload-completed": { status: 200, decode: decodeBackupFile },
   "system/backup-deleted": { status: 200, decode: decodeBackupOverview },
   "system/backups-deleted": { status: 200, decode: decodeBackupDeletions },
   "system/retention-confirmation-required": { status: 200, decode: decodeRetentionSave },
@@ -1206,6 +1219,26 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "search/errors/unauthorized": { status: 401, code: "unauthorized" },
   "errors/backup-not-found": { status: 404, code: "backup_not_found" },
   "errors/backup-busy": { status: 409, code: "backup_busy" },
+  "errors/backup-restore-backup-busy": { status: 409, code: "backup_busy" },
+  "errors/backup-restore-backup-directory-not-writable": { status: 503, code: "backup_directory_not_writable" },
+  "errors/backup-restore-backup-not-found": { status: 404, code: "backup_not_found" },
+  "errors/backup-restore-backup-upload-busy": { status: 409, code: "backup_upload_busy" },
+  "errors/backup-restore-backup-upload-not-found": { status: 404, code: "backup_upload_not_found" },
+  "errors/backup-restore-chunk-too-large": { status: 413, code: "chunk_too_large" },
+  "errors/backup-restore-forbidden": { status: 403, code: "forbidden" },
+  "errors/backup-restore-insufficient-storage": { status: 507, code: "insufficient_storage" },
+  "errors/backup-restore-invalid-backup": { status: 422, code: "invalid_backup" },
+  "errors/backup-restore-invalid-input": { status: 400, code: "invalid_input" },
+  "errors/backup-restore-invalid-json": { status: 400, code: "invalid_json" },
+  "errors/backup-restore-newer-version": { status: 409, code: "newer_version" },
+  "errors/backup-restore-offset-mismatch": { status: 409, code: "offset_mismatch" },
+  "errors/backup-restore-origin-forbidden": { status: 403, code: "origin_forbidden" },
+  "errors/backup-restore-origin-required": { status: 403, code: "origin_required" },
+  "errors/backup-restore-permission": { status: 409, code: "permission" },
+  "errors/backup-restore-restart-unavailable": { status: 503, code: "restart_unavailable" },
+  "errors/backup-restore-restore-pending": { status: 409, code: "restore_pending" },
+  "errors/backup-restore-unauthorized": { status: 401, code: "unauthorized" },
+  "errors/backup-restore-upload-incomplete": { status: 409, code: "upload_incomplete" },
   "errors/root-disabled": { status: 409, code: "root_disabled" },
   "errors/not-directly-playable": { status: 409, code: "not_directly_playable" },
   "errors/source-unavailable": { status: 409, code: "source_unavailable" },
@@ -1507,6 +1540,16 @@ describe("API 样本契约", () => {
     expect(sample.status).toBe(contract.status);
     const decoded = await contract.decode(sample.body);
     if (contract.preservesWireShape !== false) expect(decoded).toEqual(contract.expectedDecoded === undefined ? sample.body : contract.expectedDecoded(sample.body));
+  });
+
+  it("创建备份上传会话发送 size_bytes，与 201 响应样本一起验证", async () => {
+    const started = loadApiSample("system/backup-upload-started");
+    const published = decodeBackupFile(loadApiSample("system/backup-upload-completed").body);
+    const requests = stubFetch(() => jsonResponse(started.status, started.body));
+    expect(await createBackupUpload(published.size_bytes)).toEqual({ status: 201, data: started.body });
+    expect(requests.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      { method: "POST", path: "/api/v1/system/backups/uploads", body: { size_bytes: published.size_bytes } },
+    ]);
   });
 
   it("整理进度样本要求缓存读取和创建计数，并保留非零值", () => {

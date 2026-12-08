@@ -15,12 +15,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 )
 
 type MigrationSummary struct {
-	Version int64
-	Rows    int64
+	Version int64 `json:"version"`
+	Rows    int64 `json:"rows"`
 }
 type RestorePreview struct {
 	Name              string
@@ -51,6 +52,8 @@ type RestoreError struct {
 
 func (e *RestoreError) Error() string {
 	switch e.Reason {
+	case "state_write":
+		return "数据库已恢复，无法写入恢复状态。请检查备份目录权限。"
 	case "invalid_backup":
 		return "这不是可用的备份文件。"
 	case "permission":
@@ -69,13 +72,16 @@ func (e *RestoreError) Error() string {
 // RestoreSession 持有已校验文件的句柄，确认期间文件被清理或替换也不会改变恢复输入。
 // 调用方必须 Close；恢复操作不可重复执行。
 type RestoreSession struct {
-	Preview  RestorePreview
-	service  *Service
-	file     *os.File
-	db       *sql.DB
-	username string
-	used     bool
+	Preview        RestorePreview
+	service        *Service
+	file           *os.File
+	db             *sql.DB
+	username       string
+	used           bool
+	recoverySafety string
 }
+
+func (r *RestoreSession) RecoveringBlocked() bool { return r.recoverySafety != "" }
 
 func (r *RestoreSession) Close() {
 	if r.file != nil {
@@ -88,7 +94,7 @@ func (r *RestoreSession) Close() {
 	}
 }
 
-func (s *Service) PrepareRestore(ctx context.Context, input string) (session *RestoreSession, err error) {
+func (s *Service) PrepareRestore(ctx context.Context, input string) (*RestoreSession, error) {
 	path := input
 	if !strings.Contains(input, "/") {
 		path = filepath.Join(s.settings.Directory, input)
@@ -97,62 +103,125 @@ func (s *Service) PrepareRestore(ctx context.Context, input string) (session *Re
 	if err != nil {
 		return nil, &RestoreError{Reason: "invalid_backup"}
 	}
-	session = &RestoreSession{service: s, file: file}
-	defer func() {
-		if err != nil {
-			session.Close()
+	session := &RestoreSession{service: s, file: file}
+	if err := session.inspect(ctx, filepath.Base(input), false); err != nil {
+		session.Close()
+		return nil, err
+	}
+	state, err := s.readRestoreState()
+	if err == nil {
+		if state != nil && state.Phase == "blocked" {
+			session.recoverySafety = *state.SafetyBackup
+			err = session.prepareRecovery(ctx, false)
+		} else {
+			err = session.prepareDatabase(ctx, false)
 		}
-	}()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return session, &RestoreError{Reason: "invalid_backup"}
 	}
-	_, env, err := connectionArguments(s.settings.DatabaseURL)
 	if err != nil {
-		return session, err
+		session.Close()
+		return nil, err
 	}
-	if err = s.verify(ctx, file, env); err != nil {
-		return session, &RestoreError{Reason: "invalid_backup"}
-	}
-	summary, err := s.archiveMigrations(ctx, file, env)
-	if err != nil {
-		return session, &RestoreError{Reason: "invalid_backup"}
-	}
-	databaseURL, err := restoreURL(s.settings.DatabaseURL, "")
-	if err != nil {
-		return session, err
-	}
-	session.db, err = postgres.Connect(ctx, databaseURL)
-	if err != nil {
-		return session, &RestoreError{Reason: "connect"}
-	}
-	session.Preview = RestorePreview{Name: filepath.Base(input), CreatedAt: info.ModTime(), SizeBytes: info.Size(), BackupMigrations: summary}
-	var permitted bool
-	err = session.db.QueryRowContext(ctx, `SELECT current_database(), current_user, (SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname=current_user)`).Scan(&session.Preview.Database, &session.username, &permitted)
-	if err != nil {
-		return session, &RestoreError{Reason: "connect"}
-	}
-	if !permitted {
-		return session, &RestoreError{Reason: "permission"}
-	}
-	// 维护连接使用 postgres，不能同时删除维护库自身。
-	if session.Preview.Database == "postgres" || session.Preview.Database == "template0" || session.Preview.Database == "template1" {
-		return session, &RestoreError{Reason: "maintenance_database"}
-	}
-	if err = session.checkConnections(ctx); err != nil {
-		return session, err
-	}
-	session.Preview.CurrentMigrations, err = databaseMigrations(ctx, session.db)
-	if err != nil {
-		return session, &RestoreError{Reason: "connect"}
-	}
-	latest, err := postgres.LatestMigrationVersion()
-	if err != nil {
-		return session, &RestoreError{Reason: "prepare"}
-	}
-	session.Preview.NewerVersion = summary.Version > latest
 	return session, nil
 }
+
+func (r *RestoreSession) prepareDatabase(ctx context.Context, wait bool) error {
+	address, err := restoreURL(r.service.settings.DatabaseURL, "")
+	if err != nil {
+		return err
+	}
+	r.db, err = connectRestoreDatabase(ctx, address, wait)
+	if err != nil {
+		return &RestoreError{Reason: "connect"}
+	}
+	// 本会话的安全备份与连接计数串行，不能把自己留在池里的连接算成外部连接。
+	r.db.SetMaxIdleConns(0)
+	database, user, permitted, err := restorePermission(ctx, r.db)
+	if err != nil {
+		return err
+	}
+	if !permitted {
+		return &RestoreError{Reason: "permission"}
+	}
+	r.Preview.Database = database
+	r.username = user
+	if err = waitConnections(ctx, wait, r.checkConnections); err != nil {
+		return err
+	}
+	r.Preview.CurrentMigrations, err = databaseMigrations(ctx, r.db)
+	if err != nil {
+		return &RestoreError{Reason: "connect"}
+	}
+	return nil
+}
+
+// 已有安全备份时从维护库取得身份，覆盖 DROP 成功、CREATE 尚未完成的情况。
+func (r *RestoreSession) prepareRecovery(ctx context.Context, wait bool) error {
+	target, err := pgx.ParseConfig(r.service.settings.DatabaseURL)
+	if err != nil || !restorableDatabase(target.Database) {
+		return &RestoreError{Reason: "permission"}
+	}
+	r.Preview.Database = target.Database
+	address, err := restoreURL(r.service.settings.DatabaseURL, "postgres")
+	if err != nil {
+		return err
+	}
+	db, err := connectRestoreDatabase(ctx, address, wait)
+	if err != nil {
+		return &RestoreError{Reason: "connect"}
+	}
+	defer db.Close()
+	var permitted bool
+	if err = db.QueryRowContext(ctx, "SELECT current_user, rolsuper OR rolcreatedb FROM pg_roles WHERE rolname=current_user").Scan(&r.username, &permitted); err != nil {
+		return &RestoreError{Reason: "connect"}
+	}
+	if !permitted {
+		return &RestoreError{Reason: "permission"}
+	}
+	return waitConnections(ctx, wait, func(ctx context.Context) error {
+		return connectionCount(db.QueryRowContext(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname=$1 AND backend_type='client backend'", target.Database))
+	})
+}
+
+// 容器入口等数据库接受连接；进程内重启跳过容器入口，因此也要等待。
+func connectRestoreDatabase(ctx context.Context, address string, wait bool) (*sql.DB, error) {
+	if !wait {
+		return postgres.Connect(ctx, address)
+	}
+	for {
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		db, err := postgres.Connect(probe, address)
+		cancel()
+		if err == nil {
+			return db, nil
+		}
+		// 服务端已响应且明确拒绝权限或目标库时，按当前恢复阶段记录失败。
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "42501" || pgErr.Code == "3D000" || strings.HasPrefix(pgErr.Code, "28")) {
+			return nil, &RestoreError{Reason: "connect"}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func restorableDatabase(name string) bool {
+	return name != "" && name != "postgres" && name != "template0" && name != "template1"
+}
+
+func restorePermission(ctx context.Context, db *sql.DB) (string, string, bool, error) {
+	var database, user string
+	var permitted bool
+	err := db.QueryRowContext(ctx, `SELECT current_database(), current_user, r.rolsuper OR (r.rolcreatedb AND pg_has_role(d.datdba, 'USAGE') AND has_database_privilege('postgres','CONNECT'))
+ FROM pg_roles r, pg_database d WHERE r.rolname=current_user AND d.datname=current_database()`).Scan(&database, &user, &permitted)
+	if err != nil {
+		return "", "", false, &RestoreError{Reason: "connect"}
+	}
+	return database, user, permitted && restorableDatabase(database), nil
+}
+
 func restoreURL(raw, database string) (string, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
@@ -222,8 +291,12 @@ func databaseMigrations(ctx context.Context, db *sql.DB) (MigrationSummary, erro
 	return summary, err
 }
 func (r *RestoreSession) checkConnections(ctx context.Context) error {
+	return connectionCount(r.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'`))
+}
+
+func connectionCount(row *sql.Row) error {
 	var count int
-	err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend'`).Scan(&count)
+	err := row.Scan(&count)
 	if err != nil {
 		return &RestoreError{Reason: "connect"}
 	}
@@ -233,10 +306,25 @@ func (r *RestoreSession) checkConnections(ctx context.Context) error {
 	return nil
 }
 func (r *RestoreSession) Restore(ctx context.Context) (RestoreResult, error) {
-	if r.used || r.db == nil || r.file == nil {
+	if r.used || r.file == nil {
 		return RestoreResult{}, &RestoreError{Reason: "prepare"}
 	}
 	r.used = true
+	if r.recoverySafety != "" {
+		at := r.service.now().UTC()
+		result, err := r.rebuild(ctx, r.recoverySafety)
+		if err != nil {
+			return result, err
+		}
+		st := restoreState{
+			Version: 1, ActorID: "cli",
+			LastRestore: LastRestore{Name: r.Preview.Name, BackupCreatedAt: r.Preview.CreatedAt, RequestedAt: at},
+		}
+		if err = r.service.finishRestore(&st, "restored", ""); err != nil {
+			return result, &RestoreError{Reason: "state_write"}
+		}
+		return result, nil
+	}
 	if err := r.checkConnections(ctx); err != nil {
 		return RestoreResult{}, err
 	}
@@ -244,24 +332,42 @@ func (r *RestoreSession) Restore(ctx context.Context) (RestoreResult, error) {
 	if err != nil {
 		return RestoreResult{}, &RestoreError{Reason: "safety_backup"}
 	}
-	result := RestoreResult{SafetyBackup: safety.Name}
+	return r.rebuild(ctx, safety.Name)
+}
+
+func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreResult, error) {
+	result := RestoreResult{SafetyBackup: safety}
 	fail := func(reason string) (RestoreResult, error) {
-		return result, &RestoreError{Reason: reason, SafetyBackup: safety.Name}
+		return result, &RestoreError{Reason: reason, SafetyBackup: safety}
 	}
-	_ = r.db.Close()
-	r.db = nil
+	if r.db != nil {
+		_ = r.db.Close()
+		r.db = nil
+	}
 	maintenanceURL, err := restoreURL(r.service.settings.DatabaseURL, "postgres")
 	if err != nil {
-		return fail("rebuild")
+		return result, &RestoreError{Reason: "prepare"}
 	}
 	maintenance, err := postgres.Connect(ctx, maintenanceURL)
 	if err != nil {
-		return fail("rebuild")
+		return result, &RestoreError{Reason: "connect"}
 	}
 	defer maintenance.Close()
 	database := pgx.Identifier{r.Preview.Database}.Sanitize()
 	owner := pgx.Identifier{r.username}.Sanitize()
-	if _, err = maintenance.ExecContext(ctx, `DROP DATABASE `+database+` WITH (FORCE)`); err != nil {
+	if _, err = maintenance.ExecContext(ctx, `DROP DATABASE IF EXISTS `+database); err != nil {
+		// 服务端明确拒绝 DROP 时数据库未改动；连接中断时无法确认结果，需要退回。
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case "55006":
+				return result, &RestoreError{Reason: "connections"}
+			case "42501":
+				return result, &RestoreError{Reason: "permission"}
+			default:
+				return result, &RestoreError{Reason: "prepare"}
+			}
+		}
 		return fail("rebuild")
 	}
 	if _, err = maintenance.ExecContext(ctx, `CREATE DATABASE `+database+` OWNER `+owner); err != nil {

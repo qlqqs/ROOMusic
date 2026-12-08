@@ -24,6 +24,9 @@ export function installSystemApi(api: FakeApi, session: FakeSession, overrides: 
   api.on("GET", "/api/v1/system/backups", answer("GET"));
   api.on("POST", "/api/v1/system/backups", answer("POST"));
   api.on("POST", "/api/v1/system/backups/deletions", answer("POST"));
+  const restorePath = /^\/api\/v1\/system\/backups\/[^/]+\/restore$/;
+  api.on("GET", restorePath, answer("GET"));
+  api.on("POST", restorePath, answer("POST"));
   api.on("PUT", "/api/v1/system/backups/retention", answer("PUT"));
   api.on("DELETE", /^\/api\/v1\/system\/backups\/[^/]+$/, answer("DELETE"));
   // 下载不是 JSON：页面用直链交给浏览器，这里只为直接请求的测试给出附件响应或 404。

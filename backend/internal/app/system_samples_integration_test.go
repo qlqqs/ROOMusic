@@ -14,7 +14,7 @@ func isSystemAPISample(name string) bool {
 }
 func TestPostgreSQLSystemAPIResponseSamples(t *testing.T) {
 	dir := t.TempDir()
-	app, _, runner := newSystemApplication(t, dir)
+	app, service, runner := newSystemApplication(t, dir)
 	admin := app.createUser(t, "admin")
 	samples := newAPISampleRecorder(t, app)
 	samples.scope = "system"
@@ -78,6 +78,11 @@ func TestPostgreSQLSystemAPIResponseSamples(t *testing.T) {
 	}
 	record("system/backups-running", "GET", "/api/v1/system/backups", 200)
 	record("system/backup-already-running", "POST", "/api/v1/system/backups", 200)
+	// 恢复样本也使用备份锁，同一测试库的不同 schema 共用这把锁。
+	close(runner.release)
+	if err := service.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// 新接口单独使用稳定素材，不改变上面的既有备份/运行中样本。
 	mutationsDir := t.TempDir()
 	mutations, _, _ := newSystemApplication(t, mutationsDir)
@@ -102,5 +107,6 @@ func TestPostgreSQLSystemAPIResponseSamples(t *testing.T) {
 	mutationRecord("system/retention-saved", "PUT", "/api/v1/system/backups/retention", map[string]any{"keep_days": 30, "keep_count": 1, "confirm": true}, 200)
 	mutationRecord("system/retention-saved-unlimited", "PUT", "/api/v1/system/backups/retention", map[string]any{"keep_days": nil, "keep_count": nil}, 200)
 	mutationRecord("errors/backup-retention-invalid", "PUT", "/api/v1/system/backups/retention", map[string]any{"keep_days": 0, "keep_count": nil}, 400)
+	recordSystemRestoreSamples(t, samples)
 	samples.finish()
 }

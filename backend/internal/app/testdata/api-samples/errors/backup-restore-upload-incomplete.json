@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "upload_incomplete",
+      "message": "备份尚未上传完成。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

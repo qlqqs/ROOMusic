@@ -1,0 +1,85 @@
+/* 铺满视口、不透明的纸面：恢复期间应用的其余部分都不可用。 */
+dialog.dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-bg);
+  box-shadow: none;
+}
+
+dialog.dialog::backdrop {
+  background: var(--color-bg);
+}
+
+.screen {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-6) var(--space-4);
+}
+
+.box {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  max-width: 360px;
+  text-align: center;
+}
+
+/* 与状态页同样的 64px 圆形图标框；一段金色弧线绕着转，表示仍在进行。 */
+.ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+
+.ring::after {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid transparent;
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  content: "";
+  animation: spin 1.4s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring::after {
+    animation: none;
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: var(--font-heading-weight);
+  line-height: var(--lh-heading);
+}
+
+.text,
+.elapsed {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.elapsed {
+  font-variant-numeric: tabular-nums;
+}

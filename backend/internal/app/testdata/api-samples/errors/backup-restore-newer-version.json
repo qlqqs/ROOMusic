@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "newer_version",
+      "message": "这份备份来自更新版本。请先升级 ROOMusic。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "backup_busy",
+      "message": "已有备份正在进行。请稍后重试。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

@@ -12,6 +12,7 @@ import {
   type BackupSource,
   type BackupStatusDTO,
   type BuildInfoDTO,
+  type LastRestoreDTO,
 } from "../features/system/api/decoders";
 import { failure, type ApiResult } from "./catalog-data";
 
@@ -37,6 +38,12 @@ export type SystemData = {
   undeletable: ReadonlySet<string>;
   /** 规则文件写不进：保存规则返回 503 backup_directory_not_writable，什么都不删。 */
   retentionNotWritable: boolean;
+  /** 最近一次恢复；null 表示从没恢复过。 */
+  lastRestore: LastRestoreDTO | null;
+  /** 来自更新版本的备份：预览的 blocked_reason 为 newer_version，发起恢复 409。 */
+  newerBackups: ReadonlySet<string>;
+  /** 已接受的恢复请求（备份名）；再次发起返回 409 restore_pending。 */
+  restoreRequested: string | null;
 };
 
 /**
@@ -45,7 +52,7 @@ export type SystemData = {
  */
 function overviewSample(name: string): BackupOverviewDTO {
   const body = sampleBody(name);
-  return decodeBackupOverview(typeof body === "object" && body !== null ? { retention: null, ...body } : body);
+  return decodeBackupOverview(typeof body === "object" && body !== null ? { retention: null, last_restore: null, ...body } : body);
 }
 
 /** 四种来源各一份，与后端样本 system/backups.json 的安排相同：旧命名的定时与手动、迁移前、恢复前。 */
@@ -68,6 +75,9 @@ export function systemDataOf(overrides: Partial<SystemData> = {}): SystemData {
     retention: { keep_days: 14, keep_count: null },
     undeletable: new Set(),
     retentionNotWritable: false,
+    lastRestore: null,
+    newerBackups: new Set(),
+    restoreRequested: null,
     ...overrides,
   };
 }
@@ -75,7 +85,7 @@ export function systemDataOf(overrides: Partial<SystemData> = {}): SystemData {
 /** 进行中的备份已被读取的次数；按替身对象记，测试之间互不影响。 */
 const runningReads = new WeakMap<SystemData, number>();
 
-const suffixes: Record<BackupSource, string> = { scheduled: "", manual: "-manual", pre_migration: "-pre-migration-1", pre_restore: "-pre-restore", pre_redo: "-pre-redo" };
+const suffixes: Record<BackupSource, string> = { scheduled: "", manual: "-manual", pre_migration: "-pre-migration-1", pre_restore: "-pre-restore", pre_redo: "-pre-redo", uploaded: "-uploaded" };
 
 /** 备份文件名：与后端一样按 UTC+8（默认时区 Asia/Shanghai）的本地时间命名，后缀区分来源。 */
 const backupName = (at: string, source: BackupSource) => {
@@ -94,6 +104,8 @@ export function respondToSystem(data: SystemData, method: string, path: string, 
     return { status: 200, body: overviewOf(data) };
   }
   if (method === "POST" && path === "/api/v1/system/backups/deletions") return deleteMany(data, body);
+  const restore = respondToRestore(data, method, path, now);
+  if (restore !== null) return restore;
   if (method === "PUT" && path === "/api/v1/system/backups/retention") return saveRetention(data, body, now);
   if (method === "DELETE") {
     const file = backupFileAt(data, path);
@@ -131,7 +143,13 @@ const notWritable = (): ApiResult => failure(503, "backup_directory_not_writable
 
 /** 读取、删除与保存规则的响应共用的 Overview：状态、规则、最近 500 份与总数。 */
 function overviewOf(data: SystemData): BackupOverviewDTO {
-  return { status: data.status, retention: data.retention, backups: data.backups.slice(0, BACKUP_LIST_LIMIT), total: data.total ?? data.backups.length };
+  return {
+    status: data.status,
+    retention: data.retention,
+    last_restore: data.lastRestore,
+    backups: data.backups.slice(0, BACKUP_LIST_LIMIT),
+    total: data.total ?? data.backups.length,
+  };
 }
 
 function removeFiles(data: SystemData, names: readonly string[]): void {
@@ -207,4 +225,34 @@ function advance(data: SystemData, now: () => string): void {
   data.backups = [{ name: backupName(running.started_at, running.source), source: running.source, created_at: at, size_bytes: 1_600_000 }, ...data.backups];
   if (data.total !== null) data.total += 1;
   data.status = { ...data.status, running: null, last_success_at: at, last_failure: null };
+}
+
+/** 当前数据库的迁移版本（替身固定值）；更新版本的备份比它高一。 */
+const CURRENT_MIGRATION = { version: 169, rows: 169 };
+
+/** 恢复的预览与发起。预览的创建时间就是列表里的时间；更新版本的备份不能恢复。发起只记下请求，不模拟重启。 */
+function respondToRestore(data: SystemData, method: string, path: string, now: () => string): ApiResult | null {
+  const match = /^\/api\/v1\/system\/backups\/([^/]+)\/restore$/.exec(path);
+  if (match === null) return null;
+  const file = data.backups.find((item) => item.name === decodeURIComponent(match[1] ?? ""));
+  if (file === undefined) return backupNotFound();
+  const newer = data.newerBackups.has(file.name);
+  if (method === "GET") {
+    return {
+      status: 200,
+      body: {
+        name: file.name,
+        created_at: file.created_at,
+        size_bytes: file.size_bytes,
+        backup_migration: newer ? { version: CURRENT_MIGRATION.version + 1, rows: CURRENT_MIGRATION.rows + 1 } : CURRENT_MIGRATION,
+        current_migration: CURRENT_MIGRATION,
+        blocked_reason: newer ? "newer_version" : null,
+      },
+    };
+  }
+  if (method !== "POST") return null;
+  if (newer) return failure(409, "newer_version", "这份备份来自更新版本。请先升级 ROOMusic。");
+  if (data.restoreRequested !== null) return failure(409, "restore_pending", "已有恢复请求。请等待应用重新启动。");
+  data.restoreRequested = file.name;
+  return { status: 202, body: { requested_at: now() } };
 }

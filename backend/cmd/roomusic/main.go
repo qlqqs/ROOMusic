@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -54,6 +55,11 @@ func main() {
 		os.Exit(1)
 	}
 	backups := backup.NewService(settings.Backup, logger)
+	if err := backups.RunPendingRestore(applicationContext); err != nil {
+		logger.Error("启动前恢复未完成", "event", "backup.restore.startup_failed", "error", err)
+		os.Exit(1)
+	}
+	var restart atomic.Bool
 	database, databaseErr := openDatabase(applicationContext, settings.DatabaseURL, postgres.WithMigrationBackups(backups), postgres.WithLogger(logger))
 	if databaseErr != nil {
 		logger.Error("roomusic database unavailable", "event", "platform.database.unavailable", "error", databaseErr)
@@ -89,7 +95,10 @@ func main() {
 			appOptions = append(appOptions, app.WithFingerprinter(fingerprinter))
 		}
 		backups.Start(applicationContext, database)
-		appOptions = append(appOptions, app.WithBackups(backups))
+		appOptions = append(appOptions, app.WithBackups(backups), app.WithBackupRestart(func() {
+			restart.Store(true)
+			stopApplication()
+		}))
 		var openErr error
 		diagnosticLogs.EnableFileLog(applicationContext, settings.DataDirectory, logger)
 		application, openErr = app.Open(applicationContext, settings, database, frontend, logger, appOptions...)
@@ -179,6 +188,14 @@ func main() {
 	}
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		logger.Error("roomusic server stopped", "error", serveErr)
+		os.Exit(1)
+	}
+	if restart.Load() {
+		path, err := os.Executable()
+		if err == nil {
+			_ = syscall.Exec(path, os.Args, os.Environ())
+		}
+		logger.Error("无法重新启动应用", "event", "platform.server.restart_failed")
 		os.Exit(1)
 	}
 }

@@ -1,0 +1,46 @@
+{
+  "body": {
+    "backups": [
+      {
+        "created_at": "2026-01-01T00:00:03Z",
+        "name": "roomusic-20261106-120100-pre-restore.dump",
+        "size_bytes": 14,
+        "source": "pre_restore"
+      },
+      {
+        "created_at": "2026-01-01T00:00:02Z",
+        "name": "roomusic-20261106-120000-uploaded.dump",
+        "size_bytes": 14,
+        "source": "uploaded"
+      },
+      {
+        "created_at": "2026-01-01T00:00:01Z",
+        "name": "roomusic-20261105-110000-manual.dump",
+        "size_bytes": 20,
+        "source": "manual"
+      }
+    ],
+    "last_restore": {
+      "backup_created_at": "2026-01-01T00:00:00Z",
+      "finished_at": "2026-01-01T00:00:04Z",
+      "name": "roomusic-20261106-120000-uploaded.dump",
+      "reason": "safety_backup",
+      "requested_at": "2026-01-01T00:00:02Z",
+      "result": "failed",
+      "safety_backup": null
+    },
+    "retention": {
+      "keep_count": null,
+      "keep_days": 14
+    },
+    "status": {
+      "directory": "ready",
+      "last_failure": null,
+      "last_success_at": "2026-01-01T00:00:03Z",
+      "next_scheduled_at": null,
+      "running": null
+    },
+    "total": 3
+  },
+  "status": 200
+}

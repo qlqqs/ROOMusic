@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "restart_unavailable",
+      "message": "应用暂时无法重新启动。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 503
+}

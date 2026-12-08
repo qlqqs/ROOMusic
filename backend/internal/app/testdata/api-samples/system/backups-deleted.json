@@ -23,6 +23,7 @@
           "source": "pre_migration"
         }
       ],
+      "last_restore": null,
       "retention": {
         "keep_count": null,
         "keep_days": 14

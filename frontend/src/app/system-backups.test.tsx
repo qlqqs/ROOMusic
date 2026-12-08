@@ -3,19 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatDateTime } from "../shared/lib/time";
 import { backupSourceLabels } from "../features/system/components/backup-labels";
+import { uploadedBackup } from "../test/backup-restore-data";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installSystemApi } from "../test/fake-system";
 import { jsonResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
-import { respondToSystem, systemDataOf, type SystemData } from "../test/system-data";
+import { respondToSystem, seedBackups, systemDataOf, type SystemData } from "../test/system-data";
 
 const path = "/api/v1/system/backups";
 function setup(overrides: Partial<SystemData> = {}, role: "admin" | "user" = "admin") {
   const api = installFakeApi();
   const session = installFakeSession(api, { current: role === "admin" ? "curator" : "listener" });
   installOverviewApi(api);
-  const data = installSystemApi(api, session, overrides);
+  // 批量操作与保留规则的场景按四份备份设计，不随接口样本加入新来源而改动。
+  const backups = seedBackups().filter((file) => file.source !== "pre_redo" && file.source !== "uploaded");
+  const data = installSystemApi(api, session, { backups, ...overrides });
   return { api, data };
 }
 const render = () => renderApp({ path: "/settings/backups" });
@@ -27,15 +30,16 @@ afterEach(() => {
 });
 
 describe("系统备份：状态、文件与权限", () => {
-  it("展示版本、最近成功、下次自动备份、四种来源；两个区段共用一次查询", async () => {
-    const { api, data } = setup({ version: { version: "0.1.0", commit: null } });
+  it("展示版本、最近成功、下次自动备份、六种来源；两个区段共用一次查询", async () => {
+    const backups = [uploadedBackup, ...seedBackups().filter((file) => file.source !== "uploaded")];
+    const { api, data } = setup({ backups, version: { version: "0.1.0", commit: null } });
     render();
     const table = await ready();
     // 侧边栏的品牌区也显示版本号，这里只核对备份状态里的那一处。
     expect(await within(await screen.findByRole("region", { name: "状态" })).findByText("0.1.0")).toBeTruthy();
     expect(screen.getAllByText(formatDateTime(data.status.last_success_at ?? "")).length).toBeGreaterThan(0);
     expect(screen.getByText(formatDateTime(data.status.next_scheduled_at ?? ""))).toBeTruthy();
-    for (const source of ["自动", "手动", "版本切换前", "恢复前"]) expect(within(table).getByText(source)).toBeTruthy();
+    for (const source of ["自动", "手动", "版本切换前", "恢复前", "全库重扫前", "上传"]) expect(within(table).getByText(source)).toBeTruthy();
     expect(api.requestsTo("GET", path)).toHaveLength(1);
     expect(api.requestsTo("GET", "/api/v1/system/version")).toHaveLength(1);
     expect(screen.queryByText(/只显示最近/)).toBeNull();

@@ -2013,6 +2013,8 @@ func TestAPISampleRecorderOwnership(t *testing.T) {
 		{"playback-zones/responses/snapshot-subsonic-device.json", false, false},
 		{"system/backups.json", false, false},
 		{"errors/backup-busy.json", false, false},
+		{"system/backup-upload-started.json", false, false},
+		{"errors/backup-restore-restore-pending.json", false, false},
 		{emptyScanInvalidationSample + ".json", false, false},
 		{"release-groups/list.json", true, false},
 		{"release-artwork/attachments.json", true, false},
@@ -2132,6 +2134,10 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 	}
 	if _, err := decoder.Token(); err != io.EOF {
 		t.Fatalf("sample %s: response has trailing data: %s", name, body)
+	}
+	if name == "system/backup-upload-started" {
+		// 上传会话使用随机、不透明的 Base32 ID。
+		parsed.(map[string]any)["id"] = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
 	}
 	normalizeUploadSample(name, parsed)
 	normalizePluginFileIDSample(name, parsed)

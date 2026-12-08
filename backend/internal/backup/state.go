@@ -49,7 +49,7 @@ func validFailure(f *Failure) bool {
 }
 func validSource(source Source) bool {
 	switch source {
-	case SourceScheduled, SourceManual, SourcePreMigration, SourcePreRestore, SourcePreRedo:
+	case SourceScheduled, SourceManual, SourcePreMigration, SourcePreRestore, SourcePreRedo, SourceUploaded:
 		return true
 	}
 	return false
@@ -58,20 +58,21 @@ func (s *Service) writeState() {
 	s.mu.Lock()
 	state := diskState{Version: 1, LastFailure: s.lastFailure}
 	s.mu.Unlock()
+	_ = s.writeJSONState(stateName, state)
+}
+
+func (s *Service) writeJSONState(name string, value any) error {
 	file, err := os.CreateTemp(s.settings.Directory, ".roomusic-state.partial.*")
 	if err != nil {
-		return
+		return ErrNotWritable
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	if json.NewEncoder(file).Encode(state) != nil || file.Sync() != nil {
-		return
+	if json.NewEncoder(file).Encode(value) != nil || file.Sync() != nil || file.Close() != nil {
+		return ErrNotWritable
 	}
-	if file.Close() != nil {
-		return
+	if os.Rename(file.Name(), filepath.Join(s.settings.Directory, name)) != nil || syncDirectory(s.settings.Directory) != nil {
+		return ErrNotWritable
 	}
-	if os.Rename(file.Name(), filepath.Join(s.settings.Directory, stateName)) != nil {
-		return
-	}
-	_ = syncDirectory(s.settings.Directory)
+	return nil
 }

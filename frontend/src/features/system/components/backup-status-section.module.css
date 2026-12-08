@@ -5,3 +5,12 @@
   overflow-wrap: anywhere;
   text-align: end;
 }
+
+/* 最近恢复：备份时间在前、结果标签在后，靠右对齐，放不下时标签换到下一行。 */
+.restore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+}

@@ -1,4 +1,4 @@
-# 备份管理合同（删除、批量删除与保留规则）
+# 备份管理合同
 
 > 来源任务：`.trellis/tasks/archive/2026-11/11-06-settings-page-and-user-menu`（`design.md` §1、§1b、§1c）。备份的生成、调度、校验与恢复见
 > [部署环境与 CI 合同](./deployment-environment-contracts.md)“环境与资产”。
@@ -30,7 +30,7 @@
 - **规则文件**：备份目录里的 `.roomusic-backup-retention.json`（`{"version": 1, "keep_days", "keep_count", "saved_at"}`，0600，临时文件 + rename 原子替换）。
   不放数据库：恢复数据库不会把规则改回旧值；迁移前备份时新表可能还没建。不存在时有效规则是 `{keep_days: ROOMUSIC_BACKUP_KEEP_DAYS, keep_count: null}`。
   文件损坏（JSON 错、版本错、缺键、超范围、超 4096 字节、非普通文件）时**不回退**环境变量：Overview 的 `retention` 为 `null`，自动清理跳过并记 `backup.retention_unreadable`。
-- **清理算法** `retentionPlan(files, rule, now)`：文件按新到旧；第一份永远保留；其余“严格早于 now − N 天”或“下标 ≥ M”任一成立就删；四种来源一起计。
+- **清理算法** `retentionPlan(files, rule, now)`：文件按新到旧；第一份永远保留；其余“严格早于 now − N 天”或“下标 ≥ M”任一成立就删；所有来源一起计。
   备份成功后的 `retain()` 与 `SaveRetention` 共用它，并由 `retentionMu` 串行；与手动删除、CLI 进程不加锁，`ENOENT` 静默跳过。
 - **保存语义（D6）**：在同一临界区内算计划；计划非空且 `confirm` 不是 `true` 时返回 `{"confirmation_required": true, "deletions": n}`，
   **不写规则文件、不删任何文件**；否则写规则文件，再按那一刻的计划清理，返回 `{"confirmation_required": false, "deleted", "failed", "overview"}`。
@@ -80,3 +80,40 @@ if len(plan) > 0 && !confirm {
 }
 // 写规则文件，再按这一刻的 plan 清理
 ```
+
+## 8. 网页恢复与启动
+
+以下路径相对于 `/api/v1/system/backups`。六个接口均要求管理员，五个写接口先校验同源。六个路由全部登记到管家排除表，并同步路由清单。
+
+| 方法与路径 | 成功响应 |
+| --- | --- |
+| `GET /{name}/restore` | 200，含 `name`、`created_at`、`size_bytes`、`backup_migration`、`current_migration`、`blocked_reason` |
+| `POST /{name}/restore` | 202 `{"requested_at":"…"}`，写出响应后触发有序停机与进程重启 |
+| `POST /uploads` | 体 `{"size_bytes":正整数}`，201 `{"id":"…","chunk_size":33554432}` |
+| `PUT /uploads/{id}?offset=N` | 原始分块字节，204 |
+| `POST /uploads/{id}/complete` | 200，已发布的 `File{name, source, created_at, size_bytes}` |
+| `DELETE /uploads/{id}` | 204，取消会话并删除临时文件 |
+
+- 网页只接受白名单中的普通文件。预览的创建时间取自 `pg_restore --list` 的归档头。迁移摘要为 `{version, rows}`，来自归档内的 `public.schema_migrations` 和当前数据库。时间以 UTC 的 RFC 3339 格式返回。预览的 `blocked_reason` 为 `null`、`newer_version` 或 `permission`。后者涵盖权限不足和维护库不可作为恢复目标。
+- 确认时重新检查文件、版本与权限，后台或 CLI 备份持锁时返回 409 `backup_busy`，已有请求时返回 409 `restore_pending`。请求写入备份目录后，当前进程关闭新备份入口，再关闭 HTTP 与数据库，通过 `syscall.Exec` 重新执行自身。
+- 备份目录的 `.roomusic-restore-state.json` 是独立的版本 1 状态文件。0600 临时文件写入后 fsync，rename 原子替换，再 fsync 目录；只读取普通文件，上限 64 KiB。阶段、结果、原因、文件名和时间须有效。状态文件不可读或无法持久化时停止启动，以免迁移覆盖现场。
+- 状态字段为 `version`、`name`、`backup_created_at`、`actor_id`、`requested_at`、`phase`、`safety_backup`（文件名，未生成时为 `null`）、`result`、`reason`、`finished_at`。新请求写 `requested`，同时将本次请求预览中的 `created_at` 保存为 `backup_created_at`。启动在迁移和监听 HTTP 前处理请求。进程内重启也等待 PostgreSQL 可连接，每次探测限时 3 秒，失败后隔 2 秒重试；取消启动会保留原阶段。校验文件，检查建库权限，每秒重查其他客户端连接，最多等 30 秒。完成安全备份后先持久化 `restoring` 和安全备份名，再删除旧库。
+- 成功记 `finished/restored`。改库前失败记 `finished/failed`；原因可为 `connections`、`safety_backup`、`permission`、`invalid_backup`、`newer_version` 或 `restore`。改库后失败，或启动时读到 `restoring`，使用安全备份直接重建（包括目标库已删除的情形）；成功记 `finished/rolled_back`、原因 `restore`。退回失败写 `blocked/failed`、原因 `rollback_failed`。此后每次启动都在迁移前退出，日志给出 `docker compose run --rm app restore <safety_backup>`。人工恢复须输入数据库名确认，复用已有安全备份。这次人工操作没有新生成的安全备份，完成记录的 `safety_backup` 为 `null`。导入及核验成功后才以 `actor_id=cli` 和实际使用的文件名写入 `finished/restored`，`backup_created_at` 取此次命令行恢复所用归档内的创建时间。
+- 概览的 `last_restore` 只在 `finished` 时返回 `{name, backup_created_at, requested_at, finished_at, result, reason, safety_backup}`；其余情况为 `null`。“最近恢复”使用 `backup_created_at`（UTC，RFC 3339）显示备份时间，上传的备份也使用归档内的时间。成功时 `reason` 为 `null`。网页“撤销”使用 `safety_backup` 指定的文件重新打开恢复确认。网页返回的 `requested_at` 与状态里的值一致，可用于关联等待中的请求。
+
+## 9. 备份上传
+
+- 每进程一个上传会话，随机 ID；建会话时检查 `statfs` 的可用空间。临时文件为 `.roomusic-upload-<id>.partial.dump`。未发布的文件不出现在列表。过期或取消时删除文件，进程异常退出后由现有的 24 小时临时文件清理规则处理。
+- 每块必须非空、最多 32 MiB、与已接收偏移一致，累计长度不得超过声明值。完整接收当前块后才推进偏移，传输中断可按原偏移重试。连续 30 分钟无新块则会话过期。
+- 完成时核对总长度、归档头和有效的 ROOMusic 迁移记录，校验失败删除文件。发布文件名为 `roomusic-<时间>-uploaded.dump`，来源 `uploaded`；列表下载、删除和保留规则使用上传完成时间，预览仍显示归档创建时间。上传文件参与保留份数与天数计算；上传成功不会推迟下一次数据库备份。旧版本忽略这些文件。
+
+| 错误情况 | 接口响应 |
+| --- | --- |
+| 文件不存在或名字非法、文件无效 | 404 `backup_not_found`、422 `invalid_backup` |
+| 网页恢复版本过新、无建库权限 | 409 `newer_version`、409 `permission` |
+| 备份进行中、恢复请求已提交 | 409 `backup_busy`、409 `restore_pending` |
+| 上传会话忙、会话不存在或过期 | 409 `backup_upload_busy`、404 `backup_upload_not_found` |
+| 空间不足、备份目录不可写 | 507 `insufficient_storage`、503 `backup_directory_not_writable` |
+| 分块超过上限、偏移不匹配 | 413 `chunk_too_large`、409 `offset_mismatch` |
+| 未收齐即完成、大小或偏移无效 | 409 `upload_incomplete`、400 `invalid_input` |
+| 请求 JSON 不合法、应用未提供重启回调 | 400 `invalid_json`、503 `restart_unavailable` |

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -82,23 +82,7 @@ func (s *Service) writeRetention(rule Retention) error {
 			return ErrNotWritable
 		}
 	}
-	file, err := os.CreateTemp(s.settings.Directory, retentionName+".tmp-*")
-	if err != nil {
-		return ErrNotWritable
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	stored := diskRetention{Version: 1, Retention: rule, SavedAt: s.now().UTC()}
-	if json.NewEncoder(file).Encode(stored) != nil || file.Sync() != nil || file.Close() != nil {
-		return ErrNotWritable
-	}
-	if os.Rename(file.Name(), filepath.Join(s.settings.Directory, retentionName)) != nil {
-		return ErrNotWritable
-	}
-	if syncDirectory(s.settings.Directory) != nil {
-		return ErrNotWritable
-	}
-	return nil
+	return s.writeJSONState(retentionName, diskRetention{Version: 1, Retention: rule, SavedAt: s.now().UTC()})
 }
 
 // retentionPlan 接受 listFiles 的完整有序结果，始终保留第一份，严格早于截止时间才算过期。
@@ -160,7 +144,7 @@ func retentionLogValue(value *int) any {
 	return *value
 }
 
-func (s *Service) retain() {
+func (s *Service) retain(published ...string) {
 	s.retentionMu.Lock()
 	defer s.retentionMu.Unlock()
 	rule, err := s.effectiveRetention()
@@ -173,7 +157,10 @@ func (s *Service) retain() {
 		s.logger.Warn("无法清理过期备份", "event", "backup.retention_failed")
 		return
 	}
-	_, _, _ = s.applyRetention(context.Background(), retentionPlan(files, rule, s.now()), "backup")
+	plan := retentionPlan(files, rule, s.now())
+	// 同秒发布或时钟回拨时也保留刚发布的文件，尤其是即将用于退回的安全备份。
+	plan = slices.DeleteFunc(plan, func(f File) bool { return slices.Contains(published, f.Name) })
+	_, _, _ = s.applyRetention(context.Background(), plan, "backup")
 }
 
 func (s *Service) applyRetention(ctx context.Context, plan []File, trigger string) (deleted, failed int, err error) {

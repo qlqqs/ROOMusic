@@ -10,6 +10,12 @@ import (
 
 // Exclusions 用主路由表的注册模式标识入口，路径参数的实际值不参与判断。
 var Exclusions = map[string]string{
+	"GET /api/v1/system/backups/{name}/restore":         "备份恢复与上传由管理员在设置页操作",
+	"POST /api/v1/system/backups/{name}/restore":        "备份恢复与上传由管理员在设置页操作",
+	"POST /api/v1/system/backups/uploads":               "备份恢复与上传由管理员在设置页操作",
+	"PUT /api/v1/system/backups/uploads/{id}":           "备份恢复与上传由管理员在设置页操作",
+	"POST /api/v1/system/backups/uploads/{id}/complete": "备份恢复与上传由管理员在设置页操作",
+	"DELETE /api/v1/system/backups/uploads/{id}":        "备份恢复与上传由管理员在设置页操作",
 	"/":                             "前端页面由浏览器访问",
 	"/rest/":                        "Subsonic 客户端协议入口",
 	"/api/v1/mcp":                   "MCP 客户端协议入口",

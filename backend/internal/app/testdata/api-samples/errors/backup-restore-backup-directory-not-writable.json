@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "backup_directory_not_writable",
+      "message": "无法写入备份目录。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 503
+}

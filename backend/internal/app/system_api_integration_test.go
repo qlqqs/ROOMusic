@@ -222,8 +222,13 @@ func systemRequireMissing(t *testing.T, dir string, names ...string) {
 
 func systemDecode[T any](t *testing.T, response *httptest.ResponseRecorder) T {
 	t.Helper()
-	if response.Code != 200 || response.Header().Get("Content-Type") != "application/json" {
-		t.Fatalf("应返回200 JSON：%d %s", response.Code, response.Body.String())
+	return systemDecodeStatus[T](t, response, http.StatusOK)
+}
+
+func systemDecodeStatus[T any](t *testing.T, response *httptest.ResponseRecorder, status int) T {
+	t.Helper()
+	if response.Code != status || response.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("应返回 HTTP %d JSON：%d %s", status, response.Code, response.Body.String())
 	}
 	var result T
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {

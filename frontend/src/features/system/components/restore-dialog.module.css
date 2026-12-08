@@ -1,0 +1,108 @@
+.summary {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/*
+ * 时间线：左端备份时间（实心金点，带一圈淡光），右端现在（空心墨点），中间是会被替换的时段：
+ * 浅金底上加金色细斜纹（与计量条的条纹同一做法），不用新颜色。
+ */
+.timeline {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--space-1) 2px 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  height: 14px;
+}
+
+.from,
+.now {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.from {
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.now {
+  border: 2px solid var(--text-primary);
+  background: var(--color-surface);
+}
+
+.span {
+  flex: 1;
+  height: 6px;
+  margin: 0 6px;
+  border-radius: var(--radius-pill);
+  background:
+    repeating-linear-gradient(-45deg, var(--color-accent-400) 0 2px, transparent 2px 5px),
+    color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.caption {
+  margin-top: -2px;
+  color: var(--text-accent);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+  text-align: center;
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+.ends b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-primary);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.ends > :last-child {
+  text-align: end;
+}
+
+.notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--color-divider);
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+  list-style: none;
+}
+
+.notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.notes svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+@media (forced-colors: active) {
+  .span {
+    background: CanvasText;
+  }
+}

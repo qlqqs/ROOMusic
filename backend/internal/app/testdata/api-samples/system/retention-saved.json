@@ -12,6 +12,7 @@
           "source": "scheduled"
         }
       ],
+      "last_restore": null,
       "retention": {
         "keep_count": 1,
         "keep_days": 30

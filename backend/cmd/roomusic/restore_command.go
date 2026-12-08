@@ -29,12 +29,20 @@ func runRestore(ctx context.Context, args []string, env backupCommandEnv) int {
 	}
 	defer session.Close()
 	preview := session.Preview
-	fmt.Fprintf(env.stdout, "备份文件：%s\n备份时间：%s（%s）\n大小：%s\n备份里的迁移版本：%s\n当前数据库的迁移版本：%s\n",
-		preview.Name, preview.CreatedAt.In(settings.Location).Format("2006-01-02 15:04"), settings.Location.String(), formatBackupSize(preview.SizeBytes), migrationVersion(preview.BackupMigrations), migrationVersion(preview.CurrentMigrations))
+	fmt.Fprintf(env.stdout, "备份文件：%s\n备份时间：%s（%s）\n大小：%s\n备份里的迁移版本：%s\n",
+		preview.Name, preview.CreatedAt.In(settings.Location).Format("2006-01-02 15:04"), settings.Location.String(), formatBackupSize(preview.SizeBytes), migrationVersion(preview.BackupMigrations))
+	if !session.RecoveringBlocked() {
+		fmt.Fprintf(env.stdout, "当前数据库的迁移版本：%s\n", migrationVersion(preview.CurrentMigrations))
+	}
 	if preview.NewerVersion {
 		fmt.Fprintln(env.stdout, "这份备份来自更新的版本，恢复后用对应版本的镜像启动。")
 	}
-	fmt.Fprintf(env.stdout, "恢复会用这份备份覆盖数据库 %s，覆盖前会先备份当前数据库。\n输入数据库名 %s 确认：", preview.Database, preview.Database)
+	if session.RecoveringBlocked() {
+		fmt.Fprintf(env.stdout, "恢复会覆盖数据库 %s，并保留已有的恢复前备份。\n", preview.Database)
+	} else {
+		fmt.Fprintf(env.stdout, "恢复会用这份备份覆盖数据库 %s，覆盖前会先备份当前数据库。\n", preview.Database)
+	}
+	fmt.Fprintf(env.stdout, "输入数据库名 %s 确认：", preview.Database)
 	confirmation := make(chan string, 1)
 	go func() {
 		line, _ := bufio.NewReader(io.LimitReader(env.stdin, 4096)).ReadString('\n')
@@ -61,6 +69,7 @@ func runRestore(ctx context.Context, args []string, env backupCommandEnv) int {
 			fmt.Fprintf(env.stdout, "%s：%d 行\n", table.Name, table.Rows)
 		}
 	}
+
 	fmt.Fprintln(env.stdout, "已恢复。启动 app：docker compose up -d --wait")
 	return 0
 }

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "backup_upload_not_found",
+      "message": "上传已结束或已过期。请重新上传。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 404
+}

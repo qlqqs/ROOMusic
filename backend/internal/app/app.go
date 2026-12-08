@@ -107,6 +107,7 @@ type App struct {
 type Option func(*options)
 
 type options struct {
+	requestRestart      func()
 	updateCheckVersion  string
 	fingerprinter       *fingerprint.Fingerprinter
 	acoustid            acoustid.Options
@@ -170,6 +171,9 @@ func WithLoginThrottle(throttle *identity.LoginThrottle) Option {
 func WithAnalysis(analyzer *analysis.Analyzer) Option {
 	return func(settings *options) { settings.analysis = analyzer }
 }
+
+// WithBackupRestart 在网页恢复请求持久化后通知进程有序重启。
+func WithBackupRestart(restart func()) Option { return func(o *options) { o.requestRestart = restart } }
 
 // WithBackups 注入备份能力；不提供时不注册系统接口。
 func WithBackups(service *backup.Service) Option { return func(o *options) { o.backups = service } }
@@ -565,7 +569,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	devicesapi.New(guard, lanDevices).Register(mux)
 	dspsettingsapi.New(guard, dspSettingsService, dspsettingsapi.WithIRDeleter(zonesService)).Register(mux)
 	if assembly.backups != nil {
-		backupapi.New(assembly.backups, database, guard, lifecycle).Register(mux)
+		backupapi.New(assembly.backups, database, guard, lifecycle, assembly.requestRestart).Register(mux)
 	}
 	httpserver.RegisterAPIFallback(mux, httpserver.APINotFoundHandler(mux))
 	mux.Handle("/", web)
