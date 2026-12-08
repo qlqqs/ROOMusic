@@ -16,6 +16,10 @@ arm64 镜像为 fpcalc 附带 Debian 的 glibc 运行库（LGPL-2.1-or-later）�
 
 镜像里的 `/usr/share/doc/roomusic/` 放有 ROOMusic 的许可、本文件，以及 GPL-3.0 与 LGPL-2.1 的全文。
 
+## 源码里的解码器
+
+`backend/internal/playback/dsdio/dst` 移植自 FFmpeg 7.1.1 的 DST 解码器，Copyright (c) 2014 Peter Ross。原许可为 LGPL-2.1-or-later，依 LGPL-2.1 第 3 条改按 GPL-3.0 发布，随 ROOMusic 以 AGPL-3.0 分发。[FFmpeg 原始源码](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/libavcodec/dstdec.c)
+
 ## 源码里的数据
 
 | 数据 | 许可 | 位置 |

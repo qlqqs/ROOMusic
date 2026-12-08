@@ -8,12 +8,13 @@ import (
 )
 
 // Reader 在调用方提供的句柄上读取，不拥有句柄；Read 与 SeekByteFrame 不能并发调用。
-// 每次底层读取最多 4096 个字节帧，不按曲长分配内存。
+// 每批最多输出 4096 个字节帧；DST 解码和跳转缓存由本 Reader 持有。
 type Reader struct {
 	source   io.ReaderAt
 	layout   Layout
 	position int64
 	scratch  []byte
+	dst      *dstReader
 }
 
 func NewReader(source io.ReaderAt, layout Layout) (*Reader, error) {
@@ -23,7 +24,17 @@ func NewReader(source io.ReaderAt, layout Layout) (*Reader, error) {
 	if err := layout.validate(); err != nil {
 		return nil, err
 	}
-	return &Reader{source: source, layout: layout, scratch: make([]byte, 4096*layout.Channels)}, nil
+	r := &Reader{source: source, layout: layout}
+	if layout.Encoding == EncodingDST {
+		stream, err := newDSTReader(source, layout)
+		if err != nil {
+			return nil, err
+		}
+		r.dst = stream
+	} else {
+		r.scratch = make([]byte, 4096*layout.Channels)
+	}
+	return r, nil
 }
 
 // SeekByteFrame 使用绝对字节帧坐标，一帧含每声道各一个字节，允许恰好定位到 EOF。
@@ -61,7 +72,7 @@ func (r *Reader) Read(dst [][]byte) (n int, err error) {
 		if r.layout.Container == DSF {
 			count = min(count, r.layout.DSFBlockSize-int(r.position%int64(r.layout.DSFBlockSize)))
 		}
-		got, readErr := r.readFrames(count)
+		data, got, readErr := r.readFrames(count)
 		for ch := range dst {
 			stored := ch
 			if r.layout.ordered {
@@ -72,7 +83,7 @@ func (r *Reader) Read(dst [][]byte) (n int, err error) {
 				if r.layout.Container == DFF {
 					index = i*r.layout.Channels + stored
 				}
-				value := r.scratch[index]
+				value := data[index]
 				if r.layout.BitOrder == LSBFirst {
 					value = bits.Reverse8(value)
 				}
@@ -92,12 +103,15 @@ func (r *Reader) Read(dst [][]byte) (n int, err error) {
 	return n, nil
 }
 
-func (r *Reader) readFrames(count int) (int, error) {
+func (r *Reader) readFrames(count int) ([]byte, int, error) {
+	if r.dst != nil {
+		return r.dst.read(r.position, count)
+	}
 	l := r.layout
 	if l.Container == DFF {
 		start := l.DataStart + r.position*int64(l.Channels)
 		n, err := r.source.ReadAt(r.scratch[:count*l.Channels], start)
-		return n / l.Channels, payloadReadError(n, count*l.Channels, err)
+		return r.scratch, n / l.Channels, payloadReadError(n, count*l.Channels, err)
 	}
 	block := int64(l.DSFBlockSize)
 	group := r.position / block
@@ -125,7 +139,7 @@ func (r *Reader) readFrames(count int) (int, error) {
 			}
 		}
 	}
-	return got, firstErr
+	return r.scratch, got, firstErr
 }
 
 func payloadReadError(n, want int, err error) error {

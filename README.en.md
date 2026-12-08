@@ -153,7 +153,7 @@ LAN devices are enabled by the admin, who also decides whether members share the
 
 ### Supported formats
 
-FLAC, ALAC and AAC (.m4a), MP3, Ogg Vorbis, Opus, WAV, AIFF, APE, WavPack, DSD (DSF/DFF), and CUE sheets.
+FLAC, ALAC and AAC (.m4a), MP3, Ogg Vorbis, Opus, WAV, AIFF, APE, WavPack, DSD (DSF and DFF, including DST-compressed DFF), and CUE sheets.
 
 ## Quick start
 

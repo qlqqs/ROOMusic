@@ -2,10 +2,13 @@ package dsdio
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math/bits"
 )
+
+const dffHeaderSize = 12
 
 // Chunk 描述 DFF 的一个负载范围；End 不含偶数字节对齐的填充。
 type Chunk struct {
@@ -23,30 +26,42 @@ func WalkDFFChunks(reader io.ReaderAt, start, end int64, visit func(Chunk) error
 		if count >= 10000 {
 			return fmt.Errorf("too many DFF chunks")
 		}
-		if end-position < 12 {
-			return fmt.Errorf("truncated DFF chunk header")
-		}
-		var header [12]byte
-		if _, err := reader.ReadAt(header[:], position); err != nil {
-			return fmt.Errorf("read DFF chunk header: %w", err)
-		}
-		position += 12
-		length := binary.BigEndian.Uint64(header[4:12])
-		if length > uint64(end-position) {
-			return fmt.Errorf("DFF chunk exceeds parent")
-		}
-		chunkEnd := position + int64(length)
-		padding := int64(length & 1)
-		if padding > end-chunkEnd {
-			return fmt.Errorf("truncated DFF chunk padding")
-		}
-		if err := visit(Chunk{ID: string(header[:4]), Start: position, End: chunkEnd}); err != nil {
+		chunk, err := readDFFChunk(reader, position, end)
+		if err != nil {
 			return err
 		}
-		position = chunkEnd + padding
+		if err := visit(chunk); err != nil {
+			return err
+		}
+		position = chunk.next()
 	}
 	return nil
 }
+
+func readDFFChunk(reader io.ReaderAt, position, end int64) (Chunk, error) {
+	var header [dffHeaderSize]byte
+	if end-position < int64(len(header)) {
+		return Chunk{}, fmt.Errorf("truncated DFF chunk header: %w", io.ErrUnexpectedEOF)
+	}
+	n, err := reader.ReadAt(header[:], position)
+	if err := payloadReadError(n, len(header), err); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return Chunk{}, fmt.Errorf("truncated DFF chunk header: %w", err)
+		}
+		return Chunk{}, fmt.Errorf("read DFF chunk header: %w", err)
+	}
+	start := position + int64(len(header))
+	length := binary.BigEndian.Uint64(header[4:])
+	if length > uint64(end-start) {
+		return Chunk{}, fmt.Errorf("DFF chunk exceeds parent: %w", io.ErrUnexpectedEOF)
+	}
+	if int64(length&1) > end-start-int64(length) {
+		return Chunk{}, fmt.Errorf("truncated DFF chunk padding: %w", io.ErrUnexpectedEOF)
+	}
+	return Chunk{ID: string(header[:4]), Start: start, End: start + int64(length)}, nil
+}
+
+func (c Chunk) next() int64 { return c.End + ((c.End - c.Start) & 1) }
 
 func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 	var header [16]byte
@@ -62,6 +77,7 @@ func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 	}
 	layout := Layout{Container: DFF, ContainerEnd: 12 + int64(length), BitOrder: MSBFirst}
 	var foundVersion, foundProperties, foundAudio bool
+	var audioEncoding Encoding
 	err := WalkDFFChunks(reader, 16, layout.ContainerEnd, func(chunk Chunk) error {
 		switch chunk.ID {
 		case "FVER":
@@ -94,11 +110,19 @@ func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 				return err
 			}
 			foundProperties = true
-		case "DST ":
-			return &UnsupportedEncodingError{Encoding: "DST"}
-		case "DSD ":
+		case "DSTI":
+			layout.DSTIndex = chunk
+		case "DST ", "DSD ":
 			if foundAudio {
 				return fmt.Errorf("duplicate DFF audio chunk")
+			}
+			if chunk.ID == "DST " {
+				audioEncoding = EncodingDST
+				frames, err := readDSTFrameInfo(reader, chunk)
+				if err != nil {
+					return err
+				}
+				layout.DSTFrames = frames
 			}
 			layout.DataStart, layout.DataEnd = chunk.Start, chunk.End
 			foundAudio = true
@@ -111,10 +135,17 @@ func probeDFF(reader io.ReaderAt, size int64) (Layout, error) {
 	if !foundVersion || !foundProperties || !foundAudio {
 		return Layout{}, fmt.Errorf("missing DFF audio chunks")
 	}
-	if (layout.DataEnd-layout.DataStart)%int64(layout.Channels) != 0 {
-		return Layout{}, fmt.Errorf("incomplete DFF byte frame")
+	if audioEncoding != layout.Encoding {
+		return Layout{}, fmt.Errorf("DFF compression and audio chunk disagree")
 	}
-	layout.Samples = payloadSamples((layout.DataEnd - layout.DataStart) / int64(layout.Channels))
+	if layout.Encoding == EncodingDST {
+		layout.Samples = uint64(layout.DSTFrames) * uint64(layout.Rate/75)
+	} else {
+		if (layout.DataEnd-layout.DataStart)%int64(layout.Channels) != 0 {
+			return Layout{}, fmt.Errorf("incomplete DFF byte frame")
+		}
+		layout.Samples = payloadSamples((layout.DataEnd - layout.DataStart) / int64(layout.Channels))
+	}
 	if err := layout.validate(); err != nil {
 		return Layout{}, err
 	}
@@ -161,13 +192,15 @@ func readDFFProperties(reader io.ReaderAt, start, end int64, layout *Layout) err
 			if _, err := reader.ReadAt(data[:], chunk.Start); err != nil {
 				return err
 			}
-			if string(data[:4]) == "DST " {
-				return &UnsupportedEncodingError{Encoding: "DST"}
-			}
 			if int64(data[4]) > size-5 {
 				return fmt.Errorf("truncated DFF compression name")
 			}
-			if string(data[:4]) != "DSD " {
+			switch string(data[:4]) {
+			case "DST ":
+				layout.Encoding = EncodingDST
+			case "DSD ":
+				layout.Encoding = EncodingDSD
+			default:
 				return &UnsupportedEncodingError{Encoding: string(data[:4])}
 			}
 			foundCompression = true
@@ -181,6 +214,27 @@ func readDFFProperties(reader io.ReaderAt, start, end int64, layout *Layout) err
 		return fmt.Errorf("missing DFF sound properties")
 	}
 	return nil
+}
+
+const dstFrameInfoSize = 6
+
+func readDSTFrameInfo(source io.ReaderAt, parent Chunk) (uint32, error) {
+	chunk, err := readDFFChunk(source, parent.Start, parent.End)
+	if err != nil {
+		return 0, err
+	}
+	var data [dstFrameInfoSize]byte
+	if chunk.ID != "FRTE" || chunk.End-chunk.Start != int64(len(data)) {
+		return 0, fmt.Errorf("invalid DST frame information")
+	}
+	n, err := source.ReadAt(data[:], chunk.Start)
+	if err := payloadReadError(n, len(data), err); err != nil {
+		return 0, err
+	}
+	if binary.BigEndian.Uint16(data[4:]) != 75 {
+		return 0, fmt.Errorf("invalid DST frame rate")
+	}
+	return binary.BigEndian.Uint32(data[:4]), nil
 }
 
 func setDFFChannelOrder(layout *Layout, ids []byte) {
