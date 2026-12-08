@@ -60,9 +60,9 @@ func TestPostgreSQLArtistGraphKnownNamesMatchesSingleLookups(t *testing.T) {
 			t.Fatalf("发布版本 %d 的批量命中 = %v，期望 %v，错误 %v", publishedVersion, got, want, err)
 		}
 		for _, name := range names {
-			known, err := artistgraph.KnownName(f.ctx, f.tx, name)
-			if err != nil || known != got[name] {
-				t.Errorf("发布版本 %d 中 %q 的单名命中 = %t，批量命中 = %t，错误 %v", publishedVersion, name, known, got[name], err)
+			known, err := artistgraph.KnownNames(f.ctx, f.tx, []string{name})
+			if err != nil || known[name] != got[name] {
+				t.Errorf("发布版本 %d 中 %q 的单名命中 = %t，批量命中 = %t，错误 %v", publishedVersion, name, known[name], got[name], err)
 			}
 		}
 	}

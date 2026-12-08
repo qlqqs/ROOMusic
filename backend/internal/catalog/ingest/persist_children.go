@@ -76,61 +76,57 @@ func (c *trackChildren) add(trackID string, o SourceObservation, creditNames map
 }
 
 func (c *trackChildren) persist(ctx context.Context, tx *sql.Tx, scanID string, ids []string) error {
-	return persistChildSets(ctx, tx, ids, []childSet{
-		{table: "track_observations", columns: "track_id,field_name,value,source_kind,inferred",
-			same: `o.track_id=n.track_id AND o.field_name IS NOT DISTINCT FROM n.field_name
-				AND o.value IS NOT DISTINCT FROM n.value AND o.source_kind=n.source_kind AND o.inferred=n.inferred`,
-			rows: c.observations, count: len(c.observations), scanID: scanID},
-		{table: "track_identifiers", columns: "track_id,kind,value,ordinal",
-			same: "(o.track_id,o.kind,o.value,o.ordinal)=(n.track_id,n.kind,n.value,n.ordinal)", rows: c.identifiers, count: len(c.identifiers)},
-		{table: "track_file_ids", columns: "track_id,key,value,ordinal",
-			same: "(o.track_id,o.key,o.value,o.ordinal)=(n.track_id,n.key,n.value,n.ordinal)", rows: c.fileIDs, count: len(c.fileIDs)},
-		{table: "track_credits", columns: "track_id,role,name,detail,source,position",
-			same: `(o.track_id,o.role,o.name,o.source,o.position)=(n.track_id,n.role,n.name,n.source,n.position)
-				AND o.detail IS NOT DISTINCT FROM n.detail`, rows: c.credits, count: len(c.credits)},
-		{table: "artist_tag_evidence", columns: "track_id,role,tag_key,occurrence_index,raw_value,source_kind",
-			same: `(o.track_id,o.role,o.tag_key,o.occurrence_index,o.raw_value,o.source_kind)=
-				(n.track_id,n.role,n.tag_key,n.occurrence_index,n.raw_value,n.source_kind)`, rows: c.evidence, count: len(c.evidence)},
-	})
-}
-
-// 表名、列名及比较条件由上面的五个固定表定义给出，所有扫描值都走绑定参数。
-type childSet struct {
-	table, columns, same string
-	rows                 any
-	count                int
-	scanID               string
-}
-
-func persistChildSets(ctx context.Context, tx *sql.Tx, ids []string, sets []childSet) error {
-	for _, set := range sets {
-		if set.count == 0 {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+set.table+" WHERE track_id=ANY($1::uuid[])", ids); err != nil {
-				return err
-			}
-			continue
-		}
-		data, err := json.Marshal(set.rows)
-		if err != nil {
-			return err
-		}
-		incoming := "jsonb_populate_recordset(NULL::" + set.table + ",$1::jsonb) n"
-		_, err = tx.ExecContext(ctx, "DELETE FROM "+set.table+` o WHERE o.track_id=ANY($2::uuid[])
-			AND NOT EXISTS (SELECT FROM `+incoming+" WHERE "+set.same+")", data, ids)
-		if err != nil {
-			return err
-		}
-		columns, values := set.columns, set.columns
-		args := []any{data}
-		if set.scanID != "" {
-			columns += ",scan_run_id"
-			values += ",$2::uuid"
-			args = append(args, set.scanID)
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO "+set.table+"("+columns+") SELECT "+values+
-			" FROM "+incoming+" WHERE NOT EXISTS (SELECT FROM "+set.table+" o WHERE "+set.same+")", args...); err != nil {
-			return err
-		}
+	if err := persistChildRows(ctx, tx, ids, c.observations, scanID,
+		"track_observations", "track_id,field_name,value,source_kind,inferred",
+		`o.track_id=n.track_id AND o.field_name IS NOT DISTINCT FROM n.field_name
+				AND o.value IS NOT DISTINCT FROM n.value AND o.source_kind=n.source_kind AND o.inferred=n.inferred`); err != nil {
+		return err
 	}
-	return nil
+	if err := persistChildRows(ctx, tx, ids, c.identifiers, "",
+		"track_identifiers", "track_id,kind,value,ordinal",
+		"(o.track_id,o.kind,o.value,o.ordinal)=(n.track_id,n.kind,n.value,n.ordinal)"); err != nil {
+		return err
+	}
+	if err := persistChildRows(ctx, tx, ids, c.fileIDs, "",
+		"track_file_ids", "track_id,key,value,ordinal",
+		"(o.track_id,o.key,o.value,o.ordinal)=(n.track_id,n.key,n.value,n.ordinal)"); err != nil {
+		return err
+	}
+	if err := persistChildRows(ctx, tx, ids, c.credits, "",
+		"track_credits", "track_id,role,name,detail,source,position",
+		`(o.track_id,o.role,o.name,o.source,o.position)=(n.track_id,n.role,n.name,n.source,n.position)
+				AND o.detail IS NOT DISTINCT FROM n.detail`); err != nil {
+		return err
+	}
+	return persistChildRows(ctx, tx, ids, c.evidence, "",
+		"artist_tag_evidence", "track_id,role,tag_key,occurrence_index,raw_value,source_kind",
+		`(o.track_id,o.role,o.tag_key,o.occurrence_index,o.raw_value,o.source_kind)=
+				(n.track_id,n.role,n.tag_key,n.occurrence_index,n.raw_value,n.source_kind)`)
+}
+
+// 表名、列名及比较条件由上面的五个固定调用给出，扫描值通过参数绑定。
+func persistChildRows[T any](ctx context.Context, tx *sql.Tx, ids []string, rows []T, scanID, table, columns, same string) error {
+	if len(rows) == 0 {
+		_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE track_id=ANY($1::uuid[])", ids)
+		return err
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	incoming := "jsonb_populate_recordset(NULL::" + table + ",$1::jsonb) n"
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+` o WHERE o.track_id=ANY($2::uuid[])
+			AND NOT EXISTS (SELECT FROM `+incoming+" WHERE "+same+")", data, ids); err != nil {
+		return err
+	}
+	values := columns
+	args := []any{data}
+	if scanID != "" {
+		columns += ",scan_run_id"
+		values += ",$2::uuid"
+		args = append(args, scanID)
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+"("+columns+") SELECT "+values+
+		" FROM "+incoming+" WHERE NOT EXISTS (SELECT FROM "+table+" o WHERE "+same+")", args...)
+	return err
 }

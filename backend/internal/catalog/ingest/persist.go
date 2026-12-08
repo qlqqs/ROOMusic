@@ -131,7 +131,6 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 	if err = tracks.persist(ctx, tx, scanID, rootID); err != nil {
 		return savedCandidate{}, err
 	}
-	trackIDs := tracks.ids
 	// 除本候选的扫描碟，也清掉因来源文件搬进目标目录而刚被腾空的并入碟。
 	// planned_release_id 只由 allocateReleases 写在获胜候选自己的暂存行上，限定本候选键与原条件等价，
 	// 并能走候选键索引；不限定时子查询按顺序扫描整张暂存表，大曲库下每个候选都触发 JIT 编译。
@@ -194,11 +193,11 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		return savedCandidate{}, err
 	}
 	affected := append(previousReleases, releaseID)
-	if err := feedback.includeWritten(ctx, tx, releaseID, trackIDs); err != nil {
+	if err := feedback.includeWritten(ctx, tx, releaseID, tracks.ids); err != nil {
 		return savedCandidate{}, err
 	}
 	return savedCandidate{ReleaseID: releaseID, Changes: projections.Changes{
-		Releases: affected, ArtistReleases: affected, SearchReleases: affected, SearchTracks: trackIDs, VisibilityTracks: visibility,
+		Releases: affected, ArtistReleases: affected, SearchReleases: affected, SearchTracks: tracks.ids, VisibilityTracks: visibility,
 	}}, nil
 }
 

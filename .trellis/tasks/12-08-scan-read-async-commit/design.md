@@ -2,16 +2,16 @@
 
 ## 一、读取阶段与暂存（工作包 A）
 
-### 迁移 0167
+### 迁移 0168_scan_staging_unlogged
 
 ```sql
 ALTER TABLE scan_observations SET UNLOGGED;
 CREATE INDEX scan_observations_artwork_scope_idx ON scan_observations
-    (scan_run_id, root_id, organization_scope, (observation->>'artwork_scope'))
-    WHERE observation ? 'artwork' OR observation ? 'artwork_deferred';
+    (scan_run_id, root_id, organization_scope, md5(observation->>'artwork_scope'))
+    WHERE (observation ? 'artwork' OR observation ? 'artwork_deferred');
 ```
 
-- 表达式和 WHERE 条件必须与 `ingest.StageObservation` 中 EXISTS 查询的写法逐字对应，否则规划器不会用这个索引。实现时先用 EXPLAIN 核对计划。
+- 部分索引只包含已暂存内嵌封面或延迟读取内嵌封面的行，用 `md5` 摘要作为封面范围的定长索引键。`ingest.StageObservation` 的 EXISTS 查询按相同表达式和条件查找，再核对完整的 `artwork_scope`，避免摘要碰撞造成误命中。
 - down 迁移：先删索引，再 `SET LOGGED`。
 - `SET UNLOGGED` 会重写整张表。正常情况下，没有扫描在跑时暂存表是空的，迁移成本可以忽略。
 - 外键：`scan_observations` 引用 `scan_runs`、`library_roots`，不被别的表引用。PostgreSQL 允许不写日志的表引用写日志的表。实现时先确认没有反向引用。

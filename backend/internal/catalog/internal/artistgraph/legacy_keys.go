@@ -242,12 +242,6 @@ func UpgradeLegacyKeyBatch(ctx context.Context, tx *sql.Tx, after string) (strin
 	return next, nil
 }
 
-// KnownName 在发行写事务中核对单个完整艺名。
-func KnownName(ctx context.Context, tx *sql.Tx, raw string) (bool, error) {
-	known, err := KnownNames(ctx, tx, []string{raw})
-	return known[raw], err
-}
-
 // KnownNames 批量核对完整名字键和主名、别名的搜索投影，返回命中的原始拼写。
 func KnownNames(ctx context.Context, tx *sql.Tx, names []string) (map[string]bool, error) {
 	if len(names) == 0 {
@@ -293,6 +287,7 @@ func KnownNames(ctx context.Context, tx *sql.Tx, names []string) (map[string]boo
 			AND replace(k.normalized_key,' ','')=replace(w.key,' ','')
 		UNION ALL SELECT s.normalized_value FROM artist_search_names s
 			WHERE NOT w.known AND s.manual_alias_id IS NULL
+			AND (NOT w.published OR w.variants IS NULL)
 			AND ((NOT w.published AND s.normalization_version=1) OR (w.variants IS NULL AND s.normalization_version=$2))
 			AND replace(s.normalized_value,' ','')=replace(w.key,' ','')
 	) m ON true`, data, textnorm.Version)
