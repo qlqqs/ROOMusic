@@ -64,3 +64,33 @@
 ### Next Steps
 
 - 发版时写升级注意：0168 UNLOGGED、异步提交、全量扫描不再修复未变专辑投影
+
+
+## Session 121: DFF 支持 DST 压缩
+<!-- trellis-session: v=2 fp=5e406be2ed807adf -->
+
+**Date**: 2026-12-08
+**Task**: DFF 支持 DST 压缩
+**Branch**: `main`
+
+### Summary
+
+Go 内置 DST 解码（移植 FFmpeg dstdec），DFF 的 DST 文件可扫描入库、播放、跳转、CUE 与分析；测试编码器经 FFmpeg 交叉验证；立体声 DSD64 9.5 倍实时；.dff 解析版本不变，旧的不支持文件下次扫描自动入库
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5cc9a3ed` | feat(dsd): 内置 DST 解码，DFF 支持 DST 压缩 |
+| `b737d9bd` | test(dsd): 测试用 DST 编码器与 FFmpeg 交叉验证 |
+| `b4a2d5b1` | test(dsd): DST 往返、读取跳转、扫描补扫、PCM 一致与解码基准 |
+| `4bf1aa5c` | refactor(dsd): DST 容器逻辑集中、样本数与指纹类型规则各归一处 |
+| `75ed869f` | docs(spec): DSD 合同写明 DST 解码、帧定位与补扫 |
+| `a3a9c59d` | fix(dsd): 撤回 .dff 解析版本升级，校验 DST 帧数上限 |
+| `44e50b5e` | docs(spec): 补扫不靠解析版本 |
+| `201f9b24` | test(dsd): DST 坏帧重读、帧数上限与 PCM 层坏帧报错 |
+| `a52ed6f6` | chore(task): 12-08-dff-dst-decode 规划与实施记录 |
+
+### Status
+
+[OK] **Completed**
