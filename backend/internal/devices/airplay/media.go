@@ -24,15 +24,16 @@ import (
 )
 
 type mediaSession struct {
-	client, event     *rtsp.Client
-	events            chan error
-	transport         *rtp.Transport
-	protocol, uri, id string
-	fallback          error
-	rate, depth       int
-	clock             *ptp.Client
-	peer              netip.Addr
-	anchorUnsupported bool
+	client, event             *rtsp.Client
+	events                    chan error
+	transport                 *rtp.Transport
+	protocol, uri, id         string
+	fallback                  error
+	rate, depth               int
+	clock                     *ptp.Client
+	peer                      netip.Addr
+	anchorUnsupported         bool
+	groupLatency, soloLatency uint32
 }
 
 type SenderConfig struct {
@@ -40,6 +41,8 @@ type SenderConfig struct {
 	Credentials          *CredentialStore
 	PTP                  *ptp.Client
 	RequiredPTP          bool
+	// 组成员失锁后由组协调器在重建期间停止分发旧包。
+	GroupMember bool
 }
 
 func openMedia(ctx context.Context, d Device, cfg SenderConfig) (*mediaSession, error) {
@@ -95,6 +98,7 @@ func openMedia(ctx context.Context, d Device, cfg SenderConfig) (*mediaSession, 
 		return nil, errors.Join(fallback, err)
 	}
 	m.fallback = fallback
+	m.groupLatency = m.transport.LatencyFrames()
 	return m, nil
 }
 
@@ -117,7 +121,7 @@ func newMedia(ctx context.Context, address, protocol string, cfg SenderConfig) (
 		return nil, err
 	}
 	endpoint, _ := netip.ParseAddrPort(address)
-	t, err := rtp.New(c.LocalAddr(), endpoint.Addr(), cfg.SampleRate, cfg.BitDepth)
+	t, err := rtp.New(c.LocalAddr(), endpoint.Addr(), cfg.SampleRate, cfg.BitDepth, protocol == "raop")
 	if err != nil {
 		c.Close()
 		return nil, err
@@ -269,6 +273,11 @@ func (m *mediaSession) native(ctx context.Context, d Device, cfg SenderConfig, c
 	if err != nil {
 		return false, err
 	}
+	// 实时流协商的最小呈现延迟；没有返回覆盖值时沿用 SETUP 请求值。
+	m.groupLatency = uint32(m.rate / 4)
+	if n, ok := stream["latencyMin"].(uint64); ok && n > uint64(m.groupLatency) && n <= uint64(m.rate*2) {
+		m.groupLatency = uint32(n)
+	}
 	m.transport.Configure(uint16(audio), uint16(control), rtp.ChaCha(aead))
 	if clock != nil {
 		if err = m.waitClock(ctx); err != nil {
@@ -276,6 +285,14 @@ func (m *mediaSession) native(ctx context.Context, d Device, cfg SenderConfig, c
 		}
 	}
 	return false, nil
+}
+
+// 临时采用组延迟，退出编组后的下一次独立开流恢复此会话原先的值。
+func (m *mediaSession) setGroupLatency(frames uint32) {
+	if m.soloLatency == 0 {
+		m.soloLatency = m.transport.LatencyFrames()
+	}
+	m.transport.SetLatency(frames)
 }
 
 func (m *mediaSession) shutdown(teardown bool) error {

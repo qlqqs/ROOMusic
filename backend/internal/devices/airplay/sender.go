@@ -1,6 +1,7 @@
 package airplay
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -22,6 +23,10 @@ type Sender struct {
 	protocol, timing  string
 	fallback          error
 	fallbacks         chan error
+	groupClockLoss    chan error
+	rebuilding        bool
+	lostClock         *mediaSession
+	soloPackets       []SourcePacket
 	heartbeatFailures int
 	err               error
 	done              chan struct{}
@@ -29,6 +34,7 @@ type Sender struct {
 	paused, next      time.Time
 	pending, silence  []byte
 	sent, played      uint64
+	groupLatency      uint32
 	flights           []flight
 	vol               *float64
 	muted             bool
@@ -99,11 +105,15 @@ func (s *Sender) updatePlayed(now time.Time) {
 			break
 		}
 		elapsed := uint64(now.Sub(f.at)) * uint64(s.cfg.SampleRate) / uint64(time.Second)
-		s.played = min(f.first+elapsed, f.last)
+		s.played = max(s.played, min(f.first+elapsed, f.last))
 		if s.played < f.last {
 			break
 		}
 		s.flights = s.flights[1:]
+	}
+	for len(s.soloPackets) > 0 && s.soloPackets[0].First+uint64(s.soloPackets[0].Content) <= s.played {
+		s.soloPackets[0] = SourcePacket{}
+		s.soloPackets = s.soloPackets[1:]
 	}
 }
 
@@ -160,21 +170,124 @@ func (s *Sender) transmit(ctx context.Context, pcm []byte, content int) error {
 		case <-timer.C:
 		}
 	}
-	if err := s.media.rateAnchor(ctx, s.next); err != nil {
-		s.finish(err, false)
-		return err
-	}
-	if err := s.media.transport.Send(pcm, s.next); err != nil {
-		s.finish(err, false)
-		return err
-	}
 	s.updatePlayed(s.next)
+	return s.sendAt(ctx, pcm, s.next, content)
+}
+
+// SendAt 按组提供的本机时刻定锚，不等待发包时刻。content 不计尾包补入的静音帧。
+func (s *Sender) SendAt(ctx context.Context, pcm []byte, at time.Time, content int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.check(); err != nil {
+		return err
+	}
+	if !s.paused.IsZero() {
+		return errors.New("AirPlay 发送端已暂停")
+	}
+	if content < 0 || content > len(pcm)/(s.cfg.BitDepth/4) {
+		return errors.New("AirPlay 内容帧数无效")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.updatePlayed(time.Now())
+	return s.sendAt(ctx, pcm, at, content)
+}
+
+func (s *Sender) sendAt(ctx context.Context, pcm []byte, at time.Time, content int) error {
+	if err := s.media.rateAnchor(ctx, at); err != nil {
+		s.finish(err, false)
+		return err
+	}
+	if err := s.media.transport.Send(pcm, at); err != nil {
+		s.finish(err, false)
+		return err
+	}
 	if content > 0 {
-		s.flights = append(s.flights, flight{at: s.next.Add(s.media.transport.Latency()), first: s.sent, last: s.sent + uint64(content)})
+		s.flights = append(s.flights, flight{at: at.Add(s.media.transport.Latency()), first: s.sent, last: s.sent + uint64(content)})
+		if s.groupClockLoss == nil && !s.cfg.GroupMember {
+			s.soloPackets = append(s.soloPackets, SourcePacket{PCM: bytes.Clone(pcm), At: at, First: s.sent, Content: content})
+		}
 		s.sent += uint64(content)
 	}
-	s.next = s.next.Add(s.frameDuration(len(pcm) / (s.cfg.BitDepth / 4)))
+	s.next = at.Add(s.frameDuration(len(pcm) / (s.cfg.BitDepth / 4)))
 	return nil
+}
+
+// GroupLatency 返回当前会话支持的编组延迟（PCM 帧）。
+func (s *Sender) GroupLatency() uint32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.media == nil {
+		return 0
+	}
+	return s.media.groupLatency
+}
+
+func (s *Sender) SetLatency(frames uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.groupLatency = frames
+	if s.media != nil {
+		s.media.setGroupLatency(frames)
+	}
+}
+
+// Reanchor 让下一个外部定时包立即发送新的时钟映射。
+func (s *Sender) Reanchor(shift time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.media == nil {
+		return
+	}
+	if shift != 0 {
+		s.updatePlayed(time.Now())
+		for i := range s.flights {
+			s.flights[i].at = s.flights[i].at.Add(shift)
+		}
+	}
+	s.media.transport.Reanchor()
+}
+
+// SourcePacket 保存转为编组时单台已经发出但仍可能重发的源帧。
+type SourcePacket struct {
+	PCM     []byte
+	At      time.Time
+	First   uint64
+	Content int
+}
+
+// BeginGroup 把尾帧和发包时刻交给组。已有音频在途时保留原延迟。
+func (s *Sender) BeginGroup() (tail []byte, next time.Time, history []SourcePacket, latency uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tail = append([]byte(nil), s.pending...)
+	s.pending = s.pending[:0]
+	if s.media != nil {
+		s.groupLatency = s.media.groupLatency
+		if !s.next.IsZero() {
+			s.groupLatency = s.media.transport.LatencyFrames()
+		}
+		s.media.setGroupLatency(s.groupLatency)
+	}
+	s.updatePlayed(time.Now())
+	history, s.soloPackets = s.soloPackets, nil
+	s.groupClockLoss = make(chan error, 1)
+	return tail, s.next, history, s.groupLatency
+}
+
+// EndGroup 把同一会话交回单台定速器，未满一包的 PCM 继续拼接。
+func (s *Sender) EndGroup(tail []byte, history []SourcePacket, leaderDelay time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = append(s.pending[:0], tail...)
+	s.groupLatency = 0
+	s.groupClockLoss, s.lostClock = nil, nil
+	for i := range history {
+		history[i].At = history[i].At.Add(leaderDelay)
+	}
+	s.soloPackets = history
+	s.updatePlayed(time.Now())
 }
 
 // WritePCM 保留不足一包的尾帧，下一首的输入可以紧接同一个 RTP 包。
@@ -290,12 +403,15 @@ func (s *Sender) Resume(ctx context.Context) error {
 	if err := s.check(); err != nil {
 		return err
 	}
-	if s.media == nil {
+	if s.media == nil && !s.rebuilding {
 		m, err := openMedia(ctx, s.device, s.cfg)
 		if err != nil {
 			return err
 		}
 		s.media = m
+		if s.groupLatency > 0 {
+			m.setGroupLatency(max(s.groupLatency, m.groupLatency))
+		}
 		s.heartbeatFailures = 0
 		s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), m.fallback
 		if err = s.restoreControls(ctx, m); err != nil {
@@ -304,6 +420,9 @@ func (s *Sender) Resume(ctx context.Context) error {
 			return err
 		}
 		s.next = time.Time{}
+	}
+	if s.groupLatency > 0 && s.media != nil {
+		s.media.transport.Reanchor()
 	}
 	s.paused = time.Time{}
 	s.signal()
@@ -325,21 +444,71 @@ func (s *Sender) restoreControls(ctx context.Context, m *mediaSession) error {
 func (s *Sender) Flush(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.flush(ctx)
+}
+
+// 旧连接停止接收内容后，最后一个内容帧的呈现终点就是确定的切点。
+func (s *Sender) contentEnd() time.Time {
+	if len(s.flights) == 0 {
+		return time.Time{}
+	}
+	last := s.flights[len(s.flights)-1]
+	return last.at.Add(s.frameDuration(int(last.last - last.first)))
+}
+
+func waitContentEnd(ctx context.Context, end time.Time) error {
+	if delay := time.Until(end); delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return ctx.Err()
+}
+
+// FlushPlayed 保留已排入旧会话的全部内容，收到 FLUSH 应答后才允许重定锚。
+func (s *Sender) FlushPlayed(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := waitContentEnd(ctx, s.contentEnd()); err != nil {
+		return err
+	}
+	return s.flush(ctx)
+}
+
+func (s *Sender) flush(ctx context.Context) error {
 	if err := s.check(); err != nil {
 		return err
 	}
+	var end time.Time
 	if s.media != nil {
+		// FLUSH 可撤销接收端的队列。已经送到输出设备的样本（包括暂停静音）最迟在旧映射终点播完。
+		if (s.groupLatency != 0 || s.cfg.GroupMember) && !s.next.IsZero() {
+			end = s.next.Add(s.media.transport.Latency())
+		}
 		h := s.media.positionHeaders()
 		if _, err := s.media.command(ctx, "FLUSH", s.media.uri, h, nil); err != nil {
 			return err
 		}
 		s.media.transport.Flush()
+		if s.groupLatency == 0 && s.media.soloLatency != 0 {
+			s.media.transport.SetLatency(s.media.soloLatency)
+			s.media.soloLatency = 0
+		}
 	}
 	s.pending = s.pending[:0]
-	s.flights = nil
+	s.flights, s.soloPackets = nil, nil
 	s.played = s.sent
 	s.next = time.Time{}
-	return nil
+	return waitContentEnd(ctx, end)
+}
+
+// 编组的首个锚点由共同首包建立，暂停静音只能延续已有时间线。
+func (s *Sender) canSendPauseSilence() bool {
+	return !s.next.IsZero() || s.groupLatency == 0 && !s.cfg.GroupMember
 }
 
 // 暂停时保留时序，发送静音；长暂停释放套接字，Resume 重新握手。
@@ -360,7 +529,10 @@ func (s *Sender) maintain() {
 		}
 		delay := time.Hour
 		if !s.paused.IsZero() && s.media != nil {
-			delay = max(time.Duration(0), time.Until(s.next))
+			delay = time.Until(s.paused.Add(10 * time.Minute))
+			if s.canSendPauseSilence() {
+				delay = min(delay, max(time.Duration(0), time.Until(s.next)))
+			}
 		}
 		timer.Reset(delay)
 		s.mu.Unlock()
@@ -381,7 +553,7 @@ func (s *Sender) maintain() {
 				if time.Since(s.paused) >= 10*time.Minute {
 					s.media.shutdown(true)
 					s.media = nil
-				} else {
+				} else if s.canSendPauseSilence() {
 					s.transmit(context.Background(), s.silence, 0)
 				}
 			}
@@ -401,12 +573,8 @@ func (s *Sender) heartbeat() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	if m.clock != nil {
-		s.mu.Lock()
-		var err error
-		if s.media == m {
-			err = m.refreshClock(ctx)
-		}
-		s.mu.Unlock()
+		// 探测可能等到网络超时；传输层独立保护时钟映射，探测期间继续按原钟发包。
+		err := m.refreshClock(ctx)
 		if err != nil {
 			cancel()
 			s.clockLost(m, err)

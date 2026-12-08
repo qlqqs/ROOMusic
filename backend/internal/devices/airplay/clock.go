@@ -12,6 +12,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
+// ErrGroupClockLost 表示可用 NTP 重建此成员，重新加入组的当前时间线。
+var ErrGroupClockLost = errors.New("AirPlay 编组成员需要重新协商 NTP")
+
 var errPTPUnavailable = errors.New(PrecisionUnavailable)
 
 func usableClock(s ptp.Status) bool {
@@ -76,8 +79,99 @@ func (s *Sender) clockLost(old *mediaSession, cause error) {
 		s.finish(cause, true)
 		return
 	}
+	if s.cfg.GroupMember {
+		s.finish(errors.Join(ErrGroupClockLost, cause), true)
+		return
+	}
+	if s.groupClockLoss != nil {
+		select {
+		case s.groupClockLoss <- cause:
+			s.lostClock = old
+		default:
+		}
+		return
+	}
 	if err := s.replaceWithNTP(old, cause); err != nil {
 		s.finish(err, false)
+	}
+}
+
+func (s *Sender) GroupClockLoss() <-chan error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.groupClockLoss
+}
+
+// 编组在包边界摘下旧会话，已发内容按原映射播至末帧。重建只操作已摘下或尚未发布的连接。
+func (s *Sender) RebuildGroupClock(ctx context.Context, cause error) <-chan error {
+	s.mu.Lock()
+	old := s.media
+	if old == nil || old != s.lostClock {
+		s.mu.Unlock()
+		return nil
+	}
+	s.lostClock = nil
+	select {
+	case <-s.groupClockLoss:
+	default:
+	}
+	end := s.contentEnd()
+	s.media, s.rebuilding = nil, true
+	cfg := s.cfg
+	cfg.PTP = nil
+	s.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		err := waitContentEnd(ctx, end)
+		old.shutdown(true)
+		if err != nil {
+			done <- err
+			return
+		}
+		run, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		m, err := openMedia(run, s.device, cfg)
+		if err == nil {
+			err = s.installGroupClock(run, m, cause)
+			if err != nil {
+				m.shutdown(true)
+			}
+		}
+		done <- err
+	}()
+	return done
+}
+
+func (s *Sender) installGroupClock(ctx context.Context, m *mediaSession, cause error) error {
+	for {
+		s.mu.Lock()
+		vol, muted, metadata := s.vol, s.muted, s.metadata
+		s.mu.Unlock()
+		if vol != nil {
+			if err := m.volume(ctx, *vol, muted); err != nil {
+				return err
+			}
+		}
+		if metadata != nil {
+			if err := m.metadata(ctx, *metadata); err != nil {
+				return err
+			}
+		}
+		s.mu.Lock()
+		if s.vol != vol || s.metadata != metadata {
+			s.mu.Unlock()
+			continue
+		}
+		s.flights, s.played = nil, s.sent
+		s.media, s.rebuilding = m, false
+		s.cfg.PTP = nil
+		s.heartbeatFailures = 0
+		s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), errors.Join(cause, m.fallback)
+		s.next = time.Time{}
+		s.signal()
+		s.mu.Unlock()
+		return nil
 	}
 }
 
@@ -97,10 +191,13 @@ func (s *Sender) replaceWithNTP(old *mediaSession, cause error) error {
 		return err
 	}
 	s.media = m
+	if s.groupLatency > 0 {
+		m.setGroupLatency(max(s.groupLatency, m.groupLatency))
+	}
 	s.heartbeatFailures = 0
 	s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), errors.Join(cause, m.fallback)
 	s.next = time.Time{}
-	s.flights = nil
+	s.flights, s.soloPackets = nil, nil
 	s.played = s.sent
 	slog.Warn("AirPlay 播放中失去 PTP 时钟，已用 NTP 重建会话", "event", "airplay.sender.fallback", "module", "airplay", "udn", s.device.Key, "error", s.fallback)
 	select {

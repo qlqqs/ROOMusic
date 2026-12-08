@@ -77,24 +77,29 @@ type QueueEntry struct {
 	Track   catalog.TrackSummary `json:"track"`
 }
 
+type DeviceCapabilities struct {
+	Capabilities
+	GroupProtocols []string `json:"group_protocols"`
+}
+
 type Device struct {
-	Group             *DeviceGroup    `json:"group,omitempty"`
-	SyncDelayMS       *int            `json:"sync_delay_ms,omitempty"`
-	ExternalID        string          `json:"external_id,omitempty"`
-	MaxSampleRate     int             `json:"max_sample_rate,omitempty"`
-	FormatDeclared    *bool           `json:"format_declared,omitempty"`
-	UnavailableReason string          `json:"unavailable_reason,omitempty"`
-	OccupiedBy        *DeviceOccupant `json:"occupied_by,omitempty"`
-	DeviceID          string          `json:"device_id"`
-	ZoneID            string          `json:"zone_id"`
-	Name              string          `json:"name"`
-	Kind              string          `json:"kind"`
-	Online            bool            `json:"online"`
-	LastSeenAt        Timestamp       `json:"last_seen_at"`
-	Volume            float64         `json:"volume"`
-	Muted             bool            `json:"muted"`
-	Capabilities      Capabilities    `json:"capabilities"`
-	OutputSessionID   *string         `json:"output_session_id"`
+	Group             *DeviceGroup       `json:"group,omitempty"`
+	SyncDelayMS       *int               `json:"sync_delay_ms,omitempty"`
+	ExternalID        string             `json:"external_id,omitempty"`
+	MaxSampleRate     int                `json:"max_sample_rate,omitempty"`
+	FormatDeclared    *bool              `json:"format_declared,omitempty"`
+	UnavailableReason string             `json:"unavailable_reason,omitempty"`
+	OccupiedBy        *DeviceOccupant    `json:"occupied_by,omitempty"`
+	DeviceID          string             `json:"device_id"`
+	ZoneID            string             `json:"zone_id"`
+	Name              string             `json:"name"`
+	Kind              string             `json:"kind"`
+	Online            bool               `json:"online"`
+	LastSeenAt        Timestamp          `json:"last_seen_at"`
+	Volume            float64            `json:"volume"`
+	Muted             bool               `json:"muted"`
+	Capabilities      DeviceCapabilities `json:"capabilities"`
+	OutputSessionID   *string            `json:"output_session_id"`
 }
 
 type Fault struct {

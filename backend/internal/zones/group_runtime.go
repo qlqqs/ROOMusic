@@ -35,8 +35,34 @@ func (s *Service) GroupMembers(userID, sessionID string) []GroupMember {
 	}
 	return members
 }
+
+// 后台认领与显式移出的物理操作串行；移出持有预约直到组关系提交。
+func (s *Service) CanRejoinGroup(userID, sessionID, deviceID, udn string) bool {
+	out, err := s.findOutput(userID, sessionID)
+	if err != nil || !out.managed {
+		return false
+	}
+	u, err := s.user(s.ctx, userID)
+	if err != nil {
+		return false
+	}
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	member := u.devices[deviceID]
+	if member == nil {
+		return false
+	}
+	out.zone.mu.Lock()
+	active := outputError(out) == nil
+	zoneID := out.zone.persisted.ZoneID
+	out.zone.mu.Unlock()
+	member.mu.Lock()
+	defer member.mu.Unlock()
+	return active && member.acquisition == nil && member.leaderZoneID == zoneID && member.device.ExternalID == udn
+}
+
 func groupMemberOf(d PersistedDevice, state string) GroupMember {
-	return GroupMember{DeviceID: d.DeviceID, UDN: d.ExternalID, State: state, Volume: d.Volume, Muted: d.Muted, Fixed: d.Capabilities.Volume == "fixed", SyncDelayMS: d.SyncDelayMS}
+	return GroupMember{DeviceID: d.DeviceID, UDN: d.ExternalID, State: state, Volume: d.Volume, Muted: d.Muted, VolumeDisplayOnly: d.VolumeDisplayOnly, Fixed: d.Capabilities.Volume == "fixed", SyncDelayMS: d.SyncDelayMS, MaxSampleRate: d.MaxSampleRate}
 }
 
 func (s *Service) ReportGroupMember(ctx context.Context, userID, sessionID, deviceID, state string) error {
@@ -57,7 +83,7 @@ func (s *Service) ReportGroupMember(ctx context.Context, userID, sessionID, devi
 	if err = outputError(out); err != nil {
 		return err
 	}
-	if !out.managed || z.device.Kind != "slimproto" {
+	if !out.managed || GroupProtocol(z.device.Kind) == "" {
 		return ErrGroupUnsupported
 	}
 	return s.setGroupStateLocked(ctx, out.userID, z, strings.ToLower(deviceID), state)

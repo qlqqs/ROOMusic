@@ -31,6 +31,7 @@ type Transport struct {
 	audio, control, timing *net.UDPConn
 	peer                   netip.Addr
 	rate, depth            int
+	raop                   bool
 	mu                     sync.Mutex
 	audioPort, controlPort uint16
 	seq                    uint16
@@ -45,12 +46,12 @@ type Transport struct {
 	wg                     sync.WaitGroup
 }
 
-func New(local, peer netip.Addr, rate, depth int) (*Transport, error) {
+func New(local, peer netip.Addr, rate, depth int, raop bool) (*Transport, error) {
 	if !lan.IsLANAddress(local) || !lan.IsLANAddress(peer) {
 		return nil, errors.New("RTP 需要局域网地址")
 	}
 	addr := net.UDPAddrFromAddrPort(netip.AddrPortFrom(local, 0))
-	t := &Transport{peer: peer, rate: rate, depth: depth, latency: uint32(rate * 2), first: true}
+	t := &Transport{peer: peer, rate: rate, depth: depth, raop: raop, latency: uint32(rate * 2), first: true}
 	var seed [10]byte
 	rand.Read(seed[:])
 	t.seq = be.Uint16(seed[:])
@@ -105,10 +106,14 @@ func (t *Transport) SetLatency(samples uint32) {
 	t.latency = samples
 }
 
-func (t *Transport) Latency() time.Duration {
+func (t *Transport) LatencyFrames() uint32 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return time.Second * time.Duration(t.latency) / time.Duration(t.rate)
+	return t.latency
+}
+
+func (t *Transport) Latency() time.Duration {
+	return time.Second * time.Duration(t.LatencyFrames()) / time.Duration(t.rate)
 }
 
 func (t *Transport) Position() (uint16, uint32) {
@@ -123,6 +128,12 @@ func (t *Transport) PresentationAnchor(at time.Time) (stamp uint32, grandmaster 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.stamp, t.grandmaster, at.UnixNano() + t.ptpOffsetNS + int64(time.Second)*int64(t.latency)/int64(t.rate), t.first
+}
+
+func (t *Transport) Reanchor() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.first = true
 }
 
 func (t *Transport) Flush() {
@@ -232,29 +243,34 @@ func (t *Transport) serveControl() {
 	}
 }
 
-// 行为参考 shairport-sync 5.6.3 的实时流：0xd7 锚点带 PTP 纳秒及主时钟标识，
-// 两个 RTP 时间戳的差包含发送预缓冲，接收端另计四分之一秒的渲染延迟。
+// shairport-sync 5.6.3 的 rtp.c 在 RAOP 的 0xd4 标志为 7 时把 fixedLatencyOffset
+// （默认 11025 帧）加到两戳之差上；实时 PTP 的 0xd7 也会计入接收端渲染延迟。
+// rtsp.c 未实现原生 AirPlay 2 的 NTP SETUP，因此只在已确认的会话中扣除该偏移。
 func (t *Transport) syncPacket(at time.Time) []byte {
 	flags := byte(0x80)
 	if t.first {
 		flags = 0x90
 	}
+	stampLessLatency := t.stamp - t.latency
+	var p []byte
 	if t.grandmaster == 0 {
-		p := make([]byte, 20)
-		p[0], p[1] = flags, 0xd4
+		p = make([]byte, 20)
+		p[1] = 0xd4
 		be.PutUint16(p[2:], 7)
-		be.PutUint32(p[4:], t.stamp-t.latency)
 		be.PutUint64(p[8:], ntp(at))
-		be.PutUint32(p[16:], t.stamp)
-		return p
+		if t.raop {
+			stampLessLatency += 11025
+		}
+	} else {
+		p = make([]byte, 28)
+		p[1] = 0xd7
+		be.PutUint16(p[2:], 6)
+		be.PutUint64(p[8:], uint64(at.UnixNano()+t.ptpOffsetNS))
+		be.PutUint64(p[20:], t.grandmaster)
+		stampLessLatency += uint32(t.rate / 4)
 	}
-	p := make([]byte, 28)
-	p[0], p[1] = flags, 0xd7
-	be.PutUint16(p[2:], 6)
-	receiverLatency := uint32(t.rate / 4)
-	be.PutUint32(p[4:], t.stamp-t.latency+receiverLatency)
-	be.PutUint64(p[8:], uint64(at.UnixNano()+t.ptpOffsetNS))
+	p[0] = flags
+	be.PutUint32(p[4:], stampLessLatency)
 	be.PutUint32(p[16:], t.stamp)
-	be.PutUint64(p[20:], t.grandmaster)
 	return p
 }

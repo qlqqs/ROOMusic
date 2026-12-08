@@ -32,10 +32,10 @@ type groupSlot struct {
 	maxSampleRate int
 }
 type GroupMember struct {
-	DeviceID, UDN, State string
-	Volume               float64
-	Muted, Fixed         bool
-	SyncDelayMS          int
+	DeviceID, UDN, State            string
+	Volume                          float64
+	Muted, Fixed, VolumeDisplayOnly bool
+	SyncDelayMS, MaxSampleRate      int
 }
 type GroupVolumeResult struct {
 	ServerTime Timestamp `json:"server_time"`
@@ -49,11 +49,20 @@ func (s *Service) RemoveGroupMember(ctx context.Context, userID, zoneID, deviceI
 	return s.changeGroup(ctx, userID, zoneID, deviceID, false, false)
 }
 
+// GroupProtocol 返回托管设备用于同步编组的协议。
+func GroupProtocol(kind string) string {
+	switch kind {
+	case "slimproto", "airplay":
+		return kind
+	}
+	return ""
+}
+
 func checkGroupChange(leader, member *zoneRuntime, add bool) error {
 	if leader.deleted || member.deleted {
 		return ErrNotFound
 	}
-	if leader.device.Kind != "slimproto" || member.device.Kind != "slimproto" || leader == member {
+	if protocol := GroupProtocol(leader.device.Kind); protocol == "" || protocol != GroupProtocol(member.device.Kind) || leader == member {
 		return ErrGroupUnsupported
 	}
 	if !leader.visible() {
@@ -220,7 +229,7 @@ func (s *Service) SetSyncDelay(ctx context.Context, userID, deviceID string, ms 
 		return DeviceResult{}, ErrInvalidInput
 	}
 	return s.updateDevice(ctx, userID, deviceID, func(_ *zoneRuntime, d *PersistedDevice) error {
-		if d.Kind != "slimproto" {
+		if GroupProtocol(d.Kind) == "" {
 			return ErrGroupUnsupported
 		}
 		d.SyncDelayMS = ms

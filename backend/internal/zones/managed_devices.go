@@ -194,7 +194,7 @@ func (s *Service) refreshManaged(ctx context.Context, userID string, z *zoneRunt
 
 func (s *Service) acquireManaged(ctx context.Context, userID string, z *zoneRuntime, takeover bool) error {
 	z.mu.Lock()
-	if z.device.Kind == "slimproto" {
+	if GroupProtocol(z.device.Kind) != "" {
 		z.mu.Unlock()
 		finish, err := z.reserveAcquisition(ctx)
 		if err != nil {

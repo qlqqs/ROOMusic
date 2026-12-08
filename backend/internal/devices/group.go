@@ -11,17 +11,17 @@ import (
 var _ zones.GroupOutputs = (*Service)(nil)
 
 func (s *Service) AcquireMember(ctx context.Context, userID, leaderID, deviceID, udn string, takeover bool) error {
-	if lan.DeviceKind(udn) != "slimproto" || leaderID == "" {
+	if zones.GroupProtocol(lan.DeviceKind(udn)) == "" || leaderID == "" {
 		return zones.ErrGroupUnsupported
 	}
 	return s.acquire(ctx, userID, deviceID, udn, zones.Capabilities{}, takeover, leaderID, nil)
 }
 
-func (m *outputManager) leader(userID, deviceID string) *deviceOutput {
+func (m *outputManager) leader(userID, deviceID, kind string) *deviceOutput {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, o := range m.owners {
-		if o.leader == nil && o.actor.ID == userID && o.deviceID == deviceID && o.device.Kind == "slimproto" && o.ctx.Err() == nil {
+		if o.leader == nil && o.actor.ID == userID && o.deviceID == deviceID && o.device.Kind == kind && o.ctx.Err() == nil {
 			return o
 		}
 	}
@@ -40,10 +40,14 @@ func (m *outputManager) claimMember(leader *deviceOutput, deviceID string, devic
 	}
 	m.owners[o.udn] = o
 	m.mu.Unlock()
+	var disconnected <-chan struct{}
+	if device.slimPlayer != nil {
+		disconnected = device.slimPlayer.Done()
+	}
 	go func() {
 		select {
 		case <-run.Done():
-		case <-device.slimPlayer.Done():
+		case <-disconnected:
 			cancel()
 		}
 		m.mu.Lock()
@@ -75,27 +79,61 @@ func (s *Service) ReleaseMember(ctx context.Context, userID, udn string) error {
 }
 
 // 显式加入已经通过接管检查。恢复持久编组时只认领空闲播放器。
-func (s *Service) slimMember(ctx context.Context, leader *deviceOutput, member zones.GroupMember, rejoin bool) (slimproto.MemberLease, error) {
+func (s *Service) borrowMember(ctx context.Context, leader *deviceOutput, member zones.GroupMember, rejoin bool) (*deviceOutput, error) {
 	m := s.output
 	if rejoin {
 		if err := s.acquire(ctx, leader.actor.ID, member.DeviceID, member.UDN, zones.Capabilities{}, false, leader.deviceID, leader); err != nil {
-			return slimproto.MemberLease{}, err
+			return nil, err
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	o := m.owners[member.UDN]
-	if o == nil || o.ctx.Err() != nil {
-		return slimproto.MemberLease{}, zones.ErrNotFound
+	for {
+		m.mu.Lock()
+		o := m.owners[member.UDN]
+		if o == nil || o.ctx.Err() != nil {
+			m.mu.Unlock()
+			return nil, zones.ErrNotFound
+		}
+		if o.leader != leader || o.borrowed != nil && o.device.Kind != "airplay" {
+			m.mu.Unlock()
+			return nil, &zones.DeviceBusyError{Occupant: zones.DeviceOccupant{UserID: o.actor.ID, DisplayName: o.actor.Username}}
+		}
+		previous := o.borrowed
+		if previous == nil {
+			o.borrowed = make(chan struct{})
+			m.mu.Unlock()
+			return o, nil
+		}
+		m.mu.Unlock()
+		// 同一主输出上次借用正在关闭媒体，归还后重新核对租约。
+		select {
+		case <-previous:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-o.ctx.Done():
+			return nil, zones.ErrNotFound
+		}
 	}
-	if o.leader != leader || o.borrowed != nil {
-		return slimproto.MemberLease{}, &zones.DeviceBusyError{Occupant: zones.DeviceOccupant{UserID: o.actor.ID, DisplayName: o.actor.Username}}
+}
+
+// 渲染流结束时交还媒体使用权，物理设备仍由主输出占用。
+func (o *deviceOutput) endMediaBorrow() {
+	o.manager.mu.Lock()
+	defer o.manager.mu.Unlock()
+	close(o.borrowed)
+	o.borrowed = nil
+}
+
+func (o *deviceOutput) returnMember() {
+	o.cancel()
+	close(o.borrowed)
+}
+
+func (s *Service) slimMember(ctx context.Context, leader *deviceOutput, member zones.GroupMember, rejoin bool) (slimproto.MemberLease, error) {
+	o, err := s.borrowMember(ctx, leader, member, rejoin)
+	if err != nil {
+		return slimproto.MemberLease{}, err
 	}
-	o.borrowed = make(chan struct{})
-	return slimproto.MemberLease{Player: o.device.slimPlayer, Done: o.ctx.Done(), Release: func() {
-		o.cancel()
-		close(o.borrowed)
-	}}, nil
+	return slimproto.MemberLease{Player: o.device.slimPlayer, Done: o.ctx.Done(), Release: o.returnMember}, nil
 }
 
 func (m *outputManager) finishMembers(leader *deviceOutput) {

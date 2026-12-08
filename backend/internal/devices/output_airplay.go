@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
+	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtp"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtsp"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
@@ -60,25 +61,29 @@ func (p *pcmSource) close(ended bool) {
 
 type airplayOutput struct {
 	*deviceOutput
-	zone           zones.Zone
-	seq            *int64
-	clock          *ptp.Client
-	receiver       airplay.Device
-	credentials    *airplay.CredentialStore
-	registry       deviceRegistry
-	sender         *airplay.Sender
-	source         *pcmSource
-	drained        chan error
-	stopDrain      context.CancelFunc
-	rate, bits     int
-	startFrame     uint64
-	accepted       uint64
-	audibleSeq     *int64
-	audibleStart   uint64
-	awaitingFrames bool
-	paused, eof    bool
-	metadataEntry  string
-	volumeSent     *float64
+	zone                         zones.Zone
+	seq                          *int64
+	clock                        *ptp.Client
+	receiver                     airplay.Device
+	credentials                  *airplay.CredentialStore
+	registry                     deviceRegistry
+	sender                       *airplay.Sender
+	group                        *airplayGroup
+	borrow                       func(context.Context, zones.GroupMember) (*deviceOutput, error)
+	source                       *pcmSource
+	drained                      chan error
+	stopDrain                    context.CancelFunc
+	rate, bits                   int
+	startFrame                   uint64
+	accepted                     uint64
+	audibleSeq                   *int64
+	audibleStart                 uint64
+	awaitingFrames               bool
+	paused, eof                  bool
+	drainComplete, endedReported bool
+	goneSeq                      *int64
+	metadataEntry                string
+	volumeSent                   *float64
 }
 
 func (o *airplayOutput) resubscribe() (*zones.Subscription, error) {
@@ -106,6 +111,7 @@ func (p *airplayOutput) run(sub *zones.Subscription) {
 	p.cancel()
 	p.closeSource()
 	p.closeSender()
+	p.manager.finishMembers(p.deviceOutput)
 	p.release(position)
 }
 
@@ -123,8 +129,37 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 	defer ticker.Stop()
 	for {
 		var packets <-chan pcmBlock
-		if !p.paused && !p.eof && p.source != nil {
+		var memberEvents <-chan airplayMemberEvent
+		var publish chan<- airplayState
+		var state airplayState
+		var drainTick <-chan time.Time
+		var clockLoss, recovered <-chan error
+		if p.group != nil {
+			memberEvents = p.group.events
+			if len(p.group.states) > 0 {
+				publish, state = p.group.publish, p.group.states[0]
+			}
+			recovered = p.group.recovered
+			if p.group.recovered == nil {
+				clockLoss = p.sender.GroupClockLoss()
+			}
+			if (p.eof && !p.drainComplete || len(p.group.replay) > 0) && !p.paused {
+				drainTick = time.After(max(time.Duration(0), time.Until(p.group.next)))
+			}
+		}
+		if !p.paused && !p.eof && p.source != nil && (p.group == nil || len(p.group.replay) == 0) {
 			packets = p.source.blocks
+		}
+		// 共同首包已可读时优先分发，避免状态写库持有区锁时又处理投影事件。
+		if p.group != nil && p.group.firstPending {
+			select {
+			case block := <-packets:
+				if err := p.consume(block); err != nil {
+					return err
+				}
+				continue
+			default:
+			}
 		}
 		var disconnected <-chan struct{}
 		var fallbacks <-chan error
@@ -136,6 +171,43 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 		select {
 		case <-p.ctx.Done():
 			return nil
+		case publish <- state:
+			p.group.states = p.group.states[1:]
+		case event := <-memberEvents:
+			if err := p.group.onMember(event, p.paused); err != nil {
+				return err
+			}
+		case cause := <-clockLoss:
+			p.group.recovered = p.sender.RebuildGroupClock(p.group.ctx, cause)
+			p.group.leaderTrack.played.Store(p.sender.PlayedFrames())
+		case err := <-recovered:
+			if err := p.group.finishRecovery(err); err != nil {
+				return err
+			}
+			p.syncGroup(false)
+			p.manager.logger.Warn("AirPlay 主设备已用 NTP 恢复编组播放", "zone_id", p.zoneID, "error", p.sender.FallbackReason())
+		case <-drainTick:
+			if len(p.group.replay) > 0 {
+				if err := p.group.replayPacket(); err != nil {
+					return err
+				}
+				if len(p.group.replay) == 0 && p.zone.Group == nil {
+					p.syncGroup(false)
+					if err := p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
+						return err
+					}
+				}
+				continue
+			}
+			done, err := p.group.drainPacket()
+			if err != nil {
+				return err
+			}
+			if done {
+				if err := p.finishDrain(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
+					return err
+				}
+			}
 		case cause := <-fallbacks:
 			p.manager.logger.Warn("AirPlay 输出已改用 NTP 计时", "event", "airplay.output.fallback", "module", "airplay", "zone_id", p.zoneID, "udn", p.receiver.Key, "error", cause)
 		case <-disconnected:
@@ -148,7 +220,7 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 			if !ok || !row.Online {
 				return errors.New("AirPlay 接收端已离线")
 			}
-			if p.seq != nil && p.sender != nil {
+			if p.seq != nil && p.sender != nil && !p.drainComplete && (p.group == nil || !p.group.firstPending) {
 				if err := p.reportPosition("status"); err != nil {
 					return err
 				}
@@ -160,32 +232,14 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 				subscriptionClosed = true
 				break
 			}
-			if msg.ApplyToOutput(&p.zone, p.zoneID, p.deviceID) {
+			if msg.ApplyToOutput(&p.zone, p.zoneID, p.deviceID) || (p.zone.Group != nil && msg.Kind == "device") {
 				if err := p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
 					return err
 				}
 			}
 		case block := <-packets:
-			if len(block.bytes) > 0 {
-				if len(block.bytes)%(2*p.bits/8) != 0 {
-					return errors.New("渲染 PCM 尾块未对齐音频帧")
-				}
-				if err := p.sender.WritePCM(p.ctx, block.bytes); err != nil {
-					return err
-				}
-				p.accepted += uint64(len(block.bytes) / (2 * p.bits / 8))
-				if err := p.reportFirstFrame(); err != nil {
-					return err
-				}
-			}
-			if block.err != nil {
-				if !errors.Is(block.err, io.EOF) {
-					return block.err
-				}
-				p.eof = true
-				if err := p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
-					return err
-				}
+			if err := p.consume(block); err != nil {
+				return err
 			}
 		case err := <-p.drained:
 			p.stopDrain()
@@ -193,21 +247,8 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 			if err != nil {
 				return err
 			}
-			// 很短的接续流可能在两次定时回报之间播完，先晋升已出声的流再收尾。
-			if err = p.reportFirstFrame(); err != nil {
+			if err := p.finishDrain(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
 				return err
-			}
-			if p.zone.NextStream != nil && p.zone.NextStream.Seq != *p.seq {
-				if err = p.startStream(p.zone.NextStream, true); err != nil && !errors.Is(err, zones.ErrStreamGone) {
-					return err
-				}
-			} else {
-				if err = p.reportPosition("ended"); err != nil {
-					return err
-				}
-				if err = p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
-					return err
-				}
 			}
 		}
 		if subscriptionClosed {
@@ -218,6 +259,71 @@ func (p *airplayOutput) serve(sub *zones.Subscription) error {
 			sub = next
 		}
 	}
+}
+
+func (p *airplayOutput) consume(block pcmBlock) error {
+	if len(block.bytes) > 0 {
+		if len(block.bytes)%(2*p.bits/8) != 0 {
+			return errors.New("渲染 PCM 尾块未对齐音频帧")
+		}
+		var err error
+		if p.group != nil {
+			err = p.group.write(block.bytes)
+		} else {
+			err = p.sender.WritePCM(p.ctx, block.bytes)
+		}
+		if err != nil {
+			return err
+		}
+		p.accepted += uint64(len(block.bytes) / (2 * p.bits / 8))
+		if err := p.reportFirstFrame(); err != nil {
+			return err
+		}
+	}
+	if block.err != nil {
+		if !errors.Is(block.err, io.EOF) {
+			return block.err
+		}
+		p.eof = true
+		if err := p.applyState(); err != nil && !errors.Is(err, zones.ErrStreamGone) {
+			return err
+		}
+	}
+	return nil
+}
+
+// 记住本次排空的终点。下一柄尚未就绪时，只在流状态更新后尝试交接。
+func (p *airplayOutput) finishDrain() error {
+	p.drainComplete = true
+	if err := p.reportFirstFrame(); err != nil {
+		return err
+	}
+	return p.applyState()
+}
+
+func (p *airplayOutput) senderConfig(rate, bits int) airplay.SenderConfig {
+	return airplay.SenderConfig{SampleRate: rate, BitDepth: bits, Credentials: p.credentials, PTP: p.clock}
+}
+
+func (p *airplayOutput) syncGroup(newStream bool) {
+	if p.sender == nil || (p.group == nil && p.zone.Group == nil) {
+		return
+	}
+	roster := p.groupRoster()
+	if len(roster) == 0 {
+		if p.group != nil && p.group.recovered == nil && len(p.group.replay) == 0 {
+			p.group.close()
+			p.sender.EndGroup(p.group.tail, p.group.history, p.group.leaderDelay)
+			p.group = nil
+		}
+		return
+	}
+	if p.group == nil {
+		p.cancelDrain()
+		p.group = newAirPlayGroup(p, p.rate, p.bits)
+		p.group.attachLeader(p.sender)
+	}
+	p.group.reconcile(roster, newStream)
 }
 
 func (p *airplayOutput) closeSource() {
@@ -234,7 +340,47 @@ func (p *airplayOutput) cancelDrain() {
 		p.stopDrain, p.drained = nil, nil
 	}
 }
+
+func (p *airplayOutput) groupRoster() []zones.GroupMember {
+	roster := p.manager.zones.GroupMembers(p.actor.ID, p.sessionID)
+	// 格式不符或已经结束渲染的成员也可能持有空闲租约。
+	p.manager.mu.Lock()
+	defer p.manager.mu.Unlock()
+	for _, row := range roster {
+		if row.State == "offline" {
+			if o := p.manager.owners[row.UDN]; o != nil && o.leader == p.deviceOutput {
+				o.cancel()
+			}
+		}
+	}
+	return roster
+}
+
+func (p *airplayOutput) idleMembers() error {
+	roster := p.groupRoster()
+	for _, row := range roster {
+		if row.DeviceID == p.deviceID {
+			continue
+		}
+		p.manager.mu.Lock()
+		owner := p.manager.owners[row.UDN]
+		owned := owner != nil && owner.leader == p.deviceOutput && owner.ctx.Err() == nil
+
+		p.manager.mu.Unlock()
+		if owned && row.State != "offline" && row.State != "busy" && row.State != "waiting" {
+			if err := p.manager.zones.ReportGroupMember(p.ctx, p.actor.ID, p.sessionID, row.DeviceID, "waiting"); err != nil && !errors.Is(err, zones.ErrNotFound) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (p *airplayOutput) closeSender() {
+	if p.group != nil {
+		p.group.close()
+		p.group = nil
+	}
 	if p.sender != nil {
 		p.sender.Close()
 		p.sender = nil
@@ -249,12 +395,19 @@ func (p *airplayOutput) applyState() error {
 		p.closeSource()
 		p.closeSender()
 		p.seq, p.audibleSeq = nil, nil
-		return nil
+		return p.idleMembers()
 	}
+	p.syncGroup(false)
 	if z.Intent == "pause" {
 		if p.sender != nil && !p.paused {
 			p.cancelDrain()
-			if err := p.sender.Pause(p.ctx); err != nil {
+			var err error
+			if p.group != nil {
+				err = p.group.pause()
+			} else {
+				err = p.sender.Pause(p.ctx)
+			}
+			if err != nil {
 				return err
 			}
 			p.paused = true
@@ -268,20 +421,29 @@ func (p *airplayOutput) applyState() error {
 		return p.startStream(z.Stream, false)
 	}
 	if p.paused {
-		if err := p.sender.Resume(p.ctx); err != nil {
+		if err := p.resume(); err != nil {
 			return err
 		}
 		p.paused = false
-		p.volumeSent, p.metadataEntry = nil, ""
-		if err := p.reportPosition("status"); err != nil {
-			return err
+		if p.group == nil {
+			p.volumeSent, p.metadataEntry = nil, ""
+			if err := p.reportPosition("status"); err != nil {
+				return err
+			}
 		}
 	}
 	if p.eof {
-		if z.NextStream != nil && z.NextStream.Seq != *p.seq {
+		if z.NextStream != nil && z.NextStream.Seq != *p.seq && (p.drainComplete || p.sameFormat(z.NextStream)) {
 			return p.startStream(z.NextStream, true)
 		}
-		if p.stopDrain == nil && p.sender != nil {
+		if p.drainComplete && !p.endedReported && (z.NextStream == nil || z.NextStream.Seq == *p.seq) {
+			p.endedReported = true
+			if err := p.reportPosition("ended"); err != nil {
+				return err
+			}
+			return p.applyState()
+		}
+		if !p.drainComplete && p.group == nil && p.stopDrain == nil && p.sender != nil {
 			ctx, cancel := context.WithCancel(p.ctx)
 			done := make(chan error, 1)
 			p.stopDrain, p.drained = cancel, done
@@ -291,8 +453,20 @@ func (p *airplayOutput) applyState() error {
 	return p.updateControls()
 }
 
+func (p *airplayOutput) resume() error {
+	if p.group != nil {
+		return p.group.resume(p.updateVolume)
+	}
+	return p.sender.Resume(p.ctx)
+}
+
+func (p *airplayOutput) sameFormat(stream *zones.Stream) bool {
+	f := stream.Format
+	return f != nil && f.BitDepth != nil && f.SampleRate == p.rate && *f.BitDepth == p.bits
+}
+
 func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) error {
-	if stream.Format == nil {
+	if stream.Format == nil || p.goneSeq != nil && stream.Seq == *p.goneSeq {
 		return nil
 	}
 	rate, bits := stream.Format.SampleRate, stream.Format.BitDepth
@@ -300,29 +474,58 @@ func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) err
 		return errors.New("AirPlay 渲染流格式无效")
 	}
 	reader, err := p.manager.zones.OpenAirPlayPCM(p.actor.ID, p.sessionID, stream.Seq)
+	if errors.Is(err, zones.ErrStreamGone) {
+		p.goneSeq = &stream.Seq
+	}
 	if err != nil {
 		return err
 	}
 	p.closeSource()
-	if p.sender != nil && (p.rate != rate || p.bits != *bits) {
+	if p.sender != nil && !p.sameFormat(stream) {
 		p.closeSender()
 	}
-	if p.sender == nil {
-		p.sender, err = airplay.OpenSender(p.ctx, p.receiver, airplay.SenderConfig{SampleRate: rate, BitDepth: *bits, Credentials: p.credentials, PTP: p.clock, RequiredPTP: p.receiver.PTPRequired})
+	newSender := p.sender == nil
+	if newSender {
+		cfg := p.senderConfig(rate, *bits)
+		cfg.RequiredPTP = p.receiver.PTPRequired
+		openCtx := p.ctx
+		if roster := p.groupRoster(); len(roster) > 0 {
+			p.group = newAirPlayGroup(p, rate, *bits)
+			p.group.startWindow()
+			p.group.reconcile(roster, true)
+			var cancel context.CancelFunc
+			openCtx, cancel = context.WithDeadline(p.ctx, p.group.deadline)
+			defer cancel()
+		}
+		p.sender, err = airplay.OpenSender(openCtx, p.receiver, cfg)
+		if err == nil {
+			err = openCtx.Err()
+		}
+		if err == nil && p.group != nil {
+			p.group.attachLeader(p.sender)
+		}
 		if err == nil {
 			p.manager.logger.Info("AirPlay 输出已连接", "event", "airplay.output.connected", "udn", p.receiver.Key, "protocol", p.sender.Protocol(), "timing", p.sender.TimingProtocol(), "sample_rate", rate, "bit_depth", *bits, "fallback", p.sender.FallbackReason())
 			p.accepted = 0
 		}
 	} else if !continuation {
-		err = p.sender.Flush(p.ctx)
+		if p.group != nil {
+			err = p.group.reset()
+		} else {
+			err = p.sender.Flush(p.ctx)
+		}
 		p.accepted = p.sender.FramesSent()
 	}
 	if err != nil {
 		reader.Close()
 		return err
 	}
+	p.rate, p.bits = rate, *bits
+	if !newSender {
+		p.syncGroup(true)
+	}
 	if p.paused {
-		if err = p.sender.Resume(p.ctx); err != nil {
+		if err = p.resume(); err != nil {
 			reader.Close()
 			return err
 		}
@@ -334,11 +537,24 @@ func (p *airplayOutput) startStream(stream *zones.Stream, continuation bool) err
 		p.audibleSeq = nil
 	}
 	p.awaitingFrames = true
-	p.eof = false
-	p.rate, p.bits = rate, *bits
+	p.eof, p.drainComplete, p.endedReported, p.goneSeq = false, false, false, nil
 	p.seq = &stream.Seq
 	p.startFrame = p.accepted
-	p.source = readPCM(p.ctx, reader, 352*2*p.bits/8)
+	p.source = readPCM(p.ctx, reader, rtp.FramesPerPacket*2*p.bits/8)
+	if p.group != nil && p.group.firstPending {
+		if p.group.deadline.IsZero() {
+			return nil
+		}
+		ctx, cancel := context.WithDeadline(p.ctx, p.group.deadline)
+		defer cancel()
+		if err := p.updateVolume(ctx); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return p.group.waitReady()
+	}
 	if err := p.reportPosition("status"); err != nil {
 		return err
 	}
@@ -394,11 +610,11 @@ func (p *airplayOutput) updateControls() error {
 	if p.sender == nil {
 		return nil
 	}
-	if level, ok := p.manager.zones.ManagedOutputVolume(p.actor.ID, p.sessionID); ok && (p.volumeSent == nil || *p.volumeSent != level) {
-		if err := p.sender.SetVolume(p.ctx, level, level == 0); err != nil {
-			return err
-		}
-		p.volumeSent = &level
+	if p.group != nil && p.group.firstPending {
+		return nil
+	}
+	if err := p.updateVolume(p.ctx); err != nil {
+		return err
 	}
 	current := p.zone.Current
 	if current == nil || current.EntryID == p.metadataEntry {
@@ -415,5 +631,15 @@ func (p *airplayOutput) updateControls() error {
 		return err
 	}
 	p.metadataEntry = current.EntryID
+	return nil
+}
+
+func (p *airplayOutput) updateVolume(ctx context.Context) error {
+	if level, ok := p.manager.zones.ManagedOutputVolume(p.actor.ID, p.sessionID); ok && (p.volumeSent == nil || *p.volumeSent != level) {
+		if err := p.sender.SetVolume(ctx, level, level == 0); err != nil {
+			return err
+		}
+		p.volumeSent = &level
+	}
 	return nil
 }

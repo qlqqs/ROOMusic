@@ -57,10 +57,21 @@ func (r *record) discovered(now time.Time) Device {
 	return merge(native.device, classic.device)
 }
 
+// 同一个原生端点的手动查询可补全尚未收到的 RAOP 公告。
+func (m *manualTarget) suppliesRAOP(d Device) bool {
+	return d.AirPlayAddress != "" && d.RAOPAddress == "" &&
+		d.AirPlayAddress == m.device.AirPlayAddress && m.device.RAOPAddress != ""
+}
+
 func (r *record) entry(now time.Time) Entry {
 	d := r.discovered(now)
-	if d.Key == "" && r.manual != nil && now.Before(r.manual.expires) {
-		d = r.manual.device
+	if r.manual != nil && now.Before(r.manual.expires) {
+		switch {
+		case d.Key == "":
+			d = r.manual.device
+		case r.manual.suppliesRAOP(d):
+			d = merge(d, r.manual.device)
+		}
 	}
 	entry := Entry{Device: d, Online: d.Key != "", Manual: r.manual != nil}
 	if !entry.Online {
@@ -250,7 +261,11 @@ func (r *Registry) refreshManual(ctx context.Context) {
 	r.mu.RLock()
 	targets := make(map[string]*manualTarget)
 	for key, rec := range r.records {
-		if rec.manual != nil && rec.discovered(now).Key == "" {
+		if rec.manual == nil {
+			continue
+		}
+		live := rec.discovered(now)
+		if live.Key == "" || rec.manual.suppliesRAOP(live) {
 			targets[key] = rec.manual
 		}
 	}

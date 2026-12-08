@@ -342,7 +342,7 @@ func (s *Service) ReadQueue(ctx context.Context, userID, zoneID string) (QueueRe
 }
 func deviceOf(z *zoneRuntime) Device {
 	d := z.device
-	caps := cloneCapabilities(d.Capabilities)
+	caps := DeviceCapabilities{Capabilities: cloneCapabilities(d.Capabilities), GroupProtocols: []string{}}
 	device := Device{DeviceID: d.DeviceID, ZoneID: z.persisted.ZoneID, Name: d.Name, Kind: d.Kind, Online: z.online, LastSeenAt: timestamp(d.LastSeenAt), Volume: d.Volume, Muted: d.Muted, Capabilities: caps, OutputSessionID: cloneValue(z.outputSessionID)}
 	if managedKind(d.Kind) {
 		device.ExternalID, device.MaxSampleRate = d.ExternalID, d.MaxSampleRate
@@ -350,7 +350,8 @@ func deviceOf(z *zoneRuntime) Device {
 		device.UnavailableReason = z.unavailableReason
 		device.Online, device.OutputSessionID = z.managedVisible, nil
 	}
-	if d.Kind == "slimproto" {
+	if protocol := GroupProtocol(d.Kind); protocol != "" {
+		device.Capabilities.GroupProtocols = append(device.Capabilities.GroupProtocols, protocol)
 		device.SyncDelayMS = cloneValue(&d.SyncDelayMS)
 	}
 	if z.leaderZoneID != "" {

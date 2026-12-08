@@ -151,20 +151,15 @@ func (s *Service) acquire(ctx context.Context, userID, deviceID, udn string, cap
 		m.mu.Unlock()
 		var leader *deviceOutput
 		if leaderID != "" {
-			leader = m.leader(userID, leaderID)
+			leader = m.leader(userID, leaderID, device.Kind)
 			if leader == nil || leader.udn == udn || (rejoin != nil && leader != rejoin) {
 				return zones.ErrGroupUnsupported
 			}
 		}
 		if old == nil {
 			if leader != nil {
-				if rejoin != nil {
-					members := m.zones.GroupMembers(userID, leader.sessionID)
-					if !slices.ContainsFunc(members, func(member zones.GroupMember) bool {
-						return member.DeviceID == deviceID && member.UDN == udn
-					}) {
-						return zones.ErrNotFound
-					}
+				if rejoin != nil && !m.zones.CanRejoinGroup(userID, leader.sessionID, deviceID, udn) {
+					return zones.ErrNotFound
 				}
 				return m.claimMember(leader, deviceID, device)
 			}
@@ -223,6 +218,10 @@ func (s *Service) outputDevice(ctx context.Context, actor identity.User, udn str
 	return device, "", nil
 }
 
+func airplayReceiver(device Device) airplay.Device {
+	return airplay.Device{Key: device.UDN, Name: device.Name, Model: device.Model, Address: device.Address, LocalAddress: device.LocalAddress, Info: *device.Capabilities.AirPlay}
+}
+
 func (s *Service) claimOutput(ctx context.Context, actor identity.User, deviceID string, device Device, base string, caps zones.Capabilities) error {
 	m := s.output
 	userID, udn := actor.ID, device.UDN
@@ -240,8 +239,10 @@ func (s *Service) claimOutput(ctx context.Context, actor identity.User, deviceID
 	m.owners[udn] = o
 	m.mu.Unlock()
 	if device.Kind == "airplay" {
-		receiver := airplay.Device{Key: device.UDN, Name: device.Name, Model: device.Model, Address: device.Address, LocalAddress: device.LocalAddress, Info: *device.Capabilities.AirPlay}
-		p := airplayOutput{deviceOutput: o, receiver: receiver, clock: &s.clock, credentials: s.airplayCredentials, registry: s.protocols["airplay"].registry}
+		p := airplayOutput{deviceOutput: o, receiver: airplayReceiver(device), clock: &s.clock, credentials: s.airplayCredentials, registry: s.protocols["airplay"].registry}
+		p.borrow = func(ctx context.Context, member zones.GroupMember) (*deviceOutput, error) {
+			return s.borrowMember(ctx, o, member, true)
+		}
 		go p.run(sub)
 	} else if device.Kind == "slimproto" {
 		output := slimproto.Output{Zones: m.zones, UserID: userID, DeviceID: deviceID, ZoneID: o.zoneID, SessionID: o.sessionID, BaseURL: base, Player: device.slimPlayer, Logger: m.logger, Offline: func() { s.slim.Offline(udn, device.slimPlayer) }}

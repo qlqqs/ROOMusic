@@ -65,15 +65,15 @@ func (z *zoneRuntime) hasRenderSeq(seq int64) bool { return z.handleFor(&seq) !=
 
 // 推送设备的网络编码在发送端完成，固定出口采样格式由管理员的物理设备设置决定。
 func (s *Service) negotiateRender(z *zoneRuntime) (StreamFormat, error) {
+	rate := z.device.MaxSampleRate
+	for _, m := range z.group {
+		if m.expected() {
+			rate = min(rate, m.maxSampleRate)
+		}
+	}
 	if z.device.Kind != "airplay" {
 		caps := z.device.Capabilities
 		if len(z.group) > 0 {
-			rate := z.device.MaxSampleRate
-			for _, m := range z.group {
-				if m.expected() {
-					rate = min(rate, m.maxSampleRate)
-				}
-			}
 			caps = limitSampleRate(caps, rate)
 		} else {
 			caps = cloneCapabilities(caps)
@@ -82,8 +82,12 @@ func (s *Service) negotiateRender(z *zoneRuntime) (StreamFormat, error) {
 	}
 	for _, f := range z.device.Capabilities.StreamFormats {
 		if f.Codec == "alac" && f.MaxBitDepth != nil && f.MaxSampleRate != nil {
+			bits, hz := *f.MaxBitDepth, *f.MaxSampleRate
+			if len(z.group) > 0 && rate < 48000 {
+				hz, bits = 44100, 16
+			}
 			return StreamFormat{Codec: "alac", MimeType: "audio/alac", Quality: "lossless", Delivery: "push",
-				MaxBitDepth: *f.MaxBitDepth, MaxSampleRate: *f.MaxSampleRate, MaxChannels: 2}, nil
+				MaxBitDepth: bits, MaxSampleRate: hz, MaxChannels: 2}, nil
 		}
 	}
 	return StreamFormat{}, ErrInvalidInput
