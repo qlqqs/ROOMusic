@@ -83,7 +83,8 @@ func (c *zonesSampleClock) Advance(d time.Duration) {
 // 仍使用 zonestest 会话；脚本控制播放头，避免 Observe 另行自动生成 time 与脚本事件竞争。
 type zonesSampleSession struct {
 	*zonestest.Session
-	empty bool
+	empty    bool
+	fileBody io.Reader
 }
 
 func (s *zonesSampleSession) Observe(zones.PlayheadSample) {}
@@ -97,11 +98,18 @@ func (s *zonesSampleSession) Body() io.Reader {
 	if s.empty {
 		return bytes.NewReader(nil)
 	}
+	if s.fileBody != nil {
+		return s.fileBody
+	}
+	if s.Spec().FiniteFile {
+		return io.LimitReader(s.Session.Body(), 4096)
+	}
 	return s.Session.Body()
 }
 
 type zonesSampleRenderer struct {
 	*zonestest.Renderer
+	finiteBody            func(zones.RenderSpec) io.Reader
 	empty                 bool
 	openErr, negotiateErr error
 }
@@ -120,7 +128,11 @@ func (r *zonesSampleRenderer) Open(ctx context.Context, spec zones.RenderSpec) (
 	if err != nil {
 		return nil, err
 	}
-	return &zonesSampleSession{Session: session.(*zonestest.Session), empty: r.empty}, nil
+	wrapped := &zonesSampleSession{Session: session.(*zonestest.Session), empty: r.empty}
+	if spec.FiniteFile && r.finiteBody != nil {
+		wrapped.fileBody = r.finiteBody(spec)
+	}
+	return wrapped, nil
 }
 
 type zonesSampleFixture struct {
@@ -153,7 +165,8 @@ func newZonesSampleFixtureWithNotifier(t *testing.T, notifier func(*sql.DB) zone
 	clock := &zonesSampleClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	renderer := &zonesSampleRenderer{Renderer: zonestest.NewRenderer(zonestest.Options{Now: clock.Now})}
 	id := 0
-	options := zones.Options{Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, PlayRecorder: zonePlayRecorder{service: listening.NewService(db)}}
+	mediaTemp := t.TempDir()
+	options := zones.Options{TempDir: mediaTemp, Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, PlayRecorder: zonePlayRecorder{service: listening.NewService(db)}}
 	if notifier != nil {
 		options.NowPlaying = notifier(db)
 	}
@@ -161,7 +174,7 @@ func newZonesSampleFixtureWithNotifier(t *testing.T, notifier func(*sql.DB) zone
 	t.Cleanup(service.Close)
 	mux := http.NewServeMux()
 	zonesapi.New(identity.NewGuard(db, false, "http://roomusic.test"), service).Register(mux)
-	application := &integrationTestApplication{database: db, origin: "http://roomusic.test", allowedRoot: t.TempDir(), handler: httpserver.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil)), mux)}
+	application := &integrationTestApplication{dataDirectory: mediaTemp, database: db, origin: "http://roomusic.test", allowedRoot: t.TempDir(), handler: httpserver.Middleware(slog.New(slog.NewTextHandler(io.Discard, nil)), mux)}
 	f := &zonesSampleFixture{integrationTestApplication: application, mux: mux, service: service, renderer: renderer, clock: clock, user: application.createUser(t, "user")}
 	root, group, release, medium := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	f.release = release

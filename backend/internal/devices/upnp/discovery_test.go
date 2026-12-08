@@ -2,7 +2,11 @@ package upnp
 
 import (
 	"context"
+	"github.com/qlqq/roomusic/backend/internal/devices/fakerenderer"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,7 +16,7 @@ const testRendererTarget = "urn:schemas-upnp-org:device:MediaRenderer:1"
 
 func TestSSDPSearchPacket(t *testing.T) {
 	want := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: " + testRendererTarget + "\r\n\r\n"
-	if got := string(searchPacket(ssdpGroup)); got != want {
+	if got := string(searchPacket(ssdpGroup, rendererTarget)); got != want {
 		t.Fatalf("M-SEARCH = %q", got)
 	}
 }
@@ -117,4 +121,81 @@ func TestRegistryPeriodicallyReprobesManualDevice(t *testing.T) {
 			t.Fatalf("周期探测恢复后设备 = %+v", got)
 		}
 	})
+}
+
+func TestSonosRootAndChildAnnouncements(t *testing.T) {
+	const root = "uuid:RINCON_02000000000101400"
+	const child = "uuid:RINCON_02000000000201400_MR"
+	ip := netip.MustParseAddr("192.168.10.2")
+	loc := "http://192.168.10.2/description.xml"
+	r := NewRegistry()
+	run := &discovery{ctx: t.Context(), jobs: make(chan *refresh, 2), pending: map[string]*refresh{}}
+	speaker, err := fakerenderer.New(fakerenderer.Options{Household: &fakerenderer.Household{ID: "H"}, Sonos: &fakerenderer.SonosRoom{UUID: strings.TrimPrefix(root, "uuid:"), Name: "客厅"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer speaker.Close()
+	next := speaker.Handler()
+	legacy := false
+	fakeDescriptionTransport(t, func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			rec := httptest.NewRecorder()
+			next.ServeHTTP(rec, req)
+			data := strings.ReplaceAll(rec.Body.String(), root+"_MR", child)
+			if legacy {
+				data = strings.NewReplacer("&lt;ZoneGroups&gt;", "", "&lt;/ZoneGroups&gt;", "").Replace(data)
+			}
+			w.WriteHeader(rec.Code)
+			w.Write([]byte(data))
+		})
+	})
+	for _, entry := range []struct{ target, key string }{{zonePlayerTarget, root}, {rendererTarget, child}} {
+		msg := "HTTP/1.1 200 OK\r\nST: " + entry.target + "\r\nUSN: " + entry.key + "::" + entry.target + "\r\nLOCATION: " + loc + "\r\nCache-Control: max-age=90\r\n\r\n"
+		a, ok := parseSSDP([]byte(msg), ip, false, time.Now())
+		if !ok {
+			t.Fatalf("公告被拒绝 %s", entry.key)
+		}
+		r.observe(run, a)
+	}
+	for range 2 {
+		select {
+		case job := <-run.jobs:
+			legacy = job.udn == child
+			d, err := fetchAnnouncement(t.Context(), job.announcement)
+			if err != nil || d.UDN != root || d.Sonos == nil || d.Sonos.RendererUDN != child || !d.Sonos.Visible {
+				t.Fatalf("公告 %s 探测结果=%+v err=%v", job.udn, d, err)
+			}
+			r.applyRefresh(run, job, d, nil)
+		default:
+			t.Fatal("缺少描述请求")
+		}
+	}
+	if items := r.List(); len(items) != 1 || items[0].UDN != root || !items[0].Online {
+		t.Fatalf("设备列表 = %+v", items)
+	}
+	r.observe(run, announcement{udn: child, source: ip, byebye: true})
+	if e, ok := r.Lookup(root); !ok || e.Online {
+		t.Fatalf("子设备下线后根记录 = %+v", e)
+	}
+	r.run = run
+	d, err := r.Probe(t.Context(), loc)
+	if err != nil || d.UDN != root {
+		t.Fatalf("手动重探根记录=%s err=%v", d.UDN, err)
+	}
+	r.Remember(d)
+	r.refreshManual(run)
+	select {
+	case job := <-run.jobs:
+		d, err := fetchAnnouncement(t.Context(), job.announcement)
+		r.applyRefresh(run, job, d, err)
+		if err != nil || !job.manual {
+			t.Fatalf("手动登记的周期重探：%v", err)
+		}
+	default:
+		t.Fatal("缺少手动地址重探")
+	}
+	if entries := r.List(); len(entries) != 1 || !entries[0].Online || !entries[0].Manual || entries[0].UDN != root {
+		t.Fatalf("手动重探后列表=%+v", entries)
+	}
+
 }

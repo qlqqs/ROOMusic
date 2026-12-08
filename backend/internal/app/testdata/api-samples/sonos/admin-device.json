@@ -1,0 +1,28 @@
+{
+  "body": {
+    "address": "http://192.168.44.2:49152/description.xml",
+    "capabilities": {
+      "airplay": null,
+      "format_declared": true,
+      "max_bit_depth": 24,
+      "max_sample_rate": 48000,
+      "pause": true,
+      "sonos": {
+        "generation": "S2"
+      },
+      "stream_formats": [
+        "flac"
+      ],
+      "volume": "number"
+    },
+    "format": null,
+    "kind": "sonos",
+    "manual": true,
+    "model": "Sonos One",
+    "name": "房间 1",
+    "online": true,
+    "udn": "sonos:RINCON_02000000000101400",
+    "user_ids": []
+  },
+  "status": 200
+}

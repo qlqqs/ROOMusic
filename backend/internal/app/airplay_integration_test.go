@@ -51,6 +51,30 @@ func advertiseAirPlayFixture(t *testing.T, entry mdns.Entry) func() {
 	return stop
 }
 
+func airPlayPINFixture(t *testing.T) netip.AddrPort {
+	t.Helper()
+	recv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.Path == "/pair-pin-start" {
+			w.WriteHeader(200)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != "POST" || r.URL.Path != "/pair-setup" ||
+			!bytes.Equal(body, []byte{6, 1, 1, 0, 1, 0}) {
+			t.Errorf("意外的配对请求 %s %s，错误 %v", r.Method, r.URL.Path, err)
+			w.WriteHeader(400)
+			return
+		}
+		// 仅提供 M2 挑战，完整配对由独立 HAP 用例和真实接收端脚本验证。
+		w.Write([]byte{6, 1, 2, 2, 2, 1, 2, 3, 1, 5})
+	}))
+	recv.Listener.Close()
+	recv.Listener = lanTestListener(t)
+	recv.Start()
+	t.Cleanup(recv.Close)
+	return netip.MustParseAddrPort(recv.Listener.Addr().String())
+}
+
 func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 	var collision atomic.Bool
 	clock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -88,26 +112,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 	}
 	requireAPIError(t, f.request(t, "POST", base, addBody, &f.admin, nil), 400, "invalid_address")
 
-	recv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" && r.URL.Path == "/pair-pin-start" {
-			w.WriteHeader(200)
-			return
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil || r.Method != "POST" || r.URL.Path != "/pair-setup" ||
-			!bytes.Equal(body, []byte{6, 1, 1, 0, 1, 0}) {
-			t.Errorf("意外的配对请求 %s %s，错误 %v", r.Method, r.URL.Path, err)
-			w.WriteHeader(400)
-			return
-		}
-		// 仅提供 M2 挑战，完整配对由独立 HAP 用例和真实接收端脚本验证。
-		w.Write([]byte{6, 1, 2, 2, 2, 1, 2, 3, 1, 5})
-	}))
-	recv.Listener.Close()
-	recv.Listener = lanTestListener(t)
-	recv.Start()
-	t.Cleanup(recv.Close)
-	address := netip.MustParseAddrPort(recv.Listener.Addr().String())
+	address := airPlayPINFixture(t)
 	entry := mdns.Entry{
 		Service: "_airplay._tcp.local.", Instance: name, IP: address.Addr(), Port: address.Port(),
 		TXT: map[string]string{"deviceid": id, "model": "ShairportSync", "features": "0x401c4a00,0x5c340", "flags": "0x4",

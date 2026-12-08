@@ -36,7 +36,7 @@ type upnpFixture struct {
 	server *httptest.Server
 }
 
-func newUPnPFixture(t *testing.T, realAudio bool) *upnpFixture {
+func newUPnPFixture(t *testing.T, realAudio bool, extra ...Option) *upnpFixture {
 	t.Helper()
 	listener := lanTestListener(t)
 	server := httptest.NewUnstartedServer(nil)
@@ -48,7 +48,7 @@ func newUPnPFixture(t *testing.T, realAudio bool) *upnpFixture {
 		opts = append(opts, withTestRenderer(t))
 	}
 	a := newConfiguredIntegrationTestApplication(t, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		config.Server{LANURL: "http://" + server.Listener.Addr().String()}, opts...)
+		config.Server{LANURL: "http://" + server.Listener.Addr().String()}, append(opts, extra...)...)
 	t.Cleanup(func() {
 		a.shutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -66,6 +66,8 @@ type upnpTestRenderer struct {
 	*fakerenderer.Renderer
 	address        string
 	udn            string
+	respond        func(http.ResponseWriter, *http.Request, string) bool
+	fixedVolume    atomic.Bool
 	getVolumeFails atomic.Bool
 	pollFails      atomic.Bool
 	pollsFailed    atomic.Int32
@@ -101,23 +103,41 @@ func newUPnPTestRenderer(t *testing.T, relTime string) *upnpTestRenderer {
 
 func newUPnPTestRendererWithActionHook(t *testing.T, relTime string, before func(string, *http.Request)) *upnpTestRenderer {
 	t.Helper()
+	return newTestRenderer(t, fakerenderer.Options{UDN: "uuid:" + uuid.New(), Name: upnpTestDeviceName, RelTime: relTime}, before)
+}
+
+func newTestRenderer(t *testing.T, opts fakerenderer.Options, before func(string, *http.Request)) *upnpTestRenderer {
+	t.Helper()
 	l := lanTestListener(t)
-	udn := "uuid:" + uuid.New()
-	r, err := fakerenderer.New(fakerenderer.Options{UDN: udn, Name: upnpTestDeviceName, RelTime: relTime})
+	r, err := fakerenderer.New(opts)
 	if err != nil {
 		l.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(r.Close)
-	f := &upnpTestRenderer{Renderer: r, udn: udn, address: "http://" + l.Addr().String() + "/description.xml"}
+	f := &upnpTestRenderer{Renderer: r, udn: r.State().UDN, address: "http://" + l.Addr().String() + "/description.xml"}
+	if opts.Sonos != nil {
+		f.udn = "sonos:" + opts.Sonos.UUID
+	}
 	next := r.Handler()
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		_, action, _ := strings.Cut(strings.Trim(req.Header.Get("SOAPACTION"), "\""), "#")
 		switch action {
-		case "SetAVTransportURI", "Play", "Stop", "Pause", "SetVolume":
+		case "SetAVTransportURI", "SetNextAVTransportURI", "BecomeCoordinatorOfStandaloneGroup", "DelegateGroupCoordinationTo", "Play", "Stop", "Pause", "SetVolume":
 			f.mu.Lock()
 			f.actions = append(f.actions, action)
 			f.mu.Unlock()
+		}
+		f.mu.Lock()
+		override := f.respond
+		f.mu.Unlock()
+		if override != nil && override(w, req, action) {
+			return
+		}
+		if f.fixedVolume.Load() && req.URL.Path == "/scpd/RenderingControl" {
+			w.Header().Set("Content-Type", "text/xml")
+			io.WriteString(w, "<scpd><actionList><action><name>GetVolume</name></action></actionList></scpd>")
+			return
 		}
 		if before != nil {
 			before(action, req)
@@ -264,16 +284,21 @@ func (f *upnpFixture) tracksAtRate(t *testing.T, rate int, seconds ...int) []str
 
 func (f *upnpFixture) addTrackAtRate(t *testing.T, library playbackLibrary, index, rate, duration int) string {
 	t.Helper()
+	return f.addTrackWithChannels(t, library, index, rate, duration, 2)
+}
+
+func (f *upnpFixture) addTrackWithChannels(t *testing.T, library playbackLibrary, index, rate, duration, channels int) string {
+	t.Helper()
 	name := fmt.Sprintf("upnp-%d.flac", index)
 	generator := exec.CommandContext(t.Context(), requireTestFFmpeg(t), "-v", "error", "-f", "lavfi",
-		"-i", fmt.Sprintf("sine=frequency=%d:sample_rate=%d:duration=%d", 440+index*100, rate, duration), "-ac", "2", "-c:a", "flac", "-f", "flac", "pipe:1")
+		"-i", fmt.Sprintf("sine=frequency=%d:sample_rate=%d:duration=%d", 440+index*100, rate, duration), "-ac", fmt.Sprint(channels), "-c:a", "flac", "-f", "flac", "pipe:1")
 	var stderr bytes.Buffer
 	generator.Stderr = &stderr
 	audio, err := generator.Output()
 	if err != nil {
 		t.Fatalf("生成合成音频: %v %s", err, &stderr)
 	}
-	id := library.addTrack(t, f.integrationTestApplication, playbackTrackSpec{relative: name, content: audio, sampleRate: rate, bitDepth: 16, channels: 2})
+	id := library.addTrack(t, f.integrationTestApplication, playbackTrackSpec{relative: name, content: audio, sampleRate: rate, bitDepth: 16, channels: channels})
 	mustExec(t, f.integrationTestApplication, "UPDATE tracks SET duration_seconds=$1 WHERE id=$2", duration, id)
 	if index == 0 {
 		mustExec(t, f.integrationTestApplication, "UPDATE tracks SET title='海 & 浪' WHERE id=$1", id)
