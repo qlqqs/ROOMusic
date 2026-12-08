@@ -3,9 +3,14 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"path"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +71,72 @@ func TestPostgreSQLArtworkPriority暂存格式版本各留内嵌封面(t *testin
 			}, 1)
 		})
 	}
+}
+
+func TestPostgreSQLArtworkPriorityStagingLongScope(t *testing.T) {
+	db := feedbackDB(t)
+	scanID, rootID := feedbackRun(t, db), feedbackRoot(t, db)
+	ctx := t.Context()
+	// 用高熵标签内容超过 B-tree 单条索引项的大小限制，避免重复字符被压缩。
+	var album strings.Builder
+	for i := range 64 {
+		fmt.Fprintf(&album, "%x", sha256.Sum256([]byte(fmt.Sprintf("synthetic album block %d", i))))
+	}
+	first := artworkPriorityObservation(t, "Mixed/01.flac", album.String(), 1, false)
+	second := artworkPriorityObservation(t, "Mixed/02.flac", album.String(), 2, false)
+	scope := OrganizationScope(first)
+	if len(artworkScope(first)) <= 2704 || artworkScope(first) != artworkScope(second) || scope != OrganizationScope(second) {
+		t.Fatal("夹具须共享整理范围和超过 2704 字节的封面范围")
+	}
+	feedbackExec(t, db, `INSERT INTO scan_observations(scan_run_id,root_id,organization_scope,relative_path,observation)
+		SELECT $1::uuid,$2::uuid,$3,'Mixed/filler-'||n||'.flac',
+			jsonb_build_object('artwork_scope','synthetic-'||n) ||
+			CASE WHEN n%5=0 THEN '{"artwork_deferred":true}'::jsonb ELSE '{}'::jsonb END
+		FROM generate_series(1,5000) AS n`, scanID, rootID, scope)
+	if err := StageObservation(ctx, db, scanID, rootID, first); err != nil {
+		t.Fatalf("暂存首份长范围封面：%v", err)
+	}
+	feedbackExec(t, db, `ANALYZE scan_observations`)
+	staging := &artworkPlanStagingDB{DB: db}
+	if err := StageObservation(ctx, staging, scanID, rootID, second); err != nil {
+		t.Fatalf("暂存同一长范围的后续封面：%v", err)
+	}
+	if staging.planErr != nil {
+		t.Fatal(staging.planErr)
+	}
+	const index = "scan_observations_artwork_scope_idx"
+	if !strings.Contains(staging.plan, `"`+index+`"`) {
+		t.Fatalf("封面查重查询未使用 %s，执行计划为 %s", index, staging.plan)
+	}
+	t.Logf("封面查重查询使用 %s", index)
+
+	var encoded string
+	if err := db.QueryRowContext(ctx, `SELECT observation->>'artwork' FROM scan_observations
+		WHERE scan_run_id=$1 AND root_id=$2 AND relative_path=$3`, scanID, rootID, first.RelativePath).Scan(&encoded); err != nil {
+		t.Fatalf("读取首份长范围封面：%v", err)
+	}
+	if encoded != base64.StdEncoding.EncodeToString(first.Artwork) {
+		t.Fatal("首份封面字节未原样保留")
+	}
+	var hasArtwork bool
+	if err := db.QueryRowContext(ctx, `SELECT observation ?| ARRAY['artwork','artwork_deferred','artwork_mime','artwork_relative_path']
+		FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2 AND relative_path=$3`, scanID, rootID, second.RelativePath).Scan(&hasArtwork); err != nil {
+		t.Fatalf("读取同一长范围的后续观察：%v", err)
+	}
+	if hasArtwork {
+		t.Fatal("后续观察仍带有重复封面字段")
+	}
+}
+
+type artworkPlanStagingDB struct {
+	*sql.DB
+	plan    string
+	planErr error
+}
+
+func (db *artworkPlanStagingDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	db.planErr = db.DB.QueryRowContext(ctx, `EXPLAIN (FORMAT JSON) `+query, args...).Scan(&db.plan)
+	return db.DB.QueryRowContext(ctx, query, args...)
 }
 
 type artworkPriorityStagingCase struct {

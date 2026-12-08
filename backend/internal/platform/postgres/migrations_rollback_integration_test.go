@@ -1346,6 +1346,47 @@ func assertInsightsMigrationSeed(t *testing.T, db *sql.DB) {
 	}
 }
 
+func TestPostgreSQLScanStagingMigrationRoundTrip(t *testing.T) {
+	const version = 167
+	available, err := loadMigrations(migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := migrationPrefix(available, version-1), migrationPrefix(available, version)
+	db := openMigrationTestDatabase(t)
+	rollbackApply(t, db, before)
+
+	check := func(t *testing.T, persistence string, indexed bool) {
+		t.Helper()
+		var gotPersistence string
+		var hasIndex, isPartial bool
+		err := db.QueryRowContext(t.Context(), `SELECT c.relpersistence::text,
+			i.indexrelid IS NOT NULL, i.indpred IS NOT NULL
+			FROM pg_class c LEFT JOIN pg_index i ON i.indrelid=c.oid
+			AND i.indexrelid=to_regclass('scan_observations_artwork_scope_idx')
+			WHERE c.oid='scan_observations'::regclass`).Scan(&gotPersistence, &hasIndex, &isPartial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotPersistence != persistence || hasIndex != indexed || isPartial != indexed {
+			t.Fatalf("暂存表持久性、索引存在、部分索引 = %q, %t, %t，期望 %q, %t, %t",
+				gotPersistence, hasIndex, isPartial, persistence, indexed, indexed)
+		}
+	}
+	t.Run("up", func(t *testing.T) {
+		rollbackApply(t, db, after)
+		check(t, "u", true)
+	})
+	t.Run("down", func(t *testing.T) {
+		rollbackApply(t, db, before)
+		check(t, "p", false)
+	})
+	t.Run("up_again", func(t *testing.T) {
+		rollbackApply(t, db, after)
+		check(t, "u", true)
+	})
+}
+
 func TestPostgreSQLSchemaSnapshotDetectsChanges(t *testing.T) {
 	for _, tc := range []struct{ name, ddl, key string }{
 		{"列", `ALTER TABLE rollback_probe ADD COLUMN leftover text`, "column/rollback_probe/leftover"},
