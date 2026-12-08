@@ -41,7 +41,7 @@ func scanEntry(row scanner) (Entry, error) {
 func (s *Store) Issue(ctx context.Context, userID string, input IssueInput) (Entry, string, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	if !utf8.ValidString(input.Name) || strings.ContainsRune(input.Name, 0) || utf8.RuneCountInString(input.Name) < 1 || utf8.RuneCountInString(input.Name) > 64 ||
-		(input.Scope != ScopeRead && input.Scope != ScopeReadWrite) || (input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now())) {
+		(input.Scope != ScopeRead && input.Scope != ScopeReadWrite && input.Scope != ScopeUpload) || (input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now())) {
 		return Entry{}, "", ErrInvalidInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -114,8 +114,8 @@ func (s *Store) Revoke(ctx context.Context, userID, id string) error {
 func (s *Store) Validate(ctx context.Context, plaintext string) (Principal, error) {
 	var principal Principal
 	var userID string
-	err := s.db.QueryRowContext(ctx, `SELECT id::text,user_id::text,scope FROM steward_access_tokens
- WHERE token_hash=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`, Hash(plaintext)).Scan(&principal.TokenID, &userID, &principal.Scope)
+	err := s.db.QueryRowContext(ctx, `SELECT id::text,user_id::text,scope,name FROM steward_access_tokens
+ WHERE token_hash=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`, Hash(plaintext)).Scan(&principal.TokenID, &userID, &principal.Scope, &principal.TokenName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrUnauthenticated
 	}

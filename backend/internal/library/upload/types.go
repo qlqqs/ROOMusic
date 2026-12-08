@@ -71,7 +71,15 @@ type Target struct {
 	Writable       bool   `json:"writable"`
 	AvailableBytes int64  `json:"available_bytes"`
 }
+
+// TokenRef 记录建批时使用的令牌标识与名称。
+type TokenRef struct {
+	ID   string
+	Name string
+}
+
 type BatchInfo struct {
+	TokenName  *string    `json:"token_name"`
 	RootID     *string    `json:"root_id"`
 	RootName   *string    `json:"root_name"`
 	ID         string     `json:"id"`

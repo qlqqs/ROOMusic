@@ -1,4 +1,4 @@
-// Package token 拥有个人访问令牌的生成、范围与存取合同，不提供 HTTP 认证入口。
+// Package token 拥有个人访问令牌的生成、范围与存取合同；bearer 子包提供 HTTP 认证入口。
 package token
 
 import (
@@ -18,6 +18,7 @@ type Scope string
 const (
 	ScopeRead      Scope = "read"
 	ScopeReadWrite Scope = "read_write"
+	ScopeUpload    Scope = "upload"
 	// MaxActive 是每个用户未吊销的令牌上限，包含已经过期的令牌。
 	MaxActive = 20
 )
@@ -47,11 +48,12 @@ type IssueInput struct {
 	ExpiresAt *time.Time
 }
 
-// Principal 是本次明文校验取得的当前用户、令牌标识与范围。
+// Principal 是本次明文校验取得的当前用户、令牌标识、名称与范围。
 type Principal struct {
-	User    identity.User
-	TokenID string
-	Scope   Scope
+	User      identity.User
+	TokenID   string
+	TokenName string
+	Scope     Scope
 }
 
 // UserReader 由身份能力提供当前启用用户，不跨包查询用户表。

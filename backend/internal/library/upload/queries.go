@@ -8,10 +8,10 @@ import (
 )
 
 const batchFields = `b.id,b.status,b.root_id,CASE WHEN r.path='/' THEN '/' ELSE regexp_replace(r.path,'^.*/','') END,
-	b.created_at,b.updated_at,b.finished_at,b.scan_id,s.status`
+	b.created_at,b.updated_at,b.finished_at,b.scan_id,s.status,b.token_name`
 
 func (b *BatchInfo) fields() []any {
-	return []any{&b.ID, &b.Status, &b.RootID, &b.RootName, &b.CreatedAt, &b.UpdatedAt, &b.FinishedAt, &b.ScanID, &b.ScanStatus}
+	return []any{&b.ID, &b.Status, &b.RootID, &b.RootName, &b.CreatedAt, &b.UpdatedAt, &b.FinishedAt, &b.ScanID, &b.ScanStatus, &b.TokenName}
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Batch, error) {

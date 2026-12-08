@@ -77,7 +77,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources/wikipedia"
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
-	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	subsonicauth "github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	subsonicapi "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/updatecheck"
@@ -438,8 +437,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if sourceURL == "" {
 		sourceURL = config.DefaultSourceURL
 	}
+	tokens := newAccessTokens(database, guard, logger)
 	insightService := insights.New(database, insights.Inputs{
-		Accounts: guard, Library: catalogStore, Models: runtime.NewStore(database), Tokens: token.NewStore(database, guard),
+		Accounts: guard, Library: catalogStore, Models: runtime.NewStore(database), Tokens: tokens.store,
 		Curation: curationWriter, Plugins: sourceGate, Zones: zonesService,
 		LANEnabled: func(ctx context.Context) (bool, error) { v, err := lanDevices.Settings(ctx); return v.Enabled, err },
 		ScheduledScan: func(ctx context.Context) (bool, error) {
@@ -472,7 +472,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	curationWriter.WithReverter(reverter)
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.ReservedLibraryPaths(), logger).Register(mux)
-	libraryapi.RegisterUploads(mux, uploadService, guard)
+	libraryapi.RegisterUploads(mux, uploadService, guard, tokens)
 	inboxapi.Register(mux, guard, database, program.MatchRuleVersion, logger)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
@@ -492,7 +492,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
 		server: settings, writer: curationWriter, sources: sourceGate, acoustic: acoustic,
-		models: runtime.NewStore(database), tokens: token.NewStore(database, guard),
+		models: runtime.NewStore(database), tokens: tokens.store,
 		proxy: networkProxy, updates: updateService, insights: insightService,
 	}
 	reportSettings.registerReports(diagnosticService, catalogStore, libraryService)
@@ -504,7 +504,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	issueReports := newIssueReports(database, settings, diagnosticService)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {

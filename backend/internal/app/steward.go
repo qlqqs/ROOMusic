@@ -19,6 +19,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/dspsettings"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/library"
+	libraryapi "github.com/qlqq/roomusic/backend/internal/library/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/listening"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal"
@@ -37,9 +38,29 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/reports"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
+	"github.com/qlqq/roomusic/backend/internal/steward/token/bearer"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
+
+type accessTokens struct {
+	store *token.Store
+	auth  *bearer.Authenticator
+}
+
+func newAccessTokens(db *sql.DB, guard *identity.Guard, logger *slog.Logger) accessTokens {
+	store := token.NewStore(db, guard)
+	return accessTokens{store: store, auth: bearer.New(guard, store, identity.NewSourceThrottle(nil), logger)}
+}
+
+func (tokens accessTokens) Authenticate(w http.ResponseWriter, r *http.Request) (libraryapi.TokenCaller, bool) {
+	principal, ok := tokens.auth.Authenticate(w, r)
+	if !ok {
+		return libraryapi.TokenCaller{}, false
+	}
+	return libraryapi.TokenCaller{User: principal.User, TokenID: principal.TokenID, TokenName: principal.TokenName,
+		CanUpload: principal.Scope == token.ScopeReadWrite || principal.Scope == token.ScopeUpload}, true
+}
 
 type stewardConfig struct {
 	reports        *reports.Service
@@ -63,7 +84,7 @@ type stewardConfig struct {
 }
 
 // registerSteward 在接受请求前恢复会话状态；失败时记录日志并让管家接口返回 503。
-func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sql.DB, guard *identity.Guard, secrets *secret.Store, logger *slog.Logger, scans *library.Service, kinds []operations.Kind, playback *zones.Service, history *listening.Service, personalLibrary *personal.Service, configuration *stewardConfig) (*runtime.Supervisor, model.Launcher, *diagnosisScheduler) {
+func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sql.DB, guard *identity.Guard, tokens accessTokens, secrets *secret.Store, logger *slog.Logger, scans *library.Service, kinds []operations.Kind, playback *zones.Service, history *listening.Service, personalLibrary *personal.Service, configuration *stewardConfig) (*runtime.Supervisor, model.Launcher, *diagnosisScheduler) {
 	store := runtime.NewStore(database).WithOperationLookup(func(ctx context.Context, tx *sql.Tx, userID, key string) (runtime.RecordedOperation, error) {
 		result, err := operations.LookupResult(ctx, tx, userID, key)
 		if errors.Is(err, operations.ErrNotFound) {
@@ -92,9 +113,8 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	runner := runtime.NewRunner(store, registries.chat, logger).WithMemories(memories).WithReviewEvidence(stewardReviewEvidence(database))
 	background := runtime.NewRunner(store, registries.curation, logger)
 	supervisor = runtime.NewSupervisor(lifecycle, curationRunners{runner, background, runtime.NewRunner(store, registries.diagnosis, logger)}, logger)
-	tokens := token.NewStore(database, guard)
-	mux.Handle("/api/v1/mcp", stewardmcp.New(guard, tokens, store, registries.chat, logger))
-	api := stewardapi.New(guard, store, secrets, runner, logger).WithCurationRunner(background).WithSupervisor(supervisor).WithMemories(memories).WithWeb(webService).WithTokens(tokens).WithCredentialCheck(func(r *http.Request, user identity.User) (bool, error) {
+	mux.Handle("/api/v1/mcp", stewardmcp.New(tokens.auth, store, registries.chat, logger))
+	api := stewardapi.New(guard, store, secrets, runner, logger).WithCurationRunner(background).WithSupervisor(supervisor).WithMemories(memories).WithWeb(webService).WithTokens(tokens.store).WithCredentialCheck(func(r *http.Request, user identity.User) (bool, error) {
 		cookie, err := r.Cookie(identity.SessionCookieName)
 		if err != nil || cookie.Value == "" {
 			return false, nil

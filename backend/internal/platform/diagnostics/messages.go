@@ -4,8 +4,6 @@ package diagnostics
 var fixedLogMessages = map[string]struct{}{
 	"MCP 工具调用异常":                              {},
 	"MCP 工具调用结束":                              {},
-	"MCP 认证失败来源已暂停":                           {},
-	"MCP 认证数据暂时不可用":                           {},
 	"client event reported":                   {},
 	"frontend assets missing":                 {},
 	"governed operation failed":               {},
@@ -96,6 +94,8 @@ var fixedLogMessages = map[string]struct{}{
 	"艺人批次超预算，需结合CATP取证；不截断完整subject": {},
 	"艺人读取失败":          {},
 	"解析缓存不可用":         {},
+	"访问令牌认证失败的来源已暂停":  {},
+	"访问令牌认证数据暂时不可用":   {},
 	"请求来源不受信任":        {},
 	"读不到备份清理规则，这次不清理": {},
 	"读取待分析曲目失败":       {},

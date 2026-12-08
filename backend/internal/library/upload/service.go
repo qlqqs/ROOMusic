@@ -131,7 +131,7 @@ func manifest(base string, input Manifest) ([]Folder, int64, error) {
 	return folders, total, nil
 }
 
-func (s *Service) Create(ctx context.Context, actor string, input Manifest) (Batch, error) {
+func (s *Service) Create(ctx context.Context, actor string, source *TokenRef, input Manifest) (Batch, error) {
 	if !uuid.Valid(input.RootID) {
 		return Batch{}, errInvalid
 	}
@@ -158,7 +158,12 @@ func (s *Service) Create(ctx context.Context, actor string, input Manifest) (Bat
 	}
 	name := filepath.Base(base)
 	batch := Batch{BatchInfo: BatchInfo{ID: uuid.New(), Status: "uploading", RootID: &rootID, RootName: &name}, Folders: folders}
-	err = tx.QueryRowContext(ctx, "INSERT INTO upload_batches(id,created_by,root_id,root_path) VALUES($1,$2,$3,$4) RETURNING created_at,updated_at", batch.ID, actor, rootID, base).Scan(&batch.CreatedAt, &batch.UpdatedAt)
+	var tokenID *string
+	if source != nil {
+		tokenID, batch.TokenName = &source.ID, &source.Name
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO upload_batches(id,created_by,root_id,root_path,token_id,token_name)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING created_at,updated_at`, batch.ID, actor, rootID, base, tokenID, batch.TokenName).Scan(&batch.CreatedAt, &batch.UpdatedAt)
 	if err != nil {
 		return Batch{}, err
 	}

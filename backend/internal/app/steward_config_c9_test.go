@@ -148,8 +148,9 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 	f.diagnostics.InstanceKeyPath = secret.InstanceKeyPath(dir)
 	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, reservedPaths: []string{dir, backupDir}, audio: audio, progress: progress, dsp: f.dsp}
 	guard := identity.NewGuardWithSameHost(db)
-	base.tokens = token.NewStore(db, guard)
-	registerSteward(ctx, base.mux, db, guard, secret.New(f.diagnostics.InstanceKeyPath), logger, f.scans, nil, f.zones, nil, nil, &cfg)
+	tokens := newAccessTokens(db, guard, logger)
+	base.tokens = tokens.store
+	registerSteward(ctx, base.mux, db, guard, tokens, secret.New(f.diagnostics.InstanceKeyPath), logger, f.scans, nil, f.zones, nil, nil, &cfg)
 	identityapi.New(db, guard, nil, logger).Register(base.mux)
 	libraryapi.New(db, guard, f.scans, []string{dir, backupDir}, logger).Register(base.mux)
 	backupapi.New(f.backups, db, guard, ctx).Register(base.mux)

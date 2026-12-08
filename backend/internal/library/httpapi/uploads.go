@@ -16,13 +16,27 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-type uploadRoutes struct {
-	*upload.Service
-	guard *identity.Guard
+// TokenCaller 是经 Bearer 令牌认证的调用者。
+type TokenCaller struct {
+	User      identity.User
+	TokenID   string
+	TokenName string
+	CanUpload bool
 }
 
-func RegisterUploads(mux *http.ServeMux, service *upload.Service, guard *identity.Guard) {
-	routes := uploadRoutes{service, guard}
+// TokenAuthenticator 在认证失败时写出 HTTP 响应。
+type TokenAuthenticator interface {
+	Authenticate(http.ResponseWriter, *http.Request) (TokenCaller, bool)
+}
+
+type uploadRoutes struct {
+	*upload.Service
+	guard  *identity.Guard
+	tokens TokenAuthenticator
+}
+
+func RegisterUploads(mux *http.ServeMux, service *upload.Service, guard *identity.Guard, tokens TokenAuthenticator) {
+	routes := uploadRoutes{service, guard, tokens}
 	const base = "/api/v1/library/uploads"
 	for _, collection := range []string{base, base + "/{$}"} {
 		mux.HandleFunc("POST "+collection, routes.handle(201, routes.create))
@@ -35,14 +49,34 @@ func RegisterUploads(mux *http.ServeMux, service *upload.Service, guard *identit
 	mux.HandleFunc("PUT "+base+"/{batch}/files/{file}", routes.handle(200, routes.chunk))
 }
 
-type uploadAction func(*http.Request, string) (any, error)
+func (routes uploadRoutes) authenticate(w http.ResponseWriter, r *http.Request) (string, *upload.TokenRef, bool) {
+	if _, hasAuthorization := r.Header["Authorization"]; hasAuthorization {
+		caller, ok := routes.tokens.Authenticate(w, r)
+		if !ok {
+			return "", nil, false
+		}
+		if caller.User.Role != "admin" {
+			httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.T("此操作需要管理员权限。", "This action requires administrator permissions."))
+			return "", nil, false
+		}
+		if !caller.CanUpload {
+			httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.T("此令牌没有上传权限。", "This token doesn't have upload permission."))
+			return "", nil, false
+		}
+		return caller.User.ID, &upload.TokenRef{ID: caller.TokenID, Name: caller.TokenName}, true
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !routes.guard.RequireSameOrigin(w, r) {
+		return "", nil, false
+	}
+	actor, ok := routes.guard.RequireAdmin(w, r)
+	return actor.ID, nil, ok
+}
+
+type uploadAction func(*http.Request, string, *upload.TokenRef) (any, error)
 
 func (routes uploadRoutes) handle(status int, action uploadAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && !routes.guard.RequireSameOrigin(w, r) {
-			return
-		}
-		actor, ok := routes.guard.RequireAdmin(w, r)
+		actor, source, ok := routes.authenticate(w, r)
 		if !ok {
 			return
 		}
@@ -60,7 +94,7 @@ func (routes uploadRoutes) handle(status int, action uploadAction) http.HandlerF
 			limit = upload.MaxChunkSize
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
-		result, err := action(r, actor.ID)
+		result, err := action(r, actor, source)
 		if err != nil {
 			writeUploadError(w, r, err)
 			return
@@ -122,13 +156,13 @@ func decodeUpload(r *http.Request, value any) error {
 	return &upload.Error{Code: "invalid_json", Message: i18n.T("请求格式无效。", "The request format is invalid.")}
 }
 
-func (routes uploadRoutes) targets(r *http.Request, _ string) (any, error) {
+func (routes uploadRoutes) targets(r *http.Request, _ string, _ *upload.TokenRef) (any, error) {
 	items, err := routes.Targets(r.Context())
 	return struct {
 		Items []upload.Target `json:"items"`
 	}{items}, err
 }
-func (routes uploadRoutes) recent(r *http.Request, _ string) (any, error) {
+func (routes uploadRoutes) recent(r *http.Request, _ string, _ *upload.TokenRef) (any, error) {
 	page := int64(1)
 	if r.URL.Query().Has("page") {
 		var err error
@@ -139,17 +173,17 @@ func (routes uploadRoutes) recent(r *http.Request, _ string) (any, error) {
 	}
 	return routes.Recent(r.Context(), int(page))
 }
-func (routes uploadRoutes) batch(r *http.Request, _ string) (any, error) {
+func (routes uploadRoutes) batch(r *http.Request, _ string, _ *upload.TokenRef) (any, error) {
 	return routes.Get(r.Context(), r.PathValue("batch"))
 }
-func (routes uploadRoutes) create(r *http.Request, actor string) (any, error) {
+func (routes uploadRoutes) create(r *http.Request, actor string, source *upload.TokenRef) (any, error) {
 	var manifest upload.Manifest
 	if err := decodeUpload(r, &manifest); err != nil {
 		return nil, err
 	}
-	return routes.Create(r.Context(), actor, manifest)
+	return routes.Create(r.Context(), actor, source, manifest)
 }
-func (routes uploadRoutes) chunk(r *http.Request, _ string) (any, error) {
+func (routes uploadRoutes) chunk(r *http.Request, _ string, _ *upload.TokenRef) (any, error) {
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media != "application/octet-stream" {
 		return nil, &upload.Error{Code: "unsupported_media_type", Message: i18n.T("上传分块须使用二进制格式。", "Upload chunks must use binary format.")}
@@ -168,6 +202,6 @@ func (routes uploadRoutes) chunk(r *http.Request, _ string) (any, error) {
 	}
 	return routes.Put(r.Context(), r.PathValue("batch"), r.PathValue("file"), offset, chunk)
 }
-func (routes uploadRoutes) cancel(r *http.Request, _ string) (any, error) {
+func (routes uploadRoutes) cancel(r *http.Request, _ string, _ *upload.TokenRef) (any, error) {
 	return routes.Cancel(r.Context(), r.PathValue("batch"), r.PathValue("folder"))
 }

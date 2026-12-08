@@ -24,7 +24,7 @@ type tokenResponse struct {
 	ID string `json:"id"`
 	// Name 是用户填写的名称。
 	Name string `json:"name"`
-	// Scope 是 read 或 read_write。
+	// Scope 是 read、read_write 或 upload。
 	Scope token.Scope `json:"scope"`
 	// Tail 是明文末四位。
 	Tail string `json:"tail"`
@@ -98,20 +98,24 @@ func (h *Handlers) listTokens(w http.ResponseWriter, r *http.Request, user ident
 }
 
 func (h *Handlers) issueToken(w http.ResponseWriter, r *http.Request, user identity.User) {
-	available, ok := h.tokensAvailable(w, r, user)
-	if !ok {
-		return
-	}
-	if !available {
-		writeProblem(w, r, disabledProblem)
-		return
-	}
 	var input struct {
 		Name      string      `json:"name"`
 		Scope     token.Scope `json:"scope"`
 		ExpiresAt *time.Time  `json:"expires_at"`
 	}
 	if !decodeInput(w, r, &input) {
+		return
+	}
+	if input.Scope == token.ScopeUpload && user.Role != "admin" {
+		httpserver.WriteError(w, r, http.StatusForbidden, "forbidden", i18n.T("只有管理员可以创建仅上传令牌。", "Only administrators can create upload-only tokens."))
+		return
+	}
+	available, ok := h.tokensAvailable(w, r, user)
+	if !ok {
+		return
+	}
+	if !available {
+		writeProblem(w, r, disabledProblem)
 		return
 	}
 	entry, plaintext, err := h.tokens.Issue(r.Context(), user.ID, token.IssueInput{Name: input.Name, Scope: input.Scope, ExpiresAt: input.ExpiresAt})
