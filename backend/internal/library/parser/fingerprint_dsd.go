@@ -15,14 +15,14 @@ const (
 )
 
 func dsfFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (string, error) {
-	return dsdFingerprint(ctx, reader, size, dsdio.DSF, fingerprintDSFData)
+	return dsdFingerprint(ctx, reader, size, dsdio.DSF)
 }
 
 func dffFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (string, error) {
-	return dsdFingerprint(ctx, reader, size, dsdio.DFF, fingerprintDFFDSD)
+	return dsdFingerprint(ctx, reader, size, dsdio.DFF)
 }
 
-func dsdFingerprint(ctx context.Context, reader io.ReaderAt, size int64, container dsdio.Container, kind string) (string, error) {
+func dsdFingerprint(ctx context.Context, reader io.ReaderAt, size int64, container dsdio.Container) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -38,7 +38,11 @@ func dsdFingerprint(ctx context.Context, reader io.ReaderAt, size int64, contain
 	if err := hashSection(ctx, hash, reader, layout.DataStart, layout.DataEnd); err != nil {
 		return "", err
 	}
-	if layout.Encoding == dsdio.EncodingDST {
+	kind := fingerprintDFFDSD
+	switch {
+	case layout.Container == dsdio.DSF:
+		kind = fingerprintDSFData
+	case layout.Encoding == dsdio.EncodingDST:
 		kind = fingerprintDFFDST
 	}
 	return formatFingerprint(kind, hash.Sum(nil)), nil

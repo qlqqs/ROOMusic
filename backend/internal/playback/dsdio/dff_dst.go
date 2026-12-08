@@ -12,6 +12,35 @@ import (
 // 以含头部的未压缩帧大小的两倍限制单次 DSTF 缓冲分配。
 const dstPacketSizeFactor = 2
 
+const dstFrameInfoSize = 6
+
+func readDSTFrameInfo(source io.ReaderAt, parent Chunk) (frames uint32, nextHeader int64, err error) {
+	chunk, err := readDFFChunk(source, parent.Start, parent.End)
+	if err != nil {
+		return 0, 0, err
+	}
+	var data [dstFrameInfoSize]byte
+	if chunk.ID != "FRTE" || chunk.End-chunk.Start != int64(len(data)) {
+		return 0, 0, fmt.Errorf("invalid DST frame information")
+	}
+	n, err := source.ReadAt(data[:], chunk.Start)
+	if err := payloadReadError(n, len(data), err); err != nil {
+		return 0, 0, err
+	}
+	if binary.BigEndian.Uint16(data[4:]) != 75 {
+		return 0, 0, fmt.Errorf("invalid DST frame rate")
+	}
+	return binary.BigEndian.Uint32(data[:4]), chunk.next(), nil
+}
+
+func (l Layout) dstSamples() (uint64, error) {
+	frameBytes, err := dst.FrameSize(l.Channels, l.Rate)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(l.DSTFrames) * uint64(frameBytes) * 8, nil
+}
+
 type frameSpan struct{ start, end int64 }
 
 type dstReader struct {
@@ -34,7 +63,7 @@ func newDSTReader(source io.ReaderAt, l Layout) (*dstReader, error) {
 	}
 	return &dstReader{source: source, layout: l, decoder: decoder,
 		decoded: make([]byte, decoder.FrameBytes()*l.Channels), buffered: -1,
-		nextHeader: l.DataStart + dffHeaderSize + dstFrameInfoSize}, nil
+		nextHeader: l.dstFramesStart}, nil
 }
 
 func (r *dstReader) read(position int64, count int) ([]byte, int, error) {
@@ -106,7 +135,7 @@ func (r *dstReader) readIndex() []frameSpan {
 	}
 	var entries []frameSpan
 	var block [256 * entrySize]byte
-	nextHeader := r.nextHeader
+	nextHeader := r.layout.dstFramesStart
 	for pos := index.Start; pos < index.End; {
 		data := block[:min(int64(len(block)), index.End-pos)]
 		n, err := r.source.ReadAt(data, pos)
@@ -116,14 +145,17 @@ func (r *dstReader) readIndex() []frameSpan {
 		pos += int64(len(data))
 		for len(data) > 0 {
 			offset := binary.BigEndian.Uint64(data[:8])
-			length := int64(binary.BigEndian.Uint32(data[8:12]))
+			length := binary.BigEndian.Uint32(data[8:12])
 			data = data[entrySize:]
-			if offset < uint64(nextHeader)+dffHeaderSize || offset > uint64(r.layout.DataEnd) || length+(length&1) > r.layout.DataEnd-int64(offset) {
+			if offset < uint64(nextHeader)+dffHeaderSize || offset > uint64(r.layout.DataEnd) {
 				return nil
 			}
-			end := int64(offset) + length
-			entries = append(entries, frameSpan{int64(offset), end})
-			nextHeader = end + (length & 1)
+			chunk, err := boundedDFFChunk("DSTF", int64(offset), r.layout.DataEnd, uint64(length))
+			if err != nil {
+				return nil
+			}
+			entries = append(entries, frameSpan{chunk.Start, chunk.End})
+			nextHeader = chunk.next()
 		}
 	}
 	if !r.matchesFrame(entries[0]) || (len(entries) > 1 && !r.matchesFrame(entries[len(entries)-1])) {
