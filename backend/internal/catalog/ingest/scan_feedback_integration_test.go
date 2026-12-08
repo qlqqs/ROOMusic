@@ -781,7 +781,7 @@ func TestPostgreSQLScanFeedbackGovernanceChangedLockSetFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 集合复检失败后，核心流程继续新建发行；在核心曲目写入处停住，以检查先前锁已释放。
-	waitFeedbackLock(t, db, ctx, pid, "UPDATE tracks SET medium_id=")
+	waitFeedbackLock(t, db, ctx, pid, "UPDATE tracks t SET ")
 	probe, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
