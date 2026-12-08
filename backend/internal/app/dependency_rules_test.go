@@ -141,6 +141,7 @@ var packageRules = map[string]packageRule{
 	"dsp/dsd/internal/gen":              {},
 	"playback/dsdio":                    {imports: []string{"playback/dsdio/dst"}},
 	"playback/dsdio/dst":                {},
+	"playback/dsdio/dst/dsttest":        {imports: []string{"dsp/sdm"}},
 	"playback/dsdpcm":                   {imports: []string{"playback/dsdio", "dsp/dsd", "dsp/src", "dsp/peq"}},
 	"dsp/peq":                           {},
 	"dspsettings":                       {imports: []string{"zones", "dsp/peq", "dsp/convolution", "dspsettings/opra", "dspsettings/irload", "platform/uuid"}},
