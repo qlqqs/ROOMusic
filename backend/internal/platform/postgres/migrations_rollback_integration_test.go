@@ -1347,7 +1347,7 @@ func assertInsightsMigrationSeed(t *testing.T, db *sql.DB) {
 }
 
 func TestPostgreSQLScanStagingMigrationRoundTrip(t *testing.T) {
-	const version = 167
+	const version = 168
 	available, err := loadMigrations(migrations.Files)
 	if err != nil {
 		t.Fatal(err)
