@@ -15,7 +15,7 @@
 
 ## 现成的脚本
 
-[`upload/roomusic-upload.sh`](upload/roomusic-upload.sh) 能上传一个文件夹或单个文件，自动分块、断点续传，并等待这一批入库。需要 bash、curl、jq 和 GNU find。
+[`upload/roomusic-upload.sh`](upload/roomusic-upload.sh) 能上传一个文件夹或单个文件，自动分块、出错时重试，并等待这一批入库。中断后重新运行会建立新批次、从头上传，已经入库的文件不会重复放进音乐目录。需要 bash、curl、jq 和 GNU find。
 
 ```bash
 mkdir -p ~/.config/roomusic
@@ -29,7 +29,7 @@ chmod 600 ~/.config/roomusic/upload.env
 ./roomusic-upload.sh "/downloads/某专辑" Music       # 传到名为 Music 的音乐目录
 ```
 
-退出码：0 表示已入库（或文件都已存在），1 表示参数或配置错误，2 表示上传失败，3 表示等待入库超时（默认 30 分钟，可以用 `ROOMUSIC_WAIT_SECONDS` 调整）。
+退出码：0 表示已入库（或文件都已存在），1 表示参数或配置错误（包括令牌无效、没有上传权限），2 表示上传失败（包括连不上服务器），3 表示等待入库超时（默认 30 分钟，可以用 `ROOMUSIC_WAIT_SECONDS` 调整）。
 
 **qBittorrent 下载完成后自动上传**：在“选项 › 下载 › Torrent 完成时运行外部程序”中填写：
 

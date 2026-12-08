@@ -3,16 +3,16 @@
 #
 # 用法：roomusic-upload.sh <文件夹或文件> [音乐目录名称]
 #
-# 地址和令牌从环境变量读取，也可以写进配置文件（默认 ~/.config/roomusic/upload.env）：
+# 地址和令牌从环境变量读取，也可以写进配置文件（默认 ~/.config/roomusic/upload.env，可用 ROOMUSIC_UPLOAD_CONFIG 指定）：
 #   ROOMUSIC_URL=https://music.example.com
 #   ROOMUSIC_TOKEN=rmt_...
 # 令牌在 ROOMusic 的“设置 › Agent › 访问令牌”里创建，权限选“仅上传”。
 #
 # 依赖：bash、curl、jq、GNU find（macOS 用 Homebrew 安装 findutils，并把 FIND 设为 gfind）。
-# 退出码：0 已入库或文件均已存在；1 参数或配置错误；2 上传失败；3 等待入库超时。
+# 退出码：0 已入库或文件均已存在；1 参数或配置错误（含令牌无效或无上传权限）；2 上传失败；3 等待入库超时。
 set -euo pipefail
 
-config=${ROOMUSIC_ENV:-$HOME/.config/roomusic/upload.env}
+config=${ROOMUSIC_UPLOAD_CONFIG:-$HOME/.config/roomusic/upload.env}
 if [[ -f $config ]]; then
   # shellcheck disable=SC1090
   source "$config"
@@ -47,7 +47,22 @@ parent=$(dirname "$source_path")
 name=$(basename "$source_path")
 
 # 1. 选择音乐目录：指定了名称就按名称找，否则取第一个可写的。
-targets=$(request --fail "$api/targets")
+# 地址或令牌不对时在这里报错：401、403 按配置错误退出，并显示服务端的原因。
+targets=$(request --write-out '\n%{http_code}' "$api/targets") || {
+  echo "无法连接 $ROOMUSIC_URL" >&2
+  exit 2
+}
+case ${targets##*$'\n'} in
+  200) targets=${targets%$'\n'*} ;;
+  401 | 403)
+    echo "$(jq -r '.error.message // empty' <<<"${targets%$'\n'*}" 2>/dev/null || true)（HTTP ${targets##*$'\n'}）" >&2
+    exit 1
+    ;;
+  *)
+    echo "读取音乐目录失败（HTTP ${targets##*$'\n'}）" >&2
+    exit 2
+    ;;
+esac
 root_id=$(jq -r --arg name "${2:-}" '[.items[] | select(.writable and ($name == "" or .name == $name))][0].root_id // empty' <<<"$targets")
 if [[ -z $root_id ]]; then
   echo "没有找到可写的音乐目录。" >&2
