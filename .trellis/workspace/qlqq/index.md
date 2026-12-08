@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 122
+- **Total Sessions**: 123
 - **Last Active**: 2026-12-08
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~119 | Active |
+| `journal-3.md` | ~157 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 123 | 2026-12-08 | 令牌上传接口 | `4731e94c`, `92601816`, `f888e880`, `5725998d` | `feat/token-upload-api` |
 | 122 | 2026-12-08 | DFF 读取 PROP 内 ID3 | `9b2bf2b0`, `3dc2e537` | `main` |
 | 121 | 2026-12-08 | DFF 支持 DST 压缩 | `5cc9a3ed`, `b737d9bd`, `b4a2d5b1`, `4bf1aa5c`, `75ed869f`, `a3a9c59d`, `44e50b5e`, `201f9b24`, `a52ed6f6` | `main` |
 | 120 | 2026-12-08 | 扫描提速第三轮合入 | `ef85eccd` | `perf/scan-round3` |

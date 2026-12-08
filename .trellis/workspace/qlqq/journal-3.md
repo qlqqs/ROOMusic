@@ -117,3 +117,41 @@ Go 内置 DST 解码（移植 FFmpeg dstdec），DFF 的 DST 文件可扫描入�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 123: 令牌上传接口
+<!-- trellis-session: v=2 fp=f249e58c502622b0 -->
+
+**Date**: 2026-12-08
+**Task**: 令牌上传接口
+**Branch**: `feat/token-upload-api`
+
+### Summary
+
+访问令牌可调用分块上传接口；新增仅上传令牌（仅管理员签发，不能连接管家）；上传批次记录令牌来源，最近上传显示令牌标记；迁移 0169；上传说明与示例脚本；表格内按钮与首行文字对齐
+
+### Main Changes
+
+- 后端：bearer 认证包与共用限流，上传接口按 Authorization 分支认证
+- 前端：权限选项卡片、签发后上传配置、令牌图标与来源标记
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4731e94c` | feat(backend): 访问令牌可调用上传接口，新增仅上传令牌 |
+| `92601816` | test(backend): 令牌上传的认证、限流、来源记录与迁移 0169 往返，重录样本 |
+| `f888e880` | feat(frontend): 仅上传令牌与上传来源标记，表格按钮与首行文字对齐 |
+| `5725998d` | docs: 访问令牌上传说明与上传脚本，更新上传与令牌合同 |
+
+### Testing
+
+- [OK] 改动包整包单测、依赖门禁、路由覆盖、上传/令牌/MCP/迁移集成用例、前端契约与相关用例、typecheck 通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 示例脚本未对隔离实例实跑；发版说明写仅上传令牌、迁移 0169、限流事件改名
