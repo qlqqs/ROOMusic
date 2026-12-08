@@ -43,6 +43,9 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
   const initialFiles = baseline.finished.progress?.files_total;
   expect(initialFiles).not.toBeNull();
   if (initialFiles == null) throw new Error("基线扫描缺少文件总数");
+  // 增量扫描跳过签名未变的目录：files_total 只含需处理的文件，files_counted 是预遍历到的全部文件。
+  const initialCounted = baseline.finished.progress?.files_counted;
+  if (initialCounted == null) throw new Error("基线扫描缺少预遍历文件数");
   const titles = ["Scan Feedback Alpha", "Scan Feedback Beta"];
   try {
     for (const [album, tracks] of [[titles[0], [0x31, 0x32]], [titles[1], [0x43]]] as const) {
@@ -55,11 +58,11 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
     }
     const result = await observeScan(request);
     await info.attach("真实扫描快照", { body: JSON.stringify(result.snapshots, null, 2), contentType: "application/json" });
-    expect(result.finished.progress).toMatchObject({ files_total: initialFiles + 3, files_processed: initialFiles + 3, count_complete: true, files_changed: false });
+    expect(result.finished.progress).toMatchObject({ files_counted: initialCounted + 3, files_total: initialFiles + 3, files_processed: initialFiles + 3, count_complete: true, files_changed: false });
     const report = decodeScanReport(await body(await request.get(`/api/v1/scans/${result.finished.id}/report`)));
     expect(report).toMatchObject({
       scan_run_id: result.finished.id, status: "ready", scan_status: "succeeded", missing_reconciled: true,
-      files: { counted: initialFiles + 3, total: initialFiles + 3, processed: initialFiles + 3, count_complete: true, changed: false },
+      files: { counted: initialCounted + 3, total: initialFiles + 3, processed: initialFiles + 3, count_complete: true, changed: false },
       albums: { added: 2, updated: 0, missing: 0 },
       tracks: { added: 3, updated: 0, missing: 0 },
       issues: { recorded: 0, may_be_truncated: false },
