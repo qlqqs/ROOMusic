@@ -50,6 +50,13 @@
   color: var(--text-accent);
 }
 
+/* 不能撤销的确认（如移除目录）：外形同主要按钮，换成警示色，与菜单里破坏性操作同色。 */
+.danger {
+  padding-inline: var(--space-3);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
 /* 中性细框：比控件边界浅一级，悬停时加深到控件边界色。 */
 .outline {
   padding-inline: var(--space-3);
@@ -89,6 +96,14 @@
 
 .primary:not(:disabled, [aria-disabled="true"]):active {
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.danger:not(:disabled, [aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+}
+
+.danger:not(:disabled, [aria-disabled="true"]):active {
+  background: color-mix(in srgb, var(--color-warning) 22%, transparent);
 }
 
 .button:disabled,

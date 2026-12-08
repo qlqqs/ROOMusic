@@ -259,6 +259,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		zoneOptions.NewMemberStreamFilter = render.NewMemberStreamFilter(assembly.renderer)
 	}
 	zonesService := zones.NewService(database, zoneOptions)
+	libraryService.SetTrackEntryRemover(zonesService)
 	if assembly.loginThrottle == nil {
 		assembly.loginThrottle = identity.NewLoginThrottle(nil)
 	}

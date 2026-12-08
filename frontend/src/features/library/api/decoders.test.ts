@@ -74,9 +74,12 @@ describe("文件夹浏览列表", () => {
 describe("目录操作记录", () => {
   const history = sampleBody("library-root-operations/list");
 
-  it("解码成功与失败的记录，root_id、revision 与 error_code 可以缺失", () => {
+  it("解码成功与失败的记录，root_id、root_name、revision 与 error_code 可以缺失", () => {
     const decoded = decodeRootOperationList(history);
     expect(decoded.items.map((item) => [item.operation, item.status])).toEqual([
+      ["remove", "succeeded"],
+      ["disable", "succeeded"],
+      ["create", "succeeded"],
       ["disable", "failed"],
       ["restore", "succeeded"],
       ["create", "succeeded"],
@@ -84,9 +87,14 @@ describe("目录操作记录", () => {
       ["create", "succeeded"],
       ["create", "succeeded"],
     ]);
-    const failed = decoded.items[0];
+    // 已移除目录的记录没有 root_id，只有记录里保存的目录名。
+    const removed = decoded.items[0];
+    expect(removed?.root_name).toBe("removed-library");
+    expect(removed && Object.hasOwn(removed, "root_id")).toBe(false);
+    const failed = decoded.items[3];
     expect(failed?.error_code).toBe("operation_failed");
     expect(failed && Object.hasOwn(failed, "revision")).toBe(false);
+    expect(failed && Object.hasOwn(failed, "root_name")).toBe(false);
     expect(decodeRootOperationList(sampleBody("library-root-operations/list-empty")).items).toEqual([]);
   });
 
@@ -100,8 +108,9 @@ describe("目录操作记录", () => {
     ["未知结果", withValue(history, ["items", 0, "status"], "pending")],
     ["缺少 created_at", without(history, ["items", 0, "created_at"])],
     ["revision 为 0", withValue(history, ["items", 1, "revision"], 0)],
-    ["error_code 为 null", withValue(history, ["items", 0, "error_code"], null)],
-    ["root_id 不是 UUID", withValue(history, ["items", 1, "root_id"], "x")],
+    ["error_code 为 null", withValue(history, ["items", 3, "error_code"], null)],
+    ["root_id 不是 UUID", withValue(history, ["items", 4, "root_id"], "x")],
+    ["root_name 为空", withValue(history, ["items", 0, "root_name"], "")],
   ])("拒绝：%s", (_name, input) => {
     expect(() => decodeRootOperationList(input)).toThrow(d.DecodeError);
   });

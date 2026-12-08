@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { formatCount } from "../../../shared/lib/number";
-import { ConfirmDialog, FailureNotice, LoadFailure, Notice, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
+import { ConfirmDialog, CountLead, FailureNotice, LoadFailure, Notice, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
@@ -13,18 +12,6 @@ export const redoFailureMessages = {
   get scan_running() { return messagesFor(curationMessages).scanRunningFailure; },
   get model_unavailable() { return messagesFor(curationMessages).modelUnavailableFailure; },
 } as const;
-
-/** 确认框的主句：涉及的数量放大写在前面，单位与要做的事接在后面。 */
-export function Lead({ count, unit, children }: { count: number; unit: string; children: ReactNode }) {
-  return (
-    <p className={styles.lead}>
-      <span className={styles.figure}>
-        <strong>{formatCount(count)}</strong> {unit}
-      </span>
-      <span>{children}</span>
-    </p>
-  );
-}
 
 /** 警示：写明后果，排在确认框正文最后；用行内提示的警示档，不另写警示色。 */
 export function Caution({ children }: { children: ReactNode }) {
@@ -86,7 +73,7 @@ export function useRedoCorrectionsAction(block: string | null, resetRetry: () =>
           <PreviewState preview={preview} />
         ) : (
           <>
-            <Lead count={data.corrections.scopes} unit={m.foldersUnit}>{m.redoCorrectionsLead}</Lead>
+            <CountLead count={data.corrections.scopes} unit={m.foldersUnit}>{m.redoCorrectionsLead}</CountLead>
             <p className={styles.quiet}>{m.redoCorrectionsNote}</p>
           </>
         )}
@@ -128,7 +115,7 @@ export function useRequeryAllAction(block: string | null, resetRetry: () => void
           <p>{m.sentence(unavailable)}</p>
         ) : (
           <>
-            <Lead count={data.query.all} unit={m.albumsUnit}>{m.requeryLead}</Lead>
+            <CountLead count={data.query.all} unit={m.albumsUnit}>{m.requeryLead}</CountLead>
             {data.query.excluded > 0 ? <p className={styles.quiet}>{m.requeryExcluded(data.query.excluded)}</p> : null}
             <Caution>{m.requeryCaution}</Caution>
           </>

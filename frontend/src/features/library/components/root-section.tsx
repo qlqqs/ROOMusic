@@ -7,6 +7,7 @@ import { useRoots } from "../hooks/use-roots";
 import { useBeginScan } from "../hooks/use-scan-commands";
 import { AddRootDialog } from "./add-root-dialog";
 import { DisableRootDialog } from "./disable-root-dialog";
+import { RemoveRootDialog, type RemoveTarget } from "./remove-root-dialog";
 import { RootCommandNotice } from "./root-command-notice";
 import { RootExclusionsDialog } from "./root-exclusions-dialog";
 import { RelocateRootDialog } from "./relocate-root-dialog";
@@ -17,15 +18,21 @@ import { libraryMessages } from "../messages";
 
 const toTarget = (root: RootDTO): RootTarget => ({ id: root.id, name: root.name, revision: root.revision });
 
+type RootSectionProps = {
+  /** 移除目录之后：专辑、艺人、搜索、收藏与歌单、播放记录都变了，由页面组合各处的缓存刷新（library 不知道这些查询键）。 */
+  onContentRemoved?: (() => void) | undefined;
+};
+
 /**
- * 音乐目录页的“目录”卡片：标题行的“添加目录…”打开对话框；每个目录一行，停用（确认）、恢复、改路径与不扫描的文件夹在行尾“更多”里。
+ * 音乐目录页的“目录”卡片：标题行的“添加目录…”打开对话框；每个目录一行，停用（确认）、恢复、移除已停用的目录（确认）、改路径与不扫描的文件夹在行尾“更多”里。
  * 改完路径自动开始扫描。命令结果显示在卡片下方（有对话框开着时显示在对话框里）。
  */
-export function RootSection() {
+export function RootSection({ onContentRemoved }: RootSectionProps = {}) {
   const m = useMessages(libraryMessages);
   const roots = useRoots();
-  const commands = useRootCommands();
+  const commands = useRootCommands({ onContentRemoved });
   const [confirming, setConfirming] = useState<RootTarget | null>(null);
+  const [removing, setRemoving] = useState<RemoveTarget | null>(null);
   // 只记目录 ID：对话框里显示的排除项取自列表缓存，增删后跟着刷新。
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = roots.data?.find((root) => root.id === editingId) ?? null;
@@ -67,7 +74,7 @@ export function RootSection() {
       footer={
         <>
           {/* 对话框打开时，结果与错误显示在对话框里，页面上不重复。 */}
-          {!adding && confirming === null && editing === null && relocating === null ? (
+          {!adding && confirming === null && removing === null && editing === null && relocating === null ? (
             <RootCommandNotice state={state} onRetry={retry} onStartScan={() => scan.begin()} />
           ) : null}
           <StartScanFeedback start={scan.start} begin={scan.begin} />
@@ -87,6 +94,10 @@ export function RootSection() {
                 setConfirming(toTarget(root));
               }}
               onRestore={(root) => commands.submit({ kind: "restore", root: toTarget(root) })}
+              onRemove={(root) => {
+                commands.dismiss();
+                setRemoving({ ...toTarget(root), trackCount: root.track_count });
+              }}
               onEditExclusions={(root) => {
                 commands.dismiss();
                 setEditingId(root.id);
@@ -102,6 +113,7 @@ export function RootSection() {
       </QueryContent>
       <AddRootDialog open={adding} commands={commands} path={path} onPathChange={setPath} onRetry={retry} onClose={() => setAdding(false)} />
       <DisableRootDialog root={confirming} commands={commands} onClose={() => setConfirming(null)} />
+      <RemoveRootDialog root={removing} commands={commands} onClose={() => setRemoving(null)} />
       <RootExclusionsDialog root={editing} commands={commands} onClose={() => setEditingId(null)} />
       <RelocateRootDialog
         root={relocating}

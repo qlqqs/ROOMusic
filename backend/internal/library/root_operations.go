@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -41,6 +42,10 @@ type RootOperationError struct {
 
 func (e *RootOperationError) Error() string { return e.Message.Zh }
 func (e *RootOperationError) Unwrap() error { return e.Err }
+
+func rootScanRunningError() *RootOperationError {
+	return &RootOperationError{Code: apicontract.ErrorScanRunning, Message: i18n.T("扫描进行中，请等扫描结束后再试。", "A scan is in progress. Try again after it finishes.")}
+}
 
 func rootOperationPersistenceError(err error) error {
 	var postgresError *pgconn.PgError
@@ -270,7 +275,7 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: err}
 	}
 	if !acquired {
-		return RootOperationResult{}, &RootOperationError{Code: "scan_running", Message: i18n.T("扫描正在进行。请稍后重试。", "A scan is in progress. Try again later.")}
+		return RootOperationResult{}, rootScanRunningError()
 	}
 	var previousPath string
 	var rev int64

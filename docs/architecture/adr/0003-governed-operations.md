@@ -26,7 +26,7 @@
 2026-09-27 逐条核对的仓库事实表已于 2026-10-15 精简。其中仍约束后续设计的结论：
 
 - 角色只有 `admin`、`user`，管理员检查在后端（[guard.go](../../../backend/internal/identity/guard.go) 的 `RequireAdmin`）；没有 `editor`、自定义权限或 Agent 身份授权。
-- 目录新增、停用、恢复是窄实现（[root_operations.go](../../../backend/internal/library/httpapi/root_operations.go)，表 `library_root_operations`），
+- 目录新增、停用、恢复、移除（2026-12-08，只限已停用目录，连同其入库内容与个人数据一并删除，不可撤销）是窄实现（[root_operations.go](../../../backend/internal/library/httpapi/root_operations.go)，表 `library_root_operations`），
   合同见[目录与扫描流程合同](../../../.trellis/spec/backend/library-scan-contracts.md)的“目录新增与操作幂等”。共同写入流程 `operations.Run` 没有把它迁入，
   它也不是通用的变更集、审批队列或任意历史点恢复。成员写操作各自实现（[handlers.go](../../../backend/internal/identity/httpapi/handlers.go)），见状态段。
 - 扫描按候选提交并替换当前证据，仅完整成功终态允许 `missing` 对账；扫描日志不能恢复到过去的目录或元数据快照。

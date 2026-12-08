@@ -62,6 +62,7 @@ import {
   decodeDiagnosticsPage,
   decodeFolderListing,
   decodeRootChanged,
+  decodeRootRemoved,
   decodeRootCreated,
   decodeRootList,
   decodeRootScanInterval,
@@ -602,6 +603,7 @@ const successContracts: Record<string, Contract> = {
   "library-roots/create-existing-disabled": { status: 201, decode: decodeRootCreated },
   "library-roots/disable": { status: 200, decode: decodeRootChanged },
   "library-roots/restore": { status: 200, decode: decodeRootChanged },
+  "library-roots/remove": { status: 200, decode: decodeRootRemoved },
   // 改路径返回的额外目录字段由成功后的列表刷新读取，命令只消费四字段收据。
   "library-roots/relocate": { status: 200, decode: decodeRootChanged, preservesWireShape: false },
   "library-uploads/targets": { status: 200, decode: decodeUploadTargets },

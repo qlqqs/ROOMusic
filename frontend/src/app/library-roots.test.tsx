@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { decodeFolderListing, decodeRootOperationList } from "../features/library/api/decoders";
+import { decodeFolderListing, decodeRootList, decodeRootOperationList } from "../features/library/api/decoders";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
@@ -92,7 +92,8 @@ describe("曲库：访问与目录列表", () => {
     expect(within(rowOf("classical-a")).queryByText("已停用")).toBeNull();
     expect(await rootActions("classical-a")).toEqual(["不扫描的文件夹…", "改路径…", "停用目录"]);
     expect(within(rowOf("classical-b")).getByText("已停用")).toBeTruthy();
-    expect(await rootActions("classical-b")).toEqual(["不扫描的文件夹…", "改路径…", "恢复目录"]);
+    // 只有已停用的目录能移除，排在最后。
+    expect(await rootActions("classical-b")).toEqual(["不扫描的文件夹…", "改路径…", "恢复目录", "移除目录"]);
     // 不显示服务器路径。
     expect(rootList().textContent).not.toContain("/music");
     expect(document.title).toBe("曲库 · ROOMusic");
@@ -531,6 +532,112 @@ describe("恢复目录", () => {
   });
 });
 
+describe("移除目录", () => {
+  // 样本里 classical-b 已停用、没有曲目；需要曲目数时改种子数据。
+  const classicalB = "00000000-0000-4000-8000-000000000002";
+
+  async function openRemoveDialog(name = "classical-b") {
+    await chooseRootAction(name, "移除目录");
+    return screen.findByRole("dialog", { name: `移除目录“${name}”？` });
+  }
+
+  /** 样本目录，classical-b 改成有这么多已入库曲目。 */
+  function rootsWithTracks(count: number) {
+    return decodeRootList(sampleBody("library-roots/list")).items.map((root) => (root.id === classicalB ? { ...root, track_count: count } : root));
+  }
+
+  it("确认框写明要删除的曲目数、收藏歌单里的曲目也会删、磁盘文件保留与不能撤销；初始焦点在取消上，取消不发请求", async () => {
+    const { api } = await openLibrary({ library: { roots: rootsWithTracks(1234) } });
+    expect(within(rowOf("classical-b")).getByText("1,234 首")).toBeTruthy();
+    const dialog = await openRemoveDialog();
+
+    expect(within(dialog).getByText("1,234").closest("p")?.textContent?.replace(/\s+/g, "")).toBe("1,234首曲目将从曲库删除，所在的专辑也一并删除");
+    expect(within(dialog).getByText("收藏、评分、歌单和播放记录中的这些曲目也会删除")).toBeTruthy();
+    expect(within(dialog).getByText("磁盘上的文件不会删除")).toBeTruthy();
+    expect(within(dialog).getByText("移除后无法撤销。以后重新添加此目录，其中的曲目会作为新曲目重新扫描。")).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "取消" }));
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.requestsTo("DELETE", rootPath)).toHaveLength(0);
+  });
+
+  it("没有已入库曲目的目录：不写曲目数、收藏歌单那一行与不能撤销的警示", async () => {
+    await openLibrary();
+    const dialog = await openRemoveDialog();
+    expect(within(dialog).getByText("此目录中没有已入库的曲目。")).toBeTruthy();
+    expect(within(dialog).queryByText(/收藏、评分、歌单/)).toBeNull();
+    expect(within(dialog).queryByText(/无法撤销/)).toBeNull();
+    expect(within(dialog).getByText("磁盘上的文件不会删除")).toBeTruthy();
+  });
+
+  it("确认后带 revision 与幂等键发出 DELETE，成功后对话框关闭、目录从列表消失，操作记录里仍能看到这个目录的名字", async () => {
+    const { api, library } = await openLibrary();
+    const dialog = await openRemoveDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "移除目录" }));
+
+    expect(await screen.findByText(/已移除目录“classical-b”/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const [request] = api.requestsTo("DELETE", rootPath);
+    expect(request?.path).toBe(`${rootsPath}/${classicalB}`);
+    expect(request?.body).toEqual({ expected_revision: 2 });
+    expect(request?.headers.get("Idempotency-Key")).toMatch(uuidPattern);
+    await waitFor(() => expect(hasRoot("classical-b")).toBe(false));
+    expect(hasRoot("classical-a")).toBe(true);
+
+    await openRootOperations();
+    const table = await screen.findByRole("table", { name: "目录操作记录" });
+    await waitFor(() => expect(within(within(table).getAllByRole("row")[1] as HTMLElement).getAllByRole("cell")[2]?.textContent).toBe("移除"));
+    const first = within(within(table).getAllByRole("row")[1] as HTMLElement).getAllByRole("cell");
+    expect(first[1]?.textContent).toBe("classical-b");
+    // 这个目录此前的记录也还显示名字，不变成占位。
+    const bRows = within(table).getAllByRole("row").slice(1).filter((row) => within(row).queryByText("classical-b") !== null);
+    expect(bRows.length).toBeGreaterThan(1);
+    expect(library.operations[0]).toMatchObject({ operation: "remove", status: "succeeded", root_name: "classical-b" });
+  });
+
+  it("正在扫描（409 scan_running）：对话框关闭，提示等扫描结束，目录仍在", async () => {
+    const { api } = await openLibrary();
+    api.on("DELETE", `${rootsPath}/${classicalB}`, () => sampleResponse("errors/scan-running"));
+    await userEvent.click(within(await openRemoveDialog()).getByRole("button", { name: "移除目录" }));
+
+    expect(await screen.findByText("正在扫描，请等扫描结束后再移除。")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(hasRoot("classical-b")).toBe(true);
+  });
+
+  it("409 revision_conflict：目录在此期间变了，对话框关闭并说明原因", async () => {
+    const { library } = await openLibrary();
+    const dialog = await openRemoveDialog();
+    const second = library.roots[1];
+    if (second === undefined) throw new Error("没有种子目录");
+    library.roots[1] = { ...second, revision: 9 };
+    await userEvent.click(within(dialog).getByRole("button", { name: "移除目录" }));
+
+    expect(await screen.findByText(/目录已发生变化，列表已刷新/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(hasRoot("classical-b")).toBe(true);
+  });
+
+  it("响应丢失（服务端已执行）：对话框保持打开并显示结果未确认；重试沿用同一个键，回放第一次的结果", async () => {
+    const { api, library } = await openLibrary({ library: { loseResponses: 1 } });
+    const dialog = await openRemoveDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "移除目录" }));
+
+    expect(await within(dialog).findByText("无法确认结果")).toBeTruthy();
+    await waitFor(() => expect(hasRoot("classical-b")).toBe(false));
+    const operationsBefore = library.operations.length;
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "重试移除" }));
+    expect(await screen.findByText(/已移除目录“classical-b”/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const [first, second] = api.requestsTo("DELETE", rootPath);
+    expect(second?.headers.get("Idempotency-Key")).toBe(first?.headers.get("Idempotency-Key"));
+    expect(second?.body).toEqual(first?.body);
+    expect(library.operations).toHaveLength(operationsBefore);
+  });
+});
+
 describe("修改目录路径", () => {
   const relocatePath = `${rootsPath}/${classicalA}/relocate`;
   const selectedPath = "/music/classical-a/album";
@@ -630,28 +737,27 @@ async function openRootOperations() {
 }
 
 describe("目录操作记录", () => {
-  it("显示时间、目录、操作与结果（不显示内部版本号），失败的说明原因而不显示错误码，目录名由目录 ID 对应，对应不上的显示占位", async () => {
+  it("显示时间、目录、操作与结果（不显示内部版本号），失败的说明原因而不显示错误码；已移除的目录用记录里的名字，没有名字也对应不上的显示占位", async () => {
     await openLibrary();
     await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["时间", "目录", "操作", "结果"]);
     expect(within(table).queryByText(/Revision|错误码|operation_failed/)).toBeNull();
     const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(9);
+    const cells = (index: number) => within(rows[index] as HTMLElement).getAllByRole("cell").map((cell) => cell.textContent?.replace(/\s+/g, ""));
 
-    // 样本：最新一条是 classical-b 的失败停用，带错误码 operation_failed，没有 revision。
-    const latest = within(rows[0] as HTMLElement).getAllByRole("cell");
-    expect(latest.map((cell) => cell.textContent?.replace(/\s+/g, ""))).toEqual([expect.any(String), "classical-b", "停用", "失败操作未完成，目录保持不变。"]);
-    // 样本：最早一条的目录 ID 不在当前列表里。
-    const earliest = within(rows[5] as HTMLElement).getAllByRole("cell");
-    expect(earliest[1]?.textContent).toBe("—");
-    expect(within(rows[1] as HTMLElement).getByText("恢复")).toBeTruthy();
-    expect(within(rows[1] as HTMLElement).getByText("成功")).toBeTruthy();
+    // 样本：最新三条是已移除目录 removed-library 的移除、停用与新增，目录 ID 已置空，名字取自记录。
+    expect(cells(0)).toEqual([expect.any(String), "removed-library", "移除", "成功"]);
+    expect(cells(2)).toEqual([expect.any(String), "removed-library", "新增", "成功"]);
+    // 样本：失败的停用没有保存目录名，目录 ID 也不在当前列表里。
+    expect(cells(3)).toEqual([expect.any(String), "—", "停用", "失败操作未完成，目录保持不变。"]);
+    expect(cells(4)).toEqual([expect.any(String), "classical-b", "恢复", "成功"]);
   });
 
   it("没有列出的错误码与没有错误码的失败都写“操作没有完成”", async () => {
-    const [sample] = decodeRootOperationList(sampleBody("library-root-operations/list")).items;
-    if (sample === undefined) throw new Error("目录操作记录样本是空的");
+    const sample = decodeRootOperationList(sampleBody("library-root-operations/list")).items.find((item) => item.status === "failed");
+    if (sample === undefined) throw new Error("目录操作记录样本里没有失败的记录");
     const { error_code: _code, ...withoutCode } = sample;
     await openLibrary({
       library: {
@@ -674,8 +780,10 @@ describe("目录操作记录", () => {
     await screen.findByText(/已恢复目录“classical-b”/);
     await openRootOperations();
     const table = await screen.findByRole("table", { name: "目录操作记录" });
-    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(8));
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(11));
     const first = within(within(table).getAllByRole("row")[1] as HTMLElement).getAllByRole("cell");
+    // 新记录只有目录 ID，名字按当前目录列表对应。
+    expect(first[1]?.textContent).toBe("classical-b");
     expect(first[2]?.textContent).toBe("恢复");
     expect(first[3]?.textContent).toContain("成功");
   });

@@ -47,6 +47,7 @@ func TestRoutesResolveToRegisteredPatterns(t *testing.T) {
 		{http.MethodGet, "/api/v1/library-roots", "GET /api/v1/library-roots"},
 		{http.MethodPost, "/api/v1/library-roots", "POST /api/v1/library-roots"},
 		{http.MethodPatch, "/api/v1/library-roots/" + id, "PATCH /api/v1/library-roots/{id}"},
+		{http.MethodDelete, "/api/v1/library-roots/" + id, "DELETE /api/v1/library-roots/{id}"},
 		{http.MethodPost, "/api/v1/library-roots/" + id + "/restore", "POST /api/v1/library-roots/{id}/restore"},
 		{http.MethodGet, "/api/v1/library-root-operations", "GET /api/v1/library-root-operations"},
 		{http.MethodGet, "/api/v1/scans", "GET /api/v1/scans"},

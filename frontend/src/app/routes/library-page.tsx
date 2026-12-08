@@ -5,6 +5,7 @@ import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySectio
 import { useStewardModels } from "../../features/steward";
 import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
+import { useRemovedContentRefresh } from "./use-removed-content-refresh";
 import styles from "./library-page.module.css";
 import { messagesFor, useMessages } from "../../shared/i18n";
 import { routeMessages } from "./messages";
@@ -120,6 +121,7 @@ export function LibraryPage({ search }: { search: LibrarySearch }) {
   const m = useMessages(routeMessages);
   const settings = useCurationSettings();
   const redo = useRedoFlow(settings.data);
+  const refreshRemoved = useRemovedContentRefresh();
   const tab: TabKey = search.tab ?? "dirs";
   const items: LinkSegment[] = tabs.map((item) => ({ key: item.key, label: item.label, current: tab === item.key, accessibleName: item.label }));
   return (
@@ -137,7 +139,7 @@ export function LibraryPage({ search }: { search: LibrarySearch }) {
       <div className={styles.pane}>
         {tab === "dirs" ? (
           <>
-            <RootSection />
+            <RootSection onContentRemoved={() => void refreshRemoved()} />
             <ProcessingSection />
           </>
         ) : null}

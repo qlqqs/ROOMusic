@@ -13,6 +13,7 @@ import (
 // Service 是目录与扫描能力的应用服务：持有数据库、数据目录（受管封面）、日志，以及扫描生命周期状态。
 // 零值可用于只执行 scanRoot 等不依赖这些字段的流程。
 type Service struct {
+	queueEntries      TrackEntryRemover
 	database          *sql.DB
 	dataDirectory     string
 	logger            *slog.Logger

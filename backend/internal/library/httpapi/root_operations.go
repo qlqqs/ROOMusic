@@ -28,7 +28,7 @@ func (handlers *Handlers) writeRootOperationError(w http.ResponseWriter, r *http
 		status = http.StatusBadRequest
 	case "not_found":
 		status = http.StatusNotFound
-	case "idempotency_conflict", "revision_conflict", "scan_running", "path_already_registered", "exclusion_limit":
+	case "idempotency_conflict", "revision_conflict", apicontract.ErrorScanRunning, "path_already_registered", "exclusion_limit":
 		status = http.StatusConflict
 	case "database_error", "operation_failed":
 		status = http.StatusInternalServerError
@@ -73,7 +73,8 @@ func (handlers *Handlers) rootOperations(w http.ResponseWriter, r *http.Request)
 	if _, ok := handlers.guard.RequireAdmin(w, r); !ok {
 		return
 	}
-	rows, err := handlers.database.QueryContext(r.Context(), `SELECT id::text,root_id::text,operation_type,status,result_revision,error_code,created_at FROM library_root_operations ORDER BY created_at DESC LIMIT 100`)
+	rows, err := handlers.database.QueryContext(r.Context(), `SELECT id::text,root_id::text,operation_type,status,result_revision,error_code,created_at,
+        COALESCE(NULLIF(response->>'path',''), response->>'name', '') FROM library_root_operations ORDER BY created_at DESC LIMIT 100`)
 	if err != nil {
 		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
@@ -81,15 +82,18 @@ func (handlers *Handlers) rootOperations(w http.ResponseWriter, r *http.Request)
 	defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() {
-		var id, typ, status string
+		var id, typ, status, name string
 		var rootID, code sql.NullString
 		var rev sql.NullInt64
 		var created interface{}
-		if err := rows.Scan(&id, &rootID, &typ, &status, &rev, &code, &created); err != nil {
+		if err := rows.Scan(&id, &rootID, &typ, &status, &rev, &code, &created, &name); err != nil {
 			httpserver.WriteError(w, r, 503, "database_error", i18n.T("无法加载操作历史。", "Couldn't load the operation history."))
 			return
 		}
 		item := map[string]any{"id": id, "operation": typ, "status": status, "created_at": created}
+		if basename := name[strings.LastIndexAny(name, "/\\")+1:]; basename != "" {
+			item["root_name"] = basename
+		}
 		if rootID.Valid {
 			item["root_id"] = rootID.String
 		}
@@ -188,5 +192,32 @@ func (handlers *Handlers) relocateRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := handlers.service.RelocateRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision, in.Path, handlers.reservedPaths)
+	handlers.writeRootOperationResult(w, r, result, err)
+}
+
+func (handlers *Handlers) removeRoot(w http.ResponseWriter, r *http.Request) {
+	if !handlers.guard.RequireSameOrigin(w, r) {
+		return
+	}
+	actor, ok := handlers.guard.RequireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, ok := rootIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	key := operationKey(r)
+	if key == "" {
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("操作请求缺少标识。", "The operation request is missing an ID."))
+		return
+	}
+	var in struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
+	if _, ok := httpserver.DecodeCommand(w, r, &in); !ok {
+		return
+	}
+	result, err := handlers.service.RemoveRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision)
 	handlers.writeRootOperationResult(w, r, result, err)
 }

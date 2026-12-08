@@ -7,6 +7,8 @@ export const rootFailureMessages = {
   get revision_conflict() { return messagesFor(libraryMessages).rootRevisionConflict; },
   get idempotency_conflict() { return messagesFor(libraryMessages).rootIdempotencyConflict; },
   get not_found() { return messagesFor(libraryMessages).rootNotFound; },
+  // 停用、恢复与新增不会遇到正在扫描；只有移除目录会。
+  get scan_running() { return messagesFor(libraryMessages).removeScanRunning; },
 } as const;
 
 export const exclusionFailureMessages = {

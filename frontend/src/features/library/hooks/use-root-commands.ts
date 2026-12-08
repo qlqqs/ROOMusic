@@ -3,11 +3,11 @@ import { failureOf, isOutcomeUncertain, type ApiFailure } from "../../../shared/
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { RootChangedDTO, RootCreatedDTO, RootDTO, RootExclusionsDTO } from "../api/decoders";
-import { addRootExclusion, createRoot, disableRoot, relocateRoot, removeRootExclusion, restoreRoot } from "../api/endpoints";
+import { addRootExclusion, createRoot, disableRoot, relocateRoot, removeRoot, removeRootExclusion, restoreRoot } from "../api/endpoints";
 import { libraryKeys } from "../query-keys";
 import { rootsQueryOptions } from "./use-roots";
 
-/** 界面上看到的目录：停用、恢复与改路径必须带这里的 revision，目录在此期间变化时后端返回 409。 */
+/** 界面上看到的目录：停用、恢复、移除与改路径必须带这里的 revision，目录在此期间变化时后端返回 409。 */
 export type RootTarget = Pick<RootDTO, "id" | "name" | "revision">;
 
 /**
@@ -18,6 +18,7 @@ export type RootIntent =
   | { kind: "create"; path: string }
   | { kind: "disable"; root: RootTarget }
   | { kind: "restore"; root: RootTarget }
+  | { kind: "remove"; root: RootTarget }
   | { kind: "relocate"; root: RootTarget; path: string }
   | { kind: "exclude"; root: RootTarget; path: string }
   | { kind: "unexclude"; root: RootTarget; relativePath: string };
@@ -31,6 +32,7 @@ export type RootCommand = RootIntent & { key: string };
 export type RootCommandResult =
   | { kind: "create"; root: RootCreatedDTO; alreadyListed: boolean }
   | { kind: "disable" | "restore" | "relocate"; name: string; root: RootChangedDTO }
+  | { kind: "remove"; name: string }
   | { kind: "exclude" | "unexclude"; root: RootExclusionsDTO };
 
 export type RootCommandState =
@@ -46,11 +48,16 @@ export type RootCommandCallbacks = {
 };
 
 /**
- * 目录的新增、停用、恢复、改路径与不扫描的子文件夹的增删。悲观更新：只在后端确认并刷新列表之后才算完成，不做乐观修改；
+ * 目录的新增、停用、恢复、移除、改路径与不扫描的子文件夹的增删。悲观更新：只在后端确认并刷新列表之后才算完成，不做乐观修改；
  * 无论成败（包括 409 冲突与结果不确定）都刷新目录列表与操作记录，让界面显示的是服务器当前的状态。
  * 同一时刻只有一个命令；写操作从不自动重试，重试由用户显式触发。
  */
-export function useRootCommands() {
+export type RootCommandOptions = {
+  /** 移除命令结束后（无论成败，包括结果不确定）：专辑、艺人、收藏与歌单等可能已变，由页面组合刷新（library 不知道这些查询键）。 */
+  onContentRemoved?: (() => void) | undefined;
+};
+
+export function useRootCommands({ onContentRemoved }: RootCommandOptions = {}) {
   const queryClient = useQueryClient();
   const scope = useViewerScope();
   const { generation } = scope;
@@ -72,6 +79,10 @@ export function useRootCommands() {
           const { data } = await restoreRoot(command.root.id, command.root.revision, command.key);
           return { kind: "restore", name: command.root.name, root: data };
         }
+        case "remove": {
+          await removeRoot(command.root.id, command.root.revision, command.key);
+          return { kind: "remove", name: command.root.name };
+        }
         case "relocate": {
           const { data } = await relocateRoot(command.root.id, command.path, command.root.revision, command.key);
           return { kind: "relocate", name: command.root.name, root: data };
@@ -87,12 +98,14 @@ export function useRootCommands() {
       }
     },
     // 返回 Promise：列表刷新完成后命令才算结束，成功提示出现时列表已经是新的。
-    onSettled: () =>
-      Promise.all([
+    onSettled: (_data, _error, command) => {
+      if (command.kind === "remove") onContentRemoved?.();
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: libraryKeys.roots(generation) }),
         queryClient.invalidateQueries({ queryKey: libraryKeys.rootOperations(generation) }),
         queryClient.invalidateQueries({ queryKey: libraryKeys.folderListings(generation) }),
-      ]),
+      ]);
+    },
   });
 
   const state = ((): RootCommandState => {

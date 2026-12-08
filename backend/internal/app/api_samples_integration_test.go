@@ -483,6 +483,11 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 		VALUES($1::uuid,$2::uuid,$3::uuid,'disable','failed','sample-failed-operation','sample-fingerprint','operation_failed','sample-request')`, uuid.New(), rootB, ids["curator"]); err != nil {
 		t.Fatalf("insert failed operation fixture: %v", err)
 	}
+	removedPath := createLibraryDirectory(t, application, "removed-library")
+	removedRoot := decodeJSONMap(t, call(http.MethodPost, "/api/v1/library-roots", map[string]string{"path": removedPath}, admin, idempotency("sample-create-removed")))["id"].(string)
+	removedURL := "/api/v1/library-roots/" + removedRoot
+	requireUploadJSON[map[string]any](t, call(http.MethodPatch, removedURL, map[string]any{"status": "disabled", "expected_revision": 1}, admin, idempotency("sample-disable-removed")), http.StatusOK)
+	samples.record("library-roots/remove", call(http.MethodDelete, removedURL, map[string]int{"expected_revision": 2}, admin, idempotency("sample-remove")), http.StatusOK)
 	samples.record("library-root-operations/list", call(http.MethodGet, "/api/v1/library-root-operations", nil, admin), http.StatusOK)
 
 	// 直接写入的扫描：失败（带多类诊断）、取消请求中、已取消。真实扫描无法按需产生这些终态。

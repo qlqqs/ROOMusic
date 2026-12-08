@@ -1,0 +1,31 @@
+/* 主句、影响清单与警示之间的间距一致。 */
+.content {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.content p {
+  margin: 0;
+}
+
+/* 影响清单：图标列对齐，文字次要色；与主句区分开，不抢主句。 */
+.impacts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+}
+
+.impacts li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+/* 图标与首行文字居中对齐（行高约 20px）。 */
+.icon {
+  margin-top: 2px;
+}
