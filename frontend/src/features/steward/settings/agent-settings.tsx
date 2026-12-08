@@ -40,7 +40,7 @@ export function AgentSettings() {
         </>
       )}
       <AgentMemories readOnly={disabled} />
-      <AccessTokens />
+      <AccessTokens admin={viewer.role === "admin"} />
       {viewer.role === "admin" ? <MembersSection /> : null}
     </div>
   );

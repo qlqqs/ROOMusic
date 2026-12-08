@@ -37,6 +37,8 @@ const batchInfoShape = {
   finished_at: d.nullable(d.timestamp()),
   scan_id: d.nullable(d.uuid()),
   scan_status: d.nullable(d.oneOf(scanStatuses)),
+  /** 用访问令牌上传时是当时的令牌名称；网页上传为 null。 */
+  token_name: d.nullable(d.string({ min: 1 })),
 };
 
 const fileDecoder = d.object({

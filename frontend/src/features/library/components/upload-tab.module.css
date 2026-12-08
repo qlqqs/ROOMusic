@@ -183,6 +183,13 @@
   font-size: var(--fs-13);
 }
 
+/* 表格里与第一行文字对齐，见 shared/ui/data-table.module.css 的 --cell-control-inset。 */
+@container (min-width: 640px) {
+  .detailLink {
+    margin-block: var(--cell-control-inset, 0);
+  }
+}
+
 .detailLink {
   display: inline-flex;
   align-items: center;
@@ -208,4 +215,16 @@
   .num {
     display: none;
   }
+}
+
+.recentTime {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* 只是来源标记，不可点：颜色同次要文字。 */
+.tokenMark {
+  display: inline-flex;
+  color: var(--text-secondary);
 }

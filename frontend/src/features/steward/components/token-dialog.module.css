@@ -13,10 +13,49 @@
   font-size: var(--fs-13);
 }
 
+/* 权限：每种一张选项卡片，竖排；图标与名称在卡片标题行。 */
+.scopes {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.scopes > legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.scopeTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.scopeTitle > svg {
+  flex: none;
+  color: var(--color-accent-700);
+}
+
 .hint {
   color: var(--text-secondary);
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
   line-height: var(--lh-ui);
+}
+
+.secretRow {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* 标签行：左边是标签，右边是可选的链接。 */
+.secretHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .secretLabel {
@@ -24,16 +63,41 @@
   font-size: var(--fs-13);
 }
 
-/* 明文与接入命令：等宽、可整段选中，过长时在框内换行，不撑宽对话框。 */
+.secretBox {
+  position: relative;
+}
+
+/* 明文与命令：等宽、可整段选中，过长时在框内换行，不撑宽对话框；有复制图标时右侧留出位置。 */
 .secret {
   composes: input multiline from "../../../shared/ui/input.module.css";
+  display: block;
+  width: 100%;
   font-family: var(--font-mono);
   resize: none;
   overflow-wrap: anywhere;
 }
 
-.secretRow {
-  display: grid;
+.secret[data-copyable] {
+  padding-right: calc(var(--control-height) + var(--space-1));
+}
+
+/* 配置文件：每行一个设置，不换行；高度留出横向滚动条。 */
+.secret[data-lines] {
+  white-space: pre;
+  overflow-x: auto;
+  min-height: calc(2 * 1.6em + 2 * var(--space-2) + 16px);
+}
+
+.copy {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
+.docLink {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
-  justify-items: start;
+  font-size: var(--fs-13);
+  white-space: nowrap;
 }

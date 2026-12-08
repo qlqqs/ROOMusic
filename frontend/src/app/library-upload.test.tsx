@@ -36,6 +36,7 @@ function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?
     finished_at: finished ? time : null,
     scan_id: finished ? scanId : null,
     scan_status: finished ? "running" : null,
+    token_name: null,
     folders: (manifest?.folders ?? []).map((folder, i) => ({
       id: uuid(100 + i),
       name: folder.name,
@@ -203,8 +204,8 @@ describe("曲库的上传标签页", () => {
   it("最近上传显示目录、文件夹与零散文件数和结果", async () => {
     setup({
       recent: [
-        { id: uuid(1), status: "finished", root_id: writable.root_id, root_name: "合成曲库", created_at: time, updated_at: time, finished_at: time, scan_id: scanId, scan_status: "succeeded", folder_names: ["Kind of Blue"], loose_count: 2, track_count: 3, failed_count: 0, skipped_count: 0 },
-        { id: uuid(2), status: "finished", root_id: null, root_name: null, created_at: time, updated_at: time, finished_at: time, scan_id: null, scan_status: null, folder_names: ["Album"], loose_count: 0, track_count: 1, failed_count: 0, skipped_count: 2 },
+        { id: uuid(1), status: "finished", root_id: writable.root_id, root_name: "合成曲库", created_at: time, updated_at: time, finished_at: time, scan_id: scanId, scan_status: "succeeded", token_name: null, folder_names: ["Kind of Blue"], loose_count: 2, track_count: 3, failed_count: 0, skipped_count: 0 },
+        { id: uuid(2), status: "finished", root_id: null, root_name: null, created_at: time, updated_at: time, finished_at: time, scan_id: null, scan_status: null, token_name: "下载机", folder_names: ["Album"], loose_count: 0, track_count: 1, failed_count: 0, skipped_count: 2 },
       ],
     });
     const table = within(await screen.findByRole("table", { name: "最近上传" }));
@@ -214,5 +215,18 @@ describe("曲库的上传标签页", () => {
     expect(within(rows[0] as HTMLElement).getByText("已入库")).toBeTruthy();
     expect(within(rows[1] as HTMLElement).getByText("已移除的目录")).toBeTruthy();
     expect(within(rows[1] as HTMLElement).getByText("跳过 2 个")).toBeTruthy();
+  });
+
+  it("用访问令牌上传的批次在时间旁显示钥匙图标，读屏名带令牌名称", async () => {
+    setup({
+      recent: [
+        { id: uuid(1), status: "finished", root_id: writable.root_id, root_name: "合成曲库", created_at: time, updated_at: time, finished_at: time, scan_id: null, scan_status: null, token_name: null, folder_names: ["网页"], loose_count: 0, track_count: 1, failed_count: 0, skipped_count: 0 },
+        { id: uuid(2), status: "finished", root_id: writable.root_id, root_name: "合成曲库", created_at: time, updated_at: time, finished_at: time, scan_id: null, scan_status: null, token_name: "下载机", folder_names: ["脚本"], loose_count: 0, track_count: 1, failed_count: 0, skipped_count: 0 },
+      ],
+    });
+    const table = within(await screen.findByRole("table", { name: "最近上传" }));
+    const rows = table.getAllByRole("row").slice(1);
+    expect(within(rows[0] as HTMLElement).queryByRole("img", { name: /访问令牌/ })).toBeNull();
+    expect(within(rows[1] as HTMLElement).getByRole("img", { name: "通过访问令牌“下载机”上传" })).toBeTruthy();
   });
 });

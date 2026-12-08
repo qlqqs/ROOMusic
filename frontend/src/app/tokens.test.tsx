@@ -9,7 +9,7 @@ const tokensPath = "/api/v1/me/steward/tokens";
 const tokenPath = /^\/api\/v1\/me\/steward\/tokens\/[^/]+$/;
 const secret = "rmt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbcd";
 
-type Token = { id: string; name: string; scope: "read" | "read_write"; tail: string; created_at: string; expires_at: string | null; last_used_at: string | null };
+type Token = { id: string; name: string; scope: "read" | "read_write" | "upload"; tail: string; created_at: string; expires_at: string | null; last_used_at: string | null };
 
 const existing: Token = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -82,7 +82,7 @@ describe("设置 › Agent › 访问令牌", () => {
     await userEvent.click(screen.getByRole("button", { name: "新建令牌" }));
     const dialog = screen.getByRole("dialog", { name: "新建访问令牌" });
     await userEvent.type(within(dialog).getByLabelText("名称"), "  笔记本  ");
-    await userEvent.click(within(dialog).getByRole("radio", { name: "读写" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^读写/ }));
     await userEvent.click(within(dialog).getByRole("radio", { name: "不过期" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "创建" }));
 
@@ -97,6 +97,34 @@ describe("设置 › Agent › 访问令牌", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByRole("rowheader", { name: "笔记本" })).toBeTruthy();
     expect(document.body.textContent).not.toContain(secret);
+  });
+
+  it("管理员可以新建仅上传令牌：对话框给出检查命令和上传接口说明，不给管家接入命令", async () => {
+    const { api } = await openTokens({ tokens: [] });
+    await userEvent.click(await screen.findByRole("button", { name: "新建令牌" }));
+    const dialog = screen.getByRole("dialog", { name: "新建访问令牌" });
+    await userEvent.type(within(dialog).getByLabelText("名称"), "下载机");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^仅上传/ }));
+    expect(within(dialog).getByText("只能向曲库添加音乐，不能连接管家。适合下载工具和脚本。")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+
+    const done = await screen.findByRole("dialog", { name: "令牌“下载机”已创建" });
+    expect((api.requestsTo("POST", tokensPath)[0]?.body as { scope: string }).scope).toBe("upload");
+    expect((within(done).getByLabelText("上传脚本配置") as HTMLTextAreaElement).value).toBe(`ROOMUSIC_URL=${window.location.origin}\nROOMUSIC_TOKEN=${secret}`);
+    expect(within(done).getByRole("link", { name: "使用说明" }).getAttribute("href")).toBe("https://github.com/qlqqs/ROOMusic/blob/main/docs/upload-api.md");
+    expect(within(done).queryByLabelText("在 Claude Code 中接入")).toBeNull();
+    await userEvent.click(within(done).getByRole("button", { name: "完成" }));
+    const row = (await screen.findByRole("rowheader", { name: "下载机" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("仅上传")).toBeTruthy();
+  });
+
+  it("成员新建令牌时没有仅上传选项", async () => {
+    await openTokens({ role: "user", tokens: [] });
+    await userEvent.click(await screen.findByRole("button", { name: "新建令牌" }));
+    const dialog = screen.getByRole("dialog", { name: "新建访问令牌" });
+    expect(within(within(dialog).getByRole("group", { name: "权限" })).getAllByRole("radio")).toHaveLength(2);
+    expect(within(dialog).getByRole("radio", { name: /^读写/ })).toBeTruthy();
+    expect(within(dialog).queryByRole("radio", { name: /^仅上传/ })).toBeNull();
   });
 
   it("有效期按天数换算成过期时间", async () => {

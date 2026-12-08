@@ -600,7 +600,8 @@ export const decodeAllowlist = d.defineDecoder(d.object({ items: d.array(allowli
 
 // ---- 访问令牌（C3）----
 
-export const tokenScopes = ["read", "read_write"] as const;
+// upload 只能用于上传接口，连不上 MCP；只有管理员能签发。
+export const tokenScopes = ["read", "read_write", "upload"] as const;
 export type TokenScope = (typeof tokenScopes)[number];
 
 /** 每个用户最多这么多个未吊销的令牌（后端的上限）。 */

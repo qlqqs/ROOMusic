@@ -2,7 +2,7 @@ import type { TokenScope } from "../api/decoders";
 import { messagesFor } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
-export const scopeLabels: Record<TokenScope, string> = { get read() { return messagesFor(stewardMessages).scopeReadOnly; }, get read_write() { return messagesFor(stewardMessages).scopeReadWrite; } };
+export const scopeLabels: Record<TokenScope, string> = { get read() { return messagesFor(stewardMessages).scopeReadOnly; }, get read_write() { return messagesFor(stewardMessages).scopeReadWrite; }, get upload() { return messagesFor(stewardMessages).scopeUploadOnly; } };
 
 // 令牌写操作按错误码覆盖的文案：界面按错误码选文案，不比较后端 message 的字符串。
 export const tokenFailureMessages = {

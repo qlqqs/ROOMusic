@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronRight, Files, FileUp, Folder, FolderUp, Info, RotateCcw, TriangleAlert, Upload, X } from "lucide-react";
+import { Check, ChevronRight, Files, FileUp, Folder, FolderUp, Info, KeyRound, RotateCcw, TriangleAlert, Upload, X } from "lucide-react";
 import { type ChangeEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { formatBytes } from "../../../shared/lib/bytes";
 import { formatCount } from "../../../shared/lib/number";
@@ -379,6 +379,26 @@ function RecentResult({ item }: { item: RecentUploadDTO }) {
   return <StatusTag tone="outline">{m.scanIncomplete}</StatusTag>;
 }
 
+/** 上传时间；用访问令牌上传的批次后面跟一个钥匙图标，令牌名称在悬停提示与读屏名里。 */
+function RecentTime({ item }: { item: RecentUploadDTO }) {
+  const m = useMessages(libraryMessages);
+  const label = item.token_name === null ? undefined : m.uploadedWithToken(item.token_name);
+  const tip = useTooltip(label);
+  return (
+    <span className={styles.recentTime}>
+      {formatDateTime(item.created_at)}
+      {label === undefined ? null : (
+        <>
+          <span className={styles.tokenMark} role="img" aria-label={label} {...tip.triggerProps}>
+            <KeyRound size={14} aria-hidden="true" />
+          </span>
+          {tip.tooltip}
+        </>
+      )}
+    </span>
+  );
+}
+
 /** 文件夹名，零散文件写成“N 个零散文件”。 */
 function recentContent(item: RecentUploadDTO): string {
   const m = messagesFor(libraryMessages);
@@ -388,7 +408,7 @@ function recentContent(item: RecentUploadDTO): string {
 }
 
 const recentColumns: Column<RecentUploadDTO>[] = [
-  { id: "time", get header() { return messagesFor(libraryMessages).time; }, rowHeader: true, width: "22%", cell: (item) => formatDateTime(item.created_at) },
+  { id: "time", get header() { return messagesFor(libraryMessages).time; }, rowHeader: true, width: "22%", cell: (item) => <RecentTime item={item} /> },
   { id: "root", get header() { return messagesFor(libraryMessages).folders; }, truncate: true, width: "14%", cell: (item) => item.root_name ?? messagesFor(libraryMessages).removedRoot },
   { id: "folders", get header() { return messagesFor(libraryMessages).content; }, truncate: true, width: "30%", cellTitle: recentContent, cell: recentContent },
   { id: "tracks", get header() { return messagesFor(libraryMessages).tracks; }, numeric: true, cell: (item) => messagesFor(libraryMessages).uploadTracks(item.track_count) },

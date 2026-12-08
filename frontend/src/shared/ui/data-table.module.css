@@ -50,6 +50,21 @@
   }
 }
 
+/*
+ * 单元格顶端对齐，而按钮（32px）比一行字（13px × 1.45）高，按钮里的字会比同行文字低一截。
+ * 上下各收回高度差的一半，让按钮的中线落在第一行文字的中线上；曲目表本来就垂直居中，窄屏堆叠时按钮单独成行，都不需要。
+ * 控件大小的图标链接（扫描详情）在各自的样式里用同一个 --cell-control-inset。
+ */
+.table {
+  --cell-control-inset: calc((var(--fs-13) * var(--lh-ui) - var(--control-height)) / 2);
+}
+
+@container (min-width: 640px) {
+  .table:not(.compound) td > .value > button {
+    margin-block: var(--cell-control-inset);
+  }
+}
+
 /* 行标题只比其他单元格略重，日期、时间这类行标题整列不显得粗。 */
 .table .rowHeader {
   font-family: var(--font-heading);

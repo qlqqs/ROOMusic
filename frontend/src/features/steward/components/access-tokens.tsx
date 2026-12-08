@@ -12,9 +12,10 @@ import { stewardMessages } from "../messages";
 /**
  * 设置页 Agent 栏目里“访问令牌”一组的内容：自己的令牌列表、新建（对话框，成功后显示一次明文）与吊销（先确认）。
  * 明文只存在于签发请求的返回值里，关闭对话框时随请求状态一起丢弃。
+ * 管理员另可签发只用于上传接口的“仅上传”令牌。
  * 管理员关闭成员使用管家时，成员仍能看到并吊销已有的令牌，但不能新建。
  */
-export function AccessTokens() {
+export function AccessTokens({ admin }: { admin: boolean }) {
   const m = useMessages(stewardMessages);
   const tokens = useAccessTokens();
   const create = useCreateToken();
@@ -78,6 +79,7 @@ export function AccessTokens() {
       </SettingsGroup>
       <CreateTokenDialog
         open={creating}
+        admin={admin}
         pending={create.isPending}
         error={create.isError ? create.error : null}
         created={create.data ?? null}

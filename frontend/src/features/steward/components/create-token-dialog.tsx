@@ -1,15 +1,18 @@
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
-import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, Segmented, type SegmentedOption, TextField } from "../../../shared/ui";
+import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, OptionCard, Segmented, type SegmentedOption, TextField } from "../../../shared/ui";
 import type { CreatedTokenDTO, TokenScope } from "../api/decoders";
 import type { NewToken } from "../api/endpoints";
 import { CreatedToken } from "./created-token";
 import styles from "./token-dialog.module.css";
 import { scopeLabels, tokenFailureMessages } from "./token-messages";
+import { ScopeIcon } from "./token-scope";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
 type CreateTokenDialogProps = {
   open: boolean;
+  /** 管理员才能签发“仅上传”令牌。 */
+  admin: boolean;
   pending: boolean;
   /** 上一次签发的错误；没有时是 null。 */
   error: unknown;
@@ -20,10 +23,8 @@ type CreateTokenDialogProps = {
   onClose: () => void;
 };
 
-const scopeOptions: readonly SegmentedOption<TokenScope>[] = [
-  { value: "read", label: scopeLabels.read },
-  { value: "read_write", label: scopeLabels.read_write },
-];
+const memberScopes: readonly TokenScope[] = ["read", "read_write"];
+const adminScopes: readonly TokenScope[] = [...memberScopes, "upload"];
 
 /** 有效期按天数选；0 表示不过期。 */
 const lifetimeOptions: readonly SegmentedOption<number>[] = [
@@ -40,7 +41,7 @@ const MAX_NAME = 64;
  * 新建令牌的对话框：先填名称、权限与有效期；签发成功后同一个对话框改为显示明文和接入命令，明文只显示这一次。
  * 提交中 Esc 与“取消”暂时无效；显示明文时只能点“完成”关闭，避免误按 Esc 丢掉还没复制的令牌。
  */
-export function CreateTokenDialog({ open, pending, error, created, onSubmit, onClose }: CreateTokenDialogProps) {
+export function CreateTokenDialog({ open, admin, pending, error, created, onSubmit, onClose }: CreateTokenDialogProps) {
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
@@ -54,7 +55,7 @@ export function CreateTokenDialog({ open, pending, error, created, onSubmit, onC
       }}
     >
       {created === null ? (
-        <CreateTokenForm titleId={titleId} headingRef={headingRef} pending={pending} error={error} onSubmit={onSubmit} onCancel={onClose} />
+        <CreateTokenForm admin={admin} titleId={titleId} headingRef={headingRef} pending={pending} error={error} onSubmit={onSubmit} onCancel={onClose} />
       ) : (
         <CreatedToken titleId={titleId} token={created} onDone={onClose} />
       )}
@@ -63,6 +64,7 @@ export function CreateTokenDialog({ open, pending, error, created, onSubmit, onC
 }
 
 type CreateTokenFormProps = {
+  admin: boolean;
   titleId: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
   pending: boolean;
@@ -71,16 +73,16 @@ type CreateTokenFormProps = {
   onCancel: () => void;
 };
 
-function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCancel }: CreateTokenFormProps) {
+function CreateTokenForm({ admin, titleId, headingRef, pending, error, onSubmit, onCancel }: CreateTokenFormProps) {
   const m = useMessages(stewardMessages);
   const [name, setName] = useState("");
   const [scope, setScope] = useState<TokenScope>("read");
   const [days, setDays] = useState(90);
   const [nameError, setNameError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const scopeLabelId = useId();
-  const scopeHintId = useId();
+  const scopeName = useId();
   const lifetimeLabelId = useId();
+  const scopeHints: Record<TokenScope, string> = { read: m.scopeRead, read_write: m.scopeWrite, upload: m.scopeUpload };
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -111,17 +113,29 @@ function CreateTokenForm({ titleId, headingRef, pending, error, onSubmit, onCanc
               setNameError(null);
             }}
           />
-          <div className={styles.choice}>
-            <span id={scopeLabelId} className={styles.choiceLabel}>
-              {m.scope}
-            </span>
-            <Segmented options={scopeOptions} value={scope} onChange={setScope} disabled={pending} labelId={scopeLabelId} descriptionId={scopeHintId} />
-            <p id={scopeHintId} className={styles.hint}>
-              {scope === "read"
-                ? m.scopeRead
-                : m.scopeWrite}
-            </p>
-          </div>
+          <fieldset className={styles.scopes}>
+            <legend className={styles.choiceLabel}>{m.scope}</legend>
+            {(admin ? adminScopes : memberScopes).map((value) => (
+              <OptionCard
+                key={value}
+                type="radio"
+                name={scopeName}
+                value={value}
+                checked={scope === value}
+                disabled={pending}
+                onChange={(checked) => {
+                  if (checked) setScope(value);
+                }}
+                title={
+                  <span className={styles.scopeTitle}>
+                    <ScopeIcon scope={value} />
+                    {scopeLabels[value]}
+                  </span>
+                }
+                description={scopeHints[value]}
+              />
+            ))}
+          </fieldset>
           <div className={styles.choice}>
             <span id={lifetimeLabelId} className={styles.choiceLabel}>
               {m.expiry}
