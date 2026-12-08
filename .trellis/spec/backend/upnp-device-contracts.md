@@ -138,6 +138,22 @@ contentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=0170000000
 - 成员每次连上（含长暂停后重开）先完成音量初始化才算就绪；成员状态的持久化与起播解耦，不拖延共同首包。
 - 验收阈值（`scripts/airplay/test-group.sh`，按包到达时间与接收端呈现时刻计算组内两两偏差）：AirPlay 2 同组 p95 ≤ 1 ms、峰值 ≤ 2 ms；新老混编 p95 ≤ 5 ms、峰值 ≤ 10 ms；另覆盖中途加入、移出、掉线恢复的内容连续性。测试管道需 1 MiB FIFO（`F_SETPIPE_SZ`）、接收端缓冲 0.2 秒，过小的管道会在接收端制造丢包和十几毫秒的跳变，与发送端无关。
 
+## Sonos
+
+与 UPnP 共用设置、可见性、分配、占用与托管输出规则，以下只列不同之处。依据与出处见任务调研笔记（`.trellis/tasks/archive/2026-12/12-08-sonos-groups/research/sonos-notes.md`），设计见同目录 `design.md`。
+
+- 识别：SSDP 同时搜索 ZonePlayer 与 MediaRenderer，按根 UDN 归并；根描述 `manufacturer` 为 Sonos、UDN 为 `uuid:RINCON_…`。读 DeviceProperties 的 household、`/status/zp` 的 SWGen（S1/S2）、`GetZoneGroupState` 的整户拓扑。立体声从箱（`Invisible`）、家庭影院卫星、Bridge 不出现在列表、候选和音量里。
+- 一台一行：物理键 `sonos:<RINCON UUID>`，种类 `sonos`。与 AirPlay 公告在两种证据下自动关联并持久化（迁移 `0170_sonos_devices` 的别名表）：RINCON 中的 MAC 与 `deviceid` 完全相同；或两端同时在线、同一 IPv4、AirPlay 公告是 Sonos 型号且双方唯一。其他情况各自独立显示，不提供手动关联。
+- 合并已有数据：首次关联时，每个账号在原 UPnP 区与原 AirPlay 区中按 `last_played_at DESC NULLS LAST, position_saved_at DESC, device_id` 保留一个并原位改键，另一个归档（不参与枚举、恢复、清理）；组主、成员、点唱机引用改指保留者，去重、去自环，冲突按容量和角色互斥规则保留；授权取并集。任一原行被占用时延后合并。0170 down 按别名表还原。
+- 能力：`group_protocols` 为 `["sonos","airplay"]`（关联到 AirPlay 2 端点）或 `["sonos"]`。原生 FLAC 双声道，44.1/48 kHz（按音源族），S2 为 24 位，S1 与代际不明为 16 位。管理行带 `capabilities.sonos.generation`；`format` 是关联 AirPlay 端点的 ALAC 设置（写到原 `airplay:` 键），配对同样转到该端点。
+- 原生播放：只推给协调者。起播前若所选房间在别的组里，成员先 `BecomeCoordinatorOfStandaloneGroup`，带其他房间的协调者先 `DelegateGroupCoordinationTo` 给同组在线可见房间（`RejoinGroup=0`），回读拓扑确认后再起播，不影响其他房间的播放。每曲渲染为有限 FLAC 临时文件后签发 `GET/HEAD /sonos/streams/{token}/audio.flac`：真实 `Content-Length`、`Accept-Ranges: bytes`、206/416，重复 GET 不触发 `stream_lost`；令牌、来源检查与失败配额同 UPnP。渲染或写盘失败归到对应句柄（当前曲走渲染失败，后继按队列处理），不计入设备离线。
+- 跨曲：当前曲 `SetAVTransportURI`，后继就绪后 `SetNextAVTransportURI`，设备 `TrackURI` 变为仍有效的后继时晋升；后继被替换时先清除设备上的旧 Next。只有 UPnP 401（动作不支持）才在本次输出改用“STOPPED 后推下一首”，其他错误只影响该曲。不使用、不修改用户的 Sonos 队列。原生路径不做淡入淡出过渡。
+- 原生编组：成员 `SetAVTransportURI(x-rincon:<协调者>)` 加入，回读拓扑后 `joining → active`；加入带其他房间的外部协调者前先委派。移出发 `BecomeCoordinatorOfStandaloneGroup` 并回读，重启后未认领主输出时同样执行。成员带“待首次原生加入”与“已确认原生归属”两种状态：前者在拓扑里独立时去加入，后者被外部移走才删除关系。
+- 外部改组：原生输出活跃期间每 5 秒 `GetZoneGroupState` 对账，位置轮询看到 `x-rincon:` 指向别的协调者时走同一入口：成员被移走或独立 → 删除关系、释放租约、个人区暂停；组被解散 → `group=null`；主设备被并入别组或媒体被替换 → 停止本地控制、保存位置并暂停、清除本地组关系；成员缺席 → `offline` 保留关系。重启时先读拓扑再恢复，不夺回已转给别组的房间。
+- 音量：组音量按 §11 最大值等比例，逐房间 `RenderingControl.SetVolume`；外部音量变化读回设备行，写回前核对用户在此期间是否已写入新目标。
+- 混编：与非 Sonos AirPlay 设备同组时，Sonos 用关联 AirPlay 端点，完全走 AirPlay 编组路径（含 `sync_delay_ms`）。
+- 测试：`fakerenderer` 的 Sonos 模式（`roomusic-fake-renderer -sonos`，`-sonos-no-set-next` 模拟 401）提供多房间共享家庭、立体声对、独立 S1 家庭、真实 HTTP 取流计帧和 `PUT /_fake/group` 外部改组；`backend/internal/app/sonos_*_integration_test.go` 覆盖合并、迁移往返、原生播放与编组、外部改组和混编切换。
+
 ## SlimProto
 
 与本合同共用设置、可见性、分配、占用与托管输出规则，其余见 [SlimProto 播放器合同](./slimproto-device-contracts.md)。

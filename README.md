@@ -74,7 +74,7 @@
 | 读取同目录同名的 `.lrc` 歌词 | ✅ | ✅ | ✅ | — | ✅ |
 | 读取音频标签里的内嵌歌词 | ✅ | ✅ | ✅ | ✅ | ❌ |
 | 服务器在串流前应用均衡与卷积 | ✅ | ❌ | ❌ | ✅ | — |
-| 多端同步播放（应用内编组或同步会话） | ✅ Squeezelite、AirPlay | ❌ | ✅ Jellyfin Web 同步会话 | ✅ RAAT、AirPlay、Sonos 等 | ✅ Caldera 播放端 |
+| 多端同步播放（应用内编组或同步会话） | ✅ Squeezelite、AirPlay、Sonos | ❌ | ✅ Jellyfin Web 同步会话 | ✅ RAAT、AirPlay、Sonos 等 | ✅ Caldera 播放端 |
 | 从官方应用投放（DLNA / AirPlay / Cast） | ✅ DLNA / AirPlay 1、2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA 需官方插件 | ✅ AirPlay 1、2 / Cast | ✅ AirPlay / Cast |
 | 服务器提供 Subsonic 兼容接口 | ✅ | ✅ | ❌ | — | — |
 
@@ -129,6 +129,7 @@ Navidrome、Jellyfin 只算内置功能，需另装的官方插件在格内注�
 | 功放、电视、播放软件 | UPnP/DLNA | 自动发现，音效照常生效 |
 | Chromecast、Nest 音箱 | Google Cast | 自动发现 |
 | HomePod、Apple TV、Mac | AirPlay 2 | 自动发现；多台编组同步，新老 AirPlay 设备可同组 |
+| Sonos | Sonos 原生 / AirPlay 2 | 自动发现，每台一行；Sonos 之间由 Sonos 自己同步，与 HomePod 等同组时自动改用 AirPlay |
 | piCorePlayer、moOde 等 Squeezelite 播放器 | SlimProto | 原采样率无损，最高 768 kHz；多台编组同步，服务器逐帧补偿时钟漂移，偏差约 1 ms |
 | Symfonium、Feishin、Amperfy 等 | OpenSubsonic | 收藏、评分、歌单、歌词、听歌记录与网页互通；点唱机模式遥控播放区。见[设置方法](docs/subsonic-clients.md) |
 | Claude Code 等 MCP 客户端 | MCP | 用访问令牌查曲库、放歌。见[接入说明](docs/steward-mcp.md) |
