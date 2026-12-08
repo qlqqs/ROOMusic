@@ -1,3 +1,0 @@
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "I8 异步提交许可与扫描保存批例外，本任务要扩展"}
-{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描流水线写入时机与批事务说明"}
-{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存与暂存的增量规则"}
