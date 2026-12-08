@@ -221,9 +221,12 @@ const eventDecoder: d.Decoder<PlayerEvent | null> = (input, path) => {
 /** 每组最多 8 台（含主设备），这里只防异常响应。 */
 const MAX_GROUP_MEMBERS = 16;
 
+/** 服务器托管的局域网设备种类。 */
+const LAN_DEVICE_KINDS: ReadonlySet<string> = new Set(["upnp", "cast", "airplay", "slimproto", "sonos"]);
+
 const zoneGroupDecoder: d.Decoder<ZoneGroup> = (input, path) => {
-  const raw = d.object({ members: d.array(d.object({ device_id: d.uuid(), state: lenient(groupMemberStates, "waiting") }), { max: MAX_GROUP_MEMBERS }) })(input, path);
-  return { members: raw.members.map((member) => ({ deviceId: member.device_id, state: member.state })) };
+  const raw = d.object({ protocol: d.string({ min: 1, max: 32 }), members: d.array(d.object({ device_id: d.uuid(), state: lenient(groupMemberStates, "waiting") }), { max: MAX_GROUP_MEMBERS }) })(input, path);
+  return { protocol: raw.protocol, members: raw.members.map((member) => ({ deviceId: member.device_id, state: member.state })) };
 };
 
 const deviceGroupDecoder: d.Decoder<DeviceGroup> = (input, path) => {
@@ -296,7 +299,7 @@ export const deviceDecoder: d.Decoder<Device> = (input, path) => {
     // 能和哪些协议的设备编组；不能编组时为空数组。
     capabilities: d.object({ volume: capabilitiesVolumeDecoder, group_protocols: d.array(d.string({ min: 1, max: 32 }), { max: 8 }) }),
     output_session_id: d.nullable(d.uuid()),
-    // 服务器托管的局域网设备（upnp、cast、airplay、slimproto）才有下面几项。
+    // 服务器托管的局域网设备（upnp、cast、airplay、slimproto、sonos）才有下面几项。
     max_sample_rate: d.optional(d.integer({ min: 1 })),
     format_declared: d.optional(d.boolean()),
     occupied_by: d.optional(d.nullable(d.object({ user_id: d.uuid(), display_name: d.string({ min: 1, max: 200 }) }))),
@@ -318,7 +321,7 @@ export const deviceDecoder: d.Decoder<Device> = (input, path) => {
     groupProtocols: raw.capabilities.group_protocols,
     outputSessionId: raw.output_session_id,
     lan:
-      raw.kind === "upnp" || raw.kind === "cast" || raw.kind === "airplay" || raw.kind === "slimproto"
+      LAN_DEVICE_KINDS.has(raw.kind)
         ? {
             maxSampleRate: raw.max_sample_rate ?? 48000,
             formatDeclared: raw.format_declared ?? true,

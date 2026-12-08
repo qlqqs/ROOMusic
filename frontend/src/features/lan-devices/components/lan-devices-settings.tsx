@@ -16,7 +16,7 @@ const addFailures = {
 
 type ManualKind = keyof typeof addFailures;
 
-const kindLabels = { upnp: "UPnP/DLNA", cast: "Google Cast", airplay: "AirPlay", slimproto: "SlimProto" } as const;
+const kindLabels = { upnp: "UPnP/DLNA", cast: "Google Cast", airplay: "AirPlay", slimproto: "SlimProto", sonos: "Sonos" } as const;
 const codecLabels = { mp3: "MP3", aac: "AAC", flac: "FLAC" } as const;
 
 /** AirPlay 精确对时（PTP）不可用的原因码。 */
@@ -39,7 +39,10 @@ function deviceDescription(device: LanDeviceDTO): string {
   const parts = [device.model === "" ? null : device.model, device.online ? m.online : m.offline];
   const airplay = device.capabilities.airplay;
   const slim = device.capabilities.slimproto ?? null;
-  if (device.kind === "slimproto") {
+  if (device.kind === "sonos") {
+    parts.push(m.formatMax("FLAC", rateText(device.capabilities.max_sample_rate), device.capabilities.max_bit_depth));
+    if (airplay !== null) parts.push(m.alsoAirPlay);
+  } else if (device.kind === "slimproto") {
     if (slim !== null && slim.firmware !== "") parts.push(`${slim.model_name === "" ? m.player : slim.model_name} ${slim.firmware}`);
     parts.push(slim?.unsupported === true ? m.flacUnsupported : m.formatMax("FLAC", rateText(device.capabilities.max_sample_rate), device.capabilities.max_bit_depth));
   } else if (device.format !== null && device.format.codec === "alac") {
@@ -285,11 +288,11 @@ function GrantsForm({ device, onClose }: { device: LanDeviceDTO; onClose: () => 
   );
 }
 
-/** 编码设置：Google Cast 选编码与采样率，AirPlay 与 SlimProto 选音质。格式的形状按设备种类区分（Cast 与 SlimProto 都可能是 FLAC）。 */
+/** 编码设置：Google Cast 选编码与采样率，AirPlay、Sonos（其 AirPlay 端点）与 SlimProto 选音质。格式的形状按设备种类区分（Cast 与 SlimProto 都可能是 FLAC）。 */
 function FormatDialog({ device, onClose }: { device: LanDeviceDTO | null; onClose: () => void }) {
   if (device === null || device.format === null) return null;
   const format = device.format;
-  if (device.kind === "airplay" && format.codec === "alac") return <AirPlayFormatForm key={device.udn} device={device} format={format} onClose={onClose} />;
+  if ((device.kind === "airplay" || device.kind === "sonos") && format.codec === "alac") return <AirPlayFormatForm key={device.udn} device={device} format={format} onClose={onClose} />;
   if (device.kind === "slimproto" && "volume" in format) return <SlimProtoFormatForm key={device.udn} device={device} format={format} onClose={onClose} />;
   if (device.kind === "cast" && format.codec !== "alac" && !("volume" in format)) return <FormatForm key={device.udn} device={device} format={format} onClose={onClose} />;
   return null;

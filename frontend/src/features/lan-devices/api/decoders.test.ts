@@ -63,6 +63,25 @@ describe("局域网设备管理接口解码", () => {
     expect(() => decodeLanDevice({ ...airplay, format: { codec: "alac", max_sample_rate: 44100 } })).toThrow("$.format.max_bit_depth");
   });
 
+  it("Sonos 设备保留原生 FLAC 上限、系统代际和关联 AirPlay 的 ALAC 设置", () => {
+    const native = decodeLanDevice(sampleBody("sonos/admin-device"));
+    expect(native).toMatchObject({
+      udn: "sonos:RINCON_02000000000101400", kind: "sonos", model: "Sonos One",
+      capabilities: { sonos: { generation: "S2" }, stream_formats: ["flac"], max_sample_rate: 48000, max_bit_depth: 24, airplay: null },
+      format: null,
+    });
+
+    const airplay = decodeLanDevice(sampleBody("upnp/airplay-manual-added"));
+    const capabilities = { ...native.capabilities, airplay: airplay.capabilities.airplay };
+    const linked = { ...native, capabilities, format: airplay.format };
+    expect(decodeLanDevice(linked)).toMatchObject({
+      capabilities: { airplay: { device_id: "02:3F:BA:15:D9:79" }, max_sample_rate: 48000, max_bit_depth: 24 },
+      format: { codec: "alac", max_sample_rate: 44100, max_bit_depth: 16 },
+    });
+    expect(() => decodeLanDevice({ ...linked, format: { codec: "flac", max_sample_rate: 48000 } })).toThrow("$.format.codec");
+    expect(() => decodeLanDevice({ ...native, capabilities: { ...capabilities, sonos: { generation: "S3" } } })).toThrow("$.capabilities.sonos.generation");
+  });
+
   it("SlimProto 播放器行完整解码：播放器自报信息、FLAC 音质与跟随播放器的采样率", () => {
     expect(decodeLanDevices(sampleBody("upnp/slimproto-list"))).toStrictEqual({
       items: [

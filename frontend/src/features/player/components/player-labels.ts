@@ -12,6 +12,11 @@ export const failureLabels: Record<PlaybackFailureReason, string> = { get not_fo
 export const rejectionLabels: Record<CommandRejection["reason"], string> = { get zone_offline() { return messagesFor(playerMessages).rejectionZoneOffline; }, get device_grouped() { return messagesFor(playerMessages).rejectionDeviceGrouped; } };
 /** 组内成员的状态（组面板的状态图标的读屏名与提示）。 */
 export const groupMemberStateLabels: Record<GroupMemberState, string> = { get active() { return messagesFor(playerMessages).memberActive; }, get joining() { return messagesFor(playerMessages).memberJoining; }, get waiting() { return messagesFor(playerMessages).memberWaiting; }, get dropped() { return messagesFor(playerMessages).memberDropped; }, get offline() { return messagesFor(playerMessages).memberOffline; }, get busy() { return messagesFor(playerMessages).memberBusy; } };
+/** 局域网设备种类与编组协议的显示名（产品名，不翻译）；其他局域网设备显示“局域网”。 */
+const lanKindNames: Readonly<Record<string, string>> = { cast: "Google Cast", airplay: "AirPlay", slimproto: "SlimProto", sonos: "Sonos" };
+export function lanKindLabel(kind: string): string {
+  return lanKindNames[kind] ?? messagesFor(playerMessages).lan;
+}
 export function sourceFormat(track: PlayerTrack): string {
   const m = messagesFor(playerMessages);
   const source = track.source;

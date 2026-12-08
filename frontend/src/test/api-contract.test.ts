@@ -1000,6 +1000,8 @@ const successContracts: Record<string, Contract> = {
   "diagnostics/release-group-report": { status: 200, decode: decodeCurationReport, preservesWireShape: false },
   "upnp/playback-snapshot": { status: 200, decode: decodeSnapshot, preservesWireShape: false },
   "upnp/playback-occupied": { status: 200, decode: decodeDeviceResult, preservesWireShape: false },
+  "sonos/admin-device": { status: 200, decode: decodeLanDevice },
+  "sonos/playback-snapshot": { status: 200, decode: decodeSnapshot, preservesWireShape: false },
   "plugins/preview": { status: 200, decode: decodePluginPreview },
   "plugins/file-id/preview": { status: 200, decode: decodePluginPreview },
   "plugins/file-id/list": { status: 200, decode: decodeInstalledPlugins },

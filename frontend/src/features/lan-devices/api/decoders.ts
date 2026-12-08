@@ -64,7 +64,7 @@ export type AirPlayInfoDTO = d.Infer<typeof airPlayInfoDecoder>;
 
 const lanDeviceBaseDecoder = d.object({
   udn: d.string({ min: 1, max: 256 }),
-  kind: d.oneOf(["upnp", "cast", "airplay", "slimproto"] as const),
+  kind: d.oneOf(["upnp", "cast", "airplay", "slimproto", "sonos"] as const),
   name: d.string({ max: 256 }),
   model: d.string({ max: 256 }),
   address: d.string({ min: 1, max: 2048 }),
@@ -82,10 +82,12 @@ const lanDeviceBaseDecoder = d.object({
     airplay: d.nullable(airPlayInfoDecoder),
     /** 只有 SlimProto 播放器有；其他设备不带这一项。 */
     slimproto: d.optional(d.nullable(slimProtoInfoDecoder)),
+    /** 只有 Sonos 有：S1、S2 或未知（null），决定原生 FLAC 的位深上限。 */
+    sonos: d.optional(d.object({ generation: d.nullable(d.oneOf(["S1", "S2"] as const)) })),
   }),
 });
 
-/** Google Cast、AirPlay 与 SlimProto 设备有，由管理员设定；UPnP 设备为 null。Cast 与 SlimProto 都可能是 FLAC，所以按设备种类解码。 */
+/** Google Cast、AirPlay 与 SlimProto 设备有，由管理员设定；UPnP 设备为 null。Sonos 有关联的 AirPlay 端点时是该端点的 ALAC 设置，否则为 null。Cast 与 SlimProto 都可能是 FLAC，所以按设备种类解码。 */
 export type LanDeviceFormatDTO = CastFormatDTO | AirPlayFormatDTO | SlimProtoFormatDTO;
 export type LanDeviceDTO = d.Infer<typeof lanDeviceBaseDecoder> & { format: LanDeviceFormatDTO | null };
 
@@ -94,6 +96,7 @@ const formatDecoders: Record<LanDeviceDTO["kind"], d.Decoder<LanDeviceFormatDTO>
   cast: castFormatDecoder,
   airplay: airPlayFormatDecoder,
   slimproto: slimProtoFormatDecoder,
+  sonos: airPlayFormatDecoder,
 };
 
 /** 一台发现或手动添加的设备。名称、型号来自设备自己的公告，按不可信文本显示。 */

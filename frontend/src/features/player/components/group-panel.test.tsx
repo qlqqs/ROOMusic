@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../shared/api";
 import { deferred } from "../../../test/deferred";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
-import { airplayDevice, groupOf, leaderOf, memberOf, slimDevice, slimDeviceId, slimZone } from "../../../test/group-data";
+import { airplayDevice, groupOf, groupVia, leaderOf, memberOf, slimDevice, slimDeviceId, slimZone, sonosDevice } from "../../../test/group-data";
 import type { PlayerController, PlayerSnapshot } from "../zones/controller";
 import type { Device, Zone } from "../zones/model";
 import { GroupDialog } from "./group-panel";
@@ -76,15 +76,14 @@ function viewPanel(options: { extraMembers?: number; leaderId?: string; volumeOf
   return { ...renderPanel(server, zone, leader, [study, kitchen, ...extra, ...others], options), zone, leader, study, kitchen, hiddenId };
 }
 
-function viewAirPlayGroup(leader: Device, members: readonly Device[] = []) {
+function viewSyncGroup(leader: Device, protocol: string, members: readonly Device[] = [], candidates: readonly Device[] = []) {
   const server = fakeZoneServer();
   const zone = slimZone(server.zone(), leader, {
-    group: members.length === 0 ? null : groupOf(...members.map((device) => [device, "active"] as const)),
+    group: members.length === 0 ? null : groupVia(protocol, ...members.map((device) => [device, "active"] as const)),
   });
   const devices = [
     ...members.map((device) => ({ ...device, group: memberOf(zone) })),
-    airplayDevice(4, "AirPlay 卧室"),
-    slimDevice(5, "SlimProto 卧室"),
+    ...candidates,
   ];
   return renderPanel(server, zone, { ...leader, group: zone.group === null ? null : leaderOf(zone) }, devices);
 }
@@ -108,6 +107,7 @@ describe("编组面板", () => {
     expect(hiddenRow?.getByRole("button", { name: "将“看不到的设备”移出编组" })).toBeTruthy();
     expect(hiddenRow?.queryByRole("slider")).toBeNull();
     expect(hiddenRow?.queryByRole("spinbutton")).toBeNull();
+    expect(memberSection(panel).getByText("SlimProto", { exact: true })).toBeTruthy();
     expect(panel.getByText("毫秒级同步，适用于不同房间；同一房间的左右声道请使用同一台播放器。")).toBeTruthy();
   });
 
@@ -119,19 +119,59 @@ describe("编组面板", () => {
   });
 
   it("AirPlay 主设备只列 AirPlay 候选", () => {
-    const { panel } = viewAirPlayGroup(airplayDevice(1, "AirPlay 客厅"));
+    const { panel } = viewSyncGroup(airplayDevice(1, "AirPlay 客厅"), "airplay", [], [airplayDevice(4, "AirPlay 卧室"), slimDevice(5, "SlimProto 卧室")]);
     const candidates = candidateSection(panel);
     expect(candidates.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["加入“AirPlay 卧室”"]);
   });
 
   it("加入候选按主设备和所有成员共有的协议筛选", () => {
     const groupProtocols = ["airplay", "slimproto"];
-    const { panel } = viewAirPlayGroup(airplayDevice(1, "双协议主设备", { groupProtocols }), [
+    const { panel } = viewSyncGroup(airplayDevice(1, "双协议主设备", { groupProtocols }), "airplay", [
       airplayDevice(2, "双协议成员", { groupProtocols }),
       airplayDevice(3, "AirPlay 成员"),
-    ]);
+    ], [airplayDevice(4, "AirPlay 卧室"), slimDevice(5, "SlimProto 卧室")]);
     const candidates = candidateSection(panel);
     expect(candidates.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["加入“AirPlay 卧室”"]);
+  });
+
+  it.each([
+    { leader: sonosDevice(1, "客厅"), label: "Sonos" },
+    { leader: airplayDevice(1, "客厅"), label: "AirPlay" },
+    { leader: slimDevice(1, "客厅"), label: "SlimProto" },
+  ])("没有组时按主设备能力显示 $label 标签", ({ leader, label }) => {
+    const { panel } = viewSyncGroup(leader, leader.kind);
+    expect(memberSection(panel).getByText(label, { exact: true })).toBeTruthy();
+  });
+
+  it("原生 Sonos 组保留每台的音量，隐藏同步微调并显示 Sonos 脚注", () => {
+    const { panel } = viewSyncGroup(sonosDevice(1, "客厅"), "sonos", [sonosDevice(2, "书房")]);
+    const members = memberSection(panel);
+    expect(members.getByText("Sonos", { exact: true })).toBeTruthy();
+    expect(members.getAllByRole("slider")).toHaveLength(2);
+    expect(members.queryByRole("spinbutton")).toBeNull();
+    expect(panel.getByText("由 Sonos 自行同步各房间；立体声对和家庭影院请在 Sonos 应用里设置。")).toBeTruthy();
+  });
+
+  it("Sonos 组只在加入会切换到 AirPlay 的候选旁提示短暂停顿", () => {
+    const { panel } = viewSyncGroup(sonosDevice(1, "客厅"), "sonos", [sonosDevice(2, "书房")], [
+      airplayDevice(3, "HomePod"), sonosDevice(4, "卧室"),
+    ]);
+    const [homePod, sonos] = candidateSection(panel).getAllByRole("listitem");
+    const warning = "加入后改用 AirPlay 同步，会短暂停顿";
+    if (homePod === undefined || sonos === undefined) throw new Error("缺少编组候选");
+    expect(within(homePod).getByRole("button", { name: "加入“HomePod”" })).toBeTruthy();
+    expect(within(homePod).getByText(warning)).toBeTruthy();
+    expect(within(sonos).getByRole("button", { name: "加入“卧室”" })).toBeTruthy();
+    expect(within(sonos).queryByText(warning)).toBeNull();
+  });
+
+  it("Sonos 主设备的混合组显示 AirPlay 标签、同步微调和通用脚注", () => {
+    const { panel } = viewSyncGroup(sonosDevice(1, "客厅"), "airplay", [airplayDevice(2, "HomePod")]);
+    const members = memberSection(panel);
+    expect(members.getByText("AirPlay", { exact: true })).toBeTruthy();
+    expect(members.getAllByRole("spinbutton")).toHaveLength(2);
+    expect(panel.getByText("毫秒级同步，适用于不同房间；同一房间的左右声道请使用同一台播放器。")).toBeTruthy();
+    expect(panel.queryByText(/立体声对和家庭影院/)).toBeNull();
   });
 
   it("加入空闲设备直接发出，不接管", async () => {
@@ -248,7 +288,7 @@ describe("编组面板", () => {
 
   describe("同步微调", () => {
     it("AirPlay 成员行显示该成员保存的同步微调值", () => {
-      const { panel } = viewAirPlayGroup(airplayDevice(1, "AirPlay 客厅"), [
+      const { panel } = viewSyncGroup(airplayDevice(1, "AirPlay 客厅"), "airplay", [
         airplayDevice(2, "AirPlay 书房", { syncDelayMs: -35 }),
       ]);
       expect(delayOf(memberSection(panel), "AirPlay 书房").value).toBe("-35");

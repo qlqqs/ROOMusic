@@ -463,7 +463,7 @@ describe("播放区编组字段", () => {
     expect(decodeGroupMemberResult(response("group-add-member"))).toStrictEqual({
       serverTime: sampleTime,
       device: slim({ deviceId: id(1), zoneId: id(3), group: { zoneId: id(2), role: "member" }, syncDelayMs: 0 }),
-      zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { members: [{ deviceId: id(1), state: "waiting" }] } }),
+      zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { protocol: "slimproto", members: [{ deviceId: id(1), state: "waiting" }] } }),
     });
   });
 
@@ -476,7 +476,19 @@ describe("播放区编组字段", () => {
         lan: { maxSampleRate: 44100, formatDeclared: true, occupiedBy: null, unavailableReason: null },
         group: { zoneId: id(2), role: "member" }, syncDelayMs: 0,
       },
-      zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { members: [{ deviceId: id(1), state: "waiting" }] } }),
+      zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { protocol: "airplay", members: [{ deviceId: id(1), state: "waiting" }] } }),
+    });
+  });
+
+  it("Sonos 快照每台音箱只有一个设备行，原生组保留协议和成员且没有同步微调", () => {
+    const { devices, zones } = decodeSnapshot(sampleBody("sonos/playback-snapshot"));
+    expect(devices).toHaveLength(2);
+    expect(devices).toMatchObject([
+      { deviceId: id(1), name: "房间 1", kind: "sonos", groupProtocols: ["sonos"], lan: { maxSampleRate: 48000, formatDeclared: true }, group: { zoneId: id(3), role: "leader" }, syncDelayMs: null },
+      { deviceId: id(2), name: "房间 2", kind: "sonos", groupProtocols: ["sonos"], lan: { maxSampleRate: 48000, formatDeclared: true }, group: { zoneId: id(3), role: "member" }, syncDelayMs: null },
+    ]);
+    expect(zones.find((zone) => zone.zoneId === id(3))?.group).toStrictEqual({
+      protocol: "sonos", members: [{ deviceId: id(2), state: "active" }],
     });
   });
 
@@ -514,7 +526,7 @@ describe("播放区编组字段", () => {
     const { group: _group, ...zone } = addSample().zone;
     expect(zoneDecoder(zone, "$").group).toBeNull();
     expect(zoneDecoder({ ...zone, group: null }, "$").group).toBeNull();
-    expect(zoneDecoder({ ...zone, group: { members: [] } }, "$").group).toBeNull();
+    expect(zoneDecoder({ ...zone, group: { protocol: "slimproto", members: [] } }, "$").group).toBeNull();
     const { group: _deviceGroup, sync_delay_ms: _delay, ...device } = addSample().device;
     expect(deviceDecoder(device, "$")).toMatchObject({ group: null, syncDelayMs: null });
   });
@@ -522,17 +534,20 @@ describe("播放区编组字段", () => {
   it("服务端以后增加的成员状态按 waiting 处理，未知角色按 member 处理", () => {
     const { zone, device } = addSample();
     const members = [{ device_id: id(1), state: "resyncing" }, { device_id: id(5), state: "active" }];
-    expect(zoneDecoder({ ...zone, group: { members } }, "$").group).toStrictEqual({
+    expect(zoneDecoder({ ...zone, group: { protocol: "slimproto", members } }, "$").group).toStrictEqual({
+      protocol: "slimproto",
       members: [{ deviceId: id(1), state: "waiting" }, { deviceId: id(5), state: "active" }],
     });
     expect(deviceDecoder({ ...device, group: { zone_id: id(2), role: "observer" } }, "$").group).toStrictEqual({ zoneId: id(2), role: "member" });
   });
 
   it.each([
-    [{ group: { members: [{ device_id: "invalid", state: "active" }] } }, "group.members[0].device_id"],
-    [{ group: { members: [{ device_id: id(1), state: 3 }] } }, "group.members[0].state"],
-    [{ group: { members: Array.from({ length: 17 }, (_, index) => ({ device_id: id(100 + index), state: "active" })) } }, "group.members"],
-    [{ group: {} }, "group.members"],
+    [{ group: { protocol: "slimproto", members: [{ device_id: "invalid", state: "active" }] } }, "group.members[0].device_id"],
+    [{ group: { protocol: "slimproto", members: [{ device_id: id(1), state: 3 }] } }, "group.members[0].state"],
+    [{ group: { protocol: "slimproto", members: Array.from({ length: 17 }, (_, index) => ({ device_id: id(100 + index), state: "active" })) } }, "group.members"],
+    [{ group: { protocol: "slimproto" } }, "group.members"],
+    [{ group: { members: [{ device_id: id(1), state: "active" }] } }, "group.protocol"],
+    [{ group: { protocol: "", members: [] } }, "group.protocol"],
   ])("拒绝畸形的播放区组字段 %#", (patch, field) => {
     const { zone } = addSample();
     expect(() => zoneDecoder({ ...zone, ...patch }, "$")).toThrow(`$.${field}`);

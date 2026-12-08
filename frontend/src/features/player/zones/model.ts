@@ -136,7 +136,16 @@ export type Zone = {
 export const groupMemberStates = ["active", "joining", "waiting", "dropped", "offline", "busy"] as const;
 export type GroupMemberState = (typeof groupMemberStates)[number];
 
-export type ZoneGroup = { members: readonly { deviceId: string; state: GroupMemberState }[] };
+/** 组当前实际的同步方式：slimproto、airplay，或 sonos（由 Sonos 自己同步各房间）。 */
+export type ZoneGroup = { protocol: string; members: readonly { deviceId: string; state: GroupMemberState }[] };
+
+/** 编组协议的优先级：组内设备的共同协议里取最靠前的那个，与服务端一致。 */
+export const GROUP_PROTOCOL_ORDER = ["sonos", "airplay", "slimproto"] as const;
+
+/** 一组协议里组会实际使用的那个；没有可用协议时为 null。 */
+export function groupRoute(protocols: readonly string[]): string | null {
+  return GROUP_PROTOCOL_ORDER.find((protocol) => protocols.includes(protocol)) ?? null;
+}
 
 /** 设备所在的播放组：zoneId 是主设备的播放区；leader 是主设备本身，member 是被加入的设备。 */
 export type DeviceGroup = { zoneId: string; role: "leader" | "member" };
@@ -155,10 +164,10 @@ export type Device = {
   muted: boolean;
   /** 能由软件调音量（能力 volume 不是 fixed）。 */
   volumeControllable: boolean;
-  /** 能和哪些协议的设备编组（如 slimproto、airplay）；不能编组时为空。两台设备的协议有交集才能同组。 */
+  /** 能和哪些协议的设备编组（如 slimproto、airplay、sonos）；不能编组时为空。两台设备的协议有交集才能同组。 */
   groupProtocols: readonly string[];
   outputSessionId: string | null;
-  /** 服务器托管的局域网设备（UPnP/DLNA、Google Cast、AirPlay）才有：采样率上限、设备是否声明了支持的格式、现在谁在用（没人用时为 null）。 */
+  /** 服务器托管的局域网设备（UPnP/DLNA、Google Cast、AirPlay、SlimProto、Sonos）才有：采样率上限、设备是否声明了支持的格式、现在谁在用（没人用时为 null）。 */
   lan: LanDeviceInfo | null;
   /** 在组里时所在的播放组；不在组里时是 null。 */
   group: DeviceGroup | null;

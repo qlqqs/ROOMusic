@@ -1,11 +1,11 @@
 import { AudioLines, Clock, Crown, LoaderCircle, Lock, type LucideIcon, Plus, Timer, Unlink, Unplug, Volume1, VolumeX, WifiOff } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
-import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, ModalDialog, useTooltip } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogHeader, FailureNotice, ModalDialog, StatusTag, useTooltip } from "../../../shared/ui";
 import { usePlayer } from "../player-provider";
 import type { PlaybackDeviceRow } from "../zones/controller";
-import type { Device, GroupMemberState } from "../zones/model";
-import { groupMemberStateLabels } from "./player-labels";
+import { type Device, type GroupMemberState, groupRoute } from "../zones/model";
+import { groupMemberStateLabels, lanKindLabel } from "./player-labels";
 import styles from "./group-panel.module.css";
 import { messagesFor, punct, useMessages } from "../../../shared/i18n";
 import { playerMessages } from "../messages";
@@ -38,8 +38,9 @@ function Hint({ text, className, children }: { text: string; className?: string 
 }
 
 /**
- * 上部是组内设备（主设备在前）：各自的状态、音量与同步微调，成员可以移出；下部是可以加入的设备：
- * 与组内所有设备有共同编组协议、在线、不在任何组里的可见设备。别人在用的设备先确认接管。
+ * 上部是组内设备（主设备在前）：标题旁是组当前的同步方式；各台的状态、音量与同步微调（Sonos 自己同步时没有微调），成员可以移出。
+ * 下部是可以加入的设备：与组内所有设备有共同编组协议、在线、不在任何组里的可见设备；加入后同步方式会变的，名字下方写明。
+ * 别人在用的设备先确认接管。
  */
 function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: string; titleId: string; onClose: () => void }) {
   const m = useMessages(playerMessages);
@@ -59,6 +60,9 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
   }, leader?.device.groupProtocols ?? []);
   const candidates = snapshot.devices.filter(({ device }) => device.groupProtocols.some((protocol) => protocols.includes(protocol)) && device.online && device.group === null && device.lan?.unavailableReason == null
     && device.deviceId !== leaderDeviceId && !memberIds.has(device.deviceId));
+  const route = zone?.group?.protocol ?? groupRoute(protocols);
+  // 加入这台后组会改用的同步方式；与现在不同时提示切换会短暂停顿。
+  const routeAfter = (device: Device) => groupRoute(protocols.filter((protocol) => device.groupProtocols.includes(protocol)));
   const full = members.length + 1 >= MAX_GROUP_DEVICES;
   const rowOf = (deviceId: string) => snapshot.devices.find((row) => row.device.deviceId === deviceId);
 
@@ -98,12 +102,15 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
     {error === null ? null : <FailureNotice error={error} messages={failureMessages} />}
     {leader === undefined ? <p className={styles.note}>{m.deviceUnavailable}</p> : <>
       <section className={styles.section} aria-labelledby={`${titleId}-members`}>
-        <h3 id={`${titleId}-members`} className={styles.sectionTitle}>{m.groupMembers}</h3>
+        <div className={styles.sectionHead}>
+          <h3 id={`${titleId}-members`} className={styles.sectionTitle}>{m.groupMembers}</h3>
+          {route === null ? null : <Hint text={m.routeHint(route)}><StatusTag><span className={styles.visuallyHidden}>{m.syncMethod}</span>{lanKindLabel(route)}</StatusTag></Hint>}
+        </div>
         <ul role="list" className={styles.list}>
-          <MemberRow device={leader.device} leader />
+          <MemberRow device={leader.device} leader trimmable={route !== "sonos"} />
           {members.map((member) => {
             const row = rowOf(member.deviceId);
-            return <MemberRow key={member.deviceId} device={row?.device ?? null} state={member.state} pending={pending === member.deviceId} onRemove={() => remove(member.deviceId)} />;
+            return <MemberRow key={member.deviceId} device={row?.device ?? null} state={member.state} trimmable={route !== "sonos"} pending={pending === member.deviceId} onRemove={() => remove(member.deviceId)} />;
           })}
         </ul>
       </section>
@@ -112,17 +119,21 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
         {candidates.length === 0 ? <p className={styles.note}>{m.noCandidates}</p>
           : full ? <p className={styles.note}>{m.groupFull(MAX_GROUP_DEVICES)}</p>
           : <ul role="list" className={styles.list}>
-            {candidates.map((row) => <li key={row.device.deviceId} className={styles.candidate}>
+            {candidates.map((row) => {
+              const after = routeAfter(row.device);
+              return <li key={row.device.deviceId} className={styles.candidate}>
               <span className={styles.candidateName}>
                 <span className={styles.nameText}>{row.device.name}</span>
                 {row.occupant === null ? null : <span className={styles.occupant}>{m.inUseBy(row.occupant)}</span>}
+                {after === null || after === route ? null : <span className={styles.occupant}>{m.switchesRoute(lanKindLabel(after))}</span>}
               </span>
               <Button variant="icon" icon={<Plus size={16} />} label={m.joinNamed(row.device.name)} tooltip={m.join} busy={pending === row.device.deviceId} onClick={() => join(row)} />
-            </li>)}
+            </li>;
+            })}
           </ul>}
       </section>
     </>}
-    <p className={styles.footnote}>{m.groupFootnote}</p>
+    <p className={styles.footnote}>{route === "sonos" ? m.groupFootnoteSonos : m.groupFootnote}</p>
     <ConfirmDialog
       open={takeover !== null}
       title={m.takeOver(takeover?.row.device.name ?? "")}
@@ -135,8 +146,8 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
   </>;
 }
 
-/** 组内的一台：主设备标皇冠，成员标状态；看不到的成员（例如被收回授权）只剩移出按钮。 */
-function MemberRow({ device, leader = false, state, pending = false, onRemove }: { device: Device | null; leader?: boolean; state?: GroupMemberState; pending?: boolean; onRemove?: () => void }) {
+/** 组内的一台：主设备标皇冠，成员标状态；看不到的成员（例如被收回授权）只剩移出按钮。trimmable 为 false 时（Sonos 自己同步）不显示同步微调。 */
+function MemberRow({ device, leader = false, state, trimmable, pending = false, onRemove }: { device: Device | null; leader?: boolean; state?: GroupMemberState; trimmable: boolean; pending?: boolean; onRemove?: () => void }) {
   const m = useMessages(playerMessages);
   const { engine } = usePlayer();
   const name = device?.name ?? m.hiddenDevice;
@@ -153,7 +164,7 @@ function MemberRow({ device, leader = false, state, pending = false, onRemove }:
     </div>
     {device === null ? null : <div className={styles.controls}>
       <VolumeSlider device={device} volume={engine.volumeOf(device)} onChange={(volume) => engine.setDeviceVolume(device.deviceId, volume)} />
-      <SyncDelayField device={device} />
+      {trimmable ? <SyncDelayField device={device} /> : null}
     </div>}
   </li>;
 }

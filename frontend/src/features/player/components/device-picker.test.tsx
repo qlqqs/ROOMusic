@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../shared/api";
 import { deferred } from "../../../test/deferred";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
-import { airplayDevice, groupOf, leaderOf, memberOf, slimDevice, slimZone } from "../../../test/group-data";
+import { airplayDevice, groupOf, leaderOf, memberOf, slimDevice, slimZone, sonosDevice } from "../../../test/group-data";
 import { playerTrack } from "../../../test/player-data";
 import type { PlayerController, PlayerSnapshot } from "../zones/controller";
 import { DeviceButton } from "./device-picker";
@@ -25,12 +25,12 @@ afterEach(() => {
 });
 
 /** 控制本机或别的设备（客厅音箱）时的设备按钮。 */
-function viewDevice(target: "local" | "remote", lan?: { occupant: string | null; formatDeclared?: boolean; kind?: "upnp" | "cast" | "airplay"; unavailableReason?: string; online?: boolean }) {
+function viewDevice(target: "local" | "remote", lan?: { occupant: string | null; formatDeclared?: boolean; kind?: "upnp" | "cast" | "airplay" | "sonos"; unavailableReason?: string; online?: boolean }) {
   const server = fakeZoneServer();
   engine = testPlayerController(server).controller;
   const local = { ...server.device(), online: true };
   const remote = {
-    ...(lan?.kind === "airplay" ? airplayDevice(1, "客厅音箱") : local),
+    ...(lan?.kind === "airplay" ? airplayDevice(1, "客厅音箱") : lan?.kind === "sonos" ? sonosDevice(1, "客厅音箱") : local),
     deviceId: remoteDeviceId, zoneId: remoteZoneId, name: "客厅音箱", online: lan?.online ?? true,
     kind: lan === undefined ? "browser" : (lan.kind ?? "upnp"),
     lan: lan === undefined ? null : { maxSampleRate: 48000, formatDeclared: lan.formatDeclared ?? false, occupiedBy: null, unavailableReason: lan.unavailableReason ?? null },
@@ -235,6 +235,13 @@ describe("播放设备列表的局域网操作", () => {
     expect(screen.getByText("AirPlay")).toBeTruthy();
     expect(screen.getByText("精确对时不可用")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /客厅音箱/ })).toBeNull();
+  });
+
+  it("Sonos 音箱显示 Sonos 标签，即使也支持 AirPlay 编组", async () => {
+    const user = userEvent.setup();
+    viewDevice("local", { occupant: null, kind: "sonos" });
+    const picker = await open(user);
+    expect(within(remoteRow(picker)).getByText("Sonos", { exact: true })).toBeTruthy();
   });
 
   it("浏览器行保留直接控制与转移，没有局域网操作", async () => {

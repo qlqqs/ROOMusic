@@ -286,6 +286,41 @@ describe("设置 › 局域网设备", () => {
     await waitFor(() => expect(api.requestsTo("POST", `${path}/pair/finish`).map(({ body }) => body)).toEqual([{ pin: "1234" }]));
   });
 
+  it("Sonos 每台一行并显示原生 FLAC 上限，只有关联 AirPlay 的音箱可设置 ALAC 音质", async () => {
+    const user = userEvent.setup();
+    const native = decodeLanDevice(sampleBody("sonos/admin-device"));
+    const airplay = decodeLanDevice(sampleBody("upnp/airplay-manual-added"));
+    const linked = {
+      ...native, udn: "sonos:RINCON_02000000000201400", name: "房间 2", manual: false,
+      capabilities: { ...native.capabilities, airplay: airplay.capabilities.airplay }, format: airplay.format,
+    };
+    const { api } = setup({ enabled: true, items: [native, linked] });
+    const formatPath = `${devicesPath}/${encodeURIComponent(linked.udn)}/format`;
+    api.on("PUT", formatPath, ({ body }) => jsonResponse(200, body));
+    renderSettings();
+
+    const region = within(await screen.findByRole("region", { name: "设备" }));
+    expect(await region.findAllByText("Sonos", { exact: true })).toHaveLength(2);
+    expect(region.getAllByText("房间 1", { exact: true })).toHaveLength(1);
+    expect(region.getAllByText("房间 2", { exact: true })).toHaveLength(1);
+    expect(region.getAllByText(/Sonos One · 在线 · FLAC，最高 48 kHz \/ 24 位/)).toHaveLength(2);
+    expect(region.getAllByText(/与非 Sonos 设备编组时用 AirPlay 2/)).toHaveLength(1);
+
+    await user.click(region.getByRole("button", { name: `${native.name} 的更多操作` }));
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    expect(screen.queryByRole("menuitem", { name: `${native.name} 的音质…` })).toBeNull();
+    await user.keyboard("{Escape}");
+
+    await user.click(region.getByRole("button", { name: `${linked.name} 的更多操作` }));
+    await user.click(screen.getByRole("menuitem", { name: `${linked.name} 的音质…` }));
+    const quality = within(screen.getByRole("dialog", { name: `“${linked.name}”的音质` }));
+    expect(quality.getByRole<HTMLInputElement>("radio", { name: /44\.1 kHz \/ 16 位/ }).checked).toBe(true);
+    await user.click(quality.getByRole("radio", { name: /48 kHz \/ 24 位/ }));
+    await user.click(quality.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: `“${linked.name}”的音质` })).toBeNull());
+    expect(api.requestsTo("PUT", formatPath).map(({ body }) => body)).toEqual([{ codec: "alac", max_sample_rate: 48000, max_bit_depth: 24 }]);
+  });
+
   it("SlimProto 开关：端口 3483 被占用时换成占用说明，关掉后恢复常规说明并写入 slimproto_enabled", async () => {
     const user = userEvent.setup();
     const { api } = setup({ enabled: true, slimprotoUnavailable: "port_in_use" });

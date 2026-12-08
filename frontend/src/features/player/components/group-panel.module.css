@@ -7,6 +7,13 @@
   display: grid;
   gap: var(--space-1);
 }
+/* 组内设备标题行：左边小标题，右边组当前的同步方式。 */
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 /* 分组小标题：12px 次要色常规字重。 */
 .sectionTitle {
   color: var(--text-secondary);
