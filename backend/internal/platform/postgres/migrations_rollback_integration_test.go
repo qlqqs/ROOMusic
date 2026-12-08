@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	167: `INSERT INTO library_root_operations(id,root_id,actor_id,operation_type,status,idempotency_key,fingerprint,expected_revision,result_revision,request_id)
+ VALUES('f3000000-0000-4000-8000-000000000005','f1000000-0000-4000-8000-000000000001',
+ 'f0000000-0000-4000-8000-000000000001','remove','succeeded','回滚移除目录','remove-fixture',1,1,'rollback-remove');`,
 	164: `UPDATE steward_conversations SET kind='diagnosis' WHERE id='f1640000-0000-4000-8000-000000000002';
  INSERT INTO steward_reports(conversation_id,app_version,signature,origin,state) VALUES ('f1640000-0000-4000-8000-000000000002','dev','fixture','background','investigating');`,
 	162: `WITH added AS (
@@ -548,7 +551,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  ('c3000000-0000-4000-8000-000000000035','c2000000-0000-4000-8000-000000000035',1,'作品迁移测试曲目','测试艺人',
  'c6000000-0000-4000-8000-000000000035','synthetic-work.flac',NOW());`)
 			}
-			if m.Version == 34 || m.Version == 35 || m.Version == 41 || m.Version == 42 {
+			if m.Version == 34 || m.Version == 35 || m.Version == 41 || m.Version == 42 || m.Version == 167 {
 				// 升级前保留旧类型收据；回退只能移除新类型，不能误删原目录、扫描或操作记录。
 				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role)
  VALUES('f0000000-0000-4000-8000-000000000001','rollback-filter-admin','test-only','admin');
