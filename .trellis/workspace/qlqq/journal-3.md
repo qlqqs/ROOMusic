@@ -180,3 +180,40 @@ Go 内置 DST 解码（移植 FFmpeg dstdec），DFF 的 DST 文件可扫描入�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 125: 扫描详情与操作记录改版
+<!-- trellis-session: v=2 fp=c2f3e3f93e9cdbe3 -->
+
+**Date**: 2026-12-08
+**Task**: 扫描详情与操作记录改版
+**Branch**: `feat/scan-ops-redesign`
+
+### Summary
+
+扫描详情改成文件→曲目→专辑三段加新增专辑与分类诊断；操作记录改成按日账簿，撤销同页并入原记录，筛选只留全部与自动整理
+
+### Main Changes
+
+- 扫描详情：页头写开始时间、阶段、触发方式与用时；三段流程数字；新增专辑为 40px 小封面两行，超过 5 张先收起；诊断按类别分组
+- 操作记录：按日分组的账簿，来源标记、改动行超过 2 行收起，撤销记录在同页时并入原记录；来源筛选只有全部与自动整理
+- 修复：扫描结束换段落顺序时诊断被重新挂载、不再自动刷新，改为带固定 key 的段落
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0bfc8949` | feat(ui): 扫描详情与操作记录改版 |
+| `43bbf294` | feat(ui): 新增专辑改为小封面两行，测试与规范跟进改版 |
+
+### Testing
+
+- [OK] 相关 Vitest 96 个文件 2446 通过；scan-feedback 等 e2e 定向用例通过；typecheck、lint、check-untranslated、TestPackageDependencyDirections 通过；真实服务用例只做了类型检查
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 真实服务用例（e2e/real）的新定位尚未在真实服务上跑过

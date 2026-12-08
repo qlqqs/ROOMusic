@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 124
+- **Total Sessions**: 125
 - **Last Active**: 2026-12-08
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~182 | Active |
+| `journal-3.md` | ~219 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 125 | 2026-12-08 | 扫描详情与操作记录改版 | `0bfc8949`, `43bbf294` | `feat/scan-ops-redesign` |
 | 124 | 2026-12-08 | 网页恢复备份 | `aaf4d1b0`, `587cdd49`, `ff3d0113`, `a5e950f7` | `main` |
 | 123 | 2026-12-08 | 令牌上传接口 | `4731e94c`, `92601816`, `f888e880`, `5725998d` | `feat/token-upload-api` |
 | 122 | 2026-12-08 | DFF 读取 PROP 内 ID3 | `9b2bf2b0`, `3dc2e537` | `main` |
