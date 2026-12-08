@@ -128,7 +128,7 @@ export type Zone = {
   /** 正在放的那首的信号路径（dsp-pipeline 设计 §9.1）；没有在渲染时是 null。 */
   signal: Signal | null;
   event: PlayerEvent | null;
-  /** 这个播放区同时在其他 SlimProto 设备上播放时的成员（不含主设备）；没有编组时是 null。 */
+  /** 这个播放区同时在其他同协议设备上播放时的成员（不含主设备）；没有编组时是 null。 */
   group: ZoneGroup | null;
 };
 
@@ -155,12 +155,14 @@ export type Device = {
   muted: boolean;
   /** 能由软件调音量（能力 volume 不是 fixed）。 */
   volumeControllable: boolean;
+  /** 能和哪些协议的设备编组（如 slimproto、airplay）；不能编组时为空。两台设备的协议有交集才能同组。 */
+  groupProtocols: readonly string[];
   outputSessionId: string | null;
   /** 服务器托管的局域网设备（UPnP/DLNA、Google Cast、AirPlay）才有：采样率上限、设备是否声明了支持的格式、现在谁在用（没人用时为 null）。 */
   lan: LanDeviceInfo | null;
   /** 在组里时所在的播放组；不在组里时是 null。 */
   group: DeviceGroup | null;
-  /** 同步微调（毫秒，−500…500，补偿功放或音箱自身的延迟）；只有 SlimProto 设备有，其余是 null。 */
+  /** 同步微调（毫秒，−500…500，补偿功放或音箱自身的延迟）；只有能编组的设备有，其余是 null。 */
   syncDelayMs: number | null;
 };
 

@@ -32,7 +32,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
   const device = {
     device_id: DEVICE, zone_id: MOCK_ZONE, name: "测试浏览器", kind: "browser", online: false, last_seen_at: now(),
     volume: 1, muted: false, output_session_id: null as string | null,
-    capabilities: { stream_formats: [], max_channels: 2, dsd: "none", exclusive: false, volume: "number" },
+    capabilities: { stream_formats: [], max_channels: 2, dsd: "none", exclusive: false, volume: "number", group_protocols: [] as string[] },
   };
   const zone = {
     zone_id: MOCK_ZONE, device_id: DEVICE, revision: 1, queue_revision: 0, queue_length: 0,
@@ -44,7 +44,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
     event: null as { seq: number; kind: "track_started"; entry_id: string } | null,
     group: null as ZoneGroupDTO | null,
   };
-  // SlimProto 设备带同步微调；在组里时带 group（不在组里时省略）。
+  // 支持编组的设备带同步微调；在组里时带 group（不在组里时省略）。
   type MockDevice = typeof device & Partial<Upnp> & { group?: DeviceGroupDTO; sync_delay_ms?: number };
   const remotes = new Map<string, { device: MockDevice; zone: typeof zone; entries: Entry[] }>();
   const snapshot = () => ({ server_time: now(), protocol: 1,
@@ -52,6 +52,8 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
     zones: [...(registered ? [zone] : []), ...[...remotes.values()].map((row) => row.zone)],
   });
   const remoteByDevice = (deviceId: string) => [...remotes.values()].find((row) => row.device.device_id === deviceId);
+  const deviceById = (deviceId: string): MockDevice | undefined =>
+    registered && deviceId === DEVICE ? device : remoteByDevice(deviceId)?.device;
   /** 把成员挂到主设备的播放区上（加入与预置共用）；主设备与成员的 Device.group 一起改。 */
   const joinGroup = (leader: { device: MockDevice; zone: typeof zone }, member: MockDevice, state: GroupMemberState) => {
     const members = leader.zone.group?.members ?? [];
@@ -210,8 +212,8 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
       zone.signal = structuredClone(signal);
       update();
     },
-    /** F3 的远端设备；与本机使用同一份 DTO 形状，但各自保有队列、设置和音量。kind 只对局域网设备（给了 upnp）有效，缺省为 upnp。 */
-    addDevice(options: { name: string; online: boolean; fixed?: boolean; track: TrackSummaryDTO; upnp?: Upnp; kind?: "upnp" | "slimproto"; volume?: number }) {
+    /** 远端设备各自保有队列、设置和音量。未指定 kind 时，有局域网字段的设备为 UPnP，其余为浏览器。 */
+    addDevice(options: { name: string; online: boolean; fixed?: boolean; track: TrackSummaryDTO; upnp?: Upnp; kind?: "upnp" | "slimproto" | "airplay"; volume?: number }) {
       const suffix = String(remotes.size + 2).padStart(3, "0");
       const deviceId = `00000000-0000-4000-8000-00000000d${suffix}`;
       const zoneId = `00000000-0000-4000-8000-00000000e${suffix}`;
@@ -220,12 +222,14 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
       const remoteZone = { ...structuredClone(zone), zone_id: zoneId, device_id: deviceId,
         current: remoteEntries[0] ?? null, queue_length: remoteEntries.length,
         intent: "pause" as const, status: "paused" as const, paused_at: now(), stream: null };
+      const kind = options.kind ?? (options.upnp === undefined ? "browser" : "upnp");
+      const groupProtocols = kind === "slimproto" || kind === "airplay" ? [kind] : [];
       remotes.set(zoneId, { device: { ...structuredClone(device), device_id: deviceId, zone_id: zoneId,
-        name: options.name, online: options.online, kind: options.upnp === undefined ? "browser" : (options.kind ?? "upnp"),
+        name: options.name, online: options.online, kind,
         ...options.upnp,
-        ...(options.kind === "slimproto" ? { sync_delay_ms: 0 } : {}),
+        ...(groupProtocols.length > 0 ? { sync_delay_ms: 0 } : {}),
         ...(options.volume === undefined ? {} : { volume: options.volume }),
-        capabilities: { ...device.capabilities, volume: options.fixed ? "fixed" : "number" } }, zone: remoteZone, entries: remoteEntries });
+        capabilities: { ...device.capabilities, volume: options.fixed ? "fixed" : "number", group_protocols: groupProtocols } }, zone: remoteZone, entries: remoteEntries });
       return { deviceId, zoneId };
     },
     /** 预置编组：成员按给定状态挂到主设备的播放区上（模拟重启后恢复的组）。 */
@@ -245,6 +249,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
     streamUrl: () => zone.stream?.url,
     async handle(route: ApiMockRoute, path: string, method: string, input: unknown, viewer: { id: string; username: string }): Promise<void> {
       const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      const groupUnsupported = () => json({ error: { code: "group_unsupported", message: "此设备或输出不支持编组。" } }, 409);
       if (path === BASE) return json(snapshot());
       if (path === `${BASE}/events`) {
         // Playwright 的 fulfill 一次交付有限响应；每次重连仍给完整快照，后续变化由命令/回报响应传回。
@@ -262,15 +267,16 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
       if (path.endsWith("/release")) return route.fulfill({ status: 204 });
       const lanMatch = new RegExp(`^${BASE}/devices/([^/]+)/(activate|sample-rate|sync-delay)$`).exec(path);
       if (lanMatch !== null) {
-        const renderer = remoteByDevice(lanMatch[1] ?? "")?.device;
-        if (renderer === undefined || renderer.kind === "browser") throw new Error("局域网设备夹具不存在");
+        const renderer = deviceById(lanMatch[1] ?? "");
+        if (renderer === undefined) throw new Error("设备夹具不存在");
         if (lanMatch[2] === "sync-delay" && method === "PUT") {
-          if (renderer.kind !== "slimproto") return json({ error: { code: "group_unsupported", message: "只有 SlimProto 设备能设同步微调" } }, 409);
           const { sync_delay_ms } = d.object({ sync_delay_ms: d.integer() })(input, "$");
           if (Math.abs(sync_delay_ms) > 500) return json({ error: { code: "invalid_input", message: "同步微调超出范围" } }, 400);
+          if (renderer.capabilities.group_protocols.length === 0) return groupUnsupported();
           renderer.sync_delay_ms = sync_delay_ms;
           return json({ server_time: now(), device: renderer });
         }
+        if (renderer.kind === "browser") throw new Error("局域网设备夹具不存在");
         if (lanMatch[2] === "activate" && method === "POST") {
           const { takeover } = d.object({ takeover: d.boolean() })(input, "$");
           const owner = renderer.occupied_by;
@@ -302,24 +308,27 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
       const groupMatch = new RegExp(`^${BASE}/zones/([^/]+)/group/(members|volume)(?:/([^/]+))?$`).exec(path);
       if (groupMatch !== null) {
         const leader = rowOf(groupMatch[1] ?? "");
-        if (leader.device.kind !== "slimproto") return json({ error: { code: "group_unsupported", message: "只有 SlimProto 设备能编组" } }, 409);
+        const [protocol] = leader.device.capabilities.group_protocols;
+        if (protocol === undefined) return groupUnsupported();
         const members = leader.zone.group?.members ?? [];
         if (groupMatch[2] === "members" && method === "POST") {
           const { device_id, takeover } = d.object({ device_id: d.uuid(), takeover: d.boolean() })(input, "$");
-          const member = remoteByDevice(device_id)?.device;
+          const member = deviceById(device_id);
           if (member === undefined) return json({ error: { code: "not_found", message: "设备不存在" } }, 404);
-          if (member.kind !== "slimproto") return json({ error: { code: "group_unsupported", message: "只有 SlimProto 设备能编组" } }, 409);
+          if (member === leader.device || member.capabilities.group_protocols[0] !== protocol) return groupUnsupported();
           if (member.group !== undefined) return json({ error: { code: "device_grouped", message: "这台设备已在组里" } }, 409);
           if (members.length + 1 >= MAX_GROUP_DEVICES) return json({ error: { code: "group_full", message: "组已满" } }, 409);
           const owner = member.occupied_by;
           if (owner != null && owner.user_id !== viewer.id && !takeover) return json({ error: { code: "device_busy", message: `${owner.display_name} 正在使用此设备。` } }, 409);
           member.occupied_by = { user_id: viewer.id, display_name: viewer.username };
-          joinGroup(leader, member, "joining");
+          joinGroup(leader, member, "waiting");
           return json({ server_time: now(), zone: leader.zone, device: member });
         }
         if (groupMatch[2] === "members" && method === "DELETE" && groupMatch[3] !== undefined) {
-          const member = remoteByDevice(groupMatch[3])?.device;
-          if (member === undefined || !members.some((item) => item.device_id === member.device_id)) return json({ error: { code: "not_found", message: "不在组里" } }, 404);
+          const member = deviceById(groupMatch[3]);
+          if (member === undefined) return json({ error: { code: "not_found", message: "设备不存在" } }, 404);
+          if (member === leader.device || member.capabilities.group_protocols[0] !== protocol) return groupUnsupported();
+          if (!members.some((item) => item.device_id === member.device_id)) return json({ error: { code: "not_found", message: "不在组里" } }, 404);
           const rest = members.filter((item) => item.device_id !== member.device_id);
           leader.zone.group = rest.length === 0 ? null : { members: rest };
           leader.zone.revision += 1;

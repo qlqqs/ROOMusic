@@ -293,14 +293,15 @@ export const deviceDecoder: d.Decoder<Device> = (input, path) => {
     last_seen_at: time(),
     volume: d.number({ min: 0, max: 1 }),
     muted: d.boolean(),
-    capabilities: d.object({ volume: capabilitiesVolumeDecoder }),
+    // 能和哪些协议的设备编组；不能编组时为空数组。
+    capabilities: d.object({ volume: capabilitiesVolumeDecoder, group_protocols: d.array(d.string({ min: 1, max: 32 }), { max: 8 }) }),
     output_session_id: d.nullable(d.uuid()),
     // 服务器托管的局域网设备（upnp、cast、airplay、slimproto）才有下面几项。
     max_sample_rate: d.optional(d.integer({ min: 1 })),
     format_declared: d.optional(d.boolean()),
     occupied_by: d.optional(d.nullable(d.object({ user_id: d.uuid(), display_name: d.string({ min: 1, max: 200 }) }))),
     unavailable_reason: d.optional(d.string({ min: 1, max: 200 })),
-    // 不在组里时省略；同步微调只在 SlimProto 设备上出现。
+    // 不在组里时省略；同步微调只在能编组的设备上出现。
     group: d.optional(deviceGroupDecoder),
     sync_delay_ms: d.optional(d.integer()),
   })(input, path);
@@ -314,6 +315,7 @@ export const deviceDecoder: d.Decoder<Device> = (input, path) => {
     volume: raw.volume,
     muted: raw.muted,
     volumeControllable: raw.capabilities.volume !== "fixed",
+    groupProtocols: raw.capabilities.group_protocols,
     outputSessionId: raw.output_session_id,
     lan:
       raw.kind === "upnp" || raw.kind === "cast" || raw.kind === "airplay" || raw.kind === "slimproto"

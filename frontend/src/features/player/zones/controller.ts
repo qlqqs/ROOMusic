@@ -737,7 +737,7 @@ export class PlayerController {
   }
 
   /**
-   * 把一台 SlimProto 设备加入 zoneId 所在的组（主设备须正在用）。别人正在用时失败（409 device_busy），界面确认后以 takeover 再来一次；
+   * 把一台同协议设备加入 zoneId 所在的组（主设备须正在用）。别人正在用时失败（409 device_busy），界面确认后以 takeover 再来一次；
    * 组满（group_full）、设备已在别的组里（device_grouped）等失败由调用方就近提示。
    */
   async addGroupMember(zoneId: string, deviceId: string, takeover: boolean): Promise<void> {
@@ -755,7 +755,7 @@ export class PlayerController {
     this.applyGroupChange(result);
   }
 
-  /** SlimProto 设备的同步微调（毫秒，−500…500），补偿功放或音箱自身的延迟。 */
+  /** 可编组设备（SlimProto、AirPlay）的同步微调（毫秒，−500…500），补偿功放或音箱自身的延迟。 */
   async setSyncDelay(deviceId: string, ms: number): Promise<void> {
     if (this.lifecycle === "ended") return;
     const result = await this.deps.api.putSyncDelay(deviceId, ms);

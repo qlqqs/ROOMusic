@@ -1,33 +1,9 @@
-import { resolve } from "node:path";
-import type { Locator, Page } from "@playwright/test";
 import { personalTrack } from "../src/test/personal-data";
 import { expectNoHorizontalOverflow } from "./support/checks";
 import { expect, test } from "./support/fixtures";
+import { expectPanelFits, groupScreenshots, playerArea } from "./support/group-panel";
 
-const screenshots = resolve(import.meta.dirname, "../../temp/lan-device-shots");
 const playbackApi = "/api/v1/me/playback";
-
-async function expectPanelFits(panel: Locator) {
-  await expect(panel).toBeVisible();
-  const bounds = await panel.evaluate((element) => {
-    const { left, right } = element.getBoundingClientRect();
-    return { left, right, width: innerWidth, overflow: element.scrollWidth - element.clientWidth };
-  });
-  expect(bounds.left).toBeGreaterThanOrEqual(0);
-  expect(bounds.right).toBeLessThanOrEqual(bounds.width);
-  expect(bounds.overflow, "对话框或列表内容不得横向溢出").toBeLessThanOrEqual(0);
-}
-
-/** 宽屏在播放栏里打开设备列表；窄屏先打开全屏播放器。返回放着“播放设备”按钮的区域。 */
-async function playerArea(page: Page, width: number): Promise<Locator> {
-  const bar = page.getByRole("region", { name: "播放器", exact: true });
-  await expect(bar.getByText("本机合成曲目", { exact: true })).toBeVisible();
-  if (width !== 390) return bar;
-  const fullscreen = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "收起全屏播放器", exact: true }) });
-  await bar.getByRole("button", { name: "打开全屏播放器" }).click();
-  await expect(fullscreen.locator(":scope > div").first()).toHaveCSS("transform", "none");
-  return fullscreen;
-}
 
 for (const width of [390, 1440]) {
   test(`${width}px：选用 SlimProto 设备、编组面板里接管加入一台、调同步微调、移出组`, async ({ page, backend }) => {
@@ -81,8 +57,8 @@ for (const width of [390, 1440]) {
     await expect(takeover).toBeHidden();
     expect(mock.callsTo("POST", membersApi).map(({ body }) => body)).toEqual([{ device_id: bedroom.deviceId, takeover: true }]);
     await expect(members.getByRole("listitem")).toHaveCount(3);
-    await expect(members.getByRole("listitem").nth(2)).toContainText("加入中：卧室播放器");
-    await expect(candidates.getByText("没有其他在线的 SlimProto 设备。")).toBeVisible();
+    await expect(members.getByRole("listitem").nth(2)).toContainText("等待下一首：卧室播放器");
+    await expect(candidates.getByText("没有其他可以加入的在线设备。")).toBeVisible();
 
     // 同步微调：回车保存；Esc 撤回未保存的输入且不关闭面板；越界时内联报错、不发请求。
     const delay = panel.getByRole("spinbutton", { name: "“卧室播放器”的同步微调（毫秒）" });
@@ -106,7 +82,7 @@ for (const width of [390, 1440]) {
 
     await expectPanelFits(panel);
     await expectNoHorizontalOverflow(page, `编组面板 ${width}px`);
-    await page.screenshot({ path: `${screenshots}/group-panel-${width}.png`, animations: "disabled" });
+    await page.screenshot({ path: `${groupScreenshots}/group-panel-${width}.png`, animations: "disabled" });
 
     await panel.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(panel).toBeHidden();
@@ -114,7 +90,7 @@ for (const width of [390, 1440]) {
     await expect(picker.getByText("在“客厅播放器”的编组中", { exact: true })).toHaveCount(2);
     await expectPanelFits(picker.getByRole("list"));
     await expectNoHorizontalOverflow(page, `播放设备（编组） ${width}px`);
-    await page.screenshot({ path: `${screenshots}/group-device-list-${width}.png`, animations: "disabled" });
+    await page.screenshot({ path: `${groupScreenshots}/group-device-list-${width}.png`, animations: "disabled" });
 
     // 在设备列表里把书房移出组：它回到自己的播放区，可以单独选用。
     await picker.getByRole("group", { name: "书房播放器的操作" }).getByRole("button", { name: "移出组" }).click();

@@ -105,7 +105,7 @@ it("重连后的快照说设备已不在本会话上：带正在放的条目与�
   const device = server.device();
   const offline = {
     device_id: device.deviceId, zone_id: device.zoneId, name: device.name, kind: "browser", online: false, last_seen_at: "2026-01-01T00:00:00.000Z",
-    volume: device.volume, muted: device.muted, capabilities: { volume: "number" }, output_session_id: null,
+    volume: device.volume, muted: device.muted, capabilities: { volume: "number", group_protocols: [] }, output_session_id: null,
   };
   pushes.at(-1)?.(`event: snapshot\ndata: ${JSON.stringify({ server_time: "2026-01-01T00:00:00.000Z", protocol: 1, devices: [offline], zones: [] })}\n\n`);
   await waitFor(() => expect(server.claims).toHaveLength(2));

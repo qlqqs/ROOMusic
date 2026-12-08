@@ -1,19 +1,28 @@
 import type { Device, DeviceGroup, GroupMemberState, Zone } from "../features/player/zones/model";
 
-// SlimProto 编组的合成设备与播放区（只给前端测试用）：编号 n 决定设备与播放区 ID，名称由调用方给出。
+// 编组的合成设备与播放区（只给前端测试用）：编号 n 决定设备与播放区 ID，名称由调用方给出。
 
 export const slimDeviceId = (n: number) => `00000000-0000-4000-8000-0000000a${String(n).padStart(4, "0")}`;
 export const slimZoneId = (n: number) => `00000000-0000-4000-8000-0000000b${String(n).padStart(4, "0")}`;
 
-/** 一台在线、没人占用、不在组里、音量可调的 SlimProto 设备。 */
-export function slimDevice(n: number, name: string, overrides: Partial<Device> = {}): Device {
+function groupDevice(n: number, name: string, kind: "slimproto" | "airplay", maxSampleRate: number, overrides: Partial<Device>): Device {
   return {
-    deviceId: slimDeviceId(n), zoneId: slimZoneId(n), name, kind: "slimproto", online: true, lastSeenAt: Date.now(),
-    volume: 0.5, muted: false, volumeControllable: true, outputSessionId: null,
-    lan: { maxSampleRate: 48000, formatDeclared: true, occupiedBy: null, unavailableReason: null },
+    deviceId: slimDeviceId(n), zoneId: slimZoneId(n), name, kind, online: true, lastSeenAt: Date.now(),
+    volume: 0.5, muted: false, volumeControllable: true, groupProtocols: [kind], outputSessionId: null,
+    lan: { maxSampleRate, formatDeclared: true, occupiedBy: null, unavailableReason: null },
     group: null, syncDelayMs: 0,
     ...overrides,
   };
+}
+
+/** 一台在线、没人占用、不在组里、音量可调的 SlimProto 设备。 */
+export function slimDevice(n: number, name: string, overrides: Partial<Device> = {}): Device {
+  return groupDevice(n, name, "slimproto", 48000, overrides);
+}
+
+/** 一台在线、没人占用、不在组里、音量可调的 AirPlay 设备。 */
+export function airplayDevice(n: number, name: string, overrides: Partial<Device> = {}): Device {
+  return groupDevice(n, name, "airplay", 44100, overrides);
 }
 
 /** 设备自己的播放区：base 取替身服务端的空播放区，换上设备与播放区 ID。 */

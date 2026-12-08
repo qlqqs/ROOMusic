@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../shared/api";
 import { deferred } from "../../../test/deferred";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
-import { groupOf, leaderOf, memberOf, slimDevice, slimZone } from "../../../test/group-data";
+import { airplayDevice, groupOf, leaderOf, memberOf, slimDevice, slimZone } from "../../../test/group-data";
 import { playerTrack } from "../../../test/player-data";
 import type { PlayerController, PlayerSnapshot } from "../zones/controller";
 import { DeviceButton } from "./device-picker";
@@ -25,12 +25,13 @@ afterEach(() => {
 });
 
 /** 控制本机或别的设备（客厅音箱）时的设备按钮。 */
-function viewDevice(target: "local" | "remote", lan?: { occupant: string | null; formatDeclared?: boolean; kind?: "upnp" | "cast" | "airplay"; unavailableReason?: string }) {
+function viewDevice(target: "local" | "remote", lan?: { occupant: string | null; formatDeclared?: boolean; kind?: "upnp" | "cast" | "airplay"; unavailableReason?: string; online?: boolean }) {
   const server = fakeZoneServer();
   engine = testPlayerController(server).controller;
   const local = { ...server.device(), online: true };
   const remote = {
-    ...local, deviceId: remoteDeviceId, zoneId: remoteZoneId, name: "客厅音箱",
+    ...(lan?.kind === "airplay" ? airplayDevice(1, "客厅音箱") : local),
+    deviceId: remoteDeviceId, zoneId: remoteZoneId, name: "客厅音箱", online: lan?.online ?? true,
     kind: lan === undefined ? "browser" : (lan.kind ?? "upnp"),
     lan: lan === undefined ? null : { maxSampleRate: 48000, formatDeclared: lan.formatDeclared ?? false, occupiedBy: null, unavailableReason: lan.unavailableReason ?? null },
   };
@@ -299,6 +300,28 @@ describe("播放设备列表的编组", () => {
     const button = actions(picker, "卧室").getByRole("button", { name: "编组" });
     expect(button.closest("[data-grouped]")).toBeNull();
     for (const name of ["客厅", "书房", "阳台", "测试设备"]) expect(actions(picker, name).queryByRole("button", { name: /^编组/ }), name).toBeNull();
+  });
+
+  it("正在控制的在线 AirPlay 设备可以从“编组”按钮打开面板", async () => {
+    const user = userEvent.setup();
+    viewDevice("remote", { occupant: null, kind: "airplay" });
+    const picker = await open(user);
+    await user.click(actions(picker, "客厅音箱").getByRole("button", { name: "编组" }));
+    expect(screen.getByRole("dialog", { name: "编组：客厅音箱" })).toBeTruthy();
+  });
+
+  it("正在控制的 AirPlay 设备离线时隐藏“编组”按钮", async () => {
+    const user = userEvent.setup();
+    viewDevice("remote", { occupant: null, kind: "airplay", online: false });
+    const picker = await open(user);
+    expect(actions(picker, "客厅音箱").queryByRole("button", { name: /^编组/ })).toBeNull();
+  });
+
+  it.each(["upnp", "cast"] as const)("正在控制的在线 %s 设备没有编组协议，隐藏“编组”按钮", async (kind) => {
+    const user = userEvent.setup();
+    viewDevice("remote", { occupant: null, kind });
+    const picker = await open(user);
+    expect(actions(picker, "客厅音箱").queryByRole("button", { name: /^编组/ })).toBeNull();
   });
 
   it("主设备即使不是控制目标也有“编组”按钮，读屏名写出台数并加强调", async () => {

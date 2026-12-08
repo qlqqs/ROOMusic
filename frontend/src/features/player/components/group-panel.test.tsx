@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../shared/api";
 import { deferred } from "../../../test/deferred";
 import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
-import { groupOf, leaderOf, memberOf, slimDevice, slimDeviceId, slimZone } from "../../../test/group-data";
+import { airplayDevice, groupOf, leaderOf, memberOf, slimDevice, slimDeviceId, slimZone } from "../../../test/group-data";
 import type { PlayerController, PlayerSnapshot } from "../zones/controller";
 import type { Device, Zone } from "../zones/model";
 import { GroupDialog } from "./group-panel";
@@ -23,15 +23,37 @@ afterEach(() => {
 
 const busyError = new ApiError({ kind: "http", status: 409, code: "device_busy", message: "小王 正在使用此设备。", requestId: "group-test" });
 
+function renderPanel(server: ReturnType<typeof fakeZoneServer>, zone: Zone, leader: Device, devices: readonly Device[], options: { leaderId?: string; volumeOf?: PlayerController["volumeOf"] } = {}) {
+  engine = testPlayerController(server).controller;
+  if (options.volumeOf !== undefined) vi.spyOn(engine, "volumeOf").mockImplementation(options.volumeOf);
+  const base = server.zone();
+  const local = { ...server.device(), online: true };
+  snapshot = {
+    ...engine.getSnapshot(),
+    zone,
+    device: leader,
+    isLocal: false,
+    devices: [
+      { device: local, zone: base, isLocal: true, isTarget: false, occupant: null },
+      ...[leader, ...devices].map((device) => ({
+        device, zone: device === leader ? zone : slimZone(base, device), isLocal: false, isTarget: device === leader,
+        occupant: device.lan?.occupiedBy?.displayName ?? null,
+      })),
+    ],
+  };
+  const onClose = vi.fn();
+  render(<GroupDialog leaderDeviceId={options.leaderId ?? leader.deviceId} onClose={onClose} />);
+  const panel = within(screen.getByRole("dialog", { name: options.leaderId === undefined ? `编组：${leader.name}` : "编组" }));
+  return { panel, onClose };
+}
+
 /**
  * 主设备“客厅”的组：书房（同步中，微调 −20 ms）、厨房（固定音量，被占用）、一台看不到的成员（已掉线）。
- * 其余设备：卧室（空闲）、阁楼（小林在用）可以加入；阳台离线、车库已在别的组、局域网 UPnP 音箱与本机浏览器都不列出。
+ * 其余设备：卧室（空闲）、阁楼（小林在用）可以加入；阳台离线、车库已在别的组，UPnP、AirPlay 与本机浏览器都不列出。
  * extraMembers 再往组里补几台在线成员（测组满）；volumeOf 替换控制器给出的每台音量（模拟拖动后的本地值）。
  */
 function viewPanel(options: { extraMembers?: number; leaderId?: string; volumeOf?: PlayerController["volumeOf"] } = {}) {
   const server = fakeZoneServer();
-  engine = testPlayerController(server).controller;
-  if (options.volumeOf !== undefined) vi.spyOn(engine, "volumeOf").mockImplementation(options.volumeOf);
   const base = server.zone();
   const leaderZoneId = slimDevice(1, "客厅").zoneId;
   const hiddenId = slimDeviceId(99);
@@ -48,25 +70,23 @@ function viewPanel(options: { extraMembers?: number; leaderId?: string; volumeOf
     slimDevice(5, "阁楼", { lan: { maxSampleRate: 48000, formatDeclared: true, occupiedBy: { userId: "00000000-0000-4000-8000-000000000009", displayName: "小林" }, unavailableReason: null } }),
     slimDevice(6, "阳台", { online: false }),
     slimDevice(7, "车库", { group: memberOf(otherZone) }),
-    { ...slimDevice(9, "UPnP 音箱"), kind: "upnp" },
+    slimDevice(9, "UPnP 音箱", { kind: "upnp", groupProtocols: [], syncDelayMs: null }),
+    airplayDevice(10, "AirPlay 音箱"),
   ];
-  const local = { ...server.device(), online: true };
-  const devices = [leader, study, kitchen, ...extra, ...others];
-  const occupantOf = (device: Device) => device.lan?.occupiedBy?.displayName ?? null;
-  snapshot = {
-    ...engine.getSnapshot(),
-    zone,
-    device: leader,
-    isLocal: false,
-    devices: [
-      { device: local, zone: base, isLocal: true, isTarget: false, occupant: null },
-      ...devices.map((device) => ({ device, zone: device === leader ? zone : slimZone(base, device), isLocal: false, isTarget: device === leader, occupant: occupantOf(device) })),
-    ],
-  };
-  const onClose = vi.fn();
-  render(<GroupDialog leaderDeviceId={options.leaderId ?? leader.deviceId} onClose={onClose} />);
-  const panel = within(screen.getByRole("dialog", { name: options.leaderId === undefined ? "编组：客厅" : "编组" }));
-  return { panel, zone, leader, study, kitchen, hiddenId, onClose };
+  return { ...renderPanel(server, zone, leader, [study, kitchen, ...extra, ...others], options), zone, leader, study, kitchen, hiddenId };
+}
+
+function viewAirPlayGroup(leader: Device, members: readonly Device[] = []) {
+  const server = fakeZoneServer();
+  const zone = slimZone(server.zone(), leader, {
+    group: members.length === 0 ? null : groupOf(...members.map((device) => [device, "active"] as const)),
+  });
+  const devices = [
+    ...members.map((device) => ({ ...device, group: memberOf(zone) })),
+    airplayDevice(4, "AirPlay 卧室"),
+    slimDevice(5, "SlimProto 卧室"),
+  ];
+  return renderPanel(server, zone, { ...leader, group: zone.group === null ? null : leaderOf(zone) }, devices);
 }
 
 const memberSection = (panel: ReturnType<typeof within>) => within(panel.getByRole("region", { name: "组内设备" }));
@@ -91,11 +111,27 @@ describe("编组面板", () => {
     expect(panel.getByText("毫秒级同步，适用于不同房间；同一房间的左右声道请使用同一台播放器。")).toBeTruthy();
   });
 
-  it("可以加入的只有在线、不在任何组里的其他 SlimProto 设备，别人在用的写出占用者", () => {
+  it("SlimProto 组只列在线、未入组的 SlimProto 候选，别人在用的写出占用者", () => {
     const { panel } = viewPanel();
     const candidates = candidateSection(panel);
     expect(candidates.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["加入“卧室”", "加入“阁楼”"]);
     expect(candidates.getByText("小林 正在使用")).toBeTruthy();
+  });
+
+  it("AirPlay 主设备只列 AirPlay 候选", () => {
+    const { panel } = viewAirPlayGroup(airplayDevice(1, "AirPlay 客厅"));
+    const candidates = candidateSection(panel);
+    expect(candidates.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["加入“AirPlay 卧室”"]);
+  });
+
+  it("加入候选按主设备和所有成员共有的协议筛选", () => {
+    const groupProtocols = ["airplay", "slimproto"];
+    const { panel } = viewAirPlayGroup(airplayDevice(1, "双协议主设备", { groupProtocols }), [
+      airplayDevice(2, "双协议成员", { groupProtocols }),
+      airplayDevice(3, "AirPlay 成员"),
+    ]);
+    const candidates = candidateSection(panel);
+    expect(candidates.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["加入“AirPlay 卧室”"]);
   });
 
   it("加入空闲设备直接发出，不接管", async () => {
@@ -211,6 +247,13 @@ describe("编组面板", () => {
   });
 
   describe("同步微调", () => {
+    it("AirPlay 成员行显示该成员保存的同步微调值", () => {
+      const { panel } = viewAirPlayGroup(airplayDevice(1, "AirPlay 客厅"), [
+        airplayDevice(2, "AirPlay 书房", { syncDelayMs: -35 }),
+      ]);
+      expect(delayOf(memberSection(panel), "AirPlay 书房").value).toBe("-35");
+    });
+
     it("显示已保存的毫秒值；回车保存新值", async () => {
       const { panel, study } = viewPanel();
       const save = vi.spyOn(engine, "setSyncDelay").mockResolvedValue(undefined);

@@ -55,7 +55,7 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
   let after: Partial<Zone> | null = null;
   let entries: QueueEntry[] = [];
   let imported = false;
-  let device: Device = { deviceId: DEVICE_ID, zoneId: ZONE_ID, name: "测试设备", kind: "browser", online: false, lastSeenAt: Date.now(), volume: 1, muted: false, volumeControllable: true, outputSessionId: null, lan: null, group: null, syncDelayMs: null };
+  let device: Device = { deviceId: DEVICE_ID, zoneId: ZONE_ID, name: "测试设备", kind: "browser", online: false, lastSeenAt: Date.now(), volume: 1, muted: false, volumeControllable: true, groupProtocols: [], outputSessionId: null, lan: null, group: null, syncDelayMs: null };
   let zone: Zone = {
     zoneId: ZONE_ID, deviceId: DEVICE_ID, revision: 1, queueRevision: 0, queueLength: 0, mode: "sequential", settings: defaultSettings,
     current: null, hasNext: false, intent: "pause", status: "idle", fault: null, failures: {},

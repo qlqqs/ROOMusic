@@ -105,7 +105,7 @@ export function putDeviceSampleRate(deviceId: string, rate: number): Promise<Api
   return apiRequest({ method: "PUT", path: `${BASE}/devices/${idOf(deviceId)}/sample-rate`, body: { max_sample_rate: rate } }, decodeDeviceResult);
 }
 
-/** 把一台 SlimProto 设备加入播放区所在的组（主设备须正在用）：别人在用时 409 device_busy，takeover 为 true 时接管。 */
+/** 把一台设备加入播放区所在的组（须与组内设备同协议，主设备须正在用）：协议不同时 409 group_unsupported，别人在用时 409 device_busy，takeover 为 true 时接管。 */
 export function addGroupMember(zoneId: string, deviceId: string, takeover: boolean): Promise<ApiResponse<RegisterResult>> {
   return apiRequest({ method: "POST", path: `${BASE}/zones/${idOf(zoneId)}/group/members`, body: { device_id: deviceId, takeover } }, decodeGroupMemberResult);
 }
@@ -120,7 +120,7 @@ export function putGroupVolume(zoneId: string, volume: number): Promise<ApiRespo
   return apiRequest({ method: "PUT", path: `${BASE}/zones/${idOf(zoneId)}/group/volume`, body: { volume } }, decodeGroupVolumeResult);
 }
 
-/** SlimProto 设备的同步微调，毫秒，−500…500。 */
+/** 可编组设备（SlimProto、AirPlay）的同步微调，毫秒，−500…500。 */
 export function putSyncDelay(deviceId: string, ms: number): Promise<ApiResponse<DeviceResult>> {
   return apiRequest({ method: "PUT", path: `${BASE}/devices/${idOf(deviceId)}/sync-delay`, body: { sync_delay_ms: ms } }, decodeDeviceResult);
 }

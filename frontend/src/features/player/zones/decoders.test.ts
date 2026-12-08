@@ -6,6 +6,7 @@ import snapshotEvent from "../../../../../backend/internal/app/testdata/api-samp
 import signalEvent from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-signal.json";
 import nextStreamEvent from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-next-stream.json";
 import failedTrackEvent from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-track-failed.json";
+import airplayGroupSample from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/responses/group-add-airplay-member.json";
 import upnpSnapshot from "../../../../../backend/internal/app/testdata/api-samples/upnp/playback-snapshot.json";
 import occupiedDevice from "../../../../../backend/internal/app/testdata/api-samples/upnp/playback-occupied.json";
 import { sampleBody } from "../../../test/api-samples";
@@ -57,6 +58,7 @@ const registeredDevice: Device = {
   volume: 0.5,
   muted: false,
   volumeControllable: true,
+  groupProtocols: [],
   outputSessionId: null,
   lan: null,
   group: null,
@@ -444,12 +446,13 @@ describe("队列移动增量的目标下标合同", () => {
   });
 });
 
-describe("SlimProto 编组字段", () => {
+describe("播放区编组字段", () => {
   const slim = (overrides: Partial<Device>): Device => ({
     ...registeredDevice,
     name: "合成播放器 2",
     kind: "slimproto",
     online: true,
+    groupProtocols: ["slimproto"],
     lan: { maxSampleRate: 48000, formatDeclared: true, occupiedBy: null, unavailableReason: null },
     ...overrides,
   });
@@ -462,6 +465,25 @@ describe("SlimProto 编组字段", () => {
       device: slim({ deviceId: id(1), zoneId: id(3), group: { zoneId: id(2), role: "member" }, syncDelayMs: 0 }),
       zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { members: [{ deviceId: id(1), state: "waiting" }] } }),
     });
+  });
+
+  it("加入 AirPlay 成员的响应保留编组协议、成员身份与同步微调", () => {
+    expect(decodeGroupMemberResult(airplayGroupSample.body)).toStrictEqual({
+      serverTime: sampleTime,
+      device: {
+        ...registeredDevice,
+        zoneId: id(3), name: "AirPlay 2", kind: "airplay", online: true, groupProtocols: ["airplay"],
+        lan: { maxSampleRate: 44100, formatDeclared: true, occupiedBy: null, unavailableReason: null },
+        group: { zoneId: id(2), role: "member" }, syncDelayMs: 0,
+      },
+      zone: idleZone({ zoneId: id(2), deviceId: id(4), revision: 2, group: { members: [{ deviceId: id(1), state: "waiting" }] } }),
+    });
+  });
+
+  it("设备能力缺少 group_protocols 时拒绝", () => {
+    const device = airplayGroupSample.body.device;
+    const { group_protocols: _protocols, ...capabilities } = device.capabilities;
+    expect(() => deviceDecoder({ ...device, capabilities }, "$")).toThrow("$.capabilities.group_protocols");
   });
 
   it("移出成员的响应里设备不再带组，主设备播放区的 group 为 null", () => {

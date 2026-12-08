@@ -92,7 +92,7 @@ describe("点唱机控制", () => {
 describe("点唱机可选的播放区", () => {
   const device = (id: string, name: string, group: Device["group"] = null): Device => ({
     deviceId: `device-${id}`, zoneId: `zone-${id}`, name, kind: "slimproto", online: true, lastSeenAt: 0, volume: 1, muted: false,
-    volumeControllable: true, outputSessionId: null, lan: null, group, syncDelayMs: null,
+    volumeControllable: true, groupProtocols: [], outputSessionId: null, lan: null, group, syncDelayMs: null,
   });
   const row = (item: Device, members = 0): PlaybackDeviceRow => ({
     device: item, isLocal: false, isTarget: false, occupant: null,

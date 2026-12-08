@@ -146,7 +146,7 @@ function DeviceList({ titleId, onClose }: { titleId: string; onClose: () => void
         const memberOf = device.group?.role === "member" ? device.group.zoneId : null;
         const leaderName = memberOf === null ? null : (snapshot.devices.find((item) => item.device.zoneId === memberOf)?.device.name ?? m.anotherDevice);
         const groupSize = zone?.group == null ? 0 : zone.group.members.length + 1;
-        const canGroup = device.kind === "slimproto" && device.online && memberOf === null && (row.isTarget || groupSize > 0);
+        const canGroup = device.groupProtocols.length > 0 && device.online && memberOf === null && (row.isTarget || groupSize > 0);
         const text = <><span className={styles.name}>{device.lan === null ? null : <Speaker size={14} aria-hidden="true" className={styles.kindIcon} />}<span className={styles.nameText}>{device.name}</span>{row.isLocal ? <StatusTag>{m.thisDevice}</StatusTag> : null}{device.lan === null ? null : <StatusTag>{device.kind === "cast" ? "Google Cast" : device.kind === "airplay" ? "AirPlay" : device.kind === "slimproto" ? "SlimProto" : m.lan}</StatusTag>}</span><span className={styles.state}>{stateText(row, leaderName)}</span></>;
         // 转到这台设备：把正在控制的播放区转过来；离线的设备可以转到本机接着放。
         const transferHere = device.online && !row.isTarget && memberOf === null && source !== null && source.current !== null ? source.zoneId : null;

@@ -39,7 +39,7 @@ function Hint({ text, className, children }: { text: string; className?: string 
 
 /**
  * 上部是组内设备（主设备在前）：各自的状态、音量与同步微调，成员可以移出；下部是可以加入的设备：
- * 同为 SlimProto、在线、不在任何组里的可见设备。别人在用的设备先确认接管。
+ * 与组内所有设备有共同编组协议、在线、不在任何组里的可见设备。别人在用的设备先确认接管。
  */
 function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: string; titleId: string; onClose: () => void }) {
   const m = useMessages(playerMessages);
@@ -52,7 +52,12 @@ function GroupPanel({ leaderDeviceId, titleId, onClose }: { leaderDeviceId: stri
   const zone = leader?.zone ?? null;
   const members = zone?.group?.members ?? [];
   const memberIds = new Set(members.map((member) => member.deviceId));
-  const candidates = snapshot.devices.filter(({ device }) => device.kind === "slimproto" && device.online && device.group === null && device.lan?.unavailableReason == null
+  // 组内全部设备共有的协议；候选设备至少支持其中一种才能加入。
+  const protocols = members.reduce<readonly string[]>((shared, member) => {
+    const device = snapshot.devices.find((row) => row.device.deviceId === member.deviceId)?.device;
+    return device === undefined ? shared : shared.filter((protocol) => device.groupProtocols.includes(protocol));
+  }, leader?.device.groupProtocols ?? []);
+  const candidates = snapshot.devices.filter(({ device }) => device.groupProtocols.some((protocol) => protocols.includes(protocol)) && device.online && device.group === null && device.lan?.unavailableReason == null
     && device.deviceId !== leaderDeviceId && !memberIds.has(device.deviceId));
   const full = members.length + 1 >= MAX_GROUP_DEVICES;
   const rowOf = (deviceId: string) => snapshot.devices.find((row) => row.device.deviceId === deviceId);
