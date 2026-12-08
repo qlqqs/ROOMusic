@@ -217,3 +217,46 @@ Go 内置 DST 解码（移植 FFmpeg dstdec），DFF 的 DST 文件可扫描入�
 ### Next Steps
 
 - 真实服务用例（e2e/real）的新定位尚未在真实服务上跑过
+
+
+## Session 126: AirPlay 与 Sonos 多端同步编组
+<!-- trellis-session: v=2 fp=ec1470cc88f4a8d5 -->
+
+**Date**: 2026-12-08
+**Task**: AirPlay 与 Sonos 多端同步编组
+**Branch**: `main`
+
+### Summary
+
+AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延迟取最大）；Sonos 每台合成一行（迁移 0170）、Sonos 间原生编组、混入其他 AirPlay 设备自动改走 AirPlay；编组面板显示同步方式与切换提示。本地 main 快进，未推送，由 roomusic-48 推送发版 0.8.22。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `861647fa` | feat(airplay): AirPlay 多台同步编组，编组按协议分派 |
+| `cd15b321` | test(airplay): 编组单元、竞态、集成与真实接收端测试，重录协议字段样本 |
+| `634f78b8` | feat(player): 编组候选按共同协议筛选，AirPlay 设备可编组 |
+| `bc9a3deb` | docs(spec): 编组合同扩到 AirPlay，README 更新多端同步 |
+| `101ffc2e` | chore(task): AirPlay/Sonos 编组规划与实施记录 |
+| `aa881141` | chore(task): AirPlay 编组验收记录 |
+| `4ef70fdc` | feat(sonos): Sonos 原生编组，每台 Sonos 合成一行 |
+| `c0c6935c` | test(sonos): 识别、合并与迁移往返、原生播放与编组、外部改组、混编切换测试与样本 |
+| `ec6a8371` | feat(player): Sonos 设备行、编组面板显示同步方式与切换提示 |
+| `760a1970` | docs(spec): Sonos 合同与编组协议选择，README 加 Sonos |
+| `a0452edb` | chore(task): Sonos 编组设计与执行记录 |
+| `e2579197` | test(samples): 诊断样本迁移版本同步到 0170 |
+| `ce68c7c3` | test(deps): 依赖方向规则加入 Sonos 与 AirPlay 编组新增的包边 |
+| `8b976bee` | chore(task): archive 12-08-multiroom-airplay-sonos、12-08-airplay-groups、12-08-sonos-groups |
+
+### Testing
+
+- [OK] 依赖门禁 TestPackageDependencyDirections、go build、devices/zones/playback/render/steward/apitools/platform/postgres/app 整包单测、前端契约测试与 typecheck 全过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 真实 Sonos 设备试听未做；Sonos 原生路线不做淡入淡出
