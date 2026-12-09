@@ -1,9 +1,0 @@
-{"file": ".trellis/tasks/12-09-sonic-similarity/research/sonic-similarity-research.md", "reason": "模型选择、实测速度、int8 与梅尔流程的依据"}
-{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "工作者、候选、快照与进程管理规则，向量分析要接在这里"}
-{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "镜像构成、环境变量与 glibc 加载器先例"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与表结构规则"}
-{"file": ".trellis/spec/backend/default-version-contracts.md", "reason": "相似结果按默认版本去重的口径"}
-{"file": ".trellis/spec/backend/playback-zone-service-contracts.md", "reason": "播放区设置、命令与队列推进，自动续播的接入点"}
-{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "getSimilarSongs 的接口约定"}
-{"file": ".trellis/spec/frontend/player-design-guidelines.md", "reason": "播放器与队列面板的界面规则"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "入口与提示文案"}
