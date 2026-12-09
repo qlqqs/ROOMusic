@@ -119,6 +119,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `getAlbumList2` | 见下表 | `size` 默认 10、上限 500；`offset` 只计可用专辑 |
 | `search3` | `BrowseSearch` | `query` 必填，`""` 与空串都表示全部；三栏各自 `*Count`（默认 20、上限 500）和 `*Offset`。沿用网页端搜索的规范化、别名与 legacy 匹配。艺人投影未就绪时艺人栏为空，不报错 |
 | `getRandomSongs` | `RandomTracks` | `size`、`genre`、`fromYear`、`toYear`；只取在场曲目 |
+| `getSimilarSongs` | `similar.Service.Query`、`LoadBrowseTracks` | 起点为歌曲、专辑组或艺人 UUID。 `count` 默认 50、上限 500，歌曲起点从结果排除。响应 `similarSongs.song` |
+| `getSimilarSongs2` | 同上 | 起点为艺人 UUID，数量同上，响应 `similarSongs2.song`。两个接口在起点待分析、分析不可用或找不到起点时均返回空歌曲列表，待分析时提升起点曲目优先级。见[声音相似曲目合同](./sonic-similarity-contracts.md) |
 | `getGenres` | `ListGenres` | 专辑数与歌曲数按有效流派统计 |
 | `getArtistInfo2`、`getAlbumInfo2` | 艺人简介与 MusicBrainz ID、专辑 MusicBrainz ID | 没有资料时返回空对象，不报错 |
 

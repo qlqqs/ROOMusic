@@ -64,6 +64,17 @@
 - `ROOMUSIC_SCAN_WORKERS`：空值默认 4，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_SCAN_WORKERS must be an integer between 1 and 16`。`config.Server.ScanWorkers` 经 app 的 `library.NewService(...).WithScanConcurrency(...)` 传给解析池与指纹规划；设为 1 串行读盘，数据库始终单写入者。生产 compose 使用 `${ROOMUSIC_SCAN_WORKERS:-4}`，`.env.prod.example` 提供注释示例，不要求配置者额外填写。
 - `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`（2026-12-09）：空值默认 1，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS must be an integer between 1 and 16`。`config.Server.AnalysisWorkers` 经 app 传给 `playback.NewAnalysisWorker`，即同时运行的 ffmpeg 分析进程数。生产 compose 使用 `${ROOMUSIC_AUDIO_ANALYSIS_WORKERS:-1}`，`deploy/nas/compose.yaml` 写 `"1"`，`.env.prod.example` 提供注释示例。
 
+#### 声音向量分析
+
+后端在 `backend/internal/platform/config/config.go` 读取下列变量。生产镜像自带分析程序与模型，实际运行取决于[启动自检](./audio-analysis-contracts.md#声音向量执行与启动检查)。
+
+| 变量 | 后端默认值与校验 | Compose 文件 | 环境变量示例文件 |
+| --- | --- | --- | --- |
+| `ROOMUSIC_SONIC_ANALYSIS` | 空值默认 `on`，另可设 `off`。其他值导致配置加载失败，提示 `ROOMUSIC_SONIC_ANALYSIS must be on or off` | `compose.prod.yaml` 用 `${ROOMUSIC_SONIC_ANALYSIS:-on}` 传给 app。 `deploy/nas/compose.yaml` 的 app 环境中有注释示例 | `.env.dev.example`、`.env.prod.example` 均有注释示例 |
+| `ROOMUSIC_EMBED_PATH` | 空值默认 `/usr/local/bin/roomusic-embed`，非空值须为绝对路径，否则配置加载失败，提示 `ROOMUSIC_EMBED_PATH must be an absolute path` | `deploy/nas/compose.yaml` 的 app 环境中有注释示例。根目录生产 Compose 的 app 环境只传声音分析开关 | `.env.dev.example` 有注释示例 |
+
+开发 Compose 仅启动数据库，开发后端从宿主机环境读取这两项。
+
 ### CI 质量门禁
 
 - `.github/workflows/ci.yml` 在 Pull Request、推送到 `main` 和手动触发时运行，权限

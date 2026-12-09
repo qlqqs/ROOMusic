@@ -72,9 +72,9 @@
 | `set_member_disabled` | shared / 管理员 | `member_id,disabled` | `member_id,disabled` |
 | `revoke_member_sessions` | shared / 管理员 | `member_id` | `member_id,revoked` |
 | `get_track_audio` | read / 成员 | `track_id` | `track_id,format,sample_rate,bit_depth,channels,duration_seconds,size_bytes,source_check,analysis_status,analysis,album` |
-| `get_analysis_progress` | read / 管理员 | `{}` | `total,analyzed,failed,state` |
-| `get_zone_settings` | read / 成员 | `zone_id` | `zone_id,settings` |
-| `set_zone_settings` | personal / 成员 | `zone_id,settings`（非 null 设置补丁） | `zone_id,settings,server_time` |
+| `get_analysis_progress` | read / 管理员 | `{}` | `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state}}` |
+| `get_zone_settings` | read / 成员 | `zone_id` | `zone_id,settings`，完整设置含 `autoplay` |
+| `set_zone_settings` | personal / 成员 | `zone_id,settings`（非 null 设置补丁，可传布尔 `autoplay`） | `zone_id,settings,server_time`，完整设置含 `autoplay` |
 | `list_peq_presets` | read / 成员 | `{}` | `items[{preset_id,name,peq,created_at,updated_at}]` |
 | `apply_peq_preset` | personal / 成员 | `zone_id,preset_id` | `zone_id,preset_id,peq,server_time` |
 
@@ -117,8 +117,10 @@
   后四者保留已存事实；不把 CUE/ALAC 等非直出格式当作未知曲目。Prepare 打开的句柄立即关闭。
 - 音频 analysis 为 null 或 `{integrated_lufs,true_peak_dbtp,sample_peak_dbfs,loudness_range_lu,track_gain_db,duration_ms,leading_silence_ms,trailing_silence_ms}`；
   album 为 null 或 `{release_id,gain_db,peak_dbtp}`。不输出 waveform、源路径、ETag、文件句柄或流地址。
-- settings 为原 `zones.PlaybackSettings`：`leveling,gapless,crossfade,crossfade_seconds,quality,headroom,sample_rate,downmix,peq,convolution`。
+- `get_analysis_progress` 复用 `playback.AnalysisProgressProvider.LoadProgress`。向量可用时，顶层两项均 `done` 才计完成，两项均已结束且至少一项为当前不可重试的失败才计失败。 `sonic.state=unavailable` 时顶层按响度单项统计。 `sonic` 始终描述向量单项进度，详见[音频分析进度合同](./audio-analysis-contracts.md#6-接口)。
+- settings 为原 `zones.PlaybackSettings`：`leveling,gapless,crossfade,crossfade_seconds,quality,headroom,sample_rate,downmix,peq,convolution,autoplay`。
   补丁省略项保留，提供的嵌套对象须完整；复用 `ValidateSettingsShape`、SettingsPatch 解码与 `ValidateSettingsPatch`。
+  `autoplay` 为布尔值，默认 `true`。触发及写入规则见[播放区服务端合同](./playback-zone-service-contracts.md#10-自动续播0172)。
   leveling=off/auto/track/album，quality=lossless/lossy，crossfade_seconds=3/5/8/12；
   headroom={enabled,db,clip_indicator}，db 为 −30…0 的 0.1 步进。
   sample_rate={strategy,custom_rate,filter}、downmix={enabled}、convolution={enabled,ir_id,before_peq}；

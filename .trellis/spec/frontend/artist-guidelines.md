@@ -54,6 +54,7 @@
 - 列表用 `FilterField` 即时筛选、`FilterChip` 单选角色与 `SortMenu` 排序，历史规则见[状态规范](./state-management.md)；`release_artist` 仍归到“专辑艺人”胶囊。
 - 宽屏三栏目录，窄屏一栏；每行是 `ArtistMonogram` 名字圆章（2026-12 起放在 catalog，搜索结果也用它；尺寸有 small、large 与撑满卡片的 fill）、姓名、角色与专辑数，姓名是链接名称，其他信息作描述。首字母索引宽屏横排吸顶、手机右侧竖排；不推算接口未提供的分组数量。
 - `ArtistHeader` 统一返回、圆章、名字、角色与操作行；播放与随机由 app 的 `useArtistPlayback` 组合，行内悬停播放复用同一钩子。
+- 声音分析可用时，`app/routes/artist-detail-page.tsx` 在页头播放操作旁放“播放相似曲目”图标按钮，以艺人 ID 为起点。
 - `useArtistAdminActions` 返回 `{ actions, panel }`，管理项进入详情“更多”的“管理”组，对话框与操作反馈经 panel 渲染；普通成员不显示管理菜单。
 
 ## 治理界面

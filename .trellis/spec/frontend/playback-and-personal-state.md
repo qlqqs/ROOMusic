@@ -63,8 +63,10 @@
 
 - 曲目分析：`trackAnalysisQuery(generation, trackId)`，键 `playerKeys.analysis(g, trackId)`；`status=done` 时 `staleTime: Infinity`，`pending/failed` 5 分钟；有组件在看且为 `pending` 时每 5 秒重读，`dataUpdateCount` 到 25 后停止（约 2 分钟，2026-12-09）；`retry: false`，读取失败按“没有分析结果”处理、不提示。
   波形进度条与信号路径的响度一行共用这份缓存。电平化增益改由服务端渲染会话选择与施加，前端不再读分析结果算增益。
-- 资料库统计：`catalogKeys.stats(g)`，在 `catalog` 前缀下，随 catalog 整体失效刷新。分析进度：`libraryKeys.analysisProgress(g)`，`running`/`waiting_for_scan` 时每 60 秒轮询（页面隐藏时暂停）。
+- 资料库统计：`catalogKeys.stats(g)`，在 `catalog` 前缀下，随 catalog 整体失效刷新。分析进度 `libraryKeys.analysisProgress(g)` 按顶层 `state` 在 `running`／`waiting_for_scan` 时每 60 秒轮询（页面隐藏时暂停）。概览读取服务端顶层计数，`useSonicAvailable` 复用同一查询，有数据且 `sonic.state` 不是 `unavailable` 时才显示相似入口和自动续播开关。
+- 播放相似曲目由 `frontend/src/app/routes/similar-playback.ts` 组合。每次操作调用 catalog 的 `fetchSimilarTracks({type, id}, 50)`，用安全摘要转换曲目并按播放能力过滤，剩余曲目一次交给 `playTracks` 替换当前队列并播放，保留原播放模式。没有可播结果或查询失败时保留当前队列。 `sonic_pending` 按起点类型显示顶部提示，`sonic_unavailable` 显示提示并刷新分析进度。
 - **播放设置**属于播放区（服务端），快照的 `settings` 是正在控制的播放区的设置；`setPlaybackSettings(patch)` 发 `set_settings`，`headroom` 总是整对象发送。
+  `settings.autoplay` 是布尔值，默认 true，由队列抽屉发 `setPlaybackSettings({ autoplay: !autoplay })` 切换。
   设置页“设置 › 播放”作用于正在控制的那台设备，标题旁显示设备名；还没读到播放区时全部禁用。
 
 ## 计一次播放与最近播放

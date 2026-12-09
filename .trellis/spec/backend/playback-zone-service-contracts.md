@@ -56,7 +56,7 @@ JSON 只接受单个对象，完整请求不超过 1 MiB；HTTP 负责类型、�
 - 每个播放区独立互斥，转移按 zone ID 升序锁两个区；条目与状态同事务写入，成功后才换内存与发布。
 - 转移保留源条目 ID、当前项、模式、位置、历史与随机袋；目标保留自己的播放设置与音量；源清空，目标直接播放。
 - 导入只在队列为空且从未导入时执行；旧字符串条目 ID 映射成服务端 UUID，丢掉查不到的曲目并核对当前项与历史；当前项丢失从其后保留项开始，位置清零；没有后继或原本 current 为 null 时保留无当前项，不回到队首。
-- `seek` 与正在放的会话上的 `set_settings` 共用 300 ms 去抖；暂停 5 秒后仍暂停才关闭会话；停止、清空、转移与切歌取消旧定时器。
+- `seek` 与正在放的会话上的渲染设置变更共用 300 ms 去抖。单独切换 `autoplay` 直接应用，保留当前音频流。暂停 5 秒后仍暂停才关闭会话，停止、清空、转移与切歌取消旧定时器。
 - 所有已接受控制命令撤销 `offlinePaused` 自动恢复标记；起播清故障与连续失败计数。重复暂停不延后既有五秒期限，无操作不广播。
 - 队列/模式变动通知 `NextChanged()`，是否需要重建由渲染会话发 `rebuild_needed` 决定，经同一 300 ms 定时器去抖。
 - Headroom 默认 `{enabled:false,db:-3,clip_indicator:false}`；登记与 `set_settings` 接受完整 `settings.headroom` 对象，`db` 须有限、在 −30…0 内且按 0.1 步进，否则 `400 invalid_input`。省略整项保留原值；提交后经 0044 的 JSONB 列持久化，DTO 与渲染设置返回实际值；改动复用既有 300 ms 去抖，无变化不重建。存储坏值的默认回退见播放区数据合同。
@@ -203,3 +203,30 @@ API 样本由独立测试经真实 handler 生成到 `backend/internal/app/testd
 认领物理设备时适配器先检查授权与占用，再用 `ClaimOutputInput.Managed` 调用 `ClaimOutput`、关联 `SubscribeOutput`。进程内托管订阅复用已取得的投影，避开占用交接时重复申请发现锁。普通 Cookie 接口拒绝托管认领、状态伪报和释放，设备 DTO 隐去托管会话 ID。服务在用户或区锁外申请占用，跨区转移提交后在锁外释放空闲源设备。
 
 `CommandFromOutput` 在区锁内检查当前会话，设备端的暂停和继续复用区命令事务与广播。托管设备暂停期间保留长流以便设备面板继续播放。渲染器报告当前长流结束时保留句柄，物理设备确认缓冲区播完后由 `ReportOutput(ended)` 提交最终暂停。会话失效按既有离线路径保存播放头并暂停。
+
+## 10. 自动续播（0172）
+
+| 设置或端口 | 合同 |
+| --- | --- |
+| `PlaybackSettings.Autoplay` | JSON `autoplay`，布尔值，完整设置始终输出。迁移 `backend/migrations/0172_playback_zone_autoplay.sql` 增加 `playback_zones.autoplay BOOLEAN NOT NULL DEFAULT true`，已有区与新建区默认开启，down 删列 |
+| `SettingsPatch.Autoplay` | `*bool`，登记及 `set_settings` 接受布尔补丁。省略保留当前值，`null` 或非布尔值按原接口校验拒绝 |
+| `SetAutoplay(selectTracks Autoplay)` | 消费端位于 `backend/internal/zones/autoplay.go`，签名为 `func(ctx context.Context, recent []WeightedTrack, exclude []string, count int) ([]string, error)`，每项 `WeightedTrack` 为 `{ID string, Weight float64}`。应用在向量自检可用时接入 `similar.Service.WeightedTracks` |
+
+### 触发与选曲
+
+- 触发检查在成功开流、命令计划应用、队列转移、处理有效渲染 `track_started`／`track_failed`、输出回报改变状态后执行。准入条件同时满足：端口已装配、区未删除、在线、播放意图为 `play`、开关开启、模式为 `sequential`、当前项是最后一个可播条目。从队尾跳过缺失或已在本区标记失败的条目判定。编组只由主区触发。
+- 当前曲目权重为 5，倒序取队列历史最近四项依次给 4、3、2、1。历史按条目 ID 从现有队列还原。排除集合为当前队列全部曲目 ID（覆盖其中可解析的历史条目），每次请求至多 10 首。选曲规则见[声音相似曲目合同](./sonic-similarity-contracts.md)。
+
+### 并发、写回与日志
+
+- 按播放区和最后条目 ID 记已尝试，一次最多一个在途请求。空结果、待分析或失败均消耗该条目的机会。条目移除、替换或清空时丢弃已不在队列的记录。队尾不再满足条件或身份变更时取消在途结果，成为从属区、暂停及服务关闭也取消；在途标记保留到协程返回。
+- 返回后持原区的命令串行锁与状态锁，检查请求仍有效、区与编组角色、在线、播放意图、模式、开关和最后可播条目 ID，按当前队列去掉重复曲目 ID。有效结果经内部 `enqueue` 事务追加，更新队列和状态修订，向用户发布 `queue/insert` 和播放区状态，通知现有渲染会话更新后继。
+
+| 事件 | 触发与字段 |
+| --- | --- |
+| `playback.autoplay.appended` | 已提交并发布追加，带 `zone_id`、`count` |
+| `playback.autoplay.failed` | 未取消的选曲或提交失败，带 `zone_id`、`error` |
+
+### 案例与样本
+
+在线顺序队列进入最后一项时可在当前流仍播放时追加。切换到循环、暂停或换成从属区后返回的旧结果须丢弃。选曲期间用户已加入的曲目按写回时的现有队列过滤。验证点见 `backend/internal/zones/autoplay_integration_test.go`、`backend/internal/app/steward_config_c9_test.go` 的 `TestPostgreSQLStewardZoneAutoplaySettings` 及 0172 迁移往返用例。设置响应样本见 `backend/internal/app/testdata/api-samples/playback-zones/responses/{snapshot,set-settings}.json`。

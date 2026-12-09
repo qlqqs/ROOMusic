@@ -10,6 +10,8 @@
 | --- | --- |
 | `playback/analysis` | 叶子包：定位并自检 ffmpeg、跑一首的分析、由 PCM 算波形与首尾点；不读数据库、不导入任何内部包、不用 `net/http`。常量 `Version`（分析器版本，当前 2）、`TargetLUFS = −14`、`PeakMarginDB = 0.5` |
 | `catalog`（`track_analysis.go`） | 拥有表 `track_analyses`：`ListAnalysisCandidates`、`SaveTrackAnalysis`、`LoadTrackAnalysis`（含增益计算）、`AnalysisProgress`；读 `library_roots.status` 判断目录启用（与 `governance/claim_read.go` 同一先例） |
+| `catalog`（`track_embedding.go`） | 拥有表 `track_embeddings`，经 `SaveTrackEmbedding` 写入。候选与进度在 `track_analysis.go` 中统一查询 |
+| `playback/sonic` | 纯 Go 梅尔特征、切片、向量平均与半精度编解码，供后端和独立命令共用 |
 | `playback`（`analysis_worker.go`） | `AnalysisWorker` 调度循环、安全打开源文件、`AnalysisProgressProvider`；消费 catalog、library 公开合同与 `playback/analysis` |
 | `catalog/httpapi` | `GET /api/v1/tracks/{id}/analysis`；**不导入** `playback/analysis`，分析器版本由 `app` 经 `catalogapi.WithAnalysisVersion(analysis.Version)` 注入 |
 | `playback/httpapi` | `GET /api/v1/audio-analysis/progress`（`Options.AnalysisProgress`） |
@@ -31,9 +33,22 @@
 - **当前版本结果**：快照相同且 `analyzer_version` 等于当前版本（2），包含成功与失败。用于候选判定及进度计数；旧版本失败返回 `pending`，由新版本重试。
 - 新曲目没有行；内容、大小、修改时间或 CUE 区间变化让旧行不可用，读取返回 `pending`。升级只让结果不再属于当前版本，不让成功结果立即失效；不删除旧行。
 - 改名或移动（按指纹重绑定，曲目 ID 不变）结果继续可用；CUE 虚拟轨的指纹、大小、修改时间是父文件的，靠起止帧区分各轨。
-- 候选：`tracks.source_status='present'`、目录 `active`、扫描记录有大小与修改时间，且没有当前版本结果，或 `failed` 且 `attempts < 3` 且 `analyzed_at` 早于 24 小时前。
-  顺序 `ORDER BY 有可用结果, (source_kind='cue_virtual'), release_id, disc_number, position, id`：没有结果者先做，升级重算在后；同类中按发行成组，CUE 虚拟轨最后。
+- 候选共同前提是 `tracks.source_status='present'`、目录 `active`、扫描记录有大小与修改时间。响度缺项指没有当前版本结果，或当前版本结果为可重试的失败。
+- 两项共用重试判定。快照和版本或模型匹配的失败，须同时满足 `attempts < 3` 且 `analyzed_at < NOW() - INTERVAL '24 hours'` 才可重试。
 - 写入是 UPSERT；同一快照与版本再次失败 `attempts + 1`，否则重置为 1。快照取自选中那一刻，分析期间曲目被改写则写入的行与当前值不符，下一轮自然重排，不加锁。
+
+### 声音向量表（0171）
+
+| 列 | 约束与含义 |
+| --- | --- |
+| `track_id` | 主键，引用 `tracks(id)`，级联删除 |
+| `model` | 当前为 `discogs-effnet-bsdynamic-1`（`sonic.Model`）。模型变更后旧行失去当前结果资格 |
+| `content_fingerprint`、`source_size`、`source_modified_at`、`cue_index_frames`、`cue_end_frames` | 五项输入快照，与曲目逐项按 `IS NOT DISTINCT FROM` 匹配 |
+| `status`、`embedding` | `done` 行必须有 1280 个小端 IEEE 754 binary16（float16），共 2560 字节的 `BYTEA`，且失败类别为空。 `failed` 行的向量为空且须有失败类别 |
+| `failure_category` | 表允许 `source_unavailable`、`source_changed`、`ffmpeg_exit`、`parse`、`timeout`、`embed_exit`、`embed_output`。向量执行器用 `embed_exit` 标记推理程序启动或退出失败，用 `embed_output` 标记输出长度不符或 float32 输入含 NaN／无穷 |
+| `attempts`、`analyzed_at` | 次数为正，初始为 1，UPSERT 时更新时间。同快照同模型连续失败累加，其余写入重置为 1 |
+
+向量缺项须启用向量执行器，且没有快照与当前模型均匹配的行，或该行满足可重试失败条件。待处理曲目至少有一项缺项，两个结果分别写入自己的表。向量表每首一行，仅保存 `done` 或 `failed`，0171 down 删除该表。代码见 `backend/migrations/0171_track_embeddings{,.down}.sql` 与 `backend/internal/catalog/{track_analysis,track_embedding}.go`。
 
 ### 显示时长视图（0036）
 
@@ -51,7 +66,9 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 - 一个派发协程加 N 个分析协程（N = `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`，默认 1），每个分析协程一次一首，同一曲目不会同时分析两次；两首之间没有固定休息（2026-12-09 起）。
 - 优先曲目：每派一首之前，经 app 注入的 `upcoming func() []string`（`zones.(*Service).UpcomingTrackIDs(10)`）取所有正在播放的播放区的当前曲目及其后最多 9 首
   （顺序取后续、循环全部回绕不重复、单曲循环只取当前、随机按 `Bag` 顺序；跨区去重），其中仍待分析的按队列顺序先派。`playback` 不导入 `zones`。
-- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude})`：`Only` 只取给定曲目并按给定顺序，`Exclude` 排除正在分析的；待分析判定只有一份。
+- 显式优先队列由 `AnalysisWorker.Prioritize(trackIDs ...string)` 接收相似查询的起点，位于播放队列优先级之后、全库之前。内存中忽略空 ID、按加入次序去重，最多保留 50 首，满时移除最早加入项。新请求唤醒派发，分析完成或显式查询判定已无候选时移除对应 ID。
+- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude, Model})`。 `Only` 按传入顺序取候选，`Exclude` 排除在途曲目，`Model` 为空时只派响度。全库查询先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
+- 每次只执行本首所缺的分析。两项均缺时先做响度，再重新安全打开来源做向量。两项共用 CUE 起止定位、DSD 解码路径和同一个并发槽位。
 - 派发前查“扫描在运行”：在运行时只派优先曲目，没有优先曲目进入 `waiting_for_scan`，每 30 秒再查（正在跑的让它跑完）。
 - 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）；任一首分析完成会提前唤醒派发。数据库或读取扫描状态失败：记日志，派发暂停 1 分钟，已在跑的各自跑完。
 - 单首失败写入 `failed` 行，不阻塞后续曲目；准备来源时遇到数据库错误不写行，同上暂停 1 分钟。
@@ -60,8 +77,15 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
   大小与修改时间（截到微秒）等于扫描记录，否则 `source_changed`。CUE 虚拟轨打开 `cue_parent_relative_path`。不重算指纹；普通 DSD 与 CUE 父音频从安全句柄嗅探并复用内置转换，具体见 [DSD 合同](./dsd-contracts.md)。
 - 进程：自成进程组（取消时 SIGKILL 整组，`WaitDelay` 2 秒），环境只给 `LC_ALL=C`；启动后 `setpriority` nice 19，Linux 上 `ioprio_set` 空闲 IO 类（失败忽略）；单首超时 10 分钟（`timeout`）。
 - 生命周期：父 context 是应用生命周期；`main` 在 HTTP 停止、扫描结束之后 `WaitForAnalysis`，取消即杀进程组。
-- 日志：`playback.analysis.ready`（`ffmpeg_version`）、`playback.analysis.unavailable`（`reason`：`disabled|not_found|version_failed|selftest_failed|unsupported_platform`）、
-  `playback.analysis.failed`（`track_id`、`category`）、每 100 首 `playback.analysis.progress`（`analyzed`、`total`）、`playback.analysis.shutdown_timeout`；不含路径与 stderr。
+
+| 事件 | 字段与时机 |
+| --- | --- |
+| `playback.analysis.ready`、`playback.analysis.unavailable` | 响度启动检查，分别带 `ffmpeg_version` 或 `reason`（`disabled`、`not_found`、`version_failed`、`selftest_failed`、`unsupported_platform`） |
+| `playback.sonic.unavailable` | 向量关闭、工作者不可用或自检失败时记一条，`reason` 为 `disabled`、`worker_unavailable`、分析失败类别或 `selftest_failed` |
+| `playback.analysis.failed`、`playback.sonic.failed` | 单首响度或向量失败行写入后，带 `track_id`、`category` |
+| `playback.analysis.progress` | 每处理 100 首且进度查询成功时记录响度单项 `analyzed`、`total` 和 `sonic_analyzed`、`sonic_failed`、`sonic_total` |
+| `playback.analysis.scan_state_failed`、`playback.analysis.catalog_failed`、`playback.analysis.save_failed` | 扫描状态、目录读取或写入失败，派发进入数据库退避。有涉及的曲目时，单首读写事件带 `track_id` |
+| `playback.analysis.shutdown_timeout` | 关闭等待超时 |
 
 ## 4. ffmpeg 命令与自检
 
@@ -81,6 +105,20 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 - 开关：`ROOMUSIC_AUDIO_ANALYSIS` 为 `on`（默认）/`off`，其他值配置加载失败；ffmpeg 路径复用 `ROOMUSIC_FFMPEG_PATH`（空则查 `PATH`）。
 - `app.OpenAnalysis`：关闭时记 `unavailable reason=disabled`；否则定位、`-version`（5 秒）、自检（30 秒）：经 stdin 喂内存生成的 WAV（0.5 秒静音 + 1 秒 1 kHz −20 dBFS 正弦），
   要求 I 在 −23.3 ± 1.5 LUFS、开头静音 500 ± 30 ms，且能解析 LRA（不判数值）。任一步失败只记一条 `unavailable` 并不启动工作者，应用照常运行。
+
+### 声音向量执行与启动检查
+
+`ROOMUSIC_SONIC_ANALYSIS` 默认 `on`，可设为 `off`。 `ROOMUSIC_EMBED_PATH` 指向接受下表标准输入和输出约定的可执行入口，后端无参调用，默认 `/usr/local/bin/roomusic-embed`。配置校验和部署传值见[部署环境合同](./deployment-environment-contracts.md)。
+响度执行器和数据库都可用时，`app.openSonicAnalysis` 才执行向量自检。自检限时 30 秒，以 ffmpeg 生成 1 秒 440 Hz 正弦走实际管道，检查退出结果、5120 字节输出与 float32 有限性。向量关闭或自检失败时，已可用的响度端继续运行。
+
+| 环节 | 合同 |
+| --- | --- |
+| `backend/internal/playback/analysis/sonic.go` | 每首启动 ffmpeg 和推理程序。ffmpeg 选首条音轨，输出 16 kHz 单声道 `f32le` 到推理程序的标准输入。复用 §3 的进程组、低优先级与单首限时 |
+| `backend/cmd/roomusic-embed` | 原始命令 `roomusic-embed --model <path>` 接收上述小端 float32 PCM。以 `-tags onnxruntime` 和 cgo 构建，`--version` 输出 ONNX Runtime 版本和模型 SHA-256 |
+| 梅尔特征 | `sonic/mel.go` 使用 512 样本 Hann 窗、256 样本帧移、96 个 Slaney 梅尔带及 `log10(1 + 10000·x)`。首帧以样本 0 为中心，边缘补零，残缺的 float32 样本报错 |
+| 切片与推理 | `sonic/patch.go` 每片 128 帧，步长 62。整首不足一片时补零到一片（含空输入），已有完整切片时丢弃残尾。ONNX Runtime 1.32.0 单线程逐片推理，张量 `melspectrogram` 形状为 `[1,128,96]`，`embeddings` 形状为 `[1,1280]` |
+| 输出 | 各片向量逐维以 float64 累加取算术平均，stdout 为 1280 个小端 float32（5120 字节）。命令失败退出 1 并在 stderr 写一行。后端校验后编码为小端 binary16，按最近偶数舍入 |
+| 生产镜像 | `deploy/production/Dockerfile` 将程序和原样 ONNX 模型放在 `/opt/roomusic-embed/`，加载器、glibc 依赖和 `libonnxruntime.so.1` 在其 `lib/` 下。 `/usr/local/bin/roomusic-embed` 包装脚本经架构对应的 glibc 加载器设置 `--library-path`，补上默认 `--model` 并转交参数。amd64、arm64 均用此入口，构建时以 5 秒 440 Hz 正弦检查大小与有限值 |
 
 ## 5. 增益公式（按 Roon）
 
@@ -108,14 +146,22 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | --- | --- | --- |
 | `done` | 快照相同的任意版本成功结果 | 对象；LUFS、响度范围、两种峰值、增益、首尾点可为 null；`album` 按第 5 节可为 null |
 | `pending` | 没有行、快照不符、旧版本失败，或当前版本失败后仍可重试 | 都是 null |
-| `failed` | 当前版本不再重试（已到 3 次，或在 24 小时冷却内） | 都是 null；不暴露失败类别 |
+| `failed` | 当前版本暂不符合重试判定（已到 3 次，或仍在 24 小时冷却内） | 都是 null；不暴露失败类别 |
 
 响度范围（LU）和分贝值一位小数；`waveform.peaks` 是标准 base64，解码长度等于 `points`（1–1000）。
 
-**`GET /api/v1/audio-analysis/progress`**（所有登录用户）：200 `{ "total", "analyzed", "failed", "state" }`，失败 503 `database_unavailable`。
-`total` 是候选口径的全部曲目（present、目录 active、有大小与修改时间）；`analyzed` 是当前版本且快照相同的 `done`；`failed` 是当前版本且快照相同、不再重试的 `failed`。
-升级后 `analyzed` 从 0 重新累计，表示重算进度；旧成功结果仍可读取。
-`state` 为 `running | waiting_for_scan | idle | unavailable`（没有装配工作者时 `unavailable`，计数照常返回）。
+**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。
+
+| 字段 | 统计口径 |
+| --- | --- |
+| 两层 `total` | 同一批曲目，须 present、目录 active、有扫描大小与修改时间 |
+| 顶层 `analyzed`、`failed`，向量可用时 | 响度和向量均为 `done` 才计 `analyzed`。两项都已结束且至少一项为计数意义上的终态失败才计 `failed` |
+| 顶层 `analyzed`、`failed`，`sonic.state=unavailable` 时 | 按响度单项的完成与失败计数 |
+| `sonic.analyzed`、`sonic.failed` | 当前模型向量的单项完成与失败计数。功能不可用时仍返回已存结果对应的计数 |
+| 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。未装配工作者时为 `unavailable` |
+| `sonic.state` | 向量执行器已装配时与顶层相同，否则为 `unavailable` |
+
+完成和失败都要求快照相同且版本／模型为当前值。每项的计数意义上的终态失败是 `failed` 且当前不可重试，包含已达 3 次和仍在 24 小时冷却期的失败。冷却结束后，未达 3 次的行重回待办口径。
 
 ## 7. 样本与测试
 
@@ -127,9 +173,12 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 - ⑨ 单元补充：LRA、采样峰值、缺段与静音空值；真实 ffmpeg 用例核对两个新字段。
 - ⑨ 隔离库补充：v1 成功仍为 done、新字段为 null；旧失败为 pending；无结果优先；阈值内、阈值边界、超阈值、未知时长及快照不符；CUE 片段与 `LoadTrackDuration` 同源；0036 上下行与 API 样本。
+- 向量夹具位于 `backend/internal/playback/sonic/testdata/{signal,mel,embedding}.f32`。同包的 `mel_test.go` 检查 Essentia 梅尔对照、滑窗补零与残尾，`encoding_test.go` 检查半精度编码与非有限输入。 `backend/cmd/roomusic-embed/main_integration_test.go` 检查命令的 5120 字节输出、有限值及与夹具向量的余弦 ≥ 0.999。
+- `backend/internal/playback/analysis_worker_sonic_integration_test.go` 覆盖缺项调度、显式优先队列、模型与快照失效、冷却、0171 表约束及合并计数。进度样本位于 `backend/internal/app/testdata/api-samples/audio-analysis/progress.json`。
 
 ## 8. 正确、基准与错误案例
 
 - 正确：扫描 80 秒、可用解码 100 秒，显示 100 秒；扫描 100.5 秒、解码 100 秒，保持 100.5 秒。
 - 基准：升级到 v2 后，快照相同的 v1 成功行仍提供波形与增益，LRA、采样峰值为 null；进度不把它计入当前版本完成数。
 - 错误：因版本变化隐藏已有成功结果，或把显示时长写回 `tracks`；正确做法是分开可用性与版本进度，经唯一视图读校正时长。
+- 向量可用且响度 `done`、向量待办时，该曲目只计入 `total`。已有一项失败且另一项待办时，顶层同样只计 `total`。把响度完成数或两项完成数相加当作整体进度会提前报告完成。

@@ -72,6 +72,8 @@ Please don't ask for or share music downloads.
 | Reads same-name `.lrc` lyrics from the same folder | ✅ | ✅ | ✅ | — | ✅ |
 | Reads lyrics embedded in audio tags | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Server applies EQ and convolution before streaming | ✅ | ❌ | ❌ | ✅ | — |
+| Server analyzes audio to find tracks that sound similar | ✅ | ❌ | ❌ | ❌ | ✅ |
+| Keeps playing similar tracks when the queue ends | ✅ | ❌ | ❌ | ✅ | ✅ |
 | Synchronized playback (grouping in the app or a sync session) | ✅ Squeezelite, AirPlay, Sonos | ❌ | ✅ Jellyfin Web SyncPlay | ✅ RAAT, AirPlay, Sonos, etc. | ✅ Caldera endpoints |
 | Cast from the official app (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 1 & 2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA via official plugin | ✅ AirPlay 1 & 2 / Cast | ✅ AirPlay / Cast |
 | Server provides a Subsonic-compatible API | ✅ | ✅ | ❌ | — | — |
@@ -114,6 +116,7 @@ Screenshots follow your system's light or dark appearance and come from the auth
 - Gapless playback, crossfade and loudness normalization; ALAC, DSD and CUE-split albums are decoded on the server and play directly in the browser
 - Line-synced lyrics from embedded tags, sidecar `.lrc` files or automatic curation
 - Search ignores the difference between Traditional and Simplified Chinese and between spelling variants
+- The server analyzes how each track sounds, so you can play similar-sounding music from a track, album or artist, and the queue keeps going with similar tracks when it ends
 - Per-member sound: parametric EQ (with headphone EQ import), convolution, sample-rate conversion and headroom
 - Remote-control playback on another device from one page
 - Install the web app on your phone's home screen, with now-playing and controls on the lock screen

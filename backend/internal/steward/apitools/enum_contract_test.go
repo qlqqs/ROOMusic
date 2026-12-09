@@ -51,6 +51,7 @@ func TestEndpointEnumContracts(t *testing.T) {
 		"api_list_operations.source":                        {apicontract.OperationSourceCuration, ""},
 		"api_disable_library_root.status":                   {apicontract.LibraryRootDisabled},
 		"api_start_scan.mode":                               apicontract.ScanModes(),
+		"api_similar_tracks.type":                           {"track", "album", "artist"},
 		"api_set_network_proxy.scheme":                      apicontract.ProxySchemes(),
 		"api_test_network_proxy.scheme":                     apicontract.ProxySchemes(),
 		"api_add_lan_device.kind":                           append(apicontract.ManualLANDeviceKinds(), ""),
