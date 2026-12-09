@@ -1,0 +1,446 @@
+package playback
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
+	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
+)
+
+type workerTestSonicAnalyzer struct {
+	analyze func(context.Context, *os.File, *int32, *int32) ([]byte, error)
+}
+
+func (a workerTestSonicAnalyzer) Analyze(ctx context.Context, file *os.File, start, end *int32) ([]byte, error) {
+	return a.analyze(ctx, file, start, end)
+}
+
+func (a workerTestSonicAnalyzer) AnalyzePCM(ctx context.Context, _ io.Reader, _ analysis.PCMInput) ([]byte, error) {
+	return a.Analyze(ctx, nil, nil, nil)
+}
+
+func sonicTestEmbedding() []byte {
+	value := make([]byte, 2560)
+	value[1] = 0x3c
+	return value
+}
+
+func newSonicTestWorker(fixture *playbackFixture, loudness *workerTestAnalyzer, upcoming func() []string) *AnalysisWorker {
+	return NewAnalysisWorker(fixture.database, nil, loudness, func(context.Context) (bool, error) { return false, nil },
+		1, upcoming, analysisWorkerTestLogger())
+}
+
+func sonicTestNextCandidate(t *testing.T, worker *AnalysisWorker, wantID string) *catalog.TrackAnalysisCandidate {
+	t.Helper()
+	candidate, state, err := worker.nextCandidate(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantID == "" {
+		if candidate != nil || state != "idle" {
+			t.Fatalf("候选曲目 = %+v，状态 = %q，期望无候选且 idle", candidate, state)
+		}
+	} else if candidate == nil || candidate.TrackID != wantID {
+		t.Fatalf("候选曲目 = %+v，期望 %s", candidate, wantID)
+	}
+	return candidate
+}
+
+func sonicTestCandidate(t *testing.T, store *catalog.Store, id string) catalog.TrackAnalysisCandidate {
+	t.Helper()
+	filter := catalog.AnalysisCandidateFilter{Only: []string{id}, Model: sonic.Model}
+	rows, err := store.ListAnalysisCandidates(t.Context(), analysis.Version, 1, filter)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("读取曲目 %s 的输入快照，候选数 = %d，错误 = %v", id, len(rows), err)
+	}
+	return rows[0]
+}
+
+func saveSonicTestLoudness(t *testing.T, store *catalog.Store, candidate catalog.TrackAnalysisCandidate) {
+	t.Helper()
+	result := successfulWorkerAnalysis()
+	if err := store.SaveTrackAnalysis(t.Context(), candidate, analysis.Version,
+		catalog.TrackAnalysisResult{Status: "done", DurationMS: result.DurationMS, Waveform: result.Waveform}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	for _, path := range []string{"a.flac", "b.flac", "c.flac"} {
+		fixture.insertPlayableFLAC(t, path)
+	}
+	store := catalog.NewStore(fixture.database)
+	ctx := t.Context()
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	if err != nil || len(candidates) != 3 {
+		t.Fatalf("初始候选数 = %d，错误 = %v，期望 3 首", len(candidates), err)
+	}
+	// 两项都缺的曲目使用原本排在最后的一首，避免普通排序恰好满足断言。
+	onlyLoudness, onlySonic, both := candidates[0], candidates[1], candidates[2]
+	embedding := sonicTestEmbedding()
+	if err := store.SaveTrackEmbedding(ctx, onlyLoudness, sonic.Model, embedding, ""); err != nil {
+		t.Fatal(err)
+	}
+	saveSonicTestLoudness(t, store, onlySonic)
+
+	events := make(chan string, 6)
+	loudness := &workerTestAnalyzer{analyze: func(_ context.Context, file *os.File) (analysis.Result, error) {
+		events <- "loudness:" + filepath.Base(file.Name())
+		return successfulWorkerAnalysis(), nil
+	}}
+	runner := workerTestSonicAnalyzer{analyze: func(ctx context.Context, file *os.File, _, _ *int32) ([]byte, error) {
+		path := filepath.Base(file.Name())
+		events <- "sonic:" + path
+		if path == both.RelativePath {
+			var status string
+			err := fixture.database.QueryRowContext(ctx, `SELECT status FROM track_analyses WHERE track_id=$1`, both.TrackID).Scan(&status)
+			if err != nil || status != "done" {
+				return nil, fmt.Errorf("向量开始时响度状态 = %q，读取错误 = %v", status, err)
+			}
+		}
+		return embedding, nil
+	}}
+	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	cancel, stopped := runAnalysisWorker(t, worker)
+	for _, want := range []string{"loudness:" + both.RelativePath, "sonic:" + both.RelativePath} {
+		if got := receiveAnalysisWorkerEvent(t, events); got != want {
+			t.Fatalf("开始分析 %q，期望 %q", got, want)
+		}
+	}
+	remaining := []string{receiveAnalysisWorkerEvent(t, events), receiveAnalysisWorkerEvent(t, events)}
+	slices.Sort(remaining)
+	if want := []string{"loudness:" + onlyLoudness.RelativePath, "sonic:" + onlySonic.RelativePath}; !slices.Equal(remaining, want) {
+		t.Fatalf("剩余分析 = %v，期望 %v", remaining, want)
+	}
+	waitForAnalysisWorkerState(t, worker, "idle")
+	cancel()
+	waitForAnalysisWorkerStop(t, stopped)
+	if len(events) != 0 {
+		t.Fatalf("多执行了 %d 项分析", len(events))
+	}
+	counts, err := store.AnalysisProgress(ctx, analysis.Version, sonic.Model)
+	if want := (catalog.TrackAnalysisProgress{Total: 3, Analyzed: 3, SonicAnalyzed: 3}); err != nil || counts != want {
+		t.Fatalf("持久化计数 = %+v，错误 = %v，期望 %+v", counts, err, want)
+	}
+}
+
+func TestAnalysisWorkerSonicDisabledKeepsLoudnessCandidates(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	sonicOnlyID := fixture.insertPlayableFLAC(t, "sonic-only.flac")
+	missingBothID := fixture.insertPlayableFLAC(t, "missing-both.flac")
+	store := catalog.NewStore(fixture.database)
+	saveSonicTestLoudness(t, store, sonicTestCandidate(t, store, sonicOnlyID))
+	events := make(chan string, 2)
+	loudness := &workerTestAnalyzer{analyze: func(_ context.Context, file *os.File) (analysis.Result, error) {
+		events <- filepath.Base(file.Name())
+		return successfulWorkerAnalysis(), nil
+	}}
+	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{sonicOnlyID} })
+	worker.Prioritize(sonicOnlyID)
+	candidate := sonicTestNextCandidate(t, worker, missingBothID)
+	if !candidate.NeedsLoudness || candidate.NeedsEmbedding {
+		t.Fatalf("关闭向量后的候选 = %+v，期望只需响度", candidate)
+	}
+	cancel, stopped := runAnalysisWorker(t, worker)
+	if got := receiveAnalysisWorkerEvent(t, events); got != "missing-both.flac" {
+		t.Fatalf("分析了 %q，期望 missing-both.flac", got)
+	}
+	waitForAnalysisWorkerState(t, worker, "idle")
+	cancel()
+	waitForAnalysisWorkerStop(t, stopped)
+	// 此时仍有两首缺向量，待分析查询应直接返回空集。
+	sonicTestNextCandidate(t, worker, "")
+	counts, err := store.AnalysisProgress(t.Context(), analysis.Version, sonic.Model)
+	if want := (catalog.TrackAnalysisProgress{Total: 2, Analyzed: 2}); err != nil || counts != want || loudness.calls.Load() != 1 {
+		t.Fatalf("关闭时计数 = %+v，错误 = %v，响度调用 = %d，期望 %+v、调用 1 次", counts, err, loudness.calls.Load(), want)
+	}
+}
+
+func TestAnalysisWorkerSonicRetriesFailurePerSnapshot(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	id := fixture.insertPlayableFLAC(t, "retry.flac")
+	store := catalog.NewStore(fixture.database)
+	saveSonicTestLoudness(t, store, sonicTestCandidate(t, store, id))
+	loudness := &workerTestAnalyzer{}
+	runner := workerTestSonicAnalyzer{analyze: func(context.Context, *os.File, *int32, *int32) ([]byte, error) {
+		return nil, &analysis.Failure{Category: "embed_exit", Err: errors.New("合成推理失败")}
+	}}
+	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	attempt := func(wantAttempts int) {
+		t.Helper()
+		candidate := sonicTestNextCandidate(t, worker, id)
+		if !worker.processCandidate(t.Context(), *candidate) {
+			t.Fatal("未保存向量失败结果")
+		}
+		var status, category string
+		var noEmbedding bool
+		var attempts int
+		err := fixture.database.QueryRow(`SELECT status,failure_category,embedding IS NULL,attempts FROM track_embeddings WHERE track_id=$1`, id).
+			Scan(&status, &category, &noEmbedding, &attempts)
+		if err != nil || status != "failed" || category != "embed_exit" || !noEmbedding || attempts != wantAttempts {
+			t.Fatalf("失败行 = %s/%s，向量为空 = %t，次数 = %d，错误 = %v，期望 failed/embed_exit、空向量、次数 %d",
+				status, category, noEmbedding, attempts, err, wantAttempts)
+		}
+	}
+	ageFailure := func(hours int) {
+		t.Helper()
+		fixture.exec(t, `UPDATE track_embeddings SET analyzed_at=NOW() - make_interval(hours => $2) WHERE track_id=$1`, id, hours)
+	}
+	attempt(1)
+	ageFailure(23)
+	sonicTestNextCandidate(t, worker, "")
+	ageFailure(25)
+	attempt(2)
+	sonicTestNextCandidate(t, worker, "")
+	ageFailure(25)
+	attempt(3)
+	ageFailure(25)
+	sonicTestNextCandidate(t, worker, "")
+
+	fixture.exec(t, `UPDATE tracks SET content_fingerprint='updated-fingerprint' WHERE id=$1`, id)
+	saveSonicTestLoudness(t, store, sonicTestCandidate(t, store, id))
+	attempt(1)
+	if got := loudness.calls.Load(); got != 0 {
+		t.Fatalf("重试向量时运行了 %d 次响度", got)
+	}
+}
+
+func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	const parent = "image.flac"
+	content := flacContent(8192)
+	writeSource(t, fixture.musicRoot, parent, content, scanTime)
+	size, modified := int64(len(content)), scanTime
+	id := fixture.insertTrack(t, trackSpec{
+		relativePath: "album.cue#track-1@image.flac#index-75", sourceKind: "cue_virtual",
+		codec: textPointer("flac"), size: &size, modifiedAt: &modified, fingerprint: "cue-fingerprint",
+	})
+	fixture.exec(t, `UPDATE tracks SET cue_parent_relative_path=$2,cue_index_frames=75,cue_end_frames=150 WHERE id=$1`, id, parent)
+	store := catalog.NewStore(fixture.database)
+	current := sonicTestCandidate(t, store, id)
+	saveSonicTestLoudness(t, store, current)
+	embedding := sonicTestEmbedding()
+	loudness := &workerTestAnalyzer{}
+	runner := workerTestSonicAnalyzer{analyze: func(_ context.Context, file *os.File, start, end *int32) ([]byte, error) {
+		if file == nil || filepath.Base(file.Name()) != parent || start == nil || *start != 75 || end == nil || *end != 150 {
+			return nil, fmt.Errorf("CUE 执行器输入错误，文件 = %v，起点 = %v，终点 = %v", file, start, end)
+		}
+		return embedding, nil
+	}}
+	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	for _, tc := range []struct {
+		name   string
+		change func(*catalog.TrackAnalysisCandidate, *string)
+	}{
+		{"size", func(c *catalog.TrackAnalysisCandidate, _ *string) { c.SourceSize-- }},
+		{"mtime", func(c *catalog.TrackAnalysisCandidate, _ *string) {
+			c.SourceModifiedAt = c.SourceModifiedAt.Add(-time.Second)
+		}},
+		{"fingerprint", func(c *catalog.TrackAnalysisCandidate, _ *string) { c.ContentFingerprint = nil }},
+		{"cue-start", func(c *catalog.TrackAnalysisCandidate, _ *string) { c.CueIndexFrames = new(int32) }},
+		{"cue-end", func(c *catalog.TrackAnalysisCandidate, _ *string) { c.CueEndFrames = nil }},
+		{"model", func(_ *catalog.TrackAnalysisCandidate, model *string) { *model = "previous-model" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stale, model := current, sonic.Model
+			tc.change(&stale, &model)
+			if err := store.SaveTrackEmbedding(t.Context(), stale, model, make([]byte, 2560), ""); err != nil {
+				t.Fatal(err)
+			}
+			candidate := sonicTestNextCandidate(t, worker, id)
+			if candidate.NeedsLoudness || !candidate.NeedsEmbedding {
+				t.Fatalf("过期向量的候选 = %+v，期望只需向量", candidate)
+			}
+			if !worker.processCandidate(t.Context(), *candidate) {
+				t.Fatal("未保存重分析结果")
+			}
+			var saved []byte
+			err := fixture.database.QueryRow(`SELECT embedding FROM track_embeddings WHERE track_id=$1 AND model=$2 AND status='done'`, id, sonic.Model).Scan(&saved)
+			if err != nil || !bytes.Equal(saved, embedding) {
+				t.Fatalf("当前模型的重分析结果长度 = %d，错误 = %v，期望保存新的向量", len(saved), err)
+			}
+			sonicTestNextCandidate(t, worker, "")
+		})
+	}
+}
+
+func TestAnalysisWorkerSonicPrioritizeDeduplicatesAndCapsQueue(t *testing.T) {
+	worker := NewAnalysisWorker(nil, nil, &workerTestAnalyzer{}, nil, 1, nil, analysisWorkerTestLogger())
+	ids := make([]string, 51)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	worker.Prioritize(ids[:3]...)
+	worker.Prioritize(ids[1], ids[0], "", ids[1])
+	if !slices.Equal(worker.priority, ids[:3]) {
+		t.Fatalf("重复请求后优先队列 = %v，期望 %v", worker.priority, ids[:3])
+	}
+	worker.Prioritize(ids[3:]...)
+	if len(worker.priority) != 50 {
+		t.Fatalf("优先队列长 %d，期望 50", len(worker.priority))
+	}
+}
+
+func TestAnalysisWorkerSonicPrioritizeRunsBetweenUpcomingAndLibrary(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	ordinary := fixture.insertPlayableFLAC(t, "ordinary.flac")
+	explicit := fixture.insertPlayableFLAC(t, "explicit.flac")
+	upcoming := fixture.insertPlayableFLAC(t, "upcoming.flac")
+	store := catalog.NewStore(fixture.database)
+	for _, id := range []string{explicit, upcoming} {
+		saveSonicTestLoudness(t, store, sonicTestCandidate(t, store, id))
+	}
+	events := make(chan string, 4)
+	loudness := &workerTestAnalyzer{analyze: func(_ context.Context, file *os.File) (analysis.Result, error) {
+		events <- "loudness:" + filepath.Base(file.Name())
+		return successfulWorkerAnalysis(), nil
+	}}
+	runner := workerTestSonicAnalyzer{analyze: func(_ context.Context, file *os.File, _, _ *int32) ([]byte, error) {
+		events <- "sonic:" + filepath.Base(file.Name())
+		return sonicTestEmbedding(), nil
+	}}
+	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{upcoming} }).WithSonic(runner)
+	worker.Prioritize(explicit, explicit)
+	cancel, stopped := runAnalysisWorker(t, worker)
+	for _, want := range []string{"sonic:upcoming.flac", "sonic:explicit.flac", "loudness:ordinary.flac", "sonic:ordinary.flac"} {
+		if got := receiveAnalysisWorkerEvent(t, events); got != want {
+			t.Fatalf("开始分析 %q，期望 %q", got, want)
+		}
+	}
+	worker.mu.RLock()
+	queued := slices.Clone(worker.priority)
+	worker.mu.RUnlock()
+	if len(queued) != 0 {
+		t.Fatalf("开始全库分析时优先队列仍有 %v", queued)
+	}
+	waitForAnalysisWorkerState(t, worker, "idle")
+	cancel()
+	waitForAnalysisWorkerStop(t, stopped)
+	var saved int
+	err := fixture.database.QueryRow(`SELECT count(*) FROM track_embeddings WHERE track_id=$1 AND status='done'`, ordinary).Scan(&saved)
+	if err != nil || saved != 1 {
+		t.Fatalf("普通曲目的向量结果行数 = %d，错误 = %v，期望 1", saved, err)
+	}
+}
+
+func TestPostgreSQLSonicEmbeddingConstraints(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	id := fixture.insertPlayableFLAC(t, "constraints.flac")
+	const insert = `INSERT INTO track_embeddings(track_id,model,status,embedding,failure_category) VALUES($1,$2,$3,$4,$5)`
+	for _, tc := range []struct {
+		name, status string
+		embedding    []byte
+		category     any
+	}{
+		{name: "done-null", status: "done"},
+		{name: "done-short", status: "done", embedding: make([]byte, 2559)},
+		{name: "done-long", status: "done", embedding: make([]byte, 2561)},
+		{name: "failed-with-embedding", status: "failed", embedding: sonicTestEmbedding(), category: "embed_exit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := fixture.database.ExecContext(t.Context(), insert, id, sonic.Model, tc.status, tc.embedding, tc.category)
+			var constraint *pgconn.PgError
+			if !errors.As(err, &constraint) || constraint.Code != "23514" || constraint.ConstraintName != "track_embeddings_status_ck" {
+				t.Fatalf("写无效向量行错误 = %v，期望 track_embeddings_status_ck 拒绝", err)
+			}
+		})
+	}
+	fixture.exec(t, insert, id, sonic.Model, "done", sonicTestEmbedding(), nil)
+	fixture.exec(t, `DELETE FROM tracks WHERE id=$1`, id)
+	var remaining int
+	if err := fixture.database.QueryRow(`SELECT count(*) FROM track_embeddings WHERE track_id=$1`, id).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("删曲后向量行 = %d，错误 = %v，期望 0", remaining, err)
+	}
+}
+
+func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
+	fixture := newPlaybackFixture(t)
+	store := catalog.NewStore(fixture.database)
+	ctx := t.Context()
+	seed := func(f *playbackFixture, name string, failed bool) string {
+		t.Helper()
+		id := f.insertPlayableFLAC(t, name)
+		candidate := sonicTestCandidate(t, store, id)
+		if failed {
+			if err := store.SaveTrackAnalysis(ctx, candidate, analysis.Version, catalog.TrackAnalysisResult{
+				Status: "failed", FailureCategory: "ffmpeg_exit",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveTrackEmbedding(ctx, candidate, sonic.Model, nil, "embed_exit"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			saveSonicTestLoudness(t, store, candidate)
+			if err := store.SaveTrackEmbedding(ctx, candidate, sonic.Model, sonicTestEmbedding(), ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	seed(fixture, "done.flac", false)
+	seed(fixture, "failed.flac", true)
+	sonicOnly := seed(fixture, "sonic-only.flac", false)
+	fixture.exec(t, `DELETE FROM track_analyses WHERE track_id=$1`, sonicOnly)
+	loudnessOnly := seed(fixture, "loudness-only.flac", true)
+	fixture.exec(t, `DELETE FROM track_embeddings WHERE track_id=$1`, loudnessOnly)
+	retryable := seed(fixture, "retryable.flac", true)
+	fixture.exec(t, `UPDATE track_analyses SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1`, retryable)
+	fixture.exec(t, `UPDATE track_embeddings SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1`, retryable)
+	disabled := *fixture
+	disabled.rootID = uuid.New()
+	disabled.musicRoot = filepath.Join(fixture.allowedRoot, "disabled")
+	if err := os.Mkdir(disabled.musicRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, disabled.rootID, disabled.musicRoot)
+	for _, tc := range []struct {
+		name   string
+		failed bool
+	}{
+		{"done", false},
+		{"failed", true},
+	} {
+		seed(&disabled, "disabled-"+tc.name+".flac", tc.failed)
+		missing := seed(fixture, "missing-"+tc.name+".flac", tc.failed)
+		fixture.exec(t, `UPDATE tracks SET source_status='missing' WHERE id=$1`, missing)
+		stale := seed(fixture, "stale-"+tc.name+".flac", tc.failed)
+		fixture.exec(t, `UPDATE tracks SET content_fingerprint='changed' WHERE id=$1`, stale)
+	}
+	fixture.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1`, disabled.rootID)
+	loudness := &workerTestAnalyzer{}
+	sonicRunner := workerTestSonicAnalyzer{}
+	for _, tc := range []struct {
+		name   string
+		worker *AnalysisWorker
+		state  string
+	}{
+		{"enabled", newSonicTestWorker(fixture, loudness, nil).WithSonic(sonicRunner), "idle"},
+		{"disabled", newSonicTestWorker(fixture, loudness, nil), "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			progress, err := NewAnalysisProgressProvider(fixture.database, analysis.Version, tc.worker).LoadProgress(t.Context())
+			want := AnalysisProgress{
+				AnalysisCounts: AnalysisCounts{Total: 7, Analyzed: 1, Failed: 2, State: "idle"},
+				Sonic:          AnalysisCounts{Total: 7, Analyzed: 2, Failed: 1, State: tc.state},
+			}
+			if err != nil || progress != want {
+				t.Fatalf("进度 = %+v，错误 = %v，期望 %+v", progress, err, want)
+			}
+		})
+	}
+}

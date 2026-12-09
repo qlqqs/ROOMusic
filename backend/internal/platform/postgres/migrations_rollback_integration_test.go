@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	171: `INSERT INTO track_embeddings(track_id,model,status,embedding,failure_category) VALUES
+ ('e9800000-0000-4000-8000-000000000004','discogs-effnet-bsdynamic-1','done',decode(repeat('00',2560),'hex'),NULL),
+ ('e9800000-0000-4000-8000-000000000005','discogs-effnet-bsdynamic-1','failed',NULL,'embed_exit');`,
 	170: sonosRollbackFixture,
 	169: `INSERT INTO steward_access_tokens(id,user_id,name,scope,token_hash,token_tail)
  VALUES('f1690000-0000-4000-8000-000000000004','f1690000-0000-4000-8000-000000000001','合成上传令牌','upload',decode(repeat('22',32),'hex'),'test');
@@ -453,6 +456,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 171 {
+				rollbackExec(t, db, scanGroupingLegacyRows)
+			}
 			if m.Version == 170 {
 				rollbackExec(t, db, sonosRollbackSeed)
 			}

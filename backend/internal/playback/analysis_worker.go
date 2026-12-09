@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
+	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
 )
 
 const (
@@ -30,8 +30,7 @@ var (
 
 type analysisRunner interface {
 	Version() int16
-	Analyze(context.Context, *os.File, *int32, *int32) (analysis.Result, error)
-	AnalyzePCM(context.Context, io.Reader, analysis.PCMInput) (analysis.Result, error)
+	sourceAnalyzer[analysis.Result]
 }
 
 // AnalysisWorker 在配置的并发数内优先分析播放队列中的曲目。
@@ -40,6 +39,9 @@ type AnalysisWorker struct {
 	database      catalog.Queryer
 	reservedPaths []string
 	analyzer      analysisRunner
+	sonic         sourceAnalyzer[[]byte]
+	priority      []string
+	priorityWake  chan struct{}
 	activeScan    func(context.Context) (bool, error)
 	workers       int
 	upcoming      func() []string
@@ -58,7 +60,45 @@ func AnalysisPriorityQueue(upcoming func(int) []string) func() []string {
 func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyzer analysisRunner,
 	activeScan func(context.Context) (bool, error), workers int, upcoming func() []string, logger *slog.Logger) *AnalysisWorker {
 	return &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
-		activeScan: activeScan, workers: max(1, workers), upcoming: upcoming, logger: logger, waitingState: "idle"}
+		activeScan: activeScan, workers: max(1, workers), upcoming: upcoming, logger: logger, waitingState: "idle", priorityWake: make(chan struct{}, 1)}
+}
+
+// WithSonic 在工作者启动前装配已通过自检的向量分析器。
+func (w *AnalysisWorker) WithSonic(analyzer sourceAnalyzer[[]byte]) *AnalysisWorker {
+	w.sonic = analyzer
+	return w
+}
+
+// Prioritize 请求在播放队列之后优先处理指定曲目；最多保留五十首。
+func (w *AnalysisWorker) Prioritize(trackIDs ...string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	changed := false
+	for _, id := range trackIDs {
+		if id == "" || slices.Contains(w.priority, id) {
+			continue
+		}
+		if len(w.priority) == 50 {
+			w.priority = slices.Delete(w.priority, 0, 1)
+		}
+		w.priority = append(w.priority, id)
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	select {
+	case w.priorityWake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *AnalysisWorker) removePriority(trackID string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if i := slices.Index(w.priority, trackID); i >= 0 {
+		w.priority = slices.Delete(w.priority, i, i+1)
+	}
 }
 
 // State 在任一分析进行中时返回 running，否则返回最近一次等待原因。
@@ -135,9 +175,11 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-wake:
+		case <-w.priorityWake:
 		case dispatch <- candidate:
 			inflight = append(inflight, candidate.TrackID)
 		case result := <-done:
+			w.removePriority(result.trackID)
 			at := slices.Index(inflight, result.trackID)
 			inflight = slices.Delete(inflight, at, at+1)
 			if !result.saved {
@@ -147,9 +189,9 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 			}
 			processed++
 			if processed%100 == 0 {
-				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version())
+				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model)
 				if err == nil {
-					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total)
+					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total, "sonic_analyzed", progress.SonicAnalyzed, "sonic_failed", progress.SonicFailed, "sonic_total", progress.Total)
 				}
 			}
 		}
@@ -158,6 +200,9 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 
 func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (*catalog.TrackAnalysisCandidate, string, error) {
 	filter := catalog.AnalysisCandidateFilter{Exclude: inflight}
+	if w.sonic != nil {
+		filter.Model = sonic.Model
+	}
 	if w.upcoming != nil {
 		filter.Only = w.upcoming()
 	}
@@ -170,6 +215,9 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	var candidates []catalog.TrackAnalysisCandidate
 	if len(filter.Only) > 0 {
 		candidates, err = w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), 1, filter)
+	}
+	if err == nil && len(candidates) == 0 {
+		candidates, err = w.explicitCandidates(ctx, filter)
 	}
 	if err == nil && len(candidates) == 0 {
 		if scanning {
@@ -188,6 +236,26 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	return &candidates[0], "", nil
 }
 
+func (w *AnalysisWorker) explicitCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {
+	w.mu.RLock()
+	ids := slices.Clone(w.priority)
+	w.mu.RUnlock()
+	filter.Only = slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(filter.Exclude, id) })
+	if len(filter.Only) == 0 {
+		return nil, nil
+	}
+	candidates, err := w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), len(filter.Only), filter)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range filter.Only {
+		if !slices.ContainsFunc(candidates, func(c catalog.TrackAnalysisCandidate) bool { return c.TrackID == id }) {
+			w.removePriority(id)
+		}
+	}
+	return candidates, nil
+}
+
 func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
 	w.mu.Lock()
 	w.running++
@@ -198,52 +266,83 @@ func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate catalog
 		w.mu.Unlock()
 	}()
 
-	result, err := w.analyze(ctx, candidate)
+	saved := true
+	if candidate.NeedsLoudness {
+		saved = w.processLoudness(ctx, candidate)
+	}
+	if candidate.NeedsEmbedding && ctx.Err() == nil {
+		if !w.processEmbedding(ctx, candidate) {
+			saved = false
+		}
+	}
+	return saved
+}
+
+func (w *AnalysisWorker) processLoudness(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
+	result, category, err := runTrackAnalysis(ctx, w, candidate, w.analyzer)
+	if err == nil {
+		row := catalog.TrackAnalysisResult{Status: "done", IntegratedLUFS: result.IntegratedLUFS, TruePeakDBTP: result.TruePeakDBTP,
+			LoudnessRangeLU: result.LoudnessRangeLU, SamplePeakDBFS: result.SamplePeakDBFS,
+			DurationMS: result.DurationMS, LeadingSilenceMS: result.LeadingSilenceMS, TrailingSilenceMS: result.TrailingSilenceMS, Waveform: result.Waveform}
+		if category != "" {
+			row = catalog.TrackAnalysisResult{Status: "failed", FailureCategory: category}
+		}
+		err = w.store.SaveTrackAnalysis(ctx, candidate, w.analyzer.Version(), row)
+	}
+	return w.recordResult(ctx, candidate.TrackID, "playback.analysis.failed", category, err)
+}
+
+func (w *AnalysisWorker) processEmbedding(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
+	embedding, category, err := runTrackAnalysis(ctx, w, candidate, w.sonic)
+	if err == nil {
+		err = w.store.SaveTrackEmbedding(ctx, candidate, sonic.Model, embedding, category)
+	}
+	return w.recordResult(ctx, candidate.TrackID, "playback.sonic.failed", category, err)
+}
+
+func (w *AnalysisWorker) recordResult(ctx context.Context, trackID, failureEvent, category string, err error) bool {
 	if ctx.Err() != nil {
 		return false
 	}
 	if err != nil {
-		w.logger.ErrorContext(ctx, "准备音频分析来源失败", "event", "playback.analysis.catalog_failed", "track_id", candidate.TrackID, "error", err)
+		event := "playback.analysis.save_failed"
+		if errors.Is(err, errAnalysisDatabase) {
+			event = "playback.analysis.catalog_failed"
+		}
+		w.logger.ErrorContext(ctx, "读写音频分析数据失败", "event", event, "track_id", trackID, "error", err)
 		return false
 	}
-	if err := w.store.SaveTrackAnalysis(ctx, candidate, w.analyzer.Version(), result); err != nil {
-		w.logger.ErrorContext(ctx, "保存音频分析失败", "event", "playback.analysis.save_failed", "track_id", candidate.TrackID, "error", err)
-		return false
-	}
-	if result.Status == "failed" {
-		w.logger.WarnContext(ctx, "曲目音频分析失败", "event", "playback.analysis.failed", "track_id", candidate.TrackID, "category", result.FailureCategory)
+	if category != "" {
+		w.logger.WarnContext(ctx, "曲目分析失败", "event", failureEvent, "track_id", trackID, "category", category)
 	}
 	return true
 }
 
-func (w *AnalysisWorker) analyze(ctx context.Context, candidate catalog.TrackAnalysisCandidate) (catalog.TrackAnalysisResult, error) {
+func runTrackAnalysis[T any](ctx context.Context, w *AnalysisWorker, candidate catalog.TrackAnalysisCandidate, runner sourceAnalyzer[T]) (T, string, error) {
+	var zero T
 	file, err := openAnalysisSource(ctx, w.database, w.reservedPaths, candidate)
 	if err != nil {
 		if errors.Is(err, errAnalysisDatabase) {
-			return catalog.TrackAnalysisResult{}, err
+			return zero, "", err
 		}
-		category := "source_unavailable"
 		if errors.Is(err, errAnalysisSourceChanged) {
-			category = "source_changed"
+			return zero, "source_changed", nil
 		}
-		return catalog.TrackAnalysisResult{Status: "failed", FailureCategory: category}, nil
+		return zero, "source_unavailable", nil
 	}
 	defer file.Close()
-	result, err := w.analyzeSource(ctx, file, candidate)
-	if err != nil {
-		if ctx.Err() != nil {
-			return catalog.TrackAnalysisResult{}, ctx.Err()
-		}
-		var failure *analysis.Failure
-		category := "ffmpeg_exit"
-		if errors.As(err, &failure) {
-			category = failure.Category
-		}
-		return catalog.TrackAnalysisResult{Status: "failed", FailureCategory: category}, nil
+	result, err := analyzeSource(ctx, file, candidate, runner)
+	if ctx.Err() != nil {
+		return zero, "", ctx.Err()
 	}
-	return catalog.TrackAnalysisResult{Status: "done", IntegratedLUFS: result.IntegratedLUFS, TruePeakDBTP: result.TruePeakDBTP,
-		LoudnessRangeLU: result.LoudnessRangeLU, SamplePeakDBFS: result.SamplePeakDBFS,
-		DurationMS: result.DurationMS, LeadingSilenceMS: result.LeadingSilenceMS, TrailingSilenceMS: result.TrailingSilenceMS, Waveform: result.Waveform}, nil
+	if err != nil {
+		var failure *analysis.Failure
+		if errors.As(err, &failure) {
+			return zero, failure.Category, nil
+		}
+		return zero, "ffmpeg_exit", nil
+	}
+	return result, "", nil
 }
 
 func openAnalysisSource(ctx context.Context, database catalog.Queryer, reservedPaths []string, catalogCandidate catalog.TrackAnalysisCandidate) (*os.File, error) {
@@ -276,6 +375,11 @@ func openAnalysisSource(ctx context.Context, database catalog.Queryer, reservedP
 
 // AnalysisProgress 是 progress REST 的 wire DTO。
 type AnalysisProgress struct {
+	AnalysisCounts
+	Sonic AnalysisCounts `json:"sonic"`
+}
+
+type AnalysisCounts struct {
 	Total    int64  `json:"total"`
 	Analyzed int64  `json:"analyzed"`
 	Failed   int64  `json:"failed"`
@@ -298,7 +402,7 @@ func NewAnalysisProgressProvider(database catalog.Queryer, version int16, worker
 }
 
 func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisProgress, error) {
-	counts, err := p.store.AnalysisProgress(ctx, p.version)
+	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model)
 	if err != nil {
 		return AnalysisProgress{}, err
 	}
@@ -306,5 +410,12 @@ func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisPr
 	if p.worker != nil {
 		state = p.worker.State()
 	}
-	return AnalysisProgress{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: state}, nil
+	sonicState := "unavailable"
+	if p.worker != nil && p.worker.sonic != nil {
+		sonicState = state
+	}
+	return AnalysisProgress{
+		AnalysisCounts: AnalysisCounts{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: state},
+		Sonic:          AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
+	}, nil
 }

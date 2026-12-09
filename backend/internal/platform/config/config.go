@@ -46,6 +46,8 @@ type Server struct {
 	FFmpegPath      string
 	FPCalcPath      string
 	AudioAnalysis   bool
+	SonicAnalysis   bool
+	EmbedPath       string
 	ScanWorkers     int
 	AnalysisWorkers int
 }
@@ -98,7 +100,18 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	audioAnalysis, err := configuredAudioAnalysis()
+	embedPath := strings.TrimSpace(os.Getenv("ROOMUSIC_EMBED_PATH"))
+	if embedPath == "" {
+		embedPath = "/usr/local/bin/roomusic-embed"
+	}
+	if !filepath.IsAbs(embedPath) {
+		return Server{}, fmt.Errorf("ROOMUSIC_EMBED_PATH must be an absolute path")
+	}
+	sonicAnalysis, err := configuredAnalysis("ROOMUSIC_SONIC_ANALYSIS")
+	if err != nil {
+		return Server{}, err
+	}
+	audioAnalysis, err := configuredAnalysis("ROOMUSIC_AUDIO_ANALYSIS")
 	if err != nil {
 		return Server{}, err
 	}
@@ -110,7 +123,7 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	config := Server{AnalysisWorkers: analysisWorkers, PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
+	config := Server{SonicAnalysis: sonicAnalysis, EmbedPath: embedPath, AnalysisWorkers: analysisWorkers, PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
 	}
@@ -245,15 +258,15 @@ func DatabaseURL() (string, error) {
 	return parsed.String(), nil
 }
 
-// configuredAudioAnalysis 解析后台分析开关；默认开启。
-func configuredAudioAnalysis() (bool, error) {
-	switch value := strings.TrimSpace(os.Getenv("ROOMUSIC_AUDIO_ANALYSIS")); value {
+// configuredAnalysis 解析后台分析开关；默认开启。
+func configuredAnalysis(key string) (bool, error) {
+	switch value := strings.TrimSpace(os.Getenv(key)); value {
 	case "", "on":
 		return true, nil
 	case "off":
 		return false, nil
 	default:
-		return false, fmt.Errorf("ROOMUSIC_AUDIO_ANALYSIS must be on or off")
+		return false, fmt.Errorf("%s must be on or off", key)
 	}
 }
 

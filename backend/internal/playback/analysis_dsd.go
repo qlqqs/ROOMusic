@@ -14,25 +14,31 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback/dsdpcm"
 )
 
+type sourceAnalyzer[T any] interface {
+	Analyze(context.Context, *os.File, *int32, *int32) (T, error)
+	AnalyzePCM(context.Context, io.Reader, analysis.PCMInput) (T, error)
+}
+
 // analyzeSource 只嗅探已经安全打开且核对版本的句柄，不按扩展名重开父文件。
-func (w *AnalysisWorker) analyzeSource(ctx context.Context, file *os.File, candidate catalog.TrackAnalysisCandidate) (analysis.Result, error) {
+func analyzeSource[T any](ctx context.Context, file *os.File, candidate catalog.TrackAnalysisCandidate, runner sourceAnalyzer[T]) (T, error) {
+	var zero T
 	layout, err := analysisDSDLayout(file, candidate)
 	if err != nil {
-		return analysis.Result{}, err
+		return zero, err
 	}
 	if layout == nil {
 		var cueIndex, cueEnd *int32
 		if candidate.SourceKind == "cue_virtual" {
 			cueIndex, cueEnd = candidate.CueIndexFrames, candidate.CueEndFrames
 		}
-		return w.analyzer.Analyze(ctx, file, cueIndex, cueEnd)
+		return runner.Analyze(ctx, file, cueIndex, cueEnd)
 	}
 	stream, input, err := newAnalysisDSDStream(ctx, file, *layout, candidate)
 	if err != nil {
-		return analysis.Result{}, err
+		return zero, err
 	}
 	defer stream.Close()
-	return w.analyzer.AnalyzePCM(ctx, stream, input)
+	return runner.AnalyzePCM(ctx, stream, input)
 }
 
 func analysisDSDLayout(file *os.File, candidate catalog.TrackAnalysisCandidate) (*dsdio.Layout, error) {

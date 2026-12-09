@@ -2,6 +2,12 @@
   "body": {
     "analyzed": 1,
     "failed": 1,
+    "sonic": {
+      "analyzed": 0,
+      "failed": 0,
+      "state": "unavailable",
+      "total": 9
+    },
     "state": "unavailable",
     "total": 9
   },

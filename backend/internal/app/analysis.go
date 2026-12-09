@@ -28,3 +28,26 @@ func OpenAnalysis(ctx context.Context, settings config.Server, logger *slog.Logg
 	logger.Info("playback analysis ready", "event", "playback.analysis.ready", "ffmpeg_version", analyzer.FFmpegVersion())
 	return analyzer, nil
 }
+
+func openSonicAnalysis(ctx context.Context, settings config.Server, hasDatabase bool, analyzer *analysis.Analyzer, logger *slog.Logger) *analysis.SonicAnalyzer {
+	const event = "playback.sonic.unavailable"
+	if !settings.SonicAnalysis {
+		logger.InfoContext(ctx, "声音向量分析已关闭", "event", event, "reason", "disabled")
+		return nil
+	}
+	if analyzer == nil || !hasDatabase {
+		logger.InfoContext(ctx, "音频分析工作者不可用", "event", event, "reason", "worker_unavailable")
+		return nil
+	}
+	runner, err := analyzer.OpenSonic(ctx, settings.EmbedPath)
+	if err != nil {
+		reason := "selftest_failed"
+		var failure *analysis.Failure
+		if errors.As(err, &failure) {
+			reason = failure.Category
+		}
+		logger.WarnContext(ctx, "声音向量自检失败", "event", event, "reason", reason)
+		return nil
+	}
+	return runner
+}

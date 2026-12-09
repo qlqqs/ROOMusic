@@ -129,54 +129,23 @@ func (a *Analyzer) AnalyzePCM(ctx context.Context, stdin io.Reader, input PCMInp
 func (a *Analyzer) analyzeInput(ctx context.Context, source *os.File, stdin io.Reader, inputFormat *PCMInput, cueIndex, cueEnd *int32) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackTimeout)
 	defer cancel()
-	closeInput := sync.OnceFunc(func() {
-		if closer, ok := stdin.(io.Closer); ok {
-			_ = closer.Close()
-		}
-	})
-	stopClose := context.AfterFunc(ctx, closeInput)
-	defer func() {
-		stopClose()
-		closeInput()
-	}()
-	if inputFormat != nil && (stdin == nil || inputFormat.Format != "f32le" || inputFormat.SampleRate <= 0 || inputFormat.Channels < 1 || inputFormat.Channels > 32) {
-		return Result{}, &Failure{Category: "parse", Err: errors.New("invalid PCM input description")}
+	closeInput := analysisInputCloser(ctx, stdin)
+	defer closeInput()
+	args, err := analysisInputArgs(stdin, inputFormat, cueIndex, cueEnd)
+	if err != nil {
+		return Result{}, err
 	}
-	args := []string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe"}
-	if cueIndex != nil {
-		args = append(args, "-ss", seconds75(*cueIndex))
-		if cueEnd != nil {
-			args = append(args, "-t", seconds75(*cueEnd-*cueIndex))
-		}
-	}
-	input := "file:/dev/fd/3"
-	if stdin != nil {
-		input = "pipe:0"
-	}
-	if inputFormat != nil {
-		args = append(args, "-f", inputFormat.Format, "-ar", strconv.Itoa(inputFormat.SampleRate), "-ac", strconv.Itoa(inputFormat.Channels))
-	}
-	args = append(args, "-i", input, "-filter_complex", "[0:a:0]asplit=2[l][w];[l]ebur128=peak=sample+true:framelog=quiet,anullsink;[w]aresample=8000,aformat=sample_fmts=s16:channel_layouts=mono[pcm]", "-map", "[pcm]", "-f", "s16le", "pipe:1")
-	cmd := exec.CommandContext(ctx, a.path, args...)
-	cmd.Env = []string{"LC_ALL=C"}
-	if source != nil {
-		cmd.ExtraFiles = []*os.File{source}
-	}
-	if stdin != nil {
-		cmd.Stdin = stdin
-	}
+	args = append(args, "-filter_complex", "[0:a:0]asplit=2[l][w];[l]ebur128=peak=sample+true:framelog=quiet,anullsink;[w]aresample=8000,aformat=sample_fmts=s16:channel_layouts=mono[pcm]", "-map", "[pcm]", "-f", "s16le", "pipe:1")
+	cmd := analysisCommand(ctx, a.path, args, source, stdin)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return Result{}, &Failure{Category: "ffmpeg_exit", Err: err}
 	}
 	stderr := newTailBuffer(stderrLimit)
 	cmd.Stderr = stderr
-	configureProcess(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := startAnalysisProcess(cmd); err != nil {
 		return Result{}, &Failure{Category: "ffmpeg_exit", Err: err}
 	}
-	setLowPriority(cmd.Process.Pid)
-	setIdleIOPriority(cmd.Process.Pid)
 	peaks, readErr := readWindowPeaks(stdout)
 	if readErr != nil {
 		_ = cmd.Process.Kill()
@@ -207,6 +176,62 @@ func (a *Analyzer) analyzeInput(ctx context.Context, source *os.File, stdin io.R
 	result.LoudnessRangeLU = loudnessRange
 	result.SamplePeakDBFS = samplePeak
 	return result, nil
+}
+
+func analysisCommand(ctx context.Context, path string, args []string, source *os.File, stdin io.Reader) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = []string{"LC_ALL=C"}
+	if source != nil {
+		cmd.ExtraFiles = []*os.File{source}
+	}
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	return cmd
+}
+
+func startAnalysisProcess(cmd *exec.Cmd) error {
+	configureProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	setLowPriority(cmd.Process.Pid)
+	setIdleIOPriority(cmd.Process.Pid)
+	return nil
+}
+
+func analysisInputCloser(ctx context.Context, stdin io.Reader) func() {
+	closeInput := sync.OnceFunc(func() {
+		if closer, ok := stdin.(io.Closer); ok {
+			_ = closer.Close()
+		}
+	})
+	stopClose := context.AfterFunc(ctx, closeInput)
+	return func() {
+		stopClose()
+		closeInput()
+	}
+}
+
+func analysisInputArgs(stdin io.Reader, inputFormat *PCMInput, cueIndex, cueEnd *int32) ([]string, error) {
+	if inputFormat != nil && (stdin == nil || inputFormat.Format != "f32le" || inputFormat.SampleRate <= 0 || inputFormat.Channels < 1 || inputFormat.Channels > 32) {
+		return nil, &Failure{Category: "parse", Err: errors.New("invalid PCM input description")}
+	}
+	args := []string{"-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe"}
+	if cueIndex != nil {
+		args = append(args, "-ss", seconds75(*cueIndex))
+		if cueEnd != nil {
+			args = append(args, "-t", seconds75(*cueEnd-*cueIndex))
+		}
+	}
+	input := "file:/dev/fd/3"
+	if stdin != nil {
+		input = "pipe:0"
+	}
+	if inputFormat != nil {
+		args = append(args, "-f", inputFormat.Format, "-ar", strconv.Itoa(inputFormat.SampleRate), "-ac", strconv.Itoa(inputFormat.Channels))
+	}
+	return append(args, "-i", input), nil
 }
 
 func parseSummary(stderr string) (integrated, peak, loudnessRange, samplePeak *float64, err error) {
@@ -347,16 +372,13 @@ func abs32(value int32) int32 {
 func runText(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"LC_ALL=C"}
-	configureProcess(cmd)
 	var output strings.Builder
 	cmd.Stdout = &output
 	stderr := newTailBuffer(4096)
 	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
+	if err := startAnalysisProcess(cmd); err != nil {
 		return "", err
 	}
-	setLowPriority(cmd.Process.Pid)
-	setIdleIOPriority(cmd.Process.Pid)
 	if err := cmd.Wait(); err != nil {
 		return "", fmt.Errorf("command failed: %w: %s", err, stderr.String())
 	}

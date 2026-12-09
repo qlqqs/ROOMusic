@@ -20,6 +20,7 @@ type TrackAnalysisCandidate struct {
 	CueParentRelativePath                                          *string
 	CueIndexFrames, CueEndFrames                                   *int32
 	DiscNumber, Position                                           int
+	NeedsLoudness, NeedsEmbedding                                  bool
 }
 
 // TrackAnalysisResult 是一次分析器的输出；Failed 时只使用 FailureCategory。
@@ -33,7 +34,8 @@ type TrackAnalysisResult struct {
 
 // TrackAnalysisProgress 是候选总数及已完成、当前不可重试失败的数量。
 type TrackAnalysisProgress struct {
-	Total, Analyzed, Failed int64
+	Total, Analyzed, Failed    int64
+	SonicAnalyzed, SonicFailed int64
 }
 
 type TrackAnalysisWaveform struct {
@@ -70,34 +72,32 @@ type TrackAnalysisResponse struct {
 type AnalysisCandidateFilter struct {
 	Only    []string
 	Exclude []string
+	Model   string
 }
 
 // ListAnalysisCandidates 使用相同的快照和重试判定筛选优先曲目与全库候选。
 func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit int, filter AnalysisCandidateFilter) ([]TrackAnalysisCandidate, error) {
-	query := `SELECT t.id::text,t.source_root_id::text,lr.path,t.relative_path,t.source_kind,
+	query := `WITH candidates AS (
+ SELECT t.id,t.source_root_id,lr.path,t.relative_path,t.source_kind,
  t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_parent_relative_path,t.cue_index_frames,t.cue_end_frames,
- m.release_id::text,t.disc_number,t.position
+ m.release_id,t.disc_number,t.position,COALESCE(a.status='done',false) AS has_loudness,
+ (a.analyzer_version IS DISTINCT FROM $1 OR ` + analysisRetrySQL("a") + `) AS needs_loudness,
+ ($4::text <> '' AND (e.track_id IS NULL OR ` + analysisRetrySQL("e") + `)) AS needs_embedding
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN library_roots lr ON lr.id=t.source_root_id
- LEFT JOIN track_analyses a ON a.track_id=t.id
- WHERE t.source_status='present' AND lr.status='active' AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
- AND (a.track_id IS NULL OR a.analyzer_version IS DISTINCT FROM $1 OR
-      a.content_fingerprint IS DISTINCT FROM t.content_fingerprint OR a.source_size IS DISTINCT FROM t.source_size OR
-      a.source_modified_at IS DISTINCT FROM t.source_modified_at OR a.cue_index_frames IS DISTINCT FROM t.cue_index_frames OR
-      a.cue_end_frames IS DISTINCT FROM t.cue_end_frames OR
-      (a.status='failed' AND a.attempts < 3 AND a.analyzed_at < NOW() - INTERVAL '24 hours'))
- AND NOT (t.id = ANY(COALESCE($3::text[]::uuid[], '{}')))`
-	args := []any{version, limit, filter.Exclude}
+ LEFT JOIN track_analyses a ON a.track_id=t.id AND ` + analysisSnapshotSQL("a", "t") + `
+ LEFT JOIN track_embeddings e ON $4::text <> '' AND e.track_id=t.id AND e.model=$4 AND ` + analysisSnapshotSQL("e", "t") + `
+ WHERE ` + analysisEligibleSQL + ` AND NOT (t.id = ANY(COALESCE($3::text[]::uuid[], '{}')))
+ ) SELECT id::text,source_root_id::text,path,relative_path,source_kind,
+ content_fingerprint,source_size,source_modified_at,cue_parent_relative_path,cue_index_frames,cue_end_frames,
+ release_id::text,disc_number,position,needs_loudness,needs_embedding
+ FROM candidates WHERE (needs_loudness OR needs_embedding)`
+	args := []any{version, limit, filter.Exclude, filter.Model}
 	if len(filter.Only) > 0 {
-		query += ` AND t.id = ANY($4::text[]::uuid[]) ORDER BY array_position($4::text[], t.id::text)`
+		query += ` AND id = ANY($5::text[]::uuid[]) ORDER BY array_position($5::text[], id::text)`
 		args = append(args, filter.Only)
 	} else {
-		query += ` ORDER BY COALESCE(a.status='done'
-  AND a.content_fingerprint IS NOT DISTINCT FROM t.content_fingerprint
-  AND a.source_size IS NOT DISTINCT FROM t.source_size
-  AND a.source_modified_at IS NOT DISTINCT FROM t.source_modified_at
-  AND a.cue_index_frames IS NOT DISTINCT FROM t.cue_index_frames
-  AND a.cue_end_frames IS NOT DISTINCT FROM t.cue_end_frames,FALSE),
- (t.source_kind='cue_virtual'),m.release_id,t.disc_number,t.position,t.id`
+		query += ` ORDER BY (needs_loudness AND needs_embedding) DESC,has_loudness,
+ (source_kind='cue_virtual'),release_id,disc_number,position,id`
 	}
 	rows, err := s.database.QueryContext(ctx, query+` LIMIT $2`, args...)
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
 		var cueIndex, cueEnd sql.NullInt32
 		if err := rows.Scan(&item.TrackID, &item.RootID, &item.RootPath, &item.RelativePath, &item.SourceKind,
 			&fingerprint, &item.SourceSize, &item.SourceModifiedAt, &cueParent, &cueIndex, &cueEnd,
-			&item.ReleaseID, &item.DiscNumber, &item.Position); err != nil {
+			&item.ReleaseID, &item.DiscNumber, &item.Position, &item.NeedsLoudness, &item.NeedsEmbedding); err != nil {
 			return nil, err
 		}
 		if fingerprint.Valid {
@@ -159,11 +159,7 @@ func (s *Store) SaveTrackAnalysis(ctx context.Context, candidate TrackAnalysisCa
  failure_category=EXCLUDED.failure_category,
  loudness_range_lu=EXCLUDED.loudness_range_lu,sample_peak_dbfs=EXCLUDED.sample_peak_dbfs,
  attempts=CASE WHEN track_analyses.analyzer_version=EXCLUDED.analyzer_version AND
-  track_analyses.content_fingerprint IS NOT DISTINCT FROM EXCLUDED.content_fingerprint AND
-  track_analyses.source_size IS NOT DISTINCT FROM EXCLUDED.source_size AND
-  track_analyses.source_modified_at IS NOT DISTINCT FROM EXCLUDED.source_modified_at AND
-  track_analyses.cue_index_frames IS NOT DISTINCT FROM EXCLUDED.cue_index_frames AND
-  track_analyses.cue_end_frames IS NOT DISTINCT FROM EXCLUDED.cue_end_frames AND
+  `+analysisSnapshotSQL("track_analyses", "EXCLUDED")+` AND
   track_analyses.status='failed' AND EXCLUDED.status='failed' THEN track_analyses.attempts+1 ELSE 1 END,
  analyzed_at=NOW()`, candidate.TrackID, version, candidate.ContentFingerprint, candidate.SourceSize, candidate.SourceModifiedAt,
 		candidate.CueIndexFrames, candidate.CueEndFrames, result.Status, result.IntegratedLUFS, result.TruePeakDBTP, result.DurationMS,
@@ -174,22 +170,30 @@ func (s *Store) SaveTrackAnalysis(ctx context.Context, candidate TrackAnalysisCa
 	return nil
 }
 
-// AnalysisProgress 计算与候选工作集同口径的计数，且不依赖 worker 是否启用。
-func (s *Store) AnalysisProgress(ctx context.Context, version int16) (TrackAnalysisProgress, error) {
+const analysisEligibleSQL = `t.source_status='present' AND lr.status='active' AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL`
+
+// 两种分析的快照和冷却时间使用同一判定。参数只取查询中指定的表别名。
+func analysisSnapshotSQL(a, b string) string {
+	return fmt.Sprintf(`(%[1]s.content_fingerprint,%[1]s.source_size,%[1]s.source_modified_at,%[1]s.cue_index_frames,%[1]s.cue_end_frames)
+ IS NOT DISTINCT FROM (%[2]s.content_fingerprint,%[2]s.source_size,%[2]s.source_modified_at,%[2]s.cue_index_frames,%[2]s.cue_end_frames)`, a, b)
+}
+
+func analysisRetrySQL(alias string) string {
+	return fmt.Sprintf(`(%[1]s.status='failed' AND %[1]s.attempts < 3 AND %[1]s.analyzed_at < NOW() - INTERVAL '24 hours')`, alias)
+}
+
+// AnalysisProgress 在同一数据库快照中对两种分析计数。
+func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string) (TrackAnalysisProgress, error) {
 	var result TrackAnalysisProgress
-	err := s.database.QueryRowContext(ctx, `WITH eligible AS (
- SELECT t.id,a.status,a.attempts,a.analyzed_at
+	err := s.database.QueryRowContext(ctx, `SELECT COUNT(*),
+ COUNT(*) FILTER (WHERE a.status='done'),
+ COUNT(*) FILTER (WHERE a.status='failed' AND NOT `+analysisRetrySQL("a")+`),
+ COUNT(*) FILTER (WHERE e.status='done'),
+ COUNT(*) FILTER (WHERE e.status='failed' AND NOT `+analysisRetrySQL("e")+`)
  FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id
- LEFT JOIN track_analyses a ON a.track_id=t.id
- WHERE t.source_status='present' AND lr.status='active' AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
-   AND a.analyzer_version=$1 AND a.content_fingerprint IS NOT DISTINCT FROM t.content_fingerprint
-   AND a.source_size IS NOT DISTINCT FROM t.source_size AND a.source_modified_at IS NOT DISTINCT FROM t.source_modified_at
-   AND a.cue_index_frames IS NOT DISTINCT FROM t.cue_index_frames AND a.cue_end_frames IS NOT DISTINCT FROM t.cue_end_frames
- ) SELECT
- (SELECT COUNT(*) FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id WHERE t.source_status='present' AND lr.status='active' AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL),
- COUNT(*) FILTER (WHERE status='done'),
- COUNT(*) FILTER (WHERE status='failed' AND (attempts>=3 OR analyzed_at>=NOW()-INTERVAL '24 hours'))
- FROM eligible`, version).Scan(&result.Total, &result.Analyzed, &result.Failed)
+ LEFT JOIN track_analyses a ON a.track_id=t.id AND a.analyzer_version=$1 AND `+analysisSnapshotSQL("a", "t")+`
+ LEFT JOIN track_embeddings e ON e.track_id=t.id AND e.model=$2 AND `+analysisSnapshotSQL("e", "t")+`
+ WHERE `+analysisEligibleSQL, version, model).Scan(&result.Total, &result.Analyzed, &result.Failed, &result.SonicAnalyzed, &result.SonicFailed)
 	if err != nil {
 		return TrackAnalysisProgress{}, fmt.Errorf("read analysis progress: %w", err)
 	}

@@ -483,9 +483,13 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
+	sonicAnalyzer := openSonicAnalysis(lifecycle, settings, database != nil, assembly.analysis, logger)
 	if database != nil && assembly.analysis != nil {
 		analysisWorker = playback.NewAnalysisWorker(database, settings.ReservedLibraryPaths(), assembly.analysis,
 			scanRunning, settings.AnalysisWorkers, playback.AnalysisPriorityQueue(zonesService.UpcomingTrackIDs), logger)
+		if sonicAnalyzer != nil {
+			analysisWorker.WithSonic(sonicAnalyzer)
+		}
 		go func() { defer close(analysisDone); analysisWorker.Run(lifecycle) }()
 	} else {
 		close(analysisDone)

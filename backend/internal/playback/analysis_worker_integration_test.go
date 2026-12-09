@@ -318,7 +318,7 @@ func TestAnalysisWorkerKeepsScanErrorBackoffAfterCompletion(t *testing.T) {
 		t.Fatal("在途分析完成后立刻重查了扫描状态，期望继续等待数据库退避")
 	case <-time.After(time.Second):
 	}
-	counts, err := catalog.NewStore(fixture.database).AnalysisProgress(t.Context(), analysis.Version)
+	counts, err := catalog.NewStore(fixture.database).AnalysisProgress(t.Context(), analysis.Version, "")
 	if err != nil || counts.Analyzed != 1 {
 		t.Fatalf("已完成分析 = %d，错误 %v，期望在途曲目已保存", counts.Analyzed, err)
 	}
