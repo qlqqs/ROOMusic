@@ -241,7 +241,7 @@ test.describe("账户密码：自助修改", () => {
 
   for (const invalid of [
     { name: "缺少当前密码", current: "", password: changedPassword, confirmation: changedPassword, field: "当前密码", error: "请输入当前密码。" },
-    { name: "新密码11位", current: "listener-password", password: "x".repeat(11), confirmation: "x".repeat(11), field: "新密码", error: "密码至少需要 12 位。" },
+    { name: "新密码5位", current: "listener-password", password: "x".repeat(5), confirmation: "x".repeat(5), field: "新密码", error: "密码至少需要 6 位。" },
     { name: "新密码73位", current: "listener-password", password: "x".repeat(73), confirmation: "x".repeat(73), field: "新密码", error: "密码最多 72 位。" },
     { name: "新密码含中文", current: "listener-password", password: "new-password-中文", confirmation: "new-password-中文", field: "新密码", error: "密码只能使用英文字母、数字和符号。" },
     { name: "确认不一致", current: "listener-password", password: changedPassword, confirmation: "different-password", field: "确认新密码", error: "两次输入的密码不一致。" },

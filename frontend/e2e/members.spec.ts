@@ -127,7 +127,7 @@ test.describe("账户密码：管理员重置", () => {
     await chooseMemberAction(page, "listener", "重置密码…");
     const dialog = page.getByRole("dialog", { name: "重置“listener”的密码", exact: true });
     for (const { password, confirmation, field, error } of [
-      { password: "x".repeat(11), confirmation: "x".repeat(11), field: "新密码", error: "密码至少需要 12 位。" },
+      { password: "x".repeat(5), confirmation: "x".repeat(5), field: "新密码", error: "密码至少需要 6 位。" },
       { password: "x".repeat(73), confirmation: "x".repeat(73), field: "新密码", error: "密码最多 72 位。" },
       { password: "new-password-中文", confirmation: "new-password-中文", field: "新密码", error: "密码只能使用英文字母、数字和符号。" },
       { password: changedPassword, confirmation: "different-password", field: "确认新密码", error: "两次输入的密码不一致。" },

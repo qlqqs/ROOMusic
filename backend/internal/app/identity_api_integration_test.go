@@ -262,7 +262,7 @@ CREATE TRIGGER mark_setup_completed AFTER INSERT ON users FOR EACH ROW EXECUTE F
 			username string
 			password string
 		}{
-			{"11 ASCII characters", "curator", strings.Repeat("a", 11)},
+			{"5 ASCII characters", "curator", strings.Repeat("a", 5)},
 			{"73 ASCII characters", "curator", strings.Repeat("a", 73)},
 			{"Chinese", "curator", strings.Repeat("字", 4)},
 			{"fullwidth", "curator", "abcdefghijkＡ"},
@@ -273,7 +273,7 @@ CREATE TRIGGER mark_setup_completed AFTER INSERT ON users FOR EACH ROW EXECUTE F
 		} {
 			response := application.request(t, http.MethodPost, "/api/v1/setup/admin", accountBody(testCase.username, testCase.password), nil, nil)
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
-			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 12 至 72 个字符，可使用英文字母、数字或符号。" {
+			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 6 至 72 个字符，可使用英文字母、数字或符号。" {
 				t.Fatalf("%s: unexpected message %q", testCase.name, message)
 			}
 		}
@@ -314,14 +314,14 @@ func TestPostgreSQLCreateUserMapsOnlyUniqueViolationsToUsernameTaken(t *testing.
 	}
 	requireIdentityBody(t, create("unaffected", identityTestPassword), http.StatusCreated, "unaffected", "user")
 
-	// 密码只允许 12–72 位可打印 ASCII（含空格），其余返回 400；通过的密码都能登录。
+	// 密码只允许 6–72 位可打印 ASCII（含空格），其余返回 400；通过的密码都能登录。
 	for index, testCase := range []struct {
 		name     string
 		password string
 		status   int
 	}{
-		{"11 ASCII characters", strings.Repeat("a", 11), http.StatusBadRequest},
-		{"12 ASCII characters", strings.Repeat("a", 12), http.StatusCreated},
+		{"5 ASCII characters", strings.Repeat("a", 5), http.StatusBadRequest},
+		{"6 ASCII characters", strings.Repeat("a", 6), http.StatusCreated},
 		{"72 ASCII characters", strings.Repeat("a", 72), http.StatusCreated},
 		{"73 ASCII characters", strings.Repeat("a", 73), http.StatusBadRequest},
 		{"Chinese", strings.Repeat("字", 4), http.StatusBadRequest},
@@ -336,7 +336,7 @@ func TestPostgreSQLCreateUserMapsOnlyUniqueViolationsToUsernameTaken(t *testing.
 		response := create(username, testCase.password)
 		if testCase.status == http.StatusBadRequest {
 			requireAPIError(t, response, http.StatusBadRequest, "invalid_input")
-			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 12 至 72 个字符，可使用英文字母、数字或符号。" {
+			if message := apiErrorMessage(t, response); message != "请输入用户名。密码须为 6 至 72 个字符，可使用英文字母、数字或符号。" {
 				t.Fatalf("%s: unexpected message %q", testCase.name, message)
 			}
 			if count := countRows(t, application, `SELECT COUNT(*) FROM users WHERE username=$1`, username); count != 0 {
@@ -589,7 +589,7 @@ func TestPostgreSQLChangeOwnPasswordValidatesNewPassword(t *testing.T) {
 	e := newPasswordEnvironment(t)
 	before := passwordDatabaseState(t, e.application)
 	for _, tc := range []struct{ name, next string }{
-		{"11位", strings.Repeat("a", 11)}, {"73位", strings.Repeat("a", 73)},
+		{"5位", strings.Repeat("a", 5)}, {"73位", strings.Repeat("a", 73)},
 		{"中文", "abcdefghijk中"}, {"制表符", "abcdefghijk\t"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -615,7 +615,7 @@ func TestPostgreSQLChangeOwnPasswordValidatesNewPassword(t *testing.T) {
 	requirePasswordSession(t, e.application, &e.member, 200)
 	requirePasswordSession(t, e.application, &e.second, 200)
 	current := identityTestPassword
-	for _, next := range []string{strings.Repeat("a", 12), strings.Repeat("b", 72)} {
+	for _, next := range []string{strings.Repeat("a", 6), strings.Repeat("b", 72)} {
 		requirePasswordSuccess(t, e.change(t, current, next), "password_changed")
 		loginPasswordUser(t, e.application, "listener", next, "user")
 		current = next
@@ -808,7 +808,7 @@ func TestPostgreSQLAdminResetPasswordRejectsInvalidRequests(t *testing.T) {
 		{"未知成员", "/api/v1/users/" + uuid.New() + "/password", body, &e.admin, nil, 404, "not_found"},
 		{"重置自己", "/api/v1/users/" + e.admin.id + "/password", body, &e.admin, nil, 403, "self_password_reset"},
 		{"大写UUID重置自己", "/api/v1/users/" + strings.ToUpper(e.admin.id) + "/password", body, &e.admin, nil, 403, "self_password_reset"},
-		{"11位", path, map[string]string{"password": strings.Repeat("a", 11)}, &e.admin, nil, 400, "invalid_input"},
+		{"5位", path, map[string]string{"password": strings.Repeat("a", 5)}, &e.admin, nil, 400, "invalid_input"},
 		{"73位", path, map[string]string{"password": strings.Repeat("a", 73)}, &e.admin, nil, 400, "invalid_input"},
 		{"中文", path, map[string]string{"password": "abcdefghijk中"}, &e.admin, nil, 400, "invalid_input"},
 		{"缺Origin", path, body, &e.admin, map[string]string{"Origin": ""}, 403, "origin_required"},

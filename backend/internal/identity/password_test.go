@@ -39,8 +39,8 @@ func TestValidPassword(t *testing.T) {
 		valid    bool
 	}{
 		{"empty", "", false},
-		{"11 ASCII characters", strings.Repeat("a", 11), false},
-		{"12 ASCII characters", strings.Repeat("a", 12), true},
+		{"5 ASCII characters", strings.Repeat("a", 5), false},
+		{"6 ASCII characters", strings.Repeat("a", 6), true},
 		{"72 ASCII characters", strings.Repeat("a", 72), true},
 		{"73 ASCII characters", strings.Repeat("a", 73), false},
 		{"Chinese", strings.Repeat("字", 4), false},

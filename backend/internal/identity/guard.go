@@ -231,11 +231,11 @@ func (guard *Guard) cookieSecure(request *http.Request) bool {
 // 新密码只允许可打印 ASCII（含空格），使字符数与字节数一致。
 // bcrypt 的输入上限是 72 字节，必须在创建入口拒绝超限输入，避免返回 500。
 const (
-	MinPasswordLength = 12
+	MinPasswordLength = 6
 	MaxPasswordLength = 72
 )
 
-// ValidPassword 报告密码是否为 12–72 位可打印 ASCII（U+0020–U+007E）。
+// ValidPassword 报告密码是否为 6–72 位可打印 ASCII（U+0020–U+007E）。
 func ValidPassword(password string) bool {
 	if len(password) < MinPasswordLength || len(password) > MaxPasswordLength {
 		return false

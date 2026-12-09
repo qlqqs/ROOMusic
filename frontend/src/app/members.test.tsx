@@ -226,7 +226,7 @@ describe("新建成员", () => {
     await userEvent.type(screen.getByLabelText("用户名"), "newbie");
     await userEvent.type(screen.getByLabelText("密码"), "short");
     await create();
-    expect(await screen.findByText("密码至少需要 12 位。")).toBeTruthy();
+    expect(await screen.findByText("密码至少需要 6 位。")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText("密码"));
 
     await userEvent.clear(screen.getByLabelText("密码"));
@@ -294,7 +294,7 @@ describe("新建成员", () => {
     await fillForm("newbie");
     await create();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("用户名不能为空；密码需为 12 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
+    expect(within(alert).getByText("用户名不能为空；密码需为 6 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
     expect(within(alert).getByText("无法完成操作")).toBeTruthy();
   });
 
@@ -605,8 +605,8 @@ describe("V2/V5：管理员重置成员密码", () => {
   it("本地校验覆盖长度、字符与确认，错误关联字段并聚焦，不发送请求", async () => {
     const context = await openReset();
     await submitReset(context);
-    resetFieldError(context, "新密码", "密码至少需要 12 位。");
-    for (const [value, message] of [["a".repeat(11), "密码至少需要 12 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
+    resetFieldError(context, "新密码", "密码至少需要 6 位。");
+    for (const [value, message] of [["a".repeat(5), "密码至少需要 6 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
       await fillReset(context, value);
       await submitReset(context);
       resetFieldError(context, "新密码", message);
@@ -639,7 +639,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     await fillReset(context);
     await submitReset(context);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("新密码需为 12 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
+    expect(within(alert).getByText("新密码需为 6 到 72 位，只能使用英文字母、数字和符号。")).toBeTruthy();
     expect(within(alert).queryByText(/用户名不能为空/)).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(context.api.requestsTo("GET", usersPath).length).toBeGreaterThan(reads);

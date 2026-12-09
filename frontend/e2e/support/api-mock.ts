@@ -421,7 +421,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         const account = mock.session === null ? undefined : mock.accounts.get(mock.session);
         if (account === undefined) return sample("errors/unauthorized");
         const { current_password: current, new_password: next } = body as { current_password?: string; new_password: string };
-        if (!/^[\x20-\x7E]{12,72}$/.test(next)) return sample("errors/invalid-input-password");
+        if (!/^[\x20-\x7E]{6,72}$/.test(next)) return sample("errors/invalid-input-password");
         if (account.role !== "admin" && account.password !== current) return sample("errors/current-password-incorrect");
         account.password = next;
         return sample("auth/password-changed");
@@ -517,7 +517,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       case "POST /api/v1/users":
         return guarded(method, path, true, () => {
           const { username, password } = body as { username: string; password: string };
-          if (username.trim() === "" || !/^[\x20-\x7E]{12,72}$/.test(password)) return sample("errors/invalid-input");
+          if (username.trim() === "" || !/^[\x20-\x7E]{6,72}$/.test(password)) return sample("errors/invalid-input");
           if (mock.users.some((user) => user.username === username)) return sample("errors/username-taken");
           const created: MemberDTO = { id: uuidOf("e", counter++), username, role: "user", disabled: false, created_at: now() };
           mock.users = [...mock.users, created].sort((left, right) => (left.username < right.username ? -1 : 1));
@@ -720,7 +720,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         if (target === undefined) return sample("errors/not-found-user");
         if (target.username === mock.session) return sample("errors/self-password-reset");
         const { password } = body as { password: string };
-        if (!/^[\x20-\x7E]{12,72}$/.test(password)) return sample("errors/invalid-input-password");
+        if (!/^[\x20-\x7E]{6,72}$/.test(password)) return sample("errors/invalid-input-password");
         const account = mock.accounts.get(target.username);
         if (account !== undefined) account.password = password;
         return sample("users/password-reset");

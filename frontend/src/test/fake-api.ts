@@ -141,7 +141,7 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
     const account = session.current === null ? undefined : session.accounts[session.current];
     if (account === undefined) return sampleResponse("errors/unauthorized");
     const { current_password: current, new_password: next } = request.body as { current_password?: string; new_password: string };
-    if (!/^[\x20-\x7E]{12,72}$/.test(next)) return sampleResponse("errors/invalid-input-password");
+    if (!/^[\x20-\x7E]{6,72}$/.test(next)) return sampleResponse("errors/invalid-input-password");
     if (account.role !== "admin" && account.password !== current) return sampleResponse("errors/current-password-incorrect");
     account.password = next;
     return sampleResponse("auth/password-changed");

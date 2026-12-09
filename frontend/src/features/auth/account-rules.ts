@@ -1,10 +1,10 @@
 import { messagesFor } from "../../shared/i18n";
 import { authMessages } from "./messages";
 // 新账号（初始化管理员与成员管理新建成员）与新密码（自助改密码、管理员重置）的输入规则。后端是权威：用户名只检查去空白后非空，
-// 密码需要 12 到 72 个字符，且只能是可打印 ASCII（U+0020–U+007E），所以字符数等于后端按字节计的长度；
+// 密码需要 6 到 72 个字符，且只能是可打印 ASCII（U+0020–U+007E），所以字符数等于后端按字节计的长度；
 // 这里只是提前给出可读的字段提示，不替代后端校验。
 
-export const MIN_PASSWORD_LENGTH = 12;
+export const MIN_PASSWORD_LENGTH = 6;
 /** bcrypt 只处理前 72 个字节，后端拒绝更长的密码（400 invalid_input）。 */
 export const MAX_PASSWORD_LENGTH = 72;
 

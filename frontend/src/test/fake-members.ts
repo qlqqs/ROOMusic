@@ -14,10 +14,10 @@ export type FakeMembers = {
 };
 
 const byUsername = (left: MemberDTO, right: MemberDTO) => (left.username < right.username ? -1 : left.username > right.username ? 1 : 0);
-const validPassword = (value: string) => /^[\x20-\x7E]{12,72}$/.test(value);
+const validPassword = (value: string) => /^[\x20-\x7E]{6,72}$/.test(value);
 
 /**
- * 成员接口的替身，行为依据后端实现：未登录 401、非管理员 403；新建只能是 user 角色，用户名去空白后非空且密码是 12 到 72 位可打印 ASCII，
+ * 成员接口的替身，行为依据后端实现：未登录 401、非管理员 403；新建只能是 user 角色，用户名去空白后非空且密码是 6 到 72 位可打印 ASCII，
  * 重复用户名 409；路径里的 ID 不是 UUID 时 400，成员不存在时 404（含撤销会话）；停用最后一个启用的管理员 409 last_admin；停用与撤销会话会撤销目标的全部会话
  * （目标是当前登录的账号时，替身把会话置为失效，之后的请求得到 401）；重置密码对自己 403 self_password_reset，停用的成员也能重置。成员写操作没有幂等保证。
  */

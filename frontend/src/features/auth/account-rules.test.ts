@@ -23,10 +23,10 @@ describe("validateNewAccount", () => {
     expect(validateNewAccount({ ...valid, username: " a " }).username).toBeUndefined();
   });
 
-  it("密码至少 12 位：11 位不够，12 位可以", () => {
-    expect(withPassword("a".repeat(MIN_PASSWORD_LENGTH - 1)).password).toBe("密码至少需要 12 位。");
+  it("密码至少 6 位：5 位不够，6 位可以", () => {
+    expect(withPassword("a".repeat(MIN_PASSWORD_LENGTH - 1)).password).toBe("密码至少需要 6 位。");
     expect(withPassword("a".repeat(MIN_PASSWORD_LENGTH))).toEqual({});
-    expect(withPassword("").password).toBe("密码至少需要 12 位。");
+    expect(withPassword("").password).toBe("密码至少需要 6 位。");
   });
 
   it("密码最多 72 位（bcrypt 的上限）：72 位可以，73 位只提示密码太长", () => {
@@ -61,9 +61,9 @@ describe("validateNewAccount", () => {
 
 describe("validateNewPassword：改密码与重置共用的完整边界", () => {
   it.each([
-    ["空密码", "", "密码至少需要 12 位。"],
-    ["11 位", "a".repeat(11), "密码至少需要 12 位。"],
-    ["12 位", "a".repeat(12), undefined],
+    ["空密码", "", "密码至少需要 6 位。"],
+    ["5 位", "a".repeat(5), "密码至少需要 6 位。"],
+    ["6 位", "a".repeat(6), undefined],
     ["72 位", "a".repeat(72), undefined],
     ["73 位", "a".repeat(73), "密码最多 72 位。"],
     ["中文", "password1234密", "密码只能使用英文字母、数字和符号。"],
@@ -87,7 +87,7 @@ describe("validateNewPassword：改密码与重置共用的完整边界", () => 
   it("确认输入严格相等，不去空格；密码错误优先于确认错误", () => {
     expect(validateNewPassword(" password12 ", "password12")).toEqual({ confirmation: "两次输入的密码不一致。" });
     expect(validateNewPassword("abcdefghijkl", "")).toEqual({ confirmation: "两次输入的密码不一致。" });
-    expect(validateNewPassword("short", "different")).toEqual({ password: "密码至少需要 12 位。" });
+    expect(validateNewPassword("short", "different")).toEqual({ password: "密码至少需要 6 位。" });
     expect(validateNewPassword("密".repeat(73), "different")).toEqual({ password: "密码只能使用英文字母、数字和符号。" });
   });
 });
@@ -102,7 +102,7 @@ describe("validatePasswordChange", () => {
   it("空当前密码需要提示，并保留新密码与确认错误", () => {
     expect(validatePasswordChange({ current: "", ...next })).toEqual({ current: "请输入当前密码。" });
     expect(validatePasswordChange({ current: "", password: "short", confirmation: "other" })).toEqual({
-      current: "请输入当前密码。", password: "密码至少需要 12 位。",
+      current: "请输入当前密码。", password: "密码至少需要 6 位。",
     });
     expect(validatePasswordChange({ current: "", ...next, confirmation: "different" })).toEqual({
       current: "请输入当前密码。", confirmation: "两次输入的密码不一致。",
@@ -113,7 +113,7 @@ describe("validatePasswordChange", () => {
     expect(validatePasswordChange({ current, ...next })).toEqual({});
   });
 
-  it.each(["", "a".repeat(11), "a".repeat(12), "a".repeat(72), "a".repeat(73), "password1234密", "password1234\t"])("新密码 %j 复用同一规则", (password) => {
+  it.each(["", "a".repeat(5), "a".repeat(6), "a".repeat(72), "a".repeat(73), "password1234密", "password1234\t"])("新密码 %j 复用同一规则", (password) => {
     expect(validatePasswordChange({ current: "old", password, confirmation: password })).toEqual(validateNewPassword(password, password));
   });
 

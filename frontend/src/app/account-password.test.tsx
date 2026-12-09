@@ -215,7 +215,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     expectFieldError(context, "新密码", newPasswordRuleMessage());
     expect(context.dialog.queryByRole("alert")).toBeNull();
     expect(context.dialog.getByLabelText<HTMLInputElement>("当前密码").value).toBe(oldPassword);
-    expect(context.dialog.queryByText(/用户名不能为空|新密码需要 12 到 72/)).toBeNull();
+    expect(context.dialog.queryByText(/用户名不能为空|新密码需要 6 到 72/)).toBeNull();
     expect(context.history.location.pathname).toBe("/settings/account");
   });
 
@@ -295,7 +295,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     const context = await openPasswordChange();
     await submit(context);
     expectFieldError(context, "当前密码", "请输入当前密码。");
-    for (const [value, message] of [["a".repeat(11), "密码至少需要 12 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
+    for (const [value, message] of [["a".repeat(5), "密码至少需要 6 位。"], ["a".repeat(73), "密码最多 72 位。"], ["password1234密", "密码只能使用英文字母、数字和符号。"]] as const) {
       await fill(context, oldPassword, value);
       await submit(context);
       expectFieldError(context, "新密码", message);

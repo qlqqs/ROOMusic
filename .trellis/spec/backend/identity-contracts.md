@@ -31,9 +31,9 @@
 
 ### 身份与成员接口
 
-- 初始化管理员与新建成员的密码只允许 12–72 位可打印 ASCII（U+0020–U+007E，含空格），由
+- 初始化管理员与新建成员的密码只允许 6–72 位可打印 ASCII（U+0020–U+007E，含空格），由
   `identity.ValidPassword` 与 `MinPasswordLength`、`MaxPasswordLength` 统一校验。字符数与字节数一致，且不超过 bcrypt 的 72 字节上限。
-  不合规返回 `400 invalid_input`，不调用 bcrypt、不写库；提示“用户名不能为空，密码需要 12 到 72 位英文字母、数字或符号”。登录不检查新密码规则，兼容已有账号。
+  不合规返回 `400 invalid_input`，不调用 bcrypt、不写库；提示“用户名不能为空，密码需要 6 到 72 位英文字母、数字或符号”。登录不检查新密码规则，兼容已有账号。
 - 写入失败只按 PostgreSQL 唯一约束冲突（`*pgconn.PgError`，SQLSTATE `23505`）判断“已存在”：新建成员映射 `409 username_taken`，
   初始化管理员（插入用户、写入初始化标记或提交）映射 `409 setup_closed`。其他数据库错误一律 `503 database_unavailable`，
   不伪装成冲突。
@@ -146,7 +146,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 | 用户目标不存在 | `404 not_found`，事务回滚 |
 | 禁用最后一个启用管理员 | `409 last_admin`，不改用户或 session |
 | 用户 SQL/事务失败 | `503 database_unavailable` 或分类错误，不返回成功 |
-| 初始化管理员或新建成员时用户名为空白，或密码不在 12–72 位范围内，或包含可打印 ASCII 之外的字符 | `400 invalid_input`，文案说明长度与字符范围；不调用 bcrypt，不写库 |
+| 初始化管理员或新建成员时用户名为空白，或密码不在 6–72 位范围内，或包含可打印 ASCII 之外的字符 | `400 invalid_input`，文案说明长度与字符范围；不调用 bcrypt，不写库 |
 | 新建成员的用户名唯一约束冲突（SQLSTATE `23505`） | `409 username_taken` |
 | 新建成员的其他数据库错误（触发器异常、约束以外的失败） | `503 database_unavailable`，不返回 409 |
 | 初始化管理员：已初始化，或插入/写标记/提交时的唯一约束冲突（另一次初始化抢先） | `409 setup_closed` |
@@ -154,7 +154,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 | `PATCH /users/{id}`、撤销会话的路由 ID 不是 UUID | `400 invalid_id`，不访问数据库 |
 | 撤销未知用户的会话 | `404 not_found`，不是 200 |
 | `GET /users` 读某一行或遍历失败 | `503 database_unavailable`，不返回少了人的列表 |
-| 改密码或重置时新密码不合规 | `400 invalid_input`“新密码需要 12 到 72 位英文字母、数字或符号”；先于核对当前密码，不调用 bcrypt，不写库 |
+| 改密码或重置时新密码不合规 | `400 invalid_input`“新密码需要 6 到 72 位英文字母、数字或符号”；先于核对当前密码，不调用 bcrypt，不写库 |
 | 自助改密码（成员）：当前密码错误，或并发中已被别处改过 | `403 current_password_incorrect`，不写库，会话全部保留 |
 | 自助改密码（管理员） | 不核对当前密码，带或不带 `current_password` 都按新密码规则处理 |
 | 自助改密码：没有会话、会话失效、用户停用（含事务进行中被撤销或停用） | `401 unauthorized`，回滚 |
@@ -193,11 +193,11 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 
 - 身份与成员（F3，`internal/app/identity_api_integration_test.go`，PostgreSQL）：三处查看者响应带 `id` 且与成员列表一致；
   初始化管理员与新建成员只把唯一约束冲突映射为 409（用测试库里的触发器注入 `RAISE EXCEPTION`，SQLSTATE 是 `P0001` 而不是
-  `23505`，必须得到 503 且没有部分写入）；密码 11/12/72/73 位 ASCII 的边界；非 UUID 与未知用户 ID；`listUsers` 遇到读不了的行
+  `23505`，必须得到 503 且没有部分写入）；密码 5/6/72/73 位 ASCII 的边界；非 UUID 与未知用户 ID；`listUsers` 遇到读不了的行
   返回 503；401 文案与角色无关；非法 JSON 只写一个信封。`identity/password_test.go` 另测中文、全角、emoji 与控制字符（含制表符、换行）拒绝，
   空格与各种符号接受，以及 72 位 ASCII 与 bcrypt 的上限一致。
 - 改密码与重置（2026-11-05，同一文件）：成员当前会话保留、其他会话撤销、旧密码失效；当前密码错误是 403 且不改任何东西；管理员不带 / 带错 `current_password` 都返回 200，当前会话保留、其他会话撤销；
-  11/73 位与中文新密码不写库；原子性与并发只成功一次；重置撤销全部会话、普通成员 403、非 UUID 400、未知用户 404、对自己 403、
+  5/73 位与中文新密码不写库；原子性与并发只成功一次；重置撤销全部会话、普通成员 403、非 UUID 400、未知用户 404、对自己 403、
   停用成员重置后仍停用。接口样本 `auth/password-changed`、`users/password-reset` 与三个错误样本在 `api_samples_integration_test.go`。
 - 命令行（`cmd/roomusic/reset_password_test.go`）：依赖注入覆盖退出码 0/1/2/130 与固定文案；隔离库上重置后旧会话失效、新密码能登录；
   用户不存在与密码不合规时数据不变；输出不含密码和数据库地址；首尾空格保留。`platform/postgres` 测 `Connect` 不迁移。

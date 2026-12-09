@@ -27,7 +27,7 @@ const (
 	resetTestNewPassword  = " new-cli-password-456 "
 	resetTestUsage        = "用法：roomusic reset-password <用户名>\n"
 	resetTestCommandUsage = "用法：\n  roomusic reset-password <用户名>\n  roomusic backup\n  roomusic restore <备份文件>\n  roomusic --version\n"
-	resetTestRule         = "密码须为 12 至 72 个字符，可使用英文字母、数字或符号。\n"
+	resetTestRule         = "密码须为 6 至 72 个字符，可使用英文字母、数字或符号。\n"
 )
 
 // 默认夹具禁止读取配置或连接数据库，防止前置拒绝路径意外产生副作用。
@@ -83,7 +83,7 @@ func TestResetPasswordCommandUsage(t *testing.T) {
 
 func TestResetPasswordCommandRejectsInvalidPasswordBeforeConnecting(t *testing.T) {
 	for _, tc := range []struct{ name, input, message string }{
-		{"11 bytes", strings.Repeat("a", 11) + "\n", resetTestRule},
+		{"5 bytes", strings.Repeat("a", 5) + "\n", resetTestRule},
 		{"73 bytes", strings.Repeat("a", 73) + "\n", resetTestRule},
 		{"Chinese", "中文密码不被接受\n", resetTestRule},
 		{"control character", "abcdefghijkl\t\n", resetTestRule},
@@ -230,7 +230,7 @@ func TestResetPasswordCommandConnectionFailureAndTimeout(t *testing.T) {
 }
 
 func TestResetPasswordCommandAcceptsPasswordBoundariesBeforeConnecting(t *testing.T) {
-	for _, password := range []string{strings.Repeat("a", 12), strings.Repeat("a", 72), strings.Repeat(" ", 12)} {
+	for _, password := range []string{strings.Repeat("a", 6), strings.Repeat("a", 72), strings.Repeat(" ", 6)} {
 		t.Run(fmt.Sprintf("length=%d/spaces=%t", len(password), strings.TrimSpace(password) == ""), func(t *testing.T) {
 			env, stdout, stderr := resetCommandTestEnv(t, password+"\n")
 			env.databaseURL = func() (string, error) { return "test-url", nil }
@@ -242,7 +242,7 @@ func TestResetPasswordCommandAcceptsPasswordBoundariesBeforeConnecting(t *testin
 			code := runResetPassword(context.Background(), []string{"curator"}, env)
 			requireResetCommandResult(t, code, 1, stdout, stderr, "", "无法连接数据库。\n")
 			if !connected {
-				t.Fatal("12/72 位 ASCII 与合法空格密码必须通过前置校验")
+				t.Fatal("6/72 位 ASCII 与合法空格密码必须通过前置校验")
 			}
 		})
 	}
@@ -521,7 +521,7 @@ func TestPostgreSQLResetPasswordCommandUnknownUserChangesNothing(t *testing.T) {
 func TestPostgreSQLResetPasswordCommandInvalidPasswordChangesNothing(t *testing.T) {
 	fixture := newResetPasswordApplication(t)
 	before := resetPasswordDataSnapshot(t, fixture.database)
-	for _, password := range []string{strings.Repeat("a", 11), strings.Repeat("a", 73), "中文密码不被接受", "abcdefghijkl\t", ""} {
+	for _, password := range []string{strings.Repeat("a", 5), strings.Repeat("a", 73), "中文密码不被接受", "abcdefghijkl\t", ""} {
 		t.Run(fmt.Sprintf("length=%d", len(password)), func(t *testing.T) {
 			env, stdout, stderr := resetCommandTestEnv(t, password+"\n")
 			message := resetTestRule

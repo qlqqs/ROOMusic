@@ -338,7 +338,7 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	const (
 		sampleChangedPassword = "archivist-changed-secret"
 		sampleWrongPassword   = "wrong-current-secret"
-		sampleInvalidPassword = "bad-next-11"
+		sampleInvalidPassword = "bad-5"
 	)
 	samples.forbid(sampleChangedPassword)
 	samples.forbid(sampleWrongPassword)
