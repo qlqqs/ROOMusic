@@ -907,6 +907,14 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, numberedArtworkRollbackSeed)
 				assertNumberedArtworkRollbackState(t, db, "folder", false)
 			}
+			if m.Name == "0177_catalog_query_indexes.sql" {
+				rollbackExec(t, db, scanGroupingLegacyRows)
+				rollbackExec(t, db, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown)
+					SELECT m.release_id,t.id,f.field,'scan','',10,to_jsonb(f.value),true,true
+					FROM tracks t JOIN media m ON m.id=t.medium_id
+					CROSS JOIN (VALUES ('title','有效标题'),('lyrics','有效歌词')) f(field,value)`)
+				assertCatalogIndexTrackView(t, db)
+			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			if m.Version == 173 {
@@ -944,6 +952,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				assertCorrectionGroupMigration(t, db)
 			}
 			s1 := rollbackSnapshot(t, db)
+			if m.Name == "0177_catalog_query_indexes.sql" {
+				assertCatalogIndexTrackView(t, db)
+			}
 			if m.Version == 154 {
 				rollbackExec(t, db, `UPDATE curation_model_usage SET cached_input_tokens=17,cache_write_tokens=11 WHERE day='2026-01-02'`)
 			}
@@ -1154,6 +1165,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, `DELETE FROM curation_redo_runs WHERE id='d1550000-0000-4000-8000-000000000001'`)
 			}
 			s2 := rollbackSnapshot(t, db)
+			if m.Name == "0177_catalog_query_indexes.sql" {
+				assertCatalogIndexTrackView(t, db)
+			}
 			if m.Version == 176 && !strings.Contains(s2.Structure["function/catalog_refresh_attention(ids uuid[])"], "':attention:'") {
 				t.Fatal("0176 回退到 0175 后，关注项刷新函数未恢复逐发行取锁")
 			}
@@ -1229,6 +1243,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Name == "0177_catalog_query_indexes.sql" {
+				assertCatalogIndexTrackView(t, db)
+			}
 			if m.Version == 174 || m.Version == 175 {
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
 					t.Fatalf("再次升级数据不一致：%v", diff)
@@ -1845,4 +1862,14 @@ func assertRecommendationMigration(t *testing.T, db *sql.DB, version int64) {
 	assertCorrectionMigrationConstraint(t, db, `INSERT INTO personal_playlists(id,user_id,name,system_kind) SELECT gen_random_uuid(),id,'重复','daily_mix' FROM users`, "23505")
 	assertCorrectionMigrationConstraint(t, db, `UPDATE personal_playlists SET system_kind='wrong'`, "23514")
 	assertCorrectionMigrationConstraint(t, db, `INSERT INTO daily_mixes SELECT * FROM daily_mixes`, "23505")
+}
+
+func assertCatalogIndexTrackView(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var title, lyrics string
+	err := db.QueryRowContext(t.Context(), `SELECT title,lyrics FROM track_effective
+		WHERE id='e9800000-0000-4000-8000-000000000004'`).Scan(&title, &lyrics)
+	if err != nil || title != "有效标题" || lyrics != "有效歌词" {
+		t.Fatalf("曲目视图返回标题 %q、歌词 %q，错误 %v", title, lyrics, err)
+	}
 }
