@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 126
-- **Last Active**: 2026-12-08
+- **Total Sessions**: 127
+- **Last Active**: 2026-12-09
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~262 | Active |
+| `journal-3.md` | ~284 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 127 | 2026-12-09 | 音频分析提速与播放优先 | `756c3e71` | `main` |
 | 126 | 2026-12-08 | AirPlay 与 Sonos 多端同步编组 | `861647fa`, `cd15b321`, `634f78b8`, `bc9a3deb`, `101ffc2e`, `aa881141`, `4ef70fdc`, `c0c6935c`, `ec6a8371`, `760a1970`, `a0452edb`, `e2579197`, `ce68c7c3`, `8b976bee` | `main` |
 | 125 | 2026-12-08 | 扫描详情与操作记录改版 | `0bfc8949`, `43bbf294` | `feat/scan-ops-redesign` |
 | 124 | 2026-12-08 | 网页恢复备份 | `aaf4d1b0`, `587cdd49`, `ff3d0113`, `a5e950f7` | `main` |

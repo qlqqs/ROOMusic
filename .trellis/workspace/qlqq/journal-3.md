@@ -260,3 +260,25 @@ AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延�
 ### Next Steps
 
 - 真实 Sonos 设备试听未做；Sonos 原生路线不做淡入淡出
+
+
+## Session 127: 音频分析提速与播放优先
+<!-- trellis-session: v=2 fp=60c69b7b1ccf985f -->
+
+**Date**: 2026-12-09
+**Task**: 音频分析提速与播放优先
+**Branch**: `main`
+
+### Summary
+
+去掉分析间固定休息；正在播放与队列中的曲目优先分析（扫描中照样分析）；新增 ROOMUSIC_AUDIO_ANALYSIS_WORKERS（默认 1）；前端 pending 时 5 秒重读。Codex astra 实现、sol 测试，测试发现数据库退避被完成通知提前结束并已修复。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `756c3e71` | feat(analysis): 音频分析去掉固定休息、播放优先并支持并发 |
+
+### Status
+
+[OK] **Completed**
