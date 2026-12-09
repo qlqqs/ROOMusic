@@ -54,6 +54,7 @@ func TestPostgreSQLCorrectionFormatErrorDoesNotQueueRedo(t *testing.T) {
 
 	mustExec(t, app, `UPDATE tracks SET relative_path=$2 WHERE id=$1`, track, directory+"/新文件.flac")
 	projectCorrections(t, app, release)
+	requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
 		AND source_digest<>$2 AND status='waiting' AND attempts=0
 		AND redo_requested_at IS NULL AND operation_id IS NULL AND result='[]'`, item.ID, item.Digest)

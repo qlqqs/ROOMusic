@@ -41,15 +41,15 @@ func TestFillTrialRepairReplacesArtistGroup(t *testing.T) {
 		}
 	}
 	bind(rows, white, blue, edition)
-	plans, feedback := fillRepairs(rows)
-	if len(plans[0]) != 1 || len(plans[0][0].indices) != 2 ||
+	plans, feedback := fillRepairs(&rows[0])
+	if len(plans) != 1 || len(plans[0].indices) != 2 ||
 		!strings.Contains(feedback, white.Value) || !strings.Contains(feedback, blue.Value) || strings.Contains(feedback, edition.Value) {
 		t.Fatalf("修复范围应为整组署名：%+v，反馈 %q", plans, feedback)
 	}
 
 	revised := []fillRow{newFillRow(item, 1)}
 	bind(revised, blue, white)
-	checks := curation.CheckFillAnswers(item, mergeFillRepairs(rows[0], revised[0], plans[0]))
+	checks := curation.CheckFillAnswers(item, mergeFillRepairs(rows[0], revised[0], plans))
 	if len(checks) != 3 || checks[0].Value != "青" || checks[1].Value != "白" || checks[2].Value != "首版" {
 		t.Fatalf("应整组替换署名并保留已通过的版本说明，实际 %+v", checks)
 	}
@@ -119,7 +119,7 @@ func TestFillTrialCorrectionPromptCache(t *testing.T) {
 			for i, req := range requests {
 				var want json.RawMessage
 				if tc.protocol != provider.ProtocolMessages {
-					want = json.RawMessage(`"curation-correction"`)
+					want = json.RawMessage(`"curation-correction-v2"`)
 				}
 				if string(req.CacheKey) != string(want) {
 					t.Errorf("第 %d 轮 prompt_cache_key = %s，期望 %s", i+1, req.CacheKey, want)
@@ -215,7 +215,9 @@ func fillCacheRepairFixture(t *testing.T) (curation.FillItem, string, string) {
 	field := curation.FillField{Target: "r1", Field: "edition", Value: "首版", Source: curation.FillCitation{File: "f99", Tag: "COMMENT", Quote: "首版"}}
 	first := fillTestReply(t, m, field)
 	field.Source.File = "f1"
-	return item, string(first), string(fillTestReply(t, m, field))
+	album := fillTestRow(m, field)["r1"].(fillTestObject)
+	second := fillTestObject{"items": fillTestObject{m.ID: fillTestObject{"digest": m.Digest, "r1": fillTestObject{"edition": album["edition"]}}}}
+	return item, string(first), string(answerJSON(t, second))
 }
 
 func fillCacheFrames(t *testing.T, protocol provider.Protocol, tool bool, answer, usage string) string {

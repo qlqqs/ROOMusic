@@ -9,7 +9,6 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 func blankBatch(scopes, files int) []curation.FillItem {
@@ -44,14 +43,14 @@ func TestFillBlankSchemaContract(t *testing.T) {
 		if i == 0 {
 			file["role_credits"] = fillTestObject{"0": "无", "1": "无"}
 		}
-		batch[input.ID] = fillTestObject{"digest": item.Digest, "hints": []any{}, "f1": file,
+		batch[input.ID] = fillTestObject{"digest": item.Digest, "f1": file,
 			"r1": fillTestObject{"album": "无", "album_artist": "无", "year": "无", "album_type": "无",
 				"region": "无", "medium": "无", "edition": "无", "catalog_number": "无", "barcode": "无",
 				"label": "无", "genre": "无", "release_date": "无"}}
 	}
 	schema := fillAnswerSchema(inputs)
 	answer := fillTestObject{"items": batch}
-	validate := func() error { return tool.ValidateInput(schema, answerJSON(t, answer)) }
+	validate := func() error { return validateFillSchema(schema, answerJSON(t, answer)) }
 	if err := validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +82,7 @@ func TestFillBlankSchemaContract(t *testing.T) {
 
 // 按已序列化的 Schema 统计，anyOf 的候选与父节点处在同一答复层。
 type blankSchemaNode struct {
+	Defs       map[string]blankSchemaNode `json:"$defs"`
 	Properties map[string]blankSchemaNode
 	Items      *blankSchemaNode
 	AnyOf      []blankSchemaNode
@@ -95,7 +95,7 @@ func TestFillBlankSchemaBounds(t *testing.T) {
 	for _, tc := range []struct {
 		items, files int
 		over         bool
-	}{{1, 97, false}, {8, 35, true}} {
+	}{{1, 97, false}, {8, 35, false}, {8, 650, true}} {
 		t.Run(fmt.Sprintf("%dx%d", tc.items, tc.files), func(t *testing.T) {
 			var inputs []fillModelInput
 			for i, item := range blankBatch(tc.items, tc.files) {
@@ -110,6 +110,10 @@ func TestFillBlankSchemaBounds(t *testing.T) {
 			var walk func(blankSchemaNode, int)
 			walk = func(n blankSchemaNode, level int) {
 				depth = max(depth, level)
+				for key, def := range n.Defs {
+					chars += utf8.RuneCountInString(key)
+					walk(def, 1)
+				}
 				properties += len(n.Properties)
 				for k, child := range n.Properties {
 					chars += utf8.RuneCountInString(k)

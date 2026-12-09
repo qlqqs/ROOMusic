@@ -48,6 +48,26 @@ func decodeFillPromptExample(t *testing.T, example fillPromptExample) fillRow {
 	if err := json.Unmarshal([]byte(example.Input), &input); err != nil {
 		t.Fatalf("解码例子输入：%v", err)
 	}
+	// 例子按发给模型的结构书写，公共标签合并回各文件后交给核对器。
+	var wire struct {
+		Releases []struct {
+			Common map[string][]string `json:"common_tags"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal([]byte(example.Input), &wire); err != nil {
+		t.Fatalf("解码例子公共标签：%v", err)
+	}
+	for i, release := range wire.Releases {
+		for j := range input.Releases[i].Files {
+			file := &input.Releases[i].Files[j]
+			if file.Tags == nil {
+				file.Tags = map[string][]string{}
+			}
+			for key, values := range release.Common {
+				file.Tags[key] = values
+			}
+		}
+	}
 	item := curation.FillItem{ID: input.ID, Digest: input.Digest, Releases: input.Releases}
 	ids := make(map[string]string)
 	for _, dir := range input.Directories {
@@ -94,7 +114,7 @@ func TestFillTrialPromptCorrectionInstructions(t *testing.T) {
 		"item_id 是", "digest 是", "directories：", "directory_id 是",
 		"release_id 是", "scan 是库里当前的发行信息", "scan_artists 是已存的专辑艺人人名", "has_cue、has_log 表示",
 		"file_id 是", "path 是文件路径", "cue 是对应的 CUE 路径", "cue_tags 列出", "；tags 是", "readings 是",
-		"scan 是库里当前的曲目信息", "scan_artists 是已存的曲目艺人人名", "scan_tags 是", "real_tag_fields 是", "role_credits 是",
+		"scan 是库里当前的曲目信息", "scan_artists 是已存的曲目艺人人名", "scan_tags 是", "non_real_tag_keys 列出", "role_credits 是", "common_tags 是", "value_index",
 	} {
 		if !strings.Contains(input, field) {
 			t.Errorf("输入说明缺少 %q", field)
@@ -126,7 +146,7 @@ func TestFillFollowupCorrectionInstructions(t *testing.T) {
 	first := fillTestRow(input)
 	first["r1"].(fillTestObject)["medium"] = "非法"
 	bindFillRows(rows, map[string]json.RawMessage{input.ID: answerJSON(t, first)}, false)
-	feedback := planFillFollowup(rows).feedback
+	feedback := planFillFollowup(&rows[0]).feedback
 	for _, rule := range []string{
 		"仍有逐字出处、且与 scan 不同，答 keep",
 		"与现值相同或缺乏依据填无",

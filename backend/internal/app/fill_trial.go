@@ -22,7 +22,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
-const correctionCacheKey = "curation-correction"
+const correctionCacheKey = "curation-correction-v2"
 
 type FillOptions struct {
 	Limit int  `json:"limit"`
@@ -53,18 +53,20 @@ type fillReportInput struct {
 }
 
 type fillRow struct {
-	slots        map[curation.FillSlot]string
-	reconcile    model.CorrectionReconcile
-	submitted    []fillSubmittedField
-	MissingCells int `json:"missing_cells,omitempty"`
-	modelInput   fillModelInput
-	Sample       []curation.FillSample `json:"sample"`
-	Input        fillReportInput       `json:"input"`
-	Attempts     []int                 `json:"attempts"`
-	Raw          json.RawMessage       `json:"raw_row,omitempty"`
-	Error        string                `json:"error,omitempty"`
-	Checks       []curation.FillCheck  `json:"checks"`
-	Hints        []fillHintResult      `json:"hints"`
+	reportHints   bool
+	selectedCells map[string]bool
+	slots         map[curation.FillSlot]string
+	reconcile     model.CorrectionReconcile
+	submitted     []fillSubmittedField
+	MissingCells  int `json:"missing_cells,omitempty"`
+	modelInput    fillModelInput
+	Sample        []curation.FillSample `json:"sample"`
+	Input         fillReportInput       `json:"input"`
+	Attempts      []int                 `json:"attempts"`
+	Raw           json.RawMessage       `json:"raw_row,omitempty"`
+	Error         string                `json:"error,omitempty"`
+	Checks        []curation.FillCheck  `json:"checks"`
+	Hints         []fillHintResult      `json:"hints"`
 }
 type fillHintResult struct {
 	curation.FillHint
@@ -273,7 +275,6 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 	var answerRows map[string]json.RawMessage
 	var code string
 	var previousDelay time.Duration
-	schemaTooLarge := fillBatchSchema(items).size().exceedsLimits()
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -281,15 +282,11 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 		a := fillAttempt{Items: ids}
 		var retry bool
 		var delay time.Duration
-		if schemaTooLarge {
-			a.Error = "request_budget"
-		} else {
-			a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat, string(input), requestBudget)
-			if err != nil {
-				a.Error, retry, delay = fillCallError(err)
-			} else if answerRows, err = fillItemRows(a.Answer); err != nil {
-				a.Error = "invalid_batch"
-			}
+		a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat+fillTrialHintRule, string(input), requestBudget)
+		if err != nil {
+			a.Error, retry, delay = fillCallError(err)
+		} else if answerRows, err = fillItemRows(a.Answer); err != nil {
+			a.Error = "invalid_batch"
 		}
 		code = a.Error
 		for i := range rows {
@@ -313,7 +310,7 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 	if code != "" {
 		chunk := len(rows)
 		switch {
-		case schemaTooLarge, code == "output_limit", code == "invalid_batch":
+		case code == "output_limit", code == "invalid_batch":
 			chunk = (len(rows) + 1) / 2
 		case code == "request_budget":
 			chunk = 1
@@ -330,6 +327,9 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 			rows[i].Error = code
 		}
 		return nil
+	}
+	for i := range rows {
+		rows[i].reportHints = true
 	}
 	bindFillRows(rows, answerRows, false)
 	return nil
@@ -359,21 +359,6 @@ func fillStringArray(raw json.RawMessage, out *[]string) bool {
 			return false
 		}
 		*out = append(*out, *entry)
-	}
-	return true
-}
-
-func validToolFillHints(raw json.RawMessage) bool {
-	var entries []json.RawMessage
-	if json.Unmarshal(raw, &entries) != nil || entries == nil {
-		return false
-	}
-	for _, entry := range entries {
-		m, ok := fillObject(entry, "release_id", "origin", "title", "artist")
-		var s string
-		if !ok || !fillString(m["release_id"], &s) || !fillString(m["title"], &s) || !fillString(m["artist"], &s) || !fillString(m["origin"], &s) || s != "local" {
-			return false
-		}
 	}
 	return true
 }
@@ -464,8 +449,15 @@ func bindFillRows(rows []fillRow, answers map[string]json.RawMessage, toolReply 
 			row.Error = "digest_mismatch"
 			continue
 		}
-		hints, validHints := readFillHints(m["hints"])
-		if !validHints || toolReply && !validToolFillHints(m["hints"]) || !row.bindCells(m, toolReply) {
+		var hints []curation.FillHint
+		if row.reportHints {
+			hints, ok = readFillHints(m["hints"])
+			if !ok {
+				row.Error = "invalid_row"
+				continue
+			}
+		}
+		if !row.bindCells(m, toolReply) {
 			row.Error = "invalid_row"
 			continue
 		}
@@ -626,11 +618,6 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		rows[i] = newFillRow(item, i+1)
 		input[i] = rows[i].modelInput
 	}
-	schema := fillAnswerSchema(input)
-	if schema == nil {
-		reply.Code = "request_budget"
-		return reply, nil
-	}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return reply, err
@@ -640,7 +627,8 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		CacheKey:                correctionCacheKey,
 		SkipMessagesSystemCache: true,
 		Messages:                []provider.Message{fillTextMessage(provider.RoleUser, string(raw))},
-		Tool:                    &provider.ToolDefinition{Name: "submit_corrections", Description: "按本批的范围编号和摘要提交逐字段的本地出处及名字线索。", InputSchema: schema, Strict: true},
+		Tool:                    &provider.ToolDefinition{Name: "submit_corrections", Description: "按本批的范围编号和摘要提交逐字段的本地出处。", Strict: true},
+		ToolSchema:              func() json.RawMessage { return fillAnswerSchema(input) },
 	}
 	first, err := l.api.FillTrialMessages(ctx, actor, name, req)
 	addFillUsage(&reply, first)

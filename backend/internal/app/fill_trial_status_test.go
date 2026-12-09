@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	stewardapi "github.com/qlqq/roomusic/backend/internal/steward/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
-	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 func TestFillCellsRequiredCells(t *testing.T) {
@@ -26,7 +26,7 @@ func TestFillCellsRequiredCells(t *testing.T) {
 	roles := first["role_credits"].(fillTestObject)
 	items := fillTestObject{"i1": row}
 	schema := fillAnswerSchema([]fillModelInput{item})
-	validate := func() error { return tool.ValidateInput(schema, answerJSON(t, fillTestObject{"items": items})) }
+	validate := func() error { return validateFillSchema(schema, answerJSON(t, fillTestObject{"items": items})) }
 	if err := validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestFillCellsMixedFollowup(t *testing.T) {
 	first := fillTestRow(m, year)
 	first["r1"].(fillTestObject)["medium"] = "非法"
 	bindFillRows(rows, map[string]json.RawMessage{m.ID: answerJSON(t, first)}, false)
-	plan := planFillFollowup(rows)
+	plan := planFillFollowup(&rows[0])
 	if len(plan.conflicts) != 2 || len(plan.schema) != 2 || plan.schema["items"] == nil || plan.schema["decisions"] == nil {
 		t.Fatalf("应合并两项冲突与介质修复：%+v", plan)
 	}
@@ -72,25 +72,26 @@ func TestFillCellsMixedFollowup(t *testing.T) {
 	for _, c := range plan.conflicts {
 		decisions[c.id] = want[c.slot.Field]
 	}
-	revised := fillTestRow(m, year)
+	revised := fillTestObject{"digest": m.Digest, "r1": fillTestObject{"medium": "无"}}
 	msg := map[string]any{"decisions": decisions, "items": fillTestObject{m.ID: revised}}
-	schema := answerJSON(t, fillObjectSchema(plan.schema))
-	if err := tool.ValidateInput(schema, answerJSON(t, msg)); err != nil {
+	schema := plan.toolSchema()
+	if err := validateFillSchema(schema, answerJSON(t, msg)); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"items", "decisions"} {
 		v := msg[k]
 		delete(msg, k)
-		if tool.ValidateInput(schema, answerJSON(t, msg)) == nil {
+		if validateFillSchema(schema, answerJSON(t, msg)) == nil {
 			t.Errorf("合并答复缺少 %s 仍通过 Schema", k)
 		}
 		msg[k] = v
 	}
 	raw, choices := decodeFillFollowup(string(answerJSON(t, msg)), plan.schema)
 	repair := []fillRow{newFillRow(item, 1)}
+	repair[0].selectedCells = plan.cells
 	bindFillRows(repair, raw, false)
-	applyFillRepairs(&rows[0], repair[0], plan.repairs[0])
-	plan.resolve(rows, choices)
+	applyFillRepairs(&rows[0], repair[0], plan.repairs)
+	plan.resolve(&rows[0], choices)
 	row := rows[0]
 	for field, disposition := range want {
 		if got := row.slots[curation.FillSlot{Target: release.ID, Field: field}]; got != disposition {
@@ -118,7 +119,7 @@ func TestFillCellsSchemaLinearGrowth(t *testing.T) {
 	if b <= a || c-b != 2*(b-a) {
 		t.Fatalf("文件数 16/32/64，Schema 字节数 %d/%d/%d", a, b, c)
 	}
-	for _, shape := range []struct{ items, files int }{{1, 97}, {8, 35}} {
+	for _, shape := range []struct{ items, files int }{{1, 97}, {8, 12}, {8, 35}, {8, 650}} {
 		batch := make([]fillModelInput, shape.items)
 		for i := range batch {
 			batch[i] = sample(shape.files)
@@ -126,8 +127,9 @@ func TestFillCellsSchemaLinearGrowth(t *testing.T) {
 			batch[i].Digest = fmt.Sprintf("%064x", i+1)
 		}
 		counts := fillBatchSchema(batch).size()
-		t.Logf("%d 项各 %d 文件：%d 属性，%d 字符", shape.items, shape.files, counts.properties, counts.characters)
-		if tooLarge := fillAnswerSchema(batch) == nil; tooLarge != (shape.items == 8) {
+		schema := fillAnswerSchema(batch)
+		t.Logf("%d 项各 %d 文件：%d 属性，%d 计限字符，序列化 %d 字符", shape.items, shape.files, counts.properties, counts.characters, utf8.RuneCount(schema))
+		if tooLarge := schema == nil; tooLarge != (shape.files == 650) {
 			t.Fatalf("大小检查结果 %t，实际统计 %+v", tooLarge, counts)
 		}
 	}
@@ -168,7 +170,7 @@ func TestFillCellsBlindAndReconcile(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				plan := planFillFollowup(rows)
+				plan := planFillFollowup(&rows[0])
 				if tc.status == "new" {
 					if len(plan.schema) != 0 {
 						t.Fatalf("新值触发追问：%v", plan.schema)
@@ -177,14 +179,14 @@ func TestFillCellsBlindAndReconcile(t *testing.T) {
 					if len(plan.schema) != 1 || plan.schema["decisions"] == nil || !strings.Contains(plan.feedback, tc.old) || !strings.Contains(plan.feedback, old.Source.Quote) {
 						t.Fatalf("冲突计划 %+v", plan)
 					}
-					schema := answerJSON(t, fillObjectSchema(plan.schema))
+					schema := plan.toolSchema()
 					valid := tc.want.Defaulted == 0
-					if err := tool.ValidateInput(schema, json.RawMessage(tc.answer)); (err == nil) != valid {
+					if err := validateFillSchema(schema, json.RawMessage(tc.answer)); (err == nil) != valid {
 						t.Fatalf("决定 Schema 验证 %s：%v", tc.answer, err)
 					}
 				}
 				_, choices := decodeFillFollowup(tc.answer, plan.schema)
-				plan.resolve(rows, choices)
+				plan.resolve(&rows[0], choices)
 			}
 			if row := rows[0]; row.Error != "" || row.slots[key] != tc.disposition || row.reconcile != tc.want {
 				t.Fatalf("格处置 %q，计数 %+v，范围错误 %q", row.slots[key], row.reconcile, row.Error)
@@ -203,9 +205,9 @@ func TestFillUnresolvedRepair(t *testing.T) {
 		return rows
 	}
 	rows := bind()
-	plan := planFillFollowup(rows)
-	applyFillRepairs(&rows[0], bind()[0], plan.repairs[0])
-	plan.resolve(rows, nil)
+	plan := planFillFollowup(&rows[0])
+	applyFillRepairs(&rows[0], bind()[0], plan.repairs)
+	plan.resolve(&rows[0], nil)
 	if len(rows[0].Checks) != 1 || rows[0].Checks[0].Reason != "invalid_source" || !rows[0].Checks[0].Repaired {
 		t.Fatal(rows[0].Checks)
 	}

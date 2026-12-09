@@ -42,6 +42,8 @@ func (a *adapter) cachedRequest(r Request) Request {
 		if r.MaxOutputTokens == 0 || r.MaxOutputTokens > 128000 {
 			r.MaxOutputTokens = 128000
 		}
+	}
+	if r.MaxOutputTokens > 0 {
 		if v, ok := outputCeilings.Load(id); ok {
 			r.MaxOutputTokens = min(r.MaxOutputTokens, v.(int))
 		}
@@ -119,7 +121,7 @@ func withAutomaticTool(r Request) Request {
 	return r
 }
 
-var outputParameter = regexp.MustCompile(`max_tokens|max_output_tokens|max(?:imum)? output tokens|output token limit|output limit|输出上限|输出 token`)
+var outputParameter = regexp.MustCompile(`max_tokens|max_completion_tokens|max_output_tokens|max(?:imum)? output tokens|output token limit|output limit|输出上限|输出 token`)
 
 // 匹配数值在边界说明之前或之后的格式，避免把请求值或模型版本当成上限。
 var upperBounds = []*regexp.Regexp{
@@ -237,22 +239,28 @@ func (s *compatibleStream) adjust(err error) bool {
 		} else {
 			r.noCacheControl = true
 		}
-	case requestsStrict(*r) && (strings.Contains(message, "strict") || rejection.StatusCode == 400 || rejection.StatusCode == 422):
-		s.recordStrict(false)
-		*r = withoutStrict(*r)
-	case r.ForceTool != "" && forcedChoice.MatchString(message):
+	case forcedChoice.MatchString(message):
+		if r.ForceTool == "" {
+			return false
+		}
 		automaticTools.Store(id, true)
 		*r = withAutomaticTool(*r)
-	case r.ReasoningEffort != "" && (rejection.parameter == "reasoning" || effortParameter.MatchString(message)) && !strings.Contains(message, "thinking block") && !strings.Contains(message, "thinking.signature"):
+	case rejection.parameter == "reasoning" || effortParameter.MatchString(message):
+		if r.ReasoningEffort == "" || strings.Contains(message, "thinking block") || strings.Contains(message, "thinking.signature") {
+			return false
+		}
 		unsupportedEfforts.Store(id, true)
 		r.ReasoningEffort = ""
-	case id.protocol == ProtocolMessages:
+	case outputParameter.MatchString(message):
 		n, parsed := lowerOutputLimit(message, r.MaxOutputTokens, s.exact)
 		if n == 0 {
 			return false
 		}
 		s.exact, s.lowered = parsed, true
 		r.MaxOutputTokens = n
+	case requestsStrict(*r) && (strings.Contains(message, "strict") || rejection.StatusCode == 400 || rejection.StatusCode == 422):
+		s.recordStrict(false)
+		*r = withoutStrict(*r)
 	default:
 		return false
 	}

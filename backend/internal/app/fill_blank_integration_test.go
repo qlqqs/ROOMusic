@@ -10,7 +10,6 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
-	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 // 从修正入口发起请求，按顺序应答并在调用返回后核对上游实际收到的请求数。
@@ -51,7 +50,7 @@ func runBlankBatch(t *testing.T, support string, items []curation.FillItem, repl
 }
 
 func TestPostgreSQLFillBlankFirstBudget(t *testing.T) {
-	got := runBlankBatch(t, "supported", blankBatch(8, 35))
+	got := runBlankBatch(t, "supported", blankBatch(8, 650))
 	if got.Code != "request_budget" || len(got.Rows) != 0 || got.Input != 0 || got.Output != 0 {
 		t.Fatalf("超限首轮结果 %+v", got)
 	}
@@ -63,17 +62,19 @@ func previousBlankValue(key curation.FillSlot, file string) []curation.FillCheck
 }
 
 func TestPostgreSQLFillBlankFollowupBudget(t *testing.T) {
-	// 单项首轮符合上限。整项修复加上每个文件一个标题冲突后，后续 Schema 超过 5000 个属性。
-	items := blankBatch(1, 147)
+	// 首轮文件格复用定义；三个逐文件决定使补答超过属性上限。
+	items := blankBatch(1, 1700)
 	item := &items[0]
 	item.Previous = map[curation.FillSlot][]curation.FillCheck{}
 	for _, f := range item.Releases[0].Files {
-		key := curation.FillSlot{Target: f.ID, Field: "title"}
-		item.Previous[key] = previousBlankValue(key, f.ID)
+		for _, field := range []string{"title", "artist", "isrc"} {
+			key := curation.FillSlot{Target: f.ID, Field: field}
+			item.Previous[key] = previousBlankValue(key, f.ID)
+		}
 	}
 	input := newFillRow(*item, 1).modelInput
 	shape := fillBatchSchema([]fillModelInput{input}).size()
-	if shape.exceedsLimits() || shape.properties+len(item.Previous)+1 <= 5000 {
+	if shape.exceedsLimits() || len(item.Previous) <= 5000 {
 		t.Fatalf("夹具未跨越后续消息属性上限：首轮 %+v，冲突 %d", shape, len(item.Previous))
 	}
 	got := runBlankBatch(t, "supported", items, func(q schedulerRequest) {
@@ -168,38 +169,30 @@ func TestPostgreSQLFillBlankMultiRepair(t *testing.T) {
 		}
 		return batch
 	}
-	got := runBlankBatch(t, "supported", items, func(q schedulerRequest) {
-		q.tool(t, "submit_corrections", fillTestObject{"items": corrections(false)})
-	}, func(q schedulerRequest) {
+	answerRepair := func(q schedulerRequest, id string) {
 		var wire struct {
 			Tools []struct {
 				Function struct{ Parameters json.RawMessage }
 			}
 		}
-		if err := json.Unmarshal(q.wire, &wire); err != nil || len(wire.Tools) != 1 {
-			t.Fatalf("后续工具数量 %d，解码错误 %v", len(wire.Tools), err)
+		requireCurationOK(t, json.Unmarshal(q.wire, &wire))
+		row := corrections(true)[id].(fillTestObject)
+		album := row["r1"].(fillTestObject)
+		answer := fillTestObject{"items": fillTestObject{id: fillTestObject{"digest": row["digest"], "r1": fillTestObject{"edition": album["edition"]}}}}
+		if len(wire.Tools) != 1 {
+			t.Fatal("缺少补答工具")
 		}
-		schema := wire.Tools[0].Function.Parameters
-		batch := corrections(true)
-		answer := fillTestObject{"items": batch, "decisions": fillTestObject{"c1": "scan"}}
-		validate := func() error { return tool.ValidateInput(schema, answerJSON(t, answer)) }
-		if err := validate(); err != nil {
-			t.Fatalf("合并的修复和决定未通过上游 Schema：%v", err)
-		}
-		for _, id := range []string{"i1", "i3"} {
-			row := batch[id]
-			delete(batch, id)
-			if validate() == nil {
-				t.Errorf("后续 Schema 允许省略待修项 %s", id)
-			}
-			batch[id] = row
-		}
-		batch["i2"] = fillTestRow(newFillRow(items[1], 2).modelInput)
-		if validate() == nil {
-			t.Error("后续 Schema 接受了无需修复的 i2")
-		}
-		delete(batch, "i2")
+		requireCurationOK(t, validateFillSchema(wire.Tools[0].Function.Parameters, answerJSON(t, answer)))
 		q.tool(t, "submit_corrections", answer)
+	}
+	got := runBlankBatch(t, "supported", items, func(q schedulerRequest) {
+		q.tool(t, "submit_corrections", fillTestObject{"items": corrections(false)})
+	}, func(q schedulerRequest) {
+		answerRepair(q, "i1")
+	}, func(q schedulerRequest) {
+		q.tool(t, "submit_corrections", fillTestObject{"decisions": fillTestObject{"c1": "scan"}})
+	}, func(q schedulerRequest) {
+		answerRepair(q, "i3")
 	})
 	if got.Code != "" || len(got.Rows) != 3 {
 		t.Fatalf("修复批次码 %q，项数 %d", got.Code, len(got.Rows))

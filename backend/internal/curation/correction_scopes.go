@@ -124,6 +124,20 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			}
 			continue
 		}
+		// 已完成范围先用新摘要屏蔽旧值，保留旧答案供本地复核。
+		res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET release_ids=$2,source_digest=$3,verify_version=0,
+ run_id=NULL,claimed_at=NULL,redo_requested_at=NULL,next_attempt_at=NULL
+ WHERE directory_key=$1 AND source_digest<>$3 AND status='done' AND operation_id IS NOT NULL AND jsonb_array_length(result)>0`, key, item.Members, item.Digest)
+		if err != nil {
+			return err
+		}
+		pending, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if pending > 0 {
+			continue
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version) VALUES($1,$2,$3,$4)
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
  verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
@@ -413,9 +427,9 @@ func (w *Writer) releaseCorrectionRuns(ctx context.Context, predicate string, ar
 
 func (w *Writer) FailCorrection(ctx context.Context, run, key, reason string, now time.Time) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET run_id=NULL,claimed_at=NULL,last_error=$3,attempts=attempts+1,
- status=CASE WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
- redo_requested_at=CASE WHEN attempts<2 THEN redo_requested_at END,
- next_attempt_at=CASE WHEN attempts<2 AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
+ status=CASE WHEN $3='output_limit' THEN 'shelved' WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
+ redo_requested_at=CASE WHEN attempts<2 AND $3<>'output_limit' THEN redo_requested_at END,
+ next_attempt_at=CASE WHEN attempts<2 AND $3<>'output_limit' AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
  WHERE directory_key=$1 AND run_id=$2`, key, run, reason, now)
 	return err
 }

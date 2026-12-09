@@ -61,7 +61,21 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 	}
 	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.budget, remaining, items)
 	if reply.Calls > 0 {
-		s.logger.InfoContext(ctx, "模型修正批次用量", "event", "curation.correction.usage", "calls", reply.Calls, "items", len(items),
+		code := reply.Code
+		if reply.Failure != nil {
+			code = reply.Failure.Class
+		} else if callErr != nil {
+			code = "model_request_failed"
+		} else if code == "" {
+			code = "ok"
+			for _, row := range reply.Rows {
+				if row.Error != "" {
+					code = row.Error
+					break
+				}
+			}
+		}
+		s.logger.InfoContext(ctx, "模型修正批次用量", "event", "curation.correction.usage", "code", code, "calls", reply.Calls, "items", len(items),
 			"input_tokens", reply.Input, "output_tokens", reply.Output, "cached_input_tokens", reply.Cached, "cache_write_tokens", reply.CacheWrite)
 	}
 	if reply.Input+reply.Output > 0 {

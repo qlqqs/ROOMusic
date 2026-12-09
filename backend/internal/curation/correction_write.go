@@ -260,8 +260,8 @@ func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answ
 }
 
 type correctionCompletion struct {
-	actor, batch, model, operationKey, previousOwner string
-	compare, modelAttempt, requestRedo               bool
+	actor, batch, model, operationKey, previousOwner  string
+	compare, modelAttempt, requestRedo, sourceChanged bool
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
@@ -329,13 +329,18 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 		switch {
 		case errors.Is(err, errUnchangedCorrection):
 			owner = completion.previousOwner
+			if completion.sourceChanged {
+				if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_values SET source_digest=$2 WHERE operation_id=$1`, owner, item.Digest); err != nil {
+					return err
+				}
+			}
 		case err == nil, errors.Is(err, errNoCorrection):
 			owner = res.OperationID
 		default:
 			return err
 		}
 	}
-	raw, err := json.Marshal(checks)
+	raw, err := marshalCorrectionChecks(item, checks, owner != "")
 	if err != nil {
 		return err
 	}
@@ -386,7 +391,7 @@ var errUnchangedCorrection = errors.New("重做范围的修正值和出处未变
 func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, current string) (bool, error) {
 	var unchanged bool
 	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
- ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified'] FROM curation_correction_values v
+ ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified','source_digest'] FROM curation_correction_values v
        WHERE v.operation_id=owner.id AND v.field<>'group'
        ORDER BY v.release_id,v.track_id,v.field,CASE WHEN v.field<>'genre' THEN v.sources END,v.id),
  ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
