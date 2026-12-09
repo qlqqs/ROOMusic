@@ -91,32 +91,7 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, releaseIDs, checkRoles, mainCo
 	if err != nil {
 		return err
 	}
-	var roles []projected
-	batch := []projected{}
-	for key, obj := range objects {
-		var track *string
-		if key.track != "" {
-			track = &key.track
-		}
-		resolved := fieldresolve.Resolve(obj.Object, obj.input)
-		for _, row := range resolved {
-			record := projected{ReleaseID: key.release, TrackID: track, LayerRow: row}
-			if _, check := slices.BinarySearch(checkRoles, key.release); check {
-				if row.Layer == fieldresolve.Program && row.Field == "role_credits" {
-					roles = append(roles, record)
-				}
-				continue
-			}
-			if row.Layer == fieldresolve.External && row.Valid {
-				if shown, ok := resolved.Display(row.Field); ok {
-					field, _ := fields.Field(obj.Type, row.Field)
-					same := field.Equal(row.Value, shown.Value)
-					record.EqualsShown = &same
-				}
-			}
-			batch = append(batch, record)
-		}
-	}
+	batch, roles := resolveObjects(objects, checkRoles)
 	if len(roles) > 0 {
 		data, err := json.Marshal(roles)
 		if err != nil {
@@ -151,6 +126,44 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, releaseIDs, checkRoles, mainCo
 		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
 		return err
 	}
+	if err := insertRows(ctx, tx, batch); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, releaseIDs)
+	return err
+}
+
+func resolveObjects(objects map[objectKey]*fieldObject, checkRoles []string) ([]projected, []projected) {
+	var roles []projected
+	batch := []projected{}
+	for key, obj := range objects {
+		var track *string
+		if key.track != "" {
+			track = &key.track
+		}
+		resolved := fieldresolve.Resolve(obj.Object, obj.input)
+		for _, row := range resolved {
+			record := projected{ReleaseID: key.release, TrackID: track, LayerRow: row}
+			if _, check := slices.BinarySearch(checkRoles, key.release); check {
+				if row.Layer == fieldresolve.Program && row.Field == "role_credits" {
+					roles = append(roles, record)
+				}
+				continue
+			}
+			if row.Layer == fieldresolve.External && row.Valid {
+				if shown, ok := resolved.Display(row.Field); ok {
+					field, _ := fields.Field(obj.Type, row.Field)
+					same := field.Equal(row.Value, shown.Value)
+					record.EqualsShown = &same
+				}
+			}
+			batch = append(batch, record)
+		}
+	}
+	return batch, roles
+}
+
+func insertRows(ctx context.Context, tx *sql.Tx, batch []projected) error {
 	data, err := json.Marshal(batch)
 	if err != nil {
 		return err
@@ -171,7 +184,28 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, releaseIDs, checkRoles, mainCo
 	if inserted != int64(len(batch)) {
 		return fmt.Errorf("取值行重复，预期写入 %d 行，实际写入 %d 行", len(batch), inserted)
 	}
-	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, releaseIDs)
+	return nil
+}
+
+// RefreshLyrics 调用方已锁住曲目所属发行，只替换该曲目的歌词取值。
+func RefreshLyrics(ctx context.Context, tx *sql.Tx, release, track string) error {
+	rows, err := tx.QueryContext(ctx, candidateQuery+` WHERE release_id=$1 AND track_id=$2 AND field='lyrics'`+candidateOrder, release, track)
+	if err != nil {
+		return err
+	}
+	objects, err := loadObjects(ctx, tx, rows)
+	if err != nil {
+		return err
+	}
+	batch, _ := resolveObjects(objects, nil)
+	batch = slices.DeleteFunc(batch, func(r projected) bool { return r.Field != "lyrics" })
+	if _, err = tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE track_id=$1 AND field='lyrics'`, track); err != nil {
+		return err
+	}
+	if err = insertRows(ctx, tx, batch); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, release)
 	return err
 }
 

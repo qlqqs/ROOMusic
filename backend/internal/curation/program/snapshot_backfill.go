@@ -73,7 +73,7 @@ func (w *Worker) backfillReleaseSnapshot(ctx context.Context, e catalog.Curation
 					}
 					return err
 				}
-				if err := writeSnapshotFields(ctx, writer, p, curation.LinkRequest{Source: source}, write, func(string) {}); err != nil {
+				if err := writeMatchFields(ctx, writer, p, curation.LinkRequest{Source: source}, write, func(string) {}); err != nil {
 					return err
 				}
 				// 只推进取证时仍稳定的基线；文件或输入本已变化时由原队列继续复核。

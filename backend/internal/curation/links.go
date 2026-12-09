@@ -50,24 +50,37 @@ func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
  RETURNING OLD.*
  ) SELECT `+linkColumns+` FROM changed WHERE id IS NOT NULL`, l.insertArgs()...))
 	if err == nil && prior != nil && (prior.Source == "musicbrainz" || pluginLinkSource(prior.Source)) && prior.ExternalID != l.ExternalID {
-		err = withdrawLinkedFields(ctx, tx, *prior)
+		var changes governance.FieldChanges
+		err = withdrawLinkedFields(ctx, tx, *prior, &changes)
+		if err == nil {
+			err = changes.Refresh(ctx, tx)
+		}
 	}
 	return prior, err
 }
 
 func RemoveLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string) (*Link, error) {
-	prior, err := previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
-	if err == nil && prior != nil && (source == "musicbrainz" || pluginLinkSource(source)) {
-		err = withdrawLinkedFields(ctx, tx, *prior)
+	var changes governance.FieldChanges
+	prior, err := removeLink(ctx, tx, source, objectType, objectID, &changes)
+	if err == nil {
+		err = changes.Refresh(ctx, tx)
 	}
 	return prior, err
 }
 
-func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link) error {
+func removeLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string, changes *governance.FieldChanges) (*Link, error) {
+	prior, err := previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
+	if err == nil && prior != nil && (source == "musicbrainz" || pluginLinkSource(source)) {
+		err = withdrawLinkedFields(ctx, tx, *prior, changes)
+	}
+	return prior, err
+}
+
+func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link, changes *governance.FieldChanges) error {
 	if link.ObjectType != "release" && link.ObjectType != "track" {
 		return nil
 	}
-	if err := governance.WithdrawSnapshotFields(ctx, tx, link.Source, link.ObjectType, link.ObjectID, link.ExternalID); err != nil {
+	if err := changes.WithdrawSnapshotFields(ctx, tx, link.Source, link.ObjectType, link.ObjectID, link.ExternalID); err != nil {
 		return err
 	}
 	if pluginLinkSource(link.Source) {

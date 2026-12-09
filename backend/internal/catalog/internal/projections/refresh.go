@@ -60,7 +60,7 @@ func Refresh(ctx context.Context, tx *sql.Tx, changes Changes) error {
 func refresh(ctx context.Context, tx *sql.Tx, changes Changes, scanReleases []string) error {
 	roleScope := scanReleases
 	if len(changes.ArtistReleases) > 0 {
-		roleScope = slices.Concat(roleScope, changes.Releases)
+		roleScope = slices.Concat(roleScope, changes.ArtistReleases)
 	}
 	roleReleases, err := artistgraph.RoleDependentReleases(ctx, tx, roleScope)
 	if err != nil {
@@ -90,8 +90,10 @@ func refresh(ctx context.Context, tx *sql.Tx, changes Changes, scanReleases []st
 		}
 	}
 	// 字段先为艺人事实提供本批治理值，程序拆分等主署名替换后再核对。
-	if err := fieldlayers.RefreshScan(ctx, tx, nil, roleReleases, slices.Concat(mainContext, changes.Releases)); err != nil {
-		return err
+	if len(roleReleases) > 0 {
+		if err := fieldlayers.RefreshScan(ctx, tx, nil, roleReleases, slices.Concat(mainContext, changes.Releases)); err != nil {
+			return err
+		}
 	}
 	if err := searchindex.RefreshReleaseInputs(ctx, tx, changes.SearchReleases, changes.CheckSearchReleases); err != nil {
 		return err

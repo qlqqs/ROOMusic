@@ -73,7 +73,7 @@ func fieldArtistCredit(ctx context.Context, tx *sql.Tx, source *ReleaseArtistCre
 
 // 只重算本次发行的自动署名所涉及的艺人。每位艺人的其他发行、曲目仍可独立佐证同一编号。
 // 新字段操作由 operations.Run 在回调返回后落库，所以把本次依据与已提交的操作一起核对。
-func refreshFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, operationID string, incoming *fieldCreditProof) error {
+func refreshFieldArtistLinks(ctx context.Context, tx *sql.Tx, releases []string, operationID string, incoming *fieldCreditProof) error {
 	var ids []string
 	if incoming != nil {
 		for _, l := range incoming.Links {
@@ -81,7 +81,7 @@ func refreshFieldArtistLinks(ctx context.Context, tx *sql.Tx, releaseID, operati
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT a.artist_id FROM operations o JOIN operations_artist_targets a ON a.operation_id=o.id
-	WHERE o.target_type='release' AND o.target_id=$1 AND o.response ? 'artist_credit'`, releaseID)
+	WHERE o.target_type='release' AND o.target_id=ANY($1::uuid[]) AND o.response ? 'artist_credit'`, releases)
 	if err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ func WithFieldArtistLinks(kind operations.Kind) operations.Kind { return fieldCr
 func (k fieldCreditReverter) Revert(ctx context.Context, tx *sql.Tx, id string, original operations.Record) (operations.Outcome, error) {
 	out, err := k.Kind.Revert(ctx, tx, id, original)
 	if err == nil {
-		err = refreshFieldArtistLinks(ctx, tx, original.TargetID, "", nil)
+		err = refreshFieldArtistLinks(ctx, tx, []string{original.TargetID}, "", nil)
 	}
 	return out, err
 }
@@ -201,7 +201,7 @@ func (w *Writer) SplitArtistCredit(ctx context.Context, request LinkRequest, spl
 	if err != nil {
 		return err
 	}
-	_, err = operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
+	_, err = w.runMatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		var empty operations.Outcome
 		release, err := governance.LockAutoRelease(ctx, tx, id)
 		if err != nil {

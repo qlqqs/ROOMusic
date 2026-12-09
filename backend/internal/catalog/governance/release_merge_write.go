@@ -7,7 +7,6 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/personal/albumfavorites"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -42,11 +41,6 @@ type mergeRecordState struct {
 // LockCatalogWrites 取得目录写锁（与扫描写入同一把），供不直接依赖扫描包的调用方在并入相关的事务里使用。
 func LockCatalogWrites(ctx context.Context, tx *sql.Tx) error {
 	return ingest.LockProjectionWrites(ctx, tx)
-}
-
-// WithCatalogWriteLock 在多步重投影前取一次锁，返回的上下文只识别传入的事务。
-func WithCatalogWriteLock(ctx context.Context, tx *sql.Tx) (context.Context, error) {
-	return writegate.LockTransaction(ctx, tx)
 }
 
 func lockMergeReleases(ctx context.Context, tx *sql.Tx, target, source string) error {

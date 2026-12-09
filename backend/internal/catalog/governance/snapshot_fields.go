@@ -11,8 +11,62 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
+// FieldChanges 收集同一事务内需要重新发布的字段与署名。
+type FieldChanges struct {
+	Releases, Tracks, ArtistReleases []string
+	artistTracks, searchReleases     []string
+}
+
+func (c *FieldChanges) Add(release, track, field string) {
+	c.Releases = append(c.Releases, release)
+	if track != "" {
+		c.Tracks = append(c.Tracks, track)
+	} else {
+		c.searchReleases = append(c.searchReleases, release)
+	}
+	switch field {
+	case "artist", "album_artist", "role_credits":
+		c.ArtistReleases = append(c.ArtistReleases, release)
+		if track != "" {
+			c.artistTracks = append(c.artistTracks, track)
+		}
+	}
+}
+
+// Refresh 将移动过的曲目的现归属也纳入本批。
+func (c *FieldChanges) Refresh(ctx context.Context, tx *sql.Tx) error {
+	changes := projections.Changes{Releases: c.Releases, SearchReleases: c.searchReleases, CheckSearchReleases: c.Releases, SearchTracks: c.Tracks, ArtistReleases: c.ArtistReleases}
+	if len(c.Tracks) > 0 {
+		rows, err := tx.QueryContext(ctx, `SELECT m.release_id,coalesce(bool_or(t.id=ANY($2::uuid[])),false) FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=ANY($1::uuid[]) GROUP BY m.release_id`, c.Tracks, c.artistTracks)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var artist bool
+			if err := rows.Scan(&id, &artist); err != nil {
+				return err
+			}
+			changes.Releases = append(changes.Releases, id)
+			if artist {
+				changes.ArtistReleases = append(changes.ArtistReleases, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	if len(changes.Releases) == 0 {
+		return nil
+	}
+	changes = projections.Union([]projections.Changes{changes})
+	c.ArtistReleases = changes.ArtistReleases
+	return projections.Refresh(ctx, tx, changes)
+}
+
 // WithdrawSnapshotFields 只撤下以已失效对应为依据、且此刻仍由该操作持有的字段。
-func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, source, target, id, external string) error {
+func (candidates *FieldChanges) WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, source, target, id, external string) error {
 	var release string
 	query := `SELECT 'release',a.release_id,a.field,a.operation_id FROM release_external_values a
  JOIN external_snapshots s ON s.id=a.snapshot_id WHERE a.release_id=$1 AND a.source=$3 AND s.entity_id=$2
@@ -49,19 +103,15 @@ func WithdrawSnapshotFields(ctx context.Context, tx *sql.Tx, source, target, id,
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	var tracks []string
 	for _, c := range changes {
+		var track string
 		if c.Target == "track" {
-			tracks = append(tracks, c.ID)
+			track = c.ID
 		}
+		candidates.Add(release, track, c.Field)
 		if _, _, err := writeLayerValue(ctx, tx, c); err != nil {
 			return err
 		}
-	}
-	if len(changes) > 0 {
-		ids := []string{release}
-		slices.Sort(tracks)
-		return projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids, SearchReleases: ids, SearchTracks: slices.Compact(tracks)})
 	}
 	return nil
 }

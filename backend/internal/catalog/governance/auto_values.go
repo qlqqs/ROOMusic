@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -121,6 +122,30 @@ func LockAutoReleaseForRevert(ctx context.Context, tx *sql.Tx, releaseID string)
 	return lockAutoRelease(ctx, tx, releaseID, false)
 }
 
+// RefreshLyrics 只重新解析已锁定发行中目标曲目的歌词层。
+func (r *LockedAutoRelease) RefreshLyrics(ctx context.Context, track string) error {
+	return fieldlayers.RefreshLyrics(ctx, r.tx, r.id, track)
+}
+
+// RefreshWithdrawnLyrics 以曲目当前归属替换歌词，同时更新原操作发行的关注项。
+func (r *LockedAutoRelease) RefreshWithdrawnLyrics(ctx context.Context, track string) error {
+	var current string
+	err := r.tx.QueryRowContext(ctx, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=$1`, track).Scan(&current)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if current != "" {
+		if err := fieldlayers.RefreshLyrics(ctx, r.tx, current, track); err != nil {
+			return err
+		}
+	}
+	if current == r.id {
+		return nil
+	}
+	_, err = r.tx.ExecContext(ctx, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, r.id)
+	return err
+}
+
 func (r *LockedAutoRelease) ID() string          { return r.id }
 func (r *LockedAutoRelease) EditRevision() int64 { return r.editRevision }
 
@@ -208,25 +233,28 @@ func (r *LockedAutoRelease) replace(ctx context.Context, next map[string]*ownedA
 	if _, err := r.tx.ExecContext(ctx, "UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1::uuid", r.id); err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := RefreshReleaseFields(ctx, r.tx, r.id); err != nil {
-		return operations.Outcome{}, err
-	}
-	effective, err = loadFieldValues(ctx, r.tx, releasesql.ReleaseSource, r.id)
+	final, err := r.finishFields(ctx, r.id, "", next, func() (any, error) {
+		effective, err := loadFieldValues(ctx, r.tx, releasesql.ReleaseSource, r.id)
+		if err != nil {
+			return nil, err
+		}
+		for name, value := range next {
+			after.Fields[name] = autoFieldState{Auto: value}
+		}
+		for i, field := range catalog.CorrectableFields {
+			if value, ok := next[field.Name]; ok {
+				after.Fields[field.Name] = autoFieldState{Auto: value, Effective: effective[i]}
+			}
+		}
+		if _, err := loadAdditionalEffective(ctx, r.tx, r.id, "", after.Fields); err != nil {
+			return nil, err
+		}
+		return after, nil
+	})
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	for name, value := range next {
-		after.Fields[name] = autoFieldState{Auto: value}
-	}
-	for i, field := range catalog.CorrectableFields {
-		if value, ok := next[field.Name]; ok {
-			after.Fields[field.Name] = autoFieldState{Auto: value, Effective: effective[i]}
-		}
-	}
-	if _, err := loadAdditionalEffective(ctx, r.tx, r.id, "", after.Fields); err != nil {
-		return operations.Outcome{}, err
-	}
-	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: r.id, ExpectedRevision: r.revision, ResultRevision: r.revision + 1, Before: before, After: after}, nil
+	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: r.id, ExpectedRevision: r.revision, ResultRevision: r.revision + 1, Before: before, After: final}, nil
 }
 
 func (r *LockedAutoRelease) ScanBasis(ctx context.Context) (map[string]json.RawMessage, error) {

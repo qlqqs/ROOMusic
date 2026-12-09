@@ -35,7 +35,7 @@ func readLinkState(raw json.RawMessage) (linkState, error) {
 }
 
 // 强制撤销只删除原对应或人工换上的对应，实际删除的人工行随幂等响应保存。
-func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, objectType, objectID string, details *operations.ForcedRevertDetails) (bool, error) {
+func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, objectType, objectID string, details *operations.ForcedRevertDetails, changes *governance.FieldChanges) (bool, error) {
 	link := operations.RemovedLink{Source: source, ObjectType: objectType, ObjectID: objectID}
 	var manual bool
 	var writerType string
@@ -69,7 +69,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		details.Forced = true
 		details.RemovedLinks = append(details.RemovedLinks, link)
 	}
-	_, err = RemoveLink(ctx, tx, source, objectType, objectID)
+	_, err = removeLink(ctx, tx, source, objectType, objectID, changes)
 	return err == nil, err
 }
 
@@ -116,9 +116,10 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	var details operations.ForcedRevertDetails
 	removedCount := 0
 	skipped := 0
+	var changes governance.FieldChanges
 	var unlinkedArtists []string
 	for _, l := range s.Links {
-		removed, err := revertLink(ctx, tx, original, s.Source, l.ObjectType, l.ObjectID, &details)
+		removed, err := revertLink(ctx, tx, original, s.Source, l.ObjectType, l.ObjectID, &details, &changes)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -140,6 +141,9 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			}
 		}
 	}
+	if err := changes.Refresh(ctx, tx); err != nil {
+		return operations.Outcome{}, err
+	}
 	if err := restorePreviousMatchResult(ctx, tx, original); err != nil {
 		return operations.Outcome{}, err
 	}
@@ -148,7 +152,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 			return operations.Outcome{}, err
 		}
 	}
-	if err := refreshFieldArtistLinks(ctx, tx, original.TargetID, "", nil); err != nil {
+	if err := refreshFieldArtistLinks(ctx, tx, []string{original.TargetID}, "", nil); err != nil {
 		return operations.Outcome{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals SET status='stale' WHERE operation_id=$1 AND status='open'`, original.ID); err != nil {

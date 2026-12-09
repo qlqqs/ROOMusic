@@ -94,6 +94,8 @@ export type CurationData = {
     reverts: { key: string | null; body: unknown }[];
     retries: number;
     refills: string[];
+    /** 全部撤销每页最多撤几张发行（后端按操作每页 50 个）；用例调小以走到续页。 */
+    revertPage: number;
   };
   /** 确认框的计数和最近一次全库重扫，由用例设置；进行中的重扫也出现在预览里。 */
   redo: Pick<RedoPreviewDTO, "reset" | "backup" | "corrections" | "query" | "judgement"> & {
@@ -144,7 +146,7 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     relaxed: [],
     relaxedReverts: new Map(),
     queues: null,
-    corrections: { progress: { ...NO_CORRECTIONS }, summary: { corrected_releases: 0, written_fields: 0 }, items: [], reverts: [], retries: 0, refills: [] },
+    corrections: { progress: { ...NO_CORRECTIONS }, summary: { corrected_releases: 0, written_fields: 0 }, items: [], reverts: [], retries: 0, refills: [], revertPage: 50 },
     redo: {
       reset: { operations: 0 },
       backup: { available: true, reason: null },
@@ -854,18 +856,24 @@ export function respondToCorrections(data: CurationData, query: URLSearchParams)
 export function respondToCorrectionRevert(data: CurationData, key: string | null, body: unknown): ApiResult {
   data.corrections.reverts.push({ key, body });
   if (key === null) return failure(400, "invalid_input", "请求缺少 Idempotency-Key（UUID）。");
-  const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; release_id?: unknown }) : {};
+  const request = typeof body === "object" && body !== null ? (body as { scope?: unknown; release_id?: unknown; cursor?: unknown }) : {};
   if (request.scope !== "all" && !(request.scope === "release" && typeof request.release_id === "string")) return failure(400, "invalid_input", "撤销范围无效。");
-  const targets = data.corrections.items.filter((item) => request.scope === "all" || item.release_id === request.release_id);
-  if (request.scope === "release" && targets.length === 0) return failure(404, "not_found", "发行不存在。");
+  const all = request.scope === "all";
+  const active = (item: CorrectionPageDTO["items"][number]) => item.fields.some((entry) => entry.active);
+  const matched = data.corrections.items.filter((item) => all || item.release_id === request.release_id);
+  if (!all && matched.length === 0) return failure(404, "not_found", "发行不存在。");
+  // 全部撤销分页：每页至多 revertPage 张，游标是已撤的张数；还有生效的就给下一页游标。
+  const targets = all ? matched.filter(active).slice(0, data.corrections.revertPage) : matched;
   let reverted = 0;
   for (const item of targets) {
-    if (!item.fields.some((entry) => entry.active)) continue;
+    if (!active(item)) continue;
     reverted += 1;
     item.fields = item.fields.map((entry) => (entry.active ? { ...entry, active: false, inactive_reason: "reverted" as const } : entry));
   }
   recountCorrections(data);
-  return { status: 200, body: { reverted, skipped: [], next_cursor: null } };
+  const done = Number(typeof request.cursor === "string" ? request.cursor : "0") + reverted;
+  const next = all && data.corrections.items.some(active) ? String(done) : null;
+  return { status: 200, body: { reverted, skipped: [], next_cursor: next } };
 }
 
 /** 重试：搁置的范围回到待修正，并解除拒绝率暂停。 */

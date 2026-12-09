@@ -158,6 +158,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		return 0, operations.Invalid("invalid_id", i18n.T("发行编号无效。", "The release ID is invalid."))
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
+		ctx := governance.CatalogWriteBatchContext(tx)(ctx)
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 			return nil, err
 		}

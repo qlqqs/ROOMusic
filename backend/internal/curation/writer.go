@@ -92,6 +92,7 @@ func (w *Writer) ApplyTrack(ctx context.Context, r TrackRequest) (Applied, error
 }
 
 type autoFieldTarget interface {
+	BatchFields(*governance.AutoFieldBatch, string)
 	SelectSource(context.Context, string, catalog.AutoWriterLevel, map[string]catalog.CorrectionIntent) error
 	Current(string) (catalog.AutoValue, bool)
 	ScanBasis(context.Context) (map[string]json.RawMessage, error)
@@ -283,6 +284,9 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		if len(write) == 0 {
 			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("此信息与现有内容相同或已忽略。", "This information matches existing content or is ignored."))
 		}
+		if w.fieldBatch != nil {
+			locked.BatchFields(w.fieldBatch.AutoFieldBatch, operationID)
+		}
 		out, err := locked.Write(ctx, operationID, write, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
@@ -294,21 +298,25 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 			artistField = "artist"
 		}
 		if _, changed := write[artistField]; changed {
-			proof, err := fieldArtistCredit(ctx, tx, request.ArtistCredit, level, releaseID, trackID)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			if proof != nil {
-				out.Response = struct {
-					Applied
-					ArtistCredit *fieldCreditProof `json:"artist_credit"`
-				}{applied, proof}
-				for _, link := range proof.Links {
-					out.Targets = append(out.Targets, operations.Target{Type: operations.TargetArtist, ID: link.ObjectID})
+			if w.fieldBatch != nil {
+				w.fieldBatch.recordCredit(ctx, tx, operationID, releaseID, trackID, request.ArtistCredit, level)
+			} else {
+				proof, err := fieldArtistCredit(ctx, tx, request.ArtistCredit, level, releaseID, trackID)
+				if err != nil {
+					return operations.Outcome{}, err
 				}
-			}
-			if err := refreshFieldArtistLinks(ctx, tx, releaseID, operationID, proof); err != nil {
-				return operations.Outcome{}, err
+				if proof != nil {
+					out.Response = struct {
+						Applied
+						ArtistCredit *fieldCreditProof `json:"artist_credit"`
+					}{applied, proof}
+					for _, link := range proof.Links {
+						out.Targets = append(out.Targets, operations.Target{Type: operations.TargetArtist, ID: link.ObjectID})
+					}
+				}
+				if err := refreshFieldArtistLinks(ctx, tx, []string{releaseID}, operationID, proof); err != nil {
+					return operations.Outcome{}, err
+				}
 			}
 		}
 		if request.verification != nil {

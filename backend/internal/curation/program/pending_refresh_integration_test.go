@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -26,10 +29,19 @@ type pendingRefreshFixture struct {
 	adminID, rootID string
 }
 
-func newPendingRefreshFixture(t *testing.T) pendingRefreshFixture {
+func newPendingRefreshFixture(t *testing.T, tracers ...pgx.QueryTracer) pendingRefreshFixture {
 	t.Helper()
-	db, err := postgres.Open(t.Context(), postgrestest.NewSchema(t, "roomusic_test_"))
+	scoped := postgrestest.NewSchema(t, "roomusic_test_")
+	db, err := postgres.Open(t.Context(), scoped)
 	requirePendingRefreshOK(t, err)
+	if len(tracers) > 0 {
+		requirePendingRefreshOK(t, db.Close())
+		cfg, err := pgx.ParseConfig(scoped)
+		requirePendingRefreshOK(t, err)
+		cfg.RuntimeParams["jit"] = "off"
+		cfg.Tracer = tracers[0]
+		db = stdlib.OpenDB(*cfg)
+	}
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)

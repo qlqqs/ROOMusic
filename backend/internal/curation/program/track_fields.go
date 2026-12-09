@@ -281,7 +281,11 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		if tracks {
 			requests := planTrackFields(*e, match)
 			source.BasisText = i18n.T("按已有 MusicBrainz 对应补全曲目字段", "Track fields filled in from the existing MusicBrainz match")
-			if err := writeTrackFields(ctx, w.writer, requests, curation.LinkRequest{Source: source}, u.write, nil); err != nil {
+			if err := u.writeFields(ctx, func(ctx context.Context, writer *curation.Writer, step matchStep) error {
+				return writer.MatchFields(ctx, func(ctx context.Context, writer *curation.Writer) error {
+					return writeTrackFields(ctx, writer, requests, curation.LinkRequest{Source: source}, step, nil)
+				})
+			}); err != nil {
 				return err
 			}
 			markers["track_fields"] = "none"

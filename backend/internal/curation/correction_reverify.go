@@ -41,6 +41,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
 	if err = governance.LockCatalogWrites(ctx, tx); err != nil {
 		return false, err
 	}
@@ -68,7 +69,11 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	if err = json.Unmarshal(members, &ids); err != nil {
 		return false, err
 	}
-	items, err := loadFillScopes(ctx, tx, ids, nil, nil)
+	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
+	if err != nil {
+		return false, err
+	}
+	items, err := loadFillScopes(ctx, tx, ids, beforeEvidence, nil)
 	if err != nil {
 		return false, err
 	}
@@ -76,7 +81,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		return item.ID == key && item.Digest == digest && slices.Equal(fillMembers(item), ids)
 	})
 	if pos < 0 {
-		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
+		if err = projectCorrectionItems(ctx, tx, ids, beforeEvidence, items); err != nil {
 			return false, err
 		}
 		return true, tx.Commit()
@@ -133,8 +138,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		// 目录可多次回到同一摘要；每次已锁定的复核独立完成。
 		operationKey = uuid.New()
 	}
-	projectionIDs := slices.Clone(ids)
-	err = storeCheckedCorrection(ctx, tx, item, checks, &projectionIDs, correctionCompletion{
+	projectionIDs, err := storeCheckedCorrection(ctx, tx, item, checks, beforeEvidence, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: operationKey, sourceChanged: sourceChanged,
 	})
@@ -156,10 +160,7 @@ func resetChangedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, owne
 		return err
 	}
 	// 复核前目录可能已经回到更早的摘要，此时旧操作持有的值也要同步撤下。
-	if err = refreshCorrectionFieldOwners(ctx, tx, []string{owner}, ""); err != nil {
-		return err
-	}
-	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
+	if err = refreshCorrectionFields(ctx, tx, []string{owner}, ids); err != nil {
 		return err
 	}
 	after, err := catalog.LoadCurationEvidence(ctx, tx, ids)

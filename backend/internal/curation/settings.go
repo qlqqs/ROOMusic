@@ -54,6 +54,7 @@ func (w *Writer) TakeReleaseProjection() []string {
 }
 
 type Writer struct {
+	fieldBatch        *matchFieldBatch
 	releaseProjection *releaseProjectionQueue
 	reverter          *Reverter
 	artistReleaseTx   *sql.Tx

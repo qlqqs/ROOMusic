@@ -101,7 +101,10 @@ func groupLocalAlbumEditions(ctx context.Context, tx *sql.Tx, members []catalog.
 	for i, m := range members {
 		layouts[i] = indexAlbumTracks(m.Tracks)
 	}
-	scoped := Writer{matchTransaction: &stewardMatchTransaction{tx: tx, origin: operations.Origin{Source: "curation", Mode: "program"}}}
+	scoped := Writer{matchTransaction: &stewardMatchTransaction{
+		tx: tx, origin: operations.Origin{Source: "curation", Mode: "program"},
+		withWriteLock: governance.CatalogWriteBatchContext(tx),
+	}}
 	for _, cluster := range localAlbumPeers(members, layouts) {
 		anchor, ok := localAlbumAnchor(members, cluster)
 		if !ok {
@@ -194,6 +197,7 @@ func (w *Writer) RefreshLocalAlbumGroups(ctx context.Context, ids []string) erro
 		return err
 	}
 	defer tx.Rollback()
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
 	var moved []string
 	if err := refreshLocalAlbumGroups(ctx, tx, ids, &moved); err != nil {
 		return err
@@ -215,7 +219,8 @@ func (w *Writer) ReconcileLocalAlbumGroups(ctx context.Context) error {
 				return err
 			}
 			var moved []string
-			if err = reconcileLocalAlbumBucket(ctx, tx, bucket, &moved); err != nil {
+			bucketCtx := governance.CatalogWriteBatchContext(tx)(ctx)
+			if err = reconcileLocalAlbumBucket(bucketCtx, tx, bucket, &moved); err != nil {
 				tx.Rollback()
 				return err
 			}

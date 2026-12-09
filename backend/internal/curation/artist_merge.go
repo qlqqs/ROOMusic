@@ -55,7 +55,7 @@ func (w *Writer) MergeArtists(ctx context.Context, r ArtistAutoMerge) (ArtistMer
 		}
 		return governance.CheckArtistSeparation(ctx, tx, a, b)
 	}
-	result, err := operations.Run(ctx, w.db, spec, w.artists.CurationMergeExecutor(a, b, check))
+	result, err := w.runMatchOperation(ctx, spec, w.artists.CurationMergeExecutor(a, b, check))
 	if err != nil {
 		return ArtistMergeApplied{}, err
 	}

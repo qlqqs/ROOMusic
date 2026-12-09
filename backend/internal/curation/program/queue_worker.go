@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -376,7 +377,13 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		}
 		return w.checkItemCompletion(ctx, item, state.UpdatedAt)
 	}
-	entries, err := w.writer.LoadCurationEvidence(ctx, []string{item.ReleaseID})
+	var entries map[string]catalog.CurationEvidence
+	var err error
+	if item.Subject == "lyrics" {
+		entries, err = w.writer.LoadLyricsEvidence(ctx, item.ReleaseID, item.TargetID)
+	} else {
+		entries, err = w.writer.LoadCurationEvidence(ctx, []string{item.ReleaseID})
+	}
 	if err != nil {
 		return err
 	}

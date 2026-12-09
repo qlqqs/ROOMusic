@@ -251,7 +251,12 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	if n == 0 && !fresh {
 		return operations.Outcome{}, operations.Conflict("revert_conflict", i18n.T("补全的信息已移除，或已由其他操作替换。", "The added information has been removed or replaced by another action."))
 	}
-	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
+	if k.kind == operations.TypeTrackExternalLyrics {
+		err = release.RefreshWithdrawnLyrics(ctx, change.marker.targetID)
+	} else {
+		err = governance.RefreshFieldLayers(ctx, tx, []string{release.ID()})
+	}
+	if err != nil {
 		return operations.Outcome{}, err
 	}
 	if err := change.marker.insert(ctx, tx, change.value, operationID); err != nil {

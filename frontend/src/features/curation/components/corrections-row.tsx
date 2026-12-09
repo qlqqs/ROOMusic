@@ -48,7 +48,7 @@ export function CorrectionsRow({ correction }: { correction: CorrectionProgressD
 }
 
 /** 撤销的结果：撤掉几次修正，跳过的按原因汇总。 */
-export function RevertResult({ reverted, skipped }: { reverted: number; skipped: readonly { code: string }[] }) {
+export function RevertResult({ reverted, skipped, atLeast = false }: { reverted: number; skipped: readonly { code: string }[]; atLeast?: boolean }) {
   const m = useMessages(curationMessages);
   useResultToast(skipped, () => {
     const reasons = skippedSummary(skipped);
@@ -57,7 +57,7 @@ export function RevertResult({ reverted, skipped }: { reverted: number; skipped:
       ...(reasons.length === 0 ? {} : { duration: null }),
       message: (
         <>
-          {m.revertedCorrections(reverted)}
+          {m.revertedCorrections(reverted, atLeast)}
           {m.skippedItemsTail(skipped.length)}
           {reasons.length === 0 ? null : (
             <ul className={styles.resultList}>
