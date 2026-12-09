@@ -282,3 +282,27 @@ AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 128: 声音相似推荐预研
+<!-- trellis-session: v=2 fp=2beddc23d0a554e5 -->
+
+**Date**: 2026-12-09
+**Task**: 声音相似推荐预研
+**Branch**: `main`
+
+### Summary
+
+评估 discogs-effnet、MusiCNN、LAION-CLAP：x86 单核 effnet 每首约 1.2 秒、FMA P@10 0.508（CLAP 0.534、MusiCNN 0.451）；推荐 effnet ONNX 走独立分析程序、模型打包进镜像；ARM 未测，未做主观试听；报告随任务本机归档
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 立项前在 ARM 设备上实测 effnet 速度
