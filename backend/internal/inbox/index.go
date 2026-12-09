@@ -8,7 +8,7 @@ import (
 )
 
 // 先按对象汇合，再计数和分页。完整的发行、认领和艺人资料只为当前页加载。
-var indexSQL = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
+var indexCTE = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
  issues AS (` + governance.InboxIssueCountsSQL + `), sources AS (` + curation.InboxOpenSourcesSQL + `),
  open_release AS (
  SELECT id,greatest(i.open_at,s.at) at,
@@ -43,8 +43,11 @@ var indexSQL = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
  FROM steward_reports r WHERE origin='background' AND state='ready'
  UNION ALL SELECT 'open','claim:'||id,'claim',at,ARRAY['claim'],NULL,NULL,NULL,NULL FROM claims
  UNION ALL SELECT view,key,'artist',at,ARRAY[CASE WHEN view='open' THEN 'artist' ELSE 'ignored' END],NULL,
- CASE WHEN view='done' THEN jsonb_build_array(jsonb_build_object('category','ignored','count',1,'at',at,'by',ignored->'by')) END,kind,pos FROM artist_queue),
- totals AS (SELECT view,category,count(*) n FROM queue CROSS JOIN LATERAL unnest(array_append(categories,'all')) c(category) GROUP BY view,category),
- page AS (SELECT * FROM queue WHERE view=$2 AND ($3='' OR $3=ANY(categories)) ORDER BY at DESC,key COLLATE "C" LIMIT $4 OFFSET $5)
- SELECT coalesce((SELECT jsonb_agg(to_jsonb(p)-'categories'-'view' ORDER BY at DESC,key COLLATE "C") FROM page p),'[]'),
- coalesce((SELECT jsonb_object_agg(view,counts) FROM (SELECT view,jsonb_object_agg(category,n) counts FROM totals GROUP BY view) t),'{}')`
+ CASE WHEN view='done' THEN jsonb_build_array(jsonb_build_object('category','ignored','count',1,'at',at,'by',ignored->'by')) END,kind,pos FROM artist_queue)`
+
+const totalsCTE = `, totals AS (SELECT view,category,count(*) n FROM queue CROSS JOIN LATERAL unnest(array_append(categories,'all')) c(category) GROUP BY view,category)`
+
+const pageCTE = `, page AS (SELECT * FROM queue WHERE view=$2 AND ($3='' OR $3=ANY(categories)) ORDER BY at DESC,key COLLATE "C" LIMIT $4 OFFSET $5)`
+
+const pageColumns = ` SELECT coalesce((SELECT jsonb_agg(to_jsonb(p)-'categories'-'view' ORDER BY at DESC,key COLLATE "C") FROM page p),'[]')`
+const totalsColumn = `, coalesce((SELECT jsonb_object_agg(view,counts) FROM (SELECT view,jsonb_object_agg(category,n) counts FROM totals GROUP BY view) t),'{}')`

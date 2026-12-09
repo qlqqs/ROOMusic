@@ -129,40 +129,32 @@ type CurationClassCounts struct {
 	Insufficient  int `json:"insufficient"`
 }
 
-func CountCurationClasses(ctx context.Context, db ReadTransactionBeginner) (CurationClassCounts, error) {
-	return readWithLocalJITOff(ctx, db, func(tx *sql.Tx) (CurationClassCounts, error) {
-		var counts CurationClassCounts
-		var after *CurationCursor
-		for {
-			page, err := PageCurationReleases(ctx, tx, after, 100)
-			if err != nil || len(page) == 0 {
-				return counts, err
-			}
-			ids := make([]string, len(page))
-			for i, row := range page {
-				ids[i] = row.ID
-			}
-			entries, err := curationHeaders(ctx, tx, ids, nil)
-			if err != nil {
-				return counts, err
-			}
-			if err := loadCurationTracks(ctx, tx, ids, entries, false); err != nil {
-				return counts, err
-			}
-			for _, e := range entries {
-				counts.Total++
-				switch e.Classification().Class {
-				case TaggedID:
-					counts.TaggedID++
-				case HasGaps:
-					counts.HasGaps++
-				case LocalComplete:
-					counts.LocalComplete++
-				case Insufficient:
-					counts.Insufficient++
-				}
-			}
-			after = &page[len(page)-1]
+// AddCurationClasses 补算当前快照中尚无有效分类投影的发行。
+func AddCurationClasses(ctx context.Context, tx *sql.Tx, ids []string, counts *CurationClassCounts) error {
+	for len(ids) > 0 {
+		n := min(len(ids), 100)
+		batch := ids[:n]
+		entries, err := curationHeaders(ctx, tx, batch, nil)
+		if err != nil {
+			return err
 		}
-	})
+		if err := loadCurationTracks(ctx, tx, batch, entries, false); err != nil {
+			return err
+		}
+		for _, e := range entries {
+			counts.Total++
+			switch e.Classification().Class {
+			case TaggedID:
+				counts.TaggedID++
+			case HasGaps:
+				counts.HasGaps++
+			case LocalComplete:
+				counts.LocalComplete++
+			case Insufficient:
+				counts.Insufficient++
+			}
+		}
+		ids = ids[n:]
+	}
+	return nil
 }

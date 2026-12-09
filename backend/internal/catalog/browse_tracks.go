@@ -26,11 +26,14 @@ type RandomTrackParams struct {
 
 func (s *Store) SongsByGenre(ctx context.Context, genre string, page BrowsePage) ([]BrowseTrack, error) {
 	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseTrack, error) {
-		ids, err := snapshot.artistIDs(ctx, "WITH "+browseReleases+`
- SELECT t.id::text FROM representatives r JOIN media m ON m.release_id=r.id
- JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
- WHERE $1=ANY(r.genres) ORDER BY catalog_list_sort_key(r.title) COLLATE "C", r.group_id,
- m.position,m.id,COALESCE(t.sort_position,t.position),t.id LIMIT $2 OFFSET $3`, genre, page.Limit, page.Offset)
+		lib, err := snapshot.browseLibrary(ctx)
+		if err != nil {
+			return nil, err
+		}
+		reps := lib.genreReleases[genre]
+		ids, err := snapshot.artistIDs(ctx, `SELECT t.id::text FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id,ord)
+ JOIN media m ON m.release_id=r.id JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
+ ORDER BY r.ord,m.position,m.id,COALESCE(t.sort_position,t.position),t.id LIMIT $2 OFFSET $3`, reps, page.Limit, page.Offset)
 		if err != nil {
 			return nil, err
 		}
@@ -40,15 +43,11 @@ func (s *Store) SongsByGenre(ctx context.Context, genre string, page BrowsePage)
 
 func (s *Store) RandomTracks(ctx context.Context, p RandomTrackParams) ([]BrowseTrack, error) {
 	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseTrack, error) {
-		ids, err := snapshot.artistIDs(ctx, "WITH "+browseReleases+`
- SELECT t.id::text FROM representatives r JOIN media m ON m.release_id=r.id
- JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
- WHERE ($1='' OR $1=ANY(r.genres)) AND ($2::int IS NULL OR r.year >= $2)
- AND ($3::int IS NULL OR r.year <= $3) ORDER BY hashtextextended(t.id::text,$4),t.id LIMIT $5`, p.Genre, p.FromYear, p.ToYear, p.Seed, p.Limit)
+		lib, err := snapshot.browseLibrary(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return snapshot.browseTracks(ctx, ids)
+		return snapshot.browseTracks(ctx, lib.randomTracks(p))
 	})
 }
 

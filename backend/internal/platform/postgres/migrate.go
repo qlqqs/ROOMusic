@@ -10,14 +10,17 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
@@ -79,11 +82,17 @@ func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
 		settings.RuntimeParams["application_name"] = "roomusic"
 	}
 	settings.RuntimeParams["jit"] = "off"
+	settings.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
 	connection := stdlib.OpenDB(*settings)
+	const maxOpen, maxIdle, lifetime = 32, 8, 30 * time.Minute
+	connection.SetMaxOpenConns(maxOpen)
+	connection.SetMaxIdleConns(maxIdle)
+	connection.SetConnMaxLifetime(lifetime)
 	if err := connection.PingContext(ctx); err != nil {
 		_ = connection.Close()
 		return nil, &safeError{message: "无法连接数据库", cause: err}
 	}
+	slog.Info("数据库连接池已就绪", "max_open", maxOpen, "max_idle", maxIdle, "lifetime", lifetime, "exec_mode", settings.DefaultQueryExecMode.String())
 	return connection, nil
 }
 

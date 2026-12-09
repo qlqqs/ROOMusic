@@ -50,10 +50,15 @@ type Queryer interface {
 }
 
 // Store 提供 Release 图的只读投影。它不写数据，也不做权限判断；传输层负责鉴权与响应映射。
-type Store struct{ database Queryer }
+type Store struct {
+	database    Queryer
+	browseCache *browseLibraryCache
+}
 
 // NewStore 返回读取 database 的 Store。
-func NewStore(database Queryer) *Store { return &Store{database: database} }
+func NewStore(database Queryer) *Store {
+	return &Store{database: database, browseCache: &browseLibraryCache{}}
+}
 
 var (
 	// ErrReleaseNotFound 表示 Release 不存在，或它没有任何当前存在的曲目。

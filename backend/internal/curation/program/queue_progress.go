@@ -3,7 +3,6 @@ package program
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"math"
 	"slices"
 	"time"
@@ -160,6 +159,38 @@ func inactiveQueueSource(subject string, list []curation.SourceSettings) *curati
 	return inactive
 }
 
+type subjectCounts struct {
+	remaining, ready, stable int64
+	waitSource, waitReason   *string
+	retryAt                  *time.Time
+}
+
+func (w *Worker) allQueueCounts(ctx context.Context, now time.Time) (map[string]subjectCounts, error) {
+	query := queueCandidates("work.subject=ANY($1::text[])") + `, totals AS (
+ SELECT subject,count(*) remaining,count(*) FILTER(WHERE stable AND due AND dependencies_ready) ready,
+ count(*) FILTER(WHERE stable) stable FROM candidates GROUP BY subject
+ ), waits AS (
+ SELECT DISTINCT ON(subject) subject,retry_source,retry_reason,next_attempt_at FROM candidates
+ WHERE subject IN ('release','plugin_release') AND stable AND NOT due AND retry_source IS NOT NULL
+ ORDER BY subject,next_attempt_at,target_id)
+ SELECT subject,remaining,ready,stable,retry_source,retry_reason,next_attempt_at FROM totals LEFT JOIN waits USING(subject)`
+	rows, err := w.db.QueryContext(ctx, query, curation.ProgramQueueSubjects[:], now, w.policy.Pause("musicbrainz") != nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]subjectCounts)
+	for rows.Next() {
+		var subject string
+		var c subjectCounts
+		if err := rows.Scan(&subject, &c.remaining, &c.ready, &c.stable, &c.waitSource, &c.waitReason, &c.retryAt); err != nil {
+			return nil, err
+		}
+		out[subject] = c
+	}
+	return out, rows.Err()
+}
+
 func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, error) {
 	var result curation.ProgramQueues
 	now := w.opts.Now()
@@ -168,12 +199,14 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 	if err != nil {
 		return result, err
 	}
+	counts, err := w.allQueueCounts(ctx, now)
+	if err != nil {
+		return result, err
+	}
 	for i, subject := range curation.ProgramQueueSubjects {
 		p, reason, source := w.queueSnapshot(subject, now)
-		remaining, ready, stable, err := w.queueCounts(ctx, subject)
-		if err != nil {
-			return result, err
-		}
+		c := counts[subject]
+		remaining, ready, stable := c.remaining, c.ready, c.stable
 		p.Remaining, p.Ready = remaining, ready
 		if global != "running" && p.State == "running" {
 			p.State = "idle"
@@ -186,20 +219,12 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 				p.State, reason = "idle", ""
 			}
 		}
-		if (subject == "release" || subject == "plugin_release") && remaining > 0 && ready == 0 {
-			var waitSource, waitReason string
-			var retryAt time.Time
-			err := w.queryQueueCandidates(ctx, subject, now, `SELECT retry_source,retry_reason,next_attempt_at FROM candidates
-                WHERE stable AND NOT due AND retry_source IS NOT NULL ORDER BY next_attempt_at,target_id LIMIT 1`).Scan(&waitSource, &waitReason, &retryAt)
-			if err == nil {
-				p.State, reason = "paused", waitReason
-				p.Source, p.RetryAt = &waitSource, &retryAt
-				if active := w.policy.Pause(waitSource); active != nil {
-					p.RetryAt = &active.RetryAt
-					reason = active.Reason
-				}
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return result, err
+		if remaining > 0 && ready == 0 && c.waitSource != nil && c.waitReason != nil && c.retryAt != nil {
+			p.State, reason = "paused", *c.waitReason
+			p.Source, p.RetryAt = c.waitSource, c.retryAt
+			if active := w.policy.Pause(*p.Source); active != nil {
+				p.RetryAt = &active.RetryAt
+				reason = active.Reason
 			}
 		}
 		inactive := inactiveQueueSource(subject, list)

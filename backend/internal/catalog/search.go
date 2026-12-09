@@ -24,6 +24,7 @@ func searchSnapshot[T any](ctx context.Context, store *Store, read func(*Store, 
 	}
 	return readWithLocalJITOff(ctx, beginner, func(tx *sql.Tx) (T, error) {
 		snapshot := NewStore(tx)
+		snapshot.browseCache = store.browseCache
 		state, generation, err := snapshot.searchState(ctx)
 		if err != nil {
 			return zero, fmt.Errorf("%w: load search state: %w", ErrQuery, err)

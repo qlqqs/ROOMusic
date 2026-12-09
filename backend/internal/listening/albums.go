@@ -25,9 +25,13 @@ func (s *Service) AlbumIDs(ctx context.Context, userID string, frequent bool, li
 		store := catalog.NewStore(tx)
 		var after *string
 		for {
-			rows, err := tx.QueryContext(ctx, `SELECT track_id::text,count(*),max(played_at)
- FROM play_history WHERE user_id=$1::uuid AND ($2::uuid IS NULL OR track_id>$2)
- GROUP BY track_id ORDER BY track_id LIMIT 1000`, userID, after)
+			query := `SELECT track_id::text,count(*),max(played_at) FROM play_history WHERE user_id=$1::uuid`
+			args := []any{userID}
+			if after != nil {
+				query += " AND track_id>$2::uuid"
+				args = append(args, *after)
+			}
+			rows, err := tx.QueryContext(ctx, query+" GROUP BY track_id ORDER BY track_id LIMIT 1000", args...)
 			if err != nil {
 				return nil, err
 			}

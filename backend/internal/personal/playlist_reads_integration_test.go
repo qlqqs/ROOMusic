@@ -147,9 +147,9 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 	f.service.catalogFor = func(tx *sql.Tx) Catalog {
 		source := catalog.NewStore(tx)
 		return projectionCatalog{Catalog: source,
-			statistics: func(ctx context.Context, ids []string) (catalog.TrackCollectionStats, error) {
+			facts: func(ctx context.Context, ids []string) (map[string]catalog.TrackFact, error) {
 				batchSizes = append(batchSizes, len(ids))
-				return source.LoadTrackCollectionStats(ctx, ids)
+				return source.LoadTrackFacts(ctx, ids)
 			},
 			summaries: func(context.Context, []string) (map[string]catalog.TrackSummary, error) {
 				summaryCalls++
@@ -178,7 +178,7 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 			t.Fatalf("card exact stats: %+v", item)
 		}
 	}
-	if len(batchSizes) < 21 || groupCalls != 1 || summaryCalls != 0 {
+	if len(batchSizes) != 21 || groupCalls != 1 || summaryCalls != 0 {
 		t.Fatalf("bounded calls batches=%v groups=%d summaries=%d", batchSizes, groupCalls, summaryCalls)
 	}
 	for _, size := range batchSizes {

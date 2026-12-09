@@ -58,9 +58,7 @@ func (s *Store) BrowseSearch(ctx context.Context, p BrowseSearchParams) (BrowseS
 		if p.Songs.Limit > 0 {
 			var ids []string
 			if p.Query == "" {
-				ids, err = snapshot.artistIDs(ctx, "WITH "+browseReleases+`
- SELECT t.id::text FROM representatives r JOIN media m ON m.release_id=r.id JOIN track_effective t ON t.medium_id=m.id
- WHERE t.source_status='present' ORDER BY lower(t.title) COLLATE "C",t.id LIMIT $1 OFFSET $2`, p.Songs.Limit, p.Songs.Offset)
+				ids, err = snapshot.syncSongIDs(ctx, p.Songs)
 			} else {
 				ids, err = snapshot.browseSearchIDs(ctx, p.Query, "tracks", p.Songs, state, generation)
 			}
@@ -117,4 +115,34 @@ func (s *Store) browseSearchIDs(ctx context.Context, query, kind string, page Br
 	}
 	querySQL += pageSQL + fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(plan.args)+1, len(plan.args)+2)
 	return s.artistIDs(ctx, plan.withArtistAliases(querySQL), append(plan.args, page.Limit, page.Offset)...)
+}
+
+func (s *Store) syncSongIDs(ctx context.Context, page BrowsePage) ([]string, error) {
+	lib, err := s.browseLibrary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reps := lib.representatives
+	const visible = ` WHERE s.subject_kind='track' AND EXISTS(
+ SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=s.subject_id
+ AND t.source_status='present' AND m.release_id=ANY($1::uuid[]) OFFSET 0)`
+	ids, err := s.artistIDs(ctx, `SELECT s.subject_id::text FROM catalog_projection_subject_state s`+visible+`
+ ORDER BY left(s.search_title,128) COLLATE "C",s.search_title COLLATE "C",s.subject_id LIMIT $2 OFFSET $3`, reps, page.Limit, page.Offset)
+	if err != nil || len(ids) == page.Limit {
+		return ids, err
+	}
+	// 未创建搜索投影的在场曲目排在有投影的曲目之后。
+	offset := 0
+	if len(ids) == 0 && page.Offset > 0 {
+		var count int
+		if err := s.database.QueryRowContext(ctx, `SELECT count(*) FROM catalog_projection_subject_state s`+visible, reps).Scan(&count); err != nil {
+			return nil, err
+		}
+		offset = page.Offset - count
+	}
+	rest, err := s.artistIDs(ctx, `SELECT t.id::text FROM tracks t JOIN media m ON m.id=t.medium_id
+ WHERE t.source_status='present' AND m.release_id=ANY($1::uuid[])
+ AND NOT EXISTS (SELECT FROM catalog_projection_subject_state s WHERE s.subject_kind='track' AND s.subject_id=t.id)
+ ORDER BY t.id LIMIT $2 OFFSET $3`, reps, page.Limit-len(ids), offset)
+	return append(ids, rest...), err
 }

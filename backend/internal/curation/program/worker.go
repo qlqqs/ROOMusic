@@ -25,6 +25,7 @@ const (
 )
 
 type Options struct {
+	RefreshMatchNames                            func(context.Context, string) error
 	CachedReleaseCredits                         func(string) (*sources.Release, error)
 	Fingerprints                                 Fingerprints
 	ConfirmScan                                  func(context.Context) error

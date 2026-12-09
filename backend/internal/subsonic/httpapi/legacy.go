@@ -13,6 +13,7 @@ import (
 type indexVersion struct {
 	digest   [32]byte
 	modified int64
+	revision int64
 }
 type indexVersions struct {
 	mu      sync.Mutex
@@ -20,7 +21,7 @@ type indexVersions struct {
 }
 
 // 索引也包含本人的收藏与评分，按完整可见内容判断客户端是否需要刷新。
-func (v *indexVersions) modified(user string, artists *protocol.Artists) (int64, error) {
+func (v *indexVersions) modified(user string, revision int64, artists *protocol.Artists) (int64, error) {
 	data, err := json.Marshal(artists)
 	if err != nil {
 		return 0, err
@@ -33,10 +34,12 @@ func (v *indexVersions) modified(user string, artists *protocol.Artists) (int64,
 	}
 	previous := v.members[user]
 	if digest == previous.digest {
+		previous.revision = revision
+		v.members[user] = previous
 		return previous.modified, nil
 	}
 	modified := max(time.Now().UnixMilli(), previous.modified+1)
-	v.members[user] = indexVersion{digest, modified}
+	v.members[user] = indexVersion{digest, modified, revision}
 	return modified, nil
 }
 
@@ -48,11 +51,22 @@ func (h *Handlers) getIndexes(r *http.Request) protocol.Response {
 	if err != nil {
 		return browseFailure(err)
 	}
+	rev, err := h.browse.Catalog.ArtistIndexRevision(r.Context())
+	if err != nil {
+		return browseFailure(err)
+	}
+	user := memberID(r)
+	h.indexVersions.mu.Lock()
+	previous, known := h.indexVersions.members[user]
+	h.indexVersions.mu.Unlock()
+	if known && rev == previous.revision && int64(since) >= previous.modified {
+		return protocol.Response{}
+	}
 	response := h.getArtists(r)
 	if response.Error != nil {
 		return response
 	}
-	at, err := h.indexVersions.modified(memberID(r), response.Artists)
+	at, err := h.indexVersions.modified(user, rev, response.Artists)
 	if err != nil {
 		return browseFailure(err)
 	}

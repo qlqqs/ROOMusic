@@ -24,7 +24,7 @@ type Service struct {
 	random     func() float64
 	refresh    singleflight.Group
 	index      *Index
-	revision   catalog.SimilarRevision
+	revision   int64
 }
 
 // New 在后台向量分析不可用时接收空的优先调度函数。
@@ -56,35 +56,83 @@ func (s *Service) snapshot(ctx context.Context) (*Index, error) {
 
 // 同时到达的请求共用版本检查与重载。发布后的索引只读，选曲无须持锁。
 func (s *Service) refreshIndex(ctx context.Context) (*Index, error) {
-	rev, err := s.store.SimilarRevision(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if s.index != nil && rev == s.revision {
-		return s.index, nil
-	}
-	next := NewIndex()
-	err = s.store.ReadSimilarEmbeddings(ctx, sonic.Model, sonic.TagsVersion, func(id, album, artist, title string, data, tags []byte) error {
-		raw, err := sonic.DecodeEmbedding(data)
+	if s.index != nil {
+		rev, err := s.store.SimilarRevision(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		var scores *sonic.Tags
-		if tags != nil {
-			decoded, err := sonic.DecodeTags(tags)
-			if err != nil {
-				return err
-			}
-			scores = &decoded
+		if rev == s.revision {
+			return s.index, nil
 		}
-		next.Add(id, album, artist, title, &raw, scores)
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	s.index, s.revision = next, rev
-	return next, nil
+	var revision int64
+	index, err := catalog.ReadSnapshot(ctx, s.store, func(q catalog.Queryer) (*Index, error) {
+		store := catalog.NewStore(q)
+		rev, err := store.SimilarRevision(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if s.index != nil && rev == s.revision {
+			revision = rev
+			return s.index, nil
+		}
+		members, err := store.SimilarTracks(ctx, sonic.Model)
+		if err != nil {
+			return nil, err
+		}
+		next := NewIndex()
+		var changed []string
+		for _, m := range members {
+			var t *track
+			if s.index != nil {
+				t = s.index.byID[m.ID]
+			}
+			key := TitleKey(m.Title)
+			if t == nil || t.analyzedAt != m.AnalyzedAt || t.rowVersion != m.RowVersion {
+				t = &track{id: m.ID, analyzedAt: m.AnalyzedAt, rowVersion: m.RowVersion}
+				changed = append(changed, m.ID)
+			} else if t.album == m.Album && t.artist == m.Artist && t.title == key {
+				next.tracks = append(next.tracks, t)
+				next.byID[m.ID] = t
+				continue
+			} else {
+				copy := *t
+				t = &copy
+			}
+			t.album, t.artist, t.title = m.Album, m.Artist, key
+			next.tracks = append(next.tracks, t)
+			next.byID[m.ID] = t
+		}
+		for len(changed) > 0 {
+			n := min(1000, len(changed))
+			err = store.ReadSimilarVectors(ctx, changed[:n], sonic.TagsVersion, func(id string, data, tags []byte) error {
+				raw, err := sonic.DecodeEmbedding(data)
+				if err != nil {
+					return err
+				}
+				var scores *sonic.Tags
+				if tags != nil {
+					decoded, err := sonic.DecodeTags(tags)
+					if err != nil {
+						return err
+					}
+					scores = &decoded
+				}
+				next.byID[id].setVector(&raw, scores)
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			changed = changed[n:]
+		}
+		revision = rev
+		return next, nil
+	})
+	if err == nil {
+		s.index, s.revision = index, revision
+	}
+	return index, err
 }
 
 // Query 返回有序曲目标识。未指定种类的单个 ID 按目录身份解析，供 Subsonic 使用。

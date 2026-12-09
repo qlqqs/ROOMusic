@@ -12,6 +12,7 @@ import (
 )
 
 func Register(mux *http.ServeMux, guard *identity.Guard, db *sql.DB, rule int16, logger *slog.Logger) {
+	reader := inbox.Reader{DB: db, Rule: rule}
 	mux.HandleFunc("GET /api/v1/admin/inbox", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := guard.RequireAdmin(w, r); !ok {
 			return
@@ -31,7 +32,7 @@ func Register(mux *http.ServeMux, guard *identity.Guard, db *sql.DB, rule int16,
 			httpserver.WriteError(w, r, 400, "invalid_filter", i18n.T("待处理筛选条件无效。", "The filter for pending items is invalid."))
 			return
 		}
-		result, err := inbox.List(r.Context(), db, rule, view, category, page, size)
+		result, err := reader.List(r.Context(), view, category, page, size)
 		if err != nil {
 			logger.ErrorContext(r.Context(), "无法加载待处理列表", "error", err)
 			httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法加载待处理列表。", "Couldn't load the list of pending items."))

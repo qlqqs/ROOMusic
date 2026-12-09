@@ -66,24 +66,47 @@ func (s *Store) listReleaseGroupsLegacy(ctx context.Context, params ListParams) 
 		filters += " AND " + releaseGroupAttentionExpression + " > 0"
 	}
 
-	var total int64
-	if err := s.database.QueryRowContext(ctx, "WITH "+releaseGroupRankedCTE(false)+" SELECT COUNT(*) FROM ranked WHERE ranked.member_rank = 1"+filters, queryArgs...).Scan(&total); err != nil {
-		return ReleaseGroupPage{}, fmt.Errorf("%w: count release groups: %w", ErrQuery, err)
-	}
-	listQuery := "WITH " + releaseGroupRankedCTE(false) + " SELECT " + releaseGroupSummaryProjection +
-		" FROM ranked JOIN " + releasesql.ReleaseSource + " ON releases.id = ranked.id" + releasesql.ReleaseSummaryArtworkJoin +
-		" WHERE ranked.member_rank = 1" + filters +
-		" ORDER BY " + releaseGroupOrder(params.Sort) + " LIMIT $" + strconv.Itoa(len(queryArgs)+1) +
-		" OFFSET $" + strconv.Itoa(len(queryArgs)+2)
-	listArgs := append(append([]any{}, queryArgs...), params.PageSize, (params.Page-1)*params.PageSize)
+	// 首行携带总数，即使偏移越过末页也能返回；摘要只为页内代表版本生成。
+	order := releaseGroupOrder(params.Sort)
+	listQuery := "WITH " + releaseGroupRankedCTE(false) + `, selected AS MATERIALIZED (
+ SELECT ranked.id,ranked.group_id,ranked.release_count,ranked.added_at FROM ranked WHERE ranked.member_rank=1` + filters + `
+ ), page AS (
+ SELECT ranked.*,row_number() OVER (ORDER BY ` + order + `) ord
+ FROM selected ranked JOIN ` + releasesql.ReleaseSource + ` ON releases.id=ranked.id
+ ORDER BY ` + order + " LIMIT $" + strconv.Itoa(len(queryArgs)+1) + " OFFSET $" + strconv.Itoa(len(queryArgs)+2) + `
+ ), slots AS (
+ SELECT count(*) total,0::bigint ord FROM selected UNION ALL SELECT NULL,ord FROM page)
+ SELECT slots.total,detail.* FROM slots LEFT JOIN LATERAL (
+ SELECT ` + releaseGroupSummaryProjection + ` FROM page ranked JOIN ` + releasesql.ReleaseSource + ` ON releases.id=ranked.id` + releasesql.ReleaseSummaryArtworkJoin + `
+ WHERE ranked.ord=slots.ord OFFSET 0) detail ON true ORDER BY slots.ord`
+	listArgs := append(queryArgs, params.PageSize, (params.Page-1)*params.PageSize)
 	rows, err := s.database.QueryContext(ctx, listQuery, listArgs...)
 	if err != nil {
 		return ReleaseGroupPage{}, fmt.Errorf("%w: list release groups: %w", ErrQuery, err)
 	}
 	defer rows.Close()
+	var total int64
+	columns, err := rows.Columns()
+	if err != nil {
+		return ReleaseGroupPage{}, err
+	}
+	header := make([]any, len(columns))
+	header[0] = &total
+	for i := 1; i < len(header); i++ {
+		header[i] = new(any)
+	}
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return ReleaseGroupPage{}, err
+		}
+		return ReleaseGroupPage{}, fmt.Errorf("%w: missing group count", ErrQuery)
+	}
+	if err := rows.Scan(header...); err != nil {
+		return ReleaseGroupPage{}, err
+	}
 	items := make([]ReleaseGroupSummary, 0, params.PageSize)
 	for rows.Next() {
-		item, scanErr := scanReleaseGroupSummary(rows)
+		item, scanErr := scanReleaseGroupSummary(rows, new(any))
 		if scanErr != nil {
 			return ReleaseGroupPage{}, scanErr
 		}
@@ -149,10 +172,10 @@ var releaseGroupSummaryProjection = releasesql.ReleaseSummaryProjection + `,
 		ranked.release_count,
 		` + releaseGroupAttentionExpression + `, ranked.added_at`
 
-func scanReleaseGroupSummary(row interface{ Scan(...any) error }) (ReleaseGroupSummary, error) {
+func scanReleaseGroupSummary(row interface{ Scan(...any) error }, prefix ...any) (ReleaseGroupSummary, error) {
 	var columns ReleaseSummaryColumns
 	var group ReleaseGroupSummary
-	if err := row.Scan(append(columns.ScanTargets(), &group.ID, &group.ReleaseCount, &group.AttentionCount, &group.AddedAt)...); err != nil {
+	if err := row.Scan(append(append(prefix, columns.ScanTargets()...), &group.ID, &group.ReleaseCount, &group.AttentionCount, &group.AddedAt)...); err != nil {
 		return ReleaseGroupSummary{}, err
 	}
 	representative, err := columns.Summary()
@@ -162,4 +185,17 @@ func scanReleaseGroupSummary(row interface{ Scan(...any) error }) (ReleaseGroupS
 	group.AddedAt = group.AddedAt.UTC()
 	group.Representative = representative
 	return group, nil
+}
+
+type LibraryTotals struct {
+	Total     int64 `json:"total"`
+	Attention int64 `json:"attention"`
+}
+
+func (s *Store) LibraryTotals(ctx context.Context) (LibraryTotals, error) {
+	var result LibraryTotals
+	err := s.database.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE attention) FROM (
+ SELECT releases.group_id,bool_or(EXISTS(SELECT FROM catalog_attention_reviews a WHERE a.release_id=releases.id AND NOT a.reviewed)) attention
+ FROM releases WHERE `+releasesql.ReleaseVisiblePredicate+` GROUP BY releases.group_id) groups`).Scan(&result.Total, &result.Attention)
+	return result, err
 }

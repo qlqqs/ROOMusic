@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -17,18 +19,107 @@ func (w *Writer) DiscoverReleaseMerges(ctx context.Context, external string, ver
 	if scope := w.matchTransaction; scope != nil {
 		return w.discoverReleaseMerges(ctx, scope.tx, external, version)
 	}
+	return w.refreshMergePairs(ctx, external, version, false)
+}
+
+type mergeInputs struct {
+	revision int64
+	items    string
+}
+
+// 项的行版本覆盖领取、解决、续排；目录版本覆盖成员、对应、结构和证据。
+func readMergeInputs(ctx context.Context, tx *sql.Tx, external string) (mergeInputs, error) {
+	var m mergeInputs
+	err := tx.QueryRowContext(ctx, `SELECT catalog+indexes+merge_inputs,
+ coalesce((SELECT string_agg(id::text || ':' || xmin::text,',' ORDER BY id)
+ FROM curation_pending_items WHERE kind='release_merge' AND merge_external_id=$1),'')
+ FROM catalog_read_versions WHERE id`, external).Scan(&m.revision, &m.items)
+	return m, err
+}
+
+func (w *Writer) refreshMergePairs(ctx context.Context, external string, version int16, patrol bool) error {
+	for {
+		read, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return err
+		}
+		before, err := readMergeInputs(ctx, read, external)
+		var unchanged bool
+		if err == nil && patrol {
+			err = read.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_merge_patrol
+ WHERE external_id=$1 AND revision=$2 AND item_versions=$3 AND rule_version=$4)`, external, before.revision, before.items, version).Scan(&unchanged)
+		}
+		if err != nil || unchanged {
+			read.Rollback()
+			return err
+		}
+		pairs, err := w.previewMergePairs(ctx, read, external)
+		var plan string
+		if err == nil {
+			var configured bool
+			configured, err = MatchModelConfigured(ctx, read)
+			digests := []string{strconv.FormatBool(configured)}
+			for _, p := range pairs {
+				digests = append(digests, p.inputDigest())
+			}
+			plan = operations.Fingerprint(digests)
+		}
+		read.Rollback()
+		if err != nil {
+			return err
+		}
+		if len(pairs) == 0 && before.items == "" {
+			return nil
+		}
+		// 其他组的写入可能推进目录版本，本组预览与待定项均未变化时只更新巡检标记。
+		if patrol {
+			result, err := w.db.ExecContext(ctx, `UPDATE curation_merge_patrol SET revision=$2
+ WHERE external_id=$1 AND revision<=$2 AND item_versions=$3 AND rule_version=$4 AND plan_digest=$5`, external, before.revision, before.items, version, plan)
+			if err != nil {
+				return err
+			}
+			n, err := result.RowsAffected()
+			if err != nil || n != 0 {
+				return err
+			}
+		}
+		retry, err := w.commitMergePreview(ctx, external, version, before, pairs, plan)
+		if err != nil || !retry {
+			return err
+		}
+	}
+}
+
+func (w *Writer) commitMergePreview(ctx context.Context, external string, version int16, before mergeInputs, pairs []ReleaseMergeEvidence, plan string) (bool, error) {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	if err = governance.LockCatalogWrites(ctx, tx); err != nil {
-		return err
+		return false, err
 	}
-	if err = w.discoverReleaseMerges(ctx, tx, external, version); err != nil {
-		return err
+	fresh, err := readMergeInputs(ctx, tx, external)
+	if err != nil {
+		return false, err
 	}
-	return tx.Commit()
+	if fresh != before {
+		return true, nil
+	}
+	if err = w.saveMergePairs(ctx, tx, external, version, pairs); err != nil {
+		return false, err
+	}
+	after, err := readMergeInputs(ctx, tx, external)
+	if err != nil {
+		return false, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO curation_merge_patrol(external_id,revision,item_versions,rule_version,plan_digest)
+ VALUES ($1,$2,$3,$4,$5) ON CONFLICT(external_id) DO UPDATE SET revision=excluded.revision,
+ item_versions=excluded.item_versions,rule_version=excluded.rule_version,plan_digest=excluded.plan_digest`, external, before.revision, after.items, version, plan)
+	if err != nil {
+		return false, err
+	}
+	return false, tx.Commit()
 }
 
 func orderedMergeReleases(ctx context.Context, tx *sql.Tx, ids []string) ([]string, error) {
@@ -53,29 +144,32 @@ func orderedMergeReleases(ctx context.Context, tx *sql.Tx, ids []string) ([]stri
 }
 
 func (w *Writer) discoverReleaseMerges(ctx context.Context, tx *sql.Tx, external string, version int16) error {
-	ids, err := ObjectsLinkedTo(ctx, tx, "musicbrainz", "release", external)
+	pairs, err := w.previewMergePairs(ctx, tx, external)
 	if err != nil {
 		return err
 	}
-	// 已结束项留下续排标志，重启或人工并入后同样可以推进下一对。
-	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET evidence=evidence-'queued'
- WHERE kind='release_merge' AND status='resolved' AND evidence->>'external_id'=$1 AND evidence ? 'queued'`, external); err != nil {
-		return err
+	return w.saveMergePairs(ctx, tx, external, version, pairs)
+}
+
+func (w *Writer) previewMergePairs(ctx context.Context, tx *sql.Tx, external string) ([]ReleaseMergeEvidence, error) {
+	ids, err := ObjectsLinkedTo(ctx, tx, "musicbrainz", "release", external)
+	if err != nil {
+		return nil, err
 	}
 	var ordered []string
 	if len(ids) > 1 {
 		ordered, err = orderedMergeReleases(ctx, tx, ids)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, ordered, w.ArtworkExists)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	members, err := releaseMergeMembers(ctx, tx, ordered, entries)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ordered = slices.DeleteFunc(ordered, func(id string) bool { return members[id].OperationID == "" || members[id].RecordingCount == 0 })
 	var pairs []ReleaseMergeEvidence
@@ -86,7 +180,7 @@ func (w *Writer) discoverReleaseMerges(ctx context.Context, tx *sql.Tx, external
 			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE target_type='release'
     AND target_id=$1 AND kind='release_merge' AND resolution='suggestion_recorded' AND input_digest=$2)`, p.Target.ReleaseID, p.inputDigest()).Scan(&finished)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if finished {
 				continue
@@ -99,17 +193,27 @@ func (w *Writer) discoverReleaseMerges(ctx context.Context, tx *sql.Tx, external
 				continue
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			pairs = append(pairs, p)
 		}
+	}
+	return pairs, nil
+}
+
+func (w *Writer) saveMergePairs(ctx context.Context, tx *sql.Tx, external string, version int16, pairs []ReleaseMergeEvidence) error {
+	var err error
+	// 已结束项留下续排标志，重启或人工并入后同样可以推进下一对。
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET evidence=evidence-'queued'
+ WHERE kind='release_merge' AND status='resolved' AND merge_external_id=$1 AND evidence ? 'queued'`, external); err != nil {
+		return err
 	}
 	var target string
 	if len(pairs) > 0 {
 		target = pairs[0].Target.ReleaseID
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='superseded',resolved_at=now(),updated_at=now(),evidence=evidence-'queued'
- WHERE kind='release_merge' AND status<>'resolved' AND evidence->>'external_id'=$1 AND target_id::text<>$2`, external, target); err != nil {
+ WHERE kind='release_merge' AND status<>'resolved' AND merge_external_id=$1 AND target_id::text<>$2`, external, target); err != nil {
 		return err
 	}
 	if len(pairs) == 0 {
@@ -166,7 +270,13 @@ func (w *Writer) discoverReleaseMerges(ctx context.Context, tx *sql.Tx, external
 }
 
 func (w *Writer) AdvanceReleaseMergeQueues(ctx context.Context, version int16) error {
-	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT evidence->>'external_id' FROM curation_pending_items WHERE kind='release_merge' AND (status<>'resolved' OR evidence ? 'queued') AND evidence ? 'external_id' ORDER BY 1`)
+	rows, err := w.db.QueryContext(ctx, `WITH groups AS (
+ SELECT merge_external_id AS external_id,string_agg(id::text || ':' || xmin::text,',' ORDER BY id) AS items
+ FROM curation_pending_items WHERE kind='release_merge' AND merge_external_id IS NOT NULL GROUP BY merge_external_id
+ HAVING bool_or(status<>'resolved' OR merge_queued))
+ SELECT g.external_id FROM groups g CROSS JOIN catalog_read_versions v WHERE NOT EXISTS(
+ SELECT FROM curation_merge_patrol p WHERE p.external_id=g.external_id AND p.rule_version=$1 AND
+ p.revision=v.catalog+v.indexes+v.merge_inputs AND p.item_versions=g.items) ORDER BY 1`, version)
 	if err != nil {
 		return err
 	}
@@ -183,7 +293,7 @@ func (w *Writer) AdvanceReleaseMergeQueues(ctx context.Context, version int16) e
 		return err
 	}
 	for _, id := range ids {
-		if err := w.DiscoverReleaseMerges(ctx, id, version); err != nil {
+		if err := w.refreshMergePairs(ctx, id, version, true); err != nil {
 			return err
 		}
 	}

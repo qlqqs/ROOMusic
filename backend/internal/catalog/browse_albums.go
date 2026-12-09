@@ -3,7 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,15 +41,21 @@ type BrowseAlbum struct {
 }
 
 // 默认版本的筛选先于年份、流派和分页，避免其它版本的标签改变一张专辑的归属。
-const browseReleases = `representatives AS (
+const browseReleases = browseRepresentativeSelect + browseRepresentativeOrder
+const artistBrowseReleases = browseRepresentativeSelect + ` AND releases.group_id IN (SELECT group_id FROM artist_participation WHERE present)` + browseRepresentativeOrder
+const browseRepresentativeSelect = `representatives AS (
  SELECT DISTINCT ON (releases.group_id) releases.id,releases.group_id,` + releasesql.AlbumTitleProjection + ` AS title,
  COALESCE(NULLIF(releases.album_artist,''),releases.artist) AS artist,releases.genres,NULLIF(releases.year,0) AS year,
  min(releases.created_at) OVER (PARTITION BY releases.group_id) AS added_at
- FROM ` + releasesql.ReleaseSource + ` WHERE ` + releasesql.ReleaseVisiblePredicate + `
- ORDER BY releases.group_id,` + releasesql.ReleaseGroupMemberOrder + `)`
+ FROM ` + releasesql.ReleaseSource + ` WHERE ` + releasesql.ReleaseVisiblePredicate
+const browseRepresentativeOrder = ` ORDER BY releases.group_id,` + releasesql.ReleaseGroupMemberOrder + `)`
 
 func browseRead[T any](ctx context.Context, s *Store, read func(*Store) (T, error)) (T, error) {
-	return ReadSnapshot(ctx, s, func(q Queryer) (T, error) { return read(NewStore(q)) })
+	return ReadSnapshot(ctx, s, func(q Queryer) (T, error) {
+		snapshot := NewStore(q)
+		snapshot.browseCache = s.browseCache
+		return read(snapshot)
+	})
 }
 
 func (s *Store) ListBrowseAlbums(ctx context.Context, p BrowseAlbumParams) ([]BrowseAlbum, error) {
@@ -63,40 +69,11 @@ func (s *Store) ListBrowseAlbums(ctx context.Context, p BrowseAlbumParams) ([]Br
 }
 
 func (s *Store) browseAlbumIDs(ctx context.Context, p BrowseAlbumParams) ([]string, error) {
-	order := `catalog_list_sort_key(r.title) COLLATE "C",r.group_id`
-	filter, joins := "", ""
-	args := []any{p.Limit, p.Offset}
-	switch p.Sort {
-	case "", BrowseAlbumSortTitle:
-	case BrowseAlbumSortNewest:
-		order = "r.added_at DESC,r.group_id DESC"
-	case BrowseAlbumSortRandom:
-		order = "hashtextextended(r.group_id::text,$3),r.group_id"
-		args = append(args, p.Seed)
-	case BrowseAlbumSortGenre:
-		filter = " WHERE $3=ANY(r.genres)"
-		args = append(args, p.Genre)
-	case BrowseAlbumSortYear:
-		if p.FromYear == nil || p.ToYear == nil {
-			return nil, fmt.Errorf("missing album year range")
-		}
-		from, to := *p.FromYear, *p.ToYear
-		if from > to {
-			order = "r.year DESC," + order
-		} else {
-			order = "r.year," + order
-		}
-		filter = " WHERE r.year BETWEEN $3 AND $4"
-		args = append(args, min(from, to), max(from, to))
-	case BrowseAlbumSortArtist:
-		joins = ` LEFT JOIN LATERAL (SELECT p.list_sort_key FROM artist_effective_credits c
- JOIN artist_profiles p ON p.artist_id=c.artist_id WHERE c.release_id=r.id AND c.role IN ('album_artist','release_artist')
- AND ` + releasesql.ArtistRefsReady + ` ORDER BY (c.role='album_artist') DESC,c.position,c.artist_id LIMIT 1) a ON true`
-		order = `COALESCE(a.list_sort_key,catalog_list_sort_key(r.artist)) COLLATE "C",` + order
-	default:
-		return nil, fmt.Errorf("unsupported album sort")
+	library, err := s.browseLibrary(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return s.artistIDs(ctx, "WITH "+browseReleases+" SELECT r.group_id::text FROM representatives r"+joins+filter+" ORDER BY "+order+" LIMIT $1 OFFSET $2", args...)
+	return library.albumPage(p)
 }
 
 // LoadBrowseAlbums 依输入顺序批量返回可见专辑；同一快照内补齐时长、流派和外部标识。
@@ -174,23 +151,10 @@ type GenreCount struct {
 
 func (s *Store) ListGenres(ctx context.Context) ([]GenreCount, error) {
 	return browseRead(ctx, s, func(snapshot *Store) ([]GenreCount, error) {
-		rows, err := snapshot.database.QueryContext(ctx, "WITH "+browseReleases+`
- SELECT g.name,count(DISTINCT r.group_id),count(t.id)
- FROM representatives r CROSS JOIN LATERAL (SELECT DISTINCT unnest(r.genres) AS name) g
- JOIN media m ON m.release_id=r.id JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
- GROUP BY g.name ORDER BY lower(g.name) COLLATE "C",g.name COLLATE "C"`)
+		library, err := snapshot.browseLibrary(ctx)
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		result := []GenreCount{}
-		for rows.Next() {
-			var g GenreCount
-			if err := rows.Scan(&g.Name, &g.AlbumCount, &g.SongCount); err != nil {
-				return nil, err
-			}
-			result = append(result, g)
-		}
-		return result, rows.Err()
+		return slices.Clone(library.genres), nil
 	})
 }
