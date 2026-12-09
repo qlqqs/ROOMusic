@@ -88,7 +88,7 @@ func (w *Writer) ApplyLyrics(ctx context.Context, request LyricsRequest) (Extern
 		if err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
+		if err := release.RefreshLyrics(ctx, id); err != nil {
 			return operations.Outcome{}, err
 		}
 		after := lyricsState{id, title, lyricsValue{identity, hash, parsed.Kind, len(parsed.Lines)}}
@@ -153,7 +153,7 @@ func (k lyricsKind) Revert(ctx context.Context, tx *sql.Tx, id string, original 
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := governance.RefreshFieldLayers(ctx, tx, []string{release.ID()}); err != nil {
+	if err := release.RefreshWithdrawnLyrics(ctx, trackID); err != nil {
 		return operations.Outcome{}, err
 	}
 	out, err := externalOutcome(ctx, release, original.After, change.emptyState)

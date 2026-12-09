@@ -14,6 +14,8 @@ import (
 )
 
 type fieldStorage struct {
+	batch      *AutoFieldBatch
+	operation  string
 	tx         *sql.Tx
 	target, id string
 	keys       map[string]LayerField

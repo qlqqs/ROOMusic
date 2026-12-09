@@ -450,11 +450,7 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		}
 		return err
 	}
-	var q operations.Queryer = m.db
-	if opt.selectionTx != nil {
-		q = opt.selectionTx
-	}
-	group, err := writeMatch(ctx, q, m.writer, p, write, &out.OperationIDs)
+	group, err := writeMatch(ctx, m.writer, p, write, &out.OperationIDs)
 	if err != nil {
 		return MatchApplied{}, err
 	}

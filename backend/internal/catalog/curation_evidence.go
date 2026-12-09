@@ -213,6 +213,30 @@ func LoadCurationEvidence(ctx context.Context, q Queryer, releaseIDs []string, a
 	return result, nil
 }
 
+// LoadLyricsEvidence 在当前快照中只读取目标曲目的歌词输入。
+func LoadLyricsEvidence(ctx context.Context, tx *sql.Tx, release, track string, checkStale bool) (map[string]CurationEvidence, error) {
+	ids := []string{release}
+	entries, err := curationHeaders(ctx, tx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err = loadCurationTrackRows(ctx, tx, ids, entries, true, track); err != nil {
+		return nil, err
+	}
+	if err = loadPluginMedia(ctx, tx, ids, entries); err != nil {
+		return nil, err
+	}
+	if err = loadCurationSuppressions(ctx, tx, ids, entries); err != nil {
+		return nil, err
+	}
+	if checkStale {
+		if err = loadStaleFields(ctx, tx, ids, entries); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
+}
+
 // 发行的外部专辑身份来自写入当前对应的操作，旧的无操作对应没有该证据。
 const curationReleaseLinkJoin = `
  LEFT JOIN external_links rl ON rl.source='musicbrainz' AND rl.object_type='release' AND rl.object_id=releases.id
@@ -478,10 +502,22 @@ var curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,co
  LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id
  LEFT JOIN track_external_lyrics el ON el.track_id=t.id
  LEFT JOIN external_links tl ON tl.source='musicbrainz' AND tl.object_type='track' AND tl.object_id=t.id
- WHERE m.release_id=ANY($1::uuid[]) ORDER BY m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
+ WHERE m.release_id=ANY($1::uuid[])`
+
+const curationTrackOrder = ` ORDER BY m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
 
 func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence, withDetails bool) error {
-	rows, err := q.QueryContext(ctx, curationTrackSQL, ids, withDetails)
+	return loadCurationTrackRows(ctx, q, ids, result, withDetails, "")
+}
+
+func loadCurationTrackRows(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence, withDetails bool, track string) error {
+	query := curationTrackSQL
+	args := []any{ids, withDetails}
+	if track != "" {
+		query += " AND t.id=$3::uuid"
+		args = append(args, track)
+	}
+	rows, err := q.QueryContext(ctx, query+curationTrackOrder, args...)
 	if err != nil {
 		return err
 	}

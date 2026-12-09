@@ -92,7 +92,7 @@ func (u *unit) write(ctx context.Context, step string, write func(batch, key str
 	w := u.w
 	if !u.checked {
 		// 网络查询期间可能完成了扫描或人工修正，写入前使用当前证据核对本次请求。
-		entries, err := w.writer.LoadCurationEvidence(ctx, []string{u.releaseID})
+		entries, err := u.writeEvidence(ctx)
 		if err != nil {
 			return err
 		}
@@ -110,6 +110,47 @@ func (u *unit) write(ctx context.Context, step string, write func(batch, key str
 		return err
 	}
 	return u.writeInBatch(ctx, step, write)
+}
+
+// 整批使用同一代的原步骤键，只有所有字段都提交之后才轮换批次。
+func (u *unit) writeFields(ctx context.Context, apply func(context.Context, *curation.Writer, matchStep) error) error {
+	return u.write(ctx, "match_fields", func(batch, _ string) error {
+		step := func(ctx context.Context, name string, write func(string, string) error) error {
+			err := u.checkFixedReplay(ctx, name, write(batch, u.key(name)))
+			if failureCode(err) == "nothing_to_apply" {
+				return nil
+			}
+			return err
+		}
+		return apply(ctx, u.w.writer, step)
+	})
+}
+
+func (u *unit) writeEvidence(ctx context.Context) (map[string]catalog.CurationEvidence, error) {
+	if u.subject != "lyrics" {
+		return u.w.writer.LoadCurationEvidence(ctx, []string{u.releaseID})
+	}
+	return u.w.writer.LoadLyricsEvidence(ctx, u.releaseID, u.id)
+}
+
+func (u *unit) checkFixedReplay(ctx context.Context, step string, err error) error {
+	// 同代回填可能已完成对应和部分合并后中断。重算的署名会解析到新身份，
+	// 仅当原步骤确已提交时继续合并，其余幂等冲突仍交给调用方。
+	if failureCode(err) == "idempotency_conflict" && u.fixedGeneration && step == "artist_links" {
+		var completed bool
+		lookupErr := u.w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operations o
+ JOIN curation_settings s ON s.id=1 AND s.enabled_by=o.actor_id
+ WHERE o.idempotency_key=$1 AND o.operation_type='external_link' AND o.target_type='release'
+ AND o.target_id=$2 AND o.after_state->>'method'='artist_credit' AND o.after_state->>'source'='musicbrainz'
+ AND o.origin->>'provider_kind'='source' AND o.origin->>'source'='curation')`, u.key(step), u.releaseID).Scan(&completed)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if completed {
+			err = nil
+		}
+	}
+	return err
 }
 
 // 领取、轮换和记账在同一批次锁内完成，网络取证在锁外。
@@ -130,23 +171,7 @@ func (u *unit) writeInBatch(ctx context.Context, step string, write func(batch, 
 		}
 		w.batch, w.batchStarted = b, w.opts.Now()
 	}
-	err := write(w.batch.ID, u.key(step))
-	// 同代回填可能已完成对应和部分合并后中断。重算的署名会解析到新身份，
-	// 仅当原步骤确已提交时继续合并，其余幂等冲突仍交给调用方。
-	if failureCode(err) == "idempotency_conflict" && u.fixedGeneration && step == "artist_links" {
-		var completed bool
-		lookupErr := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operations o
- JOIN curation_settings s ON s.id=1 AND s.enabled_by=o.actor_id
- WHERE o.idempotency_key=$1 AND o.operation_type='external_link' AND o.target_type='release'
- AND o.target_id=$2 AND o.after_state->>'method'='artist_credit' AND o.after_state->>'source'='musicbrainz'
- AND o.origin->>'provider_kind'='source' AND o.origin->>'source'='curation')`, u.key(step), u.releaseID).Scan(&completed)
-		if lookupErr != nil {
-			return lookupErr
-		}
-		if completed {
-			err = nil
-		}
-	}
+	err := u.checkFixedReplay(ctx, step, write(w.batch.ID, u.key(step)))
 	if failureCode(err) == "idempotency_conflict" && !u.fixedGeneration {
 		u.generation++
 		err = write(w.batch.ID, u.key(step))

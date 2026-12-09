@@ -453,7 +453,7 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 			}
 			return err
 		}
-		group, err := writeMatch(ctx, tx, writer, p, write, nil)
+		group, err := writeMatch(ctx, writer, p, write, nil)
 		if err != nil {
 			return err
 		}

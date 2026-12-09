@@ -111,10 +111,19 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 		if err != nil {
 			return err
 		}
-		before, err = catalog.LoadCurationEvidence(ctx, tx, clueIDs)
+		var missing []string
+		for _, id := range clueIDs {
+			if _, ok := entries[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		before, err = catalog.LoadCurationEvidence(ctx, tx, missing)
 		if err != nil {
 			return err
 		}
+	}
+	if before != nil {
+		maps.Copy(before, entries)
 	}
 	for _, key := range changes {
 		item, exists := current[key]
@@ -136,10 +145,7 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			return err
 		}
 	}
-	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
-		return err
-	}
-	if err := governance.RefreshFieldLayers(ctx, tx, slices.Sorted(maps.Keys(changed))); err != nil {
+	if err := refreshCorrectionFields(ctx, tx, owners, slices.Sorted(maps.Keys(changed))); err != nil {
 		return err
 	}
 	if len(clueIDs) == 0 {
@@ -159,6 +165,11 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 
 // PruneCorrectionScopes 在最后一个成员也已不可见时撤下该范围和依赖它的操作。
 func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
+	const obsolete = `NOT EXISTS(SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`
+	var pending bool
+	if err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_scopes WHERE `+obsolete+`)`).Scan(&pending); err != nil || !pending {
+		return err
+	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -167,29 +178,29 @@ func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
-	members, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes
- WHERE NOT EXISTS(SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`)
+	rows, err := tx.QueryContext(ctx, `DELETE FROM curation_correction_scopes WHERE `+obsolete+` RETURNING coalesce(operation_id::text,''),to_json(release_ids)`)
 	if err != nil {
 		return err
 	}
-	changed, err := correctionIDs(members)
-	if err != nil {
+	var owners, changed []string
+	defer rows.Close()
+	for rows.Next() {
+		var owner string
+		var raw []byte
+		var members []string
+		if err := rows.Scan(&owner, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &members); err != nil {
+			return err
+		}
+		owners = append(owners, owner)
+		changed = append(changed, members...)
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `WITH removed AS (
- DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))
- RETURNING operation_id) SELECT operation_id::text FROM removed WHERE operation_id IS NOT NULL`)
-	if err != nil {
-		return err
-	}
-	owners, err := correctionIDs(rows)
-	if err != nil {
-		return err
-	}
-	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
-		return err
-	}
-	if err := governance.RefreshFieldLayers(ctx, tx, changed); err != nil {
+	if err := refreshCorrectionFields(ctx, tx, owners, changed); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -209,47 +220,48 @@ func correctionIDs(rows *sql.Rows) ([]string, error) {
 }
 
 // 范围换轮或撤销后，旧操作涉及的发行和曲目也需要重算。
-func refreshCorrectionFieldOwners(ctx context.Context, tx *sql.Tx, owners []string, release string) error {
-	owners = slices.DeleteFunc(owners, func(s string) bool { return s == "" })
+func correctionFieldOwners(ctx context.Context, tx *sql.Tx, owners []string) (governance.FieldChanges, error) {
+	var changes governance.FieldChanges
+	owners = slices.DeleteFunc(owners, func(id string) bool { return id == "" })
 	if len(owners) == 0 {
-		return nil
+		return changes, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.release_id::text,coalesce(v.track_id::text,'')
- FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[])
- AND ($2='' OR v.release_id=nullif($2,'')::uuid) ORDER BY 1,2`, owners, release)
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release_id,coalesce(track_id::text,''),field
+    FROM curation_correction_values WHERE operation_id=ANY($1::uuid[]) AND withdrawn_by IS NULL`, owners)
+	if err != nil {
+		return changes, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var release, track, field string
+		if err := rows.Scan(&release, &track, &field); err != nil {
+			return changes, err
+		}
+		if IsRoleCreditField(field) {
+			field = "role_credits"
+		}
+		changes.Add(release, track, field)
+	}
+	return changes, rows.Err()
+}
+
+func refreshCorrectionFields(ctx context.Context, tx *sql.Tx, owners, releases []string) error {
+	changes, err := correctionFieldOwners(ctx, tx, owners)
 	if err != nil {
 		return err
 	}
-	releaseIDs, trackIDs := map[string]bool{}, map[string]bool{}
-	for rows.Next() {
-		var id, t string
-		if err = rows.Scan(&id, &t); err != nil {
-			rows.Close()
-			return err
-		}
-		releaseIDs[id] = true
-		if t != "" {
-			trackIDs[t] = true
-		}
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	changes.Releases = append(changes.Releases, releases...)
+	return publishCorrectionFields(ctx, tx, changes)
+}
+
+func publishCorrectionFields(ctx context.Context, tx *sql.Tx, changes governance.FieldChanges) error {
+	if err := changes.Refresh(ctx, tx); err != nil {
 		return err
 	}
-	for _, id := range slices.Sorted(maps.Keys(releaseIDs)) {
-		if err = governance.RefreshReleaseFields(ctx, tx, id); err != nil {
-			return err
-		}
-		if err = refreshFieldArtistLinks(ctx, tx, id, "", nil); err != nil {
-			return err
-		}
+	if len(changes.ArtistReleases) == 0 {
+		return nil
 	}
-	for _, id := range slices.Sorted(maps.Keys(trackIDs)) {
-		if err = governance.RefreshTrackFields(ctx, tx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return refreshFieldArtistLinks(ctx, tx, changes.ArtistReleases, "", nil)
 }
 
 type CorrectionClaim struct {

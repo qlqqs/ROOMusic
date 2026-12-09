@@ -213,6 +213,52 @@ func addUnoccupiedLink(ctx context.Context, tx *sql.Tx, l Link) (string, string,
 	return "occupied", existing, nil
 }
 
+type linkDecision struct{ skip, existing string }
+
+// 插入与拆分署名接管共用一条语句；其余已占用的对应保留原写入者。
+func addLinkBatch(ctx context.Context, tx *sql.Tx, links []LinkIntent, source, method, confidence, operation string) (map[string]linkDecision, error) {
+	type entry struct {
+		LinkIntent
+		Name string `json:"name"`
+		Hash string `json:"hash"`
+	}
+	entries := make([]entry, len(links))
+	for i, l := range links {
+		entries[i] = entry{l, l.ArtistPrimaryName, (externalIdentity{source, l.ExternalID}).identityHash()}
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `WITH inputs AS (
+     SELECT i.*,s.target_id IS NOT NULL blocked FROM jsonb_to_recordset($1::jsonb) i(object_type text,object_id uuid,external_id text,name text,hash text)
+     LEFT JOIN curation_suppressions s ON (s.target_type,s.target_id,s.subject,s.value_hash)=(i.object_type,i.object_id,'external_link',i.hash)
+    ), written AS (
+     INSERT INTO external_links AS l(id,source,object_type,object_id,external_id,method,confidence,operation_id,artist_primary_name)
+     SELECT gen_random_uuid(),$2,object_type,object_id,external_id,$3,$4,$5::uuid,nullif(name,'') FROM inputs WHERE NOT blocked ORDER BY object_type,object_id
+     ON CONFLICT(source,object_type,object_id) DO UPDATE SET method=excluded.method,operation_id=excluded.operation_id
+     WHERE l.source='musicbrainz' AND l.object_type='artist' AND l.external_id=excluded.external_id AND l.method='split_credit' AND excluded.method<>'split_credit'
+     RETURNING l.object_type,l.object_id
+    ) SELECT i.object_type,i.object_id,CASE WHEN i.blocked THEN 'suppressed' WHEN w.object_id IS NOT NULL THEN ''
+      WHEN l.external_id=i.external_id THEN 'unchanged' ELSE 'occupied' END,coalesce(l.external_id,'')
+    FROM inputs i LEFT JOIN written w USING(object_type,object_id)
+    LEFT JOIN external_links l ON l.source=$2 AND l.object_type=i.object_type AND l.object_id=i.object_id`, data, source, method, confidence, operation)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]linkDecision, len(links))
+	for rows.Next() {
+		var kind, id string
+		var d linkDecision
+		if err := rows.Scan(&kind, &id, &d.skip, &d.existing); err != nil {
+			return nil, err
+		}
+		out[kind+":"+id] = d
+	}
+	return out, rows.Err()
+}
+
 func (w *Writer) ApplyLinks(ctx context.Context, request LinkRequest) (LinkApplied, error) {
 	return w.applyLinks(ctx, nil, request)
 }
@@ -295,18 +341,19 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 				return operations.Outcome{}, err
 			}
 		}
+		decisions, err := addLinkBatch(ctx, tx, links, external, request.Method, request.Confidence, operationID)
+		if err != nil {
+			return operations.Outcome{}, err
+		}
 		var linkedArtists []string
 		for _, intent := range links {
-			l := Link{ArtistPrimaryName: intent.ArtistPrimaryName, Source: external, ObjectType: intent.ObjectType, ObjectID: intent.ObjectID, ExternalID: intent.ExternalID, Method: request.Method, Confidence: request.Confidence, OperationID: operationID}
-			skip, existing, err := addUnoccupiedLink(ctx, tx, l)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
+			decision := decisions[intent.key()]
+			skip, existing := decision.skip, decision.existing
 			if skip != "" {
 				if (request.RequireAll || request.Source.Kind == "model" || intent.ObjectType == "release_group_match") && skip != "unchanged" {
-					message := i18n.Tf("对象 %s 已对应外部编号 %s，本次选择的编号为 %s", "Item %s is already matched to external ID %s. You selected ID %s", l.ObjectID, existing, l.ExternalID)
+					message := i18n.Tf("对象 %s 已对应外部编号 %s，本次选择的编号为 %s", "Item %s is already matched to external ID %s. You selected ID %s", intent.ObjectID, existing, intent.ExternalID)
 					if skip == "suppressed" {
-						message = i18n.Tf("对象 %s 与外部编号 %s 的对应已忽略。", "The match between item %s and external ID %s is ignored.", l.ObjectID, l.ExternalID)
+						message = i18n.Tf("对象 %s 与外部编号 %s 的对应已忽略。", "The match between item %s and external ID %s is ignored.", intent.ObjectID, intent.ExternalID)
 					}
 					return operations.Outcome{}, operations.Conflict(skip, message)
 				}

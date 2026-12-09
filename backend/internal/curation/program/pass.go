@@ -389,7 +389,12 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 		return err
 	}
 	defer tx.Rollback()
-	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{e.ID}, w.writer.ArtworkExists)
+	var entries map[string]catalog.CurationEvidence
+	if state.Subject == "lyrics" {
+		entries, err = catalog.LoadLyricsEvidence(ctx, tx, e.ID, state.TargetID, false)
+	} else {
+		entries, err = catalog.LoadCurationEvidence(ctx, tx, []string{e.ID}, w.writer.ArtworkExists)
+	}
 	if err != nil {
 		return err
 	}
@@ -506,9 +511,13 @@ func afterMedia(before, after catalog.CurationEvidence, subject, id string) cata
 		before.ExternalArtwork, before.ArtworkFile = after.ExternalArtwork, after.ArtworkFile
 	} else {
 		before.Tracks = slices.Clone(before.Tracks)
-		for i, t := range before.Tracks {
-			if t.ID == id && i < len(after.Tracks) && after.Tracks[i].ID == id {
-				before.Tracks[i].ExternalLyrics = after.Tracks[i].ExternalLyrics
+		target := slices.IndexFunc(after.Tracks, func(t catalog.CurationTrack) bool { return t.ID == id })
+		if target >= 0 {
+			for i, t := range before.Tracks {
+				if t.ID == id {
+					before.Tracks[i].ExternalLyrics = after.Tracks[target].ExternalLyrics
+					break
+				}
 			}
 		}
 	}

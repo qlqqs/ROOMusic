@@ -109,19 +109,21 @@ func (t *LockedAutoTrack) replace(ctx context.Context, next map[string]*ownedAut
 	if _, err := t.tx.ExecContext(ctx, `UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1`, t.ReleaseID()); err != nil {
 		return operations.Outcome{}, err
 	}
-	_, artist := next["artist"]
-	if err := refreshGovernedTrack(ctx, t.tx, t.ReleaseID(), t.state.TrackID, artist); err != nil {
-		return operations.Outcome{}, err
-	}
-	after, err := NewStore(t.tx).loadTrackCorrectionState(ctx, t.state.TrackID, false)
+	final, err := t.finishFields(ctx, t.ReleaseID(), t.state.TrackID, next, func() (any, error) {
+		after, err := NewStore(t.tx).loadTrackCorrectionState(ctx, t.state.TrackID, false)
+		if err != nil {
+			return nil, err
+		}
+		nextState := trackAutoSnapshot(after, next, nil)
+		if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, nextState.Fields); err != nil {
+			return nil, err
+		}
+		return nextState, nil
+	})
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	nextState := trackAutoSnapshot(after, next, nil)
-	if _, err := loadAdditionalEffective(ctx, t.tx, t.ReleaseID(), t.state.TrackID, nextState.Fields); err != nil {
-		return operations.Outcome{}, err
-	}
-	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: before, After: nextState}, nil
+	return operations.Outcome{TargetType: operations.TargetRelease, TargetID: t.ReleaseID(), ExpectedRevision: t.releaseRevision, ResultRevision: t.releaseRevision + 1, Before: before, After: final}, nil
 }
 
 func (t *LockedAutoTrack) ScanBasis(ctx context.Context) (map[string]json.RawMessage, error) {

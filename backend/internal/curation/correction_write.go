@@ -201,7 +201,11 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 	if err != nil {
 		return err
 	}
-	rebuilt, err := loadFillScopes(ctx, tx, ids, nil, nil)
+	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	rebuilt, err := loadFillScopes(ctx, tx, ids, beforeEvidence, nil)
 	if err != nil {
 		return err
 	}
@@ -209,7 +213,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return i.ID == original.ID && i.Digest == original.Digest && i.Digest == digest && slices.Equal(fillMembers(i), ids)
 	})
 	if pos < 0 {
-		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
+		if err = projectCorrectionItems(ctx, tx, ids, beforeEvidence, rebuilt); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
@@ -226,7 +230,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		}
 	}
 	checks := CheckFillAnswers(item, answers)
-	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
+	err = storeCheckedCorrection(ctx, tx, item, checks, beforeEvidence, correctionCompletion{
 		actor: actor, batch: batch, model: model, operationKey: DerivedKey(run, item.ID),
 		previousOwner: previousOwner, compare: redo, modelAttempt: true,
 	})
@@ -265,18 +269,15 @@ type correctionCompletion struct {
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
-func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, completion correctionCompletion) error {
+func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, beforeEvidence map[string]catalog.CurationEvidence, completion correctionCompletion) error {
 	ids := fillMembers(item)
-	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
-	if err != nil {
-		return err
-	}
+	unchanged := false
 	values := correctionWrites(item, checks)
 	checks = slices.DeleteFunc(checks, func(c FillCheck) bool { return c.omitted })
 	var owner string
 	if len(values) > 0 {
 		spec := operations.Spec{Type: correctionMode, ActorID: completion.actor, Key: completion.operationKey, BatchID: completion.batch, Fingerprint: operations.Fingerprint([]any{item.ID, item.Digest, checks}), Origin: &operations.Origin{Source: "curation", ProviderKind: "model", Provider: NormalizeProvider(completion.model), Mode: correctionMode}}
-		if err = checkExternalWriter(ctx, tx, spec); err != nil {
+		if err := checkExternalWriter(ctx, tx, spec); err != nil {
 			return err
 		}
 		compare := completion.compare && completion.previousOwner != ""
@@ -328,6 +329,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 		})
 		switch {
 		case errors.Is(err, errUnchangedCorrection):
+			unchanged = true
 			owner = completion.previousOwner
 		case err == nil, errors.Is(err, errNoCorrection):
 			owner = res.OperationID
@@ -346,10 +348,10 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err != nil {
 		return err
 	}
-	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
-		return err
+	if unchanged || completion.compare && owner == "" && completion.previousOwner == "" {
+		return updateCorrectionGate(ctx, tx)
 	}
-	if err = refreshCorrectionFieldOwners(ctx, tx, []string{completion.previousOwner, owner}, ""); err != nil {
+	if err = refreshCorrectionFields(ctx, tx, []string{completion.previousOwner, owner}, ids); err != nil {
 		return err
 	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)

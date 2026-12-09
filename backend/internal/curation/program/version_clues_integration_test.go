@@ -164,7 +164,7 @@ func TestPostgreSQLProgramRule116CorrectionClueRemovalQueuesRelease(t *testing.T
 			f.exec(t, `UPDATE curation_work_states SET needs_work=false,patrol_revision=$2 WHERE subject='release' AND target_id=$1`, id, state.PatrolRevision)
 			if name == "撤销修正" {
 				reverter := curation.NewReverter(f.db, curation.CorrectionOperations{Writer: f.writer})
-				result, err := reverter.RevertCorrections(ctx, f.adminID, uuid.New(), id, "synthetic")
+				result, err := reverter.RevertCorrections(ctx, f.adminID, uuid.New(), id, "", "synthetic")
 				requirePendingRefreshOK(t, err)
 				if result.Reverted != 1 || len(result.Skipped) != 0 {
 					t.Fatalf("应撤销唯一的模型修正操作：%+v", result)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -54,10 +55,46 @@ func (k CorrectionOperations) Describe(ctx context.Context, q operations.Queryer
 	}
 	return out, rows.Err()
 }
-func (k CorrectionOperations) Revert(ctx context.Context, tx *sql.Tx, id string, r operations.Record) (operations.Outcome, error) {
-	return k.withdraw(ctx, tx, id, r, "")
+
+type correctionRevertBatch struct {
+	fields governance.FieldChanges
+	before map[string]catalog.CurationEvidence
 }
-func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id string, record operations.Record, release string) (operations.Outcome, error) {
+
+func (b *correctionRevertBatch) publish(ctx context.Context, tx *sql.Tx) error {
+	if len(b.fields.Releases) == 0 {
+		return nil
+	}
+	if err := publishCorrectionFields(ctx, tx, b.fields); err != nil {
+		return err
+	}
+	ids := slices.Clone(b.fields.Releases)
+	slices.Sort(ids)
+	after, err := catalog.LoadCurationEvidence(ctx, tx, slices.Compact(ids))
+	if err != nil {
+		return err
+	}
+	return requeueCorrectionChanges(ctx, tx, b.before, after)
+}
+
+type batchCorrectionOperations struct {
+	CorrectionOperations
+	batch *correctionRevertBatch
+}
+
+func (k batchCorrectionOperations) Revert(ctx context.Context, tx *sql.Tx, id string, r operations.Record) (operations.Outcome, error) {
+	return k.withdraw(ctx, tx, id, r, "", k.batch)
+}
+
+func (k CorrectionOperations) Revert(ctx context.Context, tx *sql.Tx, id string, r operations.Record) (operations.Outcome, error) {
+	batch := new(correctionRevertBatch)
+	out, err := k.withdraw(ctx, tx, id, r, "", batch)
+	if err == nil {
+		err = batch.publish(ctx, tx)
+	}
+	return out, err
+}
+func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id string, record operations.Record, release string, batch *correctionRevertBatch) (operations.Outcome, error) {
 	var out operations.Outcome
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return out, err
@@ -106,7 +143,7 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 		}
 		return out, operations.Conflict("already_reverted", i18n.T("修正值已经撤销。", "The correction has already been undone."))
 	}
-	changedIDs := slices.Sorted(maps.Keys(targets))
+	changedIDs := slices.DeleteFunc(slices.Sorted(maps.Keys(targets)), func(id string) bool { _, loaded := batch.before[id]; return loaded })
 	before, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
 	if err != nil {
 		return out, err
@@ -150,16 +187,6 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_values v SET withdrawn_by=$2 WHERE v.operation_id=$1 AND `+correctionOwned+` AND ($3='' OR release_id=nullif($3,'')::uuid)`, record.ID, id, release); err != nil {
 		return out, err
 	}
-	if err = refreshCorrectionFieldOwners(ctx, tx, []string{record.ID}, release); err != nil {
-		return out, err
-	}
-	after, err := catalog.LoadCurationEvidence(ctx, tx, changedIDs)
-	if err != nil {
-		return out, err
-	}
-	if err = requeueCorrectionChanges(ctx, tx, before, after); err != nil {
-		return out, err
-	}
 	target := values[0].release
 	lock, err := governance.LockAutoReleaseForRevert(ctx, tx, target)
 	if err != nil {
@@ -167,14 +194,42 @@ func (k CorrectionOperations) withdraw(ctx context.Context, tx *sql.Tx, id strin
 	}
 	out, err = externalOutcome(ctx, lock, record.After, record.Before)
 	out.Response = map[string]string{"operation_id": id}
+	if err == nil {
+		if batch.before == nil {
+			batch.before = map[string]catalog.CurationEvidence{}
+		}
+		for id, e := range before {
+			if _, ok := batch.before[id]; !ok {
+				batch.before[id] = e
+			}
+		}
+		for _, v := range values {
+			field := v.field
+			if IsRoleCreditField(field) {
+				field = "role_credits"
+			}
+			batch.fields.Add(v.release, v.track, field)
+		}
+	}
 	return out, err
 }
 
-func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, requestID string) (RevertResult, error) {
+func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, cursor, requestID string) (RevertResult, error) {
 	out := RevertResult{Skipped: []SkippedRevert{}}
 	key, valid := operations.NormalizeKey(key)
 	if !valid || (release != "" && !uuid.Valid(release)) {
 		return out, operations.Invalid("invalid_input", i18n.T("撤销范围或请求标识无效。", "The scope for undoing changes or the request ID is invalid."))
+	}
+	pageKey := "0"
+	offset := 0
+	invalidCursor := operations.Invalid("invalid_input", i18n.T("撤销记录的分页参数无效。", "The pagination parameters for the undo history are invalid."))
+	if cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if release != "" || err != nil || n <= 0 || strconv.Itoa(n) != cursor {
+			return out, invalidCursor
+		}
+		offset = n
+		pageKey = cursor
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -182,12 +237,14 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 	}
 	defer tx.Rollback()
 	scope := "correction/" + release
-	if _, err = tx.ExecContext(ctx, `INSERT INTO curation_match_revert_receipts(actor_id,request_key,scope) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, actor, key, scope); err != nil {
+	insert, err := tx.ExecContext(ctx, `INSERT INTO curation_match_revert_receipts(actor_id,request_key,scope) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, actor, key, scope)
+	if err != nil {
 		return out, err
 	}
 	var saved string
 	var response []byte
-	if err = tx.QueryRowContext(ctx, `SELECT scope,pages->'result' FROM curation_match_revert_receipts WHERE actor_id=$1 AND request_key=$2 FOR UPDATE`, actor, key).Scan(&saved, &response); err != nil {
+	var processed int
+	if err = tx.QueryRowContext(ctx, `SELECT scope,processed,coalesce(pages->$3::text,CASE WHEN $3='0' THEN pages->'result' END) FROM curation_match_revert_receipts WHERE actor_id=$1 AND request_key=$2 FOR UPDATE`, actor, key, pageKey).Scan(&saved, &processed, &response); err != nil {
 		return out, err
 	}
 	if saved != scope {
@@ -197,12 +254,29 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 		err = json.Unmarshal(response, &out)
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id::text,EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=o.id AND `+correctionOwned+` AND v.release_id<>nullif($1,'')::uuid)
- FROM operations o WHERE o.operation_type='model_correction' AND EXISTS(SELECT FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id
- WHERE v.operation_id=o.id AND `+correctionOwned+` AND ($1='' OR v.release_id=nullif($1,'')::uuid)) ORDER BY o.created_at DESC,o.id DESC`, release)
+	if processed != offset {
+		return out, invalidCursor
+	}
+	inserted, err := insert.RowsAffected()
 	if err != nil {
 		return out, err
 	}
+	if inserted > 0 {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_match_revert_receipts SET match_ids=ARRAY(
+ SELECT o.id FROM operations o WHERE o.operation_type='model_correction' AND EXISTS(SELECT FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id
+ WHERE v.operation_id=o.id AND `+correctionOwned+` AND ($3='' OR v.release_id=nullif($3,'')::uuid)) ORDER BY o.created_at DESC,o.id DESC)
+ WHERE actor_id=$1 AND request_key=$2`, actor, key, release)
+		if err != nil {
+			return out, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(owner::text,''),EXISTS(SELECT FROM curation_correction_values v WHERE v.operation_id=owner AND `+correctionOwned+` AND v.release_id<>nullif($4,'')::uuid), cardinality(match_ids)
+ FROM curation_match_revert_receipts CROSS JOIN LATERAL unnest(match_ids[$3::int+1:CASE WHEN $4='' THEN $3::int+50 ELSE cardinality(match_ids) END]) WITH ORDINALITY p(owner,pos)
+ WHERE actor_id=$1 AND request_key=$2 ORDER BY pos`, actor, key, offset, release)
+	if err != nil {
+		return out, err
+	}
+	var total int
 	type candidate struct {
 		id      string
 		partial bool
@@ -210,22 +284,34 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 	var owners []candidate
 	for rows.Next() {
 		var c candidate
-		if err = rows.Scan(&c.id, &c.partial); err != nil {
+		if err = rows.Scan(&c.id, &c.partial, &total); err != nil {
 			rows.Close()
 			return out, err
 		}
-		owners = append(owners, c)
+		processed++
+		if c.id != "" {
+			owners = append(owners, c)
+		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
+	if offset > 0 && processed == offset {
+		return out, invalidCursor
+	}
+	batch := new(correctionRevertBatch)
 	var after []func()
 	for _, c := range owners {
 		spec, execute, err := r.revertOperation(actor, key, requestID, operations.RevertCandidate{ID: c.id, Type: correctionMode})
 		if err != nil {
 			return out, err
 		}
+		k, ok := r.kinds[correctionMode].(CorrectionOperations)
+		if !ok {
+			return out, operations.Conflict("not_revertible", i18n.T("不支持此修正操作。", "This correction action is unsupported."))
+		}
+		execute = operations.RevertExecutor(batchCorrectionOperations{k, batch}, c.id)
 		if c.partial {
 			spec.Type = "model_correction_withdrawal"
 			spec.Fingerprint = operations.Fingerprint([]string{spec.Type, c.id, release})
@@ -234,15 +320,13 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 				if err != nil {
 					return operations.Outcome{}, err
 				}
-				k, ok := r.kinds[correctionMode].(CorrectionOperations)
-				if !ok {
-					return operations.Outcome{}, operations.Conflict("not_revertible", i18n.T("不支持此修正操作。", "This correction action is unsupported."))
-				}
-				return k.withdraw(ctx, tx, id, record, release)
+				return k.withdraw(ctx, tx, id, record, release, batch)
 			}
 		}
+		previousFields := batch.fields
 		res, fn, err := revertWithSavepoint(ctx, tx, spec, execute)
 		if err != nil {
+			batch.fields = previousFields
 			var failure *operations.Failure
 			if !errors.As(err, &failure) {
 				return out, err
@@ -257,11 +341,18 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, r
 			after = append(after, fn)
 		}
 	}
+	if err = batch.publish(ctx, tx); err != nil {
+		return out, err
+	}
+	if processed < total {
+		next := strconv.Itoa(processed)
+		out.NextCursor = &next
+	}
 	response, err = json.Marshal(out)
 	if err != nil {
 		return out, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE curation_match_revert_receipts SET pages=jsonb_build_object('result',$3::jsonb) WHERE actor_id=$1 AND request_key=$2`, actor, key, response); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_match_revert_receipts SET pages=pages||jsonb_build_object($4::text,$3::jsonb),processed=$5 WHERE actor_id=$1 AND request_key=$2`, actor, key, response, pageKey, processed); err != nil {
 		return out, err
 	}
 	if err = tx.Commit(); err != nil {

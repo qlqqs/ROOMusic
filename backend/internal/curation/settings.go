@@ -16,6 +16,7 @@ import (
 )
 
 type Writer struct {
+	fieldBatch       *matchFieldBatch
 	reverter         *Reverter
 	artistReleaseTx  *sql.Tx
 	artistReleaseID  string

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -65,7 +66,11 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	if err = json.Unmarshal(members, &ids); err != nil {
 		return false, err
 	}
-	items, err := loadFillScopes(ctx, tx, ids, nil, nil)
+	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
+	if err != nil {
+		return false, err
+	}
+	items, err := loadFillScopes(ctx, tx, ids, beforeEvidence, nil)
 	if err != nil {
 		return false, err
 	}
@@ -73,7 +78,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		return item.ID == key && item.Digest == digest && slices.Equal(fillMembers(item), ids)
 	})
 	if pos < 0 {
-		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
+		if err = projectCorrectionItems(ctx, tx, ids, beforeEvidence, items); err != nil {
 			return false, err
 		}
 		// 投影可能保留摘要相同的已完成范围，登记版本以免下一次再次领取。
@@ -118,7 +123,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
+	err = storeCheckedCorrection(ctx, tx, items[pos], checks, beforeEvidence, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: ns.key(DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key)),
 	})

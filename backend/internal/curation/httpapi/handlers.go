@@ -73,6 +73,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("POST "+base+"/corrections/revert", h.admin(func(w http.ResponseWriter, r *http.Request, actor identity.User) {
 		var body struct {
+			Cursor  string `json:"cursor"`
 			Scope   string `json:"scope"`
 			Release string `json:"release_id"`
 		}
@@ -83,7 +84,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 			h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.T("请选择全部发行或指定一项发行。", "Select all releases or specify a single release.")))
 			return
 		}
-		result, err := h.reverter.RevertCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Release, r.Header.Get("X-Request-ID"))
+		result, err := h.reverter.RevertCorrections(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), body.Release, body.Cursor, r.Header.Get("X-Request-ID"))
 		h.respond(w, r, result, err)
 	}))
 	mux.HandleFunc("POST "+base+"/corrections/retry", h.admin(h.retryCorrection("")))

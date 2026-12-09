@@ -240,26 +240,29 @@ func applyPluginMatch(ctx context.Context, tx *sql.Tx, w *curation.Writer, e cat
 		return out, nil
 	}
 	source.Snapshot = &ref
-	if fields := pluginReleaseFields(e, m); len(fields) > 0 {
-		applied, err := w.Apply(ctx, curation.Request{ConfirmedBy: opt.ConfirmedBy, ConversationID: opt.ConversationID, ReleaseID: e.ID, Source: source, Fields: fields, BatchID: batch, Key: curation.DerivedKey(key, "release_fields")})
-		if err == nil {
-			out.OperationIDs = append(out.OperationIDs, applied.OperationID)
+	err = w.MatchFields(ctx, func(ctx context.Context, w *curation.Writer) error {
+		if fields := pluginReleaseFields(e, m); len(fields) > 0 {
+			applied, err := w.Apply(ctx, curation.Request{ConfirmedBy: opt.ConfirmedBy, ConversationID: opt.ConversationID, ReleaseID: e.ID, Source: source, Fields: fields, BatchID: batch, Key: curation.DerivedKey(key, "release_fields")})
+			if err == nil {
+				out.OperationIDs = append(out.OperationIDs, applied.OperationID)
+			}
+			if err != nil && failureCode(err) != "nothing_to_apply" {
+				return err
+			}
 		}
-		if err != nil && failureCode(err) != "nothing_to_apply" {
-			return out, err
+		for _, r := range pluginTrackFields(e, m) {
+			r.Source, r.BatchID, r.Key = source, batch, curation.DerivedKey(key, "track_fields/"+r.TrackID)
+			r.ConfirmedBy, r.ConversationID = opt.ConfirmedBy, opt.ConversationID
+			applied, err := w.ApplyTrack(ctx, r)
+			if err == nil {
+				out.OperationIDs = append(out.OperationIDs, applied.OperationID)
+			} else if failureCode(err) != "nothing_to_apply" {
+				return err
+			}
 		}
-	}
-	for _, r := range pluginTrackFields(e, m) {
-		r.Source, r.BatchID, r.Key = source, batch, curation.DerivedKey(key, "track_fields/"+r.TrackID)
-		r.ConfirmedBy, r.ConversationID = opt.ConfirmedBy, opt.ConversationID
-		applied, err := w.ApplyTrack(ctx, r)
-		if err == nil {
-			out.OperationIDs = append(out.OperationIDs, applied.OperationID)
-		} else if failureCode(err) != "nothing_to_apply" {
-			return out, err
-		}
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 func pluginExternalSummary(e catalog.CurationEvidence, m MatchResult) curation.ExternalSummary {
