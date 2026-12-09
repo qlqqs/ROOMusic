@@ -55,17 +55,20 @@ export function DailyMixPanel({
   const refresh = useRefreshDailyMix();
   const toast = useToast();
   const refreshError = refresh.error;
+  const exhausted = refresh.exhausted;
   const resetRefresh = refresh.reset;
   useEffect(() => {
-    if (refreshError === null) return;
+    if (refreshError === null && !exhausted) return;
     toast.show(
-      failureToast(refreshError, {
-        title: m.dailyMixRefreshFailed,
-        key: "daily-mix-refresh",
-      }),
+      refreshError === null
+        ? { key: "daily-mix-refresh", tone: "info", message: m.dailyMixExhausted }
+        : failureToast(refreshError, {
+            title: m.dailyMixRefreshFailed,
+            key: "daily-mix-refresh",
+          }),
     );
     resetRefresh();
-  }, [refreshError, resetRefresh, toast, m]);
+  }, [refreshError, exhausted, resetRefresh, toast, m]);
 
   const data = mix.data;
   if (data === undefined || data === null) return null;

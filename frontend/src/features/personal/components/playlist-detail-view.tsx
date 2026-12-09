@@ -142,12 +142,13 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
       : null,
   );
   const refreshError = refresh.error;
+  const exhausted = refresh.exhausted;
   const resetRefresh = refresh.reset;
   useEffect(() => {
-    if (refreshError === null) return;
-    toast.show(failureToast(refreshError, { title: m.dailyMixRefreshFailed, key: TOAST_KEY }));
+    if (refreshError === null && !exhausted) return;
+    toast.show(refreshError === null ? { key: TOAST_KEY, tone: "info", message: m.dailyMixExhausted } : failureToast(refreshError, { title: m.dailyMixRefreshFailed, key: TOAST_KEY }));
     resetRefresh();
-  }, [refreshError, resetRefresh, toast, m]);
+  }, [refreshError, exhausted, resetRefresh, toast, m]);
   useEffect(() => {
     if (queue.error !== null) toast.show(failureToast(queue.error, { title: m.loadTracksFailed, key: TOAST_KEY }));
   }, [queue.error, toast, m]);

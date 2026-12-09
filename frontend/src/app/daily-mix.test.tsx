@@ -66,6 +66,46 @@ function setup() {
 const mixPanel = async () => within(await screen.findByRole("region", { name: /^每日推荐/ }));
 const trackTitle = (number: number) => `推荐曲目 ${number}`;
 
+describe("换一批时没有足够的新歌", () => {
+  it.each([
+    { page: "概览", path: "/", count: 8 },
+    { page: "每日推荐歌单详情", path: detailPage, count: 12 },
+  ])("$page 保留原推荐、提示保留这一批且不广播", async ({ path, count }) => {
+    const channelOpened = vi.fn();
+    const postMessage = vi.fn();
+    vi.stubGlobal("BroadcastChannel", class {
+      constructor(name: string) { channelOpened(name); }
+      postMessage = postMessage;
+      close() {}
+    });
+    const { api, mix } = setup();
+    const refreshPath = `${mixPath}/refresh`;
+    api.on("POST", refreshPath, () => jsonResponse(200, { daily_mix: null }));
+    const { runtime } = renderApp({ path });
+    const refresh = await screen.findByRole<HTMLButtonElement>("button", { name: "换一批" });
+    await screen.findByText(trackTitle(count));
+    const key = personalKeys.dailyMix(runtime.session.currentGeneration());
+    await waitFor(() => expect(runtime.queryClient.getQueryData(key)).toMatchObject({ data: { daily_mix: mix } }));
+    expect(channelOpened).toHaveBeenCalledWith("roomusic:personal");
+    postMessage.mockClear();
+
+    await userEvent.click(refresh);
+
+    const toast = await screen.findByText("今天没有足够的新歌可以换了，保留这一批。");
+    expect(toast.closest('[role="status"]')?.getAttribute("data-tone")).toBe("info");
+    expect(api.requestsTo("POST", refreshPath)).toHaveLength(1);
+    expect(runtime.queryClient.getQueryData(key)).toMatchObject({ data: { daily_mix: mix } });
+    const rows = path === "/"
+      ? (await mixPanel()).getAllByRole("listitem")
+      : within(screen.getByRole("table", { name: "歌单曲目" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getByText(/^推荐曲目 \d+$/).textContent)).toEqual(
+      Array.from({ length: count }, (_, index) => trackTitle(index + 1)),
+    );
+    expect(refresh.disabled).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe("概览的每日推荐", () => {
   it("显示更新日期、前八首、少听标记、完整歌单链接和剩余曲数", async () => {
     setup();

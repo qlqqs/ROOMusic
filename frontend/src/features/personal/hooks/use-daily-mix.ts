@@ -17,7 +17,7 @@ export function useDailyMix(enabled = true) {
 
 /**
  * 换一批：成功后直接换上新的一份，并让歌单的查询重新读取（每日推荐歌单的曲目、封面与时长都变了），其他标签页同样刷新。
- * 失败时当前这一份不变，错误交给调用方提示。
+ * 失败时当前这一份不变，错误交给调用方提示。没有足够的新歌时服务端返回 null 并保留当前这一份：缓存不动，exhausted 为 true，由调用方提示。
  */
 export function useRefreshDailyMix() {
   const queryClient = useQueryClient();
@@ -26,7 +26,7 @@ export function useRefreshDailyMix() {
   const mutation = useMutation({
     mutationFn: refreshDailyMix,
     onSuccess: (response) => {
-      if (!scope.isCurrent()) return;
+      if (!scope.isCurrent() || response.data.daily_mix === null) return;
       queryClient.setQueryData(personalKeys.dailyMix(scope.generation), response);
       void queryClient.invalidateQueries({ queryKey: personalKeys.playlists(scope.generation) });
       // 其他标签页的每日推荐与歌单列表都要换成这一批。
@@ -34,5 +34,11 @@ export function useRefreshDailyMix() {
       notify("playlists");
     },
   });
-  return { refresh: () => mutation.mutate(), pending: mutation.isPending, error: mutation.isError ? mutation.error : null, reset: mutation.reset };
+  return {
+    refresh: () => mutation.mutate(),
+    pending: mutation.isPending,
+    error: mutation.isError ? mutation.error : null,
+    exhausted: mutation.isSuccess && mutation.data.data.daily_mix === null,
+    reset: mutation.reset,
+  };
 }
