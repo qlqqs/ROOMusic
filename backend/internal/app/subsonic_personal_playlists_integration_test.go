@@ -120,9 +120,11 @@ func TestPostgreSQLSubsonicPersonalPlaylists(t *testing.T) {
 	}
 	cleared := subsonicBrowseJSON[protocol.Playlist](t, write("createPlaylist", url.Values{"playlistId": {first.ID}}), "playlist")
 	requireSubsonicPlaylist(t, cleared, first.ID, renamed, subsonicAdmin, nil)
-	check(first.ID, renamed, 6)
 
-	requireSubsonicOK(t, write("deletePlaylist", url.Values{"playlistId": {first.ID}}))
+	requireSubsonicFailure(t, write("deletePlaylist", url.Values{"playlistId": {first.ID}}), http.StatusOK, protocol.MissingParameter)
+	check(first.ID, renamed, 6)
+	requireSubsonicFailure(t, write("deletePlaylist", url.Values{"id": {"not-a-uuid"}}), http.StatusOK, protocol.NotFound)
+	requireSubsonicOK(t, write("deletePlaylist", url.Values{"id": {first.ID}}))
 	requireAPIError(t, f.call(http.MethodGet, playlistsURL+"/"+first.ID, nil), http.StatusNotFound, "not_found")
 	requireSubsonicFailure(t, subsonicPersonalRequest(f.app, subsonicAdmin, http.MethodGet, "getPlaylist", url.Values{"id": {first.ID}}),
 		http.StatusOK, protocol.NotFound)
@@ -185,7 +187,7 @@ func TestPostgreSQLSubsonicPersonalPlaylistIsolation(t *testing.T) {
 		{"updatePlaylist", http.MethodPost, url.Values{"playlistId": {private.ID}, "name": {"越权改名"},
 			"songIdToAdd": owner.tracks[2:], "songIndexToRemove": {"1"}}, protocol.NotFound},
 		{"createPlaylist", http.MethodPost, url.Values{"playlistId": {private.ID}, "songId": owner.tracks[2:]}, protocol.NotFound},
-		{"deletePlaylist", http.MethodPost, url.Values{"playlistId": {private.ID}}, protocol.NotFound},
+		{"deletePlaylist", http.MethodPost, url.Values{"id": {private.ID}}, protocol.NotFound},
 	} {
 		t.Run(tc.endpoint, func(t *testing.T) {
 			requireSubsonicFailure(t, subsonicPersonalRequest(app, otherName, tc.method, tc.endpoint, tc.fields), http.StatusOK, tc.code)

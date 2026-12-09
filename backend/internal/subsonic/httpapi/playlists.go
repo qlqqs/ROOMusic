@@ -137,7 +137,7 @@ func (h *Handlers) playlistWriteResponse(r *http.Request, result personal.Result
 }
 
 func (h *Handlers) updatePlaylist(r *http.Request) protocol.Response {
-	id, err := playlistParamID(r)
+	id, err := playlistParamID(r, "playlistId")
 	if err != nil {
 		return browseFailure(err)
 	}
@@ -182,7 +182,7 @@ func (h *Handlers) updatePlaylist(r *http.Request) protocol.Response {
 }
 
 func (h *Handlers) deletePlaylist(r *http.Request) protocol.Response {
-	id, err := playlistParamID(r)
+	id, err := playlistParamID(r, "id")
 	if err != nil {
 		return browseFailure(err)
 	}
@@ -195,8 +195,8 @@ func (h *Handlers) deletePlaylist(r *http.Request) protocol.Response {
 	return protocol.Response{}
 }
 
-func playlistParamID(r *http.Request) (string, error) {
-	id := r.Form.Get("playlistId")
+func playlistParamID(r *http.Request, param string) (string, error) {
+	id := r.Form.Get(param)
 	if id == "" {
 		return "", errParameter
 	}

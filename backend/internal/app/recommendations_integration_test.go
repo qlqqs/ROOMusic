@@ -283,23 +283,23 @@ func recordRecommendationClients(t *testing.T, samples *apiSampleRecorder, f *pe
 	if !detail.Readonly || detail.ValidUntil != "2026-03-08T00:00:00-05:00" {
 		t.Fatal("Subsonic 歌单详情缺少只读状态或有效期")
 	}
-	for _, op := range []string{"deletePlaylist", "updatePlaylist", "createPlaylist"} {
+	deleteResponse := call("POST", "deletePlaylist", url.Values{"id": {system}})
+	requireSubsonicFailure(t, deleteResponse, 200, protocol.Forbidden)
+	samples.record("recommendations/subsonic-read-only", deleteResponse, 200)
+	for _, op := range []string{"updatePlaylist", "createPlaylist"} {
 		fields := url.Values{"playlistId": {system}}
 		if op == "updatePlaylist" {
 			fields.Set("name", "改名")
 		}
 		r := call("POST", op, fields)
 		requireSubsonicFailure(t, r, 200, protocol.Forbidden)
-		if op == "deletePlaylist" {
-			samples.record("recommendations/subsonic-read-only", r, 200)
-		}
 	}
 	for _, op := range []string{"getPlaylists", "deletePlaylist"} {
 		method := "GET"
 		params := url.Values{"f": {"xml"}}
 		if op == "deletePlaylist" {
 			method = "POST"
-			params.Set("playlistId", system)
+			params.Set("id", system)
 		}
 		r := call(method, op, params)
 		if r.Code != 200 {

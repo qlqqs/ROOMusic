@@ -179,13 +179,13 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `getPlaylist` | `PlaylistTracks` | 别人的或不存在 70；`coverArt` 为 `pl-<歌单 ID>` |
 | `createPlaylist` | `Execute` | 没有 `playlistId`：新建，每个请求一个新的随机幂等键（协议没有幂等语义，同名同曲目再建是另一个歌单）。有 `playlistId`：读出当前歌单后 `replace_items` 整体替换 |
 | `updatePlaylist` | `Execute` | `name` 改名，`songIndexToRemove`（按原顺序的零基下标）删除后再追加 `songIdToAdd`；改名与曲目变化合为一次 revision。`public`、`comment` 接受但忽略，歌单始终私有 |
-| `deletePlaylist` | `Execute` | 别人的或不存在 70 |
+| `deletePlaylist` | `Execute` | 读取 `id`，缺失或为空返回 10，UUID 非法、别人的或不存在返回 70，系统歌单返回 50 |
 | `getLyricsBySongId` | `catalog.LoadTrackLyrics` | 返回 `lyricsList.structuredLyrics[]`：`lang`（`[lang:]`/`[la:]` 标签，没有时 `und`）、`synced`、`line[{start?, value}]`；纯文本行省略 `start`，同步首行的 0 毫秒保留；没有歌词时空列表 |
 | `getLyrics` | `catalog.MatchTrackForLyrics` | 按现有曲目搜索的顺序取标题与艺人规范化后完全一致的第一首，返回可显示行用换行连接的纯文本；匹配不上返回空 `lyrics` |
 
 歌单写入一律“读当前歌单 → 在内存里算出新曲目列表 → 带 revision 的命令”，修改类请求的幂等键由用户 ID 加命令内容（含 revision）算出。`revision_conflict` 时重读、重算一次，仍冲突返回 0，不留部分写入。
 
-`getPlaylists` 和 `getPlaylist` 的每日推荐歌单带 `readonly=true` 与 `validUntil`（下一个实例本地午夜，RFC 3339，含时区偏移）。JSON 使用同名字段，XML 使用歌单元素属性，普通歌单省略两项。系统歌单按账号语言显示“每日推荐”或“Daily Mix”，无账号语言时用中文。有效的 `createPlaylist` 带系统歌单 `playlistId`、`updatePlaylist` 及 `deletePlaylist` 请求返回协议错误 50（`Forbidden`）。见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
+`getPlaylists` 和 `getPlaylist` 的每日推荐歌单带 `readonly=true` 与 `validUntil`（下一个实例本地午夜，RFC 3339，含时区偏移）。JSON 使用同名字段，XML 使用歌单元素属性，普通歌单省略两项。系统歌单按账号语言显示“每日推荐”或“Daily Mix”，无账号语言时用中文。`createPlaylist` 和 `updatePlaylist` 的有效请求若带系统歌单的 `playlistId`，返回协议错误 50（`Forbidden`）。见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 
 ### 4.6 播放流与听歌记录
 
