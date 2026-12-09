@@ -23,7 +23,7 @@ type RenameResult struct {
 
 func (s *Service) createPlaylist(ctx context.Context, tx *sql.Tx, user string, c Command) (AddResult, PlaylistState, error) {
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM personal_playlists WHERE user_id=$1::uuid`, user).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM personal_playlists WHERE user_id=$1::uuid AND system_kind IS NULL`, user).Scan(&count); err != nil {
 		return AddResult{}, PlaylistState{}, err
 	}
 	if count >= 1000 {

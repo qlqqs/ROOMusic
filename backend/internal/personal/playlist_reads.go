@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 type PlaylistsPage struct {
@@ -67,7 +68,7 @@ func (s *Service) Playlists(ctx context.Context, userID string, page Page) (Play
 }
 
 func readPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, size int, offset int64) ([]PlaylistState, error) {
-	return readPlaylistStates(ctx, tx, size, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY updated_at DESC,personal_playlists.id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
+	return readPlaylistStates(ctx, tx, size, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY (system_kind IS NOT NULL) DESC, updated_at DESC,personal_playlists.id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
 }
 
 func readPlaylistStates(ctx context.Context, tx *sql.Tx, capacity int, query string, args ...any) ([]PlaylistState, error) {
@@ -82,6 +83,7 @@ func readPlaylistStates(ctx context.Context, tx *sql.Tx, capacity int, query str
 		if err != nil {
 			return nil, err
 		}
+		state.LocalizeName(i18n.FromContext(ctx))
 		states = append(states, state)
 	}
 	if err := rows.Err(); err != nil {
@@ -127,6 +129,7 @@ func ownedPlaylistState(ctx context.Context, tx *sql.Tx, userID, playlistID stri
 	if err != nil {
 		return PlaylistState{}, fmt.Errorf("read owned playlist: %w", err)
 	}
+	state.LocalizeName(i18n.FromContext(ctx))
 	return state, nil
 }
 
@@ -228,7 +231,7 @@ func (s *Service) ContainingTrack(ctx context.Context, userID, trackID string) (
 		return ContainingTrackResult{}, err
 	}
 	result := ContainingTrackResult{TrackID: ids[0], Items: []ContainingPlaylist{}}
-	rows, err := s.database.QueryContext(ctx, `SELECT p.id::text,p.revision FROM personal_playlist_items i JOIN personal_playlists p ON p.user_id=i.user_id AND p.id=i.playlist_id WHERE i.user_id=$1::uuid AND p.user_id=$1::uuid AND i.track_id=$2::uuid ORDER BY p.id ASC LIMIT 1000`, userID, ids[0])
+	rows, err := s.database.QueryContext(ctx, `SELECT p.id::text,p.revision FROM personal_playlist_items i JOIN personal_playlists p ON p.user_id=i.user_id AND p.id=i.playlist_id WHERE i.user_id=$1::uuid AND p.user_id=$1::uuid AND i.track_id=$2::uuid AND p.system_kind IS NULL ORDER BY p.id ASC LIMIT 1000`, userID, ids[0])
 	if err != nil {
 		return ContainingTrackResult{}, fmt.Errorf("read containing playlists: %w", err)
 	}

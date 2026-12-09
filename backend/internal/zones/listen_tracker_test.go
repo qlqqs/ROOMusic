@@ -1,8 +1,13 @@
 package zones
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +210,54 @@ func TestZonesListenPendingRecordFrozen(t *testing.T) {
 	z.visit.recorded = true
 	if z.visit.sample(120, at.Add(120*time.Second)) {
 		t.Fatal("成功后仍重试")
+	}
+}
+
+type departureRecorder struct {
+	calls int
+	err   error
+}
+
+func (r *departureRecorder) RecordSkip(context.Context, string, string, float64) error {
+	r.calls++
+	return r.err
+}
+func (r *departureRecorder) Record(context.Context, string, string, string, float64) error {
+	r.calls++
+	return r.err
+}
+
+func TestDepartureRecordingStates(t *testing.T) {
+	for _, state := range []string{"recorded", "frozen", "follower", "failure"} {
+		t.Run(state, func(t *testing.T) {
+			s, z := listenRuleFixture(listenDuration(20))
+			z.persisted.Queue.CurrentEntryID = "entry-1"
+			s.beginVisit(z, "entry-1", true)
+			recorder := &departureRecorder{}
+			s.options.SkipRecorder = recorder
+			s.options.PlayRecorder = recorder
+			var log bytes.Buffer
+			s.options.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			switch state {
+			case "recorded":
+				z.visit.recorded = true
+			case "frozen":
+				z.visit.pendingSeconds = listenDuration(10)
+			case "follower":
+				z.leaderZoneID = "leader"
+			case "failure":
+				recorder.err = errors.New("合成写入失败")
+			}
+			p := commandPlan{persisted: z.persisted}
+			p.persisted.Queue.CurrentEntryID = "entry-2"
+			s.recordDepartingVisit("user", z, Command{Command: "next"}, p, z.cursorTracks, time.Unix(100, 0))
+			if state == "failure" {
+				if recorder.calls != 1 || !strings.Contains(log.String(), "play_skip") {
+					t.Fatalf("写入失败未记录：%v", log.String())
+				}
+			} else if recorder.calls != 0 {
+				t.Errorf("重复记录 %d 次", recorder.calls)
+			}
+		})
 	}
 }

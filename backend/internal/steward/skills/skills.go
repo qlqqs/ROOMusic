@@ -57,7 +57,7 @@ func Read(user identity.User, name string) (string, bool) {
 func Tool() tool.Definition {
 	return tool.Definition{
 		Name: LoadToolName, Description: "按名称读取管家内置技能的 Markdown 全文。",
-		MinRole: tool.RoleAdmin, Scope: tool.ScopeRead, Untrusted: true, HideRoleDenied: true,
+		MinRole: tool.RoleMember, Scope: tool.ScopeRead, Untrusted: true,
 		Input:  json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"}},"required":["name"]}`),
 		Output: json.RawMessage(`{"type":"object"}`),
 		Handler: func(_ context.Context, caller tool.Caller, raw json.RawMessage) (json.RawMessage, error) {

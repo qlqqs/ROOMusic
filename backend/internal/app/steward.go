@@ -29,6 +29,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/playback"
+	"github.com/qlqq/roomusic/backend/internal/recommend"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/coverartarchive"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
@@ -63,24 +64,25 @@ func (tokens accessTokens) Authenticate(w http.ResponseWriter, r *http.Request) 
 }
 
 type stewardConfig struct {
-	reports        *reports.Service
-	artwork        governancetools.ArtworkStore
-	devices        *devices.Service
-	forgetPassword func(string)
-	tavilyEndpoint string
-	mockHost       sources.MockHost
-	writer         *curation.Writer
-	sources        *curation.Sources
-	matcher        *program.ModelMatcher
-	music          *musicbrainz.Client
-	covers         *coverartarchive.Client
-	diagnostics    *diagnostics.Service
-	clientPages    *clientevents.Pages
-	backups        *backup.Service
-	reservedPaths  []string
-	audio          *playback.Service
-	progress       playback.AnalysisProgressProvider
-	dsp            *dspsettings.Service
+	recommendations *recommend.Service
+	reports         *reports.Service
+	artwork         governancetools.ArtworkStore
+	devices         *devices.Service
+	forgetPassword  func(string)
+	tavilyEndpoint  string
+	mockHost        sources.MockHost
+	writer          *curation.Writer
+	sources         *curation.Sources
+	matcher         *program.ModelMatcher
+	music           *musicbrainz.Client
+	covers          *coverartarchive.Client
+	diagnostics     *diagnostics.Service
+	clientPages     *clientevents.Pages
+	backups         *backup.Service
+	reservedPaths   []string
+	audio           *playback.Service
+	progress        playback.AnalysisProgressProvider
+	dsp             *dspsettings.Service
 }
 
 // registerSteward 在接受请求前恢复会话状态；失败时记录日志并让管家接口返回 503。

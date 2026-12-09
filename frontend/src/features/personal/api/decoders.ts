@@ -253,6 +253,8 @@ const ratingQueueDecoder = checked(d.object(queueCountsShape), queueCountsProble
 // 歌单的状态：撤销可以让曲目数暂时超过上限，over_limit_count 就是超出的数量。
 const playlistStateShape = {
   id: d.uuid(),
+  // 系统维护的歌单（每日推荐）：只读，名字由服务端按语言给出；普通歌单为 null。
+  system_kind: d.nullable(d.literal("daily_mix")),
   name: d.string({ min: 1, max: MAX_PLAYLIST_NAME * 2 }),
   revision: d.integer({ min: 1 }),
   track_count: count(),
@@ -414,6 +416,40 @@ const containingTrackDecoder = checked(
   (result) => duplicateProblem(result.items.map((item) => item.playlist_id), "items"),
 );
 
+// ---- 每日推荐 ----
+
+/** 概览里预览的首数。 */
+export const DAILY_MIX_PREVIEW = 10;
+
+/** 日历日（YYYY-MM-DD）是否真实存在：2 月 30 日这类会被 Date.UTC 滚到下个月的不算。 */
+function calendarDateProblem(date: string): string | null {
+  const [year = 0, month = 0, day = 0] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day ? null : "date 不是存在的日期";
+}
+
+// 当天的每日推荐：date 是实例时区的日历日；generation 每次“换一批”加一；fresh_track_ids 是整份里你还没怎么听过的那部分，
+// preview 是按推荐顺序的前几首。管理员没开、声音分析不可用或当天的歌不够时整份是 null。
+const dailyMixDecoder = checked(
+  d.object({
+    date: d.string({ pattern: /^\d{4}-\d{2}-\d{2}$/ }),
+    generation: count(),
+    playlist_id: d.uuid(),
+    track_count: count(),
+    duration_seconds: d.number({ min: 0 }),
+    fresh_track_ids: d.array(d.uuid(), { max: PERSONAL_TRACK_LIMIT }),
+    preview: d.array(trackSummaryDecoder, { max: DAILY_MIX_PREVIEW }),
+  }),
+  (mix) => {
+    const dateProblem = calendarDateProblem(mix.date);
+    if (dateProblem !== null) return dateProblem;
+    if (mix.preview.length > mix.track_count) return "preview 多于 track_count";
+    if (mix.fresh_track_ids.length > mix.track_count) return "fresh_track_ids 多于 track_count";
+    return duplicateProblem(mix.preview.map((track) => track.track_id), "preview") ?? duplicateProblem(mix.fresh_track_ids, "fresh_track_ids");
+  },
+);
+const dailyMixResponseDecoder = d.object({ daily_mix: d.nullable(dailyMixDecoder) });
+
 export const decodeFavoriteTracksPage = d.defineDecoder(favoriteTracksPageDecoder);
 export const decodeFavoriteAlbumsPage = d.defineDecoder(favoriteAlbumsPageDecoder);
 export const decodeFavoriteArtistsPage = d.defineDecoder(favoriteArtistsPageDecoder);
@@ -427,6 +463,7 @@ export const decodeRatedAlbumsPage = d.defineDecoder(ratedAlbumsPageDecoder);
 export const decodeRatedArtistsPage = d.defineDecoder(ratedArtistsPageDecoder);
 export const decodeRatingQueue = d.defineDecoder(ratingQueueDecoder);
 export const decodePlaylistsPage = d.defineDecoder(playlistsPageDecoder);
+export const decodeDailyMix = d.defineDecoder(dailyMixResponseDecoder);
 export const decodePlaylistCreated = d.defineDecoder(playlistCreatedDecoder);
 export const decodePlaylistImported = d.defineDecoder(playlistImportedDecoder);
 export const decodePlaylistDetail = d.defineDecoder(playlistDetailDecoder);
@@ -474,6 +511,8 @@ export type ItemRemovedDTO = d.Infer<typeof itemRemovedDecoder>;
 export type ItemRestoredDTO = d.Infer<typeof itemRestoredDecoder>;
 export type ItemMovedDTO = d.Infer<typeof itemMovedDecoder>;
 export type PlaylistQueueDTO = d.Infer<typeof playlistQueueDecoder>;
+export type DailyMixDTO = d.Infer<typeof dailyMixDecoder>;
+export type DailyMixResponseDTO = d.Infer<typeof dailyMixResponseDecoder>;
 export type ContainingTrackDTO = d.Infer<typeof containingTrackDecoder>;
 /** 两种“播放全部”候选共有的部分：app 只按这些字段放进队列与写提示。 */
 export type PersonalQueueDTO = QueueCounts;

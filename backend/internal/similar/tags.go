@@ -2,12 +2,15 @@ package similar
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
 
 	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
 )
+
+var ErrTagCondition = errors.New("声音标签条件无效")
 
 var tagKeys = sonic.TagKeys()
 
@@ -30,19 +33,19 @@ func validProbability(value float64) bool { return value >= 0 && value <= 1 }
 // TagMatches 返回满足全部条件的曲目，按首个条件分数降序、同分按曲目 ID 升序。
 func (s *Service) TagMatches(ctx context.Context, conditions []TagCondition) ([]TagMatch, error) {
 	if len(conditions) == 0 {
-		return nil, fmt.Errorf("at least one tag condition is required")
+		return nil, fmt.Errorf("%w：需要至少一个条件", ErrTagCondition)
 	}
 	columns := make([]int, len(conditions))
 	for i, c := range conditions {
 		col := slices.Index(tagKeys[:], c.Key)
 		if col < 0 {
-			return nil, fmt.Errorf("unknown tag key %q", c.Key)
+			return nil, fmt.Errorf("%w：未知标签 %q", ErrTagCondition, c.Key)
 		}
 		if (c.Min == nil && c.Max == nil) ||
 			(c.Min != nil && !validProbability(*c.Min)) ||
 			(c.Max != nil && !validProbability(*c.Max)) ||
 			(c.Min != nil && c.Max != nil && *c.Min > *c.Max) {
-			return nil, fmt.Errorf("invalid bounds for tag %q", c.Key)
+			return nil, fmt.Errorf("%w：标签 %q 需要有效的分数范围", ErrTagCondition, c.Key)
 		}
 		columns[i] = col
 	}

@@ -17,6 +17,8 @@ export { RatingsView, ratingsSearch, type RatingsTab } from "./components/rating
 export { PlaylistsView } from "./components/playlists-view";
 export { PlaylistCover } from "./components/playlist-cover";
 export { PlaylistDetailView } from "./components/playlist-detail-view";
+export { DailyMixPanel, type DailyMixPlayback } from "./components/daily-mix-panel";
+export { useDailyMix } from "./hooks/use-daily-mix";
 export { CurrentTrackScope, TrackTable, TrackTableRow, type TrackTableDetail } from "./components/track-table";
 export { CollectionHero, IconCover, SongsHeading } from "./components/collection-hero";
 export { usePersonalQueue, type PersonalQueueSource } from "./hooks/use-favorites";

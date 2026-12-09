@@ -167,7 +167,7 @@ function reindex(playlist: PersonalPlaylist): void {
   playlist.state.over_limit_count = Math.max(0, playlist.items.length - TRACK_LIMIT);
 }
 
-export type PlaylistSeed = { name: string; trackIds?: readonly string[]; id?: string; revision?: number; createdAt?: string; updatedAt?: string };
+export type PlaylistSeed = { name: string; trackIds?: readonly string[]; id?: string; revision?: number; createdAt?: string; updatedAt?: string; systemKind?: "daily_mix" };
 /** 可直接构造合法撤销后的超限状态；普通 API 新增仍受 10,000 首限制。 */
 export function seedPlaylist(data: PersonalData, userId: string, input: PlaylistSeed): PersonalPlaylist {
   const ids = [...new Set((input.trackIds ?? []).map((id) => id.toLowerCase()))];
@@ -175,7 +175,7 @@ export function seedPlaylist(data: PersonalData, userId: string, input: Playlist
   if (ids.some((id) => !tracks.has(id))) throw new Error("歌单种子包含未登记曲目");
   const created = input.createdAt ?? now(data);
   const playlist: PersonalPlaylist = {
-    state: { id: input.id?.toLowerCase() ?? newId(data), name: input.name, revision: input.revision ?? 1, track_count: ids.length, track_limit: TRACK_LIMIT, over_limit_count: Math.max(0, ids.length - TRACK_LIMIT), created_at: created, updated_at: input.updatedAt ?? created },
+    state: { id: input.id?.toLowerCase() ?? newId(data), system_kind: input.systemKind ?? null, name: input.name, revision: input.revision ?? 1, track_count: ids.length, track_limit: TRACK_LIMIT, over_limit_count: Math.max(0, ids.length - TRACK_LIMIT), created_at: created, updated_at: input.updatedAt ?? created },
     items: ids.map((trackId, index) => ({ id: newId(data), track_id: trackId, position: index + 1, added_at: created })),
     undo: new Map(),
   };

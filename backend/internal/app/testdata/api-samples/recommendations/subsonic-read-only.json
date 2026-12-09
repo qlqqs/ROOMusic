@@ -1,0 +1,16 @@
+{
+  "body": {
+    "subsonic-response": {
+      "error": {
+        "code": 50,
+        "message": "This system playlist is read-only"
+      },
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "status": "failed",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

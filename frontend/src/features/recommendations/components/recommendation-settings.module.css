@@ -1,0 +1,5 @@
+.value {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,9 @@
+{
+  "body": {
+    "daily_mix_enabled": true,
+    "generated_today": 0,
+    "sonic_available": true,
+    "timezone": "America/New_York"
+  },
+  "status": 200
+}

@@ -54,5 +54,7 @@ export const personalKeys = {
   playlistItemPages: (generation: number, playlistId: string) => viewerQueryKey(generation, "personal", "playlists", "id", playlistId, "items"),
   playlistItems: (generation: number, playlistId: string, params: ListParams) => viewerQueryKey(generation, "personal", "playlists", "id", playlistId, "items", params),
   playlistQueue: (generation: number, playlistId: string) => viewerQueryKey(generation, "personal", "playlists", "id", playlistId, "queue"),
+  /** 当天的每日推荐（概览卡片、歌单页的日期签与“换一批”）。 */
+  dailyMix: (generation: number) => viewerQueryKey(generation, "personal", "daily-mix"),
   containingTrack: (generation: number, trackId: string) => viewerQueryKey(generation, "personal", "playlists", "containing-track", trackId.toLowerCase()),
 };

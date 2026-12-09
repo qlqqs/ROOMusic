@@ -20,6 +20,7 @@ const MaxRevision int64 = 9007199254740991
 var (
 	ErrInvalidInput           = errors.New("invalid personal input")
 	ErrNotFound               = errors.New("personal resource not found")
+	ErrPlaylistReadOnly       = errors.New("system playlist is read-only")
 	ErrRevisionConflict       = errors.New("playlist revision conflict")
 	ErrFavoritesChanged       = errors.New("favorites changed")
 	ErrIdempotencyConflict    = errors.New("personal idempotency conflict")

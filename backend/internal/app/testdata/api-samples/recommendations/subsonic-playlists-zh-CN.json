@@ -1,0 +1,40 @@
+{
+  "body": {
+    "subsonic-response": {
+      "openSubsonic": true,
+      "playlists": {
+        "playlist": [
+          {
+            "changed": "2026-03-07T12:01:00Z",
+            "coverArt": "pl-00000000-0000-4000-8000-000000000001",
+            "created": "2026-03-07T12:00:00Z",
+            "duration": 840,
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "每日推荐",
+            "owner": "daily-listener",
+            "public": false,
+            "readonly": true,
+            "songCount": 16,
+            "validUntil": "2026-03-08T00:00:00-05:00"
+          },
+          {
+            "changed": "2026-03-07T12:01:00Z",
+            "coverArt": "pl-00000000-0000-4000-8000-000000000002",
+            "created": "2026-03-07T12:00:00Z",
+            "duration": 0,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "普通歌单",
+            "owner": "daily-listener",
+            "public": false,
+            "songCount": 0
+          }
+        ]
+      },
+      "serverVersion": "dev",
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

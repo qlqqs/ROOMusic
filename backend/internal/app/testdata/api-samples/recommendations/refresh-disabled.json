@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "daily_mix_disabled",
+      "message": "每日推荐已关闭。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

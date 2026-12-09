@@ -7,6 +7,7 @@ import { Page, StatusTable } from "../../shared/ui";
 import { GettingStarted } from "./getting-started";
 import { ResumeCard, useRecentCardPlayback } from "./overview-playback";
 import { AlbumCardPlay } from "./album-card-play";
+import { DailyMix } from "./daily-mix-playback";
 import styles from "./overview-page.module.css";
 import { CurationSummary } from "../../features/curation";
 import { InsightsNotice } from "../../features/insights";
@@ -20,7 +21,7 @@ function RecentPlays() {
 }
 
 /**
- * 概览：主栏从上到下是“继续播放”、最近播放、最近新增（两排都是横排；没有播放记录时最近播放不出现，没有新增专辑时最近新增整块不出现）；
+ * 概览：主栏从上到下是“继续播放”、每日推荐（管理员开启后才有）、最近播放、最近新增（两排都是横排；没有播放记录时最近播放不出现，没有新增专辑时最近新增整块不出现）；
  * 管理员在最上面（匿名统计说明之后）有“开始使用”清单（音乐目录、管家模型、自动整理，三步都做完后不出现）；成员在资料库还是空的时看到一段说明；
  * 右侧窄栏上面是资料库卡片（专辑、曲目、艺人、作曲家），下面是“资料库状态”表：扫描、音频分析、需要关注，管理员另有音乐目录与成员。
  * 主内容窄时右栏整体排到主栏下面。
@@ -37,6 +38,7 @@ export function OverviewPage() {
             <InsightsNotice />
             {isAdmin ? <GettingStarted userId={viewer.id} /> : <LibraryEmptyState />}
             <ResumeCard />
+            <DailyMix />
             <RecentPlays />
             <RecentlyAddedPanel renderPlay={(group) => <AlbumCardPlay group={group} />} />
           </div>

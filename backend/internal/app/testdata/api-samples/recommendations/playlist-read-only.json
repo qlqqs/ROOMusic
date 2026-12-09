@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "playlist_read_only",
+      "message": "这个歌单由系统自动维护，不能修改。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

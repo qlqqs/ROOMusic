@@ -143,6 +143,12 @@ func (s *Service) replay(ctx context.Context, userID, idempotencyKey, trackID st
 	return existing, nil
 }
 
+// RecordSkip 记录播放区在计次门槛前主动离开曲目的累计秒数。
+func (s *Service) RecordSkip(ctx context.Context, userID, trackID string, seconds float64) error {
+	_, err := s.database.ExecContext(ctx, `INSERT INTO play_skips(user_id,track_id,played_seconds) VALUES($1,$2,$3)`, userID, trackID, seconds)
+	return err
+}
+
 // Clear 删除用户的全部播放记录，返回删除的行数；没有记录时是 0，所以天然幂等。
 func (s *Service) Clear(ctx context.Context, userID string) (int64, error) {
 	result, err := s.database.ExecContext(ctx, `DELETE FROM play_history WHERE user_id = $1::uuid`, userID)

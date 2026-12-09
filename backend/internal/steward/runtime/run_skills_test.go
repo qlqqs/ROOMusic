@@ -20,7 +20,7 @@ func TestRunSystemPromptSkillVisibility(t *testing.T) {
 		wantSkill  bool
 	}{
 		{"admin_chat", "admin", false, true},
-		{"member_chat", "user", false, false},
+		{"member_chat", "user", false, true},
 		{"admin_background", "admin", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -28,11 +28,15 @@ func TestRunSystemPromptSkillVisibility(t *testing.T) {
 			if err := registry.Register(skills.Tool()); err != nil {
 				t.Fatal(err)
 			}
+			skillName, heading := "album-curation", "# 整理一张专辑"
+			if tc.role == "user" {
+				skillName, heading = "playlist-generation", "# 生成歌单"
+			}
 			store := &memoryRunStore{}
 			p := &fakeProvider{next: func(_ context.Context, step int, _ provider.Request) ([]provider.Event, error) {
 				if step == 1 && tc.wantSkill {
 					return []provider.Event{
-						modelCall("load_skill", `{"name":"album-curation"}`),
+						modelCall("load_skill", `{"name":"`+skillName+`"}`),
 						modelDone(provider.FinishToolCalls),
 					}, nil
 				}
@@ -63,8 +67,13 @@ func TestRunSystemPromptSkillVisibility(t *testing.T) {
 				t.Fatalf("管家终态 = %+v，模型请求数 = %d，期望完成且有 %d 次请求", end, len(p.requests), wantRequests)
 			}
 			for _, request := range p.requests {
-				for _, marker := range []string{"可用技能", "album-curation", "admin-queues：分批处理待处理页中的发行、待认领发行和艺人候选"} {
-					if strings.Contains(request.System, marker) != tc.wantSkill {
+				for marker, visible := range map[string]bool{
+					"可用技能":                tc.wantSkill,
+					"playlist-generation": tc.wantSkill,
+					"album-curation":      tc.wantSkill && tc.role == "admin",
+					"admin-queues：分批处理待处理页中的发行、待认领发行和艺人候选": tc.wantSkill && tc.role == "admin",
+				} {
+					if strings.Contains(request.System, marker) != visible {
 						t.Errorf("系统提示对 %q 的可见性不符：%q", marker, request.System)
 					}
 				}
@@ -85,7 +94,7 @@ func TestRunSystemPromptSkillVisibility(t *testing.T) {
 					}
 				}
 				if !strings.HasPrefix(content, "<roomusic-source kind=\"tool\" name=\"load_skill\">\n") ||
-					!strings.HasSuffix(content, "\n</roomusic-source>") || !strings.Contains(content, "# 整理一张专辑") {
+					!strings.HasSuffix(content, "\n</roomusic-source>") || !strings.Contains(content, heading) {
 					t.Errorf("模型应收到标明不可信来源的技能内容，实际为 %q", content)
 				}
 			}

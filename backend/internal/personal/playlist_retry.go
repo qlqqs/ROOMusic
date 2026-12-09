@@ -78,6 +78,9 @@ func (s *Service) Execute(ctx context.Context, userID, key string, c Command) (R
 		if err != nil {
 			return Result{}, err
 		}
+		if p.SystemKind != nil {
+			return Result{}, ErrPlaylistReadOnly
+		}
 		if c.Kind != "restore_item" && p.Revision != c.ExpectedRevision {
 			return Result{}, ErrRevisionConflict
 		}

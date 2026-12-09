@@ -64,6 +64,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/plugins"
 	pluginapi "github.com/qlqq/roomusic/backend/internal/plugins/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
+	"github.com/qlqq/roomusic/backend/internal/recommend"
+	recommendapi "github.com/qlqq/roomusic/backend/internal/recommend/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/scrobbling"
 	scrobblingapi "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/similar"
@@ -90,20 +92,21 @@ import (
 
 // App 是装配完成的应用：请求 handler 加上需要在停机时等待的后台工作。
 type App struct {
-	trial             fillTrial
-	steward           *runtime.Supervisor
-	mux               *http.ServeMux
-	handler           http.Handler
-	library           *library.Service
-	catalogDone       <-chan struct{}
-	catalogOrderDone  <-chan struct{}
-	lifecycleDone     <-chan struct{}
-	analysisDone      <-chan struct{}
-	redoDone          <-chan struct{}
-	programDone       <-chan struct{}
-	modelDone         <-chan struct{}
-	scanSchedulerDone <-chan struct{}
-	zonesDone         <-chan struct{}
+	trial              fillTrial
+	steward            *runtime.Supervisor
+	mux                *http.ServeMux
+	handler            http.Handler
+	library            *library.Service
+	catalogDone        <-chan struct{}
+	catalogOrderDone   <-chan struct{}
+	lifecycleDone      <-chan struct{}
+	analysisDone       <-chan struct{}
+	redoDone           <-chan struct{}
+	programDone        <-chan struct{}
+	modelDone          <-chan struct{}
+	scanSchedulerDone  <-chan struct{}
+	recommendationDone <-chan struct{}
+	zonesDone          <-chan struct{}
 }
 
 // Option 调整装配。生产路径不传任何选项；选项只用于测试把时间常量缩短到可以快速验证。
@@ -115,6 +118,7 @@ func WithPTPClock(clock airplay.PTPSource) Option {
 }
 
 type options struct {
+	recommendationClock recommend.Clock
 	similarService      func(*catalog.Store) *similar.Service
 	clock               airplay.PTPSource
 	requestRestart      func()
@@ -155,6 +159,11 @@ func WithCurationModel(enabled bool, opts model.Options) Option {
 // WithCurationSources 为三个外部源注入地址、客户端工厂与限速器。
 func WithCurationSources(music musicbrainz.Options, covers coverartarchive.Options, lyrics lrclib.Options) Option {
 	return func(o *options) { o.music, o.covers, o.lyrics = music, covers, lyrics }
+}
+
+// WithRecommendationClock 允许测试跨越实例本地午夜。
+func WithRecommendationClock(clock recommend.Clock) Option {
+	return func(o *options) { o.recommendationClock = clock }
 }
 
 // WithScanSchedulerClock 为调度集成测试注入可控时钟与计时器。
@@ -266,7 +275,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	scrobbleSender := scrobbling.NewSender(scrobbleService)
 	playbackService := newPlaybackService(database, settings, assembly)
 	renderer, closeRenderer := assembleRenderer(database, playbackService, assembly.renderer, logger, dspSettingsService)
-	zoneOptions := zones.Options{TempDir: settings.DataDirectory, Logger: logger, Renderer: renderer, IRReferences: zoneIRReferences{service: dspSettingsService}, PlayRecorder: zonePlayRecorder{service: listeningService}}
+	zoneOptions := zones.Options{TempDir: settings.DataDirectory, Logger: logger, Renderer: renderer, IRReferences: zoneIRReferences{service: dspSettingsService}, SkipRecorder: listeningService, PlayRecorder: zonePlayRecorder{service: listeningService}}
 	zoneOptions.NowPlaying = scrobbleSender
 	if renderer != nil {
 		zoneOptions.NewMemberStreamFilter = render.NewMemberStreamFilter(assembly.renderer)
@@ -516,6 +525,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		zonesService.SetAutoplay(zoneAutoplay{similarService}.tracks)
 	}
 	similarapi.Register(mux, guard, catalogStore, similarService)
+	recommendations := recommend.New(database, similarService, settings.Backup.Location, assembly.recommendationClock)
+	recommendapi.Register(mux, guard, recommendations)
+	recommendationDone := make(chan struct{})
+	if database != nil && lifecycle != nil {
+		go func() { defer close(recommendationDone); recommendations.Run(lifecycle, logger) }()
+	} else {
+		close(recommendationDone)
+	}
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
 	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithMatchNames(matcher.RefreshMatchNames)).Register(mux)
@@ -535,7 +552,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	issueReports := newIssueReports(database, settings, diagnosticService)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	if database != nil && !assembly.disableProgram {
@@ -619,7 +636,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
-		Similar: similarService, Scan: libraryService,
+		DailyMixValidUntil: recommendations.ValidUntil, Similar: similarService, Scan: libraryService,
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
@@ -645,7 +662,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	return &App{trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Middleware(logger, mux)), library: libraryService,
 		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
-		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, zonesDone: zonesDone}, nil
+		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, recommendationDone: recommendationDone, zonesDone: zonesDone}, nil
 }
 
 func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration {
@@ -740,6 +757,11 @@ func (application *App) WaitForCurationProgram(ctx context.Context) error {
 func (application *App) WaitForScanScheduler(ctx context.Context) error {
 	select {
 	case <-application.scanSchedulerDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-application.recommendationDone:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

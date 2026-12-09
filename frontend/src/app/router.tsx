@@ -47,6 +47,7 @@ const BackupsPage = lazyRouteComponent(() => import("./routes/backups-page"), "B
 const LanDevicesPage = lazyRouteComponent(() => import("./routes/lan-devices-page"), "LanDevicesPage");
 const NetworkPage = lazyRouteComponent(() => import("./routes/network-page"), "NetworkPage");
 const InsightsPage = lazyRouteComponent(() => import("./routes/insights-page"), "InsightsPage");
+const RecommendationsPage = lazyRouteComponent(() => import("./routes/recommendations-page"), "RecommendationsPage");
 const ClientsPage = lazyRouteComponent(() => import("./routes/clients-page"), "ClientsPage");
 const AboutPage = lazyRouteComponent(() => import("./routes/about-page"), "AboutPage");
 // 管家的整页对话连同 Markdown 依赖按需加载。
@@ -456,6 +457,18 @@ function PluginsRoute() {
 
 const pluginsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/plugins", component: PluginsRoute });
 
+function RecommendationsRoute() {
+  return (
+    <AdminGate>
+      <LazyPage>
+        <RecommendationsPage />
+      </LazyPage>
+    </AdminGate>
+  );
+}
+
+const recommendationsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/recommendations", component: RecommendationsRoute });
+
 function MembersRoute() {
   return (
     <AdminGate>
@@ -584,7 +597,7 @@ const routeTree = rootRoute.addChildren([
     inboxRoute,
     stewardRoute,
     stewardConversationRoute,
-    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
+    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, recommendationsRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
     notFoundRoute,
   ]),
 ]);

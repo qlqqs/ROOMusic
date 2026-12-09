@@ -2,10 +2,11 @@ import { type Announcements, closestCenter, DndContext, type DragEndEvent, Keybo
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Download, GripVertical, ListMusic, MoreHorizontal, Trash2 } from "lucide-react";
+import { CalendarClock, Download, GripVertical, ListMusic, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { isUuid } from "../../../shared/lib/ids";
+import { formatDate } from "../../../shared/lib/time";
 import { pageCountOf } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { Button, buttonClassName, ConfirmDialog, EmptyState, FailureNotice, failureToast, type MenuAction, MenuButton, Notice, Page, Pagination, QueryFailure, Skeleton, StatusPage, ToastButton, useResultToast, useToast } from "../../../shared/ui";
@@ -16,7 +17,13 @@ import { playlistExportPath, type PlaylistMove } from "../api/playlists";
 import type { CommandCallbacks } from "../hooks/use-idempotent-command";
 import { PLAYLIST_ITEMS_PAGE_SIZE, usePlaylistCommands, usePlaylistDetail, usePlaylistItems } from "../hooks/use-playlists";
 import { overLimitText, playlistDurationText, playlistFailureMessages } from "../playlist-text";
+import { useDailyMix, useRefreshDailyMix } from "../hooks/use-daily-mix";
+import { usePersonalQueue } from "../hooks/use-favorites";
 import { CollectionHero, SongsHeading } from "./collection-hero";
+import { CreatePlaylistDialog } from "./create-playlist-dialog";
+import { DailyMixStamp } from "./daily-mix-stamp";
+import { FreshMark } from "./fresh-mark";
+import { SystemPlaylistBadge } from "./system-playlist-badge";
 import { FavoriteStatusScope } from "./favorite-status-scope";
 import { RatingStatusScope } from "./rating-status-scope";
 import { PlaylistCover } from "./playlist-cover";
@@ -92,6 +99,13 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
   const changed = carried.dropIfChanged(items.error);
   const commands = usePlaylistCommands(playlistId);
   const { viewer } = useViewerScope();
+  // 每日推荐由系统维护：没有改名、删除、排序与移除；页头有日期签、“换一批”与“另存为歌单…”。
+  const system = (detail.data?.system_kind ?? items.data?.playlist.system_kind) === "daily_mix";
+  const mix = useDailyMix(system);
+  const refresh = useRefreshDailyMix();
+  const queue = usePersonalQueue({ kind: "playlist", playlistId });
+  // 另存的曲目来自播放队列（只有在场的），missing 是没放进去的文件缺失条目数，保存后在提示里说明。
+  const [saving, setSaving] = useState<{ ids: readonly string[]; missing: number } | null>(null);
   // 拼图左上那张（单封面时就是显示的那张）的主色。
   const tint = useArtworkTint(detail.data?.cover_groups[0]?.artwork ?? null);
   const toast = useToast();
@@ -127,6 +141,16 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
       ? { ...failureToast(commandFailure.error, { context: "write", messages: playlistFailureMessages(), key: TOAST_KEY }), ...(commandFailure.uncertain ? { action: <ToastButton onClick={retryLast}>{m.retry}</ToastButton> } : {}) }
       : null,
   );
+  const refreshError = refresh.error;
+  const resetRefresh = refresh.reset;
+  useEffect(() => {
+    if (refreshError === null) return;
+    toast.show(failureToast(refreshError, { title: m.dailyMixRefreshFailed, key: TOAST_KEY }));
+    resetRefresh();
+  }, [refreshError, resetRefresh, toast, m]);
+  useEffect(() => {
+    if (queue.error !== null) toast.show(failureToast(queue.error, { title: m.loadTracksFailed, key: TOAST_KEY }));
+  }, [queue.error, toast, m]);
   if (missing) return <NotFound />;
 
   const busy = [commands.remove, commands.restore, commands.move, commands.rename, commands.destroy].some((command) => command.state.status === "pending");
@@ -219,27 +243,57 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
 
   const trackCount = state?.track_count ?? summary?.track_count;
   // 摘要到达之前用 Page 的默认页头（标题“歌单”）。
+  const mixData = system && mix.data !== undefined && mix.data !== null && mix.data.playlist_id === playlistId ? mix.data : null;
+  const fresh = new Set(mixData?.fresh_track_ids ?? []);
+  // 日期签用当天推荐的日期；推荐还没读到时用歌单的更新时间（按本机时区的日期）。
+  const stampDate = mixData?.date ?? (summary === undefined ? null : formatDate(summary.updated_at));
+  const saveAs = () =>
+    queue.load({
+      onLoaded: (result) => setSaving({ ids: result.items.map((track) => track.track_id), missing: result.missing_count }),
+    });
+  const menuActions: MenuAction[] = system
+    ? [
+        { id: "save-as", label: m.saveAsPlaylist, icon: <ListMusic size={16} />, disabled: queue.pending, onSelect: saveAs },
+        { id: "export", label: m.exportPlaylist, icon: <Download size={16} />, onSelect: () => downloadPlaylist(playlistId) },
+      ]
+    : [
+        { id: "export", label: m.exportPlaylist, icon: <Download size={16} />, onSelect: () => downloadPlaylist(playlistId) },
+        { id: "delete", label: m.deletePlaylist, icon: <Trash2 size={16} />, disabled: state === undefined, onSelect: () => setDeleting(true) },
+      ];
   const header =
     summary === undefined ? undefined : (
       <CollectionHero
         title={name}
-        cover={<PlaylistCover playlist={{ name, cover_groups: summary.cover_groups }} />}
+        cover={
+          <PlaylistCover
+            playlist={{ name, cover_groups: summary.cover_groups }}
+            overlay={system && stampDate !== null ? <DailyMixStamp date={stampDate} /> : undefined}
+          />
+        }
         tint={tint}
-        onRename={state === undefined ? undefined : () => setRenaming(true)}
+        system={
+          system
+            ? {
+                badge: <SystemPlaylistBadge />,
+                note: (
+                  <>
+                    <CalendarClock size={15} aria-hidden="true" />
+                    {m.dailyMixSchedule}
+                  </>
+                ),
+              }
+            : undefined
+        }
+        onRename={state === undefined || system ? undefined : () => setRenaming(true)}
         renameBusy={commands.rename.state.status === "pending"}
         owner={viewer.username}
         createdAt={summary.created_at}
         actions={renderPlayAll(
           summary,
-          <MenuButton
-            iconOnly
-            icon={<MoreHorizontal size={16} />}
-            label={m.playlistActions}
-            actions={[
-              { id: "export", label: m.exportPlaylist, icon: <Download size={16} />, onSelect: () => downloadPlaylist(playlistId) },
-              { id: "delete", label: m.deletePlaylist, icon: <Trash2 size={16} />, disabled: state === undefined, onSelect: () => setDeleting(true) },
-            ]}
-          />,
+          <>
+            {system ? <Button variant="icon" icon={<RefreshCw size={18} />} label={m.dailyMixRefresh} busy={refresh.pending} onClick={refresh.refresh} /> : null}
+            <MenuButton iconOnly icon={<MoreHorizontal size={16} />} label={m.playlistActions} actions={menuActions} />
+          </>,
         )}
       />
     );
@@ -274,6 +328,8 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
             <div className={styles.results} aria-busy={items.isPlaceholderData || changed}>
               <PlaylistItems
                 data={data}
+                readOnly={system}
+                fresh={fresh}
                 order={dropped !== null && dropped.base === data.items ? dropped.order : null}
                 busy={busy}
                 renderTrackActions={renderTrackActions}
@@ -302,7 +358,25 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
           )}
         </div>
       </Page>
-      {state === undefined ? null : (
+      <CreatePlaylistDialog
+        open={saving !== null}
+        title={m.saveAsPlaylistTitle}
+        submitLabel={m.save}
+        initialName={stampDate === null ? name : `${name} ${stampDate}`}
+        {...(saving === null ? {} : { trackIds: saving.ids })}
+        onClose={() => setSaving(null)}
+        onCreated={(result) => {
+          const missing = saving?.missing ?? 0;
+          setSaving(null);
+          toast.show({
+            key: TOAST_KEY,
+            tone: missing > 0 ? "warning" : "success",
+            message: missing > 0 ? m.savedAsMissing(result.playlist.name, missing) : m.savedAs(result.playlist.name),
+            action: <ToastButton onClick={() => void navigate({ to: "/me/playlists/$playlistId", params: { playlistId: result.playlist.id } })}>{m.openPlaylist}</ToastButton>,
+          });
+        }}
+      />
+      {state === undefined || system ? null : (
         <RenamePlaylistDialog
           open={renaming}
           name={state.name}
@@ -345,6 +419,10 @@ function PlaylistDetailContent({ playlistId, page, renderPlayAll, renderTrackAct
 
 type PlaylistItemsProps = {
   data: PlaylistItemsPageDTO;
+  /** 系统维护的歌单：没有拖动把手，菜单里没有移动与移除。 */
+  readOnly: boolean;
+  /** 标金色圆点的曲目（每日推荐里你还没怎么听过的）。 */
+  fresh: ReadonlySet<string>;
   /** 放下后的临时顺序（条目 ID）；没有时按服务端的顺序。 */
   order: readonly string[] | null;
   /** 有修改正在进行：不能开始新的拖动。 */
@@ -359,7 +437,7 @@ type PlaylistItemsProps = {
  * 一页条目与拖动排序。鼠标与触屏按住把手拖动，键盘在把手上按空格拿起、方向键移动、空格放下（Esc 取消），过程由读屏播报。
  * 放下后先按新顺序显示，服务端的结果到达后以它为准；失败时回到原来的顺序。
  */
-function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDrop }: PlaylistItemsProps) {
+function PlaylistItems({ data, readOnly, fresh, order, busy, renderTrackActions, actionsOf, onDrop }: PlaylistItemsProps) {
   const m = useMessages(personalMessages);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const byId = useMemo(() => new Map(data.items.map((item) => [item.id, item])), [data.items]);
@@ -387,6 +465,24 @@ function PlaylistItems({ data, order, busy, renderTrackActions, actionsOf, onDro
     const next = arrayMove(ids, from, to);
     onDrop(item, next, next[to + 1] ?? data.page_after_item_id);
   }
+  if (readOnly)
+    return (
+      <FavoriteStatusScope trackIds={trackIds}>
+        <RatingStatusScope trackIds={trackIds}>
+          <TrackTable label={m.playlistTracks}>
+            {data.items.map((item) => (
+              <TrackTableRow
+                key={item.id}
+                track={item.track}
+                number={item.position}
+                lead={fresh.has(item.track.track_id) ? <FreshMark /> : undefined}
+                actions={renderTrackActions(item, [])}
+              />
+            ))}
+          </TrackTable>
+        </RatingStatusScope>
+      </FavoriteStatusScope>
+    );
   return (
     <FavoriteStatusScope trackIds={trackIds}>
       <RatingStatusScope trackIds={trackIds}>

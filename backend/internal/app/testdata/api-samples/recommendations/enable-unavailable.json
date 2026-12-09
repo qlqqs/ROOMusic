@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "sonic_unavailable",
+      "message": "声音分析不可用，无法开启每日推荐。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

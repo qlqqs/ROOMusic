@@ -5,6 +5,9 @@ import { noDismissed, type DismissedContext } from "./context/context";
 // 面板的状态（应用级）：开没开、多宽、显示哪个会话、空白新对话预先选的模型。开关与宽度记在这个浏览器里；
 // 会话 ID、草稿、草稿里点掉的上下文标签与对话区的提示只在内存里，登出或换用户时由应用调用 resetDock 清掉。
 
+/** 空白新对话的用途：从“用 AI 生成歌单”进来时是 playlist，建议换成生成歌单的例子（面板与整页都是）。 */
+export type NewConversationTopic = "playlist";
+
 export type DockState = {
   open: boolean;
   /** 面板与整页当前的会话；null 是空白的新对话（发第一条消息时才创建）。只记读取成功过的会话。 */
@@ -18,6 +21,8 @@ export type DockState = {
    * 打开某个会话后清掉；只在内存里，刷新页面后进 /steward 会转到最近的会话。
    */
   blankIntent: boolean;
+  /** 空白新对话的用途；打开某个会话或另开新对话时清掉。 */
+  newTopic: NewConversationTopic | null;
   /** 由用户打开面板：面板内容就绪后把焦点移进去（页面载入时按记住的开关打开的不移）。 */
   focusPending: boolean;
   /** 卡片宽度（px），左边缘拖动或用方向键改；null 是默认宽度（--layout-steward-width）。 */
@@ -37,7 +42,7 @@ function storedWidth(): number | null {
   return Number.isFinite(value) && value >= DOCK_WIDTH_MIN && value <= DOCK_WIDTH_MAX ? value : null;
 }
 
-let state: DockState = { open: window.localStorage.getItem(OPEN_KEY) === "1", conversationId: null, newModel: null, newMode: null, blankIntent: false, focusPending: false, width: storedWidth() };
+let state: DockState = { open: window.localStorage.getItem(OPEN_KEY) === "1", conversationId: null, newModel: null, newMode: null, blankIntent: false, newTopic: null, focusPending: false, width: storedWidth() };
 const listeners = new Set<() => void>();
 
 function update(next: Partial<DockState>) {
@@ -94,12 +99,13 @@ export function setDockConversation(conversationId: string | null): void {
     newModel: conversationId === null ? state.newModel : null,
     newMode: conversationId === null ? state.newMode : null,
     blankIntent: conversationId === null ? state.blankIntent : false,
+    newTopic: conversationId === null ? state.newTopic : null,
   });
 }
 
-/** 要空白新对话：清掉当前会话，/steward 不转到最近的会话。 */
-export function startBlankConversation(): void {
-  update({ conversationId: null, blankIntent: true });
+/** 要空白新对话：清掉当前会话，/steward 不转到最近的会话。topic 是这次新对话的用途。 */
+export function startBlankConversation(topic: NewConversationTopic | null = null): void {
+  update({ conversationId: null, blankIntent: true, newTopic: topic });
 }
 
 /** 标签栏进入：面板没有记着会话时给空白新对话，不转到列表里最近的会话。 */
@@ -200,5 +206,5 @@ export function resetDock(): void {
   notices.clear();
   dismissals.clear();
   notifyEntries();
-  update({ conversationId: null, newModel: null, newMode: null, blankIntent: false, focusPending: false });
+  update({ conversationId: null, newModel: null, newMode: null, blankIntent: false, newTopic: null, focusPending: false });
 }

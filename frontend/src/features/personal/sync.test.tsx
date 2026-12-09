@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { dailyMixOf, dailyMixTracks } from "../../test/daily-mix-data";
 import { deferred } from "../../test/deferred";
 import { installFakeApi, installFakeSession } from "../../test/fake-api";
 import { jsonResponse, sampleResponse } from "../../test/http";
@@ -9,6 +11,7 @@ import { createSessionController, SessionProvider, ViewerScopeProvider } from ".
 import type { FavoriteLookupDTO, FavoriteToggleDTO } from "./api/decoders";
 import { FavoriteButton } from "./components/favorite-button";
 import { FavoriteStatusScope } from "./components/favorite-status-scope";
+import { useDailyMix, useRefreshDailyMix } from "./hooks/use-daily-mix";
 import { usePlaylists } from "./hooks/use-playlists";
 import { personalKeys } from "./query-keys";
 import { PersonalSync } from "./sync";
@@ -18,6 +21,7 @@ const target = { kind: "track", id: trackId, title: "同一首曲目" } as const
 const lookupPath = "/api/v1/me/favorites/lookup";
 const targetPath = `/api/v1/me/favorites/tracks/${trackId}`;
 const playlistsPath = "/api/v1/me/playlists";
+const dailyMixPath = "/api/v1/me/daily-mix";
 const dispose: (() => void)[] = [];
 
 afterEach(() => {
@@ -64,6 +68,17 @@ function PlaylistCount() {
   return <output aria-label="歌单数量">{playlists.data?.pagination.total ?? "读取中"}</output>;
 }
 
+function DailyMixControls() {
+  const mix = useDailyMix();
+  const refresh = useRefreshDailyMix();
+  return (
+    <>
+      <output aria-label="每日推荐版本">{mix.data?.generation ?? "读取中"}</output>
+      <button type="button" disabled={refresh.pending} onClick={refresh.refresh}>换一批</button>
+    </>
+  );
+}
+
 /** 每个窗口用独立的真实会话与 QueryClient，避免把同缓存同步误当成跨窗口同步。 */
 function setup() {
   const api = installFakeApi();
@@ -94,7 +109,7 @@ function setup() {
   api.on("PUT", targetPath, () => commit(true));
   api.on("DELETE", targetPath, () => commit(false));
   api.on("GET", playlistsPath, () => sampleResponse(playlistSample));
-  const openWindow = async (name: string, includePlaylists = false) => {
+  const openWindow = async (name: string, includePlaylists = false, content?: ReactNode) => {
     const controller = createSessionController({ channel: null });
     await controller.start();
     const state = controller.getSnapshot();
@@ -109,6 +124,7 @@ function setup() {
             <section aria-label={name}>
               <FavoriteStatusScope trackIds={[trackId]}><FavoriteButton target={target} /></FavoriteStatusScope>
               {includePlaylists ? <PlaylistCount /> : null}
+              {content}
             </section>
           </PersonalSync>
         </ViewerScopeProvider>
@@ -245,6 +261,51 @@ describe("个人音乐的跨窗口与聚焦同步", () => {
     expect(api.requestsTo("POST", lookupPath)).toHaveLength(2);
     expect(api.requestsTo("GET", playlistsPath)).toHaveLength(2);
     expect(channel.messages).toHaveLength(2);
+  });
+
+  it("收到每日推荐范围时重新读取当前会话的每日推荐", async () => {
+    const channel = installBroadcastChannel();
+    const { api, openWindow } = setup();
+    const tracks = dailyMixTracks(1, 12);
+    api.on("GET", dailyMixPath, () => jsonResponse(200, { daily_mix: dailyMixOf(tracks) }));
+    const window = await openWindow("窗口", true, <DailyMixControls />);
+    const generation = window.region.getByLabelText("每日推荐版本");
+    await waitFor(() => expect(generation.textContent).toBe("0"));
+    expect(api.requestsTo("GET", dailyMixPath)).toHaveLength(1);
+
+    const oldKey = personalKeys.dailyMix(window.generation - 1);
+    window.client.setQueryData(oldKey, window.client.getQueryData(personalKeys.dailyMix(window.generation)));
+    api.on("GET", dailyMixPath, () => jsonResponse(200, { daily_mix: dailyMixOf(tracks, 1) }));
+    const peer = channel.connect();
+    await act(async () => peer.postMessage({ scope: "dailyMix" }));
+    await waitFor(() => expect(generation.textContent).toBe("1"));
+    await settled(window.client);
+    expect(api.requestsTo("GET", dailyMixPath)).toHaveLength(2);
+    expect(api.requestsTo("GET", playlistsPath)).toHaveLength(1);
+    expect(window.client.getQueryState(oldKey)?.isInvalidated).toBe(false);
+    expect(channel.messages).toEqual([{ channel: "roomusic:personal", data: { scope: "dailyMix" } }]);
+  });
+
+  it("换一批成功后只广播每日推荐与歌单两个范围，且按此顺序发送", async () => {
+    const channel = installBroadcastChannel();
+    const { api, openWindow, user } = setup();
+    const pending = deferred<Response>();
+    api.on("GET", dailyMixPath, () => jsonResponse(200, { daily_mix: dailyMixOf(dailyMixTracks(1, 12)) }));
+    api.on("POST", `${dailyMixPath}/refresh`, () => pending.promise);
+    const window = await openWindow("窗口", false, <DailyMixControls />);
+    const generation = window.region.getByLabelText("每日推荐版本");
+    await waitFor(() => expect(generation.textContent).toBe("0"));
+    await user.click(window.region.getByRole("button", { name: "换一批" }));
+    await waitFor(() => expect(api.requestsTo("POST", `${dailyMixPath}/refresh`)).toHaveLength(1));
+    expect(channel.messages).toEqual([]);
+
+    const next = dailyMixOf(dailyMixTracks(21, 12), 1);
+    await act(async () => pending.resolve(jsonResponse(200, { daily_mix: next })));
+    await waitFor(() => expect(generation.textContent).toBe("1"));
+    expect(channel.messages).toEqual([
+      { channel: "roomusic:personal", data: { scope: "dailyMix" } },
+      { channel: "roomusic:personal", data: { scope: "playlists" } },
+    ]);
   });
 
   it("忽略损坏通知、未知范围和不同名通道，不把它们当作收藏数据", async () => {

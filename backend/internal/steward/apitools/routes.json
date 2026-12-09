@@ -7,12 +7,12 @@
   {
     "method": "*",
     "pattern": "/api",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func42"
   },
   {
     "method": "*",
     "pattern": "/api/",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func42"
   },
   {
     "method": "*",
@@ -362,7 +362,7 @@
   {
     "method": "GET",
     "pattern": "/api/v1/admin/inbox",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.Register.func33"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.Register.func34"
   },
   {
     "method": "GET",
@@ -378,6 +378,11 @@
     "method": "GET",
     "pattern": "/api/v1/admin/plugins",
     "handler": "github.com/qlqq/roomusic/backend/internal/plugins/httpapi.Register.Register.func1.func8"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/recommendations/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/recommend/httpapi.handler.settings-fm"
   },
   {
     "method": "GET",
@@ -528,6 +533,11 @@
     "method": "GET",
     "pattern": "/api/v1/library/uploads/{batch}",
     "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func4"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/me/daily-mix",
+    "handler": "github.com/qlqq/roomusic/backend/internal/recommend/httpapi.handler.mix-fm"
   },
   {
     "method": "GET",
@@ -867,7 +877,7 @@
   {
     "method": "GET",
     "pattern": "/readyz",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.ReadyHandler.func32"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.ReadyHandler.func33"
   },
   {
     "method": "HEAD",
@@ -1206,6 +1216,11 @@
   },
   {
     "method": "POST",
+    "pattern": "/api/v1/me/daily-mix/refresh",
+    "handler": "github.com/qlqq/roomusic/backend/internal/recommend/httpapi.handler.mix-fm"
+  },
+  {
+    "method": "POST",
     "pattern": "/api/v1/me/dsp/ir-files",
     "handler": "github.com/qlqq/roomusic/backend/internal/dspsettings/httpapi.(*Handlers).Register.(*Handlers).route.func2"
   },
@@ -1473,6 +1488,11 @@
     "method": "PUT",
     "pattern": "/api/v1/admin/network/proxy",
     "handler": "github.com/qlqq/roomusic/backend/internal/networkproxy/httpapi.Register.Register.func1.func6"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/recommendations/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/recommend/httpapi.handler.settings-fm"
   },
   {
     "method": "PUT",

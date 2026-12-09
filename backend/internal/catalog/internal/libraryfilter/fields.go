@@ -53,6 +53,7 @@ var fields = func() map[string]field {
 	f := map[string]field{
 		"album.title":             {kind: "text", expression: AlbumTitle},
 		"album.artist":            {kind: "text", expression: "coalesce(nullif(btrim(" + AlbumArtist + "),'')," + ReleaseArtist + ")"},
+		"album.genre":             {kind: "list", expression: listValue(false, "genre")},
 		"album.year":              {kind: "number", expression: ReleaseYear},
 		"album.label":             {kind: "text", expression: releaseText("label")},
 		"album.catalog_number":    {kind: "text", expression: releaseText("catalog_number")},

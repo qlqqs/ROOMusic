@@ -52,9 +52,13 @@ type Index struct {
 
 func NewIndex() *Index { return &Index{byID: make(map[string]*track)} }
 
+func TitleKey(title string) string {
+	return strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(width.Fold.String(title))), " "))
+}
+
 // Add 在索引发布前装入一首曲目。全半角折叠后再组合片假名的浊音。
 func (idx *Index) Add(id, album, artist, title string, raw *sonic.Embedding, tags *sonic.Tags) {
-	key := strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(width.Fold.String(title))), " "))
+	key := TitleKey(title)
 	t := &track{id: id, album: album, artist: artist, title: key, vector: quantize(raw)}
 	if tags != nil {
 		t.tags = new([sonic.TagCount]uint8)
@@ -125,9 +129,15 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 	if !ok {
 		return nil, false
 	}
+	ids, _ := idx.selectWithSeed(start, count, random, seed, nil)
+	return ids, true
+}
+
+// selectWithSeed 同时计数抽样前允许的候选；混合种子专辑沿用单专辑起点的排除规则。
+func (idx *Index) selectWithSeed(start Start, count int, random func() float64, seed *vector, seedAlbums map[string]bool) ([]string, int) {
 	out := make([]string, 0, count)
 	if count == 0 {
-		return out, true
+		return out, len(out)
 	}
 	excluded := make(map[string]bool, len(start.Exclude))
 	for _, id := range start.Exclude {
@@ -152,11 +162,11 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 	}
 	needed := count - len(out)
 	if needed == 0 {
-		return out, true
+		return out, len(out)
 	}
 	ranked := make([]candidate, 0, len(idx.tracks))
 	for _, t := range idx.tracks {
-		if (start.Allow != nil && !start.Allow[t.id]) || excluded[t.id] || start.Kind == "album" && t.album == start.ID {
+		if (start.Allow != nil && !start.Allow[t.id]) || excluded[t.id] || seedAlbums[t.album] || start.Kind == "album" && t.album == start.ID {
 			continue
 		}
 		var dot int32
@@ -171,6 +181,7 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 		}
 		return ranked[i].score > ranked[j].score
 	})
+	matchedCount := len(ranked) + len(out)
 	pool := ranked[:0]
 	for _, c := range ranked {
 		t := c.t
@@ -190,7 +201,7 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 	for _, i := range sample(pool, needed, random) {
 		out = append(out, pool[i].t.id)
 	}
-	return out, true
+	return out, matchedCount
 }
 
 // 同一候选只抽一次。有负余弦时按最低分平移权重，剩余权重全为零时等概率补足。

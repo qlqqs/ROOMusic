@@ -5,16 +5,18 @@ type Playlists struct {
 }
 
 type Playlist struct {
-	ID        string `xml:"id,attr" json:"id"`
-	Name      string `xml:"name,attr" json:"name"`
-	Owner     string `xml:"owner,attr" json:"owner"`
-	Public    bool   `xml:"public,attr" json:"public"`
-	SongCount int64  `xml:"songCount,attr" json:"songCount"`
-	Duration  int    `xml:"duration,attr" json:"duration"`
-	Created   string `xml:"created,attr" json:"created"`
-	Changed   string `xml:"changed,attr" json:"changed"`
-	CoverArt  string `xml:"coverArt,attr" json:"coverArt"`
-	Entries   []Song `xml:"entry" json:"entry,omitempty"`
+	Readonly   bool   `xml:"readonly,attr,omitempty" json:"readonly,omitempty"`
+	ValidUntil string `xml:"validUntil,attr,omitempty" json:"validUntil,omitempty"`
+	ID         string `xml:"id,attr" json:"id"`
+	Name       string `xml:"name,attr" json:"name"`
+	Owner      string `xml:"owner,attr" json:"owner"`
+	Public     bool   `xml:"public,attr" json:"public"`
+	SongCount  int64  `xml:"songCount,attr" json:"songCount"`
+	Duration   int    `xml:"duration,attr" json:"duration"`
+	Created    string `xml:"created,attr" json:"created"`
+	Changed    string `xml:"changed,attr" json:"changed"`
+	CoverArt   string `xml:"coverArt,attr" json:"coverArt"`
+	Entries    []Song `xml:"entry" json:"entry,omitempty"`
 }
 
 type Lyrics struct {

@@ -1,6 +1,7 @@
 import {
   Activity,
   Archive,
+  AudioWaveform,
   ArrowUpDown,
   Ban,
   BookOpen,
@@ -31,6 +32,7 @@ import {
   Library,
   Link,
   Link2,
+  ListFilter,
   ListMinus,
   ListMusic,
   ListOrdered,
@@ -60,6 +62,7 @@ import {
   Split,
   Square,
   Star,
+  Tags,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -117,6 +120,18 @@ const playModes: Readonly<Record<string, string>> = { get sequential() { return 
 
 /** 输入里某个枚举字段对应的中文。 */
 const pick = (key: string, names: Readonly<Record<string, string>>) => (input: unknown) => names[stringField(input, key) ?? ""];
+
+/** 输出里某个数字字段，写成“N 首”。 */
+const trackNumberOf = (key: string) => (_input: unknown, output: unknown): string | undefined => {
+  const count = isRecord(output) ? output[key] : undefined;
+  return typeof count === "number" ? t().unitCount("tracks", count) : undefined;
+};
+
+/** 输出里 tracks 列表的长度，写成“N 首”。 */
+function trackListOf(_input: unknown, output: unknown): string | undefined {
+  const tracks = isRecord(output) ? output["tracks"] : undefined;
+  return Array.isArray(tracks) ? t().unitCount("tracks", tracks.length) : undefined;
+}
 
 /** 输入里 ID 列表的长度，写成“N 首”。 */
 function trackCountOf(input: unknown): string | undefined {
@@ -279,6 +294,12 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   get_scan_report: { get label() { return t().tlGetScanReport; }, icon: ScanLine },
   get_scan_status: { get label() { return t().tlGetScanStatus; }, icon: Activity },
   list_operations: { get label() { return t().tlListOperations; }, icon: History, unit: "entries" },
+
+  // ---- 选歌与歌单草稿（只读）：筛选写满足条件的总数，相似写返回的首数 ----
+  list_sound_tags: { get label() { return t().tlListSoundTags; }, icon: Tags },
+  find_tracks: { get label() { return t().tlFindTracks; }, icon: ListFilter, result: trackNumberOf("matched_count") },
+  similar_tracks: { get label() { return t().tlSimilarTracks; }, icon: AudioWaveform, result: trackListOf },
+  draft_playlist: { get label() { return t().tlDraftPlaylist; }, icon: ListMusic, argument: (input) => stringField(input, "title"), result: trackNumberOf("track_count") },
 
   // ---- 播放与队列（C5）：分区事件会推到浏览器，不用另外刷新 ----
   get_playback: { get label() { return t().tlGetPlayback; }, icon: Radio },

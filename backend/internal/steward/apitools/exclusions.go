@@ -10,6 +10,10 @@ import (
 
 // Exclusions 用主路由表的注册模式标识入口，路径参数的实际值不参与判断。
 var Exclusions = map[string]string{
+	"GET /api/v1/me/daily-mix":                          "本人概览加载每日推荐",
+	"POST /api/v1/me/daily-mix/refresh":                 "换一批由本人在推荐卡片操作",
+	"GET /api/v1/admin/recommendations/settings":        "推荐设置由管理员在设置页查看",
+	"PUT /api/v1/admin/recommendations/settings":        "推荐开关由管理员在设置页操作",
 	"GET /api/v1/system/backups/{name}/restore":         "备份恢复与上传由管理员在设置页操作",
 	"POST /api/v1/system/backups/{name}/restore":        "备份恢复与上传由管理员在设置页操作",
 	"POST /api/v1/system/backups/uploads":               "备份恢复与上传由管理员在设置页操作",

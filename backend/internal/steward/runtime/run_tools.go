@@ -311,7 +311,7 @@ func toolFailure(err error) (string, json.RawMessage) {
 		// 输入校验与业务类型化错误保留工具提供的说明；鉴权等入口错误使用固定说明。
 		switch failure.Code {
 		case tool.CodeTargetNotFound:
-			code, message = string(failure.Code), "目标不存在"
+			code, message = string(failure.Code), failure.TargetNotFoundMessage()
 		case tool.CodeNotFound:
 			code, message = string(failure.Code), "工具不存在"
 		case tool.CodePermissionDenied:

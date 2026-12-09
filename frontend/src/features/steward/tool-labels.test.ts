@@ -1,5 +1,6 @@
-import { Ban, Link2, Merge, Wrench } from "lucide-react";
+import { AudioWaveform, Ban, Link2, ListFilter, ListMusic, Merge, Tags, Wrench } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import { draftOutput, draftTitle } from "../../test/steward-draft-data";
 import { NATIVE_SEARCH } from "./run/reduce";
 import type { PlanItemDTO } from "./api/decoders";
 import { domainOf, planItemViewOf, toolArgumentOf, toolCountOf, toolDataScopeOf, toolFailureOf, toolLabelOf, toolResultOf, toolSourcesOf, toolWritesOf } from "./tool-labels";
@@ -128,6 +129,26 @@ describe("结果说明", () => {
 
   it("播放控制没有结果说明", () => {
     expect(toolResultOf("control_playback", { action: "pause" }, {})).toBeNull();
+  });
+});
+
+describe("选歌与歌单草稿工具", () => {
+  const first = "00000000-0000-4000-8000-000000000001";
+  const second = "00000000-0000-4000-8000-000000000002";
+  const tracks = [{ track_id: first, title: "合成雨声" }];
+
+  it.each([
+    { name: "list_sound_tags", label: "查看声音标签", icon: Tags, output: { genre: [], mood: [{ key: "instrumental", count: 12 }], theme: [], instrument: [] }, result: null },
+    { name: "find_tracks", label: "按条件筛选曲目", icon: ListFilter, output: { tracks, matched_count: 4 }, result: "4 首" },
+    { name: "similar_tracks", label: "找相似曲目", icon: AudioWaveform, output: { tracks, matched_count: 4 }, result: "1 首" },
+    { name: "draft_playlist", label: "生成歌单草稿", icon: ListMusic, output: draftOutput([first, second]), result: "2 首" },
+  ])("$name 显示专用名称、图标和结果", ({ name, label, icon, output, result }) => {
+    expect(toolLabelOf(name)).toEqual({ label, icon });
+    expect(toolResultOf(name, {}, output)).toBe(result);
+  });
+
+  it("草稿工具的主要参数取输入标题", () => {
+    expect(toolArgumentOf("draft_playlist", { title: draftTitle }, { title: "另一标题" })).toBe(draftTitle);
   });
 });
 

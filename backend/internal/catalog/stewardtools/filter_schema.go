@@ -8,7 +8,7 @@ import (
 
 func whereProperty(tracks bool) string {
 	type schema = map[string]any
-	description := "album.title 标题，artist 专辑艺人，year 年份，label 厂牌，catalog_number 编号，barcode 条码，types 类型（任一项），media_type 介质，added_at 入库时间（RFC 3339），latest_scan_added 最近一次完成扫描新增，mb_match 匹配层级（release/release_group/none）。source.* 为对应字段的显示层（manual/model/scan/external/program），album_artist 专辑艺人，genre 流派，edition 版本，album_types 类型，source_type 来源类型，artwork 封面，country 地区。显示层、匹配层级和最近扫描新增仅管理员可用。"
+	description := "album.title 标题，artist 专辑艺人，year 年份，album.genre 专辑流派（eq 或 contains 匹配任一项），label 厂牌，catalog_number 编号，barcode 条码，types 类型（任一项），media_type 介质，added_at 入库时间（RFC 3339），latest_scan_added 最近一次完成扫描新增，mb_match 匹配层级（release/release_group/none）。source.* 为对应字段的显示层（manual/model/scan/external/program），album_artist 专辑艺人，genre 流派，edition 版本，album_types 类型，source_type 来源类型，artwork 封面，country 地区。显示层、匹配层级和最近扫描新增仅管理员可用。"
 	if tracks {
 		description += "track.title 曲名，artist 艺人文本，artist_link 链接名（任一项），number 曲序，disc 碟号，duration 时长（秒），isrc 录音编码。track.source 的 track_number 曲序，disc_number 碟号，duration_ms 时长，works 作品，role_credits 署名。"
 	}
@@ -49,3 +49,6 @@ func whereProperty(tracks bool) string {
 	}
 	return `"where":` + string(raw)
 }
+
+// TrackWhereProperty 与 search_library 的曲目模式共用同一份字段和操作符说明。
+func TrackWhereProperty() string { return whereProperty(true) }

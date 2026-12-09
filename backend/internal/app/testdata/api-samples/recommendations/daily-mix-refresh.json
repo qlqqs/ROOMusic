@@ -1,0 +1,442 @@
+{
+  "body": {
+    "daily_mix": {
+      "date": "2026-03-07",
+      "duration_seconds": 840,
+      "fresh_track_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004",
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000006",
+        "00000000-0000-4000-8000-000000000007",
+        "00000000-0000-4000-8000-000000000008",
+        "00000000-0000-4000-8000-000000000009",
+        "00000000-0000-4000-8000-000000000010",
+        "00000000-0000-4000-8000-000000000011",
+        "00000000-0000-4000-8000-000000000012",
+        "00000000-0000-4000-8000-000000000013",
+        "00000000-0000-4000-8000-000000000014",
+        "00000000-0000-4000-8000-000000000015",
+        "00000000-0000-4000-8000-000000000016"
+      ],
+      "generation": 2,
+      "playlist_id": "00000000-0000-4000-8000-000000000017",
+      "preview": [
+        {
+          "artist": "艺人 19",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000018",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 19",
+            "album_types": [],
+            "artist": "艺人 19",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000019",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 19",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 19",
+          "track_id": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "artist": "艺人 13",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000020",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 13",
+            "album_types": [],
+            "artist": "艺人 13",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000021",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 13",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 13",
+          "track_id": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "artist": "艺人 42",
+          "artist_refs": [],
+          "duration_seconds": 120,
+          "group_id": "00000000-0000-4000-8000-000000000022",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 42",
+            "album_types": [],
+            "artist": "艺人 42",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000023",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 42",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 42",
+          "track_id": "00000000-0000-4000-8000-000000000003"
+        },
+        {
+          "artist": "艺人 53",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000024",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 53",
+            "album_types": [],
+            "artist": "艺人 53",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000025",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 53",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 53",
+          "track_id": "00000000-0000-4000-8000-000000000004"
+        },
+        {
+          "artist": "艺人 39",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000026",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 39",
+            "album_types": [],
+            "artist": "艺人 39",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000027",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 39",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 39",
+          "track_id": "00000000-0000-4000-8000-000000000005"
+        },
+        {
+          "artist": "艺人 48",
+          "artist_refs": [],
+          "duration_seconds": 120,
+          "group_id": "00000000-0000-4000-8000-000000000028",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 48",
+            "album_types": [],
+            "artist": "艺人 48",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000029",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 48",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 48",
+          "track_id": "00000000-0000-4000-8000-000000000006"
+        },
+        {
+          "artist": "艺人 61",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000030",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 61",
+            "album_types": [],
+            "artist": "艺人 61",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000031",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 61",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 61",
+          "track_id": "00000000-0000-4000-8000-000000000007"
+        },
+        {
+          "artist": "艺人 16",
+          "artist_refs": [],
+          "duration_seconds": 120,
+          "group_id": "00000000-0000-4000-8000-000000000032",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 16",
+            "album_types": [],
+            "artist": "艺人 16",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000033",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 16",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 16",
+          "track_id": "00000000-0000-4000-8000-000000000008"
+        },
+        {
+          "artist": "艺人 51",
+          "artist_refs": [],
+          "duration_seconds": null,
+          "group_id": "00000000-0000-4000-8000-000000000034",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 51",
+            "album_types": [],
+            "artist": "艺人 51",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000035",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 51",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 51",
+          "track_id": "00000000-0000-4000-8000-000000000009"
+        },
+        {
+          "artist": "艺人 52",
+          "artist_refs": [],
+          "duration_seconds": 120,
+          "group_id": "00000000-0000-4000-8000-000000000036",
+          "present": true,
+          "release": {
+            "album_artist": null,
+            "album_artist_refs": [],
+            "album_title": "发行 52",
+            "album_types": [],
+            "artist": "艺人 52",
+            "artist_refs": [],
+            "artwork": {
+              "height": 240,
+              "mime": "image/webp",
+              "resource_id": "curation-cover.webp",
+              "width": 320
+            },
+            "attention_count": 0,
+            "edition": null,
+            "group_title": null,
+            "id": "00000000-0000-4000-8000-000000000037",
+            "media_type": null,
+            "medium_count": 1,
+            "source_type": null,
+            "title": "发行 52",
+            "track_count": 1,
+            "year": null
+          },
+          "source": {
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": "flac",
+            "sample_rate": null,
+            "source_kind": "flac_vorbis_comment"
+          },
+          "title": "曲目 52",
+          "track_id": "00000000-0000-4000-8000-000000000010"
+        }
+      ],
+      "track_count": 16
+    }
+  },
+  "status": 200
+}

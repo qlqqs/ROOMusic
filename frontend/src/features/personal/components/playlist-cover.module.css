@@ -27,3 +27,8 @@
 .mosaic[data-size="thumb"] svg {
   display: none;
 }
+
+/* 带叠加物的封面：叠加物按这一层定位。 */
+.framed {
+  position: relative;
+}

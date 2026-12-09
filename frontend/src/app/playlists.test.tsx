@@ -39,7 +39,7 @@ function setup(count = 3) {
   const api = installFakeApi();
   installFakeSession(api, { current: "listener" });
   const state = { items: Array.from({ length: count }, (_, index) => itemOf(index + 1)), revision: 4, name: base.name, total: null as number | null, deleted: false };
-  const playlist = (): PlaylistStateDTO => ({ id: base.id, name: state.name, revision: state.revision, track_count: state.total ?? state.items.length, track_limit: 10_000, over_limit_count: Math.max((state.total ?? state.items.length) - 10_000, 0), created_at: base.created_at, updated_at: base.updated_at });
+  const playlist = (): PlaylistStateDTO => ({ id: base.id, system_kind: null, name: state.name, revision: state.revision, track_count: state.total ?? state.items.length, track_limit: 10_000, over_limit_count: Math.max((state.total ?? state.items.length) - 10_000, 0), created_at: base.created_at, updated_at: base.updated_at });
   const summary = (): PlaylistSummaryDTO => ({ ...base, ...playlist(), cover_groups: [], duration_seconds: state.items.reduce((sum, item) => sum + (item.track.duration_seconds ?? 0), 0), unknown_duration_count: state.items.filter((item) => item.track.duration_seconds === null).length, missing_count: state.items.filter((item) => !item.track.present).length });
   const readItems = (request: RecordedRequest): Response => {
     const params = new URL(request.path, "http://test").searchParams;

@@ -1,0 +1,4 @@
+{
+  "body": "<subsonic-response xmlns=\"http://subsonic.org/restapi\" status=\"failed\" version=\"1.16.1\" type=\"roomusic\" serverVersion=\"dev\" openSubsonic=\"true\"><error code=\"50\" message=\"This system playlist is read-only\"></error></subsonic-response>",
+  "status": 200
+}

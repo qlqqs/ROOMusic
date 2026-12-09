@@ -93,12 +93,14 @@ type TrackTableRowProps = {
   details?: readonly ReactNode[];
   /** 歌单的拖动把手；只在 sortable 的表里给。 */
   handle?: ReactNode;
+  /** 标题前的小标记（每日推荐里“你还没怎么听过”的金色圆点）。 */
+  lead?: ReactNode;
   ref?: Ref<HTMLDivElement>;
   style?: CSSProperties;
   dragging?: boolean;
 };
 
-export function TrackTableRow({ track, number, actions, details, handle, ref, style, dragging = false }: TrackTableRowProps) {
+export function TrackTableRow({ track, number, actions, details, handle, lead, ref, style, dragging = false }: TrackTableRowProps) {
   const m = useMessages(personalMessages);
   const { release } = track;
   const current = useContext(CurrentTrackContext);
@@ -125,6 +127,7 @@ export function TrackTableRow({ track, number, actions, details, handle, ref, st
         <span className={styles.numberContent}>{marker === undefined ? formatCount(number) : <Equalizer playing={current?.playing === true} />}</span>
       </div>
       <div role="rowheader" className={styles.title} title={trackTitleOf(track)}>
+        {lead}
         <span className={styles.name}>{trackTitleOf(track)}</span>
         {marker === undefined ? null : <VisuallyHidden>{marker}</VisuallyHidden>}
         {track.present ? null : (

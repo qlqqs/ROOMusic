@@ -22,15 +22,17 @@ type CollectionHeroProps = {
   createdAt?: string;
   /** “播放全部”与“···”；没有时为 null（我的收藏）。 */
   actions: ReactNode;
+  /** 系统维护的集合（每日推荐）：标题后的锁形标记与替代头像行的说明。 */
+  system?: { badge: ReactNode; note: ReactNode } | undefined;
   /** 标题的引用：给了就能由程序聚焦（不进 Tab 顺序），页面里别的焦点目标消失时（清除全部播放历史）把焦点放到这里。 */
   titleRef?: RefObject<HTMLHeadingElement | null>;
 };
 
 /**
  * 歌单与我喜欢的音乐的页头：左边封面，右边标题、头像与用户名（歌单加创建日期）、播放全部与“···”。
- * 背景从封面主色的淡色渐变到页面底色。容器窄于 560px 时封面缩小，仍是左封面右信息。
+ * 系统维护的歌单没有改名，头像行换成更新说明。背景从封面主色的淡色渐变到页面底色。容器窄于 560px 时封面缩小，仍是左封面右信息。
  */
-export function CollectionHero({ title, cover, tint, onRename, renameBusy = false, owner, createdAt, actions, titleRef }: CollectionHeroProps) {
+export function CollectionHero({ title, cover, tint, onRename, renameBusy = false, owner, createdAt, actions, system, titleRef }: CollectionHeroProps) {
   const m = useMessages(personalMessages);
   return (
     <header className={styles.container}>
@@ -39,13 +41,18 @@ export function CollectionHero({ title, cover, tint, onRename, renameBusy = fals
         <div className={styles.info}>
           <div className={styles.titleRow}>
             <h1 ref={titleRef} tabIndex={titleRef === undefined ? undefined : -1}>{title}</h1>
+            {system?.badge}
             {onRename === undefined ? null : <Button variant="icon" icon={<PencilLine size={16} />} label={m.rename} busy={renameBusy} onClick={onRename} />}
           </div>
-          <p className={styles.owner}>
-            <Avatar name={owner} />
-            <span className={styles.name}>{owner}</span>
-            {createdAt === undefined ? null : <time dateTime={createdAt}>{m.createdOn(formatDate(createdAt))}</time>}
-          </p>
+          {system === undefined ? (
+            <p className={styles.owner}>
+              <Avatar name={owner} />
+              <span className={styles.name}>{owner}</span>
+              {createdAt === undefined ? null : <time dateTime={createdAt}>{m.createdOn(formatDate(createdAt))}</time>}
+            </p>
+          ) : (
+            <p className={styles.owner}>{system.note}</p>
+          )}
           {actions === null ? null : <div className={styles.actions}>{actions}</div>}
         </div>
       </div>

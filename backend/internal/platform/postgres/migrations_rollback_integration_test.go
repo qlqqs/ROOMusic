@@ -19,6 +19,16 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	174: `INSERT INTO play_skips(user_id,track_id,played_seconds)
+ SELECT u.id,t.id,7.25 FROM users u CROSS JOIN tracks t;`,
+	175: `UPDATE recommendation_settings SET daily_mix_enabled=true;
+ INSERT INTO personal_playlists(id,user_id,name,system_kind,track_count)
+ SELECT gen_random_uuid(),id,'每日推荐','daily_mix',1 FROM users;
+ INSERT INTO personal_playlist_items(id,user_id,playlist_id,track_id,order_key)
+ SELECT gen_random_uuid(),user_id,id,'e9800000-0000-4000-8000-000000000005',1 FROM personal_playlists WHERE system_kind='daily_mix';
+ INSERT INTO daily_mixes(user_id,mix_date,generation,track_ids,fresh_track_ids)
+ SELECT id,'2026-12-09',2,ARRAY['e9800000-0000-4000-8000-000000000004','e9800000-0000-4000-8000-000000000005']::uuid[],
+ ARRAY['e9800000-0000-4000-8000-000000000005']::uuid[] FROM users;`,
 	173: `UPDATE track_embeddings SET tags_version=1,tags=decode(repeat('0038',505),'hex')
  WHERE track_id='e9800000-0000-4000-8000-000000000004';`,
 	172: `UPDATE playback_zones SET autoplay=false;`,
@@ -491,6 +501,18 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 174 || m.Version == 175 {
+				rollbackExec(t, db, scanGroupingLegacyRows)
+				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role) VALUES
+ ('f1750000-0000-4000-8000-000000000001','recommend-a','synthetic','user'),
+ ('f1750000-0000-4000-8000-000000000002','recommend-b','synthetic','user')`)
+			}
+			if m.Version == 175 {
+				rollbackExec(t, db, `INSERT INTO personal_playlists(id,user_id,name,revision,track_count)
+ VALUES('f1750000-0000-4000-8000-000000000003','f1750000-0000-4000-8000-000000000001','普通歌单',17,2);
+ INSERT INTO personal_playlist_items(id,user_id,playlist_id,track_id,order_key)
+ SELECT gen_random_uuid(),p.user_id,p.id,t.id,t.position FROM personal_playlists p CROSS JOIN tracks t`)
+			}
 			if m.Version == 171 || m.Version == 173 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
 			}
@@ -1013,6 +1035,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 && m.Version != 131 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 174 || m.Version == 175 {
+				assertRecommendationMigration(t, db, m.Version)
+			}
 			if m.Version == 170 {
 				mergeSonosRollbackFixture(t, db)
 			}
@@ -1201,6 +1226,17 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 174 || m.Version == 175 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("再次升级数据不一致：%v", diff)
+				}
+				if m.Version == 175 {
+					var disabled bool
+					if err := db.QueryRow("SELECT NOT daily_mix_enabled FROM recommendation_settings WHERE id=1").Scan(&disabled); err != nil || !disabled {
+						t.Fatalf("再次升级默认关闭：%v %v", disabled, err)
+					}
+				}
+			}
 			if m.Version == 173 {
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
 					t.Fatalf("0173 再升级后，旧向量及空标签与初次升级不一致：\n%s", strings.Join(diff, "\n"))
@@ -1765,3 +1801,45 @@ func TestPostgreSQLLocalAssistUpgrade(t *testing.T) {
 }
 
 const correctionOperationVerificationFixture = `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id) VALUES(gen_random_uuid(),'f1130000-0000-4000-8000-000000000001','verification_decision','release','e1130000-0000-4000-8000-000000000002',gen_random_uuid(),'verification-rollback',1,2,'{}','{}','{}','fixture');`
+
+func assertRecommendationMigration(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+	// 外键级联在事务中验证，随后撤回删除，使原夹具可继续参与降级往返。
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	count := func(query string, want int) {
+		t.Helper()
+		var got int
+		if err := tx.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s = %d，期望 %d，错误 %v", query, got, want, err)
+		}
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := tx.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if version == 174 {
+		count(`SELECT count(*) FROM play_skips WHERE played_seconds=7.25`, 4)
+		count(`SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND tablename='play_skips' AND indexdef LIKE '%(user_id, skipped_at)'`, 1)
+		exec(`DELETE FROM tracks WHERE position=5`)
+		count(`SELECT count(*) FROM play_skips`, 2)
+		exec(`DELETE FROM users WHERE username='recommend-b'`)
+		count(`SELECT count(*) FROM play_skips`, 1)
+		return
+	}
+	count(`SELECT count(*) FROM daily_mixes WHERE generation=2 AND track_ids=ARRAY['e9800000-0000-4000-8000-000000000004','e9800000-0000-4000-8000-000000000005']::uuid[] AND fresh_track_ids=track_ids[2:2]`, 2)
+	exec(`DELETE FROM users WHERE username='recommend-b'`)
+	count(`SELECT count(*) FROM daily_mixes`, 1)
+	count(`SELECT count(*) FROM personal_playlists WHERE system_kind='daily_mix'`, 1)
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	assertCorrectionMigrationConstraint(t, db, `INSERT INTO personal_playlists(id,user_id,name,system_kind) SELECT gen_random_uuid(),id,'重复','daily_mix' FROM users`, "23505")
+	assertCorrectionMigrationConstraint(t, db, `UPDATE personal_playlists SET system_kind='wrong'`, "23514")
+	assertCorrectionMigrationConstraint(t, db, `INSERT INTO daily_mixes SELECT * FROM daily_mixes`, "23505")
+}

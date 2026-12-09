@@ -1,0 +1,17 @@
+/* 命中区比圆点大一些，悬停提示好触发；圆点本身 6px。 */
+.mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}

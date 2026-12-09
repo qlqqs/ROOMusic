@@ -76,7 +76,8 @@ function PlaylistChoices({ trackIds, onAdded, onClose, onCreate, onPendingChange
   const add = useAddToPlaylist();
   const [chosen, setChosen] = useState<string | null>(null);
   const pending = add.state.status === "pending";
-  const playlists = picker.data?.pages.flatMap((page) => page.data.items) ?? [];
+  // 系统维护的歌单（每日推荐）不能加歌，不列出来。
+  const playlists = picker.data?.pages.flatMap((page) => page.data.items).filter((playlist) => playlist.system_kind === null) ?? [];
   const succeeded = (playlist: PlaylistSummaryDTO) => (result: { added_count: number; existing_count: number }) => {
     onPendingChange(false);
     onAdded(addedText(playlist.name, result, single));

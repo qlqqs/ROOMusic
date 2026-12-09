@@ -6,6 +6,7 @@
       "name": "合成导入",
       "over_limit_count": 0,
       "revision": 1,
+      "system_kind": null,
       "track_count": 1,
       "track_limit": 10000,
       "updated_at": "2026-01-01T00:00:00Z"

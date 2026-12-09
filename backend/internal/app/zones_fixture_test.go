@@ -166,7 +166,8 @@ func newZonesSampleFixtureWithNotifier(t *testing.T, notifier func(*sql.DB) zone
 	renderer := &zonesSampleRenderer{Renderer: zonestest.NewRenderer(zonestest.Options{Now: clock.Now})}
 	id := 0
 	mediaTemp := t.TempDir()
-	options := zones.Options{TempDir: mediaTemp, Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, PlayRecorder: zonePlayRecorder{service: listening.NewService(db)}}
+	listeningService := listening.NewService(db)
+	options := zones.Options{TempDir: mediaTemp, Renderer: renderer, IRReferences: zoneIRReferences{service: dspsettings.NewService(db)}, Now: clock.Now, AfterFunc: clock.After, Random: func() float64 { return 0 }, NewID: func() string { id++; return fmt.Sprintf("20000000-0000-4000-8000-%012d", id) }, SkipRecorder: listeningService, PlayRecorder: zonePlayRecorder{service: listeningService}}
 	if notifier != nil {
 		options.NowPlaying = notifier(db)
 	}

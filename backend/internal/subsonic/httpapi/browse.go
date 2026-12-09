@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -24,17 +25,18 @@ import (
 )
 
 type Browse struct {
-	Similar       *similar.Service
-	Scan          ScanControl
-	Zones         *zones.Service
-	Playback      *playback.Service
-	Renderer      zones.SingleTrackRenderer
-	Catalog       *catalog.Store
-	Personal      *personal.Service
-	Listening     *listening.Service
-	NowPlaying    zones.NowPlayingNotifier
-	ReadArtwork   func(ctx context.Context, id string, head bool) (string, []byte, error)
-	DataDirectory string
+	DailyMixValidUntil func() time.Time
+	Similar            *similar.Service
+	Scan               ScanControl
+	Zones              *zones.Service
+	Playback           *playback.Service
+	Renderer           zones.SingleTrackRenderer
+	Catalog            *catalog.Store
+	Personal           *personal.Service
+	Listening          *listening.Service
+	NowPlaying         zones.NowPlayingNotifier
+	ReadArtwork        func(ctx context.Context, id string, head bool) (string, []byte, error)
+	DataDirectory      string
 }
 
 var errParameter = errors.New("invalid parameter")
@@ -42,6 +44,8 @@ var errNotFound = errors.New("not found")
 
 func browseFailure(err error) protocol.Response {
 	switch {
+	case errors.Is(err, personal.ErrPlaylistReadOnly):
+		return protocol.Failure(protocol.Forbidden, "This system playlist is read-only")
 	case errors.Is(err, render.ErrBusy):
 		return protocol.Failure(protocol.General, "服务器忙")
 	case errors.Is(err, errParameter), errors.Is(err, zones.ErrInvalidInput):

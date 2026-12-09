@@ -75,6 +75,9 @@ func (services stewardToolServices) definitions(configuration *stewardConfig, re
 
 func (services stewardToolServices) configuredTools(configuration *stewardConfig) []tool.Definition {
 	var definitions []tool.Definition
+	if configuration.recommendations != nil {
+		definitions = append(definitions, recommendationTools(services.database, configuration.recommendations, configuration.audio)...)
+	}
 	if configuration.matcher != nil {
 		definitions = append(definitions, curationtools.MatchReleaseExternal(configuration.matcher))
 	}

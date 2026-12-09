@@ -119,6 +119,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, message = 400, "invalid_input", i18n.T("请求参数无效。", "The request parameters are invalid.")
 	case errors.Is(err, personal.ErrNotFound):
 		status, code, message = 404, "not_found", i18n.T("内容不存在。", "The requested content was not found.")
+	case errors.Is(err, personal.ErrPlaylistReadOnly):
+		status, code, message = 409, "playlist_read_only", i18n.T("这个歌单由系统自动维护，不能修改。", "This system playlist is read-only.")
 	case errors.Is(err, personal.ErrRevisionConflict):
 		status, code, message = 409, "revision_conflict", i18n.T("歌单已在其他页面修改。请刷新后重试。", "The playlist was changed on another page. Refresh and try again.")
 	case errors.Is(err, personal.ErrFavoritesChanged):

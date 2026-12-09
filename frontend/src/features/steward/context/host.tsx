@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { ReferenceArtworkDTO } from "../api/decoders";
 import type { StewardPageContext, StewardPlaybackContext } from "./context";
+import type { StewardDraftPlaylist } from "../draft/drafts";
 
 // 管家从外面拿到的东西：当前页面、正在播放，以及个人数据变了之后怎么刷新。steward 不导入其他 feature，
 // 这些由 app 组合（路由、查询缓存、播放器与各 feature 的查询键），经这里传进来。
@@ -33,6 +34,8 @@ export type StewardHost = {
   renderArt?: (art: StewardReferenceArt) => ReactNode;
   renderPlay?: (play: StewardReferencePlay) => ReactNode;
   renderPlaybackCard?: (zoneId: string | null) => ReactNode;
+  /** 歌单草稿卡（播放、加入队列、保存为歌单）：由 app 组合；没有时不显示草稿。 */
+  renderDraftPlaylist?: (draft: StewardDraftPlaylist) => ReactNode;
 };
 
 const noHost: StewardHost = { page: null, playback: null, refreshData: () => {} };

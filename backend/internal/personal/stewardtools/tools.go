@@ -65,6 +65,8 @@ func mapError(err error) error {
 		return toolError(tool.CodeInvalidInput, "个人库参数无效")
 	case errors.Is(err, personal.ErrNotFound):
 		return toolError(tool.CodeTargetNotFound, "目标不存在")
+	case errors.Is(err, personal.ErrPlaylistReadOnly):
+		return toolError("playlist_read_only", "这个歌单由系统自动维护，不能修改。")
 	case errors.Is(err, personal.ErrRevisionConflict):
 		return toolError("revision_conflict", "歌单版本已变化，请重新读取歌单后再操作")
 	case errors.Is(err, personal.ErrPlaylistLimit):

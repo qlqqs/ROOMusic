@@ -1,5 +1,7 @@
 package tool
 
+import "strings"
+
 // ErrorCode 是调用入口及工具处理器的稳定错误分类。
 type ErrorCode string
 
@@ -22,6 +24,8 @@ type Error struct {
 	HTTPStatus int
 	// Code 是稳定分类。
 	Code ErrorCode
+	// MissingTargetIDs 只包含已经校验、来自本次调用的目标编号，供调用者修订输入。
+	MissingTargetIDs []string
 	// Tool 是被调用的工具名。
 	Tool string
 	// Message 是可展示的简短失败原因，不包含输入输出或内部信息。
@@ -30,6 +34,14 @@ type Error struct {
 
 // Error 返回调用失败的说明。
 func (err *Error) Error() string { return err.Message }
+
+// TargetNotFoundMessage 保留目标缺失的统一说明；批量请求可指出需要替换的编号。
+func (err *Error) TargetNotFoundMessage() string {
+	if len(err.MissingTargetIDs) != 0 {
+		return "目标不存在或不可用：" + strings.Join(err.MissingTargetIDs, "、")
+	}
+	return "目标不存在"
+}
 
 // CodeApprovalRequired 表示共享修改等待用户确认。
 const CodeApprovalRequired ErrorCode = "approval_required"

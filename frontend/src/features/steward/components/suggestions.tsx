@@ -1,5 +1,6 @@
-import { ArrowUpLeft, CalendarPlus, ClipboardCheck, Disc3, FileQuestion, ListPlus, type LucideIcon, MicVocal, Play, ScanSearch, Sparkles, Users } from "lucide-react";
+import { ArrowUpLeft, AudioWaveform, CalendarPlus, ClipboardCheck, CloudRain, Disc3, FileQuestion, Footprints, History, ListPlus, type LucideIcon, MicVocal, Play, ScanSearch, Sparkles, Users } from "lucide-react";
 import type { StewardPageContext } from "../context/context";
+import { type NewConversationTopic, useDockState } from "../dock-store";
 import { handoffPrompts } from "../handoff-prompts";
 import styles from "./suggestions.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
@@ -15,11 +16,12 @@ const general: readonly Suggestion[] = [
 ];
 
 /**
- * 空白对话的建议，按当前页面：专辑与曲目、艺人、歌单各三条；待处理页是与“交给管家”同源的三句；
+ * 空白对话的建议：从“用 AI 生成歌单”进来的新对话（topic 为 playlist）不论在哪一页都是四个生成歌单的例子；其余按当前页面：专辑与曲目、艺人、歌单各三条；待处理页是与“交给管家”同源的三句；歌单列表是四个生成歌单的例子；
  * 其他页面与整页对话（没有页面上下文）是通用的四条。
  */
-export function suggestionsOf(page: StewardPageContext | null): readonly Suggestion[] {
+export function suggestionsOf(page: StewardPageContext | null, topic: NewConversationTopic | null = null): readonly Suggestion[] {
   const m = messagesFor(stewardMessages);
+  if (topic === "playlist") return playlistSuggestions();
   if (page === null) return general;
   switch (page.kind) {
     case "album":
@@ -51,9 +53,21 @@ export function suggestionsOf(page: StewardPageContext | null): readonly Suggest
         { icon: Sparkles, text: handoffPrompts.sources },
         { icon: Sparkles, text: handoffPrompts.artistCandidates },
       ];
+    case "/me/playlists":
+      return playlistSuggestions();
     default:
       return general;
   }
+}
+
+function playlistSuggestions(): readonly Suggestion[] {
+  const m = messagesFor(stewardMessages);
+  return [
+    { icon: CloudRain, text: m.sgRainy },
+    { icon: Footprints, text: m.sgRunning },
+    { icon: History, text: m.sgLongAgo },
+    { icon: AudioWaveform, text: m.sgLikeRecent },
+  ];
 }
 
 /**
@@ -61,7 +75,8 @@ export function suggestionsOf(page: StewardPageContext | null): readonly Suggest
  */
 export function EmptyConversation({ name, page, onPick }: { name: string; page: StewardPageContext | null; onPick: (text: string) => void }) {
   const m = useMessages(stewardMessages);
-  const suggestions = suggestionsOf(page);
+  const { newTopic } = useDockState();
+  const suggestions = suggestionsOf(page, newTopic);
   return (
     <div className={styles.empty}>
       <div className={styles.hello}>

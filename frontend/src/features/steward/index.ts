@@ -9,6 +9,7 @@ import { resetRuns } from "./run/run-store";
 export { AgentSettings } from "./settings/agent-settings";
 export { stewardPrivateQueries } from "./query-keys";
 export { StewardHandoffButton, useStewardHandoff } from "./components/handoff-button";
+export { StewardPlaylistButton } from "./components/generate-playlist-button";
 export { handoffPrompts } from "./handoff-prompts";
 export { ReportCard, ReportIcon } from "./report/report-card";
 export { reportDecoder, type ReportDTO } from "./report/decoders";
@@ -18,6 +19,7 @@ export { AgentSettingsLink } from "./components/settings-link";
 export { useStewardActivity, type StewardActivity } from "./hooks/use-steward-activity";
 export { StewardHostProvider, type StewardDataScope, type StewardHost, type StewardReferenceArt, type StewardReferencePlay } from "./context/host";
 export type { PageKind, StewardPageContext, StewardPlaybackContext } from "./context/context";
+export type { StewardDraftPlaylist } from "./draft/drafts";
 
 /** 登出或换用户：中止进行中的回答，清掉面板里的会话、草稿、结束信息与方案、审查的界面状态。 */
 export function resetStewardState(): void {

@@ -50,10 +50,11 @@ func definition(name, description string, role tool.Role, properties, required s
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return nil, err
 			}
-			if p.ID != "" && !uuid.Valid(p.ID) {
-				return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "标识必须是 UUID"}
+			if p.ID != "" {
+				if err := NormalizeID(&p.ID); err != nil {
+					return nil, err
+				}
 			}
-			p.ID = strings.ToLower(p.ID)
 			if p.RawQuery != nil {
 				p.Query = *p.RawQuery
 			} else if name == "search_library" && p.Where == nil {
@@ -167,4 +168,13 @@ func artistListProperties() string {
 		initials += `,"` + string(c) + `"`
 	}
 	return queryProperty + `,"role":{"type":"string","enum":["release_artist","album_artist",` + trackRoles + `]},"initial":{"type":"string","enum":[` + initials + `]},"sort":{"type":"string","enum":["name","album_count"]},` + pageProperties
+}
+
+// NormalizeID 统一校验目录工具收到的 UUID，并转为查询和索引使用的小写形式。
+func NormalizeID(id *string) error {
+	if !uuid.Valid(*id) {
+		return &tool.Error{Code: tool.CodeInvalidInput, Message: "标识必须是 UUID"}
+	}
+	*id = strings.ToLower(*id)
+	return nil
 }

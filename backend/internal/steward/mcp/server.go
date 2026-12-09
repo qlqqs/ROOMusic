@@ -139,7 +139,7 @@ func toolFailure(err error) (string, json.RawMessage) {
 	if errors.As(err, &failure) {
 		switch failure.Code {
 		case tool.CodeTargetNotFound:
-			code, message = string(failure.Code), "目标不存在"
+			code, message = string(failure.Code), failure.TargetNotFoundMessage()
 		case tool.CodeNotFound:
 			code, message = string(failure.Code), "工具不存在"
 		case tool.CodePermissionDenied:

@@ -8,11 +8,11 @@ import { personalKeys } from "./query-keys";
 
 const CHANNEL_NAME = "roomusic:personal";
 
-export type PersonalScope = "favorites" | "ratings" | "playlists";
+export type PersonalScope = "favorites" | "ratings" | "playlists" | "dailyMix";
 
 function scopeOf(data: unknown): PersonalScope | null {
   if (typeof data !== "object" || data === null || !("scope" in data)) return null;
-  return data.scope === "favorites" || data.scope === "ratings" || data.scope === "playlists" ? data.scope : null;
+  return data.scope === "favorites" || data.scope === "ratings" || data.scope === "playlists" || data.scope === "dailyMix" ? data.scope : null;
 }
 
 const NotifyContext = createContext<(scope: PersonalScope) => void>(() => {});

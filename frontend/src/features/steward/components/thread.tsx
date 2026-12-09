@@ -1,5 +1,5 @@
 import { Clock3, Undo2 } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { Button, Spinner } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
@@ -11,6 +11,7 @@ import { type Question, QuestionCard, questionOf } from "./question-card";
 import { reportOf, type ReportDTO } from "../report/decoders";
 import { ReportCard } from "../report/report-card";
 import { RunEnded } from "./run-ended";
+import { draftIndexOf, draftsOfTurn, type StewardDraftPlaylist } from "../draft/drafts";
 import { Citations } from "./sources";
 import { Steps } from "./steps";
 import { TurnUsage } from "./turn-usage";
@@ -60,10 +61,10 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
 /**
  * 一个回合：用户的话（右侧浅底），过程，然后是回答。一段文字之后还有执行过的工具调用时，它是过程里的话（“我查一下”），排进过程；
  * 回答区只留其余的文字。有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。
- * 管家的问题报告卡片与选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是选择题的回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
+ * 歌单草稿卡、管家的问题报告卡片与选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是选择题的回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
  */
-function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
-  const { renderPlaybackCard } = useStewardHost();
+function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, drafts, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; drafts: ReadonlyMap<string, StewardDraftPlaylist>; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
+  const { renderPlaybackCard, renderDraftPlaylist } = useStewardHost();
   const references = { texts: turn.texts, live };
   const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
   const cut = plans.length === 0 ? turn.texts.length : Math.min(...plans.map((plan) => plan.textsBefore));
@@ -92,6 +93,7 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
       {after.map((text, index) => (
         <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} references={references} />
       ))}
+      {renderDraftPlaylist === undefined ? null : draftsOfTurn(turn, drafts).map((draft) => <Fragment key={draft.key}>{renderDraftPlaylist(draft)}</Fragment>)}
       {reportsOf(turn).map(({ key, report }) => (
         <ReportCard key={key} report={report} />
       ))}
@@ -140,6 +142,8 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const last = view.turns.at(-1);
+  // 草稿的版本与改动要看整段对话：同一份草稿后面的版本会让前面的卡片收成一行。
+  const drafts = useMemo(() => draftIndexOf(view.turns), [view.turns]);
   const contentKey = `${view.turns.length}:${last?.items.length ?? 0}:${last?.items.filter((item) => item.status !== "running").length ?? 0}:${last?.texts.join("").length ?? 0}:${last?.citations.length ?? 0}:${view.end === null ? "" : view.end.kind}:${plans.map((plan) => `${plan.entry.plan.plan_id}:${plan.entry.phase}`).join(",")}:${view.queued.length}`;
   useEffect(() => {
     const element = scroller.current;
@@ -167,6 +171,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
               waiting={view.waiting}
               plans={plans.filter((plan) => plan.turnKey === turn.key)}
               renderPlan={renderPlan}
+              drafts={drafts}
               answer={view.turns[index + 1]?.userText ?? null}
               busy={busy}
               onAnswer={onAnswer}

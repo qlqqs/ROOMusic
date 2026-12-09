@@ -54,6 +54,10 @@ func (p *Plan) Bind(value any) string {
 }
 
 func Compile(raw json.RawMessage, tracks, admin bool) (Plan, error) {
+	return compile(raw, tracks, admin, true)
+}
+
+func compile(raw json.RawMessage, tracks, admin, matchedValues bool) (Plan, error) {
 	var root node
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -71,6 +75,9 @@ func Compile(raw json.RawMessage, tracks, admin bool) (Plan, error) {
 		f := fields[name]
 		col := "f" + strconv.Itoa(i)
 		cols = append(cols, f.expression+" AS "+col)
+		if !matchedValues {
+			continue
+		}
 		value := col
 		if f.kind == "text" || f.kind == "enum" {
 			value = "coalesce(" + col + ",'')"

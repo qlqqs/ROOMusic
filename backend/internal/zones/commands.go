@@ -146,6 +146,7 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 }
 
 func (s *Service) applyCommandPlan(userID string, z *zoneRuntime, c Command, plan commandPlan, tracks map[string]catalog.TrackSummary, now time.Time) {
+	s.recordDepartingVisit(userID, z, c, plan, tracks, now)
 	z.persisted = plan.persisted
 	z.positionWrittenAt = now
 	if c.Command == "stop" || c.Command == "clear_queue" || c.Command == "replace_queue" || (c.Command == "remove_entry" && z.visit != nil && z.visit.entryID == c.EntryID) {
@@ -220,6 +221,43 @@ func (s *Service) applyCommandPlan(userID string, z *zoneRuntime, c Command, pla
 		z.autoplay.forgetRemoved(plan.change, z.persisted.Queue)
 	}
 	s.updateAutoplay(userID, z)
+}
+
+func (s *Service) recordDepartingVisit(userID string, z *zoneRuntime, c Command, plan commandPlan, tracks map[string]catalog.TrackSummary, now time.Time) {
+	v := z.visit
+	if z.leaderZoneID != "" || v == nil || v.recorded || v.pendingSeconds != nil || v.entryID != z.persisted.Queue.CurrentEntryID {
+		return
+	}
+	// 停止会结束本次收听，但会保留队列光标。
+	if c.Command != "stop" && plan.persisted.Queue.CurrentEntryID == v.entryID {
+		return
+	}
+	var skipped bool
+	switch c.Command {
+	case "next", "play_entry":
+		skipped = true
+	case "remove_entry":
+		skipped = c.EntryID == v.entryID
+	case "stop", "previous", "play_tracks", "replace_queue", "clear_queue":
+	default:
+		return
+	}
+	if v.sample(positionAt(z, now, tracks), now) {
+		// 最后一个时间片刚好越过门槛时，在 visit 结束前按原幂等键计次。
+		if s.options.PlayRecorder != nil {
+			if err := s.options.PlayRecorder.Record(s.ctx, userID, v.id, v.trackID, *v.pendingSeconds); err != nil {
+				s.reportAsync("play_record", userID, z.persisted.ZoneID, err)
+			} else {
+				v.recorded = true
+			}
+		}
+		return
+	}
+	if skipped && s.options.SkipRecorder != nil {
+		if err := s.options.SkipRecorder.RecordSkip(s.ctx, userID, v.trackID, v.accumulated); err != nil {
+			s.reportAsync("play_skip", userID, z.persisted.ZoneID, err)
+		}
+	}
 }
 
 func (s *Service) startAllowed(z *zoneRuntime) error {

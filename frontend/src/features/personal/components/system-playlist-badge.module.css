@@ -1,0 +1,8 @@
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-secondary);
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+}

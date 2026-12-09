@@ -12,16 +12,27 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/personal"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
-func playlistEntity(p personal.PlaylistState, owner string, duration float64) protocol.Playlist {
-	return protocol.Playlist{
-		ID: p.ID, Name: p.Name, Owner: owner, SongCount: p.TrackCount, Duration: int(duration),
+func (h *Handlers) playlistEntity(p personal.PlaylistState, owner identity.User, duration float64) protocol.Playlist {
+	locale := i18n.ZhCN
+	if owner.Locale != nil {
+		locale = *owner.Locale
+	}
+	p.LocalizeName(locale)
+	result := protocol.Playlist{
+		ID: p.ID, Name: p.Name, Owner: owner.Username, SongCount: p.TrackCount, Duration: int(duration),
 		Created: p.CreatedAt.Format(time.RFC3339Nano), Changed: p.UpdatedAt.Format(time.RFC3339Nano),
 		CoverArt: "pl-" + p.ID,
 	}
+	if p.SystemKind != nil {
+		result.Readonly = true
+		result.ValidUntil = h.browse.DailyMixValidUntil().Format(time.RFC3339)
+	}
+	return result
 }
 
 func (h *Handlers) getPlaylists(r *http.Request) protocol.Response {
@@ -36,7 +47,7 @@ func (h *Handlers) getPlaylists(r *http.Request) protocol.Response {
 			return browseFailure(err)
 		}
 		for _, p := range items.Items {
-			out.Items = append(out.Items, playlistEntity(p.PlaylistState, user.Username, p.DurationSeconds))
+			out.Items = append(out.Items, h.playlistEntity(p.PlaylistState, user, p.DurationSeconds))
 		}
 		if int64(len(out.Items)) >= items.Pagination.Total || len(items.Items) < page.Size {
 			break
@@ -73,7 +84,7 @@ func (h *Handlers) playlistDetail(r *http.Request, id string) protocol.Response 
 			duration += *track.DurationSeconds
 		}
 	}
-	p := playlistEntity(state, user.Username, duration)
+	p := h.playlistEntity(state, user, duration)
 	p.Entries = mapped.Songs
 	return protocol.Response{Playlist: &p}
 }

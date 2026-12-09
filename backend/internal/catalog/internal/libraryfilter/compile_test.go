@@ -30,6 +30,10 @@ func TestLibraryFilterCompileValidation(t *testing.T) {
 		{"number_cannot_contain", `{"all":[{"field":"album.year","op":"contains","value":"20"}]}`, "仅文本可使用包含或正则比较"},
 		{"enum_cannot_regex", `{"all":[{"field":"album.mb_match","op":"regex","value":"release.*"}]}`, "仅文本可使用包含或正则比较"},
 		{"number_rejects_string", `{"all":[{"field":"album.year","op":"eq","value":"2020"}]}`, "需要有效数字"},
+		{"genre_eq", `{"all":[{"field":"album.genre","op":"eq","value":"Jazz"}]}`, ""},
+		{"genre_contains", `{"all":[{"field":"album.genre","op":"contains","value":"%_~"}]}`, ""},
+		{"genre_rejects_array", `{"all":[{"field":"album.genre","op":"eq","value":["Jazz"]}]}`, "需要不含空字符的字符串"},
+		{"genre_rejects_number", `{"all":[{"field":"album.genre","op":"contains","value":12}]}`, "需要不含空字符的字符串"},
 		{"text_rejects_boolean", `{"all":[{"field":"album.title","op":"eq","value":true}]}`, "需要不含空字符的字符串"},
 		{"boolean_rejects_number", `{"all":[{"field":"album.latest_scan_added","op":"eq","value":1}]}`, "需要布尔值"},
 		{"boolean_accepts_false", `{"all":[{"field":"album.latest_scan_added","op":"eq","value":false}]}`, ""},
@@ -55,5 +59,15 @@ func TestLibraryFilterCompileValidation(t *testing.T) {
 				t.Fatalf("期望校验错误包含 %q，实际 %v", tc.reason, err)
 			}
 		})
+	}
+}
+
+func TestAlbumGenreBindsEscapedLiteral(t *testing.T) {
+	plan, err := Compile(json.RawMessage(`{"all":[{"field":"album.genre","op":"contains","value":"%_~"}]}`), true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Args) != 2 || plan.Args[0] != "%~%~_~~%" || plan.Args[1] != "album.genre" {
+		t.Fatalf("流派筛选参数 %v", plan.Args)
 	}
 }

@@ -63,12 +63,13 @@ export function usePlaylistsContainingTrack(trackId: string | null) {
 }
 
 /** 歌单的摘要（名字、曲目数、总时长、封面）。 */
-export function usePlaylistDetail(playlistId: string) {
+export function usePlaylistDetail(playlistId: string, enabled = true) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: personalKeys.playlistDetail(generation, playlistId),
     queryFn: ({ signal }) => fetchPlaylist(playlistId, signal),
     select: (response) => response.data.playlist,
+    enabled,
   });
 }
 

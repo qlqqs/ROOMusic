@@ -14,6 +14,7 @@
       "name": "恢复位置",
       "over_limit_count": 0,
       "revision": 3,
+      "system_kind": null,
       "track_count": 3,
       "track_limit": 10000,
       "updated_at": "2026-01-01T00:00:02Z"

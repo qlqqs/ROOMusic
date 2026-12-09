@@ -122,6 +122,7 @@ import {
   decodeItemRemoved,
   decodeItemRestored,
   decodeItemsAdded,
+  decodeDailyMix,
   decodePlaylistCreated,
   decodePlaylistDeleted,
   decodePlaylistDetail,
@@ -146,6 +147,7 @@ import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/deco
 import { decodeCreatedSubsonicApiKey, decodeSubsonicApiKeys, decodeSubsonicApiKeySecret, decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
 import { decodeLastfmAuthorize, decodeLastfmKey, decodeScrobblingStatus } from "../features/scrobbling/api/decoders";
 import { decodeSimilarTracks, decodeTrackSummaries } from "../features/catalog/api/track-summary";
+import { decodeRecommendationSettings } from "../features/recommendations/api/decoders";
 import { listApiSampleNames, loadApiSample, loadRawApiSample } from "./api-samples";
 import {
   decodeClaimResult as decodeOutputClaimResult,
@@ -916,6 +918,16 @@ const successContracts: Record<string, Contract> = {
   "playlists/add-items": { status: 200, decode: decodeItemsAdded },
   "playlists/containing-track-empty": { status: 200, decode: decodeContainingTrack },
   "playlists/containing-track": { status: 200, decode: decodeContainingTrack },
+  "recommendations/daily-mix-null": { status: 200, decode: decodeDailyMix },
+  "recommendations/daily-mix": { status: 200, decode: decodeDailyMix },
+  "recommendations/daily-mix-refresh": { status: 200, decode: decodeDailyMix },
+  "recommendations/settings-enabled": { status: 200, decode: decodeRecommendationSettings },
+  "recommendations/settings-disabled": { status: 200, decode: decodeRecommendationSettings },
+  "recommendations/settings-unavailable": { status: 200, decode: decodeRecommendationSettings },
+  "recommendations/settings-generated": { status: 200, decode: decodeRecommendationSettings },
+  "recommendations/system-playlists": { status: 200, decode: decodePlaylistsPage },
+  "recommendations/system-detail-zh": { status: 200, decode: decodePlaylistDetail },
+  "recommendations/system-detail-en": { status: 200, decode: decodePlaylistDetail },
   "playlists/create-replayed": { status: 201, decode: decodePlaylistCreated },
   "playlists/create-with-tracks": { status: 201, decode: decodePlaylistCreated },
   "playlists/create": { status: 201, decode: decodePlaylistCreated },
@@ -1058,6 +1070,11 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "library-uploads/errors/root_disabled": { status: 409, code: "root_disabled" },
   "library-uploads/errors/upload_unwritable": { status: 503, code: "upload_unwritable" },
   "scrobbling/errors/not-connected": { status: 409, code: "not_connected" },
+  "recommendations/settings-forbidden": { status: 403, code: "forbidden" },
+  "recommendations/unauthorized": { status: 401, code: "unauthorized" },
+  "recommendations/refresh-disabled": { status: 409, code: "daily_mix_disabled" },
+  "recommendations/enable-unavailable": { status: 409, code: "sonic_unavailable" },
+  "recommendations/playlist-read-only": { status: 409, code: "playlist_read_only" },
   "subsonic/errors/current-password-incorrect": { status: 403, code: "current_password_incorrect" },
   "subsonic/errors/invalid-input": { status: 400, code: "invalid_input" },
   "subsonic/errors/jukebox-zone-not-found": { status: 404, code: "not_found" },
@@ -1355,6 +1372,12 @@ const mediaResponseContracts: Record<string, { reason: string }> = {
 
 // Subsonic 协议（/rest/）的响应由第三方客户端消费，网页端没有 decoder；这里只登记协议样本。
 const protocolResponseContracts: Record<string, { reason: string }> = {
+  "recommendations/subsonic-playlists-en": { reason: "第三方客户端读取英文歌单及有效期" },
+  "recommendations/subsonic-playlists-zh-CN": { reason: "第三方客户端读取中文歌单及有效期" },
+  "recommendations/subsonic-getPlaylists-xml": { reason: "Subsonic XML 歌单与有效期" },
+  "recommendations/subsonic-deletePlaylist-xml": { reason: "Subsonic XML 只读错误" },
+  "recommendations/subsonic-read-only": { reason: "Subsonic 歌单只读错误" },
+  "recommendations/steward-read-only": { reason: "管家工具返回给模型的只读错误" },
   "subsonic/indexes": { reason: "getIndexes，第三方客户端消费" },
   "subsonic/directory-artist": { reason: "getMusicDirectory（艺人），第三方客户端消费" },
   "subsonic/directory-album": { reason: "getMusicDirectory（专辑），第三方客户端消费" },
