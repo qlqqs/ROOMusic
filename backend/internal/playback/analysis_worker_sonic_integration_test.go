@@ -66,6 +66,14 @@ func sonicTestNextCandidate(t *testing.T, worker *AnalysisWorker, wantID string)
 	} else if candidate == nil || candidate.TrackID != wantID {
 		t.Fatalf("候选曲目 = %+v，期望 %s", candidate, wantID)
 	}
+	if candidate != nil {
+		selected := *candidate
+		candidate = &selected
+		// 这些用例直接执行候选，模拟 Run 在派发时消费候选页。
+		worker.page = slices.DeleteFunc(worker.page, func(item catalog.TrackAnalysisCandidate) bool {
+			return item.TrackID == candidate.TrackID
+		})
+	}
 	return candidate
 }
 
@@ -209,6 +217,14 @@ func TestAnalysisWorkerSonicRetriesFailurePerSnapshot(t *testing.T) {
 	ageFailure := func(hours int) {
 		t.Helper()
 		fixture.exec(t, `UPDATE track_embeddings SET analyzed_at=NOW() - make_interval(hours => $2) WHERE track_id=$1`, id, hours)
+		if worker.nextRetry.Valid {
+			// 测试将失败时间拨回时，同步拨回调度器已记住的重试期限。
+			next, err := store.NextAnalysisRetry(t.Context(), analysis.Version, sonic.Model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker.nextRetry = next
+		}
 	}
 	attempt(1)
 	fixture.exec(t, `UPDATE track_embeddings SET tags_version=NULL WHERE track_id=$1`, id)
@@ -225,6 +241,11 @@ func TestAnalysisWorkerSonicRetriesFailurePerSnapshot(t *testing.T) {
 
 	fixture.exec(t, `UPDATE tracks SET content_fingerprint='updated-fingerprint' WHERE id=$1`, id)
 	saveSonicTestLoudness(t, store, sonicTestCandidate(t, store, id))
+	fixture.exec(t, `WITH finished AS (
+ INSERT INTO scan_runs(id,status,started_at,finished_at,feedback_version,report_state)
+ VALUES(gen_random_uuid(),'succeeded',now(),now(),1,'ready') RETURNING id
+ ) INSERT INTO scan_catalog_changes(scan_run_id,entity_kind,entity_id,existed_before,present_before,present_after,change_mask,classification)
+ SELECT id,'track',$1,true,true,true,1,'updated' FROM finished`, id)
 	attempt(1)
 	if got := loudness.calls.Load(); got != 0 {
 		t.Fatalf("重试向量时运行了 %d 次响度", got)
@@ -321,7 +342,6 @@ func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
 		}
 		return embedding, nil
 	}}
-	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
 	for _, tc := range []struct {
 		name   string
 		change func(*catalog.TrackAnalysisCandidate, *string)
@@ -336,6 +356,7 @@ func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
 		{"model", func(_ *catalog.TrackAnalysisCandidate, model *string) { *model = "previous-model" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
 			stale, model := current, sonic.Model
 			tc.change(&stale, &model)
 			if err := store.SaveTrackEmbedding(t.Context(), stale, model, sonic.TagsVersion, make([]byte, 2560), make([]byte, sonic.TagCount*2), ""); err != nil {

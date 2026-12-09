@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -82,26 +83,25 @@ func TestPostgreSQLCorrectionClaimConcurrency(t *testing.T) {
 		requireCorrectionClaimOrder(t, items, ready[0])
 	})
 
-	t.Run("第二项失败归还先领的重做范围", func(t *testing.T) {
+	t.Run("同批失败同时归还重做和普通范围", func(t *testing.T) {
 		f, a, b := correctionClaimPair(t)
 		redoAt := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 		mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',redo_requested_at=$2 WHERE directory_key=$1`, b.Key, redoAt)
-		// 只有同一轮已经领取重做范围后，才在后续普通范围写入时触发故障。
-		mustExec(t, f.application, `CREATE FUNCTION fail_second_correction_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+		// 在批量更新已写入两类范围后注入故障，避免依赖 UPDATE 的行访问顺序。
+		mustExec(t, f.application, `CREATE FUNCTION fail_correction_claim_batch() RETURNS trigger LANGUAGE plpgsql AS $$
  BEGIN
-   IF OLD.status='waiting' AND NEW.status='in_progress' AND EXISTS (
-     SELECT FROM curation_correction_scopes WHERE run_id=NEW.run_id AND redo_requested_at IS NOT NULL
-   ) THEN
-     RAISE EXCEPTION '第二项领取故障' USING ERRCODE='P0001';
+   IF EXISTS (SELECT FROM claimed WHERE status='in_progress' AND run_id IS NOT NULL)
+      AND EXISTS (SELECT FROM claimed WHERE status='done' AND redo_requested_at IS NOT NULL AND run_id IS NOT NULL) THEN
+     RAISE EXCEPTION '批量领取故障' USING ERRCODE='P0001';
    END IF;
-   RETURN NEW;
+   RETURN NULL;
  END $$`)
-		mustExec(t, f.application, `CREATE TRIGGER fail_second_correction_claim BEFORE UPDATE ON curation_correction_scopes
- FOR EACH ROW EXECUTE FUNCTION fail_second_correction_claim()`)
+		mustExec(t, f.application, `CREATE TRIGGER fail_correction_claim_batch AFTER UPDATE ON curation_correction_scopes
+ REFERENCING NEW TABLE AS claimed FOR EACH STATEMENT EXECUTE FUNCTION fail_correction_claim_batch()`)
 		items, err := f.writer.ClaimCorrections(t.Context(), uuid.New(), []curation.CorrectionClaim{b, a})
 		var pgErr *pgconn.PgError
-		if len(items) != 0 || !errors.As(err, &pgErr) || pgErr.Code != "P0001" || pgErr.Message != "第二项领取故障" {
-			t.Fatalf("应返回注入的第二项错误且没有领取结果，实际 %+v，%v", items, err)
+		if len(items) != 0 || !errors.As(err, &pgErr) || pgErr.Code != "P0001" || pgErr.Message != "批量领取故障" {
+			t.Fatalf("应返回注入的批量错误且没有领取结果，实际 %+v，%v", items, err)
 		}
 		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
  WHERE directory_key=$1 AND status='done' AND redo_requested_at=$2 AND run_id IS NULL AND claimed_at IS NULL AND attempts=0`, b.Key, redoAt)
@@ -116,6 +116,7 @@ func correctionClaimPair(t *testing.T) (*curationFixture, curation.CorrectionCla
 	f.enable(t)
 	a, _ := seedCorrectionRelease(t, f.application, f.rootID, "目录一", "合成发行一")
 	b, _ := seedCorrectionRelease(t, f.application, f.rootID, "目录二", "合成发行二")
+	seedCorrectionClaimTiedCandidates(t, f.application, a, b)
 	projectCorrections(t, f.application, a, b)
 	claims, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
 	requireCurationOK(t, err)
@@ -123,6 +124,12 @@ func correctionClaimPair(t *testing.T) (*curationFixture, curation.CorrectionCla
 		t.Fatalf("应有按范围键排序的两个单发行范围，实际 %+v", claims)
 	}
 	return f, claims[0], claims[1]
+}
+
+func seedCorrectionClaimTiedCandidates(t *testing.T, app *integrationTestApplication, releases ...string) {
+	t.Helper()
+	mustExec(t, app, `INSERT INTO release_field_decisions(release_id,field_key,selected_source,confidence,action,rule_id,candidates,reason)
+ SELECT id,'label','tag','low','uncertain_apply','fixture','["合成厂牌甲","合成厂牌乙"]','tied_candidates' FROM unnest($1::uuid[]) id`, releases)
 }
 
 func waitForCorrectionClaimBlock(t *testing.T, ctx context.Context, db *sql.DB, blocker int) {
@@ -153,5 +160,100 @@ func requireCorrectionClaimOrder(t *testing.T, items []curation.FillItem, claims
 		if c := claims[i]; item.ID != c.Key || item.Digest != c.Digest || len(item.Releases) != 1 || item.Releases[0].ID != c.Releases[0] {
 			t.Fatalf("第 %d 项应对应 %+v，实际 %+v", i+1, claims[i], item)
 		}
+	}
+}
+
+func TestPostgreSQLCorrectionClaimBatchWithoutCatalogWriteLock(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	db := f.application.database
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	const size = 8
+	var releases []string
+	tracks := make(map[string]string)
+	for i := range size {
+		release, track := seedCorrectionRelease(t, f.application, f.rootID, fmt.Sprintf("批量目录%d", i), "扫描标题")
+		releases = append(releases, release)
+		tracks[release] = track
+	}
+	seedCorrectionClaimTiedCandidates(t, f.application, releases...)
+	projectCorrections(t, f.application, releases...)
+	claims, err := f.writer.ReadyCorrections(ctx, time.Now(), nil)
+	requireCurationOK(t, err)
+	if len(claims) != size {
+		t.Fatalf("应有 %d 个待领范围，实际 %d", size, len(claims))
+	}
+
+	gate, err := db.BeginTx(ctx, nil)
+	requireCurationOK(t, err)
+	defer gate.Rollback()
+	requireCurationOK(t, governance.LockCatalogWrites(ctx, gate))
+	row, err := db.BeginTx(ctx, nil)
+	requireCurationOK(t, err)
+	defer row.Rollback()
+	var key string
+	requireCurationOK(t, row.QueryRowContext(ctx, `SELECT directory_key FROM curation_correction_scopes WHERE directory_key=$1 FOR UPDATE`, claims[0].Key).Scan(&key))
+	type claimResult struct {
+		run   string
+		items []curation.FillItem
+		err   error
+	}
+	results := make(chan claimResult, 2)
+	for range 2 {
+		go func() {
+			run := uuid.New()
+			items, err := f.writer.ClaimCorrections(ctx, run, claims)
+			results <- claimResult{run, items, err}
+		}()
+	}
+	// 两个领取者均进入批量写入后才释放测试持有的范围行锁，目录锁继续持有。
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting int
+		requireCurationOK(t, db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'UPDATE curation_correction_scopes s SET%'`).Scan(&waiting))
+		if waiting == 2 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("两个领取者未同时进入批量写入，最近等待数量 %d", waiting)
+		case <-ticker.C:
+		}
+	}
+	requireCurationOK(t, row.Rollback())
+	var claimed claimResult
+	for range 2 {
+		select {
+		case result := <-results:
+			requireCurationOK(t, result.err)
+			if len(result.items) > 0 {
+				if len(claimed.items) > 0 {
+					t.Fatalf("两个领取者均拿到同一批范围，分别为 %d、%d 项", len(claimed.items), len(result.items))
+				}
+				claimed = result
+			}
+		case <-ctx.Done():
+			t.Fatal("持有目录写锁时领取未完成")
+		}
+	}
+	requireCorrectionClaimOrder(t, claimed.items, claims...)
+	requireCurationOK(t, gate.Rollback())
+
+	stale := claimed.items[0]
+	mustExec(t, f.application, `UPDATE tracks SET relative_path=regexp_replace(relative_path,'[^/]+$','新扫描文件.flac') WHERE id=$1`, tracks[stale.Releases[0].ID])
+	batch := f.batch(t, "model")
+	for _, item := range claimed.items {
+		completeCorrection(t, f, claimed.run, batch, item, correctionPathAlbum(item.Releases[0]))
+	}
+	b3RequireCount(t, f.application, size-1, `SELECT count(*) FROM curation_correction_scopes WHERE status='done' AND operation_id IS NOT NULL AND run_id IS NULL`)
+	b3RequireCount(t, f.application, size-1, `SELECT count(*) FROM curation_correction_values WHERE field='album'`)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1`, stale.Releases[0].ID)
+	ready, err := f.writer.ReadyCorrections(ctx, time.Now(), nil)
+	requireCurationOK(t, err)
+	if len(ready) != 1 || ready[0].Key != stale.ID || ready[0].Digest == stale.Digest {
+		t.Fatalf("只应以新摘要重排修改过的范围，实际 %+v", ready)
 	}
 }
