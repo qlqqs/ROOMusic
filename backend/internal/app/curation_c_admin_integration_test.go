@@ -88,8 +88,6 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 	f := newCurationFixture(t)
 	app := f.application
 	db := app.database
-	// 接口执行的语句由 pgx 缓存在连接上。复用同一个连接读取 SQL 和检查计划。
-	db.SetMaxOpenConns(1)
 	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-001' WHERE id=$1`, f.a)
 	refreshFixtureLayers(t, app, f.a)
 	newVisible := func(title string) string {
@@ -161,7 +159,8 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 	}
 	mustExec(t, app, `UPDATE releases SET catalog_number='SYN-002' WHERE id=$1`, f.b)
 	refreshFixtureLayers(t, app, f.b)
-	got, err := f.writer.Progress(t.Context(), version, nil)
+	writer, trace := tracedProgressWriter(t, app)
+	got, err := writer.Progress(t.Context(), version, nil)
 	requireCurationOK(t, err)
 	if got != want {
 		t.Fatalf("补录目录号后进度=%+v，期望 %+v", got, want)
@@ -171,11 +170,10 @@ func TestPostgreSQLCurationCProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	var query string
-	if err := tx.QueryRowContext(t.Context(), `SELECT statement FROM pg_prepared_statements
- WHERE strpos(statement,'curation_work_states')>0 AND strpos(statement,'count(*) FILTER')>0 AND NOT starts_with(statement,'SELECT statement')`).Scan(&query); err != nil {
-		t.Fatalf("读取进度实际 SQL：%v", err)
+	if len(trace.queries) != 1 {
+		t.Fatalf("实际进度聚合 SQL 有 %d 条，期望一条", len(trace.queries))
 	}
+	query := trace.queries[0]
 	if _, err := tx.ExecContext(t.Context(), `SET LOCAL enable_seqscan=off`); err != nil {
 		t.Fatal(err)
 	}

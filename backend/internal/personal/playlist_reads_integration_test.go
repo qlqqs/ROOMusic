@@ -142,6 +142,23 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 	}
 	outside := readFixturePlaylist(t, f, user, ids[:1])
 	f.exec(t, `UPDATE personal_playlists SET updated_at='2000-01-01T00:00:00Z' WHERE id=$1::uuid`, outside)
+	// 旧列表按歌单调用目录聚合。用同一个聚合接口生成跨批两个规格的对照值。
+	legacy := make(map[int64]catalog.TrackCollectionStats)
+	store := catalog.NewStore(f.database)
+	for _, count := range []int{12006, 10001} {
+		var total catalog.TrackCollectionStats
+		for start := 0; start < count; start += TrackLimit {
+			stats, err := store.LoadTrackCollectionStats(ctx, ids[start:min(count, start+TrackLimit)])
+			if err != nil {
+				t.Fatal(err)
+			}
+			total.MatchedCount += stats.MatchedCount
+			total.MissingCount += stats.MissingCount
+			total.UnknownDurationCount += stats.UnknownDurationCount
+			total.KnownDurationSeconds += stats.KnownDurationSeconds
+		}
+		legacy[int64(count)] = total
+	}
 	var batchSizes []int
 	var groupCalls, summaryCalls int
 	f.service.catalogFor = func(tx *sql.Tx) Catalog {
@@ -174,8 +191,15 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 		if item.ID == large {
 			count = 12006
 		}
-		if item.ID == outside || item.TrackCount != count || item.OverLimitCount != count-10000 || item.MissingCount != count/6 || item.UnknownDurationCount != count/7 || item.DurationSeconds != float64(count-count/7)*2 || len(item.CoverGroups) != 1 {
-			t.Fatalf("card exact stats: %+v", item)
+		stats := legacy[count]
+		if item.ID == outside || item.TrackCount != count || item.OverLimitCount != count-10000 ||
+			item.TrackCount != stats.MatchedCount || item.MissingCount != stats.MissingCount ||
+			item.UnknownDurationCount != stats.UnknownDurationCount || item.DurationSeconds != stats.KnownDurationSeconds ||
+			len(item.CoverGroups) != 1 {
+			t.Fatalf("列表统计 %+v，旧聚合 %+v", item, stats)
+		}
+		if item.MissingCount != count/6 || item.UnknownDurationCount != count/7 || item.DurationSeconds != float64(count-count/7)*2 {
+			t.Fatalf("合成数据的统计结果不符：%+v", item)
 		}
 	}
 	if len(batchSizes) != 21 || groupCalls != 1 || summaryCalls != 0 {
