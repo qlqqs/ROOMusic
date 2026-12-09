@@ -145,7 +145,7 @@ import { decodeAirPlayFormat, decodeCastFormat, decodeLanDevice, decodeLanDevice
 import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/decoders";
 import { decodeCreatedSubsonicApiKey, decodeSubsonicApiKeys, decodeSubsonicApiKeySecret, decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
 import { decodeLastfmAuthorize, decodeLastfmKey, decodeScrobblingStatus } from "../features/scrobbling/api/decoders";
-import { decodeTrackSummaries } from "../features/catalog/api/track-summary";
+import { decodeSimilarTracks, decodeTrackSummaries } from "../features/catalog/api/track-summary";
 import { listApiSampleNames, loadApiSample, loadRawApiSample } from "./api-samples";
 import {
   decodeClaimResult as decodeOutputClaimResult,
@@ -415,6 +415,7 @@ const successContracts: Record<string, Contract> = {
   "search/suggestions-artists": { status: 200, decode: decodeSearchSuggestions },
   "search/tracks-alias-match": { status: 200, decode: decodeTrackResults },
   "audio-analysis/progress": { status: 200, decode: decodeAnalysisProgress },
+  "similar/tracks": { status: 200, decode: decodeSimilarTracks },
   "scan-schedule/get": { status: 200, decode: decodeScanSchedule },
   "scan-feedback/active-member": { status: 200, decode: decodeActiveScan },
   "scan-feedback/active-none": { status: 200, decode: decodeActiveScan },
@@ -1021,6 +1022,8 @@ const successContracts: Record<string, Contract> = {
 const adoptNamesErrorDetails = { field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) };
 
 const errorContracts: Record<string, { status: number; code: string; details?: unknown }> = {
+  "similar/pending": { status: 409, code: "sonic_pending" },
+  "similar/unavailable": { status: 503, code: "sonic_unavailable" },
   "plugins/file-id/invalid-manifest": { status: 400, code: "invalid_manifest" },
   "curation/plugin-media/candidates/unavailable": { status: 503, code: "source_unavailable" },
   "steward/conversation-busy": { status: 409, code: "conversation_busy" },
@@ -1358,6 +1361,8 @@ const protocolResponseContracts: Record<string, { reason: string }> = {
   "subsonic/play-queue": { reason: "getPlayQueue，第三方客户端消费" },
   "subsonic/play-queue-empty": { reason: "getPlayQueue（没有队列），第三方客户端消费" },
   "subsonic/scan-status": { reason: "getScanStatus，第三方客户端消费" },
+  "subsonic/similar-songs": { reason: "getSimilarSongs，第三方客户端消费" },
+  "subsonic/similar-songs2": { reason: "getSimilarSongs2，第三方客户端消费" },
 };
 
 // 后端已有接口、前端还没有消费的样本（自动整理的样本在 M7 E1 起都由界面消费）。

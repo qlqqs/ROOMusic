@@ -8,6 +8,7 @@ import { ArtistAddName, ArtistNameMenu, useArtistAdminActions, useArtistCommands
 import { FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { MenuButton } from "../../shared/ui";
 import { ArtistPlayActions } from "./artist-playback";
+import { SimilarButton } from "./similar-actions";
 import { TrackActions } from "./track-actions";
 import { TrackFavoritesScope } from "./track-favorites-scope";
 import { playerTrackOfSummary } from "./track-playback";
@@ -38,7 +39,17 @@ function ArtistFavorite({ detail }: { detail: ArtistDetailDTO }) {
 
 /** 头部的操作行（所有成员）：播放全部、随机播放、心形与星级；普通成员没有“更多”（里面没有别的项）。 */
 function ArtistHeaderActions({ detail }: { detail: ArtistDetailDTO }) {
-  return <ArtistPlayActions artistId={detail.artist.id} extra={<ArtistFavorite detail={detail} />} />;
+  return (
+    <ArtistPlayActions
+      artistId={detail.artist.id}
+      extra={
+        <>
+          <SimilarButton start={{ type: "artist", id: detail.artist.id }} />
+          <ArtistFavorite detail={detail} />
+        </>
+      }
+    />
+  );
 }
 
 /** 管理员的操作行：再加“更多”，里面是“管理”分组（合并艺人…、拆开…、修改主名…、操作记录）；结果提示与对话框在操作行下方。 */
@@ -51,6 +62,7 @@ function AdminArtistHeaderActions({ detail, commands }: { detail: ArtistDetailDT
         artistId={detail.artist.id}
         extra={
           <>
+            <SimilarButton start={{ type: "artist", id: detail.artist.id }} />
             <ArtistFavorite detail={detail} />
             <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={18} />} actions={admin.actions} />
           </>

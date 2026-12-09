@@ -1,5 +1,5 @@
 import type { ApiResponse } from "../../../shared/api";
-import { decodeTrackSummaries, type TrackSummaryDTO } from "./track-summary";
+import { decodeSimilarTracks, decodeTrackSummaries, type TrackSummaryDTO } from "./track-summary";
 import { apiRequest } from "../../../shared/api";
 import {
   decodeCatalogState,
@@ -85,6 +85,18 @@ export function fetchCatalogStatus(signal?: AbortSignal): Promise<ApiResponse<Ca
 /** 一批曲目的安全摘要（所有登录用户可读）：调用方先去重，1–1,000 个。播放器刷新队列里的显示元数据用它。 */
 export function fetchTrackSummaries(trackIds: readonly string[], signal?: AbortSignal): Promise<ApiResponse<{ items: TrackSummaryDTO[] }>> {
   return apiRequest({ method: "POST", path: "/api/v1/tracks/summaries", body: { track_ids: trackIds }, signal }, decodeTrackSummaries);
+}
+
+/** 相似曲目的起点：曲目、专辑（专辑组 ID）或艺人。 */
+export type SimilarStart = { type: "track" | "album" | "artist"; id: string };
+
+/**
+ * 与起点声音相似的曲目（所有登录用户可读）。起点还没分析是 409 sonic_pending（服务端已把它排到前面先分析），
+ * 相似功能不可用是 503 sonic_unavailable。
+ */
+export function fetchSimilarTracks(start: SimilarStart, count: number, signal?: AbortSignal): Promise<ApiResponse<{ tracks: TrackSummaryDTO[] }>> {
+  const query = new URLSearchParams({ type: start.type, id: start.id, count: String(count) });
+  return apiRequest({ method: "GET", path: `/api/v1/similar?${query.toString()}`, signal }, decodeSimilarTracks);
 }
 
 /**

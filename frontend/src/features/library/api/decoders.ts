@@ -347,11 +347,19 @@ export type FolderListingDTO = d.Infer<typeof folderListingDecoder>;
 // 后台音频分析的进度（所有登录用户）：analyzed、failed 都是 total 口径里当前有效的计数。
 // unavailable 是分析没有运行（ffmpeg 不可用或开关关闭），计数照常返回。
 export const analysisStates = ["running", "waiting_for_scan", "idle", "unavailable"] as const;
+const analysisCountsDecoder = d.object({
+  total: d.integer({ min: 0 }),
+  analyzed: d.integer({ min: 0 }),
+  failed: d.integer({ min: 0 }),
+  state: d.oneOf(analysisStates),
+});
+// sonic 是声音相似分析（相似曲目、自动续播所用的向量），与响度分析同一批曲目、同一口径；unavailable 时相似功能整体不可用，入口隐藏。
 const analysisProgressDecoder = d.object({
   total: d.integer({ min: 0 }),
   analyzed: d.integer({ min: 0 }),
   failed: d.integer({ min: 0 }),
   state: d.oneOf(analysisStates),
+  sonic: analysisCountsDecoder,
 });
 export const decodeAnalysisProgress = d.defineDecoder(analysisProgressDecoder);
 export type AnalysisProgressDTO = d.Infer<typeof analysisProgressDecoder>;

@@ -46,6 +46,7 @@ const settings: Zone["settings"] = {
   downmix: { enabled: true },
   peq: { enabled: false, preampDb: 0, bands: [], source: null },
   convolution: { enabled: false, irId: null, beforePeq: false },
+  autoplay: true,
 };
 
 const registeredDevice: Device = {

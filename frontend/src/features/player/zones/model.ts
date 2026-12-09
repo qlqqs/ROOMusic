@@ -40,6 +40,8 @@ export type PlaybackSettings = {
   downmix: { enabled: boolean };
   peq: PeqDocument;
   convolution: ConvolutionSettings;
+  /** 自动续播：顺序播放放到最后一首时，服务端在后面追加相似曲目。 */
+  autoplay: boolean;
 };
 
 /** 卷积校正：选一个本人的 IR；beforePeq 时卷积排在参数均衡之前。 */

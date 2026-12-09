@@ -14,11 +14,27 @@ import styles from "./app-shell.module.css";
 
 // 播放器的插槽（模块级函数，引用保持不变）：播放栏的心形放不下提示文字，失败的那句只给读屏；全屏里完整显示。
 // 队列抽屉标题旁是“存为歌单”。
-const renderBarTrackActions = (track: PlayerTrack) => <CurrentTrackPersonal track={track} variant="bar" />;
-const renderFullscreenTrackActions = (track: PlayerTrack) => <CurrentTrackPersonal track={track} variant="fullscreen" />;
-const renderQueueActions = (tracks: readonly PlayerTrack[]) => <SaveQueueAsPlaylist tracks={tracks} />;
+const renderBarTrackActions = (track: PlayerTrack) => (
+  <>
+    <CurrentTrackPersonal track={track} variant="bar" />
+    <SimilarButton start={{ type: "track", id: track.trackId }} />
+  </>
+);
+const renderFullscreenTrackActions = (track: PlayerTrack) => (
+  <>
+    <CurrentTrackPersonal track={track} variant="fullscreen" />
+    <SimilarButton start={{ type: "track", id: track.trackId }} />
+  </>
+);
+const renderQueueActions = (tracks: readonly PlayerTrack[]) => (
+  <>
+    <AutoplayToggle />
+    <SaveQueueAsPlaylist tracks={tracks} />
+  </>
+);
 import { LazyPage } from "../routes/lazy-page";
 import { useSearchTrackPlay } from "../routes/search-playback";
+import { AutoplayToggle, SimilarButton } from "../routes/similar-actions";
 import { Brand } from "./brand";
 import { PlaybackOriginProvider } from "./playback-origin";
 import { PrimaryNav, SidebarSettingsLink } from "./primary-nav";

@@ -14,6 +14,7 @@ import { playerTrack } from "../test/player-data";
 import { searchTrackItem } from "../test/search-data";
 import { SearchPlaybackNotice, SearchTrackActions } from "./routes/search-playback";
 import { TrackFavoritesScope } from "./routes/track-favorites-scope";
+import { ToastProvider } from "../shared/ui";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); vi.restoreAllMocks(); });
@@ -33,7 +34,7 @@ async function setup(item: SearchTrackItemDTO = searchTrackItem(), configure?: (
   render(<QueryClientProvider client={client}><SessionProvider controller={controller}>
     <ViewerScopeProvider viewer={state.viewer} generation={state.generation}>
       <PlayerProvider userId={state.viewer.id} controller={engine}>
-        <TrackFavoritesScope tracks={[item]}><SearchPlaybackNotice /><SearchTrackActions item={item} /></TrackFavoritesScope>
+        <ToastProvider><TrackFavoritesScope tracks={[item]}><SearchPlaybackNotice /><SearchTrackActions item={item} /></TrackFavoritesScope></ToastProvider>
       </PlayerProvider>
     </ViewerScopeProvider>
   </SessionProvider></QueryClientProvider>);

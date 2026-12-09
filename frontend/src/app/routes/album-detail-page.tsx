@@ -10,6 +10,7 @@ import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurr
 import { useViewerScope } from "../../features/auth";
 import { useCurationReportAction } from "../../features/system";
 import { MenuButton, type MenuAction } from "../../shared/ui";
+import { useSimilarMenuActions } from "./similar-actions";
 import { queueFullText, TrackActions } from "./track-actions";
 import { unplayableReason } from "./track-playback";
 import { useReleaseDataRefresh } from "./use-release-refresh";
@@ -52,6 +53,7 @@ const noActions: readonly MenuAction[] = [];
 function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel = null }: { release: ReleaseDetailDTO; groupId: string; adminActions?: readonly MenuAction[]; adminPanel?: ReactNode }) {
   const m = useMessages(routeMessages);
   const playback = useAlbumPlayback({ release, groupId });
+  const similar = useSimilarMenuActions({ type: "album", id: groupId });
   const count = release.media.reduce((total, medium) => total + medium.tracks.length, 0);
   return (
     <>
@@ -63,7 +65,7 @@ function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel
         <FavoriteButton target={{ kind: "album", id: groupId, title: release.title }} />
         <RatingControl target={{ kind: "album", id: groupId, title: release.title }} placement="header" />
         <AddToPlaylistButton iconOnly trackIds={() => trackIdsOf(release)} subject={m.albumTracksSubject(release.title, count)} disabled={count === 0} />
-        <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={18} />} actions={[...playback.actions, ...adminActions]} />
+        <MenuButton label={m.moreActions} iconOnly icon={<MoreHorizontal size={18} />} actions={[...playback.actions, ...similar, ...adminActions]} />
       </div>
       {playback.status}
       {adminPanel}

@@ -11,6 +11,7 @@ import { playerHarness } from "../../test/fake-zones";
 import { historyItem } from "../../test/history-data";
 import { TrackActions } from "./track-actions";
 import { playerTrackOfSummary } from "./track-playback";
+import { ToastProvider } from "../../shared/ui";
 
 const dispose: (() => void)[] = [];
 afterEach(() => { for (const cleanup of dispose.splice(0)) cleanup(); });
@@ -43,7 +44,7 @@ async function setup(items: readonly PlayerTrack[]) {
         <ViewerScopeProvider viewer={state.viewer} generation={state.generation}>
           <PlayerProvider userId={state.viewer.id} controller={engine}>
             <FavoriteStatusScope trackIds={ids}>
-              <RatingStatusScope trackIds={ids}>{children}</RatingStatusScope>
+              <RatingStatusScope trackIds={ids}><ToastProvider>{children}</ToastProvider></RatingStatusScope>
             </FavoriteStatusScope>
           </PlayerProvider>
         </ViewerScopeProvider>

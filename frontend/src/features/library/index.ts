@@ -12,4 +12,5 @@ export { LibraryFlowSteps } from "./components/library-flow-steps";
 export { UploadTab } from "./components/upload-tab";
 export { UploadToasts } from "./components/upload-toasts";
 export { useLibrarySetup, type LibrarySetup } from "./hooks/use-library-setup";
+export { useSonicAvailable } from "./hooks/use-analysis-progress";
 export { scanReportsQueryKey } from "./query-keys";

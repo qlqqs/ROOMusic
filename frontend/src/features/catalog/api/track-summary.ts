@@ -44,6 +44,13 @@ const trackSummariesDecoder: d.Decoder<{ items: TrackSummaryDTO[] }> = (input, p
 };
 export const decodeTrackSummaries = d.defineDecoder(trackSummariesDecoder);
 
+/** 一次相似曲目最多的首数（GET /similar 的 count 上限）。 */
+export const MAX_SIMILAR_TRACKS = 100;
+
+// 相似曲目（GET /similar）：按相似度排好的曲目摘要；曲目起点时第一首是起点本身。只含在场曲目。
+const similarTracksDecoder = d.object({ tracks: d.array(trackSummaryDecoder, { max: MAX_SIMILAR_TRACKS }) });
+export const decodeSimilarTracks = d.defineDecoder(similarTracksDecoder);
+
 /** 曲目的显示标题：标题为空白时写“（无标题）”，与放进队列时的规则相同。 */
 export function trackTitleOf(track: Pick<TrackSummaryDTO, "title">): string {
   const m = messagesFor(catalogMessages);

@@ -117,7 +117,7 @@ const BOOT_RETRY_MS = [1_000, 2_000, 5_000, 10_000] as const;
 const PROGRESS_INTERVAL_MS = 250;
 const TARGET_RECHECK_MS = 60_000;
 
-export const defaultSettings: PlaybackSettings = { leveling: "auto", gapless: true, crossfade: false, crossfadeSeconds: 5, quality: "lossless", headroom: { enabled: false, db: -3, clipIndicator: false }, sampleRate: { strategy: "none", customRate: null, filter: "linear_precise" }, downmix: { enabled: true }, peq: defaultPeq, convolution: { enabled: false, irId: null, beforePeq: false } };
+export const defaultSettings: PlaybackSettings = { leveling: "auto", gapless: true, crossfade: false, crossfadeSeconds: 5, quality: "lossless", headroom: { enabled: false, db: -3, clipIndicator: false }, sampleRate: { strategy: "none", customRate: null, filter: "linear_precise" }, downmix: { enabled: true }, peq: defaultPeq, convolution: { enabled: false, irId: null, beforePeq: false }, autoplay: true };
 const idleProgress: PlayerProgress = { positionSeconds: 0, durationSeconds: null, seekable: false };
 
 function settingsPatchOf(patch: Partial<PlaybackSettings>): SettingsPatch {
@@ -132,6 +132,7 @@ function settingsPatchOf(patch: Partial<PlaybackSettings>): SettingsPatch {
   if (patch.downmix !== undefined) out.downmix = { enabled: patch.downmix.enabled };
   if (patch.peq !== undefined) out.peq = peqToWire(patch.peq);
   if (patch.convolution !== undefined) out.convolution = { enabled: patch.convolution.enabled, ir_id: patch.convolution.irId, before_peq: patch.convolution.beforePeq };
+  if (patch.autoplay !== undefined) out.autoplay = patch.autoplay;
   return out;
 }
 

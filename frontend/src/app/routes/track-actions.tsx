@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Disc3, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, UserRound } from "lucide-react";
+import { AudioWaveform, Disc3, ListEnd, ListPlus, ListStart, MoreHorizontal, Play, UserRound } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button, type MenuAction, MenuButton, useRowContextMenu, VisuallyHidden } from "../../shared/ui";
 import { useMediaQuery } from "../../shared/lib/use-media-query";
@@ -7,6 +7,7 @@ import { useArtistLinksReady } from "../../features/catalog";
 import { AddToPlaylistDialog, FavoriteButton, type FavoriteTarget, RatingBadge, useFavoriteMenuAction, useRatingMenuAction } from "../../features/personal";
 import { type CapabilityTable, type PlayerController, type PlayerTrack, usePlaybackCapabilities, usePlayerEngine } from "../../features/player";
 import { unplayableReason } from "./track-playback";
+import { useSimilarPlayback } from "./similar-playback";
 import styles from "./track-actions.module.css";
 import { messagesFor, punct, useMessages } from "../../shared/i18n";
 import { routeMessages } from "./messages";
@@ -77,6 +78,7 @@ export function TrackActions({ track, present, playLabel, onPlay, retryHint, ext
   const root = useRef<HTMLDivElement>(null);
   const favoriteTarget: FavoriteTarget = { kind: "track", id: track.trackId, title: track.title };
   const rating = useRatingMenuAction(favoriteTarget);
+  const similar = useSimilarPlayback();
   const reason = present && capability.isError ? m.checkPlaybackFailedWith(retryHint) : unplayableReason(track, present, capability.data);
   function play() {
     const table = capability.data;
@@ -96,6 +98,10 @@ export function TrackActions({ track, present, playLabel, onPlay, retryHint, ext
     rating.action,
     { id: "next", label: m.playNext, icon: <ListStart size={16} />, disabled: reason !== null, onSelect: () => add("next") },
     { id: "enqueue", label: m.addToQueue, icon: <ListEnd size={16} />, disabled: reason !== null, onSelect: () => add("enqueue") },
+    // 相似曲目只从在场的曲目出发；声音分析没有运行时不出现。
+    ...(similar.available && present
+      ? [{ id: "similar", label: m.playSimilar, icon: <AudioWaveform size={16} />, disabled: similar.pending !== null, onSelect: () => similar.start({ type: "track", id: track.trackId }) }]
+      : []),
     {
       id: "playlist",
       label: m.addToPlaylist,

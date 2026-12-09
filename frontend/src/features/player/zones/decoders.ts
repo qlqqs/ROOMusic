@@ -140,6 +140,7 @@ const settingsDecoder: d.Decoder<PlaybackSettings> = (input, path) => {
     downmix: d.object({ enabled: d.boolean() }),
     peq: peqDocumentDecoder,
     convolution: d.object({ enabled: d.boolean(), ir_id: d.nullable(d.uuid()), before_peq: d.boolean() }),
+    autoplay: d.boolean(),
   })(input, path);
   return {
     leveling: raw.leveling,
@@ -152,6 +153,7 @@ const settingsDecoder: d.Decoder<PlaybackSettings> = (input, path) => {
     downmix: { enabled: raw.downmix.enabled },
     peq: raw.peq,
     convolution: { enabled: raw.convolution.enabled, irId: raw.convolution.ir_id, beforePeq: raw.convolution.before_peq },
+    autoplay: raw.autoplay,
   };
 };
 

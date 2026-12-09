@@ -38,7 +38,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
   const zone = {
     zone_id: MOCK_ZONE, device_id: DEVICE, revision: 1, queue_revision: 0, queue_length: 0,
     mode: "sequential" as Zone["mode"], intent: "pause" as Zone["intent"], status: "idle" as Zone["status"],
-    settings: { leveling: "auto", gapless: true, crossfade: false, crossfade_seconds: 5, quality: "lossless", headroom: { enabled: false, db: -3, clip_indicator: false }, sample_rate: { strategy: "none", custom_rate: null as number | null, filter: "linear_precise" }, downmix: { enabled: true }, peq: { enabled: false, preamp_db: 0, bands: [] as unknown[] }, convolution: { enabled: false, ir_id: null as string | null, before_peq: false } },
+    settings: { leveling: "auto", gapless: true, crossfade: false, crossfade_seconds: 5, quality: "lossless", headroom: { enabled: false, db: -3, clip_indicator: false }, sample_rate: { strategy: "none", custom_rate: null as number | null, filter: "linear_precise" }, downmix: { enabled: true }, peq: { enabled: false, preamp_db: 0, bands: [] as unknown[] }, convolution: { enabled: false, ir_id: null as string | null, before_peq: false }, autoplay: true },
     current: null as Entry | null, has_next: false, fault: null, failures: [],
     position: { seconds: 0, at: now(), duration_seconds: null as number | null, seekable: false },
     stream: null as Stream | null, next_stream: null, paused_at: null as string | null, signal: null as unknown,
@@ -385,6 +385,7 @@ export function zonesMock(trackOf: (id: string) => TrackSummaryDTO | undefined) 
             downmix: d.optional(d.object({ enabled: d.boolean() })),
             peq: d.optional(d.object({ enabled: d.boolean(), preamp_db: d.number(), bands: d.array((value) => value, { max: 32 }) })),
             convolution: d.optional(d.object({ enabled: d.boolean(), ir_id: d.nullable(d.uuid()), before_peq: d.boolean() })),
+            autoplay: d.optional(d.boolean()),
           }) })(input, "$" );
           for (const [key, value] of Object.entries(settings)) if (value !== undefined) Object.assign(source.zone.settings, { [key]: value });
           source.zone.revision += 1;
