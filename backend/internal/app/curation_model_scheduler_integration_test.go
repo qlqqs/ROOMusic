@@ -128,6 +128,12 @@ func newSchedulerFixture(t *testing.T, opts ...Option) *schedulerFixture {
 
 func newSchedulerFixtureWithSources(t *testing.T, lookup model.LookupQueue, fakeSource http.Handler, opts ...Option) *schedulerFixture {
 	t.Helper()
+	logger := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
+	return newSchedulerFixtureWithLogger(t, logger, lookup, fakeSource, opts...)
+}
+
+func newSchedulerFixtureWithLogger(t *testing.T, logger *slog.Logger, lookup model.LookupQueue, fakeSource http.Handler, opts ...Option) *schedulerFixture {
+	t.Helper()
 	f := &schedulerFixture{clock: newProgramClock(), requests: make(chan schedulerRequest), remote: b3NewRemoteRelease()}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/mb/release/"+unavailableMusicBrainzID {
@@ -198,7 +204,6 @@ func newSchedulerFixtureWithSources(t *testing.T, lookup model.LookupQueue, fake
 	}
 	opts = append([]Option{WithCurationModel(true, model.Options{Now: f.clock.options().Now, PollInterval: 20 * time.Millisecond, Lookup: lookup}),
 		WithCurationSources(src("/mb"), coverartarchive.Options{BaseURL: server.URL + "/covers", NewClient: b3HTTPClient(server), Limiter: sources.NewLimiter(0, nil, nil), ManifestLimiter: sources.NewLimiter(0, nil, nil)}, src("/lyrics"))}, opts...)
-	logger := slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelError}))
 	g := newGroupEnvironmentForApp(t, newIntegrationTestApplicationWithLogger(t, logger, opts...))
 	f.curationFixture = &curationFixture{&operationsEnvironment{g}, curation.NewWriter(g.application.database, g.application.dataDirectory, nil)}
 	return f

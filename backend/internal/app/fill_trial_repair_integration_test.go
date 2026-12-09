@@ -94,7 +94,7 @@ func TestPostgreSQLFillCellsCombinedRepair(t *testing.T) {
 		if len(props) != 2 || props["items"] == nil || props["decisions"] == nil {
 			t.Fatalf("合并修复 Schema：%v", props)
 		}
-		q.tool(t, "submit_corrections", map[string]any{"items": fillTestObject{m.ID: fillTestRow(m, field)}, "decisions": map[string]string{"c1": "scan"}})
+		q.tool(t, "submit_corrections", map[string]any{"items": fillTestObject{m.ID: fillTestObject{"digest": m.Digest, "r1": fillTestObject{"edition": fillTestRow(m, field)["r1"].(fillTestObject)["edition"]}}}, "decisions": map[string]string{"c1": "scan"}})
 	})
 	if row.Slots[artist] != "scan" || row.Reconcile.Reverted != 1 || len(row.Checks) != 1 || row.Checks[0].Field != "edition" || !row.Checks[0].Accepted || !row.Checks[0].Repaired {
 		t.Fatalf("合并修复与决定未同时生效：%+v", row)
@@ -138,6 +138,10 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 				}
 				row := fillTestRow(m, field("label", "海图", quote, "f1"), field("catalog_number", "SYN-103", "SYN-103", id), field("medium", "CD+DVD", "CD+DVD", "f1"), field("year", "2024", "2024", "f1"), field("edition", "初版", "初版", "f1"))
 				row["r1"].(fillTestObject)["year"].(fillTestObject)["value"] = 2024
+				if repair {
+					album := row["r1"].(fillTestObject)
+					row = fillTestObject{"digest": m.Digest, "r1": fillTestObject{"label": album["label"], "catalog_number": album["catalog_number"], "medium": album["medium"], "year": album["year"]}}
+				}
 				return answerJSON(t, fillTestObject{"items": fillTestObject{m.ID: row}})
 			}
 			answer := func(q schedulerRequest, raw json.RawMessage) {
@@ -284,14 +288,18 @@ func TestPostgreSQLFillTrialCorrectionRepairUsageLedger(t *testing.T) {
 	first := f.next(t, false)
 	item := correctionRequestItems(t, first, 1)[0]
 	dir := item.Directories[0]
-	answer := func(q schedulerRequest, quote string) {
-		t.Helper()
-		q.answerFill(t, item, curation.FillField{Target: item.Releases[0].ID, Field: "label", Value: dir.Path, Source: curation.FillCitation{Directory: dir.ID, Segment: new(int), Quote: quote}})
-	}
-	answer(first, "不存在的引文")
+	target := item.Releases[0].ID
+	label := curation.FillField{Target: target, Field: "label", Value: dir.Path,
+		Source: curation.FillCitation{Directory: dir.ID, Segment: new(int), Quote: "不存在的引文"}}
+	first.answerFill(t, item, label)
 	second := f.next(t, false)
 	second.inputTokens = 23
-	answer(second, dir.Path)
+	label.Source.Quote = dir.Path
+	row := fillTestRow(item, label)
+	answer := fillTestObject{"items": fillTestObject{item.ID: fillTestObject{
+		"digest": item.Digest, target: fillTestObject{"label": row[target].(fillTestObject)["label"]},
+	}}}
+	second.reply <- second.frame(t, map[string]string{"content": string(answerJSON(t, answer))}, "stop")
 	app := f.application
 	schedulerWait(t, "修复后的范围完成", func() bool {
 		return countRows(t, app, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'

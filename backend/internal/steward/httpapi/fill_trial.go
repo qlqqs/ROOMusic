@@ -17,6 +17,7 @@ type FillTrialRequest struct {
 	System, TextFormat, CacheKey string
 	Messages                     []provider.Message
 	Tool                         *provider.ToolDefinition
+	ToolSchema                   func() json.RawMessage
 	Budget, RemainingDay         int64
 	SkipMessagesSystemCache      bool
 }
@@ -76,7 +77,14 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 		req.PromptCacheKey = input.CacheKey
 	}
 	if input.Tool != nil && supportsFillTool(raw, settings) {
-		req.Tools = []provider.ToolDefinition{*input.Tool}
+		tool := *input.Tool
+		if input.ToolSchema != nil {
+			tool.InputSchema = input.ToolSchema()
+			if tool.InputSchema == nil {
+				return reply, &ModelUnavailable{Reason: "request_budget"}
+			}
+		}
+		req.Tools = []provider.ToolDefinition{tool}
 		req.ForceTool = input.Tool.Name
 		req.System += "\n调用 " + req.ForceTool + " 提交，字段含义见参数说明。"
 	} else {

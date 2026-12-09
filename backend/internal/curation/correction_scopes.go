@@ -140,6 +140,13 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			return err
 		}
 		const input = `jsonb_to_recordset($1::jsonb) AS item(key text,members uuid[],digest text)`
+		// 已完成范围先用新摘要屏蔽旧值，保留旧答案供本地复核；随后的写入因摘要已相同而跳过这些范围。
+		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes s SET release_ids=item.members,source_digest=item.digest,verify_version=0,
+ run_id=NULL,claimed_at=NULL,redo_requested_at=NULL,next_attempt_at=NULL
+ FROM `+input+` WHERE s.directory_key=item.key AND s.source_digest<>item.digest AND s.status='done' AND s.operation_id IS NOT NULL AND jsonb_array_length(s.result)>0`, batch)
+		if err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version)
  SELECT key,members,digest,$2 FROM `+input+` ORDER BY key COLLATE "C"
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
@@ -431,9 +438,9 @@ func (w *Writer) releaseCorrectionRuns(ctx context.Context, predicate string, ar
 
 func (w *Writer) FailCorrection(ctx context.Context, run, key, reason string, now time.Time) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET run_id=NULL,claimed_at=NULL,last_error=$3,attempts=attempts+1,
- status=CASE WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
- redo_requested_at=CASE WHEN attempts<2 THEN redo_requested_at END,
- next_attempt_at=CASE WHEN attempts<2 AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
+ status=CASE WHEN $3='output_limit' THEN 'shelved' WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
+ redo_requested_at=CASE WHEN attempts<2 AND $3<>'output_limit' THEN redo_requested_at END,
+ next_attempt_at=CASE WHEN attempts<2 AND $3<>'output_limit' AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
  WHERE directory_key=$1 AND run_id=$2`, key, run, reason, now)
 	return err
 }

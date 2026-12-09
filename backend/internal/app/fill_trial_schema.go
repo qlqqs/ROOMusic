@@ -30,6 +30,11 @@ func (s fillSchema) size() fillSchemaSize {
 	var size fillSchemaSize
 	var measure func(fillSchema)
 	measure = func(node fillSchema) {
+		defs, _ := node["$defs"].(fillSchema)
+		for name, child := range defs {
+			size.characters += utf8.RuneCountInString(name)
+			measure(child.(fillSchema))
+		}
 		properties, _ := node["properties"].(fillSchema)
 		size.properties += len(properties)
 		for name, child := range properties {
@@ -72,25 +77,37 @@ func fillEnum(values ...string) fillSchema {
 	return fillSchema{"type": "string", "enum": values}
 }
 
-func fillItemSchema(item fillModelInput) fillSchema {
+func fillRef(name string) fillSchema {
+	return fillSchema{"$ref": "#/$defs/" + name}
+}
+
+func fillDefinitions() fillSchema {
 	str := fillSchema{"type": "string"}
-	source := fillObjectSchema(fillSchema{
-		"kind": fillEnum("tag", "encoded_tag", "path", "cue_path", "directory_path"),
-		"id":   str, "tag": str, "encoding": str, "segment": fillSchema{"type": "integer", "minimum": 0}, "quote": str,
-	})
-	value := fillObjectSchema(fillSchema{"value": str, "source": source})
-	artist := fillObjectSchema(fillSchema{"kind": fillEnum("name", "alias"), "value": str, "source": source})
 	names := fillSchema{"type": "array", "items": str}
-	role := fillObjectSchema(fillSchema{"parts": names, "joins": names})
-	blank := func(s fillSchema) fillSchema {
-		return fillSchema{"anyOf": []fillSchema{fillEnum("无"), s}}
+	blank := func(value fillSchema) fillSchema {
+		return fillSchema{"anyOf": []fillSchema{fillEnum("无"), value}}
 	}
-	scalar := blank(value)
-	genres := blank(fillSchema{"type": "array", "items": value, "minItems": 1})
-	artists := blank(fillSchema{"type": "array", "items": artist, "minItems": 1})
-	split := blank(role)
+	list := func(entry string) fillSchema {
+		return blank(fillSchema{"type": "array", "items": fillRef(entry), "minItems": 1})
+	}
+	return fillSchema{
+		"source": fillObjectSchema(fillSchema{"kind": fillEnum("tag", "encoded_tag", "path", "cue_path", "directory_path"), "id": str, "tag": str, "encoding": str, "segment": fillSchema{"type": "integer"}, "quote": str}),
+		"value":  fillObjectSchema(fillSchema{"value": str, "source": fillRef("source")}),
+		"name":   fillObjectSchema(fillSchema{"kind": fillEnum("name", "alias"), "value": str, "source": fillRef("source")}),
+		"scalar": blank(fillRef("value")),
+		"artist": list("name"), "genre": list("value"),
+		"split": blank(fillObjectSchema(fillSchema{"parts": names, "joins": names})),
+	}
+}
+
+// 同一批文件有相同数量的角色格时，连同必填键一起复用整个文件定义。
+func fillItemSchema(item fillModelInput, defs fillSchema, selected map[string]bool) fillSchema {
 	targets := map[string]fillSchema{}
 	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
+		cell := fillCell{target: slot.Target, field: slot.Field, roleIndex: index}
+		if selected != nil && !selected[cell.label()] {
+			return
+		}
 		target := targets[slot.Target]
 		if target == nil {
 			target = fillSchema{}
@@ -103,36 +120,44 @@ func fillItemSchema(item fillModelInput) fillSchema {
 				roles = fillSchema{}
 				target["role_credits"] = roles
 			}
-			roles[strconv.Itoa(index)] = split
+			roles[strconv.Itoa(index)] = fillRef("split")
 		case slot.Field == "genre":
-			target[slot.Field] = genres
+			target[slot.Field] = fillRef("genre")
 		case slot.Field == "artist" || slot.Field == "album_artist":
-			target[slot.Field] = artists
+			target[slot.Field] = fillRef("artist")
 		default:
-			target[slot.Field] = scalar
+			target[slot.Field] = fillRef("scalar")
 		}
 	})
-	properties := fillSchema{
-		"digest": fillEnum(item.Digest),
-		"hints": fillSchema{"type": "array", "items": fillObjectSchema(fillSchema{
-			"release_id": str, "origin": fillEnum("local"), "title": str, "artist": str,
-		})},
-	}
+	properties := fillSchema{"digest": fillEnum(item.Digest)}
 	for id, target := range targets {
+		name := "release"
+		if _, file := target["isrc"]; file {
+			name = "file"
+		}
 		if roles, ok := target["role_credits"].(fillSchema); ok {
+			name += "Roles" + strconv.Itoa(len(roles))
 			target["role_credits"] = fillObjectSchema(roles)
 		}
-		properties[id] = fillObjectSchema(target)
+		if selected != nil {
+			properties[id] = fillObjectSchema(target)
+		} else {
+			defs[name] = fillObjectSchema(target)
+			properties[id] = fillRef(name)
+		}
 	}
 	return fillObjectSchema(properties)
 }
 
 func fillBatchSchema(items []fillModelInput) fillSchema {
+	defs := fillDefinitions()
 	rows := fillSchema{}
 	for _, item := range items {
-		rows[item.ID] = fillItemSchema(item)
+		rows[item.ID] = fillItemSchema(item, defs, nil)
 	}
-	return fillObjectSchema(fillSchema{"items": fillObjectSchema(rows)})
+	root := fillObjectSchema(fillSchema{"items": fillObjectSchema(rows)})
+	root["$defs"] = defs
+	return root
 }
 
 func fillAnswerSchema(items []fillModelInput) json.RawMessage {

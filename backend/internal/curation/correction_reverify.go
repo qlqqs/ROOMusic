@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 const FillVerifyVersion = 7
@@ -44,9 +46,10 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	}
 	var key, digest, previousOwner, model string
 	var members, result []byte
-	err = tx.QueryRowContext(ctx, `SELECT directory_key,source_digest,coalesce(operation_id::text,''),coalesce(model,''),to_json(release_ids),result
+	var sourceChanged bool
+	err = tx.QueryRowContext(ctx, `SELECT directory_key,source_digest,coalesce(operation_id::text,''),coalesce(model,''),to_json(release_ids),result,verify_version=0
  FROM curation_correction_scopes WHERE `+correctionNeedsVerify+` ORDER BY verify_version,directory_key LIMIT 1 FOR UPDATE SKIP LOCKED`, FillVerifyVersion).
-		Scan(&key, &digest, &previousOwner, &model, &members, &result)
+		Scan(&key, &digest, &previousOwner, &model, &members, &result, &sourceChanged)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -76,56 +79,156 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		if err = ProjectCorrectionScopes(ctx, tx, ids, nil); err != nil {
 			return false, err
 		}
-		// 投影可能保留摘要相同的已完成范围，登记版本以免下一次再次领取。
-		if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET verify_version=$1
- WHERE directory_key=$2 AND `+correctionNeedsVerify, FillVerifyVersion, key); err != nil {
-			return false, err
-		}
 		return true, tx.Commit()
 	}
-	var answers []FillCheck
-	if err = json.Unmarshal(result, &answers); err != nil {
+	var saved []storedCorrectionCheck
+	if err = json.Unmarshal(result, &saved); err != nil {
 		return false, err
 	}
-	// 升级前保存的目录归组名只留作历史，复核时跳过。
-	answers = slices.DeleteFunc(answers, func(a FillCheck) bool { return a.Field == "group" })
-	item := items[pos]
-	present := map[FillSlot]bool{}
-	for _, c := range answers {
-		present[item.Slot(c.FillField)] = true
-	}
-	history, err := readCorrectionSlots(ctx, tx, item, previousOwner, true)
-	if err != nil {
-		return false, err
-	}
-	WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
-		if !present[slot] {
-			answers = append(answers, rebuildCorrectionSlot(slot, history[slot])...)
+	answers := make([]FillCheck, 0, len(saved))
+	for _, entry := range saved {
+		if entry.Field != "group" {
+			answers = append(answers, entry.FillCheck)
 		}
-	})
+	}
+	item := items[pos]
+	if !sourceChanged {
+		present := map[FillSlot]bool{}
+		for _, c := range answers {
+			present[item.Slot(c.FillField)] = true
+		}
+		history, err := readCorrectionSlots(ctx, tx, item, previousOwner, true)
+		if err != nil {
+			return false, err
+		}
+		WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
+			if !present[slot] {
+				answers = append(answers, rebuildCorrectionSlot(slot, history[slot])...)
+			}
+		})
+	}
 	// 解码时已丢弃的非法键或短编号不能从还原后的出处重新解析。
 	for i := range answers {
 		a := &answers[i]
 		// 旧答复用空值和空引文表示无修正；复核仍按当时的空格语义处理。
-		if (strings.TrimSpace(a.Value+a.Source.Quote) != "" || len(a.Parts) > 0) && fillFormatError(a.Reason) && !a.Source.Valid() {
+		if (sourceChanged || strings.TrimSpace(a.Value+a.Source.Quote) != "" || len(a.Parts) > 0) && fillFormatError(a.Reason) && !a.Source.Valid() {
 			a.Source.DecodeError = a.Reason
 		}
 	}
-	checks := CheckFillAnswers(items[pos], answers)
+	checks := CheckFillAnswers(item, answers)
+	if sourceChanged && (hasNewCorrectionSlots(item, saved) || slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Accepted })) {
+		if err := resetChangedCorrection(ctx, tx, item, previousOwner); err != nil {
+			return false, err
+		}
+		return true, tx.Commit()
+	}
 	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return !c.Carried && c.Repaired })
 	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Carried && !c.Unverified && fillFormatError(c.Reason) })
 	ns, err := loadFreshSweepNamespace(ctx, tx)
 	if err != nil {
 		return false, err
 	}
-	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
+	operationKey := ns.key(DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key))
+	if sourceChanged {
+		// 目录可多次回到同一摘要；每次已锁定的复核独立完成。
+		operationKey = uuid.New()
+	}
+	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
-		operationKey: ns.key(DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key)),
+		operationKey: operationKey, sourceChanged: sourceChanged,
 	})
 	if err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+func resetChangedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, owner string) error {
+	ids := fillMembers(item)
+	before, err := catalog.LoadCurationEvidence(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',attempts=0,last_error=NULL,finished_at=NULL,
+ result='[]',model=NULL,operation_id=NULL,verify_version=$2 WHERE directory_key=$1`, item.ID, FillVerifyVersion)
+	if err != nil {
+		return err
+	}
+	// 复核前目录可能已经回到更早的摘要，此时旧操作持有的值也要同步撤下。
+	if err = refreshCorrectionFieldOwners(ctx, tx, []string{owner}, ""); err != nil {
+		return err
+	}
+	if err = governance.RefreshFieldLayers(ctx, tx, ids); err != nil {
+		return err
+	}
+	after, err := catalog.LoadCurationEvidence(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	return requeueCorrectionChanges(ctx, tx, before, after)
+}
+
+type storedCorrectionCheck struct {
+	FillCheck
+	SlotFields map[string][]string `json:"slot_fields,omitempty"`
+}
+
+func marshalCorrectionChecks(item FillItem, checks []FillCheck, hasOwner bool) ([]byte, error) {
+	saved := make([]storedCorrectionCheck, len(checks))
+	for i, c := range checks {
+		saved[i].FillCheck = c
+	}
+	if hasOwner && len(saved) > 0 {
+		fields := map[string][]string{}
+		WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
+			fields[slot.Target] = append(fields[slot.Target], correctionSlotName(slot))
+		})
+		saved[0].SlotFields = fields
+	}
+	return json.Marshal(saved)
+}
+
+// 格子清单保存在首条结果，包含上轮填“无”的格。角色键保留原标签与出现序号。
+func correctionSlotName(slot FillSlot) string {
+	if slot.Tag == "" {
+		return slot.Field
+	}
+	return slot.Field + "/" + strconv.Itoa(slot.Occurrence) + "/" + slot.Tag
+}
+
+func hasNewCorrectionSlots(item FillItem, answers []storedCorrectionCheck) bool {
+	var known map[string][]string
+	if len(answers) > 0 {
+		known = answers[0].SlotFields
+	}
+	// 旧结果只存过建议；引用过的文件已处理过其固定曲目格。
+	targets := map[string]bool{}
+	roles := map[FillSlot]bool{}
+	if known == nil {
+		for _, c := range answers {
+			targets[c.Target] = true
+			targets[c.Source.File] = true
+			roles[item.Slot(c.FillField)] = true
+		}
+		for _, r := range item.Releases {
+			for _, f := range r.Files {
+				if targets[f.ID] {
+					targets[r.ID] = true
+				}
+			}
+		}
+	}
+	added := false
+	WalkFillSlots(item.Releases, func(slot FillSlot, index int) {
+		if known != nil {
+			added = added || !slices.Contains(known[slot.Target], correctionSlotName(slot))
+		} else if index >= 0 {
+			added = added || !roles[slot]
+		} else {
+			added = added || !targets[slot.Target]
+		}
+	})
+	return added
 }
 
 // 以当前范围的文件编号定位目标。每格只取最近的同一操作，保留该操作内的行序。

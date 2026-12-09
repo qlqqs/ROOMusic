@@ -5,10 +5,27 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
+
+// 修正工具的严格 Schema 使用 JSON Schema 的本地引用。
+func validateFillSchema(raw, input json.RawMessage) error {
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return err
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return err
+	}
+	var answer any
+	if err = json.Unmarshal(input, &answer); err != nil {
+		return err
+	}
+	return resolved.Validate(answer)
+}
 
 func TestFillTrialAnswerSchema(t *testing.T) {
 	items := []fillModelInput{
@@ -19,9 +36,8 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 	schema := fillAnswerSchema(items)
 	row := fillTestRow(items[0], curation.FillField{Target: "r1", Field: "album", Value: "夜潮", Source: curation.FillCitation{File: "f1", Tag: "ALBUM", Quote: "夜潮"}})
 	row["f1"].(fillTestObject)["role_credits"].(fillTestObject)["0"] = fillTestObject{"parts": []string{"青", "空"}, "joins": []string{" & "}}
-	row["hints"] = []fillTestObject{{"release_id": "r1", "origin": "local", "title": "夜潮", "artist": ""}}
 	answer := string(answerJSON(t, fillTestObject{"items": fillTestObject{"i1": row, "i2": fillTestRow(items[1])}}))
-	if err := tool.ValidateInput(schema, json.RawMessage(answer)); err != nil {
+	if err := validateFillSchema(schema, json.RawMessage(answer)); err != nil {
 		t.Fatalf("合法答案未通过 Schema：%v", err)
 	}
 	for _, tc := range []struct{ name, from, to string }{
@@ -31,7 +47,7 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 		{"目录只作出处", `"r1":`, `"d1":`},
 		{"旧目录归组名", `"album":`, `"group":`},
 		{"未知字段", `"album":`, `"disc_number":`},
-		{"线索出处", `"origin":"local"`, `"origin":"memory"`},
+		{"生产不收线索", `"digest":"摘要一"`, `"digest":"摘要一","hints":[]`},
 		{"出处多余键", `"tag":"ALBUM"`, `"tag":"ALBUM","file_id":"f1"`},
 		{"多余键", `"value":"夜潮"`, `"value":"夜潮","extra":true`},
 		{"段号类型错误", `"segment":0`, `"segment":"0"`},
@@ -39,7 +55,7 @@ func TestFillTrialAnswerSchema(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := json.RawMessage(strings.Replace(answer, tc.from, tc.to, 1))
-			if err := tool.ValidateInput(schema, raw); err == nil {
+			if err := validateFillSchema(schema, raw); err == nil {
 				t.Fatalf("Schema 接受非法答案 %s", raw)
 			}
 		})

@@ -17,7 +17,7 @@ import (
 type fillTestObject = map[string]any
 
 func fillTestRow(item fillModelInput, fields ...curation.FillField) fillTestObject {
-	row := fillTestObject{"digest": item.Digest, "hints": []any{}}
+	row := fillTestObject{"digest": item.Digest}
 	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {
 		target, ok := row[slot.Target].(fillTestObject)
 		if !ok {
@@ -296,6 +296,7 @@ func TestFillTrialShortIDMapping(t *testing.T) {
 		f("r1", "year", "r1", "2024", seg, "2024"), f("r1", "label", "f4", "甲", seg, "甲"), f("r1", "edition", "虚轨甲", "乙", seg, "乙"))
 	answer["hints"] = []curation.FillHint{{Release: "r2", Origin: "local", Title: "青い海"}, {Release: "f3", Origin: "memory", Title: "青い海"}}
 	raw := answerJSON(t, answer)
+	row.reportHints = true
 	rows := []fillRow{row}
 	bindFillRows(rows, map[string]json.RawMessage{"i7": raw}, false)
 	got := rows[0]
@@ -403,7 +404,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 		raw, err := json.Marshal([]fillModelInput{row.modelInput})
 		requireCurationOK(t, err)
 		n, err := provider.RequestTokens(provider.ProtocolOpenAI, f.endpoint, provider.Request{
-			Model: "test-main", System: fillTrialPrompt + fillTextFormat, ReasoningEffort: "low",
+			Model: "test-main", System: fillTrialPrompt + fillTextFormat + fillTrialHintRule, ReasoningEffort: "low",
 			Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}},
 		})
 		requireCurationOK(t, err)

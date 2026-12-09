@@ -134,8 +134,8 @@ func TestFillBlankInvalidSourcesPlanRepair(t *testing.T) {
 			if c := row.Checks[0]; c.Accepted || c.Reason != tc.reason {
 				t.Fatalf("期望 %q，实际 %+v", tc.reason, c)
 			}
-			plan := planFillFollowup([]fillRow{row})
-			if len(plan.repairs[0]) != 1 || !slices.Equal(plan.repairs[0][0].indices, []int{0}) ||
+			plan := planFillFollowup(&row)
+			if len(plan.repairs) != 1 || !slices.Equal(plan.repairs[0].indices, []int{0}) ||
 				plan.schema["items"] == nil || !strings.Contains(plan.feedback, tc.reason) || !strings.Contains(plan.feedback, "r1.edition") {
 				t.Fatalf("非法出处未进入该格修复，反馈 %q", plan.feedback)
 			}

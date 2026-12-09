@@ -72,6 +72,9 @@ func (row *fillRow) bindCells(item map[string]json.RawMessage, toolReply bool) b
 	row.slots = map[curation.FillSlot]string{}
 	var checks []curation.FillCheck
 	row.walkCells(func(cell fillCell) {
+		if row.selectedCells != nil && !row.selectedCells[cell.label()] {
+			return
+		}
 		target := targets[cell.target]
 		raw := target.fields[cell.field]
 		var quote string

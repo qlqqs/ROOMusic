@@ -271,6 +271,7 @@ func testCorrectionRedoChangedSource(t *testing.T) {
 	run, item = claimCorrection(t, f.writer)
 	mustExec(t, app, `UPDATE tracks SET relative_path='重做目录/新文件.flac' WHERE id=$1`, track)
 	completeCorrection(t, f, run, batch, item, correctionPathAlbum(item.Releases[0]))
+	requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
 		AND source_digest<>$2 AND status='waiting' AND attempts=0 AND run_id IS NULL AND claimed_at IS NULL
 		AND redo_requested_at IS NULL AND operation_id IS NULL AND result='[]'`, item.ID, item.Digest)

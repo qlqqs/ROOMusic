@@ -10,6 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 func TestPostgreSQLCorrectionSlotReverifyMissingArtist(t *testing.T) {
@@ -304,5 +305,83 @@ func TestPostgreSQLCorrectionReverifyMemberChangeWithSameDigest(t *testing.T) {
 	requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 	if after := revision(); after != before {
 		t.Errorf("下次重核对又更新了同一范围，事务版本 %s → %s", before, after)
+	}
+}
+
+func TestPostgreSQLCorrectionReverifyChangedDigest(t *testing.T) {
+	const directory, album = "合成复核目录", "校正唱片"
+	for _, scenario := range []string{"只改解析结果", "新增曲目", "旧引文消失"} {
+		t.Run(scenario, func(t *testing.T) {
+			var opts []Option
+			if scenario != "只改解析结果" {
+				// 观察待填状态与可领取项，避免调度器先领取失败项。
+				opts = append(opts, WithCurationModel(false, model.Options{}))
+			}
+			f := newSchedulerFixture(t, opts...)
+			f.enable(t)
+			app := f.application
+			release, track := seedCorrectionRelease(t, app, f.rootID, directory, "扫描专辑")
+			mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"校正唱片"}]}' WHERE id=$1`, track)
+			scan := uuid.New()
+			mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, scan)
+			mustExec(t, app, `INSERT INTO track_observations(track_id,scan_run_id,field_name,source_kind,inferred,value)
+				VALUES($1,$2,'title','tag',true,'合成标签曲名')`, track, scan)
+			projectCorrections(t, app, release)
+			run, item := claimCorrection(t, f.writer)
+			field := curation.FillField{Target: release, Field: "album", Value: album,
+				Source: curation.FillCitation{File: item.Releases[0].Files[0].ID, Tag: "COMMENT", Quote: album}}
+			completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item, field)
+			owner := correctionScopeOperation(t, f.curationFixture, item)
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+			saved := programString(t, app, `SELECT result::text FROM curation_correction_scopes WHERE directory_key=$1`, item.ID)
+
+			switch scenario {
+			case "只改解析结果":
+				// 模拟解析器把同一曲名识别为真实标签，旧答案引用的备注保留原文。
+				mustExec(t, app, `UPDATE track_observations SET inferred=false WHERE track_id=$1 AND field_name='title'`, track)
+			case "新增曲目":
+				_, added := seedCorrectionRelease(t, app, f.rootID, directory, "新增曲目")
+				mustExec(t, app, `UPDATE media SET release_id=$1,position=2 WHERE id=(SELECT medium_id FROM tracks WHERE id=$2)`, release, added)
+			case "旧引文消失":
+				mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"不同唱片"}]}' WHERE id=$1`, track)
+			}
+			projectCorrections(t, app, release)
+			newDigest := programString(t, app, `SELECT source_digest FROM curation_correction_scopes WHERE directory_key=$1`, item.ID)
+			if newDigest == item.Digest {
+				t.Fatal("夹具未引起范围摘要变化")
+			}
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+				WHERE directory_key=$1 AND status='done' AND verify_version=0 AND operation_id=$2 AND result=$3::jsonb AND attempts=1`, item.ID, owner, saved)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+
+			if scenario == "只改解析结果" {
+				// 初次结果已保存后才接通模型，让调度器与本地复核同时可用。
+				correctionSchedulerModel(t, f, "mock-model")
+			}
+			requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
+			ready, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
+			requireCurationOK(t, err)
+			if scenario == "只改解析结果" {
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+					WHERE directory_key=$1 AND source_digest=$2 AND verify_version=$3 AND status='done'
+					AND operation_id=$4 AND result=$5::jsonb AND attempts=1 AND redo_requested_at IS NULL`,
+					item.ID, newDigest, curation.FillVerifyVersion, owner, saved)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values
+					WHERE directory_key=$1 AND source_digest=$2 AND operation_id=$3 AND field='album' AND value=$4`, item.ID, newDigest, owner, album)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+				if len(ready) != 0 {
+					t.Errorf("逐字复核通过后仍有待填范围：%+v", ready)
+				}
+			} else {
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+					WHERE directory_key=$1 AND source_digest=$2 AND verify_version=$3 AND status='waiting'
+					AND operation_id IS NULL AND result='[]' AND attempts=0`, item.ID, newDigest, curation.FillVerifyVersion)
+				b3RequireCount(t, app, 0, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+				if len(ready) != 1 || ready[0].Key != item.ID || ready[0].Digest != newDigest {
+					t.Errorf("应只允许按新摘要领取原范围：%+v", ready)
+				}
+			}
+			requireCurationRuleRequestCount(t, f, 0)
+		})
 	}
 }
