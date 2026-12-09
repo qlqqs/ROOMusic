@@ -726,11 +726,18 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 func loadStaleFields(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence) error {
 	rows, err := q.QueryContext(ctx, `SELECT f.release_id,coalesce(f.track_id::text,''),
  jsonb_object_agg(CASE f.field WHEN 'album_types' THEN 'album_type' ELSE f.field END,f.operation_id)
- FROM catalog_field_layers f JOIN catalog_layer_values owned ON owned.release_id=f.release_id
- AND owned.track_id IS NOT DISTINCT FROM f.track_id AND owned.field=f.field AND owned.source=f.source
- AND owned.operation_id=f.operation_id AND owned.layer=f.layer AND owned.valid_context @> '{"stored":true}'
- LEFT JOIN catalog_layer_values scan ON scan.release_id=f.release_id AND scan.track_id IS NOT DISTINCT FROM f.track_id
- AND scan.field=f.field AND scan.layer='scan'
+ FROM catalog_field_layers f
+ JOIN LATERAL (
+   SELECT v.layer,v.evidence,v.scan_basis FROM catalog_layer_values v WHERE v.release_id=f.release_id
+   AND v.track_id IS NOT DISTINCT FROM f.track_id AND v.field=f.field AND v.source=f.source
+   AND v.operation_id=f.operation_id AND v.layer=f.layer AND v.valid_context @> '{"stored":true}'
+   OFFSET 0
+ ) owned ON true
+ LEFT JOIN LATERAL (
+   SELECT v.scan_basis FROM catalog_layer_values v WHERE v.release_id=f.release_id
+   AND v.track_id IS NOT DISTINCT FROM f.track_id AND v.field=f.field AND v.layer='scan'
+   OFFSET 0
+ ) scan ON true
  WHERE f.release_id=ANY($1::uuid[]) AND NOT f.valid AND f.layer IN ('model','external')
  AND NOT (owned.layer='external' AND coalesce(owned.evidence ? 'snapshot_id',false))
  AND owned.scan_basis<>coalesce(scan.scan_basis,'null'::jsonb) AND (f.track_id IS NULL OR EXISTS

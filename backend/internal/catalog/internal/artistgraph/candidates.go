@@ -39,13 +39,26 @@ func refreshCandidates(ctx context.Context, tx *sql.Tx, ids []string) error {
 	return refreshAliasSignals(ctx, tx, ids)
 }
 
+const batchAliasKeys = `SELECT n.key_id FROM artist_effective_credits c JOIN artist_names n ON n.id=c.name_id
+ WHERE c.release_id=ANY($1::uuid[])
+ UNION SELECT n.key_id FROM media m JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
+ JOIN artist_effective_credits c ON c.track_id=t.id JOIN artist_names n ON n.id=c.name_id WHERE m.release_id=ANY($1::uuid[])`
+
 // refreshAliasSignals 在任一端发行刷新时，重算括号写法与单独写法的发行组合。
 func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM artist_alias_signals WHERE release_id=ANY($1::uuid[]) OR alias_release_id=ANY($1::uuid[])`, ids); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT k.id::text,n.spelling FROM artist_name_keys k
- JOIN artist_names n ON n.key_id=k.id WHERE k.normalized_key LIKE '%)'`)
+	// 同时从括号端和独立名端找候选；具体别名、旧版优先级仍由原写法核对。
+	rows, err := tx.QueryContext(ctx, `WITH batch AS (`+batchAliasKeys+`), names AS (
+ SELECT DISTINCT md5(replace(k.normalized_key,' ','')) AS hash FROM batch b JOIN artist_name_keys k ON k.id=b.key_id
+ ), brackets AS (
+ SELECT k.id FROM batch b JOIN artist_name_keys k ON k.id=b.key_id WHERE k.normalized_key LIKE '%)'
+ UNION SELECT k.id FROM names n JOIN artist_name_keys k
+ ON md5(replace(split_part(k.normalized_key,'(',1),' ',''))=n.hash WHERE k.normalized_key LIKE '%)'
+ UNION SELECT k.id FROM names n JOIN artist_name_keys k
+ ON md5(replace(split_part(split_part(k.normalized_key,'(',2),')',1),' ',''))=n.hash WHERE k.normalized_key LIKE '%)'
+ ) SELECT b.id::text,n.spelling FROM brackets b JOIN artist_names n ON n.key_id=b.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -141,9 +154,10 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `WITH pairs AS (
+	_, err = tx.ExecContext(ctx, `WITH batch AS (`+batchAliasKeys+`), pairs AS (
  SELECT p.bracket_key_id,p.alias_key_id,p.alias_part FROM jsonb_to_recordset($2::jsonb)
  AS p(bracket_key_id uuid,alias_key_id uuid,alias_part text)
+ WHERE p.bracket_key_id IN (SELECT key_id FROM batch) OR p.alias_key_id IN (SELECT key_id FROM batch)
  ), keys AS (
  SELECT bracket_key_id AS key_id FROM pairs UNION SELECT alias_key_id FROM pairs
  ), occurrences AS (
