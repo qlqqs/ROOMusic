@@ -1,11 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
-import { useMediaQuery } from "../../../shared/lib/use-media-query";
 import { Button } from "../../../shared/ui";
-import { saveDraft, setDockOpen, startBlankConversation } from "../dock-store";
 import { useStewardEntry } from "../hooks/use-steward-settings";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
+import { useStewardHandoff } from "./handoff-button";
 
 /**
  * 歌单列表头部的“用 AI 生成歌单”：与“交给管家”同一套打开方式（新对话、输入框预填一句开头，不自动发出；窄屏转到管家整页）。
@@ -14,8 +12,7 @@ import { stewardMessages } from "../messages";
 export function StewardPlaylistButton() {
   const m = useMessages(stewardMessages);
   const { available } = useStewardEntry();
-  const narrow = useMediaQuery("(max-width: 767px)");
-  const navigate = useNavigate();
+  const handoff = useStewardHandoff();
   if (!available) return null;
   return (
     <Button
@@ -23,12 +20,7 @@ export function StewardPlaylistButton() {
       icon={<Sparkles size={18} />}
       label={m.generatePlaylist}
       data-steward-handoff=""
-      onClick={() => {
-        startBlankConversation("playlist");
-        saveDraft("new", m.generatePlaylistPrompt);
-        if (narrow) void navigate({ to: "/steward" });
-        else setDockOpen(true, { focus: true });
-      }}
+      onClick={() => handoff(m.generatePlaylistPrompt, "playlist")}
     />
   );
 }

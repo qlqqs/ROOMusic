@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
 import { Button } from "../../../shared/ui";
-import { saveDraft, setDockOpen, startBlankConversation } from "../dock-store";
+import { saveDraft, setDockOpen, startBlankConversation, type NewConversationTopic } from "../dock-store";
 import { useStewardEntry } from "../hooks/use-steward-settings";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
@@ -37,12 +37,13 @@ export function StewardHandoffButton({ prompt, count }: { prompt: string; count:
 /**
  * 交给管家的动作：开一个空白新对话，把提示填进输入框，由用户补充后自己发送。
  * 宽屏打开面板并把焦点移进输入框；窄屏（小于 768px）没有面板，转到管家整页。触发它的元素要带 data-steward-handoff。
+ * topic 标明新对话的用途，空白对话据此给出对应的建议。
  */
-export function useStewardHandoff(): (prompt: string) => void {
+export function useStewardHandoff(): (prompt: string, topic?: NewConversationTopic) => void {
   const narrow = useMediaQuery("(max-width: 767px)");
   const navigate = useNavigate();
-  return (prompt) => {
-    startBlankConversation();
+  return (prompt, topic) => {
+    startBlankConversation(topic);
     saveDraft("new", prompt);
     if (narrow) void navigate({ to: "/steward" });
     else setDockOpen(true, { focus: true });
