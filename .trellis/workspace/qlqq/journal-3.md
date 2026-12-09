@@ -306,3 +306,25 @@ AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延�
 ### Next Steps
 
 - 立项前在 ARM 设备上实测 effnet 速度
+
+
+## Session 129: PTP 对时合入 app 容器
+<!-- trellis-session: v=2 fp=7fcd026cfe03863b -->
+
+**Date**: 2026-12-09
+**Task**: PTP 对时合入 app 容器
+**Branch**: `main`
+
+### Summary
+
+去掉独立 ptp 服务：进程内时钟、主程序 +p 文件能力与运行时提权、镜像直接以主程序为入口并在程序内等库；Compose 只剩 app 与 postgres；管理员 PTP 诊断接口；AirPlay 演练改单容器（linuxptp 失钟、编组等原生端点）；v0.8.23 升级注意。飞牛任务文档同步为依赖本任务。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9c66fdb0` | feat(deploy): PTP 对时合入 app，生产只剩 app 与 postgres |
+
+### Status
+
+[OK] **Completed**
