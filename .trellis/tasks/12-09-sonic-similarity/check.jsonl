@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量检查清单"}
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "核对工作者与快照规则未被破坏"}
+{"file": ".trellis/spec/backend/playback-zone-service-contracts.md", "reason": "核对自动续播不破坏队列推进与无缝播放"}
+{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端验证分层"}
