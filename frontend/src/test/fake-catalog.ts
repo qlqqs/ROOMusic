@@ -1,4 +1,4 @@
-import { catalogDataOf, respondToGroupComparison, respondToGroupDetail, respondToGroupList, respondToRecentlyAdded, respondToReleaseDetail, respondToReleaseEvidence, type ApiResult, type CatalogData } from "./catalog-data";
+import { catalogDataOf, respondToGroupComparison, respondToGroupDetail, respondToGroupList, respondToLibraryTotals, respondToRecentlyAdded, respondToReleaseDetail, respondToReleaseEvidence, type ApiResult, type CatalogData } from "./catalog-data";
 import type { FakeApi } from "./fake-api";
 import { jsonResponse } from "./http";
 
@@ -41,6 +41,7 @@ export function installCatalogApi(api: FakeApi, overrides: Partial<FakeCatalog> 
   api.on("GET", "/api/v1/release-groups/recently-added", () =>
     answer(catalog.recentlyAddedFailure, () => respondToRecentlyAdded(catalog.groups)),
   );
+  api.on("GET", "/api/v1/catalog/totals", () => answer(catalog.listFailure, () => respondToLibraryTotals(catalog.groups)));
   api.on("GET", "/api/v1/release-groups", (request) =>
     answer(catalog.listFailure, () => respondToGroupList(catalog.groups, new URL(request.path, "http://localhost").searchParams)),
   );

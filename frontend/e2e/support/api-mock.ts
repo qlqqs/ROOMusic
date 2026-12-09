@@ -11,6 +11,7 @@ import {
   respondToGroupComparison,
   respondToGroupDetail,
   respondToGroupList,
+  respondToLibraryTotals,
   respondToRecentlyAdded,
   respondToReleaseDetail,
   respondToReleaseEvidence,
@@ -450,6 +451,8 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         return guarded(method, path, false, () => respondToRecentlyAdded(mock.recentlyAdded));
       case "GET /api/v1/release-groups":
         return guarded(method, path, false, () => respondToGroupList(mock.groups, search));
+      case "GET /api/v1/catalog/totals":
+        return guarded(method, path, false, () => respondToLibraryTotals(mock.groups));
       case "GET /api/v1/library-folders":
         return guarded(method, path, true, () => {
           const requested = search.get("path");

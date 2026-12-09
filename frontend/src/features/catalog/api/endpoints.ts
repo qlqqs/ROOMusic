@@ -7,6 +7,7 @@ import {
   decodeReleaseComparison,
   decodeReleaseDetail,
   decodeRecentlyAdded,
+  decodeLibraryTotals,
   decodeReleaseEvidence,
   decodeReleaseGroupAddedPage,
   decodeReleaseGroupDetail,
@@ -14,6 +15,7 @@ import {
   type CatalogStateDTO,
   type CatalogStatsDTO,
   type RecentlyAddedDTO,
+  type LibraryTotalsDTO,
   type ReleaseComparisonDTO,
   type ReleaseDetailDTO,
   type ReleaseEvidenceDTO,
@@ -43,6 +45,11 @@ export function fetchReleaseGroupPage(params: ReleaseGroupListParams): Promise<A
   // 按加入时间排序时每项必须带 added_at：旧服务忽略 sort 按标题返回时会被拒绝，不冒充“最近新增”。
   query.set("sort", params.sort);
   return apiRequest({ method: "GET", path: `/api/v1/release-groups?${query}`, signal: params.signal }, decodeReleaseGroupAddedPage);
+}
+
+/** 概览用的专辑数与需要关注的专辑数（所有登录用户）；服务端短缓存，最多约 5 秒的延迟。 */
+export function fetchLibraryTotals(signal?: AbortSignal): Promise<ApiResponse<LibraryTotalsDTO>> {
+  return apiRequest({ method: "GET", path: "/api/v1/catalog/totals", signal }, decodeLibraryTotals);
 }
 
 /** 最近新增的专辑（所有登录用户）：按加入时间倒序，固定最多 8 张；接口不接受分页或数量参数。 */

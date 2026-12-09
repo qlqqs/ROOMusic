@@ -164,6 +164,7 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
 export function installOverviewApi(api: FakeApi, options: { albums?: number; attention?: number } = {}): void {
   const { albums = 12, attention = 3 } = options;
   const groups = sampleBody("release-groups/list-one");
+  api.on("GET", "/api/v1/catalog/totals", () => jsonResponse(200, { total: albums, attention }));
   api.on("GET", "/api/v1/release-groups", (request) =>
     jsonResponse(200, withValue(groups, ["pagination", "total"], request.path.includes("attention=required") ? attention : albums)),
   );

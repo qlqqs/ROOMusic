@@ -418,6 +418,10 @@ const catalogStatsDecoder = d.object({
 export const decodeReleaseGroupPage = d.defineDecoder(releaseGroupPageDecoder);
 export const decodeReleaseGroupAddedPage = d.defineDecoder(releaseGroupAddedPageDecoder);
 export const decodeRecentlyAdded = d.defineDecoder(recentlyAddedDecoder);
+// 概览的两个计数（GET /catalog/totals）：可见专辑组数与其中有未核对关注项的组数。
+const libraryTotalsDecoder = d.object({ total: d.integer({ min: 0 }), attention: d.integer({ min: 0 }) });
+export const decodeLibraryTotals = d.defineDecoder(libraryTotalsDecoder);
+export type LibraryTotalsDTO = d.Infer<typeof libraryTotalsDecoder>;
 export const decodeReleaseGroupDetail = d.defineDecoder(releaseGroupDetailDecoder);
 export const decodeTrackDetail = d.defineDecoder(trackDecoder);
 export const decodeReleaseDetail = d.defineDecoder(releaseDetailDecoder);
