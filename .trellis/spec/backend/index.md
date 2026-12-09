@@ -74,8 +74,9 @@ Before writing or reviewing backend code:
 | [服务端渲染合同](./playback-render-contracts.md) | P-c、G-2、D-2、P-e、P-g、P-d：ffmpeg 配置与自检、安全来源、共享链、换轨与交叉淡化、抖动出口、Headroom 与信号监测、CUE 截取、派生退役 |
 | [内嵌歌词合同](./lyrics-contracts.md) | M2b 歌词：标签提取与规范化、`tracks.lyrics` 与约束、歌词接口、LRC 解析规则、测试 |
 | [DSD 入库与播放合同](./dsd-contracts.md) | DSF/DFF 准入与指纹、DST 解码与帧定位、安全布局传递、DSD 来源转换、CUE 共享状态、流式分析与信号参数 |
-| [后台音频分析合同](./audio-analysis-contracts.md) | 0033、0171：响度与声音向量、共用工作者与优先队列、ffmpeg／roomusic-embed 自检、增益和合并进度 |
-| [声音相似曲目合同](./sonic-similarity-contracts.md) | 代表版向量索引、修订重载、起点与抽样配额、REST、Subsonic、管家工具与自动续播端口 |
+| [后台音频分析合同](./audio-analysis-contracts.md) | 0033、0171、0173：响度、声音向量与 505 个标签、标签重分析、共用工作者、自检、增益和合并进度 |
+| [声音相似曲目合同](./sonic-similarity-contracts.md) | 代表版声音索引、标签查询、多种子相似、抽样配额、REST、Subsonic 与自动续播端口 |
+| [每日推荐与 AI 歌单合同](./recommendation-contracts.md) | 0174、0175：播放区跳过、按实例时区生成与换批、只读系统歌单、设置接口、四个管家只读工具 |
 | [参数均衡后端合同](./peq-contracts.md) | PEQ 文档、0047、成员预设与 OPRA HTTP、频响和渲染接入 |
 | [卷积校正后端合同](./convolution-contracts.md) | 卷积设置、0048/0049、成员 IR 上传装载与缓存、事务删除及异步渲染接入 |
 | [播放区数据与队列合同](./zones-data-contracts.md) | B1：0043 三表、纯队列语义、用户隔离读取与调用方事务写入 |
@@ -85,8 +86,8 @@ Before writing or reviewing backend code:
 | [播放区协议 v1](./playback-zone-contracts.md) | 客户端协议文档（原生客户端据此实现）：设备与播放区、命令、期望状态与回报、事件流、长流与 HLS、能力协商、错误码 |
 | [播放区协议：信号路径与 Headroom](./playback-zone-signal-contracts.md) | 从播放区协议拆出的第 7 节：信号路径步骤、Headroom 与削波指示 |
 | [播放区协议：托管的局域网输出与编组](./playback-zone-lan-contracts.md) | 托管局域网设备在播放区里的投影与接口；SlimProto 多台同步编组的 DTO、端点、不变式与错误 |
-| [播放区服务端实现合同](./playback-zone-service-contracts.md) | B2/B3：Service 签名与渲染端口、锁与事务、hub、输出端租约、服务端计次、0172 自动续播与测试接点 |
-| [播放历史合同](./listening-contracts.md) | 阶段 P：`play_history`、计次规则与服务端校验、三个接口、最近播放读取规则、前端计次与上报、测试 |
+| [播放区服务端实现合同](./playback-zone-service-contracts.md) | B2/B3：Service 签名与渲染端口、锁与事务、hub、输出端租约、服务端计次、0172 自动续播、0174 跳过记录钩子 |
+| [播放历史合同](./listening-contracts.md) | 阶段 P 与 0174：`play_history`、`play_skips`、计次规则、读取接口与推荐统计 |
 | [听歌同步合同](./scrobbling-contracts.md) | 迁移 0144：成员连接 Last.fm 与 ListenBrainz、入队触发器、发送循环与结果处理、正在播放、应用密钥的取用顺序、接口与错误码、出站与限速 |
 | [本人收藏与歌单合同](./personal-contracts.md) | M5 P 线：typed 收藏、歌单间隔键/revision、稳定收据、适应撤销、队列限量与精确统计 |
 | [受治理操作合同](./governance-contracts.md) | 阶段 M3：操作记录与共同写入流程 `operations.Run`、发行字段修正与有效值视图、人工归组、撤销、操作记录接口、错误码、测试与真实服务用例 |

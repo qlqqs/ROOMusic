@@ -74,6 +74,8 @@ Please don't ask for or share music downloads.
 | Server applies EQ and convolution before streaming | ✅ | ❌ | ❌ | ✅ | — |
 | Server analyzes audio to find tracks that sound similar | ✅ | ❌ | ❌ | ❌ | ✅ |
 | Keeps playing similar tracks when the queue ends | ✅ | ❌ | ❌ | ✅ | ✅ |
+| Builds a daily playlist from your own library based on your listening | ✅ | ❌ | ❌ | ❌<br>Daily Mixes need TIDAL / Qobuz | ✅ |
+| Describe a playlist in a sentence and let AI build it from your own library | ✅ | ❌ | ❌ | ❌ | ✅ Needs Plex Pass and an OpenAI key |
 | Synchronized playback (grouping in the app or a sync session) | ✅ Squeezelite, AirPlay, Sonos | ❌ | ✅ Jellyfin Web SyncPlay | ✅ RAAT, AirPlay, Sonos, etc. | ✅ Caldera endpoints |
 | Cast from the official app (DLNA / AirPlay / Cast) | ✅ DLNA / AirPlay 1 & 2 / Cast | ❌ | ✅ AirPlay / Cast<br>DLNA via official plugin | ✅ AirPlay 1 & 2 / Cast | ✅ AirPlay / Cast |
 | Server provides a Subsonic-compatible API | ✅ | ✅ | ❌ | — | — |
@@ -117,6 +119,8 @@ Screenshots follow your system's light or dark appearance and come from the auth
 - Line-synced lyrics from embedded tags, sidecar `.lrc` files or automatic curation
 - Search ignores the difference between Traditional and Simplified Chinese and between spelling variants
 - The server analyzes how each track sounds, so you can play similar-sounding music from a track, album or artist, and the queue keeps going with similar tracks when it ends
+- Daily mix: a playlist picked from the library every day for each member, based on what they play, with some tracks they have barely heard mixed into their usual styles (an admin turns it on in Settings › Recommendations)
+- Ask the steward for “quiet songs for a rainy day” and it picks tracks from your library by sound tags and your listening history, shows a draft you can keep refining, and saves it as a playlist when you are happy with it
 - Per-member sound: parametric EQ (with headphone EQ import), convolution, sample-rate conversion and headroom
 - Remote-control playback on another device from one page
 - Install the web app on your phone's home screen, with now-playing and controls on the lock screen

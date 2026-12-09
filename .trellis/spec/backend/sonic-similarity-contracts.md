@@ -2,23 +2,27 @@
 
 ## 1. 范围与所有权
 
-`backend/internal/similar` 提供进程内索引与选曲，供 REST、Subsonic 和播放区自动续播共用。 `backend/internal/catalog/similar.go` 拥有目录查询与代表发行版口径，`backend/internal/app/{app,analysis}.go` 装配分析优先端口与续播适配器。向量生产与存储见[后台音频分析合同](./audio-analysis-contracts.md)。
+`backend/internal/similar` 提供进程内索引、选曲和标签查询，供 REST、Subsonic、播放区自动续播、每日推荐与管家共用。`backend/internal/catalog/similar.go` 拥有目录查询与代表发行版口径，`backend/internal/app/{app,analysis}.go` 装配分析优先端口与续播适配器。向量与标签的生产和存储见[后台音频分析合同](./audio-analysis-contracts.md)。
 
 ## 2. 签名与索引
 
 ```go
 func (s *Service) Query(ctx context.Context, start Start, count int) ([]string, error)
 func (s *Service) WeightedTracks(ctx context.Context, tracks []WeightedTrack, exclude []string, count int) ([]string, error)
+func (s *Service) SeededTracks(ctx context.Context, seeds []Seed, allow map[string]bool, exclude []string, count int) ([]string, int, error)
+func (s *Service) TagMatches(ctx context.Context, conditions []TagCondition) ([]TagMatch, error)
+func (s *Service) TagCounts(ctx context.Context, threshold float64) (map[string]int, error)
+func (s *Service) TrackTags(ctx context.Context, id string) (map[string]float64, error)
 ```
 
 | 入口或数据 | 合同 |
 | --- | --- |
-| `Start` | 单起点用 `Kind`、`ID`，加权起点用 `Tracks`。 `Exclude` 是排除的曲目 ID，`OmitStart` 控制曲目起点是否占列表首位。Subsonic 可省 `Kind`，由目录按曲目、专辑组、艺人查找身份 |
+| `Start` | 单起点用 `Kind`、`ID`，加权起点用 `Tracks`。`Allow` 为候选允许集合，`nil` 表示不限，空集合无候选。`Exclude` 是排除的曲目 ID，`OmitStart` 控制曲目起点是否占列表首位。Subsonic 可省 `Kind`，由目录按曲目、专辑组、艺人查找身份 |
 | `WeightedTrack` | `ID string`、`Weight float64`。只用已入索引且权重为正的项 |
-| `ReadSimilarEmbeddings` | 流式加载每个专辑组当前代表发行版中在场、根目录启用的曲目，向量须为当前模型、快照匹配、状态 `done`。使用 `browseReleases` 的代表版口径，见[默认版本合同](./default-version-contracts.md) |
+| `ReadSimilarEmbeddings` | 流式加载每个专辑组当前代表发行版中在场、根目录启用的曲目，向量须为当前模型、快照匹配、状态 `done`。标签仅在 `tags_version` 为当前值时加载，旧版本或缺少标签的成功行仍可参与向量查询。使用 `browseReleases` 的代表版口径，见[默认版本合同](./default-version-contracts.md) |
 | `SimilarRevision` | 每次查询按需检查，读取向量表的行数、最大 `analyzed_at`、`xmin` 之和，以及 `tracks`、`media`、`releases`、`release_groups`、`library_roots`、`artist_effective_credits`（`track_artist`）、`catalog_projection_state` 的 `xmin` 之和 |
 | `refreshIndex` | 首查或修订变化时完整重载，成功后发布只读索引。并发查询通过 singleflight 共用当轮修订检查和重载。读取或解码出错时向调用方返回错误 |
-| 索引项 | 曲目 ID、专辑组 ID、主艺人键、规范化标题、1280 维 `int8` 向量及逆范数。每个向量按自身最大绝对值缩放至 ±127，用 int32 点积乘两端逆范数计算余弦 |
+| 索引项 | 曲目 ID、专辑组 ID、主艺人键、规范化标题、1280 维 `int8` 向量及逆范数，可附当前版本的 505 个 `uint8` 标签值。每个向量按自身最大绝对值缩放至 ±127，用 int32 点积乘两端逆范数计算余弦 |
 
 主艺人取已就绪的有效 `track_artist` 署名首项（按位置及艺人 ID 排序），缺少时用 `name:` 加小写有效曲目艺人名作为内部键。标题先折叠全半角，再做 NFC、小写和空白折叠，保留标点及版本名。实现见 `backend/internal/catalog/similar.go` 和 `backend/internal/similar/{service,index}.go`。
 
@@ -35,6 +39,18 @@ func (s *Service) WeightedTracks(ctx context.Context, tracks []WeightedTrack, ex
 
 - 起点存在而索引没有可用向量时，`Query` 返回 `ErrPending` 并调用 `AnalysisWorker.Prioritize`。曲目传本身，专辑与艺人取各自最多 50 首在场、根目录启用的代表版曲目。专辑或艺人有一首向量即可查询。起点身份不存在或与指定类型不符时返回 `ErrNotFound`。
 - `WeightedTracks` 供自动续播调用。没有可用起点向量时将传入起点 ID 交给同一优先队列并返回 `ErrPending`。缺少分析优先端口时返回 `ErrUnavailable`。 `app.zoneAutoplay` 将这两个状态映射成空结果，由播放区结束本次尝试。
+
+### 多种子相似
+
+`SeededTracks` 供成员工具 `similar_tracks` 调用。每个 `Seed` 指定 `track`、`album`（专辑组）或 `artist`，省略权重按 1。各自生成同上表的起点向量，按正权重合成。任一种子不存在或类型不符返回 `ErrNotFound`，没有可用向量返回 `ErrPending`，缺少分析优先端口返回 `ErrUnavailable`。待分析的种子不会走 `Query` 的优先调度分支。
+
+候选先套用 `allow`、`exclude`，并排除种子曲目和种子专辑组内曲目，再用相同的相似度抽样与去重配额。单曲种子还排除同主艺人同规范化标题的曲目。仅单艺人种子的本人配额为 10 首，多个种子用普通每艺人 4 首的配额。第二个返回值是应用集合与 ID／专辑组排除后、标题去重和配额抽样前的候选数。
+
+### 标签查询
+
+- 阈值及结果按索引中的 `uint8 / 255` 分数比较和输出。只查询有当前版本标签的代表版索引曲目。`TagCounts` 使用 `>= threshold` 计数，范围 `[0,1]`，返回所有 505 个键（含零计数）。`TrackTags` 返回单曲的全部键和分数，无索引项或无当前版本标签时返回 `nil`。
+- `TagMatches` 要求至少一个 `{Key, Min?, Max?}`，键必须由 `sonic.TagKeys()` 定义，至少一侧有效区间端点，均包含端点。所有条件同时命中才返回，按首项分数降序、同分按曲目 ID 升序，`Scores` 按请求条件顺序。键或区间非法返回 `ErrTagCondition`。
+- 公布给调用者的标签词表、筛曲与多种子入参见[每日推荐与 AI 歌单合同](./recommendation-contracts.md#5-管家只读工具)。
 
 ## 4. REST 参数与错误
 
@@ -74,6 +90,7 @@ func (s *Service) WeightedTracks(ctx context.Context, tracks []WeightedTrack, ex
 | `backend/internal/app/testdata/api-samples/subsonic/similar-songs{,2}.json` | 两种 Subsonic 成功外壳与歌曲字段 |
 | `backend/internal/similar/index_test.go` | 起点、配额、同歌去重、加权排除、固定随机源的抽样顺序、int8 前十名对照 |
 | `backend/internal/app/similar_integration_test.go` | 代表版、同实例修订重载、优先回调、鉴权与错误码、REST 摘要、Subsonic 的 XML／JSON 和空列表 |
+| `TestPostgreSQLSonicTagQueries`、`backend/internal/similar/seeds_test.go` | 当前标签版本、上下限和顺序、标签版本旧时向量仍可读、带候选和种子排除的多种子查询 |
 
 ## 7. 正确、基线与错误案例
 

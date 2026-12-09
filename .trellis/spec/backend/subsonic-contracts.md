@@ -185,6 +185,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 歌单写入一律“读当前歌单 → 在内存里算出新曲目列表 → 带 revision 的命令”，修改类请求的幂等键由用户 ID 加命令内容（含 revision）算出。`revision_conflict` 时重读、重算一次，仍冲突返回 0，不留部分写入。
 
+`getPlaylists` 和 `getPlaylist` 的每日推荐歌单带 `readonly=true` 与 `validUntil`（下一个实例本地午夜，RFC 3339，含时区偏移）。JSON 使用同名字段，XML 使用歌单元素属性，普通歌单省略两项。系统歌单按账号语言显示“每日推荐”或“Daily Mix”，无账号语言时用中文。有效的 `createPlaylist` 带系统歌单 `playlistId`、`updatePlaylist` 及 `deletePlaylist` 请求返回协议错误 50（`Forbidden`）。见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
+
 ### 4.6 播放流与听歌记录
 
 - **客户端设备**：鉴权成功后，`/rest/` 的每个请求都按（用户、客户端名 `c`）登记或取回一台 `subsonic` 设备（`zones.EnsureClientDevice`，规则见 `playback-zone-contracts.md`），把它的播放区放进请求上下文。`stream` 用它的设置，并刷新 `last_seen_at`。

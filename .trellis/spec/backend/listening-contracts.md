@@ -8,7 +8,7 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 需求与取舍见播放历史任务（本机归档 `.trellis/tasks/archive/2026-10/10-11-classical-p-play-history/prd.md`）与它的技术设计（本机归档 `.trellis/tasks/archive/2026-10/10-11-classical-p-play-history/design.md`）；
 前端的计次实现与概览区块的状态规则见[播放器设计规范](../frontend/player-design-guidelines.md)与[播放与个人状态规范](../frontend/playback-and-personal-state.md)。
 
-范围外：收藏与歌单由独立 `personal` 能力负责（见[本人收藏与歌单合同](./personal-contracts.md)），不扩大 listening；按次数排序、播放统计与推荐、“继续聆听”的进度；暂停记录的开关、删除某一次播放记录（按曲目移除其全部记录已支持）；管理员查看他人的播放；
+范围外：收藏与歌单由独立 `personal` 能力负责（见[本人收藏与歌单合同](./personal-contracts.md)），不扩大 listening；“继续聆听”的进度；暂停记录的开关、删除某一次播放记录（按曲目移除其全部记录已支持）；管理员查看他人的播放；
 外部服务同步；浏览器本地历史的迁移（开发阶段不做兼容）。
 
 服务端播放区（B3）改由 `zones` 按渲染事件累计并生成访问幂等键，经 app 的 `zonePlayRecorder` 调用同一 `Service.Record`；listening 不感知输出会话。旧前端的计次上报接口在本批仍保留，下一版再退役。服务端重试必须保持首次提交的秒数不变，不能只复用键却更新载荷。
@@ -191,3 +191,9 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 | 把进度条、剩余时间做进概览，或继续禁止全部历史入口 | 只显示事实；M5 起可链接 `/me/history` |
 | 先滤掉 missing 再向旧历史补足 1,000 首 | 先截取最近 1,000 候选，再过滤；截断不计入 skipped |
 | 删除合法无记录曲目返回 404，或要求重试 deleted 数字相同 | 返回 200 与 0；幂等保证最终状态，不保证删除数相同 |
+
+## 9. 推荐用的播放统计与跳过记录
+
+- 迁移 0174 新建 `play_skips(id UUID, user_id UUID, track_id UUID, played_seconds REAL, skipped_at TIMESTAMPTZ)`。`id` 与 `skipped_at` 由数据库生成，`user_id` 与 `track_id` 各自级联删除，索引为 `(user_id, skipped_at)`。`Service.RecordSkip(ctx, userID, trackID, playedSeconds)` 由服务端播放区调用，秒数是计次门槛前的本次累计播放量。记录独立于每日推荐开关，清空或移除播放历史时保留跳过，原始跳过无定时清理。下行删除此表。记录条件见[播放区服务端合同](./playback-zone-service-contracts.md#11-跳过记录钩子0174)。
+- `RecommendationWeights(ctx, tx, user, now)` 按本人及曲目返回 `TrackID`、`Plays`、`LastPlayed`、`Weight`、`Paused`。累计次数与最后播放时间取截至 `now` 的全部计次记录，权重只累加近 365 天，每次按 `0.5^(距今秒数 / 2592000)` 衰减。没有计次记录时，次数与权重为 0，最后播放时间为空。有生效跳过信号的曲目也可出现在结果中。
+- 一次跳过若在其向前 30 天的窗口内累计达 3 次，会从该次跳过起令该曲目暂停推荐 30 天。查询最近 60 天的跳过用于计算窗口，近 30 天内有任何一次计次播放即解除暂停。暂停只作用于本人该曲目。测试见 `backend/internal/listening/recommend_integration_test.go`。选曲见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。

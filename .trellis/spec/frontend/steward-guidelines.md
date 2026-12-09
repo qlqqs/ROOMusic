@@ -117,6 +117,7 @@ features/steward/
   - 回答好了的提示（`hooks/use-run.tsx` 的 `answeredUnseen`）：以完成、等回答、等确认结束，会话没打开（`viewing`）或页面在后台，并且不是后台整理会话时，弹“{名字}回答好了”，“查看”在面板（宽屏且不在整页对话）或整页里打开它。
   - 步数用完的说明用 `done.end.step_limit`：“一次回答最多请求模型 N 次。”，没有值时不写这一句。
 - 工具条目（`tool-labels.ts`，后端合同第 3 节与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
+  - 选歌与草稿（只读，2026-12-09）：`list_sound_tags`“查看声音标签”、`find_tracks`“按条件筛选曲目”（结果写 `matched_count` 首）、`similar_tracks`“找相似曲目”（写返回的首数）、`draft_playlist`“生成歌单草稿”（参数是标题，结果写 `track_count` 首）。
   - 主要参数 `toolArgumentOf(name, input, output)`：先用工具自己的规则——`control_playback`、`edit_queue` 的 `action`，`play_tracks` 的 `placement`，
     `set_play_mode` 的 `mode`，`set_device_volume` 的音量（`volume` 0–1 写成百分比，`muted`），`list_favorites`、`set_favorite` 的 `kind`，
     `create_playlist`、`rename_playlist` 的 `name`；C6 的 `correct_release` 写改了哪些字段（“标题、年份”），`change_release_group` 的 `action`，
@@ -186,6 +187,10 @@ features/steward/
   生成中与读取中显示同尺寸的占位，对不上（不存在、看不到、读取失败）时站内对象按链接文字显示，MusicBrainz 发行保持普通外链。
 - 组合：封面、播放键与播放控制卡是 `StewardHost` 的可选插槽 `renderArt`、`renderPlay`、`renderPlaybackCard`，由 `app/shell/steward-host.tsx` 用 `app/routes/steward-references.tsx` 提供
   （封面用 `artworkPath`，艺人用 `ArtistMonogram`；专辑放代表版本、版本放整张、曲目只放这一首、歌单放全部，结果用顶部提示）；没有插槽时显示占位、不显示播放。
+- 歌单草稿卡（2026-12-09，`draft/drafts.ts`，app 的 `routes/steward-draft-card.tsx`）：`draft_playlist` 的成功结果只有 `{draft_id, title, note, track_ids, track_count, duration_seconds}`，后端不存草稿。
+  `draftIndexOf(view.turns)` 在整段对话里按同一 `draft_id` 的出现顺序编号，记上一版曲目与被哪一版取代；曲目重复或曲数与列表不符的结果忽略。草稿的 `key` 是“草稿 ID:版本号”，流式与落库后相同、不跨会话重复，读曲目摘要与记“已保存”都按它（模型给的调用标识可能每个回合重复，不能当键）。
+  经 `StewardHost.renderDraftPlaylist` 在回合的回答之后渲染。最新一版是完整卡片：没保存时顶边金线；标题、版本号、曲数与口语总时长、这一版的 +加 −减；有上一版时“相比第 N 版”的改动行（浅绿、浅红底，可收起），再是“全部曲目”；先显示 6 首。
+  底部播放（替换队列，只放能播放的）、加入队列、“保存为歌单”（`CreatePlaylistDialog`，名字预填标题，曲目按草稿顺序）；保存后换成“已保存为”与歌单链接，记在 localStorage `roomusic:steward-draft-saved:<key>`。旧版本收成一行“标题：第 N 版，已更新为第 M 版”，点开是完整卡片。
 - 播放控制卡：最后一个回合里有成功的 `play_tracks`、`control_playback`、`edit_queue`、`transfer_playback` 时，在回答之后显示正在控制的播放区的正在播放（封面、曲名、艺人、播放区名，播放或暂停、下一首）；
   管家作用的播放区（最后一次调用的 `zone_id`，转移取 `target_zone_id`）不是正在控制的那个时不显示。
 - `frontend/vite.config.ts` 的 `codeSplitting.groups` 里有 `markdown` 分组，按包名列出 `react-markdown`、`remark-*`、`mdast-util-*`、
@@ -212,9 +217,11 @@ features/steward/
   `tooltip`，悬停说明“列表是空的”“正在读取列表”）。点击：`startBlankConversation()` → `saveDraft("new", 提示词)` → 宽屏 `setDockOpen(true, {focus: true})`，
   窄屏（<768px，没有面板）转到 `/steward` 整页、不自动聚焦。提示词只说哪个页面的哪个列表并带当前类别（“处理元数据页待处理的问题（类别：归组冲突）”），
   不列具体项，由管家按内置技能 `admin-queues` 自己查；不自动发出。按钮带 `data-steward-handoff`，外壳据此认出焦点来源。
-- 交给管家的动作是 `useStewardHandoff()`（同文件导出）：`(prompt) => void`，上面的按钮与“关于”页共用。“关于”页反馈组的“通过{管家名}报告问题”（2026-12-09，
+- 交给管家的动作是 `useStewardHandoff()`（同文件导出）：`(prompt, topic?) => void`，上面的按钮与“关于”页共用。“关于”页反馈组的“通过{管家名}报告问题”（2026-12-09，
   `insights/components/about-settings.tsx` 的 `StewardReportRow`）只对管理员、且 `available && configured` 时渲染，排在 GitHub“反馈问题”前；
   提示词 `handoffPrompts.reportIssue`（“我遇到了一个问题，请调查原因并写问题报告。情况是：”），后面由用户写情况再发送。管家按问题报告流程（第 15 节）查重、写报告，用户审阅后在 GitHub 提交。
+- 用 AI 生成歌单（`components/generate-playlist-button.tsx` 的 `StewardPlaylistButton`，2026-12-09）：放在歌单列表头部与空状态（经 personal 的 `generate` 插槽），星标图标按钮，读屏名与提示“用 AI 生成歌单”。
+  `available` 就显示（没配置模型时打开后是引导）。点击：`useStewardHandoff()` 传入“帮我生成一个歌单：”和主题 `"playlist"`。选歌规则在成员技能 `playlist-generation` 里，提示词不另写。
 
 ## 8. 面板（`app/shell/app-shell.tsx`、`dock-store.ts`、`components/panel.tsx`）
 
@@ -231,7 +238,8 @@ features/steward/
   最后“全部对话”走“展开到整页”同一逻辑；选一项 `setDockConversation(id)` 并 `requestDockFocus()`，新会话就绪后焦点回到输入框。右侧新对话、展开到整页（同时收起面板）、收起。记着的会话读到 404 时回到空白新对话。
 - 拖宽（`app/shell/dock-resizer.tsx`）：卡片左边缘 8px 的 `role="separator"`（`aria-valuemin/max/now`，读屏名“调整管家卡片宽度”），指针拖动（`setPointerCapture`，向左变宽）、方向键 ±10px、Home/End 到 360/560；
   `dock-store` 的 `width` 记在 localStorage `roomusic.steward.dock-width`（读不到或越界时用默认），`setDockWidth` 夹在 `DOCK_WIDTH_MIN/MAX`；外壳把它写成 `.dock` 的 `--steward-dock-width`，窗口放不下时仍按 `min()` 收窄。拖动中 `body[data-resizing]` 禁止选中文字。
-- 空白对话（`components/suggestions.tsx`）：`suggestionsOf(page, search)` 按页面类型与路径给建议（管理列表的句子取 `handoff-prompts.ts` 的 `handoffPrompts`，与 `StewardHandoffButton` 同源；`/inbox` 用 `handoffPrompts.inbox`），
+- `dock-store` 的 `newTopic`：空白新对话的用途，目前只有 `"playlist"`；`startBlankConversation(topic)` 设置，打开某个会话、另开普通新对话或 `resetDock` 时清掉。
+- 空白对话（`components/suggestions.tsx`）：`suggestionsOf(page, topic)` 在 `topic` 为 playlist 时不论页面都给四个生成歌单的例子（`/me/playlists` 也是这四条），其余按页面类型与路径给建议（管理列表的句子取 `handoff-prompts.ts` 的 `handoffPrompts`，与 `StewardHandoffButton` 同源；`/inbox` 用 `handoffPrompts.inbox`），
   `EmptyConversation` 渲染名字、一句说明与建议按钮；点了 `flushSync(saveDraft)` 后聚焦输入框（`Composer` 的 `inputRef`）、光标在末尾，不发请求。未配置时仍是引导，不显示建议。
 
 ## 9. 整页与 `/steward` 的去向（`components/steward-page.tsx`）

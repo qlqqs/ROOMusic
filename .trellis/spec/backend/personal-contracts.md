@@ -92,7 +92,9 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 | GET `.../{playlist_id}/queue` | 无查询 | `{playlist,...队列计数}`，不另返 revision |
 | GET `/me/playlists/containing-track/{track_id}` | 无查询 | `{track_id,items:[{playlist_id,revision}]}`，最多本人1000个 |
 
-`PlaylistState={id,name,revision,track_count,track_limit:10000,over_limit_count,created_at,updated_at}`；`ItemRef={id,track_id,position,added_at}`；`PlaylistItem={id,position,added_at,track:TrackSummary}`。页边界多读一行获得 `page_after_item_id`；position 是全歌单1-based序号，不接受写入 order_key/position。
+`PlaylistState={id,name,revision,track_count,track_limit:10000,over_limit_count,created_at,updated_at,system_kind}`。`ItemRef={id,track_id,position,added_at}`。`PlaylistItem={id,position,added_at,track:TrackSummary}`。页边界多读一行获得 `page_after_item_id`。position 是全歌单 1-based 序号，不接受写入 order_key/position。
+
+0175 增加可空的 `system_kind`，普通歌单返回 `null`，系统歌单取 `"daily_mix"` 且每账号至多一份。系统歌单在列表置顶，Web 按请求语言显示“每日推荐”或“Daily Mix”。详情、条目、队列与导出沿用所属用户校验。`ContainingTrack` 只列可写歌单。生成与清理见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 
 `PlaylistSummary` 在 State 上加 `duration_seconds,unknown_duration_count,missing_count,cover_groups:[{group_id,artwork}]`。统计包含 missing 上次的正有限时长；未知单独计数。封面是当前顺序前四个不同组，含无封面组，不跳过以凑四张。每页最多20张，按10,000轻量引用批次读取全部成员，最多80组一次补封面，不为20万条目加载完整摘要。扫描/归组后自然读当前事实，不递增用户 revision。每批按歌单切分，调用 catalog `LoadTrackCollectionStats` 聚合计数/时长，逐批核对 `MatchedCount`；不传输整个批次逐曲事实。封面只对尚不足四组的歌单按顺序补 facts：从32项窗口起、倍增至批内最多10,000，遇到四个不同组即停止；missing、无封面、不可用组都占自己的顺位。跨批保留已发现组与统计，超限成员仍完整累计；不得用 GROUP BY/window 全量排序来找这四组。
 
@@ -101,8 +103,9 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 - 每个歌单写请求必须 UUID `Idempotency-Key`。指纹含 schema_version、命令、路径目标、适用 revision、规范化完整参数；曲目数组保留顺序与输入重复项。创建缺省/空数组一致；名字和 UUID 规范化一致。
 - READ COMMITTED 锁序：`PKEY(0x504b4559,user+key)`→创建/删除时 `PQUO(0x5051554f,user)`→本人歌单行→条目/undo。第二整数取 SHA-256 前4字节，碰撞只串行，不代替完整主键/指纹检查。与 OPER/ROOT/CATP/迁移互不共用空间。
 - 等幂等锁后**新语句**查收据，重放在资源存在性/revision 之前。同键异义409；成功修改和小收据同事务提交。提交结果不明只能同键同请求对账，不自动换键重做。首响应从写入后的 JSONB 取回，和重放同字节。
-- 普通写锁后先比较 expected_revision，即使 no-op 也不能绕过；创建与 restore 是例外。有效 no-op 不增版本、不改更新时间。改名、移除、移动保持单次用户动作只增一次。
-- 用户≤1,000歌单，创建/删除取本人配额锁，创建锁后重新计数。创建带 tracks 为一次原子事务。普通加入原数组1..10,000，去重后存在项计 existing、同批重复计 duplicate、真正新增计 added；三者之和=原数组长。全已存在成功无变化；不存在目标整批404；真正新增超过容量整批409，不截断。
+- 升级前的成功幂等收据按原样重放，可能缺少 `system_kind`。旧页面跨升级重试时可能显示格式错误，刷新后可读取当前歌单状态，重放不会重复执行写入。
+- 锁定本人歌单后，系统歌单的 `rename`、`delete`、`add_items`、`remove_item`、`move_item`、`restore_item`、`replace_items` 一律返回 `ErrPlaylistReadOnly`，先于版本比较。普通写入比较 `expected_revision`，创建与 restore 是例外。有效 no-op 不增版本、不改更新时间。改名、移除、移动保持单次用户动作只增一次。
+- 用户最多 1,000 份普通歌单，系统歌单不计入。创建或删除取本人配额锁，创建锁后重新计数。创建带 tracks 为一次原子事务。普通加入原数组 1..10,000，去重后存在项计 existing、同批重复计 duplicate、真正新增计 added，三者之和等于原数组长。全已存在成功无变化，不存在目标整批 404，真正新增超过容量整批 409。
 - BIGINT 初始步长 `2^32`。前后邻居索引定位，中点/边缘通常只改一项；无间隙/边界溢出时锁内统一重整，步长 `min(2^32,MAX_INT64/(N+1))`，唯一约束仅该事务临时 deferred。重整先在来源CTE按user/playlist限定并MATERIALIZED合法主键集合，再以全局主键驱动UPDATE；不要在目标端重复owner常量或owner索引连接，fresh无统计时会错选Nested Loop逐项重扫整歌单。来源集合就是授权边界，回归必须确认其他歌单不变和fresh/analyzed无超线性重复过滤。不能常规加载/重写全歌单来移动一项。
 - action=up/down/first/last 不许 before_item_id；action=before 必须出现 before_item_id，UUID 为锚点、null 为全歌单末尾。同项/相邻/端点 no-op 成功；跨页菜单定位全序列。
 
@@ -158,6 +161,7 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 | 409 | favorites_changed/revision_conflict | 收藏版本变化/普通歌单写或分页版本变化；restore不用旧revision |
 | 409 | idempotency_conflict | 同用户同键不同完整意图 |
 | 409 | playlist_limit_reached/playlist_track_limit_reached | 普通新增配额，不用于有效撤销 |
+| 409 | playlist_read_only | 系统歌单写入被拒绝。管家保留同名工具错误，Subsonic 映射为错误 50 |
 | 503 | database_unavailable | 事务、投影、完整性或安全整数耗尽；安全失败无部分成功 |
 
 ## 5. 正确、边界与错误用例

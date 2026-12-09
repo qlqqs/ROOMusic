@@ -117,7 +117,7 @@
   后四者保留已存事实；不把 CUE/ALAC 等非直出格式当作未知曲目。Prepare 打开的句柄立即关闭。
 - 音频 analysis 为 null 或 `{integrated_lufs,true_peak_dbtp,sample_peak_dbfs,loudness_range_lu,track_gain_db,duration_ms,leading_silence_ms,trailing_silence_ms}`；
   album 为 null 或 `{release_id,gain_db,peak_dbtp}`。不输出 waveform、源路径、ETag、文件句柄或流地址。
-- `get_analysis_progress` 复用 `playback.AnalysisProgressProvider.LoadProgress`。向量可用时，顶层两项均 `done` 才计完成，两项均已结束且至少一项为当前不可重试的失败才计失败。 `sonic.state=unavailable` 时顶层按响度单项统计。 `sonic` 始终描述向量单项进度，详见[音频分析进度合同](./audio-analysis-contracts.md#6-接口)。
+- `get_analysis_progress` 复用 `playback.AnalysisProgressProvider.LoadProgress`。声音分析可用时，顶层要求响度及当前模型、当前标签版本的声音结果均完成。两项均已结束且至少一项为当前不可重试的失败才计失败。`sonic.state=unavailable` 时顶层按响度单项统计。`sonic` 描述声音分析单项进度，详见[音频分析进度合同](./audio-analysis-contracts.md#6-接口)。
 - settings 为原 `zones.PlaybackSettings`：`leveling,gapless,crossfade,crossfade_seconds,quality,headroom,sample_rate,downmix,peq,convolution,autoplay`。
   补丁省略项保留，提供的嵌套对象须完整；复用 `ValidateSettingsShape`、SettingsPatch 解码与 `ValidateSettingsPatch`。
   `autoplay` 为布尔值，默认 `true`。触发及写入规则见[播放区服务端合同](./playback-zone-service-contracts.md#10-自动续播0172)。
@@ -170,6 +170,8 @@
 | 根操作持久化失败 | 原服务 database_unavailable / database_error / operation_failed |
 | 成员、扫描（含 get_scan_schedule）或音频数据库读取/写入失败 | database_unavailable；未分类错误经入口变成 tool_execution_failed |
 | 备份忙 / 目录不可写 / 其它备份失败 | backup_busy / backup_directory_not_writable / backup_unavailable |
+
+`load_skill` 可由成员调用，技能列表和全文按技能自身 `min_role` 过滤。目标不可用的错误在聊天和 MCP 使用 `not_found`，可在 `message` 附本次调用中已校验的目标 ID。见[管家运行时合同](./steward-runtime-contracts.md#内置技能)及[工具错误合同](./steward-runtime-contracts.md#7-循环)。
 | 读取音乐根失败而无法生成磁盘清单 | diagnostics_unavailable |
 | 分区离线 / 无渲染器 | zone_offline / renderer_unavailable（沿用原服务的适用条件） |
 | context 取消 | 传递取消，由运行时结束本轮；不伪造成功 |

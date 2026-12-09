@@ -11,7 +11,7 @@
 | `playback/analysis` | 叶子包：定位并自检 ffmpeg、跑一首的分析、由 PCM 算波形与首尾点；不读数据库、不导入任何内部包、不用 `net/http`。常量 `Version`（分析器版本，当前 2）、`TargetLUFS = −14`、`PeakMarginDB = 0.5` |
 | `catalog`（`track_analysis.go`） | 拥有表 `track_analyses`：`ListAnalysisCandidates`、`SaveTrackAnalysis`、`LoadTrackAnalysis`（含增益计算）、`AnalysisProgress`；读 `library_roots.status` 判断目录启用（与 `governance/claim_read.go` 同一先例） |
 | `catalog`（`track_embedding.go`） | 拥有表 `track_embeddings`，经 `SaveTrackEmbedding` 写入。候选与进度在 `track_analysis.go` 中统一查询 |
-| `playback/sonic` | 纯 Go 梅尔特征、切片、向量平均与半精度编解码，供后端和独立命令共用 |
+| `playback/sonic` | 纯 Go 梅尔特征、切片、向量平均、声音标签键与半精度编解码，供后端和独立命令共用 |
 | `playback`（`analysis_worker.go`） | `AnalysisWorker` 调度循环、安全打开源文件、`AnalysisProgressProvider`；消费 catalog、library 公开合同与 `playback/analysis` |
 | `catalog/httpapi` | `GET /api/v1/tracks/{id}/analysis`；**不导入** `playback/analysis`，分析器版本由 `app` 经 `catalogapi.WithAnalysisVersion(analysis.Version)` 注入 |
 | `playback/httpapi` | `GET /api/v1/audio-analysis/progress`（`Options.AnalysisProgress`） |
@@ -37,7 +37,7 @@
 - 两项共用重试判定。快照和版本或模型匹配的失败，须同时满足 `attempts < 3` 且 `analyzed_at < NOW() - INTERVAL '24 hours'` 才可重试。
 - 写入是 UPSERT；同一快照与版本再次失败 `attempts + 1`，否则重置为 1。快照取自选中那一刻，分析期间曲目被改写则写入的行与当前值不符，下一轮自然重排，不加锁。
 
-### 声音向量表（0171）
+### 声音向量与标签表（0171、0173）
 
 | 列 | 约束与含义 |
 | --- | --- |
@@ -45,10 +45,11 @@
 | `model` | 当前为 `discogs-effnet-bsdynamic-1`（`sonic.Model`）。模型变更后旧行失去当前结果资格 |
 | `content_fingerprint`、`source_size`、`source_modified_at`、`cue_index_frames`、`cue_end_frames` | 五项输入快照，与曲目逐项按 `IS NOT DISTINCT FROM` 匹配 |
 | `status`、`embedding` | `done` 行必须有 1280 个小端 IEEE 754 binary16（float16），共 2560 字节的 `BYTEA`，且失败类别为空。 `failed` 行的向量为空且须有失败类别 |
-| `failure_category` | 表允许 `source_unavailable`、`source_changed`、`ffmpeg_exit`、`parse`、`timeout`、`embed_exit`、`embed_output`。向量执行器用 `embed_exit` 标记推理程序启动或退出失败，用 `embed_output` 标记输出长度不符或 float32 输入含 NaN／无穷 |
+| `tags_version`、`tags` | 0173 新增可空 `SMALLINT` 与 `BYTEA`。当前 `sonic.TagsVersion=1`，键与顺序由 `sonic.TagKeys()` 定义。`done` 且版本非空时须有 505 个小端 binary16 分数（1010 字节），`failed` 的标签数据为空 |
+| `failure_category` | 表允许 `source_unavailable`、`source_changed`、`ffmpeg_exit`、`parse`、`timeout`、`embed_exit`、`embed_output`。向量执行器用 `embed_exit` 标记推理程序启动或退出失败，用 `embed_output` 标记输出长度不符、非有限分数或标签概率超出 `[0,1]` |
 | `attempts`、`analyzed_at` | 次数为正，初始为 1，UPSERT 时更新时间。同快照同模型连续失败累加，其余写入重置为 1 |
 
-向量缺项须启用向量执行器，且没有快照与当前模型均匹配的行，或该行满足可重试失败条件。待处理曲目至少有一项缺项，两个结果分别写入自己的表。向量表每首一行，仅保存 `done` 或 `failed`，0171 down 删除该表。代码见 `backend/migrations/0171_track_embeddings{,.down}.sql` 与 `backend/internal/catalog/{track_analysis,track_embedding}.go`。
+启用声音分析时，无匹配快照与当前模型的行、成功行的标签版本缺失或过期、或存在可重试失败，均为待分析。响度与声音分析分别写表，声音向量和标签同一行更新。升级后，旧标签版本的成功行仍提供向量，直到被新结果替换。若重分析失败并写入 `failed`，该曲目暂时失去向量，后续按同模型与快照的重试规则处理。0173 下行删除标签列与约束，保留向量表，0171 下行删除整表。相似和标签读取见[声音相似曲目合同](./sonic-similarity-contracts.md)。
 
 ### 显示时长视图（0036）
 
@@ -67,7 +68,7 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 - 优先曲目：每派一首之前，经 app 注入的 `upcoming func() []string`（`zones.(*Service).UpcomingTrackIDs(10)`）取所有正在播放的播放区的当前曲目及其后最多 9 首
   （顺序取后续、循环全部回绕不重复、单曲循环只取当前、随机按 `Bag` 顺序；跨区去重），其中仍待分析的按队列顺序先派。`playback` 不导入 `zones`。
 - 显式优先队列由 `AnalysisWorker.Prioritize(trackIDs ...string)` 接收相似查询的起点，位于播放队列优先级之后、全库之前。内存中忽略空 ID、按加入次序去重，最多保留 50 首，满时移除最早加入项。新请求唤醒派发，分析完成或显式查询判定已无候选时移除对应 ID。
-- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude, Model})`。 `Only` 按传入顺序取候选，`Exclude` 排除在途曲目，`Model` 为空时只派响度。全库查询先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
+- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude, Model, TagsVersion})`。 `Only` 按传入顺序取候选，`Exclude` 排除在途曲目，`Model` 为空时只派响度。全库查询先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
 - 每次只执行本首所缺的分析。两项均缺时先做响度，再重新安全打开来源做向量。两项共用 CUE 起止定位、DSD 解码路径和同一个并发槽位。
 - 派发前查“扫描在运行”：在运行时只派优先曲目，没有优先曲目进入 `waiting_for_scan`，每 30 秒再查（正在跑的让它跑完）。
 - 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）；任一首分析完成会提前唤醒派发。数据库或读取扫描状态失败：记日志，派发暂停 1 分钟，已在跑的各自跑完。
@@ -109,16 +110,18 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 ### 声音向量执行与启动检查
 
 `ROOMUSIC_SONIC_ANALYSIS` 默认 `on`，可设为 `off`。 `ROOMUSIC_EMBED_PATH` 指向接受下表标准输入和输出约定的可执行入口，后端无参调用，默认 `/usr/local/bin/roomusic-embed`。配置校验和部署传值见[部署环境合同](./deployment-environment-contracts.md)。
-响度执行器和数据库都可用时，`app.openSonicAnalysis` 才执行向量自检。自检限时 30 秒，以 ffmpeg 生成 1 秒 440 Hz 正弦走实际管道，检查退出结果、5120 字节输出与 float32 有限性。向量关闭或自检失败时，已可用的响度端继续运行。
+响度执行器和数据库都可用时，`app.openSonicAnalysis` 才执行声音自检。自检限时 30 秒，以 ffmpeg 生成 1 秒 440 Hz 正弦走实际管道，检查退出结果、7140 字节输出、浮点值有限性和标签分数范围。声音分析关闭或自检失败时，已可用的响度端继续运行。
 
 | 环节 | 合同 |
 | --- | --- |
 | `backend/internal/playback/analysis/sonic.go` | 每首启动 ffmpeg 和推理程序。ffmpeg 选首条音轨，输出 16 kHz 单声道 `f32le` 到推理程序的标准输入。复用 §3 的进程组、低优先级与单首限时 |
-| `backend/cmd/roomusic-embed` | 原始命令 `roomusic-embed --model <path>` 接收上述小端 float32 PCM。以 `-tags onnxruntime` 和 cgo 构建，`--version` 输出 ONNX Runtime 版本和模型 SHA-256 |
+| `backend/cmd/roomusic-embed` | 原始命令 `roomusic-embed --model <path> --heads <directory>` 接收上述小端 float32 PCM。以 `-tags onnxruntime` 和 cgo 构建，`--version` 输出 ONNX Runtime 版本、主模型和分类头的 SHA-256 |
 | 梅尔特征 | `sonic/mel.go` 使用 512 样本 Hann 窗、256 样本帧移、96 个 Slaney 梅尔带及 `log10(1 + 10000·x)`。首帧以样本 0 为中心，边缘补零，残缺的 float32 样本报错 |
 | 切片与推理 | `sonic/patch.go` 每片 128 帧，步长 62。整首不足一片时补零到一片（含空输入），已有完整切片时丢弃残尾。ONNX Runtime 1.32.0 单线程逐片推理，张量 `melspectrogram` 形状为 `[1,128,96]`，`embeddings` 形状为 `[1,1280]` |
-| 输出 | 各片向量逐维以 float64 累加取算术平均，stdout 为 1280 个小端 float32（5120 字节）。命令失败退出 1 并在 stderr 写一行。后端校验后编码为小端 binary16，按最近偶数舍入 |
-| 生产镜像 | `deploy/production/Dockerfile` 将程序和原样 ONNX 模型放在 `/opt/roomusic-embed/`，加载器、glibc 依赖和 `libonnxruntime.so.1` 在其 `lib/` 下。 `/usr/local/bin/roomusic-embed` 包装脚本经架构对应的 glibc 加载器设置 `--library-path`，补上默认 `--model` 并转交参数。amd64、arm64 均用此入口，构建时以 5 秒 440 Hz 正弦检查大小与有限值 |
+| 输出 | 各片向量及标签分数逐维取算术平均。stdout 依次为 1280 个向量值和 505 个标签分数，均为小端 float32，共 7140 字节。标签版本 1 依次为 EffNet `activations` 的 400 个流派、配套分类头的 9 个二分类正类（含 `instrumental`、`danceability`）、56 个情绪主题、40 个乐器。命令失败退出 1 并在 stderr 写一行。后端校验后编码为小端 binary16，按最近偶数舍入 |
+| 生产镜像 | `deploy/production/Dockerfile` 按校验和固定主模型与 11 个分类头，包装脚本经架构对应的 glibc 加载器设置 `--library-path`，补上默认 `--model` 与 `--heads` 并转交参数。amd64、arm64 均用此入口，构建时以 5 秒 440 Hz 正弦检查输出 |
+
+标签供每日推荐与管家选曲使用，曲库流派及公开曲目摘要维持各自的字段合同。
 
 ## 5. 增益公式（按 Roon）
 
@@ -157,7 +160,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | 两层 `total` | 同一批曲目，须 present、目录 active、有扫描大小与修改时间 |
 | 顶层 `analyzed`、`failed`，向量可用时 | 响度和向量均为 `done` 才计 `analyzed`。两项都已结束且至少一项为计数意义上的终态失败才计 `failed` |
 | 顶层 `analyzed`、`failed`，`sonic.state=unavailable` 时 | 按响度单项的完成与失败计数 |
-| `sonic.analyzed`、`sonic.failed` | 当前模型向量的单项完成与失败计数。功能不可用时仍返回已存结果对应的计数 |
+| `sonic.analyzed`、`sonic.failed` | 声音分析的单项完成与失败计数。当前模型的成功行须同时有当前 `tags_version` 才计完成。失败按当前模型和失败重试判定计数。功能不可用时仍返回已存结果对应的计数 |
 | 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。未装配工作者时为 `unavailable` |
 | `sonic.state` | 向量执行器已装配时与顶层相同，否则为 `unavailable` |
 
@@ -173,8 +176,8 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 - ⑨ 单元补充：LRA、采样峰值、缺段与静音空值；真实 ffmpeg 用例核对两个新字段。
 - ⑨ 隔离库补充：v1 成功仍为 done、新字段为 null；旧失败为 pending；无结果优先；阈值内、阈值边界、超阈值、未知时长及快照不符；CUE 片段与 `LoadTrackDuration` 同源；0036 上下行与 API 样本。
-- 向量夹具位于 `backend/internal/playback/sonic/testdata/{signal,mel,embedding}.f32`。同包的 `mel_test.go` 检查 Essentia 梅尔对照、滑窗补零与残尾，`encoding_test.go` 检查半精度编码与非有限输入。 `backend/cmd/roomusic-embed/main_integration_test.go` 检查命令的 5120 字节输出、有限值及与夹具向量的余弦 ≥ 0.999。
-- `backend/internal/playback/analysis_worker_sonic_integration_test.go` 覆盖缺项调度、显式优先队列、模型与快照失效、冷却、0171 表约束及合并计数。进度样本位于 `backend/internal/app/testdata/api-samples/audio-analysis/progress.json`。
+- 向量夹具位于 `backend/internal/playback/sonic/testdata/{signal,mel,embedding}.f32`。`tags_test.go` 锁定版本 1 的 505 个键顺序和半精度标签约束。`backend/cmd/roomusic-embed/main_integration_test.go` 检查 7140 字节输出、夹具向量的余弦 ≥ 0.999 及 505 个分数的逐片推理对照。
+- `backend/internal/playback/analysis_worker_sonic_integration_test.go` 覆盖缺项调度、显式优先队列、模型与快照失效、冷却、标签版本重分析和合并计数。迁移往返检查 0173 上行保留旧向量、下行仅移除标签列。进度样本位于 `backend/internal/app/testdata/api-samples/audio-analysis/progress.json`。
 
 ## 8. 正确、基准与错误案例
 

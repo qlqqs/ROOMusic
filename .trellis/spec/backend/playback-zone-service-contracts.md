@@ -230,3 +230,11 @@ API 样本由独立测试经真实 handler 生成到 `backend/internal/app/testd
 ### 案例与样本
 
 在线顺序队列进入最后一项时可在当前流仍播放时追加。切换到循环、暂停或换成从属区后返回的旧结果须丢弃。选曲期间用户已加入的曲目按写回时的现有队列过滤。验证点见 `backend/internal/zones/autoplay_integration_test.go`、`backend/internal/app/steward_config_c9_test.go` 的 `TestPostgreSQLStewardZoneAutoplaySettings` 及 0172 迁移往返用例。设置响应样本见 `backend/internal/app/testdata/api-samples/playback-zones/responses/{snapshot,set-settings}.json`。
+
+## 11. 跳过记录钩子（0174）
+
+`zones.Options.SkipRecorder` 接受 `RecordSkip(ctx context.Context, userID, trackID string, seconds float64) error`，由 app 装配 listening 服务。队列命令提交后、覆盖当前收听访问前，播放区补采一次当前位置，使用原累计规则与计次门槛。跟随区、无当前访问、访问与当前条目不符、已计次或已冻结计次秒数时跳过这一处理。
+
+- 实际离开当前条目的 `next`、跳到其他条目的 `play_entry`、移除当前条目的 `remove_entry`，仅在补采后仍低于门槛时写一次跳过。`stop`、`previous`、`play_tracks`、`replace_queue`、`clear_queue` 在结束访问时只补采计次，`stop` 保留队列光标也补采。自然前进、自然结束、转移及 Subsonic 客户端自行播放不触发该钩子。
+- 补采刚达到门槛时沿用原访问 ID 和冻结秒数写计次记录。跳过写入失败经 `play_skip` 报告，不回滚已提交的队列命令。持久化与推荐使用见[播放历史合同](./listening-contracts.md#9-推荐用的播放统计与跳过记录)。
+- `backend/internal/zones/listen_tracker_test.go` 的 `TestDepartureRecordingStates` 与 `backend/internal/app/zones_listening_integration_test.go` 核对门槛前、补采达标、保留原条目与只记计次的命令。

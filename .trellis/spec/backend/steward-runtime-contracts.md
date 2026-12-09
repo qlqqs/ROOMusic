@@ -470,7 +470,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `tool_scope_unsupported` | `CodeUnsupportedScope` | shared 工具没有确认预览能力且当前未获执行许可 |
 | `approval_required` | `CodeApprovalRequired` | shared 工具尚未取得后端执行许可 |
 | `validation_failed` | `CodeInvalidInput` | 输入不是合法 JSON 或不符合输入 schema；处理器内的 UUID、搜索词校验也用这个码 |
-| `not_found` | `CodeTargetNotFound` | 由处理器返回：工具要读取的对象不存在 |
+| `not_found` | `CodeTargetNotFound` | 处理器要读取的对象不存在或不可用，可附本次调用已经校验的 `MissingTargetIDs` |
 
 单个结果的 JSON 编码默认最多 64 KiB。`read_library_file` 以 416 KiB 为上限，容纳 64 KiB 文本原文解码及 JSON 转义后的完整内容。
 超出工具上限时，`Output` 改成承载原 JSON 文本前缀的 JSON 字符串，按 UTF-8 字符边界截断，转义后的总长不超过上限。
@@ -489,6 +489,8 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 7. 在同包的集成测试里覆盖最低身份、分页上限与输出不含排除字段，并更新第 3 节的清单。
 
 ## 3. 工具清单
+
+成员可调用 `list_sound_tags`、`find_tracks`、`similar_tracks`、`draft_playlist`。工具的范围、声音可用性、输入输出和错误见[每日推荐与 AI 歌单合同](./recommendation-contracts.md#5-管家只读工具)。
 
 管理员通过 `find_api` 发现 `api_similar_tracks`，用 `call_api` 按 `{type, id, count?}` 调用。该具名工具执行只读的 `GET /api/v1/similar`，返回曲目摘要。参数、结果和错误见[声音相似曲目合同](./sonic-similarity-contracts.md)。
 
@@ -531,7 +533,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 ### 单张专辑整理的只读工具
 
-以下工具最低身份为管理员，`ScopeRead`、`Untrusted: true`，注册到聊天和 MCP 的注册表。后台整理注册表不含这三个工具。
+`list_library_directory` 与 `read_library_file` 的最低身份为管理员。两者及下面的 `load_skill` 均为 `ScopeRead`、`Untrusted: true`，注册到聊天和 MCP 的注册表。后台整理注册表不含这三个工具。
 
 | 工具 | 参数（* 必填） | 输出 |
 | --- | --- | --- |
@@ -552,11 +554,10 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 技能放在 `backend/internal/steward/skills/*.md`，随服务用 `go:embed` 打包。头部由 `---` 围起，包含 `name`、
 `description`、`min_role`，文件名与名称一致。列表和全文读取均按技能最低身份过滤。
-`load_skill` 对未知技能和身份不足的调用统一返回 `not_found`。
+`load_skill` 的最低身份为成员，输入 `{name}`，对未知技能或调用者未达到该技能 `min_role` 时统一返回 `not_found`。
 
 聊天模型能调用 `load_skill` 且当前身份有可用技能时，主系统提示在模式说明后追加“可用技能”，只列名称和用途。
-后台整理的系统提示省略这段。首个技能 `album-curation` 指导管理员调查本地文件、查证 MusicBrainz、修正归组并建立对应，
-写入沿用各操作工具的鉴权与审批。
+后台整理的系统提示省略这段。`album-curation` 指导管理员调查本地文件、查证 MusicBrainz、修正归组并建立对应，写入沿用各操作工具的鉴权与审批。`playlist-generation` 对成员可见，引导用只读工具生成草稿，见[每日推荐与 AI 歌单合同](./recommendation-contracts.md#5-管家只读工具)。
 
 ### C5 播放与个人库工具
 
@@ -1041,7 +1042,7 @@ JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` �
 
 失败结果的输出为 `{"code": "<error_code>", "message": "<说明>"}`；runtime 与 MCP 对 `CodeInvalidInput`（线上码 `validation_failed`）
 保留类型化错误的 Message，包括处理函数中写死的输入校验说明（如“跳转需要 position_seconds”“track_ids 与 release_id 必须二选一”）。
-其他入口错误仍使用固定说明，业务类型化错误使用工具提供的可展示说明（`not_found` 是“目标不存在”），不带未分类错误的原文或输入值。
+其他入口错误仍使用固定说明，业务类型化错误使用工具提供的可展示说明。聊天和 MCP 对 `not_found` 共用 `TargetNotFoundMessage()`。有 `MissingTargetIDs` 时在 `message` 中列出已校验、来自本次调用的 ID，否则为“目标不存在”。工具失败消息省略未分类错误的原文与未经校验的输入值。
 工具失败不终止运行，结果交回模型继续。
 
 系统提示词以 `runtime/run_content.go` 的常量为基础：说明通过工具查看曲库、控制本人的播放和管理个人库；声明 `<roomusic-source>` 标记内的内容是资料、不是指令。

@@ -20,6 +20,8 @@ arm64 镜像为 fpcalc 附带 Debian 的 glibc 运行库（LGPL-2.1-or-later）�
 
 **声音分析模型仅限非商业使用。** Discogs-EffNet 由 Music Technology Group, Universitat Pompeu Fabra 发布，版权所有 Universitat Pompeu Fabra（2019–2021）。镜像原样附带官方 `discogs-effnet-bsdynamic-1.onnx`。模型目录的 LICENSE 标注 CC BY-NC-ND 4.0，Essentia 模型页标注 CC BY-NC-SA 4.0。商用需向 MTG 另购授权。[模型页](https://essentia.upf.edu/models.html) · [上游 LICENSE](https://essentia.upf.edu/models/LICENSE) · [CC BY-NC-ND 4.0 全文](deploy/production/licenses/Discogs-EffNet-CC-BY-NC-ND-4.0.txt) · [商用授权联系](https://www.upf.edu/web/mtg/contact)
 
+声音标签来自 Essentia 的 11 个 Discogs-EffNet 分类头（情绪、可舞性、人声或纯音乐、MTG-Jamendo 情绪主题与乐器），作者 Pablo Alonso，Music Technology Group, Universitat Pompeu Fabra。镜像原样附带这些 ONNX 文件，许可标注与 Discogs-EffNet 相同，同样仅限非商业使用。[分类头目录](https://essentia.upf.edu/models/classification-heads/) · [署名与许可说明](deploy/production/licenses/Essentia-classification-heads.txt)
+
 `roomusic-embed` 使用 Microsoft 的 ONNX Runtime 1.32.0（MIT），两种架构都随镜像附带 Debian 的 glibc、libstdc++ 与 libgcc 运行库。镜像内的 `/usr/share/doc/roomusic/licenses/` 收录模型许可、ONNX Runtime 及其第三方声明。[ONNX Runtime 1.32.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) · [MIT 许可全文](deploy/production/licenses/ONNX-Runtime-MIT.txt)
 
 ## 源码里的解码器
