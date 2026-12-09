@@ -1,4 +1,4 @@
-import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
 import { decodeReport } from "../features/steward/report/decoders";
 import {
@@ -52,6 +52,7 @@ import {
   decodeReleaseGroupAddedPage,
   decodeCatalogState,
   decodeCatalogStats,
+  decodeLibraryTotals,
   releaseSummaryDecoder,
   decodeReleaseComparison,
   decodeReleaseDetail,
@@ -356,6 +357,7 @@ const successContracts: Record<string, Contract> = {
   "catalog/status-search-ready": { status: 200, decode: decodeCatalogState },
   "catalog/stats": { status: 200, decode: decodeCatalogStats },
   "catalog/stats-artists-preparing": { status: 200, decode: decodeCatalogStats },
+  "catalog/totals": { status: 200, decode: decodeLibraryTotals },
   "favorites/artist-added": { status: 200, decode: decodeFavoriteToggle },
   "favorites/artist-lookup": { status: 200, decode: decodeFavoriteLookup },
   "favorites/artist-removed": { status: 200, decode: decodeFavoriteToggle },
@@ -753,10 +755,13 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/classifications": { status: 200, decode: decodeCurationClassifications },
+  "curation/corrections-summary": { status: 200, decode: decodeCorrectionSummary },
   "curation/corrections-page": { status: 200, decode: decodeCorrectionPage },
   "curation/corrections-page-inactive": { status: 200, decode: decodeCorrectionPage },
   "curation/corrections-revert": { status: 200, decode: decodeCorrectionRevert },
   "curation/corrections-revert-skipped": { status: 200, decode: decodeCorrectionRevert },
+  "curation/corrections-revert-page-first": { status: 200, decode: decodeCorrectionRevert },
+  "curation/corrections-revert-page-last": { status: 200, decode: decodeCorrectionRevert },
   "curation/corrections-retry": { status: 200, decode: decodeRetryCount },
   "curation/corrections-refill": { status: 200, decode: decodeRetryCount },
   "curation/progress-correction": curationProgressContract,

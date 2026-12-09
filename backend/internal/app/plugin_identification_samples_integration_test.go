@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -132,20 +133,22 @@ func TestPostgreSQLPluginIdentificationSamples(t *testing.T) {
 	samples.forbid(progress.admin.token)
 	recordQueue := func(name, state string) {
 		t.Helper()
-		r := progress.call(t, "GET", curationBase+"/progress", nil, 200)
-		var p curation.Progress
-		requireCurationOK(t, json.Unmarshal(r.Body.Bytes(), &p))
-		for _, q := range p.Queues {
-			if q.ID != "plugin_release" {
-				continue
+		requireProgressUpdate(t, func() error {
+			r := progress.call(t, "GET", curationBase+"/progress", nil, 200)
+			var p curation.Progress
+			requireCurationOK(t, json.Unmarshal(r.Body.Bytes(), &p))
+			for _, q := range p.Queues {
+				if q.ID != "plugin_release" {
+					continue
+				}
+				if q.State != state || (state == "paused" && (q.RetryAt == nil || q.Source == nil || *q.Source != identFirst)) {
+					return fmt.Errorf("插件队列 %+v，期望状态 %s", q, state)
+				}
+				samples.record(identSamples+"/"+name, r, 200)
+				return nil
 			}
-			if q.State != state || (state == "paused" && (q.RetryAt == nil || q.Source == nil || *q.Source != identFirst)) {
-				t.Fatalf("插件队列 %+v", q)
-			}
-			samples.record(identSamples+"/"+name, r, 200)
-			return
-		}
-		t.Fatal("进度缺少插件识别队列")
+			return fmt.Errorf("进度缺少插件识别队列")
+		})
 	}
 	progress.run(t)
 	recordQueue("progress", "idle")

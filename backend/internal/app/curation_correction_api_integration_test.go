@@ -602,9 +602,11 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
 	f := newCurationFixture(t)
 	f.enable(t)
-	get := func(name, endpoint string) {
+	get := func(name, endpoint string) *httptest.ResponseRecorder {
 		t.Helper()
-		samples.record("curation/"+name, f.application.request(t, http.MethodGet, endpoint, nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID}), http.StatusOK)
+		response := f.application.request(t, http.MethodGet, endpoint, nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID})
+		samples.record("curation/"+name, response, http.StatusOK)
+		return response
 	}
 	post := func(name, endpoint, key string, body any, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -623,6 +625,8 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 		curation.FillField{Target: a, Field: "medium", Value: "WEB", Source: curation.FillCitation{File: file, Segment: &dir, Quote: "[WEB]"}},
 	)
 	get("progress-correction", curationBase+"/progress")
+	summary := get("corrections-summary", correctionAPI+"/summary")
+	requireExternalJSON(t, summary.Body.Bytes(), curation.CorrectionSummary{CorrectedReleases: 1, WrittenFields: 2})
 	remote := autoRequest(a, "musicbrainz", f.batch(t, "program"), map[string]any{"title": "外部合成专辑"})
 
 	external, err := f.writer.Apply(t.Context(), remote)
@@ -667,11 +671,38 @@ func recordModelCorrectionSamples(t *testing.T, samples *apiSampleRecorder) {
 	get("progress-correction-paused", curationBase+"/progress")
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved', attempts=3,last_error='missing_row' WHERE directory_key=$1`, item.ID)
 	mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause=NULL,correction_since=now() WHERE id`)
+	requireProgressUpdate(t, func() error {
+		if got := correctionProgress(t, f); got.Shelved != 1 || got.PauseReason != nil {
+			return fmt.Errorf("样本需要搁置进度：%+v", got)
+		}
+		return nil
+	})
 	get("progress-correction-shelved", curationBase+"/progress")
 	retry := post("corrections-retry", correctionAPI+"/retry", uuid.New(), nil, 200)
 	if decodeJSONMap(t, retry)["count"] != float64(1) {
 		t.Fatalf("样本需要重试一个搁置范围：%s", retry.Body)
 	}
+}
+
+func recordCorrectionRevertPageSamples(t *testing.T, samples *apiSampleRecorder) {
+	t.Helper()
+	f := newCurationFixture(t)
+	release, tracks := seedBatchRefreshRelease(t, f, 51)
+	seedBatchCorrectionHistory(t, f, release, tracks)
+
+	key := uuid.New()
+	body := map[string]string{"scope": "all"}
+	first := correctionPost(t, f, correctionAPI+"/revert", key, body)
+	samples.record("curation/corrections-revert-page-first", first, http.StatusOK)
+	next := "50"
+	requireExternalJSON(t, first.Body.Bytes(), curation.RevertResult{Reverted: 50, Skipped: []curation.SkippedRevert{}, NextCursor: &next})
+	var result curation.RevertResult
+	requireCurationOK(t, json.Unmarshal(first.Body.Bytes(), &result))
+
+	body["cursor"] = *result.NextCursor
+	last := correctionPost(t, f, correctionAPI+"/revert", key, body)
+	samples.record("curation/corrections-revert-page-last", last, http.StatusOK)
+	requireExternalJSON(t, last.Body.Bytes(), curation.RevertResult{Reverted: 1, Skipped: []curation.SkippedRevert{}})
 }
 
 func TestPostgreSQLCorrectionOperationAPISamples(t *testing.T) {
@@ -720,5 +751,6 @@ func TestPostgreSQLCorrectionOperationAPISamples(t *testing.T) {
 		t.Fatalf("部分撤销操作状态错误：%+v", withdrawal)
 	}
 	recordModelCorrectionSamples(t, samples)
+	recordCorrectionRevertPageSamples(t, samples)
 	samples.finish()
 }

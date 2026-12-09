@@ -1,0 +1,8 @@
+{
+  "body": {
+    "next_cursor": "50",
+    "reverted": 50,
+    "skipped": []
+  },
+  "status": 200
+}

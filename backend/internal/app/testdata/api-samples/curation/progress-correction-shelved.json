@@ -2,15 +2,13 @@
   "body": {
     "batch": null,
     "correction": {
-      "corrected_releases": 0,
       "in_progress": 0,
       "pause_reason": null,
       "reason_detail": null,
       "redo_waiting": 0,
       "rejection_rate": null,
       "shelved": 1,
-      "waiting": 0,
-      "written_fields": 0
+      "waiting": 0
     },
     "last_pass_finished_at": null,
     "model": {

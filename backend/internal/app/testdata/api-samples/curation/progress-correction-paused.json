@@ -2,15 +2,13 @@
   "body": {
     "batch": null,
     "correction": {
-      "corrected_releases": 0,
       "in_progress": 0,
       "pause_reason": "correction_rejections",
       "reason_detail": "最近完成范围的拒绝率超过 25%，建议更换整理模型或手动重试。",
       "redo_waiting": 0,
       "rejection_rate": 0.3,
       "shelved": 0,
-      "waiting": 0,
-      "written_fields": 0
+      "waiting": 0
     },
     "last_pass_finished_at": null,
     "model": {
