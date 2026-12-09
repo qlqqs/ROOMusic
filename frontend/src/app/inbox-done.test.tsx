@@ -91,6 +91,25 @@ it("模型修正显示出处，逐项撤销与整张撤销使用各自的接口"
   expect(api.requestsTo("POST", "/api/v1/admin/curation/corrections/revert")[0]?.body).toEqual({ scope: "release", release_id: album.release_id });
 });
 
+it("撤销全部模型修正分页进行：同一个幂等键带游标续页，做完提示总数", async () => {
+  const { api, curation } = setupInbox();
+  const first = curation.corrections.items.find((item) => item.fields.some((entry) => entry.active));
+  if (first === undefined) throw new Error("缺少生效的修正夹具");
+  curation.corrections.items.push({ ...first, release_id: "00000000-0000-4000-8000-00000000c0f2" }, { ...first, release_id: "00000000-0000-4000-8000-00000000c0f3" });
+  curation.corrections.revertPage = 1;
+  renderApp({ path: "/inbox?view=done&category=corrected" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "模型修正的批量操作" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^撤销全部模型修正/ }));
+  const dialog = await screen.findByRole("dialog", { name: "撤销全部模型修正？" });
+  await user.click(within(dialog).getByRole("button", { name: "撤销" }));
+  expect(await screen.findByText(/撤销 3 次修正/)).toBeTruthy();
+  const requests = api.requestsTo("POST", "/api/v1/admin/curation/corrections/revert");
+  expect(requests.map(({ body }) => body)).toEqual([{ scope: "all" }, { scope: "all", cursor: "1" }, { scope: "all", cursor: "2" }]);
+  expect(new Set(requests.map(({ headers }) => headers.get("Idempotency-Key"))).size).toBe(1);
+  expect(curation.corrections.items.every((item) => item.fields.every((entry) => !entry.active))).toBe(true);
+});
+
 it.each([
   ["corrected", "模型修正", "/api/v1/admin/curation/corrections/revert", "撤销全部模型修正？"],
   ["relaxed", "放宽匹配", "/api/v1/admin/curation/relaxed-matches/revert", "撤销全部放宽规则匹配？"],

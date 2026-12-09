@@ -341,9 +341,12 @@ export function fetchCorrections(page: number, pageSize: number, signal?: AbortS
 
 export type CorrectionRevertTarget = { scope: "all" } | { scope: "release"; releaseId: string };
 
-/** 撤销模型修正：全部，或一张发行的（同一目录里其他发行的修正保留）；同一个幂等键重放返回原结果。 */
-export function revertCorrections(target: CorrectionRevertTarget, idempotencyKey: string): Promise<ApiResponse<CorrectionRevertDTO>> {
-  const body = target.scope === "all" ? { scope: "all" } : { scope: "release", release_id: target.releaseId };
+/**
+ * 撤销模型修正：全部，或一张发行的（同一目录里其他发行的修正保留）；同一个幂等键重放返回原结果。
+ * 全部撤销分页进行，续页带上一页的 next_cursor；按发行一次完成，不带游标。
+ */
+export function revertCorrections(target: CorrectionRevertTarget, cursor: string | null, idempotencyKey: string): Promise<ApiResponse<CorrectionRevertDTO>> {
+  const body = target.scope === "release" ? { scope: "release", release_id: target.releaseId } : cursor === null ? { scope: "all" } : { scope: "all", cursor };
   return apiRequest({ method: "POST", path: "/api/v1/admin/curation/corrections/revert", body, idempotencyKey }, decodeCorrectionRevert);
 }
 
