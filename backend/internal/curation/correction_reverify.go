@@ -118,14 +118,15 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	err = storeCheckedCorrection(ctx, tx, items[pos], checks, correctionCompletion{
+	projectionIDs := slices.Clone(ids)
+	err = storeCheckedCorrection(ctx, tx, items[pos], checks, &projectionIDs, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: ns.key(DerivedKey(digest, "fill-verify-v"+strconv.Itoa(FillVerifyVersion)+"/"+key)),
 	})
 	if err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	return true, w.commitProjectionChanges(tx, projectionIDs)
 }
 
 // 以当前范围的文件编号定位目标。每格只取最近的同一操作，保留该操作内的行序。

@@ -226,14 +226,15 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		}
 	}
 	checks := CheckFillAnswers(item, answers)
-	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
+	projectionIDs := slices.Clone(ids)
+	err = storeCheckedCorrection(ctx, tx, item, checks, &projectionIDs, correctionCompletion{
 		actor: actor, batch: batch, model: model, operationKey: DerivedKey(run, item.ID),
 		previousOwner: previousOwner, compare: redo, modelAttempt: true,
 	})
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return w.commitProjectionChanges(tx, projectionIDs)
 }
 
 func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answers []FillCheck, slots map[FillSlot]string) ([]FillCheck, error) {
@@ -265,7 +266,7 @@ type correctionCompletion struct {
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
-func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, completion correctionCompletion) error {
+func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, projectionIDs *[]string, completion correctionCompletion) error {
 	ids := fillMembers(item)
 	beforeEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
 	if err != nil {
@@ -359,7 +360,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err = requeueCorrectionChanges(ctx, tx, beforeEvidence, afterEvidence); err != nil {
 		return err
 	}
-	if err = refreshLocalAlbumGroups(ctx, tx, ids); err != nil {
+	if err = refreshLocalAlbumGroups(ctx, tx, ids, projectionIDs); err != nil {
 		return err
 	}
 	return updateCorrectionGate(ctx, tx)

@@ -225,6 +225,10 @@ func loadFillScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[s
 	if err != nil {
 		return nil, err
 	}
+	return fillItemsForScopes(ctx, tx, scopes, seeds)
+}
+
+func fillItemsForScopes(ctx context.Context, tx *sql.Tx, scopes []localAlbum, seeds map[string]fillSample) ([]FillItem, error) {
 	var members []string
 	for _, a := range scopes {
 		members = append(members, a.ReleaseIDs...)

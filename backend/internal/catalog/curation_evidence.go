@@ -19,12 +19,15 @@ import (
 
 // CurationCursor 是发行在按加入时间倒序排列的可见曲库中的位置。
 type CurationCursor struct {
-	ID      string
-	AddedAt time.Time
+	ID       string
+	AddedAt  time.Time
+	Unstable bool
 }
 
 func PageCurationReleases(ctx context.Context, q Queryer, after *CurationCursor, limit int) ([]CurationCursor, error) {
-	query := "SELECT releases.id::text,releases.created_at FROM releases JOIN curation_eligible_releases USING(id) WHERE true"
+	query := `SELECT releases.id::text,releases.created_at,
+ NOT EXISTS (SELECT FROM curation_stable_releases s WHERE s.id=releases.id)
+ FROM releases JOIN curation_eligible_releases USING(id) WHERE true`
 	args := []any{limit}
 	if after != nil {
 		query += " AND (releases.created_at,releases.id)<($2::timestamptz,$3::uuid)"
@@ -38,7 +41,7 @@ func PageCurationReleases(ctx context.Context, q Queryer, after *CurationCursor,
 	var page []CurationCursor
 	for rows.Next() {
 		var cursor CurationCursor
-		if err := rows.Scan(&cursor.ID, &cursor.AddedAt); err != nil {
+		if err := rows.Scan(&cursor.ID, &cursor.AddedAt, &cursor.Unstable); err != nil {
 			return nil, err
 		}
 		page = append(page, cursor)
