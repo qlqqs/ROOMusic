@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断样本与迁移版本号"}
-{"file": ".trellis/spec/frontend/steward-guidelines.md", "reason": "管家前端卡片"}
-{"file": ".trellis/spec/frontend/personal-guidelines.md", "reason": "歌单界面"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "界面文字"}
-{"file": ".trellis/tasks/12-09-recommendations/research/implementation-points.md", "reason": "代码挂点"}
