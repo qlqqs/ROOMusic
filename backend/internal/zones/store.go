@@ -133,9 +133,9 @@ func (s *Store) updateZone(ctx context.Context, userID string, zone PersistedZon
 	}
 	return s.writeZoneState(ctx, userID, zone, expectedQueueRevision,
 		`, mode=$12, leveling=$13, crossfade=$14, crossfade_seconds=$15, gapless=$16, quality=$17,
-		imported_at=$18, headroom=$19::jsonb, sample_rate=$20::jsonb, downmix=$21::jsonb, peq=$22::jsonb, convolution=$23::jsonb, last_played_at=$24`,
+		imported_at=$18, headroom=$19::jsonb, sample_rate=$20::jsonb, downmix=$21::jsonb, peq=$22::jsonb, convolution=$23::jsonb, last_played_at=$24, autoplay=$25`,
 		zone.Queue.Mode, zone.Settings.Leveling, zone.Settings.Crossfade, zone.Settings.CrossfadeSeconds,
-		zone.Settings.Gapless, zone.Settings.Quality, zone.ImportedAt, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt)
+		zone.Settings.Gapless, zone.Settings.Quality, zone.ImportedAt, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt, zone.Settings.Autoplay)
 }
 
 // writeZoneState 共用队列、位置和版本的写入；完整播放区命令可同时更新设置。

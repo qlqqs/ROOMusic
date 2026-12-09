@@ -118,5 +118,13 @@ func (s *Service) Query(ctx context.Context, start Start, count int) ([]string, 
 
 // WeightedTracks 用调用者提供的权重合成起点，并排除队列或历史中已有的曲目标识。
 func (s *Service) WeightedTracks(ctx context.Context, tracks []WeightedTrack, exclude []string, count int) ([]string, error) {
-	return s.Query(ctx, Start{Tracks: tracks, Exclude: exclude}, count)
+	ids, err := s.Query(ctx, Start{Tracks: tracks, Exclude: exclude}, count)
+	if errors.Is(err, ErrPending) {
+		pending := make([]string, 0, len(tracks))
+		for _, track := range tracks {
+			pending = append(pending, track.ID)
+		}
+		s.prioritize(pending...)
+	}
+	return ids, err
 }

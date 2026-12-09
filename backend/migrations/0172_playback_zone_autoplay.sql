@@ -1,0 +1,1 @@
+ALTER TABLE playback_zones ADD COLUMN autoplay BOOLEAN NOT NULL DEFAULT true;

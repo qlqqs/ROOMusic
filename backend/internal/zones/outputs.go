@@ -368,6 +368,9 @@ func (s *Service) ReportOutput(ctx context.Context, userID, sessionID string, in
 			}
 		}
 	}
+	if changed {
+		s.updateAutoplay(userID, z)
+	}
 	result = s.outputResult(z, tracks)
 	publishDevice = !wasOnline || seenDue
 	return result, nil

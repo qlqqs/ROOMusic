@@ -21,6 +21,7 @@ import (
 
 // Service 的注册表只管理对象生命周期，播放状态由每区锁保护；仅支持单进程。
 type Service struct {
+	autoplay          atomic.Pointer[Autoplay]
 	queuePublishMutex sync.Mutex
 	managed           ManagedOutputs
 	db                *sql.DB
@@ -48,6 +49,7 @@ type userRuntime struct {
 	order         []*zoneRuntime
 }
 type zoneRuntime struct {
+	autoplay          autoplayState
 	acquisition       chan struct{}
 	group             []groupSlot
 	leaderZoneID      string
@@ -120,6 +122,9 @@ func NewService(db *sql.DB, options Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{db: db, options: options, users: map[string]*userRuntime{}, outputs: map[string]*outputSession{}, hub: NewHub(), ctx: ctx, cancel: cancel}
+	if options.Autoplay != nil {
+		s.SetAutoplay(options.Autoplay)
+	}
 	if db != nil {
 		s.scheduleCleanup()
 		s.scheduleOfflineScan()

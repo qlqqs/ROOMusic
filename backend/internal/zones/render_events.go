@@ -530,6 +530,9 @@ func (s *Service) applyRenderEvent(userID string, z *zoneRuntime, h *renderHandl
 	if e.Segments != nil && (z.currentHandle == h || z.nextHandle == h) {
 		s.replaceSegments(z, h, e.Segments)
 	}
+	if e.Kind == "track_started" || e.Kind == "track_failed" {
+		s.updateAutoplay(userID, z)
+	}
 	result := s.zoneOf(z, tracks)
 	return true, &result
 }

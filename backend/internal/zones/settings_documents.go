@@ -82,7 +82,7 @@ func ValidateSettingsShape(raw []byte) error {
 			return ErrInvalidInput
 		}
 		switch key {
-		case "leveling", "gapless", "crossfade", "crossfade_seconds", "quality":
+		case "autoplay", "leveling", "gapless", "crossfade", "crossfade_seconds", "quality":
 		case "headroom":
 			if !validHeadroomShape(value) {
 				return ErrInvalidInput

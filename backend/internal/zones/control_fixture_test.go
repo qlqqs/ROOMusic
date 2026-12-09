@@ -112,6 +112,11 @@ type controlFixture struct {
 
 func newControlFixture(t *testing.T) *controlFixture {
 	t.Helper()
+	return newControlFixtureWithTracks(t, 4)
+}
+
+func newControlFixtureWithTracks(t *testing.T, trackCount int) *controlFixture {
+	t.Helper()
 	db, err := postgres.Open(context.Background(), postgrestest.NewSchema(t, "roomusic_zones_control_"))
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +138,7 @@ func newControlFixture(t *testing.T) *controlFixture {
 	f.exec(t, `INSERT INTO release_groups(id) VALUES($1)`, group)
 	f.exec(t, `INSERT INTO releases(id,group_id,title,artist) VALUES($1,$2,'合成发行','测试艺人')`, release, group)
 	f.exec(t, `INSERT INTO media(id,release_id,position) VALUES($1,$2,1)`, medium, release)
-	for i := 0; i < 4; i++ {
+	for i := 0; i < trackCount; i++ {
 		id := uuid.New()
 		f.exec(t, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,observed_at,duration_seconds)
    VALUES($1,$2,$3,'合成曲目','测试艺人',$4,$5,NOW(),180)`, id, medium, i+1, root, fmt.Sprintf("track-%d.flac", i))

@@ -91,6 +91,9 @@ func (s *Service) setMemberRole(user string, member *zoneRuntime, leader, protoc
 	member.leaderZoneID, member.memberProtocol = leader, protocol
 	if leader != "" {
 		member.offlinePaused = false
+		if member.autoplay.cancel != nil {
+			member.autoplay.cancel()
+		}
 	}
 	if member.visible() {
 		s.publishDevice(user, deviceOf(member))

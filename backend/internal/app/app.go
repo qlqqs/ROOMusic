@@ -505,6 +505,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if assembly.similarService != nil {
 		similarService = assembly.similarService(catalogStore)
 	}
+	if sonicAnalyzer != nil {
+		zonesService.SetAutoplay(zoneAutoplay{similarService}.tracks)
+	}
 	similarapi.Register(mux, guard, catalogStore, similarService)
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)

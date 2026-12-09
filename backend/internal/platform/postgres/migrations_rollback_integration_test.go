@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	172: `UPDATE playback_zones SET autoplay=false;`,
 	171: `INSERT INTO track_embeddings(track_id,model,status,embedding,failure_category) VALUES
  ('e9800000-0000-4000-8000-000000000004','discogs-effnet-bsdynamic-1','done',decode(repeat('00',2560),'hex'),NULL),
  ('e9800000-0000-4000-8000-000000000005','discogs-effnet-bsdynamic-1','failed',NULL,'embed_exit');`,
@@ -421,6 +422,16 @@ func rollbackNeedsFixture(before, after postgrestest.SchemaSnapshot) bool {
 	}
 	return false
 }
+func assertAutoplayMigrationDefault(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var total, enabled int
+	err := db.QueryRowContext(t.Context(), `SELECT count(*), count(*) FILTER (WHERE autoplay)
+ FROM playback_zones WHERE user_id='f1700000-0000-4000-8000-000000000001'`).Scan(&total, &enabled)
+	if err != nil || total != 3 || enabled != total {
+		t.Fatalf("0172 升级后默认开启的既有播放区 = %d/%d，期望 3/3，错误 = %v", enabled, total, err)
+	}
+}
+
 func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 	available, err := loadMigrations(migrations.Files)
 	if err != nil {
@@ -459,7 +470,7 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 171 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
 			}
-			if m.Version == 170 {
+			if m.Version == 170 || m.Version == 172 {
 				rollbackExec(t, db, sonosRollbackSeed)
 			}
 			if m.Version == 169 {
@@ -849,6 +860,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 172 {
+				assertAutoplayMigrationDefault(t, db)
+			}
 			if m.Version == 154 {
 				var in, out, cached, cacheWrite int64
 				err := db.QueryRowContext(t.Context(), `SELECT input_tokens,output_tokens,cached_input_tokens,cache_write_tokens
@@ -1157,6 +1171,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 172 {
+				assertAutoplayMigrationDefault(t, db)
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0172 再次升级未恢复默认设置或保留旧区数据：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 169 {
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
 					t.Fatalf("0169 再次升级未恢复结构及保留旧批次和令牌：\n%s", strings.Join(diff, "\n"))

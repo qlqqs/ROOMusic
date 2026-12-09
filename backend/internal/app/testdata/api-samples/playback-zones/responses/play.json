@@ -66,6 +66,7 @@
       "queue_revision": 1,
       "revision": 12,
       "settings": {
+        "autoplay": true,
         "convolution": {
           "before_peq": false,
           "enabled": false,

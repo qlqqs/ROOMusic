@@ -216,6 +216,10 @@ func (s *Service) applyCommandPlan(userID string, z *zoneRuntime, c Command, pla
 			z.nextSession.NextChanged()
 		}
 	}
+	if plan.change != nil {
+		z.autoplay.forgetRemoved(plan.change, z.persisted.Queue)
+	}
+	s.updateAutoplay(userID, z)
 }
 
 func (s *Service) startAllowed(z *zoneRuntime) error {
@@ -462,7 +466,10 @@ func (s *Service) plan(ctx context.Context, userID string, z *zoneRuntime, c Com
 			p.noop = true
 			break
 		}
-		p.debounce = z.session != nil
+		// 自动续播只影响后续选曲，单独切换它无需重建当前音频流。
+		previous := z.persisted.Settings
+		previous.Autoplay = p.persisted.Settings.Autoplay
+		p.debounce = z.session != nil && !EqualSettings(previous, p.persisted.Settings)
 	case "retry":
 		if z.fault == nil || z.fault.Kind != "transient" || q.CurrentEntryID == "" {
 			p.noop = true
@@ -511,6 +518,9 @@ func replaceChange(entries []queue.Entry, tracks map[string]catalog.TrackSummary
 	return &QueueChange{Kind: "replace", Entries: projected}
 }
 func (s *Service) pauseState(z *zoneRuntime, now time.Time) {
+	if z.autoplay.cancel != nil {
+		z.autoplay.cancel()
+	}
 	if z.session != nil && z.stream != nil {
 		z.session.Observe(PlayheadSample{StreamSeq: z.stream.Seq, StreamSeconds: streamPosition(z.stream, z.persisted.Queue.CurrentEntryID, z.persisted.PositionSeconds), At: now, Playing: false})
 	}

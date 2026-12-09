@@ -115,6 +115,7 @@
         "queue_revision": 0,
         "revision": 5,
         "settings": {
+          "autoplay": true,
           "convolution": {
             "before_peq": false,
             "enabled": false,
@@ -171,6 +172,7 @@
         "queue_revision": 0,
         "revision": 0,
         "settings": {
+          "autoplay": true,
           "convolution": {
             "before_peq": false,
             "enabled": false,

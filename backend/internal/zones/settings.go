@@ -5,6 +5,7 @@ import "math"
 // PlaybackSettings 是持久化、DTO 与渲染共享的不可变设置值。
 // 文档字段只保存 SettingsDocument；临时切片或指针不存入此值。
 type PlaybackSettings struct {
+	Autoplay         bool             `json:"autoplay"`
 	Leveling         string           `json:"leveling"`
 	Gapless          bool             `json:"gapless"`
 	Crossfade        bool             `json:"crossfade"`
@@ -27,6 +28,7 @@ type Headroom struct {
 type ZoneSettings = PlaybackSettings
 
 type SettingsPatch struct {
+	Autoplay         *bool             `json:"autoplay"`
 	Leveling         *string           `json:"leveling"`
 	Gapless          *bool             `json:"gapless"`
 	Crossfade        *bool             `json:"crossfade"`
@@ -43,7 +45,7 @@ type SettingsPatch struct {
 func EqualSettings(a, b PlaybackSettings) bool { return a == b }
 
 func defaultSettings() PlaybackSettings {
-	return PlaybackSettings{Leveling: "auto", Gapless: true, CrossfadeSeconds: 5, Quality: "lossless", Headroom: defaultHeadroom(), SampleRate: DefaultSampleRateDocument(), Downmix: DefaultDownmixDocument(), PEQ: DefaultPEQDocument(), Convolution: DefaultConvolutionDocument()}
+	return PlaybackSettings{Autoplay: true, Leveling: "auto", Gapless: true, CrossfadeSeconds: 5, Quality: "lossless", Headroom: defaultHeadroom(), SampleRate: DefaultSampleRateDocument(), Downmix: DefaultDownmixDocument(), PEQ: DefaultPEQDocument(), Convolution: DefaultConvolutionDocument()}
 }
 
 func settingsOf(p PlaybackSettings) ZoneSettings { return p }
@@ -91,6 +93,9 @@ func ValidateSettingsPatch(p SettingsPatch) error {
 	return nil
 }
 func applySettings(p PlaybackSettings, patch SettingsPatch) PlaybackSettings {
+	if patch.Autoplay != nil {
+		p.Autoplay = *patch.Autoplay
+	}
 	if patch.Leveling != nil {
 		p.Leveling = *patch.Leveling
 	}

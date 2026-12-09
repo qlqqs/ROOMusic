@@ -150,6 +150,7 @@
         "queue_revision": 1,
         "revision": 9,
         "settings": {
+          "autoplay": true,
           "convolution": {
             "before_peq": false,
             "enabled": false,

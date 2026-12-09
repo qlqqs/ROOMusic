@@ -82,6 +82,9 @@ func (s *Service) transferLocked(ctx context.Context, userID string, source, tar
 	source.event = nil
 	source.offlinePaused = false
 	s.pauseState(source, s.options.Now())
+	source.autoplay.attempted = nil
+	s.updateAutoplay(userID, source)
+	target.autoplay.attempted = nil
 	target.persisted = tp
 	target.failures = []Failure{}
 	target.consecutiveFailures = 0

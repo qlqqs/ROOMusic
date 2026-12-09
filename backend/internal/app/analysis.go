@@ -8,6 +8,8 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
+	"github.com/qlqq/roomusic/backend/internal/similar"
+	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 // OpenAnalysis 定位 ffmpeg 并自检后台分析链路；不可用时只记录原因并保持应用可启动。
@@ -50,4 +52,20 @@ func openSonicAnalysis(ctx context.Context, settings config.Server, hasDatabase 
 		return nil
 	}
 	return runner
+}
+
+type zoneAutoplay struct {
+	service *similar.Service
+}
+
+func (a zoneAutoplay) tracks(ctx context.Context, recent []zones.WeightedTrack, exclude []string, count int) ([]string, error) {
+	tracks := make([]similar.WeightedTrack, len(recent))
+	for i, track := range recent {
+		tracks[i] = similar.WeightedTrack(track)
+	}
+	ids, err := a.service.WeightedTracks(ctx, tracks, exclude, count)
+	if errors.Is(err, similar.ErrPending) || errors.Is(err, similar.ErrUnavailable) {
+		return nil, nil
+	}
+	return ids, err
 }

@@ -13,7 +13,7 @@ import (
 
 // SettingsTools 只读取或修改调用者本人的分区；复用 set_settings 的文档校验与事务。
 func SettingsTools(service *zones.Service, logger *slog.Logger) []tool.Definition {
-	read := tool.Definition{Name: "get_zone_settings", Description: "读取本人指定分区的完整播放与音效设置。先用 get_playback 取得 zone_id。", MinRole: tool.RoleMember, Scope: tool.ScopeRead, Untrusted: true,
+	read := tool.Definition{Name: "get_zone_settings", Description: "读取本人指定分区的完整播放与音效设置。autoplay 表示顺序播放到最后一首时自动追加相似曲目。先用 get_playback 取得 zone_id。", MinRole: tool.RoleMember, Scope: tool.ScopeRead, Untrusted: true,
 		Input: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["zone_id"],"properties":{` + zoneProperty + `}}`), Output: json.RawMessage(`{"type":"object"}`),
 		Handler: func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 			id, _, err := settingsInput(raw, false)
@@ -69,6 +69,7 @@ func settingsInput(raw json.RawMessage, write bool) (string, zones.SettingsPatch
 
 const settingsSchema = `{"type":"object","additionalProperties":false,"properties":{
  "leveling":{"type":"string","enum":["off","auto","track","album"]},
+ "autoplay":{"type":"boolean","description":"顺序播放到最后一首时自动追加相似曲目。"},
  "gapless":{"type":"boolean"},"crossfade":{"type":"boolean"},
  "crossfade_seconds":{"type":"integer","enum":[3,5,8,12]},"quality":{"type":"string","enum":["lossless","lossy"]},
  "headroom":{"type":"object","additionalProperties":false,"required":["enabled","db","clip_indicator"],"properties":{"enabled":{"type":"boolean"},"db":{"type":"number","minimum":-30,"maximum":0},"clip_indicator":{"type":"boolean"}}},

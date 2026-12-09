@@ -102,6 +102,7 @@ func (s *Service) openSession(userID string, z *zoneRuntime, tracks map[string]c
 		z.event = &ZoneEvent{Seq: z.persisted.Revision, Kind: "track_started", EntryID: handle.entryID}
 	}
 	s.consumeRender(userID, z, handle)
+	s.updateAutoplay(userID, z)
 }
 
 func (s *Service) renderFault(z *zoneRuntime, kind string) {

@@ -588,6 +588,32 @@ func TestPostgreSQLC9DisableSelf(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLStewardZoneAutoplaySettings(t *testing.T) {
+	f := newC9Fixture(t)
+	device, err := f.zones.RegisterDevice(t.Context(), f.users["user"].ID, zones.RegisterDeviceInput{
+		Name: "自动续播设置输出", Kind: "browser", Volume: 0.5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zoneID := device.Zone.ZoneID
+	assertSetting := func(name string, raw json.RawMessage, want bool) {
+		t.Helper()
+		result := c9Object(t, raw)
+		settings, _ := result["settings"].(map[string]any)
+		if result["zone_id"] != zoneID || settings["autoplay"] != want {
+			t.Fatalf("%s 响应的播放区或自动续播值错误，期望 %s / %t，收到 %s", name, zoneID, want, raw)
+		}
+	}
+	read := map[string]any{"zone_id": zoneID}
+	assertSetting("get_zone_settings", f.invoke(t, "user", "get_zone_settings", read, ""), true)
+	for _, enabled := range []bool{false, true} {
+		write := map[string]any{"zone_id": zoneID, "settings": map[string]bool{"autoplay": enabled}}
+		assertSetting("set_zone_settings", f.invoke(t, "user", "set_zone_settings", write, ""), enabled)
+		assertSetting("get_zone_settings", f.invoke(t, "user", "get_zone_settings", read, ""), enabled)
+	}
+}
+
 func TestPostgreSQLC9PersonalSettingsIsolation(t *testing.T) {
 	f := newC9Fixture(t)
 	ctx := context.Background()
