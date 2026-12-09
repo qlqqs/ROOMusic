@@ -1,12 +1,13 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest } from "../../../shared/api";
-import type { RedoPreviewDTO, RedoRunMode } from "./decoders";
+import type { CorrectionSummaryDTO, RedoPreviewDTO, RedoRunMode } from "./decoders";
 import {
   decodeCurationBatch,
   decodeCurationBatchPage,
   decodeCurationClassifications,
   decodeCorrectionPage,
   decodeCorrectionRevert,
+  decodeCorrectionSummary,
   decodeCurationConversationPage,
   decodeCurationModelRetry,
   decodeArtistWebQueue,
@@ -114,6 +115,11 @@ export function startArtistWebQueue(): Promise<ApiResponse<ArtistWebQueueDTO>> {
 
 export function stopArtistWebQueue(): Promise<ApiResponse<ArtistWebQueueDTO>> {
   return apiRequest({ method: "DELETE", path: "/api/v1/admin/curation/artist-web-search" }, decodeArtistWebQueue);
+}
+
+/** 仍生效的模型修正总数（管理员）；查询较重，只在打开设置页和修正结束、撤销后读取。 */
+export function fetchCorrectionSummary(signal?: AbortSignal): Promise<ApiResponse<CorrectionSummaryDTO>> {
+  return apiRequest({ method: "GET", path: "/api/v1/admin/curation/corrections/summary", signal }, decodeCorrectionSummary);
 }
 
 /** 后台循环的状态与进度。 */

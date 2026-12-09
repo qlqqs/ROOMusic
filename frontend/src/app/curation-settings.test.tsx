@@ -569,8 +569,6 @@ describe("放宽规则匹配", () => {
 
 describe("模型修正（ADR 0010）", () => {
   const progressOf = (overrides: Partial<CurationData["corrections"]["progress"]> = {}) => ({
-    corrected_releases: 1,
-    written_fields: 2,
     waiting: 4,
     in_progress: 1,
     shelved: 0,
@@ -585,6 +583,7 @@ describe("模型修正（ADR 0010）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     curation.corrections.progress = progressOf({ shelved: 2, rejection_rate: 0.31, pause_reason: "correction_rejections", reason_detail: "最近完成范围的拒绝率超过 25%" });
+    curation.corrections.summary = { corrected_releases: 1, written_fields: 2 };
     const user = userEvent.setup();
     renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
@@ -620,11 +619,12 @@ describe("模型修正（ADR 0010）", () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.corrections.progress = progressOf({ waiting: 0, in_progress: 0, shelved: 2 });
+    curation.corrections.summary = { corrected_releases: 1, written_fields: 2 };
     renderApp({ path: "/settings/library?tab=curation" });
     const model = within(await group("模型判断"));
     expect(await model.findByRole("img", { name: "搁置 2 个目录" })).toBeTruthy();
     expect(model.queryByRole("img", { name: /^待修正 \d+ 个目录$/ })).toBeNull();
-    expect(model.getByRole("link", { name: "已修正 1 张，在已处理中查看" }).getAttribute("href")).toBe("/inbox?view=done&category=corrected");
+    expect((await model.findByRole("link", { name: "已修正 1 张，在已处理中查看" })).getAttribute("href")).toBe("/inbox?view=done&category=corrected");
   });
 });
 

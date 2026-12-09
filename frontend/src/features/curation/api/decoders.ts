@@ -161,7 +161,7 @@ const queueDecoder = d.object({
   retry_at: d.nullable(d.timestamp()),
 });
 // 后台的进度：releases 只算可见发行；processed 是按当前规则版本处理过的（输入变了、还没重新处理的仍算在内）。
-// 模型修正层（ADR 0010 第 3 节）：corrected_releases 与 written_fields 按当前仍生效的修正计；waiting、in_progress、shelved 的单位是目录范围。
+// 模型修正层（ADR 0010 第 3 节）：waiting、in_progress、shelved 的单位是目录范围；仍生效的修正总数另由修正汇总接口按需读取。
 // rejection_rate 是最近完成的范围里核对被拒的比例（0–1），还没有核对过的字段时为 null；pause_reason 为 correction_rejections 时修正已暂停，
 // reason_detail 是给人看的说明（不可信文本）。
 export const CORRECTION_PAUSE_REASONS = ["correction_rejections"] as const;
@@ -191,8 +191,6 @@ const redoRunDecoder = d.object({
 export type RedoRunDTO = d.Infer<typeof redoRunDecoder>;
 
 const correctionProgressDecoder = d.object({
-  corrected_releases: count(),
-  written_fields: count(),
   waiting: count(),
   in_progress: count(),
   shelved: count(),
@@ -759,6 +757,10 @@ export const decodeCurationSettings = d.defineDecoder(settingsDecoder);
 export const decodeCurationSources = d.defineDecoder(sourcesDecoder);
 export const decodeCurationSource = d.defineDecoder(sourceDecoder);
 export const decodeCurationProgress = d.defineDecoder(progressDecoder);
+// 当前仍生效的模型修正：修正过的发行数与写入的字段数。按需读取，不随进度轮询。
+const correctionSummaryDecoder = d.object({ corrected_releases: count(), written_fields: count() });
+export const decodeCorrectionSummary = d.defineDecoder(correctionSummaryDecoder);
+export type CorrectionSummaryDTO = d.Infer<typeof correctionSummaryDecoder>;
 /** POST /admin/curation/model/retry：手动测试一次连接，返回更新后的模型层状态。 */
 export const decodeCurationModelRetry = d.defineDecoder(modelProgressDecoder);
 export const decodeCurationBatch = d.defineDecoder(batchDecoder);

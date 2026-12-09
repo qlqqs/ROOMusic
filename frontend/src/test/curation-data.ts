@@ -4,6 +4,7 @@ import {
   decodeRedoRun,
   type CorrectionPageDTO,
   type CorrectionProgressDTO,
+  type CorrectionSummaryDTO,
   type ConflictPageDTO, type UnmatchedPageDTO,
   type CurationClassificationsDTO,
   type CurationConversationDTO,
@@ -87,6 +88,8 @@ export type CurationData = {
    */
   corrections: {
     progress: CorrectionProgressDTO;
+    /** 仍生效的修正总数（修正汇总接口）；默认按 items 重算，用例也可直接设定。 */
+    summary: CorrectionSummaryDTO;
     items: CorrectionPageDTO["items"];
     reverts: { key: string | null; body: unknown }[];
     retries: number;
@@ -99,7 +102,7 @@ export type CurationData = {
   };
 };
 
-const NO_CORRECTIONS: CorrectionProgressDTO = { corrected_releases: 0, written_fields: 0, waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 };
+const NO_CORRECTIONS: CorrectionProgressDTO = { waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 };
 
 const ADMIN = { id: "00000000-0000-4000-8000-000000000002", username: "curator" };
 const ADMIN_BY = { kind: "user" as const, user: ADMIN, model: null };
@@ -141,7 +144,7 @@ export function curationDataOf(governance: GovernanceData | null = null): Curati
     relaxed: [],
     relaxedReverts: new Map(),
     queues: null,
-    corrections: { progress: { ...NO_CORRECTIONS }, items: [], reverts: [], retries: 0, refills: [] },
+    corrections: { progress: { ...NO_CORRECTIONS }, summary: { corrected_releases: 0, written_fields: 0 }, items: [], reverts: [], retries: 0, refills: [] },
     redo: {
       reset: { operations: 0 },
       backup: { available: true, reason: null },
@@ -819,7 +822,11 @@ export function respondToMatchResults(data: CurationData, releaseId: string): Ap
 
 function recountCorrections(data: CurationData) {
   const active = data.corrections.items.flatMap((item) => item.fields.filter((entry) => entry.active).map(() => item.release_id));
-  data.corrections.progress = { ...data.corrections.progress, corrected_releases: new Set(active).size, written_fields: active.length };
+  data.corrections.summary = { corrected_releases: new Set(active).size, written_fields: active.length };
+}
+
+export function respondToCorrectionSummary(data: CurationData): ApiResult {
+  return { status: 200, body: data.corrections.summary };
 }
 
 export function respondToCorrections(data: CurationData, query: URLSearchParams): ApiResult {

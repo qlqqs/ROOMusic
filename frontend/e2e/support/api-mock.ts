@@ -65,6 +65,7 @@ import {
   respondToRelaxedRevert,
   respondToCorrections as respondToModelCorrections,
   respondToCorrectionRevert,
+  respondToCorrectionSummary,
   respondToCorrectionRetry,
   respondToCorrectionRefill,
   respondToRedoCorrections,
@@ -620,6 +621,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (key === "GET /api/v1/admin/curation/relaxed-matches/counts") return guarded(method, path, true, () => respondToRelaxedCounts(mock.curation));
     if (key === "GET /api/v1/admin/curation/relaxed-matches") return guarded(method, path, true, () => respondToRelaxedMatches(mock.curation, search));
     if (key === "POST /api/v1/admin/curation/relaxed-matches/revert") return guarded(method, path, true, () => respondToRelaxedRevert(mock.curation, headers["idempotency-key"] ?? null, body));
+    if (key === "GET /api/v1/admin/curation/corrections/summary") return guarded(method, path, true, () => respondToCorrectionSummary(mock.curation));
     if (key === "GET /api/v1/admin/curation/corrections") return guarded(method, path, true, () => respondToModelCorrections(mock.curation, search));
     if (key === "POST /api/v1/admin/curation/corrections/revert") return guarded(method, path, true, () => respondToCorrectionRevert(mock.curation, headers["idempotency-key"] ?? null, body));
     if (key === "POST /api/v1/admin/curation/corrections/retry") return guarded(method, path, true, () => respondToCorrectionRetry(mock.curation));

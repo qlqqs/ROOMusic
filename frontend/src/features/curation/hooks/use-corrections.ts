@@ -1,9 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { governanceKeys } from "../../governance";
-import { fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
+import { fetchCorrectionSummary, fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
 import type { CorrectionState } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 
@@ -18,6 +18,25 @@ export function useCorrections(page: number, state: CorrectionState) {
     select: (response) => response.data,
     placeholderData: keepPreviousData,
     staleTime: 0,
+  });
+}
+
+/**
+ * 仍生效的修正总数（设置 › 自动整理的“模型修正”一行）。打开时读取一次；撤销会让它随 corrections 一起失效；
+ * pending 是进度里待修正与正在修正的目录数，从有到无（一轮修正结束）时重读。
+ */
+export function useCorrectionSummary(pending: number) {
+  const { generation } = useViewerScope();
+  const queryClient = useQueryClient();
+  const busy = useRef(pending > 0);
+  useEffect(() => {
+    if (busy.current && pending === 0) void queryClient.invalidateQueries({ queryKey: curationKeys.correctionSummary(generation) });
+    busy.current = pending > 0;
+  }, [pending, generation, queryClient]);
+  return useQuery({
+    queryKey: curationKeys.correctionSummary(generation),
+    queryFn: ({ signal }) => fetchCorrectionSummary(signal),
+    select: (response) => response.data,
   });
 }
 

@@ -26,6 +26,8 @@ export const curationKeys = {
   /** 模型修正过的发行（外部匹配页），按生效状态与页。 */
   corrections: (generation: number) => viewerQueryKey(generation, "curation", "corrections"),
   correctionPage: (generation: number, state: string, page: number) => viewerQueryKey(generation, "curation", "corrections", state, page),
+  /** 仍生效的修正总数；在 corrections 之下，撤销后随之失效。 */
+  correctionSummary: (generation: number) => viewerQueryKey(generation, "curation", "corrections", "summary"),
   evidenceCount: (generation: number, provider: string) => viewerQueryKey(generation, "curation", "evidence-count", provider),
   batches: (generation: number) => viewerQueryKey(generation, "curation", "batches"),
   batchPage: (generation: number, page: number) => viewerQueryKey(generation, "curation", "batches", page),

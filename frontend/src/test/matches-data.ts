@@ -107,7 +107,7 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
     }],
   });
   curation.corrections.items = [correctionItem(corrected, true), correctionItem(inactive, false)];
-  curation.corrections.progress = { ...curation.corrections.progress, corrected_releases: 1, written_fields: 1 };
+  curation.corrections.summary = { corrected_releases: 1, written_fields: 1 };
 
   return { first, next, matching, mismatch, relaxed, corrected };
 }
