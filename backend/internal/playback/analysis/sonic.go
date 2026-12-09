@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 
 	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
@@ -26,42 +25,48 @@ func (a *Analyzer) OpenSonic(ctx context.Context, embedPath string) (*SonicAnaly
 	return runner, nil
 }
 
-func (s *SonicAnalyzer) Analyze(ctx context.Context, file *os.File, cueIndex, cueEnd *int32) ([]byte, error) {
+// SonicResult 保存同一次分析产生的两组小端 binary16 数据。
+type SonicResult struct {
+	Embedding []byte
+	Tags      []byte
+}
+
+func (s *SonicAnalyzer) Analyze(ctx context.Context, file *os.File, cueIndex, cueEnd *int32) (SonicResult, error) {
 	return s.analyze(ctx, file, nil, nil, cueIndex, cueEnd)
 }
 
-func (s *SonicAnalyzer) AnalyzePCM(ctx context.Context, stdin io.Reader, input PCMInput) ([]byte, error) {
+func (s *SonicAnalyzer) AnalyzePCM(ctx context.Context, stdin io.Reader, input PCMInput) (SonicResult, error) {
 	return s.analyze(ctx, nil, stdin, &input, nil, nil)
 }
 
-func (s *SonicAnalyzer) analyze(ctx context.Context, file *os.File, stdin io.Reader, format *PCMInput, start, end *int32) ([]byte, error) {
+func (s *SonicAnalyzer) analyze(ctx context.Context, file *os.File, stdin io.Reader, format *PCMInput, start, end *int32) (SonicResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackTimeout)
 	defer cancel()
 	args, err := analysisInputArgs(stdin, format, start, end)
 	if err != nil {
 		analysisInputCloser(ctx, stdin)()
-		return nil, err
+		return SonicResult{}, err
 	}
 	return s.run(ctx, args, file, stdin)
 }
 
-func (s *SonicAnalyzer) run(ctx context.Context, args []string, file *os.File, stdin io.Reader) ([]byte, error) {
+func (s *SonicAnalyzer) run(ctx context.Context, args []string, file *os.File, stdin io.Reader) (SonicResult, error) {
 	encoded, err := s.pipeline(ctx, args, file, stdin)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, &Failure{Category: "timeout", Err: ctx.Err()}
+		return SonicResult{}, &Failure{Category: "timeout", Err: ctx.Err()}
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return SonicResult{}, ctx.Err()
 	}
 	return encoded, err
 }
 
-func (s *SonicAnalyzer) pipeline(ctx context.Context, args []string, file *os.File, stdin io.Reader) ([]byte, error) {
+func (s *SonicAnalyzer) pipeline(ctx context.Context, args []string, file *os.File, stdin io.Reader) (SonicResult, error) {
 	closeInput := analysisInputCloser(ctx, stdin)
 	defer closeInput()
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		return nil, &Failure{Category: "ffmpeg_exit", Err: err}
+		return SonicResult{}, &Failure{Category: "ffmpeg_exit", Err: err}
 	}
 
 	args = append(args, "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1")
@@ -69,7 +74,7 @@ func (s *SonicAnalyzer) pipeline(ctx context.Context, args []string, file *os.Fi
 	decodeLog := newTailBuffer(stderrLimit)
 	decode.Stdout, decode.Stderr = writer, decodeLog
 	embed := analysisCommand(ctx, s.embed, nil, nil, reader)
-	const outputSize = sonic.EmbeddingDim * 4
+	const outputSize = (sonic.EmbeddingDim + sonic.TagCount) * 4
 	output, embedLog := newTailBuffer(outputSize+1), newTailBuffer(stderrLimit)
 	embed.Stdout, embed.Stderr = output, embedLog
 
@@ -77,14 +82,14 @@ func (s *SonicAnalyzer) pipeline(ctx context.Context, args []string, file *os.Fi
 	reader.Close()
 	if embedErr != nil {
 		writer.Close()
-		return nil, &Failure{Category: "embed_exit", Err: embedErr}
+		return SonicResult{}, &Failure{Category: "embed_exit", Err: embedErr}
 	}
 	decodeErr := startAnalysisProcess(decode)
 	writer.Close()
 	if decodeErr != nil {
 		_ = embed.Cancel()
 		_ = embed.Wait()
-		return nil, &Failure{Category: "ffmpeg_exit", Err: decodeErr}
+		return SonicResult{}, &Failure{Category: "ffmpeg_exit", Err: decodeErr}
 	}
 	embedErr = embed.Wait()
 	if embedErr != nil {
@@ -94,21 +99,28 @@ func (s *SonicAnalyzer) pipeline(ctx context.Context, args []string, file *os.Fi
 	closeInput()
 	decodeErr = decode.Wait()
 	if embedErr != nil {
-		return nil, &Failure{Category: "embed_exit", Err: fmt.Errorf("%w: %s", embedErr, embedLog.String())}
+		return SonicResult{}, &Failure{Category: "embed_exit", Err: fmt.Errorf("%w: %s", embedErr, embedLog.String())}
 	}
 	if decodeErr != nil {
-		return nil, &Failure{Category: "ffmpeg_exit", Err: fmt.Errorf("%w: %s", decodeErr, decodeLog.String())}
+		return SonicResult{}, &Failure{Category: "ffmpeg_exit", Err: fmt.Errorf("%w: %s", decodeErr, decodeLog.String())}
 	}
 	if len(output.data) != outputSize {
-		return nil, &Failure{Category: "embed_output", Err: errors.New("invalid embedding length")}
+		return SonicResult{}, &Failure{Category: "embed_output", Err: errors.New("invalid embedding length")}
 	}
-	var vector sonic.Embedding
-	for i := range vector {
-		vector[i] = math.Float32frombits(binary.LittleEndian.Uint32(output.data[4*i:]))
+	var values struct {
+		Embedding sonic.Embedding
+		Tags      sonic.Tags
 	}
-	encoded, err := sonic.EncodeEmbedding(vector)
+	if _, err := binary.Decode(output.data, binary.LittleEndian, &values); err != nil {
+		return SonicResult{}, &Failure{Category: "embed_output", Err: err}
+	}
+	embedding, err := sonic.EncodeEmbedding(values.Embedding)
 	if err != nil {
-		return nil, &Failure{Category: "embed_output", Err: err}
+		return SonicResult{}, &Failure{Category: "embed_output", Err: err}
 	}
-	return encoded, nil
+	tags, err := sonic.EncodeTags(values.Tags)
+	if err != nil {
+		return SonicResult{}, &Failure{Category: "embed_output", Err: err}
+	}
+	return SonicResult{Embedding: embedding, Tags: tags}, nil
 }

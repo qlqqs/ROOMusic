@@ -44,6 +44,9 @@ func New(store *catalog.Store, prioritize func(...string), random func() float64
 }
 
 func (s *Service) snapshot(ctx context.Context) (*Index, error) {
+	if s == nil {
+		return nil, ErrUnavailable
+	}
 	value, err, _ := s.refresh.Do("index", func() (any, error) { return s.refreshIndex(ctx) })
 	if err != nil {
 		return nil, err
@@ -61,12 +64,20 @@ func (s *Service) refreshIndex(ctx context.Context) (*Index, error) {
 		return s.index, nil
 	}
 	next := NewIndex()
-	err = s.store.ReadSimilarEmbeddings(ctx, sonic.Model, func(id, album, artist, title string, data []byte) error {
+	err = s.store.ReadSimilarEmbeddings(ctx, sonic.Model, sonic.TagsVersion, func(id, album, artist, title string, data, tags []byte) error {
 		raw, err := sonic.DecodeEmbedding(data)
 		if err != nil {
 			return err
 		}
-		next.Add(id, album, artist, title, &raw)
+		var scores *sonic.Tags
+		if tags != nil {
+			decoded, err := sonic.DecodeTags(tags)
+			if err != nil {
+				return err
+			}
+			scores = &decoded
+		}
+		next.Add(id, album, artist, title, &raw, scores)
 		return nil
 	})
 	if err != nil {

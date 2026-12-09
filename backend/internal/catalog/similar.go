@@ -39,22 +39,22 @@ var similarPrimaryArtist = ` LEFT JOIN LATERAL (SELECT e.artist_id FROM artist_e
  ORDER BY e.position,e.artist_id LIMIT 1) a ON true `
 
 // ReadSimilarEmbeddings 流式交付当前代表版本的有效向量，避免在内存中同时保留两份全库向量。
-func (s *Store) ReadSimilarEmbeddings(ctx context.Context, model string, visit func(id, album, artist, title string, data []byte) error) error {
+func (s *Store) ReadSimilarEmbeddings(ctx context.Context, model string, tagsVersion int16, visit func(id, album, artist, title string, data, tags []byte) error) error {
 	rows, err := s.database.QueryContext(ctx, "WITH "+browseReleases+`
- SELECT t.id,r.group_id,COALESCE(a.artist_id::text,'name:' || lower(t.artist)),t.title,e.embedding`+similarTrackSource+similarPrimaryArtist+`
+ SELECT t.id,r.group_id,COALESCE(a.artist_id::text,'name:' || lower(t.artist)),t.title,e.embedding,CASE WHEN e.tags_version=$2 THEN e.tags END`+similarTrackSource+similarPrimaryArtist+`
  JOIN track_embeddings e ON e.track_id=t.id AND e.model=$1 AND e.status='done' AND `+analysisSnapshotSQL("e", "t")+`
- ORDER BY t.id`, model)
+ ORDER BY t.id`, model, tagsVersion)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, album, artist, title string
-		var data sql.RawBytes
-		if err := rows.Scan(&id, &album, &artist, &title, &data); err != nil {
+		var data, tags sql.RawBytes
+		if err := rows.Scan(&id, &album, &artist, &title, &data, &tags); err != nil {
 			return err
 		}
-		if err := visit(id, album, artist, title, data); err != nil {
+		if err := visit(id, album, artist, title, data, tags); err != nil {
 			return err
 		}
 	}

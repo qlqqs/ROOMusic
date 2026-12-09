@@ -1,0 +1,11 @@
+{"file": ".trellis/spec/backend/sonic-similarity-contracts.md", "reason": "相似索引、分析工作者与 effnet 合同"}
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "分析进度与候选规则"}
+{"file": ".trellis/spec/backend/personal-contracts.md", "reason": "歌单写路径与只读拦截"}
+{"file": ".trellis/spec/backend/playback-zone-service-contracts.md", "reason": "Command 与跳过挂点"}
+{"file": ".trellis/spec/backend/listening-contracts.md", "reason": "播放历史与计次门槛"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 歌单实体"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家工具定义与范围"}
+{"file": ".trellis/spec/backend/i18n-contracts.md", "reason": "双语文字与歌单名"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移规范"}
+{"file": ".trellis/tasks/12-09-recommendations/research/implementation-points.md", "reason": "代码挂点"}
+{"file": ".trellis/tasks/12-09-recommendations/research/daily-algorithms.md", "reason": "每日推荐算法来源"}

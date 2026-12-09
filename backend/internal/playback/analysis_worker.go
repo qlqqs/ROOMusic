@@ -39,7 +39,7 @@ type AnalysisWorker struct {
 	database      catalog.Queryer
 	reservedPaths []string
 	analyzer      analysisRunner
-	sonic         sourceAnalyzer[[]byte]
+	sonic         sourceAnalyzer[analysis.SonicResult]
 	priority      []string
 	priorityWake  chan struct{}
 	activeScan    func(context.Context) (bool, error)
@@ -64,7 +64,7 @@ func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyze
 }
 
 // WithSonic 在工作者启动前装配已通过自检的向量分析器。
-func (w *AnalysisWorker) WithSonic(analyzer sourceAnalyzer[[]byte]) *AnalysisWorker {
+func (w *AnalysisWorker) WithSonic(analyzer sourceAnalyzer[analysis.SonicResult]) *AnalysisWorker {
 	w.sonic = analyzer
 	return w
 }
@@ -189,7 +189,7 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 			}
 			processed++
 			if processed%100 == 0 {
-				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model)
+				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model, sonic.TagsVersion)
 				if err == nil {
 					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total, "sonic_analyzed", progress.SonicAnalyzed, "sonic_failed", progress.SonicFailed, "sonic_total", progress.Total)
 				}
@@ -202,6 +202,7 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	filter := catalog.AnalysisCandidateFilter{Exclude: inflight}
 	if w.sonic != nil {
 		filter.Model = sonic.Model
+		filter.TagsVersion = sonic.TagsVersion
 	}
 	if w.upcoming != nil {
 		filter.Only = w.upcoming()
@@ -293,9 +294,9 @@ func (w *AnalysisWorker) processLoudness(ctx context.Context, candidate catalog.
 }
 
 func (w *AnalysisWorker) processEmbedding(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
-	embedding, category, err := runTrackAnalysis(ctx, w, candidate, w.sonic)
+	result, category, err := runTrackAnalysis(ctx, w, candidate, w.sonic)
 	if err == nil {
-		err = w.store.SaveTrackEmbedding(ctx, candidate, sonic.Model, embedding, category)
+		err = w.store.SaveTrackEmbedding(ctx, candidate, sonic.Model, sonic.TagsVersion, result.Embedding, result.Tags, category)
 	}
 	return w.recordResult(ctx, candidate.TrackID, "playback.sonic.failed", category, err)
 }
@@ -402,7 +403,7 @@ func NewAnalysisProgressProvider(database catalog.Queryer, version int16, worker
 }
 
 func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisProgress, error) {
-	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model)
+	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model, sonic.TagsVersion)
 	if err != nil {
 		return AnalysisProgress{}, err
 	}

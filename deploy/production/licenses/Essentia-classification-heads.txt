@@ -1,0 +1,12 @@
+Essentia 音乐分类头
+作者：Pablo Alonso，Music Technology Group, Universitat Pompeu Fabra。
+镜像原样分发以下 Discogs-EffNet 分类头的 ONNX 文件（版本 -discogs-effnet-1）：
+mood_relaxed、mood_happy、mood_sad、mood_aggressive、mood_party、mood_acoustic、
+mood_electronic、danceability、voice_instrumental、mtg_jamendo_moodtheme、mtg_jamendo_instrument。
+
+Essentia 模型页标注 CC BY-NC-SA 4.0；模型目录的 LICENSE 标注 CC BY-NC-ND 4.0。
+模型来源：https://essentia.upf.edu/models/classification-heads/
+模型说明：https://essentia.upf.edu/models.html
+CC BY-NC-SA 4.0：https://creativecommons.org/licenses/by-nc-sa/4.0/
+模型目录许可：https://essentia.upf.edu/models/LICENSE
+商用授权：https://www.upf.edu/web/mtg/contact

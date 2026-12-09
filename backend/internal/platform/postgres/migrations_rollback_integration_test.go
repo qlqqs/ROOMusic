@@ -19,6 +19,8 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	173: `UPDATE track_embeddings SET tags_version=1,tags=decode(repeat('0038',505),'hex')
+ WHERE track_id='e9800000-0000-4000-8000-000000000004';`,
 	172: `UPDATE playback_zones SET autoplay=false;`,
 	171: `INSERT INTO track_embeddings(track_id,model,status,embedding,failure_category) VALUES
  ('e9800000-0000-4000-8000-000000000004','discogs-effnet-bsdynamic-1','done',decode(repeat('00',2560),'hex'),NULL),
@@ -432,6 +434,28 @@ func assertAutoplayMigrationDefault(t *testing.T, db *sql.DB) {
 	}
 }
 
+func assertTrackEmbeddingTagsMigration(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var legacyPreserved bool
+	err := db.QueryRowContext(t.Context(), `SELECT count(*)=2 AND bool_and(tags IS NULL AND tags_version IS NULL)
+ FROM track_embeddings`).Scan(&legacyPreserved)
+	if err != nil || !legacyPreserved {
+		t.Fatalf("0173 升级后旧行未保留空标签：%t，错误 %v", legacyPreserved, err)
+	}
+	for _, query := range []string{
+		`UPDATE track_embeddings SET tags_version=1 WHERE status='done'`,
+		`UPDATE track_embeddings SET tags_version=1,tags=decode(repeat('00',1009),'hex') WHERE status='done'`,
+		`UPDATE track_embeddings SET tags_version=1,tags=decode(repeat('00',1011),'hex') WHERE status='done'`,
+		`UPDATE track_embeddings SET tags=decode(repeat('00',1010),'hex') WHERE status='failed'`,
+	} {
+		_, err := db.ExecContext(t.Context(), query)
+		var check *pgconn.PgError
+		if !errors.As(err, &check) || check.Code != "23514" || check.ConstraintName != "track_embeddings_tags_ck" {
+			t.Errorf("%s 返回错误 %v，期望 track_embeddings_tags_ck 拒绝", query, err)
+		}
+	}
+}
+
 func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 	available, err := loadMigrations(migrations.Files)
 	if err != nil {
@@ -467,8 +491,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
-			if m.Version == 171 {
+			if m.Version == 171 || m.Version == 173 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
+			}
+			if m.Version == 173 {
+				rollbackExec(t, db, rollbackFixtures[171])
 			}
 			if m.Version == 170 || m.Version == 172 {
 				rollbackExec(t, db, sonosRollbackSeed)
@@ -860,6 +887,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			s0 := rollbackSnapshot(t, db)
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
+			if m.Version == 173 {
+				assertTrackEmbeddingTagsMigration(t, db)
+			}
 			if m.Version == 172 {
 				assertAutoplayMigrationDefault(t, db)
 			}
@@ -1171,6 +1201,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 173 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0173 再升级后，旧向量及空标签与初次升级不一致：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Version == 172 {
 				assertAutoplayMigrationDefault(t, db)
 				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {

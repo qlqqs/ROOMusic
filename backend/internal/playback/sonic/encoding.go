@@ -10,7 +10,21 @@ const Model = "discogs-effnet-bsdynamic-1"
 
 // EncodeEmbedding 将有限向量按就近舍入、偶数优先编码为小端 binary16。
 func EncodeEmbedding(vector Embedding) ([]byte, error) {
-	data := make([]byte, EmbeddingDim*2)
+	return encodeHalf(vector[:])
+}
+
+// EncodeTags 将标签概率编码为小端 binary16。
+func EncodeTags(tags Tags) ([]byte, error) {
+	for _, v := range tags {
+		if !(v >= 0 && v <= 1) {
+			return nil, errors.New("invalid tag probability")
+		}
+	}
+	return encodeHalf(tags[:])
+}
+
+func encodeHalf(vector []float32) ([]byte, error) {
+	data := make([]byte, len(vector)*2)
 	for i, value := range vector {
 		word := math.Float32bits(value)
 		exponent := int(word >> 23 & 0xff)
@@ -41,8 +55,20 @@ func roundShift(value uint32, shift uint) uint32 {
 // DecodeEmbedding 将持久化的小端 binary16 还原为 float32。
 func DecodeEmbedding(data []byte) (Embedding, error) {
 	var vector Embedding
+	err := decodeHalf(data, vector[:])
+	return vector, err
+}
+
+// DecodeTags 还原一首曲目的全部标签概率。
+func DecodeTags(data []byte) (Tags, error) {
+	var tags Tags
+	err := decodeHalf(data, tags[:])
+	return tags, err
+}
+
+func decodeHalf(data []byte, vector []float32) error {
 	if len(data) != len(vector)*2 {
-		return vector, errors.New("invalid embedding length")
+		return errors.New("invalid binary16 length")
 	}
 	for i := range vector {
 		word := binary.LittleEndian.Uint16(data[2*i:])
@@ -60,5 +86,5 @@ func DecodeEmbedding(data []byte) (Embedding, error) {
 		}
 		vector[i] = math.Float32frombits(sign | magnitude)
 	}
-	return vector, nil
+	return nil
 }

@@ -14,7 +14,7 @@ import (
 func addSimilarTrack(idx *Index, id, album, artist, title string, components ...float32) {
 	var v sonic.Embedding
 	copy(v[:], components)
-	idx.Add(id, album, artist, title, &v)
+	idx.Add(id, album, artist, title, &v, nil)
 }
 
 func selectSimilarTracks(t *testing.T, idx *Index, start Start, count int, seed uint64) []string {
@@ -92,8 +92,8 @@ func TestSelectSimilarFromWeightedTracks(t *testing.T) {
 		candidate := fmt.Sprintf("candidate-%d", 5-i)
 		var basis sonic.Embedding
 		basis[i] = 1
-		idx.Add(seed, seed, seed, seed, &basis)
-		idx.Add(candidate, candidate, candidate, candidate, &basis)
+		idx.Add(seed, seed, seed, seed, &basis, nil)
+		idx.Add(candidate, candidate, candidate, candidate, &basis, nil)
 		start.Tracks = append(start.Tracks, WeightedTrack{ID: seed, Weight: weight})
 		start.Exclude = append(start.Exclude, seed)
 	}
@@ -104,6 +104,50 @@ func TestSelectSimilarFromWeightedTracks(t *testing.T) {
 	got := selectSimilarTracks(t, idx, start, 10, 42)
 	if !slices.Equal(got, want) {
 		t.Fatalf("加权起点结果 = %v，期望 %v", got, want)
+	}
+}
+
+func TestSelectSimilarWithAllowedCandidates(t *testing.T) {
+	idx := NewIndex()
+	addSimilarTrack(idx, "seed-x", "seed-x", "seed-x", "Seed X", 1, 0)
+	addSimilarTrack(idx, "seed-y", "seed-y", "seed-y", "Seed Y", 0, 1)
+	addSimilarTrack(idx, "x", "x", "x", "X", 1, 0)
+	addSimilarTrack(idx, "y", "y", "y", "Y", 0, 1)
+	addSimilarTrack(idx, "excluded", "excluded", "excluded", "Excluded", 1, 4)
+	for _, tc := range []struct {
+		name  string
+		allow map[string]bool
+		want  []string
+	}{
+		{"nil", nil, []string{"seed-y", "y", "seed-x", "x"}},
+		{"empty", map[string]bool{}, nil},
+		{"allow-and-exclude", map[string]bool{"x": true, "y": true, "excluded": true, "seed-y": false}, []string{"y", "x"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := Start{
+				Tracks:  []WeightedTrack{{ID: "seed-x", Weight: 1}, {ID: "seed-y", Weight: 4}},
+				Allow:   tc.allow,
+				Exclude: []string{"excluded"},
+			}
+			got := selectSimilarTracks(t, idx, start, 10, 42)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("允许候选查询 = %v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSelectSimilarExcludesExplicitTrackStart(t *testing.T) {
+	idx := NewIndex()
+	addSimilarTrack(idx, "seed", "seed", "seed", "Seed", 1, 0)
+	addSimilarTrack(idx, "candidate", "candidate", "candidate", "Candidate", 1, 1)
+	start := Start{
+		Kind: "track", ID: "seed",
+		Allow:   map[string]bool{"seed": true, "candidate": true},
+		Exclude: []string{"seed"},
+	}
+	if got := selectSimilarTracks(t, idx, start, 2, 42); !slices.Equal(got, []string{"candidate"}) {
+		t.Fatalf("排除起点后的查询 = %v，期望只有 candidate", got)
 	}
 }
 
@@ -170,7 +214,7 @@ func TestSimilarInt8MatchesFloat32TopTen(t *testing.T) {
 			}
 			query := randomEmbedding()
 			idx := NewIndex()
-			idx.Add("start", "start", "start", "start", &query)
+			idx.Add("start", "start", "start", "start", &query, nil)
 			centers := []sonic.Embedding{query, randomEmbedding(), randomEmbedding(), randomEmbedding()}
 			const size = 120
 			ids := make([]string, 0, size)
@@ -185,7 +229,7 @@ func TestSimilarInt8MatchesFloat32TopTen(t *testing.T) {
 					}
 				}
 				id := fmt.Sprintf("track-%03d", i)
-				idx.Add(id, id, id, id, &v)
+				idx.Add(id, id, id, id, &v, nil)
 				ids = append(ids, id)
 				scores[id] = similarFloat32Cosine(&query, &v)
 			}

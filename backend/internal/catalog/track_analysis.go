@@ -71,9 +71,10 @@ type TrackAnalysisResponse struct {
 
 // AnalysisCandidateFilter 用 Only 指定优先曲序，用 Exclude 排除正在分析的曲目。
 type AnalysisCandidateFilter struct {
-	Only    []string
-	Exclude []string
-	Model   string
+	Only        []string
+	Exclude     []string
+	Model       string
+	TagsVersion int16
 }
 
 // ListAnalysisCandidates 使用相同的快照和重试判定筛选优先曲目与全库候选。
@@ -83,7 +84,7 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
  t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_parent_relative_path,t.cue_index_frames,t.cue_end_frames,
  m.release_id,t.disc_number,t.position,COALESCE(a.status='done',false) AS has_loudness,
  (a.analyzer_version IS DISTINCT FROM $1 OR ` + analysisRetrySQL("a") + `) AS needs_loudness,
- ($4::text <> '' AND (e.track_id IS NULL OR ` + analysisRetrySQL("e") + `)) AS needs_embedding
+ ($4::text <> '' AND (e.track_id IS NULL OR (e.status='done' AND e.tags_version IS DISTINCT FROM $5) OR ` + analysisRetrySQL("e") + `)) AS needs_embedding
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN library_roots lr ON lr.id=t.source_root_id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND ` + analysisSnapshotSQL("a", "t") + `
  LEFT JOIN track_embeddings e ON $4::text <> '' AND e.track_id=t.id AND e.model=$4 AND ` + analysisSnapshotSQL("e", "t") + `
@@ -92,9 +93,9 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
  content_fingerprint,source_size,source_modified_at,cue_parent_relative_path,cue_index_frames,cue_end_frames,
  release_id::text,disc_number,position,needs_loudness,needs_embedding
  FROM candidates WHERE (needs_loudness OR needs_embedding)`
-	args := []any{version, limit, filter.Exclude, filter.Model}
+	args := []any{version, limit, filter.Exclude, filter.Model, filter.TagsVersion}
 	if len(filter.Only) > 0 {
-		query += ` AND id = ANY($5::text[]::uuid[]) ORDER BY array_position($5::text[], id::text)`
+		query += ` AND id = ANY($6::text[]::uuid[]) ORDER BY array_position($6::text[], id::text)`
 		args = append(args, filter.Only)
 	} else {
 		query += ` ORDER BY (needs_loudness AND needs_embedding) DESC,has_loudness,
@@ -184,12 +185,12 @@ func analysisRetrySQL(alias string) string {
 }
 
 // AnalysisProgress 在同一数据库快照中统计两种分析各自的进度及合并进度。
-func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string) (TrackAnalysisProgress, error) {
+func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string, tagsVersion int16) (TrackAnalysisProgress, error) {
 	var result TrackAnalysisProgress
 	err := s.database.QueryRowContext(ctx, `WITH track_status AS (
  SELECT a.status='done' AS loudness_done,
  a.status='failed' AND NOT `+analysisRetrySQL("a")+` AS loudness_failed,
- e.status='done' AS sonic_done,
+ e.status='done' AND e.tags_version=$3 AS sonic_done,
  e.status='failed' AND NOT `+analysisRetrySQL("e")+` AS sonic_failed
  FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.analyzer_version=$1 AND `+analysisSnapshotSQL("a", "t")+`
@@ -203,7 +204,7 @@ func (s *Store) AnalysisProgress(ctx context.Context, version int16, model strin
  COUNT(*) FILTER (WHERE loudness_done AND sonic_done),
  COUNT(*) FILTER (WHERE (loudness_done OR loudness_failed) AND (sonic_done OR sonic_failed)
   AND (loudness_failed OR sonic_failed))
- FROM track_status`, version, model).Scan(&result.Total, &result.Analyzed, &result.Failed,
+ FROM track_status`, version, model, tagsVersion).Scan(&result.Total, &result.Analyzed, &result.Failed,
 		&result.SonicAnalyzed, &result.SonicFailed, &result.CombinedAnalyzed, &result.CombinedFailed)
 	if err != nil {
 		return TrackAnalysisProgress{}, fmt.Errorf("read analysis progress: %w", err)

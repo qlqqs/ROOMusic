@@ -41,6 +41,7 @@ func quantize(raw *sonic.Embedding) vector {
 
 type track struct {
 	id, album, artist, title string
+	tags                     *[sonic.TagCount]uint8
 	vector
 }
 
@@ -52,9 +53,15 @@ type Index struct {
 func NewIndex() *Index { return &Index{byID: make(map[string]*track)} }
 
 // Add 在索引发布前装入一首曲目。全半角折叠后再组合片假名的浊音。
-func (idx *Index) Add(id, album, artist, title string, raw *sonic.Embedding) {
+func (idx *Index) Add(id, album, artist, title string, raw *sonic.Embedding, tags *sonic.Tags) {
 	key := strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(width.Fold.String(title))), " "))
 	t := &track{id: id, album: album, artist: artist, title: key, vector: quantize(raw)}
+	if tags != nil {
+		t.tags = new([sonic.TagCount]uint8)
+		for i, score := range tags {
+			t.tags[i] = uint8(score*255 + 0.5)
+		}
+	}
 	idx.tracks = append(idx.tracks, t)
 	idx.byID[id] = t
 }
@@ -69,6 +76,8 @@ type Start struct {
 	Tracks    []WeightedTrack
 	Exclude   []string
 	OmitStart bool
+	// Allow 为 nil 时使用全部候选；空集合表示没有允许的候选。
+	Allow map[string]bool
 }
 
 func (idx *Index) seed(start Start) (*vector, bool) {
@@ -133,13 +142,13 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 	}
 	if start.Kind == "track" {
 		t := idx.byID[start.ID]
-		excluded[t.id] = true
 		// 即使协议省略起点，也排除它的同名版本。
 		titles[[2]string{t.artist, t.title}] = true
-		if !start.OmitStart {
+		if !start.OmitStart && !excluded[t.id] && (start.Allow == nil || start.Allow[t.id]) {
 			reserve(t)
 			out = append(out, t.id)
 		}
+		excluded[t.id] = true
 	}
 	needed := count - len(out)
 	if needed == 0 {
@@ -147,7 +156,7 @@ func (idx *Index) Select(start Start, count int, random func() float64) ([]strin
 	}
 	ranked := make([]candidate, 0, len(idx.tracks))
 	for _, t := range idx.tracks {
-		if excluded[t.id] || start.Kind == "album" && t.album == start.ID {
+		if (start.Allow != nil && !start.Allow[t.id]) || excluded[t.id] || start.Kind == "album" && t.album == start.ID {
 			continue
 		}
 		var dot int32

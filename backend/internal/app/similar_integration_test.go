@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -97,6 +99,118 @@ func TestPostgreSQLSonicStage3Index(t *testing.T) {
 			t.Fatalf("分析关闭时结果 = %v，错误 = %v，期望 ErrUnavailable", got, err)
 		}
 	})
+}
+
+func TestPostgreSQLSonicTagQueries(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	const mood, instrumental = "mood:relaxed", "instrumental"
+	for _, row := range []struct {
+		title              string
+		mood, instrumental float32
+		version            any
+	}{
+		{"Maple Song", 1, 0, sonic.TagsVersion},
+		{"Overture", 0.5, 0.5, sonic.TagsVersion},
+		{"Duet & Guests", 0.5, 1, sonic.TagsVersion},
+		{"Blue Song", 0, 0.25, sonic.TagsVersion},
+		{"Finale", 1, 1, sonic.TagsVersion + 1},
+		{"Cue One", 0, 0, nil},
+	} {
+		writeSimilarTestVector(t, f, row.title, sonic.Model, 0.25)
+		if row.version == nil {
+			continue
+		}
+		keys := sonic.TagKeys()
+		var scores sonic.Tags
+		scores[slices.Index(keys[:], mood)] = row.mood
+		scores[slices.Index(keys[:], instrumental)] = row.instrumental
+		encoded, err := sonic.EncodeTags(scores)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, f.app, `UPDATE track_embeddings SET tags=$2,tags_version=$3 WHERE track_id=$1`,
+			f.tracks[row.title], encoded, row.version)
+	}
+	ctx := t.Context()
+	service := similar.New(catalog.NewStore(f.app.database), func(...string) {}, nil)
+	const quarter = 64.0 / 255
+	zero, half, one := 0.0, 128.0/255, 1.0
+	negative, aboveOne, nan, inf := -0.01, 1.01, math.NaN(), math.Inf(1)
+	overture := similar.TagMatch{TrackID: f.tracks["Overture"], Scores: []float64{half, half}}
+	tied := []similar.TagMatch{overture, {TrackID: f.tracks["Duet & Guests"], Scores: []float64{half, 1}}}
+	slices.SortFunc(tied, func(a, b similar.TagMatch) int { return cmp.Compare(a.TrackID, b.TrackID) })
+	for _, tc := range []struct {
+		name       string
+		conditions []similar.TagCondition
+		want       []similar.TagMatch
+	}{
+		{"inclusive-and-tied", []similar.TagCondition{{Key: mood, Min: &half, Max: &half}, {Key: instrumental, Min: &half, Max: &one}},
+			tied},
+		{"intersection", []similar.TagCondition{{Key: mood, Min: &half}, {Key: instrumental, Min: &half, Max: &half}},
+			[]similar.TagMatch{overture}},
+		{"first-condition-controls-sort", []similar.TagCondition{{Key: instrumental, Min: &half}, {Key: mood, Max: &one}},
+			[]similar.TagMatch{{TrackID: f.tracks["Duet & Guests"], Scores: []float64{1, half}}, {TrackID: f.tracks["Overture"], Scores: []float64{half, half}}}},
+		{"zero-upper-bound", []similar.TagCondition{{Key: mood, Max: &zero}, {Key: instrumental, Min: &zero}},
+			[]similar.TagMatch{{TrackID: f.tracks["Blue Song"], Scores: []float64{0, quarter}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := service.TagMatches(ctx, tc.conditions)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("标签命中 = %+v，错误 %v，期望 %+v", got, err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name       string
+		conditions []similar.TagCondition
+	}{
+		{"empty", nil},
+		{"unknown", []similar.TagCondition{{Key: "unknown", Min: &zero}}},
+		{"no-bounds", []similar.TagCondition{{Key: mood}}},
+		{"reversed", []similar.TagCondition{{Key: mood, Min: &one, Max: &zero}}},
+		{"negative", []similar.TagCondition{{Key: mood, Min: &negative}}},
+		{"above-one", []similar.TagCondition{{Key: mood, Max: &aboveOne}}},
+		{"nan", []similar.TagCondition{{Key: mood, Min: &nan}}},
+		{"inf", []similar.TagCondition{{Key: mood, Max: &inf}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := service.TagMatches(ctx, tc.conditions); err == nil || got != nil {
+				t.Fatalf("无效标签条件返回 %+v，错误 %v", got, err)
+			}
+		})
+	}
+
+	const zeroKey = "theme:action"
+	for _, tc := range []struct {
+		threshold                    float64
+		moodCount, instCount, others int
+	}{
+		{0, 4, 4, 4},
+		{half, 3, 2, 0},
+		{1, 1, 1, 0},
+	} {
+		counts, err := service.TagCounts(ctx, tc.threshold)
+		zeroCount, exists := counts[zeroKey]
+		if err != nil || len(counts) != 505 || counts[mood] != tc.moodCount || counts[instrumental] != tc.instCount || !exists || zeroCount != tc.others {
+			t.Fatalf("阈值 %g：词表长度 %d，情绪/纯音乐/无分数标签计数 %d/%d/%d（键存在 %t），错误 %v",
+				tc.threshold, len(counts), counts[mood], counts[instrumental], zeroCount, exists, err)
+		}
+	}
+	for _, threshold := range []float64{-0.01, 1.01, math.NaN(), math.Inf(-1)} {
+		if counts, err := service.TagCounts(ctx, threshold); err == nil || counts != nil {
+			t.Errorf("无效阈值 %g 返回 %d 个键，错误 %v", threshold, len(counts), err)
+		}
+	}
+	scores, err := service.TrackTags(ctx, f.tracks["Overture"])
+	if err != nil || len(scores) != 505 || scores[mood] != half || scores[instrumental] != half {
+		t.Fatalf("量化后的曲目标签 = %d 个，两个分数 %g/%g，错误 %v", len(scores), scores[mood], scores[instrumental], err)
+	}
+	for _, id := range []string{f.tracks["Finale"], f.tracks["Cue One"], uuid.New()} {
+		if scores, err := service.TrackTags(ctx, id); err != nil || scores != nil {
+			t.Errorf("未装入标签的曲目 %s 返回 %d 个键，错误 %v", id, len(scores), err)
+		}
+	}
 }
 
 func TestPostgreSQLSonicStage3REST(t *testing.T) {
