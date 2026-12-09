@@ -288,14 +288,18 @@ func TestPostgreSQLFillTrialCorrectionRepairUsageLedger(t *testing.T) {
 	first := f.next(t, false)
 	item := correctionRequestItems(t, first, 1)[0]
 	dir := item.Directories[0]
-	answer := func(q schedulerRequest, quote string) {
-		t.Helper()
-		q.answerFill(t, item, curation.FillField{Target: item.Releases[0].ID, Field: "label", Value: dir.Path, Source: curation.FillCitation{Directory: dir.ID, Segment: new(int), Quote: quote}})
-	}
-	answer(first, "不存在的引文")
+	target := item.Releases[0].ID
+	label := curation.FillField{Target: target, Field: "label", Value: dir.Path,
+		Source: curation.FillCitation{Directory: dir.ID, Segment: new(int), Quote: "不存在的引文"}}
+	first.answerFill(t, item, label)
 	second := f.next(t, false)
 	second.inputTokens = 23
-	answer(second, dir.Path)
+	label.Source.Quote = dir.Path
+	row := fillTestRow(item, label)
+	answer := fillTestObject{"items": fillTestObject{item.ID: fillTestObject{
+		"digest": item.Digest, target: fillTestObject{"label": row[target].(fillTestObject)["label"]},
+	}}}
+	second.reply <- second.frame(t, map[string]string{"content": string(answerJSON(t, answer))}, "stop")
 	app := f.application
 	schedulerWait(t, "修复后的范围完成", func() bool {
 		return countRows(t, app, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'

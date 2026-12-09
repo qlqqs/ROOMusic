@@ -43,7 +43,7 @@ func TestStrictForcedToolWireAndFallback(t *testing.T) {
 					if call == 1 {
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(status)
-						io.WriteString(w, `{"error":{"message":"synthetic tool schema rejected"}}`)
+						io.WriteString(w, `{"error":{"message":"synthetic request rejected"}}`)
 						return
 					}
 					replyModelSuccess(w, tc.protocol)
@@ -60,5 +60,54 @@ func TestStrictForcedToolWireAndFallback(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestStrictForcedToolKeepsStrictAfterMaxTokensRejection(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnprocessableEntity} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			const initialLimit, acceptedLimit = 48000, 16000
+			req := testRequest()
+			req.MaxOutputTokens = initialLimit
+			req.Tools[0].Strict = true
+			req.ForceTool = req.Tools[0].Name
+			wantChoice := map[string]any{"type": "tool", "name": req.ForceTool, "disable_parallel_tool_use": true}
+			var calls atomic.Int32
+			p := wireModel(t, ProtocolMessages, func(w http.ResponseWriter, body map[string]any) {
+				call := calls.Add(1)
+				tools, _ := body["tools"].([]any)
+				if len(tools) != 1 {
+					t.Errorf("第 %d 次请求的工具 = %v", call, tools)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				tool, _ := tools[0].(map[string]any)
+				if tool["strict"] != true || !reflect.DeepEqual(body["tool_choice"], wantChoice) {
+					t.Errorf("第 %d 次请求应保持严格工具与强制选择，实际工具 %v，选择 %v", call, tool, body["tool_choice"])
+				}
+				wantLimit := acceptedLimit
+				if call == 1 {
+					wantLimit = initialLimit
+				}
+				if got := body["max_tokens"]; got != float64(wantLimit) {
+					t.Errorf("第 %d 次请求的 max_tokens=%v，期望 %d", call, got, wantLimit)
+				}
+				if call == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					io.WriteString(w, `{"error":{"param":"max_tokens","message":"Value cannot exceed 16,000"}}`)
+					return
+				}
+				replyModelSuccess(w, ProtocolMessages)
+			})
+			for range 2 {
+				if _, err := collectStream(t, p, req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls.Load() != 3 {
+				t.Fatalf("一次重试后应缓存输出上限，实际调用 %d 次", calls.Load())
+			}
+		})
 	}
 }

@@ -190,6 +190,9 @@ func TestPostgreSQLCorrectionRoleCreditInvalidatesStaleModelParts(t *testing.T) 
 			case "范围出处变化":
 				mustExec(t, f.application, `UPDATE tracks SET relative_path='合成出处目录/改名.flac' WHERE id=$1`, track)
 				projectCorrections(t, f.application, release)
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE release_ids=ARRAY[$1::uuid] AND status='done' AND verify_version=0 AND operation_id IS NOT NULL`, release)
+				assertComposerNames(t, f, track, want)
+				requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE release_ids=ARRAY[$1::uuid] AND status='waiting' AND operation_id IS NULL`, release)
 			}
 			assertComposerNames(t, f, track, want)

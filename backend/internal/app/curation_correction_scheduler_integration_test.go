@@ -257,3 +257,31 @@ func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T)
 		t.Fatalf("期望模型段暂停原因为 %q，实际 %v", message, progress.ReasonDetail)
 	}
 }
+
+func TestPostgreSQLCorrectionSchedulerShelvesSingleOutputLimit(t *testing.T) {
+	logger, logs := jsonLogger()
+	f := newSchedulerFixtureWithLogger(t, logger, nil, nil)
+	correctionSchedulerModel(t, f, "mock-model")
+	schedulerCorrectionScopes(t, f, 1)
+	f.enable(t)
+	req := f.nextModel(t, "mock-model", false)
+	correctionRequestItems(t, req, 1)
+	req.reply <- req.frame(t, map[string]string{"content": `{"items":{`}, "length")
+
+	schedulerWait(t, "截断的单个范围处理结束", func() bool {
+		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE attempts=1 AND run_id IS NULL`) == 1
+	})
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE status='shelved' AND last_error='output_limit' AND attempts=1 AND run_id IS NULL
+		AND next_attempt_at IS NULL AND redo_requested_at IS NULL`)
+	ready, err := f.writer.ReadyCorrections(t.Context(), f.clock.options().Now().Add(time.Hour), nil)
+	requireCurationOK(t, err)
+	if len(ready) != 0 {
+		t.Errorf("截断后仍可领取修正范围：%+v", ready)
+	}
+	requireCurationRuleRequestCount(t, f, 1)
+	usage := logEvents(t, logs, "curation.correction.usage")
+	if len(usage) != 1 || usage[0]["code"] != "output_limit" || usage[0]["items"] != float64(1) || usage[0]["calls"] != float64(1) {
+		t.Errorf("应记录一次单范围截断的用量事件，实际 %+v", usage)
+	}
+}

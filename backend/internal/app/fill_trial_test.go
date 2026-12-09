@@ -404,7 +404,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 		raw, err := json.Marshal([]fillModelInput{row.modelInput})
 		requireCurationOK(t, err)
 		n, err := provider.RequestTokens(provider.ProtocolOpenAI, f.endpoint, provider.Request{
-			Model: "test-main", System: fillTrialPrompt + fillTextFormat, ReasoningEffort: "low",
+			Model: "test-main", System: fillTrialPrompt + fillTextFormat + fillTrialHintRule, ReasoningEffort: "low",
 			Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: string(raw)}}}},
 		})
 		requireCurationOK(t, err)

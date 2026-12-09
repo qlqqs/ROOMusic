@@ -122,8 +122,11 @@ func TestPostgreSQLFillTrialReadOnlyAndSampling(t *testing.T) {
 	if !check.Accepted || check.Field != "album" || check.Target != tide.id || check.Value != tide.title || check.Source.Directory != sent.Directories[1].Path {
 		t.Errorf("目录出处与发行专辑名核对 %+v", check)
 	}
-	for _, raw := range []json.RawMessage{sent.Releases[0].Files[0].ScanTags, item.Releases[0].Files[0].ScanTags} {
-		assertFillTrialTags(t, raw)
+	modelFile, reportFile := sent.Releases[0].Files[0], item.Releases[0].Files[0]
+	assertFillTrialTags(t, modelFile.ScanTags, false)
+	assertFillTrialTags(t, reportFile.ScanTags, true)
+	if !slices.Equal(modelFile.Tags["COMMENT"], []string{"合成试填备注"}) {
+		t.Errorf("模型输入缺少文件独有的备注原文：%+v", modelFile.Tags)
 	}
 	var fingerprints []string
 	for _, release := range item.Releases {
@@ -324,7 +327,7 @@ func fillTrialTableState(t *testing.T, db *sql.DB) map[string]trialTableState {
 	return result
 }
 
-func assertFillTrialTags(t *testing.T, raw json.RawMessage) {
+func assertFillTrialTags(t *testing.T, raw json.RawMessage, wantComments bool) {
 	t.Helper()
 	var tags map[string]json.RawMessage
 	requireFillTrial(t, json.Unmarshal(raw, &tags))
@@ -333,9 +336,14 @@ func assertFillTrialTags(t *testing.T, raw json.RawMessage) {
 			t.Errorf("试填扫描标签仍含 %s", excluded)
 		}
 	}
-	if string(tags["track_total"]) != "2" || !bytes.Contains(tags["comments"], []byte("合成试填备注")) ||
-		!bytes.Contains(tags["release_date"], []byte("2021")) {
+	if string(tags["track_total"]) != "2" || !bytes.Contains(tags["release_date"], []byte("2021")) {
 		t.Errorf("去噪丢失试填所需标签 %s", raw)
+	}
+	if wantComments && !bytes.Contains(tags["comments"], []byte("合成试填备注")) {
+		t.Errorf("试填报告缺少备注原文：%s", raw)
+	}
+	if !wantComments && tags["comments"] != nil {
+		t.Errorf("模型输入的 scan_tags 重复发送备注：%s", raw)
 	}
 }
 

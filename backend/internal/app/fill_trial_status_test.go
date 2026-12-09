@@ -132,6 +132,19 @@ func TestFillCellsSchemaLinearGrowth(t *testing.T) {
 		if tooLarge := schema == nil; tooLarge != (shape.files == 650) {
 			t.Fatalf("大小检查结果 %t，实际统计 %+v", tooLarge, counts)
 		}
+		if shape.items == 8 && shape.files == 12 {
+			if n := utf8.RuneCount(schema); n < 7000 || n > 10000 {
+				t.Fatalf("8 项各 12 轨的严格 Schema 为 %d 字符，期望 7000–10000", n)
+			}
+			rows := fillTestObject{}
+			for _, item := range batch {
+				rows[item.ID] = fillTestRow(item, curation.FillField{Target: "r1", Field: "album", Value: "夜潮",
+					Source: curation.FillCitation{File: "f12", Tag: "ALBUM", Quote: "夜潮"}})
+			}
+			if err := validateFillSchema(schema, answerJSON(t, fillTestObject{"items": rows})); err != nil {
+				t.Fatalf("8 项各 12 轨的合法答复未通过严格 Schema：%v", err)
+			}
+		}
 	}
 }
 
