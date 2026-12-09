@@ -1,0 +1,120 @@
+{
+  "body": {
+    "tracks": [
+      {
+        "artist": "Zenith Group",
+        "artist_refs": [
+          {
+            "artist_id": "00000000-0000-4000-8000-000000000001",
+            "display_name": "Zenith Group",
+            "name": "Zenith Group"
+          }
+        ],
+        "duration_seconds": 240,
+        "group_id": "00000000-0000-4000-8000-000000000002",
+        "present": true,
+        "release": {
+          "album_artist": "Zenith Group",
+          "album_artist_refs": [
+            {
+              "artist_id": "00000000-0000-4000-8000-000000000001",
+              "display_name": "Zenith Group",
+              "name": "Zenith Group"
+            }
+          ],
+          "album_title": "Maple Record",
+          "album_types": [],
+          "artist": "Zenith Group",
+          "artist_refs": [
+            {
+              "artist_id": "00000000-0000-4000-8000-000000000001",
+              "display_name": "Zenith Group",
+              "name": "Zenith Group"
+            }
+          ],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000003",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "Maple Record",
+          "track_count": 1,
+          "year": 2010
+        },
+        "source": {
+          "bit_depth": 16,
+          "bitrate": null,
+          "channels": 2,
+          "codec": "flac",
+          "sample_rate": 44100,
+          "source_kind": "flac_vorbis_comment"
+        },
+        "title": "Maple Song",
+        "track_id": "00000000-0000-4000-8000-000000000004"
+      },
+      {
+        "artist": "Atlas Collective",
+        "artist_refs": [
+          {
+            "artist_id": "00000000-0000-4000-8000-000000000005",
+            "display_name": "Atlas Collective",
+            "name": "Atlas Collective"
+          }
+        ],
+        "duration_seconds": 240,
+        "group_id": "00000000-0000-4000-8000-000000000006",
+        "present": true,
+        "release": {
+          "album_artist": "Atlas Collective",
+          "album_artist_refs": [
+            {
+              "artist_id": "00000000-0000-4000-8000-000000000005",
+              "display_name": "Atlas Collective",
+              "name": "Atlas Collective"
+            }
+          ],
+          "album_title": "Zebra Record",
+          "album_types": [],
+          "artist": "Atlas Collective",
+          "artist_refs": [
+            {
+              "artist_id": "00000000-0000-4000-8000-000000000005",
+              "display_name": "Atlas Collective",
+              "name": "Atlas Collective"
+            }
+          ],
+          "artwork": {
+            "height": 600,
+            "mime": "image/png",
+            "resource_id": "c8657639fe2cce899509f2c3e3260777bea53f532b4f4696c1022defe0845595.png",
+            "width": 1200
+          },
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000007",
+          "media_type": null,
+          "medium_count": 2,
+          "source_type": null,
+          "title": "Zebra Record",
+          "track_count": 3,
+          "year": 1998
+        },
+        "source": {
+          "bit_depth": 16,
+          "bitrate": null,
+          "channels": 2,
+          "codec": "flac",
+          "sample_rate": 44100,
+          "source_kind": "flac_vorbis_comment"
+        },
+        "title": "Overture",
+        "track_id": "00000000-0000-4000-8000-000000000008"
+      }
+    ]
+  },
+  "status": 200
+}

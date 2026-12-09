@@ -65,6 +65,8 @@ import (
 	pluginapi "github.com/qlqq/roomusic/backend/internal/plugins/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/scrobbling"
 	scrobblingapi "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/similar"
+	similarapi "github.com/qlqq/roomusic/backend/internal/similar/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/acoustid"
 	"github.com/qlqq/roomusic/backend/internal/sources/commons"
@@ -107,6 +109,7 @@ type App struct {
 type Option func(*options)
 
 type options struct {
+	similarService      func(*catalog.Store) *similar.Service
 	requestRestart      func()
 	updateCheckVersion  string
 	fingerprinter       *fingerprint.Fingerprinter
@@ -494,6 +497,15 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	} else {
 		close(analysisDone)
 	}
+	var prioritize func(...string)
+	if sonicAnalyzer != nil {
+		prioritize = analysisWorker.Prioritize
+	}
+	similarService := similar.New(catalogStore, prioritize, nil)
+	if assembly.similarService != nil {
+		similarService = assembly.similarService(catalogStore)
+	}
+	similarapi.Register(mux, guard, catalogStore, similarService)
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
 	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithMatchNames(matcher.RefreshMatchNames)).Register(mux)
@@ -597,7 +609,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	trackRenderer, _ := renderer.(zones.SingleTrackRenderer)
 	subsonicapi.Register(mux, subsonic, guard, buildinfo.Current().Version, subsonicapi.Browse{
-		Scan:    libraryService,
+		Similar: similarService, Scan: libraryService,
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,

@@ -158,7 +158,7 @@ func recordSubsonicKeySamples(t *testing.T, samples *apiSampleRecorder, a *integ
 
 func recordSubsonicBrowseSamples(t *testing.T, samples *apiSampleRecorder) {
 	t.Helper()
-	f := newSubsonicBrowseFixture(t)
+	f := newSubsonicBrowseFixture(t, withSampleSimilarity)
 	f.publish(t)
 	read := func(name, endpoint string, fields ...string) {
 		response := requestSubsonic(f.app, "GET", endpoint, f.params("json", fields...))
@@ -184,6 +184,9 @@ func recordSubsonicBrowseSamples(t *testing.T, samples *apiSampleRecorder) {
 	read("directory-artist", "getMusicDirectory", "id", f.artists["Zenith Group"])
 	read("directory-album", "getMusicDirectory", "id", f.albums[subsonicMaple].group)
 	read("scan-status", "getScanStatus")
+	writeSimilarSampleVectors(t, f)
+	read("similar-songs", "getSimilarSongs", "id", id, "count", "1")
+	read("similar-songs2", "getSimilarSongs2", "id", f.artists["Zenith Group"], "count", "2")
 }
 
 func registerJukeboxDevice(t *testing.T, a *integrationTestApplication, user *integrationTestUser) zones.RegisterDeviceResult {

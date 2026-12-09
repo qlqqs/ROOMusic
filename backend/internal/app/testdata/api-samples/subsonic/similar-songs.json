@@ -1,0 +1,61 @@
+{
+  "body": {
+    "subsonic-response": {
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "similarSongs": {
+        "song": [
+          {
+            "album": "Zebra Record",
+            "albumArtists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Atlas Collective"
+              }
+            ],
+            "albumId": "00000000-0000-4000-8000-000000000002",
+            "artist": "Atlas Collective",
+            "artistId": "00000000-0000-4000-8000-000000000001",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Atlas Collective"
+              }
+            ],
+            "bitDepth": 16,
+            "channelCount": 2,
+            "contentType": "audio/flac",
+            "coverArt": "al-00000000-0000-4000-8000-000000000002",
+            "discNumber": 1,
+            "displayAlbumArtist": "Atlas Collective",
+            "displayArtist": "Atlas Collective",
+            "duration": 240,
+            "genre": "Rock",
+            "genres": [
+              {
+                "name": "Rock"
+              }
+            ],
+            "id": "00000000-0000-4000-8000-000000000003",
+            "isDir": false,
+            "isVideo": false,
+            "mediaType": "song",
+            "parent": "00000000-0000-4000-8000-000000000002",
+            "samplingRate": 44100,
+            "size": 290,
+            "sortName": "Overture",
+            "suffix": "flac",
+            "title": "Overture",
+            "track": 1,
+            "type": "music",
+            "year": 1998
+          }
+        ]
+      },
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

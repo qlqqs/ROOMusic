@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "sonic_pending",
+      "message": "起点曲目正在等待声音分析。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

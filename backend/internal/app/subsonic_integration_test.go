@@ -28,10 +28,10 @@ const (
 	subsonicSalt        = "f31a9b70e58d2c46"
 )
 
-func newSubsonicTestApplication(t *testing.T) *integrationTestApplication {
+func newSubsonicTestApplication(t *testing.T, options ...Option) *integrationTestApplication {
 	t.Helper()
 	clock := &loginThrottleClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
-	return newIntegrationTestApplication(t, WithLoginThrottle(identity.NewLoginThrottle(clock.read)))
+	return newIntegrationTestApplication(t, append(options, WithLoginThrottle(identity.NewLoginThrottle(clock.read)))...)
 }
 
 func setupSubsonicAdmin(t *testing.T, a *integrationTestApplication) integrationTestUser {

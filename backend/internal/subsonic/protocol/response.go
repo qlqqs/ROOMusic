@@ -98,6 +98,8 @@ type Response struct {
 	Song             *Song               `xml:"song,omitempty" json:"song,omitempty"`
 	AlbumList2       *AlbumList          `xml:"albumList2,omitempty" json:"albumList2,omitempty"`
 	SearchResult3    *SearchResult       `xml:"searchResult3,omitempty" json:"searchResult3,omitempty"`
+	SimilarSongs     *RandomSongs        `xml:"similarSongs,omitempty" json:"similarSongs,omitempty"`
+	SimilarSongs2    *RandomSongs        `xml:"similarSongs2,omitempty" json:"similarSongs2,omitempty"`
 	RandomSongs      *RandomSongs        `xml:"randomSongs,omitempty" json:"randomSongs,omitempty"`
 	Genres           *Genres             `xml:"genres,omitempty" json:"genres,omitempty"`
 	ArtistInfo2      *ArtistInfo         `xml:"artistInfo2,omitempty" json:"artistInfo2,omitempty"`

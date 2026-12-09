@@ -1,0 +1,234 @@
+package app
+
+import (
+	"errors"
+	"math/rand/v2"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
+	"github.com/qlqq/roomusic/backend/internal/similar"
+	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
+)
+
+type similarPriorityRecorder struct {
+	calls [][]string
+}
+
+func (r *similarPriorityRecorder) Prioritize(ids ...string) {
+	r.calls = append(r.calls, slices.Clone(ids))
+}
+
+func writeSimilarTestVector(t *testing.T, f *subsonicBrowseFixture, title, model string, offset float32) {
+	t.Helper()
+	var v sonic.Embedding
+	v[0], v[1] = 1, offset
+	data, err := sonic.EncodeEmbedding(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, f.app, `INSERT INTO track_embeddings(track_id,model,content_fingerprint,source_size,source_modified_at,cue_index_frames,cue_end_frames,status,embedding)
+ SELECT id,$2,content_fingerprint,source_size,source_modified_at,cue_index_frames,cue_end_frames,'done',$3 FROM tracks WHERE id=$1`, f.tracks[title], model, data)
+}
+
+func TestPostgreSQLSonicStage3Index(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	store := catalog.NewStore(f.app.database)
+	worker := &similarPriorityRecorder{}
+	rng := rand.New(rand.NewPCG(42, 7))
+	service := similar.New(store, worker.Prioritize, rng.Float64)
+
+	writeSimilarTestVector(t, f, "Maple Song", sonic.Model, 0)
+	writeSimilarTestVector(t, f, "Overture", sonic.Model, 0.5)
+	writeSimilarTestVector(t, f, "Deluxe Bonus", sonic.Model, 0.75)
+	writeSimilarTestVector(t, f, "Finale", "previous-model", 0.01)
+	writeSimilarTestVector(t, f, "Duet & Guests", sonic.Model, 0.02)
+	writeSimilarTestVector(t, f, "Cue One", sonic.Model, 0.03)
+	writeSimilarTestVector(t, f, "Cue Two", sonic.Model, 0.04)
+	mustExec(t, f.app, `UPDATE tracks SET source_size=source_size+1 WHERE id=$1`, f.tracks["Duet & Guests"])
+	mustExec(t, f.app, `UPDATE track_embeddings SET status='failed',embedding=NULL,failure_category='embed_exit' WHERE track_id=$1`, f.tracks["Cue Two"])
+	disabled := uuid.New()
+	mustExec(t, f.app, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'disabled',1)`, disabled, filepath.Join(f.app.allowedRoot, "disabled"))
+	mustExec(t, f.app, `UPDATE tracks SET source_root_id=$1 WHERE id=$2`, disabled, f.tracks["Cue One"])
+
+	start := similar.Start{Kind: "track", ID: f.tracks["Maple Song"]}
+	check := func(t *testing.T, titles ...string) {
+		t.Helper()
+		want := make([]string, 0, len(titles))
+		for _, title := range titles {
+			want = append(want, f.tracks[title])
+		}
+		got, err := service.Query(t.Context(), start, 20)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("相似结果 = %v，错误 = %v，期望 %v（%v）", got, err, want, titles)
+		}
+	}
+	t.Run("eligibility", func(t *testing.T) {
+		check(t, "Maple Song", "Overture")
+	})
+	t.Run("pending", func(t *testing.T) {
+		blue := similar.Start{Kind: "track", ID: f.tracks["Blue Song"]}
+		got, err := service.Query(t.Context(), blue, 20)
+		if len(got) != 0 || !errors.Is(err, similar.ErrPending) {
+			t.Fatalf("未分析起点结果 = %v，错误 = %v，期望 ErrPending", got, err)
+		}
+		if want := [][]string{{blue.ID}}; !reflect.DeepEqual(worker.calls, want) {
+			t.Fatalf("Prioritize 调用 = %v，期望 %v", worker.calls, want)
+		}
+	})
+	t.Run("refresh", func(t *testing.T) {
+		check(t, "Maple Song", "Overture")
+		writeSimilarTestVector(t, f, "Blue Song", sonic.Model, 0.25)
+		check(t, "Maple Song", "Blue Song", "Overture")
+		mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks["Blue Song"])
+		check(t, "Maple Song", "Overture")
+		mustExec(t, f.app, `UPDATE release_groups SET default_release_id=$1 WHERE id=$2`, f.albums[subsonicAlt].release, f.albums[subsonicZebra].group)
+		check(t, "Maple Song", "Deluxe Bonus")
+	})
+	t.Run("disabled", func(t *testing.T) {
+		got, err := similar.New(store, nil, nil).Query(t.Context(), start, 20)
+		if len(got) != 0 || !errors.Is(err, similar.ErrUnavailable) {
+			t.Fatalf("分析关闭时结果 = %v，错误 = %v，期望 ErrUnavailable", got, err)
+		}
+	})
+}
+
+func TestPostgreSQLSonicStage3REST(t *testing.T) {
+	f := newSubsonicBrowseFixture(t, withSampleSimilarity)
+	f.publish(t)
+	writeSimilarSampleVectors(t, f)
+	member := f.app.createUser(t, "user")
+	track := f.tracks["Maple Song"]
+	album := f.albums[subsonicMaple].group
+	path := "/api/v1/similar?type=track&count=1&id=" + track
+	const requestID = "similar-stage3-rest"
+	get := func(t *testing.T, path string, user *integrationTestUser, status int) map[string]any {
+		t.Helper()
+		response := f.app.request(t, http.MethodGet, path, nil, user, map[string]string{"X-Request-ID": requestID})
+		if response.Code != status || response.Header().Get("Content-Type") != "application/json" || response.Header().Get("X-Request-ID") != requestID {
+			t.Fatalf("%s：期望 HTTP %d JSON 与请求 ID，得到 %d %v：%s", path, status, response.Code, response.Header(), response.Body)
+		}
+		return decodeJSONMap(t, response)
+	}
+	t.Run("summary-shape", func(t *testing.T) {
+		result := get(t, path, &member, http.StatusOK)
+		summaries := f.app.request(t, http.MethodPost, "/api/v1/tracks/summaries", map[string][]string{"track_ids": {track}}, &member, nil)
+		if summaries.Code != http.StatusOK {
+			t.Fatalf("批量摘要请求失败：%d %s", summaries.Code, summaries.Body)
+		}
+		items, ok := decodeJSONMap(t, summaries)["items"].([]any)
+		if !ok || len(items) != 1 {
+			t.Fatalf("批量摘要应有一首曲目：%s", summaries.Body)
+		}
+		if len(result) != 1 || !reflect.DeepEqual(result["tracks"], items) {
+			t.Fatalf("相似曲目摘要 = %v，期望 tracks = %v", result, items)
+		}
+	})
+	for _, tc := range []struct {
+		name, path, code string
+		status           int
+		user             *integrationTestUser
+	}{
+		{"pending", "/api/v1/similar?type=track&id=" + f.tracks["Finale"], "sonic_pending", 409, &member},
+		{"invalid-type", "/api/v1/similar?type=playlist&id=" + track, "invalid_input", 400, &member},
+		{"invalid-release-type", "/api/v1/similar?type=release&id=" + album, "invalid_input", 400, &member},
+		{"zero-count", "/api/v1/similar?type=track&count=0&id=" + track, "invalid_input", 400, &member},
+		{"count-above-limit", "/api/v1/similar?type=track&count=101&id=" + track, "invalid_input", 400, &member},
+		{"invalid-id", "/api/v1/similar?type=track&id=invalid", "invalid_input", 400, &member},
+		{"missing", "/api/v1/similar?type=track&id=" + uuid.New(), "not_found", 404, &member},
+		{"unauthenticated", path, "unauthorized", 401, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := get(t, tc.path, tc.user, tc.status)
+			failure, ok := body["error"].(map[string]any)
+			if !ok || failure["code"] != tc.code || body["request_id"] != requestID {
+				t.Fatalf("错误响应 = %v，期望 code = %s、request_id = %s", body, tc.code, requestID)
+			}
+		})
+	}
+	t.Run("album-start", func(t *testing.T) {
+		body := get(t, "/api/v1/similar?type=album&id="+album, &member, http.StatusOK)
+		want := []string{"Blue Song", "Overture"}
+		tracks, ok := body["tracks"].([]any)
+		if !ok || len(tracks) != len(want) {
+			t.Fatalf("专辑起点结果 = %v，期望 %v", body, want)
+		}
+		for i, title := range want {
+			track, ok := tracks[i].(map[string]any)
+			if !ok || track["track_id"] != f.tracks[title] {
+				t.Fatalf("第 %d 首曲目 = %v，期望 %q", i+1, tracks[i], title)
+			}
+			group, ok := track["group_id"].(string)
+			if !ok || group == "" || group == album {
+				t.Errorf("第 %d 首曲目的专辑组 = %q，期望为其他专辑组", i+1, group)
+			}
+		}
+	})
+}
+
+func TestPostgreSQLSonicStage3Subsonic(t *testing.T) {
+	f := newSubsonicBrowseFixture(t, withSampleSimilarity)
+	f.publish(t)
+	writeSimilarSampleVectors(t, f)
+	unknown := uuid.New()
+	for _, format := range []string{"json", "xml"} {
+		t.Run(format, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, endpoint, key, id string
+				want                    []string
+			}{
+				{"track", "getSimilarSongs", "similarSongs", f.tracks["Maple Song"], []string{"Blue Song", "Overture"}},
+				{"album", "getSimilarSongs", "similarSongs", f.albums[subsonicMaple].group, []string{"Blue Song", "Overture"}},
+				{"artist", "getSimilarSongs", "similarSongs", f.artists["Zenith Group"], []string{"Maple Song", "Blue Song", "Overture"}},
+				{"artist2", "getSimilarSongs2", "similarSongs2", f.artists["Zenith Group"], []string{"Maple Song", "Blue Song", "Overture"}},
+				{"pending-track", "getSimilarSongs", "similarSongs", f.tracks["Finale"], nil},
+				{"pending-artist2", "getSimilarSongs2", "similarSongs2", f.artists["Echo Ensemble"], nil},
+				{"missing", "getSimilarSongs", "similarSongs", unknown, nil},
+				{"missing2", "getSimilarSongs2", "similarSongs2", unknown, nil},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					result := subsonicBrowseResult[protocol.RandomSongs](t, f, format, tc.endpoint, tc.key, "id", tc.id, "count", "10")
+					if len(result.Songs) != len(tc.want) || format == "json" && result.Songs == nil {
+						t.Fatalf("%s 歌曲列表 = %+v，期望 %v", tc.endpoint, result.Songs, tc.want)
+					}
+					for i, title := range tc.want {
+						want := subsonicBrowseResult[protocol.Song](t, f, format, "getSong", "song", "id", f.tracks[title])
+						if want.ID != f.tracks[title] || want.Title != title || !reflect.DeepEqual(result.Songs[i], want) {
+							t.Errorf("第 %d 首曲目 = %+v，期望 getSong 的 %q = %+v", i+1, result.Songs[i], title, want)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestPostgreSQLSonicStage3APIsUnavailable(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	writeSimilarSampleVectors(t, f)
+	track := f.tracks["Maple Song"]
+	response := f.app.request(t, http.MethodGet, "/api/v1/similar?type=track&id="+track, nil, &f.admin, nil)
+	requireAPIError(t, response, http.StatusServiceUnavailable, "sonic_unavailable")
+	for _, format := range []string{"json", "xml"} {
+		t.Run(format, func(t *testing.T) {
+			for _, tc := range []struct{ endpoint, key, id string }{
+				{"getSimilarSongs", "similarSongs", track},
+				{"getSimilarSongs2", "similarSongs2", f.artists["Zenith Group"]},
+			} {
+				t.Run(tc.endpoint, func(t *testing.T) {
+					result := subsonicBrowseResult[protocol.RandomSongs](t, f, format, tc.endpoint, tc.key, "id", tc.id)
+					if len(result.Songs) != 0 || format == "json" && result.Songs == nil {
+						t.Fatalf("分析关闭时 %s 应为空歌单，得到 %+v", tc.endpoint, result)
+					}
+				})
+			}
+		})
+	}
+}

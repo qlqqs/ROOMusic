@@ -17,12 +17,14 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/render"
+	"github.com/qlqq/roomusic/backend/internal/similar"
 	"github.com/qlqq/roomusic/backend/internal/subsonic"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 type Browse struct {
+	Similar       *similar.Service
 	Scan          ScanControl
 	Zones         *zones.Service
 	Playback      *playback.Service

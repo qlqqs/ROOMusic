@@ -593,6 +593,12 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 		name   string
 		record func(*testing.T, *apiSampleRecorder)
 	}{
+		{"similar", func(t *testing.T, samples *apiSampleRecorder) {
+			response := call("GET", "/api/v1/similar?type=track&id="+uuid.New(), nil, admin)
+			requireAPIError(t, response, 503, "sonic_unavailable")
+			samples.record("similar/unavailable", response, 503)
+			recordSimilarSamples(t, samples)
+		}},
 		{"history", recordHistorySamples},
 		{"search", recordSearchSamples},
 		{"provenance", recordProvenanceSamples},

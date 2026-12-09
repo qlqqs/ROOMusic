@@ -1,0 +1,225 @@
+// Package similar 按曲目的声音向量发现相似曲目。
+package similar
+
+import (
+	"math"
+	"sort"
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
+	"golang.org/x/text/width"
+
+	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
+)
+
+type vector struct {
+	values  [sonic.EmbeddingDim]int8
+	invNorm float64
+}
+
+func quantize(raw *sonic.Embedding) vector {
+	var peak float64
+	for _, x := range raw {
+		peak = max(peak, math.Abs(float64(x)))
+	}
+	var v vector
+	if peak == 0 {
+		return v
+	}
+	// L2 归一化的因子在随后除以本向量峰值时约掉；保存量化向量的逆范数用于余弦与加权平均。
+	var squares int32
+	for i, x := range raw {
+		q := int8(math.Round(float64(x) * 127 / peak))
+		v.values[i] = q
+		squares += int32(q) * int32(q)
+	}
+	if squares > 0 {
+		v.invNorm = 1 / math.Sqrt(float64(squares))
+	}
+	return v
+}
+
+type track struct {
+	id, album, artist, title string
+	vector
+}
+
+type Index struct {
+	tracks []*track
+	byID   map[string]*track
+}
+
+func NewIndex() *Index { return &Index{byID: make(map[string]*track)} }
+
+// Add 在索引发布前装入一首曲目。全半角折叠后再组合片假名的浊音。
+func (idx *Index) Add(id, album, artist, title string, raw *sonic.Embedding) {
+	key := strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(width.Fold.String(title))), " "))
+	t := &track{id: id, album: album, artist: artist, title: key, vector: quantize(raw)}
+	idx.tracks = append(idx.tracks, t)
+	idx.byID[id] = t
+}
+
+type WeightedTrack struct {
+	ID     string
+	Weight float64
+}
+
+type Start struct {
+	Kind, ID  string
+	Tracks    []WeightedTrack
+	Exclude   []string
+	OmitStart bool
+}
+
+func (idx *Index) seed(start Start) (*vector, bool) {
+	if start.Kind == "track" {
+		t := idx.byID[start.ID]
+		if t == nil {
+			return nil, false
+		}
+		return &t.vector, true
+	}
+	var sum sonic.Embedding
+	found := false
+	add := func(t *track, w float64) {
+		found = true
+		factor := w * t.invNorm
+		for i, x := range t.values {
+			sum[i] += float32(float64(x) * factor)
+		}
+	}
+	if len(start.Tracks) > 0 {
+		for _, s := range start.Tracks {
+			if t := idx.byID[s.ID]; t != nil && s.Weight > 0 {
+				add(t, s.Weight)
+			}
+		}
+	} else {
+		for _, t := range idx.tracks {
+			if start.Kind == "album" && t.album == start.ID || start.Kind == "artist" && t.artist == start.ID {
+				add(t, 1)
+			}
+		}
+	}
+	v := quantize(&sum)
+	return &v, found
+}
+
+type candidate struct {
+	t     *track
+	score float64
+}
+
+// Select 从满足去重和配额的前 3×count 首里按相似度无放回抽样。返回值标明起点有可用向量。
+func (idx *Index) Select(start Start, count int, random func() float64) ([]string, bool) {
+	seed, ok := idx.seed(start)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, count)
+	if count == 0 {
+		return out, true
+	}
+	excluded := make(map[string]bool, len(start.Exclude))
+	for _, id := range start.Exclude {
+		excluded[id] = true
+	}
+	titles := map[[2]string]bool{}
+	albums, artists := map[string]int{}, map[string]int{}
+	reserve := func(t *track) {
+		titles[[2]string{t.artist, t.title}] = true
+		albums[t.album]++
+		artists[t.artist]++
+	}
+	if start.Kind == "track" {
+		t := idx.byID[start.ID]
+		excluded[t.id] = true
+		// 即使协议省略起点，也排除它的同名版本。
+		titles[[2]string{t.artist, t.title}] = true
+		if !start.OmitStart {
+			reserve(t)
+			out = append(out, t.id)
+		}
+	}
+	needed := count - len(out)
+	if needed == 0 {
+		return out, true
+	}
+	ranked := make([]candidate, 0, len(idx.tracks))
+	for _, t := range idx.tracks {
+		if excluded[t.id] || start.Kind == "album" && t.album == start.ID {
+			continue
+		}
+		var dot int32
+		for i := range seed.values {
+			dot += int32(seed.values[i]) * int32(t.values[i])
+		}
+		ranked = append(ranked, candidate{t, float64(dot) * seed.invNorm * t.invNorm})
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].score == ranked[j].score {
+			return ranked[i].t.id < ranked[j].t.id
+		}
+		return ranked[i].score > ranked[j].score
+	})
+	pool := ranked[:0]
+	for _, c := range ranked {
+		t := c.t
+		limit := 4
+		if start.Kind == "artist" && t.artist == start.ID {
+			limit = 10
+		}
+		if titles[[2]string{t.artist, t.title}] || albums[t.album] >= 2 || artists[t.artist] >= limit {
+			continue
+		}
+		reserve(t)
+		pool = append(pool, c)
+		if len(pool) == 3*count {
+			break
+		}
+	}
+	for _, i := range sample(pool, needed, random) {
+		out = append(out, pool[i].t.id)
+	}
+	return out, true
+}
+
+// 同一候选只抽一次。有负余弦时按最低分平移权重，剩余权重全为零时等概率补足。
+func sample(pool []candidate, n int, random func() float64) []int {
+	n = min(n, len(pool))
+	result := make([]int, n)
+	if n == len(pool) {
+		for i := range result {
+			result[i] = i
+		}
+		return result
+	}
+	available := make([]int, len(pool))
+	for i := range available {
+		available[i] = i
+	}
+	offset := min(0, pool[len(pool)-1].score)
+	for k := range result {
+		var total float64
+		for _, i := range available {
+			total += pool[i].score - offset
+		}
+		r := random()
+		at := int(r * float64(len(available)))
+		if total > 0 {
+			target := r * total
+			for j, i := range available {
+				target -= pool[i].score - offset
+				if target < 0 {
+					at = j
+					break
+				}
+			}
+		}
+		result[k] = available[at]
+		available[at] = available[len(available)-1]
+		available = available[:len(available)-1]
+	}
+	sort.Ints(result)
+	return result
+}

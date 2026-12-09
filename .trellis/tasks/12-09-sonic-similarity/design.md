@@ -82,7 +82,7 @@
 
 ### REST
 
-`GET /api/v1/similar?type=track|release|artist&id=<uuid>&count=<1..100，默认 50>`（登录用户）→ 200 `{ "tracks": [曲目摘要…] }`，
+`GET /api/v1/similar?type=track|album|artist&id=<uuid>（album 为专辑即 release group ID，与前端专辑页、Subsonic 专辑 ID 一致）&count=<1..100，默认 50>`（登录用户）→ 200 `{ "tracks": [曲目摘要…] }`，
 曲目摘要用现有批量曲目摘要的形状，前端拿到后走现有 `playTracks`（替换队列并播放）。API 样本覆盖 200、409、503。
 
 ### Subsonic

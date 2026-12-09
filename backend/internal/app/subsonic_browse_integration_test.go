@@ -45,9 +45,9 @@ type subsonicBrowseFixture struct {
 	artists map[string]string
 }
 
-func newSubsonicBrowseFixture(t *testing.T) *subsonicBrowseFixture {
+func newSubsonicBrowseFixture(t *testing.T, options ...Option) *subsonicBrowseFixture {
 	t.Helper()
-	app := newSubsonicTestApplication(t)
+	app := newSubsonicTestApplication(t, options...)
 	admin := setupSubsonicAdmin(t, app)
 	setSubsonicEnabled(t, app, &admin, true)
 	root := filepath.Join(app.allowedRoot, "subsonic-browse")

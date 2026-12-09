@@ -1,0 +1,104 @@
+{
+  "body": {
+    "subsonic-response": {
+      "openSubsonic": true,
+      "serverVersion": "dev",
+      "similarSongs2": {
+        "song": [
+          {
+            "album": "Maple Record",
+            "albumArtists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Zenith Group"
+              }
+            ],
+            "albumId": "00000000-0000-4000-8000-000000000002",
+            "artist": "Zenith Group",
+            "artistId": "00000000-0000-4000-8000-000000000001",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "name": "Zenith Group"
+              }
+            ],
+            "bitDepth": 16,
+            "channelCount": 2,
+            "contentType": "audio/flac",
+            "discNumber": 1,
+            "displayAlbumArtist": "Zenith Group",
+            "displayArtist": "Zenith Group",
+            "duration": 240,
+            "genre": "Rock",
+            "genres": [
+              {
+                "name": "Rock"
+              }
+            ],
+            "id": "00000000-0000-4000-8000-000000000003",
+            "isDir": false,
+            "isVideo": false,
+            "mediaType": "song",
+            "parent": "00000000-0000-4000-8000-000000000002",
+            "samplingRate": 44100,
+            "size": 284,
+            "sortName": "Maple Song",
+            "suffix": "flac",
+            "title": "Maple Song",
+            "track": 1,
+            "type": "music",
+            "year": 2010
+          },
+          {
+            "album": "Blue Record",
+            "albumArtists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "name": "Cedar Band"
+              }
+            ],
+            "albumId": "00000000-0000-4000-8000-000000000005",
+            "artist": "Cedar Band",
+            "artistId": "00000000-0000-4000-8000-000000000004",
+            "artists": [
+              {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "name": "Cedar Band"
+              }
+            ],
+            "bitDepth": 16,
+            "channelCount": 2,
+            "contentType": "audio/flac",
+            "discNumber": 1,
+            "displayAlbumArtist": "Cedar Band",
+            "displayArtist": "Cedar Band",
+            "duration": 240,
+            "genre": "Jazz",
+            "genres": [
+              {
+                "name": "Jazz"
+              }
+            ],
+            "id": "00000000-0000-4000-8000-000000000006",
+            "isDir": false,
+            "isVideo": false,
+            "mediaType": "song",
+            "parent": "00000000-0000-4000-8000-000000000005",
+            "samplingRate": 44100,
+            "size": 278,
+            "sortName": "Blue Song",
+            "suffix": "flac",
+            "title": "Blue Song",
+            "track": 1,
+            "type": "music",
+            "year": 2001
+          }
+        ]
+      },
+      "status": "ok",
+      "type": "roomusic",
+      "version": "1.16.1"
+    }
+  },
+  "status": 200
+}

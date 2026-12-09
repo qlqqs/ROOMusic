@@ -7,12 +7,12 @@
   {
     "method": "*",
     "pattern": "/api",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
   },
   {
     "method": "*",
     "pattern": "/api/",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
   },
   {
     "method": "*",
@@ -788,6 +788,11 @@
     "method": "GET",
     "pattern": "/api/v1/setup/status",
     "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).setupStatus-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/similar",
+    "handler": "github.com/qlqq/roomusic/backend/internal/similar/httpapi.(*handler).similarTracks-fm"
   },
   {
     "method": "GET",

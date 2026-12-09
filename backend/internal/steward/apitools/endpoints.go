@@ -85,6 +85,7 @@ var (
 
 // Endpoints 登记工具用途、权限、参数和出参过滤；路径变量自动成为必填文本字段。
 var Endpoints = []Endpoint{
+	endpoint("GET similar", "similar_tracks", i18n.T("按曲目、专辑或艺人查找声音相似的曲目", "Find sonically similar tracks from a track, album, or artist"), i18n.T("曲库", "Library"), read, required("type", stringEnum("track", "album", "artist")), required("id", text), optional("count", `{"type":"integer","minimum":1,"maximum":100}`)),
 	endpoint("GET admin/steward/reports/{id}", "get_issue_report", i18n.T("读取问题报告及处理状态", "Read an issue report and its current state"), inboxPage, read),
 	endpoint("POST admin/steward/reports/{id}/close", "close_issue_report", i18n.T("关闭问题报告", "Close an issue report"), inboxPage, write).action(i18n.T("关闭报告", "Close report"), "dismiss"),
 	endpoint("POST admin/steward/reports/{id}/opened", "mark_issue_report_opened", i18n.T("记录已打开 GitHub 填报页面", "Record that the GitHub issue form was opened"), inboxPage, write).action(i18n.T("记录打开时间", "Mark opened"), "link"),
