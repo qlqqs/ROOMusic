@@ -81,6 +81,35 @@ RUN mkdir -p /out/usr/local/bin \
     fi \
  && /out/usr/local/bin/fpcalc -version | grep -q '^fpcalc version 1\.6\.2 ('
 
+# 只下载目标架构的 ONNX Runtime 发布包。
+FROM scratch AS ort-amd64
+ADD --checksum=sha256:bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503 https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz /ort.tgz
+
+FROM scratch AS ort-arm64
+ADD --checksum=sha256:81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939 https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-aarch64-1.32.0.tgz /ort.tgz
+
+FROM ort-${TARGETARCH} AS ort
+
+FROM --platform=$TARGETPLATFORM golang:1.25.10-bookworm@sha256:154bd7001b6eb339e88c964442c0ad6ed5e53f09844cc818a41ce4ecb3ce3b43 AS embed
+ARG TARGETARCH
+WORKDIR /src
+COPY --from=ort /ort.tgz /
+RUN mkdir /sdk && tar -xzf /ort.tgz -C /sdk --strip-components=1
+COPY backend/go.mod ./
+COPY backend/internal/playback/sonic/*.go ./internal/playback/sonic/
+COPY backend/cmd/roomusic-embed/ ./cmd/roomusic-embed/
+RUN set -eu; \
+    dir=/out/opt/roomusic-embed; mkdir -p "$dir/lib" /out/usr/local/bin /out/usr/share/doc/roomusic/licenses; \
+    CGO_ENABLED=1 CGO_CFLAGS=-I/sdk/include CGO_LDFLAGS=-L/sdk/lib go build -tags onnxruntime -trimpath -ldflags="-s -w" -o "$dir/roomusic-embed" ./cmd/roomusic-embed; \
+    case "$TARGETARCH" in amd64) loader=ld-linux-x86-64.so.2;; arm64) loader=ld-linux-aarch64.so.1;; esac; \
+    libdir=/usr/lib/$(gcc -print-multiarch); \
+    for f in "$loader" libc.so.6 libm.so.6 libstdc++.so.6 libgcc_s.so.1 libpthread.so.0 libdl.so.2 librt.so.1; do cp -L "$libdir/$f" "$dir/lib/"; done; \
+    cp -L /sdk/lib/libonnxruntime.so.1 "$dir/lib/"; \
+    cp /sdk/ThirdPartyNotices.txt /out/usr/share/doc/roomusic/licenses/ONNX-Runtime-ThirdPartyNotices.txt; \
+    printf '#!/bin/sh\nd=/opt/roomusic-embed\nexec "$d/lib/%s" --library-path "$d/lib" "$d/roomusic-embed" --model "$d/discogs-effnet-bsdynamic-1.onnx" "$@"\n' "$loader" > /out/usr/local/bin/roomusic-embed; \
+    chmod 0755 /out/usr/local/bin/roomusic-embed
+ADD --chmod=0644 --checksum=sha256:a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx /out/opt/roomusic-embed/discogs-effnet-bsdynamic-1.onnx
+
 FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
 RUN apk add --no-cache ca-certificates postgresql18-client \
  && pg_dump --version | grep -q '^pg_dump (PostgreSQL) 18\.' \
@@ -93,6 +122,13 @@ COPY --from=fpcalc /out/ /
 RUN /usr/local/bin/fpcalc -version | grep -q '^fpcalc version 1\.6\.2 (' \
  && /usr/local/bin/ffmpeg -v error -f lavfi -i sine=frequency=440:duration=15 -f s16le -ac 1 -ar 11025 - \
   | /usr/local/bin/fpcalc -format s16le -rate 11025 -channels 1 -length 120 -json - | grep -q '"fingerprint": *"[^"]'
+COPY --from=embed /out/ /
+# 检查每个小端 float32 的指数位，255 表示无穷或 NaN。
+RUN set -eo pipefail; \
+    ffmpeg -v error -f lavfi -i sine=frequency=440:duration=5 -ac 1 -ar 16000 -f f32le - | roomusic-embed > /tmp/embedding; \
+    test "$(wc -c < /tmp/embedding)" -eq 5120; \
+    od -An -v -tu4 /tmp/embedding | awk '{for (i=1; i<=NF; i++) if ($i % 2147483648 >= 2139095040) exit 1}'; \
+    rm /tmp/embedding
 # 许可文本：ROOMusic 本身（AGPL-3.0），以及随镜像分发的 FFmpeg（GPL-3.0）、fpcalc 与 glibc（LGPL-2.1）。
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/roomusic/
 COPY deploy/production/licenses/ /usr/share/doc/roomusic/licenses/

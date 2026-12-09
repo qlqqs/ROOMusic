@@ -149,6 +149,7 @@ var packageRules = map[string]packageRule{
 	"dspsettings/httpapi":               {imports: []string{"platform/i18n", "dspsettings", "dspsettings/irload", "zones", "identity", "platform/httpserver", "platform/uuid"}, http: true},
 	"dspsettings/opra":                  {},
 	"playback/analysis":                 {},
+	"playback/sonic":                    {},
 	"playback/render/ffmpeg":            {},
 	"playback/render":                   {imports: []string{"zones", "dsp/chain", "dsp/leveling", "dsp/fade", "dsp/dither", "dsp/src", "dsp/downmix", "dsp/peq", "dsp/convolution", "playback/dsdio", "playback/dsdpcm", "playback/render/ffmpeg", "platform/uuid"}},
 	"playback/fingerprint":              {},
