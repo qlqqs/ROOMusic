@@ -74,6 +74,9 @@ CREATE INDEX play_history_track_id_idx ON play_history(track_id);
 
 CREATE INDEX release_match_credit_parts_track_id_idx ON release_match_credit_parts(track_id) WHERE track_id IS NOT NULL;
 
+CREATE INDEX catalog_field_layers_valid_model_basis_idx ON catalog_field_layers(release_id,track_id,field,operation_id)
+ WHERE layer='model' AND valid;
+
 CREATE INDEX correction_values_directory_idx ON curation_correction_values(directory_key);
 
 CREATE INDEX tracks_audio_directory_idx ON tracks(source_root_id,md5(regexp_replace(coalesce(cue_parent_relative_path,relative_path),'(^|/)[^/]*$',''))) WHERE source_status='present' AND regexp_replace(coalesce(cue_parent_relative_path,relative_path),'(^|/)[^/]*$','')<>'';

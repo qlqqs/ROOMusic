@@ -33,13 +33,13 @@ const correctionInactiveReason = `CASE
  WHEN s.directory_key IS NULL THEN '` + apicontract.CorrectionInactiveReasonLocalChanged + `'
  WHEN s.operation_id IS DISTINCT FROM v.operation_id THEN '` + apicontract.CorrectionInactiveReasonSuperseded + `'
  WHEN v.field='group' OR (v.display_field IS NOT NULL
-   AND NOT CASE WHEN v.track_id IS NULL THEN
-     EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id IS NULL
-       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
+   AND (CASE WHEN v.track_id IS NULL THEN
+     (SELECT true FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id IS NULL
+       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid LIMIT 1)
    ELSE
-     EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id=v.track_id
-       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
-   END)
+     (SELECT true FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id=v.track_id
+       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid LIMIT 1)
+   END) IS NOT TRUE)
  THEN '` + apicontract.CorrectionInactiveReasonBasisInvalid + `'
  END`
 
@@ -60,9 +60,13 @@ type CorrectionProgress struct {
 
 func (w *Writer) CorrectionSummary(ctx context.Context) (CorrectionSummary, error) {
 	var summary CorrectionSummary
-	err := w.db.QueryRowContext(ctx, `SELECT count(DISTINCT v.release_id),count(*)
- FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id`+correctionScopeJoin+`
- WHERE NOT `+correctionVerbatimSQL+` AND (`+correctionInactiveReason+`) IS NULL`).Scan(&summary.CorrectedReleases, &summary.WrittenFields)
+	// 先按发行汇总有效字段，再核对可整理性，使范围与修正值只需连接一次。
+	err := w.db.QueryRowContext(ctx, `WITH corrected AS MATERIALIZED (
+ SELECT v.release_id,count(*) AS fields FROM curation_correction_values v
+ JOIN curation_correction_scopes s USING(directory_key,source_digest,operation_id)
+ WHERE v.release_id=ANY(s.release_ids) AND NOT `+correctionVerbatimSQL+` AND (`+correctionInactiveReason+`) IS NULL
+ GROUP BY v.release_id)
+ SELECT count(*),coalesce(sum(c.fields),0) FROM corrected c JOIN curation_eligible_releases e ON e.id=c.release_id`).Scan(&summary.CorrectedReleases, &summary.WrittenFields)
 	return summary, err
 }
 

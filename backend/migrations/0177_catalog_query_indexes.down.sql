@@ -385,6 +385,7 @@ DROP INDEX tracks_audio_parent_directory_idx;
 DROP INDEX tracks_audio_directory_idx;
 
 DROP INDEX correction_values_directory_idx;
+DROP INDEX catalog_field_layers_valid_model_basis_idx;
 
 DROP INDEX release_match_credit_parts_track_id_idx;
 
