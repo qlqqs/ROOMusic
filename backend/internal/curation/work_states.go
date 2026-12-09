@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
@@ -29,28 +31,46 @@ type WorkState struct {
 // 避免取歌词期间每新增一条歌词记录就重新扫描发行。
 type ProgramChanges struct {
 	Scan, Settings, Sources, Suppression, Operation, OtherOperation sql.NullTime
-	ArtistSettings, LatestDue, LatestReleaseDue                     sql.NullTime
+	ManualRequest, ArtistSettings, LatestDue, LatestReleaseDue      sql.NullTime
 	Suppressions, Due, ReleaseDue, UnmatchedDue                     int64
 }
 
-func LoadProgramChanges(ctx context.Context, q operations.Queryer, now time.Time) (ProgramChanges, error) {
-	var c ProgramChanges
-	err := q.QueryRowContext(ctx, `SELECT
- (SELECT max(finished_at) FROM scan_runs),
+const programProjectionFields = `
+ (` + catalog.ChangedScanTimeSQL + `),
  (SELECT updated_at FROM curation_settings WHERE id=1),
  (SELECT u.updated_at FROM steward_user_settings u JOIN curation_settings c ON c.enabled_by=u.user_id WHERE c.id=1),
  GREATEST((SELECT max(updated_at) FROM curation_source_settings), (SELECT max(updated_at) FROM curation_source_keys)),
  (SELECT max(created_at) FROM curation_suppressions),
- (SELECT max(created_at) FROM operations),
- (SELECT o.created_at FROM operations o WHERE NOT EXISTS
-   (SELECT 1 FROM curation_batches b WHERE b.id=o.batch_id AND b.tier='program')
-   ORDER BY o.created_at DESC LIMIT 1),
+ GREATEST((SELECT created_at FROM operations WHERE batch_id IS NULL AND operation_type<>'model_correction'
+ AND (operation_type<>'release_group_change' OR origin->>'provider' IS DISTINCT FROM 'local_tracks')
+ ORDER BY created_at DESC LIMIT 1),
+ (SELECT max(latest.created_at) FROM curation_batches b CROSS JOIN LATERAL
+ (SELECT o.created_at FROM operations o WHERE o.batch_id=b.id AND o.operation_type<>'model_correction'
+ ORDER BY o.created_at DESC LIMIT 1) latest WHERE b.tier<>'program')),
  (SELECT count(*) FROM curation_suppressions),
+ (SELECT max(manual_requested_at) FROM curation_work_states WHERE needs_work AND manual_requested_at IS NOT NULL
+ AND manual_requested_at IS DISTINCT FROM redo_requested_at)`
+
+func (c *ProgramChanges) projectionFields() []any {
+	return []any{&c.Scan, &c.Settings, &c.ArtistSettings, &c.Sources, &c.Suppression, &c.OtherOperation, &c.Suppressions, &c.ManualRequest}
+}
+
+// LoadProgramProjectionChanges 仅读取会使投影失效的输入。到期状态在按主键领取时复核。
+func LoadProgramProjectionChanges(ctx context.Context, q operations.Queryer) (ProgramChanges, error) {
+	var c ProgramChanges
+	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields).Scan(c.projectionFields()...)
+	return c, err
+}
+
+func LoadProgramChanges(ctx context.Context, q operations.Queryer, now time.Time) (ProgramChanges, error) {
+	var c ProgramChanges
+	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields+`,
+ (SELECT max(created_at) FROM operations),
  count(*),count(*) FILTER (WHERE subject IN ('release','artwork')),
  count(*) FILTER (WHERE subject='release' AND status='unmatched'),
  max(next_attempt_at),max(next_attempt_at) FILTER (WHERE subject IN ('release','artwork'))
  FROM curation_work_states WHERE status IN ('try_later','unmatched') AND next_attempt_at <= $1`, now).
-		Scan(&c.Scan, &c.Settings, &c.ArtistSettings, &c.Sources, &c.Suppression, &c.Operation, &c.OtherOperation, &c.Suppressions, &c.Due, &c.ReleaseDue, &c.UnmatchedDue, &c.LatestDue, &c.LatestReleaseDue)
+		Scan(append(c.projectionFields(), &c.Operation, &c.Due, &c.ReleaseDue, &c.UnmatchedDue, &c.LatestDue, &c.LatestReleaseDue)...)
 	return c, err
 }
 

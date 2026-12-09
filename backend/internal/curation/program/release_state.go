@@ -185,3 +185,55 @@ func recheckOnUpgrade(status string) bool {
 	}
 	return false
 }
+
+// 只差规则版本的发行在页事务内推进；有待定项、回填或重查需求的仍走原处理链。
+func (w *Worker) advanceReleaseVersions(ctx context.Context, tx *sql.Tx, entries map[string]catalog.CurationEvidence, states map[string]curation.WorkState, opts projectionOptions) error {
+	var ids []string
+	for id, e := range entries {
+		state := states[id]
+		version := state.MatchRuleVersion
+		if version == 0 {
+			version = state.RuleVersion
+		}
+		matchUpgrade := version < MatchRuleVersion
+		if state.TargetID == "" || version > MatchRuleVersion || !matchUpgrade && state.LocalRuleVersion == LocalRuleVersion ||
+			state.RequeryMatchVersion != 0 || state.DismissedFileDigest != "" || state.RetrySource != "" || state.Status == "try_later" {
+			continue
+		}
+		// 组级和版本存疑的在用对应在加载本页状态前已登记 requery_match_version。
+		if matchUpgrade && (recheckOnUpgrade(state.Status) || matchedUpgrade(version, state.Status, e, matchMethod(state), false) ||
+			state.Status == "matched" && w.hasCachedCreditInput(e)) {
+			continue
+		}
+		d := releaseInputs(e)
+		if state.FileDigest != d.file || state.InputDigest != d.full || state.IdentityDigest != d.identity || state.GapDigest != d.gap {
+			continue
+		}
+		state.MatchRuleVersion, state.LocalRuleVersion = MatchRuleVersion, LocalRuleVersion
+		if !releaseQueueNeeds(e, state, d, opts) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `UPDATE curation_work_states s SET match_rule_version=$2,local_rule_version=$3,updated_at=now()
+ WHERE s.subject='release' AND s.target_id=ANY($1::uuid[])
+ AND NOT EXISTS (SELECT FROM curation_pending_items p WHERE p.target_id=s.target_id
+ AND p.kind IN ('release_match','recording_match') AND p.status IN ('waiting_model','waiting_route'))
+ RETURNING s.target_id`, ids, MatchRuleVersion, LocalRuleVersion)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		state := states[id]
+		state.MatchRuleVersion, state.LocalRuleVersion = MatchRuleVersion, LocalRuleVersion
+		states[id] = state
+	}
+	return rows.Err()
+}

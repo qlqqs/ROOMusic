@@ -160,6 +160,26 @@ const manualGroupingOperation = `op.operation_type='local_model_grouping' AND (o
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=op.id)`
 
 func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, explicit bool) ([]localAlbum, error) {
+	data, err := readLocalScopeData(ctx, tx, ids, entries)
+	if err != nil {
+		return nil, err
+	}
+	return data.scopes(ids, explicit), nil
+}
+
+type localScopeRow struct {
+	id                 string
+	protected, grouped bool
+	conflicts          []byte
+}
+
+type localScopeData struct {
+	entries map[string]catalog.CurationEvidence
+	files   map[string]catalog.LocalFile
+	rows    []localScopeRow
+}
+
+func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) (*localScopeData, error) {
 	peers, err := catalog.LocalDirectoryPeers(ctx, tx, ids)
 	if err != nil {
 		return nil, err
@@ -194,34 +214,40 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 		return nil, err
 	}
 	defer rows.Close()
-	var releases []localRelease
+	data := &localScopeData{entries: full, files: files}
 	for rows.Next() {
-		var id string
-		var protected, grouped bool
-		var conflicts []byte
-		if err := rows.Scan(&id, &protected, &grouped, &conflicts); err != nil {
+		var row localScopeRow
+		if err := rows.Scan(&row.id, &row.protected, &row.grouped, &row.conflicts); err != nil {
 			return nil, err
 		}
-		r := makeLocalRelease(full[id], files)
+		data.rows = append(data.rows, row)
+	}
+	return data, rows.Err()
+}
+
+func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
+	var releases []localRelease
+	for _, row := range data.rows {
+		r := makeLocalRelease(data.entries[row.id], data.files)
 		if !explicit {
 			for j := range r.Tracks {
 				r.Tracks[j].Readings = nil
 			}
 		}
-		r.displayTitle = full[id].Title
-		if full[id].AutomaticTitle != "" {
-			r.displayTitle = full[id].AutomaticTitle
+		r.displayTitle = data.entries[row.id].Title
+		if data.entries[row.id].AutomaticTitle != "" {
+			r.displayTitle = data.entries[row.id].AutomaticTitle
 		}
-		if explicit && slices.ContainsFunc(full[id].Tracks, func(t catalog.CurationTrack) bool { return t.ExternalID != "" }) {
+		if explicit && slices.ContainsFunc(data.entries[row.id].Tracks, func(t catalog.CurationTrack) bool { return t.ExternalID != "" }) {
 			r.Protected = true
 		}
 		if r.Protected {
 			r.protection = append(r.protection, i18n.T("已有外部对应", "Existing external match"))
 		}
-		if protected {
+		if row.protected {
 			r.protection = append(r.protection, i18n.T("人工合并或调整专辑组", "Manual album merge or regrouping"))
 		}
-		if grouped {
+		if row.grouped {
 			r.protection = append(r.protection, i18n.T("管家已人工重新归组", "Manually regrouped by the Steward"))
 			r.stewardGrouped = true
 			r.Reasons, r.Fields, r.Encodings, r.Credits = nil, nil, nil, nil
@@ -229,15 +255,12 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 				r.Tracks[i].Fields = nil
 			}
 		}
-		r.Protected = r.Protected || protected || grouped
+		r.Protected = r.Protected || row.protected || row.grouped
 		if r.Protected {
 			r.Reasons = nil
 		}
-		r.Conflicts = conflicts
+		r.Conflicts = row.conflicts
 		releases = append(releases, r)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
 	}
 	var scopes []localAlbum
 	seen := make([]bool, len(releases))
@@ -326,7 +349,7 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 		a.DirectoryKey = operations.Fingerprint([]any{slices.Compact(source), scope})
 		scopes = append(scopes, a)
 	}
-	return scopes, nil
+	return scopes
 }
 
 func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) error {
@@ -335,6 +358,11 @@ func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries ma
 	if err != nil {
 		return err
 	}
+	return projectLocalScopes(ctx, tx, ids, scopes)
+}
+
+func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []localAlbum) error {
+	var err error
 	current := make([]string, 0, len(scopes))
 	var ns freshSweepNamespace
 	if len(scopes) > 0 {

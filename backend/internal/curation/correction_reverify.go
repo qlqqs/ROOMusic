@@ -133,14 +133,15 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		// 目录可多次回到同一摘要；每次已锁定的复核独立完成。
 		operationKey = uuid.New()
 	}
-	err = storeCheckedCorrection(ctx, tx, item, checks, correctionCompletion{
+	projectionIDs := slices.Clone(ids)
+	err = storeCheckedCorrection(ctx, tx, item, checks, &projectionIDs, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
 		operationKey: operationKey, sourceChanged: sourceChanged,
 	})
 	if err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	return true, w.commitProjectionChanges(tx, projectionIDs)
 }
 
 func resetChangedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, owner string) error {

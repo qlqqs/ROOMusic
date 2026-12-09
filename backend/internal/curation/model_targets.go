@@ -4,13 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 )
 
 // 领取和重审使用同一组互斥键。巡检块可能含多个艺人，发行并入涉及两张发行。
 const modelItemsSQL = `WITH selected AS (
  SELECT id,target_id,artist_id,kind,evidence,candidates FROM curation_pending_items WHERE `
 
-const modelTargetKeysSQL = `, origins AS (
+var modelTargetKeysSQL = `, origins AS (
  SELECT p.id,p.target_id,p.artist_id,coalesce(o.kind,p.kind) kind,coalesce(o.evidence,p.evidence) evidence,coalesce(o.candidates,p.candidates) candidates
  FROM selected p LEFT JOIN curation_pending_items o ON p.kind='rejudge' AND o.id=(p.evidence->>'of')::uuid
  ), items AS (
@@ -24,7 +26,7 @@ const modelTargetKeysSQL = `, origins AS (
  UNION SELECT p.id,v::uuid FROM items p CROSS JOIN LATERAL jsonb_array_elements_text(p.members) v WHERE p.kind='local_cleanup'
  UNION SELECT p.id,r.id FROM items p JOIN releases r ON r.id=p.merge_release::uuid
 
- ), credits AS (` + ArtistReleaseCreditsSQL + ` SELECT * FROM credits),
+ ), ` + catalog.CurationReleaseCreditsCTE("SELECT release_id FROM releases_for_item") + `,
  target_keys AS (
  SELECT id,'release/'||release_id::text AS key FROM releases_for_item
  UNION ALL SELECT f.id,'artist/'||c.artist_id::text FROM releases_for_item f JOIN credits c USING(release_id)
