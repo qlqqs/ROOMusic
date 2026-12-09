@@ -107,10 +107,13 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	})
 	b3RequireCount(t, f.application, conversations, `SELECT count(*) FROM steward_conversations`)
 	b3RequireCount(t, f.application, 9, `SELECT count(*) FROM curation_correction_values WHERE field='album' AND value=sources->0->>'quote'`)
-	after := f.progress(t).Today
-	if after.InputTokens-usage.InputTokens != 24 || after.OutputTokens-usage.OutputTokens != 16 {
-		t.Fatalf("两次修正应累计 mock 的输入／输出用量，调用前 %+v，调用后 %+v", usage, after)
-	}
+	requireProgressUpdate(t, func() error {
+		after := f.progress(t).Today
+		if after.InputTokens-usage.InputTokens != 24 || after.OutputTokens-usage.OutputTokens != 16 {
+			return fmt.Errorf("两次修正应累计 mock 的输入／输出用量，调用前 %+v，调用后 %+v", usage, after)
+		}
+		return nil
+	})
 }
 
 func TestPostgreSQLCorrectionSchedulerCacheUsage(t *testing.T) {

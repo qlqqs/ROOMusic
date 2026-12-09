@@ -277,6 +277,10 @@ func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
 			local, remote := nelsonsAlbum(6)
 			remote.ID = uuid.New()
 			release, ids := selectedAlbumInPostgres(t, f, local, &remote)
+			// 发行组须能确认每位艺人的身份，才会写入专辑署名并触发艺人投影。
+			for i := 1; i < len(remote.Artists); i++ {
+				remote.Artists[i].ArtistID = uuid.New()
+			}
 			f.exec(t, `UPDATE releases SET album_artist=$2,catalog_number=$3,genres=ARRAY['Classical'] WHERE id=$1`, release, local.AlbumArtist, local.CatalogNumber)
 			f.exec(t, `UPDATE tracks SET artist=$2,content_fingerprint='original-content',source_size=100,
  source_modified_at='2026-01-01T00:00:00Z' WHERE id=ANY($1::uuid[])`, ids, scanArtist)
@@ -311,6 +315,9 @@ func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
 			matcher := NewModelMatcher(f.db, f.writer, gate)
 			plan, err := matcher.Plan(ctx, claimed, remote.ID)
 			requirePendingRefreshOK(t, err)
+			if got := plan.write.fields["album_artist"].Value; got != credits(remote.Artists) {
+				t.Fatalf("保存计划应写入专辑署名 %q，实际 %v", credits(remote.Artists), got)
+			}
 			if !plan.Verification.Direct || plan.match.Level != "release_group" || plan.match.GroupID != remote.Group.ID ||
 				plan.match.Snapshot.Method != "acoustid" || len(plan.match.Snapshot.RecordingIDs) != 4 {
 				t.Fatalf("管家计划应由四首声纹直接证实发行组 %s，实际 %+v", remote.Group.ID, plan.match)

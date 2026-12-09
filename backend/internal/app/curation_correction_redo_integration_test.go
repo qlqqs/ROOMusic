@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -87,9 +88,12 @@ func testCorrectionRedoQueue(t *testing.T) {
 		AND status='in_progress' AND run_id=$3 AND redo_requested_at IS NULL`, waiting, shelved, run)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
 		AND status='done' AND run_id=$2 AND claimed_at IS NOT NULL AND redo_requested_at IS NOT NULL`, items[2].ID, run)
-	if p := correctionProgress(t, f); p.RedoWaiting != 0 || p.InProgress != 4 {
-		t.Errorf("领取后的修正进度为 %+v", p)
-	}
+	requireProgressUpdate(t, func() error {
+		if p := correctionProgress(t, f); p.Waiting != 0 || p.RedoWaiting != 0 || p.InProgress != 4 || p.Shelved != 0 {
+			return fmt.Errorf("领取后应有四个进行中、零个等待或搁置的范围，实际 %+v", p)
+		}
+		return nil
+	})
 	count, err = f.writer.CorrectionRedoCount(t.Context())
 	requireCurationOK(t, err)
 	if count != 0 {

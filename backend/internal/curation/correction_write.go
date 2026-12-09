@@ -354,7 +354,8 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err != nil {
 		return nil, err
 	}
-	if unchanged || completion.compare && owner == "" && completion.previousOwner == "" {
+	// 摘要变化时旧值已从投影撤下，即使沿用原操作也须重新发布。
+	if (unchanged && !completion.sourceChanged) || (completion.compare && owner == "" && completion.previousOwner == "") {
 		return nil, updateCorrectionGate(ctx, tx)
 	}
 	if err = refreshCorrectionFields(ctx, tx, []string{completion.previousOwner, owner}, ids); err != nil {

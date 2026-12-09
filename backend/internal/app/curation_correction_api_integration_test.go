@@ -2,12 +2,14 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -21,6 +23,18 @@ func correctionProgress(t *testing.T, f *curationFixture) curation.CorrectionPro
 	var progress curation.Progress
 	getJSON(t, f.application, &f.admin, curationBase+"/progress", &progress)
 	return progress.Correction
+}
+
+// 后台写入后，进度接口可在一个五秒缓存周期内返回前一次快照。
+func requireProgressUpdate(t *testing.T, check func() error) {
+	t.Helper()
+	if err := check(); err == nil {
+		return
+	}
+	time.Sleep(5 * time.Second)
+	if err := check(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func getCorrectionSummary(t *testing.T, f *curationFixture) curation.CorrectionSummary {
@@ -108,18 +122,24 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 		t.Fatalf("共享范围只计一个等待项：%+v", got)
 	}
 	run, item := claimCorrection(t, f.writer)
-	if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 1 {
-		t.Fatalf("领取后应计一个进行中的范围：%+v", got)
-	}
+	requireProgressUpdate(t, func() error {
+		if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 1 {
+			return fmt.Errorf("领取后应计一个进行中的范围：%+v", got)
+		}
+		return nil
+	})
 	fields := []curation.FillField{correctionPathAlbum(item.Releases[0]), correctionPathAlbum(item.Releases[1])}
 	batch := f.batch(t, "model")
 	completeCorrection(t, f, run, batch, item, fields...)
 	if got := getCorrectionSummary(t, f); got.CorrectedReleases != 2 || got.WrittenFields != 2 {
 		t.Fatalf("两张发行的有效修正统计 %+v", got)
 	}
-	if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
-		t.Fatalf("两张发行的修正进度 %+v", got)
-	}
+	requireProgressUpdate(t, func() error {
+		if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
+			return fmt.Errorf("两张发行的修正进度 %+v", got)
+		}
+		return nil
+	})
 	wantArtwork := seedCurationListArtwork(t, f.application, a)
 	type correctionSummary struct{ Active, Inactive int }
 	type correctionItem struct {
