@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,7 +17,6 @@ import (
 )
 
 const (
-	analysisBatchSize = 20
 	analysisIdleDelay = time.Minute
 	analysisScanDelay = 30 * time.Second
 	analysisDBDelay   = time.Minute
@@ -34,123 +34,186 @@ type analysisRunner interface {
 	AnalyzePCM(context.Context, io.Reader, analysis.PCMInput) (analysis.Result, error)
 }
 
-// AnalysisWorker 顺序分析 catalog 提供的曲目快照；一个 worker 最多运行一个 ffmpeg。
+// AnalysisWorker 在配置的并发数内优先分析播放队列中的曲目。
 type AnalysisWorker struct {
 	store         *catalog.Store
 	database      catalog.Queryer
 	reservedPaths []string
 	analyzer      analysisRunner
 	activeScan    func(context.Context) (bool, error)
+	workers       int
+	upcoming      func() []string
 	logger        *slog.Logger
 	mu            sync.RWMutex
-	state         string
+	waitingState  string
+	running       int
 }
 
-// NewAnalysisWorker 装配后台单线程分析工作者。
+// AnalysisPriorityQueue 将播放区的只读查询绑定到工作者使用的每区十首窗口。
+func AnalysisPriorityQueue(upcoming func(int) []string) func() []string {
+	return func() []string { return upcoming(10) }
+}
+
+// NewAnalysisWorker 装配分析调度器及并行执行分析的工作者。
 func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyzer analysisRunner,
-	activeScan func(context.Context) (bool, error), logger *slog.Logger) *AnalysisWorker {
+	activeScan func(context.Context) (bool, error), workers int, upcoming func() []string, logger *slog.Logger) *AnalysisWorker {
 	return &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
-		activeScan: activeScan, logger: logger, state: "idle"}
+		activeScan: activeScan, workers: max(1, workers), upcoming: upcoming, logger: logger, waitingState: "idle"}
 }
 
-// State 返回工作者当前状态；未装配 worker 时由 HTTP 层报告 unavailable。
-func (w *AnalysisWorker) State() string         { w.mu.RLock(); defer w.mu.RUnlock(); return w.state }
-func (w *AnalysisWorker) setState(state string) { w.mu.Lock(); w.state = state; w.mu.Unlock() }
+// State 在任一分析进行中时返回 running，否则返回最近一次等待原因。
+func (w *AnalysisWorker) State() string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if w.running > 0 {
+		return "running"
+	}
+	return w.waitingState
+}
 
-// Run 按发行分批处理，扫描期间让路、两首间隔低优先级暂停。
+func (w *AnalysisWorker) setWaitingState(state string) {
+	w.mu.Lock()
+	w.waitingState = state
+	w.mu.Unlock()
+}
+
+type analysisCompletion struct {
+	trackID string
+	saved   bool
+}
+
+// Run 在每个空闲执行位重新检查优先曲目，统一处理完成通知及数据库退避。
 func (w *AnalysisWorker) Run(ctx context.Context) {
+	work := make(chan catalog.TrackAnalysisCandidate)
+	done := make(chan analysisCompletion, w.workers)
+	var runners sync.WaitGroup
+	for range w.workers {
+		runners.Go(func() {
+			for candidate := range work {
+				if ctx.Err() != nil {
+					return
+				}
+				saved := w.processCandidate(ctx, candidate)
+				done <- analysisCompletion{candidate.TrackID, saved}
+			}
+		})
+	}
+	defer func() {
+		close(work)
+		runners.Wait()
+	}()
+
+	inflight := make([]string, 0, w.workers)
+	var retryAt time.Time
 	processed := 0
 	for ctx.Err() == nil {
-		running, err := w.activeScan(ctx)
-		if err != nil {
-			w.logger.ErrorContext(ctx, "读取扫描状态失败", "event", "playback.analysis.scan_state_failed", "error", err)
-			w.setState("waiting_for_scan")
-			if !waitAnalysis(ctx, analysisDBDelay) {
-				return
-			}
-			continue
-		}
-		if running {
-			w.setState("waiting_for_scan")
-			if !waitAnalysis(ctx, analysisScanDelay) {
-				return
-			}
-			continue
-		}
-		candidates, err := w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), analysisBatchSize)
-		if err != nil {
-			w.logger.ErrorContext(ctx, "读取待分析曲目失败", "event", "playback.analysis.catalog_failed", "error", err)
-			w.setState("idle")
-			if !waitAnalysis(ctx, analysisDBDelay) {
-				return
-			}
-			continue
-		}
-		if len(candidates) == 0 {
-			w.setState("idle")
-			if !waitAnalysis(ctx, analysisIdleDelay) {
-				return
-			}
-			continue
-		}
-		w.setState("running")
-		for _, candidate := range candidates {
-			if ctx.Err() != nil {
-				return
-			}
-			running, err = w.activeScan(ctx)
-			if err != nil {
-				w.logger.ErrorContext(ctx, "读取扫描状态失败", "event", "playback.analysis.scan_state_failed", "error", err)
-				w.setState("waiting_for_scan")
-				if !waitAnalysis(ctx, analysisDBDelay) {
-					return
+		var dispatch chan<- catalog.TrackAnalysisCandidate
+		var candidate catalog.TrackAnalysisCandidate
+		var wake <-chan time.Time
+		if delay := time.Until(retryAt); delay > 0 {
+			wake = time.After(delay)
+		} else if len(inflight) < w.workers && len(done) == 0 {
+			next, state, err := w.nextCandidate(ctx, inflight)
+			if next == nil {
+				w.setWaitingState(state)
+				if err != nil {
+					retryAt = time.Now().Add(analysisDBDelay)
+					continue
 				}
-				break
-			}
-			if running {
-				w.setState("waiting_for_scan")
-				break
-			}
-			started := time.Now()
-			result, analyzeErr := w.analyze(ctx, candidate)
-			if ctx.Err() != nil {
-				return
-			}
-			if analyzeErr != nil {
-				w.logger.ErrorContext(ctx, "准备音频分析来源失败", "event", "playback.analysis.catalog_failed", "track_id", candidate.TrackID, "error", analyzeErr)
-				w.setState("idle")
-				if !waitAnalysis(ctx, analysisDBDelay) {
-					return
+				if state == "waiting_for_scan" {
+					wake = time.After(analysisScanDelay)
+				} else {
+					wake = time.After(analysisIdleDelay)
 				}
-				break
+			} else if len(done) == 0 {
+				// 查询期间若有结果返回，先处理结果（其中可能包含数据库错误）。
+				candidate, dispatch = *next, work
 			}
-			if err := w.store.SaveTrackAnalysis(ctx, candidate, w.analyzer.Version(), result); err != nil {
-				w.logger.ErrorContext(ctx, "保存音频分析失败", "event", "playback.analysis.save_failed", "track_id", candidate.TrackID, "error", err)
-				w.setState("idle")
-				if !waitAnalysis(ctx, analysisDBDelay) {
-					return
-				}
-				break
-			}
-			if result.Status == "failed" {
-				w.logger.WarnContext(ctx, "曲目音频分析失败", "event", "playback.analysis.failed", "track_id", candidate.TrackID, "category", result.FailureCategory)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		case dispatch <- candidate:
+			inflight = append(inflight, candidate.TrackID)
+		case result := <-done:
+			at := slices.Index(inflight, result.trackID)
+			inflight = slices.Delete(inflight, at, at+1)
+			if !result.saved {
+				w.setWaitingState("idle")
+				retryAt = time.Now().Add(analysisDBDelay)
+				continue
 			}
 			processed++
 			if processed%100 == 0 {
-				progress, progressErr := w.store.AnalysisProgress(ctx, w.analyzer.Version())
-				if progressErr == nil {
+				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version())
+				if err == nil {
 					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total)
 				}
 			}
-			delay := time.Since(started)
-			if delay < 2*time.Second {
-				delay = 2 * time.Second
-			}
-			if !waitAnalysis(ctx, delay) {
-				return
-			}
 		}
 	}
+}
+
+func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (*catalog.TrackAnalysisCandidate, string, error) {
+	filter := catalog.AnalysisCandidateFilter{Exclude: inflight}
+	if w.upcoming != nil {
+		filter.Only = w.upcoming()
+	}
+	scanning, err := w.activeScan(ctx)
+	if err != nil {
+		w.logger.ErrorContext(ctx, "读取扫描状态失败", "event", "playback.analysis.scan_state_failed", "error", err)
+		return nil, "waiting_for_scan", err
+	}
+
+	var candidates []catalog.TrackAnalysisCandidate
+	if len(filter.Only) > 0 {
+		candidates, err = w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), 1, filter)
+	}
+	if err == nil && len(candidates) == 0 {
+		if scanning {
+			return nil, "waiting_for_scan", nil
+		}
+		filter.Only = nil
+		candidates, err = w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), 1, filter)
+	}
+	if err != nil {
+		w.logger.ErrorContext(ctx, "读取待分析曲目失败", "event", "playback.analysis.catalog_failed", "error", err)
+		return nil, "idle", err
+	}
+	if len(candidates) == 0 {
+		return nil, "idle", nil
+	}
+	return &candidates[0], "", nil
+}
+
+func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
+	w.mu.Lock()
+	w.running++
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		w.running--
+		w.mu.Unlock()
+	}()
+
+	result, err := w.analyze(ctx, candidate)
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil {
+		w.logger.ErrorContext(ctx, "准备音频分析来源失败", "event", "playback.analysis.catalog_failed", "track_id", candidate.TrackID, "error", err)
+		return false
+	}
+	if err := w.store.SaveTrackAnalysis(ctx, candidate, w.analyzer.Version(), result); err != nil {
+		w.logger.ErrorContext(ctx, "保存音频分析失败", "event", "playback.analysis.save_failed", "track_id", candidate.TrackID, "error", err)
+		return false
+	}
+	if result.Status == "failed" {
+		w.logger.WarnContext(ctx, "曲目音频分析失败", "event", "playback.analysis.failed", "track_id", candidate.TrackID, "category", result.FailureCategory)
+	}
+	return true
 }
 
 func (w *AnalysisWorker) analyze(ctx context.Context, candidate catalog.TrackAnalysisCandidate) (catalog.TrackAnalysisResult, error) {
@@ -209,17 +272,6 @@ func openAnalysisSource(ctx context.Context, database catalog.Queryer, reservedP
 		return nil, fmt.Errorf("%w: %w", errAnalysisSourceUnavailable, err)
 	}
 	return opened.File, nil
-}
-
-func waitAnalysis(ctx context.Context, delay time.Duration) bool {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 // AnalysisProgress 是 progress REST 的 wire DTO。

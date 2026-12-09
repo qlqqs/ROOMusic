@@ -32,6 +32,7 @@
         "scheme": "http"
       },
       "runtime": {
+        "analysis_workers": 0,
         "arch": "amd64",
         "audio_analysis": false,
         "environment": "",

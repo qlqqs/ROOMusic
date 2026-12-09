@@ -76,6 +76,7 @@ type runtimeSummary struct {
 	OriginMode       config.OriginMode `json:"origin_mode"`
 	AudioAnalysis    bool              `json:"audio_analysis"`
 	ScanWorkers      int               `json:"scan_workers"`
+	AnalysisWorkers  int               `json:"analysis_workers"`
 	FFmpegPathCustom bool              `json:"ffmpeg_path_custom"`
 	FPCalcPathCustom bool              `json:"fpcalc_path_custom"`
 }
@@ -116,7 +117,7 @@ func featureRuntime(s config.Server) runtimeSummary {
 	return runtimeSummary{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version(),
 		Environment: diagnostics.RedactFieldText(s.Environment), OriginMode: s.OriginMode,
-		AudioAnalysis: s.AudioAnalysis, ScanWorkers: s.ScanWorkers,
+		AudioAnalysis: s.AudioAnalysis, ScanWorkers: s.ScanWorkers, AnalysisWorkers: s.AnalysisWorkers,
 		FFmpegPathCustom: s.FFmpegPath != "", FPCalcPathCustom: s.FPCalcPath != "",
 	}
 }

@@ -43,10 +43,11 @@ type Server struct {
 	InsightsURLExplicit bool
 	SourceURL           string
 	// FFmpegPath 是 ffmpeg 可执行文件的绝对路径；空表示在 PATH 中查找。找不到或自检不过时渲染不可用，应用照常启动。
-	FFmpegPath    string
-	FPCalcPath    string
-	AudioAnalysis bool
-	ScanWorkers   int
+	FFmpegPath      string
+	FPCalcPath      string
+	AudioAnalysis   bool
+	ScanWorkers     int
+	AnalysisWorkers int
 }
 
 // ReservedLibraryPaths 返回不能与曲库重叠的程序自用目录。
@@ -105,7 +106,11 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	config := Server{PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
+	analysisWorkers, err := configuredAnalysisWorkers()
+	if err != nil {
+		return Server{}, err
+	}
+	config := Server{AnalysisWorkers: analysisWorkers, PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
 	}
@@ -254,13 +259,21 @@ func configuredAudioAnalysis() (bool, error) {
 
 // configuredScanWorkers 解析扫描读盘并发度；未配置时使用四个工作者。
 func configuredScanWorkers() (int, error) {
-	value := strings.TrimSpace(os.Getenv("ROOMUSIC_SCAN_WORKERS"))
+	return configuredWorkers("ROOMUSIC_SCAN_WORKERS", 4)
+}
+
+func configuredAnalysisWorkers() (int, error) {
+	return configuredWorkers("ROOMUSIC_AUDIO_ANALYSIS_WORKERS", 1)
+}
+
+func configuredWorkers(key string, defaultWorkers int) (int, error) {
+	value := strings.TrimSpace(os.Getenv(key))
 	if value == "" {
-		return 4, nil
+		return defaultWorkers, nil
 	}
 	workers, err := strconv.Atoi(value)
 	if err != nil || workers < 1 || workers > 16 {
-		return 0, fmt.Errorf("ROOMUSIC_SCAN_WORKERS must be an integer between 1 and 16")
+		return 0, fmt.Errorf("%s must be an integer between 1 and 16", key)
 	}
 	return workers, nil
 }

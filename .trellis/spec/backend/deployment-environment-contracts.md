@@ -62,6 +62,7 @@
 
 - 生产 postgres 参数（2026-12-07）：`compose.prod.yaml` 以 `ROOMUSIC_PG_SHARED_BUFFERS`（默认 `512MB`）、`ROOMUSIC_PG_WORK_MEM`（`16MB`）、`ROOMUSIC_PG_MAINTENANCE_WORK_MEM`（`256MB`）、`ROOMUSIC_PG_MAX_WAL_SIZE`（`2GB`）设容器环境变量 `PG_*`，入口脚本以 `-c` 传给 postgres，另固定 `wal_compression=lz4`、`shm_size: 256mb`；`deploy/nas/compose.yaml` 写同样的默认值，`scripts/check-production-compose.sh` 校验默认值、覆盖值和两文件等价。只对更新了 compose 的部署生效；dev/test/smoke compose 不跟随。
 - `ROOMUSIC_SCAN_WORKERS`：空值默认 4，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_SCAN_WORKERS must be an integer between 1 and 16`。`config.Server.ScanWorkers` 经 app 的 `library.NewService(...).WithScanConcurrency(...)` 传给解析池与指纹规划；设为 1 串行读盘，数据库始终单写入者。生产 compose 使用 `${ROOMUSIC_SCAN_WORKERS:-4}`，`.env.prod.example` 提供注释示例，不要求配置者额外填写。
+- `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`（2026-12-09）：空值默认 1，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS must be an integer between 1 and 16`。`config.Server.AnalysisWorkers` 经 app 传给 `playback.NewAnalysisWorker`，即同时运行的 ffmpeg 分析进程数。生产 compose 使用 `${ROOMUSIC_AUDIO_ANALYSIS_WORKERS:-1}`，`deploy/nas/compose.yaml` 写 `"1"`，`.env.prod.example` 提供注释示例。
 
 ### CI 质量门禁
 

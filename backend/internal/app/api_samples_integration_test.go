@@ -1060,7 +1060,7 @@ func recordAudioAnalysisSamples(t *testing.T, application *integrationTestApplic
 			t.Fatalf("restore root after isolated analysis scan: HTTP %d: %s", response.Code, response.Body.String())
 		}
 	}
-	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 1000)
+	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 1000, catalog.AnalysisCandidateFilter{})
 	if err != nil {
 		t.Fatalf("list audio-analysis sample candidates: %v", err)
 	}

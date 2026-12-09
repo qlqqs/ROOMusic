@@ -177,6 +177,7 @@ Authorization/session token、密码、数据库 URL、完整 NAS 路径或音�
 | 条件 | 行为 |
 | --- | --- |
 | `ROOMUSIC_SCAN_WORKERS` 为 0、17 或非整数 | 启动失败，返回上述固定错误；空值为 4，1 与 16 合法 |
+| `ROOMUSIC_AUDIO_ANALYSIS_WORKERS` 为 0、17 或非整数 | 启动失败，同格式固定错误；空值为 1，1 与 16 合法 |
 | 生产 `.env` 缺必填项 | `docker compose config` 退出 1，报出该项的中文提示 |
 | 迁移前备份失败 | 不迁移，app 不进入就绪 |
 | 降级遇到不可回退 / 不连续 / 回退失败 | 整体回滚不改库，app 不就绪；日志给出要恢复的备份与 stop → restore → up 三步命令 |

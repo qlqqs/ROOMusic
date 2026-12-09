@@ -484,7 +484,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
 	if database != nil && assembly.analysis != nil {
-		analysisWorker = playback.NewAnalysisWorker(database, settings.ReservedLibraryPaths(), assembly.analysis, scanRunning, logger)
+		analysisWorker = playback.NewAnalysisWorker(database, settings.ReservedLibraryPaths(), assembly.analysis,
+			scanRunning, settings.AnalysisWorkers, playback.AnalysisPriorityQueue(zonesService.UpcomingTrackIDs), logger)
 		go func() { defer close(analysisDone); analysisWorker.Run(lifecycle) }()
 	} else {
 		close(analysisDone)

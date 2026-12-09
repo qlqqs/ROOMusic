@@ -48,9 +48,14 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 
 ## 3. 工作者
 
-- 单 goroutine，一次一首，每批取 20 个候选。每首之前查“扫描在运行”：在运行就进入 `waiting_for_scan`，每 30 秒再查（正在跑的那一首让它跑完）。
-- 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）。数据库或读取扫描状态失败：记日志，等 1 分钟。
-- 每首之后等 `max(2 秒, 本首耗时)`。单首失败写入 `failed` 行，不阻塞后续曲目；准备来源时遇到数据库错误不写行，等 1 分钟。
+- 一个派发协程加 N 个分析协程（N = `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`，默认 1），每个分析协程一次一首，同一曲目不会同时分析两次；两首之间没有固定休息（2026-12-09 起）。
+- 优先曲目：每派一首之前，经 app 注入的 `upcoming func() []string`（`zones.(*Service).UpcomingTrackIDs(10)`）取所有正在播放的播放区的当前曲目及其后最多 9 首
+  （顺序取后续、循环全部回绕不重复、单曲循环只取当前、随机按 `Bag` 顺序；跨区去重），其中仍待分析的按队列顺序先派。`playback` 不导入 `zones`。
+- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude})`：`Only` 只取给定曲目并按给定顺序，`Exclude` 排除正在分析的；待分析判定只有一份。
+- 派发前查“扫描在运行”：在运行时只派优先曲目，没有优先曲目进入 `waiting_for_scan`，每 30 秒再查（正在跑的让它跑完）。
+- 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）；任一首分析完成会提前唤醒派发。数据库或读取扫描状态失败：记日志，派发暂停 1 分钟，已在跑的各自跑完。
+- 单首失败写入 `failed` 行，不阻塞后续曲目；准备来源时遇到数据库错误不写行，同上暂停 1 分钟。
+- 状态：任一分析协程在跑为 `running`，否则按派发最近一次等待原因为 `waiting_for_scan` 或 `idle`。
 - 安全打开：读登记目录，未启用或不存在记 `source_unavailable`；`library.ValidatePath` 核对路径仍符合曲库登记规则；`os.OpenRoot` + `O_RDONLY|O_NONBLOCK`，必须是普通文件；
   大小与修改时间（截到微秒）等于扫描记录，否则 `source_changed`。CUE 虚拟轨打开 `cue_parent_relative_path`。不重算指纹；普通 DSD 与 CUE 父音频从安全句柄嗅探并复用内置转换，具体见 [DSD 合同](./dsd-contracts.md)。
 - 进程：自成进程组（取消时 SIGKILL 整组，`WaitDelay` 2 秒），环境只给 `LC_ALL=C`；启动后 `setpriority` nice 19，Linux 上 `ioprio_set` 空闲 IO 类（失败忽略）；单首超时 10 分钟（`timeout`）。

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "后台音频分析合同：表、候选判定、工作者、接口"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "包职责与依赖方向（playback 不导入 zones）"}
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/tasks/12-09-audio-analysis-speedup/design.md", "reason": "本任务设计"}
+{"file": ".trellis/spec/frontend/playback-and-personal-state.md", "reason": "前端分析查询缓存与重读规则"}

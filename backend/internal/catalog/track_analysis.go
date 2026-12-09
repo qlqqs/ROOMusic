@@ -66,9 +66,15 @@ type TrackAnalysisResponse struct {
 	Album    *AlbumAnalysis     `json:"album"`
 }
 
-// ListAnalysisCandidates 优先返回没有可用结果的曲目；同类中 CUE 虚拟轨排在普通曲目之后。
-func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit int) ([]TrackAnalysisCandidate, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.source_root_id::text,lr.path,t.relative_path,t.source_kind,
+// AnalysisCandidateFilter 用 Only 指定优先曲序，用 Exclude 排除正在分析的曲目。
+type AnalysisCandidateFilter struct {
+	Only    []string
+	Exclude []string
+}
+
+// ListAnalysisCandidates 使用相同的快照和重试判定筛选优先曲目与全库候选。
+func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit int, filter AnalysisCandidateFilter) ([]TrackAnalysisCandidate, error) {
+	query := `SELECT t.id::text,t.source_root_id::text,lr.path,t.relative_path,t.source_kind,
  t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_parent_relative_path,t.cue_index_frames,t.cue_end_frames,
  m.release_id::text,t.disc_number,t.position
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN library_roots lr ON lr.id=t.source_root_id
@@ -79,13 +85,21 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
       a.source_modified_at IS DISTINCT FROM t.source_modified_at OR a.cue_index_frames IS DISTINCT FROM t.cue_index_frames OR
       a.cue_end_frames IS DISTINCT FROM t.cue_end_frames OR
       (a.status='failed' AND a.attempts < 3 AND a.analyzed_at < NOW() - INTERVAL '24 hours'))
- ORDER BY COALESCE(a.status='done'
+ AND NOT (t.id = ANY(COALESCE($3::text[]::uuid[], '{}')))`
+	args := []any{version, limit, filter.Exclude}
+	if len(filter.Only) > 0 {
+		query += ` AND t.id = ANY($4::text[]::uuid[]) ORDER BY array_position($4::text[], t.id::text)`
+		args = append(args, filter.Only)
+	} else {
+		query += ` ORDER BY COALESCE(a.status='done'
   AND a.content_fingerprint IS NOT DISTINCT FROM t.content_fingerprint
   AND a.source_size IS NOT DISTINCT FROM t.source_size
   AND a.source_modified_at IS NOT DISTINCT FROM t.source_modified_at
   AND a.cue_index_frames IS NOT DISTINCT FROM t.cue_index_frames
   AND a.cue_end_frames IS NOT DISTINCT FROM t.cue_end_frames,FALSE),
- (t.source_kind='cue_virtual'),m.release_id,t.disc_number,t.position,t.id LIMIT $2`, version, limit)
+ (t.source_kind='cue_virtual'),m.release_id,t.disc_number,t.position,t.id`
+	}
+	rows, err := s.database.QueryContext(ctx, query+` LIMIT $2`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list analysis candidates: %w", err)
 	}

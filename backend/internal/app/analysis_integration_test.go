@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -60,7 +61,7 @@ func TestPostgreSQLAnalysisCandidatesFollowSnapshotVersionAndFailureCooldown(t *
 	track := insertAnalysisTrack(t, application, rootID, releaseID, groupID, "one.flac")
 	store := catalog.NewStore(application.database)
 	ctx := context.Background()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("new track candidates=%d err=%v", len(candidates), err)
 	}
@@ -69,21 +70,21 @@ func TestPostgreSQLAnalysisCandidatesFollowSnapshotVersionAndFailureCooldown(t *
 	if err := store.SaveTrackAnalysis(ctx, candidate, analysis.Version, done); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("analyzed track candidates=%d err=%v", len(candidates), err)
 	}
 	if _, err := application.database.Exec(`UPDATE tracks SET source_size=source_size+1 WHERE id=$1::uuid`, track.id); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("snapshot changed candidates=%d err=%v", len(candidates), err)
 	}
 	if err := store.SaveTrackAnalysis(ctx, candidates[0], analysis.Version+1, done); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("version changed candidates=%d err=%v", len(candidates), err)
 	}
@@ -93,14 +94,14 @@ func TestPostgreSQLAnalysisCandidatesFollowSnapshotVersionAndFailureCooldown(t *
 	if _, err := application.database.Exec(`UPDATE track_analyses SET analyzed_at=NOW() WHERE track_id=$1::uuid`, track.id); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("failure in cooldown candidates=%d err=%v", len(candidates), err)
 	}
 	if _, err := application.database.Exec(`UPDATE track_analyses SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1::uuid`, track.id); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("expired cooldown candidates=%d err=%v", len(candidates), err)
 	}
@@ -110,7 +111,7 @@ func TestPostgreSQLAnalysisCandidatesFollowSnapshotVersionAndFailureCooldown(t *
 	if _, err := application.database.Exec(`UPDATE track_analyses SET attempts=3,analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1::uuid`, track.id); err != nil {
 		t.Fatal(err)
 	}
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("exhausted failure candidates=%d err=%v", len(candidates), err)
 	}
@@ -122,7 +123,7 @@ func TestPostgreSQLAnalysisEndpointsExposeProtectedReadiness(t *testing.T) {
 	doneTrack := insertAnalysisTrack(t, application, rootID, releaseID, groupID, "two.flac")
 	failedTrack := insertAnalysisTrack(t, application, rootID, releaseID, groupID, "three.flac")
 	store := catalog.NewStore(application.database)
-	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 10)
+	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 3 {
 		t.Fatalf("candidate setup = %d, %v", len(candidates), err)
 	}
@@ -176,7 +177,7 @@ func TestPostgreSQLAnalysisTrackAndAlbumGainWaitForPendingTracks(t *testing.T) {
 	}
 	store := catalog.NewStore(application.database)
 	ctx := context.Background()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 3 {
 		t.Fatalf("candidates=%d err=%v", len(candidates), err)
 	}
@@ -231,5 +232,81 @@ func TestPostgreSQLAnalysisTrackAndAlbumGainWaitForPendingTracks(t *testing.T) {
 	}
 	if failed.Status != "failed" || failed.Analysis != nil {
 		t.Fatalf("terminal failure response = %+v", failed)
+	}
+}
+
+func TestPostgreSQLAnalysisCandidateFiltersRespectEligibilityAndOrder(t *testing.T) {
+	application, rootID, groupID, releaseID := newAnalysisDBFixture(t)
+	track := func(name string) string {
+		return insertAnalysisTrack(t, application, rootID, releaseID, groupID, name+".flac").id
+	}
+	pending, done, cooling := track("pending"), track("done"), track("cooling")
+	retry, stale, inflight := track("retry"), track("stale"), track("inflight")
+	outside := track("outside")
+	store := catalog.NewStore(application.database)
+	ctx := t.Context()
+	initial, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	if err != nil || len(initial) != 7 {
+		t.Fatalf("初始候选数 = %d，错误 %v，期望 7", len(initial), err)
+	}
+	byID := make(map[string]catalog.TrackAnalysisCandidate, len(initial))
+	for _, candidate := range initial {
+		byID[candidate.TrackID] = candidate
+	}
+	results := []struct {
+		id     string
+		result catalog.TrackAnalysisResult
+	}{
+		{done, catalog.TrackAnalysisResult{Status: "done", DurationMS: int32Ptr(1000), Waveform: []byte{1}}},
+		{stale, catalog.TrackAnalysisResult{Status: "done", DurationMS: int32Ptr(1000), Waveform: []byte{1}}},
+		{cooling, catalog.TrackAnalysisResult{Status: "failed", FailureCategory: "ffmpeg_exit"}},
+		{retry, catalog.TrackAnalysisResult{Status: "failed", FailureCategory: "ffmpeg_exit"}},
+	}
+	for _, row := range results {
+		if err := store.SaveTrackAnalysis(ctx, byID[row.id], analysis.Version, row.result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := application.database.ExecContext(ctx, `UPDATE tracks SET source_size=source_size+1 WHERE id=$1::uuid`, stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := application.database.ExecContext(ctx, `UPDATE track_analyses SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1::uuid`, retry); err != nil {
+		t.Fatal(err)
+	}
+
+	only := []string{stale, done, inflight, cooling, retry, pending}
+	list := func(filter catalog.AnalysisCandidateFilter) []string {
+		t.Helper()
+		candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(candidates))
+		for _, candidate := range candidates {
+			ids = append(ids, candidate.TrackID)
+		}
+		return ids
+	}
+	baseline := list(catalog.AnalysisCandidateFilter{})
+	wantEligible := []string{pending, retry, stale, inflight, outside}
+	if !slices.Equal(slices.Sorted(slices.Values(baseline)), slices.Sorted(slices.Values(wantEligible))) {
+		t.Fatalf("全库候选 = %v，期望包含 %v", baseline, wantEligible)
+	}
+	for _, test := range []struct {
+		name   string
+		filter catalog.AnalysisCandidateFilter
+		want   []string
+	}{
+		{"仅优先曲目并保持队列顺序", catalog.AnalysisCandidateFilter{Only: only}, []string{stale, inflight, retry, pending}},
+		{"优先曲目排除在途曲目", catalog.AnalysisCandidateFilter{Only: only, Exclude: []string{inflight}}, []string{stale, retry, pending}},
+		{"全库曲目排除在途曲目", catalog.AnalysisCandidateFilter{Exclude: []string{inflight}}, slices.DeleteFunc(slices.Clone(baseline), func(id string) bool {
+			return id == inflight
+		})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := list(test.filter); !slices.Equal(got, test.want) {
+				t.Fatalf("候选 = %v，期望 %v", got, test.want)
+			}
+		})
 	}
 }

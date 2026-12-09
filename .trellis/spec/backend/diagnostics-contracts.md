@@ -23,7 +23,7 @@
 | `proxy` | `enabled`、`scheme` |
 | `update_check` | `enabled`、`forced_off` |
 | `insights` | `enabled` |
-| `runtime` | `os`、`arch`、`go_version`、`environment`、`origin_mode`、`audio_analysis`、`scan_workers`、`ffmpeg_path_custom`、`fpcalc_path_custom`；最后两项为布尔值 |
+| `runtime` | `os`、`arch`、`go_version`、`environment`、`origin_mode`、`audio_analysis`、`scan_workers`、`analysis_workers`、`ffmpeg_path_custom`、`fpcalc_path_custom`；最后两项为布尔值 |
 
 子项读取失败时该项为 null，响应仍为 200，`status.errors` 增加 `features_<子项>_unavailable`。整理模型单独读取失败时仅两个模型字段为 null，子项码为 `curation_model`。管家三个布尔值分别读取，对应子项码为 `steward_members_enabled`、`steward_model_configured`、`steward_has_mcp_token`。
 

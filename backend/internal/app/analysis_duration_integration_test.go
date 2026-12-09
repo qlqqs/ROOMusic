@@ -28,7 +28,7 @@ func TestPostgreSQLAnalysisUpgradeKeepsDoneResultsAndPrioritizesUnanalyzedTracks
 	mustExec(t, application, `UPDATE tracks SET position=CASE WHEN id=$1::uuid THEN 1 WHEN id=$2::uuid THEN 2 ELSE 3 END WHERE source_root_id=$3::uuid`, doneTrack.id, failedTrack.id, rootID)
 	store := catalog.NewStore(application.database)
 	ctx := context.Background()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 3 {
 		t.Fatalf("准备候选：数量=%d，错误=%v", len(candidates), err)
 	}
@@ -73,7 +73,7 @@ func TestPostgreSQLAnalysisUpgradeKeepsDoneResultsAndPrioritizesUnanalyzedTracks
 		t.Fatalf("旧版本的终止失败应重新待分析：%#v", body)
 	}
 
-	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err = store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != 3 {
 		t.Fatalf("升级后候选：数量=%d，错误=%v", len(candidates), err)
 	}
@@ -107,7 +107,7 @@ func TestPostgreSQLAnalysisDisplayDurationsRespectThresholdAndSnapshot(t *testin
 	}
 	store := catalog.NewStore(application.database)
 	ctx := context.Background()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10)
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
 	if err != nil || len(candidates) != len(cases) {
 		t.Fatalf("准备时长候选：数量=%d，错误=%v", len(candidates), err)
 	}
@@ -178,7 +178,7 @@ func TestPostgreSQLAnalysisCorrectsVBRWithoutXingDurationInReleaseHTTP(t *testin
 	}
 	// 扫描完成后才启动 worker，避免空库的 1 分钟等待；仍走真实安全打开、分析与保存路径。
 	worker := playback.NewAnalysisWorker(application.database, nil, analyzer,
-		func(context.Context) (bool, error) { return false, nil }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		func(context.Context) (bool, error) { return false, nil }, 1, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)

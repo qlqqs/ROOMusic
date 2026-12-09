@@ -289,3 +289,4 @@ networks:
 - **升级后应用一直不就绪**：看日志里的数据库迁移提示，按第 3、4 节处理。
 
 `ROOMUSIC_AUDIO_ANALYSIS=off` 可关闭后台音频分析（默认 `on`）；ffmpeg 路径沿用 `ROOMUSIC_FFMPEG_PATH`。
+`ROOMUSIC_AUDIO_ANALYSIS_WORKERS` 设同时分析的曲目数（1–16，默认 1）；正在播放和队列里的曲目总是先分析，扫描期间也照常分析。

@@ -7,12 +7,12 @@
   {
     "method": "*",
     "pattern": "/api",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func39"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
   },
   {
     "method": "*",
     "pattern": "/api/",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func39"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
   },
   {
     "method": "*",

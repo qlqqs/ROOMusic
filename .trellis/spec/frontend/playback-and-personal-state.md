@@ -61,7 +61,7 @@
 
 后端合同见[音频分析合同](../backend/audio-analysis-contracts.md)；界面（波形、信号路径、全屏、设置页）见[播放器规范](./player-design-guidelines.md)。
 
-- 曲目分析：`trackAnalysisQuery(generation, trackId)`，键 `playerKeys.analysis(g, trackId)`；`status=done` 时 `staleTime: Infinity`，`pending/failed` 5 分钟；`retry: false`，读取失败按“没有分析结果”处理、不提示。
+- 曲目分析：`trackAnalysisQuery(generation, trackId)`，键 `playerKeys.analysis(g, trackId)`；`status=done` 时 `staleTime: Infinity`，`pending/failed` 5 分钟；有组件在看且为 `pending` 时每 5 秒重读，`dataUpdateCount` 到 25 后停止（约 2 分钟，2026-12-09）；`retry: false`，读取失败按“没有分析结果”处理、不提示。
   波形进度条与信号路径的响度一行共用这份缓存。电平化增益改由服务端渲染会话选择与施加，前端不再读分析结果算增益。
 - 资料库统计：`catalogKeys.stats(g)`，在 `catalog` 前缀下，随 catalog 整体失效刷新。分析进度：`libraryKeys.analysisProgress(g)`，`running`/`waiting_for_scan` 时每 60 秒轮询（页面隐藏时暂停）。
 - **播放设置**属于播放区（服务端），快照的 `settings` 是正在控制的播放区的设置；`setPlaybackSettings(patch)` 发 `set_settings`，`headroom` 总是整对象发送。
