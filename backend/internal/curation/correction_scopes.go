@@ -30,7 +30,40 @@ func fillMembers(item FillItem) []string {
 	return ids
 }
 
+// ProjectReleaseScopes 在发行页的同一快照中复用目录事实，按各自的规则生成修正和本地整理项。
+func ProjectReleaseScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, version int16) error {
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
+	rows, err := tx.QueryContext(ctx, `SELECT unnest($1::uuid[]) UNION SELECT unnest(s.release_ids)
+ FROM curation_correction_scopes s WHERE s.release_ids && $1::uuid[]`, ids)
+	if err != nil {
+		return err
+	}
+	members, err := correctionIDs(rows)
+	if err != nil {
+		return err
+	}
+	data, err := readLocalScopeData(ctx, tx, members, entries)
+	if err != nil {
+		return err
+	}
+	items, err := fillItemsForScopes(ctx, tx, data.scopes(members, true), nil)
+	if err != nil {
+		return err
+	}
+	if err := projectCorrectionItems(ctx, tx, members, data.entries, items); err != nil {
+		return err
+	}
+	for id := range entries {
+		entries[id] = data.entries[id]
+	}
+	if err := ReopenNoResultItems(ctx, tx, ids, version); err != nil {
+		return err
+	}
+	return projectLocalScopes(ctx, tx, members, data.scopes(members, false))
+}
+
 func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) error {
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
 	// 页投影传入同一可重复读快照中的证据。单独投影在目录写锁内重读，兼容读已提交事务。
 	if entries == nil {
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
@@ -111,35 +144,57 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 		if err != nil {
 			return err
 		}
-		before, err = catalog.LoadCurationEvidence(ctx, tx, clueIDs)
+		var missing []string
+		for _, id := range clueIDs {
+			if _, ok := entries[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		before, err = catalog.LoadCurationEvidence(ctx, tx, missing)
 		if err != nil {
 			return err
 		}
+		maps.Copy(before, entries)
 	}
+	type scopeUpdate struct {
+		Key string `json:"key"`
+		scopeState
+	}
+	var removed []string
+	updates := make([]scopeUpdate, 0, len(changes))
 	for _, key := range changes {
-		item, exists := current[key]
-		if !exists {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE directory_key=$1`, key); err != nil {
-				return err
-			}
-			continue
+		if item, ok := current[key]; ok {
+			updates = append(updates, scopeUpdate{key, item})
+		} else {
+			removed = append(removed, key)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version) VALUES($1,$2,$3,$4)
+	}
+	if len(removed) > 0 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE directory_key=ANY($1::text[])`, removed); err != nil {
+			return err
+		}
+	}
+	if len(updates) > 0 {
+		batch, err := json.Marshal(updates)
+		if err != nil {
+			return err
+		}
+		const input = `jsonb_to_recordset($1::jsonb) AS item(key text,members uuid[],digest text)`
+		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version)
+ SELECT key,members,digest,$2 FROM `+input+` ORDER BY key COLLATE "C"
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
  verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
- WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, key, item.Members, item.Digest, FillVerifyVersion)
+ WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, batch, FillVerifyVersion)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET release_ids=$2 WHERE directory_key=$1 AND release_ids<>$2`, key, item.Members)
-		if err != nil {
+		// 仅成员变化时沿用现有核对结果和领取状态。
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes s SET release_ids=item.members
+ FROM `+input+` WHERE s.directory_key=item.key AND s.release_ids<>item.members`, batch); err != nil {
 			return err
 		}
 	}
-	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
-		return err
-	}
-	if err := governance.RefreshFieldLayers(ctx, tx, slices.Sorted(maps.Keys(changed))); err != nil {
+	if err := refreshCorrectionFields(ctx, tx, owners, slices.Sorted(maps.Keys(changed))); err != nil {
 		return err
 	}
 	if len(clueIDs) == 0 {
@@ -159,37 +214,43 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 
 // PruneCorrectionScopes 在最后一个成员也已不可见时撤下该范围和依赖它的操作。
 func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
+	const obsolete = `NOT EXISTS(SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`
+	var pending bool
+	if err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_scopes WHERE `+obsolete+`)`).Scan(&pending); err != nil || !pending {
+		return err
+	}
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
-	members, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes
- WHERE NOT EXISTS(SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))`)
+	rows, err := tx.QueryContext(ctx, `DELETE FROM curation_correction_scopes WHERE `+obsolete+` RETURNING coalesce(operation_id::text,''),to_json(release_ids)`)
 	if err != nil {
 		return err
 	}
-	changed, err := correctionIDs(members)
-	if err != nil {
+	var owners, changed []string
+	defer rows.Close()
+	for rows.Next() {
+		var owner string
+		var raw []byte
+		var members []string
+		if err := rows.Scan(&owner, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &members); err != nil {
+			return err
+		}
+		owners = append(owners, owner)
+		changed = append(changed, members...)
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `WITH removed AS (
- DELETE FROM curation_correction_scopes WHERE NOT EXISTS (SELECT FROM curation_eligible_releases WHERE id=ANY(release_ids))
- RETURNING operation_id) SELECT operation_id::text FROM removed WHERE operation_id IS NOT NULL`)
-	if err != nil {
-		return err
-	}
-	owners, err := correctionIDs(rows)
-	if err != nil {
-		return err
-	}
-	if err := refreshCorrectionFieldOwners(ctx, tx, owners, ""); err != nil {
-		return err
-	}
-	if err := governance.RefreshFieldLayers(ctx, tx, changed); err != nil {
+	if err := refreshCorrectionFields(ctx, tx, owners, changed); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -209,47 +270,48 @@ func correctionIDs(rows *sql.Rows) ([]string, error) {
 }
 
 // 范围换轮或撤销后，旧操作涉及的发行和曲目也需要重算。
-func refreshCorrectionFieldOwners(ctx context.Context, tx *sql.Tx, owners []string, release string) error {
-	owners = slices.DeleteFunc(owners, func(s string) bool { return s == "" })
+func correctionFieldOwners(ctx context.Context, tx *sql.Tx, owners []string) (governance.FieldChanges, error) {
+	var changes governance.FieldChanges
+	owners = slices.DeleteFunc(owners, func(id string) bool { return id == "" })
 	if len(owners) == 0 {
-		return nil
+		return changes, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT v.release_id::text,coalesce(v.track_id::text,'')
- FROM curation_correction_values v WHERE v.operation_id=ANY($1::uuid[])
- AND ($2='' OR v.release_id=nullif($2,'')::uuid) ORDER BY 1,2`, owners, release)
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release_id,coalesce(track_id::text,''),field
+    FROM curation_correction_values WHERE operation_id=ANY($1::uuid[]) AND withdrawn_by IS NULL`, owners)
+	if err != nil {
+		return changes, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var release, track, field string
+		if err := rows.Scan(&release, &track, &field); err != nil {
+			return changes, err
+		}
+		if IsRoleCreditField(field) {
+			field = "role_credits"
+		}
+		changes.Add(release, track, field)
+	}
+	return changes, rows.Err()
+}
+
+func refreshCorrectionFields(ctx context.Context, tx *sql.Tx, owners, releases []string) error {
+	changes, err := correctionFieldOwners(ctx, tx, owners)
 	if err != nil {
 		return err
 	}
-	releaseIDs, trackIDs := map[string]bool{}, map[string]bool{}
-	for rows.Next() {
-		var id, t string
-		if err = rows.Scan(&id, &t); err != nil {
-			rows.Close()
-			return err
-		}
-		releaseIDs[id] = true
-		if t != "" {
-			trackIDs[t] = true
-		}
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	changes.Releases = append(changes.Releases, releases...)
+	return publishCorrectionFields(ctx, tx, changes)
+}
+
+func publishCorrectionFields(ctx context.Context, tx *sql.Tx, changes governance.FieldChanges) error {
+	if err := changes.Refresh(ctx, tx); err != nil {
 		return err
 	}
-	for _, id := range slices.Sorted(maps.Keys(releaseIDs)) {
-		if err = governance.RefreshReleaseFields(ctx, tx, id); err != nil {
-			return err
-		}
-		if err = refreshFieldArtistLinks(ctx, tx, id, "", nil); err != nil {
-			return err
-		}
+	if len(changes.ArtistReleases) == 0 {
+		return nil
 	}
-	for _, id := range slices.Sorted(maps.Keys(trackIDs)) {
-		if err = governance.RefreshTrackFields(ctx, tx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return refreshFieldArtistLinks(ctx, tx, changes.ArtistReleases, "", nil)
 }
 
 type CorrectionClaim struct {
@@ -282,63 +344,73 @@ func (w *Writer) ReadyCorrections(ctx context.Context, now time.Time, occupied [
 }
 
 func (w *Writer) ClaimCorrections(ctx context.Context, run string, claims []CorrectionClaim) ([]FillItem, error) {
-	var out []FillItem
-	for _, claim := range claims {
-		item, err := w.claimCorrection(ctx, run, claim)
+	if len(claims) == 0 {
+		return nil, nil
+	}
+	// 快照内一次读取整批的目录、原始标签和旧答案。写回时仍在目录锁内复核。
+	snapshot, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer snapshot.Rollback()
+	var members []string
+	for _, c := range claims {
+		members = append(members, c.Releases...)
+	}
+	items, err := loadFillScopes(ctx, snapshot, members, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]FillItem, len(items))
+	for _, item := range items {
+		byKey[item.ID] = item
+	}
+	var ready []FillItem
+	var keys, digests, changed []string
+	for _, c := range claims {
+		item, ok := byKey[c.Key]
+		if !ok || item.Digest != c.Digest || !slices.Equal(fillMembers(item), c.Releases) {
+			changed = append(changed, c.Releases...)
+			continue
+		}
+		item.Previous, err = previousCorrection(ctx, snapshot, item)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
-			if len(out) > 0 || item != nil {
-				err = errors.Join(err, w.ReleaseCorrections(context.WithoutCancel(ctx), run))
-			}
 			return nil, err
 		}
-		if item != nil {
-			out = append(out, *item)
-		}
+		ready = append(ready, item)
+		keys, digests = append(keys, c.Key), append(digests, c.Digest)
 	}
-	return out, nil
-}
-
-func (w *Writer) claimCorrection(ctx context.Context, run string, c CorrectionClaim) (*FillItem, error) {
-	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err := snapshot.Commit(); err != nil {
+		return nil, err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	// 先等目录写入提交，再取证和领取，避免用等待前的旧快照更新范围。
-	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
-		return nil, err
-	}
-	items, err := loadFillScopes(ctx, tx, c.Releases, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	idx := slices.IndexFunc(items, func(i FillItem) bool { return i.ID == c.Key && i.Digest == c.Digest })
-	if idx < 0 {
-		if err = projectCorrectionItems(ctx, tx, c.Releases, nil, items); err != nil {
+	if len(changed) > 0 {
+		if err := ProjectCorrectionScopes(ctx, tx, changed, nil); err != nil {
 			return nil, err
 		}
-		return nil, tx.Commit()
 	}
-	var key string
-	err = tx.QueryRowContext(ctx, `WITH claimed_waiting AS (
- UPDATE curation_correction_scopes SET status='in_progress',run_id=$3,claimed_at=now()
- WHERE directory_key=$1 AND source_digest=$2 AND status='waiting' RETURNING directory_key
-), claimed_redo AS (
- UPDATE curation_correction_scopes SET run_id=$3,claimed_at=now()
- WHERE directory_key=$1 AND source_digest=$2 AND run_id IS NULL AND `+correctionRedoPending+` RETURNING directory_key
-)
- SELECT directory_key FROM claimed_waiting UNION ALL SELECT directory_key FROM claimed_redo`, c.Key, c.Digest, run).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	rows, err := tx.QueryContext(ctx, `UPDATE curation_correction_scopes s SET
+ status=CASE WHEN status='waiting' THEN 'in_progress' ELSE status END, run_id=$3,claimed_at=now()
+ FROM unnest($1::text[],$2::text[]) p(key,digest)
+ WHERE s.directory_key=p.key AND s.source_digest=p.digest AND `+correctionReady+` RETURNING directory_key`, keys, digests, run)
 	if err != nil {
 		return nil, err
 	}
-	items[idx].Previous, err = previousCorrection(ctx, tx, items[idx])
+	claimed, err := correctionIDs(rows)
 	if err != nil {
 		return nil, err
 	}
-	return &items[idx], tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ready, func(item FillItem) bool { return !slices.Contains(claimed, item.ID) }), nil
 }
 
 func previousCorrection(ctx context.Context, tx *sql.Tx, item FillItem) (map[FillSlot][]FillCheck, error) {

@@ -73,6 +73,9 @@ func (w *Writer) WithdrawModelLink(ctx context.Context, tx *sql.Tx, releaseID, k
 
 // LockEditionReview 与人工选版使用相同的锁序，在验证取证快照前锁定目录和发行。
 func (w *Writer) LockEditionReview(ctx context.Context, tx *sql.Tx, id string) error {
+	if w.matchTransaction != nil {
+		ctx = w.matchTransaction.withWriteLock(ctx)
+	}
 	_, err := governance.LockAutoRelease(ctx, tx, id)
 	return err
 }

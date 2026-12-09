@@ -1154,6 +1154,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, `DELETE FROM curation_redo_runs WHERE id='d1550000-0000-4000-8000-000000000001'`)
 			}
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 176 && !strings.Contains(s2.Structure["function/catalog_refresh_attention(ids uuid[])"], "':attention:'") {
+				t.Fatal("0176 回退到 0175 后，关注项刷新函数未恢复逐发行取锁")
+			}
 			if m.Version == 135 {
 				assertNumberedArtworkRollbackState(t, db, "folder", false)
 				assertCorrectionMigrationConstraint(t, db, numberedArtworkRollbackFixture, "23514")

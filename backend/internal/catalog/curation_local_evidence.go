@@ -37,10 +37,11 @@ func LocalDirectoryPeers(ctx context.Context, q Queryer, ids []string) ([]string
  SELECT DISTINCT root_id,CASE WHEN strpos(dir,'/')>0 THEN regexp_replace(dir,'/[^/]+$','') END AS parent,dir
  FROM audio WHERE release_id=ANY($1::uuid[])
  ), peers AS (
- SELECT a.release_id FROM audio a JOIN wanted w USING(root_id,dir) WHERE a.dir<>''
+ SELECT a.release_id FROM audio a JOIN wanted w ON a.root_id=w.root_id AND md5(a.dir)=md5(w.dir) AND a.dir=w.dir WHERE a.dir<>''
  UNION SELECT a.release_id FROM audio a JOIN (SELECT DISTINCT root_id,parent FROM wanted WHERE parent IS NOT NULL) w
- ON a.root_id=w.root_id AND strpos(a.dir,'/')>0 AND regexp_replace(a.dir,'/[^/]+$','')=w.parent)
- SELECT id::text FROM curation_eligible_releases WHERE id IN (SELECT release_id FROM peers) OR id=ANY($1::uuid[]) ORDER BY id`, ids)
+ ON a.root_id=w.root_id AND strpos(a.dir,'/')>0 AND md5(regexp_replace(a.dir,'/[^/]+$',''))=md5(w.parent) AND regexp_replace(a.dir,'/[^/]+$','')=w.parent)
+ SELECT e.id::text FROM (SELECT release_id FROM peers UNION SELECT unnest($1::uuid[])) p
+ JOIN curation_eligible_releases e ON e.id=p.release_id ORDER BY e.id`, ids)
 	if err != nil {
 		return nil, err
 	}

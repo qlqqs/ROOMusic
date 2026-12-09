@@ -211,14 +211,17 @@ complete and successful.
   名称/校验和漂移一律失败。迁移文件不得包含 `COMMIT`、`ROLLBACK` 或依赖事务外
   执行的语句。
 
-以下迁移各自定义推荐数据的升级和降级边界。
+以下迁移记录推荐数据与关注项刷新的升级和降级边界。
 
 | 迁移 | 上行 | 下行 |
 | --- | --- | --- |
 | `0173_track_embedding_tags` | 在 `track_embeddings` 增加可空 `tags`、`tags_version` 及编码长度约束 | 移除新增列与约束，保留旧向量表 |
 | `0174_play_skips` | 增加 `play_skips` 及用户时间索引 | 删除跳过表与记录 |
 | `0175_daily_mix` | 增加 `recommendation_settings`（默认关闭）、`daily_mixes` 与 `personal_playlists.system_kind` 及其唯一索引 | 删除系统歌单及其条目、类别索引与列，删除每日结果和设置表，保留普通歌单 |
-| `0182_read_background` | 加入读取版本与提交发布触发器、队列分类版本、合并巡检记录、待办运行标识及索引 | 删除本版派生数据、版本机制与索引，保留业务记录 |
+| `0176_attention_lock_buckets` | 关注项刷新按发行编号散列，同一 schema 内按桶号升序取事务锁，最多 1024 把 | 恢复 0162 逐发行取锁的函数定义 |
+| `0177_catalog_query_indexes` | 补齐操作子表、曲目引用等外键索引与查询索引；修正值视图直接输出发行编号；`track_effective` 不聚合歌词；六个关注项来源改为语句级触发器 | 删除新增索引，恢复 0176 的视图、触发器与刷新函数 |
+| `0178_queue_projection_indexes` | 增加人工请求队列、操作回溯（无批次与非程序批次）与已完成扫描时间的部分索引 | 删除这四个索引 |
+| `0179_read_background` | 加入读取版本与提交发布触发器、队列分类版本、合并巡检记录、待办运行标识及索引 | 删除本版派生数据、版本机制与索引，保留业务记录 |
 
 往返由 `backend/internal/platform/postgres/migrations_rollback_integration_test.go` 覆盖。字段和用途见[后台音频分析合同](./audio-analysis-contracts.md)、[播放历史合同](./listening-contracts.md)与[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 

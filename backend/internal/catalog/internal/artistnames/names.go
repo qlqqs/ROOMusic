@@ -54,25 +54,41 @@ func Protect(ctx context.Context, q interface {
 		}
 		variants = append(variants, names...)
 	}
+	args := []any{variants, replaced}
+	longKeyMatches, longSearchMatches := "", ""
+	if len(longKeys) > 0 {
+		args = append(args, longKeys)
+		longKeyMatches = ` UNION ALL SELECT k.id,k.normalized_key,k.initial_artist_id FROM unnest($3::text[]) w(name) JOIN artist_name_keys k
+ ON md5(replace(k.normalized_key,' ',''))=md5(w.name) AND replace(k.normalized_key,' ','')=w.name WHERE k.normalization_version=1`
+		longSearchMatches = ` UNION ALL SELECT artist_id,original_value FROM unnest($3::text[]) w(name) JOIN artist_search_names s
+ ON md5(replace(s.normalized_value,' ',''))=md5(w.name) AND replace(s.normalized_value,' ','')=w.name WHERE s.manual_alias_id IS NULL`
+	}
 	rows, err := q.QueryContext(ctx, `WITH lookup AS (SELECT unnest($1::text[]) AS name),
  matching AS (
- SELECT k.id,k.normalized_key,k.initial_artist_id FROM lookup w JOIN artist_name_keys k ON k.key_hash=sha256(convert_to(w.name,'UTF8')) AND k.normalized_key=w.name
- UNION ALL SELECT k.id,k.normalized_key,k.initial_artist_id FROM artist_name_keys k WHERE k.normalization_version=1 AND replace(k.normalized_key,' ','')=ANY($2::text[])
- ), linked AS (
- SELECT coalesce(o.redirect_artist_id,l.object_id) artist_id FROM external_links l LEFT JOIN artist_overrides o ON o.artist_id=l.object_id
- WHERE l.source='musicbrainz' AND l.object_type='artist'
- )
- SELECT k.normalized_key FROM matching k LEFT JOIN artist_name_bindings b ON b.key_id=k.id
+ SELECT k.id,k.normalized_key,k.initial_artist_id FROM lookup w JOIN artist_name_keys k
+ ON k.key_hash=sha256(convert_to(w.name,'UTF8')) AND k.normalized_key=w.name`+longKeyMatches+`
+ ), keys AS (
+ SELECT k.id,k.normalized_key,coalesce(o.redirect_artist_id,b.artist_id,k.initial_artist_id) AS artist_id
+ FROM matching k LEFT JOIN artist_name_bindings b ON b.key_id=k.id
  LEFT JOIN artist_overrides o ON o.artist_id=coalesce(b.artist_id,k.initial_artist_id)
- WHERE EXISTS(SELECT FROM artist_names n JOIN artist_credits c ON c.name_id=n.id
+ ), names AS (
+ SELECT s.artist_id,s.original_value FROM lookup w JOIN artist_search_names s ON md5(s.normalized_value)=md5(w.name)
+ AND s.manual_alias_id IS NULL AND s.normalized_value=w.name`+longSearchMatches+`
+ ), wanted AS (SELECT artist_id FROM keys UNION SELECT artist_id FROM names),
+ sources AS (
+ SELECT w.artist_id,w.artist_id AS source_id FROM wanted w
+ WHERE NOT EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=w.artist_id AND o.redirect_artist_id IS NOT NULL)
+ UNION ALL SELECT w.artist_id,o.artist_id FROM wanted w JOIN artist_overrides o ON o.redirect_artist_id=w.artist_id
+ ), linked AS (
+ SELECT DISTINCT s.artist_id FROM sources s JOIN external_links l
+ ON l.source='musicbrainz' AND l.object_type='artist' AND l.object_id=s.source_id
+ )
+ SELECT k.normalized_key FROM keys k WHERE EXISTS(SELECT FROM artist_names n JOIN artist_credits c ON c.name_id=n.id
  LEFT JOIN tracks t ON t.id=c.track_id LEFT JOIN media m ON m.id=t.medium_id
  WHERE n.key_id=k.id AND c.role IN ('release_artist','album_artist','track_artist')
- AND coalesce(c.release_id,m.release_id)<>ALL(coalesce($3::uuid[],'{}')))
- OR EXISTS(SELECT FROM linked l WHERE l.artist_id=coalesce(o.redirect_artist_id,b.artist_id,k.initial_artist_id))
- UNION SELECT s.original_value FROM lookup w JOIN artist_search_names s ON md5(s.normalized_value)=md5(w.name)
- AND s.manual_alias_id IS NULL AND s.normalized_value=w.name JOIN linked l USING(artist_id)
- UNION SELECT s.original_value FROM linked l JOIN artist_search_names s USING(artist_id)
- WHERE s.manual_alias_id IS NULL AND replace(s.normalized_value,' ','')=ANY($2::text[])`, variants, longKeys, replaced)
+ AND coalesce(c.release_id,m.release_id)<>ALL(coalesce($2::uuid[],'{}')))
+ OR k.artist_id IN (SELECT artist_id FROM linked)
+ UNION SELECT s.original_value FROM names s JOIN linked USING(artist_id)`, args...)
 	if err != nil {
 		return nil, err
 	}

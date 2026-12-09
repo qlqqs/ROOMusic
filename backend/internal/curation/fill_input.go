@@ -225,6 +225,10 @@ func loadFillScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[s
 	if err != nil {
 		return nil, err
 	}
+	return fillItemsForScopes(ctx, tx, scopes, seeds)
+}
+
+func fillItemsForScopes(ctx context.Context, tx *sql.Tx, scopes []localAlbum, seeds map[string]fillSample) ([]FillItem, error) {
 	var members []string
 	for _, a := range scopes {
 		members = append(members, a.ReleaseIDs...)
@@ -279,11 +283,16 @@ func loadFillScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[s
 
 func scanArtists(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT ON (target) target::text,names FROM (
- SELECT coalesce(c.release_id,c.track_id) target,c.role,jsonb_agg(n.spelling ORDER BY c.position,c.id) names
+ SELECT c.release_id target,c.role,jsonb_agg(n.spelling ORDER BY c.position,c.id) names
  FROM artist_credits c JOIN artist_names n ON n.id=c.name_id
- WHERE c.layer='scan' AND (c.release_id=ANY($1::uuid[]) AND c.role IN ('album_artist','release_artist')
- OR c.role='track_artist' AND c.track_id IN (SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=ANY($1)))
- GROUP BY target,c.role) credits ORDER BY target,role`, ids)
+ WHERE c.layer='scan' AND c.release_id=ANY($1::uuid[]) AND c.role IN ('album_artist','release_artist')
+ GROUP BY c.release_id,c.role
+ UNION ALL
+ SELECT c.track_id,c.role,jsonb_agg(n.spelling ORDER BY c.position,c.id)
+ FROM media m JOIN tracks t ON t.medium_id=m.id JOIN artist_credits c ON c.track_id=t.id
+ JOIN artist_names n ON n.id=c.name_id
+ WHERE c.layer='scan' AND c.role='track_artist' AND m.release_id=ANY($1::uuid[])
+ GROUP BY c.track_id,c.role) credits ORDER BY target,role`, ids)
 	if err != nil {
 		return nil, err
 	}

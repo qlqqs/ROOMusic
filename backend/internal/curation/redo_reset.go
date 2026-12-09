@@ -38,6 +38,7 @@ func (r *RedoRunner) advanceReset(ctx context.Context, tx *sql.Tx, row *redoRow)
 		return false, err
 	}
 	if len(batch) == 0 {
+		*row.Stages[row.StageIndex].Remaining = 0
 		if err := snapshotRedoPersonal(ctx, tx); err != nil {
 			return false, err
 		}
@@ -65,14 +66,25 @@ func (r *RedoRunner) advanceReset(ctx context.Context, tx *sql.Tx, row *redoRow)
 			return false, err
 		}
 	}
+	corrections := new(correctionRevertBatch)
 	for _, op := range batch {
+		// 其他种类的撤销可能读取当前投影；先发布前面连续的模型修正。
+		if op.Type != correctionMode && len(corrections.fields.Releases) > 0 {
+			if err := corrections.publish(ctx, tx); err != nil {
+				return false, err
+			}
+			corrections = new(correctionRevertBatch)
+		}
 		if op.Type == "artist_split" || op.Type == "model_correction_withdrawal" {
 			row.recordResetFailure(op.Type, "not_revertible")
 			continue
 		}
-		if err := r.revertResetItem(ctx, tx, row, op); err != nil {
+		if err := r.revertResetItem(ctx, tx, row, op, corrections); err != nil {
 			return false, err
 		}
+	}
+	if err := corrections.publish(ctx, tx); err != nil {
+		return false, err
 	}
 	if structural {
 		if err := restoreRedoPersonal(ctx, tx); err != nil {
@@ -84,20 +96,21 @@ func (r *RedoRunner) advanceReset(ctx context.Context, tx *sql.Tx, row *redoRow)
  'cursor_time',$2::timestamptz,'cursor_id',$3::uuid) WHERE id=$1`, row.ID, last.CreatedAt, last.ID); err != nil {
 		return false, err
 	}
-	var remaining int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+freshResetCandidates, row.ID).Scan(&remaining); err != nil {
-		return false, err
-	}
-	row.Stages[row.StageIndex].Remaining = &remaining
+	remaining := row.Stages[row.StageIndex].Remaining
+	*remaining = max(0, *remaining-len(batch))
 	return false, nil
 }
 
-func (r *RedoRunner) revertResetItem(ctx context.Context, tx *sql.Tx, row *redoRow, op operations.RevertCandidate) error {
+func (r *RedoRunner) revertResetItem(ctx context.Context, tx *sql.Tx, row *redoRow, op operations.RevertCandidate, corrections *correctionRevertBatch) error {
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT redo_item"); err != nil {
 		return err
 	}
 	spec, execute, err := r.reverter.revertOperation(row.actor, row.ID, "", op)
+	previousFields := corrections.fields
 	if err == nil {
+		if kind, ok := r.reverter.kinds[op.Type].(CorrectionOperations); ok {
+			execute = operations.RevertExecutor(batchCorrectionOperations{kind, corrections}, op.ID)
+		}
 		spec.BatchID = row.ID
 		var result operations.Result
 		var after func()
@@ -110,6 +123,7 @@ func (r *RedoRunner) revertResetItem(ctx context.Context, tx *sql.Tx, row *redoR
 		}
 	}
 	if err != nil {
+		corrections.fields = previousFields
 		if ctx.Err() != nil || errors.Is(err, operations.ErrUnavailable) {
 			return err
 		}

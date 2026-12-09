@@ -4,7 +4,7 @@ import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, MenuButton, Skeleton, StatusTag, useMutationToast } from "../../../shared/ui";
 import { matchConflictText } from "../curation-text";
-import { useRefillCorrection, useReleaseCorrections, useRevertCorrections } from "../hooks/use-corrections";
+import { useRefillCorrection, useReleaseCorrections, useRevertAllCorrections, useRevertCorrections } from "../hooks/use-corrections";
 import { useUndoDismissal } from "../hooks/use-match-decisions";
 import { useRelaxedMatchCounts, useRelaxedRevert, useReleaseRelaxedMatch } from "../hooks/use-relaxed-matches";
 import type { RelaxedScope } from "../api/decoders";
@@ -143,15 +143,16 @@ export function ReleaseRelaxedMatch({ releaseId, refresh }: { releaseId: string;
 
 /**
  * 已处理筛到模型修正或放宽匹配时列表上方的“⋯”：撤销全部模型修正，或撤销全部（只撤发行存疑的）放宽匹配。
- * 沿用原来的确认框与分段撤销的进度。
+ * 两种都分段撤销：确认框里显示进度，中断后可以继续，做完在顶部提示结果。
  */
 export function CurationBulkMenu({ category, refresh }: { category: "corrected" | "relaxed"; refresh: () => void }) {
   const m = useMessages(curationMessages);
-  const corrections = useRevertCorrections(refresh);
+  const corrections = useRevertAllCorrections(refresh);
   const counts = useRelaxedMatchCounts();
   const relaxed = useRelaxedRevert(refresh);
   const [target, setTarget] = useState<"corrections" | RelaxedScope | null>(null);
   const data = counts.data;
+  const state = corrections.state;
   const actions =
     category === "corrected"
       ? [
@@ -161,7 +162,6 @@ export function CurationBulkMenu({ category, refresh }: { category: "corrected" 
             danger: true,
             onSelect: () => {
               corrections.reset();
-              corrections.renew();
               setTarget("corrections");
             },
           },
@@ -182,23 +182,28 @@ export function CurationBulkMenu({ category, refresh }: { category: "corrected" 
   }
   return (
     <div className={styles.bulk}>
-      {corrections.isSuccess && target === null ? <RevertResult reverted={corrections.data.data.reverted} skipped={corrections.data.data.skipped} /> : null}
+      {corrections.state.phase === "done" ? <RevertResult reverted={corrections.state.count} atLeast={corrections.state.atLeast} skipped={corrections.state.skipped} /> : null}
       <RelaxedRevertResult state={relaxed.state} />
       <MenuButton label={category === "corrected" ? m.bulkCorrections : m.bulkRelaxed} iconOnly icon={<MoreHorizontal size={18} />} actions={actions} />
       <ConfirmDialog
-        open={target === "corrections"}
+        open={target === "corrections" && (state.phase === "idle" || state.phase === "running" || state.phase === "interrupted")}
         title={m.revertAllCorrectionsQuestion}
-        confirmLabel={m.revert}
-        pending={corrections.isPending}
-        error={corrections.isError ? <FailureNotice error={corrections.error} context="write" /> : undefined}
-        onConfirm={() => corrections.mutate({ scope: "all" }, { onSuccess: () => setTarget(null) })}
+        confirmLabel={state.phase === "interrupted" ? m.continueRevert : m.revert}
+        pending={state.phase === "running"}
+        error={state.phase === "interrupted" ? <FailureNotice error={state.error} context="write" title={m.revertedCorrectionsPartial(state.count)} /> : undefined}
+        onConfirm={state.phase === "interrupted" ? corrections.resume : () => corrections.start({ scope: "all" })}
         onCancel={() => {
           setTarget(null);
-          if (!corrections.isPending) corrections.reset();
+          if (state.phase !== "running") corrections.reset();
         }}
       >
         <p>{m.revertAllCorrectionsBody}</p>
         <p className={styles.muted}>{m.ignoreNoteLibrary}</p>
+        {state.phase === "running" ? (
+          <p role="status" aria-live="polite">
+            {m.revertedCorrectionsProgress(state.count)}
+          </p>
+        ) : null}
       </ConfirmDialog>
       <RelaxedRevertDialog
         target={target === "corrections" ? null : target}

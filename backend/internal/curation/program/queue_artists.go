@@ -11,7 +11,7 @@ import (
 func (w *Worker) creditedTargets(ctx context.Context, field string, ids []string) ([]string, error) {
 	query := curation.ArtistReleaseCreditsForIDsSQL + `SELECT DISTINCT release_id FROM credits ORDER BY release_id`
 	if field == "release_id" {
-		query = curation.ArtistReleaseCreditsSQL + `SELECT DISTINCT artist_id FROM credits WHERE release_id=ANY($1::uuid[]) ORDER BY artist_id`
+		query = "WITH " + catalog.CurationReleaseCreditsCTE("SELECT unnest($1::uuid[])") + `SELECT DISTINCT artist_id FROM credits ORDER BY artist_id`
 	}
 	rows, err := w.db.QueryContext(ctx, query, ids)
 	if err != nil {
@@ -81,9 +81,14 @@ func (w *Worker) refreshArtists(ctx context.Context, selected []string) error {
 		page, err := w.projectArtistPage(ctx, tx, pageSQL, providers, args...)
 		if err != nil {
 			tx.Rollback()
+			if retrySnapshot(err) {
+				continue
+			}
 			return err
 		}
-		if err = tx.Commit(); err != nil {
+		if err = tx.Commit(); retrySnapshot(err) {
+			continue
+		} else if err != nil {
 			return err
 		}
 		if len(selected) > 0 || len(page) < pageSize {

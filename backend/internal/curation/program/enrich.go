@@ -267,7 +267,10 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 		return "", "", nil, errArtistCreditUnconfirmed
 	}
 	out.trackRequests, out.releaseFields, out.snapshotID = p.tracks, p.fields, p.snapshotID
-	group, err = writeMatch(ctx, w.db, w.writer, p, u.write, nil)
+	err = u.writeFields(ctx, func(ctx context.Context, writer *curation.Writer, step matchStep) error {
+		group, err = writeMatch(ctx, writer, p, step, nil)
+		return err
+	})
 	if m.Level == "artist" && (failureCode(err) == "occupied" || failureCode(err) == "suppressed") {
 		return "", "", nil, errArtistCreditUnconfirmed
 	}
@@ -393,7 +396,17 @@ func planMatch(ctx context.Context, db operations.Queryer, e catalog.CurationEvi
 
 type matchStep func(context.Context, string, func(batch, key string) error) error
 
-func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Writer, p matchWritePlan, write matchStep, opIDs *[]string) (string, error) {
+func writeMatch(ctx context.Context, writer *curation.Writer, p matchWritePlan, write matchStep, opIDs *[]string) (string, error) {
+	var group string
+	err := writer.MatchWrite(ctx, operations.Origin{}, "", func(tx *sql.Tx, scoped *curation.Writer) error {
+		var err error
+		group, err = applyMatchPlan(ctx, tx, scoped, p, write, opIDs)
+		return err
+	})
+	return group, err
+}
+
+func applyMatchPlan(ctx context.Context, db *sql.Tx, writer *curation.Writer, p matchWritePlan, write matchStep, opIDs *[]string) (string, error) {
 	e, plan, request := p.evidence, p.group, p.links
 	record := func(id string) {
 		if opIDs != nil && id != "" {
@@ -460,6 +473,15 @@ func writeMatch(ctx context.Context, db operations.Queryer, writer *curation.Wri
 }
 
 func writeMatchFields(ctx context.Context, writer *curation.Writer, p matchWritePlan, request curation.LinkRequest, write matchStep, record func(string)) error {
+	if len(p.fields) == 0 && len(p.tracks) == 0 {
+		return nil
+	}
+	return writer.MatchFields(ctx, func(ctx context.Context, writer *curation.Writer) error {
+		return applyMatchFields(ctx, writer, p, request, write, record)
+	})
+}
+
+func applyMatchFields(ctx context.Context, writer *curation.Writer, p matchWritePlan, request curation.LinkRequest, write matchStep, record func(string)) error {
 	if p.snapshotID != "" {
 		return writeSnapshotFields(ctx, writer, p, request, write, record)
 	}

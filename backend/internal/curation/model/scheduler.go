@@ -231,12 +231,13 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 			return false, err
 		}
 	}
-	excluded, err := s.writer.ConflictingModelItems(ctx, occupied, now)
-	if err != nil {
-		return false, err
-	}
 	var w *modelWork
 	if !progress.correctionsOnly {
+		var excluded []string
+		excluded, err = s.writer.ConflictingModelItems(ctx, occupied, now)
+		if err != nil {
+			return false, err
+		}
 		w, err = s.nextWork(ctx, actor, progress, now, excluded)
 	}
 	if err == nil && (w == nil || w.queueKind == string(Rejudge)) && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {

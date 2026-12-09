@@ -3,6 +3,11 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"maps"
+	"slices"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
 // MarkMissingSourcesWithFeedback 保持全根一个终态事务；核心更新和变更记账各按 256 行处理。
@@ -42,25 +47,27 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 	}); err != nil {
 		return err
 	}
+	releases := map[string]bool{}
 	var after string
 	for {
 		// 键集推进避免从头跳过已处理曲目；每批至多保留 256 个 ID 以刷新搜索可见性。
 		rows, err := tx.QueryContext(ctx, `WITH batch AS (
    SELECT id `+missing+` AND ($4::uuid IS NULL OR id>$4::uuid) ORDER BY id LIMIT 256
   ), changed AS (
-   UPDATE tracks SET source_status='missing' WHERE id IN (SELECT id FROM batch) RETURNING id
-  ) SELECT id::text FROM changed ORDER BY id`, rootIDs, scanID, directories, nullableString(after))
+   UPDATE tracks SET source_status='missing' WHERE id IN (SELECT id FROM batch) RETURNING id,medium_id
+  ) SELECT c.id::text,m.release_id FROM changed c JOIN media m ON m.id=c.medium_id ORDER BY c.id`, rootIDs, scanID, directories, nullableString(after))
 		if err != nil {
 			return err
 		}
 		ids := make([]string, 0, 256)
 		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
+			var id, release string
+			if err := rows.Scan(&id, &release); err != nil {
 				rows.Close()
 				return err
 			}
 			ids = append(ids, id)
+			releases[release] = true
 		}
 		err = rows.Err()
 		rows.Close()
@@ -71,10 +78,16 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 			break
 		}
 		// 取值、艺人与搜索投影属于核心目录事务，不放入可降级的反馈保存点。
-		if err := refreshMissingProjections(ctx, tx, ids); err != nil {
+		if err := searchindex.RefreshTrackVisibility(ctx, tx, ids); err != nil {
 			return err
 		}
 		after = ids[len(ids)-1]
+	}
+	if len(releases) > 0 {
+		ids := slices.Sorted(maps.Keys(releases))
+		if err := projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids}); err != nil {
+			return err
+		}
 	}
 	if err := cleanupReplacedSources(ctx, tx, rootIDs, directories); err != nil {
 		return err

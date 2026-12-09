@@ -49,7 +49,10 @@ type Worker struct {
 	policy                   *sources.QueuePolicy
 	metrics                  map[string]*queueMetrics
 	created                  time.Time
+	candidates               map[string][]string
 	projectionMu             sync.Mutex
+	unstableReleases         map[string]bool
+	nextStabilityCheck       time.Time
 	marker                   *curation.ProgramChanges
 	projected                time.Time
 	printMu                  sync.Mutex
@@ -77,7 +80,7 @@ func NewWorker(db *sql.DB, writer *curation.Writer, sourceGate *curation.Sources
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Worker{db: db, writer: writer, sources: sourceGate, scanRunning: scanRunning, logger: logger, opts: opts, state: "idle", policy: sources.NewQueuePolicy(opts.Now), metrics: make(map[string]*queueMetrics), created: opts.Now(), prints: make(map[string]computedPrint)}
+	return &Worker{unstableReleases: make(map[string]bool), candidates: make(map[string][]string), db: db, writer: writer, sources: sourceGate, scanRunning: scanRunning, logger: logger, opts: opts, state: "idle", policy: sources.NewQueuePolicy(opts.Now), metrics: make(map[string]*queueMetrics), created: opts.Now(), prints: make(map[string]computedPrint)}
 }
 
 var _ curation.ProgramStatus = (*Worker)(nil)

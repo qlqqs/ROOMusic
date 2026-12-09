@@ -19,12 +19,15 @@ import (
 
 // CurationCursor 是发行在按加入时间倒序排列的可见曲库中的位置。
 type CurationCursor struct {
-	ID      string
-	AddedAt time.Time
+	ID       string
+	AddedAt  time.Time
+	Unstable bool
 }
 
 func PageCurationReleases(ctx context.Context, q Queryer, after *CurationCursor, limit int) ([]CurationCursor, error) {
-	query := "SELECT releases.id::text,releases.created_at FROM releases JOIN curation_eligible_releases USING(id) WHERE true"
+	query := `SELECT releases.id::text,releases.created_at,
+ NOT EXISTS (SELECT FROM curation_stable_releases s WHERE s.id=releases.id)
+ FROM releases JOIN curation_eligible_releases USING(id) WHERE true`
 	args := []any{limit}
 	if after != nil {
 		query += " AND (releases.created_at,releases.id)<($2::timestamptz,$3::uuid)"
@@ -38,7 +41,7 @@ func PageCurationReleases(ctx context.Context, q Queryer, after *CurationCursor,
 	var page []CurationCursor
 	for rows.Next() {
 		var cursor CurationCursor
-		if err := rows.Scan(&cursor.ID, &cursor.AddedAt); err != nil {
+		if err := rows.Scan(&cursor.ID, &cursor.AddedAt, &cursor.Unstable); err != nil {
 			return nil, err
 		}
 		page = append(page, cursor)
@@ -211,6 +214,30 @@ func LoadCurationEvidence(ctx context.Context, q Queryer, releaseIDs []string, a
 		return nil, err
 	}
 	return result, nil
+}
+
+// LoadLyricsEvidence 在当前快照中只读取目标曲目的歌词输入。
+func LoadLyricsEvidence(ctx context.Context, tx *sql.Tx, release, track string, checkStale bool) (map[string]CurationEvidence, error) {
+	ids := []string{release}
+	entries, err := curationHeaders(ctx, tx, ids, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err = loadCurationTrackRows(ctx, tx, ids, entries, true, track); err != nil {
+		return nil, err
+	}
+	if err = loadPluginMedia(ctx, tx, ids, entries); err != nil {
+		return nil, err
+	}
+	if err = loadCurationSuppressions(ctx, tx, ids, entries); err != nil {
+		return nil, err
+	}
+	if checkStale {
+		if err = loadStaleFields(ctx, tx, ids, entries); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
 }
 
 // 发行的外部专辑身份来自写入当前对应的操作，旧的无操作对应没有该证据。
@@ -478,10 +505,22 @@ var curationTrackSQL = `SELECT m.release_id::text,t.id::text,t.title,t.artist,co
  LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id
  LEFT JOIN track_external_lyrics el ON el.track_id=t.id
  LEFT JOIN external_links tl ON tl.source='musicbrainz' AND tl.object_type='track' AND tl.object_id=t.id
- WHERE m.release_id=ANY($1::uuid[]) ORDER BY m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
+ WHERE m.release_id=ANY($1::uuid[])`
+
+const curationTrackOrder = ` ORDER BY m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
 
 func loadCurationTracks(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence, withDetails bool) error {
-	rows, err := q.QueryContext(ctx, curationTrackSQL, ids, withDetails)
+	return loadCurationTrackRows(ctx, q, ids, result, withDetails, "")
+}
+
+func loadCurationTrackRows(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence, withDetails bool, track string) error {
+	query := curationTrackSQL
+	args := []any{ids, withDetails}
+	if track != "" {
+		query += " AND t.id=$3::uuid"
+		args = append(args, track)
+	}
+	rows, err := q.QueryContext(ctx, query+curationTrackOrder, args...)
 	if err != nil {
 		return err
 	}
@@ -723,11 +762,18 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 func loadStaleFields(ctx context.Context, q Queryer, ids []string, result map[string]CurationEvidence) error {
 	rows, err := q.QueryContext(ctx, `SELECT f.release_id,coalesce(f.track_id::text,''),
  jsonb_object_agg(CASE f.field WHEN 'album_types' THEN 'album_type' ELSE f.field END,f.operation_id)
- FROM catalog_field_layers f JOIN catalog_layer_values owned ON owned.release_id=f.release_id
- AND owned.track_id IS NOT DISTINCT FROM f.track_id AND owned.field=f.field AND owned.source=f.source
- AND owned.operation_id=f.operation_id AND owned.layer=f.layer AND owned.valid_context @> '{"stored":true}'
- LEFT JOIN catalog_layer_values scan ON scan.release_id=f.release_id AND scan.track_id IS NOT DISTINCT FROM f.track_id
- AND scan.field=f.field AND scan.layer='scan'
+ FROM catalog_field_layers f
+ JOIN LATERAL (
+   SELECT v.layer,v.evidence,v.scan_basis FROM catalog_layer_values v WHERE v.release_id=f.release_id
+   AND v.track_id IS NOT DISTINCT FROM f.track_id AND v.field=f.field AND v.source=f.source
+   AND v.operation_id=f.operation_id AND v.layer=f.layer AND v.valid_context @> '{"stored":true}'
+   OFFSET 0
+ ) owned ON true
+ LEFT JOIN LATERAL (
+   SELECT v.scan_basis FROM catalog_layer_values v WHERE v.release_id=f.release_id
+   AND v.track_id IS NOT DISTINCT FROM f.track_id AND v.field=f.field AND v.layer='scan'
+   OFFSET 0
+ ) scan ON true
  WHERE f.release_id=ANY($1::uuid[]) AND NOT f.valid AND f.layer IN ('model','external')
  AND NOT (owned.layer='external' AND coalesce(owned.evidence ? 'snapshot_id',false))
  AND owned.scan_basis<>coalesce(scan.scan_basis,'null'::jsonb) AND (f.track_id IS NULL OR EXISTS

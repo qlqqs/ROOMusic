@@ -34,7 +34,7 @@ export function RelaxedRevertDialog({
       title={m.revertQuestion(what)}
       confirmLabel={interrupted ? m.continueRevert : m.revert}
       pending={running}
-      error={interrupted ? <FailureNotice error={state.error} context="write" title={m.revertedAlbumsPartial(state.releases)} /> : undefined}
+      error={interrupted ? <FailureNotice error={state.error} context="write" title={m.revertedAlbumsPartial(state.count)} /> : undefined}
       onConfirm={interrupted ? onResume : onConfirm}
       onCancel={onCancel}
     >
@@ -44,7 +44,7 @@ export function RelaxedRevertDialog({
       <p className={styles.groupNote}>{m.relaxedNote}</p>
       {running ? (
         <p role="status" aria-live="polite">
-          {m.revertedAlbumsProgress(state.releases)}
+          {m.revertedAlbumsProgress(state.count)}
         </p>
       ) : null}
     </ConfirmDialog>
@@ -62,7 +62,7 @@ export function RelaxedRevertResult({ state }: { state: RelaxedRevertState }) {
       ...(reasons.length === 0 ? {} : { duration: null }),
       message: (
         <>
-          {m.revertedAlbums(state.atLeast, state.releases)}
+          {m.revertedAlbums(state.atLeast, state.count)}
           {m.skippedItemsTail(state.skipped.length)}
           {reasons.length === 0 ? null : (
             <ul className={styles.resultList}>

@@ -33,33 +33,44 @@ const correctionInactiveReason = `CASE
  WHEN s.directory_key IS NULL THEN '` + apicontract.CorrectionInactiveReasonLocalChanged + `'
  WHEN s.operation_id IS DISTINCT FROM v.operation_id THEN '` + apicontract.CorrectionInactiveReasonSuperseded + `'
  WHEN v.field='group' OR (v.display_field IS NOT NULL
-   AND NOT EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id
-     AND f.track_id IS NOT DISTINCT FROM v.track_id AND f.field=v.display_field
-     AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid))
+   AND NOT CASE WHEN v.track_id IS NULL THEN
+     EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id IS NULL
+       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
+   ELSE
+     EXISTS(SELECT FROM catalog_field_layers f WHERE f.release_id=v.release_id AND f.track_id=v.track_id
+       AND f.field=v.display_field AND f.operation_id=v.operation_id AND f.layer='model' AND f.valid)
+   END)
  THEN '` + apicontract.CorrectionInactiveReasonBasisInvalid + `'
  END`
 
+type CorrectionSummary struct {
+	CorrectedReleases int `json:"corrected_releases"`
+	WrittenFields     int `json:"written_fields"`
+}
+
 type CorrectionProgress struct {
-	CorrectedReleases int      `json:"corrected_releases"`
-	WrittenFields     int      `json:"written_fields"`
-	Waiting           int      `json:"waiting"`
-	RedoWaiting       int      `json:"redo_waiting"`
-	InProgress        int      `json:"in_progress"`
-	Shelved           int      `json:"shelved"`
-	RejectionRate     *float64 `json:"rejection_rate"`
-	ReasonDetail      *string  `json:"reason_detail"`
-	PauseReason       *string  `json:"pause_reason"`
+	Waiting       int      `json:"waiting"`
+	RedoWaiting   int      `json:"redo_waiting"`
+	InProgress    int      `json:"in_progress"`
+	Shelved       int      `json:"shelved"`
+	RejectionRate *float64 `json:"rejection_rate"`
+	ReasonDetail  *string  `json:"reason_detail"`
+	PauseReason   *string  `json:"pause_reason"`
+}
+
+func (w *Writer) CorrectionSummary(ctx context.Context) (CorrectionSummary, error) {
+	var summary CorrectionSummary
+	err := w.db.QueryRowContext(ctx, `SELECT count(DISTINCT v.release_id),count(*)
+ FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id`+correctionScopeJoin+`
+ WHERE NOT `+correctionVerbatimSQL+` AND (`+correctionInactiveReason+`) IS NULL`).Scan(&summary.CorrectedReleases, &summary.WrittenFields)
+	return summary, err
 }
 
 func (w *Writer) correctionProgress(ctx context.Context) (CorrectionProgress, error) {
 	var p CorrectionProgress
-	err := w.db.QueryRowContext(ctx, correctionWindow+`, current_values AS (
- SELECT v.release_id FROM curation_correction_values v JOIN curation_eligible_releases e ON e.id=v.release_id`+correctionScopeJoin+`
- WHERE NOT `+correctionVerbatimSQL+` AND (`+correctionInactiveReason+`) IS NULL)
- SELECT (SELECT count(DISTINCT release_id) FROM current_values),(SELECT count(*) FROM current_values),
- count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE `+correctionRedoPending+` AND run_id IS NULL),
+	err := w.db.QueryRowContext(ctx, correctionWindow+` SELECT count(*) FILTER(WHERE status='waiting'),count(*) FILTER(WHERE `+correctionRedoPending+` AND run_id IS NULL),
  count(*) FILTER(WHERE run_id IS NOT NULL),count(*) FILTER(WHERE status='shelved'),
- (SELECT rejected::float8/nullif(n,0) FROM rates),(SELECT correction_pause FROM curation_model_state WHERE id) FROM curation_correction_scopes`).Scan(&p.CorrectedReleases, &p.WrittenFields, &p.Waiting, &p.RedoWaiting, &p.InProgress, &p.Shelved, &p.RejectionRate, &p.PauseReason)
+ (SELECT rejected::float8/nullif(n,0) FROM rates),(SELECT correction_pause FROM curation_model_state WHERE id) FROM curation_correction_scopes`).Scan(&p.Waiting, &p.RedoWaiting, &p.InProgress, &p.Shelved, &p.RejectionRate, &p.PauseReason)
 	if p.PauseReason != nil {
 		detail := i18n.T("最近完成范围的拒绝率超过 25%，建议更换整理模型或手动重试。", "The rejection rate for recently completed scopes exceeded 25%. Try another curation model or retry manually.").In(i18n.FromContext(ctx))
 		p.ReasonDetail = &detail
@@ -78,10 +89,16 @@ func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, 
 		return nil, operations.Invalid("invalid_input", i18n.T("模型修正状态无效。", "The model correction status is invalid."))
 	}
 	active := len(states) == 0 || states[0] == apicontract.CorrectionActive
+	releaseFilter := ""
+	args := []any{page, size, active}
+	if release != "" {
+		releaseFilter = "v.release_id=$4::uuid AND "
+		args = append(args, release)
+	}
 	row := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, correction_status AS (
    SELECT v.id,v.release_id,`+correctionInactiveReason+` AS inactive_reason
    FROM curation_correction_values v JOIN visible e ON e.id=v.release_id`+correctionScopeJoin+`
-   WHERE ($4='' OR v.release_id=nullif($4,'')::uuid) AND NOT `+correctionVerbatimSQL+`
+   WHERE `+releaseFilter+`NOT `+correctionVerbatimSQL+`
  ),
  corrected AS (
    SELECT release_id,bool_or(inactive_reason IS NULL) AS active FROM correction_status GROUP BY release_id
@@ -99,7 +116,7 @@ func (w *Writer) FilteredCorrections(ctx context.Context, release string, page, 
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(p)||jsonb_build_object('fields',f.fields) ORDER BY p.release_id)
  FROM paged p JOIN paged_fields f USING (release_id)),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
- 'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, page, size, active, release)
+ 'summary',(SELECT jsonb_build_object('active',count(*) FILTER (WHERE active),'inactive',count(*) FILTER (WHERE NOT active)) FROM corrected))`, args...)
 	return w.pageWithArtworks(ctx, row)
 }
 
@@ -137,6 +154,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 		return 0, operations.Invalid("invalid_id", i18n.T("发行编号无效。", "The release ID is invalid."))
 	}
 	return w.retryWithReceipt(ctx, actor, key, "correction/"+release, func(tx *sql.Tx) (sql.Result, error) {
+		ctx := governance.CatalogWriteBatchContext(tx)(ctx)
 		if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 			return nil, err
 		}

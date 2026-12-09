@@ -188,7 +188,7 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 		}
 		removed := true
 		if forced {
-			removed, err = revertLink(ctx, tx, r, next.Source, "artist", r.TargetID, &details)
+			removed, err = revertLink(ctx, tx, r, next.Source, "artist", r.TargetID, &details, &governance.FieldChanges{})
 			if err != nil {
 				return operations.Outcome{}, err
 			}

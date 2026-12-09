@@ -14,7 +14,7 @@ import (
 type projectionOptions struct {
 	plugins                  pluginSources
 	now                      time.Time
-	fingerprints             bool
+	fingerprints, mediaOnly  bool
 	coverChange, lyricChange sql.NullTime
 }
 
@@ -50,6 +50,7 @@ func (w *Worker) projectionOptions(ctx context.Context) (projectionOptions, erro
 }
 
 func (w *Worker) refreshQueueProjection(ctx context.Context) error {
+	clear(w.candidates)
 	opts, err := w.projectionOptions(ctx)
 	if err != nil {
 		return err
@@ -83,25 +84,33 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 				return err
 			}
 		}
-		if err = w.projectReleasePage(ctx, page, opts); err != nil {
+		if err = w.projectReleasePage(ctx, page, opts); retrySnapshot(err) {
+			continue
+		} else if err != nil {
 			return err
 		}
+		w.trackReleaseStability(page)
 		after = &page[len(page)-1]
 	}
-	if err = w.writer.PruneCorrectionScopes(ctx); err != nil {
+	if err = retryProjection(ctx, w.writer.PruneCorrectionScopes); err != nil {
 		return err
 	}
-	if err := w.writer.ReconcileLocalAlbumGroups(ctx); err != nil {
+	if err := retryProjection(ctx, w.writer.ReconcileLocalAlbumGroups); err != nil {
 		return err
 	}
 	return w.refreshArtists(ctx, nil)
 }
 
 func (w *Worker) refreshReleaseQueue(ctx context.Context, releaseID string) error {
+	return w.refreshRelease(ctx, releaseID, false)
+}
+
+func (w *Worker) refreshRelease(ctx context.Context, releaseID string, mediaOnly bool) error {
 	opts, err := w.projectionOptions(ctx)
 	if err != nil {
 		return err
 	}
+	opts.mediaOnly = mediaOnly
 	row := catalog.CurationCursor{ID: releaseID}
 	if err := w.db.QueryRowContext(ctx, `SELECT r.created_at FROM releases r
  JOIN curation_eligible_releases e ON e.id=r.id WHERE r.id=$1`, releaseID).Scan(&row.AddedAt); err != nil {
@@ -112,6 +121,9 @@ func (w *Worker) refreshReleaseQueue(ctx context.Context, releaseID string) erro
 	}
 	if err := w.projectReleasePage(ctx, []catalog.CurationCursor{row}, opts); err != nil {
 		return err
+	}
+	if mediaOnly {
+		return nil
 	}
 	if err := w.writer.RefreshReleaseLocalAlbumGroups(ctx, releaseID); err != nil {
 		return err
@@ -141,14 +153,10 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		return err
 	}
 
-	if err = curation.ProjectCorrectionScopes(ctx, tx, ids, entries); err != nil {
-		return err
-	}
-	if err = curation.ReopenNoResultItems(ctx, tx, ids, MatchRuleVersion); err != nil {
-		return err
-	}
-	if err = curation.ProjectLocalItems(ctx, tx, ids, entries); err != nil {
-		return err
+	if !opts.mediaOnly {
+		if err := curation.ProjectReleaseScopes(ctx, tx, ids, entries, MatchRuleVersion); err != nil {
+			return err
+		}
 	}
 	missing, err := catalog.CurationMissingArtistLinks(ctx, tx, ids)
 	if err != nil {
@@ -172,6 +180,11 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 	releases, err := curation.LoadWorkStates(ctx, tx, "release", ids)
 	if err != nil {
 		return err
+	}
+	if !opts.mediaOnly {
+		if err := w.advanceReleaseVersions(ctx, tx, entries, releases, opts); err != nil {
+			return err
+		}
 	}
 	artworks, err := curation.LoadWorkStates(ctx, tx, "artwork", ids)
 	if err != nil {
@@ -241,8 +254,10 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
 		return err
 	}
-	if err := projectPluginReleases(ctx, tx, entries, opts.plugins); err != nil {
-		return err
+	if !opts.mediaOnly {
+		if err := projectPluginReleases(ctx, tx, entries, opts.plugins); err != nil {
+			return err
+		}
 	}
 	if len(missingFingerprint) > 0 {
 		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET result=jsonb_set(result,'{skipped_sources}',

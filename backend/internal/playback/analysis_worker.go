@@ -2,6 +2,7 @@ package playback
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,6 +36,12 @@ type analysisRunner interface {
 
 // AnalysisWorker 在配置的并发数内优先分析播放队列中的曲目。
 type AnalysisWorker struct {
+	// 候选页只由调度循环读写，优先曲目仍在每个空位重新选择。
+	page          []catalog.TrackAnalysisCandidate
+	pageVersion   int16
+	scanMarker    sql.NullTime
+	nextRetry     sql.NullTime
+	exhausted     bool
 	store         *catalog.Store
 	database      catalog.Queryer
 	reservedPaths []string
@@ -178,11 +185,20 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 		case <-w.priorityWake:
 		case dispatch <- candidate:
 			inflight = append(inflight, candidate.TrackID)
+			if i := slices.IndexFunc(w.page, func(c catalog.TrackAnalysisCandidate) bool { return c.TrackID == candidate.TrackID }); i >= 0 {
+				w.page = slices.Delete(w.page, i, i+1)
+			}
 		case result := <-done:
 			w.removePriority(result.trackID)
 			at := slices.Index(inflight, result.trackID)
 			inflight = slices.Delete(inflight, at, at+1)
+			if w.exhausted && len(inflight) == 0 {
+				// 最后一个执行位可能刚保存了新的重试期限。
+				w.exhausted = false
+			}
 			if !result.saved {
+				w.page = nil
+				w.exhausted = false
 				w.setWaitingState("idle")
 				retryAt = time.Now().Add(analysisDBDelay)
 				continue
@@ -222,10 +238,11 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	}
 	if err == nil && len(candidates) == 0 {
 		if scanning {
+			w.page = nil
 			return nil, "waiting_for_scan", nil
 		}
 		filter.Only = nil
-		candidates, err = w.store.ListAnalysisCandidates(ctx, w.analyzer.Version(), 1, filter)
+		candidates, err = w.backgroundCandidates(ctx, filter)
 	}
 	if err != nil {
 		w.logger.ErrorContext(ctx, "读取待分析曲目失败", "event", "playback.analysis.catalog_failed", "error", err)
@@ -235,6 +252,32 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 		return nil, "idle", nil
 	}
 	return &candidates[0], "", nil
+}
+
+func (w *AnalysisWorker) backgroundCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {
+	version := w.analyzer.Version()
+	if len(w.page) > 0 && w.pageVersion == version {
+		return w.page, nil
+	}
+	var marker sql.NullTime
+	if err := w.database.QueryRowContext(ctx, "SELECT ("+catalog.ChangedScanTimeSQL+")").Scan(&marker); err != nil {
+		return nil, err
+	}
+	if w.exhausted && marker == w.scanMarker && version == w.pageVersion && (!w.nextRetry.Valid || time.Now().Before(w.nextRetry.Time)) {
+		return nil, nil
+	}
+	page, err := w.store.ListAnalysisCandidates(ctx, version, 100, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(page) == 0 && len(filter.Exclude) == 0 {
+		w.nextRetry, err = w.store.NextAnalysisRetry(ctx, version, filter.Model)
+		if err != nil {
+			return nil, err
+		}
+	}
+	w.page, w.pageVersion, w.scanMarker, w.exhausted = page, version, marker, len(page) == 0
+	return page, nil
 }
 
 func (w *AnalysisWorker) explicitCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {

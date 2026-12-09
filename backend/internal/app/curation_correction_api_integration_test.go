@@ -23,6 +23,13 @@ func correctionProgress(t *testing.T, f *curationFixture) curation.CorrectionPro
 	return progress.Correction
 }
 
+func getCorrectionSummary(t *testing.T, f *curationFixture) curation.CorrectionSummary {
+	t.Helper()
+	var summary curation.CorrectionSummary
+	getJSON(t, f.application, &f.admin, correctionAPI+"/summary", &summary)
+	return summary
+}
+
 func correctionPost(t *testing.T, f *curationFixture, endpoint, key string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	return f.application.request(t, http.MethodPost, endpoint, body, &f.admin, map[string]string{
@@ -107,7 +114,10 @@ func TestPostgreSQLCorrectionManagement(t *testing.T) {
 	fields := []curation.FillField{correctionPathAlbum(item.Releases[0]), correctionPathAlbum(item.Releases[1])}
 	batch := f.batch(t, "model")
 	completeCorrection(t, f, run, batch, item, fields...)
-	if got := correctionProgress(t, f); got.CorrectedReleases != 2 || got.WrittenFields != 2 || got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
+	if got := getCorrectionSummary(t, f); got.CorrectedReleases != 2 || got.WrittenFields != 2 {
+		t.Fatalf("两张发行的有效修正统计 %+v", got)
+	}
+	if got := correctionProgress(t, f); got.Waiting != 0 || got.InProgress != 0 || got.Shelved != 0 || got.RejectionRate == nil || *got.RejectionRate != 0 {
 		t.Fatalf("两张发行的修正进度 %+v", got)
 	}
 	wantArtwork := seedCurationListArtwork(t, f.application, a)
@@ -261,17 +271,17 @@ func TestPostgreSQLCorrectionListExcludesVerbatimHistory(t *testing.T) {
 			t.Fatalf("修正列表 %s 为 %+v，期望发行 %s 的字段 %+v", query, page.Items, release, fields)
 		}
 	}
-	checkProgress := func(releases, fields int) {
+	checkSummary := func(releases, fields int) {
 		t.Helper()
-		if got := correctionProgress(t, f); got.CorrectedReleases != releases || got.WrittenFields != fields {
-			t.Fatalf("修正进度 %+v，期望 %d 张发行、%d 个字段", got, releases, fields)
+		if got := getCorrectionSummary(t, f); got.CorrectedReleases != releases || got.WrittenFields != fields {
+			t.Fatalf("修正统计 %+v，期望 %d 张发行、%d 个字段", got, releases, fields)
 		}
 	}
 	active := summary{Active: 1}
 	checkPage("?state=active", active, field{Field: "album", OperationID: owner, Active: true})
 	checkPage("?state=inactive", active)
 	checkPage("?state=active&release_id="+verbatim, summary{})
-	checkProgress(1, 1)
+	checkSummary(1, 1)
 
 	run, current = claimCorrectionAgain(t, f, release, current)
 	completeCorrection(t, f, run, batch, current)
@@ -284,7 +294,7 @@ func TestPostgreSQLCorrectionListExcludesVerbatimHistory(t *testing.T) {
 		field{Field: "year", OperationID: previous, InactiveReason: "superseded"},
 		field{Field: "medium", OperationID: previous, InactiveReason: "superseded"})
 	checkPage("?state=inactive&release_id="+verbatim, summary{})
-	checkProgress(0, 0)
+	checkSummary(0, 0)
 }
 
 func TestPostgreSQLCorrectionListKeepsSameValueStructuredFields(t *testing.T) {
@@ -343,8 +353,8 @@ func TestPostgreSQLCorrectionListKeepsSameValueStructuredFields(t *testing.T) {
 	if got := modelCorrectionListFields(t, f, release, "active"); !slices.Equal(got, want) {
 		t.Fatalf("同值结构化修正为 %+v，期望 %+v", got, want)
 	}
-	if got := correctionProgress(t, f); got.CorrectedReleases != 1 || got.WrittenFields != len(want) {
-		t.Fatalf("同值结构化修正的进度 %+v，期望 1 张发行、%d 个字段", got, len(want))
+	if got := getCorrectionSummary(t, f); got.CorrectedReleases != 1 || got.WrittenFields != len(want) {
+		t.Fatalf("同值结构化修正的统计 %+v，期望 1 张发行、%d 个字段", got, len(want))
 	}
 }
 

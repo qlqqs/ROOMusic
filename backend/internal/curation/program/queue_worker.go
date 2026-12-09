@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -30,15 +31,10 @@ func currentAttempt(ctx context.Context) *queueAttempt {
 }
 
 func (w *Worker) projectionMarker(ctx context.Context, now time.Time) (curation.ProgramChanges, error) {
-	marker, err := curation.LoadProgramChanges(ctx, w.db, now)
-	// 程序自己的写入在处理结束时按目标刷新。等待到期由领取查询选取；90 天重查到期时先投影声纹需求。
-	marker.Operation = sql.NullTime{}
-	marker.Due, marker.ReleaseDue = 0, 0
-	marker.LatestDue, marker.LatestReleaseDue = sql.NullTime{}, sql.NullTime{}
-	return marker, err
+	return curation.LoadProgramProjectionChanges(ctx, w.db)
 }
 
-// 盘点只维护本地投影；外部工作每次重新领取一项。
+// 已提交的页保留游标；在领取前重新比对盘点期间的变化。
 func (w *Worker) refreshChanged(ctx context.Context) error {
 	w.projectionMu.Lock()
 	defer w.projectionMu.Unlock()
@@ -48,17 +44,53 @@ func (w *Worker) refreshChanged(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if w.marker != nil && *w.marker == marker && now.Sub(w.projected) < w.opts.FullPassInterval {
+		full := w.marker == nil || now.Sub(w.projected) >= w.opts.FullPassInterval
+		var previousScan sql.NullTime
+		if w.marker != nil {
+			previous := *w.marker
+			previousScan = previous.Scan
+			if marker.ManualRequest.Time.After(previous.ManualRequest.Time) {
+				clear(w.candidates)
+			}
+			w.marker.ManualRequest = marker.ManualRequest
+			previous.ManualRequest = marker.ManualRequest
+			previous.Scan = marker.Scan
+			full = full || previous != marker
+		}
+		scan := previousScan != marker.Scan
+		if !full && scan {
+			err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_runs
+ WHERE finished_at>coalesce($1,'-infinity'::timestamptz) AND finished_at<=$2 AND feedback_version=1
+ AND coalesce(report_state,'unavailable') NOT IN ('ready','partial'))`, previousScan, marker.Scan).Scan(&full)
+			if err != nil {
+				return err
+			}
+		}
+		var confirmed []string
+		if !full {
+			confirmed, err = w.confirmedReleases(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		corrected := append(w.writer.TakeReleaseProjection(), confirmed...)
+		if !full && !scan && len(corrected) == 0 {
 			return nil
 		}
-		if err = w.refreshQueueProjection(ctx); err != nil {
-			if retrySnapshot(err) {
-				continue
-			}
+		clear(w.candidates)
+		if full {
+			err = w.refreshQueueProjection(ctx)
+		} else {
+			err = w.refreshChangedReleases(ctx, previousScan, marker.Scan, corrected)
+		}
+		if err != nil {
+			w.writer.QueueReleaseProjection(corrected)
 			return err
 		}
-		w.projected, w.marker = now, &marker
-		// 跨页盘点期间可能结束了另一轮扫描；发布后再次比对再领取。
+		if full {
+			w.projected = now
+		}
+		w.marker = &marker
 	}
 }
 
@@ -154,6 +186,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 	nextPoll := time.Now().Add(w.opts.PollInterval)
 	poll := time.NewTimer(w.opts.PollInterval)
 	defer poll.Stop()
+	w.forgetEmptyQueues(subjects...)
 	for {
 		if err := w.ready(ctx); err != nil {
 			return err
@@ -162,6 +195,8 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			return err
 		}
 		if ids := w.policy.RecoveredSources(); len(ids) > 0 {
+			delete(w.candidates, "release")
+			delete(w.candidates, "plugin_release")
 			for _, id := range ids {
 				delete(deferredReleases, id)
 			}
@@ -171,7 +206,8 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			}
 		}
 		for _, subject := range kinds {
-			if busy[subject] || parked[subject] {
+			cached, checked := w.candidates[subject]
+			if busy[subject] || parked[subject] || checked && cached == nil {
 				continue
 			}
 			if subject != "release" && subject != "fingerprint" && w.cooling(subject) {
@@ -192,6 +228,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				return err
 			}
 			if !found {
+				w.candidates[subject] = nil
 				continue
 			}
 			busy[subject] = true
@@ -215,8 +252,10 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-w.policy.Changes():
+			w.forgetEmptyQueues(subjects...)
 			continue
 		case <-poll.C:
+			w.forgetEmptyQueues(subjects...)
 			if time.Now().Before(nextPoll) {
 				continue
 			}
@@ -230,6 +269,15 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		case result := <-results:
 			item, err := result.item, result.err
 			delete(busy, item.Subject)
+			// 新生成的依赖可以唤醒先前为空的科目，已有候选页继续按序消费。
+			switch item.Subject {
+			case "release", "plugin_release":
+				w.forgetEmptyQueues(subjects...)
+			case "fingerprint", "artist_media":
+				w.forgetEmptyQueues("release")
+			case "lyrics", "artwork":
+				w.forgetEmptyQueues("release", "fingerprint")
+			}
 			var pause *sources.QueuePause
 			switch {
 			case errors.As(err, &pause):
@@ -270,6 +318,14 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 	}
 }
 
+func (w *Worker) forgetEmptyQueues(kinds ...string) {
+	for _, kind := range kinds {
+		if w.candidates[kind] == nil {
+			delete(w.candidates, kind)
+		}
+	}
+}
+
 func (w *Worker) refreshItem(ctx context.Context, item queueItem) error {
 	for {
 		var err error
@@ -278,6 +334,8 @@ func (w *Worker) refreshItem(ctx context.Context, item queueItem) error {
 			err = w.refreshArtistQueue(ctx, item.TargetID)
 		case "fingerprint":
 			return nil
+		case "lyrics", "artwork":
+			err = w.refreshRelease(ctx, item.ReleaseID, true)
 		case "plugin_release":
 			err = w.refreshPluginRelease(ctx, item.ReleaseID)
 		default:
@@ -327,7 +385,13 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		}
 		return w.checkItemCompletion(ctx, item, state.UpdatedAt)
 	}
-	entries, err := w.writer.LoadCurationEvidence(ctx, []string{item.ReleaseID})
+	var entries map[string]catalog.CurationEvidence
+	var err error
+	if item.Subject == "lyrics" {
+		entries, err = w.writer.LoadLyricsEvidence(ctx, item.ReleaseID, item.TargetID)
+	} else {
+		entries, err = w.writer.LoadCurationEvidence(ctx, []string{item.ReleaseID})
+	}
 	if err != nil {
 		return err
 	}
@@ -415,6 +479,18 @@ func (w *Worker) checkItemCompletion(ctx context.Context, item queueItem, previo
 		return errQueueUnchanged
 	}
 	return err
+}
+
+func retryProjection(ctx context.Context, project func(context.Context) error) error {
+	for {
+		err := project(ctx)
+		if !retrySnapshot(err) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
 }
 
 func retrySnapshot(err error) bool {
