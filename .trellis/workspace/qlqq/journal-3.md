@@ -350,3 +350,54 @@ AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 131: 声音相似推荐、每日推荐与 AI 歌单
+<!-- trellis-session: v=2 fp=efcae82b463fdefd -->
+
+**Date**: 2026-12-09
+**Task**: 声音相似推荐、每日推荐与 AI 歌单
+**Branch**: `main`
+
+### Summary
+
+effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每日推荐、管家生成歌单草稿；Subsonic deletePlaylist 按官方 API 读 id；本机生产部署 local-a5d195c2 并验收
+
+### Main Changes
+
+- 声音分析接入后台工作者，模型与 ONNX Runtime 打进镜像
+- 相似曲目接口、Subsonic 相似歌曲、播放区顺序队列末尾自动续播
+- 每日推荐（管理员开关、每日生成、换一批、只读系统歌单、Subsonic 可见）
+- 管家按描述生成歌单草稿卡片，多版对比、播放、保存
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3865a446` | docs(task): 声音相似推荐规划与测试夹具 |
+| `7bd4e157` | feat(sonic): 声音向量分析程序与镜像打包 |
+| `657f7498` | feat(sonic): 向量表与后台分析接入声音向量 |
+| `2415be98` | feat(sonic): 相似索引、相似曲目接口与 Subsonic 相似歌曲 |
+| `efe75ec9` | feat(zones): 顺序队列放到最后一首时自动续播相似曲目 |
+| `ee8dc080` | feat(frontend): 播放相似曲目入口与自动续播开关 |
+| `1ff428a8` | feat(sonic): 分析进度顶层改为响度与相似向量合并计数 |
+| `f1a0746a` | docs(sonic): 声音相似推荐规范、README 对照与 v0.8.23 升级说明 |
+| `17cb38a4` | feat(sonic): 分析时一并算出 505 个声音标签（流派、情绪、乐器） |
+| `b87ec650` | feat(recommend): 每日推荐与 AI 生成歌单 |
+| `6e589f9c` | docs(recommend): 同步每日推荐与 AI 歌单的规范、README 与 v0.8.23 升级说明 |
+| `c1076d34` | fix(personal): 换一批没有足够新歌时保留原来那一批并提示 |
+| `a5d195c2` | refactor(steward): 生成歌单按钮复用 useStewardHandoff，新对话主题作参数 |
+| `be0a7bd7` | fix(subsonic): deletePlaylist 按官方 API 读取 id 参数 |
+| `8ab08b46` | docs(release): v0.8.23 更新说明补上音频分析提速、管家报告问题、密码长度与整理队列修复 |
+
+### Testing
+
+- [OK] 改动包单测、依赖门禁、定向集成用例与前端相关用例；本机生产 A1–A5 验收通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 本机生产升级到 v0.8.23 正式镜像
