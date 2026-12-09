@@ -32,7 +32,7 @@ func requireBrowseToolError(t *testing.T, err error, code tool.ErrorCode) *tool.
 	return toolErr
 }
 
-func TestStewardBrowseToolsAdminOnlyAndSkillVisibility(t *testing.T) {
+func TestStewardBrowseToolRolesAndSkillVisibility(t *testing.T) {
 	registry := browseTestRegistry(t, nil)
 	admin := tool.Caller{User: identity.User{Role: "admin"}}
 	member := tool.Caller{User: identity.User{Role: "user"}}
@@ -45,8 +45,8 @@ func TestStewardBrowseToolsAdminOnlyAndSkillVisibility(t *testing.T) {
 		{"load_skill", `{"name":"album-curation"}`, tool.CodeTargetNotFound},
 		{"read_library_file", `{"root_id":"` + root + `","path":"album.cue"}`, tool.CodePermissionDenied},
 	}
-	if listed := registry.List(member); len(listed) != 0 {
-		t.Fatalf("成员可见的管理员工具 = %+v", listed)
+	if listed := registry.List(member); len(listed) != 1 || listed[0].Name != "load_skill" {
+		t.Fatalf("成员应只能发现 load_skill，实际为 %+v", listed)
 	}
 	definitions := registry.List(admin)
 	if len(definitions) != len(cases) {

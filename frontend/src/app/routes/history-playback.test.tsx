@@ -12,6 +12,7 @@ import { playerHarness } from "../../test/fake-zones";
 import { historyItem, historyQueue } from "../../test/history-data";
 import { jsonResponse } from "../../test/http";
 import { playerTrack } from "../../test/player-data";
+import { ToastProvider } from "../../shared/ui";
 import { HistoryPlayAll, HistoryTrackActions } from "./history-playback";
 import { playerTrackOfSummary as playerTrackOfHistoryItem } from "./track-playback";
 
@@ -29,9 +30,9 @@ async function setup() {
   const player = playerHarness();
   const { engine } = player;
   dispose.push(() => { engine.endSession(); controller.dispose(); client.clear(); });
-  const view = (children: ReactNode, trackIds: readonly string[] = []) => render(<QueryClientProvider client={client}><SessionProvider controller={controller}>
+  const view = (children: ReactNode, trackIds: readonly string[] = []) => render(<QueryClientProvider client={client}><ToastProvider><SessionProvider controller={controller}>
     <ViewerScopeProvider viewer={state.viewer} generation={state.generation}><PlayerProvider userId={state.viewer.id} controller={engine}><FavoriteStatusScope trackIds={trackIds}><RatingStatusScope trackIds={trackIds}>{children}</RatingStatusScope></FavoriteStatusScope></PlayerProvider></ViewerScopeProvider>
-  </SessionProvider></QueryClientProvider>);
+  </SessionProvider></ToastProvider></QueryClientProvider>);
   return { api, session, controller, engine, player, view };
 }
 

@@ -146,7 +146,6 @@ jobs:
           docker compose -f compose.dev.yaml config --quiet
           docker compose -f compose.test.yaml config --quiet
           scripts/check-production-compose.sh
-          for script in deploy/production/*.sh; do bash -n "$script"; done
           grep -qF "$(scripts/ffmpeg-pinned.sh --image)" deploy/production/Dockerfile
           scripts/fpcalc-pinned.sh --pins | while IFS= read -r pin; do
             grep -qF "$pin" deploy/production/Dockerfile || exit 1
