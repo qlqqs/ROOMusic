@@ -223,6 +223,8 @@ complete and successful.
 | `0178_queue_projection_indexes` | 增加人工请求队列、操作回溯（无批次与非程序批次）与已完成扫描时间的部分索引 | 删除这四个索引 |
 | `0179_read_background` | 加入读取版本与提交发布触发器、队列分类版本、合并巡检记录、待办运行标识及索引 | 删除本版派生数据、版本机制与索引，保留业务记录 |
 
+0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
+
 往返由 `backend/internal/platform/postgres/migrations_rollback_integration_test.go` 覆盖。字段和用途见[后台音频分析合同](./audio-analysis-contracts.md)、[播放历史合同](./listening-contracts.md)与[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 
 #### 4. 校验与错误矩阵

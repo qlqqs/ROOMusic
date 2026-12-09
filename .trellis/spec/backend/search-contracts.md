@@ -8,7 +8,7 @@
 
 - `catalog/textnorm`：纯规范化叶子，无内部依赖；仅标准库及既有 `golang.org/x/text`。
 - `catalog/internal/searchindex`：投影写入、代次/版本状态及 SQL 辅助。
-- `catalog/internal/writegate`：`Lock(ctx, tx)`，目录写者共同的事务级 CATP advisory gate。
+- `catalog/internal/writegate`：`Lock(ctx, tx)`，目录写者共同的事务级 CATP advisory gate。`BatchContext(tx)` 让同一事务里串行的多次写入共用一把锁：首次 `Lock` 时才真正取锁，仍遵循原操作锁序，之后同事务的 `Lock` 直接返回。整理队列与批量刷新统一用它（外部经 `governance.CatalogWriteBatchContext`），不另设事务级锁封装。
 - `catalog/maintenance`：短初始化、专用连接单 worker、持久清单与后台续跑。
 - catalog 核心负责查询及安全摘要；HTTP 层只校验、鉴权、呈现；app 在启动扫描之前初始化目标版本并装配 worker、取消及等待。
 

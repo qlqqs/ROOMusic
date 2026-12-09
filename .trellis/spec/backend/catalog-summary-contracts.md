@@ -74,6 +74,10 @@
 艺人数据未就绪（`ErrArtistCatalogPreparing`）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
 测试 `go test ./internal/app/ -run 'TestPostgreSQL(CatalogStats|APIResponseSamples)' -count=1`（四个数与对应列表总数相等、艺人未就绪为 null）。
 
+## 曲库计数接口（2026-12-09）
+
+`GET /api/v1/catalog/totals`，注册在 `catalog/httpapi`，所有登录用户只读：401 `unauthorized` → 503 `database_unavailable` → 200。响应 `{total,attention}`：`total` 是可见发行所在的专辑组数，`attention` 是其中至少一个发行有未核对关注项的组数。实现 `Store.LibraryTotals` 用一条聚合语句读完两个数；处理器经 `shortcache` 合并并发请求，成功结果保留 5 秒。概览页用它一次取得两项计数，不再分别请求两个列表的分页总数。
+
 ## 字段分层推导
 
 `catalog/fieldresolve.Resolve(object, inputs)` 处理一次发行或一首曲目。字段表由 `NewRegistry` 建立，列出统一键、对象、合同 JSON 种类、比较方法、可显示和可人工修改标记、层序与原有字段名。公共视图 `catalog_layer_values` 的十列依次对应 `Candidate` 的 `ReleaseID, TrackID, Field, Layer, Source, Value, Evidence, ScanBasis, OperationID, ValidContext`。加载器按对象分组，把扫描依据按统一字段名交给 `Object.ScanBasis`。模型的 `valid_context` 含 `scope_valid`、`withdrawn` 和递增修正记录号 `sequence`，`evidence` 用修正记录的出处数组，非空 `tag` 标识标签引文。
