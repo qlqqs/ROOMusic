@@ -1,9 +1,10 @@
-import { ArrowUpRight, Blocks, Check, Code, Copy, Download, MessagesSquare, MessageSquareWarning, Scale, ScrollText, Stethoscope, UsersRound } from "lucide-react";
+import { ArrowUpRight, Blocks, Check, ChevronRight, Code, Copy, Download, MessagesSquare, MessageSquareWarning, Scale, ScrollText, Sparkles, Stethoscope, UsersRound } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useViewerScope } from "../../auth";
 import { type UpdateCheckDTO, useBuildInfo, useDiagnosticsExport, useSetUpdateCheck, useUpdateCheck } from "../../system";
 import { FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import { formatDateTime } from "../../../shared/lib/time";
+import { handoffPrompts, useStewardEntry, useStewardHandoff } from "../../steward";
 import { useAbout } from "../hooks/use-insights";
 import { type BuildLine, projectLinks } from "./project-links";
 import { COMMUNITY } from "./community-links";
@@ -16,6 +17,7 @@ const ICON = 18;
 /**
  * 设置 › 关于（所有人）：居中的标志、名称（管理员另见版本与 commit），下面两组列表：
  * 项目（源代码、更新说明、许可、第三方许可）、反馈（反馈问题，管理员另有复制诊断信息）与社群（QQ 群、讨论区）。每行图标、短名称、右侧的值，整行可点。
+ * 管理员的管家已接上模型时，反馈组第一行是“通过管家报告问题”：管家调查后写报告，审阅后再打开预填好的 GitHub 表单。
  */
 export function AboutSettings({ mark }: { mark: ReactNode }) {
   const m = useMessages(insightsMessages);
@@ -91,6 +93,7 @@ function About({ mark, sourceUrl, build, buildPending = false, diagnostics, upda
           footer={diagnostics === undefined || diagnostics.error === null ? undefined : <FailureNotice error={diagnostics.error} title={m.diagnosticsFailed} />}
         >
           <ul className={styles.list} data-settings-flush="">
+            {diagnostics === undefined ? null : <StewardReportRow />}
             {links.feedback === null ? null : <LinkRow href={links.feedback} label={m.reportIssue} icon={<MessageSquareWarning size={ICON} aria-hidden="true" />} value="GitHub Issues" />}
             {diagnostics === undefined ? null : <DiagnosticsRow diagnostics={diagnostics} />}
           </ul>
@@ -163,6 +166,23 @@ function LinkRow({ href, label, name, icon, value = null }: { href: string; labe
         {value === null ? null : <span className={styles.value}>{value}</span>}
         <ArrowUpRight className={styles.trail} size={16} aria-hidden="true" />
       </a>
+    </li>
+  );
+}
+
+/** 管家报告问题（管理员）：开一个新对话并填好请管家调查、写报告的提示，用户写上情况后自己发送。管家被关闭或没接上模型时不显示。 */
+function StewardReportRow() {
+  const m = useMessages(insightsMessages);
+  const { available, configured, name } = useStewardEntry();
+  const handoff = useStewardHandoff();
+  if (!available || !configured) return null;
+  return (
+    <li>
+      <button type="button" className={styles.row} data-steward-handoff="" onClick={() => handoff(handoffPrompts.reportIssue)}>
+        <Sparkles size={ICON} aria-hidden="true" />
+        <span className={styles.label}>{m.reportWithSteward(name)}</span>
+        <ChevronRight className={styles.trail} size={16} aria-hidden="true" />
+      </button>
     </li>
   );
 }

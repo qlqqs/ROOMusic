@@ -17,8 +17,7 @@ import { stewardMessages } from "../messages";
 export function StewardHandoffButton({ prompt, count }: { prompt: string; count: number | undefined }) {
   const m = useMessages(stewardMessages);
   const { available, configured, name } = useStewardEntry();
-  const narrow = useMediaQuery("(max-width: 767px)");
-  const navigate = useNavigate();
+  const handoff = useStewardHandoff();
   if (!available || !configured) return null;
   const tooltip =
     count === undefined ? m.loadingList : count === 0 ? m.listEmpty : m.handoffTip(name);
@@ -28,14 +27,24 @@ export function StewardHandoffButton({ prompt, count }: { prompt: string; count:
       disabled={count === undefined || count === 0}
       tooltip={tooltip}
       data-steward-handoff=""
-      onClick={() => {
-        startBlankConversation();
-        saveDraft("new", prompt);
-        if (narrow) void navigate({ to: "/steward" });
-        else setDockOpen(true, { focus: true });
-      }}
+      onClick={() => handoff(prompt)}
     >
       {m.handoff(name)}
     </Button>
   );
+}
+
+/**
+ * 交给管家的动作：开一个空白新对话，把提示填进输入框，由用户补充后自己发送。
+ * 宽屏打开面板并把焦点移进输入框；窄屏（小于 768px）没有面板，转到管家整页。触发它的元素要带 data-steward-handoff。
+ */
+export function useStewardHandoff(): (prompt: string) => void {
+  const narrow = useMediaQuery("(max-width: 767px)");
+  const navigate = useNavigate();
+  return (prompt) => {
+    startBlankConversation();
+    saveDraft("new", prompt);
+    if (narrow) void navigate({ to: "/steward" });
+    else setDockOpen(true, { focus: true });
+  };
 }

@@ -1,12 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMMUNITY } from "../features/insights/components/community-links";
+import { draftOf, getDockState, resetDock, saveDraft, setDockConversation, setDockOpen } from "../features/steward/dock-store";
+import { stewardKeys } from "../features/steward/query-keys";
 import { decodeUpdateCheck } from "../features/system/api/decoders";
 import { decode as d } from "../shared/api";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession } from "../test/fake-api";
+import { conversationOf, installStewardApi, settingsOf, type StewardFake } from "../test/fake-steward";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
@@ -41,10 +44,15 @@ function setup({ current = "curator", status = {} }: { current?: "curator" | "li
   return api;
 }
 
-function renderAbout(current: "curator" | "listener" = "curator", update: "status" | "no-update" | "forced-off" | "failed" = "no-update") {
+function setupAbout(current: "curator" | "listener", update: "status" | "no-update" | "forced-off" | "failed" = "no-update") {
   const api = setup({ current });
   api.on("GET", versionPath, () => jsonResponse(200, { version, commit }));
   api.on("GET", updatePath, () => sampleResponse(`update-check/${update}`));
+  return api;
+}
+
+function renderAbout(current: "curator" | "listener" = "curator", update?: Parameters<typeof setupAbout>[1]) {
+  const api = setupAbout(current, update);
   renderApp({ path: "/settings/about" });
   return api;
 }
@@ -327,5 +335,108 @@ describe("设置 › 关于", () => {
     expect(text).toBe(JSON.stringify(sampleBody("diagnostics/admin"), null, 2));
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:diagnostics");
     expect(writeText).toHaveBeenCalledTimes(writeAttempts);
+  });
+});
+
+describe("设置 › 关于 › 通过管家报告问题", () => {
+  const reportButton = "通过管家报告问题";
+  const reportPrompt = "我遇到了一个问题，请调查原因并写问题报告。情况是：";
+  const feedback = async () => within(await screen.findByRole("region", { name: "反馈" }));
+
+  function renderAboutWithSteward(initial: Partial<StewardFake> = {}, current: "curator" | "listener" = "curator") {
+    const api = setupAbout(current);
+    const state = installStewardApi(api, { settings: settingsOf({ display_name: "" }), ...initial });
+    const { runtime, history } = renderApp({ path: "/settings/about" });
+    const refreshSettings = () => act(async () => {
+      await runtime.queryClient.invalidateQueries({ queryKey: stewardKeys.settings(runtime.session.currentGeneration()) });
+    });
+    return { api, state, runtime, history, refreshSettings };
+  }
+
+  afterEach(() => {
+    resetDock();
+    setDockOpen(false);
+    vi.restoreAllMocks();
+  });
+
+  it("管理员的管家入口排在 GitHub 反馈链接前，标签随管家显示名变化", async () => {
+    const { state, refreshSettings } = renderAboutWithSteward();
+    const group = await feedback();
+    const report = await group.findByRole("button", { name: reportButton });
+    const github = group.getByRole("link", { name: "反馈问题" });
+    const [first, second] = group.getAllByRole("listitem");
+    expect(first?.contains(report)).toBe(true);
+    expect(second?.contains(github)).toBe(true);
+    expect(report.hasAttribute("data-steward-handoff")).toBe(true);
+
+    state.settings = settingsOf({ display_name: "小蓝" });
+    await refreshSettings();
+    expect(await group.findByRole("button", { name: "通过小蓝报告问题" })).toBeTruthy();
+    expect(group.queryByRole("button", { name: reportButton })).toBeNull();
+  });
+
+  it("宽屏打开空白新对话并聚焦草稿，保留原会话草稿且点击不发管家请求", async () => {
+    const existing = conversationOf("00000000-0000-4000-8000-000000000001");
+    const { api, runtime, history } = renderAboutWithSteward({ conversations: [existing] });
+    const report = await (await feedback()).findByRole("button", { name: reportButton });
+    const conversationsKey = stewardKeys.conversations(runtime.session.currentGeneration());
+    await waitFor(() => expect(runtime.queryClient.getQueryState(conversationsKey)?.status).toBe("success"));
+    const oldDraft = "原对话的草稿";
+    act(() => {
+      setDockConversation(existing.id);
+      saveDraft(existing.id, oldDraft);
+    });
+    expect(screen.queryByRole("complementary", { name: "管家" })).toBeNull();
+    const beforeClick = api.requests.length;
+
+    await userEvent.click(report);
+
+    const panel = within(await screen.findByRole("complementary", { name: "管家" }));
+    const draft = panel.getByRole("textbox", { name: "询问管家" });
+    expect(draft).toHaveProperty("value", reportPrompt);
+    expect(document.activeElement).toBe(draft);
+    expect(history.location.pathname).toBe("/settings/about");
+    expect(getDockState()).toMatchObject({ conversationId: null, blankIntent: true, open: true });
+    expect(draftOf("new")).toBe(reportPrompt);
+    expect(draftOf(existing.id)).toBe(oldDraft);
+    expect(api.requests.slice(beforeClick).filter(({ path }) => path.startsWith("/api/v1/me/steward/"))).toEqual([]);
+  });
+
+  it("窄屏转到 /steward 的空白新对话并预填草稿", async () => {
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...matchMedia(query), matches: query === "(max-width: 767px)" }));
+    const existing = conversationOf("00000000-0000-4000-8000-000000000001");
+    const { history, api } = renderAboutWithSteward({ conversations: [existing] });
+
+    await userEvent.click(await (await feedback()).findByRole("button", { name: reportButton }));
+
+    const conversation = within(await screen.findByRole("region", { name: "对话" }));
+    expect(await conversation.findByRole("textbox", { name: "询问管家" })).toHaveProperty("value", reportPrompt);
+    expect(history.location.pathname).toBe("/steward");
+    expect(screen.queryByRole("complementary", { name: "管家" })).toBeNull();
+    expect(api.requestsTo("POST", /^\/api\/v1\/me\/steward\//)).toHaveLength(0);
+  });
+
+  it.each([
+    { reason: "返回 403 steward_disabled", change: { disabled: true } },
+    { reason: "没有配置模型", change: { settings: null } },
+  ])("重读设置后管家$reason，隐藏管家入口并保留 GitHub 链接", async ({ change }) => {
+    const { state, refreshSettings } = renderAboutWithSteward();
+    const group = await feedback();
+    await group.findByRole("button", { name: reportButton });
+
+    Object.assign(state, change);
+    await refreshSettings();
+
+    await waitFor(() => expect(group.queryByRole("button", { name: reportButton })).toBeNull());
+    expect(group.getByRole("link", { name: "反馈问题" }).getAttribute("href")).toBe(`${repo}/issues/new?template=bug_report.yml&version=${version}+%28b665458%29`);
+  });
+
+  it("管家已配置时，成员在反馈组也只看到 GitHub 反馈入口", async () => {
+    renderAboutWithSteward({}, "listener");
+    const group = await feedback();
+    await screen.findByRole("button", { name: "管家" });
+    expect(group.queryByRole("button", { name: reportButton })).toBeNull();
+    expect(group.getByRole("link", { name: "反馈问题" }).getAttribute("href")).toBe(`${repo}/issues/new?template=bug_report.yml`);
   });
 });

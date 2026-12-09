@@ -8,7 +8,7 @@ import { resetRuns } from "./run/run-store";
 
 export { AgentSettings } from "./settings/agent-settings";
 export { stewardPrivateQueries } from "./query-keys";
-export { StewardHandoffButton } from "./components/handoff-button";
+export { StewardHandoffButton, useStewardHandoff } from "./components/handoff-button";
 export { handoffPrompts } from "./handoff-prompts";
 export { ReportCard, ReportIcon } from "./report/report-card";
 export { reportDecoder, type ReportDTO } from "./report/decoders";

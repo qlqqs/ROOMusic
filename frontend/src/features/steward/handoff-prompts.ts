@@ -7,4 +7,6 @@ export const handoffPrompts = {
   get inbox() { return messagesFor(stewardMessages).hoInbox; },
   get sources() { return messagesFor(stewardMessages).hoSources; },
   get artistCandidates() { return messagesFor(stewardMessages).hoArtists; },
+  /** “关于”页反馈组：请管家调查用户遇到的问题并写问题报告，后面留给用户写情况。 */
+  get reportIssue() { return messagesFor(stewardMessages).hoReportIssue; },
 };

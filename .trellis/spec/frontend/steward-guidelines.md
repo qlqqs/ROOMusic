@@ -212,6 +212,9 @@ features/steward/
   `tooltip`，悬停说明“列表是空的”“正在读取列表”）。点击：`startBlankConversation()` → `saveDraft("new", 提示词)` → 宽屏 `setDockOpen(true, {focus: true})`，
   窄屏（<768px，没有面板）转到 `/steward` 整页、不自动聚焦。提示词只说哪个页面的哪个列表并带当前类别（“处理元数据页待处理的问题（类别：归组冲突）”），
   不列具体项，由管家按内置技能 `admin-queues` 自己查；不自动发出。按钮带 `data-steward-handoff`，外壳据此认出焦点来源。
+- 交给管家的动作是 `useStewardHandoff()`（同文件导出）：`(prompt) => void`，上面的按钮与“关于”页共用。“关于”页反馈组的“通过{管家名}报告问题”（2026-12-09，
+  `insights/components/about-settings.tsx` 的 `StewardReportRow`）只对管理员、且 `available && configured` 时渲染，排在 GitHub“反馈问题”前；
+  提示词 `handoffPrompts.reportIssue`（“我遇到了一个问题，请调查原因并写问题报告。情况是：”），后面由用户写情况再发送。管家按问题报告流程（第 15 节）查重、写报告，用户审阅后在 GitHub 提交。
 
 ## 8. 面板（`app/shell/app-shell.tsx`、`dock-store.ts`、`components/panel.tsx`）
 
