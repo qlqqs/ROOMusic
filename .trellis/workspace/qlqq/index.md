@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 129
+- **Total Sessions**: 130
 - **Last Active**: 2026-12-09
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~330 | Active |
+| `journal-3.md` | ~352 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 130 | 2026-12-09 | 自动整理查询压垮 Postgres CPU：合成复现与修复 | `24e06a47` | `main` |
 | 129 | 2026-12-09 | PTP 对时合入 app 容器 | `9c66fdb0` | `main` |
 | 128 | 2026-12-09 | 声音相似推荐预研 | - | `main` |
 | 127 | 2026-12-09 | 音频分析提速与播放优先 | `756c3e71` | `main` |

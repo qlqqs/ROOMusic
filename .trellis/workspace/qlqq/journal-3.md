@@ -328,3 +328,25 @@ AirPlay 多台同步编组（新旧设备同组、共享 RTP 时间线、组延�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 130: 自动整理查询压垮 Postgres CPU：合成复现与修复
+<!-- trellis-session: v=2 fp=93e1e6149fa9a761 -->
+
+**Date**: 2026-12-09
+**Task**: 自动整理查询压垮 Postgres CPU：合成复现与修复
+**Branch**: `main`
+
+### Summary
+
+另一部署（2.4 万艺人、9.8 万曲目）开启自动整理后队列查询超过 6 分钟。合成同规模数据复现：本地辅助关联发行与合并候选的可整理性检查把 uuid 转文字比较，每项重建全库可整理集合并整表扫 tracks；JIT 在并行工作进程里反复编译放大 9 倍；艺人家族 CTE 每次整表扫 artists。修复后变体数据下三条队列/进度查询从 >90s/>90s/9.2s 降到 767/891/575ms。应用连接与管家只读池统一 jit=off；生产 compose 打开 5 秒慢查询记录；顺带恢复两份生产 compose 等价校验。放弃 evidence 生成列（收益 4%–26%）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `24e06a47` | fix(curation): 整理队列可整理性检查走索引、应用连接关闭 JIT、艺人家族按需展开 |
+
+### Status
+
+[OK] **Completed**
