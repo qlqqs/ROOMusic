@@ -116,23 +116,41 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			return err
 		}
 	}
+	type scopeUpdate struct {
+		Key string `json:"key"`
+		scopeState
+	}
+	var removed []string
+	updates := make([]scopeUpdate, 0, len(changes))
 	for _, key := range changes {
-		item, exists := current[key]
-		if !exists {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE directory_key=$1`, key); err != nil {
-				return err
-			}
-			continue
+		if item, ok := current[key]; ok {
+			updates = append(updates, scopeUpdate{key, item})
+		} else {
+			removed = append(removed, key)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version) VALUES($1,$2,$3,$4)
- ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
- verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
- WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, key, item.Members, item.Digest, FillVerifyVersion)
+	}
+	if len(removed) > 0 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM curation_correction_scopes WHERE directory_key=ANY($1::text[])`, removed); err != nil {
+			return err
+		}
+	}
+	if len(updates) > 0 {
+		batch, err := json.Marshal(updates)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET release_ids=$2 WHERE directory_key=$1 AND release_ids<>$2`, key, item.Members)
+		const input = `jsonb_to_recordset($1::jsonb) AS item(key text,members uuid[],digest text)`
+		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version)
+ SELECT key,members,digest,$2 FROM `+input+` ORDER BY key COLLATE "C"
+ ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
+ verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
+ WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, batch, FillVerifyVersion)
 		if err != nil {
+			return err
+		}
+		// 仅成员变化时沿用现有核对结果和领取状态。
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes s SET release_ids=item.members
+ FROM `+input+` WHERE s.directory_key=item.key AND s.release_ids<>item.members`, batch); err != nil {
 			return err
 		}
 	}

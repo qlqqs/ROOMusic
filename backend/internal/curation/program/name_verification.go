@@ -384,7 +384,7 @@ func saveMatchNames(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence,
 // 旧库按已经对应的编号补读详情，不进入识别队列。
 func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 	var needed bool
-	err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links l WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match','track') AND (l.object_id=$1 OR l.object_id IN (SELECT t.id FROM tracks t JOIN media d ON t.medium_id=d.id WHERE d.release_id=$1)) AND NOT EXISTS(SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id))`, id).Scan(&needed)
+	err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links l WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match','track') AND l.object_id IN (SELECT $1::uuid UNION ALL SELECT t.id FROM tracks t JOIN media d ON t.medium_id=d.id WHERE d.release_id=$1) AND NOT EXISTS(SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id))`, id).Scan(&needed)
 	if err != nil || !needed {
 		return err
 	}

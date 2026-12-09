@@ -38,7 +38,8 @@ func localArtistNames(ctx context.Context, tx *sql.Tx, ids []string) (map[string
  SELECT p.* FROM owners o JOIN local_credit_parts p ON (p.operation_id,p.target_id)=(o.operation_id,o.target) WHERE p.role IN ('album_artist','track_artist','release_artist')
  ), sources AS (
  SELECT DISTINCT p.operation_id,p.target_id,e.track_id,e.role FROM parts p JOIN artist_tag_evidence e
- ON e.track_id::text=split_part(p.source_ref,'/',1) AND p.source_ref=e.track_id::text||'/'||e.tag_key||'/'||e.occurrence_index::text
+ ON e.track_id=CASE WHEN pg_input_is_valid(split_part(p.source_ref,'/',1),'uuid') THEN split_part(p.source_ref,'/',1)::uuid END
+ AND p.source_ref=e.track_id::text||'/'||e.tag_key||'/'||e.occurrence_index::text
  AND p.raw=e.raw_value AND e.role=CASE p.role WHEN 'release_artist' THEN 'track_artist' ELSE p.role END
  ), entries AS (
  SELECT s.target_id,s.track_id::text||'/'||s.role AS source,e.occurrence_index,e.tag_key,e.raw_value,p.parts
@@ -406,7 +407,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
  JOIN artist_credits c ON c.track_id=t.id WHERE m.release_id=ANY($1::uuid[])
  ) DELETE FROM artist_credits target USING scoped c WHERE target.id=c.id AND NOT EXISTS
  (SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS f(release_id uuid,track_id uuid,role text,name_id uuid,position int,layer text)
- WHERE f.release_id IS NOT DISTINCT FROM c.release_id AND f.track_id IS NOT DISTINCT FROM c.track_id AND f.role=c.role AND f.name_id=c.name_id AND f.layer=c.layer)`, ids, string(data)); err != nil {
+ WHERE coalesce(f.track_id,f.release_id)=coalesce(c.track_id,c.release_id) AND (f.track_id IS NULL)=(c.track_id IS NULL) AND f.role=c.role AND f.name_id=c.name_id AND f.layer=c.layer)`, ids, string(data)); err != nil {
 		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO artist_credits(id,release_id,track_id,role,name_id,position,layer)

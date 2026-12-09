@@ -156,6 +156,9 @@ func localScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[stri
 	return loadLocalScopes(ctx, tx, ids, entries, false)
 }
 
+const manualGroupingOperation = `op.operation_type='local_model_grouping' AND (op.origin->>'source') IS DISTINCT FROM 'curation'
+ AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=op.id)`
+
 func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, explicit bool) ([]localAlbum, error) {
 	peers, err := catalog.LocalDirectoryPeers(ctx, tx, ids)
 	if err != nil {
@@ -176,12 +179,15 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id::text, EXISTS(SELECT FROM release_merges WHERE source_release_id=r.id OR target_release_id=r.id) OR EXISTS(SELECT FROM operations o WHERE o.target_id=r.id AND o.operation_type IN ('release_merge','release_group_change') AND ((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin->>'review_decision'='human') AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)),
- EXISTS(SELECT FROM operations op WHERE op.operation_type='local_model_grouping'
- AND (op.origin->>'source') IS DISTINCT FROM 'curation' AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=op.id)
- AND (op.target_id=r.id OR EXISTS(SELECT FROM local_model_groupings g CROSS JOIN LATERAL jsonb_array_elements(g.assignments) f
- JOIN tracks t ON t.source_root_id=g.root_id AND t.relative_path=f->>'path' JOIN media m ON m.id=t.medium_id
- WHERE g.operation_id=op.id AND t.source_status='present' AND m.release_id=r.id))),
+	rows, err := tx.QueryContext(ctx, `WITH grouped AS (
+ SELECT op.target_id AS release_id FROM operations op
+ WHERE op.target_type='release' AND op.target_id=ANY($1::uuid[]) AND `+manualGroupingOperation+`
+ UNION
+ SELECT m.release_id FROM media m JOIN tracks t ON t.medium_id=m.id
+ JOIN local_model_groupings g ON g.root_id=t.source_root_id AND jsonb_path_query_array(g.assignments,'$[*].path') ? t.relative_path
+ JOIN operations op ON op.id=g.operation_id WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present' AND `+manualGroupingOperation+`
+ ) SELECT id::text, EXISTS(SELECT FROM release_merges WHERE source_release_id=r.id OR target_release_id=r.id) OR EXISTS(SELECT FROM operations o WHERE o.target_id=r.id AND o.operation_type IN ('release_merge','release_group_change') AND ((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin->>'review_decision'='human') AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)),
+ EXISTS(SELECT FROM grouped g WHERE g.release_id=r.id),
  (SELECT jsonb_object_agg(field_key,candidates) FROM release_field_decisions WHERE release_id=r.id AND reason='tied_candidates')
  FROM releases r WHERE id=ANY($1::uuid[]) ORDER BY id`, peers)
 	if err != nil {

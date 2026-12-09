@@ -281,6 +281,11 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/admin/curation/corrections/summary",
+    "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerCorrectionSummary.(*Handlers).admin.func2"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/admin/curation/progress",
     "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).Register.(*Handlers).admin.func65"
   },
