@@ -88,18 +88,26 @@ Navidrome、Jellyfin 只算内置功能，需另装的官方插件在格内注�
 ## 截图
 
 <p align="center">
-  <img src="docs/screenshots/steward-demo.gif" alt="动图：向管家提问，管家查询曲库后给出整理方案" width="900">
+  <img src="docs/screenshots/steward-demo.gif" alt="动图：向管家提问，管家查询曲库后给出整理方案" width="900"><br>
+  <sub>AI 管家查曲库、列整理方案，修改前先给你看</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/steward-dark.png"><img src="docs/screenshots/steward-light.png" alt="管家对话：查了八处资料后，列出两张专辑的版本和缺的资料"></picture><br><sub>AI 管家查曲库、列整理方案，修改前先给你看</sub></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/curation-dark.png"><img src="docs/screenshots/curation-light.png" alt="外部匹配的模型修正：每项修正都附依据，可以单张撤销"></picture><br><sub>模型修正都附依据，可以单项或整张撤销</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/album-versions-dark.png"><img src="docs/screenshots/album-versions-light.png" alt="对比版本：两个版本的厂牌、条码、介质并排，不同处标出"></picture><br><sub>同一张专辑的多个版本并排对比</sub></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/album-versions-dark.png"><img src="docs/screenshots/album-versions-light.png" alt="对比版本：两个版本的厂牌、条码、介质并排，不同处标出"></picture><br><sub>同一张专辑的多个版本并排对比</sub></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/player-lyrics-dark.png"><img src="docs/screenshots/player-lyrics-light.png" alt="全屏播放器，右侧逐行同步歌词"></picture><br><sub>全屏播放器与逐行同步歌词</sub></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/daily-mix-dark.png"><img src="docs/screenshots/daily-mix-light.png" alt="概览页上的每日推荐卡片"></picture><br><sub>每日推荐：按听歌习惯每天从曲库挑一份歌单</sub></td>
   </tr>
+</table>
+
+<details>
+<summary>更多截图：信号路径、参数均衡与手机界面</summary>
+<br>
+
+<table>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/signal-path-dark.png"><img src="docs/screenshots/signal-path-light.png" alt="信号路径：服务器上的每一步处理"></picture><br><sub>信号路径：服务器上的每一步处理都看得到</sub></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/peq-dark.png"><img src="docs/screenshots/peq-light.png" alt="参数均衡编辑器：均衡曲线和滤波器"></picture><br><sub>参数均衡，可以粘贴导入耳机均衡曲线</sub></td>
@@ -111,6 +119,8 @@ Navidrome、Jellyfin 只算内置功能，需另装的官方插件在格内注�
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-steward-dark.png"><img src="docs/screenshots/mobile-steward-light.png" alt="手机上的管家对话" width="240"></picture>
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-player-dark.png"><img src="docs/screenshots/mobile-player-light.png" alt="手机上的全屏播放器" width="240"></picture>
 </p>
+
+</details>
 
 截图跟随系统的浅色或深色配色显示，来自作者自己的曲库。
 
