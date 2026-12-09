@@ -133,7 +133,7 @@ func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
 		t.Fatalf("多执行了 %d 项分析", len(events))
 	}
 	counts, err := store.AnalysisProgress(ctx, analysis.Version, sonic.Model)
-	if want := (catalog.TrackAnalysisProgress{Total: 3, Analyzed: 3, SonicAnalyzed: 3}); err != nil || counts != want {
+	if want := (catalog.TrackAnalysisProgress{Total: 3, Analyzed: 3, SonicAnalyzed: 3, CombinedAnalyzed: 3}); err != nil || counts != want {
 		t.Fatalf("持久化计数 = %+v，错误 = %v，期望 %+v", counts, err, want)
 	}
 }
@@ -370,35 +370,38 @@ func TestPostgreSQLSonicEmbeddingConstraints(t *testing.T) {
 func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 	store := catalog.NewStore(fixture.database)
-	ctx := t.Context()
-	seed := func(f *playbackFixture, name string, failed bool) string {
+	seed := func(f *playbackFixture, name string, loudnessFailed, sonicFailed bool) string {
 		t.Helper()
 		id := f.insertPlayableFLAC(t, name)
 		candidate := sonicTestCandidate(t, store, id)
-		if failed {
-			if err := store.SaveTrackAnalysis(ctx, candidate, analysis.Version, catalog.TrackAnalysisResult{
+		if loudnessFailed {
+			if err := store.SaveTrackAnalysis(t.Context(), candidate, analysis.Version, catalog.TrackAnalysisResult{
 				Status: "failed", FailureCategory: "ffmpeg_exit",
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.SaveTrackEmbedding(ctx, candidate, sonic.Model, nil, "embed_exit"); err != nil {
-				t.Fatal(err)
-			}
 		} else {
 			saveSonicTestLoudness(t, store, candidate)
-			if err := store.SaveTrackEmbedding(ctx, candidate, sonic.Model, sonicTestEmbedding(), ""); err != nil {
-				t.Fatal(err)
-			}
+		}
+		var embedding []byte
+		var failureCategory string
+		if sonicFailed {
+			failureCategory = "embed_exit"
+		} else {
+			embedding = sonicTestEmbedding()
+		}
+		if err := store.SaveTrackEmbedding(t.Context(), candidate, sonic.Model, embedding, failureCategory); err != nil {
+			t.Fatal(err)
 		}
 		return id
 	}
-	seed(fixture, "done.flac", false)
-	seed(fixture, "failed.flac", true)
-	sonicOnly := seed(fixture, "sonic-only.flac", false)
+	seed(fixture, "done.flac", false, false)
+	seed(fixture, "failed.flac", true, true)
+	sonicOnly := seed(fixture, "sonic-only.flac", false, false)
 	fixture.exec(t, `DELETE FROM track_analyses WHERE track_id=$1`, sonicOnly)
-	loudnessOnly := seed(fixture, "loudness-only.flac", true)
+	loudnessOnly := seed(fixture, "loudness-only.flac", true, true)
 	fixture.exec(t, `DELETE FROM track_embeddings WHERE track_id=$1`, loudnessOnly)
-	retryable := seed(fixture, "retryable.flac", true)
+	retryable := seed(fixture, "retryable.flac", true, true)
 	fixture.exec(t, `UPDATE track_analyses SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1`, retryable)
 	fixture.exec(t, `UPDATE track_embeddings SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1`, retryable)
 	disabled := *fixture
@@ -415,28 +418,64 @@ func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 		{"done", false},
 		{"failed", true},
 	} {
-		seed(&disabled, "disabled-"+tc.name+".flac", tc.failed)
-		missing := seed(fixture, "missing-"+tc.name+".flac", tc.failed)
+		seed(&disabled, "disabled-"+tc.name+".flac", tc.failed, tc.failed)
+		missing := seed(fixture, "missing-"+tc.name+".flac", tc.failed, tc.failed)
 		fixture.exec(t, `UPDATE tracks SET source_status='missing' WHERE id=$1`, missing)
-		stale := seed(fixture, "stale-"+tc.name+".flac", tc.failed)
+		stale := seed(fixture, "stale-"+tc.name+".flac", tc.failed, tc.failed)
 		fixture.exec(t, `UPDATE tracks SET content_fingerprint='changed' WHERE id=$1`, stale)
 	}
 	fixture.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1`, disabled.rootID)
 	loudness := &workerTestAnalyzer{}
 	sonicRunner := workerTestSonicAnalyzer{}
-	for _, tc := range []struct {
-		name   string
-		worker *AnalysisWorker
-		state  string
+	enabledWorker := newSonicTestWorker(fixture, loudness, nil).WithSonic(sonicRunner)
+	enabledProvider := NewAnalysisProgressProvider(fixture.database, analysis.Version, enabledWorker)
+	disabledWorker := newSonicTestWorker(fixture, loudness, nil)
+	disabledProvider := NewAnalysisProgressProvider(fixture.database, analysis.Version, disabledWorker)
+	assertCounts := func(t *testing.T, provider AnalysisProgressProvider, want AnalysisCounts) {
+		t.Helper()
+		progress, err := provider.LoadProgress(t.Context())
+		if err != nil || progress.AnalysisCounts != want {
+			t.Fatalf("顶层进度 = %+v，错误 = %v，期望 %+v", progress.AnalysisCounts, err, want)
+		}
+	}
+	t.Run("baseline", func(t *testing.T) {
+		assertCounts(t, enabledProvider, AnalysisCounts{Total: 7, Analyzed: 1, Failed: 1, State: "idle"})
+		assertCounts(t, disabledProvider, AnalysisCounts{Total: 7, Analyzed: 1, Failed: 2, State: "idle"})
+	})
+	// 逐首加入曲目并检查合并计数，避免不同组合的计数错误互相抵消。
+	for i, tc := range []struct {
+		name           string
+		loudnessFailed bool
+		sonicFailed    bool
+		update         string
+		wantFailed     int64
 	}{
-		{"enabled", newSonicTestWorker(fixture, loudness, nil).WithSonic(sonicRunner), "idle"},
-		{"disabled", newSonicTestWorker(fixture, loudness, nil), "unavailable"},
+		{"loudness-done-sonic-failed", false, true, `UPDATE track_embeddings SET attempts=3 WHERE track_id=$1`, 2},
+		{"loudness-failed-sonic-done", true, false, `UPDATE track_analyses SET attempts=3 WHERE track_id=$1`, 3},
+		{"loudness-done-sonic-retryable", false, true, `UPDATE track_embeddings SET analyzed_at=NOW()-INTERVAL '25 hours' WHERE track_id=$1`, 3},
+		{"loudness-done-sonic-missing", false, false, `DELETE FROM track_embeddings WHERE track_id=$1`, 3},
+	} {
+		id := seed(fixture, tc.name+".flac", tc.loudnessFailed, tc.sonicFailed)
+		fixture.exec(t, tc.update, id)
+		t.Run(tc.name, func(t *testing.T) {
+			assertCounts(t, enabledProvider, AnalysisCounts{Total: 8 + int64(i), Analyzed: 1, Failed: tc.wantFailed, State: "idle"})
+		})
+	}
+	for _, tc := range []struct {
+		name         string
+		provider     AnalysisProgressProvider
+		state        string
+		wantAnalyzed int64
+		wantFailed   int64
+	}{
+		{"enabled", enabledProvider, "idle", 1, 3},
+		{"disabled", disabledProvider, "unavailable", 4, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			progress, err := NewAnalysisProgressProvider(fixture.database, analysis.Version, tc.worker).LoadProgress(t.Context())
+			progress, err := tc.provider.LoadProgress(t.Context())
 			want := AnalysisProgress{
-				AnalysisCounts: AnalysisCounts{Total: 7, Analyzed: 1, Failed: 2, State: "idle"},
-				Sonic:          AnalysisCounts{Total: 7, Analyzed: 2, Failed: 1, State: tc.state},
+				AnalysisCounts: AnalysisCounts{Total: 11, Analyzed: tc.wantAnalyzed, Failed: tc.wantFailed, State: "idle"},
+				Sonic:          AnalysisCounts{Total: 11, Analyzed: 3, Failed: 2, State: tc.state},
 			}
 			if err != nil || progress != want {
 				t.Fatalf("进度 = %+v，错误 = %v，期望 %+v", progress, err, want)

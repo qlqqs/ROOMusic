@@ -34,8 +34,9 @@ type TrackAnalysisResult struct {
 
 // TrackAnalysisProgress 是候选总数及已完成、当前不可重试失败的数量。
 type TrackAnalysisProgress struct {
-	Total, Analyzed, Failed    int64
-	SonicAnalyzed, SonicFailed int64
+	Total, Analyzed, Failed          int64
+	SonicAnalyzed, SonicFailed       int64
+	CombinedAnalyzed, CombinedFailed int64
 }
 
 type TrackAnalysisWaveform struct {
@@ -182,18 +183,28 @@ func analysisRetrySQL(alias string) string {
 	return fmt.Sprintf(`(%[1]s.status='failed' AND %[1]s.attempts < 3 AND %[1]s.analyzed_at < NOW() - INTERVAL '24 hours')`, alias)
 }
 
-// AnalysisProgress 在同一数据库快照中对两种分析计数。
+// AnalysisProgress 在同一数据库快照中统计两种分析各自的进度及合并进度。
 func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string) (TrackAnalysisProgress, error) {
 	var result TrackAnalysisProgress
-	err := s.database.QueryRowContext(ctx, `SELECT COUNT(*),
- COUNT(*) FILTER (WHERE a.status='done'),
- COUNT(*) FILTER (WHERE a.status='failed' AND NOT `+analysisRetrySQL("a")+`),
- COUNT(*) FILTER (WHERE e.status='done'),
- COUNT(*) FILTER (WHERE e.status='failed' AND NOT `+analysisRetrySQL("e")+`)
+	err := s.database.QueryRowContext(ctx, `WITH track_status AS (
+ SELECT a.status='done' AS loudness_done,
+ a.status='failed' AND NOT `+analysisRetrySQL("a")+` AS loudness_failed,
+ e.status='done' AS sonic_done,
+ e.status='failed' AND NOT `+analysisRetrySQL("e")+` AS sonic_failed
  FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.analyzer_version=$1 AND `+analysisSnapshotSQL("a", "t")+`
  LEFT JOIN track_embeddings e ON e.track_id=t.id AND e.model=$2 AND `+analysisSnapshotSQL("e", "t")+`
- WHERE `+analysisEligibleSQL, version, model).Scan(&result.Total, &result.Analyzed, &result.Failed, &result.SonicAnalyzed, &result.SonicFailed)
+ WHERE `+analysisEligibleSQL+`
+ ) SELECT COUNT(*),
+ COUNT(*) FILTER (WHERE loudness_done),
+ COUNT(*) FILTER (WHERE loudness_failed),
+ COUNT(*) FILTER (WHERE sonic_done),
+ COUNT(*) FILTER (WHERE sonic_failed),
+ COUNT(*) FILTER (WHERE loudness_done AND sonic_done),
+ COUNT(*) FILTER (WHERE (loudness_done OR loudness_failed) AND (sonic_done OR sonic_failed)
+  AND (loudness_failed OR sonic_failed))
+ FROM track_status`, version, model).Scan(&result.Total, &result.Analyzed, &result.Failed,
+		&result.SonicAnalyzed, &result.SonicFailed, &result.CombinedAnalyzed, &result.CombinedFailed)
 	if err != nil {
 		return TrackAnalysisProgress{}, fmt.Errorf("read analysis progress: %w", err)
 	}

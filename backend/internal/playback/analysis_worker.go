@@ -414,8 +414,12 @@ func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisPr
 	if p.worker != nil && p.worker.sonic != nil {
 		sonicState = state
 	}
+	analyzed, failed := counts.Analyzed, counts.Failed
+	if sonicState != "unavailable" {
+		analyzed, failed = counts.CombinedAnalyzed, counts.CombinedFailed
+	}
 	return AnalysisProgress{
-		AnalysisCounts: AnalysisCounts{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: state},
+		AnalysisCounts: AnalysisCounts{Total: counts.Total, Analyzed: analyzed, Failed: failed, State: state},
 		Sonic:          AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
 	}, nil
 }
