@@ -106,7 +106,7 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 
 func (w *Worker) queueCandidateIDs(ctx context.Context, subject string, excluded []string) ([]string, error) {
 	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
-	rows, err := w.db.QueryContext(ctx, queueCandidatesSQL+`SELECT target_id FROM candidates
+	rows, err := w.db.QueryContext(ctx, queueCandidates("work.subject=$1")+`SELECT target_id FROM candidates
  WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
  ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
  CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, subject, w.opts.Now(), mbPaused, excluded, pageSize)
