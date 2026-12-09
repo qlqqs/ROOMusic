@@ -59,7 +59,7 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
  WHERE id=$1 AND (target_id=NULLIF($2,'')::uuid OR (artist_id=NULLIF($7,'')::uuid
  AND NOT EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=curation_pending_items.artist_id AND o.redirect_artist_id IS NOT NULL)))
  AND kind=$3 AND input_digest=$4 AND (target_id IS NULL OR EXISTS (SELECT FROM curation_eligible_releases WHERE id=target_id))
- AND (kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id::text=curation_pending_items.candidates->0->>'release_id'))
+ AND (kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=(curation_pending_items.candidates->0->>'release_id')::uuid))
  AND ((NOT $6 AND conversation_id=NULLIF($5,'')::uuid AND status='in_progress') OR ($6 AND status='resolved' AND EXISTS (
  SELECT FROM curation_model_exceptions x WHERE x.id=NULLIF($8,'')::uuid AND x.pending_item_id=curation_pending_items.id AND (resolution='suggestion_recorded' OR x.reason_code='unverified_fact') AND
  (($10 AND x.status='open') OR (NOT $10 AND x.status='accepting' AND x.decided_by=NULLIF($9,'')::uuid)) FOR SHARE OF x))) FOR SHARE)`,
@@ -79,9 +79,9 @@ const PendingTargetVisibleSQL = `((p.kind='rejudge' AND NOT p.evidence ? 'verdic
  AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=o.id))) OR (p.kind IN ('local_cleanup','release_match','recording_match','verify_name','verify_artist_credit','verify_artist_merge','release_merge')
  AND EXISTS(SELECT FROM visible v JOIN curation_eligible_releases e ON e.id=v.id WHERE v.id=p.target_id)
  AND (p.resolution='different' OR p.evidence @> '{"rejudge":true}' OR NOT EXISTS(SELECT FROM curation_artist_negative_pairs neg WHERE neg.name_low=p.evidence->>'pair_low' AND neg.name_high=p.evidence->>'pair_high'))
- AND (p.kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id::text=p.candidates->0->>'release_id'))
+ AND (p.kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=(p.candidates->0->>'release_id')::uuid))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.evidence->'release_ids') m(id)
- WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id::text=m.id))))`
+ WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id=m.id::uuid))))`
 
 // PendingReviewItemSQL 供待办列表与计数共用。
 const PendingReviewItemSQL = PendingTargetVisibleSQL
@@ -134,27 +134,14 @@ func (w *Writer) DeferSelection(ctx context.Context, item PendingItem, next time
 }
 
 func (w *Writer) modelKindItems(ctx context.Context, conversation string, now time.Time, n int, targets []string, kind, releaseID string, prepared []PendingItem, excluded []string) ([]PendingItem, error) {
-	// 按同一发行或艺人分组。只有自查和联网需要艺人投影。
-	prefix := "WITH visible AS (" + catalog.VisibleReleaseIDsSQL + ")"
-	group, albums := "p.kind", "0"
+	group := "p.kind"
 	if kind == "local" {
 		// 同目录的本地辅助共享一次会话。
 		group = "CASE WHEN p.kind='local_cleanup' THEN COALESCE(p.evidence->>'directory_key',p.id::text) ELSE p.id::text END"
 	}
-	if kind == "lookup" || kind == "web" {
-		prefix += `, credits AS (` + ArtistReleaseCreditsSQL + ` SELECT * FROM credits),
- release_artist AS (SELECT release_id,min(artist_id::text) AS artist FROM credits GROUP BY release_id HAVING count(DISTINCT artist_id)=1)`
-		artist := "COALESCE(p.artist_id::text,(SELECT artist FROM release_artist WHERE release_id=p.target_id))"
-		group = "COALESCE(" + artist + ",p.id::text)"
-		if kind == "web" {
-			prefix += `, album_counts AS (SELECT c.artist_id::text artist,count(DISTINCT rel.group_id) n
- FROM credits c JOIN visible v ON v.id=c.release_id JOIN releases rel ON rel.id=c.release_id GROUP BY c.artist_id)`
-			albums = "COALESCE((SELECT n FROM album_counts WHERE artist=" + artist + "),0)"
-		}
-	}
 	group = "CASE WHEN p.single_request THEN p.id::text ELSE " + group + " END"
-	query := prefix + `, eligible AS (
- SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.evidence->>'pair_low' pair_low,p.evidence->>'pair_high' pair_high,` + group + ` AS pack,` + albums + ` AS albums,
+	query := `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `), eligible AS (
+ SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.evidence->>'pair_low' pair_low,p.evidence->>'pair_high' pair_high,` + group + ` AS pack,
  CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN p.evidence ? 'redo' THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
  AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
@@ -201,11 +188,11 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	}
 	query += `), seed AS (
  SELECT pack,priority,kind FROM eligible WHERE $5='' OR target_id=NULLIF($5,'')::uuid
- ORDER BY albums DESC,priority,CASE WHEN $4='artist_web' THEN artist_id END,created_at,id LIMIT 1
+ ORDER BY priority,CASE WHEN $4='artist_web' THEN artist_id END,created_at,id LIMIT 1
  ), picked AS (
- SELECT p.id,e.priority,e.albums FROM eligible e JOIN curation_pending_items p ON p.id=e.id
+ SELECT p.id,e.priority FROM eligible e JOIN curation_pending_items p ON p.id=e.id
  WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4 NOT IN ('select','verify') OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
-	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.albums DESC,e.priority,CASE WHEN $4='artist_web' THEN e.artist_id END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
+	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.priority,CASE WHEN $4='artist_web' THEN e.artist_id END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
 	rows := "curation_pending_items"
 	if conversation != "" {
 		query += ` FOR UPDATE OF p SKIP LOCKED
@@ -219,8 +206,8 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	} else {
 		query += ")"
 	}
-	return pendingRows(w.db.QueryContext(ctx, query+` SELECT `+pendingColumns(ctx)+` FROM (SELECT c.*,p.priority,p.albums FROM `+rows+` c JOIN picked p ON p.id=c.id) ordered
- ORDER BY albums DESC,priority,created_at,id`, args...))
+	return pendingRows(w.db.QueryContext(ctx, query+` SELECT `+pendingColumns(ctx)+` FROM (SELECT c.*,p.priority FROM `+rows+` c JOIN picked p ON p.id=c.id) ordered
+ ORDER BY priority,created_at,id`, args...))
 }
 
 func (w *Writer) ClaimedItems(ctx context.Context, conversation string) ([]PendingItem, error) {

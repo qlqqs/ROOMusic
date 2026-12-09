@@ -52,7 +52,7 @@ func CheckArtistSeparation(ctx context.Context, tx operations.Queryer, a, b stri
  LEFT JOIN artist_name_bindings binding ON binding.key_id=k.id
  JOIN members m ON m.id=COALESCE(binding.artist_id,k.initial_artist_id))
  SELECT EXISTS(SELECT 1 FROM members p JOIN curation_suppressions s ON s.target_id=p.id
- JOIN members q ON q.id::text=s.value->>'artist_id' AND q.root<>p.root
+ JOIN members q ON q.id=(s.value->>'artist_id')::uuid AND q.root<>p.root
  WHERE s.target_type='artist' AND s.subject='artist_merge'),
  EXISTS(SELECT 1 FROM members p JOIN operations_artist_targets tp ON tp.artist_id=p.id
  JOIN operations o ON o.id=tp.operation_id LEFT JOIN operations original ON original.id=o.reverts_operation_id

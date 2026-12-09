@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移、生成列、查询改写的数据库规则"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "隔离库、迁移往返验证"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "待处理项、工作状态与进度的现有合同"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "生产 postgres 参数与两份 compose 等价校验（第 63 行）"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "实现质量要求"}
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "规则一处、删旧代码"}

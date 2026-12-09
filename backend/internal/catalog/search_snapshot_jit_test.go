@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-// 只验证事务编排和错误链；真实 PostgreSQL 的连接设置恢复另由集成测试验证。
-func TestCatalogReadLocalJITLifecycle(t *testing.T) {
+// 只验证事务编排和错误链。
+func TestCatalogReadTransactionLifecycle(t *testing.T) {
 	for _, search := range []bool{false, true} {
-		for _, failure := range []string{"", "begin", "configure", "state", "read", "commit"} {
+		for _, failure := range []string{"", "begin", "state", "read", "commit"} {
 			if !search && failure == "state" {
 				continue
 			}
@@ -26,8 +26,8 @@ func TestCatalogReadLocalJITLifecycle(t *testing.T) {
 				db := sql.OpenDB(connection)
 				t.Cleanup(func() { _ = db.Close() })
 				read := func(tx *sql.Tx) (int, error) {
-					if tx == nil || !connection.active || !connection.configured {
-						t.Fatal("回调必须使用已关闭 JIT 的活动事务")
+					if tx == nil || !connection.active {
+						t.Fatal("回调必须使用活动事务")
 					}
 					connection.events = append(connection.events, "read")
 					if failure == "read" {
@@ -67,9 +67,9 @@ func TestCatalogReadLocalJITLifecycle(t *testing.T) {
 						t.Fatalf("丢失搜索阶段诊断: %v", err)
 					}
 				}
-				want := []string{"begin", "configure", "read", "commit"}
+				want := []string{"begin", "read", "commit"}
 				if search {
-					want = []string{"begin", "configure", "state", "read", "commit"}
+					want = []string{"begin", "state", "read", "commit"}
 				}
 				if failure != "" {
 					for i, event := range want {
@@ -105,12 +105,11 @@ func TestSearchSnapshotRequiresTransactionBeginner(t *testing.T) {
 }
 
 type localJITTestConnection struct {
-	failure    string
-	cause      error
-	events     []string
-	options    driver.TxOptions
-	active     bool
-	configured bool
+	failure string
+	cause   error
+	events  []string
+	options driver.TxOptions
+	active  bool
 }
 
 func (c *localJITTestConnection) Connect(context.Context) (driver.Conn, error) { return c, nil }
@@ -132,20 +131,9 @@ func (c *localJITTestConnection) BeginTx(_ context.Context, options driver.TxOpt
 	c.active = true
 	return c, nil
 }
-func (c *localJITTestConnection) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
-	if query != "SET LOCAL jit = off" || !c.active || c.configured {
-		return nil, fmt.Errorf("非预期配置语句或事务状态: %s", query)
-	}
-	c.events = append(c.events, "configure")
-	if c.failure == "configure" {
-		return nil, c.cause
-	}
-	c.configured = true
-	return driver.RowsAffected(0), nil
-}
 func (c *localJITTestConnection) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
-	if !c.active || !c.configured || !strings.Contains(query, "FROM catalog_projection_state") {
-		return nil, fmt.Errorf("搜索状态不在已配置事务内读取: %s", query)
+	if !c.active || !strings.Contains(query, "FROM catalog_projection_state") {
+		return nil, fmt.Errorf("搜索状态不在活动事务内读取: %s", query)
 	}
 	if strings.Contains(query, "SELECT catalog_epoch") {
 		return &localJITStateRows{done: true}, nil

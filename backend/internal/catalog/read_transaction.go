@@ -11,7 +11,7 @@ type ReadTransactionBeginner interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 }
 
-// ReadRecentlyAddedReleaseGroups 是概览最近新增入口；查询及事务局部配置失败均按查询错误返回。
+// ReadRecentlyAddedReleaseGroups 是概览最近新增入口；使用只读快照。
 func ReadRecentlyAddedReleaseGroups(ctx context.Context, database ReadTransactionBeginner) ([]ReleaseGroupSummary, error) {
 	return readWithLocalJITOff(ctx, database, func(tx *sql.Tx) ([]ReleaseGroupSummary, error) {
 		return NewStore(tx).ListRecentlyAddedReleaseGroups(ctx)
@@ -41,9 +41,6 @@ func readWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeg
 		return zero, fmt.Errorf("%w: begin catalog read: %w", ErrQuery, err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "SET LOCAL jit = off"); err != nil {
-		return zero, fmt.Errorf("%w: configure catalog read: %w", ErrQuery, err)
-	}
 	result, err := read(tx)
 	if err != nil {
 		return zero, fmt.Errorf("%w: catalog read: %w", ErrQuery, err)
@@ -54,7 +51,7 @@ func readWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeg
 	return result, nil
 }
 
-// ReadWithLocalJITOff 供 catalog 子包复用同一只读快照与事务局部 JIT 策略。
+// ReadWithLocalJITOff 供调用方复用目录的只读快照。
 func ReadWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeginner, read func(*sql.Tx) (T, error)) (T, error) {
 	return readWithLocalJITOff(ctx, database, read)
 }

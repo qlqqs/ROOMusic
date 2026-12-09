@@ -10,9 +10,13 @@ import (
 
 // ArtistMediaFamilyCTE 共用治理写入时已扁平化的重定向。A→B→C 时，A 与 B 的
 // redirect_operation_id 都指向最后一次合并，资料排序要取各自作为来源身份的合并时刻。
-const ArtistMediaFamilyCTE = `artist_media_family(canonical_id,artist_id,merged_at) AS NOT MATERIALIZED (
+const ArtistMediaFamilyCTE = artistMediaRoots + artistMediaRedirects + ")"
+
+const artistMediaRoots = `artist_media_family(canonical_id,artist_id,merged_at) AS NOT MATERIALIZED (
  SELECT a.id,a.id,NULL::timestamptz FROM artists a
- WHERE NOT EXISTS (SELECT 1 FROM artist_overrides o WHERE o.artist_id=a.id AND o.redirect_artist_id IS NOT NULL)
+ WHERE NOT EXISTS (SELECT 1 FROM artist_overrides o WHERE o.artist_id=a.id AND o.redirect_artist_id IS NOT NULL)`
+
+const artistMediaRedirects = `
  UNION ALL
  SELECT o.redirect_artist_id,o.artist_id,
  CASE WHEN op.response #>> '{source,id}'=o.artist_id::text THEN op.created_at
@@ -24,8 +28,13 @@ const ArtistMediaFamilyCTE = `artist_media_family(canonical_id,artist_id,merged_
    ORDER BY m.created_at DESC,m.id DESC LIMIT 1
  ),op.created_at) END
  FROM artist_overrides o
- LEFT JOIN operations op ON op.id=o.redirect_operation_id WHERE o.redirect_artist_id IS NOT NULL
-)`
+ LEFT JOIN operations op ON op.id=o.redirect_operation_id WHERE o.redirect_artist_id IS NOT NULL`
+
+// ArtistMediaFamilyForIDsCTE 按调用方 SQL 给出的有效身份集合展开家族。
+func ArtistMediaFamilyForIDsCTE(idsSQL string) string {
+	return artistMediaRoots + " AND a.id IN (" + idsSQL + ")" +
+		artistMediaRedirects + " AND o.redirect_artist_id IN (" + idsSQL + "))"
+}
 
 // ArtistMediaOrder 在同层内先取有效身份，再按并入时间选择资料。
 const ArtistMediaOrder = `(f.artist_id=f.canonical_id) DESC, f.merged_at DESC NULLS LAST, f.artist_id`
@@ -68,7 +77,7 @@ func ArtistMediaRank(source string) int {
 func (s *Store) readArtistMedia(ctx context.Context, canonical string, result *ArtistDetail) error {
 	var citations []byte
 	var image ArtistImage
-	err := s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyCTE+`
+	err := s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`
  SELECT m.storage_key,m.source,m.source_url,m.author,m.license,m.license_url,m.citations
  FROM artist_media_family f JOIN (`+ArtistImageRowsSQL+`) m ON m.artist_id=f.artist_id
  WHERE f.canonical_id=$1::uuid ORDER BY `+ArtistMediaDisplayOrder+` LIMIT 1`, canonical).
@@ -82,7 +91,7 @@ func (s *Store) readArtistMedia(ctx context.Context, canonical string, result *A
 		return err
 	}
 	var bio ArtistBio
-	err = s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyCTE+`
+	err = s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`
  SELECT m.text,m.lang,m.source,m.source_url,m.license,m.license_url,m.citations
  FROM artist_media_family f JOIN (`+ArtistBioRowsSQL+`) m ON m.artist_id=f.artist_id
  WHERE f.canonical_id=$1::uuid ORDER BY `+ArtistMediaDisplayOrder+` LIMIT 1`, canonical).
@@ -95,7 +104,7 @@ func (s *Store) readArtistMedia(ctx context.Context, canonical string, result *A
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	return s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyCTE+`, links AS (
+	return s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`, links AS (
  SELECT DISTINCT ON (l.source) l.source,l.external_id,l.method,l.operation_id
  FROM artist_media_family f JOIN external_links l ON l.object_id=f.artist_id
  WHERE f.canonical_id=$1::uuid AND l.object_type='artist' AND l.source IN ('musicbrainz','wikidata')

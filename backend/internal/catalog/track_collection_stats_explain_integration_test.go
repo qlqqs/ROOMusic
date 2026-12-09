@@ -103,8 +103,8 @@ func TestPostgreSQLTrackCollectionStatsExplain(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, `SELECT version(),current_setting('jit')`).Scan(&version, &baselineJIT); err != nil {
 		t.Fatal(err)
 	}
-	if baselineJIT != "on" {
-		t.Fatalf("诊断需要数据库默认 jit=on，不主动修改会话或全局设置: jit=%q", baselineJIT)
+	if baselineJIT != "off" {
+		t.Fatalf("诊断需要应用连接默认 jit=off: jit=%q", baselineJIT)
 	}
 	t.Logf("PostgreSQL=%s; tracks=%d releases=%d groups=%d missing=%d; 每发行10轨; 首次/热测不清缓存; output=%s", version, tracks, releases, groups, missing, output)
 	auxiliary := []string{"release_artworks", "release_corrections", "track_corrections", "track_external_values", "track_unscoped_model_values", "curation_correction_values", "release_issue_reviews", "release_field_decisions", "release_grouping_evidence"}
@@ -142,8 +142,8 @@ func TestPostgreSQLTrackCollectionStatsExplain(t *testing.T) {
 		} {
 			jitModes := []string{"default"}
 			if query.summary {
-				// 仅摘要增加关闭 JIT 的诊断对照；默认设置的计划仍完整记录，不以对照替代门槛。
-				jitModes = append(jitModes, "local-off")
+				// 仅摘要增加开启 JIT 的诊断对照；默认设置的计划仍完整记录，不以对照替代门槛。
+				jitModes = append(jitModes, "local-on")
 			}
 			for _, jitMode := range jitModes {
 				t.Run(stage+"/"+query.name+"/"+jitMode, func(t *testing.T) {
@@ -152,8 +152,8 @@ func TestPostgreSQLTrackCollectionStatsExplain(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer tx.Rollback()
-					if jitMode == "local-off" {
-						if _, err := tx.ExecContext(ctx, `SET LOCAL jit = off`); err != nil {
+					if jitMode == "local-on" {
+						if _, err := tx.ExecContext(ctx, `SET LOCAL jit = on`); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -161,7 +161,7 @@ func TestPostgreSQLTrackCollectionStatsExplain(t *testing.T) {
 					if err := tx.QueryRowContext(ctx, `SHOW jit`).Scan(&currentJIT); err != nil {
 						t.Fatal(err)
 					}
-					if (jitMode == "default" && currentJIT != baselineJIT) || (jitMode == "local-off" && currentJIT != "off") {
+					if (jitMode == "default" && currentJIT != baselineJIT) || (jitMode == "local-on" && currentJIT != "on") {
 						t.Fatalf("事务内 JIT 设置错误: mode=%s actual=%s", jitMode, currentJIT)
 					}
 					for _, pass := range []string{"first", "warm"} {

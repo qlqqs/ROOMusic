@@ -500,3 +500,28 @@ var stewardReaderAllowedColumns = map[string]string{
 	"upload_batches.token_name":                  "创建上传批次时的令牌名称快照，不含令牌值",
 	"upload_files.hash_state":                    "分块上传的文件散列进度",
 }
+
+func TestPostgreSQLApplicationAndStewardReaderJIT(t *testing.T) {
+	ctx := t.Context()
+	url := postgrestest.NewSchema(t, "jit_pools_")
+	app, err := Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	if err := applyMigrations(ctx, app); err != nil {
+		t.Fatal(err)
+	}
+	reader, _ := openStewardTestReader(t, app, url)
+	for name, pool := range map[string]*sql.DB{"应用": app, "管家只读": reader} {
+		t.Run(name, func(t *testing.T) {
+			var jit string
+			if err := pool.QueryRowContext(t.Context(), "SHOW jit").Scan(&jit); err != nil {
+				t.Fatal(err)
+			}
+			if jit != "off" {
+				t.Errorf("SHOW jit=%s，期望 off", jit)
+			}
+		})
+	}
+}

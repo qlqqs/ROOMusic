@@ -195,7 +195,7 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 		var current string
 		var suppressed bool
 		identity := externalIdentity{item.source, *item.externalID}
-		err = tx.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, family AS (
+		err = tx.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, family AS (
 			SELECT * FROM artist_media_family WHERE canonical_id=$1
 		) SELECT COALESCE((SELECT external_id FROM family f JOIN external_links l ON l.object_id=f.artist_id
 			WHERE object_type='artist' AND source=$2 ORDER BY `+catalog.ArtistMediaOrder+` LIMIT 1),''),
@@ -241,7 +241,7 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 	return before, after, err
 }
 
-const artistLinkFamilyCTE = `WITH ` + catalog.ArtistMediaFamilyCTE + `, family AS (
+var artistLinkFamilyCTE = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("$1::uuid") + `, family AS (
 	SELECT canonical_id, artist_id, merged_at FROM artist_media_family WHERE canonical_id=$1
 ), ` + ArtistMediaLinksCTE
 

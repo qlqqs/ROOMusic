@@ -22,7 +22,7 @@ func (k manualMediaKind) displayed(ctx context.Context, q operations.Queryer, ca
 		media = catalog.ArtistBioRowsSQL
 	}
 	var item displayedMedia
-	err := q.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`
+	err := q.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`
         SELECT m.artist_id::text,m.operation_id::text,m.source='manual'
         FROM artist_media_family f JOIN (`+media+`) m ON m.artist_id=f.artist_id
         WHERE f.canonical_id=$1 ORDER BY `+catalog.ArtistMediaDisplayOrder+` LIMIT 1`, canonical).

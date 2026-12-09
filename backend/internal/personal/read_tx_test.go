@@ -10,28 +10,13 @@ import (
 	"testing"
 )
 
-func TestReadTxSetLocalFailureRollsBack(t *testing.T) {
-	sentinel := errors.New("injected SET LOCAL failure")
-	probe := &readTxDriverProbe{setErr: sentinel}
-	service := NewService(openReadTxProbe(t, probe))
-	tx, err := service.readTx(context.Background())
-	if tx != nil {
-		_ = tx.Rollback()
-		t.Fatal("failed SET LOCAL returned a usable transaction")
-	}
-	if !errors.Is(err, sentinel) || err == sentinel {
-		t.Fatalf("SET LOCAL cause not wrapped and preserved: %v", err)
-	}
-	assertReadTxSetupFailure(t, probe)
-}
-
-func TestFavoriteTracksSetLocalFailureStopsBeforeBusinessQuery(t *testing.T) {
-	sentinel := errors.New("injected SET LOCAL failure")
-	probe := &readTxDriverProbe{setErr: sentinel}
+func TestFavoriteTracksBeginFailureStopsBeforeBusinessQuery(t *testing.T) {
+	sentinel := errors.New("injected BeginTx failure")
+	probe := &readTxDriverProbe{beginErr: sentinel}
 	service := NewService(openReadTxProbe(t, probe))
 	_, err := service.FavoriteTracks(context.Background(), "10000000-0000-4000-8000-000000000001", Page{Number: 1, Size: 50})
 	if !errors.Is(err, sentinel) {
-		t.Fatalf("read use case lost SET LOCAL failure: %v", err)
+		t.Fatalf("read use case lost BeginTx failure: %v", err)
 	}
 	assertReadTxSetupFailure(t, probe)
 }
@@ -42,10 +27,10 @@ func assertReadTxSetupFailure(t *testing.T, probe *readTxDriverProbe) {
 	if len(probe.begins) != 1 || probe.begins[0] != want {
 		t.Fatalf("read transaction options: %+v, want %+v", probe.begins, want)
 	}
-	if len(probe.execs) != 1 || probe.execs[0] != "SET LOCAL jit = off" || len(probe.queries) != 0 || probe.prepares != 0 {
+	if len(probe.execs) != 0 || len(probe.queries) != 0 || probe.prepares != 0 {
 		t.Fatalf("unexpected SQL after failed setup: execs=%v queries=%v prepares=%d", probe.execs, probe.queries, probe.prepares)
 	}
-	if probe.rollbacks != 1 || probe.commits != 0 {
+	if probe.rollbacks != 0 || probe.commits != 0 {
 		t.Fatalf("failed setup lifecycle: rollbacks=%d commits=%d", probe.rollbacks, probe.commits)
 	}
 }
@@ -60,8 +45,7 @@ func TestReadTxSetupDoesNotConfigureFavoriteWrite(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	// 已不存在的收藏取消是成功的写用例；仍应使用 READ COMMITTED，不执行读事务的 SET。
-	probe.setErr = errors.New("write must not configure read-only JIT")
+	// 已不存在的收藏取消是成功的写用例；仍应使用 READ COMMITTED。
 	result, err := service.SetFavorite(context.Background(), "10000000-0000-4000-8000-000000000001", "track", "20000000-0000-4000-8000-000000000001", false)
 	if err != nil || result.Favorited || result.Revision != 0 {
 		t.Fatalf("favorite write: %+v err=%v", result, err)
@@ -71,7 +55,7 @@ func TestReadTxSetupDoesNotConfigureFavoriteWrite(t *testing.T) {
 	if len(probe.begins) != 2 || probe.begins[0] != readOptions || probe.begins[1] != writeOptions {
 		t.Fatalf("read/write transaction options: %+v", probe.begins)
 	}
-	if len(probe.execs) != 2 || probe.execs[0] != "SET LOCAL jit = off" || !strings.HasPrefix(probe.execs[1], "INSERT INTO personal_favorite_state(") {
+	if len(probe.execs) != 1 || !strings.HasPrefix(probe.execs[0], "INSERT INTO personal_favorite_state(") {
 		t.Fatalf("read configuration leaked into write: %v", probe.execs)
 	}
 	if len(probe.queries) != 2 || probe.prepares != 0 || probe.commits != 2 || probe.rollbacks != 0 {
@@ -81,7 +65,7 @@ func TestReadTxSetupDoesNotConfigureFavoriteWrite(t *testing.T) {
 
 // 每个测试独占一个 Connector，不注册全局驱动，也不连接 PostgreSQL。
 type readTxDriverProbe struct {
-	setErr             error
+	beginErr           error
 	begins             []driver.TxOptions
 	execs, queries     []string
 	prepares           int
@@ -125,13 +109,13 @@ func (c *readTxProbeConn) Begin() (driver.Tx, error) {
 }
 func (c *readTxProbeConn) BeginTx(_ context.Context, options driver.TxOptions) (driver.Tx, error) {
 	c.probe.begins = append(c.probe.begins, options)
+	if c.probe.beginErr != nil {
+		return nil, c.probe.beginErr
+	}
 	return readTxProbeTransaction{probe: c.probe}, nil
 }
 func (c *readTxProbeConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
 	c.probe.execs = append(c.probe.execs, query)
-	if query == "SET LOCAL jit = off" {
-		return driver.RowsAffected(0), c.probe.setErr
-	}
 	if strings.HasPrefix(query, "INSERT INTO personal_favorite_state(") {
 		return driver.RowsAffected(0), nil
 	}

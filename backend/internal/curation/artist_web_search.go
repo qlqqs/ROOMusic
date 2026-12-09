@@ -75,7 +75,7 @@ func (w *Writer) ArtistWebSearch(ctx context.Context, artistID, actor string) (A
 		var id string
 		var priority int
 		var evidence []byte
-		err = tx.QueryRowContext(ctx, artistWebInputs, canonical, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
+		err = tx.QueryRowContext(ctx, artistWebInputs(canonical), canonical, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return status, err
 		}

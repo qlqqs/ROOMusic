@@ -9,11 +9,11 @@ import (
 )
 
 func (w *Worker) creditedTargets(ctx context.Context, field string, ids []string) ([]string, error) {
-	query := `SELECT DISTINCT release_id FROM credits WHERE artist_id=ANY($1::uuid[]) ORDER BY release_id`
+	query := curation.ArtistReleaseCreditsForIDsSQL + `SELECT DISTINCT release_id FROM credits ORDER BY release_id`
 	if field == "release_id" {
-		query = `SELECT DISTINCT artist_id FROM credits WHERE release_id=ANY($1::uuid[]) ORDER BY artist_id`
+		query = curation.ArtistReleaseCreditsSQL + `SELECT DISTINCT artist_id FROM credits WHERE release_id=ANY($1::uuid[]) ORDER BY artist_id`
 	}
-	rows, err := w.db.QueryContext(ctx, curation.ArtistReleaseCreditsSQL+query, ids)
+	rows, err := w.db.QueryContext(ctx, query, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +94,6 @@ func (w *Worker) refreshArtists(ctx context.Context, selected []string) error {
 }
 
 func (w *Worker) projectArtistPage(ctx context.Context, tx *sql.Tx, pageSQL string, providers artistProviders, args ...any) ([]artistEvidence, error) {
-	if _, err := tx.ExecContext(ctx, "SET LOCAL jit=off"); err != nil {
-		return nil, err
-	}
 	page, err := artistMediaPage(ctx, tx, pageSQL, args...)
 	if err != nil || len(page) == 0 {
 		return page, err
@@ -143,14 +140,14 @@ func (w *Worker) projectArtistPage(ctx context.Context, tx *sql.Tx, pageSQL stri
 }
 
 func artistQueueParents(ctx context.Context, tx *sql.Tx, ids []string) (map[string]string, error) {
-	rows, err := tx.QueryContext(ctx, curation.ArtistReleaseCreditsSQL+`, visible AS NOT MATERIALIZED (`+catalog.VisibleReleaseIDsSQL+`), ranked AS (
+	rows, err := tx.QueryContext(ctx, curation.ArtistReleaseCreditsForIDsSQL+`, visible AS NOT MATERIALIZED (`+catalog.VisibleReleaseIDsSQL+`), ranked AS (
  SELECT c.artist_id,c.release_id,stable.id IS NOT NULL stable,`+queueRankSQL+` rank,
  r.queue_gap,r.queue_artist_unlinked,r.queue_added_at
  FROM credits c JOIN visible ON visible.id=c.release_id JOIN curation_work_states r ON r.subject='release' AND r.target_id=c.release_id
  CROSS JOIN curation_settings settings
  LEFT JOIN curation_work_states s ON s.subject='artist_media' AND s.target_id=c.artist_id
  LEFT JOIN curation_stable_releases stable ON stable.id=c.release_id
- WHERE settings.id=1 AND c.artist_id=ANY($1::uuid[])
+ WHERE settings.id=1
  ) SELECT DISTINCT ON (artist_id) artist_id,release_id FROM ranked ORDER BY artist_id,stable DESC,rank,
  CASE WHEN rank=3 THEN queue_gap END DESC,CASE WHEN rank=4 THEN queue_artist_unlinked END DESC,queue_added_at DESC,release_id`, ids)
 	if err != nil {

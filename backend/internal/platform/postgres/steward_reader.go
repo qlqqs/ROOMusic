@@ -113,7 +113,7 @@ func OpenStewardReadOnly(ctx context.Context, app *sql.DB, databaseURL string) (
 		return nil, errors.New("无法提交诊断权限")
 	}
 	cfg.Database, cfg.User, cfg.Password = database, role, password
-	cfg.RuntimeParams = map[string]string{"search_path": searchPath, "application_name": "roomusic_steward_reader"}
+	cfg.RuntimeParams = map[string]string{"search_path": searchPath, "application_name": "roomusic_steward_reader", "jit": "off"}
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
 	pool := stdlib.OpenDB(*cfg)
 	pool.SetMaxOpenConns(2)

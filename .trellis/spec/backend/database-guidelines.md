@@ -46,6 +46,7 @@ SQL nullability, driver types, and JSON representation stop at the adapter.
   adapter is a rebuildable projection and cannot become the write authority.
 - Keep query performance observable and add indexes from measured access
   patterns. Do not index every candidate field preemptively.
+- uuid 列与 JSON 里取出的编号比较时，把 JSON 一侧转成 uuid（`e.id=(p.evidence->>'x')::uuid`、`e.id=m.id::uuid`），不要把列转成文字（`e.id::text=...`）。列一转文字就用不上主键，规划器会在每个外层行上重建整个集合；对视图（如 `curation_eligible_releases`）比较时，代价是每行整表扫曲目。同理，逐项判断“小集合是否都在全量集合里”写成按编号的 `NOT EXISTS`，不写 `EXCEPT` 全量集合。2026-12-09 自动整理队列查询因此在 2.4 万艺人、9.8 万曲目的库上超过 6 分钟（任务 12-09-curation-db-cpu）。
 
 ## Transactions, Revision, And Idempotency
 
@@ -121,13 +122,13 @@ audio tags. Persist scan progress in bounded batches and finalize the scan with
 a transaction that applies negative reconciliation only when the outcome is
 complete and successful.
 
-## 延迟敏感只读事务与 JIT
+## 应用连接与 JIT
 
-延迟敏感的只读请求可在 `BeginTx` 成功后、业务查询前，用该 `*sql.Tx.ExecContext(ctx, "SET LOCAL jit = off")` 去除 JIT 编译开销；设置失败按查询错误返回并回滚，不能继续读取。只影响当前事务，禁止会话级 `SET`、连接池初始化参数或数据库全局修改。采用者必须有集成测试验证事务内 `current_setting('jit')='off'`，提交/回滚后在同一连接（核对 backend PID）恢复调用前默认值，并测试设置失败后不执行业务查询、不泄漏事务。应保留实际规模的执行计划与延迟证据，尽量从查询形状修复空表误估；禁止更改 `enable_*` 等 planner 开关、其他优化器参数、在业务事务执行 `ANALYZE` 或缩小性能夹具。该许可不扩展到写事务。
+应用主连接池和管家只读连接池统一通过 pgx 的 `RuntimeParams["jit"]="off"` 关闭 JIT，业务事务继承连接设置。慢查询仍需用实际规模的执行计划和耗时验证查询形状；禁止调整其他优化器参数、在业务事务执行 `ANALYZE` 或缩小性能夹具。
 
 ### 扫描保存路径的逐条语句不得带暂存表非索引子查询
 
-扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写事务不能关 JIT，只能改语句形状：
+扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写入路径通过以下方式限制扫描范围：
 
 - 候选内先按来源身份唯一索引一次查出需要腾位的持有者，只有存在冲突时才执行带暂存表判断的更新。必须先为全部目标腾位，再写新建和沿用的曲目，以支持同一候选内互换文件名。
 - 能由规划不变式推出的范围，补上带索引的条件（删空碟语句加 `candidate_key`：`planned_release_id` 只写在获胜候选自己的暂存行上）。
@@ -299,7 +300,7 @@ Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-
 
 仅单worker回填**应用批**可选择在该`*sql.Tx`内执行`SET LOCAL synchronous_commit = off`；选择前必须逐项审计写集：只含可从既存权威重建的派生投影及其自身进度/完成代次，二者仍原子提交。崩溃恢复可重做未持久化批，不允许投影和进度分开提交。该许可不是全局默认，也不是必须采用。
 
-M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定身份权威沿用同步提交。扫描仅适用下述例外。发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。只读JIT许可与此独立，不允许写事务关JIT、planner开关或业务ANALYZE。
+M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定身份权威沿用同步提交。扫描仅适用下述例外。发布事务若刷新收藏也不符合条件。不能仅因函数叫backfill就放行，例如艺人Refresh可能建立身份/名字键并恢复tracks.artist，不可将整条事务视作纯投影。写事务同样继承应用连接的 JIT 设置，不调整 planner 开关或执行业务 ANALYZE。
 
 采用者必须集成测试：同一连接/PID原设置在批事务内变为off，COMMIT后恢复原值；ROLLBACK/取消也恢复，设置失败短路且不提交进度；M3/扫描/用户写者没有此设置。必须记录实际采用范围和未采用理由，不得仅靠mock断言SQL字符串。错误示例：连接池初始化关闭同步提交，或对包含个人解析刷新/扫描事实的事务一概关闭；正确示例：明确纯搜索派生应用批中局部设置并与进度原子提交，用户业务事务仍用默认持久性。
 

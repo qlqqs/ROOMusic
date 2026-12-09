@@ -24,7 +24,11 @@ const ReleaseRecognitionPendingSQL = `(NOT EXISTS (
  AND (recognition.target_id IS NULL OR recognition.needs_work OR recognition.status IN ('pending','try_later')))`
 
 // 从有效的主署名读取艺人与发行的双向关系。散曲和多艺人专辑沿用相同的主署名合同。
-const ArtistReleaseCreditsSQL = `WITH ` + catalog.ArtistMediaFamilyCTE + `, credits AS NOT MATERIALIZED (
+const ArtistReleaseCreditsSQL = "WITH " + catalog.ArtistMediaFamilyCTE + artistReleaseCreditsCTE
+
+var ArtistReleaseCreditsForIDsSQL = "WITH " + catalog.ArtistMediaFamilyForIDsCTE("SELECT unnest($1::uuid[])") + artistReleaseCreditsCTE
+
+const artistReleaseCreditsCTE = `, credits AS NOT MATERIALIZED (
  SELECT DISTINCT member.canonical_id artist_id,COALESCE(m.release_id,c.release_id) release_id
  FROM artist_effective_credits c JOIN artist_media_family member ON member.artist_id=c.artist_id
  ` + catalog.CurationCreditJoins + `
@@ -315,7 +319,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 
 // 在同一资料事务里移除家族的旧自动行。替换只留审计快照，不占用图片保留引用。
 func (r artistMediaWrite) removeLowerRank(ctx context.Context, tx *sql.Tx) ([]json.RawMessage, []string, error) {
-	rows, err := tx.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, removed AS (
+	rows, err := tx.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, removed AS (
 		DELETE FROM `+r.kind.table+` m USING artist_media_family f WHERE f.canonical_id=$1 AND f.artist_id=m.artist_id
 		AND `+catalog.ArtistMediaRankSQL+` < $2 RETURNING m.*
 	) SELECT to_jsonb(m), COALESCE(to_jsonb(m)->>'storage_key','') FROM removed m ORDER BY artist_id`, r.artistID, catalog.ArtistMediaRank(r.value.Source))

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -67,22 +66,7 @@ type Pagination struct {
 
 func (p Page) pagination(total int64) Pagination { return Pagination{p.Number, p.Size, total} }
 func (s *Service) readTx(ctx context.Context) (*sql.Tx, error) {
-	tx, err := s.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	if err := setLocalReadJITOff(ctx, tx); err != nil {
-		_ = tx.Rollback()
-		return nil, fmt.Errorf("configure personal read transaction: %w", err)
-	}
-	return tx, nil
-}
-
-func setLocalReadJITOff(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `SET LOCAL jit = off`); err != nil {
-		return fmt.Errorf("set transaction-local JIT: %w", err)
-	}
-	return nil
+	return s.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 }
 
 // Command 是歌单写入的规范化意图，字段仅供相应命令使用；不包含 HTTP 状态或鉴权上下文。

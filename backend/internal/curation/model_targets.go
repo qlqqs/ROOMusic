@@ -22,7 +22,7 @@ const modelTargetKeysSQL = `, origins AS (
  ), releases_for_item AS (
  SELECT id,target_id AS release_id FROM items WHERE target_id IS NOT NULL
  UNION SELECT p.id,v::uuid FROM items p CROSS JOIN LATERAL jsonb_array_elements_text(p.members) v WHERE p.kind='local_cleanup'
- UNION SELECT p.id,r.id FROM items p JOIN releases r ON r.id::text=p.merge_release
+ UNION SELECT p.id,r.id FROM items p JOIN releases r ON r.id=p.merge_release::uuid
 
  ), credits AS (` + ArtistReleaseCreditsSQL + ` SELECT * FROM credits),
  target_keys AS (

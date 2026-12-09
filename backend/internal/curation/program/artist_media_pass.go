@@ -47,30 +47,34 @@ func (e artistEvidence) shouldClose() bool {
 	return !e.waitingForRecognition && e.pendingStatus != "" && reason != "" && !(reason == "filled" && e.pendingStatus == "in_progress")
 }
 
-const artistMediaCandidatesSQL = `SELECT a.id FROM artists a
-WHERE a.id>COALESCE(NULLIF($1,'')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
-  AND NOT EXISTS (SELECT FROM artist_overrides o WHERE o.artist_id=a.id AND o.redirect_artist_id IS NOT NULL)
+var artistMediaCandidatesSQL = `SELECT candidate.id FROM artists candidate
+WHERE candidate.id>COALESCE(NULLIF($1,'')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+  AND NOT EXISTS (SELECT FROM artist_overrides o WHERE o.artist_id=candidate.id AND o.redirect_artist_id IS NOT NULL)
   AND (
-    EXISTS (SELECT FROM curation_work_states w WHERE w.subject='artist_media' AND w.target_id=a.id AND w.needs_work)
-    OR EXISTS (SELECT FROM artist_external_bios b WHERE b.artist_id=a.id AND b.source LIKE 'plugin:%')
-    OR EXISTS (SELECT FROM artist_external_artworks i WHERE i.artist_id=a.id AND i.source LIKE 'plugin:%')
-    OR EXISTS (SELECT FROM artist_media_family f JOIN external_links l ON l.object_id=f.artist_id
-      WHERE f.canonical_id=a.id AND l.object_type='artist' AND l.source IN ('musicbrainz','wikidata'))
-    OR (
-      (NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistImageRowsSQL + `) m USING(artist_id) WHERE f.canonical_id=a.id)
-        OR NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) m USING(artist_id) WHERE f.canonical_id=a.id))
-      AND EXISTS (SELECT FROM artist_media_family f JOIN artist_effective_credits c USING(artist_id)
-        WHERE f.canonical_id=a.id AND c.role IN ` + curation.PrimaryArtistRolesSQL + `
-        AND (EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present')
-          OR EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id
-            WHERE m.release_id=c.release_id AND t.source_status='present')))
+    EXISTS (SELECT FROM curation_work_states w WHERE w.subject='artist_media' AND w.target_id=candidate.id AND w.needs_work)
+    OR EXISTS (SELECT FROM artist_external_bios b WHERE b.artist_id=candidate.id AND b.source LIKE 'plugin:%')
+    OR EXISTS (SELECT FROM artist_external_artworks i WHERE i.artist_id=candidate.id AND i.source LIKE 'plugin:%')
+    OR EXISTS (
+      WITH ` + catalog.ArtistMediaFamilyForIDsCTE("candidate.id") + `
+      SELECT WHERE EXISTS (SELECT FROM artist_media_family f JOIN external_links l ON l.object_id=f.artist_id
+        WHERE l.object_type='artist' AND l.source IN ('musicbrainz','wikidata'))
+      OR (
+        (NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistImageRowsSQL + `) m USING(artist_id))
+          OR NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) m USING(artist_id)))
+        AND EXISTS (SELECT FROM artist_media_family f JOIN artist_effective_credits c USING(artist_id)
+          WHERE c.role IN ` + curation.PrimaryArtistRolesSQL + `
+          AND (EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present')
+            OR EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id
+              WHERE m.release_id=c.release_id AND t.source_status='present')))
+      )
     )
   )
-ORDER BY a.id LIMIT $2`
+ORDER BY candidate.id LIMIT $2`
 
 // 分页限定家族范围后再展开主署名，仅把名称、年份和资料缺口投影到待定项。
 func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, args ...any) ([]artistEvidence, error) {
-	rows, err := db.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, page(canonical_id) AS MATERIALIZED (`+pageSQL+`),
+	rows, err := db.QueryContext(ctx, `WITH page(canonical_id) AS MATERIALIZED (`+pageSQL+`),
+	`+catalog.ArtistMediaFamilyForIDsCTE("SELECT canonical_id FROM page")+`,
 	family AS MATERIALIZED (SELECT f.* FROM artist_media_family f JOIN page USING(canonical_id)),
 	`+curation.ArtistMediaLinksCTE+`, credit_sources AS MATERIALIZED (
 		SELECT f.canonical_id,c.track_id,c.release_id,spelling.spelling AS name, `+catalog.UsableCurationCredit+` AS usable

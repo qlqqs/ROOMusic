@@ -47,7 +47,7 @@ func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows 
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+` INSERT INTO `+table+`
+	result, err := tx.ExecContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+` INSERT INTO `+table+`
 		SELECT m.* FROM jsonb_array_elements($2::jsonb) snapshots(value),
 		LATERAL jsonb_populate_record(NULL::`+table+`, '{"citations":[]}'::jsonb || snapshots.value) m JOIN artist_media_family f USING(artist_id)
 		WHERE f.canonical_id=$1
@@ -83,9 +83,9 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, plans AS (
+	rows, err := q.QueryContext(ctx, `WITH plans AS (
 		SELECT * FROM jsonb_to_recordset($1::jsonb) p(operation_id uuid,target_id uuid,canonical_id uuid,before_state jsonb,after_state jsonb)
-	), restored_media AS (
+	), `+catalog.ArtistMediaFamilyForIDsCTE("SELECT canonical_id FROM plans")+`, restored_media AS (
 		SELECT p.operation_id, m.artist_id, 'image' AS field FROM plans p, jsonb_to_recordset(p.before_state->'images') m(artist_id uuid)
 		UNION ALL
 		SELECT p.operation_id, m.artist_id, 'bio' AS field FROM plans p, jsonb_to_recordset(p.before_state->'bios') m(artist_id uuid)
@@ -127,7 +127,7 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 }
 
 func removeArtistLinkMedia(ctx context.Context, tx *sql.Tx, canonical, target, original, revert string) error {
-	_, err := tx.ExecContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, p AS (
+	_, err := tx.ExecContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, p AS (
 		SELECT $2::uuid AS target_id, $3::uuid AS operation_id
 	), removed AS (
 		DELETE FROM artist_external_artworks m USING artist_media_family f, p

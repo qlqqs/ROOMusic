@@ -681,13 +681,13 @@ func loadMatchArtistIDs(ctx context.Context, q Queryer, ids []string, result map
 		}
 		return err
 	}
-	rows, err := q.QueryContext(ctx, `WITH `+ArtistMediaFamilyCTE+`, `+localArtistCreditsCTE+`, credits AS (
+	rows, err := q.QueryContext(ctx, `WITH `+localArtistCreditsCTE+`, credits AS (
  SELECT c.owner_release_id AS release_id,c.role,c.artist_id FROM routed c
  WHERE c.track_id IS NULL AND c.role IN ('release_artist','album_artist')
  OR c.role='track_artist' AND EXISTS (SELECT FROM tracks t JOIN releases r ON r.id=c.owner_release_id
  WHERE t.id=c.track_id AND t.source_status='present' AND r.candidate_kind='loose_unknown')
  ), single_credit AS (SELECT release_id,role,min(artist_id::text)::uuid AS artist_id
- FROM credits GROUP BY release_id,role HAVING count(*)=1)
+ FROM credits GROUP BY release_id,role HAVING count(*)=1), `+ArtistMediaFamilyForIDsCTE("SELECT artist_id FROM single_credit")+`
  SELECT c.release_id::text,c.role,min(l.external_id) FROM single_credit c
  JOIN artist_media_family m ON m.canonical_id=c.artist_id
  JOIN external_links l ON l.object_type='artist' AND l.source='musicbrainz' AND l.object_id=m.artist_id AND l.operation_id IS NOT NULL

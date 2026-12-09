@@ -160,16 +160,7 @@ func TestPostgreSQLArtistMergedSourcesReadinessAndUnknown(t *testing.T) {
 	}
 }
 
-type mergedSourcesAbortedBeginner struct{ conn *sql.Conn }
-
-func (b mergedSourcesAbortedBeginner) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
-	tx, err := b.conn.BeginTx(ctx, opts)
-	if err == nil {
-		_, _ = tx.ExecContext(ctx, "SELECT 1/0")
-	}
-	return tx, err
-}
-func TestPostgreSQLArtistMergedSourcesLocalJIT(t *testing.T) {
+func TestPostgreSQLArtistMergedSourcesJIT(t *testing.T) {
 	f := newArtistFixture(t)
 	ctx := context.Background()
 	conn, err := f.database.Conn(ctx)
@@ -182,8 +173,8 @@ func TestPostgreSQLArtistMergedSourcesLocalJIT(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, `SELECT current_setting('jit'),pg_backend_pid()`).Scan(&before, &pid); err != nil {
 		t.Fatal(err)
 	}
-	if before != "on" {
-		t.Fatalf("隔离库应默认 JIT on，实际 %s", before)
+	if before != "off" {
+		t.Fatalf("应用连接应为 JIT off，实际 %s", before)
 	}
 	for _, fail := range []bool{false, true} {
 		expected := errors.New("受控读取故障")
@@ -206,11 +197,6 @@ func TestPostgreSQLArtistMergedSourcesLocalJIT(t *testing.T) {
 		}
 		assertMergedSourcesJITRestored(t, conn, before, pid)
 	}
-	called := false
-	if _, err := catalog.ReadWithLocalJITOff(ctx, mergedSourcesAbortedBeginner{conn}, func(*sql.Tx) (bool, error) { called = true; return true, nil }); err == nil || called {
-		t.Fatalf("配置失败未回滚短路: called=%v err=%v", called, err)
-	}
-	assertMergedSourcesJITRestored(t, conn, before, pid)
 	if _, err := ReadArtistMergedSources(ctx, conn, f.alpha); err != nil {
 		t.Fatal(err)
 	}

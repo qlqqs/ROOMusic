@@ -78,6 +78,7 @@ func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	if _, exists := settings.RuntimeParams["application_name"]; !exists {
 		settings.RuntimeParams["application_name"] = "roomusic"
 	}
+	settings.RuntimeParams["jit"] = "off"
 	connection := stdlib.OpenDB(*settings)
 	if err := connection.PingContext(ctx); err != nil {
 		_ = connection.Close()

@@ -56,6 +56,7 @@ compose required.env config --format json | jq -e '
   .services.postgres.environment.PG_WORK_MEM == "16MB" and
   .services.postgres.environment.PG_MAINTENANCE_WORK_MEM == "256MB" and
   .services.postgres.environment.PG_MAX_WAL_SIZE == "2GB" and
+  (.services.postgres.entrypoint[-1] | contains("-c log_min_duration_statement=5s")) and
   .services.postgres.shm_size == "268435456" and
   .services.app.read_only and
   (.services.app.security_opt | index("no-new-privileges:true") != null) and

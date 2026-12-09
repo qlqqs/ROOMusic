@@ -136,9 +136,6 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "SET LOCAL jit=off"); err != nil {
-		return err
-	}
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, ids, w.writer.ArtworkExists)
 	if err != nil {
 		return err

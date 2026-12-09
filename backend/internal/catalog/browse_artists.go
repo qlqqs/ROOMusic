@@ -48,7 +48,7 @@ func (s *Store) browseArtistFields(ctx context.Context, items []ArtistSummary) (
 		ids[i] = item.ID
 		index[item.ID] = i
 	}
-	rows, err := s.database.QueryContext(ctx, `WITH `+ArtistMediaFamilyCTE+`
+	rows, err := s.database.QueryContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("SELECT unnest($1::uuid[])")+`
  SELECT p.artist_id::text,p.sort_key,COALESCE((SELECT l.external_id FROM artist_media_family f JOIN external_links l
  ON l.object_id=f.artist_id AND l.object_type='artist' AND l.source='musicbrainz'
  WHERE f.canonical_id=p.artist_id ORDER BY `+ArtistMediaOrder+` LIMIT 1),'')

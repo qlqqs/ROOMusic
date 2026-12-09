@@ -40,7 +40,12 @@ func ArtistWebActor(ctx context.Context) string {
 }
 
 // 读取身份用的本地事实；排序和摘要都使用有效署名与可见发行。
-const artistWebInputs = `WITH ` + catalog.ArtistMediaFamilyCTE + `, visible AS (` + catalog.VisibleReleaseIDsSQL + `),
+func artistWebInputs(artist string) string {
+	family := catalog.ArtistMediaFamilyCTE
+	if artist != "" {
+		family = catalog.ArtistMediaFamilyForIDsCTE("NULLIF($1,'')::uuid")
+	}
+	return `WITH ` + family + `, visible AS (` + catalog.VisibleReleaseIDsSQL + `),
 credited AS (
  SELECT DISTINCT f.canonical_id artist, v.id release, c.track_id, (c.track_id IS NOT NULL)::int priority
  FROM artist_effective_credits c JOIN artist_media_family f USING(artist_id) ` + catalog.CurationCreditJoins + `
@@ -68,6 +73,7 @@ credited AS (
 ) SELECT artist,priority,evidence,encode(sha256(convert_to(jsonb_build_array(artist,$2::int,evidence,baseline,
  (SELECT jsonb_build_array(search_source,searxng_url,search_key_last_four) FROM steward_user_settings WHERE user_id=$3))::text,'UTF8')),'hex')
  FROM inputs ORDER BY priority,artist`
+}
 
 func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -97,7 +103,7 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 	if !pending {
 		gen++
 	}
-	rows, err := tx.QueryContext(ctx, artistWebInputs, artist, ArtistWebRuleVersion, actor)
+	rows, err := tx.QueryContext(ctx, artistWebInputs(artist), artist, ArtistWebRuleVersion, actor)
 	if err != nil {
 		return err
 	}
@@ -232,7 +238,7 @@ func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingIte
 	var id, digest string
 	var priority int
 	var evidence []byte
-	err := q.QueryRowContext(ctx, artistWebInputs, item.ArtistID, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
+	err := q.QueryRowContext(ctx, artistWebInputs(item.ArtistID), item.ArtistID, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && digest != item.InputDigest {
 		return operations.Conflict("item_stale", i18n.T("艺人署名或专辑证据已变化。", "The artist credits or album evidence have changed."))
 	}

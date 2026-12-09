@@ -57,7 +57,7 @@ func (w *Writer) PreviewArtistIdentity(ctx context.Context, gate *Sources, item 
 	}
 	plan.artistID = id
 	var suppressed, occupied bool
-	err = w.db.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyCTE+`, family AS (
+	err = w.db.QueryRowContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, family AS (
 		SELECT artist_id FROM artist_media_family WHERE canonical_id=$1
 	) SELECT a.edit_revision,
 		EXISTS (SELECT FROM family f JOIN curation_suppressions s ON s.target_id=f.artist_id

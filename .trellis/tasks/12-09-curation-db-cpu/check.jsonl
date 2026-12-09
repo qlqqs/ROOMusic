@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返与隔离库验证"}
+{"file": ".trellis/spec/backend/catalog-rest-verification.md", "reason": "规模 EXPLAIN 诊断的既有写法与证据要求（第 35 行起）"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "队列领取、排序、进度语义不变的核对依据"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "检查标准"}

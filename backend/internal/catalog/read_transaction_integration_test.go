@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestPostgreSQLCatalogReadLocalJIT(t *testing.T) {
+func TestPostgreSQLCatalogReadJIT(t *testing.T) {
 	f := newPlacementFixture(t)
 	ctx := context.Background()
 	conn, err := f.database.Conn(ctx)
@@ -19,8 +19,8 @@ func TestPostgreSQLCatalogReadLocalJIT(t *testing.T) {
 	if err := conn.QueryRowContext(ctx, "SHOW jit").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if before != "on" {
-		t.Fatalf("隔离测试库需默认开启 JIT 以检测配置泄漏：jit=%s", before)
+	if before != "off" {
+		t.Fatalf("应用连接应关闭 JIT：jit=%s", before)
 	}
 	for _, fail := range []bool{false, true} {
 		expected := errors.New("受控读取故障")
@@ -72,40 +72,5 @@ func TestPostgreSQLCatalogReadLocalJIT(t *testing.T) {
 		if err := conn.QueryRowContext(ctx, "SHOW jit").Scan(&after); err != nil || after != before {
 			t.Fatalf("入口连接配置泄漏: %s %v", after, err)
 		}
-	}
-}
-
-type abortedReadBeginner struct{ connection *sql.Conn }
-
-func (b abortedReadBeginner) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
-	tx, err := b.connection.BeginTx(ctx, opts)
-	if err == nil {
-		_, _ = tx.ExecContext(ctx, "SELECT 1/0")
-	}
-	return tx, err
-}
-func TestPostgreSQLCatalogReadLocalJITConfigurationFailure(t *testing.T) {
-	f := newPlacementFixture(t)
-	ctx := context.Background()
-	conn, err := f.database.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	var before string
-	if err := conn.QueryRowContext(ctx, "SHOW jit").Scan(&before); err != nil {
-		t.Fatal(err)
-	}
-	if before != "on" {
-		t.Fatalf("隔离测试库需默认开启 JIT 以检测配置泄漏：jit=%s", before)
-	}
-	called := false
-	_, err = readWithLocalJITOff(ctx, abortedReadBeginner{conn}, func(*sql.Tx) (bool, error) { called = true; return true, nil })
-	if !errors.Is(err, ErrQuery) || called {
-		t.Fatalf("配置失败未短路: %v %v", err, called)
-	}
-	var after string
-	if err := conn.QueryRowContext(ctx, "SHOW jit").Scan(&after); err != nil || before != after {
-		t.Fatalf("失败后连接不可复用或配置泄漏: %s %v", after, err)
 	}
 }
