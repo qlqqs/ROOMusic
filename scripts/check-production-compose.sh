@@ -39,8 +39,10 @@ expect_missing empty.env ROOMUSIC_MUSIC_DIR
 # 部分 Compose 版本会为未配置的 ipam 输出空对象，与字段缺失等价。
 compose required.env config --format json | jq -e '
   .name == "roomusic-server" and
-  (.services | keys) == ["app", "postgres", "ptp"] and
+  (.services | keys) == ["app", "postgres"] and
   .services.app.user == "0:0" and
+  .services.app.entrypoint == null and
+  .services.app.environment.ROOMUSIC_ENV == "production" and
   .services.app.image == "qlqqs/roomusic:latest" and
   .services.app.container_name == "roomusic-app" and
   .services.postgres.container_name == "roomusic-postgres" and
@@ -60,18 +62,8 @@ compose required.env config --format json | jq -e '
   ([.services.app.volumes[] | select(.target == "/run/secrets") | .read_only] == [true]) and
   ([.services.app.volumes[] | select(.target == "/music") | .read_only // false] == [false]) and
   .services.app.cap_drop == ["ALL"] and
-  .services.app.cap_add == ["CHOWN", "DAC_OVERRIDE"] and
-  .services.ptp.container_name == "roomusic-ptp" and
-  .services.ptp.image == .services.app.image and
-  .services.ptp.entrypoint == ["/app/roomusic-ptp"] and
-  .services.ptp.user == "0:0" and .services.ptp.read_only and
-  .services.ptp.network_mode == "host" and
-  .services.ptp.cap_drop == ["ALL"] and .services.ptp.cap_add == ["NET_BIND_SERVICE"] and
-  .services.ptp.security_opt == ["no-new-privileges:true"] and
-  (.services.ptp.volumes | length) == 0 and (.services.ptp.ports | length) == 0 and
+  .services.app.cap_add == ["CHOWN", "DAC_OVERRIDE", "NET_BIND_SERVICE"] and
   (.services.app.depends_on | keys) == ["postgres"] and
-  .services.ptp.environment.ROOMUSIC_PTP_ADDR == "127.0.0.1:55440" and
-  .services.ptp.environment.ROOMUSIC_PTP_ADDR == .services.app.environment.ROOMUSIC_PTP_ADDR and
   .services.app.network_mode == "host" and
   (.services.app.ports | length) == 0 and
   .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:38988" and
@@ -102,22 +94,19 @@ compose bind.env config --format json | jq -e '
   ([.services.postgres.volumes[] | select(.target == "/prep/backups") | .source] == ["/srv/x"])
 ' > /dev/null
 
-printf '%s\n' 'ROOMUSIC_PTP_CONTAINER_NAME=test-ptp' 'ROOMUSIC_PTP_ADDR=127.0.0.1:55441' 'ROOMUSIC_APP_CONTAINER_NAME=test-app' 'ROOMUSIC_POSTGRES_CONTAINER_NAME=test-postgres' >> "$work/bind.env"
+printf '%s\n' 'ROOMUSIC_APP_CONTAINER_NAME=test-app' 'ROOMUSIC_POSTGRES_CONTAINER_NAME=test-postgres' >> "$work/bind.env"
 compose bind.env config --format json | jq -e '
   .services.app.container_name == "test-app" and
-  .services.ptp.container_name == "test-ptp" and
-  .services.ptp.environment.ROOMUSIC_PTP_ADDR == "127.0.0.1:55441" and
-  .services.app.environment.ROOMUSIC_PTP_ADDR == "127.0.0.1:55441" and
   .services.postgres.container_name == "test-postgres" and
   ((.services.postgres.depends_on // {}) | length) == 0
 ' > /dev/null
 
-printf '%s\n' 'ROOMUSIC_HTTP_PORT=19090' 'ROOMUSIC_DB_PORT=55440' 'ROOMUSIC_LAN_URL=http://192.168.1.2:19090' >> "$work/bind.env"
+printf '%s\n' 'ROOMUSIC_HTTP_PORT=19090' 'ROOMUSIC_DB_PORT=55450' 'ROOMUSIC_LAN_URL=http://192.168.1.2:19090' >> "$work/bind.env"
 compose bind.env config --format json | jq -e '
   .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:19090" and
-  .services.app.environment.ROOMUSIC_DATABASE_URL == "postgres://roomusic@127.0.0.1:55440/roomusic?sslmode=disable" and
+  .services.app.environment.ROOMUSIC_DATABASE_URL == "postgres://roomusic@127.0.0.1:55450/roomusic?sslmode=disable" and
   .services.app.environment.ROOMUSIC_LAN_URL == "http://192.168.1.2:19090" and
-  .services.postgres.ports[0].published == "55440"
+  .services.postgres.ports[0].published == "55450"
 ' > /dev/null
 cat > "$work/compose.override.yaml" <<'YAML'
 networks:

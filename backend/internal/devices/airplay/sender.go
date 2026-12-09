@@ -571,12 +571,8 @@ func (s *Sender) heartbeat() {
 	if m == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	if m.clock != nil {
-		// 探测可能等到网络超时；传输层独立保护时钟映射，探测期间继续按原钟发包。
-		err := m.refreshClock(ctx)
-		if err != nil {
-			cancel()
+		if err := m.refreshClock(); err != nil {
 			s.clockLost(m, err)
 			return
 		}
@@ -585,6 +581,7 @@ func (s *Sender) heartbeat() {
 	if m.protocol == "airplay2" {
 		method, target = "POST", "/feedback"
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_, err := m.command(ctx, method, target, nil, nil)
 	cancel()
 	s.mu.Lock()

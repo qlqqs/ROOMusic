@@ -1,7 +1,23 @@
 services:
+  app:
+    network_mode: service:port-holder
+    sysctls: !reset {}
+    depends_on:
+      port-holder:
+        condition: service_healthy
   port-holder:
     image: python:3.13-alpine@sha256:bf12ecc0bea3f171d55145dd02c78b5eeb09f30ee2ac9cc2b4c9e4e8f5e30741
-    network_mode: service:app
+    networks:
+      default:
+        aliases: [app]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 1024
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/occupied"]
+      interval: 1s
+      timeout: 2s
+      retries: 15
     command:
       - python3
       - -c
@@ -10,7 +26,7 @@ services:
         ports = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
         for sock, port in zip(ports, (319, 320)):
             sock.bind(("0.0.0.0", port))
-        print("occupied", flush=True)
+        open("/tmp/occupied", "w").close()
         time.sleep(3600)
     read_only: true
     cap_drop: [ALL]

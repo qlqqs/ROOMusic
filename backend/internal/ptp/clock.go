@@ -294,7 +294,7 @@ func (e *engine) tick(now time.Time) {
 	}
 }
 
-func (e *engine) serve(parent context.Context, state *state, logger *slog.Logger) error {
+func (e *engine) serve(parent context.Context, clock *Clock, logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(parent)
 	packets := make(chan arrival, 64)
 	discovery := make(chan mdns.Entry, 32)
@@ -315,7 +315,7 @@ func (e *engine) serve(parent context.Context, state *state, logger *slog.Logger
 	defer scan.Stop()
 	tick := time.NewTicker(125 * time.Millisecond)
 	defer tick.Stop()
-	state.publish(e.localStatus(), nil)
+	clock.publish(e.localStatus(), nil)
 	for {
 		select {
 		case <-ctx.Done():
@@ -334,7 +334,7 @@ func (e *engine) serve(parent context.Context, state *state, logger *slog.Logger
 		case now := <-tick.C:
 			e.tick(now)
 			status, peers := e.clocks(now)
-			state.publish(status, peers)
+			clock.publish(status, peers)
 		}
 	}
 }

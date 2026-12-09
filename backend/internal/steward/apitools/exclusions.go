@@ -39,6 +39,7 @@ var Exclusions = map[string]string{
 	"DELETE /api/v1/library-roots/{id}":                 "移除目录会删除其中的曲目与个人数据，只由用户在界面上操作",
 	"POST /api/v1/admin/curation/redo-runs":             "全库重扫只由用户在界面上开始（ADR 0011）",
 	"POST /api/v1/admin/curation/redo-runs/{id}/cancel": "全库重扫只由用户在界面上停止（ADR 0011）",
+	"GET /api/v1/admin/diagnostics/ptp":                 "对时诊断供测试与管理员人工排查",
 	"POST /api/v1/diagnostics/client-events":            "页面诊断记录只由浏览器上传",
 	"POST /api/v1/diagnostics/probes/{probe_id}/result": "现场检查结果只由被检查的页面回传",
 }

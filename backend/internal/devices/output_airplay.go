@@ -11,7 +11,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtp"
 	"github.com/qlqq/roomusic/backend/internal/devices/airplay/rtsp"
-	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -64,7 +63,7 @@ type airplayOutput struct {
 	protocolContext              context.Context
 	zone                         zones.Zone
 	seq                          *int64
-	clock                        *ptp.Client
+	clock                        airplay.PTPSource
 	receiver                     airplay.Device
 	sonosReceiver                func(context.Context, Device) (airplay.Device, error)
 	credentials                  *airplay.CredentialStore

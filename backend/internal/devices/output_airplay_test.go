@@ -15,8 +15,6 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"net/textproto"
 	"slices"
@@ -36,18 +34,26 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
+type testPTPClock struct {
+	available atomic.Bool
+}
+
+func (c *testPTPClock) Status() ptp.Status {
+	status := ptp.Status{Available: c.available.Load(), Role: "master", ClockID: 42, GrandmasterID: 42}
+	if !status.Available {
+		status.Reason = "clock_unlocked"
+	}
+	return status
+}
+
+func (c *testPTPClock) PeerStatus(netip.Addr) (ptp.Status, error) {
+	return c.Status(), nil
+}
+
 func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
 	receiver := newFallbackReceiver(t, nil).address
-	var available atomic.Bool
-	available.Store(true)
-	clock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		status := ptp.Status{Available: available.Load(), Role: "master", ClockID: 42, GrandmasterID: 42}
-		if !status.Available {
-			status.Reason = "clock_unlocked"
-		}
-		_ = json.NewEncoder(w).Encode(status)
-	}))
-	t.Cleanup(clock.Close)
+	clock := &testPTPClock{}
+	clock.available.Store(true)
 	logger, logs := newFallbackTestLogger()
 	saved := slog.Default()
 	slog.SetDefault(logger)
@@ -58,7 +64,7 @@ func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
 	device := airplay.Device{Key: "airplay:02:00:00:00:00:42", Address: receiver,
 		Info: airplay.Info{AirPlayAddress: receiver, Features: 1 << 41}}
 	sender, err := airplay.OpenSender(ctx, device, airplay.SenderConfig{
-		PTP: &ptp.Client{Address: strings.TrimPrefix(clock.URL, "http://")},
+		PTP: clock,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +90,7 @@ func TestAirPlayOutputWarnsOnLivePTPFallback(t *testing.T) {
 		}
 	}()
 
-	available.Store(false)
+	clock.available.Store(false)
 	pending := map[string]bool{"airplay.sender.fallback": true, "airplay.output.fallback": true}
 	for len(pending) != 0 {
 		select {

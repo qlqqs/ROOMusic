@@ -30,16 +30,22 @@ type mediaSession struct {
 	protocol, uri, id         string
 	fallback                  error
 	rate, depth               int
-	clock                     *ptp.Client
+	clock                     PTPSource
 	peer                      netip.Addr
 	anchorUnsupported         bool
 	groupLatency, soloLatency uint32
 }
 
+// PTPSource 提供本机时钟与指定接收端的对时状态。
+type PTPSource interface {
+	Status() ptp.Status
+	PeerStatus(netip.Addr) (ptp.Status, error)
+}
+
 type SenderConfig struct {
 	SampleRate, BitDepth int
 	Credentials          *CredentialStore
-	PTP                  *ptp.Client
+	PTP                  PTPSource
 	RequiredPTP          bool
 	// 组成员失锁后由组协调器在重建期间停止分发旧包。
 	GroupMember bool
@@ -55,15 +61,14 @@ func openMedia(ctx context.Context, d Device, cfg SenderConfig) (*mediaSession, 
 	var fallback error
 	if d.AirPlayAddress != "" {
 		var clock ptp.Status
-		var err error
 		// 发现的 SupportsPTP 位和型号约束共同决定是否尝试原生 PTP。
 		if cfg.PTP != nil && (d.Info.PrefersPTP(d.Model) || cfg.RequiredPTP) {
-			clock, err = cfg.PTP.Status(ctx)
+			clock = cfg.PTP.Status()
 		}
-		if cfg.RequiredPTP && (!clock.CanNegotiate() || err != nil) {
-			return nil, errors.Join(errPTPUnavailable, err)
+		if cfg.RequiredPTP && !clock.CanNegotiate() {
+			return nil, errPTPUnavailable
 		}
-		if clock.CanNegotiate() && err == nil {
+		if clock.CanNegotiate() {
 			m, canRetry, e := openNative(ctx, d, cfg, &clock)
 			if e == nil {
 				return m, nil

@@ -20,6 +20,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
 const (
@@ -47,6 +48,51 @@ func TestAdminDiagnosticsAuthorization(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminDiagnosticsPTP(t *testing.T) {
+	local := ptp.Status{ClockID: 17, Reason: "permission_denied"}
+	fixture := newDiagnosticsFixtureWithClock(t, &diagnosticsPTPClock{local: local})
+	for _, tc := range []struct {
+		name, session, query string
+		status               int
+		code                 string
+		want                 ptp.Status
+	}{
+		{name: "本机", session: adminSession, status: http.StatusOK, want: local},
+		{name: "局域网对端", session: adminSession, query: "?peer=192.168.44.2", status: http.StatusOK},
+		{name: "未登录", status: http.StatusUnauthorized, code: "unauthorized"},
+		{name: "普通成员", session: memberSession, status: http.StatusForbidden, code: "forbidden"},
+		{name: "空对端", session: adminSession, query: "?peer=", status: http.StatusBadRequest, code: "invalid_peer"},
+		{name: "公网", session: adminSession, query: "?peer=8.8.8.8", status: http.StatusBadRequest, code: "invalid_peer"},
+		{name: "IPv6", session: adminSession, query: "?peer=fd00::2", status: http.StatusBadRequest, code: "invalid_peer"},
+		{name: "乱码", session: adminSession, query: "?peer=%E4%B9%B1%21%3F", status: http.StatusBadRequest, code: "invalid_peer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := fixture.serve(diagnosticsRequest(t, http.MethodGet, diagnosticsPath+"/ptp"+tc.query, tc.session, ""))
+			if got := response.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q，期望 no-store", got)
+			}
+			if tc.code != "" {
+				requireDiagnosticsError(t, response, tc.status, tc.code)
+				return
+			}
+			if response.Code != tc.status || response.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("PTP 诊断返回 HTTP %d，响应头 %v，正文 %s", response.Code, response.Header(), response.Body)
+			}
+			var got ptp.Status
+			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || got != tc.want {
+				t.Fatalf("时钟快照 = %+v，解码错误 = %v，期望 %+v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+type diagnosticsPTPClock struct {
+	ptp.Clock
+	local ptp.Status
+}
+
+func (clock *diagnosticsPTPClock) Status() ptp.Status { return clock.local }
 
 func TestAdminDiagnosticsExport(t *testing.T) {
 	fixture := newDiagnosticsFixture(t)
@@ -243,6 +289,11 @@ type diagnosticsFixture struct {
 
 func newDiagnosticsFixture(t *testing.T) diagnosticsFixture {
 	t.Helper()
+	return newDiagnosticsFixtureWithClock(t, nil)
+}
+
+func newDiagnosticsFixtureWithClock(t *testing.T, clock ptpSource) diagnosticsFixture {
+	t.Helper()
 	member := identity.User{ID: memberID, Username: "member", Role: "user"}
 	sessions := map[string]identity.User{
 		adminSession:  {ID: "10000000-0000-4000-8000-000000000001", Username: "admin", Role: "admin"},
@@ -264,7 +315,7 @@ func newDiagnosticsFixture(t *testing.T) diagnosticsFixture {
 		},
 	}
 	mux := http.NewServeMux()
-	Register(mux, guard, service, nil, nil)
+	Register(mux, guard, service, nil, nil, clock)
 	return diagnosticsFixture{handler: httpserver.Middleware(discard, mux), service: service}
 }
 

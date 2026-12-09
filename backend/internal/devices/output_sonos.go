@@ -18,7 +18,7 @@ import (
 var errChangeOutputProtocol = errors.New("编组输出协议已切换")
 
 func (s *Service) airplayOutputFor(o *deviceOutput, receiver airplay.Device) *airplayOutput {
-	p := &airplayOutput{deviceOutput: o, receiver: receiver, sonosReceiver: s.sonosReceiver, clock: &s.clock, credentials: s.airplayCredentials, registry: s.protocols["airplay"].registry}
+	p := &airplayOutput{deviceOutput: o, receiver: receiver, sonosReceiver: s.sonosReceiver, clock: s.clock, credentials: s.airplayCredentials, registry: s.protocols["airplay"].registry}
 	p.borrow = func(ctx context.Context, member zones.GroupMember) (*deviceOutput, error) {
 		return s.borrowMember(ctx, o, member, true)
 	}
@@ -44,7 +44,7 @@ func (s *Service) sonosReceiverLocked(ctx context.Context, key string) (airplay.
 	if err != nil {
 		return airplay.Device{}, err
 	}
-	s.deviceProjection(ctx, formats)(&row)
+	s.deviceProjection(formats)(&row)
 	if err := airplayAvailable(row.Capabilities.AirPlay); err != nil {
 		return airplay.Device{}, err
 	}

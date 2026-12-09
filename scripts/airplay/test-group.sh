@@ -44,7 +44,7 @@ for player in receiver member classic; do
   python3 -B "$fixtures/group-clock.py" "$fifo" "$AIRPLAY_TEST_DIR/$player.pulses" &
   clocks+=("$!")
 done
-"${compose[@]}" up -d receiver member classic app ptp
+"${compose[@]}" up -d receiver member classic app
 export AIRPLAY_SENDER_IP
 AIRPLAY_SENDER_IP=$("${compose[@]}" exec -T app hostname -i | awk '{print $1}')
 captures=(capture-receiver capture-member capture-classic)
@@ -61,7 +61,6 @@ status=0
 python3 -Bu "$fixtures/group-playback.py" "$AIRPLAY_TEST_DIR" "${compose[@]}" || status=$?
 "${compose[@]}" stop -t 3 "${captures[@]}"
 "${compose[@]}" logs --no-log-prefix "${captures[@]}" | grep -E 'packets (captured|dropped by kernel)'
-"${compose[@]}" exec -T app wget -qO- http://127.0.0.1:55440/status > "$AIRPLAY_CAPTURE_DIR/clock.json"
 for player in receiver member classic; do
   cp "$AIRPLAY_TEST_DIR/$player.pulses" "$AIRPLAY_CAPTURE_DIR/$player.pulses"
   "${compose[@]}" logs --timestamps --no-log-prefix "$player" 2>&1 | awk '/dropping-out-of-date packet/' > "$AIRPLAY_CAPTURE_DIR/$player.drops"

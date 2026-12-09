@@ -33,6 +33,10 @@
 
 日志环的白名单文本字段会屏蔽绝对路径。管理员管家通过 `list_recent_logs` 另取 `detail`，其中保留排查所需的路径、动态消息和其他属性，按凭据规则屏蔽并限制大小。
 
+## AirPlay 精确对时
+
+`GET /api/v1/admin/diagnostics/ptp` 经 `RequireAdmin` 校验后返回本机时钟。可用 `?peer=<局域网 IPv4>` 查看某个接收端。非法地址返回 `400 invalid_peer`。成功响应包含 `available`、`clock_id`、`grandmaster_id`、`offset_ns`，有值时还包含 `role` 和 `reason`。本机时钟可用、对端未知时保留本机时钟标识并返回 `available=false`、`reason=peer_unknown`。接口用于真实接收端演练和人工排障，在管家工具中登记排除。
+
 ## 管理员导出专辑整理信息
 
 `GET /api/v1/admin/diagnostics/release-groups/{id}` 先执行 `RequireAdmin`。未登录返回 `401 unauthorized`，普通成员返回 `403 forbidden`。管理员提交非 UUID 返回 `400 invalid_id`，组不存在或没有可见成员返回 `404 not_found`。读取必需的目录快照失败返回 `503 diagnostics_unavailable`。成功与错误响应均带 `Cache-Control: no-store`。此接口从磁盘读取原始文件，供管理员人工反馈，登记在管家接口排除表。

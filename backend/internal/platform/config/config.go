@@ -34,7 +34,6 @@ type Server struct {
 	DeployDirectory     string
 	DataDirectory       string
 	PublicURL           string
-	PTPAddress          string
 	LANURL              string
 	UpstreamMockURL     string
 	UpdateCheckDisabled bool
@@ -123,7 +122,7 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	config := Server{SonicAnalysis: sonicAnalysis, EmbedPath: embedPath, AnalysisWorkers: analysisWorkers, PTPAddress: os.Getenv("ROOMUSIC_PTP_ADDR"), LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
+	config := Server{SonicAnalysis: sonicAnalysis, EmbedPath: embedPath, AnalysisWorkers: analysisWorkers, LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
 	}

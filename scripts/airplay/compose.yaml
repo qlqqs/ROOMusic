@@ -40,6 +40,8 @@ services:
   app:
     image: ${AIRPLAY_TEST_IMAGE:?}
     entrypoint: ["/roomusic"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 1024
     depends_on:
       postgres:
         condition: service_healthy

@@ -75,18 +75,26 @@ func airPlayPINFixture(t *testing.T) netip.AddrPort {
 	return netip.MustParseAddrPort(recv.Listener.Addr().String())
 }
 
+type testPTPClock struct {
+	collision atomic.Bool
+}
+
+func (c *testPTPClock) Status() ptp.Status {
+	status := ptp.Status{Available: true, Role: "master", ClockID: 42, GrandmasterID: 42}
+	if c.collision.Load() {
+		status = ptp.Status{ClockID: 42, Reason: "port_in_use"}
+	}
+	return status
+}
+
+func (c *testPTPClock) PeerStatus(netip.Addr) (ptp.Status, error) {
+	return c.Status(), nil
+}
+
 func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
-	var collision atomic.Bool
-	clock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		status := ptp.Status{Available: true, Role: "master", ClockID: 42, GrandmasterID: 42}
-		if collision.Load() {
-			status = ptp.Status{ClockID: 42, Reason: "port_in_use"}
-		}
-		json.NewEncoder(w).Encode(status)
-	}))
-	t.Cleanup(clock.Close)
+	clock := &testPTPClock{}
 	app := newConfiguredIntegrationTestApplication(t, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		config.Server{PTPAddress: strings.TrimPrefix(clock.URL, "http://")})
+		config.Server{}, WithPTPClock(clock))
 	t.Cleanup(func() {
 		app.shutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -201,7 +209,7 @@ func TestPostgreSQLAirPlayAPISamplesAndAccess(t *testing.T) {
 		t.Fatalf("两位用户共享同一物理设备后的统计 = %+v，错误 %v", payload, err)
 	}
 
-	collision.Store(true)
+	clock.collision.Store(true)
 	for _, model := range []struct{ id, name string }{{"02:00:00:00:00:51", "AudioAccessory5,1"}, {"02:00:00:00:00:53", "Sonos Era 300"}} {
 		e := entry
 		e.Instance = "ROOMusic Fixture " + model.name
@@ -486,7 +494,7 @@ func TestPostgreSQLAirPlayGroupRemovalDuringRejoin(t *testing.T) {
 	service := zones.NewService(f.database, zones.Options{Renderer: raopTestRenderer{f.renderer.Renderer}})
 	t.Cleanup(service.Close)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	lan := devices.NewService(ctx, f.database, logger, airplay.NewCredentialStore(f.database, nil), "")
+	lan := devices.NewService(ctx, f.database, logger, airplay.NewCredentialStore(f.database, nil), &ptp.Clock{})
 	lan.AttachOutput(service, "", "", logger)
 	r := &heldAirPlayRelease{lan, make(chan struct{}), make(chan struct{})}
 	service.SetManagedOutputs(r)

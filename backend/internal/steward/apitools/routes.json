@@ -351,6 +351,11 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/admin/diagnostics/ptp",
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.func3"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/admin/diagnostics/release-groups/{id}",
     "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.func2"
   },
@@ -1162,12 +1167,12 @@
   {
     "method": "POST",
     "pattern": "/api/v1/diagnostics/client-events",
-    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.uploadClientEvents.func3"
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.uploadClientEvents.func4"
   },
   {
     "method": "POST",
     "pattern": "/api/v1/diagnostics/probes/{probe_id}/result",
-    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.uploadProbeResult.func4"
+    "handler": "github.com/qlqq/roomusic/backend/internal/platform/diagnostics/httpapi.Register.uploadProbeResult.func5"
   },
   {
     "method": "POST",

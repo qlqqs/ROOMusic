@@ -61,15 +61,15 @@ type Service struct {
 	protocols          map[string]*protocol
 	output             *outputManager
 	airplayCredentials *airplay.CredentialStore
-	clock              ptp.Client
+	clock              airplay.PTPSource
 	pendingPIN         map[string]*pinChallenge
 }
 
-func NewService(ctx context.Context, db *sql.DB, logger *slog.Logger, credentials *airplay.CredentialStore, ptpAddress string) *Service {
+func NewService(ctx context.Context, db *sql.DB, logger *slog.Logger, credentials *airplay.CredentialStore, clock airplay.PTPSource) *Service {
 	registry := upnp.NewRegistryWithLogger(logger)
 	receivers := cast.NewRegistryWithLogger(logger)
 	s := &Service{
-		lifecycle: ctx, db: db, upnp: registry, cast: receivers, airplayCredentials: credentials, clock: ptp.Client{Address: ptpAddress}, pendingPIN: make(map[string]*pinChallenge),
+		lifecycle: ctx, db: db, upnp: registry, cast: receivers, airplayCredentials: credentials, clock: clock, pendingPIN: make(map[string]*pinChallenge),
 		protocols: map[string]*protocol{
 			apicontract.LANDeviceUPnP:    {registry: upnpRegistry{registry}},
 			apicontract.LANDeviceCast:    {registry: castRegistry{receivers}},
@@ -254,13 +254,9 @@ func (s *Service) UpdateSettings(ctx context.Context, changes SettingsUpdate) (S
 }
 
 // 同一份快照中的所有设备共享一次本地时钟查询。
-func (s *Service) deviceProjection(ctx context.Context, formats map[string]storedFormat) func(*Entry) *DeviceFormat {
+func (s *Service) deviceProjection(formats map[string]storedFormat) func(*Entry) *DeviceFormat {
 	clock := sync.OnceValue(func() ptp.Status {
-		status, err := s.clock.Status(ctx)
-		if err != nil {
-			return ptp.Status{Reason: "clock_unavailable"}
-		}
-		return status
+		return s.clock.Status()
 	})
 	return func(e *Entry) *DeviceFormat {
 		if info := e.Capabilities.AirPlay; info != nil {
@@ -299,7 +295,7 @@ func (s *Service) adminDevices(ctx context.Context) ([]AdminDevice, error) {
 		return nil, err
 	}
 	items := make([]AdminDevice, 0, len(entries))
-	project := s.deviceProjection(ctx, formats)
+	project := s.deviceProjection(formats)
 	for udn, e := range entries {
 		format := project(&e)
 		items = append(items, AdminDevice{Entry: e, Format: format, UserIDs: append([]string{}, grants[udn]...)})
@@ -464,7 +460,7 @@ func (s *Service) visibleLocked(ctx context.Context, actor identity.User, udn st
 	if err != nil {
 		return nil, err
 	}
-	project := s.deviceProjection(ctx, formats)
+	project := s.deviceProjection(formats)
 	for _, e := range entries {
 		if (udn == "" || e.UDN == udn) && e.Online && (grants == nil || len(grants[e.UDN]) > 0) {
 			project(&e)

@@ -63,6 +63,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback/render/ffmpeg"
 	"github.com/qlqq/roomusic/backend/internal/plugins"
 	pluginapi "github.com/qlqq/roomusic/backend/internal/plugins/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/ptp"
 	"github.com/qlqq/roomusic/backend/internal/scrobbling"
 	scrobblingapi "github.com/qlqq/roomusic/backend/internal/scrobbling/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/similar"
@@ -108,8 +109,14 @@ type App struct {
 // Option 调整装配。生产路径不传任何选项；选项只用于测试把时间常量缩短到可以快速验证。
 type Option func(*options)
 
+// WithPTPClock 注入与设备层和管理员诊断共用的时钟。
+func WithPTPClock(clock airplay.PTPSource) Option {
+	return func(o *options) { o.clock = clock }
+}
+
 type options struct {
 	similarService      func(*catalog.Store) *similar.Service
+	clock               airplay.PTPSource
 	requestRestart      func()
 	updateCheckVersion  string
 	fingerprinter       *fingerprint.Fingerprinter
@@ -212,7 +219,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	assembly := options{updateCheckVersion: buildinfo.Current().Version}
+	assembly := options{clock: &ptp.Clock{}, updateCheckVersion: buildinfo.Current().Version}
 	for _, apply := range applied {
 		apply(&assembly)
 	}
@@ -270,7 +277,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		assembly.loginThrottle = identity.NewLoginThrottle(nil)
 	}
 	subsonic := subsonicauth.New(database, instanceSecrets, assembly.loginThrottle, logger)
-	lanDevices := devices.NewService(lifecycle, database, logger, airplay.NewCredentialStore(database, instanceSecrets), settings.PTPAddress)
+	lanDevices := devices.NewService(lifecycle, database, logger, airplay.NewCredentialStore(database, instanceSecrets), assembly.clock)
 	lanDevices.AttachOutput(zonesService, settings.LANURL, settings.Address, logger)
 	zonesService.SetManagedOutputs(lanDevices)
 	if database != nil && lifecycle != nil {
@@ -522,7 +529,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	reportSettings.registerReports(diagnosticService, catalogStore, libraryService)
 	clientEvents := clientevents.New(database, logger)
 	clientPages := clientevents.NewPages(database, web.Build)
-	diagnosticsapi.Register(mux, guard, diagnosticService, clientEvents, clientPages)
+	diagnosticsapi.Register(mux, guard, diagnosticService, clientEvents, clientPages, assembly.clock)
 	if database != nil && lifecycle != nil {
 		go clientEvents.RunCleanup(lifecycle)
 	}

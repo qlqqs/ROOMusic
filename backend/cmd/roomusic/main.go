@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/qlqq/roomusic/backend/internal/app"
 	"github.com/qlqq/roomusic/backend/internal/backup"
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -26,6 +28,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
+	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
 // frontendAssets 包含 web 下的说明文件与生产构建写入 web/dist 的前端产物。
@@ -49,6 +52,11 @@ func main() {
 	logger.Info("roomusic build", "event", "platform.build.info", "module", "platform", "version", version, "commit", build.Commit)
 	applicationContext, stopApplication := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopApplication()
+	if os.Getenv("ROOMUSIC_ENV") == "production" {
+		if !waitForDatabase(applicationContext, logger) {
+			return
+		}
+	}
 	settings, configErr := config.Load()
 	if configErr != nil {
 		logger.Error("roomusic configuration invalid", "event", "platform.config.invalid", "error", configErr)
@@ -68,7 +76,7 @@ func main() {
 	var application *app.App
 	var analyzer *analysis.Analyzer
 	if database != nil {
-		appOptions := []app.Option{app.WithDiagnostics(diagnosticLogs, startedAt)}
+		appOptions := []app.Option{app.WithDiagnostics(diagnosticLogs, startedAt), app.WithPTPClock(ptp.Start(applicationContext, logger))}
 		reader, readerErr := postgres.OpenStewardReadOnly(applicationContext, database, settings.DatabaseURL)
 		if readerErr != nil {
 			logger.Warn("管家只读数据库不可用", "event", "steward.reader.unavailable", "module", "steward", "reason", readerErr.Error())
@@ -198,6 +206,42 @@ func main() {
 		logger.Error("无法重新启动应用", "event", "platform.server.restart_failed")
 		os.Exit(1)
 	}
+}
+
+// waitForDatabase 在生产库接受连接后放行，随后才读取完整配置并处理待恢复的备份。
+func waitForDatabase(ctx context.Context, logger *slog.Logger) bool {
+	started := time.Now()
+	nextLog := started
+	for ctx.Err() == nil {
+		dsn, err := config.DatabaseURL()
+		if err != nil {
+			// 配置错误交给原有启动流程报告。
+			break
+		}
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		connection, err := postgres.Connect(probe, dsn)
+		cancel()
+		if err == nil {
+			_ = connection.Close()
+			break
+		}
+		var serverErr *pgconn.PgError
+		var parseErr *pgconn.ParseConfigError
+		// 数据库拒绝认证或库名时服务已接受连接，交给原有启动流程报告配置错误。
+		if errors.As(err, &parseErr) || (errors.As(err, &serverErr) && serverErr.Code != "57P03") {
+			break
+		}
+		if now := time.Now(); !now.Before(nextLog) {
+			logger.Info("等待数据库接受连接", "event", "platform.database.waiting", "module", "platform", "waited_seconds", int(now.Sub(started).Seconds()))
+			nextLog = nextLog.Add(30 * time.Second)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return ctx.Err() == nil
 }
 
 // openDatabase 连接并迁移数据库，再恢复上次进程遗留的运行中扫描。
