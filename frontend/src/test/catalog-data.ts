@@ -115,6 +115,11 @@ export function respondToGroupList(groups: readonly ReleaseGroupSummaryDTO[], qu
   return { status: 200, body: { items: matches.slice(start, start + pageSize), pagination: { page, page_size: pageSize, total: matches.length } } };
 }
 
+/** 概览计数：与列表的 total 口径相同（全部、有关注项的组）。 */
+export function respondToLibraryTotals(groups: readonly ReleaseGroupSummaryDTO[]): ApiResult {
+  return { status: 200, body: { total: groups.length, attention: groups.filter((group) => group.attention_count > 0).length } };
+}
+
 /** 最近新增与列表复用同一稳定顺序；未登记加入时间的旧服务形状不参与新接口。 */
 function compareAddedGroups(left: ReleaseGroupSummaryDTO, right: ReleaseGroupSummaryDTO): number {
   return Date.parse(right.added_at ?? "1970-01-01T00:00:00Z") - Date.parse(left.added_at ?? "1970-01-01T00:00:00Z") || right.id.localeCompare(left.id);

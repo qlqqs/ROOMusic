@@ -285,7 +285,7 @@ func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (i
 			return n, err
 		}
 		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE status NOT IN ('resolved','shelved')
- AND (evidence#>>'{redo,run}'=$1 OR kind='rejudge' AND evidence->>'redo_run'=$1)`, row.ID).Scan(&n)
+ AND judgement_runs @> ARRAY[$1::text]`, row.ID).Scan(&n)
 	}
 	return n, err
 }

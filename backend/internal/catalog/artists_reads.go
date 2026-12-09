@@ -154,14 +154,13 @@ func (s *Store) ListArtists(ctx context.Context, params ArtistListParams) (Artis
 		key := textnorm.SearchText(params.Query)
 		args := []any{searchindex.EscapeLike(key), params.Initial, params.Role}
 		order := `CASE WHEN initial_group='kana' THEN 'ZZ' WHEN initial_group='#' THEN 'ZZZ' ELSE initial_group END COLLATE "C",sort_key COLLATE "C",id`
+		from := " FROM selected"
 		if params.Sort == "album_count" {
-			prefix += `, album_counts AS (SELECT s.id,count(DISTINCT r.group_id) AS album_count FROM selected s
- JOIN artist_effective_credits e ON e.artist_id=s.id
- JOIN media m ON m.release_id=e.release_id OR m.id=(SELECT t.medium_id FROM tracks t WHERE t.id=e.track_id)
- JOIN releases r ON r.id=m.release_id WHERE EXISTS(SELECT 1 FROM tracks t WHERE t.medium_id=m.id AND t.source_status='present' AND (e.track_id IS NULL OR t.id=e.track_id)) GROUP BY s.id)`
-			order = `COALESCE((SELECT album_count FROM album_counts c WHERE c.id=selected.id),0) DESC,sort_key COLLATE "C",id`
+			prefix += ", " + artistCountsCTE("SELECT id FROM selected")
+			from += " LEFT JOIN counts c ON c.artist_id=selected.id"
+			order = `COALESCE(c.albums,0) DESC,sort_key COLLATE "C",id`
 		}
-		ids, err := snapshot.artistIDs(ctx, prefix+` SELECT id::text FROM selected ORDER BY `+order+` LIMIT $4 OFFSET $5`, append(args, params.PageSize, (params.Page-1)*params.PageSize)...)
+		ids, err := snapshot.artistIDs(ctx, prefix+` SELECT id::text`+from+` ORDER BY `+order+` LIMIT $4 OFFSET $5`, append(args, params.PageSize, (params.Page-1)*params.PageSize)...)
 		if err != nil {
 			return result, err
 		}

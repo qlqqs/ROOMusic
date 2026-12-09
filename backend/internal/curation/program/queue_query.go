@@ -22,9 +22,10 @@ type queueItem struct {
 const queueRankSQL = `CASE WHEN s.subject IN ('release','fingerprint') AND s.manual_requested_at IS NULL
  AND r.queue_class='local_complete' AND NOT r.queue_has_id THEN 4 ELSE ` + curation.QueueRankSQL + ` END`
 
-const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM curation_eligible_releases),
+func queueCandidates(subjectPredicate string) string {
+	return `WITH visible AS NOT MATERIALIZED (SELECT id FROM curation_eligible_releases),
  candidates AS (
- SELECT work.target_id,work.queue_release_id,r.queue_identity,r.generation,work.manual_requested_at,work.patrol_revision,
+ SELECT work.subject,work.target_id,work.queue_release_id,r.queue_identity,r.generation,work.manual_requested_at,work.patrol_revision,
  ` + queueRankSQL + ` rank,r.queue_gap,r.queue_artist_unlinked,r.queue_added_at,
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
  (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
@@ -47,7 +48,7 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  CROSS JOIN curation_settings settings
  LEFT JOIN visible v ON v.id=work.queue_release_id
  LEFT JOIN curation_stable_releases stable ON stable.id=work.queue_release_id
- WHERE work.subject=$1 AND settings.id=1
+ WHERE ` + subjectPredicate + ` AND settings.id=1
  AND (work.subject NOT IN ('release','fingerprint') OR s.manual_requested_at IS NOT NULL
       OR r.status='try_later' AND r.result->>'manual_recheck'='true'
       OR NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=r.target_id))
@@ -57,11 +58,12 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  WHERE t.id=work.target_id AND t.source_status='present' AND m.release_id=work.queue_release_id))
  AND (work.subject<>'fingerprint' OR (work.generation=r.generation AND work.input_digest=r.queue_identity))
  ) `
+}
 
 // 重做入队可能保留上一轮的结论；MB 暂停时，同一套领取和计数条件立即放行插件。
 func (w *Worker) queryQueueCandidates(ctx context.Context, subject string, now time.Time, query string, args ...any) *sql.Row {
 	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
-	return w.db.QueryRowContext(ctx, queueCandidatesSQL+query, append([]any{subject, now, mbPaused}, args...)...)
+	return w.db.QueryRowContext(ctx, queueCandidates("work.subject=$1")+query, append([]any{subject, now, mbPaused}, args...)...)
 }
 
 func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...string) (queueItem, bool, error) {
@@ -104,7 +106,7 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 
 func (w *Worker) queueCandidateIDs(ctx context.Context, subject string, excluded []string) ([]string, error) {
 	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
-	rows, err := w.db.QueryContext(ctx, queueCandidatesSQL+`SELECT target_id FROM candidates
+	rows, err := w.db.QueryContext(ctx, queueCandidates("work.subject=$1")+`SELECT target_id FROM candidates
  WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
  ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
  CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, subject, w.opts.Now(), mbPaused, excluded, pageSize)

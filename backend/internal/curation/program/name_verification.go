@@ -383,11 +383,6 @@ func saveMatchNames(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence,
 
 // 旧库按已经对应的编号补读详情，不进入识别队列。
 func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
-	var needed bool
-	err := m.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links l WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match','track') AND l.object_id IN (SELECT $1::uuid UNION ALL SELECT t.id FROM tracks t JOIN media d ON t.medium_id=d.id WHERE d.release_id=$1) AND NOT EXISTS(SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id))`, id).Scan(&needed)
-	if err != nil || !needed {
-		return err
-	}
 	e, err := m.evidence(ctx, m.db, id)
 	if err != nil {
 		return err
@@ -423,4 +418,48 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// 每轮只处理一小页，失败或无法补写的发行在下一次巡检时重试。
+func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, error) {
+	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT release_id FROM (
+ SELECT l.object_id AS release_id FROM external_links l
+ WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match') AND l.operation_id IS NOT NULL
+ AND EXISTS (SELECT FROM (VALUES ('title'),('album_artist')) expected(field)
+ WHERE (expected.field='title' OR l.object_type='release') AND NOT EXISTS (
+ SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id AND n.basis_operation_id=l.operation_id AND n.field=expected.field))
+ UNION ALL SELECT m.release_id FROM external_links l JOIN tracks t ON t.id=l.object_id JOIN media m ON m.id=t.medium_id
+ WHERE l.source='musicbrainz' AND l.object_type='track' AND l.operation_id IS NOT NULL
+ AND EXISTS (SELECT FROM (VALUES ('title'),('artist')) expected(field) WHERE NOT EXISTS (
+ SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id AND n.basis_operation_id=l.operation_id AND n.field=expected.field))
+ ) missing WHERE release_id>coalesce(nullif($1,'')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+ ORDER BY release_id LIMIT 8`, after)
+	if err != nil {
+		return after, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return after, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return after, err
+	}
+	for _, id := range ids {
+		if err := w.ready(ctx); err != nil {
+			return after, err
+		}
+		after = id
+		if err := w.opts.RefreshMatchNames(ctx, id); err != nil {
+			return after, err
+		}
+	}
+	if len(ids) < 8 {
+		after = ""
+	}
+	return after, nil
 }

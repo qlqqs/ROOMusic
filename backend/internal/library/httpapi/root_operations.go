@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -218,6 +220,8 @@ func (handlers *Handlers) removeRoot(w http.ResponseWriter, r *http.Request) {
 	if _, ok := httpserver.DecodeCommand(w, r, &in); !ok {
 		return
 	}
-	result, err := handlers.service.RemoveRoot(r.Context(), library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Hour)
+	defer cancel()
+	result, err := handlers.service.RemoveRoot(ctx, library.RootOperation{ActorID: actor.ID, IdempotencyKey: key, RequestID: r.Header.Get("X-Request-ID")}, id, in.ExpectedRevision)
 	handlers.writeRootOperationResult(w, r, result, err)
 }

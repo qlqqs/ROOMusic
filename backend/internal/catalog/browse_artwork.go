@@ -41,11 +41,10 @@ func (s *Store) ArtistArtwork(ctx context.Context, id string) (string, error) {
 			return *a.Image, nil
 		}
 		var key string
-		err = snapshot.database.QueryRowContext(ctx, "WITH "+artistParticipationCTE+", "+browseReleases+`
+		err = snapshot.database.QueryRowContext(ctx, "WITH "+artistParticipationCTE+", "+artistBrowseReleases+`
  SELECT release_artwork.storage_key
  FROM representatives releases `+releasesql.ReleaseSummaryArtworkJoin+`
- WHERE releases.group_id IN (SELECT group_id FROM artist_participation WHERE present)
- AND release_artwork.storage_key IS NOT NULL
+ WHERE release_artwork.storage_key IS NOT NULL
  ORDER BY lower(releases.title) COLLATE "C",releases.group_id LIMIT 1`, []string{canonical}).Scan(&key)
 		return key, err
 	})

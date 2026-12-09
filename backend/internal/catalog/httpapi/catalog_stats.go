@@ -11,6 +11,7 @@ import (
 
 func (h *Handlers) catalogStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "no-store")
 	if _, err := h.guard.Authenticate(r); err != nil {
 		h.guard.WriteUnauthenticated(w, r)
 		return
@@ -26,4 +27,18 @@ func (h *Handlers) catalogStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpserver.WriteJSON(w, http.StatusOK, stats)
+}
+
+func (h *Handlers) libraryTotals(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := h.guard.Authenticate(r); err != nil {
+		h.guard.WriteUnauthenticated(w, r)
+		return
+	}
+	result, err := h.totals.Get("", func() (catalog.LibraryTotals, error) { return h.store.LibraryTotals(r.Context()) })
+	if err != nil {
+		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法加载曲库统计。", "Couldn't load library totals."))
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, result)
 }

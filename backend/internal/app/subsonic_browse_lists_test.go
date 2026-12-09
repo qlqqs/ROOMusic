@@ -41,7 +41,7 @@ func TestSubsonicBrowseAlbumLists(t *testing.T) {
 	}
 
 	t.Run("ArtistSortKey", func(t *testing.T) {
-		mustExec(t, f.app, `UPDATE artist_profiles SET sort_key='aardvark' WHERE artist_id=$1`, f.artists["Zenith Group"])
+		mustExec(t, f.app, `UPDATE artist_profiles SET list_sort_key='aardvark' WHERE artist_id=$1`, f.artists["Zenith Group"])
 		requireSubsonicAlbumOrder(t, f, []string{subsonicMaple, subsonicZebra, subsonicBlue, subsonicCue}, "type", "alphabeticalByArtist")
 	})
 
@@ -90,6 +90,7 @@ func TestSubsonicBrowseAlbumLists(t *testing.T) {
  INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at)
  SELECT gen_random_uuid(),mid,1,'Limit Song','Limit Artist',1,source_root_id,'limit-'||i||'.flac','present',NOW()
  FROM fixture JOIN media ON media.id=mid CROSS JOIN source`, f.tracks["Overture"])
+		refreshFixtureLayers(t, f.app)
 
 		list := subsonicBrowseResult[protocol.AlbumList](t, f, "json", "getAlbumList2", "albumList2",
 			"type", "alphabeticalByName", "size", "501", "offset", "2")

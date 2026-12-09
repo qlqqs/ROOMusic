@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -271,31 +272,24 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 		if err != nil {
 			return nil, err
 		}
-		for start := 0; start < len(refs); {
-			end := start + 1
-			for end < len(refs) && refs[end].playlistID == refs[start].playlistID {
-				end++
-			}
-			index, ok := indexes[refs[start].playlistID]
-			if !ok {
-				return nil, fmt.Errorf("playlist projection scope mismatch")
-			}
-			trackIDs := make([]string, end-start)
-			for i, ref := range refs[start:end] {
-				trackIDs[i] = ref.trackID
-			}
+		trackIDs := make([]string, len(refs))
+		for i, ref := range refs {
+			trackIDs[i] = ref.trackID
+		}
+		if len(states) == 1 {
 			stats, err := source.LoadTrackCollectionStats(ctx, trackIDs)
 			if err != nil {
-				return nil, fmt.Errorf("load playlist statistics: %w", err)
-			}
-			if err := mergePlaylistStatistics(&result[index], stats, int64(len(trackIDs))); err != nil {
 				return nil, err
 			}
-			counts[index] += stats.MatchedCount
-			if err := collectPlaylistCoverGroups(ctx, source, &result[index], trackIDs); err != nil {
+			if err = mergePlaylistStatistics(&result[0], stats, int64(len(refs))); err != nil {
 				return nil, err
 			}
-			start = end
+			counts[0] += stats.MatchedCount
+			if err = collectPlaylistCoverGroups(ctx, source, &result[0], trackIDs); err != nil {
+				return nil, err
+			}
+		} else if err := projectPlaylistBatch(ctx, source, result, indexes, counts, refs, trackIDs); err != nil {
+			return nil, err
 		}
 		if len(refs) < TrackLimit {
 			break
@@ -338,4 +332,36 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 		}
 	}
 	return result, nil
+}
+
+func projectPlaylistBatch(ctx context.Context, source Catalog, result []PlaylistSummary, indexes map[string]int, counts []int64, refs []playlistTrackRef, trackIDs []string) error {
+	facts, err := personalTrackFacts(ctx, source, trackIDs)
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		i, ok := indexes[ref.playlistID]
+		if !ok {
+			return fmt.Errorf("playlist projection scope mismatch")
+		}
+		summary := &result[i]
+		f := facts[ref.trackID]
+		stats := catalog.TrackCollectionStats{MatchedCount: 1}
+		if !f.Present {
+			stats.MissingCount = 1
+		}
+		if f.DurationSeconds == nil {
+			stats.UnknownDurationCount = 1
+		} else {
+			stats.KnownDurationSeconds = *f.DurationSeconds
+		}
+		if err := mergePlaylistStatistics(summary, stats, 1); err != nil {
+			return err
+		}
+		counts[i]++
+		if len(summary.CoverGroups) < 4 && !slices.ContainsFunc(summary.CoverGroups, func(g CoverGroup) bool { return g.GroupID == f.GroupID }) {
+			summary.CoverGroups = append(summary.CoverGroups, CoverGroup{GroupID: f.GroupID})
+		}
+	}
+	return nil
 }

@@ -50,25 +50,39 @@ func (s *Store) MatchTrackForLyrics(ctx context.Context, artist, title string) (
 		if err != nil {
 			return TrackSummary{}, err
 		}
-		const pageSize = 50
-		for offset := 0; ; offset += pageSize {
-			hits, more, err := snapshot.searchPage(ctx, plan, pageSize, offset)
+		// 在同一快照中只求一次命中集合；沿原搜索顺序分批读取安全摘要。
+		querySQL := "WITH " + plan.hits + ", " + plan.entityHitsSQL() + `, matches AS (
+ SELECT entity_id,min(match_rank) rank FROM entity_hits GROUP BY entity_id)
+ SELECT m.entity_id::text FROM matches m `
+		if plan.mode == "normalized" {
+			querySQL += `LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='track'
+ AND s.subject_id=m.entity_id AND s.search_applied_generation=$7
+ ORDER BY m.rank,coalesce(s.search_title,'') COLLATE "C",m.entity_id`
+		} else {
+			querySQL += `JOIN track_effective t ON t.id=m.entity_id ORDER BY lower(t.title),lower(t.artist),t.id`
+		}
+		ids, err := snapshot.artistIDs(ctx, plan.withArtistAliases(querySQL), plan.args...)
+		if err != nil {
+			return TrackSummary{}, err
+		}
+		for len(ids) > 0 {
+			n := min(50, len(ids))
+			summaries, err := snapshot.LoadTrackSummaries(ctx, ids[:n])
 			if err != nil {
 				return TrackSummary{}, err
 			}
-			items, err := snapshot.completeSearch(ctx, "tracks", hits)
-			if err != nil {
-				return TrackSummary{}, err
-			}
-			for _, hit := range items.([]SearchTrackItem) {
+			for _, id := range ids[:n] {
+				hit, ok := summaries[id]
+				if !ok || !hit.Present {
+					return TrackSummary{}, fmt.Errorf("%w: missing lyrics candidate", ErrQuery)
+				}
 				if (titleKey == "" || normalize(hit.Title) == titleKey) && (artistKey == "" || normalize(hit.lyricsMatchArtist) == artistKey) {
-					return hit.TrackSummary, nil
+					return hit, nil
 				}
 			}
-			if !more {
-				return TrackSummary{}, ErrTrackNotFound
-			}
+			ids = ids[n:]
 		}
+		return TrackSummary{}, ErrTrackNotFound
 	})
 }
 

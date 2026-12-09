@@ -3,31 +3,22 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
 
-// SimilarRevision 只读取行元数据，不解码向量或展开目录视图。
-type SimilarRevision struct {
-	Count, Embeddings                                           int64
-	Analyzed                                                    sql.NullTime
-	Tracks, Media, Releases, Groups, Roots, Credits, Projection int64
+// SimilarRevision 返回与当前快照内的目录和分析写入一同提交的版本。
+func (s *Store) SimilarRevision(ctx context.Context) (int64, error) {
+	var revision int64
+	err := s.database.QueryRowContext(ctx, "SELECT catalog+sonic FROM catalog_read_versions WHERE id").Scan(&revision)
+	return revision, err
 }
 
-func (s *Store) SimilarRevision(ctx context.Context) (SimilarRevision, error) {
-	var rev SimilarRevision
-	// 曲目和组没有通用更新时间。对行版本求和可检测在场、源快照、默认版本及署名的变更，
-	// 包括修改一个比全表最大版本更旧的对象，以及在同一次扫描中交换两首曲目的在场状态。
-	err := s.database.QueryRowContext(ctx, `SELECT count(*),max(analyzed_at),coalesce(sum(xmin::text::bigint),0),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM tracks),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM media),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM releases),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM release_groups),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM library_roots),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM artist_effective_credits WHERE role='track_artist'),
- (SELECT coalesce(sum(xmin::text::bigint),0) FROM catalog_projection_state)
- FROM track_embeddings`).Scan(&rev.Count, &rev.Analyzed, &rev.Embeddings, &rev.Tracks, &rev.Media, &rev.Releases, &rev.Groups, &rev.Roots, &rev.Credits, &rev.Projection)
-	return rev, err
+func (s *Store) ArtistIndexRevision(ctx context.Context) (int64, error) {
+	var revision int64
+	err := s.database.QueryRowContext(ctx, "SELECT catalog+indexes FROM catalog_read_versions WHERE id").Scan(&revision)
+	return revision, err
 }
 
 const similarTrackSource = ` FROM representatives r JOIN media m ON m.release_id=r.id
@@ -38,23 +29,51 @@ var similarPrimaryArtist = ` LEFT JOIN LATERAL (SELECT e.artist_id FROM artist_e
  WHERE e.track_id=t.id AND e.role='track_artist' AND ` + releasesql.ArtistRefsReady + `
  ORDER BY e.position,e.artist_id LIMIT 1) a ON true `
 
-// ReadSimilarEmbeddings 流式交付当前代表版本的有效向量，避免在内存中同时保留两份全库向量。
-func (s *Store) ReadSimilarEmbeddings(ctx context.Context, model string, tagsVersion int16, visit func(id, album, artist, title string, data, tags []byte) error) error {
+type SimilarTrack struct {
+	ID, Album, Artist, Title string
+	AnalyzedAt               time.Time
+	RowVersion               string
+}
+
+// 元数据包括所有当前成员，分析时间和行版本共同识别晚提交、同时间重写的向量。
+func (s *Store) SimilarTracks(ctx context.Context, model string) ([]SimilarTrack, error) {
 	rows, err := s.database.QueryContext(ctx, "WITH "+browseReleases+`
- SELECT t.id,r.group_id,COALESCE(a.artist_id::text,'name:' || lower(t.artist)),t.title,e.embedding,CASE WHEN e.tags_version=$2 THEN e.tags END`+similarTrackSource+similarPrimaryArtist+`
- JOIN track_embeddings e ON e.track_id=t.id AND e.model=$1 AND e.status='done' AND `+analysisSnapshotSQL("e", "t")+`
- ORDER BY t.id`, model, tagsVersion)
+ SELECT t.id,r.group_id,coalesce(a.artist_id::text,'name:' || lower(coalesce(artist.value #>> '{}',''))),
+ coalesce(title.value #>> '{}',''),e.analyzed_at,e.xmin::text
+ FROM representatives r JOIN media m ON m.release_id=r.id JOIN tracks t ON t.medium_id=m.id AND t.source_status='present'
+ JOIN library_roots lr ON lr.id=t.source_root_id AND lr.status='active'
+ LEFT JOIN catalog_field_layers title ON title.track_id=t.id AND title.field='title' AND title.shown
+ LEFT JOIN catalog_field_layers artist ON artist.track_id=t.id AND artist.field='artist' AND artist.shown`+similarPrimaryArtist+`
+ JOIN track_embeddings e ON e.track_id=t.id AND e.model=$1 AND e.status='done' AND `+analysisSnapshotSQL("e", "t")+` ORDER BY t.id`, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SimilarTrack
+	for rows.Next() {
+		var t SimilarTrack
+		if err := rows.Scan(&t.ID, &t.Album, &t.Artist, &t.Title, &t.AnalyzedAt, &t.RowVersion); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ReadSimilarVectors(ctx context.Context, ids []string, tagsVersion int16, visit func(string, []byte, []byte) error) error {
+	rows, err := s.database.QueryContext(ctx, `SELECT track_id,embedding,CASE WHEN tags_version=$2 THEN tags END
+ FROM track_embeddings WHERE track_id=ANY($1::uuid[])`, ids, tagsVersion)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, album, artist, title string
+		var id string
 		var data, tags sql.RawBytes
-		if err := rows.Scan(&id, &album, &artist, &title, &data, &tags); err != nil {
+		if err := rows.Scan(&id, &data, &tags); err != nil {
 			return err
 		}
-		if err := visit(id, album, artist, title, data, tags); err != nil {
+		if err := visit(id, data, tags); err != nil {
 			return err
 		}
 	}

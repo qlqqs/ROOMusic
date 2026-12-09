@@ -13,6 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 )
 
 var categories = map[string][]string{
@@ -56,17 +57,38 @@ type indexRow struct {
 	Position   int    `json:"pos"`
 }
 
-func List(ctx context.Context, db *sql.DB, rule int16, view, category string, page, size int) (Page, error) {
-	return catalog.ReadWithLocalJITOff(ctx, db, func(tx *sql.Tx) (Page, error) {
-		return list(ctx, tx, rule, view, category, page, size)
+type Reader struct {
+	DB     *sql.DB
+	Rule   int16
+	totals shortcache.Cache[[]byte]
+}
+
+func (r *Reader) List(ctx context.Context, view, category string, page, size int) (Page, error) {
+	return catalog.ReadWithLocalJITOff(ctx, r.DB, func(tx *sql.Tx) (Page, error) {
+		return r.list(ctx, tx, view, category, page, size)
 	})
 }
 
-func list(ctx context.Context, tx *sql.Tx, rule int16, view, category string, page, size int) (Page, error) {
+func (r *Reader) list(ctx context.Context, tx *sql.Tx, view, category string, page, size int) (Page, error) {
 	out := Page{Items: []Item{}, Summary: map[string]map[string]int{}, Pagination: pagination{Page: page, PageSize: size}}
-	var items, counts []byte
-	if err := tx.QueryRowContext(ctx, indexSQL, rule, view, category, size, (page-1)*size).Scan(&items, &counts); err != nil {
+	var items []byte
+	args := []any{r.Rule, view, category, size, (page - 1) * size}
+	var revision string
+	if err := tx.QueryRowContext(ctx, "SELECT (catalog+indexes+merge_inputs+inbox)::text FROM catalog_read_versions WHERE id").Scan(&revision); err != nil {
 		return out, err
+	}
+	counts, err := r.totals.Get(revision, func() ([]byte, error) {
+		var raw []byte
+		err := tx.QueryRowContext(ctx, indexCTE+totalsCTE+pageCTE+pageColumns+totalsColumn, args...).Scan(&items, &raw)
+		return raw, err
+	})
+	if err != nil {
+		return out, err
+	}
+	if items == nil {
+		if err := tx.QueryRowContext(ctx, indexCTE+pageCTE+pageColumns, args...).Scan(&items); err != nil {
+			return out, err
+		}
 	}
 	var rows []indexRow
 	if err := json.Unmarshal(items, &rows); err != nil {

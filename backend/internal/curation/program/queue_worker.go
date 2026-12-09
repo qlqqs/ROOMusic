@@ -106,6 +106,8 @@ func (w *Worker) Run(ctx context.Context) {
 		}
 		break
 	}
+	var nameCursor string
+	var nextNamePass time.Time
 	for ctx.Err() == nil {
 		err := w.recoverRejudgements(ctx)
 		if err == nil {
@@ -138,6 +140,12 @@ func (w *Worker) Run(ctx context.Context) {
 		}
 		if err == nil {
 			err = w.writer.AdvanceReleaseMergeQueues(ctx, resourceRuleVersion)
+		}
+		if err == nil && w.opts.RefreshMatchNames != nil && !w.opts.Now().Before(nextNamePass) {
+			nameCursor, err = w.backfillMatchNames(ctx, nameCursor)
+			if err == nil && nameCursor == "" {
+				nextNamePass = w.opts.Now().Add(w.opts.FullPassInterval)
+			}
 		}
 		if closeErr := w.closeBatch(ctx); closeErr != nil {
 			err = closeErr

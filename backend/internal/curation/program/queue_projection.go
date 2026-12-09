@@ -339,15 +339,15 @@ func saveQueueProjection(ctx context.Context, tx *sql.Tx, rows []queueProjection
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO curation_work_states AS s
- (subject,target_id,rule_version,input_digest,status,queue_release_id,queue_class,queue_has_id,queue_gap,queue_artist_unlinked,queue_added_at,queue_identity,needs_work)
+ (subject,target_id,rule_version,input_digest,status,queue_release_id,queue_class,queue_has_id,queue_gap,queue_artist_unlinked,queue_added_at,queue_identity,needs_work,queue_class_revision)
  SELECT p.subject,p.id,CASE p.subject WHEN 'release' THEN $2::smallint WHEN 'lyrics' THEN $4::smallint ELSE $3::smallint END,'',CASE WHEN p.skipped THEN 'done' ELSE 'pending' END,
- p.parent_id,p.class,p.has_id,p.gap,p.unlinked,p.added,p.identity_digest,p.need
+ p.parent_id,p.class,p.has_id,p.gap,p.unlinked,p.added,p.identity_digest,p.need,CASE WHEN p.subject='release' THEN (SELECT catalog+indexes+merge_inputs FROM catalog_read_versions WHERE id) END
  FROM jsonb_to_recordset($1::jsonb) AS p(subject text,id uuid,parent_id uuid,class text,has_id boolean,gap integer[],unlinked boolean,added timestamptz,identity_digest text,need boolean,skipped boolean)
  ON CONFLICT(subject,target_id) DO UPDATE SET status=CASE WHEN excluded.status='done' AND s.status='pending' THEN 'done'
- WHEN excluded.subject='release' AND excluded.needs_work AND s.status='done' THEN 'pending' ELSE s.status END,queue_release_id=excluded.queue_release_id,queue_class=excluded.queue_class,
+ WHEN excluded.subject='release' AND excluded.needs_work AND s.status='done' THEN 'pending' ELSE s.status END,queue_release_id=excluded.queue_release_id,queue_class=excluded.queue_class,queue_class_revision=excluded.queue_class_revision,
  queue_has_id=excluded.queue_has_id,queue_gap=excluded.queue_gap,queue_artist_unlinked=excluded.queue_artist_unlinked,
  queue_added_at=excluded.queue_added_at,queue_identity=excluded.queue_identity,needs_work=excluded.needs_work OR s.manual_requested_at IS NOT NULL
- WHERE (excluded.subject='release' AND (excluded.status='done' AND s.status='pending' OR excluded.needs_work AND s.status='done')) OR (s.queue_release_id,s.queue_class,s.queue_has_id,s.queue_gap,s.queue_artist_unlinked,s.queue_added_at,s.queue_identity,s.needs_work)
+ WHERE s.queue_class_revision IS DISTINCT FROM excluded.queue_class_revision OR (excluded.subject='release' AND (excluded.status='done' AND s.status='pending' OR excluded.needs_work AND s.status='done')) OR (s.queue_release_id,s.queue_class,s.queue_has_id,s.queue_gap,s.queue_artist_unlinked,s.queue_added_at,s.queue_identity,s.needs_work)
  IS DISTINCT FROM (excluded.queue_release_id,excluded.queue_class,excluded.queue_has_id,excluded.queue_gap,excluded.queue_artist_unlinked,excluded.queue_added_at,excluded.queue_identity,
  excluded.needs_work OR s.manual_requested_at IS NOT NULL)`, jsonValue(rows), MatchRuleVersion, resourceRuleVersion, LyricsRuleVersion)
 	return err

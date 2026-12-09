@@ -3,7 +3,6 @@
 package httpapi
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -18,12 +17,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 // Handlers 汇集目录相关的 HTTP handler：读取与发行信息的受治理写入。
 type Handlers struct {
-	refreshNames    func(context.Context, string) error
+	totals          shortcache.Cache[catalog.LibraryTotals]
 	database        *sql.DB
 	guard           *identity.Guard
 	store           *catalog.Store
@@ -35,10 +35,6 @@ type Handlers struct {
 
 // Option 配置目录 handler 的非默认能力。
 type Option func(*Handlers)
-
-func WithMatchNames(refresh func(context.Context, string) error) Option {
-	return func(h *Handlers) { h.refreshNames = refresh }
-}
 
 // WithAnalysisVersion 注入当前后台分析器版本，用于读取与版本匹配的分析快照。
 func WithAnalysisVersion(version int16) Option {
@@ -60,6 +56,7 @@ func New(database *sql.DB, guard *identity.Guard, dataDirectory string, logger *
 // Register 在 mux 上注册目录路由。
 func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/artists", handlers.listArtists)
+	mux.HandleFunc("GET /api/v1/catalog/totals", handlers.libraryTotals)
 	mux.HandleFunc("GET /api/v1/catalog/stats", handlers.catalogStats)
 	mux.HandleFunc("GET /api/v1/artists/{id}", handlers.artistDetail)
 	mux.HandleFunc("GET /api/v1/artists/{id}/names", handlers.artistNames)
@@ -188,9 +185,6 @@ func (handlers *Handlers) releaseDetail(responseWriter http.ResponseWriter, requ
 	if err != nil {
 		handlers.writeReleaseLoadError(responseWriter, request, err)
 		return
-	}
-	if handlers.refreshNames != nil {
-		_ = handlers.refreshNames(request.Context(), releaseID)
 	}
 	names, err := store.MatchNames(request.Context(), releaseID)
 	if err != nil {

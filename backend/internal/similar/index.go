@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"golang.org/x/text/unicode/norm"
 	"golang.org/x/text/width"
@@ -41,6 +42,8 @@ func quantize(raw *sonic.Embedding) vector {
 
 type track struct {
 	id, album, artist, title string
+	analyzedAt               time.Time
+	rowVersion               string
 	tags                     *[sonic.TagCount]uint8
 	vector
 }
@@ -59,15 +62,20 @@ func TitleKey(title string) string {
 // Add 在索引发布前装入一首曲目。全半角折叠后再组合片假名的浊音。
 func (idx *Index) Add(id, album, artist, title string, raw *sonic.Embedding, tags *sonic.Tags) {
 	key := TitleKey(title)
-	t := &track{id: id, album: album, artist: artist, title: key, vector: quantize(raw)}
+	t := &track{id: id, album: album, artist: artist, title: key}
+	t.setVector(raw, tags)
+	idx.tracks = append(idx.tracks, t)
+	idx.byID[id] = t
+}
+
+func (t *track) setVector(raw *sonic.Embedding, tags *sonic.Tags) {
+	t.vector = quantize(raw)
 	if tags != nil {
 		t.tags = new([sonic.TagCount]uint8)
 		for i, score := range tags {
 			t.tags[i] = uint8(score*255 + 0.5)
 		}
 	}
-	idx.tracks = append(idx.tracks, t)
-	idx.byID[id] = t
 }
 
 type WeightedTrack struct {

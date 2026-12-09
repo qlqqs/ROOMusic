@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -18,6 +19,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -27,19 +29,27 @@ type Matcher interface {
 	SelectExternal(context.Context, curation.ExternalMatchInput, string, string, operations.Origin, string) (curation.ExternalMatchResult, error)
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
 }
+type progressResponse struct {
+	curation.Progress
+	Model curation.ModelProgress `json:"model"`
+}
+
 type Handlers struct {
-	readAttachment curation.AttachmentReader
-	redo           *curation.RedoRunner
-	candidates     curation.ExceptionResolver
-	matcher        Matcher
-	model          curation.ModelScheduler
-	program        curation.ProgramStatus
-	versions       curation.RuleVersions
-	sources        *curation.Sources
-	writer         *curation.Writer
-	reverter       *curation.Reverter
-	guard          *identity.Guard
-	logger         *slog.Logger
+	progressGeneration   atomic.Uint64
+	progressCache        shortcache.Cache[progressResponse]
+	classificationsCache shortcache.Cache[curation.Classifications]
+	readAttachment       curation.AttachmentReader
+	redo                 *curation.RedoRunner
+	candidates           curation.ExceptionResolver
+	matcher              Matcher
+	model                curation.ModelScheduler
+	program              curation.ProgramStatus
+	versions             curation.RuleVersions
+	sources              *curation.Sources
+	writer               *curation.Writer
+	reverter             *curation.Reverter
+	guard                *identity.Guard
+	logger               *slog.Logger
 }
 
 func New(writer *curation.Writer, reverter *curation.Reverter, sources *curation.Sources, program curation.ProgramStatus, model curation.ModelScheduler, matcher Matcher, candidates curation.ExceptionResolver, versions curation.RuleVersions, guard *identity.Guard, logger *slog.Logger) *Handlers {
@@ -231,6 +241,9 @@ func (h *Handlers) admin(handle func(http.ResponseWriter, *http.Request, identit
 		actor, ok := h.guard.RequireAdmin(w, r)
 		if ok {
 			handle(w, r, actor)
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				h.progressGeneration.Add(1)
+			}
 		}
 	}
 }
@@ -349,21 +362,26 @@ func (h *Handlers) retryCuration(scope string) func(http.ResponseWriter, *http.R
 }
 
 func (h *Handlers) classifications(w http.ResponseWriter, r *http.Request, _ identity.User) {
-	result, err := h.writer.Classifications(r.Context(), h.versions)
-	h.respond(w, r, result, err)
-}
-
-func (h *Handlers) progress(w http.ResponseWriter, r *http.Request, _ identity.User) {
-	p, err := h.writer.Progress(r.Context(), h.versions.ExternalMatchRule, h.program)
+	rev, err := h.writer.ClassificationRevision(r.Context())
 	if err != nil {
 		h.respond(w, r, nil, err)
 		return
 	}
-	model, err := h.model.ModelStatus(r.Context())
-	h.respond(w, r, struct {
-		curation.Progress
-		Model curation.ModelProgress `json:"model"`
-	}{p, model}, err)
+	result, err := h.classificationsCache.Get(strconv.FormatInt(rev, 10), func() (curation.Classifications, error) { return h.writer.Classifications(r.Context(), h.versions) })
+	h.respond(w, r, result, err)
+}
+
+func (h *Handlers) progress(w http.ResponseWriter, r *http.Request, _ identity.User) {
+	key := string(i18n.FromContext(r.Context())) + strconv.FormatUint(h.progressGeneration.Load(), 10)
+	result, err := h.progressCache.Get(key, func() (progressResponse, error) {
+		model, err := h.model.ModelStatus(r.Context())
+		if err != nil {
+			return progressResponse{}, err
+		}
+		p, err := h.writer.ProgressWithWaiting(r.Context(), h.versions.ExternalMatchRule, h.program, model.Items.WaitingModel)
+		return progressResponse{p, model}, err
+	})
+	h.respond(w, r, result, err)
 }
 
 func (h *Handlers) settings(w http.ResponseWriter, r *http.Request, _ identity.User) {

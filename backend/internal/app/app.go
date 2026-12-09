@@ -535,7 +535,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
-	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithMatchNames(matcher.RefreshMatchNames)).Register(mux)
+	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version)).Register(mux)
 	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
@@ -559,6 +559,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
 		assembly.program.ConfirmScan = libraryService.StartCurationConfirmation
 
+		assembly.program.RefreshMatchNames = matcher.RefreshMatchNames
 		worker := program.NewWorker(database, curationWriter, sourceGate, scanRunning, logger, assembly.program)
 		programStatus = worker
 		go func() { defer close(programDone); worker.Run(lifecycle) }()

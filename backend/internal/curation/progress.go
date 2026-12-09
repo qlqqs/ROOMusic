@@ -2,6 +2,8 @@ package curation
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
@@ -65,6 +67,21 @@ type Progress struct {
 }
 
 func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status ProgramStatus) (Progress, error) {
+	return w.readProgress(ctx, ruleVersion, status, nil)
+}
+
+// ProgressWithWaiting 复用模型状态已按相同可见性计算的待处理数。
+func (w *Writer) ProgressWithWaiting(ctx context.Context, ruleVersion int16, status ProgramStatus, waiting int64) (Progress, error) {
+	return w.readProgress(ctx, ruleVersion, status, &waiting)
+}
+
+func (w *Writer) readProgress(ctx context.Context, ruleVersion int16, status ProgramStatus, waiting *int64) (Progress, error) {
+	waitingSQL := `(SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND ` + PendingReviewItemSQL + ` AND p.status IN ('waiting_model','waiting_route'))`
+	args := []any{ruleVersion}
+	if waiting != nil {
+		waitingSQL = "$2::bigint"
+		args = append(args, *waiting)
+	}
 	p := Progress{State: "unavailable", RuleVersion: ruleVersion}
 	r := &p.Releases
 	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
@@ -73,7 +90,7 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
  count(*) FILTER (WHERE NOT matched.any_match AND (s.status='unmatched' AND d.operation_id IS NULL OR p.unmatched)),
  count(*) FILTER (WHERE NOT matched.any_match AND (s.status='conflict' AND d.operation_id IS NULL OR p.conflict)),count(*) FILTER (WHERE NOT matched.any_match AND (s.status='try_later' OR plugin.status='try_later')),
  count(*) FILTER (WHERE NOT matched.any_match AND (s.status='query_error' OR plugin.status='query_error')),
- (SELECT count(*) FROM curation_pending_items p WHERE p.artist_web_generation IS NULL AND `+PendingReviewItemSQL+` AND p.status IN ('waiting_model','waiting_route'))
+ `+waitingSQL+`
  FROM visible v
  LEFT JOIN (SELECT m.release_id,bool_or(m.status='matched') matched,
    bool_or(m.status='unmatched' AND m.source LIKE 'plugin:%') unmatched,
@@ -84,7 +101,7 @@ func (w *Writer) Progress(ctx context.Context, ruleVersion int16, status Program
  LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=v.id AND (
  COALESCE(s.match_rule_version,s.rule_version)=$1 OR s.status='matched' AND s.match_rule_version IS NOT NULL
  OR d.operation_id IS NOT NULL)
- CROSS JOIN LATERAL (SELECT coalesce(s.status='matched',false) OR coalesce(p.matched,false) AS any_match) matched`, ruleVersion).
+ CROSS JOIN LATERAL (SELECT coalesce(s.status='matched',false) OR coalesce(p.matched,false) AS any_match) matched`, args...).
 		Scan(&r.Recheckable, &r.Total, &r.Processed, &r.Matched, &r.Unmatched, &r.Conflict, &r.TryLater, &r.QueryError, &p.Pending.WaitingModel)
 	if err != nil {
 		return Progress{}, err
@@ -126,6 +143,31 @@ type Classifications struct {
 }
 
 func (w *Writer) Classifications(ctx context.Context, versions RuleVersions) (Classifications, error) {
-	counts, err := catalog.CountCurationClasses(ctx, w.db)
+	counts, err := catalog.ReadWithLocalJITOff(ctx, w.db, func(tx *sql.Tx) (catalog.CurationClassCounts, error) {
+		var c catalog.CurationClassCounts
+		var missing []byte
+		err := tx.QueryRowContext(ctx, `SELECT count(class),count(*) FILTER(WHERE class='tagged_id'),
+ count(*) FILTER(WHERE class='has_gaps'),count(*) FILTER(WHERE class='local_complete'),count(*) FILTER(WHERE class='insufficient'),
+ coalesce(json_agg(id) FILTER(WHERE class IS NULL),'[]')
+ FROM (SELECT e.id,s.queue_class AS class FROM curation_eligible_releases e
+ LEFT JOIN curation_work_states s ON s.subject='release' AND s.target_id=e.id
+ AND s.queue_class_revision=(SELECT catalog+indexes+merge_inputs FROM catalog_read_versions WHERE id)) classes`).
+			Scan(&c.Total, &c.TaggedID, &c.HasGaps, &c.LocalComplete, &c.Insufficient, &missing)
+		if err != nil {
+			return c, err
+		}
+		var ids []string
+		if err := json.Unmarshal(missing, &ids); err != nil {
+			return c, err
+		}
+		err = catalog.AddCurationClasses(ctx, tx, ids, &c)
+		return c, err
+	})
 	return Classifications{Versions: versions, Releases: counts}, err
+}
+
+func (w *Writer) ClassificationRevision(ctx context.Context) (int64, error) {
+	var revision int64
+	err := w.db.QueryRowContext(ctx, "SELECT catalog+indexes+merge_inputs FROM catalog_read_versions WHERE id").Scan(&revision)
+	return revision, err
 }
