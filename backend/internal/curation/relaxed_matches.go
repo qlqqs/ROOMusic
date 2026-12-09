@@ -13,10 +13,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-const relaxedRows = visibleReleasesCTE + `, matches AS (
+const relaxedMatchesSelect = visibleReleasesCTE + `, matches AS (
  SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist
  FROM curation_edition_matches m JOIN visible v ON v.id=m.release_id
- JOIN release_effective r ON r.id=m.release_id WHERE m.relaxed)`
+ JOIN release_effective r ON r.id=m.release_id WHERE m.relaxed`
+
+const relaxedRows = relaxedMatchesSelect + ")"
 
 func (w *Writer) RelaxedMatchCounts(ctx context.Context) (map[string]int, error) {
 	var total, uncertain int
@@ -39,10 +41,16 @@ func (w *Writer) ReleaseRelaxedMatches(ctx context.Context, release, scope strin
 	if !validMatchScope(scope) {
 		return nil, operations.Invalid("invalid_input", i18n.T("匹配范围无效。", "The match scope is invalid."))
 	}
-	row := w.db.QueryRowContext(ctx, relaxedRows+`, filtered AS(SELECT * FROM matches WHERE ($1='all' OR version_uncertain) AND ($4='' OR release_id=nullif($4,'')::uuid)),
+	matches := relaxedRows
+	args := []any{scope, page, size, i18n.FromContext(ctx)}
+	if release != "" {
+		matches = relaxedMatchesSelect + " AND m.release_id=$5::uuid)"
+		args = append(args, release)
+	}
+	row := w.db.QueryRowContext(ctx, matches+`, filtered AS(SELECT * FROM matches WHERE $1='all' OR version_uncertain),
  paged AS (SELECT * FROM filtered ORDER BY checked_at DESC,release_id LIMIT $3 OFFSET ($2::bigint-1)*$3)
  SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(m)||jsonb_build_object(
- 'source','musicbrainz','method',o.after_state->'method','basis',coalesce(o.origin->'basis_i18n'->$5::text,o.origin->'basis'),'external',o.after_state->'external',
+ 'source','musicbrainz','method',o.after_state->'method','basis',coalesce(o.origin->'basis_i18n'->$4::text,o.origin->'basis'),'external',o.after_state->'external',
  'external_edition',CASE WHEN snap.id IS NOT NULL THEN jsonb_build_object(
    'title',snap.body->'title','artist_credit',snap.body->'artist-credit','date',snap.body->'date','country',snap.body->'country',
    'barcode',snap.body->'barcode','label_info',snap.body->'label-info',
@@ -53,7 +61,7 @@ func (w *Writer) ReleaseRelaxedMatches(ctx context.Context, release, scope strin
  JOIN curation_release_match_results result ON result.release_id=m.release_id AND result.source='musicbrainz' AND result.match_operation_id=m.operation_id
  LEFT JOIN external_snapshots snap ON snap.id=result.snapshot_id AND snap.source=result.source AND snap.entity_type='release' AND snap.entity_id=m.external_id
  LEFT JOIN curation_work_states w ON w.subject='release' AND w.target_id=m.release_id),'[]'),
- 'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::integer,'total',(SELECT count(*) FROM filtered)))`, scope, page, size, release, i18n.FromContext(ctx))
+ 'pagination',jsonb_build_object('page',$2::bigint,'page_size',$3::integer,'total',(SELECT count(*) FROM filtered)))`, args...)
 	return w.pageWithArtworks(ctx, row)
 }
 

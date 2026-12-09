@@ -1,0 +1,4 @@
+DROP INDEX curation_work_manual_queue_idx;
+DROP INDEX scan_runs_finished_idx;
+DROP INDEX operations_projection_batch_idx;
+DROP INDEX operations_projection_unbatched_idx;

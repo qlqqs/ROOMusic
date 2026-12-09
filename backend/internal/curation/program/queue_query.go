@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -27,6 +28,7 @@ const queueCandidatesSQL = `WITH visible AS NOT MATERIALIZED (SELECT id FROM cur
  ` + queueRankSQL + ` rank,r.queue_gap,r.queue_artist_unlinked,r.queue_added_at,
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
  (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
+ (work.subject='release' AND work.status='unmatched' AND NOT work.needs_work AND work.next_attempt_at<=$2) project_due,
  work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,work.next_attempt_at,
  (work.subject<>'plugin_release' OR $3::boolean
  OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)
@@ -63,16 +65,76 @@ func (w *Worker) queryQueueCandidates(ctx context.Context, subject string, now t
 }
 
 func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...string) (queueItem, bool, error) {
-	item := queueItem{Subject: subject}
-	err := w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT target_id,COALESCE(queue_release_id::text,''),
- rank,COALESCE(generation,0),COALESCE(queue_identity,''),manual_requested_at,patrol_revision,CASE WHEN $1 IN ('release','fingerprint') THEN COALESCE(curation_release_file_digest(candidates.queue_release_id),'') ELSE '' END FROM candidates WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
- ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
- CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT 1`,
-		excluded).Scan(&item.TargetID, &item.ReleaseID, &item.Rank, &item.Generation, &item.InputDigest, &item.ManualRequestedAt, &item.PatrolRevision, &item.Files)
-	if errors.Is(err, sql.ErrNoRows) {
-		return item, false, nil
+	for {
+		if len(w.candidates[subject]) == 0 {
+			ids, err := w.queueCandidateIDs(ctx, subject, excluded)
+			if err != nil || len(ids) == 0 {
+				return queueItem{}, false, err
+			}
+			w.candidates[subject] = ids
+		}
+		id := w.candidates[subject][0]
+		w.candidates[subject] = w.candidates[subject][1:]
+		if slices.Contains(excluded, id) {
+			continue
+		}
+		item, found, project, err := w.checkQueueCandidate(ctx, subject, id)
+		if err != nil {
+			return queueItem{}, false, err
+		}
+		if !found {
+			continue
+		}
+		if project {
+			if err := w.refreshItem(ctx, item); err != nil {
+				return queueItem{}, false, err
+			}
+			w.forgetEmptyQueues("fingerprint")
+			item, found, _, err = w.checkQueueCandidate(ctx, subject, id)
+			if err != nil {
+				return queueItem{}, false, err
+			}
+			if !found {
+				continue
+			}
+		}
+		return item, true, nil
 	}
-	return item, err == nil, err
+}
+
+func (w *Worker) queueCandidateIDs(ctx context.Context, subject string, excluded []string) ([]string, error) {
+	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
+	rows, err := w.db.QueryContext(ctx, queueCandidatesSQL+`SELECT target_id FROM candidates
+ WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
+ ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
+ CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, subject, w.opts.Now(), mbPaused, excluded, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (w *Worker) checkQueueCandidate(ctx context.Context, subject, id string) (queueItem, bool, bool, error) {
+	item := queueItem{Subject: subject}
+	var project bool
+	err := w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT target_id,COALESCE(queue_release_id::text,''),
+ rank,COALESCE(generation,0),COALESCE(queue_identity,''),manual_requested_at,patrol_revision,
+ CASE WHEN $1 IN ('release','fingerprint') THEN COALESCE(curation_release_file_digest(queue_release_id),'') ELSE '' END,
+ coalesce(project_due,false) FROM candidates WHERE target_id=$4::uuid AND stable AND due AND dependencies_ready`, id).
+		Scan(&item.TargetID, &item.ReleaseID, &item.Rank, &item.Generation, &item.InputDigest, &item.ManualRequestedAt, &item.PatrolRevision, &item.Files, &project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return item, false, false, nil
+	}
+	return item, err == nil, project, err
 }
 
 func (w *Worker) queueCounts(ctx context.Context, subject string) (remaining, ready, stable int64, err error) {

@@ -23,10 +23,10 @@ var indexSQL = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
  'missing_tracks',coalesce(i.open_missing,0),'correction_shelved',coalesce(i.open_correction_shelved>0,false)) detail
  FROM issues i FULL JOIN sources s USING(id)),
  handled AS (` + curation.InboxHandledSQL + ` UNION ALL
- SELECT a.release_id,'reviewed',r.operation_id FROM catalog_attention_reviews a JOIN visible v ON v.id=a.release_id
+ SELECT a.release_id,'reviewed',r.operation_id,1 FROM catalog_attention_reviews a JOIN visible v ON v.id=a.release_id
  JOIN release_issue_reviews r USING(release_id,issue) WHERE a.reviewed),
  handled_categories AS (
- SELECT h.id,h.category,count(*) n,max(o.created_at) at,
+ SELECT h.id,h.category,sum(h.n) n,max(o.created_at) at,
  CASE WHEN h.category='relaxed' THEN '{"kind":"program","user":null,"model":null}'::jsonb
  ELSE (array_agg(` + operations.HandledBySQL + ` ORDER BY o.created_at DESC,o.id))[1] END AS by
  FROM handled h JOIN operations o ON o.id=h.operation_id GROUP BY h.id,h.category),

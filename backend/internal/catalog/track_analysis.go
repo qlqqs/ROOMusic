@@ -11,6 +11,13 @@ import (
 
 var ErrAnalysisTrackNotFound = errors.New("analysis track not found")
 
+// ChangedScanTimeSQL 与扫描反馈共用提交边界。反馈降级时也唤醒依赖目录的消费者。
+const ChangedScanTimeSQL = `SELECT r.finished_at FROM scan_runs r WHERE r.finished_at IS NOT NULL AND (
+ r.feedback_version=1 AND coalesce(r.report_state,'unavailable') NOT IN ('ready','partial')
+ OR EXISTS (SELECT FROM scan_catalog_changes c WHERE c.scan_run_id=r.id)
+ OR EXISTS (SELECT FROM scan_added_releases a WHERE a.scan_run_id=r.id))
+ ORDER BY r.finished_at DESC LIMIT 1`
+
 // TrackAnalysisCandidate 是工作者读取的一首曲目及其分析输入快照。
 type TrackAnalysisCandidate struct {
 	TrackID, RootID, RootPath, RelativePath, SourceKind, ReleaseID string
@@ -182,6 +189,19 @@ func analysisSnapshotSQL(a, b string) string {
 
 func analysisRetrySQL(alias string) string {
 	return fmt.Sprintf(`(%[1]s.status='failed' AND %[1]s.attempts < 3 AND %[1]s.analyzed_at < NOW() - INTERVAL '24 hours')`, alias)
+}
+
+// NextAnalysisRetry 在队列耗尽时取仍在库且快照有效的失败项的最早重试时间。
+func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, model string) (sql.NullTime, error) {
+	var next sql.NullTime
+	err := s.database.QueryRowContext(ctx, `SELECT min(f.analyzed_at)+interval '24 hours' FROM (
+ SELECT a.analyzed_at FROM track_analyses a JOIN tracks t ON t.id=a.track_id AND `+analysisSnapshotSQL("a", "t")+`
+ JOIN library_roots lr ON lr.id=t.source_root_id WHERE `+analysisEligibleSQL+`
+ AND a.analyzer_version=$1 AND a.status='failed' AND a.attempts<3
+ UNION ALL SELECT e.analyzed_at FROM track_embeddings e JOIN tracks t ON t.id=e.track_id AND `+analysisSnapshotSQL("e", "t")+`
+ JOIN library_roots lr ON lr.id=t.source_root_id WHERE `+analysisEligibleSQL+`
+ AND e.model=$2 AND e.status='failed' AND e.attempts<3) f`, version, model).Scan(&next)
+	return next, err
 }
 
 // AnalysisProgress 在同一数据库快照中统计两种分析各自的进度及合并进度。

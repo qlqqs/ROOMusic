@@ -5,6 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -15,18 +18,54 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
+type releaseProjectionQueue struct {
+	sync.Mutex
+	releases map[string]bool
+}
+
+func (w *Writer) commitProjectionChanges(tx *sql.Tx, ids []string) error {
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	w.QueueReleaseProjection(ids)
+	return nil
+}
+
+// QueueReleaseProjection 记录已提交的修正或本地归组，投影失败时也可放回本批编号。
+func (w *Writer) QueueReleaseProjection(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	q := w.releaseProjection
+	q.Lock()
+	defer q.Unlock()
+	for _, id := range ids {
+		q.releases[id] = true
+	}
+}
+
+func (w *Writer) TakeReleaseProjection() []string {
+	q := w.releaseProjection
+	q.Lock()
+	defer q.Unlock()
+	result := slices.Sorted(maps.Keys(q.releases))
+	clear(q.releases)
+	return result
+}
+
 type Writer struct {
-	fieldBatch       *matchFieldBatch
-	reverter         *Reverter
-	artistReleaseTx  *sql.Tx
-	artistReleaseID  string
-	releaseArtworks  releaseArtworkReader
-	matchTransaction *stewardMatchTransaction
-	confirmGrouping  func(context.Context) error
-	artists          *governance.ArtistGovernance
-	db               *sql.DB
-	artworks         *artwork.Store
-	logger           *slog.Logger
+	fieldBatch        *matchFieldBatch
+	releaseProjection *releaseProjectionQueue
+	reverter          *Reverter
+	artistReleaseTx   *sql.Tx
+	artistReleaseID   string
+	releaseArtworks   releaseArtworkReader
+	matchTransaction  *stewardMatchTransaction
+	confirmGrouping   func(context.Context) error
+	artists           *governance.ArtistGovernance
+	db                *sql.DB
+	artworks          *artwork.Store
+	logger            *slog.Logger
 }
 
 func NewWriter(db *sql.DB, dataDirectory string, logger *slog.Logger) *Writer {
@@ -37,7 +76,7 @@ func NewWriterWithReleaseArtworks(db *sql.DB, dataDirectory string, logger *slog
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Writer{db: db, releaseArtworks: reader, artworks: artwork.NewStore(dataDirectory), logger: logger}
+	return &Writer{releaseProjection: &releaseProjectionQueue{releases: make(map[string]bool)}, db: db, releaseArtworks: reader, artworks: artwork.NewStore(dataDirectory), logger: logger}
 }
 
 // ArtworkExists 检查自动封面写入使用的同一个受管存储。

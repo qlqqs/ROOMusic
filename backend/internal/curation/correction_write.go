@@ -188,6 +188,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return err
 	}
 	defer tx.Rollback()
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
 	if err = governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
@@ -230,14 +231,14 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		}
 	}
 	checks := CheckFillAnswers(item, answers)
-	err = storeCheckedCorrection(ctx, tx, item, checks, beforeEvidence, correctionCompletion{
+	projectionIDs, err := storeCheckedCorrection(ctx, tx, item, checks, beforeEvidence, correctionCompletion{
 		actor: actor, batch: batch, model: model, operationKey: DerivedKey(run, item.ID),
 		previousOwner: previousOwner, compare: redo, modelAttempt: true,
 	})
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return w.commitProjectionChanges(tx, projectionIDs)
 }
 
 func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answers []FillCheck, slots map[FillSlot]string) ([]FillCheck, error) {
@@ -269,7 +270,7 @@ type correctionCompletion struct {
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
-func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, beforeEvidence map[string]catalog.CurationEvidence, completion correctionCompletion) error {
+func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, checks []FillCheck, beforeEvidence map[string]catalog.CurationEvidence, completion correctionCompletion) ([]string, error) {
 	ids := fillMembers(item)
 	unchanged := false
 	values := correctionWrites(item, checks)
@@ -278,7 +279,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if len(values) > 0 {
 		spec := operations.Spec{Type: correctionMode, ActorID: completion.actor, Key: completion.operationKey, BatchID: completion.batch, Fingerprint: operations.Fingerprint([]any{item.ID, item.Digest, checks}), Origin: &operations.Origin{Source: "curation", ProviderKind: "model", Provider: NormalizeProvider(completion.model), Mode: correctionMode}}
 		if err := checkExternalWriter(ctx, tx, spec); err != nil {
-			return err
+			return nil, err
 		}
 		compare := completion.compare && completion.previousOwner != ""
 		res, _, err := operations.RunInTx(ctx, tx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
@@ -334,37 +335,38 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 		case err == nil, errors.Is(err, errNoCorrection):
 			owner = res.OperationID
 		default:
-			return err
+			return nil, err
 		}
 	}
 	raw, err := json.Marshal(checks)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=CASE WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
  finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,
  redo_requested_at=CASE WHEN $7 THEN now() END
  WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, completion.requestRedo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if unchanged || completion.compare && owner == "" && completion.previousOwner == "" {
-		return updateCorrectionGate(ctx, tx)
+		return nil, updateCorrectionGate(ctx, tx)
 	}
 	if err = refreshCorrectionFields(ctx, tx, []string{completion.previousOwner, owner}, ids); err != nil {
-		return err
+		return nil, err
 	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = requeueCorrectionChanges(ctx, tx, beforeEvidence, afterEvidence); err != nil {
-		return err
+		return nil, err
 	}
-	if err = refreshLocalAlbumGroups(ctx, tx, ids); err != nil {
-		return err
+	projectionIDs := ids
+	if err = refreshLocalAlbumGroups(ctx, tx, ids, &projectionIDs); err != nil {
+		return nil, err
 	}
-	return updateCorrectionGate(ctx, tx)
+	return projectionIDs, updateCorrectionGate(ctx, tx)
 }
 
 func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, afterEvidence map[string]catalog.CurationEvidence) error {

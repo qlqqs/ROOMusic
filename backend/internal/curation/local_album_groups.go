@@ -96,12 +96,15 @@ func localAlbumJoinSuppressed(ctx context.Context, tx *sql.Tx, groups []string) 
 	return suppressed, err
 }
 
-func groupLocalAlbumEditions(ctx context.Context, tx *sql.Tx, members []catalog.LocalAlbumMember) error {
+func groupLocalAlbumEditions(ctx context.Context, tx *sql.Tx, members []catalog.LocalAlbumMember, moved *[]string) error {
 	layouts := make([]albumTracklist, len(members))
 	for i, m := range members {
 		layouts[i] = indexAlbumTracks(m.Tracks)
 	}
-	scoped := Writer{matchTransaction: &stewardMatchTransaction{tx: tx, origin: operations.Origin{Source: "curation", Mode: "program"}}}
+	scoped := Writer{matchTransaction: &stewardMatchTransaction{
+		tx: tx, origin: operations.Origin{Source: "curation", Mode: "program"},
+		withWriteLock: governance.CatalogWriteBatchContext(tx),
+	}}
 	for _, cluster := range localAlbumPeers(members, layouts) {
 		anchor, ok := localAlbumAnchor(members, cluster)
 		if !ok {
@@ -140,12 +143,13 @@ func groupLocalAlbumEditions(ctx context.Context, tx *sql.Tx, members []catalog.
 			if err != nil {
 				return err
 			}
+			*moved = append(*moved, m.ID)
 		}
 	}
 	return nil
 }
 
-func reconcileLocalAlbumBucket(ctx context.Context, tx *sql.Tx, bucket string) error {
+func reconcileLocalAlbumBucket(ctx context.Context, tx *sql.Tx, bucket string, moved *[]string) error {
 	if err := governance.LockCatalogWrites(ctx, tx); err != nil {
 		return err
 	}
@@ -160,14 +164,14 @@ func reconcileLocalAlbumBucket(ctx context.Context, tx *sql.Tx, bucket string) e
 	// 本地核对依据整个入口运行；即使由模型整理触发，写入仍由开启程序整理的管理员授权。
 	ctx = WithModelRun(ctx, nil)
 	for _, members := range peers {
-		if err := groupLocalAlbumEditions(ctx, tx, members); err != nil {
+		if err := groupLocalAlbumEditions(ctx, tx, members, moved); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func refreshLocalAlbumGroups(ctx context.Context, tx *sql.Tx, ids []string) error {
+func refreshLocalAlbumGroups(ctx context.Context, tx *sql.Tx, ids []string, moved *[]string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -176,7 +180,7 @@ func refreshLocalAlbumGroups(ctx context.Context, tx *sql.Tx, ids []string) erro
 		return err
 	}
 	for _, bucket := range buckets {
-		if err := reconcileLocalAlbumBucket(ctx, tx, bucket); err != nil {
+		if err := reconcileLocalAlbumBucket(ctx, tx, bucket, moved); err != nil {
 			return err
 		}
 	}
@@ -184,15 +188,21 @@ func refreshLocalAlbumGroups(ctx context.Context, tx *sql.Tx, ids []string) erro
 }
 
 func (w *Writer) RefreshReleaseLocalAlbumGroups(ctx context.Context, id string) error {
+	return w.RefreshLocalAlbumGroups(ctx, []string{id})
+}
+
+func (w *Writer) RefreshLocalAlbumGroups(ctx context.Context, ids []string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := refreshLocalAlbumGroups(ctx, tx, []string{id}); err != nil {
+	ctx = governance.CatalogWriteBatchContext(tx)(ctx)
+	var moved []string
+	if err := refreshLocalAlbumGroups(ctx, tx, ids, &moved); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return w.commitProjectionChanges(tx, moved)
 }
 
 // ReconcileLocalAlbumGroups 启动和巡检时核对现有收藏；每个同名桶独立提交，下一次可接着处理。
@@ -208,11 +218,13 @@ func (w *Writer) ReconcileLocalAlbumGroups(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if err = reconcileLocalAlbumBucket(ctx, tx, bucket); err != nil {
+			var moved []string
+			bucketCtx := governance.CatalogWriteBatchContext(tx)(ctx)
+			if err = reconcileLocalAlbumBucket(bucketCtx, tx, bucket, &moved); err != nil {
 				tx.Rollback()
 				return err
 			}
-			if err = tx.Commit(); err != nil {
+			if err = w.commitProjectionChanges(tx, moved); err != nil {
 				return err
 			}
 		}

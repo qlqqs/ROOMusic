@@ -20,7 +20,12 @@ type transactionLock struct {
 // BatchContext 供同一事务中串行的操作复用写锁，首次请求锁时仍遵循原操作锁序。
 func BatchContext(tx *sql.Tx) func(context.Context) context.Context {
 	batch := &transactionLock{tx: tx}
-	return func(ctx context.Context) context.Context { return context.WithValue(ctx, transactionKey{}, batch) }
+	return func(ctx context.Context) context.Context {
+		if existing, _ := ctx.Value(transactionKey{}).(*transactionLock); existing != nil && existing.tx == tx {
+			return ctx
+		}
+		return context.WithValue(ctx, transactionKey{}, batch)
+	}
 }
 
 // Lock 必须在发行、曲目等业务行锁之前取得；操作记录锁仍按既有顺序先取。

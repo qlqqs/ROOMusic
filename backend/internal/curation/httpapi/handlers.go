@@ -52,6 +52,7 @@ func (h *Handlers) WithRedoRunner(redo *curation.RedoRunner) *Handlers {
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
+	h.registerCorrectionSummary(mux)
 	h.registerArtistMedia(mux)
 	h.registerReleaseArtwork(mux)
 	const base = "/api/v1/admin/curation"
@@ -617,4 +618,11 @@ func (h *Handlers) startRedo(w http.ResponseWriter, r *http.Request, actor ident
 func (h *Handlers) cancelRedo(w http.ResponseWriter, r *http.Request, actor identity.User) {
 	run, err := h.redo.Cancel(r.Context(), actor.ID, r.Header.Get("Idempotency-Key"), r.PathValue("id"))
 	h.respond(w, r, apicontract.RedoRunResult{Run: run}, err)
+}
+
+func (h *Handlers) registerCorrectionSummary(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/admin/curation/corrections/summary", h.admin(func(w http.ResponseWriter, r *http.Request, _ identity.User) {
+		summary, err := h.writer.CorrectionSummary(r.Context())
+		h.respond(w, r, summary, err)
+	}))
 }

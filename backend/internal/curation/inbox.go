@@ -8,7 +8,7 @@ const InboxOpenSourcesSQL = `SELECT m.release_id id,max(m.checked_at) at,
  AND ` + noMatchedSourceSQL + ` AND NOT EXISTS (SELECT FROM ` + activeDismissals + ` d WHERE d.release_id=m.release_id AND d.source=m.source)
  GROUP BY m.release_id`
 
-const InboxHandledSQL = `SELECT d.release_id id,'ignored' category,d.operation_id FROM ` + activeDismissals + ` d JOIN visible e ON e.id=d.release_id
- UNION ALL SELECT m.release_id,'relaxed',m.operation_id FROM curation_edition_matches m JOIN visible e ON e.id=m.release_id WHERE m.relaxed
- UNION ALL SELECT v.release_id,'corrected',v.operation_id FROM curation_correction_values v JOIN visible e ON e.id=v.release_id` + correctionScopeJoin + `
- WHERE NOT ` + correctionVerbatimSQL + ` AND (` + correctionInactiveReason + `) IS NULL`
+const InboxHandledSQL = `SELECT d.release_id id,'ignored' category,d.operation_id,1 AS n FROM ` + activeDismissals + ` d JOIN visible e ON e.id=d.release_id
+ UNION ALL SELECT m.release_id,'relaxed',m.operation_id,1 FROM curation_edition_matches m JOIN visible e ON e.id=m.release_id WHERE m.relaxed
+ UNION ALL SELECT v.release_id,'corrected',v.operation_id,count(*) FROM curation_correction_values v JOIN visible e ON e.id=v.release_id` + correctionScopeJoin + `
+ WHERE NOT ` + correctionVerbatimSQL + ` AND (` + correctionInactiveReason + `) IS NULL GROUP BY v.release_id,v.operation_id`
