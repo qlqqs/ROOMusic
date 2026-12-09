@@ -1,5 +1,6 @@
 """通过播放区 API 驱动真实编组，并按合成曲目的脉冲编号比较出声时刻。"""
 
+import json
 import math
 import os
 from pathlib import Path
@@ -50,6 +51,21 @@ class Suite:
         for key, name in NAMES.items():
             device = wait(name, lambda: next((d for d in api("GET", PLAYBACK)["devices"]
                                               if d["name"] == name and d["online"]), None))
+            if key in ("receiver", "member"):
+                # RAOP 公告也会令设备上线，编组演练须等原生端点及该对端的时钟就绪。
+                def native_ready():
+                    rows = api("GET", "/api/v1/admin/upnp/devices")["items"]
+                    row = next((r for r in rows if r["udn"] == device["external_id"] and r["online"]), None)
+                    if not row:
+                        return False
+                    info = row["capabilities"]["airplay"]
+                    addr = info.get("airplay_address")
+                    if not addr or info["timing_protocol"] != "PTP":
+                        return False
+                    ip = addr.rsplit(":", 1)[0]
+                    return api("GET", "/api/v1/admin/diagnostics/ptp?peer=" + ip)["available"]
+
+                wait(name + " 原生 AirPlay 端点及 PTP 未就绪", native_ready)
             self.devices[key] = device
             api("PUT", f'/api/v1/admin/upnp/devices/{device["external_id"]}/format',
                 {"codec": "alac", "max_sample_rate": 44100, "max_bit_depth": 16})
@@ -219,4 +235,9 @@ class Suite:
 
 
 if __name__ == "__main__":
-    Suite(Path(sys.argv[1]), sys.argv[2:]).run()
+    suite = Suite(Path(sys.argv[1]), sys.argv[2:])
+    try:
+        suite.run()
+    finally:
+        clock = api("GET", "/api/v1/admin/diagnostics/ptp")
+        (Path(os.environ["AIRPLAY_CAPTURE_DIR"]) / "clock.json").write_text(json.dumps(clock))

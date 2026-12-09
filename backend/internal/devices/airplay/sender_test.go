@@ -472,7 +472,7 @@ func TestAirPlaySendAtCancelBlockedRateAnchor(t *testing.T) {
 				}
 				f.expect(t, "FLUSH")
 			}
-			s.media.clock = &ptp.Client{}
+			s.media.clock = &ptp.Clock{}
 			s.media.transport.SetPTPClock(42, 0)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

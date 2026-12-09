@@ -40,7 +40,7 @@ func TestPostgreSQLClientDiagnosticPageRoundTrip(t *testing.T) {
 	}
 	pages := clientevents.NewPages(db, "index-current.js")
 	mux := http.NewServeMux()
-	Register(mux, identity.NewGuardWithSameHost(db), nil, clientevents.New(db, slog.Default()), pages)
+	Register(mux, identity.NewGuardWithSameHost(db), nil, clientevents.New(db, slog.Default()), pages, nil)
 	f := diagnosticsFixture{handler: httpserver.Middleware(slog.Default(), mux)}
 	const pageID = "page-0123456789abcdef"
 	const oldPage = "page-0000000000000002"

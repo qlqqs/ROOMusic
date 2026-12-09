@@ -185,7 +185,7 @@ docker compose up -d --wait
 
 Open `http://<host>:38988`, create the admin account, add `/music` under Settings › Library › Folders & scans (the Get started checklist on Home links there), and start listening once the scan finishes.
 
-The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The default container names are `roomusic-app`, `roomusic-postgres` and `roomusic-ptp` (clock sync for AirPlay 2); change them in `.env` if needed.
+The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The app and database containers default to `roomusic-app` and `roomusic-postgres`. You can change their names in `.env`. The app provides AirPlay 2 precision timing on UDP ports 319 and 320.
 
 **Install on your phone's home screen:** on iPhone and iPad, open it in Safari, tap Share and choose "Add to Home Screen" (the home-screen app doesn't share its login with Safari, so sign in once more). On Android, use "Install app" in the Chrome menu. On desktop, click the install button at the right of the Chrome or Edge address bar.
 

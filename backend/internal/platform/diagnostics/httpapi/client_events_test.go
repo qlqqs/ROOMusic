@@ -67,7 +67,7 @@ func TestDiagnosticProbeUploadParts(t *testing.T) {
 	sessions := map[string]identity.User{string(identity.HashSessionToken(memberSession)): {ID: memberID, Role: "user", Username: "member"}}
 	db := openDiagnosticsTestDB(t, diagnosticsTestDB{sessions: sessions})
 	mux := http.NewServeMux()
-	Register(mux, identity.NewGuardWithSameHost(db), nil, nil, clientevents.NewPages(nil, ""))
+	Register(mux, identity.NewGuardWithSameHost(db), nil, nil, clientevents.NewPages(nil, ""), nil)
 	f := diagnosticsFixture{handler: httpserver.Middleware(slog.Default(), mux)}
 	result := probePart{"result", `{"page_id":"page-0123456789abcdef","results":{}}`}
 	var jpegData bytes.Buffer

@@ -1,0 +1,30 @@
+services:
+  grandmaster:
+    build:
+      context: .
+      dockerfile: grandmaster.Dockerfile
+    # 软件时间戳使用同一宿主机时基。只提供时钟，不调节系统时间。
+    command: ["-i", "eth0", "-S", "-m", "--masterOnly", "1", "--free_running", "1", "--priority1", "1", "--logSyncInterval", "-3", "--logAnnounceInterval", "0"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/var/run]
+    security_opt: [no-new-privileges:true]
+  clock-filter:
+    image: nicolaka/netshoot@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+    network_mode: service:app
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    read_only: true
+    volumes:
+      - ${AIRPLAY_TEST_DIR:?}/first-tone:/first-tone:ro
+    tmpfs: [/run]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        while [ ! -s /first-tone ]; do sleep 0.1; done
+        # 保留上游公告与 Sync，停止对上游的 Delay_Req，使跟随端无法续上延迟测量。
+        iptables -I OUTPUT -d grandmaster -p udp --dport 319 -j DROP
+        exec sleep infinity

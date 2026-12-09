@@ -47,7 +47,10 @@ RUN --mount=type=secret,id=acoustid_client --mount=type=secret,id=fanarttv_proje
     -ldflags="-s -w -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.version=${ROOMUSIC_VERSION} -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.commit=${ROOMUSIC_COMMIT}${acoustid_ldflags}${fanarttv_ldflags}${lastfm_ldflags}" \
     -o /out/roomusic ./cmd/roomusic
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/roomusic-ptp ./cmd/roomusic-ptp
+FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS caps
+RUN apk add --no-cache libcap-utils
+COPY --from=build /out/roomusic /app/roomusic
+RUN setcap cap_net_bind_service=+p /app/roomusic
 
 FROM mwader/static-ffmpeg@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c AS ffmpeg
 
@@ -86,7 +89,9 @@ RUN apk add --no-cache ca-certificates postgresql18-client \
  && pg_dump --version | grep -q '^pg_dump (PostgreSQL) 18\.' \
  && addgroup -S -g 1000 roomusic && adduser -S -D -H -u 1000 -G roomusic roomusic \
  && mkdir -p /app /data /backups && chown roomusic:roomusic /data /backups && chmod 0700 /backups
-COPY --from=build /out/roomusic /out/roomusic-ptp /app/
+COPY --from=caps /app/roomusic /app/roomusic
+RUN --mount=type=bind,from=caps,source=/,target=/caps \
+    PATH=/caps/usr/sbin:/caps/sbin:/caps/usr/bin:/caps/bin LD_LIBRARY_PATH=/caps/lib:/caps/usr/lib getcap /app/roomusic | grep -Fx '/app/roomusic cap_net_bind_service=p'
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=fpcalc /out/ /
 # 在运行镜像里按应用的调用方式（s16le 管道）算一次合成正弦波的指纹。
@@ -96,10 +101,9 @@ RUN /usr/local/bin/fpcalc -version | grep -q '^fpcalc version 1\.6\.2 (' \
 # 许可文本：ROOMusic 本身（AGPL-3.0），以及随镜像分发的 FFmpeg（GPL-3.0）、fpcalc 与 glibc（LGPL-2.1）。
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/roomusic/
 COPY deploy/production/licenses/ /usr/share/doc/roomusic/licenses/
-COPY --chmod=0755 deploy/production/entrypoint.sh /app/entrypoint.sh
 USER 1000:1000
 WORKDIR /app
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --start-interval=5s --retries=3 \
  CMD wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1
-ENTRYPOINT ["/app/entrypoint.sh"]
+ENTRYPOINT ["/app/roomusic"]

@@ -11,7 +11,6 @@ services:
     environment:
       ROOMUSIC_ENV: production
       ROOMUSIC_HTTP_ADDR: "0.0.0.0:38988"
-      ROOMUSIC_PTP_ADDR: "127.0.0.1:55440"
       ROOMUSIC_LAN_URL: ""
       ROOMUSIC_INSIGHTS_DISABLED: "false"
       ROOMUSIC_UPDATE_CHECK_DISABLED: "false"
@@ -46,29 +45,11 @@ services:
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]
     # 默认以 root 运行：DAC_OVERRIDE 读取任意属主的音乐，CHOWN 让网页上传的文件沿用所在文件夹的属主；改为普通用户时这两项不生效。
-    cap_add: [CHOWN, DAC_OVERRIDE]
+    # NET_BIND_SERVICE 用于 AirPlay 精确对时端口 UDP 319/320。
+    cap_add: [CHOWN, DAC_OVERRIDE, NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres: { condition: service_healthy, restart: true }
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "5" }
-
-  ptp:
-    container_name: "roomusic-ptp"
-    image: "qlqqs/roomusic:latest"
-    entrypoint: ["/app/roomusic-ptp"]
-    user: "0:0"
-    network_mode: host
-    environment:
-      ROOMUSIC_PTP_ADDR: "127.0.0.1:55440"
-    read_only: true
-    cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
-    security_opt: ["no-new-privileges:true"]
-    healthcheck:
-      disable: true
     restart: unless-stopped
     logging:
       driver: json-file

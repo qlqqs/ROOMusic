@@ -224,11 +224,23 @@ def playback(mode, name, clock=""):
     listed = api("GET", "/api/v1/admin/upnp/devices")
     print("admin devices:", json.dumps(listed, ensure_ascii=False))
     row = next(row for row in listed["items"] if row["udn"] == d["external_id"])
+    if clock == "lost":
+        # 等上游赢得选举并锁定，再用这个时钟起播及注入故障。
+        peer_path = "/api/v1/admin/diagnostics/ptp?peer=" + row["address"].rsplit(":", 1)[0]
+
+        def locked():
+            status = api("GET", peer_path)
+            return status["available"] and status["role"] == "follower"
+
+        until("应用锁定上游主钟", locked)
+        row = next(r for r in api("GET", "/api/v1/admin/upnp/devices")["items"] if r["udn"] == d["external_id"])
     if clock in ("ptp", "occupied", "lost"):
         info = row["capabilities"]["airplay"]
         assert info["timing_protocol"] == ("NTP" if clock == "occupied" else "PTP"), info
         if clock == "occupied":
             assert info["timing_reason"] == "port_in_use", info
+            status = api("GET", "/api/v1/admin/diagnostics/ptp")
+            assert not status["available"] and status["reason"] == "port_in_use", status
     ip = row["address"].split(":")[0]
     added = api("POST", "/api/v1/admin/upnp/devices", {"kind": "airplay", "address": ip})
     assert added["manual"] and added["udn"] == d["external_id"], added
@@ -259,16 +271,28 @@ def playback(mode, name, clock=""):
     stream = zone()["stream"]
     assert stream["url"] == "" and stream["mime_type"] == "audio/alac", stream
     assert stream["format"] == {"codec": "alac", "sample_rate": RATE, "bit_depth": 16, "channels": 2}, stream["format"]
+    if clock == "ptp":
+        from check_clock import check_receiver
+        check_receiver(api, ip)
     if clock == "lost":
-        first_frames = CAPTURE.stat().st_size // 4
+        before = api("GET", peer_path)
+        assert before["available"] and before["role"] == "follower", before
         Path("/first-tone").write_text("PCM\n")
 
-        def fallback():
-            items = api("GET", "/api/v1/admin/upnp/devices")["items"]
-            timing = next(r for r in items if r["udn"] == d["external_id"])["capabilities"]["airplay"]
-            return timing["timing_protocol"] == "NTP" and timing["timing_reason"] == "clock_unavailable"
+        def lost_clock():
+            assert device(), "失钟期间接收端离线"
+            status = api("GET", peer_path)
+            return status if status.get("reason") == "clock_unlocked" and not status["available"] else None
 
-        until("时钟停止后设备回退至 NTP", fallback)
+        lost = until("接收端时钟失锁", lost_clock)
+        assert lost["grandmaster_id"] == before["grandmaster_id"], lost
+
+        def ntp_session():
+            logs = api("GET", "/api/v1/admin/diagnostics")["problem_logs"]
+            return any(entry["fields"].get("event") == "airplay.output.fallback" for entry in logs)
+
+        until("输出会话改用 NTP", ntp_session, 20)
+        first_frames = CAPTURE.stat().st_size // 4
         peak = until("失钟后新收到第二曲源信号",
                      lambda: recent(at_volume(2, .95 * PEAK, 1.05 * PEAK), first_frames), 20)
         def playing_second():
@@ -276,7 +300,8 @@ def playback(mode, name, clock=""):
             return state["intent"] == "play" and (state.get("current") or {}).get("track", {}).get("track_id") == tracks[1]
 
         until("失钟后播放区推进到第二曲", playing_second)
-        print(f"PTP clock lost: NTP fallback, second-track amplitude={peak:.1f}")
+        assert device(), "NTP 回退后接收端离线"
+        print(f"PTP clock lost: {lost}, receiver online, NTP fallback, second-track amplitude={peak:.1f}")
         return
     until("第二曲全音量", lambda: recent(at_volume(2, .95 * PEAK, 1.05 * PEAK), 0), 15)
     check_boundary()

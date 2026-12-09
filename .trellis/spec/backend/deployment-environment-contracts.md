@@ -41,17 +41,17 @@
 - 开发与测试的 PostgreSQL 镜像与 `compose.prod.yaml` 的 `x-postgres-image` 是同一个钉死字符串，CI 校验三者一致。
 - 生产镜像固定 Node、Go、Alpine、PostgreSQL 基础镜像版本与摘要，ffmpeg 与 `scripts/ffmpeg-pinned.sh` 同一摘要；
   Node 阶段（`--platform=$BUILDPLATFORM`，版本与 `.mise.toml` 一致，CI 校验）`npm ci` 后 `npm run build`，Go 阶段校验 `dist/index.html`、
-  运行 `TestEmbeddedAssetsAreContentHashed` 后内嵌；运行镜像不含 Node。构建上下文的排除规则在 `deploy/production/Dockerfile.dockerignore`。应用以 `PUID:PGID`（默认 1000:1000）运行，音乐目录可读写挂载：管理员网页上传往所选音乐目录新增文件（`library-upload-contracts.md`），扫描与整理不写音乐文件；管理员要禁止上传时可自行加 `read_only`，上传页显示为只读。
-  生产 Compose 包含 postgres（健康检查）→ app 与独立的 ptp 服务，顶层 `name: roomusic-server`。固定容器名默认为 `roomusic-app`、`roomusic-postgres`，分别通过 `ROOMUSIC_APP_CONTAINER_NAME`、`ROOMUSIC_POSTGRES_CONTAINER_NAME` 配置。ptp 默认名为 `roomusic-ptp`，由 `ROOMUSIC_PTP_CONTAINER_NAME` 配置。同机多实例使用不同名称。首次安装直接 up，升级 pull 后 up。应用镜像仓库由 `ROOMUSIC_IMAGE` 指定，默认 `qlqqs/roomusic`（Docker Hub；发布流程同时推送 `ghcr.io/qlqqs/roomusic`，两边清单摘要一致）。必填仅 `ROOMUSIC_MUSIC_DIR`。
+  运行 `TestEmbeddedAssetsAreContentHashed` 后内嵌；运行镜像不含 Node。构建上下文的排除规则在 `deploy/production/Dockerfile.dockerignore`。应用以 `PUID:PGID`（默认 0:0）运行，音乐目录可读写挂载：管理员网页上传往所选音乐目录新增文件（`library-upload-contracts.md`），扫描与整理不写音乐文件；管理员要禁止上传时可自行加 `read_only`，上传页显示为只读。
+  生产 Compose 包含 postgres（健康检查）→ app 两个服务，顶层 `name: roomusic-server`。固定容器名默认为 `roomusic-app`、`roomusic-postgres`，分别通过 `ROOMUSIC_APP_CONTAINER_NAME`、`ROOMUSIC_POSTGRES_CONTAINER_NAME` 配置。同机多实例使用不同名称。首次安装直接 up，升级 pull 后 up。应用镜像仓库由 `ROOMUSIC_IMAGE` 指定，默认 `qlqqs/roomusic`（Docker Hub；发布流程同时推送 `ghcr.io/qlqqs/roomusic`，两边清单摘要一致）。必填仅 `ROOMUSIC_MUSIC_DIR`。
   `./secrets`、`./postgres`、`./data`、`./backups` 全部为 bind mount；PostgreSQL 18 挂载点为 `/var/lib/postgresql`，不创建命名或匿名卷。
   postgres 服务启动时只将属主为 root 的 secrets/data/backups 顶层目录改归 `PUID:PGID`，目录权限 0700。密码文件属主为 `PUID:PGID`、权限 0600。首次生成 32 字节随机十六进制密码，已有密码继续复用。PGDATA 非空但密码文件缺失或为空时停止。
   PostgreSQL 官方入口以 root 读取 `POSTGRES_PASSWORD_FILE`，导出密码并清除文件变量后降权；应用通过 `ROOMUSIC_DB_PASSWORD_FILE` 在 config.DatabaseURL 中读取，使用 URL 编码组装，服务和所有 CLI 共用。未配置文件时保留原 DATABASE_URL 行为；文件模式不接受 URL 内另一份密码，读取错误不输出密码或路径。
   生产应用默认使用 host 网络，监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-38988}`。数据库保留独立项目网络，只发布 `127.0.0.1:${ROOMUSIC_DB_PORT:-55439}`，应用按该地址连接。健康检查访问实际监听端口；同机多实例的两个端口均需独立。
-  ptp 与 app 使用同一镜像，入口为 `/app/roomusic-ptp`，在 host 网络收发 UDP 319/320。ptp 以 `0:0` 和只读根运行，丢弃 ALL 后仅保留 NET_BIND_SERVICE，启用 no-new-privileges。app 丢弃 ALL，以 PUID:PGID 运行。应用经 `ROOMUSIC_PTP_ADDR`（默认 `127.0.0.1:55440`）查询本地时钟；UDP 端口占用或时钟不可达时，兼容设备使用 NTP，必须 PTP 的设备显示“精确对时不可用”。生产镜像对时演练使用独立网络命名空间。
+  app 在 host 网络收发 UDP 319/320，以 PUID:PGID 和只读根运行，启用 no-new-privileges。cap_drop 为 ALL，cap_add 为 CHOWN、DAC_OVERRIDE、NET_BIND_SERVICE。主程序的文件能力为 `cap_net_bind_service=p`，启动时将已获授的绑定权限加入所有线程的 effective 集合。设备直接读取进程内时钟。缺少低端口权限、UDP 端口占用或网络不可用时，兼容设备使用 NTP，必须 PTP 的设备显示“精确对时不可用”。生产镜像对时演练使用独立网络命名空间。
   局域网设备所需的入站端口（mDNS 5353/UDP、SSDP 1900/UDP 与单播回包、UPnP 与 Cast 拉流的 HTTP 端口、AirPlay 随机计时与控制端口、PTP 319/320）列在 `deploy/production/README.md` 与 `docs/install-nas.md` 的入站端口表里，新增协议时同步两处。
   只支持 host 部署，不提供 bridge 覆盖文件。host 模式默认采用发现设备的网卡地址，`ROOMUSIC_LAN_URL` 可指定设备拉流地址。主文件和无锚点的 NAS 单文件支持 Compose v2.20.1。
   `scripts/check-production-compose.sh` 检查 host 配置及 NAS 单文件与主文件的等价性。备份目录可用 `ROOMUSIC_BACKUP_DIR` 指定，postgres 和 app 挂载同一路径。子网默认由 Docker 分配，可通过 override 设置；不同开发测试项目使用独立网络和目录。
-  入口等数据库接受连接后启动，`/readyz` 用于镜像健康检查。生产的 `ROOMUSIC_ALLOWED_ORIGINS` 可选，不配时按主机一致模式，反代须保留 Host（含端口）与 Origin；格式与冲突由后端校验。
+  镜像直接执行 `/app/roomusic`。生产服务在恢复和迁移前等待数据库接受连接，首次等待及此后每 30 秒记录 `platform.database.waiting` 和 `waited_seconds`。`/readyz` 用于镜像健康检查。生产的 `ROOMUSIC_ALLOWED_ORIGINS` 可选，不配时按主机一致模式，反代须保留 Host（含端口）与 Origin；格式与冲突由后端校验。
 - `ROOMUSIC_TIMEZONE`（默认 `Asia/Shanghai`）同时用于备份与定时扫描；启动时校验为有效时区，经 `config.Server.Backup.Location` 传入调度器。定时扫描默认每天 4 点、备份默认 3 点；扫描开关与整点由数据库设置接口管理，详见[扫描协调合同](./scan-coordination-contracts.md)第 9 节。
 - 备份内置在应用（`backend/internal/backup`）：镜像含与数据库同主版本的 `postgresql18-client`；按 `ROOMUSIC_TIMEZONE` 每天
   `ROOMUSIC_BACKUP_HOUR` 点后 `pg_dump -Fc`（带 `--exclude-table-data=public.scan_observations --exclude-table-data=public.scan_held_sources`：两表只在扫描期间有效，导出结构不导出数据，恢复后为空），成功后按保留规则清理（天数与份数两个上限，最新一份不删；规则存于备份目录，

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { decodeLanDevice, decodeLanDevices, type LanDeviceDTO } from "../features/lan-devices/api/decoders";
 import { decode as d } from "../shared/api";
+import { applyLocale } from "../shared/i18n/locale";
 import { sampleBody } from "../test/api-samples";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession } from "../test/fake-api";
@@ -253,6 +254,27 @@ describe("设置 › 局域网设备", () => {
     await user.click(dialog.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: `“${cast.name}”的编码格式` })).toBeNull());
     expect(api.requestsTo("PUT", formatPath).map(({ body }) => body)).toEqual([{ codec: "flac", max_sample_rate: 96000 }]);
+  });
+
+  it.each([
+    ["zh-CN", "缺少绑定对时端口（UDP 319/320）的权限"],
+    ["en", "Missing permission to use the timing ports (UDP 319/320)"],
+  ] as const)("AirPlay 对时缺少端口权限时显示 %s 提示", async (locale, message) => {
+    const device = decodeLanDevice(sampleBody("upnp/airplay-manual-added"));
+    const airplay = device.capabilities.airplay;
+    if (airplay == null) throw new Error("缺少 AirPlay 样本");
+    setup({ enabled: true, items: [{
+      ...device,
+      capabilities: { ...device.capabilities, airplay: { ...airplay, timing_protocol: null, timing_reason: "permission_denied" } },
+    }] });
+    applyLocale(locale, locale);
+    const { view } = renderSettings();
+    try {
+      expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+    } finally {
+      view.unmount();
+      applyLocale("system", "zh-CN");
+    }
   });
 
   it("AirPlay：音质对话框写入 48 kHz / 24 位；需要 PIN 的设备经配对对话框完成配对", async () => {

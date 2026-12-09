@@ -20,7 +20,7 @@ esac
 export AIRPLAY_WORK="$work" AIRPLAY_PROBE="$work/airplay-probe"
 export AIRPLAY_FFMPEG
 AIRPLAY_FFMPEG=$("$root/scripts/ffmpeg-pinned.sh")
-commands=(./cmd/roomusic ./cmd/roomusic-ptp)
+commands=(./cmd/roomusic)
 if [[ ${1:-} != --group-only ]]; then
   commands+=(./cmd/airplay-probe ./cmd/roomusic-fake-cast)
 fi
@@ -56,6 +56,8 @@ CONF
     fi
     if [[ $clock == occupied ]]; then
       compose+=(-f "$root/scripts/airplay/collision.yaml")
+    elif [[ $clock == lost ]]; then
+      compose+=(-f "$root/scripts/airplay/loss.yaml")
     fi
   fi
   if ! project_empty "$project"; then
@@ -65,20 +67,18 @@ CONF
 
   # 双向打开 FIFO，使接收端在两个播放会话之间关闭输出时，采集器仍能读取下一场。
   cat <>"$AIRPLAY_TEST_DIR/audio.fifo" > "$AIRPLAY_TEST_DIR/audio.pcm" &
-  local reader=$! clock_check=
+  local reader=$!
   cleanup() {
     local status=$?
     trap - EXIT INT TERM
-    if [[ -n "$clock_check" ]]; then
-      kill "$clock_check" 2>/dev/null || true
-      wait "$clock_check" 2>/dev/null || true
-    fi
     if (( status != 0 )); then
-      if [[ -n "$clock" ]]; then "${compose[@]}" logs --tail 20 ptp >&2 || true; fi
       "${compose[@]}" logs --tail 45 app >&2 || true
+      if [[ $clock == lost ]]; then "${compose[@]}" logs clock-filter grandmaster >&2 || true; fi
       "${compose[@]}" logs receiver | grep -Ei 'warning:|error:|SETRATEANCHORTIME|start playing' | tail -30 >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans --timeout 2 >&2 || status=1
+    local remove_images=()
+    if [[ $clock == lost ]]; then remove_images=(--rmi local); fi
+    "${compose[@]}" down -v --remove-orphans --timeout 2 "${remove_images[@]}" >&2 || status=1
     if ! project_empty "$project"; then
       echo "无法确认测试项目资源已清理：$project" >&2
       status=1
@@ -90,58 +90,34 @@ CONF
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if [[ $clock == lost ]]; then "${compose[@]}" up --build -d grandmaster; fi
   "${compose[@]}" up -d receiver app
   if [[ $clock == occupied ]]; then
-    "${compose[@]}" up -d port-holder homepod-advert cast
-    for _ in {1..30}; do
-      [[ $("${compose[@]}" logs --no-color port-holder) == *occupied* ]] && break
-      sleep .1
-    done
-    [[ $("${compose[@]}" logs --no-color port-holder) == *occupied* ]]
+    "${compose[@]}" up -d homepod-advert cast
   fi
-  if [[ -n "$clock" ]]; then
-    "${compose[@]}" up -d ptp
-    if [[ -n "${AIRPLAY_PRODUCTION_IMAGE:-}" ]]; then
-      local settings='{{json .HostConfig.CapDrop}} {{json .HostConfig.CapAdd}} {{.Config.User}} {{.HostConfig.ReadonlyRootfs}}'
-      local app_caps ptp_caps
-      app_caps=$(docker inspect -f "$settings" "$("${compose[@]}" ps -q app)")
-      ptp_caps=$(docker inspect -f "$settings" "$("${compose[@]}" ps -q ptp)")
-      echo "production permissions: app=$app_caps ptp=$ptp_caps"
-      [[ $app_caps =~ ^\[\"ALL\"\]\ (null|\[\])\ 1000:1000\ true$ && ${ptp_caps/CAP_NET_BIND_SERVICE/NET_BIND_SERVICE} == '["ALL"] ["NET_BIND_SERVICE"] 0:0 true' ]]
-    fi
-  fi
-  if [[ $clock == ptp || $clock == occupied ]]; then
-    python3 "$root/scripts/airplay/check-clock.py" "$clock" "${compose[@]}" &
-    clock_check=$!
+  if [[ -n "${AIRPLAY_PRODUCTION_IMAGE:-}" ]]; then
+    docker inspect "$("${compose[@]}" ps -q app)" | jq -e '.[0] |
+      .Config.User == "1000:1000" and .HostConfig.ReadonlyRootfs and
+      .HostConfig.CapDrop == ["ALL"] and
+      (.HostConfig.CapAdd | map(ltrimstr("CAP_")) | sort) == ["CHOWN", "DAC_OVERRIDE", "NET_BIND_SERVICE"] and
+      (.HostConfig.SecurityOpt | any(startswith("no-new-privileges")))'
   fi
   if [[ $clock == lost ]]; then
     install -m 0666 /dev/null "$AIRPLAY_TEST_DIR/first-tone"
-    (
-      for _ in {1..400}; do
-        if [[ -s "$AIRPLAY_TEST_DIR/first-tone" ]]; then
-          "${compose[@]}" stop --timeout 1 ptp
-          exit
-        fi
-        sleep .1
-      done
-      echo "首曲尚未输出，未触发 PTP 停止" >&2
-      exit 1
-    ) &
-    clock_check=$!
+    "${compose[@]}" up -d --no-deps clock-filter
   fi
   "${compose[@]}" run --rm -T --no-deps sender
   if [[ $AIRPLAY_TEST_MODE == airplay2 ]]; then
     "${compose[@]}" exec -T receiver sh -c 'pidof nqptp >/dev/null && test -s /dev/shm/nqptp'
+  fi
+  if [[ $clock == ptp ]]; then
+    "${compose[@]}" exec -T receiver chmod a+r /dev/shm/nqptp
   fi
   local playback_mount=()
   if [[ $clock == lost ]]; then
     playback_mount=(-v "$AIRPLAY_TEST_DIR/first-tone:/first-tone")
   fi
   "${compose[@]}" run --rm -T --no-deps "${playback_mount[@]}" playback "$AIRPLAY_TEST_MODE" "$AIRPLAY_TEST_NAME" "$clock"
-  if [[ -n "$clock_check" ]]; then
-    wait "$clock_check"
-    clock_check=
-  fi
   local connected
   connected=$("${compose[@]}" logs --no-log-prefix app | python3 -c '
 import json, sys
@@ -161,6 +137,7 @@ if first is not None:
     [[ $connected == *'"protocol":"raop"'* && $connected == *'"timing":"NTP"'* ]]
   fi
   if [[ $clock == ptp ]]; then
+    "${compose[@]}" logs --no-log-prefix app | grep -F '"event":"ptp.ready"'
     "${compose[@]}" logs --no-log-prefix receiver | awk '
         /SETRATEANCHORI Start playing, with anchor clock/ { anchors[$NF] = $0 }
         /NQPTP master clock [0-9a-f]+\./ { clocks[$NF] = $0 }
@@ -174,7 +151,8 @@ if first is not None:
           exit 1
         }'
   elif [[ $clock == lost ]]; then
-    [[ -n $("${compose[@]}" ps --status exited -q ptp) ]]
+    "${compose[@]}" exec -T clock-filter iptables -nvxL OUTPUT | awk '$3 == "DROP" && $1 > 0 && /dpt:319/ {print "丢弃到上游主钟的 UDP 319 包数：", $1; hit=1} END {exit !hit}'
+    "${compose[@]}" logs --no-log-prefix app | grep -F '"event":"airplay.output.fallback"' | grep -F clock_unlocked
     "${compose[@]}" logs --no-log-prefix receiver | grep -F 'Classic AirPlay ("AirPlay 1") playback.'
   fi
 )
@@ -195,10 +173,10 @@ python3 "$root/scripts/airplay/playback.py" generate "$work/music" "$AIRPLAY_FFM
 # 合成曲库已经写完，越过扫描器等待文件写入的两分钟窗口。
 touch -d '3 minutes ago' "$work"/music/*.flac
 run_fixture airplay2 ROOMusic-AirPlay2 "$receiver2" ptp
-[[ "${1:-}" == --ptp ]] && exit 0
 run_fixture airplay2 ROOMusic-AirPlay2 "$receiver2" occupied
 [[ "${1:-}" == --production ]] && exit 0
 run_fixture airplay2 ROOMusic-AirPlay2 "$receiver2" lost
+[[ "${1:-}" == --ptp ]] && exit 0
 run_fixture classic ROOMusic-Classic mikebrady/shairport-sync@sha256:364779d502857a88fc7a88068f6f1b85b4bfa1e04ffca34787f6621c7bb35554
 
 run_native() (

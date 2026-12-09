@@ -22,6 +22,7 @@ const codecLabels = { mp3: "MP3", aac: "AAC", flac: "FLAC" } as const;
 /** AirPlay 精确对时（PTP）不可用的原因码。 */
 const timingReasons: Record<string, string> = {
   get port_in_use() { return messagesFor(lanMessages).timingPortInUse; },
+  get permission_denied() { return messagesFor(lanMessages).timingPermissionDenied; },
   get clock_unavailable() { return messagesFor(lanMessages).timingClockUnavailable; },
   get missing_airplay_service() { return messagesFor(lanMessages).timingMissingService; },
 };

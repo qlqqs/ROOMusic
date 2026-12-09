@@ -1,8 +1,10 @@
 services:
   app:
     image: ${AIRPLAY_PRODUCTION_IMAGE:?}
+    # 使用镜像自己的入口，以覆盖非 root 启动时的文件能力传递。
     entrypoint: !reset null
     user: "1000:1000"
+    cap_add: !override [CHOWN, DAC_OVERRIDE, NET_BIND_SERVICE]
     volumes: !override
       - ${AIRPLAY_WORK:?}/music:/music:ro
     environment:
@@ -17,9 +19,3 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
-  ptp:
-    image: ${AIRPLAY_PRODUCTION_IMAGE:?}
-    entrypoint: ["/app/roomusic-ptp"]
-    volumes: !reset []
-    healthcheck:
-      disable: true

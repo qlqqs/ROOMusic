@@ -190,7 +190,7 @@ docker compose up -d --wait
 打开 `http://<主机>:38988`，创建管理员，在“扫描目录”添加 `/music`，扫描完成后就可以听歌了。
 
 数据库密码在首次启动时自动生成。数据都在部署目录里的 `secrets/`、`postgres/`、`data/` 和 `backups/`，由 Docker 自动创建。
-默认的固定容器名是 `roomusic-app`、`roomusic-postgres` 和 `roomusic-ptp`（为 AirPlay 2 对时），可以在 `.env` 中修改。
+应用和数据库的默认容器名是 `roomusic-app` 和 `roomusic-postgres`，你可以在 `.env` 中修改。应用内置 AirPlay 2 精确对时，使用 UDP 319/320。
 
 **装到手机主屏幕**：iPhone、iPad 用 Safari 打开，点分享按钮，选“添加到主屏幕”（主屏幕窗口和 Safari 不共享登录，第一次要重新登录）；
 Android 用 Chrome 菜单里的“安装应用”；电脑上点 Chrome、Edge 地址栏右侧的安装按钮。

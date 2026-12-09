@@ -21,8 +21,8 @@ func usableClock(s ptp.Status) bool {
 	return s.Available && s.ClockID != 0 && s.GrandmasterID != 0
 }
 
-func (m *mediaSession) refreshClock(ctx context.Context) error {
-	state, err := m.clock.PeerStatus(ctx, m.peer)
+func (m *mediaSession) refreshClock() error {
+	state, err := m.clock.PeerStatus(m.peer)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errPTPUnavailable, err)
 	}
@@ -43,7 +43,7 @@ func (m *mediaSession) waitClock(ctx context.Context) error {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		err := m.refreshClock(wait)
+		err := m.refreshClock()
 		if err == nil {
 			return nil
 		}

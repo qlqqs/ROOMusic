@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
@@ -12,9 +13,15 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics/clientevents"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
 
-func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Service, events *clientevents.Service, pages *clientevents.Pages) {
+type ptpSource interface {
+	Status() ptp.Status
+	PeerStatus(netip.Addr) (ptp.Status, error)
+}
+
+func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Service, events *clientevents.Service, pages *clientevents.Pages, clock ptpSource) {
 	mux.HandleFunc("GET /api/v1/admin/diagnostics", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := guard.RequireAdmin(w, r); !ok {
 			return
@@ -63,4 +70,25 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *diagnostics.Se
 
 	mux.HandleFunc("POST /api/v1/diagnostics/client-events", uploadClientEvents(guard, events))
 	mux.HandleFunc("POST /api/v1/diagnostics/probes/{probe_id}/result", uploadProbeResult(guard, pages))
+
+	mux.HandleFunc("GET /api/v1/admin/diagnostics/ptp", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := guard.RequireAdmin(w, r); !ok {
+			return
+		}
+		query := r.URL.Query()
+		if !query.Has("peer") {
+			httpserver.WriteJSON(w, http.StatusOK, clock.Status())
+			return
+		}
+		peer, err := netip.ParseAddr(query.Get("peer"))
+		var status ptp.Status
+		if err == nil {
+			status, err = clock.PeerStatus(peer)
+		}
+		if err != nil {
+			httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_peer", i18n.T("需要局域网 IPv4 地址。", "Enter a LAN IPv4 address."))
+			return
+		}
+		httpserver.WriteJSON(w, http.StatusOK, status)
+	})
 }

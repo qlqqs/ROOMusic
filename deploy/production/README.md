@@ -1,6 +1,6 @@
 # 部署说明
 
-ROOMusic 生产环境包含应用、PostgreSQL 18 和为 AirPlay 2 对时的 `ptp` 三个容器，默认固定名称为 `roomusic-app`、`roomusic-postgres`、`roomusic-ptp`。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器，数据库在独立的项目网络内，仅向宿主机回环地址发布端口。
+ROOMusic 生产环境包含应用和 PostgreSQL 18 两个容器，默认名称为 `roomusic-app` 和 `roomusic-postgres`。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器，数据库在独立的项目网络内，仅向宿主机回环地址发布端口。
 宿主机需要 Docker Engine 24 或更新版本，以及 Docker Compose v2.20.1 或更新版本。下文命令都在部署目录里执行。
 
 数据全部存放在部署目录的宿主机文件夹中，不创建 Docker 数据卷。
@@ -49,7 +49,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 
 在仓库根目录安装时，复制 `.env.prod.example` 为 `.env.prod` 并填写音乐目录，然后执行 `docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait`。
 
-此 Compose 配套 v0.6.1 及后续镜像。v0.6.0 及更早镜像使用对应版本的部署配置。
+固定镜像版本时，使用该版本配套的 Compose 文件。
 
 ### 添加更多音乐文件夹
 
@@ -117,6 +117,8 @@ docker compose pull && docker compose up -d --wait
 docker compose exec app /app/roomusic --version
 ```
 
+如果你的 Compose 中有独立的 `ptp` 服务，请删除该服务，在 `app.cap_add` 中加入 `NET_BIND_SERVICE`，然后执行 `docker compose pull` 和 `docker compose up -d --remove-orphans`。后一个命令会移除旧对时容器。只换镜像时，旧容器会因找不到入口而反复重启，应用缺少绑定 UDP 319/320 的权限。HomePod、Sonos Era 等必须使用 PTP 的设备会显示“精确对时不可用”，兼容设备改用 NTP。降级时，请同时恢复包含 `ptp` 服务的旧 Compose。
+
 从原有 bridge 配置升级时，保留部署目录、项目名、容器名、密码文件和数据挂载，下载新版 `compose.yaml`。网络改为 host，应用直接监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-38988}`，直接访问时登录限速按 TCP 对端地址区分。先用 `ss -ltn` 核对 HTTP 端口和回环数据库端口（默认 55439）是否可用；HTTP 端口可沿用本实例之前发布的端口。同机多实例分别指定 HTTP 端口、数据库端口、项目名和固定容器名，再执行上面的升级命令。现有 `postgres/` 和账号继续使用。
 
 从旧版包含 `init` 的 Compose 切换时，先更新部署文件，并执行一次 `docker compose up -d --wait --remove-orphans`，清除该项目遗留的初始化容器；已有目录和密码继续复用。固定名称变更会重建应用和数据库容器，安排在维护窗口执行。
@@ -125,7 +127,7 @@ docker compose exec app /app/roomusic --version
 
 升级后会自动删除旧的 ALAC 转码缓存。
 
-应用启动时会比较自己的数据库结构和数据库里的现状：
+镜像直接运行 `/app/roomusic`。数据库晚启动时，应用会等待连接，并每 30 秒记录一次 `platform.database.waiting`。数据库就绪后，应用会比较自己的数据库结构和数据库里的现状：
 
 - **结构没变**：直接启动。
 - **升级需要改结构**：先自动备份，再升级数据库；备份失败则不升级、不启动。
@@ -144,8 +146,7 @@ docker compose exec app /app/roomusic --version
 
 带版本号的构建默认每天从 GitHub 检查一次最新正式版。管理员可在网页“设置 › 关于”关闭“检查新版本”。要在部署时关闭，在 `.env` 中设置 `ROOMUSIC_UPDATE_CHECK_DISABLED=true` 后执行升级命令；此时网页开关不可更改。
 
-升级到带 AirPlay 的版本后，Compose 多一个 `ptp` 服务（容器名默认 `roomusic-ptp`，`ROOMUSIC_PTP_CONTAINER_NAME` 可改），为 AirPlay 2 设备提供精确对时。
-它与应用同一镜像，只有绑定低端口的权限，在 host 网络使用 UDP 319/320。同一台机器上已经运行 shairport-sync、nqptp 或其他 PTP 程序时端口会被占用：
+应用通过宿主机网络为 AirPlay 2 设备提供精确对时。同一台机器上已经运行 shairport-sync、nqptp 或其他 PTP 程序时端口会被占用：
 应用照常工作，兼容设备改用普通对时，HomePod、Sonos Era 等必须精确对时的设备在“局域网设备”里显示“精确对时不可用”。
 
 ### 局域网设备所需入站端口
@@ -159,7 +160,7 @@ docker compose exec app /app/roomusic --version
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
 | UDP 随机高端口 | AirPlay 在会话建立时协商本机计时和控制端口，接收端向这些端口发送计时请求和重传请求 |
-| UDP 319、320 | AirPlay 使用 PTP 精密计时时，分别接收事件报文和通用报文 |
+| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文，绑定端口需要 `NET_BIND_SERVICE` |
 | TCP 3483、UDP 3483 | SlimProto 播放器（Squeezelite）连接控制端口；UDP 用于播放器广播查找服务器 |
 
 ### Squeezelite 播放器（SlimProto）

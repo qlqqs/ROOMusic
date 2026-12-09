@@ -1,6 +1,6 @@
 # 在 NAS 上安装
 
-ROOMusic 由三个容器组成：应用、数据库（PostgreSQL）和为 AirPlay 2 对时的 `ptp`。在 NAS 的 Docker 界面里新建一个“项目”（有的叫 Compose、应用），粘贴一份 Compose，填好音乐目录就能启动。
+ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay 2 精确对时。在 NAS 的 Docker 界面里新建一个“项目”（有的叫 Compose、应用），粘贴一份 Compose，填好音乐目录就能启动。
 不需要命令行，也不需要运行任何脚本。
 
 ## 开始之前
@@ -53,7 +53,7 @@ ROOMusic 由三个容器组成：应用、数据库（PostgreSQL）和为 AirPla
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
 | UDP 随机高端口 | AirPlay 在会话建立时协商本机计时和控制端口，接收端向这些端口发送计时请求和重传请求 |
-| UDP 319、320 | AirPlay 使用 PTP 精密计时时，分别接收事件报文和通用报文 |
+| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文，绑定端口需要 `NET_BIND_SERVICE` |
 | TCP 3483、UDP 3483 | SlimProto 播放器（Squeezelite）连接控制端口；UDP 用于播放器广播查找服务器 |
 
 ### Squeezelite 播放器
@@ -115,6 +115,8 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 - 把 `ROOMUSIC_IMAGE`（单文件版本里是 `image:` 一行）改成 `ghcr.io/qlqqs/roomusic`，两边是同一个镜像，标签部分不变。
 
 ## 更新
+
+旧项目中有 `ptp` 服务时，先更新 Compose，删除该服务并为 `app` 的 `cap_add` 加入 `NET_BIND_SERVICE`。重新部署时勾选移除已删除服务的容器，或在部署目录执行 `docker compose up -d --remove-orphans`。降级到旧版时一并恢复旧 Compose。
 
 在项目里先“停止”，再“拉取”（或“更新镜像”），然后“启动”（有的平台叫“构建”）。数据都在数据文件夹里，更新不会丢失。
 升级前应用会自动备份数据库。

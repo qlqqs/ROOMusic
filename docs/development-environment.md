@@ -224,7 +224,9 @@ mise exec -- go run ./cmd/roomusic-fake-cast -name 客厅Cast -addr 0.0.0.0:0
 
 ```bash
 sg docker -c scripts/test-airplay.sh              # AirPlay 2（含 nqptp）与 classic 两个 shairport-sync 接收端
-sg docker -c 'scripts/test-airplay.sh --ptp'      # 另加原生 PTP、端口占用回退与播放中失去时钟
+sg docker -c 'scripts/test-airplay.sh --ptp'      # 只跑原生 PTP、端口占用与播放中失去时钟
 ```
+
+应用在测试网络内监听 UDP 319/320。脚本用管理员会话读取 `GET /api/v1/admin/diagnostics/ptp`，带 `?peer=<局域网 IPv4>` 时可检查指定接收端的选钟状态。端口占用轮先绑定两个端口，失钟轮让应用跟随测试网络内的 linuxptp 主钟，首曲输出后阻断延迟测量，并在接收端仍在线时核对 NTP 回退和第二曲音频。
 
 接收端运行在独立的 Docker 网络里，PCM 写到临时目录后与合成信号比对；不在宿主机绑定 UDP 319/320。脚本结束时清理自己的容器、网络与目录。
