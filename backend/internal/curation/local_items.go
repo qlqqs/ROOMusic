@@ -170,7 +170,7 @@ func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[
 type localScopeRow struct {
 	id                 string
 	protected, grouped bool
-	conflicts          json.RawMessage
+	conflicts          []byte
 }
 
 type localScopeData struct {

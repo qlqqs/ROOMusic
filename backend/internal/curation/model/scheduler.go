@@ -231,24 +231,7 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 			return false, err
 		}
 	}
-	var w *modelWork
-	if !progress.correctionsOnly {
-		var excluded []string
-		excluded, err = s.writer.ConflictingModelItems(ctx, occupied, now)
-		if err != nil {
-			return false, err
-		}
-		w, err = s.nextWork(ctx, actor, progress, now, excluded)
-	}
-	if err == nil && (w == nil || w.queueKind == string(Rejudge)) && progress.State == "idle" && curation.ArtistWebActor(ctx) == "" {
-		claims, e := s.writer.ReadyCorrections(ctx, now, occupied)
-		if e != nil {
-			return false, e
-		}
-		if len(claims) > 0 {
-			w = &modelWork{actor: actor, config: progress.config.Key, model: progress.Model, budget: progress.budget, queueKind: string(Correction), corrections: claims}
-		}
-	}
+	w, err := s.nextWork(ctx, actor, progress, now, occupied)
 	if err != nil || w == nil {
 		return false, err
 	}

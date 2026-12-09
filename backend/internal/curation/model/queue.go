@@ -44,23 +44,26 @@ type LookupQueue interface {
 	PreparationContext(context.Context) context.Context
 }
 
-func (s *Scheduler) nextKind(ctx context.Context, now time.Time, conditions schedulingConditions, excluded []string) (TaskKind, string, error) {
+func (s *Scheduler) nextKind(ctx context.Context, now time.Time, conditions schedulingConditions, excluded []string) (TaskKind, error) {
 	kinds, err := s.writer.ReadyModelKinds(ctx, now, []string{"release", "artist"}, excluded)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	order := QueueOrder{Ready: func(_ context.Context, kind TaskKind, _ time.Time) (bool, error) {
 		return kinds[string(kind)] && conditions.allows(kind), nil
 	}}
-	kind, err := order.NextModelKind(ctx, now)
-	return kind, "", err
+	return order.NextModelKind(ctx, now)
 }
 
-func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedulingConditions, now time.Time, excluded []string) (*modelWork, error) {
+func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedulingConditions, now time.Time, occupied []string) (*modelWork, error) {
 	if curation.ArtistWebActor(ctx) != "" {
 		w := &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, verified: progress.verified}
 		if progress.State != "idle" || !progress.allows(ArtistWeb) {
 			return nil, nil
+		}
+		excluded, err := s.writer.ConflictingModelItems(ctx, occupied, now)
+		if err != nil {
+			return nil, err
 		}
 		ready, err := s.writer.PeekModelKind(ctx, now, 1, string(ArtistWeb), excluded)
 		if err != nil || len(ready) == 0 {
@@ -95,9 +98,51 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 	if progress.State == "limit_reached" {
 		return nil, nil
 	}
-	kind, _, err := s.nextKind(ctx, now, progress, excluded)
-	if err != nil || kind == "" {
-		return nil, err
+	var kind TaskKind
+	var err error
+	excluded := []string{}
+	if !progress.correctionsOnly {
+		kind, err = s.nextKind(ctx, now, progress, excluded)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// 先按就绪科目确定优先级。只有准备选普通待定项时才展开主署名。
+	if kind != "" && kind != Rejudge && len(occupied) > 0 {
+		excluded, err = s.writer.ConflictingModelItems(ctx, occupied, now)
+		if err != nil {
+			return nil, err
+		}
+		if len(excluded) > 0 {
+			kind, err = s.nextKind(ctx, now, progress, excluded)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if kind == "" || kind == Rejudge {
+		claims, err := s.writer.ReadyCorrections(ctx, now, occupied)
+		if err != nil {
+			return nil, err
+		}
+		if len(claims) > 0 {
+			return &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, queueKind: string(Correction), corrections: claims}, nil
+		}
+		if kind == "" {
+			return nil, nil
+		}
+		if len(excluded) == 0 && len(occupied) > 0 {
+			excluded, err = s.writer.ConflictingModelItems(ctx, occupied, now)
+			if err != nil {
+				return nil, err
+			}
+			if len(excluded) > 0 {
+				kind, err = s.nextKind(ctx, now, progress, excluded)
+				if err != nil || kind == "" {
+					return nil, err
+				}
+			}
+		}
 	}
 	w := &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, verified: progress.verified, queueKind: string(kind)}
 	w.items, err = s.writer.PeekModelKind(ctx, now, s.options.BatchSize, string(kind), excluded)
