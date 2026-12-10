@@ -9,7 +9,8 @@ import tempfile
 import unittest
 
 
-NOTES = "合成更新说明\n\n---\n\nSynthetic release notes\n"
+NOTES = ("合成更新说明\n\n## 修复\n\n- **合成修复。** 说明\n\n---\n\n"
+         "Synthetic release notes\n\n## Fixes\n\n- **Synthetic fix.** Details\n")
 SCRIPT = Path(__file__).resolve().parents[1] / "release-check.sh"
 
 
@@ -103,6 +104,79 @@ class ReleaseCheckTests(unittest.TestCase):
                 self.write("docs/releases/v1.0.1.md", notes)
                 self.commit()
                 self.check("v1.0.1", contains="更新说明须为中英双语")
+
+    def check_notes(self, chinese, english, success=False, contains=None):
+        self.write("docs/releases/v1.0.1.md", f"{chinese}\n---\n\n{english}")
+        self.commit()
+        self.check("v1.0.1", success=success, contains=contains)
+
+    def test_release_notes_valid_format(self):
+        groups = [("升级注意", "Upgrade notes"), ("安全", "Security"), ("新功能", "New features"),
+                  ("改进", "Improvements"), ("修复", "Fixes")]
+
+        def full(warning):
+            chinese = "合成更新说明\n\n" + "".join(
+                f"## {warning + ' ' if zh == '升级注意' else ''}{zh}\n\n- **合成{zh}。** 说明\n\n" for zh, _ in groups)
+            english = "Synthetic release notes\n\n" + "".join(
+                f"## {warning + ' ' if en == 'Upgrade notes' else ''}{en}\n\n- **Synthetic.** Details\n\n"
+                for _, en in groups)
+            return chinese, english
+
+        samples = {
+            "带变体选择符": full("⚠️"),
+            "不带变体选择符": full("⚠"),
+            "条目间夹说明行": ("合成更新说明\n\n## 修复\n\n- **合成修复一。** 说明\n\n补充说明段落\n\n"
+                        "- **合成修复二。** 说明\n",
+                        "Synthetic release notes\n\n## Fixes\n\n- **Fix one.** Details\n\n"
+                        "Extra paragraph\n\n- **Fix two.** Details\n"),
+        }
+        for name, (chinese, english) in samples.items():
+            with self.subTest(name=name):
+                self.check_notes(chinese, english, success=True, contains="发布检查通过")
+
+    def test_release_notes_must_start_with_summary(self):
+        self.check_notes("## 修复\n\n- **合成修复。** 说明\n",
+                         "Synthetic release notes\n\n## Fixes\n\n- **Synthetic fix.** Details\n",
+                         contains="开头先写一句概括本版")
+
+    def test_release_notes_reject_invalid_titles(self):
+        english = "Synthetic release notes\n\n## Fixes\n\n- **Synthetic fix.** Details\n"
+        for title in ["### 修复", "# 修复", "## 其他", "## Fixes"]:
+            with self.subTest(title=title):
+                self.check_notes(f"合成更新说明\n\n{title}\n\n- **合成修复。** 说明\n", english,
+                                 contains="的标题只能是二级标题")
+
+    def test_release_notes_groups_ordered_without_duplicates(self):
+        samples = {
+            "顺序颠倒": ("## 修复\n\n- **合成修复。** 说明\n\n## 新功能\n\n- **合成功能。** 说明\n",
+                     "## New features\n\n- **Feature.** Details\n\n## Fixes\n\n- **Fix.** Details\n"),
+            "分组重复": ("## 修复\n\n- **合成修复一。** 说明\n\n## 修复\n\n- **合成修复二。** 说明\n",
+                     "## Fixes\n\n- **Fix.** Details\n"),
+        }
+        for name, (chinese, english) in samples.items():
+            with self.subTest(name=name):
+                self.check_notes("合成更新说明\n\n" + chinese, "Synthetic release notes\n\n" + english,
+                                 contains="的顺序排列且不重复")
+
+    def test_release_notes_require_a_group(self):
+        self.check_notes("合成更新说明\n",
+                         "Synthetic release notes\n\n## Fixes\n\n- **Synthetic fix.** Details\n",
+                         contains="至少要有一个分组")
+
+    def test_release_notes_groups_require_items(self):
+        english = "Synthetic release notes\n\n## Improvements\n\n- **Change.** Details\n\n## Fixes\n\n- **Fix.** Details\n"
+        samples = {
+            "空分组": "## 改进\n\n## 修复\n\n- **合成修复。** 说明\n",
+            "只有段落": "## 改进\n\n合成改进说明段落\n\n## 修复\n\n- **合成修复。** 说明\n",
+        }
+        for name, chinese in samples.items():
+            with self.subTest(name=name):
+                self.check_notes("合成更新说明\n\n" + chinese, english, contains="下没有以 - 开头的条目")
+
+    def test_release_notes_groups_match_between_languages(self):
+        self.check_notes("合成更新说明\n\n## 改进\n\n- **合成改进。** 说明\n\n## 修复\n\n- **合成修复。** 说明\n",
+                         "Synthetic release notes\n\n## Fixes\n\n- **Synthetic fix.** Details\n",
+                         contains="中英两部分的分组须一一对应")
 
     def test_dirty_tracked_and_untracked_worktree(self):
         self.write("untracked.txt", "合成未跟踪文件\n")

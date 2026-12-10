@@ -20,9 +20,64 @@ fi
 notes="docs/releases/$version.md"
 git cat-file -e "HEAD:$notes" 2>/dev/null || fail "缺少更新说明：先提交 $notes"
 [[ -n "$(git show "HEAD:$notes" | tr -d '[:space:]')" ]] || fail "更新说明为空：$notes"
+# 格式见 docs/development-environment.md 的“发布”一节。
+python3 - "$notes" <<'PY'
+import subprocess
+import sys
+
+notes = sys.argv[1]
+text = subprocess.check_output(["git", "show", f"HEAD:{notes}"], text=True)
+
+
+def fail(message):
+    print(f"发布检查失败：{message}：{notes}", file=sys.stderr)
+    sys.exit(1)
+
+
 # 中英双语：中文在前，单独一行 --- 分隔，英文在后，两段都不能为空。
-git show "HEAD:$notes" | awk '/^---$/{n++;next} n==0&&NF{zh=1} n==1&&NF{en=1} END{exit !(n==1&&zh&&en)}' \
-  || fail "更新说明须为中英双语：中文、单独一行 ---、英文：$notes"
+halves = [[]]
+for line in text.splitlines():
+    if line == "---":
+        halves.append([])
+    else:
+        halves[-1].append(line)
+if len(halves) != 2 or not all(any(line.strip() for line in half) for half in halves):
+    fail("更新说明须为中英双语：中文、单独一行 ---、英文")
+
+# 两段都是一句概括加按固定顺序排列的分组，分组可省略，但中英两段须一一对应。
+SECTIONS = {
+    "中文": ["⚠️ 升级注意", "安全", "新功能", "改进", "修复"],
+    "英文": ["⚠️ Upgrade notes", "Security", "New features", "Improvements", "Fixes"],
+}
+used = []
+for (language, names), lines in zip(SECTIONS.items(), halves):
+    content = [line for line in lines if line.strip()]
+    if content[0].startswith("#"):
+        fail(f"{language}部分开头先写一句概括本版，再写分组")
+    # 警告符号后的变体选择符可有可无，比较时去掉。
+    plain = [name.replace("️", "") for name in names]
+    order, items = [], {}
+    for line in content:
+        if line.startswith("#"):
+            title = line.removeprefix("## ").replace("️", "")
+            if not line.startswith("## ") or title not in plain:
+                fail(f"{language}部分的标题只能是二级标题：{'、'.join(names)}，现为“{line}”")
+            index = plain.index(title)
+            if order and index <= order[-1]:
+                fail(f"{language}部分的分组须按 {'、'.join(names)} 的顺序排列且不重复")
+            order.append(index)
+            items[index] = 0
+        elif order and line.startswith("- "):
+            items[order[-1]] += 1
+    if not order:
+        fail(f"{language}部分至少要有一个分组：{'、'.join(names)}")
+    empty = [names[index] for index in order if not items[index]]
+    if empty:
+        fail(f"{language}部分的分组“{empty[0]}”下没有以 - 开头的条目")
+    used.append(order)
+if used[0] != used[1]:
+    fail("中英两部分的分组须一一对应")
+PY
 # 只检查 HEAD 的 Git 对象；不读取工作树中的 .env 或其他私密文件。
 # 首发包含根提交，不能遗漏第一个提交里引入的文件。
 base="$(git tag --merged HEAD --list 'v*' | sort -V | tail -n 1)"
