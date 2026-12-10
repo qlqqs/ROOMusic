@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -491,6 +492,50 @@ func TestPostgreSQLRecentReleasesAreReadInBatches(t *testing.T) {
 	for index, item := range recent.Items {
 		if want := releases[4-index].releaseID; item.Release.ID != want {
 			t.Fatalf("item %d = %s, want %s", index, item.Release.ID, want)
+		}
+	}
+}
+
+func TestPostgreSQLRecentReleasesContinueAcrossTiedPlays(t *testing.T) {
+	f := newListeningFixture(t)
+	user := f.user(t)
+	const candidates = RecentReleaseLimit + 1
+	tracks := make([]string, 0, candidates)
+	releaseByTrack := make(map[string]string, candidates)
+	for i := range candidates {
+		release := f.release(t, fmt.Sprintf("合成发行 %d", i))
+		id := f.track(t, release, "合成曲目", 200)
+		tracks = append(tracks, id)
+		releaseByTrack[id] = release.releaseID
+	}
+	slices.Sort(tracks)
+	missing := tracks[1]
+	wantTracks := make([]string, 0, RecentReleaseLimit)
+	wantTimes := make(map[string]time.Time, candidates)
+	for i, id := range tracks {
+		at := baseTime.Add(time.Hour)
+		if i >= candidates-2 {
+			at = baseTime
+		}
+		f.playAt(t, user, id, at)
+		if id != missing {
+			wantTracks = append(wantTracks, id)
+			wantTimes[id] = at
+		}
+	}
+	// 首批曲目的旧播放时间较末批新。如果重复计入候选，会挤掉一个发行。
+	f.playAt(t, user, tracks[0], baseTime.Add(30*time.Minute))
+	f.setStatus(t, missing, "missing")
+	service := newService(f.database, f.catalog)
+	service.batchSize, service.maxBatches = 3, 3
+	got, err := service.RecentReleases(t.Context(), user)
+	if err != nil || !got.HasHistory || len(got.Items) != RecentReleaseLimit {
+		t.Fatalf("需要续取的最近发行返回 %d 项，历史标志 %t，错误 %v，期望 %d 项", len(got.Items), got.HasHistory, err, RecentReleaseLimit)
+	}
+	for i, id := range wantTracks {
+		item := got.Items[i]
+		if item.LastTrack.ID != id || item.Release.ID != releaseByTrack[id] || !item.LastPlayedAt.Equal(wantTimes[id]) {
+			t.Fatalf("第 %d 项为 %+v，期望曲目 %s、发行 %s、时间 %v", i+1, item, id, releaseByTrack[id], wantTimes[id])
 		}
 	}
 }

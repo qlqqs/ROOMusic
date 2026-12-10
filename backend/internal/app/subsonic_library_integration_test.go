@@ -2,16 +2,25 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/buildinfo"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	subsonicauth "github.com/qlqq/roomusic/backend/internal/subsonic/auth"
+	subsonicapi "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
+	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 func TestPostgreSQLSubsonicSongsByGenrePagination(t *testing.T) {
@@ -99,5 +108,93 @@ func TestPostgreSQLSubsonicScanStatusAndPermissions(t *testing.T) {
 	runs := listScans(t, a, "", &admin).Items
 	if len(runs) != 2 || runs[0]["status"] != "succeeded" || runs[0]["mode"] != "incremental" || runs[0]["trigger"] != "manual" {
 		t.Fatalf("网页扫描记录未显示管理员触发的增量扫描成功：%v", runs)
+	}
+}
+
+func newSubsonicHandlerForFixture(a *integrationTestApplication, browse subsonicapi.Browse) http.Handler {
+	mux := http.NewServeMux()
+	auth := subsonicauth.New(a.database, nil, identity.NewLoginThrottle(time.Now), nil)
+	subsonicapi.Register(mux, auth, identity.NewGuard(a.database, false, a.origin), buildinfo.Current().Version, browse)
+	return mux
+}
+
+type presentTrackCountProbe struct {
+	*sql.DB
+	calls   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *presentTrackCountProbe) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "count(*) FROM tracks WHERE source_status='present'") {
+		if p.calls.Add(1) == 1 {
+			close(p.started)
+		}
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+		}
+	}
+	return p.DB.QueryRowContext(ctx, query, args...)
+}
+
+func TestPostgreSQLSubsonicScanStatusCoalescesTenRequests(t *testing.T) {
+	a := newIntegrationTestApplication(t, withPausedScanTimers)
+	admin := setupSubsonicAdmin(t, a)
+	setSubsonicEnabled(t, a, &admin, true)
+	root := filepath.Join(a.allowedRoot, "scan-count")
+	writeSyntheticTrack(t, filepath.Join(root, "first.flac"), 1, "TITLE=Initial Song")
+	createRoot(t, a, admin, root, uuid.New())
+	runScan(t, a, &admin)
+	writeSyntheticTrack(t, filepath.Join(root, "second.flac"), 2, "TITLE=Pending Song")
+	gate := newScanFeedbackGate(t, a, "tracks", "INSERT", "NEW.title='Pending Song'")
+	startScanFeedback(t, a, &admin)
+	waitScanFeedbackBlockedBy(t, a.database, gate.pid)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	probe := &presentTrackCountProbe{DB: a.database, started: make(chan struct{}), release: make(chan struct{})}
+	devices := zones.NewService(a.database, zones.Options{TempDir: a.dataDirectory})
+	t.Cleanup(devices.Close)
+	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{Zones: devices, Catalog: catalog.NewStore(probe), Scan: a.app.library})
+	params := subsonicParameters(subsonicAdmin, subsonicPassword, "plain")
+	requireSubsonicOK(t, requestSubsonic(a, http.MethodGet, "ping", params))
+	path := "/rest/getScanStatus?" + params.Encode()
+	responses := make(chan *httptest.ResponseRecorder, 10)
+	start := make(chan struct{})
+	for range cap(responses) {
+		go func() {
+			<-start
+			response := httptest.NewRecorder()
+			a.handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+			responses <- response
+		}()
+	}
+	close(start)
+	select {
+	case <-probe.started:
+	case <-ctx.Done():
+		t.Fatal("在场曲目计数没有开始")
+	}
+	// 保持首个查询挂起，让其余请求经过鉴权并等待同一计数。
+	select {
+	case response := <-responses:
+		t.Fatalf("计数放行前已收到响应 %d：%s", response.Code, response.Body)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(probe.release)
+	for range cap(responses) {
+		select {
+		case response := <-responses:
+			got := subsonicBrowseJSON[protocol.ScanStatus](t, response, "scanStatus")
+			if want := (protocol.ScanStatus{Scanning: true, Count: 1}); got != want {
+				t.Fatalf("扫描期间状态为 %+v，期望 %+v", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("等待并发扫描状态响应超时")
+		}
+	}
+	if got := probe.calls.Load(); got != 1 {
+		t.Fatalf("10 个并发扫描状态请求执行了 %d 次在场曲目计数，期望 1 次", got)
 	}
 }

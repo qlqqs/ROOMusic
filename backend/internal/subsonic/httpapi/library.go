@@ -53,7 +53,13 @@ func (h *Handlers) scanStatus(r *http.Request, running bool, err error) protocol
 	if err != nil {
 		return browseFailure(err)
 	}
-	count, err := h.browse.Catalog.PresentTrackCount(r.Context())
+	load := func() (int64, error) { return h.browse.Catalog.PresentTrackCount(r.Context()) }
+	var count int64
+	if running {
+		count, err = h.presentTrackCount.Get("present", load)
+	} else {
+		count, err = load()
+	}
 	if err != nil {
 		return browseFailure(err)
 	}

@@ -57,17 +57,14 @@ func (s *Service) Queue(ctx context.Context, userID string) (HistoryQueue, error
 	return HistoryQueue{Items: items, Total: total, Limit: HistoryQueueLimit, Truncated: total > HistoryQueueLimit, HasHistory: total > 0}, nil
 }
 
-const historySQL = `WITH grouped AS MATERIALIZED (
- SELECT track_id, MAX(played_at) AS last_played_at, COUNT(*) AS play_count
- FROM play_history WHERE user_id=$1::uuid GROUP BY track_id
-), page_rows AS (
- SELECT track_id,last_played_at,play_count FROM grouped
- ORDER BY last_played_at DESC,track_id ASC LIMIT $2 OFFSET $3
+const historySQL = `WITH page_rows AS (
+	SELECT track_id,played_at FROM (` + latestTrackPlaysSQL + `) latest` + lastPlayOrder + ` LIMIT $2 OFFSET $3
 )
-SELECT totals.total,p.track_id::text,p.last_played_at,p.play_count
-FROM (SELECT COUNT(*) AS total FROM grouped) totals
+SELECT totals.total,p.track_id,p.played_at,
+	(SELECT count(*) FROM play_history h WHERE h.user_id=$1 AND h.track_id=p.track_id)
+FROM (SELECT count(DISTINCT track_id) AS total FROM play_history WHERE user_id=$1) totals
 LEFT JOIN page_rows p ON TRUE
-ORDER BY p.last_played_at DESC,p.track_id ASC`
+ORDER BY p.played_at DESC,p.track_id ASC`
 
 func (s *Service) history(ctx context.Context, userID string, limit, offset int) ([]HistoryItem, int64, error) {
 	items, total, err := s.historyRows(ctx, userID, limit, offset)

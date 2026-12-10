@@ -6,7 +6,6 @@ import (
 	"net/url"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
@@ -63,7 +62,7 @@ func (h *Handlers) getAlbumList2(r *http.Request) protocol.Response {
 	case "recent", "frequent", "starred":
 		var ids []string
 		if kind == "starred" {
-			ids, err = h.favoriteAlbumIDs(r, p)
+			ids, err = h.browse.Personal.VisibleFavoriteAlbumIDs(r.Context(), memberID(r), p.Limit, p.Offset)
 		} else {
 			ids, err = h.browse.Listening.AlbumIDs(r.Context(), memberID(r), kind == "frequent", p.Limit, p.Offset)
 		}
@@ -84,37 +83,6 @@ func (h *Handlers) getAlbumList2(r *http.Request) protocol.Response {
 		return browseFailure(err)
 	}
 	return protocol.Response{AlbumList2: &protocol.AlbumList{Albums: mapped.Albums}}
-}
-
-// 收藏可以保留整张专辑都已缺失的条目；客户端的 offset 只计算可见专辑。
-func (h *Handlers) favoriteAlbumIDs(r *http.Request, p catalog.BrowsePage) ([]string, error) {
-	ids := []string{}
-	page := personal.Page{Number: 1, Size: 100}
-	for len(ids) < p.Limit {
-		items, err := h.browse.Personal.FavoriteAlbums(r.Context(), memberID(r), page)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range items.Items {
-			if !item.Album.Available {
-				continue
-			}
-			if p.Offset > 0 {
-				p.Offset--
-				continue
-			}
-			ids = append(ids, item.Album.GroupID)
-			if len(ids) == p.Limit {
-				break
-			}
-		}
-		if int64(page.Number)*int64(page.Size) >= items.Pagination.Total {
-			break
-		}
-		page.Number++
-		page.Revision = &items.Revision
-	}
-	return ids, nil
 }
 
 func (h *Handlers) getRandomSongs(r *http.Request) protocol.Response {
