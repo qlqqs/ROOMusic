@@ -287,7 +287,7 @@ func TestPostgreSQLSearchFeedbackMissingDegradationRefreshesProjection(t *testin
 			}
 			defer tx.Rollback()
 			if failure == "before" {
-				feedbackExec(t, tx, `CREATE TEMP TABLE scan_feedback_tracks(id uuid PRIMARY KEY) ON COMMIT DROP`)
+				feedbackExec(t, tx, `CREATE TEMP TABLE scan_feedback_releases(id uuid PRIMARY KEY) ON COMMIT DROP`)
 			}
 			if failure == "disabled" {
 				f = nil

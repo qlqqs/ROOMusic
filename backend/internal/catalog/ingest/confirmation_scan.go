@@ -43,11 +43,15 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	// 失败、取消的扫描只能撤销已有确认。缺失对账与确认共用扫描终态事务。
 	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,moving bool,tree bool,scope text)
+), selected_releases(id) AS (
+ SELECT unnest($6::uuid[])
+ UNION
+ SELECT release_id FROM media WHERE id=ANY(ARRAY(
+   SELECT DISTINCT t.medium_id FROM tracks t WHERE t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
+     AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid)))
 ), files AS MATERIALIZED (
  SELECT f.*,regexp_replace(f.path,'[^/]*$','') AS directory_prefix FROM curation_scan_files f
- WHERE f.release_id=ANY($6::uuid[]) OR EXISTS (SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=f.release_id
-   AND t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
-   AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid))
+ WHERE f.release_id=ANY(ARRAY(SELECT id FROM selected_releases))
 ), held AS (
  -- 路径和目录分别按等值键连接，树前缀只检查暂缓目录。
  SELECT f.release_id,x.root AS root_id,x.path,x.size,x.moving

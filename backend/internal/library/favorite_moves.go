@@ -20,6 +20,10 @@ func (service *Service) transferEmptiedAlbumFavorites(ctx context.Context, execu
 	if service.albumFavoriteMover == nil {
 		return nil
 	}
+	moves, err := ingest.EmptiedGroupMoves(ctx, executor, scanID, rootID)
+	if err != nil || len(moves) == 0 {
+		return err
+	}
 	tx, err := executor.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -28,7 +32,7 @@ func (service *Service) transferEmptiedAlbumFavorites(ctx context.Context, execu
 	if err := ingest.LockProjectionWrites(ctx, tx); err != nil {
 		return err
 	}
-	moves, err := ingest.EmptiedGroupMoves(ctx, tx, scanID, rootID)
+	moves, err = ingest.EmptiedGroupMoves(ctx, tx, scanID, rootID)
 	if err != nil {
 		return err
 	}

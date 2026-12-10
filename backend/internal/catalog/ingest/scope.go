@@ -42,7 +42,7 @@ func IsDiscDirectory(name string) bool {
 }
 
 // TrackDirectorySQL 取 tracks 别名 t 的扫描目录：虚拟轨由 sheet 枚举，物理轨由音频目录枚举。
-const TrackDirectorySQL = `regexp_replace(CASE WHEN t.source_kind='cue_virtual' THEN t.cue_sheet_path ELSE t.relative_path END, '(^|/)[^/]*$', '')`
+const TrackDirectorySQL = `scan_track_directory(t.source_kind,t.cue_sheet_path,t.relative_path)`
 
 // 扫描覆盖按根记录：整个参数为空表示全库整树，根的值为 JSON null 表示该根整树。
 func directoryCoveredSQL(parameter, root, directory string) string {
@@ -50,3 +50,40 @@ func directoryCoveredSQL(parameter, root, directory string) string {
 	dirs := "(" + coverage + "->" + root + "::text)"
 	return "(" + coverage + " IS NULL OR " + dirs + "='null'::jsonb OR " + dirs + " ? (" + directory + "))"
 }
+
+// 将整根和直属目录拆开，供缺失判定和替代来源清理使用同一覆盖集合。
+type scanTrackScope struct {
+	wholeRoots, roots, directories []string
+}
+
+func scanTracksInScope(rootIDs []string, raw []byte) (scanTrackScope, error) {
+	if raw == nil {
+		return scanTrackScope{wholeRoots: rootIDs}, nil
+	}
+	var covered map[string][]string
+	if err := json.Unmarshal(raw, &covered); err != nil {
+		return scanTrackScope{}, err
+	}
+	var scope scanTrackScope
+	for _, root := range rootIDs {
+		dirs, ok := covered[root]
+		if !ok {
+			continue
+		}
+		if dirs == nil {
+			scope.wholeRoots = append(scope.wholeRoots, root)
+		}
+		for _, dir := range dirs {
+			scope.roots = append(scope.roots, root)
+			scope.directories = append(scope.directories, dir)
+		}
+	}
+	return scope, nil
+}
+
+// candidates 提供 source_root_id 和 directory。两种范围互斥，目录输入按键去重。
+const scopedTrackRowsSQL = `
+	SELECT c.* FROM candidates c WHERE c.source_root_id=ANY($1::uuid[])
+	UNION ALL
+	SELECT c.* FROM (SELECT DISTINCT root_id,directory FROM unnest($2::uuid[],$3::text[]) d(root_id,directory)) d
+	JOIN candidates c ON c.source_root_id=d.root_id AND scan_same_directory(c.directory,d.directory)`

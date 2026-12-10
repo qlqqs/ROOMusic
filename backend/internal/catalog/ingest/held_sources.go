@@ -33,7 +33,12 @@ func HoldSourceOnce(ctx context.Context, db Execer, scanID, rootID, kind, relati
 }
 
 // TouchHeldSources 只更新 present 曲目的观察时间，不改变元数据或恢复 missing 曲目。
-func TouchHeldSources(ctx context.Context, db Execer, scanID, rootID string) (int64, error) {
+func TouchHeldSources(ctx context.Context, db StagingDB, scanID, rootID string) (int64, error) {
+	var held bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_held_sources WHERE scan_run_id=$1 AND root_id=$2)`, scanID, rootID).Scan(&held)
+	if err != nil || !held {
+		return 0, err
+	}
 	result, err := db.ExecContext(ctx, `UPDATE tracks t SET observed_at=NOW()
  WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND `+heldSourceMatches, scanID, rootID)
 	if err != nil {
