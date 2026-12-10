@@ -1845,7 +1845,8 @@ func assertRecommendationMigration(t *testing.T, db *sql.DB, version int64) {
 	}
 	if version == 174 {
 		count(`SELECT count(*) FROM play_skips WHERE played_seconds=7.25`, 4)
-		count(`SELECT count(*) FROM pg_indexes WHERE schemaname=current_schema() AND tablename='play_skips' AND indexdef LIKE '%(user_id, skipped_at)'`, 1)
+		// 先取本 schema 中 play_skips 的索引再读定义；pg_indexes 会对其他测试正在删除的索引求定义而报 OID 不存在。
+		count(`WITH own AS MATERIALIZED (SELECT indexrelid FROM pg_index WHERE indrelid='play_skips'::regclass) SELECT count(*) FROM own WHERE pg_get_indexdef(indexrelid) LIKE '%(user_id, skipped_at)'`, 1)
 		exec(`DELETE FROM tracks WHERE position=5`)
 		count(`SELECT count(*) FROM play_skips`, 2)
 		exec(`DELETE FROM users WHERE username='recommend-b'`)
