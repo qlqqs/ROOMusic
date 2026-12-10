@@ -109,11 +109,26 @@ func (s *Service) EnsureClientDevice(ctx context.Context, userID, clientName str
 }
 
 func (s *Service) TouchClientDevice(ctx context.Context, userID, deviceID string) error {
-	_, err := s.updateDevice(ctx, userID, deviceID, func(_ *zoneRuntime, d *PersistedDevice) error {
+	_, err := s.editDevice(ctx, userID, deviceID, func(_ *zoneRuntime, d *PersistedDevice) error {
 		if d.Kind != "subsonic" {
 			return ErrInvalidInput
 		}
 		d.LastSeenAt = s.Now()
+		// 快照和事件仍反映本次取流时间。数据库按已持久化的时间限频，只更新心跳字段。
+		var exists bool
+		err := s.db.QueryRowContext(ctx, `WITH device AS MATERIALIZED (
+			SELECT id FROM playback_devices WHERE id=$1 AND user_id=$2
+			AND NOT EXISTS (SELECT FROM playback_zones WHERE device_id=playback_devices.id AND archived)
+		), touched AS (
+			UPDATE playback_devices SET last_seen_at=$3 FROM device WHERE playback_devices.id=device.id
+			AND playback_devices.last_seen_at <= $3::timestamptz - interval '1 minute'
+		) SELECT EXISTS (SELECT FROM device)`, d.DeviceID, userID, d.LastSeenAt).Scan(&exists)
+		if err != nil {
+			return databaseError(err)
+		}
+		if !exists {
+			return ErrNotFound
+		}
 		return nil
 	})
 	return err
@@ -161,6 +176,15 @@ func (s *Service) SetVolume(ctx context.Context, userID, deviceID string, volume
 	})
 }
 func (s *Service) updateDevice(ctx context.Context, userID, deviceID string, update func(*zoneRuntime, *PersistedDevice) error) (DeviceResult, error) {
+	return s.editDevice(ctx, userID, deviceID, func(z *zoneRuntime, d *PersistedDevice) error {
+		if err := update(z, d); err != nil {
+			return err
+		}
+		return s.transact(ctx, func(store *Store) error { return store.UpdateDevice(ctx, userID, *d) })
+	})
+}
+
+func (s *Service) editDevice(ctx context.Context, userID, deviceID string, save func(*zoneRuntime, *PersistedDevice) error) (DeviceResult, error) {
 	u, err := s.user(ctx, userID)
 	if err != nil {
 		return DeviceResult{}, err
@@ -185,11 +209,7 @@ func (s *Service) updateDevice(ctx context.Context, userID, deviceID string, upd
 	}
 	previousRate := z.device.MaxSampleRate
 	d := z.device
-	if err := update(z, &d); err != nil {
-		z.mu.Unlock()
-		return DeviceResult{}, err
-	}
-	if err := s.transact(ctx, func(store *Store) error { return store.UpdateDevice(ctx, userID, d) }); err != nil {
+	if err := save(z, &d); err != nil {
 		z.mu.Unlock()
 		return DeviceResult{}, err
 	}

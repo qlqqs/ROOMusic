@@ -94,7 +94,7 @@ func (s localSubmission) read(ctx context.Context, tx *sql.Tx) (localAlbum, erro
 			continue
 		}
 		var ready bool
-		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM scan_runs WHERE status='running') AND NOT EXISTS(SELECT unnest($1::uuid[]) EXCEPT SELECT id FROM curation_stable_releases)`, a.ReleaseIDs).Scan(&ready)
+		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT FROM scan_runs WHERE status='running') AND `+allMembersStableSQL, a.ReleaseIDs).Scan(&ready)
 		if err != nil {
 			return localAlbum{}, err
 		}

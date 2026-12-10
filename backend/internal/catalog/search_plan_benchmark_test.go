@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 )
 
@@ -93,6 +94,52 @@ func BenchmarkPostgreSQLSearchPlans(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
+		}
+	}
+}
+
+// TestPostgreSQLSearchTitleExplain 用规模夹具的曲目标题单独测量稀疏命中分页。
+func TestPostgreSQLSearchTitleExplain(t *testing.T) {
+	if os.Getenv("ROOMUSIC_CURATION_EXPLAIN") != "1" {
+		t.Skip("设置 ROOMUSIC_CURATION_EXPLAIN=1 运行规模诊断")
+	}
+	output := os.Getenv("ROOMUSIC_SEARCH_PLAN_OUTPUT")
+	if !filepath.IsAbs(output) {
+		t.Fatal("ROOMUSIC_SEARCH_PLAN_OUTPUT 需要绝对路径")
+	}
+	f := newPlacementFixture(t)
+	base, err := os.ReadFile("../app/testdata/search-scale.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(string(base))
+	f.exec(`INSERT INTO catalog_projection_subject_state(subject_kind,subject_id,search_applied_generation,search_title)
+		SELECT 'track',id,1,title FROM tracks UNION ALL SELECT 'release',id,1,title FROM releases
+		ON CONFLICT(subject_kind,subject_id) DO UPDATE SET search_applied_generation=1, search_title=excluded.search_title`)
+	f.exec(`INSERT INTO catalog_search_values(id,track_id,field,position,original_value,normalized_value,normalization_version,projection_generation,short_grams)
+		SELECT id,id,'track_title',1,title,title,1,1,
+			ARRAY(SELECT DISTINCT substring(title FROM i FOR n) FROM generate_series(1,length(title)) i
+				CROSS JOIN (VALUES (1),(2)) gram(n)) FROM tracks`)
+	postgrestest.AnalyzeSchema(t, t.Context(), f.database)
+	if err := textnorm.LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.store.prepareSearchPlan(t.Context(), newSearchPlan("00999", "tracks", "normalized", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hits int
+	if err := f.database.QueryRowContext(t.Context(), "SELECT count(*) FROM ("+plan.pageSQL(false)+") hits", append(plan.args, 50, 0)...).Scan(&hits); err != nil || hits == 0 {
+		t.Fatalf("分页夹具应命中曲目：%d，%v", hits, err)
+	}
+	t.Logf("分页命中 %d 首", hits)
+	for _, pass := range []string{"first", "warm"} {
+		var raw []byte
+		if err := f.database.QueryRowContext(t.Context(), "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+plan.pageSQL(false), append(plan.args, 50, 0)...).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(output, pass+".json"), raw, 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

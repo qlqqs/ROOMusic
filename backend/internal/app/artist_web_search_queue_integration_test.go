@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -150,6 +151,35 @@ func TestPostgreSQLArtistWebSearchOrderedQueue(t *testing.T) {
 	f.noModelRequest(t)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE artist_id IN ($1,$2)`, linked, merged)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE artist_id=$1`, unchanged)
+}
+
+func TestPostgreSQLArtistWebSearchQueueAcrossPages(t *testing.T) {
+	f := newArtistWebSearchFixture(t, "", false, false, nil)
+	f.configureMock(t)
+	const count = 401
+	for i := range count + 1 {
+		f.addNamedRelease(t, fmt.Sprintf("分页艺人 %03d", i))
+	}
+	publishSearch(t, f.application)
+	linked := f.artistID(t, "分页艺人 000")
+	linkArtistMedia(t, f.application, linked, artistMediaMBID)
+	queue := f.queue(t, http.MethodPost)
+	if queue.Total != count || queue.Queued != count {
+		t.Fatalf("全库队列为 %+v，期望 %d 位未对应艺人均等待", queue, count)
+	}
+	b3RequireCount(t, f.application, count, `SELECT count(DISTINCT p.artist_id)
+ FROM curation_pending_items p JOIN artist_profiles a ON a.artist_id=p.artist_id
+ WHERE p.artist_web_generation=$1 AND p.kind='artist_identity' AND p.status='waiting_model'
+   AND p.artist_web_priority=0 AND length(p.input_digest)=64
+   AND a.effective_display_name LIKE '分页艺人 %' AND p.artist_id<>$2
+   AND p.evidence->'names' ? a.effective_display_name
+   AND p.evidence->'albums'->0->>'name'='合成专辑 '||a.effective_display_name`, queue.Generation, linked)
+
+	repeat := f.queue(t, http.MethodPost)
+	if repeat.Generation != queue.Generation || repeat.Total != count || repeat.Queued != count {
+		t.Errorf("重复入队改变了队列，首次 %+v，再次 %+v", queue, repeat)
+	}
+	b3RequireCount(t, f.application, count, `SELECT count(*) FROM curation_pending_items WHERE artist_web_generation=$1`, queue.Generation)
 }
 
 func TestPostgreSQLArtistWebSearchStopResume(t *testing.T) {

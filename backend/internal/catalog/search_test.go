@@ -106,7 +106,7 @@ func TestSearchPlanBoundedCountAndLiteralPatterns(t *testing.T) {
 		pagination := strings.Index(page, "LIMIT $14 OFFSET $15")
 		pageStart := strings.Index(page, ", page AS MATERIALIZED (")
 		sources := strings.Index(page, "page_sources AS MATERIALIZED")
-		if !strings.Contains(page, "title_values AS MATERIALIZED") || !strings.Contains(page, "page AS MATERIALIZED") ||
+		if !strings.Contains(page, "title_values AS NOT MATERIALIZED") || !strings.Contains(page, "page AS MATERIALIZED") ||
 			pagination < 0 || pageStart < 0 || sources < 0 || pagination <= pageStart || pagination >= sources ||
 			!strings.Contains(page, "tier2_page AS MATERIALIZED") {
 			t.Fatalf("ranking must paginate complete entity ranks before retrieving descriptions: %s", page)

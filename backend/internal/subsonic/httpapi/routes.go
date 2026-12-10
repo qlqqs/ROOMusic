@@ -9,20 +9,22 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
 type Handlers struct {
-	indexVersions   indexVersions
-	nowPlaying      nowPlayingStore
-	browse          Browse
-	artworkFlights  singleflight.Group
-	binaryEndpoints map[string]func(http.ResponseWriter, *http.Request) error
-	service         *auth.Service
-	guard           *identity.Guard
-	version         string
-	endpoints       map[string]func(*http.Request) protocol.Response
+	presentTrackCount shortcache.Cache[int64]
+	indexVersions     indexVersions
+	nowPlaying        nowPlayingStore
+	browse            Browse
+	artworkFlights    singleflight.Group
+	binaryEndpoints   map[string]func(http.ResponseWriter, *http.Request) error
+	service           *auth.Service
+	guard             *identity.Guard
+	version           string
+	endpoints         map[string]func(*http.Request) protocol.Response
 }
 
 type userKey struct{}

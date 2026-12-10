@@ -56,7 +56,11 @@ func (s *Service) LookupFavorites(ctx context.Context, userID string, trackIDs, 
 		return FavoriteLookup{}, fmt.Errorf("begin favorite lookup: %w", err)
 	}
 	defer tx.Rollback()
-	result, err := s.lookupFavorites(ctx, tx, userID, tracks, groups, artists)
+	resolved, err := s.resolveLookupArtists(ctx, tx, artists)
+	if err != nil {
+		return FavoriteLookup{}, err
+	}
+	result, err := lookupFavorites(ctx, tx, userID, tracks, groups, artists, resolved)
 	if err != nil {
 		return FavoriteLookup{}, err
 	}
@@ -85,24 +89,32 @@ func (s *Service) LookupBrowseState(ctx context.Context, userID string, trackIDs
 		return RatingLookup{}, FavoriteLookup{}, err
 	}
 	defer tx.Rollback()
-	ratings, err := s.lookupRatings(ctx, tx, userID, tracks, groups, artists)
+	resolved, err := s.resolveLookupArtists(ctx, tx, artists)
 	if err != nil {
 		return RatingLookup{}, FavoriteLookup{}, err
 	}
-	favorites, err := s.lookupFavorites(ctx, tx, userID, tracks, groups, artists)
+	ratings, err := lookupRatings(ctx, tx, userID, tracks, groups, artists, resolved)
+	if err != nil {
+		return RatingLookup{}, FavoriteLookup{}, err
+	}
+	favorites, err := lookupFavorites(ctx, tx, userID, tracks, groups, artists, resolved)
 	if err != nil {
 		return RatingLookup{}, FavoriteLookup{}, err
 	}
 	return ratings, favorites, tx.Commit()
 }
 
-func (s *Service) lookupFavorites(ctx context.Context, tx *sql.Tx, userID string, tracks, groups, artists []string) (FavoriteLookup, error) {
+func (s *Service) resolveLookupArtists(ctx context.Context, tx *sql.Tx, artists []string) (map[string]string, error) {
+	if len(artists) == 0 {
+		return nil, nil
+	}
+	resolved, err := s.artistCatalogFor(tx).ResolveArtists(ctx, artists)
+	return resolved, artistCatalogError(err, false)
+}
+
+func lookupFavorites(ctx context.Context, tx *sql.Tx, userID string, tracks, groups, artists []string, resolved map[string]string) (FavoriteLookup, error) {
 	result := FavoriteLookup{Tracks: []FavoriteTrackStatus{}, Albums: []FavoriteAlbumStatus{}, Artists: []FavoriteArtistStatus{}}
 	if len(artists) > 0 {
-		resolved, err := s.artistCatalogFor(tx).ResolveArtists(ctx, artists)
-		if err != nil {
-			return FavoriteLookup{}, artistCatalogError(err, false)
-		}
 		canonical := make([]string, 0, len(resolved))
 		for _, id := range artists {
 			if target, ok := resolved[id]; ok {

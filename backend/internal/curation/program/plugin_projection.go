@@ -19,6 +19,10 @@ type pluginSources struct {
 
 // 启用的识别插件按来源先后表排列；调整它们的相对顺序会改变版本摘要，触发重新投影。
 func (w *Worker) identificationSources(ctx context.Context) (pluginSources, error) {
+	if snapshot, ok := ctx.Value(projectionRoundKey{}).(pluginSources); ok {
+		return snapshot, nil
+	}
+
 	var p pluginSources
 	ids, err := w.sources.Order(ctx, sources.Identification)
 	if err != nil {

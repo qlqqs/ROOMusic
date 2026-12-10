@@ -25,11 +25,11 @@ var modelTargetKeysSQL = `, origins AS (
  SELECT id,target_id AS release_id FROM items WHERE target_id IS NOT NULL
  UNION SELECT p.id,v::uuid FROM items p CROSS JOIN LATERAL jsonb_array_elements_text(p.members) v WHERE p.kind='local_cleanup'
  UNION SELECT p.id,r.id FROM items p JOIN releases r ON r.id=p.merge_release::uuid
-
- ), ` + catalog.CurationReleaseCreditsCTE("SELECT release_id FROM releases_for_item") + `,
+ ),
  target_keys AS (
  SELECT id,'release/'||release_id::text AS key FROM releases_for_item
- UNION ALL SELECT f.id,'artist/'||c.artist_id::text FROM releases_for_item f JOIN credits c USING(release_id)
+ UNION ALL SELECT f.id,'artist/'||c.artist_id::text FROM releases_for_item f
+ CROSS JOIN LATERAL (WITH ` + catalog.CurationReleaseCreditsCTE("f.release_id") + ` SELECT artist_id FROM credits) c
  UNION ALL SELECT f.id,'name/'||lower(btrim(COALESCE(NULLIF(r.album_artist,''),r.artist)))
  FROM releases_for_item f JOIN releases r ON r.id=f.release_id WHERE COALESCE(NULLIF(r.album_artist,''),r.artist)<>''
  UNION ALL SELECT id,'artist/'||artist_id::text FROM items WHERE artist_id IS NOT NULL

@@ -37,7 +37,7 @@ var batchFeedbackSources = feedbackSources{
 	captureSourceIdentity: true,
 }
 var missingFeedbackSources = feedbackSources{
-	tracks:   `IN (SELECT id FROM scan_feedback_tracks)`,
+	tracks:   `IN (SELECT id FROM scan_missing_ids)`,
 	releases: `IN (SELECT id FROM scan_feedback_releases)`,
 	groups:   `IN (SELECT id FROM scan_feedback_groups)`,
 }

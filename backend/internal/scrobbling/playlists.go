@@ -132,8 +132,13 @@ func (s *Sender) syncPlaylist(ctx context.Context, tx *sql.Tx, a account, token,
 }
 
 func (s *Sender) resolvePlaylistPage(ctx context.Context, tx *sql.Tx, a account, token, id string, p *playlistProgress) error {
-	rows, err := tx.QueryContext(ctx, `SELECT track_id,order_key FROM personal_playlist_items WHERE user_id=$1 AND playlist_id=$2
-		AND ($3::bigint IS NULL OR order_key>$3) ORDER BY order_key LIMIT 100`, a.user, id, p.Cursor)
+	query := `SELECT track_id,order_key FROM personal_playlist_items WHERE user_id=$1 AND playlist_id=$2`
+	args := []any{a.user, id}
+	if p.Cursor != nil {
+		query += " AND order_key>$3"
+		args = append(args, *p.Cursor)
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY order_key LIMIT 100", args...)
 	if err != nil {
 		return err
 	}

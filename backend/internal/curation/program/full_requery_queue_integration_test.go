@@ -103,7 +103,7 @@ func queueRequeryForTest(t *testing.T, f pendingRefreshFixture, scope string, st
 
 func assertRequeryRemaining(t *testing.T, f pendingRefreshFixture, stamp *time.Time, want int) {
 	t.Helper()
-	count, err := f.writer.RequeryRemaining(t.Context(), stamp)
+	count, err := curation.RequeryRemaining(t.Context(), f.db, stamp)
 	requirePendingRefreshOK(t, err)
 	if count != want {
 		t.Fatalf("RequeryRemaining(%v) = %d，期望 %d", stamp, count, want)

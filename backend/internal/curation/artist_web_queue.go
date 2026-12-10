@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -39,21 +40,29 @@ func ArtistWebActor(ctx context.Context) string {
 	return actor
 }
 
-// 读取身份用的本地事实；排序和摘要都使用有效署名与可见发行。
-func artistWebInputs(artist string) string {
-	family := catalog.ArtistMediaFamilyCTE
-	if artist != "" {
-		family = catalog.ArtistMediaFamilyForIDsCTE("NULLIF($1,'')::uuid")
-	}
-	return `WITH ` + family + `, visible AS (` + catalog.VisibleReleaseIDsSQL + `),
-credited AS (
- SELECT DISTINCT f.canonical_id artist, v.id release, c.track_id, (c.track_id IS NOT NULL)::int priority
+const artistWebCreditRows = `SELECT DISTINCT f.canonical_id artist, v.id release, c.track_id, (c.track_id IS NOT NULL)::int priority
  FROM artist_effective_credits c JOIN artist_media_family f USING(artist_id) ` + catalog.CurationCreditJoins + `
  LEFT JOIN tracks t ON t.id=c.track_id LEFT JOIN media m ON m.id=t.medium_id
  JOIN visible v ON v.id=coalesce(m.release_id,c.release_id)
  WHERE c.role IN ` + PrimaryArtistRolesSQL + ` AND ` + catalog.UsableCurationCredit + `
  AND (c.track_id IS NULL OR t.source_status='present')
- AND ($1='' OR f.canonical_id=NULLIF($1,'')::uuid)
+`
+
+const artistWebUnlinked = `NOT EXISTS(SELECT FROM artist_media_family f JOIN external_links l ON l.object_id=f.artist_id
+ WHERE f.canonical_id=a.artist AND l.object_type='artist' AND l.source='musicbrainz')`
+
+// 全库先按有效身份取得有可见主署名且尚无对应的艺人。摘要仅在随后的小页内计算。
+var artistWebCandidateIDs = `WITH candidates AS (
+ SELECT DISTINCT c.artist_id AS artist FROM (` + catalog.VisibleReleaseIDsSQL + `) v CROSS JOIN LATERAL (
+   WITH ` + catalog.CurationReleaseCreditsCTE("v.id") + ` SELECT artist_id FROM credits
+ ) c
+) SELECT candidate.artist FROM candidates candidate WHERE (
+ WITH ` + catalog.ArtistMediaFamilyForIDsCTE("candidate.artist") + ` SELECT ` + artistWebUnlinked + ` FROM (SELECT candidate.artist) a
+) ORDER BY candidate.artist`
+
+// 每页按家族索引取署名，发行排序和证据共用该页的署名。
+var artistWebInputsForIDs = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("SELECT unnest($1::uuid[])") + `, visible AS (` + catalog.VisibleReleaseIDsSQL + `),
+ credited AS (` + artistWebCreditRows + `
 ), albums AS (
  SELECT c.artist,r.id,r.title,r.year,min(c.priority) priority,curation_release_file_digest(r.id) files,
  (SELECT jsonb_agg(jsonb_build_array(t.id,t.title,t.duration_seconds,t.disc_number,t.position) ORDER BY t.id)
@@ -68,12 +77,10 @@ credited AS (
  'tracks',ARRAY(SELECT DISTINCT t.title FROM credited c JOIN media m ON m.release_id=c.release JOIN track_effective t ON t.medium_id=m.id
  WHERE c.artist=a.artist AND t.source_status='present' AND (c.track_id IS NULL OR c.track_id=t.id) ORDER BY t.title LIMIT 12)) evidence,
  jsonb_agg(jsonb_build_array(a.id,a.files,a.tracks) ORDER BY a.id) baseline
- FROM albums a WHERE NOT EXISTS(SELECT FROM artist_media_family f JOIN external_links l ON l.object_id=f.artist_id
- WHERE f.canonical_id=a.artist AND l.object_type='artist' AND l.source='musicbrainz') GROUP BY a.artist
+ FROM albums a WHERE ` + artistWebUnlinked + ` GROUP BY a.artist
 ) SELECT artist,priority,evidence,encode(sha256(convert_to(jsonb_build_array(artist,$2::int,evidence,baseline,
  (SELECT jsonb_build_array(search_source,searxng_url,search_key_last_four) FROM steward_user_settings WHERE user_id=$3))::text,'UTF8')),'hex')
  FROM inputs ORDER BY priority,artist`
-}
 
 func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -103,59 +110,50 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 	if !pending {
 		gen++
 	}
-	rows, err := tx.QueryContext(ctx, artistWebInputs(artist), artist, ArtistWebRuleVersion, actor)
-	if err != nil {
-		return err
-	}
-	type entry struct {
-		p        PendingItem
-		priority int
-	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		err = rows.Scan(&e.p.ArtistID, &e.priority, &e.p.Evidence, &e.p.InputDigest)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		entries = append(entries, e)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	if artist != "" && len(entries) == 0 {
-		var linked bool
-		err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT EXISTS(SELECT FROM media_links WHERE source='musicbrainz')`, artist).Scan(&linked)
+	ids := []string{artist}
+	if artist == "" {
+		ids, err = modelStrings(tx.QueryContext(ctx, artistWebCandidateIDs))
 		if err != nil {
 			return err
 		}
-		if linked {
-			return operations.Conflict("artist_already_linked", i18n.T("艺人已有 MusicBrainz 对应。", "The artist already has a MusicBrainz match."))
-		}
-		return operations.Conflict("artist_out_of_scope", i18n.T("此艺人没有以主要艺人身份署名的在库内容。", "This artist has no primary artist credits for content in the library."))
 	}
 	added := false
-	for _, e := range entries {
-		p := e.p
-		var skip bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p WHERE p.artist_id=$1 AND p.kind='artist_identity' AND
+	for page := range slices.Chunk(ids, 200) {
+		entries, err := artistWebPage(ctx, tx, page, actor)
+		if err != nil {
+			return err
+		}
+		if artist != "" && len(entries) == 0 {
+			var linked bool
+			err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT EXISTS(SELECT FROM media_links WHERE source='musicbrainz')`, artist).Scan(&linked)
+			if err != nil {
+				return err
+			}
+			if linked {
+				return operations.Conflict("artist_already_linked", i18n.T("艺人已有 MusicBrainz 对应。", "The artist already has a MusicBrainz match."))
+			}
+			return operations.Conflict("artist_out_of_scope", i18n.T("此艺人没有以主要艺人身份署名的在库内容。", "This artist has no primary artist credits for content in the library."))
+		}
+		for _, e := range entries {
+			p := e.p
+			var skip bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p WHERE p.artist_id=$1 AND p.kind='artist_identity' AND
   ((p.input_digest=$2 AND p.artist_web_generation IS NOT NULL AND p.resolution IS DISTINCT FROM 'input_changed') OR p.status='in_progress' OR EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status IN ('open','accepting') AND (p.artist_web_generation IS NULL OR p.input_digest=$2))))`, p.ArtistID, p.InputDigest).Scan(&skip)
-		if err != nil {
-			return err
-		}
-		if skip {
-			continue
-		}
-		added = true
-		p.TargetType, p.Kind, p.RuleVersion = "artist", "artist_identity", ArtistWebRuleVersion
-		if err = UpsertPendingItem(ctx, tx, p); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_generation=$2,artist_web_priority=$3,artist_web_actor=$4,item_tool_calls=0,item_tokens=0,attempts=0,next_attempt_at=NULL WHERE artist_id=$1 AND status='waiting_model' AND kind='artist_identity'`, p.ArtistID, gen, e.priority, actor)
-		if err != nil {
-			return err
+			if err != nil {
+				return err
+			}
+			if skip {
+				continue
+			}
+			added = true
+			p.TargetType, p.Kind, p.RuleVersion = "artist", "artist_identity", ArtistWebRuleVersion
+			if err = UpsertPendingItem(ctx, tx, p); err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_generation=$2,artist_web_priority=$3,artist_web_actor=$4,item_tool_calls=0,item_tokens=0,attempts=0,next_attempt_at=NULL WHERE artist_id=$1 AND status='waiting_model' AND kind='artist_identity'`, p.ArtistID, gen, e.priority, actor)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE artist_web_generation=$1 AND artist_web_suspended AND ($2='' OR artist_id=NULLIF($2,'')::uuid)`, gen, artist); err != nil {
@@ -171,6 +169,29 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 	}
 	return tx.Commit()
 }
+
+type artistWebEntry struct {
+	p        PendingItem
+	priority int
+}
+
+func artistWebPage(ctx context.Context, tx *sql.Tx, ids []string, actor string) ([]artistWebEntry, error) {
+	rows, err := tx.QueryContext(ctx, artistWebInputsForIDs, ids, ArtistWebRuleVersion, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []artistWebEntry
+	for rows.Next() {
+		var e artistWebEntry
+		if err := rows.Scan(&e.p.ArtistID, &e.priority, &e.p.Evidence, &e.p.InputDigest); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}
+
 func (w *Writer) StopArtistWeb(ctx context.Context) error {
 	_, err := w.db.ExecContext(ctx, `WITH stopped AS (UPDATE curation_artist_web_queue SET state='stopped',stopped_at=now() WHERE state='running' RETURNING generation)
  UPDATE curation_pending_items p SET artist_web_suspended=true FROM stopped WHERE p.artist_web_generation=stopped.generation AND p.status IN ('waiting_model','waiting_route','in_progress')`)
@@ -238,7 +259,7 @@ func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingIte
 	var id, digest string
 	var priority int
 	var evidence []byte
-	err := q.QueryRowContext(ctx, artistWebInputs(item.ArtistID), item.ArtistID, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
+	err := q.QueryRowContext(ctx, artistWebInputsForIDs, []string{item.ArtistID}, ArtistWebRuleVersion, actor).Scan(&id, &priority, &evidence, &digest)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && digest != item.InputDigest {
 		return operations.Conflict("item_stale", i18n.T("艺人署名或专辑证据已变化。", "The artist credits or album evidence have changed."))
 	}

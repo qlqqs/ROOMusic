@@ -225,6 +225,8 @@ complete and successful.
 
 0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
 
+模型和启用者设置改变时，语句级触发器只递增 `catalog_attention_refresh_requests.generation`。目录来源排序维护循环每次另开一个事务调用 `catalog_refresh_attention_page()`。后台以 `SKIP LOCKED` 锁定独立的进度行，每页按发行 UUID 升序刷新最多 500 张，提交时保存代次和游标。设置写者可在一页执行期间登记新代次，下一页从头开始。读取继续使用已提交的关注项。
+
 往返由 `backend/internal/platform/postgres/migrations_rollback_integration_test.go` 覆盖。字段和用途见[后台音频分析合同](./audio-analysis-contracts.md)、[播放历史合同](./listening-contracts.md)与[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 
 #### 4. 校验与错误矩阵

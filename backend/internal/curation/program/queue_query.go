@@ -144,12 +144,6 @@ func (w *Worker) queueCounts(ctx context.Context, subject string) (remaining, re
 	return
 }
 
-func (w *Worker) hasHigherIdentity(ctx context.Context, now time.Time) (bool, error) {
-	var high bool
-	err := w.queryQueueCandidates(ctx, "release", now, `SELECT EXISTS (SELECT FROM candidates WHERE stable AND due AND rank<4)`).Scan(&high)
-	return high, err
-}
-
 func (w *Worker) acknowledgeQueueItem(ctx context.Context, item queueItem) error {
 	if item.Subject == "fingerprint" {
 		return nil

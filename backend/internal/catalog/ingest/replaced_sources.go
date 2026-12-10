@@ -86,12 +86,11 @@ func protectLateReplacements(ctx context.Context, tx *sql.Tx, scanID, rootID str
 }
 
 // cleanupReplacedSources 在成功扫描的终态事务中，只从实际删除的曲目向上收集空发行及组。
-func cleanupReplacedSources(ctx context.Context, tx *sql.Tx, rootIDs []string, directories []byte) error {
+func cleanupReplacedSources(ctx context.Context, tx *sql.Tx, scope scanTrackScope) error {
 	result, err := tx.ExecContext(ctx, `CREATE TEMP TABLE replaced_sources ON COMMIT DROP AS
-		SELECT t.id AS track_id, m.release_id, r.group_id
-		FROM replaced_missing_sources replaced JOIN tracks t ON t.id=replaced.id JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
-		WHERE t.source_root_id=ANY($1::uuid[])
-		AND `+directoryCoveredSQL("$2", "t.source_root_id", TrackDirectorySQL), rootIDs, directories)
+		WITH candidates AS NOT MATERIALIZED (SELECT * FROM scan_replaced_tracks), covered AS (`+scopedTrackRowsSQL+`)
+		SELECT c.id AS track_id,m.release_id,r.group_id FROM covered c
+		JOIN media m ON m.id=c.medium_id JOIN releases r ON r.id=m.release_id`, scope.wholeRoots, scope.roots, scope.directories)
 	if err != nil {
 		return err
 	}

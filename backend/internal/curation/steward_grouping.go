@@ -37,6 +37,8 @@ type GroupingRelease struct {
 	Title string `json:"title"`
 }
 
+const allMembersStableSQL = `NOT EXISTS(SELECT FROM unnest($1::uuid[]) member(id) WHERE NOT EXISTS(SELECT FROM curation_stable_releases r WHERE r.id=member.id))`
+
 func (in *StewardGrouping) normalize() error {
 	if !uuid.Valid(in.RootID) {
 		return operations.Invalid("invalid_input", i18n.T("根目录 ID 无效", "The library root ID is invalid"))
@@ -116,7 +118,7 @@ func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []g
 		return a, nil, err
 	}
 	var stable bool
-	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT unnest($1::uuid[]) EXCEPT SELECT id FROM curation_stable_releases)`, a.ReleaseIDs).Scan(&stable); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT `+allMembersStableSQL, a.ReleaseIDs).Scan(&stable); err != nil {
 		return a, nil, err
 	}
 	if !stable {

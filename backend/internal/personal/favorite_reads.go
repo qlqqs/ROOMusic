@@ -157,6 +157,32 @@ func (s *Service) FavoriteAlbums(ctx context.Context, userID string, page Page) 
 	return result, nil
 }
 
+// VisibleFavoriteAlbumIDs 按收藏顺序返回可见专辑的一页，偏移只计有在场曲目的组。
+func (s *Service) VisibleFavoriteAlbumIDs(ctx context.Context, userID string, limit, offset int) ([]string, error) {
+	if offset < 0 || limit < 0 || limit > 500 {
+		return nil, ErrInvalidInput
+	}
+	if limit == 0 {
+		return []string{}, nil
+	}
+	rows, err := s.database.QueryContext(ctx, `SELECT f.group_id FROM favorite_albums f
+		WHERE f.user_id=$1 AND f.group_id IN (`+catalog.VisibleReleaseGroupIDsSQL+`)
+		ORDER BY f.created_at DESC,f.group_id LIMIT $2 OFFSET $3`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]string, 0, limit)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func readFavoriteAlbumRefs(ctx context.Context, tx *sql.Tx, userID string, size int, offset int64) ([]favoriteAlbumRef, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT group_id::text,created_at,saved_title,saved_artist FROM favorite_albums WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_albums.group_id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
 	if err != nil {

@@ -216,11 +216,14 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 				}
 			}
 		}
-		rows, err := db.QueryContext(ctx, `WITH refs AS (
-			SELECT DISTINCT regexp_replace(cue_sheet_path,'(^|/)[^/]*$','') AS sheet,
-			regexp_replace(coalesce(cue_parent_relative_path,relative_path),'(^|/)[^/]*$','') AS parent
-			FROM tracks WHERE source_root_id=$1::uuid AND source_status='present' AND cue_sheet_path IS NOT NULL
-		) SELECT sheet FROM refs WHERE parent=ANY($2::text[]) UNION SELECT parent FROM refs WHERE sheet=ANY($2::text[]) UNION SELECT unnest(`+ingest.GroupingScanDirectoriesSQL("g.directories")+`) FROM local_model_groupings g
+		rows, err := db.QueryContext(ctx, `WITH dirs AS (SELECT unnest($2::text[]) AS directory),
+			refs AS NOT MATERIALIZED (
+				SELECT scan_path_directory(sheet_path) AS sheet,
+					scan_path_directory(audio_path) AS parent
+				FROM scan_track_paths WHERE root_id=$1::uuid AND sheet_path IS NOT NULL
+			)
+			SELECT sheet FROM dirs JOIN refs ON scan_same_directory(parent,dirs.directory)
+			UNION SELECT parent FROM dirs JOIN refs ON scan_same_directory(sheet,dirs.directory) UNION SELECT unnest(`+ingest.GroupingScanDirectoriesSQL("g.directories")+`) FROM local_model_groupings g
 			WHERE g.root_id=$1 AND `+ingest.GroupingScanDirectoriesSQL("g.directories")+` && $2::text[]`, root.ID, batch)
 		if err != nil {
 			return nil, err

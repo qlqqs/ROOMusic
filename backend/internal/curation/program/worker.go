@@ -129,7 +129,13 @@ func failureCode(err error) string {
 	return ""
 }
 
+// 投影和同一轮派工复用已读取的识别插件。执行中的写入仍逐次检查暂停和发行稳定性。
+type projectionRoundKey struct{}
+
 func (w *Worker) ready(ctx context.Context) error {
+	if _, ok := ctx.Value(projectionRoundKey{}).(pluginSources); ok && currentAttempt(ctx) == nil {
+		return ctx.Err()
+	}
 	settings, err := w.writer.Settings(ctx)
 	if err != nil {
 		return err

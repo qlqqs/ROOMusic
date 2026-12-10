@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 )
 
-// RunExternalOrderRefresh 按批处理识别先后变更标记，投影与标记删除同事务提交。
+// RunExternalOrderRefresh 轮流处理外部来源排序和关注项刷新，每类各提交一页。
 func RunExternalOrderRefresh(ctx context.Context, db *sql.DB, logger *slog.Logger) {
 	for ctx.Err() == nil {
 		worked, err := refreshExternalOrderBatch(ctx, db)
@@ -20,8 +20,12 @@ func RunExternalOrderRefresh(ctx context.Context, db *sql.DB, logger *slog.Logge
 		if err != nil {
 			logger.ErrorContext(ctx, "外部来源排序投影刷新失败", "event", "catalog_external_order_refresh_failed", "module", "catalog", "error", err)
 		}
+		var attention bool
+		if err := db.QueryRowContext(ctx, `SELECT catalog_refresh_attention_page()`).Scan(&attention); err != nil && ctx.Err() == nil {
+			logger.ErrorContext(ctx, "关注项分批刷新失败", "event", "catalog_attention_refresh_failed", "module", "catalog", "error", err)
+		}
 		delay := time.Second
-		if worked {
+		if worked || attention {
 			delay = 50 * time.Millisecond
 		}
 		if wait(ctx, delay) != nil {

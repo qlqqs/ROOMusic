@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -10,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/playback"
+	subsonicapi "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
@@ -108,6 +112,89 @@ func TestPostgreSQLSubsonicStreamDeviceLifecycle(t *testing.T) {
 	if newDevice.DeviceID == device.DeviceID || newDevice.ZoneID == device.ZoneID || jukeboxSnapshotZone(c, newDevice.ZoneID).Settings != defaults {
 		t.Fatal("同名客户端重新登记后未取得新设备、播放区和默认设置")
 	}
+}
+
+func TestPostgreSQLSubsonicStreamThrottlesDeviceHeartbeat(t *testing.T) {
+	f := newSubsonicStreamFixture(t)
+	a := f.integrationTestApplication
+	setSubsonicEnabled(t, a, &f.user, true)
+	clock := &zonesSampleClock{now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
+	service := zones.NewService(a.database, zones.Options{TempDir: a.dataDirectory, Now: clock.Now})
+	t.Cleanup(service.Close)
+	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{
+		Zones: service, Catalog: catalog.NewStore(a.database), Playback: playback.NewService(a.database, nil),
+	})
+	source := streamFixtureBytes(t, "flac-16-44100.flac")
+	id := f.track(t, playbackTrackSpec{relative: "heartbeat.flac", content: source, bitDepth: 16, sampleRate: 44100, channels: 2}, 3)
+	requireSubsonicOK(t, requestSubsonic(a, http.MethodGet, "ping", subsonicParameters(subsonicAdmin, subsonicPassword, "plain")))
+	var device, zone string
+	if err := a.database.QueryRow(`SELECT d.id,z.id FROM playback_devices d JOIN playback_zones z ON z.device_id=d.id
+		WHERE d.user_id=$1 AND d.kind='subsonic'`, f.user.id).Scan(&device, &zone); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, a, `CREATE TABLE test_device_updates(device_id uuid NOT NULL);
+		CREATE FUNCTION test_device_updated() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN INSERT INTO test_device_updates VALUES (NEW.id); RETURN NEW; END $$;
+		CREATE TRIGGER test_device_updated AFTER UPDATE ON playback_devices FOR EACH ROW EXECUTE FUNCTION test_device_updated()`)
+	stream := func() {
+		t.Helper()
+		params := subsonicParameters(subsonicAdmin, subsonicPassword, "plain")
+		params.Set("id", id)
+		params.Set("format", "raw")
+		got := requestSubsonic(a, http.MethodGet, "stream", params)
+		if got.Code != http.StatusOK || !bytes.Equal(got.Body.Bytes(), source) {
+			t.Fatalf("取流响应 HTTP %d，类型 %q，长度 %d，期望原始 FLAC", got.Code, got.Header().Get("Content-Type"), got.Body.Len())
+		}
+	}
+	requireHeartbeat := func(want time.Time, writes int) {
+		t.Helper()
+		var got time.Time
+		if err := a.database.QueryRow(`SELECT last_seen_at FROM playback_devices WHERE id=$1`, device).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if n := countRows(t, a, `SELECT count(*) FROM test_device_updates WHERE device_id=$1`, device); n != writes || !got.Equal(want) {
+			t.Fatalf("设备心跳为 %v，写入 %d 次，期望 %v、%d 次", got, n, want, writes)
+		}
+	}
+	clock.Advance(61 * time.Second)
+	stream()
+	first := clock.Now()
+	requireHeartbeat(first, 1)
+	browser, err := service.RegisterDevice(t.Context(), f.user.id, zones.RegisterDeviceInput{Name: "合成浏览器", Kind: "browser", Volume: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(30 * time.Second)
+	stream()
+	requireHeartbeat(first, 1)
+	leveling := "album"
+	if _, err := service.Command(t.Context(), f.user.id, zone, zones.Command{
+		Command: "set_settings", Settings: zones.SettingsPatch{Leveling: &leveling},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, a, `SELECT count(*) FROM playback_zones WHERE id=$1 AND leveling='album'`, zone); n != 1 {
+		t.Fatal("限频期间的 Subsonic 播放区设置未写入")
+	}
+	// Subsonic 设备禁用音量控制。用同一服务的浏览器设备验证其他设备字段照常写入。
+	if _, err := service.SetVolume(t.Context(), f.user.id, browser.Device.DeviceID, 0.5, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, a, `SELECT count(*) FROM playback_devices d JOIN test_device_updates u ON u.device_id=d.id
+		WHERE d.id=$1 AND d.volume=0.5`, browser.Device.DeviceID); n != 1 {
+		t.Fatalf("浏览器设备的音量更新记录数为 %d，期望 1 次", n)
+	}
+	clock.Advance(31 * time.Second)
+	stream()
+	second := clock.Now()
+	requireHeartbeat(second, 2)
+
+	mustExec(t, a, `UPDATE playback_zones SET archived=true WHERE id=$1`, zone)
+	clock.Advance(time.Second)
+	if err := service.TouchClientDevice(t.Context(), f.user.id, device); !errors.Is(err, zones.ErrNotFound) {
+		t.Fatalf("归档区域的设备返回 %v，期望 %v", err, zones.ErrNotFound)
+	}
+	requireHeartbeat(second, 2)
 }
 
 func TestPostgreSQLSubsonicStreamClientNames(t *testing.T) {

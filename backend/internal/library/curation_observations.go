@@ -127,8 +127,26 @@ func (f *scanFeedback) rememberCoveredReleases(ctx context.Context, coverage sca
 	if coverage == nil {
 		return nil
 	}
-	rows, err := f.executor.QueryContext(ctx, `SELECT DISTINCT release_id::text FROM curation_scan_files
-	WHERE ($1::jsonb->root_id::text) ? regexp_replace(path,'(^|/)[^/]*$','')`, coverage.json())
+	var roots, dirs []string
+	for root, directories := range coverage {
+		for _, dir := range directories {
+			roots = append(roots, root)
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) == 0 {
+		return nil
+	}
+	rows, err := f.executor.QueryContext(ctx, `WITH dirs AS (
+		SELECT * FROM unnest($1::uuid[],$2::text[]) d(root_id,directory)
+	), media_in_scope AS (
+		SELECT t.medium_id FROM dirs d JOIN scan_track_paths t ON t.root_id=d.root_id
+			AND scan_same_directory(scan_path_directory(t.audio_path),d.directory)
+		UNION
+		SELECT t.medium_id FROM dirs d JOIN scan_track_paths t ON t.root_id=d.root_id
+			AND t.sheet_path IS NOT NULL AND scan_same_directory(scan_path_directory(t.sheet_path),d.directory)
+	)
+	SELECT DISTINCT m.release_id::text FROM media_in_scope s JOIN media m ON m.id=s.medium_id`, roots, dirs)
 	if err != nil {
 		return err
 	}

@@ -286,6 +286,12 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 	}
 	ab, ac, bc := [2]string{a, b}, [2]string{a, c}, [2]string{b, c}
 	pairs(ab, ac, bc)
+	t.Run("非法艺人编号抑制记录保持未匹配", func(t *testing.T) {
+		mustExec(t, f.app, `INSERT INTO curation_suppressions(target_type,target_id,subject,value_hash,value,created_by)
+ SELECT 'artist',$1,'artist_merge',invalid,jsonb_build_object('artist_id',invalid),$2
+ FROM unnest(ARRAY['invalid-uuid',' '||$3::text]) invalid`, a, f.admin.id, b)
+		pairs(ab, ac, bc)
+	})
 	// 旧名字键忽略也抑制同一外部艺人，另外两对仍留在列表。
 	mustExec(t, f.app, `INSERT INTO artist_candidate_ignores(left_key_id,right_key_id,operation_id) VALUES($1,$2,$3)`, f.key(a), f.key(b), originalMerge)
 	pairs(ac, bc)

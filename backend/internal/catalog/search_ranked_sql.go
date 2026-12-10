@@ -18,7 +18,7 @@ func (p searchPlan) normalizedPageSQL(attention bool) string {
 	if p.kind == "tracks" {
 		subjectKind = "track"
 	}
-	query := `WITH title_values AS MATERIALIZED (
+	query := `WITH title_values AS NOT MATERIALIZED (
  SELECT subject_id,search_title FROM catalog_projection_subject_state
  WHERE subject_kind='` + subjectKind + `' AND search_applied_generation=$7
  ), ` + strings.Join(stages, ", ") + `, page AS MATERIALIZED (

@@ -278,7 +278,7 @@ func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (i
 	case "corrections":
 		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_correction_scopes WHERE status IN ('waiting','in_progress') OR run_id IS NOT NULL OR redo_requested_at=$1`, row.stamp).Scan(&n)
 	case "query":
-		return requeryRemaining(ctx, tx, row.stamp)
+		return RequeryRemaining(ctx, tx, row.stamp)
 	case "judgement":
 		if row.Reset != nil {
 			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL`, row.StartedAt).Scan(&n)

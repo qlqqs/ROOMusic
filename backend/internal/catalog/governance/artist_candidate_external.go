@@ -18,7 +18,9 @@ const sameExternalPairsSQL = visibleCandidateArtistsSQL + `, links AS (
 ), separated(first_id,second_id) AS (
  SELECT least(coalesce(lo.redirect_artist_id,s.target_id),coalesce(ro.redirect_artist_id,b.id)),
  greatest(coalesce(lo.redirect_artist_id,s.target_id),coalesce(ro.redirect_artist_id,b.id))
- FROM curation_suppressions s JOIN artists b ON b.id::text=s.value->>'artist_id'
+ FROM curation_suppressions s JOIN artists b ON b.id=CASE
+ WHEN s.value->>'artist_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ THEN (s.value->>'artist_id')::uuid END
  LEFT JOIN artist_overrides lo ON lo.artist_id=s.target_id LEFT JOIN artist_overrides ro ON ro.artist_id=b.id
  WHERE s.target_type='artist' AND s.subject='artist_merge'
  UNION ALL
