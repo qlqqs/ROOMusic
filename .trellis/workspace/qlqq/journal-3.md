@@ -449,3 +449,44 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Next Steps
 
 - 部署后跑修正层 fill-trial 对比 token 用量；推送待用户
+
+
+## Session 133: 整理链与数据库优化遗留项补齐
+<!-- trellis-session: v=2 fp=a03cee0418ce9477 -->
+
+**Date**: 2026-12-10
+**Task**: 整理链与数据库优化遗留项补齐
+**Branch**: `main`
+
+### Summary
+
+按研究文档补齐遗留项：扫描收尾持锁收窄（K1–K8，0180）、整理层遗留（C1–C10，0181）、读取路径低影响项（E1–E8）；修复收件箱样本夹具艺人署名；合入本地 main 并同步样本
+
+### Main Changes
+
+- 0180 目录摘要索引，不为 observed_at 建索引以保 HOT
+- 0181 模型设置后关注项后台每页 500 张刷新
+- C2 插件顺序快照改为每轮读取一次
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2e27e08c` | perf(scan): 扫描收尾持锁收窄：目录摘要索引、缺失集合只算一次与空集提前返回 |
+| `4be46b8d` | perf(curation): 整理层遗留：模型设置后关注项后台分批刷新、轮内复用就绪与插件顺序、艺人查询走索引 |
+| `7b04e575` | test(inbox): 已修正样本夹具先建立艺人署名 |
+| `01cb492c` | Merge branches 'qlqqs/read-leftovers', 'qlqqs/scan-lock-trim', 'qlqqs/curation-leftovers' and 'qlqqs/inbox-artist-refs' |
+| `b6412361` | test(api): 迁移 0180、0181 合入后同步诊断与恢复预览样本版本号 |
+| `d5f984db` | docs(spec): 登记迁移 0180、0181，补充不为扫描观察时间建索引的反模式 |
+
+### Testing
+
+- [OK] 三子任务实现与测试代理分开，各自定向集成通过；合入后三个样本集成、前端契约、依赖门禁通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 推送（需用户）；部署含迁移 0176–0181；清理任务分支与工作树
