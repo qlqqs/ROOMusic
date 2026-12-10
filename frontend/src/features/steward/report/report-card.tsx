@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Bug, Check, ChevronRight, CircleCheck, CircleDot, CircleHelp, Copy, ExternalLink, Globe, RefreshCw, Server, SquareArrowOutUpRight, TriangleAlert, Wrench, X } from "lucide-react";
+import { Bug, Check, ChevronRight, CircleCheck, CircleDot, CircleHelp, Copy, ExternalLink, Globe, RefreshCw, Search, Server, SquareArrowOutUpRight, TriangleAlert, Wrench, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, useMutationToast, useTooltip } from "../../../shared/ui";
@@ -216,7 +216,7 @@ type ReportCardProps = {
 /**
  * 问题报告卡片（对话里与待处理页共用）。程序问题逐栏列出将要公开的内容，右上角“将公开”、复制完整内容与“不提交”，
  * 底部“在 GitHub 上提交”打开预填好的新建问题页；环境问题附修复方案或处理步骤，底部的按钮把一句话填进调查对话的输入框；
- * 查不出的只有经过与证据。还没处理时顶边金线。
+ * 查不出的列经过与证据，底部可关闭或“继续调查”（同样把一句话填进调查对话）。还没处理时顶边金线。
  */
 export function ReportCard({ report: snapshot, onChanged }: ReportCardProps) {
   const m = useMessages(stewardMessages);
@@ -290,6 +290,20 @@ export function ReportCard({ report: snapshot, onChanged }: ReportCardProps) {
         >
           {inApp ? m.rpApplyFix : m.rpRecheck}
         </Button>
+      </>
+    );
+  } else if (verdict === "undetermined") {
+    foot = (
+      <>
+        <span className={styles.grow} />
+        <Button busy={busy} onClick={() => closed.mutate()}>
+          {m.rpCloseReport}
+        </Button>
+        {conversation === null ? null : (
+          <Button variant="primary" icon={<Search size={16} />} tooltip={m.rpInvestigateTip} onClick={() => followUp(m.rpInvestigateMessage)}>
+            {m.rpInvestigate}
+          </Button>
+        )}
       </>
     );
   }

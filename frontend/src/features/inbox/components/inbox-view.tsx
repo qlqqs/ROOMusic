@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CircleCheck, MousePointerClick } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bug, CircleCheck, MousePointerClick } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -75,9 +75,11 @@ function RowCover({ item }: { item: InboxItemDTO }) {
   if (item.kind === "release") return <Cover artwork={item.release.artwork} title={item.release.title} variant="thumb" size={40} />;
   if (item.kind === "claim") return <Cover artwork={null} title={item.claim.release.title} variant="thumb" size={40} />;
   if (item.kind === "report") {
+    // 列表里查不出的也用虫子（灰色），与“报告”分类的图标一致；卡片标题仍用问号区分结论。
+    const undetermined = (item.report.verdict ?? "undetermined") === "undetermined";
     return (
       <span className={styles.reportIcon} data-verdict={item.report.verdict ?? undefined}>
-        <ReportIcon report={item.report} size={20} />
+        {undetermined ? <Bug size={20} aria-hidden="true" /> : <ReportIcon report={item.report} size={20} />}
       </span>
     );
   }

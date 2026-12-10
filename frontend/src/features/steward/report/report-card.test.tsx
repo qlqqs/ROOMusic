@@ -138,12 +138,44 @@ describe("环境问题", () => {
   });
 });
 
-it("查不出：只有经过与证据，可以关闭", async () => {
-  show(reportOf({ verdict: "undetermined" }, { what_happened: "已查过：日志\n还缺少：出错时的网络状态", duplicates: [] }));
-  expect(screen.getByText(/还缺少/)).toBeTruthy();
-  expect(screen.queryByText("诊断信息")).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "关闭" }));
-  expect(closed.mutate).toHaveBeenCalledTimes(1);
+describe("查不出", () => {
+  const undetermined = (overrides: Partial<ReportDTO> = {}) =>
+    reportOf({ verdict: "undetermined", ...overrides }, { what_happened: "已查过：日志\n还缺少：出错时的网络状态", duplicates: [] });
+
+  it("只有经过与证据，可以关闭", async () => {
+    show(undetermined());
+    expect(screen.getByText(/还缺少/)).toBeTruthy();
+    expect(screen.queryByText("诊断信息")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(closed.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("底部关闭报告", async () => {
+    show(undetermined());
+    await userEvent.click(screen.getByRole("button", { name: "关闭报告" }));
+    expect(closed.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("继续调查把请求填进调查对话", async () => {
+    show(undetermined());
+    await userEvent.click(screen.getByRole("button", { name: "继续调查" }));
+    expect(draftOf(conversation)).toBe("请接着调查这个问题，补齐报告里还缺的信息。");
+    expect(navigate).toHaveBeenCalledWith({ to: "/steward/$conversationId", params: { conversationId: conversation } });
+    expect(closed.mutate).not.toHaveBeenCalled();
+  });
+
+  it("没有调查对话时只能关闭", () => {
+    show(undetermined({ conversation_id: null }));
+    expect(screen.getByRole("button", { name: "关闭报告" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "继续调查" })).toBeNull();
+  });
+
+  it("已关闭的没有关闭报告与继续调查", () => {
+    show(undetermined({ state: "closed", closed_at: "2026-12-07T07:00:00Z" }));
+    expect(screen.getByText("已关闭")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "关闭报告" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "继续调查" })).toBeNull();
+  });
 });
 
 describe("修改的写法", () => {
