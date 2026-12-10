@@ -222,6 +222,8 @@ complete and successful.
 | `0177_catalog_query_indexes` | 补齐操作子表、曲目引用等外键索引与查询索引；修正值视图直接输出发行编号；`track_effective` 不聚合歌词；六个关注项来源改为语句级触发器 | 删除新增索引，恢复 0176 的视图、触发器与刷新函数 |
 | `0178_queue_projection_indexes` | 增加人工请求队列、操作回溯（无批次与非程序批次）与已完成扫描时间的部分索引 | 删除这四个索引 |
 | `0179_read_background` | 加入读取版本与提交发布触发器、队列分类版本、合并巡检记录、待办运行标识及索引 | 删除本版派生数据、版本机制与索引，保留业务记录 |
+| `0180_scan_directories` | 目录函数 `scan_path_directory`/`scan_track_directory`/`scan_same_directory`，曲目音频、sheet、扫描目录与缺失目录的 md5 摘要部分索引，`scan_track_paths`、`scan_replaced_tracks` 视图（替代者须已绑定身份） | 删除新增函数、索引与视图，恢复 0179 的两个视图和音频目录索引 |
+| `0181_attention_refresh` | 关注项全库刷新请求代次与进度表、`catalog_refresh_attention_page()`；模型设置语句级触发器只递增代次，停用旧 BEFORE 触发器 | 补齐未完成的刷新，恢复原触发器，删除两表与分页函数 |
 
 0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
 
@@ -295,6 +297,7 @@ complete and successful.
 - 用 `OR` 把两个可走索引的条件（其中一个是子查询）合进一条 `DELETE`/`UPDATE`：规划器退化为整表顺序扫描 + hashed SubPlan。拆成同一事务内的两条语句（见 `fieldlayers.RefreshReleases`，10 万首时这条语句占全程读盘八成）。
 - 全库缺失对账的 ID 临时表填充后须各分析一次，避免按默认行数估计选整表扫。保存批的有界集合用 UUID 数组按主键取快照，复用会话临时表，见 [扫描反馈合同](./scan-feedback-contracts.md)。
 - 整表改写规划所依赖的列之后不 `ANALYZE` 就接着查：自动分析有延迟，规划器沿用改写前“该列几乎全空”的统计，把半连接选成逐行重跑子查询的嵌套循环（10 万行 O(n²)，实测整理阶段卡住 13 分钟以上）。`ingest.PlanStagedRoot` 在写候选键、写曲目身份、配对或暂缓之后各执行一次 `ANALYZE scan_observations`（`analyzeScanObservations`），新增同类批量改写也照此处理。
+- 给每轮扫描都会批量改写的列（`tracks.observed_at`）建索引：原本这些更新可走 HOT，加索引后每首曲目每轮都要往 `tracks` 全部索引各插一条并膨胀。扫描收尾查询要按目录或发行走已有索引缩小范围，不按观察时间建索引（12-10 扫描持锁收窄）。
 - 在持有 advisory lock 的连接上用客户端 context 超时取消慢语句：pgx 会关闭连接、锁随之丢失。用事务内 `SET LOCAL statement_timeout` 让服务端取消（见 `scan_progress.go writeProgress`、`library.withStagingCleanup`）。
 
 These rules implement the transaction and authority requirements in the
