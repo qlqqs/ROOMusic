@@ -34,8 +34,28 @@ func (w *Worker) projectionMarker(ctx context.Context, now time.Time) (curation.
 	return curation.LoadProgramProjectionChanges(ctx, w.db)
 }
 
-// 已提交的页保留游标；在领取前重新比对盘点期间的变化。
+// 每轮投影与派工共用一次就绪检查和识别来源读取。
+func (w *Worker) startProjectionRound(ctx context.Context) (context.Context, error) {
+	if err := w.ready(ctx); err != nil {
+		return nil, err
+	}
+	plugins, err := w.identificationSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, projectionRoundKey{}, plugins), nil
+}
+
 func (w *Worker) refreshChanged(ctx context.Context) error {
+	round, err := w.startProjectionRound(ctx)
+	if err != nil {
+		return err
+	}
+	return w.refreshChangedInRound(round)
+}
+
+// 已提交的页保留游标；在领取前重新比对盘点期间的变化。
+func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 	w.projectionMu.Lock()
 	defer w.projectionMu.Unlock()
 	for {
@@ -117,9 +137,6 @@ func (w *Worker) Run(ctx context.Context) {
 			err = w.opts.ConfirmScan(ctx)
 		}
 		if err == nil {
-			err = w.ready(ctx)
-		}
-		if err == nil {
 			err = w.refreshChanged(ctx)
 		}
 		if err == nil {
@@ -188,10 +205,11 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 	defer poll.Stop()
 	w.forgetEmptyQueues(subjects...)
 	for {
-		if err := w.ready(ctx); err != nil {
+		round, err := w.startProjectionRound(ctx)
+		if err != nil {
 			return err
 		}
-		if err := w.refreshChanged(ctx); err != nil {
+		if err := w.refreshChangedInRound(round); err != nil {
 			return err
 		}
 		if ids := w.policy.RecoveredSources(); len(ids) > 0 {
@@ -236,7 +254,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			workers.Add(1)
 			go func() {
 				defer workers.Done()
-				err := w.processQueueItem(ctx, item)
+				err := w.processQueueItem(round, item)
 				results <- queueResult{item, err}
 			}()
 		}
@@ -299,7 +317,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				w.setQueueState(item.Subject, "idle", "", nil)
 			case errors.Is(err, errReleaseChanged) || retrySnapshot(err):
 				w.setQueueState(item.Subject, "idle", "", nil)
-				if err = w.refreshItem(ctx, item); err != nil {
+				if err = w.refreshItem(round, item); err != nil {
 					return err
 				}
 			case err != nil:
@@ -308,7 +326,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				if err = w.acknowledgeQueueItem(ctx, item); err != nil {
 					return err
 				}
-				if err = w.refreshItem(ctx, item); err != nil {
+				if err = w.refreshItem(round, item); err != nil {
 					return err
 				}
 				w.recordQueueEvent(item.Subject, false)

@@ -115,14 +115,18 @@ func (w *Writer) RequeryAll(ctx context.Context, actor, key string) (int, error)
 	})
 }
 
-func (w *Writer) RequeryRemaining(ctx context.Context, stamp *time.Time) (int, error) {
-	return requeryRemaining(ctx, w.db, stamp)
-}
-
-func requeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Time) (int, error) {
+// RequeryRemaining 按重做请求时间统计尚未完成的可整理发行及插件工作。
+func RequeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Time) (int, error) {
+	const countSQL = `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
+ WHERE s.subject IN ('release','plugin_release') AND `
+	var row *sql.Row
+	if stamp == nil {
+		row = q.QueryRowContext(ctx, countSQL+"s.redo_requested_at IS NOT NULL")
+	} else {
+		row = q.QueryRowContext(ctx, countSQL+"s.redo_requested_at=$1", stamp)
+	}
 	var count int
-	err := q.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at IS NOT NULL AND ($1::timestamptz IS NULL OR s.redo_requested_at=$1)`, stamp).Scan(&count)
+	err := row.Scan(&count)
 	return count, err
 }
 

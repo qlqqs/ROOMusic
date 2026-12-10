@@ -3,6 +3,7 @@ package program
 import (
 	"context"
 	"database/sql"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -35,6 +36,9 @@ const artistMediaBindings = `
  FROM p JOIN artist_external_bios x ON x.artist_id=p.id`
 
 func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected []queueProjection, items []mediaRecovery, bindings string) error {
+	items = slices.DeleteFunc(items, func(item mediaRecovery) bool {
+		return item.state.Status == "done" && item.state.InputDigest == item.input
+	})
 	if len(items) == 0 {
 		return saveQueueProjection(ctx, tx, projected)
 	}

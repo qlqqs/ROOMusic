@@ -160,13 +160,16 @@ func refreshAliasSignals(ctx context.Context, tx *sql.Tx, ids []string) error {
  WHERE p.bracket_key_id IN (SELECT key_id FROM batch) OR p.alias_key_id IN (SELECT key_id FROM batch)
  ), keys AS (
  SELECT bracket_key_id AS key_id FROM pairs UNION SELECT alias_key_id FROM pairs
+ ), spellings AS MATERIALIZED (
+ SELECT k.key_id,n.id,n.spelling FROM keys k CROSS JOIN LATERAL
+ (SELECT id,spelling FROM artist_names WHERE key_id=k.key_id OFFSET 0) n
  ), occurrences AS (
- SELECT n.key_id,c.release_id,n.spelling FROM keys k JOIN artist_names n ON n.key_id=k.key_id
+ SELECT n.key_id,c.release_id,n.spelling FROM spellings n
  JOIN artist_effective_credits c ON c.name_id=n.id WHERE c.release_id IS NOT NULL
  AND EXISTS(SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id
  WHERE m.release_id=c.release_id AND t.source_status='present')
  UNION ALL
- SELECT n.key_id,m.release_id,n.spelling FROM keys k JOIN artist_names n ON n.key_id=k.key_id
+ SELECT n.key_id,m.release_id,n.spelling FROM spellings n
  JOIN artist_effective_credits c ON c.name_id=n.id JOIN tracks t ON t.id=c.track_id AND t.source_status='present'
  JOIN media m ON m.id=t.medium_id
  ), occ AS (

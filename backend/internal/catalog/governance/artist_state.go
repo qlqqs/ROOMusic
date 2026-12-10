@@ -154,13 +154,21 @@ func boundedArtistState(state artistRecordState) error {
 	return nil
 }
 
+// 原路由可以直接属于目标，也可以经过一层已扁平化的重定向。
+const mappedArtistsCTE = `WITH mapped_artists(id) AS (
+ SELECT $1::uuid WHERE NOT EXISTS (SELECT FROM artist_overrides WHERE artist_id=$1 AND redirect_artist_id IS NOT NULL)
+ UNION ALL SELECT artist_id FROM artist_overrides WHERE redirect_artist_id=$1
+) `
+
 // loadArtistMappings 读取当前实际归属于 artist 的所有持久名字路由和作用域，记录旧身份而非只存数量。
 func loadArtistMappings(ctx context.Context, q operations.Queryer, id string) (artistRecordState, error) {
 	state := emptyArtistState()
-	rows, err := q.QueryContext(ctx, `SELECT k.id::text,COALESCE(b.artist_id,k.initial_artist_id)::text,b.operation_id::text
- FROM artist_name_keys k LEFT JOIN artist_name_bindings b ON b.key_id=k.id
- LEFT JOIN artist_overrides o ON o.artist_id=COALESCE(b.artist_id,k.initial_artist_id)
- WHERE COALESCE(o.redirect_artist_id,b.artist_id,k.initial_artist_id)=$1::uuid ORDER BY k.id LIMIT 1001`, id)
+	rows, err := q.QueryContext(ctx, mappedArtistsCTE+`SELECT key_id,artist_id,operation_id FROM (
+ SELECT b.key_id,b.artist_id,b.operation_id FROM mapped_artists a JOIN artist_name_bindings b ON b.artist_id=a.id
+ UNION ALL
+ SELECT k.id,k.initial_artist_id,NULL FROM mapped_artists a JOIN artist_name_keys k ON k.initial_artist_id=a.id
+ WHERE NOT EXISTS (SELECT FROM artist_name_bindings b WHERE b.key_id=k.id)
+ ) bindings ORDER BY key_id LIMIT 1001`, id)
 	if err != nil {
 		return state, err
 	}
@@ -180,9 +188,9 @@ func loadArtistMappings(ctx context.Context, q operations.Queryer, id string) (a
 	if len(state.Bindings) > maxArtistBindings {
 		return state, artistScopeTooLarge()
 	}
-	rows, err = q.QueryContext(ctx, `SELECT a.release_id::text,a.track_id::text,a.key_id::text,a.artist_id::text,a.operation_id::text
- FROM artist_assignment_overrides a LEFT JOIN artist_overrides o ON o.artist_id=a.artist_id
- WHERE COALESCE(o.redirect_artist_id,a.artist_id)=$1::uuid ORDER BY a.release_id NULLS FIRST,a.track_id NULLS FIRST,a.key_id LIMIT 10001`, id)
+	rows, err = q.QueryContext(ctx, mappedArtistsCTE+`SELECT a.release_id,a.track_id,a.key_id,a.artist_id,a.operation_id
+ FROM mapped_artists m JOIN artist_assignment_overrides a ON a.artist_id=m.id
+ ORDER BY a.release_id NULLS FIRST,a.track_id NULLS FIRST,a.key_id LIMIT 10001`, id)
 	if err != nil {
 		return state, err
 	}

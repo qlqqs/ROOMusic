@@ -6,10 +6,14 @@ const FamilyCTE = `artist_family(id) AS (
 )`
 
 // NamesCTE 同时供名字分页和治理写入的重复校验使用。
-const NamesCTE = FamilyCTE + `, artist_names_selected AS (
- SELECT n.id,n.key_id,n.spelling,n.origin FROM artist_names n JOIN artist_name_keys k ON k.id=n.key_id
- LEFT JOIN artist_name_bindings b ON b.key_id=k.id
- WHERE COALESCE(b.artist_id,k.initial_artist_id) IN (SELECT id FROM artist_family)
- OR EXISTS (SELECT 1 FROM artist_effective_credits e JOIN artist_names en ON en.id=e.name_id WHERE e.artist_id=$1::uuid AND en.key_id=n.key_id)
+const NamesCTE = FamilyCTE + `, selected_keys AS (
+ SELECT b.key_id FROM artist_family f JOIN artist_name_bindings b ON b.artist_id=f.id
+ UNION
+ SELECT k.id FROM artist_family f JOIN artist_name_keys k ON k.initial_artist_id=f.id
+ WHERE NOT EXISTS (SELECT FROM artist_name_bindings b WHERE b.key_id=k.id)
+ UNION
+ SELECT n.key_id FROM artist_effective_credits e JOIN artist_names n ON n.id=e.name_id WHERE e.artist_id=$1::uuid
+ ), artist_names_selected AS (
+ SELECT n.id,n.key_id,n.spelling,n.origin FROM selected_keys k JOIN artist_names n ON n.key_id=k.key_id
  UNION ALL SELECT m.id,NULL,m.name,'manual' FROM artist_manual_aliases m JOIN artist_family f ON f.id=m.artist_id
 )`
