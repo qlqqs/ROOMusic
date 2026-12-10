@@ -21,7 +21,7 @@ func (handlers *Handlers) writeRootOperationError(w http.ResponseWriter, r *http
 		httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
 	}
-	if operationError.RecordFailure {
+	if operationError.RecordFailure && !httpserver.ClientCanceled(r) {
 		handlers.logger.Error("record root operation", "request_id", r.Header.Get("X-Request-ID"), "error", operationError.Err)
 	}
 	status := http.StatusServiceUnavailable

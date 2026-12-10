@@ -271,7 +271,7 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, result any, e
 	if curation.IsSourceUnavailable(err) {
 		status, code, message = http.StatusServiceUnavailable, "source_unavailable", i18n.T("外部来源暂不可用。", "The external source is temporarily unavailable.")
 	}
-	if status >= 500 {
+	if status >= 500 && !httpserver.ClientCanceled(r) {
 		h.logger.ErrorContext(r.Context(), "自动整理请求失败", "request_id", r.Header.Get("X-Request-ID"), "error", err)
 	}
 	if failure != nil && len(failure.Details) > 0 {

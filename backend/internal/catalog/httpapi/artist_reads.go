@@ -257,6 +257,8 @@ func (h *Handlers) writeArtistReadError(w http.ResponseWriter, r *http.Request, 
 		httpserver.WriteError(w, r, 404, "not_found", i18n.T("艺人不存在。", "Artist not found."))
 		return
 	}
-	h.logger.ErrorContext(r.Context(), "艺人读取失败", "error", err)
+	if !httpserver.ClientCanceled(r) {
+		h.logger.ErrorContext(r.Context(), "艺人读取失败", "error", err)
+	}
 	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("暂时无法加载艺人信息。", "Artist information is temporarily unavailable."))
 }

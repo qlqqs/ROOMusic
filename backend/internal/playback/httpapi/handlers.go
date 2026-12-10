@@ -199,7 +199,9 @@ func (handlers *Handlers) writePrepareError(responseWriter http.ResponseWriter, 
 	case errors.Is(err, playback.ErrDatabase):
 		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("暂时无法加载曲目。", "Tracks are temporarily unavailable."))
 	default:
-		handlers.logger.Error("prepare playback failed", "event", "playback.prepare.failed", "request_id", request.Header.Get("X-Request-ID"), "error", err)
+		if !httpserver.ClientCanceled(request) {
+			handlers.logger.Error("prepare playback failed", "event", "playback.prepare.failed", "request_id", request.Header.Get("X-Request-ID"), "error", err)
+		}
 		httpserver.WriteError(responseWriter, request, http.StatusInternalServerError, "internal", i18n.T("服务器无法处理请求。", "The server couldn't process the request."))
 	}
 }

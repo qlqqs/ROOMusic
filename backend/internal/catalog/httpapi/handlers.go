@@ -310,7 +310,9 @@ func (handlers *Handlers) trackAnalysis(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil {
-		handlers.logger.ErrorContext(r.Context(), "曲目分析读取失败", "error", err)
+		if !httpserver.ClientCanceled(r) {
+			handlers.logger.ErrorContext(r.Context(), "曲目分析读取失败", "error", err)
+		}
 		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("暂时无法加载曲目分析。", "Track analysis is temporarily unavailable."))
 		return
 	}

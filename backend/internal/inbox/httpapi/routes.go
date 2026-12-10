@@ -34,7 +34,9 @@ func Register(mux *http.ServeMux, guard *identity.Guard, db *sql.DB, rule int16,
 		}
 		result, err := reader.List(r.Context(), view, category, page, size)
 		if err != nil {
-			logger.ErrorContext(r.Context(), "无法加载待处理列表", "error", err)
+			if !httpserver.ClientCanceled(r) {
+				logger.ErrorContext(r.Context(), "无法加载待处理列表", "error", err)
+			}
 			httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("无法加载待处理列表。", "Couldn't load the list of pending items."))
 			return
 		}

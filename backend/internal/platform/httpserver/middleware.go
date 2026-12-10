@@ -3,6 +3,7 @@ package httpserver
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,11 @@ import (
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
+
+// ClientCanceled 判断客户端断开后请求上下文是否已取消；此时的 5xx 没有送达，不按服务端故障记录。
+func ClientCanceled(request *http.Request) bool {
+	return errors.Is(request.Context().Err(), context.Canceled)
+}
 
 // Middleware 为每个请求校验或生成 X-Request-ID 并回写，记录 http.request.completed 完成日志
 // （路由模板、状态、字节数、耗时与可选 actor），并在 panic 时先记日志再继续抛出。
@@ -58,7 +64,12 @@ func Middleware(logger *slog.Logger, next http.Handler) http.Handler {
 				panic(recovered)
 			}
 			if status >= 500 {
-				level = slog.LevelError
+				if ClientCanceled(request) {
+					// 客户端已断开时，未送达的服务端错误不应记为故障。
+					status = 499
+				} else {
+					level = slog.LevelError
+				}
 			} else if status >= 400 {
 				level = slog.LevelWarn
 			}

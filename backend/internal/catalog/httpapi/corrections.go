@@ -34,7 +34,7 @@ func correctionIDFromPath(responseWriter http.ResponseWriter, request *http.Requ
 // writeOperationError 把 operations.Run 或执行器的错误写成统一的错误信封；500 与 503 在这里记录日志，响应不含内部细节。
 func (handlers *Handlers) writeOperationError(responseWriter http.ResponseWriter, request *http.Request, err error) {
 	status, code, message := operations.Problem(err)
-	if status >= http.StatusInternalServerError {
+	if status >= http.StatusInternalServerError && !httpserver.ClientCanceled(request) {
 		handlers.logger.Error("governed operation failed", "request_id", request.Header.Get("X-Request-ID"), "status", status, "error", err)
 	}
 	httpserver.WriteError(responseWriter, request, status, code, message)

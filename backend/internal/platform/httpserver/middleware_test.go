@@ -139,6 +139,53 @@ func TestRequestIDMiddlewareLogsImplicitAndErrorResponses(t *testing.T) {
 	}
 }
 
+func TestRequestIDMiddlewareLogsCompletionWithClientCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		canceled       bool
+		responseStatus int
+		logStatus      int
+		logLevel       string
+	}{
+		{"canceled_503", true, http.StatusServiceUnavailable, 499, "INFO"},
+		{"active_503", false, http.StatusServiceUnavailable, http.StatusServiceUnavailable, "ERROR"},
+		{"canceled_200", true, http.StatusOK, http.StatusOK, "INFO"},
+		{"canceled_404", true, http.StatusNotFound, http.StatusNotFound, "WARN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			request := httptest.NewRequest(http.MethodGet, "/api/v1/releases", nil)
+			ctx, cancel := context.WithCancel(request.Context())
+			defer cancel()
+			response := httptest.NewRecorder()
+			handler := Middleware(logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.canceled {
+					cancel()
+				}
+				w.WriteHeader(tc.responseStatus)
+			}))
+			handler.ServeHTTP(response, request.WithContext(ctx))
+
+			if response.Code != tc.responseStatus {
+				t.Errorf("response status = %d, want %d", response.Code, tc.responseStatus)
+			}
+			var event struct {
+				Name   string `json:"event"`
+				Status int    `json:"status"`
+				Level  string `json:"level"`
+			}
+			if err := json.Unmarshal(logs.Bytes(), &event); err != nil {
+				t.Fatalf("decode completion log: %v (%s)", err, logs.String())
+			}
+			if event.Name != "http.request.completed" || event.Status != tc.logStatus || event.Level != tc.logLevel {
+				t.Errorf("log = %q status %d level %s, want http.request.completed status %d level %s",
+					event.Name, event.Status, event.Level, tc.logStatus, tc.logLevel)
+			}
+		})
+	}
+}
+
 func TestRequestObservationActorID(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))

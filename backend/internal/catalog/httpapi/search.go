@@ -119,6 +119,8 @@ func (handlers *Handlers) writeSearchError(w http.ResponseWriter, r *http.Reques
 		httpserver.WriteError(w, r, http.StatusBadRequest, "unsupported_search_type", i18n.T("暂不支持搜索艺人。", "Artist search is not currently supported."))
 		return
 	}
-	handlers.logger.ErrorContext(r.Context(), "目录搜索读取失败", "error", err)
+	if !httpserver.ClientCanceled(r) {
+		handlers.logger.ErrorContext(r.Context(), "目录搜索读取失败", "error", err)
+	}
 	httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("暂时无法加载搜索结果。", "Search results are temporarily unavailable."))
 }

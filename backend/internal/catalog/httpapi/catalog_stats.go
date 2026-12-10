@@ -22,7 +22,9 @@ func (h *Handlers) catalogStats(w http.ResponseWriter, r *http.Request) {
 			httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 			return
 		}
-		h.logger.ErrorContext(r.Context(), "资料库统计读取失败", "error", err)
+		if !httpserver.ClientCanceled(r) {
+			h.logger.ErrorContext(r.Context(), "资料库统计读取失败", "error", err)
+		}
 		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("暂时无法加载曲库统计。", "Library statistics are temporarily unavailable."))
 		return
 	}

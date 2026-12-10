@@ -127,6 +127,9 @@ func (h *Handlers) writeStoreError(w http.ResponseWriter, r *http.Request, err e
 }
 
 func (h *Handlers) logFailure(r *http.Request, code string) {
+	if httpserver.ClientCanceled(r) {
+		return
+	}
 	// 不输出原始错误，数据库错误可能携带请求字段或密文。
 	h.logger.ErrorContext(r.Context(), "管家请求失败", "event", "steward.request.failed", "message", "管家请求失败",
 		"module", "steward", "request_id", r.Header.Get("X-Request-ID"), "error_code", code)

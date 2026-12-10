@@ -213,7 +213,9 @@ func canRevert(record operations.Record, description operations.Description) boo
 }
 
 func (handlers *Handlers) writeListError(responseWriter http.ResponseWriter, request *http.Request, err error) {
-	handlers.logger.Error("list operations", "request_id", request.Header.Get("X-Request-ID"), "error", err)
+	if !httpserver.ClientCanceled(request) {
+		handlers.logger.Error("list operations", "request_id", request.Header.Get("X-Request-ID"), "error", err)
+	}
 	status, code, message := http.StatusServiceUnavailable, "database_error", i18n.T("无法加载操作记录。", "Couldn't load the operation history.")
 	if errors.Is(err, operations.ErrQuery) {
 		code, message = "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable.")
@@ -269,7 +271,7 @@ func (handlers *Handlers) revertOperation(responseWriter http.ResponseWriter, re
 	}, operations.RevertExecutor(kind, operationID))
 	if err != nil {
 		status, code, message := operations.Problem(err)
-		if status >= http.StatusInternalServerError {
+		if status >= http.StatusInternalServerError && !httpserver.ClientCanceled(request) {
 			handlers.logger.Error("revert operation failed", "request_id", request.Header.Get("X-Request-ID"), "status", status, "error", err)
 		}
 		httpserver.WriteError(responseWriter, request, status, code, message)

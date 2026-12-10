@@ -236,6 +236,8 @@ func (h *ArtistGovernanceHandlers) readError(w http.ResponseWriter, r *http.Requ
 		h.base.writeOperationError(w, r, err)
 		return
 	}
-	h.base.logger.Error("read artist governance", "request_id", r.Header.Get("X-Request-ID"), "error", err)
+	if !httpserver.ClientCanceled(r) {
+		h.base.logger.Error("read artist governance", "request_id", r.Header.Get("X-Request-ID"), "error", err)
+	}
 	httpserver.WriteError(w, r, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 }
