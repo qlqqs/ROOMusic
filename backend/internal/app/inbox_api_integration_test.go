@@ -371,6 +371,7 @@ func seedInboxDone(t *testing.T, f relaxedMatchFixture) {
 	for i := range 2 {
 		dir := fmt.Sprintf("合成修正目录 %d", i+1)
 		id, _ := seedCorrectionRelease(t, app, f.rootID, dir, "合成扫描标题")
+		refreshCorrectionArtists(t, f.curationFixture, id)
 		projectCorrections(t, app, id)
 		run, item := claimCorrection(t, f.writer)
 		completeCorrection(t, f.curationFixture, run, f.batch(t, "model"), item, correctionPathAlbum(item.Releases[0]))
