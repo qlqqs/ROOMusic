@@ -64,7 +64,7 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		full := w.marker == nil || now.Sub(w.projected) >= w.opts.FullPassInterval
+		full := w.marker == nil || now.Sub(w.lastFullProjection) >= w.opts.FullPassInterval
 		var previousScan sql.NullTime
 		if w.marker != nil {
 			previous := *w.marker
@@ -80,8 +80,9 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 		scan := previousScan != marker.Scan
 		if !full && scan {
 			err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_runs
- WHERE finished_at>coalesce($1,'-infinity'::timestamptz) AND finished_at<=$2 AND feedback_version=1
- AND coalesce(report_state,'unavailable') NOT IN ('ready','partial'))`, previousScan, marker.Scan).Scan(&full)
+ WHERE finished_at>coalesce($1,'-infinity'::timestamptz) AND finished_at<=$2 AND (
+ (feedback_version=1 AND coalesce(report_state,'unavailable') NOT IN ('ready','partial'))
+ OR EXISTS (SELECT FROM curation_redo_runs redo WHERE redo.scan_id=scan_runs.id AND redo.mode='redo_settled')))`, previousScan, marker.Scan).Scan(&full)
 			if err != nil {
 				return err
 			}
@@ -107,8 +108,9 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			w.writer.QueueReleaseProjection(corrected)
 			return err
 		}
+		w.projected = now
 		if full {
-			w.projected = now
+			w.lastFullProjection = now
 		}
 		w.marker = &marker
 	}

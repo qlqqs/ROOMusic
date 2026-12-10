@@ -470,6 +470,7 @@ func TestPostgreSQLAttentionProcessingGate(t *testing.T) {
 	setAttentionScope(f, id, "second", "waiting")
 	check("修正范围重新等待", 1, 0)
 	f.exec(`UPDATE curation_settings SET model='' WHERE id=1`)
+	f.exec(`SELECT catalog_refresh_attention_page()`)
 	check("没有模型且识别已有结论", 0, 1)
 	setAttentionWorkState(f, id, "pending")
 	check("没有模型但识别待运行", 1, 0)

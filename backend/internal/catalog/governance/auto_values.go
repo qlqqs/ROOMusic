@@ -86,11 +86,12 @@ func lockAutoRelease(ctx context.Context, tx *sql.Tx, releaseID string, requireV
 func lockAutoReleaseRow(ctx context.Context, tx *sql.Tx, releaseID string, requireVisible bool) (*LockedAutoRelease, error) {
 	locked := &LockedAutoRelease{fieldStorage: fieldStorage{tx: tx, target: "release", id: releaseID}}
 	var err error
+	// 自动字段写入只更新非键列，允许关注项同时检查发行外键。
 	if requireVisible {
 		err = tx.QueryRowContext(ctx, `SELECT auto_revision,edit_revision FROM releases WHERE releases.id=$1::uuid AND `+
-			releasesql.ReleaseVisiblePredicate+` FOR UPDATE`, releaseID).Scan(&locked.revision, &locked.editRevision)
+			releasesql.ReleaseVisiblePredicate+` FOR NO KEY UPDATE`, releaseID).Scan(&locked.revision, &locked.editRevision)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT auto_revision, edit_revision FROM releases WHERE id=$1::uuid FOR UPDATE`, releaseID).
+		err = tx.QueryRowContext(ctx, `SELECT auto_revision, edit_revision FROM releases WHERE id=$1::uuid FOR NO KEY UPDATE`, releaseID).
 			Scan(&locked.revision, &locked.editRevision)
 	}
 	if errors.Is(err, sql.ErrNoRows) {

@@ -34,7 +34,7 @@ func lockAutoTrack(ctx context.Context, tx *sql.Tx, id string, present bool) (*L
 	}
 	var revision int64
 	err := tx.QueryRowContext(ctx, `SELECT r.auto_revision FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
- WHERE t.id=$1 AND (NOT $2 OR t.source_status='present') FOR UPDATE OF r`, id, present).Scan(&revision)
+ WHERE t.id=$1 AND (NOT $2 OR t.source_status='present') FOR NO KEY UPDATE OF r`, id, present).Scan(&revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		if present {
 			return nil, operations.NotFound("not_found", i18n.T("曲目不存在。", "Track not found."))
@@ -44,7 +44,7 @@ func lockAutoTrack(ctx context.Context, tx *sql.Tx, id string, present bool) (*L
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `SELECT id FROM tracks WHERE id=$1 FOR UPDATE`, id); err != nil {
+	if _, err = tx.ExecContext(ctx, `SELECT id FROM tracks WHERE id=$1 FOR NO KEY UPDATE`, id); err != nil {
 		return nil, err
 	}
 	state, err := NewStore(tx).loadTrackCorrectionState(ctx, id, present)

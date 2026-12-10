@@ -18,6 +18,7 @@ CROSS JOIN LATERAL (VALUES
 WHERE t.source_status='present' AND f.path IS NOT NULL;
 
 DROP VIEW scan_track_paths;
+DROP INDEX tracks_present_source_path_idx;
 DROP INDEX tracks_missing_directory_idx;
 DROP INDEX tracks_scan_directory_idx;
 DROP INDEX tracks_sheet_directory_idx;

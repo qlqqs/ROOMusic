@@ -300,6 +300,7 @@ func TestPostgreSQLLocalAlbumGroupsSurviveCorrectionRedo(t *testing.T) {
 	join := localAlbumJoinID(t, f, b)
 	mustExec(t, f.application, `UPDATE tracks SET relative_path=$2 WHERE id=$1`, a.tracks[0], a.edition+"/"+a.album+"/新路径.flac")
 	projectCorrections(t, f.application, a.id)
+	requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 	run, item := claimCorrection(t, f.writer)
 	completeCorrection(t, f, run, batch, item)
 	resp := correctionOK(t, correctionPost(t, f, correctionAPI+"/revert", uuid.New(), map[string]string{"scope": "all"}))

@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 )
 
 func TestPostgreSQLCatalogIndexesCorrectionPreparedPlan(t *testing.T) {
-	f := newPendingRefreshFixture(t)
+	scoped := postgrestest.NewSchema(t, "roomusic_test_")
+	f := newPendingRefreshFixtureAt(t, scoped+"&default_query_exec_mode=cache_statement")
 	f.db.SetMaxOpenConns(1)
 	release, _ := f.release(t, "测试发行", "合成艺人")
 	f.exec(t, `INSERT INTO release_groups(id) SELECT md5('prepared-group-'||n)::uuid FROM generate_series(1,1200) n;

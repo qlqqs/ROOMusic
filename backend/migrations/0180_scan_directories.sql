@@ -19,6 +19,7 @@ CREATE INDEX tracks_sheet_directory_idx ON tracks(source_root_id,md5(scan_path_d
 WHERE source_status='present' AND cue_sheet_path IS NOT NULL;
 CREATE INDEX tracks_scan_directory_idx ON tracks(source_root_id,md5(scan_track_directory(source_kind,cue_sheet_path,relative_path)))
 WHERE source_status='present';
+CREATE INDEX tracks_present_source_path_idx ON tracks(source_root_id,md5(relative_path)) WHERE source_status='present';
 CREATE INDEX tracks_missing_directory_idx ON tracks(source_root_id,md5(scan_track_directory(source_kind,cue_sheet_path,relative_path)))
 WHERE source_status='missing';
 
@@ -38,8 +39,9 @@ SELECT missing_track.id, missing_track.medium_id, missing_track.source_root_id,
        scan_track_directory(missing_track.source_kind,missing_track.cue_sheet_path,missing_track.relative_path) AS directory
 FROM tracks missing_track
 WHERE missing_track.source_status='missing' AND EXISTS (SELECT FROM tracks present
-		WHERE present.source_root_id=missing_track.source_root_id AND present.relative_path=missing_track.relative_path
-		  AND present.source_status='present' AND present.source_identity IS NOT NULL
+		WHERE present.source_root_id=missing_track.source_root_id AND md5(present.relative_path)=md5(missing_track.relative_path)
+		  AND present.relative_path=missing_track.relative_path
+		  AND present.source_status='present'
 		  AND (present.source_kind='cue_virtual') IS NOT DISTINCT FROM (missing_track.source_kind='cue_virtual')
 		  AND (missing_track.source_kind<>'cue_virtual' OR (present.cue_index_frames IS NOT DISTINCT FROM missing_track.cue_index_frames
             AND present.cue_sheet_path IS NOT DISTINCT FROM missing_track.cue_sheet_path

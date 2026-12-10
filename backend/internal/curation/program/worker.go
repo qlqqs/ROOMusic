@@ -55,6 +55,7 @@ type Worker struct {
 	nextStabilityCheck       time.Time
 	marker                   *curation.ProgramChanges
 	projected                time.Time
+	lastFullProjection       time.Time
 	printMu                  sync.Mutex
 	prints                   map[string]computedPrint
 	batch                    curation.Batch

@@ -134,7 +134,7 @@ func TestPostgreSQLCorrectionSlotRejectionWindow(t *testing.T) {
 	// 正常项一拒两过，沿用的两拒一过不计入拒绝率。
 	raw := json.RawMessage(`[{"accepted":false,"carried":true},{"accepted":false,"carried":true},{"accepted":true,"carried":true}]`)
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET result=result||$1::jsonb WHERE directory_key='gate-history'`, raw)
-	got := correctionProgress(t, f).RejectionRate
+	got := currentCorrectionProgress(t, f).RejectionRate
 	if got == nil || *got != 1.0/3 {
 		t.Fatalf("含沿用项时拒绝率 %v，期望 1/3", got)
 	}

@@ -16,6 +16,33 @@ import (
 
 type fillTestObject = map[string]any
 
+// 合成模型和提示例子按同一输入格式还原公共标签，以文件编号引用出处。
+func (m *fillModelInput) UnmarshalJSON(data []byte) error {
+	type plain fillModelInput
+	var wire struct {
+		plain
+		Releases []struct {
+			curation.FillRelease
+			Common map[string][]string `json:"common_tags"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*m = fillModelInput(wire.plain)
+	for _, entry := range wire.Releases {
+		for i := range entry.Files {
+			f := &entry.Files[i]
+			if len(entry.Common) > 0 && f.Tags == nil {
+				f.Tags = map[string][]string{}
+			}
+			maps.Copy(f.Tags, entry.Common)
+		}
+		m.Releases = append(m.Releases, entry.FillRelease)
+	}
+	return nil
+}
+
 func fillTestRow(item fillModelInput, fields ...curation.FillField) fillTestObject {
 	row := fillTestObject{"digest": item.Digest}
 	curation.WalkFillSlots(item.Releases, func(slot curation.FillSlot, index int) {

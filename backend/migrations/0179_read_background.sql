@@ -86,6 +86,7 @@ BEGIN
         ('track_corrections','merge'),
         ('release_external_values','merge'),
         ('track_external_values','merge'),
+        ('source_plugins','inbox'),
         ('curation_release_match_results','inbox'),
         ('curation_work_states','inbox'),
         ('curation_pending_items','inbox'),

@@ -30,6 +30,7 @@ func TestPostgreSQLMetadataIssueReviewAndFilters(t *testing.T) {
 	seedUnidentifiedMetadataIssue(t, app, id)
 	seedShelvedMetadataIssue(t, app, id)
 	mustExec(t, app, `UPDATE curation_settings SET model='synthetic-model' WHERE id=1`)
+	mustExec(t, app, `SELECT catalog_refresh_attention_page()`)
 	read := func() governance.ReleaseIssues {
 		t.Helper()
 		var detail governance.ReleaseIssues

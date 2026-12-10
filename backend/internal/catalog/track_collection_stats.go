@@ -14,9 +14,11 @@ type TrackCollectionStats struct {
 	UnknownDurationCount int64
 }
 
+const knownTrackDurationSQL = `CASE WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::double precision THEN dd.duration_seconds END`
+
 const loadTrackCollectionStatsSQL = `SELECT COUNT(*),COUNT(*) FILTER (WHERE t.source_status='missing'),
- COALESCE(SUM(CASE WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::double precision THEN dd.duration_seconds END),0),
- COUNT(*)-COUNT(CASE WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::double precision THEN dd.duration_seconds END)
+ COALESCE(SUM(` + knownTrackDurationSQL + `),0),
+ COUNT(*)-COUNT(` + knownTrackDurationSQL + `)
  FROM tracks t LEFT JOIN track_display_durations dd ON dd.track_id=t.id
  WHERE t.id=ANY($1::text[]::uuid[])`
 

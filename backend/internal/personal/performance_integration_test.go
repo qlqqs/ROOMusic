@@ -252,7 +252,7 @@ func TestPostgreSQLPersonalPerformance(t *testing.T) {
 		t.Fatal(e)
 	}
 	listRows.Close()
-	explain(explainCase{"playlist-card-batch", `SELECT playlist_id::text,track_id::text,order_key FROM personal_playlist_items WHERE user_id=$1::uuid AND playlist_id=ANY($2::text[]::uuid[]) ORDER BY personal_playlist_items.playlist_id ASC,order_key ASC LIMIT 10000`, []any{user, playlistIDs}})
+	explain(explainCase{"playlist-card-batch", playlistPageStatsSQL, []any{user, playlistIDs}})
 	explain(explainCase{"playlist-queue-batch", `SELECT playlist_id::text,track_id::text,order_key FROM personal_playlist_items WHERE user_id=$1::uuid AND playlist_id=ANY($2::text[]::uuid[]) AND (playlist_id,order_key)>($3::uuid,$4::bigint) ORDER BY personal_playlist_items.playlist_id ASC,order_key ASC LIMIT 10000`, []any{user, []string{playlist}, playlist, int64(5000) * orderStep}})
 	explain(explainCase{"playlist-lock", `SELECT ` + playlistColumns + ` FROM personal_playlists WHERE user_id=$1::uuid AND id=$2::uuid FOR UPDATE`, []any{user, playlist}})
 	refs := playlistRefs(t, f, user, playlist)

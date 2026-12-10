@@ -221,7 +221,7 @@ func TestPostgreSQLProgramSplitArtistCreditLifecycle(t *testing.T) {
 		}
 	}
 	checkText(localText, localText)
-	programFinishedScan(t, f)
+	programFinishedScan(t, f.application, f.a)
 	f.clock.advance(t, time.Minute)
 	b3RequireCount(t, app, 6, `SELECT count(*) FROM release_match_credit_parts WHERE release_id=$1`, f.a)
 	trackSplit := programString(t, app, `SELECT DISTINCT operation_id FROM release_match_credit_parts WHERE track_id=$1`, track)

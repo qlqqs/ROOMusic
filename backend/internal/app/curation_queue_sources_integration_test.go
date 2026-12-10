@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/coverartarchive"
 )
@@ -61,9 +60,9 @@ func TestPostgreSQL整理队列限流时歌词和艺人资料继续(t *testing.T
 	}
 	progress := func() curation.Progress {
 		t.Helper()
-		var p curation.Progress
-		getJSON(t, app, &admin, curationBase+"/progress", &p)
-		return p
+		p, err := app.app.curation.ReadProgress(t.Context())
+		requireCurationOK(t, err)
+		return p.Progress
 	}
 	requireBackoff := func(delay time.Duration, calls int) {
 		t.Helper()
@@ -94,7 +93,7 @@ func TestPostgreSQL整理队列限流时歌词和艺人资料继续(t *testing.T
 	artist := programString(t, app, `SELECT id FROM artists WHERE initial_name='纸屿'`)
 	mustExec(t, app, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
 		VALUES(gen_random_uuid(),'wikidata','artist',$1,'Q900005','artist_credit','certain')`, artist)
-	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, uuid.New())
+	programFinishedScan(t, app, release)
 	clock.advance(t, time.Second)
 	requireBackoff(4*time.Second, 5)
 	if s := b3WorkState(t, app, "lyrics", track); s.Status != "done" || s.Attempts != 1 {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -33,11 +32,14 @@ type PersonalReleaseGroupSummary struct {
 	Representative *ReleaseSummary `json:"representative"`
 }
 
-const loadTrackFactsSQL = `SELECT t.id::text, m.release_id::text, r.group_id::text,
- t.source_status='present', dd.duration_seconds
+// TrackFactRowsSQL 提供可按调用方选集联接的轻量曲目事实，包括缺失曲目。
+const TrackFactRowsSQL = `SELECT t.id AS track_id,m.release_id,r.group_id,t.source_status='present' AS present,
+ ` + knownTrackDurationSQL + ` AS duration_seconds
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
- LEFT JOIN track_display_durations dd ON dd.track_id=t.id
- WHERE t.id=ANY($1::text[]::uuid[])`
+ LEFT JOIN track_display_durations dd ON dd.track_id=t.id`
+
+const loadTrackFactsSQL = `SELECT track_id::text,release_id::text,group_id::text,present,duration_seconds
+ FROM (` + TrackFactRowsSQL + `) facts WHERE track_id=ANY($1::text[]::uuid[])`
 
 // LoadTrackFacts 批量读取至多 10,000 个不同有效 UUID，包含 missing；不存在者无键。
 // 无效 UUID 跳过、小写去重；空输入不查库。调用者可用 NewStore(tx) 共享自己的快照。
@@ -61,7 +63,7 @@ func (s *Store) LoadTrackFacts(ctx context.Context, trackIDs []string) (map[stri
 		if err := rows.Scan(&item.TrackID, &item.ReleaseID, &item.GroupID, &item.Present, &duration); err != nil {
 			return nil, fmt.Errorf("load track facts: %w", err)
 		}
-		if duration.Valid && duration.Float64 > 0 && !math.IsNaN(duration.Float64) && !math.IsInf(duration.Float64, 0) {
+		if duration.Valid {
 			item.DurationSeconds = &duration.Float64
 		}
 		result[item.TrackID] = item

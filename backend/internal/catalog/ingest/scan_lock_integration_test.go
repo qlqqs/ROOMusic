@@ -142,26 +142,41 @@ func TestPostgreSQLScanMissingMixedRootScopeAcrossBatches(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLScanMissingCleanupRequiresBoundReplacement(t *testing.T) {
+func TestPostgreSQLScanMissingCleanupMatchesRootPathAndCueSlice(t *testing.T) {
 	db := feedbackDB(t)
-	root := feedbackRoot(t, db)
+	root, otherRoot := feedbackRoot(t, db), feedbackRoot(t, db)
 	f := NewScanFeedback(feedbackRun(t, db))
 	_, liveMedium := scanLockMedium(t, db, root, "Live")
-	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_identity,observed_at)
-		SELECT gen_random_uuid(),$1,position,'Track','Artist',$2,path,identity,started_at
-		FROM scan_runs CROSS JOIN (VALUES (1,'Album/bound.flac','bound'),(2,'Album/unbound.flac',NULL)) f(position,path,identity)
+	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_identity,
+			source_kind,cue_sheet_path,cue_parent_relative_path,cue_index_frames,observed_at)
+		SELECT gen_random_uuid(),$1,position,'Track','Artist',$2,'Album/disc.flac',identity,
+			'cue_virtual','Album/disc.cue','Album/disc.flac',frames,started_at
+		FROM scan_runs CROSS JOIN (VALUES (1,'bound',0),(2,NULL,7500)) f(position,identity,frames)
 		WHERE id=$3`, liveMedium, root, f.scanID)
 	_, oldMedium := scanLockMedium(t, db, root, "Old")
-	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,observed_at)
-		VALUES (gen_random_uuid(),$1,1,'Old bound','Artist',$2,'Album/bound.flac','missing',now()-interval '1 day'),
-		       (gen_random_uuid(),$1,2,'Old unbound','Artist',$2,'Album/unbound.flac','missing',now()-interval '1 day')`, oldMedium, root)
+	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,
+			source_kind,cue_sheet_path,cue_parent_relative_path,cue_index_frames,observed_at)
+		SELECT gen_random_uuid(),$1,pos,title,'Artist',$2,path,'missing','cue_virtual',sheet,parent,frames,now()-interval '1 day'
+		FROM (VALUES
+		  (1,'bound',       'Album/disc.flac','Album/disc.cue', 'Album/disc.flac',0),
+		  (2,'unbound',     'Album/disc.flac','Album/disc.cue', 'Album/disc.flac',7500),
+		  (3,'other path',  'Album/old.flac', 'Album/disc.cue', 'Album/disc.flac',0),
+		  (4,'other start', 'Album/disc.flac','Album/disc.cue', 'Album/disc.flac',1),
+		  (5,'other sheet', 'Album/disc.flac','Album/other.cue','Album/disc.flac',0),
+		  (6,'other parent','Album/disc.flac','Album/disc.cue', 'Album/other.flac',0)
+		) f(pos,title,path,sheet,parent,frames)`, oldMedium, root)
+	_, otherMedium := scanLockMedium(t, db, otherRoot, "Other root")
+	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,source_status,
+			source_kind,cue_sheet_path,cue_parent_relative_path,cue_index_frames,observed_at)
+		VALUES (gen_random_uuid(),$1,1,'Other root','Artist',$2,'Album/disc.flac','missing',
+			'cue_virtual','Album/disc.cue','Album/disc.flac',0,now()-interval '1 day')`, otherMedium, otherRoot)
 
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := MarkMissingSourcesWithFeedback(t.Context(), tx, f.scanID, []string{root}, f); err != nil {
+	if err := MarkMissingSourcesWithFeedback(t.Context(), tx, f.scanID, []string{root, otherRoot}, f); err != nil {
 		t.Fatal(err)
 	}
 	if f.Broken() {
@@ -171,8 +186,9 @@ func TestPostgreSQLScanMissingCleanupRequiresBoundReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEvidenceRows(t, db, "SELECT count(*)::text FROM tracks WHERE medium_id=$1 AND source_status='present'", "2", liveMedium)
-	assertEvidenceRows(t, db, "SELECT relative_path FROM tracks WHERE medium_id=$1 AND source_status='missing'", "Album/unbound.flac", oldMedium)
-	assertEvidenceRows(t, db, "SELECT count(*)::text FROM tracks WHERE medium_id=$1", "1", oldMedium)
+	assertEvidenceRows(t, db, `SELECT string_agg(title,',' ORDER BY position) FROM tracks WHERE medium_id=$1`,
+		"other path,other start,other sheet,other parent", oldMedium)
+	assertEvidenceRows(t, db, "SELECT count(*)::text FROM tracks WHERE medium_id=$1 AND source_status='missing'", "1", otherMedium)
 }
 
 func TestPostgreSQLTouchHeldSourcesSkipsUpdateForUnheldRoot(t *testing.T) {

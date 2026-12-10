@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -25,6 +26,7 @@ func (f testQueuePrints) Fingerprint(ctx context.Context, id string) (TrackFinge
 func newFingerprintQueueFixture(t *testing.T, scan func(context.Context) (bool, error), prints testQueuePrints, finder b3FingerprintFinder) (pendingRefreshFixture, *Worker, *b3MatchFinder, string) {
 	t.Helper()
 	f := newPendingRefreshFixture(t)
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(t.Context(), f.db))
 	_, err := f.writer.SetSettings(t.Context(), f.adminID, true)
 	requirePendingRefreshOK(t, err)
 	release, _ := f.release(t, "合成专辑", "合成艺人")

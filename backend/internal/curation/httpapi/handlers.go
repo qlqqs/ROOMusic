@@ -29,14 +29,14 @@ type Matcher interface {
 	SelectExternal(context.Context, curation.ExternalMatchInput, string, string, operations.Origin, string) (curation.ExternalMatchResult, error)
 	SelectMatch(context.Context, string, string, string, curation.MatchChoice) (curation.ReleaseMatchResult, error)
 }
-type progressResponse struct {
+type ProgressResponse struct {
 	curation.Progress
 	Model curation.ModelProgress `json:"model"`
 }
 
 type Handlers struct {
 	progressGeneration   atomic.Uint64
-	progressCache        shortcache.Cache[progressResponse]
+	progressCache        shortcache.Cache[ProgressResponse]
 	classificationsCache shortcache.Cache[curation.Classifications]
 	readAttachment       curation.AttachmentReader
 	redo                 *curation.RedoRunner
@@ -373,15 +373,20 @@ func (h *Handlers) classifications(w http.ResponseWriter, r *http.Request, _ ide
 
 func (h *Handlers) progress(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	key := string(i18n.FromContext(r.Context())) + strconv.FormatUint(h.progressGeneration.Load(), 10)
-	result, err := h.progressCache.Get(key, func() (progressResponse, error) {
-		model, err := h.model.ModelStatus(r.Context())
-		if err != nil {
-			return progressResponse{}, err
-		}
-		p, err := h.writer.ProgressWithWaiting(r.Context(), h.versions.ExternalMatchRule, h.program, model.Items.WaitingModel)
-		return progressResponse{p, model}, err
+	result, err := h.progressCache.Get(key, func() (ProgressResponse, error) {
+		return h.ReadProgress(r.Context())
 	})
 	h.respond(w, r, result, err)
+}
+
+// ReadProgress 读取当前调度与队列快照，供进度接口和整理验收共用。
+func (h *Handlers) ReadProgress(ctx context.Context) (ProgressResponse, error) {
+	model, err := h.model.ModelStatus(ctx)
+	if err != nil {
+		return ProgressResponse{}, err
+	}
+	p, err := h.writer.ProgressWithWaiting(ctx, h.versions.ExternalMatchRule, h.program, model.Items.WaitingModel)
+	return ProgressResponse{p, model}, err
 }
 
 func (h *Handlers) settings(w http.ResponseWriter, r *http.Request, _ identity.User) {

@@ -224,7 +224,7 @@ func TestPostgreSQLB3LocalFingerprintRetriesRealAudio(t *testing.T) {
 	b3GenerateAudio(t, filepath.Join(app.allowedRoot, "fixed.flac"), b3LowTone)
 	b3TrackSnapshot(t, app, tracks[0], "fixed.flac", 12)
 	mustExec(t, app, `UPDATE tracks SET content_fingerprint='fixed-audio' WHERE id=$1`, tracks[0])
-	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES(gen_random_uuid(),'succeeded',now(),now())`)
+	programFinishedScan(t, app, release)
 	clock.advance(t, time.Second)
 	b3RequireReleaseResult(t, app, release, "matched", "acoustid", "used", "")
 	state := b3WorkState(t, app, "release", release)

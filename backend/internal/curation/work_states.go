@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
 )
@@ -36,7 +35,7 @@ type ProgramChanges struct {
 }
 
 const programProjectionFields = `
- (` + catalog.ChangedScanTimeSQL + `),
+ (SELECT max(finished_at) FROM scan_runs),
  (SELECT updated_at FROM curation_settings WHERE id=1),
  (SELECT u.updated_at FROM steward_user_settings u JOIN curation_settings c ON c.enabled_by=u.user_id WHERE c.id=1),
  GREATEST((SELECT max(updated_at) FROM curation_source_settings), (SELECT max(updated_at) FROM curation_source_keys)),

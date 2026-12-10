@@ -230,7 +230,7 @@ func TestPostgreSQLCurationProgramRescanAndChanges(t *testing.T) {
 	owner := f.linkOwner(t, f.a)
 	orig := maps.Clone(f.source.calls)
 	// 模拟扫描完成的持久化边界，先重报相同标签。
-	programFinishedScan(t, f)
+	programFinishedScan(t, f.application)
 	f.clock.advance(t, time.Minute)
 	if !maps.Equal(orig, f.source.calls) {
 		t.Fatalf("相同输入重查 %v -> %v", orig, f.source.calls)
@@ -250,7 +250,7 @@ func TestPostgreSQLCurationProgramRescanAndChanges(t *testing.T) {
 	}
 	programTag(t, f.application, track, "mb_recording", uuid.New())
 	mustExec(t, f.application, `UPDATE tracks SET source_modified_at=now() WHERE id=$1`, track)
-	programFinishedScan(t, f)
+	programFinishedScan(t, f.application, f.a)
 	f.clock.advance(t, time.Minute)
 	f.assertRelease(t, f.a, "conflict", "tag_id")
 }
@@ -290,9 +290,14 @@ func TestPostgreSQLCurationProgramRestart(t *testing.T) {
 	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
 }
 
-func programFinishedScan(t *testing.T, f *programFixture) {
+func programFinishedScan(t *testing.T, app *integrationTestApplication, releases ...string) {
 	t.Helper()
-	mustExec(t, f.application, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',now(),now())`, uuid.New())
+	run := uuid.New()
+	mustExec(t, app, `WITH scan AS (
+ INSERT INTO scan_runs(id,status,started_at,finished_at,feedback_version,report_state)
+ VALUES($1,'succeeded',now(),now(),1,'ready') RETURNING id)
+ INSERT INTO scan_catalog_changes(scan_run_id,entity_kind,entity_id,existed_before,present_before,present_after,change_mask,classification)
+ SELECT scan.id,'release',release_id,true,true,true,1,'updated' FROM scan,unnest($2::uuid[]) release_id`, run, releases)
 }
 
 func TestPostgreSQLCurationProgramRestartArtworkReplay(t *testing.T) {

@@ -71,7 +71,7 @@ func TestPostgreSQL整理重启复用响应及已提交写入(t *testing.T) {
 	waitForStop("首次写入前")
 	f.assertCount(t, 0, `SELECT count(*) FROM operations WHERE target_id=$1`, f.a)
 
-	// 重建来源和工作者。第二次中断在对应已提交、补字段与结论尚未提交时。
+	// 重建来源和工作者。第二次中断在对应与补字段已原子提交、结论尚未提交时。
 	connect(func(ctx context.Context) (bool, error) {
 		var linked bool
 		err := f.application.database.QueryRowContext(ctx, `SELECT EXISTS(
@@ -85,7 +85,7 @@ func TestPostgreSQL整理重启复用响应及已提交写入(t *testing.T) {
 	f.start(t)
 	waitForStop("对应写入后")
 	owner := f.linkOwner(t, f.a)
-	f.assertCount(t, 0, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
+	f.assertCount(t, 1, `SELECT count(*) FROM catalog_automatic_values WHERE track_id IS NULL AND release_id=$1 AND field='label'`, f.a)
 
 	connect(f.scanCheck)
 	f.run(t)

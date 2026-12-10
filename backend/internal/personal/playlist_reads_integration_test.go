@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -77,6 +79,15 @@ func TestPostgreSQLPlaylistReadsStatisticsPaginationAndIsolation(t *testing.T) {
 	if err != nil || emptyDetail.Playlist.CoverGroups == nil || emptyDetail.Playlist.DurationSeconds != 0 || emptyDetail.Playlist.UnknownDurationCount != 0 || emptyDetail.Playlist.MissingCount != 0 {
 		t.Fatalf("empty detail: %+v %v", emptyDetail, err)
 	}
+	for _, card := range list.Items {
+		want := detail.Playlist
+		if card.ID == empty {
+			want = emptyDetail.Playlist
+		}
+		if !reflect.DeepEqual(card, want) {
+			t.Fatalf("列表卡片与详情不一致：%+v，期望 %+v", card, want)
+		}
+	}
 	emptyQueue, err := f.service.PlaylistQueue(ctx, user, empty)
 	if err != nil || emptyQueue.Items == nil || emptyQueue.Total != 0 || emptyQueue.Limit != 10000 || emptyQueue.Truncated {
 		t.Fatalf("empty queue: %+v %v", emptyQueue, err)
@@ -123,6 +134,19 @@ func TestPostgreSQLPlaylistReadsStatisticsPaginationAndIsolation(t *testing.T) {
 	}
 }
 
+type playlistPageStatsTrace struct {
+	aggregates int
+}
+
+func (trace *playlistPageStatsTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == playlistPageStatsSQL {
+		trace.aggregates++
+	}
+	return ctx
+}
+
+func (*playlistPageStatsTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
 func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 	f := newPersonalFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -159,13 +183,23 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 		}
 		legacy[int64(count)] = total
 	}
-	var batchSizes []int
-	var groupCalls, summaryCalls int
-	f.service.catalogFor = func(tx *sql.Tx) Catalog {
+	cfg, err := pgx.ParseConfig(f.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &playlistPageStatsTrace{}
+	cfg.Tracer = trace
+	cfg.RuntimeParams["jit"] = "off"
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
+	db := stdlib.OpenDB(*cfg)
+	defer db.Close()
+	service := NewService(db)
+	var factCalls, groupCalls, summaryCalls int
+	service.catalogFor = func(tx *sql.Tx) Catalog {
 		source := catalog.NewStore(tx)
 		return projectionCatalog{Catalog: source,
 			facts: func(ctx context.Context, ids []string) (map[string]catalog.TrackFact, error) {
-				batchSizes = append(batchSizes, len(ids))
+				factCalls++
 				return source.LoadTrackFacts(ctx, ids)
 			},
 			summaries: func(context.Context, []string) (map[string]catalog.TrackSummary, error) {
@@ -182,7 +216,7 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	page, err := f.service.Playlists(ctx, user, Page{Number: 1, Size: 20})
+	page, err := service.Playlists(ctx, user, Page{Number: 1, Size: 20})
 	if err != nil || len(page.Items) != 20 || page.Pagination.Total != 21 {
 		t.Fatalf("large card page items=%d total=%d err=%v", len(page.Items), page.Pagination.Total, err)
 	}
@@ -202,15 +236,11 @@ func TestPostgreSQLPlaylistQueueOverLimitAndLargeCardPage(t *testing.T) {
 			t.Fatalf("合成数据的统计结果不符：%+v", item)
 		}
 	}
-	if len(batchSizes) != 21 || groupCalls != 1 || summaryCalls != 0 {
-		t.Fatalf("bounded calls batches=%v groups=%d summaries=%d", batchSizes, groupCalls, summaryCalls)
+	if trace.aggregates != 1 || factCalls != 0 || groupCalls != 1 || summaryCalls != 0 {
+		t.Fatalf("聚合 %d 次、逐曲事实 %d 次、组摘要 %d 次、完整曲目摘要 %d 次",
+			trace.aggregates, factCalls, groupCalls, summaryCalls)
 	}
-	for _, size := range batchSizes {
-		if size < 1 || size > TrackLimit {
-			t.Fatalf("aggregate reference batch=%d", size)
-		}
-	}
-	t.Logf("20 张卡片、202025 条引用：%s；目录聚合 %d 批、组摘要 %d 批、完整曲目摘要 %d 批", time.Since(start), len(batchSizes), groupCalls, summaryCalls)
+	t.Logf("20 张卡片、202025 条引用，一次聚合读取：%s", time.Since(start))
 }
 
 func TestPostgreSQLPlaylistReadProjectionFailures(t *testing.T) {

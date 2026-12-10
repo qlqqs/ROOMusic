@@ -276,8 +276,8 @@ func (f *schedulerFixture) modelToolResults(t *testing.T) string {
 
 func (f *schedulerFixture) progress(t *testing.T) curation.ModelProgress {
 	t.Helper()
-	var body struct{ Model curation.ModelProgress }
-	getJSON(t, f.application, &f.admin, curationBase+"/progress", &body)
+	body, err := f.application.app.curation.ReadProgress(t.Context())
+	requireCurationOK(t, err)
 	return body.Model
 }
 

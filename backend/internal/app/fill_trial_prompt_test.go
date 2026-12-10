@@ -46,27 +46,7 @@ func decodeFillPromptExample(t *testing.T, example fillPromptExample) fillRow {
 	t.Helper()
 	var input fillModelInput
 	if err := json.Unmarshal([]byte(example.Input), &input); err != nil {
-		t.Fatalf("解码例子输入：%v", err)
-	}
-	// 例子按发给模型的结构书写，公共标签合并回各文件后交给核对器。
-	var wire struct {
-		Releases []struct {
-			Common map[string][]string `json:"common_tags"`
-		} `json:"releases"`
-	}
-	if err := json.Unmarshal([]byte(example.Input), &wire); err != nil {
-		t.Fatalf("解码例子公共标签：%v", err)
-	}
-	for i, release := range wire.Releases {
-		for j := range input.Releases[i].Files {
-			file := &input.Releases[i].Files[j]
-			if file.Tags == nil {
-				file.Tags = map[string][]string{}
-			}
-			for key, values := range release.Common {
-				file.Tags[key] = values
-			}
-		}
+		t.Fatal(err)
 	}
 	item := curation.FillItem{ID: input.ID, Digest: input.Digest, Releases: input.Releases}
 	ids := make(map[string]string)

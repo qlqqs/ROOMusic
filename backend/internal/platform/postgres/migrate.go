@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -74,6 +75,22 @@ func Open(ctx context.Context, databaseURL string, options ...OpenOption) (*sql.
 
 // Connect 只连接数据库并探测可用性，不迁移或初始化业务数据。
 func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
+	// 将项目默认值作为连接参数交给 pgx，保留调用方显式选择的执行模式。
+	const mode = "default_query_exec_mode"
+	if strings.HasPrefix(databaseURL, "postgres://") || strings.HasPrefix(databaseURL, "postgresql://") {
+		u, err := url.Parse(databaseURL)
+		if err != nil {
+			return nil, &safeError{message: "数据库连接配置无效", cause: err}
+		}
+		if !u.Query().Has(mode) {
+			q := u.Query()
+			q.Set(mode, "describe_exec")
+			u.RawQuery = q.Encode()
+			databaseURL = u.String()
+		}
+	} else {
+		databaseURL = mode + "=describe_exec " + databaseURL
+	}
 	settings, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, &safeError{message: "数据库连接配置无效", cause: err}
@@ -82,7 +99,6 @@ func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
 		settings.RuntimeParams["application_name"] = "roomusic"
 	}
 	settings.RuntimeParams["jit"] = "off"
-	settings.DefaultQueryExecMode = pgx.QueryExecModeDescribeExec
 	connection := stdlib.OpenDB(*settings)
 	const maxOpen, maxIdle, lifetime = 32, 8, 30 * time.Minute
 	connection.SetMaxOpenConns(maxOpen)

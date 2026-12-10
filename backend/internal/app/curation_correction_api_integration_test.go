@@ -13,6 +13,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -67,6 +68,13 @@ func seedCorrectionGateHistory(t *testing.T, f *curationFixture, release string,
 		ON CONFLICT(directory_key) DO UPDATE SET result=excluded.result,finished_at=excluded.finished_at`, release, n, rejected)
 }
 
+func currentCorrectionProgress(t *testing.T, f *curationFixture) curation.CorrectionProgress {
+	t.Helper()
+	p, err := f.writer.Progress(t.Context(), program.MatchRuleVersion, nil)
+	requireCurationOK(t, err)
+	return p.Correction
+}
+
 func TestPostgreSQLCorrectionRejectionGate(t *testing.T) {
 	f := newCurationFixture(t)
 	f.enable(t)
@@ -86,7 +94,7 @@ func TestPostgreSQLCorrectionRejectionGate(t *testing.T) {
 		seedCorrectionGateHistory(t, f, f.b, tc.fields, tc.rejected)
 		run, item := claimCorrection(t, f.writer)
 		completeCorrection(t, f, run, f.batch(t, "model"), item)
-		got := correctionProgress(t, f)
+		got := currentCorrectionProgress(t, f)
 		if got.RejectionRate == nil || *got.RejectionRate != float64(tc.rejected)/float64(tc.fields) ||
 			(got.PauseReason != nil) != tc.paused || (got.ReasonDetail != nil) != tc.paused {
 			t.Fatalf("%d 个字段中拒绝 %d 个，期望暂停 %t，实际 %+v", tc.fields, tc.rejected, tc.paused, got)
@@ -95,7 +103,7 @@ func TestPostgreSQLCorrectionRejectionGate(t *testing.T) {
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_model_state WHERE correction_pause='correction_rejections'`)
 	_, err = f.writer.SyncModelConfig(t.Context(), "config-new", "model-new")
 	requireCurationOK(t, err)
-	if got := correctionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
+	if got := currentCorrectionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
 		t.Fatalf("更换模型后应开始新的统计窗口，实际 %+v", got)
 	}
 	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`)
@@ -103,11 +111,11 @@ func TestPostgreSQLCorrectionRejectionGate(t *testing.T) {
 	seedCorrectionGateHistory(t, f, f.b, 100, 26)
 	run, item := claimCorrection(t, f.writer)
 	completeCorrection(t, f, run, f.batch(t, "model"), item)
-	if got := correctionProgress(t, f); got.PauseReason == nil {
+	if got := currentCorrectionProgress(t, f); got.PauseReason == nil {
 		t.Fatalf("新窗口应独立触发暂停，实际 %+v", got)
 	}
 	correctionOK(t, correctionPost(t, f, correctionAPI+"/retry", uuid.New(), nil))
-	if got := correctionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
+	if got := currentCorrectionProgress(t, f); got.PauseReason != nil || got.RejectionRate != nil {
 		t.Fatalf("手动重试后应开始新的统计窗口，实际 %+v", got)
 	}
 }

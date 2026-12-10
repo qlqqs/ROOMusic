@@ -91,7 +91,7 @@ func TestPostgreSQLAlbumTypeManualCorrectionSurvivesRematch(t *testing.T) {
 	lookups := f.source.callCount("ReleaseByID")
 	previous := f.stateFor(t, "release", f.a)
 	mustExec(t, app, `UPDATE tracks SET source_size=100 WHERE id=$1`, track)
-	programFinishedScan(t, f)
+	programFinishedScan(t, f.application, f.a)
 	f.clock.advance(t, time.Minute)
 	current := f.assertRelease(t, f.a, "matched", "tag_id")
 	if current.Generation <= previous.Generation || f.source.callCount("ReleaseByID") <= lookups {

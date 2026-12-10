@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -253,12 +253,11 @@ func (s *Service) ContainingTrack(ctx context.Context, userID, trackID string) (
 	return result, nil
 }
 
-// projectPlaylists 只遍历选定的歌单，保留一批引用与有界统计，不截断超限歌单。
+// projectPlaylists 读取所选歌单的完整统计，并一次补齐封面组摘要。
 func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID string, states []PlaylistState) ([]PlaylistSummary, error) {
 	result := make([]PlaylistSummary, len(states))
 	ids := make([]string, len(states))
 	indexes := make(map[string]int, len(states))
-	counts := make([]int64, len(states))
 	for i, state := range states {
 		ids[i], indexes[state.ID] = state.ID, i
 		result[i] = PlaylistSummary{PlaylistState: state, CoverGroups: []CoverGroup{}}
@@ -266,43 +265,16 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 	if len(states) == 0 {
 		return result, nil
 	}
-	var cursor *playlistTrackRef
-	for {
-		refs, err := readPlaylistTrackBatch(ctx, tx, userID, ids, cursor)
-		if err != nil {
+	if len(states) == 1 {
+		if err := projectSinglePlaylist(ctx, tx, source, userID, &result[0]); err != nil {
 			return nil, err
 		}
-		trackIDs := make([]string, len(refs))
-		for i, ref := range refs {
-			trackIDs[i] = ref.trackID
-		}
-		if len(states) == 1 {
-			stats, err := source.LoadTrackCollectionStats(ctx, trackIDs)
-			if err != nil {
-				return nil, err
-			}
-			if err = mergePlaylistStatistics(&result[0], stats, int64(len(refs))); err != nil {
-				return nil, err
-			}
-			counts[0] += stats.MatchedCount
-			if err = collectPlaylistCoverGroups(ctx, source, &result[0], trackIDs); err != nil {
-				return nil, err
-			}
-		} else if err := projectPlaylistBatch(ctx, source, result, indexes, counts, refs, trackIDs); err != nil {
-			return nil, err
-		}
-		if len(refs) < TrackLimit {
-			break
-		}
-		last := refs[len(refs)-1]
-		cursor = &last
+	} else if err := projectPlaylistPage(ctx, tx, userID, ids, indexes, result); err != nil {
+		return nil, err
 	}
 	groupIDs := make([]string, 0, len(states)*4)
 	seenGroups := make(map[string]bool, len(states)*4)
-	for i, summary := range result {
-		if counts[i] != summary.TrackCount {
-			return nil, fmt.Errorf("playlist track count inconsistent")
-		}
+	for _, summary := range result {
 		for _, group := range summary.CoverGroups {
 			if !seenGroups[group.GroupID] {
 				seenGroups[group.GroupID] = true
@@ -334,34 +306,87 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 	return result, nil
 }
 
-func projectPlaylistBatch(ctx context.Context, source Catalog, result []PlaylistSummary, indexes map[string]int, counts []int64, refs []playlistTrackRef, trackIDs []string) error {
-	facts, err := personalTrackFacts(ctx, source, trackIDs)
-	if err != nil {
-		return err
-	}
-	for _, ref := range refs {
-		i, ok := indexes[ref.playlistID]
-		if !ok {
-			return fmt.Errorf("playlist projection scope mismatch")
-		}
-		summary := &result[i]
-		f := facts[ref.trackID]
-		stats := catalog.TrackCollectionStats{MatchedCount: 1}
-		if !f.Present {
-			stats.MissingCount = 1
-		}
-		if f.DurationSeconds == nil {
-			stats.UnknownDurationCount = 1
-		} else {
-			stats.KnownDurationSeconds = *f.DurationSeconds
-		}
-		if err := mergePlaylistStatistics(summary, stats, 1); err != nil {
+func projectSinglePlaylist(ctx context.Context, tx *sql.Tx, source Catalog, userID string, summary *PlaylistSummary) error {
+	var count int64
+	var cursor *playlistTrackRef
+	for {
+		refs, err := readPlaylistTrackBatch(ctx, tx, userID, []string{summary.ID}, cursor)
+		if err != nil {
 			return err
 		}
-		counts[i]++
-		if len(summary.CoverGroups) < 4 && !slices.ContainsFunc(summary.CoverGroups, func(g CoverGroup) bool { return g.GroupID == f.GroupID }) {
-			summary.CoverGroups = append(summary.CoverGroups, CoverGroup{GroupID: f.GroupID})
+		trackIDs := make([]string, len(refs))
+		for i, ref := range refs {
+			trackIDs[i] = ref.trackID
 		}
+		stats, err := source.LoadTrackCollectionStats(ctx, trackIDs)
+		if err != nil {
+			return err
+		}
+		if err = mergePlaylistStatistics(summary, stats, int64(len(refs))); err != nil {
+			return err
+		}
+		count += stats.MatchedCount
+		if err = collectPlaylistCoverGroups(ctx, source, summary, trackIDs); err != nil {
+			return err
+		}
+		if len(refs) < TrackLimit {
+			break
+		}
+		last := refs[len(refs)-1]
+		cursor = &last
+	}
+	if count != summary.TrackCount {
+		return fmt.Errorf("playlist track count inconsistent")
 	}
 	return nil
+}
+
+// 直接聚合所选歌单。封面按排序键查下一个尚未出现的组，找到四组即停止。
+const playlistPageStatsSQL = `WITH RECURSIVE facts AS NOT MATERIALIZED (` + catalog.TrackFactRowsSQL + `),
+ totals AS (
+ SELECT i.playlist_id,count(*) AS matched,count(*) FILTER (WHERE NOT f.present) AS missing,
+  coalesce(sum(f.duration_seconds),0) AS duration,count(*)-count(f.duration_seconds) AS unknown
+ FROM personal_playlist_items i JOIN facts f ON f.track_id=i.track_id
+ WHERE i.user_id=$1 AND i.playlist_id=ANY($2::text[]::uuid[])
+ GROUP BY i.playlist_id
+ ), covers(playlist_id,last_key,groups) AS (
+ SELECT unnest($2::text[]::uuid[]),NULL::bigint,ARRAY[]::uuid[]
+ UNION ALL
+ SELECT c.playlist_id,n.order_key,array_append(c.groups,n.group_id) FROM covers c
+ CROSS JOIN LATERAL (
+  SELECT i.order_key,f.group_id FROM personal_playlist_items i JOIN facts f ON f.track_id=i.track_id
+  WHERE i.user_id=$1 AND i.playlist_id=c.playlist_id AND (c.last_key IS NULL OR i.order_key>c.last_key)
+    AND f.group_id<>ALL(c.groups)
+  ORDER BY i.order_key LIMIT 1
+ ) n WHERE cardinality(c.groups)<4
+ ), last_cover AS (
+ SELECT DISTINCT ON (playlist_id) playlist_id,groups FROM covers ORDER BY playlist_id,cardinality(groups) DESC
+ )
+ SELECT c.playlist_id::text,coalesce(t.matched,0),coalesce(t.missing,0),coalesce(t.duration,0),coalesce(t.unknown,0),
+  array_to_string(c.groups,',')
+ FROM last_cover c LEFT JOIN totals t USING(playlist_id)`
+
+func projectPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, ids []string, indexes map[string]int, summaries []PlaylistSummary) error {
+	rows, err := tx.QueryContext(ctx, playlistPageStatsSQL, userID, ids)
+	if err != nil {
+		return fmt.Errorf("read playlist statistics: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, groups string
+		var stats catalog.TrackCollectionStats
+		if err := rows.Scan(&id, &stats.MatchedCount, &stats.MissingCount, &stats.KnownDurationSeconds, &stats.UnknownDurationCount, &groups); err != nil {
+			return err
+		}
+		summary := &summaries[indexes[id]]
+		if err := mergePlaylistStatistics(summary, stats, summary.TrackCount); err != nil {
+			return err
+		}
+		if groups != "" {
+			for _, groupID := range strings.Split(groups, ",") {
+				summary.CoverGroups = append(summary.CoverGroups, CoverGroup{GroupID: groupID})
+			}
+		}
+	}
+	return rows.Err()
 }

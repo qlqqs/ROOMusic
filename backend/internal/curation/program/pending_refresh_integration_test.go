@@ -31,7 +31,11 @@ type pendingRefreshFixture struct {
 
 func newPendingRefreshFixture(t *testing.T, tracers ...pgx.QueryTracer) pendingRefreshFixture {
 	t.Helper()
-	scoped := postgrestest.NewSchema(t, "roomusic_test_")
+	return newPendingRefreshFixtureAt(t, postgrestest.NewSchema(t, "roomusic_test_"), tracers...)
+}
+
+func newPendingRefreshFixtureAt(t *testing.T, scoped string, tracers ...pgx.QueryTracer) pendingRefreshFixture {
+	t.Helper()
 	db, err := postgres.Open(t.Context(), scoped)
 	requirePendingRefreshOK(t, err)
 	if len(tracers) > 0 {

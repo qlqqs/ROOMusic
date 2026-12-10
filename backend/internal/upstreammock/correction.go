@@ -2,6 +2,7 @@ package upstreammock
 
 import (
 	"encoding/json"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -17,8 +18,9 @@ func correctionReply(input, encoding string) reply {
 			Path string
 		}
 		Releases []struct {
-			ID    string `json:"release_id"`
-			Files []struct {
+			CommonTags map[string][]string `json:"common_tags"`
+			ID         string              `json:"release_id"`
+			Files      []struct {
 				ID          string `json:"file_id"`
 				Path        string
 				Tags        map[string][]string
@@ -65,13 +67,16 @@ func correctionReply(input, encoding string) reply {
 						object{"kind": "encoded_tag", "id": file.ID, "tag": "album", "encoding": encoding, "segment": 0, "quote": quote})
 					break
 				}
-				tag, quote := correctionTag(file.Tags, "album")
+				tags := make(map[string][]string, len(file.Tags)+len(release.CommonTags))
+				maps.Copy(tags, release.CommonTags)
+				maps.Copy(tags, file.Tags)
+				tag, quote := correctionTag(tags, "album")
 				if quote == "" {
 					continue
 				}
 				value := strings.TrimSpace(quote)
 				for _, role := range []string{"album_artist", "albumartist", "artist"} {
-					_, artist := correctionTag(file.Tags, role)
+					_, artist := correctionTag(tags, role)
 					if artist = strings.TrimSpace(artist); artist != "" {
 						if remainder, ok := strings.CutPrefix(value, artist+" - "); ok && strings.TrimSpace(remainder) != "" {
 							value = strings.TrimSpace(remainder)

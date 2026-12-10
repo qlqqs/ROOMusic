@@ -8,7 +8,7 @@ import (
 
 func TestCorrectionReplyBindsLocalIdentifiersAndSources(t *testing.T) {
 	input := `[
-	  {"item_id":"i3","digest":"alpha","releases":[{"release_id":"r7","files":[{"file_id":"f8","path":"A/otherwise.flac","tags":{"ALBUM":["  合成甲  "]}}]}]},
+	  {"item_id":"i3","digest":"alpha","releases":[{"release_id":"r7","common_tags":{"ALBUM":["  合成甲  "]},"files":[{"file_id":"f8","path":"A/otherwise.flac"}]}]},
 	  {"item_id":"i9","digest":"beta","directories":[{"directory_id":"d2","path":"异处/无关"}],"releases":[{"release_id":"r7","files":[{"file_id":"f8","path":"合集/合成乙/01.flac"}]}]},
 	  {"item_id":"i12","digest":"gamma","directories":[{"directory_id":"d6","path":"合集/上层"},{"directory_id":"d2","path":"合集/上层/合成丙"}],"releases":[{"release_id":"r7","files":[{"file_id":"f8","path":"合集/上层/合成丙/01.flac"}]}]}
 	]`
