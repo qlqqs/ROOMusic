@@ -3,11 +3,13 @@ package program
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 )
@@ -157,6 +161,10 @@ func (m *scaleMeasurement) planNotes(plan string) string {
 	if estimateFactor >= 2 {
 		notes = append(notes, estimateNode)
 	}
+	if len(notes) == 0 {
+		node, _, _ := strings.Cut(plan, " (cost=")
+		notes = append(notes, node)
+	}
 	return strings.Join(notes, "；")
 }
 
@@ -215,7 +223,7 @@ func (m *scaleMeasurement) measure(name string, run func(context.Context) (strin
 			fmt.Fprintf(&m.details, " `%v`", arg)
 		}
 		m.details.WriteString("\n")
-		switch strings.ToLower(strings.TrimSpace(c.query)) {
+		switch strings.Fields(strings.ToLower(c.query))[0] {
 		case "begin", "commit", "rollback":
 			m.details.WriteString("\n事务控制语句无执行计划。\n")
 			continue
@@ -250,7 +258,7 @@ func (m *scaleMeasurement) measure(name string, run func(context.Context) (strin
 	}
 }
 
-func (m *scaleMeasurement) runRound(f scaleFixture) {
+func (m *scaleMeasurement) runRound(f scaleFixture, localBatchPeers int) {
 	t := m.t
 	now := time.Now()
 	ctx := t.Context()
@@ -299,6 +307,7 @@ func (m *scaleMeasurement) runRound(f scaleFixture) {
 		p, e := worker.QueueProgress(ctx)
 		return fmt.Sprintf("发行待办 %d，艺人资料待办 %d", p[0].Remaining, p[3].Remaining), e
 	})
+	m.measureReviewEntries(f, w, now)
 	var artist string
 	requirePendingRefreshOK(t, m.db.QueryRowContext(ctx, "SELECT scale_id('a',2)").Scan(&artist))
 	measure("artistMediaPage/单艺人", func(ctx context.Context) (string, error) {
@@ -342,7 +351,90 @@ func (m *scaleMeasurement) runRound(f scaleFixture) {
 		}
 		return fmt.Sprintf("%d 组", len(p)), e
 	})
+	m.measureLocalEntries(f, w, f.localBatch(t, 1001), 8, localBatchPeers)
+}
 
+func (m *scaleMeasurement) measureReviewEntries(f scaleFixture, w *curation.Writer, now time.Time) {
+	t := m.t
+	// model 依赖 program。这里复用 ModelStatus 计数语句的可见性 CTE 和待处理谓词。
+	m.measure("ModelStatus/待处理计数", func(ctx context.Context) (string, error) {
+		var waiting, busy, human, shelved int64
+		err := m.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
+ SELECT count(*) FILTER (WHERE status IN ('waiting_model','waiting_route')),count(*) FILTER (WHERE status='in_progress'),
+ 0,count(*) FILTER (WHERE status='shelved')
+ FROM curation_pending_items p WHERE p.status IN ('waiting_model','waiting_route','in_progress','shelved') AND p.artist_web_generation IS NULL AND `+curation.PendingReviewItemSQL).Scan(&waiting, &busy, &human, &shelved)
+		if err == nil && (waiting == 0 || busy == 0 || human != 0 || shelved != 24) {
+			t.Fatalf("模型待处理计数与夹具不符：等待 %d，在途 %d，等人工 %d，搁置 %d", waiting, busy, human, shelved)
+		}
+		return fmt.Sprintf("等待 %d，在途 %d，搁置 %d", waiting, busy, shelved), err
+	}, nil)
+	m.measure("ShelvedItems", func(ctx context.Context) (string, error) {
+		raw, err := w.ShelvedItems(ctx, 1, 20)
+		if err != nil {
+			return "", err
+		}
+		var page struct {
+			Items      []json.RawMessage
+			Pagination struct{ Total int }
+		}
+		requirePendingRefreshOK(t, json.Unmarshal(raw, &page))
+		if len(page.Items) != 20 || page.Pagination.Total != 24 {
+			t.Fatalf("搁置列表与夹具不符：%d/%d", len(page.Items), page.Pagination.Total)
+		}
+		return fmt.Sprintf("%d/%d 项", len(page.Items), page.Pagination.Total), nil
+	}, nil)
+	var busyID, targetID string
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT id::text,target_id::text FROM curation_pending_items
+		WHERE id=scale_id('p',32) AND status='in_progress' AND conversation_id=$1`, f.otherConversation).Scan(&busyID, &targetID))
+	m.measure("ConflictingModelItems", func(ctx context.Context) (string, error) {
+		ids, err := w.ConflictingModelItems(ctx, []string{"release/" + targetID}, now)
+		if err == nil && !slices.Contains(ids, busyID) {
+			t.Fatal("冲突键没有命中另一会话的在途项")
+		}
+		return fmt.Sprintf("%d 项，含另一会话在途项", len(ids)), err
+	}, nil)
+	m.measure("ReadArtistCandidateQueue/identity", func(ctx context.Context) (string, error) {
+		p, err := governance.ReadArtistCandidateQueue(ctx, m.db, "identity", false, 1, 50)
+		if err == nil && p.Pagination.Total != 32 {
+			t.Fatalf("身份候选队列与夹具不符：%d 项", p.Pagination.Total)
+		}
+		return fmt.Sprintf("%d 项", p.Pagination.Total), err
+	}, nil)
+}
+
+func (m *scaleMeasurement) measureLocalEntries(f scaleFixture, w *curation.Writer, batch []string, wantSingle, wantBatch int) {
+	t := m.t
+	// 通过实际候选查询核对布局，候选计数和领取夹具准备在入口计时之前。
+	peers, err := catalog.LocalDirectoryPeers(t.Context(), f.db, batch[:1])
+	requirePendingRefreshOK(t, err)
+	batchPeers, err := catalog.LocalDirectoryPeers(t.Context(), f.db, batch)
+	requirePendingRefreshOK(t, err)
+	if len(peers) != wantSingle || len(batchPeers) != wantBatch {
+		t.Fatalf("目录候选数为 %d/%d，预期 %d/%d", len(peers), len(batchPeers), wantSingle, wantBatch)
+	}
+	input, run := f.prepareLocalSubmission(t, batch[0])
+	m.measure("SubmitLocal/范围读取", func(ctx context.Context) (string, error) {
+		// 空决定在读取和稳定性检查完成后由 SubmitLocal 拒绝。
+		err := w.SubmitLocal(curation.WithModelRun(ctx, &run), input)
+		var failure *operations.Failure
+		if errors.As(err, &failure) && failure.Code == "invalid_input" {
+			return fmt.Sprintf("1 张输入，%d 张候选", len(peers)), nil
+		}
+		if err == nil {
+			t.Fatal("本地整理读取后未拒绝空决定")
+		}
+		return "", err
+	}, nil)
+	f.exec(t, "DELETE FROM curation_pending_items WHERE id=$1", input.ItemID)
+	m.measure("ProjectLocalItems/单批", func(ctx context.Context) (string, error) {
+		tx, err := m.db.BeginTx(ctx, nil)
+		if err != nil {
+			return "", err
+		}
+		defer tx.Rollback()
+		err = curation.ProjectLocalItems(ctx, tx, batch, nil)
+		return fmt.Sprintf("%d 张输入，%d 张候选", len(batch), len(batchPeers)), err
+	}, nil)
 }
 
 func TestPostgreSQLCurationScaleExplain(t *testing.T) {
@@ -377,14 +469,15 @@ func TestPostgreSQLCurationScaleExplain(t *testing.T) {
 	report.WriteString("# 自动整理规模诊断\n\n## 环境与方法\n\n")
 	var environment string
 	requirePendingRefreshOK(t, db.QueryRowContext(t.Context(), `SELECT version()||'；work_mem='||current_setting('work_mem')||'；shared_buffers='||current_setting('shared_buffers')||'；jit='||current_setting('jit')`).Scan(&environment))
-	fmt.Fprintf(&report, "%s。独立测试库与 schema。24,000 艺人（480 条重定向，12 条两跳链），6,500 发行、6,500 介质、98,500 曲目（4,925 missing）、105,000 条有效署名。发行与艺人工作状态各 6,500、24,000 行。976 条待办：%s。720 条本地项分布在 90 个目录，每目录 8 项，其中 22 条在途、22 条将来可领。\n\n", environment, kinds)
+	fmt.Fprintf(&report, "%s。独立测试库与 schema。24,000 艺人（480 条重定向，12 条两跳链），6,500 发行、6,500 介质、98,500 曲目（4,925 missing）、105,000 条有效署名。发行与艺人工作状态各 6,500、24,000 行。976 条待办含 %s。720 条本地项分布在 90 个目录，每目录 8 项，其中 22 条由另一会话领取、22 条将来可领。24 条艺人核对已搁置，另有 8 条待人工处理的艺人身份例外。\n\n", environment, kinds)
 	report.WriteString("实际入口顺序运行一次，随后用 pgx 捕获的 SQL 和参数逐条重放，不清缓存。每条业务语句及计划限时 90 秒。两个进度入口独立计时，QueueProgress 使用空外部源注册表。表统计只计入口本身。select 夹具保留 16 条识别项，当前 modelQueueFromSQL 显式排除这两种 kind。\n\n全库巡检从 Worker.refreshChanged → refreshQueueProjection → Writer.ReconcileLocalAlbumGroups → catalog.LocalAlbumTitleBuckets 找跨入口同名桶，再由 reconcileLocalAlbumBucket → catalog.LocalAlbumCandidates 查 release_groups、发行、在库曲目。启动、投影标记变化及默认 6 小时巡检触发；单发行更新也会核对该发行的桶。DiscoverReleaseMerges 则由版本识别结果触发。缺少远端 SQL 原文，以上为本地调度路径定位。\n")
+	report.WriteString("\nModelStatus 计时为待处理计数语句。SubmitLocal 计时包含读取领取项、计算范围、检查成员稳定性及回绝空决定。ProjectLocalItems 在单批事务内完成投影后回滚。候选计数与领取项准备在入口计时和计划重放前执行，相关数据已预热。\n")
 	for _, kib := range []int{370, 3} {
 		physical, logical, total := f.evidenceRound(t, kib)
 		m.round = fmt.Sprintf("%d KiB", kib)
 		fmt.Fprintf(&report, "\n- %s：平均 evidence 文本 %d B，平均 pg_column_size %d B，待办表 pg_total_relation_size %d B（%.2f MiB）。\n", m.round, logical, physical, total, float64(total)/(1<<20))
 		f.exec(t, "SELECT pg_stat_force_next_flush()")
-		m.runRound(f)
+		m.runRound(f, 56)
 	}
 	report.WriteString("\n## 入口耗时\n\n| 入口 | 370 KiB (ms) | 3 KiB (ms) |\n|---|---:|---:|\n")
 	for i, a := range m.timings["370 KiB"] {
@@ -413,7 +506,27 @@ func TestPostgreSQLCurationScaleExplain(t *testing.T) {
 		}
 	}
 	runScaleDistribution(t, &report, f, config)
+	runScaleFlatDirectories(t, &report, f, traced)
 	requirePendingRefreshOK(t, os.WriteFile(output, []byte(report.String()), 0600))
+}
+
+func runScaleFlatDirectories(t *testing.T, report *strings.Builder, f scaleFixture, db *sql.DB) {
+	t.Helper()
+	f.seedFlatDirectories(t)
+	m := scaleMeasurement{t: t, db: db, timings: map[string][]scaleTiming{}}
+	w := curation.NewWriter(db, t.TempDir(), nil)
+	const flat, artists = "370 KiB · 平铺", "370 KiB · 按艺人"
+	m.round = flat
+	m.measureLocalEntries(f, w, f.localBatch(t, 1001), 3000, 3000)
+	m.round = artists
+	m.measureLocalEntries(f, w, f.localBatch(t, 3001), 5, 50)
+	report.WriteString("\n## 变体：平铺目录\n\n沿用真实分布轮的 370 KiB 证据和同一个曲库根，清除 podcast 和 audiobook 排除标签。下载目录下平铺 3,000 张专辑，其余 3,500 张按艺人分目录，每个艺人目录 5 张专辑。两种布局各读取一个领取项并投影一批 50 张发行。平铺批来自同一父目录，按艺人批来自 10 个父目录。\n")
+	report.WriteString("\n| 入口 | 下载/专辑 (ms) | 艺人/专辑 (ms) |\n|---|---:|---:|\n")
+	for i, a := range m.timings[flat] {
+		b := m.timings[artists][i]
+		fmt.Fprintf(report, "| %s | %.3f · %s | %.3f · %s |\n", a.name, a.elapsed.Seconds()*1000, a.status, b.elapsed.Seconds()*1000, b.status)
+	}
+	report.WriteString(m.details.String())
 }
 
 func runScaleDistribution(t *testing.T, report *strings.Builder, f scaleFixture, config *pgx.ConnConfig) {
@@ -431,7 +544,7 @@ func runScaleDistribution(t *testing.T, report *strings.Builder, f scaleFixture,
 	checkScaleSettings(t, db, "off")
 	const round = "370 KiB · 真实分布"
 	m := scaleMeasurement{t: t, db: db, round: round, timings: map[string][]scaleTiming{}}
-	m.runRound(f)
+	m.runRound(f, 55)
 	report.WriteString("\n| 入口 | jit off (ms) |\n|---|---:|\n")
 	for _, p := range m.timings[round] {
 		fmt.Fprintf(report, "| %s | %.3f · %s |\n", p.name, p.elapsed.Seconds()*1000, p.status)

@@ -8,23 +8,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 type scaleFixture struct {
 	pendingRefreshFixture
-	conversation string
+	conversation, otherConversation string
 }
 
 func seedCurationScale(t *testing.T, db *sql.DB) scaleFixture {
 	t.Helper()
-	f := scaleFixture{pendingRefreshFixture: pendingRefreshFixture{db: db, adminID: uuid.New(), rootID: uuid.New()}, conversation: uuid.New()}
+	f := scaleFixture{pendingRefreshFixture: pendingRefreshFixture{db: db, adminID: uuid.New(), rootID: uuid.New()}, conversation: uuid.New(), otherConversation: uuid.New()}
 	f.exec(t, `CREATE FUNCTION scale_id(text,int) RETURNS uuid IMMUTABLE LANGUAGE sql AS 'SELECT md5($1 || $2)::uuid'`)
 	f.exec(t, `INSERT INTO users(id,username,password_hash,role) VALUES($1,'scale','synthetic','admin')`, f.adminID)
 	f.exec(t, `UPDATE curation_settings SET enabled=true,enabled_by=$1,enabled_at=now(),model='synthetic',model_concurrency=4 WHERE id=1`, f.adminID)
 	f.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, f.rootID, t.TempDir())
-	f.exec(t, `INSERT INTO steward_conversations(id,user_id,title,model,mode,kind) VALUES($1,$2,'合成','synthetic','steward','curation')`, f.conversation, f.adminID)
+	f.exec(t, `INSERT INTO steward_conversations(id,user_id,title,model,mode,kind)
+		VALUES($1,$3,'合成','synthetic','steward','curation'),($2,$3,'占用夹具','synthetic','steward','curation')`, f.conversation, f.otherConversation, f.adminID)
 	f.exec(t, `INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id)
 		VALUES(scale_id('op',1),$1,'artist_merge','artist',scale_id('a',1),gen_random_uuid(),'scale',1,2,'{}','{}','{}','scale')`, f.adminID)
 	f.exec(t, `INSERT INTO artists(id,initial_name) SELECT scale_id('a',n),'合成艺人'||n FROM generate_series(1,23999) n`)
@@ -52,6 +55,12 @@ func seedCurationScale(t *testing.T, db *sql.DB) scaleFixture {
 	f.exec(t, `INSERT INTO artist_effective_credits(credit_id,release_id,track_id,role,name_id,artist_id,position)
 		SELECT c.id,c.release_id,c.track_id,c.role,c.name_id,coalesce(parent.redirect_artist_id,o.redirect_artist_id,b.artist_id),c.position FROM artist_credits c
 		JOIN artist_name_bindings b ON b.key_id=c.name_id LEFT JOIN artist_overrides o ON o.artist_id=b.artist_id LEFT JOIN artist_overrides parent ON parent.artist_id=o.redirect_artist_id`)
+	f.exec(t, `INSERT INTO artist_profiles(artist_id,auto_display_name,effective_display_name,sort_key,initial_group,version)
+		SELECT a.id,a.initial_name,a.initial_name,a.initial_name,'#',1 FROM artists a
+		WHERE NOT EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=a.id AND o.redirect_artist_id IS NOT NULL)
+		ON CONFLICT (artist_id) DO NOTHING`)
+	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(t.Context(), db))
+	f.exec(t, `UPDATE catalog_projection_state SET status='ready',manifest_sealed=true,published_generation=target_generation WHERE capability='artists'`)
 	f.exec(t, `INSERT INTO curation_work_states(subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work,queue_class,queue_added_at)
 		SELECT 'release',scale_id('r',n),scale_id('r',n),$1,'scale-'||n,(ARRAY['matched','matched','unmatched','pending'])[1+n%4],n%4=3,'local_complete',now() FROM generate_series(1,6500) n`, StoredRuleVersion)
 	f.exec(t, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
@@ -61,20 +70,85 @@ func seedCurationScale(t *testing.T, db *sql.DB) scaleFixture {
 		SELECT n, CASE WHEN n<=720 THEN 'local_cleanup' WHEN n<=760 THEN 'verify_name' WHEN n<=800 THEN 'verify_artist_credit'
 			WHEN n<=840 THEN 'verify_artist_merge' WHEN n<=860 THEN 'release_merge' WHEN n<=880 THEN 'rejudge'
 			WHEN n<=888 THEN 'release_match' WHEN n<=896 THEN 'recording_match' ELSE 'artist_identity' END kind,
-			n<=720 AND n%32=0 busy,n<=720 AND n%32=17 delayed FROM generate_series(1,976) n)
+			n<=720 AND n%32=0 busy,n<=720 AND n%32=17 delayed,
+			n BETWEEN 761 AND 768 OR n BETWEEN 801 AND 816 shelved,n BETWEEN 897 AND 904 identity_exception FROM generate_series(1,976) n)
 		INSERT INTO curation_pending_items(id,kind,target_type,target_id,artist_id,status,route,rule_version,input_digest,evidence,candidates,
-			claimed_at,conversation_id,next_attempt_at,artist_web_generation,artist_web_actor,artist_web_priority,created_at)
+			claimed_at,conversation_id,next_attempt_at,artist_web_generation,artist_web_actor,artist_web_priority,created_at,resolution,resolved_at,shelved_reason)
 		SELECT scale_id('p',n),kind,CASE WHEN kind='artist_identity' THEN 'artist' ELSE 'release' END,
 			CASE WHEN kind<>'artist_identity' THEN scale_id('r',n) END,CASE WHEN kind='artist_identity' THEN scale_id('a',n) END,
-			CASE WHEN busy THEN 'in_progress' WHEN n%3=0 THEN 'waiting_route' ELSE 'waiting_model' END,CASE WHEN n%3=0 THEN 'web' END,$1,'scale-'||n,
+			CASE WHEN busy THEN 'in_progress' WHEN shelved THEN 'shelved' WHEN identity_exception THEN 'resolved'
+				WHEN n%3=0 THEN 'waiting_route' ELSE 'waiting_model' END,CASE WHEN n%3=0 THEN 'web' END,$1,'scale-'||n,
 			CASE kind WHEN 'local_cleanup' THEN jsonb_build_object('directory_key','合成目录'||((n-1)/8),'release_ids',jsonb_build_array(scale_id('r',n)))
-				WHEN 'verify_artist_merge' THEN jsonb_build_object('pair_low','低'||n,'pair_high','高'||n)
+				WHEN 'verify_artist_credit' THEN jsonb_build_object('local',jsonb_build_object('artist_id',scale_id('a',n)))
+				WHEN 'verify_artist_merge' THEN jsonb_build_object('pair_low','低'||n,'pair_high','高'||n,'artist_a',scale_id('a',n),'artist_b',scale_id('a',n+1))
 				WHEN 'rejudge' THEN jsonb_build_object('operation_id',scale_id('op',1),'of',scale_id('p',n-100)) ELSE '{}'::jsonb END,
 			CASE WHEN kind='release_merge' THEN jsonb_build_array(jsonb_build_object('release_id',scale_id('r',n+1))) ELSE '[]'::jsonb END,
 			CASE WHEN busy THEN now() END,CASE WHEN busy THEN $2::uuid END,CASE WHEN delayed THEN now()+interval '1 day' END,
 			CASE WHEN n>960 THEN 1 END,CASE WHEN n>960 THEN $3::uuid END,CASE WHEN n>960 THEN n END,
-			now()-interval '1 day'+n*interval '1 second' FROM fixture`, StoredRuleVersion, f.conversation, f.adminID)
+			now()-interval '1 day'+n*interval '1 second',CASE WHEN identity_exception THEN 'suggestion_recorded' END,
+			CASE WHEN identity_exception THEN now() END,CASE WHEN shelved THEN 'unhandled' END
+		FROM fixture`, StoredRuleVersion, f.otherConversation, f.adminID)
+	f.exec(t, `INSERT INTO curation_model_exceptions(pending_item_id,tool,input,preview,provider,reason_code)
+		SELECT scale_id('p',n),'resolve_artist_identity','{"source":"synthetic"}','{}','synthetic','unverified_fact'
+		FROM generate_series(897,904) n`)
+	// 两个测量目标各有一轨缺曲序，使程序投影产生可提交的本地项。
+	f.exec(t, `UPDATE tracks SET position=0 WHERE medium_id IN (scale_id('m',1001),scale_id('m',3001)) AND position=2`)
+	f.setTrackDirectories(t)
 	return f
+}
+
+func (f scaleFixture) setTrackDirectories(t *testing.T) {
+	t.Helper()
+	f.exec(t, `UPDATE tracks t SET relative_path=r.relative_directory||'/'||t.id||'.flac'
+		FROM media m JOIN releases r ON r.id=m.release_id WHERE t.medium_id=m.id
+		AND t.relative_path IS DISTINCT FROM r.relative_directory||'/'||t.id||'.flac'`)
+}
+
+func (f scaleFixture) seedFlatDirectories(t *testing.T) {
+	t.Helper()
+	f.exec(t, `UPDATE tracks SET scan_tags=NULL WHERE scan_tags @> '{"podcast":true}' OR scan_tags @> '{"audiobook":true}'`)
+	f.exec(t, `UPDATE releases r SET relative_directory=
+		CASE WHEN n<=3000 THEN '下载' ELSE '艺人'||((n-3001)/5+1) END||'/专辑'||n
+		FROM generate_series(1,6500) n WHERE r.id=scale_id('r',n)`)
+	f.setTrackDirectories(t)
+	postgrestest.AnalyzeSchema(t, t.Context(), f.db)
+}
+
+func (f scaleFixture) localBatch(t *testing.T, first int) []string {
+	t.Helper()
+	rows, err := f.db.QueryContext(t.Context(), `SELECT scale_id('r',n)::text FROM generate_series($1::int,$1+49) n ORDER BY n`, first)
+	requirePendingRefreshOK(t, err)
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		requirePendingRefreshOK(t, rows.Scan(&id))
+		ids = append(ids, id)
+	}
+	requirePendingRefreshOK(t, rows.Err())
+	return ids
+}
+
+func (f scaleFixture) prepareLocalSubmission(t *testing.T, id string) (curation.LocalInput, curation.ModelRun) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := f.db.BeginTx(ctx, nil)
+	requirePendingRefreshOK(t, err)
+	defer tx.Rollback()
+	requirePendingRefreshOK(t, curation.ProjectLocalItems(ctx, tx, []string{id}, nil))
+	// 保留投影算出的摘要，提交时额外读取同轮尺寸的合成快照。
+	var item curation.PendingItem
+	err = tx.QueryRowContext(ctx, `UPDATE curation_pending_items p
+		SET status='in_progress',conversation_id=$2,claimed_at=now(),
+		evidence=p.evidence||jsonb_build_object('decision_snapshot',(SELECT evidence->'decision_snapshot' FROM curation_pending_items WHERE id=scale_id('p',1)))
+		WHERE p.kind='local_cleanup' AND p.status='waiting_model' AND p.identity_digest IS NOT NULL
+		AND (p.evidence->'release_ids') ? $1
+		RETURNING p.id::text,p.input_digest,p.identity_digest`, id, f.conversation).Scan(&item.ID, &item.InputDigest, &item.IdentityDigest)
+	requirePendingRefreshOK(t, err)
+	requirePendingRefreshOK(t, tx.Commit())
+	return curation.LocalInput{ItemID: item.ID}, curation.ModelRun{
+		ConversationID: f.conversation, TaskKind: "local", ClaimDigests: map[string]string{item.ID: item.ModelClaimDigest()},
+	}
 }
 
 func (f scaleFixture) evidenceRound(t *testing.T, kib int) (physical, logical, relation int64) {
@@ -110,6 +184,7 @@ func (f scaleFixture) checkShape(t *testing.T) string {
 		{"artists", 24000}, {"artist_name_bindings", 24001}, {"artist_overrides", 480}, {"releases", 6500}, {"media", 6500}, {"tracks", 98500},
 		{"tracks WHERE source_status='missing'", 4925}, {"artist_effective_credits", 105000}, {"curation_work_states WHERE subject='release'", 6500},
 		{"curation_work_states WHERE subject='artist_media'", 24000}, {"curation_pending_items", 976},
+		{"curation_pending_items WHERE status='in_progress'", 22},
 	} {
 		var got int
 		requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+s.table).Scan(&got))
@@ -151,6 +226,7 @@ func (f scaleFixture) seedDistribution(t *testing.T) string {
 	UPDATE tracks t SET scan_tags=CASE WHEN n%2=0 THEN '{"podcast":true}'::jsonb ELSE '{"audiobook":true}'::jsonb END
 	FROM candidates c WHERE t.id=c.id AND c.pos<=12+(n<=72)::int`)
 	f.exec(t, `UPDATE releases r SET relative_directory='合成目录'||(n/4) FROM generate_series(0,359) n WHERE r.id=scale_id('r',2001+n)`)
+	f.setTrackDirectories(t)
 	f.exec(t, `WITH members AS (
 		SELECT n,(n-1)/8 directory,((n-1)%8+i)%12 slot,i
 		FROM generate_series(1,720) n CROSS JOIN LATERAL generate_series(0,2+(n-1)%10) i
