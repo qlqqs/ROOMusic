@@ -1,15 +1,15 @@
 import { Link } from "@tanstack/react-router";
-import { Archive, ArrowDown, ArrowUp, Check, Clock, DatabasePlus, DatabaseZap, LoaderCircle, PlugZap } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, ChevronUp, DatabasePlus, DatabaseZap, Pause, Pencil, Play, PlugZap } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton } from "../../../shared/ui";
+import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
-import { modelPauseText, modelStateText, modelUnavailableText, needsAgentSettings } from "../curation-text";
+import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
 import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
-import { CorrectionsRow } from "./corrections-row";
+import { useCorrectionSummary, useRetryCorrections } from "../hooks/use-corrections";
 import { IconCount, IconCounts } from "./icon-counts";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
@@ -25,20 +25,22 @@ const LIMIT_UNIT_TEXT: Readonly<Record<number, string>> = { [MILLION]: "M token"
 const MAX_LIMIT_TOKENS = 1_000_000_000_000;
 
 /**
- * “模型判断”卡片（M7 D、E2，整理链 G，ADR 0009 第 6 节）：模型层的状态与暂停原因（能测试连接时行尾有按钮）、整理用的模型、同时运行数、
- * 单次最多发送、整理与艺人联网共用的每日 token 上限、今天的用量、待定项各状态的数目、最近的后台会话。
- * 模型、同时运行、单次最多发送与每日上限是一张表单，改完点“保存”（没有改动时停用，有改动时提示未保存），失败保留草稿并就近提示。
- * 待定项之后是“模型修正”一行（ADR 0010 第 3 节）：数目链到“外部匹配 › 模型修正”，逐张的修正与撤销都在那里。
- * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）。
+ * 后台处理 › “模型整理”（ADR 0009 第 6 节、ADR 0010 第 3 节）：模型修正、模型判断两层各一个开关（开着时左侧是暂停/继续），
+ * 整理模型一行（铅笔展开原来的表单：整理用的模型、同时运行、单次最多发送、每日上限；各项即改即存，表单由同一按钮收起，保存不收起，免得丢掉别的项正在改的值）、今天的用量（自动整理开着时）、搁置项与最近的后台会话。
+ * 进度数字在页面下方的队列表里，这里不重复。模型层整体出问题（配置、额度、临时故障、连续空回复）时多一行“模型状态”写原因，
+ * 能测试连接时组标题右侧是“测试模型连接”。自动整理没开、开启者不可用或没配模型时两层停用，说明写原因，各自保留原来的值。
+ * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）；
+ * effectiveModel：实际使用的模型名（留空时是开启者的对话模型）。
  */
-export function CurationModelSection({ settings, mine, sameReviewModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean }) {
+export function CurationModelSection({ settings, mine, sameReviewModel, effectiveModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean; effectiveModel: string }) {
   const m = useMessages(curationMessages);
   const progress = useCurationProgress(settings);
   const [savedText, setSavedText] = useState("");
-  const neverEnabled = settings !== undefined && !settings.enabled && settings.enabled_at === null;
+  const canRetry = progress.data?.model.can_retry === true && settings?.enabled === true;
   return (
     <SettingsGroup
-      title={m.modelJudgement}
+      title={m.modelLayers}
+      action={canRetry ? <RetryModelButton /> : undefined}
       status={
         <p role="status" className={styles.saved}>
           {savedText === "" ? null : (
@@ -50,19 +52,32 @@ export function CurationModelSection({ settings, mine, sameReviewModel }: { sett
         </p>
       }
     >
-      {neverEnabled ? (
-        <p className={styles.groupNote}>{m.modelGroupNote}</p>
-      ) : (
-        <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
-          {(data) =>
-            settings === undefined ? null : (
-              <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
-            )
-          }
-        </QueryContent>
-      )}
+      <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
+        {(data) =>
+          settings === undefined ? null : (
+            <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} effectiveModel={effectiveModel} onSaved={setSavedText} />
+          )
+        }
+      </QueryContent>
     </SettingsGroup>
   );
+}
+
+/** 模型两层为什么不能开：自动整理没开、开启者不可用、没配模型；可以开时为 null。 */
+function unavailableText(settings: CurationSettingsDTO, model: CurationModelProgressDTO, mine: boolean): ReactNode {
+  const m = messagesFor(curationMessages);
+  if (!settings.enabled) return m.needsCuration;
+  if (settings.inactive_reason === "enabler_unavailable") return m.curationStopped;
+  if (!model.configured) {
+    return mine ? (
+      <>
+        {m.modelNotSetUp} <Link to={AGENT_SETTINGS}>{m.goToAgentSettings}</Link>
+      </>
+    ) : (
+      m.modelNotSetUp
+    );
+  }
+  return null;
 }
 
 function ModelRows({
@@ -71,6 +86,7 @@ function ModelRows({
   settings,
   mine,
   sameReviewModel,
+  effectiveModel,
   onSaved,
 }: {
   model: CurationModelProgressDTO;
@@ -78,19 +94,15 @@ function ModelRows({
   settings: CurationSettingsDTO;
   mine: boolean;
   sameReviewModel: boolean;
+  effectiveModel: string;
   onSaved: (text: string) => void;
 }) {
   const m = useMessages(curationMessages);
+  const [editing, setEditing] = useState(false);
+  const blocked = unavailableText(settings, model, mine);
   const reason = model.unavailable_reason;
-  const items = model.items;
   const total = model.today.input_tokens + model.today.output_tokens;
   const limit = model.daily_token_limit;
-  // 整理链 E 起不再有等人处理的项（waiting_human 固定为 0），这里不列。
-  const counts = [
-    { label: m.waitingModel, count: items.waiting_model, icon: <Clock size={16} aria-hidden="true" /> },
-    { label: m.inProgressShort, count: items.in_progress, icon: <LoaderCircle size={16} aria-hidden="true" /> },
-    { label: m.shelved, count: items.shelved, icon: <Archive size={16} aria-hidden="true" /> },
-  ];
   // 接口的输入已含缓存读取与创建；四格照 sub2api 拆开写（未走缓存的输入、输出、缓存读取、缓存创建，四格之和是总量），
   // 命中率是缓存读取占全部输入的比例，没有输入时不写。
   const { cached_input_tokens: cacheRead, cache_write_tokens: cacheWrite, input_tokens: input, output_tokens: output } = model.today;
@@ -102,26 +114,50 @@ function ModelRows({
         ? m.limitReachedTomorrow
         : m.limitReachedAt(formatDateTime(model.retry_at))
       : m.todayNote(model.today.date);
-  // 本地每日上限由状态本身说明；其余暂停写出原因与恢复方式，优先于笼统的不可用原因。
+  // 本地每日上限由用量一行说明；其余暂停写出原因与恢复方式，优先于笼统的不可用原因。没配模型的原因写在两层的说明里，不另起一行。
   const pause = model.pause_kind === null || model.pause_kind === "daily_limit" ? null : modelPauseText(model.pause_kind, model.reason_detail, model.retry_at);
+  const unavailable = model.state === "unavailable" && reason !== null && model.configured ? modelUnavailableText(reason, mine) : null;
+  const problem = blocked === null ? (pause ?? unavailable) : null;
   return (
     <>
-      <SettingRow label={m.status} plainLabel>
-        <span className={styles.value}>
-          {modelStateText[model.state]}
-          {model.running > 0 ? m.concurrentItems(model.running, model.concurrency) : ""}
-          {pause !== null ? m.pauseSuffix(pause) : model.state === "unavailable" && reason !== null ? m.reasonSuffix(modelUnavailableText(reason, mine)) : ""}
-          {mine && needsAgentSettings(reason) ? (
-            <>
-              {" "}
-              <Link to={AGENT_SETTINGS}>{m.goToAgentSettings}</Link>
-            </>
-          ) : null}
-        </span>
-        {model.can_retry ? <RetryModelButton /> : null}
+      {problem === null ? null : (
+        <SettingRow label={m.modelStatus} plainLabel>
+          <span className={styles.value}>
+            {problem}
+            {mine && needsAgentSettings(reason) ? (
+              <>
+                {" "}
+                <Link to={AGENT_SETTINGS}>{m.goToAgentSettings}</Link>
+              </>
+            ) : null}
+          </span>
+        </SettingRow>
+      )}
+      <LayerRow layer="correction" settings={settings} blocked={blocked} correction={correction} />
+      <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
+      <SettingRow
+        label={m.curationModelRow}
+        description={m.curationModelSummary(effectiveModel === "" ? m.sameAsChatModel : effectiveModel, settings.model_concurrency, formatTokens(settings.max_request_tokens))}
+        plainLabel
+      >
+        <Button
+          variant="icon"
+          icon={editing ? <ChevronUp size={16} /> : <Pencil size={16} />}
+          label={editing ? m.collapseCurationModel : m.editCurationModel}
+          aria-expanded={editing}
+          onClick={() => setEditing(!editing)}
+        />
       </SettingRow>
-      <ModelForm settings={settings} hint={model.context_hint} sameReviewModel={sameReviewModel} onSaved={onSaved} />
-      <SettingRow label={m.today} description={todayNote} plainLabel>
+      {editing ? (
+        <ModelForm
+          settings={settings}
+          hint={model.context_hint}
+          sameReviewModel={sameReviewModel}
+          onSaved={onSaved}
+        />
+      ) : null}
+      {settings.enabled ? (
+      <SettingRow label={m.today} description={`${m.usageShared}${todayNote}`} plainLabel>
         <span className={styles.meterValue}>
           {limit === null ? null : (
             <span className={styles.meter} title={m.totalTokens(formatTokens(total), formatTokens(limit))}>
@@ -136,19 +172,81 @@ function ModelRows({
           </IconCounts>
         </span>
       </SettingRow>
-      <SettingRow label={m.pendingItems} plainLabel>
-        {counts.every((entry) => entry.count === 0) ? (
-          <span className={`${styles.value} ${styles.none}`}>{m.none}</span>
-        ) : (
-          <IconCounts>
-            {counts.map((entry) => (entry.count === 0 ? null : <IconCount key={entry.label} icon={entry.icon} label={entry.label} count={entry.count} unit={m.itemUnit} />))}
-          </IconCounts>
-        )}
-      </SettingRow>
-      {items.shelved > 0 ? <Disclosure title={m.shelvedItems} detail={m.countParen(items.shelved)}><ShelvedItems /></Disclosure> : null}
-      <CorrectionsRow correction={correction} />
+      ) : null}
+      {model.items.shelved > 0 ? <Disclosure title={m.shelvedItems} detail={m.countParen(model.items.shelved)}><ShelvedItems /></Disclosure> : null}
       <RecentConversations />
     </>
+  );
+}
+
+/**
+ * 模型的一层：开关（不能开时停用并写原因），开着时左侧是暂停/继续，暂停时前面写“已暂停”；自动整理暂停时暂停按钮停用（队列里写随自动整理暂停）。
+ * 模型修正一行另有：已修正的张数链到“已处理 › 模型修正”；拒绝率过高自动暂停时，说明换成原因（警示色），暂停按钮换成“继续修正”。
+ */
+function LayerRow({ layer, settings, blocked, correction }: { layer: "correction" | "judgement"; settings: CurationSettingsDTO; blocked: ReactNode; correction: CorrectionProgressDTO }) {
+  const m = useMessages(curationMessages);
+  const update = useUpdateCurationSettings();
+  const retry = useRetryCorrections();
+  useMutationToast(update, { failure: { title: m.changeFailed } });
+  useMutationToast(retry, { key: "correction-continue", success: m.correctionsRequeued });
+  const isCorrection = layer === "correction";
+  const name = isCorrection ? m.modelCorrection : m.modelJudgement;
+  const enabledKey = isCorrection ? "correction_enabled" : "judgement_enabled";
+  const pausedKey = isCorrection ? "correction_paused" : "judgement_paused";
+  const enabled = (update.isPending ? update.variables[enabledKey] : undefined) ?? settings[enabledKey];
+  const paused = (update.isPending ? update.variables[pausedKey] : undefined) ?? settings[pausedKey];
+  const available = blocked === null;
+  const autoPaused = isCorrection && correction.pause_reason !== null;
+  const pending = correction.waiting + correction.in_progress;
+  const corrected = useCorrectionSummary(isCorrection ? pending : 0).data?.corrected_releases;
+  const share = correction.rejection_rate === null ? "" : m.because(`${Math.round(correction.rejection_rate * 100)}%`);
+  const description = !available ? (
+    blocked
+  ) : autoPaused && enabled ? (
+    <span className={styles.warning}>{m.correctionAutoPaused(share)}</span>
+  ) : isCorrection ? (
+    m.correctionLayerDescription
+  ) : (
+    m.judgementLayerDescription
+  );
+  return (
+    <SettingRow label={name} description={description}>
+      {({ controlId, descriptionId }) => (
+        <span className={styles.switchControls}>
+          {isCorrection && available && corrected !== undefined && corrected > 0 ? (
+            <Link to="/inbox" search={{ view: "done", category: "corrected" }} className={styles.countLink} aria-label={m.correctedLink(corrected)}>
+              <span aria-hidden="true">{m.correctedCount(corrected)}</span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          ) : null}
+          {available && enabled ? (
+            autoPaused ? (
+              <Button variant="outline" busy={retry.isPending} onClick={() => retry.mutate()}>
+                {m.continueCorrections}
+              </Button>
+            ) : (
+              <>
+                {paused ? <span className={styles.pausedTag}>{m.pausedTag}</span> : null}
+                <Button
+                  variant="icon"
+                  icon={paused ? <Play size={16} /> : <Pause size={16} />}
+                  label={paused ? m.resumeNamed(name) : m.pauseNamed(name)}
+                  disabled={update.isPending || settings.paused}
+                  onClick={() => update.mutate({ [pausedKey]: !paused })}
+                />
+              </>
+            )
+          ) : null}
+          <Switch
+            id={controlId}
+            aria-describedby={descriptionId}
+            checked={available && enabled}
+            disabled={!available || update.isPending}
+            onChange={(checked) => update.mutate({ [enabledKey]: checked })}
+          />
+        </span>
+      )}
+    </SettingRow>
   );
 }
 
@@ -388,13 +486,15 @@ function limitDescription(limit: number | null): string {
   return limit === null ? m.limitUnlimited : m.limitShared(formatTokens(limit));
 }
 
-/** 状态行尾的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */
+/** 组标题右侧的“测试模型连接”：用开启者的配置发一次小请求，成功后暂停解除；失败时就近提示。只在服务器说能测试时出现。 */
 function RetryModelButton() {
   const m = useMessages(curationMessages);
   const retry = useRetryCurationModel();
   return (
     <>
-      <Button variant="icon" icon={<PlugZap size={16} />} label={m.testModel} onClick={() => retry.mutate()} disabled={retry.isPending} />
+      <Button icon={<PlugZap size={16} />} onClick={() => retry.mutate()} busy={retry.isPending}>
+        {m.testModel}
+      </Button>
       {retry.isError ? <FailureNotice error={retry.error} context="write" /> : null}
     </>
   );

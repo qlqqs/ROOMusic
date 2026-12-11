@@ -3,7 +3,7 @@ import { legacyCurationTarget } from "./legacy-curation";
 
 describe("旧自动整理地址", () => {
   it.each([
-    [{}, { to: "/settings/library", search: { tab: "curation" } }],
+    [{}, { to: "/settings/background" }],
     [{ batch_page: "2" }, { to: "/settings/library", search: { tab: "records", log: "batches", batch_page: 2 } }],
     [{ marker_page: 3 }, { to: "/settings/library", search: { tab: "records", log: "markers", marker_page: 3 } }],
     [{ conflict_page: 4 }, { to: "/inbox", search: { category: "source" } }],

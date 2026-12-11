@@ -9,7 +9,7 @@ import { redoFlow } from "../redo-flow";
 import { useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
 
-const toCuration = (props: FlowStepLinkProps) => <Link to="/settings/library" search={{ tab: "curation" }} {...props} />;
+const toCuration = (props: FlowStepLinkProps) => <Link to="/settings/background" {...props} />;
 const toMatches = (props: FlowStepLinkProps) => <Link to="/inbox" search={{ category: "source" }} {...props} />;
 
 /**

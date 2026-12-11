@@ -44,7 +44,7 @@ function StepAction({ step }: { step: GettingStartedStep }) {
       return <AgentSettingsLink className={linkClass}>{m.goToSettings}</AgentSettingsLink>;
     case "curation":
       return (
-        <Link to="/settings/library" search={{ tab: "curation" }} className={linkClass}>
+        <Link to="/settings/background" className={linkClass}>
           {m.goToSettings}
         </Link>
       );

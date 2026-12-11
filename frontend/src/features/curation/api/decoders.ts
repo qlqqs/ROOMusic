@@ -30,6 +30,11 @@ const settingsDecoder = d.object({
   enabled_by: d.nullable(userRefDecoder),
   inactive_reason: d.nullable(d.oneOf(["disabled", "enabler_unavailable"] as const)),
   paused: d.boolean(),
+  // 模型两层各自的开关与暂停（迁移 0184）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
+  correction_enabled: d.boolean(),
+  correction_paused: d.boolean(),
+  judgement_enabled: d.boolean(),
+  judgement_paused: d.boolean(),
 });
 
 export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
@@ -177,8 +182,11 @@ const redoRunDecoder = d.object({
   state: d.oneOf(["running", "succeeded", "failed", "canceled"] as const),
   stage: d.oneOf([...REDO_STAGES, "done"] as const),
   stage_index: count(),
-  // 各阶段的状态与剩余数（还没开始或没有可数的时为 null）。
-  stages: d.array(d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(["pending", "running", "done", "skipped"] as const), remaining: d.nullable(count()) }), { max: REDO_STAGES.length }),
+  // 各阶段的状态与剩余数（还没开始或没有可数的时为 null）；reason 是模型某层关闭而跳过时的说明（按请求语言，不可信文本）。
+  stages: d.array(
+    d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(["pending", "running", "done", "skipped"] as const), remaining: d.nullable(count()), reason: d.optional(d.string({ max: 2000 })) }),
+    { max: REDO_STAGES.length },
+  ),
   reason: d.nullable(d.string({ max: 2000 })),
   skipped: d.array(d.oneOf(REDO_STAGES), { max: REDO_STAGES.length }),
   // 全新重做开始前自动做的整库备份文件名；备份完成前与 keep_settled 为 null。

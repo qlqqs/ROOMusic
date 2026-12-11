@@ -6,7 +6,7 @@ const n = formatCount;
 export const recommendationMessages = defineMessages({
   zh: {
     dailyMix: "每日推荐",
-    dailyMixDescription: "每天 0 点按每个人的收听记录生成约 50 首，出现在概览和“我的歌单”里，第三方客户端也能看到。对所有账号生效。",
+    dailyMixDescription: "每天 0 点按每个人的收听记录生成约 50 首，出现在概览和“我的歌单”里，第三方客户端也能看到。对所有账号生效。关闭后会删除所有人的每日推荐歌单。",
     sonicOff: "需要先开启上方的声音分析。",
     generatedToday: "今天已生成",
     accounts: (count: number) => `${n(count)} 个账号`,
@@ -18,7 +18,7 @@ export const recommendationMessages = defineMessages({
   en: {
     dailyMix: "Daily Mix",
     dailyMixDescription:
-      "Every day at midnight, builds about 50 songs for each account from their listening history. It appears on Overview and in My Playlists, and third-party clients can see it too. Applies to all accounts.",
+      "Every day at midnight, builds about 50 songs for each account from their listening history. It appears on Overview and in My Playlists, and third-party clients can see it too. Applies to all accounts. Turning it off deletes everyone's Daily Mix playlists.",
     sonicOff: "Turn on sound analysis above first.",
     generatedToday: "Generated today",
     accounts: (count: number) => (count === 1 ? "1 account" : `${n(count)} accounts`),

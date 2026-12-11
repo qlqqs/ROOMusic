@@ -2,11 +2,11 @@ import { ArchiveRestore, Globe, type LucideIcon, PenLine, Repeat, RotateCcw, Sca
 import { type ReactNode, useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, ConfirmDialog, FailureNotice, Notice, ProcessAction, ProcessRow, useMutationToast } from "../../../shared/ui";
-import type { RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
+import type { CurationSettingsDTO, RedoPreviewDTO, RedoRunDTO, RedoRunMode, RedoStage } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
 import { useCancelRedoRun, useRedoPreview, useStartRedoRun } from "../hooks/use-redo";
 import { redoStageLeft, redoStageName as stageName } from "../redo-flow";
-import { Caution, redoFailureMessages } from "./redo-actions";
+import { Caution, layerState, redoFailureMessages } from "./redo-actions";
 import styles from "./redo.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
@@ -36,14 +36,17 @@ function runStatus(run: RedoRunDTO): ReactNode {
   }
   const when = run.finished_at === null ? "" : `${formatDateTime(run.finished_at)} `;
   const failed = resetFailed(run);
-  if (run.state === "succeeded") return failed === 0 ? m.finishedAt(when) : m.finishedWithFailures(when, failed);
+  // 因模型某层关闭而跳过的步骤，后端带了说明，接在结果后面。
+  const skipped = run.stages.flatMap((stage) => (stage.state === "skipped" && stage.reason !== undefined ? [stage.reason] : []));
+  const note = skipped.length === 0 ? "" : m.skippedStagesNote(skipped.join(m.listSeparator));
+  if (run.state === "succeeded") return (failed === 0 ? m.finishedAt(when) : m.finishedWithFailures(when, failed)) + note;
   if (run.state === "canceled") return m.stoppedAtTime(when);
   // 原因写在行下方的提示里。
   return m.incompleteAt(when);
 }
 
 /** 确认框里一步的范围：模型不能用或外部查询停用时写“跳过”与原因。 */
-function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO): { scope: string; skipped: boolean } {
+function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO, settings: CurationSettingsDTO | undefined): { scope: string; skipped: boolean } {
   const m = messagesFor(curationMessages);
   if (stage === "backup") return { scope: m.scopeBackup, skipped: false };
   if (stage === "reset") return { scope: m.scopeReset(data.reset.operations), skipped: false };
@@ -53,13 +56,22 @@ function stageScope(stage: RedoStage, mode: RedoRunMode, data: RedoPreviewDTO): 
     return mode === "keep_settled" ? { scope: m.scopeQueryUnsettled(data.query.unsettled), skipped: false } : { scope: m.scopeQueryAll, skipped: false };
   }
   if (!data.model.available) return { scope: m.skippedBecause(data.model.reason ?? m.modelUnavailableShort), skipped: true };
-  if (stage === "corrections") return mode === "keep_settled" ? { scope: m.scopeFolders(data.corrections.scopes), skipped: false } : { scope: m.scopeAllFolders, skipped: false };
-  return mode === "keep_settled" ? { scope: m.scopeJudgementUnsettled(data.judgement.unsettled), skipped: false } : { scope: m.scopeJudgementNew, skipped: false };
+  // 模型两层：关着的跳过，暂停的照常列出范围，后面注明要等继续（与后端 redoLayerCondition 一致）。
+  const layer = stage === "corrections" ? "correction" : "judgement";
+  const name = layer === "correction" ? m.modelCorrection : m.modelJudgement;
+  const state = settings === undefined ? null : layerState(settings, layer);
+  if (state === "off") return { scope: m.skippedBecause(m.layerOff(name)), skipped: true };
+  const scope =
+    stage === "corrections"
+      ? mode === "keep_settled" ? m.scopeFolders(data.corrections.scopes) : m.scopeAllFolders
+      : mode === "keep_settled" ? m.scopeJudgementUnsettled(data.judgement.unsettled) : m.scopeJudgementNew;
+  return { scope: state === "paused" ? m.waitsWhilePaused(scope, name) : scope, skipped: false };
 }
 
 function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () => void }) {
   const m = useMessages(curationMessages);
   const preview = useRedoPreview(mode !== null);
+  const settings = useCurationSettings();
   const start = useStartRedoRun();
   const data = preview.data;
   const shown = mode ?? "keep_settled";
@@ -82,7 +94,7 @@ function RunDialog({ mode, onClose }: { mode: RedoRunMode | null; onClose: () =>
         <>
           <ol className={styles.stages} aria-label={m.stagesInOrder}>
             {modeStages[shown].map((stage) => {
-              const { scope, skipped } = stageScope(stage, shown, data);
+              const { scope, skipped } = stageScope(stage, shown, data, settings.data);
               const Icon = stageIcon[stage];
               return (
                 <li key={stage} className={styles.stage} data-skipped={skipped ? "" : undefined}>

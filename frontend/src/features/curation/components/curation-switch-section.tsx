@@ -1,10 +1,11 @@
-import { Pause, Play } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronRight, Pause, Play } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, ConfirmDialog, FailureNotice, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
+import { Button, CheckboxRow, ConfirmDialog, FailureNotice, IconLink, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch } from "../../../shared/ui";
 import type { CurationSettingsDTO, CurationSourceDTO } from "../api/decoders";
 import { sentToSourceText } from "../curation-text";
-import { useCurationSettings, useCurationSources, useUpdateCurationSettings } from "../hooks/use-curation";
+import { type CurationSettingsChange, useCurationSettings, useCurationSources, useUpdateCurationSettings } from "../hooks/use-curation";
 import styles from "./curation-sections.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
@@ -18,12 +19,12 @@ function switchDescription(settings: CurationSettingsDTO): string {
 }
 
 /**
- * “自动整理”卡片：总开关与暂停。打开总开关意味着向外部服务发送查询并使用它们的资料，这一步由人确认（ADR 0006 第 10 节），
- * 所以从关到开先弹确认框，列出当前开着的源会收到什么；关闭与暂停不确认。暂停只在总开关开着时出现（从属项随开关出现）：
- * 不用开关（“开”到底是在跑还是停了说不清），这一行写当前状态（运行中、已暂停），右边一个按钮做相反的事（暂停、继续）。
- * 保存中显示要改成的值，失败时回到服务器的值并就近提示。
+ * 后台处理 › “自动整理”：总开关，开着时开关左侧是暂停/继续（暂停时前面写“已暂停”），下面一行外部来源的开启数，链到曲库 › 外部来源。
+ * 打开总开关意味着向外部服务发送查询并使用它们的资料，这一步由人确认（ADR 0006 第 10 节）：从关到开先弹确认框，列出当前开着的源会收到什么；
+ * 当前管理员配了模型时，确认框里可以同时勾选开启模型修正、模型判断，和启用在同一个请求里提交。关闭与暂停不确认。
+ * 保存中显示要改成的值，失败时回到服务器的值并就近提示。modelConfigured：当前管理员在 Agent 设置里配了对话模型（启用后他就是开启者）。
  */
-export function CurationSwitchSection() {
+export function CurationSwitchSection({ modelConfigured }: { modelConfigured: boolean }) {
   const m = useMessages(curationMessages);
   const settings = useCurationSettings();
   const sources = useCurationSources();
@@ -32,69 +33,121 @@ export function CurationSwitchSection() {
 
   const pendingEnabled = update.isPending ? update.variables.enabled : undefined;
   const pendingPaused = update.isPending ? update.variables.paused : undefined;
+  const enabledSources = sources.data?.items.filter((source) => source.enabled).length;
 
   return (
-    <SettingsGroup
-      title={m.curation}
-      footer={update.isError ? <FailureNotice error={update.error} context="write" title={m.changeFailed} /> : null}
-    >
+    <SettingsGroup title={m.curation} footer={update.isError ? <FailureNotice error={update.error} context="write" title={m.changeFailed} /> : null}>
       <QueryContent query={settings} loading={<Skeleton label={m.loadingSettings} lines={2} />}>
         {(data) => {
           const enabled = pendingEnabled ?? data.enabled;
+          const paused = pendingPaused ?? data.paused;
+          const stopped = data.inactive_reason === "enabler_unavailable";
           return (
             <>
               <SettingRow label={m.curation} description={switchDescription(data)}>
                 {({ controlId, descriptionId }) => (
-                  <Switch
-                    id={controlId}
-                    aria-describedby={descriptionId}
-                    checked={enabled}
-                    disabled={update.isPending}
-                    onChange={(checked) => (checked ? setConfirming(true) : update.mutate({ enabled: false }))}
-                  />
+                  <span className={styles.switchControls}>
+                    {enabled && !stopped ? (
+                      <>
+                        {paused ? <span className={styles.pausedTag}>{m.pausedTag}</span> : null}
+                        <Button
+                          variant="icon"
+                          icon={paused ? <Play size={16} /> : <Pause size={16} />}
+                          label={paused ? m.resumeNamed(m.curation) : m.pauseNamed(m.curation)}
+                          disabled={update.isPending}
+                          onClick={() => update.mutate({ paused: !paused })}
+                        />
+                      </>
+                    ) : null}
+                    <Switch
+                      id={controlId}
+                      aria-describedby={descriptionId}
+                      checked={enabled}
+                      disabled={update.isPending}
+                      onChange={(checked) => (checked ? setConfirming(true) : update.mutate({ enabled: false }))}
+                    />
+                  </span>
                 )}
               </SettingRow>
-              {enabled ? <PauseRow paused={pendingPaused ?? data.paused} stopped={data.inactive_reason === "enabler_unavailable"} saving={pendingPaused !== undefined} busy={update.isPending} onChange={(paused) => update.mutate({ paused })} /> : null}
+              {enabled ? (
+                <SettingRow label={m.externalSources} nested plainLabel>
+                  <span className={styles.switchControls}>
+                    {enabledSources === undefined ? null : <span className={styles.value}>{m.sourcesOn(enabledSources)}</span>}
+                    <IconLink label={m.manageSources} icon={<ChevronRight size={16} />} renderLink={(props) => <Link to="/settings/library" search={{ tab: "sources" }} {...props} />} />
+                  </span>
+                </SettingRow>
+              ) : null}
             </>
           );
         }}
       </QueryContent>
-      <ConfirmDialog
+      <EnableDialog
         open={confirming}
-        title={m.enableQuestion}
-        confirmLabel={m.enable}
+        sources={sources.data?.items}
+        modelConfigured={modelConfigured}
         onCancel={() => setConfirming(false)}
-        onConfirm={() => {
+        onConfirm={(change) => {
           setConfirming(false);
-          update.mutate({ enabled: true });
+          update.mutate(change);
         }}
-      >
-        <EnableConsent sources={sources.data?.items} />
-      </ConfirmDialog>
+      />
     </SettingsGroup>
   );
 }
 
-/**
- * 暂停一行：名称是当前状态，说明写这个状态意味着什么，按钮切到另一个状态；保存中显示要改成的状态，按钮写“正在…”。
- * 开启者不可用、后台已经停了（总开关的说明写了原因）时不写“运行中”。
- */
-function PauseRow({ paused, stopped, saving, busy, onChange }: { paused: boolean; stopped: boolean; saving: boolean; busy: boolean; onChange: (paused: boolean) => void }) {
+/** 启用确认框：外部来源会收到什么；配了模型时可以同时开启模型两层（默认不勾）。每次打开都从不勾开始。 */
+function EnableDialog({
+  open,
+  sources,
+  modelConfigured,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  sources: readonly CurationSourceDTO[] | undefined;
+  modelConfigured: boolean;
+  onCancel: () => void;
+  onConfirm: (change: CurationSettingsChange) => void;
+}) {
   const m = useMessages(curationMessages);
-  const verb = paused ? m.resume : m.pause;
+  const [correction, setCorrection] = useState(false);
+  const [judgement, setJudgement] = useState(false);
+  const close = () => {
+    setCorrection(false);
+    setJudgement(false);
+  };
   return (
-    <SettingRow
-      label={paused ? m.backgroundPaused : stopped ? m.backgroundStopped : m.backgroundRunning}
-      description={paused ? m.pausedDescription : m.runningDescription}
-      nested
-      plainLabel
+    <ConfirmDialog
+      open={open}
+      title={m.enableQuestion}
+      confirmLabel={m.enable}
+      onCancel={() => {
+        close();
+        onCancel();
+      }}
+      onConfirm={() => {
+        const change: CurationSettingsChange = { enabled: true };
+        if (modelConfigured && correction) change.correction_enabled = true;
+        if (modelConfigured && judgement) change.judgement_enabled = true;
+        close();
+        onConfirm(change);
+      }}
     >
-      {({ descriptionId }) => (
-        <Button variant="outline" icon={paused ? <Play size={16} /> : <Pause size={16} />} aria-describedby={descriptionId} busy={busy} onClick={() => onChange(!paused)}>
-          {saving ? (paused ? m.pausing : m.resuming) : verb}
-        </Button>
+      <EnableConsent sources={sources} />
+      {modelConfigured ? (
+        <fieldset className={styles.layerChoices}>
+          <legend>{m.alsoEnableModel}</legend>
+          <CheckboxRow checked={correction} description={m.enableCorrectionHint} onChange={(event) => setCorrection(event.target.checked)}>
+            {m.modelCorrection}
+          </CheckboxRow>
+          <CheckboxRow checked={judgement} description={m.enableJudgementHint} onChange={(event) => setJudgement(event.target.checked)}>
+            {m.modelJudgement}
+          </CheckboxRow>
+        </fieldset>
+      ) : (
+        <p className={styles.groupNote}>{m.noModelForLayers}</p>
       )}
-    </SettingRow>
+    </ConfirmDialog>
   );
 }
 

@@ -37,14 +37,29 @@ type DataTableProps<Row> = {
   rowKey: (row: Row) => string;
   /** 曲目行：挂 data-context-row（行里的 TrackActions 据此接管右键菜单）；双击一行等同于点行里带 data-track-play 的播放按钮。 */
   contextRows?: boolean;
+  /** 分段：相邻且同组的行放进同一个 tbody，组名是这一段的标题行（th scope="rowgroup"）。各段共用表头，列对齐。 */
+  groupOf?: (row: Row) => string;
 };
+
+/** 按 groupOf 把相邻的同组行并成一段；没有分段时整张表一段、没有标题。 */
+function segmentsOf<Row>(rows: readonly Row[], groupOf: ((row: Row) => string) | undefined): { title: string | null; rows: Row[] }[] {
+  if (groupOf === undefined) return [{ title: null, rows: [...rows] }];
+  const segments: { title: string; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const title = groupOf(row);
+    const last = segments.at(-1);
+    if (last !== undefined && last.title === title) last.rows.push(row);
+    else segments.push({ title, rows: [row] });
+  }
+  return segments;
+}
 
 /**
  * 紧凑数据表。宽度由容器决定而不是视口：容器不足 640px（窄屏，或带侧栏的中等视口）时每行堆叠成“标签：值”，
  * 不产生整页或局部的横向滚动。显式写出 ARIA 角色，是因为 Safari 在把表格元素改成块级显示后会丢掉表格语义。
  * 空列表由调用方显示空态，不渲染只有表头的空表。
  */
-export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = false }: DataTableProps<Row>) {
+export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = false, groupOf }: DataTableProps<Row>) {
   const compound = columns.some((column) => column.secondary);
   return (
     <div className={styles.container}>
@@ -59,8 +74,16 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
             ))}
           </tr>
         </thead>
-        <tbody role="rowgroup">
-          {rows.map((row) => (
+        {segmentsOf(rows, groupOf).map((segment) => (
+        <tbody key={segment.title ?? ""} role="rowgroup">
+          {segment.title === null ? null : (
+            <tr role="row" className={styles.groupRow}>
+              <th scope="rowgroup" role="rowheader" colSpan={columns.length}>
+                {segment.title}
+              </th>
+            </tr>
+          )}
+          {segment.rows.map((row) => (
             <tr
               key={rowKey(row)}
               role="row"
@@ -98,6 +121,7 @@ export function DataTable<Row>({ caption, columns, rows, rowKey, contextRows = f
             </tr>
           ))}
         </tbody>
+        ))}
       </table>
     </div>
   );

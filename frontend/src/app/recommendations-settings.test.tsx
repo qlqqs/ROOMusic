@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { AnalysisProgressDTO } from "../features/library/api/decoders";
+import { decodeBackgroundQueues, type BackgroundQueueDTO } from "../features/background/api/decoders";
+import queueStyles from "../features/background/components/background-queues-section.module.css";
+import { enableCuration } from "../test/curation-data";
+import { installCurationApi } from "../test/fake-curation";
 import type { RecommendationSettingsDTO } from "../features/recommendations/api/decoders";
 import { decode as d } from "../shared/api";
 import { sampleBody } from "../test/api-samples";
@@ -11,15 +14,15 @@ import { jsonResponse, sampleResponse } from "../test/http";
 import { withValue } from "../test/mutate";
 import { renderApp } from "../test/render-app";
 
-const path = "/settings/recommendations";
+const path = "/settings/background";
 const apiPath = "/api/v1/admin/recommendations/settings";
 const analysisPath = "/api/v1/admin/audio-analysis/settings";
 const progressPath = "/api/v1/audio-analysis/progress";
 const analysisEnabled = "audio-analysis/settings-enabled";
 const analysisDisabled = "audio-analysis/settings-disabled";
 const analysisPaused = "audio-analysis/settings-enabled-paused";
-const runningProgress = "audio-analysis/progress-running-eta";
-const pausedProgress = "audio-analysis/progress-paused";
+const queuesPath = "/api/v1/admin/background/queues";
+const curationPath = "/api/v1/admin/curation/settings";
 const defaults: RecommendationSettingsDTO = {
   daily_mix_enabled: false,
   sonic_available: true,
@@ -28,6 +31,7 @@ const defaults: RecommendationSettingsDTO = {
 };
 const decodeToggle = d.defineDecoder(d.object({ daily_mix_enabled: d.boolean() }));
 const decodeSonicToggle = d.defineDecoder(d.object({ sonic_enabled: d.boolean() }));
+const decodeSonicPause = d.defineDecoder(d.object({ sonic_paused: d.boolean() }));
 
 function setup({
   current = "curator",
@@ -37,7 +41,6 @@ function setup({
   const api = installFakeApi();
   installFakeSession(api, { current });
   api.on("GET", analysisPath, () => sampleResponse(analysis));
-  api.on("GET", progressPath, () => sampleResponse(runningProgress));
   let settings = { ...defaults, ...overrides };
   api.on("GET", apiPath, () => jsonResponse(200, settings));
   api.on("PUT", apiPath, ({ body }) => {
@@ -51,27 +54,27 @@ function setup({
 const dailyMixSwitch = () => screen.findByRole<HTMLInputElement>("switch", { name: "每日推荐" });
 const sonicSwitch = () => screen.findByRole<HTMLInputElement>("switch", { name: "声音分析" });
 
-describe("设置 › 推荐", () => {
-  it("管理员的设置导航显示推荐入口，打开后能读到开关", async () => {
+describe("设置 › 后台处理", () => {
+  it("管理员的设置导航显示后台处理入口，打开后能读到开关", async () => {
     const api = setup();
     renderApp({ path: "/settings/account" });
     const settings = within(await screen.findByRole("navigation", { name: "设置" }));
-    const link = settings.getByRole("link", { name: "推荐" });
+    const link = settings.getByRole("link", { name: "后台处理" });
     expect(link.getAttribute("href")).toBe(path);
     await userEvent.click(link);
-    expect(await screen.findByRole("heading", { level: 1, name: "推荐" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "后台处理" })).toBeTruthy();
     expect((await sonicSwitch()).checked).toBe(true);
     expect((await dailyMixSwitch()).checked).toBe(false);
     expect(api.requestsTo("GET", analysisPath)).toHaveLength(1);
     expect(api.requestsTo("GET", apiPath)).toHaveLength(1);
   });
 
-  it("成员没有推荐入口，直接访问时提示权限且不发出管理请求", async () => {
+  it("成员没有后台处理入口，直接访问时提示权限且不发出管理请求", async () => {
     const api = setup({ current: "listener" });
     renderApp({ path });
     expect(await screen.findByRole("heading", { name: "需要管理员权限" })).toBeTruthy();
     const settings = within(screen.getByRole("navigation", { name: "设置" }));
-    expect(settings.queryByRole("link", { name: "推荐" })).toBeNull();
+    expect(settings.queryByRole("link", { name: "后台处理" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "每日推荐" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "声音分析" })).toBeNull();
     expect(api.requestsTo("GET", analysisPath)).toHaveLength(0);
@@ -85,6 +88,7 @@ describe("设置 › 推荐", () => {
     renderApp({ path });
     const toggle = await dailyMixSwitch();
     expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/关闭后会删除所有人的每日推荐歌单/)).toBeTruthy();
     expect(screen.queryByText("今天已生成")).toBeNull();
     expect(screen.queryByText("更新时间")).toBeNull();
 
@@ -135,14 +139,26 @@ describe("设置 › 推荐", () => {
   });
 });
 
-describe("设置 › 推荐的音频分析", () => {
-  it("开启后显示声音分析进度，每次切换都重读每日推荐的可用状态", async () => {
+const audioGroup = async () => within(await screen.findByRole("region", { name: "声音分析" }));
+const queueTable = async () => within(await screen.findByRole("table", { name: "后台队列的状态、剩余与预计时间" }));
+const sonicRow = async () => within(await (await queueTable()).findByRole("row", { name: /^声音分析 / }));
+
+function setQueue(api: ReturnType<typeof setup>, patch: Partial<BackgroundQueueDTO>) {
+  const queues = decodeBackgroundQueues(sampleBody("background/queues-running"));
+  api.on("GET", queuesPath, () => jsonResponse(200, {
+    items: queues.items.map((item) => item.id === "sonic" ? { ...item, ...patch } : item),
+  }));
+}
+
+describe("设置 › 后台处理的音频分析", () => {
+  it("开关声音分析会重读队列及每日推荐的可用状态", async () => {
     const api = setup({ analysis: analysisDisabled });
     let sonicEnabled = false;
     api.on("GET", apiPath, () => jsonResponse(200, { ...defaults, sonic_available: sonicEnabled }));
-    api.on("GET", progressPath, () => sampleResponse(sonicEnabled ? runningProgress : "audio-analysis/progress"));
+    setQueue(api, { state: "disabled", reason: "sonic_off" });
     api.on("PUT", analysisPath, ({ body }) => {
       sonicEnabled = decodeSonicToggle(body).sonic_enabled;
+      setQueue(api, sonicEnabled ? { state: "running", reason: null, remaining: 3, eta_seconds: 240 } : { state: "disabled", reason: "sonic_off" });
       return sampleResponse(sonicEnabled ? analysisEnabled : analysisDisabled);
     });
     renderApp({ path });
@@ -155,8 +171,8 @@ describe("设置 › 推荐的音频分析", () => {
     expect(screen.queryByText("进度", { exact: true })).toBeNull();
 
     await userEvent.click(sonic);
-    expect(await screen.findByText("进度", { exact: true })).toBeTruthy();
-    expect(await screen.findByText(/^已分析 9 \/ 12 首，75%/)).toBeTruthy();
+    expect(await (await sonicRow()).findByRole("cell", { name: "3 首" })).toBeTruthy();
+    expect((await audioGroup()).queryByText("进度", { exact: true })).toBeNull();
     await waitFor(() => expect(dailyMix.disabled).toBe(false));
     expect(sonic.checked).toBe(true);
     expect(api.requestsTo("GET", apiPath)).toHaveLength(2);
@@ -167,6 +183,7 @@ describe("设置 › 推荐的音频分析", () => {
       expect(dailyMix.disabled).toBe(true);
     });
     expect(screen.queryByText("进度", { exact: true })).toBeNull();
+    expect(await (await sonicRow()).findByRole("cell", { name: "已关闭" })).toBeTruthy();
     expect(api.requestsTo("GET", apiPath)).toHaveLength(3);
     expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_enabled: true }, { sonic_enabled: false }]);
   });
@@ -188,7 +205,6 @@ describe("设置 › 推荐的音频分析", () => {
   it("声音分析设置保存失败时弹出提示并恢复服务器上的关闭状态", async () => {
     const api = setup({ analysis: analysisDisabled, overrides: { sonic_available: false } });
     const save = deferred<Response>();
-    api.on("GET", progressPath, () => sampleResponse("audio-analysis/progress"));
     api.on("PUT", analysisPath, () => save.promise);
     renderApp({ path });
 
@@ -209,79 +225,41 @@ describe("设置 › 推荐的音频分析", () => {
   });
 
   it.each([
-    [59 * 60, "59 分钟"],
-    [60 * 60, "1 小时"],
-    [47 * 3600, "47 小时"],
-    [48 * 3600, "2 天"],
-    [60 * 3600, "3 天"],
-  ])("剩余 %i 秒时显示预计还需约 %s", async (seconds, duration) => {
+    [59, "不到 1 分钟"],
+    [59 * 60, "约 59 分钟"],
+    [60 * 60, "约 1 小时"],
+    [47 * 3600, "约 47 小时"],
+    [48 * 3600, "约 2 天"],
+    [60 * 3600, "约 3 天"],
+    [null, ""],
+  ] as const)("声音分析剩余 %s 秒时，队列表的预计显示 %s", async (seconds, expected) => {
     const api = setup();
-    const progress = withValue(sampleBody(runningProgress), ["sonic", "remaining_seconds"], seconds);
-    api.on("GET", progressPath, () => jsonResponse(200, progress));
+    setQueue(api, { state: "running", reason: null, remaining: 3, eta_seconds: seconds });
     renderApp({ path });
-
-    const value = await screen.findByText(/^已分析 9 \/ 12 首，75%/);
-    expect(value.textContent).toContain(`预计还需约 ${duration}`);
-  });
-
-  it("剩余时间为空时只显示分析计数、百分比和失败首数", async () => {
-    const api = setup();
-    const progress = withValue(sampleBody(runningProgress), ["sonic", "remaining_seconds"], null);
-    api.on("GET", progressPath, () => jsonResponse(200, progress));
-    renderApp({ path });
-
-    const value = await screen.findByText(/^已分析 9 \/ 12 首，75%/);
-    expect(value.textContent).toBe("已分析 9 / 12 首，75%，1 首无法分析");
-  });
-
-  it("进行中点击暂停发送 sonic_paused:true，进度显示已暂停", async () => {
-    const api = setup();
-    api.on("PUT", analysisPath, () => {
-      api.on("GET", progressPath, () => sampleResponse(pausedProgress));
-      return sampleResponse(analysisPaused);
-    });
-    renderApp({ path });
-
-    await userEvent.click(await screen.findByRole("button", { name: "暂停声音分析" }));
-    expect(await screen.findByText("已暂停，已分析 1 / 2 首")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "继续声音分析" })).toBeTruthy();
-    expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_paused: true }]);
-  });
-
-  it("暂停时点击继续发送 sonic_paused:false，恢复进度和预计剩余时间", async () => {
-    const api = setup({ analysis: analysisPaused });
-    api.on("GET", progressPath, () => sampleResponse(pausedProgress));
-    api.on("PUT", analysisPath, () => {
-      api.on("GET", progressPath, () => sampleResponse(runningProgress));
-      return sampleResponse(analysisEnabled);
-    });
-    renderApp({ path });
-
-    expect(await screen.findByText("已暂停，已分析 1 / 2 首")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "继续声音分析" }));
-    expect(await screen.findByText(/^已分析 9 \/ 12 首，75%，预计还需约 4 分钟/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "暂停声音分析" })).toBeTruthy();
-    expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_paused: false }]);
+    expect((await sonicRow()).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["进行中", "3 首", expected]);
   });
 
   it.each([
-    { label: "未暂停", analysis: analysisEnabled, sonicState: "idle" },
-    { label: "已暂停", analysis: analysisPaused, sonicState: "paused" },
-  ] as const)("全部完成只显示已完成并隐藏操作（$label）", async ({ analysis, sonicState }) => {
+    [analysisEnabled, "暂停声音分析", "继续声音分析", true, "已暂停"],
+    [analysisPaused, "继续声音分析", "暂停声音分析", false, "进行中"],
+  ] as const)("声音分析开关旁的按钮发出暂停或继续请求（%s）", async (analysis, before, after, paused, stateText) => {
     const api = setup({ analysis });
-    const progress: AnalysisProgressDTO = {
-      total: 12,
-      analyzed: 12,
-      failed: 0,
-      state: "idle",
-      sonic: { total: 12, analyzed: 12, failed: 0, state: sonicState, remaining_seconds: null },
-    };
-    api.on("GET", progressPath, () => jsonResponse(200, progress));
+    api.on("PUT", analysisPath, () => {
+      setQueue(api, paused ? { state: "paused", reason: "sonic_paused", remaining: 1 } : { state: "running", reason: null, remaining: 1 });
+      return sampleResponse(paused ? analysisPaused : analysisEnabled);
+    });
     renderApp({ path });
 
-    expect(await screen.findByText("已完成", { exact: true })).toBeTruthy();
-    expect(screen.queryByText(/已暂停/)).toBeNull();
-    expect(screen.queryByRole("button", { name: /^(暂停|继续)声音分析$/ })).toBeNull();
+    const toggle = await sonicSwitch();
+    const button = (await audioGroup()).getByRole("button", { name: before });
+    expect(button.parentElement).toBe(toggle.parentElement);
+    expect(button.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(button);
+    expect(await (await audioGroup()).findByRole("button", { name: after })).toBeTruthy();
+    expect(await (await sonicRow()).findByRole("cell", { name: stateText })).toBeTruthy();
+    expect((await audioGroup()).queryByText("进度", { exact: true })).toBeNull();
+    expect(api.requestsTo("GET", progressPath)).toHaveLength(0);
+    expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_paused: paused }]);
   });
 
   it("声音分析关闭时仍可选择 1–16 个线程，改为 4 时只提交 workers", async () => {
@@ -311,5 +289,75 @@ describe("设置 › 推荐的音频分析", () => {
     await userEvent.selectOptions(threads, "4");
     expect(threads.value).toBe("3");
     expect(api.requestsTo("PUT", analysisPath)).toHaveLength(0);
+  });
+});
+
+
+describe("后台处理总控与队列表", () => {
+  it.each([
+    "/settings/library?tab=curation",
+    "/settings/recommendations",
+  ])("旧地址 %s 替换当前历史项", async (legacy) => {
+    setup();
+    const { history } = renderApp({ path: legacy });
+    await screen.findByRole("heading", { name: "后台处理", level: 1 });
+    expect(history.location.href).toBe(path);
+    expect(history.length).toBe(1);
+  });
+
+  it("两项都关闭时隐藏总控", async () => {
+    setup({ analysis: analysisDisabled });
+    renderApp({ path });
+    expect((await sonicSwitch()).checked).toBe(false);
+    expect(await screen.findByRole("switch", { name: "自动整理" })).toHaveProperty("checked", false);
+    expect(screen.queryByRole("button", { name: /^全部(暂停|继续)$/ })).toBeNull();
+  });
+
+  it("有运行项时可全部暂停，两项暂停后可以全部继续", async () => {
+    const api = setup();
+    const curation = installCurationApi(api);
+    enableCuration(curation);
+    api.on("PUT", analysisPath, ({ body }) => {
+      const { sonic_paused } = decodeSonicPause(body);
+      return sampleResponse(sonic_paused ? analysisPaused : analysisEnabled);
+    });
+    renderApp({ path });
+    await userEvent.click(await screen.findByRole("button", { name: "全部暂停" }));
+    await waitFor(() => expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_paused: true }]));
+    expect(api.requestsTo("PUT", curationPath).map(({ body }) => body)).toEqual([{ paused: true }]);
+    const resume = await screen.findByRole("button", { name: "全部继续" });
+    await waitFor(() => expect(resume).toHaveProperty("disabled", false));
+    await userEvent.click(resume);
+    await waitFor(() => expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ sonic_paused: true }, { sonic_paused: false }]));
+    expect(api.requestsTo("PUT", curationPath).map(({ body }) => body)).toEqual([{ paused: true }, { paused: false }]);
+    expect(await screen.findByRole("button", { name: "全部暂停" })).toBeTruthy();
+  });
+
+  it("暂停只处理正在运行的开关", async () => {
+    const api = setup({ analysis: analysisPaused });
+    enableCuration(installCurationApi(api));
+    renderApp({ path });
+    await sonicSwitch();
+    await userEvent.click(await screen.findByRole("button", { name: "全部暂停" }));
+    expect(await screen.findByRole("button", { name: "全部继续" })).toBeTruthy();
+    expect(api.requestsTo("PUT", curationPath).map(({ body }) => body)).toEqual([{ paused: true }]);
+    expect(api.requestsTo("PUT", analysisPath)).toHaveLength(0);
+  });
+
+  it("三段按合同顺序展示，自动暂停有警示样式，剩余依对象加单位", async () => {
+    const api = setup();
+    const queues = decodeBackgroundQueues(sampleBody("background/queues-correction-auto-paused"));
+    api.on("GET", queuesPath, () => jsonResponse(200, {
+      items: queues.items.map((item) => ({ ...item, remaining: 2 })),
+    }));
+    renderApp({ path });
+    const table = await queueTable();
+    const order = ["自动整理", "识别", "封面", "歌词", "艺人信息", "声纹", "插件识别", "模型", "本地归组", "模型修正", "模型判断", "整理艺人", "音频分析", "声音分析", "响度分析"];
+    expect(table.getAllByRole("row").slice(1).map((row) => row.firstElementChild?.textContent)).toEqual(order);
+    const correction = within(table.getByRole("row", { name: /^模型修正 / }));
+    expect(correction.getByText("已自动暂停").classList.contains(queueStyles.warning ?? "")).toBe(true);
+    for (const [name, unit] of [["识别", "张"], ["本地归组", "项"], ["模型判断", "项"], ["模型修正", "个目录"], ["整理艺人", "位"], ["声音分析", "首"], ["响度分析", "首"]] as const) {
+      expect(within(table.getByRole("row", { name: new RegExp("^" + name + " ") })).getByRole("cell", { name: "2 " + unit })).toBeTruthy();
+    }
   });
 });

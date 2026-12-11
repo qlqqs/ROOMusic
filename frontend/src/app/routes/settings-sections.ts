@@ -1,11 +1,11 @@
-import { AudioLines, BarChart3, CalendarHeart, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Puzzle, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Activity, AudioLines, BarChart3, DatabaseBackup, Globe, History, Info, LibraryBig, MonitorSmartphone, Puzzle, Speaker, UserRound, Users, type LucideIcon } from "lucide-react";
 import { StewardIcon } from "../shell/nav-items";
 import type { UserRole } from "../../features/auth";
 import { messagesFor } from "../../shared/i18n";
 import { routeMessages } from "./messages";
 
 export type SettingsSection = {
-  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/recommendations" | "/settings/plugins" | "/settings/members" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
+  to: "/settings/account" | "/settings/playback" | "/settings/agent" | "/settings/library" | "/settings/background" | "/settings/plugins" | "/settings/members" | "/settings/operations" | "/settings/backups" | "/settings/devices" | "/settings/network" | "/settings/clients" | "/settings/insights" | "/settings/about";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；页面仍由路由里的 AdminGate 把关，后端也独立鉴权，这里只决定显示。 */
@@ -25,7 +25,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { to: "/settings/agent", label: "Agent", icon: StewardIcon, adminOnly: false },
   { to: "/settings/about", get label() { return t().about; }, icon: Info, adminOnly: false },
   { to: "/settings/library", get label() { return t().library; }, icon: LibraryBig, adminOnly: true, get group() { return t().manage; }, wide: true },
-  { to: "/settings/recommendations", get label() { return t().recommendations; }, icon: CalendarHeart, adminOnly: true, get group() { return t().manage; } },
+  { to: "/settings/background", get label() { return t().background; }, icon: Activity, adminOnly: true, get group() { return t().manage; } },
   { to: "/settings/plugins", get label() { return t().plugins; }, icon: Puzzle, adminOnly: true, get group() { return t().manage; } },
   { to: "/settings/members", get label() { return t().members; }, icon: Users, adminOnly: true, get group() { return t().manage; } },
   { to: "/settings/devices", get label() { return t().lanDevices; }, icon: Speaker, adminOnly: true, get group() { return t().manage; } },

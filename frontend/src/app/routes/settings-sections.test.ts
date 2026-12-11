@@ -9,7 +9,7 @@ describe("设置分栏", () => {
       { label: "Agent", to: "/settings/agent" },
       { label: "关于", to: "/settings/about" },
       { label: "曲库", to: "/settings/library" },
-      { label: "推荐", to: "/settings/recommendations" },
+      { label: "后台处理", to: "/settings/background" },
       { label: "插件", to: "/settings/plugins" },
       { label: "成员", to: "/settings/members" },
       { label: "局域网设备", to: "/settings/devices" },

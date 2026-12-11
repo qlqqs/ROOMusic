@@ -114,7 +114,7 @@ const matchOperation = (data: CurationData) => `00000000-0000-4000-8000-ca${Stri
 export function curationDataOf(governance: GovernanceData | null = null): CurationData {
   return {
     governance,
-    settings: { active: false, enabled: false, enabled_at: null, enabled_by: null, inactive_reason: "disabled", paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, model_concurrency: 4 },
+    settings: { active: false, enabled: false, enabled_at: null, enabled_by: null, inactive_reason: "disabled", paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, model_concurrency: 4, correction_enabled: false, correction_paused: false, judgement_enabled: false, judgement_paused: false },
     sources: [
       { active: false, capabilities: ["release_lookup", "recording_lookup", "artist_lookup"], enabled: true, id: "musicbrainz", inactive_reason: "curation_disabled", name: "MusicBrainz" },
       { active: false, capabilities: ["cover_art"], enabled: true, id: "coverartarchive", inactive_reason: "curation_disabled", name: "Cover Art Archive" },
@@ -188,7 +188,7 @@ export function refreshSources(data: CurationData): void {
 
 /** 测试用：直接把设置改成打开（由 curator 在给定时间打开），各源随之生效。 */
 export function enableCuration(data: CurationData, at = "2026-01-02T00:00:00Z"): void {
-  data.settings = { ...data.settings, active: true, enabled: true, enabled_at: at, enabled_by: ADMIN, inactive_reason: null, paused: false };
+  data.settings = { ...data.settings, active: true, enabled: true, enabled_at: at, enabled_by: ADMIN, inactive_reason: null, paused: false, correction_enabled: true, judgement_enabled: true };
   refreshSources(data);
 }
 
@@ -197,10 +197,11 @@ export function respondToCurationSettings(data: CurationData): ApiResult {
 }
 
 export function respondToUpdateCurationSettings(data: CurationData, body: unknown): ApiResult {
-  const change = typeof body === "object" && body !== null ? (body as { enabled?: unknown; paused?: unknown; model?: unknown; daily_token_limit?: unknown; max_request_tokens?: unknown; model_concurrency?: unknown }) : {};
+  const change = typeof body === "object" && body !== null ? (body as { enabled?: unknown; paused?: unknown; correction_enabled?: unknown; correction_paused?: unknown; judgement_enabled?: unknown; judgement_paused?: unknown; model?: unknown; daily_token_limit?: unknown; max_request_tokens?: unknown; model_concurrency?: unknown }) : {};
   const enabled = typeof change.enabled === "boolean" ? change.enabled : undefined;
   const paused = typeof change.paused === "boolean" ? change.paused : undefined;
   const model = typeof change.model === "string" ? change.model : undefined;
+  const layers = (["correction_enabled", "correction_paused", "judgement_enabled", "judgement_paused"] as const).filter((key) => typeof change[key] === "boolean");
   const hasLimit = "daily_token_limit" in change;
   const limit = change.daily_token_limit;
   if (hasLimit && limit !== null && !(typeof limit === "number" && Number.isInteger(limit) && limit >= 1 && limit <= 1e12)) return failure(400, "invalid_input", "每日上限无效");
@@ -211,7 +212,7 @@ export function respondToUpdateCurationSettings(data: CurationData, body: unknow
   const concurrency = change.model_concurrency;
   if (hasConcurrency && !(typeof concurrency === "number" && Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 16)) return failure(400, "invalid_input", "同时运行数无效");
   if (model !== undefined && new TextEncoder().encode(model).length > 200) return failure(400, "invalid_input", "模型名太长");
-  if (enabled === undefined && paused === undefined && model === undefined && !hasLimit && !hasRequestSize && !hasConcurrency) return failure(400, "invalid_input", "至少要改一项设置");
+  if (enabled === undefined && paused === undefined && layers.length === 0 && model === undefined && !hasLimit && !hasRequestSize && !hasConcurrency) return failure(400, "invalid_input", "至少要改一项设置");
   const settings = { ...data.settings };
   if (model !== undefined) settings.model = model;
   if (hasLimit) settings.daily_token_limit = limit as number | null;
@@ -227,6 +228,10 @@ export function respondToUpdateCurationSettings(data: CurationData, body: unknow
     settings.enabled = enabled;
   }
   if (paused !== undefined && !(enabled === true && !data.settings.enabled)) settings.paused = paused;
+  // 模型两层（design §2.1）：打开一层时清掉它的暂停。
+  for (const key of layers) settings[key] = change[key] as boolean;
+  if (change.correction_enabled === true) settings.correction_paused = false;
+  if (change.judgement_enabled === true) settings.judgement_paused = false;
   settings.active = settings.enabled;
   settings.inactive_reason = settings.enabled ? null : "disabled";
   data.settings = settings;

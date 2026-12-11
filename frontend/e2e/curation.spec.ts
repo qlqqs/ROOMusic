@@ -43,7 +43,8 @@ function seedCuration(mock: ApiMock) {
   });
 }
 
-const curationPath = "/settings/library?tab=curation";
+const curationPath = "/settings/background";
+const settingsNav = (page: Page) => page.getByRole("navigation", { name: "设置", exact: true });
 const libraryTabs = (page: Page) => page.getByRole("navigation", { name: "曲库", exact: true });
 
 for (const width of [1440, 375, 390]) {
@@ -51,22 +52,19 @@ for (const width of [1440, 375, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
     seedCuration(mock);
-    mock.curation.classifications = { total: 12, tagged_id: 2, has_gaps: 5, local_complete: 4, insufficient: 1 };
     await page.goto(curationPath);
-    await expect(page.getByRole("heading", { name: "曲库", exact: true, level: 1 })).toBeVisible();
-    const progress = page.getByRole("region", { name: "进度", exact: true });
-    await expect(progress).toBeVisible();
-    await expect(page.getByRole("region", { name: "模型判断", exact: true })).toBeVisible();
-    for (const name of ["带外部编号 2", "有缺口 5", "本地完整 4", "信息不足 1", "库内佐证 0 条", "网络搜索 0 条"]) {
-      await expect(progress.getByRole("img", { name, exact: true })).toBeVisible();
-    }
-    await expect(page.getByText("正在整理", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "后台处理", exact: true, level: 1 })).toBeVisible();
+    const queues = page.getByRole("table", { name: "后台队列的状态、剩余与预计时间" });
+    await expect(queues.getByRole("rowheader", { name: "插件识别" })).toBeVisible();
+    await expect(queues.getByRole("row", { name: /^模型修正 / }).getByRole("cell", { name: "2 个目录" })).toBeVisible();
+    await expect(queues.getByRole("rowheader", { name: "响度分析" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "模型整理", exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page, `自动整理 ${width}`);
     await expectNoSeriousViolations(page, `自动整理 ${width}`);
     await expectMinimumFontSize(page, `自动整理 ${width}`);
 
     // AcoustID 的两把密钥：就地填写的输入框与保存后的末四位都不撑出横向滚动。
-    await libraryTabs(page).getByRole("link", { name: "外部来源" }).click();
+    await page.getByRole("link", { name: "管理外部来源" }).click();
     const sources = page.getByRole("region", { name: "外部来源", exact: true });
     for (const [label, value] of [["应用密钥", "abcdEFGH1234"], ["用户密钥", "userKEY9876"]] as const) {
       const input = sources.getByLabel(label, { exact: true });
@@ -80,18 +78,19 @@ for (const width of [1440, 375, 390]) {
     await expectNoHorizontalOverflow(page, `应用密钥 ${width}`);
 
     // 关掉再打开：打开前的确认框在视野内、不溢出。
-    await libraryTabs(page).getByRole("link", { name: "自动整理" }).click();
+    await settingsNav(page).getByRole("link", { name: "后台处理" }).click();
     await page.getByRole("switch", { name: "自动整理" }).click();
-    await expect(page.getByRole("button", { name: "暂停" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "暂停自动整理" })).toHaveCount(0);
     await page.getByRole("switch", { name: "自动整理" }).click();
     const consent = page.getByRole("dialog", { name: "启用自动整理？" });
     await expect(consent).toBeVisible();
     expect(await consent.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await expectNoSeriousViolations(page, `打开确认 ${width}`);
     await consent.getByRole("button", { name: "启用" }).click();
-    await expect(page.getByRole("button", { name: "暂停" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "暂停自动整理" })).toBeVisible();
 
     // 撤销这一批：对话框不溢出，完成后写出权威总数，只发一段请求。
+    await settingsNav(page).getByRole("link", { name: "曲库" }).click();
     await libraryTabs(page).getByRole("link", { name: "记录" }).click();
     const records = page.getByRole("navigation", { name: "记录", exact: true });
     await records.getByRole("link", { name: "已忽略" }).click();
@@ -111,7 +110,7 @@ for (const width of [1440, 375, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`模型判断 ${width}：用量、设置与会话入口的布局`, async ({ page, backend }) => {
+  test(`模型整理 ${width}：用量、设置与会话入口的布局`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "curator" });
     seedCuration(mock);
@@ -142,8 +141,7 @@ for (const width of [1440, 390]) {
       },
     ];
     await page.goto(curationPath);
-    const model = page.getByRole("region", { name: "模型判断", exact: true });
-    await expect(model.getByText("正在判断", { exact: true })).toBeVisible();
+    const model = page.getByRole("region", { name: "模型整理", exact: true });
     await expect(model.getByRole("progressbar", { name: "今天的用量" })).toBeVisible();
     const input = model.getByRole("img", { name: "输入（不含缓存） 1,500,000 token", exact: true });
     const output = model.getByRole("img", { name: "输出 800,000 token", exact: true });
@@ -157,11 +155,9 @@ for (const width of [1440, 390]) {
     expect(inputY).toBe(outputY);
     expect(cacheReadY).toBe(cacheWriteY);
     expect(cacheReadY).toBeGreaterThan(inputY);
-    for (const name of ["等待模型 41 项", "处理中 5 项", "搁置 2 项", "待修正 3 个目录"]) {
-      await expect(model.getByRole("img", { name, exact: true })).toBeVisible();
-    }
-    await expect(model.getByRole("img", { name: /^搁置 \d+ 个目录$/ })).toHaveCount(0);
+    await expect(model.getByText("搁置项", { exact: true })).toBeVisible();
     await expect(model.getByRole("link", { name: "自动整理 01-05 08:00" })).toBeVisible();
+    await model.getByRole("button", { name: "编辑整理模型" }).click();
     await expect(model.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
     await expectNoHorizontalOverflow(page, `模型判断 ${width}`);
     await expectNoSeriousViolations(page, `模型判断 ${width}`);
@@ -169,11 +165,12 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("曲库模型设置未改动时，保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
+test("整理模型设置未改动时，保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   seedCuration(mock);
   await page.goto(curationPath);
-  const model = page.getByRole("region", { name: "模型判断", exact: true });
+  const model = page.getByRole("region", { name: "模型整理", exact: true });
+  await model.getByRole("button", { name: "编辑整理模型" }).click();
   const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
   const save = model.getByRole("button", { name: "保存", exact: true });
   await expect(concurrency).toHaveValue("4");
@@ -186,6 +183,9 @@ test("曲库模型设置未改动时，保存按钮不可用；回车只保存�
   await concurrency.press("Enter");
   await expect(model.getByText("已保存")).toBeVisible();
   await expect(save).toBeDisabled();
+  await expect(concurrency).toHaveValue("8");
+  await model.getByRole("button", { name: "收起整理模型" }).click();
+  await expect(concurrency).toHaveCount(0);
   expect(writes()).toEqual([{ model_concurrency: 8 }]);
 });
 
@@ -200,10 +200,10 @@ test("操作记录按批次筛选：依据换行、不溢出（375）", async ({
   await expectNoSeriousViolations(page, "按批次筛选的操作记录 375");
 });
 
-test("成员打开旧自动整理地址时重定向到曲库权限页，不请求整理接口", async ({ page, backend }) => {
+test("成员打开旧自动整理地址时重定向到后台处理权限页，不请求整理接口", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "listener" });
   await page.goto("/settings/curation");
-  await expect(page).toHaveURL(/\/settings\/library\?tab=curation$/);
+  await expect(page).toHaveURL(/\/settings\/background$/);
   await expect(page.getByRole("heading", { name: "需要管理员权限", level: 1 })).toBeVisible();
   expect(mock.calls.filter((call) => call.path.startsWith("/api/v1/admin/curation"))).toHaveLength(0);
 });

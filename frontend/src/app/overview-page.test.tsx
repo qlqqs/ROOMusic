@@ -114,7 +114,7 @@ describe("概览“开始使用”清单", () => {
       "管家模型接上你自己的模型后，可以对话、查询和整理曲库去设置",
       "自动整理自动补全封面、歌词和缺失的信息，每一项都可以撤销去设置",
     ]);
-    expect(within(list).getAllByRole("link", { name: "去设置" }).map((link) => link.getAttribute("href"))).toEqual(["/settings/agent", "/settings/library?tab=curation"]);
+    expect(within(list).getAllByRole("link", { name: "去设置" }).map((link) => link.getAttribute("href"))).toEqual(["/settings/agent", "/settings/background"]);
   });
 
   it("有目录、正在扫描：第一步写扫描进度、没有去处；扫出专辑后打勾并写目录数与专辑数", async () => {
@@ -210,7 +210,7 @@ describe("概览资料库状态表", () => {
     expect(hrefOf("扫描")).toBe("/settings/library");
     expect(hrefOf("音频分析")).toBeNull();
     expect(hrefOf("需要关注")).toBe("/albums?attention=required");
-    expect(hrefOf("自动整理")).toBe("/settings/library?tab=curation");
+    expect(hrefOf("自动整理")).toBe("/settings/background");
     expect(statusRow(table, "自动整理").textContent).toContain("未启用");
     expect(hrefOf("音乐目录")).toBe("/settings/library");
     expect(hrefOf("成员")).toBe("/settings/members");

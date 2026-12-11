@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { Wand } from "lucide-react";
 import { PendingStatusRow, StatusRow } from "../../../shared/ui";
 import { programStateText } from "../curation-text";
+import type { CurationProgressDTO } from "../api/decoders";
 import { useCurationProgress, useCurationSettings } from "../hooks/use-curation";
-import { processedRatio } from "./curation-progress-section";
 import { useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
 
@@ -18,7 +18,7 @@ export function CurationSummary() {
   const settings = useCurationSettings();
   const progress = useCurationProgress(settings.data);
   const link = ({ className, children }: { className: string; children: ReactNode }) => (
-    <Link to="/settings/library" search={{ tab: "curation" }} className={className}>
+    <Link to="/settings/background" className={className}>
       {children}
     </Link>
   );
@@ -35,4 +35,9 @@ export function CurationSummary() {
       renderLink={link}
     />
   );
+}
+
+/** 已处理的比例：没有发行时为 0。 */
+function processedRatio(progress: CurationProgressDTO): number {
+  return progress.releases.total === 0 ? 0 : Math.min(1, progress.releases.processed / progress.releases.total);
 }

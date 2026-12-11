@@ -328,3 +328,40 @@
 .sourceKeys > * + * {
   border-top: 1px solid var(--color-divider);
 }
+
+/* 开关行的控件：开着时暂停/继续在开关左侧，暂停时前面一个“已暂停”；外部来源一行是开启数加链接。 */
+.switchControls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.pausedTag {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+/* 启用确认框里同时开启模型两层的勾选。 */
+.layerChoices {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.layerChoices legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+/* 模型修正的自动暂停：说明里的原因用警示色。 */
+.warning {
+  color: var(--color-warning);
+}
