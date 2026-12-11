@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -72,17 +73,21 @@ func appendOnce[T comparable](xs []T, x T) []T {
 	}
 	return xs
 }
-func makeLocalRelease(e catalog.CurationEvidence, files map[string]catalog.LocalFile) localRelease {
-	artist := e.AlbumArtist
-	if artist == "" {
-		artist = e.Artist
+func localAlbumArtist(albumArtist, artist string, corrected, automatic bool) string {
+	if corrected {
+		return ""
 	}
+	if automatic || albumArtist != "" {
+		return albumArtist
+	}
+	return artist
+}
+
+func makeLocalRelease(e catalog.CurationEvidence, files map[string]catalog.LocalFile) localRelease {
+	artist := localAlbumArtist(e.AlbumArtist, e.Artist, e.Corrected["album_artist"], e.Automatic["album_artist"])
 	r := localRelease{ID: e.ID, Title: e.Title, Artist: artist, Kind: e.CandidateKind, Protected: e.ExternalID != "" || e.ReleaseGroupMatchID != ""}
 	if e.Corrected["title"] {
 		r.Title = ""
-	}
-	if e.Corrected["album_artist"] {
-		r.Artist = ""
 	}
 	positions := map[[2]int]bool{}
 	repeated := false
@@ -125,33 +130,70 @@ func directoryKeys(r localRelease) []string {
 }
 
 // 以目录、父目录内专辑标签和从 1 开始的共同艺人建索引，一次连通所有有关发行。
-func localScopeKeys(r localRelease) []string {
-	if len(r.Tracks) == 0 {
-		return nil
+func localScopeKeys(r catalog.LocalScopeRelease) []string {
+	var dirs []string
+	for _, t := range r.Tracks {
+		dirs = appendOnce(dirs, path.Dir(t.Path))
 	}
-	root := r.Tracks[0].Root
-	dirs := directoryKeys(r)
 	var keys []string
 	for _, dir := range dirs {
 		if dir != "." {
-			keys = append(keys, "dir/"+root+"/"+dir)
+			keys = append(keys, "dir/"+r.Root+"/"+dir)
 		}
 	}
 	if len(dirs) != 1 || path.Dir(dirs[0]) == "." {
 		return keys
 	}
-	prefix := root + "/" + path.Dir(dirs[0]) + "/"
+	artist := localAlbumArtist(r.AlbumArtist, r.Artist, r.AlbumArtistLayer == "manual", r.AlbumArtistLayer == "model")
+	prefix := r.Root + "/" + path.Dir(dirs[0]) + "/"
 	for _, t := range r.Tracks {
-		tag := t.Observations["album"]
+		tag := t.Album
 		if !tag.Inferred && tag.Value != "" && tag.Source != "garbled" {
 			keys = appendOnce(keys, "album/"+prefix+textnorm.MergeKey(tag.Value))
 		}
-		if t.Track == 1 && r.Artist != "" && !metadata.IsCompilationPlaceholder(r.Artist) && metadata.FieldAuthenticity("artist", r.Artist, "", false, false) != metadata.Placeholder {
-			keys = appendOnce(keys, "artist/"+prefix+textnorm.Text(r.Artist))
+		if t.Position == 1 && artist != "" && !metadata.IsCompilationPlaceholder(artist) && metadata.FieldAuthenticity("artist", artist, "", false, false) != metadata.Placeholder {
+			keys = appendOnce(keys, "artist/"+prefix+textnorm.Text(artist))
 		}
 	}
 	return keys
 }
+
+func connectedLocalGroups(releases []catalog.LocalScopeRelease, ids []string) [][]string {
+	keys := make(map[string][]string, len(releases))
+	byKey := map[string][]string{}
+	for _, r := range releases {
+		keys[r.ID] = localScopeKeys(r)
+		for _, key := range keys[r.ID] {
+			byKey[key] = append(byKey[key], r.ID)
+		}
+	}
+	var groups [][]string
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if _, ok := keys[id]; !ok || seen[id] {
+			continue
+		}
+		members := []string{id}
+		seen[id] = true
+		for n := 0; n < len(members); n++ {
+			for _, key := range keys[members[n]] {
+				for _, peer := range byKey[key] {
+					if !seen[peer] {
+						members = append(members, peer)
+						seen[peer] = true
+					}
+				}
+				delete(byKey, key)
+			}
+		}
+		slices.Sort(members)
+		groups = append(groups, members)
+	}
+	// 沿用完整证据按发行 ID 遍历时的范围顺序。
+	slices.SortFunc(groups, func(a, b []string) int { return cmp.Compare(a[0], b[0]) })
+	return groups
+}
+
 func localScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) ([]localAlbum, error) {
 	return loadLocalScopes(ctx, tx, ids, entries, false)
 }
@@ -177,6 +219,7 @@ type localScopeData struct {
 	entries map[string]catalog.CurationEvidence
 	files   map[string]catalog.LocalFile
 	rows    []localScopeRow
+	groups  [][]string
 }
 
 func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) (*localScopeData, error) {
@@ -184,8 +227,14 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 	if err != nil {
 		return nil, err
 	}
+	candidates, err := catalog.LoadLocalScopeReleases(ctx, tx, peers)
+	if err != nil {
+		return nil, err
+	}
+	groups := connectedLocalGroups(candidates, ids)
+	connected := slices.Concat(groups...)
 	missing := []string{}
-	for _, id := range peers {
+	for _, id := range connected {
 		if _, ok := entries[id]; !ok {
 			missing = append(missing, id)
 		}
@@ -195,7 +244,7 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 		return nil, err
 	}
 	maps.Copy(full, entries)
-	files, err := catalog.LoadLocalFiles(ctx, tx, peers)
+	files, err := catalog.LoadLocalFiles(ctx, tx, connected)
 	if err != nil {
 		return nil, err
 	}
@@ -209,12 +258,12 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
  ) SELECT id::text, EXISTS(SELECT FROM release_merges WHERE source_release_id=r.id OR target_release_id=r.id) OR EXISTS(SELECT FROM operations o WHERE o.target_id=r.id AND o.operation_type IN ('release_merge','release_group_change') AND ((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin->>'review_decision'='human') AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)),
  EXISTS(SELECT FROM grouped g WHERE g.release_id=r.id),
  (SELECT jsonb_object_agg(field_key,candidates) FROM release_field_decisions WHERE release_id=r.id AND reason='tied_candidates')
- FROM releases r WHERE id=ANY($1::uuid[]) ORDER BY id`, peers)
+ FROM releases r WHERE id=ANY($1::uuid[]) ORDER BY id`, connected)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	data := &localScopeData{entries: full, files: files}
+	data := &localScopeData{entries: full, files: files, groups: groups}
 	for rows.Next() {
 		var row localScopeRow
 		if err := rows.Scan(&row.id, &row.protected, &row.grouped, &row.conflicts); err != nil {
@@ -226,7 +275,7 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 }
 
 func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
-	var releases []localRelease
+	releases := make(map[string]localRelease, len(data.rows))
 	for _, row := range data.rows {
 		r := makeLocalRelease(data.entries[row.id], data.files)
 		if !explicit {
@@ -260,43 +309,17 @@ func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
 			r.Reasons = nil
 		}
 		r.Conflicts = row.conflicts
-		releases = append(releases, r)
+		releases[row.id] = r
 	}
 	var scopes []localAlbum
-	seen := make([]bool, len(releases))
-	keys := make([][]string, len(releases))
-	byKey := map[string][]int{}
-	for i, r := range releases {
-		keys[i] = localScopeKeys(r)
-		for _, key := range keys[i] {
-			byKey[key] = append(byKey[key], i)
-		}
-	}
-	for i := range releases {
-		if seen[i] {
-			continue
-		}
-		members := []int{i}
-		seen[i] = true
-		for n := 0; n < len(members); n++ {
-			for _, key := range keys[members[n]] {
-				for _, j := range byKey[key] {
-					if !seen[j] {
-						members = append(members, j)
-						seen[j] = true
-					}
-				}
-				delete(byKey, key)
-			}
-		}
-		slices.Sort(members)
+	for _, members := range data.groups {
 		var a localAlbum
 		included := false
 		var source []string
 		tags := map[string]bool{}
 		split := false
-		for _, j := range members {
-			r := releases[j]
+		for _, id := range members {
+			r := releases[id]
 			if len(r.Tracks) == 0 {
 				continue
 			}

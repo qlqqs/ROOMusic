@@ -28,6 +28,18 @@ type LocalObservation struct {
 	Inferred bool   `json:"inferred"`
 }
 
+type LocalScopeTrack struct {
+	Path     string
+	Position int
+	Album    LocalObservation
+}
+
+type LocalScopeRelease struct {
+	ID, Root, Artist, AlbumArtist string
+	AlbumArtistLayer              string
+	Tracks                        []LocalScopeTrack
+}
+
 // LocalDirectoryPeers 找同一目录，以及同一非根父目录的直属音频候选。
 func LocalDirectoryPeers(ctx context.Context, q Queryer, ids []string) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `WITH audio AS NOT MATERIALIZED (
@@ -53,6 +65,41 @@ func LocalDirectoryPeers(ctx context.Context, q Queryer, ids []string) ([]string
 			return nil, err
 		}
 		result = append(result, id)
+	}
+	return result, rows.Err()
+}
+
+var localScopeReleasesSQL = `WITH artists AS (` + localFirstSQL("f.release_id=ANY($1::uuid[]) AND f.track_id IS NULL AND f.field='album_artist'") + `),
+ positions AS (` + localFirstSQL("f.release_id=ANY($1::uuid[]) AND f.track_id IS NOT NULL AND f.field='track_number'") + `)
+ SELECT m.release_id::text,r.artist,coalesce(a.value #>> '{}',''),coalesce(a.layer,''),
+ t.source_root_id::text,coalesce(t.cue_parent_relative_path,t.relative_path,''),
+ CASE WHEN pg_input_is_valid(p.value #>> '{}','integer') THEN (p.value #>> '{}')::integer ELSE 0 END,
+ coalesce(o.value,''),coalesce(o.source_kind,''),coalesce(o.inferred,false)
+ FROM media m JOIN releases r ON r.id=m.release_id JOIN tracks t ON t.medium_id=m.id
+ LEFT JOIN artists a ON a.release_id=m.release_id LEFT JOIN positions p ON p.track_id=t.id
+ LEFT JOIN track_observations o ON o.track_id=t.id AND o.field_name='album'
+ WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present'` + curationTrackOrder
+
+// LoadLocalScopeReleases 只取连通判断所需的本地字段，根取完整证据排序后的首轨。
+func LoadLocalScopeReleases(ctx context.Context, q Queryer, ids []string) ([]LocalScopeRelease, error) {
+	rows, err := q.QueryContext(ctx, localScopeReleasesSQL, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []LocalScopeRelease
+	for rows.Next() {
+		var r LocalScopeRelease
+		var t LocalScopeTrack
+		if err := rows.Scan(&r.ID, &r.Artist, &r.AlbumArtist, &r.AlbumArtistLayer, &r.Root, &t.Path, &t.Position,
+			&t.Album.Value, &t.Album.Source, &t.Album.Inferred); err != nil {
+			return nil, err
+		}
+		if len(result) == 0 || result[len(result)-1].ID != r.ID {
+			result = append(result, r)
+		}
+		last := &result[len(result)-1]
+		last.Tracks = append(last.Tracks, t)
 	}
 	return result, rows.Err()
 }
