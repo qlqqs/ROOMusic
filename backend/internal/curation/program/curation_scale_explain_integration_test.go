@@ -404,6 +404,20 @@ func (m *scaleMeasurement) measureReviewEntries(f scaleFixture, w *curation.Writ
 
 func (m *scaleMeasurement) measureLocalEntries(f scaleFixture, w *curation.Writer, batch []string, wantSingle, wantBatch int) {
 	t := m.t
+	requirePendingRefreshOK(t, curation.EnsureLocalScopeKeyVersion(t.Context(), f.db))
+	for {
+		count, err := curation.RefreshLocalScopeKeyPage(t.Context(), f.db)
+		requirePendingRefreshOK(t, err)
+		if count == 0 {
+			break
+		}
+	}
+	var dirty int
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM local_scope_dirty`).Scan(&dirty))
+	if dirty != 0 {
+		t.Fatalf("测量前仍有 %d 张脏发行", dirty)
+	}
+	postgrestest.AnalyzeSchema(t, t.Context(), f.db)
 	peers, batchPeers := f.directoryCandidates(t, batch[:1]), f.directoryCandidates(t, batch)
 	if peers != wantSingle || batchPeers != wantBatch {
 		t.Fatalf("目录候选数为 %d/%d，预期 %d/%d", peers, batchPeers, wantSingle, wantBatch)
@@ -467,7 +481,7 @@ func TestPostgreSQLCurationScaleExplain(t *testing.T) {
 	requirePendingRefreshOK(t, db.QueryRowContext(t.Context(), `SELECT version()||'；work_mem='||current_setting('work_mem')||'；shared_buffers='||current_setting('shared_buffers')||'；jit='||current_setting('jit')`).Scan(&environment))
 	fmt.Fprintf(&report, "%s。独立测试库与 schema。24,000 艺人（480 条重定向，12 条两跳链），6,500 发行、6,500 介质、98,500 曲目（4,925 missing）、105,000 条有效署名。发行与艺人工作状态各 6,500、24,000 行。976 条待办含 %s。720 条本地项分布在 90 个目录，每目录 8 项，其中 22 条由另一会话领取、22 条将来可领。24 条艺人核对已搁置，另有 8 条待人工处理的艺人身份例外。\n\n", environment, kinds)
 	report.WriteString("实际入口顺序运行一次，随后用 pgx 捕获的 SQL 和参数逐条重放，不清缓存。每条业务语句及计划限时 90 秒。两个进度入口独立计时，QueueProgress 使用空外部源注册表。表统计只计入口本身。select 夹具保留 16 条识别项，当前 modelQueueFromSQL 显式排除这两种 kind。\n\n全库巡检从 Worker.refreshChanged → refreshQueueProjection → Writer.ReconcileLocalAlbumGroups → catalog.LocalAlbumTitleBuckets 找跨入口同名桶，再由 reconcileLocalAlbumBucket → catalog.LocalAlbumCandidates 查 release_groups、发行、在库曲目。启动、投影标记变化及默认 6 小时巡检触发；单发行更新也会核对该发行的桶。DiscoverReleaseMerges 则由版本识别结果触发。缺少远端 SQL 原文，以上为本地调度路径定位。\n")
-	report.WriteString("\nModelStatus 计时为待处理计数语句。SubmitLocal 计时包含读取领取项、计算范围、检查成员稳定性及回绝空决定。ProjectLocalItems 在单批事务内完成投影后回滚。候选计数与领取项准备在入口计时和计划重放前执行，相关数据已预热。\n")
+	report.WriteString("\nModelStatus 计时为待处理计数语句。SubmitLocal 计时包含读取领取项、计算范围、检查成员稳定性及回绝空决定。ProjectLocalItems 在单批事务内完成投影后回滚。确认本地分组键脏队列清空后更新查询统计。候选计数与领取项准备在入口计时和计划重放前执行，相关数据已预热。\n")
 	for _, kib := range []int{370, 3} {
 		physical, logical, total := f.evidenceRound(t, kib)
 		m.round = fmt.Sprintf("%d KiB", kib)
