@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "后台分析工作者、声音向量执行与启动自检合同"}
-{"file": ".trellis/spec/backend/sonic-similarity-contracts.md", "reason": "相似曲目可用性与优先调度"}
-{"file": ".trellis/spec/backend/recommendation-contracts.md", "reason": "推荐设置接口、每日推荐与声音分析可用性联动"}
-{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "ROOMUSIC_SONIC_ANALYSIS 配置与部署传值"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与 down 规范"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "设置页组件写法"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "开关说明与停用原因文案"}

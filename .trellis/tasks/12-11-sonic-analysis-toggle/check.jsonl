@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "核对工作者运行时切换行为"}
-{"file": ".trellis/spec/backend/recommendation-contracts.md", "reason": "核对设置形状与 409 规则"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返验证方式"}
-{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端契约与类型检查"}
