@@ -432,6 +432,7 @@ func unavailableStewardURL(t *testing.T, databaseURL string) string {
 
 // 每个例外只放行具体列。curation_review_values 是视图，沿用迁移报告中的放行理由。
 var stewardReaderAllowedColumns = map[string]string{
+	"local_scope_keys.scope_key":                 "本地整理使用的目录内专辑或艺人分组标识",
 	"artist_external_artworks.storage_key":       "封面在实例文件存储中的资源标识",
 	"artist_manual_aliases.name_hash":            "艺人名字归一化、拼写、别名或巡检匹配标识",
 	"artist_manual_artworks.storage_key":         "封面在实例文件存储中的资源标识",

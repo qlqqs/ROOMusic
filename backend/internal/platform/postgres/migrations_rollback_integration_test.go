@@ -19,6 +19,9 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	185: `INSERT INTO local_scope_keys(release_id,scope_key) SELECT id,'album/test' FROM releases;
+ INSERT INTO local_scope_key_state(release_id) SELECT id FROM releases;
+ INSERT INTO local_scope_key_version VALUES(true,'test');`,
 	183: `CREATE TEMP TABLE rollback_pending_items (LIKE curation_pending_items INCLUDING DEFAULTS INCLUDING GENERATED) ON COMMIT DROP;
  INSERT INTO rollback_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence)
  VALUES('release',gen_random_uuid(),'local_cleanup','waiting_model',1,'local','{"directory_key":"scope","release_ids":[]}');`,
