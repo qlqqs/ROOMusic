@@ -179,7 +179,7 @@ FLAC、ALAC 与 AAC（.m4a）、MP3、Ogg Vorbis、Opus、WAV、AIFF、APE、Wav
 ## 快速开始
 
 需要 Docker 与 Docker Compose v2。用群晖、飞牛、绿联、威联通、TrueNAS、Unraid 等 NAS 的 Docker 界面安装，
-见[在 NAS 上安装](docs/install-nas.md)，不需要命令行。
+见[在 NAS 上安装](docs/install-nas.md)，不需要命令行。飞牛 fnOS 也可以直接装应用安装包（fpk）。
 
 命令行安装：
 

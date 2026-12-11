@@ -165,7 +165,7 @@ FLAC, ALAC and AAC (.m4a), MP3, Ogg Vorbis, Opus, WAV, AIFF, APE, WavPack, DSD (
 
 ## Quick start
 
-Requires Docker and Docker Compose v2. To install from the Docker UI of a NAS such as Synology, fnOS, UGREEN, QNAP, TrueNAS or Unraid, see [Install on a NAS](docs/install-nas.md) (Chinese); no command line needed.
+Requires Docker and Docker Compose v2. To install from the Docker UI of a NAS such as Synology, fnOS, UGREEN, QNAP, TrueNAS or Unraid, see [Install on a NAS](docs/install-nas.md) (Chinese); no command line needed. On fnOS you can also install the app package (fpk).
 
 From the command line:
 

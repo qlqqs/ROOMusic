@@ -63,6 +63,19 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 飞牛 fnOS
 
+飞牛可以用应用安装包安装，不用写 Compose，也不用填 PUID、PGID、端口。
+
+1. 在应用中心搜索 ROOMusic 安装。应用中心里还没有时，到 [GitHub Releases](https://github.com/qlqqs/ROOMusic/releases) 下载 `roomusic_<版本>_x86.fpk`（ARM 设备下载 `_arm.fpk`），在应用中心选“手动安装”。
+2. 安装时会新建共享文件夹 `ROOMusic`，把音乐放进去就能扫描。
+3. 音乐在别的文件夹时，在应用中心打开 ROOMusic 的“应用设置 → 授权目录”，勾选这些文件夹，再停止、启动一次应用。它们会按飞牛里的原路径出现在 ROOMusic 的文件夹列表里。
+4. 从飞牛桌面的 ROOMusic 图标打开网页，或直接访问 `http://NAS地址:38988`。
+
+更新在应用中心进行，应用内不再提示 GitHub 新版本。
+
+应用安装包和下面的 Compose 方式是两套独立的安装，数据不互通，使用相同的端口（38988、55439），不能同时运行。原来用 Compose 安装的，换成安装包要重新登记音乐和账号；目前没有迁移工具，继续用 Compose 也可以，更新方式不变。
+
+用 Compose 安装：
+
 1. 在文件管理里建文件夹，例如 `/vol1/1000/docker/roomusic`，把 `compose.prod.yaml` 与改好的 `.env` 放进去。
 2. Docker → Compose → 新增项目：名称 `roomusic`，路径选这个文件夹，选择使用已有的 Compose 文件，构建。
 3. 如果启动时报“请在 .env 里填写 ROOMUSIC_MUSIC_DIR”，说明这个版本的飞牛没有读 `.env`，改用 `deploy/nas/compose.yaml`。

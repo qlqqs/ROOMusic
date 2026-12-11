@@ -64,6 +64,14 @@
 - `ROOMUSIC_SCAN_WORKERS`：空值默认 4，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_SCAN_WORKERS must be an integer between 1 and 16`。`config.Server.ScanWorkers` 经 app 的 `library.NewService(...).WithScanConcurrency(...)` 传给解析池与指纹规划；设为 1 串行读盘，数据库始终单写入者。生产 compose 使用 `${ROOMUSIC_SCAN_WORKERS:-4}`，`.env.prod.example` 提供注释示例，不要求配置者额外填写。
 - `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`（2026-12-09）：空值默认 1，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS must be an integer between 1 and 16`。2026-12-11 起它只是网页未设置时的回落值：`config.Server.AnalysisWorkers` 经 app 传给 `playback.NewAnalysisSettings`，`audio_analysis_settings.workers` 为空时生效，管理员在网页保存过一次后以数据库值为准（见[后台音频分析合同](./audio-analysis-contracts.md#运行时设置)）。生产 compose 使用 `${ROOMUSIC_AUDIO_ANALYSIS_WORKERS:-1}`，`deploy/nas/compose.yaml` 写 `"1"`，`.env.prod.example` 提供注释示例。
 
+#### 飞牛 fnOS 应用包（2026-12-11）
+
+- 源目录 `deploy/fnos/`，包名 `org.roomusic.app`，fpk 版本等于应用版本。Compose 模板 `app/docker/docker-compose.yaml.tpl` 由 `compose.prod.yaml` 派生，只允许这些差异：无顶层 `name`；容器名 `roomusic-fnos-app`、`roomusic-fnos-postgres`；镜像用 `qlqqs/roomusic:<版本>` 与 postgres 标签（预加载镜像无仓库摘要）；app `user` 与 postgres `PUID/PGID` 取 `${TRIM_UID}:${TRIM_GID}`，app `cap_add` 只留 `NET_BIND_SERVICE`；数据目录在 `${TRIM_PKGVAR}`，`/deploy` 指 `${TRIM_APPDEST}/docker`，`/music` 指 `${TRIM_DATA_SHARE_PATHS}`；`ROOMUSIC_UPDATE_CHECK_DISABLED` 固定 `"true"`；时区取 `${TRIM_SYS_TIMEZONE}`；其余 `${ROOMUSIC_*:-默认}` 写成字面默认值。`scripts/check-production-compose.sh` 渲染模板后与主 Compose 逐字段比较，改主 Compose 时同步模板。
+- `cmd/render-compose` 在启动和安装、配置、升级回调时运行：把模板里的 `${TRIM_*}` 换成实际值，在 `# @ACCESSIBLE_VOLUMES@` 处按原路径插入授权目录（`TRIM_DATA_ACCESSIBLE_PATHS`，冒号分隔；未设置时读 `${TRIM_PKGVAR}/accessible_paths`，显式为空即撤销）。相对路径、含 `..` 或控制字符、容器保留路径与系统目录、与共享目录相同的项被丢弃。飞牛在 `install_callback` 之前就建容器，所以构建时另生成一份去掉插入点、保留 `${TRIM_*}` 的 `docker-compose.yaml`。
+- `config/resource` 的 `docker-project.preload_images` 指向 `docker save` 的未压缩 tar（相对 `app/`）。该字段 fnpack 无文档，按 1.3.4 类型元数据放在 `docker-project` 一层。
+- 打包：`scripts/build-fnos-fpk.sh <版本> <x86|arm> <输出目录> [--nosign]`，fnpack 1.3.4 固定 sha256；postgres 按 `compose.prod.yaml` 的摘要拉取后打回标签；changelog 取 `docs/releases/v<版本>.md` 中文部分。签名读 `FNOS_DEVELOPER_KEY_FILE`、`FNOS_DEVELOPER_CRT_FILE`。
+- 发布：`.github/workflows/fnos.yml`（`workflow_call` 与 `workflow_dispatch`，输入 `tag`、`upload`）校验 Release 与更新说明后构建 x86、arm，`upload` 为真时用仓库 secret `FNOS_DEVELOPER_KEY`、`FNOS_DEVELOPER_CRT` 签名并 `gh release upload --clobber`。`release.yml` 在 Release 创建后调用，打包失败不影响镜像与 Release；可手动对已有 tag 补打。测试在 `scripts/tests/test_fnos_package.py`，CI 与发布检查同一作业运行。
+
 #### 声音向量分析
 
 后端在 `backend/internal/platform/config/config.go` 读取下列变量。生产镜像自带分析程序与模型，实际运行取决于[启动自检](./audio-analysis-contracts.md#声音向量执行与启动检查)。
