@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -40,20 +41,7 @@ type LocalScopeRelease struct {
 	Tracks                        []LocalScopeTrack
 }
 
-// LocalDirectoryPeers 找同一目录，以及同一非根父目录的直属音频候选。
-func LocalDirectoryPeers(ctx context.Context, q Queryer, ids []string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, `WITH audio AS NOT MATERIALIZED (
- SELECT m.release_id,t.source_root_id AS root_id,regexp_replace(COALESCE(t.cue_parent_relative_path,t.relative_path),'(^|/)[^/]*$','') AS dir
- FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.source_status='present'
- ), wanted AS (
- SELECT DISTINCT root_id,CASE WHEN strpos(dir,'/')>0 THEN regexp_replace(dir,'/[^/]+$','') END AS parent,dir
- FROM audio WHERE release_id=ANY($1::uuid[])
- ), peers AS (
- SELECT a.release_id FROM audio a JOIN wanted w ON a.root_id=w.root_id AND md5(a.dir)=md5(w.dir) AND a.dir=w.dir WHERE a.dir<>''
- UNION SELECT a.release_id FROM audio a JOIN (SELECT DISTINCT root_id,parent FROM wanted WHERE parent IS NOT NULL) w
- ON a.root_id=w.root_id AND strpos(a.dir,'/')>0 AND md5(regexp_replace(a.dir,'/[^/]+$',''))=md5(w.parent) AND regexp_replace(a.dir,'/[^/]+$','')=w.parent)
- SELECT e.id::text FROM (SELECT release_id FROM peers UNION SELECT unnest($1::uuid[])) p
- JOIN curation_eligible_releases e ON e.id=p.release_id ORDER BY e.id`, ids)
+func localScopeIDs(rows *sql.Rows, err error) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -65,6 +53,73 @@ func LocalDirectoryPeers(ctx context.Context, q Queryer, ids []string) ([]string
 			return nil, err
 		}
 		result = append(result, id)
+	}
+	return result, rows.Err()
+}
+
+// 范围按种子曲目的实际根和直属目录确定。跨目录的发行在任一目录命中即可。
+const localScopeBoundary = `WITH audio AS NOT MATERIALIZED (
+ SELECT m.release_id,t.root_id,scan_path_directory(t.audio_path) AS dir
+ FROM scan_track_paths t JOIN media m ON m.id=t.medium_id
+), boundary AS MATERIALIZED (
+ SELECT DISTINCT root_id,dir,CASE WHEN strpos(dir,'/')>0 THEN scan_path_directory(dir) END AS parent
+ FROM audio WHERE release_id=ANY($1::uuid[])
+), candidates AS MATERIALIZED (`
+
+const localScopeWithinBoundary = `)
+ SELECT c.release_id::text FROM (SELECT DISTINCT release_id FROM candidates) c
+ CROSS JOIN LATERAL (SELECT FROM curation_eligible_releases e WHERE e.id=c.release_id LIMIT 1) eligible
+ WHERE c.release_id=ANY($1::uuid[]) OR EXISTS (
+ SELECT FROM (SELECT root_id,dir FROM audio WHERE release_id=c.release_id OFFSET 0) a
+ JOIN boundary b ON b.root_id=a.root_id
+ AND ((b.dir<>'' AND a.dir=b.dir) OR (strpos(a.dir,'/')>0 AND scan_path_directory(a.dir)=b.parent)))`
+
+// LocalScopeDirtyCandidates 从脏表取得候选；版本切换前，旧版键全部需要现算。
+func LocalScopeDirtyCandidates(ctx context.Context, q Queryer, seeds []string, version string) ([]string, error) {
+	return localScopeIDs(q.QueryContext(ctx, localScopeBoundary+`
+ SELECT release_id FROM local_scope_dirty
+ UNION ALL SELECT id FROM releases WHERE NOT EXISTS(SELECT FROM local_scope_key_version WHERE id AND version=$2)
+ UNION ALL SELECT id FROM unnest($1::uuid[]) AS id WHERE NOT EXISTS(SELECT FROM local_scope_key_state WHERE release_id=id)
+ `+localScopeWithinBoundary, seeds, version))
+}
+
+// LocalScopeKeyMatches 用完整键复核摘要命中。目录键的根取发行首轨，
+// 同一发行的其他曲目可能来自另一曲库根，目录命中还要由调用方核对实际键。
+func LocalScopeKeyMatches(ctx context.Context, q Queryer, seeds, keys, dirs []string) ([]string, error) {
+	return localScopeIDs(q.QueryContext(ctx, localScopeBoundary+`
+ SELECT k.release_id FROM unnest($2::text[]) w(key) JOIN local_scope_keys k
+ ON md5(k.scope_key)=md5(w.key) AND k.scope_key=w.key
+ UNION ALL
+ SELECT m.release_id FROM unnest($3::text[]) w(dir) CROSS JOIN library_roots r
+ CROSS JOIN LATERAL (SELECT medium_id FROM scan_track_paths t WHERE t.root_id=r.id
+ AND scan_same_directory(scan_path_directory(t.audio_path),w.dir) OFFSET 0) matched
+ JOIN media m ON m.id=matched.medium_id
+ `+localScopeWithinBoundary, seeds, keys, dirs))
+}
+
+// LoadCleanLocalScopePaths 只读取已就绪发行的目录键输入，排序与完整证据一致。
+func LoadCleanLocalScopePaths(ctx context.Context, q Queryer, ids []string) ([]LocalScopeRelease, error) {
+	rows, err := q.QueryContext(ctx, `SELECT m.release_id::text,t.source_root_id::text,coalesce(t.cue_parent_relative_path,t.relative_path,'')
+ FROM media m JOIN tracks t ON t.medium_id=m.id JOIN curation_eligible_releases e ON e.id=m.release_id
+ JOIN local_scope_key_state s ON s.release_id=m.release_id
+ WHERE m.release_id=ANY($1::uuid[]) AND t.source_status='present' AND NOT EXISTS (
+ SELECT FROM local_scope_dirty d WHERE d.release_id=m.release_id)`+curationTrackOrder, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []LocalScopeRelease
+	for rows.Next() {
+		var r LocalScopeRelease
+		var t LocalScopeTrack
+		if err := rows.Scan(&r.ID, &r.Root, &t.Path); err != nil {
+			return nil, err
+		}
+		if len(result) == 0 || result[len(result)-1].ID != r.ID {
+			result = append(result, r)
+		}
+		last := &result[len(result)-1]
+		last.Tracks = append(last.Tracks, t)
 	}
 	return result, rows.Err()
 }

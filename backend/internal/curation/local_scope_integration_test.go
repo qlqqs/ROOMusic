@@ -256,11 +256,27 @@ func (f *localScopeFixture) check(ids, wantMembers []string, protected map[strin
 	return scopes
 }
 
+// directoryPeers 按原目录边界取得完整对照候选。
+func (f *localScopeFixture) directoryPeers(ids []string) ([]string, error) {
+	return modelStrings(f.tx.QueryContext(f.t.Context(), `WITH audio AS NOT MATERIALIZED (
+ SELECT m.release_id,t.source_root_id AS root_id,regexp_replace(COALESCE(t.cue_parent_relative_path,t.relative_path),'(^|/)[^/]*$','') AS dir
+ FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.source_status='present'
+ ), wanted AS (
+ SELECT DISTINCT root_id,CASE WHEN strpos(dir,'/')>0 THEN regexp_replace(dir,'/[^/]+$','') END AS parent,dir
+ FROM audio WHERE release_id=ANY($1::uuid[])
+ ), peers AS (
+ SELECT a.release_id FROM audio a JOIN wanted w ON a.root_id=w.root_id AND md5(a.dir)=md5(w.dir) AND a.dir=w.dir WHERE a.dir<>''
+ UNION SELECT a.release_id FROM audio a JOIN (SELECT DISTINCT root_id,parent FROM wanted WHERE parent IS NOT NULL) w
+ ON a.root_id=w.root_id AND strpos(a.dir,'/')>0 AND md5(regexp_replace(a.dir,'/[^/]+$',''))=md5(w.parent) AND regexp_replace(a.dir,'/[^/]+$','')=w.parent)
+ SELECT e.id::text FROM (SELECT release_id FROM peers UNION SELECT unnest($1::uuid[])) p
+ JOIN curation_eligible_releases e ON e.id=p.release_id ORDER BY e.id`, ids))
+}
+
 // readAllCandidates 先按旧路径完整加载目录候选与保护标记，再用改前的键从完整证据重建范围。
 func (f *localScopeFixture) readAllCandidates(ids []string) *localScopeData {
 	f.t.Helper()
 	ctx, tx := f.t.Context(), f.tx
-	peers, err := catalog.LocalDirectoryPeers(ctx, tx, ids)
+	peers, err := f.directoryPeers(ids)
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -116,8 +116,22 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 	}
 }
 
+func (w *Worker) refreshLocalScopeKeys(ctx context.Context) error {
+	for ctx.Err() == nil {
+		count, err := curation.RefreshLocalScopeKeyPage(ctx, w.db)
+		if err != nil || count < curation.LocalScopeKeyPageSize {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
 func (w *Worker) Run(ctx context.Context) {
 	for ctx.Err() == nil {
+		if err := curation.EnsureLocalScopeKeyVersion(ctx, w.db); err != nil {
+			w.rest(ctx, err)
+			continue
+		}
 		if err := w.writer.CloseOpenBatches(ctx, "program"); err != nil {
 			w.rest(ctx, err)
 			continue
@@ -131,7 +145,10 @@ func (w *Worker) Run(ctx context.Context) {
 	var nameCursor string
 	var nextNamePass time.Time
 	for ctx.Err() == nil {
-		err := w.recoverRejudgements(ctx)
+		err := w.refreshLocalScopeKeys(ctx)
+		if err == nil {
+			err = w.recoverRejudgements(ctx)
+		}
 		if err == nil {
 			err = w.ready(ctx)
 		}

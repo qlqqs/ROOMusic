@@ -158,13 +158,11 @@ func localScopeKeys(r catalog.LocalScopeRelease) []string {
 	return keys
 }
 
-func connectedLocalGroups(releases []catalog.LocalScopeRelease, ids []string) [][]string {
-	keys := make(map[string][]string, len(releases))
+func connectedLocalGroups(keys map[string][]string, ids []string) [][]string {
 	byKey := map[string][]string{}
-	for _, r := range releases {
-		keys[r.ID] = localScopeKeys(r)
-		for _, key := range keys[r.ID] {
-			byKey[key] = append(byKey[key], r.ID)
+	for id, values := range keys {
+		for _, key := range values {
+			byKey[key] = append(byKey[key], id)
 		}
 	}
 	var groups [][]string
@@ -223,15 +221,10 @@ type localScopeData struct {
 }
 
 func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) (*localScopeData, error) {
-	peers, err := catalog.LocalDirectoryPeers(ctx, tx, ids)
+	groups, err := indexedLocalGroups(ctx, tx, ids)
 	if err != nil {
 		return nil, err
 	}
-	candidates, err := catalog.LoadLocalScopeReleases(ctx, tx, peers)
-	if err != nil {
-		return nil, err
-	}
-	groups := connectedLocalGroups(candidates, ids)
 	connected := slices.Concat(groups...)
 	missing := []string{}
 	for _, id := range connected {

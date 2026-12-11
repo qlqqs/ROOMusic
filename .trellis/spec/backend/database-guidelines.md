@@ -47,7 +47,7 @@ SQL nullability, driver types, and JSON representation stop at the adapter.
 - Keep query performance observable and add indexes from measured access
   patterns. Do not index every candidate field preemptively.
 - 扫描多条待处理项时，筛选、连接、排序和分区使用 `curation_pending_items` 的存储生成列，避免逐行解压 `evidence` 提取小键。生成列按用途命名，例如 `rejudge_operation_id`、`member_release_ids` 和 `local_directory_key`。多表查询用表别名限定生成列。
-- 本地整理范围（`curation.loadLocalScopes`）先用 `catalog.LoadLocalScopeReleases` 取候选的归组键字段，按 `localScopeKeys` 从输入发行求连通，只对相连发行完整加载证据与文件。改动 `localScopeKeys` 或专辑艺人取值（`localAlbumArtist`）用到的字段时，同步修改这条轻量查询，并在 `TestPostgreSQLLocalScopeConnectedEvidence` 中补对照情形。
+- 本地整理范围（`curation.loadLocalScopes`）在种子目录和直属非根父目录内迭代求连通。目录按在库曲目查索引，专辑标签与首轨艺人按预存键的摘要查找并核对全文。边界内脏发行和未就绪发行由 `catalog.LoadLocalScopeReleases` 读取输入，统一用 `localScopeKeys` 现算；只给相连发行加载完整证据。修改键规则、`localAlbumArtist` 或模型层核实条件时，同步核对轻量查询和迁移 0185 的触发器输入（曲目、媒体、发行、专辑观测、字段层，以及 `curation_review_values` 的修正值和范围基表），更新规则版本，并在 `TestPostgreSQLLocalScopeConnectedEvidence` 中对照现算结果。
 - uuid 列与 JSON 里取出的编号比较时，把 JSON 一侧转成 uuid（`e.id=(p.evidence->>'x')::uuid`、`e.id=m.id::uuid`），不要把列转成文字（`e.id::text=...`）。列一转文字就用不上主键，规划器会在每个外层行上重建整个集合；对视图（如 `curation_eligible_releases`）比较时，代价是每行整表扫曲目。同理，逐项判断“小集合是否都在全量集合里”写成按编号的 `NOT EXISTS`，不写 `EXCEPT` 全量集合。2026-12-09 自动整理队列查询因此在 2.4 万艺人、9.8 万曲目的库上超过 6 分钟（任务 12-09-curation-db-cpu）。
 
 ## Transactions, Revision, And Idempotency
