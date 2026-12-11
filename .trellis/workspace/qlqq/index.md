@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 134
+- **Total Sessions**: 135
 - **Last Active**: 2026-12-11
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~514 | Active |
+| `journal-3.md` | ~538 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 135 | 2026-12-11 | 后台处理页与模型分层开关 | `1a95279f`, `9a05ca3f`, `0db5fa5a` | `main` |
 | 134 | 2026-12-11 | 声音分析改为管理员开关，可暂停，线程数进网页 | `3a938446` | `main` |
 | 133 | 2026-12-10 | 整理链与数据库优化遗留项补齐 | `2e27e08c`, `4be46b8d`, `7b04e575`, `01cb492c`, `b6412361`, `d5f984db` | `main` |
 | 132 | 2026-12-09 | 整理链与数据库性能六项优化合入 | `a6bef777`, `56918522`, `c7a45271`, `d3341261`, `0bd33e2a` | `main` |
