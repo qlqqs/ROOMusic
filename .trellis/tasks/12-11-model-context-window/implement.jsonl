@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "max_request_tokens、模型修正分批与搁置、设置 PUT 契约"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移写法与 curation_settings 变更记录"}
+{"file": ".trellis/spec/backend/correction-group-contracts.md", "reason": "修正范围状态流转"}
+{"file": ".trellis/tasks/12-11-model-context-window/design.md", "reason": "本任务技术设计"}
+{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "后台运行的输出预算与请求估算"}
