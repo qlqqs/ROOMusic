@@ -93,6 +93,9 @@ ADD --checksum=sha256:81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af8
 
 FROM ort-${TARGETARCH} AS ort
 
+# 声音分析模型取自 GHCR 转存镜像（deploy/models/Dockerfile 按 Essentia 官方校验和构建，models.yml 手动发布），发版与 CI 不访问 Essentia 官网。
+FROM ghcr.io/qlqqs/roomusic-models:discogs-effnet-1@sha256:218c435001aee97459219a3b160dd7718be76d9c059e06bb609cb1d8ebfa80d0 AS models
+
 FROM --platform=$TARGETPLATFORM golang:1.25.10-bookworm@sha256:154bd7001b6eb339e88c964442c0ad6ed5e53f09844cc818a41ce4ecb3ce3b43 AS embed
 ARG TARGETARCH
 WORKDIR /src
@@ -111,18 +114,7 @@ RUN set -eu; \
     cp /sdk/ThirdPartyNotices.txt /out/usr/share/doc/roomusic/licenses/ONNX-Runtime-ThirdPartyNotices.txt; \
     printf '#!/bin/sh\nd=/opt/roomusic-embed\nexec "$d/lib/%s" --library-path "$d/lib" "$d/roomusic-embed" --model "$d/discogs-effnet-bsdynamic-1.onnx" --heads "$d/heads" "$@"\n' "$loader" > /out/usr/local/bin/roomusic-embed; \
     chmod 0755 /out/usr/local/bin/roomusic-embed
-ADD --chmod=0644 --checksum=sha256:a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx /out/opt/roomusic-embed/discogs-effnet-bsdynamic-1.onnx
-ADD --chmod=0644 --checksum=sha256:9ce9b8c44f1dd5df5ffc124e5d41d67acf254232c1b90c7e057e079ab7cead73 https://essentia.upf.edu/models/classification-heads/danceability/danceability-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/danceability-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:56b02abf772b9c1cf528e4d6521d6e09515cedccce47895ee5de8de33fbdf848 https://essentia.upf.edu/models/classification-heads/mood_acoustic/mood_acoustic-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_acoustic-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:de36550b5d1660791ad732ed6de6ebfdc3e65dcf50b928b2578ddf103dbfb400 https://essentia.upf.edu/models/classification-heads/mood_aggressive/mood_aggressive-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_aggressive-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:4cc09140d5b078cf39e55975a23cba813e6bd4014092b78e8c415fa32a382149 https://essentia.upf.edu/models/classification-heads/mood_electronic/mood_electronic-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_electronic-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:0ca322819ef137b4b87e9866bffe7370a630e6f1165184ec106326cef6f81e06 https://essentia.upf.edu/models/classification-heads/mood_happy/mood_happy-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_happy-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:c50ac2106ec2f209dd04ad48756582df0e3f3512235310d1a4a3fcc453745f04 https://essentia.upf.edu/models/classification-heads/mood_party/mood_party-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_party-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:8ba6515a1e5943a72b3b475e3a25fc7a2ff04142c3eaa6aa0716fca371efdfff https://essentia.upf.edu/models/classification-heads/mood_relaxed/mood_relaxed-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_relaxed-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:1a50d11c23181bdfdeabc7d6032a2dad829dfc19c3776d2ee57ef1724cb08805 https://essentia.upf.edu/models/classification-heads/mood_sad/mood_sad-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mood_sad-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:9ae2d9e763d66bd8eed654d1ac3aa171e6539cb8a0e11f3dcd53df1428980802 https://essentia.upf.edu/models/classification-heads/mtg_jamendo_instrument/mtg_jamendo_instrument-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mtg_jamendo_instrument-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:7d6270acaa5f4bba4b115a0d6849aca05ed6bd153dcb6d9da4f6ab9f99ef10ff https://essentia.upf.edu/models/classification-heads/mtg_jamendo_moodtheme/mtg_jamendo_moodtheme-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/mtg_jamendo_moodtheme-discogs-effnet-1.onnx
-ADD --chmod=0644 --checksum=sha256:20155e4c439714b0c45c08644b73c8e12d9dccb173bd4ab9934bf1e5aee837ca https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.onnx /out/opt/roomusic-embed/heads/voice_instrumental-discogs-effnet-1.onnx
+COPY --from=models /opt/roomusic-embed/ /out/opt/roomusic-embed/
 
 FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
 RUN apk add --no-cache ca-certificates postgresql18-client \

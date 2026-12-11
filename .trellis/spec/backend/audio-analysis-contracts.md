@@ -121,7 +121,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | 梅尔特征 | `sonic/mel.go` 使用 512 样本 Hann 窗、256 样本帧移、96 个 Slaney 梅尔带及 `log10(1 + 10000·x)`。首帧以样本 0 为中心，边缘补零，残缺的 float32 样本报错 |
 | 切片与推理 | `sonic/patch.go` 每片 128 帧，步长 62。整首不足一片时补零到一片（含空输入），已有完整切片时丢弃残尾。ONNX Runtime 1.32.0 单线程逐片推理，张量 `melspectrogram` 形状为 `[1,128,96]`，`embeddings` 形状为 `[1,1280]` |
 | 输出 | 各片向量及标签分数逐维取算术平均。stdout 依次为 1280 个向量值和 505 个标签分数，均为小端 float32，共 7140 字节。标签版本 1 依次为 EffNet `activations` 的 400 个流派、配套分类头的 9 个二分类正类（含 `instrumental`、`danceability`）、56 个情绪主题、40 个乐器。命令失败退出 1 并在 stderr 写一行。后端校验后编码为小端 binary16，按最近偶数舍入 |
-| 生产镜像 | `deploy/production/Dockerfile` 按校验和固定主模型与 11 个分类头，包装脚本经架构对应的 glibc 加载器设置 `--library-path`，补上默认 `--model` 与 `--heads` 并转交参数。amd64、arm64 均用此入口，构建时以 5 秒 440 Hz 正弦检查输出 |
+| 生产镜像 | `deploy/production/Dockerfile` 按摘要从 GHCR 模型镜像 `ghcr.io/qlqqs/roomusic-models` 复制主模型与 11 个分类头。模型镜像由 `deploy/models/Dockerfile` 按 Essentia 官方校验和构建、`models.yml` 手动发布，换模型时改它并更新生产 Dockerfile 的摘要；发版与 CI 不访问 Essentia 官网。包装脚本经架构对应的 glibc 加载器设置 `--library-path`，补上默认 `--model` 与 `--heads` 并转交参数。amd64、arm64 均用此入口，构建时以 5 秒 440 Hz 正弦检查输出 |
 
 标签供每日推荐与管家选曲使用，曲库流派及公开曲目摘要维持各自的字段合同。
 
