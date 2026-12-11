@@ -19,7 +19,7 @@ const shelvedFilterSQL = `p.status='shelved' AND p.artist_web_generation IS NULL
 
 func (w *Writer) ShelvedItems(ctx context.Context, page, size int) (json.RawMessage, error) {
 	var data []byte
-	err := w.db.QueryRowContext(ctx, visibleReleasesCTE+`, shelved AS (
+	err := w.db.QueryRowContext(ctx, `WITH shelved AS (
  SELECT p.id,p.target_id release_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
  coalesce(p.model_stop_code,CASE WHEN p.shelved_reason IN ('unhandled','item_limit') THEN p.shelved_reason ELSE 'shelved' END) reason,coalesce(CASE WHEN $3='en' THEN p.shelved_reason_en END,p.shelved_reason,'') detail,p.updated_at shelved_at
  FROM curation_pending_items p JOIN release_effective r ON r.id=p.target_id WHERE `+shelvedFilterSQL+`)
@@ -50,7 +50,7 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
 		if scope == "releases" {
 			return tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
 		} else {
-			return tx.ExecContext(ctx, visibleReleasesCTE+` UPDATE curation_pending_items p SET
+			return tx.ExecContext(ctx, `UPDATE curation_pending_items p SET
  status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,
  attempts=0,empty_count=0,review_retries=0,single_request=false,model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now()
@@ -61,20 +61,11 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
 
 // 先在全部历史结论中找出每个问题的最新项，再判断它能否重开。
 // 本地辅助按每个成员发行排位，任一成员已有更新的问题就淘汰整个旧项。
-const latestJudgementsCTE = visibleReleasesCTE + `, questions AS (
- SELECT p.id,p.created_at,CASE p.kind
- WHEN 'verify_name' THEN ARRAY[p.kind,p.target_id::text,p.evidence->>'field',NULLIF(p.evidence->>'track_id','')]
- WHEN 'release_merge' THEN ARRAY[p.kind,p.candidates->0->>'release_id']
- WHEN 'local_cleanup' THEN ARRAY[p.kind,member.id]
- ELSE ARRAY['artist_pair',
- coalesce(p.evidence->>'pair_low',least(coalesce(p.evidence->>'before',p.evidence#>>'{local,name}'),coalesce(p.evidence->>'after',p.evidence#>>'{external,credit_name}'))),
- coalesce(p.evidence->>'pair_high',greatest(coalesce(p.evidence->>'before',p.evidence#>>'{local,name}'),coalesce(p.evidence->>'after',p.evidence#>>'{external,credit_name}')))] END AS question
+const latestJudgementsCTE = `WITH ranked AS (
+ SELECT p.id,row_number() OVER (PARTITION BY p.judgement_question,member.id ORDER BY p.created_at DESC,p.id DESC) AS position
  FROM curation_pending_items p
- LEFT JOIN LATERAL jsonb_array_elements_text(CASE WHEN p.kind='local_cleanup' THEN p.evidence->'release_ids' END) member(id) ON true
+ LEFT JOIN LATERAL jsonb_array_elements_text(CASE WHEN p.kind='local_cleanup' THEN p.member_release_ids END) member(id) ON true
  WHERE p.kind IN ('verify_name','verify_artist_credit','verify_artist_merge','release_merge','local_cleanup') AND p.artist_web_generation IS NULL
-), ranked AS (
- SELECT id,row_number() OVER (PARTITION BY question ORDER BY created_at DESC,id DESC) AS position
- FROM questions
 ), latest AS (
  SELECT id FROM ranked GROUP BY id HAVING bool_and(position=1)
 )`

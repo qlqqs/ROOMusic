@@ -46,6 +46,7 @@ SQL nullability, driver types, and JSON representation stop at the adapter.
   adapter is a rebuildable projection and cannot become the write authority.
 - Keep query performance observable and add indexes from measured access
   patterns. Do not index every candidate field preemptively.
+- 扫描多条待处理项时，筛选、连接、排序和分区使用 `curation_pending_items` 的存储生成列，避免逐行解压 `evidence` 提取小键。生成列按用途命名，例如 `rejudge_operation_id`、`member_release_ids` 和 `local_directory_key`。多表查询用表别名限定生成列。
 - uuid 列与 JSON 里取出的编号比较时，把 JSON 一侧转成 uuid（`e.id=(p.evidence->>'x')::uuid`、`e.id=m.id::uuid`），不要把列转成文字（`e.id::text=...`）。列一转文字就用不上主键，规划器会在每个外层行上重建整个集合；对视图（如 `curation_eligible_releases`）比较时，代价是每行整表扫曲目。同理，逐项判断“小集合是否都在全量集合里”写成按编号的 `NOT EXISTS`，不写 `EXCEPT` 全量集合。2026-12-09 自动整理队列查询因此在 2.4 万艺人、9.8 万曲目的库上超过 6 分钟（任务 12-09-curation-db-cpu）。
 
 ## Transactions, Revision, And Idempotency

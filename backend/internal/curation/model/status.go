@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -240,8 +239,7 @@ func (s *Scheduler) ModelStatus(ctx context.Context) (curation.ModelProgress, er
 	if err != nil {
 		return p, err
 	}
-	err = s.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT count(*) FILTER (WHERE status IN ('waiting_model','waiting_route')),count(*) FILTER (WHERE status='in_progress'),
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('waiting_model','waiting_route')),count(*) FILTER (WHERE status='in_progress'),
  0,count(*) FILTER (WHERE status='shelved')
  FROM curation_pending_items p WHERE p.status IN ('waiting_model','waiting_route','in_progress','shelved') AND p.artist_web_generation IS NULL AND `+curation.PendingReviewItemSQL).Scan(&p.Items.WaitingModel, &p.Items.InProgress, &p.Items.WaitingHuman, &p.Items.Shelved)
 	if err != nil {

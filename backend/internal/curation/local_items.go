@@ -374,7 +374,7 @@ func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []
 	for _, a := range scopes {
 		current = append(current, ns.key(a.itemID()))
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR (evidence->'release_ids') ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, ids, current)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR p.member_release_ids ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, ids, current)
 	if err != nil {
 		return err
 	}

@@ -152,12 +152,12 @@ func (w *Worker) recoverRejudgements(ctx context.Context) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='rejudge_failed',
  evidence=evidence||'{"outcome":"rejudge_failed:already_reverted","error_code":"already_reverted","error_detail":"原操作已撤销"}'::jsonb,
  resolved_at=now(),updated_at=now(),claimed_at=NULL,next_attempt_at=NULL
- WHERE p.kind='rejudge' AND p.status<>'resolved' AND NOT p.evidence ? 'verdict'
- AND EXISTS(SELECT FROM operations o WHERE o.reverts_operation_id=(p.evidence->>'operation_id')::uuid)`)
+ WHERE p.kind='rejudge' AND p.status<>'resolved' AND NOT p.has_verdict
+ AND EXISTS(SELECT FROM operations o WHERE o.reverts_operation_id=p.rejudge_operation_id::uuid)`)
 	if err != nil {
 		return err
 	}
-	rows, err := w.db.QueryContext(ctx, `SELECT id FROM curation_pending_items WHERE kind='rejudge' AND status<>'resolved' AND evidence ? 'verdict' ORDER BY created_at,id`)
+	rows, err := w.db.QueryContext(ctx, `SELECT id FROM curation_pending_items WHERE kind='rejudge' AND status<>'resolved' AND has_verdict ORDER BY created_at,id`)
 	if err != nil {
 		return err
 	}

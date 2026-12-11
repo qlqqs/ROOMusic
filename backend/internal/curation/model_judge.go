@@ -190,7 +190,7 @@ func (w *Writer) FinishIdentityNegative(ctx context.Context, p PendingItem, reas
 	if err = ResolvePendingItem(ctx, tx, p.ID, p.ConversationID, "different"); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='different',resolved_at=now(),next_attempt_at=NULL WHERE id<>$1 AND kind IN ('verify_artist_credit','verify_artist_merge') AND status<>'resolved' AND evidence->>'pair_low'=$2 AND evidence->>'pair_high'=$3`, p.ID, a, b)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='different',resolved_at=now(),next_attempt_at=NULL WHERE id<>$1 AND kind IN ('verify_artist_credit','verify_artist_merge') AND status<>'resolved' AND pair_low=$2 AND pair_high=$3`, p.ID, a, b)
 	if err != nil {
 		return err
 	}

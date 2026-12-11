@@ -346,15 +346,15 @@ func (r *RedoRunner) cancelStage(ctx context.Context, tx *sql.Tx, row *redoRow) 
  conversation_id=(SELECT id FROM steward_conversations WHERE id=(evidence#>>'{redo,prior_conversation_id}')::uuid FOR KEY SHARE),
  shelved_reason=evidence#>>'{redo,prior_shelved_reason}',shelved_reason_en=evidence#>>'{redo,prior_shelved_reason_en}',model_stop_code=evidence#>>'{redo,prior_model_stop_code}',
  evidence=CASE WHEN evidence#>>'{redo,prior_status}'='resolved' THEN evidence-'redo'-'rejudge' ELSE evidence-'redo' END,
- reset_item_usage_on_claim=false,updated_at=now() WHERE evidence#>>'{redo,run}'=$1 AND status IN ('waiting_model','waiting_route')`, row.ID)
+ reset_item_usage_on_claim=false,updated_at=now() WHERE judgement_runs @> ARRAY[$1::text] AND evidence#>>'{redo,run}'=$1 AND status IN ('waiting_model','waiting_route')`, row.ID)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='canceled',resolved_at=now(),updated_at=now(),
- evidence=evidence-'redo_run' WHERE kind='rejudge' AND evidence->>'redo_run'=$1 AND status IN ('waiting_model','waiting_route') AND NOT evidence ? 'verdict'`, row.ID)
+ evidence=evidence-'redo_run' WHERE judgement_runs @> ARRAY[$1::text] AND kind='rejudge' AND evidence->>'redo_run'=$1 AND status IN ('waiting_model','waiting_route') AND NOT has_verdict`, row.ID)
 		}
 		// 在途原地项仍需原结论来处理“拿不准”，只移除运行归属。
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET evidence=(evidence #- '{redo,run}')-'redo_run'
- WHERE evidence#>>'{redo,run}'=$1 OR kind='rejudge' AND evidence->>'redo_run'=$1`, row.ID)
+ WHERE judgement_runs @> ARRAY[$1::text]`, row.ID)
 		}
 	}
 	return err

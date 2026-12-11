@@ -456,6 +456,7 @@ var stewardReaderAllowedColumns = map[string]string{
 	"curation_model_usage.output_tokens":         "模型用量计数",
 	"curation_patrol_names.latin_key":            "艺人名字归一化、拼写、别名或巡检匹配标识",
 	"curation_patrol_names.original_key":         "艺人名字归一化、拼写、别名或巡检匹配标识",
+	"curation_pending_items.local_directory_key": "本地整理目录标识",
 	"curation_pending_items.item_tokens":         "模型用量计数",
 	"curation_recheck_receipts.request_key":      "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
 	"curation_redo_runs.request_key":             "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",

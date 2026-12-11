@@ -205,7 +205,7 @@ func (w *Writer) saveMergePairs(ctx context.Context, tx *sql.Tx, external string
 	var err error
 	// 已结束项留下续排标志，重启或人工并入后同样可以推进下一对。
 	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET evidence=evidence-'queued'
- WHERE kind='release_merge' AND status='resolved' AND merge_external_id=$1 AND evidence ? 'queued'`, external); err != nil {
+ WHERE kind='release_merge' AND status='resolved' AND merge_external_id=$1 AND merge_queued`, external); err != nil {
 		return err
 	}
 	var target string

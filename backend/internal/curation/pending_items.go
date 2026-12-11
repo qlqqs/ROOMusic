@@ -73,14 +73,15 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
 	return nil
 }
 
-// PendingTargetVisibleSQL 与 visible 发行 CTE 共用，只调度未并入其他身份的艺人。
-const PendingTargetVisibleSQL = `((p.kind='rejudge' AND NOT p.evidence ? 'verdict'
- AND EXISTS(SELECT FROM operations o WHERE o.id=(p.evidence->>'operation_id')::uuid
+// PendingTargetVisibleSQL 判断待定项的目标与关联发行是否仍可整理。
+// OFFSET 0 保留按目标编号的关联查询，避免 OR 分支预先散列全库可整理发行。
+const PendingTargetVisibleSQL = `((p.kind='rejudge' AND NOT p.has_verdict
+ AND EXISTS(SELECT FROM operations o WHERE o.id=p.rejudge_operation_id::uuid
  AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=o.id))) OR (p.kind IN ('local_cleanup','release_match','recording_match','verify_name','verify_artist_credit','verify_artist_merge','release_merge')
- AND EXISTS(SELECT FROM visible v JOIN curation_eligible_releases e ON e.id=v.id WHERE v.id=p.target_id)
- AND (p.resolution='different' OR p.evidence @> '{"rejudge":true}' OR NOT EXISTS(SELECT FROM curation_artist_negative_pairs neg WHERE neg.name_low=p.evidence->>'pair_low' AND neg.name_high=p.evidence->>'pair_high'))
+ AND EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=p.target_id OFFSET 0)
+ AND (p.resolution='different' OR p.rejudge_requested OR NOT EXISTS(SELECT FROM curation_artist_negative_pairs neg WHERE neg.name_low=p.pair_low AND neg.name_high=p.pair_high))
  AND (p.kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=(p.candidates->0->>'release_id')::uuid))
- AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.evidence->'release_ids') m(id)
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id)
  WHERE p.kind='local_cleanup' AND NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id=m.id::uuid))))`
 
 // PendingReviewItemSQL 供待办列表与计数共用。
@@ -137,12 +138,12 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	group := "p.kind"
 	if kind == "local" {
 		// 同目录的本地辅助共享一次会话。
-		group = "CASE WHEN p.kind='local_cleanup' THEN COALESCE(p.evidence->>'directory_key',p.id::text) ELSE p.id::text END"
+		group = "CASE WHEN p.kind='local_cleanup' THEN COALESCE(p.local_directory_key,p.id::text) ELSE p.id::text END"
 	}
 	group = "CASE WHEN p.single_request THEN p.id::text ELSE " + group + " END"
-	query := `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `), eligible AS (
- SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.evidence->>'pair_low' pair_low,p.evidence->>'pair_high' pair_high,` + group + ` AS pack,
- CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN p.evidence ? 'redo' THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
+	query := `WITH eligible AS (
+ SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.pair_low,p.pair_high,` + group + ` AS pack,
+ CASE WHEN $4='artist_web' THEN p.artist_web_priority WHEN p.has_redo THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
  AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`

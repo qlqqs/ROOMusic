@@ -3,8 +3,6 @@ package curation
 import (
 	"context"
 	"time"
-
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 )
 
 // QueueRankSQL 共用发行排序投影 r、当前主题 s 与实例设置 settings。
@@ -26,7 +24,7 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
  WHERE settings.id=1 AND p.status IN ('waiting_model','waiting_route') AND (p.artist_web_generation IS NOT NULL OR ` + PendingTargetVisibleSQL + `)
  AND p.kind NOT IN ('release_match','recording_match')
  AND (p.kind<>'local_cleanup' OR NOT EXISTS(
- SELECT FROM jsonb_array_elements_text(p.evidence->'release_ids') m(id)
+ SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id)
  WHERE NOT EXISTS(SELECT FROM curation_stable_releases s WHERE s.id=m.id::uuid)))
  AND (CASE WHEN p.kind='rejudge' THEN true WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
  WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended) ELSE COALESCE(p.target_id,work.queue_release_id) IS NULL OR EXISTS (SELECT FROM curation_stable_releases stable
@@ -36,14 +34,13 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
 func localDirectoryReadySQL(at, excluded string) string {
 	return ` AND (p.kind<>'local_cleanup' OR p.single_request OR NOT EXISTS (
  SELECT FROM curation_pending_items peer
- WHERE peer.kind='local_cleanup' AND peer.evidence->>'directory_key'=p.evidence->>'directory_key'
+ WHERE peer.kind='local_cleanup' AND peer.local_directory_key=p.local_directory_key
  AND peer.status IN ('waiting_model','waiting_route','in_progress')
  AND (peer.status='in_progress' OR peer.next_attempt_at>` + at + ` OR peer.id=ANY(` + excluded + `::uuid[]))))`
 }
 
 func (w *Writer) ReadyModelKinds(ctx context.Context, now time.Time, targets []string, excluded []string) (map[string]bool, error) {
-	rows, err := w.db.QueryContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT DISTINCT `+modelKindSQL+modelQueueFromSQL+`
+	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT `+modelKindSQL+modelQueueFromSQL+`
  AND p.target_type=ANY($1::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$2) AND NOT (p.id=ANY($3::uuid[]))`+localDirectoryReadySQL("$2", "$3"), targets, now, excluded)
 	if err != nil {
 		return nil, err
