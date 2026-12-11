@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/12-08-fnos-fpk/research/fnos-docker-fpk.md", "reason": "核对 fpk 结构与飞牛规则"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "核对 Compose 派生差异与 ptp 能力"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "通用质量要求"}

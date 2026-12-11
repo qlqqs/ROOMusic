@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/12-08-fnos-fpk/research/fnos-docker-fpk.md", "reason": "飞牛 fpk 结构、签名、docker-project、授权目录、preload_images 调研"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "生产 Compose、ptp、PUID、发布流水线合同"}
+{"file": ".trellis/spec/backend/update-check-contracts.md", "reason": "ROOMUSIC_UPDATE_CHECK_DISABLED 行为"}
+{"file": ".trellis/spec/backend/library-folder-contracts.md", "reason": "曲库目录登记与文件夹浏览，授权目录挂载后的可见性"}
