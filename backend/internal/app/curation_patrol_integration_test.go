@@ -55,7 +55,8 @@ func TestPostgreSQLCorrectionUntypedFilenamesUseCorrectionScope(t *testing.T) {
 	for name, id := range entry.artists {
 		endpoint.setTargets(map[string]metricsModelTarget{id: {SampleID: s.ID, ArtistID: s.Expect.Artists[name]}})
 	}
-	b3Enable(t, app, admin)
+	requireStewardAPIStatus(t, app.request(t, http.MethodPut, curationBase+"/settings",
+		map[string]bool{"enabled": true, "correction_enabled": true}, &admin, nil), http.StatusOK)
 	metricDrain(t, app, &admin, clock, endpoint, entry)
 	usage := endpoint.usage()[s.ID]
 	if usage["local_cleanup"].Calls != 0 || usage["correction"].Calls != 1 || usage["select"].Calls+usage["lookup"].Calls+usage["web"].Calls != 0 {

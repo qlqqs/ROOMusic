@@ -47,7 +47,7 @@ SQL nullability, driver types, and JSON representation stop at the adapter.
 - Keep query performance observable and add indexes from measured access
   patterns. Do not index every candidate field preemptively.
 - 扫描多条待处理项时，筛选、连接、排序和分区使用 `curation_pending_items` 的存储生成列，避免逐行解压 `evidence` 提取小键。生成列按用途命名，例如 `rejudge_operation_id`、`member_release_ids` 和 `local_directory_key`。多表查询用表别名限定生成列。
-- 本地整理范围（`curation.loadLocalScopes`）在种子目录和直属非根父目录内迭代求连通。目录按在库曲目查索引，专辑标签与首轨艺人按预存键的摘要查找并核对全文。边界内脏发行和未就绪发行由 `catalog.LoadLocalScopeReleases` 读取输入，统一用 `localScopeKeys` 现算；只给相连发行加载完整证据。修改键规则、`localAlbumArtist` 或模型层核实条件时，同步核对轻量查询和迁移 0185 的触发器输入（曲目、媒体、发行、专辑观测、字段层，以及 `curation_review_values` 的修正值和范围基表），更新规则版本，并在 `TestPostgreSQLLocalScopeConnectedEvidence` 中对照现算结果。
+- 本地整理范围（`curation.loadLocalScopes`）在种子目录和直属非根父目录内迭代求连通。目录按在库曲目查索引，专辑标签与首轨艺人按预存键的摘要查找并核对全文。边界内脏发行和未就绪发行由 `catalog.LoadLocalScopeReleases` 读取输入，统一用 `localScopeKeys` 现算；只给相连发行加载完整证据。修改键规则、`localAlbumArtist` 或模型层核实条件时，同步核对轻量查询和迁移 0186 的触发器输入（曲目、媒体、发行、专辑观测、字段层，以及 `curation_review_values` 的修正值和范围基表），更新规则版本，并在 `TestPostgreSQLLocalScopeConnectedEvidence` 中对照现算结果。
 - uuid 列与 JSON 里取出的编号比较时，把 JSON 一侧转成 uuid（`e.id=(p.evidence->>'x')::uuid`、`e.id=m.id::uuid`），不要把列转成文字（`e.id::text=...`）。列一转文字就用不上主键，规划器会在每个外层行上重建整个集合；对视图（如 `curation_eligible_releases`）比较时，代价是每行整表扫曲目。同理，逐项判断“小集合是否都在全量集合里”写成按编号的 `NOT EXISTS`，不写 `EXCEPT` 全量集合。2026-12-09 自动整理队列查询因此在 2.4 万艺人、9.8 万曲目的库上超过 6 分钟（任务 12-09-curation-db-cpu）。
 
 ## Transactions, Revision, And Idempotency
@@ -364,6 +364,10 @@ M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定
 规则升级登记与扫描执行共用 `scan_runs`，部分唯一索引限制待执行的升级任务。成功的全库终态与调度表的两项规则版本一起提交。回退将升级记录映射为定时扫描，再删除版本、等待标记和报告计数。
 
 成功扫描收尾只清理本次覆盖范围内同一来源已有 present 曲目的无用户数据 missing 行，继而清理因此为空的发行与组。曲目和发行上的人工状态、认领涉及的状态、非整理操作（含 `operations_release_targets`）以及组上的个人数据均受保护。删除时按发行、组、曲目锁定并复核保护条件；自动值和待定项由外键清理，无目标外键的工作状态及外部对应显式清理。问题列表与批量摘要通过 `LEFT JOIN replaced_missing_sources` 按曲目 ID 排除已替换来源。批量摘要按本批发行连接后再聚合，逐轨在计数过滤条件内查找同源曲目会重复扫描 `tracks`。历史曲目的来源身份已腾空时仍可用根和路径判断；CUE 虚拟路径含轨位置。
+
+## 单次最多回复（0185）
+
+`curation_settings.max_output_tokens` 为 `bigint NULL`，CHECK 1–10¹²，NULL 表示不限；存量行升级后为 NULL，行为不变。回退删除此列。列名含 `token`，已在管家只读查询的放行规则中登记。
 
 ## 模型预算与用户思考强度（0110）
 

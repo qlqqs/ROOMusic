@@ -396,17 +396,25 @@ func (h *Handlers) settings(w http.ResponseWriter, r *http.Request, _ identity.U
 
 func (h *Handlers) setSettings(w http.ResponseWriter, r *http.Request, actor identity.User) {
 	var body struct {
-		Enabled          *bool           `json:"enabled"`
-		Paused           *bool           `json:"paused"`
-		ModelConcurrency json.RawMessage `json:"model_concurrency"`
-		Model            json.RawMessage `json:"model"`
-		DailyTokenLimit  json.RawMessage `json:"daily_token_limit"`
-		MaxRequestTokens json.RawMessage `json:"max_request_tokens"`
+		Enabled           *bool           `json:"enabled"`
+		Paused            *bool           `json:"paused"`
+		ModelConcurrency  json.RawMessage `json:"model_concurrency"`
+		CorrectionEnabled *bool           `json:"correction_enabled"`
+		CorrectionPaused  *bool           `json:"correction_paused"`
+		JudgementEnabled  *bool           `json:"judgement_enabled"`
+		JudgementPaused   *bool           `json:"judgement_paused"`
+		Model             json.RawMessage `json:"model"`
+		DailyTokenLimit   json.RawMessage `json:"daily_token_limit"`
+		MaxRequestTokens  json.RawMessage `json:"max_request_tokens"`
+		MaxOutputTokens   json.RawMessage `json:"max_output_tokens"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
-	var patch curation.ModelSettingsPatch
+	patch := curation.ModelSettingsPatch{
+		CorrectionEnabled: body.CorrectionEnabled, CorrectionPaused: body.CorrectionPaused,
+		JudgementEnabled: body.JudgementEnabled, JudgementPaused: body.JudgementPaused,
+	}
 	if body.ModelConcurrency != nil && (json.Unmarshal(body.ModelConcurrency, &patch.ModelConcurrency) != nil || patch.ModelConcurrency == nil) {
 		h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.T("模型并发数必须是 1 到 16 的整数。", "The number of concurrent model requests must be an integer from 1 to 16.")))
 		return
@@ -422,6 +430,11 @@ func (h *Handlers) setSettings(w http.ResponseWriter, r *http.Request, actor ide
 	}
 	if body.MaxRequestTokens != nil && (json.Unmarshal(body.MaxRequestTokens, &patch.MaxRequestTokens) != nil || patch.MaxRequestTokens == nil) {
 		h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.T("单次发送上限须为正整数。", "The per-request limit must be a positive integer.")))
+		return
+	}
+	patch.SetMaxOutputTokens = body.MaxOutputTokens != nil
+	if patch.SetMaxOutputTokens && json.Unmarshal(body.MaxOutputTokens, &patch.MaxOutputTokens) != nil {
+		h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.T("单次最多回复须为 1 到 1,000,000,000,000 的整数。", "The max reply per request must be a whole number from 1 to 1,000,000,000,000.")))
 		return
 	}
 	s, err := h.writer.UpdateModelSettings(r.Context(), actor.ID, body.Enabled, body.Paused, patch)

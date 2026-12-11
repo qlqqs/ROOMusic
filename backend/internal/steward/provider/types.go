@@ -139,6 +139,13 @@ type Request struct {
 	MaxOutputTokens int `json:"max_output_tokens"`
 }
 
+// LimitOutputTokens 用正数上限收窄这次请求的最大回复长度。
+func (r *Request) LimitOutputTokens(limit int64) {
+	if limit > 0 && (r.MaxOutputTokens == 0 || limit < int64(r.MaxOutputTokens)) {
+		r.MaxOutputTokens = int(limit)
+	}
+}
+
 // Usage 是本次请求的累计用量；nil 表示未提供，不估算。
 type Usage struct {
 	// InputTokens 包含 Messages 的缓存创建和读取 token。

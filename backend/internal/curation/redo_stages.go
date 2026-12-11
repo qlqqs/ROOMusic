@@ -152,6 +152,37 @@ func (r *RedoRunner) advance(ctx context.Context) error {
 
 func sameRedoValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
+func redoLayerCondition(ctx context.Context, tx *sql.Tx, stage string) (skip bool, reason i18n.Text, err error) {
+	settings, err := loadSettings(ctx, tx)
+	if err != nil {
+		return false, reason, err
+	}
+	switch stage {
+	case "corrections":
+		if !settings.CorrectionEnabled {
+			return true, i18n.T("模型修正已关闭，已跳过", "Model corrections are disabled. This step was skipped."), nil
+		}
+		if settings.CorrectionPaused {
+			return false, i18n.T("模型修正已暂停", "Model corrections are paused."), nil
+		}
+	case "judgement":
+		if !settings.JudgementEnabled {
+			return true, i18n.T("模型判断已关闭，已跳过", "Model judgements are disabled. This step was skipped."), nil
+		}
+		if settings.JudgementPaused {
+			return false, i18n.T("模型判断已暂停", "Model judgements are paused."), nil
+		}
+	}
+	return false, reason, nil
+}
+
+func (row *redoRow) skipStage(reason i18n.Text) {
+	stage := &row.Stages[row.StageIndex]
+	stage.State, stage.Remaining = "skipped", nil
+	stage.Reason, stage.ReasonEn = reason.Zh, reason.En
+	row.Skipped = append(row.Skipped, row.Stage)
+}
+
 func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow) (bool, i18n.Text, error) {
 	if row.Stage == "reset" {
 		done, err := r.advanceReset(ctx, tx, row)
@@ -192,6 +223,22 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 			return false, i18n.Text{}, err
 		}
 	}
+	if row.Stage == "corrections" || row.Stage == "judgement" {
+		skip, reason, err := redoLayerCondition(ctx, tx, row.Stage)
+		if err != nil {
+			return false, i18n.Text{}, err
+		}
+		if skip {
+			if err := r.cancelStage(ctx, tx, row); err != nil {
+				return false, i18n.Text{}, err
+			}
+			row.skipStage(reason)
+			return true, i18n.Text{}, nil
+		}
+		if reason.Zh != "" {
+			return false, reason, nil
+		}
+	}
 	remaining, err := r.remaining(ctx, tx, row)
 	if err != nil {
 		return false, i18n.Text{}, err
@@ -209,9 +256,7 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 			if err = r.cancelStage(ctx, tx, row); err != nil {
 				return false, i18n.Text{}, err
 			}
-			row.Skipped = append(row.Skipped, row.Stage)
-			row.Stages[row.StageIndex].State = "skipped"
-			row.Stages[row.StageIndex].Remaining = nil
+			row.skipStage(i18n.Text{})
 			return true, i18n.Text{}, nil
 		}
 		reason, err := r.programWaitReason(ctx, tx)
@@ -305,16 +350,29 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 		if row.Stage == "query" {
 			availability, err = r.queryAvailability(ctx, tx)
 		} else {
-			var model ModelProgress
-			model, err = r.model.RedoModelStatus(ctx)
-			availability = modelRedoAvailability(ctx, model)
+			skip, reason, err := redoLayerCondition(ctx, tx, row.Stage)
+			if err != nil {
+				return err
+			}
+			if skip {
+				row.skipStage(reason)
+				continue
+			}
+			row.setReason(reason)
+			availability.Available = true
+			if reason.Zh == "" {
+				model, err := r.model.RedoModelStatus(ctx)
+				if err != nil {
+					return err
+				}
+				availability = modelRedoAvailability(ctx, model)
+			}
 		}
 		if err != nil {
 			return err
 		}
 		if !availability.Available {
-			stage.State = "skipped"
-			row.Skipped = append(row.Skipped, row.Stage)
+			row.skipStage(i18n.Text{})
 			continue
 		}
 		var stamp time.Time

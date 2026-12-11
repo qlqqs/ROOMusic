@@ -59,7 +59,7 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 	if live.DailyTokenLimit != nil {
 		remaining = *live.DailyTokenLimit - live.Today.InputTokens - live.Today.OutputTokens
 	}
-	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.budget, remaining, items)
+	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.budget, remaining, live.settings.RequestOutputLimit(), items)
 	if reply.Calls > 0 {
 		code := reply.Code
 		if reply.Failure != nil {

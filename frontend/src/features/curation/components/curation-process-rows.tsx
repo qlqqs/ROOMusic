@@ -7,8 +7,8 @@ import { useCurationProgress, useCurationSettings } from "../hooks/use-curation"
 import { useRetryCorrections } from "../hooks/use-corrections";
 import { useRetryCuration } from "../hooks/use-match-decisions";
 import { redoFlow, redoRowStatus } from "../redo-flow";
-import { modelBlock, redoLock, useRedoCorrectionsAction, useRedoJudgementsAction, useRequeryAllAction } from "./redo-actions";
-import { useMessages } from "../../../shared/i18n";
+import { layerState, type ModelLayer, modelBlock, redoLock, useRedoCorrectionsAction, useRedoJudgementsAction, useRequeryAllAction } from "./redo-actions";
+import { messagesFor, useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
 
 /**
@@ -16,7 +16,8 @@ import { curationMessages } from "../messages";
  * 每行的操作是做法下拉加“开始”：默认只处理搁置或没定的（重新修正、重新查询、重新判断），可选全部重做（先确认，确认框只写数量）。
  * 作用写在“开始”的悬停提示里；选中的做法没事可做时“开始”停用（悬停仍有说明）。没配模型或模型层暂停时，模型的全部重做停用并写明原因；
  * 全库重扫进行中时三个全部重做都停用，正在执行那一步对应的一行现状改写成重扫进度（全库重扫中 · 剩余数）。现状一栏只写有内容的数目。
- * 单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到“自动整理”标签。
+ * 模型修正、模型判断在后台处理里关闭或暂停时，这一行的按钮停用，现状写“已关闭 · 前往开启”或“已暂停 · 前往继续”。
+ * 单张专辑的重新查询与逐项的重试留在各自的位置。从未打开过自动整理时收成一行，链到后台处理。
  */
 export function CurationProcessRows() {
   const m = useMessages(curationMessages);
@@ -30,7 +31,7 @@ export function CurationProcessRows() {
         name={m.curation}
         status={m.off}
         action={
-          <Link to="/settings/library" search={{ tab: "curation" }}>
+          <Link to="/settings/background">
             {m.goEnable}
           </Link>
         }
@@ -52,11 +53,13 @@ export function CurationProcessRows() {
   const lock = redoLock(data);
   const model = modelBlock(data.model);
   const flow = redoFlow(data.redo_run);
+  const correction = layerState(settings.data, "correction");
+  const judgement = layerState(settings.data, "judgement");
   return (
     <>
-      <CorrectionRow correction={data.correction} block={lock ?? model} redo={redoRowStatus(flow, "corrections")} />
+      <CorrectionRow correction={data.correction} block={lock ?? layerBlock("correction", correction) ?? model} layer={correction} redo={redoRowStatus(flow, "corrections")} />
       <QueryRow releases={data.releases} block={lock} redo={redoRowStatus(flow, "query")} />
-      <JudgementRow shelved={data.model.items.shelved} block={lock ?? model} redo={redoRowStatus(flow, "judgement")} />
+      <JudgementRow shelved={data.model.items.shelved} block={lock ?? layerBlock("judgement", judgement) ?? model} layer={judgement} redo={redoRowStatus(flow, "judgement")} />
     </>
   );
 }
@@ -120,7 +123,7 @@ function QueryRow({ releases, block, redo }: { releases: CurationProgressDTO["re
 }
 
 /** 模型判断：搁置项（模型多次没给出可用结论）的数目；没有搁置时“重新判断”停用。逐项的重试在“自动整理 › 模型判断”的搁置项列表里。 */
-function JudgementRow({ shelved, block, redo }: { shelved: number; block: string | null; redo: string | null }) {
+function JudgementRow({ shelved, block, layer, redo }: { shelved: number; block: string | null; layer: "off" | "paused" | null; redo: string | null }) {
   const m = useMessages(curationMessages);
   const retry = useRetryCuration();
   useMutationToast(retry, { key: "judgement-row", success: (result) => m.judgementQueued(result.data.count) });
@@ -129,11 +132,11 @@ function JudgementRow({ shelved, block, redo }: { shelved: number; block: string
     <ProcessRow
       icon={<Scale size={16} />}
       name={m.modelJudgement}
-      status={redo ?? (shelved === 0 ? null : m.shelvedCount(shelved))}
+      status={redo ?? (layer === null ? (shelved === 0 ? null : m.shelvedCount(shelved)) : <LayerNote layer="judgement" state={layer} />)}
       action={
         <ProcessAction
           label={m.judgementMethod}
-          options={[{ value: "shelved", label: m.rejudge, tooltip: m.rejudgeShelvedTip, disabled: shelved === 0 }, all.option]}
+          options={[{ value: "shelved", label: m.rejudge, tooltip: m.rejudgeShelvedTip, disabled: layer !== null || shelved === 0 }, all.option]}
           busy={retry.isPending}
           busyText={m.requeueing}
           onStart={(value) => {
@@ -152,7 +155,7 @@ function JudgementRow({ shelved, block, redo }: { shelved: number; block: string
 }
 
 /** 模型修正：搁置的目录（模型三次都没给出可用结果）；拒绝率过高而暂停时写明原因，按钮是“继续修正”。两者是同一个请求，没事可做时按钮停用。 */
-function CorrectionRow({ correction, block, redo }: { correction: CorrectionProgressDTO; block: string | null; redo: string | null }) {
+function CorrectionRow({ correction, block, layer, redo }: { correction: CorrectionProgressDTO; block: string | null; layer: "off" | "paused" | null; redo: string | null }) {
   const m = useMessages(curationMessages);
   const retry = useRetryCorrections();
   useMutationToast(retry, { key: "correction-row", success: m.correctionsRequeued });
@@ -165,7 +168,7 @@ function CorrectionRow({ correction, block, redo }: { correction: CorrectionProg
     <ProcessRow
       icon={<PenLine size={16} />}
       name={m.modelCorrection}
-      status={redo ?? status}
+      status={redo ?? (layer === null ? status : <LayerNote layer="correction" state={layer} />)}
       action={
         <ProcessAction
           label={m.correctionMethod}
@@ -174,7 +177,7 @@ function CorrectionRow({ correction, block, redo }: { correction: CorrectionProg
               value: "shelved",
               label: paused ? m.continueCorrections : m.recorrect,
               tooltip: paused ? m.continueCorrectionsTip : m.recorrectTip,
-              disabled: !paused && correction.shelved === 0,
+              disabled: layer !== null || (!paused && correction.shelved === 0),
             },
             all.option,
           ]}
@@ -192,5 +195,27 @@ function CorrectionRow({ correction, block, redo }: { correction: CorrectionProg
     >
       {all.dialog}
     </ProcessRow>
+  );
+}
+
+function layerName(layer: ModelLayer): string {
+  const m = messagesFor(curationMessages);
+  return layer === "correction" ? m.modelCorrection : m.modelJudgement;
+}
+
+/** 这一层关着或暂停时，全部重做的停用原因。 */
+function layerBlock(layer: ModelLayer, state: "off" | "paused" | null): string | null {
+  const m = messagesFor(curationMessages);
+  if (state === null) return null;
+  return state === "off" ? m.layerOff(layerName(layer)) : m.layerPaused(layerName(layer));
+}
+
+/** 现状一栏：这一层已关闭或已暂停，链到后台处理去开启或继续。 */
+function LayerNote({ layer, state }: { layer: ModelLayer; state: "off" | "paused" }) {
+  const m = useMessages(curationMessages);
+  return (
+    <span>
+      {layerBlock(layer, state)} · <Link to="/settings/background">{state === "off" ? m.goTurnOn : m.goResume}</Link>
+    </span>
   );
 }

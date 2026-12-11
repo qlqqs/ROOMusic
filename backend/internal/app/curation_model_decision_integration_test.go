@@ -231,7 +231,7 @@ func TestPostgreSQLCurationModelRulesSettingsAndProgress(t *testing.T) {
 	requireAPIError(t, f.application.request(t, "POST", retry, nil, &f.admin, map[string]string{"Origin": "https://synthetic.invalid"}), 403, "origin_forbidden")
 
 	defaults := call("GET", "/settings", nil)
-	check(defaults, map[string]any{"model_concurrency": float64(4), "daily_token_limit": float64(10000000), "max_request_tokens": float64(272000)})
+	check(defaults, map[string]any{"model_concurrency": float64(4), "daily_token_limit": float64(10000000), "max_request_tokens": float64(272000), "max_output_tokens": nil})
 	if _, legacy := defaults["web_daily_token_limit"]; legacy {
 		t.Error("设置仍包含旧联网子额度")
 	}
@@ -239,6 +239,7 @@ func TestPostgreSQLCurationModelRulesSettingsAndProgress(t *testing.T) {
 		{"web_daily_token_limit": 1},
 		{"max_request_tokens": nil}, {"max_request_tokens": "128000"}, {"max_request_tokens": 1.5},
 		{"max_request_tokens": 0}, {"max_request_tokens": 1000000000001},
+		{"max_output_tokens": 0}, {"max_output_tokens": 1_000_000_000_001}, {"max_output_tokens": 1.5}, {"max_output_tokens": "4096"},
 		{"model_concurrency": nil}, {"model_concurrency": "16"}, {"model_concurrency": 0}, {"model_concurrency": 17},
 		{"daily_token_limit": false}, {"daily_token_limit": 1.5}, {"daily_token_limit": 0},
 	} {
@@ -251,6 +252,11 @@ func TestPostgreSQLCurationModelRulesSettingsAndProgress(t *testing.T) {
 		map[string]any{"model_concurrency": float64(1), "max_request_tokens": float64(1), "daily_token_limit": nil})
 	check(call("PUT", "/settings", map[string]any{"model_concurrency": 16, "max_request_tokens": 1000000000000}),
 		map[string]any{"model_concurrency": float64(16), "max_request_tokens": float64(1000000000000), "daily_token_limit": nil})
+	for _, limit := range []any{float64(1), float64(1_000_000_000_000), nil} {
+		patch := map[string]any{"max_output_tokens": limit}
+		check(call("PUT", "/settings", patch), patch)
+		check(call("GET", "/settings", nil), patch)
+	}
 
 	f.enable(t)
 	response := call("GET", "/progress", nil)
@@ -262,10 +268,7 @@ func TestPostgreSQLCurationModelRulesSettingsAndProgress(t *testing.T) {
 		"configured": false, "state": "unavailable", "unavailable_reason": "not_configured",
 		"pause_kind": nil, "reason_detail": nil, "retry_at": nil, "can_retry": false,
 	})
-	hint, ok := progress["context_hint"].(string)
-	if !ok || !strings.Contains(hint, "实际加载的上下文长度") {
-		t.Errorf("缺少本机上下文提示：%v", progress["context_hint"])
-	}
+	check(progress, map[string]any{"context_hint": "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。"})
 	for _, key := range []string{"web_today", "web_daily_token_limit", "web_limit_reached", "web_retry_at"} {
 		if _, legacy := progress[key]; legacy {
 			t.Errorf("进度仍含旧联网额度字段 %s", key)

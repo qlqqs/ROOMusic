@@ -50,8 +50,9 @@ type RunParams struct {
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
 
-	RequestBudget    int64
-	BackgroundClaims map[string]string
+	RequestBudget      int64
+	RequestOutputLimit int64
+	BackgroundClaims   map[string]string
 	// Selection 把一次无工具选择的文本答复转换为后端操作，操作单独留档。
 	Selection        func(string) ([]provider.ToolCall, error)
 	OnToolCalls      func(context.Context, int) error

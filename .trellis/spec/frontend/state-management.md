@@ -58,8 +58,9 @@ request.
 - 自动整理的进度（M7 E1）：后台工作或等扫描时每 10 秒；设置与进度还没对上（后台最长一分钟才发现开关变化）时也 10 秒直到对上；开着且已处理完时 60 秒；
   未打开、已暂停且停下、没有运行时不轮询（`progressRefetchInterval`）。改总开关或暂停之后写回设置并让外部源与进度失效；改一个源的开关或密钥时，把返回的那一项写回外部源列表（`useSetCurationSource`、`useSetCurationSourceKey` 共用写回）；范围撤销完成后让 curation 与 governance 全部失效并调 app 的刷新。
   批次与“不再提出”列表 `staleTime: 0`（单条撤销可能发生在操作记录页）。
-  模型层（M7 E2）：进度里模型 `running` 或 `waiting_review` 时也 10 秒轮询；改整理用的模型、同时运行、单次最多发送或每日上限复用 `useUpdateCurationSettings`（写回设置、失效进度）；
+  模型层（M7 E2）：进度里模型 `running` 或 `waiting_review` 时也 10 秒轮询；改整理用的模型、同时运行、单次最多发送、单次最多回复或每日上限复用 `useUpdateCurationSettings`（写回设置、失效进度）；
   “测试模型连接”成功后把返回的模型层写进进度缓存，再让进度失效。
+- 后台处理页的队列表（2026-12-11）：`useBackgroundQueues` 每 10 秒轮询（页面不可见时暂停）；页面订阅 mutation 缓存，任何写操作成功后立即让队列表失效，不等下一次轮询。
   有冲突的专辑与最近的后台会话 `staleTime: 0`。挑选候选（`useSelectMatchCandidate`）同一次挑选一个幂等键（按快照与候选记住，失败后点同一张重试仍用它），
   成功后调 app 的刷新，并让有冲突的专辑、这一张的识别结论（`curationKeys.matchResults`）与进度失效；按组对应（`useExternalMatch`：预览不改数据，写入按候选记住幂等键）、确认不对应（`useDismissConflict`：同一份理由与快照沿用一个键）与撤销确认不对应（`useUndoDismissal`，撤销那次操作）成功后同样失效这三项；有冲突的分页键带处理状态（`conflictPage(generation, state, category, page)`）；专辑详情的“重新查询”受理后让这一张的识别结论与进度失效；
   采用 MusicBrainz 写法成功后只调 app 的刷新（专辑详情重读后自然不再列出）。

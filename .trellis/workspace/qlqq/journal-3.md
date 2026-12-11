@@ -512,3 +512,65 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 135: 后台处理页与模型分层开关
+<!-- trellis-session: v=2 fp=e78904b638931efb -->
+
+**Date**: 2026-12-11
+**Task**: 后台处理页与模型分层开关
+**Branch**: `main`
+
+### Summary
+
+新增设置 › 后台处理页：自动整理、模型修正与模型判断（各自开关加暂停，0184）、声音分析、每日推荐与 12 行队列表集中一页；撤掉曲库自动整理标签页与推荐页并转向旧地址；全库重扫按层跳过或等待；DataTable 表内分段
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1a95279f` | feat(curation): 模型修正与模型判断分层开关、暂停，后台队列汇总接口（0184） |
+| `9a05ca3f` | feat(frontend): 设置 › 后台处理页，自动整理、模型两层、声音分析、每日推荐与队列表集中一页 |
+| `0db5fa5a` | docs(spec): 后台处理页、模型分层开关与队列接口的约定；任务文档 |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 136: 单次最多回复与小上下文模型的修正分批
+<!-- trellis-session: v=2 fp=81f77b2c0d5e3c03 -->
+
+**Date**: 2026-12-11
+**Task**: 单次最多回复与小上下文模型的修正分批
+**Branch**: `task/model-context-window`
+
+### Summary
+
+设置页“上下文长度”分组收纳单次最多发送与新增的单次最多回复（0185，默认不限）；修正遇上游超长拒收改为对半拆批、只搁置单个范围；调高上限重开对应搁置的修正
+
+### Main Changes
+
+- 后端：max_output_tokens 传到修正、判断、诊断、试填；content_too_long 归入 request_budget；UpdateModelSettings 重开 request_budget/output_limit 修正范围
+- 前端：上下文长度父行（本机提示与合计）、两项子设置；回复带不限
+- 测试：修正调度集成用例补开 correction_enabled（0184 后新装默认关闭，原用例在本地 main 上已失败）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0778e760` | feat(curation): 单次最多回复上限，修正遇上游超长拒收时拆批，调高上限后重开搁置的修正（0185） |
+| `6650abf9` | feat(frontend): 模型设置的“上下文长度”分组，单次最多发送与单次最多回复 |
+| `f7b4fe35` | docs(spec): 单次最多回复、修正拆批与重开规则；任务文档 |
+
+### Testing
+
+- [OK] go test 改动包单元（含依赖门禁）通过；集成定向：修正调度、设置重开、迁移往返 0185、StewardReader、APIResponseSamples 全量 19 组、InboxAPISamples 通过；前端 typecheck、eslint、10 个相关测试文件 1397 项通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- task/local-scope-keys-index 合入时改号 0186（已告知其会话）；本地 main 未推送

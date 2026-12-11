@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog, CountLead, FailureNotice, LoadFailure, Notice, type ProcessOption, useMutationToast, VisuallyHidden } from "../../../shared/ui";
-import type { CurationProgressDTO, RedoPreviewDTO } from "../api/decoders";
+import type { CurationProgressDTO, CurationSettingsDTO, RedoPreviewDTO } from "../api/decoders";
 import { useRedoCorrections, useRedoJudgements, useRedoPreview, useRequeryAll } from "../hooks/use-redo";
 import styles from "./redo.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
@@ -31,6 +31,18 @@ export function modelBlock(model: CurationProgressDTO["model"]): string | null {
   if (model.pause_kind === "configuration" || model.pause_kind === "empty_replies") return m.modelLayerPaused;
   if (model.state === "paused" && model.pause_kind !== "daily_limit" && model.pause_kind !== "temporary") return m.modelLayerPaused;
   return null;
+}
+
+/** 模型的哪一层：模型修正、模型判断。 */
+export type ModelLayer = "correction" | "judgement";
+
+/** 这一层关着或暂停时返回原因（全库处理里这一行的按钮停用，现状写原因并链到后台处理）；可以运行时返回 null。 */
+export function layerState(settings: CurationSettingsDTO | undefined, layer: ModelLayer): "off" | "paused" | null {
+  if (settings === undefined) return null;
+  const enabled = layer === "correction" ? settings.correction_enabled : settings.judgement_enabled;
+  const paused = layer === "correction" ? settings.correction_paused : settings.judgement_paused;
+  if (!enabled) return "off";
+  return paused ? "paused" : null;
 }
 
 /** 数量还在读或读不到时，确认框里写一句，确认按钮停用。 */

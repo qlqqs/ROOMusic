@@ -24,7 +24,7 @@ func runSlotModel(t *testing.T, f *schedulerFixture, item curation.FillItem, rep
 	done := make(chan outcome, 1)
 	go func() {
 		l := backgroundLauncher{api: f.application.app.trial.api}
-		reply, err := l.CorrectionText(ctx, f.admin.id, "", 30000, -1, []curation.FillItem{item})
+		reply, err := l.CorrectionText(ctx, f.admin.id, "", 30000, -1, 0, []curation.FillItem{item})
 		done <- outcome{reply, err}
 	}()
 	for i, respond := range replies {
@@ -170,7 +170,7 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 			done := make(chan outcome, 1)
 			go func() {
 				launcher := backgroundLauncher{api: app.app.trial.api}
-				reply, err := launcher.CorrectionText(t.Context(), f.admin.id, "", budget, day, []curation.FillItem{item})
+				reply, err := launcher.CorrectionText(t.Context(), f.admin.id, "", budget, day, 0, []curation.FillItem{item})
 				done <- outcome{reply, err}
 			}()
 			first := f.nextModel(t, "test-main", tc.support == "supported")
@@ -284,7 +284,7 @@ func TestPostgreSQLFillTrialCorrectionRepairUsageLedger(t *testing.T) {
 	f.configure(t, &f.admin)
 	releases := schedulerCorrectionScopes(t, f, 1)
 	before := f.progress(t).Today
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	first := f.next(t, false)
 	item := correctionRequestItems(t, first, 1)[0]
 	dir := item.Directories[0]

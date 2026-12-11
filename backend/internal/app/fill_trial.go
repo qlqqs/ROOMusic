@@ -125,9 +125,10 @@ func (t fillTrial) run(ctx context.Context, o FillOptions) (FillReport, error) {
 	r.Albums = make([]fillRow, len(items))
 	r.Attempts = []fillAttempt{}
 	var actor, model string
-	var requestBudget int64
+	var requestBudget, maxOutput int64
 	if len(items) > 0 {
-		if err = tx.QueryRowContext(ctx, `SELECT coalesce(enabled_by::text,''),model,max_request_tokens FROM curation_settings WHERE id=1`).Scan(&actor, &model, &requestBudget); err != nil || actor == "" {
+		if err = tx.QueryRowContext(ctx, `SELECT coalesce(enabled_by::text,''),model,max_request_tokens,coalesce(max_output_tokens,0)
+ FROM curation_settings WHERE id=1`).Scan(&actor, &model, &requestBudget, &maxOutput); err != nil || actor == "" {
 			return r, errors.New("缺少整理模型开启者")
 		}
 	}
@@ -151,7 +152,7 @@ func (t fillTrial) run(ctx context.Context, o FillOptions) (FillReport, error) {
 		return r, errors.New("结束只读试填事务失败")
 	}
 	for batch := range slices.Chunk(r.Albums, o.Batch) {
-		if err := t.batch(ctx, actor, model, requestBudget, batch, &r); err != nil {
+		if err := t.batch(ctx, actor, model, requestBudget, maxOutput, batch, &r); err != nil {
 			return r, err
 		}
 	}
@@ -261,7 +262,7 @@ func fillCallError(err error) (code string, retry bool, after time.Duration) {
 	}
 }
 
-func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget int64, rows []fillRow, report *FillReport) error {
+func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget, maxOutput int64, rows []fillRow, report *FillReport) error {
 	items := make([]fillModelInput, len(rows))
 	ids := make([]string, len(rows))
 	for i, row := range rows {
@@ -282,7 +283,7 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 		a := fillAttempt{Items: ids}
 		var retry bool
 		var delay time.Duration
-		a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat+fillTrialHintRule, string(input), requestBudget)
+		a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat+fillTrialHintRule, string(input), requestBudget, -1, maxOutput)
 		if err != nil {
 			a.Error, retry, delay = fillCallError(err)
 		} else if answerRows, err = fillItemRows(a.Answer); err != nil {
@@ -317,7 +318,7 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 		}
 		if chunk < len(rows) {
 			for part := range slices.Chunk(rows, chunk) {
-				if err := t.batch(ctx, actor, model, requestBudget, part, report); err != nil {
+				if err := t.batch(ctx, actor, model, requestBudget, maxOutput, part, report); err != nil {
 					return err
 				}
 			}
@@ -610,7 +611,7 @@ func (t fillTrial) permitMusicBrainz(ctx context.Context) error {
 	return nil
 }
 
-func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name string, budget, day int64, items []curation.FillItem) (model.CorrectionReply, error) {
+func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name string, budget, day, maxOutput int64, items []curation.FillItem) (model.CorrectionReply, error) {
 	var reply model.CorrectionReply
 	rows := make([]fillRow, len(items))
 	input := make([]fillModelInput, len(items))
@@ -623,7 +624,7 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		return reply, err
 	}
 	req := stewardapi.FillTrialRequest{
-		System: fillTrialPrompt, TextFormat: fillTextFormat, Budget: budget, RemainingDay: day,
+		System: fillTrialPrompt, TextFormat: fillTextFormat, Budget: budget, RemainingDay: day, MaxOutput: maxOutput,
 		CacheKey:                correctionCacheKey,
 		SkipMessagesSystemCache: true,
 		Messages:                []provider.Message{fillTextMessage(provider.RoleUser, string(raw))},
@@ -638,6 +639,8 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		}
 		code, _, _ := fillCallError(err)
 		switch code {
+		case "content_too_long":
+			reply.Code = "request_budget"
 		case "request_budget", "output_limit", "daily_limit", "empty_reply", "invalid_batch":
 			reply.Code = code
 		default:

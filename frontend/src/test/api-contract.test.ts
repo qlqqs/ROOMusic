@@ -1,3 +1,4 @@
+import { decodeBackgroundQueues } from "../features/background/api/decoders";
 import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
 import { decodeReport } from "../features/steward/report/decoders";
@@ -709,6 +710,12 @@ const successContracts: Record<string, Contract> = {
   "curation/settings-disabled": { status: 200, decode: decodeCurationSettings },
   "curation/settings-enabled": { status: 200, decode: decodeCurationSettings },
   "curation/settings-paused": { status: 200, decode: decodeCurationSettings },
+  "curation/settings-layers-paused": { status: 200, decode: decodeCurationSettings },
+  "background/queues-running": { status: 200, decode: decodeBackgroundQueues },
+  "background/queues-fresh": { status: 200, decode: decodeBackgroundQueues },
+  "background/queues-model-missing": { status: 200, decode: decodeBackgroundQueues },
+  "background/queues-correction-auto-paused": { status: 200, decode: decodeBackgroundQueues },
+  "background/queues-enabler-unavailable": { status: 200, decode: decodeBackgroundQueues },
   "curation/sources": { status: 200, decode: decodeCurationSources },
   "curation/source-order/default": sourceOrderContract,
   "curation/source-order/adjusted": sourceOrderContract,
@@ -788,6 +795,7 @@ const successContracts: Record<string, Contract> = {
   "curation/redo-preview-reset-failures": redoPreviewContract,
   "curation/redo-run-start": { status: 202, decode: decodeRedoRun },
   "curation/redo-run-cancel": { status: 200, decode: decodeRedoRun },
+  "curation/redo-run-layer-skipped": curationProgressContract,
   "curation/redo-corrections": { status: 200, decode: decodeRetryCount },
   "curation/redo-requery": { status: 200, decode: decodeRetryCount },
   "curation/redo-judgements-unsettled": { status: 200, decode: decodeJudgementRedo },

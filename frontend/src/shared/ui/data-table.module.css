@@ -86,6 +86,20 @@
   min-width: 0;
 }
 
+/* 分段的标题行：12px 次要色，与表头同一档，段与段之间多一点上间距；标题行下面不画分隔线，紧贴这一段的第一行。 */
+.table .groupRow > th {
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-1);
+  border-bottom: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+.table tbody:first-of-type .groupRow > th {
+  padding-top: var(--space-2);
+}
+
 /*
  * 曲目表（有 secondary 列）：标题用常规字重，与专辑详情的曲目行一致；艺人、专辑这类次要栏整列都是链接，
  * 不靠下划线辨认，平时与单元格同色，悬停才变深并出现下划线（与专辑详情曲目行里的艺人链接同一种写法）。
@@ -174,6 +188,12 @@
   .table tr > .rowHeader {
     grid-column: 1;
     grid-row: 1;
+  }
+
+  /* 分段标题行堆叠时不画下边线，与这一段的第一行连在一起。 */
+  .table .groupRow {
+    padding-bottom: 0;
+    border-bottom: 0;
   }
 
   .table tr > .beside {

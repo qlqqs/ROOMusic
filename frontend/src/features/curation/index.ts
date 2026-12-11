@@ -3,7 +3,6 @@ export { CurationFlowSteps } from "./components/curation-flow-steps";
 export { CurationModelSection } from "./components/curation-model-section";
 export { CurationProcessRows } from "./components/curation-process-rows";
 export { RedoRunRow } from "./components/redo-run-row";
-export { CurationProgressSection } from "./components/curation-progress-section";
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";
 export { CurationSourcesSection } from "./components/curation-sources-section";
 export { ReleaseMatchResults } from "./components/release-match-results";
@@ -13,7 +12,7 @@ export { SourceOrderSection } from "./components/source-order-section";
 export { CurationSummary } from "./components/curation-summary";
 export { CurationSwitchSection } from "./components/curation-switch-section";
 export { SuppressionsSection } from "./components/suppressions-section";
-export { useCurationSettings } from "./hooks/use-curation";
+export { useCurationSettings, useUpdateCurationSettings } from "./hooks/use-curation";
 export { useRedoFlow } from "./hooks/use-redo";
 export { curationKeys } from "./query-keys";
 // 待处理页（features/inbox）组合专辑详情用的部件：外部来源对照、已处理里的模型修正与放宽匹配、批量撤销。

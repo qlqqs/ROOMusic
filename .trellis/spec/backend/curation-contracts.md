@@ -459,7 +459,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 模型段还返回 `configured`、`reason_detail`、`retry_at`、`can_retry`、`context_hint`、`unavailable_reason`、`model`、`today`、`daily_token_limit` 和 `items`。`unavailable_reason` 包括 `not_configured`、`key_needs_reentry`、`tool_unsupported`、`tool_unsupported_override`、`enabler_unavailable`、`source_disabled`、`configuration`、`provider_quota`、`empty_replies` 和 `provider_error`，其中 `configuration`、`provider_quota`、`empty_replies` 是模型暂停时带出的暂停类别。暂停类别 `temporary` 对外写成 `provider_error`，达到日上限时 `pause_kind` 为 `daily_limit`。整理和手动艺人联网共用 `curation_model_usage` 的服务器本地日账。主模型、模型摘要和艺人联网都计入，管家普通对话不计入。`model_concurrency` 默认 4，允许 1–16。调低并发时在途项继续，运行数降到上限以下才补位。
 
-调度顺序为本地辅助、收尾核对、模型修正，其中手动艺人联网项优先于其他项。会话批次最多领取五个到期项，修正文本批次最多八个范围。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。每次请求的输出由模型决定。有日额度或本项额度时，输出至多为较小剩余额度减去估算输入；日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
+调度顺序为本地辅助、收尾核对、模型修正，其中手动艺人联网项优先于其他项。会话批次最多领取五个到期项，修正文本批次最多八个范围。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。`max_output_tokens`（0185，单次最多回复）可空，空为不限，允许 1–10¹²；修正、判断、诊断和试填的每次请求最大输出取它与日余量、本项余量（各减去估算输入）中的最小者，都没有时由模型决定。本地模型发送与回复之和要在服务加载的上下文以内，界面用 `context_hint` 提示。日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。修正文本批次估算超限（`request_budget`）、上游以超长拒收（`content_too_long`，按 `request_budget` 处理，不暂停模型）、回复截断（`output_limit`）或格式不对时对半拆批，单个范围仍失败则只搁置该范围。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
 
 请求成功决定或明确的 `undetermined` 才增加项级回答次数。失败、来源等待和缓存命中不增加次数。空返回只累计空答次数，5 秒、10 秒后重试，第三次结案为模型没有结果，不写成 `unmatched`。连续十个不同项被同一拒绝或空答时暂停当前模型段。连续空答的暂停说明为“模型没有按要求的格式提交结果”。模型批次 400 错误先拆成单项发送，单项仍被拒才按安全原因搁置。日额度达到上限时保留项和计数，进入下一日或提高额度后继续。
 
@@ -619,7 +619,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `operations` | `batch_id UUID` 可空，`origin` 含 `provider_kind`、`provider`、`basis`。自动字段类型为 `release_auto_correction` |
 | `curation_batches` | `id`、`tier`（`program` 或 `model`）、`opened_at`、`closed_at`、`actor_id`。详情实时统计 `operations` 和 `reverted` |
 | `curation_suppressions` | `id`、`target_type`、`target_id`、`subject`、`value_hash`、展示用 `value`、`operation_id`、`created_by`、`created_at`，唯一键为目标、主题和值哈希 |
-| `curation_settings` | 单行 `id=1`，`enabled`、`enabled_by`（`{id,username}`）、`enabled_at`、`updated_at`、`paused`、`model`、`model_daily_token_limit`、`max_request_tokens`、`model_concurrency`。每日上限默认 10,000,000。 |
+| `curation_settings` | 单行 `id=1`，`enabled`、`enabled_by`（`{id,username}`）、`enabled_at`、`updated_at`、`paused`、`model`、`model_daily_token_limit`、`max_request_tokens`、`max_output_tokens`（0185，可空）、`model_concurrency`、`correction_enabled`、`correction_paused`、`judgement_enabled`、`judgement_paused`（0184：新装四项都为 false，升级时 `enabled_at` 非空的实例两层开启）。每日上限默认 10,000,000。 |
 | `curation_source_settings` | `source` 主键、`enabled`、`updated_by`、`updated_at` |
 | `external_links` | `id`、`source`、`object_type`、`object_id`、`external_id`、`method`、`confidence`、可空 `operation_id`、`created_at`。唯一键为 `(source,object_type,object_id)` |
 | `release_external_artworks` | `release_id` 主键、`content_hash`、`mime_type`、`width`、`height`、`storage_key`、`source`、`external_id`、`operation_id`、`created_at` |
@@ -674,9 +674,9 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `POST /api/v1/admin/curation/exceptions/{id}/accept` | 接受艺人候选 |
 | `POST /api/v1/admin/curation/exceptions/{id}/decline` | 否掉艺人候选 |
 
-设置响应还包含 `model_concurrency`、`model`、`daily_token_limit`、`max_request_tokens` 和 `paused`，关闭状态的 `inactive_reason` 为 `disabled`。批次项目字段为 `{id,tier,opened_at,closed_at,operations,reverted}`。批量撤销请求为 `{scope:{kind:"batch",id,release_id?}|{kind:"provider",provider},cursor}`，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。`release_id` 限定撤销的发行范围，见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。源项目字段为 `{id,name,capabilities,enabled,active,keys,requirements,upstreams,inactive_reason}`。抑制项目字段为 `{id,target_type,target_id,subject,value_hash,value,operation_id,created_by,created_at}`。
+设置响应还包含 `model_concurrency`、`model`、`daily_token_limit`、`max_request_tokens`、`max_output_tokens` 和 `paused`，关闭状态的 `inactive_reason` 为 `disabled`。批次项目字段为 `{id,tier,opened_at,closed_at,operations,reverted}`。批量撤销请求为 `{scope:{kind:"batch",id,release_id?}|{kind:"provider",provider},cursor}`，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。`release_id` 限定撤销的发行范围，见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。源项目字段为 `{id,name,capabilities,enabled,active,keys,requirements,upstreams,inactive_reason}`。抑制项目字段为 `{id,target_type,target_id,subject,value_hash,value,operation_id,created_by,created_at}`。
 
-设置 PUT 接受 `enabled`、`paused`、`model`、`daily_token_limit`、`max_request_tokens` 和 `model_concurrency` 的部分更新，至少提供一个字段。`model` 最多 200 字节，空串表示使用开启者管家模型。`daily_token_limit` 接受 null 或 1–10¹² 的整数，`max_request_tokens` 必须为 1–10¹² 的整数，`model_concurrency` 只能为 1–16。仅从关闭到开启 `enabled` 时记录调用者并清除 `paused`，关闭不清除已有自动层。提高 `max_request_tokens` 会重新打开因 `content_too_long` 搁置的项，切换模型会重置已停下的项。模型 PUT 的字段变化不改变程序输入摘要。
+设置 PUT 接受 `enabled`、`paused`、`correction_enabled`、`correction_paused`、`judgement_enabled`、`judgement_paused`、`model`、`daily_token_limit`、`max_request_tokens`、`max_output_tokens` 和 `model_concurrency` 的部分更新，至少提供一个字段。某一层从关到开时清除它的暂停。`model` 最多 200 字节，空串表示使用开启者管家模型。`daily_token_limit` 接受 null 或 1–10¹² 的整数，`max_request_tokens` 必须为 1–10¹² 的整数，`max_output_tokens` 接受 null 或 1–10¹² 的整数，`model_concurrency` 只能为 1–16。仅从关闭到开启 `enabled` 时记录调用者并清除 `paused`，关闭不清除已有自动层。提高 `max_request_tokens` 会重新打开因 `content_too_long` 搁置的待定项和因 `request_budget` 搁置的修正范围，提高或清除 `max_output_tokens` 会重新打开因 `output_limit` 搁置的修正范围（由不限改为有值不重开），切换模型会重置已停下的项。模型 PUT 的字段变化不改变程序输入摘要。
 
 `GET /api/v1/admin/curation/progress` 返回 `state`、`rule_version`、`releases`、`pending`、`batch`、`queues`、`model` 和 `last_pass_finished_at`。`model` 段包含 `running`、`concurrency`、`configured`、`pause_kind`、`reason_detail`、`retry_at`、`can_retry`、`context_hint`、`state`、`unavailable_reason`、`model`、`today`、`daily_token_limit` 和 `items`。`today` 含日期、输入 token 和输出 token。没有装配程序循环时程序 `state` 和队列状态为 `unavailable`。
 
@@ -685,6 +685,28 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 修正接口 `GET /api/v1/releases/{id}/corrections` 和修正成功响应中的每个字段带 `auto`，其值为 `{mode,value?,operation_id,provider_kind,provider}` 或 `null`，`effective_value` 是人工、模型、扫描及外部候选的显示结果。发行详情和版本对比按字段返回 `field_layers`，显示值、被覆盖的值和管理员分层依据见 [Catalog REST 合同](./catalog-rest-contracts.md)。
 
 发行详情的识别投影总带 `musicbrainz_names` 数组，每项为 `{target_type,target_id,field,local_value,effective_value,musicbrainz_value,basis_operation_id,external_id,revision,can_adopt}`，无项目时为空数组。艺人对应投影带 `judged_by_model`，只有 `model_identity` 建立的对应才为真，并带对应操作 `operation_id`。
+
+模型两层（2026-12-11，0184）：`correction` 由 `correction_enabled && !correction_paused` 放行，`select`、`verify`、`rejudge` 由 `judgement_enabled && !judgement_paused` 放行，闸门只在 `schedulingConditions.allows`；`local` 归组不受影响。关闭不撤销已写入的修正。
+管理员对单张专辑的手动重试（`POST .../corrections/retry` 带 `release_id`，在等待行记下 `redo_requested_at`）不受层开关限制，自动修正暂停（`correction_pause`）仍然限制。
+全库重扫的模型两步：层关闭时跳过并在该阶段写 `reason`（按请求语言），层暂停时停在该阶段等待，`reason` 写已暂停。
+
+`GET /api/v1/admin/background/queues`（管理员，app 层组合）返回 `{items:[{id,state,reason,remaining,eta_seconds,retry_at}]}`，固定 12 行、固定顺序，
+顺序为 `release`、`artwork`、`lyrics`、`artist_media`、`fingerprint`、`plugin_release`、`local`、`correction`、`judgement`、`artist_web`、`sonic`、`loudness`。`eta_seconds` 只在 `running` 且有速度时给出。状态与原因只能是下表的组合：
+
+| state | reason | 含义 |
+|---|---|---|
+| `running` | — | 正在处理 |
+| `done` | — | 没有剩余 |
+| `idle` | — | 有剩余但没有在跑，例如整理艺人未开始或已停止 |
+| `disabled` | `curation_off` / `layer_off` / `sonic_off` / `source_off` / `key_missing` | 自动整理关、模型层关、声音分析关、所需来源都关（含没有启用插件）、缺密钥 |
+| `stopped` | `enabler_unavailable` | 开启者不可用 |
+| `unconfigured` | `model_missing` | 没配整理模型 |
+| `paused` | `curation_paused` / `layer_paused` / `sonic_paused` / `model_paused` / `daily_limit` / `rate_limited` / `source_unavailable` | 自动整理暂停、本层暂停、声音分析暂停、模型层整体暂停（配置、额度、临时故障、空回复）、到每日上限、来源限流、来源连不上 |
+| `auto_paused` | `correction_rejections` | 修正拒绝率过高自动暂停 |
+| `waiting` | `waiting_for_scan` / `waiting_for_identification` / `waiting_for_retry` | 等扫描结束、声纹等识别稳定、等退避重试 |
+
+判断顺序：自动整理关 → 开启者不可用 → 自动整理暂停（整理艺人、声音、响度三行不看自动整理）→ 没配模型 → 本层关 → 自动暂停 → 本层暂停 → 模型整体暂停或到上限 → 剩余为 0 是 `done`，否则 `running`/`idle`。程序队列沿用 `QueueProgress`，
+模型三行按待处理项与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`，声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
 
 ### 7.3 状态、错误码和测试锚点
 

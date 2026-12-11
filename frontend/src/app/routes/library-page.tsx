@@ -1,8 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { CurationBatchesSection, CurationFlowSteps, CurationModelSection, CurationProcessRows, CurationProgressSection, CurationSourcesSection, CurationSwitchSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings, useRedoFlow } from "../../features/curation";
-import { useViewerScope } from "../../features/auth";
+import { CurationBatchesSection, CurationFlowSteps, CurationProcessRows, CurationSourcesSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings, useRedoFlow } from "../../features/curation";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl, UploadTab } from "../../features/library";
-import { useStewardModels } from "../../features/steward";
 import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import { useRemovedContentRefresh } from "./use-removed-content-refresh";
@@ -12,7 +10,7 @@ import { routeMessages } from "./messages";
 
 /** 曲库的标签页（目录与扫描是默认的，不写进地址）与“记录”里的分段（扫描记录是默认的）；upload_page 是最近上传的页码。 */
 export type LibrarySearch = {
-  tab?: "upload" | "curation" | "sources" | "records" | undefined;
+  tab?: "upload" | "sources" | "records" | undefined;
   log?: "roots" | "batches" | "markers" | undefined;
   scan_page?: number | undefined;
   batch_page?: number | undefined;
@@ -23,7 +21,6 @@ export type LibrarySearch = {
 const tabs = [
   { key: "dirs", get label() { return messagesFor(routeMessages).tabDirs; } },
   { key: "upload", get label() { return messagesFor(routeMessages).tabUpload; } },
-  { key: "curation", get label() { return messagesFor(routeMessages).tabCuration; } },
   { key: "sources", get label() { return messagesFor(routeMessages).tabSources; } },
   { key: "records", get label() { return messagesFor(routeMessages).tabRecords; } },
 ] as const;
@@ -57,24 +54,6 @@ function ProcessingSection() {
         <ScanScheduleControl />
       </ProcessTable>
     </SettingsGroup>
-  );
-}
-
-/** 自动整理一页：总开关与暂停、进度、模型判断（整理用的模型、上限、模型修正的入口）。 */
-function CurationTab() {
-  const refresh = useReleaseDataRefresh();
-  const settings = useCurationSettings();
-  const { viewer } = useViewerScope();
-  const models = useStewardModels();
-  const mine = settings.data?.enabled_by?.id === viewer.id;
-  const curationModel = settings.data === undefined ? "" : settings.data.model || (models?.model ?? "");
-  const sameReviewModel = mine && models !== undefined && curationModel !== "" && models.reviewModel === curationModel;
-  return (
-    <>
-      <CurationSwitchSection />
-      <CurationProgressSection settings={settings.data} refresh={refresh} />
-      <CurationModelSection settings={settings.data} mine={mine} sameReviewModel={sameReviewModel} />
-    </>
   );
 }
 
@@ -114,7 +93,7 @@ function RecordsTab({ search }: { search: LibrarySearch }) {
 
 /**
  * 曲库（管理员）：从目录读取音乐，并自动匹配外部信息。顶部的流程条写每一步的现状（目录、扫描、识别、补全、等你决定），点一下去对应的标签页或外部匹配；
- * 五个标签页写进地址（tab）：目录与扫描、上传、自动整理、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。
+ * 四个标签页写进地址（tab）：目录与扫描、上传、外部来源、记录（扫描、目录操作、整理批次与“不再提出”四段，log）。自动整理的开关与模型在“后台处理”。
  * 管理员专用，由路由层的 AdminGate 把关。各分区组件沿用原来的，只是按标签页重新组合。
  */
 export function LibraryPage({ search }: { search: LibrarySearch }) {
@@ -144,7 +123,6 @@ export function LibraryPage({ search }: { search: LibrarySearch }) {
           </>
         ) : null}
         {tab === "upload" ? <UploadTab page={search.upload_page ?? 1} /> : null}
-        {tab === "curation" ? <CurationTab /> : null}
         {tab === "sources" ? <SourcesTab /> : null}
         {tab === "records" ? <RecordsTab search={search} /> : null}
       </div>

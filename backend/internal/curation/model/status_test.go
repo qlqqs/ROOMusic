@@ -24,8 +24,8 @@ func Test模型状态提示按请求语言显示(t *testing.T) {
 		locale       i18n.Locale
 		hint, detail string
 	}{
-		{"中文", i18n.ZhCN, "使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。", "模型密钥需要重新输入"},
-		{"英文", i18n.En, "For a local model, set the per-request token limit to the context length loaded by the model service.", "Enter the model API key again."},
+		{"中文", i18n.ZhCN, "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。", "模型密钥需要重新输入"},
+		{"英文", i18n.En, "For a local model, keep the tokens sent plus the reply within the context length loaded by the model service.", "Enter the model API key again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// 模拟手动艺人整理，沿用夹具中未启用自动整理的设置。

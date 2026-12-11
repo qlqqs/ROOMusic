@@ -514,7 +514,7 @@ func TestPostgreSQLCorrectionDirectoryEvidenceRoundTrip(t *testing.T) {
 	b, _ := seedCorrectionRelease(t, f.application, f.rootID, directory, "扫描乙")
 	projectCorrections(t, f.application, a, b)
 	correctionSchedulerModel(t, f, "mock-model")
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	request := f.nextModel(t, "mock-model", false)
 	item := correctionRequestItems(t, request, 1)[0]
 	if len(item.Releases) != 2 || len(item.Directories) != 1 || item.Directories[0].Path != directory {

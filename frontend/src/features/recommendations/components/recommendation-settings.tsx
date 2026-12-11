@@ -5,8 +5,8 @@ import { useMessages } from "../../../shared/i18n";
 import { recommendationMessages } from "../messages";
 
 /**
- * 设置 › 推荐（管理员）：每日推荐的开关，默认关。开启后马上给最近有收听记录的账号生成今天的推荐；关闭后所有人的每日推荐与对应歌单一起删除。
- * 声音分析没有开启（开关在上方的音频分析分组）或不可用时开关停用，说明换成先开启声音分析。开启时下面列出今天已生成的账号数与更新时间。
+ * 后台处理 › 每日推荐（管理员）：每日推荐的开关，默认关。开启后马上给最近有收听记录的账号生成今天的推荐；关闭后所有人的每日推荐与对应歌单一起删除。
+ * 声音分析没有开启（开关在上方的声音分析分组）或不可用时开关停用，说明换成先开启声音分析。开启时下面列出今天已生成的账号数与更新时间。
  */
 export function RecommendationSettings() {
   const m = useMessages(recommendationMessages);

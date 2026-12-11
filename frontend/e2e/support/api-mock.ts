@@ -577,6 +577,9 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     // 匿名统计：默认已确认说明，概览上不出现；关于在登录前也能读。
     if (key === "GET /api/v1/system/about") return json(sampleBody("insights/about"));
     if (key === "GET /api/v1/admin/insights") return guarded(method, path, true, () => json({ ...(sampleBody("insights/status") as object), notice_acknowledged: true }));
+    if (key === "GET /api/v1/admin/audio-analysis/settings") return guarded(method, path, true, () => sample("audio-analysis/settings-disabled"));
+    if (key === "GET /api/v1/admin/recommendations/settings") return guarded(method, path, true, () => sample("recommendations/settings-unavailable"));
+    if (key === "GET /api/v1/admin/background/queues") return guarded(method, path, true, () => sample(mock.curation.settings.enabled ? "background/queues-running" : "background/queues-fresh"));
     if (key === "GET /api/v1/admin/curation/settings") return guarded(method, path, true, () => respondToCurationSettings(mock.curation));
     if (key === "PUT /api/v1/admin/curation/settings") return guarded(method, path, true, () => respondToUpdateCurationSettings(mock.curation, body));
     if (key === "GET /api/v1/admin/curation/sources") return guarded(method, path, true, () => respondToCurationSources(mock.curation));

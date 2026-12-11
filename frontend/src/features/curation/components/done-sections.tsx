@@ -9,7 +9,7 @@ import { useUndoDismissal } from "../hooks/use-match-decisions";
 import { useRelaxedMatchCounts, useRelaxedRevert, useReleaseRelaxedMatch } from "../hooks/use-relaxed-matches";
 import type { RelaxedScope } from "../api/decoders";
 import { CorrectionEntry } from "./correction-entry";
-import { RevertResult } from "./corrections-row";
+import { RevertResult } from "./revert-result";
 import { RelaxedRevertDialog, RelaxedRevertResult } from "./relaxed-revert";
 import styles from "./done-sections.module.css";
 import { useMessages } from "../../../shared/i18n";

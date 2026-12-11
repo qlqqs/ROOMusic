@@ -1,6 +1,8 @@
 {
   "body": {
     "active": true,
+    "correction_enabled": false,
+    "correction_paused": false,
     "daily_token_limit": 10000000,
     "enabled": true,
     "enabled_at": "2026-01-01T00:00:00Z",
@@ -9,6 +11,9 @@
       "username": "curator"
     },
     "inactive_reason": null,
+    "judgement_enabled": false,
+    "judgement_paused": false,
+    "max_output_tokens": null,
     "max_request_tokens": 240000,
     "model": "",
     "model_concurrency": 4,

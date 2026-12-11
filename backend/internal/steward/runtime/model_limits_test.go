@@ -15,16 +15,19 @@ func TestBackgroundInputBudgetAndOutputAllowance(t *testing.T) {
 	for _, tc := range []struct {
 		name                                     string
 		budgetDelta, dayAllowance, itemAllowance int64
+		replyLimit                               int64
 		wantEnd                                  EndReason
 		wantOutput                               int
 	}{
-		{"输入等于单次上限", 0, 0, 0, EndCompleted, 0},
-		{"输入超过单次上限一", -1, 0, 0, EndProviderError, 0},
-		{"日额度扣除输入", 0, 3500, 0, EndCompleted, 3500},
-		{"日额度放不下输入", 0, -1, 0, EndCurationStopped, 0},
-		{"本项额度扣除输入", 0, 3500, 2100, EndCompleted, 2100},
-		{"日额度小于本项额度", 0, 3500, 4300, EndCompleted, 3500},
-		{"本项额度刚好用完", 0, 3500, -1, EndItemLimit, 0},
+		{"输入等于单次上限", 0, 0, 0, 0, EndCompleted, 0},
+		{"输入超过单次上限一", -1, 0, 0, 0, EndProviderError, 0},
+		{"只有单次回复上限", 0, 0, 0, 4096, EndCompleted, 4096},
+		{"单次回复上限最小", 0, 3500, 4300, 1024, EndCompleted, 1024},
+		{"日额度扣除输入", 0, 3500, 0, 0, EndCompleted, 3500},
+		{"日额度放不下输入", 0, -1, 0, 4096, EndCurationStopped, 0},
+		{"本项额度最小", 0, 3500, 2100, 4096, EndCompleted, 2100},
+		{"日额度最小", 0, 3500, 4300, 4096, EndCompleted, 3500},
+		{"本项额度刚好用完", 0, 3500, -1, 4096, EndItemLimit, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &memoryRunStore{detail: ConversationDetail{Conversation: Conversation{Mode: "steward"}}}
@@ -43,6 +46,7 @@ func TestBackgroundInputBudgetAndOutputAllowance(t *testing.T) {
 				t.Fatalf("输入估算=%d，错误=%v", estimate, err)
 			}
 			params.RequestBudget = estimate + tc.budgetDelta
+			params.RequestOutputLimit = tc.replyLimit
 			if tc.dayAllowance != 0 {
 				params.DailyOutputBudget = func(input int64) int64 {
 					if input != estimate {

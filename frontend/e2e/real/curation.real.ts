@@ -3,11 +3,11 @@ import { decodeCurationSettings, decodeCurationSources } from "../../src/feature
 import { body, origin, prepareLibrary } from "./support";
 
 // M7 E1 的真实服务用例：隔离服务、隔离 PostgreSQL、真实 Chromium。总开关始终保持关闭：打开它会让后台向真实的 MusicBrainz 等外部服务发请求，
-// 自动化测试不允许这样做（外部服务只在父任务收尾的试用里使用）。所以这里只验证界面与真实后端之间的读写：取消确认不写入、源的开关保存后刷新仍在、进度与空列表。
+// 自动化测试不允许这样做（外部服务只在父任务收尾的试用里使用）。所以这里只验证界面与真实后端之间的读写：取消确认不写入、源的开关保存后刷新仍在、队列状态与空列表。
 
 test.describe.configure({ mode: "serial" });
 
-test("自动整理设置：真实后端下取消打开不写入，源的开关保存后保持，进度写“未打开”", async ({ page }) => {
+test("后台处理：真实后端下取消打开不写入，源的开关保存后保持，队列写“自动整理未开启”", async ({ page }) => {
   // 单独运行时服务还没有管理员：需要时初始化并登录（目录已登记时接口返回已有目录）。
   await prepareLibrary(page.request);
   const settingsBefore = decodeCurationSettings(await body(await page.request.get("/api/v1/admin/curation/settings")));
@@ -17,8 +17,8 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
   page.on("request", (request) => {
     if (request.method() === "PUT" && request.url().includes("/api/v1/admin/curation/settings")) writes.push(request.url());
   });
-  await page.goto("/settings/library?tab=curation");
-  await expect(page.getByRole("heading", { name: "曲库", exact: true, level: 1 })).toBeVisible();
+  await page.goto("/settings/background");
+  await expect(page.getByRole("heading", { name: "后台处理", exact: true, level: 1 })).toBeVisible();
 
   // 打开前要确认；取消之后没有写入，开关仍是关闭。
   const toggle = page.getByRole("switch", { name: "自动整理" });
@@ -29,9 +29,9 @@ test("自动整理设置：真实后端下取消打开不写入，源的开关�
   await expect(toggle).not.toBeChecked();
   expect(writes).toEqual([]);
 
-  // 进度：后台循环刚启动时可能先是空闲，随即读到“未打开”。
-  await expect.poll(async () => page.getByRole("region", { name: "进度", exact: true }).textContent(), { timeout: 70_000 }).toContain("未打开");
-  await page.getByRole("link", { name: "记录", exact: true }).click();
+  // 队列表：识别一行写“自动整理未开启”（表每 10 秒重读）。
+  await expect(page.getByRole("row", { name: /^识别/ })).toContainText("自动整理未开启", { timeout: 30_000 });
+  await page.goto("/settings/library?tab=records");
   await page.getByRole("link", { name: "整理批次", exact: true }).click();
   await expect(page.getByText("还没有自动整理的记录。")).toBeVisible();
   await page.getByRole("link", { name: "已忽略", exact: true }).click();

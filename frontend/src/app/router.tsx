@@ -47,7 +47,7 @@ const BackupsPage = lazyRouteComponent(() => import("./routes/backups-page"), "B
 const LanDevicesPage = lazyRouteComponent(() => import("./routes/lan-devices-page"), "LanDevicesPage");
 const NetworkPage = lazyRouteComponent(() => import("./routes/network-page"), "NetworkPage");
 const InsightsPage = lazyRouteComponent(() => import("./routes/insights-page"), "InsightsPage");
-const RecommendationsPage = lazyRouteComponent(() => import("./routes/recommendations-page"), "RecommendationsPage");
+const BackgroundPage = lazyRouteComponent(() => import("./routes/background-page"), "BackgroundPage");
 const ClientsPage = lazyRouteComponent(() => import("./routes/clients-page"), "ClientsPage");
 const AboutPage = lazyRouteComponent(() => import("./routes/about-page"), "AboutPage");
 // 管家的整页对话连同 Markdown 依赖按需加载。
@@ -413,11 +413,17 @@ function LibraryRoute() {
 
 // tab 是标签页（目录与扫描时没有），log 是“记录”里的分段（扫描记录时没有）；scan_page、batch_page、marker_page、upload_page 是扫描记录、整理批次、“不再提出”与最近上传的页码，
 // 只在 2 及以上时出现。不合法的值显式写成 undefined（路由把校验结果合并到原始查询串上）。
+// 曲库的“自动整理”标签页搬进了“后台处理”：旧地址 ?tab=curation 转过去（替换历史项）。
 const libraryRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/library",
-  validateSearch: (search: Record<string, unknown>): LibrarySearch => ({
-    tab: search["tab"] === "upload" || search["tab"] === "curation" || search["tab"] === "sources" || search["tab"] === "records" ? search["tab"] : undefined,
+  // 路由在 beforeLoad 之前就按校验结果改写了地址，原始查询串已读不到；旧标签页由校验留下标记 curation，在这里转走。
+  beforeLoad: ({ search }) => {
+    if (search.curation === true) throw redirect({ to: "/settings/background", replace: true });
+  },
+  validateSearch: (search: Record<string, unknown>): LibrarySearch & { curation?: true } => ({
+    ...(search["tab"] === "curation" ? { curation: true as const } : {}),
+    tab: search["tab"] === "upload" || search["tab"] === "sources" || search["tab"] === "records" ? search["tab"] : undefined,
     log: search["log"] === "roots" || search["log"] === "batches" || search["log"] === "markers" ? search["log"] : undefined,
     scan_page: parsePageParam(search["scan_page"]),
     batch_page: parsePageParam(search["batch_page"]),
@@ -457,17 +463,26 @@ function PluginsRoute() {
 
 const pluginsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/plugins", component: PluginsRoute });
 
-function RecommendationsRoute() {
+function BackgroundRoute() {
   return (
     <AdminGate>
       <LazyPage>
-        <RecommendationsPage />
+        <BackgroundPage />
       </LazyPage>
     </AdminGate>
   );
 }
 
-const recommendationsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/recommendations", component: RecommendationsRoute });
+const backgroundRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/background", component: BackgroundRoute });
+
+// 旧的“设置 › 推荐”（声音分析与每日推荐）并进了“后台处理”：替换历史项，返回键不会回到旧地址再跳一次。
+const recommendationsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/recommendations",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/background", replace: true });
+  },
+});
 
 function MembersRoute() {
   return (
@@ -597,7 +612,7 @@ const routeTree = rootRoute.addChildren([
     inboxRoute,
     stewardRoute,
     stewardConversationRoute,
-    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, recommendationsRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
+    settingsRoute.addChildren([settingsIndexRoute, accountRoute, playbackSettingsRoute, agentSettingsRoute, libraryRoute, scanDetailRoute, backgroundRoute, recommendationsRoute, pluginsRoute, membersRoute, curationRoute, operationsRoute, backupsRoute, lanDevicesRoute, networkRoute, clientsRoute, insightsRoute, aboutRoute]),
     notFoundRoute,
   ]),
 ]);

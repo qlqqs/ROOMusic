@@ -251,6 +251,11 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/admin/background/queues",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.backgroundQueues.serve-fm"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/admin/curation/artist-web-search",
     "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).admin.func3"
   },

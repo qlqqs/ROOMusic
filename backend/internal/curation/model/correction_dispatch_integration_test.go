@@ -40,7 +40,7 @@ func (l correctionDispatchLauncher) Availability(context.Context, string, string
 	return Configuration{Model: "合成模型", Key: "合成端点", ModelKey: "合成模型键", Reason: l.reason}, nil
 }
 
-func (l correctionDispatchLauncher) CorrectionText(ctx context.Context, _, _ string, _, _ int64, items []curation.FillItem) (CorrectionReply, error) {
+func (l correctionDispatchLauncher) CorrectionText(ctx context.Context, _, _ string, _, _, _ int64, items []curation.FillItem) (CorrectionReply, error) {
 	l.entered <- items
 	<-ctx.Done()
 	return CorrectionReply{}, ctx.Err()
@@ -120,13 +120,38 @@ func testCorrectionDispatchConflictKeys(t *testing.T, reason string) {
 	writer := curation.NewWriter(tracedDB, dir, nil)
 	launcher := correctionDispatchLauncher{entered: make(chan []curation.FillItem, 1), reason: reason}
 	scheduler := NewScheduler(tracedDB, writer, curation.NewSources(tracedDB), launcher, nil, Options{})
-	// 已运行的另一个修正占一槽；有占用键时普通派活会查询主署名冲突。
-	scheduler.active[&modelWork{config: "合成端点"}] = []string{"artist/" + uuid.New()}
-	dispatched, err := scheduler.dispatch(ctx)
 	defer func() {
 		cancel()
 		scheduler.workers.Wait()
 	}()
+	for _, layer := range []struct {
+		name            string
+		enabled, paused bool
+	}{
+		{"关闭", false, false},
+		{"暂停", true, true},
+	} {
+		t.Run(layer.name, func(t *testing.T) {
+			exec(`UPDATE curation_settings SET correction_enabled=$1,correction_paused=$2 WHERE id=1`, layer.enabled, layer.paused)
+			conditions, _, err := scheduler.modelConditions(ctx, true, true)
+			if err != nil || conditions.settings.CorrectionEnabled != layer.enabled || conditions.settings.CorrectionPaused != layer.paused ||
+				conditions.correctionsOnly != (reason != "") {
+				t.Fatalf("派活条件修正=%t/%t、仅修正=%t，期望 %t/%t、%t，错误 %v",
+					conditions.settings.CorrectionEnabled, conditions.settings.CorrectionPaused, conditions.correctionsOnly,
+					layer.enabled, layer.paused, reason != "", err)
+			}
+			if dispatched, err := scheduler.dispatch(ctx); err != nil || dispatched {
+				t.Fatalf("修正%s时派活=%t，期望 false，错误 %v", layer.name, dispatched, err)
+			}
+		})
+	}
+	exec(`UPDATE curation_settings SET correction_enabled=true,correction_paused=false WHERE id=1`)
+	if reason == "" {
+		testModelLayerReadyKinds(t, scheduler, exec, admin, release, pending)
+	}
+	// 已运行的另一个修正占一槽；有占用键时普通派活会查询主署名冲突。
+	scheduler.active[&modelWork{config: "合成端点"}] = []string{"artist/" + uuid.New()}
+	dispatched, err := scheduler.dispatch(ctx)
 	if err != nil || !dispatched {
 		t.Fatalf("修正派活失败，实际 %t，错误 %v", dispatched, err)
 	}
@@ -140,5 +165,49 @@ func testCorrectionDispatchConflictKeys(t *testing.T, reason string) {
 	}
 	if n := trace.conflictReads.Load(); n != 0 {
 		t.Fatalf("修正阶段计算了 %d 次主署名冲突键", n)
+	}
+}
+
+func testModelLayerReadyKinds(t *testing.T, scheduler *Scheduler, exec func(string, ...any), admin, release, local string) {
+	t.Helper()
+	ctx, now := t.Context(), scheduler.options.Now()
+	check := func(t *testing.T, want TaskKind) {
+		t.Helper()
+		conditions, _, err := scheduler.modelConditions(ctx, true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := scheduler.nextKind(ctx, now, conditions, []string{}); err != nil || got != want {
+			t.Fatalf("待领取种类 = %q，期望 %q，错误 %v", got, want, err)
+		}
+	}
+	exec(`UPDATE curation_pending_items SET next_attempt_at=NULL WHERE id=$1`, local)
+	check(t, LocalCleanup)
+	exec(`UPDATE curation_pending_items SET next_attempt_at=now()+interval '1 day' WHERE id=$1`, local)
+	operation := uuid.New()
+	exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+ expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES($1,$2,'release_auto_correction','release',$3,gen_random_uuid(),'fixture',1,2,'{}','{}','{}','fixture')`, operation, admin, release)
+	for _, tc := range []struct {
+		pending string
+		kind    TaskKind
+	}{
+		{"verify_name", VerifyEvidence},
+		{"rejudge", Rejudge},
+	} {
+		if !t.Run(tc.pending, func(t *testing.T) {
+			id := uuid.New()
+			exec(`INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,evidence)
+ VALUES($1,'release',$2,$3,'waiting_model',1,'fixture',jsonb_build_object('operation_id',$4::text))`, id, release, tc.pending, operation)
+			defer exec(`DELETE FROM curation_pending_items WHERE id=$1`, id)
+			exec(`UPDATE curation_settings SET judgement_enabled=false,judgement_paused=false WHERE id=1`)
+			check(t, "")
+			exec(`UPDATE curation_settings SET judgement_enabled=true,judgement_paused=true WHERE id=1`)
+			check(t, "")
+			exec(`UPDATE curation_settings SET judgement_paused=false WHERE id=1`)
+			check(t, tc.kind)
+		}) {
+			return
+		}
 	}
 }

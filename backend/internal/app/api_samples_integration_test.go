@@ -1948,10 +1948,13 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "audio-analysis/settings-") || name == "audio-analysis/progress-paused.json" {
 		return recorder.scope == audioAnalysisSamples
 	}
-	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos"} {
+	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background"} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
 		}
+	}
+	if strings.HasPrefix(name, "curation/settings-") || name == "curation/redo-run-layer-skipped.json" {
+		return recorder.scope == "curation-layer-settings"
 	}
 	if strings.HasPrefix(name, identSamples+"/") {
 		return recorder.scope == identSamples

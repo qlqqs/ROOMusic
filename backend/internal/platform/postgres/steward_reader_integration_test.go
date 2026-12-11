@@ -463,6 +463,7 @@ var stewardReaderAllowedColumns = map[string]string{
 	"curation_redo_runs.request_key":             "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
 	"curation_review_values.directory_key":       "整理目录或归组范围标识",
 	"curation_settings.max_request_tokens":       "模型请求上限或每日预算",
+	"curation_settings.max_output_tokens":        "模型请求上限或每日预算",
 	"curation_settings.model_daily_token_limit":  "模型请求上限或每日预算",
 	"curation_suppressions.value_hash":           "整理中已屏蔽资料值的匹配摘要",
 	"library_root_operations.idempotency_key":    "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",

@@ -31,9 +31,8 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 		r := f.application.request(t, method, path, body, &f.admin, idempotencyHeader(uuid.New()))
 		samples.record(name, r, 200)
 	}
-	record("curation/settings-disabled", "GET", curationBase+"/settings", nil)
 	record("curation/sources", "GET", curationBase+"/sources", nil)
-	record("curation/settings-enabled", "PUT", curationBase+"/settings", map[string]bool{"enabled": true})
+	f.enable(t)
 	record("curation/source-updated", "PUT", curationBase+"/sources/musicbrainz", map[string]bool{"enabled": false})
 	const sampleKey = "synthetic-application-key-4321"
 	samples.forbid(sampleKey)
@@ -57,14 +56,14 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	record("curation/suppressions", "GET", curationBase+"/suppressions?release_id="+f.b, nil)
 	record("curation/batches", "GET", curationBase+"/batches", nil)
 	record("curation/batch", "GET", curationBase+"/batches/"+batch, nil)
-	record("curation/settings-paused", "PUT", curationBase+"/settings", map[string]any{"paused": true, "max_request_tokens": 240000})
+	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings", map[string]any{"paused": true, "max_request_tokens": 240000}, &f.admin, nil), http.StatusOK)
 	ctx := t.Context()
 	requireCurationOK(t, curation.SaveWorkState(ctx, f.application.database, curation.WorkState{
 		Subject: "release", TargetID: f.b, Status: "conflict", RuleVersion: program.MatchRuleVersion, InputDigest: "sample",
 	}))
 	record("curation/progress", "GET", curationBase+"/progress", nil)
 
-	record("curation/settings-model", "PUT", curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil})
+	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil}, &f.admin, nil), http.StatusOK)
 	store := runtime.NewStore(f.application.database)
 	c, err := store.CreateCurationConversation(ctx, f.admin.id, "自动整理合成样例", "sample-model")
 	if err != nil {
@@ -231,7 +230,7 @@ func recordModelQuotaProgressSample(t *testing.T, samples *apiSampleRecorder) {
 	queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
 		ReleaseID: f.a, Field: "title", Before: "合成原标题", After: "合成原标题甲", Structure: true,
 	})
-	f.enable(t)
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true, "judgement_enabled": true})
 	f.next(t, false).fail <- schedulerHTTPFailure{status: http.StatusPaymentRequired, code: "insufficient_balance", message: "余额不足"}
 	retry := f.clock.options().Now().Add(time.Hour)
 	model := requireCurationRulePause(t, f, "provider_quota", &retry)

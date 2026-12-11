@@ -1,0 +1,8 @@
+/* 状态列：不在运行也没有要等的（关着、未配置、已完成、未运行）用次要色；修正自动暂停用警示色。 */
+.quiet {
+  color: var(--text-secondary);
+}
+
+.warning {
+  color: var(--color-warning);
+}

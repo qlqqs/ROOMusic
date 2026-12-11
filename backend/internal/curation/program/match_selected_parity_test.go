@@ -81,7 +81,7 @@ func (selectedSourceSettings) CheckNamedValue(value *driver.NamedValue) error {
 func (selectedSourceSettings) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	switch {
 	case strings.HasPrefix(query, "SELECT paused,enabled,"):
-		return &selectedSettingsRow{false, false, nil, nil, "", int64(0), int64(272000), int64(4)}, nil
+		return &selectedSettingsRow{false, false, nil, nil, "", int64(0), int64(272000), nil, int64(4), false, false, false, false}, nil
 	case strings.HasPrefix(query, "SELECT enabled FROM curation_source_settings"):
 		return &selectedSettingsRow{true}, nil
 	case query == "SELECT object_id::text FROM external_links WHERE source=$1 AND object_type=$2 AND external_id=$3 ORDER BY object_id":

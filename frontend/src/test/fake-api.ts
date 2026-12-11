@@ -56,6 +56,7 @@ export type FakeSession = {
 };
 
 export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> = {}): FakeSession {
+  api.on("GET", "/api/v1/admin/background/queues", () => sampleResponse("background/queues-fresh"));
   const session: FakeSession = {
     setupRequired: false,
     // ID 与 users/list 样本里同名成员的 ID 一致：成员页按 ID 标出“你”，替身的查看者必须能对上列表里的那一行。

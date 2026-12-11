@@ -104,7 +104,7 @@ func TestFillTrialCorrectionPromptCache(t *testing.T) {
 				fillCacheFrames(t, tc.protocol, tc.tool, first, tc.firstUsage),
 				fillCacheFrames(t, tc.protocol, tc.tool, second, tc.nextUsage),
 			)
-			reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, []curation.FillItem{item})
+			reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, 0, []curation.FillItem{item})
 			if err != nil || reply.Code != "" || reply.Failure != nil || len(reply.Rows) != 1 || reply.Rows[0].Error != "" {
 				t.Fatalf("修正结果 %+v，错误 %v", reply, err)
 			}
@@ -170,7 +170,7 @@ func TestFillTrialCorrectionDoesNotCountUnsentFollowup(t *testing.T) {
 	api, captured := newFillCacheEndpoint(t, provider.ProtocolOpenAI, false,
 		fillCacheFrames(t, provider.ProtocolOpenAI, false, first, `{"prompt_tokens":29989,"completion_tokens":5}`),
 	)
-	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", day, day, []curation.FillItem{item})
+	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", day, day, 0, []curation.FillItem{item})
 	if err != nil || reply.Code != "" || reply.Failure != nil {
 		t.Fatalf("修正结果 %+v，错误 %v", reply, err)
 	}
@@ -183,11 +183,21 @@ func TestFillTrialCorrectionDoesNotCountUnsentFollowup(t *testing.T) {
 	}
 }
 
+func TestCorrectionTextClassifiesUpstreamContextRejection(t *testing.T) {
+	const rejection = `{"type":"response.failed","response":{"error":{"code":"context_length_exceeded","message":"Input too long"}}}`
+	api, captured := newFillCacheEndpoint(t, provider.ProtocolResponses, false, "event: response.failed\ndata: "+rejection+"\n\n")
+	item, _, _ := fillCacheRepairFixture(t)
+	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, 0, []curation.FillItem{item})
+	if err != nil || reply.Code != "request_budget" || reply.Failure != nil || reply.Calls != 1 || len(captured()) != 1 {
+		t.Fatalf("期望一次请求并将上游超长拒收归为 request_budget，实际 %+v，错误 %v", reply, err)
+	}
+}
+
 func TestFillTrialTextPromptCache(t *testing.T) {
 	for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			api, captured := newFillCacheEndpoint(t, protocol, false, fillCacheFrames(t, protocol, false, "合成报告", `{}`))
-			answer, _, err := api.FillTrialText(t.Context(), fillCacheActor, "", "合成提示", "合成输入", 30_000)
+			answer, _, err := api.FillTrialText(t.Context(), fillCacheActor, "", "合成提示", "合成输入", 30_000, -1, 0)
 			if err != nil || answer != "合成报告" {
 				t.Fatalf("试填报告 %q，错误 %v", answer, err)
 			}
@@ -201,6 +211,60 @@ func TestFillTrialTextPromptCache(t *testing.T) {
 			system, input := requests[0].prompts(t, protocol, true)
 			if system != "合成提示" || input != "合成输入" {
 				t.Errorf("试填请求的系统提示 %q，用户输入 %q", system, input)
+			}
+		})
+	}
+}
+
+func TestFillTrialMessagesOutputLimit(t *testing.T) {
+	request := stewardapi.FillTrialRequest{
+		System: "合成提示", Budget: 30_000,
+		Messages: []provider.Message{fillTextMessage(provider.RoleUser, "合成输入")},
+	}
+	size, err := provider.RequestTokens(provider.ProtocolOpenAI, "http://127.0.0.1", provider.Request{
+		Model: "synthetic-model", System: request.System, Messages: request.Messages,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name                 string
+		maxOutput, remaining int64
+		want                 int
+	}{
+		{"不限", 0, -1, 0},
+		{"仅单次上限", 4096, -1, 4096},
+		{"仅日额度", 0, size + 512, 512},
+		{"单次上限更小", 4096, size + 5000, 4096},
+		{"日余量更小", 4096, size + 512, 512},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, captured := newFillCacheEndpoint(t, provider.ProtocolOpenAI, false,
+				fillCacheFrames(t, provider.ProtocolOpenAI, false, "合成报告", `{}`))
+			input := request
+			input.MaxOutput, input.RemainingDay = tc.maxOutput, tc.remaining
+			reply, err := api.FillTrialMessages(t.Context(), fillCacheActor, "", input)
+			if err != nil || !reply.Sent || reply.Answer != "合成报告" {
+				t.Fatalf("试填结果 %+v，错误 %v", reply, err)
+			}
+			wire := captured()
+			if len(wire) != 1 {
+				t.Fatalf("期望一次模型请求，实际 %d 次", len(wire))
+			}
+			var output *int
+			for _, limit := range []*int{wire[0].MaxTokens, wire[0].MaxCompletionTokens} {
+				if limit != nil {
+					output = limit
+				}
+			}
+			if tc.want == 0 {
+				if output != nil {
+					t.Errorf("不限时请求应省略输出上限，实际 %d", *output)
+				}
+			} else if output == nil {
+				t.Errorf("请求缺少输出上限，期望 %d", tc.want)
+			} else if *output != tc.want {
+				t.Errorf("请求输出上限 %d，期望 %d", *output, tc.want)
 			}
 		})
 	}
@@ -257,11 +321,13 @@ type fillCacheWireMessage struct {
 }
 
 type fillCacheWireRequest struct {
-	CacheKey     json.RawMessage `json:"prompt_cache_key"`
-	Instructions string
-	System       json.RawMessage
-	Messages     []fillCacheWireMessage
-	Input        []fillCacheWireMessage
+	MaxTokens           *int            `json:"max_tokens"`
+	MaxCompletionTokens *int            `json:"max_completion_tokens"`
+	CacheKey            json.RawMessage `json:"prompt_cache_key"`
+	Instructions        string
+	System              json.RawMessage
+	Messages            []fillCacheWireMessage
+	Input               []fillCacheWireMessage
 }
 
 type fillCacheWireBlock struct {

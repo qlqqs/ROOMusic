@@ -1,0 +1,103 @@
+{
+  "body": {
+    "items": [
+      {
+        "eta_seconds": null,
+        "id": "release",
+        "reason": "enabler_unavailable",
+        "remaining": 1,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "artwork",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "lyrics",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "artist_media",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "fingerprint",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "plugin_release",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "local",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "correction",
+        "reason": "enabler_unavailable",
+        "remaining": 2,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "judgement",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
+        "id": "artist_web",
+        "reason": null,
+        "remaining": 0,
+        "retry_at": null,
+        "state": "done"
+      },
+      {
+        "eta_seconds": null,
+        "id": "sonic",
+        "reason": "sonic_off",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "disabled"
+      },
+      {
+        "eta_seconds": null,
+        "id": "loudness",
+        "reason": "source_off",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "disabled"
+      }
+    ]
+  },
+  "status": 200
+}
