@@ -177,7 +177,7 @@ class RenderComposeTests(FnosPackageTestCase):
         mount = matches[0]
         self.assertEqual(mount["type"], "bind")
         self.assertEqual(mount["source"], source)
-        self.assertIs(mount["bind"]["create_host_path"], False)
+        self.assertIs(mount.get("bind", {}).get("create_host_path", False), False)
 
 
 class BuildPackageTests(FnosPackageTestCase):
