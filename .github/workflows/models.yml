@@ -1,0 +1,45 @@
+name: Sonic models image
+
+# 从 Essentia 官网取一次模型，转存为 GHCR 镜像；生产镜像按摘要引用，发版和 CI 不再访问官网。
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/qlqqs/roomusic-models:discogs-effnet-1
+
+jobs:
+  publish:
+    name: Publish models image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # 只有 ADD 与 COPY，两个平台都不需要模拟器。
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/models/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          tags: ${{ env.IMAGE }}
+          push: true
+      - name: Print digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "镜像摘要：$IMAGE@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"

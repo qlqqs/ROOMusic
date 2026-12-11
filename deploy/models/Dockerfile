@@ -1,0 +1,18 @@
+# 声音分析模型镜像：发版与 CI 构建从 GHCR 取模型，不再直接访问 Essentia 官网。
+# 换模型时改这里的地址与校验和，手动运行 models.yml，再把新摘要写进 deploy/production/Dockerfile。
+FROM scratch
+LABEL org.opencontainers.image.source="https://github.com/qlqqs/ROOMusic" \
+      org.opencontainers.image.description="ROOMusic 声音分析所用的 Essentia Discogs-EffNet 模型与分类头，原样转存，仅限非商业使用，许可见 /licenses"
+ADD --chmod=0644 --checksum=sha256:a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx /opt/roomusic-embed/discogs-effnet-bsdynamic-1.onnx
+ADD --chmod=0644 --checksum=sha256:9ce9b8c44f1dd5df5ffc124e5d41d67acf254232c1b90c7e057e079ab7cead73 https://essentia.upf.edu/models/classification-heads/danceability/danceability-discogs-effnet-1.onnx /opt/roomusic-embed/heads/danceability-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:56b02abf772b9c1cf528e4d6521d6e09515cedccce47895ee5de8de33fbdf848 https://essentia.upf.edu/models/classification-heads/mood_acoustic/mood_acoustic-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_acoustic-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:de36550b5d1660791ad732ed6de6ebfdc3e65dcf50b928b2578ddf103dbfb400 https://essentia.upf.edu/models/classification-heads/mood_aggressive/mood_aggressive-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_aggressive-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:4cc09140d5b078cf39e55975a23cba813e6bd4014092b78e8c415fa32a382149 https://essentia.upf.edu/models/classification-heads/mood_electronic/mood_electronic-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_electronic-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:0ca322819ef137b4b87e9866bffe7370a630e6f1165184ec106326cef6f81e06 https://essentia.upf.edu/models/classification-heads/mood_happy/mood_happy-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_happy-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:c50ac2106ec2f209dd04ad48756582df0e3f3512235310d1a4a3fcc453745f04 https://essentia.upf.edu/models/classification-heads/mood_party/mood_party-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_party-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:8ba6515a1e5943a72b3b475e3a25fc7a2ff04142c3eaa6aa0716fca371efdfff https://essentia.upf.edu/models/classification-heads/mood_relaxed/mood_relaxed-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_relaxed-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:1a50d11c23181bdfdeabc7d6032a2dad829dfc19c3776d2ee57ef1724cb08805 https://essentia.upf.edu/models/classification-heads/mood_sad/mood_sad-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mood_sad-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:9ae2d9e763d66bd8eed654d1ac3aa171e6539cb8a0e11f3dcd53df1428980802 https://essentia.upf.edu/models/classification-heads/mtg_jamendo_instrument/mtg_jamendo_instrument-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mtg_jamendo_instrument-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:7d6270acaa5f4bba4b115a0d6849aca05ed6bd153dcb6d9da4f6ab9f99ef10ff https://essentia.upf.edu/models/classification-heads/mtg_jamendo_moodtheme/mtg_jamendo_moodtheme-discogs-effnet-1.onnx /opt/roomusic-embed/heads/mtg_jamendo_moodtheme-discogs-effnet-1.onnx
+ADD --chmod=0644 --checksum=sha256:20155e4c439714b0c45c08644b73c8e12d9dccb173bd4ab9934bf1e5aee837ca https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.onnx /opt/roomusic-embed/heads/voice_instrumental-discogs-effnet-1.onnx
+COPY deploy/production/licenses/Discogs-EffNet-CC-BY-NC-ND-4.0.txt deploy/production/licenses/Essentia-classification-heads.txt /licenses/
