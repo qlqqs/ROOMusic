@@ -167,6 +167,8 @@ jobs:
           done
       - name: Test release checks
         run: python3 scripts/tests/test_release_check.py
+      - name: Test fnOS package checks
+        run: python3 scripts/tests/test_fnos_package.py
       - name: Check repository diff formatting
         run: git diff --check
 

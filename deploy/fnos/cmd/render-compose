@@ -1,0 +1,64 @@
+#!/bin/bash
+set -euo pipefail
+
+template=${FNOS_COMPOSE_TEMPLATE:-${TRIM_APPDEST}/docker/docker-compose.yaml.tpl}
+output=${FNOS_COMPOSE_OUTPUT:-${TRIM_APPDEST}/docker/docker-compose.yaml}
+state=${TRIM_PKGVAR}/accessible_paths
+# 同时收到配置回调和启动通知时，按同一顺序更新授权记录和 Compose。
+exec 9<"${TRIM_PKGVAR}"
+flock -x 9
+paths=${TRIM_DATA_ACCESSIBLE_PATHS-}
+if [[ ! -v TRIM_DATA_ACCESSIBLE_PATHS && -f $state ]]; then
+  paths=$(<"$state")
+fi
+
+declare -a allowed=()
+declare -A seen=()
+share=$(realpath -ms -- "${TRIM_DATA_SHARE_PATHS:?}")
+IFS=: read -r -d '' -a candidates < <(printf '%s\0' "$paths")
+for path in "${candidates[@]}"; do
+  [[ $path == /* && $path != *[[:cntrl:]]* && /$path/ != */../* ]] || continue
+  path=$(realpath -ms -- "$path")
+  case "/${path#/}/" in
+    //|/app/*|/data/*|/music/*|/run/*|/tmp/*|/deploy/*|/backups/*|/proc/*|/sys/*|/dev/*|/etc/*|/usr/*|/bin/*|/sbin/*|/lib/*|/lib32/*|/lib64/*|/libx32/*|/boot/*|/root/*|/var/*|/opt/*|/.dockerenv/*) continue ;;
+  esac
+  [[ $path != "$share" && ! -v 'seen[$path]' ]] || continue
+  seen["$path"]=1
+  allowed+=("$path")
+done
+
+# 值放在 YAML 双引号内，字面的美元符须经过 Compose 的插值处理。
+yaml_value() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf '%s' "${value//\$/\$\$}"
+}
+
+compose_tmp=$(mktemp "$output.XXXXXX")
+state_tmp=
+trap 'rm -f -- "$compose_tmp" "${state_tmp:-}"' EXIT
+token='\$\{(TRIM_[A-Z_]+)\}'
+while IFS= read -r line; do
+  if [[ $line == '      # @ACCESSIBLE_VOLUMES@' ]]; then
+    for path in "${allowed[@]}"; do
+      quoted=$(yaml_value "$path")
+      printf '      - type: bind\n        source: "%s"\n        target: "%s"\n        bind: { create_host_path: false }\n' "$quoted" "$quoted"
+    done
+    continue
+  fi
+  while [[ $line =~ $token ]]; do
+    match=${BASH_REMATCH[0]}
+    name=${BASH_REMATCH[1]}
+    printf '%s' "${line%%"$match"*}"
+    yaml_value "${!name:?}"
+    line=${line#*"$match"}
+  done
+  printf '%s\n' "$line"
+done < "$template" > "$compose_tmp"
+if [[ -v TRIM_DATA_ACCESSIBLE_PATHS ]]; then
+  state_tmp=$(mktemp "$state.XXXXXX")
+  (IFS=:; printf '%s' "${allowed[*]}") > "$state_tmp"
+  mv -f -- "$state_tmp" "$state"
+fi
+mv -f -- "$compose_tmp" "$output"

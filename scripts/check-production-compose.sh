@@ -120,4 +120,31 @@ compose required.env config --format json | jq -e '
   .networks.roomusic.ipam.config[0].subnet == "10.203.51.0/24"
 ' > /dev/null
 
+# 用应用中心项目名解析飞牛包；让主 Compose 取相同的配置值，再逐字段比较。
+mkdir -p "$work/roomusic" "$work/appdest/docker"
+sed 's/@VERSION@/3.2.1/g' "$ROOT_DIR/deploy/fnos/app/docker/docker-compose.yaml.tpl" > "$work/appdest/docker/docker-compose.yaml.tpl"
+env -i PATH="$PATH" TRIM_UID=1234 TRIM_GID=5678 TRIM_SYS_TIMEZONE=Etc/UTC \
+  TRIM_PKGVAR="$work" TRIM_APPDEST="$work/appdest" TRIM_DATA_SHARE_PATHS="$work/music" \
+  FNOS_COMPOSE_OUTPUT="$work/roomusic/docker-compose.yaml" "$ROOT_DIR/deploy/fnos/cmd/render-compose"
+
+cat > "$work/fnos-main.env" <<'ENV'
+ROOMUSIC_VERSION=3.2.1
+ROOMUSIC_APP_CONTAINER_NAME=roomusic-fnos-app
+ROOMUSIC_POSTGRES_CONTAINER_NAME=roomusic-fnos-postgres
+ROOMUSIC_MUSIC_DIR=./music
+PUID=1234
+PGID=5678
+ROOMUSIC_TIMEZONE=Etc/UTC
+ROOMUSIC_UPDATE_CHECK_DISABLED=true
+ENV
+compose fnos-main.env -f compose.yaml -p roomusic config --format json |
+  jq -S --arg deploy "$work/appdest/docker" '
+    del(."x-logging", ."x-postgres-image")
+    | .services.app.cap_add -= ["CHOWN", "DAC_OVERRIDE"]
+    | .services.postgres.image |= split("@")[0]
+    | (.services.app.volumes[] | select(.target == "/deploy").source) = $deploy
+  ' > "$work/fnos-expected.json"
+compose empty.env -f roomusic/docker-compose.yaml config --format json | jq -S . > "$work/fnos.json"
+diff -u "$work/fnos-expected.json" "$work/fnos.json"
+
 printf '%s\n' '生产 Compose 静态校验通过'

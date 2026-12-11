@@ -1,0 +1,11 @@
+{
+  "docker-project": {
+    "preload_images": ["docker/images.tar"],
+    "projects": [
+      {"name": "roomusic", "path": "docker"}
+    ]
+  },
+  "data-share": {
+    "shares": [{"name": "ROOMusic"}]
+  }
+}
