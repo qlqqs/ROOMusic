@@ -39,6 +39,7 @@ type AnalysisWorker struct {
 	// 候选页只由调度循环读写，优先曲目仍在每个空位重新选择。
 	page          []catalog.TrackAnalysisCandidate
 	pageVersion   int16
+	pageMode      uint64
 	scanMarker    sql.NullTime
 	nextRetry     sql.NullTime
 	exhausted     bool
@@ -50,7 +51,8 @@ type AnalysisWorker struct {
 	priority      []string
 	priorityWake  chan struct{}
 	activeScan    func(context.Context) (bool, error)
-	workers       int
+	settings      *AnalysisSettings
+	embeddings    map[string]embeddingJob
 	upcoming      func() []string
 	logger        *slog.Logger
 	mu            sync.RWMutex
@@ -65,9 +67,11 @@ func AnalysisPriorityQueue(upcoming func(int) []string) func() []string {
 
 // NewAnalysisWorker 装配分析调度器及并行执行分析的工作者。
 func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyzer analysisRunner,
-	activeScan func(context.Context) (bool, error), workers int, upcoming func() []string, logger *slog.Logger) *AnalysisWorker {
-	return &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
-		activeScan: activeScan, workers: max(1, workers), upcoming: upcoming, logger: logger, waitingState: "idle", priorityWake: make(chan struct{}, 1)}
+	activeScan func(context.Context) (bool, error), settings *AnalysisSettings, upcoming func() []string, logger *slog.Logger) *AnalysisWorker {
+	w := &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
+		activeScan: activeScan, settings: settings, embeddings: make(map[string]embeddingJob), upcoming: upcoming, logger: logger, waitingState: "idle", priorityWake: make(chan struct{}, 1)}
+	settings.onModeChange = w.cancelEmbeddings
+	return w
 }
 
 // WithSonic 在工作者启动前装配已通过自检的向量分析器。
@@ -124,24 +128,43 @@ func (w *AnalysisWorker) setWaitingState(state string) {
 	w.mu.Unlock()
 }
 
+type analysisCandidate struct {
+	catalog.TrackAnalysisCandidate
+	priority bool
+}
+
+type embeddingJob struct {
+	priority bool
+	cancel   context.CancelFunc
+}
+
+type analysisOutcome int
+
+const (
+	analysisSaved analysisOutcome = iota
+	analysisCanceled
+	analysisDBError
+)
+
 type analysisCompletion struct {
-	trackID string
-	saved   bool
+	trackID  string
+	outcome  analysisOutcome
+	priority bool
 }
 
 // Run 在每个空闲执行位重新检查优先曲目，统一处理完成通知及数据库退避。
 func (w *AnalysisWorker) Run(ctx context.Context) {
-	work := make(chan catalog.TrackAnalysisCandidate)
-	done := make(chan analysisCompletion, w.workers)
+	work := make(chan analysisCandidate, MaxAnalysisWorkers)
+	done := make(chan analysisCompletion, MaxAnalysisWorkers)
 	var runners sync.WaitGroup
-	for range w.workers {
+	for range MaxAnalysisWorkers {
 		runners.Go(func() {
 			for candidate := range work {
 				if ctx.Err() != nil {
 					return
 				}
-				saved := w.processCandidate(ctx, candidate)
-				done <- analysisCompletion{candidate.TrackID, saved}
+				outcome := w.processCandidate(ctx, candidate)
+				done <- analysisCompletion{candidate.TrackID, outcome, candidate.priority}
 			}
 		})
 	}
@@ -150,16 +173,20 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 		runners.Wait()
 	}()
 
-	inflight := make([]string, 0, w.workers)
+	inflight := make([]string, 0, MaxAnalysisWorkers)
 	var retryAt time.Time
+	var retryMode uint64
 	processed := 0
 	for ctx.Err() == nil {
-		var dispatch chan<- catalog.TrackAnalysisCandidate
-		var candidate catalog.TrackAnalysisCandidate
+		settings, mode, changed := w.settings.snapshot()
+		if mode != retryMode {
+			retryAt = time.Time{}
+			retryMode = mode
+		}
 		var wake <-chan time.Time
 		if delay := time.Until(retryAt); delay > 0 {
 			wake = time.After(delay)
-		} else if len(inflight) < w.workers && len(done) == 0 {
+		} else if len(inflight) < settings.Workers && len(done) == 0 {
 			next, state, err := w.nextCandidate(ctx, inflight)
 			if next == nil {
 				w.setWaitingState(state)
@@ -174,7 +201,17 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 				}
 			} else if len(done) == 0 {
 				// 查询期间若有结果返回，先处理结果（其中可能包含数据库错误）。
-				candidate, dispatch = *next, work
+				// 查询期间设置也可能变化，派发前核对同一版设置。
+				w.settings.mu.RLock()
+				if w.settings.changed == changed {
+					work <- *next
+					inflight = append(inflight, next.TrackID)
+					if i := slices.IndexFunc(w.page, func(c catalog.TrackAnalysisCandidate) bool { return c.TrackID == next.TrackID }); i >= 0 {
+						w.page = slices.Delete(w.page, i, i+1)
+					}
+				}
+				w.settings.mu.RUnlock()
+				continue
 			}
 		}
 
@@ -183,20 +220,22 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 			return
 		case <-wake:
 		case <-w.priorityWake:
-		case dispatch <- candidate:
-			inflight = append(inflight, candidate.TrackID)
-			if i := slices.IndexFunc(w.page, func(c catalog.TrackAnalysisCandidate) bool { return c.TrackID == candidate.TrackID }); i >= 0 {
-				w.page = slices.Delete(w.page, i, i+1)
-			}
+		case <-changed:
 		case result := <-done:
-			w.removePriority(result.trackID)
+			if result.priority && result.outcome == analysisSaved {
+				w.removePriority(result.trackID)
+			}
 			at := slices.Index(inflight, result.trackID)
 			inflight = slices.Delete(inflight, at, at+1)
 			if w.exhausted && len(inflight) == 0 {
 				// 最后一个执行位可能刚保存了新的重试期限。
 				w.exhausted = false
 			}
-			if !result.saved {
+			if result.outcome == analysisCanceled {
+				w.exhausted = false
+				continue
+			}
+			if result.outcome == analysisDBError {
 				w.page = nil
 				w.exhausted = false
 				w.setWaitingState("idle")
@@ -205,7 +244,7 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 			}
 			processed++
 			if processed%100 == 0 {
-				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model, sonic.TagsVersion)
+				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model, sonic.TagsVersion, false)
 				if err == nil {
 					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total, "sonic_analyzed", progress.SonicAnalyzed, "sonic_failed", progress.SonicFailed, "sonic_total", progress.Total)
 				}
@@ -214,9 +253,14 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 	}
 }
 
-func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (*catalog.TrackAnalysisCandidate, string, error) {
+func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (*analysisCandidate, string, error) {
+	settings, mode, _ := w.settings.snapshot()
+	if w.pageMode != mode {
+		w.page, w.exhausted, w.nextRetry = nil, false, sql.NullTime{}
+		w.pageMode = mode
+	}
 	filter := catalog.AnalysisCandidateFilter{Exclude: inflight}
-	if w.sonic != nil {
+	if settings.SonicStatus == "enabled" {
 		filter.Model = sonic.Model
 		filter.TagsVersion = sonic.TagsVersion
 	}
@@ -236,12 +280,16 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	if err == nil && len(candidates) == 0 {
 		candidates, err = w.explicitCandidates(ctx, filter)
 	}
-	if err == nil && len(candidates) == 0 {
+	priority := len(candidates) > 0
+	if err == nil && !priority {
 		if scanning {
 			w.page = nil
 			return nil, "waiting_for_scan", nil
 		}
 		filter.Only = nil
+		if settings.SonicPaused {
+			filter.Model, filter.TagsVersion = "", 0
+		}
 		candidates, err = w.backgroundCandidates(ctx, filter)
 	}
 	if err != nil {
@@ -251,7 +299,7 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	if len(candidates) == 0 {
 		return nil, "idle", nil
 	}
-	return &candidates[0], "", nil
+	return &analysisCandidate{candidates[0], priority}, "", nil
 }
 
 func (w *AnalysisWorker) backgroundCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {
@@ -300,7 +348,7 @@ func (w *AnalysisWorker) explicitCandidates(ctx context.Context, filter catalog.
 	return candidates, nil
 }
 
-func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
+func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate analysisCandidate) analysisOutcome {
 	w.mu.Lock()
 	w.running++
 	w.mu.Unlock()
@@ -310,16 +358,17 @@ func (w *AnalysisWorker) processCandidate(ctx context.Context, candidate catalog
 		w.mu.Unlock()
 	}()
 
-	saved := true
-	if candidate.NeedsLoudness {
-		saved = w.processLoudness(ctx, candidate)
+	outcome := analysisSaved
+	if candidate.NeedsLoudness && !w.processLoudness(ctx, candidate.TrackAnalysisCandidate) {
+		outcome = analysisDBError
 	}
 	if candidate.NeedsEmbedding && ctx.Err() == nil {
-		if !w.processEmbedding(ctx, candidate) {
-			saved = false
+		embedding := w.processEmbedding(ctx, candidate)
+		if outcome == analysisSaved {
+			outcome = embedding
 		}
 	}
-	return saved
+	return outcome
 }
 
 func (w *AnalysisWorker) processLoudness(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
@@ -336,12 +385,57 @@ func (w *AnalysisWorker) processLoudness(ctx context.Context, candidate catalog.
 	return w.recordResult(ctx, candidate.TrackID, "playback.analysis.failed", category, err)
 }
 
-func (w *AnalysisWorker) processEmbedding(ctx context.Context, candidate catalog.TrackAnalysisCandidate) bool {
-	result, category, err := runTrackAnalysis(ctx, w, candidate, w.sonic)
-	if err == nil {
-		err = w.store.SaveTrackEmbedding(ctx, candidate, sonic.Model, sonic.TagsVersion, result.Embedding, result.Tags, category)
+func (w *AnalysisWorker) cancelEmbeddings(settings AudioAnalysisSettings) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for id, job := range w.embeddings {
+		if settings.SonicStatus != "enabled" || (settings.SonicPaused && !job.priority) {
+			job.cancel()
+			delete(w.embeddings, id)
+		}
 	}
-	return w.recordResult(ctx, candidate.TrackID, "playback.sonic.failed", category, err)
+}
+
+// 在同一次设置读取中检查模式并登记任务，避免刚暂停时漏掉新开始的一首。
+func (w *AnalysisWorker) beginEmbedding(parent context.Context, candidate analysisCandidate) (context.Context, context.CancelFunc) {
+	w.settings.mu.RLock()
+	defer w.settings.mu.RUnlock()
+	settings := w.settings.current
+	if settings.SonicStatus != "enabled" || (settings.SonicPaused && !candidate.priority) {
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(parent)
+	w.mu.Lock()
+	w.embeddings[candidate.TrackID] = embeddingJob{candidate.priority, cancel}
+	w.mu.Unlock()
+	return ctx, cancel
+}
+
+func (w *AnalysisWorker) processEmbedding(parent context.Context, candidate analysisCandidate) analysisOutcome {
+	ctx, cancel := w.beginEmbedding(parent, candidate)
+	if ctx == nil {
+		return analysisCanceled
+	}
+	defer func() {
+		w.mu.Lock()
+		delete(w.embeddings, candidate.TrackID)
+		w.mu.Unlock()
+		cancel()
+	}()
+	result, category, err := runTrackAnalysis(ctx, w, candidate.TrackAnalysisCandidate, w.sonic)
+	if ctx.Err() != nil {
+		return analysisCanceled
+	}
+	if err == nil {
+		err = w.store.SaveTrackEmbedding(ctx, candidate.TrackAnalysisCandidate, sonic.Model, sonic.TagsVersion, result.Embedding, result.Tags, category)
+	}
+	if !w.recordResult(ctx, candidate.TrackID, "playback.sonic.failed", category, err) {
+		if ctx.Err() != nil {
+			return analysisCanceled
+		}
+		return analysisDBError
+	}
+	return analysisSaved
 }
 
 func (w *AnalysisWorker) recordResult(ctx context.Context, trackID, failureEvent, category string, err error) bool {
@@ -420,7 +514,12 @@ func openAnalysisSource(ctx context.Context, database catalog.Queryer, reservedP
 // AnalysisProgress 是 progress REST 的 wire DTO。
 type AnalysisProgress struct {
 	AnalysisCounts
-	Sonic AnalysisCounts `json:"sonic"`
+	Sonic SonicAnalysisCounts `json:"sonic"`
+}
+
+type SonicAnalysisCounts struct {
+	AnalysisCounts
+	RemainingSeconds *int64 `json:"remaining_seconds"`
 }
 
 type AnalysisCounts struct {
@@ -446,24 +545,44 @@ func NewAnalysisProgressProvider(database catalog.Queryer, version int16, worker
 }
 
 func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisProgress, error) {
-	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model, sonic.TagsVersion)
+	state, sonicState := "unavailable", "unavailable"
+	if w := p.worker; w != nil {
+		settings := w.settings.Settings()
+		state = w.State()
+		if settings.SonicStatus == "enabled" {
+			sonicState = state
+			if settings.SonicPaused && !w.priorityEmbeddingRunning() {
+				sonicState = "paused"
+			}
+		}
+	}
+	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model, sonic.TagsVersion, sonicState == "running")
 	if err != nil {
 		return AnalysisProgress{}, err
-	}
-	state := "unavailable"
-	if p.worker != nil {
-		state = p.worker.State()
-	}
-	sonicState := "unavailable"
-	if p.worker != nil && p.worker.sonic != nil {
-		sonicState = state
 	}
 	analyzed, failed := counts.Analyzed, counts.Failed
 	if sonicState != "unavailable" {
 		analyzed, failed = counts.CombinedAnalyzed, counts.CombinedFailed
 	}
+	if sonicState == "paused" && state != "running" && counts.Analyzed+counts.Failed == counts.Total && counts.SonicAnalyzed+counts.SonicFailed < counts.Total {
+		state = "paused"
+	}
 	return AnalysisProgress{
 		AnalysisCounts: AnalysisCounts{Total: counts.Total, Analyzed: analyzed, Failed: failed, State: state},
-		Sonic:          AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
+		Sonic: SonicAnalysisCounts{
+			AnalysisCounts:   AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
+			RemainingSeconds: counts.SonicRemainingSeconds,
+		},
 	}, nil
+}
+
+func (w *AnalysisWorker) priorityEmbeddingRunning() bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	for _, job := range w.embeddings {
+		if job.priority {
+			return true
+		}
+	}
+	return false
 }

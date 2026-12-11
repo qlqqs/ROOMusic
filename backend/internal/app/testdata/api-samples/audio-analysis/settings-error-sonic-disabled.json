@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "sonic_disabled",
+      "message": "请先开启声音分析。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

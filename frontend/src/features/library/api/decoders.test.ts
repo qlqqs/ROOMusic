@@ -267,6 +267,34 @@ describe("诊断", () => {
 describe("decodeAnalysisProgress", () => {
   it("解码音频分析进度样本", () => {
     // 派生退役后，后端样本流程不再登记三首 ALAC 派生曲目，候选总数为 9。
-    expect(decodeAnalysisProgress(sampleBody("audio-analysis/progress"))).toEqual({ total: 9, analyzed: 1, failed: 1, state: "unavailable", sonic: { total: 9, analyzed: 0, failed: 0, state: "unavailable" } });
+    expect(decodeAnalysisProgress(sampleBody("audio-analysis/progress"))).toEqual({
+      total: 9,
+      analyzed: 1,
+      failed: 1,
+      state: "unavailable",
+      sonic: { total: 9, analyzed: 0, failed: 0, state: "unavailable", remaining_seconds: null },
+    });
+  });
+
+  it("保留顶层与声音分析的暂停状态以及为空的剩余秒数", () => {
+    const progress = decodeAnalysisProgress(sampleBody("audio-analysis/progress-paused"));
+    expect(progress.state).toBe("paused");
+    expect(progress.sonic).toMatchObject({ state: "paused", remaining_seconds: null });
+  });
+
+  const running = sampleBody("audio-analysis/progress-running-eta");
+
+  it("保留声音分析的剩余秒数", () => {
+    expect(decodeAnalysisProgress(running).sonic.remaining_seconds).toBe(240);
+  });
+
+  it.each([
+    ["缺少剩余秒数", without(running, ["sonic", "remaining_seconds"])],
+    ["剩余秒数为负", withValue(running, ["sonic", "remaining_seconds"], -1)],
+    ["剩余秒数不是整数", withValue(running, ["sonic", "remaining_seconds"], 1.5)],
+    ["剩余秒数是字符串", withValue(running, ["sonic", "remaining_seconds"], "240")],
+    ["声音分析状态未知", withValue(running, ["sonic", "state"], "done")],
+  ])("拒绝：%s", (_name, input) => {
+    expect(() => decodeAnalysisProgress(input)).toThrow(d.DecodeError);
   });
 });

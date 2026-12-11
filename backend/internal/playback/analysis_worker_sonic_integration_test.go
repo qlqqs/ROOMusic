@@ -48,12 +48,12 @@ func sonicTestEmbedding() []byte {
 	return value
 }
 
-func newSonicTestWorker(fixture *playbackFixture, loudness *workerTestAnalyzer, upcoming func() []string) *AnalysisWorker {
+func newSonicTestWorker(fixture *playbackFixture, loudness *workerTestAnalyzer, upcoming func() []string, runner sourceAnalyzer[analysis.SonicResult]) *AnalysisWorker {
 	return NewAnalysisWorker(fixture.database, nil, loudness, func(context.Context) (bool, error) { return false, nil },
-		1, upcoming, analysisWorkerTestLogger())
+		workerTestSettings(1, runner != nil), upcoming, analysisWorkerTestLogger()).WithSonic(runner)
 }
 
-func sonicTestNextCandidate(t *testing.T, worker *AnalysisWorker, wantID string) *catalog.TrackAnalysisCandidate {
+func sonicTestNextCandidate(t *testing.T, worker *AnalysisWorker, wantID string) *analysisCandidate {
 	t.Helper()
 	candidate, state, err := worker.nextCandidate(t.Context(), nil)
 	if err != nil {
@@ -132,7 +132,7 @@ func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
 		}
 		return embedding, nil
 	}}
-	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	worker := newSonicTestWorker(fixture, loudness, nil, runner)
 	cancel, stopped := runAnalysisWorker(t, worker)
 	for _, want := range []string{"loudness:" + both.RelativePath, "sonic:" + both.RelativePath} {
 		if got := receiveAnalysisWorkerEvent(t, events); got != want {
@@ -150,7 +150,7 @@ func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
 	if len(events) != 0 {
 		t.Fatalf("多执行了 %d 项分析", len(events))
 	}
-	counts, err := store.AnalysisProgress(ctx, analysis.Version, sonic.Model, sonic.TagsVersion)
+	counts, err := store.AnalysisProgress(ctx, analysis.Version, sonic.Model, sonic.TagsVersion, false)
 	if want := (catalog.TrackAnalysisProgress{Total: 3, Analyzed: 3, SonicAnalyzed: 3, CombinedAnalyzed: 3}); err != nil || counts != want {
 		t.Fatalf("持久化计数 = %+v，错误 = %v，期望 %+v", counts, err, want)
 	}
@@ -167,7 +167,7 @@ func TestAnalysisWorkerSonicDisabledKeepsLoudnessCandidates(t *testing.T) {
 		events <- filepath.Base(file.Name())
 		return successfulWorkerAnalysis(), nil
 	}}
-	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{sonicOnlyID} })
+	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{sonicOnlyID} }, nil)
 	worker.Prioritize(sonicOnlyID)
 	candidate := sonicTestNextCandidate(t, worker, missingBothID)
 	if !candidate.NeedsLoudness || candidate.NeedsEmbedding {
@@ -182,7 +182,7 @@ func TestAnalysisWorkerSonicDisabledKeepsLoudnessCandidates(t *testing.T) {
 	waitForAnalysisWorkerStop(t, stopped)
 	// 此时仍有两首缺向量，待分析查询应直接返回空集。
 	sonicTestNextCandidate(t, worker, "")
-	counts, err := store.AnalysisProgress(t.Context(), analysis.Version, sonic.Model, sonic.TagsVersion)
+	counts, err := store.AnalysisProgress(t.Context(), analysis.Version, sonic.Model, sonic.TagsVersion, false)
 	if want := (catalog.TrackAnalysisProgress{Total: 2, Analyzed: 2}); err != nil || counts != want || loudness.calls.Load() != 1 {
 		t.Fatalf("关闭时计数 = %+v，错误 = %v，响度调用 = %d，期望 %+v、调用 1 次", counts, err, loudness.calls.Load(), want)
 	}
@@ -197,11 +197,11 @@ func TestAnalysisWorkerSonicRetriesFailurePerSnapshot(t *testing.T) {
 	runner := workerTestSonicAnalyzer{analyze: func(context.Context, *os.File, *int32, *int32) ([]byte, error) {
 		return nil, &analysis.Failure{Category: "embed_exit", Err: errors.New("合成推理失败")}
 	}}
-	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	worker := newSonicTestWorker(fixture, loudness, nil, runner)
 	attempt := func(wantAttempts int) {
 		t.Helper()
 		candidate := sonicTestNextCandidate(t, worker, id)
-		if !worker.processCandidate(t.Context(), *candidate) {
+		if worker.processCandidate(t.Context(), *candidate) != analysisSaved {
 			t.Fatal("未保存向量失败结果")
 		}
 		var status, category string
@@ -275,13 +275,13 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 		analyze: func(context.Context, *os.File, *int32, *int32) ([]byte, error) { return embedding, nil },
 		tags:    tags,
 	}
-	worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+	worker := newSonicTestWorker(fixture, loudness, nil, runner)
 	provider := NewAnalysisProgressProvider(fixture.database, analysis.Version, worker)
-	service := similar.New(store, worker.Prioritize, nil)
+	service := similar.New(store, func() bool { return true }, worker.Prioritize, nil)
 	assertProgress := func(analyzed int64) {
 		t.Helper()
 		counts := AnalysisCounts{Total: 1, Analyzed: analyzed, State: "idle"}
-		want := AnalysisProgress{AnalysisCounts: counts, Sonic: counts}
+		want := AnalysisProgress{AnalysisCounts: counts, Sonic: SonicAnalysisCounts{AnalysisCounts: counts}}
 		if got, err := provider.LoadProgress(ctx); err != nil || got != want {
 			t.Fatalf("合并与声音进度 = %+v，错误 %v，期望 %+v", got, err, want)
 		}
@@ -297,7 +297,7 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 	if candidate.NeedsLoudness || !candidate.NeedsEmbedding {
 		t.Fatalf("旧行候选 = %+v，期望只需重算声音分析", candidate)
 	}
-	if !worker.processCandidate(ctx, *candidate) {
+	if worker.processCandidate(ctx, *candidate) != analysisSaved {
 		t.Fatal("未保存重分析结果")
 	}
 
@@ -356,7 +356,7 @@ func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
 		{"model", func(_ *catalog.TrackAnalysisCandidate, model *string) { *model = "previous-model" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			worker := newSonicTestWorker(fixture, loudness, nil).WithSonic(runner)
+			worker := newSonicTestWorker(fixture, loudness, nil, runner)
 			stale, model := current, sonic.Model
 			tc.change(&stale, &model)
 			if err := store.SaveTrackEmbedding(t.Context(), stale, model, sonic.TagsVersion, make([]byte, 2560), make([]byte, sonic.TagCount*2), ""); err != nil {
@@ -366,7 +366,7 @@ func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
 			if candidate.NeedsLoudness || !candidate.NeedsEmbedding {
 				t.Fatalf("过期向量的候选 = %+v，期望只需向量", candidate)
 			}
-			if !worker.processCandidate(t.Context(), *candidate) {
+			if worker.processCandidate(t.Context(), *candidate) != analysisSaved {
 				t.Fatal("未保存重分析结果")
 			}
 			var saved []byte
@@ -380,7 +380,7 @@ func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {
 }
 
 func TestAnalysisWorkerSonicPrioritizeDeduplicatesAndCapsQueue(t *testing.T) {
-	worker := NewAnalysisWorker(nil, nil, &workerTestAnalyzer{}, nil, 1, nil, analysisWorkerTestLogger())
+	worker := NewAnalysisWorker(nil, nil, &workerTestAnalyzer{}, nil, workerTestSettings(1, false), nil, analysisWorkerTestLogger())
 	ids := make([]string, 51)
 	for i := range ids {
 		ids[i] = uuid.New()
@@ -414,7 +414,7 @@ func TestAnalysisWorkerSonicPrioritizeRunsBetweenUpcomingAndLibrary(t *testing.T
 		events <- "sonic:" + filepath.Base(file.Name())
 		return sonicTestEmbedding(), nil
 	}}
-	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{upcoming} }).WithSonic(runner)
+	worker := newSonicTestWorker(fixture, loudness, func() []string { return []string{upcoming} }, runner)
 	worker.Prioritize(explicit, explicit)
 	cancel, stopped := runAnalysisWorker(t, worker)
 	for _, want := range []string{"sonic:upcoming.flac", "sonic:explicit.flac", "loudness:ordinary.flac", "sonic:ordinary.flac"} {
@@ -529,9 +529,9 @@ func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 	fixture.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1`, disabled.rootID)
 	loudness := &workerTestAnalyzer{}
 	sonicRunner := workerTestSonicAnalyzer{}
-	enabledWorker := newSonicTestWorker(fixture, loudness, nil).WithSonic(sonicRunner)
+	enabledWorker := newSonicTestWorker(fixture, loudness, nil, sonicRunner)
 	enabledProvider := NewAnalysisProgressProvider(fixture.database, analysis.Version, enabledWorker)
-	disabledWorker := newSonicTestWorker(fixture, loudness, nil)
+	disabledWorker := newSonicTestWorker(fixture, loudness, nil, nil)
 	disabledProvider := NewAnalysisProgressProvider(fixture.database, analysis.Version, disabledWorker)
 	assertCounts := func(t *testing.T, provider AnalysisProgressProvider, want AnalysisCounts) {
 		t.Helper()
@@ -577,7 +577,7 @@ func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 			progress, err := tc.provider.LoadProgress(t.Context())
 			want := AnalysisProgress{
 				AnalysisCounts: AnalysisCounts{Total: 11, Analyzed: tc.wantAnalyzed, Failed: tc.wantFailed, State: "idle"},
-				Sonic:          AnalysisCounts{Total: 11, Analyzed: 3, Failed: 2, State: tc.state},
+				Sonic:          SonicAnalysisCounts{AnalysisCounts: AnalysisCounts{Total: 11, Analyzed: 3, Failed: 2, State: tc.state}},
 			}
 			if err != nil || progress != want {
 				t.Fatalf("进度 = %+v，错误 = %v，期望 %+v", progress, err, want)

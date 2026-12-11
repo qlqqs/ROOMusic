@@ -19,6 +19,7 @@ var (
 )
 
 type Service struct {
+	available  func() bool
 	store      *catalog.Store
 	prioritize func(...string)
 	random     func() float64
@@ -27,8 +28,8 @@ type Service struct {
 	revision   int64
 }
 
-// New 在后台向量分析不可用时接收空的优先调度函数。
-func New(store *catalog.Store, prioritize func(...string), random func() float64) *Service {
+// New 接收运行时可用性判断与优先分析入口。
+func New(store *catalog.Store, available func() bool, prioritize func(...string), random func() float64) *Service {
 	if random == nil {
 		random = rand.Float64
 	} else {
@@ -40,11 +41,11 @@ func New(store *catalog.Store, prioritize func(...string), random func() float64
 			return draw()
 		}
 	}
-	return &Service{store: store, prioritize: prioritize, random: random}
+	return &Service{store: store, available: available, prioritize: prioritize, random: random}
 }
 
 func (s *Service) snapshot(ctx context.Context) (*Index, error) {
-	if s == nil {
+	if !s.Available() {
 		return nil, ErrUnavailable
 	}
 	value, err, _ := s.refresh.Do("index", func() (any, error) { return s.refreshIndex(ctx) })
@@ -137,7 +138,7 @@ func (s *Service) refreshIndex(ctx context.Context) (*Index, error) {
 
 // Query 返回有序曲目标识。未指定种类的单个 ID 按目录身份解析，供 Subsonic 使用。
 func (s *Service) Query(ctx context.Context, start Start, count int) ([]string, error) {
-	if s == nil || s.prioritize == nil {
+	if !s.Available() {
 		return nil, ErrUnavailable
 	}
 	if start.ID != "" && start.Kind == "" {

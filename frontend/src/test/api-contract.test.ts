@@ -64,6 +64,7 @@ import {
 import {
   decodeActiveScan,
   decodeAnalysisProgress,
+  decodeAudioAnalysisSettings,
   decodeDiagnosticsPage,
   decodeFolderListing,
   decodeRootChanged,
@@ -419,6 +420,14 @@ const successContracts: Record<string, Contract> = {
   "search/suggestions-artists": { status: 200, decode: decodeSearchSuggestions },
   "search/tracks-alias-match": { status: 200, decode: decodeTrackResults },
   "audio-analysis/progress": { status: 200, decode: decodeAnalysisProgress },
+  "audio-analysis/progress-paused": { status: 200, decode: decodeAnalysisProgress },
+  "audio-analysis/progress-running-eta": { status: 200, decode: decodeAnalysisProgress },
+  "audio-analysis/settings-deployment_off": { status: 200, decode: decodeAudioAnalysisSettings },
+  "audio-analysis/settings-disabled": { status: 200, decode: decodeAudioAnalysisSettings },
+  "audio-analysis/settings-enabled": { status: 200, decode: decodeAudioAnalysisSettings },
+  "audio-analysis/settings-enabled-paused": { status: 200, decode: decodeAudioAnalysisSettings },
+  "audio-analysis/settings-from-env": { status: 200, decode: decodeAudioAnalysisSettings },
+  "audio-analysis/settings-unavailable": { status: 200, decode: decodeAudioAnalysisSettings },
   "similar/tracks": { status: 200, decode: decodeSimilarTracks },
   "scan-schedule/get": { status: 200, decode: decodeScanSchedule },
   "scan-feedback/active-member": { status: 200, decode: decodeActiveScan },
@@ -1039,6 +1048,9 @@ const successContracts: Record<string, Contract> = {
 const adoptNamesErrorDetails = { field: "title", target_id: expect.stringMatching(/^[0-9a-f-]{36}$/) };
 
 const errorContracts: Record<string, { status: number; code: string; details?: unknown }> = {
+  "audio-analysis/settings-error-deployment_off": { status: 409, code: "sonic_unavailable" },
+  "audio-analysis/settings-error-sonic-disabled": { status: 409, code: "sonic_disabled" },
+  "audio-analysis/settings-error-unavailable": { status: 409, code: "sonic_unavailable" },
   "similar/pending": { status: 409, code: "sonic_pending" },
   "similar/unavailable": { status: 503, code: "sonic_unavailable" },
   "plugins/file-id/invalid-manifest": { status: 400, code: "invalid_manifest" },

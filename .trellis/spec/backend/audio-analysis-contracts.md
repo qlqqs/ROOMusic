@@ -64,7 +64,9 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 
 ## 3. 工作者
 
-- 一个派发协程加 N 个分析协程（N = `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`，默认 1），每个分析协程一次一首，同一曲目不会同时分析两次；两首之间没有固定休息（2026-12-09 起）。
+- 一个派发协程加 16 个执行协程，派发按当前有效首数 N（见[运行时设置](#运行时设置)）限制在途曲目数；调大立即多派，调小时在途曲目做完、不再补位。每个执行协程一次一首，同一曲目不会同时分析两次；两首之间没有固定休息（2026-12-09 起）。
+- 候选是否带向量过滤取当时的设置：声音分析开启且未暂停时全库候选带 `Model`；暂停时全库候选只派响度，播放区队列与显式优先的曲目仍带 `Model`。设置的开关或暂停变化时丢弃缓存候选页、清除 `exhausted` 与重试期限并唤醒派发。
+- 每首的向量分析用可单独取消的子上下文登记。暂停时取消非优先来源的在途向量分析，关闭开关时取消全部；被取消的不写库、不记失败、不进数据库退避，之后重新挑到。开始向量分析前再核对一次开关与暂停。
 - 优先曲目：每派一首之前，经 app 注入的 `upcoming func() []string`（`zones.(*Service).UpcomingTrackIDs(10)`）取所有正在播放的播放区的当前曲目及其后最多 9 首
   （顺序取后续、循环全部回绕不重复、单曲循环只取当前、随机按 `Bag` 顺序；跨区去重），其中仍待分析的按队列顺序先派。`playback` 不导入 `zones`。
 - 显式优先队列由 `AnalysisWorker.Prioritize(trackIDs ...string)` 接收相似查询的起点，位于播放队列优先级之后、全库之前。内存中忽略空 ID、按加入次序去重，最多保留 50 首，满时移除最早加入项。新请求唤醒派发，分析完成或显式查询判定已无候选时移除对应 ID。
@@ -109,7 +111,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 ### 声音向量执行与启动检查
 
-`ROOMUSIC_SONIC_ANALYSIS` 默认 `on`，可设为 `off`。 `ROOMUSIC_EMBED_PATH` 指向接受下表标准输入和输出约定的可执行入口，后端无参调用，默认 `/usr/local/bin/roomusic-embed`。配置校验和部署传值见[部署环境合同](./deployment-environment-contracts.md)。
+`ROOMUSIC_SONIC_ANALYSIS` 默认 `on`，可设为 `off`；`on` 时无论管理员开关如何，启动都做一次声音自检，用来区分 `disabled` 与 `unavailable`。 `ROOMUSIC_EMBED_PATH` 指向接受下表标准输入和输出约定的可执行入口，后端无参调用，默认 `/usr/local/bin/roomusic-embed`。配置校验和部署传值见[部署环境合同](./deployment-environment-contracts.md)。
 响度执行器和数据库都可用时，`app.openSonicAnalysis` 才执行声音自检。自检限时 30 秒，以 ffmpeg 生成 1 秒 440 Hz 正弦走实际管道，检查退出结果、7140 字节输出、浮点值有限性和标签分数范围。声音分析关闭或自检失败时，已可用的响度端继续运行。
 
 | 环节 | 合同 |
@@ -153,7 +155,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 响度范围（LU）和分贝值一位小数；`waveform.peaks` 是标准 base64，解码长度等于 `points`（1–1000）。
 
-**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。
+**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state, remaining_seconds}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。
 
 | 字段 | 统计口径 |
 | --- | --- |
@@ -161,10 +163,38 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | 顶层 `analyzed`、`failed`，向量可用时 | 响度和向量均为 `done` 才计 `analyzed`。两项都已结束且至少一项为计数意义上的终态失败才计 `failed` |
 | 顶层 `analyzed`、`failed`，`sonic.state=unavailable` 时 | 按响度单项的完成与失败计数 |
 | `sonic.analyzed`、`sonic.failed` | 声音分析的单项完成与失败计数。当前模型的成功行须同时有当前 `tags_version` 才计完成。失败按当前模型和失败重试判定计数。功能不可用时仍返回已存结果对应的计数 |
-| 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。未装配工作者时为 `unavailable` |
-| `sonic.state` | 向量执行器已装配时与顶层相同，否则为 `unavailable` |
+| 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。未装配工作者时为 `unavailable`。声音分析暂停、没有分析在运行、响度已全部结束而向量仍有剩余时为 `paused` |
+| `sonic.state` | `sonic_status=enabled` 时与顶层相同；暂停且没有优先曲目在做向量分析时为 `paused`；其他情况为 `unavailable` |
+| `sonic.remaining_seconds` | 预计剩余整数秒。声音分析为 `running` 时，统计当前模型最近 60 分钟写入的成功与失败行。至少 10 行时，用剩余曲目数乘以最早一行距今的秒数，除以行数，向上取整。其他情况返回 `null` |
+| 顶层合并口径 | “向量可用”指 `sonic_status=enabled`（含暂停） |
 
 完成和失败都要求快照相同且版本／模型为当前值。每项的计数意义上的终态失败是 `failed` 且当前不可重试，包含已达 3 次和仍在 24 小时冷却期的失败。冷却结束后，未达 3 次的行重回待办口径。
+
+### 运行时设置
+
+2026-12-11 起，声音分析开关、暂停与同时分析首数存单行表 `audio_analysis_settings`（迁移 0182：`sonic_enabled` 默认 false，迁移时曲库已有曲目置 true；`sonic_paused` 默认 false；`workers` 可空，1–16）。
+`playback.AnalysisSettings` 在启动自检后载入，写请求串行，数据库提交后发布新状态并唤醒工作者；`sonic_status` 变化时唤醒每日推荐调度。
+
+| `sonic_status` | 条件 |
+| --- | --- |
+| `deployment_off` | `ROOMUSIC_SONIC_ANALYSIS=off` |
+| `unavailable` | 响度工作者缺失或声音自检失败 |
+| `enabled` / `disabled` | 部署支持时按 `sonic_enabled` |
+
+`similar.Service` 由 app 注入 `AnalysisSettings.SonicAvailable`（`sonic_status=enabled`），相似、多种子相似、每日推荐、管家按声音选曲与自动续播都据此判断；暂停不影响可用性。有效首数为 `workers`，为空时取 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`。
+
+**`GET/PUT /api/v1/admin/audio-analysis/settings`**（管理员；PUT 要求同源；`Cache-Control: no-store`）返回 `{sonic_status, sonic_paused, workers, loudness_available}`。PUT 是 JSON 对象，`sonic_enabled`、`sonic_paused`（布尔）与 `workers`（1–16 整数）可选但至少一个。
+
+| 情况 | 结果 |
+| --- | --- |
+| 未知键、`null`、类型错误 | 400 `invalid_json` |
+| 空对象、`workers` 越界 | 400 `invalid_input` |
+| 状态为 `deployment_off`/`unavailable` 时开启 | 409 `sonic_unavailable` |
+| 开关关闭（或同一请求关闭）时设 `sonic_paused` | 409 `sonic_disabled` |
+| `loudness_available=false` 时改 `workers` | 409 `loudness_unavailable` |
+| 写库失败 | 503 `database_unavailable` |
+
+开关状态改变时清除暂停，同一请求给了 `sonic_paused` 时以请求为准。两个路由在管家接口工具排除表中。关闭声音分析不改 `daily_mix_enabled`，见[每日推荐合同](./recommendation-contracts.md)。
 
 ## 7. 样本与测试
 

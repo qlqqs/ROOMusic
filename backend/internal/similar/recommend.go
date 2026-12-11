@@ -7,15 +7,12 @@ import (
 )
 
 // Available 表示实例能进行声音分析；尚无分析结果时仍可使用熟悉曲目。
-func (s *Service) Available() bool { return s != nil && s.prioritize != nil }
+func (s *Service) Available() bool { return s != nil && s.available() }
 
 // RecommendationIndex 对一次索引快照只提供只读访问。
 type RecommendationIndex struct{ index *Index }
 
 func (s *Service) RecommendationIndex(ctx context.Context) (*RecommendationIndex, error) {
-	if !s.Available() {
-		return nil, ErrUnavailable
-	}
 	idx, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, err

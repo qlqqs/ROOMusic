@@ -3,6 +3,7 @@ import { apiRequest, decode as d, errorBodyOf, failureOf, isHttpFailure } from "
 import {
   decodeActiveScan,
   decodeAnalysisProgress,
+  decodeAudioAnalysisSettings,
   decodeDiagnosticsPage,
   decodeFolderListing,
   decodeRootChanged,
@@ -17,6 +18,8 @@ import {
   decodeScanReport,
   decodeScanSchedule,
   type AnalysisProgressDTO,
+  type AudioAnalysisSettingsDTO,
+  type AudioAnalysisSettingsPatch,
   type DiagnosticsPageDTO,
   type FolderListingDTO,
   type RootChangedDTO,
@@ -174,6 +177,21 @@ export function saveScanSchedule(schedule: ScanScheduleDTO): Promise<ApiResponse
 /** 后台音频分析的进度（所有登录用户）。 */
 export function fetchAnalysisProgress(signal?: AbortSignal): Promise<ApiResponse<AnalysisProgressDTO>> {
   return apiRequest({ method: "GET", path: "/api/v1/audio-analysis/progress", signal }, decodeAnalysisProgress);
+}
+
+const AUDIO_ANALYSIS_SETTINGS = "/api/v1/admin/audio-analysis/settings" as const;
+
+/** 音频分析的管理员设置。 */
+export function fetchAudioAnalysisSettings(signal?: AbortSignal): Promise<ApiResponse<AudioAnalysisSettingsDTO>> {
+  return apiRequest({ method: "GET", path: AUDIO_ANALYSIS_SETTINGS, signal }, decodeAudioAnalysisSettings);
+}
+
+/**
+ * 改音频分析设置：只发要改的字段，重复保存同样的值是安全的，不需要幂等键；响应是保存后的设置。
+ * 声音分析不能开启时开启返回 409；关闭时设暂停返回 409；开启时服务端清除暂停。
+ */
+export function saveAudioAnalysisSettings(patch: AudioAnalysisSettingsPatch): Promise<ApiResponse<AudioAnalysisSettingsDTO>> {
+  return apiRequest({ method: "PUT", path: AUDIO_ANALYSIS_SETTINGS, body: patch }, decodeAudioAnalysisSettings);
 }
 
 /** 定时扫描的间隔（分钟，见 pollIntervalMinutes）：只对定时扫描的目录起作用；重复保存同样的值不改变计时起点，不需要幂等键。 */

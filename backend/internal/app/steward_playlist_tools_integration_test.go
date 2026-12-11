@@ -41,7 +41,7 @@ func playlistTestRegistry(t *testing.T, f *subsonicBrowseFixture, clock recommen
 	}
 	conf := stewardConfig{
 		audio:           playback.NewService(db, nil, playback.WithRenderDecoders(playlistTestDecoders{})),
-		recommendations: recommend.New(db, similar.New(store, prioritize, func() float64 { return 0 }), time.UTC, clock),
+		recommendations: recommend.New(db, similar.New(store, func() bool { return sound }, prioritize, func() float64 { return 0 }), time.UTC, clock),
 	}
 	reads := governance.NewStore(db)
 	defs := catalogtools.StewardTools(store, reads)

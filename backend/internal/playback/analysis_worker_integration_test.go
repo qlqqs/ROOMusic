@@ -16,6 +16,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 )
 
+func workerTestSettings(workers int, sonic bool) *AnalysisSettings {
+	settings := NewAnalysisSettings(nil, AnalysisDeployment{SonicAllowed: true, SonicReady: sonic, LoudnessAvailable: true, WorkersFromEnv: workers})
+	settings.current = settings.view(sonic, false, workers)
+	return settings
+}
+
 type workerTestAnalyzer struct {
 	calls   atomic.Int32
 	cancel  context.CancelFunc
@@ -47,7 +53,7 @@ func TestAnalysisWorkerWaitsForScanWithoutAnalyzing(t *testing.T) {
 	analyzer := &workerTestAnalyzer{}
 	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) {
 		return true, nil
-	}, 1, nil, nil)
+	}, workerTestSettings(1, false), nil, nil)
 	cancel, stopped := runAnalysisWorker(t, worker)
 	waitForAnalysisWorkerState(t, worker, "waiting_for_scan")
 	cancel()
@@ -72,7 +78,7 @@ func TestAnalysisWorkerPersistsFailureAndContinuesToNextCandidate(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	analyzer := &workerTestAnalyzer{cancel: cancel}
-	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return false, nil }, 1, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return false, nil }, workerTestSettings(1, false), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	worker.Run(ctx)
 	if analyzer.calls.Load() != 2 {
 		t.Fatalf("Analyze called %d times, want failure then next candidate", analyzer.calls.Load())
@@ -98,7 +104,7 @@ func TestAnalysisWorkerRunReturnsWhenContextIsCanceled(t *testing.T) {
 	fixture.insertPlayableFLAC(t, "first.flac")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	worker := NewAnalysisWorker(fixture.database, nil, &workerTestAnalyzer{}, func(context.Context) (bool, error) { return false, nil }, 1, nil, nil)
+	worker := NewAnalysisWorker(fixture.database, nil, &workerTestAnalyzer{}, func(context.Context) (bool, error) { return false, nil }, workerTestSettings(1, false), nil, nil)
 	worker.Run(ctx)
 	if worker.State() != "idle" {
 		t.Fatalf("state = %q after canceled Run", worker.State())
@@ -115,7 +121,7 @@ func TestAnalysisWorkerStartsNextTrackWithoutFixedDelay(t *testing.T) {
 		return successfulWorkerAnalysis(), nil
 	}}
 	worker := NewAnalysisWorker(fixture.database, nil, analyzer,
-		func(context.Context) (bool, error) { return false, nil }, 1, nil, analysisWorkerTestLogger())
+		func(context.Context) (bool, error) { return false, nil }, workerTestSettings(1, false), nil, analysisWorkerTestLogger())
 	runAnalysisWorker(t, worker)
 
 	first := receiveAnalysisWorkerEvent(t, started)
@@ -163,7 +169,7 @@ func TestAnalysisWorkerPrioritizesPendingQueueTracks(t *testing.T) {
 		return successfulWorkerAnalysis(), nil
 	}}
 	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return false, nil },
-		1, func() []string { return []string{done.TrackID, cooling.TrackID, later.TrackID, earlier.TrackID} }, analysisWorkerTestLogger())
+		workerTestSettings(1, false), func() []string { return []string{done.TrackID, cooling.TrackID, later.TrackID, earlier.TrackID} }, analysisWorkerTestLogger())
 	cancel, stopped := runAnalysisWorker(t, worker)
 	for _, candidate := range []catalog.TrackAnalysisCandidate{later, earlier, ordinary} {
 		if got := receiveAnalysisWorkerEvent(t, started); got != candidate.RelativePath {
@@ -189,7 +195,7 @@ func TestAnalysisWorkerAnalyzesOnlyPriorityTracksDuringScan(t *testing.T) {
 		return successfulWorkerAnalysis(), nil
 	}}
 	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return true, nil },
-		1, func() []string { return []string{first, second} }, analysisWorkerTestLogger())
+		workerTestSettings(1, false), func() []string { return []string{first, second} }, analysisWorkerTestLogger())
 	cancel, stopped := runAnalysisWorker(t, worker)
 	for _, want := range []string{"priority-first.flac", "priority-second.flac"} {
 		if got := receiveAnalysisWorkerEvent(t, started); got != want {
@@ -235,7 +241,7 @@ func TestAnalysisWorkerLimitsConcurrentTracksAndJoinsRunners(t *testing.T) {
 		}
 	}}
 	worker := NewAnalysisWorker(fixture.database, nil, analyzer, func(context.Context) (bool, error) { return false, nil },
-		2, func() []string { return priority }, analysisWorkerTestLogger())
+		workerTestSettings(2, false), func() []string { return priority }, analysisWorkerTestLogger())
 	cancel, stopped := runAnalysisWorker(t, worker)
 	active := make(map[string]bool)
 	seen := make(map[string]bool)
@@ -308,7 +314,7 @@ func TestAnalysisWorkerKeepsScanErrorBackoffAfterCompletion(t *testing.T) {
 			rechecked <- struct{}{}
 		}
 		return false, errors.New("合成的扫描状态查询失败")
-	}, 2, nil, analysisWorkerTestLogger())
+	}, workerTestSettings(2, false), nil, analysisWorkerTestLogger())
 	runAnalysisWorker(t, worker)
 	receiveAnalysisWorkerEvent(t, started)
 	receiveAnalysisWorkerEvent(t, scanError)
@@ -318,7 +324,7 @@ func TestAnalysisWorkerKeepsScanErrorBackoffAfterCompletion(t *testing.T) {
 		t.Fatal("在途分析完成后立刻重查了扫描状态，期望继续等待数据库退避")
 	case <-time.After(time.Second):
 	}
-	counts, err := catalog.NewStore(fixture.database).AnalysisProgress(t.Context(), analysis.Version, "", 0)
+	counts, err := catalog.NewStore(fixture.database).AnalysisProgress(t.Context(), analysis.Version, "", 0, false)
 	if err != nil || counts.Analyzed != 1 {
 		t.Fatalf("已完成分析 = %d，错误 %v，期望在途曲目已保存", counts.Analyzed, err)
 	}

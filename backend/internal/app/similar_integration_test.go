@@ -44,7 +44,7 @@ func TestPostgreSQLSonicStage3Index(t *testing.T) {
 	store := catalog.NewStore(f.app.database)
 	worker := &similarPriorityRecorder{}
 	rng := rand.New(rand.NewPCG(42, 7))
-	service := similar.New(store, worker.Prioritize, rng.Float64)
+	service := similar.New(store, func() bool { return true }, worker.Prioritize, rng.Float64)
 
 	writeSimilarTestVector(t, f, "Maple Song", sonic.Model, 0)
 	writeSimilarTestVector(t, f, "Overture", sonic.Model, 0.5)
@@ -94,7 +94,7 @@ func TestPostgreSQLSonicStage3Index(t *testing.T) {
 		check(t, "Maple Song", "Deluxe Bonus")
 	})
 	t.Run("disabled", func(t *testing.T) {
-		got, err := similar.New(store, nil, nil).Query(t.Context(), start, 20)
+		got, err := similar.New(store, func() bool { return false }, nil, nil).Query(t.Context(), start, 20)
 		if len(got) != 0 || !errors.Is(err, similar.ErrUnavailable) {
 			t.Fatalf("分析关闭时结果 = %v，错误 = %v，期望 ErrUnavailable", got, err)
 		}
@@ -133,7 +133,7 @@ func TestPostgreSQLSonicTagQueries(t *testing.T) {
 			f.tracks[row.title], encoded, row.version)
 	}
 	ctx := t.Context()
-	service := similar.New(catalog.NewStore(f.app.database), func(...string) {}, nil)
+	service := similar.New(catalog.NewStore(f.app.database), func() bool { return true }, func(...string) {}, nil)
 	const quarter = 64.0 / 255
 	zero, half, one := 0.0, 128.0/255, 1.0
 	negative, aboveOne, nan, inf := -0.01, 1.01, math.NaN(), math.Inf(1)

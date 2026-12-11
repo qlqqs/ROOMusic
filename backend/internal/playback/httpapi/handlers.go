@@ -24,11 +24,13 @@ type Handlers struct {
 	service   *playback.Service
 	lifecycle context.Context
 	logger    *slog.Logger
+	settings  *playback.AnalysisSettings
 	progress  playback.AnalysisProgressProvider
 }
 
 // Options 注入后台分析进度。
 type Options struct {
+	AnalysisSettings *playback.AnalysisSettings
 	AnalysisProgress playback.AnalysisProgressProvider
 }
 
@@ -36,13 +38,15 @@ type Options struct {
 func New(guard *identity.Guard, service *playback.Service, lifecycle context.Context, logger *slog.Logger, options Options) *Handlers {
 	return &Handlers{
 		guard: guard, service: service, lifecycle: lifecycle, logger: logger,
-		progress: options.AnalysisProgress,
+		progress: options.AnalysisProgress, settings: options.AnalysisSettings,
 	}
 }
 
 // Register 在 mux 上注册播放路由。GET 路由同时匹配 HEAD。
 func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/playback/formats", handlers.formats)
+	mux.HandleFunc("GET /api/v1/admin/audio-analysis/settings", handlers.analysisSettings)
+	mux.HandleFunc("PUT /api/v1/admin/audio-analysis/settings", handlers.analysisSettings)
 	mux.HandleFunc("GET /api/v1/audio-analysis/progress", handlers.analysisProgress)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/playback", handlers.preflight)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/audio", handlers.audio)

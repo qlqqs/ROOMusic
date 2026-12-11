@@ -66,7 +66,7 @@ func TestPostgreSQLDailyMixTasteAndClusters(t *testing.T) {
 		exec(`INSERT INTO rating_tracks(user_id,track_id,rating) VALUES($1,$2,$3)`, user, id, c.rating)
 	}
 	testsupport.RefreshFieldLayers(t, db, release)
-	idx, err := similar.New(catalog.NewStore(db), func(...string) {}, nil).RecommendationIndex(ctx)
+	idx, err := similar.New(catalog.NewStore(db), func() bool { return true }, func(...string) {}, nil).RecommendationIndex(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

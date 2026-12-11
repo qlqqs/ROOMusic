@@ -51,7 +51,7 @@ func TestPostgreSQLAnalysisQueueBatchAndIdleMarkers(t *testing.T) {
 		processed.Add(1)
 		return successfulWorkerAnalysis(), nil
 	}}
-	worker := NewAnalysisWorker(queries, nil, analyzer, func(context.Context) (bool, error) { return false, nil }, 1, nil, analysisWorkerTestLogger()).
+	worker := NewAnalysisWorker(queries, nil, analyzer, func(context.Context) (bool, error) { return false, nil }, workerTestSettings(1, true), nil, analysisWorkerTestLogger()).
 		WithSonic(workerTestSonicAnalyzer{analyze: func(context.Context, *os.File, *int32, *int32) ([]byte, error) {
 			embedded.Add(1)
 			return sonicTestEmbedding(), nil

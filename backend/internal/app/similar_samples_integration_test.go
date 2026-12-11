@@ -13,7 +13,7 @@ import (
 func withSampleSimilarity(o *options) {
 	o.similarService = func(store *catalog.Store) *similar.Service {
 		rng := rand.New(rand.NewPCG(42, 7))
-		return similar.New(store, func(...string) {}, rng.Float64)
+		return similar.New(store, func() bool { return true }, func(...string) {}, rng.Float64)
 	}
 }
 

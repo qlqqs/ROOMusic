@@ -5,6 +5,7 @@
     "sonic": {
       "analyzed": 0,
       "failed": 0,
+      "remaining_seconds": null,
       "state": "unavailable",
       "total": 9
     },

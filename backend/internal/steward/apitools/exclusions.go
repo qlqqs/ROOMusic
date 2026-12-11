@@ -12,6 +12,8 @@ import (
 var Exclusions = map[string]string{
 	"GET /api/v1/me/daily-mix":                          "本人概览加载每日推荐",
 	"POST /api/v1/me/daily-mix/refresh":                 "换一批由本人在推荐卡片操作",
+	"GET /api/v1/admin/audio-analysis/settings":         "音频分析设置由管理员在设置页查看",
+	"PUT /api/v1/admin/audio-analysis/settings":         "音频分析设置由管理员在设置页修改",
 	"GET /api/v1/admin/recommendations/settings":        "推荐设置由管理员在设置页查看",
 	"PUT /api/v1/admin/recommendations/settings":        "推荐开关由管理员在设置页操作",
 	"GET /api/v1/system/backups/{name}/restore":         "备份恢复与上传由管理员在设置页操作",

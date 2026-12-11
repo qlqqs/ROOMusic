@@ -246,6 +246,11 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/admin/audio-analysis/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).analysisSettings-fm"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/admin/curation/artist-web-search",
     "handler": "github.com/qlqq/roomusic/backend/internal/curation/httpapi.(*Handlers).registerArtistMedia.(*Handlers).admin.func3"
   },
@@ -1468,6 +1473,11 @@
     "method": "POST",
     "pattern": "/api/v1/users/{id}/sessions/revoke",
     "handler": "github.com/qlqq/roomusic/backend/internal/identity/httpapi.(*Handlers).revokeUserSessions-fm"
+  },
+  {
+    "method": "PUT",
+    "pattern": "/api/v1/admin/audio-analysis/settings",
+    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).analysisSettings-fm"
   },
   {
     "method": "PUT",

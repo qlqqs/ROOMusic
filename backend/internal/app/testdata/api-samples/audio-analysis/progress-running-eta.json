@@ -1,0 +1,16 @@
+{
+  "body": {
+    "analyzed": 9,
+    "failed": 1,
+    "sonic": {
+      "analyzed": 9,
+      "failed": 1,
+      "remaining_seconds": 240,
+      "state": "running",
+      "total": 12
+    },
+    "state": "running",
+    "total": 12
+  },
+  "status": 200
+}

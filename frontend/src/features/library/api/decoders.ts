@@ -345,13 +345,15 @@ export const decodeFolderListing = d.defineDecoder(folderListingDecoder);
 export type FolderListingDTO = d.Infer<typeof folderListingDecoder>;
 
 // 后台音频分析的进度（所有登录用户）：analyzed、failed 都是 total 口径里当前有效的计数。
-// unavailable 是分析没有运行（ffmpeg 不可用或开关关闭），计数照常返回。
-export const analysisStates = ["running", "waiting_for_scan", "idle", "unavailable"] as const;
-const analysisCountsDecoder = d.object({
+// unavailable 是分析没有运行（ffmpeg 不可用或开关关闭），计数照常返回；paused 是管理员暂停了全库声音分析（正在播放与队列里的曲目照常分析）。
+export const analysisStates = ["running", "waiting_for_scan", "idle", "paused", "unavailable"] as const;
+// remaining_seconds 是按最近一小时的速度估计的剩余秒数，只在分析进行中且数据足够时有值。
+const sonicCountsDecoder = d.object({
   total: d.integer({ min: 0 }),
   analyzed: d.integer({ min: 0 }),
   failed: d.integer({ min: 0 }),
   state: d.oneOf(analysisStates),
+  remaining_seconds: d.nullable(d.integer({ min: 0 })),
 });
 // sonic 是声音相似分析（相似曲目、自动续播所用的向量），与响度分析同一批曲目、同一口径；unavailable 时相似功能整体不可用，入口隐藏。
 const analysisProgressDecoder = d.object({
@@ -359,10 +361,24 @@ const analysisProgressDecoder = d.object({
   analyzed: d.integer({ min: 0 }),
   failed: d.integer({ min: 0 }),
   state: d.oneOf(analysisStates),
-  sonic: analysisCountsDecoder,
+  sonic: sonicCountsDecoder,
 });
 export const decodeAnalysisProgress = d.defineDecoder(analysisProgressDecoder);
 export type AnalysisProgressDTO = d.Infer<typeof analysisProgressDecoder>;
+
+// 音频分析的管理员设置（GET/PUT /api/v1/admin/audio-analysis/settings）。
+// sonic_status：enabled 开启；disabled 关闭；deployment_off 是部署设置了 ROOMUSIC_SONIC_ANALYSIS=off；unavailable 是声音分析组件不可用。后两种不能开启。
+// sonic_paused 只在 enabled 时可能为 true；workers 是当前生效的同时分析首数（1–16），同时作用于响度与声音分析；loudness_available 为 false 时不能调整。
+export const sonicStatuses = ["enabled", "disabled", "deployment_off", "unavailable"] as const;
+const audioAnalysisSettingsDecoder = d.object({
+  sonic_status: d.oneOf(sonicStatuses),
+  sonic_paused: d.boolean(),
+  workers: d.integer({ min: 1, max: 16 }),
+  loudness_available: d.boolean(),
+});
+export const decodeAudioAnalysisSettings = d.defineDecoder(audioAnalysisSettingsDecoder);
+export type AudioAnalysisSettingsDTO = d.Infer<typeof audioAnalysisSettingsDecoder>;
+export type AudioAnalysisSettingsPatch = { sonic_enabled?: boolean; sonic_paused?: boolean; workers?: number };
 
 // 每天自动扫描的设置（管理员）：hour 是整点（0–23），时区由服务器配置决定，界面不显示。
 const scanScheduleDecoder = d.object({

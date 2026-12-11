@@ -1,15 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import type { AnalysisProgressDTO } from "../features/library/api/decoders";
 import { sampleBody } from "../test/api-samples";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
-type AnalysisCounts = { total: number; analyzed: number; failed: number; state: "running" | "waiting_for_scan" | "idle" | "unavailable" };
-type AnalysisProgress = AnalysisCounts & { sonic: AnalysisCounts };
 /** 进度里的 sonic 只决定相似入口，概览只读顶层合并计数。 */
-const sonicIdle: AnalysisCounts = { total: 10, analyzed: 10, failed: 0, state: "idle" };
+const sonicIdle: AnalysisProgressDTO["sonic"] = { total: 10, analyzed: 10, failed: 0, state: "idle", remaining_seconds: null };
 
 function setup(role: "admin" | "user" = "admin") {
   const api = installFakeApi();
@@ -276,11 +275,12 @@ describe("概览资料库状态表", () => {
 
 describe("概览音频分析状态", () => {
   it.each([
-    { label: "running 显示已分析数与百分比", progress: { total: 10, analyzed: 3, failed: 0, state: "running", sonic: sonicIdle } as AnalysisProgress, contains: ["已分析 3 / 10 首", "30%"], missing: ["扫描结束后继续", "已完成"] },
-    { label: "等待扫描时说明扫描结束后继续", progress: { total: 10, analyzed: 3, failed: 0, state: "waiting_for_scan", sonic: sonicIdle } as AnalysisProgress, contains: ["已分析 3 / 10 首，扫描结束后继续"], missing: ["已完成"] },
-    { label: "全部完成显示已完成", progress: { total: 10, analyzed: 10, failed: 0, state: "idle", sonic: sonicIdle } as AnalysisProgress, contains: ["已完成", "已分析 10 首"], missing: ["10 / 10"] },
-    { label: "失败曲目显示无法分析数量", progress: { total: 10, analyzed: 7, failed: 2, state: "idle", sonic: sonicIdle } as AnalysisProgress, contains: ["已分析 7 / 10 首，2 首无法分析", "70%"], missing: ["已完成"] },
-    { label: "unavailable 显示未运行", progress: sampleBody("audio-analysis/progress") as AnalysisProgress, contains: ["未运行"], missing: ["1 / 10", "2 首无法分析"] },
+    { label: "running 显示已分析数与百分比", progress: { total: 10, analyzed: 3, failed: 0, state: "running", sonic: sonicIdle } satisfies AnalysisProgressDTO, contains: ["已分析 3 / 10 首", "30%"], missing: ["扫描结束后继续", "已完成"] },
+    { label: "等待扫描时说明扫描结束后继续", progress: { total: 10, analyzed: 3, failed: 0, state: "waiting_for_scan", sonic: sonicIdle } satisfies AnalysisProgressDTO, contains: ["已分析 3 / 10 首，扫描结束后继续"], missing: ["已完成"] },
+    { label: "全部完成显示已完成", progress: { total: 10, analyzed: 10, failed: 0, state: "idle", sonic: sonicIdle } satisfies AnalysisProgressDTO, contains: ["已完成", "已分析 10 首"], missing: ["10 / 10"] },
+    { label: "失败曲目显示无法分析数量", progress: { total: 10, analyzed: 7, failed: 2, state: "idle", sonic: sonicIdle } satisfies AnalysisProgressDTO, contains: ["已分析 7 / 10 首，2 首无法分析", "70%"], missing: ["已完成"] },
+    { label: "暂停显示已暂停和已分析数", progress: sampleBody("audio-analysis/progress-paused"), contains: ["已暂停", "已分析 1 / 2 首"], missing: ["50%", "已完成"] },
+    { label: "unavailable 显示未运行", progress: sampleBody("audio-analysis/progress"), contains: ["未运行"], missing: ["1 / 10", "2 首无法分析"] },
   ])("$label", async ({ progress, contains, missing }) => {
     const api = setup("user");
     api.on("GET", "/api/v1/audio-analysis/progress", () => jsonResponse(200, progress));

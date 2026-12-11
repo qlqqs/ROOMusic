@@ -81,12 +81,17 @@ func (s *Service) SetEnabled(ctx context.Context, enabled bool) (Settings, error
 		return Settings{}, err
 	}
 	if enabled {
-		select {
-		case s.wake <- struct{}{}:
-		default:
-		}
+		s.Wake()
 	}
 	return settings, nil
+}
+
+// Wake 让调度器按最新的声音分析和每日推荐设置重新检查。
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 }
 
 type Mix struct {

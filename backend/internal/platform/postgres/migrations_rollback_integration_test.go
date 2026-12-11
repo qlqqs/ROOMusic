@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	182: `UPDATE audio_analysis_settings SET sonic_enabled=true,sonic_paused=true,workers=3 WHERE id=1;`,
 	174: `INSERT INTO play_skips(user_id,track_id,played_seconds)
  SELECT u.id,t.id,7.25 FROM users u CROSS JOIN tracks t;`,
 	175: `UPDATE recommendation_settings SET daily_mix_enabled=true;

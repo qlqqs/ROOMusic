@@ -44,6 +44,7 @@ type TrackAnalysisProgress struct {
 	Total, Analyzed, Failed          int64
 	SonicAnalyzed, SonicFailed       int64
 	CombinedAnalyzed, CombinedFailed int64
+	SonicRemainingSeconds            *int64
 }
 
 type TrackAnalysisWaveform struct {
@@ -205,7 +206,7 @@ func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, model stri
 }
 
 // AnalysisProgress 在同一数据库快照中统计两种分析各自的进度及合并进度。
-func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string, tagsVersion int16) (TrackAnalysisProgress, error) {
+func (s *Store) AnalysisProgress(ctx context.Context, version int16, model string, tagsVersion int16, estimateSonic bool) (TrackAnalysisProgress, error) {
 	var result TrackAnalysisProgress
 	err := s.database.QueryRowContext(ctx, `WITH track_status AS (
  SELECT a.status='done' AS loudness_done,
@@ -216,16 +217,24 @@ func (s *Store) AnalysisProgress(ctx context.Context, version int16, model strin
  LEFT JOIN track_analyses a ON a.track_id=t.id AND a.analyzer_version=$1 AND `+analysisSnapshotSQL("a", "t")+`
  LEFT JOIN track_embeddings e ON e.track_id=t.id AND e.model=$2 AND `+analysisSnapshotSQL("e", "t")+`
  WHERE `+analysisEligibleSQL+`
- ) SELECT COUNT(*),
- COUNT(*) FILTER (WHERE loudness_done),
- COUNT(*) FILTER (WHERE loudness_failed),
- COUNT(*) FILTER (WHERE sonic_done),
- COUNT(*) FILTER (WHERE sonic_failed),
- COUNT(*) FILTER (WHERE loudness_done AND sonic_done),
+ ), counts AS (
+ SELECT COUNT(*) AS total,
+ COUNT(*) FILTER (WHERE loudness_done) AS analyzed,
+ COUNT(*) FILTER (WHERE loudness_failed) AS failed,
+ COUNT(*) FILTER (WHERE sonic_done) AS sonic_analyzed,
+ COUNT(*) FILTER (WHERE sonic_failed) AS sonic_failed,
+ COUNT(*) FILTER (WHERE loudness_done AND sonic_done) AS combined_analyzed,
  COUNT(*) FILTER (WHERE (loudness_done OR loudness_failed) AND (sonic_done OR sonic_failed)
-  AND (loudness_failed OR sonic_failed))
- FROM track_status`, version, model, tagsVersion).Scan(&result.Total, &result.Analyzed, &result.Failed,
-		&result.SonicAnalyzed, &result.SonicFailed, &result.CombinedAnalyzed, &result.CombinedFailed)
+  AND (loudness_failed OR sonic_failed)) AS combined_failed
+ FROM track_status
+ ) SELECT counts.*, CASE WHEN $4 THEN (
+ SELECT CEIL((counts.total - counts.sonic_analyzed - counts.sonic_failed)
+  * EXTRACT(EPOCH FROM NOW() - MIN(e.analyzed_at)) / COUNT(*))::bigint
+ FROM track_embeddings e
+ WHERE e.model=$2 AND e.analyzed_at BETWEEN NOW()-INTERVAL '60 minutes' AND NOW()
+ HAVING COUNT(*) >= 10
+ ) END FROM counts`, version, model, tagsVersion, estimateSonic).Scan(&result.Total, &result.Analyzed, &result.Failed,
+		&result.SonicAnalyzed, &result.SonicFailed, &result.CombinedAnalyzed, &result.CombinedFailed, &result.SonicRemainingSeconds)
 	if err != nil {
 		return TrackAnalysisProgress{}, fmt.Errorf("read analysis progress: %w", err)
 	}

@@ -59,8 +59,7 @@ func (s *Service) generateActive(ctx context.Context, now time.Time, logger *slo
 		return err
 	}
 	if !settings.Available {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM personal_playlists WHERE system_kind='daily_mix'`)
-		return err
+		return s.removeUnavailablePlaylists(ctx)
 	}
 	date := now.Format(time.DateOnly)
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM daily_mixes WHERE mix_date < $1::date-7`, date); err != nil {
@@ -109,4 +108,22 @@ func (s *Service) generateActive(ctx context.Context, now time.Time, logger *slo
 		}
 	}
 	return nil
+}
+
+// 等待已在生成的每日推荐提交，再清理系统歌单；当天的推荐记录仍可用于恢复。
+func (s *Service) removeUnavailablePlaylists(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM recommendation_settings WHERE id=1 FOR UPDATE`); err != nil {
+		return err
+	}
+	if !s.sonic.Available() {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM personal_playlists WHERE system_kind='daily_mix'`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

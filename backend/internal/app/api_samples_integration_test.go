@@ -1166,7 +1166,6 @@ func recordAudioAnalysisSamples(t *testing.T, application *integrationTestApplic
 	samples.record("tracks/analysis-done", call(http.MethodGet, "/api/v1/tracks/"+doneID+"/analysis", nil, admin), http.StatusOK)
 	samples.record("tracks/analysis-pending", call(http.MethodGet, "/api/v1/tracks/"+pendingCandidate.TrackID+"/analysis", nil, admin), http.StatusOK)
 	samples.record("tracks/analysis-failed", call(http.MethodGet, "/api/v1/tracks/"+failedCandidate.TrackID+"/analysis", nil, admin), http.StatusOK)
-	samples.record("audio-analysis/progress", call(http.MethodGet, "/api/v1/audio-analysis/progress", nil, admin), http.StatusOK)
 }
 
 // apiSampleCall 是样本测试里发请求的闭包：带固定的请求 ID，把响应交给记录器。
@@ -1943,6 +1942,12 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	if name == "audio-analysis/progress.json" || name == "audio-analysis/progress-running-eta.json" {
+		return recorder.scope == audioAnalysisProgressSamples
+	}
+	if strings.HasPrefix(name, "audio-analysis/settings-") || name == "audio-analysis/progress-paused.json" {
+		return recorder.scope == audioAnalysisSamples
+	}
 	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos"} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
@@ -2029,6 +2034,17 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 
 // 两套独立样本加入后，比较和重写都必须使用相同的所有权边界。
 func TestAPISampleRecorderOwnership(t *testing.T) {
+	for _, name := range []string{"audio-analysis/settings-enabled.json", "audio-analysis/settings-error-sonic-disabled.json", "audio-analysis/progress-paused.json"} {
+		if !(&apiSampleRecorder{scope: audioAnalysisSamples}).ownsSample(name) || (&apiSampleRecorder{}).ownsSample(name) {
+			t.Errorf("音频分析设置样本的所有权错误：%s", name)
+		}
+	}
+	for _, name := range []string{"audio-analysis/progress.json", "audio-analysis/progress-running-eta.json"} {
+		if !(&apiSampleRecorder{scope: audioAnalysisProgressSamples}).ownsSample(name) ||
+			(&apiSampleRecorder{scope: audioAnalysisSamples}).ownsSample(name) || (&apiSampleRecorder{}).ownsSample(name) {
+			t.Errorf("音频分析进度样本的所有权错误：%s", name)
+		}
+	}
 	order := sourceOrderSamples + "/default.json"
 	if !(&apiSampleRecorder{scope: sourceOrderSamples}).ownsSample(order) ||
 		(&apiSampleRecorder{}).ownsSample(order) ||

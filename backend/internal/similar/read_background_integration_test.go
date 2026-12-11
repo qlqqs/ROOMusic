@@ -65,7 +65,7 @@ func TestPostgreSQLSimilarReadVersionAndReload(t *testing.T) {
 	addVector(seed, 0)
 	addVector(original, 0)
 	addVector(alternate, 0)
-	service := New(catalog.NewStore(db), func(...string) {}, func() float64 { return 0 })
+	service := New(catalog.NewStore(db), func() bool { return true }, func(...string) {}, func() float64 { return 0 })
 	query := func(ctx context.Context) []string {
 		t.Helper()
 		got, err := service.WeightedTracks(ctx, []WeightedTrack{{ID: seed, Weight: 1}}, []string{seed}, 10)

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "sonic_unavailable",
+      "message": "当前无法开启声音分析。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

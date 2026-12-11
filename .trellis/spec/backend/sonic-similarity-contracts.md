@@ -69,7 +69,7 @@ func (s *Service) TrackTags(ctx context.Context, id string) (map[string]float64,
 | 401 | `unauthorized` | 未登录 |
 | 404 | `not_found` | 找不到指定类型的起点 |
 | 409 | `sonic_pending` | 起点尚无可用向量，已走优先调度分支 |
-| 503 | `sonic_unavailable` | 声音分析不可用 |
+| 503 | `sonic_unavailable` | 声音分析不可用（`sonic_status` 不是 `enabled`，见[运行时设置](./audio-analysis-contracts.md#运行时设置)；暂停时仍可用） |
 | 503 | `database_unavailable` | 索引、目录或摘要加载失败 |
 
 ## 5. Subsonic 与管家

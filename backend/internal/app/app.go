@@ -237,6 +237,16 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		assembly.diagnosticLogs = diagnostics.NewLogRing()
 		logger = slog.New(diagnostics.NewHandler(logger.Handler(), assembly.diagnosticLogs))
 	}
+	sonicAnalyzer := openSonicAnalysis(lifecycle, settings, database != nil, assembly.analysis, logger)
+	analysisSettings := playback.NewAnalysisSettings(database, playback.AnalysisDeployment{
+		SonicAllowed: settings.SonicAnalysis, SonicReady: sonicAnalyzer != nil,
+		LoudnessAvailable: database != nil && assembly.analysis != nil, WorkersFromEnv: settings.AnalysisWorkers,
+	})
+	if database != nil {
+		if err := analysisSettings.Load(lifecycle); err != nil {
+			return nil, err
+		}
+	}
 	var guard *identity.Guard
 	switch settings.OriginMode {
 	case config.OriginModeAllowList:
@@ -503,10 +513,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
-	sonicAnalyzer := openSonicAnalysis(lifecycle, settings, database != nil, assembly.analysis, logger)
 	if database != nil && assembly.analysis != nil {
 		analysisWorker = playback.NewAnalysisWorker(database, settings.ReservedLibraryPaths(), assembly.analysis,
-			scanRunning, settings.AnalysisWorkers, playback.AnalysisPriorityQueue(zonesService.UpcomingTrackIDs), logger)
+			scanRunning, analysisSettings, playback.AnalysisPriorityQueue(zonesService.UpcomingTrackIDs), logger)
 		if sonicAnalyzer != nil {
 			analysisWorker.WithSonic(sonicAnalyzer)
 		}
@@ -518,7 +527,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if sonicAnalyzer != nil {
 		prioritize = analysisWorker.Prioritize
 	}
-	similarService := similar.New(catalogStore, prioritize, nil)
+	similarService := similar.New(catalogStore, analysisSettings.SonicAvailable, prioritize, nil)
 	if assembly.similarService != nil {
 		similarService = assembly.similarService(catalogStore)
 	}
@@ -527,6 +536,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	similarapi.Register(mux, guard, catalogStore, similarService)
 	recommendations := recommend.New(database, similarService, settings.Backup.Location, assembly.recommendationClock)
+	analysisSettings.OnAvailabilityChange(recommendations.Wake)
 	recommendapi.Register(mux, guard, recommendations)
 	recommendationDone := make(chan struct{})
 	if database != nil && lifecycle != nil {
@@ -598,7 +608,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
 	curationHandlers.Register(mux)
 	playbackapi.New(guard, playbackService, lifecycle, logger, playbackapi.Options{
-		AnalysisProgress: progress,
+		AnalysisProgress: progress, AnalysisSettings: analysisSettings,
 	}).Register(mux)
 	listeningapi.New(guard, listeningService).Register(mux)
 	scrobblingapi.Register(mux, guard, scrobbleService)
