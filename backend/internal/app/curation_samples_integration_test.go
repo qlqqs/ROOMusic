@@ -31,9 +31,8 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 		r := f.application.request(t, method, path, body, &f.admin, idempotencyHeader(uuid.New()))
 		samples.record(name, r, 200)
 	}
-	record("curation/settings-disabled", "GET", curationBase+"/settings", nil)
 	record("curation/sources", "GET", curationBase+"/sources", nil)
-	record("curation/settings-enabled", "PUT", curationBase+"/settings", map[string]bool{"enabled": true})
+	f.enable(t)
 	record("curation/source-updated", "PUT", curationBase+"/sources/musicbrainz", map[string]bool{"enabled": false})
 	const sampleKey = "synthetic-application-key-4321"
 	samples.forbid(sampleKey)
@@ -57,14 +56,14 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	record("curation/suppressions", "GET", curationBase+"/suppressions?release_id="+f.b, nil)
 	record("curation/batches", "GET", curationBase+"/batches", nil)
 	record("curation/batch", "GET", curationBase+"/batches/"+batch, nil)
-	record("curation/settings-paused", "PUT", curationBase+"/settings", map[string]any{"paused": true, "max_request_tokens": 240000})
+	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings", map[string]any{"paused": true, "max_request_tokens": 240000}, &f.admin, nil), http.StatusOK)
 	ctx := t.Context()
 	requireCurationOK(t, curation.SaveWorkState(ctx, f.application.database, curation.WorkState{
 		Subject: "release", TargetID: f.b, Status: "conflict", RuleVersion: program.MatchRuleVersion, InputDigest: "sample",
 	}))
 	record("curation/progress", "GET", curationBase+"/progress", nil)
 
-	record("curation/settings-model", "PUT", curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil})
+	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil}, &f.admin, nil), http.StatusOK)
 	store := runtime.NewStore(f.application.database)
 	c, err := store.CreateCurationConversation(ctx, f.admin.id, "自动整理合成样例", "sample-model")
 	if err != nil {

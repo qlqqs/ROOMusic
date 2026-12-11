@@ -531,6 +531,7 @@ type AnalysisCounts struct {
 
 type AnalysisProgressProvider interface {
 	LoadProgress(context.Context) (AnalysisProgress, error)
+	LoadQueueProgress(context.Context) (AnalysisProgress, AnalysisCounts, error)
 }
 
 type analysisProgressProvider struct {
@@ -545,10 +546,20 @@ func NewAnalysisProgressProvider(database catalog.Queryer, version int16, worker
 }
 
 func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisProgress, error) {
+	progress, _, err := p.LoadQueueProgress(ctx)
+	return progress, err
+}
+
+// LoadQueueProgress 同时返回独立的响度计数，沿用同一次查询的快照。
+func (p *analysisProgressProvider) LoadQueueProgress(ctx context.Context) (AnalysisProgress, AnalysisCounts, error) {
 	state, sonicState := "unavailable", "unavailable"
+	loudnessState := "unavailable"
 	if w := p.worker; w != nil {
 		settings := w.settings.Settings()
 		state = w.State()
+		if settings.LoudnessAvailable {
+			loudnessState = state
+		}
 		if settings.SonicStatus == "enabled" {
 			sonicState = state
 			if settings.SonicPaused && !w.priorityEmbeddingRunning() {
@@ -558,8 +569,9 @@ func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisPr
 	}
 	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model, sonic.TagsVersion, sonicState == "running")
 	if err != nil {
-		return AnalysisProgress{}, err
+		return AnalysisProgress{}, AnalysisCounts{}, err
 	}
+	loudness := AnalysisCounts{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: loudnessState}
 	analyzed, failed := counts.Analyzed, counts.Failed
 	if sonicState != "unavailable" {
 		analyzed, failed = counts.CombinedAnalyzed, counts.CombinedFailed
@@ -573,7 +585,7 @@ func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisPr
 			AnalysisCounts:   AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
 			RemainingSeconds: counts.SonicRemainingSeconds,
 		},
-	}, nil
+	}, loudness, nil
 }
 
 func (w *AnalysisWorker) priorityEmbeddingRunning() bool {

@@ -327,10 +327,16 @@ type CorrectionClaim struct {
 }
 
 func (w *Writer) ReadyCorrections(ctx context.Context, now time.Time, occupied []string) ([]CorrectionClaim, error) {
+	return w.ReadyCorrectionClaims(ctx, now, occupied, true)
+}
+
+// 单张手动重试在等待行保留请求时间，全库重做的请求时间只在已完成行上。
+func (w *Writer) ReadyCorrectionClaims(ctx context.Context, now time.Time, occupied []string, automatic bool) ([]CorrectionClaim, error) {
 	rows, err := w.db.QueryContext(ctx, `SELECT directory_key,source_digest,to_json(release_ids) FROM curation_correction_scopes
- WHERE `+correctionReady+` AND (SELECT correction_pause IS NULL FROM curation_model_state WHERE id) AND (next_attempt_at IS NULL OR next_attempt_at<=$1) AND NOT EXISTS(
+ WHERE `+correctionReady+` AND ($3 OR (status='waiting' AND redo_requested_at IS NOT NULL))
+ AND (SELECT correction_pause IS NULL FROM curation_model_state WHERE id) AND (next_attempt_at IS NULL OR next_attempt_at<=$1) AND NOT EXISTS(
  SELECT FROM unnest(release_ids) member(id) WHERE 'release/'||id::text=ANY($2::text[]) OR NOT EXISTS(SELECT FROM curation_stable_releases s WHERE s.id=member.id))
- ORDER BY (status='done'),next_attempt_at NULLS FIRST,directory_key LIMIT 8`, now, occupied)
+ ORDER BY (status='done'),next_attempt_at NULLS FIRST,directory_key LIMIT 8`, now, occupied, automatic)
 	if err != nil {
 		return nil, err
 	}

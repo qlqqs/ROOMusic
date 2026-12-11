@@ -121,7 +121,7 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 		}
 	}
 	if kind == "" || kind == Rejudge {
-		claims, err := s.writer.ReadyCorrections(ctx, now, occupied)
+		claims, err := s.writer.ReadyCorrectionClaims(ctx, now, occupied, progress.allows(Correction))
 		if err != nil {
 			return nil, err
 		}

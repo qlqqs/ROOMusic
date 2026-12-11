@@ -19,6 +19,7 @@ type schedulingConditions struct {
 	budget          int64
 	modelBusy       bool
 	correctionsOnly bool
+	settings        curation.Settings
 }
 
 // 按待定项目标检查来源。没有注册网络搜索的调度器仍可处理发行项。
@@ -68,8 +69,11 @@ func (s *Scheduler) targetSources(ctx context.Context, p *schedulingConditions) 
 
 func (p schedulingConditions) allows(kind TaskKind) bool {
 	switch kind {
-	case SelectCandidate:
-		return slices.Contains(p.sources, "musicbrainz")
+	case SelectCandidate, VerifyEvidence, Rejudge:
+		return p.settings.JudgementEnabled && !p.settings.JudgementPaused &&
+			(kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz"))
+	case Correction:
+		return p.settings.CorrectionEnabled && !p.settings.CorrectionPaused
 	case ArtistWeb:
 		return slices.Contains(p.sources, "web_search")
 	default:
@@ -89,6 +93,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		return p, "", err
 	}
 	p.Model, p.DailyTokenLimit = settings.Model, settings.DailyTokenLimit
+	p.settings = settings
 	p.Concurrency = settings.ModelConcurrency
 	now := s.options.Now()
 	if checkBudget {

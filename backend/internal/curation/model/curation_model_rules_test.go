@@ -207,7 +207,7 @@ func (d correctionUsageDB) QueryContext(_ context.Context, query string, _ []dri
 	var values []driver.Value
 	switch {
 	case strings.Contains(query, "FROM curation_settings"):
-		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), int64(1)}
+		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), int64(1), true, false, true, false}
 	case strings.HasPrefix(query, "SELECT username FROM users"):
 		values = []driver.Value{"synthetic-admin"}
 	case strings.HasPrefix(query, "SELECT EXISTS (SELECT 1 FROM users"):

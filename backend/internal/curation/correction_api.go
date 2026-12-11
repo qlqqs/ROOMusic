@@ -167,7 +167,8 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 				return nil, err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL,attempts=0,last_error=NULL,next_attempt_at=NULL,redo_requested_at=NULL
+		res, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',run_id=NULL,claimed_at=NULL,attempts=0,last_error=NULL,next_attempt_at=NULL,
+ redo_requested_at=CASE WHEN $1<>'' THEN clock_timestamp() END
  WHERE ($1='' AND status='shelved') OR nullif($1,'')::uuid=ANY(release_ids)`, release)
 		if err != nil {
 			return nil, err

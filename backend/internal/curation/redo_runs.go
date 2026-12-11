@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,6 +130,14 @@ func currentRedo(ctx context.Context, q operations.Queryer, activeOnly bool) (*a
 
 func (row *redoRow) localized(ctx context.Context) *apicontract.RedoRun {
 	run := row.RedoRun
+	run.Stages = slices.Clone(row.Stages)
+	for i := range run.Stages {
+		stage := &run.Stages[i]
+		if i18n.FromContext(ctx) == i18n.En && stage.ReasonEn != "" {
+			stage.Reason = stage.ReasonEn
+		}
+		stage.ReasonEn = ""
+	}
 	if i18n.FromContext(ctx) == i18n.En && row.reasonEn != nil {
 		run.Reason = row.reasonEn
 	}

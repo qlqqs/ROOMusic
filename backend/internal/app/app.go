@@ -566,14 +566,13 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
+	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
+	assembly.program.ConfirmScan = libraryService.StartCurationConfirmation
+	assembly.program.RefreshMatchNames = matcher.RefreshMatchNames
+	programWorker := program.NewWorker(database, curationWriter, sourceGate, scanRunning, logger, assembly.program)
 	if database != nil && !assembly.disableProgram {
-		assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
-		assembly.program.ConfirmScan = libraryService.StartCurationConfirmation
-
-		assembly.program.RefreshMatchNames = matcher.RefreshMatchNames
-		worker := program.NewWorker(database, curationWriter, sourceGate, scanRunning, logger, assembly.program)
-		programStatus = worker
-		go func() { defer close(programDone); worker.Run(lifecycle) }()
+		programStatus = programWorker
+		go func() { defer close(programDone); programWorker.Run(lifecycle) }()
 	} else {
 		close(programDone)
 	}
@@ -607,6 +606,8 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
 	curationHandlers.Register(mux)
+	background := backgroundQueues{guard: guard, writer: curationWriter, program: programWorker, model: scheduler, analysis: progress}
+	mux.HandleFunc("GET /api/v1/admin/background/queues", background.serve)
 	playbackapi.New(guard, playbackService, lifecycle, logger, playbackapi.Options{
 		AnalysisProgress: progress, AnalysisSettings: analysisSettings,
 	}).Register(mux)

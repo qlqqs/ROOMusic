@@ -1,0 +1,110 @@
+package app
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/curation/model"
+)
+
+func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
+	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{Now: newProgramClock().options().Now}))
+	samples := newAPISampleRecorder(t, f.application)
+	samples.scope = "background"
+	samples.forbid(f.admin.token)
+	const path = "/api/v1/admin/background/queues"
+	read := func(sample string) map[string]backgroundQueue {
+		t.Helper()
+		response := f.application.request(t, http.MethodGet, path, nil, &f.admin, nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("GET %s HTTP %d %s", path, response.Code, response.Body)
+		}
+		var body struct{ Items []map[string]json.RawMessage }
+		requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+		wantIDs := []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "local", "correction", "judgement", "artist_web", "sonic", "loudness"}
+		var gotIDs []string
+		rows := make(map[string]backgroundQueue, len(wantIDs))
+		for _, item := range body.Items {
+			for _, key := range []string{"id", "state", "reason", "remaining", "eta_seconds", "retry_at"} {
+				if _, exists := item[key]; !exists {
+					t.Errorf("队列行缺少 %q 字段：%v", key, item)
+				}
+			}
+			var row backgroundQueue
+			encoded, err := json.Marshal(item)
+			requireCurationOK(t, err)
+			requireCurationOK(t, json.Unmarshal(encoded, &row))
+			gotIDs = append(gotIDs, row.ID)
+			rows[row.ID] = row
+			if row.Remaining < 0 || row.ETASeconds != nil && (row.State != "running" || *row.ETASeconds < 0) ||
+				row.RetryAt != nil && row.State != "waiting" && row.State != "paused" {
+				t.Errorf("队列进度字段不符合合同：%s", encoded)
+			}
+		}
+		if !slices.Equal(gotIDs, wantIDs) {
+			t.Fatalf("队列顺序 = %v，期望 %v", gotIDs, wantIDs)
+		}
+		if sample != "" {
+			samples.record("background/queues-"+sample, response, http.StatusOK)
+		}
+		return rows
+	}
+	fresh := read("fresh")
+	for _, id := range []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "local", "correction", "judgement"} {
+		requireBackgroundState(t, fresh[id], "disabled", "curation_off")
+	}
+	requireBackgroundState(t, fresh["sonic"], "disabled", "sonic_off")
+	listener := f.application.createUser(t, "user")
+	response := f.application.request(t, http.MethodGet, path, nil, &listener, nil)
+	if response.Code != http.StatusForbidden {
+		t.Errorf("成员读取后台队列 HTTP %d，期望 403", response.Code)
+	}
+	f.enable(t)
+	requireBackgroundState(t, read("model-missing")["correction"], "unconfigured", "model_missing")
+	f.configure(t, &f.admin)
+	requireBackgroundState(t, read("")["correction"], "disabled", "layer_off")
+
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": true, "judgement_enabled": true})
+	requireBackgroundState(t, read("")["correction"], "done", "")
+	releases := schedulerCorrectionScopes(t, f, 3)
+	// 超过一小时的完成记录不计入估速。
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',finished_at=now()-interval '2 hours' WHERE $1=ANY(release_ids)`, releases[0])
+	withoutETA := read("")["correction"]
+	requireBackgroundState(t, withoutETA, "running", "")
+	if withoutETA.Remaining != 2 || withoutETA.ETASeconds != nil {
+		t.Errorf("修正剩余=%d ETA=%v，期望 2 和 null", withoutETA.Remaining, withoutETA.ETASeconds)
+	}
+	mustExec(t, f.application, `UPDATE curation_correction_scopes SET finished_at=now()-interval '30 minutes' WHERE $1=ANY(release_ids)`, releases[0])
+	retry := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, curation.WorkState{
+		Subject: "release", TargetID: releases[0], RuleVersion: 1, InputDigest: "fixture",
+		Status: "try_later", NextAttemptAt: &retry, Result: json.RawMessage(`{"retry":{"source":"musicbrainz","reason":"invalid_response"}}`),
+	}))
+	mustExec(t, f.application, `UPDATE curation_work_states SET queue_release_id=target_id, needs_work=false WHERE subject='release' AND target_id=$1`, releases[0])
+	running := read("running")
+	correction := running["correction"]
+	requireBackgroundState(t, correction, "running", "")
+	if correction.Remaining != 2 || correction.ETASeconds == nil || *correction.ETASeconds != 7200 {
+		t.Errorf("修正剩余=%d ETA=%v，期望 2 和 7200", correction.Remaining, correction.ETASeconds)
+	}
+	hasRetry := false
+	for _, row := range running {
+		hasRetry = hasRetry || row.RetryAt != nil
+	}
+	if !hasRetry {
+		t.Error("运行中样本缺少带重试时间的队列")
+	}
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_paused": true})
+	requireBackgroundState(t, read("")["correction"], "paused", "layer_paused")
+	mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause='correction_rejections' WHERE id`)
+	requireBackgroundState(t, read("correction-auto-paused")["correction"], "auto_paused", "correction_rejections")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"paused": true})
+	requireBackgroundState(t, read("")["correction"], "paused", "curation_paused")
+	mustExec(t, f.application, `UPDATE curation_settings SET enabled_by=$1 WHERE id=1`, listener.id)
+	requireBackgroundState(t, read("enabler-unavailable")["correction"], "stopped", "enabler_unavailable")
+	samples.finish()
+}

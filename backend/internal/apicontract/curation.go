@@ -93,6 +93,8 @@ const (
 )
 
 type RedoStage struct {
+	Reason    string `json:"reason,omitempty"`
+	ReasonEn  string `json:"reason_en,omitempty"`
 	Name      string `json:"name"`
 	State     string `json:"state"`
 	Remaining *int   `json:"remaining"`
