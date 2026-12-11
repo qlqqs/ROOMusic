@@ -574,3 +574,41 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Next Steps
 
 - task/local-scope-keys-index 合入时改号 0186（已告知其会话）；本地 main 未推送
+
+
+## Session 137: 本地整理范围按预存分组键查相连专辑
+<!-- trellis-session: v=2 fp=1a3ae2f63ec2fe26 -->
+
+**Date**: 2026-12-11
+**Task**: 本地整理范围按预存分组键查相连专辑
+**Branch**: `task/local-scope-keys-index`
+
+### Summary
+
+预存本地分组键（迁移 0186）、标脏触发器与后台分页刷新；平铺 1 万张单张读取 737→56 ms，每批投影 2639→175 ms；重扫写入约慢 4%
+
+### Main Changes
+
+- local_scope_keys/state/dirty/version 四表与触发器；indexedLocalGroups 迭代求连通；队列工人分页刷新
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1ff03ac1` | test(curation): 规模诊断补 1 万张平铺变体，新增扫描写入吞吐诊断 |
+| `bfe97fc7` | feat(db): 本地整理分组键派生表与标脏触发器（0185） |
+| `1ba172a2` | perf(curation): 本地整理范围按预存分组键迭代求连通，后台分页刷新脏发行 |
+| `32626373` | test(curation): 预存分组键随机变更对照、刷新代次与版本用例；规模诊断测量前清空脏队列 |
+| `13ef8dda` | Merge main into task/local-scope-keys-index；本地整理分组键迁移改号为 0186 |
+
+### Testing
+
+- [OK] 随机变更对照 241 步、刷新代次与版本用例；迁移往返、管家只读、样本、依赖门禁、五包单测、前端契约；library 207 集成用例
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 未推送；推送前先跑分支 CI；发版写升级注意（0183 重写待办表、0186 首次启动全部标脏，刷新完成前读取不提速）

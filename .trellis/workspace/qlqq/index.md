@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 136
+- **Total Sessions**: 137
 - **Last Active**: 2026-12-11
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~576 | Active |
+| `journal-3.md` | ~614 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 137 | 2026-12-11 | 本地整理范围按预存分组键查相连专辑 | `1ff03ac1`, `bfe97fc7`, `1ba172a2`, `32626373`, `13ef8dda` | `task/local-scope-keys-index` |
 | 136 | 2026-12-11 | 单次最多回复与小上下文模型的修正分批 | `0778e760`, `6650abf9`, `f7b4fe35` | `task/model-context-window` |
 | 135 | 2026-12-11 | 后台处理页与模型分层开关 | `1a95279f`, `9a05ca3f`, `0db5fa5a` | `main` |
 | 134 | 2026-12-11 | 声音分析改为管理员开关，可暂停，线程数进网页 | `3a938446` | `main` |
