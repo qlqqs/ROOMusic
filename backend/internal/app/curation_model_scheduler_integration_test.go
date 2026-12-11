@@ -342,7 +342,7 @@ func TestPostgreSQLCurationModelStartsCurationConversation(t *testing.T) {
 		item := f.verification(t, target)
 		ids = append(ids, item.ID)
 	}
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	request := f.next(t, false)
 	first := f.item(t, ids[0])
 	store := runtime.NewStore(f.application.database)
@@ -471,7 +471,7 @@ func TestPostgreSQLCurationModelConcurrency(t *testing.T) {
 	f.clock = clock
 	f.configure(t, &f.admin)
 	first := f.verification(t, f.a)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	initial := f.next(t, false)
 	requireCurationRuleItems(t, initial, first.ID)
 	var queued []curation.PendingItem
@@ -559,7 +559,7 @@ func TestPostgreSQLCurationModelRulesPartialReply(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	a, b := f.verification(t, f.a), f.verification(t, f.b)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	const reason = "合成曲序证据无法区分两个候选"
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, b.ID)
@@ -698,7 +698,7 @@ func TestPostgreSQLCurationModelRulesBatch400(t *testing.T) {
 			f.configure(t, &f.admin)
 			a, b := f.verification(t, f.a), f.verification(t, f.b)
 			// 批拒绝时仍可判断当前名额是否已经释放。
-			f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+			f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 			first := f.next(t, false)
 			requireCurationRuleItems(t, first, a.ID, b.ID)
 			first.fail <- tc.failure
@@ -759,7 +759,7 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	}
 	// 两个长项的正文合计估算为 40200 个 token，单项仍有容纳系统提示和核对依据的余量。
 	const budget = 38000
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": budget, "daily_token_limit": nil})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "max_request_tokens": budget, "daily_token_limit": nil})
 	first := f.next(t, false)
 	requireCurationRuleItems(t, first, a.ID, short.ID)
 	if first.outputLimit() != 0 || len(first.Tools) != 0 {
@@ -796,7 +796,7 @@ func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	item := f.verification(t, f.a)
 	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
 		item.ID, strings.Repeat("中日한", 1800))
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "judgement_enabled": true, "model_concurrency": 1, "max_request_tokens": 1500})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "max_request_tokens": 1500})
 	schedulerWait(t, "单项仍超长，应在建会话前搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 	got := f.item(t, item.ID)
 	if got.ShelvedReason == nil || *got.ShelvedReason != "内容太长" || got.Attempts != 0 || got.EmptyCount != 0 {
@@ -827,7 +827,7 @@ func TestPostgreSQLCurationModelRulesDirectoryAndPriority(t *testing.T) {
 		mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=jsonb_build_object('directory_key','合成目录') WHERE id=$1`, p.ID)
 		directory = append(directory, p.ID)
 	}
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	wholeDirectory := f.nextModel(t, "curation-override", false)
 	requireCurationRuleItems(t, wholeDirectory, directory...)
 	wholeDirectory.complete(t)
@@ -850,7 +850,7 @@ func TestPostgreSQLCurationModelRulesTargetMutualExclusion(t *testing.T) {
 	})
 	peer := f.verification(t, f.b)
 	waiting := curationRuleVerification(t, f, "并发上限后的发行")
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 2})
 
 	a, b := f.next(t, false), f.next(t, false)
 	if strings.Contains(curationRulePrompt(t, a), peer.ID) {

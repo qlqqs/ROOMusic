@@ -72,6 +72,7 @@ func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
 	settings("layers-paused", http.MethodPut, map[string]bool{"correction_paused": true})
 
 	redo := newRedoStageFixture(t, 1, nil, nil)
+	redo.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": false, "judgement_enabled": false})
 	redo.configure(t, &redo.admin)
 	samples.forbid(redo.admin.token)
 	run := redo.startAndWaitForScan(t, apicontract.RedoKeepSettled)
@@ -109,15 +110,14 @@ func requireRedoLayerSkipped(t *testing.T, run *apicontract.RedoRun, name, reaso
 }
 
 func TestPostgreSQLRedoWaitsForPausedModelLayer(t *testing.T) {
-	for _, tc := range []struct{ layer, stage, reason string }{
-		{"correction", "corrections", "模型修正已暂停"},
-		{"judgement", "judgement", "模型判断已暂停"},
+	for _, tc := range []struct{ layer, other, stage, reason string }{
+		{"correction", "judgement", "corrections", "模型修正已暂停"},
+		{"judgement", "correction", "judgement", "模型判断已暂停"},
 	} {
 		t.Run(tc.layer, func(t *testing.T) {
 			f := newRedoStageFixture(t, 1, nil, nil)
+			f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{tc.other + "_enabled": false, tc.layer + "_paused": true})
 			f.configure(t, &f.admin)
-			f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{tc.layer + "_enabled": true})
-			f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{tc.layer + "_paused": true})
 			run := f.startAndWaitForScan(t, apicontract.RedoKeepSettled)
 			f.finishProgramPass(t, run)
 			current := waitRedoProgress(t, f.curationFixture, run.ID, "running", tc.stage, redoReason(tc.reason))
@@ -132,7 +132,7 @@ func TestPostgreSQLRedoWaitsForPausedModelLayer(t *testing.T) {
 func TestPostgreSQLManualCorrectionWithLayerOff(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
-	f.enable(t)
+	f.enableWithSettings(t, map[string]any{"correction_enabled": false, "judgement_enabled": false})
 	release := schedulerCorrectionScopes(t, f, 1)[0]
 	response := f.application.request(t, http.MethodPost, curationBase+"/releases/"+release+"/correction", nil, &f.admin, idempotencyHeader(uuid.New()))
 	requireStewardAPIStatus(t, response, http.StatusOK)
@@ -147,7 +147,7 @@ func TestPostgreSQLCorrectionLayerResumesPendingWork(t *testing.T) {
 	requireCurationOK(t, err)
 	first := schedulerCorrectionScopes(t, f, 1)[0]
 	const path = curationBase + "/settings"
-	f.update(t, http.MethodPut, path, map[string]bool{"enabled": true, "correction_enabled": true})
+	f.enableWithSettings(t, map[string]any{"judgement_enabled": false})
 	request := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, request, 1)
 	correctionMockReply(t, mock, request)

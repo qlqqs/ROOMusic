@@ -215,7 +215,7 @@ func TestPostgreSQL整理联网额度与单项额度(t *testing.T) {
 	artist := f.addArtist(t, "共享日额的艺人")
 	item := f.startArtist(t, artist)
 	q := f.next(t, false)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": 20, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"daily_token_limit": 20, "model_concurrency": 1})
 	offline := f.verification(t, f.a)
 	q.tool(t, "shelve_pending_item", map[string]string{"item_id": item.ID, "reason": "没有可靠身份候选"})
 	f.waitArtistResolution(t, item.ID, "no_result")

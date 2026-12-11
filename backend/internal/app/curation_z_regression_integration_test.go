@@ -86,6 +86,10 @@ func TestPostgreSQL整理关闭总开关后双层停止出站(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("关闭总开关返回 %d：%s", resp.Code, resp.Body)
 	}
+	settings := decodeJSONMap(t, resp)
+	if settings["enabled"] != false || settings["correction_enabled"] != true || settings["judgement_enabled"] != true {
+		t.Fatalf("关闭总开关后应保留两层的启用设置，实际为 %v", settings)
+	}
 	writeMetricSample(t, app.allowedRoot, s)
 	scanAndConfirmCuration(t, app, &admin)
 	entry := metricScannedEntry(t, app, s)

@@ -230,7 +230,7 @@ func recordModelQuotaProgressSample(t *testing.T, samples *apiSampleRecorder) {
 	queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
 		ReleaseID: f.a, Field: "title", Before: "合成原标题", After: "合成原标题甲", Structure: true,
 	})
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true, "judgement_enabled": true})
+	f.enable(t)
 	f.next(t, false).fail <- schedulerHTTPFailure{status: http.StatusPaymentRequired, code: "insufficient_balance", message: "余额不足"}
 	retry := f.clock.options().Now().Add(time.Hour)
 	model := requireCurationRulePause(t, f, "provider_quota", &retry)

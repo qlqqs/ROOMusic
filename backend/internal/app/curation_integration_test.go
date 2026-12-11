@@ -32,9 +32,24 @@ func newCurationFixture(t *testing.T, opts ...Option) *curationFixture {
 
 func (f *curationFixture) enable(t *testing.T) {
 	t.Helper()
-	if _, err := f.writer.SetSettings(t.Context(), f.admin.id, true); err != nil {
-		t.Fatal(err)
-	}
+	enableCurationForTest(t, f.writer, f.admin.id)
+}
+
+// 模拟迁移 0184 前已开启自动整理的实例。
+func enableCurationForTest(t *testing.T, writer *curation.Writer, actorID string) {
+	t.Helper()
+	enabled := true
+	_, err := writer.UpdateModelSettings(t.Context(), actorID, &enabled, nil, curation.ModelSettingsPatch{
+		CorrectionEnabled: &enabled,
+		JudgementEnabled:  &enabled,
+	})
+	requireCurationOK(t, err)
+}
+
+func enabledCurationSettings(patch map[string]any) map[string]any {
+	settings := map[string]any{"enabled": true, "correction_enabled": true, "judgement_enabled": true}
+	maps.Copy(settings, patch)
+	return settings
 }
 
 func autoIntent(value any) catalog.CorrectionIntent {

@@ -77,7 +77,7 @@ func correctionSchedulerModel(t *testing.T, f *schedulerFixture, name string) {
 
 func enableCorrectionScheduler(t *testing.T, f *schedulerFixture) {
 	t.Helper()
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true, "correction_enabled": true})
+	f.enableWithSettings(t, map[string]any{"judgement_enabled": false})
 }
 
 func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
@@ -89,8 +89,8 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	})
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{
-		"enabled": true, "correction_enabled": true, "judgement_enabled": true, "model_concurrency": 1,
+	f.enableWithSettings(t, map[string]any{
+		"model_concurrency": 1,
 	})
 	request := f.nextModel(t, "mock-model", false)
 	requireCurationRuleItems(t, request, verify)

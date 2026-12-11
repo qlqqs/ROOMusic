@@ -51,9 +51,7 @@ func b3ProgramApp(t *testing.T, tool *fingerprint.Fingerprinter, server *httptes
 
 func b3Enable(t *testing.T, app *integrationTestApplication, admin integrationTestUser) {
 	t.Helper()
-	if _, err := curation.NewWriter(app.database, app.dataDirectory, nil).SetSettings(t.Context(), admin.id, true); err != nil {
-		t.Fatal(err)
-	}
+	enableCurationForTest(t, curation.NewWriter(app.database, app.dataDirectory, nil), admin.id)
 }
 
 func b3RequireCount(t *testing.T, app *integrationTestApplication, want int, query string, args ...any) {

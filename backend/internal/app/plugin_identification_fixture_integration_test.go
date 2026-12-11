@@ -182,7 +182,7 @@ func newPluginProgramFixture(t *testing.T, upstream http.Handler, options ...Opt
 	for _, id := range []string{"musicbrainz", "coverartarchive", "lrclib"} {
 		f.enable(t, id, false)
 	}
-	f.call(t, "PUT", curationBase+"/settings", map[string]bool{"enabled": true}, 200)
+	f.call(t, "PUT", curationBase+"/settings", enabledCurationSettings(nil), 200)
 	return f
 }
 

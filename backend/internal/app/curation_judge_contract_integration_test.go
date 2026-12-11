@@ -550,7 +550,7 @@ func TestPostgreSQLJudgeArtistPairConcurrentSingleDecision(t *testing.T) {
 		title: "并行的独立发行", artist: "独立合成乐队", tracks: []string{"present"},
 	})
 	independent := f.verification(t, otherRelease)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 2})
 
 	var active, parallel schedulerRequest
 	for range 2 {
@@ -617,7 +617,7 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 	f.configure(t, &f.admin)
 	stale := judgeBatchItem(t, f, f.a)
 	omitted := judgeBatchItem(t, f, f.b)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	conversation := modelConversation(t, f.curationFixture)
 	claimed := modelClaim(t, f.curationFixture, conversation, stale)
 	omitted = modelClaim(t, f.curationFixture, conversation, omitted)

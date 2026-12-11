@@ -27,7 +27,7 @@ func TestPostgreSQLCurationModelConcurrentProviderCooldown(t *testing.T) {
 			f := newSchedulerFixture(t)
 			f.configure(t, &f.admin)
 			failed := f.verification(t, f.a)
-			f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
+			f.enableWithSettings(t, map[string]any{"model_concurrency": 2})
 			first := f.next(t, false)
 			firstConversation := f.item(t, failed.ID).ConversationID
 			active := f.verification(t, f.b)
@@ -85,7 +85,7 @@ func TestPostgreSQLCurationModelConcurrentProviderBackoff(t *testing.T) {
 			ReleaseID: release, Field: "title", Before: title, After: title + "甲", Structure: true,
 		})
 	}
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": concurrency})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": concurrency})
 	var requests [concurrency]schedulerRequest
 	for i := range requests {
 		requests[i] = f.next(t, false)
@@ -160,7 +160,7 @@ func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T)
 	f := newSchedulerFixtureWithSources(t, &testLookupGate{}, nil)
 	f.configure(t, &f.admin)
 	item := f.verification(t, f.a)
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 
 	exhaustRetries := func(request schedulerRequest, itemID string) {
 		t.Helper()
@@ -251,6 +251,11 @@ func (f *schedulerFixture) update(t *testing.T, method, path string, body any) {
 	if resp.Code != 200 {
 		t.Fatalf("%s %s HTTP %d %s", method, path, resp.Code, resp.Body)
 	}
+}
+
+func (f *schedulerFixture) enableWithSettings(t *testing.T, patch map[string]any) {
+	t.Helper()
+	f.update(t, http.MethodPut, curationBase+"/settings", enabledCurationSettings(patch))
 }
 
 func schedulerEnd(t *testing.T, sub *runtime.Subscription) runtime.EndReason {
@@ -534,7 +539,7 @@ func TestPostgreSQLCurationModelRulesInFlightReplyWhilePaused(t *testing.T) {
 	f.clock = clock
 	f.configure(t, &f.admin)
 	failed, active := f.verification(t, f.a), f.verification(t, f.b)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 2})
 	first, second := f.next(t, false), f.next(t, false)
 	if strings.Contains(curationRulePrompt(t, first), active.ID) {
 		first, second = second, first

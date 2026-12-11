@@ -132,7 +132,7 @@ func testRejudgeSelection(t *testing.T) {
 
 func testRejudgePriority(t *testing.T) {
 	f := newSchedulerFixture(t)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	_, op := historicalName(t, f.curationFixture, f.a)
 	run := uuid.New()
 	postRejudge(t, f.curationFixture, run, 0, 1)

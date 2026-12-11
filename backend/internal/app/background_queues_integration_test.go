@@ -63,10 +63,13 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	if response.Code != http.StatusForbidden {
 		t.Errorf("成员读取后台队列 HTTP %d，期望 403", response.Code)
 	}
-	f.enable(t)
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true})
 	requireBackgroundState(t, read("model-missing")["correction"], "unconfigured", "model_missing")
 	f.configure(t, &f.admin)
-	requireBackgroundState(t, read("")["correction"], "disabled", "layer_off")
+	layerOff := read("")
+	for _, id := range []string{"correction", "judgement"} {
+		requireBackgroundState(t, layerOff[id], "disabled", "layer_off")
+	}
 
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": true, "judgement_enabled": true})
 	requireBackgroundState(t, read("")["correction"], "done", "")

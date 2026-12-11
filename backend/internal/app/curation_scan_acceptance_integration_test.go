@@ -242,6 +242,11 @@ func TestPostgreSQLCurationDisabledBeforeFirstEnable(t *testing.T) {
 		f := newSchedulerFixture(t)
 		f.configure(t, &f.admin)
 		f.verification(t, f.a)
+		settings, err := f.writer.Settings(t.Context())
+		requireCurationOK(t, err)
+		if settings.Enabled || settings.CorrectionEnabled || settings.JudgementEnabled {
+			t.Fatalf("首次开启前总开关、修正和判断应均关闭，实际为 %t/%t/%t", settings.Enabled, settings.CorrectionEnabled, settings.JudgementEnabled)
+		}
 		select {
 		case q := <-f.requests:
 			t.Fatalf("首次开启前请求了模型 %s", q.Model)

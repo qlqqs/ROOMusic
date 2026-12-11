@@ -62,7 +62,7 @@ func TestPostgreSQLCurationModelDailyLimit(t *testing.T) {
 	item := f.verification(t, f.a)
 	const highInput = 120001
 	const limit = highInput + 7
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": limit, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"daily_token_limit": limit, "model_concurrency": 1})
 	first := f.next(t, false)
 	second := f.verification(t, f.b)
 	first.inputTokens = highInput
@@ -183,7 +183,7 @@ func TestPostgreSQL整理自查的摘要计入当天总额度(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	item := f.verification(t, f.a)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "daily_token_limit": 120008})
+	f.enableWithSettings(t, map[string]any{"daily_token_limit": 120008})
 	q := f.next(t, false)
 	q.inputTokens = 120001
 	q.keepName(t, item.ID, "无需工具查询")
@@ -203,7 +203,7 @@ func TestPostgreSQLCurationModelConcurrentDailyLimits(t *testing.T) {
 	configureModelWeb(t, f)
 	first := f.verification(t, f.a)
 
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 2, "daily_token_limit": 30000})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 2, "daily_token_limit": 30000})
 
 	a := f.next(t, false)
 	second := f.verification(t, f.b)
@@ -264,8 +264,8 @@ func TestPostgreSQLCurationModelRulesSharedDailyBudget(t *testing.T) {
 	// 独立艺人队列按合同直接写共享账，不需要整理会话或待定项。
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 100, 25, 0, 0))
 	a, b := f.verification(t, f.a), f.verification(t, f.b)
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{
-		"enabled": true, "daily_token_limit": 125, "model_concurrency": 1,
+	f.enableWithSettings(t, map[string]any{
+		"daily_token_limit": 125, "model_concurrency": 1,
 	})
 	nextDay := curation.NextBudgetDay(now)
 	p := requireCurationRulePause(t, f, "daily_limit", &nextDay)
@@ -313,7 +313,7 @@ func TestPostgreSQLCurationModelDailyAllowanceCannotFitInput(t *testing.T) {
 	const limit = 30000
 	now := f.clock.options().Now()
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, limit-5, 0, 0, 0))
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "daily_token_limit": limit})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "daily_token_limit": limit})
 	nextDay := curation.NextBudgetDay(now)
 	schedulerWait(t, "输入放不下时保留项至次日", func() bool {
 		got := f.item(t, item.ID)

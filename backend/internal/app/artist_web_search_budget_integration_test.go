@@ -18,7 +18,7 @@ func TestPostgreSQLArtistWebSearchSharedBudget(t *testing.T) {
 	artist := f.artistID(t, "共享日额度艺人")
 	first := curationRuleVerification(t, f.schedulerFixture, "消耗共享日额度")
 	settings := curationBase + "/settings"
-	f.update(t, http.MethodPut, settings, map[string]any{"enabled": true, "daily_token_limit": 20000, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"daily_token_limit": 20000, "model_concurrency": 1})
 	normal := f.next(t, false)
 	requireCurationRuleItems(t, normal, first.ID)
 	normal.inputTokens = 19993

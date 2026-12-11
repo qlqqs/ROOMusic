@@ -534,7 +534,7 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		projectAssist(t, app, release)
 		item := assistItem(t, app, release)
 		f.configure(t, &f.admin)
-		f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "max_request_tokens": 1})
+		f.enableWithSettings(t, map[string]any{"max_request_tokens": 1})
 		schedulerWait(t, "本地证据超限搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 		got := f.item(t, item.ID)
 		if !strings.Contains(string(got.Evidence), note) || got.ShelvedReason == nil || *got.ShelvedReason != "内容太长" || got.Attempts != 0 {

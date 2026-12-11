@@ -42,9 +42,7 @@ func removeExternalFixture(t *testing.T, path string) {
 func externalScanWriter(t *testing.T, env *claimRescanEnvironment) *curation.Writer {
 	t.Helper()
 	w := curation.NewWriter(env.application.database, env.application.dataDirectory, nil)
-	if _, err := w.SetSettings(t.Context(), env.admin.id, true); err != nil {
-		t.Fatal(err)
-	}
+	enableCurationForTest(t, w, env.admin.id)
 	return w
 }
 
