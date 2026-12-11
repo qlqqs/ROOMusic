@@ -63,7 +63,7 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 飞牛 fnOS
 
-飞牛可以用应用安装包安装，不用写 Compose，也不用填 PUID、PGID、端口。
+飞牛可以用应用安装包安装，不用写 Compose，也不用填 PUID、PGID、端口。安装包要求飞牛 fnOS 1.2.1200 或更新的系统，旧系统先升级，或改用下面的 Compose 方式。
 
 1. 在应用中心搜索 ROOMusic 安装。应用中心里还没有时，到 [GitHub Releases](https://github.com/qlqqs/ROOMusic/releases) 下载 `roomusic_<版本>_x86.fpk`（ARM 设备下载 `_arm.fpk`），在应用中心选“手动安装”。
 2. 安装时会新建共享文件夹 `ROOMusic`，把音乐放进去就能扫描。
