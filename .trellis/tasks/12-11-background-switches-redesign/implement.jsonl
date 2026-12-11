@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "自动整理设置、模型调度与队列进度合同"}
+{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "全库重扫各步在层关闭或暂停时的跳过与等待"}
+{"file": ".trellis/spec/backend/steward-config-contracts.md", "reason": "管家工具 update_curation_settings 参数与路由覆盖"}
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "声音分析与响度分析进度，用于队列汇总接口"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移 0184 与 down 规范"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "设置页组件写法"}
+{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "设置分组、从属行与窄卡片布局"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "开关说明、停用原因与队列状态文案"}
+{"file": ".trellis/spec/frontend/i18n-guidelines.md", "reason": "新文案中英两套"}
