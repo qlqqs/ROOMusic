@@ -1,0 +1,111 @@
+name: fnOS packages
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      upload:
+        type: boolean
+        default: true
+    secrets:
+      FNOS_DEVELOPER_KEY:
+        required: false
+      FNOS_DEVELOPER_CRT:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已有 Release 的版本标签（vX.Y.Z）
+        required: true
+        type: string
+      upload:
+        description: 签名并上传到 Release
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::标签必须是 vX.Y.Z'
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName
+          if [[ ! -s "docs/releases/$TAG.md" ]]; then
+            echo "::error::缺少更新说明 docs/releases/$TAG.md"
+            exit 1
+          fi
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        arch: [x86, arm]
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build unsigned package
+        if: ${{ !inputs.upload }}
+        run: scripts/build-fnos-fpk.sh "${TAG#v}" "$ARCH" "$RUNNER_TEMP/fpk" --nosign
+      - name: Build signed package
+        if: inputs.upload
+        env:
+          DEVELOPER_KEY: ${{ secrets.FNOS_DEVELOPER_KEY }}
+          DEVELOPER_CRT: ${{ secrets.FNOS_DEVELOPER_CRT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/fnos-signing.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          export FNOS_DEVELOPER_KEY_FILE="$signing_dir/developer.key"
+          export FNOS_DEVELOPER_CRT_FILE="$signing_dir/developer.crt"
+          printf '%s' "$DEVELOPER_KEY" > "$FNOS_DEVELOPER_KEY_FILE"
+          printf '%s' "$DEVELOPER_CRT" > "$FNOS_DEVELOPER_CRT_FILE"
+          unset DEVELOPER_KEY DEVELOPER_CRT
+          scripts/build-fnos-fpk.sh "${TAG#v}" "$ARCH" "$RUNNER_TEMP/fpk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fnos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/fpk/*.fpk
+          if-no-files-found: error
+          compression-level: 0
+
+  upload:
+    needs: build
+    if: inputs.upload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: fnos-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/fpk
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/fpk/"*.fpk --repo "$GITHUB_REPOSITORY" --clobber

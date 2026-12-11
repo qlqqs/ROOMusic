@@ -325,3 +325,14 @@ jobs:
           } > "$notes"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "ROOMusic ${TAG}" --notes-file "$notes"
+
+  fnos:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.publish == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/fnos.yml
+    with:
+      tag: ${{ github.ref_name }}
+      upload: true
+    secrets: inherit
