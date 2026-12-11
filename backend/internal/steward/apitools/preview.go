@@ -258,7 +258,7 @@ func stringList(raw json.RawMessage) []string {
 func displayScalar(locale i18n.Locale, key string, raw json.RawMessage) string {
 	if string(raw) == "null" {
 		switch key {
-		case "max_sample_rate", "daily_token_limit":
+		case "max_sample_rate", "daily_token_limit", "max_output_tokens":
 			return i18n.T("不限", "Unlimited").In(locale)
 		}
 		return ""

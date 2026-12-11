@@ -29,6 +29,7 @@ var paramLabels = map[string]i18n.Text{
 	"lang":                  i18n.T("语言", "Language"),
 	"max_bit_depth":         i18n.T("最高位深（位）", "Maximum bit depth (bits)"),
 	"max_request_tokens":    i18n.T("单次用量上限", "Token limit per request"),
+	"max_output_tokens":     i18n.T("单次最多回复", "Token limit per reply"),
 	"max_sample_rate":       i18n.T("最高采样率（Hz）", "Maximum sample rate (Hz)"),
 	"members_enabled":       i18n.T("允许成员使用管家", "Allow members to use Steward"),
 	"mode":                  i18n.T("方式", "Mode"),

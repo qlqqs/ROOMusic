@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,11 @@ func correctionSchedulerModel(t *testing.T, f *schedulerFixture, name string) {
 	f.update(t, http.MethodPut, stewardBase+"/settings", map[string]string{"endpoint": f.endpoint, "protocol": "openai", "model": name})
 }
 
+func enableCorrectionScheduler(t *testing.T, f *schedulerFixture) {
+	t.Helper()
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true, "correction_enabled": true})
+}
+
 func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	f := newSchedulerFixture(t)
 	correctionSchedulerModel(t, f, "mock-model")
@@ -83,7 +89,9 @@ func TestPostgreSQLCorrectionSchedulerBatchPriorityAndUsage(t *testing.T) {
 	})
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1})
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{
+		"enabled": true, "correction_enabled": true, "judgement_enabled": true, "model_concurrency": 1,
+	})
 	request := f.nextModel(t, "mock-model", false)
 	requireCurationRuleItems(t, request, verify)
 	request.keepName(t, verify, "本地出处无法确认")
@@ -120,7 +128,7 @@ func TestPostgreSQLCorrectionSchedulerCacheUsage(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.update(t, http.MethodPut, stewardBase+"/settings", map[string]string{"endpoint": f.endpoint, "protocol": string(provider.ProtocolMessages), "model": "test-main"})
 	schedulerCorrectionScopes(t, f, 1)
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	request := f.next(t, false)
 	blocks := decodeFillCacheWire[[]fillCacheWireBlock](t, request.Messages[len(request.Messages)-1].Content)
 	if len(blocks) != 1 {
@@ -149,7 +157,7 @@ func TestPostgreSQLCorrectionSchedulerSplitAndIsolate(t *testing.T) {
 	schedulerCorrectionScopes(t, f, 8)
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	initial := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, initial, 8)
 	initial.reply <- initial.frame(t, map[string]string{"content": `{"items":[`}, "stop")
@@ -203,13 +211,138 @@ func TestPostgreSQLCorrectionSchedulerSplitAndIsolate(t *testing.T) {
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations`)
 }
 
+func TestPostgreSQLCorrectionSchedulerSplitsUpstreamContextRejection(t *testing.T) {
+	logger, logs := jsonLogger()
+	f := newSchedulerFixtureWithLogger(t, logger, nil, nil)
+	correctionSchedulerModel(t, f, "mock-model")
+	schedulerCorrectionScopes(t, f, 4)
+	mock, err := upstreammock.New(upstreammock.Options{})
+	requireCurationOK(t, err)
+	rejection := schedulerHTTPFailure{
+		status: http.StatusBadRequest, code: "context_length_exceeded",
+		message: "This request exceeds the model's maximum context length.",
+	}
+	const outputLimit = 4096
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]int{"max_output_tokens": outputLimit})
+	enableCorrectionScheduler(t, f)
+	next := func(want int) (schedulerRequest, []fillModelInput) {
+		t.Helper()
+		req := f.nextModel(t, "mock-model", false)
+		if got := req.outputLimit(); got != outputLimit {
+			t.Errorf("请求输出上限 %d，期望 %d", got, outputLimit)
+		}
+		return req, correctionRequestItems(t, req, want)
+	}
+	first, items := next(4)
+	first.fail <- rejection
+
+	for _, step := range []struct {
+		items  []fillModelInput
+		reject bool
+	}{
+		{items[:2], true},
+		{items[:1], true},
+		{items[1:2], false},
+		{items[2:], false},
+	} {
+		req, got := next(len(step.items))
+		if !slices.EqualFunc(got, step.items, func(a, b fillModelInput) bool { return a.Digest == b.Digest }) {
+			t.Fatalf("拆批范围 %v，期望 %v", got, step.items)
+		}
+		if step.reject {
+			req.fail <- rejection
+		} else {
+			correctionMockReply(t, mock, req)
+		}
+	}
+	schedulerWait(t, "其余三个修正范围完成", func() bool {
+		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == 3
+	})
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes
+		WHERE status='shelved' AND last_error='request_budget' AND attempts=1 AND run_id IS NULL
+		AND source_digest=$1`, items[0].Digest)
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_state WHERE pause_kind IS NOT NULL OR reason_code IS NOT NULL`)
+	if progress := f.progress(t); !progress.Configured || progress.State == "unavailable" || progress.PauseKind != nil {
+		t.Errorf("超长拒收后模型应仍可用，实际 %+v", progress)
+	}
+	usage := logEvents(t, logs, "curation.correction.usage")
+	if len(usage) != 5 {
+		t.Fatalf("期望五次修正请求，实际 %+v", usage)
+	}
+	for _, event := range usage[:3] {
+		if event["code"] != "request_budget" {
+			t.Errorf("上游超长拒收应归为 request_budget，实际 %+v", event)
+		}
+	}
+}
+
+func TestPostgreSQLCorrectionSettingsReopenShelvedScopes(t *testing.T) {
+	f := newSchedulerFixture(t)
+	releases := schedulerCorrectionScopes(t, f, 3)
+	pending := f.verification(t, f.a)
+	reasons := []string{"request_budget", "output_limit", "missing_row"}
+	keys := make([]string, len(reasons))
+	for i, release := range releases {
+		keys[i] = programString(t, f.application, `SELECT directory_key FROM curation_correction_scopes WHERE $1::uuid=ANY(release_ids)`, release)
+	}
+	for _, tc := range []struct {
+		name      string
+		oldOutput any
+		patch     map[string]any
+		reopen    string
+	}{
+		{"调高发送上限", 4096, map[string]any{"max_request_tokens": 288000}, "request_budget"},
+		{"降低发送上限", 4096, map[string]any{"max_request_tokens": 128000}, ""},
+		{"调高回复上限", 4096, map[string]any{"max_output_tokens": 8192}, "output_limit"},
+		{"清除回复上限", 4096, map[string]any{"max_output_tokens": nil}, "output_limit"},
+		{"保持回复上限", 4096, map[string]any{"max_output_tokens": 4096}, ""},
+		{"降低回复上限", 4096, map[string]any{"max_output_tokens": 2048}, ""},
+		{"从不限改为设限", nil, map[string]any{"max_output_tokens": 4096}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mustExec(t, f.application, `UPDATE curation_settings SET max_request_tokens=272000,max_output_tokens=$1 WHERE id=1`, tc.oldOutput)
+			for i, reason := range reasons {
+				mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='shelved',attempts=3,last_error=$2,
+					next_attempt_at='2099-01-01' WHERE directory_key=$1`, keys[i], reason)
+			}
+			mustExec(t, f.application, `UPDATE curation_pending_items SET status='shelved',model_stop_code='content_too_long',
+				shelved_reason='内容太长',shelved_reason_en='Content too long' WHERE id=$1`, pending.ID)
+
+			f.update(t, http.MethodPut, curationBase+"/settings", tc.patch)
+			ready, err := f.writer.ReadyCorrections(t.Context(), f.clock.options().Now(), nil)
+			requireCurationOK(t, err)
+			var wantReady []string
+			for i, reason := range reasons {
+				if reason == tc.reopen {
+					wantReady = append(wantReady, keys[i])
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
+						AND status='waiting' AND attempts=0 AND last_error IS NULL AND next_attempt_at IS NULL`, keys[i])
+				} else {
+					b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
+						AND status='shelved' AND attempts=3 AND last_error=$2 AND next_attempt_at='2099-01-01'`, keys[i], reason)
+				}
+			}
+			if len(wantReady) != len(ready) || len(ready) == 1 && ready[0].Key != wantReady[0] {
+				t.Errorf("可领取范围 %+v，期望 %v", ready, wantReady)
+			}
+			if tc.reopen == "request_budget" {
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_model'
+					AND model_stop_code IS NULL AND shelved_reason IS NULL AND shelved_reason_en IS NULL`, pending.ID)
+			} else {
+				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='shelved'
+					AND model_stop_code='content_too_long'`, pending.ID)
+			}
+		})
+	}
+}
+
 func TestPostgreSQLCorrectionSchedulerProviderFailuresAndBudget(t *testing.T) {
 	f := newSchedulerFixture(t)
 	correctionSchedulerModel(t, f, "mock-model")
 	schedulerCorrectionScopes(t, f, 1)
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		req := f.nextModel(t, "mock-model", false)
 		correctionRequestItems(t, req, 1)
@@ -241,7 +374,7 @@ func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T)
 	f := newSchedulerFixture(t)
 	correctionSchedulerModel(t, f, "mock-model")
 	schedulerCorrectionScopes(t, f, 1)
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	req := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, req, 1)
 	const message = "Upstream service temporarily unavailable"
@@ -266,7 +399,7 @@ func TestPostgreSQLCorrectionSchedulerShelvesSingleOutputLimit(t *testing.T) {
 	f := newSchedulerFixtureWithLogger(t, logger, nil, nil)
 	correctionSchedulerModel(t, f, "mock-model")
 	schedulerCorrectionScopes(t, f, 1)
-	f.enable(t)
+	enableCorrectionScheduler(t, f)
 	req := f.nextModel(t, "mock-model", false)
 	correctionRequestItems(t, req, 1)
 	req.reply <- req.frame(t, map[string]string{"content": `{"items":{`}, "length")

@@ -13,6 +13,7 @@
     "inactive_reason": null,
     "judgement_enabled": true,
     "judgement_paused": false,
+    "max_output_tokens": 4096,
     "max_request_tokens": 240000,
     "model": "sample-model",
     "model_concurrency": 4,

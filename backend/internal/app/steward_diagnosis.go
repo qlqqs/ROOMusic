@@ -113,7 +113,7 @@ func (d *diagnosisScheduler) reserve(ctx context.Context, record diagnostics.Log
 	}
 	end := curation.NextBudgetDay(now)
 	id, err := d.reports.Reserve(ctx, actor, diagnostics.BuildSummary()["version"], reports.Signature(record), end.AddDate(0, 0, -1), end)
-	return stewardapi.BackgroundParams{Diagnosis: true, UserID: actor, ConversationID: id, Model: model, Verified: verified, RequestBudget: settings.MaxRequestTokens}, err
+	return stewardapi.BackgroundParams{Diagnosis: true, UserID: actor, ConversationID: id, Model: model, Verified: verified, RequestBudget: settings.MaxRequestTokens, RequestOutputLimit: settings.RequestOutputLimit()}, err
 }
 
 func (d *diagnosisScheduler) execute(ctx context.Context, params stewardapi.BackgroundParams, record diagnostics.LogRecord) error {

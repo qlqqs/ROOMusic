@@ -15,7 +15,7 @@
       "can_retry": true,
       "concurrency": 4,
       "configured": true,
-      "context_hint": "使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。",
+      "context_hint": "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
       "daily_token_limit": 10000000,
       "items": {
         "in_progress": 0,

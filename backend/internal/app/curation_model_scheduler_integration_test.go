@@ -796,7 +796,7 @@ func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	item := f.verification(t, f.a)
 	mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
 		item.ID, strings.Repeat("中日한", 1800))
-	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "model_concurrency": 1, "max_request_tokens": 1500})
+	f.update(t, "PUT", curationBase+"/settings", map[string]any{"enabled": true, "judgement_enabled": true, "model_concurrency": 1, "max_request_tokens": 1500})
 	schedulerWait(t, "单项仍超长，应在建会话前搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 	got := f.item(t, item.ID)
 	if got.ShelvedReason == nil || *got.ShelvedReason != "内容太长" || got.Attempts != 0 || got.EmptyCount != 0 {

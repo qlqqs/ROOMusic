@@ -29,7 +29,7 @@ type Options struct {
 
 // Launcher 的实现负责管家会话、方案与运行生命周期。
 type Launcher interface {
-	CorrectionText(context.Context, string, string, int64, int64, []curation.FillItem) (CorrectionReply, error)
+	CorrectionText(ctx context.Context, actor, model string, budget, day, maxOutput int64, items []curation.FillItem) (CorrectionReply, error)
 	Availability(context.Context, string, string) (Configuration, error)
 	OnSettingsChanged(func())
 	Estimate(context.Context, RunParams) (int64, error)
@@ -51,15 +51,16 @@ type Run interface {
 }
 
 type RunParams struct {
-	Budget        int64
-	Verified      bool
-	Items         []curation.PendingItem
-	ProviderError func(time.Duration)
-	Run           curation.ModelRun
-	Text          string
-	BeforeRequest func(context.Context) error
-	BeforeStep    func(context.Context) error
-	Usage         func(ctx context.Context, in, out, cached, cacheWrite int64)
+	Budget             int64
+	RequestOutputLimit int64
+	Verified           bool
+	Items              []curation.PendingItem
+	ProviderError      func(time.Duration)
+	Run                curation.ModelRun
+	Text               string
+	BeforeRequest      func(context.Context) error
+	BeforeStep         func(context.Context) error
+	Usage              func(ctx context.Context, in, out, cached, cacheWrite int64)
 	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
 	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
@@ -491,7 +492,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 	var batch string
 	var batchMu sync.Mutex
 	kind := taskKind(items[0])
-	params := RunParams{Budget: w.budget, Verified: w.verified, Items: items, Run: curation.ModelRun{TaskKind: string(kind), ActorID: actor, Model: model, ConversationID: conversation, Batch: func(ctx context.Context) (string, error) {
+	params := RunParams{Budget: w.budget, RequestOutputLimit: settings.RequestOutputLimit(), Verified: w.verified, Items: items, Run: curation.ModelRun{TaskKind: string(kind), ActorID: actor, Model: model, ConversationID: conversation, Batch: func(ctx context.Context) (string, error) {
 		batchMu.Lock()
 		defer batchMu.Unlock()
 		if batch == "" {

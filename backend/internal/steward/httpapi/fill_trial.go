@@ -14,12 +14,12 @@ var ErrFillToolReply = errors.New("模型返回了意外的试填工具调用")
 var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
 
 type FillTrialRequest struct {
-	System, TextFormat, CacheKey string
-	Messages                     []provider.Message
-	Tool                         *provider.ToolDefinition
-	ToolSchema                   func() json.RawMessage
-	Budget, RemainingDay         int64
-	SkipMessagesSystemCache      bool
+	System, TextFormat, CacheKey    string
+	Messages                        []provider.Message
+	Tool                            *provider.ToolDefinition
+	ToolSchema                      func() json.RawMessage
+	Budget, RemainingDay, MaxOutput int64
+	SkipMessagesSystemCache         bool
 }
 
 type FillTrialReply struct {
@@ -30,13 +30,9 @@ type FillTrialReply struct {
 }
 
 // FillTrialText 保留试填报告的单轮纯文本入口。
-func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget int64, remainingDay ...int64) (string, provider.Usage, error) {
-	day := int64(-1)
-	if len(remainingDay) != 0 {
-		day = remainingDay[0]
-	}
+func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget, day, maxOutput int64) (string, provider.Usage, error) {
 	reply, err := h.FillTrialMessages(ctx, actor, override, FillTrialRequest{
-		System: system, Budget: budget, RemainingDay: day,
+		System: system, Budget: budget, RemainingDay: day, MaxOutput: maxOutput,
 		Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}},
 	})
 	return reply.Answer, reply.Usage, err
@@ -103,6 +99,7 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 		}
 		req.MaxOutputTokens = int(input.RemainingDay - size)
 	}
+	req.LimitOutputTokens(input.MaxOutput)
 	reply.Sent = true
 	stream, err := p.Stream(provider.WithStrictSchemaLogger(provider.SingleAttempt(ctx), h.logger), req)
 	if err != nil {

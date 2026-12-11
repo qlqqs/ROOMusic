@@ -28,7 +28,7 @@ func runBlankBatch(t *testing.T, support string, items []curation.FillItem, repl
 	done := make(chan outcome, 1)
 	go func() {
 		launcher := backgroundLauncher{api: f.application.app.trial.api}
-		reply, err := launcher.CorrectionText(ctx, f.admin.id, "", 2_000_000, -1, items)
+		reply, err := launcher.CorrectionText(ctx, f.admin.id, "", 2_000_000, -1, 0, items)
 		done <- outcome{reply, err}
 	}()
 	for i := 0; ; i++ {

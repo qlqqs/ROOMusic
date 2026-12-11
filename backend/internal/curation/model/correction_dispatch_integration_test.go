@@ -40,7 +40,7 @@ func (l correctionDispatchLauncher) Availability(context.Context, string, string
 	return Configuration{Model: "合成模型", Key: "合成端点", ModelKey: "合成模型键", Reason: l.reason}, nil
 }
 
-func (l correctionDispatchLauncher) CorrectionText(ctx context.Context, _, _ string, _, _ int64, items []curation.FillItem) (CorrectionReply, error) {
+func (l correctionDispatchLauncher) CorrectionText(ctx context.Context, _, _ string, _, _, _ int64, items []curation.FillItem) (CorrectionReply, error) {
 	l.entered <- items
 	<-ctx.Done()
 	return CorrectionReply{}, ctx.Err()

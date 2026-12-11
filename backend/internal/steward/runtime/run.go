@@ -628,6 +628,7 @@ func (s *runState) prepareBackgroundRequest(ctx context.Context, r provider.Requ
 			return r, 0, &requestCheckError{err}
 		}
 	}
+	r.LimitOutputTokens(s.params.RequestOutputLimit)
 	if s.params.RemainingItemBudget == nil && s.params.DailyOutputBudget == nil && s.params.RequestBudget == 0 {
 		return r, 0, nil
 	}
@@ -652,7 +653,7 @@ func (s *runState) prepareBackgroundRequest(ctx context.Context, r provider.Requ
 		if output < 0 {
 			return r, 0, &requestCheckError{ErrRunStopped}
 		}
-		r.MaxOutputTokens = int(output)
+		r.LimitOutputTokens(output)
 	}
 	if itemTokens == 0 {
 		return r, 0, nil
@@ -660,12 +661,8 @@ func (s *runState) prepareBackgroundRequest(ctx context.Context, r provider.Requ
 	if itemTokens <= input {
 		return r, 0, &requestCheckError{ErrItemLimit}
 	}
-	output := itemTokens - input
-	if r.MaxOutputTokens > 0 {
-		output = min(output, int64(r.MaxOutputTokens))
-	}
-	r.MaxOutputTokens = int(output)
-	return r, input + output, nil
+	r.LimitOutputTokens(itemTokens - input)
+	return r, input + int64(r.MaxOutputTokens), nil
 }
 
 func (s *runState) chargeMissingUsage(ctx context.Context, estimate int64, u provider.Usage) error {
@@ -694,7 +691,7 @@ func (s modelStep) rejectedInput(err error) bool {
 }
 
 func (s *runState) readStep(ctx context.Context, request provider.Request) (modelStep, error) {
-	if s.params.RequestBudget == 0 && s.params.DailyOutputBudget == nil && s.params.RemainingItemBudget == nil {
+	if s.params.RequestBudget == 0 && s.params.RequestOutputLimit == 0 && s.params.DailyOutputBudget == nil && s.params.RemainingItemBudget == nil {
 		return s.readModel(ctx, request)
 	}
 	ctx = provider.SingleAttempt(ctx)

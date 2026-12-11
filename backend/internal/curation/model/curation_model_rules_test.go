@@ -187,7 +187,7 @@ func (correctionUsageLauncher) Availability(context.Context, string, string) (Co
 	return Configuration{Key: "synthetic-config", Model: "synthetic-model"}, nil
 }
 
-func (l correctionUsageLauncher) CorrectionText(context.Context, string, string, int64, int64, []curation.FillItem) (CorrectionReply, error) {
+func (l correctionUsageLauncher) CorrectionText(context.Context, string, string, int64, int64, int64, []curation.FillItem) (CorrectionReply, error) {
 	return l.reply, nil
 }
 
@@ -207,7 +207,7 @@ func (d correctionUsageDB) QueryContext(_ context.Context, query string, _ []dri
 	var values []driver.Value
 	switch {
 	case strings.Contains(query, "FROM curation_settings"):
-		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), int64(1), true, false, true, false}
+		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), nil, int64(1), true, false, true, false}
 	case strings.HasPrefix(query, "SELECT username FROM users"):
 		values = []driver.Value{"synthetic-admin"}
 	case strings.HasPrefix(query, "SELECT EXISTS (SELECT 1 FROM users"):

@@ -25,8 +25,9 @@ type BackgroundParams struct {
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
 
-	RequestBudget int64
-	Verified      bool
+	RequestBudget      int64
+	RequestOutputLimit int64
+	Verified           bool
 
 	ClaimDigests     map[string]string
 	UserID           string
@@ -226,8 +227,9 @@ func (h *Handlers) StartBackground(ctx context.Context, p BackgroundParams) (*ru
 		source = tool.SourceDiagnosis
 	}
 	run, err := h.supervisor.Start(ctx, runtime.RunParams{
-		Locale:            accountLocale(user),
-		DailyOutputBudget: p.DailyOutputBudget, RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.RequestBudget, Background: true, BackgroundItemID: p.ItemID, BackgroundClaims: p.ClaimDigests, Selection: p.Selection, OnToolCalls: p.OnToolCalls, StepLimit: p.StepLimit, NativeSearch: nativeSearch, ConversationID: p.ConversationID, Text: p.Text,
+		Locale:             accountLocale(user),
+		RequestOutputLimit: p.RequestOutputLimit,
+		DailyOutputBudget:  p.DailyOutputBudget, RemainingItemBudget: p.RemainingItemBudget, ChargeEstimatedUsage: p.ChargeEstimatedUsage, RequestBudget: p.RequestBudget, Background: true, BackgroundItemID: p.ItemID, BackgroundClaims: p.ClaimDigests, Selection: p.Selection, OnToolCalls: p.OnToolCalls, StepLimit: p.StepLimit, NativeSearch: nativeSearch, ConversationID: p.ConversationID, Text: p.Text,
 		Caller:          tool.Caller{User: user, Source: source, Mode: "steward"},
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Provider: model, Model: p.Model, Protocol: provider.Protocol(settings.Protocol),

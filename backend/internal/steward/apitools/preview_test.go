@@ -58,6 +58,20 @@ func Test接口工具方案预览按运行语言显示标签(t *testing.T) {
 	}
 }
 
+func TestCurationReplyLimitPreview(t *testing.T) {
+	registry := registeredPreviews(t, nil)
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	ctx := i18n.WithLocale(t.Context(), i18n.ZhCN)
+	preview, err := registry.PreviewCall(ctx, caller, "api_update_curation_settings", json.RawMessage(`{"max_output_tokens":null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []tool.Param{{Label: "单次最多回复", Value: "不限"}}
+	if !slices.Equal(preview.Params, want) {
+		t.Errorf("预览参数 %+v，期望 %+v", preview.Params, want)
+	}
+}
+
 func TestWriteEndpointActions(t *testing.T) {
 	// 图标键来自任务设计的前端映射表。
 	icons := strings.Fields(`

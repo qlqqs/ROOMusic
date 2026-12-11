@@ -95,6 +95,7 @@ type Settings struct {
 	Model             string     `json:"model"`
 	DailyTokenLimit   *int64     `json:"daily_token_limit"`
 	MaxRequestTokens  int64      `json:"max_request_tokens"`
+	MaxOutputTokens   *int64     `json:"max_output_tokens"`
 	Paused            bool       `json:"paused"`
 	Enabled           bool       `json:"enabled"`
 	EnabledBy         *Enabler   `json:"enabled_by"`
@@ -103,14 +104,22 @@ type Settings struct {
 	InactiveReason    *string    `json:"inactive_reason"`
 }
 
+// RequestOutputLimit 返回运行时的单次回复上限，零表示不限。
+func (s Settings) RequestOutputLimit() int64 {
+	if s.MaxOutputTokens == nil {
+		return 0
+	}
+	return *s.MaxOutputTokens
+}
+
 // 设置行与有效开启者的共享锁保持到自动写入或开批次的事务结束。
 // 等待设置行锁后，外连接可能仍保留旧的空用户名，因此加锁读设置后再按开启者 ID 查询用户名。
 func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {
 	var s Settings
 	var id *string
-	err := tx.QueryRowContext(ctx, `SELECT paused,enabled,enabled_by::text,enabled_at,model,model_daily_token_limit,max_request_tokens,model_concurrency,
+	err := tx.QueryRowContext(ctx, `SELECT paused,enabled,enabled_by::text,enabled_at,model,model_daily_token_limit,max_request_tokens,max_output_tokens,model_concurrency,
  correction_enabled,correction_paused,judgement_enabled,judgement_paused FROM curation_settings WHERE id=1 FOR SHARE`).
-		Scan(&s.Paused, &s.Enabled, &id, &s.EnabledAt, &s.Model, &s.DailyTokenLimit, &s.MaxRequestTokens, &s.ModelConcurrency,
+		Scan(&s.Paused, &s.Enabled, &id, &s.EnabledAt, &s.Model, &s.DailyTokenLimit, &s.MaxRequestTokens, &s.MaxOutputTokens, &s.ModelConcurrency,
 			&s.CorrectionEnabled, &s.CorrectionPaused, &s.JudgementEnabled, &s.JudgementPaused)
 	if err != nil {
 		return Settings{}, err
@@ -190,6 +199,8 @@ type ModelSettingsPatch struct {
 	JudgementPaused    *bool
 	ModelConcurrency   *int
 	MaxRequestTokens   *int64
+	SetMaxOutputTokens bool
+	MaxOutputTokens    *int64
 	Model              *string
 	SetDailyTokenLimit bool
 	DailyTokenLimit    *int64
@@ -200,6 +211,9 @@ func invalidTokenLimit(limit *int64) bool {
 }
 
 func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enabled, paused *bool, patch ModelSettingsPatch) (Settings, error) {
+	if invalidTokenLimit(patch.MaxOutputTokens) {
+		return Settings{}, operations.Invalid("invalid_input", i18n.T("单次最多回复须为 1 到 1,000,000,000,000 的整数。", "The max reply per request must be a whole number from 1 to 1,000,000,000,000."))
+	}
 	if patch.Model != nil && len(*patch.Model) > 200 || invalidTokenLimit(patch.DailyTokenLimit) || invalidTokenLimit(patch.MaxRequestTokens) {
 		return Settings{}, operations.Invalid("invalid_input", i18n.T("模型名称或每日用量上限无效。", "The model name or daily usage limit is invalid."))
 	}
@@ -214,13 +228,22 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 		return Settings{}, err
 	}
 	defer tx.Rollback()
-	if patch.MaxRequestTokens != nil {
-		var old int64
-		if err := tx.QueryRowContext(ctx, `SELECT max_request_tokens FROM curation_settings WHERE id=1 FOR UPDATE`).Scan(&old); err != nil {
+	if patch.MaxRequestTokens != nil || patch.SetMaxOutputTokens {
+		var oldRequest int64
+		var oldOutput *int64
+		if err := tx.QueryRowContext(ctx, `SELECT max_request_tokens,max_output_tokens FROM curation_settings WHERE id=1 FOR UPDATE`).Scan(&oldRequest, &oldOutput); err != nil {
 			return Settings{}, err
 		}
-		if *patch.MaxRequestTokens > old {
+		raiseRequest := patch.MaxRequestTokens != nil && *patch.MaxRequestTokens > oldRequest
+		raiseOutput := patch.SetMaxOutputTokens && oldOutput != nil && (patch.MaxOutputTokens == nil || *patch.MaxOutputTokens > *oldOutput)
+		if raiseRequest {
 			if _, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',model_stop_code=NULL,shelved_reason=NULL,shelved_reason_en=NULL,updated_at=now() WHERE status='shelved' AND model_stop_code='content_too_long'`); err != nil {
+				return Settings{}, err
+			}
+		}
+		if raiseRequest || raiseOutput {
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',attempts=0,last_error=NULL,next_attempt_at=NULL
+ WHERE status='shelved' AND (($1 AND last_error='request_budget') OR ($2 AND last_error='output_limit'))`, raiseRequest, raiseOutput); err != nil {
 				return Settings{}, err
 			}
 		}
@@ -232,15 +255,16 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
  updated_at=CASE WHEN $1::boolean IS NOT NULL OR $3::boolean IS NOT NULL THEN now() ELSE updated_at END,
  model=COALESCE($4,model),model_daily_token_limit=CASE WHEN $5 THEN $6 ELSE model_daily_token_limit END,
  max_request_tokens=COALESCE($7::bigint,max_request_tokens),
+ max_output_tokens=CASE WHEN $13 THEN $14::bigint ELSE max_output_tokens END,
  model_concurrency=COALESCE($8,model_concurrency),
  correction_enabled=COALESCE($9::boolean,correction_enabled),
  correction_paused=CASE WHEN NOT correction_enabled AND $9 THEN false ELSE COALESCE($10::boolean,correction_paused) END,
  judgement_enabled=COALESCE($11::boolean,judgement_enabled),
  judgement_paused=CASE WHEN NOT judgement_enabled AND $11 THEN false ELSE COALESCE($12::boolean,judgement_paused) END,
- model_updated_at=CASE WHEN $4::text IS NOT NULL OR $5 OR $7::bigint IS NOT NULL OR $8::integer IS NOT NULL
+ model_updated_at=CASE WHEN $4::text IS NOT NULL OR $5 OR $13 OR $7::bigint IS NOT NULL OR $8::integer IS NOT NULL
  OR $9::boolean IS NOT NULL OR $10::boolean IS NOT NULL OR $11::boolean IS NOT NULL OR $12::boolean IS NOT NULL THEN now() ELSE model_updated_at END
  WHERE id=1`, enabled, actorID, paused, patch.Model, patch.SetDailyTokenLimit, patch.DailyTokenLimit, patch.MaxRequestTokens, patch.ModelConcurrency,
-		patch.CorrectionEnabled, patch.CorrectionPaused, patch.JudgementEnabled, patch.JudgementPaused)
+		patch.CorrectionEnabled, patch.CorrectionPaused, patch.JudgementEnabled, patch.JudgementPaused, patch.SetMaxOutputTokens, patch.MaxOutputTokens)
 	if err != nil {
 		return Settings{}, err
 	}

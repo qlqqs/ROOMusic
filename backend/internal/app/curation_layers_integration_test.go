@@ -66,7 +66,7 @@ func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
 	settings("disabled", http.MethodGet, nil)
 	settings("enabled", http.MethodPut, map[string]bool{"enabled": true})
 	settings("paused", http.MethodPut, map[string]any{"paused": true, "max_request_tokens": 240000})
-	settings("model", http.MethodPut, map[string]any{"model": "sample-model", "daily_token_limit": nil})
+	settings("model", http.MethodPut, map[string]any{"model": "sample-model", "daily_token_limit": nil, "max_output_tokens": 4096})
 	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings",
 		map[string]bool{"paused": false, "correction_enabled": true, "judgement_enabled": true}, &f.admin, nil), http.StatusOK)
 	settings("layers-paused", http.MethodPut, map[string]bool{"correction_paused": true})

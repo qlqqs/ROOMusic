@@ -103,7 +103,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		}
 	}
 	p.budget = settings.MaxRequestTokens
-	p.ContextHint = i18n.T("使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。", "For a local model, set the per-request token limit to the context length loaded by the model service.").In(i18n.FromContext(ctx))
+	p.ContextHint = i18n.T("使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。", "For a local model, keep the tokens sent plus the reply within the context length loaded by the model service.").In(i18n.FromContext(ctx))
 	manualActor := curation.ArtistWebActor(ctx)
 	if (manualActor == "" && (settings.EnabledBy == nil || settings.Enabled && !settings.Active)) || s.launcher == nil {
 		reason := "not_configured"

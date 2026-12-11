@@ -441,7 +441,7 @@ func TestPostgreSQLFillTrialSplitsInputBudget(t *testing.T) {
 	var report FillReport
 	done := make(chan error, 1)
 	go func() {
-		done <- f.application.app.trial.batch(t.Context(), f.admin.id, "", budget, rows, &report)
+		done <- f.application.app.trial.batch(t.Context(), f.admin.id, "", budget, 0, rows, &report)
 	}()
 	for _, item := range expected {
 		q := f.next(t, false)
