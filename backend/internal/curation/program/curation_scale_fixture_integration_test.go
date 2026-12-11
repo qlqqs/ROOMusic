@@ -114,6 +114,38 @@ func (f scaleFixture) seedFlatDirectories(t *testing.T) {
 	postgrestest.AnalyzeSchema(t, t.Context(), f.db)
 }
 
+func (f scaleFixture) expandFlatDirectories(t *testing.T) {
+	t.Helper()
+	f.exec(t, `INSERT INTO release_groups(id) SELECT scale_id('g',n) FROM generate_series(6501,13500) n`)
+	f.exec(t, `INSERT INTO releases(id,group_id,title,artist,album_artist,source_root_id,relative_directory,candidate_anchor,candidate_kind)
+		SELECT scale_id('r',n),scale_id('g',n),'合成专辑'||n,'合成艺人'||n,'合成艺人'||n,
+			$1,'下载/专辑'||n,'scale-'||n,'ordinary_directory' FROM generate_series(6501,13500) n`, f.rootID)
+	f.exec(t, `INSERT INTO catalog_field_layers(release_id,field,layer,source,rank,value,valid,shown)
+		SELECT id,'album_title','scan','',10,to_jsonb(title),true,true FROM releases WHERE NOT EXISTS (
+			SELECT FROM catalog_field_layers f WHERE f.release_id=releases.id AND f.field='album_title')`)
+	f.exec(t, `INSERT INTO media(id,release_id,position,title)
+		SELECT scale_id('m',n),scale_id('r',n),1,'合成碟' FROM generate_series(6501,13500) n`)
+	f.exec(t, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,observed_at,source_kind)
+		SELECT scale_id('flat-track-'||n||'/',p),scale_id('m',n),p,'合成曲目'||p,'合成艺人'||n,1,$1,
+			'下载/专辑'||n||'/'||p||'.flac',CASE WHEN (n+p)%20=0 THEN 'missing' ELSE 'present' END,now(),'physical'
+		FROM generate_series(6501,13500) n CROSS JOIN generate_series(1,15) p`, f.rootID)
+	postgrestest.AnalyzeSchema(t, t.Context(), f.db)
+}
+
+// 夹具中每张发行只在 relative_directory 下有曲目。按布局统计读取边界的发行数，独立于待测的候选查询。
+func (f scaleFixture) directoryCandidates(t *testing.T, seeds []string) int {
+	t.Helper()
+	var count int
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `WITH wanted AS (
+		SELECT relative_directory AS dir, NULLIF(regexp_replace(relative_directory,'(^|/)[^/]*$',''),'') AS parent
+		FROM releases WHERE id=ANY($1::uuid[])
+	) SELECT count(*) FROM releases r JOIN curation_eligible_releases e USING(id)
+	WHERE r.source_root_id=$2::uuid AND EXISTS (
+		SELECT FROM wanted w WHERE r.relative_directory=w.dir OR
+			NULLIF(regexp_replace(r.relative_directory,'(^|/)[^/]*$',''),'')=w.parent)`, seeds, f.rootID).Scan(&count))
+	return count
+}
+
 func (f scaleFixture) localBatch(t *testing.T, first int) []string {
 	t.Helper()
 	rows, err := f.db.QueryContext(t.Context(), `SELECT scale_id('r',n)::text FROM generate_series($1::int,$1+49) n ORDER BY n`, first)

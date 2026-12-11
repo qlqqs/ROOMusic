@@ -404,13 +404,9 @@ func (m *scaleMeasurement) measureReviewEntries(f scaleFixture, w *curation.Writ
 
 func (m *scaleMeasurement) measureLocalEntries(f scaleFixture, w *curation.Writer, batch []string, wantSingle, wantBatch int) {
 	t := m.t
-	// 通过实际候选查询核对布局，候选计数和领取夹具准备在入口计时之前。
-	peers, err := catalog.LocalDirectoryPeers(t.Context(), f.db, batch[:1])
-	requirePendingRefreshOK(t, err)
-	batchPeers, err := catalog.LocalDirectoryPeers(t.Context(), f.db, batch)
-	requirePendingRefreshOK(t, err)
-	if len(peers) != wantSingle || len(batchPeers) != wantBatch {
-		t.Fatalf("目录候选数为 %d/%d，预期 %d/%d", len(peers), len(batchPeers), wantSingle, wantBatch)
+	peers, batchPeers := f.directoryCandidates(t, batch[:1]), f.directoryCandidates(t, batch)
+	if peers != wantSingle || batchPeers != wantBatch {
+		t.Fatalf("目录候选数为 %d/%d，预期 %d/%d", peers, batchPeers, wantSingle, wantBatch)
 	}
 	input, run := f.prepareLocalSubmission(t, batch[0])
 	m.measure("SubmitLocal/范围读取", func(ctx context.Context) (string, error) {
@@ -418,7 +414,7 @@ func (m *scaleMeasurement) measureLocalEntries(f scaleFixture, w *curation.Write
 		err := w.SubmitLocal(curation.WithModelRun(ctx, &run), input)
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Code == "invalid_input" {
-			return fmt.Sprintf("1 张输入，%d 张候选", len(peers)), nil
+			return fmt.Sprintf("1 张输入，目录边界 %d 张候选", peers), nil
 		}
 		if err == nil {
 			t.Fatal("本地整理读取后未拒绝空决定")
@@ -433,7 +429,7 @@ func (m *scaleMeasurement) measureLocalEntries(f scaleFixture, w *curation.Write
 		}
 		defer tx.Rollback()
 		err = curation.ProjectLocalItems(ctx, tx, batch, nil)
-		return fmt.Sprintf("%d 张输入，%d 张候选", len(batch), len(batchPeers)), err
+		return fmt.Sprintf("%d 张输入，目录边界 %d 张候选", len(batch), batchPeers), err
 	}, nil)
 }
 
@@ -515,16 +511,20 @@ func runScaleFlatDirectories(t *testing.T, report *strings.Builder, f scaleFixtu
 	f.seedFlatDirectories(t)
 	m := scaleMeasurement{t: t, db: db, timings: map[string][]scaleTiming{}}
 	w := curation.NewWriter(db, t.TempDir(), nil)
-	const flat, artists = "370 KiB · 平铺", "370 KiB · 按艺人"
+	const flat, artists, large = "370 KiB · 平铺 3000 张", "370 KiB · 按艺人", "370 KiB · 平铺 10000 张"
+	batch := f.localBatch(t, 1001)
 	m.round = flat
-	m.measureLocalEntries(f, w, f.localBatch(t, 1001), 3000, 3000)
+	m.measureLocalEntries(f, w, batch, 3000, 3000)
 	m.round = artists
 	m.measureLocalEntries(f, w, f.localBatch(t, 3001), 5, 50)
-	report.WriteString("\n## 变体：平铺目录\n\n沿用真实分布轮的 370 KiB 证据和同一个曲库根，清除 podcast 和 audiobook 排除标签。下载目录下平铺 3,000 张专辑，其余 3,500 张按艺人分目录，每个艺人目录 5 张专辑。两种布局各读取一个领取项并投影一批 50 张发行。平铺批来自同一父目录，按艺人批来自 10 个父目录。\n")
-	report.WriteString("\n| 入口 | 下载/专辑 (ms) | 艺人/专辑 (ms) |\n|---|---:|---:|\n")
+	f.expandFlatDirectories(t)
+	m.round = large
+	m.measureLocalEntries(f, w, batch, 10000, 10000)
+	report.WriteString("\n## 变体：平铺目录\n\n沿用真实分布轮的 370 KiB 证据和同一个曲库根，清除 podcast 和 audiobook 排除标签。下载目录下平铺 3,000 张专辑，其余 3,500 张按艺人分目录，每个艺人目录 5 张专辑。完成两种布局的测量后，再向下载目录新增 7,000 张专辑（每张 15 轨），用原来的种子和批次复测。每种布局读取一个领取项并投影一批 50 张发行。平铺批来自同一父目录，按艺人批来自 10 个父目录。候选数是夹具目录边界内的发行数。\n")
+	report.WriteString("\n| 入口 | 平铺 3,000 张 (ms) | 按艺人 (ms) | 平铺 10,000 张 (ms) |\n|---|---:|---:|---:|\n")
 	for i, a := range m.timings[flat] {
-		b := m.timings[artists][i]
-		fmt.Fprintf(report, "| %s | %.3f · %s | %.3f · %s |\n", a.name, a.elapsed.Seconds()*1000, a.status, b.elapsed.Seconds()*1000, b.status)
+		b, c := m.timings[artists][i], m.timings[large][i]
+		fmt.Fprintf(report, "| %s | %.3f · %s | %.3f · %s | %.3f · %s |\n", a.name, a.elapsed.Seconds()*1000, a.status, b.elapsed.Seconds()*1000, b.status, c.elapsed.Seconds()*1000, c.status)
 	}
 	report.WriteString(m.details.String())
 }
