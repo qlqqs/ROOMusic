@@ -22,6 +22,8 @@ const settingsDecoder = d.object({
   daily_token_limit: d.nullable(d.integer({ min: 1 })),
   // 一次请求最多发送的 token（只算输入的估算，含候选与说明），超出时分批；1 到 10¹²，默认 272000。
   max_request_tokens: d.integer({ min: 1, max: 1_000_000_000_000 }),
+  // 一次请求最多生成的 token（回复），null = 不限；与日额度余量取小。本地模型发送与回复之和要在上下文以内。
+  max_output_tokens: d.nullable(d.integer({ min: 1, max: 1_000_000_000_000 })),
   // 同时运行的模型任务数（整理缺口 R24），1–16。
   model_concurrency: d.integer({ min: 1, max: 16 }),
   model: d.string({ max: 200 }),

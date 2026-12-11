@@ -73,8 +73,8 @@ export function fetchCurationSettings(signal?: AbortSignal): Promise<ApiResponse
 }
 
 /**
- * 改总开关、暂停、整理用的模型、同时运行数、每日 token 上限或单次最多发送（至少一项）；总开关从关到开时服务器同时解除暂停。
- * model 为空串表示用开启者的对话模型；daily_token_limit 为 null 表示不限；max_request_tokens 是正整数，不能为 null。返回改后的设置。
+ * 改总开关、暂停、整理用的模型、同时运行数、每日 token 上限、单次最多发送或单次最多回复（至少一项）；总开关从关到开时服务器同时解除暂停。
+ * model 为空串表示用开启者的对话模型；daily_token_limit 为 null 表示不限；max_request_tokens 是正整数，不能为 null；max_output_tokens 为 null 表示不限。返回改后的设置。
  */
 export function updateCurationSettings(change: {
   enabled?: boolean;
@@ -82,6 +82,7 @@ export function updateCurationSettings(change: {
   model?: string;
   daily_token_limit?: number | null;
   max_request_tokens?: number;
+  max_output_tokens?: number | null;
   model_concurrency?: number;
 }): Promise<ApiResponse<CurationSettingsDTO>> {
   return apiRequest({ method: "PUT", path: "/api/v1/admin/curation/settings", body: change }, decodeCurationSettings);

@@ -42,6 +42,7 @@ export type CurationSettingsChange = {
   model?: string;
   daily_token_limit?: number | null;
   max_request_tokens?: number;
+  max_output_tokens?: number | null;
   model_concurrency?: number;
 };
 

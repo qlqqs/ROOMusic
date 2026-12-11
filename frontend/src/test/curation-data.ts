@@ -114,7 +114,7 @@ const matchOperation = (data: CurationData) => `00000000-0000-4000-8000-ca${Stri
 export function curationDataOf(governance: GovernanceData | null = null): CurationData {
   return {
     governance,
-    settings: { active: false, enabled: false, enabled_at: null, enabled_by: null, inactive_reason: "disabled", paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, model_concurrency: 4, correction_enabled: false, correction_paused: false, judgement_enabled: false, judgement_paused: false },
+    settings: { active: false, enabled: false, enabled_at: null, enabled_by: null, inactive_reason: "disabled", paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, max_output_tokens: null, model_concurrency: 4, correction_enabled: false, correction_paused: false, judgement_enabled: false, judgement_paused: false },
     sources: [
       { active: false, capabilities: ["release_lookup", "recording_lookup", "artist_lookup"], enabled: true, id: "musicbrainz", inactive_reason: "curation_disabled", name: "MusicBrainz" },
       { active: false, capabilities: ["cover_art"], enabled: true, id: "coverartarchive", inactive_reason: "curation_disabled", name: "Cover Art Archive" },
@@ -197,7 +197,7 @@ export function respondToCurationSettings(data: CurationData): ApiResult {
 }
 
 export function respondToUpdateCurationSettings(data: CurationData, body: unknown): ApiResult {
-  const change = typeof body === "object" && body !== null ? (body as { enabled?: unknown; paused?: unknown; correction_enabled?: unknown; correction_paused?: unknown; judgement_enabled?: unknown; judgement_paused?: unknown; model?: unknown; daily_token_limit?: unknown; max_request_tokens?: unknown; model_concurrency?: unknown }) : {};
+  const change = typeof body === "object" && body !== null ? (body as { enabled?: unknown; paused?: unknown; correction_enabled?: unknown; correction_paused?: unknown; judgement_enabled?: unknown; judgement_paused?: unknown; model?: unknown; daily_token_limit?: unknown; max_request_tokens?: unknown; max_output_tokens?: unknown; model_concurrency?: unknown }) : {};
   const enabled = typeof change.enabled === "boolean" ? change.enabled : undefined;
   const paused = typeof change.paused === "boolean" ? change.paused : undefined;
   const model = typeof change.model === "string" ? change.model : undefined;
@@ -208,15 +208,19 @@ export function respondToUpdateCurationSettings(data: CurationData, body: unknow
   const hasRequestSize = "max_request_tokens" in change;
   const requestSize = change.max_request_tokens;
   if (hasRequestSize && !(typeof requestSize === "number" && Number.isInteger(requestSize) && requestSize >= 1 && requestSize <= 1e12)) return failure(400, "invalid_input", "单次最多发送无效");
+  const hasReply = "max_output_tokens" in change;
+  const reply = change.max_output_tokens;
+  if (hasReply && reply !== null && !(typeof reply === "number" && Number.isInteger(reply) && reply >= 1 && reply <= 1e12)) return failure(400, "invalid_input", "单次最多回复无效");
   const hasConcurrency = "model_concurrency" in change;
   const concurrency = change.model_concurrency;
   if (hasConcurrency && !(typeof concurrency === "number" && Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= 16)) return failure(400, "invalid_input", "同时运行数无效");
   if (model !== undefined && new TextEncoder().encode(model).length > 200) return failure(400, "invalid_input", "模型名太长");
-  if (enabled === undefined && paused === undefined && layers.length === 0 && model === undefined && !hasLimit && !hasRequestSize && !hasConcurrency) return failure(400, "invalid_input", "至少要改一项设置");
+  if (enabled === undefined && paused === undefined && layers.length === 0 && model === undefined && !hasLimit && !hasRequestSize && !hasReply && !hasConcurrency) return failure(400, "invalid_input", "至少要改一项设置");
   const settings = { ...data.settings };
   if (model !== undefined) settings.model = model;
   if (hasLimit) settings.daily_token_limit = limit as number | null;
   if (hasRequestSize) settings.max_request_tokens = requestSize as number;
+  if (hasReply) settings.max_output_tokens = reply as number | null;
   if (hasConcurrency) settings.model_concurrency = concurrency as number;
   if (enabled !== undefined) {
     if (enabled && !settings.enabled) {
@@ -554,7 +558,7 @@ function modelProgressOf(data: CurationData): CurationModelProgressDTO {
     reason_detail: data.model.pause?.detail ?? null,
     retry_at: data.model.pause?.retryAt ?? null,
     can_retry: data.model.canRetry ?? false,
-    context_hint: "使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。",
+    context_hint: "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
   };
 }
 

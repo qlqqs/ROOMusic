@@ -1069,17 +1069,15 @@ describe("模型判断（E2）", () => {
     expect(curation.model.retries).toBe(1);
   });
 
-  it("单次最多发送显示默认值和本机提示，拒绝零、超过上限和小数", async () => {
+  it("上下文长度显示本机提示，单次最多发送显示默认值，拒绝零、超过上限和小数", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
     renderApp({ path: "/settings/background" });
     const model = within(await group("模型整理"));
     await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
-    const input = await model.findByRole("spinbutton", {
-      name: "单次最多发送",
-      description: /使用本机模型时，请按模型服务实际加载的上下文长度设置单次最多发送。/,
-    });
+    expect(await model.findByText("使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。")).toBeTruthy();
+    const input = model.getByRole("spinbutton", { name: "单次最多发送", description: "超出时分批发送。" });
     expect((input as HTMLInputElement).value).toBe("128000");
     for (const invalid of ["0", "1000000000001", "1.5"]) {
       await user.clear(input);
@@ -1116,6 +1114,74 @@ describe("模型判断（E2）", () => {
     expect(await model.findByText("已保存")).toBeTruthy();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map((request) => request.body)).toEqual([{ max_request_tokens: tokens }]);
     expect(input).toHaveProperty("value", String(tokens));
+  });
+
+  it("单次最多回复默认不限，设置和清除时只提交回复上限", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/background" });
+    const model = within(await group("模型整理"));
+    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const field = within(await model.findByRole("group", { name: "单次最多回复" }));
+    const unlimited = field.getByRole("checkbox", { name: "不限" });
+    const input = field.getByRole("spinbutton", { name: "单次最多回复" });
+    const save = model.getByRole("button", { name: "保存" });
+    const requests = () => api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
+
+    expect(unlimited).toHaveProperty("checked", true);
+    expect(input).toHaveProperty("disabled", true);
+    await user.click(unlimited);
+    expect(input).toHaveProperty("disabled", false);
+    await user.clear(input);
+    await user.type(input, "4096");
+    expect(requests()).toEqual([]);
+    await user.click(save);
+    await model.findByText("已保存");
+    expect(requests()).toEqual([{ max_output_tokens: 4096 }]);
+
+    await user.click(unlimited);
+    expect(input).toHaveProperty("disabled", true);
+    await user.click(save);
+    await model.findByText("已保存");
+    expect(requests()).toEqual([{ max_output_tokens: 4096 }, { max_output_tokens: null }]);
+  });
+
+  it("单次最多回复越界或为小数时显示错误，且不提交", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/background" });
+    const model = within(await group("模型整理"));
+    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const field = within(await model.findByRole("group", { name: "单次最多回复" }));
+    const input = field.getByRole("spinbutton", { name: "单次最多回复" });
+    await user.click(field.getByRole("checkbox", { name: "不限" }));
+    for (const invalid of ["0", "1000000000001", "1.5"]) {
+      await user.clear(input);
+      await user.type(input, invalid);
+      expect(input).toHaveProperty("value", invalid);
+      await user.keyboard("{Enter}");
+      expect(field.getByText("请输入 1 到 1,000,000,000,000 之间的整数。")).toBeTruthy();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+    }
+    expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
+  });
+
+  it("上下文长度显示有效的发送与回复合计，回复不限时隐藏合计", async () => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.settings.max_request_tokens = 28_672;
+    curation.settings.max_output_tokens = 4096;
+    const user = userEvent.setup();
+    renderApp({ path: "/settings/background" });
+    const model = within(await group("模型整理"));
+    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    expect(await model.findByText("上下文长度")).toBeTruthy();
+    expect(model.getByText("合计 32,768 token")).toBeTruthy();
+    const field = within(model.getByRole("group", { name: "单次最多回复" }));
+    await user.click(field.getByRole("checkbox", { name: "不限" }));
+    expect(model.queryByText(/^合计 /)).toBeNull();
   });
 
   it("一起提交四个字段；上限越界时整份草稿不发送，保存后只提交再次改动的字段", async () => {
@@ -1155,7 +1221,7 @@ describe("模型判断（E2）", () => {
     expect(name).toHaveProperty("value", "curation-model");
     expect(model.getByText("整理和艺人联网每天共用 5M token，达到后当天不再发起新请求。")).toBeTruthy();
 
-    const unlimited = model.getByRole("checkbox", { name: "不限" });
+    const unlimited = within(model.getByRole("group", { name: "每日上限" })).getByRole("checkbox", { name: "不限" });
     await user.click(unlimited);
     expect(model.getByRole("spinbutton", { name: "每日上限" })).toHaveProperty("disabled", true);
     expect(requests()).toHaveLength(1);

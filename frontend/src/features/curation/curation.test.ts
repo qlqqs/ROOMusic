@@ -1,15 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
-import { decodeCurationProgress, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
+import { decodeCurationProgress, decodeCurationSettings, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
 import { conflictReasonText, correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
 
 const settings = (patch: Partial<CurationSettingsDTO> = {}): CurationSettingsDTO => ({
-  active: true, enabled: true, enabled_at: "2026-01-01T00:00:00Z", enabled_by: { id: "00000000-0000-4000-8000-000000000001", username: "curator" }, inactive_reason: null, paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, model_concurrency: 4, correction_enabled: true, correction_paused: false, judgement_enabled: true, judgement_paused: false, ...patch,
+  active: true, enabled: true, enabled_at: "2026-01-01T00:00:00Z", enabled_by: { id: "00000000-0000-4000-8000-000000000001", username: "curator" }, inactive_reason: null, paused: false, model: "", daily_token_limit: 10_000_000, max_request_tokens: 128_000, max_output_tokens: null, model_concurrency: 4, correction_enabled: true, correction_paused: false, judgement_enabled: true, judgement_paused: false, ...patch,
 });
 const progress = (state: CurationProgressDTO["state"], total = 3): CurationProgressDTO => ({
   batch: null, correction: { waiting: 0, in_progress: 0, shelved: 0, rejection_rate: null, pause_reason: null, reason_detail: null, redo_waiting: 0 }, last_pass_finished_at: null, model: { concurrency: 4, running: 0, daily_token_limit: null, items: { in_progress: 0, shelved: 0, waiting_human: 0, waiting_model: 0 }, model: "", state: "disabled", today: { date: "2026-01-01", input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_write_tokens: 0 }, unavailable_reason: null, configured: true, pause_kind: null, reason_detail: null, retry_at: null, can_retry: false, context_hint: null }, pending: { waiting_model: 0 }, redo_run: null, queues: idleQueues(), releases: { total, processed: 0, matched: 0, unmatched: 0, conflict: 0, try_later: 0, query_error: 0 }, rule_version: 101, state,
+});
+
+describe("整理设置的接口解码", () => {
+  it("读取不限和已配置的单次回复上限", () => {
+    expect(decodeCurationSettings(sampleBody("curation/settings-disabled")).max_output_tokens).toBeNull();
+    expect(decodeCurationSettings(sampleBody("curation/settings-model")).max_output_tokens).toBe(4096);
+  });
+
+  it("拒绝缺少或无效的单次回复上限", () => {
+    const { max_output_tokens: _limit, ...withoutLimit } = settings();
+    expect(() => decodeCurationSettings(withoutLimit)).toThrow(/\.max_output_tokens.*缺少字段/);
+    for (const limit of [0, 1_000_000_000_001, 1.5, "4096"]) {
+      expect(() => decodeCurationSettings({ ...withoutLimit, max_output_tokens: limit })).toThrow(/\.max_output_tokens/);
+    }
+  });
 });
 
 describe("进度的轮询", () => {

@@ -137,7 +137,12 @@ function ModelRows({
       <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
       <SettingRow
         label={m.curationModelRow}
-        description={m.curationModelSummary(effectiveModel === "" ? m.sameAsChatModel : effectiveModel, settings.model_concurrency, formatTokens(settings.max_request_tokens))}
+        description={m.curationModelSummary(
+          effectiveModel === "" ? m.sameAsChatModel : effectiveModel,
+          settings.model_concurrency,
+          formatTokens(settings.max_request_tokens),
+          settings.max_output_tokens === null ? null : formatTokens(settings.max_output_tokens),
+        )}
         plainLabel
       >
         <Button
@@ -250,8 +255,11 @@ function LayerRow({ layer, settings, blocked, correction }: { layer: "correction
   );
 }
 
-type ModelDraft = { model: string; concurrency: string; requestSize: string; limit: string; unlimited: boolean };
-type ModelErrors = Partial<Record<"model" | "concurrency" | "requestSize" | "limit", string>>;
+type ModelDraft = { model: string; concurrency: string; requestSize: string; reply: string; replyUnlimited: boolean; limit: string; unlimited: boolean };
+type ModelErrors = Partial<Record<"model" | "concurrency" | "requestSize" | "reply" | "limit", string>>;
+
+/** 单次最多回复从“不限”改成有上限时先填的值。 */
+const DEFAULT_REPLY_TOKENS = 8192;
 
 /** 每日上限的单位：服务器的值是整 M（或不限）时按 M 编辑，整 K 时按 K，否则按 token（编辑时不四舍五入）。 */
 function limitUnit(limit: number | null): number {
@@ -265,6 +273,8 @@ function draftOf(settings: CurationSettingsDTO): ModelDraft {
     model: settings.model,
     concurrency: String(settings.model_concurrency),
     requestSize: String(settings.max_request_tokens),
+    reply: String(settings.max_output_tokens ?? DEFAULT_REPLY_TOKENS),
+    replyUnlimited: settings.max_output_tokens === null,
     limit: settings.daily_token_limit === null ? String(10) : String(settings.daily_token_limit / unit),
     unlimited: settings.daily_token_limit === null,
   };
@@ -290,6 +300,13 @@ function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: C
   const requestSize = integerIn(draft.requestSize, 1, MAX_LIMIT_TOKENS);
   if (requestSize === null) errors.requestSize = m.rangeInvalid(MAX_LIMIT_TOKENS);
   else if (requestSize !== settings.max_request_tokens) change.max_request_tokens = requestSize;
+  if (draft.replyUnlimited) {
+    if (settings.max_output_tokens !== null) change.max_output_tokens = null;
+  } else {
+    const reply = integerIn(draft.reply, 1, MAX_LIMIT_TOKENS);
+    if (reply === null) errors.reply = m.rangeInvalid(MAX_LIMIT_TOKENS);
+    else if (reply !== settings.max_output_tokens) change.max_output_tokens = reply;
+  }
   if (draft.unlimited) {
     if (settings.daily_token_limit !== null) change.daily_token_limit = null;
   } else {
@@ -302,7 +319,8 @@ function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: C
 }
 
 /**
- * 模型设置是一张表单：整理用的模型、同时运行、单次最多发送、每日上限一起编辑，底部一个“保存”。
+ * 模型设置是一张表单：整理用的模型、同时运行、上下文长度（单次最多发送与单次最多回复两项）、每日上限一起编辑，底部一个“保存”。
+ * 上下文长度一行本身不填值：说明写后端给的本机模型提示，回复有上限且两项都有效时右侧写两项之和，便于对照模型服务加载的上下文。
  * 没有改动时“保存”停用；有改动时旁边写“有未保存的改动”；回车等于点“保存”。只提交和服务器不同的字段，
  * 成功后写“已保存。”并回到服务器的值，失败时保留草稿并就近提示。
  */
@@ -312,6 +330,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
   const [draft, setDraft] = useState<ModelDraft | null>(null);
   const [errors, setErrors] = useState<ModelErrors>({});
   const limitRef = useRef<HTMLInputElement>(null);
+  const replyRef = useRef<HTMLInputElement>(null);
   const form = draft ?? draftOf(settings);
   const pending = changeOf(form, settings);
   const dirty = draft !== null && (pending.change === null || Object.keys(pending.change).length > 0);
@@ -340,6 +359,8 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
     submit();
   };
   const unit = limitUnit(settings.daily_token_limit);
+  const sent = integerIn(form.requestSize, 1, MAX_LIMIT_TOKENS);
+  const reply = form.replyUnlimited ? null : integerIn(form.reply, 1, MAX_LIMIT_TOKENS);
   const modelDescription = sameReviewModel ? (
     <>
       {m.sameReviewModelBefore}<Link to={AGENT_SETTINGS}>{m.agentSettings}</Link>{m.sameReviewModelAfter}
@@ -395,7 +416,10 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label={m.maxPerRequest} description={m.maxPerRequestDescription(hint ?? "")}>
+      <SettingRow label={m.contextLength} description={hint ?? undefined} plainLabel>
+        {sent === null || reply === null ? null : <span className={styles.value}>{m.contextTotal(sent + reply)}</span>}
+      </SettingRow>
+      <SettingRow label={m.maxPerRequest} description={m.maxPerRequestDescription} nested>
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -418,6 +442,44 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
               </span>
             </div>
             <ErrorLine error={errors.requestSize ?? null} />
+          </div>
+        )}
+      </SettingRow>
+      <SettingRow label={m.maxReply} description={m.maxReplyDescription} nested plainLabel>
+        {(ids) => (
+          <div role="group" aria-labelledby={ids.labelId} aria-describedby={ids.descriptionId} className={styles.field}>
+            <div className={styles.limitRow}>
+              <input
+                ref={replyRef}
+                id={ids.controlId}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_LIMIT_TOKENS}
+                step={1}
+                className={styles.limitInput}
+                aria-label={m.maxReply}
+                aria-invalid={errors.reply === undefined || form.replyUnlimited ? undefined : true}
+                disabled={form.replyUnlimited}
+                value={form.reply}
+                onChange={(event) => edit({ reply: event.target.value }, "reply")}
+                onKeyDown={onKeyDown}
+              />
+              <span className={styles.unit} aria-hidden="true">
+                token
+              </span>
+              <CheckboxRow
+                checked={form.replyUnlimited}
+                onChange={(event) => {
+                  const replyUnlimited = event.target.checked;
+                  flushSync(() => edit({ replyUnlimited }, "reply"));
+                  if (!replyUnlimited) replyRef.current?.focus();
+                }}
+              >
+                {m.unlimited}
+              </CheckboxRow>
+            </div>
+            <ErrorLine error={form.replyUnlimited ? null : (errors.reply ?? null)} />
           </div>
         )}
       </SettingRow>
