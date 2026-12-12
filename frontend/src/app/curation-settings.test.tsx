@@ -374,13 +374,13 @@ describe("全库处理：自动整理", () => {
     expect(requests[0]?.headers.get("Idempotency-Key")).toMatch(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
   });
 
-  it("按程序扫描、模型修正、外部查询、模型判断、全库重扫、每天自动扫描的顺序显示六行", async () => {
+  it("按程序扫描、模型修正、外部查询、模型判断、全库重扫、写入文件标签、每天自动扫描的顺序显示七行", async () => {
     const { curation } = setup();
     enableCuration(curation);
     renderApp({ path: "/settings/library" });
     const processing = within(await screen.findByRole("list", { name: "全库处理" }));
     await processing.findByRole("button", { name: "开始重新判断" });
-    const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "每天自动扫描"];
+    const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "写入文件标签", "每天自动扫描"];
     expect(processing.getAllByRole("listitem")).toEqual(
       names.map((name) => processing.getByText(name, { exact: true }).closest("li")),
     );

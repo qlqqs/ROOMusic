@@ -103,7 +103,7 @@ describe("设定默认版本：入口与权限", () => {
     const context = setup();
     renderApp({ path: `/albums/${context.single.id}` });
     await screen.findByRole("heading", { level: 1, name: "Solo Preludes" });
-    expect(await albumAdminActions(userEvent.setup())).toEqual(["编辑发行信息", "更换封面…", "归入其他专辑…", "并入另一个发行…", "下载整理信息"]);
+    expect(await albumAdminActions(userEvent.setup())).toEqual(["编辑发行信息", "更换封面…", "归入其他专辑…", "并入另一个发行…", "下载整理信息", "写入文件标签"]);
   });
 });
 
