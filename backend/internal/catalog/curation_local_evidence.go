@@ -160,10 +160,13 @@ func LoadLocalScopeReleases(ctx context.Context, q Queryer, ids []string) ([]Loc
 }
 
 func LoadLocalFiles(ctx context.Context, q Queryer, ids []string) (map[string]LocalFile, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id::text,COALESCE(t.relative_path,''),COALESCE(t.source_size,0),COALESCE((extract(epoch FROM t.source_modified_at)*1000000)::bigint,0),
+	rows, err := q.QueryContext(ctx, `SELECT t.id::text,COALESCE(t.relative_path,''),COALESCE(b.original_size,t.source_size,0),COALESCE((extract(epoch FROM coalesce(b.original_modified_at,t.source_modified_at))*1000000)::bigint,0),
  COALESCE(t.scan_tags,'{}'), COALESCE((SELECT jsonb_agg(to_jsonb(a)-'track_id'-'id' ORDER BY role,tag_key,source_kind,occurrence_index) FROM artist_tag_evidence a WHERE track_id=t.id),'[]'),
  COALESCE((SELECT jsonb_object_agg(field_name,jsonb_build_object('value',value,'source',source_kind,'inferred',inferred)) FROM track_observations WHERE track_id=t.id AND field_name IS NOT NULL),'{}')
- FROM media m JOIN tracks t ON t.medium_id=m.id WHERE t.source_status='present' AND m.release_id=ANY($1::uuid[])`, ids)
+ FROM media m JOIN tracks t ON t.medium_id=m.id
+ LEFT JOIN tag_writeback_baselines b ON b.root_id=t.source_root_id AND b.relative_path=t.relative_path
+ AND (b.physical_size,b.physical_modified_at)=(t.source_size,t.source_modified_at)
+ WHERE t.source_status='present' AND m.release_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}

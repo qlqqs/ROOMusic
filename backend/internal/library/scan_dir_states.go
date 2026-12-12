@@ -36,7 +36,7 @@ func (dirs directoryInventory) enter(dir string) {
 }
 
 // 两次遍历使用同一顺序（按名称排序）。类型、名称边界和数字分隔符都是签名的一部分。
-func (dirs directoryInventory) entry(dir string, entry fs.DirEntry, filter scanFilter) {
+func (dirs directoryInventory) entry(dir string, entry fs.DirEntry, filter scanFilter, baselines map[string]writebackBaseline) {
 	list := dirs[dir]
 	if list == nil {
 		return
@@ -74,7 +74,13 @@ func (dirs directoryInventory) entry(dir string, entry fs.DirEntry, filter scanF
 		}
 		list.cueSizes[filepath.Join(dir, name)] = info.Size()
 	}
-	fmt.Fprintf(list.fileHash, "f%s\x00%d,%d\x00", name, info.Size(), info.ModTime().UnixNano())
+	size, ns := info.Size(), info.ModTime().UnixNano()
+	if len(baselines) > 0 {
+		if baseline, ok := baselines[filepath.Join(dir, name)]; ok && baseline.matches(info) {
+			size, ns = baseline.originalSize, baseline.originalNS
+		}
+	}
+	fmt.Fprintf(list.fileHash, "f%s\x00%d,%d\x00", name, size, ns)
 }
 
 func (list *directoryListing) signature() string {
@@ -114,7 +120,7 @@ func (root registeredRoot) prewalk(ctx context.Context, count *rootCount, f *sca
 	if root.state != nil {
 		inventory = root.state.preview
 	}
-	err := root.walk(inventory, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := root.walk(ctx, f.executor, inventory, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -319,12 +325,12 @@ func reserveDirectoryStates(ctx context.Context, db scanExecutor, rootID, scanID
 // 已入库的 CUE 关系在预遍历后展开。新增或改指向的 sheet 以本次解析结果补齐父目录。
 func (root *registeredRoot) walkScan(ctx context.Context, db scanExecutor, scanID string, f *scanFeedback, visit fs.WalkDirFunc) error {
 	if root.state == nil {
-		return root.walk(nil, visit)
+		return root.walk(ctx, db, nil, visit)
 	}
 	state := root.state
 	defer func() { state.preview = nil }()
 	if root.scope == scanWholeTree {
-		return root.walk(state.listed, func(path string, entry fs.DirEntry, walkErr error) error {
+		return root.walk(ctx, db, state.listed, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr == nil && entry.IsDir() {
 				dir := safeRelativePath(root.Path, path)
 				if state.preview[dir] == nil && !root.filter.skipDir(dir, entry.Name()) {
@@ -344,7 +350,7 @@ func (root *registeredRoot) walkScan(ctx context.Context, db scanExecutor, scanI
 		for _, dir := range batch.directories {
 			covered[dir] = true
 		}
-		if err := batch.walk(state.listed, visit); err != nil {
+		if err := batch.walk(ctx, db, state.listed, visit); err != nil {
 			return err
 		}
 		var newParents []string

@@ -73,9 +73,10 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
  JOIN media m ON COALESCE(m.origin_release_id,m.release_id)=origin.id
  WHERE x.unread AND EXISTS (SELECT FROM files f WHERE f.release_id=m.release_id)
 ), observations AS (
- SELECT f.release_id,f.root_id,f.path,coalesce(x.size,f.size) AS size,
+ SELECT f.release_id,f.root_id,f.path,coalesce(b.original_size,x.size,f.size) AS size,
    coalesce(x.unread OR x.moving,false) AS blocked,coalesce(x.moving,false) AS moved
  FROM files f LEFT JOIN extras x ON x.root=f.root_id AND x.path=f.path
+ LEFT JOIN tag_writeback_baselines b ON b.root_id=f.root_id AND b.relative_path=f.path AND b.physical_size=coalesce(x.size,f.size)
  UNION ALL SELECT release_id,root_id,path,size,true,moving FROM held
 ), members AS (
  SELECT release_id, root_id,path,max(size) AS size,bool_or(blocked) AS blocked,bool_or(moved) AS moved

@@ -262,20 +262,21 @@ const trustedCurationField = `(f.layer<>'model' OR NOT EXISTS (
  SELECT FROM curation_review_values u WHERE u.unverified AND u.operation_id=f.operation_id
  AND u.release_id=f.release_id AND u.track_id IS NOT DISTINCT FROM f.track_id AND u.issue_field=f.field))`
 
-// localFirstSQL 从受限对象的取值行中按物化排名读取各字段的有效本地值。
-// scope 由调用方提供固定 SQL 谓词，实参仍由数据库驱动绑定。
-func localFirstSQL(scope string) string {
-	return `SELECT DISTINCT ON (release_id,track_id,field) f.release_id,f.track_id,f.field,f.layer,f.source,
- coalesce(g.trusted_genres,f.value) AS value,f.operation_id,f.evidence
- FROM catalog_field_layers f
- LEFT JOIN LATERAL (
+const trustedGenreJoin = ` LEFT JOIN LATERAL (
     SELECT jsonb_agg(value ORDER BY id) AS trusted_genres FROM (
         SELECT DISTINCT ON (casefold(normalize(v.value,NFKC) COLLATE pg_unicode_fast)) v.value,v.id
         FROM curation_correction_values v WHERE v.operation_id=f.operation_id AND v.release_id=f.release_id
         AND v.field='genre' AND v.withdrawn_by IS NULL AND NOT v.unverified
         ORDER BY casefold(normalize(v.value,NFKC) COLLATE pg_unicode_fast),v.id
     ) names
- ) g ON f.field='genre' AND f.layer='model' AND NOT ` + trustedCurationField + `
+ ) g ON f.field='genre' AND f.layer='model' AND NOT ` + trustedCurationField
+
+// localFirstSQL 从受限对象的取值行中按物化排名读取各字段的有效本地值。
+// scope 由调用方提供固定 SQL 谓词，实参仍由数据库驱动绑定。
+func localFirstSQL(scope string) string {
+	return `SELECT DISTINCT ON (release_id,track_id,field) f.release_id,f.track_id,f.field,f.layer,f.source,
+ coalesce(g.trusted_genres,f.value) AS value,f.operation_id,f.evidence
+ FROM catalog_field_layers f` + trustedGenreJoin + `
  WHERE f.valid AND f.layer IN ('manual','model','scan') AND (` + trustedCurationField + ` OR g.trusted_genres IS NOT NULL) AND ` + scope + `
  ORDER BY release_id,track_id,field,rank,source`
 }

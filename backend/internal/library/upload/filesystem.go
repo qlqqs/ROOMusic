@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/qlqq/roomusic/backend/internal/library"
 	"golang.org/x/sys/unix"
 )
 
@@ -65,24 +66,14 @@ func inheritOwner(parent, fd int, name string) {
 
 // 逐段固定目录描述符；检查到写入之间即使目录被换成链接也不会跟随它。
 func openDir(base, relative string, create bool) (*os.File, error) {
-	absolute, err := filepath.Abs(base)
+	root, err := library.OpenMusicDirectory(base, "")
 	if err != nil {
 		return nil, err
 	}
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	defer root.Close()
+	fd, err := unix.FcntlInt(root.Fd(), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
-	}
-	for part := range strings.SplitSeq(strings.Trim(absolute, "/"), "/") {
-		if part == "" {
-			continue
-		}
-		next, err := openDirectoryAt(fd, part)
-		unix.Close(fd)
-		if err != nil {
-			return nil, err
-		}
-		fd = next
 	}
 	if relative != "" && relative != "." {
 		for part := range strings.SplitSeq(relative, "/") {

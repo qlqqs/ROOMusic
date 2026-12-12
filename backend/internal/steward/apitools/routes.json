@@ -1581,6 +1581,11 @@
   },
   {
     "method": "PUT",
+    "pattern": "/api/v1/library-roots/{id}/tag-writeback",
+    "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.(*Handlers).saveRootTagWriteback-fm"
+  },
+  {
+    "method": "PUT",
     "pattern": "/api/v1/library/uploads/{batch}/files/{file}",
     "handler": "github.com/qlqq/roomusic/backend/internal/library/httpapi.RegisterUploads.uploadRoutes.handle.func7"
   },

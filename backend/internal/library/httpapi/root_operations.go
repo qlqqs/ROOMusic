@@ -30,7 +30,7 @@ func (handlers *Handlers) writeRootOperationError(w http.ResponseWriter, r *http
 		status = http.StatusBadRequest
 	case "not_found":
 		status = http.StatusNotFound
-	case "idempotency_conflict", "revision_conflict", apicontract.ErrorScanRunning, "path_already_registered", "exclusion_limit":
+	case "idempotency_conflict", "revision_conflict", apicontract.ErrorScanRunning, "path_already_registered", "exclusion_limit", "root_unwritable", "root_disabled":
 		status = http.StatusConflict
 	case "database_error", "operation_failed":
 		status = http.StatusInternalServerError

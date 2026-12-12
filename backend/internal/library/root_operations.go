@@ -300,7 +300,7 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 	newRev := rev
 	if safePath != previousPath {
 		newRev++
-		_, err = tx.ExecContext(ctx, "UPDATE library_roots SET path=$2,watch_baseline_at=NULL,last_poll_started_at=NULL,revision=$3,updated_at=NOW() WHERE id=$1::uuid", id, safePath, newRev)
+		_, err = tx.ExecContext(ctx, "UPDATE library_roots SET path=$2,tag_writeback_enabled=false,watch_baseline_at=NULL,last_poll_started_at=NULL,revision=$3,updated_at=NOW() WHERE id=$1::uuid", id, safePath, newRev)
 		if err != nil {
 			// 新增目录不持扫描锁；预查后发生的并发登记仍由路径唯一约束裁决。
 			var postgresError *pgconn.PgError

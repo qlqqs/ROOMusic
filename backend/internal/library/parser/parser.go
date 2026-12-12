@@ -108,6 +108,10 @@ func ParseOpenedAudioFile(file *os.File, name string) (AudioObservation, error) 
 	return parseOpenedAudioFile(file, name, nil, nil)
 }
 
+func ParseOpenedAudioFileWithFileIDs(file *os.File, name string, keys map[string][]string) (AudioObservation, error) {
+	return parseOpenedAudioFile(file, name, nil, keys)
+}
+
 // ParseOpenedAudioFileWithRawTags 额外保留文件中的原始文本标签。句柄仍由调用方关闭。
 func ParseOpenedAudioFileWithRawTags(file *os.File, name string) (AudioObservation, error) {
 	tags := rawTagCollector{tags: []RawTag{}}

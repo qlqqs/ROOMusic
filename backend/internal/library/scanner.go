@@ -33,16 +33,18 @@ import (
 )
 
 type registeredRoot struct {
-	scope              rootScanScope
-	state              *rootDirectoryScan
-	published          *publishedUpload
-	revision           int64
-	baseline, lastPoll sql.NullTime
-	interval           int
-	directories        []string
-	ID, Path           string
-	Exclusions         []string
-	filter             scanFilter
+	writebacks          *writebackCache
+	candidateWritebacks map[string]writebackBaseline
+	scope               rootScanScope
+	state               *rootDirectoryScan
+	published           *publishedUpload
+	revision            int64
+	baseline, lastPoll  sql.NullTime
+	interval            int
+	directories         []string
+	ID, Path            string
+	Exclusions          []string
+	filter              scanFilter
 }
 
 type scanExecutor interface {
@@ -208,8 +210,10 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 				break
 			}
 		} else if root.scope.wholeRequest() {
+			root.writebacks = nil
 			feedback.completedWholeRoots = append(feedback.completedWholeRoots, root)
 		}
+		roots[index].writebacks = nil
 		if scanContext.Err() == nil {
 			feedback.fraction(1, 1)
 			feedback.base += feedback.weight
@@ -337,6 +341,11 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 		if err := ingest.MarkMissingInDirectories(ctx, transaction, scanID, rootIDs, directories, changes); err != nil {
 			return "", err
 		}
+		if feedback != nil {
+			if err := feedback.cleanupMissingWritebacks(ctx, transaction); err != nil {
+				return "", err
+			}
+		}
 	}
 	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded"); err != nil {
 		return "", err
@@ -379,7 +388,8 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 }
 
 func (service *Service) loadRegisteredRoots(context context.Context, executor scanExecutor) ([]registeredRoot, error) {
-	rows, err := executor.QueryContext(context, `SELECT r.id::text,r.path,r.revision,r.watch_baseline_at,r.last_poll_started_at,r.poll_interval_minutes,to_json(COALESCE(array_agg(e.relative_path ORDER BY e.relative_path COLLATE "C") FILTER (WHERE e.relative_path IS NOT NULL),ARRAY[]::text[]))
+	rows, err := executor.QueryContext(context, `SELECT r.id::text,r.path,r.revision,r.watch_baseline_at,r.last_poll_started_at,r.poll_interval_minutes,to_json(COALESCE(array_agg(e.relative_path ORDER BY e.relative_path COLLATE "C") FILTER (WHERE e.relative_path IS NOT NULL),ARRAY[]::text[])),
+ EXISTS(SELECT FROM tag_writeback_baselines b WHERE b.root_id=r.id)
  FROM library_roots r LEFT JOIN library_root_exclusions e ON e.root_id=r.id
  WHERE r.status='active' GROUP BY r.id ORDER BY r.path,r.id`)
 	if err != nil {
@@ -390,8 +400,12 @@ func (service *Service) loadRegisteredRoots(context context.Context, executor sc
 	for rows.Next() {
 		var root registeredRoot
 		var exclusions []byte
-		if err := rows.Scan(&root.ID, &root.Path, &root.revision, &root.baseline, &root.lastPoll, &root.interval, &exclusions); err != nil {
+		var hasWritebacks bool
+		if err := rows.Scan(&root.ID, &root.Path, &root.revision, &root.baseline, &root.lastPoll, &root.interval, &exclusions, &hasWritebacks); err != nil {
 			return nil, err
+		}
+		if hasWritebacks {
+			root.writebacks = &writebackCache{rootID: root.ID, directories: make(map[string]*writebackDirectory)}
 		}
 		if err := json.Unmarshal(exclusions, &root.Exclusions); err != nil {
 			return nil, err
@@ -1158,7 +1172,11 @@ func (service *Service) selectArtwork(ctx context.Context, executor scanExecutor
 				if err != nil {
 					return nil, err
 				}
-				data, _, err = readDeferredArtwork(root, observation.ArtworkRelativePath, modified)
+				if baseline := root.candidateWritebacks[observation.ArtworkRelativePath]; baseline.cover != "" && baseline.modified.Equal(modified) {
+					data, err = ReadWritebackCover(service.dataDirectory, baseline.cover)
+				} else {
+					data, _, err = readDeferredArtwork(root, observation.ArtworkRelativePath, modified)
+				}
 				if errors.Is(err, ingest.ErrSourceChanged) {
 					return nil, err
 				}

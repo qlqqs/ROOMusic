@@ -48,6 +48,7 @@ type rootCount struct {
 	complete bool
 }
 type scanFeedback struct {
+	writebackRoots            []string
 	completedWholeRoots       []registeredRoot
 	coverage                  scanCoverage
 	affectedReleases          []string
@@ -88,9 +89,13 @@ func (c scanCoverage) json() []byte {
 }
 
 func (f *scanFeedback) setCoverage(roots []registeredRoot) {
+	f.writebackRoots = nil
 	dirs := scanCoverage{}
 	var partial bool
 	for _, root := range roots {
+		if root.writebacks != nil && root.hasReconciliationScope() {
+			f.writebackRoots = append(f.writebackRoots, root.ID)
+		}
 		dirs[root.ID] = root.directories
 		partial = partial || root.scope != scanWholeTree
 	}

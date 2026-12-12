@@ -269,7 +269,9 @@ func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootI
  SELECT g.* FROM local_model_groupings g WHERE g.root_id=$2 AND NOT EXISTS(
  SELECT FROM jsonb_to_recordset(g.assignments) AS f(path text,size bigint,modified bigint,cue_start integer,cue_end integer)
  LEFT JOIN scan_observations s ON s.scan_run_id=$1 AND s.root_id=$2 AND s.relative_path=f.path
- WHERE s.relative_path IS NULL OR s.withheld OR s.source_size IS DISTINCT FROM f.size OR (extract(epoch FROM s.source_modified_at)*1000000)::bigint IS DISTINCT FROM f.modified OR s.cue_index_frames IS DISTINCT FROM f.cue_start OR s.cue_end_frames IS DISTINCT FROM f.cue_end)
+ LEFT JOIN tag_writeback_baselines b ON b.root_id=s.root_id AND b.relative_path=s.relative_path
+ AND (b.physical_size,b.physical_modified_at)=(s.source_size,s.source_modified_at)
+ WHERE s.relative_path IS NULL OR s.withheld OR coalesce(b.original_size,s.source_size) IS DISTINCT FROM f.size OR (extract(epoch FROM coalesce(b.original_modified_at,s.source_modified_at))*1000000)::bigint IS DISTINCT FROM f.modified OR s.cue_index_frames IS DISTINCT FROM f.cue_start OR s.cue_end_frames IS DISTINCT FROM f.cue_end)
  AND NOT EXISTS(SELECT FROM scan_observations s WHERE s.scan_run_id=$1 AND s.root_id=$2
  AND regexp_replace(s.fingerprint_path,'(^|/)[^/]*$','')=ANY(`+GroupingScanDirectoriesSQL("g.directories")+`)
  AND NOT (s.relative_path=ANY(g.other_paths))

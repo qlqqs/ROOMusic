@@ -36,6 +36,7 @@ type scanDiagnostic struct {
 
 // scanAudio 的缓存判定与安全检查由遍历者完成，解析结果不与其他任务共享。
 type scanAudio struct {
+	writebacks                        *writebackDirectory
 	path, relative                    string
 	info                              fs.FileInfo
 	observation                       parser.AudioObservation
@@ -51,6 +52,7 @@ func (audio scanAudio) deferred() bool {
 }
 
 type scanPipeline struct {
+	writebackPage              map[string]observationPair
 	ctx                        context.Context
 	service                    *Service
 	executor                   scanExecutor
@@ -80,8 +82,8 @@ func newScanPipeline(ctx context.Context, service *Service, executor scanExecuto
 	return pipeline
 }
 
-func (pipeline *scanPipeline) youngUntil(relative string, info fs.FileInfo) time.Time {
-	if pipeline.service.writeQuietPeriod == 0 || pipeline.root.published.matches(relative, info) {
+func (pipeline *scanPipeline) youngUntil(relative string, info fs.FileInfo, writebacks *writebackDirectory) time.Time {
+	if pipeline.service.writeQuietPeriod == 0 || pipeline.root.published.matches(relative, info) || writebacks != nil && writebacks.files[relative].matches(info) {
 		return time.Time{}
 	}
 	now := time.Now()
@@ -112,13 +114,23 @@ func (pipeline *scanPipeline) waitForFile(path string, due time.Time) {
 
 func (pipeline *scanPipeline) scheduleWaitingFiles() {
 	if !pipeline.waitUntil.IsZero() {
-		pipeline.service.watch.waitForFiles(pipeline.root, slices.Collect(maps.Keys(pipeline.waitingDirs)), pipeline.waitUntil)
+		root := pipeline.root
+		root.writebacks = nil
+		pipeline.service.watch.waitForFiles(root, slices.Collect(maps.Keys(pipeline.waitingDirs)), pipeline.waitUntil)
 	}
 }
 
 func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileInfo) (scanAudio, error) {
 	relative = ingest.NormalizedPath(relative)
-	if due := pipeline.youngUntil(relative, info); !due.IsZero() {
+	var writebacks *writebackDirectory
+	if pipeline.root.writebacks != nil {
+		var err error
+		writebacks, err = pipeline.root.writebacks.load(pipeline.ctx, pipeline.executor, ingest.DirectoryOf(relative))
+		if err != nil {
+			return scanAudio{}, err
+		}
+	}
+	if due := pipeline.youngUntil(relative, info, writebacks); !due.IsZero() {
 		return scanAudio{path: path, relative: relative, info: info, waitUntil: due}, nil
 	}
 	// CUE 与物理条目可能读同一父音频。先应用早先的写缓存，不能让命中与 worker 完成时机有关。
@@ -130,7 +142,7 @@ func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileIn
 	if err := pipeline.changed[relative]; err != nil {
 		return scanAudio{path: path, relative: relative, info: info, err: err}, nil
 	}
-	audio := scanAudio{path: path, relative: relative, info: info, prepared: true,
+	audio := scanAudio{path: path, relative: relative, info: info, prepared: true, writebacks: writebacks,
 		diagnosticKind: "parse_failure", diagnosticMessage: "CUE 引用音频解析失败"}
 	audio.cached = pipeline.cache.lookupObservation(pipeline.ctx, &audio)
 	return audio, nil
@@ -160,7 +172,7 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 		slot.heldKind = ingest.HeldCueSheet
 		return slot, nil
 	}
-	if due := pipeline.youngUntil(slot.relative, before); !due.IsZero() {
+	if due := pipeline.youngUntil(slot.relative, before, nil); !due.IsZero() {
 		slot.waitUntil, slot.heldKind = due, ingest.HeldCueSheet
 		slot.changedCueParents = []string{}
 		return slot, nil
@@ -235,7 +247,7 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 			if audio.prepared && !audio.cached {
 				audio.info, audio.err = os.Stat(audio.path)
 				if audio.err == nil {
-					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info); !audio.waitUntil.IsZero() {
+					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info, audio.writebacks); !audio.waitUntil.IsZero() {
 						continue
 					}
 					audio.observation, audio.err = parser.ParseAudioFileWithFileIDs(audio.path, pipeline.cache.fileIDKeys)
@@ -362,6 +374,11 @@ func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) erro
 		}
 	}
 	if audio.waitUntil.IsZero() {
+		if audio.writebacks != nil && audio.prepared && !audio.cached && audio.err == nil {
+			if err := pipeline.recognizeWriteback(audio); err != nil {
+				return err
+			}
+		}
 		pipeline.cache.applyAudio(pipeline.ctx, *audio)
 	}
 	delete(pipeline.pending, audio.relative)

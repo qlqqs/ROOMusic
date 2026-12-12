@@ -101,6 +101,19 @@ func (s *candidateSaver) prepareScope(ctx context.Context, scope string, increme
 		s.remember(s.diagnose(ctx, s.executor, "", err))
 		return nil
 	}
+	if s.root.writebacks != nil {
+		s.root.candidateWritebacks = make(map[string]writebackBaseline)
+		for _, observation := range observations {
+			path := observation.RelativePath
+			loaded, err := s.root.writebacks.load(ctx, s.executor, ingest.DirectoryOf(path))
+			if err != nil {
+				return err
+			}
+			if baseline, ok := loaded.files[path]; ok {
+				s.root.candidateWritebacks[path] = baseline
+			}
+		}
+	}
 	candidates := ingest.OrganizeObservations(observations)
 	groups := map[string]*ingest.CandidateVersionGroup{}
 	for _, c := range candidates {

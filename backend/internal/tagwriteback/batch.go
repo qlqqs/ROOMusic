@@ -1,0 +1,354 @@
+package tagwriteback
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io/fs"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/library"
+	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+)
+
+var (
+	ErrBusy          = errors.New("标签写入暂不可用，请稍后重试")
+	errSuperseded    = errors.New("标签已被其他程序修改")
+	errSourceChanged = errors.New("音频文件已变化")
+)
+
+type BatchRequest struct {
+	// 运行开始时固定发行顺序。按运行恢复时先用 RestoreReleaseIDs 取范围，再原样持久化。
+	ReleaseIDs   []string
+	RunID        string
+	RestoreRunID string
+	Cursor       int64
+	Limit        int
+	Checkpoint   func(context.Context, *sql.Tx, BatchResult) error
+}
+
+type BatchResult struct {
+	Files   []File  `json:"files"`
+	Summary Summary `json:"summary"`
+	Next    int64   `json:"next"`
+	Done    bool    `json:"done"`
+}
+
+func (service *Service) WriteBatch(ctx context.Context, request BatchRequest) (BatchResult, error) {
+	return service.batch(ctx, request, false)
+}
+
+func (service *Service) RestoreBatch(ctx context.Context, request BatchRequest) (BatchResult, error) {
+	return service.batch(ctx, request, true)
+}
+
+func guard(ctx context.Context, tx *sql.Tx) error {
+	locked, err := library.TryLockScanCoordination(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return ErrBusy
+	}
+	if err = operations.GuardRedoWrite(ctx, tx, true); err != nil {
+		var failure *operations.Failure
+		if errors.As(err, &failure) && failure.Code == "redo_running" {
+			return errors.Join(ErrBusy, err)
+		}
+		return err
+	}
+	held, err := postgres.BackupLockHeld(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrBusy
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared($1),EXISTS(SELECT FROM curation_redo_runs WHERE state='running')`, postgres.BackupAdvisoryLockKey).Scan(&locked, &held); err != nil {
+		return err
+	}
+	if !locked || held {
+		return ErrBusy
+	}
+	return nil
+}
+
+func (service *Service) batch(ctx context.Context, request BatchRequest, restore bool) (BatchResult, error) {
+	var result BatchResult
+	if request.Limit <= 0 || request.Cursor < 0 || request.RunID != "" && !uuid.Valid(request.RunID) || request.RestoreRunID != "" && (!restore || !uuid.Valid(request.RestoreRunID)) {
+		return result, fs.ErrInvalid
+	}
+	unlock, err := service.claim(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer unlock()
+	probe, err := service.db.BeginTx(ctx, nil)
+	if err != nil {
+		return result, err
+	}
+	err = guard(ctx, probe)
+	probe.Rollback()
+	if err != nil {
+		return result, err
+	}
+	items, err := service.page(ctx, request, restore, &result)
+	if err != nil {
+		return result, err
+	}
+	var prepared []*preparedFile
+	defer func() {
+		for _, file := range prepared {
+			file.close()
+		}
+	}()
+	for index := range items {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		item := &items[index]
+		if item.Reason != "" {
+			continue
+		}
+		opened, reason := service.inspect(item)
+		item.Reason = reason
+		if opened == nil {
+			continue
+		}
+		if reason != "" || !restore && len(item.Changes) == 0 {
+			opened.close()
+			continue
+		}
+		file := &preparedFile{item: item, opened: opened, pending: pending{Restore: restore, RunID: request.RunID}}
+		if registerErr := service.register(ctx, file); registerErr != nil {
+			opened.close()
+			if errors.Is(registerErr, errSuperseded) {
+				item.Reason = "superseded"
+			} else if errors.Is(registerErr, ErrBusy) {
+				err = registerErr
+				break
+			} else {
+				item.Reason = "write_failed"
+			}
+			continue
+		}
+		prepared = append(prepared, file)
+		if copyErr := service.prepareCopy(ctx, file); copyErr != nil {
+			item.Reason = "write_failed"
+		}
+		opened.front.data = nil
+		opened.newCover = nil
+		opened.current, file.original.Tags, file.original.Front.data = nil, nil, nil
+		file.pending.Observation, file.pending.Written = nil, nil
+	}
+	if err == nil {
+		err = service.publish(ctx, items, prepared, request, &result)
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var abandoned []string
+	for _, file := range prepared {
+		if !file.published {
+			if removeErr := file.unlink(); removeErr != nil {
+				err = errors.Join(err, removeErr)
+			} else {
+				abandoned = append(abandoned, file.pending.Temp)
+			}
+		} else {
+			err = errors.Join(err, file.opened.dir.Sync())
+		}
+	}
+	if len(abandoned) > 0 {
+		err = errors.Join(err, service.abandon(cleanupCtx, abandoned))
+	}
+	if err == nil {
+		err = service.discardCovers(cleanupCtx, prepared)
+	}
+	if err != nil {
+		return BatchResult{}, err
+	}
+	return result, nil
+}
+
+func (service *Service) page(ctx context.Context, request BatchRequest, restore bool, result *BatchResult) ([]source, error) {
+	// 高 32 位定位发行，低 32 位是该发行内的文件序号。恢复删除登记不会使游标前移。
+	index, offset := int(request.Cursor>>32), int(uint32(request.Cursor))
+	if request.RestoreRunID != "" && len(request.ReleaseIDs) == 0 {
+		return nil, fs.ErrInvalid
+	}
+	var items []source
+	writable := map[string]bool{}
+	for index < len(request.ReleaseIDs) && len(items) < request.Limit {
+		limit := request.Limit - len(items)
+		page, err := plans(ctx, service.db, request.ReleaseIDs[index], offset, limit+1, writable, restore)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) > limit {
+			items = append(items, page[:limit]...)
+			offset += limit
+			break
+		}
+		items = append(items, page...)
+		index++
+		offset = 0
+	}
+	result.Next = int64(index)<<32 | int64(offset)
+	result.Done = index >= len(request.ReleaseIDs)
+	if request.RestoreRunID == "" || len(items) == 0 {
+		return items, nil
+	}
+	var ids []string
+	for _, item := range items {
+		ids = append(ids, item.TrackID)
+	}
+	rows, err := service.db.QueryContext(ctx, `SELECT unnest(track_ids)::text FROM tag_writeback_files WHERE run_ids @> ARRAY[$1::uuid] AND track_ids && $2::uuid[]`, request.RestoreRunID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	matches := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		matches[id] = true
+	}
+	for index := range items {
+		if !matches[items[index].TrackID] {
+			items[index].Reason = "not_written"
+		}
+	}
+	return items, rows.Err()
+}
+
+func (service *Service) publish(ctx context.Context, items []source, prepared []*preparedFile, request BatchRequest, result *BatchResult) error {
+	tx, err := service.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = guard(ctx, tx); err != nil {
+		return err
+	}
+	var ids []string
+	for _, file := range prepared {
+		ids = append(ids, file.item.RootID)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id::text,path FROM library_roots WHERE id=ANY($1::uuid[]) AND status='active' AND tag_writeback_enabled ORDER BY id FOR SHARE`, ids)
+	if err != nil {
+		return err
+	}
+	allowed := map[string]string{}
+	for rows.Next() {
+		var id, base string
+		if err := rows.Scan(&id, &base); err != nil {
+			rows.Close()
+			return err
+		}
+		allowed[id] = base
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	var names []string
+	for _, file := range prepared {
+		if file.item.Reason == "" {
+			names = append(names, file.pending.Temp)
+		}
+	}
+	if len(names) > 0 {
+		var count int
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM (
+		 SELECT w.root_id FROM tag_writeback_files w JOIN tracks t ON t.id=w.track_ids[1]
+		 WHERE w.state='writing' AND w.pending->>'Temp'=ANY($1::text[]) AND t.source_root_id=w.root_id AND t.relative_path=w.relative_path
+		 AND t.source_status='present' AND t.source_size=(w.pending->>'OldSize')::bigint
+		 AND (extract(epoch FROM t.source_modified_at)*1000000)::bigint=(w.pending->>'OldNS')::bigint/1000
+		 ORDER BY t.id FOR UPDATE OF w,t) locked`, names).Scan(&count)
+		if err != nil {
+			return err
+		}
+		if count != len(names) {
+			return ErrBusy
+		}
+	}
+	var files []replacement
+	for _, file := range prepared {
+		item := file.item
+		if item.Reason != "" {
+			continue
+		}
+		if allowed[item.RootID] != item.base {
+			item.Reason = "root_not_authorized"
+			continue
+		}
+		if err := file.replace(); err != nil {
+			item.Reason = "write_failed"
+			if errors.Is(err, errSourceChanged) || errors.Is(err, fs.ErrNotExist) {
+				item.Reason = "source_changed"
+			}
+			continue
+		}
+		files = append(files, file.replacement())
+	}
+	if err = rebase(ctx, tx, files); err != nil {
+		return err
+	}
+	for _, item := range items {
+		result.Files = append(result.Files, item.File)
+	}
+	result.Summary = tally(result.Files)
+	if request.Checkpoint != nil {
+		if err = request.Checkpoint(ctx, tx, *result); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (service *Service) abandon(ctx context.Context, names []string) error {
+	_, err := service.db.ExecContext(ctx, `UPDATE tag_writeback_files SET state=CASE WHEN written_observation IS NULL THEN 'failed' ELSE 'done' END,
+	 pending=NULL,updated_at=now() WHERE state='writing' AND pending->>'Temp'=ANY($1::text[])`, names)
+	return err
+}
+
+func (service *Service) discardCovers(ctx context.Context, files []*preparedFile) error {
+	var keys []string
+	for _, file := range files {
+		if file.pending.Restore && file.published && (file.cover != "" || file.original.Front.Digest != "" || file.original.Wave != "") {
+			keys = append(keys, file.cover, file.original.Front.Digest, file.original.Wave)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows, err := service.db.QueryContext(ctx, `SELECT DISTINCT key FROM unnest($1::text[]) key WHERE key<>'' AND NOT EXISTS
+	 (SELECT FROM tag_writeback_files f WHERE f.original_cover=key OR nullif(f.original_tags->>'Wave','')=key OR nullif(f.original_tags#>>'{Front,Digest}','')=key)`, keys)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	root, err := os.OpenRoot(service.dataDirectory)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for rows.Next() {
+		var key string
+		if err = rows.Scan(&key); err != nil {
+			return err
+		}
+		if !slices.Contains(keys, key) || len(key) != 64 || !fs.ValidPath(key) {
+			return fs.ErrInvalid
+		}
+		if err = root.Remove(library.WritebackCovers + "/" + key); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return rows.Err()
+}

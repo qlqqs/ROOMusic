@@ -130,6 +130,7 @@ var packageRules = map[string]packageRule{
 	"operations/httpapi":                {imports: []string{"platform/i18n", "apicontract", "identity", "operations", "platform/httpserver", "platform/uuid"}, http: true},
 	"library/parser":                    {imports: []string{"catalog/metadata", "catalog/classical", "playback/dsdio"}},
 	"library/parser/parsertest":         {},
+	"tagwriteback":                      {imports: []string{"library", "library/parser", "catalog", "catalog/fieldresolve", "catalog/artwork", "operations", "platform/postgres", "platform/uuid"}},
 	"library":                           {imports: []string{"platform/i18n", "platform/pathutil", "apicontract", "platform/imagefit", "catalog", "catalog/governance", "catalog/artwork", "catalog/ingest", "catalog/metadata", "library/parser", "platform/postgres", "platform/uuid", "platform/workpool"}},
 	"dspsettings/irload":                {imports: []string{"dsp/src", "dsp/convolution", "playback/render/ffmpeg"}},
 	"dsp/convolution":                   {imports: []string{"dsp/internal/fft"}},
@@ -202,7 +203,7 @@ var packageRules = map[string]packageRule{
 		"steward/httpapi", "steward/runtime", "platform/secret", "steward/tool",
 		"steward/token", "steward/token/bearer", "steward/mcp", "steward/web", "steward/memory", "steward/skills",
 		"dspsettings", "dspsettings/httpapi", "dspsettings/irload", "dsp/chain", "backup", "backup/httpapi", "zones", "zones/queue", "zones/httpapi",
-		"catalog", "catalog/artwork", "catalog/governance", "catalog/httpapi", "catalog/maintenance", "identity", "identity/httpapi", "library", "library/httpapi", "library/upload", "listening", "listening/httpapi",
+		"catalog", "catalog/artwork", "catalog/governance", "catalog/httpapi", "catalog/maintenance", "identity", "identity/httpapi", "library", "library/httpapi", "library/upload", "listening", "listening/httpapi", "tagwriteback",
 		"personal", "personal/httpapi", "operations/httpapi", "platform/config", "platform/httpserver", "playback", "playback/analysis", "playback/httpapi", "playback/render", "playback/render/ffmpeg",
 	}, http: true},
 }

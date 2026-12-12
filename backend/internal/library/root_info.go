@@ -25,6 +25,7 @@ type RootInfo struct {
 
 // RootMonitoring 仅出现在目录列表，已持久化的操作收据保持原字段。
 type RootMonitoring struct {
+	TagWritebackEnabled bool    `json:"tag_writeback_enabled"`
 	TrackCount          int     `json:"track_count"`
 	ScanWatchMode       *string `json:"scan_watch_mode"`
 	PollIntervalMinutes int     `json:"poll_interval_minutes"`
@@ -54,8 +55,8 @@ func scanRootResponse(row interface{ Scan(...any) error }, extra ...any) (RootIn
 
 // ListRoots 返回按登记路径排序的目录及排除项。
 func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
-	rows, err := service.database.QueryContext(ctx, `SELECT roots.*, COALESCE(counts.track_count,0)
-		FROM (`+rootResponseQuery+` GROUP BY r.id) roots
+	rows, err := service.database.QueryContext(ctx, `SELECT roots.*, COALESCE(counts.track_count,0), settings.tag_writeback_enabled
+		FROM (`+rootResponseQuery+` GROUP BY r.id) roots JOIN library_roots settings ON settings.id=roots.id::uuid
 		LEFT JOIN (SELECT source_root_id, count(*) AS track_count FROM tracks WHERE source_status='present' GROUP BY source_root_id) counts
 			ON counts.source_root_id=roots.id::uuid
 		ORDER BY roots.path`)
@@ -66,11 +67,12 @@ func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
 	roots := []RootInfo{}
 	for rows.Next() {
 		var trackCount int
-		root, scanErr := scanRootResponse(rows, &trackCount)
+		var enabled bool
+		root, scanErr := scanRootResponse(rows, &trackCount, &enabled)
 		if scanErr != nil {
 			return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: scanErr}
 		}
-		root.RootMonitoring = &RootMonitoring{TrackCount: trackCount, PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
+		root.RootMonitoring = &RootMonitoring{TagWritebackEnabled: enabled, TrackCount: trackCount, PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
 		roots = append(roots, root)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {

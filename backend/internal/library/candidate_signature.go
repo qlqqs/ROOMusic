@@ -47,6 +47,9 @@ func signatureWithAttachments(root registeredRoot, candidate ingest.OrganizedCan
 	}
 	sort.Slice(members, func(i, j int) bool { return members[i].RelativePath < members[j].RelativePath })
 	for _, member := range members {
+		if baseline, ok := root.candidateWritebacks[member.RelativePath]; ok && baseline.size == member.SourceSize && baseline.modified.Equal(member.SourceModifiedAt.Truncate(time.Microsecond)) {
+			member.SourceSize, member.SourceModifiedAt = baseline.originalSize, time.Unix(0, baseline.originalNS)
+		}
 		fmt.Fprintf(hash, "m%s\x00%d\x00%s\x00%s\n", member.RelativePath, member.SourceSize, signatureTime(member.SourceModifiedAt), member.ParserVersion)
 	}
 	appendFile := func(kind, relativePath string) error {

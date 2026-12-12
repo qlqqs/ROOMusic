@@ -84,6 +84,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	subsonicauth "github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	subsonicapi "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/tagwriteback"
 	"github.com/qlqq/roomusic/backend/internal/updatecheck"
 	updatecheckapi "github.com/qlqq/roomusic/backend/internal/updatecheck/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/zones"
@@ -261,6 +262,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	guard.WithLogger(logger)
 	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
 	if database != nil && settings.DataDirectory != "" {
+		if err := tagwriteback.New(database, settings.DataDirectory).Cleanup(lifecycle); err != nil && !errors.Is(err, tagwriteback.ErrBusy) {
+			return nil, err
+		}
 		registered, err := libraryService.ListRootLocations(lifecycle)
 		if err != nil {
 			return nil, err

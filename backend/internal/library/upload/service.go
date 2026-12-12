@@ -11,7 +11,6 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
-	"golang.org/x/sys/unix"
 )
 
 type Service struct {
@@ -37,31 +36,10 @@ func (s *Service) Targets(ctx context.Context) ([]Target, error) {
 			return nil, err
 		}
 		target.Name = filepath.Base(target.Path)
-		target.Writable, target.AvailableBytes, _ = probeTarget(target.Path)
+		target.Writable, target.AvailableBytes, _ = library.ProbeTarget(target.Path)
 		items = append(items, target)
 	}
 	return items, rows.Err()
-}
-
-func probeTarget(base string) (writable bool, available int64, spaceKnown bool) {
-	dir, err := openDir(base, "", false)
-	if err != nil {
-		return false, 0, false
-	}
-	defer dir.Close()
-	var stat unix.Statfs_t
-	if unix.Fstatfs(int(dir.Fd()), &stat) == nil {
-		available = int64(stat.Bavail) * int64(stat.Bsize)
-		spaceKnown = true
-	}
-	name := ".roomusic-probe-" + uuid.New()
-	probe, err := fileAt(dir, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL)
-	if err == nil {
-		closeErr := probe.Close()
-		removeErr := unix.Unlinkat(int(dir.Fd()), name, 0)
-		writable = closeErr == nil && removeErr == nil
-	}
-	return writable, available, spaceKnown
 }
 
 // 锁住登记行至写入事务结束，使停用、移除和改址与发布有确定顺序。
@@ -145,7 +123,7 @@ func (s *Service) Create(ctx context.Context, actor string, source *TokenRef, in
 	if err != nil {
 		return Batch{}, err
 	}
-	writable, available, known := probeTarget(base)
+	writable, available, known := library.ProbeTarget(base)
 	if !writable {
 		return Batch{}, errUnavailable
 	}

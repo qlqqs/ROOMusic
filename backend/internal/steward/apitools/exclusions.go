@@ -10,6 +10,7 @@ import (
 
 // Exclusions 用主路由表的注册模式标识入口，路径参数的实际值不参与判断。
 var Exclusions = map[string]string{
+	"PUT /api/v1/library-roots/{id}/tag-writeback":      "标签写入授权只由管理员在设置页修改",
 	"GET /api/v1/me/daily-mix":                          "本人概览加载每日推荐",
 	"POST /api/v1/me/daily-mix/refresh":                 "换一批由本人在推荐卡片操作",
 	"GET /api/v1/admin/audio-analysis/settings":         "音频分析设置由管理员在设置页查看",

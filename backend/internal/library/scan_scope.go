@@ -93,7 +93,19 @@ func (root registeredRoot) directoryExists(dir string) (bool, error) {
 	return true, nil
 }
 
-func (root registeredRoot) walk(listing directoryInventory, visit fs.WalkDirFunc) error {
+func (root registeredRoot) walk(ctx context.Context, db scanExecutor, listing directoryInventory, visit fs.WalkDirFunc) error {
+	enter := func(dir string, entry fs.DirEntry) error {
+		var baselines map[string]writebackBaseline
+		if root.writebacks != nil && listing != nil && !entry.IsDir() && isScanCandidate(entry.Name()) {
+			loaded, err := root.writebacks.load(ctx, db, dir)
+			if err != nil {
+				return err
+			}
+			baselines = loaded.files
+		}
+		listing.entry(dir, entry, root.filter, baselines)
+		return nil
+	}
 	if root.scope == scanWholeTree {
 		return filepath.WalkDir(root.Path, func(path string, entry fs.DirEntry, walkErr error) error {
 			if listing == nil || walkErr != nil {
@@ -101,7 +113,9 @@ func (root registeredRoot) walk(listing directoryInventory, visit fs.WalkDirFunc
 			}
 			dir := safeRelativePath(root.Path, path)
 			if dir != "" {
-				listing.entry(ingest.DirectoryOf(dir), entry, root.filter)
+				if err := enter(ingest.DirectoryOf(dir), entry); err != nil {
+					return err
+				}
 			}
 			err := visit(path, entry, walkErr)
 			if err == nil && entry.IsDir() {
@@ -143,7 +157,9 @@ func (root registeredRoot) walk(listing directoryInventory, visit fs.WalkDirFunc
 		}
 		listing.enter(dir)
 		for _, entry := range entries {
-			listing.entry(dir, entry, root.filter)
+			if err := enter(dir, entry); err != nil {
+				return err
+			}
 			if entry.IsDir() {
 				continue
 			}

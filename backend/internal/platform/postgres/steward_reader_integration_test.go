@@ -461,6 +461,7 @@ var stewardReaderAllowedColumns = map[string]string{
 	"curation_pending_items.item_tokens":         "模型用量计数",
 	"curation_recheck_receipts.request_key":      "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
 	"curation_redo_runs.request_key":             "操作重放、建议关联或幂等去重标识，授权另由用户身份检查",
+	"tag_writeback_runs.request_key":             "标签写入和恢复的幂等去重标识，授权另由用户身份检查",
 	"curation_review_values.directory_key":       "整理目录或归组范围标识",
 	"curation_settings.max_request_tokens":       "模型请求上限或每日预算",
 	"curation_settings.max_output_tokens":        "模型请求上限或每日预算",
