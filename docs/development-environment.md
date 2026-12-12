@@ -101,7 +101,7 @@ cp fonts-noto-cjk/usr/share/fontconfig/conf.avail/70-fonts-noto-cjk.conf ~/.conf
 
 开发项目名使用 `roomusic-compose-dev`；每次集成测试使用 `roomusic-compose-test-` 加随机后缀；生产使用独立项目名。不同项目各自使用网络及目录，开发和测试由 Compose 生成容器名；生产使用可配置的固定容器名。
 
-应用端口（Vite、Go 后端）绑定 `0.0.0.0`，便于局域网设备访问；开发和测试的 PostgreSQL 只绑定 `127.0.0.1`。开发使用独立端口，测试由脚本选取空闲端口。开发、测试与生产的 PostgreSQL 使用同一个钉死镜像。测试容器限制 CPU 与内存，数据库集成和端到端测试串行运行。
+应用端口（Vite、Go 后端）绑定 `0.0.0.0`，便于局域网设备访问；开发和测试的 PostgreSQL 只绑定 `127.0.0.1`。开发使用独立端口，测试由脚本选取空闲端口。开发、测试与两容器生产部署的 PostgreSQL 使用同一个钉死镜像；单容器生产部署的内置数据库来自 Alpine 的 `postgresql18` 软件包，CI 校验它与钉死镜像主版本一致。测试容器限制 CPU 与内存，数据库集成和端到端测试串行运行。
 
 `./scripts/test-integration.sh` 可以用 `ROOMUSIC_TEST_RUN` 缩小范围，用 `ROOMUSIC_TEST_SHARD=i/n` 只跑匹配测试按名字轮流分成 n 份后的第 i 份；CI 把集成测试分 10 片、e2e 分 3 片并行运行。
 

@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "核对三份 compose、飞牛模板与检查脚本是否符合合同"}
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "核对内置库模式下备份、恢复、CLI 行为"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "隔离库与集成验证规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "审查质量要求"}
