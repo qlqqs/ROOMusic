@@ -9,6 +9,7 @@ export const tagWritebackKeys = {
   all: (generation: number) => viewerQueryKey(generation, "tag-writeback"),
   latest: (generation: number) => viewerQueryKey(generation, "tag-writeback", "latest"),
   release: (generation: number, id: string) => viewerQueryKey(generation, "tag-writeback", "release", id),
+  releaseStates: (generation: number) => viewerQueryKey(generation, "tag-writeback", "release-state"),
   releaseState: (generation: number, id: string) => viewerQueryKey(generation, "tag-writeback", "release-state", id),
   summary: (generation: number, scope: TagScope) => viewerQueryKey(generation, "tag-writeback", "summary", JSON.stringify(scope)),
 };
@@ -26,6 +27,7 @@ export function useTagReleasePreview(releaseId: string, enabled: boolean) {
     enabled,
     staleTime: 0,
     gcTime: 0,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -49,6 +51,7 @@ export function useTagSummary(scope: TagScope | null) {
     enabled: scope !== null,
     staleTime: 0,
     gcTime: 0,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -95,9 +98,21 @@ export function useCancelTagRun() {
   });
 }
 
+/** 跟踪进度时连续读不到的次数上限（约一分钟）：超过后不再跟踪，写入仍在后台进行。 */
+const maxTrackingFailures = 30;
+
+/** 跟踪中断：运行已经开始，只是读不到进度。界面据此说“写入仍在后台进行”，而不是“无法开始”。 */
+export class TrackingLostError extends Error {
+  constructor(cause: unknown) {
+    super("无法获取文件标签任务的进度", { cause });
+    this.name = "TrackingLostError";
+  }
+}
+
 /**
- * 开始一次写入或恢复并跟到结束（单张专辑用）：进行中的状态放在 active 里（等扫描时有原因），结束后调用 onFinished 并刷新这张专辑写没写过。
- * onFinished 的第二个参数按这次写入恢复（结果提示里的“恢复”用），同样跟到结束。跟随在 mutation 里进行，离开页面也会跟到结束，结果照样弹出。
+ * 开始一次写入或恢复并跟到结束（单张专辑用）：进行中的状态放在 active 里（等扫描时有原因），结束后调用 onFinished 并刷新各专辑写没写过。
+ * onFinished 的第二个参数按这次写入恢复（结果提示里的“恢复”用），同样跟到结束。跟随在 mutation 里进行，离开页面也会跟到结束，结果照样弹出；
+ * 读进度偶尔失败只重试读取，连续失败才抛 TrackingLostError；切换了登录用户就停止跟踪，不再弹出旧用户的结果。
  */
 export function useFollowedTagRun(onFinished: (run: TagRunDTO, restore: (runId: string) => void) => void) {
   const cache = useQueryClient();
@@ -106,25 +121,34 @@ export function useFollowedTagRun(onFinished: (run: TagRunDTO, restore: (runId: 
   const [active, setActive] = useState<TagRunDTO | null>(null);
   const follow = useRef<(runId: string) => void>(() => undefined);
   const mutation = useMutation({
-    mutationFn: async ({ kind, target }: { kind: "write" | "restore"; target: TagScope }) => {
+    mutationFn: async ({ kind, target }: { kind: "write" | "restore"; target: TagScope }): Promise<TagRunDTO | null> => {
       const name = JSON.stringify([kind, target]);
       const key = keys.current.get(name) ?? newIdempotencyKey();
       keys.current.set(name, key);
       let run = (await startTagRun(kind, target, key)).data.run;
       keys.current.delete(name);
       setActive(run);
+      let failures = 0;
       while (run.state === "running") {
         await new Promise((resolve) => setTimeout(resolve, runningInterval));
-        run = (await fetchTagRun(run.id)).data.run;
-        setActive(run);
+        if (!scope.isCurrent()) return null;
+        try {
+          run = (await fetchTagRun(run.id)).data.run;
+          failures = 0;
+          setActive(run);
+        } catch (error) {
+          failures += 1;
+          if (failures >= maxTrackingFailures) throw new TrackingLostError(error);
+        }
       }
       return run;
     },
     onSuccess: (run) => {
+      if (run === null || !scope.isCurrent()) return;
       onFinished(run, (runId) => follow.current(runId));
-      if (!scope.isCurrent()) return;
       void cache.invalidateQueries({ queryKey: tagWritebackKeys.latest(scope.generation) });
-      if (run.scope.release_id !== undefined) void cache.invalidateQueries({ queryKey: tagWritebackKeys.releaseState(scope.generation, run.scope.release_id) });
+      // 按某次写入恢复时范围里没有专辑 ID，各专辑写没写过一起刷新（只查数据库）。
+      void cache.invalidateQueries({ queryKey: tagWritebackKeys.releaseStates(scope.generation) });
     },
     onSettled: () => setActive(null),
   });

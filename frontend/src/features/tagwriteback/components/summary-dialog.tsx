@@ -29,7 +29,8 @@ export function SummaryDialog({ scope, scopeName, onClose, onStarted }: SummaryD
   const titleId = useId();
   const summary = useTagSummary(scope);
   const start = useStartTagRun();
-  const data = summary.data;
+  // 每次打开都重新汇总：读到之前不显示上一次的数字，也不能确认。
+  const data = summary.isFetching ? undefined : summary.data;
   const fields = data === undefined ? [] : Object.entries(data.fields).sort((a, b) => b[1] - a[1]);
   const skipped = data === undefined ? [] : Object.entries(data.skipped).sort((a, b) => b[1] - a[1]);
   const close = () => {

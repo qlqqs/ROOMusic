@@ -9,7 +9,7 @@ import { libraryMessages } from "../messages";
 
 /**
  * 目录行里“允许写入文件标签”的开关：标签图标的切换按钮，开着时是强调色浅底。打开先确认一次，关掉直接保存。
- * 程序写不进的目录（只读挂载）显示带锁的图标，不能点，原因在悬停提示与读屏名里。停用的目录不显示。
+ * 程序写不进的目录（只读挂载）显示带锁的图标，不能开启，原因在悬停提示与读屏名里；已经开启的目录后来变成只读时，带锁的开关仍能关掉。停用的目录不显示。
  * 保存中显示正在保存的值；失败时弹出提示，开关回到服务器的值。
  */
 export function RootTagWriteback({ root }: { root: RootListItemDTO }) {
@@ -23,7 +23,9 @@ export function RootTagWriteback({ root }: { root: RootListItemDTO }) {
   });
 
   if (root.status !== "active") return null;
-  if (!root.writable) {
+  const enabled = save.isPending ? save.variables.enabled : root.tag_writeback_enabled;
+  // 只读又没开启：不能开启。已经开启的目录后来变成只读时仍能关掉，图标上叠锁说明现在写不进。
+  if (!root.writable && !enabled) {
     return (
       <>
         <span className={styles.readOnly} role="img" aria-label={m.tagWritebackReadOnly} {...readOnlyTip.triggerProps}>
@@ -36,14 +38,24 @@ export function RootTagWriteback({ root }: { root: RootListItemDTO }) {
       </>
     );
   }
-  const enabled = save.isPending ? save.variables.enabled : root.tag_writeback_enabled;
   return (
     <>
       <Button
         variant="icon"
-        icon={<Tags size={16} />}
+        icon={
+          root.writable ? (
+            <Tags size={16} />
+          ) : (
+            <span className={styles.stack}>
+              <Tags size={16} />
+              <span className={styles.lock}>
+                <Lock size={9} strokeWidth={2.4} aria-hidden="true" />
+              </span>
+            </span>
+          )
+        }
         label={m.tagWritebackAllow}
-        tooltip={enabled ? m.tagWritebackOn : m.tagWritebackAllow}
+        tooltip={!root.writable ? m.tagWritebackOnReadOnly : enabled ? m.tagWritebackOn : m.tagWritebackAllow}
         aria-pressed={enabled}
         onClick={() => {
           if (enabled) save.mutate({ id: root.id, enabled: false });

@@ -33,7 +33,8 @@ export function WriteReleaseDialog({ open, release, run, starting, startError, o
   const m = useMessages(tagWritebackMessages);
   const titleId = useId();
   const preview = useTagReleasePreview(release.id, open);
-  const data = preview.data;
+  // 每次打开都重新读文件：读到之前不显示上一次的结果，也不能确认。
+  const data = preview.isFetching ? undefined : preview.data;
   const busy = starting || run !== null;
   const changed = data?.summary.changed_files ?? 0;
   const actionable = data === undefined || data.status === "changes";
@@ -149,7 +150,7 @@ function Changes({ files, artworkId }: { files: readonly TagFileDTO[]; artworkId
                   continued={index > 0}
                   label={fieldName(names, change.field)}
                   change={change}
-                  artworkId={artworkId}
+                  artworkId={null}
                 />
               )),
             )}
@@ -166,7 +167,10 @@ function trackNumber(file: TagFileDTO, multiDisc: boolean): string {
   return multiDisc ? `${file.disc_number}-${track}` : track;
 }
 
-/** 一行改动：（曲号）标签名、改前、箭头、改后。值有多个时用分号连起来；没有值写“—”；封面显示缩略图。 */
+/**
+ * 一行改动：（曲号）标签名、改前、箭头、改后。值有多个时用分号连起来；没有值写“—”。
+ * 封面：整张专辑的新封面显示专辑封面缩略图；单曲自己的封面没有图片地址，写“曲目封面”（artworkId 为 null）；改后为空表示删除，写“—”。
+ */
 function ChangeCells({ number, continued = false, label, change, artworkId }: { number?: string; continued?: boolean; label: string; change: AlbumRow | TagChangeDTO; artworkId: string | null }) {
   const m = useMessages(tagWritebackMessages);
   const cont = continued ? styles.continued : undefined;
@@ -181,7 +185,7 @@ function ChangeCells({ number, continued = false, label, change, artworkId }: { 
       <span className={cx(styles.arrow, cont)} aria-hidden="true">
         <ArrowRight size={14} />
       </span>
-      <span className={cx(styles.after, cont)}>{cover ? <NewCover artworkId={artworkId} /> : <Value values={change.after} />}</span>
+      <span className={cx(styles.after, cont)}>{cover ? <NewCover present={change.after.length > 0} artworkId={artworkId} /> : <Value values={change.after} />}</span>
     </>
   );
 }
@@ -207,9 +211,10 @@ function OldCover({ present }: { present: boolean }) {
   );
 }
 
-function NewCover({ artworkId }: { artworkId: string | null }) {
+function NewCover({ present, artworkId }: { present: boolean; artworkId: string | null }) {
   const m = useMessages(tagWritebackMessages);
-  if (artworkId === null) return <span>{m.newCover}</span>;
+  if (!present) return <span className={styles.muted}>—</span>;
+  if (artworkId === null) return <span>{m.trackCover}</span>;
   return <img className={styles.thumb} src={artworkPath(artworkId)} alt={m.newCover} />;
 }
 

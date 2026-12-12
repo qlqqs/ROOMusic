@@ -20,3 +20,15 @@
   background: var(--color-bg);
   color: var(--color-neutral-600);
 }
+
+/* 已开启但现在只读：开关图标右下角叠锁，位置与只读图标一致。 */
+.stack {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.stack .lock {
+  right: -5px;
+  bottom: -5px;
+}

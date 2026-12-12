@@ -1,9 +1,9 @@
 import { Tags, Undo2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { ConfirmDialog, FailureNotice, type MenuAction, ToastButton, useMutationToast, useToast, type ToastInput } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, type MenuAction, ToastButton, useMutationToast, useResultToast, useToast, type ToastInput } from "../../../shared/ui";
 import type { TagRunDTO } from "../api/decoders";
 import type { TagScope } from "../api/endpoints";
-import { useFollowedTagRun, useTagReleaseState } from "../hooks/use-tag-writeback";
+import { TrackingLostError, useFollowedTagRun, useTagReleaseState } from "../hooks/use-tag-writeback";
 import { tagWritebackMessages } from "../messages";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { failedTotal, startFailureMessages } from "./run-text";
@@ -23,10 +23,12 @@ export function useReleaseTagWriteback(release: WriteRelease): { actions: MenuAc
     setDialog(null);
     toast.show(resultToast(ended, restore));
   });
-  // 对话框关着时（从结果提示里点“恢复”）失败没有地方显示，弹出提示；对话框开着时失败显示在对话框里。
+  // 跟踪中断（运行已经开始，读不到进度）一律弹出提示并关掉对话框里的等待；开始失败时，对话框关着（从结果提示里点“恢复”）才弹出，开着时显示在对话框里。
+  const lost = follow.error instanceof TrackingLostError;
   useMutationToast(follow, {
-    failure: dialog === null ? { title: follow.variables?.kind === "restore" ? m.restoreStartFailed : m.startFailed, messages: startFailureMessages() } : false,
+    failure: !lost && dialog === null ? { title: follow.variables?.kind === "restore" ? m.restoreStartFailed : m.startFailed, messages: startFailureMessages() } : false,
   });
+  useResultToast(follow.error, () => (lost ? { tone: "warning", message: m.trackingLost } : null));
   const active = follow.active;
   const starting = follow.isPending && active === null;
   const begin = (kind: "write" | "restore", target: TagScope) => follow.mutate({ kind, target });
@@ -65,7 +67,7 @@ export function useReleaseTagWriteback(release: WriteRelease): { actions: MenuAc
         release={release}
         run={active?.kind === "write" ? active : null}
         starting={starting}
-        startError={follow.isError ? follow.error : null}
+        startError={follow.isError && !lost ? follow.error : null}
         onWrite={() => begin("write", { type: "release", release_id: release.id })}
         onClose={() => setDialog(null)}
       />
@@ -75,7 +77,7 @@ export function useReleaseTagWriteback(release: WriteRelease): { actions: MenuAc
         confirmLabel={active?.kind === "restore" ? m.restoring : m.restoreFiles(restorable)}
         pending={follow.isPending}
         confirmDisabled={restorable === 0}
-        error={follow.isError ? <FailureNotice error={follow.error} context="write" title={m.restoreStartFailed} messages={startFailureMessages()} /> : undefined}
+        error={follow.isError && !lost ? <FailureNotice error={follow.error} context="write" title={m.restoreStartFailed} messages={startFailureMessages()} /> : undefined}
         onCancel={() => setDialog(null)}
         onConfirm={() => begin("restore", { type: "release", release_id: release.id })}
       >
@@ -91,7 +93,11 @@ function resultToast(run: TagRunDTO, restore: (runId: string) => void): ToastInp
   const m = messagesFor(tagWritebackMessages);
   if (run.kind === "restore") {
     const superseded = run.skipped["superseded"] ?? 0;
+    const failed = failedTotal(run);
     if (run.state === "failed") return { tone: "error", message: m.restoreFailed };
+    if (run.state === "canceled") return { tone: "info", message: m.restoreStopped(run.changed_files) };
+    if (failed > 0) return { tone: "warning", message: m.restoredPartly(run.changed_files, failed) };
+    if (run.changed_files === 0) return { tone: "info", message: superseded > 0 ? m.nothingRestoredSuperseded(superseded) : m.nothingRestored };
     return { tone: "success", message: superseded > 0 ? m.restoredSkipped(run.changed_files, superseded) : m.restored(run.changed_files) };
   }
   if (run.state === "failed") return { tone: "error", message: m.writeFailed };
