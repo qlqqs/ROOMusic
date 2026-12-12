@@ -1,2 +1,10 @@
 #!/bin/bash
+set -euo pipefail
+
+if docker inspect --type container roomusic-fnos-postgres >/dev/null 2>&1; then
+  # 先让旧数据库正常关闭，再删除旧容器，避免新应用接管目录时发现残留进程。
+  docker stop --time 60 roomusic-fnos-postgres
+  docker rm roomusic-fnos-postgres
+fi
+
 exec "$(dirname "$0")/render-compose"
