@@ -12,6 +12,44 @@ import (
 	"github.com/qlqq/roomusic/backend/third_party/taglib"
 )
 
+func TestPostgreSQLTagWritebackPartialTrust(t *testing.T) {
+	fixture := newWritebackFixture(t)
+	ctx := t.Context()
+	checkWriteback(t, fixture.lib.SaveTagWriteback(ctx, fixture.root, true))
+	name := filepath.Join(fixture.dir, "01.flac")
+	writeTone(t, name, 1, "-metadata", "composer=Original composer")
+	fixture.scan(t, library.ScanModeFull)
+	batch := fixture.correct(t)
+	fixture.exec(t, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,operation_id,finished_at)
+	 SELECT 'synthetic',ARRAY[target_id],'synthetic','done',id,now() FROM operations WHERE operation_type='release_correction';
+	 INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,before_value,value,sources,operation_id,unverified)
+	 SELECT 'synthetic','synthetic',target_id,CASE WHEN v.field='composer' THEN t.id END,v.field,'',v.value,'[]',o.id,v.unverified
+	 FROM operations o CROSS JOIN tracks t CROSS JOIN (VALUES
+	 ('genre','Jazz',false),('genre','Soul',true),('composer','Unverified composer',true)) v(field,value,unverified)
+	 WHERE o.operation_type='release_correction';
+	 UPDATE catalog_field_layers SET shown=false WHERE field IN ('genre','role_credits');
+	 INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,operation_id)
+	 SELECT o.target_id,CASE WHEN v.field='role_credits' THEN t.id END,v.field,'model','model',1,v.value::jsonb,true,true,o.id
+	 FROM operations o CROSS JOIN tracks t CROSS JOIN (VALUES
+	 ('genre','["Jazz","Soul"]'),('role_credits','[{"role":"composer","name":"Unverified composer"}]')) v(field,value)
+	 WHERE o.operation_type='release_correction'`)
+	preview, err := fixture.service.PreviewRelease(ctx, batch.ReleaseIDs[0])
+	checkWriteback(t, err)
+	if len(preview.Files) != 1 || !slices.Contains(preview.Files[0].Kept, KeptField{Field: "GENRE", Reason: "unverified_partial"}) ||
+		!slices.Contains(preview.Files[0].Kept, KeptField{Field: "COMPOSER", Reason: "unverified"}) ||
+		!slices.ContainsFunc(preview.Files[0].Changes, func(change Change) bool {
+			return change.Field == "GENRE" && slices.Equal(change.After, []string{"Jazz"})
+		}) {
+		t.Fatalf("预览未区分部分可信流派和待核实署名 %+v", preview)
+	}
+	result, err := fixture.service.writeBatch(ctx, batch)
+	checkWriteback(t, err)
+	actual := readTags(t, name)
+	if !reflect.DeepEqual(result.Summary, preview.Summary) || !slices.Equal(actual["GENRE"], []string{"Jazz"}) || !slices.Equal(actual["COMPOSER"], []string{"Original composer"}) {
+		t.Fatalf("执行与可信子集不符 %+v %v", result, actual)
+	}
+}
+
 func TestPostgreSQLTagWritebackUnverifiedValues(t *testing.T) {
 	fixture := newWritebackFixture(t)
 	ctx := t.Context()

@@ -43,8 +43,13 @@ type writebackFixture struct {
 
 func newWritebackFixture(t *testing.T) *writebackFixture {
 	t.Helper()
+	return writebackFixtureAt(t, postgrestest.NewSchema(t, "writeback_"))
+}
+
+func writebackFixtureAt(t *testing.T, address string) *writebackFixture {
+	t.Helper()
 	ctx := t.Context()
-	db, err := postgres.Open(ctx, postgrestest.NewSchema(t, "writeback_"))
+	db, err := postgres.Open(ctx, address)
 	checkWriteback(t, err)
 	t.Cleanup(func() { db.Close() })
 	checkWriteback(t, testsupport.SetArtistProjectionVersionCurrent(ctx, db))
