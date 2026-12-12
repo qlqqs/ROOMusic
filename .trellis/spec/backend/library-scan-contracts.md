@@ -18,6 +18,8 @@
 [扫描协调合同](./scan-coordination-contracts.md)；发行读取接口见 [Catalog REST 合同](./catalog-rest-contracts.md)；内嵌歌词的提取与保存见[歌词合同](./lyrics-contracts.md)；
 通用请求与响应、迁移执行器与 CI 见 [Core 0 当前运行合同](./core0-runtime-contracts.md)。
 
+[写入文件标签与恢复](./tag-writeback-contracts.md)必须在每批准备前检查扫描，在发布事务中再次取得扫描协调锁并确认没有活动扫描。遇到扫描时，标签运行保持 `running`，记录 `waiting=scan_running`，扫描结束后重试。复制文件和计算指纹不得持有扫描协调锁，等待期间不得替换原文件或推进游标。
+
 M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/封面/终态 missing 均遵循“全部既有发行升序锁 → 独立重读 → 组升序共享锁”，不得持组补发行锁。反馈锁失败降级不阻断扫描，详见 [扫描反馈合同](./scan-feedback-contracts.md)。
 
 ## 2. 接口签名

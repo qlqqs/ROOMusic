@@ -8,6 +8,8 @@
 
 #### 存储与观察
 
+[写入文件标签](./tag-writeback-contracts.md)后，扫描必须按目录加载基线。物理快照匹配时，清单与候选签名沿用原大小和时间。重新解析时须先核对登记，匹配才将受影响的字段换回原观察，不符则标记 `superseded` 并移除基线。仅批量调整物理快照时可在事务内开启 `roomusic.tag_writeback_rebase`，改基后必须关闭，普通扫描不得跳过刷新触发器。
+
 - `0041_incremental_scan.sql`（合入编号，接 main 的 0040）增加 `library_parse_cache`、`scan_candidate_states` 和 `scan_runs.scan_mode`；下行删除两表与列。均不回填缓存，不迁移曲目或 Release 身份，不增加环境变量。
 - `library` 拥有 `library_parse_cache`：主键 `(root_id, relative_path)`，路径使用 `ingest.NormalizedPath`；列为 `directory/source_size/source_modified_at/parser_version/observation/seen_scan_id/updated_at`，目录索引 `(root_id,directory)`；根外键级联删除。
 - `catalog/ingest` 拥有 `scan_candidate_states`：主键 `(root_id,candidate_key)`，列 `release_id/signature/updated_at`，签名约束为 64 位小写十六进制。`release_id` **不加外键**，避免 KEY SHARE 与发行/组锁顺序交叉。

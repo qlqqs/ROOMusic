@@ -490,6 +490,8 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 ## 3. 工具清单
 
+[写入文件标签](./tag-writeback-contracts.md)的三个管理员工具只接受明确的发行编号 `release_ids`。`tag_writeback_preview`（`read`）一次预览 1 至 20 个发行的摘要。`tag_writeback_write` 和 `tag_writeback_restore`（`shared`）一次为 1 至 200 个发行启动一个后台运行，均不可通用撤销，助手模式须确认，管家模式转人工。管家不得修改目录授权，或按全库、目录、筛选条件或运行编号发起操作。相关管理路由不得经 `call_api` 调用。
+
 成员可调用 `list_sound_tags`、`find_tracks`、`similar_tracks`、`draft_playlist`。工具的范围、声音可用性、输入输出和错误见[每日推荐与 AI 歌单合同](./recommendation-contracts.md#5-管家只读工具)。
 
 管理员通过 `find_api` 发现 `api_similar_tracks`，用 `call_api` 按 `{type, id, count?}` 调用。该具名工具执行只读的 `GET /api/v1/similar`，返回曲目摘要。参数、结果和错误见[声音相似曲目合同](./sonic-similarity-contracts.md)。

@@ -63,6 +63,7 @@ Before writing or reviewing backend code:
 | [目录与扫描流程验证与示例](./library-scan-verification.md) | 扫描合同第5–7节的补充案例、测试与错误示例，②③验证 |
 | [扫描反馈合同](./scan-feedback-contracts.md) | M5：全根计数、逐根加权进度、报告、最近新增、反馈降级与治理锁顺序 |
 | [扫描协调合同](./scan-coordination-contracts.md) | 扫描状态与记录、持久化取消、跨进程协调锁 |
+| [写入文件标签合同](./tag-writeback-contracts.md) | 目录授权、可写值、原子替换、扫描识别与恢复、后台运行、管理接口和管家工具 |
 | [真实库 Smoke 合同](./real-library-smoke-contracts.md) | 真实音乐只读验收与 V0 对照 |
 | [搜索规范化与在线投影合同](./search-contracts.md) | M5 ④字符规范化、内置 OpenCC、后台回填、事务双写、两栏搜索和有界计数 |
 | [艺人身份与浏览合同](./artist-contracts.md) | M5 ⑤：名字键、署名与治理、整理期、引用、队列及收藏端口 |
