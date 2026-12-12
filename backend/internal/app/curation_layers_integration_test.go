@@ -71,7 +71,8 @@ func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
 		map[string]bool{"paused": false, "correction_enabled": true, "judgement_enabled": true}, &f.admin, nil), http.StatusOK)
 	settings("layers-paused", http.MethodPut, map[string]bool{"correction_paused": true})
 
-	redo := newRedoStageFixture(t, 1, nil, nil)
+	modelClock := newProgramClock()
+	redo := newRedoStageFixture(t, 1, nil, modelClock)
 	redo.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": false, "judgement_enabled": false})
 	redo.configure(t, &redo.admin)
 	samples.forbid(redo.admin.token)
