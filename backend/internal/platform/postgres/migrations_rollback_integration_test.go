@@ -19,6 +19,20 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	187: `DO $$ BEGIN
+ IF NOT EXISTS (SELECT FROM library_roots) OR EXISTS (SELECT FROM library_roots WHERE tag_writeback_enabled IS DISTINCT FROM false)
+ THEN RAISE EXCEPTION '旧目录未默认关闭写入'; END IF;
+ END $$;
+ ALTER TABLE library_roots DISABLE TRIGGER catalog_read_update;
+ UPDATE library_roots SET tag_writeback_enabled=true;
+ ALTER TABLE library_roots ENABLE TRIGGER catalog_read_update;
+ INSERT INTO tag_writeback_runs(id,kind,source,requested_by,request_key,scope,state)
+ SELECT gen_random_uuid(),'write','ui',id,gen_random_uuid(),'{}','succeeded' FROM users WHERE username='writeback-rollback';
+ INSERT INTO tag_writeback_files(root_id,relative_path,track_ids,run_ids,state,original_tags,original_observation,written_tags,content_fingerprint)
+ SELECT source_root_id,relative_path,ARRAY[t.id],ARRAY[r.id],'done','{}','{}','{"TITLE":["新标题"]}','synthetic'
+ FROM tracks t CROSS JOIN tag_writeback_runs r;
+ INSERT INTO tag_writeback_baselines(root_id,relative_path,original_size,original_ns,original_modified_at,physical_size,physical_ns,physical_modified_at)
+ SELECT root_id,relative_path,100,1,now(),200,2,now() FROM tag_writeback_files;`,
 	186: `INSERT INTO local_scope_keys(release_id,scope_key) SELECT id,'album/test' FROM releases;
  INSERT INTO local_scope_key_state(release_id) SELECT id FROM releases;
  INSERT INTO local_scope_key_version VALUES(true,'test');`,
@@ -524,7 +538,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
  INSERT INTO personal_playlist_items(id,user_id,playlist_id,track_id,order_key)
  SELECT gen_random_uuid(),p.user_id,p.id,t.id,t.position FROM personal_playlists p CROSS JOIN tracks t`)
 			}
-			if m.Version == 171 || m.Version == 173 {
+			if m.Version == 187 {
+				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role) VALUES(gen_random_uuid(),'writeback-rollback','synthetic','admin')`)
+			}
+			if m.Version == 171 || m.Version == 173 || m.Version == 187 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
 			}
 			if m.Version == 173 {

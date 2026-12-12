@@ -8,6 +8,7 @@
 #include "tpropertymap.h"
 
 #include "mpeg/mpegfile.h"
+#include "ape/apetag.h"
 #include "riff/wav/wavfile.h"
 #include "riff/aiff/aifffile.h"
 #include "dsf/dsffile.h"
@@ -127,6 +128,8 @@ taglib_file_write_tags(const char *filename, const char **tags, uint8_t opts) {
   }
 
   file.setProperties(properties);
+  if (auto mpeg = dynamic_cast<TagLib::MPEG::File *>(file.file()); mpeg && mpeg->hasAPETag())
+    mpeg->APETag()->setProperties(properties);
   return save_file(file);
 }
 
