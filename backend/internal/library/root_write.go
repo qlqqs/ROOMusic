@@ -14,25 +14,35 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// OpenMusicDirectory 逐级查找目标目录，因为飞牛授权目录的上层可能只授予穿越权限。
 func OpenMusicDirectory(base, relative string) (*os.File, error) {
 	if !filepath.IsAbs(base) || (relative != "" && !fs.ValidPath(relative)) {
 		return nil, fs.ErrInvalid
 	}
 	name := filepath.Join(base, relative)
-	descriptor, err := unix.Open("/", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY, 0)
+	const directoryFlags = unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	remaining := strings.TrimPrefix(name, "/")
+	rootAccess := unix.O_PATH
+	if remaining == "" {
+		rootAccess = unix.O_RDONLY
+	}
+	descriptor, err := unix.Open("/", rootAccess|directoryFlags, 0)
 	if err != nil {
 		return nil, err
 	}
-	for part := range strings.SplitSeq(strings.Trim(name, "/"), "/") {
-		if part == "" {
-			continue
+	for remaining != "" {
+		part, rest, hasMore := strings.Cut(remaining, "/")
+		access := unix.O_PATH
+		if !hasMore {
+			access = unix.O_RDONLY
 		}
-		next, err := unix.Openat(descriptor, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		next, err := unix.Openat(descriptor, part, access|directoryFlags, 0)
 		unix.Close(descriptor)
 		if err != nil {
 			return nil, err
 		}
 		descriptor = next
+		remaining = rest
 	}
 	return os.NewFile(uintptr(descriptor), name), nil
 }

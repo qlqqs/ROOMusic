@@ -270,11 +270,7 @@ class FnosRuntimeTestCase(FnosLifecycleTestCase):
         # common 会重置 PATH。用 Bash 启动文件替换外部调用及测试等待。
         bash_env = self.folder / "bash-env"
         bash_env.write_text(
-            """docker() {
-  [[ ${FNOS_TEST_OLD_CONTAINER:-} == 1 ]] || return 1
-  printf 'true\\n'
-}
-sleep() {
+            """sleep() {
   if [[ ${0##*/} == run-roomusic && $1 == 5 ]]; then
     command sleep 0.05
   elif [[ ${0##*/} == main && ${FNOS_TEST_EXPIRE_STOP:-} == 1 ]]; then
@@ -408,19 +404,14 @@ class MainLifecycleTests(FnosRuntimeTestCase):
         self.assertEqual(log.splitlines()[1:],
                          self.app_log.read_text(encoding="utf-8").splitlines()[-30:])
 
-    def test_start_reports_docker_project_when_port_is_occupied(self):
+    def test_start_reports_occupied_port(self):
         with self.port_socket():
             self.assert_exit_code(self.main("start"), 1)
-        self.assert_old_docker_project_message()
-
-    def test_start_reports_docker_project_when_legacy_container_remains(self):
-        self.require_free_port()
-        self.assert_exit_code(self.main("start", FNOS_TEST_OLD_CONTAINER="1"), 1)
-        self.assert_old_docker_project_message()
-
-    def assert_old_docker_project_message(self):
-        self.assertIn("请在飞牛 Docker 里删除 roomusic 项目",
-                      self.temp_log.read_text(encoding="utf-8"))
+        self.assertIn(
+            "38988 端口被占用，ROOMusic 无法启动。请停止占用该端口的程序"
+            "（例如用 Compose 安装的另一份 ROOMusic）后重新启动。",
+            self.temp_log.read_text(encoding="utf-8").splitlines(),
+        )
         self.assertEqual(self.app_calls(), [])
         self.assertFalse(self.pid_file.exists())
 

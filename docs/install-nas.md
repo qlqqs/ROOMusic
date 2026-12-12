@@ -65,7 +65,7 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 v0.8.27 及更早的安装包在飞牛 Docker 里运行。升级到本版本时，数据会在首次启动时自动转移，账号、音乐登记和设置都保留：
 
 - 原来登记在 `/music` 下的目录会改成 `ROOMusic` 共享文件夹的实际路径，授权目录不变。
-- 旧的 Docker 项目通常会在升级时删除。启动时提示“请在飞牛 Docker 里删除 roomusic 项目”时，到 Docker → Compose 里删除 `roomusic` 项目（只删容器，不删数据），再在应用中心启动 ROOMusic。
+- 旧容器由飞牛在升级时删除。旧镜像 `qlqqs/roomusic` 仍留在 Docker 里（约 300 MB），不再需要时到 Docker → 镜像里删除。
 - 原来的数据库原样留在应用数据目录的 `postgres/` 里，方便退回旧版。确认新版正常后可以删掉它来释放空间：以管理员 SSH 登录，执行 `sudo rm -rf /vol1/@appdata/org.roomusic.app/postgres`（`vol1` 换成 ROOMusic 所在的存储空间）。
 - v0.8.26 的安装包有应用和数据库两个容器，新版读不了它的数据库，启动会提示先升级。请先装 v0.8.27 安装包并启动一次，再升级到本版本。
 

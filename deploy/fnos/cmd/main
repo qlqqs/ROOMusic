@@ -86,8 +86,8 @@ start() {
   update_browse_roots
   if ! running; then
     stop
-    if port_in_use || [[ $(docker inspect --format '{{.State.Running}}' roomusic-fnos-app 2>/dev/null) == true ]]; then
-      printf '%s\n' '旧容器仍在运行或 38988 端口被占用。请在飞牛 Docker 里删除 roomusic 项目后重新启动 ROOMusic' >> "$TRIM_TEMP_LOGFILE"
+    if port_in_use; then
+      printf '%s\n' '38988 端口被占用，ROOMusic 无法启动。请停止占用该端口的程序（例如用 Compose 安装的另一份 ROOMusic）后重新启动。' >> "$TRIM_TEMP_LOGFILE"
       return 1
     fi
     if needs_migration; then
