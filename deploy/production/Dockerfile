@@ -104,6 +104,8 @@ RUN mkdir /sdk && tar -xzf /ort.tgz -C /sdk --strip-components=1
 COPY backend/go.mod ./
 COPY backend/internal/playback/sonic/*.go ./internal/playback/sonic/
 COPY backend/cmd/roomusic-embed/ ./cmd/roomusic-embed/
+COPY --from=models /opt/roomusic-embed/ /out/opt/roomusic-embed/
+# 模型镜像中的目录被 ADD --chmod=0644 设成了 0644，打包时恢复目录的执行权限。
 RUN set -eu; \
     dir=/out/opt/roomusic-embed; mkdir -p "$dir/lib" /out/usr/local/bin /out/usr/share/doc/roomusic/licenses; \
     CGO_ENABLED=1 CGO_CFLAGS=-I/sdk/include CGO_LDFLAGS=-L/sdk/lib go build -tags onnxruntime -trimpath -ldflags="-s -w" -o "$dir/roomusic-embed" ./cmd/roomusic-embed; \
@@ -113,8 +115,8 @@ RUN set -eu; \
     cp -L /sdk/lib/libonnxruntime.so.1 "$dir/lib/"; \
     cp /sdk/ThirdPartyNotices.txt /out/usr/share/doc/roomusic/licenses/ONNX-Runtime-ThirdPartyNotices.txt; \
     printf '#!/bin/sh\nd=/opt/roomusic-embed\nexec "$d/lib/%s" --library-path "$d/lib" "$d/roomusic-embed" --model "$d/discogs-effnet-bsdynamic-1.onnx" --heads "$d/heads" "$@"\n' "$loader" > /out/usr/local/bin/roomusic-embed; \
-    chmod 0755 /out/usr/local/bin/roomusic-embed
-COPY --from=models /opt/roomusic-embed/ /out/opt/roomusic-embed/
+    chmod 0755 /out/usr/local/bin/roomusic-embed; \
+    chmod -R u=rwX,go=rX "$dir"
 
 FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
 RUN apk add --no-cache ca-certificates postgresql18-client \
@@ -131,16 +133,16 @@ RUN /usr/local/bin/fpcalc -version | grep -q '^fpcalc version 1\.6\.2 (' \
  && /usr/local/bin/ffmpeg -v error -f lavfi -i sine=frequency=440:duration=15 -f s16le -ac 1 -ar 11025 - \
   | /usr/local/bin/fpcalc -format s16le -rate 11025 -channels 1 -length 120 -json - | grep -q '"fingerprint": *"[^"]'
 COPY --from=embed /out/ /
+# 许可文本：ROOMusic 本身（AGPL-3.0），以及随镜像分发的 FFmpeg（GPL-3.0）、fpcalc 与 glibc（LGPL-2.1）。
+COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/roomusic/
+COPY deploy/production/licenses/ /usr/share/doc/roomusic/licenses/
+USER 1000:1000
 # 检查每个小端 float32 的指数位，255 表示无穷或 NaN。
 RUN set -eo pipefail; \
     ffmpeg -v error -f lavfi -i sine=frequency=440:duration=5 -ac 1 -ar 16000 -f f32le - | roomusic-embed > /tmp/embedding; \
     test "$(wc -c < /tmp/embedding)" -eq 7140; \
     od -An -v -tu4 /tmp/embedding | awk '{for (i=1; i<=NF; i++) if ($i % 2147483648 >= 2139095040) exit 1}'; \
     rm /tmp/embedding
-# 许可文本：ROOMusic 本身（AGPL-3.0），以及随镜像分发的 FFmpeg（GPL-3.0）、fpcalc 与 glibc（LGPL-2.1）。
-COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/roomusic/
-COPY deploy/production/licenses/ /usr/share/doc/roomusic/licenses/
-USER 1000:1000
 WORKDIR /app
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --start-interval=5s --retries=3 \

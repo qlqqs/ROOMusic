@@ -44,7 +44,7 @@
   运行 `TestEmbeddedAssetsAreContentHashed` 后内嵌；运行镜像不含 Node。构建上下文的排除规则在 `deploy/production/Dockerfile.dockerignore`。应用以 `PUID:PGID`（默认 0:0）运行，音乐目录可读写挂载：管理员网页上传往所选音乐目录新增文件（`library-upload-contracts.md`），扫描与整理不写音乐文件；管理员要禁止上传时可自行加 `read_only`，上传页显示为只读。
   生产 Compose 包含 postgres（健康检查）→ app 两个服务，顶层 `name: roomusic-server`。固定容器名默认为 `roomusic-app`、`roomusic-postgres`，分别通过 `ROOMUSIC_APP_CONTAINER_NAME`、`ROOMUSIC_POSTGRES_CONTAINER_NAME` 配置。同机多实例使用不同名称。首次安装直接 up，升级 pull 后 up。应用镜像仓库由 `ROOMUSIC_IMAGE` 指定，默认 `qlqqs/roomusic`（Docker Hub；发布流程同时推送 `ghcr.io/qlqqs/roomusic`，两边清单摘要一致）。必填仅 `ROOMUSIC_MUSIC_DIR`。
   `./secrets`、`./postgres`、`./data`、`./backups` 全部为 bind mount；PostgreSQL 18 挂载点为 `/var/lib/postgresql`，不创建命名或匿名卷。
-  postgres 服务启动时只将属主为 root 的 secrets/data/backups 顶层目录改归 `PUID:PGID`，目录权限 0700。密码文件属主为 `PUID:PGID`、权限 0600。首次生成 32 字节随机十六进制密码，已有密码继续复用。PGDATA 非空但密码文件缺失或为空时停止。
+  postgres 服务启动时，secrets/data/backups 顶层目录的属主或属组不等于 `PUID:PGID` 时改归 `PUID:PGID`（换过 PUID 时也对齐；失败只提示），目录权限 0700。密码文件属主为 `PUID:PGID`、权限 0600。首次生成 32 字节随机十六进制密码，已有密码继续复用。PGDATA 非空但密码文件缺失或为空时停止。
   PostgreSQL 官方入口以 root 读取 `POSTGRES_PASSWORD_FILE`，导出密码并清除文件变量后降权；应用通过 `ROOMUSIC_DB_PASSWORD_FILE` 在 config.DatabaseURL 中读取，使用 URL 编码组装，服务和所有 CLI 共用。未配置文件时保留原 DATABASE_URL 行为；文件模式不接受 URL 内另一份密码，读取错误不输出密码或路径。
   生产应用默认使用 host 网络，监听 `0.0.0.0:${ROOMUSIC_HTTP_PORT:-38988}`。数据库保留独立项目网络，只发布 `127.0.0.1:${ROOMUSIC_DB_PORT:-55439}`，应用按该地址连接。健康检查访问实际监听端口；同机多实例的两个端口均需独立。
   app 在 host 网络收发 UDP 319/320，以 PUID:PGID 和只读根运行，启用 no-new-privileges。cap_drop 为 ALL，cap_add 为 CHOWN、DAC_OVERRIDE、NET_BIND_SERVICE。主程序的文件能力为 `cap_net_bind_service=p`，启动时将已获授的绑定权限加入所有线程的 effective 集合。设备直接读取进程内时钟。缺少低端口权限、UDP 端口占用或网络不可用时，兼容设备使用 NTP，必须 PTP 的设备显示“精确对时不可用”。生产镜像对时演练使用独立网络命名空间。

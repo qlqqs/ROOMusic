@@ -139,8 +139,9 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 | 现象 | 处理 |
 | --- | --- |
 | 数据库容器反复重启，日志说缺少密码文件 | 数据文件夹里的 `postgres/` 已有数据库，但 `secrets/postgres_password` 丢了。从备份或旧文件夹找回这个文件；全新安装时删掉 `postgres/` 重新启动 |
-| 网页打开了，扫描时看不到音乐 | 运行身份（PUID、PGID）对音乐文件夹没有读取权限；在 NAS 的共享文件夹权限里给这个用户“读写” |
+| 网页打开了，扫描时看不到音乐 | 运行身份（PUID、PGID）对音乐文件夹没有读取权限；在 NAS 的共享文件夹权限里给这个用户“读写”。群晖上 `ls` 显示 777 仍读不了时，是 ACL 只授权给了文件夹创建者和 administrators，也要在共享文件夹权限里给这个用户授权 |
 | 上传页把音乐目录标为“只读” | 运行身份对这个音乐文件夹没有写入权限，在 NAS 的共享文件夹权限里改为“读写”；用的是旧版 Compose 时，再删掉 `/music` 挂载下的 `read_only: true` 后重新启动 |
+| 应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。换成最新的 Compose 文件后重新启动，会自动改回；或者在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，或者权限被 ACL 拦住；在 NAS 界面里给 PUID 对应的用户读写权限 |
 | 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
 | NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 postgres 的 `PG_SHARED_BUFFERS` 改为 `256MB` |
