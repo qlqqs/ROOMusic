@@ -2,7 +2,7 @@
 
 ROOMusic 生产环境只有一个容器，默认名称为 `roomusic-app`。PostgreSQL 18 数据库内置在应用容器里，由应用启动和停止，只在容器内部通信，不对外开端口。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器。
 
-已经在用应用和数据库两个容器的部署可以照常升级，见第 3 节“两容器部署”。
+已经在用应用和数据库两个容器的部署建议换成单容器，两容器的部署文件将在以后的版本移除，见第 3 节“两容器部署”。
 宿主机需要 Docker Engine 24 或更新版本，以及 Docker Compose v2.20.1 或更新版本。下文命令都在部署目录里执行。
 
 数据全部存放在部署目录的宿主机文件夹中，不创建 Docker 数据卷。
@@ -154,9 +154,9 @@ docker compose exec app /app/roomusic --version
 
 ### 两容器部署
 
-早期版本的部署包含应用和 PostgreSQL 两个容器（默认 `roomusic-app`、`roomusic-postgres`）。这种部署不用改动，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件保留在 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用。以后取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
+早期版本的部署包含应用和 PostgreSQL 两个容器（默认 `roomusic-app`、`roomusic-postgres`）。建议换成单容器：两容器的部署文件将在以后的版本移除，移除后不再提供和测试这种部署。
 
-想换成单容器时，数据和密码原样沿用，不需要备份恢复：
+换成单容器时，数据和密码原样沿用，不需要备份恢复：
 
 ```bash
 docker compose down
@@ -169,6 +169,8 @@ docker compose pull && docker compose up -d --wait
 首次启动时，应用把 `postgres/18/docker/` 改名为 `postgres/18/roomusic/` 后接管。以后即使旧的数据库容器又被启动，它也只会新建一个空的 `postgres/18/docker/`，碰不到原来的数据；确认不再需要后可以删掉这个空目录，以及残留的旧容器（`docker rm roomusic-postgres`）。
 
 退回两容器：`docker compose down`，把 `postgres/18/roomusic/` 改名回 `postgres/18/docker/`，换回 `compose.external-db.yaml`，再 `docker compose up -d --wait`。
+
+暂时不换的，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件在移除前保留为 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用；取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
 
 ### 局域网设备所需入站端口
 

@@ -214,7 +214,7 @@ Any other service compatible with one of these APIs works too.
 docker compose pull && docker compose up -d --wait
 ```
 
-Earlier deployments with separate app and database containers upgrade the same way. To switch one to a single container, see "两容器部署" in the [deployment guide](deploy/production/README.md) (Chinese).
+Earlier deployments with separate app and database containers should switch to a single container; the two-container setup will be removed in a future release. See "两容器部署" in the [deployment guide](deploy/production/README.md) (Chinese) for how. Until you switch, they upgrade the same way.
 
 The admin sees the running version next to the logo at the top left; clicking it opens Settings › About. Deployments follow `latest` by default. To pin or downgrade, set `ROOMUSIC_VERSION` in `.env` to a specific version (without the `v`) and run the same command. The database is backed up automatically before schema changes; if a version can't be rolled back automatically, the app refuses to start and the log prints the command to restore the backup.
 

@@ -231,7 +231,7 @@ Android 用 Chrome 菜单里的“安装应用”；电脑上点 Chrome、Edge �
 docker compose pull && docker compose up -d --wait
 ```
 
-早期安装的应用和数据库两个容器的部署照常这样升级；想换成单容器，见[部署说明](deploy/production/README.md)的“两容器部署”一节。
+早期安装的应用和数据库两个容器的部署建议换成单容器，两容器的写法将在以后的版本移除；换法见[部署说明](deploy/production/README.md)的“两容器部署”一节，暂时不换的照常这样升级。
 
 当前运行的版本，管理员在左上角品牌旁就能看到，点开是“设置 › 关于”。
 默认跟随 `latest`。要固定或降级版本，把 `.env` 里的 `ROOMUSIC_VERSION` 改成具体版本（不带 `v`），再执行同样的命令。

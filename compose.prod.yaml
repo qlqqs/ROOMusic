@@ -1,4 +1,4 @@
-# 已有两容器部署见 deploy/production/compose.external-db.yaml。
+# 已有两容器部署换成本文件的步骤见 deploy/production/README.md 的“两容器部署”一节。
 # 将本文件存为 compose.yaml，在同目录的 .env 填写 ROOMUSIC_MUSIC_DIR，执行 docker compose up -d --wait。
 # 在仓库根目录使用 .env.prod 时，执行 docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait。
 # 项目名默认 roomusic-server；本机生产实例可在对应环境文件里用 COMPOSE_PROJECT_NAME 指定为 roomusic-prod。

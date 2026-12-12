@@ -1,4 +1,5 @@
-# 已有两容器部署继续使用本配置，升级执行 docker compose pull 后再执行 docker compose up -d --wait。
+# 两容器部署将在以后的版本移除，建议换成单容器（见 deploy/production/README.md 的“两容器部署”一节）。
+# 换之前已有两容器部署继续使用本配置，升级执行 docker compose pull 后再执行 docker compose up -d --wait。
 # 将本文件另存为部署目录下的 compose.yaml，相对路径以该目录为准，.env 中填写 ROOMUSIC_MUSIC_DIR。
 # ROOMUSIC_DB_PORT 和 ROOMUSIC_POSTGRES_CONTAINER_NAME 仍可配置数据库回环端口和容器名。
 # 项目名默认 roomusic-server；本机生产实例可在对应环境文件里用 COMPOSE_PROJECT_NAME 指定为 roomusic-prod。
