@@ -6,20 +6,8 @@ ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay
 ## 开始之前
 
 1. **准备一个文件夹**放 ROOMusic 的数据，例如 `docker/roomusic`。数据库、应用数据、备份都放在它下面。
-2. **确认音乐所在的共享文件夹**。扫描和整理不修改里面的文件；管理员在网页上传音乐时，ROOMusic 往所选的音乐目录里新增文件，不覆盖、不删除已有文件。
-3. **查到你的用户 ID（PUID）和组 ID（PGID）**。ROOMusic 用这个身份读写数据文件夹和音乐文件夹。各家 NAS 第一个用户的默认值：
-
-   | NAS | PUID | PGID |
-   | --- | --- | --- |
-   | 群晖 | 1026 | 100 |
-   | 绿联 | 1000 | 10 |
-   | 飞牛 | 1000 | 用 `id` 查 |
-   | Unraid | 99 | 100 |
-   | TrueNAS | 568 | 568 |
-
-   不是第一个用户、或者想确认时，在 NAS 的终端（SSH）里执行 `id 用户名`，`uid=` 后面是 PUID，`gid=` 后面是 PGID。
-   这个用户需要对数据文件夹有读写权限。音乐文件夹只给读取权限也能扫描和播放，但不能在网页上传音乐或写入文件标签。
-
+2. **确认音乐所在的共享文件夹**。扫描和整理不修改里面的文件；管理员在网页上传音乐时，ROOMusic 往所选的音乐目录里新增文件，不覆盖、不删除已有文件。只有在你允许并手动发起[写入文件标签](#写入文件标签)时，才会改动已有文件的标签。
+3. **运行身份**：ROOMusic 默认以 root 运行，能读写任意属主的音乐文件夹，不用查用户 ID，也不用另外给它授权。网页上传的文件和新建的文件夹沿用所在文件夹的属主，不会变成 root 的。音乐在网络存储上、或者不想用 root 时，见[以普通用户运行](#以普通用户运行)。
 4. **端口**：网页默认用 38988，数据库只在本机的 55439 上。被别的应用占用时，改 `ROOMUSIC_HTTP_PORT`、`ROOMUSIC_DB_PORT`。
 
 ## 两种 Compose 文件
@@ -27,7 +15,7 @@ ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay
 | 文件 | 用在 |
 | --- | --- |
 | [`compose.prod.yaml`](../compose.prod.yaml) 加 [`.env.prod.example`](../.env.prod.example) | 能读取同一文件夹里 `.env` 的平台：群晖、飞牛、Unraid（Compose Manager），以及命令行安装 |
-| [`deploy/nas/compose.yaml`](../deploy/nas/compose.yaml) | 只有一个粘贴框、不读 `.env` 的平台：威联通、TrueNAS、绿联。把文件开头标出的几行改成你的路径与 PUID、PGID |
+| [`deploy/nas/compose.yaml`](../deploy/nas/compose.yaml) | 只有一个粘贴框、不读 `.env` 的平台：威联通、TrueNAS、绿联。把文件开头标出的路径改成你的 |
 
 两者装出来的东西完全一样。
 
@@ -36,7 +24,7 @@ ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay
 1. 在 File Station 里建文件夹，例如 `/volume1/docker/roomusic`。
 2. 把 `compose.prod.yaml` 改名为 `docker-compose.yml`，`.env.prod.example` 改名为 `.env`，都上传到这个文件夹。
    群晖的文本编辑器打不开点开头的文件，可以先传成 `env.txt` 编辑好再改名为 `.env`。
-3. 编辑 `.env`：`ROOMUSIC_MUSIC_DIR=/volume1/music`（换成你的音乐文件夹），`PUID=1026`、`PGID=100`（换成你的）。
+3. 编辑 `.env`：`ROOMUSIC_MUSIC_DIR=/volume1/music`（换成你的音乐文件夹）。
 4. Container Manager → 项目 → 新增：项目名 `roomusic`，路径选上面的文件夹，提示已有 `docker-compose.yml` 时选择使用它，完成后启动。
 5. 打开 `http://NAS地址:38988`。
 
@@ -63,7 +51,7 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 飞牛 fnOS
 
-飞牛可以用应用安装包安装，不用写 Compose，也不用填 PUID、PGID、端口。安装包要求飞牛 fnOS 1.2.1200 或更新的系统，旧系统先升级，或改用下面的 Compose 方式。
+飞牛可以用应用安装包安装，不用写 Compose。安装包要求飞牛 fnOS 1.2.1200 或更新的系统，旧系统先升级，或改用下面的 Compose 方式。
 
 1. 在应用中心搜索 ROOMusic 安装。应用中心里还没有时，到 [GitHub Releases](https://github.com/qlqqs/ROOMusic/releases) 下载 `roomusic_<版本>_x86.fpk`（ARM 设备下载 `_arm.fpk`），在应用中心选“手动安装”。
 2. 安装时会新建共享文件夹 `ROOMusic`，把音乐放进去就能扫描。
@@ -83,7 +71,7 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 ## 绿联 UGOS Pro
 
 1. 在文件管理里建数据文件夹。
-2. Docker → 项目 → 创建：粘贴 `deploy/nas/compose.yaml`，把开头标出的路径与 PUID、PGID 改成你的，创建并启动。
+2. Docker → 项目 → 创建：粘贴 `deploy/nas/compose.yaml`，把开头标出的路径改成你的，创建并启动。
 
 ## 极空间
 
@@ -91,21 +79,21 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 威联通（Container Station 3）
 
-1. 建共享文件夹或在 `Container` 共享文件夹下建 `roomusic`。用其他共享文件夹时，要开启“高级文件夹权限”并给运行容器的账户读写权限。
+1. 建共享文件夹或在 `Container` 共享文件夹下建 `roomusic`。
 2. Container Station → 应用程序 → 创建：粘贴 `deploy/nas/compose.yaml`，路径写完整路径，例如 `/share/Container/roomusic/data`。
 3. 威联通不读取 `.env`，所有设置都直接改在粘贴的内容里。
 
 ## TrueNAS SCALE（24.10 以上）
 
 1. 先建好数据集，例如 `/mnt/tank/apps/roomusic`。数据集的 ACL 模式设为 Passthrough，否则数据库初始化时改权限会失败。
-2. Apps → Discover Apps → 右上角菜单 → Install via YAML：粘贴 `deploy/nas/compose.yaml`，改路径与 `PUID=568`、`PGID=568`（或你的用户）。
+2. Apps → Discover Apps → 右上角菜单 → Install via YAML：粘贴 `deploy/nas/compose.yaml`，把开头标出的路径改成你的。
 
 ## Unraid
 
 Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager** 插件：
 
 1. Docker 页面底部 Compose → Add New Stack，名称 `roomusic`。
-2. 编辑 Compose 文件：粘贴 `compose.prod.yaml`；编辑 env 文件：粘贴 `.env.prod.example` 并填写，数据路径建议放在 `/mnt/user/appdata/roomusic`，`PUID=99`、`PGID=100`。
+2. 编辑 Compose 文件：粘贴 `compose.prod.yaml`；编辑 env 文件：粘贴 `.env.prod.example` 并填写，数据路径建议放在 `/mnt/user/appdata/roomusic`。
 3. Compose Up。
 
 ## 添加更多音乐文件夹
@@ -118,7 +106,25 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 
 容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
 
-新挂载默认可读写，和 `/music` 一样支持网页上传。能否写入取决于宿主机授予 `PUID:PGID` 的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
+新挂载默认可读写，和 `/music` 一样支持网页上传。以 root 运行时不受文件夹属主限制；以普通用户运行时，取决于这个用户对该文件夹的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
+
+## 以普通用户运行
+
+默认的 root 读不了音乐时（音乐在开了 root_squash 的 NFS 上，root 会被降权），或者你不想让应用以 root 运行，可以改成 NAS 上的一个普通用户：
+
+1. 查这个用户的用户 ID（PUID）和组 ID（PGID）：在 NAS 的终端（SSH）里执行 `id 用户名`，`uid=` 后面是 PUID，`gid=` 后面是 PGID。各家 NAS 第一个用户的默认值：
+
+   | NAS | PUID | PGID |
+   | --- | --- | --- |
+   | 群晖 | 1026 | 100 |
+   | 绿联 | 1000 | 10 |
+   | 飞牛 | 1000 | 用 `id` 查 |
+   | Unraid | 99 | 100 |
+   | TrueNAS | 568 | 568 |
+
+2. 填进去：用 `.env` 的，写 `PUID=1026`、`PGID=100`（换成你的）；用 `deploy/nas/compose.yaml` 的，把 app 的 `user: "0:0"` 和 postgres 的 `PUID`、`PGID` 一起改成这两个数。
+3. 在 NAS 的共享文件夹权限里，给这个用户数据文件夹和音乐文件夹的读写权限。音乐文件夹只给读取也能用，只是不能在网页上传或写入文件标签，上传页会把它标为“只读”。群晖上 `ls` 显示 777 仍读不了时，是 ACL 只授权给了文件夹创建者和 administrators，也要在共享文件夹权限里给这个用户授权。
+4. 重新启动。数据文件夹里 `secrets`、`data`、`backups` 的属主，以及以 root 运行时留下的文件，会自动改为这个用户；以后换 PUID 也一样。
 
 ## 写入文件标签
 
@@ -126,7 +132,7 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
 
 开启后，你仍需手动发起写入。ROOMusic 会在首次写入前保存原标签、封面和歌词，方便你恢复。如果其他软件改动了已写入的标签，恢复时会跳过该文件。
 
-ROOMusic 用运行账号（`PUID:PGID`）创建临时副本，保留原文件的属主、属组和权限后再替换原文件。如果运行账号无权保留这些信息，写入会失败。替换会断开该路径与其他硬链接的关联，其他路径仍指向原文件。如果你用硬链接做种，建议不要为这类目录开启标签写入。
+ROOMusic 先在同一文件夹里创建临时副本，保留原文件的属主、属组和权限后再替换原文件。默认以 root 运行时都能保留；[以普通用户运行](#以普通用户运行)且这个用户无权保留时，写入会失败。替换会断开该路径与其他硬链接的关联，其他路径仍指向原文件。如果你用硬链接做种，建议不要为这类目录开启标签写入。
 
 ## 国内拉取镜像
 
@@ -147,8 +153,9 @@ ROOMusic 用运行账号（`PUID:PGID`）创建临时副本，保留原文件的
 | 现象 | 处理 |
 | --- | --- |
 | 数据库容器反复重启，日志说缺少密码文件 | 数据文件夹里的 `postgres/` 已有数据库，但 `secrets/postgres_password` 丢了。从备份或旧文件夹找回这个文件；全新安装时删掉 `postgres/` 重新启动 |
-| 网页打开了，扫描时看不到音乐 | 运行身份（PUID、PGID）对音乐文件夹没有读取权限；在 NAS 的共享文件夹权限里给这个用户“读写” |
-| 上传页把音乐目录标为“只读” | 运行身份对这个音乐文件夹没有写入权限，在 NAS 的共享文件夹权限里改为“读写”；用的是旧版 Compose 时，再删掉 `/music` 挂载下的 `read_only: true` 后重新启动 |
-| 应用日志说数据目录不可写 | 数据文件夹在网络存储上，或者权限被 ACL 拦住；在 NAS 界面里给 PUID 对应的用户读写权限 |
+| 网页打开了，扫描时看不到音乐 | 以 root 运行时，多半是音乐在网络存储上（开了 root_squash 的 NFS），root 被降权；按[以普通用户运行](#以普通用户运行)改成音乐文件夹属主的 PUID、PGID。已经以普通用户运行时，在 NAS 的共享文件夹权限里给这个用户“读写” |
+| 上传页把音乐目录标为“只读” | 挂载末尾加了 `:ro`，或者用的是旧版 Compose，删掉 `/music` 挂载下的 `read_only: true` 后重新启动；以普通用户运行时，还要在 NAS 的共享文件夹权限里给这个用户“读写” |
+| 应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。换成最新的 Compose 文件后重新启动，会自动改回；或者在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
+| 应用日志说数据目录不可写 | 数据文件夹在网络存储上，root 被降权，把它放到 NAS 本机的磁盘上；以普通用户运行时，在 NAS 界面里给这个用户读写权限 |
 | 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
 | NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 postgres 的 `PG_SHARED_BUFFERS` 改为 `256MB` |

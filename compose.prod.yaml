@@ -87,7 +87,7 @@ services:
           )
         fi
         for dir in /run/secrets /prep/data /prep/backups; do
-          if [ "$$(stat -c %u "$$dir")" = 0 ]; then
+          if [ "$$(stat -c '%u:%g' "$$dir")" != "$$PUID:$$PGID" ]; then
             chown "$$PUID:$$PGID" "$$dir" || echo "请在 NAS 上为 $$PUID:$$PGID 授予 $$dir 的读写权限" >&2
           fi
           if [ "$$(stat -c %a "$$dir")" != 700 ]; then

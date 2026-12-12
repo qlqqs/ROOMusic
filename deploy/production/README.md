@@ -61,7 +61,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 
 容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
 
-新挂载默认可读写，和 `/music` 一样支持网页上传。能否写入取决于宿主机授予 `PUID:PGID` 的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
+新挂载默认可读写，和 `/music` 一样支持网页上传。以 root 运行时不受文件夹属主限制；以普通用户运行时，取决于这个用户对该文件夹的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
 
 ### 可选设置
 
@@ -70,7 +70,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `ROOMUSIC_IMAGE` | `qlqqs/roomusic` | 应用镜像仓库；同一镜像也发布在 `ghcr.io/qlqqs/roomusic` |
-| `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主；改为普通用户时，该用户需要能读写音乐目录，重启时 `data` 与备份目录里属主不对的文件会自动改为该用户。音乐在开了 root_squash 的 NFS 上时 root 会被降权、可能读不了，这时改为音乐目录属主的 UID、GID |
+| `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主；改为普通用户时，该用户需要能读写音乐目录，重启时 `secrets`、`data` 与备份目录的属主，以及 `data` 与备份目录里属主不对的文件，会自动改为该用户（换过 PUID 也一样）。音乐在开了 root_squash 的 NFS 上时 root 会被降权、可能读不了，这时改为音乐目录属主的 UID、GID |
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
 | `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |
 | `ROOMUSIC_POSTGRES_CONTAINER_NAME` | `roomusic-postgres` | 数据库固定容器名，同机多实例分别设置 |

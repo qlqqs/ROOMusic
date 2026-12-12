@@ -37,6 +37,21 @@ const (
 	ErrorOther ErrorKind = "other"
 )
 
+// RedirectError 记录出站客户端拒绝的模型端点跳转。
+type RedirectError struct {
+	// StatusCode 是重定向响应的 HTTP 状态，缺失时为零。
+	StatusCode int
+	// Host 是跳转目标的主机名。
+	Host string
+}
+
+func (err *RedirectError) Error() string {
+	if err.Host == "" {
+		return "接口地址返回了跳转，这不是模型接口。请填写服务商文档中的 API 地址"
+	}
+	return "接口地址跳转到了 " + err.Host + "，这不是模型接口。请填写服务商文档中的 API 地址"
+}
+
 // Error 是可用 errors.As 读取的失败，不保留密钥、请求头或原始请求。
 type Error struct {
 	// streamStarted 表示上游已开始生成内容，不能通过重发恢复这次拒绝。

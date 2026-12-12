@@ -84,7 +84,6 @@ class Deployment:
 
     def configure(self, variant):
         repository, tag = self.image.rsplit(":", 1)
-        uid, gid = self.identity
         self.env = {
             "ROOMUSIC_IMAGE": repository,
             "ROOMUSIC_VERSION": tag,
@@ -94,7 +93,7 @@ class Deployment:
             "ROOMUSIC_DB_PORT": str(self.db_port),
         }
         if self.identity != (1000, 1000):
-            self.env.update(PUID=str(uid), PGID=str(gid))
+            self.set_identity(self.identity)
         override = {
             "app": {"cpus": 2, "mem_limit": "1g"},
             "postgres": {"cpus": 1, "mem_limit": "512m"},
@@ -115,6 +114,11 @@ class Deployment:
                 compose = MAIN_COMPOSE.read_text()
         (self.folder / "compose.yaml").write_text(compose)
         self.extra.write_text(json.dumps({"services": override}))
+
+    def set_identity(self, identity):
+        self.identity = identity
+        uid, gid = identity
+        self.env.update(PUID=str(uid), PGID=str(gid))
 
     def compose(self, *args, check=True):
         return run(
@@ -275,7 +279,7 @@ class ProductionDeploymentTests(unittest.TestCase):
         )
         deployment.up()
         self.assert_writable(deployment)
-        self.assertEqual(deployment.helper("stat -c '%u:%g' data/nas-owner-probe"), "0:0")
+        self.assertEqual(deployment.helper("stat -c '%u:%g' data/nas-owner-probe"), f"{uid}:{gid}")
 
     def test_nas_owner_synology_1026_100(self):
         self.check_nas_owner(1026, 100)
@@ -292,6 +296,16 @@ class ProductionDeploymentTests(unittest.TestCase):
     def test_docker_created_directories_change_owner(self):
         deployment = self.deployment(identity=(1026, 100))
         self.assertFalse(any((deployment.folder / name).exists() for name in STATE_DIRS))
+        deployment.up()
+        self.assert_writable(deployment)
+
+    def test_change_puid_reassigns_deployment_ownership(self):
+        deployment = self.deployment(identity=(1026, 100))
+        deployment.up()
+        self.assert_writable(deployment)
+
+        deployment.down()
+        deployment.set_identity((1028, 100))
         deployment.up()
         self.assert_writable(deployment)
 

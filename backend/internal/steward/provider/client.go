@@ -321,6 +321,12 @@ func (a *adapter) send(ctx context.Context, method, address string, body []byte)
 		if errors.Is(err, egress.ErrDenied) {
 			return nil, failure(ErrorEgressDenied, 0, "出站地址不允许", "")
 		}
+		var redirect *RedirectError
+		if errors.As(err, &redirect) {
+			classified := failure(ErrorOther, redirect.StatusCode, redirect.Error(), a.key)
+			classified.Class = "configuration"
+			return nil, classified
+		}
 		return nil, failure(ErrorUnreachable, 0, "无法连接模型端点或建立传输", "")
 	}
 	return response, nil
