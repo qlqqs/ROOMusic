@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "生产 Compose、凭据文件、目录挂载、飞牛包与 CI 检查合同"}
-{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "备份恢复流程与 pg 工具调用，内置库模式要保持一致"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "PostgreSQL 连接、迁移与事务规范"}
-{"file": ".trellis/spec/backend/logging-guidelines.md", "reason": "数据库子进程日志事件与脱敏"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "实现质量要求"}
-{"file": ".trellis/tasks/12-08-fnos-fpk/research/fnos-docker-fpk.md", "reason": "飞牛 docker 应用的升级、运行身份与 compose 行为"}
