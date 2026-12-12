@@ -1,6 +1,6 @@
 # 部署说明
 
-ROOMusic 生产环境只有一个容器，默认名称为 `roomusic-app`。PostgreSQL 18 数据库内置在应用容器里，由应用启动和停止，只在容器内部通信，不对外开端口。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器。
+ROOMusic 生产环境只有一个容器，默认名称为 `roomusic-server`。PostgreSQL 18 数据库内置在应用容器里，由应用启动和停止，只在容器内部通信，不对外开端口。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器。
 
 已经在用应用和数据库两个容器的部署建议换成单容器，两容器的部署文件将在以后的版本移除，见第 3 节“两容器部署”。
 宿主机需要 Docker Engine 24 或更新版本，以及 Docker Compose v2.20.1 或更新版本。下文命令都在部署目录里执行。
@@ -74,7 +74,7 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | `ROOMUSIC_IMAGE` | `qlqqs/roomusic` | 应用镜像仓库；同一镜像也发布在 `ghcr.io/qlqqs/roomusic` |
 | `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主，数据库以容器内的 postgres 用户运行；改为普通用户时，该用户需要能读写音乐目录，应用和数据库都以该用户运行，重启时 `secrets`、`data` 与备份目录的属主，以及 `postgres`、`data` 与备份目录里属主不对的文件，会自动改为该用户（换过 PUID 也一样）。音乐在开了 root_squash 的 NFS 上时 root 会被降权、可能读不了，这时改为音乐目录属主的 UID、GID |
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
-| `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |
+| `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-server` | 应用固定容器名，同机多实例分别设置 |
 | `ROOMUSIC_HTTP_PORT` | `38988` | 应用监听的 IPv4 网页及音频流端口 |
 | `ROOMUSIC_LAN_URL` | 空 | 设备可达的 HTTP 基址，须含端口，例如 `http://192.168.1.10:38988`。留空时取发现设备的本机网卡地址和应用监听端口 |
 | `ROOMUSIC_BACKUP_DIR` | `./backups` | 可指定其他宿主机目录 |

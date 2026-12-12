@@ -10,7 +10,7 @@ x-logging: &logging
 
 services:
   app:
-    container_name: "${ROOMUSIC_APP_CONTAINER_NAME:-roomusic-app}"
+    container_name: "${ROOMUSIC_APP_CONTAINER_NAME:-roomusic-server}"
     user: "0:0"
     image: "${ROOMUSIC_IMAGE:-qlqqs/roomusic}:${ROOMUSIC_VERSION:-latest}"
     network_mode: host

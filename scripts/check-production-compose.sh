@@ -43,7 +43,7 @@ jq -e '
   (.services | keys) == ["app"] and
   (.networks | length) == 0 and (.volumes | length) == 0 and
   (.services.app |
-    .container_name == "roomusic-app" and .image == "qlqqs/roomusic:latest" and
+    .container_name == "roomusic-server" and .image == "qlqqs/roomusic:latest" and
     .user == "0:0" and .entrypoint == null and .depends_on == null and .pull_policy == null and
     .environment.PUID == "0" and .environment.PGID == "0" and
     .environment.ROOMUSIC_ENV == "production" and
