@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-11-tag-writeback/research/effective-values-and-scan.md", "reason": "核对写后扫描不触发修正失效、重识别、重算"}
+{"file": ".trellis/spec/backend/agent-and-operation-guidelines.md", "reason": "文件类工具须有路径约束、哈希核对、中断、恢复测试"}
+{"file": ".trellis/spec/guides/real-music-assets.md", "reason": "测试只用合成样本，不写 music/"}
+{"file": ".trellis/spec/backend/steward-review-contracts.md", "reason": "不可撤销项转人工"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量检查"}
