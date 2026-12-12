@@ -67,7 +67,7 @@ func (service *Service) originalObservation(prepared *preparedFile, raw []byte) 
 	var err error
 	var observation parser.AudioObservation
 	if raw == nil {
-		observation, err = service.parse(opened.file, item.RelativePath)
+		observation, err = service.parse(opened.file, item)
 	} else {
 		err = json.Unmarshal(raw, &observation)
 	}
@@ -258,7 +258,7 @@ func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile)
 	if err != nil {
 		return err
 	}
-	observation, err := service.parse(file, item.RelativePath)
+	observation, err := service.parse(file, item)
 	if err != nil {
 		return err
 	}

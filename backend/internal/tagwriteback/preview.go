@@ -352,10 +352,10 @@ func differences(current, desired tags) []Change {
 	return changes
 }
 
-func (service *Service) parse(file *os.File, name string) (parser.AudioObservation, error) {
+func (service *Service) parse(file *os.File, item *source) (parser.AudioObservation, error) {
 	var keys map[string][]string
 	if service.fileIDKeys != nil {
 		keys = service.fileIDKeys()
 	}
-	return parser.ParseOpenedAudioFileWithFileIDs(file, name, keys)
+	return parser.ParseOpenedAudioFileWithFileIDs(file, item.base, item.RelativePath, keys)
 }

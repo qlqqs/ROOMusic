@@ -228,6 +228,15 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 	return slot, nil
 }
 
+func (pipeline *scanPipeline) parseAudio(audio *scanAudio) (parser.AudioObservation, error) {
+	file, err := os.Open(audio.path)
+	if err != nil {
+		return parser.AudioObservation{}, err
+	}
+	defer file.Close()
+	return parser.ParseOpenedAudioFileWithFileIDs(file, pipeline.root.Path, audio.relative, pipeline.cache.fileIDKeys)
+}
+
 func (pipeline *scanPipeline) submit(slot scanSlot) error {
 	needsParse := false
 	for _, audio := range slot.audio {
@@ -251,7 +260,7 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info, audio.writebacks); !audio.waitUntil.IsZero() {
 						continue
 					}
-					audio.observation, audio.err = parser.ParseAudioFileWithFileIDs(audio.path, pipeline.cache.fileIDKeys)
+					audio.observation, audio.err = pipeline.parseAudio(audio)
 					if err := checkReadTime(audio.path, audio.info); err != nil {
 						audio.err = err
 					}
