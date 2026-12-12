@@ -93,6 +93,8 @@ func TestPostgreSQLFillTrialReadOnlyAndSampling(t *testing.T) {
 	testsupport.RefreshFieldLayers(t, f.db)
 	stub := f.model(t, trialModelStep{probe: true}, trialModelStep{})
 	f.exec(t, `INSERT INTO curation_model_usage(day,input_tokens,output_tokens) VALUES (CURRENT_DATE,123,45)`)
+	// 夹具更新模型设置会排队刷新关注项，等待后台提交后再取基线。
+	f.waitForAttentionRefresh(t)
 	before := fillTrialTableState(t, f.db)
 	report, summary := f.runCommand(t, "probe.json", 10, 10, true, 0)
 	if !reflect.DeepEqual(report.Summary, summary) {
@@ -161,6 +163,32 @@ func TestPostgreSQLFillTrialReadOnlyAndSampling(t *testing.T) {
 		t.Errorf("试填前后表数变化 %d → %d", len(before), len(after))
 	}
 	t.Logf("比较试填前后全部 %d 张表的行数、行版本和内容，含预置用量的 curation_model_usage", len(before))
+}
+
+func (f *trialTestDB) waitForAttentionRefresh(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var requested, processed int64
+		var cursorPending bool
+		err := f.db.QueryRowContext(ctx, `SELECT r.generation,p.generation,p.cursor_id IS NOT NULL
+			FROM catalog_attention_refresh_requests r JOIN catalog_attention_refresh_progress p USING(id)`).
+			Scan(&requested, &processed, &cursorPending)
+		if err != nil {
+			t.Fatalf("读取关注项刷新进度失败：%v", err)
+		}
+		if requested == processed && !cursorPending {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatalf("关注项刷新未空闲，请求代次 %d，已处理代次 %d，仍有游标 %t：%v", requested, processed, cursorPending, ctx.Err())
+		}
+	}
 }
 
 func newTrialTestDB(t *testing.T) *trialTestDB {
