@@ -21,6 +21,7 @@ type tagHandlers struct {
 
 func (handlers tagHandlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/tag-writeback/releases/{id}", handlers.admin(handlers.preview))
+	mux.HandleFunc("GET /api/v1/admin/tag-writeback/releases/{id}/state", handlers.admin(handlers.releaseState))
 	mux.HandleFunc("POST /api/v1/admin/tag-writeback/summary", handlers.admin(handlers.summary))
 	mux.HandleFunc("POST /api/v1/admin/tag-writeback/runs", handlers.admin(handlers.start))
 	mux.HandleFunc("GET /api/v1/admin/tag-writeback/runs/{id}", handlers.admin(handlers.get))
@@ -70,6 +71,11 @@ func respondTag(w http.ResponseWriter, r *http.Request, status int, body any, er
 func (handlers tagHandlers) preview(w http.ResponseWriter, r *http.Request, _ identity.User) {
 	detail, err := handlers.service.Detail(r.Context(), r.PathValue("id"))
 	respondTag(w, r, 200, detail, err)
+}
+
+func (handlers tagHandlers) releaseState(w http.ResponseWriter, r *http.Request, _ identity.User) {
+	state, err := handlers.service.ReleaseState(r.Context(), r.PathValue("id"))
+	respondTag(w, r, 200, state, err)
 }
 
 func (handlers tagHandlers) summary(w http.ResponseWriter, r *http.Request, _ identity.User) {

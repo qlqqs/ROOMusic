@@ -9,16 +9,22 @@ import (
 
 type Detail struct {
 	Preview
-	Status          string `json:"status"`
-	Written         bool   `json:"written"`
-	RestorableFiles int    `json:"restorable_files"`
+	Status string `json:"status"`
+	ReleaseState
+}
+
+type ReleaseState struct {
+	Written         bool `json:"written"`
+	RestorableFiles int  `json:"restorable_files"`
 }
 
 func (service *Service) Detail(ctx context.Context, id string) (Detail, error) {
 	var result Detail
-	if !uuid.Valid(id) {
-		return result, ErrInvalidScope
+	state, err := service.ReleaseState(ctx, id)
+	if err != nil {
+		return result, err
 	}
+	result.ReleaseState = state
 	preview, err := service.PreviewRelease(ctx, id)
 	if err != nil {
 		return result, err
@@ -33,6 +39,15 @@ func (service *Service) Detail(ctx context.Context, id string) (Detail, error) {
 	case preview.Summary.ChangedFiles == 0:
 		result.Status = "skipped"
 	}
+	return result, nil
+}
+
+func (service *Service) ReleaseState(ctx context.Context, id string) (ReleaseState, error) {
+	var result ReleaseState
+	if !uuid.Valid(id) {
+		return result, ErrInvalidScope
+	}
+	var err error
 	result.Written, err = service.HasWritten(ctx, id)
 	if err != nil || !result.Written {
 		return result, err

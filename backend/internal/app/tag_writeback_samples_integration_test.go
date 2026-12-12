@@ -31,6 +31,7 @@ func TestPostgreSQLTagWritebackAPISamples(t *testing.T) {
 	path := "/releases/" + release
 	start := map[string]any{"kind": "write", "scope": map[string]string{"type": "library"}, "request_key": uuid.New()}
 	call("latest-empty", "GET", "/runs/latest", nil, 200)
+	call("release-state", "GET", path+"/state", nil, 200)
 	call("preview-denied", "GET", path, nil, 200)
 	call("no-authorized-root", "POST", "/runs", start, 409)
 	call("invalid-scope", "POST", "/summary", map[string]any{"scope": map[string]string{"type": "root"}}, 400)
@@ -71,6 +72,7 @@ func TestPostgreSQLTagWritebackAPISamples(t *testing.T) {
 	mustExec(t, application, `INSERT INTO tag_writeback_files(root_id,relative_path,track_ids,run_ids,state,original_tags,original_observation,written_tags,content_fingerprint)
 	 SELECT source_root_id,relative_path,ARRAY[id],ARRAY[$1::uuid],'done','{}','{}','{}',content_fingerprint FROM tracks`, id)
 	call("preview-written", "GET", path, nil, 200)
+	call("release-state-written", "GET", path+"/state", nil, 200)
 	call("latest-batch", "GET", "/runs/latest", nil, 200)
 	call("restore", "POST", "/runs", map[string]any{"kind": "restore", "scope": map[string]string{"type": "run", "run_id": id}, "request_key": uuid.New()}, 202)
 	samples.finish()

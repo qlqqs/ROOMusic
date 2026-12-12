@@ -431,13 +431,18 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/admin/tag-writeback/releases/{id}/state",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func2"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/admin/tag-writeback/runs/latest",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func5"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func6"
   },
   {
     "method": "GET",
     "pattern": "/api/v1/admin/tag-writeback/runs/{id}",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func4"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func5"
   },
   {
     "method": "GET",
@@ -1142,17 +1147,17 @@
   {
     "method": "POST",
     "pattern": "/api/v1/admin/tag-writeback/runs",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func3"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func4"
   },
   {
     "method": "POST",
     "pattern": "/api/v1/admin/tag-writeback/runs/{id}/cancel",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func6"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func7"
   },
   {
     "method": "POST",
     "pattern": "/api/v1/admin/tag-writeback/summary",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func2"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func3"
   },
   {
     "method": "POST",
