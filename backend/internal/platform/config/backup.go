@@ -53,9 +53,9 @@ func LoadBackup() (Backup, error) {
 	if err != nil {
 		return Backup{}, fmt.Errorf("ROOMUSIC_TIMEZONE 必须是有效时区")
 	}
-	bin := strings.TrimSpace(os.Getenv("ROOMUSIC_PG_BIN_DIR"))
-	if bin != "" && !filepath.IsAbs(bin) {
-		return Backup{}, fmt.Errorf("ROOMUSIC_PG_BIN_DIR 必须是绝对路径")
+	bin, err := pgBinDirectory()
+	if err != nil {
+		return Backup{}, err
 	}
 	return Backup{DatabaseURL: databaseURL, Directory: directory, CreateDirectory: !explicit && configuredEnvironment() != "production", Hour: hour, KeepDays: days, Location: location, PGBinDirectory: bin}, nil
 }

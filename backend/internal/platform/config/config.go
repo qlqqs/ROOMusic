@@ -227,13 +227,16 @@ func configuredAddress() string {
 	return ":8080"
 }
 
-// DatabaseURL 仅读取恢复密码所需的数据库配置，不要求服务启动配置。
+// DatabaseURL 仅读取数据库配置，不要求服务启动配置。
 func DatabaseURL() (string, error) {
 	value := strings.TrimSpace(os.Getenv("ROOMUSIC_DATABASE_URL"))
-	if value == "" {
-		return "", fmt.Errorf("ROOMUSIC_DATABASE_URL is required")
-	}
 	passwordFile := os.Getenv("ROOMUSIC_DB_PASSWORD_FILE")
+	if value == "" {
+		return databasePasswordURL(&url.URL{
+			Scheme: "postgres", User: url.User("roomusic"), Path: "/roomusic",
+			RawQuery: "host=" + EmbeddedSocketDirectory + "&sslmode=disable",
+		}, embeddedPasswordFile())
+	}
 	if passwordFile == "" {
 		return value, nil
 	}
@@ -244,6 +247,10 @@ func DatabaseURL() (string, error) {
 	if _, present := parsed.User.Password(); present || parsed.Query().Has("password") {
 		return "", fmt.Errorf("数据库密码不能同时配置在 URL 和密码文件中")
 	}
+	return databasePasswordURL(parsed, passwordFile)
+}
+
+func databasePasswordURL(parsed *url.URL, passwordFile string) (string, error) {
 	content, err := os.ReadFile(passwordFile)
 	if err != nil {
 		return "", fmt.Errorf("无法读取 ROOMUSIC_DB_PASSWORD_FILE")

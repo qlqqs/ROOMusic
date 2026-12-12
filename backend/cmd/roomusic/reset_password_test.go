@@ -33,6 +33,7 @@ const (
 // 默认夹具禁止读取配置或连接数据库，防止前置拒绝路径意外产生副作用。
 func resetCommandTestEnv(t *testing.T, input string) (resetPasswordEnv, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
+	t.Setenv("ROOMUSIC_DATABASE_URL", "postgres://example.invalid/roomusic")
 	stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
 	return resetPasswordEnv{
 		stdin: strings.NewReader(input), stdout: stdout, stderr: stderr,
@@ -186,14 +187,15 @@ func TestResetPasswordCommandTerminalMatchingPreservesSpaces(t *testing.T) {
 	requireResetCommandResult(t, 0, 0, stdout, stderr, "", "新密码：\n再输入一次：\n")
 }
 
-func TestResetPasswordCommandMissingDatabaseURL(t *testing.T) {
+func TestResetPasswordCommandMissingEmbeddedPasswordFile(t *testing.T) {
 	for _, value := range []string{"", "  \t\n"} {
 		t.Run(fmt.Sprintf("value=%q", value), func(t *testing.T) {
-			t.Setenv("ROOMUSIC_DATABASE_URL", value)
 			env, stdout, stderr := resetCommandTestEnv(t, resetTestNewPassword+"\n")
+			t.Setenv("ROOMUSIC_DATABASE_URL", value)
+			t.Setenv("ROOMUSIC_DB_PASSWORD_FILE", t.TempDir()+"/missing")
 			env.databaseURL = config.DatabaseURL
 			code := runResetPassword(context.Background(), []string{"curator"}, env)
-			requireResetCommandResult(t, code, 1, stdout, stderr, "", "没有设置 ROOMUSIC_DATABASE_URL。\n")
+			requireResetCommandResult(t, code, 1, stdout, stderr, "", "无法读取内置数据库连接配置。\n")
 		})
 	}
 }

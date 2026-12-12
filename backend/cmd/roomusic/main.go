@@ -27,6 +27,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
+	"github.com/qlqq/roomusic/backend/internal/platform/postgres/embedded"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/ptp"
 )
@@ -41,6 +42,25 @@ func main() {
 	if len(os.Args) > 1 {
 		os.Exit(runCLICommand(os.Args[1:]))
 	}
+	os.Exit(runServer())
+}
+
+func withDatabase(ctx context.Context, logger *slog.Logger, run func(context.Context) int) int {
+	if !config.UseEmbeddedPostgres() {
+		return run(ctx)
+	}
+	code, err := embedded.Run(ctx, logger, run)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return 130
+		}
+		logger.Error("内置数据库运行失败", "event", "platform.embedded_db.failed", "module", "postgres", "error", err)
+		return 1
+	}
+	return code
+}
+
+func runServer() int {
 	startedAt := time.Now()
 	diagnosticLogs := diagnostics.NewLogRing()
 	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(diagnosticLogs.Output(os.Stdout), nil), diagnosticLogs))
@@ -52,22 +72,37 @@ func main() {
 	logger.Info("roomusic build", "event", "platform.build.info", "module", "platform", "version", version, "commit", build.Commit)
 	applicationContext, stopApplication := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopApplication()
-	if os.Getenv("ROOMUSIC_ENV") == "production" {
+	var restart atomic.Bool
+	code := withDatabase(applicationContext, logger, func(ctx context.Context) int {
+		return serve(ctx, stopApplication, logger, diagnosticLogs, startedAt, version, build.Commit, &restart)
+	})
+	if code == 0 && restart.Load() {
+		path, err := os.Executable()
+		if err == nil {
+			_ = syscall.Exec(path, os.Args, os.Environ())
+		}
+		logger.Error("无法重新启动应用", "event", "platform.server.restart_failed")
+		return 1
+	}
+	return code
+}
+
+func serve(applicationContext context.Context, stopApplication context.CancelFunc, logger *slog.Logger, diagnosticLogs *diagnostics.LogRing, startedAt time.Time, version, commit string, restart *atomic.Bool) int {
+	if !config.UseEmbeddedPostgres() && os.Getenv("ROOMUSIC_ENV") == "production" {
 		if !waitForDatabase(applicationContext, logger) {
-			return
+			return 0
 		}
 	}
 	settings, configErr := config.Load()
 	if configErr != nil {
 		logger.Error("roomusic configuration invalid", "event", "platform.config.invalid", "error", configErr)
-		os.Exit(1)
+		return 1
 	}
 	backups := backup.NewService(settings.Backup, logger)
 	if err := backups.RunPendingRestore(applicationContext); err != nil {
 		logger.Error("启动前恢复未完成", "event", "backup.restore.startup_failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
-	var restart atomic.Bool
 	database, databaseErr := openDatabase(applicationContext, settings.DatabaseURL, postgres.WithMigrationBackups(backups), postgres.WithLogger(logger))
 	if databaseErr != nil {
 		logger.Error("roomusic database unavailable", "event", "platform.database.unavailable", "error", databaseErr)
@@ -113,7 +148,7 @@ func main() {
 		if openErr != nil {
 			if errors.Is(openErr, app.ErrLegacyMediaCache) {
 				logger.Error("旧音频缓存清理失败", "event", "platform.config.invalid", "error", openErr)
-				os.Exit(1)
+				return 1
 			}
 			logger.Error("应用启动配置加载失败", "event", "platform.config.invalid")
 		} else {
@@ -129,7 +164,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	logger.Info("roomusic server starting", "event", "platform.server.starting", "module", "platform", "address", server.Addr, "version", version, "commit", build.Commit)
+	logger.Info("roomusic server starting", "event", "platform.server.starting", "module", "platform", "address", server.Addr, "version", version, "commit", commit)
 	serveErrors := make(chan error, 1)
 	go func() {
 		// 显式指定 IPv4 通配地址时只创建 IPv4 套接字，保持 host 部署的发布范围。
@@ -196,16 +231,9 @@ func main() {
 	}
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		logger.Error("roomusic server stopped", "error", serveErr)
-		os.Exit(1)
+		return 1
 	}
-	if restart.Load() {
-		path, err := os.Executable()
-		if err == nil {
-			_ = syscall.Exec(path, os.Args, os.Environ())
-		}
-		logger.Error("无法重新启动应用", "event", "platform.server.restart_failed")
-		os.Exit(1)
-	}
+	return 0
 }
 
 // waitForDatabase 在生产库接受连接后放行，随后才读取完整配置并处理待恢复的备份。
