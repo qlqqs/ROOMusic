@@ -61,7 +61,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 
 容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
 
-新挂载默认可读写，和 `/music` 一样支持网页上传。能否写入取决于宿主机授予 `PUID:PGID` 的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
+新挂载默认可读写，和 `/music` 一样支持网页上传。以 root 运行时不受文件夹属主限制；以普通用户运行时，取决于这个用户对该文件夹的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
 
 ### 可选设置
 
