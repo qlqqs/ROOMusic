@@ -203,6 +203,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
           ["外部查询", page.getByText(/^未匹配 1,203 ·/)],
           ["模型判断", page.getByText("搁置 123 项", { exact: true })],
           ["全库重扫", page.getByText(/已停止$/)],
+          ["写入文件标签", page.getByText("还没有允许写入的目录", { exact: true })],
           ["每天自动扫描", page.getByRole("combobox", { name: "自动扫描时间" })],
         ] as const;
         await expect(rows).toHaveCount(columns.length);
@@ -249,7 +250,7 @@ test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问
   });
 });
 
-test("全库处理在 390 像素下显示六行，全库重扫确认框通过 axe 并可开始和停止", async ({ page, backend }) => {
+test("全库处理在 390 像素下显示七行，全库重扫确认框通过 axe 并可开始和停止", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   enableCuration(mock.curation);
   mock.curation.redo.reset = { operations: 120 };
@@ -261,7 +262,7 @@ test("全库处理在 390 像素下显示六行，全库重扫确认框通过 ax
 
   const card = processing(page);
   const rows = card.getByRole("list", { name: "全库处理" }).getByRole("listitem");
-  const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "每天自动扫描"];
+  const names = ["程序扫描", "模型修正", "外部查询", "模型判断", "全库重扫", "写入文件标签", "每天自动扫描"];
   await expect(rows).toHaveCount(names.length);
   for (const [index, name] of names.entries()) {
     await expect(rows.nth(index).getByText(name, { exact: true })).toBeVisible();

@@ -104,7 +104,7 @@ const maxTrackingFailures = 30;
 /** 跟踪中断：运行已经开始，只是读不到进度。界面据此说“写入仍在后台进行”，而不是“无法开始”。 */
 export class TrackingLostError extends Error {
   constructor(cause: unknown) {
-    super("无法获取文件标签任务的进度", { cause });
+    super("tag writeback progress unavailable", { cause });
     this.name = "TrackingLostError";
   }
 }

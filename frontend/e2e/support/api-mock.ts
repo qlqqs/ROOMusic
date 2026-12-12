@@ -594,6 +594,9 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       return guarded(method, path, true, () => respondToSetCurationSourceKey(mock.curation, sourceId, keyName, method === "PUT" ? (sent as string) : null));
     }
     if (key === "GET /api/v1/admin/curation/progress") return guarded(method, path, true, () => respondToCurationProgress(mock.curation));
+    // 写入文件标签：只模拟页面打开时读取的状态（没有写过、没有进行中的任务），写入流程由组件测试覆盖。
+    if (key === "GET /api/v1/admin/tag-writeback/runs/latest") return guarded(method, path, true, () => sample("tag-writeback/latest-empty"));
+    if (/^\/api\/v1\/admin\/tag-writeback\/releases\/[^/]+\/state$/.test(path)) return guarded(method, path, true, () => sample("tag-writeback/release-state"));
     if (key === "GET /api/v1/admin/curation/redo/preview") return guarded(method, path, true, () => respondToRedoPreview(mock.curation));
     if (key === "POST /api/v1/admin/curation/corrections/redo") return guarded(method, path, true, () => respondToRedoCorrections(mock.curation));
     if (key === "POST /api/v1/admin/curation/requery") return guarded(method, path, true, () => respondToRequeryAll(mock.curation, body));

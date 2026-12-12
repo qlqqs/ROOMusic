@@ -141,8 +141,17 @@ func readFront(path string, props taglib.Properties) (picture, error) {
 
 const blobTempPrefix = ".roomusic-blob-"
 
+// openDataDirectory 打开应用自己的数据目录。数据目录由部署配置给出，可以是相对路径或经过符号链接，不按音乐目录的规则逐级拒绝符号链接。
+func openDataDirectory(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
 func (service *Service) removeBlobTemps() error {
-	dir, err := library.OpenMusicDirectory(filepath.Join(service.dataDirectory, library.WritebackCovers), "")
+	dir, err := openDataDirectory(filepath.Join(service.dataDirectory, library.WritebackCovers))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -177,7 +186,7 @@ func (service *Service) storeBlob(data []byte) (string, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return "", err
 	}
-	dir, err := library.OpenMusicDirectory(directory, "")
+	dir, err := openDataDirectory(directory)
 	if err != nil {
 		return "", err
 	}

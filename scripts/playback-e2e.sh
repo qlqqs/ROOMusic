@@ -173,7 +173,7 @@ done
 find "$TEMP_DIR/library" -type f -exec touch -d "3 minutes ago" {} +
 fi
 # 白名单复制编译源树，不接触 backend/data 或其他运行期目录；内嵌资产也只在临时树生成。
-(cd "$ROOT_DIR/backend" && tar --exclude='cmd/roomusic/web/dist' --exclude='.env' --exclude='.env.*' -cf - go.mod go.sum cmd internal migrations testdata) | (cd "$TEMP_DIR/backend" && tar -xf -)
+(cd "$ROOT_DIR/backend" && tar --exclude='cmd/roomusic/web/dist' --exclude='.env' --exclude='.env.*' -cf - go.mod go.sum cmd internal migrations testdata third_party) | (cd "$TEMP_DIR/backend" && tar -xf -)
 # Vite 默认会加载 .env；此隔离配置显式关闭 envDir，连前端 .env 也不读取。
 ln -s "$ROOT_DIR/frontend/node_modules" "$TEMP_DIR/node_modules"
 python3 - "$ROOT_DIR/frontend/vite.config.ts" "$TEMP_DIR/vite.config.mts" <<'PYCONFIG'
