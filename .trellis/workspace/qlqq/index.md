@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 138
+- **Total Sessions**: 139
 - **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~642 | Active |
+| `journal-3.md` | ~670 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 139 | 2026-12-12 | 写入文件标签：审查修复、CI 收尾并合入 main | `d67524ba`, `f5f52a38`, `c535b5b3`, `0b6bb571`, `cc7602e0`, `a6cad932`, `0c3d9964` | `main` |
 | 138 | 2026-12-12 | 数据库内置进 app 镜像（单容器） | `350556e7`, `22a13485`, `2f15b35f`, `beda7a74`, `606fb83a`, `88b5a4f1`, `036e9f97` | `main` |
 | 137 | 2026-12-11 | 本地整理范围按预存分组键查相连专辑 | `1ff03ac1`, `bfe97fc7`, `1ba172a2`, `32626373`, `13ef8dda` | `task/local-scope-keys-index` |
 | 136 | 2026-12-11 | 单次最多回复与小上下文模型的修正分批 | `0778e760`, `6650abf9`, `f7b4fe35` | `task/model-context-window` |
