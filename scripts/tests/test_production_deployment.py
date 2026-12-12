@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 import unittest
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener, urlopen
 import uuid
 import wave
@@ -22,6 +22,10 @@ TEMP = ROOT / "temp"
 MAIN_COMPOSE = ROOT / "compose.prod.yaml"
 EXTERNAL_COMPOSE = ROOT / "deploy/production/compose.external-db.yaml"
 NAS_COMPOSE = ROOT / "deploy/nas/compose.yaml"
+FNOS_TEMPLATE = Path("deploy/fnos/app/docker/docker-compose.yaml.tpl")
+FNOS_RELEASE = "0.8.26"
+# 发布包内的模板与此提交中的模板相同，替换 @VERSION@ 后逐字节一致。
+FNOS_RELEASE_TEMPLATE_COMMIT = "9587302e5f467011205d98f919bf960057fd425c"
 ALPINE = "alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad"
 LEGACY_IMAGE = "ghcr.io/qlqqs/roomusic:0.8.0"
 COMPOSE_VERSION = "v2.20.1"
@@ -36,6 +40,7 @@ ENV = {
 ADMIN = {"username": "deployment-admin", "password": "synthetic-admin-password"}
 STATE_DIRS = ("secrets", "data", "backups")
 UP = ("up", "-d", "--wait", "--wait-timeout", "120")
+BACKUPS = "/api/v1/system/backups"
 
 
 def run(argv, *, cwd=ROOT, values=None, check=True, timeout=180, stdin=None):
@@ -114,15 +119,50 @@ class Deployment:
         (self.folder / "compose.yaml").write_text(compose)
         self.extra.write_text(json.dumps({"services": override}))
 
+    def configure_fnos(self, template, *, legacy=False):
+        self.configure("main")
+        appdest = self.folder.parent / "appdest"
+        docker = appdest / "docker"
+        docker.mkdir(parents=True, exist_ok=True)
+        source = docker / "docker-compose.yaml.tpl"
+        source.write_text(template.replace("@VERSION@", FNOS_RELEASE).replace(
+            "127.0.0.1:55439", f"127.0.0.1:{self.db_port}"
+        ), encoding="utf-8")
+        uid, gid = self.identity
+        run(["bash", str(ROOT / "deploy/fnos/cmd/render-compose")], values={
+            "FNOS_COMPOSE_TEMPLATE": str(source),
+            "FNOS_COMPOSE_OUTPUT": str(self.folder / "compose.yaml"),
+            "TRIM_APPDEST": str(appdest),
+            "TRIM_PKGVAR": str(self.folder),
+            "TRIM_DATA_SHARE_PATHS": str(self.music),
+            "TRIM_DATA_ACCESSIBLE_PATHS": "",
+            "TRIM_SYS_TIMEZONE": "Etc/UTC",
+            "TRIM_UID": str(uid),
+            "TRIM_GID": str(gid),
+        })
+        override = json.loads(self.extra.read_text())
+        override["services"]["app"].update(
+            container_name=f"{self.name}-app",
+            image=f"qlqqs/roomusic:{FNOS_RELEASE}" if legacy else self.image,
+            environment={"ROOMUSIC_HTTP_ADDR": f"0.0.0.0:{self.http_port}"},
+        )
+        if legacy:
+            override["services"]["postgres"] = {
+                "container_name": f"{self.name}-postgres",
+                "cpus": 1,
+                "mem_limit": "512m",
+            }
+        self.extra.write_text(json.dumps(override))
+
     def set_identity(self, identity):
         self.identity = identity
         uid, gid = identity
         self.env.update(PUID=str(uid), PGID=str(gid))
 
-    def compose(self, *args, check=True):
+    def compose(self, *args, check=True, stdin=None):
         return run(
             [*DOCKER, "compose", "-p", self.name, "-f", "compose.yaml", "-f", str(self.extra), *args],
-            cwd=self.folder, values=self.env, check=check,
+            cwd=self.folder, values=self.env, check=check, stdin=stdin,
         )
 
     def helper(self, script, *args):
@@ -139,6 +179,13 @@ class Deployment:
     def cleanup(self):
         if (self.folder / "compose.yaml").is_file():
             self.down()
+            # 换成单服务配置后，down 会移除孤立容器，但旧配置声明的网络要单独删除。
+            networks = run([
+                *DOCKER, "network", "ls", "--quiet",
+                "--filter", f"label=com.docker.compose.project={self.name}",
+            ]).stdout.split()
+            if networks:
+                run([*DOCKER, "network", "rm", *networks])
         if any((self.folder / name).exists() for name in (*STATE_DIRS, "postgres")):
             self.helper('rm -rf -- "$@"', *STATE_DIRS, "postgres")
 
@@ -149,7 +196,27 @@ class Deployment:
             raise AssertionError(f"Compose 启动失败\n{result.stderr}\n{logs.stdout}")
         self.request("/readyz")
 
-    def request(self, path, status=200, *, body=None, session=None, idempotency_key=None):
+    def wait_until(self, description, condition, timeout=120):
+        deadline = time.monotonic() + timeout
+        last_error = None
+        while time.monotonic() < deadline:
+            try:
+                result = condition()
+                if result:
+                    return result
+            except (ConnectionError, TimeoutError, URLError) as error:
+                last_error = error
+            time.sleep(0.5)
+        logs = self.compose("logs", "--no-color", "--tail", "40", "app", check=False)
+        raise AssertionError(f"{description}超时（{last_error}）\n{logs.stdout}")
+
+    def wait_ready(self):
+        self.wait_until(
+            "等待应用就绪",
+            lambda: self.request("/readyz", status=(200, 503))["status"] == "ready",
+        )
+
+    def request(self, path, status=200, *, body=None, session=None, idempotency_key=None, method=None):
         headers = {"Origin": self.url}
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -158,11 +225,12 @@ class Deployment:
         data = None if body is None else json.dumps(body).encode()
         opener = session or build_opener(ProxyHandler({}))
         try:
-            response = opener.open(Request(self.url + path, data, headers), timeout=10)
+            response = opener.open(Request(self.url + path, data, headers, method=method), timeout=10)
         except HTTPError as error:
             response = error
         with response:
-            if response.status != status:
+            expected = status if isinstance(status, tuple) else (status,)
+            if response.status not in expected:
                 raise AssertionError(f"{path} 返回 HTTP {response.status}，预期 {status}")
             if response.headers.get_content_type() == "application/json":
                 return json.load(response)
@@ -174,6 +242,10 @@ class Deployment:
 
     def password_digest(self):
         return self.helper("sha256sum secrets/postgres_password | cut -d ' ' -f 1")
+
+    def app_restart_count(self):
+        container = self.compose("ps", "-a", "-q", "app").stdout.strip()
+        return int(run([*DOCKER, "inspect", "--format", "{{.RestartCount}}", container]).stdout)
 
 
 class ProductionDeploymentTests(unittest.TestCase):
@@ -232,6 +304,193 @@ class ProductionDeploymentTests(unittest.TestCase):
         self.assertEqual(scan["status"], "succeeded", scan)
         self.assertEqual(scan["progress"]["files_processed"], 1)
         self.assertEqual(scan["skipped_files"], 0)
+
+        deployment.compose("restart", "app")
+        deployment.wait_ready()
+        session, user = deployment.login()
+        self.assertEqual(user, admin)
+        persisted = deployment.request(f"/api/v1/scans/{scan['id']}", session=session)
+        self.assertEqual(persisted["status"], "succeeded")
+        self.assertEqual(persisted["progress"]["files_processed"], 1)
+
+    def test_embedded_install_restart_puid_1000(self):
+        deployment = self.deployment(identity=(1000, 1000))
+        deployment.up()
+        admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+        deployment.compose("restart", "app")
+        deployment.wait_ready()
+        self.assertEqual(deployment.login()[1], admin)
+        self.assertEqual(
+            deployment.compose("exec", "-T", "app", "awk", "/^Uid:/{print $2}", "/proc/1/status").stdout.strip(),
+            "1000",
+        )
+
+    def test_embedded_adopts_external_database(self):
+        for identity in ((0, 0), (1000, 1000)):
+            with self.subTest(identity=identity):
+                deployment = self.deployment("external", identity)
+                deployment.up()
+                admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+                password_digest = deployment.password_digest()
+                deployment.helper("test -s postgres/18/docker/PG_VERSION")
+
+                deployment.down()
+                deployment.configure("main")
+                deployment.up()
+                self.assertEqual(deployment.login()[1], admin)
+                deployment.helper("test -s postgres/18/roomusic/PG_VERSION && test ! -e postgres/18/docker")
+                self.assertTrue(deployment.password_digest() == password_digest, "接管修改了密码文件")
+
+                deployment.compose("stop", "app")
+                deployment.configure("external")
+                deployment.compose(*UP, "postgres")
+                self.assertEqual(
+                    deployment.compose(
+                        "exec", "-T", "postgres", "psql", "-U", "roomusic", "-d", "roomusic", "-At",
+                        "-c", "SELECT to_regclass('public.schema_migrations') IS NULL",
+                    ).stdout.strip(),
+                    "t",
+                )
+                deployment.down()
+                deployment.configure("main")
+                deployment.up()
+                self.assertEqual(deployment.login()[1], admin)
+                self.assertTrue(deployment.password_digest() == password_digest, "重启旧库修改了密码文件")
+                deployment.down()
+
+    def test_embedded_adopts_fnos_0_8_26_database(self):
+        source = run(["git", "show", f"v{FNOS_RELEASE}:{FNOS_TEMPLATE}"], check=False)
+        if source.returncode:
+            # v0.8.26 标签早于飞牛源码入库，发布包使用同一版本镜像和此模板。
+            source = run(["git", "show", f"{FNOS_RELEASE_TEMPLATE_COMMIT}:{FNOS_TEMPLATE}"])
+        image = f"qlqqs/roomusic:{FNOS_RELEASE}"
+        if run([*DOCKER, "image", "inspect", image], check=False).returncode:
+            run([*DOCKER, "pull", image])
+            self.addCleanup(run, [*DOCKER, "image", "rm", image])
+        deployment = self.deployment(identity=(1000, 1000))
+        deployment.configure_fnos(source.stdout, legacy=True)
+        deployment.up()
+        admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+        deployment.down()
+        deployment.configure_fnos((ROOT / FNOS_TEMPLATE).read_text())
+        deployment.up()
+        self.assertEqual(deployment.login()[1], {**admin, "locale": admin.get("locale")})
+        deployment.helper("test -s postgres/18/roomusic/PG_VERSION && test ! -e postgres/18/docker")
+
+    def test_embedded_refuses_running_external_database(self):
+        for identity in ((0, 0), (1000, 1000)):
+            with self.subTest(identity=identity):
+                deployment = self.deployment("external", identity)
+                deployment.up()
+                admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+                probe = (
+                    "test ! -e postgres/18/roomusic; "
+                    "stat -c '%i %u:%g %a' postgres/18/docker postgres/18/docker/PG_VERSION; "
+                    "sha256sum postgres/18/docker/PG_VERSION postgres/18/docker/postmaster.pid"
+                )
+                before = deployment.helper(probe)
+                deployment.configure("main")
+                result = deployment.compose(*UP, "app", check=False)
+                self.assertNotEqual(result.returncode, 0, "旧数据库仍运行时应用启动成功")
+                logs = deployment.compose("logs", "--no-color", "app").stdout
+                self.assertIn("数据库目录正被旧的 postgres 容器使用", logs)
+                self.assertEqual(deployment.helper(probe), before)
+                deployment.configure("external")
+                deployment.up()
+                self.assertEqual(deployment.login()[1], admin)
+                deployment.down()
+
+    def test_embedded_backup_exec_and_run_lock(self):
+        deployment = self.deployment()
+        deployment.up()
+        result = deployment.compose("run", "--rm", "-T", "app", "backup", check=False)
+        self.assertNotEqual(result.returncode, 0, "应用运行时另一个容器成功执行了备份")
+        self.assertIn("先停止应用", result.stderr + result.stdout)
+        result = deployment.compose("exec", "-T", "app", "/app/roomusic", "backup")
+        self.assertIn("已备份：", result.stdout)
+        deployment.helper('set -- backups/*-manual.dump; test "$#" -eq 1 && test -s "$1"')
+
+    def test_embedded_cli_restore_while_stopped(self):
+        deployment = self.deployment()
+        deployment.up()
+        admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+        deployment.compose("stop", "app")
+        deployment.compose("run", "--rm", "-T", "app", "backup")
+        backup = deployment.helper('set -- backups/*-manual.dump; test "$#" -eq 1; basename "$1"')
+        deployment.up()
+        self.add_backup_restore_probe(deployment)
+
+        deployment.compose("stop", "app")
+        result = deployment.compose("run", "--rm", "-T", "app", "restore", backup, stdin="roomusic\n")
+        self.assertIn("已恢复", result.stdout)
+        deployment.up()
+        self.assert_backup_restore_probe_removed(deployment, admin)
+
+    def test_embedded_web_restore_restarts_app(self):
+        deployment = self.deployment()
+        deployment.up()
+        admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+        session, _ = deployment.login()
+        deployment.request(BACKUPS, 202, session=session, method="POST")
+
+        def manual_backup():
+            overview = deployment.request(BACKUPS, session=session)
+            return next((backup for backup in overview["backups"] if backup["source"] == "manual"), None)
+
+        backup = deployment.wait_until("等待网页备份完成", manual_backup)
+        self.add_backup_restore_probe(deployment)
+        target = f"{BACKUPS}/{backup['name']}/restore"
+        deployment.request(target, session=session)
+
+        def server_start_count():
+            logs = deployment.compose("logs", "--no-color", "app").stdout
+            return logs.count('"event":"platform.server.starting"')
+
+        starts = server_start_count()
+        deployment.request(target, 202, session=session, method="POST")
+        deployment.wait_until("等待应用自动重启并恢复备份", lambda: server_start_count() > starts)
+        deployment.wait_ready()
+
+        self.assert_backup_restore_probe_removed(deployment, admin)
+        session, _ = deployment.login()
+        restore = deployment.request(BACKUPS, session=session)["last_restore"]
+        self.assertEqual((restore["name"], restore["result"]), (backup["name"], "restored"))
+        self.assertTrue(restore["safety_backup"])
+
+    def add_backup_restore_probe(self, deployment):
+        session, _ = deployment.login()
+        deployment.request("/api/v1/library-roots", 201, body={"path": "/music"}, session=session,
+                           idempotency_key="add-root-after-backup")
+        self.assertEqual(len(deployment.request("/api/v1/library-roots", session=session)["items"]), 1)
+
+    def assert_backup_restore_probe_removed(self, deployment, admin):
+        session, user = deployment.login()
+        self.assertEqual(user, admin)
+        self.assertEqual(deployment.request("/api/v1/library-roots", session=session)["items"], [])
+
+    def test_embedded_postgres_shutdown_and_crash_recovery(self):
+        deployment = self.deployment()
+        deployment.up()
+        admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
+        deployment.helper("test -s postgres/18/roomusic/postmaster.pid")
+        deployment.compose("stop", "app")
+        deployment.helper("test ! -e postgres/18/roomusic/postmaster.pid")
+
+        deployment.up()
+        restart_count = deployment.app_restart_count()
+        deployment.compose(
+            "exec", "-T", "app", "sh", "-ec",
+            'read -r pid < /var/lib/postgresql/18/roomusic/postmaster.pid; kill -9 "$pid"',
+        )
+        self.wait_for_app_restart(deployment, restart_count)
+        self.assertEqual(deployment.login()[1], admin)
+
+    def wait_for_app_restart(self, deployment, restart_count):
+        deployment.wait_until(
+            "等待 Docker 自动重启应用",
+            lambda: deployment.app_restart_count() > restart_count,
+        )
+        deployment.wait_ready()
 
     def test_down_up_reuses_password(self):
         deployment = self.deployment()

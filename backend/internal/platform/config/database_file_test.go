@@ -80,3 +80,66 @@ func TestDatabaseURLWithoutPasswordFile(t *testing.T) {
 		t.Fatalf("现有配置行为变化：%v", err)
 	}
 }
+
+func TestEmbeddedDatabaseURL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "postgres_password")
+	const password = "synthetic:@/?#%密码"
+	if err := os.WriteFile(path, []byte(password+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ROOMUSIC_DB_PASSWORD_FILE", path)
+
+	t.Run("未设置", func(t *testing.T) {
+		t.Setenv("ROOMUSIC_DATABASE_URL", "")
+		if err := os.Unsetenv("ROOMUSIC_DATABASE_URL"); err != nil {
+			t.Fatal(err)
+		}
+		assertEmbeddedDatabaseURL(t, password)
+	})
+	t.Run("空字符串", func(t *testing.T) {
+		t.Setenv("ROOMUSIC_DATABASE_URL", "")
+		assertEmbeddedDatabaseURL(t, password)
+	})
+	t.Run("仅空白", func(t *testing.T) {
+		t.Setenv("ROOMUSIC_DATABASE_URL", " \t\n")
+		assertEmbeddedDatabaseURL(t, password)
+	})
+	t.Run("外部数据库", func(t *testing.T) {
+		t.Setenv("ROOMUSIC_DATABASE_URL", " postgres://roomusic@postgres:5432/roomusic?sslmode=disable ")
+		if UseEmbeddedPostgres() {
+			t.Fatal("配置外部地址后应使用外部库")
+		}
+		address, err := DatabaseURL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := (&url.URL{
+			Scheme: "postgres", User: url.UserPassword("roomusic", password),
+			Host: "postgres:5432", Path: "/roomusic", RawQuery: "sslmode=disable",
+		}).String()
+		if address != want {
+			t.Error("外部数据库地址未保留密码和连接参数")
+		}
+	})
+}
+
+func assertEmbeddedDatabaseURL(t *testing.T, password string) {
+	t.Helper()
+	if !UseEmbeddedPostgres() {
+		t.Fatal("未配置外部地址时应使用内置库")
+	}
+	address, err := DatabaseURL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal("内置数据库 URL 无法解析")
+	}
+	actual, present := parsed.User.Password()
+	if parsed.Scheme != "postgres" || parsed.Host != "" || parsed.User.Username() != "roomusic" ||
+		parsed.Path != "/roomusic" || parsed.Query().Get("host") != EmbeddedSocketDirectory ||
+		parsed.Query().Get("sslmode") != "disable" || !present || actual != password {
+		t.Error("内置数据库 URL 未包含预期的 Unix 套接字连接参数及密码")
+	}
+}
