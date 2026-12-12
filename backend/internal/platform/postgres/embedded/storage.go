@@ -10,6 +10,8 @@ import (
 	"syscall"
 )
 
+var errDatabaseInUse = errors.New("数据库正被另一个 ROOMusic 进程使用。执行命令行操作前请先停止应用（docker compose stop app）")
+
 func lockDataRoot(root string) (*os.File, error) {
 	lock, err := os.OpenFile(filepath.Join(root, "roomusic.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
@@ -18,7 +20,7 @@ func lockDataRoot(root string) (*os.File, error) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, errors.New("数据库正被另一个 ROOMusic 进程使用。执行命令行操作前请先停止应用（docker compose stop app）")
+			return nil, errDatabaseInUse
 		}
 		return nil, fmt.Errorf("无法锁定数据库目录：%w", err)
 	}

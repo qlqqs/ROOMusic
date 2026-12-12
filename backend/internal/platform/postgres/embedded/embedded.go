@@ -22,6 +22,9 @@ func Run(ctx context.Context, logger *slog.Logger, run func(context.Context) int
 	}
 	lock, err := lockDataRoot(settings.DataRoot)
 	if err != nil {
+		if errors.Is(err, errDatabaseInUse) && localDatabaseAvailable(ctx) {
+			return run(ctx), nil
+		}
 		return 1, err
 	}
 	defer lock.Close()
@@ -94,6 +97,21 @@ func Run(ctx context.Context, logger *slog.Logger, run func(context.Context) int
 		return 1, fmt.Errorf("内置数据库退出失败：%w", waitErr)
 	}
 	return code, err
+}
+
+func localDatabaseAvailable(ctx context.Context) bool {
+	address, err := config.DatabaseURL()
+	if err != nil {
+		return false
+	}
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	connection, err := pgx.Connect(probe, address)
+	if err != nil {
+		return false
+	}
+	connection.Close(probe)
+	return true
 }
 
 func waitReady(ctx context.Context, settings *pgx.ConnConfig, logger *slog.Logger) error {
