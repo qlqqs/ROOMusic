@@ -20,6 +20,7 @@ import wave
 ROOT = Path(__file__).resolve().parents[2]
 TEMP = ROOT / "temp"
 MAIN_COMPOSE = ROOT / "compose.prod.yaml"
+EXTERNAL_COMPOSE = ROOT / "deploy/production/compose.external-db.yaml"
 NAS_COMPOSE = ROOT / "deploy/nas/compose.yaml"
 ALPINE = "alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad"
 LEGACY_IMAGE = "ghcr.io/qlqqs/roomusic:0.8.0"
@@ -88,28 +89,26 @@ class Deployment:
             "ROOMUSIC_IMAGE": repository,
             "ROOMUSIC_VERSION": tag,
             "ROOMUSIC_APP_CONTAINER_NAME": f"{self.name}-app",
-            "ROOMUSIC_POSTGRES_CONTAINER_NAME": f"{self.name}-postgres",
             "ROOMUSIC_HTTP_PORT": str(self.http_port),
-            "ROOMUSIC_DB_PORT": str(self.db_port),
         }
-        if self.identity != (1000, 1000):
+        if self.identity != (0, 0):
             self.set_identity(self.identity)
-        override = {
-            "app": {"cpus": 2, "mem_limit": "1g"},
-            "postgres": {"cpus": 1, "mem_limit": "512m"},
-        }
+        override = {"app": {"cpus": 2, "mem_limit": "1g"}}
+        if variant in ("legacy", "external"):
+            self.env["ROOMUSIC_POSTGRES_CONTAINER_NAME"] = f"{self.name}-postgres"
+            self.env["ROOMUSIC_DB_PORT"] = str(self.db_port)
+            override["postgres"] = {"cpus": 1, "mem_limit": "512m"}
         if variant == "nas":
-            # 单文件中的端口是字面值。隔离测试端口，同时保留原来的监听方式。
             compose = nas_compose(self.folder, self.music)
             compose = compose.replace("0.0.0.0:38988", f"0.0.0.0:{self.http_port}")
-            compose = compose.replace("127.0.0.1:55439", f"127.0.0.1:{self.db_port}")
             override["app"].update(image=self.image, container_name=self.env["ROOMUSIC_APP_CONTAINER_NAME"])
-            override["postgres"]["container_name"] = self.env["ROOMUSIC_POSTGRES_CONTAINER_NAME"]
         else:
             write_music_env(self.folder, self.music)
             if variant == "legacy":
                 self.env["ROOMUSIC_VERSION"] = "0.8.0"
                 compose = run(["git", "show", "v0.8.0:compose.prod.yaml"]).stdout
+            elif variant == "external":
+                compose = EXTERNAL_COMPOSE.read_text()
             else:
                 compose = MAIN_COMPOSE.read_text()
         (self.folder / "compose.yaml").write_text(compose)
@@ -190,7 +189,7 @@ class ProductionDeploymentTests(unittest.TestCase):
         )
         cls.addClassCleanup(run, [*DOCKER, "image", "rm", cls.image])
 
-    def deployment(self, variant="main", identity=(1000, 1000)):
+    def deployment(self, variant="main", identity=(0, 0)):
         temporary = temporary_directory()
         self.addCleanup(temporary.cleanup)
         work = Path(temporary.name)
@@ -206,9 +205,12 @@ class ProductionDeploymentTests(unittest.TestCase):
     def test_fresh_install_setup_and_scan(self):
         deployment = self.deployment()
         self.assertEqual({p.name for p in deployment.folder.iterdir()}, {"compose.yaml", ".env"})
-        with wave.open(str(deployment.music / "synthetic.wav"), "wb") as audio:
+        track = deployment.music / "synthetic.wav"
+        with wave.open(str(track), "wb") as audio:
             audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
             audio.writeframes(b"\x00\x00" * 44100)
+        written = time.time() - 180
+        os.utime(track, (written, written))
         deployment.up()
         deployment.helper("grep -Exq '[0-9a-f]{64}' secrets/postgres_password")
         admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
@@ -243,15 +245,15 @@ class ProductionDeploymentTests(unittest.TestCase):
         deployment = self.deployment()
         deployment.up()
         deployment.down()
-        deployment.helper("test -s postgres/18/docker/PG_VERSION && rm secrets/postgres_password")
-        result = deployment.compose(*UP, "postgres", check=False)
-        self.assertNotEqual(result.returncode, 0, "缺少密码文件时 PostgreSQL 启动成功")
-        logs = deployment.compose("logs", "--no-color", "postgres").stdout
+        deployment.helper("test -s postgres/18/roomusic/PG_VERSION && rm secrets/postgres_password")
+        result = deployment.compose(*UP, "app", check=False)
+        self.assertNotEqual(result.returncode, 0, "缺少密码文件时应用启动成功")
+        logs = deployment.compose("logs", "--no-color", "app").stdout
         self.assertIn("缺少密码文件", logs)
-        container = deployment.compose("ps", "-a", "-q", "postgres").stdout.strip()
+        container = deployment.compose("ps", "-a", "-q", "app").stdout.strip()
         exit_code = run([*DOCKER, "inspect", "--format", "{{.State.ExitCode}}", container]).stdout
         self.assertEqual(exit_code.strip(), "1")
-        deployment.helper("test -s postgres/18/docker/PG_VERSION && test ! -e secrets/postgres_password")
+        deployment.helper("test -s postgres/18/roomusic/PG_VERSION && test ! -e secrets/postgres_password")
 
     def assert_writable(self, deployment):
         uid, gid = deployment.identity
@@ -261,11 +263,14 @@ class ProductionDeploymentTests(unittest.TestCase):
             [f"{expected}:700"] * 3 + [f"{expected}:600"],
         )
         deployment.compose(
-            "exec", "-T", "app", "sh", "-ec",
-            'test "$(id -u):$(id -g)" = "$1"; printf write-probe > /data/write-probe',
-            "app-test", expected,
+            "exec", "-T", "--user", expected, "app", "sh", "-ec",
+            'grep -Eq "^Uid:[[:space:]]+$1[[:space:]]" /proc/1/status; '
+            'grep -Eq "^Gid:[[:space:]]+$2[[:space:]]" /proc/1/status; '
+            'printf write-probe > /data/write-probe',
+            "app-test", str(uid), str(gid),
         )
-        deployment.compose("exec", "-T", "app", "/app/roomusic", "backup")
+        deployment.compose("stop", "app")
+        deployment.compose("run", "--rm", "-T", "app", "backup")
         deployment.helper(
             'test -s data/write-probe; set -- backups/*-manual.dump; test -s "$1"'
         )
@@ -335,12 +340,12 @@ class ProductionDeploymentTests(unittest.TestCase):
         deployment.up()
         admin = deployment.request("/api/v1/setup/admin", 201, body=ADMIN)
         password_digest = deployment.password_digest()
-        deployment.configure("main")
+        deployment.configure("external")
         deployment.up()
         self.assertTrue(deployment.password_digest() == password_digest, "升级修改了密码文件")
         session, user = deployment.login()
-        self.assertEqual(user, admin)
-        self.assertEqual(deployment.request("/api/v1/auth/me", session=session), admin)
+        self.assertEqual(user, {**admin, "locale": None})
+        self.assertEqual(deployment.request("/api/v1/auth/me", session=session), user)
 
 
 class ComposeCompatibilityTests(unittest.TestCase):
@@ -360,13 +365,13 @@ class ComposeCompatibilityTests(unittest.TestCase):
 
             music = work / "music"
             music.mkdir()
-            for variant in ("main", "nas"):
+            for variant in ("main", "external", "nas"):
                 with self.subTest(variant=variant):
                     folder = work / variant
                     folder.mkdir()
-                    if variant == "main":
+                    if variant != "nas":
                         write_music_env(folder, music)
-                        compose = MAIN_COMPOSE.read_text()
+                        compose = (MAIN_COMPOSE if variant == "main" else EXTERNAL_COMPOSE).read_text()
                     else:
                         compose = nas_compose(folder, music)
                     (folder / "compose.yaml").write_text(compose)

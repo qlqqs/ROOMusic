@@ -85,17 +85,9 @@ main() {
   cp "$package/app/ui/images/icon_64.png" "$package/ICON.PNG"
   cp "$package/app/ui/images/icon_256.png" "$package/ICON_256.PNG"
 
-  local app_image="qlqqs/roomusic:$version" postgres_ref postgres_image
-  postgres_ref=$(sed -n 's/^x-postgres-image: &postgres-image //p' "$root/compose.prod.yaml")
-  if [[ ! $postgres_ref =~ ^[^[:space:]@]+:[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
-    echo 'compose.prod.yaml 的 x-postgres-image 必须包含镜像标签和 SHA-256 摘要' >&2
-    return 1
-  fi
-  postgres_image=${postgres_ref%@*}
+  local app_image="qlqqs/roomusic:$version"
   docker pull --platform "$platform" "$app_image"
-  docker pull --platform "$platform" "$postgres_ref"
-  docker tag "$postgres_ref" "$postgres_image"
-  docker save --platform "$platform" -o "$package/app/docker/images.tar" "$app_image" "$postgres_image"
+  docker save --platform "$platform" -o "$package/app/docker/images.tar" "$app_image"
   (cd "$work" && "$cache/$binary" build --directory "$package" "${signing[@]}")
   mv "$work/org.roomusic.app.fpk" "$outdir/roomusic_${version}_${arch}.fpk"
   printf '%s\n' "$outdir/roomusic_${version}_${arch}.fpk"

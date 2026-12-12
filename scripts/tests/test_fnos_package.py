@@ -148,7 +148,18 @@ class RenderComposeTests(FnosPackageTestCase):
         self.require_docker()
         paths = ["/volume-test/albums", "/volume-test/concerts"]
         self.render_success(":".join(paths))
-        volumes = self.compose_config(self.output)["services"]["app"]["volumes"]
+        services = self.compose_config(self.output)["services"]
+        self.assertEqual(set(services), {"app"})
+        app = services["app"]
+        self.assertEqual(app["user"], "0:0")
+        self.assertEqual(app["environment"]["PUID"], self.env["TRIM_UID"])
+        self.assertEqual(app["environment"]["PGID"], self.env["TRIM_GID"])
+        self.assertNotIn("ROOMUSIC_DATABASE_URL", app["environment"])
+        volumes = app["volumes"]
+        for name, target in (("postgres", "/var/lib/postgresql"), ("secrets", "/run/secrets")):
+            mount, = [volume for volume in volumes if volume["target"] == target]
+            self.assertEqual(mount["source"], f'{self.env["TRIM_PKGVAR"]}/{name}')
+            self.assertFalse(mount.get("read_only"))
         self.assert_bind_mount(volumes, self.share, "/music")
         for path in paths:
             with self.subTest(path=path):
@@ -243,6 +254,7 @@ class BuildPackageTests(FnosPackageTestCase):
         self.assertNotIn("@ACCESSIBLE_VOLUMES@", initial)
         for compose in (template, initial):
             self.assertIn(f"qlqqs/roomusic:{VERSION}", compose)
+            self.assertEqual(compose.count("    image:"), 1)
             self.assertNotIn("@VERSION@", compose)
             for name in ("APPDEST", "PKGVAR", "DATA_SHARE_PATHS", "SYS_TIMEZONE", "UID", "GID"):
                 self.assertIn(f"${{TRIM_{name}}}", compose)
