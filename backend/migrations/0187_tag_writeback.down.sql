@@ -13,6 +13,7 @@ LANGUAGE sql STABLE AS $$
     )::text,'UTF8')),'hex') FROM releases r WHERE r.id=release_uuid
 $$;
 DROP TABLE tag_writeback_baselines,tag_writeback_files,tag_writeback_runs;
+DROP FUNCTION tag_writeback_update_restorable();
 DO $$
 DECLARE entry record;
 BEGIN

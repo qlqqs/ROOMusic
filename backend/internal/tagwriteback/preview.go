@@ -19,14 +19,21 @@ import (
 	"github.com/qlqq/roomusic/backend/third_party/taglib"
 )
 
+type database interface {
+	catalog.Queryer
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
 type Service struct {
-	db            *sql.DB
+	db            database
+	pool          *sql.DB
 	dataDirectory string
 	fileIDKeys    func() map[string][]string
 }
 
 func New(db *sql.DB, dataDirectory string) *Service {
-	return &Service{db: db, dataDirectory: dataDirectory}
+	return &Service{db: db, pool: db, dataDirectory: dataDirectory}
 }
 
 func (service *Service) WithFileIDKeys(keys func() map[string][]string) *Service {
@@ -41,12 +48,23 @@ type Change struct {
 }
 
 type File struct {
-	ReleaseID    string   `json:"release_id"`
-	TrackID      string   `json:"track_id"`
-	RootID       string   `json:"root_id"`
-	RelativePath string   `json:"relative_path"`
-	Changes      []Change `json:"changes"`
-	Reason       string   `json:"reason,omitempty"`
+	ReleaseID    string      `json:"release_id"`
+	TrackID      string      `json:"track_id"`
+	RootID       string      `json:"root_id"`
+	RelativePath string      `json:"relative_path"`
+	Changes      []Change    `json:"changes"`
+	AlbumChanges []Change    `json:"album_changes"`
+	TrackChanges []Change    `json:"track_changes"`
+	Kept         []KeptField `json:"kept"`
+	TrackNumber  int         `json:"track_number"`
+	DiscNumber   int         `json:"disc_number"`
+	RootName     string      `json:"root_name"`
+	Reason       string      `json:"reason,omitempty"`
+}
+
+type KeptField struct {
+	Field  string `json:"field"`
+	Reason string `json:"reason"`
 }
 
 type Summary struct {
@@ -94,20 +112,26 @@ type source struct {
 	size                             int64
 	modified                         time.Time
 	desired                          tags
+	trackTags                        tags
 }
 
-func sources(ctx context.Context, db catalog.Queryer, releaseID string, cursor, limit int) ([]source, error) {
-	query := `WITH targets AS (SELECT m.release_id,t.id,t.source_root_id,coalesce(t.cue_parent_relative_path,t.relative_path) AS path,
+func sources(ctx context.Context, db catalog.Queryer, releaseID, rootID string, cursor, limit int) ([]source, error) {
+	query := `WITH targets AS (SELECT m.release_id,t.id,t.position,m.position AS disc,t.source_root_id,coalesce(t.cue_parent_relative_path,t.relative_path) AS path,
 	 t.source_status='present' AS present,t.source_size,t.source_modified_at,t.content_fingerprint,
 	 bool_or(t.source_kind='cue_virtual' OR t.cue_parent_relative_path IS NOT NULL) OVER (PARTITION BY m.release_id) AS cue
 	 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=$1),
 	 files AS (SELECT DISTINCT ON (release_id,source_root_id,path) * FROM targets ORDER BY release_id,source_root_id,path,present DESC,id)
 	 SELECT f.release_id::text,f.id::text,r.id::text,f.path,r.path,r.status,r.tag_writeback_enabled,f.present,f.cue,
-	 coalesce(f.source_size,-1),coalesce(f.source_modified_at,'epoch'),coalesce(f.content_fingerprint,''),coalesce(w.state,'')
+	 coalesce(f.source_size,-1),coalesce(f.source_modified_at,'epoch'),coalesce(f.content_fingerprint,''),coalesce(w.state,''),f.position,f.disc
 	 FROM files f JOIN library_roots r ON r.id=f.source_root_id
 	 LEFT JOIN tag_writeback_files w ON w.root_id=r.id AND w.relative_path=f.path
+	 WHERE ($4::uuid IS NULL OR r.id=$4)
 	 ORDER BY f.release_id,r.id,f.path COLLATE "C" OFFSET $2 LIMIT NULLIF($3,0)`
-	rows, err := db.QueryContext(ctx, query, releaseID, cursor, limit)
+	var root any
+	if rootID != "" {
+		root = rootID
+	}
+	rows, err := db.QueryContext(ctx, query, releaseID, cursor, limit, root)
 	if err != nil {
 		return nil, err
 	}
@@ -115,17 +139,18 @@ func sources(ctx context.Context, db catalog.Queryer, releaseID string, cursor, 
 	var result []source
 	for rows.Next() {
 		var item source
-		if err := rows.Scan(&item.ReleaseID, &item.TrackID, &item.RootID, &item.RelativePath, &item.base, &item.status, &item.enabled, &item.present, &item.cue, &item.size, &item.modified, &item.fingerprint, &item.state); err != nil {
+		if err := rows.Scan(&item.ReleaseID, &item.TrackID, &item.RootID, &item.RelativePath, &item.base, &item.status, &item.enabled, &item.present, &item.cue, &item.size, &item.modified, &item.fingerprint, &item.state, &item.TrackNumber, &item.DiscNumber); err != nil {
 			return nil, err
 		}
 		item.Changes = []Change{}
+		item.RootName = filepath.Base(item.base)
 		result = append(result, item)
 	}
 	return result, rows.Err()
 }
 
-func plans(ctx context.Context, db catalog.Queryer, releaseID string, cursor, limit int, writable map[string]bool, restore bool) ([]source, error) {
-	items, err := sources(ctx, db, releaseID, cursor, limit)
+func plans(ctx context.Context, db catalog.Queryer, releaseID, rootID string, cursor, limit int, writable map[string]bool, restore bool) ([]source, error) {
+	items, err := sources(ctx, db, releaseID, rootID, cursor, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -166,21 +191,27 @@ func plans(ctx context.Context, db catalog.Queryer, releaseID string, cursor, li
 			}
 		}
 		item.desired = maps.Clone(values[""])
-		maps.Copy(item.desired, values[item.TrackID])
+		item.trackTags = values[item.TrackID]
+		maps.Copy(item.desired, item.trackTags)
 	}
 	return items, nil
 }
 
 func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (Preview, error) {
 	result := Preview{ReleaseID: releaseID, Files: []File{}}
-	items, err := plans(ctx, service.db, releaseID, 0, 0, map[string]bool{}, false)
+	items, err := plans(ctx, service.db, releaseID, "", 0, 0, map[string]bool{}, false)
 	if err != nil {
 		return result, err
 	}
 	if len(items) == 0 {
 		return result, sql.ErrNoRows
 	}
+	kept, err := service.unverified(ctx, releaseID)
+	if err != nil {
+		return result, err
+	}
 	for _, item := range items {
+		item.AlbumChanges, item.TrackChanges, item.Kept = []Change{}, []Change{}, []KeptField{}
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
@@ -190,6 +221,15 @@ func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (P
 				opened.close()
 			}
 			item.Reason = reason
+			item.Kept = append(item.Kept, kept[""]...)
+			item.Kept = append(item.Kept, kept[item.TrackID]...)
+			for _, change := range item.Changes {
+				if _, ok := item.trackTags[change.Field]; ok {
+					item.TrackChanges = append(item.TrackChanges, change)
+				} else {
+					item.AlbumChanges = append(item.AlbumChanges, change)
+				}
+			}
 		}
 		result.Files = append(result.Files, item.File)
 	}
@@ -201,8 +241,18 @@ func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (P
 }
 
 func (service *Service) Summarize(ctx context.Context, ids []string) (Summary, error) {
+	return service.summarize(ctx, ids, "")
+}
+
+func (service *Service) summarize(ctx context.Context, ids []string, rootID string) (Summary, error) {
 	result := tally(nil)
-	rows, err := service.db.QueryContext(ctx, catalog.WritebackEstimatesSQL, ids, releaseKeys, trackKeys, roleKeys)
+	query := catalog.WritebackEstimatesSQL
+	args := []any{ids, releaseKeys, trackKeys, roleKeys}
+	if rootID != "" {
+		query = catalog.WritebackRootEstimatesSQL
+		args = append(args, rootID)
+	}
+	rows, err := service.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -306,6 +356,7 @@ func (service *Service) inspect(item *source) (*openedFile, string) {
 			return opened, "root_unwritable"
 		}
 		if found {
+			item.Kept = append(item.Kept, KeptField{Field: "LYRICS", Reason: "sidecar_lyrics"})
 			delete(item.desired, "LYRICS")
 		}
 	}

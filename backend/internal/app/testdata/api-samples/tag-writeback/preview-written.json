@@ -1,0 +1,79 @@
+{
+  "body": {
+    "files": [
+      {
+        "album_changes": [
+          {
+            "after": [
+              "夜航（现场）"
+            ],
+            "before": [
+              "夜航"
+            ],
+            "field": "ALBUM"
+          }
+        ],
+        "changes": [
+          {
+            "after": [
+              "夜航（现场）"
+            ],
+            "before": [
+              "夜航"
+            ],
+            "field": "ALBUM"
+          },
+          {
+            "after": [
+              "灯塔"
+            ],
+            "before": [
+              "Track 01"
+            ],
+            "field": "TITLE"
+          }
+        ],
+        "disc_number": 1,
+        "kept": [
+          {
+            "field": "LYRICS",
+            "reason": "sidecar_lyrics"
+          }
+        ],
+        "relative_path": "夜航/01.flac",
+        "release_id": "00000000-0000-4000-8000-000000000001",
+        "root_id": "00000000-0000-4000-8000-000000000002",
+        "root_name": "华语",
+        "track_changes": [
+          {
+            "after": [
+              "灯塔"
+            ],
+            "before": [
+              "Track 01"
+            ],
+            "field": "TITLE"
+          }
+        ],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "track_number": 1
+      }
+    ],
+    "release_id": "00000000-0000-4000-8000-000000000001",
+    "restorable_files": 1,
+    "status": "changes",
+    "summary": {
+      "changed_files": 1,
+      "fields": {
+        "ALBUM": 1,
+        "TITLE": 1
+      },
+      "files": 1,
+      "releases": 1,
+      "skipped": {},
+      "unchanged_files": 0
+    },
+    "written": true
+  },
+  "status": 200
+}

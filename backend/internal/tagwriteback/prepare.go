@@ -32,6 +32,7 @@ type pending struct {
 	NewSize, NewNS int64
 	Device, Inode  uint64
 	Written        tags
+	ChangedFields  []string
 	Observation    map[string]any
 }
 
@@ -293,6 +294,9 @@ func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile)
 	job.NewSize, job.NewNS = info.Size(), info.ModTime().UnixNano()
 	stat := info.Sys().(*syscall.Stat_t)
 	job.Device, job.Inode = uint64(stat.Dev), stat.Ino
+	for _, change := range item.Changes {
+		job.ChangedFields = append(job.ChangedFields, change.Field)
+	}
 	result, err := service.db.ExecContext(ctx, `UPDATE tag_writeback_files SET pending=$3,updated_at=now()
 	 WHERE root_id=$1 AND relative_path=$2 AND state='writing' AND pending->>'Temp'=$4`, item.RootID, item.RelativePath, job, job.Temp)
 	if err != nil {

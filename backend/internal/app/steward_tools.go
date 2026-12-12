@@ -29,6 +29,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/skills"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
+	tagtools "github.com/qlqq/roomusic/backend/internal/tagwriteback/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 	zonestools "github.com/qlqq/roomusic/backend/internal/zones/stewardtools"
 )
@@ -75,6 +76,9 @@ func (services stewardToolServices) definitions(configuration *stewardConfig, re
 
 func (services stewardToolServices) configuredTools(configuration *stewardConfig) []tool.Definition {
 	var definitions []tool.Definition
+	if configuration.tagJobs != nil {
+		definitions = append(definitions, tagtools.StewardTools(configuration.tags, configuration.tagJobs)...)
+	}
 	if configuration.recommendations != nil {
 		definitions = append(definitions, recommendationTools(services.database, configuration.recommendations, configuration.audio)...)
 	}

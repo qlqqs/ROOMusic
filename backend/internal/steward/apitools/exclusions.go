@@ -10,6 +10,12 @@ import (
 
 // Exclusions 用主路由表的注册模式标识入口，路径参数的实际值不参与判断。
 var Exclusions = map[string]string{
+	"GET /api/v1/admin/tag-writeback/releases/{id}":     "单张文件差异含歌词和路径，管家用 tag_writeback_preview 读取摘要",
+	"POST /api/v1/admin/tag-writeback/summary":          "范围汇总仅供管理界面使用，管家只预览指定专辑",
+	"POST /api/v1/admin/tag-writeback/runs":             "管家只用 tag_writeback_write 和 tag_writeback_restore 处理指定专辑",
+	"GET /api/v1/admin/tag-writeback/runs/{id}":         "文件标签任务由管理员在界面查看",
+	"GET /api/v1/admin/tag-writeback/runs/latest":       "文件标签历史由管理员在界面查看",
+	"POST /api/v1/admin/tag-writeback/runs/{id}/cancel": "文件标签任务由管理员在界面取消",
 	"PUT /api/v1/library-roots/{id}/tag-writeback":      "标签写入授权只由管理员在设置页修改",
 	"GET /api/v1/me/daily-mix":                          "本人概览加载每日推荐",
 	"POST /api/v1/me/daily-mix/refresh":                 "换一批由本人在推荐卡片操作",

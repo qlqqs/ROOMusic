@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "no_authorized_root",
+      "message": "尚未允许任何音乐目录写入标签。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

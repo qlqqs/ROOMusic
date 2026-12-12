@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "not_found",
+      "message": "未找到指定的处理范围或任务。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 404
+}

@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "tag_writeback_running",
+      "message": "已有文件标签任务正在运行。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

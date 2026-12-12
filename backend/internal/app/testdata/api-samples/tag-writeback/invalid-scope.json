@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "invalid_scope",
+      "message": "文件标签处理范围无效。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

@@ -1,0 +1,41 @@
+{
+  "body": {
+    "current": null,
+    "last_batch": {
+      "changed_fields": {
+        "ALBUM": 1,
+        "TITLE": 1
+      },
+      "changed_files": 1,
+      "finished_at": "2026-01-01T00:00:01Z",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "write",
+      "processed_files": 13,
+      "reason": null,
+      "restorable": true,
+      "scope": {
+        "type": "library"
+      },
+      "skipped": {
+        "artwork_unavailable": 1,
+        "cue_release": 1,
+        "file_missing": 1,
+        "not_written": 1,
+        "root_not_authorized": 1,
+        "root_unwritable": 1,
+        "source_changed": 1,
+        "superseded": 1,
+        "unsupported_format": 1,
+        "write_failed": 1,
+        "write_pending": 1
+      },
+      "source": "ui",
+      "started_at": "2026-01-01T00:00:00Z",
+      "state": "succeeded",
+      "total_files": 13,
+      "unchanged_files": 1,
+      "waiting": null
+    }
+  },
+  "status": 200
+}

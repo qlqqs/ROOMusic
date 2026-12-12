@@ -7,12 +7,12 @@
   {
     "method": "*",
     "pattern": "/api",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
   },
   {
     "method": "*",
     "pattern": "/api/",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func40"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.APINotFoundHandler.func41"
   },
   {
     "method": "*",
@@ -423,6 +423,21 @@
     "method": "GET",
     "pattern": "/api/v1/admin/subsonic",
     "handler": "github.com/qlqq/roomusic/backend/internal/subsonic/httpapi.(*Handlers).admin-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/tag-writeback/releases/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func1"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/tag-writeback/runs/latest",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func5"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/admin/tag-writeback/runs/{id}",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func4"
   },
   {
     "method": "GET",
@@ -897,7 +912,7 @@
   {
     "method": "GET",
     "pattern": "/readyz",
-    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.ReadyHandler.func33"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.ReadyHandler.func34"
   },
   {
     "method": "HEAD",
@@ -1123,6 +1138,21 @@
     "method": "POST",
     "pattern": "/api/v1/admin/steward/reports/{id}/opened",
     "handler": "github.com/qlqq/roomusic/backend/internal/steward/httpapi.(*Handlers).routeWithMemberAccess.func1"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/tag-writeback/runs",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func3"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/tag-writeback/runs/{id}/cancel",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func6"
+  },
+  {
+    "method": "POST",
+    "pattern": "/api/v1/admin/tag-writeback/summary",
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.tagHandlers.register.tagHandlers.admin.func2"
   },
   {
     "method": "POST",

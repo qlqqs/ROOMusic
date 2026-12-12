@@ -129,6 +129,18 @@ func (p searchPlan) denseCountCandidatesSQL(attention bool) string {
 // 旧列表的精确计数没有早停机会，直接使用全部原始命中，避免逐实体关联全库。
 // 显式的原始命中边界防止新增关系索引后planner反向逐曲目扫描值表。
 func (p searchPlan) normalizedCountSQL(bounded, attention bool) string {
+	prefix, candidates := p.normalizedCandidatesSQL(bounded, attention)
+	if !bounded {
+		return prefix + ` SELECT COUNT(*) FROM (` + candidates + `) counted`
+	}
+	broad := p.denseCountCandidatesSQL(attention)
+	candidates += ` LIMIT 1001`
+	broad += ` LIMIT 1001`
+	return prefix + ` SELECT COUNT(*) FROM (SELECT * FROM (` + candidates + `) sparse WHERE (SELECT n FROM count_probe)<=4096
+ UNION ALL SELECT * FROM (` + broad + `) dense) counted`
+}
+
+func (p searchPlan) normalizedCandidatesSQL(bounded, attention bool) (string, string) {
 	prefix := `WITH count_probe AS MATERIALIZED (` + rawHitProbeSQL(p.matchPredicate) + `),
  hit_subjects AS MATERIALIZED (
  SELECT v.release_id,v.track_id FROM catalog_search_values v
@@ -165,12 +177,5 @@ func (p searchPlan) normalizedCountSQL(bounded, attention bool) string {
 			candidates += ` AND ` + p.attentionSQL(entity)
 		}
 	}
-	if !bounded {
-		return prefix + ` SELECT COUNT(*) FROM (` + candidates + `) counted`
-	}
-	broad := p.denseCountCandidatesSQL(attention)
-	candidates += ` LIMIT 1001`
-	broad += ` LIMIT 1001`
-	return prefix + ` SELECT COUNT(*) FROM (SELECT * FROM (` + candidates + `) sparse WHERE (SELECT n FROM count_probe)<=4096
- UNION ALL SELECT * FROM (` + broad + `) dense) counted`
+	return prefix, candidates
 }

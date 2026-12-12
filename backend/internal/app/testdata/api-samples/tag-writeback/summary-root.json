@@ -1,0 +1,14 @@
+{
+  "body": {
+    "changed_files": 1,
+    "fields": {
+      "ALBUM": 1,
+      "TITLE": 1
+    },
+    "files": 1,
+    "releases": 1,
+    "skipped": {},
+    "unchanged_files": 0
+  },
+  "status": 200
+}

@@ -1,0 +1,25 @@
+{
+  "body": {
+    "run": {
+      "changed_fields": {},
+      "changed_files": 0,
+      "finished_at": null,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "write",
+      "processed_files": 0,
+      "reason": null,
+      "restorable": false,
+      "scope": {
+        "type": "library"
+      },
+      "skipped": {},
+      "source": "ui",
+      "started_at": "2026-01-01T00:00:00Z",
+      "state": "running",
+      "total_files": 1,
+      "unchanged_files": 0,
+      "waiting": null
+    }
+  },
+  "status": 202
+}

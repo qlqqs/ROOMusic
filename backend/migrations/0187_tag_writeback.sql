@@ -19,6 +19,10 @@ CREATE TABLE tag_writeback_runs (
     requested_by uuid NOT NULL REFERENCES users(id),
     request_key uuid NOT NULL,
     scope jsonb NOT NULL CHECK (jsonb_typeof(scope)='object'),
+    release_ids uuid[] NOT NULL DEFAULT '{}',
+    waiting text,
+    restorable_files bigint NOT NULL DEFAULT 0,
+    recovered jsonb NOT NULL DEFAULT '{}',
     state text NOT NULL CHECK (state IN ('running','succeeded','failed','canceled')),
     cancel_requested boolean NOT NULL DEFAULT false,
     cursor bigint NOT NULL DEFAULT 0 CHECK (cursor>=0),
@@ -34,6 +38,8 @@ CREATE TABLE tag_writeback_runs (
     UNIQUE (requested_by,request_key)
 );
 CREATE UNIQUE INDEX tag_writeback_runs_running_idx ON tag_writeback_runs(state) WHERE state='running';
+CREATE INDEX tag_writeback_runs_last_batch_idx ON tag_writeback_runs(started_at DESC,id DESC)
+    WHERE state<>'running' AND scope->>'type' IN ('library','root','filter');
 
 CREATE TABLE tag_writeback_files (
     root_id uuid NOT NULL REFERENCES library_roots(id) ON DELETE CASCADE,
@@ -61,6 +67,36 @@ CREATE INDEX tag_writeback_files_runs_idx ON tag_writeback_files USING gin(run_i
 CREATE INDEX tag_writeback_files_cover_idx ON tag_writeback_files(original_cover) WHERE original_cover IS NOT NULL;
 CREATE INDEX tag_writeback_files_front_idx ON tag_writeback_files((nullif(original_tags#>>'{Front,Digest}','')));
 CREATE INDEX tag_writeback_files_wave_idx ON tag_writeback_files((nullif(original_tags->>'Wave','')));
+
+CREATE FUNCTION tag_writeback_update_restorable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='INSERT' THEN
+        UPDATE tag_writeback_runs r SET restorable_files=restorable_files+changes.amount FROM (
+            SELECT id,count(*) amount FROM current_files f CROSS JOIN LATERAL unnest(f.run_ids) id
+            WHERE f.state IN ('done','writing') GROUP BY id
+        ) changes WHERE r.id=changes.id;
+    ELSIF TG_OP='DELETE' THEN
+        UPDATE tag_writeback_runs r SET restorable_files=restorable_files-changes.amount FROM (
+            SELECT id,count(*) amount FROM previous_files f CROSS JOIN LATERAL unnest(f.run_ids) id
+            WHERE f.state IN ('done','writing') GROUP BY id
+        ) changes WHERE r.id=changes.id;
+    ELSE
+        UPDATE tag_writeback_runs r SET restorable_files=restorable_files+changes.amount FROM (
+            SELECT id,sum(delta) amount FROM (
+                SELECT unnest(run_ids) id,1 delta FROM current_files WHERE state IN ('done','writing')
+                UNION ALL SELECT unnest(run_ids),-1 FROM previous_files WHERE state IN ('done','writing')
+            ) entries GROUP BY id HAVING sum(delta)<>0
+        ) changes WHERE r.id=changes.id;
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER tag_writeback_count_inserts AFTER INSERT ON tag_writeback_files
+    REFERENCING NEW TABLE AS current_files FOR EACH STATEMENT EXECUTE FUNCTION tag_writeback_update_restorable();
+CREATE TRIGGER tag_writeback_count_updates AFTER UPDATE ON tag_writeback_files
+    REFERENCING OLD TABLE AS previous_files NEW TABLE AS current_files
+    FOR EACH STATEMENT EXECUTE FUNCTION tag_writeback_update_restorable();
+CREATE TRIGGER tag_writeback_count_deletes AFTER DELETE ON tag_writeback_files
+    REFERENCING OLD TABLE AS previous_files FOR EACH STATEMENT EXECUTE FUNCTION tag_writeback_update_restorable();
 
 -- 恢复后填充和键名大小写仍可能不同，仅在物理快照匹配时沿用受影响的扫描字段。
 CREATE TABLE tag_writeback_baselines (

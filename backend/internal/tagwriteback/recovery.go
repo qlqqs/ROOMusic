@@ -15,17 +15,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (service *Service) claim(ctx context.Context) (func(), error) {
-	if service.db.Stats().MaxOpenConnections == 1 {
-		return nil, errors.New("标签写入需要独立的协调连接")
+const coordinationKey = `hashtextextended('roomusic/tag-writeback/'||current_schema(),0)`
+
+func (service *Service) claim(ctx context.Context) (*Service, func(), error) {
+	if service.pool == nil {
+		return service, func() {}, nil
 	}
-	conn, err := service.db.Conn(ctx)
+	conn, err := service.pool.Conn(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var locked bool
 	var key int64
-	err = conn.QueryRowContext(ctx, `SELECT key,pg_try_advisory_lock(key) FROM (SELECT hashtextextended('roomusic/tag-writeback/'||current_schema(),0) AS key) k`).Scan(&key, &locked)
+	err = conn.QueryRowContext(ctx, `SELECT key,pg_try_advisory_lock(key) FROM (SELECT `+coordinationKey+` AS key) k`).Scan(&key, &locked)
 	if err != nil || !locked {
 		if err != nil {
 			conn.Raw(func(any) error { return driver.ErrBadConn })
@@ -34,9 +36,11 @@ func (service *Service) claim(ctx context.Context) (func(), error) {
 		if err == nil {
 			err = ErrBusy
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	return func() {
+	bound := *service
+	bound.db, bound.pool = conn, nil
+	return &bound, func() {
 		release, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if _, err := conn.ExecContext(release, `SELECT pg_advisory_unlock($1)`, key); err != nil {
@@ -51,7 +55,7 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	if err := service.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM tag_writeback_files WHERE state='writing')`).Scan(&exists); err != nil || !exists {
 		return err
 	}
-	unlock, err := service.claim(ctx)
+	service, unlock, err := service.claim(ctx)
 	if err != nil {
 		return err
 	}
@@ -107,6 +111,22 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	}
 	if err = rebase(ctx, tx, files); err != nil {
 		return err
+	}
+	recovered := map[string]map[string][]string{}
+	for _, file := range completed {
+		id := file.pending.RunID
+		if id == "" {
+			continue
+		}
+		if recovered[id] == nil {
+			recovered[id] = map[string][]string{}
+		}
+		recovered[id][file.item.TrackID] = file.pending.ChangedFields
+	}
+	for id, tracks := range recovered {
+		if _, err = tx.ExecContext(ctx, `UPDATE tag_writeback_runs SET recovered=recovered || $2::jsonb WHERE id=$1 AND state='running'`, id, tracks); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err

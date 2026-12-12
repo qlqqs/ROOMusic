@@ -12,6 +12,12 @@ type WritebackValue struct {
 	Value          json.RawMessage
 }
 
+const WritebackUnverifiedSQL = `SELECT DISTINCT coalesce(f.track_id::text,''),f.field FROM catalog_field_layers f
+ WHERE f.release_id=$1 AND f.shown AND f.valid AND (NOT ` + trustedCurationField + ` OR
+ (f.layer='external' AND ((f.field='artwork' AND EXISTS (SELECT FROM release_external_artworks a WHERE a.release_id=f.release_id
+ AND a.storage_key=f.value->>'ref' AND a.unverified_plugin_version IS NOT NULL)) OR (f.field='lyrics' AND EXISTS (
+ SELECT FROM track_external_lyrics l WHERE l.track_id=f.track_id AND l.source=f.source AND l.unverified_plugin_version IS NOT NULL))))) ORDER BY 1,2`
+
 const writableFieldsSQL = `writable AS MATERIALIZED (
  SELECT f.release_id,f.track_id,f.field,f.layer,coalesce(g.trusted_genres,f.value) AS value
  FROM catalog_field_layers f ` + trustedGenreJoin + `
@@ -53,7 +59,7 @@ func WritebackValues(ctx context.Context, db Queryer, releaseID string, releaseK
 }
 
 // 范围预估只比较有效层和扫描层；文件上的实际差异由执行批次判定。
-const WritebackEstimatesSQL = `WITH ` + writableFieldsSQL + `, members AS (
+const writebackMembersSQL = `WITH ` + writableFieldsSQL + `, members AS (
  SELECT m.release_id,t.id,t.source_root_id,coalesce(t.cue_parent_relative_path,t.relative_path) AS path,t.source_status,
  bool_or(t.source_kind='cue_virtual' OR t.cue_parent_relative_path IS NOT NULL) OVER (PARTITION BY m.release_id) AS cue
  FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=ANY($1::uuid[])),
@@ -63,7 +69,12 @@ const WritebackEstimatesSQL = `WITH ` + writableFieldsSQL + `, members AS (
  WHEN w.state='superseded' THEN 'superseded' WHEN w.state='writing' THEN 'write_pending'
  WHEN m.source_status<>'present' THEN 'file_missing' ELSE '' END AS reason
  FROM members m JOIN library_roots r ON r.id=m.source_root_id
- LEFT JOIN tag_writeback_files w ON w.root_id=m.source_root_id AND w.relative_path=m.path
+ LEFT JOIN tag_writeback_files w ON w.root_id=m.source_root_id AND w.relative_path=m.path `
+
+const WritebackEstimatesSQL = writebackMembersSQL + writebackTotalsSQL
+const WritebackRootEstimatesSQL = writebackMembersSQL + ` WHERE m.source_root_id=$5 ` + writebackTotalsSQL
+
+const writebackTotalsSQL = `
  ORDER BY m.release_id,m.source_root_id,m.path,m.source_status DESC,m.id),
  properties AS (
  SELECT track_id,$3::jsonb->>field AS key FROM candidates WHERE track_id IS NOT NULL AND field<>'role_credits'

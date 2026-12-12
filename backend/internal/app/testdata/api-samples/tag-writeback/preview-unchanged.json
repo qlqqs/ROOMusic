@@ -1,0 +1,32 @@
+{
+  "body": {
+    "files": [
+      {
+        "album_changes": [],
+        "changes": [],
+        "disc_number": 1,
+        "kept": [],
+        "relative_path": "夜航/01.flac",
+        "release_id": "00000000-0000-4000-8000-000000000001",
+        "root_id": "00000000-0000-4000-8000-000000000002",
+        "root_name": "华语",
+        "track_changes": [],
+        "track_id": "00000000-0000-4000-8000-000000000003",
+        "track_number": 1
+      }
+    ],
+    "release_id": "00000000-0000-4000-8000-000000000001",
+    "restorable_files": 0,
+    "status": "unchanged",
+    "summary": {
+      "changed_files": 0,
+      "fields": {},
+      "files": 1,
+      "releases": 1,
+      "skipped": {},
+      "unchanged_files": 1
+    },
+    "written": false
+  },
+  "status": 200
+}

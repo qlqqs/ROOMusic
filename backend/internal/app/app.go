@@ -104,6 +104,7 @@ type App struct {
 	lifecycleDone      <-chan struct{}
 	analysisDone       <-chan struct{}
 	redoDone           <-chan struct{}
+	tagDone            <-chan struct{}
 	programDone        <-chan struct{}
 	modelDone          <-chan struct{}
 	scanSchedulerDone  <-chan struct{}
@@ -261,8 +262,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	guard.WithLogger(logger)
 	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
+	tags := tagwriteback.New(database, settings.DataDirectory)
 	if database != nil && settings.DataDirectory != "" {
-		if err := tagwriteback.New(database, settings.DataDirectory).Cleanup(lifecycle); err != nil && !errors.Is(err, tagwriteback.ErrBusy) {
+		if err := tags.Cleanup(lifecycle); err != nil && !errors.Is(err, tagwriteback.ErrBusy) {
 			return nil, err
 		}
 		registered, err := libraryService.ListRootLocations(lifecycle)
@@ -439,6 +441,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 			logger.Error("插件宿主启动失败", "error", err)
 		} else {
 			libraryService.WithFileIDKeys(pluginStore.FileIDKeys)
+			tags.WithFileIDKeys(pluginStore.FileIDKeys)
 			pluginStore.OnFileIDKeysChanged(func() {
 				// 已有扫描时复用该次扫描，后续定时扫描会按新的解析签名重读，无需额外排队。
 				if _, err := libraryService.StartScan(lifecycle, library.StartOptions{Mode: library.ScanModeIncremental, Trigger: library.ScanTriggerScheduled}); err != nil {
@@ -567,7 +570,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	coversStore := artwork.NewStore(settings.DataDirectory)
 	issueReports := newIssueReports(database, settings, diagnosticService)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	tagJobs := tagwriteback.NewRunner(tags)
+	tagHandlers{guard, tags, tagJobs}.register(mux)
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
@@ -603,9 +608,12 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	redo := curation.NewRedoRunner(curationWriter, libraryService, programStatus, scheduler, sourceGate, assembly.backups, reverter)
 	redoDone := make(chan struct{})
+	tagDone := make(chan struct{})
 	if database != nil {
+		go func() { defer close(tagDone); tagJobs.Run(lifecycle) }()
 		go func() { defer close(redoDone); redo.Run(lifecycle) }()
 	} else {
+		close(tagDone)
 		close(redoDone)
 	}
 	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
@@ -680,7 +688,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	return &App{curation: curationHandlers, trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Middleware(logger, mux)), library: libraryService,
 		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
-		analysisDone: analysisDone, redoDone: redoDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, recommendationDone: recommendationDone, zonesDone: zonesDone}, nil
+		analysisDone: analysisDone, redoDone: redoDone, tagDone: tagDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, recommendationDone: recommendationDone, zonesDone: zonesDone}, nil
 }
 
 func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration {
@@ -765,6 +773,11 @@ func (application *App) WaitForCurationProgram(ctx context.Context) error {
 	}
 	select {
 	case <-application.redoDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-application.tagDone:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

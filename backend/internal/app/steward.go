@@ -41,6 +41,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	"github.com/qlqq/roomusic/backend/internal/steward/token/bearer"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
+	"github.com/qlqq/roomusic/backend/internal/tagwriteback"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -64,6 +65,8 @@ func (tokens accessTokens) Authenticate(w http.ResponseWriter, r *http.Request) 
 }
 
 type stewardConfig struct {
+	tags            *tagwriteback.Service
+	tagJobs         *tagwriteback.Runner
 	recommendations *recommend.Service
 	reports         *reports.Service
 	artwork         governancetools.ArtworkStore

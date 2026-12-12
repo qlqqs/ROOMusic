@@ -24,11 +24,14 @@ var (
 type BatchRequest struct {
 	// 运行开始时固定发行顺序。按运行恢复时先用 RestoreReleaseIDs 取范围，再原样持久化。
 	ReleaseIDs   []string
+	RootID       string
+	MaxBytes     int64
 	RunID        string
 	RestoreRunID string
 	Cursor       int64
 	Limit        int
 	Checkpoint   func(context.Context, *sql.Tx, BatchResult) error
+	recovered    map[string][]string
 }
 
 type BatchResult struct {
@@ -52,12 +55,12 @@ func guard(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if !locked {
-		return ErrBusy
+		return busyReason("scan_running")
 	}
 	if err = operations.GuardRedoWrite(ctx, tx, true); err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) && failure.Code == "redo_running" {
-			return errors.Join(ErrBusy, err)
+			return busyReason("redo_running")
 		}
 		return err
 	}
@@ -66,13 +69,20 @@ func guard(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if held {
-		return ErrBusy
+		return busyReason("backup_running")
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared($1),EXISTS(SELECT FROM curation_redo_runs WHERE state='running')`, postgres.BackupAdvisoryLockKey).Scan(&locked, &held); err != nil {
+	var scan bool
+	if err = tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock_shared($1),EXISTS(SELECT FROM curation_redo_runs WHERE state='running'),EXISTS(SELECT FROM scan_runs WHERE status='running')`, postgres.BackupAdvisoryLockKey).Scan(&locked, &held, &scan); err != nil {
 		return err
 	}
-	if !locked || held {
-		return ErrBusy
+	if held {
+		return busyReason("redo_running")
+	}
+	if !locked {
+		return busyReason("backup_running")
+	}
+	if scan {
+		return busyReason("scan_running")
 	}
 	return nil
 }
@@ -82,7 +92,7 @@ func (service *Service) batch(ctx context.Context, request BatchRequest, restore
 	if request.Limit <= 0 || request.Cursor < 0 || request.RunID != "" && !uuid.Valid(request.RunID) || request.RestoreRunID != "" && (!restore || !uuid.Valid(request.RestoreRunID)) {
 		return result, fs.ErrInvalid
 	}
-	unlock, err := service.claim(ctx)
+	service, unlock, err := service.claim(ctx)
 	if err != nil {
 		return result, err
 	}
@@ -111,6 +121,13 @@ func (service *Service) batch(ctx context.Context, request BatchRequest, restore
 			break
 		}
 		item := &items[index]
+		if fields, ok := request.recovered[item.TrackID]; ok {
+			item.Reason = ""
+			for _, field := range fields {
+				item.Changes = append(item.Changes, Change{Field: field})
+			}
+			continue
+		}
 		if item.Reason != "" {
 			continue
 		}
@@ -181,12 +198,20 @@ func (service *Service) page(ctx context.Context, request BatchRequest, restore 
 		return nil, fs.ErrInvalid
 	}
 	var items []source
+	var size int64
 	writable := map[string]bool{}
 	for index < len(request.ReleaseIDs) && len(items) < request.Limit {
 		limit := request.Limit - len(items)
-		page, err := plans(ctx, service.db, request.ReleaseIDs[index], offset, limit+1, writable, restore)
+		page, err := plans(ctx, service.db, request.ReleaseIDs[index], request.RootID, offset, limit+1, writable, restore)
 		if err != nil {
 			return nil, err
+		}
+		for position, item := range page[:min(limit, len(page))] {
+			if request.MaxBytes > 0 && len(items)+position > 0 && item.size > request.MaxBytes-size {
+				limit = position
+				break
+			}
+			size += max(item.size, 0)
 		}
 		if len(page) > limit {
 			items = append(items, page[:limit]...)
