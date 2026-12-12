@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -42,8 +41,12 @@ func OutboundClientForRole(ctx context.Context, role string, list func(context.C
 	checkRedirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
 		if err := checkRedirect(request, via); err != nil {
-			// 模型端点不跟随任何重定向，避免转发 x-api-key；拒绝按连接失败分类。
-			return errors.New("模型端点返回重定向，请检查接口地址")
+			// 模型端点不跟随任何重定向，避免转发密钥。
+			redirect := &provider.RedirectError{Host: request.URL.Hostname()}
+			if request.Response != nil {
+				redirect.StatusCode = request.Response.StatusCode
+			}
+			return redirect
 		}
 		return nil
 	}

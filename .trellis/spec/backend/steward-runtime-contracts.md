@@ -941,8 +941,8 @@ Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"
 | `model_not_found` | 错误体的 `code` 或 `type` 为 `model_not_found`，或 404 且消息形如 `model "…" not found` | `503 provider_unreachable`“模型不存在，请检查模型名称” |
 | `invalid_response` | 无法解析、不符合协议、超过读取上限 | `503 provider_unreachable`“模型端点响应格式无效” |
 | `stream_interrupted` | 结束标志之前断开 | `503 provider_unreachable`“模型端点响应中断” |
-| `unreachable` | 连接或传输失败（含端点返回重定向） | `503 provider_unreachable`“无法连接模型端点，请检查接口地址” |
-| `other` | 其余失败 | `503 provider_unreachable`“无法连接模型端点或完成请求” |
+| `unreachable` | 连接或传输失败 | `503 provider_unreachable`“无法连接模型端点，请检查接口地址” |
+| `other` | 端点返回重定向（`RedirectError`，状态为重定向状态码，消息写明跳转到的主机名、提示改填 API 地址，后台分类 `configuration`）；其余失败 | `503 provider_unreachable`“无法连接模型端点或完成请求” |
 
 HTTP 响应按状态与错误类型判定的先后是：`timeout` → `authentication` → `rate_limit` → `model_not_found` → `tool_unsupported` → `other`。
 JSON 错误信封只给上表的固定消息；适配器脱敏后的 `Message` 出现在 `probe_result.failures[].error.message` 与 `done.end.message` 里。
@@ -1115,7 +1115,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 | 成员的模型端点 | `PublicOrAllowlist`：请求 URL 的主机名加有效端口（未写端口时 `http` 为 80、`https` 为 443）在放行名单里则不检查 IP；否则解析出的每个 IP 都必须是公网地址，混合结果里有一个不是就拒绝 |
 | 放行名单 | 每次请求开始时读一次全表；主机名转小写并去掉末尾的点，IP 写成标准文本（IPv4 映射地址还原成 IPv4） |
 | 判断位置 | 保存设置、探测、发消息时各预检一次（`CheckEndpoint`，只解析不连接），实际拨号时再对要连的 IP 判断一次；连接按解析出的 IP 拨号 |
-| 重定向 | 模型端点一律不跟随（`MaxRedirects: 0`，管理员与成员相同）：端点返回重定向即失败，归为 `unreachable`，密钥不会发到重定向目标。`egress` 包本身支持按 `MaxRedirects` 跟随并对每一跳重新判断，本阶段没有调用方使用 |
+| 重定向 | 模型端点一律不跟随（`MaxRedirects: 0`，管理员与成员相同）：端点返回重定向即失败，归为 `other`（后台分类 `configuration`，消息写明跳转主机，常见于把控制台网页当接口地址），密钥不会发到重定向目标。`egress` 包本身支持按 `MaxRedirects` 跟随并对每一跳重新判断，本阶段没有调用方使用 |
 | 协议 | 只允许 `http`、`https` |
 | 代理 | 不读环境变量里的代理设置 |
 | 超时 | 单次请求总时限 5 分钟；预检 10 秒；探测整体 1 分钟。超时对外是 `503 provider_timeout` |
