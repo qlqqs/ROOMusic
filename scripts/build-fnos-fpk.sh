@@ -104,9 +104,10 @@ psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE EXTENSION pg_trgm'
 env -i LC_ALL=C /package/pgsql/bin/pg_dump -h /tmp -Fc -f /tmp/db.dump postgres
 env -i LC_ALL=C /package/pgsql/bin/pg_restore -l /tmp/db.dump > /dev/null
 pg_ctl -w stop
-env -i LC_ALL=C /package/bin/ffmpeg -version
+# 脚本经标准输入交给 bash，读标准输入的命令（如 ffmpeg）要加 -nostdin，否则会吞掉后面的脚本。
+env -i LC_ALL=C /package/bin/ffmpeg -nostdin -version
 env -i LC_ALL=C /package/bin/fpcalc -version
-env -i LC_ALL=C /package/bin/ffmpeg -v error -f lavfi -i sine=frequency=440:duration=5 -ac 1 -ar 16000 -f f32le - |
+env -i LC_ALL=C /package/bin/ffmpeg -nostdin -v error -f lavfi -i sine=frequency=440:duration=5 -ac 1 -ar 16000 -f f32le - |
   env -i LC_ALL=C /package/bin/roomusic-embed > /tmp/embedding
 test "$(wc -c < /tmp/embedding)" -eq 7140
 od -An -v -tu4 /tmp/embedding | awk '{for (indexNo=1; indexNo<=NF; indexNo++) if ($indexNo % 2147483648 >= 2139095040) exit 1}'
