@@ -103,6 +103,7 @@ var packageRules = map[string]packageRule{
 	"platform/httpserver":               {imports: []string{"platform/i18n"}, http: true},
 	"platform/postgres":                 {},
 	"platform/postgres/postgrestest":    {imports: []string{"platform/uuid"}},
+	"platform/postgres/embedded":        {imports: []string{"platform/config", "platform/diagnostics"}},
 	"catalog/internal/releasesql":       {imports: []string{"platform/i18n", "catalog/internal/artistgraph", "catalog/textnorm"}},
 	"catalog/internal/libraryfilter":    {imports: []string{"catalog/internal/releasesql"}},
 	"catalog/classical":                 {},
