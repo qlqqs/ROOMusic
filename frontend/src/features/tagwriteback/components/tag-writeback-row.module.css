@@ -1,0 +1,37 @@
+/* 进行中：文字 | 细进度条 | 已处理 / 总数，一行排开；窄时换行。 */
+.progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.meter {
+  width: 120px;
+}
+
+.count {
+  color: var(--color-neutral-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.finished {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* “恢复这批”：现状后面的文字按钮，强调色，与处理表里其他行的链接一致。 */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

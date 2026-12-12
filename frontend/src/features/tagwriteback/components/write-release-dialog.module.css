@@ -1,0 +1,149 @@
+/* 写入预览：三块（整张专辑、单曲、保持原样），块之间留白，块标题是小号次要色；窄屏对话框标题居中，块内容仍左对齐。 */
+.block {
+  text-align: start;
+}
+
+.block + .block {
+  margin-top: var(--space-6);
+}
+
+.blockTitle {
+  margin: 0 0 var(--space-2);
+  color: var(--color-neutral-600);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+
+/* 改动表：标签名 | 改前 | 箭头 | 改后；单曲多一列曲号，同一首的后续行不重复曲号、不画分隔线。 */
+/* 列间距放在格子里，行线连成一整条；窄屏照样一行“改前 → 改后”，长值截断，悬停看全文。 */
+.albumGrid,
+.trackGrid {
+  display: grid;
+  align-items: center;
+  font-size: var(--fs-13);
+}
+
+.albumGrid {
+  grid-template-columns: max-content minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.trackGrid {
+  grid-template-columns: 2.5em max-content minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.albumGrid > *,
+.trackGrid > * {
+  min-width: 0;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  padding-inline-end: var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.albumGrid > :nth-child(4n),
+.trackGrid > :nth-child(5n) {
+  padding-inline-end: 0;
+}
+
+.albumGrid > .continued,
+.trackGrid > .continued {
+  border-top-color: transparent;
+}
+
+.number {
+  color: var(--color-neutral-600);
+  font-variant-numeric: tabular-nums;
+}
+
+.field {
+  color: var(--color-neutral-600);
+}
+
+.before {
+  color: var(--color-neutral-600);
+}
+
+.before .value {
+  text-decoration: line-through;
+  text-decoration-color: var(--color-neutral-400);
+}
+
+.arrow {
+  color: var(--color-neutral-500);
+}
+
+.after {
+  color: var(--color-text);
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--color-neutral-500);
+}
+
+.thumb,
+.thumbPlaceholder {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+
+.thumb {
+  object-fit: cover;
+}
+
+.thumbPlaceholder {
+  display: grid;
+  place-items: center;
+  background: var(--color-neutral-100);
+  color: var(--color-neutral-500);
+}
+
+/* 保持原样：图标 | 标签 | 原因，原因是次要色。 */
+.kept {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+}
+
+.kept li {
+  display: grid;
+  grid-template-columns: 16px max-content 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+}
+
+.kept li > svg {
+  color: var(--color-neutral-500);
+}
+
+.why {
+  color: var(--color-neutral-600);
+}
+
+/* 只有一句现状时：大图标居中，下面一句话和可选的链接。 */
+.state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) 0;
+  text-align: center;
+}
+
+.stateIcon {
+  color: var(--color-neutral-500);
+}
+
+.state b {
+  font-weight: 500;
+}

@@ -4,6 +4,7 @@ export { AudioAnalysisSettings } from "./components/audio-analysis-settings";
 export { useAudioAnalysisSettings, useSaveAudioAnalysisSettings } from "./hooks/use-audio-analysis-settings";
 export { RootOperationsSection } from "./components/root-operations-section";
 export { RootSection } from "./components/root-section";
+export { useRoots } from "./hooks/use-roots";
 export { RootSummary } from "./components/root-summary";
 export { ScanDetail } from "./components/scan-detail";
 export { ScanHistorySection } from "./components/scan-history-section";

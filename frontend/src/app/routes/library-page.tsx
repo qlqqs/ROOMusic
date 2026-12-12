@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { CurationBatchesSection, CurationFlowSteps, CurationProcessRows, CurationSourcesSection, RedoRunRow, SourceOrderSection, SuppressionsSection, useCurationSettings, useRedoFlow } from "../../features/curation";
 import { LibraryFlowSteps, RootOperationsSection, RootSection, ScanHistorySection, ScanRows, ScanScheduleControl, UploadTab } from "../../features/library";
+import { TagWritebackRow } from "../../features/tagwriteback";
 import { FlowSteps, LinkSegments, Page, ProcessTable, SettingsGroup, type LinkSegment } from "../../shared/ui";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import { useRemovedContentRefresh } from "./use-removed-content-refresh";
@@ -38,7 +39,7 @@ type LogKey = (typeof logs)[number]["key"];
 /**
  * “全库处理”：整个曲库范围的手动处理集中在这一张卡片，一张四列对齐的处理表（图标、名称、现状、操作），按整理链的实际顺序排：
  * 程序扫描（扫描改动、全部重新扫描），自动整理的模型修正、外部查询与模型判断（各有全部重做），全库重扫（从头依次重跑整条链），
- * 最后是每天自动扫描这项设置。按钮的作用写在悬停提示里。其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
+ * 写入文件标签（整个曲库或某个已允许的目录），最后是每天自动扫描这项设置。按钮的作用写在悬停提示里。其他标签只显示状态；单张专辑的重新查询与逐项的重试留在各自的位置。
  * 全库重扫在备份或撤销时，程序扫描一行跟着轮询，扫描一开始就显示进度。
  */
 function ProcessingSection() {
@@ -51,6 +52,7 @@ function ProcessingSection() {
         <ScanRows expectScan={redo !== null && (redo.stage === "backup" || redo.stage === "reset")} />
         <CurationProcessRows />
         <RedoRunRow />
+        <TagWritebackRow />
         <ScanScheduleControl />
       </ProcessTable>
     </SettingsGroup>

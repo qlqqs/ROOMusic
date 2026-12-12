@@ -1,3 +1,4 @@
+import { useReleaseTagWriteback } from "../../features/tagwriteback";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Info, MoreHorizontal, PencilLine } from "lucide-react";
@@ -77,6 +78,7 @@ function AlbumActionRow({ release, groupId, adminActions = noActions, adminPanel
 function AdminAlbumActionRow({ context, commands }: { context: ReleaseActionsContext; commands: ReleaseCommands }) {
   const { release, groupId, releaseCount, groupRevision, defaultReleaseId } = context;
   const curationReport = useCurationReportAction(groupId);
+  const tagWriteback = useReleaseTagWriteback({ id: release.id, title: release.title, artworkId: release.artwork?.resource_id ?? null });
   const admin = useReleaseAdminActions({
     release: { id: release.id, title: release.title, revision: release.revision, attentionCount: release.attention_count, artwork: release.artwork },
     mergedReleases: release.merged_releases,
@@ -85,9 +87,21 @@ function AdminAlbumActionRow({ context, commands }: { context: ReleaseActionsCon
     groupRevision,
     defaultReleaseId,
     commands,
-    extraActions: [curationReport],
+    extraActions: [curationReport, ...tagWriteback.actions],
   });
-  return <AlbumActionRow release={release} groupId={groupId} adminActions={admin.actions} adminPanel={admin.panel} />;
+  return (
+    <AlbumActionRow
+      release={release}
+      groupId={groupId}
+      adminActions={admin.actions}
+      adminPanel={
+        <>
+          {admin.panel}
+          {tagWriteback.panel}
+        </>
+      }
+    />
+  );
 }
 
 /** 专辑页“曲目信息”里的响度：来自播放器的分析结果，catalog 不导入 player。 */

@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { FilterChip, FilterField, SortMenu, type SortOption } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import { type AlbumSearch, MAX_SEARCH_BYTES, parseSearchText } from "../album-search";
@@ -21,9 +22,9 @@ function validate(text: string): string | null {
 /**
  * 专辑列表的工具条：左边“全部 | 需要关注”两个单选胶囊（同艺人列表的角色胶囊），右边筛选与排序菜单。筛选边输入边出结果，一次输入过程只占一条历史（见 FilterField）；
  * 改任何一项都回到第 1 页，其余条件保留。输入框跟着地址走（后退、前进时回到地址里的值）。
- * 这里只筛当前列表，平时收成放大镜，不和顶栏的全库搜索（专辑、艺人、曲目一起）抢位置。
+ * 这里只筛当前列表，平时收成放大镜，不和顶栏的全库搜索（专辑、艺人、曲目一起）抢位置。end 是排序后面由页面放进来的操作（管理员的写入文件标签）。
  */
-export function AlbumFilters({ search }: { search: AlbumSearch }) {
+export function AlbumFilters({ search, end }: { search: AlbumSearch; end?: ReactNode }) {
   const m = useMessages(catalogMessages);
   const navigate = useNavigate();
   const go = (next: AlbumSearch, replace = false) => void navigate({ to: "/albums", search: { ...next, page: undefined }, replace });
@@ -49,6 +50,7 @@ export function AlbumFilters({ search }: { search: AlbumSearch }) {
           collapsible
         />
         <SortMenu options={sortOptions} value={search.sort ?? "title"} onChange={(sort) => go({ ...search, sort: sort === "added_at_desc" ? sort : undefined })} />
+        {end}
       </div>
     </div>
   );

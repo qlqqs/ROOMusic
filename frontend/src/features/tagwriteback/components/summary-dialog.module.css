@@ -1,0 +1,70 @@
+.numbers,
+.block {
+  text-align: start;
+}
+
+/* 汇总的大数字：数值用正文字体加大、等宽数字，单位是次要色小字，几组数横排。 */
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  align-items: baseline;
+  margin-bottom: var(--space-6);
+}
+
+.value {
+  font-size: var(--fs-24);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  margin-left: var(--space-1);
+  color: var(--color-neutral-600);
+  font-size: var(--fs-13);
+}
+
+.mutedNumber .value {
+  color: var(--color-neutral-600);
+  font-weight: 500;
+}
+
+.block + .block {
+  margin-top: var(--space-6);
+}
+
+.blockTitle {
+  margin: 0 0 var(--space-2);
+  color: var(--color-neutral-600);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+
+/* 标签名 | 文件数：两列对齐，数目右对齐、等宽数字，行间一条淡分隔线。 */
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+  font-size: var(--fs-13);
+}
+
+.item {
+  display: contents;
+}
+
+.item dt,
+.item dd {
+  margin: 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.item dd {
+  color: var(--color-neutral-600);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.skipped {
+  color: var(--color-neutral-700);
+}

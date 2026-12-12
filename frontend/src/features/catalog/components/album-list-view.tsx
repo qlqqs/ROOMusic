@@ -26,7 +26,18 @@ function resultsTitle(search: AlbumSearch): string {
  * 专辑列表：搜索、筛选与排序、卡片网格、分页。搜索词、筛选、排序与页码都在地址里（可刷新、可前进后退）；页码越界时用替换历史的方式改到末页。
  * 翻页与改筛选时旧结果保持可见并标明“正在更新”。isAdmin 只决定空库时的说明，后端仍独立鉴权。
  */
-export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: AlbumSearch; isAdmin: boolean; renderAlbumPlay?: ((group: ReleaseGroupSummaryDTO) => ReactNode) | undefined }) {
+export function AlbumListView({
+  search,
+  isAdmin,
+  renderAlbumPlay,
+  toolbarEnd,
+}: {
+  search: AlbumSearch;
+  isAdmin: boolean;
+  renderAlbumPlay?: ((group: ReleaseGroupSummaryDTO) => ReactNode) | undefined;
+  /** 工具条末尾由页面放进来的操作。 */
+  toolbarEnd?: ReactNode;
+}) {
   const m = useMessages(catalogMessages);
   const query = useAlbumPage(search);
   const navigate = useNavigate();
@@ -50,7 +61,7 @@ export function AlbumListView({ search, isAdmin, renderAlbumPlay }: { search: Al
 
   return (
     <>
-      <AlbumFilters search={search} />
+      <AlbumFilters search={search} end={toolbarEnd} />
       <Panel
         title={resultsTitle(search)}
         headingRef={resultsHeading}
