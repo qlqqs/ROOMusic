@@ -20,6 +20,8 @@ const root: RootListItemDTO = {
   track_count: 0,
   scan_watch_mode: "scheduled",
   poll_interval_minutes: 60,
+  tag_writeback_enabled: false,
+  writable: true,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };

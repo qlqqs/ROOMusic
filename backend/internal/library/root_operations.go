@@ -311,7 +311,7 @@ func (service *Service) RelocateRoot(ctx context.Context, operation RootOperatio
 		}
 	}
 	// 在目录行锁之后独立读取排除项，沿用安全 basename 与有序相对路径投影。
-	root, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id))
+	root, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id), nil)
 	if err != nil {
 		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: err}
 	}

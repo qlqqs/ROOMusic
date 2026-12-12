@@ -113,7 +113,7 @@ export function installLibraryApi(api: FakeApi, overrides: Partial<FakeLibrary> 
       let root = library.roots.find((candidate) => candidate.name === name);
       if (root === undefined) {
         // 新目录在首次完整扫描之前还没定监听方式，间隔是默认的 1 小时。
-        root = { id: uuidOf("a", nextRoot++), path: name, name, status: "active", revision: 1, created_at: now(), updated_at: now(), excluded_paths: [], track_count: 0, scan_watch_mode: null, poll_interval_minutes: 60 };
+        root = { id: uuidOf("a", nextRoot++), path: name, name, status: "active", revision: 1, created_at: now(), updated_at: now(), excluded_paths: [], track_count: 0, scan_watch_mode: null, poll_interval_minutes: 60, tag_writeback_enabled: false, writable: true };
         library.roots.push(root);
       }
       const body = { id: root.id, name: root.name, status: root.status, revision: root.revision };

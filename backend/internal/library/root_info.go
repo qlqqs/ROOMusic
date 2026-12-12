@@ -26,6 +26,7 @@ type RootInfo struct {
 // RootMonitoring 仅出现在目录列表，已持久化的操作收据保持原字段。
 type RootMonitoring struct {
 	TagWritebackEnabled bool    `json:"tag_writeback_enabled"`
+	Writable            bool    `json:"writable"`
 	TrackCount          int     `json:"track_count"`
 	ScanWatchMode       *string `json:"scan_watch_mode"`
 	PollIntervalMinutes int     `json:"poll_interval_minutes"`
@@ -37,12 +38,15 @@ const rootResponseQuery = `SELECT r.id::text,r.path,r.status,r.revision,r.create
 		FILTER (WHERE e.relative_path IS NOT NULL)), '[]'::json)
 	FROM library_roots r LEFT JOIN library_root_exclusions e ON e.root_id=r.id`
 
-func scanRootResponse(row interface{ Scan(...any) error }, extra ...any) (RootInfo, error) {
-	var root RootInfo
+func scanRootResponse(row interface{ Scan(...any) error }, monitoring *RootMonitoring) (RootInfo, error) {
+	root := RootInfo{RootMonitoring: monitoring}
 	var path string
 	var exclusions []byte
 	fields := []any{&root.ID, &path, &root.Status, &root.Revision, &root.CreatedAt, &root.UpdatedAt, &root.interval, &exclusions}
-	if err := row.Scan(append(fields, extra...)...); err != nil {
+	if monitoring != nil {
+		fields = append(fields, &monitoring.TrackCount, &monitoring.TagWritebackEnabled)
+	}
+	if err := row.Scan(fields...); err != nil {
 		return RootInfo{}, err
 	}
 	if err := json.Unmarshal(exclusions, &root.ExcludedPaths); err != nil {
@@ -50,6 +54,9 @@ func scanRootResponse(row interface{ Scan(...any) error }, extra ...any) (RootIn
 	}
 	root.Path = filepath.Base(path)
 	root.Name = root.Path
+	if monitoring != nil && root.Status == "active" {
+		monitoring.Writable, _, _ = ProbeTarget(path)
+	}
 	return root, nil
 }
 
@@ -66,13 +73,12 @@ func (service *Service) ListRoots(ctx context.Context) ([]RootInfo, error) {
 	defer rows.Close()
 	roots := []RootInfo{}
 	for rows.Next() {
-		var trackCount int
-		var enabled bool
-		root, scanErr := scanRootResponse(rows, &trackCount, &enabled)
+		root, scanErr := scanRootResponse(rows, &RootMonitoring{})
 		if scanErr != nil {
 			return nil, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: scanErr}
 		}
-		root.RootMonitoring = &RootMonitoring{TagWritebackEnabled: enabled, TrackCount: trackCount, PollIntervalMinutes: root.interval, ScanWatchMode: service.watchMode(root.ID, root.Revision)}
+		root.PollIntervalMinutes = root.interval
+		root.ScanWatchMode = service.watchMode(root.ID, root.Revision)
 		roots = append(roots, root)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {

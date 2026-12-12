@@ -1,6 +1,7 @@
 import { Ban, CirclePause, Folder, FolderMinus, FolderPen, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import { type MenuAction, MenuButton, StatusTag } from "../../../shared/ui";
 import type { RootDTO, RootListItemDTO } from "../api/decoders";
+import { RootTagWriteback } from "./root-tag-writeback";
 import { RootWatchMode } from "./root-watch-mode";
 import styles from "./root-table.module.css";
 import { useMessages } from "../../../shared/i18n";
@@ -28,7 +29,8 @@ function RootStatusTag({ status }: { status: RootDTO["status"] }) {
 }
 
 /**
- * 音乐目录列表：每个目录一行——文件夹图标、目录名（接口只给路径的最后一段，不显示服务器路径）与其下的曲目数、监听方式（实时监听或定时扫描及其间隔）、停用时的状态，
+ * 音乐目录列表：每个目录一行——文件夹图标、目录名（接口只给路径的最后一段，不显示服务器路径）与其下的曲目数、监听方式（实时监听或定时扫描及其间隔）、
+ * 是否允许写入文件标签（切换按钮；只读目录是带锁的图标）、停用时的状态，
  * 行尾“更多”菜单里是不扫描的文件夹、改路径与停用/恢复；已停用的目录多一项“移除目录”，排在最后、与其他项分段。
  * 停用与移除要确认，恢复直接执行；改路径与不扫描的文件夹在对话框里设置。只有先停用才能移除，正常扫描的目录没有这一项。
  */
@@ -56,6 +58,9 @@ export function RootTable({ roots, busy, onDisable, onRestore, onRemove, onEditE
             </span>
             <span className={styles.watch}>
               <RootWatchMode root={root} />
+            </span>
+            <span className={styles.writeback}>
+              <RootTagWriteback root={root} />
             </span>
             <span className={styles.status}>
               <RootStatusTag status={root.status} />

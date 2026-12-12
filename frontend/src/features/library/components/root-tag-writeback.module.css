@@ -1,0 +1,22 @@
+/* 只读目录：与图标按钮同宽的不可点图标，右下角叠一把小锁；颜色与行首的文件夹图标一致，淡一档表示不可用。 */
+.readOnly {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  color: var(--color-neutral-500);
+}
+
+.lock {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  color: var(--color-neutral-600);
+}

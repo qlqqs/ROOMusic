@@ -13,6 +13,7 @@ import {
   decodeRootRemoved,
   decodeRootOperationList,
   decodeRootScanInterval,
+  decodeRootTagWriteback,
   decodeScan,
   decodeScanPage,
   decodeScanReport,
@@ -29,6 +30,7 @@ import {
   type RootRemovedDTO,
   type RootOperationDTO,
   type RootScanIntervalDTO,
+  type RootTagWritebackDTO,
   type ScanDTO,
   type ScanMode,
   type ScanPageDTO,
@@ -195,6 +197,11 @@ export function saveAudioAnalysisSettings(patch: AudioAnalysisSettingsPatch): Pr
 }
 
 /** 定时扫描的间隔（分钟，见 pollIntervalMinutes）：只对定时扫描的目录起作用；重复保存同样的值不改变计时起点，不需要幂等键。 */
+/** 允许或撤销往这个目录写入文件标签；程序写不进的目录开启时返回 409 root_unwritable。 */
+export function saveRootTagWriteback(id: string, enabled: boolean): Promise<ApiResponse<RootTagWritebackDTO>> {
+  return apiRequest({ method: "PUT", path: `/api/v1/library-roots/${id}/tag-writeback`, body: { enabled } }, decodeRootTagWriteback);
+}
+
 export function saveRootScanInterval(id: string, minutes: number): Promise<ApiResponse<RootScanIntervalDTO>> {
   return apiRequest(
     { method: "PUT", path: `/api/v1/library-roots/${id}/scan-interval`, body: { poll_interval_minutes: minutes } },

@@ -52,12 +52,15 @@ const rootShape = {
   updated_at: d.timestamp(),
   excluded_paths: excludedPathsDecoder,
 };
-// 曲目数、监听方式与定时间隔只出现在目录列表里；目录命令的结果仍是上面的字段。
+// 曲目数、监听方式、定时间隔与写入文件标签的授权只出现在目录列表里；目录命令的结果仍是上面的字段。
+// writable：程序能否往这个目录里写文件（只读挂载为 false），停用的目录也是 false。
 const rootListItemDecoder = d.object({
   ...rootShape,
   track_count: d.integer({ min: 0 }),
   scan_watch_mode: d.nullable(d.oneOf(scanWatchModes)),
   poll_interval_minutes: pollIntervalDecoder,
+  tag_writeback_enabled: d.boolean(),
+  writable: d.boolean(),
 });
 
 // 后端不给目录列表设上限（后端缺口），所以不限条数，只限字段长度。
@@ -66,12 +69,17 @@ const rootListDecoder = d.object({ items: d.array(rootListItemDecoder, { max: d.
 export const decodeRootList = d.defineDecoder(rootListDecoder);
 export type RootListItemDTO = d.Infer<typeof rootListItemDecoder>;
 /** 目录本身的字段（目录命令的结果也是这些），不含只在列表里出现的曲目数、监听方式与间隔。 */
-export type RootDTO = Omit<RootListItemDTO, "track_count" | "scan_watch_mode" | "poll_interval_minutes">;
+export type RootDTO = Omit<RootListItemDTO, "track_count" | "scan_watch_mode" | "poll_interval_minutes" | "tag_writeback_enabled" | "writable">;
 
 /** PUT /library-roots/{id}/scan-interval：返回保存后的定时扫描间隔。 */
 const rootScanIntervalDecoder = d.object({ poll_interval_minutes: pollIntervalDecoder });
 export const decodeRootScanInterval = d.defineDecoder(rootScanIntervalDecoder);
 export type RootScanIntervalDTO = d.Infer<typeof rootScanIntervalDecoder>;
+
+/** PUT /library-roots/{id}/tag-writeback：返回保存后的授权。 */
+const rootTagWritebackDecoder = d.object({ enabled: d.boolean() });
+export const decodeRootTagWriteback = d.defineDecoder(rootTagWritebackDecoder);
+export type RootTagWritebackDTO = d.Infer<typeof rootTagWritebackDecoder>;
 
 /** POST /library-roots（201）：路径已登记时返回已有目录，停用的保持停用。 */
 const rootCreatedDecoder = d.object({

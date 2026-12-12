@@ -60,7 +60,7 @@ func (service *Service) changeExclusion(ctx context.Context, operation RootOpera
 			return RootOperationResult{}, &RootOperationError{Code: "invalid_library_path", Message: i18n.T("无法打开此文件夹。", "Couldn't open this folder."), Err: err}
 		}
 	}
-	result, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id))
+	result, err := scanRootResponse(tx.QueryRowContext(ctx, rootResponseQuery+" WHERE r.id=$1::uuid GROUP BY r.id", id), nil)
 	if err != nil {
 		return RootOperationResult{}, &RootOperationError{Code: "database_unavailable", Message: i18n.T("服务暂时不可用。", "The service is temporarily unavailable."), Err: err}
 	}
