@@ -10,8 +10,8 @@ const changeDecoder = d.object({
 });
 export type TagChangeDTO = d.Infer<typeof changeDecoder>;
 
-/** 保持原样的标签：unverified 是待核实的整理值，sidecar_lyrics 是旁边已有歌词文件。 */
-export const keptReasons = ["unverified", "sidecar_lyrics"] as const;
+/** 保持原样的标签：unverified 是待核实的整理值（整个标签不写），unverified_partial 是其中一部分值待核实（只写已核实的），sidecar_lyrics 是旁边已有歌词文件。 */
+export const keptReasons = ["unverified", "unverified_partial", "sidecar_lyrics"] as const;
 const keptDecoder = d.object({ field: d.string({ min: 1 }), reason: d.oneOf(keptReasons) });
 export type KeptFieldDTO = d.Infer<typeof keptDecoder>;
 
@@ -83,7 +83,7 @@ const scopeDecoder = d.object({
 });
 export type TagScopeDTO = d.Infer<typeof scopeDecoder>;
 
-/** 一次写入或恢复。waiting 是暂时等待的原因（scan_running 等）；reason 是失败原因；restorable 表示这批写入还有能恢复的文件。 */
+/** 一次写入或恢复。waiting 是暂时等待的原因（scan_running 等）；reason 是失败原因；restorable 表示这批写入还有能恢复的文件，restorable_files 是现在能恢复的文件数。 */
 const runDecoder = d.object({
   id: d.uuid(),
   kind: d.oneOf(runKinds),
@@ -101,6 +101,7 @@ const runDecoder = d.object({
   started_at: d.timestamp(),
   finished_at: d.nullable(d.timestamp()),
   restorable: d.boolean(),
+  restorable_files: d.integer({ min: 0 }),
 });
 export type TagRunDTO = d.Infer<typeof runDecoder>;
 

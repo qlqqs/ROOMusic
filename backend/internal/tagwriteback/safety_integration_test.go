@@ -34,11 +34,11 @@ func unchangedFiles(t *testing.T, names ...string) func() {
 	}
 }
 
-func (fixture *writebackFixture) skip(t *testing.T, batch BatchRequest, reason string, count int) {
+func (fixture *writebackFixture) skip(t *testing.T, batch batchRequest, reason string, count int) {
 	t.Helper()
 	preview, err := fixture.service.PreviewRelease(t.Context(), batch.ReleaseIDs[0])
 	checkWriteback(t, err)
-	result, err := fixture.service.WriteBatch(t.Context(), batch)
+	result, err := fixture.service.writeBatch(t.Context(), batch)
 	checkWriteback(t, err)
 	if preview.Summary.Skipped[reason] != count || result.Summary.Skipped[reason] != count || result.Summary.ChangedFiles != 0 {
 		t.Fatalf("期望跳过 %s %d 项，预览 %+v，执行 %+v", reason, count, preview.Summary, result.Summary)
@@ -79,7 +79,7 @@ func TestPostgreSQLTagWritebackRootAndGuards(t *testing.T) {
 				fixture.exec(t, `INSERT INTO curation_redo_runs(id,mode,state,stage,requested_by,request_key) VALUES(gen_random_uuid(),'redo_settled','running','scan',$1,gen_random_uuid())`, fixture.actor)
 				defer fixture.exec(t, `DELETE FROM curation_redo_runs`)
 			}
-			if _, err := fixture.service.WriteBatch(ctx, batch); !errors.Is(err, ErrBusy) {
+			if _, err := fixture.service.writeBatch(ctx, batch); !errors.Is(err, ErrBusy) {
 				t.Errorf("未返回可重试忙 %v", err)
 			}
 		})
@@ -90,21 +90,21 @@ func TestPostgreSQLTagWritebackRootAndGuards(t *testing.T) {
 	}
 	batch.Limit = 1
 	assertSecond := unchangedFiles(t, second)
-	result, err := fixture.service.WriteBatch(ctx, batch)
+	result, err := fixture.service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	if result.Done || result.Summary.ChangedFiles != 1 || result.Files[0].RelativePath != "01.flac" {
 		t.Fatalf("首批 %+v", result)
 	}
 	checkWriteback(t, fixture.lib.SaveTagWriteback(ctx, fixture.root, false))
 	batch.Cursor = result.Next
-	result, err = fixture.service.WriteBatch(ctx, batch)
+	result, err = fixture.service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	if !result.Done || result.Summary.Skipped["root_not_authorized"] != 1 {
 		t.Fatalf("撤销后仍写入 %+v", result)
 	}
 	assertFirst := unchangedFiles(t, first)
 	batch.Cursor = 0
-	result, err = fixture.service.RestoreBatch(ctx, batch)
+	result, err = fixture.service.restoreBatch(ctx, batch)
 	checkWriteback(t, err)
 	if result.Summary.Skipped["root_not_authorized"] != 1 {
 		t.Fatalf("撤销后仍恢复 %+v", result)
@@ -122,13 +122,13 @@ func TestPostgreSQLTagWritebackSkippedFiles(t *testing.T) {
 	assertBoth := unchangedFiles(t, first, second)
 	fixture.exec(t, `UPDATE tracks SET source_kind='cue_virtual',cue_parent_relative_path=relative_path WHERE relative_path='01.flac'`)
 	fixture.skip(t, batch, "cue_release", 2)
-	summary, err := fixture.service.Summarize(ctx, batch.ReleaseIDs)
+	summary, err := fixture.service.Summary(ctx, Scope{Type: "releases", ReleaseIDs: batch.ReleaseIDs})
 	checkWriteback(t, err)
 	if summary.Skipped["cue_release"] != 2 {
 		t.Fatalf("CUE 未整张跳过 %+v", summary)
 	}
 	fixture.exec(t, `UPDATE tracks SET source_kind='physical',cue_parent_relative_path=NULL,content_fingerprint='wrong'`)
-	result, err := fixture.service.WriteBatch(ctx, batch)
+	result, err := fixture.service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	if result.Summary.Skipped["write_failed"] != 2 {
 		t.Fatalf("未拒绝错误指纹 %+v", result)

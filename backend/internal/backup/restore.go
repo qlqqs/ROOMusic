@@ -403,6 +403,12 @@ func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreRes
 			return fail("restore")
 		}
 	}
+	if result.Migrations.Version >= 187 {
+		if _, err := target.ExecContext(ctx, `UPDATE public.tag_writeback_runs SET state='canceled',waiting=NULL,
+ finished_at=clock_timestamp(),reason='backup_restored' WHERE state='running'`); err != nil {
+			return fail("restore")
+		}
+	}
 	for _, name := range []string{"users", "releases", "tracks", "favorite_tracks", "favorite_albums"} {
 		count := TableCount{Name: name}
 		var exists bool

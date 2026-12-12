@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -191,36 +192,55 @@ func acquireScanExecution(ctx context.Context, database *sql.DB) (*scanExecution
 	if err != nil {
 		return nil, false, err
 	}
+	execution, acquired, err := lockScanSession(ctx, connection)
+	if err != nil || !acquired {
+		_ = connection.Close()
+		return nil, false, err
+	}
+	return execution, true, nil
+}
+
+func TryLockScanSession(ctx context.Context, connection *sql.Conn) (func(context.Context) error, bool, error) {
+	execution, acquired, err := lockScanSession(ctx, connection)
+	if err != nil || !acquired {
+		return nil, false, err
+	}
+	return execution.release, true, nil
+}
+
+func lockScanSession(ctx context.Context, connection *sql.Conn) (*scanExecution, bool, error) {
 	execution := &scanExecution{connection: connection}
 	var acquired bool
 	// 在取得锁的同一条语句中保存实际键值，解锁不再依赖可能变化的 search_path。
 	if err := connection.QueryRowContext(ctx, `SELECT lock_class,lock_key,pg_try_advisory_lock(lock_class,lock_key)
 		FROM (SELECT $1::int AS lock_class,hashtext(current_schema()) AS lock_key) AS scan_lock`, scanAdvisoryLockClass).
 		Scan(&execution.lockClass, &execution.lockKey, &acquired); err != nil {
-		_ = connection.Close()
+		connection.Raw(func(any) error { return driver.ErrBadConn })
 		return nil, false, err
 	}
 	if !acquired {
-		_ = connection.Close()
 		return nil, false, nil
 	}
 	return execution, true, nil
+}
+
+func (execution *scanExecution) release(ctx context.Context) error {
+	var unlocked bool
+	if err := execution.connection.QueryRowContext(ctx, "SELECT pg_advisory_unlock($1::int,$2::int)", execution.lockClass, execution.lockKey).Scan(&unlocked); err != nil {
+		execution.connection.Raw(func(any) error { return driver.ErrBadConn })
+		return err
+	}
+	if !unlocked {
+		return errors.New("scan advisory lock was not held")
+	}
+	return nil
 }
 
 func (execution *scanExecution) close(ctx context.Context) error {
 	if execution == nil || execution.connection == nil {
 		return nil
 	}
-	var unlocked bool
-	err := execution.connection.QueryRowContext(ctx, "SELECT pg_advisory_unlock($1::int,$2::int)", execution.lockClass, execution.lockKey).Scan(&unlocked)
-	closeErr := execution.connection.Close()
-	if err != nil {
-		return err
-	}
-	if !unlocked {
-		return errors.New("scan advisory lock was not held")
-	}
-	return closeErr
+	return errors.Join(execution.release(ctx), execution.connection.Close())
 }
 
 type Scan struct {
@@ -574,6 +594,12 @@ func (service *Service) StartScan(ctx context.Context, options ...StartOptions) 
 			return StartResult{Scan: scan}, nil
 		}
 		return StartResult{}, fmt.Errorf("%w: %v", ErrCoordinationUnavailable, queryErr)
+	}
+	var pending bool
+	err = execution.connection.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM tag_writeback_files
+	 WHERE state='writing' AND (pending->>'Inode')::numeric>0)`).Scan(&pending)
+	if err != nil || pending {
+		return StartResult{}, errors.Join(ErrCoordinationUnavailable, err, execution.close(context.WithoutCancel(ctx)))
 	}
 	// 取得锁后再次检查，关闭调度快照到获取锁之间其他实例已完成扫描的窗口。
 	if trigger == ScanTriggerScheduled && !scheduledSlot.IsZero() {

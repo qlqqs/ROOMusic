@@ -39,7 +39,7 @@ CREATE TABLE tag_writeback_runs (
 );
 CREATE UNIQUE INDEX tag_writeback_runs_running_idx ON tag_writeback_runs(state) WHERE state='running';
 CREATE INDEX tag_writeback_runs_last_batch_idx ON tag_writeback_runs(started_at DESC,id DESC)
-    WHERE state<>'running' AND scope->>'type' IN ('library','root','filter');
+    WHERE state<>'running' AND scope->>'type' IN ('library','root','filter','run');
 
 CREATE TABLE tag_writeback_files (
     root_id uuid NOT NULL REFERENCES library_roots(id) ON DELETE CASCADE,
@@ -51,6 +51,7 @@ CREATE TABLE tag_writeback_files (
     original_tags jsonb NOT NULL,
     original_cover text,
     written_tags jsonb NOT NULL DEFAULT '{}',
+    written_metadata text,
     original_observation jsonb NOT NULL,
     written_observation jsonb,
     written_size bigint,

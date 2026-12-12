@@ -3,7 +3,6 @@ package tagwriteback
 import (
 	"context"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -56,27 +55,4 @@ func (service *Service) ReleaseState(ctx context.Context, id string) (ReleaseSta
 	 JOIN tag_writeback_files w ON w.root_id=t.source_root_id AND w.relative_path=t.relative_path
 	 WHERE m.release_id=$1 AND w.state='done'`, id).Scan(&result.RestorableFiles)
 	return result, err
-}
-
-func (service *Service) unverified(ctx context.Context, id string) (map[string][]KeptField, error) {
-	rows, err := service.db.QueryContext(ctx, catalog.WritebackUnverifiedSQL, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := map[string][]KeptField{}
-	for rows.Next() {
-		var track, field string
-		if err := rows.Scan(&track, &field); err != nil {
-			return nil, err
-		}
-		key := trackKeys[field]
-		if track == "" {
-			key = releaseKeys[field]
-		}
-		if key != "" {
-			result[track] = append(result[track], KeptField{Field: key, Reason: "unverified"})
-		}
-	}
-	return result, rows.Err()
 }

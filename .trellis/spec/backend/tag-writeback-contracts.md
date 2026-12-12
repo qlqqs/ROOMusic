@@ -52,7 +52,9 @@
 - 恢复必须沿用同一授权、核对、准备和发布流程，只恢复 `done` 登记。按运行恢复还须核对文件确实属于指定写入运行。多次写入后，恢复目标始终是首次写入前的值。新增键须删除，改过的键和前封面须复原。不得覆盖已与登记不符的键。
 - WAV 必须恢复原始 ID3 和 `LIST/INFO` 块，可还原原 v2.2。MP3、AIFF 和 DSF 由 TagLib 重写时原 v2.2 恢复为 v2.3。恢复不保证整文件字节或时间戳相同。
 - 成功恢复后必须删除文件登记，仅清理不再被引用的原图和元数据块。保留物理基线及必要的 `restored_fields`，仅物理快照一致时还原扫描字段，外改后移除基线。
-- 启动及推进批次前须清理遗留 `writing`。只删除登记的临时文件。目标匹配待发布副本身份和快照时补做改基，并记录已完成字段，续跑不得重复计为已一致。未替换时首次写入回到 `failed`，已有写后观察的回到 `done`。
+- 数据库恢复完成后，转储中 `state='running'` 的标签运行必须改为 `canceled`，原因 `backup_restored`，不得自动续跑；普通进程重启仍按检查点续跑。启动及推进批次前须清理遗留 `writing`。只删除登记的临时文件。目标匹配待发布副本身份和快照时补做改基，并记录已完成字段，续跑不得重复计为已一致；核对分为新快照、旧快照和第三种现场，第三种现场标记 `superseded` 后跳过。
+- 最后一次替换后按目录去重同步并成功后才提交改基、登记和检查点；同步或提交失败时保留 `writing`，由持协调锁的现场对账处理，补偿结果计入运行统计。扫描获得协调锁后须排除尚未对账的已替换文件。
+- FLAC、APE 在准备阶段必须流式比较原件和副本的实际音频负载；`ContentFingerprint` 仍按扫描算法使用。MP3 原快照独立保存已有 APE 和 ID3v1 原始字节，写入只更新命中的键，恢复分别还原尾标签。
 
 ## 6. 后台运行
 
@@ -85,7 +87,7 @@
 | `POST /summary`，传 `{scope}` | 200，写入预估 `releases`、`files`、`changed_files`、`unchanged_files`、`fields`、`skipped` | `summary`、`summary-root`、`summary-filter`、`invalid-scope` |
 | `POST /runs`，传 `{kind, scope, request_key}` | 202 `{run}`，写入与恢复共用 | `start`、`restore`、`already-running`、`no-authorized-root` |
 | `GET /runs/{id}` | 200 `{run}`，等待与失败均为运行状态 | `waiting`、`failed`、`not-found` |
-| `GET /runs/latest` | 200 `{current, last_batch}`，当前运行及最近启动的已结束 `library`、`root` 或 `filter` 运行，空位为 `null` | `latest-empty`、`latest-running`、`latest-batch` |
+| `GET /runs/latest` | 200 `{current, last_batch}`，当前运行及最近启动的已结束 `library`、`root`、`filter` 或其 `scope.type='run'` 的整批恢复运行，空位为 `null` | `latest-empty`、`latest-running`、`latest-batch` |
 | `POST /runs/{id}/cancel` | 200 `{run}` | `cancel` |
 
 | HTTP | 错误码与条件 |

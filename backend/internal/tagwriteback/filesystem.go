@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/third_party/taglib"
 	"golang.org/x/sys/unix"
 )
@@ -137,6 +139,35 @@ func readFront(path string, props taglib.Properties) (picture, error) {
 	return picture{Index: len(props.Images)}, nil
 }
 
+const blobTempPrefix = ".roomusic-blob-"
+
+func (service *Service) removeBlobTemps() error {
+	dir, err := library.OpenMusicDirectory(filepath.Join(service.dataDirectory, library.WritebackCovers), "")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for {
+		names, err := dir.Readdirnames(256)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			if suffix, ok := strings.CutPrefix(name, blobTempPrefix); ok && uuid.Valid(suffix) {
+				if err = unix.Unlinkat(int(dir.Fd()), name, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
+		}
+	}
+}
+
 func (service *Service) storeBlob(data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", nil
@@ -151,23 +182,30 @@ func (service *Service) storeBlob(data []byte) (string, error) {
 		return "", err
 	}
 	defer dir.Close()
-	file, err := regularAt(dir, key, unix.O_WRONLY|unix.O_EXCL|unix.O_CREAT)
-	if errors.Is(err, fs.ErrExist) {
-		_, err = library.ReadWritebackCover(service.dataDirectory, key)
-		return key, err
+	if _, err = library.ReadWritebackCover(service.dataDirectory, key); err == nil {
+		return key, nil
+	} else if errors.Is(err, fs.ErrInvalid) {
+		slog.Warn("标签原值摘要校验失败，使用完整原值重新保存", "digest", key)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
 	}
+	name := blobTempPrefix + uuid.New()
+	file, err := regularAt(dir, name, unix.O_WRONLY|unix.O_EXCL|unix.O_CREAT)
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
+	defer unix.Unlinkat(int(dir.Fd()), name, 0)
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
+	}
+	err = errors.Join(err, file.Close())
+	if err == nil {
+		err = unix.Renameat(int(dir.Fd()), name, int(dir.Fd()), key)
 	}
 	if err == nil {
 		err = dir.Sync()
 	}
 	if err != nil {
-		unix.Unlinkat(int(dir.Fd()), key, 0)
 		return "", err
 	}
 	return key, nil

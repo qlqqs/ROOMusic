@@ -11,22 +11,23 @@ import (
 )
 
 type Run struct {
-	ID             string         `json:"id"`
-	Kind           string         `json:"kind"`
-	Source         string         `json:"source"`
-	Scope          Scope          `json:"scope"`
-	State          string         `json:"state"`
-	Waiting        *string        `json:"waiting"`
-	TotalFiles     int            `json:"total_files"`
-	ProcessedFiles int            `json:"processed_files"`
-	ChangedFiles   int            `json:"changed_files"`
-	UnchangedFiles int            `json:"unchanged_files"`
-	ChangedFields  map[string]int `json:"changed_fields"`
-	Skipped        map[string]int `json:"skipped"`
-	Reason         *string        `json:"reason"`
-	StartedAt      time.Time      `json:"started_at"`
-	FinishedAt     *time.Time     `json:"finished_at"`
-	Restorable     bool           `json:"restorable"`
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Source          string         `json:"source"`
+	Scope           Scope          `json:"scope"`
+	State           string         `json:"state"`
+	Waiting         *string        `json:"waiting"`
+	TotalFiles      int            `json:"total_files"`
+	ProcessedFiles  int            `json:"processed_files"`
+	ChangedFiles    int            `json:"changed_files"`
+	UnchangedFiles  int            `json:"unchanged_files"`
+	ChangedFields   map[string]int `json:"changed_fields"`
+	Skipped         map[string]int `json:"skipped"`
+	Reason          *string        `json:"reason"`
+	StartedAt       time.Time      `json:"started_at"`
+	FinishedAt      *time.Time     `json:"finished_at"`
+	Restorable      bool           `json:"restorable"`
+	RestorableFiles int            `json:"restorable_files"`
 }
 
 type Latest struct {
@@ -35,12 +36,13 @@ type Latest struct {
 }
 
 const runColumns = `id,kind,source,scope,state,waiting,total_files,processed_files,changed_files,unchanged_files,
- changed_fields,skipped,reason,started_at,finished_at,kind='write' AND restorable_files>0 AS restorable`
+ changed_fields,skipped,reason,started_at,finished_at,kind='write' AND restorable_files>0 AS restorable,
+ CASE WHEN kind='write' THEN restorable_files ELSE 0 END AS restorable_files`
 
 func readRun(row interface{ Scan(...any) error }) (*Run, error) {
 	var run Run
 	var scope, fields, skipped []byte
-	if err := row.Scan(&run.ID, &run.Kind, &run.Source, &scope, &run.State, &run.Waiting, &run.TotalFiles, &run.ProcessedFiles, &run.ChangedFiles, &run.UnchangedFiles, &fields, &skipped, &run.Reason, &run.StartedAt, &run.FinishedAt, &run.Restorable); err != nil {
+	if err := row.Scan(&run.ID, &run.Kind, &run.Source, &scope, &run.State, &run.Waiting, &run.TotalFiles, &run.ProcessedFiles, &run.ChangedFiles, &run.UnchangedFiles, &fields, &skipped, &run.Reason, &run.StartedAt, &run.FinishedAt, &run.Restorable, &run.RestorableFiles); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(scope, &run.Scope); err != nil {
@@ -65,7 +67,10 @@ func (runner *Runner) Get(ctx context.Context, id string) (*Run, error) {
 func (runner *Runner) Latest(ctx context.Context) (Latest, error) {
 	var result Latest
 	rows, err := runner.service.db.QueryContext(ctx, `SELECT `+runColumns+` FROM tag_writeback_runs WHERE state='running'
-	 UNION ALL (SELECT `+runColumns+` FROM tag_writeback_runs WHERE state<>'running' AND scope->>'type' IN ('library','root','filter') ORDER BY started_at DESC,id DESC LIMIT 1)`)
+	 UNION ALL (SELECT `+runColumns+` FROM tag_writeback_runs batch WHERE state<>'running' AND scope->>'type' IN ('library','root','filter','run') AND (scope->>'type'<>'run'
+	 OR (scope->>'type'='run' AND kind='restore' AND EXISTS (SELECT FROM tag_writeback_runs origin
+	 WHERE origin.id=(batch.scope->>'run_id')::uuid AND origin.kind='write' AND origin.scope->>'type' IN ('library','root','filter'))))
+	 ORDER BY started_at DESC,id DESC LIMIT 1)`)
 	if err != nil {
 		return result, err
 	}

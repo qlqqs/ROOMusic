@@ -53,6 +53,7 @@ func (audio scanAudio) deferred() bool {
 
 type scanPipeline struct {
 	writebackPage              map[string]observationPair
+	writebackChanges           []string
 	ctx                        context.Context
 	service                    *Service
 	executor                   scanExecutor
@@ -344,6 +345,11 @@ func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) erro
 		audio.err = previous
 		audio.cached = false
 	}
+	if audio.writebacks != nil && audio.prepared && !audio.cached && audio.err == nil {
+		if err := pipeline.recognizeWriteback(audio); err != nil {
+			return err
+		}
+	}
 	incomplete := errors.Is(audio.err, parser.ErrIncompleteFile)
 	if incomplete && previous == nil {
 		if err := pipeline.diagnose(audio.relative, "incomplete_file", incompleteFileMessage); err != nil {
@@ -374,11 +380,6 @@ func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) erro
 		}
 	}
 	if audio.waitUntil.IsZero() {
-		if audio.writebacks != nil && audio.prepared && !audio.cached && audio.err == nil {
-			if err := pipeline.recognizeWriteback(audio); err != nil {
-				return err
-			}
-		}
 		pipeline.cache.applyAudio(pipeline.ctx, *audio)
 	}
 	delete(pipeline.pending, audio.relative)

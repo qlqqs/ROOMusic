@@ -19,6 +19,17 @@ type apev2Location struct {
 	count               uint32
 }
 
+func MPEGTagOffsets(reader io.ReaderAt, size int64) (int64, int64, error) {
+	location, start, present, err := locateAPEv2(reader, size)
+	if !present || err != nil {
+		return start, start, err
+	}
+	if location.bodySize > maxAPEv2Body {
+		return 0, 0, fmt.Errorf("APE tag too large")
+	}
+	return start, location.bodyStart + location.bodySize + 32, nil
+}
+
 // locateAPEv2 同时返回标签之前的边界，供旧版 APE 指纹排除尾部标签。
 // 不可信的长度不能用于裁剪音频；标签体是否合法由 readAPEv2 独立检查。
 func locateAPEv2(reader io.ReaderAt, size int64) (apev2Location, int64, bool, error) {

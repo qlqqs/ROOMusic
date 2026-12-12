@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+
+	"github.com/qlqq/roomusic/backend/internal/library/parser"
 )
 
 type riffChunk struct {
@@ -83,7 +85,11 @@ func singleValueID3(file *os.File, format string, size int64) (bool, error) {
 }
 
 func waveMetadata(file *os.File, size int64) ([]byte, error) {
-	list, err := chunks(file, size, binary.LittleEndian)
+	return riffMetadata(file, size, binary.LittleEndian)
+}
+
+func riffMetadata(file *os.File, size int64, order binary.ByteOrder) ([]byte, error) {
+	list, err := chunks(file, size, order)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +108,62 @@ func waveMetadata(file *os.File, size int64) ([]byte, error) {
 		}
 	}
 	return data, nil
+}
+
+func metadataDigest(file *os.File, format string, size int64) (string, error) {
+	var data []byte
+	var err error
+	switch format {
+	case "wav":
+		data, err = waveMetadata(file, size)
+	case "aiff":
+		data, err = riffMetadata(file, size, binary.BigEndian)
+	case "mpeg":
+		start, _, offsetErr := parser.MPEGTagOffsets(file, size)
+		if offsetErr != nil {
+			return "", offsetErr
+		}
+		data = make([]byte, size-start)
+		_, err = file.ReadAt(data, start)
+	default:
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return digest(data), nil
+}
+
+func (original *snapshot) captureTails(file *os.File, size int64) error {
+	start, footer, err := parser.MPEGTagOffsets(file, size)
+	if err != nil {
+		return err
+	}
+	original.APE = make([]byte, footer-start)
+	original.ID3v1 = make([]byte, size-footer)
+	if _, err = file.ReadAt(original.APE, start); err != nil {
+		return err
+	}
+	_, err = file.ReadAt(original.ID3v1, footer)
+	return err
+}
+
+func (original *snapshot) restoreTails(file *os.File) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	start, _, err := parser.MPEGTagOffsets(file, info.Size())
+	if err != nil {
+		return err
+	}
+	for _, data := range [][]byte{original.APE, original.ID3v1} {
+		if _, err = file.WriteAt(data, start); err != nil {
+			return err
+		}
+		start += int64(len(data))
+	}
+	return file.Truncate(start)
 }
 
 func restoreWave(file *os.File, size int64, data []byte) error {

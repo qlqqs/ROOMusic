@@ -13,6 +13,7 @@
       "processed_files": 13,
       "reason": null,
       "restorable": true,
+      "restorable_files": 1,
       "scope": {
         "type": "library"
       },

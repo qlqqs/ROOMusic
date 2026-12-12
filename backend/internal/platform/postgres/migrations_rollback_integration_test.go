@@ -28,8 +28,8 @@ var rollbackFixtures = map[int64]string{
  ALTER TABLE library_roots ENABLE TRIGGER catalog_read_update;
  INSERT INTO tag_writeback_runs(id,kind,source,requested_by,request_key,scope,state)
  SELECT gen_random_uuid(),'write','ui',id,gen_random_uuid(),'{}','succeeded' FROM users WHERE username='writeback-rollback';
- INSERT INTO tag_writeback_files(root_id,relative_path,track_ids,run_ids,state,original_tags,original_observation,written_tags,content_fingerprint)
- SELECT source_root_id,relative_path,ARRAY[t.id],ARRAY[r.id],'done','{}','{}','{"TITLE":["新标题"]}','synthetic'
+ INSERT INTO tag_writeback_files(root_id,relative_path,track_ids,run_ids,state,original_tags,original_observation,written_tags,content_fingerprint,written_metadata)
+ SELECT source_root_id,relative_path,ARRAY[t.id],ARRAY[r.id],'done','{}','{}','{"TITLE":["新标题"]}','synthetic',repeat('a',64)
  FROM tracks t CROSS JOIN tag_writeback_runs r;
  INSERT INTO tag_writeback_baselines(root_id,relative_path,original_size,original_ns,original_modified_at,physical_size,physical_ns,physical_modified_at)
  SELECT root_id,relative_path,100,1,now(),200,2,now() FROM tag_writeback_files;`,

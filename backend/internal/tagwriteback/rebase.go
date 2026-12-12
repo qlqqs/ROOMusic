@@ -35,7 +35,7 @@ func rebase(ctx context.Context, tx *sql.Tx, files []replacement) error {
 	}
 	query := replacementRows + `, original AS MATERIALIZED (
  SELECT t.id,t.content_fingerprint,t.cue_index_frames,t.cue_end_frames,f.* FROM files f JOIN tracks t ON t.id=f.track
- WHERE t.source_root_id=f.root AND t.relative_path=f.path AND (t.source_size,t.source_modified_at)=(f.old_size,f.old_time)),`
+ WHERE t.source_root_id=f.root AND t.relative_path=f.path AND (t.source_size,t.source_modified_at) IN ((f.old_size,f.old_time),(f.size,f.modified))),`
 	for _, table := range []string{"track_analyses", "track_embeddings", "track_acoustic_fingerprints"} {
 		query += ` updated_` + table + ` AS (UPDATE ` + table + ` a SET source_size=f.size,source_modified_at=f.modified FROM original f
  WHERE a.track_id=f.id AND (a.source_size,a.source_modified_at,a.content_fingerprint,a.cue_index_frames,a.cue_end_frames)
@@ -54,7 +54,7 @@ func rebase(ctx context.Context, tx *sql.Tx, files []replacement) error {
  physical_modified_at=excluded.physical_modified_at,restored_fields=excluded.restored_fields),
  restored AS (DELETE FROM tag_writeback_files w USING original f WHERE w.root_id=f.root AND w.relative_path=f.path AND f.restore),
  completed AS (UPDATE tag_writeback_files w SET state='done',updated_at=now(),pending=NULL,
- written_size=f.size,written_modified_at=f.modified,written_tags=w.pending->'Written',written_observation=w.pending->'Observation',
+ written_size=f.size,written_modified_at=f.modified,written_tags=w.pending->'Written',written_observation=w.pending->'Observation',written_metadata=nullif(w.pending->>'Metadata',''),
  run_ids=CASE WHEN f.run_id='' OR nullif(f.run_id,'')::uuid=ANY(w.run_ids) THEN w.run_ids ELSE array_append(w.run_ids,f.run_id::uuid) END
  FROM original f WHERE w.root_id=f.root AND w.relative_path=f.path AND NOT f.restore)
  UPDATE tracks t SET source_size=f.size,source_modified_at=f.modified FROM original f WHERE t.id=f.id`

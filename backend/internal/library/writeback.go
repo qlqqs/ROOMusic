@@ -206,7 +206,8 @@ func (pipeline *scanPipeline) recognizeWriteback(audio *scanAudio) error {
 		if !matched {
 			matched, err = pipeline.root.matchesWrittenTags(audio, pair.tags)
 			if err != nil {
-				return err
+				audio.err = fmt.Errorf("%w: %w", parser.ErrIncompleteFile, err)
+				return nil
 			}
 		}
 		if matched {
@@ -219,9 +220,23 @@ func (pipeline *scanPipeline) recognizeWriteback(audio *scanAudio) error {
 			return nil
 		}
 	}
+	delete(audio.writebacks.files, audio.relative)
+	delete(pipeline.writebackPage, audio.relative)
+	pipeline.writebackChanges = append(pipeline.writebackChanges, audio.relative)
+	if len(pipeline.writebackChanges) >= 64 {
+		return pipeline.flushWritebackChanges()
+	}
+	return nil
+}
+
+func (pipeline *scanPipeline) flushWritebackChanges() error {
+	if len(pipeline.writebackChanges) == 0 {
+		return nil
+	}
 	_, err := pipeline.executor.ExecContext(pipeline.ctx, `WITH changed AS (
-	 UPDATE tag_writeback_files SET state='superseded',updated_at=now() WHERE root_id=$1 AND relative_path=$2 AND state IN ('done','writing'))
-	 DELETE FROM tag_writeback_baselines WHERE root_id=$1 AND relative_path=$2`, pipeline.root.ID, audio.relative)
+	 UPDATE tag_writeback_files SET state='superseded',updated_at=now() WHERE root_id=$1 AND relative_path=ANY($2::text[]) AND state IN ('done','writing'))
+	 DELETE FROM tag_writeback_baselines WHERE root_id=$1 AND relative_path=ANY($2::text[])`, pipeline.root.ID, pipeline.writebackChanges)
+	pipeline.writebackChanges = pipeline.writebackChanges[:0]
 	return err
 }
 
@@ -247,25 +262,31 @@ func (root registeredRoot) matchesWrittenTags(audio *scanAudio, data []byte) (bo
 		return false, err
 	}
 	if !os.SameFile(info, audio.info) || !info.Mode().IsRegular() || info.Size() != audio.info.Size() || !info.ModTime().Equal(audio.info.ModTime()) {
-		return false, nil
+		return false, fs.ErrInvalid
 	}
 	path := fmt.Sprintf("/proc/self/fd/%d", fd)
 	actual, err := taglib.ReadTags(path)
 	if err != nil {
-		return false, nil
+		return false, err
 	}
 	if _, ok := written["ARTWORK"]; ok {
 		properties, err := taglib.ReadProperties(path)
 		if err != nil {
-			return false, nil
+			return false, err
 		}
 		if index := FrontCoverIndex(properties); index < len(properties.Images) {
 			image, err := taglib.ReadImageOptions(path, index)
 			if err != nil {
-				return false, nil
+				return false, err
+			}
+			if len(image) == 0 {
+				return false, fs.ErrInvalid
 			}
 			actual["ARTWORK"] = []string{fmt.Sprintf("%x", sha256.Sum256(image))}
 		}
+	}
+	if err = checkReadTime(audio.path, info); err != nil {
+		return false, err
 	}
 	for key, value := range written {
 		if !slices.Equal(actual[key], value) {

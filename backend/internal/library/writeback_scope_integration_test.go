@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -86,9 +87,23 @@ func TestPostgreSQLTagWritebackDirectoryScope(t *testing.T) {
 	check(err)
 	var ids string
 	check(db.QueryRowContext(ctx, `SELECT string_agg(id::text,',') FROM releases`).Scan(&ids))
-	result, err := tagwriteback.New(db, data).WriteBatch(ctx, tagwriteback.BatchRequest{ReleaseIDs: strings.Split(ids, ","), RunID: uuid.New(), Limit: 10})
+	actor := uuid.New()
+	_, err = db.ExecContext(ctx, `INSERT INTO users(id,username,password_hash,role) VALUES($1,'synthetic','synthetic','admin')`, actor)
 	check(err)
-	if result.Summary.ChangedFiles != 3 {
+	runner := tagwriteback.NewRunner(tagwriteback.New(db, data))
+	result, err := runner.Start(ctx, actor, uuid.New(), "ui", "write", tagwriteback.Scope{Type: "releases", ReleaseIDs: strings.Split(ids, ",")})
+	check(err)
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go runner.Run(runCtx)
+	deadline := time.Now().Add(10 * time.Second)
+	for result.State == "running" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		result, err = runner.Get(ctx, result.ID)
+		check(err)
+	}
+	stop()
+	if result.State != "succeeded" || result.ChangedFiles != 3 {
 		t.Fatalf("未写入三个目录 %+v", result)
 	}
 	check(taglib.WriteTags(filepath.Join(dir, "B", "01.flac"), map[string][]string{"ALBUM": {"External edit"}}, 0))

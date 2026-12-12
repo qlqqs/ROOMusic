@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -21,8 +22,8 @@ var (
 	errSourceChanged = errors.New("音频文件已变化")
 )
 
-type BatchRequest struct {
-	// 运行开始时固定发行顺序。按运行恢复时先用 RestoreReleaseIDs 取范围，再原样持久化。
+type batchRequest struct {
+	// 运行开始时固定发行顺序。按运行恢复时先用 restoreReleaseIDs 取范围，再原样持久化。
 	ReleaseIDs   []string
 	RootID       string
 	MaxBytes     int64
@@ -30,22 +31,22 @@ type BatchRequest struct {
 	RestoreRunID string
 	Cursor       int64
 	Limit        int
-	Checkpoint   func(context.Context, *sql.Tx, BatchResult) error
+	Checkpoint   func(context.Context, *sql.Tx, batchResult) error
 	recovered    map[string][]string
 }
 
-type BatchResult struct {
+type batchResult struct {
 	Files   []File  `json:"files"`
 	Summary Summary `json:"summary"`
 	Next    int64   `json:"next"`
 	Done    bool    `json:"done"`
 }
 
-func (service *Service) WriteBatch(ctx context.Context, request BatchRequest) (BatchResult, error) {
+func (service *Service) writeBatch(ctx context.Context, request batchRequest) (batchResult, error) {
 	return service.batch(ctx, request, false)
 }
 
-func (service *Service) RestoreBatch(ctx context.Context, request BatchRequest) (BatchResult, error) {
+func (service *Service) restoreBatch(ctx context.Context, request batchRequest) (batchResult, error) {
 	return service.batch(ctx, request, true)
 }
 
@@ -87,8 +88,8 @@ func guard(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func (service *Service) batch(ctx context.Context, request BatchRequest, restore bool) (BatchResult, error) {
-	var result BatchResult
+func (service *Service) batch(ctx context.Context, request batchRequest, restore bool) (batchResult, error) {
+	var result batchResult
 	if request.Limit <= 0 || request.Cursor < 0 || request.RunID != "" && !uuid.Valid(request.RunID) || request.RestoreRunID != "" && (!restore || !uuid.Valid(request.RestoreRunID)) {
 		return result, fs.ErrInvalid
 	}
@@ -110,6 +111,11 @@ func (service *Service) batch(ctx context.Context, request BatchRequest, restore
 	if err != nil {
 		return result, err
 	}
+	prior, err := service.priorFiles(ctx, items)
+	if err != nil {
+		return result, err
+	}
+	var conflicts []fileKey
 	var prepared []*preparedFile
 	defer func() {
 		for _, file := range prepared {
@@ -141,26 +147,39 @@ func (service *Service) batch(ctx context.Context, request BatchRequest, restore
 			continue
 		}
 		file := &preparedFile{item: item, opened: opened, pending: pending{Restore: restore, RunID: request.RunID}}
-		if registerErr := service.register(ctx, file); registerErr != nil {
+		if registerErr := service.snapshotFile(ctx, file, prior[item.key()]); registerErr != nil {
 			opened.close()
 			if errors.Is(registerErr, errSuperseded) {
 				item.Reason = "superseded"
-			} else if errors.Is(registerErr, ErrBusy) {
-				err = registerErr
-				break
+				conflicts = append(conflicts, item.key())
 			} else {
 				item.Reason = "write_failed"
 			}
 			continue
 		}
 		prepared = append(prepared, file)
-		if copyErr := service.prepareCopy(ctx, file); copyErr != nil {
-			item.Reason = "write_failed"
-		}
 		opened.front.data = nil
+	}
+	if err == nil {
+		err = supersede(ctx, service.db, conflicts)
+	}
+	if err == nil {
+		err = service.registerFiles(ctx, prepared)
+	}
+	for _, file := range prepared {
+		if err != nil {
+			break
+		}
+		opened := file.opened
+		if copyErr := service.prepareCopy(ctx, file); copyErr != nil {
+			file.item.Reason = "write_failed"
+		}
 		opened.newCover = nil
 		opened.current, file.original.Tags, file.original.Front.data = nil, nil, nil
-		file.pending.Observation, file.pending.Written = nil, nil
+		file.observation = nil
+	}
+	if err == nil {
+		err = service.saveCopies(ctx, prepared)
 	}
 	if err == nil {
 		err = service.publish(ctx, items, prepared, request, &result)
@@ -175,23 +194,21 @@ func (service *Service) batch(ctx context.Context, request BatchRequest, restore
 			} else {
 				abandoned = append(abandoned, file.pending.Temp)
 			}
-		} else {
-			err = errors.Join(err, file.opened.dir.Sync())
 		}
 	}
 	if len(abandoned) > 0 {
-		err = errors.Join(err, service.abandon(cleanupCtx, abandoned))
+		err = errors.Join(err, abandon(cleanupCtx, service.db, abandoned))
 	}
 	if err == nil {
 		err = service.discardCovers(cleanupCtx, prepared)
 	}
 	if err != nil {
-		return BatchResult{}, err
+		return batchResult{}, err
 	}
 	return result, nil
 }
 
-func (service *Service) page(ctx context.Context, request BatchRequest, restore bool, result *BatchResult) ([]source, error) {
+func (service *Service) page(ctx context.Context, request batchRequest, restore bool, result *batchResult) ([]source, error) {
 	// 高 32 位定位发行，低 32 位是该发行内的文件序号。恢复删除登记不会使游标前移。
 	index, offset := int(request.Cursor>>32), int(uint32(request.Cursor))
 	if request.RestoreRunID != "" && len(request.ReleaseIDs) == 0 {
@@ -202,7 +219,9 @@ func (service *Service) page(ctx context.Context, request BatchRequest, restore 
 	writable := map[string]bool{}
 	for index < len(request.ReleaseIDs) && len(items) < request.Limit {
 		limit := request.Limit - len(items)
-		page, err := plans(ctx, service.db, request.ReleaseIDs[index], request.RootID, offset, limit+1, writable, restore)
+		end := min(index+limit, len(request.ReleaseIDs))
+		ids := request.ReleaseIDs[index:end]
+		page, err := plans(ctx, service.db, ids, request.RootID, offset, limit+1, writable, restore)
 		if err != nil {
 			return nil, err
 		}
@@ -215,11 +234,20 @@ func (service *Service) page(ctx context.Context, request BatchRequest, restore 
 		}
 		if len(page) > limit {
 			items = append(items, page[:limit]...)
-			offset += limit
+			next := page[limit].ReleaseID
+			if next != ids[0] {
+				offset = 0
+				index += slices.Index(ids, next)
+			}
+			for _, item := range page[:limit] {
+				if item.ReleaseID == next {
+					offset++
+				}
+			}
 			break
 		}
 		items = append(items, page...)
-		index++
+		index = end
 		offset = 0
 	}
 	result.Next = int64(index)<<32 | int64(offset)
@@ -252,7 +280,19 @@ func (service *Service) page(ctx context.Context, request BatchRequest, restore 
 	return items, rows.Err()
 }
 
-func (service *Service) publish(ctx context.Context, items []source, prepared []*preparedFile, request BatchRequest, result *BatchResult) error {
+func (service *Service) publish(ctx context.Context, items []source, prepared []*preparedFile, request batchRequest, result *batchResult) (err error) {
+	release, locked, err := library.TryLockScanSession(ctx, service.connection)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return busyReason("scan_running")
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, release(unlockCtx))
+	}()
 	tx, err := service.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -321,23 +361,68 @@ func (service *Service) publish(ctx context.Context, items []source, prepared []
 		}
 		files = append(files, file.replacement())
 	}
-	if err = rebase(ctx, tx, files); err != nil {
+	if err = syncPublished(prepared); err != nil {
 		return err
 	}
 	for _, item := range items {
 		result.Files = append(result.Files, item.File)
 	}
 	result.Summary = tally(result.Files)
-	if request.Checkpoint != nil {
-		if err = request.Checkpoint(ctx, tx, *result); err != nil {
-			return err
-		}
+	err = rebase(ctx, tx, files)
+	if err == nil && request.Checkpoint != nil {
+		err = request.Checkpoint(ctx, tx, *result)
 	}
-	return tx.Commit()
+	if err == nil {
+		err = tx.Commit()
+	} else {
+		tx.Rollback()
+	}
+	if err != nil && len(files) > 0 {
+		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		err = errors.Join(err, service.cleanupPending(recoveryCtx))
+	}
+	return err
 }
 
-func (service *Service) abandon(ctx context.Context, names []string) error {
-	_, err := service.db.ExecContext(ctx, `UPDATE tag_writeback_files SET state=CASE WHEN written_observation IS NULL THEN 'failed' ELSE 'done' END,
+func syncPublished(files []*preparedFile) error {
+	synced := map[string]bool{}
+	for _, file := range files {
+		if !file.published {
+			continue
+		}
+		directory := filepath.Dir(file.item.RelativePath)
+		key := filepath.Join(file.item.base, directory)
+		if synced[key] {
+			continue
+		}
+		if file.opened != nil {
+			if err := file.opened.dir.Sync(); err != nil {
+				return err
+			}
+		} else {
+			dir, err := library.OpenMusicDirectory(file.item.base, directory)
+			if err != nil {
+				return err
+			}
+			if err = errors.Join(dir.Sync(), dir.Close()); err != nil {
+				return err
+			}
+		}
+		synced[key] = true
+	}
+	return nil
+}
+
+type executor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func abandon(ctx context.Context, db executor, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `UPDATE tag_writeback_files SET state=CASE WHEN written_observation IS NULL THEN 'failed' ELSE 'done' END,
 	 pending=NULL,updated_at=now() WHERE state='writing' AND pending->>'Temp'=ANY($1::text[])`, names)
 	return err
 }

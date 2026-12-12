@@ -28,6 +28,7 @@ type database interface {
 type Service struct {
 	db            database
 	pool          *sql.DB
+	connection    *sql.Conn
 	dataDirectory string
 	fileIDKeys    func() map[string][]string
 }
@@ -107,111 +108,78 @@ func tally(files []File) Summary {
 
 type source struct {
 	File
-	base, status, fingerprint, state string
-	enabled, present, cue            bool
-	size                             int64
-	modified                         time.Time
-	desired                          tags
-	trackTags                        tags
+	base, fingerprint, state string
+	size                     int64
+	modified                 time.Time
+	desired, trackTags       tags
 }
 
-func sources(ctx context.Context, db catalog.Queryer, releaseID, rootID string, cursor, limit int) ([]source, error) {
-	query := `WITH targets AS (SELECT m.release_id,t.id,t.position,m.position AS disc,t.source_root_id,coalesce(t.cue_parent_relative_path,t.relative_path) AS path,
-	 t.source_status='present' AS present,t.source_size,t.source_modified_at,t.content_fingerprint,
-	 bool_or(t.source_kind='cue_virtual' OR t.cue_parent_relative_path IS NOT NULL) OVER (PARTITION BY m.release_id) AS cue
-	 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=$1),
-	 files AS (SELECT DISTINCT ON (release_id,source_root_id,path) * FROM targets ORDER BY release_id,source_root_id,path,present DESC,id)
-	 SELECT f.release_id::text,f.id::text,r.id::text,f.path,r.path,r.status,r.tag_writeback_enabled,f.present,f.cue,
-	 coalesce(f.source_size,-1),coalesce(f.source_modified_at,'epoch'),coalesce(f.content_fingerprint,''),coalesce(w.state,''),f.position,f.disc
-	 FROM files f JOIN library_roots r ON r.id=f.source_root_id
-	 LEFT JOIN tag_writeback_files w ON w.root_id=r.id AND w.relative_path=f.path
-	 WHERE ($4::uuid IS NULL OR r.id=$4)
-	 ORDER BY f.release_id,r.id,f.path COLLATE "C" OFFSET $2 LIMIT NULLIF($3,0)`
+func plans(ctx context.Context, db catalog.Queryer, ids []string, rootID string, cursor, limit int, writable map[string]bool, restore bool) ([]source, error) {
 	var root any
 	if rootID != "" {
 		root = rootID
 	}
-	rows, err := db.QueryContext(ctx, query, releaseID, cursor, limit, root)
+	rows, err := db.QueryContext(ctx, catalog.WritebackSourcesSQL, ids, cursor, limit, root)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var result []source
+	var items []source
+	var selected []string
 	for rows.Next() {
 		var item source
-		if err := rows.Scan(&item.ReleaseID, &item.TrackID, &item.RootID, &item.RelativePath, &item.base, &item.status, &item.enabled, &item.present, &item.cue, &item.size, &item.modified, &item.fingerprint, &item.state, &item.TrackNumber, &item.DiscNumber); err != nil {
+		if err := rows.Scan(&item.ReleaseID, &item.TrackID, &item.RootID, &item.RelativePath, &item.base, &item.Reason, &item.size, &item.modified, &item.fingerprint, &item.state, &item.TrackNumber, &item.DiscNumber); err != nil {
 			return nil, err
 		}
-		item.Changes = []Change{}
+		item.Changes, item.Kept = []Change{}, []KeptField{}
 		item.RootName = filepath.Base(item.base)
-		result = append(result, item)
+		if item.Reason == "" && restore && item.state != "done" {
+			item.Reason = "not_written"
+		}
+		if item.Reason == "" {
+			if _, known := writable[item.RootID]; !known {
+				writable[item.RootID], _, _ = library.ProbeTarget(item.base)
+			}
+			if !writable[item.RootID] {
+				item.Reason = "root_unwritable"
+			} else if !restore && (len(selected) == 0 || selected[len(selected)-1] != item.ReleaseID) {
+				selected = append(selected, item.ReleaseID)
+			}
+		}
+		items = append(items, item)
 	}
-	return result, rows.Err()
-}
-
-func plans(ctx context.Context, db catalog.Queryer, releaseID, rootID string, cursor, limit int, writable map[string]bool, restore bool) ([]source, error) {
-	items, err := sources(ctx, db, releaseID, rootID, cursor, limit)
+	if err := rows.Err(); err != nil || len(selected) == 0 {
+		return items, err
+	}
+	values, kept, err := effectiveTags(ctx, db, selected)
 	if err != nil {
 		return nil, err
 	}
-	var values map[string]tags
 	for index := range items {
 		item := &items[index]
-		switch {
-		case item.cue:
-			item.Reason = "cue_release"
-		case item.status != "active" || !item.enabled:
-			item.Reason = "root_not_authorized"
-		case item.state == "superseded":
-			item.Reason = "superseded"
-		case item.state == "writing":
-			item.Reason = "write_pending"
-		case !item.present:
-			item.Reason = "file_missing"
-		case restore && item.state != "done":
-			item.Reason = "not_written"
+		if item.Reason == "" {
+			item.desired = tags{}
+			maps.Copy(item.desired, values[item.ReleaseID])
+			item.trackTags = values[item.TrackID]
+			maps.Copy(item.desired, item.trackTags)
+			item.Kept = append(item.Kept, kept[item.ReleaseID]...)
+			item.Kept = append(item.Kept, kept[item.TrackID]...)
 		}
-		if item.Reason != "" {
-			continue
-		}
-		if _, known := writable[item.RootID]; !known {
-			writable[item.RootID], _, _ = library.ProbeTarget(item.base)
-		}
-		if !writable[item.RootID] {
-			item.Reason = "root_unwritable"
-			continue
-		}
-		if restore {
-			continue
-		}
-		if values == nil {
-			values, err = effectiveTags(ctx, db, releaseID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		item.desired = maps.Clone(values[""])
-		item.trackTags = values[item.TrackID]
-		maps.Copy(item.desired, item.trackTags)
 	}
 	return items, nil
 }
 
 func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (Preview, error) {
 	result := Preview{ReleaseID: releaseID, Files: []File{}}
-	items, err := plans(ctx, service.db, releaseID, "", 0, 0, map[string]bool{}, false)
+	items, err := plans(ctx, service.db, []string{releaseID}, "", 0, 0, map[string]bool{}, false)
 	if err != nil {
 		return result, err
 	}
 	if len(items) == 0 {
 		return result, sql.ErrNoRows
 	}
-	kept, err := service.unverified(ctx, releaseID)
-	if err != nil {
-		return result, err
-	}
 	for _, item := range items {
-		item.AlbumChanges, item.TrackChanges, item.Kept = []Change{}, []Change{}, []KeptField{}
+		item.AlbumChanges, item.TrackChanges = []Change{}, []Change{}
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
@@ -221,8 +189,6 @@ func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (P
 				opened.close()
 			}
 			item.Reason = reason
-			item.Kept = append(item.Kept, kept[""]...)
-			item.Kept = append(item.Kept, kept[item.TrackID]...)
 			for _, change := range item.Changes {
 				if _, ok := item.trackTags[change.Field]; ok {
 					item.TrackChanges = append(item.TrackChanges, change)
@@ -238,10 +204,6 @@ func (service *Service) PreviewRelease(ctx context.Context, releaseID string) (P
 		result.Reason = result.Files[0].Reason
 	}
 	return result, nil
-}
-
-func (service *Service) Summarize(ctx context.Context, ids []string) (Summary, error) {
-	return service.summarize(ctx, ids, "")
 }
 
 func (service *Service) summarize(ctx context.Context, ids []string, rootID string) (Summary, error) {
@@ -289,7 +251,7 @@ func (service *Service) HasWritten(ctx context.Context, releaseID string) (bool,
 	return exists, err
 }
 
-func (service *Service) RestoreReleaseIDs(ctx context.Context, runID string) ([]string, error) {
+func (service *Service) restoreReleaseIDs(ctx context.Context, runID string) ([]string, error) {
 	rows, err := service.db.QueryContext(ctx, `SELECT DISTINCT m.release_id::text FROM tag_writeback_files w
 	 JOIN tracks t ON t.source_root_id=w.root_id AND t.relative_path=w.relative_path JOIN media m ON m.id=t.medium_id
 	 WHERE w.run_ids @> ARRAY[$1::uuid] ORDER BY 1`, runID)

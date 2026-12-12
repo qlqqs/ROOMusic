@@ -2,7 +2,6 @@ package tagwriteback
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -19,9 +18,10 @@ import (
 )
 
 type snapshot struct {
-	Tags  tags
-	Front picture
-	Wave  string
+	Tags       tags
+	Front      picture
+	Wave       string
+	APE, ID3v1 []byte
 }
 
 type pending struct {
@@ -34,15 +34,17 @@ type pending struct {
 	Written        tags
 	ChangedFields  []string
 	Observation    map[string]any
+	Metadata       string
 }
 
 type preparedFile struct {
-	item      *source
-	opened    *openedFile
-	original  snapshot
-	cover     string
-	pending   pending
-	published bool
+	item        *source
+	opened      *openedFile
+	original    snapshot
+	cover       string
+	pending     pending
+	published   bool
+	observation map[string]any
 }
 
 func (prepared *preparedFile) close() {
@@ -60,15 +62,13 @@ func (prepared *preparedFile) unlink() error {
 	return err
 }
 
-func (service *Service) originalObservation(ctx context.Context, prepared *preparedFile) (map[string]any, error) {
+func (service *Service) originalObservation(prepared *preparedFile, raw []byte) (map[string]any, error) {
 	item, opened := prepared.item, prepared.opened
-	var raw []byte
-	err := service.db.QueryRowContext(ctx, `SELECT observation FROM library_parse_cache WHERE root_id=$1 AND relative_path=$2
-	 AND source_size=$3 AND source_modified_at=$4`, item.RootID, item.RelativePath, item.size, item.modified).Scan(&raw)
+	var err error
 	var observation parser.AudioObservation
-	if errors.Is(err, sql.ErrNoRows) {
+	if raw == nil {
 		observation, err = service.parse(opened.file, item.RelativePath)
-	} else if err == nil {
+	} else {
 		err = json.Unmarshal(raw, &observation)
 	}
 	if err != nil {
@@ -92,7 +92,7 @@ func (service *Service) originalObservation(ctx context.Context, prepared *prepa
 	return library.WritebackObservation(observation)
 }
 
-func (service *Service) register(ctx context.Context, prepared *preparedFile) error {
+func (service *Service) snapshotFile(ctx context.Context, prepared *preparedFile, prior priorFile) error {
 	item, opened := prepared.item, prepared.opened
 	job := &prepared.pending
 	job.Temp = ".roomusic-tagwrite-" + uuid.New()
@@ -105,16 +105,18 @@ func (service *Service) register(ctx context.Context, prepared *preparedFile) er
 		item.fingerprint = fingerprint
 	}
 	if item.state == "done" {
-		var raw, previous []byte
-		err := service.db.QueryRowContext(ctx, `SELECT original_tags,written_tags,coalesce(original_cover,'') FROM tag_writeback_files
-		 WHERE root_id=$1 AND relative_path=$2 AND state='done' AND content_fingerprint=$3`, item.RootID, item.RelativePath, item.fingerprint).Scan(&raw, &previous, &prepared.cover)
+		metadata, err := metadataDigest(opened.file, opened.format, item.size)
 		if err != nil {
 			return err
 		}
-		if err = json.Unmarshal(raw, &prepared.original); err != nil {
+		if prior.fingerprint != item.fingerprint || metadata != prior.metadata {
+			return errSuperseded
+		}
+		prepared.cover = prior.cover
+		if err = json.Unmarshal(prior.original, &prepared.original); err != nil {
 			return err
 		}
-		if err = json.Unmarshal(previous, &job.Written); err != nil {
+		if err = json.Unmarshal(prior.written, &job.Written); err != nil {
 			return err
 		}
 		if len(differences(opened.current, job.Written)) != 0 {
@@ -136,18 +138,19 @@ func (service *Service) register(ctx context.Context, prepared *preparedFile) er
 		for _, change := range item.Changes {
 			job.Written[change.Field] = change.After
 		}
-		result, err := service.db.ExecContext(ctx, `UPDATE tag_writeback_files SET state='writing',pending=$3,updated_at=now()
-		 WHERE root_id=$1 AND relative_path=$2 AND state='done'`, item.RootID, item.RelativePath, job)
-		if err != nil {
-			return err
-		}
-		return requireOne(result)
+		return nil
 	}
-	observation, err := service.originalObservation(ctx, prepared)
+	observation, err := service.originalObservation(prepared, prior.observation)
 	if err != nil {
 		return err
 	}
 	prepared.original = snapshot{Tags: opened.current, Front: opened.front}
+	prepared.observation = observation
+	if opened.format == "mpeg" {
+		if err = prepared.original.captureTails(opened.file, item.size); err != nil {
+			return err
+		}
+	}
 	if prepared.cover != opened.front.Digest && len(opened.front.data) > 0 {
 		if _, err = service.storeBlob(opened.front.data); err != nil {
 			return err
@@ -167,24 +170,7 @@ func (service *Service) register(ctx context.Context, prepared *preparedFile) er
 	for _, change := range item.Changes {
 		job.Written[change.Field] = change.After
 	}
-	result, err := service.db.ExecContext(ctx, `INSERT INTO tag_writeback_files(root_id,relative_path,track_ids,state,original_tags,original_cover,original_observation,content_fingerprint,pending)
-	 VALUES($1,$2,ARRAY[$3::uuid],'writing',$4,nullif($5,''),$6,$7,$8)
-	 ON CONFLICT(root_id,relative_path) DO UPDATE SET state='writing',pending=excluded.pending,updated_at=now(),
-	 original_tags=excluded.original_tags,original_cover=excluded.original_cover,original_observation=excluded.original_observation,
-	 track_ids=excluded.track_ids,content_fingerprint=excluded.content_fingerprint WHERE tag_writeback_files.state='failed'`,
-		item.RootID, item.RelativePath, item.TrackID, prepared.original, prepared.cover, observation, item.fingerprint, job)
-	if err != nil {
-		return err
-	}
-	return requireOne(result)
-}
-
-func requireOne(result sql.Result) error {
-	count, err := result.RowsAffected()
-	if err == nil && count != 1 {
-		return ErrBusy
-	}
-	return err
+	return nil
 }
 
 func (service *Service) modify(prepared *preparedFile, file *os.File) error {
@@ -218,6 +204,11 @@ func (service *Service) modify(prepared *preparedFile, file *os.File) error {
 			desc = prepared.original.Front.Desc
 		}
 		if err := taglib.WriteImageOptions(path, opened.newCover, opened.front.Index, desc.Type, desc.Description, desc.MIMEType); err != nil {
+			return err
+		}
+	}
+	if prepared.pending.Restore && opened.format == "mpeg" {
+		if err := prepared.original.restoreTails(file); err != nil {
 			return err
 		}
 	}
@@ -281,6 +272,23 @@ func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile)
 	if fingerprint == "" || fingerprint != item.fingerprint {
 		return fs.ErrInvalid
 	}
+	if opened.format == "flac" || opened.format == "ape" {
+		before, err := parser.WritebackFrameDigest(ctx, opened.format, opened.file, item.size)
+		if err != nil {
+			return err
+		}
+		after, err := parser.WritebackFrameDigest(ctx, opened.format, file, info.Size())
+		if err != nil {
+			return err
+		}
+		if before == "" || before != after {
+			return fs.ErrInvalid
+		}
+	}
+	job.Metadata, err = metadataDigest(file, opened.format, info.Size())
+	if err != nil {
+		return err
+	}
 	job.Observation, err = library.WritebackObservation(observation)
 	if err != nil {
 		return err
@@ -297,12 +305,7 @@ func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile)
 	for _, change := range item.Changes {
 		job.ChangedFields = append(job.ChangedFields, change.Field)
 	}
-	result, err := service.db.ExecContext(ctx, `UPDATE tag_writeback_files SET pending=$3,updated_at=now()
-	 WHERE root_id=$1 AND relative_path=$2 AND state='writing' AND pending->>'Temp'=$4`, item.RootID, item.RelativePath, job, job.Temp)
-	if err != nil {
-		return err
-	}
-	return requireOne(result)
+	return nil
 }
 
 func (prepared *preparedFile) replace() error {

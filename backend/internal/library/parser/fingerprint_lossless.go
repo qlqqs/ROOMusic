@@ -15,6 +15,28 @@ func apeMD5Fingerprint(header apeHeader) string {
 	return fmt.Sprintf("%s:%x:%d:%d:%d:%d", fingerprintAPEMD5, header.md5, header.totalSamples, header.sampleRate, header.channels, header.bitDepth)
 }
 
+func WritebackFrameDigest(ctx context.Context, format string, reader io.ReaderAt, size int64) (string, error) {
+	switch format {
+	case "flac":
+		_, start, err := detectFormat(reader, size, ".flac")
+		if err != nil {
+			return "", err
+		}
+		return flacDigest(ctx, io.NewSectionReader(reader, start, size-start), size-start, false)
+	case "ape":
+		header, err := readAPEHeader(reader, size)
+		if err != nil {
+			return "", err
+		}
+		hash := sha256.New()
+		if err = hashSection(ctx, hash, reader, header.frameStart, header.frameEnd); err != nil {
+			return "", err
+		}
+		return formatFingerprint(fingerprintAPEFrames, hash.Sum(nil)), nil
+	}
+	return "", fmt.Errorf("unsupported frame digest: %s", format)
+}
+
 func apeFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (string, error) {
 	header, err := readAPEHeader(reader, size)
 	if err != nil {

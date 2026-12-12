@@ -60,8 +60,8 @@ func (runner *Runner) advance(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer unlock()
-	cleanupErr := service.Cleanup(ctx)
-	var request BatchRequest
+	cleanupErr := service.cleanupPending(ctx)
+	var request batchRequest
 	var kind string
 	var cancel bool
 	var ids, fields, skips, recovered []byte
@@ -93,19 +93,28 @@ func (runner *Runner) advance(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	request.Limit, request.MaxBytes = 20, 512<<20
-	request.Checkpoint = func(ctx context.Context, tx *sql.Tx, result BatchResult) error {
+	request.Checkpoint = func(ctx context.Context, tx *sql.Tx, result batchResult) error {
+		if len(request.recovered) > 0 {
+			var fresh []File
+			for _, file := range result.Files {
+				if _, counted := request.recovered[file.TrackID]; !counted {
+					fresh = append(fresh, file)
+				}
+			}
+			result.Summary = tally(fresh)
+		}
 		return checkpoint(ctx, tx, request.RunID, result, fields, skips)
 	}
-	var result BatchResult
+	var result batchResult
 	if err = cleanupErr; err == nil {
 		switch {
 		case len(request.ReleaseIDs) == 0:
 			_, err = service.db.ExecContext(ctx, `UPDATE tag_writeback_runs SET state=CASE WHEN cancel_requested THEN 'canceled' ELSE 'succeeded' END,waiting=NULL,finished_at=now() WHERE id=$1`, request.RunID)
 			return false, err
 		case kind == "write":
-			result, err = service.WriteBatch(ctx, request)
+			result, err = service.writeBatch(ctx, request)
 		default:
-			result, err = service.RestoreBatch(ctx, request)
+			result, err = service.restoreBatch(ctx, request)
 		}
 	}
 	if err == nil {
@@ -124,7 +133,7 @@ func (runner *Runner) advance(ctx context.Context) (bool, error) {
 	return false, errors.Join(err, saveErr)
 }
 
-func checkpoint(ctx context.Context, tx *sql.Tx, id string, result BatchResult, fields, skips []byte) error {
+func checkpoint(ctx context.Context, tx *sql.Tx, id string, result batchResult, fields, skips []byte) error {
 	add := func(previous []byte, delta map[string]int) (map[string]int, error) {
 		var counts map[string]int
 		if err := json.Unmarshal(previous, &counts); err != nil {
@@ -152,7 +161,7 @@ func checkpoint(ctx context.Context, tx *sql.Tx, id string, result BatchResult, 
 	if err != nil {
 		return err
 	}
-	return requireOne(saved)
+	return requireCount(saved, 1)
 }
 
 func batchTrackIDs(files []File) []string {

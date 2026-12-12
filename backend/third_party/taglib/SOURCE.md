@@ -10,8 +10,7 @@
 
 - 作为 `github.com/qlqq/roomusic/backend/third_party/taglib` 包编译，去掉独立模块文件、子模块配置和 GitHub 工作流。调整上游测试导入路径和 `binaryPath` 链接参数示例；Go API 不变。使用主模块的 wazero v1.12.0，不引入 `go.senan.xyz/taglib` 依赖。
 - `taglib.cpp` 在写文字、写图片和删除图片时共用保存逻辑。MPEG、WAV、AIFF 和 DSF 都有接收 ID3v2 版本的 `save` 重载：原 v2.4 写 v2.4，原 v2.3、v2.2 或无 ID3v2 时写 v2.3。前三种格式用 `hasID3v2Tag()` 判断磁盘上是否已有标签；DSF 读取文件头偏移 20 处的 8 字节小端元数据偏移，避免把新建标签的默认版本当成原版本。
-- MPEG 保存 `ID3v2 | APE`，仅当 `hasID3v1Tag()` 为真时加入 `ID3v1`，保留 `StripOthers` 和 `Duplicate`。TagLib 打开文件时就会创建内存中的 ID3v1 对象，但 `hasID3v1Tag()` 检查的是磁盘标签位置。这样已有 ID3v1 继续同步，原来没有的不会新增。
-- `MPEG::File::setProperties()` 只更新 ID3 标签，`Duplicate` 也不复制到 APE。写入或恢复文字标签时，若 `hasAPETag()` 确认磁盘上已有 APE 标签，就调用 `APETag()->setProperties()` 同步同一份属性。原来没有 APE 标签的文件不会新增该标签。
+- MPEG 保存 `ID3v2 | APE`，仅当 `hasID3v1Tag()` 为真时加入 `ID3v1`，使用 `StripOthers` 和 `DoNotDuplicate`。写文字时对主标签、已有 APE 和已有 ID3v1 各自的属性应用传入的键，写图时也禁用跨标签复制。恢复时由写回服务按原始字节复原尾标签。
 - WAV 沿用 `AllTags` 和 `StripOthers`。`setProperties()` 同时更新 ID3v2 和 INFO，例如对原无 INFO 的 WAV 写入 `ARTIST` 会新增包含 `IART` 的 `LIST/INFO` 块。其他格式仍调用 `FileRef::save()`。`CMakeLists.txt` 增补 ID3v2 和 RIFF 头文件路径。
 - 这里只选择保存版本，不合并字段。TagLib 写 v2.3 时不会统一合并多值：例如 `ARTISTS` 可读回多个值，多个自定义 `GENRE` 可能仅保留首项。需要单值的调用方应在写入前合并。
 
@@ -28,4 +27,4 @@ mise exec -- ./backend/third_party/taglib/build/build-docker.sh
 | `taglib.wasm` | SHA-256 |
 | --- | --- |
 | 上游 v0.15.1（修改胶水和 CMake 前重编，逐字节一致） | `7cc788ae1f10da37560f4d634ec3739ece3d95ffd19898d474da7e9fdd8225d3` |
-| 本项目按原 ID3v2 版本保存，MPEG 同步已有的 ID3v1 和 APE 标签，不新增两者 | `8e86167c9fa9b614c79ed055e7d3005176b1e70fd8a3ef6aecb75ac51602013b` |
+| 本项目按原 ID3v2 版本保存，MPEG 按键同步已有 ID3v1 和 APE | `ea14cb15f2f5077581cb87705dc7b09f432057f1f54f12a469012615a0e277ca` |

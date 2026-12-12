@@ -44,12 +44,12 @@ func TestPostgreSQLTagWritebackUnverifiedValues(t *testing.T) {
 	}
 	preview, err := fixture.service.PreviewRelease(ctx, release)
 	checkWriteback(t, err)
-	summary, err := fixture.service.Summarize(ctx, batch.ReleaseIDs)
+	summary, err := fixture.service.Summary(ctx, Scope{Type: "releases", ReleaseIDs: batch.ReleaseIDs})
 	checkWriteback(t, err)
 	if !reflect.DeepEqual(preview.Summary, summary) || !maps.Equal(summary.Fields, map[string]int{"ALBUM": 1, "GENRE": 1}) {
 		t.Fatalf("待核实值进入写入计划 %+v %+v", preview, summary)
 	}
-	result, err := fixture.service.WriteBatch(ctx, batch)
+	result, err := fixture.service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	want := maps.Clone(before)
 	want["ALBUM"] = []string{"Corrected"}
@@ -65,15 +65,15 @@ func TestPostgreSQLTagWritebackUnverifiedValues(t *testing.T) {
 	fixture.exec(t, `UPDATE curation_correction_values SET unverified=false;
 	 UPDATE track_external_lyrics SET unverified_plugin_version=NULL;
 	 UPDATE release_external_artworks SET unverified_plugin_version=NULL`)
-	values, err := effectiveTags(ctx, fixture.db, release)
+	values, _, err := effectiveTags(ctx, fixture.db, []string{release})
 	checkWriteback(t, err)
-	if !slices.Equal(values[track]["TITLE"], []string{"Unverified"}) || !slices.Equal(values[track]["LYRICS"], []string{"Plugin lyric"}) || !slices.Equal(values[""]["ARTWORK"], []string{"plugin-image"}) {
+	if !slices.Equal(values[track]["TITLE"], []string{"Unverified"}) || !slices.Equal(values[track]["LYRICS"], []string{"Plugin lyric"}) || !slices.Equal(values[release]["ARTWORK"], []string{"plugin-image"}) {
 		t.Fatalf("核实后有效值未进入计划 %v", values)
 	}
 	fixture.exec(t, `UPDATE catalog_field_layers SET value='{"fallback":true,"ref":"fallback-image"}' WHERE field='artwork' AND shown`)
-	values, err = effectiveTags(ctx, fixture.db, release)
+	values, _, err = effectiveTags(ctx, fixture.db, []string{release})
 	checkWriteback(t, err)
-	if _, ok := values[""]["ARTWORK"]; ok {
+	if _, ok := values[release]["ARTWORK"]; ok {
 		t.Errorf("兜底封面进入写入计划 %v", values)
 	}
 }

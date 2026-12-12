@@ -155,6 +155,10 @@ func allZero(data []byte) bool {
 
 // flacFingerprint 优先使用 STREAMINFO 的音频 MD5（只读文件头）；MD5 全零时哈希最后一个元数据块之后的全部字节。
 func flacFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (string, error) {
+	return flacDigest(ctx, reader, size, true)
+}
+
+func flacDigest(ctx context.Context, reader io.ReaderAt, size int64, useHeader bool) (string, error) {
 	var magic [4]byte
 	if _, err := reader.ReadAt(magic[:], 0); err != nil || string(magic[:]) != "fLaC" {
 		return "", fmt.Errorf("invalid FLAC stream")
@@ -168,7 +172,7 @@ func flacFingerprint(ctx context.Context, reader io.ReaderAt, size int64) (strin
 		last = header[0]&0x80 != 0
 		length := int64(header[1])<<16 | int64(header[2])<<8 | int64(header[3])
 		position += 4
-		if header[0]&0x7f == 0 && length == 34 {
+		if useHeader && header[0]&0x7f == 0 && length == 34 {
 			block := make([]byte, length)
 			if _, err := reader.ReadAt(block, position); err != nil {
 				return "", fmt.Errorf("read FLAC STREAMINFO: %w", err)

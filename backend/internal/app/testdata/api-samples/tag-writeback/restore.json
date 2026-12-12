@@ -9,6 +9,7 @@
       "processed_files": 0,
       "reason": null,
       "restorable": false,
+      "restorable_files": 0,
       "scope": {
         "run_id": "00000000-0000-4000-8000-000000000002",
         "type": "run"

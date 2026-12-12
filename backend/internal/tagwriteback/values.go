@@ -3,6 +3,8 @@ package tagwriteback
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/fieldresolve"
@@ -25,32 +27,45 @@ var roleKeys = map[string]string{
 	"producer": "PRODUCER", "remixer": "REMIXER", "engineer": "ENGINEER", "mixer": "MIXER",
 }
 
-func effectiveTags(ctx context.Context, db catalog.Queryer, releaseID string) (map[string]tags, error) {
-	values, err := catalog.WritebackValues(ctx, db, releaseID, releaseKeys, trackKeys)
+func effectiveTags(ctx context.Context, db catalog.Queryer, ids []string) (map[string]tags, map[string][]KeptField, error) {
+	values, err := catalog.WritebackValues(ctx, db, ids, releaseKeys, trackKeys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	result := map[string]tags{"": {}}
+	result := map[string]tags{}
+	kept := map[string][]KeptField{}
 	for _, item := range values {
-		out := result[item.TrackID]
+		target := item.TrackID
+		if target == "" {
+			target = item.ReleaseID
+		}
+		out := result[target]
 		if out == nil {
 			out = tags{}
-			result[item.TrackID] = out
+			result[target] = out
 		}
 		if item.Field == "role_credits" {
 			var credits []fieldresolve.Credit
 			if err := json.Unmarshal(item.Value, &credits); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
+			roles := tags{}
 			if len(credits) == 0 {
 				for _, key := range roleKeys {
-					out[key] = nil
+					roles[key] = nil
 				}
 			}
 			for _, credit := range credits {
 				if key := roleKeys[credit.Role]; key != "" {
-					out[key] = append(out[key], credit.Name)
+					roles[key] = append(roles[key], credit.Name)
 				}
+			}
+			if item.Kept != "" {
+				for _, key := range slices.Sorted(maps.Keys(roles)) {
+					kept[target] = append(kept[target], KeptField{Field: key, Reason: item.Kept})
+				}
+			} else {
+				maps.Copy(out, roles)
 			}
 			continue
 		}
@@ -61,13 +76,17 @@ func effectiveTags(ctx context.Context, db catalog.Queryer, releaseID string) (m
 		if key == "" {
 			continue
 		}
+		if item.Kept != "" {
+			kept[target] = append(kept[target], KeptField{Field: key, Reason: item.Kept})
+			continue
+		}
 		list, err := propertyValues(key, item.Value)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out[key] = list
 	}
-	return result, nil
+	return result, kept, nil
 }
 
 func propertyValues(key string, raw json.RawMessage) ([]string, error) {

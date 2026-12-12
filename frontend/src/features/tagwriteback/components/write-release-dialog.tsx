@@ -223,20 +223,25 @@ function Kept({ files }: { files: readonly TagFileDTO[] }) {
   const m = useMessages(tagWritebackMessages);
   const names = useMessages(fieldNames);
   const reasons = useMessages(skipReasons);
-  const unverified = [...new Set(files.flatMap((file) => file.kept.filter((kept) => kept.reason === "unverified").map((kept) => kept.field)))];
+  // 同一个标签在有的文件里整键待核实、有的只是部分值待核实时，按整键说。
+  const unverified = new Map<string, "unverified" | "unverified_partial">();
+  for (const kept of files.flatMap((file) => file.kept)) {
+    if (kept.reason === "sidecar_lyrics") continue;
+    if (unverified.get(kept.field) !== "unverified") unverified.set(kept.field, kept.reason);
+  }
   const lyrics = files.filter((file) => file.kept.some((kept) => kept.reason === "sidecar_lyrics")).length;
   const skipped = new Map<string, number>();
   for (const file of files) if (file.reason !== undefined) skipped.set(file.reason, (skipped.get(file.reason) ?? 0) + 1);
-  if (unverified.length === 0 && lyrics === 0 && skipped.size === 0) return null;
+  if (unverified.size === 0 && lyrics === 0 && skipped.size === 0) return null;
   return (
     <section className={styles.block}>
       <h3 className={styles.blockTitle}>{m.keptBlock}</h3>
       <ul className={styles.kept}>
-        {unverified.map((field) => (
+        {[...unverified].map(([field, reason]) => (
           <li key={field}>
             <Hourglass size={14} aria-hidden="true" />
             <span>{fieldName(names, field)}</span>
-            <span className={styles.why}>{m.keptUnverified}</span>
+            <span className={styles.why}>{reason === "unverified" ? m.keptUnverified : m.keptUnverifiedPartial}</span>
           </li>
         ))}
         {lyrics === 0 ? null : (

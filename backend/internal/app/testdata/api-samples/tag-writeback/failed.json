@@ -9,6 +9,7 @@
       "processed_files": 0,
       "reason": "batch_failed",
       "restorable": false,
+      "restorable_files": 0,
       "scope": {
         "type": "library"
       },

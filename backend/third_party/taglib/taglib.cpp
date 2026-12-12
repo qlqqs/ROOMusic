@@ -8,6 +8,7 @@
 #include "tpropertymap.h"
 
 #include "mpeg/mpegfile.h"
+#include "mpeg/id3v1/id3v1tag.h"
 #include "ape/apetag.h"
 #include "riff/wav/wavfile.h"
 #include "riff/aiff/aifffile.h"
@@ -83,7 +84,7 @@ static bool save_file(TagLib::FileRef &file) {
     int tags = MPEG::File::ID3v2 | MPEG::File::APE;
     if (mpeg->hasID3v1Tag())
       tags |= MPEG::File::ID3v1;
-    return mpeg->save(tags, File::StripOthers, version, File::Duplicate);
+    return mpeg->save(tags, File::StripOthers, version, File::DoNotDuplicate);
   }
   if (auto wav = dynamic_cast<RIFF::WAV::File *>(file.file())) {
     auto version = id3_version(wav->hasID3v2Tag(), wav->ID3v2Tag());
@@ -111,25 +112,32 @@ taglib_file_write_tags(const char *filename, const char **tags, uint8_t opts) {
   if (file.isNull())
     return false;
 
-  auto properties = file.properties();
-  if (opts & CLEAR)
-    properties.clear();
-
-  for (size_t i = 0; tags[i]; i++) {
-    TagLib::String row(tags[i], TagLib::String::UTF8);
-    if (auto ti = row.find("\t"); ti != -1) {
-      auto key = row.substr(0, ti);
-      auto value = row.substr(ti + 1);
-      if (value.isEmpty())
-        properties.erase(key);
-      else
-        properties.replace(key, value.split("\v"));
+  auto update = [&](TagLib::PropertyMap properties) {
+    if (opts & CLEAR)
+      properties.clear();
+    for (size_t i = 0; tags[i]; i++) {
+      TagLib::String row(tags[i], TagLib::String::UTF8);
+      if (auto ti = row.find("\t"); ti != -1) {
+        auto key = row.substr(0, ti);
+        auto value = row.substr(ti + 1);
+        if (value.isEmpty())
+          properties.erase(key);
+        else
+          properties.replace(key, value.split("\v"));
+      }
     }
-  }
+    return properties;
+  };
 
-  file.setProperties(properties);
-  if (auto mpeg = dynamic_cast<TagLib::MPEG::File *>(file.file()); mpeg && mpeg->hasAPETag())
-    mpeg->APETag()->setProperties(properties);
+  if (auto mpeg = dynamic_cast<TagLib::MPEG::File *>(file.file())) {
+    mpeg->ID3v2Tag(true)->setProperties(update(file.properties()));
+    if (mpeg->hasAPETag())
+      mpeg->APETag()->setProperties(update(mpeg->APETag()->properties()));
+    if (mpeg->hasID3v1Tag())
+      mpeg->ID3v1Tag()->setProperties(update(mpeg->ID3v1Tag()->properties()));
+  } else {
+    file.setProperties(update(file.properties()));
+  }
   return save_file(file);
 }
 

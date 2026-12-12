@@ -92,7 +92,7 @@ func (service *Service) resolve(ctx context.Context, scope *Scope) ([]string, er
 		if kind != "write" {
 			return nil, ErrInvalidScope
 		}
-		return service.RestoreReleaseIDs(ctx, scope.RunID)
+		return service.restoreReleaseIDs(ctx, scope.RunID)
 	case "root":
 		var path string
 		if err := service.db.QueryRowContext(ctx, `SELECT path FROM library_roots WHERE id=$1`, scope.RootID).Scan(&path); err != nil {

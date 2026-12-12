@@ -126,7 +126,7 @@ function RestoreBatchDialog({ run, onClose }: { run: TagRunDTO | null; onClose: 
         if (run !== null) start.mutate({ kind: "restore", target: { type: "run", run_id: run.id } }, { onSuccess: close });
       }}
     >
-      <p>{m.restoreBatchBody(run?.changed_files ?? 0)}</p>
+      <p>{m.restoreBatchBody(run?.restorable_files ?? 0)}</p>
     </ConfirmDialog>
   );
 }

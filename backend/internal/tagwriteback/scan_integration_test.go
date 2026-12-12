@@ -113,7 +113,7 @@ func writeTone(t *testing.T, name string, number int, options ...string) {
 	}
 }
 
-func (fixture *writebackFixture) correct(t *testing.T) BatchRequest {
+func (fixture *writebackFixture) correct(t *testing.T) batchRequest {
 	t.Helper()
 	ctx := t.Context()
 	var revision int64
@@ -122,10 +122,10 @@ func (fixture *writebackFixture) correct(t *testing.T) BatchRequest {
 	request := governance.CorrectionRequest{ReleaseID: release, ExpectedRevision: revision, Changes: map[string]governance.CorrectionChange{"title": {Mode: "set", Text: "Corrected"}, "genre": {Mode: "set", Genres: []string{"Jazz", "Soul"}}}}
 	_, err := operations.Run(ctx, fixture.db, operations.Spec{ActorID: fixture.actor, Type: operations.TypeReleaseCorrection, Key: uuid.New(), Fingerprint: request.Fingerprint(), RequestID: "writeback"}, governance.CorrectionExecutor(request))
 	checkWriteback(t, err)
-	return BatchRequest{ReleaseIDs: []string{release}, RunID: uuid.New(), Limit: 20}
+	return batchRequest{ReleaseIDs: []string{release}, RunID: uuid.New(), Limit: 20}
 }
 
-func (fixture *writebackFixture) album(t *testing.T) BatchRequest {
+func (fixture *writebackFixture) album(t *testing.T) batchRequest {
 	t.Helper()
 	for index := 1; index <= 2; index++ {
 		writeTone(t, filepath.Join(fixture.dir, fmt.Sprintf("%02d.flac", index)), index)
@@ -226,12 +226,12 @@ func TestPostgreSQLTagWritebackScanRestore(t *testing.T) {
 	}
 	preview, err := service.PreviewRelease(ctx, release)
 	checkWriteback(t, err)
-	summary, err := service.Summarize(ctx, batch.ReleaseIDs)
+	summary, err := service.Summary(ctx, Scope{Type: "releases", ReleaseIDs: batch.ReleaseIDs})
 	checkWriteback(t, err)
 	if !reflect.DeepEqual(summary, preview.Summary) || !maps.Equal(summary.Fields, map[string]int{"ALBUM": 2, "GENRE": 2, "ARTWORK": 1, "LYRICS": 1}) {
 		t.Fatalf("汇总与预览不符 %+v %+v", summary, preview)
 	}
-	result, err := service.WriteBatch(ctx, batch)
+	result, err := service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	if !reflect.DeepEqual(result.Summary, summary) || result.Summary.ChangedFiles != 2 {
 		t.Fatalf("执行与预览不符 %+v", result)
@@ -265,14 +265,14 @@ func TestPostgreSQLTagWritebackScanRestore(t *testing.T) {
 		assertFacts(stage)
 	}
 	force("强制重解后")
-	again, err := service.WriteBatch(ctx, batch)
+	again, err := service.writeBatch(ctx, batch)
 	checkWriteback(t, err)
 	if again.Summary.UnchangedFiles != 2 {
 		t.Fatalf("再次写入 %+v", again)
 	}
 	undo := batch
 	undo.RestoreRunID, undo.RunID = batch.RunID, uuid.New()
-	restored, err := service.RestoreBatch(ctx, undo)
+	restored, err := service.restoreBatch(ctx, undo)
 	checkWriteback(t, err)
 	if restored.Summary.ChangedFiles != 2 || fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files`) != "0" {
 		t.Fatalf("恢复结果 %+v", restored)
@@ -296,15 +296,14 @@ func TestPostgreSQLTagWritebackRecoveryAndExternalEdit(t *testing.T) {
 	batch := fixture.album(t)
 	checkWriteback(t, fixture.lib.SaveTagWriteback(ctx, fixture.root, true))
 	interrupted := errors.New("替换后、提交前中断")
-	batch.Checkpoint = func(context.Context, *sql.Tx, BatchResult) error { return interrupted }
-	_, err := fixture.service.WriteBatch(ctx, batch)
-	if !errors.Is(err, interrupted) || fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files WHERE state='writing' AND pending->>'Temp' LIKE '.roomusic-tagwrite-%'`) != "2" {
-		t.Fatalf("没有留下待恢复登记 %v", err)
+	batch.Checkpoint = func(context.Context, *sql.Tx, batchResult) error { return interrupted }
+	_, err := fixture.service.writeBatch(ctx, batch)
+	if !errors.Is(err, interrupted) || fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files WHERE state='done' AND pending IS NULL`) != "2" {
+		t.Fatalf("检查点失败后未立即补齐登记 %v", err)
 	}
 	first := filepath.Join(fixture.dir, "01.flac")
 	second := filepath.Join(fixture.dir, "02.flac")
-	temp := fixture.scalar(t, `SELECT pending->>'Temp' FROM tag_writeback_files WHERE relative_path='01.flac'`)
-	checkWriteback(t, os.WriteFile(filepath.Join(fixture.dir, temp), readAudio(t, first), 0600))
+	fixture.scan(t, library.ScanModeIncremental)
 	service := New(fixture.db, fixture.service.dataDirectory)
 	checkWriteback(t, service.Cleanup(ctx))
 	if fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files WHERE state='done' AND pending IS NULL`) != "2" {
@@ -325,9 +324,9 @@ func TestPostgreSQLTagWritebackRecoveryAndExternalEdit(t *testing.T) {
 	if fixture.scalar(t, `SELECT count(*) FROM tracks`) != "2" || fixture.scalar(t, `SELECT observation->>'Album' FROM library_parse_cache WHERE relative_path='01.flac'`) != "External" || fixture.scalar(t, `SELECT state FROM tag_writeback_files WHERE relative_path='01.flac'`) != "superseded" {
 		t.Fatal("外改未进入扫描观察或未标记失效")
 	}
-	ids, err := service.RestoreReleaseIDs(ctx, batch.RunID)
+	ids, err := service.restoreReleaseIDs(ctx, batch.RunID)
 	checkWriteback(t, err)
-	result, err := service.RestoreBatch(ctx, BatchRequest{RunID: uuid.New(), RestoreRunID: batch.RunID, ReleaseIDs: ids, Limit: 20})
+	result, err := service.restoreBatch(ctx, batchRequest{RunID: uuid.New(), RestoreRunID: batch.RunID, ReleaseIDs: ids, Limit: 20})
 	checkWriteback(t, err)
 	if result.Summary.Skipped["superseded"] != 1 || result.Summary.ChangedFiles != 1 || !slices.Equal(readTags(t, first)["ALBUM"], []string{"External"}) || !slices.Equal(readTags(t, second)["ALBUM"], []string{"Original"}) {
 		t.Fatalf("外改后恢复结果 %+v", result)

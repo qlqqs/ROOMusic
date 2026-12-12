@@ -84,8 +84,8 @@ func TestPostgreSQLTagWritebackFormats(t *testing.T) {
 			id := fixture.scalar(t, `SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.relative_path=$1`, relative)
 			before := readTags(t, name)
 			sum := audioFingerprint(t, name)
-			batch := BatchRequest{RunID: uuid.New(), ReleaseIDs: []string{id}, Limit: 20}
-			result, err := fixture.service.WriteBatch(ctx, batch)
+			batch := batchRequest{RunID: uuid.New(), ReleaseIDs: []string{id}, Limit: 20}
+			result, err := fixture.service.writeBatch(ctx, batch)
 			checkWriteback(t, err)
 			want := maps.Clone(before)
 			want["ALBUM"] = []string{"Corrected"}
@@ -93,7 +93,7 @@ func TestPostgreSQLTagWritebackFormats(t *testing.T) {
 				t.Fatalf("写入结果 %+v，读回 %v，期望 %v", result, got, want)
 			}
 			batch.RestoreRunID, batch.RunID = batch.RunID, uuid.New()
-			result, err = fixture.service.RestoreBatch(ctx, batch)
+			result, err = fixture.service.restoreBatch(ctx, batch)
 			checkWriteback(t, err)
 			if got := readTags(t, name); result.Summary.ChangedFiles != 1 || !reflect.DeepEqual(got, before) || audioFingerprint(t, name) != sum {
 				t.Fatalf("恢复结果 %+v，读回 %v，期望 %v", result, got, before)

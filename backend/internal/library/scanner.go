@@ -566,6 +566,9 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	} else {
 		pipeline.pool.Close()
 	}
+	if err == nil {
+		err = pipeline.flushWritebackChanges()
+	}
 	if ctx.Err() == nil {
 		cache.flushSeen(ctx)
 	}
