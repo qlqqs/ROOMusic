@@ -28,7 +28,8 @@ export function TagWritebackRow() {
   const last = latest.data?.last_batch ?? null;
   const noRoot = roots.data !== undefined && allowed.length === 0;
 
-  const status = current !== null ? <Progress run={current} /> : last !== null ? <Finished run={last} onRestore={() => setRestoring(last)} /> : noRoot ? m.noAuthorizedRoot : null;
+  const status =
+    current !== null ? <Progress run={current} /> : last !== null ? <Finished run={last} note={noRoot ? m.noAuthorizedRoot : null} onRestore={() => setRestoring(last)} /> : noRoot ? m.noAuthorizedRoot : null;
   const action =
     current !== null ? (
       <StopRun run={current} />
@@ -79,7 +80,8 @@ function Progress({ run }: { run: TagRunDTO }) {
   );
 }
 
-function Finished({ run, onRestore }: { run: TagRunDTO; onRestore: () => void }) {
+/** 上一批的结果；后来撤销了全部目录的授权时，后面写上“还没有允许写入的目录”，说明“开始”为什么停用。 */
+function Finished({ run, note, onRestore }: { run: TagRunDTO; note: string | null; onRestore: () => void }) {
   const m = useMessages(tagWritebackMessages);
   const scope = scopeText(run);
   const text = finishedText(run);
@@ -91,6 +93,7 @@ function Finished({ run, onRestore }: { run: TagRunDTO; onRestore: () => void })
           {m.restoreBatch}
         </button>
       ) : null}
+      {note === null ? null : <span className={styles.note}>{note}</span>}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { Tags, Undo2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { ConfirmDialog, FailureNotice, type MenuAction, ToastButton, useToast, type ToastInput } from "../../../shared/ui";
+import { ConfirmDialog, FailureNotice, type MenuAction, ToastButton, useMutationToast, useToast, type ToastInput } from "../../../shared/ui";
 import type { TagRunDTO } from "../api/decoders";
 import type { TagScope } from "../api/endpoints";
 import { useFollowedTagRun, useTagReleaseState } from "../hooks/use-tag-writeback";
@@ -22,6 +22,10 @@ export function useReleaseTagWriteback(release: WriteRelease): { actions: MenuAc
   const follow = useFollowedTagRun((ended, restore) => {
     setDialog(null);
     toast.show(resultToast(ended, restore));
+  });
+  // 对话框关着时（从结果提示里点“恢复”）失败没有地方显示，弹出提示；对话框开着时失败显示在对话框里。
+  useMutationToast(follow, {
+    failure: dialog === null ? { title: follow.variables?.kind === "restore" ? m.restoreStartFailed : m.startFailed, messages: startFailureMessages() } : false,
   });
   const active = follow.active;
   const starting = follow.isPending && active === null;

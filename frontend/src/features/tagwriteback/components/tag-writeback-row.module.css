@@ -35,3 +35,7 @@
 .link:hover {
   text-decoration: underline;
 }
+
+.note {
+  color: var(--color-neutral-600);
+}
