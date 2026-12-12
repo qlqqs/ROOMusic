@@ -1,6 +1,8 @@
 # 部署说明
 
-ROOMusic 生产环境包含应用和 PostgreSQL 18 两个容器，默认名称为 `roomusic-app` 和 `roomusic-postgres`。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器，数据库在独立的项目网络内，仅向宿主机回环地址发布端口。
+ROOMusic 生产环境只有一个容器，默认名称为 `roomusic-app`。PostgreSQL 18 数据库内置在应用容器里，由应用启动和停止，只在容器内部通信，不对外开端口。应用自带备份和 ffmpeg。Linux 上应用默认使用宿主机网络以发现局域网渲染器。
+
+已经在用应用和数据库两个容器的部署可以照常升级，见第 3 节“两容器部署”。
 宿主机需要 Docker Engine 24 或更新版本，以及 Docker Compose v2.20.1 或更新版本。下文命令都在部署目录里执行。
 
 数据全部存放在部署目录的宿主机文件夹中，不创建 Docker 数据卷。
@@ -31,7 +33,7 @@ docker compose up -d --wait
 打开 `http://<主机>:38988`，**先创建管理员，再开放公网访问**。在“扫描目录”添加 `/music` 或其子目录，扫描完成后即可浏览和播放；
 在“成员”页添加其他账号。
 
-数据库首次启动时生成随机密码并保存到 `secrets/postgres_password`。应用和数据库共享该文件，重建和升级时继续使用。数据库已有数据但密码文件缺失或为空时，请从备份恢复该文件。
+应用首次启动时生成随机数据库密码并保存到 `secrets/postgres_password`，重建和升级时继续使用。数据库已有数据但密码文件缺失或为空时，应用不会启动，请从备份恢复该文件。
 
 目录结构：
 
@@ -45,7 +47,7 @@ roomusic/
 └── backups/
 ```
 
-Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secrets/`、`data/` 和备份目录的顶层权限。检查配置使用 `docker compose config --quiet`。
+Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`postgres/`、`data/` 和备份目录的属主与权限，再以设定的用户运行。数据库数据在 `postgres/18/roomusic/`。检查配置使用 `docker compose config --quiet`。
 
 在仓库根目录安装时，复制 `.env.prod.example` 为 `.env.prod` 并填写音乐目录，然后执行 `docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait`。
 
@@ -70,12 +72,10 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `ROOMUSIC_IMAGE` | `qlqqs/roomusic` | 应用镜像仓库；同一镜像也发布在 `ghcr.io/qlqqs/roomusic` |
-| `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主；改为普通用户时，该用户需要能读写音乐目录，重启时 `secrets`、`data` 与备份目录的属主，以及 `data` 与备份目录里属主不对的文件，会自动改为该用户（换过 PUID 也一样）。音乐在开了 root_squash 的 NFS 上时 root 会被降权、可能读不了，这时改为音乐目录属主的 UID、GID |
+| `PUID`、`PGID` | `0`、`0` | 应用的用户和组 ID。默认 root，可读取任意属主的音乐，网页上传的文件沿用所在文件夹的属主，数据库以容器内的 postgres 用户运行；改为普通用户时，该用户需要能读写音乐目录，应用和数据库都以该用户运行，重启时 `secrets`、`data` 与备份目录的属主，以及 `postgres`、`data` 与备份目录里属主不对的文件，会自动改为该用户（换过 PUID 也一样）。音乐在开了 root_squash 的 NFS 上时 root 会被降权、可能读不了，这时改为音乐目录属主的 UID、GID |
 | `ROOMUSIC_VERSION` | `latest` | 镜像版本；固定或降级时填具体版本，不带 `v` |
 | `ROOMUSIC_APP_CONTAINER_NAME` | `roomusic-app` | 应用固定容器名，同机多实例分别设置 |
-| `ROOMUSIC_POSTGRES_CONTAINER_NAME` | `roomusic-postgres` | 数据库固定容器名，同机多实例分别设置 |
 | `ROOMUSIC_HTTP_PORT` | `38988` | 应用监听的 IPv4 网页及音频流端口 |
-| `ROOMUSIC_DB_PORT` | `55439` | host 部署下 PostgreSQL 发布在 127.0.0.1 的 TCP 端口 |
 | `ROOMUSIC_LAN_URL` | 空 | 设备可达的 HTTP 基址，须含端口，例如 `http://192.168.1.10:38988`。留空时取发现设备的本机网卡地址和应用监听端口 |
 | `ROOMUSIC_BACKUP_DIR` | `./backups` | 可指定其他宿主机目录 |
 | `ROOMUSIC_BACKUP_HOUR` | `3` | 每天几点后自动备份，0–23 |
@@ -86,7 +86,7 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | `ROOMUSIC_PG_WORK_MEM` | `16MB` | 数据库单个排序、连接可用的内存 |
 | `ROOMUSIC_PG_MAINTENANCE_WORK_MEM` | `256MB` | 数据库建索引、清理时可用的内存 |
 | `ROOMUSIC_PG_MAX_WAL_SIZE` | `2GB` | 两次检查点之间允许的预写日志量，大曲库扫描时减少整页写入 |
-| `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名，用于网络等 Compose 资源；同机多个实例分别设置 |
+| `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名；同机多个实例分别设置 |
 
 指定其他备份目录时，在 `.env` 写 `ROOMUSIC_BACKUP_DIR=/srv/roomusic-backups`。
 
@@ -103,10 +103,13 @@ Docker 自动创建挂载目录。postgres 服务启动时为应用准备 `secre
 | 版本 | `docker compose exec app /app/roomusic --version` |
 | 立即备份 | `docker compose exec app /app/roomusic backup` |
 | 重置密码 | `docker compose exec app /app/roomusic reset-password <用户名>` |
+| 进入数据库 | `docker compose exec app sh -c 'PGPASSWORD=$(cat /run/secrets/postgres_password) psql -h /tmp/roomusic-postgres -U roomusic roomusic'` |
 | 停止（保留数据） | `docker compose stop` |
 | 启动 | `docker compose up -d --wait` |
 
 重置密码时输入两次新密码，不需要停服务，成功后该账号在所有设备上退出登录。提示尝试次数太多时，等一分钟再试。
+
+备份和重置密码要用 `exec` 在运行中的容器里执行，直接使用正在运行的数据库。`docker compose run --rm app ...` 会另起一个容器，应用运行时它拿不到数据库，会提示先停止应用。
 
 ## 3. 升级与降级
 
@@ -127,7 +130,7 @@ docker compose exec app /app/roomusic --version
 
 升级后会自动删除旧的 ALAC 转码缓存。
 
-镜像直接运行 `/app/roomusic`。数据库晚启动时，应用会等待连接，并每 30 秒记录一次 `platform.database.waiting`。数据库就绪后，应用会比较自己的数据库结构和数据库里的现状：
+应用先启动内置数据库，等它接受连接；数据库在做崩溃恢复等耗时工作时，每 30 秒记录一次 `platform.embedded_db.waiting`（两容器部署等待外部数据库时记录 `platform.database.waiting`）。数据库就绪后，应用会比较自己的数据库结构和数据库里的现状：
 
 - **结构没变**：直接启动。
 - **升级需要改结构**：先自动备份，再升级数据库；备份失败则不升级、不启动。
@@ -148,6 +151,24 @@ docker compose exec app /app/roomusic --version
 
 应用通过宿主机网络为 AirPlay 2 设备提供精确对时。同一台机器上已经运行 shairport-sync、nqptp 或其他 PTP 程序时端口会被占用：
 应用照常工作，兼容设备改用普通对时，HomePod、Sonos Era 等必须精确对时的设备在“局域网设备”里显示“精确对时不可用”。
+
+### 两容器部署
+
+早期版本的部署包含应用和 PostgreSQL 两个容器（默认 `roomusic-app`、`roomusic-postgres`）。这种部署不用改动，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件保留在 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用。以后取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
+
+想换成单容器时，数据和密码原样沿用，不需要备份恢复：
+
+```bash
+docker compose down
+curl -fL -o compose.yaml https://raw.githubusercontent.com/qlqqs/ROOMusic/main/compose.prod.yaml
+docker compose pull && docker compose up -d --wait
+```
+
+`.env` 里的音乐目录、端口、`PUID` 等设置继续有效。一定要先 `down`：旧的数据库容器还在运行时，应用会拒绝启动并提示“数据库目录正被旧的 postgres 容器使用”，数据不受影响，执行 `docker compose down` 后再启动即可。
+
+首次启动时，应用把 `postgres/18/docker/` 改名为 `postgres/18/roomusic/` 后接管。以后即使旧的数据库容器又被启动，它也只会新建一个空的 `postgres/18/docker/`，碰不到原来的数据；确认不再需要后可以删掉这个空目录，以及残留的旧容器（`docker rm roomusic-postgres`）。
+
+退回两容器：`docker compose down`，把 `postgres/18/roomusic/` 改名回 `postgres/18/docker/`，换回 `compose.external-db.yaml`，再 `docker compose up -d --wait`。
 
 ### 局域网设备所需入站端口
 
@@ -219,7 +240,7 @@ docker compose run --rm app restore <备份文件名> && docker compose up -d --
 
 1. 执行 `docker compose down` 停止部署。
 2. 使用 `rsync -a --numeric-ids` 或 `cp -a` 复制整个部署目录，保留属主和权限。音乐及另行指定的备份目录一并复制或保持可访问。
-3. 在目标机器使用相同 PostgreSQL 主版本，调整 `.env` 中的外部路径，执行 `docker compose up -d --wait`。
+3. 在目标机器使用相同版本的 ROOMusic（两容器部署还要用相同的 PostgreSQL 主版本），调整 `.env` 中的外部路径，执行 `docker compose up -d --wait`。
 
 复制 PostgreSQL 数据文件前需要停止服务。日常在线备份继续使用应用的数据库备份功能，再另存配置、密码文件、应用数据和音乐。
 
@@ -267,7 +288,7 @@ gzip off;
 
 ## 6. 固定子网
 
-Docker 默认自动分配子网，可能和局域网地址冲突。需要固定时，在部署目录新建 `compose.override.yaml`：
+只适用于两容器部署：单容器使用宿主机网络，没有项目网络。Docker 默认自动分配子网，可能和局域网地址冲突。需要固定时，在部署目录新建 `compose.override.yaml`：
 
 ```yaml
 networks:
@@ -288,6 +309,9 @@ networks:
   所有播放都经服务器处理，渲染器不可用时任何格式都放不了，浏览和其他功能照常。
 - **登录或收藏报 403**：多半是反向代理改写了 Host，看日志里 `identity.origin.rejected` 的 `origin` 和 `host`，按第 5 节处理。
 - **升级后应用一直不就绪**：看日志里的数据库迁移提示，按第 3、4 节处理。
+- **应用启动失败，日志说“数据库目录正被旧的 postgres 容器使用”**：从两容器换到单容器时没有先 `docker compose down`，按第 3 节“两容器部署”处理。
+- **命令行提示“数据库正被另一个 ROOMusic 进程使用”**：应用正在运行时用了 `docker compose run`。备份和重置密码改用 `docker compose exec`；恢复先 `docker compose stop app`。
+- **数据库报错**：数据库的输出在应用日志里，事件名 `platform.embedded_db.output`。
 
 `ROOMUSIC_AUDIO_ANALYSIS=off` 可关闭后台音频分析（默认 `on`）；ffmpeg 路径沿用 `ROOMUSIC_FFMPEG_PATH`。
 分析线程数（同时分析的曲目数，1–16，默认 1）在“设置 › 推荐 › 音频分析”里调整，即时生效；网页没调整过时沿用 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`（旧用法）。正在播放和队列里的曲目总是先分析，扫描期间也照常分析。

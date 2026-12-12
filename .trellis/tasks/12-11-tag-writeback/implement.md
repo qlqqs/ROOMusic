@@ -4,7 +4,7 @@
 
 ## 阶段 A：规则与依赖（主代理）
 
-- [x] 写 ADR 0015，修订 product-goals、ADR 0002/0003 修订注、agent-and-operation-guidelines、README（design §1）。
+- [x] 写 ADR 0016，修订 product-goals、ADR 0002/0003 修订注、agent-and-operation-guidelines、README（design §1）。
 - [x] 以源码引入 go-taglib v0.15.1 到 `backend/third_party/taglib/`，改胶水层按原 ID3v2 版本保存，写构建脚本重编 wasm 并记录 SHA-256（design §10.1）；确认 wazero v1.12.0 兼容，过依赖门禁。
 
 ## 阶段 B：写入核心（后端，复杂）

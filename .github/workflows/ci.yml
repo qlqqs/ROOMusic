@@ -137,6 +137,7 @@ jobs:
       - name: Set up shell checks
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
+          sh -n deploy/production/entrypoint
       - name: Lint GitHub Actions workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Validate Compose configuration
@@ -157,13 +158,17 @@ jobs:
           while IFS= read -r ci_node_version; do
             test "$ci_node_version" = "$node_version"
           done < <(sed -n 's/^[[:space:]]*node-version: *//p' .github/workflows/ci.yml | tr -d "\"'")
-          pg_major=$(sed -n 's/^x-postgres-image: &postgres-image postgres:\([0-9][0-9]*\)\..*/\1/p' compose.prod.yaml)
+          pg_image=$(sed -n 's/^x-postgres-image: &postgres-image //p' deploy/production/compose.external-db.yaml)
+          pg_major=$(sed -n 's/^postgres:\([0-9][0-9]*\)\..*/\1/p' <<< "$pg_image")
           test -n "$pg_major"
+          grep -qF "postgresql${pg_major} " deploy/production/Dockerfile
           grep -qF "postgresql${pg_major}-client" deploy/production/Dockerfile
-          grep -qF "PostgreSQL) ${pg_major}\\." deploy/production/Dockerfile
-          grep -qF "$(sed -n 's/^x-postgres-image: &postgres-image //p' compose.prod.yaml)" scripts/pg-client-pinned.sh
+          for tool in postgres pg_dump; do
+            grep -qF "^${tool} (PostgreSQL) ${pg_major}\\." deploy/production/Dockerfile
+          done
+          grep -qF "$pg_image" scripts/pg-client-pinned.sh
           for compose_file in compose.dev.yaml compose.test.yaml; do
-            grep -qF "image: $(sed -n 's/^x-postgres-image: &postgres-image //p' compose.prod.yaml)" "$compose_file"
+            grep -qF "image: $pg_image" "$compose_file"
           done
       - name: Test release checks
         run: python3 scripts/tests/test_release_check.py

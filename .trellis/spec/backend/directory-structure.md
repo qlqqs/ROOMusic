@@ -23,6 +23,7 @@ backend/
 │   │   │                           # 前端静态资源、健康检查
 │   │   ├── secret/                 # 实例密钥文件与 AES-GCM 加解密（原 steward/secret，密钥仍在 <数据目录>/steward/instance.key）
 │   │   ├── postgres/               # 连接与迁移执行器：Connect 只连接与 ping，Open = Connect + 迁移
+│   │   │   ├── embedded/           # 内置 PostgreSQL 子进程：目录接管、文件锁、启停（ADR 0015）
 │   │   │   └── postgrestest/       # 仅测试使用：隔离 schema 的测试库
 │   │   ├── workpool/               # 固定并发、有界有序流水线与按输入顺序返回的 Map（只依赖标准库）
 │   │   └── uuid/                   # UUID 生成与格式校验

@@ -10,6 +10,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 # 在独立目录中仅使用假值；不会读取工作区或部署目录的配置，也不创建容器与网络。
 cp "$ROOT_DIR/compose.prod.yaml" "$work/compose.yaml"
+cp "$ROOT_DIR/deploy/production/compose.external-db.yaml" "$work/external.yaml"
 printf '%s\n' 'ROOMUSIC_MUSIC_DIR=./music' > "$work/required.env"
 : > "$work/empty.env"
 cp "$work/required.env" "$work/bind.env"
@@ -36,10 +37,41 @@ compose required.env config --quiet
 expect_missing empty.env ROOMUSIC_MUSIC_DIR
 
 # 完整 config 只进入管道；断言只读取非敏感字段，不向终端打印配置。
-# 部分 Compose 版本会为未配置的 ipam 输出空对象，与字段缺失等价。
-compose required.env config --format json | jq -e '
+compose required.env config --format json | jq -S 'del(."x-logging")' > "$work/main.json"
+jq -e '
+  .name == "roomusic-server" and
+  (.services | keys) == ["app"] and
+  (.networks | length) == 0 and (.volumes | length) == 0 and
+  (.services.app |
+    .container_name == "roomusic-app" and .image == "qlqqs/roomusic:latest" and
+    .user == "0:0" and .entrypoint == null and .depends_on == null and .pull_policy == null and
+    .environment.PUID == "0" and .environment.PGID == "0" and
+    .environment.ROOMUSIC_ENV == "production" and
+    .environment.ROOMUSIC_FPCALC_PATH == "/usr/local/bin/fpcalc" and
+    .network_mode == "host" and (.ports | length) == 0 and
+    .environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:38988" and
+    .environment.ROOMUSIC_DATABASE_URL == null and
+    .environment.ROOMUSIC_DB_PASSWORD_FILE == "/run/secrets/postgres_password" and
+    .environment.ROOMUSIC_PG_SHARED_BUFFERS == "512MB" and
+    .environment.ROOMUSIC_PG_WORK_MEM == "16MB" and
+    .environment.ROOMUSIC_PG_MAINTENANCE_WORK_MEM == "256MB" and
+    .environment.ROOMUSIC_PG_MAX_WAL_SIZE == "2GB" and
+    .shm_size == "268435456" and .stop_grace_period == "1m0s" and
+    .read_only and (.security_opt | index("no-new-privileges:true") != null) and
+    .cap_drop == ["ALL"] and
+    .cap_add == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL", "NET_BIND_SERVICE"] and
+    all(.volumes[]; .type == "bind") and
+    ([.volumes[] | select(.read_only != true) | {key: .target, value: (.source | split("/") | last)}] | from_entries) ==
+      {"/music":"music", "/data":"data", "/backups":"backups", "/run/secrets":"secrets", "/var/lib/postgresql":"postgres"}
+  )
+' "$work/main.json" > /dev/null
+
+# 两容器部署保留独立数据库、回环端口和可覆盖的桥接子网。
+compose required.env -f external.yaml config --format json | jq -e '
   .name == "roomusic-server" and
   (.services | keys) == ["app", "postgres"] and
+  (.services.postgres.image | test("^postgres:[^@]+@sha256:[0-9a-f]{64}$")) and
+  .services.postgres.healthcheck.test == ["CMD-SHELL", "pg_isready -U roomusic -d roomusic"] and
   .services.app.user == "0:0" and
   .services.app.entrypoint == null and
   .services.app.environment.ROOMUSIC_ENV == "production" and
@@ -80,12 +112,19 @@ compose required.env config --format json | jq -e '
 # 将两份配置的挂载路径对齐到同一临时目录，比较服务和所有网络、卷等字段。
 sed -e 's|/path/to/roomusic/|./|g' -e 's|/path/to/music|./music|g' \
   "$ROOT_DIR/deploy/nas/compose.yaml" > "$work/nas.yaml"
-compose required.env -f compose.yaml config --format json | jq -S 'del(."x-logging", ."x-postgres-image")' > "$work/main.json"
 compose '' -f nas.yaml config --format json | jq -S . > "$work/nas.json"
 diff -u "$work/main.json" "$work/nas.json"
 
 printf '%s\n' 'ROOMUSIC_IMAGE=example/roomusic' 'PUID=1026' 'PGID=100' 'ROOMUSIC_PG_SHARED_BUFFERS=256MB' >> "$work/bind.env"
 compose bind.env config --format json | jq -e '
+  .services.app.image == "example/roomusic:latest" and
+  .services.app.user == "0:0" and
+  .services.app.environment.PUID == "1026" and
+  .services.app.environment.PGID == "100" and
+  .services.app.environment.ROOMUSIC_PG_SHARED_BUFFERS == "256MB" and
+  ([.services.app.volumes[] | select(.target == "/backups") | .source] == ["/srv/x"])
+' > /dev/null
+compose bind.env -f external.yaml config --format json | jq -e '
   .services.app.image == "example/roomusic:latest" and
   .services.app.user == "1026:100" and
   .services.postgres.environment.PUID == "1026" and
@@ -96,7 +135,7 @@ compose bind.env config --format json | jq -e '
 ' > /dev/null
 
 printf '%s\n' 'ROOMUSIC_APP_CONTAINER_NAME=test-app' 'ROOMUSIC_POSTGRES_CONTAINER_NAME=test-postgres' >> "$work/bind.env"
-compose bind.env config --format json | jq -e '
+compose bind.env -f external.yaml config --format json | jq -e '
   .services.app.container_name == "test-app" and
   .services.postgres.container_name == "test-postgres" and
   ((.services.postgres.depends_on // {}) | length) == 0
@@ -104,6 +143,12 @@ compose bind.env config --format json | jq -e '
 
 printf '%s\n' 'ROOMUSIC_HTTP_PORT=19090' 'ROOMUSIC_DB_PORT=55450' 'ROOMUSIC_LAN_URL=http://192.168.1.2:19090' >> "$work/bind.env"
 compose bind.env config --format json | jq -e '
+  .services.app.container_name == "test-app" and
+  .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:19090" and
+  .services.app.environment.ROOMUSIC_DATABASE_URL == null and
+  .services.app.environment.ROOMUSIC_LAN_URL == "http://192.168.1.2:19090"
+' > /dev/null
+compose bind.env -f external.yaml config --format json | jq -e '
   .services.app.environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:19090" and
   .services.app.environment.ROOMUSIC_DATABASE_URL == "postgres://roomusic@127.0.0.1:55450/roomusic?sslmode=disable" and
   .services.app.environment.ROOMUSIC_LAN_URL == "http://192.168.1.2:19090" and
@@ -116,7 +161,7 @@ networks:
       config:
         - subnet: 10.203.51.0/24
 YAML
-compose required.env config --format json | jq -e '
+compose required.env -f external.yaml -f compose.override.yaml config --format json | jq -e '
   .networks.roomusic.ipam.config[0].subnet == "10.203.51.0/24"
 ' > /dev/null
 
@@ -130,7 +175,6 @@ env -i PATH="$PATH" TRIM_UID=1234 TRIM_GID=5678 TRIM_SYS_TIMEZONE=Etc/UTC \
 cat > "$work/fnos-main.env" <<'ENV'
 ROOMUSIC_VERSION=3.2.1
 ROOMUSIC_APP_CONTAINER_NAME=roomusic-fnos-app
-ROOMUSIC_POSTGRES_CONTAINER_NAME=roomusic-fnos-postgres
 ROOMUSIC_MUSIC_DIR=./music
 PUID=1234
 PGID=5678
@@ -139,9 +183,7 @@ ROOMUSIC_UPDATE_CHECK_DISABLED=true
 ENV
 compose fnos-main.env -f compose.yaml -p roomusic config --format json |
   jq -S --arg deploy "$work/appdest/docker" '
-    del(."x-logging", ."x-postgres-image")
-    | .services.app.cap_add -= ["CHOWN", "DAC_OVERRIDE"]
-    | .services.postgres.image |= split("@")[0]
+    del(."x-logging")
     | (.services.app.volumes[] | select(.target == "/deploy").source) = $deploy
   ' > "$work/fnos-expected.json"
 compose empty.env -f roomusic/docker-compose.yaml config --format json | jq -S . > "$work/fnos.json"

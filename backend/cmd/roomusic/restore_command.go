@@ -10,20 +10,17 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
 )
 
-func runRestore(ctx context.Context, args []string, env backupCommandEnv) int {
-	if len(args) != 1 {
-		fmt.Fprintln(env.stderr, "用法：roomusic restore <备份文件>")
-		return 2
-	}
+func runRestore(ctx context.Context, name string, env backupCommandEnv) int {
 	settings, err := env.load()
 	if err != nil {
 		fmt.Fprintln(env.stderr, "备份配置无效，请检查环境变量。")
 		return 1
 	}
 	service := backupService(settings, env)
-	session, err := service.PrepareRestore(ctx, args[0])
+	session, err := service.PrepareRestore(ctx, name)
 	if err != nil {
 		return restoreCommandError(ctx, err, env)
 	}
@@ -84,7 +81,11 @@ func restoreCommandError(ctx context.Context, err error, env backupCommandEnv) i
 	if errors.As(err, &restore) {
 		if restore.SafetyBackup != "" {
 			fmt.Fprintln(env.stderr, restore.Error())
-			fmt.Fprintf(env.stderr, "用刚才的恢复前备份还原：\n  docker compose run --rm app restore %s\n", restore.SafetyBackup)
+			fmt.Fprintln(env.stderr, "用刚才的恢复前备份还原：")
+			if config.UseEmbeddedPostgres() {
+				fmt.Fprintln(env.stderr, "  docker compose stop app")
+			}
+			fmt.Fprintf(env.stderr, "  docker compose run --rm app restore %s\n", restore.SafetyBackup)
 			return 1
 		}
 		if ctx.Err() != nil {

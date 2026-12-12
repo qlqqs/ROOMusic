@@ -97,7 +97,7 @@ one Change Set per discovered field. Full file checkpoints, quarantine, tag
 write-back recovery, and physical file operations require a later reviewed
 capability.
 
-2026-12-11 起，标签写回由 [ADR 0015](../../../docs/architecture/adr/0015-manual-tag-writeback.md) 批准为专用写入操作，合同见 [tag-writeback-contracts.md](tag-writeback-contracts.md)。它不注册为 operations 的操作类型，原标签由自己的表保存并按专辑或按运行恢复；管家工具标为不可撤销。其他文件操作（隔离区、移动、删除）仍未批准。
+2026-12-11 起，标签写回由 [ADR 0016](../../../docs/architecture/adr/0016-manual-tag-writeback.md) 批准为专用写入操作，合同见 [tag-writeback-contracts.md](tag-writeback-contracts.md)。它不注册为 operations 的操作类型，原标签由自己的表保存并按专辑或按运行恢复；管家工具标为不可撤销。其他文件操作（隔离区、移动、删除）仍未批准。
 
 ## Tool Registration Rules
 

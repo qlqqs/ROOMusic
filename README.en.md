@@ -193,7 +193,7 @@ docker compose up -d --wait
 
 Open `http://<host>:38988`, create the admin account, add `/music` under Settings › Library › Folders & scans (the Get started checklist on Home links there), and start listening once the scan finishes.
 
-The database password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The app and database containers default to `roomusic-app` and `roomusic-postgres`. You can change their names in `.env`. The app provides AirPlay 2 precision timing on UDP ports 319 and 320.
+Everything runs in one container with the database built in; its password is generated on first start. All data lives in `secrets/`, `postgres/`, `data/` and `backups/` inside the deployment folder, created by Docker. The container defaults to `roomusic-app`. You can change the name in `.env`. The app provides AirPlay 2 precision timing on UDP ports 319 and 320.
 
 **Install on your phone's home screen:** on iPhone and iPad, open it in Safari, tap Share and choose "Add to Home Screen" (the home-screen app doesn't share its login with Safari, so sign in once more). On Android, use "Install app" in the Chrome menu. On desktop, click the install button at the right of the Chrome or Edge address bar.
 
@@ -213,6 +213,8 @@ Any other service compatible with one of these APIs works too.
 ```bash
 docker compose pull && docker compose up -d --wait
 ```
+
+Earlier deployments with separate app and database containers upgrade the same way. To switch one to a single container, see "两容器部署" in the [deployment guide](deploy/production/README.md) (Chinese).
 
 The admin sees the running version next to the logo at the top left; clicking it opens Settings › About. Deployments follow `latest` by default. To pin or downgrade, set `ROOMUSIC_VERSION` in `.env` to a specific version (without the `v`) and run the same command. The database is backed up automatically before schema changes; if a version can't be rolled back automatically, the app refuses to start and the log prints the command to restore the backup.
 

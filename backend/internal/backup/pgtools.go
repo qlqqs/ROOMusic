@@ -106,7 +106,7 @@ func classifyToolError(text string) string {
 
 func connectionArguments(raw string) (string, []string, error) {
 	parsed, err := url.Parse(raw)
-	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Host == "" || parsed.Fragment != "" {
+	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Fragment != "" {
 		return "", nil, failure("prepare", "unsupported_database_url")
 	}
 	query, err := url.ParseQuery(parsed.RawQuery)
@@ -122,6 +122,12 @@ func connectionArguments(raw string) (string, []string, error) {
 		password = query.Get("password")
 	}
 	clean := url.Values{}
+	if parsed.Host == "" {
+		if !filepath.IsAbs(query.Get("host")) {
+			return "", nil, failure("prepare", "unsupported_database_url")
+		}
+		clean.Set("host", query.Get("host"))
+	}
 	for _, key := range []string{"sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "target_session_attrs", "options"} {
 		if query.Has(key) {
 			clean.Set(key, query.Get(key))

@@ -1,6 +1,6 @@
 # 在 NAS 上安装
 
-ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay 2 精确对时。在 NAS 的 Docker 界面里新建一个“项目”（有的叫 Compose、应用），粘贴一份 Compose，填好音乐目录就能启动。
+ROOMusic 只有一个容器，PostgreSQL 数据库内置在里面，不用另外安装。应用内置 AirPlay 2 精确对时。在 NAS 的 Docker 界面里新建一个“项目”（有的叫 Compose、应用），粘贴一份 Compose，填好音乐目录就能启动。
 不需要命令行，也不需要运行任何脚本。
 
 ## 开始之前
@@ -8,7 +8,7 @@ ROOMusic 使用应用和 PostgreSQL 数据库两个容器。应用内置 AirPlay
 1. **准备一个文件夹**放 ROOMusic 的数据，例如 `docker/roomusic`。数据库、应用数据、备份都放在它下面。
 2. **确认音乐所在的共享文件夹**。扫描和整理不修改里面的文件；管理员在网页上传音乐时，ROOMusic 往所选的音乐目录里新增文件，不覆盖、不删除已有文件。只有在你允许并手动发起[写入文件标签](#写入文件标签)时，才会改动已有文件的标签。
 3. **运行身份**：ROOMusic 默认以 root 运行，能读写任意属主的音乐文件夹，不用查用户 ID，也不用另外给它授权。网页上传的文件和新建的文件夹沿用所在文件夹的属主，不会变成 root 的。音乐在网络存储上、或者不想用 root 时，见[以普通用户运行](#以普通用户运行)。
-4. **端口**：网页默认用 38988，数据库只在本机的 55439 上。被别的应用占用时，改 `ROOMUSIC_HTTP_PORT`、`ROOMUSIC_DB_PORT`。
+4. **端口**：网页默认用 38988，被别的应用占用时改 `ROOMUSIC_HTTP_PORT`。数据库只在容器内部通信，不占端口。
 
 ## 两种 Compose 文件
 
@@ -60,7 +60,9 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 更新在应用中心进行，应用内不再提示 GitHub 新版本。
 
-应用安装包和下面的 Compose 方式是两套独立的安装，数据不互通，使用相同的端口（38988、55439），不能同时运行。原来用 Compose 安装的，换成安装包要重新登记音乐和账号；目前没有迁移工具，继续用 Compose 也可以，更新方式不变。
+从 v0.8.26 安装包升级时，原来的数据库会在新版首次启动时自动接管，账号、音乐登记和设置都保留，不用做任何操作。
+
+应用安装包和下面的 Compose 方式是两套独立的安装，数据不互通，使用相同的网页端口 38988，不能同时运行。原来用 Compose 安装的，换成安装包要重新登记音乐和账号；目前没有迁移工具，继续用 Compose 也可以，更新方式不变。
 
 用 Compose 安装：
 
@@ -75,7 +77,7 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 极空间
 
-极空间的 Docker 能否导入 Compose 取决于系统版本。能导入时按“只有粘贴框”的方式使用 `deploy/nas/compose.yaml`；只能用图形向导时，要分别创建数据库与应用两个容器，参数照 `deploy/nas/compose.yaml` 逐项填写，网络都选 host。
+极空间的 Docker 能否导入 Compose 取决于系统版本。能导入时按“只有粘贴框”的方式使用 `deploy/nas/compose.yaml`；只能用图形向导时，创建一个容器，参数照 `deploy/nas/compose.yaml` 逐项填写，网络选 host。
 
 ## 威联通（Container Station 3）
 
@@ -122,9 +124,9 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
    | Unraid | 99 | 100 |
    | TrueNAS | 568 | 568 |
 
-2. 填进去：用 `.env` 的，写 `PUID=1026`、`PGID=100`（换成你的）；用 `deploy/nas/compose.yaml` 的，把 app 的 `user: "0:0"` 和 postgres 的 `PUID`、`PGID` 一起改成这两个数。
+2. 填进去：用 `.env` 的，写 `PUID=1026`、`PGID=100`（换成你的）；用 `deploy/nas/compose.yaml` 的，把 `PUID`、`PGID` 两行改成这两个数，`user: "0:0"` 保持不变（容器启动时先整理目录权限，再切换到这个用户）。
 3. 在 NAS 的共享文件夹权限里，给这个用户数据文件夹和音乐文件夹的读写权限。音乐文件夹只给读取也能用，只是不能在网页上传或写入文件标签，上传页会把它标为“只读”。群晖上 `ls` 显示 777 仍读不了时，是 ACL 只授权给了文件夹创建者和 administrators，也要在共享文件夹权限里给这个用户授权。
-4. 重新启动。数据文件夹里 `secrets`、`data`、`backups` 的属主，以及以 root 运行时留下的文件，会自动改为这个用户；以后换 PUID 也一样。
+4. 重新启动。数据文件夹里 `secrets`、`postgres`、`data`、`backups` 的属主，以及以 root 运行时留下的文件，会自动改为这个用户；以后换 PUID 也一样。
 
 ## 写入文件标签
 
@@ -136,7 +138,7 @@ ROOMusic 先在同一文件夹里创建临时副本，保留原文件的属主�
 
 ## 国内拉取镜像
 
-应用镜像 `qlqqs/roomusic` 和数据库镜像都来自 Docker Hub，NAS 自带的镜像加速对它们有效。拉取仍然很慢或失败时：
+应用镜像 `qlqqs/roomusic` 来自 Docker Hub（两容器部署的数据库镜像也是），NAS 自带的镜像加速对它有效。拉取仍然很慢或失败时：
 
 - 在 NAS 的 Docker 设置里配置镜像加速地址或网络代理；或
 - 把 `ROOMUSIC_IMAGE`（单文件版本里是 `image:` 一行）改成 `ghcr.io/qlqqs/roomusic`，两边是同一个镜像，标签部分不变。
@@ -148,14 +150,17 @@ ROOMusic 先在同一文件夹里创建临时副本，保留原文件的属主�
 在项目里先“停止”，再“拉取”（或“更新镜像”），然后“启动”（有的平台叫“构建”）。数据都在数据文件夹里，更新不会丢失。
 升级前应用会自动备份数据库。
 
+早期安装的项目有应用和数据库两个容器，照常按上面的方式更新即可，不用改 Compose。想换成单容器时，先停止并删除项目里的容器（数据文件夹保留），换成新的 Compose 文件，再启动；原来的数据库会自动接管。旧容器没删掉就启动时，应用会提示“数据库目录正被旧的 postgres 容器使用”，删掉旧容器再启动即可，数据不受影响。详见[生产部署说明](../deploy/production/README.md)的“两容器部署”一节。
+
 ## 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
-| 数据库容器反复重启，日志说缺少密码文件 | 数据文件夹里的 `postgres/` 已有数据库，但 `secrets/postgres_password` 丢了。从备份或旧文件夹找回这个文件；全新安装时删掉 `postgres/` 重新启动 |
+| 应用反复重启，日志说缺少密码文件 | 数据文件夹里的 `postgres/` 已有数据库，但 `secrets/postgres_password` 丢了。从备份或旧文件夹找回这个文件；全新安装时删掉 `postgres/` 重新启动 |
 | 网页打开了，扫描时看不到音乐 | 以 root 运行时，多半是音乐在网络存储上（开了 root_squash 的 NFS），root 被降权；按[以普通用户运行](#以普通用户运行)改成音乐文件夹属主的 PUID、PGID。已经以普通用户运行时，在 NAS 的共享文件夹权限里给这个用户“读写” |
 | 上传页把音乐目录标为“只读” | 挂载末尾加了 `:ro`，或者用的是旧版 Compose，删掉 `/music` 挂载下的 `read_only: true` 后重新启动；以普通用户运行时，还要在 NAS 的共享文件夹权限里给这个用户“读写” |
-| 应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。换成最新的 Compose 文件后重新启动，会自动改回；或者在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
+| 两容器部署：应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。换成最新的 Compose 文件后重新启动，会自动改回；或者在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，root 被降权，把它放到 NAS 本机的磁盘上；以普通用户运行时，在 NAS 界面里给这个用户读写权限 |
 | 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
-| NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 postgres 的 `PG_SHARED_BUFFERS` 改为 `256MB` |
+| NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 `ROOMUSIC_PG_SHARED_BUFFERS` 改为 `256MB` |
+| 应用启动失败，日志说“数据库目录正被旧的 postgres 容器使用” | 从两容器换成单容器时旧容器还在运行。在 NAS 的 Docker 界面停止并删除名为 `roomusic-postgres` 的容器，再启动 |

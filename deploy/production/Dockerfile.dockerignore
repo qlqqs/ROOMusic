@@ -12,3 +12,5 @@ frontend/playwright-report/
 !LICENSE
 !THIRD-PARTY-NOTICES.md
 !deploy/production/licenses/
+!deploy/production/entrypoint
+!deploy/production/postgres/pg_hba.conf

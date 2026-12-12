@@ -2,10 +2,10 @@
 
 调研依据见 `research/tag-library.md`、`research/infrastructure.md`、`research/effective-values-and-scan.md`。
 
-## 1. 规则修订（新 ADR 0015）
+## 1. 规则修订（新 ADR 0016）
 
-- 新 ADR `docs/architecture/adr/0015-manual-tag-writeback.md`：只有本功能的专用写入操作可以改音乐文件，且只改标签、封面、歌词，不改音频数据、不改名、不移动、不删除；扫描、自动整理、模型修正、管家通用接口仍不碰文件。
-- 同步修订：`.trellis/spec/guides/product-goals.md:153`、ADR 0002 :209 与 ADR 0003 :172、附录 :13 加指向 0015 的修订注、`.trellis/spec/backend/agent-and-operation-guidelines.md:96-98,168-170`、README :170。
+- 新 ADR `docs/architecture/adr/0016-manual-tag-writeback.md`：只有本功能的专用写入操作可以改音乐文件，且只改标签、封面、歌词，不改音频数据、不改名、不移动、不删除；扫描、自动整理、模型修正、管家通用接口仍不碰文件。
+- 同步修订：`.trellis/spec/guides/product-goals.md:153`、ADR 0002 :209 与 ADR 0003 :172、附录 :13 加指向 0016 的修订注、`.trellis/spec/backend/agent-and-operation-guidelines.md:96-98,168-170`、README :170。
 
 ## 2. 写入内容
 

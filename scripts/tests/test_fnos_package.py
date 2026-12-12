@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -148,7 +149,18 @@ class RenderComposeTests(FnosPackageTestCase):
         self.require_docker()
         paths = ["/volume-test/albums", "/volume-test/concerts"]
         self.render_success(":".join(paths))
-        volumes = self.compose_config(self.output)["services"]["app"]["volumes"]
+        services = self.compose_config(self.output)["services"]
+        self.assertEqual(set(services), {"app"})
+        app = services["app"]
+        self.assertEqual(app["user"], "0:0")
+        self.assertEqual(app["environment"]["PUID"], self.env["TRIM_UID"])
+        self.assertEqual(app["environment"]["PGID"], self.env["TRIM_GID"])
+        self.assertNotIn("ROOMUSIC_DATABASE_URL", app["environment"])
+        volumes = app["volumes"]
+        for name, target in (("postgres", "/var/lib/postgresql"), ("secrets", "/run/secrets")):
+            mount, = [volume for volume in volumes if volume["target"] == target]
+            self.assertEqual(mount["source"], f'{self.env["TRIM_PKGVAR"]}/{name}')
+            self.assertFalse(mount.get("read_only"))
         self.assert_bind_mount(volumes, self.share, "/music")
         for path in paths:
             with self.subTest(path=path):
@@ -243,9 +255,72 @@ class BuildPackageTests(FnosPackageTestCase):
         self.assertNotIn("@ACCESSIBLE_VOLUMES@", initial)
         for compose in (template, initial):
             self.assertIn(f"qlqqs/roomusic:{VERSION}", compose)
+            self.assertEqual(compose.count("    image:"), 1)
             self.assertNotIn("@VERSION@", compose)
             for name in ("APPDEST", "PKGVAR", "DATA_SHARE_PATHS", "SYS_TIMEZONE", "UID", "GID"):
                 self.assertIn(f"${{TRIM_{name}}}", compose)
+
+    def test_package_includes_only_app_image(self):
+        bin_dir = self.folder / "bin"
+        docker = bin_dir / "docker"
+        docker.write_text(
+            """#!/usr/bin/env python3
+import io
+import json
+from pathlib import Path
+import sys
+import tarfile
+
+command, platform_flag, platform, *args = sys.argv[1:]
+assert platform_flag == "--platform" and platform == "linux/amd64"
+if command == "pull":
+    Path("pulled-images").write_text(json.dumps(args))
+else:
+    assert command == "save" and args[0] == "-o"
+    manifest = json.dumps([{"RepoTags": [image]} for image in args[2:]]).encode()
+    entry = tarfile.TarInfo("manifest.json")
+    entry.size = len(manifest)
+    with tarfile.open(args[1], "w") as archive:
+        archive.addfile(entry, io.BytesIO(manifest))
+""",
+            encoding="utf-8",
+        )
+        convert = bin_dir / "convert"
+        convert.write_text('#!/bin/sh\ncp "$1" "$4"\n', encoding="utf-8")
+        convert.chmod(0o755)
+        cache = Path(self.env["RUNNER_TEMP"]) / "fnpack"
+        cache.mkdir(parents=True)
+        fnpack = cache / "fnpack-1.3.4-linux-amd64"
+        fnpack.write_text(
+            '#!/bin/sh\nset -eu\ntar -czf app.tgz -C "$3/app" docker/images.tar\n'
+            'tar -czf org.roomusic.app.fpk app.tgz\n',
+            encoding="utf-8",
+        )
+        fnpack.chmod(0o755)
+        icon = self.folder / "frontend/public/icons/icon-512.png"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes(b"synthetic icon")
+        notes = self.folder / f"docs/releases/v{VERSION}.md"
+        notes.parent.mkdir(parents=True)
+        notes.write_text("合成更新说明。\n---\nSynthetic.\n", encoding="utf-8")
+
+        # 用合成归档验证打包文件中的镜像清单，跳过下载的 fnpack 二进制校验。
+        result = self.run_command(
+            "bash", "-c", 'sha256sum() { cat >/dev/null; }\nsource "$1"\nshift\nmain "$@"',
+            "bash", self.build, VERSION, "x86", self.out, "--nosign",
+        )
+        self.assert_exit_code(result, 0)
+        image = f"qlqqs/roomusic:{VERSION}"
+        self.assertEqual(json.loads((self.folder / "pulled-images").read_text()), [image])
+        with (
+            tarfile.open(self.out / f"roomusic_{VERSION}_x86.fpk", "r:gz") as package,
+            package.extractfile("app.tgz") as app_tar,
+            tarfile.open(fileobj=app_tar, mode="r:gz") as app,
+            app.extractfile("docker/images.tar") as image_tar,
+            tarfile.open(fileobj=image_tar, mode="r:") as archive,
+            archive.extractfile("manifest.json") as manifest,
+        ):
+            self.assertEqual(json.load(manifest), [{"RepoTags": [image]}])
 
     def test_cli_rejects_invalid_version_platform_and_fourth_argument(self):
         samples = [

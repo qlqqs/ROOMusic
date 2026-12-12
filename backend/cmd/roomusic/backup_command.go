@@ -27,11 +27,7 @@ func defaultBackupCommandEnv(env resetPasswordEnv) backupCommandEnv {
 func backupService(settings config.Backup, env backupCommandEnv) *backup.Service {
 	return env.newService(settings, slog.New(slog.NewJSONHandler(env.stderr, nil)), backup.WithWaitingNotification(func() { fmt.Fprintln(env.stderr, "另一份备份正在进行，等它完成…") }))
 }
-func runBackup(ctx context.Context, args []string, env backupCommandEnv) int {
-	if len(args) != 0 {
-		fmt.Fprintln(env.stderr, "用法：roomusic backup")
-		return 2
-	}
+func runBackup(ctx context.Context, env backupCommandEnv) int {
 	settings, err := env.load()
 	if err != nil {
 		fmt.Fprintln(env.stderr, "备份配置无效，请检查环境变量。")

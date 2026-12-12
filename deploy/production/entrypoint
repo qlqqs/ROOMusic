@@ -1,0 +1,79 @@
+#!/bin/sh
+set -eu
+
+current_uid=$(id -u)
+if [ "$current_uid" = 0 ]; then
+  PUID=${PUID:-0}
+  PGID=${PGID:-0}
+else
+  PUID=$current_uid
+  PGID=$(id -g)
+fi
+
+case "$PUID:$PGID" in
+  *[!0-9:]*|*:*:*) echo 'PUID 和 PGID 必须是数字' >&2; exit 1 ;;
+esac
+passwd_tmp=$(mktemp /tmp/roomusic-passwd.XXXXXX)
+trap 'rm -f "$passwd_tmp"' EXIT
+cat /etc/passwd.image > "$passwd_tmp"
+if [ "$PUID" != 0 ] && ! grep -q "^[^:]*:[^:]*:$PUID:" /etc/passwd.image; then
+  printf 'roomusic-user:x:%s:%s::/data:/sbin/nologin\n' "$PUID" "$PGID" >> "$passwd_tmp"
+fi
+chmod 0644 "$passwd_tmp"
+mv "$passwd_tmp" /tmp/roomusic-passwd
+trap - EXIT
+
+if [ "$current_uid" != 0 ]; then
+  exec /app/roomusic "$@"
+fi
+
+case ${ROOMUSIC_DATABASE_URL:-} in
+  *[![:space:]]*) data_root= ;;
+  *)
+    data_root=${ROOMUSIC_PG_DATA_ROOT:-/var/lib/postgresql/18}
+    # 非 root 启动时由主程序 storage.go 按同一规则给出提示，两处文案须保持一致。
+    if [ ! -d "$data_root/roomusic" ] && [ -e "$data_root/docker/postmaster.pid" ]; then
+      echo '数据库目录正被旧的 postgres 容器使用，或上次没有正常关闭。请先执行 docker compose down 停止并删除旧容器，再启动' >&2
+      exit 1
+    fi
+    ;;
+esac
+
+password_file=${ROOMUSIC_DB_PASSWORD_FILE:-/run/secrets/postgres_password}
+for dir in /run/secrets /data /backups; do
+  if [ "$(stat -c '%u:%g' "$dir")" != "$PUID:$PGID" ]; then
+    chown "$PUID:$PGID" "$dir" || echo "请在 NAS 上为 $PUID:$PGID 授予 $dir 的读写权限" >&2
+  fi
+  if [ "$(stat -c %a "$dir")" != 700 ]; then
+    chmod 0700 "$dir" || echo "无法收紧 $dir 的权限（网络存储或 ACL），请在 NAS 上只给 $PUID:$PGID 读写" >&2
+  fi
+done
+if [ "$PUID" != 0 ]; then
+  find /data /backups \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + ||
+    echo "无法把 data、backups 里的文件属主改为 $PUID:$PGID（网络存储或 ACL），请在 NAS 上手动修改" >&2
+fi
+if [ -f "$password_file" ]; then
+  if [ "$(stat -c '%u:%g' "$password_file")" != "$PUID:$PGID" ]; then
+    chown "$PUID:$PGID" "$password_file" || echo "请在 NAS 上将密码文件属主设为 $PUID:$PGID" >&2
+  fi
+  if [ "$(stat -c %a "$password_file")" != 600 ]; then
+    chmod 0600 "$password_file" || echo "无法收紧密码文件的权限，请在 NAS 上只给 $PUID:$PGID 读取" >&2
+  fi
+fi
+
+if [ -n "$data_root" ]; then
+  db_uid=$PUID
+  db_gid=$PGID
+  if [ "$PUID" = 0 ]; then
+    db_uid=70
+    db_gid=70
+  fi
+  mkdir -p "$data_root"
+  find /var/lib/postgresql \( ! -user "$db_uid" -o ! -group "$db_gid" \) -exec chown -h "$db_uid:$db_gid" {} + ||
+    echo "无法把 postgres 里的文件属主改为 $db_uid:$db_gid（网络存储或 ACL），请在 NAS 上手动修改" >&2
+fi
+
+if [ "$PUID" != 0 ]; then
+  exec su-exec "$PUID:$PGID" /app/roomusic "$@"
+fi
+exec /app/roomusic "$@"

@@ -77,7 +77,11 @@ func runResetPassword(ctx context.Context, args []string, env resetPasswordEnv) 
 	}
 	databaseURL, err := env.databaseURL()
 	if err != nil {
-		fmt.Fprintln(env.stderr, "没有设置 ROOMUSIC_DATABASE_URL。")
+		if config.UseEmbeddedPostgres() {
+			fmt.Fprintln(env.stderr, "无法读取内置数据库连接配置。")
+		} else {
+			fmt.Fprintln(env.stderr, "没有设置 ROOMUSIC_DATABASE_URL。")
+		}
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

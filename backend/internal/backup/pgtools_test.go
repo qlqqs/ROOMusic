@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,9 @@ func TestConnectionArgumentsRedactsCredentialsAndLimitsEnvironment(t *testing.T)
 	address, env, err := connectionArguments("postgres://user:p%40ss@localhost:5432/test?password=query-secret&application_name=untrusted&sslmode=disable&search_path=elsewhere")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if address != "postgres://user@localhost:5432/test?sslmode=disable" {
+		t.Fatal("TCP 地址未保留主机、端口与数据库")
 	}
 	if strings.Contains(address, "secret") || strings.Contains(address, "p%40ss") || strings.Contains(address, "search_path") || strings.Contains(address, "application_name") {
 		t.Fatalf("连接参数未去敏：%s", address)
@@ -28,6 +33,34 @@ func TestConnectionArgumentsRedactsCredentialsAndLimitsEnvironment(t *testing.T)
 		if !strings.HasPrefix(value, "PGPASSWORD=") && !strings.HasPrefix(value, "PGAPPNAME=") && !strings.HasPrefix(value, "PGCONNECT_TIMEOUT=") && value != "LC_ALL=C" {
 			t.Errorf("不应继承额外环境：%s", value)
 		}
+	}
+}
+
+func TestConnectionArgumentsUnixSocket(t *testing.T) {
+	const socket = "/tmp/roomusic postgres"
+	raw := "postgres://roomusic:synthetic-secret@/roomusic?sslmode=disable&host=" + url.QueryEscape(socket)
+	address, env, err := connectionArguments(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal("备份工具的数据库 URL 无法解析")
+	}
+	if _, present := parsed.User.Password(); present {
+		t.Fatal("密码留在备份工具的命令参数中")
+	}
+	if parsed.Host != "" || parsed.Path != "/roomusic" || parsed.User.Username() != "roomusic" ||
+		parsed.Query().Get("host") != socket || parsed.Query().Get("sslmode") != "disable" {
+		t.Error("备份工具未保留 Unix 套接字连接参数")
+	}
+	if !slices.Contains(env, "PGPASSWORD=synthetic-secret") {
+		t.Error("密码未通过环境变量传递给备份工具")
+	}
+
+	address, env, err = connectionArguments("postgres://roomusic@/roomusic?host=relative/socket")
+	if err == nil || address != "" || len(env) != 0 {
+		t.Fatal("没有主机名的 URL 应拒绝相对套接字路径")
 	}
 }
 func TestServiceFailureLogsNeverContainToolOutputOrCredentials(t *testing.T) {

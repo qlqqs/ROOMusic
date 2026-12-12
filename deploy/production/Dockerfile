@@ -119,10 +119,17 @@ RUN set -eu; \
     chmod -R u=rwX,go=rX "$dir"
 
 FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
-RUN apk add --no-cache ca-certificates postgresql18-client \
+# 与 compose.external-db.yaml 固定的 postgres:18.1-alpine3.23@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29 同主版本和运行身份，避免继承其 VOLUME。
+ENV PATH="/usr/libexec/postgresql18:${PATH}"
+RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgresql18-contrib su-exec \
+ && command -v initdb && command -v postgres && command -v su-exec \
+ && postgres --version | grep -q '^postgres (PostgreSQL) 18\.' \
  && pg_dump --version | grep -q '^pg_dump (PostgreSQL) 18\.' \
+ && test "$(id -u postgres)" = 70 && test "$(id -g postgres)" = 70 \
  && addgroup -S -g 1000 roomusic && adduser -S -D -H -u 1000 -G roomusic roomusic \
- && mkdir -p /app /data /backups && chown roomusic:roomusic /data /backups && chmod 0700 /backups
+ && mkdir -p /app/postgres /data /backups && chown roomusic:roomusic /data /backups && chmod 0700 /backups
+COPY --chmod=0755 deploy/production/entrypoint /app/entrypoint
+COPY --chmod=0444 deploy/production/postgres/pg_hba.conf /app/postgres/pg_hba.conf
 COPY --from=caps /app/roomusic /app/roomusic
 RUN --mount=type=bind,from=caps,source=/,target=/caps \
     PATH=/caps/usr/sbin:/caps/sbin:/caps/usr/bin:/caps/bin LD_LIBRARY_PATH=/caps/lib:/caps/usr/lib getcap /app/roomusic | grep -Fx '/app/roomusic cap_net_bind_service=p'
@@ -144,7 +151,10 @@ RUN set -eo pipefail; \
     od -An -v -tu4 /tmp/embedding | awk '{for (i=1; i<=NF; i++) if ($i % 2147483648 >= 2139095040) exit 1}'; \
     rm /tmp/embedding
 WORKDIR /app
+USER 0:0
+RUN mv /etc/passwd /etc/passwd.image && ln -s /tmp/roomusic-passwd /etc/passwd
+USER 1000:1000
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --start-interval=5s --retries=3 \
  CMD wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1
-ENTRYPOINT ["/app/roomusic"]
+ENTRYPOINT ["/app/entrypoint"]
