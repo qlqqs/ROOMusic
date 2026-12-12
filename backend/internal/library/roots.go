@@ -1,6 +1,8 @@
 package library
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +10,23 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/platform/pathutil"
 )
+
+func MigrateLegacyPaths(ctx context.Context, database *sql.DB, share string) error {
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, statement := range []string{
+		`UPDATE library_roots SET path = $1 || substr(path, 7) WHERE path = '/music' OR path LIKE '/music/%'`,
+		`UPDATE upload_batches SET root_path = $1 || substr(root_path, 7) WHERE root_path = '/music' OR root_path LIKE '/music/%'`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, share); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 
 // ValidatePath 规范化待登记的绝对路径，拒绝符号链接、系统目录和与程序自用目录重叠的路径。
 func ValidatePath(input string, reservedPaths []string) (string, error) {

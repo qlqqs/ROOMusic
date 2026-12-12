@@ -436,6 +436,13 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	invalidFolder := call(http.MethodGet, "/api/v1/library-folders?path=/etc", nil, admin)
 	requireAPIError(t, invalidFolder, http.StatusBadRequest, "invalid_library_path")
 	samples.record("errors/invalid-library-folder", invalidFolder, http.StatusBadRequest)
+	deniedFolder := filepath.Join(t.TempDir(), "unreadable")
+	if err := os.Mkdir(deniedFolder, 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", filepath.Join(t.TempDir(), "browse_roots"))
+	samples.record("errors/library-folder-permission-denied", call(http.MethodGet, "/api/v1/library-folders?path="+url.QueryEscape(deniedFolder), nil, admin), http.StatusBadRequest)
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 
 	// 第一次扫描：暂时移走一个登记根，真实产生 incomplete；单个坏文件只记诊断。
 	// 测试事务先独占 library_roots，worker 读不到目录而停在第一步，
@@ -2190,6 +2197,10 @@ func encodeAPISample(t *testing.T, name string, status int, body []byte, firstUU
 		parsed.(map[string]any)["id"] = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
 	}
 	normalizeUploadSample(name, parsed)
+	if name == "errors/library-folder-permission-denied" {
+		details := parsed.(map[string]any)["error"].(map[string]any)["details"].(map[string]any)
+		details["uid"], details["gid"] = "1000", "1000"
+	}
 	normalizePluginFileIDSample(name, parsed)
 	normalizer := newSampleNormalizer()
 	for _, id := range firstUUIDs {

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""用合成数据验证飞牛 Compose 渲染与 fpk 打包准备。"""
+"""用合成数据验证飞牛原生包的生命周期与打包准备。"""
 
+import errno
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
+import socket
 import subprocess
-import tarfile
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -15,7 +19,83 @@ ROOT = Path(__file__).resolve().parents[2]
 DEPLOY = ROOT / "deploy/fnos"
 BUILD = ROOT / "scripts/build-fnos-fpk.sh"
 VERSION = "1.2.3"
-SOURCE_TEMPLATE = DEPLOY / "app/docker/docker-compose.yaml.tpl"
+PORT = 38988
+
+FAKE_ROOMUSIC = r'''
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+state = Path(os.environ["TRIM_PKGVAR"])
+args = sys.argv[1:]
+calls = state / "roomusic-calls"
+with calls.open("a", encoding="utf-8") as output:
+    output.write(json.dumps({
+        "args": args, "locpath": os.environ.get("LOCPATH"), "pid": os.getpid(),
+    }) + "\n")
+
+if args:
+    if args[0] != "migrate-legacy-db":
+        sys.exit(99)
+    print("合成数据库迁移日志", file=sys.stderr)
+    sys.exit(int(os.environ.get("FNOS_TEST_MIGRATION_EXIT", "0")))
+
+mode = os.environ.get("FNOS_TEST_MODE", "ready")
+attempt = len(calls.read_text(encoding="utf-8").splitlines())
+if mode == "fail" or (mode == "retry" and attempt == 1):
+    print(f"合成启动错误，第 {attempt} 次", file=sys.stderr)
+    sys.exit(11)
+if mode == "retry":
+    sys.exit(0)
+
+worker = None
+if mode in ("graceful-group", "orphan-group", "stubborn-group"):
+    worker = subprocess.Popen(
+        [sys.executable, "-c", "import signal; signal.pause()"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    (state / "worker.pid").write_text(str(worker.pid), encoding="utf-8")
+
+
+def terminate(signum, frame):
+    (state / "received-term").touch()
+    if mode == "stubborn-group":
+        return
+    if mode == "graceful-group":
+        worker.terminate()
+        worker.wait()
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, terminate)
+if mode == "wait":
+    (state / "child-ready").touch()
+    signal.pause()
+    sys.exit(0)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/readyz":
+            self.send_error(404)
+        elif (state / "unready").exists():
+            self.send_error(503)
+        else:
+            self.send_response(200)
+            self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+port = int(os.environ["ROOMUSIC_HTTP_ADDR"].rsplit(":", 1)[1])
+with HTTPServer(("127.0.0.1", port), Handler) as server:
+    server.serve_forever()
+'''
 
 
 class FnosPackageTestCase(unittest.TestCase):
@@ -25,259 +105,460 @@ class FnosPackageTestCase(unittest.TestCase):
         fixture = tempfile.TemporaryDirectory(prefix="fnos-test-", dir=temp)
         self.addCleanup(fixture.cleanup)
         self.folder = Path(fixture.name)
-        self.env = {
-            key: value for key, value in os.environ.items()
-            if not key.startswith(("TRIM_", "FNOS_", "COMPOSE_"))
-        }
+        self.env = {"PATH": os.defpath}
 
     def run_command(self, *args, env=None):
-        return subprocess.run(args, cwd=self.folder, env=self.env if env is None else env,
-                              text=True, capture_output=True, timeout=20)
+        return subprocess.run(
+            args, cwd=self.folder, env=self.env if env is None else env,
+            text=True, capture_output=True, timeout=20,
+        )
 
     def assert_exit_code(self, result, code):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
 
-class FnosComposeTestCase(FnosPackageTestCase):
+class FnosLifecycleTestCase(FnosPackageTestCase):
     def setUp(self):
         super().setUp()
-        self.template = self.folder / "template.yaml.tpl"
-        self.output = self.folder / "docker-compose.yaml"
-        pkgvar = self.folder / "pkgvar"
-        pkgvar.mkdir()
-        self.state = pkgvar / "accessible_paths"
-        self.share = "/volume-test/ROOMusic"
-        self.template.write_text(SOURCE_TEMPLATE.read_text(encoding="utf-8").replace(
-            "@VERSION@", VERSION), encoding="utf-8")
-        self.env.update(
-            FNOS_COMPOSE_TEMPLATE=str(self.template), FNOS_COMPOSE_OUTPUT=str(self.output),
-            TRIM_APPDEST=str(self.folder / "app"), TRIM_PKGVAR=str(pkgvar),
-            TRIM_DATA_SHARE_PATHS=self.share, TRIM_SYS_TIMEZONE="Asia/Shanghai",
-            TRIM_UID="1000", TRIM_GID="1000",
+        self.pkgvar = self.folder / "pkgvar"
+        self.app = self.folder / "app"
+        self.home = self.folder / "home"
+        self.share = "/volume-test/ROOMusic 共享"
+        self.pkgvar.mkdir()
+        self.temp_log = self.folder / "trim.log"
+        self.browse_roots = self.pkgvar / "browse_roots"
+        self.trim = {
+            "TRIM_APPDEST": str(self.app),
+            "TRIM_PKGHOME": str(self.home),
+            "TRIM_PKGVAR": str(self.pkgvar),
+            "TRIM_DATA_SHARE_PATHS": self.share,
+            "TRIM_SYS_TIMEZONE": "Asia/Shanghai",
+            "TRIM_TEMP_LOGFILE": str(self.temp_log),
+        }
+        self.env.update(self.trim)
+
+
+class CommonEnvironmentTests(FnosLifecycleTestCase):
+    def test_exports_environment_without_inherited_path_or_home(self):
+        result = self.run_command(
+            "env", "-i", *(f"{key}={value}" for key, value in self.trim.items()),
+            "/bin/bash", "-c", 'source "$1"\nenv -0', "bash", DEPLOY / "cmd/common",
         )
+        self.assert_exit_code(result, 0)
+        exported = dict(item.split("=", 1) for item in result.stdout.split("\0") if item)
+        actual = {
+            key: value for key, value in exported.items()
+            if key in ("PATH", "HOME") or key.startswith("ROOMUSIC_")
+        }
+        expected = {
+            "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "HOME": str(self.home),
+            "ROOMUSIC_ENV": "production",
+            "ROOMUSIC_HTTP_ADDR": f"0.0.0.0:{PORT}",
+            "ROOMUSIC_DATA_DIR": str(self.pkgvar / "data"),
+            "ROOMUSIC_BACKUP_DIR": str(self.pkgvar / "backups"),
+            "ROOMUSIC_DB_PASSWORD_FILE": str(self.pkgvar / "secrets/postgres_password"),
+            "ROOMUSIC_PG_DATA_ROOT": str(self.pkgvar / "pgdata"),
+            "ROOMUSIC_PG_SOCKET_DIR": str(self.pkgvar / "run"),
+            "ROOMUSIC_PG_BIN_DIR": str(self.app / "pgsql/bin"),
+            "ROOMUSIC_PG_HBA_FILE": str(self.app / "postgres/pg_hba.conf"),
+            "ROOMUSIC_FFMPEG_PATH": str(self.app / "bin/ffmpeg"),
+            "ROOMUSIC_FPCALC_PATH": str(self.app / "bin/fpcalc"),
+            "ROOMUSIC_EMBED_PATH": str(self.app / "bin/roomusic-embed"),
+            "ROOMUSIC_BROWSE_ROOTS_FILE": str(self.browse_roots),
+            "ROOMUSIC_DEPLOY_DIR": str(self.app),
+            "ROOMUSIC_UPDATE_CHECK_DISABLED": "true",
+            "ROOMUSIC_TIMEZONE": self.trim["TRIM_SYS_TIMEZONE"],
+            "ROOMUSIC_PG_SHARED_BUFFERS": "512MB",
+            "ROOMUSIC_PG_WORK_MEM": "16MB",
+            "ROOMUSIC_PG_MAINTENANCE_WORK_MEM": "256MB",
+            "ROOMUSIC_PG_MAX_WAL_SIZE": "2GB",
+            "ROOMUSIC_SCAN_WORKERS": "4",
+            "ROOMUSIC_AUDIO_ANALYSIS_WORKERS": "1",
+            "ROOMUSIC_SONIC_ANALYSIS": "on",
+            "ROOMUSIC_BACKUP_HOUR": "3",
+            "ROOMUSIC_BACKUP_KEEP_DAYS": "14",
+            "ROOMUSIC_LAN_URL": "",
+            "ROOMUSIC_INSIGHTS_DISABLED": "false",
+            "ROOMUSIC_INSIGHTS_URL": "",
+            "ROOMUSIC_SOURCE_URL": "",
+            "ROOMUSIC_ALLOWED_ORIGINS": "",
+        }
+        self.assertEqual(actual, expected)
 
 
-class RenderComposeTests(FnosComposeTestCase):
-    def render(self, paths=None, *, missing=None):
+class BrowseRootsTests(FnosLifecycleTestCase):
+    callbacks = ("install_callback", "config_callback", "upgrade_callback")
+
+    def run_callback(self, callback, paths=None, *, share=None):
         env = self.env.copy()
         if paths is not None:
             env["TRIM_DATA_ACCESSIBLE_PATHS"] = paths
-        if missing is not None:
-            del env[missing]
-        return self.run_command("bash", DEPLOY / "cmd/render-compose", env=env)
+        if share is not None:
+            env["TRIM_DATA_SHARE_PATHS"] = share
+        self.assert_exit_code(self.run_command("bash", DEPLOY / "cmd" / callback, env=env), 0)
 
-    def render_success(self, paths=None):
-        self.assert_exit_code(self.render(paths), 0)
-        compose = self.output.read_text(encoding="utf-8")
-        self.assertNotIn("${TRIM_", compose)
-        self.assertNotIn("@ACCESSIBLE_VOLUMES@", compose)
-        return compose
-
-    def compose_config(self, path):
-        result = self.run_command(
-            "docker", "compose", "-p", self.folder.name, "-f", path,
-            "config", "--format", "json",
+    def assert_roots(self, *paths):
+        self.assertEqual(
+            self.browse_roots.read_text(encoding="utf-8"),
+            "\n".join((self.share, *paths)) + "\n",
         )
-        self.assert_exit_code(result, 0)
-        return json.loads(result.stdout)
 
-    def require_docker(self):
-        for args in [("info", "--format", "{{.ServerVersion}}"), ("compose", "version")]:
-            try:
-                available = self.run_command("docker", *args)
-            except (FileNotFoundError, subprocess.TimeoutExpired) as error:
-                self.skipTest(f"Docker 不可用：{error}")
-            if available.returncode != 0:
-                self.skipTest(f"Docker 或 Compose 不可用：{available.stderr.strip()}")
-
-    def test_filters_invalid_reserved_shared_and_duplicate_paths(self):
-        allowed = ["/volume-test/音乐", "/volume-test/现场"]
-        reserved = (
-            "app", "data", "music", "run", "tmp", "deploy", "backups", "proc", "sys",
-            "dev", "etc", "usr", "bin", "sbin", "lib", "lib32", "lib64", "libx32",
-            "boot", "root", "var", "opt", ".dockerenv",
-        )
+    def test_callbacks_normalize_deduplicate_and_filter_roots(self):
+        albums = "/volume-test/音乐"
+        concerts = '/volume-test/现场 "引号"\\专辑 ${TITLE}'
         invalid = [
-            "relative/music", "/volume-test/../library", "/volume-test/parent/..",
+            "/", "relative/music", "/volume-test/../library", "/volume-test/parent/..",
             "/volume-test/带\n换行", "/volume-test/带\t制表符", "/volume-test/带\x01控制字符",
-            "/", self.share,
+            "/volume-test/带\x7f删除字符",
         ]
-        for name in reserved:
-            invalid.extend((f"/{name}", f"/{name}/nested/music"))
+        for system in ("proc", "sys", "dev", "etc", "usr", "bin", "sbin",
+                       "lib", "lib32", "lib64", "libx32", "boot", "run"):
+            invalid.extend((f"/{system}", f"/{system}/nested/music"))
+        candidates = [*invalid, "//volume-test//音乐/./", self.share, albums, concerts,
+                      concerts + "/"]
+        for callback in self.callbacks:
+            with self.subTest(callback=callback):
+                self.browse_roots.write_text(
+                    f"{self.share}\n/volume-test/旧授权\n", encoding="utf-8",
+                )
+                self.run_callback(callback, ":".join(candidates),
+                                  share="//volume-test//ROOMusic 共享/./")
+                self.assert_roots(albums, concerts)
 
-        expected_paths = ":".join(allowed)
-        expected_compose = self.render_success(expected_paths)
-        for path in allowed:
-            self.assertIn(path, expected_compose)
-        candidates = [*invalid, allowed[0], *allowed, allowed[1]]
-        self.assertEqual(self.render_success(":".join(candidates)), expected_compose)
-        self.assertEqual(self.state.read_text(encoding="utf-8"), expected_paths)
-
-    def test_unset_authorizations_use_saved_paths(self):
+    def test_unset_authorizations_keep_existing_roots(self):
         saved = "/volume-test/已授权"
-        self.state.write_text(saved, encoding="utf-8")
-        compose = self.render_success()
-        self.assertIn(saved, compose)
-        self.assertEqual(self.state.read_text(encoding="utf-8"), saved)
+        for callback in self.callbacks:
+            with self.subTest(callback=callback):
+                self.browse_roots.write_text(f"/volume-test/旧共享\n{saved}\n", encoding="utf-8")
+                self.run_callback(callback)
+                self.assert_roots(saved)
 
-    def test_explicit_authorizations_replace_saved_paths(self):
-        previous = "/volume-test/旧授权"
-        new = "/volume-test/新授权"
-        self.state.write_text(previous, encoding="utf-8")
-        compose = self.render_success(new)
-        self.assertIn(new, compose)
-        self.assertNotIn(previous, compose)
-        self.assertEqual(self.state.read_text(encoding="utf-8"), new)
+    def test_explicit_empty_authorizations_leave_only_share(self):
+        for callback in self.callbacks:
+            with self.subTest(callback=callback):
+                self.browse_roots.write_text(
+                    f"{self.share}\n/volume-test/已授权\n", encoding="utf-8",
+                )
+                self.run_callback(callback, "")
+                self.assert_roots()
+                self.run_callback(callback)
+                self.assert_roots()
 
-    def test_explicit_empty_authorizations_revoke_all_paths(self):
-        previous = "/volume-test/已授权"
-        self.state.write_text(previous, encoding="utf-8")
-        self.assertNotIn(previous, self.render_success(""))
-        self.assertEqual(self.state.read_text(encoding="utf-8"), "")
-        self.assertNotIn(previous, self.render_success())
-
-    def test_missing_required_variables_leave_no_partial_output(self):
-        required = ("TRIM_DATA_SHARE_PATHS", "TRIM_APPDEST", "TRIM_PKGVAR",
-                    "TRIM_SYS_TIMEZONE", "TRIM_UID", "TRIM_GID")
-        for name in required:
-            with self.subTest(variable=name):
-                result = self.render("/volume-test/已授权", missing=name)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertFalse(self.output.exists())
-                self.assertEqual(list(self.folder.glob(f"{self.output.name}.*")), [])
-                self.assertFalse(self.state.exists())
-
-    def test_compose_config_loads_authorized_bind_mounts(self):
-        self.require_docker()
-        paths = ["/volume-test/albums", "/volume-test/concerts"]
-        self.render_success(":".join(paths))
-        services = self.compose_config(self.output)["services"]
-        self.assertEqual(set(services), {"app"})
-        app = services["app"]
-        self.assertEqual(app["user"], "0:0")
-        self.assertEqual(app["environment"]["PUID"], self.env["TRIM_UID"])
-        self.assertEqual(app["environment"]["PGID"], self.env["TRIM_GID"])
-        self.assertNotIn("ROOMUSIC_DATABASE_URL", app["environment"])
-        volumes = app["volumes"]
-        for name, target in (("postgres", "/var/lib/postgresql"), ("secrets", "/run/secrets")):
-            mount, = [volume for volume in volumes if volume["target"] == target]
-            self.assertEqual(mount["source"], f'{self.env["TRIM_PKGVAR"]}/{name}')
-            self.assertFalse(mount.get("read_only"))
-        self.assert_bind_mount(volumes, self.share, "/music")
-        for path in paths:
-            with self.subTest(path=path):
-                self.assert_bind_mount(volumes, path, path)
-
-    def test_compose_config_preserves_special_characters_in_paths(self):
-        self.require_docker()
-        path = '/volume-test/现场 "引号"\\专辑 $FNOS_TEST_TITLE ${FNOS_TEST_ARTIST}'
-        self.env.update(FNOS_TEST_PATH=path, FNOS_TEST_TITLE="插值标题", FNOS_TEST_ARTIST="插值艺人")
-        self.render_success(path)
-        volumes = self.compose_config(self.output)["services"]["app"]["volumes"]
-
-        # config 序列化时可能重新转义美元符。由环境变量直接传入原路径，让 Compose 生成对照值。
-        reference = self.folder / "reference.json"
-        reference.write_text(json.dumps({"services": {"app": {
-            "image": f"qlqqs/roomusic:{VERSION}",
-            "volumes": [{"type": "bind", "source": "${FNOS_TEST_PATH}",
-                         "target": "${FNOS_TEST_PATH}", "bind": {"create_host_path": False}}],
-        }}}), encoding="utf-8")
-        expected, = self.compose_config(reference)["services"]["app"]["volumes"]
-        self.assert_bind_mount(volumes, expected["source"], expected["target"])
-
-    def assert_bind_mount(self, volumes, source, target):
-        matches = [volume for volume in volumes if volume["target"] == target]
-        self.assertEqual(len(matches), 1, volumes)
-        mount = matches[0]
-        self.assertEqual(mount["type"], "bind")
-        self.assertEqual(mount["source"], source)
-        self.assertIs(mount.get("bind", {}).get("create_host_path", False), False)
+    def test_callbacks_import_saved_docker_authorizations(self):
+        legacy = self.pkgvar / "accessible_paths"
+        saved = "/volume-test/旧版授权"
+        legacy.write_text(f"{saved}/.:{self.share}:{saved}:/proc/ignored", encoding="utf-8")
+        for callback in self.callbacks:
+            with self.subTest(callback=callback):
+                self.browse_roots.unlink(missing_ok=True)
+                self.run_callback(callback)
+                self.assert_roots(saved)
 
 
-class UpgradeCallbackTests(FnosComposeTestCase):
-    container = "roomusic-fnos-postgres"
-
+class FnosRuntimeTestCase(FnosLifecycleTestCase):
     def setUp(self):
         super().setUp()
-        self.calls = self.folder / "docker-calls"
-        bin_dir = self.folder / "bin"
-        bin_dir.mkdir()
-        docker = bin_dir / "docker"
-        docker.write_text(
-            """#!/usr/bin/env python3
-import json
-import os
-from pathlib import Path
-import sys
+        self.pid_file = self.pkgvar / "roomusic.pid"
+        self.app_log = self.pkgvar / "app.log"
+        self.calls = self.pkgvar / "roomusic-calls"
+        roomusic = self.app / "bin/roomusic"
+        roomusic.parent.mkdir(parents=True)
+        roomusic.write_text(f"#!{sys.executable}\n{FAKE_ROOMUSIC}", encoding="utf-8")
+        roomusic.chmod(0o755)
 
-args = sys.argv[1:]
-compose_exists = Path(os.environ["FNOS_COMPOSE_OUTPUT"]).exists()
-with Path(os.environ["FNOS_TEST_CALLS"]).open("a", encoding="utf-8") as calls:
-    calls.write(json.dumps([args, compose_exists]) + "\\n")
-
-if args[0] in ("inspect", "stop"):
-    sys.exit(int(os.environ[f"FNOS_TEST_{args[0].upper()}_EXIT"]))
-sys.exit(0 if args[0] == "rm" else 99)
+        # common 会重置 PATH。用 Bash 启动文件替换外部调用及测试等待。
+        bash_env = self.folder / "bash-env"
+        bash_env.write_text(
+            """docker() {
+  [[ ${FNOS_TEST_OLD_CONTAINER:-} == 1 ]] || return 1
+  printf 'true\\n'
+}
+sleep() {
+  if [[ ${0##*/} == run-roomusic && $1 == 5 ]]; then
+    command sleep 0.05
+  elif [[ ${0##*/} == main && ${FNOS_TEST_EXPIRE_STOP:-} == 1 ]]; then
+    local deadline=$((SECONDS + 3))
+    until [[ -e $TRIM_PKGVAR/received-term ]] || (( SECONDS >= deadline )); do
+      command sleep 0.02
+    done
+    SECONDS=$((SECONDS + 60))
+  else
+    command sleep "$@"
+  fi
+}
 """,
             encoding="utf-8",
         )
-        docker.chmod(0o755)
-        self.env.update(PATH=f"{bin_dir}{os.pathsep}{self.env['PATH']}",
-                        FNOS_TEST_CALLS=str(self.calls))
+        self.env["BASH_ENV"] = str(bash_env)
 
-    def upgrade(self, *, inspect_exit=0, stop_exit=0):
-        env = dict(self.env, FNOS_TEST_INSPECT_EXIT=str(inspect_exit),
-                   FNOS_TEST_STOP_EXIT=str(stop_exit))
-        return self.run_command("bash", DEPLOY / "cmd/upgrade_callback", env=env)
+    def app_calls(self):
+        if not self.calls.exists():
+            return []
+        return [json.loads(line) for line in self.calls.read_text(encoding="utf-8").splitlines()]
 
-    def assert_docker_calls(self, *expected):
-        calls = self.calls.read_text(encoding="utf-8").splitlines()
-        self.assertEqual([json.loads(call) for call in calls], [
-            [["inspect", "--type", "container", self.container], False],
-            *[[args, False] for args in expected],
+    def wait_for(self, condition, message):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if condition():
+                return
+            time.sleep(0.02)
+        self.fail(message)
+
+    def kill_test_group(self, pgid):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+class MainLifecycleTests(FnosRuntimeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.supervisor_pid = None
+        self.addCleanup(self.cleanup_main_group)
+        self.legacy_root = self.pkgvar / "postgres/18"
+
+    def cleanup_main_group(self):
+        pid = self.supervisor_pid
+        if pid is None and self.pid_file.exists():
+            pid = int(self.pid_file.read_text(encoding="utf-8"))
+        if pid is not None:
+            self.kill_test_group(pid)
+
+    def port_socket(self):
+        for table in Path("/proc/net").glob("tcp*"):
+            for row in table.read_text(encoding="utf-8").splitlines()[1:]:
+                fields = row.split()
+                if int(fields[1].rsplit(":", 1)[1], 16) == PORT and fields[3] == "0A":
+                    self.skipTest(f"测试前端口 {PORT} 已被占用")
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind(("127.0.0.1", PORT))
+            listener.listen()
+        except OSError as error:
+            listener.close()
+            if error.errno == errno.EADDRINUSE:
+                self.skipTest(f"测试前端口 {PORT} 已被占用")
+            raise
+        return listener
+
+    def require_free_port(self):
+        with self.port_socket():
+            pass
+
+    def main(self, action, **settings):
+        result = self.run_command("bash", DEPLOY / "cmd/main", action, env={**self.env, **settings})
+        if action == "start" and self.pid_file.exists():
+            self.supervisor_pid = int(self.pid_file.read_text(encoding="utf-8"))
+        return result
+
+    def start_ready(self, **settings):
+        result = self.main("start", **settings)
+        if self.temp_log.exists():
+            result.stderr += self.temp_log.read_text(encoding="utf-8")
+        self.assert_exit_code(result, 0)
+        self.assertIsNotNone(self.supervisor_pid)
+        self.assertEqual(os.getpgid(self.supervisor_pid), self.supervisor_pid)
+
+    def group_members(self, pgid):
+        members = []
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                fields = stat.read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            # stat 的 comm 字段可含空格和括号。退出后的僵尸已没有可运行的进程。
+            if int(fields[2]) == pgid and fields[0] not in ("Z", "X"):
+                members.append(int(stat.parent.name))
+        return members
+
+    def start_group(self, mode):
+        self.require_free_port()
+        self.start_ready(FNOS_TEST_MODE=mode)
+        app, = self.app_calls()
+        worker = int((self.pkgvar / "worker.pid").read_text(encoding="utf-8"))
+        self.assertEqual(os.getpgid(app["pid"]), self.supervisor_pid)
+        self.assertEqual(os.getpgid(worker), self.supervisor_pid)
+
+    def test_start_returns_zero_when_ready_and_writes_pid(self):
+        self.require_free_port()
+        self.start_ready(TRIM_DATA_ACCESSIBLE_PATHS="/volume-test/音乐")
+        self.assertEqual([call["args"] for call in self.app_calls()], [[]])
+        self.assertEqual(self.browse_roots.read_text(encoding="utf-8"),
+                         f"{self.share}\n/volume-test/音乐\n")
+        for path in ("data", "backups", "secrets", "run", "pgdata"):
+            with self.subTest(directory=path):
+                self.assertEqual((self.pkgvar / path).stat().st_mode & 0o777, 0o700)
+        self.assert_exit_code(self.main("stop"), 0)
+
+    def test_start_reports_log_tail_after_repeated_failures(self):
+        self.require_free_port()
+        self.app_log.write_text(
+            "日志开头\n" + "合成历史日志\n" * 39, encoding="utf-8",
+        )
+        self.assert_exit_code(self.main("start", FNOS_TEST_MODE="fail"), 1)
+        self.assertEqual(len(self.app_calls()), 5)
+        self.assertFalse(self.pid_file.exists())
+        log = self.temp_log.read_text(encoding="utf-8")
+        self.assertIn("ROOMusic 启动失败", log)
+        self.assertIn("合成启动错误，第 5 次", log)
+        self.assertIn("连续 5 次", log)
+        self.assertEqual(log.splitlines()[1:],
+                         self.app_log.read_text(encoding="utf-8").splitlines()[-30:])
+
+    def test_start_reports_docker_project_when_port_is_occupied(self):
+        with self.port_socket():
+            self.assert_exit_code(self.main("start"), 1)
+        self.assert_old_docker_project_message()
+
+    def test_start_reports_docker_project_when_legacy_container_remains(self):
+        self.require_free_port()
+        self.assert_exit_code(self.main("start", FNOS_TEST_OLD_CONTAINER="1"), 1)
+        self.assert_old_docker_project_message()
+
+    def assert_old_docker_project_message(self):
+        self.assertIn("请在飞牛 Docker 里删除 roomusic 项目",
+                      self.temp_log.read_text(encoding="utf-8"))
+        self.assertEqual(self.app_calls(), [])
+        self.assertFalse(self.pid_file.exists())
+
+    def assert_migration_call(self, call):
+        self.assertEqual(call["args"], [
+            "migrate-legacy-db", "--from", str(self.legacy_root),
+            "--music-prefix", f"/music={self.share}",
         ])
+        self.assertEqual(call["locpath"], str(self.app / "locale"))
 
-    def assert_compose_rendered(self):
-        compose = self.output.read_text(encoding="utf-8")
-        self.assertIn(f"qlqqs/roomusic:{VERSION}", compose)
-        self.assertIn(self.share, compose)
-        self.assertNotIn("${TRIM_", compose)
+    def test_start_migrates_legacy_database_before_launch(self):
+        self.require_free_port()
+        (self.legacy_root / "roomusic").mkdir(parents=True)
+        self.start_ready(TRIM_DATA_SHARE_PATHS=f"{self.share}/./")
+        migration, launch = self.app_calls()
+        self.assert_migration_call(migration)
+        self.assertEqual(launch["args"], [])
+        self.assert_exit_code(self.main("stop"), 0)
 
-    def test_stops_and_removes_old_postgres_before_rendering(self):
-        self.assert_exit_code(self.upgrade(), 0)
-        self.assert_docker_calls(["stop", "--time", "60", self.container],
-                                 ["rm", self.container])
-        self.assert_compose_rendered()
+    def test_start_reports_migration_failure_without_launching_supervisor(self):
+        self.require_free_port()
+        (self.legacy_root / "docker").mkdir(parents=True)
+        self.assert_exit_code(self.main("start", FNOS_TEST_MIGRATION_EXIT="17"), 1)
+        migration, = self.app_calls()
+        self.assert_migration_call(migration)
+        self.assertIn("合成数据库迁移日志", self.temp_log.read_text(encoding="utf-8"))
+        self.assertFalse(self.pid_file.exists())
 
-    def test_renders_when_old_postgres_is_absent(self):
-        self.assert_exit_code(self.upgrade(inspect_exit=1), 0)
-        self.assert_docker_calls()
-        self.assert_compose_rendered()
+    def test_start_skips_migration_when_new_database_exists(self):
+        self.require_free_port()
+        (self.legacy_root / "roomusic").mkdir(parents=True)
+        (self.pkgvar / "pgdata/roomusic").mkdir(parents=True)
+        self.start_ready()
+        self.assertEqual([call["args"] for call in self.app_calls()], [[]])
+        self.assert_exit_code(self.main("stop"), 0)
 
-    def test_stop_failure_prevents_removal_and_rendering(self):
-        result = self.upgrade(stop_exit=1)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assert_docker_calls(["stop", "--time", "60", self.container])
-        self.assertFalse(self.output.exists())
+    def test_stop_terminates_process_group_and_removes_pid_file(self):
+        self.start_group("graceful-group")
+        self.assert_exit_code(self.main("stop"), 0)
+        self.assertTrue((self.pkgvar / "received-term").exists())
+        self.assertFalse(self.pid_file.exists())
+        self.wait_for(lambda: not self.group_members(self.supervisor_pid), "进程组仍有存活进程")
+
+    def test_stop_kills_process_group_after_term_timeout(self):
+        self.start_group("stubborn-group")
+        self.assert_exit_code(self.main("stop", FNOS_TEST_EXPIRE_STOP="1"), 0)
+        self.assertTrue((self.pkgvar / "received-term").exists())
+        self.assertFalse(self.pid_file.exists())
+        self.wait_for(lambda: not self.group_members(self.supervisor_pid), "进程组仍有存活进程")
+
+    def test_stop_cleans_up_descendant_when_supervisor_exits_first(self):
+        # 当前 stop 在守护进程退出后结束等待，未清理同一进程组的残留子进程。
+        self.start_group("orphan-group")
+        worker = int((self.pkgvar / "worker.pid").read_text(encoding="utf-8"))
+        self.assert_exit_code(self.main("stop"), 0)
+        self.assertFalse(self.pid_file.exists())
+        self.assertNotIn(worker, self.group_members(self.supervisor_pid))
+
+    def test_stop_ignores_unreaped_zombie_group(self):
+        with subprocess.Popen(
+            ["bash", "-c", "printf 'worker ) (one)' > /proc/self/comm"], start_new_session=True,
+        ) as child:
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            os.killpg(child.pid, 0)
+            self.pid_file.write_text(str(child.pid), encoding="utf-8")
+            self.assert_exit_code(self.main("stop"), 0)
+            self.assertFalse(self.pid_file.exists())
+
+    def test_status_requires_running_supervisor_and_ready_http_response(self):
+        self.require_free_port()
+        self.assert_exit_code(self.main("status"), 3)
+        self.start_ready()
+        self.assert_exit_code(self.main("status"), 0)
+        saved_pid = self.pid_file.with_suffix(".saved")
+        self.pid_file.rename(saved_pid)
+        try:
+            self.assert_exit_code(self.main("status"), 3)
+        finally:
+            saved_pid.rename(self.pid_file)
+        (self.pkgvar / "unready").touch()
+        self.assert_exit_code(self.main("status"), 3)
+        self.assert_exit_code(self.main("stop"), 0)
+        self.assert_exit_code(self.main("status"), 3)
+
+
+class SupervisorTests(FnosRuntimeTestCase):
+    def supervise(self, mode):
+        self.app_log.touch()
+        process = subprocess.Popen(
+            ["bash", DEPLOY / "cmd/run-roomusic"], cwd=self.folder,
+            env={**self.env, "FNOS_TEST_MODE": mode}, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        self.addCleanup(process.wait, 5)
+        self.addCleanup(self.kill_test_group, process.pid)
+        return process
+
+    def test_restarts_after_nonzero_exit_and_stops_after_zero_exit(self):
+        supervisor = self.supervise("retry")
+        self.assertEqual(supervisor.wait(timeout=10), 0)
+        self.assertEqual([call["args"] for call in self.app_calls()], [[], []])
+
+    def test_stops_after_five_quick_failures(self):
+        supervisor = self.supervise("fail")
+        self.assertEqual(supervisor.wait(timeout=10), 1)
+        self.assertEqual([call["args"] for call in self.app_calls()], [[], [], [], [], []])
+        self.wait_for(
+            lambda: "连续 5 次在 60 秒内异常退出" in self.app_log.read_text(encoding="utf-8"),
+            "应用日志缺少停止重启的说明",
+        )
+
+    def test_term_is_forwarded_to_child_and_supervisor_exits_zero(self):
+        supervisor = self.supervise("wait")
+        self.wait_for((self.pkgvar / "child-ready").exists, "合成应用未安装 TERM 处理器")
+        supervisor.terminate()
+        self.assertEqual(supervisor.wait(timeout=10), 0)
+        self.assertTrue((self.pkgvar / "received-term").exists())
 
 
 class BuildPackageTests(FnosPackageTestCase):
     def setUp(self):
         super().setUp()
-        self.build = self.folder / "scripts" / BUILD.name
-        self.build.parent.mkdir()
-        shutil.copyfile(BUILD, self.build)
-        shutil.copytree(DEPLOY, self.folder / "deploy/fnos")
         self.calls = self.folder / "external-calls"
         self.calls.touch()
         bin_dir = self.folder / "bin"
         bin_dir.mkdir()
         for name in ("docker", "curl"):
             fake = bin_dir / name
-            fake.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/}" >> "$FNOS_TEST_CALLS"\n'
-                            'exit 99\n', encoding="utf-8")
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import json\nimport os\nfrom pathlib import Path\nimport sys\n"
+                'with Path(os.environ["FNOS_TEST_CALLS"]).open("a", encoding="utf-8") as calls:\n'
+                '    calls.write(json.dumps([Path(sys.argv[0]).name, *sys.argv[1:]]) + "\\n")\n'
+                "sys.exit(99)\n",
+                encoding="utf-8",
+            )
             fake.chmod(0o755)
-        self.env.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        self.env.update(PATH=f"{bin_dir}{os.pathsep}{self.env['PATH']}",
                         FNOS_TEST_CALLS=str(self.calls), RUNNER_TEMP=str(self.folder / "runner"))
         self.out = self.folder / "out"
 
@@ -285,7 +566,7 @@ class BuildPackageTests(FnosPackageTestCase):
         changelog = self.folder / "notes.md"
         changelog.write_text(notes, encoding="utf-8")
         return self.run_command(
-            "bash", "-c", 'source "$1"\nshift\nprepare_package "$@"', "bash", self.build,
+            "bash", "-c", 'source "$1"\nshift\nprepare_package "$@"', "bash", BUILD,
             VERSION, platform, self.folder / platform, changelog,
         )
 
@@ -302,6 +583,7 @@ class BuildPackageTests(FnosPackageTestCase):
                 self.assertIn(changelog, manifest.splitlines())
                 for placeholder in ("@VERSION@", "@PLATFORM@", "@CHANGELOG@"):
                     self.assertNotIn(placeholder, manifest)
+                self.assertNotIn("Synthetic release notes.", manifest)
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
 
     def test_prepare_rejects_missing_separator_or_empty_chinese_changelog(self):
@@ -312,95 +594,42 @@ class BuildPackageTests(FnosPackageTestCase):
         for error, notes in samples.items():
             with self.subTest(error=error):
                 result = self.prepare("x86", notes)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assert_exit_code(result, 1)
                 self.assertIn(error, result.stderr)
 
-    def test_prepare_keeps_install_variables_and_sets_compose_image_version(self):
-        self.assert_exit_code(self.prepare("x86", "合成更新说明。\n---\nSynthetic.\n"), 0)
-        docker = self.folder / "x86/app/docker"
-        template = (docker / "docker-compose.yaml.tpl").read_text(encoding="utf-8")
-        initial = (docker / "docker-compose.yaml").read_text(encoding="utf-8")
-        self.assertIn("@ACCESSIBLE_VOLUMES@", template)
-        self.assertNotIn("@ACCESSIBLE_VOLUMES@", initial)
-        for compose in (template, initial):
-            self.assertIn(f"qlqqs/roomusic:{VERSION}", compose)
-            self.assertEqual(compose.count("    image:"), 1)
-            self.assertNotIn("@VERSION@", compose)
-            for name in ("APPDEST", "PKGVAR", "DATA_SHARE_PATHS", "SYS_TIMEZONE", "UID", "GID"):
-                self.assertIn(f"${{TRIM_{name}}}", compose)
+    def test_copy_release_uses_default_source_image_or_explicit_override(self):
+        override = "example.invalid/synthetic/roomusic:fixture"
+        for platform, image in (("linux/amd64", None), ("linux/arm64", override)):
+            with self.subTest(platform=platform, image=image):
+                self.calls.write_text("", encoding="utf-8")
+                env = self.env.copy()
+                if image is not None:
+                    env["FNOS_SOURCE_IMAGE"] = image
+                result = self.run_command(
+                    "bash", "-c", 'source "$1"\nshift\ncopy_release "$@"', "bash", BUILD,
+                    VERSION, platform, self.folder / "app", env=env,
+                )
+                # 假 Docker 记录 create 的参数后退出，避免进入文件提取。
+                self.assert_exit_code(result, 99)
+                self.assertEqual(
+                    [json.loads(line) for line in self.calls.read_text(encoding="utf-8").splitlines()],
+                    [["docker", "create", "--platform", platform, image or f"qlqqs/roomusic:{VERSION}"]],
+                )
 
-    def test_package_includes_only_app_image(self):
-        bin_dir = self.folder / "bin"
-        docker = bin_dir / "docker"
-        docker.write_text(
-            """#!/usr/bin/env python3
-import io
-import json
-from pathlib import Path
-import sys
-import tarfile
-
-command, platform_flag, platform, *args = sys.argv[1:]
-assert platform_flag == "--platform" and platform == "linux/amd64"
-if command == "pull":
-    Path("pulled-images").write_text(json.dumps(args))
-else:
-    assert command == "save" and args[0] == "-o"
-    manifest = json.dumps([{"RepoTags": [image]} for image in args[2:]]).encode()
-    entry = tarfile.TarInfo("manifest.json")
-    entry.size = len(manifest)
-    with tarfile.open(args[1], "w") as archive:
-        archive.addfile(entry, io.BytesIO(manifest))
-""",
-            encoding="utf-8",
-        )
-        convert = bin_dir / "convert"
-        convert.write_text('#!/bin/sh\ncp "$1" "$4"\n', encoding="utf-8")
-        convert.chmod(0o755)
-        cache = Path(self.env["RUNNER_TEMP"]) / "fnpack"
-        cache.mkdir(parents=True)
-        fnpack = cache / "fnpack-1.3.4-linux-amd64"
-        fnpack.write_text(
-            '#!/bin/sh\nset -eu\ntar -czf app.tgz -C "$3/app" docker/images.tar\n'
-            'tar -czf org.roomusic.app.fpk app.tgz\n',
-            encoding="utf-8",
-        )
-        fnpack.chmod(0o755)
-        icon = self.folder / "frontend/public/icons/icon-512.png"
-        icon.parent.mkdir(parents=True)
-        icon.write_bytes(b"synthetic icon")
-        notes = self.folder / f"docs/releases/v{VERSION}.md"
-        notes.parent.mkdir(parents=True)
-        notes.write_text("合成更新说明。\n---\nSynthetic.\n", encoding="utf-8")
-
-        # 用合成归档验证打包文件中的镜像清单，跳过下载的 fnpack 二进制校验。
-        result = self.run_command(
-            "bash", "-c", 'sha256sum() { cat >/dev/null; }\nsource "$1"\nshift\nmain "$@"',
-            "bash", self.build, VERSION, "x86", self.out, "--nosign",
-        )
-        self.assert_exit_code(result, 0)
-        image = f"qlqqs/roomusic:{VERSION}"
-        self.assertEqual(json.loads((self.folder / "pulled-images").read_text()), [image])
-        with (
-            tarfile.open(self.out / f"roomusic_{VERSION}_x86.fpk", "r:gz") as package,
-            package.extractfile("app.tgz") as app_tar,
-            tarfile.open(fileobj=app_tar, mode="r:gz") as app,
-            app.extractfile("docker/images.tar") as image_tar,
-            tarfile.open(fileobj=image_tar, mode="r:") as archive,
-            archive.extractfile("manifest.json") as manifest,
-        ):
-            self.assertEqual(json.load(manifest), [{"RepoTags": [image]}])
-
-    def test_cli_rejects_invalid_version_platform_and_fourth_argument(self):
+    def test_cli_rejects_invalid_argument_count_version_platform_and_flag(self):
+        valid = (VERSION, "x86", self.out)
         samples = [
-            ("v1.2.3", "x86", "--nosign", "版本须为 X.Y.Z"),
-            ("1.2", "x86", "--nosign", "版本须为 X.Y.Z"),
-            (VERSION, "amd64", "--nosign", "平台须为 x86 或 arm"),
-            (VERSION, "x86", "--unsigned", "用法"),
+            ((), "用法"),
+            (valid[:2], "用法"),
+            ((*valid, "--nosign", "extra"), "用法"),
+            (("v1.2.3", "x86", self.out, "--nosign"), "版本须为 X.Y.Z"),
+            (("1.2", "x86", self.out, "--nosign"), "版本须为 X.Y.Z"),
+            ((VERSION, "amd64", self.out, "--nosign"), "平台须为 x86 或 arm"),
+            ((*valid, "--unsigned"), "用法"),
         ]
-        for version, platform, flag, error in samples:
-            with self.subTest(version=version, platform=platform, flag=flag):
-                result = self.run_command("bash", self.build, version, platform, self.out, flag)
+        for args, error in samples:
+            with self.subTest(args=args):
+                result = self.run_command("bash", BUILD, *args)
                 self.assert_exit_code(result, 2)
                 self.assertIn(error, result.stderr)
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
@@ -416,7 +645,7 @@ else:
                    {"FNOS_DEVELOPER_CRT_FILE": str(signing_files["FNOS_DEVELOPER_CRT_FILE"])}]
         for present in samples:
             with self.subTest(present=list(present)):
-                result = self.run_command("bash", self.build, VERSION, "x86", self.out,
+                result = self.run_command("bash", BUILD, VERSION, "x86", self.out,
                                           env={**self.env, **present})
                 self.assert_exit_code(result, 1)
                 for name in signing_files:

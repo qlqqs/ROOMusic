@@ -232,10 +232,11 @@ func DatabaseURL() (string, error) {
 	value := strings.TrimSpace(os.Getenv("ROOMUSIC_DATABASE_URL"))
 	passwordFile := os.Getenv("ROOMUSIC_DB_PASSWORD_FILE")
 	if value == "" {
-		return databasePasswordURL(&url.URL{
-			Scheme: "postgres", User: url.User("roomusic"), Path: "/roomusic",
-			RawQuery: "host=" + EmbeddedSocketDirectory + "&sslmode=disable",
-		}, embeddedPasswordFile())
+		directory, err := embeddedSocketDirectory()
+		if err != nil {
+			return "", err
+		}
+		return embeddedDatabaseURL(directory, embeddedPasswordFile())
 	}
 	if passwordFile == "" {
 		return value, nil
@@ -248,6 +249,17 @@ func DatabaseURL() (string, error) {
 		return "", fmt.Errorf("数据库密码不能同时配置在 URL 和密码文件中")
 	}
 	return databasePasswordURL(parsed, passwordFile)
+}
+
+func (settings EmbeddedPostgres) DatabaseURL() (string, error) {
+	return embeddedDatabaseURL(settings.SocketDirectory, settings.PasswordFile)
+}
+
+func embeddedDatabaseURL(directory, passwordFile string) (string, error) {
+	return databasePasswordURL(&url.URL{
+		Scheme: "postgres", User: url.User("roomusic"), Path: "/roomusic",
+		RawQuery: "host=" + url.QueryEscape(directory) + "&sslmode=disable",
+	}, passwordFile)
 }
 
 func databasePasswordURL(parsed *url.URL, passwordFile string) (string, error) {

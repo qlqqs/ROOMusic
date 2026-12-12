@@ -94,7 +94,7 @@ func TestPostgreSQLWebRestoreBlockedStartupAndCLIRecovery(t *testing.T) {
 		"ROOMUSIC_FFMPEG_PATH=" + os.Getenv("ROOMUSIC_TEST_FFMPEG"),
 		"ROOMUSIC_FPCALC_PATH=" + os.Getenv("ROOMUSIC_TEST_FPCALC"),
 	}
-	commandHint := "docker compose run --rm app restore " + safety
+	commandHint := "roomusic restore " + safety
 	for range 2 {
 		child := webRestoreProcess(ctx, env)
 		out, err := child.CombinedOutput()

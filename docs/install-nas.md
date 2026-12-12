@@ -51,16 +51,35 @@ NAS 上同时运行 Lyrion Music Server 时，两者会抢 3483 端口，设置�
 
 ## 飞牛 fnOS
 
-飞牛可以用应用安装包安装，不用写 Compose。安装包要求飞牛 fnOS 1.2.1200 或更新的系统，旧系统先升级，或改用下面的 Compose 方式。
+飞牛可以用应用安装包安装，不需要 Docker，也不用写 Compose。安装包要求飞牛 fnOS 1.2.1200 或更新的系统，旧系统先升级，或改用下面的 Compose 方式。
 
 1. 在应用中心搜索 ROOMusic 安装。应用中心里还没有时，到 [GitHub Releases](https://github.com/qlqqs/ROOMusic/releases) 下载 `roomusic_<版本>_x86.fpk`（ARM 设备下载 `_arm.fpk`），在应用中心选“手动安装”。
 2. 安装时会新建共享文件夹 `ROOMusic`，把音乐放进去就能扫描。
-3. 音乐在别的文件夹时，在应用中心打开 ROOMusic 的“应用设置 → 授权目录”，勾选这些文件夹，再停止、启动一次应用。它们会按飞牛里的原路径出现在 ROOMusic 的文件夹列表里。
+3. 音乐在别的文件夹时，在应用中心打开 ROOMusic 的“应用设置 → 授权目录”，勾选这些文件夹。保存后刷新 ROOMusic 的文件夹列表就能看到，不用重启应用；它们按飞牛里的原路径显示。
 4. 从飞牛桌面的 ROOMusic 图标打开网页，或直接访问 `http://NAS地址:38988`。
 
 更新在应用中心进行，应用内不再提示 GitHub 新版本。
 
-从 v0.8.26 安装包升级时，原来的数据库会在新版首次启动时自动接管，账号、音乐登记和设置都保留，不用做任何操作。
+### 从 Docker 版安装包升级
+
+v0.8.27 及更早的安装包在飞牛 Docker 里运行。升级到本版本时，数据会在首次启动时自动转移，账号、音乐登记和设置都保留：
+
+- 原来登记在 `/music` 下的目录会改成 `ROOMusic` 共享文件夹的实际路径，授权目录不变。
+- 旧的 Docker 项目通常会在升级时删除。启动时提示“请在飞牛 Docker 里删除 roomusic 项目”时，到 Docker → Compose 里删除 `roomusic` 项目（只删容器，不删数据），再在应用中心启动 ROOMusic。
+- 原来的数据库原样留在应用数据目录的 `postgres/` 里，方便退回旧版。确认新版正常后可以删掉它来释放空间：以管理员 SSH 登录，执行 `sudo rm -rf /vol1/@appdata/org.roomusic.app/postgres`（`vol1` 换成 ROOMusic 所在的存储空间）。
+- v0.8.26 的安装包有应用和数据库两个容器，新版读不了它的数据库，启动会提示先升级。请先装 v0.8.27 安装包并启动一次，再升级到本版本。
+
+### 用 HomePod、Sonos Era 投放
+
+这两类音箱需要精确对时，要用 319、320 两个系统端口，安装包默认用不了，设备列表里会显示“精确对时不可用”，其他 AirPlay 设备不受影响。要用的话，以管理员 SSH 登录飞牛执行一次：
+
+```sh
+echo 'net.ipv4.ip_unprivileged_port_start=319' | sudo tee /etc/sysctl.d/99-roomusic.conf && sudo sysctl --system
+```
+
+然后在应用中心停止、启动一次 ROOMusic。这条设置让普通程序都能使用 319 及以上的端口；不需要时删除 `/etc/sysctl.d/99-roomusic.conf` 并重启 NAS。
+
+### 安装包和 Compose 方式
 
 应用安装包和下面的 Compose 方式是两套独立的安装，数据不互通，使用相同的网页端口 38988，不能同时运行。原来用 Compose 安装的，换成安装包要重新登记音乐和账号；目前没有迁移工具，继续用 Compose 也可以，更新方式不变。
 

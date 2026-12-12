@@ -59,7 +59,7 @@ func (e *RestoreError) Error() string {
 	case "permission":
 		return "数据库用户没有重建数据库的权限，不能恢复。"
 	case "connections":
-		return fmt.Sprintf("还有 %d 个连接在使用数据库，先停止 app：docker compose stop app", e.Connections)
+		return fmt.Sprintf("还有 %d 个连接在使用数据库，请先停止 ROOMusic", e.Connections)
 	case "safety_backup":
 		return "恢复前的备份没有成功，数据库没有改动。"
 	case "rebuild", "restore", "verify":
@@ -373,14 +373,7 @@ func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreRes
 	if _, err = maintenance.ExecContext(ctx, `CREATE DATABASE `+database+` OWNER `+owner); err != nil {
 		return fail("rebuild")
 	}
-	address, env, err := connectionArguments(r.service.settings.DatabaseURL)
-	if err != nil {
-		return fail("restore")
-	}
-	if _, err = r.file.Seek(0, io.SeekStart); err != nil {
-		return fail("restore")
-	}
-	if err = r.service.command(ctx, "verify", "pg_restore", []string{"--no-owner", "--no-password", "--exit-on-error", "--single-transaction", "--dbname=" + address}, env, r.file, io.Discard); err != nil {
+	if err = r.service.restoreArchive(ctx, r.file); err != nil {
 		return fail("restore")
 	}
 	targetURL, err := restoreURL(r.service.settings.DatabaseURL, "")

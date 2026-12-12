@@ -1,0 +1,15 @@
+{
+  "body": {
+    "error": {
+      "code": "library_folder_permission_denied",
+      "details": {
+        "deployment": "fnos",
+        "gid": "1000",
+        "uid": "1000"
+      },
+      "message": "没有读取此文件夹的权限。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 400
+}

@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+fpcalc=${0%/*}/../lib/fpcalc
+exec "$fpcalc/lib/ld-linux-aarch64.so.1" --library-path "$fpcalc/lib" "$fpcalc/fpcalc" "$@"

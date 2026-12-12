@@ -1,9 +1,123 @@
 #!/bin/bash
+set -euo pipefail
+source "${0%/*}/common"
+
+read_pid() {
+  [[ -f $pid_file ]] || return 1
+  pid=$(<"$pid_file")
+  [[ $pid =~ ^[1-9][0-9]*$ && $pid != 1 ]]
+}
+
+supervisor_running() {
+  kill -0 "$pid" 2>/dev/null &&
+    grep -zEq '(^|/)run-roomusic$' "/proc/$pid/cmdline" 2>/dev/null
+}
+
+running() {
+  read_pid && supervisor_running
+}
+
+group_running() {
+  local file stat state pgrp
+  kill -0 -- "-$pid" 2>/dev/null || return 1
+  for file in /proc/[0-9]*/stat; do
+    IFS= read -r stat 2>/dev/null < "$file" || continue
+    read -r state _ pgrp _ <<< "${stat##*)}"
+    if [[ $pgrp == "$pid" && $state != Z ]]; then return 0; fi
+  done
+  return 1
+}
+
+ready() {
+  timeout 1 bash -eu 2>/dev/null <<'BASH'
+exec 3<>/dev/tcp/127.0.0.1/38988
+printf 'GET /readyz HTTP/1.0\r\nHost: 127.0.0.1:38988\r\n\r\n' >&3
+read -r protocol status reason <&3
+[[ $protocol == HTTP/* && $status == 200 ]]
+BASH
+}
+
+port_in_use() {
+  local port
+  printf -v port '%04X' "${ROOMUSIC_HTTP_ADDR##*:}"
+  awk -v port=":$port" '$2 ~ port "$" && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp*
+}
+
+stop_group() {
+  local deadline=$((SECONDS + 60))
+  if supervisor_running; then
+    kill -TERM "$pid" 2>/dev/null || true
+    while supervisor_running && (( SECONDS < deadline )); do
+      sleep 1
+    done
+  elif grep -q . "/proc/$pid/cmdline" 2>/dev/null; then
+    return 0
+  fi
+  if group_running && (( SECONDS < deadline )); then
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    while group_running && (( SECONDS < deadline )); do
+      sleep 1
+    done
+  fi
+  if group_running; then
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    deadline=$((SECONDS + 5))
+    while group_running; do
+      if (( SECONDS >= deadline )); then
+        printf 'ROOMusic 进程组 %s 收到 KILL 后等待 5 秒仍有进程存活。\n' "$pid" >> "$TRIM_TEMP_LOGFILE"
+        return 1
+      fi
+      sleep 0.1
+    done
+  fi
+}
+
+stop() {
+  if read_pid; then
+    stop_group
+  fi
+  rm -f -- "$pid_file"
+}
+
+start() {
+  local deadline share migration
+  install -d -m 0700 "$ROOMUSIC_DATA_DIR" "$ROOMUSIC_BACKUP_DIR" "$TRIM_PKGVAR/secrets" \
+    "$ROOMUSIC_PG_SOCKET_DIR" "$ROOMUSIC_PG_DATA_ROOT"
+  update_browse_roots
+  if ! running; then
+    stop
+    if port_in_use || [[ $(docker inspect --format '{{.State.Running}}' roomusic-fnos-app 2>/dev/null) == true ]]; then
+      printf '%s\n' '旧容器仍在运行或 38988 端口被占用。请在飞牛 Docker 里删除 roomusic 项目后重新启动 ROOMusic' >> "$TRIM_TEMP_LOGFILE"
+      return 1
+    fi
+    if needs_migration; then
+      share=$(normalize_root "${TRIM_DATA_SHARE_PATHS%%:*}")
+      if ! migration=$(LOCPATH="$TRIM_APPDEST/locale" "$TRIM_APPDEST/bin/roomusic" migrate-legacy-db \
+        --from "$legacy_root" --music-prefix "/music=$share" 2>&1); then
+        printf '%s\n' "$migration" >> "$TRIM_TEMP_LOGFILE"
+        return 1
+      fi
+      printf '%s\n' "$migration" >> "$log_file"
+    fi
+    setsid "${0%/*}/run-roomusic" </dev/null >> "$log_file" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" > "$pid_file"
+  fi
+  deadline=$((SECONDS + 300))
+  while (( SECONDS < deadline )); do
+    if ready && running; then return 0; fi
+    sleep 1
+    running || break
+  done
+  stop
+  printf '%s\n' 'ROOMusic 启动失败或等待就绪超时。' >> "$TRIM_TEMP_LOGFILE"
+  tail -n 30 "$log_file" >> "$TRIM_TEMP_LOGFILE"
+  return 1
+}
+
 case "${1:-}" in
-  start) exec "$(dirname "$0")/render-compose" ;;
-  stop) exit 0 ;;
-  status)
-    [[ $(docker inspect --format '{{.State.Running}}' roomusic-fnos-app) == true ]] || exit 3
-    ;;
+  start) start ;;
+  stop) stop ;;
+  status) running && ready || exit 3 ;;
   *) exit 1 ;;
 esac

@@ -2,6 +2,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pg_version=18.7.0
+debian=debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 prepare_package() {
   local version=$1 platform=$2 package=$3 notes=$4
@@ -23,12 +25,92 @@ changelog = changelog.replace("\\", "\\\\").replace("\n", "\\n")
 manifest = package / "manifest"
 manifest.write_text(manifest.read_text().replace("@VERSION@", version)
                     .replace("@PLATFORM@", platform).replace("@CHANGELOG@", changelog))
-template = package / "app/docker/docker-compose.yaml.tpl"
-compose = template.read_text().replace("@VERSION@", version)
-template.write_text(compose)
-# 首次安装时，飞牛会在 install_callback 前读取这份文件并替换 TRIM 变量。
-template.with_suffix("").write_text(compose.replace("      # @ACCESSIBLE_VOLUMES@\n", ""))
 PY
+}
+
+copy_release() (
+  local version=$1 platform=$2 app=$3 container
+  container=$(docker create --platform "$platform" "${FNOS_SOURCE_IMAGE:-qlqqs/roomusic:$version}")
+  trap 'docker rm -v "$container" >/dev/null' EXIT
+  mkdir -p "$app/lib" "$app/share/licenses" "$app/postgres"
+  docker cp "$container:/app/roomusic" - | tar -xO > "$app/bin/roomusic"
+  chmod 0755 "$app/bin/roomusic"
+  docker cp "$container:/usr/local/bin/ffmpeg" "$app/bin/ffmpeg"
+  if [[ $platform == linux/amd64 ]]; then
+    docker cp "$container:/usr/local/bin/fpcalc" "$app/bin/fpcalc"
+  else
+    docker cp "$container:/opt/fpcalc" "$app/lib/fpcalc"
+  fi
+  docker cp "$container:/opt/roomusic-embed" "$app/lib/embed"
+  docker cp "$container:/usr/share/doc/roomusic/." "$app/share/licenses/"
+  cp "$root/deploy/production/postgres/pg_hba.conf" "$app/postgres/"
+)
+
+install_postgres() {
+  local arch=$1 app=$2 cache=$3 target digest archive
+  local pgsql=$app/pgsql repo=theseus-rs/postgresql-binaries
+  case "$arch" in
+    x86)
+      target=x86_64-unknown-linux-gnu
+      digest=53ca01952cb581145e4fb16b6b3b675da345a82879f350707b9f65863a0642f4 ;;
+    arm)
+      target=aarch64-unknown-linux-gnu
+      digest=6fcf45163aa044fe58597885b0e27c4b1614c53ad088d4d0ebbbfdf5df510eaf ;;
+  esac
+  archive=postgresql-$pg_version-$target.tar.gz
+  if [[ ! -f $cache/$archive ]]; then
+    curl -fsSL --retry 3 "https://github.com/$repo/releases/download/$pg_version/$archive" -o "$work/$archive"
+    printf '%s  %s\n' "$digest" "$work/$archive" | sha256sum -c -
+    mv "$work/$archive" "$cache/"
+  fi
+  printf '%s  %s\n' "$digest" "$cache/$archive" | sha256sum -c -
+  if [[ ${CI:-} == true ]] || gh auth status >/dev/null 2>&1; then
+    gh attestation verify "$cache/$archive" --repo "$repo"
+  else
+    echo '本机没有 gh 登录凭据，跳过 PostgreSQL 来源证明验证。' >&2
+  fi
+  mkdir -p "$pgsql" "$app/share/licenses/postgresql"
+  tar -xzf "$cache/$archive" -C "$pgsql" --strip-components=1 \
+    --exclude='*/include' --exclude='*.a' --exclude='*/pgxs' --exclude='*/share/doc' \
+    --exclude='*plpython*' --exclude='*libpython*' --exclude='*ecpg*' --exclude='*libpgtypes*'
+  find "$pgsql/bin" -mindepth 1 ! -name initdb ! -name postgres ! -name pg_ctl \
+    ! -name pg_dump ! -name pg_restore ! -name psql -delete
+  mv "$pgsql"/{COPYRIGHT,LICENSE,dependency-notices} "$app/share/licenses/postgresql/"
+  rm -f "$pgsql"/*.json "$pgsql/README.md"
+}
+
+build_locale() {
+  local platform=$1 app=$2
+  mkdir -p "$app/locale"
+  docker run --rm --platform "$platform" "$debian" bash -euo pipefail -c '
+    apt-get update -qq >&2
+    DEBIAN_FRONTEND=noninteractive apt-get install -yqq --no-install-recommends locales >&2
+    localedef -i en_US -f UTF-8 /tmp/en_US.utf8
+    tar -C /tmp -cf - en_US.utf8
+  ' | tar -C "$app/locale" -xf -
+}
+
+check_package() {
+  local platform=$1 app=$2
+  docker run --rm -i --network none --platform "$platform" --user nobody \
+    -v "$app:/package:ro" "$debian" bash -s <<'BASH'
+set -euo pipefail
+export PATH=/package/pgsql/bin:$PATH
+export PGHOST=/tmp PGDATA=/tmp/pgdata
+test "$(LOCPATH=/package/locale LC_ALL=en_US.utf8 locale charmap)" = UTF-8
+initdb --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C.UTF-8 -A trust
+pg_ctl -w start -o "-k /tmp -c listen_addresses="
+psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE EXTENSION pg_trgm'
+env -i LC_ALL=C /package/pgsql/bin/pg_dump -h /tmp -Fc -f /tmp/db.dump postgres
+env -i LC_ALL=C /package/pgsql/bin/pg_restore -l /tmp/db.dump > /dev/null
+pg_ctl -w stop
+env -i LC_ALL=C /package/bin/ffmpeg -version
+env -i LC_ALL=C /package/bin/fpcalc -version
+env -i LC_ALL=C /package/bin/ffmpeg -v error -f lavfi -i sine=frequency=440:duration=5 -ac 1 -ar 16000 -f f32le - |
+  env -i LC_ALL=C /package/bin/roomusic-embed > /tmp/embedding
+test "$(wc -c < /tmp/embedding)" -eq 7140
+od -An -v -tu4 /tmp/embedding | awk '{for (indexNo=1; indexNo<=NF; indexNo++) if ($indexNo % 2147483648 >= 2139095040) exit 1}'
+BASH
 }
 
 main() {
@@ -71,6 +153,10 @@ main() {
 
   local package=$work/org.roomusic.app
   prepare_package "$version" "$arch" "$package" "$root/docs/releases/v$version.md"
+  copy_release "$version" "$platform" "$package/app"
+  install_postgres "$arch" "$package/app" "$cache"
+  build_locale "$platform" "$package/app"
+  check_package "$platform" "$package/app"
   local icon=$root/frontend/public/icons/icon-512.png size ffmpeg
   if ! command -v convert >/dev/null; then
     ffmpeg=$(command -v ffmpeg || "$root/scripts/ffmpeg-pinned.sh")
@@ -85,9 +171,6 @@ main() {
   cp "$package/app/ui/images/icon_64.png" "$package/ICON.PNG"
   cp "$package/app/ui/images/icon_256.png" "$package/ICON_256.PNG"
 
-  local app_image="qlqqs/roomusic:$version"
-  docker pull --platform "$platform" "$app_image"
-  docker save --platform "$platform" -o "$package/app/docker/images.tar" "$app_image"
   (cd "$work" && "$cache/$binary" build --directory "$package" "${signing[@]}")
   mv "$work/org.roomusic.app.fpk" "$outdir/roomusic_${version}_${arch}.fpk"
   printf '%s\n' "$outdir/roomusic_${version}_${arch}.fpk"

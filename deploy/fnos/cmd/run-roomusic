@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+source "${0%/*}/common"
+
+rotate_log() {
+  local size index limit=$((10 * 1024 * 1024))
+  while :; do
+    size=$(stat -c %s "$log_file")
+    if (( size >= limit )); then
+      for index in 3 2 1; do
+        if [[ -f $log_file.$index ]]; then
+          mv -f -- "$log_file.$index" "$log_file.$((index + 1))"
+        fi
+      done
+      mv -f -- "$log_file" "$log_file.1"
+      size=0
+    fi
+    stdbuf -o0 head -c "$((limit - size))" >> "$log_file"
+    if (( $(stat -c %s "$log_file") < limit )); then return; fi
+  done
+}
+
+terminate() {
+  trap '' TERM
+  if [[ -n $child ]]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" || true
+  fi
+  exit 0
+}
+
+child=
+trap terminate TERM
+exec > >(rotate_log) 2>&1
+failures=0
+while :; do
+  started=$SECONDS
+  "$TRIM_APPDEST/bin/roomusic" &
+  child=$!
+  if wait "$child"; then exit 0; fi
+  child=
+  if (( SECONDS - started < 60 )); then
+    failures=$((failures + 1))
+  else
+    failures=0
+  fi
+  if (( failures >= 5 )); then
+    printf '%s\n' 'ROOMusic 连续 5 次在 60 秒内异常退出，停止重启。'
+    exit 1
+  fi
+  printf '%s\n' 'ROOMusic 异常退出，5 秒后重启。'
+  sleep 5 &
+  child=$!
+  wait "$child"
+  child=
+done

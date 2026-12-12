@@ -19,7 +19,7 @@ type FolderBrowserProps = {
 };
 
 /**
- * 文件夹浏览器（添加目录、选不扫描的子文件夹）：添加目录时从 `/` 开始（这一层只列出挂载进来的文件夹，系统目录与程序自用目录不出现），
+ * 文件夹浏览器（添加目录、选不扫描的子文件夹）：添加目录时从 `/` 开始（这一层只列出挂载进来的文件夹；飞牛安装包列出共享文件夹与授权目录的完整路径；系统目录与程序自用目录不出现），
  * 点文件夹进入下一级，点“选择”选中；能不能选由服务端给出（`/` 本身不能选）。
  * 行内都是普通按钮（不是 listbox），Tab 顺序自然；进入新文件夹后焦点移到顶部的当前路径，读屏读出新位置。
  */
@@ -62,7 +62,13 @@ export function FolderBrowser({ id, onSelect, rootId, inline = false }: FolderBr
             ) : (
               <div className={styles.reason}>
                 <p>{m.folderPermissionDenied}</p>
-                <p>{denied.uid === "0" ? m.folderPermissionRootHint : m.folderPermissionHint(denied.uid, denied.gid)}</p>
+                <p>
+                  {denied.deployment === "fnos"
+                    ? m.folderPermissionFnosHint
+                    : denied.uid === "0"
+                      ? m.folderPermissionRootHint
+                      : m.folderPermissionHint(denied.uid, denied.gid)}
+                </p>
               </div>
             )}
             {current === null ? null : <Button onClick={() => go(null)}>{m.backToStart}</Button>}

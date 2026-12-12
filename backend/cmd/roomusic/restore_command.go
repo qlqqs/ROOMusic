@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
-	"github.com/qlqq/roomusic/backend/internal/platform/config"
 )
 
 func runRestore(ctx context.Context, name string, env backupCommandEnv) int {
@@ -32,7 +31,7 @@ func runRestore(ctx context.Context, name string, env backupCommandEnv) int {
 		fmt.Fprintf(env.stdout, "当前数据库的迁移版本：%s\n", migrationVersion(preview.CurrentMigrations))
 	}
 	if preview.NewerVersion {
-		fmt.Fprintln(env.stdout, "这份备份来自更新的版本，恢复后用对应版本的镜像启动。")
+		fmt.Fprintln(env.stdout, "这份备份来自更新的版本，恢复后请启动对应版本的 ROOMusic。")
 	}
 	if session.RecoveringBlocked() {
 		fmt.Fprintf(env.stdout, "恢复会覆盖数据库 %s，并保留已有的恢复前备份。\n", preview.Database)
@@ -67,7 +66,7 @@ func runRestore(ctx context.Context, name string, env backupCommandEnv) int {
 		}
 	}
 
-	fmt.Fprintln(env.stdout, "已恢复。启动 app：docker compose up -d --wait")
+	fmt.Fprintln(env.stdout, "已恢复。请启动 ROOMusic。")
 	return 0
 }
 func migrationVersion(summary backup.MigrationSummary) string {
@@ -81,11 +80,8 @@ func restoreCommandError(ctx context.Context, err error, env backupCommandEnv) i
 	if errors.As(err, &restore) {
 		if restore.SafetyBackup != "" {
 			fmt.Fprintln(env.stderr, restore.Error())
-			fmt.Fprintln(env.stderr, "用刚才的恢复前备份还原：")
-			if config.UseEmbeddedPostgres() {
-				fmt.Fprintln(env.stderr, "  docker compose stop app")
-			}
-			fmt.Fprintf(env.stderr, "  docker compose run --rm app restore %s\n", restore.SafetyBackup)
+			fmt.Fprintln(env.stderr, "请先停止 ROOMusic，再用刚才的恢复前备份还原：")
+			fmt.Fprintf(env.stderr, "  roomusic restore %s\n", restore.SafetyBackup)
 			return 1
 		}
 		if ctx.Err() != nil {

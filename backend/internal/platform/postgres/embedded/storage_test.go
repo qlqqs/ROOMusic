@@ -9,6 +9,51 @@ import (
 	"testing"
 )
 
+func TestCheckStartupUser(t *testing.T) {
+	base := t.TempDir()
+	data := filepath.Join(base, "data")
+	pgRoot := filepath.Join(base, "pgdata")
+	t.Setenv("ROOMUSIC_DATA_DIR", data)
+	if err := os.Mkdir(pgRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("普通用户可运行", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("此分支需要普通用户")
+		}
+		if err := checkStartupUser(pgRoot); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("root 检查数据目录和缺失时的 PG 数据根", func(t *testing.T) {
+		if os.Geteuid() != 0 {
+			t.Skip("此分支需要 root 修改合成目录属主")
+		}
+		if err := os.Chown(pgRoot, 1000, -1); err != nil {
+			t.Fatal(err)
+		}
+		const message = "请以应用用户运行"
+		if err := checkStartupUser(pgRoot); err == nil || !strings.Contains(err.Error(), message) {
+			t.Fatalf("应用数据目录缺失时应拒绝 root 运行，实际 %v", err)
+		}
+		if err := os.Mkdir(data, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkStartupUser(pgRoot); err != nil {
+			t.Fatalf("应优先检查 root 所有的应用数据目录：%v", err)
+		}
+		if err := os.Chown(data, 1000, -1); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(pgRoot, 0, -1); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkStartupUser(pgRoot); err == nil || !strings.Contains(err.Error(), message) {
+			t.Fatalf("应用数据目录属主为普通用户时应拒绝 root 运行，实际 %v", err)
+		}
+	})
+}
+
 func TestPrepareDataDirectory(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -32,7 +77,7 @@ func TestPrepareDataDirectory(t *testing.T) {
 		{
 			name:       "拒绝接管运行中的旧库",
 			files:      []string{"docker/PG_VERSION", "docker/postmaster.pid"},
-			wantError:  "数据库目录正被旧的 postgres 容器使用",
+			wantError:  "数据库目录正被旧的 postgres 进程使用",
 			wantFiles:  []string{"docker/PG_VERSION", "docker/postmaster.pid"},
 			wantAbsent: []string{"roomusic"},
 		},
@@ -81,9 +126,17 @@ func TestPrepareDataDirectory(t *testing.T) {
 
 func TestEnsurePassword(t *testing.T) {
 	t.Run("新库生成密码", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "postgres_password")
+		parent := filepath.Join(t.TempDir(), "private", "secrets")
+		path := filepath.Join(parent, "postgres_password")
 		if err := ensurePassword(path, false); err != nil {
 			t.Fatal(err)
+		}
+		info, err := os.Stat(parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.IsDir() || info.Mode().Perm() != 0700 {
+			t.Errorf("新建密码上级目录权限 = %v，预期目录权限 0700", info.Mode())
 		}
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -92,7 +145,7 @@ func TestEnsurePassword(t *testing.T) {
 		if !regexp.MustCompile(`^[0-9a-fA-F]{64}$`).Match(content) {
 			t.Fatal("密码应由 64 位十六进制字符组成且不含换行")
 		}
-		info, err := os.Stat(path)
+		info, err = os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,12 +198,19 @@ func TestEnsurePassword(t *testing.T) {
 }
 
 func TestLockDataRoot(t *testing.T) {
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "private", "pgdata")
 	first, err := lockDataRoot(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { first.Close() })
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0700 {
+		t.Errorf("新建数据根权限 = %v，预期目录权限 0700", info.Mode())
+	}
 
 	second, err := lockDataRoot(root)
 	if second != nil {

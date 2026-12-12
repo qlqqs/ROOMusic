@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -28,75 +29,131 @@ func Run(ctx context.Context, logger *slog.Logger, run func(context.Context) int
 		return 1, err
 	}
 	defer lock.Close()
+	if err := checkStartupUser(settings.DataRoot); err != nil {
+		return 1, err
+	}
 	directory, fresh, err := prepareDataDirectory(settings.DataRoot, settings.PasswordFile)
 	if err != nil {
 		return 1, err
 	}
-	address, err := config.DatabaseURL()
+	server, err := newServer(settings, logger)
 	if err != nil {
 		return 1, err
+	}
+	if fresh {
+		if err := server.create(ctx, directory, nil); err != nil {
+			return 1, err
+		}
+	}
+	code := 1
+	err = server.run(ctx, directory, false, func(lifetime context.Context, _ string) error {
+		code = run(lifetime)
+		return nil
+	})
+	if err != nil {
+		return 1, err
+	}
+	return code, nil
+}
+
+type server struct {
+	settings   config.EmbeddedPostgres
+	credential *syscall.Credential
+	output     *processLog
+	address    string
+	connection *pgx.ConnConfig
+}
+
+func newServer(settings config.EmbeddedPostgres, logger *slog.Logger) (*server, error) {
+	address, err := settings.DatabaseURL()
+	if err != nil {
+		return nil, err
 	}
 	connection, err := pgx.ParseConfig(address)
 	if err != nil {
-		return 1, errors.New("无法读取内置数据库连接配置")
+		return nil, errors.New("无法读取内置数据库连接配置")
 	}
-	connection.Database = "postgres"
 	credential, err := databaseUser()
 	if err != nil {
-		return 1, err
+		return nil, err
 	}
-	if err := privateDirectory(config.EmbeddedSocketDirectory, credential); err != nil {
-		return 1, fmt.Errorf("无法创建数据库套接字目录：%w", err)
+	if err := privateDirectory(settings.SocketDirectory, credential); err != nil {
+		return nil, fmt.Errorf("无法创建数据库套接字目录：%w", err)
 	}
-	logger = logger.With("module", "postgres")
-	output := &processLog{logger: logger, password: connection.Password}
-	if fresh {
-		staging := directory + ".init"
-		if err := os.RemoveAll(staging); err != nil {
-			return 1, fmt.Errorf("无法清理数据库初始化目录：%w", err)
+	output := &processLog{logger: logger.With("module", "postgres"), password: connection.Password}
+	return &server{settings: settings, credential: credential, output: output, address: address, connection: connection}, nil
+}
+
+func (server *server) create(ctx context.Context, directory string, restore func(context.Context, string) error) (err error) {
+	staging := directory + ".init"
+	if err := os.RemoveAll(staging); err != nil {
+		return fmt.Errorf("无法清理数据库初始化目录：%w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.RemoveAll(staging))
 		}
-		if err := initialize(ctx, settings, staging, credential, output); err != nil {
-			if ctx.Err() != nil {
-				return 1, ctx.Err()
-			}
-			return 1, err
-		}
-		if err := os.Rename(staging, directory); err != nil {
-			return 1, fmt.Errorf("无法将初始化完成的数据库移入正式目录：%w", err)
+	}()
+	if err := initialize(ctx, server.settings, staging, server.credential, server.output); err != nil {
+		return errors.Join(ctx.Err(), err)
+	}
+	if restore != nil {
+		if err := server.run(ctx, staging, false, restore); err != nil {
+			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return 1, err
+		return err
 	}
-	command := postgresCommand(settings, directory, credential, output)
-	if err := command.Start(); err != nil {
-		return 1, fmt.Errorf("无法启动内置数据库：%w", err)
+	if err := os.Rename(staging, directory); err != nil {
+		return fmt.Errorf("无法将初始化完成的数据库移入正式目录：%w", err)
+	}
+	return nil
+}
+
+func (server *server) run(ctx context.Context, directory string, readOnly bool, run func(context.Context, string) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	command := postgresCommand(server.settings, directory, server.credential, server.output)
+	connection := server.connection.Copy()
+	if readOnly {
+		command.Args = append(command.Args, "-c", "default_transaction_read_only=on", "-c", "autovacuum=off")
+	} else {
+		connection.Database = "postgres"
+	}
+	// Linux 的 Pdeathsig 绑定创建子进程的线程，启动期间固定线程，避免线程切换误杀数据库。
+	runtime.LockOSThread()
+	err := command.Start()
+	runtime.UnlockOSThread()
+	if err != nil {
+		return fmt.Errorf("无法启动内置数据库：%w", err)
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	exit := make(chan error, 1)
 	go func() {
 		err := command.Wait()
-		output.flush()
+		server.output.flush()
 		exit <- err
 		cancel()
 	}()
-	code := 1
+	logger := server.output.logger
 	err = waitReady(lifetime, connection, logger)
 	if err == nil {
 		logger.Info("内置数据库已就绪", "event", "platform.embedded_db.ready")
-		code = run(lifetime)
+		err = run(lifetime, server.address)
 	}
 	if signalErr := command.Process.Signal(syscall.SIGINT); signalErr != nil {
 		if errors.Is(signalErr, os.ErrProcessDone) {
-			return 1, errors.Join(errors.New("内置数据库意外退出"), <-exit)
+			return errors.Join(errors.New("内置数据库意外退出"), <-exit)
 		}
-		return 1, fmt.Errorf("无法停止内置数据库：%w", signalErr)
+		return fmt.Errorf("无法停止内置数据库：%w", signalErr)
 	}
 	if waitErr := <-exit; waitErr != nil {
-		return 1, fmt.Errorf("内置数据库退出失败：%w", waitErr)
+		return fmt.Errorf("内置数据库退出失败：%w", waitErr)
 	}
-	return code, err
+	return err
 }
 
 func localDatabaseAvailable(ctx context.Context) bool {
@@ -123,7 +180,10 @@ func waitReady(ctx context.Context, settings *pgx.ConnConfig, logger *slog.Logge
 		cancel()
 		if err == nil {
 			defer connection.Close(ctx)
-			return ensureDatabase(ctx, connection)
+			if settings.Database == "postgres" {
+				return ensureDatabase(ctx, connection)
+			}
+			return nil
 		}
 		var serverErr *pgconn.PgError
 		if errors.As(err, &serverErr) && serverErr.Code != "57P03" {

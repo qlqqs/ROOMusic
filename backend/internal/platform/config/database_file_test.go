@@ -82,6 +82,7 @@ func TestDatabaseURLWithoutPasswordFile(t *testing.T) {
 }
 
 func TestEmbeddedDatabaseURL(t *testing.T) {
+	t.Setenv("ROOMUSIC_PG_SOCKET_DIR", "")
 	path := filepath.Join(t.TempDir(), "postgres_password")
 	const password = "synthetic:@/?#%密码"
 	if err := os.WriteFile(path, []byte(password+"\n"), 0600); err != nil {
@@ -138,7 +139,7 @@ func assertEmbeddedDatabaseURL(t *testing.T, password string) {
 	}
 	actual, present := parsed.User.Password()
 	if parsed.Scheme != "postgres" || parsed.Host != "" || parsed.User.Username() != "roomusic" ||
-		parsed.Path != "/roomusic" || parsed.Query().Get("host") != EmbeddedSocketDirectory ||
+		parsed.Path != "/roomusic" || parsed.Query().Get("host") != "/tmp/roomusic-postgres" ||
 		parsed.Query().Get("sslmode") != "disable" || !present || actual != password {
 		t.Error("内置数据库 URL 未包含预期的 Unix 套接字连接参数及密码")
 	}

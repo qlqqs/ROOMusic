@@ -331,6 +331,7 @@ jobs:
     if: needs.prepare.outputs.publish == 'true'
     permissions:
       contents: write
+      attestations: read
     uses: ./.github/workflows/fnos.yml
     with:
       tag: ${{ github.ref_name }}

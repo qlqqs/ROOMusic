@@ -41,9 +41,12 @@ func (handlers *Handlers) listFolders(responseWriter http.ResponseWriter, reques
 	if err != nil {
 		var permissionError *library.FolderPermissionError
 		if errors.As(err, &permissionError) {
+			details := map[string]string{"uid": strconv.Itoa(permissionError.UID), "gid": strconv.Itoa(permissionError.GID)}
+			if permissionError.Deployment != "" {
+				details["deployment"] = permissionError.Deployment
+			}
 			httpserver.WriteErrorDetails(responseWriter, request, 400, "library_folder_permission_denied",
-				i18n.T("没有读取此文件夹的权限。", "No permission to read this folder."),
-				map[string]string{"uid": strconv.Itoa(permissionError.UID), "gid": strconv.Itoa(permissionError.GID)})
+				i18n.T("没有读取此文件夹的权限。", "No permission to read this folder."), details)
 			return
 		}
 		httpserver.WriteError(responseWriter, request, 400, "invalid_library_path", i18n.T("无法打开此文件夹。", "Couldn't open this folder."))

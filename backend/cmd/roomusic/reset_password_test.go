@@ -26,7 +26,7 @@ const (
 	resetTestOldPassword  = "old-cli-password-123"
 	resetTestNewPassword  = " new-cli-password-456 "
 	resetTestUsage        = "用法：roomusic reset-password <用户名>\n"
-	resetTestCommandUsage = "用法：\n  roomusic reset-password <用户名>\n  roomusic backup\n  roomusic restore <备份文件>\n  roomusic --version\n"
+	resetTestCommandUsage = "用法：\n  roomusic reset-password <用户名>\n  roomusic backup\n  roomusic restore <备份文件>\n  roomusic migrate-legacy-db --from <旧数据根> --music-prefix /music=<共享目录>\n  roomusic --version\n"
 	resetTestRule         = "密码须为 6 至 72 个字符，可使用英文字母、数字或符号。\n"
 )
 

@@ -18,7 +18,7 @@
 
 ## 3. 输入、输出与安全合同
 
-- 普通模式缺省或空 `path` 等价于 `/`。首层根据 `/proc/self/mountinfo` 只显示非伪文件系统挂载点所在的顶层目录；忽略容器根自身，挂载信息不可读时列出所有合格的顶层目录。
+- 普通模式缺省或空 `path` 等价于 `/`。首层根据 `/proc/self/mountinfo` 只显示非伪文件系统挂载点所在的顶层目录；忽略容器根自身，挂载信息不可读时列出所有合格的顶层目录。设置 `ROOMUSIC_BROWSE_ROOTS_FILE`（飞牛原生包）时，首层改为每次请求读取该文件：每行一个绝对路径，只列合格、已规范化、真实存在的目录，`name` 与 `path` 都是完整路径；文件不存在时为空列表。浏览子目录与登记不限于列表内，仍按下文校验，读不了的由文件系统权限拦住。
 - 非空输入必须是规范绝对路径。根目录仅供浏览；其他目录均须符合登记条件。系统目录（`/proc /sys /dev /etc /usr /bin /sbin /lib /lib32 /lib64 /libx32 /boot /run /app`）按真实路径排除自身和后代，不存在的跳过。数据、备份目录同时排除自身、后代与祖先。比较按路径段进行。
 - 各层使用 `os.ReadDir`，只返回真实、非隐藏、有效 UTF-8 的直接子目录，过滤后按名字字节序返回至多 2000 项。有更多合格目录时标记 truncated。根以下可直接按合格路径浏览，无需它属于挂载点。
 - 普通模式仅 `/` 的 parent 为 null，其他目录均可返回父层。目录内模式仅可进入登记根及其子目录，登记根本身不可选，且不能向上导航。
@@ -33,7 +33,7 @@
 | 普通成员 | 403 forbidden |
 | 相对路径、含 `..`/`.`/重复分隔符/尾斜杠的非规范路径 | 400 invalid_library_path / 打不开这个文件夹 |
 | 越界、不存在、非目录、任一层符号链接、路径校验失败或读取目录时发生权限错误以外的错误 | 同上，不泄露路径 |
-| 当前目录存在但运行身份无读取权限（`os.ReadDir` 返回权限错误） | 400 `library_folder_permission_denied` / 没有读取此文件夹的权限。`details` 带 `uid`、`gid`（进程有效 UID/GID），不含路径 |
+| 当前目录存在但运行身份无读取权限（`os.ReadDir` 返回权限错误） | 400 `library_folder_permission_denied` / 没有读取此文件夹的权限。`details` 带 `uid`、`gid`（进程有效 UID/GID），设置了浏览根文件时另带 `deployment: "fnos"`（界面改为提示去飞牛授权目录里勾选），不含路径 |
 
 以 root 运行仍被拒绝读取，通常是网络存储把 root 降权了（开了 root_squash 的 NFS），DAC_OVERRIDE 不起作用：文件夹浏览收到 `uid` 为 `"0"` 时，界面改说这种可能并建议把 PUID、PGID 改为音乐目录的属主；扫描诊断在读取时按进程身份生成文字（`scans.go` 的 `scanProcessIsRoot`），root 下 `permission_error`、`walk_error`、`root_unavailable` 补同样的处理办法，非 root 时文字不变。
 部署模板的 postgres 准备脚本在 `PUID` 非 0 时把 `data`、`backups` 里属主或属组不对的文件改回 `PUID:PGID`（`chown -h`，改不了只告警），以 root 运行过再改回普通用户时不用手动 `chown -R`；`PUID` 为 0 时不动。

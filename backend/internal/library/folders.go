@@ -30,15 +30,20 @@ type FolderListing struct {
 
 // FolderPermissionError 记录读取目录失败时进程的有效 UID 和 GID。
 type FolderPermissionError struct {
-	UID   int
-	GID   int
-	cause error
+	UID        int
+	GID        int
+	Deployment string
+	cause      error
 }
 
 func (e *FolderPermissionError) Error() string { return "没有读取此文件夹的权限。" }
 func (e *FolderPermissionError) Unwrap() error { return e.cause }
 
-// ListFolders 从文件系统根开始浏览；首层只显示用户挂载所在的顶层目录。
+func browseRootsFile() string {
+	return os.Getenv("ROOMUSIC_BROWSE_ROOTS_FILE")
+}
+
+// ListFolders 从文件系统根开始浏览；首层使用配置的目录列表或挂载点。
 func ListFolders(input string, reservedPaths []string, limit int) (FolderListing, error) {
 	if input == "" {
 		input = "/"
@@ -52,6 +57,9 @@ func ListFolders(input string, reservedPaths []string, limit int) (FolderListing
 	}
 	var mounted map[string]bool
 	if input == "/" {
+		if file := browseRootsFile(); file != "" {
+			return listBrowseRoots(file, limit, boundary)
+		}
 		data, err := os.ReadFile("/proc/self/mountinfo")
 		if err == nil {
 			mounted = mountedTopDirectories(string(data))
@@ -60,6 +68,32 @@ func ListFolders(input string, reservedPaths []string, limit int) (FolderListing
 		return FolderListing{}, err
 	}
 	return listFoldersAt(input, limit, boundary, mounted)
+}
+
+func listBrowseRoots(file string, limit int, boundary pathBoundary) (FolderListing, error) {
+	listing := FolderListing{Path: "/", Items: []FolderItem{}}
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return listing, nil
+	}
+	if err != nil {
+		return FolderListing{}, err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if line == "" || !utf8.ValidString(line) {
+			continue
+		}
+		path, err := boundary.validate(line)
+		if err != nil || path != line {
+			continue
+		}
+		if len(listing.Items) >= limit {
+			listing.Truncated = true
+			break
+		}
+		listing.Items = append(listing.Items, FolderItem{Name: path, Path: path, Selectable: true})
+	}
+	return listing, nil
 }
 
 // ListFoldersWithin 只浏览登记根本身及其子目录，不允许向根外导航或选择根本身。
@@ -107,7 +141,11 @@ func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map
 	entries, err := os.ReadDir(current)
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
-			return FolderListing{}, &FolderPermissionError{UID: os.Geteuid(), GID: os.Getegid(), cause: err}
+			permission := &FolderPermissionError{UID: os.Geteuid(), GID: os.Getegid(), cause: err}
+			if browseRootsFile() != "" {
+				permission.Deployment = "fnos"
+			}
+			return FolderListing{}, permission
 		}
 		return FolderListing{}, err
 	}

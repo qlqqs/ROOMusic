@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+embed=${0%/*}/../lib/embed
+exec "$embed"/lib/ld-linux-*.so.* --library-path "$embed/lib" "$embed/roomusic-embed" \
+  --model "$embed/discogs-effnet-bsdynamic-1.onnx" --heads "$embed/heads" "$@"

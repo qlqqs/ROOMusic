@@ -1,11 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { decodeRootChanged, decodeScan } from "./decoders";
-import { disableRoot, relocateRoot, restoreRoot, startScan } from "./endpoints";
-import { loadApiSample } from "../../../test/api-samples";
-import { sampleResponse, stubFetch } from "../../../test/http";
+import { disableRoot, fetchFolders, folderPermissionIds, relocateRoot, restoreRoot, startScan } from "./endpoints";
+import { loadApiSample, sampleBody } from "../../../test/api-samples";
+import { jsonResponse, sampleResponse, stubFetch } from "../../../test/http";
+import { without } from "../../../test/mutate";
 
 const rootId = "00000000-0000-4000-8000-000000000001";
 const idempotencyKey = "00000000-0000-4000-8000-000000000002";
+
+describe("文件夹读取权限错误", () => {
+  const name = "errors/library-folder-permission-denied";
+
+  it.each([
+    { deployment: "飞牛", response: () => sampleResponse(name), details: { uid: "1000", gid: "1000", deployment: "fnos" } },
+    {
+      deployment: "未标记部署方式",
+      response: () => jsonResponse(loadApiSample(name).status, without(sampleBody(name), ["error", "details", "deployment"])),
+      details: { uid: "1000", gid: "1000" },
+    },
+  ])("从 $deployment 的 HTTP 错误解出权限详情", async ({ response, details }) => {
+    stubFetch(response);
+    const error = await fetchFolders("/music", null).catch((failure: unknown) => failure);
+    expect(folderPermissionIds(error)).toStrictEqual(details);
+  });
+});
 
 // 三个写端点共用四字段命令收据；完整目录（含 excluded_paths）由成功后的列表刷新读取。
 describe("目录写端点的真实响应样本", () => {

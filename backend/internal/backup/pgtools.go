@@ -133,7 +133,7 @@ func connectionArguments(raw string) (string, []string, error) {
 			clean.Set(key, query.Get(key))
 		}
 	}
-	parsed.RawQuery = clean.Encode()
+	parsed.RawQuery = strings.ReplaceAll(clean.Encode(), "+", "%20")
 	env := []string{"PGAPPNAME=roomusic-backup", "PGCONNECT_TIMEOUT=10", "LC_ALL=C"}
 	if password != "" {
 		env = append(env, "PGPASSWORD="+password)
@@ -193,4 +193,15 @@ func (s *Service) verify(ctx context.Context, file *os.File, env []string, outpu
 		return failure("verify", "other")
 	}
 	return s.command(ctx, "verify", "pg_restore", []string{"--list"}, env, file, output)
+}
+
+func (s *Service) restoreArchive(ctx context.Context, file *os.File) error {
+	address, env, err := connectionArguments(s.settings.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return s.command(ctx, "restore", "pg_restore", []string{"--no-owner", "--no-password", "--exit-on-error", "--single-transaction", "--dbname=" + address}, env, file, io.Discard)
 }

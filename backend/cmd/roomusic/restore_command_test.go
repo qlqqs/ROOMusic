@@ -23,11 +23,11 @@ func TestRestoreFailurePrintsDirectlyExecutableSafetyCommand(t *testing.T) {
 			}
 			var command []string
 			for _, line := range strings.Split(stderr.String(), "\n") {
-				if strings.HasPrefix(strings.TrimSpace(line), "docker ") {
+				if strings.HasPrefix(strings.TrimSpace(line), "roomusic ") {
 					command = strings.Fields(line)
 				}
 			}
-			want := []string{"docker", "compose", "run", "--rm", "app", "restore", name}
+			want := []string{"roomusic", "restore", name}
 			if strings.Join(command, "\x00") != strings.Join(want, "\x00") {
 				t.Fatalf("命令不可直接执行：%q", stderr.String())
 			}
@@ -44,7 +44,7 @@ func TestRestoreCommandErrorRefusalAndCancellation(t *testing.T) {
 		code    int
 		message string
 	}{
-		{&backup.RestoreError{Reason: "connections", Connections: 2}, false, 1, "docker compose stop app"},
+		{&backup.RestoreError{Reason: "connections", Connections: 2}, false, 1, "先停止 ROOMusic"},
 		{&backup.RestoreError{Reason: "permission"}, false, 1, "没有重建数据库的权限"},
 		{errors.New("secret connection url"), false, 1, "无法准备数据库恢复"},
 		{errors.New("cancelled"), true, 130, ""},

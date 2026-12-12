@@ -60,15 +60,22 @@ jobs:
         arch: [x86, arm]
     permissions:
       contents: read
+      attestations: read
     env:
       TAG: ${{ inputs.tag }}
       ARCH: ${{ matrix.arch }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - name: Build unsigned package
+      - name: Set up QEMU for the arm64 package checks
+        if: matrix.arch == 'arm'
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - name: Build and verify unsigned native package
         if: ${{ !inputs.upload }}
         run: scripts/build-fnos-fpk.sh "${TAG#v}" "$ARCH" "$RUNNER_TEMP/fpk" --nosign
-      - name: Build signed package
+      - name: Build and verify signed native package
         if: inputs.upload
         env:
           DEVELOPER_KEY: ${{ secrets.FNOS_DEVELOPER_KEY }}

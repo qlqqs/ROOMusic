@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"github.com/qlqq/roomusic/backend/internal/platform/config"
 )
 
 const restoreStateName = ".roomusic-restore-state.json"
@@ -179,10 +177,7 @@ func (s *Service) finishRestore(st *restoreState, result, reason string) error {
 }
 
 func (s *Service) blocked(st *restoreState) error {
-	command := "docker compose run --rm app restore " + *st.SafetyBackup
-	if config.UseEmbeddedPostgres() {
-		command = "docker compose stop app && " + command
-	}
+	command := "roomusic restore " + *st.SafetyBackup
 	s.logger.Error("请停止应用，使用恢复前备份还原数据库", "event", "backup.restore.blocked", "command", command)
 	return &RestoreError{Reason: "rollback_failed"}
 }

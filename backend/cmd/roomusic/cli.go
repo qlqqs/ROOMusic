@@ -15,6 +15,7 @@ const commandUsage = `用法：
   roomusic reset-password <用户名>
   roomusic backup
   roomusic restore <备份文件>
+  roomusic migrate-legacy-db --from <旧数据根> --music-prefix /music=<共享目录>
   roomusic --version`
 
 func runCommand(args []string, env resetPasswordEnv) int {
@@ -74,6 +75,8 @@ func runCommand(args []string, env resetPasswordEnv) int {
 			return 2
 		}
 		run = func(ctx context.Context) int { return runRestore(ctx, args[1], defaultBackupCommandEnv(env)) }
+	case "migrate-legacy-db":
+		return runMigrateLegacy(ctx, args[1:], env)
 	default:
 		fmt.Fprintf(env.stderr, "未知命令：%s\n%s\n", args[0], commandUsage)
 		return 2

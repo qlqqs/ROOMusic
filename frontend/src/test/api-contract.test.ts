@@ -1332,6 +1332,11 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "errors/username-taken": { status: 409, code: "username_taken" },
   "errors/last-admin": { status: 409, code: "last_admin" },
   "errors/invalid-library-folder": { status: 400, code: "invalid_library_path" },
+  "errors/library-folder-permission-denied": {
+    status: 400,
+    code: "library_folder_permission_denied",
+    details: { uid: "1000", gid: "1000", deployment: "fnos" },
+  },
   "errors/invalid-library-path": { status: 400, code: "invalid_library_path" },
   "errors/revision-conflict": { status: 409, code: "revision_conflict" },
   "errors/track-revision-conflict": { status: 409, code: "revision_conflict" },

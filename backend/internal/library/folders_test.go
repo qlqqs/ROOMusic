@@ -146,6 +146,7 @@ func TestListFoldersRejectsInvalidPaths(t *testing.T) {
 }
 
 func TestListFoldersStartsAtFilesystemRoot(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	listing, err := ListFolders("", nil, 3)
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +158,69 @@ func TestListFoldersStartsAtFilesystemRoot(t *testing.T) {
 		if filepath.Dir(item.Path) != "/" || !item.Selectable {
 			t.Fatalf("根目录条目 = %#v", item)
 		}
+	}
+}
+
+func TestListFoldersUsesBrowseRootsFile(t *testing.T) {
+	base := realTestPath(t, t.TempDir())
+	first := filepath.Join(base, "Music Share")
+	second := filepath.Join(base, "Authorized")
+	third := filepath.Join(base, "Another Folder")
+	for _, path := range []string{first, second, third} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listFile := filepath.Join(base, "browse_roots")
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
+	wantListing := func(truncated bool, paths ...string) FolderListing {
+		items := make([]FolderItem, 0, len(paths))
+		for _, path := range paths {
+			items = append(items, FolderItem{Name: path, Path: path, Selectable: true})
+		}
+		return FolderListing{Path: "/", Truncated: truncated, Items: items}
+	}
+	assertListing := func(limit int, want FolderListing) {
+		t.Helper()
+		got, err := ListFolders("/", nil, limit)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("列表 = %#v，错误 = %v，预期 %#v", got, err, want)
+		}
+	}
+	writeList := func(lines ...string) {
+		t.Helper()
+		if err := os.WriteFile(listFile, []byte(strings.Join(lines, "\n")), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertListing(10, wantListing(false))
+	writeList("", first, "relative", filepath.Join(base, "missing"), second+"/", second, "")
+	assertListing(2, wantListing(false, first, second))
+	assertListing(1, wantListing(true, first))
+	writeList(third)
+	assertListing(10, wantListing(false, third))
+	writeList("")
+	assertListing(10, wantListing(false))
+}
+
+func TestListFoldersWithoutBrowseRootsFileUsesMountInfo(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
+	data, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		t.Skipf("无法读取 Linux mountinfo：%v", err)
+	}
+	boundary, err := libraryPathBoundary(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := listFoldersAt("/", 10, boundary, mountedTopDirectories(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ListFolders("/", nil, 10)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("未设置浏览根时列表 = %#v，错误 = %v，预期 mountinfo 列表 %#v", got, err, want)
 	}
 }
 
@@ -299,16 +363,25 @@ func TestListFoldersPermissionError(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := test.list()
-			var permissionError *FolderPermissionError
-			if !errors.As(err, &permissionError) {
-				t.Fatalf("错误 = %T (%v)，预期 *FolderPermissionError", err, err)
-			}
-			if permissionError.UID != uid || permissionError.GID != gid {
-				t.Errorf("UID/GID = %d/%d，预期 %d/%d", permissionError.UID, permissionError.GID, uid, gid)
-			}
-			if !errors.Is(err, fs.ErrPermission) {
-				t.Errorf("错误链应包含 fs.ErrPermission，实际为 %v", err)
+			for _, deployment := range []struct{ file, want string }{
+				{file: "", want: ""},
+				{file: filepath.Join(root, "browse_roots"), want: "fnos"},
+			} {
+				t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", deployment.file)
+				_, err := test.list()
+				var permissionError *FolderPermissionError
+				if !errors.As(err, &permissionError) {
+					t.Fatalf("错误 = %T (%v)，预期 *FolderPermissionError", err, err)
+				}
+				if permissionError.UID != uid || permissionError.GID != gid {
+					t.Errorf("UID/GID = %d/%d，预期 %d/%d", permissionError.UID, permissionError.GID, uid, gid)
+				}
+				if permissionError.Deployment != deployment.want {
+					t.Errorf("部署方式 = %q，预期 %q", permissionError.Deployment, deployment.want)
+				}
+				if !errors.Is(err, fs.ErrPermission) {
+					t.Errorf("错误链应包含 fs.ErrPermission，实际为 %v", err)
+				}
 			}
 		})
 	}

@@ -58,10 +58,14 @@ export function fetchFolders(path: string | null, rootId: string | null, signal?
   return apiRequest({ method: "GET", path: `/api/v1/library-folders${query === "" ? "" : `?${query}`}`, signal }, decodeFolderListing);
 }
 
-const folderPermissionDecoder = d.object({ error: d.object({ details: d.object({ uid: d.string({ pattern: /^\d+$/ }), gid: d.string({ pattern: /^\d+$/ }) }) }) });
+const folderPermissionDecoder = d.object({
+  error: d.object({
+    details: d.object({ uid: d.string({ pattern: /^\d+$/ }), gid: d.string({ pattern: /^\d+$/ }), deployment: d.optional(d.oneOf(["fnos"])) }),
+  }),
+});
 
-/** 浏览文件夹因运行身份没有读取权限而失败时，取出服务端报告的 UID/GID；其他失败返回 null。 */
-export function folderPermissionIds(error: unknown): { uid: string; gid: string } | null {
+/** 浏览文件夹因运行身份没有读取权限而失败时，取出服务端报告的 UID/GID 与部署方式（飞牛安装包为 fnos）；其他失败返回 null。 */
+export function folderPermissionIds(error: unknown): { uid: string; gid: string; deployment?: "fnos" } | null {
   if (!isHttpFailure(failureOf(error), 400, "library_folder_permission_denied")) return null;
   return folderPermissionDecoder(errorBodyOf(error), "$").error.details;
 }

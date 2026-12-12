@@ -94,7 +94,8 @@ func initialize(ctx context.Context, settings config.EmbeddedPostgres, directory
 		}
 	}
 	command := exec.CommandContext(ctx, filepath.Join(settings.BinDirectory, "initdb"), "-D", directory,
-		"--username=roomusic", "--pwfile=/dev/stdin", "--auth=scram-sha-256", "--encoding=UTF8", "--locale=en_US.utf8")
+		"--username=roomusic", "--pwfile=/dev/stdin", "--auth=scram-sha-256", "--encoding=UTF8",
+		"--locale-provider=builtin", "--builtin-locale=C.UTF-8", "--locale=C.UTF-8")
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGINT) }
 	command.SysProcAttr = &syscall.SysProcAttr{Credential: credential, Setpgid: true}
 	command.Stdin, command.Stdout, command.Stderr = reader, output, output
@@ -117,11 +118,11 @@ func initialize(ctx context.Context, settings config.EmbeddedPostgres, directory
 
 func postgresCommand(settings config.EmbeddedPostgres, directory string, credential *syscall.Credential, output *processLog) *exec.Cmd {
 	command := exec.Command(filepath.Join(settings.BinDirectory, "postgres"), "-D", directory,
-		"-c", "listen_addresses=", "-c", "unix_socket_directories="+config.EmbeddedSocketDirectory,
+		"-c", "listen_addresses=", "-c", `unix_socket_directories="`+strings.ReplaceAll(settings.SocketDirectory, `"`, `""`)+`"`,
 		"-c", "hba_file="+settings.HBAFile, "-c", "shared_buffers="+settings.SharedBuffers,
 		"-c", "work_mem="+settings.WorkMem, "-c", "maintenance_work_mem="+settings.MaintenanceWorkMem,
 		"-c", "max_wal_size="+settings.MaxWALSize, "-c", "wal_compression=lz4", "-c", "log_min_duration_statement=5s")
-	command.SysProcAttr = &syscall.SysProcAttr{Credential: credential, Setpgid: true}
+	command.SysProcAttr = &syscall.SysProcAttr{Credential: credential, Setpgid: true, Pdeathsig: syscall.SIGQUIT}
 	command.Stdout, command.Stderr = output, output
 	return command
 }
