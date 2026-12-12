@@ -97,6 +97,8 @@ one Change Set per discovered field. Full file checkpoints, quarantine, tag
 write-back recovery, and physical file operations require a later reviewed
 capability.
 
+2026-12-11 起，标签写回由 [ADR 0015](../../../docs/architecture/adr/0015-manual-tag-writeback.md) 批准为专用写入操作，合同见 [tag-writeback-contracts.md](tag-writeback-contracts.md)。它不注册为 operations 的操作类型，原标签由自己的表保存并按专辑或按运行恢复；管家工具标为不可撤销。其他文件操作（隔离区、移动、删除）仍未批准。
+
 ## Tool Registration Rules
 
 Tools are named, typed capabilities owned by the backend. A tool definition
@@ -167,7 +169,7 @@ bounded arguments and an explicit recovery contract.
   prompt bodies, raw provider responses, SQL, or unrestricted paths.
 - When file tools are introduced, add filesystem integration tests for path
   containment, content hash verification, interruption, quarantine, restore,
-  and permanent purge markers.
+  and permanent purge markers. 标签写回按此补齐路径约束、内容指纹核对、中断和恢复测试（它没有隔离区和永久清理）。
 
 ## Wrong Versus Correct
 

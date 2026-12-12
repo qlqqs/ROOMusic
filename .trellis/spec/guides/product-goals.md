@@ -152,6 +152,7 @@ These rules survive later phases and adapter changes:
   revision conflicts, idempotency, and recovery semantics.
 - Music roots are read-only by default. Core 0 never writes tags, renames,
   moves, or deletes source music files.
+  2026-12-11 起（[ADR 0015](../../../docs/architecture/adr/0015-manual-tag-writeback.md)）有一处例外：管理员手动发起的专用写入操作，可以在已授权的音乐目录里改标签、封面和歌词，并保留原标签以便恢复。扫描、自动整理、模型修正和管家的通用接口仍然不写文件；改名、移动、删除仍然禁止。
 - Source evidence remains inspectable. Paths describe a local observation; they
   are not the business identity of a Release.
 - Versions remain distinct, and multi-disc releases use multiple Medium

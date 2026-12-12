@@ -155,6 +155,7 @@ LAN devices are enabled by the admin, who also decides whether members share the
 
 - One admin curates the library, adds members and resets their passwords; each member has their own history, favorites, playlists and 1–5 star ratings
 - Scanning and curation never touch your music files; scans can run on a schedule
+- Admins can write curated metadata into file tags so other players see it too; only in music folders you authorize one by one, saving the original tags so they can be restored
 - The admin can upload files or folders from the web app into a chosen music folder, keeping their structure; they are scanned in automatically, and existing files with the same name are never overwritten
 - Daily database backups, plus backups before upgrades and downgrades; create, download, upload, and restore backups and set retention from the web app
 - An admin who forgets their own password can reset it with a command on the server
