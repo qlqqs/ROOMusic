@@ -24,6 +24,15 @@ arm64 镜像为 fpcalc 附带 Debian 的 glibc 运行库（LGPL-2.1-or-later）�
 
 `roomusic-embed` 使用 Microsoft 的 ONNX Runtime 1.32.0（MIT），两种架构都随镜像附带 Debian 的 glibc、libstdc++ 与 libgcc 运行库。镜像内的 `/usr/share/doc/roomusic/licenses/` 收录模型许可、ONNX Runtime 及其第三方声明。[ONNX Runtime 1.32.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0) · [MIT 许可全文](deploy/production/licenses/ONNX-Runtime-MIT.txt)
 
+## 源码里的音频标签库
+
+| 组件 | 版本 | 许可 | 来源 |
+| --- | --- | --- | --- |
+| go-taglib | 0.15.1，本项目修改了保存逻辑与构建脚本 | LGPL-2.1-only | [sentriz/go-taglib](https://github.com/sentriz/go-taglib/tree/v0.15.1) · [许可全文](backend/third_party/taglib/LICENSE) · [源码与重编说明](backend/third_party/taglib/SOURCE.md) |
+| TagLib | 2.1.1，编入 `taglib.wasm` | LGPL-2.1-only 或 MPL-1.1，本项目采用 LGPL-2.1 | [taglib/taglib](https://github.com/taglib/taglib/tree/v2.1.1) · [LGPL 全文](backend/third_party/taglib/LICENSE) · [MPL 全文](https://github.com/taglib/taglib/blob/v2.1.1/COPYING.MPL) |
+
+`taglib.wasm` 还使用 TagLib 指定的 [UTF8-CPP](https://github.com/nemtrif/utfcpp/tree/df857efc5bbc2aa84012d865f7d7e9cccdc08562)（[Boost Software License 1.0](https://github.com/nemtrif/utfcpp/blob/df857efc5bbc2aa84012d865f7d7e9cccdc08562/LICENSE)）。
+
 ## 源码里的解码器
 
 `backend/internal/playback/dsdio/dst` 移植自 FFmpeg 7.1.1 的 DST 解码器，Copyright (c) 2014 Peter Ross。原许可为 LGPL-2.1-or-later，依 LGPL-2.1 第 3 条改按 GPL-3.0 发布，随 ROOMusic 以 AGPL-3.0 分发。[FFmpeg 原始源码](https://github.com/FFmpeg/FFmpeg/blob/n7.1.1/libavcodec/dstdec.c)
