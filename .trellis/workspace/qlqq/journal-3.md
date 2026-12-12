@@ -612,3 +612,31 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Next Steps
 
 - 未推送；推送前先跑分支 CI；发版写升级注意（0183 重写待办表、0186 首次启动全部标脏，刷新完成前读取不提速）
+
+
+## Session 138: 数据库内置进 app 镜像（单容器）
+<!-- trellis-session: v=2 fp=be254a6915e99b8e -->
+
+**Date**: 2026-12-12
+**Task**: 数据库内置进 app 镜像（单容器）
+**Branch**: `main`
+
+### Summary
+
+回应 issue #1/#2：Postgres 放进 app 镜像由应用作为子进程启动；未配外部库时用内置库，自动接管旧 postgres 目录（含飞牛 v0.8.26 升级）；旧库运行中拒绝启动且不改属主；两容器写法保留为 compose.external-db.yaml；ADR 0015。真实容器部署测试、外部库备份恢复集成测试通过；CI 仅剩 main 上原有的样本日期写死失败。飞牛真机升级待验，更新说明草稿在归档任务的 release-notes-draft.md。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `350556e7` | feat(platform): 未配置外部数据库时由应用启动内置 PostgreSQL |
+| `22a13485` | feat(deploy): 生产、NAS 与飞牛改为单容器，两容器写法保留为外部库文件 |
+| `2f15b35f` | fix(platform): 在运行中的容器里执行命令行时直接使用已启动的内置数据库 |
+| `beda7a74` | docs: 单容器部署、两容器照常升级与切换、ADR 0015、PostgreSQL 许可 |
+| `606fb83a` | test: 内置库目录判定、套接字连接与单容器部署场景 |
+| `88b5a4f1` | chore(app): 登记 platform/postgres/embedded 的依赖方向 |
+| `036e9f97` | fix(deploy): 旧数据库容器仍在使用目录时入口脚本不改属主、直接拒绝启动 |
+
+### Status
+
+[OK] **Completed**
