@@ -38,7 +38,7 @@ class FnosPackageTestCase(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
 
-class RenderComposeTests(FnosPackageTestCase):
+class FnosComposeTestCase(FnosPackageTestCase):
     def setUp(self):
         super().setUp()
         self.template = self.folder / "template.yaml.tpl"
@@ -56,6 +56,8 @@ class RenderComposeTests(FnosPackageTestCase):
             TRIM_UID="1000", TRIM_GID="1000",
         )
 
+
+class RenderComposeTests(FnosComposeTestCase):
     def render(self, paths=None, *, missing=None):
         env = self.env.copy()
         if paths is not None:
@@ -190,6 +192,73 @@ class RenderComposeTests(FnosPackageTestCase):
         self.assertEqual(mount["type"], "bind")
         self.assertEqual(mount["source"], source)
         self.assertIs(mount.get("bind", {}).get("create_host_path", False), False)
+
+
+class UpgradeCallbackTests(FnosComposeTestCase):
+    container = "roomusic-fnos-postgres"
+
+    def setUp(self):
+        super().setUp()
+        self.calls = self.folder / "docker-calls"
+        bin_dir = self.folder / "bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text(
+            """#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+args = sys.argv[1:]
+compose_exists = Path(os.environ["FNOS_COMPOSE_OUTPUT"]).exists()
+with Path(os.environ["FNOS_TEST_CALLS"]).open("a", encoding="utf-8") as calls:
+    calls.write(json.dumps([args, compose_exists]) + "\\n")
+
+if args[0] in ("inspect", "stop"):
+    sys.exit(int(os.environ[f"FNOS_TEST_{args[0].upper()}_EXIT"]))
+sys.exit(0 if args[0] == "rm" else 99)
+""",
+            encoding="utf-8",
+        )
+        docker.chmod(0o755)
+        self.env.update(PATH=f"{bin_dir}{os.pathsep}{self.env['PATH']}",
+                        FNOS_TEST_CALLS=str(self.calls))
+
+    def upgrade(self, *, inspect_exit=0, stop_exit=0):
+        env = dict(self.env, FNOS_TEST_INSPECT_EXIT=str(inspect_exit),
+                   FNOS_TEST_STOP_EXIT=str(stop_exit))
+        return self.run_command("bash", DEPLOY / "cmd/upgrade_callback", env=env)
+
+    def assert_docker_calls(self, *expected):
+        calls = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(call) for call in calls], [
+            [["inspect", "--type", "container", self.container], False],
+            *[[args, False] for args in expected],
+        ])
+
+    def assert_compose_rendered(self):
+        compose = self.output.read_text(encoding="utf-8")
+        self.assertIn(f"qlqqs/roomusic:{VERSION}", compose)
+        self.assertIn(self.share, compose)
+        self.assertNotIn("${TRIM_", compose)
+
+    def test_stops_and_removes_old_postgres_before_rendering(self):
+        self.assert_exit_code(self.upgrade(), 0)
+        self.assert_docker_calls(["stop", "--time", "60", self.container],
+                                 ["rm", self.container])
+        self.assert_compose_rendered()
+
+    def test_renders_when_old_postgres_is_absent(self):
+        self.assert_exit_code(self.upgrade(inspect_exit=1), 0)
+        self.assert_docker_calls()
+        self.assert_compose_rendered()
+
+    def test_stop_failure_prevents_removal_and_rendering(self):
+        result = self.upgrade(stop_exit=1)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_docker_calls(["stop", "--time", "60", self.container])
+        self.assertFalse(self.output.exists())
 
 
 class BuildPackageTests(FnosPackageTestCase):

@@ -34,7 +34,7 @@
 
 - [ ] 全新安装只有一个容器 `roomusic-fnos-app` 且健康；`docker exec roomusic-fnos-app ps -o user,args` 里 roomusic 与 postgres 进程都不是 root
 - [ ] 从 v0.8.26（两个容器）在应用中心升级：账号、曲库、授权目录、设置都保留；`${TRIM_PKGVAR}/postgres/18/roomusic` 存在、`18/docker` 已不在
-- [ ] 升级后旧容器 `roomusic-fnos-postgres` 已被移除或不再运行（`docker ps -a`）；若仍在运行，记下：应用会拒绝启动并提示，需要在发版说明里写处理办法
+- [ ] 升级后旧容器 `roomusic-fnos-postgres` 已被删除（`docker ps -a`）
 - [ ] 应用中心停止、启动后数据库正常关闭和恢复（日志有 `platform.embedded_db.ready`，没有崩溃恢复字样）
 
 ## 停止与卸载
