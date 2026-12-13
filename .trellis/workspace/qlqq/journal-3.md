@@ -668,3 +668,29 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 140: 飞牛原生 fpk：真机测试、修复与合入
+<!-- trellis-session: v=2 fp=4142595f3016cc4e -->
+
+**Date**: 2026-12-13
+**Task**: 飞牛原生 fpk：真机测试、修复与合入
+**Branch**: `main`
+
+### Summary
+
+飞牛包改为原生 fpk 并合入 main（ed014648）。本机建持久飞牛测试机（fnOS 1.2.1202，qemux/qemu），真机验证 Docker 版升级迁移、授权目录即时可用、启停与崩溃恢复、v0.8.26 拒绝升级、全新安装、卸载；真机发现上层目录只有穿越权限导致上传写回失效（OpenMusicDirectory 改 O_PATH 逐级查找）、升级脚本无 docker 权限（删除）。新增卸载向导可选删除应用数据。分支 CI 一片 AirPlay 时序偶发失败，重跑通过。未验：签名包升级后是否自动启动、局域网投放、arm。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `852c1d04` | feat(fnos): 飞牛安装包改为原生 fpk |
+| `31866658` | fix(fnos): 自检里的 ffmpeg 不再读标准输入 |
+| `bd8f2106` | fix(fnos): 上层目录只有穿越权限时也能写入音乐目录 |
+| `143d06bf` | feat(fnos): 卸载时可选择删除应用数据 |
+| `ed014648` | chore(task): 飞牛原生 fpk 任务资料与真机结果 |
+
+### Status
+
+[OK] **Completed**
