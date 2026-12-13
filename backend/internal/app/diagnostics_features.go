@@ -72,6 +72,8 @@ type runtimeSummary struct {
 	OS               string            `json:"os"`
 	Arch             string            `json:"arch"`
 	GoVersion        string            `json:"go_version"`
+	Install          string            `json:"install"`
+	Database         string            `json:"database"`
 	Environment      string            `json:"environment"`
 	OriginMode       config.OriginMode `json:"origin_mode"`
 	AudioAnalysis    bool              `json:"audio_analysis"`
@@ -116,6 +118,7 @@ func (d diagnosticSettings) curationSummary(ctx context.Context) (*curationSumma
 func featureRuntime(s config.Server) runtimeSummary {
 	return runtimeSummary{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version(),
+		Install: config.InstallMethod(), Database: config.DatabaseType(),
 		Environment: diagnostics.RedactFieldText(s.Environment), OriginMode: s.OriginMode,
 		AudioAnalysis: s.AudioAnalysis, ScanWorkers: s.ScanWorkers, AnalysisWorkers: s.AnalysisWorkers,
 		FFmpegPathCustom: s.FFmpegPath != "", FPCalcPathCustom: s.FPCalcPath != "",

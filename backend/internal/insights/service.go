@@ -8,12 +8,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"runtime"
 	"sync"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/insights/schema"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -84,9 +84,7 @@ func New(db *sql.DB, inputs Inputs, opts Options) *Service {
 	if err != nil {
 		panic(err)
 	}
-	_, docker := os.Stat("/.dockerenv")
-	_, podman := os.Stat("/run/.containerenv")
-	return &Service{db: db, inputs: inputs, options: opts, client: client, endpoint: endpoint, publicPage: page, container: docker == nil || podman == nil, wake: make(chan struct{}, 1)}
+	return &Service{db: db, inputs: inputs, options: opts, client: client, endpoint: endpoint, publicPage: page, container: config.InContainer(), wake: make(chan struct{}, 1)}
 }
 
 type Status struct {
