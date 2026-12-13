@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { StewardPageContext } from "../context/context";
 import { suggestionsOf } from "./suggestions";
 
-const general = ["最近添加了哪些专辑", "分析这次新入库歌曲的整理", "哪些专辑信息还不全", "继续播放上次的内容"];
+const general = ["最近添加了哪些专辑", "继续播放上次的内容"];
 const album = ["核对此专辑的信息", "找出同一作品的其他版本", "播放此专辑"];
 const playlist = [
   "帮我生成一个歌单：下雨天听的安静的歌",
@@ -26,4 +26,10 @@ it.each<{ page: StewardPageContext | null; expected: readonly string[] }>([
 
 it("生成歌单主题在整页对话提供四条歌单建议", () => {
   expect(suggestionsOf(null, "playlist").map(({ text }) => text)).toEqual(playlist);
+});
+
+it("管理员的通用建议第二条是诊断问题并提交 issue", () => {
+  const admin = ["最近添加了哪些专辑", "诊断一个问题并提交 issue：", "继续播放上次的内容", "分析这次新入库歌曲的整理"];
+  expect(suggestionsOf(null, null, true).map(({ text }) => text)).toEqual(admin);
+  expect(suggestionsOf({ kind: "other", path: "/" }, null, true).map(({ text }) => text)).toEqual(admin);
 });
