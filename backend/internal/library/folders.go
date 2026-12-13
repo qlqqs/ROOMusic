@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/qlqq/roomusic/backend/internal/platform/config"
 )
 
 // FolderItem 是可浏览的目录；Selectable 表示是否可登记，Registered 由传输层补齐。
@@ -144,8 +142,8 @@ func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			permission := &FolderPermissionError{UID: os.Geteuid(), GID: os.Getegid(), cause: err}
-			if config.InstallMethod() == config.InstallFnos {
-				permission.Deployment = config.InstallFnos
+			if browseRootsFile() != "" {
+				permission.Deployment = "fnos"
 			}
 			return FolderListing{}, permission
 		}

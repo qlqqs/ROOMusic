@@ -17,6 +17,7 @@ func InstallMethod() string {
 }
 
 func detectInstall(getenv func(string) string, exists func(string) bool) string {
+	// 此变量仅由飞牛包启动脚本 deploy/fnos/cmd/common 设置，library 的文件夹权限提示也读取它。
 	if getenv("ROOMUSIC_BROWSE_ROOTS_FILE") != "" {
 		return InstallFnos
 	}

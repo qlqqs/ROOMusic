@@ -488,7 +488,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 			return v.Enabled, err
 		},
 	}, insights.Options{Endpoint: endpoint, Version: buildinfo.Current().Version, ForcedOff: settings.InsightsDisabled,
-		ExplicitURL: settings.InsightsURLExplicit, MockURL: settings.UpstreamMockURL})
+		ExplicitURL: settings.InsightsURLExplicit, MockURL: settings.UpstreamMockURL, Container: config.InContainer()})
 	insightsapi.Register(mux, guard, insightService, sourceURL)
 	updateService := updatecheck.New(database, updatecheck.Options{Version: assembly.updateCheckVersion, ForcedOff: settings.UpdateCheckDisabled, MockURL: settings.UpstreamMockURL})
 	updatecheckapi.Register(mux, guard, updateService)

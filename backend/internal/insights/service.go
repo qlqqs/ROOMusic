@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/insights/schema"
-	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -48,6 +47,7 @@ type Inputs struct {
 type Options struct {
 	Endpoint    string
 	Version     string
+	Container   bool
 	ForcedOff   bool
 	ExplicitURL bool
 	MockURL     string
@@ -84,7 +84,7 @@ func New(db *sql.DB, inputs Inputs, opts Options) *Service {
 	if err != nil {
 		panic(err)
 	}
-	return &Service{db: db, inputs: inputs, options: opts, client: client, endpoint: endpoint, publicPage: page, container: config.InContainer(), wake: make(chan struct{}, 1)}
+	return &Service{db: db, inputs: inputs, options: opts, client: client, endpoint: endpoint, publicPage: page, container: opts.Container, wake: make(chan struct{}, 1)}
 }
 
 type Status struct {
