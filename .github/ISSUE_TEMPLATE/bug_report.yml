@@ -9,9 +9,20 @@ body:
       description: |
         设置 › 关于 里的版本号（管理员可见）；从“关于”页的反馈按钮打开时已自动填好。
         The version in Settings › About (visible to admins). Filled in automatically when you open this form from the About page.
-      placeholder: 0.8.1 (b665458)
+      placeholder: 0.8.28 (abc1234)
     validations:
       required: false
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: 安装方式 / Install method
+      options:
+        - 飞牛应用中心 / fnOS App Center
+        - Docker 单容器（内置数据库） / Docker, single container (built-in database)
+        - Docker + 外部 PostgreSQL / Docker with external PostgreSQL
+        - 其他 / Other
+    validations:
+      required: true
   - type: textarea
     id: what-happened
     attributes:
@@ -48,5 +59,5 @@ body:
     attributes:
       label: 使用环境 / Environment
       description: |
-        浏览器与系统、部署方式（Docker Compose 等）、播放设备（如果和播放有关）。
-        Browser and OS, how you deploy (Docker Compose, etc.), and the playback device if it's about playback.
+        浏览器与系统、NAS 型号或 CPU 架构、播放设备（如果和播放有关）。
+        Browser and OS, NAS model or CPU architecture, and the playback device if it's about playback.
