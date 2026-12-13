@@ -102,7 +102,7 @@ describe("我的歌单的 AI 生成入口", () => {
     await userEvent.click(conversation.getByRole("button", { name: "新对话" }));
     expect(await suggestions.findByRole("button", { name: "最近添加了哪些专辑" })).toBeTruthy();
     expect(suggestions.queryAllByRole("button", { name: /^帮我生成一个歌单：/ })).toHaveLength(0);
-    expect(suggestions.getAllByRole("button")).toHaveLength(4);
+    expect(suggestions.getAllByRole("button")).toHaveLength(2);
     expect(getDockState().newTopic).toBeNull();
     expect(api.requestsTo("POST", "/api/v1/me/steward/conversations")).toHaveLength(0);
     expect(steward.runs).toEqual([]);

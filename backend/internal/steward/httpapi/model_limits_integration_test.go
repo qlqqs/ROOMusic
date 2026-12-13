@@ -131,7 +131,12 @@ func TestPostgreSQLStewardContextLimitLifecycle(t *testing.T) {
 		for _, role := range []provider.Role{provider.RoleUser, provider.RoleAssistant} {
 			text := fmt.Sprintf("合成历史 %d %s", turn, role)
 			if role == provider.RoleAssistant {
-				text += strings.Repeat("甲", 500)
+				size := 500
+				if turn == 6 {
+					// 压缩保留最后一个助手步骤，它与当前问题合计超过 14336 token 的输入预算。
+					size = 7000
+				}
+				text += strings.Repeat("甲", size)
 			}
 			raw, err := json.Marshal(provider.Message{Role: role, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: text}}})
 			if err != nil {
