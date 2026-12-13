@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家运行时：RequestTokens、结束原因、设置接口与探测"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理设置、进度接口 model 段、停项与上限"}
-{"file": ".trellis/spec/backend/steward-config-contracts.md", "reason": "整理读取开启者端点与模型设置"}
-{"file": ".trellis/spec/backend/i18n-contracts.md", "reason": "说明与停项原因的双语规则"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试与门禁"}
-{"file": ".trellis/tasks/12-13-steward-token-estimate/research/token-calibration.md", "reason": "校准实测数据与现状锚点"}
