@@ -11,6 +11,7 @@ prepare_package() {
   mkdir -p "$package/wizard" "$package/app/ui/images"
   python3 - "$package" "$notes" "$version" "$platform" <<'PY'
 from pathlib import Path
+import re
 import sys
 
 package, notes = map(Path, sys.argv[1:3])
@@ -21,7 +22,15 @@ if "---" not in lines:
 changelog = "\n".join(lines[:lines.index("---")]).strip()
 if not changelog:
     sys.exit(f"中文更新说明为空：{notes}")
-changelog = changelog.replace("\\", "\\\\").replace("\n", "\\n")
+plain_lines = []
+for line in changelog.split("\n"):
+    line = re.sub(r"^#{1,6}\s+(.*)", r"【\1】", line)
+    line = re.sub(r"^(\s*)[-*]\s+", r"\1• ", line)
+    line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+    line = line.replace("**", "").replace("`", "")
+    # 加粗小标题去掉标记后，中文标点后面不留空格。
+    plain_lines.append(re.sub(r"([。！？；：，）])\s+", r"\1", line))
+changelog = "\n".join(plain_lines)
 manifest = package / "manifest"
 manifest.write_text(manifest.read_text().replace("@VERSION@", version)
                     .replace("@PLATFORM@", platform).replace("@CHANGELOG@", changelog))

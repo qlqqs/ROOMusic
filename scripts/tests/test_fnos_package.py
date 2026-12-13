@@ -633,10 +633,20 @@ class BuildPackageTests(FnosPackageTestCase):
             VERSION, platform, self.folder / platform, changelog,
         )
 
-    def test_prepare_replaces_manifest_and_escapes_chinese_changelog(self):
-        notes = ("合成更新说明。\n\n- 保留路径 `专辑\\现场` 与字面 `\\n`。\n"
-                 "---\nSynthetic release notes.\n")
-        changelog = r'changelog="""合成更新说明。\n\n- 保留路径 `专辑\\现场` 与字面 `\\n`。"""'
+    def test_prepare_replaces_manifest_with_plain_text_chinese_changelog(self):
+        notes = (
+            "合成更新说明。\n\n"
+            "## 改进\n"
+            "- **小标题。** 正文\n"
+            "  * 查看[使用说明](https://example.invalid/guide)， 打开 `专辑\\现场`。\n"
+            "---\nSynthetic release notes.\n"
+        )
+        changelog = (
+            'changelog="""合成更新说明。\n\n'
+            "【改进】\n"
+            "• 小标题。正文\n"
+            '  • 查看使用说明，打开 专辑\\现场。"""'
+        )
         for platform in ("x86", "arm"):
             with self.subTest(platform=platform):
                 self.assert_exit_code(self.prepare(platform, notes), 0)
@@ -644,7 +654,8 @@ class BuildPackageTests(FnosPackageTestCase):
                 manifest = (package / "manifest").read_text(encoding="utf-8")
                 self.assertIn(f"version={VERSION}", manifest.splitlines())
                 self.assertIn(f"platform={platform}", manifest.splitlines())
-                self.assertIn(changelog, manifest.splitlines())
+                self.assertIn(f"\n{changelog}\n", manifest)
+                self.assertNotIn(r"\n", manifest)
                 for placeholder in ("@VERSION@", "@PLATFORM@", "@CHANGELOG@"):
                     self.assertNotIn(placeholder, manifest)
                 self.assertNotIn("Synthetic release notes.", manifest)
