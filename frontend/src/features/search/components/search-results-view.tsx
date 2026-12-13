@@ -285,12 +285,13 @@ function Category({
 }: SearchResultsViewProps & { q: string; type: SearchCategory; queries: OverviewQueries }) {
   const m = useMessages(searchMessages);
   const label = categoryLabel(type, m);
+  const page = search.page ?? 1;
   const renderPageLink = (target: number, linkProps: PaginationLinkProps & { onClick: () => void }) => (
     <Link to="/search" search={{ ...search, q, type, page: target > 1 ? target : undefined }} activeOptions={{ exact: true }} {...linkProps} />
   );
   if (type === "tracks") {
     return (
-      <CategorySection title={label} query={queries.tracks} emptyText={m.noTracksFound} renderPageLink={renderPageLink}>
+      <CategorySection title={label} query={queries.tracks} page={page} emptyText={m.noTracksFound} renderPageLink={renderPageLink}>
         {(items) => (
           <>
             {tracksNotice}
@@ -306,13 +307,13 @@ function Category({
   }
   if (type === "albums") {
     return (
-      <CategorySection title={label} query={queries.albums} emptyText={m.noAlbumsFound} renderPageLink={renderPageLink} loading={<AlbumGridSkeleton />}>
+      <CategorySection title={label} query={queries.albums} page={page} emptyText={m.noAlbumsFound} renderPageLink={renderPageLink} loading={<AlbumGridSkeleton />}>
         {(items) => <AlbumResults items={items} renderPlay={renderAlbumPlay} />}
       </CategorySection>
     );
   }
   return (
-    <CategorySection title={label} query={queries.artists} emptyText={m.noArtistsFound} renderPageLink={renderPageLink}>
+    <CategorySection title={label} query={queries.artists} page={page} emptyText={m.noArtistsFound} renderPageLink={renderPageLink}>
       {(items) => <ArtistResults items={items} renderPlay={renderArtistPlay} />}
     </CategorySection>
   );

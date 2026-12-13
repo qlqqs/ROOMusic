@@ -64,6 +64,8 @@ type CategorySectionProps<T> = {
   /** 类别名：给读屏的区块标题（看得见的类别在上方的切换里）。 */
   title: string;
   query: ResultQuery<T>;
+  /** 地址里请求的页码：翻页途中显示的还是上一页的结果，页码条按它标当前页，不按旧结果。 */
+  page: number;
   emptyText: string;
   /** 指向这一类某一页的链接。 */
   renderPageLink: (page: number, props: PaginationLinkProps & { onClick: () => void }) => ReactNode;
@@ -75,7 +77,7 @@ type CategorySectionProps<T> = {
  * 单个类别的完整列表：首次加载、失败与重试、没有结果、页码超出（给返回第一页的链接）与分页。
  * 翻页时旧结果保持可见并标 aria-busy；点页码链接时把这一块的标题滚到视野顶部并聚焦。
  */
-export function CategorySection<T>({ title, query, emptyText, renderPageLink, loading, children }: CategorySectionProps<T>) {
+export function CategorySection<T>({ title, query, page, emptyText, renderPageLink, loading, children }: CategorySectionProps<T>) {
   const m = useMessages(searchMessages);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const showTop = () => {
@@ -105,8 +107,8 @@ export function CategorySection<T>({ title, query, emptyText, renderPageLink, lo
               )}
               <Pagination
                 label={m.resultPagination(title)}
-                page={pagination.page}
-                hasMore={pagination.has_more}
+                page={query.isPlaceholderData ? page : pagination.page}
+                hasMore={query.isPlaceholderData ? pagination.has_more || page < pagination.page : pagination.has_more}
                 renderLink={(target, props) => renderPageLink(target, { ...props, onClick: showTop })}
               />
             </div>
