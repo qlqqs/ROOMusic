@@ -69,10 +69,11 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
     ...nativeSearchSupports.map((value: NativeSearchSupport) => ({ id: value, label: nativeSearchLabels[value], ...(value === nativeSearch ? { hint: m.current } : {}), onSelect: () => write({ ...overrides, native_search: value }) })),
     ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: m.resetToProbe, group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
   ];
-  // 对话模型的上下文长度（端点报告了才有）；比管家第一轮所需的小时标红并提示。
+  // 对话模型的上下文长度（端点报告了才有）；比管家第一轮所需的小时标红并提示。没报告时写“未报告”，说明管家需要多少，请用户自己核对。
   const contextLength = settings === null ? undefined : report?.models.find((model) => model.id === effectiveModelOf(settings))?.context_length;
   const requiredContext = settings?.required_context;
   const contextTooSmall = contextLength !== undefined && requiredContext !== undefined && contextLength < requiredContext;
+  const contextUnknown = report !== null && contextLength === undefined && requiredContext !== undefined;
   const heading = settings === null ? m.probeUnsaved : report === null || probedAt === null ? m.noProbe : m.probedAt(formatDateTime(probedAt));
   const modify = (label: string, actions: MenuAction[]) => (settings === null ? null : <ModifyMenu label={label} actions={actions} disabled={disabled} />);
   const manual = <span className={styles.muted}>{m.manualChange}</span>;
@@ -112,9 +113,11 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
             ),
           },
         ]),
-    ...(contextLength === undefined
-      ? []
-      : [{ label: m.contextLength, value: <span className={contextTooSmall ? styles.bad : undefined}>{m.tokenCount(formatCount(contextLength))}</span> }]),
+    ...(contextLength !== undefined
+      ? [{ label: m.contextLength, value: <span className={contextTooSmall ? styles.bad : undefined}>{m.tokenCount(formatCount(contextLength))}</span> }]
+      : contextUnknown
+        ? [{ label: m.contextLength, value: <span className={styles.muted}>{m.notReported}</span> }]
+        : []),
     ...(report === null ? [] : [{ label: m.vision, value: visionLabels[report.vision ?? "unknown"] }]),
     ...(report?.reasoning_effort === undefined ? [] : [{ label: m.effortLabel, value: report.reasoning_effort === "supported" ? m.adjustable : m.unsupportedIgnored }]),
   ];
@@ -146,6 +149,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
         <p className={styles.note}>{m.toolsUnconfirmedNote}</p>
       ) : null}
       {contextTooSmall ? <p className={styles.note}>{m.contextTooSmallNote(formatCount(requiredContext))}</p> : null}
+      {contextUnknown ? <p className={styles.note}>{m.contextUnknownNote(formatCount(requiredContext))}</p> : null}
       {settings !== null && overrides.protocol === "responses" && responsesUnconfirmed ? (
         <p className={styles.note}>{m.responsesNote}</p>
       ) : null}

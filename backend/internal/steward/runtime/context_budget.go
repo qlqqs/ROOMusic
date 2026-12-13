@@ -173,6 +173,16 @@ func (s *runState) baseInputTokens(request provider.Request) (int64, error) {
 	return provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
 }
 
+func (s *runState) contextTooSmallAfterRejection(request provider.Request) (RunEnd, error) {
+	base, err := s.baseInputTokens(request)
+	if err != nil {
+		return RunEnd{}, err
+	}
+	message := i18n.Tf("模型服务因输入超长拒收了请求。管家至少需要约 %d token 的上下文。请调大模型服务的上下文长度，或换用上下文更大的模型。",
+		"The model service rejected the request because the input is too long. The steward needs a context of at least about %d tokens. Increase the context length in your model service or switch to a model with a larger context window.", requiredContext(base))
+	return RunEnd{Reason: EndContextTooSmall, Message: message.In(s.params.Locale)}, nil
+}
+
 func (s *runState) fitConversationBudget(ctx context.Context, request provider.Request, rejected bool) (provider.Request, RunEnd, error) {
 	original, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, s.withPendingImages(request))
 	if err != nil {
@@ -248,6 +258,10 @@ func (s *runState) fitConversationBudget(ctx context.Context, request provider.R
 	s.logger.InfoContext(ctx, "管家核对上下文预算", "event", "steward.history.context_budget", "trigger", trigger,
 		"input_tokens_before", original, "input_tokens_after", size, "input_limit", limit, "folded_results", folded, "outcome", outcome)
 	if size > limit || rejected && size >= original {
+		if rejected && s.params.ModelContextWindow == 0 {
+			end, err := s.contextTooSmallAfterRejection(request)
+			return request, end, err
+		}
 		if window := s.params.ModelContextWindow; window > 0 && outcome == "no_range" && size > limit {
 			base, err := s.baseInputTokens(request)
 			if err != nil {

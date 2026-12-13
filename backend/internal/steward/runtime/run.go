@@ -423,6 +423,9 @@ func (s *runState) run(ctx context.Context) (RunEnd, error) {
 			step, err = s.readStep(ctx, s.withPendingImages(request))
 			if ctx.Err() == nil && step.rejectedInput(err) {
 				s.recordUsage(ctx, UsageMain, step.usage)
+				if s.params.ModelContextWindow == 0 {
+					return s.contextTooSmallAfterRejection(request)
+				}
 				return RunEnd{Reason: EndContextLimit, Message: "模型仍然拒绝了缩短后的输入，已保留本次对话。"}, nil
 			}
 		}

@@ -855,7 +855,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `completed` | — | 模型给出了不含工具请求的回答 |
 | `step_limit` | `step_limit`（本次运行实际的上限：24，或 `RunParams.StepLimit`） | 收到新输入后用完上限次数的模型请求 |
 | `context_limit` | `message` | 本次输入无法压入有效预算，message 说明实际原因。沿用会话置 idle、完成时间与未读状态落库、done 事件与回放路径 |
-| `context_too_small` | `message` | 模型窗口已知、没有可精简的历史，且只含系统说明、工具和最后一条用户消息的请求仍超预算：不发模型请求，message 按账号语言写窗口与所需窗口（`输入 + min(8192, 输入/7)`，向上取整到 1024 的倍数）。落库与回放同 `context_limit`；窗口未知、有可精简历史或端点拒收仍是 `context_limit` |
+| `context_too_small` | `message` | 模型窗口已知、没有可精简的历史，且只含系统说明、工具和最后一条用户消息的请求仍超预算：不发模型请求，message 按账号语言写窗口与所需窗口（`输入 + min(8192, 输入/7)`，向上取整到 1024 的倍数）。上下文长度未知而端点因超长拒收、精简后仍放不下时也用它，message 按同一公式写管家至少需要的窗口。落库与回放同 `context_limit` |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |
 | `provider_error` | `error_kind`、`error_code`、`message`、`status_code?` | 模型请求失败或流没有完整结束。`error_kind` 与 `error_code` 按第 6 节的分类表（`provider_unreachable`、`provider_timeout`、`egress_denied`、`provider_no_tool_support`）；`message` 是适配器脱敏后的错误信息（最多 500 个字符），为空时用分类表的固定消息；`status_code` 是端点返回的 HTTP 状态，没有收到响应时省略 |

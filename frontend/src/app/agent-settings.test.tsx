@@ -113,8 +113,19 @@ describe("设置 › Agent › 检测结果的上下文长度", () => {
     expect(result.queryByText(/管家至少需要/)).toBeNull();
   });
 
-  it("端点没有报告长度时不显示这一行", async () => {
+  it("端点没有报告长度时写“未报告”，并说明管家需要多少", async () => {
     await openAgent({ settings: withContext(undefined) });
+    const result = await probeResult();
+    expect(result.getByText("上下文长度")).toBeTruthy();
+    expect(result.getByText("未报告")).toBeTruthy();
+    expect(result.getByText("管家需要约 36,864 token 的上下文。模型服务没有报告上下文长度，请确认它加载的上下文不小于这个值。")).toBeTruthy();
+    expect(result.queryByText(/管家至少需要/)).toBeNull();
+  });
+
+  it("端点没有报告长度、也没有所需上下文时不显示这一行", async () => {
+    const settings = withContext(undefined);
+    delete settings["required_context"];
+    await openAgent({ settings });
     expect((await probeResult()).queryByText("上下文长度")).toBeNull();
   });
 });
