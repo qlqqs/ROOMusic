@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-12-fnos-native-fpk/research/container-assumptions.md", "reason": "代码里依赖容器环境的位置与必须改动清单"}
+{"file": ".trellis/tasks/12-12-fnos-native-fpk/research/fnos-native-and-pg-binaries.md", "reason": "飞牛原生应用规范、生命周期环境、PG 可携带二进制"}
+{"file": ".trellis/tasks/12-08-fnos-fpk/research/fnos-docker-fpk.md", "reason": "飞牛签名、授权目录、升级与卸载规则"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "内置库、入口脚本、飞牛包与发布流水线合同"}
+{"file": ".trellis/spec/backend/library-folder-contracts.md", "reason": "曲库目录登记与文件夹浏览合同"}
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "备份恢复与 pg 工具调用约定"}
