@@ -104,6 +104,32 @@ func TestPostgreSQLStewardHTTPProbeUnsupportedSavesAndOverrideAllowsMessages(t *
 	assertPrivateLogs(t, f)
 }
 
+func assertSavedSettings(t *testing.T, saved, read *httptest.ResponseRecorder, configuredProtocol bool) {
+	t.Helper()
+	var savedFields, readFields map[string]json.RawMessage
+	if err := json.Unmarshal(saved.Body.Bytes(), &savedFields); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(read.Body.Bytes(), &readFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := savedFields["required_context"]; ok {
+		t.Fatal("保存回执应省略 required_context")
+	}
+	if raw, ok := readFields["required_context"]; ok != configuredProtocol {
+		t.Fatalf("读取时 required_context=%s，已配置协议=%t", raw, configuredProtocol)
+	} else if ok {
+		var required int64
+		if err := json.Unmarshal(raw, &required); err != nil || required <= 0 {
+			t.Fatalf("读取时 required_context=%s，错误 %v", raw, err)
+		}
+	}
+	delete(readFields, "required_context")
+	if !reflect.DeepEqual(savedFields, readFields) {
+		t.Fatalf("保存与读取的设置不一致：保存=%s 读取=%s", saved.Body, read.Body)
+	}
+}
+
 func TestPostgreSQLStewardHTTPSettingsProtocolOverridePersistsAndControlsWire(t *testing.T) {
 	for _, change := range []string{"initial", "override_only", "endpoint", "protocol", "key"} {
 		t.Run(change, func(t *testing.T) {
@@ -162,9 +188,7 @@ func TestPostgreSQLStewardHTTPSettingsProtocolOverridePersistsAndControlsWire(t 
 			apiStatus(t, w, 200, "")
 			read := f.request("admin", "GET", "me/steward/settings", nil)
 			apiStatus(t, read, 200, "")
-			if !bytes.Equal(w.Body.Bytes(), read.Body.Bytes()) {
-				t.Fatalf("覆盖项未持久化：保存=%s 读取=%s", w.Body, read.Body)
-			}
+			assertSavedSettings(t, w, read, true)
 			var settings settingsResponse
 			if err := json.Unmarshal(read.Body.Bytes(), &settings); err != nil {
 				t.Fatal(err)

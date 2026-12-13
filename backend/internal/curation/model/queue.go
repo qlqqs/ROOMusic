@@ -56,8 +56,10 @@ func (s *Scheduler) nextKind(ctx context.Context, now time.Time, conditions sche
 }
 
 func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedulingConditions, now time.Time, occupied []string) (*modelWork, error) {
+	w := &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.RequestBudget, verified: progress.verified,
+		snapshot: curation.RequestBudgetSnapshot{Setting: progress.settings.MaxRequestTokens, Window: progress.config.Window,
+			ReplyLimit: progress.settings.RequestOutputLimit(), Model: progress.settings.Model}}
 	if curation.ArtistWebActor(ctx) != "" {
-		w := &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, verified: progress.verified}
 		if progress.State != "idle" || !progress.allows(ArtistWeb) {
 			return nil, nil
 		}
@@ -84,6 +86,9 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 		point, err := s.writer.BeforeModelKind(ctx, actor, now, string(ArtistWeb))
 		if err != nil || point.Reason != "" {
 			return nil, err
+		}
+		if w.budget == 0 {
+			return nil, s.stopLongInputs(ctx, w, ready)
 		}
 		w.conversation, err = s.createConversation(ctx, actor, i18n.T("整理艺人", "Curate artists"), progress.Model)
 		if err != nil {
@@ -126,7 +131,8 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 			return nil, err
 		}
 		if len(claims) > 0 {
-			return &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, queueKind: string(Correction), corrections: claims}, nil
+			w.queueKind, w.corrections = string(Correction), claims
+			return w, nil
 		}
 		if kind == "" {
 			return nil, nil
@@ -144,7 +150,7 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 			}
 		}
 	}
-	w := &modelWork{actor: actor, model: progress.Model, config: progress.config.Key, budget: progress.budget, verified: progress.verified, queueKind: string(kind)}
+	w.queueKind = string(kind)
 	w.items, err = s.writer.PeekModelKind(ctx, now, s.options.BatchSize, string(kind), excluded)
 	if err != nil || len(w.items) == 0 {
 		return nil, err

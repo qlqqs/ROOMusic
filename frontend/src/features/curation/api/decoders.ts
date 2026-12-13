@@ -132,6 +132,10 @@ const modelProgressDecoder = d.object({
   can_retry: d.boolean(),
   // 设置“单次最多发送”的提示（例如本机模型按实际加载的上下文长度设置），没有时为 null。
   context_hint: d.nullable(d.string({ max: 2000 })),
+  // 整理模型的上下文长度（开启者端点的检测结果），没有报告时为 null。
+  context_window: d.nullable(d.integer({ min: 1 })),
+  // 实际单次最多发送：“单次最多发送”与“上下文长度 − 回复额度”中较小的一个；回复额度占满上下文时为 0。
+  request_budget: count(),
 });
 // 五条程序队列的进度（整理链 B）：固定顺序为识别、封面、歌词、艺人资料、声纹。remaining 含在途与等待中的项，ready 是现在能领取的；
 // 速度按最近 5 分钟实测，没有样本时为 null；来源被限流或不可用时带来源与预计恢复时刻。

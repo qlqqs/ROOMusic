@@ -92,6 +92,33 @@ it("检测确认模型不支持思考强度：设置说明与检测结果都注�
   expect(within(model.getByRole("region", { name: "检测结果" })).getByText("不支持，已忽略")).toBeTruthy();
 });
 
+describe("设置 › Agent › 检测结果的上下文长度", () => {
+  const probe = (settingsOf().probe_result ?? {}) as { models: { id: string; context_length?: number }[] };
+  const model = settingsOf()["model"] as string;
+  const withContext = (length: number | undefined) =>
+    settingsOf({ required_context: 36864, probe_result: { ...probe, models: probe.models.map((item) => (item.id === model ? { id: item.id, ...(length === undefined ? {} : { context_length: length }) } : item)) } });
+  const probeResult = async () => within(await screen.findByRole("region", { name: "检测结果" }));
+
+  it("比管家第一轮所需的小时标出并提示需要多少", async () => {
+    await openAgent({ settings: withContext(32768) });
+    const result = await probeResult();
+    expect(result.getByText("32,768 token")).toBeTruthy();
+    expect(result.getByText("管家至少需要约 36,864 token 的上下文。请调大模型服务的上下文长度，或换用上下文更大的模型。")).toBeTruthy();
+  });
+
+  it("够用时只显示长度，不提示", async () => {
+    await openAgent({ settings: withContext(131072) });
+    const result = await probeResult();
+    expect(result.getByText("131,072 token")).toBeTruthy();
+    expect(result.queryByText(/管家至少需要/)).toBeNull();
+  });
+
+  it("端点没有报告长度时不显示这一行", async () => {
+    await openAgent({ settings: withContext(undefined) });
+    expect((await probeResult()).queryByText("上下文长度")).toBeNull();
+  });
+});
+
 describe("设置 › Agent › 联网搜索（C8）", () => {
   const searchTestPath = "/api/v1/me/steward/settings/search-test";
   const source = (name: RegExp) => group("联网搜索").getByRole("radio", { name });
@@ -462,10 +489,17 @@ describe("设置 › Agent › 成员（管理员）", () => {
     expect(screen.getByRole("heading", { level: 2, name: "访问令牌" })).toBeTruthy();
   });
 
-  it("各组依次是名字、模式、模型、联网搜索、记忆、访问令牌与管理员的成员段", async () => {
+  it("各组依次是名字、模式、模型、管理员的整理模型、联网搜索、记忆、访问令牌与管理员的成员段", async () => {
     await openAgent();
     await screen.findByLabelText("接口地址");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["名称", "模式", "模型", "联网搜索", "记忆", "访问令牌", "成员", "成员可以连接的内网地址"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["名称", "模式", "模型", "整理模型", "联网搜索", "记忆", "访问令牌", "成员", "成员可以连接的内网地址"]);
+  });
+
+  it("成员没有整理模型一组，也不读整理设置", async () => {
+    const { api } = await openAgent({ role: "user" });
+    await screen.findByLabelText("接口地址");
+    expect(screen.queryByRole("heading", { level: 2, name: "整理模型" })).toBeNull();
+    expect(api.requestsTo("GET", "/api/v1/admin/curation/settings")).toHaveLength(0);
   });
 });
 

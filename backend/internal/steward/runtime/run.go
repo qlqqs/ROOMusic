@@ -612,12 +612,29 @@ func mainRequest(p RunParams, mode, memory string, messages []provider.Message, 
 		Messages: messages, Tools: tools, ReasoningEffort: p.historyEffort(messages), NativeSearch: p.NativeSearch}
 }
 
+func (r *Runner) estimateInput(ctx context.Context, p RunParams) (int64, error) {
+	tools := modelTools(r.registry.ListContext(ctx, p.Caller))
+	messages := []provider.Message{textMessage(provider.RoleUser, p.Text).Message}
+	return provider.RequestTokens(p.Protocol, p.Endpoint, mainRequest(p, p.Caller.Mode, "", messages, tools))
+}
+
+func (r *Runner) EstimateFirstTurn(ctx context.Context, p RunParams) (int64, error) {
+	ctx = i18n.WithLocale(ctx, p.Locale)
+	p.Text = ""
+	if p.Caller.Mode == "" {
+		p.Caller.Mode = "assistant"
+	}
+	input, err := r.estimateInput(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	return requiredContext(input), nil
+}
+
 // EstimateBackground 与新会话首步共用提示、工具、协议编码估算输入。
 func (r *Runner) EstimateBackground(ctx context.Context, p RunParams) (int64, error) {
 	p.Background = true
-	tools := modelTools(r.registry.ListContext(ctx, p.Caller))
-	messages := []provider.Message{textMessage(provider.RoleUser, p.Text).Message}
-	return provider.RequestTokens(p.Protocol, p.Endpoint, mainRequest(p, "steward", "", messages, tools))
+	return r.estimateInput(ctx, p)
 }
 
 type requestCheckError struct{ error }

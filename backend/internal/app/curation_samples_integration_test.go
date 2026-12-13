@@ -61,7 +61,12 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	requireCurationOK(t, curation.SaveWorkState(ctx, f.application.database, curation.WorkState{
 		Subject: "release", TargetID: f.b, Status: "conflict", RuleVersion: program.MatchRuleVersion, InputDigest: "sample",
 	}))
-	record("curation/progress", "GET", curationBase+"/progress", nil)
+	progress := f.application.request(t, http.MethodGet, curationBase+"/progress", nil, &f.admin, nil)
+	samples.record("curation/progress", progress, 200)
+	modelView := decodeJSONMap(t, progress)["model"].(map[string]any)
+	if window, ok := modelView["context_window"]; !ok || window != nil || modelView["request_budget"] != float64(240000) {
+		t.Fatalf("未知窗口的进度字段：%+v", modelView)
+	}
 
 	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings", map[string]any{"model": "sample-model", "daily_token_limit": nil}, &f.admin, nil), http.StatusOK)
 	store := runtime.NewStore(f.application.database)
@@ -227,6 +232,7 @@ func recordModelQuotaProgressSample(t *testing.T, samples *apiSampleRecorder) {
 	f := newSchedulerFixture(t)
 	samples.forbid(f.admin.token)
 	f.configure(t, &f.admin)
+	f.setModelWindow(t, 32768)
 	queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
 		ReleaseID: f.a, Field: "title", Before: "合成原标题", After: "合成原标题甲", Structure: true,
 	})
@@ -234,7 +240,9 @@ func recordModelQuotaProgressSample(t *testing.T, samples *apiSampleRecorder) {
 	f.next(t, false).fail <- schedulerHTTPFailure{status: http.StatusPaymentRequired, code: "insufficient_balance", message: "余额不足"}
 	retry := f.clock.options().Now().Add(time.Hour)
 	model := requireCurationRulePause(t, f, "provider_quota", &retry)
-	if model.State != "unavailable" || model.UnavailableReason == nil || *model.UnavailableReason != "provider_quota" {
+	if model.State != "unavailable" || model.UnavailableReason == nil || *model.UnavailableReason != "provider_quota" ||
+		model.ContextWindow == nil || *model.ContextWindow != 32768 || model.RequestBudget != 28672 ||
+		model.ContextHint != "模型上下文 32768 token，单次实际最多发送 28672 token。" {
 		t.Fatalf("模型没有返回上游额度不足：%+v", model)
 	}
 	samples.record("curation/progress-model-provider-quota", f.application.request(t, http.MethodGet, curationBase+"/progress", nil, &f.admin, nil), http.StatusOK)

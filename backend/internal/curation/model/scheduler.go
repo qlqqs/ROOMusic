@@ -40,7 +40,11 @@ type Launcher interface {
 	Start(context.Context, RunParams) (Run, error)
 }
 
-type Configuration struct{ Model, Key, ModelKey, Reason string }
+type Configuration struct {
+	Model, Key, ModelKey, Reason string
+	Window                       int64
+}
+
 type RunResult struct {
 	Reason  string
 	Failure *curation.ModelFailure
@@ -128,6 +132,7 @@ type modelWork struct {
 	config                     string
 	verified                   bool
 	budget                     int64
+	snapshot                   curation.RequestBudgetSnapshot
 	text                       string
 	actor, model, conversation string
 	items                      []curation.PendingItem
@@ -328,7 +333,7 @@ func (s *Scheduler) process(ctx context.Context, w *modelWork) error {
 			return err
 		}
 		live, actor, err := s.conditions(ctx, true)
-		if err != nil || actor != w.actor || live.config.Key != w.config || live.budget != w.budget || live.State != "idle" || !live.allows(kind) {
+		if err != nil || actor != w.actor || live.config.Key != w.config || live.RequestBudget != w.budget || live.State != "idle" || !live.allows(kind) {
 			return err
 		}
 		now := s.options.Now()
@@ -403,7 +408,7 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 		if err != nil || fits {
 			return ready, err
 		}
-		return nil, s.writer.StopLongInputs(ctx, w.config, w.budget, ready)
+		return nil, s.stopLongInputs(ctx, w, ready)
 	}
 	var batch []curation.PendingItem
 	for _, p := range ready {
@@ -430,7 +435,7 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 				}
 			}
 			if !fits {
-				if err = s.writer.StopLongInputs(ctx, w.config, w.budget, []curation.PendingItem{p}); err != nil {
+				if err = s.stopLongInputs(ctx, w, []curation.PendingItem{p}); err != nil {
 					return nil, err
 				}
 				continue
@@ -448,6 +453,14 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 		}
 	}
 	return batch, nil
+}
+
+func (s *Scheduler) stopLongInputs(ctx context.Context, work *modelWork, items []curation.PendingItem) error {
+	current, err := s.launcher.Availability(ctx, work.actor, work.snapshot.Model)
+	if err != nil || current.Key != work.config || current.Window != work.snapshot.Window {
+		return err
+	}
+	return s.writer.StopLongInputs(ctx, work.config, work.snapshot, items)
 }
 
 func (s *Scheduler) batchFits(ctx context.Context, w *modelWork, items []curation.PendingItem) (bool, error) {
@@ -594,7 +607,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		if err != nil {
 			return err
 		}
-		if enabler != actor || live.config.Key != w.config || live.State != "idle" || live.PauseKind != nil || !live.allows(kind) {
+		if enabler != actor || live.config.Key != w.config || live.RequestBudget != w.budget || live.State != "idle" || live.PauseKind != nil || !live.allows(kind) {
 			return ErrStopped
 		}
 		if kind == ArtistWeb {

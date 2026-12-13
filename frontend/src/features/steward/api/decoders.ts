@@ -84,6 +84,8 @@ const settingsDecoder = d.object({
   search_key_needs_reentry: d.boolean(),
   /** 运行结束后还没打开看过的会话数（C10，入口的提示点）；C10 之前的后端没有这一项，按 0 处理。 */
   unread_conversation_count: d.optional(d.integer({ min: 0 })),
+  /** 当前账号在当前接口类型下，管家第一轮至少需要的模型上下文长度（按真实工具表估算）；没有配置接口类型时没有这一项。 */
+  required_context: d.optional(d.integer({ min: 1 })),
 });
 
 export const decodeSettings = d.defineDecoder(settingsDecoder);
@@ -493,8 +495,9 @@ export const decodeReferences = d.defineDecoder(referencesDecoder);
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
 // curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
 // context_limit：本次输入超过可用上下文，结束消息说明发生原因。
+// context_too_small：模型上下文连系统说明、工具和当前输入都放不下，结束消息写明上下文长度与所需大小。
 // awaiting_answer：管家用 ask_user 提了一个选择题，等用户的下一条消息作答。
-export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
+export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "context_too_small", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
 export type EndReason = (typeof endReasons)[number];
 
 const runEndDecoder = d.object({

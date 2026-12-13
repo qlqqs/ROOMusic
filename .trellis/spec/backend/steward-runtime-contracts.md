@@ -795,6 +795,7 @@ ToolCall = {id, name, input, output: JSON|null, truncated, untrusted, status: "r
   真正开始后的正常完成、等待确认、取消或错误释放运行都会记录结束时间；nothing_to_continue、方案过期等前置失败不写结束时间，不产生新的未读。`POST …/read` 只推进当前所有者的 last_read_at，不修改 updated_at；
   打开会话及停留期间收到 done 后调用该接口。运行中调用 read 不会吞掉未来完成产生的未读。
 - GET/PUT settings 及成功探测的 Settings 响应均增加 `unread_conversation_count`（非负整数、本人未读会话总数）。
+- GET settings 与成功探测的响应带 `required_context`：`Runner.EstimateFirstTurn` 按本人身份可见的真实工具表、默认模式与空白输入估算第一轮所需窗口（公式同 `context_too_small`）。没有有效协议时、PUT 与探测失败响应省略。
   无会话为 0，不因读取设置或详情自动标记已读；入口图标使用此计数。
 
 ### 4.8 页面与播放上下文
@@ -854,6 +855,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `completed` | — | 模型给出了不含工具请求的回答 |
 | `step_limit` | `step_limit`（本次运行实际的上限：24，或 `RunParams.StepLimit`） | 收到新输入后用完上限次数的模型请求 |
 | `context_limit` | `message` | 本次输入无法压入有效预算，message 说明实际原因。沿用会话置 idle、完成时间与未读状态落库、done 事件与回放路径 |
+| `context_too_small` | `message` | 模型窗口已知、没有可精简的历史，且只含系统说明、工具和最后一条用户消息的请求仍超预算：不发模型请求，message 按账号语言写窗口与所需窗口（`输入 + min(8192, 输入/7)`，向上取整到 1024 的倍数）。落库与回放同 `context_limit`；窗口未知、有可精简历史或端点拒收仍是 `context_limit` |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |
 | `provider_error` | `error_kind`、`error_code`、`message`、`status_code?` | 模型请求失败或流没有完整结束。`error_kind` 与 `error_code` 按第 6 节的分类表（`provider_unreachable`、`provider_timeout`、`egress_denied`、`provider_no_tool_support`）；`message` 是适配器脱敏后的错误信息（最多 500 个字符），为空时用分类表的固定消息；`status_code` 是端点返回的 HTTP 状态，没有收到响应时省略 |
@@ -886,6 +888,8 @@ Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"
 端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
 （严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
 `provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。
+`RequestTokens` 对编码后的请求体按字符类计数（`countClasses` 与 `classes.tokens()`）：ASCII 字母 0.25、数字 1、每段连续字母数字另加 0.2、ASCII 标点 0.5、空格与换行 0.3、中日韩与其余非 ASCII 各 1；
+超过 16 个字符且大小写或字母数字混杂的段按每字符 0.5 计。系数按七个分词器的实测上界校准（夹具 `provider/testdata/token_calibration.json`：p1 ≥ 1.0、总量 ≤ 1.25），所有调用方共用，不分别调整。图片仍按每张 1600。
 
 `provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
 `Stream.Next()` 同步拉取，统一事件为 `text`、`tool_call`（完整参数）、`opaque`、`usage`（累计快照）、`done`（结束原因）。

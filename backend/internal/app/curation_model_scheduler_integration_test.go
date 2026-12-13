@@ -753,7 +753,7 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	for _, tc := range []struct {
 		item curation.PendingItem
 		size int
-	}{{a, 3200}, {long, 3500}, {short, 30}} {
+	}{{a, 6400}, {long, 7000}, {short, 30}} {
 		mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
 			tc.item.ID, strings.Repeat("中日한", tc.size))
 	}
@@ -773,6 +773,53 @@ func TestPostgreSQLCurationModelRulesBatchPacking(t *testing.T) {
 	requireCurationRuleItems(t, second, long.ID)
 	second.keepName(t, long.ID, "保留原名")
 	modelWaitResolution(t, f, long.ID, "kept")
+}
+
+func (f *schedulerFixture) setModelWindow(t *testing.T, window int64) {
+	t.Helper()
+	mustExec(t, f.application, `UPDATE steward_user_settings SET probe_result=$2::jsonb,probed_at=now() WHERE user_id=$1`,
+		f.admin.id, fmt.Sprintf(`{"protocol":"openai","tool_support":"supported","models":[{"id":"test-main","context_length":%d}]}`, window))
+}
+
+func TestPostgreSQLCurationModelContextBudget(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.configure(t, &f.admin)
+	f.setModelWindow(t, 32768)
+	first, second := f.verification(t, f.a), f.verification(t, f.b)
+	long := curationRuleVerification(t, f, "超出实际单次上限")
+	for _, item := range []struct {
+		id   string
+		size int
+	}{{first.ID, 16000}, {second.ID, 16000}, {long.ID, 29000}} {
+		mustExec(t, f.application, `UPDATE curation_pending_items SET evidence=evidence||jsonb_build_object('note',$2::text) WHERE id=$1`,
+			item.id, strings.Repeat("字", item.size))
+	}
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "max_request_tokens": 272000, "daily_token_limit": nil})
+	for _, item := range []curation.PendingItem{first, second} {
+		request := f.next(t, false)
+		requireCurationRuleItems(t, request, item.ID)
+		request.keepName(t, item.ID, "保留原名")
+		modelWaitResolution(t, f, item.ID, "kept")
+	}
+	schedulerWait(t, "超出封顶预算的单项应停项", func() bool { return f.item(t, long.ID).Status == "shelved" })
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND model_stop_code='content_too_long'
+		AND shelved_reason='内容超过单次发送上限（28672 token）'
+		AND shelved_reason_en='The content exceeds the per-request limit (28672 tokens).'`, long.ID)
+	requireCurationRuleRequestCount(t, f, 2)
+
+	for _, tc := range []struct {
+		locale, hint string
+	}{
+		{"zh-CN", "模型上下文 32768 token，单次实际最多发送 28672 token。"},
+		{"en", "The model's context window is 32768 tokens. You can send up to 28672 tokens per request."},
+	} {
+		w := f.application.request(t, http.MethodGet, curationBase+"/progress", nil, &f.admin, map[string]string{"X-ROOMusic-Locale": tc.locale})
+		requireStewardAPIStatus(t, w, 200)
+		modelView := decodeJSONMap(t, w)["model"].(map[string]any)
+		if modelView["context_window"] != float64(32768) || modelView["request_budget"] != float64(28672) || modelView["context_hint"] != tc.hint {
+			t.Errorf("%s 整理进度：%+v", tc.locale, modelView)
+		}
+	}
 }
 
 func TestPostgreSQLCurationModelRulesTrimCandidates(t *testing.T) {
@@ -799,7 +846,7 @@ func TestPostgreSQLCurationModelRulesLongInputReopens(t *testing.T) {
 	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "max_request_tokens": 1500})
 	schedulerWait(t, "单项仍超长，应在建会话前搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 	got := f.item(t, item.ID)
-	if got.ShelvedReason == nil || *got.ShelvedReason != "内容太长" || got.Attempts != 0 || got.EmptyCount != 0 {
+	if got.ShelvedReason == nil || *got.ShelvedReason != "内容超过单次发送上限（1500 token）" || got.Attempts != 0 || got.EmptyCount != 0 {
 		t.Fatalf("单项超长状态错误：%+v", got)
 	}
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations WHERE kind='curation'`)

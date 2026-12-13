@@ -413,20 +413,3 @@ func writeEvent(w http.ResponseWriter, event any) error {
 	payload = append(payload, '\n', '\n')
 	return writeAndFlush(w, payload)
 }
-
-func conversationModelCapabilities(settings runtime.UserSettings, model string) (vision bool, window int64) {
-	if settings.Probe == nil {
-		return false, 0
-	}
-	var result provider.ProbeResult
-	if json.Unmarshal(settings.Probe.Result, &result) != nil || result.Protocol != provider.Protocol(settings.Protocol) {
-		return false, 0
-	}
-	vision = model == settings.Model && result.Vision == provider.VisionYes
-	for _, listed := range result.Models {
-		if listed.ID == model {
-			return vision, listed.ContextLength
-		}
-	}
-	return vision, 0
-}

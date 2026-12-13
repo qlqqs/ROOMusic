@@ -13,7 +13,7 @@ import { routeMessages } from "./messages";
 
 /**
  * 设置 › 后台处理（管理员）：所有在后台持续运行的工作集中在一页。从上到下：自动整理（总开关、暂停、外部来源）、模型整理（模型修正与模型判断
- * 各自的开关与暂停、整理模型、今日用量）、声音分析（开关、暂停、线程数）、每日推荐（依赖声音分析），最后是所有后台队列的进度表。
+ * 各自的开关与暂停、今日用量；整理用的模型在 设置 › Agent）、声音分析（开关、暂停、线程数）、每日推荐（依赖声音分析），最后是所有后台队列的进度表。
  * 页头的“全部暂停 / 全部继续”管自动整理与声音分析两项（模型各层本来就随自动整理一起停）：有在运行的项时是“全部暂停”，否则有暂停的项时是“全部继续”。
  * 任何设置改成功后队列表马上重读，不等下一次轮询。各分组来自各自的功能模块，由这里组合；管理员专用，由路由层的 AdminGate 把关。
  */
@@ -24,8 +24,6 @@ export function BackgroundPage() {
   const settings = useCurationSettings();
   const models = useStewardModels();
   const mine = settings.data?.enabled_by?.id === viewer.id;
-  const effectiveModel = settings.data === undefined ? "" : settings.data.model || (models?.model ?? "");
-  const sameReviewModel = mine && models !== undefined && effectiveModel !== "" && models.reviewModel === effectiveModel;
 
   useEffect(
     () =>
@@ -44,7 +42,7 @@ export function BackgroundPage() {
   return (
     <Page title={m.background} description={m.backgroundDescription} actions={<PauseAllButton />}>
       <CurationSwitchSection modelConfigured={models !== undefined && models.model !== ""} />
-      <CurationModelSection settings={settings.data} mine={mine} sameReviewModel={sameReviewModel} effectiveModel={effectiveModel} />
+      <CurationModelSection settings={settings.data} mine={mine} />
       <AudioAnalysisSettings onSonicChanged={refreshRecommendations} />
       <RecommendationSettings />
       <BackgroundQueuesSection />

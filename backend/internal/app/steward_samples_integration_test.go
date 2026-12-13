@@ -61,6 +61,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	guard := identity.NewGuard(db, false, "")
 	supervisor, _, _ := registerSteward(ctx, mux, db, guard, newAccessTokens(db, guard, logger), newInstanceSecrets(dir), logger, library.NewService(ctx, db, dir, logger), nil, nil, nil, nil, nil)
 	var mode atomic.Int32
+	var modelPosts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/search") {
 			if mode.Load() == 6 {
@@ -73,6 +74,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":[{"id":"synthetic-model"}]}`)
 			return
 		}
+		modelPosts.Add(1)
 		var request struct {
 			ReasoningEffort string `json:"reasoning_effort"`
 			MaxTokens       int    `json:"max_tokens"`
@@ -449,7 +451,18 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal("摘要事件未生成", compactedStream.Body)
 	}
 	record("conversation-compacted", call("admin", "GET", compactPath, nil), 200)
-	record("settings-unread", call("admin", "GET", "me/steward/settings", nil), 200)
+	settingsUnread := call("admin", http.MethodGet, "me/steward/settings", nil)
+	var firstTurn struct {
+		RequiredContext int64 `json:"required_context"`
+	}
+	if err := json.Unmarshal(settingsUnread.Body.Bytes(), &firstTurn); err != nil {
+		t.Fatal(err)
+	}
+	// 用现有样本的真实精简装配检查区间。下界与上界均考虑回复预留和向上取整。
+	if firstTurn.RequiredContext <= 32768 || firstTurn.RequiredContext > 43008 {
+		t.Fatalf("所需窗口 %d，对应首轮输入应在 28000–38000 token", firstTurn.RequiredContext)
+	}
+	record("settings-unread", settingsUnread, 200)
 	record("conversation-read", call("admin", "POST", compactPath+"/read", nil), 200)
 	record("conversation-read-state", call("admin", "GET", compactPath, nil), 200)
 
@@ -457,7 +470,7 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: strings.Repeat("字", 137000)}}})
+	raw, err := json.Marshal(provider.Message{Role: provider.RoleAssistant, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: strings.Repeat("字", 272000)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,28 +482,41 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 	if limited.Code != http.StatusOK {
 		t.Fatal(limited.Body)
 	}
-	var recordedLimit bool
-	for _, line := range strings.Split(limited.Body.String(), "\n") {
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
-		body := strings.TrimPrefix(line, "data: ")
-		var event runtime.Event
-		if err := json.Unmarshal([]byte(body), &event); err != nil {
+	recordEnd := func(name string, stream *httptest.ResponseRecorder, reason runtime.EndReason) {
+		event := stewardDoneSample(t, stream, reason)
+		response := httptest.NewRecorder()
+		response.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(response).Encode(event); err != nil {
 			t.Fatal(err)
 		}
-		if event.Type == runtime.EventDone && event.End != nil && event.End.Reason == runtime.EndContextLimit {
-			response := httptest.NewRecorder()
-			response.Header().Set("Content-Type", "application/json")
-			response.Body.WriteString(body)
-			record("event-context-limit", response, 200)
-			recordedLimit = true
-			break
-		}
+		record(name, response, 200)
 	}
-	if !recordedLimit {
-		t.Fatal(limited.Body)
+	recordEnd("event-context-limit", limited, runtime.EndContextLimit)
+
+	// 录制模型明确报告窗口时首轮放不下的结束事件。
+	settings, err := store.GetModelSettings(ctx, users["admin"])
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := store.SaveUserSettings(ctx, users["admin"], runtime.UserSettingsInput{
+		Endpoint: settings.Endpoint, Protocol: settings.Protocol, Model: settings.Model, DisplayName: settings.DisplayName,
+		ReviewModel: settings.ReviewModel, ReasoningEffort: settings.ReasoningEffort,
+		Probe: &runtime.ProbeResult{ProbedAt: time.Now(), Result: json.RawMessage(
+			`{"protocol":"openai","tool_support":"supported","models":[{"id":"synthetic-small","context_length":32768}]}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	smallConversation, err := store.CreateConversation(ctx, users["admin"], "合成首轮容量不足", "synthetic-small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := modelPosts.Load()
+	small := call("admin", http.MethodPost, "me/steward/conversations/"+smallConversation.ID+"/messages",
+		map[string]string{"text": "你好"})
+	if small.Code != http.StatusOK || modelPosts.Load() != before {
+		t.Fatalf("首轮容量不足请求状态 %d，新增模型请求 %d", small.Code, modelPosts.Load()-before)
+	}
+	recordEnd("event-context-too-small", small, runtime.EndContextTooSmall)
 
 	progressConversation, err := store.CreateConversation(ctx, users["admin"], "合成步数超限", "synthetic-model")
 	if err != nil {
@@ -552,11 +578,32 @@ func TestPostgreSQLStewardAPIResponseSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	record("shutting-down", call("admin", "POST", compactPath+"/messages", map[string]string{"text": "停止接收"}), 503)
-	if len(samples.samples) != 85 {
+	if len(samples.samples) != 86 {
 		t.Fatalf("管家样本覆盖清单发生变化：%d", len(samples.samples))
 	}
 	samples.finish()
 }
+func stewardDoneSample(t *testing.T, stream *httptest.ResponseRecorder, reason runtime.EndReason) runtime.Event {
+	t.Helper()
+	for _, line := range strings.Split(stream.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var event runtime.Event
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type == runtime.EventDone && event.End != nil && event.End.Reason == reason {
+			return event
+		}
+		if event.Type == runtime.EventDone {
+			t.Fatalf("结束事件 %+v，期望 %s", event.End, reason)
+		}
+	}
+	t.Fatalf("缺少 %s 结束事件", reason)
+	return runtime.Event{}
+}
+
 func TestStewardAPISampleOwnership(t *testing.T) {
 	for _, scope := range []string{"", "personal", "scan-feedback", "steward"} {
 		recorder := &apiSampleRecorder{scope: scope}

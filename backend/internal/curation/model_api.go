@@ -33,6 +33,8 @@ type ModelProgress struct {
 	RetryAt           *time.Time                  `json:"retry_at"`
 	CanRetry          bool                        `json:"can_retry"`
 	ContextHint       string                      `json:"context_hint"`
+	ContextWindow     *int64                      `json:"context_window"`
+	RequestBudget     int64                       `json:"request_budget"`
 	State             string                      `json:"state"`
 	UnavailableReason *string                     `json:"unavailable_reason"`
 	Model             string                      `json:"model"`

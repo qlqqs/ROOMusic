@@ -613,6 +613,7 @@ const successContracts: Record<string, Contract> = {
   "steward/references/partial": { status: 200, decode: decodeReferences },
   "steward/references/empty": { status: 200, decode: decodeReferences },
   "steward/event-context-limit": { status: 200, decode: (input) => decodeRunEvent("done", JSON.stringify(input)) },
+  "steward/event-context-too-small": { status: 200, decode: (input) => decodeRunEvent("done", JSON.stringify(input)) },
   "steward/memories": { status: 200, decode: decodeMemoryList },
   "steward/memories-empty": { status: 200, decode: decodeMemoryList },
   "steward/memories-disabled-list": { status: 200, decode: decodeMemoryList },

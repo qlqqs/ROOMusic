@@ -59,6 +59,8 @@ export type CurationData = {
     pause?: { kind: NonNullable<CurationModelProgressDTO["pause_kind"]>; detail: string | null; retryAt: string | null };
     /** 能不能手动测试连接；不设时为 false。 */
     canRetry?: boolean;
+    /** 整理模型的上下文长度（检测结果）；给出时按它封顶单次发送。 */
+    contextWindow?: number;
     /** 收到的“测试模型连接”请求数。 */
     retries?: number;
   };
@@ -558,7 +560,21 @@ function modelProgressOf(data: CurationData): CurationModelProgressDTO {
     reason_detail: data.model.pause?.detail ?? null,
     retry_at: data.model.pause?.retryAt ?? null,
     can_retry: data.model.canRetry ?? false,
-    context_hint: "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
+    ...contextOf(data),
+  };
+}
+
+/** 上下文长度与实际单次上限：与后端同一规则，回复额度未设时按 min(8192, 窗口/8)。 */
+function contextOf(data: CurationData): Pick<CurationModelProgressDTO, "context_hint" | "context_window" | "request_budget"> {
+  const setting = data.settings.max_request_tokens;
+  const window = data.model.contextWindow;
+  if (window === undefined) return { context_hint: "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。", context_window: null, request_budget: setting };
+  const reply = data.settings.max_output_tokens ?? Math.min(8192, Math.max(1, Math.floor(window / 8)));
+  const budget = Math.min(setting, window - reply);
+  return {
+    context_hint: budget < setting ? `模型上下文 ${window} token，单次实际最多发送 ${budget} token。` : "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
+    context_window: window,
+    request_budget: budget,
   };
 }
 

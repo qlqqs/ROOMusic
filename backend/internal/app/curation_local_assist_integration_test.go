@@ -537,7 +537,7 @@ func TestPostgreSQLLocalAssistModelContract(t *testing.T) {
 		f.enableWithSettings(t, map[string]any{"max_request_tokens": 1})
 		schedulerWait(t, "本地证据超限搁置", func() bool { return f.item(t, item.ID).Status == "shelved" })
 		got := f.item(t, item.ID)
-		if !strings.Contains(string(got.Evidence), note) || got.ShelvedReason == nil || *got.ShelvedReason != "内容太长" || got.Attempts != 0 {
+		if !strings.Contains(string(got.Evidence), note) || got.ShelvedReason == nil || *got.ShelvedReason != "内容超过单次发送上限（1 token）" || got.Attempts != 0 {
 			t.Fatalf("超限后应保留完整备注并记录原因，实际 %+v", got)
 		}
 		b3RequireCount(t, app, 0, `SELECT count(*) FROM steward_conversations WHERE kind='curation'`)

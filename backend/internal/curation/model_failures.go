@@ -385,7 +385,12 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 	return tx.Commit()
 }
 
-func (w *Writer) StopLongInputs(ctx context.Context, config string, budget int64, items []PendingItem) error {
+type RequestBudgetSnapshot struct {
+	Setting, Window, ReplyLimit int64
+	Model                       string
+}
+
+func (w *Writer) StopLongInputs(ctx context.Context, config string, snapshot RequestBudgetSnapshot, items []PendingItem) error {
 	var ids []string
 	var versions []time.Time
 	for _, p := range items {
@@ -397,17 +402,18 @@ func (w *Writer) StopLongInputs(ctx context.Context, config string, budget int64
 		return err
 	}
 	defer tx.Rollback()
-	var currentBudget int64
-	if err = tx.QueryRowContext(ctx, `SELECT max_request_tokens FROM curation_settings WHERE id=1 FOR SHARE`).Scan(&currentBudget); err != nil {
+	var current Settings
+	if err = tx.QueryRowContext(ctx, `SELECT max_request_tokens,max_output_tokens,model FROM curation_settings WHERE id=1 FOR SHARE`).Scan(&current.MaxRequestTokens, &current.MaxOutputTokens, &current.Model); err != nil {
 		return err
 	}
-	if currentBudget != budget {
+	if current.MaxRequestTokens != snapshot.Setting || current.RequestOutputLimit() != snapshot.ReplyLimit || current.Model != snapshot.Model {
 		return nil
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT id FROM curation_pending_items WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, ids); err != nil {
 		return err
 	}
-	reason := i18n.T("内容太长", "The content is too long.")
+	budget, _ := EffectiveRequestBudget(snapshot.Setting, snapshot.Window, snapshot.ReplyLimit)
+	reason := i18n.Tf("内容超过单次发送上限（%d token）", "The content exceeds the per-request limit (%d tokens).", budget)
 	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='shelved',model_stop_code='content_too_long',shelved_reason=$4,shelved_reason_en=$5,next_attempt_at=NULL,updated_at=now()
         WHERE (id,updated_at) IN (SELECT * FROM unnest($1::uuid[],$2::timestamptz[])) AND status IN ('waiting_model','waiting_route')
         AND EXISTS(SELECT FROM curation_model_state WHERE config_key=$3 FOR SHARE)`, ids, versions, config, reason.Zh, reason.En)

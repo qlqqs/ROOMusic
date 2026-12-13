@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Check, ChevronRight, ChevronUp, DatabasePlus, DatabaseZap, Pause, Pencil, Play, PlugZap } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { formatTokens } from "../../../shared/lib/number";
@@ -8,7 +8,7 @@ import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, Quer
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
-import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
+import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
 import { useCorrectionSummary, useRetryCorrections } from "../hooks/use-corrections";
 import { IconCount, IconCounts } from "./icon-counts";
 import { ShelvedItems } from "./retry-items";
@@ -26,21 +26,37 @@ const MAX_LIMIT_TOKENS = 1_000_000_000_000;
 
 /**
  * 后台处理 › “模型整理”（ADR 0009 第 6 节、ADR 0010 第 3 节）：模型修正、模型判断两层各一个开关（开着时左侧是暂停/继续），
- * 整理模型一行（铅笔展开原来的表单：整理用的模型、同时运行、单次最多发送、每日上限；各项即改即存，表单由同一按钮收起，保存不收起，免得丢掉别的项正在改的值）、今天的用量（自动整理开着时）、搁置项与最近的后台会话。
+ * 今天的用量（自动整理开着时）、搁置项与最近的后台会话。整理用的模型与各项上限在 设置 › Agent 的“整理模型”一组（CurationModelSettings）。
  * 进度数字在页面下方的队列表里，这里不重复。模型层整体出问题（配置、额度、临时故障、连续空回复）时多一行“模型状态”写原因，
  * 能测试连接时组标题右侧是“测试模型连接”。自动整理没开、开启者不可用或没配模型时两层停用，说明写原因，各自保留原来的值。
- * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）；sameReviewModel：他的审查模型与有效的整理模型相同（U11）；
- * effectiveModel：实际使用的模型名（留空时是开启者的对话模型）。
+ * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）。
  */
-export function CurationModelSection({ settings, mine, sameReviewModel, effectiveModel }: { settings: CurationSettingsDTO | undefined; mine: boolean; sameReviewModel: boolean; effectiveModel: string }) {
+export function CurationModelSection({ settings, mine }: { settings: CurationSettingsDTO | undefined; mine: boolean }) {
   const m = useMessages(curationMessages);
   const progress = useCurationProgress(settings);
-  const [savedText, setSavedText] = useState("");
   const canRetry = progress.data?.model.can_retry === true && settings?.enabled === true;
   return (
+    <SettingsGroup title={m.modelLayers} action={canRetry ? <RetryModelButton /> : undefined}>
+      <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
+        {(data) => (settings === undefined ? null : <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} />)}
+      </QueryContent>
+    </SettingsGroup>
+  );
+}
+
+/**
+ * 设置 › Agent › “整理模型”（管理员）：整理用的模型、同时运行、上下文长度（单次最多发送与单次最多回复）、每日上限，一直展开。
+ * 上下文长度一行的说明来自整理进度里的 context_hint（按模型上下文封顶时写实际单次最多发送）。
+ * sameReviewModel：当前管理员的审查模型与有效的整理模型相同（U11），说明换成提示去上方“模型”一组另选。
+ */
+export function CurationModelSettings({ sameReviewModel }: { sameReviewModel: boolean }) {
+  const m = useMessages(curationMessages);
+  const settings = useCurationSettings();
+  const progress = useCurationProgress(settings.data);
+  const [savedText, setSavedText] = useState("");
+  return (
     <SettingsGroup
-      title={m.modelLayers}
-      action={canRetry ? <RetryModelButton /> : undefined}
+      title={m.curationModelRow}
       status={
         <p role="status" className={styles.saved}>
           {savedText === "" ? null : (
@@ -54,9 +70,7 @@ export function CurationModelSection({ settings, mine, sameReviewModel, effectiv
     >
       <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
         {(data) =>
-          settings === undefined ? null : (
-            <ModelRows model={data.model} correction={data.correction} settings={settings} mine={mine} sameReviewModel={sameReviewModel} effectiveModel={effectiveModel} onSaved={setSavedText} />
-          )
+          settings.data === undefined ? null : <ModelForm settings={settings.data} hint={data.model.context_hint} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
         }
       </QueryContent>
     </SettingsGroup>
@@ -80,25 +94,8 @@ function unavailableText(settings: CurationSettingsDTO, model: CurationModelProg
   return null;
 }
 
-function ModelRows({
-  model,
-  correction,
-  settings,
-  mine,
-  sameReviewModel,
-  effectiveModel,
-  onSaved,
-}: {
-  model: CurationModelProgressDTO;
-  correction: CorrectionProgressDTO;
-  settings: CurationSettingsDTO;
-  mine: boolean;
-  sameReviewModel: boolean;
-  effectiveModel: string;
-  onSaved: (text: string) => void;
-}) {
+function ModelRows({ model, correction, settings, mine }: { model: CurationModelProgressDTO; correction: CorrectionProgressDTO; settings: CurationSettingsDTO; mine: boolean }) {
   const m = useMessages(curationMessages);
-  const [editing, setEditing] = useState(false);
   const blocked = unavailableText(settings, model, mine);
   const reason = model.unavailable_reason;
   const total = model.today.input_tokens + model.today.output_tokens;
@@ -135,32 +132,6 @@ function ModelRows({
       )}
       <LayerRow layer="correction" settings={settings} blocked={blocked} correction={correction} />
       <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
-      <SettingRow
-        label={m.curationModelRow}
-        description={m.curationModelSummary(
-          effectiveModel === "" ? m.sameAsChatModel : effectiveModel,
-          settings.model_concurrency,
-          formatTokens(settings.max_request_tokens),
-          settings.max_output_tokens === null ? null : formatTokens(settings.max_output_tokens),
-        )}
-        plainLabel
-      >
-        <Button
-          variant="icon"
-          icon={editing ? <ChevronUp size={16} /> : <Pencil size={16} />}
-          label={editing ? m.collapseCurationModel : m.editCurationModel}
-          aria-expanded={editing}
-          onClick={() => setEditing(!editing)}
-        />
-      </SettingRow>
-      {editing ? (
-        <ModelForm
-          settings={settings}
-          hint={model.context_hint}
-          sameReviewModel={sameReviewModel}
-          onSaved={onSaved}
-        />
-      ) : null}
       {settings.enabled ? (
       <SettingRow label={m.today} description={`${m.usageShared}${todayNote}`} plainLabel>
         <span className={styles.meterValue}>
@@ -361,13 +332,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
   const unit = limitUnit(settings.daily_token_limit);
   const sent = integerIn(form.requestSize, 1, MAX_LIMIT_TOKENS);
   const reply = form.replyUnlimited ? null : integerIn(form.reply, 1, MAX_LIMIT_TOKENS);
-  const modelDescription = sameReviewModel ? (
-    <>
-      {m.sameReviewModelBefore}<Link to={AGENT_SETTINGS}>{m.agentSettings}</Link>{m.sameReviewModelAfter}
-    </>
-  ) : (
-    m.blankUsesChatModel
-  );
+  const modelDescription = sameReviewModel ? m.sameReviewModel : m.blankUsesChatModel;
   return (
     <>
       <SettingRow label={m.curationModel} description={modelDescription} plainLabel>

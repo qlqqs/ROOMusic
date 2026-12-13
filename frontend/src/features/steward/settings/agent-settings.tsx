@@ -1,4 +1,5 @@
 import { Settings } from "lucide-react";
+import type { ReactNode } from "react";
 import { EmptyState, LoadFailure, Skeleton } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { AccessTokens } from "../components/access-tokens";
@@ -16,9 +17,9 @@ import { stewardMessages } from "../messages";
 /**
  * 设置 › Agent 的内容：名字、新会话的默认模式、模型（含审查模型，C7）、联网搜索（C8）、记忆（C10）、访问令牌，管理员另有“成员”一段（成员开关与内网地址放行）。所有登录用户都有这一栏。
  * 成员开关关闭时成员看到说明，名字、模型与联网搜索不显示；记忆（C10）与访问令牌两组保留：记忆可以查看与删除、不能添加与修改，
- * 令牌仍能查看与吊销、不能新建（C3）。
+ * 令牌仍能查看与吊销、不能新建（C3）。curationModel 是管理员的“整理模型”一组（由路由层从整理模块组合进来），放在“模型”下面。
  */
-export function AgentSettings() {
+export function AgentSettings({ curationModel }: { curationModel?: ReactNode }) {
   const m = useMessages(stewardMessages);
   const { viewer } = useViewerScope();
   const settings = useStewardSettings();
@@ -36,6 +37,7 @@ export function AgentSettings() {
           <AgentName settings={settings.data} />
           <AgentDefaultMode settings={settings.data} />
           <AgentModel settings={settings.data} />
+          {curationModel}
           <AgentSearch settings={settings.data} />
         </>
       )}

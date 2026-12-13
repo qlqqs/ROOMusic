@@ -18,6 +18,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 const modelKeyPurpose = "steward.model"
@@ -55,6 +56,7 @@ type settingsInput struct {
 }
 
 type settingsResponse struct {
+	RequiredContext         int64  `json:"required_context,omitempty"`
 	ReasoningEffort         string `json:"reasoning_effort"`
 	UnreadConversationCount int64  `json:"unread_conversation_count"`
 	SearchSource            string `json:"search_source"`
@@ -125,7 +127,7 @@ func (h *Handlers) getSettings(w http.ResponseWriter, r *http.Request, user iden
 		h.writeStoreError(w, r, err)
 		return
 	}
-	h.writeSettings(w, r, user.ID, settings)
+	h.writeSettings(w, r, user, settings)
 }
 
 func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request, user identity.User) {
@@ -173,7 +175,7 @@ func (h *Handlers) putSettings(w http.ResponseWriter, r *http.Request, user iden
 	if h.modelWake != nil {
 		h.modelWake()
 	}
-	h.writeUpdatedSettings(w, r, user.ID, saved, cancelRuns)
+	h.writeUpdatedSettings(w, r, user, saved, cancelRuns)
 }
 
 func validSettingsInput(input *settingsInput) bool {
@@ -302,6 +304,23 @@ func effectiveSettings(settings runtime.UserSettings) (runtime.UserSettings, pro
 	return settings, support, nil
 }
 
+func conversationModelCapabilities(settings runtime.UserSettings, model string) (vision bool, window int64) {
+	if settings.Probe == nil {
+		return false, 0
+	}
+	var result provider.ProbeResult
+	if json.Unmarshal(settings.Probe.Result, &result) != nil || result.Protocol != provider.Protocol(settings.Protocol) {
+		return false, 0
+	}
+	vision = model == settings.Model && result.Vision == provider.VisionYes
+	for _, listed := range result.Models {
+		if listed.ID == model {
+			return vision, listed.ContextLength
+		}
+	}
+	return vision, 0
+}
+
 // ModelUnavailable 的 Reason 可供自动整理进度直接展示。
 type ModelUnavailable struct{ Reason string }
 
@@ -348,14 +367,7 @@ func BackgroundModelSelection(raw runtime.UserSettings, override string) (protoc
 	if err != nil {
 		return "", "", err
 	}
-	return backgroundProtocol(settings), settings.Model, nil
-}
-
-func backgroundProtocol(settings runtime.UserSettings) string {
-	if settings.Protocol == string(provider.ProtocolOpenAI) && nativeSearchEnabled(settings) {
-		return string(provider.ProtocolResponses)
-	}
-	return settings.Protocol
+	return settings.Protocol, settings.Model, nil
 }
 
 func selectedBackgroundModel(settings runtime.UserSettings, override string) (runtime.UserSettings, provider.ToolSupport, error) {
@@ -365,6 +377,12 @@ func selectedBackgroundModel(settings runtime.UserSettings, override string) (ru
 	}
 	if override != "" && override != settings.Model {
 		settings.Model = override
+		support = provider.ToolSupportUnconfirmed
+	}
+	// 默认协议仍为 Chat Completions；自带搜索及其手动覆盖生效时使用 Responses。
+	if settings.Protocol == string(provider.ProtocolOpenAI) && nativeSearchEnabled(settings) {
+		settings.Protocol = string(provider.ProtocolResponses)
+		settings.EffortUnsupportedModel = ""
 		support = provider.ToolSupportUnconfirmed
 	}
 	return settings, support, nil
@@ -383,22 +401,6 @@ func backgroundModelConfig(settings runtime.UserSettings, userID string, secrets
 		key, err = secrets.Open(userID, modelKeyPurpose, settings.Key.Ciphertext)
 		if err != nil {
 			return settings, "", &ModelUnavailable{Reason: "key_needs_reentry"}
-		}
-	}
-	// 默认协议仍为 Chat Completions；自带搜索及其手动覆盖生效时使用 Responses。
-	if protocol := backgroundProtocol(settings); protocol != settings.Protocol {
-		settings.Protocol = protocol
-		settings.EffortUnsupportedModel = ""
-		// Chat Completions 的工具结论不能当作 Responses 的结论；显式覆盖仍优先。
-		var overrides manualOverrides
-		if settings.Overrides != nil {
-			if err := json.Unmarshal(settings.Overrides, &overrides); err != nil {
-				return settings, "", errInvalidModelConfig
-			}
-		}
-		support = provider.ToolSupportUnconfirmed
-		if overrides.ToolSupport != nil {
-			support = *overrides.ToolSupport
 		}
 	}
 	var manual manualOverrides
@@ -610,27 +612,48 @@ func effectiveNativeSearch(current runtime.UserSettings, update runtime.UserSett
 	return support
 }
 
-func (h *Handlers) writeUpdatedSettings(w http.ResponseWriter, r *http.Request, userID string, settings runtime.UserSettings, cancelRuns bool) {
+func (h *Handlers) writeUpdatedSettings(w http.ResponseWriter, r *http.Request, user identity.User, settings runtime.UserSettings, cancelRuns bool) {
 	if cancelRuns {
-		h.supervisor.CancelUser(userID)
-		h.supervisor.CancelBackground(userID)
+		h.supervisor.CancelUser(user.ID)
+		h.supervisor.CancelBackground(user.ID)
 		// 从方案内更改凭据会取消当前运行。设置已提交，单独限时读取回执。
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
 	}
-	h.writeSettings(w, r, userID, settings)
+	h.writeSettings(w, r, user, settings)
 }
 
-func (h *Handlers) writeSettings(w http.ResponseWriter, r *http.Request, userID string, settings runtime.UserSettings) {
-	count, err := h.store.CountUnreadConversations(r.Context(), userID)
+func (h *Handlers) writeSettings(w http.ResponseWriter, r *http.Request, user identity.User, settings runtime.UserSettings) {
+	count, err := h.store.CountUnreadConversations(r.Context(), user.ID)
 	if err != nil {
 		h.writeStoreError(w, r, err)
 		return
 	}
-	response := h.settingsView(userID, settings)
+	response := h.settingsView(user.ID, settings)
 	response.UnreadConversationCount = count
+	if r.Method == http.MethodGet || r.Method == http.MethodPost {
+		response.RequiredContext, err = h.requiredContext(r.Context(), user, settings)
+		if err != nil {
+			h.writeStoreError(w, r, err)
+			return
+		}
+	}
 	httpserver.WriteJSON(w, 200, response)
+}
+
+func (h *Handlers) requiredContext(ctx context.Context, user identity.User, settings runtime.UserSettings) (int64, error) {
+	settings, _, err := selectedBackgroundModel(settings, "")
+	if err != nil || settings.Protocol == "" {
+		return 0, err
+	}
+	vision, _ := conversationModelCapabilities(settings, settings.Model)
+	return h.runner.EstimateFirstTurn(ctx, runtime.RunParams{
+		Caller: tool.Caller{User: user, Source: tool.SourceChat, Mode: settings.DefaultMode, CanViewImages: vision},
+		Locale: accountLocale(user), DisplayName: settings.DisplayName, NativeSearch: nativeSearchEnabled(settings),
+		Model: settings.Model, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint,
+		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
+	})
 }
 
 func reasoningEffort(settings runtime.UserSettings, model string) string {

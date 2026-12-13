@@ -15,7 +15,8 @@
       "can_retry": true,
       "concurrency": 4,
       "configured": true,
-      "context_hint": "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
+      "context_hint": "模型上下文 32768 token，单次实际最多发送 28672 token。",
+      "context_window": 32768,
       "daily_token_limit": 10000000,
       "items": {
         "in_progress": 0,
@@ -33,6 +34,7 @@
         "unchanged": 0,
         "waiting": 0
       },
+      "request_budget": 28672,
       "retry_at": "2026-01-01T00:00:00Z",
       "running": 0,
       "state": "unavailable",

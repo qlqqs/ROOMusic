@@ -44,6 +44,7 @@
     "probed_at": "2026-01-01T00:00:00Z",
     "protocol": "openai",
     "reasoning_effort": "medium",
+    "required_context": 34816,
     "review_model": "synthetic-review-model",
     "search_key_last_four": "",
     "search_key_needs_reentry": false,

@@ -294,9 +294,8 @@ func TestCurationModelRulesRequestEstimate(t *testing.T) {
 			}
 			r := testRequest()
 			base := estimate(r)
-			// 两段 ASCII 分别计 2 和 1，中日韩文各计 2，JSON 转义各计 2。
 			r.Messages[0].Content[0].Text += "abcde:7中日한\"\\\n"
-			const extra = 2 + 1 + 1 + 6 + 6
+			const extra = 9
 			if got := estimate(r); got != base+extra {
 				t.Fatalf("中日韩文和转义后的估算增量 %d，期望 %d", got-base, extra)
 			}

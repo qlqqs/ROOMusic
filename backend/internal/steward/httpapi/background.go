@@ -58,6 +58,19 @@ func (h *Handlers) backgroundConfig(ctx context.Context, userID string) (identit
 	return user, settings, key, err
 }
 
+func (h *Handlers) BackgroundContextWindow(ctx context.Context, actor, override string) (int64, error) {
+	raw, err := h.store.GetModelSettings(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	settings, _, err := selectedBackgroundModel(raw, override)
+	if err != nil {
+		return 0, err
+	}
+	_, window := conversationModelCapabilities(settings, settings.Model)
+	return window, nil
+}
+
 // BackgroundModelIdentity 的两个摘要只在后台比较，不对外公开。
 func (h *Handlers) BackgroundModelIdentity(ctx context.Context, actor, override string) (model, configKey, modelKey, reason string, err error) {
 	raw, err := h.store.GetModelSettings(ctx, actor)

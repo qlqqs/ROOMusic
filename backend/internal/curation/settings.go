@@ -112,6 +112,17 @@ func (s Settings) RequestOutputLimit() int64 {
 	return *s.MaxOutputTokens
 }
 
+func EffectiveRequestBudget(setting, window, replyLimit int64) (budget int64, capped bool) {
+	if window == 0 {
+		return setting, false
+	}
+	if replyLimit == 0 {
+		replyLimit = min(int64(8192), max(int64(1), window/8))
+	}
+	budget = min(setting, max(int64(0), window-replyLimit))
+	return budget, budget < setting
+}
+
 // 设置行与有效开启者的共享锁保持到自动写入或开批次的事务结束。
 // 等待设置行锁后，外连接可能仍保留旧的空用户名，因此加锁读设置后再按开启者 ID 查询用户名。
 func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {

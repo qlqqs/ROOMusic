@@ -19,7 +19,9 @@ func TestUpstreamRejectionWithoutEarlierSteps(t *testing.T) {
 	})
 	var logs bytes.Buffer
 	var end RunEnd
-	err := NewRunner(&c10SummaryStore{}, runtimeRegistry(t), slog.New(slog.NewJSONHandler(&logs, nil))).Run(t.Context(), runParams(model), func(e Event) {
+	params := runParams(model)
+	params.ModelContextWindow = 32768
+	err := NewRunner(&c10SummaryStore{}, runtimeRegistry(t), slog.New(slog.NewJSONHandler(&logs, nil))).Run(t.Context(), params, func(e Event) {
 		if e.End != nil {
 			end = *e.End
 		}

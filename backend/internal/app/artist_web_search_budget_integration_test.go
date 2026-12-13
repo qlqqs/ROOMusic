@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,15 +168,28 @@ func TestPostgreSQLArtistWebSearchMissingUsage(t *testing.T) {
 // 按实际收到的 Chat Completions JSON 计算输入开销。
 func modelWireInput(raw []byte) int64 {
 	raw = regexp.MustCompile(`^\{"max_(?:completion_)?tokens":[0-9]+,`).ReplaceAll(raw, []byte("{"))
-	var total int64
-	for _, part := range regexp.MustCompile(`[A-Za-z0-9]+|(?s:.)`).FindAll(raw, -1) {
-		if len(part) > 1 && part[0] >= 0x80 {
-			total += int64((len(part) + 1) / 2)
-		} else {
-			total += int64((len(part) + 3) / 4)
+	digit := regexp.MustCompile(`[0-9]`)
+	var twentieths int64
+	for _, part := range regexp.MustCompile(`[A-Za-z0-9]+|(?s:.)`).FindAllString(string(raw), -1) {
+		switch {
+		case len(part) > 1 && part[0] >= 0x80:
+			twentieths += 20
+		case part == " " || part == "\n":
+			twentieths += 6
+		case strings.ContainsAny(part, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"):
+			digits := int64(len(digit.FindAllString(part, -1)))
+			letters := int64(len(part)) - digits
+			mixedCase := part != strings.ToLower(part) && part != strings.ToUpper(part)
+			if len(part) > 16 && (mixedCase || letters > 0 && digits > 0) {
+				twentieths += 4 + 10*int64(len(part))
+			} else {
+				twentieths += 4 + 5*letters + 20*digits
+			}
+		default:
+			twentieths += 10
 		}
 	}
-	return total
+	return (twentieths + 19) / 20
 }
 
 func TestPostgreSQLArtistWebSearchCandidateAtTokenCap(t *testing.T) {

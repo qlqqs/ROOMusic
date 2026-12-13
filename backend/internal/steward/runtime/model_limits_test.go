@@ -3,10 +3,12 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
@@ -125,6 +127,59 @@ func TestRunCumulativeTokenBoundary(t *testing.T) {
 	}
 }
 
+func TestRunFirstTurnContextTooSmall(t *testing.T) {
+	for _, tc := range []struct {
+		locale i18n.Locale
+		want   string
+	}{
+		{i18n.ZhCN, "模型上下文长度为 32768 token，管家至少需要约 %d token。请调大模型服务的上下文长度，或换用上下文更大的模型。"},
+		{i18n.En, "The model's context length is 32768 tokens. The steward needs at least about %d tokens. Increase the context length in your model service or switch to a model with a larger context window."},
+	} {
+		t.Run(string(tc.locale), func(t *testing.T) {
+			registry := runtimeRegistry(t)
+			if err := registry.Register(tool.Definition{
+				Name: "large_schema", Description: strings.Repeat("合成说明", 8000),
+				MinRole: tool.RoleMember, Scope: tool.ScopeRead, Input: json.RawMessage(`{"type":"object"}`), Output: json.RawMessage(`{}`),
+				Handler: func(context.Context, tool.Caller, json.RawMessage) (json.RawMessage, error) {
+					return json.RawMessage(`{}`), nil
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			model := &fakeProvider{next: func(context.Context, int, provider.Request) ([]provider.Event, error) {
+				return []provider.Event{modelDone(provider.FinishNormal)}, nil
+			}}
+			params := runParams(model)
+			params.Protocol, params.Locale = provider.ProtocolOpenAI, tc.locale
+			params.Text, params.Caller.Mode = "合成问题", "assistant"
+			unlimited := &memoryRunStore{}
+			if err := NewRunner(unlimited, registry, slog.New(slog.DiscardHandler)).Run(t.Context(), params, func(Event) {}); err != nil || len(model.requests) != 1 {
+				t.Fatalf("基准运行请求数 %d，错误 %v", len(model.requests), err)
+			}
+			base, err := provider.RequestTokens(params.Protocol, params.Endpoint, model.requests[0])
+			if err != nil || base <= 28672 {
+				t.Fatalf("基准首步输入 %d，错误 %v", base, err)
+			}
+			want := (base + base/7 + 1023) / 1024 * 1024
+
+			params.ModelContextWindow = 32768
+			model.requests = nil
+			store := &memoryRunStore{}
+			var end RunEnd
+			err = NewRunner(store, registry, slog.New(slog.DiscardHandler)).Run(t.Context(), params, func(e Event) {
+				if e.End != nil {
+					end = *e.End
+				}
+			})
+			if err != nil || len(model.requests) != 0 || store.appends != 1 ||
+				end.Reason != EndContextTooSmall || end.Message != fmt.Sprintf(tc.want, want) {
+				t.Fatalf("结束=%+v，请求=%d，消息=%d，错误=%v，期望所需窗口=%d", end, len(model.requests), store.appends, err, want)
+			}
+			assertReleased(t, store, model)
+		})
+	}
+}
+
 func TestRunContextInputBoundary(t *testing.T) {
 	registry := runtimeRegistry(t)
 	const limit = 272000
@@ -162,7 +217,7 @@ func TestRunContextInputBoundary(t *testing.T) {
 			}}
 			params := measure
 			params.Provider = p
-			params.Text += strings.Repeat("!", limit-int(base)+tc.extra)
+			params.Text += strings.Repeat("字", limit-int(base)+tc.extra)
 			var end RunEnd
 			store := &memoryRunStore{}
 			err := NewRunner(store, registry, slog.New(slog.DiscardHandler)).Run(t.Context(), params, func(e Event) {
@@ -180,18 +235,21 @@ func TestRunContextInputBoundary(t *testing.T) {
 
 func TestRunContextCompactsWithUnknownUsage(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		recentSize int
-		end        EndReason
-		mainCalls  int
+		name                  string
+		earlySize, recentSize int
+		window                int64
+		end                   EndReason
+		mainCalls             int
 	}{
-		{"压缩后可继续", 40000, EndCompleted, 1},
-		{"保留的最近回合仍超限", 137000, EndContextLimit, 0},
+		{"未知窗口压缩后可继续", 100000, 40000, 0, EndCompleted, 1},
+		{"32k 窗口压缩后可继续", 12000, 4000, 32768, EndCompleted, 1},
+		{"保留的最近回合仍超限", 100000, 137000, 0, EndContextLimit, 0},
+		{"32k 窗口保留回合仍超限", 8000, 15000, 32768, EndContextLimit, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			history := c10History(t, 0)
 			history[len(history)-1].InputTokens = nil
-			history[0].Content = oversizedHistoryText(t, provider.RoleUser, "早先合成内容", 100000)
+			history[0].Content = oversizedHistoryText(t, provider.RoleUser, "早先合成内容", tc.earlySize)
 			history[len(history)-1].Content = oversizedHistoryText(t, provider.RoleAssistant, "最近合成内容", tc.recentSize)
 			store := &c10SummaryStore{memoryRunStore: memoryRunStore{detail: ConversationDetail{Messages: history}}}
 			var summaryCalls, mainCalls int
@@ -213,6 +271,7 @@ func TestRunContextCompactsWithUnknownUsage(t *testing.T) {
 			params := runParams(p)
 			params.Protocol = provider.ProtocolOpenAI
 			params.ReasoningEffort = "low"
+			params.ModelContextWindow = tc.window
 			var end RunEnd
 			err := NewRunner(store, runtimeRegistry(t), slog.New(slog.DiscardHandler)).Run(t.Context(), params, func(e Event) {
 				if e.End != nil {
@@ -229,7 +288,7 @@ func TestRunContextCompactsWithUnknownUsage(t *testing.T) {
 
 func oversizedHistoryText(t *testing.T, role provider.Role, label string, size int) json.RawMessage {
 	t.Helper()
-	raw, err := json.Marshal(textMessage(role, label+strings.Repeat("字", size)))
+	raw, err := json.Marshal(textMessage(role, label+strings.Repeat("合成", size)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +312,7 @@ func TestRunContextLimitAfterToolResultGrowsInput(t *testing.T) {
 		return []provider.Event{modelCall("large_lookup", `{}`), modelDone(provider.FinishToolCalls)}, nil
 	}}
 	params := runParams(p)
-	params.Protocol, params.Text = provider.ProtocolOpenAI, strings.Repeat("字", 110000)
+	params.Protocol, params.Text = provider.ProtocolOpenAI, strings.Repeat("字", 250000)
 	store := &memoryRunStore{}
 	var end RunEnd
 	err := NewRunner(store, registry, slog.New(slog.DiscardHandler)).Run(t.Context(), params, func(e Event) {

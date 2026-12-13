@@ -40,6 +40,7 @@ func diagnosisTool(definition tool.Definition) bool {
 
 type diagnosisBackground interface {
 	BackgroundModelIdentity(ctx context.Context, actor, override string) (model, configKey, modelKey, reason string, err error)
+	BackgroundContextWindow(ctx context.Context, actor, override string) (int64, error)
 	StartBackground(context.Context, stewardapi.BackgroundParams) (*runtime.Run, error)
 }
 
@@ -106,6 +107,14 @@ func (d *diagnosisScheduler) reserve(ctx context.Context, record diagnostics.Log
 	if reason != "" && !verified {
 		return params, nil
 	}
+	window, err := d.background.BackgroundContextWindow(ctx, actor, settings.Model)
+	if err != nil {
+		return params, err
+	}
+	budget, _ := curation.EffectiveRequestBudget(settings.MaxRequestTokens, window, settings.RequestOutputLimit())
+	if budget == 0 {
+		return params, nil
+	}
 	now := time.Now()
 	checkpoint, err := d.writer.BeforeModelItem(ctx, actor, now)
 	if err != nil || checkpoint.Reason != "" {
@@ -113,7 +122,7 @@ func (d *diagnosisScheduler) reserve(ctx context.Context, record diagnostics.Log
 	}
 	end := curation.NextBudgetDay(now)
 	id, err := d.reports.Reserve(ctx, actor, diagnostics.BuildSummary()["version"], reports.Signature(record), end.AddDate(0, 0, -1), end)
-	return stewardapi.BackgroundParams{Diagnosis: true, UserID: actor, ConversationID: id, Model: model, Verified: verified, RequestBudget: settings.MaxRequestTokens, RequestOutputLimit: settings.RequestOutputLimit()}, err
+	return stewardapi.BackgroundParams{Diagnosis: true, UserID: actor, ConversationID: id, Model: model, Verified: verified, RequestBudget: budget, RequestOutputLimit: settings.RequestOutputLimit()}, err
 }
 
 func (d *diagnosisScheduler) execute(ctx context.Context, params stewardapi.BackgroundParams, record diagnostics.LogRecord) error {

@@ -10,11 +10,12 @@ import { sampleBody } from "../test/api-samples";
 import { albumGroup, failure } from "../test/catalog-data";
 import { enableCuration, refreshSources, respondToUpdateCurationSettings, seedBatch, seedSuppression, type CurationData } from "../test/curation-data";
 import { deferred } from "../test/deferred";
-import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
+import { type FakeApi, installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { installCurationApi } from "../test/fake-curation";
 import { installGovernanceApi } from "../test/fake-governance";
 import { installLibraryApi } from "../test/fake-library";
+import { installStewardApi, settingsOf } from "../test/fake-steward";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { seedAutoOperation, type GovernanceData } from "../test/governance-data";
 import { renderApp } from "../test/render-app";
@@ -63,6 +64,14 @@ const httpFailure = (status: number, code: string, message: string) => {
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const group = (name: string) => screen.findByRole("region", { name });
+
+/** 设置 › Agent 的“整理模型”一组（管理员）：表单一直展开。steward 是当前管理员的管家设置。 */
+async function openCurationModel(api: FakeApi, steward: Record<string, unknown> = settingsOf()) {
+  api.on("GET", "/api/v1/me/steward/tokens", () => sampleResponse("steward/tokens/list"));
+  installStewardApi(api, { settings: steward });
+  renderApp({ path: "/settings/agent" });
+  return within(await group("整理模型"));
+}
 
 describe("自动整理设置：入口与权限", () => {
   it("管理员从曲库通过设置导航进入后台处理", async () => {
@@ -169,36 +178,28 @@ describe("总开关与暂停", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "暂停自动整理" })).toBeNull());
   });
 
-  it("整理模型由铅笔打开、手动收起，同时运行仅保存合法值", async () => {
+  it("整理模型在 Agent 页一直展开，同时运行仅保存合法值", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = await group("模型整理");
-    const edit = await within(model).findByRole("button", { name: "编辑整理模型" });
-    expect(edit.getAttribute("aria-expanded")).toBe("false");
-    expect(within(model).queryByRole("spinbutton", { name: "同时运行" })).toBeNull();
-    await user.click(edit);
-    expect(within(model).getByRole("button", { name: "收起整理模型" }).getAttribute("aria-expanded")).toBe("true");
-    const input = within(model).getByRole("spinbutton", { name: "同时运行" });
+    const model = await openCurationModel(api);
+    const input = await model.findByRole("spinbutton", { name: "同时运行" });
     await user.clear(input);
     await user.type(input, "20");
     await user.tab();
-    expect(within(model).queryByText("请输入 1 到 16 之间的整数。")).toBeNull();
-    const save = within(model).getByRole("button", { name: "保存" });
+    expect(model.queryByText("请输入 1 到 16 之间的整数。")).toBeNull();
+    const save = model.getByRole("button", { name: "保存" });
     await user.click(save);
-    expect(within(model).getByText("请输入 1 到 16 之间的整数。")).toBeTruthy();
+    expect(model.getByText("请输入 1 到 16 之间的整数。")).toBeTruthy();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
     await user.clear(input);
     await user.type(input, "8");
     await user.tab();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
     await user.click(save);
-    expect(await within(model).findByText("已保存")).toBeTruthy();
+    expect(await model.findByText("已保存")).toBeTruthy();
     expect(input).toHaveProperty("value", "8");
     expect(save).toHaveProperty("disabled", true);
-    await user.click(within(model).getByRole("button", { name: "收起整理模型" }));
-    expect(within(model).queryByRole("spinbutton", { name: "同时运行" })).toBeNull();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model_concurrency: 8 }]);
   });
 
@@ -1069,13 +1070,26 @@ describe("模型判断（E2）", () => {
     expect(curation.model.retries).toBe(1);
   });
 
+  it("开启者的审查模型与实际整理模型相同时，提示去“模型”一组另选（U11）", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const model = await openCurationModel(api, settingsOf({ review_model: "" }));
+    expect(await model.findByRole("textbox", { name: "整理用的模型", description: "审查模型与此模型相同，审查的独立性有限。可以在上方“模型”中另选审查模型。" })).toBeTruthy();
+  });
+
+  it("模型上下文封顶时，上下文长度一行写模型上下文与实际单次最多发送", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.model.contextWindow = 32768;
+    const model = await openCurationModel(api);
+    expect(await model.findByText("模型上下文 32768 token，单次实际最多发送 28672 token。")).toBeTruthy();
+  });
+
   it("上下文长度显示本机提示，单次最多发送显示默认值，拒绝零、超过上限和小数", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     expect(await model.findByText("使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。")).toBeTruthy();
     const input = model.getByRole("spinbutton", { name: "单次最多发送", description: "超出时分批发送。" });
     expect((input as HTMLInputElement).value).toBe("128000");
@@ -1097,9 +1111,7 @@ describe("模型判断（E2）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const input = await model.findByRole("spinbutton", { name: "单次最多发送" });
     await user.clear(input);
     await user.type(input, String(tokens));
@@ -1120,9 +1132,7 @@ describe("模型判断（E2）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const field = within(await model.findByRole("group", { name: "单次最多回复" }));
     const unlimited = field.getByRole("checkbox", { name: "不限" });
     const input = field.getByRole("spinbutton", { name: "单次最多回复" });
@@ -1151,9 +1161,7 @@ describe("模型判断（E2）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const field = within(await model.findByRole("group", { name: "单次最多回复" }));
     const input = field.getByRole("spinbutton", { name: "单次最多回复" });
     await user.click(field.getByRole("checkbox", { name: "不限" }));
@@ -1169,14 +1177,12 @@ describe("模型判断（E2）", () => {
   });
 
   it("上下文长度显示有效的发送与回复合计，回复不限时隐藏合计", async () => {
-    const { curation } = setup();
+    const { api, curation } = setup();
     enableCuration(curation);
     curation.settings.max_request_tokens = 28_672;
     curation.settings.max_output_tokens = 4096;
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     expect(await model.findByText("上下文长度")).toBeTruthy();
     expect(model.getByText("合计 32,768 token")).toBeTruthy();
     const field = within(model.getByRole("group", { name: "单次最多回复" }));
@@ -1188,9 +1194,7 @@ describe("模型判断（E2）", () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const name = await model.findByRole("textbox", { name: "整理用的模型" });
     const limit = model.getByRole("spinbutton", { name: "每日上限" });
     const save = model.getByRole("button", { name: "保存" });
@@ -1248,9 +1252,7 @@ describe("模型判断（E2）", () => {
     enableCuration(curation);
     curation.settings.daily_token_limit = current;
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const field = within(await model.findByRole("group", { name: "每日上限" }));
     const limit = field.getByRole("spinbutton", { name: "每日上限" });
     expect(limit).toHaveProperty("value", draft);
@@ -1278,9 +1280,7 @@ describe("模型判断（E2）", () => {
       return jsonResponse(result.status, result.body);
     });
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const name = await model.findByRole("textbox", { name: "整理用的模型" });
     const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
     await user.type(name, "curation-model{Enter}");
@@ -1304,9 +1304,7 @@ describe("模型判断（E2）", () => {
     enableCuration(curation);
     api.on("PUT", "/api/v1/admin/curation/settings", () => httpFailure(503, "database_unavailable", "数据库不可用"));
     const user = userEvent.setup();
-    renderApp({ path: "/settings/background" });
-    const model = within(await group("模型整理"));
-    await user.click(await model.findByRole("button", { name: "编辑整理模型" }));
+    const model = await openCurationModel(api);
     const name = await model.findByRole("textbox", { name: "整理用的模型" });
     await user.type(name, "x{Enter}");
     expect(await model.findByRole("alert")).toBeTruthy();

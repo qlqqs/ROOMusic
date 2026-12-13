@@ -72,6 +72,8 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
           return { tone: "warning", title: m.tokenLimit, detail: m.tokenLimitDetail, action: "continue" };
         case "context_limit":
           return { tone: "warning", title: m.contextLimit, detail: end.message || m.contextLimitDetail };
+        case "context_too_small":
+          return { tone: "warning", title: m.contextTooSmall, detail: end.message || m.contextTooSmallDetail, settings: true };
         case "provider_error": {
           const message = end.message ?? "";
           const status = end.status_code === undefined ? "" : m.statusReturned(end.status_code, message);

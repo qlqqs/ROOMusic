@@ -173,8 +173,9 @@ const (
 	// EndCompleted 表示模型给出了不含工具请求的回答。
 	EndCompleted EndReason = "completed"
 	// EndStepLimit 表示达到模型调用次数上限。
-	EndStepLimit    EndReason = "step_limit"
-	EndContextLimit EndReason = "context_limit"
+	EndStepLimit       EndReason = "step_limit"
+	EndContextLimit    EndReason = "context_limit"
+	EndContextTooSmall EndReason = "context_too_small"
 	// EndTokenLimit 表示达到运行用量或单次输出上限。
 	EndTokenLimit EndReason = "token_limit"
 	// EndCancelled 表示请求上下文已取消或超时。

@@ -4,6 +4,7 @@ import { seedAutoOperation } from "../src/test/governance-data";
 import { expectMinimumFontSize, expectNoHorizontalOverflow, expectNoSeriousViolations } from "./support/checks";
 import type { ApiMock } from "./support/api-mock";
 import { expect, test } from "./support/fixtures";
+import { installStewardMock } from "./support/steward";
 
 const BATCH = "00000000-0000-4000-8000-0000000000b1";
 
@@ -157,20 +158,18 @@ for (const width of [1440, 390]) {
     expect(cacheReadY).toBeGreaterThan(inputY);
     await expect(model.getByText("搁置项", { exact: true })).toBeVisible();
     await expect(model.getByRole("link", { name: "自动整理 01-05 08:00" })).toBeVisible();
-    await model.getByRole("button", { name: "编辑整理模型" }).click();
-    await expect(model.getByRole("button", { name: "保存", exact: true })).toBeDisabled();
     await expectNoHorizontalOverflow(page, `模型判断 ${width}`);
     await expectNoSeriousViolations(page, `模型判断 ${width}`);
     await expectMinimumFontSize(page, `模型判断 ${width}`);
   });
 }
 
-test("整理模型设置未改动时，保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
+test("Agent 页的整理模型一直展开：未改动时保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   seedCuration(mock);
-  await page.goto(curationPath);
-  const model = page.getByRole("region", { name: "模型整理", exact: true });
-  await model.getByRole("button", { name: "编辑整理模型" }).click();
+  await installStewardMock(page);
+  await page.goto("/settings/agent");
+  const model = page.getByRole("region", { name: "整理模型", exact: true });
   const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
   const save = model.getByRole("button", { name: "保存", exact: true });
   await expect(concurrency).toHaveValue("4");
@@ -184,9 +183,8 @@ test("整理模型设置未改动时，保存按钮不可用；回车只保存�
   await expect(model.getByText("已保存")).toBeVisible();
   await expect(save).toBeDisabled();
   await expect(concurrency).toHaveValue("8");
-  await model.getByRole("button", { name: "收起整理模型" }).click();
-  await expect(concurrency).toHaveCount(0);
   expect(writes()).toEqual([{ model_concurrency: 8 }]);
+  await expectNoSeriousViolations(page, "Agent 整理模型");
 });
 
 test("操作记录按批次筛选：依据换行、不溢出（375）", async ({ page, backend }) => {

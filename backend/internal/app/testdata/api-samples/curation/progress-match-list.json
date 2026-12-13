@@ -16,6 +16,7 @@
       "concurrency": 4,
       "configured": false,
       "context_hint": "使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。",
+      "context_window": null,
       "daily_token_limit": 10000000,
       "items": {
         "in_progress": 0,
@@ -33,6 +34,7 @@
         "unchanged": 0,
         "waiting": 0
       },
+      "request_budget": 272000,
       "retry_at": null,
       "running": 0,
       "state": "disabled",

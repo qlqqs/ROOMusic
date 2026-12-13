@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 )
 
@@ -155,6 +156,23 @@ func (s *runState) fitConversationAfterOverflow(ctx context.Context, request pro
 	return s.fitConversationBudget(ctx, request, true)
 }
 
+func requiredContext(input int64) int64 {
+	return (input + min(int64(8192), input/7) + 1023) / 1024 * 1024
+}
+
+func (s *runState) baseInputTokens(request provider.Request) (int64, error) {
+	messages := request.Messages
+	request.Messages = nil
+	for index, message := range slices.Backward(messages) {
+		if message.Role == provider.RoleUser {
+			request.Messages = messages[index : index+1]
+			break
+		}
+	}
+	request.ReasoningEffort = s.params.historyEffort(request.Messages)
+	return provider.RequestTokens(s.params.Protocol, s.params.Endpoint, request)
+}
+
 func (s *runState) fitConversationBudget(ctx context.Context, request provider.Request, rejected bool) (provider.Request, RunEnd, error) {
 	original, err := provider.RequestTokens(s.params.Protocol, s.params.Endpoint, s.withPendingImages(request))
 	if err != nil {
@@ -230,6 +248,17 @@ func (s *runState) fitConversationBudget(ctx context.Context, request provider.R
 	s.logger.InfoContext(ctx, "管家核对上下文预算", "event", "steward.history.context_budget", "trigger", trigger,
 		"input_tokens_before", original, "input_tokens_after", size, "input_limit", limit, "folded_results", folded, "outcome", outcome)
 	if size > limit || rejected && size >= original {
+		if window := s.params.ModelContextWindow; window > 0 && outcome == "no_range" && size > limit {
+			base, err := s.baseInputTokens(request)
+			if err != nil {
+				return request, RunEnd{}, err
+			}
+			if base > limit {
+				message := i18n.Tf("模型上下文长度为 %d token，管家至少需要约 %d token。请调大模型服务的上下文长度，或换用上下文更大的模型。",
+					"The model's context length is %d tokens. The steward needs at least about %d tokens. Increase the context length in your model service or switch to a model with a larger context window.", window, requiredContext(base))
+				return request, RunEnd{Reason: EndContextTooSmall, Message: message.In(s.params.Locale)}, nil
+			}
+		}
 		message := "当前请求超过管家的输入预算。"
 		if rejected {
 			message = "模型端点拒收了本次输入。"

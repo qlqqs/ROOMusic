@@ -469,9 +469,8 @@ func TestPostgreSQLStewardHTTPSettingsChangesClearProbe(t *testing.T) {
 			apiStatus(t, w, 200, "")
 			read := f.request("admin", "GET", "me/steward/settings", nil)
 			apiStatus(t, read, 200, "")
-			if !bytes.Equal(w.Body.Bytes(), read.Body.Bytes()) {
-				t.Fatalf("保存与读取不一致：保存=%s 读取=%s", w.Body, read.Body)
-			}
+			authorityChanged := strings.HasPrefix(change, "authority") || strings.HasPrefix(change, "host")
+			assertSavedSettings(t, w, read, !authorityChanged || strings.HasSuffix(change, "_protocol"))
 			var settings settingsResponse
 			if err := json.Unmarshal(w.Body.Bytes(), &settings); err != nil {
 				t.Fatal(err)
@@ -482,7 +481,6 @@ func TestPostgreSQLStewardHTTPSettingsChangesClearProbe(t *testing.T) {
 			if string(settings.Overrides) != "{}" {
 				t.Fatalf("未提交 overrides 时旧覆盖项未清除：%s", w.Body)
 			}
-			authorityChanged := strings.HasPrefix(change, "authority") || strings.HasPrefix(change, "host")
 			if (authorityChanged || change == "clear_key") && (settings.KeySaved || settings.KeyLastFour != "") {
 				t.Fatal("密钥未清除")
 			}

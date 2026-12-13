@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 )
@@ -186,17 +185,61 @@ func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	var estimate, letters int64
-	for _, r := range string(raw) {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			letters++
+	return countClasses(string(raw)).tokens() + count*1600, nil
+}
+
+type classes struct {
+	letters, digits, runs, punct, space, cjk, other, mixed int64
+}
+
+func countClasses(text string) classes {
+	var counts classes
+	var lower, upper, digits int64
+	finishRun := func() {
+		letters := lower + upper
+		if letters+digits == 0 {
+			return
+		}
+		counts.runs++
+		if letters+digits > 16 && (lower > 0 && upper > 0 || letters > 0 && digits > 0) {
+			counts.mixed += letters + digits
+		} else {
+			counts.letters += letters
+			counts.digits += digits
+		}
+		lower, upper, digits = 0, 0, 0
+	}
+	for _, char := range text {
+		switch {
+		case char >= 'a' && char <= 'z':
+			lower++
+			continue
+		case char >= 'A' && char <= 'Z':
+			upper++
+			continue
+		case char >= '0' && char <= '9':
+			digits++
 			continue
 		}
-		estimate += (letters + 3) / 4
-		letters = 0
-		estimate += int64((utf8.RuneLen(r) + 1) / 2)
+		finishRun()
+		switch {
+		case char == ' ' || char == '\n':
+			counts.space++
+		case char < 128:
+			counts.punct++
+		case char >= 0x2E80 && char <= 0x9FFF, char >= 0xF900 && char <= 0xFAFF, char >= 0xFF00 && char <= 0xFFEF:
+			counts.cjk++
+		default:
+			counts.other++
+		}
 	}
-	return estimate + (letters+3)/4 + count*1600, nil
+	finishRun()
+	return counts
+}
+
+func (counts classes) tokens() int64 {
+	twentieths := 5*counts.letters + 4*counts.runs + 10*(counts.punct+counts.mixed) + 6*counts.space
+	return counts.digits + counts.cjk + counts.other + (twentieths+19)/20
 }
 
 type singleAttemptKey struct{}

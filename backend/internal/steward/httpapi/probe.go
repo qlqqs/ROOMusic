@@ -119,5 +119,5 @@ func (h *Handlers) probe(w http.ResponseWriter, r *http.Request, user identity.U
 		h.writeSettingsError(w, r, err)
 		return
 	}
-	h.writeUpdatedSettings(w, r, user.ID, saved, cancelRuns)
+	h.writeUpdatedSettings(w, r, user, saved, cancelRuns)
 }

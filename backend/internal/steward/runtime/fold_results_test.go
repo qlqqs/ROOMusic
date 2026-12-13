@@ -144,6 +144,7 @@ func TestLongInvestigationResumesChoiceAndReadsSelectedTrack(t *testing.T) {
 	}}
 	params := runParams(p)
 	params.Protocol = provider.ProtocolOpenAI
+	params.ModelContextWindow = 160000
 	params.Caller.User.Role = string(tool.RoleAdmin)
 	for i, turn := range []struct {
 		text string

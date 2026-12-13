@@ -1,0 +1,12 @@
+{
+  "body": {
+    "end": {
+      "message": "模型上下文长度为 32768 token，管家至少需要约 35840 token。请调大模型服务的上下文长度，或换用上下文更大的模型。",
+      "reason": "context_too_small"
+    },
+    "seq": 1,
+    "step": 1,
+    "type": "done"
+  },
+  "status": 200
+}

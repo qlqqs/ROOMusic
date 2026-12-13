@@ -1,6 +1,6 @@
 export { CurationBatchesSection } from "./components/curation-batches-section";
 export { CurationFlowSteps } from "./components/curation-flow-steps";
-export { CurationModelSection } from "./components/curation-model-section";
+export { CurationModelSection, CurationModelSettings } from "./components/curation-model-section";
 export { CurationProcessRows } from "./components/curation-process-rows";
 export { RedoRunRow } from "./components/redo-run-row";
 export { ArtistWebQueueControl } from "./components/artist-web-queue-control";

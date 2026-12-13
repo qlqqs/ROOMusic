@@ -12,6 +12,7 @@
     "probed_at": null,
     "protocol": "openai",
     "reasoning_effort": "medium",
+    "required_context": 34816,
     "review_model": "synthetic-review-model",
     "search_key_last_four": "",
     "search_key_needs_reentry": false,

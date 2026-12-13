@@ -33,6 +33,9 @@ func (l backgroundLauncher) Availability(ctx context.Context, actor, override st
 	var c model.Configuration
 	var err error
 	c.Model, c.Key, c.ModelKey, c.Reason, err = l.api.BackgroundModelIdentity(ctx, actor, override)
+	if err == nil {
+		c.Window, err = l.api.BackgroundContextWindow(ctx, actor, override)
+	}
 	return c, err
 }
 func (l backgroundLauncher) OnSettingsChanged(wake func()) { l.api.OnModelSettingsChanged(wake) }

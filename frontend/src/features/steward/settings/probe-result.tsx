@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, type Fact, FactList, FailureNotice, type MenuAction, useMenu } from "../../../shared/ui";
 import { type NativeSearchSupport, nativeSearchSupports, type ProbeResultDTO, type Protocol, protocols, type SettingsDTO, type ToolSupport, toolSupports } from "../api/decoders";
 import type { SettingsPatch } from "../api/endpoints";
 import { useProbePending, useUpdateSettings } from "../hooks/use-agent-settings";
+import { effectiveModelOf } from "../hooks/use-steward-settings";
 import { failureKindLabel, nativeSearchLabels, probeStepLabels, protocolLabels, settingsFailureMessages, toolSupportLabels, visionLabels } from "./settings-messages";
 import styles from "./settings.module.css";
 import { useMessages } from "../../../shared/i18n";
@@ -67,6 +69,10 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
     ...nativeSearchSupports.map((value: NativeSearchSupport) => ({ id: value, label: nativeSearchLabels[value], ...(value === nativeSearch ? { hint: m.current } : {}), onSelect: () => write({ ...overrides, native_search: value }) })),
     ...(overrides.native_search === undefined ? [] : [{ id: "reset", label: m.resetToProbe, group: "reset", untitledGroup: true, onSelect: () => write(without("native_search")) }]),
   ];
+  // 对话模型的上下文长度（端点报告了才有）；比管家第一轮所需的小时标红并提示。
+  const contextLength = settings === null ? undefined : report?.models.find((model) => model.id === effectiveModelOf(settings))?.context_length;
+  const requiredContext = settings?.required_context;
+  const contextTooSmall = contextLength !== undefined && requiredContext !== undefined && contextLength < requiredContext;
   const heading = settings === null ? m.probeUnsaved : report === null || probedAt === null ? m.noProbe : m.probedAt(formatDateTime(probedAt));
   const modify = (label: string, actions: MenuAction[]) => (settings === null ? null : <ModifyMenu label={label} actions={actions} disabled={disabled} />);
   const manual = <span className={styles.muted}>{m.manualChange}</span>;
@@ -106,6 +112,9 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
             ),
           },
         ]),
+    ...(contextLength === undefined
+      ? []
+      : [{ label: m.contextLength, value: <span className={contextTooSmall ? styles.bad : undefined}>{m.tokenCount(formatCount(contextLength))}</span> }]),
     ...(report === null ? [] : [{ label: m.vision, value: visionLabels[report.vision ?? "unknown"] }]),
     ...(report?.reasoning_effort === undefined ? [] : [{ label: m.effortLabel, value: report.reasoning_effort === "supported" ? m.adjustable : m.unsupportedIgnored }]),
   ];
@@ -136,6 +145,7 @@ export function ProbeResult({ report, probedAt, settings }: { report: ProbeResul
       {settings !== null && toolSupport === "unconfirmed" && settings.model !== "" ? (
         <p className={styles.note}>{m.toolsUnconfirmedNote}</p>
       ) : null}
+      {contextTooSmall ? <p className={styles.note}>{m.contextTooSmallNote(formatCount(requiredContext))}</p> : null}
       {settings !== null && overrides.protocol === "responses" && responsesUnconfirmed ? (
         <p className={styles.note}>{m.responsesNote}</p>
       ) : null}

@@ -16,7 +16,6 @@ type schedulingConditions struct {
 	sources         []string
 	config          Configuration
 	verified        bool
-	budget          int64
 	modelBusy       bool
 	correctionsOnly bool
 	settings        curation.Settings
@@ -102,7 +101,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 			return p, "", err
 		}
 	}
-	p.budget = settings.MaxRequestTokens
+	p.RequestBudget = settings.MaxRequestTokens
 	p.ContextHint = i18n.T("使用本机模型时，发送与回复之和不要超过模型服务实际加载的上下文长度。", "For a local model, keep the tokens sent plus the reply within the context length loaded by the model service.").In(i18n.FromContext(ctx))
 	manualActor := curation.ArtistWebActor(ctx)
 	if (manualActor == "" && (settings.EnabledBy == nil || settings.Enabled && !settings.Active)) || s.launcher == nil {
@@ -124,6 +123,14 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		return p, actor, err
 	}
 	p.Model = p.config.Model
+	if p.config.Window > 0 {
+		p.ContextWindow = &p.config.Window
+		var capped bool
+		p.RequestBudget, capped = curation.EffectiveRequestBudget(settings.MaxRequestTokens, p.config.Window, settings.RequestOutputLimit())
+		if capped {
+			p.ContextHint = i18n.Tf("模型上下文 %d token，单次实际最多发送 %d token。", "The model's context window is %d tokens. You can send up to %d tokens per request.", p.config.Window, p.RequestBudget).In(i18n.FromContext(ctx))
+		}
+	}
 	state, err := s.writer.ModelState(ctx)
 	if err == nil && state.ConfigKey != p.config.Key {
 		// 单行暂停记录属于正在使用的端点。状态轮询和其他队列不能覆盖它。
