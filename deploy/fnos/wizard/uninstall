@@ -1,0 +1,21 @@
+[
+  {
+    "stepTitle": "应用数据",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_app_data",
+        "label": "卸载后",
+        "initValue": "keep",
+        "options": [
+          { "label": "保留，重新安装后可继续使用", "value": "keep" },
+          { "label": "删除数据库、设置和备份", "value": "delete" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "「ROOMusic」共享文件夹里的音乐不受影响。"
+      }
+    ]
+  }
+]

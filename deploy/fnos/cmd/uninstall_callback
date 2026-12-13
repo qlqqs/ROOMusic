@@ -1,3 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 source "${0%/*}/common"
+
+if [[ ${wizard_app_data:-} == delete ]]; then
+  # v0.8.26 两容器版的旧库属于 UID 70，应用用户可能无权删除，仍应完成卸载。
+  find "${TRIM_PKGVAR:?}" -mindepth 1 -delete || true
+fi

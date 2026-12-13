@@ -256,6 +256,78 @@ class BrowseRootsTests(FnosLifecycleTestCase):
                 self.assert_roots(saved)
 
 
+class UninstallCallbackTests(FnosLifecycleTestCase):
+    def setUp(self):
+        super().setUp()
+        (self.pkgvar / "data").mkdir()
+        self.data_files = {
+            self.pkgvar / "settings.json": "{}",
+            self.pkgvar / "data/library.db": "合成数据库",
+            self.pkgvar / ".state": "合成状态",
+        }
+        for path, content in self.data_files.items():
+            path.write_text(content, encoding="utf-8")
+
+    def run_callback(self, choice=None):
+        env = self.env.copy()
+        if choice is not None:
+            env["wizard_app_data"] = choice
+        self.assert_exit_code(self.run_command("bash", DEPLOY / "cmd/uninstall_callback", env=env), 0)
+
+    def test_delete_clears_app_data_without_touching_external_directories(self):
+        external = self.folder / "external"
+        external.mkdir()
+        external_file = external / "external.txt"
+        external_file.write_text("外部文件", encoding="utf-8")
+        (self.pkgvar / "external-link").symlink_to(external, target_is_directory=True)
+
+        share = self.folder / "ROOMusic 共享"
+        share.mkdir()
+        shared_file = share / "track.flac"
+        shared_file.write_text("合成音乐文件", encoding="utf-8")
+        self.env["TRIM_DATA_SHARE_PATHS"] = str(share)
+
+        self.run_callback("delete")
+
+        self.assertTrue(self.pkgvar.is_dir())
+        self.assertEqual(list(self.pkgvar.iterdir()), [])
+        self.assertEqual(external_file.read_text(encoding="utf-8"), "外部文件")
+        self.assertEqual(shared_file.read_text(encoding="utf-8"), "合成音乐文件")
+
+    def test_keep_and_unset_choice_preserve_app_data(self):
+        for choice in ("keep", None):
+            with self.subTest(choice=choice):
+                self.run_callback(choice)
+                for path, content in self.data_files.items():
+                    self.assertEqual(path.read_text(encoding="utf-8"), content, path.name)
+
+    @unittest.skipIf(os.geteuid() == 0, "root 可以删除只读目录中的文件")
+    def test_delete_succeeds_when_some_entries_cannot_be_removed(self):
+        locked = self.pkgvar / "locked"
+        locked.mkdir()
+        blocked_file = locked / "library.db"
+        blocked_file.write_text("合成旧数据库", encoding="utf-8")
+        self.addCleanup(locked.chmod, 0o700)
+        locked.chmod(0o500)
+
+        self.run_callback("delete")
+
+        self.assertEqual(list(self.pkgvar.iterdir()), [locked])
+        self.assertEqual(blocked_file.read_text(encoding="utf-8"), "合成旧数据库")
+
+
+class UninstallWizardTests(unittest.TestCase):
+    def test_app_data_radio_defaults_to_keep_and_offers_delete(self):
+        wizard = json.loads((DEPLOY / "wizard/uninstall").read_text(encoding="utf-8"))
+        fields = [item for step in wizard for item in step["items"]
+                  if item.get("field") == "wizard_app_data"]
+        self.assertEqual(len(fields), 1)
+        field = fields[0]
+        self.assertEqual(field["type"], "radio")
+        self.assertEqual(field["initValue"], "keep")
+        self.assertEqual({option["value"] for option in field["options"]}, {"keep", "delete"})
+
+
 class FnosRuntimeTestCase(FnosLifecycleTestCase):
     def setUp(self):
         super().setUp()
@@ -568,13 +640,16 @@ class BuildPackageTests(FnosPackageTestCase):
         for platform in ("x86", "arm"):
             with self.subTest(platform=platform):
                 self.assert_exit_code(self.prepare(platform, notes), 0)
-                manifest = (self.folder / platform / "manifest").read_text(encoding="utf-8")
+                package = self.folder / platform
+                manifest = (package / "manifest").read_text(encoding="utf-8")
                 self.assertIn(f"version={VERSION}", manifest.splitlines())
                 self.assertIn(f"platform={platform}", manifest.splitlines())
                 self.assertIn(changelog, manifest.splitlines())
                 for placeholder in ("@VERSION@", "@PLATFORM@", "@CHANGELOG@"):
                     self.assertNotIn(placeholder, manifest)
                 self.assertNotIn("Synthetic release notes.", manifest)
+                self.assertEqual((package / "wizard/uninstall").read_bytes(),
+                                 (DEPLOY / "wizard/uninstall").read_bytes())
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
 
     def test_prepare_rejects_missing_separator_or_empty_chinese_changelog(self):
