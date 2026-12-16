@@ -718,3 +718,25 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 142: 响度分析三挡开关
+<!-- trellis-session: v=2 fp=170ad7443591d376 -->
+
+**Date**: 2026-12-16
+**Task**: 响度分析三挡开关
+**Branch**: `main`
+
+### Summary
+
+响度分析增加全库/播放时/关闭三挡（迁移 0188，默认全库）；概览进度在响度非全库时只算声音，都不跑全库显示已关闭；设置页改为音频分析组；后端、前端测试与样本由 Codex 子代理完成
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `69e18b74` | feat(analysis): 响度分析可设为全库、播放时、关闭三挡 |
+
+### Status
+
+[OK] **Completed**
