@@ -18,7 +18,7 @@ import (
 
 func workerTestSettings(workers int, sonic bool) *AnalysisSettings {
 	settings := NewAnalysisSettings(nil, AnalysisDeployment{SonicAllowed: true, SonicReady: sonic, LoudnessAvailable: true, WorkersFromEnv: workers})
-	settings.current = settings.view(sonic, false, workers)
+	settings.current = settings.view(sonic, false, workers, loudnessLibrary)
 	return settings
 }
 
@@ -70,7 +70,7 @@ func TestAnalysisWorkerPersistsFailureAndContinuesToNextCandidate(t *testing.T) 
 	fixture := newPlaybackFixture(t)
 	fixture.insertPlayableFLAC(t, "first.flac")
 	fixture.insertPlayableFLAC(t, "second.flac")
-	candidates, err := catalog.NewStore(fixture.database).ListAnalysisCandidates(context.Background(), analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	candidates, err := catalog.NewStore(fixture.database).ListAnalysisCandidates(context.Background(), analysis.Version, 10, catalog.AnalysisCandidateFilter{Loudness: true})
 	if err != nil || len(candidates) != 2 {
 		t.Fatalf("candidates = %d, err=%v", len(candidates), err)
 	}
@@ -146,7 +146,7 @@ func TestAnalysisWorkerPrioritizesPendingQueueTracks(t *testing.T) {
 	}
 	store := catalog.NewStore(fixture.database)
 	ctx := t.Context()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{Loudness: true})
 	if err != nil || len(candidates) != 5 {
 		t.Fatalf("初始候选数 = %d，错误 %v，期望 5", len(candidates), err)
 	}
@@ -208,7 +208,7 @@ func TestAnalysisWorkerAnalyzesOnlyPriorityTracksDuringScan(t *testing.T) {
 	if calls := analyzer.calls.Load(); calls != 2 {
 		t.Fatalf("扫描期间分析了 %d 首，期望只分析两首优先曲目", calls)
 	}
-	candidates, err := catalog.NewStore(fixture.database).ListAnalysisCandidates(t.Context(), analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	candidates, err := catalog.NewStore(fixture.database).ListAnalysisCandidates(t.Context(), analysis.Version, 10, catalog.AnalysisCandidateFilter{Loudness: true})
 	if err != nil || len(candidates) != 1 || candidates[0].TrackID != ordinary {
 		t.Fatalf("扫描结束前的待分析曲目 = %+v，错误 %v，期望只剩普通曲目", candidates, err)
 	}

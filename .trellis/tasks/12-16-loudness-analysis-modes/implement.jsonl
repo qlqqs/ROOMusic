@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "分析表、工作者、进度与设置接口合同"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移写法"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "接口错误码与文案"}
+{"file": ".trellis/spec/backend/i18n-contracts.md", "reason": "后端中英提示"}

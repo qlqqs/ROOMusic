@@ -59,6 +59,8 @@ export function queueStateText(queue: BackgroundQueueDTO): string {
     curation_off: m.curationOff,
     layer_off: m.layerOff,
     sonic_off: m.layerOff,
+    loudness_playback: m.loudnessPlayback,
+    loudness_off: m.layerOff,
     source_off: m.sourceOff,
     key_missing: m.keyMissing,
     enabler_unavailable: m.stateStopped,

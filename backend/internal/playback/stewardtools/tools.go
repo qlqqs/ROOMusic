@@ -68,7 +68,7 @@ func StewardTools(service *playback.Service, store *catalog.Store, progress play
 				}
 				return json.Marshal(map[string]any{"track_id": p.TrackID, "format": format, "sample_rate": source.SampleRate, "bit_depth": source.BitDepth, "channels": source.Channels, "duration_seconds": duration, "size_bytes": source.Size, "source_check": status, "analysis_status": loudness.Status, "analysis": audioAnalysis, "album": loudness.Album})
 			}},
-		{Name: "get_analysis_progress", Description: "查看音频分析进度。顶层是响度与相似向量合并后的总数、完成数、失败数与工作状态；sonic 是相似向量单项计数，state 为 unavailable 表示相似分析未运行。", MinRole: tool.RoleAdmin, Scope: tool.ScopeRead, Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{}}`), Output: json.RawMessage(`{"type":"object"}`), Handler: func(ctx context.Context, _ tool.Caller, _ json.RawMessage) (json.RawMessage, error) {
+		{Name: "get_analysis_progress", Description: "查看音频分析进度。响度全库分析时，顶层统计响度和已开启的声音分析的总数、完成数、失败数与工作状态。响度不做全库分析时，顶层只统计已开启的声音分析，顶层 state 为 off 表示两项都没有全库分析。sonic 是声音分析单项计数，sonic.state 为 unavailable 表示声音分析未运行。", MinRole: tool.RoleAdmin, Scope: tool.ScopeRead, Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{}}`), Output: json.RawMessage(`{"type":"object"}`), Handler: func(ctx context.Context, _ tool.Caller, _ json.RawMessage) (json.RawMessage, error) {
 			out, err := progress.LoadProgress(ctx)
 			if err != nil {
 				return nil, failure(err)

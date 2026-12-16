@@ -90,7 +90,7 @@ describe("自动整理设置：入口与权限", () => {
     await user.click(within(nav).getByRole("link", { name: "后台处理" }));
     expect(await heading("后台处理")).toBeTruthy();
     expect(history.location.href).toBe("/settings/background");
-    for (const name of ["自动整理", "模型整理", "声音分析", "每日推荐", "队列"]) expect(await group(name)).toBeTruthy();
+    for (const name of ["自动整理", "模型整理", "音频分析", "每日推荐", "队列"]) expect(await group(name)).toBeTruthy();
     const sources = within(await group("自动整理"));
     expect(await sources.findByText("4 个来源已开启")).toBeTruthy();
     expect((await sources.findByRole("link", { name: "管理外部来源" })).getAttribute("href")).toBe("/settings/library?tab=sources");

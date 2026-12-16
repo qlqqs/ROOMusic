@@ -8,7 +8,12 @@ import (
 	"sync"
 )
 
-const MaxAnalysisWorkers = 16
+const (
+	MaxAnalysisWorkers = 16
+	loudnessLibrary    = "library"
+	loudnessPlayback   = "playback"
+	loudnessOff        = "off"
+)
 
 var (
 	ErrAnalysisSettingsInput = errors.New("invalid audio analysis settings")
@@ -28,11 +33,13 @@ type AudioAnalysisSettings struct {
 	SonicPaused       bool   `json:"sonic_paused"`
 	Workers           int    `json:"workers"`
 	LoudnessAvailable bool   `json:"loudness_available"`
+	LoudnessMode      string `json:"loudness_mode"`
 }
 
 type AnalysisSettingsUpdate struct {
 	SonicEnabled, SonicPaused *bool
 	Workers                   *int
+	LoudnessMode              *string
 }
 
 // AnalysisSettings 在单行设置提交后发布新状态。写请求串行，分析期间读取设置不需要数据库连接。
@@ -51,11 +58,11 @@ type AnalysisSettings struct {
 func NewAnalysisSettings(db *sql.DB, deployment AnalysisDeployment) *AnalysisSettings {
 	deployment.WorkersFromEnv = max(1, deployment.WorkersFromEnv)
 	s := &AnalysisSettings{db: db, deployment: deployment, changed: make(chan struct{})}
-	s.current = s.view(false, false, deployment.WorkersFromEnv)
+	s.current = s.view(false, false, deployment.WorkersFromEnv, loudnessLibrary)
 	return s
 }
 
-func (s *AnalysisSettings) view(enabled, paused bool, workers int) AudioAnalysisSettings {
+func (s *AnalysisSettings) view(enabled, paused bool, workers int, loudnessMode string) AudioAnalysisSettings {
 	status := "disabled"
 	switch {
 	case !s.deployment.SonicAllowed:
@@ -65,19 +72,23 @@ func (s *AnalysisSettings) view(enabled, paused bool, workers int) AudioAnalysis
 	case enabled:
 		status = "enabled"
 	}
-	return AudioAnalysisSettings{SonicStatus: status, SonicPaused: status == "enabled" && paused, Workers: workers, LoudnessAvailable: s.deployment.LoudnessAvailable}
+	return AudioAnalysisSettings{
+		SonicStatus: status, SonicPaused: status == "enabled" && paused, Workers: workers,
+		LoudnessAvailable: s.deployment.LoudnessAvailable, LoudnessMode: loudnessMode,
+	}
 }
 
 // Load 在启动工作者和监听请求前载入迁移创建的单行。
 func (s *AnalysisSettings) Load(ctx context.Context) error {
 	var enabled, paused bool
 	var workers int
-	err := s.db.QueryRowContext(ctx, `SELECT sonic_enabled, sonic_paused, COALESCE(workers, $1::integer)
- FROM audio_analysis_settings WHERE id=1`, s.deployment.WorkersFromEnv).Scan(&enabled, &paused, &workers)
+	var loudnessMode string
+	err := s.db.QueryRowContext(ctx, `SELECT sonic_enabled, sonic_paused, COALESCE(workers, $1::integer), loudness_mode
+ FROM audio_analysis_settings WHERE id=1`, s.deployment.WorkersFromEnv).Scan(&enabled, &paused, &workers, &loudnessMode)
 	if err != nil {
 		return fmt.Errorf("load audio analysis settings: %w", err)
 	}
-	s.current = s.view(enabled, paused, workers)
+	s.current = s.view(enabled, paused, workers, loudnessMode)
 	return nil
 }
 
@@ -96,16 +107,21 @@ func (s *AnalysisSettings) Update(ctx context.Context, patch AnalysisSettingsUpd
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
 	before := s.Settings()
-	if patch.SonicEnabled == nil && patch.SonicPaused == nil && patch.Workers == nil {
+	if patch == (AnalysisSettingsUpdate{}) {
 		return before, ErrAnalysisSettingsInput
 	}
-	if patch.Workers != nil {
-		if *patch.Workers < 1 || *patch.Workers > MaxAnalysisWorkers {
+	if patch.Workers != nil && (*patch.Workers < 1 || *patch.Workers > MaxAnalysisWorkers) {
+		return before, ErrAnalysisSettingsInput
+	}
+	if patch.LoudnessMode != nil {
+		switch *patch.LoudnessMode {
+		case loudnessLibrary, loudnessPlayback, loudnessOff:
+		default:
 			return before, ErrAnalysisSettingsInput
 		}
-		if !before.LoudnessAvailable {
-			return before, ErrLoudnessUnavailable
-		}
+	}
+	if !before.LoudnessAvailable && (patch.Workers != nil || patch.LoudnessMode != nil) {
+		return before, ErrLoudnessUnavailable
 	}
 	enabled := before.SonicStatus == "enabled"
 	pauseUpdate := patch.SonicPaused
@@ -124,22 +140,26 @@ func (s *AnalysisSettings) Update(ctx context.Context, patch AnalysisSettingsUpd
 	}
 	var storedEnabled, storedPaused bool
 	var workers int
+	var loudnessMode string
 	err := s.db.QueryRowContext(ctx, `UPDATE audio_analysis_settings
- SET sonic_enabled=COALESCE($1,sonic_enabled), sonic_paused=COALESCE($2,sonic_paused), workers=COALESCE($3,workers)
- WHERE id=1 RETURNING sonic_enabled,sonic_paused,COALESCE(workers,$4::integer)`,
-		patch.SonicEnabled, pauseUpdate, patch.Workers, s.deployment.WorkersFromEnv).Scan(&storedEnabled, &storedPaused, &workers)
+ SET sonic_enabled=COALESCE($1,sonic_enabled), sonic_paused=COALESCE($2,sonic_paused),
+ workers=COALESCE($3,workers), loudness_mode=COALESCE($4,loudness_mode)
+ WHERE id=1 RETURNING sonic_enabled,sonic_paused,COALESCE(workers,$5::integer),loudness_mode`,
+		patch.SonicEnabled, pauseUpdate, patch.Workers, patch.LoudnessMode, s.deployment.WorkersFromEnv).
+		Scan(&storedEnabled, &storedPaused, &workers, &loudnessMode)
 	if err != nil {
 		return before, err
 	}
-	after := s.view(storedEnabled, storedPaused, workers)
+	after := s.view(storedEnabled, storedPaused, workers, loudnessMode)
 	if before != after {
+		sonicChanged := before.SonicStatus != after.SonicStatus || before.SonicPaused != after.SonicPaused
 		s.mu.Lock()
 		s.current = after
-		if before.SonicStatus != after.SonicStatus || before.SonicPaused != after.SonicPaused {
+		if sonicChanged || before.LoudnessMode != after.LoudnessMode {
 			s.modeVersion++
-			if s.onModeChange != nil {
-				s.onModeChange(after)
-			}
+		}
+		if sonicChanged && s.onModeChange != nil {
+			s.onModeChange(after)
 		}
 		close(s.changed)
 		s.changed = make(chan struct{})

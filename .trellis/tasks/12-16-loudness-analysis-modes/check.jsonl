@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "核对挡位、进度口径与样本"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返与集成测试要求"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量门槛"}
+{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端契约测试与验证层"}

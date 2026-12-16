@@ -178,6 +178,12 @@ func modelQueue(id string, settings curation.Settings, model curation.ModelProgr
 func analysisQueue(id string, counts playback.AnalysisCounts, eta *int64) backgroundQueue {
 	row := backgroundQueue{ID: id, Remaining: counts.Total - counts.Analyzed - counts.Failed}
 	switch counts.State {
+	case "off":
+		reason := "loudness_off"
+		if counts.LoudnessMode == "playback" {
+			reason = "loudness_playback"
+		}
+		row.block("disabled", reason, nil)
 	case "unavailable":
 		reason := "source_off"
 		if id == "sonic" {

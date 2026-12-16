@@ -91,7 +91,7 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 		check(response, want)
 		samples.record("audio-analysis/"+name, response, 200)
 	}
-	want := playback.AudioAnalysisSettings{SonicStatus: "disabled", Workers: 4, LoudnessAvailable: true}
+	want := playback.AudioAnalysisSettings{SonicStatus: "disabled", Workers: 4, LoudnessAvailable: true, LoudnessMode: "library"}
 	record("settings-from-env", request("GET", nil, &admin), want)
 	for _, method := range []string{"GET", "PUT"} {
 		requireAPIError(t, request(method, map[string]any{"workers": 3}, &member), 403, "forbidden")
@@ -111,12 +111,31 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 		{"null", `{"workers":null}`, "invalid_json"},
 		{"zero", `{"workers":0}`, "invalid_input"},
 		{"too-many", `{"workers":17}`, "invalid_input"},
+		{"loudness-mode-invalid", `{"loudness_mode":"always"}`, "invalid_input"},
+		{"loudness-mode-type", `{"loudness_mode":true}`, "invalid_json"},
+		{"loudness-mode-null", `{"loudness_mode":null}`, "invalid_json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requireAPIError(t, request("PUT", json.RawMessage(tc.body), &admin), 400, tc.code)
 		})
 	}
 	check(request("GET", nil, &admin), want)
+	for _, mode := range []string{"playback", "off", "library"} {
+		want.LoudnessMode = mode
+		response := request("PUT", map[string]string{"loudness_mode": mode}, &admin)
+		if mode == "off" {
+			record("settings-loudness-off", response, want)
+		} else {
+			check(response, want)
+		}
+		check(request("GET", nil, &admin), want)
+		reloaded := playback.NewAnalysisSettings(app.database, playback.AnalysisDeployment{
+			SonicAllowed: true, SonicReady: true, LoudnessAvailable: true, WorkersFromEnv: 4,
+		})
+		if err := reloaded.Load(t.Context()); err != nil || reloaded.Settings() != want {
+			t.Fatalf("重新载入响度挡位 %s 后设置 = %+v，错误 %v，期望 %+v", mode, reloaded.Settings(), err, want)
+		}
+	}
 	response := request("PUT", map[string]any{"sonic_paused": true}, &admin)
 	requireAPIError(t, response, 409, "sonic_disabled")
 	samples.record("audio-analysis/settings-error-sonic-disabled", response, 409)
@@ -154,7 +173,7 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 	library.addTrack(t, app, playbackTrackSpec{relative: "pending.flac", content: flacBytes(1234)})
 	testsupport.RefreshFieldLayers(t, app.database)
 	store := catalog.NewStore(app.database)
-	candidates, err := store.ListAnalysisCandidates(t.Context(), analysis.Version, 10, catalog.AnalysisCandidateFilter{Model: sonic.Model, TagsVersion: sonic.TagsVersion})
+	candidates, err := store.ListAnalysisCandidates(t.Context(), analysis.Version, 10, catalog.AnalysisCandidateFilter{Loudness: true, Model: sonic.Model, TagsVersion: sonic.TagsVersion})
 	if err != nil || len(candidates) != 2 {
 		t.Fatalf("合成候选数 = %d，错误 %v", len(candidates), err)
 	}
@@ -196,6 +215,19 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 	record("settings-disabled", request("PUT", map[string]bool{"sonic_enabled": false}, &admin), want)
 	requireAPIError(t, similarRequest(), 503, "sonic_unavailable")
 	assertRecommend(false)
+	want.LoudnessMode = "off"
+	check(request("PUT", map[string]string{"loudness_mode": "off"}, &admin), want)
+	progress = app.request(t, "GET", audioAnalysisProgressURL, nil, &member, nil)
+	if err := json.Unmarshal(progress.Body.Bytes(), &counts); err != nil || progress.Code != 200 ||
+		counts != (playback.AnalysisProgress{
+			AnalysisCounts: playback.AnalysisCounts{Total: 2, Analyzed: 2, State: "off"},
+			Sonic:          playback.SonicAnalysisCounts{AnalysisCounts: playback.AnalysisCounts{Total: 2, Analyzed: 1, State: "unavailable"}},
+		}) {
+		t.Fatalf("关闭响度后的进度 HTTP %d %s，错误 %v", progress.Code, progress.Body, err)
+	}
+	samples.record("audio-analysis/progress-off", progress, 200)
+	want.LoudnessMode = "library"
+	check(request("PUT", map[string]string{"loudness_mode": "library"}, &admin), want)
 	want.SonicStatus = "enabled"
 	check(request("PUT", map[string]bool{"sonic_enabled": true}, &admin), want)
 	assertRecommend(true)
@@ -219,7 +251,7 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 				t.Fatalf("音频设置响应 Cache-Control = %q，期望 no-store", got)
 			}
 			record("settings-"+tc.name, response, playback.AudioAnalysisSettings{
-				SonicStatus: tc.name, Workers: 1, LoudnessAvailable: true,
+				SonicStatus: tc.name, Workers: 1, LoudnessAvailable: true, LoudnessMode: "library",
 			})
 			response = instance.request(t, "PUT", audioAnalysisSettingsURL, map[string]bool{"sonic_enabled": true},
 				&user, map[string]string{"X-Request-ID": sampleRequestID})
@@ -230,5 +262,17 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 			samples.record("audio-analysis/settings-error-"+tc.name, response, 409)
 		})
 	}
+	t.Run("loudness-unavailable", func(t *testing.T) {
+		instance := newAudioAnalysisAPIApp(t, nil, false, "", 1)
+		user := instance.createUser(t, "admin")
+		samples.forbid(user.token)
+		want := playback.AudioAnalysisSettings{SonicStatus: "deployment_off", Workers: 1, LoudnessMode: "library"}
+		check(instance.request(t, "GET", audioAnalysisSettingsURL, nil, &user, nil), want)
+		response := instance.request(t, "PUT", audioAnalysisSettingsURL, map[string]string{"loudness_mode": "off"},
+			&user, map[string]string{"X-Request-ID": sampleRequestID})
+		requireAPIError(t, response, 409, "loudness_unavailable")
+		samples.record("audio-analysis/settings-error-loudness-unavailable", response, 409)
+		check(instance.request(t, "GET", audioAnalysisSettingsURL, nil, &user, nil), want)
+	})
 	samples.finish()
 }

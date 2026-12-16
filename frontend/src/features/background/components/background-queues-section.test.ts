@@ -10,6 +10,8 @@ const cases = [
   ["release", "disabled", "curation_off", "自动整理未开启"],
   ["correction", "disabled", "layer_off", "已关闭"],
   ["sonic", "disabled", "sonic_off", "已关闭"],
+  ["loudness", "disabled", "loudness_off", "已关闭"],
+  ["loudness", "disabled", "loudness_playback", "只分析要播放的曲目"],
   ["lyrics", "disabled", "source_off", "来源未开启"],
   ["sonic", "disabled", "source_off", "不可用"],
   ["loudness", "disabled", "source_off", "不可用"],

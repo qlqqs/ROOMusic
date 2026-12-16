@@ -1,0 +1,10 @@
+{
+  "body": {
+    "error": {
+      "code": "loudness_unavailable",
+      "message": "响度分析不可用，无法调整响度分析挡位或同时分析首数。"
+    },
+    "request_id": "sample-request"
+  },
+  "status": 409
+}

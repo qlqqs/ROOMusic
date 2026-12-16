@@ -81,6 +81,7 @@ type TrackAnalysisResponse struct {
 type AnalysisCandidateFilter struct {
 	Only        []string
 	Exclude     []string
+	Loudness    bool
 	Model       string
 	TagsVersion int16
 }
@@ -91,7 +92,7 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
  SELECT t.id,t.source_root_id,lr.path,t.relative_path,t.source_kind,
  t.content_fingerprint,t.source_size,t.source_modified_at,t.cue_parent_relative_path,t.cue_index_frames,t.cue_end_frames,
  m.release_id,t.disc_number,t.position,COALESCE(a.status='done',false) AS has_loudness,
- (a.analyzer_version IS DISTINCT FROM $1 OR ` + analysisRetrySQL("a") + `) AS needs_loudness,
+ ($6::boolean AND (a.analyzer_version IS DISTINCT FROM $1 OR ` + analysisRetrySQL("a") + `)) AS needs_loudness,
  ($4::text <> '' AND (e.track_id IS NULL OR (e.status='done' AND e.tags_version IS DISTINCT FROM $5) OR ` + analysisRetrySQL("e") + `)) AS needs_embedding
  FROM tracks t JOIN media m ON m.id=t.medium_id JOIN library_roots lr ON lr.id=t.source_root_id
  LEFT JOIN track_analyses a ON a.track_id=t.id AND ` + analysisSnapshotSQL("a", "t") + `
@@ -101,9 +102,9 @@ func (s *Store) ListAnalysisCandidates(ctx context.Context, version int16, limit
  content_fingerprint,source_size,source_modified_at,cue_parent_relative_path,cue_index_frames,cue_end_frames,
  release_id::text,disc_number,position,needs_loudness,needs_embedding
  FROM candidates WHERE (needs_loudness OR needs_embedding)`
-	args := []any{version, limit, filter.Exclude, filter.Model, filter.TagsVersion}
+	args := []any{version, limit, filter.Exclude, filter.Model, filter.TagsVersion, filter.Loudness}
 	if len(filter.Only) > 0 {
-		query += ` AND id = ANY($6::text[]::uuid[]) ORDER BY array_position($6::text[], id::text)`
+		query += ` AND id = ANY($7::text[]::uuid[]) ORDER BY array_position($7::text[], id::text)`
 		args = append(args, filter.Only)
 	} else {
 		query += ` ORDER BY (needs_loudness AND needs_embedding) DESC,has_loudness,
@@ -193,15 +194,15 @@ func analysisRetrySQL(alias string) string {
 }
 
 // NextAnalysisRetry 在队列耗尽时取仍在库且快照有效的失败项的最早重试时间。
-func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, model string) (sql.NullTime, error) {
+func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, filter AnalysisCandidateFilter) (sql.NullTime, error) {
 	var next sql.NullTime
 	err := s.database.QueryRowContext(ctx, `SELECT min(f.analyzed_at)+interval '24 hours' FROM (
  SELECT a.analyzed_at FROM track_analyses a JOIN tracks t ON t.id=a.track_id AND `+analysisSnapshotSQL("a", "t")+`
  JOIN library_roots lr ON lr.id=t.source_root_id WHERE `+analysisEligibleSQL+`
- AND a.analyzer_version=$1 AND a.status='failed' AND a.attempts<3
+ AND $3::boolean AND a.analyzer_version=$1 AND a.status='failed' AND a.attempts<3
  UNION ALL SELECT e.analyzed_at FROM track_embeddings e JOIN tracks t ON t.id=e.track_id AND `+analysisSnapshotSQL("e", "t")+`
  JOIN library_roots lr ON lr.id=t.source_root_id WHERE `+analysisEligibleSQL+`
- AND e.model=$2 AND e.status='failed' AND e.attempts<3) f`, version, model).Scan(&next)
+ AND e.model=$2 AND e.status='failed' AND e.attempts<3) f`, version, filter.Model, filter.Loudness).Scan(&next)
 	return next, err
 }
 

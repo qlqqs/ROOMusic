@@ -9,7 +9,10 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/model"
+	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 )
+
+const backgroundLoudnessSamples = "background-loudness"
 
 func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	f := newSchedulerFixture(t, WithCurationModel(false, model.Options{Now: newProgramClock().options().Now}))
@@ -109,5 +112,47 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	requireBackgroundState(t, read("")["correction"], "paused", "curation_paused")
 	mustExec(t, f.application, `UPDATE curation_settings SET enabled_by=$1 WHERE id=1`, listener.id)
 	requireBackgroundState(t, read("enabler-unavailable")["correction"], "stopped", "enabler_unavailable")
+	samples.finish()
+}
+
+func TestPostgreSQLBackgroundQueuesLoudnessModesAPISamples(t *testing.T) {
+	analyzer, err := analysis.Open(t.Context(), requireTestFFmpeg(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newAudioAnalysisAPIApp(t, analyzer, false, "", 1)
+	admin := app.createUser(t, "admin")
+	samples := newAPISampleRecorder(t, app)
+	samples.scope = backgroundLoudnessSamples
+	samples.forbid(admin.token)
+
+	for _, mode := range []string{"off", "playback"} {
+		t.Run(mode, func(t *testing.T) {
+			updated := app.request(t, http.MethodPut, audioAnalysisSettingsURL, map[string]string{"loudness_mode": mode}, &admin, nil)
+			if updated.Code != http.StatusOK {
+				t.Fatalf("设置响度挡位 HTTP %d：%s", updated.Code, updated.Body)
+			}
+			if mode == "off" {
+				library := createPlaybackLibrary(t, app)
+				library.addTrack(t, app, playbackTrackSpec{relative: "pending.flac", content: flacBytes(1234)})
+			}
+			response := app.request(t, http.MethodGet, "/api/v1/admin/background/queues", nil, &admin, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("读取后台队列 HTTP %d：%s", response.Code, response.Body)
+			}
+			var body struct{ Items []backgroundQueue }
+			requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+			index := slices.IndexFunc(body.Items, func(row backgroundQueue) bool { return row.ID == "loudness" })
+			if index < 0 {
+				t.Fatal("后台队列缺少响度行")
+			}
+			row := body.Items[index]
+			requireBackgroundState(t, row, "disabled", "loudness_"+mode)
+			if row.Remaining != 1 || row.ETASeconds != nil || row.RetryAt != nil {
+				t.Fatalf("响度队列 = %+v，期望 1 首待分析，预估与重试时间为 null", row)
+			}
+			samples.record("background/queues-loudness-"+mode, response, http.StatusOK)
+		})
+	}
 	samples.finish()
 }

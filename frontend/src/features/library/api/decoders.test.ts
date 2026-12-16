@@ -5,6 +5,7 @@ import { withValue, without } from "../../../test/mutate";
 import {
   decodeActiveScan,
   decodeAnalysisProgress,
+  decodeAudioAnalysisSettings,
   decodeDiagnosticsPage,
   decodeFolderListing,
   decodeRootChanged,
@@ -282,6 +283,10 @@ describe("decodeAnalysisProgress", () => {
     expect(progress.sonic).toMatchObject({ state: "paused", remaining_seconds: null });
   });
 
+  it("保留音频分析进度的关闭状态", () => {
+    expect(decodeAnalysisProgress(sampleBody("audio-analysis/progress-off")).state).toBe("off");
+  });
+
   const running = sampleBody("audio-analysis/progress-running-eta");
 
   it("保留声音分析的剩余秒数", () => {
@@ -296,5 +301,25 @@ describe("decodeAnalysisProgress", () => {
     ["声音分析状态未知", withValue(running, ["sonic", "state"], "done")],
   ])("拒绝：%s", (_name, input) => {
     expect(() => decodeAnalysisProgress(input)).toThrow(d.DecodeError);
+  });
+});
+
+describe("decodeAudioAnalysisSettings", () => {
+  const enabled = sampleBody("audio-analysis/settings-enabled");
+
+  it.each([
+    ["library", enabled],
+    ["playback", withValue(enabled, ["loudness_mode"], "playback")],
+    ["off", sampleBody("audio-analysis/settings-loudness-off")],
+  ])("保留响度挡位 %s", (expected, input) => {
+    expect(decodeAudioAnalysisSettings(input).loudness_mode).toBe(expected);
+  });
+
+  it.each([
+    ["缺少响度挡位", without(enabled, ["loudness_mode"])],
+    ["响度挡位不是字符串", withValue(enabled, ["loudness_mode"], true)],
+    ["响度挡位未知", withValue(enabled, ["loudness_mode"], "auto")],
+  ])("拒绝：%s", (_name, input) => {
+    expect(() => decodeAudioAnalysisSettings(input)).toThrow(d.DecodeError);
   });
 });

@@ -1074,7 +1074,7 @@ func recordAudioAnalysisSamples(t *testing.T, application *integrationTestApplic
 			t.Fatalf("restore root after isolated analysis scan: HTTP %d: %s", response.Code, response.Body.String())
 		}
 	}
-	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 1000, catalog.AnalysisCandidateFilter{})
+	candidates, err := store.ListAnalysisCandidates(context.Background(), analysis.Version, 1000, catalog.AnalysisCandidateFilter{Loudness: true})
 	if err != nil {
 		t.Fatalf("list audio-analysis sample candidates: %v", err)
 	}
@@ -1953,8 +1953,11 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if name == "audio-analysis/progress.json" || name == "audio-analysis/progress-running-eta.json" {
 		return recorder.scope == audioAnalysisProgressSamples
 	}
-	if strings.HasPrefix(name, "audio-analysis/settings-") || name == "audio-analysis/progress-paused.json" {
+	if strings.HasPrefix(name, "audio-analysis/settings-") || name == "audio-analysis/progress-paused.json" || name == "audio-analysis/progress-off.json" {
 		return recorder.scope == audioAnalysisSamples
+	}
+	if strings.HasPrefix(name, "background/queues-loudness-") {
+		return recorder.scope == backgroundLoudnessSamples
 	}
 	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background", "tag-writeback"} {
 		if strings.HasPrefix(name, scope+"/") {
@@ -2045,7 +2048,7 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 
 // 两套独立样本加入后，比较和重写都必须使用相同的所有权边界。
 func TestAPISampleRecorderOwnership(t *testing.T) {
-	for _, name := range []string{"audio-analysis/settings-enabled.json", "audio-analysis/settings-error-sonic-disabled.json", "audio-analysis/progress-paused.json"} {
+	for _, name := range []string{"audio-analysis/settings-enabled.json", "audio-analysis/settings-error-sonic-disabled.json", "audio-analysis/progress-paused.json", "audio-analysis/progress-off.json"} {
 		if !(&apiSampleRecorder{scope: audioAnalysisSamples}).ownsSample(name) || (&apiSampleRecorder{}).ownsSample(name) {
 			t.Errorf("音频分析设置样本的所有权错误：%s", name)
 		}

@@ -66,12 +66,14 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 ## 3. 工作者
 
 - 一个派发协程加 16 个执行协程，派发按当前有效首数 N（见[运行时设置](#运行时设置)）限制在途曲目数；调大立即多派，调小时在途曲目做完、不再补位。每个执行协程一次一首，同一曲目不会同时分析两次；两首之间没有固定休息（2026-12-09 起）。
-- 候选是否带向量过滤取当时的设置：声音分析开启且未暂停时全库候选带 `Model`；暂停时全库候选只派响度，播放区队列与显式优先的曲目仍带 `Model`。设置的开关或暂停变化时丢弃缓存候选页、清除 `exhausted` 与重试期限并唤醒派发。
+- 响度和声音独立选取。响度 `library` 分析全库，`playback` 只分析播放队列与显式优先曲目，`off` 不派新响度任务。换挡允许在途曲目做完，已有结果继续用于均衡、静音跳过、波形和 Subsonic 增益。
+- 声音开启时优先候选带 `Model`，未暂停时全库候选也带。响度挡位、声音开关或暂停变化时递增 `modeVersion`，唤醒派发并清空缓存候选页、`exhausted` 和重试期限。仅换响度挡位不取消向量任务，也不唤醒每日推荐。
 - 每首的向量分析用可单独取消的子上下文登记。暂停时取消非优先来源的在途向量分析，关闭开关时取消全部；被取消的不写库、不记失败、不进数据库退避，之后重新挑到。开始向量分析前再核对一次开关与暂停。
 - 优先曲目：每派一首之前，经 app 注入的 `upcoming func() []string`（`zones.(*Service).UpcomingTrackIDs(10)`）取所有正在播放的播放区的当前曲目及其后最多 9 首
   （顺序取后续、循环全部回绕不重复、单曲循环只取当前、随机按 `Bag` 顺序；跨区去重），其中仍待分析的按队列顺序先派。`playback` 不导入 `zones`。
 - 显式优先队列由 `AnalysisWorker.Prioritize(trackIDs ...string)` 接收相似查询的起点，位于播放队列优先级之后、全库之前。内存中忽略空 ID、按加入次序去重，最多保留 50 首，满时移除最早加入项。新请求唤醒派发，分析完成或显式查询判定已无候选时移除对应 ID。
-- 候选查询 `ListAnalysisCandidates(ctx, version, limit, AnalysisCandidateFilter{Only, Exclude, Model, TagsVersion})`。 `Only` 按传入顺序取候选，`Exclude` 排除在途曲目，`Model` 为空时只派响度。全库查询先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
+- `ListAnalysisCandidates(ctx, version, limit, filter)` 与 `NextAnalysisRetry(ctx, version, filter)` 共用 `AnalysisCandidateFilter`。仅 `Loudness=true` 时选响度缺项并计算响度重试，`Model` 非空时按模型和 `TagsVersion` 选声音缺项。全库两项都不派时直接 `idle`，不查扫描状态或全库候选。
+- `Only` 按传入顺序取候选，`Exclude` 排除在途曲目。全库先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
 - 每次只执行本首所缺的分析。两项均缺时先做响度，再重新安全打开来源做向量。两项共用 CUE 起止定位、DSD 解码路径和同一个并发槽位。
 - 派发前查“扫描在运行”：在运行时只派优先曲目，没有优先曲目进入 `waiting_for_scan`，每 30 秒再查（正在跑的让它跑完）。
 - 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）；任一首分析完成会提前唤醒派发。数据库或读取扫描状态失败：记日志，派发暂停 1 分钟，已在跑的各自跑完。
@@ -161,19 +163,22 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | 字段 | 统计口径 |
 | --- | --- |
 | 两层 `total` | 同一批曲目，须 present、目录 active、有扫描大小与修改时间 |
-| 顶层 `analyzed`、`failed`，向量可用时 | 响度和向量均为 `done` 才计 `analyzed`。两项都已结束且至少一项为计数意义上的终态失败才计 `failed` |
-| 顶层 `analyzed`、`failed`，`sonic.state=unavailable` 时 | 按响度单项的完成与失败计数 |
+| 顶层，`library` | 声音关闭或不可用时只计响度。声音开启（含暂停）时两项均完成才计 `analyzed`，两项都已结束且至少一项终态失败才计 `failed` |
+| 顶层，`playback` 或 `off` | 声音开启时取 `sonic` 单项计数与状态（含 `paused`）。声音关闭或不可用时保留响度单项计数，`state=off` |
+| 顶层，部署不可用 | 按响度单项计数，`state=unavailable`，优先于挡位判断 |
 | `sonic.analyzed`、`sonic.failed` | 声音分析的单项完成与失败计数。当前模型的成功行须同时有当前 `tags_version` 才计完成。失败按当前模型和失败重试判定计数。功能不可用时仍返回已存结果对应的计数 |
-| 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。未装配工作者时为 `unavailable`。声音分析暂停、没有分析在运行、响度已全部结束而向量仍有剩余时为 `paused` |
-| `sonic.state` | `sonic_status=enabled` 时与顶层相同；暂停且没有优先曲目在做向量分析时为 `paused`；其他情况为 `unavailable` |
+| `library` 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。声音暂停、没有分析在运行、响度已全部结束而向量仍有剩余时为 `paused` |
+| `sonic.state` | 声音开启时取工作者状态，暂停且没有优先曲目在做向量分析时为 `paused`。声音关闭或不可用时为 `unavailable` |
 | `sonic.remaining_seconds` | 预计剩余整数秒。声音分析为 `running` 时，统计当前模型最近 60 分钟写入的成功与失败行。至少 10 行时，用剩余曲目数乘以最早一行距今的秒数，除以行数，向上取整。其他情况返回 `null` |
-| 顶层合并口径 | “向量可用”指 `sonic_status=enabled`（含暂停） |
+
+`LoadQueueProgress` 另返响度单项计数。部署不可用时为 `unavailable`，`library` 取工作者状态，其他挡位为 `off`。后台页将 `off` 映射为 `disabled`，按同一份设置中的 `playback`、`off` 分别给出 `loudness_playback`、`loudness_off`。
 
 完成和失败都要求快照相同且版本／模型为当前值。每项的计数意义上的终态失败是 `failed` 且当前不可重试，包含已达 3 次和仍在 24 小时冷却期的失败。冷却结束后，未达 3 次的行重回待办口径。
 
 ### 运行时设置
 
 2026-12-11 起，声音分析开关、暂停与同时分析首数存单行表 `audio_analysis_settings`（迁移 0182：`sonic_enabled` 默认 false，迁移时曲库已有曲目置 true；`sonic_paused` 默认 false；`workers` 可空，1–16）。
+迁移 0188 增加 `loudness_mode TEXT NOT NULL DEFAULT 'library'`，CHECK 仅允许 `library`、`playback`、`off`。新建与升级均默认全库分析，下行只删该列。三挡共用 `workers`。
 `playback.AnalysisSettings` 在启动自检后载入，写请求串行，数据库提交后发布新状态并唤醒工作者；`sonic_status` 变化时唤醒每日推荐调度。
 
 | `sonic_status` | 条件 |
@@ -184,21 +189,22 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 `similar.Service` 由 app 注入 `AnalysisSettings.SonicAvailable`（`sonic_status=enabled`），相似、多种子相似、每日推荐、管家按声音选曲与自动续播都据此判断；暂停不影响可用性。有效首数为 `workers`，为空时取 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`。
 
-**`GET/PUT /api/v1/admin/audio-analysis/settings`**（管理员；PUT 要求同源；`Cache-Control: no-store`）返回 `{sonic_status, sonic_paused, workers, loudness_available}`。PUT 是 JSON 对象，`sonic_enabled`、`sonic_paused`（布尔）与 `workers`（1–16 整数）可选但至少一个。
+**`GET/PUT /api/v1/admin/audio-analysis/settings`**（管理员，PUT 要求同源，`Cache-Control: no-store`）返回 `{sonic_status, sonic_paused, workers, loudness_available, loudness_mode}`。PUT 至少指定 `sonic_enabled`、`sonic_paused`（布尔）、`workers`（1–16 整数）、`loudness_mode`（字符串）中的一项，如 `{"loudness_mode":"playback"}`。
 
 | 情况 | 结果 |
 | --- | --- |
 | 未知键、`null`、类型错误 | 400 `invalid_json` |
-| 空对象、`workers` 越界 | 400 `invalid_input` |
+| 空对象、`workers` 越界、`loudness_mode` 不在三挡内 | 400 `invalid_input` |
 | 状态为 `deployment_off`/`unavailable` 时开启 | 409 `sonic_unavailable` |
 | 开关关闭（或同一请求关闭）时设 `sonic_paused` | 409 `sonic_disabled` |
-| `loudness_available=false` 时改 `workers` | 409 `loudness_unavailable` |
+| `loudness_available=false` 时改 `workers` 或 `loudness_mode` | 409 `loudness_unavailable` |
 | 写库失败 | 503 `database_unavailable` |
 
 开关状态改变时清除暂停，同一请求给了 `sonic_paused` 时以请求为准。两个路由在管家接口工具排除表中。关闭声音分析不改 `daily_mix_enabled`，见[每日推荐合同](./recommendation-contracts.md)。
 
 ## 7. 样本与测试
 
+- 响度挡位须验证重载保持、非法值与部署不可用、换挡后候选和重试期限失效、优先与全库派发、关闭响度时声音照常分析，以及顶层进度和队列原因。
 - 样本：`internal/app/testdata/api-samples/tracks/analysis-{done,pending,failed}.json`、`audio-analysis/progress.json`，由 `TestPostgreSQLAPIResponseSamples` 守住，前端 decoder 与 E2E 桩读同一批。
 - 单元（不需要 ffmpeg 与数据库）：`go test ./internal/playback/analysis/`（窗口峰值、首尾点、波形、摘要解析）。
 - 真实 ffmpeg：`ROOMUSIC_TEST_FFMPEG=<固定版本> go test ./internal/playback/analysis/ -run TestFFmpeg`。
@@ -215,4 +221,4 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 - 正确：扫描 80 秒、可用解码 100 秒，显示 100 秒；扫描 100.5 秒、解码 100 秒，保持 100.5 秒。
 - 基准：升级到 v2 后，快照相同的 v1 成功行仍提供波形与增益，LRA、采样峰值为 null；进度不把它计入当前版本完成数。
 - 错误：因版本变化隐藏已有成功结果，或把显示时长写回 `tracks`；正确做法是分开可用性与版本进度，经唯一视图读校正时长。
-- 向量可用且响度 `done`、向量待办时，该曲目只计入 `total`。已有一项失败且另一项待办时，顶层同样只计 `total`。把响度完成数或两项完成数相加当作整体进度会提前报告完成。
+- 两项都做全库分析时，一项已结束而另一项待办的曲目只计入 `total`。相加两项完成数会提前报告完成。仅声音做全库分析时，声音完成就计入 `analyzed`，无需等待响度。

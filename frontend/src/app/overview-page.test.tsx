@@ -281,6 +281,7 @@ describe("概览音频分析状态", () => {
     { label: "失败曲目显示无法分析数量", progress: { total: 10, analyzed: 7, failed: 2, state: "idle", sonic: sonicIdle } satisfies AnalysisProgressDTO, contains: ["已分析 7 / 10 首，2 首无法分析", "70%"], missing: ["已完成"] },
     { label: "暂停显示已暂停和已分析数", progress: sampleBody("audio-analysis/progress-paused"), contains: ["已暂停", "已分析 1 / 2 首"], missing: ["50%", "已完成"] },
     { label: "unavailable 显示未运行", progress: sampleBody("audio-analysis/progress"), contains: ["未运行"], missing: ["1 / 10", "2 首无法分析"] },
+    { label: "两项都不做全库分析时显示已关闭", progress: sampleBody("audio-analysis/progress-off"), contains: ["已关闭"], missing: ["已分析", "已完成", "未运行"] },
   ])("$label", async ({ progress, contains, missing }) => {
     const api = setup("user");
     api.on("GET", "/api/v1/audio-analysis/progress", () => jsonResponse(200, progress));

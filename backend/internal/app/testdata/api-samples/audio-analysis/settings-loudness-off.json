@@ -1,0 +1,10 @@
+{
+  "body": {
+    "loudness_available": true,
+    "loudness_mode": "off",
+    "sonic_paused": false,
+    "sonic_status": "disabled",
+    "workers": 4
+  },
+  "status": 200
+}

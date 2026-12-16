@@ -259,18 +259,31 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 		w.page, w.exhausted, w.nextRetry = nil, false, sql.NullTime{}
 		w.pageMode = mode
 	}
-	filter := catalog.AnalysisCandidateFilter{Exclude: inflight}
+	filter := catalog.AnalysisCandidateFilter{Exclude: inflight, Loudness: settings.LoudnessMode != loudnessOff}
 	if settings.SonicStatus == "enabled" {
 		filter.Model = sonic.Model
 		filter.TagsVersion = sonic.TagsVersion
 	}
+	if !filter.Loudness && filter.Model == "" {
+		return nil, "idle", nil
+	}
+	background := filter
+	background.Loudness = settings.LoudnessMode == loudnessLibrary
+	if settings.SonicPaused {
+		background.Model, background.TagsVersion = "", 0
+	}
 	if w.upcoming != nil {
 		filter.Only = w.upcoming()
 	}
-	scanning, err := w.activeScan(ctx)
-	if err != nil {
-		w.logger.ErrorContext(ctx, "读取扫描状态失败", "event", "playback.analysis.scan_state_failed", "error", err)
-		return nil, "waiting_for_scan", err
+	hasBackground := background.Loudness || background.Model != ""
+	var scanning bool
+	var err error
+	if hasBackground {
+		scanning, err = w.activeScan(ctx)
+		if err != nil {
+			w.logger.ErrorContext(ctx, "读取扫描状态失败", "event", "playback.analysis.scan_state_failed", "error", err)
+			return nil, "waiting_for_scan", err
+		}
 	}
 
 	var candidates []catalog.TrackAnalysisCandidate
@@ -282,15 +295,14 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	}
 	priority := len(candidates) > 0
 	if err == nil && !priority {
+		if !hasBackground {
+			return nil, "idle", nil
+		}
 		if scanning {
 			w.page = nil
 			return nil, "waiting_for_scan", nil
 		}
-		filter.Only = nil
-		if settings.SonicPaused {
-			filter.Model, filter.TagsVersion = "", 0
-		}
-		candidates, err = w.backgroundCandidates(ctx, filter)
+		candidates, err = w.backgroundCandidates(ctx, background)
 	}
 	if err != nil {
 		w.logger.ErrorContext(ctx, "读取待分析曲目失败", "event", "playback.analysis.catalog_failed", "error", err)
@@ -319,7 +331,7 @@ func (w *AnalysisWorker) backgroundCandidates(ctx context.Context, filter catalo
 		return nil, err
 	}
 	if len(page) == 0 && len(filter.Exclude) == 0 {
-		w.nextRetry, err = w.store.NextAnalysisRetry(ctx, version, filter.Model)
+		w.nextRetry, err = w.store.NextAnalysisRetry(ctx, version, filter)
 		if err != nil {
 			return nil, err
 		}
@@ -523,10 +535,11 @@ type SonicAnalysisCounts struct {
 }
 
 type AnalysisCounts struct {
-	Total    int64  `json:"total"`
-	Analyzed int64  `json:"analyzed"`
-	Failed   int64  `json:"failed"`
-	State    string `json:"state"`
+	Total        int64  `json:"total"`
+	Analyzed     int64  `json:"analyzed"`
+	Failed       int64  `json:"failed"`
+	State        string `json:"state"`
+	LoudnessMode string `json:"-"` // 仅响度队列使用，与进度取自同一份设置。
 }
 
 type AnalysisProgressProvider interface {
@@ -552,13 +565,17 @@ func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisPr
 
 // LoadQueueProgress 同时返回独立的响度计数，沿用同一次查询的快照。
 func (p *analysisProgressProvider) LoadQueueProgress(ctx context.Context) (AnalysisProgress, AnalysisCounts, error) {
-	state, sonicState := "unavailable", "unavailable"
-	loudnessState := "unavailable"
+	loudness := AnalysisCounts{State: "unavailable"}
+	sonicState := "unavailable"
 	if w := p.worker; w != nil {
 		settings := w.settings.Settings()
-		state = w.State()
+		state := w.State()
 		if settings.LoudnessAvailable {
-			loudnessState = state
+			loudness.State = state
+			loudness.LoudnessMode = settings.LoudnessMode
+			if settings.LoudnessMode != loudnessLibrary {
+				loudness.State = "off"
+			}
 		}
 		if settings.SonicStatus == "enabled" {
 			sonicState = state
@@ -571,18 +588,22 @@ func (p *analysisProgressProvider) LoadQueueProgress(ctx context.Context) (Analy
 	if err != nil {
 		return AnalysisProgress{}, AnalysisCounts{}, err
 	}
-	loudness := AnalysisCounts{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: loudnessState}
-	analyzed, failed := counts.Analyzed, counts.Failed
-	if sonicState != "unavailable" {
-		analyzed, failed = counts.CombinedAnalyzed, counts.CombinedFailed
-	}
-	if sonicState == "paused" && state != "running" && counts.Analyzed+counts.Failed == counts.Total && counts.SonicAnalyzed+counts.SonicFailed < counts.Total {
-		state = "paused"
+	loudness.Total, loudness.Analyzed, loudness.Failed = counts.Total, counts.Analyzed, counts.Failed
+	sonicCounts := AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState}
+	total := AnalysisCounts{Total: counts.Total, Analyzed: counts.Analyzed, Failed: counts.Failed, State: loudness.State}
+	switch {
+	case sonicState != "unavailable" && loudness.State == "off":
+		total = sonicCounts
+	case sonicState != "unavailable":
+		total.Analyzed, total.Failed = counts.CombinedAnalyzed, counts.CombinedFailed
+		if sonicState == "paused" && total.State != "running" && counts.Analyzed+counts.Failed == counts.Total && counts.SonicAnalyzed+counts.SonicFailed < counts.Total {
+			total.State = "paused"
+		}
 	}
 	return AnalysisProgress{
-		AnalysisCounts: AnalysisCounts{Total: counts.Total, Analyzed: analyzed, Failed: failed, State: state},
+		AnalysisCounts: total,
 		Sonic: SonicAnalysisCounts{
-			AnalysisCounts:   AnalysisCounts{Total: counts.Total, Analyzed: counts.SonicAnalyzed, Failed: counts.SonicFailed, State: sonicState},
+			AnalysisCounts:   sonicCounts,
 			RemainingSeconds: counts.SonicRemainingSeconds,
 		},
 	}, loudness, nil

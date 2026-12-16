@@ -44,6 +44,11 @@ func setWorkerPaused(t *testing.T, settings *AnalysisSettings, paused bool) {
 	updateWorkerSettings(t, settings, AnalysisSettingsUpdate{SonicPaused: &paused})
 }
 
+func setWorkerLoudnessMode(t *testing.T, settings *AnalysisSettings, mode string) {
+	t.Helper()
+	updateWorkerSettings(t, settings, AnalysisSettingsUpdate{LoudnessMode: &mode})
+}
+
 func waitAnalysisProgress(t *testing.T, provider AnalysisProgressProvider, want AnalysisProgress) {
 	t.Helper()
 	deadline := time.NewTimer(5 * time.Second)

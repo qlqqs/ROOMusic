@@ -1,6 +1,7 @@
 {
   "body": {
     "loudness_available": true,
+    "loudness_mode": "library",
     "sonic_paused": false,
     "sonic_status": "disabled",
     "workers": 4

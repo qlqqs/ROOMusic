@@ -65,13 +65,13 @@ func TestPostgreSQLAudioAnalysisProgressAPISamples(t *testing.T) {
 	}
 	done := catalog.TrackAnalysisResult{Status: "done", DurationMS: int32Ptr(1000), Waveform: []byte{1}}
 	addTracks(0, 9)
-	initial := listCandidates(catalog.AnalysisCandidateFilter{}, 9)
+	initial := listCandidates(catalog.AnalysisCandidateFilter{Loudness: true}, 9)
 	saveLoudness(initial[0], done)
 	saveLoudness(initial[1], catalog.TrackAnalysisResult{Status: "failed", FailureCategory: "ffmpeg_exit"})
 	samples.record("audio-analysis/progress", app.request(t, "GET", audioAnalysisProgressURL, nil, &member, nil), 200)
 
 	addTracks(9, 12)
-	filter := catalog.AnalysisCandidateFilter{Model: sonic.Model, TagsVersion: sonic.TagsVersion}
+	filter := catalog.AnalysisCandidateFilter{Loudness: true, Model: sonic.Model, TagsVersion: sonic.TagsVersion}
 	candidates := listCandidates(filter, 12)
 	embedding, err := sonic.EncodeEmbedding(sonic.Embedding{1})
 	if err != nil {

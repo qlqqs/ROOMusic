@@ -79,7 +79,7 @@ func sonicTestNextCandidate(t *testing.T, worker *AnalysisWorker, wantID string)
 
 func sonicTestCandidate(t *testing.T, store *catalog.Store, id string) catalog.TrackAnalysisCandidate {
 	t.Helper()
-	filter := catalog.AnalysisCandidateFilter{Only: []string{id}, Model: sonic.Model, TagsVersion: sonic.TagsVersion}
+	filter := catalog.AnalysisCandidateFilter{Loudness: true, Only: []string{id}, Model: sonic.Model, TagsVersion: sonic.TagsVersion}
 	rows, err := store.ListAnalysisCandidates(t.Context(), analysis.Version, 1, filter)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("读取曲目 %s 的输入快照，候选数 = %d，错误 = %v", id, len(rows), err)
@@ -96,6 +96,43 @@ func saveSonicTestLoudness(t *testing.T, store *catalog.Store, candidate catalog
 	}
 }
 
+func TestPostgreSQLAnalysisWorkerSonicWithoutLibraryLoudness(t *testing.T) {
+	for _, mode := range []string{loudnessOff, loudnessPlayback} {
+		t.Run(mode, func(t *testing.T) {
+			f := newPlaybackFixture(t)
+			f.insertPlayableFLAC(t, "one.flac")
+			f.insertPlayableFLAC(t, "two.flac")
+			settings := loadWorkerSettings(t, f, 1)
+			setWorkerLoudnessMode(t, settings, mode)
+			loudness := &workerTestAnalyzer{analyze: func(context.Context, *os.File) (analysis.Result, error) {
+				return successfulWorkerAnalysis(), nil
+			}}
+			worker := NewAnalysisWorker(f.database, nil, loudness, func(context.Context) (bool, error) { return false, nil },
+				settings, nil, analysisWorkerTestLogger()).WithSonic(workerTestSonicAnalyzer{
+				analyze: func(context.Context, *os.File, *int32, *int32) ([]byte, error) {
+					return sonicTestEmbedding(), nil
+				},
+			})
+			provider := NewAnalysisProgressProvider(f.database, analysis.Version, worker)
+			runAnalysisWorker(t, worker)
+			waitAnalysisProgress(t, provider, AnalysisProgress{
+				AnalysisCounts: AnalysisCounts{Total: 2, State: "off"},
+				Sonic:          SonicAnalysisCounts{AnalysisCounts: AnalysisCounts{Total: 2, State: "unavailable"}},
+			})
+			setWorkerSonic(t, settings, true)
+			done := AnalysisCounts{Total: 2, Analyzed: 2, State: "idle"}
+			waitAnalysisProgress(t, provider, AnalysisProgress{
+				AnalysisCounts: done,
+				Sonic:          SonicAnalysisCounts{AnalysisCounts: done},
+			})
+			var count int
+			if err := f.database.QueryRowContext(t.Context(), "SELECT count(*) FROM track_analyses").Scan(&count); err != nil || count != 0 || loudness.calls.Load() != 0 {
+				t.Fatalf("只做声音分析时响度执行 %d 次，落库 %d 行，错误 %v", loudness.calls.Load(), count, err)
+			}
+		})
+	}
+}
+
 func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 	for _, path := range []string{"a.flac", "b.flac", "c.flac"} {
@@ -103,7 +140,7 @@ func TestAnalysisWorkerSonicRunsOnlyMissingWorkInLibraryOrder(t *testing.T) {
 	}
 	store := catalog.NewStore(fixture.database)
 	ctx := t.Context()
-	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{})
+	candidates, err := store.ListAnalysisCandidates(ctx, analysis.Version, 10, catalog.AnalysisCandidateFilter{Loudness: true})
 	if err != nil || len(candidates) != 3 {
 		t.Fatalf("初始候选数 = %d，错误 = %v，期望 3 首", len(candidates), err)
 	}
@@ -219,7 +256,7 @@ func TestAnalysisWorkerSonicRetriesFailurePerSnapshot(t *testing.T) {
 		fixture.exec(t, `UPDATE track_embeddings SET analyzed_at=NOW() - make_interval(hours => $2) WHERE track_id=$1`, id, hours)
 		if worker.nextRetry.Valid {
 			// 测试将失败时间拨回时，同步拨回调度器已记住的重试期限。
-			next, err := store.NextAnalysisRetry(t.Context(), analysis.Version, sonic.Model)
+			next, err := store.NextAnalysisRetry(t.Context(), analysis.Version, catalog.AnalysisCandidateFilter{Loudness: true, Model: sonic.Model})
 			if err != nil {
 				t.Fatal(err)
 			}

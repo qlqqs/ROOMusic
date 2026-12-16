@@ -165,7 +165,7 @@ func (fixture *writebackFixture) facts(t *testing.T, release string) map[string]
 	 ((track_id IS NULL AND field IN ('title','genre')) OR (track_id IS NOT NULL AND field IN ('lyrics','artwork')))`); got != "4" {
 		t.Errorf("有效手动修正数 %s", got)
 	}
-	candidates, err := catalog.NewStore(fixture.db).ListAnalysisCandidates(ctx, 2, 100, catalog.AnalysisCandidateFilter{})
+	candidates, err := catalog.NewStore(fixture.db).ListAnalysisCandidates(ctx, 2, 100, catalog.AnalysisCandidateFilter{Loudness: true})
 	checkWriteback(t, err)
 	if len(candidates) != 0 || fixture.scalar(t, `SELECT count(*) FROM tracks t JOIN track_embeddings e ON e.track_id=t.id JOIN track_acoustic_fingerprints a ON a.track_id=t.id
 	 WHERE (e.source_size,e.source_modified_at,e.content_fingerprint)=(t.source_size,t.source_modified_at,t.content_fingerprint)

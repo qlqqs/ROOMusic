@@ -139,7 +139,7 @@ describe("设置 › 后台处理", () => {
   });
 });
 
-const audioGroup = async () => within(await screen.findByRole("region", { name: "声音分析" }));
+const audioGroup = async () => within(await screen.findByRole("region", { name: "音频分析" }));
 const queueTable = async () => within(await screen.findByRole("table", { name: "后台队列的状态、剩余与预计时间" }));
 const sonicRow = async () => within(await (await queueTable()).findByRole("row", { name: /^声音分析 / }));
 
@@ -151,6 +151,54 @@ function setQueue(api: ReturnType<typeof setup>, patch: Partial<BackgroundQueueD
 }
 
 describe("设置 › 后台处理的音频分析", () => {
+  it.each([
+    [analysisEnabled, "全库", /分析曲库中的所有曲目/],
+    ["audio-analysis/settings-loudness-off", "关闭", /已有的分析结果继续使用/],
+  ] as const)("从 %s 显示当前响度分析挡位和说明", async (analysis, selected, description) => {
+    setup({ analysis });
+    renderApp({ path });
+
+    const audio = await audioGroup();
+    const modes = within(audio.getByRole("radiogroup", { name: "响度分析", description }));
+    expect(modes.getAllByRole("radio")).toHaveLength(3);
+    for (const name of ["全库", "播放时", "关闭"]) {
+      expect(modes.getByRole("radio", { name, checked: name === selected })).toBeTruthy();
+    }
+  });
+
+  it("选择播放时只提交响度挡位，并更新所选项和说明", async () => {
+    const api = setup();
+    const settings = withValue(sampleBody(analysisEnabled), ["loudness_mode"], "playback");
+    api.on("PUT", analysisPath, () => jsonResponse(200, settings));
+    renderApp({ path });
+
+    const audio = await audioGroup();
+    const modes = within(audio.getByRole("radiogroup", { name: "响度分析", description: /分析曲库中的所有曲目/ }));
+    await userEvent.click(modes.getByRole("radio", { name: "播放时" }));
+
+    const saved = await audio.findByRole("radiogroup", { name: "响度分析", description: /只分析即将播放的曲目.*Subsonic/ });
+    await waitFor(() => {
+      expect(within(saved).getByRole("radio", { name: "播放时", checked: true })).toHaveProperty("disabled", false);
+    });
+    expect(api.requestsTo("PUT", analysisPath).map(({ body }) => body)).toEqual([{ loudness_mode: "playback" }]);
+  });
+
+  it("响度分析不可用时停用三个挡位并显示原因", async () => {
+    const api = setup();
+    const settings = withValue(sampleBody(analysisEnabled), ["loudness_available"], false);
+    api.on("GET", analysisPath, () => jsonResponse(200, settings));
+    renderApp({ path });
+
+    const audio = await audioGroup();
+    const modes = within(audio.getByRole("radiogroup", { name: "响度分析", description: "音频分析不可用，无法调整。" }));
+    for (const name of ["全库", "播放时", "关闭"]) {
+      expect(modes.getByRole("radio", { name })).toHaveProperty("disabled", true);
+    }
+    await userEvent.click(modes.getByRole("radio", { name: "播放时" }));
+    expect(modes.getByRole("radio", { name: "全库", checked: true })).toBeTruthy();
+    expect(api.requestsTo("PUT", analysisPath)).toHaveLength(0);
+  });
+
   it("开关声音分析会重读队列及每日推荐的可用状态", async () => {
     const api = setup({ analysis: analysisDisabled });
     let sonicEnabled = false;
@@ -267,7 +315,7 @@ describe("设置 › 后台处理的音频分析", () => {
     api.on("PUT", analysisPath, () => sampleResponse("audio-analysis/settings-from-env"));
     renderApp({ path });
 
-    const threads = await screen.findByRole<HTMLSelectElement>("combobox", { name: "线程数", description: /响度分析也使用这个线程数/ });
+    const threads = await screen.findByRole<HTMLSelectElement>("combobox", { name: "线程数", description: /响度和声音分析共用/ });
     expect(threads.value).toBe("3");
     expect(threads.disabled).toBe(false);
     expect(within(threads).getAllByRole("option").map((option) => option.textContent)).toEqual(
@@ -294,6 +342,19 @@ describe("设置 › 后台处理的音频分析", () => {
 
 
 describe("后台处理总控与队列表", () => {
+  it.each([
+    ["background/queues-loudness-off", "已关闭"],
+    ["background/queues-loudness-playback", "只分析要播放的曲目"],
+  ])("%s 的响度分析队列显示%s", async (sample, stateText) => {
+    const api = setup();
+    api.on("GET", queuesPath, () => sampleResponse(sample));
+    renderApp({ path });
+
+    const table = await queueTable();
+    const loudness = within(table.getByRole("row", { name: /^响度分析 / }));
+    expect(loudness.getByRole("cell", { name: stateText })).toBeTruthy();
+  });
+
   it.each([
     "/settings/library?tab=curation",
     "/settings/recommendations",

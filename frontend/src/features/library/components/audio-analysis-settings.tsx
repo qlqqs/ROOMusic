@@ -1,7 +1,7 @@
 import { Pause, Play } from "lucide-react";
-import { Button, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
+import { Button, QueryContent, Segmented, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { useMessages } from "../../../shared/i18n";
-import type { AudioAnalysisSettingsDTO, AudioAnalysisSettingsPatch } from "../api/decoders";
+import { loudnessModes, type AudioAnalysisSettingsDTO, type AudioAnalysisSettingsPatch, type LoudnessMode } from "../api/decoders";
 import { useAudioAnalysisSettings, useSaveAudioAnalysisSettings } from "../hooks/use-audio-analysis-settings";
 import { libraryMessages } from "../messages";
 import styles from "./audio-analysis-settings.module.css";
@@ -17,12 +17,14 @@ function applyPatch(settings: AudioAnalysisSettingsDTO, patch: AudioAnalysisSett
   }
   if (patch.sonic_paused !== undefined) next.sonic_paused = patch.sonic_paused;
   if (patch.workers !== undefined) next.workers = patch.workers;
+  if (patch.loudness_mode !== undefined) next.loudness_mode = patch.loudness_mode;
   return next;
 }
 
 /**
- * 后台处理 › “声音分析”分组（管理员）：声音分析的开关（部署关闭或组件不可用时停用并说明原因），开着时开关左侧是暂停/继续，
- * 暂停时前面写“已暂停”；下面是线程数（也用于响度分析）。进度与剩余时间在页面下方的队列表里。
+ * 后台处理 › “音频分析”分组（管理员）：响度分析三挡（全库、播放时、关闭，说明随所选挡位变化；部署没有分析能力时停用）；
+ * 声音分析的开关（部署关闭或组件不可用时停用并说明原因），开着时开关左侧是暂停/继续，暂停时前面写“已暂停”；最后是两项共用的线程数。
+ * 进度与剩余时间在页面下方的队列表里。
  * 改动即时生效，失败弹出提示并回到服务器上的值。onSonicChanged 在开关变化后调用，由页面让每日推荐的设置重读。
  */
 export function AudioAnalysisSettings({ onSonicChanged }: { onSonicChanged?: () => void }) {
@@ -38,8 +40,25 @@ export function AudioAnalysisSettings({ onSonicChanged }: { onSonicChanged?: () 
         const enabled = shown.sonic_status === "enabled";
         const description =
           shown.sonic_status === "deployment_off" ? m.sonicDeploymentOff : shown.sonic_status === "unavailable" ? m.sonicUnavailable : m.sonicDescription;
+        const loudnessLabels: Record<LoudnessMode, string> = { library: m.loudnessLibrary, playback: m.loudnessPlayback, off: m.loudnessOff };
+        const loudnessDescriptions: Record<LoudnessMode, string> = {
+          library: m.loudnessLibraryDescription,
+          playback: m.loudnessPlaybackDescription,
+          off: m.loudnessOffDescription,
+        };
         return (
-          <SettingsGroup title={m.sonicAnalysis}>
+          <SettingsGroup title={m.audioAnalysis}>
+            <SettingRow label={m.loudnessAnalysis} description={shown.loudness_available ? loudnessDescriptions[shown.loudness_mode] : m.analysisUnavailable}>
+              {(ids) => (
+                <Segmented<LoudnessMode>
+                  {...ids}
+                  options={loudnessModes.map((mode) => ({ value: mode, label: loudnessLabels[mode] }))}
+                  value={shown.loudness_mode}
+                  disabled={!shown.loudness_available || save.isPending}
+                  onChange={(loudness_mode) => save.mutate({ loudness_mode })}
+                />
+              )}
+            </SettingRow>
             <SettingRow label={m.sonicAnalysis} description={description}>
               {({ controlId, descriptionId }) => (
                 <span className={styles.controls}>

@@ -10,6 +10,8 @@ export const BACKGROUND_QUEUE_REASONS = [
   "curation_off",
   "layer_off",
   "sonic_off",
+  "loudness_playback",
+  "loudness_off",
   "source_off",
   "key_missing",
   "enabler_unavailable",
