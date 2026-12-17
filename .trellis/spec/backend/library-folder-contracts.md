@@ -9,10 +9,12 @@
 `GET /api/v1/library-folders?path=<规范绝对路径>`，仅管理员，只读，不要求 Origin 或幂等键。
 
 ```json
-{"path":"/","parent":null,"can_go_up":false,"registered":false,"selectable":false,"truncated":false,"items":[{"name":"music","path":"/music","registered":false,"selectable":true}]}
+{"path":"/","parent":null,"can_go_up":false,"registered":false,"selectable":false,"deployment":"docker","empty":false,"truncated":false,"items":[{"name":"music","path":"/music","registered":false,"selectable":true}]}
 ```
 
 `path` 必为非空规范绝对路径；普通模式仅 `/` 的 `parent` 为 null，其余字段必传；`items` 无结果为 `[]`。`selectable` 表示当前目录或条目可供选择。普通模式只有 `/` 不可选。`registered` 表示已登记为扫描目录，包含停用状态，不阻止浏览或选择。
+
+`deployment` 表示部署方式，设置了 `ROOMUSIC_BROWSE_ROOTS_FILE` 时为 `"fnos"`（飞牛安装包），否则为 `"docker"`。`empty` 表示当前目录没有任何非隐藏条目，文件和文件夹均计入，名称以 `.` 开头的条目不计入，起点 `/`、浏览根文件列出的首层以及截断结果均为 `false`。
 
 目录内模式：`GET /api/v1/library-folders?root_id=<uuid>[&path=<规范绝对路径>]`，同样仅管理员。`library.ListFoldersWithin(input, rootPath, reservedPaths, limit)` 复用普通模式的根内列举；先鉴权，再校验 UUID、通过 `LoadRootLocation` 查登记根，然后才访问文件系统。
 

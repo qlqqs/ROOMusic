@@ -24,6 +24,8 @@ type FolderListing struct {
 	CanGoUp    bool         `json:"can_go_up"`
 	Registered bool         `json:"registered"`
 	Selectable bool         `json:"selectable"`
+	Deployment string       `json:"deployment"`
+	Empty      bool         `json:"empty"`
 	Truncated  bool         `json:"truncated"`
 	Items      []FolderItem `json:"items"`
 }
@@ -41,6 +43,13 @@ func (e *FolderPermissionError) Unwrap() error { return e.cause }
 
 func browseRootsFile() string {
 	return os.Getenv("ROOMUSIC_BROWSE_ROOTS_FILE")
+}
+
+func folderDeployment() string {
+	if browseRootsFile() != "" {
+		return "fnos"
+	}
+	return "docker"
 }
 
 // ListFolders 从文件系统根开始浏览；首层使用配置的目录列表或挂载点。
@@ -71,7 +80,7 @@ func ListFolders(input string, reservedPaths []string, limit int) (FolderListing
 }
 
 func listBrowseRoots(file string, limit int, boundary pathBoundary) (FolderListing, error) {
-	listing := FolderListing{Path: "/", Items: []FolderItem{}}
+	listing := FolderListing{Path: "/", Deployment: folderDeployment(), Items: []FolderItem{}}
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return listing, nil
@@ -132,7 +141,10 @@ func ListFoldersWithin(input, rootPath string, reservedPaths []string, limit int
 }
 
 func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map[string]bool) (FolderListing, error) {
-	listing := FolderListing{Path: current, Selectable: current != "/", Items: []FolderItem{}}
+	listing := FolderListing{
+		Path: current, Selectable: current != "/", Deployment: folderDeployment(),
+		Empty: current != "/", Items: []FolderItem{},
+	}
 	if current != "/" {
 		parent := filepath.Dir(current)
 		listing.Parent = &parent
@@ -142,8 +154,8 @@ func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			permission := &FolderPermissionError{UID: os.Geteuid(), GID: os.Getegid(), cause: err}
-			if browseRootsFile() != "" {
-				permission.Deployment = "fnos"
+			if listing.Deployment == "fnos" {
+				permission.Deployment = listing.Deployment
 			}
 			return FolderListing{}, permission
 		}
@@ -151,7 +163,11 @@ func listFoldersAt(current string, limit int, boundary pathBoundary, mounted map
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsDir() || strings.HasPrefix(name, ".") || !utf8.ValidString(name) {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		listing.Empty = false
+		if !entry.Type().IsDir() || !utf8.ValidString(name) {
 			continue
 		}
 		path := filepath.Join(current, name)

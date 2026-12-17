@@ -1,6 +1,8 @@
 {
   "body": {
     "can_go_up": true,
+    "deployment": "docker",
+    "empty": false,
     "items": [
       {
         "name": "classical-a",

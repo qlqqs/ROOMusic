@@ -213,10 +213,14 @@
 - 概览主栏依次为继续播放、每日推荐、最近播放、最近新增（没有播放记录时最近播放整块不出现；资料库还没有专辑时成员看到一段说明，右栏的资料库卡片不出现）；右栏上面是资料库卡片（`LibraryStats`：标题“资料库”在卡片外，卡片里 2×2 宫格，大号数字在上、单位在下，可进入的格子单位后有箭头），下面是资料库状态；没有页底账目。
   两者的标题都在卡片外，与主栏 `Panel` 同样的顶线加 h2；卡片为 `--color-surface` 实心底、12px 圆角、无描边，行间分隔线从名称起、不贯穿图标列（2026-11-15）。
   窄屏右栏整体排到主栏后：继续播放、最近播放、最近新增、资料库卡片、资料库状态。
-- “开始使用”清单（管理员，2026-12-04，用户定）：排在匿名统计说明之后、主栏最上面，取代管理员的空曲库说明与原来单独的“打开自动整理”提示。`app/routes/getting-started.tsx` 组合 library（`useLibrarySetup`）、catalog（`useCatalogStats`）、steward（`useStewardEntry`、`AgentSettingsLink`）、curation（`useCurationSettings`）的公开入口，状态推导在 `getting-started-steps.ts`。
-  - 三步按顺序：音乐目录（有目录且扫出了专辑；没有目录时“添加目录”，扫描中写进度、不放操作，扫完没有专辑时“查看”）、管家模型（已接上，同 `useStewardEntry().configured`）、自动整理（`enabled_at` 不为空，打开过又关掉仍算完成）。
-  - 版式是 `Panel`（标题“开始使用”，右侧“还差 N 步”和收起图标按钮）加实心圆角卡片里的 `ProcessTable`。卡片声明 `settings-card` 容器，窄于 640px 时现状换到名称下方。行尾去处是细框链接按钮（`buttonClassName("outline")`）。完成的行换成强调色 `CircleCheck`、读屏名带“已完成”，留在原位不移走。
-  - 四项数据都读到才出现，读取失败不出现，三步都完成时不出现；之后某步退回未完成会再出现。收起状态按用户存 localStorage（`roomusic.overview.getting-started.<userId>`），只是本浏览器的便利。
+- “开始使用”清单（管理员，2026-12-04 立，2026-12-17 改为必做加可选，均为用户定）：排在匿名统计说明之后、主栏最上面，取代管理员的空曲库说明与原来单独的“打开自动整理”提示。`app/routes/getting-started.tsx` 组合 library（`useLibrarySetup`）、catalog（`useCatalogStats`）、listening（`useRecentReleases` 的 `has_history`）、steward（`useStewardEntry`、`AgentSettingsLink`）、curation（`useCurationSettings`）的公开入口，状态推导在 `getting-started-steps.ts`（返回 `{ required, optional }`）。
+  - 必做两步：音乐目录（有目录且扫出了专辑；没有目录时“添加目录”，扫描中写进度、不放操作，扫完没有专辑时写“没有扫到专辑，请检查选择的文件夹”并给“查看”）、开始听（当前用户有过任意播放，网页与第三方客户端都算；音乐目录未完成时只写说明不给去处，完成后给“去听”→ `/albums` 与“手机客户端”→ `/settings/clients` 两个去处）。
+  - 可选两项在下方小标题“可选 · 不设置也能听歌”下：管家模型（已接上，同 `useStewardEntry().configured`）、自动整理（`enabled_at` 不为空，打开过又关掉仍算完成）。不设置管家模型和自动整理也能正常听歌，清单不能把它们写成前提。
+  - 版式是 `Panel`（标题“开始使用”，右侧“还差 N 步”和收起图标按钮，N 只数必做）加两张实心圆角卡片里的 `ProcessTable`（必做、可选各一张，中间是小标题）。卡片声明 `settings-card` 容器，窄于 640px 时现状换到名称下方。行尾去处是细框链接按钮（`buttonClassName("outline")`）。完成的行换成强调色 `CircleCheck`、读屏名带“已完成”，留在原位不移走。
+  - 五项数据都读到才出现，读取失败不出现；必做两步都完成时不出现，可选项做没做都一样；之后某个必做步骤退回未完成（如清空播放记录）会再出现。收起状态按用户存 localStorage（`roomusic.overview.getting-started.<userId>`），只是本浏览器的便利。
+- 设置入口（`/settings`，2026-12-17，用户定）：管理员在资料库没有专辑时进“曲库”（`/settings/library`），有专辑后进“账号”；成员始终进“账号”。去向由 `app/routes/settings-index.tsx` 按角色与目录统计决定，统计读到之前不渲染，读取失败进“账号”。
+- 添加目录的文件夹浏览器（`features/library` 的 `FolderBrowser`，2026-12-17，用户定）：浏览结果带 `deployment`（`fnos`/`docker`）与 `empty`（合同见后端 `library-folder-contracts.md`）。完全为空的文件夹写“此文件夹是空的。”，仍可选择（飞牛自带的 ROOMusic 文件夹用于网页上传）；有文件没有子文件夹的仍写“没有子文件夹”。
+  添加目录时浏览器底部是 `details`“找不到音乐文件夹？”，只写当前部署方式的做法（飞牛：应用设置 → 可访问文件；Docker：只列挂载进容器的文件夹，`/music` 对应 `ROOMUSIC_MUSIC_DIR`，追加 volumes 后重新部署），在起点与空文件夹里默认展开、其他位置收成一行；选不扫描的子文件夹（传 `rootId`）时不出现。Docker 下输入的路径被 `invalid_library_path` 拒绝时，错误说明写容器路径与主机不同、默认在 `/music`（部署方式取自起点的浏览查询）。
 - 继续播放只在队列为空（底部没有播放栏）时出现，取最新播放记录，点按从记录对应曲目起放整张（曲目已不在版本时从首曲开始）；有当前曲目时不出现，播放栏与迷你栏已经显示同一首曲目、进度与播放键（2026-11-24 起）。没有可播放曲目或读取失败就近说明，不动队列。
 - 每日推荐（2026-12-09，`features/personal` 的 `DailyMixPanel`，app 的 `daily-mix-playback.tsx` 组合播放）：`GET /me/daily-mix` 为 null（管理员没开、声音分析不可用、当天的歌不够）时整块不出现。
   `Panel` 标题“每日推荐”与“M月D日更新”，右侧图例（金色小圆点 = 你还没怎么听过）、换一批图标按钮与“全部 N 首”链接。左边是歌单封面（与歌单卡片同一套 `cover_groups` 拼图，读系统歌单详情），左下角压日期签，右下角强调色播放键；右边两列各 4 首（按列排），行内 36px 缩略图上悬停出现“从这首开始播放”。
