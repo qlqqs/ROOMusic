@@ -180,8 +180,18 @@ func TestPostgreSQLVerificationDecisionHTTPValidation(t *testing.T) {
 		})
 	}
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_verification_decisions`)
+	t.Run("历史未定缺少提案时自动结案", func(t *testing.T) {
+		r := postVerificationDecision(t, f, legacy, uuid.New(), "keep", "保留现状")
+		requireStewardAPIStatus(t, r, http.StatusOK)
+		requireExternalJSON(t, r.Body.Bytes(), map[string]string{"pending_item_id": legacy, "resolution": "stale"})
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_verification_decisions WHERE pending_item_id=$1`, legacy)
+	})
 	t.Run("历史未定可收尾并撤销", func(t *testing.T) {
-		checkVerificationDecisionRoundTrip(t, f, legacy, "keep", "kept", "verification_decision", func(string) {}, "", "")
+		program := newArtistProgram(t)
+		item, _, _ := claimedArtistCredit(t, program)
+		mustExec(t, program.application, `UPDATE curation_pending_items SET status='resolved',resolution='undetermined',
+			resolved_at=now(),claimed_at=NULL,conversation_id=NULL WHERE id=$1`, item.ID)
+		checkVerificationDecisionRoundTrip(t, program.curationFixture, item.ID, "keep", "kept", "verification_decision", func(string) {}, "", "")
 	})
 }
 

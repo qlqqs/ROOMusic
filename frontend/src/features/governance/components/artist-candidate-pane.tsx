@@ -170,9 +170,17 @@ function IdentityPane({ item, commands }: PaneProps & { item: IdentityCandidateD
     verify.reset();
   };
   useMutationToast(verify, {
-    success: ({ data }) => ({ tone: "success", message: data.resolution === "same" ? m.apSame : m.apDifferent, action: <UndoOperationButton operationId={data.operation_id} onUndone={undone} /> }),
+    success: ({ data }) => {
+      const messages = { same: m.apSame, different: m.apDifferent, kept: m.apKept, already_linked: m.apAlreadyLinked, stale: m.apStale };
+      return {
+        tone: "success",
+        message: messages[data.resolution],
+        action: data.operation_id === undefined || data.resolution === "already_linked" || data.resolution === "stale" ? null : <UndoOperationButton operationId={data.operation_id} onUndone={undone} />,
+      };
+    },
     failure: { title: m.apSaveFailed, messages: governanceFailureMessages },
   });
+  if (verify.isSuccess && (verify.data.data.resolution === "already_linked" || verify.data.data.resolution === "stale")) return null;
   const identity = item.identity;
   return (
     <>

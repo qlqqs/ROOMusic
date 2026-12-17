@@ -65,7 +65,7 @@ func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatch
 		var failure *operations.Failure
 		if errors.As(err, &failure) {
 			switch failure.Code {
-			case "item_stale", "no_evidence", "no_strong_evidence", "manual_structure", "nothing_to_apply", "source_disabled":
+			case "item_stale", "already_linked", "no_evidence", "no_strong_evidence", "manual_structure", "nothing_to_apply", "source_disabled":
 				return nil
 			}
 		}

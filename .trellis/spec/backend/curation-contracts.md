@@ -352,6 +352,26 @@
 
 `catalog.LoadCurationArtistCredits` 读取人工修正或扫描层的 `release_artist`、`album_artist` 和 `track_artist`。存在 `local_credit_parts` 时读取本地辅助自动层，并返回作曲、演奏和指挥署名；这些值不作为外部识别证据。程序按位置、规范化名字或同位 MusicBrainz MBID 对齐本地和外部署名。数量不等、公共 `Various Artists` 或 `[unknown]` MBID、外部 MBID 重复或同一身份出现多个 MBID 时跳过该组。对需要提交模型判断的同位异名，将本地署名按艺人分隔符切分（含逗号与 `&`）。分成两段以上且某一段与外部署名名、主名或别名规范化后相同的，跳过该位置的身份提案。例如本地 `A & B` 对外部 `A` 跳过，`Simon & Garfunkel` 对 `Simon and Garfunkel` 仍可提出。通过的拆分写 `release_match_credit_parts`，方法为 `split_credit`，每组独立操作并支持撤销。
 
+#### 署名提案与核对项结案
+
+模型调度器每轮在 `MaterializeVerificationItems` 之后、领取之前调用 `Writer.CloseSupersededCreditItems(ctx) (int, error)`。仅清扫 `artist_web_generation IS NULL` 的 `verify_artist_credit` 项，状态限于 `waiting_model`、`waiting_route`、`shelved` 和 `resolved/undetermined`。先用 SQL 筛出已有对应、艺人重定向、提案或来源失效、摘要不一致的项，再逐项在独立事务内用 `FOR UPDATE SKIP LOCKED` 重读。测试须确认锁定中、`in_progress` 和依据有效的项保持原状。
+
+若清扫后、准备模型输入前才建立同一 MBID 的对应，`prepareItem` 遇到 `already_linked` 时继续本轮处理，由 `submit_verification` 在模型提交时复核并结案。
+
+清扫、人工判定和模型提交共用署名依据检查。提案须为 `open`，发行工作状态、提案和核对项的身份摘要须一致，来源对应仍生效，本地署名位置的身份与名字仍和提案相同。满足这些条件后，按本地艺人当前的 MusicBrainz 对应判定，比较 MBID 时忽略大小写。
+
+| 复核结果 | 待定项与提案 | 后续处理 |
+| --- | --- | --- |
+| 依据有效且本地艺人没有对应 | 保留待定项与提案 | 仅提案 `evidence` 刷新时，模型按新依据重排一次 |
+| 本地艺人已对应提案中的 MBID | `resolved/already_linked`，提案改为 `accepted` | `queueCreditMerges` 排查同名或同 MBID 的其他艺人，生成合并核对项 |
+| 本地艺人对应其他 MBID，或提案、摘要、来源、署名任一失效 | `resolved/stale`，仍为 `open` 的提案改为 `stale` | 直接移出待处理 |
+
+两种自动结案均清除搁置、领取和重判标记，保存双语 `decision_reason`，将未决模型例外改为 `superseded`。不改外部对应，不写 `curation_verification_decisions` 或操作记录。`submit_verification` 在预检和实际写入时都要识别已有对应，复核领取会话后返回 `{"status":"already_linked"}` 或 `{"status":"stale"}`，只有前者计入模型答复。测试须覆盖已有相同对应时直接结案，避免重复建立对应导致 `nothing_to_apply`。
+
+管理员调用 `POST /api/v1/admin/curation/verifications/{id}/decision`，带 UUID `Idempotency-Key` 和 `{verdict,reason}`。正常判定返回 `{pending_item_id,resolution,operation_id}`。遇到上述两种自动结案，无论提交 `same` 还是 `different`，均返回 HTTP 200 和 `{pending_item_id,resolution}`，省略 `operation_id`。再次提交返回已保存的 `already_linked` 或 `stale`，其他不可判定状态仍返回 `409 item_stale`。回归测试须核对重发结果、列表刷新和顶部提示，自动结案不显示撤销按钮。
+
+#### 艺人自动合并
+
 `Writer.MergeArtists` 只接受 MusicBrainz 程序来源。它锁目录、按 UUID 排序的两方艺人行及两方的对应闭包，双方都必须有未撤销的同一 MBID 对应，闭包内不能有其他 MBID。保留有效署名条数较多者，平局保留 UUID 较小者。无强证据返回 `409 no_strong_evidence`，已重定向返回 `409 artist_redirected`，人工结构返回 `409 manual_structure`，已有合并标记返回 `409 nothing_to_apply`，目标艺人相同返回 `409 same_artist`。撤销自动合并同时恢复身份并写 `subject=artist_merge` 的不再提出标记。
 
 已匹配发行的艺人回填只按已有发行或录音对应执行一次，结果 `artist_links` 为 `done`、`none` 或 `unavailable`。回填复核输入摘要、规则版本和代次，不改变匹配次数。身份对应建立后，艺人资料投影才进入资料队列。

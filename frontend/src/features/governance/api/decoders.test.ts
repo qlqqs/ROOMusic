@@ -14,7 +14,21 @@ import {
   decodeOperationPage,
   decodeReleaseIssues,
   decodeRevertResult,
+  decodeVerificationDecision,
 } from "./decoders";
+
+describe("decodeVerificationDecision", () => {
+  const pending_item_id = "00000000-0000-4000-8000-000000000010";
+
+  it.each(["already_linked", "stale"])("自动结案 %s 可以省略操作编号", (resolution) => {
+    const response = { pending_item_id, resolution };
+    expect(decodeVerificationDecision(response)).toStrictEqual(response);
+  });
+
+  it("有操作编号时仍须为 UUID", () => {
+    expect(() => decodeVerificationDecision({ pending_item_id, resolution: "same", operation_id: "" })).toThrow(d.DecodeError);
+  });
+});
 
 describe("decodeCorrectionState", () => {
   const initial = sampleBody("corrections/get");

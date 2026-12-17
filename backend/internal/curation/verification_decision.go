@@ -20,7 +20,7 @@ type VerificationDecision struct {
 }
 
 type VerificationDecisionResult struct {
-	OperationID   string `json:"operation_id"`
+	OperationID   string `json:"operation_id,omitempty"`
 	PendingItemID string `json:"pending_item_id"`
 	Resolution    string `json:"resolution"`
 }
@@ -70,12 +70,27 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 		if item.Kind != "verify_artist_credit" && item.Kind != "verify_artist_merge" {
 			return operations.Invalid("invalid_input", i18n.T("该项不属于艺人身份核对。", "This item is outside artist identity verification."))
 		}
+		if item.Kind == "verify_artist_credit" && item.Status == "resolved" && item.Resolution != nil &&
+			(*item.Resolution == creditAlreadyLinked || *item.Resolution == creditStale) {
+			out.Resolution = *item.Resolution
+			return nil
+		}
 		if item.Status != "shelved" && !(item.Status == "resolved" && item.Resolution != nil && *item.Resolution == "undetermined") {
 			return operations.Conflict("item_stale", i18n.T("此核对项的状态已变化。", "The verification item status has changed."))
 		}
 		release, err := governance.LockAutoRelease(ctx, tx, item.TargetID)
 		if err != nil {
 			return err
+		}
+		if item.Kind == "verify_artist_credit" {
+			candidate, premise, err := creditPremise(ctx, tx, item)
+			if err != nil {
+				return err
+			}
+			if premise != "" {
+				out.Resolution = premise
+				return closeSupersededCredit(ctx, tx, item, premise, candidate)
+			}
 		}
 		var prior json.RawMessage
 		err = tx.QueryRowContext(ctx, `SELECT jsonb_build_object('status',status,'resolution',resolution,'resolved_at',resolved_at,

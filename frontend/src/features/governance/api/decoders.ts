@@ -1212,7 +1212,7 @@ export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
 export const decodeIdentityDecision = d.defineDecoder(d.object({ operation_ids: d.optional(d.array(d.uuid(), { max: 50 })) }));
 /** POST /admin/curation/verifications/{id}/decision：resolution 是落库的结论。 */
 export const decodeVerificationDecision = d.defineDecoder(
-  d.object({ operation_id: d.uuid(), pending_item_id: d.uuid(), resolution: d.oneOf(["same", "different", "kept"] as const) }),
+  d.object({ operation_id: d.optional(d.uuid()), pending_item_id: d.uuid(), resolution: d.oneOf(["same", "different", "kept", "already_linked", "stale"] as const) }),
 );
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
 export type SameExternalCandidateDTO = d.Infer<typeof sameExternalCandidateDecoder>;

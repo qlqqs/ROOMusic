@@ -222,26 +222,51 @@ func staleVerification() error {
 	return operations.Conflict("item_stale", i18n.T("核对项依据已变化。", "The evidence for the verification item has changed."))
 }
 
-// 只从已发布、仍生效的对应读取署名依据，再逐位核对本地名字。
+const (
+	creditAlreadyLinked = "already_linked"
+	creditStale         = "stale"
+)
+
 func creditCandidate(ctx context.Context, q operations.Queryer, item PendingItem, manual bool) (VerificationCandidate, error) {
+	expected := item.Evidence
+	if manual {
+		expected = nil
+	}
+	v, premise, err := readCreditPremise(ctx, q, item, manual, expected)
+	switch premise {
+	case creditAlreadyLinked:
+		return v, operations.Conflict(creditAlreadyLinked, i18n.T("本地艺人已对应此 MusicBrainz 艺人。", "The local artist is already linked to this MusicBrainz artist."))
+	case creditStale:
+		return v, staleVerification()
+	}
+	return v, err
+}
+
+// 只刷新提案内容时，核对仍有意义，由模型按新依据重排。
+func creditPremise(ctx context.Context, q operations.Queryer, item PendingItem) (VerificationCandidate, string, error) {
+	return readCreditPremise(ctx, q, item, false, nil)
+}
+
+// 只从已发布、仍生效的对应读取署名依据，再逐位核对本地名字。
+func readCreditPremise(ctx context.Context, q operations.Queryer, item PendingItem, allowDeclined bool, expected json.RawMessage) (VerificationCandidate, string, error) {
 	var v VerificationCandidate
 	var raw []byte
 	err := q.QueryRowContext(ctx, `SELECT p.evidence FROM curation_artist_credit_proposals p JOIN curation_work_states s ON s.subject='release' AND s.target_id=p.release_id AND s.identity_digest=p.identity_digest
  WHERE p.id=$1 AND (p.status='open' OR ($3 AND p.status='declined')) AND p.identity_digest=$2
- AND ($3 OR p.evidence=($4::jsonb-ARRAY['route_history','decision_snapshot','redo','rejudge','decision_reason'])) AND `+proposalSourceExists, item.ID, item.IdentityDigest, manual, item.Evidence).Scan(&raw)
+ AND ($4::jsonb IS NULL OR p.evidence=($4::jsonb-ARRAY['route_history','decision_snapshot','redo','rejudge','decision_reason'])) AND `+proposalSourceExists, item.ID, item.IdentityDigest, allowDeclined, expected).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, staleVerification()
+		return v, creditStale, nil
 	}
 	if err != nil {
-		return v, err
+		return v, "", err
 	}
 	var p ArtistCreditProposal
 	if err = json.Unmarshal(raw, &p); err != nil {
-		return v, err
+		return v, "", err
 	}
 	credits, err := catalog.LoadCurationArtistCredits(ctx, q, p.ReleaseID)
 	if err != nil {
-		return v, err
+		return v, "", err
 	}
 	group := credits.Tracks[p.Local.TrackID]
 	switch p.Local.Role {
@@ -252,9 +277,21 @@ func creditCandidate(ctx context.Context, q operations.Queryer, item PendingItem
 	}
 	at := p.Local.Position - 1
 	if at < 0 || at >= len(group) || group[at].ArtistID != p.Local.ArtistID || group[at].Name != p.Local.Name || MusicBrainzSpecialArtist(p.External.ArtistID) {
-		return v, staleVerification()
+		return v, creditStale, nil
 	}
-	return VerificationCandidate{ReleaseID: p.ReleaseID, TrackID: p.Local.TrackID, Field: "artist_link", Before: p.Local.Name, After: p.External.CreditName, ExternalValue: p.External.PrimaryName, ArtistA: p.Local.ArtistID, ExternalID: p.External.ArtistID, OperationID: p.Basis.OperationID}, nil
+	v = VerificationCandidate{ReleaseID: p.ReleaseID, TrackID: p.Local.TrackID, Field: "artist_link", Before: p.Local.Name, After: p.External.CreditName, ExternalValue: p.External.PrimaryName, ArtistA: p.Local.ArtistID, ExternalID: p.External.ArtistID, OperationID: p.Basis.OperationID}
+	var externalID string
+	err = q.QueryRowContext(ctx, `SELECT external_id FROM external_links WHERE object_type='artist' AND object_id=$1 AND source='musicbrainz'`, v.ArtistA).Scan(&externalID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return v, "", nil
+	}
+	if err != nil {
+		return v, "", err
+	}
+	if strings.EqualFold(externalID, v.ExternalID) {
+		return v, creditAlreadyLinked, nil
+	}
+	return v, creditStale, nil
 }
 
 func (w *Writer) VerificationPlan(ctx context.Context, item PendingItem, in VerificationInput, nameProof *VerifiedName) (VerificationPlan, error) {
@@ -507,15 +544,6 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	if v.decisionFingerprint != "" && v.item.Kind == "verify_artist_credit" {
-		var linked bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM external_links WHERE object_type='artist' AND object_id=$1 AND source='musicbrainz')`, v.plan.Candidate.ArtistA).Scan(&linked); err != nil {
-			return err
-		}
-		if linked {
-			return operations.Conflict("item_stale", i18n.T("本地艺人已有 MusicBrainz 对应。请重新核对。", "The local artist already has a MusicBrainz match. Verify the artist again."))
-		}
-	}
 	if v.plan.nameProof != nil {
 		entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{v.item.TargetID})
 		if err != nil {
@@ -671,30 +699,46 @@ func (w *Writer) AcceptVerification(ctx context.Context, e ModelException, actor
 	return err
 }
 
-// HandleStaleVerification 用当前输入重新排队一次。提案编号保持稳定，署名的采纳仍关联原提案。
+// HandleStaleVerification 只在依据仍然有效时按当前输入重新排队一次。
 func (w *Writer) HandleStaleVerification(ctx context.Context, item PendingItem, identity string, name *VerificationCandidate) (bool, error) {
+	status, err := w.handleStaleVerification(ctx, item, identity, name)
+	return status == "requeued", err
+}
+
+func (w *Writer) handleStaleVerification(ctx context.Context, item PendingItem, identity string, name *VerificationCandidate) (string, error) {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer tx.Rollback()
 	if err := CheckMatchItem(ctx, tx, item, item.ConversationID, false); err != nil {
-		return false, err
+		return "", err
 	}
 	var evidence json.RawMessage
 	switch item.Kind {
 	case "verify_name":
 		evidence, err = json.Marshal(name)
 	case "verify_artist_credit":
-		// 署名依据是识别结论发布的提案。新摘要生成的新提案由 MaterializeVerificationItems 领取。
-		err = tx.QueryRowContext(ctx, `SELECT identity_digest,evidence FROM curation_artist_credit_proposals WHERE id=$1 FOR UPDATE`, item.ID).Scan(&identity, &evidence)
+		candidate, premise, err := creditPremise(ctx, tx, item)
+		if err != nil {
+			return "", err
+		}
+		if premise != "" {
+			if err := closeSupersededCredit(ctx, tx, item, premise, candidate); err != nil {
+				return "", err
+			}
+			return premise, tx.Commit()
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT identity_digest,evidence FROM curation_artist_credit_proposals WHERE id=$1 FOR UPDATE`, item.ID).Scan(&identity, &evidence); err != nil {
+			return "", err
+		}
 	case "verify_artist_merge":
 		evidence, err = refreshedArtistPair(ctx, tx, item)
 	default:
-		return false, operations.Invalid("invalid_input", i18n.T("无法识别此核对项。", "The verification item could not be identified."))
+		return "", operations.Invalid("invalid_input", i18n.T("无法识别此核对项。", "The verification item could not be identified."))
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if identity != "" {
 		// 首次排队的 input_digest 是发行摘要；刷新后用同一提案的完整输入区分重试。
@@ -706,20 +750,20 @@ func (w *Writer) HandleStaleVerification(ctx context.Context, item PendingItem, 
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress'`,
 				item.ID, item.InputDigest, item.ConversationID, digest, identity, evidence)
 			if err := requireChanged(result, err, "item_stale", i18n.T("待定项状态已变更。", "The pending item status has changed.")); err != nil {
-				return false, err
+				return "", err
 			}
-			return true, tx.Commit()
+			return "requeued", tx.Commit()
 		}
-	}
-	if err := ResolvePendingItem(ctx, tx, item.ID, item.ConversationID, "stale"); err != nil {
-		return false, err
 	}
 	if item.Kind == "verify_artist_credit" {
-		if _, err := tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals SET status='stale' WHERE id=$1 AND status='open'`, item.ID); err != nil {
-			return false, err
-		}
+		err = closeSupersededCredit(ctx, tx, item, creditStale, VerificationCandidate{})
+	} else {
+		err = ResolvePendingItem(ctx, tx, item.ID, item.ConversationID, "stale")
 	}
-	return false, tx.Commit()
+	if err != nil {
+		return "", err
+	}
+	return "stale", tx.Commit()
 }
 
 func refreshedArtistPair(ctx context.Context, tx *sql.Tx, item PendingItem) (json.RawMessage, error) {

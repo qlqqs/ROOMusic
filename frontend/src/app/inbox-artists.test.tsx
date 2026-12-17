@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { decodeArtistCandidatePage, type IdentityCandidateDTO, type SameExternalCandidateDTO } from "../features/governance/api/decoders";
+import { governanceMessages } from "../features/governance/messages";
+import { inboxMessages } from "../features/inbox/messages";
 import { artistDataOf, artistTestId, seedArtist, seedArtistCandidates } from "../test/artist-data";
 import { sampleBody } from "../test/api-samples";
 import { installArtistsApi, installFakeApi, installFakeSession } from "../test/fake-api";
@@ -154,6 +156,28 @@ it.each([
   const toastStatus = notice.closest("[role='status']");
   if (!(toastStatus instanceof HTMLElement)) throw new Error("核对成功提示缺少状态容器");
   expect(within(toastStatus).getByRole<HTMLButtonElement>("button", { name: "撤销" }).disabled).toBe(false);
+});
+
+it.each([
+  ["already_linked", "acSameLinkLabel", "apAlreadyLinked"],
+  ["stale", "acNotSameLabel", "apStale"],
+] as const)("署名核对自动结案 %s 后刷新列表并显示不带撤销的提示", async (resolution, label, message) => {
+  const { api, data, user } = setup();
+  const m = governanceMessages["zh-CN"];
+  const inbox = inboxMessages["zh-CN"];
+  api.on("POST", creditDecisionPath, () => {
+    data.identity = data.identity.filter(({ identity }) => identity.kind !== "verify_artist_credit");
+    return jsonResponse(200, { pending_item_id: creditId, resolution });
+  });
+  renderApp({ path: inboxItemPath(`artist:identity:pending:${creditId}`) });
+
+  const name = m[label](m.acSubject("潮岸合奏", "Tide Ensemble"));
+  await user.click(await screen.findByRole("button", { name }));
+  const notice = await screen.findByText(m[message]);
+  expect(notice.closest("[role='status']")).not.toBeNull();
+  expect(screen.queryByRole("button", { name: m.undo })).toBeNull();
+  expect(await screen.findByRole("link", { name: inbox.tabAccessible(inbox.catArtist, "3") })).toBeTruthy();
+  expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
 it("撤销署名核对后，服务端恢复的身份建议可再次核对", async () => {

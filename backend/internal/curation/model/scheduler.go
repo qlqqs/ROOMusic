@@ -236,6 +236,9 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 		if err := s.writer.MaterializeVerificationItems(ctx); err != nil {
 			return false, err
 		}
+		if _, err := s.writer.CloseSupersededCreditItems(ctx); err != nil {
+			return false, err
+		}
 	}
 	w, err := s.nextWork(ctx, actor, progress, now, occupied)
 	if err != nil || w == nil {

@@ -18,14 +18,15 @@ func (a adapter) verificationTool(allowed availability) tool.Definition {
 }
 
 type verificationSubmission struct {
-	run     *curation.ModelRun
-	item    curation.PendingItem
-	in      curation.VerificationInput
-	plan    curation.VerificationPlan
-	preview tool.Preview
-	route   bool
-	stale   bool
-	blocked bool
+	run        *curation.ModelRun
+	item       curation.PendingItem
+	in         curation.VerificationInput
+	plan       curation.VerificationPlan
+	preview    tool.Preview
+	route      bool
+	superseded bool
+	stale      bool
+	blocked    bool
 }
 
 func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw json.RawMessage) (v verificationSubmission, err error) {
@@ -52,7 +53,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 	if !positive && !(v.in.Verdict == "different" && identity || !identity && v.in.Verdict == "keep" || v.in.Verdict == "undetermined") {
 		return v, invalid()
 	}
-	if v.item.RejudgingDifferent() && (v.in.Verdict == "different" || v.in.Verdict == "undetermined") {
+	if v.item.Kind != "verify_artist_credit" && v.item.RejudgingDifferent() && (v.in.Verdict == "different" || v.in.Verdict == "undetermined") {
 		v.preview = tool.Preview{Summary: i18n.T("保留不同身份的原判断", "Keep the existing decision that these are different identities").In(i18n.FromContext(ctx)), BackgroundDirect: true}
 		return v, nil
 	}
@@ -66,6 +67,9 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 		case "no_strong_evidence", "manual_structure", "nothing_to_apply":
 			v.blocked = true
 			v.in.Reason = v.in.Reason + "（" + failure.Message.Zh + "）"
+			err = nil
+		case "already_linked":
+			v.superseded = true
 			err = nil
 		case "item_stale":
 			v.stale = true
@@ -103,11 +107,14 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 		return nil, err
 	}
 	ctx = bindItem(ctx, v.run, c, v.item)
-	if v.stale {
-		return a.retryStaleVerification(ctx, v.item)
+	if v.superseded || v.stale {
+		return a.retryStaleVerification(ctx, v)
 	}
 	if v.in.Verdict == "different" && !v.blocked {
 		err = a.writer.FinishIdentityNegative(ctx, v.item, v.in.Reason, v.run.Model)
+		if v.item.Kind == "verify_artist_credit" && verificationChanged(err) {
+			return a.retryStaleVerification(ctx, v)
+		}
 		return json.RawMessage(`{"status":"different"}`), toolError(err)
 	}
 	if v.in.Verdict == "keep" && !v.blocked {
@@ -126,9 +133,8 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 		return nil, toolError(err)
 	}
 	id, err := a.writer.ApplyVerification(ctx, v.item, v.plan, batch, c.IdempotencyKey, v.run.Model)
-	var failure *operations.Failure
-	if errors.As(err, &failure) && failure.Code == "item_stale" {
-		return a.retryStaleVerification(ctx, v.item)
+	if verificationChanged(err) {
+		return a.retryStaleVerification(ctx, v)
 	}
 	if err != nil {
 		return nil, toolError(err)
@@ -136,8 +142,20 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 	return json.Marshal(map[string]string{"operation_id": id})
 }
 
-func (a adapter) retryStaleVerification(ctx context.Context, item curation.PendingItem) (json.RawMessage, error) {
-	requeued, err := a.matcher.RetryStaleVerification(ctx, item)
+func verificationChanged(err error) bool {
+	var failure *operations.Failure
+	return errors.As(err, &failure) && (failure.Code == "already_linked" || failure.Code == "item_stale")
+}
+
+func (a adapter) retryStaleVerification(ctx context.Context, v verificationSubmission) (json.RawMessage, error) {
+	if v.item.Kind == "verify_artist_credit" {
+		status, err := a.writer.CloseSupersededCredit(ctx, v.item, v.run.ConversationID)
+		if err != nil {
+			return nil, toolError(err)
+		}
+		return json.Marshal(map[string]string{"status": status})
+	}
+	requeued, err := a.matcher.RetryStaleVerification(ctx, v.item)
 	if err != nil {
 		return nil, toolError(err)
 	}
