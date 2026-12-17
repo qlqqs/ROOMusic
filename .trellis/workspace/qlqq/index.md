@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 142
-- **Last Active**: 2026-12-16
+- **Total Sessions**: 143
+- **Last Active**: 2026-12-17
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~742 | Active |
+| `journal-3.md` | ~768 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 143 | 2026-12-17 | 新用户上手引导：清单必做加可选、文件夹浏览按部署方式说明、设置首页 | `687b20f3`, `757d90ed`, `888587f5`, `5e67f12b`, `17037a65` | `main` |
 | 142 | 2026-12-16 | 响度分析三挡开关 | `69e18b74` | `main` |
 | 141 | 2026-12-13 | 管家输入估算校准与上下文容量提示 | `f9ef3061`, `64b5d199`, `b2289a8c` | `main` |
 | 140 | 2026-12-13 | 飞牛原生 fpk：真机测试、修复与合入 | `852c1d04`, `31866658`, `bd8f2106`, `143d06bf`, `ed014648` | `main` |
