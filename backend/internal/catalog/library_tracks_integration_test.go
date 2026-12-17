@@ -69,6 +69,45 @@ func TestPostgreSQLLibraryTrackSortingAndPagination(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLLibraryTrackAddedAtUsesSourceCreatedAt(t *testing.T) {
+	f := newPlacementFixture(t)
+	olderRelease := f.release("First Album")
+	newerRelease := f.release("Second Album")
+	f.exec(`UPDATE releases SET created_at='2026-01-01T00:00:00Z' WHERE id=$1::uuid`, olderRelease.releaseID)
+	f.exec(`UPDATE releases SET created_at='2026-02-01T00:00:00Z' WHERE id=$1::uuid`, newerRelease.releaseID)
+
+	second := f.track(olderRelease, "Echo Alpha", "present", 120)
+	first := f.track(olderRelease, "Echo Zulu", "present", 120)
+	fallback := f.track(newerRelease, "Echo Beta", "present", 120)
+	oldest := f.track(newerRelease, "Echo Gamma", "present", 120)
+	unmatched := f.track(newerRelease, "Unmatched", "present", 120)
+	f.exec(`UPDATE tracks SET source_created_at='2026-03-01T00:00:00Z',sort_position=2 WHERE id=$1::uuid`, second)
+	f.exec(`UPDATE tracks SET source_created_at='2026-03-01T00:00:00Z',sort_position=1 WHERE id=$1::uuid`, first)
+	f.exec(`UPDATE tracks SET source_created_at='2026-01-01T00:00:00Z' WHERE id=$1::uuid`, oldest)
+	f.exec(`UPDATE tracks SET source_created_at='2026-04-01T00:00:00Z' WHERE id=$1::uuid`, unmatched)
+	publishSearchFixture(t, f)
+
+	for _, tc := range []struct {
+		name, query string
+		want        []string
+	}{
+		{"列表", "", []string{unmatched, first, second, fallback, oldest}},
+		{"关键词", "Echo", []string{first, second, fallback, oldest}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const sort = LibraryTrackSortAddedAtDesc
+			items := requireLibraryTrackPage(t, f, LibraryTrackParams{Query: tc.query, Sort: sort, Page: 1, PageSize: 50}, int64(len(tc.want)), tc.want)
+			queue, err := f.store.LoadLibraryQueue(t.Context(), LibraryQueueParams{Query: tc.query, Sort: sort, Order: "list"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, list := libraryTrackSummaryIDs(queue.Items), libraryTrackSummaryIDs(items); !slices.Equal(got, list) {
+				t.Errorf("播放全部队列为 %v，列表顺序为 %v", got, list)
+			}
+		})
+	}
+}
+
 func TestPostgreSQLLibraryTrackSearch(t *testing.T) {
 	f := newPlacementFixture(t)
 	original := f.release("Original Pressing")

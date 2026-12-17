@@ -365,7 +365,7 @@ func TestPostgreSQLScanBatchCatalogEquivalenceAndVersionGroups(t *testing.T) {
 
 func batchCatalogSnapshot(t *testing.T, fixture *libraryFixture) string {
 	t.Helper()
-	// 用合成来源路径标识曲目、发行及版本组，排除数据库分配的 UUID 和写入时间。
+	// 用合成来源路径标识曲目、发行及版本组，排除数据库分配的 UUID 和写入时间。各批次独立造文件，建立时间也会不同。
 	return scanBatchText(t, fixture, `WITH release_keys AS (
 		SELECT m.release_id,min(t.relative_path) AS path FROM media m JOIN tracks t ON t.medium_id=m.id GROUP BY m.release_id
 	), group_keys AS (
@@ -374,7 +374,7 @@ func batchCatalogSnapshot(t *testing.T, fixture *libraryFixture) string {
 		SELECT 'release',jsonb_build_array(k.path,g.path,to_jsonb(r)-ARRAY['id','group_id','source_root_id','candidate_anchor','created_at'])
 			FROM release_effective r JOIN release_keys k ON k.release_id=r.id JOIN group_keys g ON g.group_id=r.group_id
 		UNION ALL
-		SELECT 'track',jsonb_build_array(t.relative_path,k.path,to_jsonb(t)-ARRAY['id','medium_id','source_root_id','source_identity','observed_at'])
+		SELECT 'track',jsonb_build_array(t.relative_path,k.path,to_jsonb(t)-ARRAY['id','medium_id','source_root_id','source_identity','observed_at','source_created_at'])
 			FROM track_effective t JOIN media m ON m.id=t.medium_id JOIN release_keys k ON k.release_id=m.release_id
 		UNION ALL
 		SELECT 'field',jsonb_build_array(k.path,t.relative_path,f.field,f.layer,f.source,f.rank,f.value,f.valid,f.shown)

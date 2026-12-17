@@ -243,6 +243,47 @@ func assertIncrementalTestCandidateRewrites(t *testing.T, before, after map[stri
 	}
 }
 
+func TestPostgreSQLIncrementalScanBackfillsSourceCreatedAt(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "incremental-source-created-at")
+	root.revision = 1
+	service, logs := newIncrementalTestService(t, f)
+	const path = "Album/One.flac"
+	writeAudio(t, root, path, audioFile{seed: 1, title: "One", album: "Album", track: 1})
+	runIncrementalTestScan(t, service, logs, root)
+	trackID := presentTrackIDs(t, f, root.ID)[path]
+	readCreatedAt := func() sql.NullTime {
+		t.Helper()
+		var createdAt sql.NullTime
+		if err := f.database.QueryRowContext(t.Context(), `SELECT source_created_at FROM tracks WHERE id=$1::uuid AND source_status='present'`, trackID).Scan(&createdAt); err != nil {
+			t.Fatal(err)
+		}
+		return createdAt
+	}
+	original := readCreatedAt()
+	if !original.Valid {
+		t.Fatal("首扫未记录文件建立时间")
+	}
+	// 定向扫描遍历未变的目录，从而单独验证候选跳过条件。
+	rescan := func() incrementalTestSummary {
+		t.Helper()
+		id := startDirectoryScan(t, service, scopedDirectoryOptions(root, []string{"Album"}, nil))
+		waitDirectoryScan(t, service, id, "succeeded")
+		return logs.summary(t, id, root.ID)
+	}
+	if summary := rescan(); summary.CandidatesSkipped != 1 || summary.CandidatesWritten != 0 {
+		t.Fatalf("清空建立时间前应跳过未变候选：%+v", summary)
+	}
+	directoryExec(t, f, `UPDATE tracks SET source_created_at=NULL WHERE id=$1::uuid`, trackID)
+	if summary := rescan(); summary.CandidatesSkipped != 0 || summary.CandidatesWritten != 1 ||
+		summary.FilesParsed != 0 || summary.ParseCacheHits != 1 || summary.ParseCacheWrites != 0 {
+		t.Errorf("补齐建立时间时应重写候选并复用解析缓存：%+v", summary)
+	}
+	if got := readCreatedAt(); !got.Valid || !got.Time.Equal(original.Time) {
+		t.Errorf("重扫后的文件建立时间为 %+v，期望 %v", got, original.Time)
+	}
+}
+
 func TestPostgreSQLIncrementalParseCacheSecondScanPreservesIdentityAndReport(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	root := insertScannerRoot(t, fixture, "incremental-second-scan")
