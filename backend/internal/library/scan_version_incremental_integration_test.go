@@ -225,22 +225,22 @@ func runVersionUpgradedScan(t *testing.T, format bool) {
 	}
 }
 
-func TestPostgreSQLScanGroupingVersionTwelveToThirteen(t *testing.T) {
+func TestPostgreSQLScanGroupingVersionThirteenToFourteen(t *testing.T) {
 	if os.Getenv("ROOMUSIC_TEST_SCAN_VERSION_CASE") == t.Name() {
 		f, root := openVersionScanFixture(t)
-		if ingest.GroupingVersion != 12 {
-			t.Fatalf("旧进程归组版本 = %d，期望 12", ingest.GroupingVersion)
+		if ingest.GroupingVersion != 13 {
+			t.Fatalf("旧进程归组版本 = %d，期望 13", ingest.GroupingVersion)
 		}
 		service := scannerTestApplication(f)
 		requireScanStatus(t, runTestScan(t, f, service, root), "succeeded")
 		assertDatabaseCount(t, f, `SELECT count(*) FROM library_parse_cache WHERE root_id=$1::uuid AND parser_version=$2`, 1, root.ID, parser.CacheVersion(".flac"))
 		return
 	}
-	if ingest.GroupingVersion != 13 {
-		t.Fatalf("当前归组版本 = %d，期望 13", ingest.GroupingVersion)
+	if ingest.GroupingVersion != 14 {
+		t.Fatalf("当前归组版本 = %d，期望 14", ingest.GroupingVersion)
 	}
 	f := newLibraryFixture(t)
-	root := insertScannerRoot(t, f, "grouping-version-twelve-to-thirteen")
+	root := insertScannerRoot(t, f, "grouping-version-thirteen-to-fourteen")
 	service, logs := newIncrementalTestService(t, f)
 	writeAudio(t, root, "Album/One.flac", audioFile{seed: 77, title: "One", album: "Album", track: 1})
 	source := filepath.Join("..", "catalog", "ingest", "version.go")
@@ -250,15 +250,18 @@ func TestPostgreSQLScanGroupingVersionTwelveToThirteen(t *testing.T) {
 	release := releaseIDsByTitle(t, f, root.ID)["Album"]
 	cache := readIncrementalTestCache(t, f, root)["Album/One.flac"]
 	if cache.ParserVersion != parser.CacheVersion(".flac") || release == "" || ids["Album/One.flac"] == "" {
-		t.Fatalf("版本 12 未建立解析缓存、发行和曲目：缓存=%s，发行=%q，曲目=%v", cache.ParserVersion, release, ids)
+		t.Fatalf("版本 13 未建立解析缓存、发行和曲目：缓存=%s，发行=%q，曲目=%v", cache.ParserVersion, release, ids)
 	}
+	// 编译覆盖只替换归组版本，清空曲目的新列以模拟升级前的数据。
+	directoryExec(t, f, `UPDATE tracks SET source_created_at=NULL WHERE source_root_id=$1::uuid`, root.ID)
 	_, upgraded := runIncrementalTestScan(t, service, logs, root)
 	if upgraded.FilesParsed != 0 || upgraded.ParseCacheWrites != 0 || upgraded.ParseCacheHits != 1 || upgraded.CandidatesWritten != 1 || upgraded.CandidatesSkipped != 0 {
-		t.Errorf("12→13 应复用解析缓存且重写候选：%+v", upgraded)
+		t.Errorf("13→14 应复用解析缓存且重写候选：%+v", upgraded)
 	}
 	state := readIncrementalTestCandidateStates(t, f, root)
 	assertIncrementalTestCandidateRewrites(t, before, state, release)
 	requireTrackAt(t, presentTrackIDs(t, f, root.ID), "Album/One.flac", ids["Album/One.flac"])
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1::uuid AND source_status='present' AND source_created_at IS NULL`, 0, root.ID)
 	_, repeated := runIncrementalTestScan(t, service, logs, root)
 	if repeated.FilesParsed != 0 || repeated.ParseCacheHits != 0 || repeated.CandidatesWritten != 0 || repeated.CandidatesSkipped != 0 ||
 		!reflect.DeepEqual(state, readIncrementalTestCandidateStates(t, f, root)) {

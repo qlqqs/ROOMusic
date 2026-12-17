@@ -42,6 +42,7 @@ func CandidateUnchanged(ctx context.Context, database queryer, scanID, rootID, c
 			 AND o.planned_release_id=s.release_id
 			 AND t.source_status='present' AND COALESCE(m.origin_release_id,m.release_id)=s.release_id
 			 AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
+			 AND t.source_created_at IS NOT NULL
 			 AND (o.content_fingerprint IS NULL OR t.content_fingerprint IS NOT NULL)) IS TRUE AS unchanged
 		FROM scan_observations o
 		JOIN scan_candidate_states s ON s.root_id=o.root_id AND s.candidate_key=o.candidate_key

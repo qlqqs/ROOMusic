@@ -73,6 +73,7 @@ type SourceObservation struct {
 	RelatedSourceRefs     []string                     `json:"related_source_refs,omitempty"`
 	RelativePath          string                       `json:"relative_path"`
 	SampleRate            int                          `json:"sample_rate,omitempty"`
+	SourceCreatedAt       time.Time                    `json:"-"`
 	SourceKind            string                       `json:"source_kind"`
 	SourceModifiedAt      time.Time                    `json:"-"`
 	SourceSize            int64                        `json:"-"`

@@ -110,7 +110,7 @@ func (s *Store) libraryTrackIDs(ctx context.Context, plan searchPlan, sort strin
 		order = randomTrackOrder(len(args))
 	case sort == LibraryTrackSortAddedAtDesc:
 		joins = ` JOIN releases r ON r.id=m.release_id`
-		order = `r.created_at DESC,` + releaseTrackOrder
+		order = `COALESCE(t.source_created_at, r.created_at) DESC,` + releaseTrackOrder
 	case sort == LibraryTrackSortArtist:
 		// 多人署名按原顺序分别投影，只取首位，避免一首曲目出现多行。
 		joins = trackReleaseOrderingJoins + `

@@ -68,22 +68,25 @@ func StageObservation(ctx context.Context, database StagingDB, scanID, rootID st
 	if isCueObservation(observation) {
 		fingerprintPath = cueParentPath(observation)
 	}
-	var size, modifiedAt any
+	var size, modifiedAt, createdAt any
 	if !observation.SourceModifiedAt.IsZero() {
 		size = observation.SourceSize
 		// PostgreSQL 的时间精度是微秒；先截断，之后与曲目表里的已存值才能按相等比较。
 		modifiedAt = observation.SourceModifiedAt.UTC().Truncate(time.Microsecond)
 	}
+	if !observation.SourceCreatedAt.IsZero() {
+		createdAt = observation.SourceCreatedAt.UTC().Truncate(time.Microsecond)
+	}
 	_, err = database.ExecContext(ctx, `INSERT INTO scan_observations(scan_run_id,root_id,organization_scope,relative_path,observation,
-			source_identity,fingerprint_path,source_size,source_modified_at,content_fingerprint,cue_index_frames,cue_end_frames)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12)
+			source_identity,fingerprint_path,source_size,source_modified_at,source_created_at,content_fingerprint,cue_index_frames,cue_end_frames)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT(scan_run_id,root_id,relative_path) DO UPDATE SET organization_scope=EXCLUDED.organization_scope,observation=EXCLUDED.observation,
 			source_identity=EXCLUDED.source_identity,fingerprint_path=EXCLUDED.fingerprint_path,source_size=EXCLUDED.source_size,
-			source_modified_at=EXCLUDED.source_modified_at,content_fingerprint=EXCLUDED.content_fingerprint,
+			source_modified_at=EXCLUDED.source_modified_at,source_created_at=EXCLUDED.source_created_at,content_fingerprint=EXCLUDED.content_fingerprint,
 			cue_index_frames=EXCLUDED.cue_index_frames,cue_end_frames=EXCLUDED.cue_end_frames,
 			candidate_key=NULL,matched_track_id=NULL,planned_track_id=NULL,planned_release_id=NULL,previous_release_id=NULL,content_changed=FALSE,withheld=FALSE,planned=FALSE,observed_at=NOW()`,
 		scanID, rootID, scope, observation.RelativePath, payload,
-		SourceIdentityForObservation(rootID, observation), nullableString(fingerprintPath), size, modifiedAt,
+		SourceIdentityForObservation(rootID, observation), nullableString(fingerprintPath), size, modifiedAt, createdAt,
 		nullableString(observation.ContentFingerprint), nullableCueFrame(observation.CueIndexFrames, observation.CueIndexPresent), nullableCueFrame(observation.CueEndFrames, observation.CueEndPresent))
 	return err
 }
@@ -141,7 +144,7 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 	if !withArtwork {
 		column = "observation - 'artwork'"
 	}
-	rows, err := database.QueryContext(ctx, `SELECT `+column+`,source_size,source_modified_at FROM scan_observations
+	rows, err := database.QueryContext(ctx, `SELECT `+column+`,source_size,source_modified_at,source_created_at FROM scan_observations
 		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND organization_scope=$3
 		ORDER BY relative_path LIMIT $4`, scanID, rootID, scope, maxStagedObservationsPerScope+1)
 	if err != nil {
@@ -152,8 +155,8 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 	for rows.Next() {
 		var raw []byte
 		var sourceSize sql.NullInt64
-		var sourceModifiedAt sql.NullTime
-		if err := rows.Scan(&raw, &sourceSize, &sourceModifiedAt); err != nil {
+		var sourceModifiedAt, sourceCreatedAt sql.NullTime
+		if err := rows.Scan(&raw, &sourceSize, &sourceModifiedAt, &sourceCreatedAt); err != nil {
 			return nil, err
 		}
 		var observation SourceObservation
@@ -165,6 +168,9 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 		}
 		if sourceModifiedAt.Valid {
 			observation.SourceModifiedAt = sourceModifiedAt.Time
+		}
+		if sourceCreatedAt.Valid {
+			observation.SourceCreatedAt = sourceCreatedAt.Time
 		}
 		observations = append(observations, observation)
 		if len(observations) > maxStagedObservationsPerScope {

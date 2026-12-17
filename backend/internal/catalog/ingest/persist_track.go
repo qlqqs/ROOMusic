@@ -31,6 +31,7 @@ type trackPlan struct {
 	Fingerprint        sql.NullString
 	Size               sql.NullInt64
 	ModifiedAt         sql.NullTime
+	CreatedAt          sql.NullTime
 }
 
 // loadTrackPlans 读取候选中全部观察的规划：键为规范化相对路径的曲目规划，以及候选要沿用的 Release
@@ -42,7 +43,8 @@ func loadTrackPlans(ctx context.Context, tx *sql.Tx, scanID, rootID string, cand
 			paths = append(paths, NormalizedPath(track.Observation.RelativePath))
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.relative_path, COALESCE(o.planned_track_id::text,''), o.content_fingerprint, o.source_size, o.source_modified_at, COALESCE(o.planned_release_id::text,''),
+	rows, err := tx.QueryContext(ctx, `SELECT o.relative_path, COALESCE(o.planned_track_id::text,''), o.content_fingerprint,
+        o.source_size, o.source_modified_at, o.source_created_at, COALESCE(o.planned_release_id::text,''),
         o.content_changed AND (o.planned_track_id=o.matched_track_id) IS TRUE,
         o.content_changed OR t.id IS NULL OR t.source_status<>'present' OR o.source_size IS DISTINCT FROM t.source_size
         OR o.relative_path<>t.relative_path OR o.planned_release_id IS DISTINCT FROM COALESCE(m.origin_release_id,m.release_id)
@@ -57,7 +59,8 @@ func loadTrackPlans(ctx context.Context, tx *sql.Tx, scanID, rootID string, cand
 	for rows.Next() {
 		var path, plannedRelease string
 		var plan trackPlan
-		if err := rows.Scan(&path, &plan.TrackID, &plan.Fingerprint, &plan.Size, &plan.ModifiedAt, &plannedRelease, &plan.InPlaceReplacement, &plan.MemberChanged); err != nil {
+		if err := rows.Scan(&path, &plan.TrackID, &plan.Fingerprint, &plan.Size, &plan.ModifiedAt, &plan.CreatedAt,
+			&plannedRelease, &plan.InPlaceReplacement, &plan.MemberChanged); err != nil {
 			return nil, "", err
 		}
 		if len(plans) > 0 && plannedRelease != releaseID {
@@ -95,6 +98,7 @@ type trackRow struct {
 	Fingerprint    *string            `json:"content_fingerprint,omitempty"`
 	Size           *int64             `json:"source_size,omitempty"`
 	ModifiedAt     *time.Time         `json:"source_modified_at,omitempty"`
+	CreatedAt      *time.Time         `json:"source_created_at,omitempty"`
 	Lyrics         *string            `json:"lyrics,omitempty"`
 	LyricsSource   *string            `json:"lyrics_source,omitempty"`
 	WorkTitle      *string            `json:"work_title,omitempty"`
@@ -131,6 +135,10 @@ func plannedTrackRow(rootID, mediumID string, disc int, placed OrganizedTrack, p
 	if plan.ModifiedAt.Valid {
 		modified := plan.ModifiedAt.Time.UTC().Truncate(time.Microsecond)
 		row.ModifiedAt = &modified
+	}
+	if plan.CreatedAt.Valid {
+		created := plan.CreatedAt.Time.UTC().Truncate(time.Microsecond)
+		row.CreatedAt = &created
 	}
 	if o.ScanTags != nil {
 		tags := *o.ScanTags
@@ -230,8 +238,8 @@ func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootI
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO tracks(id,source_root_id,source_status,observed_at,artist,`+trackScanColumns+`)
-			SELECT id,$2::uuid,'present',now(),artist,`+trackScanColumns+`
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tracks(id,source_root_id,source_status,observed_at,artist,source_created_at,`+trackScanColumns+`)
+			SELECT id,$2::uuid,'present',now(),artist,source_created_at,`+trackScanColumns+`
 			FROM jsonb_populate_recordset(NULL::tracks,$1::jsonb)`, data, rootID); err != nil {
 			return err
 		}
@@ -244,6 +252,7 @@ func (t *candidateTracks) persist(ctx context.Context, tx *sql.Tx, scanID, rootI
 		// RETURNING 的字段、艺人、搜索、待关注输入分别与 catalog_track_scan_fields、artistgraph.refreshFacts、
 		// searchindex.loadTrackValues、catalog_refresh_attention 同步。子表输入见 trackChildren.persist。
 		rows, err := tx.QueryContext(ctx, `UPDATE tracks t SET source_status='present',observed_at=now(),
+			source_created_at=COALESCE(t.source_created_at,n.source_created_at),
 			(`+trackScanColumns+`)=(n.medium_id,n.position,n.title,n.disc_number,n.relative_path,n.source_kind,n.source_identity,
 			n.duration_seconds,n.codec,n.sample_rate,n.channels,n.bitrate,n.bit_depth,n.cue_sheet_path,n.cue_parent_relative_path,
 			n.cue_referenced_file,n.cue_index_frames,n.cue_end_frames,n.cue_isrc,n.content_fingerprint,n.source_size,n.source_modified_at,

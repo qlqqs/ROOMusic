@@ -39,6 +39,7 @@ type scanAudio struct {
 	writebacks                        *writebackDirectory
 	path, relative                    string
 	info                              fs.FileInfo
+	createdAt                         time.Time
 	observation                       parser.AudioObservation
 	externalLyrics                    string
 	waitUntil                         time.Time
@@ -144,6 +145,7 @@ func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileIn
 		return scanAudio{path: path, relative: relative, info: info, err: err}, nil
 	}
 	audio := scanAudio{path: path, relative: relative, info: info, prepared: true, writebacks: writebacks,
+		createdAt:      fileBirthTime(path, info),
 		diagnosticKind: "parse_failure", diagnosticMessage: "CUE 引用音频解析失败"}
 	audio.cached = pipeline.cache.lookupObservation(pipeline.ctx, &audio)
 	return audio, nil
@@ -322,6 +324,7 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 				observation.Artwork = nil
 			}
 			observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
+			observation.SourceCreatedAt = audio.createdAt
 			if observation.Directory == "" && observation.InferredFields["album"] {
 				observation.Album = ""
 			}
@@ -494,6 +497,7 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 			observation.Artwork = nil
 		}
 		observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
+		observation.SourceCreatedAt = audio.createdAt
 		if err := pipeline.stage(slot.relative, observation, "无法暂存 CUE 观察"); err != nil {
 			return err
 		}
