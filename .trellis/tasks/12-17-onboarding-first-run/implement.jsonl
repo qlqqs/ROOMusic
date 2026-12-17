@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/library-folder-contracts.md", "reason": "文件夹浏览接口合同，要加 deployment 与 empty 字段"}
+{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "开始使用清单与设置分区的现有约定"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "界面文字规范"}
+{"file": ".trellis/spec/frontend/i18n-guidelines.md", "reason": "中英词条写法"}
