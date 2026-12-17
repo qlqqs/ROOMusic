@@ -11,6 +11,7 @@ import (
 )
 
 func TestListFoldersFiltersAndSorts(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	root := realTestPath(t, t.TempDir())
 	for _, name := range []string{"Jazz", "Disc 2", "Disc 10", "classical", ".hidden", string([]byte{0xff})} {
 		if err := os.Mkdir(filepath.Join(root, name), 0o755); err != nil {
@@ -34,6 +35,7 @@ func TestListFoldersFiltersAndSorts(t *testing.T) {
 	parent := filepath.Dir(root)
 	want := FolderListing{
 		Path: root, Parent: &parent, CanGoUp: true, Selectable: true,
+		Deployment: "docker",
 		Items: []FolderItem{
 			{Name: "Disc 10", Path: filepath.Join(root, "Disc 10"), Selectable: true},
 			{Name: "Disc 2", Path: filepath.Join(root, "Disc 2"), Selectable: true},
@@ -50,13 +52,56 @@ func TestListFoldersFiltersAndSorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = FolderListing{Path: child, Parent: &root, CanGoUp: true, Selectable: true, Items: []FolderItem{}}
+	want = FolderListing{
+		Path: child, Parent: &root, CanGoUp: true, Selectable: true,
+		Deployment: "docker", Empty: true, Items: []FolderItem{},
+	}
 	if !reflect.DeepEqual(listing, want) {
 		t.Fatalf("空子目录列表 = %#v，预期 %#v", listing, want)
 	}
 }
 
+func TestListFoldersEmpty(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
+	for _, test := range []struct {
+		name      string
+		file      string
+		directory string
+		wantEmpty bool
+		wantItems int
+	}{
+		{name: "完全为空", wantEmpty: true},
+		{name: "只有文件", file: "album.flac"},
+		{name: "只有隐藏条目", file: ".DS_Store", directory: ".hidden", wantEmpty: true},
+		{name: "有子文件夹", directory: "album", wantItems: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := realTestPath(t, t.TempDir())
+			if test.file != "" {
+				if err := os.WriteFile(filepath.Join(root, test.file), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.directory != "" {
+				if err := os.Mkdir(filepath.Join(root, test.directory), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			listing, err := ListFolders(root, nil, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if listing.Empty != test.wantEmpty || len(listing.Items) != test.wantItems {
+				t.Errorf("empty = %t，子文件夹数 = %d，预期 %t 和 %d",
+					listing.Empty, len(listing.Items), test.wantEmpty, test.wantItems)
+			}
+		})
+	}
+}
+
 func TestListFoldersTruncatesAfterFiltering(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	root := realTestPath(t, t.TempDir())
 	for _, name := range []string{"c", "a", "b", ".hidden", string([]byte{0xff})} {
 		if err := os.Mkdir(filepath.Join(root, name), 0o755); err != nil {
@@ -85,7 +130,10 @@ func TestListFoldersTruncatesAfterFiltering(t *testing.T) {
 				t.Fatal(err)
 			}
 			parent := filepath.Dir(root)
-			want := FolderListing{Path: root, Parent: &parent, CanGoUp: true, Selectable: true, Truncated: test.truncated, Items: []FolderItem{}}
+			want := FolderListing{
+				Path: root, Parent: &parent, CanGoUp: true, Selectable: true,
+				Deployment: "docker", Truncated: test.truncated, Items: []FolderItem{},
+			}
 			for _, name := range test.names {
 				want.Items = append(want.Items, FolderItem{Name: name, Path: filepath.Join(root, name), Selectable: true})
 			}
@@ -154,6 +202,9 @@ func TestListFoldersStartsAtFilesystemRoot(t *testing.T) {
 	if listing.Path != "/" || listing.Selectable || listing.Parent != nil || listing.CanGoUp {
 		t.Fatalf("根目录列表 = %#v", listing)
 	}
+	if listing.Deployment != "docker" || listing.Empty {
+		t.Errorf("根目录列表 deployment = %q，empty = %t，预期 \"docker\" 和 false", listing.Deployment, listing.Empty)
+	}
 	for _, item := range listing.Items {
 		if filepath.Dir(item.Path) != "/" || !item.Selectable {
 			t.Fatalf("根目录条目 = %#v", item)
@@ -178,7 +229,7 @@ func TestListFoldersUsesBrowseRootsFile(t *testing.T) {
 		for _, path := range paths {
 			items = append(items, FolderItem{Name: path, Path: path, Selectable: true})
 		}
-		return FolderListing{Path: "/", Truncated: truncated, Items: items}
+		return FolderListing{Path: "/", Deployment: "fnos", Truncated: truncated, Items: items}
 	}
 	assertListing := func(limit int, want FolderListing) {
 		t.Helper()
@@ -198,6 +249,13 @@ func TestListFoldersUsesBrowseRootsFile(t *testing.T) {
 	writeList("", first, "relative", filepath.Join(base, "missing"), second+"/", second, "")
 	assertListing(2, wantListing(false, first, second))
 	assertListing(1, wantListing(true, first))
+	child, err := ListFolders(first, nil, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.Deployment != "fnos" || !child.Empty {
+		t.Errorf("子目录列表 deployment = %q，empty = %t，预期 \"fnos\" 和 true", child.Deployment, child.Empty)
+	}
 	writeList(third)
 	assertListing(10, wantListing(false, third))
 	writeList("")
@@ -244,6 +302,7 @@ not a mount record
 }
 
 func TestListFoldersAtFilesystemRootFiltersMounts(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	tempPath := realTestPath(t, t.TempDir())
 	top, _, _ := strings.Cut(strings.TrimPrefix(tempPath, "/"), "/")
 	boundary, err := libraryPathBoundary(nil)
@@ -254,7 +313,10 @@ func TestListFoldersAtFilesystemRootFiltersMounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := FolderListing{Path: "/", Items: []FolderItem{{Name: top, Path: "/" + top, Selectable: true}}}
+	want := FolderListing{
+		Path: "/", Deployment: "docker",
+		Items: []FolderItem{{Name: top, Path: "/" + top, Selectable: true}},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("root listing = %#v, want %#v", got, want)
 	}
@@ -292,6 +354,7 @@ func TestListFoldersHidesReservedDirectories(t *testing.T) {
 }
 
 func TestListFoldersWithinKeepsRegisteredRootBoundary(t *testing.T) {
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	base := realTestPath(t, t.TempDir())
 	root := filepath.Join(base, "library")
 	child := filepath.Join(root, "album")
@@ -306,7 +369,10 @@ func TestListFoldersWithinKeepsRegisteredRootBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := FolderListing{Path: root, Items: []FolderItem{{Name: "album", Path: child, Selectable: true}}}
+	want := FolderListing{
+		Path: root, Deployment: "docker",
+		Items: []FolderItem{{Name: "album", Path: child, Selectable: true}},
+	}
 	if !reflect.DeepEqual(listing, want) {
 		t.Errorf("registered root listing = %#v, want %#v", listing, want)
 	}
@@ -314,7 +380,10 @@ func TestListFoldersWithinKeepsRegisteredRootBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = FolderListing{Path: child, Parent: &root, CanGoUp: true, Selectable: true, Items: []FolderItem{}}
+	want = FolderListing{
+		Path: child, Parent: &root, CanGoUp: true, Selectable: true,
+		Deployment: "docker", Empty: true, Items: []FolderItem{},
+	}
 	if !reflect.DeepEqual(listing, want) {
 		t.Errorf("child listing = %#v, want %#v", listing, want)
 	}
