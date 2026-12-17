@@ -4,6 +4,7 @@ import { isHttpFailure } from "../../../shared/api";
 import { Button, TextField } from "../../../shared/ui";
 import type { RootCommands } from "../hooks/use-root-commands";
 import styles from "./add-root-form.module.css";
+import { useFolderListing } from "../hooks/use-folder-listing";
 import { FolderBrowser } from "./folder-browser";
 import { rootFailureMessages } from "./root-messages";
 import { useMessages } from "../../../shared/i18n";
@@ -24,6 +25,7 @@ type AddRootFormProps = {
  * 新增目录：输入服务器上的绝对路径，或点路径框打开文件夹浏览器选一个（每次打开都从 `/` 开始）。
  * 路径框里按下箭头也能打开；只是 Tab 经过不打开。点浏览器外面或按 Esc 收起，Esc 时焦点回到路径框；在路径框里打字也收起。结果的提示（已添加、已登记但停用、失败与重试）由 RootCommandNotice 显示，
  * 这里只处理字段本身的错误：没填，或后端以 invalid_library_path 拒绝了这个路径。失败时保留输入，成功后清空。
+ * Docker 部署下被拒时说明容器里的路径与主机不同（部署方式取自起点的浏览结果，与浏览器打开时是同一个查询）。
  */
 export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }: AddRootFormProps) {
   const m = useMessages(libraryMessages);
@@ -32,6 +34,7 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
   const browserId = useId();
   const areaRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const start = useFolderListing(null);
 
   useEffect(() => {
     if (!browsing) return;
@@ -62,7 +65,8 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
     state.command.kind === "create" &&
     state.command.path === trimmed &&
     isHttpFailure(state.failure, 400, "invalid_library_path");
-  const error = missing ? m.pathRequired : rejected ? rootFailureMessages.invalid_library_path : null;
+  const rejectedMessage = start.data?.deployment === "docker" ? m.rootInvalidPathDocker : rootFailureMessages.invalid_library_path;
+  const error = missing ? m.pathRequired : rejected ? rejectedMessage : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

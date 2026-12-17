@@ -27,6 +27,7 @@ import { PlaylistDetailPage } from "./routes/playlist-detail-page";
 import { PlaylistsPage } from "./routes/playlists-page";
 import { SearchPage } from "./routes/search-page";
 import { SettingsLayout } from "./routes/settings-layout";
+import { SettingsIndex } from "./routes/settings-index";
 import { ArtistDetailPage } from "./routes/artist-detail-page";
 import { ArtistsPage } from "./routes/artists-page";
 import { SetupPage } from "./routes/setup-page";
@@ -375,13 +376,8 @@ const stewardConversationRoute = createRoute({ getParentRoute: () => authenticat
 
 const settingsRoute = createRoute({ getParentRoute: () => authenticatedRoute, path: "/settings", component: SettingsLayout });
 
-const settingsIndexRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/account", replace: true });
-  },
-});
+// 去向要看角色与专辑数（服务器状态在 Query 缓存里，路由不使用 loader），由组件决定。
+const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/", component: SettingsIndex });
 
 const accountRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/account", component: AccountPage });
 

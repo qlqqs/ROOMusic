@@ -337,6 +337,9 @@ export type ChangeCountsDTO = d.Infer<typeof changeCountsDecoder>;
 // 添加目录时的文件夹浏览（GET /library-folders）：从 `/` 开始，parent 只在 `/` 为 null。
 // selectable 为假的是允许目录的上层路径，只能进入；registered 含停用的目录。最多 2000 条，多了 truncated 为真。
 // 带 root_id 时只在该目录之内浏览：从目录本身开始，那里 parent 为 null、can_go_up 为假，目录本身不可选。
+// deployment：飞牛安装包为 fnos，其余（Docker）为 docker，界面按它给出“找不到音乐文件夹”的做法；empty：当前文件夹里没有任何非隐藏的文件或文件夹（起点 `/` 恒为 false）。
+export const folderDeployments = ["fnos", "docker"] as const;
+export type FolderDeployment = (typeof folderDeployments)[number];
 const folderListingDecoder = d.object({
   path: d.string({ min: 1 }),
   parent: d.nullable(d.string({ min: 1 })),
@@ -344,6 +347,8 @@ const folderListingDecoder = d.object({
   registered: d.boolean(),
   selectable: d.boolean(),
   truncated: d.boolean(),
+  deployment: d.oneOf(folderDeployments),
+  empty: d.boolean(),
   items: d.array(
     d.object({ name: d.string({ min: 1 }), path: d.string({ min: 1 }), registered: d.boolean(), selectable: d.boolean() }),
     { max: 2000 },

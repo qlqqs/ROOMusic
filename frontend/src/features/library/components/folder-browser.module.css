@@ -114,3 +114,37 @@
   display: grid;
   gap: var(--space-1);
 }
+
+/* 底部的“找不到音乐文件夹？”：与顶部当前位置同一种细分隔线，字号同列表；收起时只占一行，不挤占列表的滚动区。 */
+.hint {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--color-divider);
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
+.hintTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+.hintTitle::-webkit-details-marker {
+  display: none;
+}
+
+.hintTitle:hover {
+  color: var(--text-primary);
+}
+
+.hintText {
+  margin: 0;
+  padding: 0 0 var(--space-1) calc(14px + var(--space-1));
+  overflow-wrap: anywhere;
+}
