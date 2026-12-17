@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存、候选跳过与 GroupingVersion 升版本规则"}
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描流水线、观察构造与暂存"}
+{"file": ".trellis/spec/backend/tag-writeback-contracts.md", "reason": "回写替换文件与 rebase 不得改建立时间"}
+{"file": ".trellis/spec/backend/catalog-rest-contracts.md", "reason": "歌曲列表接口与排序参数"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "迁移与下行写法"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "样本重录与测试约定"}
