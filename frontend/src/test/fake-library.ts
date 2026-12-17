@@ -92,7 +92,7 @@ export function installLibraryApi(api: FakeApi, overrides: Partial<FakeLibrary> 
   api.on("GET", "/api/v1/library-folders", (request) => {
     const path = new URL(request.path, "http://localhost").searchParams.get("path");
     if (path === null || path === "/") return jsonResponse(200, {
-      path: "/", parent: null, can_go_up: false, registered: false, selectable: false, truncated: false,
+      path: "/", parent: null, can_go_up: false, registered: false, selectable: false, truncated: false, deployment: "docker", empty: false,
       items: [{ name: "music", path: "/music", registered: false, selectable: true }],
     });
     if (path === "/music") return sampleResponse("library-folders/root");

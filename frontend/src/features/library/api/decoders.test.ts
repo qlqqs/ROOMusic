@@ -67,8 +67,16 @@ describe("目录", () => {
 });
 
 describe("文件夹浏览列表", () => {
-  it("拒绝缺少子文件夹路径的列表", () => {
-    expect(() => decodeFolderListing(without(sampleBody("library-folders/root"), ["items", 0, "path"]))).toThrow(d.DecodeError);
+  const listing = sampleBody("library-folders/root");
+
+  it.each([
+    ["缺少子文件夹路径", without(listing, ["items", 0, "path"])],
+    ["缺少部署方式", without(listing, ["deployment"])],
+    ["未知的部署方式", withValue(listing, ["deployment"], "other")],
+    ["缺少空文件夹标记", without(listing, ["empty"])],
+    ["空文件夹标记不是布尔值", withValue(listing, ["empty"], "false")],
+  ])("拒绝文件夹列表：%s", (_name, payload) => {
+    expect(() => decodeFolderListing(payload)).toThrow(d.DecodeError);
   });
 });
 

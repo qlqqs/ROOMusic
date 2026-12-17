@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { AnalysisProgressDTO } from "../features/library/api/decoders";
+import { listeningKeys } from "../features/listening/query-keys";
 import { sampleBody } from "../test/api-samples";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -93,30 +94,35 @@ function gettingStartedApi(api: ReturnType<typeof setup>) {
 }
 
 const gettingStarted = () => screen.findByRole("region", { name: "开始使用" });
+const recentPlaysPath = "/api/v1/me/plays/recent-releases";
 
 /** 清单里各步的名称与现状，按显示顺序。 */
-async function stepTexts(list: HTMLElement): Promise<string[]> {
-  const table = await within(list).findByRole("list", { name: "开始使用的步骤" });
-  return within(table).getAllByRole("listitem").map((row) => row.textContent ?? "");
+function stepTexts(list: HTMLElement, name = "开始使用的步骤"): string[] {
+  const rows = within(within(list).getByRole("list", { name })).getAllByRole("listitem");
+  return rows.map((row) => row.textContent ?? "");
 }
 
 describe("概览“开始使用”清单", () => {
-  it("新装：三步依次是音乐目录、管家模型、自动整理，各自去对应的设置", async () => {
+  it("新装：只数音乐目录和开始听，管家模型与自动整理列在可选小节", async () => {
     const api = setup();
     installOverviewApi(api, { albums: 0 });
     gettingStartedApi(api);
     renderApp();
     const list = await gettingStarted();
-    expect(within(list).getByText("还差 3 步")).toBeTruthy();
-    expect(await stepTexts(list)).toEqual([
+    expect(within(list).getByText("还差 2 步")).toBeTruthy();
+    expect(stepTexts(list)).toEqual([
       "音乐目录还没有音乐目录添加目录",
+      "开始听加好音乐后，在网页或手机上播放",
+    ]);
+    expect(within(list).getByRole("heading", { name: /^可选\s*不设置也能听歌$/ })).toBeTruthy();
+    expect(stepTexts(list, "可选的设置")).toEqual([
       "管家模型接上你自己的模型后，可以对话、查询和整理曲库去设置",
       "自动整理自动补全封面、歌词和缺失的信息，每一项都可以撤销去设置",
     ]);
     expect(within(list).getAllByRole("link", { name: "去设置" }).map((link) => link.getAttribute("href"))).toEqual(["/settings/agent", "/settings/background"]);
   });
 
-  it("有目录、正在扫描：第一步写扫描进度、没有去处；扫出专辑后打勾并写目录数与专辑数", async () => {
+  it("有目录、正在扫描：音乐目录显示进度，两个必做步骤都没有去处", async () => {
     const api = setup();
     installOverviewApi(api, { albums: 0 });
     gettingStartedApi(api);
@@ -124,11 +130,22 @@ describe("概览“开始使用”清单", () => {
     api.on("GET", "/api/v1/scans/active", () => sampleResponse("scans/active-running"));
     renderApp();
     const list = await gettingStarted();
-    await waitFor(async () => expect((await stepTexts(list))[0]).toMatch(/^音乐目录正在(准备)?扫描( \d+%)?$/));
-    expect(within(list).queryByRole("link", { name: "添加目录" })).toBeNull();
+    await waitFor(() => expect(stepTexts(list)[0]).toMatch(/^音乐目录正在(准备)?扫描( \d+%)?$/));
+    expect(within(within(list).getByRole("list", { name: "开始使用的步骤" })).queryByRole("link")).toBeNull();
   });
 
-  it("目录完成、管家接上后只差自动整理；完成的步骤留在原位打勾", async () => {
+  it("扫描结束后没有专辑：提示检查文件夹并可去曲库查看", async () => {
+    const api = setup();
+    installOverviewApi(api, { albums: 0 });
+    gettingStartedApi(api);
+    api.on("GET", "/api/v1/library-roots", () => sampleResponse("library-roots/list"));
+    renderApp();
+    const list = await gettingStarted();
+    expect(within(list).getByText("没有扫到专辑，请检查选择的文件夹")).toBeTruthy();
+    expect(within(list).getByRole("link", { name: "查看" }).getAttribute("href")).toBe("/settings/library");
+  });
+
+  it("目录完成后只差开始听，提供网页与手机客户端两个去处", async () => {
     const api = setup();
     gettingStartedApi(api);
     api.on("GET", "/api/v1/library-roots", () => sampleResponse("library-roots/list"));
@@ -136,24 +153,36 @@ describe("概览“开始使用”清单", () => {
     renderApp();
     const list = await gettingStarted();
     expect(within(list).getByText("还差 1 步")).toBeTruthy();
-    const texts = await stepTexts(list);
+    const texts = stepTexts(list);
     expect(texts[0]).toMatch(/^音乐目录\d+ 个目录，12 张专辑，已完成$/);
-    expect(texts[1]).toBe("管家模型已接上，已完成");
-    expect(within(list).getAllByRole("link")).toHaveLength(1);
+    expect(texts[1]).toContain("开始听在网页上播放，或在手机上用第三方客户端");
+    expect(stepTexts(list, "可选的设置")[0]).toBe("管家模型已接上，已完成");
+    expect(within(list).getByRole("link", { name: "去听" }).getAttribute("href")).toBe("/albums");
+    expect(within(list).getByRole("link", { name: "手机客户端" }).getAttribute("href")).toBe("/settings/clients");
   });
 
-  it("三步都完成：清单不出现", async () => {
+  it("有播放历史时隐藏清单，即使没有可显示的专辑和可选项都没做；清除历史后清单重现", async () => {
     const api = setup();
     gettingStartedApi(api);
     api.on("GET", "/api/v1/library-roots", () => sampleResponse("library-roots/list"));
-    api.on("GET", "/api/v1/me/steward/settings", () => sampleResponse("steward/settings-saved"));
-    api.on("GET", "/api/v1/admin/curation/settings", () => sampleResponse("curation/settings-enabled"));
-    renderApp();
-    await statusTable();
-    await waitFor(() => expect(api.requestsTo("GET", "/api/v1/admin/curation/settings").length).toBeGreaterThan(0));
-    await waitFor(() => expect(api.requestsTo("GET", "/api/v1/me/steward/settings").length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.getByRole("region", { name: "资料库状态" }).textContent).not.toContain("正在加载"));
-    expect(screen.queryByRole("region", { name: "开始使用" })).toBeNull();
+    const { runtime } = renderApp();
+    expect(within(await gettingStarted()).getByText("还差 1 步")).toBeTruthy();
+
+    api.on("GET", recentPlaysPath, () => jsonResponse(200, { items: [], has_history: true }));
+    await act(async () => runtime.queryClient.invalidateQueries({ queryKey: listeningKeys.recentReleases(runtime.session.currentGeneration()) }));
+    const recentPlays = await screen.findByRole("region", { name: "最近播放" });
+    expect(await within(recentPlays).findByText(/播放过的曲目目前都不在曲库中/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "开始使用" })).toBeNull());
+
+    api.on("DELETE", "/api/v1/me/plays", () => {
+      api.on("GET", recentPlaysPath, () => sampleResponse("listening/recent-releases-empty"));
+      return jsonResponse(200, { deleted: 1 });
+    });
+    await userEvent.click(within(recentPlays).getByRole("button", { name: "最近播放的更多操作" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "清除播放历史" }));
+    const dialog = await screen.findByRole("dialog", { name: "清除播放历史？" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "清除播放历史" }));
+    expect(within(await gettingStarted()).getByText("还差 1 步")).toBeTruthy();
   });
 
   it("读取失败时不出现", async () => {
@@ -175,11 +204,13 @@ describe("概览“开始使用”清单", () => {
     const list = await gettingStarted();
     await user.click(within(list).getByRole("button", { name: "收起开始使用" }));
     expect(within(list).queryByRole("list", { name: "开始使用的步骤" })).toBeNull();
-    expect(within(list).getByText("还差 3 步")).toBeTruthy();
+    expect(within(list).queryByRole("list", { name: "可选的设置" })).toBeNull();
+    expect(within(list).getByText("还差 2 步")).toBeTruthy();
     expect(within(list).getByRole("button", { name: "展开开始使用" }).getAttribute("aria-expanded")).toBe("false");
     expect(window.localStorage.getItem("roomusic.overview.getting-started.00000000-0000-4000-8000-000000000002")).toBe("collapsed");
     await user.click(within(list).getByRole("button", { name: "展开开始使用" }));
     expect(await within(list).findByRole("list", { name: "开始使用的步骤" })).toBeTruthy();
+    expect(within(list).getByRole("list", { name: "可选的设置" })).toBeTruthy();
     expect(window.localStorage.getItem("roomusic.overview.getting-started.00000000-0000-4000-8000-000000000002")).toBeNull();
   });
 

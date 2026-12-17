@@ -54,7 +54,7 @@ test.describe("目录", () => {
     const dialog = await openAddRoot(page);
     await dialog.getByLabel("目录路径").fill("/etc");
     await dialog.getByRole("button", { name: "添加目录", exact: true }).click();
-    await expect(dialog.getByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeVisible();
+    await expect(dialog.getByText(/音乐目录默认挂载在 \/music/)).toBeVisible();
     await expect(dialog.getByLabel("目录路径")).toHaveValue("/etc");
 
     await dialog.getByLabel("目录路径").fill("/music/new-album");

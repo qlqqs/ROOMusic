@@ -17,8 +17,9 @@ for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     const list = page.getByRole("region", { name: "开始使用" });
-    await expect(list.getByText("还差 3 步")).toBeVisible();
+    await expect(list.getByText("还差 2 步")).toBeVisible();
     await expect(list.getByRole("link", { name: "添加目录" })).toBeVisible();
+    await expect(list.getByRole("list", { name: "可选的设置" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "开始使用清单");
     await expectMinimumFontSize(page, "开始使用清单");
     await expectNoSeriousViolations(page, "开始使用清单");
@@ -35,7 +36,7 @@ test("收起后刷新仍是收起的；“添加目录”进入目录与扫描",
   await expect(list.getByRole("list", { name: "开始使用的步骤" })).toBeHidden();
   await page.reload();
   await expect(list.getByRole("button", { name: "展开开始使用" })).toBeVisible();
-  await expect(list.getByText("还差 3 步")).toBeVisible();
+  await expect(list.getByText("还差 2 步")).toBeVisible();
   await list.getByRole("button", { name: "展开开始使用" }).click();
   await list.getByRole("link", { name: "添加目录" }).click();
   await expect(page).toHaveURL(/\/settings\/library$/);

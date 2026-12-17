@@ -166,7 +166,9 @@ describe("浏览文件夹", () => {
       ],
     }));
 
-    const input = within(await openAddDialog()).getByRole("combobox", { name: "目录路径" });
+    const dialog = await openAddDialog();
+    expect(within(dialog).getByText("点击路径框选择文件夹，也可以直接输入路径。")).toBeTruthy();
+    const input = within(dialog).getByRole("combobox", { name: "目录路径" });
     await userEvent.click(input);
     const browser = await screen.findByRole("dialog", { name: "选择文件夹" });
     expect(within(browser).queryByRole("button", { name: "选择 /" })).toBeNull();
@@ -262,18 +264,25 @@ describe("新增目录", () => {
     await expectAddDialogClosedAndCleared();
   });
 
-  it("路径被后端拒绝：错误显示在输入框旁并保留输入，修改后错误消失", async () => {
-    await openLibrary();
+  it.each([
+    { deployment: "docker", error: "容器里没有这个路径。容器内的路径与主机上的不同，音乐目录默认挂载在 /music，可以点路径框选择。" },
+    { deployment: "fnos", error: "此路径不在允许的音乐目录中，或不是绝对路径。" },
+  ])("$deployment 路径被后端拒绝：错误显示在输入框旁并保留输入，修改后错误消失", async ({ deployment, error }) => {
+    const { api } = await openLibrary();
+    api.on("GET", "/api/v1/library-folders", () => jsonResponse(200, {
+      path: "/", parent: null, can_go_up: false, registered: false, selectable: false, truncated: false, deployment, empty: false, items: [],
+    }));
     await addRoot("/elsewhere/album");
 
-    const input = within(addDialog()).getByLabelText("目录路径") as HTMLInputElement;
-    expect(await screen.findByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeTruthy();
+    const dialog = within(addDialog());
+    const input = dialog.getByLabelText("目录路径") as HTMLInputElement;
+    expect(await dialog.findByText(error)).toBeTruthy();
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.value).toBe("/elsewhere/album");
     expect(screen.queryByRole("alert")).toBeNull();
 
     await userEvent.type(input, "x");
-    expect(screen.queryByText("此路径不在允许的音乐目录中，或不是绝对路径。")).toBeNull();
+    expect(dialog.queryByText(error)).toBeNull();
   });
 
   it("没有填写路径：不发请求，提示填写", async () => {

@@ -461,7 +461,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         return guarded(method, path, true, () => {
           const requested = search.get("path");
           if (requested === null || requested === "/") return json({
-            path: "/", parent: null, can_go_up: false, registered: false, selectable: false, truncated: false,
+            path: "/", parent: null, can_go_up: false, registered: false, selectable: false, truncated: false, deployment: "docker", empty: false,
             items: [{ name: "music", path: "/music", registered: false, selectable: true }],
           });
           if (requested === "/music") return sample("library-folders/root");

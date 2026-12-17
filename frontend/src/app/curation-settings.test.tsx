@@ -864,14 +864,14 @@ describe("操作记录的自动整理筛选", () => {
 });
 
 describe("概览", () => {
-  /** “开始使用”清单的第三步（自动整理）的名称与现状；清单要读管家设置，这里给接上模型的样本。 */
+  /** “开始使用”清单里可选的自动整理；清单要读管家设置，这里给接上模型的样本。 */
   async function curationStep(api: ReturnType<typeof setup>["api"]) {
     api.on("GET", "/api/v1/me/steward/settings", () => sampleResponse("steward/settings-saved"));
     renderApp({ path: "/" });
     const list = await screen.findByRole("region", { name: "开始使用" });
-    const rows = within(await within(list).findByRole("list", { name: "开始使用的步骤" })).getAllByRole("listitem");
-    const row = rows[2];
-    if (row === undefined) throw new Error("清单里没有第三步");
+    const optional = within(list).getByRole("list", { name: "可选的设置" });
+    const row = within(optional).getByText("自动整理", { exact: true }).closest("li");
+    if (row === null) throw new Error("清单里没有自动整理");
     return row;
   }
 

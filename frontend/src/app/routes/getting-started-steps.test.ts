@@ -4,40 +4,60 @@ import { gettingStartedSteps, readCollapsed, writeCollapsed, type GettingStarted
 const fresh: GettingStartedInput = {
   library: { roots: 0, scan: null },
   albums: 0,
+  listened: false,
   stewardConfigured: false,
   curation: { enabled: false, everEnabled: false },
 };
 
-const with_ = (patch: Partial<GettingStartedInput>): GettingStartedInput => ({ ...fresh, ...patch });
-const first = (input: GettingStartedInput) => gettingStartedSteps(input)[0];
+const steps = (patch: Partial<GettingStartedInput> = {}) => gettingStartedSteps({ ...fresh, ...patch });
 
-describe("开始使用的三步", () => {
-  it("新装：三步都没做，按目录、管家、自动整理排，各有去处", () => {
-    expect(gettingStartedSteps(fresh)).toEqual([
-      { key: "library", done: false, status: "还没有音乐目录", action: "add-root" },
-      { key: "steward", done: false, status: "接上你自己的模型后，可以对话、查询和整理曲库", action: "steward" },
-      { key: "curation", done: false, status: "自动补全封面、歌词和缺失的信息，每一项都可以撤销", action: "curation" },
+describe("开始使用的必做步骤和可选项", () => {
+  it("新装：音乐目录和开始听是必做，管家模型和自动整理可选", () => {
+    expect(steps()).toEqual({
+      required: [
+        { key: "library", done: false, status: "还没有音乐目录", action: "add-root" },
+        { key: "listen", done: false, status: "加好音乐后，在网页或手机上播放", action: null },
+      ],
+      optional: [
+        { key: "steward", done: false, status: "接上你自己的模型后，可以对话、查询和整理曲库", action: "steward" },
+        { key: "curation", done: false, status: "自动补全封面、歌词和缺失的信息，每一项都可以撤销", action: "curation" },
+      ],
+    });
+  });
+
+  it.each([
+    { percent: 42, stopping: false, status: "正在扫描 42%" },
+    { percent: null, stopping: false, status: "正在准备扫描" },
+    { percent: 42, stopping: true, status: "正在停止扫描" },
+  ])("音乐目录：$status 时没有去处", ({ percent, stopping, status }) => {
+    expect(steps({ library: { roots: 1, scan: { percent, stopping } } }).required[0]).toEqual({ key: "library", done: false, status, action: null });
+  });
+
+  it("扫描结束但没有专辑时，提示检查所选文件夹并可以去查看", () => {
+    expect(steps({ library: { roots: 2, scan: null } }).required[0]).toEqual({
+      key: "library", done: false, status: "没有扫到专辑，请检查选择的文件夹", action: "view-library",
+    });
+  });
+
+  it("目录内已有专辑时展示目录数与专辑数，即使正在重扫也可以去听", () => {
+    expect(steps({ library: { roots: 2, scan: { percent: 10, stopping: false } }, albums: 1234 }).required).toEqual([
+      { key: "library", done: true, status: "2 个目录，1,234 张专辑", action: null },
+      { key: "listen", done: false, status: "在网页上播放，或在手机上用第三方客户端", action: "listen" },
     ]);
   });
 
-  it("音乐目录：扫描中写百分比、准备中与停止中不写百分比，都没有去处", () => {
-    expect(first(with_({ library: { roots: 1, scan: { percent: 42, stopping: false } } }))).toEqual({ key: "library", done: false, status: "正在扫描 42%", action: null });
-    expect(first(with_({ library: { roots: 1, scan: { percent: null, stopping: false } } }))?.status).toBe("正在准备扫描");
-    expect(first(with_({ library: { roots: 1, scan: { percent: 42, stopping: true } } }))?.status).toBe("正在停止扫描");
+  it("有过播放即完成开始听，当前音乐目录未完成也一样", () => {
+    expect(steps({ listened: true }).required[1]).toEqual({ key: "listen", done: true, status: "已经听过", action: null });
   });
 
-  it("音乐目录：有目录、没在扫描、还没有专辑时去查看；扫出专辑后完成，写目录数与专辑数", () => {
-    expect(first(with_({ library: { roots: 2, scan: null } }))).toEqual({ key: "library", done: false, status: "还没有扫到专辑", action: "view-library" });
-    expect(first(with_({ library: { roots: 2, scan: null }, albums: 1234 }))).toEqual({ key: "library", done: true, status: "2 个目录，1,234 张专辑", action: null });
-    // 重扫进行中但已有专辑：仍算完成。
-    expect(first(with_({ library: { roots: 1, scan: { percent: 10, stopping: false } }, albums: 3 }))?.done).toBe(true);
-  });
-
-  it("管家接上、自动整理打开过（之后关掉也算）即完成", () => {
-    const steps = gettingStartedSteps(with_({ stewardConfigured: true, curation: { enabled: false, everEnabled: true } }));
-    expect(steps[1]).toEqual({ key: "steward", done: true, status: "已接上", action: null });
-    expect(steps[2]).toEqual({ key: "curation", done: true, status: "已关闭", action: null });
-    expect(gettingStartedSteps(with_({ curation: { enabled: true, everEnabled: true } }))[2]?.status).toBe("已打开");
+  it.each([
+    { enabled: true, status: "已打开" },
+    { enabled: false, status: "已关闭" },
+  ])("管家接上、自动整理打开过（当前$status）即完成", ({ enabled, status }) => {
+    expect(steps({ stewardConfigured: true, curation: { enabled, everEnabled: true } }).optional).toEqual([
+      { key: "steward", done: true, status: "已接上", action: null },
+      { key: "curation", done: true, status, action: null },
+    ]);
   });
 });
 

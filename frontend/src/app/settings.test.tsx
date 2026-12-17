@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { installFakeApi, installFakeSession } from "../test/fake-api";
+import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { renderApp } from "../test/render-app";
 
 const scanId = "00000000-0000-4000-8000-000000000001";
@@ -84,10 +84,24 @@ describe("设置页与权限", () => {
     expect(api.requestsTo("GET", "/api/v1/admin/inbox")).toHaveLength(0);
   });
 
-  it("/settings 默认进入账号栏并替换历史项", async () => {
-    setup();
+  it.each([
+    { viewer: "curator", albums: 0, heading: "曲库", path: "/settings/library" },
+    { viewer: "curator", albums: 12, heading: "账号", path: "/settings/account" },
+    { viewer: "listener", albums: 0, heading: "账号", path: "/settings/account" },
+  ])("/settings 进入 $heading 并替换历史项（$viewer，$albums 张专辑）", async ({ viewer, albums, heading, path }) => {
+    const api = setup(viewer);
+    installOverviewApi(api, { albums });
+    const { history } = renderApp({ path: "/settings" });
+    await screen.findByRole("heading", { level: 1, name: heading });
+    expect(history.location.pathname).toBe(path);
+    expect(history.length).toBe(1);
+  });
+
+  it("管理员读取专辑统计失败时进入账号栏", async () => {
+    const api = setup();
     const { history } = renderApp({ path: "/settings" });
     await accountHeading();
+    expect(api.requestsTo("GET", "/api/v1/catalog/stats")).not.toHaveLength(0);
     expect(history.location.pathname).toBe("/settings/account");
     expect(history.length).toBe(1);
   });
