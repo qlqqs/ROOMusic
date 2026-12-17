@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "署名提案、待定项、调度器与错误码合同"}
-{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "unsettled 重开与 resolution 取值的关系"}
-{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "受治理操作、幂等键与 item_stale 语义"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量门禁"}
-{"file": ".trellis/spec/frontend/governance-components.md", "reason": "治理面板组件与提示约定"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "顶部提示文案规范"}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对前提规则与收尾结果是否写入合同"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量门禁"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "集成测试隔离库约定"}
-{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端测试分层"}
-{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "文案检查"}
