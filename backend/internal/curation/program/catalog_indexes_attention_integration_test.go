@@ -20,6 +20,8 @@ func applyCatalogIndexesSQL(t *testing.T, db *sql.DB, suffix string) {
 	tx, err := db.BeginTx(t.Context(), nil)
 	requirePendingRefreshOK(t, err)
 	defer tx.Rollback()
+	// 0189 给视图增加了 source_created_at 列，CREATE OR REPLACE VIEW 无法删除该列。
+	execAttentionTestSQL(t, tx, "DROP VIEW track_effective")
 	_, err = tx.ExecContext(t.Context(), string(query))
 	requirePendingRefreshOK(t, err)
 	requirePendingRefreshOK(t, tx.Commit())

@@ -62,6 +62,9 @@ func TestPostgreSQLCatalogIndexesCorrectionSummaryAndInboxParity(t *testing.T) {
 	defer before.Rollback()
 	down, err := migrations.Files.ReadFile("0177_catalog_query_indexes.down.sql")
 	requireCurationOK(t, err)
+	// 0189 给视图增加了 source_created_at 列，CREATE OR REPLACE VIEW 无法删除该列。
+	_, err = before.ExecContext(t.Context(), "DROP VIEW track_effective")
+	requireCurationOK(t, err)
 	_, err = before.ExecContext(t.Context(), string(down))
 	requireCurationOK(t, err)
 
