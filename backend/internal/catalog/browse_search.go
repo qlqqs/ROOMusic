@@ -122,27 +122,35 @@ func (s *Store) syncSongIDs(ctx context.Context, page BrowsePage) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	reps := lib.representatives
-	const visible = ` WHERE s.subject_kind='track' AND EXISTS(
+	return s.trackIDsByTitle(ctx, page, ` AND m.release_id=ANY($1::uuid[])`, lib.representatives)
+}
+
+// 按标题索引取有投影的曲目，末页不足时再接上未投影的曲目。同步只查代表版本，全库列表不限制发行。
+func (s *Store) trackIDsByTitle(ctx context.Context, page BrowsePage, releaseFilter string, args ...any) ([]string, error) {
+	visible := ` WHERE s.subject_kind='track' AND EXISTS(
  SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=s.subject_id
- AND t.source_status='present' AND m.release_id=ANY($1::uuid[]) OFFSET 0)`
-	ids, err := s.artistIDs(ctx, `SELECT s.subject_id::text FROM catalog_projection_subject_state s`+visible+`
- ORDER BY left(s.search_title,128) COLLATE "C",s.search_title COLLATE "C",s.subject_id LIMIT $2 OFFSET $3`, reps, page.Limit, page.Offset)
+ AND t.source_status='present'` + releaseFilter + ` OFFSET 0)`
+	ids, err := s.pagedTrackIDs(ctx, page, `SELECT s.subject_id::text FROM catalog_projection_subject_state s`+visible+`
+ ORDER BY left(s.search_title,128) COLLATE "C",s.search_title COLLATE "C",s.subject_id`, args...)
 	if err != nil || len(ids) == page.Limit {
 		return ids, err
 	}
-	// 未创建搜索投影的在场曲目排在有投影的曲目之后。
 	offset := 0
 	if len(ids) == 0 && page.Offset > 0 {
 		var count int
-		if err := s.database.QueryRowContext(ctx, `SELECT count(*) FROM catalog_projection_subject_state s`+visible, reps).Scan(&count); err != nil {
+		if err := s.database.QueryRowContext(ctx, `SELECT count(*) FROM catalog_projection_subject_state s`+visible, args...).Scan(&count); err != nil {
 			return nil, err
 		}
 		offset = page.Offset - count
 	}
-	rest, err := s.artistIDs(ctx, `SELECT t.id::text FROM tracks t JOIN media m ON m.id=t.medium_id
- WHERE t.source_status='present' AND m.release_id=ANY($1::uuid[])
+	rest, err := s.pagedTrackIDs(ctx, BrowsePage{Limit: page.Limit - len(ids), Offset: offset}, `SELECT t.id::text FROM tracks t JOIN media m ON m.id=t.medium_id
+ WHERE t.source_status='present'`+releaseFilter+`
  AND NOT EXISTS (SELECT FROM catalog_projection_subject_state s WHERE s.subject_kind='track' AND s.subject_id=t.id)
- ORDER BY t.id LIMIT $2 OFFSET $3`, reps, page.Limit-len(ids), offset)
+ ORDER BY t.id`, args...)
 	return append(ids, rest...), err
+}
+
+func (s *Store) pagedTrackIDs(ctx context.Context, page BrowsePage, query string, args ...any) ([]string, error) {
+	query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2)
+	return s.artistIDs(ctx, query, append(args, page.Limit, page.Offset)...)
 }

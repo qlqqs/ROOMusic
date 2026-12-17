@@ -12,7 +12,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-func (h *Handlers) authenticateArtistRead(w http.ResponseWriter, r *http.Request) bool {
+func (h *Handlers) authenticateCatalogRead(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if _, err := h.guard.Authenticate(r); err != nil {
 		h.guard.WriteUnauthenticated(w, r)
@@ -30,7 +30,7 @@ func artistReadID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return strings.ToLower(id), true
 }
 
-func artistReadPagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
+func catalogReadPagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
 	page, size, err := httpserver.ParsePagination(r, defaultReleasePageSize, maxReleaseRows)
 	if err != nil {
 		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
@@ -39,7 +39,7 @@ func artistReadPagination(w http.ResponseWriter, r *http.Request) (int, int, boo
 	return page, size, true
 }
 
-func artistReadEnum(r *http.Request, key, fallback string, allowed ...string) (string, error) {
+func catalogReadEnum(r *http.Request, key, fallback string, allowed ...string) (string, error) {
 	values, present := r.URL.Query()[key]
 	if !present {
 		return fallback, nil
@@ -58,7 +58,7 @@ func artistReadEnum(r *http.Request, key, fallback string, allowed ...string) (s
 func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.ArtistListParams, bool) {
 	var p catalog.ArtistListParams
 	var err error
-	page, size, ok := artistReadPagination(w, r)
+	page, size, ok := catalogReadPagination(w, r)
 	if !ok {
 		return p, false
 	}
@@ -68,7 +68,7 @@ func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.Arti
 		httpserver.WriteError(w, r, 400, "invalid_query", i18n.T("搜索条件无效。", "The search criteria are invalid."))
 		return p, false
 	}
-	p.Role, err = artistReadEnum(r, "role", "", "release_artist", "album_artist", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
+	p.Role, err = catalogReadEnum(r, "role", "", "release_artist", "album_artist", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.T("署名角色无效。", "The credit role is invalid."))
 		return p, false
@@ -77,12 +77,12 @@ func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.Arti
 	for c := 'A'; c <= 'Z'; c++ {
 		initials = append(initials, string(c))
 	}
-	p.Initial, err = artistReadEnum(r, "initial", "", initials...)
+	p.Initial, err = catalogReadEnum(r, "initial", "", initials...)
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_artist_initial", i18n.T("首字母分组无效。", "The initial-letter group is invalid."))
 		return p, false
 	}
-	p.Sort, err = artistReadEnum(r, "sort", "name", "name", "album_count")
+	p.Sort, err = catalogReadEnum(r, "sort", "name", "name", "album_count")
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_artist_sort", i18n.T("艺人排序无效。", "The artist sort order is invalid."))
 		return p, false
@@ -91,7 +91,7 @@ func parseArtistListParams(w http.ResponseWriter, r *http.Request) (catalog.Arti
 }
 
 func (h *Handlers) listArtists(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	p, ok := parseArtistListParams(w, r)
@@ -106,7 +106,7 @@ func (h *Handlers) listArtists(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, 200, result)
 }
 func (h *Handlers) artistDetail(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	id, ok := artistReadID(w, r)
@@ -121,14 +121,14 @@ func (h *Handlers) artistDetail(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, 200, result)
 }
 func (h *Handlers) artistNames(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	id, ok := artistReadID(w, r)
 	if !ok {
 		return
 	}
-	page, size, ok := artistReadPagination(w, r)
+	page, size, ok := catalogReadPagination(w, r)
 	if !ok {
 		return
 	}
@@ -142,7 +142,7 @@ func (h *Handlers) artistNames(w http.ResponseWriter, r *http.Request) {
 func parseArtistAlbumOptions(w http.ResponseWriter, r *http.Request) (catalog.ArtistAlbumOptions, bool) {
 	var option catalog.ArtistAlbumOptions
 	var err error
-	option.Participation, err = artistReadEnum(r, "participation", "", "any", "appears_on")
+	option.Participation, err = catalogReadEnum(r, "participation", "", "any", "appears_on")
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_artist_participation", i18n.T("专辑参与范围无效。", "The filter for artist appearances on albums is invalid."))
 		return option, false
@@ -160,14 +160,14 @@ func parseArtistAlbumOptions(w http.ResponseWriter, r *http.Request) (catalog.Ar
 }
 
 func (h *Handlers) artistAlbums(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	id, ok := artistReadID(w, r)
 	if !ok {
 		return
 	}
-	page, size, ok := artistReadPagination(w, r)
+	page, size, ok := catalogReadPagination(w, r)
 	if !ok {
 		return
 	}
@@ -183,18 +183,18 @@ func (h *Handlers) artistAlbums(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, 200, result)
 }
 func (h *Handlers) artistTracks(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	id, ok := artistReadID(w, r)
 	if !ok {
 		return
 	}
-	page, size, ok := artistReadPagination(w, r)
+	page, size, ok := catalogReadPagination(w, r)
 	if !ok {
 		return
 	}
-	role, err := artistReadEnum(r, "role", "", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
+	role, err := catalogReadEnum(r, "role", "", "track_artist", "lyricist", "composer", "arranger", "conductor", "performer", "producer")
 	if err != nil || role == "" {
 		httpserver.WriteError(w, r, 400, "invalid_artist_role", i18n.T("署名角色无效。", "The credit role is invalid."))
 		return
@@ -207,7 +207,11 @@ func (h *Handlers) artistTracks(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, 200, result)
 }
 func parseArtistQueue(r *http.Request) (string, *string, error) {
-	order, err := artistReadEnum(r, "order", "album", "album", "random")
+	return parseTrackQueue(r, "album")
+}
+
+func parseTrackQueue(r *http.Request, defaultOrder string) (string, *string, error) {
+	order, err := catalogReadEnum(r, "order", defaultOrder, defaultOrder, "random")
 	if err != nil {
 		return "", nil, err
 	}
@@ -223,8 +227,17 @@ func parseArtistQueue(r *http.Request) (string, *string, error) {
 	}
 	return order, nil, nil
 }
+
+func writeTrackQueueParamError(w http.ResponseWriter, r *http.Request, order string) {
+	code, message := "invalid_seed", i18n.T("随机种子无效。", "The random seed is invalid.")
+	if order == "" {
+		code, message = "invalid_queue_order", i18n.T("队列排序无效。", "The queue sort order is invalid.")
+	}
+	httpserver.WriteError(w, r, http.StatusBadRequest, code, message)
+}
+
 func (h *Handlers) artistQueue(w http.ResponseWriter, r *http.Request) {
-	if !h.authenticateArtistRead(w, r) {
+	if !h.authenticateCatalogRead(w, r) {
 		return
 	}
 	id, ok := artistReadID(w, r)
@@ -233,11 +246,7 @@ func (h *Handlers) artistQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	order, seed, err := parseArtistQueue(r)
 	if err != nil {
-		code, message := "invalid_seed", i18n.T("随机种子无效。", "The random seed is invalid.")
-		if order == "" {
-			code, message = "invalid_queue_order", i18n.T("队列排序无效。", "The queue sort order is invalid.")
-		}
-		httpserver.WriteError(w, r, 400, code, message)
+		writeTrackQueueParamError(w, r, order)
 		return
 	}
 	result, err := h.store.LoadArtistQueue(r.Context(), id, order, seed)

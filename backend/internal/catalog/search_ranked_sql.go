@@ -6,10 +6,10 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
 
-// normalizedPageSQL 按等级逐层取精确 top(offset+limit)，上层已足够时不展开较低等级。
+// normalizedPageCTE 按等级逐层取精确 top(offset+limit)，上层已足够时不展开较低等级。
 // 每层先按全体匹配实体排序，绝无任意候选上限；低层只排除前面完整层已返回的实体。
 // 说明的优先级不参与实体间排序，因此选页后才补原文不改变成员、顺序或match。
-func (p searchPlan) normalizedPageSQL(attention bool) string {
+func (p searchPlan) normalizedPageCTE(attention bool) string {
 	stages := make([]string, 0, 6)
 	for rank := 0; rank < 6; rank++ {
 		stages = append(stages, p.rankedStageSQL(rank, attention))
@@ -18,13 +18,18 @@ func (p searchPlan) normalizedPageSQL(attention bool) string {
 	if p.kind == "tracks" {
 		subjectKind = "track"
 	}
-	query := `WITH title_values AS NOT MATERIALIZED (
+	return `WITH title_values AS NOT MATERIALIZED (
  SELECT subject_id,search_title FROM catalog_projection_subject_state
  WHERE subject_kind='` + subjectKind + `' AND search_applied_generation=$7
  ), ` + strings.Join(stages, ", ") + `, page AS MATERIALIZED (
   SELECT * FROM (SELECT * FROM tier0_page UNION ALL SELECT * FROM tier1_page UNION ALL SELECT * FROM tier2_page UNION ALL SELECT * FROM tier3_page UNION ALL SELECT * FROM tier4_page UNION ALL SELECT * FROM tier5_page) all_tiers
   ORDER BY match_rank,sort_title COLLATE "C",entity_id LIMIT $14 OFFSET $15
- ), page_sources AS MATERIALIZED (`
+ )`
+}
+
+// 全库曲目列表只需有序 ID，搜索接口还要按页补全命中说明。
+func (p searchPlan) normalizedPageSQL(attention bool) string {
+	query := p.normalizedPageCTE(attention) + `, page_sources AS MATERIALIZED (`
 
 	if p.kind == "tracks" {
 		query += `SELECT p.entity_id,p.match_rank,t.id AS track_id,m.release_id FROM page p JOIN tracks t ON t.id=p.entity_id

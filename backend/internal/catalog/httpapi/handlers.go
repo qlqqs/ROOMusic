@@ -91,6 +91,8 @@ func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/release-groups/{id}/comparison", handlers.releaseGroupComparison)
 	mux.HandleFunc("POST /api/v1/release-groups/{id}/default", handlers.setReleaseGroupDefault)
 	mux.HandleFunc("GET /api/v1/artworks/{id}", handlers.artworkResource)
+	mux.HandleFunc("GET /api/v1/tracks", handlers.listLibraryTracks)
+	mux.HandleFunc("GET /api/v1/tracks/queue", handlers.libraryQueue)
 	mux.HandleFunc("GET /api/v1/tracks/{id}", handlers.trackDetail)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/lyrics", handlers.trackLyrics)
 	mux.HandleFunc("GET /api/v1/tracks/{id}/analysis", handlers.trackAnalysis)

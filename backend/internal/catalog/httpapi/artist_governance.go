@@ -203,12 +203,12 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 	if _, ok := h.base.guard.RequireAdmin(w, r); !ok {
 		return
 	}
-	ignored, err := artistReadEnum(r, "ignored", "false", "true", "false")
+	ignored, err := catalogReadEnum(r, "ignored", "false", "true", "false")
 	if err != nil {
 		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.T("候选筛选条件无效。", "The candidate filter is invalid."))
 		return
 	}
-	kind, err := artistReadEnum(r, "kind", "name", "name", "same_external", "identity")
+	kind, err := catalogReadEnum(r, "kind", "name", "name", "same_external", "identity")
 	if err != nil || (ignored == "true" && kind != "name") {
 		httpserver.WriteError(w, r, 400, "invalid_filter", i18n.T("候选筛选条件无效。", "The candidate filter is invalid."))
 		return

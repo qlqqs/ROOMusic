@@ -1950,6 +1950,10 @@ func (recorder *apiSampleRecorder) finish() {
 
 // ownsSample 同时保留 personal 的目录/错误前缀隔离与扫描反馈的子目录隔离。
 func (recorder *apiSampleRecorder) ownsSample(name string) bool {
+	switch name {
+	case "tracks/list.json", "tracks/list-page-2.json", "tracks/queue-list.json", "tracks/queue-random.json":
+		return recorder.scope == libraryTracksSampleScope
+	}
 	if name == "audio-analysis/progress.json" || name == "audio-analysis/progress-running-eta.json" {
 		return recorder.scope == audioAnalysisProgressSamples
 	}
@@ -2048,6 +2052,16 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 
 // 两套独立样本加入后，比较和重写都必须使用相同的所有权边界。
 func TestAPISampleRecorderOwnership(t *testing.T) {
+	libraryTracks := &apiSampleRecorder{scope: libraryTracksSampleScope}
+	ordinary := &apiSampleRecorder{}
+	for _, name := range []string{"tracks/list.json", "tracks/list-page-2.json", "tracks/queue-list.json", "tracks/queue-random.json"} {
+		if !libraryTracks.ownsSample(name) || ordinary.ownsSample(name) {
+			t.Errorf("全库歌曲样本 %s 的归属错误", name)
+		}
+	}
+	if libraryTracks.ownsSample("tracks/get.json") || !ordinary.ownsSample("tracks/get.json") {
+		t.Error("曲目详情样本应由原有样本套件管理")
+	}
 	for _, name := range []string{"audio-analysis/settings-enabled.json", "audio-analysis/settings-error-sonic-disabled.json", "audio-analysis/progress-paused.json", "audio-analysis/progress-off.json"} {
 		if !(&apiSampleRecorder{scope: audioAnalysisSamples}).ownsSample(name) || (&apiSampleRecorder{}).ownsSample(name) {
 			t.Errorf("音频分析设置样本的所有权错误：%s", name)

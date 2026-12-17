@@ -111,9 +111,12 @@ func artistAlbumsSQL(participation string) (string, string) {
 	return prefix, roles
 }
 
-const artistTrackOrder = `COALESCE(s.search_title,lower(r.title)) COLLATE "C",r.id,m.position,COALESCE(t.sort_position,t.position),t.id`
-const artistTrackOrderingJoins = ` JOIN tracks t ON t.id=c.track_id JOIN media m ON m.id=t.medium_id JOIN release_effective r ON r.id=m.release_id
- LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='release' AND s.subject_id=r.id `
+const releaseTrackOrder = `m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
+
+// 仅在发行缺少标题投影时读取有效标题，避免全库排序逐发行聚合字段层。
+const artistTrackOrder = `COALESCE(s.search_title,(SELECT lower(r.title) FROM release_effective r WHERE r.id=m.release_id)) COLLATE "C",` + releaseTrackOrder
+const artistTrackOrderingJoins = ` JOIN tracks t ON t.id=c.track_id JOIN media m ON m.id=t.medium_id` + trackReleaseOrderingJoins
+const trackReleaseOrderingJoins = ` LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='release' AND s.subject_id=m.release_id `
 
 func (s *Store) ListArtistTracks(ctx context.Context, id, role string, page, size int) (ArtistPage[TrackSummary], error) {
 	return artistSnapshot(ctx, s, func(snapshot *Store) (ArtistPage[TrackSummary], error) {
@@ -130,9 +133,15 @@ func (s *Store) ListArtistTracks(ctx context.Context, id, role string, page, siz
 		if err != nil {
 			return result, err
 		}
-		result.Items, err = snapshot.completeArtistTracks(ctx, ids, false)
+		result.Items, err = snapshot.completeTrackSummaries(ctx, ids, false)
 		return result, err
 	})
+}
+
+const trackQueueLimit = 10000
+
+func randomTrackOrder(seedParam int) string {
+	return fmt.Sprintf(`md5($%d::text||':'||t.id::text),t.id`, seedParam)
 }
 
 const artistQueueCandidates = `WITH candidates AS MATERIALIZED (
@@ -141,11 +150,12 @@ const artistQueueCandidates = `WITH candidates AS MATERIALIZED (
 )`
 
 func artistQueueSQL(order string) string {
+	limit := fmt.Sprintf(" LIMIT %d", trackQueueLimit)
 	if order == "random" {
 		return artistQueueCandidates + ` SELECT c.track_id::text FROM candidates c JOIN tracks t ON t.id=c.track_id
- WHERE t.source_status='present' ORDER BY md5($2::text||':'||t.id::text),t.id LIMIT 10000`
+ WHERE t.source_status='present' ORDER BY ` + randomTrackOrder(2) + limit
 	}
-	return artistQueueCandidates + ` SELECT c.track_id::text FROM candidates c ` + artistTrackOrderingJoins + ` WHERE t.source_status='present' ORDER BY ` + artistTrackOrder + ` LIMIT 10000`
+	return artistQueueCandidates + ` SELECT c.track_id::text FROM candidates c ` + artistTrackOrderingJoins + ` WHERE t.source_status='present' ORDER BY ` + artistTrackOrder + limit
 }
 
 func (s *Store) LoadArtistQueue(ctx context.Context, id, order string, seed *string) (ArtistQueue, error) {
@@ -154,7 +164,7 @@ func (s *Store) LoadArtistQueue(ctx context.Context, id, order string, seed *str
 		if err != nil {
 			return ArtistQueue{}, err
 		}
-		result := ArtistQueue{ArtistID: canonical, Order: order, Seed: seed, Items: []TrackSummary{}, Limit: 10000}
+		result := ArtistQueue{ArtistID: canonical, Order: order, Seed: seed, Items: []TrackSummary{}, Limit: trackQueueLimit}
 		if err := snapshot.database.QueryRowContext(ctx, artistQueueCandidates+` SELECT count(*) FILTER(WHERE t.source_status='present'),count(*) FILTER(WHERE t.source_status<>'present') FROM candidates c JOIN tracks t ON t.id=c.track_id`, canonical).Scan(&result.Total, &result.MissingTotal); err != nil {
 			return result, err
 		}
@@ -169,7 +179,7 @@ func (s *Store) LoadArtistQueue(ctx context.Context, id, order string, seed *str
 		if err != nil {
 			return result, err
 		}
-		result.Items, err = snapshot.completeArtistTracks(ctx, ids, true)
+		result.Items, err = snapshot.completeTrackSummaries(ctx, ids, true)
 		if err != nil {
 			return result, err
 		}
@@ -180,10 +190,10 @@ func (s *Store) LoadArtistQueue(ctx context.Context, id, order string, seed *str
 }
 
 // 每批先关闭 rows 再补下一批；整个队列沿调用方同一个 RR 快照，任何缺项整体失败。
-func (s *Store) completeArtistTracks(ctx context.Context, ids []string, presentOnly bool) ([]TrackSummary, error) {
+func (s *Store) completeTrackSummaries(ctx context.Context, ids []string, presentOnly bool) ([]TrackSummary, error) {
 	result := make([]TrackSummary, 0, len(ids))
-	for start := 0; start < len(ids); start += 1000 {
-		batch := ids[start:min(start+1000, len(ids))]
+	for start := 0; start < len(ids); start += maxSummaryTrackIDs {
+		batch := ids[start:min(start+maxSummaryTrackIDs, len(ids))]
 		summaries, err := s.LoadTrackSummaries(ctx, batch)
 		if err != nil {
 			return nil, err
@@ -191,7 +201,7 @@ func (s *Store) completeArtistTracks(ctx context.Context, ids []string, presentO
 		for _, id := range batch {
 			item, ok := summaries[id]
 			if !ok || (presentOnly && !item.Present) {
-				return nil, fmt.Errorf("%w: artist track summary unavailable", ErrQuery)
+				return nil, fmt.Errorf("%w: track summary unavailable", ErrQuery)
 			}
 			result = append(result, item)
 		}

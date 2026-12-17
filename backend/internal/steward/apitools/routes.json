@@ -876,6 +876,16 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/tracks",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).listLibraryTracks-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/tracks/queue",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).libraryQueue-fm"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/tracks/{id}",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackDetail-fm"
   },

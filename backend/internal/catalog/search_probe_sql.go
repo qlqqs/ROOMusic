@@ -140,6 +140,9 @@ func (p searchPlan) normalizedCountSQL(bounded, attention bool) string {
  UNION ALL SELECT * FROM (` + broad + `) dense) counted`
 }
 
+const trackHitPredicate = `(EXISTS (SELECT 1 FROM hit_subjects h WHERE h.track_id=t.id)
+ OR EXISTS (SELECT 1 FROM hit_subjects h WHERE h.release_id=m.release_id))`
+
 func (p searchPlan) normalizedCandidatesSQL(bounded, attention bool) (string, string) {
 	prefix := `WITH count_probe AS MATERIALIZED (` + rawHitProbeSQL(p.matchPredicate) + `),
  hit_subjects AS MATERIALIZED (
@@ -154,8 +157,7 @@ func (p searchPlan) normalizedCandidatesSQL(bounded, attention bool) (string, st
 	var candidates string
 	if p.kind == "tracks" {
 		candidates = `SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id
- WHERE t.source_status='present' AND (EXISTS (SELECT 1 FROM hit_subjects h WHERE h.track_id=t.id)
- OR EXISTS (SELECT 1 FROM hit_subjects h WHERE h.release_id=m.release_id))`
+ WHERE t.source_status='present' AND ` + trackHitPredicate
 	} else {
 		prefix += `, matching_releases AS NOT MATERIALIZED (
  SELECT h.release_id FROM hit_subjects h JOIN releases ON releases.id=h.release_id
