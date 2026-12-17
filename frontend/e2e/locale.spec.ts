@@ -55,7 +55,7 @@ test("在头像菜单切换语言：整页换成英文、刷新后保持；选�
 });
 
 /** 英文界面要检查的页面：外壳与几类主要页面（列表、个人、设置、待处理、操作记录）。 */
-const pages = ["/", "/albums", "/me", "/inbox", "/settings/library", "/settings/operations", "/settings/about"] as const;
+const pages = ["/", "/albums", "/songs", "/me", "/inbox", "/settings/library", "/settings/operations", "/settings/about"] as const;
 
 for (const scheme of ["light", "dark"] as const) {
   test(`英文界面（${scheme === "light" ? "浅色" : "深色"}）：375、768、1280 下不横向溢出，axe 无严重问题`, async ({ page, backend }) => {
@@ -69,6 +69,11 @@ for (const scheme of ["light", "dark"] as const) {
         await page.goto(path);
         await expect(page.locator("html")).toHaveAttribute("lang", "en");
         await expect(page.locator("main h1").first()).toBeVisible();
+        if (path === "/songs") {
+          await expect(page.getByRole("heading", { level: 1, name: "Songs", exact: true })).toBeVisible();
+          await expect(page.getByRole("table", { name: "Songs" }).getByRole("rowheader", { name: "First Light" })).toHaveCount(2);
+          await expect(page.getByText("2 songs", { exact: true })).toBeVisible();
+        }
         await page.waitForLoadState("networkidle");
         const label = `${path} @ ${width}px ${scheme}`;
         await expectNoHorizontalOverflow(page, label);

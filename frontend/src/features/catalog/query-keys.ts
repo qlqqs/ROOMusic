@@ -1,5 +1,6 @@
 import { viewerQueryKey } from "../auth";
 import type { AlbumSearch } from "./album-search";
+import type { SongSearch } from "./song-search";
 
 export const catalogKeys = {
   /** catalog 的全部查询：写操作改变了专辑数据（修正、归组、撤销）之后整体失效。 */
@@ -16,6 +17,12 @@ export const catalogKeys = {
       sort: search.sort ?? "title",
       page: search.page ?? 1,
     }),
+  /** 歌曲列表的一页：筛选词、排序与页码都在键里；省略排序与按标题排序是同一个条目。 */
+  songPage: (generation: number, search: SongSearch) =>
+    viewerQueryKey(generation, "catalog", "songs", { q: search.q ?? null, sort: search.sort ?? "title", page: search.page ?? 1 }),
+  /** 歌曲的播放全部 / 随机播放候选：每次按下都重新读（不缓存），键里带筛选、排序、方式与 seed。 */
+  songQueue: (generation: number, search: SongSearch, order: string, seed: string | null) =>
+    viewerQueryKey(generation, "catalog", "song-queue", { q: search.q ?? null, sort: search.sort ?? "title", order, seed }),
   /** 概览的“最近新增”（最多 8 张）；在 all 前缀下，扫描与写操作之后随目录一起失效。 */
   recentlyAdded: (generation: number) => viewerQueryKey(generation, "catalog", "recently-added"),
   /** 搜索专辑的结果（别的功能挑选专辑时用，例如把版本归入其他专辑）：每个搜索词一个条目，与列表页的缓存分开。 */

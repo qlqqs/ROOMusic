@@ -1,0 +1,19 @@
+/* 区块标题右侧一行：数量、筛选（放大镜或展开的输入框）、排序；筛选框下面出现说明时，三者仍顶部对齐。 */
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* 数量与按钮的中线对齐（按钮是控件高度，数量是一行字）。 */
+.toolbar > :first-child {
+  align-self: center;
+  margin-inline-end: var(--space-2);
+}
+
+/* 排序菜单不收缩，只有筛选框让宽度。 */
+.toolbar > :last-child {
+  flex: none;
+  white-space: nowrap;
+}

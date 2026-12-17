@@ -1,0 +1,20 @@
+/* 窄屏页头标题上方的一整行：两段平分宽度。 */
+/* 页头里标题与操作并排；切换占满页面内容宽度，把标题区撑成一整行，页头的操作（播放键）换到标题下面。 */
+.switch {
+  display: grid;
+  min-width: calc(100vw - 2 * var(--layout-page-inset-x));
+  margin-bottom: var(--space-2);
+}
+
+.switch > nav {
+  display: flex;
+}
+
+.switch > nav > * {
+  flex: 1 1 0;
+}
+
+.switch > nav > * > a {
+  flex: 1 1 auto;
+  justify-content: center;
+}

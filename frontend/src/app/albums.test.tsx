@@ -598,7 +598,7 @@ describe("导航与概览", () => {
     const all = await within(stats).findByRole("link", { name: /张专辑/ });
     const attention = await within(await screen.findByRole("region", { name: "资料库状态" })).findByRole("link", { name: /^需要关注\s*4\s*张专辑有待核对的问题$/ });
     expect(all.getAttribute("href")).toBe("/albums");
-    expect(within(stats).getByText("首曲目").closest("a")).toBeNull();
+    expect(within(stats).getByRole("link", { name: /首曲目/ }).getAttribute("href")).toBe("/songs");
     expect(attention.getAttribute("href")).toBe("/albums?attention=required");
 
     await userEvent.click(attention);

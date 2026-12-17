@@ -157,6 +157,16 @@ const states: State[] = [
     },
   },
   {
+    name: "歌曲列表（同一首歌的两个发行）",
+    options: { signedInAs: "listener" },
+    reach: async (page) => {
+      await page.goto("/songs");
+      const table = page.getByRole("table", { name: "歌曲" });
+      await expect(table.getByRole("rowheader", { name: "First Light" })).toHaveCount(2);
+      await expect(table.getByText("2026 Remaster", { exact: true })).toBeVisible();
+    },
+  },
+  {
     name: "专辑列表（多页，第二页）",
     options: { signedInAs: "curator" },
     reach: async (page, mock) => {

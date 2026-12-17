@@ -2,6 +2,11 @@
 // （发行详情与摘要的 DTO 类型与解码器、曲目安全摘要的解码器与显示规则、艺人引用与艺人摘要（M5 ⑤）、可点的艺人名、目录状态（搜索与艺人数据的代次）、封面组件、地址与取色、卡片网格的布局、专辑艺人的显示规则、证据字段与原因码的中文名、按需读取发行详情、查询键（管家的页面上下文从缓存读专辑标题））。
 export { AlbumDetailView, type ReleaseActionsContext } from "./components/album-detail-view";
 export { AlbumListView } from "./components/album-list-view";
+export { LibrarySwitch } from "./components/library-switch";
+export { SongListView } from "./components/song-list-view";
+export { parseSongSearch, type SongSearch } from "./song-search";
+export { SONG_QUEUE_LIMIT, type SongQueueDTO, type SongQueueOrder } from "./api/songs/decoders";
+export { useSongQueue } from "./hooks/use-song-queue";
 export { Cover } from "./components/cover";
 export { Equalizer } from "./components/equalizer";
 export { FieldLayerMark } from "./components/field-mark-tag";

@@ -1,0 +1,83 @@
+.count {
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.results {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.results[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+/* 首列：封面缩略图与歌名；歌名过长在自身末尾省略，封面不被挤压。 */
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.title > :first-child {
+  flex: none;
+}
+
+.titleText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 专辑名与发行说明标签：放不下时两者都收缩，标签收得更快（专辑名更重要），各自末尾省略。 */
+.album {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.albumLink {
+  flex: 0 1 auto;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edition {
+  display: inline-flex;
+  flex: 0 3 auto;
+  min-width: 4em;
+}
+
+.edition > * {
+  max-width: 100%;
+}
+
+.editionText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 窄屏堆叠时专辑栏并进“艺人 · 专辑 · 时长”那行淡色小字：专辑名与标签按行内排，整格由表格统一在末尾省略。 */
+@container (max-width: 639px) {
+  .album,
+  .edition {
+    display: inline;
+  }
+
+  .edition {
+    margin-inline-start: var(--space-1);
+  }
+}
+
+.duration {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

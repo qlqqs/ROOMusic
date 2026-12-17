@@ -151,6 +151,7 @@ import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/deco
 import { decodeCreatedSubsonicApiKey, decodeSubsonicApiKeys, decodeSubsonicApiKeySecret, decodeSubsonicConnection, decodeSubsonicSettings } from "../features/subsonic/api/decoders";
 import { decodeLastfmAuthorize, decodeLastfmKey, decodeScrobblingStatus } from "../features/scrobbling/api/decoders";
 import { decodeSimilarTracks, decodeTrackSummaries } from "../features/catalog/api/track-summary";
+import { decodeSongPage, decodeSongQueue } from "../features/catalog/api/songs/decoders";
 import { decodeRecommendationSettings } from "../features/recommendations/api/decoders";
 import { listApiSampleNames, loadApiSample, loadRawApiSample } from "./api-samples";
 import {
@@ -534,6 +535,10 @@ const successContracts: Record<string, Contract> = {
   "dsp/responses/ir-rename": { status: 200, decode: decodeIrFile, preservesWireShape: false },
   "playback/formats": { status: 200, decode: decodePlaybackFormats, preservesWireShape: false },
   "tracks/playback": { status: 200, decode: retiredByZones },
+  "tracks/list": { status: 200, decode: decodeSongPage },
+  "tracks/list-page-2": { status: 200, decode: decodeSongPage },
+  "tracks/queue-list": { status: 200, decode: decodeSongQueue },
+  "tracks/queue-random": { status: 200, decode: decodeSongQueue },
   // 曲目分析 decoder 是播放器 DTO 投影（字段名转换、base64 转 Uint8Array），不保留 wire 形状；这里仍调用生产 decoder 验证样本可解码。
   "tracks/analysis-done": { status: 200, decode: decodeTrackAnalysis, preservesWireShape: false },
   "tracks/analysis-failed": { status: 200, decode: decodeTrackAnalysis, preservesWireShape: false },

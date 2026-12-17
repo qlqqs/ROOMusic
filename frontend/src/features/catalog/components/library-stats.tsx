@@ -12,13 +12,13 @@ type Entry = { key: "albums" | "tracks" | "artists" | "composers"; link: ((class
 
 const entries: readonly Entry[] = [
   { key: "albums", link: (className, content) => <Link to="/albums" className={className}>{content}</Link> },
-  { key: "tracks", link: null },
+  { key: "tracks", link: (className, content) => <Link to="/songs" className={className}>{content}</Link> },
   { key: "artists", link: (className, content) => <Link to="/artists" className={className}>{content}</Link> },
   { key: "composers", link: (className, content) => <Link to="/artists" search={{ role: "composer" }} className={className}>{content}</Link> },
 ];
 
 /**
- * 概览右栏顶部的资料库：标题“资料库”在卡片外，卡片里 2×2 宫格，每格大号数字在上、单位在下；除曲目外整格链接到对应列表，单位后一个箭头。
+ * 概览右栏顶部的资料库：标题“资料库”在卡片外，卡片里 2×2 宫格，每格大号数字在上、单位在下；整格链接到对应列表（曲目到歌曲页），单位后一个箭头。
  * 艺人数据还在整理时艺人与作曲家写“—”且不链接。资料库里还没有专辑时整块不出现：主栏的空曲库说明已经讲清楚了。
  * 外观与下面的“资料库状态”表同一种卡片。
  */

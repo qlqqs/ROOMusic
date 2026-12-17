@@ -1,4 +1,4 @@
-import { Award, Disc3, Heart, History, Inbox, LayoutDashboard, ListMusic, MicVocal, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { Award, Disc3, Heart, History, Inbox, LayoutDashboard, ListMusic, MicVocal, Music, Sparkles, Star, type LucideIcon } from "lucide-react";
 import type { UserRole } from "../../features/auth";
 import { messagesFor } from "../../shared/i18n";
 import { shellMessages } from "./messages";
@@ -7,7 +7,7 @@ import { shellMessages } from "./messages";
 export const StewardIcon: LucideIcon = Sparkles;
 
 export type NavItem = {
-  to: "/" | "/steward" | "/albums" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/inbox";
+  to: "/" | "/steward" | "/albums" | "/songs" | "/artists" | "/me/liked" | "/me/favorites" | "/me/ratings" | "/me/history" | "/me/playlists" | "/inbox";
   label: string;
   icon: LucideIcon;
   /** 只有管理员看到；后端仍然独立鉴权，这里只决定显示。 */
@@ -33,6 +33,7 @@ const navItems: readonly NavItem[] = [
   { to: "/", get label() { return t().overview; }, icon: LayoutDashboard, adminOnly: false, get group() { return t().groupListen; } },
   { to: "/steward", get label() { return t().steward; }, icon: StewardIcon, adminOnly: false, get group() { return t().groupListen; }, steward: true, todo: "steward" },
   { to: "/albums", get label() { return t().albums; }, icon: Disc3, adminOnly: false, get group() { return t().groupListen; } },
+  { to: "/songs", get label() { return t().songs; }, icon: Music, adminOnly: false, get group() { return t().groupListen; } },
   { to: "/artists", get label() { return t().artists; }, icon: MicVocal, adminOnly: false, get group() { return t().groupListen; }, artists: true },
   { to: "/me/liked", get label() { return t().liked; }, icon: Heart, adminOnly: false, get group() { return t().groupMyMusic; } },
   { to: "/me/favorites", get label() { return t().favorites; }, icon: Star, adminOnly: false, get group() { return t().groupMyMusic; } },

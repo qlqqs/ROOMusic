@@ -1,5 +1,7 @@
 import type { ApiResponse } from "../../../shared/api";
 import { decodeSimilarTracks, decodeTrackSummaries, type TrackSummaryDTO } from "./track-summary";
+import { decodeSongPage, decodeSongQueue, type SongPageDTO, type SongQueueDTO, type SongQueueOrder } from "./songs/decoders";
+import type { SongSort } from "../song-search";
 import { apiRequest } from "../../../shared/api";
 import {
   decodeCatalogState,
@@ -112,4 +114,33 @@ export function fetchSimilarTracks(start: SimilarStart, count: number, signal?: 
  */
 export function artworkPath(resourceId: string): string {
   return `/api/v1/artworks/${encodeURIComponent(resourceId)}`;
+}
+
+// 歌曲列表与它的播放全部 / 随机播放候选（解码见 songs/decoders.ts）。
+type SongListFilter = {
+  /** 筛选词；调用方已经去掉首尾空白并限制在 200 字节以内。 */
+  q?: string | undefined;
+  /** 省略即按标题（后端默认）。 */
+  sort?: SongSort | undefined;
+};
+
+function filterQuery({ q, sort }: SongListFilter): URLSearchParams {
+  const query = new URLSearchParams();
+  if (q !== undefined && q !== "") query.set("q", q);
+  if (sort !== undefined) query.set("sort", sort);
+  return query;
+}
+
+export function fetchSongPage(params: SongListFilter & { page: number; pageSize: number; signal?: AbortSignal | undefined }): Promise<ApiResponse<SongPageDTO>> {
+  const query = filterQuery(params);
+  query.set("page", String(params.page));
+  query.set("page_size", String(params.pageSize));
+  return apiRequest({ method: "GET", path: `/api/v1/tracks?${query}`, signal: params.signal }, decodeSongPage);
+}
+
+export function fetchSongQueue(filter: SongListFilter, order: SongQueueOrder, signal?: AbortSignal): Promise<ApiResponse<SongQueueDTO>> {
+  const query = filterQuery(filter);
+  query.set("order", order.kind);
+  if (order.kind === "random") query.set("seed", order.seed);
+  return apiRequest({ method: "GET", path: `/api/v1/tracks/queue?${query}`, signal }, decodeSongQueue);
 }

@@ -1,7 +1,7 @@
 import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useLocation, type RouterHistory } from "@tanstack/react-router";
 import { sanitizeRedirect, type SessionController } from "../features/auth";
 import type { ConnectionMonitor } from "../shared/api";
-import { albumListSearchFromState, parseAlbumDetailSearch, parseAlbumSearch, type AlbumDetailSearch, type AlbumSearch } from "../features/catalog";
+import { albumListSearchFromState, parseAlbumDetailSearch, parseAlbumSearch, parseSongSearch, type AlbumDetailSearch, type AlbumSearch, type SongSearch } from "../features/catalog";
 import { parseOperationsSearch, type OperationsSearch } from "../features/governance";
 import { parseInboxSearch, type InboxSearch } from "../features/inbox";
 import { parseSearchPageSearch, type SearchPageSearch } from "../features/search";
@@ -15,6 +15,7 @@ import { AccountPage } from "./routes/account-page";
 import { AdminGate } from "./routes/admin-gate";
 import { AlbumDetailPage } from "./routes/album-detail-page";
 import { AlbumsPage } from "./routes/albums-page";
+import { SongsPage } from "./routes/songs-page";
 import { FavoritesPage, LikedPage } from "./routes/favorites-page";
 import { RatingsPage } from "./routes/ratings-page";
 import { HistoryPage } from "./routes/history-page";
@@ -158,6 +159,18 @@ const albumsRoute = createRoute({
   path: "/albums",
   validateSearch: (search: Record<string, unknown>): AlbumSearch => parseAlbumSearch(search),
   component: AlbumsRoute,
+});
+
+// 歌曲：所有登录用户都能浏览全库能播放的曲目（专辑的每个发行都列出）。q、sort、page 都在地址里，不合法的值显式写成 undefined。
+function SongsRoute() {
+  return <SongsPage search={songsRoute.useSearch()} />;
+}
+
+const songsRoute = createRoute({
+  getParentRoute: () => authenticatedRoute,
+  path: "/songs",
+  validateSearch: (search: Record<string, unknown>): SongSearch => parseSongSearch(search),
+  component: SongsRoute,
 });
 
 // 详情：track 是要定位的曲目（从全局搜索的建议点进来），每次来到这条历史记录定位一次；release 只在选中非代表版本时出现，规范化（不在本组成员里的值丢弃）由详情页在组详情返回后做。
@@ -605,6 +618,7 @@ const routeTree = rootRoute.addChildren([
     overviewRoute,
     albumsRoute,
     albumDetailRoute,
+    songsRoute,
     searchRoute,
     artistsRoute,
     artistDetailRoute,

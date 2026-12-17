@@ -268,9 +268,11 @@
     flex-basis: 100%;
   }
 
+  /* 宽表曲目行的 44px 行高不带到这行小字：每项各占 44px 的话，放不下换行时项与项之间会空出一大截。 */
   .compound tr > .secondary {
     order: 3;
     display: block;
+    height: auto;
     flex: 0 1 auto;
     max-width: 100%;
     min-width: 0;

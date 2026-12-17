@@ -4,6 +4,7 @@ import { decodeRootList, type DiagnosticsPageDTO, type RootListItemDTO, type Roo
 import type { RecentReleaseDTO } from "../../src/features/listening/api/decoders";
 import type { MemberDTO } from "../../src/features/members/api/decoders";
 import { loadApiSample, sampleBody } from "../../src/test/api-samples";
+import { songVersionsPage } from "../../src/test/song-data";
 import {
   albumGroups,
   catalogDataOf,
@@ -452,6 +453,8 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
         return guarded(method, path, false, () => respondToRecentlyAdded(mock.recentlyAdded));
       case "GET /api/v1/release-groups":
         return guarded(method, path, false, () => respondToGroupList(mock.groups, search));
+      case "GET /api/v1/tracks":
+        return guarded(method, path, false, () => json(songVersionsPage()));
       case "GET /api/v1/catalog/totals":
         return guarded(method, path, false, () => respondToLibraryTotals(mock.groups));
       case "GET /api/v1/library-folders":

@@ -37,18 +37,17 @@ function statusLabels(table: HTMLElement): string[] {
 }
 
 describe("概览资料库卡片", () => {
-  it("四行统计：专辑、艺人、作曲家链接到对应列表，曲目不链接", async () => {
+  it("四行统计：专辑、曲目、艺人、作曲家链接到对应列表", async () => {
     setup();
     renderApp();
     const stats = await overview();
     expect(within(stats).getByRole("heading", { level: 2, name: "曲库" })).toBeTruthy();
     expect((await within(stats).findByRole("link", { name: /张专辑/ })).getAttribute("href")).toBe("/albums");
     expect(within(stats).getByRole("link", { name: /张专辑/ }).textContent).toBe("12张专辑");
-    expect(within(stats).getByText("首曲目").closest("a")).toBeNull();
-    expect(within(stats).getByText("首曲目").previousElementSibling?.textContent).toBe("5");
+    expect(within(stats).getByRole("link", { name: "5首曲目" }).getAttribute("href")).toBe("/songs");
     expect(within(stats).getByRole("link", { name: /位艺人/ }).getAttribute("href")).toBe("/artists");
     expect(within(stats).getByRole("link", { name: /位作曲家/ }).getAttribute("href")).toBe("/artists?role=composer");
-    expect(within(stats).getAllByRole("link")).toHaveLength(3);
+    expect(within(stats).getAllByRole("link")).toHaveLength(4);
     expect(within(stats).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["12张专辑", "5首曲目", "7位艺人", "1位作曲家"]);
   });
 

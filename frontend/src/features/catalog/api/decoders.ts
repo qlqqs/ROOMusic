@@ -77,7 +77,8 @@ const releaseGroupSummaryWithAddedAtShape = { ...releaseGroupSummaryShape, added
 // 扫描报告（library）经 api/decoders 模块直接复用它，保证两处对专辑卡片字段的校验一致。
 export const releaseGroupSummaryWithAddedAtDecoder = d.object(releaseGroupSummaryWithAddedAtShape);
 
-const paginationDecoder = d.object({
+// 歌曲列表（api/songs.ts）复用同一个分页解码器。
+export const paginationDecoder = d.object({
   page: d.integer({ min: 1 }),
   page_size: d.integer({ min: 1, max: MAX_PAGE_ITEMS }),
   total: d.integer({ min: 0 }),

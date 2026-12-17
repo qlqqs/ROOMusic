@@ -6,12 +6,14 @@ import { conversationOf, installStewardApi, planOf, settingsOf } from "../../tes
 import { jsonResponse, sampleResponse } from "../../test/http";
 import { readyCatalogState } from "../../test/search-data";
 import { renderApp } from "../../test/render-app";
+import { songVersionsPage } from "../../test/song-data";
 import { tabAt } from "./tab-bar";
 
 describe("地址属于哪个标签", () => {
   it.each([
     ["/", "overview"],
     ["/albums", "albums"],
+    ["/songs", "albums"],
     ["/albums/00000000-0000-4000-8000-000000000001", "albums"],
     ["/artists", "artists"],
     ["/artists/00000000-0000-4000-8000-000000000002", "artists"],
@@ -69,6 +71,7 @@ function setup(options: { artists?: boolean; steward?: "on" | "disabled" | "unco
   }
   installFakeSession(api, { current: "curator" });
   installOverviewApi(api);
+  api.on("GET", "/api/v1/tracks", () => jsonResponse(200, songVersionsPage()));
   api.on("GET", "/api/v1/catalog/status", () => jsonResponse(200, options.artists === false ? { ...readyCatalogState(), artists_state: "unavailable" } : readyCatalogState()));
   api.on("GET", "/api/v1/me/playlists", () => sampleResponse("playlists/list"));
   return api;
@@ -83,6 +86,23 @@ function bar(): HTMLElement {
 }
 
 describe("窄屏底部标签栏", () => {
+  it("专辑与歌曲可在页头双向切换，歌曲页仍选中五格标签栏的专辑", async () => {
+    setup({ steward: "on" });
+    const { history } = renderApp({ path: "/albums" });
+    const switcher = () => within(screen.getByRole("navigation", { name: "专辑与歌曲" }));
+    await screen.findByRole("heading", { level: 1, name: "专辑" });
+    expect(switcher().getByRole("link", { name: "专辑" }).getAttribute("aria-current")).toBe("page");
+    await userEvent.click(switcher().getByRole("link", { name: "歌曲" }));
+    await screen.findByRole("table", { name: "歌曲" });
+    expect(history.location.pathname).toBe("/songs");
+    expect(switcher().getByRole("link", { name: "歌曲" }).getAttribute("aria-current")).toBe("page");
+    await waitFor(() => expect(within(bar()).getAllByRole("link").map((link) => link.textContent)).toEqual(["概览", "专辑", "艺人", "小蓝", "我的"]));
+    expect(within(bar()).getAllByRole("link", { current: "page" }).map((link) => link.textContent)).toEqual(["专辑"]);
+    await userEvent.click(switcher().getByRole("link", { name: "专辑" }));
+    await screen.findByRole("heading", { level: 1, name: "专辑" });
+    expect(history.location.pathname).toBe("/albums");
+  });
+
   it("概览、专辑、艺人、我的四项，当前标签 aria-current=page；切换后随之变化", async () => {
     setup();
     const { history } = renderApp({ path: "/" });
@@ -121,6 +141,19 @@ describe("窄屏底部标签栏", () => {
     await screen.findByRole("heading", { level: 1, name: "概览" });
     expect(screen.getAllByRole("navigation", { name: "主导航" })).toHaveLength(1);
     expect(screen.getByRole("navigation", { name: "主导航" }).querySelector("a[href='/me']")).toBeNull();
+  });
+  it("宽屏通过侧栏进入歌曲，两个页面均无页头切换", async () => {
+    narrow = false;
+    setup();
+    const { history } = renderApp({ path: "/albums" });
+    await screen.findByRole("heading", { level: 1, name: "专辑" });
+    expect(screen.queryByRole("navigation", { name: "专辑与歌曲" })).toBeNull();
+    const sidebar = within(screen.getByRole("navigation", { name: "主导航" }));
+    await userEvent.click(sidebar.getByRole("link", { name: "歌曲" }));
+    await screen.findByRole("table", { name: "歌曲" });
+    expect(history.location.pathname).toBe("/songs");
+    expect(sidebar.getByRole("link", { name: "歌曲" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("navigation", { name: "专辑与歌曲" })).toBeNull();
   });
   it("读到管家设置时第五项是管家（显示起的名字），在艺人与我的之间，进空白的新对话", async () => {
     setup({ steward: "on" });

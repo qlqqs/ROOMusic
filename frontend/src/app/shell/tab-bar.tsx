@@ -24,12 +24,12 @@ const tabs: readonly Tab[] = [
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
 
 /**
- * 地址属于哪个标签：专辑、艺人的详情算在各自标签下；“我的”页里能进去的页面（我的音乐、设置、管理员的待办）都算“我的”。
+ * 地址属于哪个标签：专辑、艺人的详情算在各自标签下；歌曲没有自己的格，算在“专辑”下（两页顶部有切换）；“我的”页里能进去的页面（我的音乐、设置、管理员的待办）都算“我的”。
  * 搜索结果页不属于任何标签。
  */
 export function tabAt(pathname: string): Tab["id"] | null {
   if (pathname === "/") return "overview";
-  if (under(pathname, "/albums")) return "albums";
+  if (under(pathname, "/albums") || under(pathname, "/songs")) return "albums";
   if (under(pathname, "/artists")) return "artists";
   if (under(pathname, "/steward")) return "steward";
   if (["/me", "/settings", "/inbox"].some((base) => under(pathname, base))) return "me";
