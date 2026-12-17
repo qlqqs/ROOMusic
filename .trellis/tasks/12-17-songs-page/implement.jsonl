@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/catalog-rest-contracts.md", "reason": "目录列表接口的分页、排序、added_at 与错误码约定"}
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "q 校验、匹配语义、相关性排序与快照/JIT 规则"}
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "艺人曲目与队列（10,000 上限、seed）是新队列接口的参照"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "只读快照、SET LOCAL jit=off、查询写法"}
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "前端组件与插槽组合约定"}
+{"file": ".trellis/spec/frontend/interface-layout-guidelines.md", "reason": "页面布局、窄屏与导航"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "界面文案写法"}
+{"file": ".trellis/spec/frontend/i18n-guidelines.md", "reason": "中英文案组织"}
