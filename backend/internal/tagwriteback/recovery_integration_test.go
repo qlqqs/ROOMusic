@@ -124,10 +124,11 @@ func TestPostgreSQLTagWritebackFailedRestoreReconciliation(t *testing.T) {
 	if failed.State != "failed" || failed.ChangedFiles != 0 || fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files WHERE state='writing' AND original_tags#>>'{Tags,ALBUM,0}'='Original'`) != "2" {
 		t.Fatalf("失败后原值或统计不正确 %+v", failed)
 	}
-	fixture.exec(t, `DROP TRIGGER interrupt_restore ON tag_writeback_files;
-	 UPDATE tracks t SET source_size=(w.pending->>'NewSize')::bigint,
-	 source_modified_at='epoch'::timestamptz + ((w.pending->>'NewNS')::bigint/1000) * interval '1 microsecond'
-	 FROM tag_writeback_files w WHERE t.id=w.track_ids[1] AND w.relative_path='01.flac'`)
+	info, err := os.Stat(filepath.Join(fixture.dir, "01.flac"))
+	checkWriteback(t, err)
+	fixture.exec(t, `DROP TRIGGER interrupt_restore ON tag_writeback_files`)
+	fixture.exec(t, `UPDATE tracks SET source_size=$1,source_modified_at=$2 WHERE relative_path='01.flac'`,
+		info.Size(), info.ModTime().Truncate(time.Microsecond))
 	finished := restartWriteback(t, fixture.db, fixture.service.dataDirectory, restore.ID)
 	if finished.State != "failed" || finished.ProcessedFiles != 2 || finished.ChangedFiles != 2 || finished.UnchangedFiles != 0 ||
 		finished.ChangedFields["ALBUM"] != 2 || finished.ChangedFields["GENRE"] != 2 || fixture.scalar(t, `SELECT count(*) FROM tag_writeback_files`) != "0" {
@@ -145,17 +146,10 @@ func TestPostgreSQLTagWritebackFailedRestoreReconciliation(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLTagWritebackSyncFailure(t *testing.T) {
-	fixture := newWritebackFixture(t)
+func prepareWritebackCopies(t *testing.T, service *Service, batch batchRequest, result *batchResult) ([]source, []*preparedFile) {
+	t.Helper()
 	ctx := t.Context()
-	batch := fixture.album(t)
-	run := fixture.startWrite(t)
-	batch.RunID = run.ID
-	service, unlock, err := fixture.service.claim(ctx)
-	checkWriteback(t, err)
-	defer unlock()
-	var result batchResult
-	items, err := service.page(ctx, batch, false, &result)
+	items, err := service.page(ctx, batch, false, result)
 	checkWriteback(t, err)
 	prior, err := service.priorFiles(ctx, items)
 	checkWriteback(t, err)
@@ -166,8 +160,8 @@ func TestPostgreSQLTagWritebackSyncFailure(t *testing.T) {
 		if reason != "" {
 			t.Fatal(reason)
 		}
-		defer opened.close()
-		file := &preparedFile{item: item, opened: opened, pending: pending{RunID: run.ID}}
+		t.Cleanup(opened.close)
+		file := &preparedFile{item: item, opened: opened, pending: pending{RunID: batch.RunID}}
 		checkWriteback(t, service.snapshotFile(ctx, file, prior[item.key()]))
 		files = append(files, file)
 	}
@@ -176,6 +170,20 @@ func TestPostgreSQLTagWritebackSyncFailure(t *testing.T) {
 		checkWriteback(t, service.prepareCopy(ctx, file))
 	}
 	checkWriteback(t, service.saveCopies(ctx, files))
+	return items, files
+}
+
+func TestPostgreSQLTagWritebackSyncFailure(t *testing.T) {
+	fixture := newWritebackFixture(t)
+	ctx := t.Context()
+	batch := fixture.album(t)
+	run := fixture.startWrite(t)
+	batch.RunID = run.ID
+	service, unlock, err := fixture.service.claim(ctx)
+	checkWriteback(t, err)
+	defer unlock()
+	var result batchResult
+	items, files := prepareWritebackCopies(t, service, batch, &result)
 	checkWriteback(t, files[0].opened.dir.Close())
 	batch.Checkpoint = func(context.Context, *sql.Tx, batchResult) error {
 		t.Fatal("目录同步失败仍提交检查点")

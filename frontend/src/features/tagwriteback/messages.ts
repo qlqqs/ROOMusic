@@ -233,12 +233,12 @@ export const fieldNames = defineMessages({
 export const skipReasons = defineMessages({
   zh: {
     root_not_authorized: "所在目录没有允许写入", root_unwritable: "所在目录只读", cue_release: "CUE 分轨", unsupported_format: "格式不支持",
-    file_missing: "文件不在了", source_changed: "文件刚被改过", superseded: "写入后被其他软件改过", write_failed: "写入出错",
+    file_missing: "文件不在了", hard_linked: "有硬链接，可能正在做种", source_changed: "文件刚被改过", superseded: "写入后被其他软件改过", write_failed: "写入出错",
     artwork_unavailable: "封面读不到", not_written: "没有写入过", write_pending: "上次写入没有完成", other: "其他原因",
   },
   en: {
     root_not_authorized: "folder doesn't allow writing", root_unwritable: "folder is read-only", cue_release: "split by a CUE sheet", unsupported_format: "format not supported",
-    file_missing: "file is gone", source_changed: "file just changed", superseded: "changed by other software after writing", write_failed: "write error",
+    file_missing: "file is gone", hard_linked: "hard-linked, may be seeding", source_changed: "file just changed", superseded: "changed by other software after writing", write_failed: "write error",
     artwork_unavailable: "cover unavailable", not_written: "never written", write_pending: "previous write didn't finish", other: "other reason",
   },
 });

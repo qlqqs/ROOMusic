@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +21,16 @@ var (
 	ErrBusy          = errors.New("标签写入暂不可用，请稍后重试")
 	errSuperseded    = errors.New("标签已被其他程序修改")
 	errSourceChanged = errors.New("音频文件已变化")
+	errHardLinked    = errors.New("音频文件有硬链接")
 )
+
+func (item *source) warn(message string, err error) {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	slog.Warn(message, "root_id", item.RootID, "relative_path", item.RelativePath, "error", err)
+}
 
 type batchRequest struct {
 	// 运行开始时固定发行顺序。按运行恢复时先用 restoreReleaseIDs 取范围，再原样持久化。
@@ -153,6 +163,7 @@ func (service *Service) batch(ctx context.Context, request batchRequest, restore
 				item.Reason = "superseded"
 				conflicts = append(conflicts, item.key())
 			} else {
+				item.warn("准备标签原值失败", registerErr)
 				item.Reason = "write_failed"
 			}
 			continue
@@ -172,6 +183,7 @@ func (service *Service) batch(ctx context.Context, request batchRequest, restore
 		}
 		opened := file.opened
 		if copyErr := service.prepareCopy(ctx, file); copyErr != nil {
+			file.item.warn("准备标签副本失败", copyErr)
 			file.item.Reason = "write_failed"
 		}
 		opened.newCover = nil
@@ -188,7 +200,7 @@ func (service *Service) batch(ctx context.Context, request batchRequest, restore
 	defer cancel()
 	var abandoned []string
 	for _, file := range prepared {
-		if !file.published {
+		if !file.started {
 			if removeErr := file.unlink(); removeErr != nil {
 				err = errors.Join(err, removeErr)
 			} else {
@@ -352,9 +364,19 @@ func (service *Service) publish(ctx context.Context, items []source, prepared []
 			item.Reason = "root_not_authorized"
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := file.replace(); err != nil {
+			item.warn("发布标签失败", err)
 			item.Reason = "write_failed"
-			if errors.Is(err, errSourceChanged) || errors.Is(err, fs.ErrNotExist) {
+			if file.started {
+				return err
+			}
+			switch {
+			case errors.Is(err, errHardLinked):
+				item.Reason = "hard_linked"
+			case errors.Is(err, errSourceChanged), errors.Is(err, fs.ErrNotExist):
 				item.Reason = "source_changed"
 			}
 			continue

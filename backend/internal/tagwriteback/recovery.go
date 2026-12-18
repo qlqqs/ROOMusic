@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
-	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/third_party/taglib"
 	"golang.org/x/sys/unix"
 )
 
@@ -114,6 +114,7 @@ func reconcile(ctx context.Context, tx *sql.Tx) ([]*preparedFile, error) {
 			return nil, err
 		}
 		if err := file.recoverFile(); err != nil {
+			item.warn("恢复标签写回失败", err)
 			return nil, err
 		}
 		entry := file.replacement()
@@ -171,8 +172,8 @@ func reconcile(ctx context.Context, tx *sql.Tx) ([]*preparedFile, error) {
 
 func (file *preparedFile) recoverFile() error {
 	item, job := file.item, file.pending
-	suffix, ok := strings.CutPrefix(job.Temp, ".roomusic-tagwrite-")
-	if !ok || !uuid.Valid(suffix) || !fs.ValidPath(item.RelativePath) {
+	marker, err := job.markerName()
+	if err != nil || !fs.ValidPath(item.RelativePath) || item.RelativePath == "." {
 		return fs.ErrInvalid
 	}
 	dir, err := library.OpenMusicDirectory(item.base, filepath.Dir(item.RelativePath))
@@ -184,12 +185,27 @@ func (file *preparedFile) recoverFile() error {
 		return err
 	}
 	defer dir.Close()
-	if err = unix.Unlinkat(int(dir.Fd()), job.Temp, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+
+	err = unix.Unlinkat(int(dir.Fd()), job.Temp, 0)
+	hadTemp := err == nil
+	if !hadTemp && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	var copyFile *os.File
+	if !hadTemp {
+		copyFile, err = job.openCopy(dir, marker)
+		if err == nil {
+			defer copyFile.Close()
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	current, err := regularAt(dir, filepath.Base(item.RelativePath), unix.O_RDONLY)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) || errors.Is(err, fs.ErrInvalid) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENXIO) || errors.Is(err, fs.ErrInvalid) {
 		item.Reason = "superseded"
+		if copyFile != nil {
+			return removeMarker(dir, marker)
+		}
 		return nil
 	}
 	if err != nil {
@@ -200,9 +216,36 @@ func (file *preparedFile) recoverFile() error {
 	if err != nil {
 		return err
 	}
-	file.published = job.matches(info)
-	if !file.published && (info.Size() != job.OldSize || info.ModTime().UnixNano() != job.OldNS) {
-		item.Reason = "superseded"
+	if copyFile != nil {
+		return file.writeBack(dir, info, copyFile, marker, true)
+	}
+	if job.matchesOriginal(info) {
+		return nil
+	}
+	item.Reason = "superseded"
+	if hadTemp || info.Size() != job.NewSize {
+		return nil
+	}
+	return file.recognizePublished(current, info)
+}
+
+func (file *preparedFile) recognizePublished(current *os.File, info fs.FileInfo) error {
+	job := file.pending
+	// FLAC 等格式没有额外的元数据摘要，还须核对写入键以识别等长外改。
+	opened := openedFile{file: current, info: info}
+	if err := opened.readTags(); err != nil {
+		if errors.Is(err, taglib.ErrInvalidFile) {
+			return nil
+		}
+		return err
+	}
+	metadata, err := metadataDigest(current, opened.format, info.Size())
+	if err != nil {
+		return err
+	}
+	if metadata == job.Metadata && len(differences(opened.current, job.Written)) == 0 {
+		file.markPublished(info)
+		file.item.Reason = ""
 	}
 	return nil
 }

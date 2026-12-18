@@ -43,7 +43,9 @@ type preparedFile struct {
 	original    snapshot
 	cover       string
 	pending     pending
+	started     bool
 	published   bool
+	size, ns    int64
 	observation map[string]any
 }
 
@@ -95,11 +97,14 @@ func (service *Service) originalObservation(prepared *preparedFile, raw []byte) 
 func (service *Service) snapshotFile(ctx context.Context, prepared *preparedFile, prior priorFile) error {
 	item, opened := prepared.item, prepared.opened
 	job := &prepared.pending
-	job.Temp = ".roomusic-tagwrite-" + uuid.New()
+	job.Temp = tempPrefix + uuid.New()
 	job.OldSize, job.OldNS = opened.info.Size(), opened.info.ModTime().UnixNano()
 	if item.fingerprint == "" {
 		fingerprint, err := parser.ContentFingerprintOf(ctx, filepath.Ext(item.RelativePath), opened.file, item.size)
-		if err != nil || fingerprint == "" {
+		if err != nil {
+			return err
+		}
+		if fingerprint == "" {
 			return fs.ErrInvalid
 		}
 		item.fingerprint = fingerprint
@@ -251,9 +256,6 @@ func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile)
 	if err = service.modify(prepared, file); err != nil {
 		return err
 	}
-	if err = preserveMode(file, opened.info); err != nil {
-		return err
-	}
 	info, err := file.Stat()
 	if err != nil {
 		return err
@@ -315,27 +317,75 @@ func (prepared *preparedFile) replace() error {
 		return err
 	}
 	defer current.close()
-	if !os.SameFile(current.info, opened.info) || current.info.Size() != job.OldSize || current.info.ModTime().UnixNano() != job.OldNS {
+	if hardLinked(current.info) {
+		return errHardLinked
+	}
+	if !os.SameFile(current.info, opened.info) || !job.matchesOriginal(current.info) {
 		return errSourceChanged
 	}
-	temp, err := regularAt(current.dir, job.Temp, unix.O_RDONLY)
+	marker, err := job.markerName()
+	if err != nil {
+		return err
+	}
+	temp, err := job.openCopy(current.dir, job.Temp)
 	if err != nil {
 		return err
 	}
 	defer temp.Close()
-	info, err := temp.Stat()
+	dir := int(current.dir.Fd())
+	if err = unix.Renameat2(dir, job.Temp, dir, marker, unix.RENAME_NOREPLACE); err != nil {
+		return err
+	}
+	prepared.started = true
+	if err = current.dir.Sync(); err != nil {
+		return err
+	}
+	err = prepared.writeBack(current.dir, current.info, temp, marker, false)
+	if errors.Is(err, errSourceChanged) || errors.Is(err, errHardLinked) {
+		// 重新打开时目标已变化，尚未写入，不能让对账把副本写到新目标。
+		if removeErr := removeMarker(current.dir, marker); removeErr != nil {
+			return errors.Join(err, removeErr)
+		}
+		prepared.started = false
+	}
+	return err
+}
+
+func (prepared *preparedFile) writeBack(dir *os.File, expected fs.FileInfo, copyFile *os.File, marker string, recovering bool) error {
+	dest, err := regularAt(dir, filepath.Base(prepared.item.RelativePath), unix.O_RDWR)
 	if err != nil {
 		return err
 	}
-	if !job.matches(info) {
-		return errSourceChanged
-	}
-	dir := int(current.dir.Fd())
-	if err = unix.Renameat(dir, job.Temp, dir, filepath.Base(item.RelativePath)); err != nil {
+	defer dest.Close()
+	info, err := dest.Stat()
+	if err != nil {
 		return err
 	}
+	if !os.SameFile(info, expected) || info.Size() != expected.Size() || !info.ModTime().Equal(expected.ModTime()) {
+		return errSourceChanged
+	}
+	// 中断后新增的硬链接也指向可能只写了一部分的原件，恢复时需补完。
+	if !recovering && hardLinked(info) {
+		return errHardLinked
+	}
+	if err = writeBlocks(dest, copyFile, prepared.pending.NewSize); err != nil {
+		return err
+	}
+	info, err = dest.Stat()
+	if err != nil {
+		return err
+	}
+	prepared.markPublished(info)
+	return removeMarker(dir, marker)
+}
+
+func (prepared *preparedFile) markPublished(info fs.FileInfo) {
+	prepared.size, prepared.ns = info.Size(), info.ModTime().UnixNano()
 	prepared.published = true
-	return nil
+}
+
+func (job pending) matchesOriginal(info fs.FileInfo) bool {
+	return info.Size() == job.OldSize && info.ModTime().UnixNano() == job.OldNS
 }
 
 func (job pending) matches(info fs.FileInfo) bool {

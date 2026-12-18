@@ -1,6 +1,7 @@
 package tagwriteback
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -105,18 +106,67 @@ func copyAudio(ctx context.Context, dest, src *os.File, size int64) error {
 	return nil
 }
 
-func preserveMode(file *os.File, info fs.FileInfo) error {
-	stat := info.Sys().(*syscall.Stat_t)
-	var target unix.Stat_t
-	if err := unix.Fstat(int(file.Fd()), &target); err != nil {
+const tempPrefix = ".roomusic-tagwrite-"
+
+func (job pending) markerName() (string, error) {
+	suffix, ok := strings.CutPrefix(job.Temp, tempPrefix)
+	if !ok || !uuid.Valid(suffix) {
+		return "", fs.ErrInvalid
+	}
+	return ".roomusic-tagcopy-" + suffix, nil
+}
+
+func hardLinked(info fs.FileInfo) bool {
+	return info.Sys().(*syscall.Stat_t).Nlink > 1
+}
+
+func (job pending) openCopy(dir *os.File, name string) (*os.File, error) {
+	file, err := regularAt(dir, name, unix.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !job.matches(info) {
+		err = errSourceChanged
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+func removeMarker(dir *os.File, marker string) error {
+	if err := unix.Unlinkat(int(dir.Fd()), marker, 0); err != nil {
 		return err
 	}
-	if stat.Uid != target.Uid || stat.Gid != target.Gid {
-		if err := file.Chown(int(stat.Uid), int(stat.Gid)); err != nil {
+	return dir.Sync()
+}
+
+// 开始写回后不响应取消，写入失败由保留的完整副本重试。
+func writeBlocks(dest, src *os.File, size int64) error {
+	const blockSize = 1 << 20
+	before := make([]byte, min(size, blockSize))
+	after := make([]byte, len(before))
+	for offset := int64(0); offset < size; offset += blockSize {
+		chunk := after[:min(size-offset, blockSize)]
+		if _, err := src.ReadAt(chunk, offset); err != nil {
 			return err
 		}
+		n, err := dest.ReadAt(before[:len(chunk)], offset)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if !bytes.Equal(before[:n], chunk) {
+			if _, err = dest.WriteAt(chunk, offset); err != nil {
+				return err
+			}
+		}
 	}
-	return file.Chmod(info.Mode())
+	if err := dest.Truncate(size); err != nil {
+		return err
+	}
+	return dest.Sync()
 }
 
 type picture struct {

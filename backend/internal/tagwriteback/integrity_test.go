@@ -80,7 +80,7 @@ func TestWritebackDistinctMP3Tags(t *testing.T) {
 	restore := inspectAudio(t, service, name, tags{"TITLE": {"Demo"}})
 	restore.original, restore.pending.Restore = prepared.original, true
 	restore.pending.Temp = prepared.pending.Temp
-	restore.pending.OldSize, restore.pending.OldNS = prepared.pending.NewSize, prepared.pending.NewNS
+	restore.pending.OldSize, restore.pending.OldNS = restore.opened.info.Size(), restore.opened.info.ModTime().UnixNano()
 	restore.item.fingerprint = prepared.item.fingerprint
 	checkWriteback(t, service.prepareCopy(t.Context(), restore))
 	checkWriteback(t, restore.replace())

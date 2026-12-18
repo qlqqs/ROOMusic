@@ -281,6 +281,27 @@ type openedFile struct {
 
 func (opened *openedFile) close() { opened.file.Close(); opened.dir.Close() }
 
+func (opened *openedFile) readTags() error {
+	path := descriptorPath(opened.file)
+	current, err := taglib.ReadTags(path)
+	if err != nil {
+		return err
+	}
+	properties, err := taglib.ReadProperties(path)
+	if err != nil {
+		return err
+	}
+	opened.current, opened.format = current, properties.Format
+	opened.front, err = readFront(path, properties)
+	if err != nil {
+		return err
+	}
+	if opened.front.Digest != "" {
+		opened.current["ARTWORK"] = []string{opened.front.Digest}
+	}
+	return nil
+}
+
 func (service *Service) inspect(item *source) (*openedFile, string) {
 	opened, err := openSource(item.base, item.RelativePath)
 	if err != nil {
@@ -289,25 +310,14 @@ func (service *Service) inspect(item *source) (*openedFile, string) {
 		}
 		return nil, "root_unwritable"
 	}
+	if hardLinked(opened.info) {
+		return opened, "hard_linked"
+	}
 	if !sameSnapshot(opened.info, item.size, item.modified) {
 		return opened, "source_changed"
 	}
-	path := descriptorPath(opened.file)
-	opened.current, err = taglib.ReadTags(path)
-	if err != nil {
+	if err = opened.readTags(); err != nil {
 		return opened, "unsupported_format"
-	}
-	properties, err := taglib.ReadProperties(path)
-	if err != nil {
-		return opened, "unsupported_format"
-	}
-	opened.format = properties.Format
-	opened.front, err = readFront(path, properties)
-	if err != nil {
-		return opened, "unsupported_format"
-	}
-	if opened.front.Digest != "" {
-		opened.current["ARTWORK"] = []string{opened.front.Digest}
 	}
 	if item.desired == nil {
 		return opened, ""

@@ -23,7 +23,7 @@ type replacement struct {
 func (prepared *preparedFile) replacement() replacement {
 	item, job := prepared.item, prepared.pending
 	return replacement{item.RootID, item.RelativePath, item.TrackID, job.OldSize, job.OldNS, time.Unix(0, job.OldNS).UTC().Truncate(time.Microsecond),
-		job.NewSize, job.NewNS, time.Unix(0, job.NewNS).UTC().Truncate(time.Microsecond), job.Restore, job.RunID}
+		prepared.size, prepared.ns, time.Unix(0, prepared.ns).UTC().Truncate(time.Microsecond), job.Restore, job.RunID}
 }
 
 const replacementRows = `WITH files AS MATERIALIZED (SELECT * FROM jsonb_to_recordset($1::jsonb) AS f(
