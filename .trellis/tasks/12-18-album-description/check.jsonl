@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量检查清单"}
+{"file": ".trellis/spec/backend/database-verification.md", "reason": "迁移往返与约束验证"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "核对整理流程合同是否守住"}
+{"file": ".trellis/spec/frontend/quality-verification-layers.md", "reason": "前端验证分层"}
