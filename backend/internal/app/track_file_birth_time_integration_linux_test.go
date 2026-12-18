@@ -78,8 +78,8 @@ func TestPostgreSQLTrackSourceCreatedAtSurvivesTagEdits(t *testing.T) {
 	finishTagWritebackRun(t, application, &admin, "write", map[string]string{"type": "library"})
 	writtenFile, err := os.Stat(path)
 	requireCurationOK(t, err)
-	if os.SameFile(externalFile, writtenFile) {
-		t.Fatal("标签回写应替换文件的 inode")
+	if !os.SameFile(externalFile, writtenFile) {
+		t.Fatal("标签回写应原地写回，保留文件的 inode")
 	}
 	rescan()
 	if gotID, _, got := readTrack(); gotID != id || !got.Equal(createdAt) {
