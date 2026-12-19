@@ -58,7 +58,7 @@ func (k artistMediaKind) Revert(ctx context.Context, tx *sql.Tx, operationID str
 		return operations.Outcome{}, err
 	}
 	fresh := operations.FreshRedoID(ctx) != ""
-	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE artist_id=$1::uuid AND ($3 OR operation_id=$2::uuid)", original.TargetID, original.ID, fresh)
+	result, err := (mediaKey{original.TargetID, value.Lang}).removeExternal(ctx, tx, k.table, "artist_id", original.ID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -88,20 +88,8 @@ func (k artistMediaKind) Describe(ctx context.Context, q operations.Queryer, rec
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.QueryContext(ctx, "SELECT artist_id::text,operation_id::text FROM "+k.table+" WHERE artist_id=ANY($1::uuid[])", targets)
+	owners, err := mediaOwners(ctx, q, k.table, "artist_id", k.field == "bio", targets)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	owners := map[string]string{}
-	for rows.Next() {
-		var id, op string
-		if err := rows.Scan(&id, &op); err != nil {
-			return nil, err
-		}
-		owners[id] = op
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	out := make(map[string]operations.Description, len(records))
@@ -136,7 +124,7 @@ func (k artistMediaKind) Describe(ctx context.Context, q operations.Queryer, rec
 				change["note"] = i18n.T("替换了 "+strings.Join(names, "、")+"，撤销不恢复", "Replaced "+strings.Join(names, ", ")+". Undo will not restore these sources.").In(i18n.FromContext(ctx))
 			}
 			d.Changes = change
-			d.Revertible = artist.Name != "" && r.Type != operations.TypeRevert && r.RevertedByID == "" && owners[r.TargetID] == r.ID
+			d.Revertible = artist.Name != "" && r.Type != operations.TypeRevert && r.RevertedByID == "" && owners[mediaKey{r.TargetID, value.Lang}] == r.ID
 		}
 		out[r.ID] = d
 	}

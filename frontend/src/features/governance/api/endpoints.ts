@@ -1,5 +1,7 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, apiUpload } from "../../../shared/api";
+import type { MediaLang } from "../../../shared/api/media-text";
+import type { ReleaseDescriptionDTO } from "../../catalog/api/decoders";
 import {
   decodeCorrectionRetry,
   decodeArtistCandidatePage,
@@ -31,6 +33,7 @@ import {
   decodeReleaseIssues,
   decodeReleaseAttachments,
   decodeReleaseArtworkResult,
+  decodeReleaseDescriptionByLang,
   decodeReleaseDescriptionResult,
   decodeRevertResult,
   type ArtistCandidateKind,
@@ -199,17 +202,25 @@ export function clearReleaseArtwork(releaseId: string, expectedRevision: number,
   return apiRequest({ method: "DELETE", path: `/api/v1/releases/${releaseId}/artwork`, body: { expected_revision: expectedRevision }, idempotencyKey }, decodeReleaseArtworkResult);
 }
 
-/** 保存版本的手动介绍（替换这个版本当前显示的介绍）：带版本详情读到的版本号。 */
-export function putReleaseDescription(releaseId: string, body: { expectedRevision: number; text: string; lang: "zh" | "en" }, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
+/** 读版本某种语言当前的那份介绍（不换成另一种语言，没有时为 null）：编辑时切换语言用，只有管理员能读。 */
+export function fetchReleaseDescription(releaseId: string, lang: MediaLang, signal?: AbortSignal): Promise<ApiResponse<{ description: ReleaseDescriptionDTO | null }>> {
+  return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/description?lang=${lang}`, signal }, decodeReleaseDescriptionByLang);
+}
+
+/** 保存版本这种语言的手动介绍（替换这个版本这种语言当前的那份）：带版本详情读到的版本号。 */
+export function putReleaseDescription(releaseId: string, body: { expectedRevision: number; text: string; lang: MediaLang }, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
   return apiRequest(
     { method: "PUT", path: `/api/v1/releases/${releaseId}/description`, body: { expected_revision: body.expectedRevision, text: body.text, lang: body.lang }, idempotencyKey },
     decodeReleaseDescriptionResult,
   );
 }
 
-/** 标记版本当前显示的介绍有误：手动介绍删掉；外部介绍删掉并不再写入同一条。 */
-export function rejectReleaseDescription(releaseId: string, expectedRevision: number, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
-  return apiRequest({ method: "POST", path: `/api/v1/releases/${releaseId}/description/reject`, body: { expected_revision: expectedRevision }, idempotencyKey }, decodeReleaseDescriptionResult);
+/** 标记版本这种语言当前的那份介绍有误：手动介绍删掉；外部介绍删掉并不再写入同一条。 */
+export function rejectReleaseDescription(releaseId: string, body: { expectedRevision: number; lang: MediaLang }, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
+  return apiRequest(
+    { method: "POST", path: `/api/v1/releases/${releaseId}/description/reject`, body: { expected_revision: body.expectedRevision, lang: body.lang }, idempotencyKey },
+    decodeReleaseDescriptionResult,
+  );
 }
 
 /** 核对的请求体：review 带页面读到的依据令牌（页面打开之后问题变了时 409 issue_changed），unreview 取消核对。 */

@@ -12,30 +12,31 @@ import (
 // 只有当前成品的拥有操作使用了下一轮的派生键，才能补写中断的终态。
 // 本地覆盖、模型结果和以往代次的操作都不能替这次工作结项。
 type mediaRecovery struct {
-	Subject            string `json:"subject"`
-	ID                 string `json:"id"`
-	Release            string `json:"release_id,omitempty"`
-	state              curation.WorkState
-	input              string
-	imageRank, bioRank int
-	resolution         string
+	Subject    string `json:"subject"`
+	ID         string `json:"id"`
+	Release    string `json:"release_id,omitempty"`
+	state      curation.WorkState
+	input      string
+	imageRank  int
+	bioRank    descriptionRanks
+	resolution string
 }
 
 const releaseMediaBindings = `
- SELECT p.subject,p.id,p.subject step,x.operation_id,x.source,'release_external_artwork' kind,'' file
+ SELECT p.subject,p.id,p.subject step,x.operation_id,x.source,'release_external_artwork' kind,'' file,'' lang
  FROM p JOIN release_external_artworks x ON x.release_id=p.id WHERE p.subject='artwork'
  UNION ALL
- SELECT p.subject,p.id,p.subject,x.operation_id,x.source,'track_external_lyrics',''
+ SELECT p.subject,p.id,p.subject,x.operation_id,x.source,'track_external_lyrics','',''
  FROM p JOIN track_external_lyrics x ON x.track_id=p.id WHERE p.subject='lyrics'
  UNION ALL
- SELECT p.subject,p.id,'description',x.operation_id,x.source,'release_external_description',''
+ SELECT p.subject,p.id,'description',x.operation_id,x.source,'release_external_description','',x.lang
  FROM p JOIN release_external_descriptions x ON x.release_id=p.id WHERE p.subject='album_description'`
 
 const artistMediaBindings = `
- SELECT p.subject,p.id,'image' step,x.operation_id,x.source,'artist_external_artwork' kind,x.storage_key file
+ SELECT p.subject,p.id,'image' step,x.operation_id,x.source,'artist_external_artwork' kind,x.storage_key file,'' lang
  FROM p JOIN artist_external_artworks x ON x.artist_id=p.id
  UNION ALL
- SELECT p.subject,p.id,'bio',x.operation_id,x.source,'artist_external_bio',''
+ SELECT p.subject,p.id,'bio',x.operation_id,x.source,'artist_external_bio','',x.lang
  FROM p JOIN artist_external_bios x ON x.artist_id=p.id`
 
 func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected []queueProjection, items []mediaRecovery, bindings string) error {
@@ -50,7 +51,7 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
  LEFT JOIN curation_stable_releases stable ON stable.id=p.release_id
  WHERE p.release_id IS NULL OR stable.id IS NOT NULL
  ), bindings AS (`+bindings+`)
- SELECT b.subject,b.id,b.step,b.source,b.file,COALESCE(o.after_state->b.step->>'external_id',''),o.idempotency_key
+ SELECT b.subject,b.id,b.step,b.source,b.file,b.lang,COALESCE(o.after_state->b.step->>'external_id',''),o.idempotency_key
  FROM bindings b JOIN operations o ON o.id=b.operation_id AND o.operation_type=b.kind
  JOIN curation_batches batch ON batch.id=o.batch_id AND batch.tier='program'
  JOIN p ON p.subject=b.subject AND p.id=b.id
@@ -70,8 +71,8 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 	generations := make(map[target]int)
 	for rows.Next() {
 		var t target
-		var step, provider, file, externalID, key string
-		if err := rows.Scan(&t.subject, &t.id, &step, &provider, &file, &externalID, &key); err != nil {
+		var step, provider, file, lang, externalID, key string
+		if err := rows.Scan(&t.subject, &t.id, &step, &provider, &file, &lang, &externalID, &key); err != nil {
 			return err
 		}
 		item := pending[t]
@@ -81,9 +82,12 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 		case "artwork":
 			limit = 4
 		case "artist_media", "album_description":
-			// 图片和简介各有一次升代机会，只认当前可见层。
+			// 图片和两种语言的介绍各自可能升代，只认对应语言当前可见层。
 			limit = 3
-			rank := item.bioRank
+			if t.subject == "artist_media" {
+				limit++
+			}
+			rank := item.bioRank[lang]
 			if step == "image" {
 				rank = item.imageRank
 				if !w.writer.ArtworkExists(file) {
@@ -93,7 +97,7 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 			if rank != catalog.MediaRank(provider) || externalID == "" {
 				continue
 			}
-			step += "/" + provider + "/" + externalID
+			step = mediaStep(step, provider, lang, externalID)
 		}
 		u := unit{subject: t.subject, id: t.id, ruleVersion: mediaRuleVersion(t.subject)}
 		for advance := 1; advance <= limit; advance++ {

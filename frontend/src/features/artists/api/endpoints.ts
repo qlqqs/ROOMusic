@@ -1,9 +1,11 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, apiUpload } from "../../../shared/api";
+import type { MediaLang } from "../../../shared/api/media-text";
 import type { ArtistInitialGroup, ArtistRole } from "../../catalog/api/artist-summary";
 import {
   decodeArtistAlbumsPage,
   decodeArtistDetail,
+  decodeArtistBioByLang,
   decodeArtistLinkPreview,
   decodeArtistMediaReject,
   decodeArtistMediaWrite,
@@ -14,6 +16,7 @@ import {
   decodeArtistQueue,
   decodeArtistTracksPage,
   type ArtistAlbumsPageDTO,
+  type ArtistBioDTO,
   type ArtistDetailDTO,
   type ArtistLinkPreviewDTO,
   type ArtistMediaRejectDTO,
@@ -111,25 +114,34 @@ export function uploadArtistImage(
   );
 }
 
-export function putArtistBio(artistId: string, params: { expectedRevision: number; text: string; lang: "zh" | "en" }, idempotencyKey: string): Promise<ApiResponse<ArtistMediaWriteDTO>> {
+/** 读艺人某种语言当前的那份简介（不换成另一种语言，没有时为 null）：编辑时切换语言用，只有管理员能读。 */
+export function fetchArtistBio(artistId: string, lang: MediaLang, signal?: AbortSignal): Promise<ApiResponse<{ bio: ArtistBioDTO | null }>> {
+  return apiRequest({ method: "GET", path: `/api/v1/artists/${artistId}/bio?lang=${lang}`, signal }, decodeArtistBioByLang);
+}
+
+/** 保存艺人这种语言的手动简介。 */
+export function putArtistBio(artistId: string, params: { expectedRevision: number; text: string; lang: MediaLang }, idempotencyKey: string): Promise<ApiResponse<ArtistMediaWriteDTO>> {
   return apiRequest(
     { method: "PUT", path: `/api/v1/artists/${artistId}/bio`, body: { expected_revision: params.expectedRevision, text: params.text, lang: params.lang }, idempotencyKey },
     decodeArtistMediaWrite,
   );
 }
 
+/** 标记的对象：图片，或某种语言的简介（正在显示的那份的语言）。 */
+export type ArtistRejectTarget = { field: "image" } | { field: "bio"; lang: MediaLang };
+
 /**
- * 标记当前显示的图片或简介不对：管理员提供的就清除，自动补上的就撤销并且以后不再写回同一条目。
+ * 标记当前显示的图片或这种语言的简介不对：管理员提供的就清除，自动补上的就撤销并且以后不再写回同一条目。
  * keepalive：离开页面时仍要发出（撤回的等待期间关掉了页面）。
  */
 export function rejectArtistMedia(
   artistId: string,
-  params: { expectedRevision: number; field: "image" | "bio" },
+  params: { expectedRevision: number; target: ArtistRejectTarget },
   idempotencyKey: string,
   keepalive = false,
 ): Promise<ApiResponse<ArtistMediaRejectDTO>> {
   return apiRequest(
-    { method: "POST", path: `/api/v1/artists/${artistId}/media/reject`, body: { expected_revision: params.expectedRevision, field: params.field }, idempotencyKey, keepalive },
+    { method: "POST", path: `/api/v1/artists/${artistId}/media/reject`, body: { expected_revision: params.expectedRevision, ...params.target }, idempotencyKey, keepalive },
     decodeArtistMediaReject,
   );
 }

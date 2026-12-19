@@ -25,7 +25,8 @@ func (h *Handlers) releaseDescription(w http.ResponseWriter, r *http.Request, us
 	}
 	cmd := curation.ReleaseEditRequest{ReleaseID: id, ActorID: user.ID, Key: key, RequestID: r.Header.Get("X-Request-ID")}
 	var revision struct {
-		ExpectedRevision int64 `json:"expected_revision"`
+		Lang             string `json:"lang"`
+		ExpectedRevision int64  `json:"expected_revision"`
 	}
 	var body struct {
 		Text             string `json:"text"`
@@ -48,7 +49,7 @@ func (h *Handlers) releaseDescription(w http.ResponseWriter, r *http.Request, us
 	if r.Method == http.MethodPut {
 		result, err = h.writer.PutReleaseDescription(r.Context(), cmd, body.Text, body.Lang)
 	} else {
-		result, err = h.writer.RejectReleaseDescription(r.Context(), cmd)
+		result, err = h.writer.RejectReleaseDescription(r.Context(), cmd, revision.Lang)
 	}
 	h.respond(w, r, result.Response, err)
 }

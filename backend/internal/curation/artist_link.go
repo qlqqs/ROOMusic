@@ -252,13 +252,15 @@ func clearUnlinkedMedia(ctx context.Context, tx *sql.Tx, id, op, table string) (
 		RETURNING m.*
 	)`
 	args := []any{id}
+	order := "artist_id,lang"
 	if table == "artist_external_artworks" {
+		order = "artist_id"
 		query += `, retained AS (INSERT INTO artwork_retained(storage_key,operation_id)
 			SELECT DISTINCT storage_key,$2::uuid FROM removed ON CONFLICT DO NOTHING)`
 		args = append(args, op)
 	}
 	var raw []byte
-	err := tx.QueryRowContext(ctx, query+` SELECT COALESCE(jsonb_agg(to_jsonb(removed) ORDER BY artist_id),'[]') FROM removed`, args...).Scan(&raw)
+	err := tx.QueryRowContext(ctx, query+` SELECT COALESCE(jsonb_agg(to_jsonb(removed) ORDER BY `+order+`),'[]') FROM removed`, args...).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}

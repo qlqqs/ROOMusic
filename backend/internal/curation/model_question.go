@@ -38,10 +38,10 @@ func (p PendingItem) ModelMessageRow(route string) (json.RawMessage, error) {
 		for _, field := range fields {
 			row[field] = input[field]
 		}
-		if len(p.PreparedLanguages) == 0 {
-			p.PreparedLanguages = []string{"zh", "en"}
+		row["lang"] = input["lang"]
+		if existing := input["existing"]; len(existing) > 0 && string(existing) != "null" {
+			row["existing_description"] = existing
 		}
-		row["languages"] = p.PreparedLanguages
 		if len(p.PreparedReferenceLinks) > 0 {
 			row["reference_links"] = p.PreparedReferenceLinks
 		}

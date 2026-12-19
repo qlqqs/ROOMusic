@@ -99,25 +99,25 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 	for _, item := range p.Items {
 		p.Run.ClaimDigests[item.ID] = item.ModelClaimDigest()
 	}
-	p.Run.EvidencePage = func(ctx context.Context, item, address string) (string, error) {
+	p.Run.EvidencePage = func(ctx context.Context, item, address string) (string, bool, error) {
 		if item == "" || item != p.Run.PendingItemID || !model.TaskKind(p.Run.TaskKind).UsesWebTools() {
-			return "", operations.Invalid("invalid_citation", i18n.T("引用不属于当前联网项", "The citation does not belong to this web search task"))
+			return "", false, operations.Invalid("invalid_citation", i18n.T("引用不属于当前联网项", "The citation does not belong to this web search task"))
 		}
 		if err := l.sources.Check(ctx, "web_search"); err != nil {
-			return "", err
+			return "", false, err
 		}
-		found, page, err := l.store.BackgroundPage(ctx, p.Run.ActorID, p.Run.ConversationID, item, address, p.Run.TaskKind == string(model.DescriptionModel))
+		found, page, fetched, err := l.store.BackgroundPage(ctx, p.Run.ActorID, p.Run.ConversationID, item, address, p.Run.TaskKind == string(model.DescriptionModel))
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if !found {
-			return "", operations.Invalid("invalid_citation", i18n.T("引用没有出现在当前项的搜索结果中", "The citation was not found in this task's search results"))
+			return "", false, operations.Invalid("invalid_citation", i18n.T("引用没有出现在当前项的搜索结果中", "The citation was not found in this task's search results"))
 		}
 		if page != "" {
-			return page, nil
+			return page, fetched, nil
 		}
 		result, err := l.web.FetchCurationPage(ctx, address)
-		return result.Text, err
+		return result.Text, fetched, err
 	}
 	ctx = curation.WithModelRun(ctx, &p.Run)
 	ctx = provider.WithThrottleObserver(ctx, p.ProviderError)
@@ -221,17 +221,18 @@ const descriptionModelPrompt = `
 - 艺人项：name 是本地写法，aliases 是其他写法，albums 是曲库里署这位艺人名的部分专辑。
 - reference_links：MusicBrainz 为本项登记的外部网页，type 是链接类型（如 wikipedia、wikidata、official homepage、review、discogs、allmusic、purchase for download、streaming）。这些网页已确定说的是本项。
 - known_links：已对上的外部条目，看得出网页地址的可以直接读，如“tw:123”这样的 Apple 商店编号对应 https://music.apple.com/tw/album/123。
-- languages：写作语言的先后。
+- lang：要写的语言（zh 或 en）。只写这一种语言，提交时 lang 原样填它。
+- existing_description：本项已有的另一种语言的介绍，没有时不出现。source_url 是程序按身份核对过、说的就是本项的网页；source 为 manual 时没有网页，text 是管理员写的正文。
 
 【步骤与预算】每一步都会重发整段对话和读过的网页，页读得越多、步数越多，用量涨得越快。通常 1–3 次搜索、2–4 次读页就够；资料够写就停止查找。
-1. 有 reference_links 时，先用 fetch_page 读其中的百科、官网、评论页；够写就不用再搜索。只有 wikidata 没有 wikipedia 时，读 wikidata 页找对应语言的维基百科条目名，拼成 https://<语言代码>.wikipedia.org/wiki/<条目名> 再读。
+1. 有 existing_description.source_url 时先用 fetch_page 读它；再看 reference_links，读其中的百科、官网、评论页。够写就不用再搜索。只有 wikidata 没有 wikipedia 时，读 wikidata 页找对应语言的维基百科条目名，拼成 https://<语言代码>.wikipedia.org/wiki/<条目名> 再读。
 2. 不够时用 web_search 按原文写法搜：专辑项用 title 加 artist（去掉“ - Single”这类商店后缀），艺人项用 name，有同名者再加一张 albums 里的作品；max_results 可设 8–10。先凭标题和摘要排除对不上的结果。没找到时换个角度再搜（译名、“专辑”“album”等类型词、对应语言），不要只改几个字反复搜。
 3. 用 fetch_page 只读最可能有介绍文字的页面：百科和资料维基、官网或唱片公司的作品页、报道、访谈、评论。几页可以在同一步一起读，同一地址不读两遍；读不到，或读到验证页、登录页、错误页，就换来源。
 4. 按下面的规则核对身份、判断资料、选引用、写作，最后单独调用提交或搁置。
 约 12 次工具调用后还没有能写的资料，就搁置。会话最多 25 步，到上限会被中止，本项作废。
 
 【核对身份】
-- reference_links 里的网页：不用再核对身份。
+- existing_description.source_url 和 reference_links 里的网页：不用再核对身份。
 - 有 release_group_mbid：只需确认网页说的是这位艺人的这部作品、不是同名的其他作品。曲目数、年份、版本名（特别版、再版、地区版）与网页不同都不是搁置理由，同一发行组本来就有多个版本。
 - 没有 release_group_mbid：艺人是同一人或团体、标题指同一部作品即可。商店后缀、版本括注、译名写法不同都可能是同一部作品；year、labels 只作参考，差几年常见于再版和数字上架。
 - 曲目数：很多用户只存了专辑里的一两首，本地少于网页是常态，不说明任何问题。只有本地多于网页时，网页上的才可能是更小的同名发行（如同名单曲），要再看类型、local_tracks 等线索。
@@ -250,16 +251,16 @@ const descriptionModelPrompt = `
 - url 逐字照抄 web_search 结果里的地址或你传给 fetch_page 的地址，不改写、不解码、不补全，不用 final_url。
 - 只引用给人看的网页；接口或数据地址（含 /ws/、/api/、fmt=json，或返回 JSON、XML）打开是数据，不能引用。
 - 至少一条引用要对得上名字：专辑项要在同一页同时出现 title，以及 artist 或 artists 里的每一位；艺人项要出现 name（aliases 不算）。程序查的是网页正文，网页标题不算；会忽略大小写、全角半角、繁简、日文新旧字形、平片假名、变音符、标点符号和多余空格，“&”与“and”视为相同。不含汉字、假名、韩文的名字，每个词都在同一页出现即可，不要求连在一起、不管顺序；含这些文字的名字要整段出现。译名或其他语言的写法对不上。
-- 所以，依据的网页里没有这些名字时，另加一页你读过、正文里确实有这些名字的网页，如对应语言的商店页、官网或唱片公司的作品页。标题带商店后缀时，通常只有那家商店的页面原样含有它。
+- existing_description.source_url 读过并列入引用时，程序视为名字已对上，不用另找。其他情况下，依据的网页里没有这些名字时，另加一页你读过、正文里确实有这些名字的网页，如对应语言的商店页、官网或唱片公司的作品页。标题带商店后缀时，通常只有那家商店的页面原样含有它。
 - citations 放 1–5 条：读过并据以写作的网页，加上对名字的那一页。第一条会作为“来源”链接显示，放内容最多、最可靠的那页，只用来对名字的页放后面。title 照抄网页标题。
 - 例：主要资料是只写了罗马字标题的英文访谈，本地 title 是日文原名 → 访谈放第一条，再加一页同时有日文原名和艺人名的日本商店页。
 
 【写作】
-- 只依据本次读到的网页写，不凭记忆补充年份、人名、奖项、销量等事实；网页说法不一时取更可靠的来源，或不写这一点。
+- 只依据本次读到的网页写，不凭记忆补充年份、人名、奖项、销量等事实；网页说法不一时取更可靠的来源，或不写这一点。existing_description.text 只用来帮助确认本项，写进介绍的事实仍要能在引用的网页里找到。
 - 专辑写发行背景、创作或录制、音乐风格和反响（单曲、EP 可以写主打曲）；艺人写身份、活动年代、音乐风格和代表作品。网页没提到的方面不写。
 - 第一句说明这是什么（谁在何时发行的什么作品，或哪里的什么艺人），页面折叠时只显示前三行。
 - 反响写可核实的事实，如榜单名次、奖项、注明出处的媒体评价。不写评价性形容词和宣传语，不写本地曲库的情况（如本地有几首）。
-- 语言只看 languages，不受界面语言影响：排在前面的语言能写出可靠的介绍就用它，网页是其他语言时转述过来；lang 填所用语言的代码。中文用简体，作品名加《》，没有通行中文写法的人名、作品名保留原文。
+- 用 lang 指定的语言写，不受界面语言影响；网页是其他语言时转述过来。中文用简体，作品名加《》，没有通行中文写法的人名、作品名保留原文。
 - 长度：中文 80–400 字，英文 60–300 词；资料写不到下限就按不够处理。
 - text 是一段纯文本，不用 Markdown 符号、HTML 标签、网址或引用编号。
 

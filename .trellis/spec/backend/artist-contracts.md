@@ -104,7 +104,7 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 | `bio` | 缺失时为 null。有简介时返回 `{text, lang, source, source_url, license, license_url, citations}`。语言为 `zh` 或 `en`。来源为 `manual`、`wikipedia`、`theaudiodb`、`plugin:<id>` 或 `web_search`。 |
 | `links` | 固定返回对象 `{musicbrainz, wikidata}`。值分别为艺人 MBID 和 Q 号，缺少对应的来源返回 null。 |
 
-图片和简介分别先取家族内的人工资料，再取家族内的自动资料。自动资料先按有许可来源、插件、网络搜索降序排列。同级优先取有效身份，再取最近并入方，同一合并时刻按艺人 ID 升序。两种外部对应各自依同样的身份顺序取值。旧 ID 的详情保留自身摘要和 `redirect_artist_id`，资料及对应解析到有效身份。艺人的全部曲目暂时缺失时仍可读取资料。
+简介先按请求语言选取，家族内没有该语言时回退另一种。图片和同一语言的简介先取家族内的人工资料，再取自动资料。自动资料先按有许可来源、插件、网络搜索降序排列。同级优先取有效身份，再取最近并入方，同一合并时刻按艺人 ID 升序。两种外部对应各自依同样的身份顺序取值。旧 ID 的详情保留自身摘要和 `redirect_artist_id`，资料及对应解析到有效身份。艺人的全部曲目暂时缺失时仍可读取资料。
 
 `citations` 始终是数组。网络搜索资料返回 1 至 5 个 `{url,title}` 网页引用，标题为至多 500 个 UTF-16 码元的纯文本，允许空串。其他来源返回 `[]`。管理员可通过 `GET /api/v1/artists/{id}/web-search` 查看手动查找的 `configured/can_start/can_stop`、队列位置 `queue`、本项用量 `usage` 和待确认候选。单艺人 POST 返回 202，全量队列使用 `/api/v1/admin/curation/artist-web-search`。候选用原有例外 accept/decline 处理，候选引用保留网址并返回空字符串标题，成员请求返回 403。
 
@@ -112,13 +112,14 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 ### 管理员写入资料与对应
 
-五个接口均以 `/api/v1/artists/{id}/` 为前缀，要求同源管理员会话。四个写接口要求 `Idempotency-Key`，并通过 `expected_revision` 校验有效身份详情的 `revision`。版本变化返回 409 `revision_conflict`。请求的艺人 ID 已被并入时，成功响应的 `artist_id` 为有效身份。四种写入成功返回 HTTP 200 及 `{operation_id, artist_id, revision}`，其中 `revision` 为处理后的人工版本。
+以下接口均以 `/api/v1/artists/{id}/` 为前缀，要求同源管理员会话。四个写接口要求 `Idempotency-Key`，并通过 `expected_revision` 校验有效身份详情的 `revision`。版本变化返回 409 `revision_conflict`。请求的艺人 ID 已被并入时，成功响应的 `artist_id` 为有效身份。四种写入成功返回 HTTP 200 及 `{operation_id, artist_id, revision}`，其中 `revision` 为处理后的人工版本。
 
 | 方法与路径 | 输入 | 用途 |
 | --- | --- | --- |
 | `PUT image` | multipart 的文本字段 `expected_revision` 为整数，唯一文件字段 `image` 为 JPEG、PNG 或 WebP，最多 16 MiB | 设置或替换人工图片。 |
-| `PUT bio` | JSON `{expected_revision, text, lang}`，正文去首尾空白后为 1–4000 个 Unicode 码点，`lang` 为 `zh` 或 `en` | 设置或替换人工简介。 |
-| `POST media/reject` | JSON `{expected_revision, field}`，`field` 为 `image` 或 `bio` | 标记当前显示的资料不对。回执另带 `layer`，值为 `manual` 或 `auto`。 |
+| `GET bio?lang=zh\|en` | 只取指定语言，按详情的家族排序 | 200 `{"bio":对象或null}`，没有时不回退。语言缺失或无效返回 400 `invalid_input`，成员返回 403，艺人不存在时与详情相同。 |
+| `PUT bio` | JSON `{expected_revision, text, lang}`，正文去首尾空白后为 1–4000 个 Unicode 码点，`lang` 为 `zh` 或 `en` | 仅替换指定语言的人工简介，撤销也只恢复该语言的旧快照。 |
+| `POST media/reject` | JSON `{expected_revision, field, lang}`，`bio` 必须传 `zh` 或 `en`，`image` 禁止传 `lang`，否则 400 `invalid_input` | 标记该语言当前显示的简介或当前图片不对。回执另带 `layer`，值为 `manual` 或 `auto`。 |
 | `POST link-preview` | JSON `{url}`，值为 MusicBrainz 艺人链接、裸 MBID、Wikidata 条目链接或裸 Q 号 | 预览确认所需的条目及名字匹配信息，无需幂等键。 |
 | `PUT links` | JSON `{expected_revision, source, external_id}`，`source` 为 `musicbrainz` 或 `wikidata`，`external_id` 为该源条目标识 | 确认该艺人的外部对应。 |
 

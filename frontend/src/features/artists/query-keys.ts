@@ -1,3 +1,4 @@
+import type { MediaLang } from "../../shared/api/media-text";
 import { viewerQueryKey } from "../auth";
 import type { ArtistListParams } from "./api/endpoints";
 import type { ArtistTrackRole } from "./api/decoders";
@@ -19,6 +20,8 @@ export const artistsKeys = {
     viewerQueryKey(generation, "artists", "albums-appears-on", artistId, { e: epoch, page, pageSize }),
   tracks: (generation: number, epoch: number, artistId: string, role: ArtistTrackRole, page: number, pageSize: number) =>
     viewerQueryKey(generation, "artists", "tracks", artistId, { e: epoch, role, page, pageSize }),
+  /** 艺人某种语言当前的那份简介（管理员编辑时切换语言用）；版本号在键里，保存或标记之后读新的。 */
+  bio: (generation: number, artistId: string, lang: MediaLang, revision: number) => viewerQueryKey(generation, "artists", "bio", artistId, { lang, revision }),
   /** 管理员看到的网络搜索状态（不随目录 epoch 变化：它跟着自动整理走）。 */
   webSearch: (generation: number, artistId: string) => viewerQueryKey(generation, "artists", "web-search", artistId),
   queue: (generation: number, artistId: string, order: string, seed: string | null) => viewerQueryKey(generation, "artists", "queue", artistId, { order, seed }),

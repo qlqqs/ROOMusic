@@ -172,7 +172,7 @@ func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curati
 	}
 	proof := make([]curation.VerificationCitation, 0, len(urls))
 	for _, ref := range urls {
-		content, err := run.EvidencePage(ctx, item.ID, ref)
+		content, _, err := run.EvidencePage(ctx, item.ID, ref)
 		if err != nil {
 			return nil, nil, err
 		}

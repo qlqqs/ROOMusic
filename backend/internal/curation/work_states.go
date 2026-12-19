@@ -158,7 +158,6 @@ func saveWorkState(ctx context.Context, q Execer, s WorkState) error {
 
 type PendingItem struct {
 	ArtistWebGeneration                                     *int64              `json:"-"`
-	PreparedLanguages                                       []string            `json:"-"`
 	PreparedReferenceLinks                                  []map[string]string `json:"-"`
 	PreparedLocal                                           map[string]any      `json:"-"`
 	PreparedVerification                                    *VerificationPlan   `json:"-"`

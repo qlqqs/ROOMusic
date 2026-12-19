@@ -53,7 +53,7 @@ func (a adapter) submitDescription(ctx context.Context, c tool.Caller, raw json.
 		Text, Lang string
 		Citations  []catalog.Citation
 	}
-	if json.Unmarshal(raw, &in) != nil || (in.Lang != "zh" && in.Lang != "en") {
+	if json.Unmarshal(raw, &in) != nil {
 		return nil, invalid()
 	}
 	in.Text = strings.TrimSpace(in.Text)
@@ -74,10 +74,17 @@ func (a adapter) submitDescription(ctx context.Context, c tool.Caller, raw json.
 	if run.TaskKind != "description_model" || run.PendingItemID != item.ID || !item.IsDescription() {
 		return nil, outOfBatch()
 	}
+	var evidence descriptionEvidence
+	if err = json.Unmarshal(item.Evidence, &evidence); err != nil {
+		return nil, err
+	}
+	if in.Lang != evidence.Lang {
+		return nil, &tool.Error{Code: tool.CodeInvalidInput, Message: "介绍语言必须与本项指定的 lang 一致"}
+	}
 	if err = a.writer.CheckDescriptionClaim(ctx, item); err != nil {
 		return nil, toolError(err)
 	}
-	if err = checkDescriptionPages(ctx, run, item, in.Citations); err != nil {
+	if err = checkDescriptionPages(ctx, run, item, evidence, in.Citations); err != nil {
 		return nil, toolError(err)
 	}
 	ctx = bindItem(ctx, run, c, item)
@@ -98,16 +105,17 @@ func (a adapter) submitDescription(ctx context.Context, c tool.Caller, raw json.
 	return json.Marshal(result)
 }
 
-func checkDescriptionPages(ctx context.Context, run *curation.ModelRun, item curation.PendingItem, citations []catalog.Citation) error {
+type descriptionEvidence struct {
+	Name, Title, Artist, Lang string
+	Artists                   []string
+	Existing                  struct {
+		SourceURL string `json:"source_url"`
+	}
+}
+
+func checkDescriptionPages(ctx context.Context, run *curation.ModelRun, item curation.PendingItem, local descriptionEvidence, citations []catalog.Citation) error {
 	if run.EvidencePage == nil {
 		return &tool.Error{Code: "invalid_citation", Message: "缺少本项的搜索或读取记录"}
-	}
-	var local struct {
-		Name, Title, Artist string
-		Artists             []string
-	}
-	if err := json.Unmarshal(item.Evidence, &local); err != nil {
-		return err
 	}
 	names := []string{local.Name}
 	if item.Kind == "release_description" {
@@ -115,7 +123,11 @@ func checkDescriptionPages(ctx context.Context, run *curation.ModelRun, item cur
 	}
 	matched := false
 	for _, ref := range citations {
-		page, err := run.EvidencePage(ctx, item.ID, ref.URL)
+		page, fetched, err := run.EvidencePage(ctx, item.ID, ref.URL)
+		// 已读过的原文即使在截断后重取失败，也能核对身份。
+		if fetched && ref.URL == local.Existing.SourceURL {
+			matched = true
+		}
 		if err != nil {
 			var failure *operations.Failure
 			if errors.As(err, &failure) {

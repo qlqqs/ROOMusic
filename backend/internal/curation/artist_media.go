@@ -162,8 +162,7 @@ func (w *Writer) discardArtistImage(ctx context.Context, key, artistID string) {
 
 func (w *Writer) ApplyArtistBio(ctx context.Context, r ArtistBioRequest) (ExternalApplied, error) {
 	bio := r.Bio
-	if (bio.Source != "theaudiodb" && bio.Source != "wikipedia" && bio.Source != "web_search" && !strings.HasPrefix(bio.Source, "plugin:")) || (bio.Lang != "zh" && bio.Lang != "en") ||
-		strings.TrimSpace(bio.Text) == "" || !utf8.ValidString(bio.Text) || utf8.RuneCountInString(bio.Text) > 4000 {
+	if (bio.Source != "theaudiodb" && bio.Source != "wikipedia" && bio.Source != "web_search" && !strings.HasPrefix(bio.Source, "plugin:")) || !validDescription(bio.Text, bio.Lang) {
 		return ExternalApplied{}, operations.Invalid("invalid_input", i18n.T("艺人简介来源、语言或文本无效", "The biography source, language, or text is invalid"))
 	}
 	value := mediaAttribution(bio.Attribution, bio.ID)
@@ -269,8 +268,10 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 			}
 		}
 		rowsSQL := catalog.ArtistImageRowsSQL
+		args := []any{r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.MediaRank(r.value.Source), r.value.Name, descriptionWrite(ctx)}
 		if r.kind.field == "bio" {
-			rowsSQL = catalog.ArtistBioRowsSQL
+			rowsSQL = "SELECT * FROM (" + catalog.ArtistBioRowsSQL + ") bios WHERE lang=$9"
+			args = append(args, r.value.Lang)
 		}
 		var valid, occupied, suppressed bool
 		err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT
@@ -280,7 +281,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		    EXISTS (SELECT FROM family JOIN (`+rowsSQL+`) m USING(artist_id) WHERE `+catalog.MediaRankSQL+` >= $6),
 		    EXISTS (SELECT FROM family JOIN curation_suppressions s ON s.target_id=family.artist_id
 		        WHERE s.target_type='artist' AND s.subject=$4 AND s.value_hash=$5)`,
-			r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.MediaRank(r.value.Source), r.value.Name, descriptionWrite(ctx)).Scan(&valid, &occupied, &suppressed)
+			args...).Scan(&valid, &occupied, &suppressed)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -331,10 +332,16 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 
 // 在同一资料事务里移除家族的旧自动行。替换只留审计快照，不占用图片保留引用。
 func (r artistMediaWrite) removeLowerRank(ctx context.Context, tx *sql.Tx) ([]json.RawMessage, []string, error) {
+	filter := ""
+	args := []any{r.artistID, catalog.MediaRank(r.value.Source)}
+	if r.kind.field == "bio" {
+		filter = " AND m.lang=$3"
+		args = append(args, r.value.Lang)
+	}
 	rows, err := tx.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, removed AS (
 		DELETE FROM `+r.kind.table+` m USING artist_media_family f WHERE f.canonical_id=$1 AND f.artist_id=m.artist_id
-		AND `+catalog.MediaRankSQL+` < $2 RETURNING m.*
-	) SELECT to_jsonb(m), COALESCE(to_jsonb(m)->>'storage_key','') FROM removed m ORDER BY artist_id`, r.artistID, catalog.MediaRank(r.value.Source))
+		AND `+catalog.MediaRankSQL+` < $2`+filter+` RETURNING m.*
+	) SELECT to_jsonb(m), COALESCE(to_jsonb(m)->>'storage_key','') FROM removed m ORDER BY artist_id`, args...)
 	if err != nil {
 		return nil, nil, err
 	}

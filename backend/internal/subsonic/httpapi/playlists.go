@@ -12,17 +12,12 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/personal"
-	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
 func (h *Handlers) playlistEntity(p personal.PlaylistState, owner identity.User, duration float64) protocol.Playlist {
-	locale := i18n.ZhCN
-	if owner.Locale != nil {
-		locale = *owner.Locale
-	}
-	p.LocalizeName(locale)
+	p.LocalizeName(accountLocale(owner))
 	result := protocol.Playlist{
 		ID: p.ID, Name: p.Name, Owner: owner.Username, SongCount: p.TrackCount, Duration: int(duration),
 		Created: p.CreatedAt.Format(time.RFC3339Nano), Changed: p.UpdatedAt.Format(time.RFC3339Nano),

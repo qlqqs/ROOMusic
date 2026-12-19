@@ -481,6 +481,11 @@
   },
   {
     "method": "GET",
+    "pattern": "/api/v1/artists/{id}/bio",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistBio-fm"
+  },
+  {
+    "method": "GET",
     "pattern": "/api/v1/artists/{id}/merged-sources",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).artistMergedSources-fm"
   },
@@ -778,6 +783,11 @@
     "method": "GET",
     "pattern": "/api/v1/releases/{id}/corrections",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseCorrections-fm"
+  },
+  {
+    "method": "GET",
+    "pattern": "/api/v1/releases/{id}/description",
+    "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).releaseDescription-fm"
   },
   {
     "method": "GET",

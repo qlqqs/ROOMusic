@@ -1,3 +1,4 @@
+import type { MediaLang } from "../../shared/api/media-text";
 import { viewerQueryKey } from "../auth";
 
 // 查询键以会话代次开头（见 auth 的 viewerQueryKey）；组件与 hook 不手写查询键。
@@ -21,6 +22,9 @@ export const governanceKeys = {
   /** 问题列表的一页：状态、类别、页码与页大小都在键里。 */
   issuePage: (generation: number, filter: { status: "open" | "reviewed"; category: string | null; page: number; pageSize: number }) =>
     viewerQueryKey(generation, "governance", "issues", filter),
+  /** 一个版本某种语言当前的那份介绍（编辑时切换语言用）；版本号在键里，保存或标记之后读新的。 */
+  releaseDescription: (generation: number, releaseId: string, lang: MediaLang, revision: number) =>
+    viewerQueryKey(generation, "governance", "release-description", releaseId, { lang, revision }),
   /** 一个版本的图片附件与当前手动封面（更换封面用）；在 all 前缀下，任何治理之后随之失效。 */
   releaseAttachments: (generation: number, releaseId: string) => viewerQueryKey(generation, "governance", "release-attachments", releaseId),
   /** 一个版本的问题（依据令牌、核对状态）。 */

@@ -30,6 +30,8 @@ export function ArtistBio({ bio, media }: { bio: ArtistBioDTO | null; media: Art
     [m],
   );
   const admin: MediaTextAdmin | null =
-    media === null ? null : { save: media.saveBio, saving: media.savingBio, reject: () => media.reject("bio"), hidden: media.hidden.bio };
+    media === null
+      ? null
+      : { save: media.saveBio, saving: media.savingBio, load: media.loadBio, reject: (lang) => media.reject({ field: "bio", lang }), hidden: media.hidden.bio };
   return <MediaTextBlock media={bio} admin={admin} labels={labels} />;
 }

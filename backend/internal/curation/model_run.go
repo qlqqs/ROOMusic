@@ -24,7 +24,7 @@ type ModelRun struct {
 	SourceUnavailable      func(context.Context, time.Time) error
 	DeferSuggestion        func() bool
 	Abandon                func(context.Context, string, string) error
-	EvidencePage           func(context.Context, string, string) (string, error)
+	EvidencePage           func(context.Context, string, string) (text string, fetched bool, err error)
 	ToolInputDigest        string
 	Batch                  func(context.Context) (string, error)
 }

@@ -47,30 +47,30 @@ func (w *Writer) PutReleaseDescription(ctx context.Context, r ReleaseEditRequest
 			return operations.Outcome{}, err
 		}
 		next.OperationID = op
-		return changeDescription(ctx, tx, release, op, next)
+		return changeDescription(ctx, tx, release, op, lang, next)
 	})
 }
 
-func replaceDescription(ctx context.Context, tx *sql.Tx, id string, next *manualDescription) error {
+func replaceDescription(ctx context.Context, tx *sql.Tx, id, lang string, next *manualDescription) error {
 	if next == nil {
-		_, err := tx.ExecContext(ctx, "DELETE FROM release_manual_descriptions WHERE release_id=$1", id)
+		_, err := tx.ExecContext(ctx, "DELETE FROM release_manual_descriptions WHERE release_id=$1 AND lang=$2", id, lang)
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO release_manual_descriptions(release_id,text,lang,operation_id) VALUES($1,$2,$3,$4)
- ON CONFLICT(release_id) DO UPDATE SET text=excluded.text,lang=excluded.lang,operation_id=excluded.operation_id,updated_at=now()`, id, next.Text, next.Lang, next.OperationID)
+ ON CONFLICT(release_id,lang) DO UPDATE SET text=excluded.text,operation_id=excluded.operation_id,updated_at=now()`, id, next.Text, next.Lang, next.OperationID)
 	return err
 }
 
-func changeDescription(ctx context.Context, tx *sql.Tx, release *governance.LockedAutoRelease, op string, next *manualDescription) (operations.Outcome, error) {
+func changeDescription(ctx context.Context, tx *sql.Tx, release *governance.LockedAutoRelease, op, lang string, next *manualDescription) (operations.Outcome, error) {
 	var before descriptionState
 	var old manualDescription
-	err := tx.QueryRowContext(ctx, "SELECT text,lang,operation_id FROM release_manual_descriptions WHERE release_id=$1", release.ID()).Scan(&old.Text, &old.Lang, &old.OperationID)
+	err := tx.QueryRowContext(ctx, "SELECT text,lang,operation_id FROM release_manual_descriptions WHERE release_id=$1 AND lang=$2", release.ID(), lang).Scan(&old.Text, &old.Lang, &old.OperationID)
 	if err == nil {
 		before.Description = &old
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return operations.Outcome{}, err
 	}
-	if err = replaceDescription(ctx, tx, release.ID(), next); err != nil {
+	if err = replaceDescription(ctx, tx, release.ID(), lang, next); err != nil {
 		return operations.Outcome{}, err
 	}
 	return descriptionEditOutcome(ctx, release, op, before, descriptionState{next}, "manual")
@@ -82,9 +82,9 @@ func descriptionEditOutcome(ctx context.Context, release *governance.LockedAutoR
 		Response: map[string]any{"operation_id": op, "release_id": release.ID(), "revision": result, "layer": layer}}, err
 }
 
-func displayedDescription(ctx context.Context, q operations.Queryer, id string) (displayedMedia, error) {
+func displayedDescription(ctx context.Context, q operations.Queryer, id, lang string) (displayedMedia, error) {
 	var d displayedMedia
-	err := q.QueryRowContext(ctx, `SELECT operation_id,source='manual' FROM (`+catalog.ReleaseDescriptionRowsSQL+`) m WHERE release_id=$1 ORDER BY `+catalog.MediaRankSQL+` DESC LIMIT 1`, id).Scan(&d.operationID, &d.manual)
+	err := q.QueryRowContext(ctx, `SELECT operation_id,source='manual' FROM (`+catalog.ReleaseDescriptionRowsSQL+`) m WHERE release_id=$1 AND lang=$2 ORDER BY `+catalog.MediaRankSQL+` DESC LIMIT 1`, id, lang).Scan(&d.operationID, &d.manual)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil
 	}
@@ -95,13 +95,16 @@ func descriptionConflict() error {
 	return operations.Conflict("revert_conflict", i18n.T("专辑介绍已变化或发行已移除。", "The album description has changed or the release was removed."))
 }
 
-func (w *Writer) RejectReleaseDescription(ctx context.Context, r ReleaseEditRequest) (operations.Result, error) {
-	observed, readErr := displayedDescription(ctx, w.db, r.ReleaseID)
+func (w *Writer) RejectReleaseDescription(ctx context.Context, r ReleaseEditRequest, lang string) (operations.Result, error) {
+	if err := governance.ValidateDescriptionLanguage(lang); err != nil {
+		return operations.Result{}, err
+	}
+	observed, readErr := displayedDescription(ctx, w.db, r.ReleaseID, lang)
 	kind := operations.TypeReleaseManualDescription
 	if !observed.manual && observed.operationID != "" {
 		kind = operations.TypeRevert
 	}
-	return operations.Run(ctx, w.db, r.spec(kind, "reject_release_description", nil), func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
+	return operations.Run(ctx, w.db, r.spec(kind, "reject_release_description", lang), func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		if readErr != nil {
 			return operations.Outcome{}, readErr
 		}
@@ -123,7 +126,7 @@ func (w *Writer) RejectReleaseDescription(ctx context.Context, r ReleaseEditRequ
 		if err = release.CheckEdit(r.ExpectedRevision); err != nil {
 			return operations.Outcome{}, err
 		}
-		current, err := displayedDescription(ctx, tx, r.ReleaseID)
+		current, err := displayedDescription(ctx, tx, r.ReleaseID, lang)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -134,7 +137,7 @@ func (w *Writer) RejectReleaseDescription(ctx context.Context, r ReleaseEditRequ
 			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("此版本没有专辑介绍。", "This release has no album description."))
 		}
 		if current.manual {
-			return changeDescription(ctx, tx, release, op, nil)
+			return changeDescription(ctx, tx, release, op, lang, nil)
 		}
 		out, err := ReleaseDescriptionOperations(w).Revert(ctx, tx, op, original)
 		if err != nil {
@@ -152,8 +155,8 @@ func ReleaseManualDescriptionOperations() operations.Kind { return manualDescrip
 func (manualDescriptionKind) Type() string                { return operations.TypeReleaseManualDescription }
 
 func (manualDescriptionKind) Revert(ctx context.Context, tx *sql.Tx, op string, r operations.Record) (operations.Outcome, error) {
-	var before descriptionState
-	if err := json.Unmarshal(r.Before, &before); err != nil {
+	change, err := descriptionSnapshots(r)
+	if err != nil {
 		return operations.Outcome{}, err
 	}
 	release, err := governance.LockAutoRelease(ctx, tx, r.TargetID)
@@ -164,37 +167,55 @@ func (manualDescriptionKind) Revert(ctx context.Context, tx *sql.Tx, op string, 
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if release.EditRevision() != r.ResultRevision && operations.FreshRedoID(ctx) == "" {
-		return operations.Outcome{}, descriptionConflict()
-	}
-	if err = replaceDescription(ctx, tx, r.TargetID, before.Description); err != nil {
+	key := change.owner
+	owners, err := mediaOwners(ctx, tx, "release_manual_descriptions", "release_id", true, []string{r.TargetID})
+	if err != nil {
 		return operations.Outcome{}, err
 	}
-	return descriptionEditOutcome(ctx, release, op, r.After, r.Before, "manual")
+	if change.operationID != owners[key] && operations.FreshRedoID(ctx) == "" {
+		return operations.Outcome{}, descriptionConflict()
+	}
+	if err = replaceDescription(ctx, tx, r.TargetID, key.lang, change.before); err != nil {
+		return operations.Outcome{}, err
+	}
+	return descriptionEditOutcome(ctx, release, op, r.After, descriptionState{change.before}, "manual")
 }
 
-func descriptionChange(r operations.Record) (operations.PreviewChange, error) {
+func descriptionSnapshots(r operations.Record) (manualMediaChange[manualDescription], error) {
 	var before, after descriptionState
 	if err := json.Unmarshal(r.Before, &before); err != nil {
-		return operations.PreviewChange{}, err
+		return manualMediaChange[manualDescription]{}, err
 	}
 	if err := json.Unmarshal(r.After, &after); err != nil {
-		return operations.PreviewChange{}, err
+		return manualMediaChange[manualDescription]{}, err
 	}
-	return operations.PreviewChange{Field: "album_description", Before: before.Description, After: after.Description}, nil
+	return manualSnapshots(before.Description, after.Description, func(d *manualDescription) (mediaKey, string) {
+		return mediaKey{r.TargetID, d.Lang}, d.OperationID
+	})
 }
 
 func (k manualDescriptionKind) Describe(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {
-	results, err := governance.DescribeReleaseEdits(ctx, q, records)
+	ids := make([]string, 0, len(records))
+	for _, r := range records {
+		ids = append(ids, r.TargetID)
+	}
+	owners, err := mediaOwners(ctx, q, "release_manual_descriptions", "release_id", true, ids)
 	if err != nil {
 		return nil, err
 	}
+	releases, err := governance.LoadOperationReleases(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[string]operations.Description, len(records))
 	for _, r := range records {
-		d := results[r.ID]
-		if change, err := descriptionChange(r); err == nil {
-			d.Changes = map[string]any{"kind": k.Type(), "before": change.Before, "after": change.After}
-		} else {
-			d.Revertible = false
+		var d operations.Description
+		if info, ok := releases[r.TargetID]; ok {
+			d.Release = &info
+		}
+		if change, err := descriptionSnapshots(r); err == nil {
+			d.Changes = map[string]any{"kind": k.Type(), "before": change.before, "after": change.after}
+			d.Revertible = d.Release != nil && d.Release.Visible && r.Type != operations.TypeRevert && r.RevertedByID == "" && change.operationID == owners[change.owner]
 		}
 		results[r.ID] = d
 	}
@@ -202,10 +223,9 @@ func (k manualDescriptionKind) Describe(ctx context.Context, q operations.Querye
 }
 
 func (manualDescriptionKind) PreviewRevert(_ context.Context, _ operations.Queryer, r operations.Record) ([]operations.PreviewChange, error) {
-	change, err := descriptionChange(r)
+	change, err := descriptionSnapshots(r)
 	if err != nil {
 		return nil, err
 	}
-	change.Before, change.After = change.After, change.Before
-	return []operations.PreviewChange{change}, nil
+	return []operations.PreviewChange{{Field: "album_description", Before: change.after, After: change.before}}, nil
 }

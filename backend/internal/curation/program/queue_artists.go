@@ -119,7 +119,7 @@ func (w *Worker) projectArtistPage(ctx context.Context, tx *sql.Tx, pageSQL stri
 	var completed []mediaRecovery
 	for _, e := range page {
 		state := states[e.ID]
-		rank := min(e.ImageRank, e.BioRank)
+		rank := min(e.ImageRank, e.BioRank.lowest())
 		want := rank < catalog.ArtistMediaLicensedRank || e.needsPrimaryName(providers)
 		if e.NoLink {
 			want = e.hasCredits && providers.namedPlugin && rank < catalog.ArtistMediaPluginRank

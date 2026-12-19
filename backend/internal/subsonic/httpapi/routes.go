@@ -9,6 +9,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
@@ -136,7 +137,7 @@ func (h *Handlers) rest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpserver.SetActor(r, user.ID)
-	r = r.WithContext(context.WithValue(r.Context(), userKey{}, user))
+	r = r.WithContext(context.WithValue(i18n.WithLocale(r.Context(), accountLocale(user)), userKey{}, user))
 	_, zone, err := h.browse.Zones.EnsureClientDevice(r.Context(), user.ID, params.Values.Get("c"))
 	if err != nil {
 		write(200, browseFailure(err))
@@ -178,4 +179,11 @@ func getUser(r *http.Request) protocol.Response {
 		return protocol.Failure(protocol.Forbidden, "Permission denied")
 	}
 	return protocol.Response{User: &protocol.User{Username: name, DownloadRole: true, JukeboxRole: true, StreamRole: true, Folders: []int{1}}}
+}
+
+func accountLocale(user identity.User) i18n.Locale {
+	if user.Locale != nil {
+		return *user.Locale
+	}
+	return i18n.ZhCN
 }

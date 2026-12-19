@@ -1,20 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
-import { mediaTextLangOf } from "../../../shared/api/media-text";
+import type { MediaLang } from "../../../shared/api/media-text";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { failureToast, useToast } from "../../../shared/ui";
 import type { AlbumDescriptionControls } from "../../catalog";
 import { useViewerScope } from "../../auth";
-import { putReleaseDescription, rejectReleaseDescription } from "../api/endpoints";
+import { fetchReleaseDescription, putReleaseDescription, rejectReleaseDescription } from "../api/endpoints";
 import { governanceFailureMessages } from "../components/governance-messages";
 import { UndoOperationButton } from "../components/undo-operation-button";
 import { useMessages } from "../../../shared/i18n";
 import { governanceMessages } from "../messages";
+import { governanceKeys } from "../query-keys";
 
 /**
- * 管理员对一个版本介绍的写入：保存手动介绍、标记介绍有误。都带版本详情读到的版本号与一个幂等键；
+ * 管理员对一个版本介绍的写入：按语言保存手动介绍、标记正在显示的那份有误。都带版本详情读到的版本号与一个幂等键；
  * 成功后整体刷新（专辑页与 Subsonic 读到的都要换），顶部提示带“撤销”；失败用错误提示（版本号过期等后端的说明）。
- * 标记有误之后、刷新回来之前先不显示这段介绍。
+ * 标记有误之后、刷新回来之前先不显示这段介绍。编辑时切换语言，按语言读这个版本当前的那份（按版本号缓存）。
  */
 export function useReleaseDescription({ releaseId, revision }: { releaseId: string; revision: number }): AlbumDescriptionControls {
   const m = useMessages(governanceMessages);
@@ -40,11 +41,23 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
     [scope, toast, toastKey],
   );
 
+  const load = useCallback(
+    async (lang: MediaLang) => {
+      const response = await queryClient.fetchQuery({
+        queryKey: governanceKeys.releaseDescription(scope.generation, releaseId, lang, revision),
+        queryFn: ({ signal }) => fetchReleaseDescription(releaseId, lang, signal),
+        staleTime: 30_000,
+      });
+      return response.data.description?.text ?? null;
+    },
+    [queryClient, scope.generation, releaseId, revision],
+  );
+
   const save = useCallback(
-    async (text: string) => {
+    async (text: string, lang: MediaLang) => {
       setSaving(true);
       try {
-        const response = await putReleaseDescription(releaseId, { expectedRevision: revision, text, lang: mediaTextLangOf(text) }, newIdempotencyKey());
+        const response = await putReleaseDescription(releaseId, { expectedRevision: revision, text, lang }, newIdempotencyKey());
         await queryClient.invalidateQueries();
         done(response.data.operation_id, m.descriptionSaved);
         return true;
@@ -58,9 +71,9 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
     [releaseId, revision, queryClient, done, fail, scope, m],
   );
 
-  const reject = useCallback(() => {
+  const reject = useCallback((lang: MediaLang) => {
     setHidden(true);
-    rejectReleaseDescription(releaseId, revision, newIdempotencyKey())
+    rejectReleaseDescription(releaseId, { expectedRevision: revision, lang }, newIdempotencyKey())
       .then(async (response) => {
         await queryClient.invalidateQueries();
         done(response.data.operation_id, m.descriptionRejected);
@@ -71,5 +84,5 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
       });
   }, [releaseId, revision, queryClient, done, fail, scope, m]);
 
-  return useMemo(() => ({ save, saving, reject, hidden }), [save, saving, reject, hidden]);
+  return useMemo(() => ({ save, saving, load, reject, hidden }), [save, saving, load, reject, hidden]);
 }

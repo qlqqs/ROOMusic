@@ -1,11 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ApiFailure, describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
-import { mediaTextLangOf } from "../../../shared/api/media-text";
+import type { MediaLang } from "../../../shared/api/media-text";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ArtistLinkPreviewDTO, ArtistWebSearchDTO } from "../api/decoders";
-import { decideArtistCandidate, fetchArtistWebSearch, putArtistBio, putArtistLink, rejectArtistMedia, startArtistWebSearch, uploadArtistImage } from "../api/endpoints";
+import {
+  type ArtistRejectTarget,
+  decideArtistCandidate,
+  fetchArtistBio,
+  fetchArtistWebSearch,
+  putArtistBio,
+  putArtistLink,
+  rejectArtistMedia,
+  startArtistWebSearch,
+  uploadArtistImage,
+} from "../api/endpoints";
 import { artistsKeys } from "../query-keys";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { artistMessages } from "../messages";
@@ -23,9 +33,12 @@ export type PendingReject = { field: ArtistMediaField; since: number };
 export type ArtistMediaControls = {
   upload: ArtistImageUpload;
   uploadImage: (file: File) => void;
-  saveBio: (text: string) => Promise<boolean>;
+  saveBio: (text: string, lang: MediaLang) => Promise<boolean>;
   savingBio: boolean;
-  reject: (field: ArtistMediaField) => void;
+  /** 读这种语言当前的那份简介正文（编辑时切换语言用，按版本号缓存），没有时为 null。 */
+  loadBio: (lang: MediaLang) => Promise<string | null>;
+  /** 标记图片，或正在显示的那份简介（带它的语言）不对。 */
+  reject: (target: ArtistRejectTarget) => void;
   undoReject: () => void;
   pendingReject: PendingReject | null;
   /** 正在等待提交或已经提交、还没刷新回来的标记：这一项先不显示。 */
@@ -93,7 +106,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     },
   });
   const timer = useRef<number | undefined>(undefined);
-  const pending = useRef<{ artistId: string; field: ArtistMediaField; key: string } | null>(null);
+  const pending = useRef<{ artistId: string; target: ArtistRejectTarget; key: string } | null>(null);
   // 等待中的标记在提交时才取版本号：前一项提交并刷新后版本号已经变了。
   const latestRevision = useRef(revision);
   useEffect(() => {
@@ -122,8 +135,8 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       if (job === null) return;
       pending.current = null;
       setPendingReject(null);
-      setSubmitted((current) => ({ ...current, [job.field]: true }));
-      rejectArtistMedia(job.artistId, { expectedRevision: latestRevision.current, field: job.field }, job.key, keepalive)
+      setSubmitted((current) => ({ ...current, [job.target.field]: true }));
+      rejectArtistMedia(job.artistId, { expectedRevision: latestRevision.current, target: job.target }, job.key, keepalive)
         .catch((cause: unknown) => fail(cause, m.markFailed))
         .finally(() => void settle());
     },
@@ -142,11 +155,11 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
   }, [artistId]);
 
   const reject = useCallback(
-    (field: ArtistMediaField) => {
+    (target: ArtistRejectTarget) => {
       if (pending.current !== null) commitReject(false);
       setError(null);
-      pending.current = { artistId, field, key: newIdempotencyKey() };
-      setPendingReject({ field, since: Date.now() });
+      pending.current = { artistId, target, key: newIdempotencyKey() };
+      setPendingReject({ field: target.field, since: Date.now() });
       timer.current = window.setTimeout(() => commitReject(false), REJECT_UNDO_MS);
     },
     [artistId, commitReject],
@@ -185,11 +198,11 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
   );
 
   const saveBio = useCallback(
-    async (text: string) => {
+    async (text: string, lang: MediaLang) => {
       setError(null);
       setSavingBio(true);
       try {
-        await putArtistBio(artistId, { expectedRevision: revision, text, lang: mediaTextLangOf(text) }, newIdempotencyKey());
+        await putArtistBio(artistId, { expectedRevision: revision, text, lang }, newIdempotencyKey());
         await settle();
         return true;
       } catch (cause) {
@@ -239,6 +252,18 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
   );
 
   const queryClient = useQueryClient();
+  const loadBio = useCallback(
+    async (lang: MediaLang) => {
+      const response = await queryClient.fetchQuery({
+        queryKey: artistsKeys.bio(generation, artistId, lang, revision),
+        queryFn: ({ signal }) => fetchArtistBio(artistId, lang, signal),
+        staleTime: 30_000,
+      });
+      return response.data.bio?.text ?? null;
+    },
+    [queryClient, generation, artistId, revision],
+  );
+
   const [startingWebSearch, setStartingWebSearch] = useState(false);
   const startWebSearch = useCallback(async () => {
     setError(null);
@@ -264,6 +289,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     uploadImage,
     saveBio,
     savingBio,
+    loadBio,
     reject,
     undoReject,
     pendingReject,

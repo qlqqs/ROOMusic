@@ -1,5 +1,5 @@
 import { decode as d } from "../../../shared/api";
-import { citationsDecoder, externalText, MAX_MEDIA_TEXT_CHARS, type MediaCitationDTO, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
+import { citationsDecoder, externalText, MAX_MEDIA_TEXT_CHARS, type MediaCitationDTO, mediaLangDecoder, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
 import { releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder } from "../../catalog/api/track-summary";
@@ -80,7 +80,7 @@ export const artistImageDecoder = d.object({
 export const MAX_BIO_CHARS = MAX_MEDIA_TEXT_CHARS;
 export const artistBioDecoder = d.object({
   text: mediaTextDecoder,
-  lang: d.oneOf(["zh", "en"] as const),
+  lang: mediaLangDecoder,
   source: mediaSourceOf(ARTIST_BIO_SOURCES),
   source_url: externalText(2048),
   license: externalText(200),
@@ -261,6 +261,8 @@ export type ArtistTracksPageDTO = d.Infer<typeof artistTracksPageDecoder>;
 export type ArtistQueueDTO = d.Infer<typeof artistQueueDecoder>;
 export const decodeArtistMediaWrite = d.defineDecoder(artistMediaWriteDecoder);
 export const decodeArtistMediaReject = d.defineDecoder(artistMediaRejectDecoder);
+// 管理员按语言读的简介（编辑时切换语言用）：只取这种语言，没有时为 null。
+export const decodeArtistBioByLang = d.defineDecoder(d.object({ bio: d.nullable(artistBioDecoder) }));
 export const decodeArtistLinkPreview = d.defineDecoder(artistLinkPreviewDecoder);
 export type ArtistMediaWriteDTO = d.Infer<typeof artistMediaWriteDecoder>;
 export type ArtistMediaRejectDTO = d.Infer<typeof artistMediaRejectDecoder>;

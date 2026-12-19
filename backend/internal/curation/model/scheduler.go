@@ -84,13 +84,14 @@ type Scheduler struct {
 	mu       sync.RWMutex
 	running  int
 
-	descriptionsBackfilledAt time.Time
-	active                   map[*modelWork][]string
-	wake                     chan struct{}
-	workers                  sync.WaitGroup
-	providerUntil            time.Time
-	providerBackoff          time.Duration
-	activeBackoff            time.Duration
+	descriptionsBackfilledAt   time.Time
+	descriptionsBackfilledLang string
+	active                     map[*modelWork][]string
+	wake                       chan struct{}
+	workers                    sync.WaitGroup
+	providerUntil              time.Time
+	providerBackoff            time.Duration
+	activeBackoff              time.Duration
 }
 
 func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources, launcher Launcher, logger *slog.Logger, options Options) *Scheduler {
@@ -214,14 +215,20 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// 以模型设置更新时间区分两次开启，即使关、开都发生在两轮调度之间也能补登。
+	// 开启者切换语言不会更新模型设置，两者都要参与补登判断。
 	settings := progress.settings
-	if settings.DescriptionEnabled && !s.descriptionsBackfilledAt.Equal(settings.ModelUpdatedAt) &&
-		curation.ArtistWebActor(ctx) == "" && settings.Active && !settings.Paused && progress.State != "waiting_for_scan" {
-		if err := s.writer.BackfillDescriptions(ctx); err != nil {
+	if settings.DescriptionEnabled && curation.ArtistWebActor(ctx) == "" && settings.Active && !settings.Paused && progress.State != "waiting_for_scan" {
+		lang, err := s.writer.DescriptionLanguage(ctx)
+		if err != nil {
 			return false, err
 		}
-		s.descriptionsBackfilledAt = settings.ModelUpdatedAt
+		if !s.descriptionsBackfilledAt.Equal(settings.ModelUpdatedAt) || s.descriptionsBackfilledLang != lang {
+			if err := s.writer.BackfillDescriptions(ctx); err != nil {
+				return false, err
+			}
+			s.descriptionsBackfilledAt = settings.ModelUpdatedAt
+			s.descriptionsBackfilledLang = lang
+		}
 	}
 	if progress.modelBusy {
 		return false, nil
@@ -401,7 +408,7 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 	matcher := program.NewModelMatcher(s.db, s.writer, s.sources)
 	var ready []curation.PendingItem
 	for _, p := range w.items {
-		if err := s.prepareItem(ctx, w.actor, matcher, &p); err != nil {
+		if err := s.prepareItem(ctx, matcher, &p); err != nil {
 			if !curation.IsSourceUnavailable(err) {
 				return nil, err
 			}
@@ -537,7 +544,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		params.Text = w.text
 	} else {
 		var err error
-		params.Text, err = s.taskMessage(ctx, actor, items)
+		params.Text, err = s.taskMessage(ctx, items)
 		if err != nil {
 			return "internal_error", errors.Join(err, s.release(ctx, conversation, false, nil))
 		}

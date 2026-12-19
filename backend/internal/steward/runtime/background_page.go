@@ -22,10 +22,10 @@ func (s *Store) BackgroundClaims(ctx context.Context, userID, conversationID str
 }
 
 // BackgroundPage 只核实指定项本轮取得的网页。补全介绍要求搜索命中或成功读取，认人要求搜索命中或原生引用。
-func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, itemID, url string, description bool) (bool, string, error) {
+func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, itemID, url string, description bool) (bool, string, bool, error) {
 	detail, err := s.GetConversation(ctx, userID, conversationID)
 	if err != nil {
-		return false, "", err
+		return false, "", false, err
 	}
 	var searched, fetched, cited bool
 	var text string
@@ -33,14 +33,14 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 		msg := detail.Messages[i]
 		var content messageContent
 		if err := json.Unmarshal(msg.Content, &content); err != nil {
-			return false, "", err
+			return false, "", false, err
 		}
 		if content.Role == provider.RoleUser {
 			seen := searched || cited
 			if description {
 				seen = searched || fetched
 			}
-			return seen && content.BackgroundItemID == itemID, text, nil
+			return seen && content.BackgroundItemID == itemID, text, fetched, nil
 		}
 		for _, citation := range content.Citations {
 			cited = cited || citation.URL == url
@@ -58,7 +58,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 				if description && call.Name == "fetch_page" {
 					var in struct{ URL string }
 					if err := json.Unmarshal(call.Input, &in); err != nil {
-						return false, "", err
+						return false, "", false, err
 					}
 					fetched = fetched || in.URL == url
 				}
@@ -68,7 +68,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 			case "web_search":
 				var out struct{ Results []struct{ URL string } }
 				if err := json.Unmarshal(call.Output, &out); err != nil {
-					return false, "", err
+					return false, "", false, err
 				}
 				for _, result := range out.Results {
 					searched = searched || result.URL == url
@@ -76,7 +76,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 			case "fetch_page":
 				var out struct{ URL, Text string }
 				if err := json.Unmarshal(call.Output, &out); err != nil {
-					return false, "", err
+					return false, "", false, err
 				}
 				if out.URL == url && text == "" {
 					text = out.Text
@@ -85,5 +85,5 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 			}
 		}
 	}
-	return false, "", nil
+	return false, "", false, nil
 }
