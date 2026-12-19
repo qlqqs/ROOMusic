@@ -13,6 +13,13 @@ func descriptionTarget(subject string) string {
 	}
 }
 
+// 持有设置行共享锁到提交，保证关停与开启后的补登都能看到完整的登记结果。
+func descriptionEnabled(ctx context.Context, q workStateStore) (bool, error) {
+	var enabled bool
+	err := q.QueryRowContext(ctx, "SELECT description_enabled FROM curation_settings WHERE id=1 FOR SHARE").Scan(&enabled)
+	return enabled, err
+}
+
 // descriptionPage 按落库后的状态复核 done 和 needs_work，包括处理中又收到查询请求的目标。
 func enqueueDescriptions(ctx context.Context, q workStateStore, target string, ids []string) error {
 	items, err := descriptionPage(ctx, q, target, ids)
@@ -53,6 +60,9 @@ func (w *Writer) backfillDescriptionPage(ctx context.Context, subject, after str
 		return nil, err
 	}
 	defer tx.Rollback()
+	if enabled, err := descriptionEnabled(ctx, tx); err != nil || !enabled {
+		return nil, err
+	}
 	target := descriptionTarget(subject)
 	column := "target_id"
 	if target == "artist" {

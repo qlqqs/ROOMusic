@@ -122,7 +122,11 @@ func SaveWorkState(ctx context.Context, q workStateStore, s WorkState) error {
 }
 
 func saveDescriptionState(ctx context.Context, q workStateStore, s WorkState, target string) error {
-	if err := saveWorkState(ctx, q, s); err != nil {
+	enabled, err := descriptionEnabled(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := saveWorkState(ctx, q, s); err != nil || !enabled {
 		return err
 	}
 	return enqueueDescriptions(ctx, q, target, []string{s.TargetID})

@@ -88,6 +88,7 @@ type Enabler struct {
 	Username string `json:"username"`
 }
 type Settings struct {
+	ModelUpdatedAt     time.Time  `json:"-"`
 	CorrectionEnabled  bool       `json:"correction_enabled"`
 	CorrectionPaused   bool       `json:"correction_paused"`
 	JudgementEnabled   bool       `json:"judgement_enabled"`
@@ -146,9 +147,9 @@ func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {
 	var s Settings
 	var id *string
 	err := tx.QueryRowContext(ctx, `SELECT paused,enabled,enabled_by::text,enabled_at,model,model_daily_token_limit,max_request_tokens,max_output_tokens,model_concurrency,
- correction_enabled,correction_paused,judgement_enabled,judgement_paused,description_enabled,description_paused FROM curation_settings WHERE id=1 FOR SHARE`).
+ correction_enabled,correction_paused,judgement_enabled,judgement_paused,description_enabled,description_paused,COALESCE(model_updated_at,updated_at) FROM curation_settings WHERE id=1 FOR SHARE`).
 		Scan(&s.Paused, &s.Enabled, &id, &s.EnabledAt, &s.Model, &s.DailyTokenLimit, &s.MaxRequestTokens, &s.MaxOutputTokens, &s.ModelConcurrency,
-			&s.CorrectionEnabled, &s.CorrectionPaused, &s.JudgementEnabled, &s.JudgementPaused, &s.DescriptionEnabled, &s.DescriptionPaused)
+			&s.CorrectionEnabled, &s.CorrectionPaused, &s.JudgementEnabled, &s.JudgementPaused, &s.DescriptionEnabled, &s.DescriptionPaused, &s.ModelUpdatedAt)
 	if err != nil {
 		return Settings{}, err
 	}

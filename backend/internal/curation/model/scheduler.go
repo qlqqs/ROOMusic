@@ -84,13 +84,13 @@ type Scheduler struct {
 	mu       sync.RWMutex
 	running  int
 
-	descriptionsBackfilled bool
-	active                 map[*modelWork][]string
-	wake                   chan struct{}
-	workers                sync.WaitGroup
-	providerUntil          time.Time
-	providerBackoff        time.Duration
-	activeBackoff          time.Duration
+	descriptionsBackfilledAt time.Time
+	active                   map[*modelWork][]string
+	wake                     chan struct{}
+	workers                  sync.WaitGroup
+	providerUntil            time.Time
+	providerBackoff          time.Duration
+	activeBackoff            time.Duration
 }
 
 func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources, launcher Launcher, logger *slog.Logger, options Options) *Scheduler {
@@ -214,12 +214,14 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !s.descriptionsBackfilled && curation.ArtistWebActor(ctx) == "" &&
-		progress.settings.Active && !progress.settings.Paused && progress.State != "waiting_for_scan" {
+	// 以模型设置更新时间区分两次开启，即使关、开都发生在两轮调度之间也能补登。
+	settings := progress.settings
+	if settings.DescriptionEnabled && !s.descriptionsBackfilledAt.Equal(settings.ModelUpdatedAt) &&
+		curation.ArtistWebActor(ctx) == "" && settings.Active && !settings.Paused && progress.State != "waiting_for_scan" {
 		if err := s.writer.BackfillDescriptions(ctx); err != nil {
 			return false, err
 		}
-		s.descriptionsBackfilled = true
+		s.descriptionsBackfilledAt = settings.ModelUpdatedAt
 	}
 	if progress.modelBusy {
 		return false, nil

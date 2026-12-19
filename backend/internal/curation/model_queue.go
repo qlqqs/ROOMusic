@@ -29,6 +29,7 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
  AND (CASE
  WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
  WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended)
+ WHEN p.kind IN ` + descriptionKinds + ` AND (NOT settings.description_enabled OR settings.description_paused) THEN false
  WHEN p.kind='release_description' THEN EXISTS(SELECT FROM (` + catalog.VisibleReleaseIDsSQL + `) visible WHERE visible.id=p.target_id OFFSET 0)
  WHEN p.kind='artist_description' THEN EXISTS(SELECT FROM artists a WHERE a.id=p.artist_id)
  ELSE ` + PendingTargetVisibleSQL + `
