@@ -86,8 +86,8 @@ func TestCurationModelRulesBatchBudgetBoundary(t *testing.T) {
 }
 
 func TestCurationModelRulesReadyKindOrder(t *testing.T) {
-	ready := []TaskKind{VerifyEvidence, SelectCandidate, localQueue}
-	for _, want := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence} {
+	ready := []TaskKind{Rejudge, DescriptionModel, Correction, VerifyEvidence, SelectCandidate, localQueue}
+	for _, want := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction, DescriptionModel, Rejudge} {
 		queue := QueueOrder{Ready: func(_ context.Context, kind TaskKind, _ time.Time) (bool, error) {
 			return slices.Contains(ready, kind), nil
 		}}

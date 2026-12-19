@@ -93,9 +93,9 @@
         "eta_seconds": null,
         "id": "description_model",
         "reason": null,
-        "remaining": 0,
+        "remaining": 3,
         "retry_at": null,
-        "state": "done"
+        "state": "running"
       },
       {
         "eta_seconds": null,
