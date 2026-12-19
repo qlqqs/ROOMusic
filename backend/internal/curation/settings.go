@@ -4,6 +4,7 @@ package curation
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -87,21 +88,38 @@ type Enabler struct {
 	Username string `json:"username"`
 }
 type Settings struct {
-	CorrectionEnabled bool       `json:"correction_enabled"`
-	CorrectionPaused  bool       `json:"correction_paused"`
-	JudgementEnabled  bool       `json:"judgement_enabled"`
-	JudgementPaused   bool       `json:"judgement_paused"`
-	ModelConcurrency  int        `json:"model_concurrency"`
-	Model             string     `json:"model"`
-	DailyTokenLimit   *int64     `json:"daily_token_limit"`
-	MaxRequestTokens  int64      `json:"max_request_tokens"`
-	MaxOutputTokens   *int64     `json:"max_output_tokens"`
-	Paused            bool       `json:"paused"`
-	Enabled           bool       `json:"enabled"`
-	EnabledBy         *Enabler   `json:"enabled_by"`
-	EnabledAt         *time.Time `json:"enabled_at"`
-	Active            bool       `json:"active"`
-	InactiveReason    *string    `json:"inactive_reason"`
+	ModelUpdatedAt     time.Time  `json:"-"`
+	CorrectionEnabled  bool       `json:"correction_enabled"`
+	CorrectionPaused   bool       `json:"correction_paused"`
+	JudgementEnabled   bool       `json:"judgement_enabled"`
+	JudgementPaused    bool       `json:"judgement_paused"`
+	DescriptionEnabled bool       `json:"description_enabled"`
+	DescriptionPaused  bool       `json:"description_paused"`
+	ModelConcurrency   int        `json:"model_concurrency"`
+	Model              string     `json:"model"`
+	DailyTokenLimit    *int64     `json:"daily_token_limit"`
+	MaxRequestTokens   int64      `json:"max_request_tokens"`
+	MaxOutputTokens    *int64     `json:"max_output_tokens"`
+	Paused             bool       `json:"paused"`
+	Enabled            bool       `json:"enabled"`
+	EnabledBy          *Enabler   `json:"enabled_by"`
+	EnabledAt          *time.Time `json:"enabled_at"`
+	Active             bool       `json:"active"`
+	InactiveReason     *string    `json:"inactive_reason"`
+}
+
+// ModelLayer 供调度和后台队列读取同一组开关。只有独立设置的层受分层开关控制。
+func (s Settings) ModelLayer(id string) (enabled, paused bool) {
+	switch id {
+	case "correction":
+		return s.CorrectionEnabled, s.CorrectionPaused
+	case "judgement":
+		return s.JudgementEnabled, s.JudgementPaused
+	case "description_model":
+		return s.DescriptionEnabled, s.DescriptionPaused
+	default:
+		return true, false
+	}
 }
 
 // RequestOutputLimit 返回运行时的单次回复上限，零表示不限。
@@ -129,9 +147,9 @@ func loadSettings(ctx context.Context, tx *sql.Tx) (Settings, error) {
 	var s Settings
 	var id *string
 	err := tx.QueryRowContext(ctx, `SELECT paused,enabled,enabled_by::text,enabled_at,model,model_daily_token_limit,max_request_tokens,max_output_tokens,model_concurrency,
- correction_enabled,correction_paused,judgement_enabled,judgement_paused FROM curation_settings WHERE id=1 FOR SHARE`).
+ correction_enabled,correction_paused,judgement_enabled,judgement_paused,description_enabled,description_paused,COALESCE(model_updated_at,updated_at) FROM curation_settings WHERE id=1 FOR SHARE`).
 		Scan(&s.Paused, &s.Enabled, &id, &s.EnabledAt, &s.Model, &s.DailyTokenLimit, &s.MaxRequestTokens, &s.MaxOutputTokens, &s.ModelConcurrency,
-			&s.CorrectionEnabled, &s.CorrectionPaused, &s.JudgementEnabled, &s.JudgementPaused)
+			&s.CorrectionEnabled, &s.CorrectionPaused, &s.JudgementEnabled, &s.JudgementPaused, &s.DescriptionEnabled, &s.DescriptionPaused, &s.ModelUpdatedAt)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -208,6 +226,8 @@ type ModelSettingsPatch struct {
 	CorrectionPaused   *bool
 	JudgementEnabled   *bool
 	JudgementPaused    *bool
+	DescriptionEnabled *bool
+	DescriptionPaused  *bool
 	ModelConcurrency   *int
 	MaxRequestTokens   *int64
 	SetMaxOutputTokens bool
@@ -221,6 +241,14 @@ func invalidTokenLimit(limit *int64) bool {
 	return limit != nil && (*limit < 1 || *limit > 1_000_000_000_000)
 }
 
+// 总开关和各模型层从关闭改为开启时都清除暂停。列前缀和参数编号由下方更新语句指定。
+func switchSettingsSQL(prefix, enabled, paused string) string {
+	on, pause := prefix+"enabled", prefix+"paused"
+	return fmt.Sprintf(`%s=COALESCE(%s::boolean,%s),
+ %s=CASE WHEN NOT %s AND %s THEN false ELSE COALESCE(%s::boolean,%s) END`,
+		on, enabled, on, pause, on, enabled, paused, pause)
+}
+
 func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enabled, paused *bool, patch ModelSettingsPatch) (Settings, error) {
 	if invalidTokenLimit(patch.MaxOutputTokens) {
 		return Settings{}, operations.Invalid("invalid_input", i18n.T("单次最多回复须为 1 到 1,000,000,000,000 的整数。", "The max reply per request must be a whole number from 1 to 1,000,000,000,000."))
@@ -231,7 +259,8 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 	if patch.ModelConcurrency != nil && (*patch.ModelConcurrency < 1 || *patch.ModelConcurrency > 16) {
 		return Settings{}, operations.Invalid("invalid_input", i18n.T("模型并发数必须是 1 到 16 的整数。", "The number of concurrent model requests must be an integer from 1 to 16."))
 	}
-	if enabled == nil && paused == nil && patch == (ModelSettingsPatch{}) {
+	modelChanged := patch != (ModelSettingsPatch{})
+	if enabled == nil && paused == nil && !modelChanged {
 		return Settings{}, operations.Invalid("invalid_input", i18n.T("请指定是否启用或暂停自动整理。", "Specify whether to enable or pause automatic curation."))
 	}
 	tx, err := w.db.BeginTx(ctx, nil)
@@ -259,8 +288,8 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 			}
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_settings SET enabled=COALESCE($1::boolean,enabled),
- paused=CASE WHEN NOT enabled AND $1 THEN false ELSE COALESCE($3::boolean,paused) END,
+	_, err = tx.ExecContext(ctx, `UPDATE curation_settings SET
+ `+switchSettingsSQL("", "$1", "$3")+`,
  enabled_at=CASE WHEN $1 AND (NOT enabled OR enabled_by IS DISTINCT FROM $2::uuid) THEN now() ELSE enabled_at END,
  enabled_by=CASE WHEN $1 THEN $2::uuid ELSE enabled_by END,
  updated_at=CASE WHEN $1::boolean IS NOT NULL OR $3::boolean IS NOT NULL THEN now() ELSE updated_at END,
@@ -268,14 +297,13 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
  max_request_tokens=COALESCE($7::bigint,max_request_tokens),
  max_output_tokens=CASE WHEN $13 THEN $14::bigint ELSE max_output_tokens END,
  model_concurrency=COALESCE($8,model_concurrency),
- correction_enabled=COALESCE($9::boolean,correction_enabled),
- correction_paused=CASE WHEN NOT correction_enabled AND $9 THEN false ELSE COALESCE($10::boolean,correction_paused) END,
- judgement_enabled=COALESCE($11::boolean,judgement_enabled),
- judgement_paused=CASE WHEN NOT judgement_enabled AND $11 THEN false ELSE COALESCE($12::boolean,judgement_paused) END,
- model_updated_at=CASE WHEN $4::text IS NOT NULL OR $5 OR $13 OR $7::bigint IS NOT NULL OR $8::integer IS NOT NULL
- OR $9::boolean IS NOT NULL OR $10::boolean IS NOT NULL OR $11::boolean IS NOT NULL OR $12::boolean IS NOT NULL THEN now() ELSE model_updated_at END
+ `+switchSettingsSQL("correction_", "$9", "$10")+`,
+ `+switchSettingsSQL("judgement_", "$11", "$12")+`,
+ `+switchSettingsSQL("description_", "$15", "$16")+`,
+ model_updated_at=CASE WHEN $17 THEN now() ELSE model_updated_at END
  WHERE id=1`, enabled, actorID, paused, patch.Model, patch.SetDailyTokenLimit, patch.DailyTokenLimit, patch.MaxRequestTokens, patch.ModelConcurrency,
-		patch.CorrectionEnabled, patch.CorrectionPaused, patch.JudgementEnabled, patch.JudgementPaused, patch.SetMaxOutputTokens, patch.MaxOutputTokens)
+		patch.CorrectionEnabled, patch.CorrectionPaused, patch.JudgementEnabled, patch.JudgementPaused, patch.SetMaxOutputTokens, patch.MaxOutputTokens,
+		patch.DescriptionEnabled, patch.DescriptionPaused, modelChanged)
 	if err != nil {
 		return Settings{}, err
 	}

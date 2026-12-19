@@ -10,7 +10,6 @@ export const curationKeys = {
   redoPreview: (generation: number) => viewerQueryKey(generation, "curation", "redo-preview"),
   /** “整理艺人”全量队列的状态。 */
   artistWebQueue: (generation: number) => viewerQueryKey(generation, "curation", "artist-web-queue"),
-  descriptionModelQueue: (generation: number) => viewerQueryKey(generation, "curation", "description-model-queue"),
   /** 有冲突的专辑（外部匹配页），按类别与页。 */
   conflicts: (generation: number) => viewerQueryKey(generation, "curation", "conflicts"),
   conflictPage: (generation: number, state: string, category: string, page: number) => viewerQueryKey(generation, "curation", "conflicts", state, category, page),

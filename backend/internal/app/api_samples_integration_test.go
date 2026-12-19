@@ -1965,7 +1965,7 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "background/queues-loudness-") {
 		return recorder.scope == backgroundLoudnessSamples
 	}
-	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background", descriptionModelSamples, "tag-writeback"} {
+	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background", "tag-writeback"} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
 		}

@@ -255,11 +255,20 @@ func testRedoRunStages(t *testing.T, mode string) {
 		b3RequireCount(t, app, len(items), `SELECT count(*) FROM curation_pending_items WHERE id=ANY($1::uuid[])
 			AND evidence#>>'{redo,run}'=$2 AND status='waiting_model' AND resolution IS NULL`, items, run.ID)
 	}
+	if redoAll {
+		// 本轮新登记的介绍即使仍在等待，也不属于判断阶段。
+		f.enableDescriptions(t)
+		requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, descriptionState("album_description", settled)))
+	}
 	modelWaitResolution(t, f.schedulerFixture, second, "kept")
 	for _, item := range items {
 		f.finishJudgement(t, item)
 	}
 	requireRedoDone(t, f.curationFixture, run.ID)
+	if redoAll {
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items p JOIN curation_redo_runs r ON p.created_at>=r.started_at
+ WHERE r.id=$1 AND p.kind='release_description' AND p.target_id=$2 AND p.status='waiting_model'`, run.ID, settled)
+	}
 }
 
 func testRedoRunSkipModel(t *testing.T, paused bool) {

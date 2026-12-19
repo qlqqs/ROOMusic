@@ -9,6 +9,7 @@ import (
 )
 
 const albumDescriptionBaseline = correctionRollbackSeed + matchDismissalRollbackBaseline + `
+UPDATE curation_settings SET correction_enabled=true, judgement_enabled=true;
 UPDATE curation_artist_web_queue SET generation=17;
 INSERT INTO artists(id,initial_name) VALUES('a1900000-0000-4000-8000-000000000001','合成艺人');
 INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence)
@@ -66,7 +67,9 @@ func TestPostgreSQLAlbumDescriptionRoundTrip(t *testing.T) {
 			t.Fatalf("迁移断言失败 %s，错误 %v", query, err)
 		}
 	}
-	check(`SELECT state='idle' AND run_tokens=0 AND run_tool_calls=0 AND nextval('curation_web_generation_seq')=18 FROM curation_description_model_queue WHERE id`)
+	check(`SELECT generation=17 FROM curation_artist_web_queue WHERE id`)
+	check(`SELECT correction_enabled AND judgement_enabled AND NOT description_enabled AND NOT description_paused FROM curation_settings WHERE id=1`)
+	rollbackExec(t, db, "UPDATE curation_settings SET description_enabled=true,description_paused=true WHERE id=1")
 	check(`SELECT count(*)=1 FROM curation_source_order_versions WHERE capability='album_description'`)
 	const caps = `curation_order_capabilities('["artist_bio","album_description"]')`
 	check("SELECT " + caps + "=ARRAY['artist_bio','album_description']")
@@ -84,6 +87,8 @@ func TestPostgreSQLAlbumDescriptionRoundTrip(t *testing.T) {
 		t.Fatalf("降级未恢复原约束和数据：%v", diff)
 	}
 	check("SELECT " + caps + "=ARRAY['artist_bio']")
+	check(`SELECT NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid='curation_settings'::regclass
+ AND attname IN ('description_enabled','description_paused') AND NOT attisdropped)`)
 	for _, kind := range []string{"release_manual_description", "release_external_description"} {
 		assertCorrectionMigrationConstraint(t, db, correctionOperationSQL, "23514", kind)
 	}
@@ -123,9 +128,6 @@ func assertAlbumDescriptionConstraints(t *testing.T, db *sql.DB) {
 	}
 	rollbackExec(t, db, external+`source='plugin:abc',basis_source='plugin',basis_id='plugin:abc',source_url=repeat('a',2048),external_id=repeat('b',2048)`)
 	rollbackExec(t, db, external+`source='web_search',basis_source=NULL,basis_id=NULL,citations='[{"url":"https://example.test"}]'`)
-	for _, value := range []string{"id=false", "state='unknown'", "stop_reason='unknown'"} {
-		assertCorrectionMigrationConstraint(t, db, "UPDATE curation_description_model_queue SET "+value, "23514")
-	}
 	for _, kind := range []string{"release_description", "artist_description"} {
 		assertCorrectionMigrationConstraint(t, db, `INSERT INTO curation_pending_items(target_type,target_id,artist_id,kind,status,rule_version,input_digest,evidence)
  SELECT target_type,target_id,artist_id,kind,status,rule_version,input_digest,evidence FROM curation_pending_items WHERE kind=$1`, "23505", kind)

@@ -92,10 +92,10 @@
       {
         "eta_seconds": null,
         "id": "description_model",
-        "reason": null,
+        "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
-        "state": "done"
+        "state": "disabled"
       },
       {
         "eta_seconds": null,

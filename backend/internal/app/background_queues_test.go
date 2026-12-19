@@ -12,12 +12,13 @@ func TestBackgroundQueueStatePriority(t *testing.T) {
 	rejections, unavailable := "correction_rejections", "provider_error"
 	settings := curation.Settings{}
 	progress := curation.ModelProgress{State: "unavailable", UnavailableReason: &unavailable, RetryAt: &retryAt}
-	enabled, paused, auto := false, true, &rejections
+	settings.CorrectionPaused = true
+	auto := &rejections
 	count := curation.ModelQueueCount{Remaining: 5, CompletedLastHour: 3}
 	check := func(name, state, reason string, eta int64, retry bool) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
-			row := modelQueue("correction", settings, progress, count, enabled, paused, auto)
+			row := modelQueue("correction", settings, progress, count, auto)
 			requireBackgroundState(t, row, state, reason)
 			if row.Remaining != count.Remaining {
 				t.Errorf("剩余 = %d，期望 %d", row.Remaining, count.Remaining)
@@ -40,11 +41,11 @@ func TestBackgroundQueueStatePriority(t *testing.T) {
 	check("missing-model", "unconfigured", "model_missing", 0, false)
 	progress.Configured = true
 	check("layer-off", "disabled", "layer_off", 0, false)
-	enabled = true
+	settings.CorrectionEnabled = true
 	check("auto-paused", "auto_paused", "correction_rejections", 0, false)
 	auto = nil
 	check("layer-paused", "paused", "layer_paused", 0, false)
-	paused = false
+	settings.CorrectionPaused = false
 	check("model-paused", "paused", "model_paused", 0, true)
 	progress.State = "limit_reached"
 	check("daily-limit", "paused", "daily_limit", 0, true)

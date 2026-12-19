@@ -143,7 +143,8 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	group = "CASE WHEN p.single_request THEN p.id::text ELSE " + group + " END"
 	query := `WITH eligible AS (
  SELECT p.id,p.target_id,p.artist_id,p.created_at,p.kind,p.pair_low,p.pair_high,` + group + ` AS pack,
- CASE WHEN $4 IN ('artist_web','description_model') THEN p.artist_web_priority WHEN p.has_redo THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
+ CASE WHEN $4='artist_web' THEN p.artist_web_priority
+ WHEN $4='description_model' THEN (p.kind='artist_description')::int WHEN p.has_redo THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
  AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`
@@ -181,7 +182,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 		args = append(args, raw)
 		snapshotUpdate = fmt.Sprintf("evidence=jsonb_set(evidence,'{decision_snapshot}',$%d::jsonb->(id::text)),", len(args))
 	}
-	if kind == "artist_web" || kind == "description_model" {
+	if kind == "artist_web" {
 		args = append(args, ArtistWebActor(ctx))
 		query += fmt.Sprintf(" AND p.artist_web_actor=$%d", len(args))
 	} else if kind == "" {
@@ -189,11 +190,11 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
 	}
 	query += `), seed AS (
  SELECT pack,priority,kind FROM eligible WHERE $5='' OR target_id=NULLIF($5,'')::uuid
- ORDER BY priority,CASE WHEN $4 IN ('artist_web','description_model') THEN coalesce(artist_id,target_id) END,created_at,id LIMIT 1
+ ORDER BY priority,CASE WHEN $4='artist_web' THEN artist_id END,created_at,id LIMIT 1
  ), picked AS (
  SELECT p.id,e.priority FROM eligible e JOIN curation_pending_items p ON p.id=e.id
  WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4 NOT IN ('select','verify') OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
-	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.priority,CASE WHEN $4 IN ('artist_web','description_model') THEN coalesce(e.artist_id,e.target_id) END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
+	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.priority,CASE WHEN $4='artist_web' THEN e.artist_id END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
 	rows := "curation_pending_items"
 	if conversation != "" {
 		query += ` FOR UPDATE OF p SKIP LOCKED

@@ -148,7 +148,7 @@ LAN devices are enabled by the admin, who also decides whether members share the
   - Model changes are written only with evidence: an open database, how other albums in your library spell it, or a cited web page; anything without evidence is kept as an "unadopted suggestion" you can review and adopt by hand
   - Every automatic change can be undone individually or in bulk; files with no tags, no audio fingerprint and nothing useful in the file name still need manual curation
 - Artists the open databases don't know go to web search, where the model finds the matching MusicBrainz entry online
-- For artists and albums with no description from the open databases or plugins, you can start "model fill-in": the model writes a description with cited web pages, saved only if each cited page was actually found and contains the name
+- For artists and albums with no description from the open databases or plugins, turn on model fill-in to have one written automatically: the model writes a description with cited web pages, saved only if each cited page was actually found and contains the name
 - Install third-party data-source plugins, which run in a sandbox; see the [plugin guide](docs/plugins.md) (Chinese)
 - Steward: connect your own model provider and use chat to search the library, play music and curate metadata; changes can wait for your confirmation or be reviewed by a second model call
 

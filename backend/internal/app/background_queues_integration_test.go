@@ -56,8 +56,15 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		}
 		return rows
 	}
+	checkModelLayers := func(sample, state, reason string) {
+		t.Helper()
+		rows := read(sample)
+		for _, id := range []string{"correction", "description_model"} {
+			requireBackgroundState(t, rows[id], state, reason)
+		}
+	}
 	fresh := read("fresh")
-	for _, id := range []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description", "local", "correction", "judgement"} {
+	for _, id := range []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description", "local", "correction", "judgement", "description_model"} {
 		requireBackgroundState(t, fresh[id], "disabled", "curation_off")
 	}
 	requireBackgroundState(t, fresh["sonic"], "disabled", "sonic_off")
@@ -67,15 +74,18 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		t.Errorf("成员读取后台队列 HTTP %d，期望 403", response.Code)
 	}
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true})
-	requireBackgroundState(t, read("model-missing")["correction"], "unconfigured", "model_missing")
+	checkModelLayers("model-missing", "unconfigured", "model_missing")
 	f.configure(t, &f.admin)
 	layerOff := read("")
-	for _, id := range []string{"correction", "judgement"} {
+	for _, id := range []string{"correction", "judgement", "description_model"} {
 		requireBackgroundState(t, layerOff[id], "disabled", "layer_off")
 	}
 
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": true, "judgement_enabled": true})
-	requireBackgroundState(t, read("")["correction"], "done", "")
+	initial := read("")
+	requireBackgroundState(t, initial["correction"], "done", "")
+	requireBackgroundState(t, initial["description_model"], "disabled", "layer_off")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
 	releases := schedulerCorrectionScopes(t, f, 3)
 	// 超过一小时的完成记录不计入估速。
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',finished_at=now()-interval '2 hours' WHERE $1=ANY(release_ids)`, releases[0])
@@ -91,7 +101,14 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		Status: "try_later", NextAttemptAt: &retry, Result: json.RawMessage(`{"retry":{"source":"musicbrainz","reason":"invalid_response"}}`),
 	}))
 	mustExec(t, f.application, `UPDATE curation_work_states SET queue_release_id=target_id, needs_work=false WHERE subject='release' AND target_id=$1`, releases[0])
+	mustExec(t, f.application, `INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence,claimed_at)
+ SELECT 'release',id,'release_description',status,1,'介绍','{}',CASE WHEN status='in_progress' THEN now() END
+ FROM unnest($1::uuid[],ARRAY['waiting_model','waiting_route','in_progress']) AS items(id,status)`, releases)
 	running := read("running")
+	requireBackgroundState(t, running["description_model"], "running", "")
+	if n := running["description_model"].Remaining; n != 3 {
+		t.Errorf("补全剩余 %d，期望含等待、等待路线和处理中共 3 项", n)
+	}
 	correction := running["correction"]
 	requireBackgroundState(t, correction, "running", "")
 	if correction.Remaining != 2 || correction.ETASeconds == nil || *correction.ETASeconds != 7200 {
@@ -104,14 +121,34 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	if !hasRetry {
 		t.Error("运行中样本缺少带重试时间的队列")
 	}
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_paused": true})
-	requireBackgroundState(t, read("")["correction"], "paused", "layer_paused")
+	now := f.clock.options().Now()
+	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 20000, 0, 0, 0))
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]int{"daily_token_limit": 20000})
+	limited := read("")
+	for _, id := range []string{"correction", "description_model"} {
+		row := limited[id]
+		requireBackgroundState(t, row, "paused", "daily_limit")
+		if row.RetryAt == nil || !row.RetryAt.Equal(curation.NextBudgetDay(now)) {
+			t.Errorf("日额度重试时间错误 %+v", row)
+		}
+	}
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"correction_paused": true, "daily_token_limit": nil})
+	correctionPaused := read("")
+	requireBackgroundState(t, correctionPaused["correction"], "paused", "layer_paused")
+	requireBackgroundState(t, correctionPaused["description_model"], "running", "")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_paused": false, "description_paused": true})
+	descriptionPaused := read("")
+	requireBackgroundState(t, descriptionPaused["correction"], "running", "")
+	requireBackgroundState(t, descriptionPaused["description_model"], "paused", "layer_paused")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_paused": false})
 	mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause='correction_rejections' WHERE id`)
-	requireBackgroundState(t, read("correction-auto-paused")["correction"], "auto_paused", "correction_rejections")
+	autoPaused := read("correction-auto-paused")
+	requireBackgroundState(t, autoPaused["correction"], "auto_paused", "correction_rejections")
+	requireBackgroundState(t, autoPaused["description_model"], "running", "")
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"paused": true})
-	requireBackgroundState(t, read("")["correction"], "paused", "curation_paused")
+	checkModelLayers("", "paused", "curation_paused")
 	mustExec(t, f.application, `UPDATE curation_settings SET enabled_by=$1 WHERE id=1`, listener.id)
-	requireBackgroundState(t, read("enabler-unavailable")["correction"], "stopped", "enabler_unavailable")
+	checkModelLayers("enabler-unavailable", "stopped", "enabler_unavailable")
 	samples.finish()
 }
 

@@ -633,13 +633,15 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 6.5 模型补全介绍（艺人与专辑共用）
 
-管理员手动启动，不随自动整理运行。队列表 `curation_description_model_queue`（固定单行，另有 `run_tool_calls`、`run_tokens` 与 `stop_reason` ∈ `admin`/`run_limit`/`done`），与艺人认人队列共用代次序列 `curation_web_generation_seq`；待定项 kind 为 `release_description` 或 `artist_description`，复用 `artist_web_generation`/`artist_web_priority`/`artist_web_actor`，所有按代次关联队列表的查询都按 kind 分派。介绍队列一次只领取一项，认人队列优先。
+模型整理的一层，有自己的开关与暂停（`curation_settings.description_enabled`、`description_paused`，默认关闭），打开后自动运行，没有手动入口与单独额度。待定项 kind 为 `release_description` 或 `artist_description`，走自动通道，不使用 `artist_web_*` 列；模型任务类型与后台队列 id 为 `description_model`。
 
-- 候选：发行为可见、没有任何介绍、`album_description` 已 `done`、未被屏蔽、标题与艺人不是占位值；艺人为在库主署名的规范艺人、没有简介、`artist_media` 已 `done`、未被屏蔽（已有外部身份对应也可以补）。领取前与提交前重查候选与证据摘要。
-- 额度：每项 8 次工具调用、40,000 token，触线搁置该项；每轮 400 次、2,000,000 token，触线以 `run_limit` 停止，再启动是新的一轮；共享每日预算照旧。
-- 模型只能用 `web_search`、`fetch_page`、`submit_description`、`shelve_pending_item`，StepLimit 25；提示词 `descriptionModelPrompt` 由主代理编写（`app/curation_model.go`）。首条消息字段：专辑 `item_id,title,artist,year,album_type,track_count,labels,release_group_mbid,known_links,languages,remaining`；艺人 `item_id,name,aliases,albums,known_links,languages,remaining`。
+- 候选：发行为可见、没有任何介绍、`album_description` 已 `done` 且不 `needs_work`、未被屏蔽、标题与艺人不是占位值；艺人为在库主署名的规范艺人、没有简介、`artist_media` 已 `done`、未被屏蔽（已有外部身份对应也可以补）。领取前重查候选与证据摘要，失效以 `input_changed` 结清。
+- 登记：`SaveWorkState` 把这两个主题写成 `done` 时同事务调用 `descriptionPage` 登记，状态 `waiting_model`；相同摘要的搁置项不重开，规则升级重开空答项时不包括介绍项。存量由调度器在整理首次可用时 `BackfillDescriptions` 分页补登一次（每页 200，跳过已有 open 或 shelved 项，失败下轮重试）。
+- 调度：`allows(DescriptionModel)` = 模型补全开启、未暂停，且 `web_search` 可用，不受模型修正开关与拒绝率自动暂停影响；顺序为本地、识别、核对、修正、模型补全、重判；每会话一项；actor 为整理开启者。全库重做的判断阶段不等待介绍项。
+- 额度：只受共用每日预算、单次请求上限和 StepLimit 25 约束，没有每项与每轮上限；单项额度只属于认人队列（`TaskKind.UsesWebTools` 表示需要联网工具，单项额度另判）。
+- 模型只能用 `web_search`、`fetch_page`、`submit_description`、`shelve_pending_item`；提示词 `descriptionModelPrompt` 由主代理编写（`app/curation_model.go`）。首条消息字段：专辑 `item_id,title,artist,year,album_type,track_count,labels,release_group_mbid,known_links,languages`；艺人 `item_id,name,aliases,albums,known_links,languages`。
 - `submit_description` 输入 `{item_id,text,lang,citations:[{url,title}] 1..5}`，正文 20–4000 字纯文本。每个引用 URL 必须出现在本项的搜索结果或成功读取记录里（否则 `invalid_citation`，直接拒绝，不走“先写入、标待核实”）；至少一页规范化后含名称，专辑要求同一页同时含标题与艺人名（否则 `no_evidence`）。写入与结清同一事务：专辑走 `ApplyReleaseDescription`，艺人走 `ApplyArtistBio`，source `web_search`、external_id `release`/`artist`、等级 1，首条引用作 `source_url`；撤销写屏蔽，之后不再进入候选。
-- 接口：单项 `GET/POST /api/v1/{releases|artists}/{id}/description-model` 返回 `{configured,can_start,can_stop,queue,usage,state}`，state ∈ `none`/`queued`/`running`/`shelved`，不需要补时 `409 description_not_needed`；队列 `GET/POST/DELETE /api/v1/admin/curation/description-model` 返回 `{state,generation,total,queued,running,processed,configured,can_start,can_stop,retry_at,run_tool_calls,run_tokens,run_tool_call_limit,run_token_limit,stop_reason}`。后台队列表有 `description_model` 一行。管家工具 `api_{get,start}_{artist,release}_description_model` 与 `api_{get,start,stop}_description_model_queue`。
+- 后台队列表 `description_model` 行与 correction 行同形（`modelQueue`，开关与暂停取模型补全自己的），剩余数为等待模型、等待路线与处理中的介绍项。没有单项或队列接口，也没有管家启停工具。
 
 ## 7. 进度、存储与接口
 

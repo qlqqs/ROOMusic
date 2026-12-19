@@ -63,19 +63,20 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	for i, id := range curation.ProgramQueueSubjects {
 		rows = append(rows, programQueue(id, settings, queues[i], counts.IdentificationPlugins))
 	}
-	rows = append(rows, modelQueue("local", settings, status, counts.Local, true, false, nil),
-		modelQueue("correction", settings, status, counts.Correction, settings.CorrectionEnabled, settings.CorrectionPaused, counts.CorrectionPause),
-		modelQueue("judgement", settings, status, counts.Judgement, settings.JudgementEnabled, settings.JudgementPaused, nil))
-	// 配置标志只影响手动联网队列的启动按钮，此处只读取当前状态和余量。
+	rows = append(rows, modelQueue("local", settings, status, counts.Local, nil),
+		modelQueue("correction", settings, status, counts.Correction, counts.CorrectionPause),
+		modelQueue("judgement", settings, status, counts.Judgement, nil))
+	// 配置标志只影响艺人队列的启动按钮，此处只读取当前状态和余量。
 	artists, err := q.model.ArtistWebQueue(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	descriptions, err := q.model.DescriptionModelQueue(ctx, false)
-	if err != nil {
-		return nil, err
+	artistRow := backgroundQueue{ID: "artist_web", Remaining: int64(artists.Queued + artists.Running)}
+	artistRow.setProgress(artists.State == "running", nil)
+	if artists.RetryAt != nil && artists.State == "running" {
+		artistRow.block("paused", "daily_limit", artists.RetryAt)
 	}
-	rows = append(rows, webQueue("artist_web", artists), webQueue("description_model", descriptions.ArtistWebQueueStatus))
+	rows = append(rows, artistRow, modelQueue("description_model", settings, status, counts.Description, nil))
 	audio, loudness, err := q.analysis.LoadQueueProgress(ctx)
 	if err != nil {
 		return nil, err
@@ -143,11 +144,12 @@ func programQueue(id string, settings curation.Settings, p curation.QueueProgres
 	return row
 }
 
-func modelQueue(id string, settings curation.Settings, model curation.ModelProgress, count curation.ModelQueueCount, enabled, paused bool, autoPause *string) backgroundQueue {
+func modelQueue(id string, settings curation.Settings, model curation.ModelProgress, count curation.ModelQueueCount, autoPause *string) backgroundQueue {
 	row := backgroundQueue{ID: id, Remaining: count.Remaining}
 	if row.curationUnavailable(settings) {
 		return row
 	}
+	enabled, paused := settings.ModelLayer(id)
 	switch {
 	case !model.Configured:
 		row.block("unconfigured", "model_missing", nil)
@@ -195,15 +197,6 @@ func analysisQueue(id string, counts playback.AnalysisCounts, eta *int64) backgr
 		row.block("paused", "sonic_paused", nil)
 	default:
 		row.setProgress(counts.State == "running", eta)
-	}
-	return row
-}
-
-func webQueue(id string, status curation.ArtistWebQueueStatus) backgroundQueue {
-	row := backgroundQueue{ID: id, Remaining: int64(status.Queued + status.Running)}
-	row.setProgress(status.State == "running", nil)
-	if status.RetryAt != nil && status.State == "running" {
-		row.block("paused", "daily_limit", status.RetryAt)
 	}
 	return row
 }

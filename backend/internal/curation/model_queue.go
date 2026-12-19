@@ -3,6 +3,8 @@ package curation
 import (
 	"context"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 )
 
 // QueueRankSQL 共用发行排序投影 r、当前主题 s 与实例设置 settings。
@@ -12,7 +14,7 @@ const QueueRankSQL = `CASE WHEN s.manual_requested_at=s.redo_requested_at THEN 5
  WHEN r.queue_has_id THEN 2 WHEN r.queue_class IN ('has_gaps','insufficient') THEN 3 ELSE 4 END`
 
 // SQL 分类与调度器的模型任务一一对应。
-const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.kind='artist_identity' AND p.artist_web_generation IS NOT NULL THEN 'artist_web'
+const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.artist_web_generation IS NOT NULL THEN 'artist_web'
  WHEN p.kind IN ` + descriptionKinds + ` THEN 'description_model' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify'
  WHEN p.kind IN ('release_match','recording_match') THEN 'select' END`
 
@@ -22,18 +24,20 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
  CROSS JOIN LATERAL (SELECT work.manual_requested_at,work.redo_requested_at, p.attempts) s
  LEFT JOIN curation_work_states r ON r.subject='release' AND r.target_id=COALESCE(p.target_id,work.queue_release_id)
  CROSS JOIN curation_settings settings
- WHERE settings.id=1 AND p.status IN ('waiting_model','waiting_route') AND (p.artist_web_generation IS NOT NULL OR ` + PendingTargetVisibleSQL + `)
+ WHERE settings.id=1 AND p.status IN ('waiting_model','waiting_route')
  AND p.kind NOT IN ('release_match','recording_match')
+ AND (CASE
+ WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
+ WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended)
+ WHEN p.kind IN ` + descriptionKinds + ` AND (NOT settings.description_enabled OR settings.description_paused) THEN false
+ WHEN p.kind='release_description' THEN EXISTS(SELECT FROM (` + catalog.VisibleReleaseIDsSQL + `) visible WHERE visible.id=p.target_id OFFSET 0)
+ WHEN p.kind='artist_description' THEN EXISTS(SELECT FROM artists a WHERE a.id=p.artist_id)
+ ELSE ` + PendingTargetVisibleSQL + `
  AND (p.kind<>'local_cleanup' OR NOT EXISTS(
  SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id)
  WHERE NOT EXISTS(SELECT FROM curation_stable_releases s WHERE s.id=m.id::uuid)))
- AND (CASE WHEN p.kind='rejudge' THEN true WHEN p.kind IN ` + descriptionKinds + ` THEN EXISTS(
- SELECT FROM curation_description_model_queue q WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended
- AND NOT EXISTS(SELECT FROM curation_pending_items active WHERE active.artist_web_generation=q.generation
- AND active.kind IN ` + descriptionKinds + ` AND active.status='in_progress'))
- WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
- WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended) ELSE COALESCE(p.target_id,work.queue_release_id) IS NULL OR EXISTS (SELECT FROM curation_stable_releases stable
- WHERE stable.id=COALESCE(p.target_id,work.queue_release_id)) END)`
+ AND (p.kind='rejudge' OR COALESCE(p.target_id,work.queue_release_id) IS NULL OR EXISTS(
+ SELECT FROM curation_stable_releases stable WHERE stable.id=COALESCE(p.target_id,work.queue_release_id))) END)`
 
 // 只有同目录的在途项与延后项全部允许时，才分派整目录。
 func localDirectoryReadySQL(at, excluded string) string {
@@ -77,7 +81,7 @@ func (w *Writer) BeforeModelKind(ctx context.Context, actor string, now time.Tim
 	if err != nil {
 		return ModelItemCheckpoint{}, err
 	}
-	if kind == "artist_web" || kind == "description_model" {
+	if kind == "artist_web" {
 		return w.CheckDailyBudget(ctx, now, settings.DailyTokenLimit)
 	}
 	if !settings.Active || settings.EnabledBy.ID != actor {

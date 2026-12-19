@@ -92,10 +92,10 @@
       {
         "eta_seconds": null,
         "id": "description_model",
-        "reason": null,
+        "reason": "model_missing",
         "remaining": 0,
         "retry_at": null,
-        "state": "done"
+        "state": "unconfigured"
       },
       {
         "eta_seconds": null,

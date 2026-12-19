@@ -23,7 +23,7 @@ type schedulingConditions struct {
 
 // 按待定项目标检查来源。没有注册网络搜索的调度器仍可处理发行项。
 func (s *Scheduler) targetSources(ctx context.Context, p *schedulingConditions) error {
-	sources := []string{"musicbrainz"}
+	sources := []string{"musicbrainz", "web_search"}
 	if curation.ArtistWebActor(ctx) != "" {
 		sources = []string{"web_search"}
 	}
@@ -67,17 +67,19 @@ func (s *Scheduler) targetSources(ctx context.Context, p *schedulingConditions) 
 }
 
 func (p schedulingConditions) allows(kind TaskKind) bool {
+	layer := string(kind)
 	switch kind {
 	case SelectCandidate, VerifyEvidence, Rejudge:
-		return p.settings.JudgementEnabled && !p.settings.JudgementPaused &&
-			(kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz"))
-	case Correction:
-		return p.settings.CorrectionEnabled && !p.settings.CorrectionPaused
-	case ArtistWeb, DescriptionModel:
-		return slices.Contains(p.sources, "web_search")
-	default:
-		return true
+		layer = "judgement"
 	}
+	enabled, paused := p.settings.ModelLayer(layer)
+	if !enabled || paused {
+		return false
+	}
+	if kind.UsesWebTools() {
+		return slices.Contains(p.sources, "web_search")
+	}
+	return kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz")
 }
 
 func (s *Scheduler) conditions(ctx context.Context, checkBudget bool) (schedulingConditions, string, error) {
@@ -143,7 +145,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		}
 		s.mu.RUnlock()
 		if !p.modelBusy && manualActor == "" && state.ConfigKey != "" {
-			owner, e := s.writer.ReadyWebActor(ctx, now)
+			owner, e := s.writer.ReadyArtistWebActor(ctx, now)
 			if e != nil {
 				return p, actor, e
 			}
@@ -231,12 +233,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 			return p, actor, err
 		}
 	}
-
 	return p, actor, nil
-}
-
-func (s *Scheduler) DescriptionModelQueue(ctx context.Context, configured bool) (curation.DescriptionModelQueueStatus, error) {
-	return s.writer.DescriptionModelQueue(ctx, configured, s.options.Now())
 }
 
 func (s *Scheduler) ArtistWebQueue(ctx context.Context, configured bool) (curation.ArtistWebQueueStatus, error) {

@@ -1,17 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleStop, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { formatCount, formatTokens } from "../../../shared/lib/number";
+import { formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
-import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
+import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useCurationSources, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
 import { useCorrectionSummary, useRetryCorrections } from "../hooks/use-corrections";
-import { useDescriptionModelQueue, useDescriptionModelQueueCommand } from "../hooks/use-description-model-queue";
 import { IconCount, IconCounts } from "./icon-counts";
+import { type CurationLayer, LAYER_KEYS } from "./redo-actions";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
@@ -133,7 +133,7 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
       )}
       <LayerRow layer="correction" settings={settings} blocked={blocked} correction={correction} />
       <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
-      <DescriptionModelRow />
+      <LayerRow layer="description" settings={settings} blocked={blocked} correction={correction} />
       {settings.enabled ? (
       <SettingRow label={m.today} description={`${m.usageShared}${todayNote}`} plainLabel>
         <span className={styles.meterValue}>
@@ -157,74 +157,27 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
   );
 }
 
-/**
- * “模型补全”（艺人简介与专辑介绍共用）：不随自动整理自动运行，由管理员在这里开始、停止或接续；艺人页和专辑页另有单项按钮。
- * 在跑时右侧写出本轮已处理几项、共几项，以及本轮已用的 token；整轮额度用完而停止时说明换成原因（警示色），再开始就是新的一轮。
- * 整理模型或管家的网页搜索没配好时只写原因，不给按钮。
- */
-function DescriptionModelRow() {
-  const m = useMessages(curationMessages);
-  const queue = useDescriptionModelQueue();
-  const command = useDescriptionModelQueueCommand();
-  useMutationToast(command, { failure: { title: m.changeFailed } });
-  const data = queue.data;
-  if (data === undefined) return null;
-  const running = data.state === "running";
-  const progress = data.total === 0 ? null : `${formatCount(data.processed)}/${formatCount(data.total)}`;
-  const status = running
-    ? data.retry_at === null
-      ? progress
-      : m.quotaUntil(formatDateTime(data.retry_at))
-    : data.state === "stopped" && progress !== null
-      ? m.stoppedAt(progress)
-      : null;
-  const usage = data.run_tokens === 0 ? null : m.runTokens(formatTokens(data.run_tokens), formatTokens(data.run_token_limit));
-  const description = !data.configured ? (
-    m.descriptionModelUnconfigured
-  ) : !running && data.stop_reason === "run_limit" ? (
-    <span className={styles.warning}>{m.descriptionModelRunLimit}</span>
-  ) : (
-    m.descriptionModelDescription
-  );
-  return (
-    <SettingRow label={m.descriptionModel} description={description} plainLabel>
-      {data.configured ? (
-        <span className={styles.switchControls}>
-          {status === null ? null : (
-            <span className={styles.value} role="status">
-              {status}
-            </span>
-          )}
-          {usage === null ? null : <span className={styles.pausedTag}>{usage}</span>}
-          <Button
-            variant="outline"
-            icon={running ? <CircleStop size={16} /> : <Play size={16} />}
-            busy={command.isPending}
-            disabled={running ? !data.can_stop : !data.can_start}
-            onClick={() => command.mutate(running ? "stop" : "start")}
-          >
-            {running ? m.stopDescriptionModel : data.state === "stopped" && data.stop_reason !== "run_limit" ? m.continueDescriptionModel : m.startDescriptionModel}
-          </Button>
-        </span>
-      ) : null}
-    </SettingRow>
-  );
+/** 网络搜索源关着或它要的模型、搜索来源没备齐时，模型补全不会运行；总开关与开启者的原因由这一层的 blocked 说明。 */
+function useWebSearchReady(): boolean {
+  const web = useCurationSources().data?.items.find((source) => source.id === "web_search");
+  return web !== undefined && web.enabled && (web.requirements ?? []).every((requirement) => requirement.ready);
 }
 
 /**
  * 模型的一层：开关（不能开时停用并写原因），开着时左侧是暂停/继续，暂停时前面写“已暂停”；自动整理暂停时暂停按钮停用（队列里写随自动整理暂停）。
  * 模型修正一行另有：已修正的张数链到“已处理 › 模型修正”；拒绝率过高自动暂停时，说明换成原因（警示色），暂停按钮换成“继续修正”。
+ * 模型补全一行：网络搜索不可用时说明换成提示（警示色），开关仍可操作，开着也要等搜索可用才运行。
  */
-function LayerRow({ layer, settings, blocked, correction }: { layer: "correction" | "judgement"; settings: CurationSettingsDTO; blocked: ReactNode; correction: CorrectionProgressDTO }) {
+function LayerRow({ layer, settings, blocked, correction }: { layer: CurationLayer; settings: CurationSettingsDTO; blocked: ReactNode; correction: CorrectionProgressDTO }) {
   const m = useMessages(curationMessages);
   const update = useUpdateCurationSettings();
   const retry = useRetryCorrections();
   useMutationToast(update, { failure: { title: m.changeFailed } });
   useMutationToast(retry, { key: "correction-continue", success: m.correctionsRequeued });
   const isCorrection = layer === "correction";
-  const name = isCorrection ? m.modelCorrection : m.modelJudgement;
-  const enabledKey = isCorrection ? "correction_enabled" : "judgement_enabled";
-  const pausedKey = isCorrection ? "correction_paused" : "judgement_paused";
+  const name = { correction: m.modelCorrection, judgement: m.modelJudgement, description: m.modelDescription }[layer];
+  const [enabledKey, pausedKey] = LAYER_KEYS[layer];
+  const searchReady = useWebSearchReady();
   const enabled = (update.isPending ? update.variables[enabledKey] : undefined) ?? settings[enabledKey];
   const paused = (update.isPending ? update.variables[pausedKey] : undefined) ?? settings[pausedKey];
   const available = blocked === null;
@@ -236,10 +189,10 @@ function LayerRow({ layer, settings, blocked, correction }: { layer: "correction
     blocked
   ) : autoPaused && enabled ? (
     <span className={styles.warning}>{m.correctionAutoPaused(share)}</span>
-  ) : isCorrection ? (
-    m.correctionLayerDescription
+  ) : layer === "description" && !searchReady ? (
+    <span className={styles.warning}>{m.descriptionNeedsSearch}</span>
   ) : (
-    m.judgementLayerDescription
+    { correction: m.correctionLayerDescription, judgement: m.judgementLayerDescription, description: m.descriptionLayerDescription }[layer]
   );
   return (
     <SettingRow label={name} description={description}>

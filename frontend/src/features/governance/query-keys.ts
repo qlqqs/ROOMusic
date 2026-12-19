@@ -23,8 +23,6 @@ export const governanceKeys = {
     viewerQueryKey(generation, "governance", "issues", filter),
   /** 一个版本的图片附件与当前手动封面（更换封面用）；在 all 前缀下，任何治理之后随之失效。 */
   releaseAttachments: (generation: number, releaseId: string) => viewerQueryKey(generation, "governance", "release-attachments", releaseId),
-  /** 一个版本的模型补全状态；在 all 前缀下，任何治理之后随之重读。 */
-  releaseDescriptionModel: (generation: number, releaseId: string) => viewerQueryKey(generation, "governance", "release-description-model", releaseId),
   /** 一个版本的问题（依据令牌、核对状态）。 */
   releaseIssues: (generation: number, releaseId: string) => viewerQueryKey(generation, "governance", "release-issues", releaseId),
   /** 待认领列表的全部页：认领与撤销后前缀失效。 */

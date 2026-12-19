@@ -9,6 +9,7 @@ import { type CurationSettingsChange, useCurationSettings, useCurationSources, u
 import styles from "./curation-sections.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
+import { type CurationLayer, LAYER_KEYS } from "./redo-actions";
 
 /** 总开关那一行的说明：开着时写谁在什么时候打开；打开它的管理员不可用时说明后台已停止；关着时说明打开后会做什么。 */
 function switchDescription(settings: CurationSettingsDTO): string {
@@ -95,7 +96,7 @@ export function CurationSwitchSection({ modelConfigured }: { modelConfigured: bo
   );
 }
 
-/** 启用确认框：外部来源会收到什么；配了模型时可以同时开启模型两层（默认不勾）。每次打开都从不勾开始。 */
+/** 启用确认框：外部来源会收到什么；配了模型时可以同时开启模型各层（默认不勾）。每次打开都从不勾开始。 */
 function EnableDialog({
   open,
   sources,
@@ -110,12 +111,13 @@ function EnableDialog({
   onConfirm: (change: CurationSettingsChange) => void;
 }) {
   const m = useMessages(curationMessages);
-  const [correction, setCorrection] = useState(false);
-  const [judgement, setJudgement] = useState(false);
-  const close = () => {
-    setCorrection(false);
-    setJudgement(false);
-  };
+  const [chosen, setChosen] = useState<ReadonlySet<CurationLayer>>(new Set());
+  const close = () => setChosen(new Set());
+  const layers: readonly { layer: CurationLayer; name: string; hint: string }[] = [
+    { layer: "correction", name: m.modelCorrection, hint: m.enableCorrectionHint },
+    { layer: "judgement", name: m.modelJudgement, hint: m.enableJudgementHint },
+    { layer: "description", name: m.modelDescription, hint: m.enableDescriptionHint },
+  ];
   return (
     <ConfirmDialog
       open={open}
@@ -127,8 +129,7 @@ function EnableDialog({
       }}
       onConfirm={() => {
         const change: CurationSettingsChange = { enabled: true };
-        if (modelConfigured && correction) change.correction_enabled = true;
-        if (modelConfigured && judgement) change.judgement_enabled = true;
+        if (modelConfigured) for (const layer of chosen) change[LAYER_KEYS[layer][0]] = true;
         close();
         onConfirm(change);
       }}
@@ -137,12 +138,21 @@ function EnableDialog({
       {modelConfigured ? (
         <fieldset className={styles.layerChoices}>
           <legend>{m.alsoEnableModel}</legend>
-          <CheckboxRow checked={correction} description={m.enableCorrectionHint} onChange={(event) => setCorrection(event.target.checked)}>
-            {m.modelCorrection}
-          </CheckboxRow>
-          <CheckboxRow checked={judgement} description={m.enableJudgementHint} onChange={(event) => setJudgement(event.target.checked)}>
-            {m.modelJudgement}
-          </CheckboxRow>
+          {layers.map(({ layer, name, hint }) => (
+            <CheckboxRow
+              key={layer}
+              checked={chosen.has(layer)}
+              description={hint}
+              onChange={(event) => {
+                const next = new Set(chosen);
+                if (event.target.checked) next.add(layer);
+                else next.delete(layer);
+                setChosen(next);
+              }}
+            >
+              {name}
+            </CheckboxRow>
+          ))}
         </fieldset>
       ) : (
         <p className={styles.groupNote}>{m.noModelForLayers}</p>

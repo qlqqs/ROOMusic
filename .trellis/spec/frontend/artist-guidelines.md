@@ -84,7 +84,7 @@
   悬停提示“图片来源：名字 · 许可”，点开 `MediaPopover`（非模态：打开时焦点进第一项，Esc 关闭并还焦点，外部按下或 Tab 离开时关闭）。
   简介 `ArtistBio` 折叠 3 行，下面一行只有图标：来源、展开；原来的“简介：… / 图片：…”文字署名行不再显示，作者与许可在来源弹层里。
 - 共享文字块（2026-12-18）：艺人简介与专辑介绍共用 `shared/ui/media-text/`（`MediaTextBlock`、`MediaPopover`、`MediaIconButton`、`SourceGlyph`、`CitationRows`、`ModelFillAction`）与 `shared/api/media-text.ts`（来源、引用与正文解码器、`descriptionModelDecoder`）；`ArtistBio`、`AlbumDescription` 只是传入文案和管理员动作的薄包装。专辑介绍用 `wide`，铺满曲目那一栏、右边对齐时长列；艺人简介保持 72ch。
-- 模型补全（2026-12-19）：管理员一行在“添加”之后放 `ModelFillAction`，只在可补或处理中时显示，排队、在写、搁置就地写出；单项状态由 `shared/lib/use-description-model.ts` 轮询，结束后让页面重读。艺人端点在 artists，专辑端点在 governance；全量启停在“后台处理 › 模型整理”。
+- 模型补全：后台处理 › 模型整理里的一层开关，打开后自动运行；艺人页和专辑页没有入口，也不轮询单项状态，进度在后台队列表的 `description_model` 行。
 - 管理员（`useArtistMedia`）：
   - 圆章悬停出现遮罩与“加图片”，点击选文件或把图片拖到圆章上；客户端先查 JPEG/PNG/WebP 与 16 MB，上传中显示本地预览与进度弧（`apiUpload` 的 PUT 与幂等键）。
   - 简介原地编辑：码点计数 `n / 4000`，Esc 取消，⌘/Ctrl+Enter 保存；语言按是否含汉字判断。

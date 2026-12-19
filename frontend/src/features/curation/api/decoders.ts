@@ -32,11 +32,14 @@ const settingsDecoder = d.object({
   enabled_by: d.nullable(userRefDecoder),
   inactive_reason: d.nullable(d.oneOf(["disabled", "enabler_unavailable"] as const)),
   paused: d.boolean(),
-  // 模型两层各自的开关与暂停（迁移 0184）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
+  // 模型各层的开关与暂停（修正与判断见迁移 0184，补全见 0190）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
   correction_enabled: d.boolean(),
   correction_paused: d.boolean(),
   judgement_enabled: d.boolean(),
   judgement_paused: d.boolean(),
+  // 模型补全（联网给没有介绍的艺人和专辑写介绍）自己的开关与暂停，默认关闭。
+  description_enabled: d.boolean(),
+  description_paused: d.boolean(),
 });
 
 export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
@@ -635,32 +638,6 @@ const artistWebQueueDecoder = d.object({
 /** GET/POST/DELETE /admin/curation/artist-web-search：读取、开始或接续、停止，都返回队列的状态。 */
 export const decodeArtistWebQueue = d.defineDecoder(artistWebQueueDecoder);
 export type ArtistWebQueueDTO = d.Infer<typeof artistWebQueueDecoder>;
-
-/**
- * “模型补全”全量队列（管理员手动启停，艺人简介与专辑介绍共用）：processed 为本轮已处理的项；
- * run_* 是本轮已用的工具调用与 token 及整轮上限；stop_reason 为停止的原因（管理员停止、整轮额度用完、做完），没停过时为 null。
- */
-export const DESCRIPTION_MODEL_QUEUE_STATES = ["idle", "running", "stopped"] as const;
-const descriptionModelQueueDecoder = d.object({
-  configured: d.boolean(),
-  can_start: d.boolean(),
-  can_stop: d.boolean(),
-  state: d.oneOf(DESCRIPTION_MODEL_QUEUE_STATES),
-  generation: count(),
-  total: count(),
-  queued: count(),
-  running: count(),
-  processed: count(),
-  retry_at: d.nullable(d.timestamp()),
-  run_tool_calls: count(),
-  run_tokens: count(),
-  run_tool_call_limit: d.integer({ min: 1 }),
-  run_token_limit: d.integer({ min: 1 }),
-  stop_reason: d.nullable(d.oneOf(["admin", "run_limit", "done"] as const)),
-});
-/** GET/POST/DELETE /admin/curation/description-model：读取、开始或接续、停止，都返回队列的状态。 */
-export const decodeDescriptionModelQueue = d.defineDecoder(descriptionModelQueueDecoder);
-export type DescriptionModelQueueDTO = d.Infer<typeof descriptionModelQueueDecoder>;
 
 // 批次：一段连续的后台工作；closed_at 为空表示还在进行。改动数与已撤销数由后端按操作记录统计。
 const batchDecoder = d.object({

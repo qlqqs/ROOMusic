@@ -12,8 +12,7 @@ WHERE operation_id IN (SELECT id FROM description_operations
     UNION ALL SELECT id FROM operations WHERE reverts_operation_id IN (SELECT id FROM description_operations));
 
 SET CONSTRAINTS ALL IMMEDIATE;
-DROP TABLE release_external_descriptions, release_manual_descriptions, curation_description_model_queue;
-DROP SEQUENCE curation_web_generation_seq;
+DROP TABLE release_external_descriptions, release_manual_descriptions;
 
 -- operations_release_targets 由操作外键级联删除。
 DELETE FROM operations WHERE reverts_operation_id IN (
@@ -47,3 +46,7 @@ LANGUAGE sql IMMUTABLE AS $$
         ('artist_image', declared ? 'artist_image'), ('artist_bio', declared ? 'artist_bio')
     ) AS supported(capability, present) WHERE present);
 $$;
+
+ALTER TABLE curation_settings
+  DROP COLUMN description_enabled,
+  DROP COLUMN description_paused;

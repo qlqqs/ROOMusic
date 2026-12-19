@@ -233,6 +233,9 @@ func TestPostgreSQLArtistWebSearchStopResume(t *testing.T) {
 	mustExec(t, f.application, `UPDATE tracks SET title='本地曲目更新' WHERE id=$1`, track)
 	refreshFixtureLayers(t, f.application)
 	next := f.startArtist(t, second)
+	if q := f.queue(t, http.MethodGet); q.Generation != resumed.Generation+1 || q.Total != 1 {
+		t.Fatalf("上一代结清后应递增一代，原队列 %+v，新队列 %+v", resumed, q)
+	}
 	if next.InputDigest == queued.InputDigest || next.ItemTokens != 0 || next.ItemToolCalls != 0 {
 		t.Errorf("输入变化时没有重新计次：原项 %+v，新项 %+v", queued, next)
 	}

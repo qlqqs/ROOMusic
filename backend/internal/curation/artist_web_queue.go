@@ -103,14 +103,12 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 		}
 	}
 	var pending bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE kind='artist_identity' AND artist_web_generation=$1 AND status IN ('waiting_model','waiting_route','in_progress'))`, gen).Scan(&pending)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE artist_web_generation=$1 AND status IN ('waiting_model','waiting_route','in_progress'))`, gen).Scan(&pending)
 	if err != nil {
 		return err
 	}
 	if !pending {
-		if err = tx.QueryRowContext(ctx, "SELECT nextval('curation_web_generation_seq')").Scan(&gen); err != nil {
-			return err
-		}
+		gen++
 	}
 	ids := []string{artist}
 	if artist == "" {
@@ -158,7 +156,7 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE kind='artist_identity' AND artist_web_generation=$1 AND artist_web_suspended AND ($2='' OR artist_id=NULLIF($2,'')::uuid)`, gen, artist); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE artist_web_generation=$1 AND artist_web_suspended AND ($2='' OR artist_id=NULLIF($2,'')::uuid)`, gen, artist); err != nil {
 		return err
 	}
 	if !pending && !added {
@@ -196,14 +194,14 @@ func artistWebPage(ctx context.Context, tx *sql.Tx, ids []string, actor string) 
 
 func (w *Writer) StopArtistWeb(ctx context.Context) error {
 	_, err := w.db.ExecContext(ctx, `WITH stopped AS (UPDATE curation_artist_web_queue SET state='stopped',stopped_at=now() WHERE state='running' RETURNING generation)
- UPDATE curation_pending_items p SET artist_web_suspended=true FROM stopped WHERE p.kind='artist_identity' AND p.artist_web_generation=stopped.generation AND p.status IN ('waiting_model','waiting_route','in_progress')`)
+ UPDATE curation_pending_items p SET artist_web_suspended=true FROM stopped WHERE p.artist_web_generation=stopped.generation AND p.status IN ('waiting_model','waiting_route','in_progress')`)
 	return err
 }
 
 func (w *Writer) ArtistWebQueue(ctx context.Context, configured bool, now time.Time) (q ArtistWebQueueStatus, err error) {
 	var ready int
 	err = w.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE NOT p.artist_web_suspended AND p.status IN ('waiting_model','waiting_route','in_progress')),q.generation,q.state,count(p.id),count(*) FILTER(WHERE p.status IN ('waiting_model','waiting_route')),count(*) FILTER(WHERE p.status='in_progress')
- FROM curation_artist_web_queue q LEFT JOIN curation_pending_items p ON p.kind='artist_identity' AND p.artist_web_generation=q.generation GROUP BY q.id`).Scan(&ready, &q.Generation, &q.State, &q.Total, &q.Queued, &q.Running)
+ FROM curation_artist_web_queue q LEFT JOIN curation_pending_items p ON p.artist_web_generation=q.generation GROUP BY q.id`).Scan(&ready, &q.Generation, &q.State, &q.Total, &q.Queued, &q.Running)
 	if err != nil {
 		return q, err
 	}
@@ -231,7 +229,7 @@ func (w *Writer) ArtistWebQueue(ctx context.Context, configured bool, now time.T
 func (w *Writer) ReadyArtistWebActor(ctx context.Context, now time.Time) (string, error) {
 	var actor string
 	err := w.db.QueryRowContext(ctx, `SELECT p.artist_web_actor FROM curation_artist_web_queue q
- JOIN curation_pending_items p ON p.kind='artist_identity' AND p.artist_web_generation=q.generation JOIN users u ON u.id=p.artist_web_actor
+ JOIN curation_pending_items p ON p.artist_web_generation=q.generation JOIN users u ON u.id=p.artist_web_actor
  WHERE q.state='running' AND NOT p.artist_web_suspended AND u.role='admin' AND u.disabled_at IS NULL AND p.status IN ('waiting_model','waiting_route') AND (next_attempt_at IS NULL OR next_attempt_at<=$1)
  ORDER BY p.artist_web_priority,p.artist_id LIMIT 1`, now).Scan(&actor)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -251,7 +249,7 @@ func checkArtistWebActor(ctx context.Context, tx *sql.Tx, actor string) error {
 }
 
 func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingItem) error {
-	if item.Kind != "artist_identity" || item.ArtistWebGeneration == nil {
+	if item.ArtistWebGeneration == nil {
 		return nil
 	}
 	var actor string
@@ -270,6 +268,6 @@ func CheckArtistWebInput(ctx context.Context, q catalog.Queryer, item PendingIte
 
 func (w *Writer) ArtistWebRunning(ctx context.Context, generation int64, item string) (bool, error) {
 	var ok bool
-	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_artist_web_queue q JOIN curation_pending_items p ON p.kind='artist_identity' AND p.artist_web_generation=q.generation WHERE q.state='running' AND q.generation=$1 AND p.id=$2 AND NOT p.artist_web_suspended)`, generation, item).Scan(&ok)
+	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_artist_web_queue q JOIN curation_pending_items p ON p.artist_web_generation=q.generation WHERE q.state='running' AND q.generation=$1 AND p.id=$2 AND NOT p.artist_web_suspended)`, generation, item).Scan(&ok)
 	return ok, err
 }

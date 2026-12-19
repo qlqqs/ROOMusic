@@ -44,7 +44,6 @@ type ModelProgress struct {
 }
 
 type ModelScheduler interface {
-	DescriptionModelQueue(context.Context, bool) (DescriptionModelQueueStatus, error)
 	ArtistWebQueue(context.Context, bool) (ArtistWebQueueStatus, error)
 	Wake()
 	ModelStatus(context.Context) (ModelProgress, error)

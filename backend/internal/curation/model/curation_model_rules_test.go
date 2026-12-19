@@ -86,8 +86,8 @@ func TestCurationModelRulesBatchBudgetBoundary(t *testing.T) {
 }
 
 func TestCurationModelRulesReadyKindOrder(t *testing.T) {
-	ready := []TaskKind{VerifyEvidence, SelectCandidate, localQueue}
-	for _, want := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence} {
+	ready := []TaskKind{Rejudge, DescriptionModel, Correction, VerifyEvidence, SelectCandidate, localQueue}
+	for _, want := range []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction, DescriptionModel, Rejudge} {
 		queue := QueueOrder{Ready: func(_ context.Context, kind TaskKind, _ time.Time) (bool, error) {
 			return slices.Contains(ready, kind), nil
 		}}
@@ -207,7 +207,7 @@ func (d correctionUsageDB) QueryContext(_ context.Context, query string, _ []dri
 	var values []driver.Value
 	switch {
 	case strings.Contains(query, "FROM curation_settings"):
-		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), nil, int64(1), true, false, true, false}
+		values = []driver.Value{false, true, "synthetic-admin", nil, "synthetic-model", nil, int64(30_000), nil, int64(1), true, false, true, false, false, false, time.Time{}}
 	case strings.HasPrefix(query, "SELECT username FROM users"):
 		values = []driver.Value{"synthetic-admin"}
 	case strings.HasPrefix(query, "SELECT EXISTS (SELECT 1 FROM users"):

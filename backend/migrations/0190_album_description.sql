@@ -1,3 +1,7 @@
+ALTER TABLE curation_settings
+  ADD COLUMN description_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN description_paused boolean NOT NULL DEFAULT false;
+
 CREATE TABLE release_external_descriptions (
   release_id uuid PRIMARY KEY REFERENCES releases(id) ON DELETE CASCADE,
   text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 4000),
@@ -22,20 +26,6 @@ CREATE TABLE release_manual_descriptions (
   operation_id uuid NOT NULL REFERENCES operations(id) DEFERRABLE INITIALLY DEFERRED,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE SEQUENCE curation_web_generation_seq;
-SELECT setval('curation_web_generation_seq', generation + 1, false) FROM curation_artist_web_queue;
-
-CREATE TABLE curation_description_model_queue (
-  id boolean PRIMARY KEY DEFAULT true CHECK (id),
-  generation bigint NOT NULL DEFAULT 0,
-  state text NOT NULL DEFAULT 'idle' CHECK (state IN ('idle','running','stopped')),
-  actor_id uuid REFERENCES users(id),
-  run_tool_calls integer NOT NULL DEFAULT 0, run_tokens bigint NOT NULL DEFAULT 0,
-  stop_reason text CHECK (stop_reason IN ('admin','run_limit','done')),
-  started_at timestamptz, stopped_at timestamptz
-);
-INSERT INTO curation_description_model_queue(id) VALUES (true);
 
 ALTER TABLE operations DROP CONSTRAINT operations_type_ck;
 ALTER TABLE operations ADD CONSTRAINT operations_type_ck CHECK (operation_type IN

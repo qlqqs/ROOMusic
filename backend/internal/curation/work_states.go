@@ -96,7 +96,43 @@ func LoadWorkStates(ctx context.Context, q operations.Queryer, subject string, t
 	return states, rows.Err()
 }
 
-func SaveWorkState(ctx context.Context, q Execer, s WorkState) error {
+type workStateStore interface {
+	Execer
+	operations.Queryer
+}
+
+// 程序写入完成状态和登记介绍待定项共用事务。
+func SaveWorkState(ctx context.Context, q workStateStore, s WorkState) error {
+	target := descriptionTarget(s.Subject)
+	if s.Status != "done" || target == "" {
+		return saveWorkState(ctx, q, s)
+	}
+	if db, ok := q.(*sql.DB); ok {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := saveDescriptionState(ctx, tx, s, target); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	return saveDescriptionState(ctx, q, s, target)
+}
+
+func saveDescriptionState(ctx context.Context, q workStateStore, s WorkState, target string) error {
+	enabled, err := descriptionEnabled(ctx, q)
+	if err != nil {
+		return err
+	}
+	if err := saveWorkState(ctx, q, s); err != nil || !enabled {
+		return err
+	}
+	return enqueueDescriptions(ctx, q, target, []string{s.TargetID})
+}
+
+func saveWorkState(ctx context.Context, q Execer, s WorkState) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,attempts,generation,retry_count,next_attempt_at,result,local_rule_version,match_rule_version,requery_match_version,identity_digest,gap_digest,file_digest,album_type_version)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE($10::jsonb,'{}'),NULLIF($11::smallint,0),NULLIF($12::smallint,0),NULLIF($13::smallint,0),NULLIF($14,''),NULLIF($15,''),NULLIF($17,''),$18)
  ON CONFLICT(subject,target_id) DO UPDATE SET rule_version=excluded.rule_version,input_digest=excluded.input_digest,status=excluded.status,
@@ -163,7 +199,7 @@ func ReopenNoResultItems(ctx context.Context, tx *sql.Tx, releases []string, mat
  conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now(),match_rule_version=$2
  FROM curation_work_states w WHERE w.subject='release' AND p.target_id=w.target_id
  AND p.target_id=ANY($1::uuid[]) AND p.status='shelved' AND p.model_stop_code='no_result'
- AND p.kind NOT IN ('release_match','recording_match') AND COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2
+ AND p.kind NOT IN ('release_match','recording_match') AND p.kind NOT IN `+descriptionKinds+` AND COALESCE(p.match_rule_version,w.match_rule_version,w.rule_version)<>$2
  RETURNING p.id)
  UPDATE curation_model_state SET pause_kind=NULL,reason_code=NULL,reason_detail=NULL,reason_detail_en=NULL,retry_at=NULL,streak_items='{}',streak_key=''
  WHERE pause_kind='empty_replies' AND (EXISTS(SELECT FROM reopened WHERE id=ANY(streak_items)) OR EXISTS(SELECT FROM closed WHERE id=ANY(streak_items)))`, releases, matchVersion)
