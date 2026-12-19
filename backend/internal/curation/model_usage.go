@@ -33,8 +33,7 @@ func (w *Writer) RecordItemUsage(ctx context.Context, day time.Time, itemID, con
 		return err
 	}
 	if itemID != "" {
-		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET item_tokens=item_tokens+$3
- WHERE id=$1 AND conversation_id=$2 AND status='in_progress'`, itemID, conversation, in+out)
+		err = addWebUsage(ctx, tx, itemID, conversation, 0, in+out, false)
 		if err != nil {
 			return err
 		}
@@ -43,8 +42,24 @@ func (w *Writer) RecordItemUsage(ctx context.Context, day time.Time, itemID, con
 }
 
 func (w *Writer) AddItemCalls(ctx context.Context, itemID, conversation string, calls int) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET item_tool_calls=item_tool_calls+$3
- WHERE id=$1 AND conversation_id=$2 AND (status='in_progress' OR (artist_web_generation IS NOT NULL AND resolution='suggestion_recorded'))`, itemID, conversation, calls)
+	return addWebUsage(ctx, w.db, itemID, conversation, calls, 0, false)
+}
+
+const runLimitReached = `(q.run_tool_calls+$3::int >= $5 OR q.run_tokens+$4::bigint >= $6)`
+
+// 同一条语句累计本项与本轮用量。最后一次工具调用仍可提交本项，后续调用受队列状态限制。
+func addWebUsage(ctx context.Context, db Execer, item, conversation string, calls int, tokens int64, estimated bool) error {
+	_, err := db.ExecContext(ctx, `WITH charged AS (
+ UPDATE curation_pending_items SET item_tool_calls=item_tool_calls+$3::int,item_tokens=item_tokens+$4::bigint
+ WHERE id=$1 AND conversation_id=$2 AND (status='in_progress' OR
+ ($3>0 AND kind='artist_identity' AND artist_web_generation IS NOT NULL AND resolution='suggestion_recorded'))
+ AND (NOT $7::boolean OR (artist_web_generation IS NOT NULL AND (kind='artist_identity' OR kind IN `+descriptionKinds+`)))
+ RETURNING artist_web_generation,kind)
+ UPDATE curation_description_model_queue q SET run_tool_calls=q.run_tool_calls+$3,run_tokens=q.run_tokens+$4,
+ state=CASE WHEN `+runLimitReached+` THEN 'stopped' ELSE state END,
+ stop_reason=CASE WHEN `+runLimitReached+` THEN 'run_limit' ELSE stop_reason END,
+ stopped_at=CASE WHEN `+runLimitReached+` THEN now() ELSE stopped_at END
+ FROM charged p WHERE p.kind IN `+descriptionKinds+` AND p.artist_web_generation=q.generation`, item, conversation, calls, tokens, DescriptionModelRunCallLimit, DescriptionModelRunTokenLimit, estimated)
 	return err
 }
 
@@ -65,8 +80,7 @@ func NextBudgetDay(now time.Time) time.Time {
 	return time.Date(y, m, d+1, 0, 0, 0, 0, now.Location())
 }
 
-// 端点未报告用量时，仅对手动艺人项扣除本次完整请求的估算。
+// 端点未报告用量时，仅对手动联网项扣除本次完整请求的估算。
 func (w *Writer) AddEstimatedItemTokens(ctx context.Context, item, conversation string, n int64) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET item_tokens=item_tokens+$3 WHERE id=$1 AND conversation_id=$2 AND status='in_progress' AND artist_web_generation IS NOT NULL`, item, conversation, n)
-	return err
+	return addWebUsage(ctx, w.db, item, conversation, 0, n, true)
 }

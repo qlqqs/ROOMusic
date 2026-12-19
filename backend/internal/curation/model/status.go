@@ -73,7 +73,7 @@ func (p schedulingConditions) allows(kind TaskKind) bool {
 			(kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz"))
 	case Correction:
 		return p.settings.CorrectionEnabled && !p.settings.CorrectionPaused
-	case ArtistWeb:
+	case ArtistWeb, DescriptionModel:
 		return slices.Contains(p.sources, "web_search")
 	default:
 		return true
@@ -143,7 +143,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		}
 		s.mu.RUnlock()
 		if !p.modelBusy && manualActor == "" && state.ConfigKey != "" {
-			owner, e := s.writer.ReadyArtistWebActor(ctx, now)
+			owner, e := s.writer.ReadyWebActor(ctx, now)
 			if e != nil {
 				return p, actor, e
 			}
@@ -233,6 +233,10 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 	}
 
 	return p, actor, nil
+}
+
+func (s *Scheduler) DescriptionModelQueue(ctx context.Context, configured bool) (curation.DescriptionModelQueueStatus, error) {
+	return s.writer.DescriptionModelQueue(ctx, configured, s.options.Now())
 }
 
 func (s *Scheduler) ArtistWebQueue(ctx context.Context, configured bool) (curation.ArtistWebQueueStatus, error) {

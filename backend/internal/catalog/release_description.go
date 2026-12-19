@@ -15,9 +15,11 @@ const ReleaseDescriptionRowsSQL = `SELECT release_id,operation_id,text,lang,'man
  UNION ALL SELECT release_id,operation_id,text,lang,source,source_url,license,license_url,citations
  FROM release_external_descriptions`
 
+const CurrentReleaseGroupMBIDSQL = `SELECT COALESCE(rg.external_group_id,gm.external_id,'') FROM releases ` + curationReleaseLinkJoin + ` WHERE releases.id=`
+
 func CurrentReleaseGroupMBID(ctx context.Context, q Queryer, id string) (string, error) {
 	var mbid string
-	err := q.QueryRowContext(ctx, `SELECT COALESCE(rg.external_group_id,gm.external_id,'') FROM releases `+curationReleaseLinkJoin+` WHERE releases.id=$1`, id).Scan(&mbid)
+	err := q.QueryRowContext(ctx, CurrentReleaseGroupMBIDSQL+"$1", id).Scan(&mbid)
 	return mbid, err
 }
 

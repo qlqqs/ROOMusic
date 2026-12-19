@@ -24,7 +24,9 @@ func taskKind(p curation.PendingItem) TaskKind {
 		return Rejudge
 	case p.Kind == "local_cleanup":
 		return LocalCleanup
-	case p.ArtistWebGeneration != nil:
+	case p.IsDescription():
+		return DescriptionModel
+	case p.Kind == "artist_identity" && p.ArtistWebGeneration != nil:
 		return ArtistWeb
 	case p.Kind == "release_match" || p.Kind == "recording_match":
 		return SelectCandidate
@@ -33,13 +35,18 @@ func taskKind(p curation.PendingItem) TaskKind {
 	}
 }
 
-func artistAtLimit(calls int, tokens int64) bool {
-	return calls >= curation.ArtistWebCallLimit || tokens >= curation.ArtistWebTokenLimit
+func (kind TaskKind) Web() bool { return kind == ArtistWeb || kind == DescriptionModel }
+
+func (kind TaskKind) webLimits() (int, int64) {
+	if kind == DescriptionModel {
+		return curation.DescriptionModelCallLimit, curation.DescriptionModelTokenLimit
+	}
+	return curation.ArtistWebCallLimit, curation.ArtistWebTokenLimit
 }
 
 // 准备好的证据和实际发送的候选保留在该项副本中。
 func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatcher, p *curation.PendingItem) error {
-	if p.Kind == "local_cleanup" {
+	if p.IsDescription() || p.Kind == "local_cleanup" {
 		return nil
 	}
 	items := []curation.PendingItem{*p}

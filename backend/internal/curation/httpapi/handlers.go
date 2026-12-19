@@ -64,6 +64,7 @@ func (h *Handlers) WithRedoRunner(redo *curation.RedoRunner) *Handlers {
 func (h *Handlers) Register(mux *http.ServeMux) {
 	h.registerCorrectionSummary(mux)
 	h.registerArtistMedia(mux)
+	h.registerDescriptionModel(mux)
 	mux.HandleFunc("PUT /api/v1/releases/{id}/description", h.admin(h.releaseDescription))
 	mux.HandleFunc("POST /api/v1/releases/{id}/description/reject", h.admin(h.releaseDescription))
 	h.registerReleaseArtwork(mux)

@@ -59,24 +59,23 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]backgroundQueue, 0, 12)
+	rows := make([]backgroundQueue, 0, 14)
 	for i, id := range curation.ProgramQueueSubjects {
 		rows = append(rows, programQueue(id, settings, queues[i], counts.IdentificationPlugins))
 	}
 	rows = append(rows, modelQueue("local", settings, status, counts.Local, true, false, nil),
 		modelQueue("correction", settings, status, counts.Correction, settings.CorrectionEnabled, settings.CorrectionPaused, counts.CorrectionPause),
 		modelQueue("judgement", settings, status, counts.Judgement, settings.JudgementEnabled, settings.JudgementPaused, nil))
-	// 配置标志只影响艺人队列的启动按钮，此处只读取当前状态和余量。
+	// 配置标志只影响手动联网队列的启动按钮，此处只读取当前状态和余量。
 	artists, err := q.model.ArtistWebQueue(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	artistRow := backgroundQueue{ID: "artist_web", Remaining: int64(artists.Queued + artists.Running)}
-	artistRow.setProgress(artists.State == "running", nil)
-	if artists.RetryAt != nil && artists.State == "running" {
-		artistRow.block("paused", "daily_limit", artists.RetryAt)
+	descriptions, err := q.model.DescriptionModelQueue(ctx, false)
+	if err != nil {
+		return nil, err
 	}
-	rows = append(rows, artistRow)
+	rows = append(rows, webQueue("artist_web", artists), webQueue("description_model", descriptions.ArtistWebQueueStatus))
 	audio, loudness, err := q.analysis.LoadQueueProgress(ctx)
 	if err != nil {
 		return nil, err
@@ -196,6 +195,15 @@ func analysisQueue(id string, counts playback.AnalysisCounts, eta *int64) backgr
 		row.block("paused", "sonic_paused", nil)
 	default:
 		row.setProgress(counts.State == "running", eta)
+	}
+	return row
+}
+
+func webQueue(id string, status curation.ArtistWebQueueStatus) backgroundQueue {
+	row := backgroundQueue{ID: id, Remaining: int64(status.Queued + status.Running)}
+	row.setProgress(status.State == "running", nil)
+	if status.RetryAt != nil && status.State == "running" {
+		row.block("paused", "daily_limit", status.RetryAt)
 	}
 	return row
 }

@@ -13,13 +13,14 @@ import (
 type TaskKind string
 
 const (
-	localQueue      TaskKind = "local"
-	LocalCleanup    TaskKind = localQueue
-	SelectCandidate TaskKind = "select"
-	VerifyEvidence  TaskKind = "verify"
-	Correction      TaskKind = "correction"
-	Rejudge         TaskKind = "rejudge"
-	ArtistWeb       TaskKind = "artist_web"
+	localQueue       TaskKind = "local"
+	LocalCleanup     TaskKind = localQueue
+	SelectCandidate  TaskKind = "select"
+	VerifyEvidence   TaskKind = "verify"
+	Correction       TaskKind = "correction"
+	Rejudge          TaskKind = "rejudge"
+	ArtistWeb        TaskKind = "artist_web"
+	DescriptionModel TaskKind = "description_model"
 )
 
 // QueueOrder 让各任务提供自己的就绪判据。按本地辅助、识别、核对、修正依次取项。
@@ -67,34 +68,46 @@ func (s *Scheduler) nextWork(ctx context.Context, actor string, progress schedul
 		if err != nil {
 			return nil, err
 		}
-		ready, err := s.writer.PeekModelKind(ctx, now, 1, string(ArtistWeb), excluded)
+		kind := ArtistWeb
+		title := i18n.T("整理艺人", "Curate artists")
+		check := curation.CheckArtistWebInput
+		ready, err := s.writer.PeekModelKind(ctx, now, 1, string(kind), excluded)
+		if err == nil && len(ready) == 0 {
+			kind = DescriptionModel
+			title = i18n.T("模型补全介绍", "Generate descriptions")
+			check = curation.CheckDescriptionInput
+			ready, err = s.writer.PeekModelKind(ctx, now, 1, string(kind), excluded)
+		}
 		if err != nil || len(ready) == 0 {
 			return nil, err
 		}
-		if err = curation.CheckArtistWebInput(ctx, s.db, ready[0]); err != nil {
+		if err = check(ctx, s.db, ready[0]); err != nil {
 			var f *operations.Failure
 			if !errors.As(err, &f) || f.Code != "item_stale" {
 				return nil, err
 			}
 			_, err = s.db.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='input_changed',resolved_at=now(),next_attempt_at=NULL,updated_at=now()
         WHERE id=$1 AND updated_at=$2 AND status IN ('waiting_model','waiting_route')`, ready[0].ID, ready[0].UpdatedAt)
+			if err == nil && kind == DescriptionModel {
+				err = s.writer.FinishDescriptionModel(ctx, *ready[0].ArtistWebGeneration)
+			}
 			if err == nil {
 				s.Wake()
 			}
 			return nil, err
 		}
-		point, err := s.writer.BeforeModelKind(ctx, actor, now, string(ArtistWeb))
+		point, err := s.writer.BeforeModelKind(ctx, actor, now, string(kind))
 		if err != nil || point.Reason != "" {
 			return nil, err
 		}
 		if w.budget == 0 {
 			return nil, s.stopLongInputs(ctx, w, ready)
 		}
-		w.conversation, err = s.createConversation(ctx, actor, i18n.T("整理艺人", "Curate artists"), progress.Model)
+		w.conversation, err = s.createConversation(ctx, actor, title, progress.Model)
 		if err != nil {
 			return nil, err
 		}
-		w.items, err = s.writer.ClaimPreparedKind(ctx, w.conversation, now, string(ArtistWeb), ready)
+		w.items, err = s.writer.ClaimPreparedKind(ctx, w.conversation, now, string(kind), ready)
 		if err != nil || len(w.items) == 0 {
 			return nil, errors.Join(err, s.launcher.DeleteConversation(ctx, actor, w.conversation))
 		}

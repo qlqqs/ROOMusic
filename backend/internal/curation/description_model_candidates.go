@@ -1,0 +1,129 @@
+package curation
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
+	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+)
+
+const descriptionKinds = `('release_description','artist_description')`
+
+func (p PendingItem) IsDescription() bool {
+	return p.Kind == "release_description" || p.Kind == "artist_description"
+}
+
+const releaseDescriptionInputs = `SELECT r.id,jsonb_build_object(
+ 'title',r.title,'artist',coalesce(nullif(btrim(r.album_artist),''),r.artist),'year',r.year,
+ 'album_type',coalesce(r.album_types,'{}'),'labels',array_remove(ARRAY[nullif(r.label,'')],NULL),
+ 'track_count',(SELECT count(*) FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present'),
+ 'release_group_mbid',(` + catalog.CurrentReleaseGroupMBIDSQL + `r.id),
+ 'known_links',ARRAY(SELECT jsonb_build_object('source',source,'external_id',external_id)
+ FROM external_links WHERE object_type='release' AND object_id=r.id ORDER BY source,external_id))
+ FROM release_effective r JOIN (` + catalog.VisibleReleaseIDsSQL + `) v ON v.id=r.id
+ JOIN curation_work_states w ON w.target_id=r.id AND w.subject='album_description'
+ WHERE r.id=ANY($1::uuid[]) AND w.status='done' AND NOT w.needs_work
+ AND NOT EXISTS(SELECT FROM (` + catalog.ReleaseDescriptionRowsSQL + `) d WHERE d.release_id=r.id)
+ AND NOT EXISTS(SELECT FROM curation_suppressions s WHERE s.target_type='release' AND s.target_id=r.id
+ AND s.subject='album_description' AND s.value_hash=$2) ORDER BY r.id`
+
+var artistDescriptionInputs = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("SELECT unnest($1::uuid[])") + `,
+ visible AS (` + catalog.VisibleReleaseIDsSQL + `), credited AS (` + artistWebCreditRows + `),
+ candidates AS (
+ SELECT a.id,coalesce(p.effective_display_name,a.initial_name) AS name
+ FROM artists a LEFT JOIN artist_profiles p ON p.artist_id=a.id
+ JOIN curation_work_states w ON w.target_id=a.id AND w.subject='artist_media'
+ WHERE a.id=ANY($1::uuid[]) AND w.status='done' AND NOT w.needs_work
+ AND EXISTS(SELECT FROM credited c WHERE c.artist=a.id)
+ AND NOT EXISTS(SELECT FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) b USING(artist_id) WHERE f.canonical_id=a.id)
+ AND NOT EXISTS(SELECT FROM artist_media_family f JOIN curation_suppressions s ON s.target_id=f.artist_id
+ WHERE f.canonical_id=a.id AND s.target_type='artist' AND s.subject='artist_bio' AND s.value_hash=$2)
+ )
+ SELECT a.id,jsonb_build_object('name',a.name,
+ 'aliases',ARRAY(SELECT DISTINCT n.original_value FROM artist_media_family f JOIN artist_search_names n USING(artist_id)
+ WHERE f.canonical_id=a.id AND n.original_value<>a.name ORDER BY n.original_value),
+ 'albums',ARRAY(SELECT r.title FROM credited c JOIN release_effective r ON r.id=c.release WHERE c.artist=a.id
+ GROUP BY r.title ORDER BY min(c.priority),max(r.year) DESC NULLS LAST,r.title LIMIT 5),
+ 'known_links',ARRAY(SELECT DISTINCT jsonb_build_object('source',l.source,'external_id',l.external_id)
+ FROM artist_media_family f JOIN external_links l ON l.object_type='artist' AND l.object_id=f.artist_id
+ WHERE f.canonical_id=a.id ORDER BY 1)) FROM candidates a ORDER BY a.id`
+
+func descriptionPage(ctx context.Context, q catalog.Queryer, target string, ids []string) ([]PendingItem, error) {
+	query := releaseDescriptionInputs
+	if target == "artist" {
+		query = artistDescriptionInputs
+	}
+	rows, err := q.QueryContext(ctx, query, ids, (externalIdentity{"web_search", target}).identityHash())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingItem
+	for rows.Next() {
+		var id string
+		p := PendingItem{TargetType: target, Kind: target + "_description", RuleVersion: 1}
+		if err = rows.Scan(&id, &p.Evidence); err != nil {
+			return nil, err
+		}
+		if target == "artist" {
+			p.ArtistID = id
+		} else {
+			var names struct{ Title, Artist string }
+			if err = json.Unmarshal(p.Evidence, &names); err != nil {
+				return nil, err
+			}
+			if metadata.FieldAuthenticity("title", names.Title, "", false, false) == metadata.Placeholder ||
+				metadata.FieldAuthenticity("artist", names.Artist, "", false, false) == metadata.Placeholder || metadata.IsCompilationPlaceholder(names.Artist) {
+				continue
+			}
+			p.TargetID = id
+		}
+		p.InputDigest = operations.Fingerprint([]any{id, p.RuleVersion, p.Evidence})
+		items = append(items, p)
+	}
+	return items, rows.Err()
+}
+
+func CheckDescriptionInput(ctx context.Context, q catalog.Queryer, p PendingItem) error {
+	id := p.TargetID
+	if p.TargetType == "artist" {
+		id = p.ArtistID
+	}
+	items, err := descriptionPage(ctx, q, p.TargetType, []string{id})
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 || items[0].InputDigest != p.InputDigest {
+		return operations.Conflict("item_stale", i18n.T("介绍的依据已变化，或此项已不需要补全。", "The evidence has changed or the description is no longer needed."))
+	}
+	return nil
+}
+
+func (w *Writer) CheckDescriptionClaim(ctx context.Context, p PendingItem, actor string) error {
+	var claimed bool
+	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p
+ WHERE p.id=$1 AND p.conversation_id=$2 AND p.artist_web_actor=$3 AND p.kind IN `+descriptionKinds+` AND p.status='in_progress')`, p.ID, p.ConversationID, actor).Scan(&claimed)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行。", "This pending item is outside the current run."))
+	}
+	return CheckDescriptionInput(ctx, w.db, p)
+}
+
+func DescriptionPageMatches(page string, names []string) bool {
+	content := textnorm.MatchText(page)
+	for _, name := range names {
+		key := textnorm.MatchText(name)
+		if key == "" || !strings.Contains(content, key) {
+			return false
+		}
+	}
+	return len(names) > 0
+}

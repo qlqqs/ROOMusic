@@ -96,7 +96,7 @@ func (w *Writer) ArtistWebSearch(ctx context.Context, artistID, actor string) (A
 		var pos ArtistWebPosition
 		var running bool
 		err = tx.QueryRowContext(ctx, `SELECT q.generation,q.state='running' AND NOT bool_or(target.artist_web_suspended),count(p.id),count(*) FILTER(WHERE (p.artist_web_priority,p.artist_id)<=(target.artist_web_priority,target.artist_id))
- FROM curation_artist_web_queue q JOIN curation_pending_items target ON target.id=$1 LEFT JOIN curation_pending_items p ON p.artist_web_generation=q.generation GROUP BY q.id`, item).Scan(&pos.Generation, &running, &pos.Total, &pos.Position)
+ FROM curation_artist_web_queue q JOIN curation_pending_items target ON target.id=$1 LEFT JOIN curation_pending_items p ON p.kind='artist_identity' AND p.artist_web_generation=q.generation GROUP BY q.id`, item).Scan(&pos.Generation, &running, &pos.Total, &pos.Position)
 		if err != nil {
 			return status, err
 		}

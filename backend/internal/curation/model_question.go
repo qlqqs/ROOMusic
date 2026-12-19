@@ -23,6 +23,22 @@ type modelMessageItem struct {
 
 // ModelMessageRow 用同一份题面估算上下文、保存领取快照并发送模型请求。
 func (p PendingItem) ModelMessageRow(route string) (json.RawMessage, error) {
+	if p.IsDescription() {
+		var input map[string]json.RawMessage
+		if err := json.Unmarshal(p.Evidence, &input); err != nil {
+			return nil, err
+		}
+		fields := []string{"title", "artist", "year", "album_type", "track_count", "labels", "release_group_mbid", "known_links"}
+		if p.Kind == "artist_description" {
+			fields = []string{"name", "aliases", "albums", "known_links"}
+		}
+		row := map[string]any{}
+		for _, field := range fields {
+			row[field] = input[field]
+		}
+		row["item_id"], row["languages"], row["remaining"] = p.ID, []string{"zh", "en"}, max(0, DescriptionModelCallLimit-p.ItemToolCalls)
+		return json.Marshal(row)
+	}
 	if p.Kind == "local_cleanup" {
 		var source map[string]json.RawMessage
 		if err := json.Unmarshal(p.Evidence, &source); err != nil {

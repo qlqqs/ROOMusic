@@ -195,7 +195,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 // 单一领取循环按包预留目标键；候选准备、模型运行和收尾可在不同包之间并行。
 func (s *Scheduler) dispatch(ctx context.Context) (bool, error) {
 	now := s.options.Now()
-	manual, err := s.writer.ReadyArtistWebActor(ctx, now)
+	manual, err := s.writer.ReadyWebActor(ctx, now)
 	if err != nil {
 		return false, err
 	}
@@ -369,6 +369,9 @@ func (s *Scheduler) process(ctx context.Context, w *modelWork) error {
 			return errors.Join(err, released)
 		}
 		reason, err := s.runBatch(ctx, w, conversation, active)
+		if kind == DescriptionModel {
+			err = errors.Join(err, s.writer.FinishDescriptionModel(ctx, *active[0].ArtistWebGeneration))
+		}
 		if err != nil || reason != "completed" {
 			if len(rest) > 0 {
 				err = errors.Join(err, s.writer.ReleaseModelItems(ctx, conversation, itemIDs(rest), false, nil))
@@ -535,13 +538,17 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 	var failures sourceFailures
 	p := items[0]
 	calls, tokens := p.ItemToolCalls, p.ItemTokens
-	if kind == ArtistWeb {
-		params.RemainingItemBudget = func() (int, int64) { return curation.ArtistWebCallLimit - calls, curation.ArtistWebTokenLimit - tokens }
+	callLimit, tokenLimit := kind.webLimits()
+	itemAtLimit := func() bool { return calls >= callLimit || tokens >= tokenLimit }
+	runCalls, runTokens := curation.DescriptionModelRunCallLimit, int64(curation.DescriptionModelRunTokenLimit)
+	if kind.Web() {
+		params.RemainingItemBudget = func() (int, int64) { return min(callLimit-calls, runCalls), min(tokenLimit-tokens, runTokens) }
 		params.ChargeEstimatedUsage = func(ctx context.Context, n int64) error {
 			if err := s.writer.AddEstimatedItemTokens(ctx, p.ID, conversation, n); err != nil {
 				return err
 			}
 			tokens += n
+			runTokens -= n
 			return nil
 		}
 	}
@@ -549,7 +556,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		failures.record(*p.ClaimSourceRecoveryAt)
 	}
 	sourceRetryAt := func(now time.Time) time.Time {
-		if kind == ArtistWeb && artistAtLimit(calls, tokens) {
+		if kind == ArtistWeb && itemAtLimit() {
 			// 当前请求可能已用完额度，还没有机会从工具取得来源错误。
 			if recovery := curation.MatchSourceRecoveryTime(ctx); recovery.After(failures.recovery) {
 				failures.record(recovery)
@@ -580,7 +587,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			if err := s.checkRunConditions(ctx, actor, items); err != nil {
 				return err
 			}
-			if artistAtLimit(calls, tokens) {
+			if itemAtLimit() {
 				return s.writer.ShelvePendingItem(ctx, id, conversation, "item_limit")
 			}
 			if at := sourceRetryAt(s.options.Now()); !at.IsZero() {
@@ -613,6 +620,21 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		if enabler != actor || live.config.Key != w.config || live.RequestBudget != w.budget || live.State != "idle" || live.PauseKind != nil || !live.allows(kind) {
 			return ErrStopped
 		}
+		if kind == DescriptionModel {
+			runCalls, runTokens, err = s.writer.DescriptionBudget(ctx, p)
+			if err != nil {
+				return err
+			}
+			if runCalls <= 0 || runTokens <= 0 {
+				if err = s.writer.StopDescriptionAtLimit(ctx, *p.ArtistWebGeneration); err != nil {
+					return err
+				}
+				return ErrStopped
+			}
+			if itemAtLimit() {
+				return ErrItemLimit
+			}
+		}
 		if kind == ArtistWeb {
 			ok, err := s.writer.ArtistWebRunning(ctx, *p.ArtistWebGeneration, p.ID)
 			if err != nil {
@@ -621,7 +643,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			if !ok {
 				return ErrStopped
 			}
-			if artistAtLimit(calls, tokens) {
+			if itemAtLimit() {
 				return ErrItemLimit
 			}
 		}
@@ -652,9 +674,10 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 	}
 	params.Usage = func(ctx context.Context, in, out, cached, cacheWrite int64) {
 		id := ""
-		if kind == ArtistWeb {
+		if kind.Web() {
 			id = p.ID
 			tokens += in + out
+			runTokens -= in + out
 		}
 		err := s.writer.RecordItemUsage(ctx, s.options.Now(), id, conversation, in, out, cached, cacheWrite)
 		if err != nil {
@@ -662,12 +685,18 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			s.logger.ErrorContext(ctx, "记录后台模型用量失败", "conversation_id", conversation, "error", err)
 		}
 	}
-	if kind == ArtistWeb {
+	if kind.Web() {
 		params.OnToolCalls = func(ctx context.Context, n int) error {
 			if usageErr != nil {
 				return usageErr
 			}
-			if calls+n > curation.ArtistWebCallLimit {
+			if kind == DescriptionModel && (runCalls < n || runTokens <= 0) {
+				if err := s.writer.StopDescriptionAtLimit(ctx, *p.ArtistWebGeneration); err != nil {
+					return err
+				}
+				return ErrStopped
+			}
+			if calls+n > callLimit {
 				return ErrItemLimit
 			}
 			if n > 0 {
@@ -675,6 +704,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 					return err
 				}
 				calls += n
+				runCalls -= n
 			}
 			return nil
 		}
@@ -697,8 +727,11 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		reason = "provider_error"
 	}
 	now := s.options.Now()
-	if kind == ArtistWeb && artistAtLimit(calls, tokens) {
+	if kind.Web() && itemAtLimit() {
 		reason = "item_limit"
+	} else if kind == DescriptionModel && reason == "item_limit" && runTokens < tokenLimit-tokens {
+		reason = "curation_stopped"
+		err = errors.Join(err, s.writer.StopDescriptionAtLimit(context.WithoutCancel(ctx), *p.ArtistWebGeneration))
 	}
 	if !providerReported.Load() && reason == "provider_error" && failure == nil {
 		s.pauseProvider(-1)
@@ -724,7 +757,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 				finishErr = s.release(cleanup, conversation, false, nil)
 			} else if err == nil && budgetRetryAt != nil {
 				finishErr = s.release(cleanup, conversation, false, budgetRetryAt)
-			} else if err == nil && kind == ArtistWeb && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
+			} else if err == nil && kind.Web() && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
 				// 最后一个回答可能已经提交候选，只处置仍属于本次领取的项。
 				current, readErr := s.writer.PendingItem(cleanup, p.ID)
 				finishErr = readErr

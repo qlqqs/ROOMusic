@@ -225,6 +225,9 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		}
 		conversation, itemID, model = run.ConversationID, run.PendingItemID, run.Model
 		source.Kind, source.BasisText = "model", i18n.Tf("艺人身份待定项 %s", "Pending artist identity item %s", itemID)
+		if run.TaskKind == "description_model" {
+			source.BasisText = i18n.Tf("艺人介绍待定项 %s", "Pending artist description item %s", itemID)
+		}
 	case validMB:
 		source.BasisText = i18n.Tf("MusicBrainz 艺人 %s", "MusicBrainz artist %s", link.ExternalID)
 	case validWD:
@@ -257,7 +260,11 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		}
 		if itemID != "" {
 			run, _ := ModelRunFrom(ctx)
-			if err := checkClaimedTarget(ctx, tx, run, r.artistID, "artist_id", "artist_identity"); err != nil {
+			kind := "artist_identity"
+			if run.TaskKind == "description_model" && r.kind.field == "bio" {
+				kind = "artist_description"
+			}
+			if err := checkClaimedTarget(ctx, tx, run, r.artistID, "artist_id", kind); err != nil {
 				return operations.Outcome{}, err
 			}
 		}
@@ -267,13 +274,13 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		}
 		var valid, occupied, suppressed bool
 		err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT
-		    CASE WHEN $2='' THEN NOT EXISTS (SELECT FROM media_links) AND
+		    CASE WHEN $2='' THEN ($8 OR NOT EXISTS (SELECT FROM media_links)) AND
 		         ($7='' OR $7=(SELECT COALESCE(p.effective_display_name,a.initial_name) FROM artists a LEFT JOIN artist_profiles p ON p.artist_id=a.id WHERE a.id=$1))
 		         ELSE EXISTS (SELECT FROM media_links WHERE source=$2 AND external_id=$3) END,
 		    EXISTS (SELECT FROM family JOIN (`+rowsSQL+`) m USING(artist_id) WHERE `+catalog.MediaRankSQL+` >= $6),
 		    EXISTS (SELECT FROM family JOIN curation_suppressions s ON s.target_id=family.artist_id
 		        WHERE s.target_type='artist' AND s.subject=$4 AND s.value_hash=$5)`,
-			r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.MediaRank(r.value.Source), r.value.Name).Scan(&valid, &occupied, &suppressed)
+			r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.MediaRank(r.value.Source), r.value.Name, descriptionWrite(ctx)).Scan(&valid, &occupied, &suppressed)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -296,6 +303,11 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		after := map[string]any{r.kind.field: r.value}
 		if len(replaced) > 0 {
 			after["replaced"] = replaced
+		}
+		if descriptionWrite(ctx) {
+			if err := ResolvePendingItem(ctx, tx, itemID, conversation, "applied"); err != nil {
+				return operations.Outcome{}, err
+			}
 		}
 		if model != "" {
 			after["model"] = model

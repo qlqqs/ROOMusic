@@ -34,7 +34,7 @@ func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sourc
 	}
 	available := func(ctx context.Context, c tool.Caller) bool { return c.Source == tool.SourceCuration }
 	return []tool.Definition{
-		a.localCleanupTool(available),
+		a.localCleanupTool(available), a.descriptionTool(available),
 		{Name: "submit_judge", Description: "提交识别判断", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available, Input: json.RawMessage(`{"type":"object","properties":{"item_id":{"type":"string"},"decision":{"type":"string"},"selected_id":{"type":"string"},"groups":{"type":"array","items":{"type":"object"}},"reason":{"type":"string"}},"required":["item_id","decision"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.submitJudge},
 		a.backgroundMergeReleases(),
 		a.rejudgeTool(available), a.verificationTool(available), a.identityTool(available),
@@ -80,7 +80,7 @@ func (a adapter) claimed(ctx context.Context, c tool.Caller) (*curation.ModelRun
 		if err != nil {
 			return nil, nil, err
 		}
-		if p.ArtistWebGeneration != nil && p.ConversationID == run.ConversationID && curation.SuggestionRecorded(p) {
+		if p.Kind == "artist_identity" && p.ArtistWebGeneration != nil && p.ConversationID == run.ConversationID && curation.SuggestionRecorded(p) {
 			items = []curation.PendingItem{p}
 		}
 	}
@@ -248,7 +248,10 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 	if in.Verdict == "keep" {
 		status = "kept"
 		err = a.writer.FinishKept(ctx, item, run.ConversationID, in.Reason)
-	} else if item.ArtistWebGeneration != nil && run.Abandon != nil {
+	} else if item.IsDescription() {
+		status = "shelved"
+		err = a.writer.ShelvePendingItem(ctx, item.ID, run.ConversationID, in.Reason)
+	} else if item.Kind == "artist_identity" && item.ArtistWebGeneration != nil && run.Abandon != nil {
 		err = run.Abandon(ctx, item.ID, in.Reason)
 	} else {
 		status, err = a.writer.ResolveUndetermined(ctx, item, run.ConversationID, in.Reason)

@@ -22,7 +22,7 @@ func (s *Store) BackgroundClaims(ctx context.Context, userID, conversationID str
 }
 
 // BackgroundPage 只核实指定项本轮实际取得的网页地址。已读正文可供审查重放。
-func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, itemID, url string) (bool, string, error) {
+func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, itemID, url string, description bool) (bool, string, error) {
 	detail, err := s.GetConversation(ctx, userID, conversationID)
 	if err != nil {
 		return false, "", err
@@ -38,8 +38,10 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 		if content.Role == provider.RoleUser {
 			return seen && content.BackgroundItemID == itemID, text, nil
 		}
-		for _, citation := range content.Citations {
-			seen = seen || citation.URL == url
+		if !description {
+			for _, citation := range content.Citations {
+				seen = seen || citation.URL == url
+			}
 		}
 		for _, search := range content.Searches {
 			for _, result := range search.Results {
@@ -66,6 +68,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 				}
 				if out.URL == url && text == "" {
 					text = out.Text
+					seen = seen || description
 				}
 			}
 		}

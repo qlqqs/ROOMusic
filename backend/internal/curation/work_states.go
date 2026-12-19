@@ -216,7 +216,7 @@ func ResolvePendingItems(ctx context.Context, q Execer, targetID, kind, resoluti
 	if kind == "artist_identity" {
 		_, err := q.ExecContext(ctx, `WITH closed AS (
  UPDATE curation_pending_items SET status='resolved',resolution=$2,resolved_at=now(),updated_at=now(),next_attempt_at=NULL
- WHERE target_type='artist' AND artist_id=$1 AND status<>'resolved' RETURNING id
+ WHERE target_type='artist' AND kind='artist_identity' AND artist_id=$1 AND status<>'resolved' RETURNING id
  ) UPDATE curation_model_exceptions SET status='superseded',decided_at=now(),decided_by=NULL
  WHERE pending_item_id IN (SELECT id FROM closed) AND status='open'`, targetID, resolution)
 		return err

@@ -12,7 +12,8 @@ const QueueRankSQL = `CASE WHEN s.manual_requested_at=s.redo_requested_at THEN 5
  WHEN r.queue_has_id THEN 2 WHEN r.queue_class IN ('has_gaps','insufficient') THEN 3 ELSE 4 END`
 
 // SQL 分类与调度器的模型任务一一对应。
-const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.artist_web_generation IS NOT NULL THEN 'artist_web' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify'
+const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.kind='artist_identity' AND p.artist_web_generation IS NOT NULL THEN 'artist_web'
+ WHEN p.kind IN ` + descriptionKinds + ` THEN 'description_model' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify'
  WHEN p.kind IN ('release_match','recording_match') THEN 'select' END`
 
 const modelQueueFromSQL = ` FROM curation_pending_items p
@@ -26,7 +27,11 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
  AND (p.kind<>'local_cleanup' OR NOT EXISTS(
  SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id)
  WHERE NOT EXISTS(SELECT FROM curation_stable_releases s WHERE s.id=m.id::uuid)))
- AND (CASE WHEN p.kind='rejudge' THEN true WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
+ AND (CASE WHEN p.kind='rejudge' THEN true WHEN p.kind IN ` + descriptionKinds + ` THEN EXISTS(
+ SELECT FROM curation_description_model_queue q WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended
+ AND NOT EXISTS(SELECT FROM curation_pending_items active WHERE active.artist_web_generation=q.generation
+ AND active.kind IN ` + descriptionKinds + ` AND active.status='in_progress'))
+ WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
  WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended) ELSE COALESCE(p.target_id,work.queue_release_id) IS NULL OR EXISTS (SELECT FROM curation_stable_releases stable
  WHERE stable.id=COALESCE(p.target_id,work.queue_release_id)) END)`
 
@@ -72,7 +77,7 @@ func (w *Writer) BeforeModelKind(ctx context.Context, actor string, now time.Tim
 	if err != nil {
 		return ModelItemCheckpoint{}, err
 	}
-	if kind == "artist_web" {
+	if kind == "artist_web" || kind == "description_model" {
 		return w.CheckDailyBudget(ctx, now, settings.DailyTokenLimit)
 	}
 	if !settings.Active || settings.EnabledBy.ID != actor {

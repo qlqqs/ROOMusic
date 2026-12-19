@@ -117,15 +117,25 @@ func checkWrite(ctx context.Context, tx *sql.Tx, spec operations.Spec, confirmed
 	return nil
 }
 
+func descriptionWrite(ctx context.Context) bool {
+	run, ok := ModelRunFrom(ctx)
+	return ok && run.TaskKind == "description_model"
+}
+
 func checkClaimedTarget(ctx context.Context, tx *sql.Tx, run *ModelRun, targetID, column, kind string) error {
 	var current PendingItem
 	predicate := column + "=$2"
 	if run.TaskKind == "local" && column == "target_id" {
 		predicate = "(" + predicate + " OR (kind='local_cleanup' AND (evidence->'release_ids') ? $2::uuid::text))"
 	}
+	args := []any{run.PendingItemID, targetID, run.ConversationID, kind}
+	if kind == "artist_description" || kind == "release_description" {
+		predicate += " AND artist_web_actor=$5"
+		args = append(args, run.ActorID)
+	}
 	err := tx.QueryRowContext(ctx, `SELECT input_digest,COALESCE(identity_digest,'') FROM curation_pending_items
  WHERE id=$1 AND `+predicate+` AND conversation_id=$3 AND status='in_progress' AND ($4='' OR kind=$4) FOR SHARE`,
-		run.PendingItemID, targetID, run.ConversationID, kind).Scan(&current.InputDigest, &current.IdentityDigest)
+		args...).Scan(&current.InputDigest, &current.IdentityDigest)
 	if err == sql.ErrNoRows {
 		return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
 	}

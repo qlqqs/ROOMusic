@@ -346,7 +346,7 @@ func (r *ExceptionResolver) acceptArtistIdentity(ctx context.Context, e curation
 	if item.Kind != "artist_identity" || !curation.SuggestionRecorded(item) || !strings.EqualFold(in.ItemID, item.ID) {
 		return staleException()
 	}
-	if item.ArtistWebGeneration != nil {
+	if item.Kind == "artist_identity" && item.ArtistWebGeneration != nil {
 		ctx = curation.WithArtistWebActor(ctx, actor)
 	}
 	plan, err := r.matcher.PlanArtistIdentity(ctx, item, in.Source, in.ExternalID)
@@ -498,7 +498,7 @@ func (r *ExceptionResolver) Decline(ctx context.Context, id, actor string) (cura
 		if err = curation.SuppressExternalLink(ctx, tx, "artist", item.ArtistID, in.Source, externalID, "", actor); err != nil {
 			return e, err
 		}
-		if item.ArtistWebGeneration != nil {
+		if item.Kind == "artist_identity" && item.ArtistWebGeneration != nil {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution='no_result' WHERE id=$1 AND NOT EXISTS(SELECT FROM curation_model_exceptions WHERE pending_item_id=$1 AND status IN ('open','accepting','accepted'))`, item.ID)
 			if err != nil {
 				return e, err

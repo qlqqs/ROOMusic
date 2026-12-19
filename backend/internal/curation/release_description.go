@@ -79,13 +79,6 @@ func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescripti
 			if err = checkClaimedTarget(ctx, tx, run, id, "target_id", "release_description"); err != nil {
 				return operations.Outcome{}, err
 			}
-			var claimed bool
-			if err = tx.QueryRowContext(ctx, "SELECT artist_web_actor IS NOT DISTINCT FROM $2 FROM curation_pending_items WHERE id=$1", run.PendingItemID, run.ActorID).Scan(&claimed); err != nil {
-				return operations.Outcome{}, err
-			}
-			if !claimed {
-				return operations.Outcome{}, operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行。", "This pending item is outside this run."))
-			}
 		} else {
 			current, err := catalog.CurrentReleaseGroupMBID(ctx, tx, id)
 			if err != nil {
@@ -124,6 +117,11 @@ func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescripti
 			after["replaced"] = replaced
 		}
 		if conversation != "" {
+			if descriptionWrite(ctx) {
+				if err := ResolvePendingItem(ctx, tx, run.PendingItemID, conversation, "applied"); err != nil {
+					return operations.Outcome{}, err
+				}
+			}
 			after["model"] = run.Model
 		}
 		out, err := externalOutcome(ctx, release, map[string]any{"description": nil}, after)
