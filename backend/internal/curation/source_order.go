@@ -13,15 +13,16 @@ import (
 )
 
 var orderCapabilities = []sources.Capability{
-	sources.Identification, sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup,
+	sources.Identification, sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.ReleaseDescriptionLookup,
 }
 
 var builtinOrder = map[sources.Capability][]string{
-	sources.Identification:    {"musicbrainz"},
-	sources.CoverArt:          {"coverartarchive"},
-	sources.LyricsLookup:      {"lrclib"},
-	sources.ArtistImageLookup: {"fanarttv", "theaudiodb", "commons"},
-	sources.ArtistBioLookup:   {"wikipedia", "theaudiodb"},
+	sources.Identification:           {"musicbrainz"},
+	sources.CoverArt:                 {"coverartarchive"},
+	sources.LyricsLookup:             {"lrclib"},
+	sources.ArtistImageLookup:        {"fanarttv", "theaudiodb", "commons"},
+	sources.ReleaseDescriptionLookup: {"wikipedia", "theaudiodb"},
+	sources.ArtistBioLookup:          {"wikipedia", "theaudiodb"},
 }
 
 type OrderedSource struct {

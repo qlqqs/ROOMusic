@@ -396,7 +396,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		assembly.program.Fingerprints = programFingerprints{playback.NewFingerprints(database, settings.ReservedLibraryPaths(), assembly.fingerprinter, logger)}
 	}
 	sourceGate = curation.NewSources(database,
-		curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: matchMusic, Recordings: matchMusic, Artists: matchMusic, ArtistLinks: music},
+		curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: matchMusic, Recordings: matchMusic, Artists: matchMusic, ArtistLinks: music, ReleaseLinks: music},
 		curation.SourceRegistration{Declaration: coverartarchive.Declaration(), Covers: covers},
 		curation.SourceRegistration{Declaration: lrclib.Declaration(), Lyrics: lyrics},
 		curation.SourceRegistration{
@@ -412,11 +412,11 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 				}
 			},
 		},
-		curation.SourceRegistration{Declaration: wikidata.Declaration(), ArtistLinks: data, WikidataArtists: data},
+		curation.SourceRegistration{Declaration: wikidata.Declaration(), ArtistLinks: data, ReleaseLinks: data, WikidataArtists: data},
 		curation.SourceRegistration{Declaration: commons.Declaration(), ArtistImages: commonsImages},
-		curation.SourceRegistration{Declaration: wikipedia.Declaration(), ArtistBios: wiki},
+		curation.SourceRegistration{Declaration: wikipedia.Declaration(), ArtistBios: wiki, ReleaseDescriptions: wiki},
 		curation.SourceRegistration{Declaration: fanarttv.Declaration(), ArtistImages: fanart},
-		curation.SourceRegistration{Declaration: theaudiodb.Declaration(), ArtistImages: audioDB, ArtistBios: audioDB},
+		curation.SourceRegistration{Declaration: theaudiodb.Declaration(), ArtistImages: audioDB, ArtistBios: audioDB, ReleaseDescriptions: audioDB},
 		curation.SourceRegistration{Declaration: sources.Declaration{ID: "web_search", Name: "网络搜索", Capabilities: []sources.Capability{sources.ArtistImageLookup, sources.ArtistBioLookup}, DefaultEnabled: true},
 			Requirements: func(ctx context.Context, tx *sql.Tx, enabler string) ([]curation.SourceRequirement, error) {
 				var modelReady, searchReady bool
@@ -499,6 +499,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		go insightService.Run(lifecycle)
 	}
 	operationKinds := []operations.Kind{curation.VerificationDecisionOperations{}, curation.MatchDismissalOperations{}, curation.CorrectionWithdrawalOperations{}, curation.CorrectionOperations{Writer: curationWriter}, curation.LocalGroupingOperations{Writer: curationWriter}, curation.ExternalLinkOperations(curationWriter), curation.ExternalArtworkOperations(curationWriter), curation.ExternalLyricsOperations(curationWriter),
+		curation.ReleaseDescriptionOperations(curationWriter), curation.ReleaseManualDescriptionOperations(),
 		curation.ArtistImageOperations(curationWriter), curation.ArtistBioOperations(curationWriter),
 		curation.ArtistManualImageOperations(curationWriter), curation.ArtistManualBioOperations(curationWriter), curation.ArtistLinkOperations(curationWriter),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(curationWriter)),

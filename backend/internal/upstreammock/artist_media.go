@@ -66,6 +66,13 @@ func (s *Server) wikidata(r *http.Request, empty bool) response {
 	switch q.Get("action") {
 	case "query":
 		found := []object{}
+		if id, match := strings.CutPrefix(q.Get("srsearch"), "haswbstatement:P436="); match && !empty && q.Get("list") == "search" {
+			for _, g := range s.data.Groups {
+				if g.ID == id && g.Media != nil {
+					found = append(found, object{"ns": 0, "title": g.Media.QID})
+				}
+			}
+		}
 		prefix := "haswbstatement:P434="
 		if id, ok := strings.CutPrefix(q.Get("srsearch"), prefix); ok && !empty && q.Get("list") == "search" {
 			if m := s.data.artist(id).Media; m.QID != "" && !m.NoP434 {
@@ -75,6 +82,16 @@ func (s *Server) wikidata(r *http.Request, empty bool) response {
 		return ok(object{"query": object{"search": found}})
 	case "wbgetentities":
 		qid := q.Get("ids")
+		for _, g := range s.data.Groups {
+			if empty || g.Media == nil || qid != g.Media.QID {
+				continue
+			}
+			sites := object{}
+			for lang, p := range g.Media.Articles {
+				sites[lang+"wiki"] = object{"title": p.Title}
+			}
+			return ok(object{"entities": object{qid: object{"id": qid, "claims": object{"P436": wikidataClaim("string", g.ID)}, "sitelinks": sites}}})
+		}
 		for _, a := range s.data.Artists {
 			m := a.Media
 			if empty || m.QID == "" || m.QID != qid {
@@ -146,6 +163,14 @@ func (s *Server) commonsThumb(r *http.Request, empty bool) response {
 func (s *Server) wikipedia(r *http.Request, empty bool) response {
 	lang := r.PathValue("lang")
 	title := strings.ReplaceAll(r.PathValue("title"), "_", " ")
+	for _, g := range s.data.Groups {
+		if empty || g.Media == nil {
+			continue
+		}
+		if p, found := g.Media.Articles[lang]; found && p.Title == title {
+			return ok(object{"type": "standard", "title": title, "extract": p.Intro, "lang": lang, "wikibase_item": g.Media.QID})
+		}
+	}
 	for _, a := range s.data.Artists {
 		p, okPage := a.Media.Articles[lang]
 		if !empty && okPage && p.Title == title {
@@ -177,6 +202,16 @@ func (s *Server) fanartImage(r *http.Request, empty bool) response {
 		}
 	}
 	return missing()
+}
+
+func (s *Server) audioDBAlbum(r *http.Request, empty bool) response {
+	for _, g := range s.data.Groups {
+		if !empty && g.Media != nil && g.ID == r.URL.Query().Get("i") {
+			m := g.Media
+			return ok(object{"album": []object{{"idAlbum": m.AudioDBID, "strMusicBrainzID": g.ID, "strDescriptionCN": m.BiographyCN, "strDescription": m.BiographyEN}}})
+		}
+	}
+	return ok(object{"album": nil})
 }
 
 func (s *Server) audioDB(r *http.Request, empty bool) response {

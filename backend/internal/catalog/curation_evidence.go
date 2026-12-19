@@ -119,18 +119,32 @@ type VersionClues struct {
 	Region  string `json:"region,omitempty"`
 }
 
+type DescriptionEvidence struct {
+	Manual                       bool
+	Source, BasisSource, BasisID string
+}
+
+func (d DescriptionEvidence) Rank() int {
+	if d.Manual {
+		return MediaRank("manual")
+	}
+	return MediaRank(d.Source)
+}
+
 type CurationEvidence struct {
-	PluginAlbums                         []PluginAlbumMedia `json:"-"`
-	ModelVersionClues                    VersionClues       `json:"model_version_clues,omitzero"`
-	MatchOperationID                     string             `json:"-"`
-	LocalAliases                         map[string]string  `json:"local_aliases,omitempty"`
-	PathCorrections                      map[string]bool    `json:"path_corrections,omitempty"`
-	AutomaticTitle, AutomaticAlbumArtist string             `json:"-"`
-	Country, ScanMediaType               string             `json:"-"`
-	FileDigest                           string             `json:"-"`
-	Legacy                               LegacyCandidates   `json:"-"`
-	LocalTitle                           string             `json:"local_title,omitempty"`
-	LocalArtist                          string             `json:"local_artist,omitempty"`
+	Description                          DescriptionEvidence `json:"-"`
+	DescriptionProviders                 string              `json:"-"`
+	PluginAlbums                         []PluginAlbumMedia  `json:"-"`
+	ModelVersionClues                    VersionClues        `json:"model_version_clues,omitzero"`
+	MatchOperationID                     string              `json:"-"`
+	LocalAliases                         map[string]string   `json:"local_aliases,omitempty"`
+	PathCorrections                      map[string]bool     `json:"path_corrections,omitempty"`
+	AutomaticTitle, AutomaticAlbumArtist string              `json:"-"`
+	Country, ScanMediaType               string              `json:"-"`
+	FileDigest                           string              `json:"-"`
+	Legacy                               LegacyCandidates    `json:"-"`
+	LocalTitle                           string              `json:"local_title,omitempty"`
+	LocalArtist                          string              `json:"local_artist,omitempty"`
 	// 保存写入时复核的原始扫描依据。
 	FieldInputs map[string]json.RawMessage `json:"-"`
 	// 由整理写入方在受治理事务中复核。
@@ -297,7 +311,7 @@ var curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(r
  COALESCE((SELECT candidates FROM release_field_decisions
      WHERE release_id=releases.id AND field_key='barcode' AND rule_id='per_disc_mcn_v1'),'[]'::jsonb),
  COALESCE((SELECT jsonb_agg(position ORDER BY position,id) FROM media WHERE release_id=releases.id),'[]'::jsonb),
- coalesce(jsonb_typeof(local.fields->'artwork')='object' AND NOT (local.fields->'artwork' @> '{"fallback":true}'),false),ea.storage_key,COALESCE(rl.external_id,''),COALESCE(rg.external_group_id,gm.external_id,''),COALESCE(gm.external_id,''),
+ coalesce(jsonb_typeof(local.fields->'artwork')='object' AND NOT (local.fields->'artwork' @> '{"fallback":true}'),false),ea.storage_key,md.release_id IS NOT NULL,COALESCE(ed.source,''),COALESCE(ed.basis_source,''),COALESCE(ed.basis_id,''),COALESCE(rl.external_id,''),COALESCE(rg.external_group_id,gm.external_id,''),COALESCE(gm.external_id,''),
  COALESCE(rl.operation_id::text,gm.operation_id::text,''), COALESCE(gl.external_id,''),
  COALESCE((SELECT COALESCE(NULLIF(o.origin->>'source',''),'rest') FROM operations o
     WHERE o.operation_type='release_group_change' AND o.target_type='release' AND o.target_id=releases.id
@@ -322,6 +336,8 @@ var curationHeaderSQL = `SELECT releases.id::text,curation_release_file_digest(r
     ) raw ON true
  ) local ON true
  LEFT JOIN release_external_artworks ea ON ea.release_id=releases.id
+ LEFT JOIN release_external_descriptions ed ON ed.release_id=releases.id
+ LEFT JOIN release_manual_descriptions md ON md.release_id=releases.id
  LEFT JOIN external_links gl ON gl.source='musicbrainz' AND gl.object_type='release_group' AND gl.object_id=releases.group_id` +
 	curationReleaseLinkJoin + ` WHERE releases.id=ANY($1::uuid[]) AND ` + releasesql.ReleaseVisiblePredicate
 
@@ -338,7 +354,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		var scanInputs, values, corrected, automatic, decisions, media, versionTerms []byte
 		var artworkKey sql.NullString
 		if err := rows.Scan(&e.ID, &e.FileDigest, &e.GroupID, &e.CandidateKind, &e.Artist, &e.ScanMediaType, &versionTerms, &values, &corrected, &scanInputs,
-			&automatic, &modelVersionClues, &aliases, &replaceable, &decisions, &barcodeCandidates, &media, &e.LocalArtwork, &artworkKey, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
+			&automatic, &modelVersionClues, &aliases, &replaceable, &decisions, &barcodeCandidates, &media, &e.LocalArtwork, &artworkKey, &e.Description.Manual, &e.Description.Source, &e.Description.BasisSource, &e.Description.BasisID, &e.ExternalID, &e.ExternalGroupID, &e.ReleaseGroupMatchID,
 			&e.MatchOperationID, &e.GroupExternalID, &e.GroupChangeSource, &e.YearUncertain); err != nil {
 			return nil, err
 		}

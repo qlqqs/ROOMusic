@@ -13,7 +13,24 @@ func (c *Client) ArtistLinks(ctx context.Context, links sources.ArtistLinks) (so
 	if err != nil {
 		return links, err
 	}
-	for _, rel := range entity.Relations {
+	found := urlRelLinks(entity.Relations, sources.ReleaseLinks{WikidataID: links.WikidataID, WikipediaZH: links.WikipediaZH, WikipediaEN: links.WikipediaEN})
+	links.WikidataID, links.WikipediaZH, links.WikipediaEN = found.WikidataID, found.WikipediaZH, found.WikipediaEN
+	return links, nil
+}
+
+func (c *Client) ReleaseLinks(ctx context.Context, links sources.ReleaseLinks) (sources.ReleaseLinks, error) {
+	entity, err := c.Lookup(ctx, "release-group", links.ReleaseGroupMBID, []string{"url-rels"})
+	if err != nil {
+		return links, err
+	}
+	if !strings.EqualFold(entity.ID, links.ReleaseGroupMBID) {
+		return links, sources.ErrNotFound
+	}
+	return urlRelLinks(entity.Relations, links), nil
+}
+
+func urlRelLinks(rels []Relation, links sources.ReleaseLinks) sources.ReleaseLinks {
+	for _, rel := range rels {
 		u, err := url.Parse(rel.URL.Resource)
 		if err != nil {
 			continue
@@ -37,5 +54,5 @@ func (c *Client) ArtistLinks(ctx context.Context, links sources.ArtistLinks) (so
 			}
 		}
 	}
-	return links, nil
+	return links
 }

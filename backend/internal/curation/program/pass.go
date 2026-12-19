@@ -18,8 +18,9 @@ import (
 const pageSize = 100
 
 type pageStates struct {
-	releases, artworks, lyrics map[string]curation.WorkState
-	fingerprintAvailable       bool
+	providers                                descriptionProviders
+	releases, artworks, lyrics, descriptions map[string]curation.WorkState
+	fingerprintAvailable                     bool
 }
 
 func (w *Worker) walk(ctx context.Context, lyrics bool, _ func() error, _ bool) error {
@@ -37,6 +38,8 @@ func subjectDigest(subject string, e catalog.CurationEvidence, id string) string
 		return ReleaseDigest(e)
 	case "artwork":
 		return ArtworkDigest(e)
+	case "album_description":
+		return descriptionDigest(e)
 	default:
 		for _, t := range e.Tracks {
 			if t.ID == id {
@@ -124,6 +127,8 @@ func subjectSource(subject string) string {
 	switch subject {
 	case "artwork":
 		return "coverartarchive"
+	case "album_description":
+		return ""
 	case "lyrics":
 		return "lrclib"
 	default:
@@ -163,6 +168,8 @@ func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEviden
 	switch u.subject {
 	case "artwork":
 		out.status, err = w.applyArtwork(ctx, u, e)
+	case "album_description":
+		out.status, err = w.applyDescription(ctx, u, e, u.descriptions)
 	case "lyrics":
 		for _, t := range e.Tracks {
 			if t.ID == u.id {
@@ -207,6 +214,14 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		}
 	case "artwork":
 		state = states.artworks[id]
+	case "album_description":
+		state = states.descriptions[id]
+		providers, err := w.descriptionProviders(ctx)
+		if err != nil {
+			return err
+		}
+		states.providers = providers
+		e.DescriptionProviders = providers.digest
 	case "lyrics":
 		state = states.lyrics[id]
 	}
@@ -269,6 +284,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		return err
 	}
 	u := unit{w: w, subject: subject, id: id, ruleVersion: version, generation: state.Generation + 1, releaseID: e.ID, inputDigest: digest, releaseState: states.releases[e.ID]}
+	u.descriptions = states.providers
 	u.offline = offline != nil
 	u.programOnly = subject == "release" && (state.ManualRequestedAt != nil || state.Status == "try_later" && review.Manual)
 	review.Manual = u.programOnly
@@ -307,8 +323,10 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		return err
 	}
 	// 出站期间或过滤写入时也可能失去权限，保存结论或退避前再次核对。
-	if err := w.sources.Check(ctx, u.source()); err != nil {
-		return err
+	if u.source() != "" {
+		if err := w.sources.Check(ctx, u.source()); err != nil {
+			return err
+		}
 	}
 	if err := w.ready(ctx); err != nil {
 		return err
@@ -377,8 +395,10 @@ func (w *Worker) saveConclusion(ctx context.Context, e *catalog.CurationEvidence
 		if err := w.ready(ctx); err != nil {
 			return err
 		}
-		if err := w.sources.Check(ctx, source); err != nil {
-			return err
+		if source != "" {
+			if err := w.sources.Check(ctx, source); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -402,6 +422,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	if !visible {
 		return errReleaseChanged
 	}
+	fresh.DescriptionProviders = e.DescriptionProviders
 	postDigest := subjectDigest(state.Subject, subjectEvidence(state.Subject, fresh, states.releases[e.ID]), state.TargetID)
 	if postDigest == "" {
 		return errReleaseChanged
@@ -507,7 +528,9 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 }
 
 func afterMedia(before, after catalog.CurationEvidence, subject, id string) catalog.CurationEvidence {
-	if subject == "artwork" {
+	if subject == "album_description" {
+		before.Description = after.Description
+	} else if subject == "artwork" {
 		before.ExternalArtwork, before.ArtworkFile = after.ExternalArtwork, after.ArtworkFile
 	} else {
 		before.Tracks = slices.Clone(before.Tracks)

@@ -36,7 +36,7 @@ type BatchProgress struct {
 	Operations int       `json:"operations"`
 }
 
-var ProgramQueueSubjects = [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"}
+var ProgramQueueSubjects = [...]string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description"}
 
 type QueueProgress struct {
 	InactiveReason              *string    `json:"inactive_reason,omitempty"`

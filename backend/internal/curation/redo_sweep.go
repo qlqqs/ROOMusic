@@ -93,6 +93,7 @@ func (r *RedoRunner) sweepFreshRedo(ctx context.Context, tx *sql.Tx, row *redoRo
 		"curation_correction_values", "curation_correction_scopes", "release_unscoped_model_values", "track_unscoped_model_values",
 		"release_external_values", "track_external_values", "release_corrections", "track_corrections",
 		"artist_assignment_overrides", "artist_name_bindings", "artist_manual_aliases", "artist_overrides",
+		"release_external_descriptions", "release_manual_descriptions",
 		"release_external_artworks", "track_external_lyrics", "artist_external_artworks", "artist_external_bios",
 		"artist_manual_artworks", "artist_manual_bios", "artwork_retained", "release_issue_reviews",
 		"local_model_groupings", "release_merges", "curation_album_type_groups", "curation_patrol_inputs", "curation_patrol_names",

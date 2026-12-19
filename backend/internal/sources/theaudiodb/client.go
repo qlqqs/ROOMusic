@@ -1,4 +1,4 @@
-// Package theaudiodb 按 MusicBrainz 艺人 ID 读取头像及中英文简介。
+// Package theaudiodb 按 MusicBrainz 编号读取艺人资料和专辑介绍。
 package theaudiodb
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 func Declaration() sources.Declaration {
-	return sources.Declaration{ID: "theaudiodb", Name: "TheAudioDB", Capabilities: []sources.Capability{sources.ArtistImageLookup, sources.ArtistBioLookup}, DefaultEnabled: true, MinInterval: 2 * time.Second, Keys: []string{"api_key"}}
+	return sources.Declaration{ID: "theaudiodb", Name: "TheAudioDB", Capabilities: []sources.Capability{sources.ArtistImageLookup, sources.ArtistBioLookup, sources.ReleaseDescriptionLookup}, DefaultEnabled: true, MinInterval: 2 * time.Second, Keys: []string{"api_key"}}
 }
 
 type Options = sources.Options
@@ -47,7 +47,9 @@ func (c *Client) prepare(ctx context.Context, u *url.URL) (map[string]string, er
 	if key == "" {
 		return nil, &sources.InvalidKeyError{Name: "api_key"}
 	}
-	path := strings.TrimSuffix(u.EscapedPath(), "/artist-mb.php") + "/" + url.PathEscape(key) + "/artist-mb.php"
+	path := u.EscapedPath()
+	i := strings.LastIndexByte(path, '/') + 1
+	path = path[:i] + url.PathEscape(key) + "/" + path[i:]
 	u.Path, _ = url.PathUnescape(path)
 	u.RawPath = path
 	return nil, nil
@@ -115,4 +117,39 @@ func (c *Client) ArtistBio(ctx context.Context, links sources.ArtistLinks, lang 
 		return sources.ArtistBio{}, sources.ErrNotFound
 	}
 	return sources.ArtistBio{ID: item.IDArtist, Attribution: item.attribution(), Text: text, Lang: lang}, nil
+}
+
+func (c *Client) ReleaseDescription(ctx context.Context, links sources.ReleaseLinks, lang string) (sources.ReleaseDescription, error) {
+	id := links.ReleaseGroupMBID
+	if !uuid.Valid(id) || (lang != "zh" && lang != "en") {
+		return sources.ReleaseDescription{}, sources.ErrInvalidQuery
+	}
+	address := c.baseURL + "/api/v1/json/album-mb.php?i=" + strings.ToLower(id)
+	var found sources.ReleaseDescription
+	err := c.requests.GetAuthenticatedJSON(ctx, address, c.prepare, "api_key", func(body []byte) (bool, bool) {
+		var result struct{ Album json.RawMessage }
+		if json.Unmarshal(body, &result) != nil || result.Album == nil {
+			return false, false
+		}
+		var list []struct{ IDAlbum, StrMusicBrainzID, StrDescriptionCN, StrDescription string }
+		if json.Unmarshal(result.Album, &list) != nil {
+			return false, false
+		}
+		for _, entry := range list {
+			if entry.IDAlbum == "" || !strings.EqualFold(entry.StrMusicBrainzID, id) {
+				continue
+			}
+			value := entry.StrDescription
+			if lang == "zh" {
+				value = entry.StrDescriptionCN
+			}
+			found = sources.ReleaseDescription{ID: entry.IDAlbum, Text: sources.BioText(value), Lang: lang, Attribution: sources.Attribution{Source: "theaudiodb", SourceURL: "https://www.theaudiodb.com/album/" + url.PathEscape(entry.IDAlbum)}}
+			break
+		}
+		return found.ID == "", true
+	})
+	if err == nil && found.Text == "" {
+		return sources.ReleaseDescription{}, sources.ErrNotFound
+	}
+	return found, err
 }

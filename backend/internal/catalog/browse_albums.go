@@ -158,3 +158,13 @@ func (s *Store) ListGenres(ctx context.Context) ([]GenreCount, error) {
 		return slices.Clone(library.genres), nil
 	})
 }
+
+// AlbumNotes 按代表版本顺序选有介绍的第一个可见版本，同一版本人工介绍优先。
+func (s *Store) AlbumNotes(ctx context.Context, groupID string) (string, error) {
+	var notes string
+	err := s.database.QueryRowContext(ctx, `SELECT COALESCE((SELECT m.text FROM `+releasesql.ReleaseSource+`
+ JOIN (`+ReleaseDescriptionRowsSQL+`) m ON m.release_id=releases.id
+ WHERE releases.group_id=$1 AND `+releasesql.ReleaseVisiblePredicate+`
+ ORDER BY `+releasesql.ReleaseGroupMemberOrder+`,`+MediaRankSQL+` DESC LIMIT 1),'')`, groupID).Scan(&notes)
+	return notes, err
+}

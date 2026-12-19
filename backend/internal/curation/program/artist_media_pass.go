@@ -95,8 +95,8 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 	SELECT p.canonical_id::text, COALESCE(profile.effective_display_name,a.initial_name),
 		to_jsonb(ARRAY(SELECT external_id FROM media_links l WHERE l.canonical_id=p.canonical_id AND l.source='musicbrainz' GROUP BY external_id ORDER BY external_id)),
 		to_jsonb(ARRAY(SELECT external_id FROM media_links l WHERE l.canonical_id=p.canonical_id AND l.source='wikidata' GROUP BY external_id ORDER BY external_id)),
-		COALESCE((SELECT max(`+catalog.ArtistMediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistImageRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
-		COALESCE((SELECT max(`+catalog.ArtistMediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistBioRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
+		COALESCE((SELECT max(`+catalog.MediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistImageRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
+		COALESCE((SELECT max(`+catalog.MediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistBioRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
 		to_jsonb(ARRAY(SELECT DISTINCT s.subject||':'||s.value_hash FROM family f JOIN curation_suppressions s ON s.target_id=f.artist_id
 			WHERE f.canonical_id=p.canonical_id AND s.target_type='artist' AND s.subject IN ('artist_image','artist_bio','external_link') ORDER BY 1)),
 		to_jsonb(ARRAY(SELECT DISTINCT name FROM (

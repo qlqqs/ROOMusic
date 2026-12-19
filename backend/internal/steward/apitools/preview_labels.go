@@ -60,7 +60,7 @@ var paramLabels = map[string]i18n.Text{
 }
 
 var enumLabels = map[string]map[string]i18n.Text{
-	"capability":   {"identification": i18n.T("识别", "Identification"), "cover_art": i18n.T("封面", "Cover art"), "lyrics": i18n.T("歌词", "Lyrics"), "artist_image": i18n.T("艺人图片", "Artist image"), "artist_bio": i18n.T("艺人简介", "Artist bio")},
+	"capability":   {"identification": i18n.T("识别", "Identification"), "cover_art": i18n.T("封面", "Cover art"), "lyrics": i18n.T("歌词", "Lyrics"), "artist_image": i18n.T("艺人图片", "Artist image"), "album_description": i18n.T("专辑介绍", "Album description"), "artist_bio": i18n.T("艺人简介", "Artist bio")},
 	"verdict":      {"same": i18n.T("同一身份", "Same identity"), "different": i18n.T("不同身份", "Different identity"), "keep": i18n.T("保留本地", "Keep local")},
 	"action":       {"review": i18n.T("标为已核对", "Mark as reviewed"), "unreview": i18n.T("取消核对", "Unmark as reviewed"), "join": i18n.T("加入专辑", "Join album"), "detach": i18n.T("分为独立专辑", "Split into a separate album")},
 	"codec":        {"mp3": i18n.T("MP3", "MP3"), "aac": i18n.T("AAC", "AAC"), "flac": i18n.T("FLAC", "FLAC"), "alac": i18n.T("ALAC", "ALAC")},

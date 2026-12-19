@@ -14,25 +14,27 @@ import (
 )
 
 type SourceRegistration struct {
-	FileIDKeys      []string
-	FileIDs         sources.FileIDFinder
-	DownloadImage   func(context.Context, string) ([]byte, error)
-	PluginHash      string
-	Declaration     sources.Declaration
-	Tracks          sources.TrackFinder
-	Albums          sources.AlbumFinder
-	Releases        sources.ReleaseFinder
-	Recordings      sources.RecordingFinder
-	Artists         sources.ArtistFinder
-	WikidataArtists sources.WikidataArtistFinder
-	ArtistLinks     sources.ArtistLinkFinder
-	ArtistImages    sources.ArtistImageFinder
-	ArtistBios      sources.ArtistBioFinder
-	Covers          sources.CoverFinder
-	Lyrics          sources.LyricsFinder
-	Fingerprints    sources.FingerprintFinder
-	Unavailable     func(context.Context, string) string
-	Requirements    func(context.Context, *sql.Tx, string) ([]SourceRequirement, error)
+	FileIDKeys          []string
+	FileIDs             sources.FileIDFinder
+	DownloadImage       func(context.Context, string) ([]byte, error)
+	PluginHash          string
+	Declaration         sources.Declaration
+	Tracks              sources.TrackFinder
+	Albums              sources.AlbumFinder
+	Releases            sources.ReleaseFinder
+	Recordings          sources.RecordingFinder
+	Artists             sources.ArtistFinder
+	WikidataArtists     sources.WikidataArtistFinder
+	ArtistLinks         sources.ArtistLinkFinder
+	ReleaseLinks        sources.ReleaseLinkFinder
+	ReleaseDescriptions sources.ReleaseDescriptionFinder
+	ArtistImages        sources.ArtistImageFinder
+	ArtistBios          sources.ArtistBioFinder
+	Covers              sources.CoverFinder
+	Lyrics              sources.LyricsFinder
+	Fingerprints        sources.FingerprintFinder
+	Unavailable         func(context.Context, string) string
+	Requirements        func(context.Context, *sql.Tx, string) ([]SourceRequirement, error)
 }
 
 type SourceRequirement struct {

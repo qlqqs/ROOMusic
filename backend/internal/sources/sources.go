@@ -12,19 +12,20 @@ import (
 type Capability string
 
 const (
-	Identification    Capability = "identification"
-	ReleaseLookup     Capability = "release_lookup"
-	RecordingLookup   Capability = "recording_lookup"
-	ArtistLookup      Capability = "artist_lookup"
-	CoverArt          Capability = "cover_art"
-	LyricsLookup      Capability = "lyrics"
-	FingerprintLookup Capability = "fingerprint_lookup"
-	ArtistImageLookup Capability = "artist_image"
-	ArtistBioLookup   Capability = "artist_bio"
-	TrackSearch       Capability = "track_search"
-	AlbumSearch       Capability = "album_search"
-	FileIDLookup      Capability = "file_id_lookup"
-	AlbumTracks       Capability = "album_tracks"
+	Identification           Capability = "identification"
+	ReleaseLookup            Capability = "release_lookup"
+	RecordingLookup          Capability = "recording_lookup"
+	ArtistLookup             Capability = "artist_lookup"
+	CoverArt                 Capability = "cover_art"
+	LyricsLookup             Capability = "lyrics"
+	FingerprintLookup        Capability = "fingerprint_lookup"
+	ArtistImageLookup        Capability = "artist_image"
+	ArtistBioLookup          Capability = "artist_bio"
+	ReleaseDescriptionLookup Capability = "album_description"
+	TrackSearch              Capability = "track_search"
+	AlbumSearch              Capability = "album_search"
+	FileIDLookup             Capability = "file_id_lookup"
+	AlbumTracks              Capability = "album_tracks"
 )
 
 type Declaration struct {

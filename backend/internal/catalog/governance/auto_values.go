@@ -150,6 +150,22 @@ func (r *LockedAutoRelease) RefreshWithdrawnLyrics(ctx context.Context, track st
 func (r *LockedAutoRelease) ID() string          { return r.id }
 func (r *LockedAutoRelease) EditRevision() int64 { return r.editRevision }
 
+func (r *LockedAutoRelease) CheckEdit(expected int64) error {
+	if expected < 1 || expected >= 9007199254740991 {
+		return operations.Invalid("invalid_input", i18n.T("发行版本号无效。", "Invalid release revision."))
+	}
+	if expected != r.editRevision {
+		return operations.Conflict("revision_conflict", i18n.T("发行已被修改，请刷新后重试。", "The release has changed. Refresh and try again."))
+	}
+	return nil
+}
+
+func (r *LockedAutoRelease) BumpEdit(ctx context.Context) (expected, result int64, err error) {
+	expected = r.editRevision
+	err = r.tx.QueryRowContext(ctx, "UPDATE releases SET edit_revision=edit_revision+1 WHERE id=$1::uuid RETURNING edit_revision", r.id).Scan(&r.editRevision)
+	return expected, r.editRevision, err
+}
+
 func (r *LockedAutoRelease) Bump(ctx context.Context) (expected, result int64, err error) {
 	expected = r.revision
 	err = r.tx.QueryRowContext(ctx, "UPDATE releases SET auto_revision=auto_revision+1 WHERE id=$1::uuid RETURNING auto_revision", r.id).Scan(&r.revision)

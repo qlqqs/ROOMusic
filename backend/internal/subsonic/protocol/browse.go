@@ -130,5 +130,6 @@ type ArtistInfo struct {
 }
 
 type AlbumInfo struct {
+	Notes         string `xml:"notes,omitempty" json:"notes,omitempty"`
 	MusicBrainzID string `xml:"musicBrainzId,omitempty" json:"musicBrainzId,omitempty"`
 }

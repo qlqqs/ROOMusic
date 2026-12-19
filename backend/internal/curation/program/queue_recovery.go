@@ -26,7 +26,10 @@ const releaseMediaBindings = `
  FROM p JOIN release_external_artworks x ON x.release_id=p.id WHERE p.subject='artwork'
  UNION ALL
  SELECT p.subject,p.id,p.subject,x.operation_id,x.source,'track_external_lyrics',''
- FROM p JOIN track_external_lyrics x ON x.track_id=p.id WHERE p.subject='lyrics'`
+ FROM p JOIN track_external_lyrics x ON x.track_id=p.id WHERE p.subject='lyrics'
+ UNION ALL
+ SELECT p.subject,p.id,'description',x.operation_id,x.source,'release_external_description',''
+ FROM p JOIN release_external_descriptions x ON x.release_id=p.id WHERE p.subject='album_description'`
 
 const artistMediaBindings = `
  SELECT p.subject,p.id,'image' step,x.operation_id,x.source,'artist_external_artwork' kind,x.storage_key file
@@ -77,7 +80,7 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 		switch t.subject {
 		case "artwork":
 			limit = 4
-		case "artist_media":
+		case "artist_media", "album_description":
 			// 图片和简介各有一次升代机会，只认当前可见层。
 			limit = 3
 			rank := item.bioRank
@@ -87,7 +90,7 @@ func (w *Worker) saveMediaProjection(ctx context.Context, tx *sql.Tx, projected 
 					continue
 				}
 			}
-			if rank != catalog.ArtistMediaRank(provider) || externalID == "" {
+			if rank != catalog.MediaRank(provider) || externalID == "" {
 				continue
 			}
 			step += "/" + provider + "/" + externalID

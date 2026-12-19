@@ -310,7 +310,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			switch item.Subject {
 			case "release", "plugin_release":
 				w.forgetEmptyQueues(subjects...)
-			case "fingerprint", "artist_media":
+			case "fingerprint", "artist_media", "album_description":
 				w.forgetEmptyQueues("release")
 			case "lyrics", "artwork":
 				w.forgetEmptyQueues("release", "fingerprint")
@@ -371,7 +371,7 @@ func (w *Worker) refreshItem(ctx context.Context, item queueItem) error {
 			err = w.refreshArtistQueue(ctx, item.TargetID)
 		case "fingerprint":
 			return nil
-		case "lyrics", "artwork":
+		case "lyrics", "artwork", "album_description":
 			err = w.refreshRelease(ctx, item.ReleaseID, true)
 		case "plugin_release":
 			err = w.refreshPluginRelease(ctx, item.ReleaseID)
@@ -393,7 +393,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		if item.Rank >= 4 {
 			priority = sources.QueueLocalComplete
 		}
-	} else if item.Subject == "artist_media" {
+	} else if item.Subject == "artist_media" || item.Subject == "album_description" {
 		priority = sources.QueueArtistMedia
 	}
 	ctx = w.policy.Context(ctx, priority, func(string) { w.recordQueueEvent(item.Subject, true) })
@@ -469,6 +469,8 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 		previous = m[item.TargetID].UpdatedAt
 		if item.Subject == "lyrics" {
 			states.lyrics = m
+		} else if item.Subject == "album_description" {
+			states.descriptions = m
 		} else {
 			states.artworks = m
 		}

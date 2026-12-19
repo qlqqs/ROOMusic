@@ -175,6 +175,9 @@ func (d dataset) artistEntity(a artist, inc includes) object {
 }
 func (d dataset) groupEntity(g group, inc includes) object {
 	row := object{"id": g.ID, "title": g.Title, "primary-type": g.Type, "first-release-date": g.Date, "secondary-types": g.SecondaryTypes}
+	if inc.has("url-rels") && g.Media != nil {
+		row["relations"] = g.Media.relations()
+	}
 	rels := []object{}
 	for _, r := range d.Releases {
 		if r.Group == g.ID {

@@ -51,7 +51,7 @@ func (in *mediaInput) validate() error {
 			pageCited = true
 		}
 	}
-	if err := curation.ValidateArtistMediaCitations(in.Citations); err != nil {
+	if err := curation.ValidateCitations(in.Citations); err != nil {
 		return err
 	}
 	if in.Image != nil {

@@ -86,6 +86,7 @@ type ReleaseCredit struct {
 }
 
 type ReleaseDetail struct {
+	Description *ReleaseDescription `json:"description"`
 	ReleaseDates
 	MusicBrainzNames []MatchName `json:"musicbrainz_names"`
 	ReleaseSummary

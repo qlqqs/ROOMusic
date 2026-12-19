@@ -51,7 +51,7 @@ func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
  ) SELECT `+linkColumns+` FROM changed WHERE id IS NOT NULL`, l.insertArgs()...))
 	if err == nil && prior != nil && (prior.Source == "musicbrainz" || pluginLinkSource(prior.Source)) && prior.ExternalID != l.ExternalID {
 		var changes governance.FieldChanges
-		err = withdrawLinkedFields(ctx, tx, *prior, &changes)
+		err = withdrawLinkedFields(ctx, tx, *prior, &changes, true)
 		if err == nil {
 			err = changes.Refresh(ctx, tx)
 		}
@@ -61,22 +61,27 @@ func PutLink(ctx context.Context, tx *sql.Tx, l Link) (*Link, error) {
 
 func RemoveLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string) (*Link, error) {
 	var changes governance.FieldChanges
-	prior, err := removeLink(ctx, tx, source, objectType, objectID, &changes)
+	prior, err := removeLink(ctx, tx, source, objectType, objectID, &changes, true)
 	if err == nil {
 		err = changes.Refresh(ctx, tx)
 	}
 	return prior, err
 }
 
-func removeLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string, changes *governance.FieldChanges) (*Link, error) {
+func removeLink(ctx context.Context, tx *sql.Tx, source, objectType, objectID string, changes *governance.FieldChanges, standalone bool) (*Link, error) {
 	prior, err := previousLink(tx.QueryRowContext(ctx, `DELETE FROM external_links WHERE source=$1 AND object_type=$2 AND object_id=$3 RETURNING `+linkColumns, source, objectType, objectID))
 	if err == nil && prior != nil && (source == "musicbrainz" || pluginLinkSource(source)) {
-		err = withdrawLinkedFields(ctx, tx, *prior, changes)
+		err = withdrawLinkedFields(ctx, tx, *prior, changes, standalone)
 	}
 	return prior, err
 }
 
-func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link, changes *governance.FieldChanges) error {
+func withdrawLinkedFields(ctx context.Context, tx *sql.Tx, link Link, changes *governance.FieldChanges, standalone bool) error {
+	if link.Source == "musicbrainz" && (link.ObjectType == "release" || link.ObjectType == "release_group_match") {
+		if err := withdrawStaleDescription(ctx, tx, link.ObjectID, standalone); err != nil {
+			return err
+		}
+	}
 	if link.ObjectType != "release" && link.ObjectType != "track" {
 		return nil
 	}

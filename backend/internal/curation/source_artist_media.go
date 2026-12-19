@@ -64,3 +64,25 @@ func (g guardedArtistMedia) ArtistBio(ctx context.Context, links sources.ArtistL
 		return g.registration.ArtistBios.ArtistBio(ctx, links, lang)
 	})
 }
+
+func (s *Sources) ReleaseLinks(ctx context.Context, provider string, links sources.ReleaseLinks) (sources.ReleaseLinks, error) {
+	r, ok := s.lookup(provider)
+	if !ok || r.ReleaseLinks == nil {
+		return links, sources.ErrNotFound
+	}
+	ctx, err := (guardedFinders{r, s}).background(ctx)
+	if err != nil {
+		return links, err
+	}
+	return r.ReleaseLinks.ReleaseLinks(ctx, links)
+}
+
+func (s *Sources) ReleaseDescription(ctx context.Context, provider string, links sources.ReleaseLinks, lang string) (sources.ReleaseDescription, error) {
+	r, ok := s.lookup(provider)
+	if !ok || r.ReleaseDescriptions == nil || !slices.Contains(r.Declaration.Capabilities, sources.ReleaseDescriptionLookup) {
+		return sources.ReleaseDescription{}, sources.ErrNotFound
+	}
+	return withSourceKeys(ctx, guardedFinders{r, s}, func(ctx context.Context) (sources.ReleaseDescription, error) {
+		return r.ReleaseDescriptions.ReleaseDescription(ctx, links, lang)
+	})
+}

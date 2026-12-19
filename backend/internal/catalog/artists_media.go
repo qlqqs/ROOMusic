@@ -51,15 +51,15 @@ const ArtistBioRowsSQL = `SELECT artist_id,operation_id,text,lang,'manual'::text
  NULL::text AS source_url,NULL::text AS license,NULL::text AS license_url, '[]'::jsonb AS citations FROM artist_manual_bios
  UNION ALL SELECT artist_id,operation_id,text,lang,source,source_url,license,license_url,citations FROM artist_external_bios`
 
-// ArtistMediaRankSQL 与 ArtistMediaRank 使用同一组来源等级，m 是资料行。
-const ArtistMediaRankSQL = `CASE WHEN m.source='manual' THEN 4 WHEN m.source='web_search' THEN 1 WHEN m.source LIKE 'plugin:%' THEN 2 ELSE 3 END`
+// MediaRankSQL 与 MediaRank 使用同一组来源等级，m 是资料行。
+const MediaRankSQL = `CASE WHEN m.source='manual' THEN 4 WHEN m.source='web_search' THEN 1 WHEN m.source LIKE 'plugin:%' THEN 2 ELSE 3 END`
 const (
 	ArtistMediaPluginRank   = 2
 	ArtistMediaLicensedRank = 3
 )
-const ArtistMediaDisplayOrder = ArtistMediaRankSQL + ` DESC, ` + ArtistMediaOrder
+const ArtistMediaDisplayOrder = MediaRankSQL + ` DESC, ` + ArtistMediaOrder
 
-func ArtistMediaRank(source string) int {
+func MediaRank(source string) int {
 	switch {
 	case source == "":
 		return 0

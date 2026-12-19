@@ -36,7 +36,7 @@ func ReleaseDigest(e catalog.CurationEvidence) string {
 	var markers []catalog.CurationSuppression
 	for _, marker := range e.Suppressions {
 		switch marker.Subject {
-		case "artwork", "artwork_source", "lyrics", "lyrics_source":
+		case "album_description", "artwork", "artwork_source", "lyrics", "lyrics_source":
 		default:
 			markers = append(markers, marker)
 		}

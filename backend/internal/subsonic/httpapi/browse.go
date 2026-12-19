@@ -214,7 +214,11 @@ func (h *Handlers) getAlbumInfo2(r *http.Request) protocol.Response {
 	if len(items) == 0 {
 		return browseFailure(errNotFound)
 	}
-	return protocol.Response{AlbumInfo: &protocol.AlbumInfo{MusicBrainzID: items[0].MusicBrainzID}}
+	notes, err := h.browse.Catalog.AlbumNotes(r.Context(), id)
+	if err != nil {
+		return browseFailure(err)
+	}
+	return protocol.Response{AlbumInfo: &protocol.AlbumInfo{Notes: notes, MusicBrainzID: items[0].MusicBrainzID}}
 }
 
 func (h *Handlers) infoID(r *http.Request, want string) (string, error) {

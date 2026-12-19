@@ -86,6 +86,7 @@ func New(opts Options) (*Server, error) {
 	s.route("GET /fanarttv/v3/music/{id}", s.fanart)
 	s.route("GET /fanarttv/images/{image}", s.fanartImage)
 	s.route("GET /theaudiodb/api/v1/json/{key}/artist-mb.php", s.audioDB)
+	s.route("GET /theaudiodb/api/v1/json/{key}/album-mb.php", s.audioDBAlbum)
 	s.route("GET /theaudiodb/images/{image}", s.audioDBImage)
 	s.route("GET /theaudiodb/images/{image}/medium", s.audioDBImage)
 	s.route("GET /plugins/lyrics-demo/main/{kind}", s.pluginDemo)
@@ -237,7 +238,7 @@ func (s *Server) record(service string, r *http.Request) (Scenario, *requestReco
 	}
 	path := r.URL.Path
 	if service == "theaudiodb" && r.PathValue("key") != "" {
-		path = "/theaudiodb/api/v1/json/***/artist-mb.php"
+		path = "/theaudiodb/api/v1/json/***" + path[strings.LastIndexByte(path, '/'):]
 	}
 	rec := &requestRecord{Service: service, Method: r.Method, Path: path, Query: q}
 	s.mu.Lock()

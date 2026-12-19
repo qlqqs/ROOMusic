@@ -35,12 +35,14 @@ func queueCandidates(subjectPredicate string) string {
  OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)
  OR r.status='try_later' AND r.result->'retry'->>'source'='musicbrainz'
  OR r.redo_requested_at IS NULL AND (NOT r.needs_work OR r.status NOT IN ('pending','try_later')))
+ AND (work.subject<>'album_description' OR NOT ` + curation.ReleaseRecognitionPendingSQL + `)
  AND (work.subject<>'release' OR NOT EXISTS (SELECT FROM curation_work_states fp
  WHERE fp.subject='fingerprint' AND fp.needs_work AND fp.queue_release_id=r.target_id
  AND fp.generation=r.generation AND fp.input_digest=r.queue_identity
  AND EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=fp.target_id
  AND t.source_status='present' AND m.release_id=r.target_id))) dependencies_ready
  FROM curation_work_states work LEFT JOIN curation_work_states r ON r.subject='release' AND r.target_id=work.queue_release_id
+ CROSS JOIN LATERAL (SELECT r.target_id,r.needs_work,r.status) recognition
  CROSS JOIN LATERAL (SELECT work.subject,
      CASE WHEN work.subject='fingerprint' THEN r.manual_requested_at ELSE work.manual_requested_at END manual_requested_at,
      CASE WHEN work.subject='fingerprint' THEN r.redo_requested_at ELSE work.redo_requested_at END redo_requested_at,

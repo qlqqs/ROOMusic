@@ -13,6 +13,7 @@ import (
 var (
 	inboxPage       = i18n.T("待处理", "Inbox")
 	curationPage    = i18n.T("自动整理设置", "Automatic curation settings")
+	pageAlbum       = i18n.T("专辑", "Album")
 	artistsPage     = i18n.T("艺人", "Artists")
 	operationsPage  = i18n.T("操作记录", "Activity")
 	libraryPage     = i18n.T("曲库设置", "Library settings")
@@ -147,6 +148,8 @@ var Endpoints = []Endpoint{
 	endpoint("DELETE admin/curation/artist-web-search", "stop_artist_web_queue", i18n.T("停止艺人联网整理", "Stop online artist curation"), artistsPage, write).action(i18n.T("停止整理全部艺人", "Stop curation for all artists"), "stop"),
 	endpoint("GET artists/{id}/web-search", "get_artist_web_search", i18n.T("查看艺人联网整理状态", "View online artist curation status"), artistsPage, read),
 	endpoint("POST artists/{id}/web-search", "start_artist_web_search", i18n.T("启动指定艺人的联网整理", "Start online curation for this artist"), artistsPage, write).action(i18n.T("联网整理艺人", "Curate artist online"), "start").on("artist", "id"),
+	endpoint("PUT releases/{id}/description", "update_release_description", i18n.T("修改专辑介绍", "Edit album description"), pageAlbum, reversible, revision, required("text", text), required("lang", stringEnum(apicontract.ArtistBioLanguages()...))).action(i18n.T("修改专辑介绍", "Edit album description"), "edit").on("release", "id"),
+	endpoint("POST releases/{id}/description/reject", "reject_release_description", i18n.T("标记专辑介绍不对", "Reject album description"), pageAlbum, write, revision).action(i18n.T("标记专辑介绍不对", "Reject album description"), "reject").on("release", "id"),
 	endpoint("PUT artists/{id}/bio", "update_artist_bio", i18n.T("修改艺人简介", "Edit artist bio"), artistsPage, reversible, revision, required("text", text), required("lang", stringEnum(apicontract.ArtistBioLanguages()...))).action(i18n.T("修改艺人简介", "Edit artist bio"), "edit").on("artist", "id"),
 	endpoint("PUT artists/{id}/links", "update_artist_links", i18n.T("保存艺人来源链接", "Save artist source links"), artistsPage, reversible, revision, required("source", stringEnum(apicontract.ArtistLinkSources()...)), required("external_id", text)).action(i18n.T("关联艺人来源", "Link artist source"), "link").on("artist", "id"),
 	endpoint("POST artists/{id}/link-preview", "preview_artist_link", i18n.T("预览艺人来源链接", "Preview an artist source link"), artistsPage, read, required("url", text)),

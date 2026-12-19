@@ -110,6 +110,17 @@
   "groups": [
     {
       "id": "20000000-0000-4000-8000-000000000001",
+      "media": {
+        "qid": "Q910001",
+        "link_wikidata": true,
+        "articles": {
+          "zh": {"title": "潮线以北", "intro": "《潮线以北》是合成测试专辑。"},
+          "en": {"title": "North of the Tide", "intro": "North of the Tide is a synthetic album."}
+        },
+        "audiodb_id": "710001",
+        "biography_cn": "《潮线以北》是合成专辑。",
+        "biography_en": "North of the Tide is a test album."
+      },
       "title": "潮线以北",
       "primary-type": "Album",
       "first-release-date": "2021-05-14"

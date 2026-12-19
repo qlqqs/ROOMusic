@@ -13,7 +13,7 @@ import (
 )
 
 func Declaration() sources.Declaration {
-	return sources.Declaration{ID: "wikipedia", Name: "Wikipedia", Capabilities: []sources.Capability{sources.ArtistBioLookup}, DefaultEnabled: true, MinInterval: time.Second}
+	return sources.Declaration{ID: "wikipedia", Name: "Wikipedia", Capabilities: []sources.Capability{sources.ArtistBioLookup, sources.ReleaseDescriptionLookup}, DefaultEnabled: true, MinInterval: time.Second}
 }
 
 type Client struct {
@@ -33,11 +33,30 @@ func New(opts Options) *Client {
 func (c *Client) StartCacheCleanup(ctx context.Context) { c.zh.StartCacheCleanup(ctx) }
 
 func (c *Client) ArtistBio(ctx context.Context, links sources.ArtistLinks, lang string) (sources.ArtistBio, error) {
-	title, requests := links.WikipediaZH, c.zh
+	return c.summary(ctx, lang, articleTitle(lang, links.WikipediaZH, links.WikipediaEN), links.WikidataID)
+}
+
+func (c *Client) ReleaseDescription(ctx context.Context, links sources.ReleaseLinks, lang string) (sources.ReleaseDescription, error) {
+	return c.summary(ctx, lang, articleTitle(lang, links.WikipediaZH, links.WikipediaEN), links.WikidataID)
+}
+
+func articleTitle(lang, zh, en string) string {
+	if lang == "zh" {
+		return zh
+	}
+	return en
+}
+
+func normalizedTitle(title string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(title, "_", " ")), " ")
+}
+
+func (c *Client) summary(ctx context.Context, lang, title, expectQID string) (sources.ArtistBio, error) {
+	requests := c.zh
 	switch lang {
 	case "zh":
 	case "en":
-		title, requests = links.WikipediaEN, c.en
+		requests = c.en
 	default:
 		return sources.ArtistBio{}, sources.ErrInvalidQuery
 	}
@@ -53,17 +72,20 @@ func (c *Client) ArtistBio(ctx context.Context, links sources.ArtistLinks, lang 
 	var bio sources.ArtistBio
 	err := requests.GetJSON(ctx, address, func(body []byte) (bool, bool) {
 		var item struct {
-			Title       string
-			Type        string
-			Extract     *string
-			Lang        string
-			ContentURLs struct{ Desktop struct{ Page string } } `json:"content_urls"`
+			Title        string
+			WikibaseItem string `json:"wikibase_item"`
+			Type         string
+			Extract      *string
+			Lang         string
+			ContentURLs  struct{ Desktop struct{ Page string } } `json:"content_urls"`
 		}
 		if json.Unmarshal(body, &item) != nil || item.Extract == nil {
 			return false, false
 		}
 		text := sources.BioText(*item.Extract)
-		if text == "" || item.Type == "disambiguation" || (item.Lang != "" && item.Lang != lang) {
+		if text == "" || item.Type == "disambiguation" || item.Lang != lang ||
+			(expectQID != "" && item.WikibaseItem != expectQID) ||
+			(expectQID == "" && normalizedTitle(item.Title) != normalizedTitle(title)) {
 			return true, true
 		}
 		page := official + "/wiki/" + url.PathEscape(strings.ReplaceAll(cmp.Or(item.Title, title), " ", "_"))

@@ -140,6 +140,8 @@ func inactiveQueueSource(subject string, list []curation.SourceSettings) *curati
 		caps = []sources.Capability{sources.LyricsLookup}
 	case "artwork":
 		caps = []sources.Capability{sources.CoverArt, sources.AlbumTracks}
+	case "album_description":
+		caps = []sources.Capability{sources.ReleaseDescriptionLookup}
 	case "artist_media":
 		caps = []sources.Capability{sources.ArtistImageLookup, sources.ArtistBioLookup}
 	}

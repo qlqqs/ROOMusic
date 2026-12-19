@@ -253,18 +253,27 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 	}
 	if k.kind == operations.TypeTrackExternalLyrics {
 		err = release.RefreshWithdrawnLyrics(ctx, change.marker.targetID)
-	} else {
+	} else if k.kind == operations.TypeReleaseExternalArtwork {
 		err = governance.RefreshFieldLayers(ctx, tx, []string{release.ID()})
 	}
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	if err := change.marker.insert(ctx, tx, change.value, operationID); err != nil {
+	if k.kind == operations.TypeReleaseExternalDescription {
+		m := change.marker
+		err = insertSuppression(ctx, tx, m.targetType, m.targetID, m.subject, m.identityHash(), m.externalIdentity, operationID, operations.ActorID(ctx))
+	} else {
+		err = change.marker.insert(ctx, tx, change.value, operationID)
+	}
+	if err != nil {
 		return operations.Outcome{}, err
 	}
 	out, err := externalOutcome(ctx, release, original.After, change.emptyState)
 	if err != nil {
 		return operations.Outcome{}, err
+	}
+	if k.kind == operations.TypeReleaseExternalDescription {
+		out.Targets = descriptionTargets(release.ID())
 	}
 	out.ResponseRevision = release.EditRevision()
 	if change.storageKey != "" {

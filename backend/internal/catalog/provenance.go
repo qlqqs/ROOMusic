@@ -153,7 +153,11 @@ func (s *Store) LoadReleaseDetail(ctx context.Context, id string) (ReleaseDetail
 		if err != nil {
 			return ReleaseDetail{}, err
 		}
-		return ReleaseDetail{ReleaseDates: header.ReleaseDates, ReleaseSummary: summary, CandidateKind: header.CandidateKind, Genres: header.Genres,
+		description, err := snapshot.releaseDescription(ctx, id)
+		if err != nil {
+			return ReleaseDetail{}, err
+		}
+		return ReleaseDetail{Description: description, ReleaseDates: header.ReleaseDates, ReleaseSummary: summary, CandidateKind: header.CandidateKind, Genres: header.Genres,
 			CatalogNumber: header.CatalogNumber, Label: header.Label, Barcode: header.Barcode, Media: media, Credits: credits,
 			Revision: header.Revision, FieldLayers: header.FieldLayers, Provenance: provenance}, nil
 	})

@@ -25,11 +25,12 @@ type artist struct {
 	Media   artistMedia `json:"media"`
 }
 type group struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Type           string   `json:"primary-type"`
-	SecondaryTypes []string `json:"secondary-types,omitempty"`
-	Date           string   `json:"first-release-date"`
+	Media          *artistMedia `json:"media,omitempty"`
+	ID             string       `json:"id"`
+	Title          string       `json:"title"`
+	Type           string       `json:"primary-type"`
+	SecondaryTypes []string     `json:"secondary-types,omitempty"`
+	Date           string       `json:"first-release-date"`
 }
 type artistCredit struct{ Artist, JoinPhrase string }
 
@@ -139,6 +140,7 @@ func (d dataset) artist(id string) artist {
 func (d dataset) group(id string) group {
 	for _, v := range d.Groups {
 		if v.ID == id {
+			v.Media = nil
 			return v
 		}
 	}

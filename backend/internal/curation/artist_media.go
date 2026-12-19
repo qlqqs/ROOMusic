@@ -185,7 +185,7 @@ func (v artistMediaValue) citationJSON() json.RawMessage {
 	return b
 }
 
-func ValidateArtistMediaCitations(citations []catalog.Citation) error {
+func ValidateCitations(citations []catalog.Citation) error {
 	if len(citations) < 1 || len(citations) > 5 {
 		return operations.Invalid("invalid_input", i18n.T("网络搜索资料需要一至五个引用网页", "Details from web search require one to five cited web pages"))
 	}
@@ -216,7 +216,7 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		if link != (ArtistMediaLink{}) {
 			return ExternalApplied{}, operations.Invalid("invalid_input", i18n.T("网络搜索资料依据须为已领取的艺人待定项", "Evidence for details from web search must come from a claimed pending artist item"))
 		}
-		if err := ValidateArtistMediaCitations(r.value.Citations); err != nil {
+		if err := ValidateCitations(r.value.Citations); err != nil {
 			return ExternalApplied{}, err
 		}
 		run, ok := ModelRunFrom(ctx)
@@ -270,10 +270,10 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 		    CASE WHEN $2='' THEN NOT EXISTS (SELECT FROM media_links) AND
 		         ($7='' OR $7=(SELECT COALESCE(p.effective_display_name,a.initial_name) FROM artists a LEFT JOIN artist_profiles p ON p.artist_id=a.id WHERE a.id=$1))
 		         ELSE EXISTS (SELECT FROM media_links WHERE source=$2 AND external_id=$3) END,
-		    EXISTS (SELECT FROM family JOIN (`+rowsSQL+`) m USING(artist_id) WHERE `+catalog.ArtistMediaRankSQL+` >= $6),
+		    EXISTS (SELECT FROM family JOIN (`+rowsSQL+`) m USING(artist_id) WHERE `+catalog.MediaRankSQL+` >= $6),
 		    EXISTS (SELECT FROM family JOIN curation_suppressions s ON s.target_id=family.artist_id
 		        WHERE s.target_type='artist' AND s.subject=$4 AND s.value_hash=$5)`,
-			r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.ArtistMediaRank(r.value.Source), r.value.Name).Scan(&valid, &occupied, &suppressed)
+			r.artistID, link.Source, link.ExternalID, r.kind.subject, r.value.identityHash(), catalog.MediaRank(r.value.Source), r.value.Name).Scan(&valid, &occupied, &suppressed)
 		if err != nil {
 			return operations.Outcome{}, err
 		}
@@ -321,8 +321,8 @@ func (r artistMediaWrite) apply(ctx context.Context, insert func(context.Context
 func (r artistMediaWrite) removeLowerRank(ctx context.Context, tx *sql.Tx) ([]json.RawMessage, []string, error) {
 	rows, err := tx.QueryContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+`, removed AS (
 		DELETE FROM `+r.kind.table+` m USING artist_media_family f WHERE f.canonical_id=$1 AND f.artist_id=m.artist_id
-		AND `+catalog.ArtistMediaRankSQL+` < $2 RETURNING m.*
-	) SELECT to_jsonb(m), COALESCE(to_jsonb(m)->>'storage_key','') FROM removed m ORDER BY artist_id`, r.artistID, catalog.ArtistMediaRank(r.value.Source))
+		AND `+catalog.MediaRankSQL+` < $2 RETURNING m.*
+	) SELECT to_jsonb(m), COALESCE(to_jsonb(m)->>'storage_key','') FROM removed m ORDER BY artist_id`, r.artistID, catalog.MediaRank(r.value.Source))
 	if err != nil {
 		return nil, nil, err
 	}

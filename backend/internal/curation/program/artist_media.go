@@ -126,7 +126,7 @@ func (u *unit) writeArtist(ctx context.Context, provider, step string, apply fun
 func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
 	for _, id := range p.imageOrder {
 		f, ok := w.sources.ArtistImageFinder(id)
-		if !ok || !p.active[id] || catalog.ArtistMediaRank(id) <= e.ImageRank {
+		if !ok || !p.active[id] || catalog.MediaRank(id) <= e.ImageRank {
 			continue
 		}
 		for _, link := range links {
@@ -141,14 +141,14 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 					return w.writer.ApplyArtistImage(ctx, curation.ArtistImageRequest{ArtistID: e.ID, Link: basis, Name: name, Image: img, BatchID: batch, Key: key})
 				})
 				if filled {
-					return catalog.ArtistMediaRank(id), nil
+					return catalog.MediaRank(id), nil
 				}
 				// 图片字节可能损坏；校验失败后仍可试用下一来源。
 				if failureCode(err) == "invalid_input" {
 					continue
 				}
 			}
-			if err := failures.record(ctx, id, catalog.ArtistMediaRank(id), err); err != nil {
+			if err := failures.record(ctx, id, catalog.MediaRank(id), err); err != nil {
 				return 0, err
 			}
 		}
@@ -156,36 +156,36 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 	return e.ImageRank, nil
 }
 
-type artistBioQuery struct{ source, lang string }
+type descriptionQuery struct{ source, lang string }
 
-func artistBioQueries(p artistProviders) []artistBioQuery {
-	queries := make([]artistBioQuery, 0, 2*len(p.bioOrder))
-	if p.defaultBio {
+func descriptionQueries(order []string, defaultOrder bool) []descriptionQuery {
+	queries := make([]descriptionQuery, 0, 2*len(order))
+	if defaultOrder {
 		// 默认先后沿用内置组、插件组各自先中文后英文的查找方式。
-		split := slices.IndexFunc(p.bioOrder, func(id string) bool { return strings.HasPrefix(id, "plugin:") })
+		split := slices.IndexFunc(order, func(id string) bool { return strings.HasPrefix(id, "plugin:") })
 		if split < 0 {
-			split = len(p.bioOrder)
+			split = len(order)
 		}
-		for _, group := range [][]string{p.bioOrder[:split], p.bioOrder[split:]} {
+		for _, group := range [][]string{order[:split], order[split:]} {
 			for _, lang := range []string{"zh", "en"} {
 				for _, id := range group {
-					queries = append(queries, artistBioQuery{id, lang})
+					queries = append(queries, descriptionQuery{id, lang})
 				}
 			}
 		}
 		return queries
 	}
-	for _, id := range p.bioOrder {
-		queries = append(queries, artistBioQuery{id, "zh"}, artistBioQuery{id, "en"})
+	for _, id := range order {
+		queries = append(queries, descriptionQuery{id, "zh"}, descriptionQuery{id, "en"})
 	}
 	return queries
 }
 
 func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
-	for _, query := range artistBioQueries(p) {
+	for _, query := range descriptionQueries(p.bioOrder, p.defaultBio) {
 		id, lang := query.source, query.lang
 		f, ok := w.sources.ArtistBioFinder(id)
-		if !ok || !p.active[id] || catalog.ArtistMediaRank(id) <= e.BioRank {
+		if !ok || !p.active[id] || catalog.MediaRank(id) <= e.BioRank {
 			continue
 		}
 		for _, link := range links {
@@ -200,13 +200,13 @@ func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p art
 					return w.writer.ApplyArtistBio(ctx, curation.ArtistBioRequest{ArtistID: e.ID, Link: basis, Name: name, Bio: bio, BatchID: batch, Key: key})
 				})
 				if filled {
-					return catalog.ArtistMediaRank(id), nil
+					return catalog.MediaRank(id), nil
 				}
 				if failureCode(err) == "invalid_input" {
 					continue
 				}
 			}
-			if err := failures.record(ctx, id, catalog.ArtistMediaRank(id), err); err != nil {
+			if err := failures.record(ctx, id, catalog.MediaRank(id), err); err != nil {
 				return 0, err
 			}
 		}

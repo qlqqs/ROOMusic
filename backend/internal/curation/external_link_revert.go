@@ -69,7 +69,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		details.Forced = true
 		details.RemovedLinks = append(details.RemovedLinks, link)
 	}
-	_, err = removeLink(ctx, tx, source, objectType, objectID, changes)
+	_, err = removeLink(ctx, tx, source, objectType, objectID, changes, false)
 	return err == nil, err
 }
 

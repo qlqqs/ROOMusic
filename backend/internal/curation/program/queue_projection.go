@@ -13,6 +13,7 @@ import (
 
 type projectionOptions struct {
 	plugins                  pluginSources
+	descriptionProviders     string
 	now                      time.Time
 	fingerprints, mediaOnly  bool
 	coverChange, lyricChange sql.NullTime
@@ -25,6 +26,11 @@ func (w *Worker) projectionOptions(ctx context.Context) (projectionOptions, erro
 		return opts, err
 	}
 	opts.fingerprints = step != nil
+	providers, err := w.descriptionProviders(ctx)
+	if err != nil {
+		return opts, err
+	}
+	opts.descriptionProviders = providers.digest
 	opts.plugins, err = w.identificationSources(ctx)
 	if err != nil {
 		return opts, err
@@ -186,6 +192,10 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 			return err
 		}
 	}
+	descriptions, err := curation.LoadWorkStates(ctx, tx, "album_description", ids)
+	if err != nil {
+		return err
+	}
 	artworks, err := curation.LoadWorkStates(ctx, tx, "artwork", ids)
 	if err != nil {
 		return err
@@ -250,6 +260,19 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 			}
 			projected = appendMedium(projected, "lyrics", t.ID, e.ID, lyricsGap(t), withdraw, input, lyrics[t.ID], opts.lyricChange, opts.now)
 		}
+		if e.Description.BasisSource == "musicbrainz" && e.Description.BasisID != e.ExternalGroupID {
+			if err := curation.WithdrawStaleDescription(ctx, tx, e.ID); err != nil {
+				return err
+			}
+			e.Description = catalog.DescriptionEvidence{Manual: e.Description.Manual}
+		}
+		e.DescriptionProviders = opts.descriptionProviders
+		input := descriptionDigest(e)
+		rank := e.Description.Rank()
+		if !e.Description.Manual && rank > 0 {
+			completed = append(completed, mediaRecovery{Subject: "album_description", ID: e.ID, Release: e.ID, input: input, state: descriptions[e.ID], bioRank: rank})
+		}
+		projected = appendMedium(projected, "album_description", e.ID, e.ID, rank < catalog.ArtistMediaLicensedRank, false, input, descriptions[e.ID], sql.NullTime{}, opts.now)
 	}
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
 		return err
