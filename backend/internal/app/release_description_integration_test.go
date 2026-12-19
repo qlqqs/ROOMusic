@@ -3,8 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -15,6 +19,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/plugins"
+	"github.com/qlqq/roomusic/backend/internal/plugins/runtime/runtimetest"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 	"github.com/qlqq/roomusic/backend/internal/sources/theaudiodb"
@@ -270,7 +276,7 @@ func recordReleaseDescriptionOperations(t *testing.T, samples *apiSampleRecorder
 
 type descriptionUpstream struct {
 	zh, en, audio        string
-	offline              bool
+	offline              atomic.Bool
 	hits, zhHits, enHits atomic.Int64
 }
 
@@ -293,7 +299,7 @@ func newDescriptionProgram(t *testing.T, u *descriptionUpstream) *programFixture
 			} else {
 				u.zhHits.Add(1)
 			}
-			if u.offline {
+			if u.offline.Load() {
 				w.Header().Set("Retry-After", "17")
 				w.WriteHeader(503)
 				return
@@ -337,7 +343,8 @@ func TestPostgreSQLReleaseDescriptionProgram(t *testing.T) {
 		{"offline", "", "", "", "", "", "", "try_later", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			u := &descriptionUpstream{zh: tc.zh, en: tc.en, audio: tc.audio, offline: tc.offline}
+			u := &descriptionUpstream{zh: tc.zh, en: tc.en, audio: tc.audio}
+			u.offline.Store(tc.offline)
 			f := newDescriptionProgram(t, u)
 			_, album := f.tagged(t)
 			album.Group.ID = descriptionMBID
@@ -423,4 +430,267 @@ func TestPostgreSQLReleaseDescriptionProjection(t *testing.T) {
 	if u.hits.Load() != 0 {
 		t.Fatalf("缺发行组仍然出站 %d 次", u.hits.Load())
 	}
+}
+
+const descriptionPlugin = "plugin:liner-notes"
+
+func descriptionManifest(id, version string) plugins.Manifest {
+	return plugins.Manifest{ID: id, Name: "合成专辑介绍", Author: "ROOMusic", Version: version, ABI: plugins.ABIVersion,
+		Upstreams: []plugins.Upstream{{ID: "main", BaseURL: "https://notes.example.org"}}}
+}
+
+func descriptionWASM(t *testing.T, dir string) []byte {
+	t.Helper()
+	return runtimetest.Build(t, filepath.Join(dir, "plugins"), "../../plugins/examples/lyrics-demo", "../plugins/testdata/album_description.go")
+}
+
+// 独立的插件目录和模拟上游，与阶段 A 的内置来源共用整理闸门。
+func descriptionInstaller(t *testing.T, f *programFixture, handler http.HandlerFunc) func(string) string {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	store, err := plugins.Open(t.Context(), f.application.database, dir, server.URL, slog.New(slog.NewTextHandler(io.Discard, nil)), f.gate.Keys, func(items []*plugins.Source) {
+		f.gate.ReplacePlugins(pluginRegistrations(items))
+	})
+	requireCurationOK(t, err)
+	t.Cleanup(store.Close)
+	wasm := descriptionWASM(t, dir)
+	return func(version string) string {
+		t.Helper()
+		preview, err := store.Preview(t.Context(), demoPluginArchive(t, descriptionManifest("liner-notes", version), wasm))
+		requireCurationOK(t, err)
+		item, err := store.Install(t.Context(), preview.Token)
+		requireCurationOK(t, err)
+		return item.SHA256
+	}
+}
+
+func writePluginDescription(w http.ResponseWriter, lang string, echo bool) {
+	w.Header().Set("Content-Type", "application/json")
+	names := ""
+	if echo {
+		names = `,"title":"ＡＬＢＵＭ a","artist":"ａｒｔｉｓｔ A"`
+	}
+	fmt.Fprintf(w, `{"text":"插件介绍。","lang":%q,"source_url":"https://notes.example.org/42","external_id":"entry-42"%s}`, lang, names)
+}
+
+func requireProgramDescription(t *testing.T, f *programFixture, status, source, basis, id string, rank int) {
+	t.Helper()
+	state := f.stateFor(t, "album_description", f.a)
+	got := readReleaseDescription(t, f.curationFixture).Description
+	if state.Status != status || got == nil || got.Source != source || catalog.MediaRank(got.Source) != rank {
+		t.Fatalf("状态 %s，介绍 %+v，期望 %s、%s、等级 %d", state.Status, got, status, source, rank)
+	}
+	f.assertCount(t, 1, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source=$2 AND basis_source=$3 AND basis_id=$4`, f.a, source, basis, id)
+}
+
+func TestPostgreSQLReleaseDescriptionPluginGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name, en             string
+		offline, pluginFirst bool
+	}{
+		{"fallback", "", false, false},
+		{"builtin", "English", false, false},
+		{"retry", "English", true, false},
+		{"reordered", "English", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &descriptionUpstream{en: tc.en}
+			u.offline.Store(tc.offline)
+			f := newDescriptionProgram(t, u)
+			_, album := f.tagged(t)
+			album.Group.ID = descriptionMBID
+			f.source.releases[album.ID] = album
+			var hits atomic.Int64
+			install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				q := r.URL.Query()
+				if q.Get("release_group_mbid") != descriptionMBID || q.Get("release_mbid") != album.ID || q.Get("lang") != "zh" {
+					t.Errorf("插件收到的发行或语言不符 %v", q)
+				}
+				writePluginDescription(w, "zh", false)
+			})
+			install("1")
+			f.sourceEnabled(t, descriptionPlugin, true)
+			if tc.pluginFirst {
+				orders, err := f.gate.ListOrders(t.Context())
+				requireCurationOK(t, err)
+				for _, order := range orders {
+					if order.Capability == sources.ReleaseDescriptionLookup {
+						_, err = f.gate.SetOrder(t.Context(), "album_description", order.Version, []string{descriptionPlugin, "wikipedia", "theaudiodb"})
+						requireCurationOK(t, err)
+					}
+				}
+			}
+			f.run(t)
+			if tc.name == "builtin" {
+				requireProgramDescription(t, f, "done", "wikipedia", "musicbrainz", descriptionMBID, 3)
+				if hits.Load() != 0 {
+					t.Fatalf("内置英文命中后仍查询插件 %d 次", hits.Load())
+				}
+				return
+			}
+			want := "done"
+			if tc.offline {
+				want = "try_later"
+			}
+			requireProgramDescription(t, f, want, descriptionPlugin, "musicbrainz", descriptionMBID, 2)
+			if hits.Load() != 1 || (u.zhHits.Load() > 0) == tc.pluginFirst {
+				t.Fatalf("来源先后不符，中文请求 %d，插件请求 %d", u.zhHits.Load(), hits.Load())
+			}
+			if tc.offline {
+				u.offline.Store(false)
+				f.clock.advance(t, 7*time.Hour)
+				requireProgramDescription(t, f, "done", "wikipedia", "musicbrainz", descriptionMBID, 3)
+				if got := readReleaseDescription(t, f.curationFixture).Description; got.Text != tc.en || got.Lang != "en" {
+					t.Fatalf("恢复后的介绍 %+v", got)
+				}
+			}
+			if tc.name == "fallback" {
+				f.undo(t, f.linkOwner(t, f.a))
+				f.assertCount(t, 0, "SELECT count(*) FROM release_external_descriptions")
+				f.assertCount(t, 0, "SELECT count(*) FROM curation_suppressions WHERE subject='album_description'")
+			}
+		})
+	}
+}
+
+func TestPostgreSQLReleaseDescriptionPluginName(t *testing.T) {
+	u := &descriptionUpstream{}
+	f := newDescriptionProgram(t, u)
+	var english atomic.Bool
+	install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("title") != "Album A" || q.Get("artist") != "Artist A" || q.Get("release_group_mbid") != "" || q.Get("release_mbid") != "" || q.Get("album_id") != "" {
+			t.Errorf("按名字请求的字段不符 %v", q)
+		}
+		if q.Get("lang") == "en" {
+			english.Store(true)
+		}
+		writePluginDescription(w, q.Get("lang"), true)
+	})
+	install("1")
+	f.sourceEnabled(t, descriptionPlugin, true)
+	f.run(t)
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
+	if u.hits.Load() != 0 || english.Load() {
+		t.Fatalf("按名字命中中文时，内置请求 %d，查询英文 %t", u.hits.Load(), english.Load())
+	}
+	owner := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1", f.a)
+
+	// 新增发行组对应只会撤下依据已过期的 MusicBrainz 介绍。
+	linkDescriptionGroup(t, f.curationFixture, descriptionMBID)
+	f.assertCount(t, 1, "SELECT count(*) FROM release_external_descriptions WHERE operation_id=$1", owner)
+	f.clock.advance(t, 7*time.Hour)
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
+	if u.zhHits.Load() == 0 || u.enHits.Load() == 0 {
+		t.Fatal("建立对应后未查询内置来源")
+	}
+}
+
+func TestPostgreSQLReleaseDescriptionPluginRevert(t *testing.T) {
+	f := newDescriptionProgram(t, &descriptionUpstream{})
+	var english atomic.Bool
+	install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
+		lang := r.URL.Query().Get("lang")
+		if lang == "en" {
+			english.Store(true)
+		}
+		writePluginDescription(w, lang, true)
+	})
+	install("1")
+	f.sourceEnabled(t, descriptionPlugin, true)
+	f.run(t)
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
+	owner := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1", f.a)
+	undo := f.undo(t, owner)["operation_id"].(string)
+	curationCRequireMarker(t, f.curationFixture, "release", f.a, "album_description", descriptionPlugin+"\x00entry-42", undo, map[string]string{"source": descriptionPlugin, "external_id": "entry-42"})
+	f.clock.advance(t, time.Minute)
+	if state := f.stateFor(t, "album_description", f.a); state.Status != "done" || !english.Load() {
+		t.Fatalf("应跳过已屏蔽的中文结果再查英文，状态 %s，查询英文 %t", state.Status, english.Load())
+	}
+	f.assertCount(t, 0, "SELECT count(*) FROM release_external_descriptions")
+}
+
+func TestPostgreSQLReleaseDescriptionPluginIDs(t *testing.T) {
+	const first = "/plugins/notes-one/main/album_description"
+	const second = "/plugins/notes-two/main/album_description"
+	f := newMediaFixture(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case first:
+			http.NotFound(w, r)
+		case second:
+			writePluginDescription(w, r.URL.Query().Get("lang"), true)
+		default:
+			return false
+		}
+		return true
+	})
+	wasm := descriptionWASM(t, f.dataDirectory)
+	id, _ := f.oneTrack(t, "Album A", "曲目", "Artist A")
+	for _, tc := range []struct{ plugin, album string }{{"notes-one", "album-1"}, {"notes-two", "album-2"}} {
+		f.install(t, descriptionManifest(tc.plugin, "1"), wasm, sources.ReleaseDescriptionLookup)
+		f.enable(t, "plugin:"+tc.plugin, true)
+		f.link(t, "plugin:"+tc.plugin, "release", id, tc.album)
+	}
+	f.run(t)
+	for path, album := range map[string]string{first: "album-1", second: "album-2"} {
+		want := url.Values{"release_group_mbid": {""}, "release_mbid": {""}, "album_id": {album}, "title": {"Album A"}, "artist": {"Artist A"}, "lang": {"zh"}}
+		if q := f.queries(path); len(q) != 1 || !reflect.DeepEqual(q[0], want) {
+			t.Errorf("%s 收到 %v，期望 %v", path, q, want)
+		}
+	}
+	f.count(t, 1, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source='plugin:notes-two' AND basis_source='plugin' AND basis_id=source`, id)
+}
+
+func TestPostgreSQLReleaseDescriptionNoPlugin(t *testing.T) {
+	f := newMediaFixture(t, nil)
+	f.coverPlugin(t)
+	id, _ := f.oneTrack(t, "Album A", "曲目", "Artist A")
+	f.run(t)
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='album_description' AND target_id=$1 AND status='done'`, id)
+	f.count(t, 0, "SELECT count(*) FROM release_external_descriptions")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) != 0 {
+		t.Fatalf("无发行组且插件只支持封面，出现意外请求 %v", f.requests)
+	}
+}
+
+func TestPostgreSQLReleaseDescriptionPluginDigest(t *testing.T) {
+	u := &descriptionUpstream{}
+	f := newDescriptionProgram(t, u)
+	var hits atomic.Int64
+	install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, r)
+	})
+	hash := install("1")
+	f.run(t)
+	check := func(step string, previous curation.WorkState, requests int64) curation.WorkState {
+		t.Helper()
+		state := f.stateFor(t, "album_description", f.a)
+		if state.Status != "done" || state.InputDigest == previous.InputDigest || !state.UpdatedAt.After(previous.UpdatedAt) || hits.Load() != requests || u.hits.Load() != 0 {
+			t.Fatalf("%s 后状态 %s，摘要 %s → %s，更新时间 %s → %s，插件请求 %d，期望 %d，内置请求 %d", step, state.Status, previous.InputDigest, state.InputDigest, previous.UpdatedAt, state.UpdatedAt, hits.Load(), requests, u.hits.Load())
+		}
+		return state
+	}
+	off := check("安装", curation.WorkState{}, 0)
+	f.sourceEnabled(t, descriptionPlugin, true)
+	f.clock.advance(t, time.Minute)
+	on := check("启用", off, 2)
+	// 升级会重置开关。固定重新启用的时间，只让包哈希影响摘要。
+	var enabledAt time.Time
+	requireCurationOK(t, f.application.database.QueryRow("SELECT updated_at FROM curation_source_settings WHERE source=$1", descriptionPlugin).Scan(&enabledAt))
+	if install("2") == hash {
+		t.Fatal("升级没有改变包哈希")
+	}
+	f.sourceEnabled(t, descriptionPlugin, true)
+	mustExec(t, f.application, "UPDATE curation_source_settings SET updated_at=$2 WHERE source=$1", descriptionPlugin, enabledAt)
+	f.clock.advance(t, 7*time.Hour)
+	upgraded := check("升级", on, 4)
+	f.sourceEnabled(t, descriptionPlugin, false)
+	f.clock.advance(t, time.Minute)
+	check("停用", upgraded, 4)
 }
