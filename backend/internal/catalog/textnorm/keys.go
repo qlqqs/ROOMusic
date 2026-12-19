@@ -21,6 +21,17 @@ func MergeKey(raw string) string {
 
 // DescriptionText 仅用于介绍引用核对，消除标点与符号造成的分词差异。
 func DescriptionText(raw string) string {
+	return strings.ReplaceAll(Loose(descriptionKey(raw)), " ", "")
+}
+
+// DescriptionWords 仅用于介绍引用核对，按非字母数字字符切词。
+func DescriptionWords(raw string) []string {
+	return strings.FieldsFunc(descriptionKey(raw), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+}
+
+func descriptionKey(raw string) string {
 	japanese := embeddedTables.requireTables().japanese
 	raw = strings.Map(func(r rune) rune {
 		if old, ok := japanese[r]; ok {
@@ -28,8 +39,7 @@ func DescriptionText(raw string) string {
 		}
 		return r
 	}, raw)
-	key := strings.ReplaceAll(MatchText(raw), "&", "and")
-	return strings.ReplaceAll(Loose(key), " ", "")
+	return strings.ReplaceAll(Text(raw), "&", " and ")
 }
 
 // MatchText 供识别核对标题和名字，沿用 Text，再移除紧邻汉字或假名的空格。

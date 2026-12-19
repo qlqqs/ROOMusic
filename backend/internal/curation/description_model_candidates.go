@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -129,9 +130,33 @@ func (w *Writer) CheckDescriptionClaim(ctx context.Context, p PendingItem) error
 
 func DescriptionPageMatches(page string, names []string, artists ...string) bool {
 	content := textnorm.DescriptionText(page)
+	var pageWords map[string]struct{}
 	contains := func(name string) bool {
 		key := textnorm.DescriptionText(name)
-		return key != "" && strings.Contains(content, key)
+		if key != "" && strings.Contains(content, key) {
+			return true
+		}
+		if strings.ContainsFunc(name, func(r rune) bool {
+			return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+		}) {
+			return false
+		}
+		words := textnorm.DescriptionWords(name)
+		if len(words) == 0 {
+			return false
+		}
+		if pageWords == nil {
+			pageWords = make(map[string]struct{})
+			for _, word := range textnorm.DescriptionWords(page) {
+				pageWords[word] = struct{}{}
+			}
+		}
+		for _, word := range words {
+			if _, ok := pageWords[word]; !ok {
+				return false
+			}
+		}
+		return true
 	}
 	if len(names) == 0 || !contains(names[0]) {
 		return false

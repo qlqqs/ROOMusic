@@ -1,6 +1,28 @@
 package textnorm
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestDescriptionWords(t *testing.T) {
+	if err := LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		input string
+		want  []string
+	}{
+		{"Vol. 24", []string{"vol", "24"}},
+		{"No.5", []string{"no", "5"}},
+		{"Pathétique", []string{"pathetique"}},
+		{"A & B", []string{"a", "and", "b"}},
+	} {
+		if got := DescriptionWords(tc.input); !slices.Equal(got, tc.want) {
+			t.Errorf("DescriptionWords(%q) = %q，期望 %q", tc.input, got, tc.want)
+		}
+	}
+}
 
 func TestMatchTextDescriptionKeysUnchanged(t *testing.T) {
 	if err := LoadEmbedded(); err != nil {

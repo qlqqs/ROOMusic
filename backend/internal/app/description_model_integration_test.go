@@ -324,6 +324,55 @@ func TestPostgreSQLDescriptionModelBackfillReopensChangedShelvedItem(t *testing.
 	b3RequireCount(t, app, 2, "SELECT count(*)"+descriptionItems)
 }
 
+func TestPostgreSQLDescriptionModelBackfillResetsUsageOnClaim(t *testing.T) {
+	f := newDescriptionFixture(t)
+	app, ctx := f.application, t.Context()
+	f.enableDescriptions(t)
+	requireCurationOK(t, curation.SaveWorkState(ctx, app.database, descriptionState("album_description", f.a)))
+	id := f.pending(t, "release")
+	before := f.item(t, id)
+	type usage struct {
+		toolCalls     int
+		tokens        int64
+		sourceRetries int
+	}
+	wantUsage := usage{toolCalls: 4, tokens: 750, sourceRetries: 2}
+	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason='证据不足',
+ item_tool_calls=$2,item_tokens=$3,source_retry_count=$4 WHERE id=$1`, id, wantUsage.toolCalls, wantUsage.tokens, wantUsage.sourceRetries)
+	assertUsage := func(stage string, item curation.PendingItem, want usage) {
+		t.Helper()
+		got := usage{toolCalls: item.ItemToolCalls, tokens: item.ItemTokens, sourceRetries: item.SourceRetryCount}
+		if got != want {
+			t.Errorf("%s的计数为 %+v，期望 %+v", stage, got, want)
+		}
+	}
+
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	shelved := f.item(t, id)
+	if shelved.Status != "shelved" || shelved.InputDigest != before.InputDigest {
+		t.Fatalf("输入未变时应保持搁置与原摘要，实际状态 %s、摘要 %s", shelved.Status, shelved.InputDigest)
+	}
+	assertUsage("输入未变补登后", shelved, wantUsage)
+
+	mustExec(t, app, `UPDATE releases SET label='合成新厂牌' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, app, f.a)
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	reopened := f.item(t, id)
+	if reopened.Status != "waiting_model" || reopened.InputDigest == before.InputDigest {
+		t.Fatalf("输入变化时应以新摘要重开原项，实际状态 %s、摘要 %s", reopened.Status, reopened.InputDigest)
+	}
+	assertUsage("重开待领取时", reopened, wantUsage)
+
+	conversation := modelConversation(t, f.curationFixture)
+	claimed, err := f.writer.ClaimPreparedKind(ctx, conversation, f.clock.options().Now(), "description_model", []curation.PendingItem{reopened})
+	requireCurationOK(t, err)
+	if len(claimed) != 1 || claimed[0].ID != id || claimed[0].Status != "in_progress" {
+		t.Fatalf("期望领取重开的待定项 %s，实际 %+v", id, claimed)
+	}
+	assertUsage("领取后返回项", claimed[0], usage{})
+	assertUsage("领取后存库项", f.item(t, id), usage{})
+}
+
 const descriptionText = "纸屿在专辑《潮线以北》中用木吉他和潮汐的声音记录沿岸生活。"
 
 func descriptionPages(w http.ResponseWriter, r *http.Request) bool {
