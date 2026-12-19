@@ -828,3 +828,31 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 146: 模型补全改为模型整理的独立开关
+<!-- trellis-session: v=2 fp=31590086b18eefaf -->
+
+**Date**: 2026-12-19
+**Task**: 模型补全改为模型整理的独立开关
+**Branch**: `main`
+
+### Summary
+
+模型补全去掉手动队列与单项按钮，改为模型整理里与模型修正、模型判断并列的一层开关（带暂停，默认关闭），开启后自动登记并补登存量；额度只用 Agent 设置里的每日限额，去掉单项和单轮上限；迁移 0190 直接改写（未发版）；分支 CI 全绿后合入。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c83960b0` | feat(curation): 模型补全改为模型整理的独立一层开关 |
+| `c0bc3a53` | test(curation): 模型补全独立开关的设置、调度与样本 |
+| `47a96d1f` | feat(frontend): 模型补全改为模型整理里的一层开关 |
+| `64f79afc` | fix(frontend): 未配模型时的提示写上模型补全 |
+| `eb855188` | fix(curation): 模型补全关闭时不登记介绍项，开启后补登存量 |
+| `95ddc4ae` | test(curation): 模型补全关闭不登记、开启后补登 |
+| `edf45495` | Merge branch 'qlqqs/desc-auto': 模型补全改为模型整理的独立开关 |
+
+### Status
+
+[OK] **Completed**
