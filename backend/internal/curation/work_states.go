@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -103,8 +104,8 @@ type workStateStore interface {
 
 // 程序写入完成状态和登记介绍待定项共用事务。
 func SaveWorkState(ctx context.Context, q workStateStore, s WorkState) error {
-	target := descriptionTarget(s.Subject)
-	if s.Status != "done" || target == "" {
+	target, completedStatuses := descriptionCompletion(s.Subject)
+	if !slices.Contains(completedStatuses, s.Status) {
 		return saveWorkState(ctx, q, s)
 	}
 	if db, ok := q.(*sql.DB); ok {

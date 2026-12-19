@@ -2,14 +2,14 @@ package curation
 
 import "context"
 
-func descriptionTarget(subject string) string {
+func descriptionCompletion(subject string) (target string, completedStatuses []string) {
 	switch subject {
 	case "album_description":
-		return "release"
+		return "release", []string{"done"}
 	case "artist_media":
-		return "artist"
+		return "artist", []string{"done", "no_match"}
 	default:
-		return ""
+		return "", nil
 	}
 }
 
@@ -20,7 +20,7 @@ func descriptionEnabled(ctx context.Context, q workStateStore) (bool, error) {
 	return enabled, err
 }
 
-// descriptionPage 按落库后的状态复核 done 和 needs_work，包括处理中又收到查询请求的目标。
+// enqueueDescriptions 通过 descriptionPage 复核落库后的程序完成状态和 needs_work，再登记候选。
 func enqueueDescriptions(ctx context.Context, q workStateStore, target string, ids []string) error {
 	items, err := descriptionPage(ctx, q, target, ids)
 	if err != nil {
@@ -63,17 +63,17 @@ func (w *Writer) backfillDescriptionPage(ctx context.Context, subject, after str
 	if enabled, err := descriptionEnabled(ctx, tx); err != nil || !enabled {
 		return nil, err
 	}
-	target := descriptionTarget(subject)
+	target, completedStatuses := descriptionCompletion(subject)
 	column := "target_id"
 	if target == "artist" {
 		column = "artist_id"
 	}
 	ids, err := modelStrings(tx.QueryContext(ctx, `SELECT w.target_id FROM curation_work_states w
- WHERE w.subject=$1 AND w.status='done' AND NOT w.needs_work
- AND ($2='' OR w.target_id>NULLIF($2,'')::uuid)
- AND NOT EXISTS(SELECT FROM curation_pending_items p WHERE p.target_type=$3 AND p.`+column+`=w.target_id
- AND p.kind=$4 AND p.status<>'resolved')
- ORDER BY w.target_id LIMIT $5 FOR UPDATE OF w`, subject, after, target, target+"_description", descriptionPageSize))
+ WHERE w.subject=$1 AND w.status=ANY($2::text[]) AND NOT w.needs_work
+ AND ($3='' OR w.target_id>NULLIF($3,'')::uuid)
+ AND NOT EXISTS(SELECT FROM curation_pending_items p WHERE p.target_type=$4 AND p.`+column+`=w.target_id
+ AND p.kind=$5 AND p.status<>'resolved')
+ ORDER BY w.target_id LIMIT $6 FOR UPDATE OF w`, subject, completedStatuses, after, target, target+"_description", descriptionPageSize))
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}

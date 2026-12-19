@@ -38,7 +38,7 @@ var artistDescriptionInputs = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("SELE
  SELECT a.id,coalesce(p.effective_display_name,a.initial_name) AS name
  FROM artists a LEFT JOIN artist_profiles p ON p.artist_id=a.id
  JOIN curation_work_states w ON w.target_id=a.id AND w.subject='artist_media'
- WHERE a.id=ANY($1::uuid[]) AND w.status='done' AND NOT w.needs_work
+ WHERE a.id=ANY($1::uuid[]) AND w.status=ANY($3::text[]) AND NOT w.needs_work
  AND EXISTS(SELECT FROM credited c WHERE c.artist=a.id)
  AND NOT EXISTS(SELECT FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) b USING(artist_id) WHERE f.canonical_id=a.id)
  AND NOT EXISTS(SELECT FROM artist_media_family f JOIN curation_suppressions s ON s.target_id=f.artist_id
@@ -55,10 +55,13 @@ var artistDescriptionInputs = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("SELE
 
 func descriptionPage(ctx context.Context, q catalog.Queryer, target string, ids []string) ([]PendingItem, error) {
 	query := releaseDescriptionInputs
+	args := []any{ids, (externalIdentity{"web_search", target}).identityHash()}
 	if target == "artist" {
 		query = artistDescriptionInputs
+		_, completedStatuses := descriptionCompletion("artist_media")
+		args = append(args, completedStatuses)
 	}
-	rows, err := q.QueryContext(ctx, query, ids, (externalIdentity{"web_search", target}).identityHash())
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
