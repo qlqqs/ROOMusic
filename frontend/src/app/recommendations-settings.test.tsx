@@ -413,7 +413,7 @@ describe("后台处理总控与队列表", () => {
     }));
     renderApp({ path });
     const table = await queueTable();
-    const order = ["自动整理", "识别", "封面", "歌词", "艺人信息", "声纹", "插件识别", "模型", "本地归组", "模型修正", "模型判断", "整理艺人", "音频分析", "声音分析", "响度分析"];
+    const order = ["自动整理", "识别", "封面", "歌词", "艺人信息", "声纹", "插件识别", "专辑介绍", "模型", "本地归组", "模型修正", "模型判断", "整理艺人", "音频分析", "声音分析", "响度分析"];
     expect(table.getAllByRole("row").slice(1).map((row) => row.firstElementChild?.textContent)).toEqual(order);
     const correction = within(table.getByRole("row", { name: /^模型修正 / }));
     expect(correction.getByText("已自动暂停").classList.contains(queueStyles.warning ?? "")).toBe(true);
