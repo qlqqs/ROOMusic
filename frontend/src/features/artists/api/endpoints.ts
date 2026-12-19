@@ -1,6 +1,5 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, apiUpload } from "../../../shared/api";
-import { decodeDescriptionModel, type DescriptionModelDTO } from "../../../shared/api/media-text";
 import type { ArtistInitialGroup, ArtistRole } from "../../catalog/api/artist-summary";
 import {
   decodeArtistAlbumsPage,
@@ -149,16 +148,6 @@ export function putArtistLink(
     { method: "PUT", path: `/api/v1/artists/${artistId}/links`, body: { expected_revision: params.expectedRevision, source: params.source, external_id: params.externalId }, idempotencyKey },
     decodeArtistMediaWrite,
   );
-}
-
-/** 管理员：这位艺人的模型补全状态（简介由模型联网写）。 */
-export function fetchArtistDescriptionModel(artistId: string, signal?: AbortSignal): Promise<ApiResponse<DescriptionModelDTO>> {
-  return apiRequest({ method: "GET", path: `/api/v1/artists/${artistId}/description-model`, signal }, decodeDescriptionModel);
-}
-
-/** 管理员：把这一位排进模型补全（无请求体）。受理时 202 并返回最新状态；没配好时 409，不需要补时 409 description_not_needed。 */
-export function startArtistDescriptionModel(artistId: string): Promise<ApiResponse<DescriptionModelDTO>> {
-  return apiRequest({ method: "POST", path: `/api/v1/artists/${artistId}/description-model` }, decodeDescriptionModel);
 }
 
 /** 管理员：这位艺人的网络搜索状态与待确认的身份候选。 */

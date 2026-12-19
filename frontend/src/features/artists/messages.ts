@@ -126,7 +126,6 @@ export const artistMessages = defineMessages({
     acceptFailed: "无法采纳此候选，请重试。",
     rejectFailed: "无法处理这些候选，请重试。",
     startSearchFailed: "无法开始联网查找，请重试。",
-    startModelFailed: "无法开始模型补全，请重试。",
   },
   en: {
     aka: "Also known as",
@@ -248,6 +247,5 @@ export const artistMessages = defineMessages({
     acceptFailed: "Couldn't accept this candidate. Try again.",
     rejectFailed: "Couldn't process these candidates. Try again.",
     startSearchFailed: "Couldn't start the web search. Try again.",
-    startModelFailed: "Couldn't start model fill-in. Try again.",
   },
 });

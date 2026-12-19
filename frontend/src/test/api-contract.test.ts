@@ -1,5 +1,5 @@
 import { decodeBackgroundQueues } from "../features/background/api/decoders";
-import { decodeArtistWebQueue, decodeDescriptionModelQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
 import { decodeReport } from "../features/steward/report/decoders";
 import {
@@ -145,7 +145,6 @@ import {
 import { decodeAlbumResults, decodeTrackResults, decodeSearchSuggestions } from "../features/search/api/decoders";
 import { decode as d, decodeErrorEnvelope } from "../shared/api";
 import { decodeInstalledPlugin, decodeInstalledPlugins, decodePluginPreview } from "../features/curation/api/plugins";
-import { decodeDescriptionModel } from "../shared/api/media-text";
 import { fetchSourceOrders } from "../features/curation/api/source-order";
 import { decodeAirPlayFormat, decodeCastFormat, decodeLanDevice, decodeLanDeviceGrants, decodeLanDevices, decodeLanDeviceSettings, decodeSlimProtoFormat } from "../features/lan-devices/api/decoders";
 import { decodeAbout, decodeInsightsStatus } from "../features/insights/api/decoders";
@@ -779,15 +778,6 @@ const successContracts: Record<string, Contract> = {
   "curation/artist-web-search/queue-start": { status: 202, decode: decodeArtistWebQueue },
   "curation/artist-web-search/queue-stop": { status: 200, decode: decodeArtistWebQueue },
   "curation/artist-web-search/queue-daily-limit": { status: 202, decode: decodeArtistWebQueue },
-  "description-model/artist-ready": { status: 200, decode: decodeDescriptionModel },
-  "description-model/artist-start": { status: 202, decode: decodeDescriptionModel },
-  "description-model/artist-queued": { status: 200, decode: decodeDescriptionModel },
-  "description-model/release-start": { status: 202, decode: decodeDescriptionModel },
-  "description-model/release-running": { status: 200, decode: decodeDescriptionModel },
-  "description-model/queue-start": { status: 202, decode: decodeDescriptionModelQueue },
-  "description-model/queue-running": { status: 200, decode: decodeDescriptionModelQueue },
-  "description-model/queue-stop": { status: 200, decode: decodeDescriptionModelQueue },
-  "description-model/queue-run-limit": { status: 200, decode: decodeDescriptionModelQueue },
   "curation/match-results": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-identification/unmatched": { status: 200, decode: decodeReleaseMatchResults },
@@ -1127,7 +1117,6 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "upnp/airplay-pair-expired": { status: 409, code: "pairing_expired" },
   "insights/forced-off": { status: 409, code: "insights_forced_off" },
   "update-check/forced-off-conflict": { status: 409, code: "update_check_forced_off" },
-  "description-model/not-needed": { status: 409, code: "description_not_needed" },
   "scrobbling/errors/address-not-allowed": { status: 403, code: "address_not_allowed" },
   "scrobbling/errors/idempotency-conflict": { status: 409, code: "idempotency_conflict" },
   "scrobbling/errors/invalid-credential": { status: 400, code: "invalid_credential" },
