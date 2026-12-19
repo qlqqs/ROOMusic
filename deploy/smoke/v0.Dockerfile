@@ -1,5 +1,5 @@
 # V0 standalone Release Graph exporter；构建上下文固定为已校验归档内的 ROOMusic/。
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 
 WORKDIR /build
 COPY go.mod go.sum ./

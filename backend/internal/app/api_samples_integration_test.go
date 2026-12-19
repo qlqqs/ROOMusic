@@ -969,7 +969,7 @@ func TestPostgreSQLDiagnosticsAPISamples(t *testing.T) {
 	}
 	// 固定受架构、Go 工具链和部署环境影响的值。
 	env := body["features"].(map[string]any)["runtime"].(map[string]any)
-	env["os"], env["arch"], env["go_version"] = "linux", "amd64", "go1.25.10"
+	env["os"], env["arch"], env["go_version"] = "linux", "amd64", "go1.26.12"
 	env["install"], env["database"] = "container", "external"
 	r.Body.Reset()
 	if err := json.NewEncoder(r.Body).Encode(body); err != nil {

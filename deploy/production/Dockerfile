@@ -8,7 +8,7 @@ COPY frontend/ ./
 COPY backend/internal/app/testdata/api-samples/ /src/backend/internal/app/testdata/api-samples/
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.25.10-alpine3.22@sha256:26b4d7113039cd51356bd7930ecafd1031d2975dc3b6940ec8ed09457e17cf95 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG ROOMUSIC_VERSION=""
@@ -96,7 +96,7 @@ FROM ort-${TARGETARCH} AS ort
 # 声音分析模型取自 GHCR 转存镜像（deploy/models/Dockerfile 按 Essentia 官方校验和构建，models.yml 手动发布），发版与 CI 不访问 Essentia 官网。
 FROM ghcr.io/qlqqs/roomusic-models:discogs-effnet-1@sha256:218c435001aee97459219a3b160dd7718be76d9c059e06bb609cb1d8ebfa80d0 AS models
 
-FROM --platform=$TARGETPLATFORM golang:1.25.10-bookworm@sha256:154bd7001b6eb339e88c964442c0ad6ed5e53f09844cc818a41ce4ecb3ce3b43 AS embed
+FROM --platform=$TARGETPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS embed
 ARG TARGETARCH
 WORKDIR /src
 COPY --from=ort /ort.tgz /

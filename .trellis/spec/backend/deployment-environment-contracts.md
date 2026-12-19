@@ -95,7 +95,7 @@
 
 - `.github/workflows/ci.yml` 在 Pull Request、推送到 `main` 和手动触发时运行，权限
   固定为 `contents: read`，同一分支的新运行会取消旧运行。
-- 工作流使用 `.mise.toml` 中的 Go `1.25.10` 和 Node.js `24.16.0`。后端门禁从
+- 工作流使用 `.mise.toml` 中的 Go `1.26.12` 和 Node.js `24.16.0`。后端门禁从
   `backend/` module 运行 `gofmt`、`go test -race`（覆盖普通 `go test`，不再单跑）、`go vet` 和 `go build`；
   前端作业使用 `frontend/package-lock.json` 依次执行 `npm ci`、lint、typecheck、`npm run test`
   （Vitest）与 `npm run build`，没有“入口缺失”分支。

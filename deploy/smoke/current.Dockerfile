@@ -1,5 +1,5 @@
 # 仅供真实音乐 Smoke 使用；构建上下文固定为 backend/。
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 
 WORKDIR /build
 COPY go.mod go.sum ./

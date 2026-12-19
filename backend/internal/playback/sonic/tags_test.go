@@ -16,7 +16,8 @@ func TestTagKeysVersion1(t *testing.T) {
 	}
 	want := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	got := TagKeys()
-	if TagsVersion != 1 || len(got) != len(want) || len(want) != 505 {
+	const wantCount = 505
+	if TagsVersion != 1 || len(got) != wantCount || len(want) != wantCount {
 		t.Fatalf("标签版本 = %d，键数 = %d，样本数 = %d，期望版本 1、505 个键", TagsVersion, len(got), len(want))
 	}
 	seen := make(map[string]bool, len(got))
