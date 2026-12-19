@@ -39,7 +39,7 @@ const settingsDecoder = d.object({
   judgement_paused: d.boolean(),
 });
 
-export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", "album_description", ...PLUGIN_CAPABILITIES] as const;
+export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
 export type SourceCapability = (typeof SOURCE_CAPABILITIES)[number];
 
 export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured"] as const;

@@ -6,7 +6,7 @@ import { apiRequest, apiUpload, decode as d } from "../../../shared/api";
 // 上游与密钥个数不设上限，与后端一致：后端只限清单整体 64 KiB。
 
 export const PLUGIN_DISABLED_REASONS = ["hash_changed", "invalid_manifest"] as const;
-export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "track_search", "album_search", "album_tracks", "file_id_lookup"] as const;
+export const PLUGIN_CAPABILITIES = ["cover_art", "lyrics", "artist_image", "artist_bio", "album_description", "track_search", "album_search", "album_tracks", "file_id_lookup"] as const;
 
 const manifestDecoder = d.object({
   abi: d.literal(1),
