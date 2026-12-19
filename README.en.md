@@ -142,12 +142,13 @@ LAN devices are enabled by the admin, who also decides whether members share the
 
 ### Curation
 
-- Fix release details, adjust grouping, merge or split artists, upload artist images, edit bios, or pin a MusicBrainz / Wikidata entry
-- Automatic curation fills in cover art, lyrics, empty fields, and artist images and bios from MusicBrainz and other open databases; what the rules can't decide goes to a model
+- Fix release details, adjust grouping, merge or split artists, upload artist images, edit bios, pin a MusicBrainz / Wikidata entry, or edit album descriptions
+- Automatic curation fills in cover art, lyrics, empty fields, artist images and bios, and album descriptions from MusicBrainz and other open databases; what the rules can't decide goes to a model
   - No manual work or confirmation needed once it's on: tags are applied right away, open databases are queried slowly in the background within rate limits, and the rest goes to the model
   - Model changes are written only with evidence: an open database, how other albums in your library spell it, or a cited web page; anything without evidence is kept as an "unadopted suggestion" you can review and adopt by hand
   - Every automatic change can be undone individually or in bulk; files with no tags, no audio fingerprint and nothing useful in the file name still need manual curation
-- Artists the open databases don't know go to web search: the model identifies them online, or collects images and bios with cited sources
+- Artists the open databases don't know go to web search, where the model finds the matching MusicBrainz entry online
+- For artists and albums with no description from the open databases or plugins, you can start "model fill-in": the model writes a description with cited web pages, saved only if each cited page was actually found and contains the name
 - Install third-party data-source plugins, which run in a sandbox; see the [plugin guide](docs/plugins.md) (Chinese)
 - Steward: connect your own model provider and use chat to search the library, play music and curate metadata; changes can wait for your confirmation or be reviewed by a second model call
 
