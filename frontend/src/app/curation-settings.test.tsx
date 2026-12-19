@@ -148,7 +148,7 @@ describe("总开关与暂停", () => {
     expect(within(dialog).getByText("Cover Art Archive")).toBeTruthy();
     expect(within(dialog).queryByText("LRCLIB")).toBeNull();
     expect(within(dialog).getByText(/不会发送音频、文件路径/)).toBeTruthy();
-    expect(within(dialog).getByText(/尚未配置整理模型，模型修正和模型判断暂不可用/)).toBeTruthy();
+    expect(within(dialog).getByText(/尚未配置整理模型，模型修正、模型判断和模型补全暂不可用/)).toBeTruthy();
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);

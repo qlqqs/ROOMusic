@@ -824,7 +824,7 @@ export const curationMessages = defineMessages({
     enableCorrectionHint: "修正读不准的专辑名、艺人、曲名",
     enableJudgementHint: "在外部候选中选出对应的版本",
     enableDescriptionHint: "为没有介绍的艺人和专辑联网写介绍",
-    noModelForLayers: "尚未配置整理模型，模型修正和模型判断暂不可用，之后可以在“后台处理”中开启。",
+    noModelForLayers: "尚未配置整理模型，模型修正、模型判断和模型补全暂不可用，之后可以在“后台处理”中开启。",
     modelStatus: "模型状态",
   },
   en: {
@@ -1637,7 +1637,7 @@ export const curationMessages = defineMessages({
     enableCorrectionHint: "Fix misread album titles, artists and track titles",
     enableJudgementHint: "Pick the matching version among external candidates",
     enableDescriptionHint: "Write descriptions from the web for artists and albums that have none",
-    noModelForLayers: "No curation model is set up, so model corrections and model judgment aren't available yet. You can turn them on later in Background processing.",
+    noModelForLayers: "No curation model is set up, so model corrections, model judgment and model fill-in aren't available yet. You can turn them on later in Background processing.",
     modelStatus: "Model status",
   },
 });
