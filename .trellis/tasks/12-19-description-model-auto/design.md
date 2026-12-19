@@ -100,3 +100,19 @@
 
 - **自动登记的量：** 大曲库首次补登可能有数千项，靠每日预算控制。用户不想要时，关闭模型修正即可。
 - **actor 变化：** 开启者变更时，已领取项按现有自动项规则释放。
+
+## 9. 纠正（2026-12-19）：模型补全自带开关
+
+第 2 节“allows 跟随模型修正”作废，改为模型补全自己的开关：
+- **数据：** 0190 给 `curation_settings` 加 `description_enabled boolean NOT NULL DEFAULT false` 和 `description_paused boolean NOT NULL DEFAULT false`，down 同步删除。新装和升级都默认关闭。
+- **设置：** `Settings`、`SettingsPatch`、`PUT /admin/curation/settings` 的请求和响应都加这两项。从关闭改为开启时清除暂停，规则与 correction 写在同一处。管家的 `update_curation_settings` 预览标签加上这两项。
+- **调度：** `allows(DescriptionModel)` 改为三条同时满足：
+  - `DescriptionEnabled && !DescriptionPaused`；
+  - `web_search` 可用；
+  - 与其他自动任务相同的总条件。
+  - 不再看 correction 的开关和 `correctionAutoPaused`。
+- **后台队列行：** 改为 `modelQueue("description_model", settings, status, counts.Description, settings.DescriptionEnabled, settings.DescriptionPaused, nil)`。
+- **前端：**
+  - `LayerRow` 支持 `description`，放在 judgement 之后；
+  - 说明写清楚“为没有介绍的艺人和专辑联网写带引用的介绍，需要管家的网页搜索”；
+  - 修正层的说明恢复原文。
