@@ -172,6 +172,7 @@ func TestPostgreSQLB3AcoustIDProgram(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			app, clock, admin := b3ProgramApp(t, tool, server)
+			fixedSource(t, app, &admin, "wikipedia", false)
 			title, artist := "未知专辑", "未知艺术家"
 			if tc.code != 0 {
 				title, artist = "合成真实标签", "合成艺人"
@@ -313,6 +314,7 @@ func TestPostgreSQLB3FingerprintToolUnavailable(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			app, clock, admin := b3ProgramApp(t, tool, server)
+			fixedSource(t, app, &admin, "wikipedia", false)
 			release, tracks := b3ReleaseTracks(t, app, b3Root(t, app), "合成正式专辑", "合成正式艺人", 2)
 			for i, track := range tracks {
 				mustExec(t, app, `UPDATE tracks SET duration_seconds=$2 WHERE id=$1`, track, []int{12, 16}[i])
