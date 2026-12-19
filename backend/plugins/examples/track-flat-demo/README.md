@@ -4,7 +4,7 @@
 
 ## 构建与打包
 
-从仓库根目录运行以下命令。示例目录是独立 Go 模块，使用 Go 1.25.10 构建 WASI reactor。
+从仓库根目录运行以下命令。示例目录是独立 Go 模块，使用 Go 1.26.12 构建 WASI reactor。
 
 ```bash
 mkdir -p temp/track-flat-demo
