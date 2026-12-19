@@ -18,7 +18,7 @@ func TestStewardAPICurationLayerSettings(t *testing.T) {
 		if err := json.Unmarshal(endpoint.Input, &schema); err != nil {
 			t.Fatal(err)
 		}
-		for _, field := range []string{"correction_enabled", "correction_paused", "judgement_enabled", "judgement_paused"} {
+		for _, field := range []string{"correction_enabled", "correction_paused", "judgement_enabled", "judgement_paused", "description_enabled", "description_paused"} {
 			if schema.Properties[field].Type != "boolean" || slices.Contains(schema.Required, field) {
 				t.Errorf("%s 应为可选布尔参数，得到 %+v", field, schema)
 			}

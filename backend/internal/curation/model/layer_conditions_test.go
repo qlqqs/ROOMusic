@@ -16,12 +16,15 @@ func TestModelLayerAllows(t *testing.T) {
 		want     []TaskKind
 	}{
 		{"off", curation.Settings{}, []string{"musicbrainz", "web_search"}, []TaskKind{LocalCleanup, ArtistWeb}},
-		{"paused", curation.Settings{CorrectionEnabled: true, CorrectionPaused: true, JudgementEnabled: true, JudgementPaused: true}, []string{"musicbrainz", "web_search"}, []TaskKind{LocalCleanup, ArtistWeb}},
+		{"paused", curation.Settings{CorrectionEnabled: true, CorrectionPaused: true, JudgementEnabled: true, JudgementPaused: true, DescriptionEnabled: true, DescriptionPaused: true}, []string{"musicbrainz", "web_search"}, []TaskKind{LocalCleanup, ArtistWeb}},
 		{"correction", curation.Settings{CorrectionEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup, Correction}},
-		{"correction-with-search", curation.Settings{CorrectionEnabled: true}, []string{"web_search"}, []TaskKind{LocalCleanup, Correction, DescriptionModel, ArtistWeb}},
+		{"correction-with-search", curation.Settings{CorrectionEnabled: true}, []string{"web_search"}, []TaskKind{LocalCleanup, Correction, ArtistWeb}},
+		{"description", curation.Settings{DescriptionEnabled: true}, []string{"web_search"}, []TaskKind{LocalCleanup, DescriptionModel, ArtistWeb}},
+		{"description-without-search", curation.Settings{DescriptionEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup}},
+		{"description-paused", curation.Settings{CorrectionEnabled: true, DescriptionEnabled: true, DescriptionPaused: true}, []string{"web_search"}, []TaskKind{LocalCleanup, Correction, ArtistWeb}},
 		{"judgement", curation.Settings{JudgementEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup, SelectCandidate, VerifyEvidence, Rejudge}},
-		{"without-sources", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true}, nil, []TaskKind{LocalCleanup, VerifyEvidence, Correction, Rejudge}},
-		{"all", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true}, []string{"musicbrainz", "web_search"}, all},
+		{"without-sources", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true, DescriptionEnabled: true}, nil, []TaskKind{LocalCleanup, VerifyEvidence, Correction, Rejudge}},
+		{"all", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true, DescriptionEnabled: true}, []string{"musicbrainz", "web_search"}, all},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conditions := schedulingConditions{settings: tc.settings, sources: tc.sources}

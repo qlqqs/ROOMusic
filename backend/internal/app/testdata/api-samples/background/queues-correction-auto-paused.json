@@ -92,10 +92,10 @@
       {
         "eta_seconds": null,
         "id": "description_model",
-        "reason": "correction_rejections",
+        "reason": null,
         "remaining": 3,
         "retry_at": null,
-        "state": "auto_paused"
+        "state": "running"
       },
       {
         "eta_seconds": null,

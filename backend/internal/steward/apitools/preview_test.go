@@ -58,6 +58,20 @@ func Test接口工具方案预览按运行语言显示标签(t *testing.T) {
 	}
 }
 
+func TestDescriptionSettingsPreview(t *testing.T) {
+	registry := registeredPreviews(t, nil)
+	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}
+	ctx := i18n.WithLocale(t.Context(), i18n.ZhCN)
+	preview, err := registry.PreviewCall(ctx, caller, "api_update_curation_settings", json.RawMessage(`{"description_enabled":true,"description_paused":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []tool.Param{{Label: "模型补全开关", Value: "开"}, {Label: "暂停模型补全", Value: "关"}}
+	if !slices.Equal(preview.Params, want) {
+		t.Errorf("预览参数 %+v，期望 %+v", preview.Params, want)
+	}
+}
+
 func TestCurationReplyLimitPreview(t *testing.T) {
 	registry := registeredPreviews(t, nil)
 	caller := tool.Caller{User: identity.User{Role: "admin"}, Source: tool.SourceChat}

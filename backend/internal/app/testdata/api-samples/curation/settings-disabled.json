@@ -4,6 +4,8 @@
     "correction_enabled": false,
     "correction_paused": false,
     "daily_token_limit": 10000000,
+    "description_enabled": false,
+    "description_paused": false,
     "enabled": false,
     "enabled_at": null,
     "enabled_by": null,

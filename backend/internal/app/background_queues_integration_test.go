@@ -56,7 +56,7 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		}
 		return rows
 	}
-	checkCorrection := func(sample, state, reason string) {
+	checkModelLayers := func(sample, state, reason string) {
 		t.Helper()
 		rows := read(sample)
 		for _, id := range []string{"correction", "description_model"} {
@@ -74,7 +74,7 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		t.Errorf("成员读取后台队列 HTTP %d，期望 403", response.Code)
 	}
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"enabled": true})
-	checkCorrection("model-missing", "unconfigured", "model_missing")
+	checkModelLayers("model-missing", "unconfigured", "model_missing")
 	f.configure(t, &f.admin)
 	layerOff := read("")
 	for _, id := range []string{"correction", "judgement", "description_model"} {
@@ -82,7 +82,10 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	}
 
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": true, "judgement_enabled": true})
-	requireBackgroundState(t, read("")["correction"], "done", "")
+	initial := read("")
+	requireBackgroundState(t, initial["correction"], "done", "")
+	requireBackgroundState(t, initial["description_model"], "disabled", "layer_off")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
 	releases := schedulerCorrectionScopes(t, f, 3)
 	// 超过一小时的完成记录不计入估速。
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET status='done',finished_at=now()-interval '2 hours' WHERE $1=ANY(release_ids)`, releases[0])
@@ -130,13 +133,22 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		}
 	}
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"correction_paused": true, "daily_token_limit": nil})
-	checkCorrection("", "paused", "layer_paused")
+	correctionPaused := read("")
+	requireBackgroundState(t, correctionPaused["correction"], "paused", "layer_paused")
+	requireBackgroundState(t, correctionPaused["description_model"], "running", "")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_paused": false, "description_paused": true})
+	descriptionPaused := read("")
+	requireBackgroundState(t, descriptionPaused["correction"], "running", "")
+	requireBackgroundState(t, descriptionPaused["description_model"], "paused", "layer_paused")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_paused": false})
 	mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause='correction_rejections' WHERE id`)
-	checkCorrection("correction-auto-paused", "auto_paused", "correction_rejections")
+	autoPaused := read("correction-auto-paused")
+	requireBackgroundState(t, autoPaused["correction"], "auto_paused", "correction_rejections")
+	requireBackgroundState(t, autoPaused["description_model"], "running", "")
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"paused": true})
-	checkCorrection("", "paused", "curation_paused")
+	checkModelLayers("", "paused", "curation_paused")
 	mustExec(t, f.application, `UPDATE curation_settings SET enabled_by=$1 WHERE id=1`, listener.id)
-	checkCorrection("enabler-unavailable", "stopped", "enabler_unavailable")
+	checkModelLayers("enabler-unavailable", "stopped", "enabler_unavailable")
 	samples.finish()
 }
 

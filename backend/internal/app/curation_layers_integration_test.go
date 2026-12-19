@@ -14,11 +14,12 @@ import (
 func TestPostgreSQLCurationLayerSettings(t *testing.T) {
 	f := newCurationFixture(t)
 	const path = curationBase + "/settings"
-	check := func(body map[string]any, enabled bool, layers [4]bool) {
+	check := func(body map[string]any, enabled bool, layers [6]bool) {
 		t.Helper()
 		want := map[string]bool{
 			"enabled": enabled, "correction_enabled": layers[0], "correction_paused": layers[1],
 			"judgement_enabled": layers[2], "judgement_paused": layers[3],
+			"description_enabled": layers[4], "description_paused": layers[5],
 		}
 		if body != nil {
 			response := f.application.request(t, http.MethodPut, path, body, &f.admin, nil)
@@ -39,18 +40,22 @@ func TestPostgreSQLCurationLayerSettings(t *testing.T) {
 			}
 		}
 	}
-	check(nil, false, [4]bool{})
-	check(map[string]any{"enabled": true, "correction_enabled": true, "judgement_enabled": true}, true, [4]bool{true, false, true, false})
-	check(map[string]any{"correction_paused": true, "judgement_paused": true}, true, [4]bool{true, true, true, true})
-	check(map[string]any{"enabled": false, "judgement_enabled": false}, false, [4]bool{true, true, false, true})
-	check(map[string]any{"enabled": true}, true, [4]bool{true, true, false, true})
-	check(map[string]any{"judgement_enabled": true, "correction_enabled": false}, true, [4]bool{false, true, true, false})
-	check(map[string]any{"correction_enabled": true}, true, [4]bool{true, false, true, false})
-	for _, key := range []string{"correction_enabled", "correction_paused", "judgement_enabled", "judgement_paused"} {
+	check(nil, false, [6]bool{})
+	check(map[string]any{"enabled": true, "correction_enabled": true, "judgement_enabled": true}, true, [6]bool{true, false, true, false})
+	check(map[string]any{"correction_paused": true, "judgement_paused": true}, true, [6]bool{true, true, true, true})
+	check(map[string]any{"enabled": false, "judgement_enabled": false}, false, [6]bool{true, true, false, true})
+	check(map[string]any{"enabled": true}, true, [6]bool{true, true, false, true})
+	check(map[string]any{"judgement_enabled": true, "correction_enabled": false}, true, [6]bool{false, true, true, false})
+	check(map[string]any{"correction_enabled": true}, true, [6]bool{true, false, true, false})
+	check(map[string]any{"description_enabled": true}, true, [6]bool{true, false, true, false, true, false})
+	check(map[string]any{"description_paused": true}, true, [6]bool{true, false, true, false, true, true})
+	check(map[string]any{"description_enabled": false}, true, [6]bool{true, false, true, false, false, true})
+	check(map[string]any{"description_enabled": true, "description_paused": true}, true, [6]bool{true, false, true, false, true, false})
+	for _, key := range []string{"correction_enabled", "correction_paused", "judgement_enabled", "judgement_paused", "description_enabled", "description_paused"} {
 		response := f.application.request(t, http.MethodPut, path, map[string]any{"enabled": false, key: "true"}, &f.admin, nil)
 		requireAPIError(t, response, http.StatusBadRequest, "invalid_json")
 	}
-	check(nil, true, [4]bool{true, false, true, false})
+	check(nil, true, [6]bool{true, false, true, false, true, false})
 }
 
 func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
@@ -69,8 +74,8 @@ func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
 	settings("paused", http.MethodPut, map[string]any{"paused": true, "max_request_tokens": 240000})
 	settings("model", http.MethodPut, map[string]any{"model": "sample-model", "daily_token_limit": nil, "max_output_tokens": 4096})
 	requireStewardAPIStatus(t, f.application.request(t, http.MethodPut, curationBase+"/settings",
-		map[string]bool{"paused": false, "correction_enabled": true, "judgement_enabled": true}, &f.admin, nil), http.StatusOK)
-	settings("layers-paused", http.MethodPut, map[string]bool{"correction_paused": true})
+		map[string]bool{"paused": false, "correction_enabled": true, "judgement_enabled": true, "description_enabled": true}, &f.admin, nil), http.StatusOK)
+	settings("layers-paused", http.MethodPut, map[string]bool{"correction_paused": true, "description_paused": true})
 
 	modelClock := newProgramClock()
 	redo := newRedoStageFixture(t, 1, nil, modelClock)

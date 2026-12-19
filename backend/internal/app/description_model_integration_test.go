@@ -45,7 +45,7 @@ func (f *descriptionFixture) done(t *testing.T) {
 func (f *descriptionFixture) start(t *testing.T) {
 	t.Helper()
 	f.done(t)
-	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "description_enabled": true})
 }
 
 func (f *descriptionFixture) pending(t *testing.T, target string) string {
@@ -167,7 +167,7 @@ func TestPostgreSQLDescriptionModelBackfill(t *testing.T) {
  UNION ALL SELECT 'album_description',id,1,'存量','done',false FROM releases WHERE title LIKE '合成专辑 补登艺人%'
  ON CONFLICT(subject,target_id) DO UPDATE SET status='done',needs_work=false`)
 	b3RequireCount(t, app, 2*count, `SELECT count(*) FROM curation_work_states WHERE subject IN ('album_description','artist_media') AND status='done' AND NOT needs_work`)
-	f.enableWithSettings(t, map[string]any{"correction_enabled": false})
+	f.enableWithSettings(t, map[string]any{"description_enabled": false})
 	schedulerWait(t, "启动时补登两类存量", func() bool { return countRows(t, app, "SELECT count(*)"+descriptionItems) == 2*count })
 	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason='无结果' WHERE id=(SELECT id FROM curation_pending_items WHERE kind='release_description' LIMIT 1)`)
 	requireCurationOK(t, f.writer.BackfillDescriptions(t.Context()))
@@ -298,12 +298,12 @@ func TestPostgreSQLDescriptionModelCitationsAndUndo(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelReplacement(t *testing.T) {
 	f := newDescriptionFixture(t)
-	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "correction_enabled": false})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "description_enabled": false})
 	linkDescriptionGroup(t, f.curationFixture, descriptionMBID)
 	linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
 	f.done(t)
 	url := f.endpoint + "/description/both"
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"correction_enabled": true})
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
 	for _, target := range []string{"release", "artist"} {
 		id := f.pending(t, target)
 		q := f.next(t, false)
