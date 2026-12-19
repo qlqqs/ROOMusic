@@ -221,7 +221,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 			return err
 		}
 		states.providers = providers
-		e.DescriptionProviders = providers.digest
+		e.DescriptionProviders = providers.forRelease(*e)
 	case "lyrics":
 		state = states.lyrics[id]
 	}
@@ -422,7 +422,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 	if !visible {
 		return errReleaseChanged
 	}
-	fresh.DescriptionProviders = e.DescriptionProviders
+	fresh.DescriptionProviders = states.providers.forRelease(fresh)
 	postDigest := subjectDigest(state.Subject, subjectEvidence(state.Subject, fresh, states.releases[e.ID]), state.TargetID)
 	if postDigest == "" {
 		return errReleaseChanged

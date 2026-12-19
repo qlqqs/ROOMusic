@@ -13,7 +13,7 @@ import (
 
 type projectionOptions struct {
 	plugins                  pluginSources
-	descriptionProviders     string
+	descriptionProviders     descriptionProviders
 	now                      time.Time
 	fingerprints, mediaOnly  bool
 	coverChange, lyricChange sql.NullTime
@@ -30,7 +30,7 @@ func (w *Worker) projectionOptions(ctx context.Context) (projectionOptions, erro
 	if err != nil {
 		return opts, err
 	}
-	opts.descriptionProviders = providers.digest
+	opts.descriptionProviders = providers
 	opts.plugins, err = w.identificationSources(ctx)
 	if err != nil {
 		return opts, err
@@ -266,7 +266,7 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 			}
 			e.Description = catalog.DescriptionEvidence{Manual: e.Description.Manual}
 		}
-		e.DescriptionProviders = opts.descriptionProviders
+		e.DescriptionProviders = opts.descriptionProviders.forRelease(e)
 		input := descriptionDigest(e)
 		rank := e.Description.Rank()
 		if !e.Description.Manual && rank > 0 {

@@ -704,7 +704,7 @@ func pluginRegistrations(items []*plugins.Source) []curation.SourceRegistration 
 		reg = append(reg, curation.SourceRegistration{
 			FileIDKeys: keys, FileIDs: p,
 			Declaration: p.Declaration(), PluginHash: p.SHA256,
-			DownloadImage: p.DownloadImage, Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, Tracks: p, Albums: p,
+			DownloadImage: p.DownloadImage, Covers: p, Lyrics: p, ArtistImages: p, ArtistBios: p, ReleaseDescriptions: p, Tracks: p, Albums: p,
 			Unavailable: func(context.Context, string) string { return p.Reason() },
 		})
 	}

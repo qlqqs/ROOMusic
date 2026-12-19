@@ -265,3 +265,39 @@ func (p *Source) ArtistBio(ctx context.Context, l sources.ArtistLinks, lang stri
 	}
 	return sources.ArtistBio{Attribution: c, ID: r.ID, Text: txt, Lang: lang}, nil
 }
+
+func (p *Source) ReleaseDescription(ctx context.Context, l sources.ReleaseLinks, lang string) (sources.ReleaseDescription, error) {
+	var r struct {
+		credit
+		Text   string `json:"text"`
+		Lang   string `json:"lang"`
+		Title  string `json:"title"`
+		Artist string `json:"artist"`
+	}
+	var album sources.PluginAlbum
+	if l.Plugin != nil {
+		album = *l.Plugin
+	}
+	const name = string(sources.ReleaseDescriptionLookup)
+	err := p.call(ctx, name, map[string]string{
+		"release_group_mbid": l.ReleaseGroupMBID, "release_mbid": l.ReleaseMBID, "album_id": album.AlbumID,
+		"title": album.Title, "artist": album.Artist, "lang": lang,
+	}, &r)
+	if err != nil {
+		return sources.ReleaseDescription{}, err
+	}
+	// 清理 HTML 或截取首段会丢掉原文中的 NUL。
+	if r.Lang != lang || strings.ContainsRune(r.Text, 0) || strings.ContainsRune(r.License, 0) ||
+		strings.ContainsRune(r.Title, 0) || strings.ContainsRune(r.Artist, 0) {
+		return sources.ReleaseDescription{}, p.invalid(ctx, name)
+	}
+	if l.ReleaseGroupMBID == "" && (album.SameText == nil || !album.SameText(album.Title, r.Title) || !album.SameText(album.Artist, r.Artist)) {
+		return sources.ReleaseDescription{}, p.invalid(ctx, name)
+	}
+	c, ok := p.credit(r.credit)
+	txt := sources.BioText(r.Text)
+	if !ok || txt == "" {
+		return sources.ReleaseDescription{}, p.invalid(ctx, name)
+	}
+	return sources.ReleaseDescription{Attribution: c, ID: r.ID, Text: txt, Lang: lang}, nil
+}

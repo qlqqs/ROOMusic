@@ -101,7 +101,7 @@ func (u *unit) write(ctx context.Context, step string, write func(batch, key str
 		if !ok || u.subject == "release" && u.releaseInput != nil && e.FileDigest != u.releaseInput.FileDigest || u.identityDigest != "" && IdentityDigest(e) != u.identityDigest {
 			return errReleaseChanged
 		}
-		e.DescriptionProviders = u.descriptions.digest
+		e.DescriptionProviders = u.descriptions.forRelease(e)
 		current := subjectDigest(u.subject, subjectEvidence(u.subject, e, u.releaseState), u.id)
 		if current != u.inputDigest {
 			return errReleaseChanged

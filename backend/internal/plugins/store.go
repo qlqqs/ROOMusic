@@ -94,7 +94,7 @@ type Source struct {
 	upstreams              map[string]*endpoint
 }
 
-var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks, sources.FileIDLookup}
+var supportedCapabilities = []sources.Capability{sources.CoverArt, sources.LyricsLookup, sources.ArtistImageLookup, sources.ArtistBioLookup, sources.ReleaseDescriptionLookup, sources.TrackSearch, sources.AlbumSearch, sources.AlbumTracks, sources.FileIDLookup}
 
 func hasFileIDCapabilities(m Manifest, caps []sources.Capability) bool {
 	return len(m.FileIDs) == 0 || slices.Contains(caps, sources.FileIDLookup) && slices.Contains(caps, sources.AlbumTracks)

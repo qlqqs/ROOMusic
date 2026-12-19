@@ -1,6 +1,6 @@
 # 数据源插件开发
 
-数据源插件在自己的工程中把上游格式转换成 ROOMusic 的公开字段。宿主按来源查询曲目、专辑候选与曲表。自动整理使用封面、歌词、艺人图片和简介时，先尝试内置来源，再按安装顺序询问启用的插件。每次调用都会创建实例，插件通过宿主访问管理员确认的上游。[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)
+数据源插件在自己的工程中把上游格式转换成 ROOMusic 的公开字段。宿主按来源查询曲目、专辑候选与曲表。自动整理使用封面、歌词、艺人图片、艺人简介和专辑介绍时，默认先尝试内置来源，再按安装顺序询问启用的插件。每次调用都会创建实例，插件通过宿主访问管理员确认的上游。[示例歌词源](../backend/plugins/examples/lyrics-demo/README.md)
 
 ## 清单与打包
 
@@ -39,6 +39,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `lyrics` | `title,artist,album,duration_seconds`，时长为整数，可选 `track_id,lyrics_id` | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain`，可选回显 `title,artist,duration_seconds,track_id` |
 | `artist_image` | `mbid,name,wikidata`，未知条目号为空 | `url,source_url,external_id`，可选 `author,license,license_url` |
 | `artist_bio` | `mbid,name,lang`，宿主依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
+| `album_description` | `release_group_mbid,release_mbid,album_id,title,artist,lang` | `text,lang,source_url,external_id`，可选 `license,license_url`，没有发行组 MBID 时还须回显 `title,artist` |
 | `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
 | `album_search` | `title`，可选 `artist,track_count,limit` | `total,items`，可选 `total_known,complete` |
 | `file_id_lookup` | `key,value`，均为字符串 | 同专辑候选，`items` 可为空 |
@@ -47,6 +48,14 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
 
 提供至少一种能力。`external_id` 标识来源中的稳定条目。插件返回的条目、专辑、艺人和录音等编号最长 128 个字符，按 Unicode 码点计。整理采纳插件资料时，用编号关联撤销和抑制。URL 使用 HTTP(S)，最长 2048 字节。图片下载地址须属于已声明的上游基础路径，宿主下载并校验图片。简介经宿主去 HTML、取首段并限制为 4000 字。歌词文本最多 64 KiB、2000 行，同步歌词使用 LRC 时间戳。
+
+### 查询专辑介绍
+
+在 `describe.capabilities` 中声明 `album_description` 并导出同名函数。宿主按专辑版本查询，`release_group_mbid` 和 `release_mbid` 分别是 MusicBrainz 发行组和发行编号，`album_id` 是本插件已认出的专辑编号。未知编号传空字符串。`artist` 优先取专辑艺人，缺失时用发行的艺人名。默认在内置来源和插件两组中各先查 `zh`、再查 `en`。管理员调整先后时，宿主按指定顺序逐个来源先查中文再查英文。
+
+当 `release_group_mbid` 为空时，即使已有 `release_mbid` 或 `album_id`，成功输出也必须包含实际命中条目的 `title` 和 `artist`。宿主按封面回显的规则规范化繁简、大小写、标点和空白，两个字段都与本地一致才采纳。无法确认时返回 1。有发行组 MBID 时可省略这两个字段。
+
+输出不得含 NUL，`lang` 必须与请求相同。`source_url` 是原页面的 HTTP(S) 地址，最长 2048 字节。宿主去掉 HTML 和 `[1]` 这类数字脚注，取首个非空段落，最多保留 4000 个 Unicode 码点。清理后没有正文的响应无效。
 
 ### 扩展支持的版本
 

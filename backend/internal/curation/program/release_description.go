@@ -3,7 +3,9 @@ package program
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
@@ -12,9 +14,10 @@ import (
 )
 
 type descriptionProviders struct {
-	active  map[string]bool
-	queries []descriptionQuery
-	digest  string
+	active    map[string]bool
+	queries   []descriptionQuery
+	digest    string
+	hasPlugin bool
 }
 
 func (w *Worker) descriptionProviders(ctx context.Context) (descriptionProviders, error) {
@@ -27,15 +30,33 @@ func (w *Worker) descriptionProviders(ctx context.Context) (descriptionProviders
 		return descriptionProviders{}, err
 	}
 	active := map[string]bool{}
+	var plugins [][2]string
 	for _, s := range settings {
 		if s.ID == "musicbrainz" || s.ID == "wikidata" || slices.Contains(order, s.ID) {
 			active[s.ID] = s.Active
+			if s.Active && strings.HasPrefix(s.ID, "plugin:") {
+				plugins = append(plugins, [2]string{s.ID, s.PluginHash})
+			}
 		}
 	}
 	var changed sql.NullTime
-	err = w.db.QueryRowContext(ctx, "SELECT max(updated_at) FROM curation_source_keys WHERE source=ANY($1::text[])", order).Scan(&changed)
+	err = w.db.QueryRowContext(ctx, `SELECT GREATEST(
+ (SELECT max(updated_at) FROM curation_source_keys WHERE source=ANY($1::text[])),
+ (SELECT max(updated_at) FROM curation_source_settings WHERE source=ANY($1::text[]) AND source LIKE 'plugin:%' AND enabled))`, order).Scan(&changed)
 	defaults := slices.Equal(order, w.sources.DefaultOrder(sources.ReleaseDescriptionLookup))
-	return descriptionProviders{active, descriptionQueries(order, defaults), digest([]any{order, active, changed})}, err
+	input := []any{order, active, changed}
+	if len(plugins) > 0 {
+		input = append(input, plugins, defaults)
+	}
+	return descriptionProviders{active: active, queries: descriptionQueries(order, defaults), digest: digest(input), hasPlugin: len(plugins) > 0}, err
+}
+
+// 只有插件会使用具体发行的 MBID 和可用于查找的名字。
+func (p descriptionProviders) forRelease(e catalog.CurationEvidence) string {
+	if !p.hasPlugin {
+		return p.digest
+	}
+	return digest([]any{p.digest, e.ExternalID, e.Authenticity["title"], e.SelectedArtistAuth()})
 }
 
 func descriptionDigest(e catalog.CurationEvidence) string {
@@ -44,7 +65,7 @@ func descriptionDigest(e catalog.CurationEvidence) string {
 
 func (w *Worker) descriptionLinks(ctx context.Context, group string, p descriptionProviders, failures *mediaFailures) (sources.ReleaseLinks, error) {
 	links := sources.ReleaseLinks{ReleaseGroupMBID: group}
-	if !p.active["wikipedia"] {
+	if group == "" || !p.active["wikipedia"] {
 		return links, nil
 	}
 	for _, id := range []string{"musicbrainz", "wikidata"} {
@@ -70,8 +91,23 @@ func (w *Worker) descriptionLinks(ctx context.Context, group string, p descripti
 	return links, nil
 }
 
+func pluginDescriptionLinks(e catalog.CurationEvidence, provider string) sources.ReleaseLinks {
+	album := &sources.PluginAlbum{
+		Title:    e.Authenticity["title"].SearchValue(e.Title),
+		Artist:   e.SelectedArtistAuth().SearchValue(albumArtist(e)),
+		SameText: sameText,
+	}
+	for _, a := range e.PluginAlbums {
+		if a.Source == provider {
+			album.AlbumID = a.AlbumID
+			break
+		}
+	}
+	return sources.ReleaseLinks{ReleaseGroupMBID: e.ExternalGroupID, ReleaseMBID: e.ExternalID, Plugin: album}
+}
+
 func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.CurationEvidence, p descriptionProviders) (string, error) {
-	if e.ExternalGroupID == "" || e.Description.Rank() >= catalog.ArtistMediaLicensedRank {
+	if e.Description.Rank() >= catalog.ArtistMediaLicensedRank {
 		return "done", nil
 	}
 	var failures mediaFailures
@@ -84,9 +120,23 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 		if !p.active[provider] || catalog.MediaRank(provider) <= e.Description.Rank() {
 			continue
 		}
+		target := links
+		plugin := strings.HasPrefix(provider, "plugin:")
+		if plugin {
+			target = pluginDescriptionLinks(e, provider)
+			if e.ExternalGroupID == "" && (target.Plugin.Title == "" || target.Plugin.Artist == "") {
+				continue
+			}
+		} else if e.ExternalGroupID == "" {
+			continue
+		}
 		u.provider = provider
-		d, err := w.sources.ReleaseDescription(ctx, provider, links, q.lang)
+		d, err := w.sources.ReleaseDescription(ctx, provider, target, q.lang)
 		if err != nil {
+			if plugin && (errors.Is(err, sources.ErrInvalidResponse) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil) {
+				failures = append(failures, mediaFailure{catalog.MediaRank(provider), err})
+				continue
+			}
 			if err := failures.record(ctx, provider, catalog.MediaRank(provider), err); err != nil {
 				return "", err
 			}
@@ -107,6 +157,9 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 		case "suppressed":
 			continue
 		default:
+			if failures.retryAbove(catalog.MediaRank(provider)) != nil {
+				return "try_later", nil
+			}
 			return "done", nil
 		}
 	}
