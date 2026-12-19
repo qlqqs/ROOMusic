@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -78,6 +79,8 @@ func TestPostgreSQLCurationLayerAPISamples(t *testing.T) {
 	samples.forbid(redo.admin.token)
 	run := redo.startAndWaitForScan(t, apicontract.RedoKeepSettled)
 	redo.finishProgramPass(t, run)
+	// 扫描结束时间取自数据库，在轮询进度前把程序时钟推过五分钟的速率窗口。
+	redo.programClock.now.Add(int64(5 * time.Minute))
 	current := waitRedoProgress(t, redo.curationFixture, run.ID, "succeeded", "done", nil)
 	response := redo.application.request(t, http.MethodGet, curationBase+"/progress", nil, &redo.admin, nil)
 	requireRedoLayerSkipped(t, current, "corrections", "模型修正已关闭，已跳过")

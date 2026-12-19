@@ -68,6 +68,7 @@ func TestPostgreSQL整理发行组对应的封面归组和撤销(t *testing.T) {
 	clock := newProgramClock()
 	app, mock, _ := newCurationMockApplication(t, writeMetricCatalog(t, []metricSample{a, b}), clock, WithDirectoryWatchClock(sampleDirectoryWatchClock{now: time.Now()}))
 	admin := app.createUser(t, "admin")
+	fixedSource(t, app, &admin, "wikipedia", false)
 	b3Root(t, app)
 	b3Enable(t, app, admin)
 	var ids []string
@@ -199,6 +200,7 @@ func TestPostgreSQL整理两边专辑匹配后用别名合并艺人(t *testing.T
 	clock := newProgramClock()
 	app, mock, _ := newCurationMockApplication(t, writeMetricCatalog(t, []metricSample{primary, alias}), clock)
 	admin := app.createUser(t, "admin")
+	fixedSource(t, app, &admin, "wikipedia", false)
 	b3Root(t, app)
 	// 0026 把两个名字预路由给同一身份，此夹具需要两个独立的初始身份。
 	aliasID := uuid.New()

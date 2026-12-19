@@ -67,6 +67,7 @@ func TestPostgreSQLCurationProgramEndToEnd(t *testing.T) {
 	})
 	clock.wait(t)
 	admin := app.createUser(t, "admin")
+	fixedSource(t, app, &admin, "wikipedia", false)
 	root := uuid.New()
 	mustExec(t, app, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, root, app.allowedRoot)
 	local, _ := insertGroupedRelease(t, app, root, groupedRelease{title: "合成唱片", artist: "合成艺人", tracks: []string{"present"}})

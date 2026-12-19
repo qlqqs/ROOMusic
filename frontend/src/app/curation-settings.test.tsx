@@ -514,6 +514,7 @@ describe("曲库流程的队列状态", () => {
       queue("artist_media"),
       queue("fingerprint"),
       queue("plugin_release"),
+      queue("album_description"),
     ];
     renderApp({ path: "/settings/library" });
     const flow = within(await screen.findByRole("list", { name: "曲库的处理流程" }));
@@ -1333,9 +1334,9 @@ describe("M8 艺人资料外部源", () => {
     for (const [name, capability] of [
       ["Wikidata", /艺人/],
       ["Wikimedia Commons", /^艺人图片$/],
-      ["Wikipedia", /^艺人简介$/],
+      ["Wikipedia", /^艺人简介、专辑介绍$/],
       ["Fanart.tv", /^艺人图片$/],
-      ["TheAudioDB", /^艺人图片、艺人简介$/],
+      ["TheAudioDB", /^艺人图片、艺人简介、专辑介绍$/],
     ] as const) {
       expect(await sources.findByRole("switch", { name, description: capability })).toBeTruthy();
     }
