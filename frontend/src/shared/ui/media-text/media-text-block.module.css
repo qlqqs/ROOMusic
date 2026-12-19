@@ -88,6 +88,14 @@
   width: min(72ch, 100%);
 }
 
+.wide {
+  max-width: none;
+}
+
+.wide .editor {
+  width: 100%;
+}
+
 /* 编辑框：输入框外观（shared/ui/input.module.css 的多行档），正文字号。 */
 .textarea {
   composes: input multiline from "../input.module.css";

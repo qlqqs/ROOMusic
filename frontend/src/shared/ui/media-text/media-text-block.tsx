@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Copyright, Flag, Pencil, X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { MAX_MEDIA_TEXT_CHARS, type MediaCitationDTO } from "../../api/media-text";
+import { cx } from "../../lib/class-names";
 import { CitationRows } from "./citation-rows";
 import { MediaIconButton } from "./media-icon-button";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
@@ -92,7 +93,10 @@ function Editor({ labels, initial, saving, onSave, onCancel }: { labels: MediaTe
  * 艺人简介与专辑介绍的共同写法：正文最多 3 行折叠，下面一行只有图标——来源（点开是来源、许可与依据的网页）、展开；
  * 管理员悬停或聚焦时再浮出“编辑”“有误”，没有文字时只有一个“添加”。编辑在原地进行。没有文字、也不是管理员时什么都不渲染。
  */
-export function MediaTextBlock({ media, admin, labels }: { media: MediaTextDTO | null; admin: MediaTextAdmin | null; labels: MediaTextLabels }) {
+/**
+ * wide：正文铺满所在栏，不限 72ch。专辑介绍用它和下方曲目表同宽、右边与时长列对齐。
+ */
+export function MediaTextBlock({ media, admin, labels, wide = false }: { media: MediaTextDTO | null; admin: MediaTextAdmin | null; labels: MediaTextLabels; wide?: boolean }) {
   const textRef = useRef<HTMLParagraphElement>(null);
   const sourceRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -101,6 +105,7 @@ export function MediaTextBlock({ media, admin, labels }: { media: MediaTextDTO |
   const [popover, setPopover] = useState(false);
   const shown = admin?.hidden ? null : media;
   const text = shown?.text ?? null;
+  const block = cx(styles.block, wide && styles.wide);
 
   // 折叠时内容高于显示高度才给“展开”；宽度变化（转屏、拖窗口）后重新判断。
   useLayoutEffect(() => {
@@ -116,7 +121,7 @@ export function MediaTextBlock({ media, admin, labels }: { media: MediaTextDTO |
 
   if (editing && admin !== null) {
     return (
-      <section className={styles.block} aria-label={labels.editRegion}>
+      <section className={block} aria-label={labels.editRegion}>
         <Editor
           labels={labels}
           initial={shown?.text ?? ""}
@@ -134,7 +139,7 @@ export function MediaTextBlock({ media, admin, labels }: { media: MediaTextDTO |
   if (shown === null) {
     if (admin === null) return null;
     return (
-      <section className={styles.block} aria-label={labels.region}>
+      <section className={block} aria-label={labels.region}>
         <div className={styles.row}>
           <MediaIconButton label={labels.add} onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
           {admin.extraActions}
@@ -143,7 +148,7 @@ export function MediaTextBlock({ media, admin, labels }: { media: MediaTextDTO |
     );
   }
   return (
-    <section className={styles.block} aria-label={labels.region}>
+    <section className={block} aria-label={labels.region}>
       <p ref={textRef} className={styles.text} lang={shown.lang === "zh" ? "zh-CN" : "en"} data-expanded={expanded ? "" : undefined}>
         {shown.text}
       </p>

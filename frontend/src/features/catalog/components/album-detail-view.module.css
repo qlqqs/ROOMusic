@@ -17,6 +17,11 @@
 }
 
 /* 曲目下方的区块（取值来历、外部识别、修改记录）：区块之间留出与页面区块相同的间距，分隔线在各区块顶上。 */
+.description {
+  grid-column: 1;
+  min-width: 0;
+}
+
 .below {
   display: grid;
   gap: var(--space-6);
@@ -45,6 +50,27 @@
   .below {
     grid-column: 1;
     grid-row: 2;
+  }
+
+  /*
+   * 有版本介绍时它占曲目那一栏的第一行，与曲目表同宽（右边对齐时长列）；侧栏、曲目和下方区块各下移一行，
+   * 侧栏仍与曲目顶端对齐。
+   */
+  .columns:has(> .description) {
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .columns:has(> .description) > [data-panel] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .columns:has(> .description) > .aside {
+    grid-row: 2 / span 2;
+  }
+
+  .columns:has(> .description) > .below {
+    grid-row: 3;
   }
 
   /* 侧栏没有内容（没有发行信息、制作人员，也没有选中曲目）时曲目表占满宽度，不留一条空栏。 */

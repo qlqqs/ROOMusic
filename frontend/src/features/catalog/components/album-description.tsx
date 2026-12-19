@@ -10,6 +10,7 @@ export type AlbumDescriptionControls = MediaTextAdmin;
 /**
  * 专辑页版本切换下方的介绍，只属于正在看的这个版本（写法见 MediaTextBlock，与艺人简介相同）。
  * 没有介绍、也不是管理员时什么都不渲染；管理员另有“添加介绍”“编辑介绍”“介绍有误”。
+ * 正文铺满曲目那一栏，和曲目表同宽。
  */
 export function AlbumDescription({ description, controls }: { description: ReleaseDescriptionDTO | null; controls: AlbumDescriptionControls | null }) {
   const m = useMessages(catalogMessages);
@@ -31,5 +32,5 @@ export function AlbumDescription({ description, controls }: { description: Relea
     }),
     [m],
   );
-  return <MediaTextBlock media={description} admin={controls} labels={labels} />;
+  return <MediaTextBlock media={description} admin={controls} labels={labels} wide />;
 }

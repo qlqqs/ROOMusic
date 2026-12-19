@@ -170,7 +170,7 @@ function useTrackSelection() {
   return { selectedId, headingRef, toggle, show, clear };
 }
 
-function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: PlaybackSlots & Pick<AdminSlots, "renderAdminSections" | "renderAdoptNames"> & LocateSlot & { groupId: string; release: ReleaseDetailDTO; versioned: boolean; isAdmin: boolean }) {
+function ReleaseContent({ groupId, release, description, versioned, isAdmin, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: PlaybackSlots & Pick<AdminSlots, "renderAdminSections" | "renderAdoptNames"> & LocateSlot & { groupId: string; release: ReleaseDetailDTO; description: ReactNode; versioned: boolean; isAdmin: boolean }) {
   const m = useMessages(catalogMessages);
   const selection = useTrackSelection();
   const { show } = selection;
@@ -188,6 +188,8 @@ function ReleaseContent({ groupId, release, versioned, isAdmin, renderAdminSecti
     <>
       <div className={styles.layout} ref={layoutRef}>
         <div className={styles.columns}>
+          {/* 介绍属于正在看的版本，排在曲目那一栏的最上面、与曲目表同宽；切换版本时随版本详情一起换。 */}
+          {description === null ? null : <div className={styles.description}>{description}</div>}
           <Panel title={m.tracksPanel}>
             <ReleaseMedia media={release.media} albumArtist={albumArtist} albumArtistRefs={albumArtistRefsOf(release)} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} selectedTrackId={selected?.track.id} onSelectTrack={selection.toggle} renderTrackActions={renderRowActions} locate={locate} onLocated={onLocated} />
           </Panel>
@@ -270,13 +272,11 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
       {group.release_count > 1 ? (
         <VersionNav groupId={groupId} releases={group.releases} releaseCount={group.release_count} representativeId={group.representative.id} defaultReleaseId={group.default_release_id} list={list} />
       ) : null}
-      {/* 介绍属于正在看的版本，所以排在版本切换之后；切换版本时随版本详情一起换。 */}
-      {detail.data === undefined ? null : isAdmin && renderDescription !== undefined ? renderDescription(detail.data) : <AlbumDescription description={detail.data.description} controls={null} />}
       {gone ? (
         <ReleaseGone groupId={groupId} group={group} selected={selected} />
       ) : (
         <QueryContent query={detail} loading={<Skeleton label={m.loadingTracks} lines={6} />}>
-          {(data) => <ReleaseContent groupId={groupId} release={data} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
+          {(data) => <ReleaseContent groupId={groupId} release={data} description={isAdmin && renderDescription !== undefined ? renderDescription(data) : data.description === null ? null : <AlbumDescription description={data.description} controls={null} />} versioned={group.release_count > 1} isAdmin={isAdmin} renderAdminSections={renderAdminSections} renderAdoptNames={renderAdoptNames} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts} currentTrackId={currentTrackId} currentTrackLabel={currentTrackLabel} currentTrackPlaying={currentTrackPlaying} locate={locate} onLocated={onLocated} />}
         </QueryContent>
       )}
     </Page>
