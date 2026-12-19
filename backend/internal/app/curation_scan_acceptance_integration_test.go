@@ -113,6 +113,7 @@ func TestPostgreSQLCurationReadOnlyMusicTree(t *testing.T) {
 	remote, server := newAcceptanceAlbum(t)
 	tool := b3RealFingerprinter(t)
 	app, clock, admin := b3ProgramApp(t, tool, server)
+	fixedSource(t, app, &admin, "wikipedia", false)
 	b3Root(t, app)
 	writeAcceptanceAudio(t, app.allowedRoot, "合成正式专辑", "第一首", b3LowTone, "MUSICBRAINZ_ALBUMID="+remote.release, "TRACKNUMBER=1")
 	writeSyntheticTrack(t, filepath.Join(app.allowedRoot, "第二版", "02.flac"), 42, "ALBUM=第二版", "TITLE=第二首", "ARTIST=合成正式艺人", "TRACKNUMBER=2")
@@ -159,6 +160,7 @@ func TestPostgreSQLCurationReadOnlyMusicTree(t *testing.T) {
 func TestPostgreSQLCurationScannedAlbumProvenance(t *testing.T) {
 	a, server := newAcceptanceAlbum(t)
 	app, clock, admin := b3ProgramApp(t, nil, server)
+	fixedSource(t, app, &admin, "wikipedia", false)
 	b3Root(t, app)
 	writeAcceptanceAudio(t, app.allowedRoot, "合成正式专辑", "第一首", b3LowTone, "MUSICBRAINZ_ALBUMID="+a.release, "TRACKNUMBER=1")
 	b3Enable(t, app, admin)

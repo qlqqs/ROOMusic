@@ -129,7 +129,7 @@
         "successful_requests_per_second": null
       },
       {
-        "completed_items_per_second": 0.01544822708474154,
+        "completed_items_per_second": null,
         "eta_seconds": 0,
         "id": "album_description",
         "pause_reason": null,
