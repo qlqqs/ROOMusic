@@ -262,6 +262,148 @@ func TestListFoldersUsesBrowseRootsFile(t *testing.T) {
 	assertListing(10, wantListing(false))
 }
 
+func TestBrowsePathAllowed(t *testing.T) {
+	listFile := filepath.Join(t.TempDir(), "browse_roots")
+	paths := []string{"/", "/a", "/a/b", "/ab"}
+	// Setenv 为测试结束保留原值，再实际取消设置以覆盖 Docker 模式。
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
+	if err := os.Unsetenv("ROOMUSIC_BROWSE_ROOTS_FILE"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if !browsePathAllowed(path) {
+			t.Errorf("未设置授权文件时应允许 %q", path)
+		}
+	}
+
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
+	for _, path := range paths {
+		if browsePathAllowed(path) {
+			t.Errorf("授权文件缺失时应拒绝 %q", path)
+		}
+	}
+
+	contents := "/a\n/unclean/../b\n/c/\n/d//e\nrelative\n\n/invalid-\xff\n"
+	if err := os.WriteFile(listFile, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := readBrowseRoots(listFile)
+	if err != nil || !reflect.DeepEqual(roots, []string{"/a"}) {
+		t.Fatalf("读取授权列表得到 %q，错误 %v，预期仅有 /a", roots, err)
+	}
+	for _, tc := range []struct {
+		path    string
+		allowed bool
+	}{
+		{path: "/a", allowed: true},
+		{path: "/a/b", allowed: true},
+		{path: "/ab"},
+		{path: "/"},
+	} {
+		if got := browsePathAllowed(tc.path); got != tc.allowed {
+			t.Errorf("路径 %q 的授权判断 = %t，预期 %t", tc.path, got, tc.allowed)
+		}
+	}
+}
+
+func TestListFoldersFnosAuthorization(t *testing.T) {
+	base := realTestPath(t, t.TempDir())
+	root := filepath.Join(base, "music")
+	child := filepath.Join(root, "album")
+	outside := filepath.Join(base, "music-other")
+	for _, path := range []string{child, outside} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listFile := filepath.Join(base, "browse_roots")
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
+	_, err := ListFolders(root, nil, 10)
+	if err == nil {
+		t.Fatal("授权文件缺失时应拒绝浏览真实目录")
+	}
+	if err := os.WriteFile(listFile, []byte(root+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ListFolders(outside, nil, 10)
+	var permissionError *FolderPermissionError
+	if err == nil || errors.As(err, &permissionError) {
+		t.Fatalf("浏览列表外目录应返回路径错误，实际 %v", err)
+	}
+	assertParent := func(path, parent string) FolderListing {
+		t.Helper()
+		listing, err := ListFolders(path, nil, 10)
+		if err != nil || listing.Path != path || listing.Deployment != "fnos" || !listing.CanGoUp || listing.Parent == nil || *listing.Parent != parent {
+			t.Fatalf("浏览 %q 得到 %#v，错误 %v，预期可返回 %q", path, listing, err, parent)
+		}
+		return listing
+	}
+	wantItems := []FolderItem{{Name: "album", Path: child, Selectable: true}}
+	if listing := assertParent(root, "/"); !reflect.DeepEqual(listing.Items, wantItems) {
+		t.Fatalf("授权目录条目 = %#v，预期 %#v", listing.Items, wantItems)
+	}
+	assertParent(child, root)
+
+	if err := os.WriteFile(listFile, []byte(root+"\n"+child+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertParent(child, root)
+}
+
+func TestValidatePathFnosAuthorization(t *testing.T) {
+	base := realTestPath(t, t.TempDir())
+	root := filepath.Join(base, "music")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	listFile := filepath.Join(base, "browse_roots")
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
+	if err := os.WriteFile(listFile, []byte(root+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := ValidatePath(base, nil); err == nil {
+		t.Fatalf("列表外的目录应被拒绝，实际路径 %q", path)
+	}
+	if path, err := ValidatePath(root+"/", nil); err != nil || path != root {
+		t.Fatalf("列表内的目录应返回规范路径 %q，实际 %q，错误 %v", root, path, err)
+	}
+}
+
+func TestOpenMusicDirectoryFnosAuthorization(t *testing.T) {
+	base := realTestPath(t, t.TempDir())
+	root := filepath.Join(base, "music")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	listFile := filepath.Join(base, "browse_roots")
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
+	if err := os.WriteFile(listFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertDenied := func(path, relative string) {
+		t.Helper()
+		directory, err := OpenMusicDirectory(path, relative)
+		if directory != nil {
+			directory.Close()
+		}
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Fatalf("打开未授权基目录 %q，错误 = %v，预期 fs.ErrPermission", path, err)
+		}
+	}
+	assertDenied(root, "")
+	if err := os.WriteFile(listFile, []byte(root+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertDenied(base, "music")
+	directory, err := OpenMusicDirectory(root, "")
+	if err != nil {
+		t.Fatalf("恢复授权后应能打开 %q：%v", root, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestListFoldersWithoutBrowseRootsFileUsesMountInfo(t *testing.T) {
 	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 	data, err := os.ReadFile("/proc/self/mountinfo")
@@ -420,6 +562,10 @@ func TestListFoldersPermissionError(t *testing.T) {
 	})
 
 	uid, gid := os.Geteuid(), os.Getegid()
+	listFile := filepath.Join(root, "browse_roots")
+	if err := os.WriteFile(listFile, []byte(root+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name string
 		list func() (FolderListing, error)
@@ -434,7 +580,7 @@ func TestListFoldersPermissionError(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			for _, deployment := range []struct{ file, want string }{
 				{file: "", want: ""},
-				{file: filepath.Join(root, "browse_roots"), want: "fnos"},
+				{file: listFile, want: "fnos"},
 			} {
 				t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", deployment.file)
 				_, err := test.list()

@@ -76,24 +76,61 @@ func ListFolders(input string, reservedPaths []string, limit int) (FolderListing
 	} else if _, err := boundary.validate(input); err != nil {
 		return FolderListing{}, err
 	}
-	return listFoldersAt(input, limit, boundary, mounted)
-}
-
-func listBrowseRoots(file string, limit int, boundary pathBoundary) (FolderListing, error) {
-	listing := FolderListing{Path: "/", Deployment: folderDeployment(), Items: []FolderItem{}}
-	data, err := os.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return listing, nil
-	}
+	listing, err := listFoldersAt(input, limit, boundary, mounted)
 	if err != nil {
 		return FolderListing{}, err
 	}
+	if listing.Parent != nil && !browsePathAllowed(*listing.Parent) {
+		*listing.Parent = "/"
+	}
+	return listing, nil
+}
+
+// readBrowseRoots 每次读取授权列表，仅保留规范的 UTF-8 绝对路径。
+func readBrowseRoots(file string) ([]string, error) {
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var roots []string
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if line == "" || !utf8.ValidString(line) {
-			continue
+		if utf8.ValidString(line) && filepath.IsAbs(line) && filepath.Clean(line) == line {
+			roots = append(roots, line)
 		}
-		path, err := boundary.validate(line)
-		if err != nil || path != line {
+	}
+	return roots, nil
+}
+
+// browsePathAllowed 按路径段检查规范路径是否在飞牛授权范围内。
+func browsePathAllowed(path string) bool {
+	file := browseRootsFile()
+	if file == "" {
+		return true
+	}
+	roots, err := readBrowseRoots(file)
+	if err != nil {
+		return false
+	}
+	for _, root := range roots {
+		if withinDirectory(root, path) {
+			return true
+		}
+	}
+	return false
+}
+
+// listBrowseRoots 只读取一次授权列表，再逐项检查目录是否可选。
+func listBrowseRoots(file string, limit int, boundary pathBoundary) (FolderListing, error) {
+	listing := FolderListing{Path: "/", Deployment: folderDeployment(), Items: []FolderItem{}}
+	roots, err := readBrowseRoots(file)
+	if err != nil {
+		return FolderListing{}, err
+	}
+	for _, path := range roots {
+		if !boundary.permits(path) || rootDirectoryInfo(path) == nil {
 			continue
 		}
 		if len(listing.Items) >= limit {

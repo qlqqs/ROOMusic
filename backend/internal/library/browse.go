@@ -119,8 +119,8 @@ FROM library_roots r WHERE r.id=$1::uuid AND r.status='active'`, rootID).Scan(&l
 	if PathExcluded(filter.exclusions, relative) {
 		return nil, scanFilter{}, ErrLibraryPathNotFound
 	}
-	before, err := os.Lstat(location)
-	if err != nil || !before.IsDir() || !registeredRootAvailable(location) {
+	before := registeredRootInfo(location)
+	if before == nil {
 		return nil, scanFilter{}, ErrLibraryPathNotFound
 	}
 	root, err := os.OpenRoot(location)
