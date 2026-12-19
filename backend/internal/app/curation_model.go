@@ -100,7 +100,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 		p.Run.ClaimDigests[item.ID] = item.ModelClaimDigest()
 	}
 	p.Run.EvidencePage = func(ctx context.Context, item, address string) (string, error) {
-		if item == "" || item != p.Run.PendingItemID || !model.TaskKind(p.Run.TaskKind).Web() {
+		if item == "" || item != p.Run.PendingItemID || !model.TaskKind(p.Run.TaskKind).UsesWebTools() {
 			return "", operations.Invalid("invalid_citation", i18n.T("引用不属于当前联网项", "The citation does not belong to this web search task"))
 		}
 		if err := l.sources.Check(ctx, "web_search"); err != nil {
@@ -125,7 +125,7 @@ func (l backgroundLauncher) Start(ctx context.Context, p model.RunParams) (model
 		ctx = context.WithValue(ctx, itemKindKey{}, p.Items[0].Kind)
 	}
 	webEnabled := func(ctx context.Context) bool {
-		return model.TaskKind(p.Run.TaskKind).Web() && l.sources != nil && l.sources.Check(ctx, "web_search") == nil
+		return model.TaskKind(p.Run.TaskKind).UsesWebTools() && l.sources != nil && l.sources.Check(ctx, "web_search") == nil
 	}
 	params := stewardapi.BackgroundParams{
 		RequestOutputLimit: p.RequestOutputLimit,

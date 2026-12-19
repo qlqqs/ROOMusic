@@ -48,11 +48,7 @@ func (s *Scheduler) processCorrections(ctx context.Context, w *modelWork) (err e
 }
 func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batch string, items []curation.FillItem) error {
 	live, actor, err := s.modelConditions(ctx, true, true)
-	if err != nil || live.State != "idle" || live.config.Key != w.config || actor != w.actor {
-		return err
-	}
-	var paused bool
-	if err := s.db.QueryRowContext(ctx, `SELECT correction_pause IS NOT NULL FROM curation_model_state WHERE id`).Scan(&paused); err != nil || paused {
+	if err != nil || live.State != "idle" || live.config.Key != w.config || actor != w.actor || live.correctionAutoPaused {
 		return err
 	}
 	remaining := int64(-1)

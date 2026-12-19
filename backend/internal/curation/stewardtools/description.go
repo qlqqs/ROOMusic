@@ -74,7 +74,7 @@ func (a adapter) submitDescription(ctx context.Context, c tool.Caller, raw json.
 	if run.TaskKind != "description_model" || run.PendingItemID != item.ID || !item.IsDescription() {
 		return nil, outOfBatch()
 	}
-	if err = a.writer.CheckDescriptionClaim(ctx, item, c.User.ID); err != nil {
+	if err = a.writer.CheckDescriptionClaim(ctx, item); err != nil {
 		return nil, toolError(err)
 	}
 	if err = checkDescriptionPages(ctx, run, item, in.Citations); err != nil {

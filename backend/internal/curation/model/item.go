@@ -35,13 +35,10 @@ func taskKind(p curation.PendingItem) TaskKind {
 	}
 }
 
-func (kind TaskKind) Web() bool { return kind == ArtistWeb || kind == DescriptionModel }
+func (kind TaskKind) UsesWebTools() bool { return kind == ArtistWeb || kind == DescriptionModel }
 
-func (kind TaskKind) webLimits() (int, int64) {
-	if kind == DescriptionModel {
-		return curation.DescriptionModelCallLimit, curation.DescriptionModelTokenLimit
-	}
-	return curation.ArtistWebCallLimit, curation.ArtistWebTokenLimit
+func artistAtLimit(calls int, tokens int64) bool {
+	return calls >= curation.ArtistWebCallLimit || tokens >= curation.ArtistWebTokenLimit
 }
 
 // 准备好的证据和实际发送的候选保留在该项副本中。

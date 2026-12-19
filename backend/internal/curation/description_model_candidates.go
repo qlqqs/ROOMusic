@@ -104,10 +104,10 @@ func CheckDescriptionInput(ctx context.Context, q catalog.Queryer, p PendingItem
 	return nil
 }
 
-func (w *Writer) CheckDescriptionClaim(ctx context.Context, p PendingItem, actor string) error {
+func (w *Writer) CheckDescriptionClaim(ctx context.Context, p PendingItem) error {
 	var claimed bool
 	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p
- WHERE p.id=$1 AND p.conversation_id=$2 AND p.artist_web_actor=$3 AND p.kind IN `+descriptionKinds+` AND p.status='in_progress')`, p.ID, p.ConversationID, actor).Scan(&claimed)
+ WHERE p.id=$1 AND p.conversation_id=$2 AND p.kind IN `+descriptionKinds+` AND p.status='in_progress')`, p.ID, p.ConversationID).Scan(&claimed)
 	if err != nil {
 		return err
 	}

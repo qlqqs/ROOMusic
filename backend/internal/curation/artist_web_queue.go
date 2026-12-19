@@ -108,9 +108,7 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 		return err
 	}
 	if !pending {
-		if err = tx.QueryRowContext(ctx, "SELECT nextval('curation_web_generation_seq')").Scan(&gen); err != nil {
-			return err
-		}
+		gen++
 	}
 	ids := []string{artist}
 	if artist == "" {

@@ -13,17 +13,18 @@ import (
 
 type schedulingConditions struct {
 	curation.ModelProgress
-	sources         []string
-	config          Configuration
-	verified        bool
-	modelBusy       bool
-	correctionsOnly bool
-	settings        curation.Settings
+	sources              []string
+	config               Configuration
+	verified             bool
+	modelBusy            bool
+	correctionsOnly      bool
+	correctionAutoPaused bool
+	settings             curation.Settings
 }
 
 // 按待定项目标检查来源。没有注册网络搜索的调度器仍可处理发行项。
 func (s *Scheduler) targetSources(ctx context.Context, p *schedulingConditions) error {
-	sources := []string{"musicbrainz"}
+	sources := []string{"musicbrainz", "web_search"}
 	if curation.ArtistWebActor(ctx) != "" {
 		sources = []string{"web_search"}
 	}
@@ -71,9 +72,10 @@ func (p schedulingConditions) allows(kind TaskKind) bool {
 	case SelectCandidate, VerifyEvidence, Rejudge:
 		return p.settings.JudgementEnabled && !p.settings.JudgementPaused &&
 			(kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz"))
-	case Correction:
-		return p.settings.CorrectionEnabled && !p.settings.CorrectionPaused
-	case ArtistWeb, DescriptionModel:
+	case Correction, DescriptionModel:
+		return p.settings.CorrectionEnabled && !p.settings.CorrectionPaused && !p.correctionAutoPaused &&
+			(kind != DescriptionModel || slices.Contains(p.sources, "web_search"))
+	case ArtistWeb:
 		return slices.Contains(p.sources, "web_search")
 	default:
 		return true
@@ -143,7 +145,7 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 		}
 		s.mu.RUnlock()
 		if !p.modelBusy && manualActor == "" && state.ConfigKey != "" {
-			owner, e := s.writer.ReadyWebActor(ctx, now)
+			owner, e := s.writer.ReadyArtistWebActor(ctx, now)
 			if e != nil {
 				return p, actor, e
 			}
@@ -231,12 +233,11 @@ func (s *Scheduler) modelConditions(ctx context.Context, checkBudget, allowTextC
 			return p, actor, err
 		}
 	}
-
-	return p, actor, nil
-}
-
-func (s *Scheduler) DescriptionModelQueue(ctx context.Context, configured bool) (curation.DescriptionModelQueueStatus, error) {
-	return s.writer.DescriptionModelQueue(ctx, configured, s.options.Now())
+	if manualActor == "" && p.State == "idle" && (allowTextCorrections || settings.CorrectionEnabled) {
+		// 手动重试修正也受拒绝率暂停约束。
+		err = s.db.QueryRowContext(ctx, `SELECT correction_pause IS NOT NULL FROM curation_model_state WHERE id`).Scan(&p.correctionAutoPaused)
+	}
+	return p, actor, err
 }
 
 func (s *Scheduler) ArtistWebQueue(ctx context.Context, configured bool) (curation.ArtistWebQueueStatus, error) {

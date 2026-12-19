@@ -68,7 +68,6 @@ func (r *RedoRunner) sweepFreshRedo(ctx context.Context, tx *sql.Tx, row *redoRo
 		`INSERT INTO release_groups(id) SELECT DISTINCT group_id FROM redo_initial_groups ON CONFLICT DO NOTHING`,
 		`UPDATE releases r SET group_id=g.group_id FROM redo_initial_groups g WHERE g.release_id=r.id AND r.group_id<>g.group_id`,
 		`UPDATE media SET release_id=origin_release_id,position=origin_position,origin_release_id=NULL,origin_position=NULL WHERE origin_release_id IS NOT NULL`,
-		`UPDATE curation_description_model_queue SET state='idle',actor_id=NULL,started_at=NULL,stopped_at=NULL,stop_reason=NULL,run_tool_calls=0,run_tokens=0 WHERE id`,
 		`UPDATE curation_artist_web_queue SET state='idle',actor_id=NULL,started_at=NULL,stopped_at=NULL WHERE id`,
 		// 声纹任务按当前抽样曲目和发行代次投影，自身不产生操作回执。
 		`DELETE FROM curation_work_states WHERE subject='fingerprint'`,

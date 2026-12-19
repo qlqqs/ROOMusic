@@ -36,7 +36,7 @@ func (p PendingItem) ModelMessageRow(route string) (json.RawMessage, error) {
 		for _, field := range fields {
 			row[field] = input[field]
 		}
-		row["item_id"], row["languages"], row["remaining"] = p.ID, []string{"zh", "en"}, max(0, DescriptionModelCallLimit-p.ItemToolCalls)
+		row["item_id"], row["languages"] = p.ID, []string{"zh", "en"}
 		return json.Marshal(row)
 	}
 	if p.Kind == "local_cleanup" {

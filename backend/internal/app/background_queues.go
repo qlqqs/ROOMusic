@@ -71,11 +71,8 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	if err != nil {
 		return nil, err
 	}
-	descriptions, err := q.model.DescriptionModelQueue(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	rows = append(rows, webQueue("artist_web", artists), webQueue("description_model", descriptions.ArtistWebQueueStatus))
+	rows = append(rows, artistWebQueue(artists),
+		modelQueue("description_model", settings, status, counts.Description, settings.CorrectionEnabled, settings.CorrectionPaused, counts.CorrectionPause))
 	audio, loudness, err := q.analysis.LoadQueueProgress(ctx)
 	if err != nil {
 		return nil, err
@@ -199,8 +196,8 @@ func analysisQueue(id string, counts playback.AnalysisCounts, eta *int64) backgr
 	return row
 }
 
-func webQueue(id string, status curation.ArtistWebQueueStatus) backgroundQueue {
-	row := backgroundQueue{ID: id, Remaining: int64(status.Queued + status.Running)}
+func artistWebQueue(status curation.ArtistWebQueueStatus) backgroundQueue {
+	row := backgroundQueue{ID: "artist_web", Remaining: int64(status.Queued + status.Running)}
 	row.setProgress(status.State == "running", nil)
 	if status.RetryAt != nil && status.State == "running" {
 		row.block("paused", "daily_limit", status.RetryAt)

@@ -21,13 +21,13 @@ func (s *Store) BackgroundClaims(ctx context.Context, userID, conversationID str
 	return digests, err
 }
 
-// BackgroundPage 只核实指定项本轮实际取得的网页地址。已读正文可供审查重放。
+// BackgroundPage 只核实指定项本轮取得的网页。补全介绍要求搜索命中或成功读取，认人要求搜索命中或原生引用。
 func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, itemID, url string, description bool) (bool, string, error) {
 	detail, err := s.GetConversation(ctx, userID, conversationID)
 	if err != nil {
 		return false, "", err
 	}
-	var seen bool
+	var searched, fetched, cited bool
 	var text string
 	for i := len(detail.Messages) - 1; i >= 0; i-- {
 		msg := detail.Messages[i]
@@ -36,16 +36,18 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 			return false, "", err
 		}
 		if content.Role == provider.RoleUser {
+			seen := searched || cited
+			if description {
+				seen = searched || fetched
+			}
 			return seen && content.BackgroundItemID == itemID, text, nil
 		}
-		if !description {
-			for _, citation := range content.Citations {
-				seen = seen || citation.URL == url
-			}
+		for _, citation := range content.Citations {
+			cited = cited || citation.URL == url
 		}
 		for _, search := range content.Searches {
 			for _, result := range search.Results {
-				seen = seen || result.URL == url
+				searched = searched || result.URL == url
 			}
 		}
 		for _, call := range msg.ToolCalls {
@@ -59,7 +61,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 					return false, "", err
 				}
 				for _, result := range out.Results {
-					seen = seen || result.URL == url
+					searched = searched || result.URL == url
 				}
 			case "fetch_page":
 				var out struct{ URL, Text string }
@@ -68,7 +70,7 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 				}
 				if out.URL == url && text == "" {
 					text = out.Text
-					seen = seen || description
+					fetched = true
 				}
 			}
 		}
