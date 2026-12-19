@@ -8,9 +8,10 @@ import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, Quer
 import { utf8ByteLength } from "../../auth";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
-import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
+import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useCurationSources, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
 import { useCorrectionSummary, useRetryCorrections } from "../hooks/use-corrections";
 import { IconCount, IconCounts } from "./icon-counts";
+import { type CurationLayer, LAYER_KEYS } from "./redo-actions";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
@@ -132,6 +133,7 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
       )}
       <LayerRow layer="correction" settings={settings} blocked={blocked} correction={correction} />
       <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
+      <LayerRow layer="description" settings={settings} blocked={blocked} correction={correction} />
       {settings.enabled ? (
       <SettingRow label={m.today} description={`${m.usageShared}${todayNote}`} plainLabel>
         <span className={styles.meterValue}>
@@ -155,20 +157,27 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
   );
 }
 
+/** 网络搜索源关着或它要的模型、搜索来源没备齐时，模型补全不会运行；总开关与开启者的原因由这一层的 blocked 说明。 */
+function useWebSearchReady(): boolean {
+  const web = useCurationSources().data?.items.find((source) => source.id === "web_search");
+  return web !== undefined && web.enabled && (web.requirements ?? []).every((requirement) => requirement.ready);
+}
+
 /**
  * 模型的一层：开关（不能开时停用并写原因），开着时左侧是暂停/继续，暂停时前面写“已暂停”；自动整理暂停时暂停按钮停用（队列里写随自动整理暂停）。
  * 模型修正一行另有：已修正的张数链到“已处理 › 模型修正”；拒绝率过高自动暂停时，说明换成原因（警示色），暂停按钮换成“继续修正”。
+ * 模型补全一行：网络搜索不可用时说明换成提示（警示色），开关仍可操作，开着也要等搜索可用才运行。
  */
-function LayerRow({ layer, settings, blocked, correction }: { layer: "correction" | "judgement"; settings: CurationSettingsDTO; blocked: ReactNode; correction: CorrectionProgressDTO }) {
+function LayerRow({ layer, settings, blocked, correction }: { layer: CurationLayer; settings: CurationSettingsDTO; blocked: ReactNode; correction: CorrectionProgressDTO }) {
   const m = useMessages(curationMessages);
   const update = useUpdateCurationSettings();
   const retry = useRetryCorrections();
   useMutationToast(update, { failure: { title: m.changeFailed } });
   useMutationToast(retry, { key: "correction-continue", success: m.correctionsRequeued });
   const isCorrection = layer === "correction";
-  const name = isCorrection ? m.modelCorrection : m.modelJudgement;
-  const enabledKey = isCorrection ? "correction_enabled" : "judgement_enabled";
-  const pausedKey = isCorrection ? "correction_paused" : "judgement_paused";
+  const name = { correction: m.modelCorrection, judgement: m.modelJudgement, description: m.modelDescription }[layer];
+  const [enabledKey, pausedKey] = LAYER_KEYS[layer];
+  const searchReady = useWebSearchReady();
   const enabled = (update.isPending ? update.variables[enabledKey] : undefined) ?? settings[enabledKey];
   const paused = (update.isPending ? update.variables[pausedKey] : undefined) ?? settings[pausedKey];
   const available = blocked === null;
@@ -180,10 +189,10 @@ function LayerRow({ layer, settings, blocked, correction }: { layer: "correction
     blocked
   ) : autoPaused && enabled ? (
     <span className={styles.warning}>{m.correctionAutoPaused(share)}</span>
-  ) : isCorrection ? (
-    m.correctionLayerDescription
+  ) : layer === "description" && !searchReady ? (
+    <span className={styles.warning}>{m.descriptionNeedsSearch}</span>
   ) : (
-    m.judgementLayerDescription
+    { correction: m.correctionLayerDescription, judgement: m.judgementLayerDescription, description: m.descriptionLayerDescription }[layer]
   );
   return (
     <SettingRow label={name} description={description}>
