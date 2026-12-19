@@ -5,4 +5,3 @@ export { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
 export { citationLabelOf, type MediaSource, type MediaSourceKind, safeUrl, sourceKindOf, sourceNameOf, sourcePartsOf } from "./media-source";
 export { SourceGlyph } from "./source-glyph";
 export { type MediaTextAdmin, MediaTextBlock, type MediaTextDTO, type MediaTextLabels } from "./media-text-block";
-export { ModelFillAction } from "./model-fill-action";

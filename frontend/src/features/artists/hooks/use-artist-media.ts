@@ -5,8 +5,7 @@ import { mediaTextLangOf } from "../../../shared/api/media-text";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ArtistLinkPreviewDTO, ArtistWebSearchDTO } from "../api/decoders";
-import { decideArtistCandidate, fetchArtistDescriptionModel, fetchArtistWebSearch, putArtistBio, putArtistLink, rejectArtistMedia, startArtistDescriptionModel, startArtistWebSearch, uploadArtistImage } from "../api/endpoints";
-import { type DescriptionModelControls, useDescriptionModel } from "../../../shared/lib/use-description-model";
+import { decideArtistCandidate, fetchArtistWebSearch, putArtistBio, putArtistLink, rejectArtistMedia, startArtistWebSearch, uploadArtistImage } from "../api/endpoints";
 import { artistsKeys } from "../query-keys";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { artistMessages } from "../messages";
@@ -40,8 +39,6 @@ export type ArtistMediaControls = {
   /** 联网查找这一位（只在 webSearch.configured 且 can_start 时可用）；受理后用返回的状态更新显示。 */
   startWebSearch: () => Promise<boolean>;
   startingWebSearch: boolean;
-  /** 模型补全这一位的简介：状态、排进去与进行中；写好或搁置后随刷新重读简介。 */
-  descriptionModel: DescriptionModelControls;
   /** 最近一次失败的说明（就近显示在页头下方）；新的操作开始时清掉。 */
   error: string | null;
   dismissError: () => void;
@@ -241,8 +238,6 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     [fail, settle, scope, m],
   );
 
-  const settleModel = useCallback(() => void refresh(), [refresh]);
-  const startModelFailed = useCallback((cause: unknown) => fail(cause, m.startModelFailed), [fail, m]);
   const queryClient = useQueryClient();
   const [startingWebSearch, setStartingWebSearch] = useState(false);
   const startWebSearch = useCallback(async () => {
@@ -259,17 +254,6 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       if (scope.isCurrent()) setStartingWebSearch(false);
     }
   }, [artistId, fail, generation, queryClient, scope, m]);
-
-  const descriptionModel = useDescriptionModel({
-    queryKey: artistsKeys.descriptionModel(generation, artistId),
-    fetch: (signal) => fetchArtistDescriptionModel(artistId, signal),
-    start: () => {
-      setError(null);
-      return startArtistDescriptionModel(artistId);
-    },
-    onSettled: settleModel,
-    onStartFailed: startModelFailed,
-  });
 
   const hidden = {
     image: submitted.image || pendingReject?.field === "image",
@@ -290,7 +274,6 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
     deciding,
     startWebSearch,
     startingWebSearch,
-    descriptionModel,
     error,
     dismissError: () => setError(null),
   };

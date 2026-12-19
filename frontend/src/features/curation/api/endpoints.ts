@@ -11,7 +11,6 @@ import {
   decodeCurationConversationPage,
   decodeCurationModelRetry,
   decodeArtistWebQueue,
-  decodeDescriptionModelQueue,
   decodeConflictPage,
   decodeUnmatchedPage,
   decodeExternalMatchPreview,
@@ -47,7 +46,6 @@ import {
   type CurationConversationPageDTO,
   type CurationModelProgressDTO,
   type ArtistWebQueueDTO,
-  type DescriptionModelQueueDTO,
   type ConflictCategory,
   type ConflictPageDTO,
   type UnmatchedPageDTO,
@@ -118,21 +116,6 @@ export function startArtistWebQueue(): Promise<ApiResponse<ArtistWebQueueDTO>> {
 
 export function stopArtistWebQueue(): Promise<ApiResponse<ArtistWebQueueDTO>> {
   return apiRequest({ method: "DELETE", path: "/api/v1/admin/curation/artist-web-search" }, decodeArtistWebQueue);
-}
-
-/** 管理员：“模型补全”队列的状态。 */
-export function fetchDescriptionModelQueue(signal?: AbortSignal): Promise<ApiResponse<DescriptionModelQueueDTO>> {
-  return apiRequest({ method: "GET", path: "/api/v1/admin/curation/description-model", signal }, decodeDescriptionModelQueue);
-}
-
-/** 管理员：开始或接续“模型补全”（无请求体，202）。 */
-export function startDescriptionModelQueue(): Promise<ApiResponse<DescriptionModelQueueDTO>> {
-  return apiRequest({ method: "POST", path: "/api/v1/admin/curation/description-model" }, decodeDescriptionModelQueue);
-}
-
-/** 管理员：停止“模型补全”；已排队的项保留，下次接续。 */
-export function stopDescriptionModelQueue(): Promise<ApiResponse<DescriptionModelQueueDTO>> {
-  return apiRequest({ method: "DELETE", path: "/api/v1/admin/curation/description-model" }, decodeDescriptionModelQueue);
 }
 
 /** 仍生效的模型修正总数（管理员）；查询较重，只在打开设置页和修正结束、撤销后读取。 */

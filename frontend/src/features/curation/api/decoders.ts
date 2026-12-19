@@ -636,32 +636,6 @@ const artistWebQueueDecoder = d.object({
 export const decodeArtistWebQueue = d.defineDecoder(artistWebQueueDecoder);
 export type ArtistWebQueueDTO = d.Infer<typeof artistWebQueueDecoder>;
 
-/**
- * “模型补全”全量队列（管理员手动启停，艺人简介与专辑介绍共用）：processed 为本轮已处理的项；
- * run_* 是本轮已用的工具调用与 token 及整轮上限；stop_reason 为停止的原因（管理员停止、整轮额度用完、做完），没停过时为 null。
- */
-export const DESCRIPTION_MODEL_QUEUE_STATES = ["idle", "running", "stopped"] as const;
-const descriptionModelQueueDecoder = d.object({
-  configured: d.boolean(),
-  can_start: d.boolean(),
-  can_stop: d.boolean(),
-  state: d.oneOf(DESCRIPTION_MODEL_QUEUE_STATES),
-  generation: count(),
-  total: count(),
-  queued: count(),
-  running: count(),
-  processed: count(),
-  retry_at: d.nullable(d.timestamp()),
-  run_tool_calls: count(),
-  run_tokens: count(),
-  run_tool_call_limit: d.integer({ min: 1 }),
-  run_token_limit: d.integer({ min: 1 }),
-  stop_reason: d.nullable(d.oneOf(["admin", "run_limit", "done"] as const)),
-});
-/** GET/POST/DELETE /admin/curation/description-model：读取、开始或接续、停止，都返回队列的状态。 */
-export const decodeDescriptionModelQueue = d.defineDecoder(descriptionModelQueueDecoder);
-export type DescriptionModelQueueDTO = d.Infer<typeof descriptionModelQueueDecoder>;
-
 // 批次：一段连续的后台工作；closed_at 为空表示还在进行。改动数与已撤销数由后端按操作记录统计。
 const batchDecoder = d.object({
   closed_at: d.nullable(d.timestamp()),
