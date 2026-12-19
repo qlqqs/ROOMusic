@@ -766,3 +766,43 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 144: 专辑介绍与模型补全
+<!-- trellis-session: v=2 fp=9f8fbbe6ea9968ac -->
+
+**Date**: 2026-12-19
+**Task**: 专辑介绍与模型补全
+**Branch**: `main`
+
+### Summary
+
+专辑介绍（迁移 0190，每个版本一份，外部来源、插件 album_description、人工改写），专辑页显示与编辑并与曲目时长列对齐；模型补全队列为艺人和专辑联网写带引用的介绍，submit_description 校验引用，管家工具与后台队列接入；CI 修复后合入 main，main CI 通过（AirPlay 计时用例偶发失败，重跑通过）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7cd24d41` | docs(trellis): 专辑介绍与模型补全的规划 |
+| `356f3939` | feat(backend): 专辑介绍（每个版本一份，外部来源与人工改写） |
+| `bf1a8669` | test(backend): 专辑介绍的迁移、来源、接口与撤销用例，重录 API 样本 |
+| `9c86c70b` | feat(frontend): 专辑页显示与编辑介绍，艺人简介与专辑介绍共用文字块 |
+| `123eb430` | docs(trellis): 专辑介绍的位置定为版本切换之下 |
+| `34394f64` | fix(frontend): 专辑介绍与曲目表同宽，右边对齐时长列 |
+| `3d0faca2` | feat(plugins): 插件可提供专辑介绍（album_description） |
+| `ff2c7214` | test(plugins): 插件专辑介绍的校验、按组与按名字两条路径、屏蔽与重新处理 |
+| `2bc048ad` | feat(frontend): 插件能力列表加入专辑介绍 |
+| `c0ebc23c` | fix(ci): 专辑介绍合入后的测试预期、管家登记与前端允许清单 |
+| `1e84d902` | test(steward): 登记模型补全的七条管理员路由 |
+| `1c8e5eda` | feat(curation): 模型补全介绍（艺人与专辑共用的手动队列） |
+| `d01769c7` | test(curation): 模型补全介绍的候选、额度、引用核对、撤销与接口样本 |
+| `c3a9768f` | feat(frontend): 模型补全的单项按钮、后台启停与队列行 |
+| `ab4aa631` | docs: README 更正网络搜索的说明，补上专辑介绍与模型补全 |
+| `3c891294` | docs(spec): 专辑介绍、插件能力与模型补全的合同 |
+| `9894036c` | test(frontend): 后台队列表的顺序加上专辑介绍 |
+| `3a08ea19` | test(frontend): 后台队列表的顺序加上模型补全 |
+| `8e7c87b2` | test(app): 后台专用工具清单加上 submit_description |
+
+### Status
+
+[OK] **Completed**

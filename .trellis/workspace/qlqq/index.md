@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 143
-- **Last Active**: 2026-12-17
+- **Total Sessions**: 144
+- **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~768 | Active |
+| `journal-3.md` | ~808 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 144 | 2026-12-19 | 专辑介绍与模型补全 | `7cd24d41`, `356f3939`, `bf1a8669`, `9c86c70b`, `123eb430`, `34394f64`, `3d0faca2`, `ff2c7214`, `2bc048ad`, `c0ebc23c`, `1e84d902`, `1c8e5eda`, `d01769c7`, `c3a9768f`, `ab4aa631`, `3c891294`, `9894036c`, `3a08ea19`, `8e7c87b2` | `main` |
 | 143 | 2026-12-17 | 新用户上手引导：清单必做加可选、文件夹浏览按部署方式说明、设置首页 | `687b20f3`, `757d90ed`, `888587f5`, `5e67f12b`, `17037a65` | `main` |
 | 142 | 2026-12-16 | 响度分析三挡开关 | `69e18b74` | `main` |
 | 141 | 2026-12-13 | 管家输入估算校准与上下文容量提示 | `f9ef3061`, `64b5d199`, `b2289a8c` | `main` |
