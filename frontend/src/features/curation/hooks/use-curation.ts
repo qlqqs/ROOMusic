@@ -39,6 +39,8 @@ export type CurationSettingsChange = {
   correction_paused?: boolean;
   judgement_enabled?: boolean;
   judgement_paused?: boolean;
+  description_enabled?: boolean;
+  description_paused?: boolean;
   model?: string;
   daily_token_limit?: number | null;
   max_request_tokens?: number;

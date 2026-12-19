@@ -33,16 +33,23 @@ export function modelBlock(model: CurationProgressDTO["model"]): string | null {
   return null;
 }
 
-/** 模型的哪一层：模型修正、模型判断。 */
-export type ModelLayer = "correction" | "judgement";
+/** 模型各层在设置里的开关与暂停字段：模型修正、模型判断、模型补全。 */
+export const LAYER_KEYS = {
+  correction: ["correction_enabled", "correction_paused"],
+  judgement: ["judgement_enabled", "judgement_paused"],
+  description: ["description_enabled", "description_paused"],
+} as const;
+export type CurationLayer = keyof typeof LAYER_KEYS;
+
+/** 有全部重做的两层：模型修正、模型判断。 */
+export type ModelLayer = Exclude<CurationLayer, "description">;
 
 /** 这一层关着或暂停时返回原因（全库处理里这一行的按钮停用，现状写原因并链到后台处理）；可以运行时返回 null。 */
-export function layerState(settings: CurationSettingsDTO | undefined, layer: ModelLayer): "off" | "paused" | null {
+export function layerState(settings: CurationSettingsDTO | undefined, layer: CurationLayer): "off" | "paused" | null {
   if (settings === undefined) return null;
-  const enabled = layer === "correction" ? settings.correction_enabled : settings.judgement_enabled;
-  const paused = layer === "correction" ? settings.correction_paused : settings.judgement_paused;
-  if (!enabled) return "off";
-  return paused ? "paused" : null;
+  const [enabledKey, pausedKey] = LAYER_KEYS[layer];
+  if (!settings[enabledKey]) return "off";
+  return settings[pausedKey] ? "paused" : null;
 }
 
 /** 数量还在读或读不到时，确认框里写一句，确认按钮停用。 */

@@ -32,11 +32,14 @@ const settingsDecoder = d.object({
   enabled_by: d.nullable(userRefDecoder),
   inactive_reason: d.nullable(d.oneOf(["disabled", "enabler_unavailable"] as const)),
   paused: d.boolean(),
-  // 模型两层各自的开关与暂停（迁移 0184）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
+  // 模型各层的开关与暂停（修正与判断见迁移 0184，补全见 0190）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
   correction_enabled: d.boolean(),
   correction_paused: d.boolean(),
   judgement_enabled: d.boolean(),
   judgement_paused: d.boolean(),
+  // 模型补全（联网给没有介绍的艺人和专辑写介绍）自己的开关与暂停，默认关闭。
+  description_enabled: d.boolean(),
+  description_paused: d.boolean(),
 });
 
 export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;

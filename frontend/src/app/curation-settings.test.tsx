@@ -223,20 +223,21 @@ describe("模型分层开关", () => {
     renderApp({ path: "/settings/background" });
     await user.click(await screen.findByRole("switch", { name: "自动整理" }));
     const dialog = within(await screen.findByRole("dialog", { name: "启用自动整理？" }));
-    for (const name of ["模型修正", "模型判断"]) {
+    for (const name of ["模型修正", "模型判断", "模型补全"]) {
       const choice = await dialog.findByRole("checkbox", { name: new RegExp("^" + name) });
       expect(choice).toHaveProperty("checked", false);
       await user.click(choice);
     }
     await user.click(dialog.getByRole("button", { name: "启用" }));
     await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([
-      { enabled: true, correction_enabled: true, judgement_enabled: true },
+      { enabled: true, correction_enabled: true, judgement_enabled: true, description_enabled: true },
     ]));
   });
 
   it.each([
     ["模型修正", "correction_enabled", "correction_paused"],
     ["模型判断", "judgement_enabled", "judgement_paused"],
+    ["模型补全", "description_enabled", "description_paused"],
   ] as const)("%s 单独开启、暂停、继续与关闭", async (name, enabledKey, pausedKey) => {
     const { api, curation } = setup();
     enableCuration(curation);
@@ -263,13 +264,29 @@ describe("模型分层开关", () => {
     ]);
   });
 
-  it("自动整理暂停时，两层的暂停按钮停用", async () => {
+  it.each([
+    [false, "需要先在外部来源里开启网络搜索。"],
+    [true, /为开放资料库和插件都没有介绍的艺人和专辑联网写一段介绍/],
+  ] as const)("网络搜索的搜索来源就绪为 %s 时，模型补全一行的说明", async (ready, description) => {
+    const { curation } = setup();
+    enableCuration(curation);
+    curation.sources = [
+      ...curation.sources,
+      { active: true, capabilities: ["artist_image", "artist_bio"], enabled: true, id: "web_search", inactive_reason: null, name: "网络搜索", requirements: [{ kind: "model", ready: true }, { kind: "search", ready }] },
+    ];
+    renderApp({ path: "/settings/background" });
+    const model = within(await group("模型整理"));
+    expect(await model.findByRole("switch", { name: "模型补全", description })).toBeTruthy();
+  });
+
+  it("自动整理暂停时，各层的暂停按钮停用", async () => {
     const { curation } = setup();
     enableCuration(curation);
     curation.settings.paused = true;
+    curation.settings.description_enabled = true;
     renderApp({ path: "/settings/background" });
     const model = within(await group("模型整理"));
-    for (const name of ["模型修正", "模型判断"]) {
+    for (const name of ["模型修正", "模型判断", "模型补全"]) {
       expect(await model.findByRole("button", { name: "暂停" + name })).toHaveProperty("disabled", true);
     }
   });
@@ -939,11 +956,11 @@ describe("模型判断（E2）", () => {
     ];
     renderApp({ path: "/settings/background" });
     const model = await group("模型整理");
-    for (const name of ["模型修正", "模型判断"]) {
+    for (const name of ["模型修正", "模型判断", "模型补全"]) {
       expect(await within(model).findByRole("switch", { name, description: /尚未配置整理模型/ })).toHaveProperty("disabled", true);
     }
     expect(within(model).queryByRole("button", { name: "测试模型连接" })).toBeNull();
-    expect(within(model).getAllByRole("link", { name: "前往 Agent 设置" }).map((link) => link.getAttribute("href"))).toEqual(["/settings/agent", "/settings/agent"]);
+    expect(within(model).getAllByRole("link", { name: "前往 Agent 设置" }).map((link) => link.getAttribute("href"))).toEqual(["/settings/agent", "/settings/agent", "/settings/agent"]);
     const meter = within(model).getByRole("progressbar", { name: "今天的用量" });
     expect(meter.getAttribute("aria-valuenow")).toBe("2000000");
     expect(meter.getAttribute("aria-valuemax")).toBe("10000000");
