@@ -856,3 +856,25 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 147: 模型补全提示词与输入改进
+<!-- trellis-session: v=2 fp=c25970f215e9387b -->
+
+**Date**: 2026-12-19
+**Task**: 模型补全提示词与输入改进
+**Branch**: `main`
+
+### Summary
+
+按 Opus 评审重写介绍提示词；题面加 local_track_count/artists/local_tracks/reference_links、languages 按账号语言；引用核对放宽（标点、&/and、日文新旧字形、合作署名逐位）、截断网页重新抓取；介绍任务接来源重试；补登包含搁置项随输入变化重开
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b766addc` | feat(curation): 模型补全改写提示词，补题面字段并放宽引用名字比对 |
+
+### Status
+
+[OK] **Completed**

@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 146
+- **Total Sessions**: 147
 - **Last Active**: 2026-12-19
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~858 | Active |
+| `journal-3.md` | ~880 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 147 | 2026-12-19 | 模型补全提示词与输入改进 | `b766addc` | `main` |
 | 146 | 2026-12-19 | 模型补全改为模型整理的独立开关 | `c83960b0`, `c0bc3a53`, `47a96d1f`, `64f79afc`, `eb855188`, `95ddc4ae`, `edf45495` | `main` |
 | 145 | 2026-12-19 | 飞牛版目录访问限制在授权目录内 | `45d2be04` | `main` |
 | 144 | 2026-12-19 | 专辑介绍与模型补全 | `7cd24d41`, `356f3939`, `bf1a8669`, `9c86c70b`, `123eb430`, `34394f64`, `3d0faca2`, `ff2c7214`, `2bc048ad`, `c0ebc23c`, `1e84d902`, `1c8e5eda`, `d01769c7`, `c3a9768f`, `ab4aa631`, `3c891294`, `9894036c`, `3a08ea19`, `8e7c87b2` | `main` |
