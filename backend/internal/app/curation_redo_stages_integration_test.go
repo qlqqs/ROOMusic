@@ -257,6 +257,7 @@ func testRedoRunStages(t *testing.T, mode string) {
 	}
 	if redoAll {
 		// 本轮新登记的介绍即使仍在等待，也不属于判断阶段。
+		f.enableDescriptions(t)
 		requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, descriptionState("album_description", settled)))
 	}
 	modelWaitResolution(t, f.schedulerFixture, second, "kept")

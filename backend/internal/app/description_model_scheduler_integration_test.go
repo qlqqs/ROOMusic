@@ -24,22 +24,58 @@ func (f *descriptionFixture) shelve(t *testing.T, q schedulerRequest, id string)
 	schedulerWait(t, "搁置本项", func() bool { return f.item(t, id).Status == "shelved" })
 }
 
+func TestPostgreSQLDescriptionModelBackfillOnEnable(t *testing.T) {
+	f := newDescriptionFixture(t)
+	app := f.application
+	ctx := t.Context()
+	f.update(t, http.MethodPut, curationBase+"/sources/web_search", map[string]bool{"enabled": false})
+	requireCurationOK(t, curation.SaveWorkState(ctx, app.database, descriptionState("album_description", f.a)))
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	b3RequireCount(t, app, 0, "SELECT count(*)"+descriptionItems)
+
+	f.enableWithSettings(t, map[string]any{"description_enabled": true})
+	schedulerWait(t, "与自动整理一起开启时补登发行", func() bool {
+		return countRows(t, app, "SELECT count(*)"+descriptionItems) == 1
+	})
+	release := f.pending(t, "release")
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": false})
+	requireCurationOK(t, curation.SaveWorkState(ctx, app.database, descriptionState("artist_media", f.artist)))
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	b3RequireCount(t, app, 1, "SELECT count(*)"+descriptionItems)
+	if got := f.item(t, release); got.Status != "waiting_model" {
+		t.Fatalf("关闭后未保留待领取的发行介绍 %+v", got)
+	}
+	items, err := f.writer.PeekModelKind(ctx, f.clock.options().Now(), 1, "", nil)
+	requireCurationOK(t, err)
+	if len(items) != 0 {
+		t.Fatalf("关闭后通用领取仍能选中介绍项 %+v", items)
+	}
+	f.enableDescriptions(t)
+	schedulerWait(t, "再次开启时补登关闭期间完成的艺人", func() bool {
+		return countRows(t, app, "SELECT count(*)"+descriptionItems+" AND kind='artist_description'") == 1
+	})
+	f.waiting(t, 2)
+}
+
 func TestPostgreSQLDescriptionModelGates(t *testing.T) {
 	f := newDescriptionFixture(t)
 	f.done(t)
 	const settings = curationBase + "/settings"
 	// 修正、判断均已开启，补全默认关闭。
 	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
-	f.waiting(t, 2)
+	f.waiting(t, 0)
 	f.update(t, http.MethodPut, settings, map[string]bool{"enabled": false, "description_enabled": true})
-	f.waiting(t, 2)
+	f.waiting(t, 0)
 	f.update(t, http.MethodPut, settings, map[string]bool{"enabled": true, "description_paused": true})
+	schedulerWait(t, "补全暂停时仍登记存量", func() bool {
+		return countRows(t, f.application, "SELECT count(*)"+descriptionItems) == 2
+	})
 	f.waiting(t, 2)
 	f.update(t, http.MethodPut, settings, map[string]bool{"paused": true, "description_paused": false})
 	f.waiting(t, 2)
 	f.update(t, http.MethodPut, settings, map[string]bool{"paused": false, "description_enabled": false})
 	f.waiting(t, 2)
-	f.update(t, http.MethodPut, settings, map[string]bool{"description_enabled": true})
+	f.enableDescriptions(t)
 	f.shelve(t, f.next(t, false), f.pending(t, "release"))
 	f.shelve(t, f.next(t, false), f.pending(t, "artist"))
 }
@@ -65,7 +101,7 @@ func TestPostgreSQLDescriptionModelIndependentOfCorrection(t *testing.T) {
 				mustExec(t, f.application, `UPDATE curation_model_state SET correction_pause='correction_rejections' WHERE id`)
 			}
 			f.done(t)
-			f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
+			f.enableDescriptions(t)
 			f.shelve(t, f.next(t, false), f.pending(t, "release"))
 			f.shelve(t, f.next(t, false), f.pending(t, "artist"))
 			if tc.rejected {
@@ -104,8 +140,8 @@ func TestPostgreSQLDescriptionModelEnablerChanged(t *testing.T) {
 	})
 	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, descriptionState("album_description", f.a)))
 	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
-	id := f.pending(t, "release")
 	q := f.next(t, false)
+	id := f.pending(t, "release")
 	requireDescriptionItem(t, q, id)
 	original := f.item(t, id).ConversationID
 	_, err := f.writer.SetSettings(t.Context(), other.id, true)
@@ -158,11 +194,12 @@ func TestPostgreSQLDescriptionModelPriority(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelInputChanged(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enableDescriptions(t)
 	f.done(t)
 	rev := readReleaseDescription(t, f.curationFixture).Revision
 	requireDescriptionEdit(t, putDescription(t, f.application, &f.admin, f.a, uuid.New(), rev, "已有人工介绍"), f.a, "manual", rev+1)
 	linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
-	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 	for _, target := range []string{"release", "artist"} {
 		modelWaitResolution(t, f.schedulerFixture, f.pending(t, target), "input_changed")
 	}
@@ -172,10 +209,11 @@ func TestPostgreSQLDescriptionModelInputChanged(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelDailyBudget(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enableDescriptions(t)
 	now := f.clock.options().Now()
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 19000, 1000, 0, 0))
 	f.done(t)
-	f.enableWithSettings(t, map[string]any{"description_enabled": true, "daily_token_limit": 20000, "model_concurrency": 1})
+	f.enableWithSettings(t, map[string]any{"daily_token_limit": 20000, "model_concurrency": 1})
 	f.waiting(t, 2)
 	if p := f.progress(t); p.State != "limit_reached" || p.RetryAt == nil || !p.RetryAt.Equal(curation.NextBudgetDay(now)) {
 		t.Fatalf("达到日限的进度 %+v", p)
@@ -211,12 +249,13 @@ func TestPostgreSQLDescriptionModelRequestLimit(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelUsageAndStepLimit(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enableDescriptions(t)
 	f.done(t)
 	// 预置同日用量，验证单项和累计用量只作记录，仍可在每日预算内继续读取。
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence,item_tool_calls,item_tokens,resolved_at,resolution)
  VALUES('release',$1,'release_description','resolved',1,'历史','{}',392,1960000,now(),'input_changed')`, f.b)
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), f.clock.options().Now(), 1960000, 0, 0, 0))
-	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1, "daily_token_limit": 3000000})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "daily_token_limit": 3000000})
 	id := f.pending(t, "release")
 	conversation := ""
 	fetch := func(q schedulerRequest) {

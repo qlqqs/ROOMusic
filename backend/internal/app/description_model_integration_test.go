@@ -36,6 +36,11 @@ func descriptionState(subject, id string) curation.WorkState {
 	return curation.WorkState{Subject: subject, TargetID: id, RuleVersion: 1, InputDigest: "合成输入", Status: "done"}
 }
 
+func (f *schedulerFixture) enableDescriptions(t *testing.T) {
+	t.Helper()
+	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
+}
+
 func (f *descriptionFixture) done(t *testing.T) {
 	t.Helper()
 	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, descriptionState("album_description", f.a)))
@@ -44,8 +49,9 @@ func (f *descriptionFixture) done(t *testing.T) {
 
 func (f *descriptionFixture) start(t *testing.T) {
 	t.Helper()
+	f.enableDescriptions(t)
 	f.done(t)
-	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "description_enabled": true})
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 }
 
 func (f *descriptionFixture) pending(t *testing.T, target string) string {
@@ -56,6 +62,7 @@ func (f *descriptionFixture) pending(t *testing.T, target string) string {
 
 func TestPostgreSQLDescriptionModelRegistration(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enableDescriptions(t)
 	app := f.application
 	ctx := t.Context()
 	tx, err := app.database.BeginTx(ctx, nil)
@@ -95,6 +102,7 @@ func TestPostgreSQLDescriptionModelRegistration(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelCandidates(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enableDescriptions(t)
 	app := f.application
 	// 写入 done 前来了新的查询请求，落库后仍需重新处理。
 	for _, s := range []curation.WorkState{descriptionState("album_description", f.a), descriptionState("artist_media", f.artist)} {
@@ -131,6 +139,7 @@ func TestPostgreSQLDescriptionModelArtistFamily(t *testing.T) {
 	base := newArtistWebSearchFixture(t, "", false, false, nil)
 	base.configureMock(t)
 	f := &descriptionFixture{artistWebSearchFixture: base}
+	f.enableDescriptions(t)
 	app := f.application
 	f.addNamedRelease(t, webSearchArtistName)
 	track := f.addRelease(t, "并入纸屿")
@@ -167,7 +176,8 @@ func TestPostgreSQLDescriptionModelBackfill(t *testing.T) {
  UNION ALL SELECT 'album_description',id,1,'存量','done',false FROM releases WHERE title LIKE '合成专辑 补登艺人%'
  ON CONFLICT(subject,target_id) DO UPDATE SET status='done',needs_work=false`)
 	b3RequireCount(t, app, 2*count, `SELECT count(*) FROM curation_work_states WHERE subject IN ('album_description','artist_media') AND status='done' AND NOT needs_work`)
-	f.enableWithSettings(t, map[string]any{"description_enabled": false})
+	f.update(t, http.MethodPut, curationBase+"/sources/web_search", map[string]bool{"enabled": false})
+	f.enableWithSettings(t, map[string]any{"description_enabled": true})
 	schedulerWait(t, "启动时补登两类存量", func() bool { return countRows(t, app, "SELECT count(*)"+descriptionItems) == 2*count })
 	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason='无结果' WHERE id=(SELECT id FROM curation_pending_items WHERE kind='release_description' LIMIT 1)`)
 	requireCurationOK(t, f.writer.BackfillDescriptions(t.Context()))
@@ -303,10 +313,10 @@ func TestPostgreSQLDescriptionModelReplacement(t *testing.T) {
 	linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
 	f.done(t)
 	url := f.endpoint + "/description/both"
-	f.update(t, http.MethodPut, curationBase+"/settings", map[string]bool{"description_enabled": true})
+	f.enableDescriptions(t)
 	for _, target := range []string{"release", "artist"} {
-		id := f.pending(t, target)
 		q := f.next(t, false)
+		id := f.pending(t, target)
 		requireDescriptionItem(t, q, id)
 		q.tool(t, "fetch_page", map[string]string{"url": url})
 		refs := submitDescription(t, f.next(t, false), id, url)
