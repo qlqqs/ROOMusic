@@ -102,7 +102,10 @@ func checkDescriptionPages(ctx context.Context, run *curation.ModelRun, item cur
 	if run.EvidencePage == nil {
 		return &tool.Error{Code: "invalid_citation", Message: "缺少本项的搜索或读取记录"}
 	}
-	var local struct{ Name, Title, Artist string }
+	var local struct {
+		Name, Title, Artist string
+		Artists             []string
+	}
 	if err := json.Unmarshal(item.Evidence, &local); err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func checkDescriptionPages(ctx context.Context, run *curation.ModelRun, item cur
 			}
 			return err
 		}
-		matched = matched || curation.DescriptionPageMatches(page, names)
+		matched = matched || curation.DescriptionPageMatches(page, names, local.Artists...)
 	}
 	if !matched {
 		message := "至少一条引用的网页正文须含有本项的艺人名"

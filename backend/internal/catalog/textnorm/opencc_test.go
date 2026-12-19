@@ -78,7 +78,7 @@ func TestEmbeddedOpenCCIntegrity(t *testing.T) {
 
 func TestEmbeddedLoadRejectsMissingCorruptOrOversizedFiles(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"TSCharacters.txt", "STCharacters.txt", "LICENSE"} {
+	for _, name := range []string{"TSCharacters.txt", "STCharacters.txt", "JPVariants.txt", "LICENSE"} {
 		for _, mode := range []string{"missing", "checksum", "oversized"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				files := embeddedFixture(t)
@@ -142,7 +142,7 @@ func TestEmbeddedCacheConcurrentColdLoad(t *testing.T) {
 					t.Errorf("并发调用结果不同: err=%v cache=%v broken=%t", err, cache.err, broken)
 				}
 			}
-			wantOpens := int32(3)
+			wantOpens := int32(4)
 			if broken {
 				wantOpens = 1
 				assertUnavailableTablePanics(t, &cache)
@@ -186,7 +186,7 @@ func assertUnavailableTablePanics(t *testing.T, cache *embeddedCache) {
 func embeddedFixture(t *testing.T) fstest.MapFS {
 	t.Helper()
 	files := make(fstest.MapFS)
-	for _, name := range []string{"TSCharacters.txt", "STCharacters.txt", "LICENSE"} {
+	for _, name := range []string{"TSCharacters.txt", "STCharacters.txt", "JPVariants.txt", "LICENSE"} {
 		path := "data/opencc/" + name
 		data, err := openCCFiles.ReadFile(path)
 		if err != nil {

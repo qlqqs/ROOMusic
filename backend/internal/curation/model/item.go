@@ -10,7 +10,9 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
 var (
@@ -42,8 +44,20 @@ func artistAtLimit(calls int, tokens int64) bool {
 }
 
 // 准备好的证据和实际发送的候选保留在该项副本中。
-func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatcher, p *curation.PendingItem) error {
-	if p.IsDescription() || p.Kind == "local_cleanup" {
+func (s *Scheduler) prepareItem(ctx context.Context, actor string, matcher *program.ModelMatcher, p *curation.PendingItem) error {
+	if p.IsDescription() {
+		user, err := identity.EnabledUser(ctx, s.db, actor)
+		if err != nil {
+			return err
+		}
+		p.PreparedLanguages = []string{"zh", "en"}
+		if user.Locale != nil && *user.Locale == i18n.En {
+			p.PreparedLanguages = []string{"en", "zh"}
+		}
+		p.PreparedReferenceLinks, err = s.sources.DescriptionReferenceLinks(ctx, *p)
+		return err
+	}
+	if p.Kind == "local_cleanup" {
 		return nil
 	}
 	items := []curation.PendingItem{*p}
@@ -79,10 +93,10 @@ func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatch
 	return nil
 }
 
-func (s *Scheduler) taskMessage(ctx context.Context, items []curation.PendingItem) (string, error) {
+func (s *Scheduler) taskMessage(ctx context.Context, actor string, items []curation.PendingItem) (string, error) {
 	matcher := program.NewModelMatcher(s.db, s.writer, s.sources)
 	for i := range items {
-		if err := s.prepareItem(ctx, matcher, &items[i]); err != nil {
+		if err := s.prepareItem(ctx, actor, matcher, &items[i]); err != nil {
 			return "", err
 		}
 	}

@@ -39,7 +39,7 @@ func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sourc
 		a.backgroundMergeReleases(),
 		a.rejudgeTool(available), a.verificationTool(available), a.identityTool(available),
 		{Name: "shelve_pending_item", Description: "结束当前项并保存判断理由", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available,
-			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"reason":` + noteSchema + `,"verdict":{"type":"string","enum":["keep","undetermined"]}},"required":["item_id","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.shelve},
+			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"reason":` + noteSchema + `,"verdict":{"type":"string","description":"只用于发行合并项，其他项请省略。","enum":["keep","undetermined"]}},"required":["item_id","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.shelve},
 	}
 }
 

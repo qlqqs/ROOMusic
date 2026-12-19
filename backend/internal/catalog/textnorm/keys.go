@@ -19,6 +19,19 @@ func MergeKey(raw string) string {
 	}, folded))
 }
 
+// DescriptionText 仅用于介绍引用核对，消除标点与符号造成的分词差异。
+func DescriptionText(raw string) string {
+	japanese := embeddedTables.requireTables().japanese
+	raw = strings.Map(func(r rune) rune {
+		if old, ok := japanese[r]; ok {
+			return old
+		}
+		return r
+	}, raw)
+	key := strings.ReplaceAll(MatchText(raw), "&", "and")
+	return strings.ReplaceAll(Loose(key), " ", "")
+}
+
 // MatchText 供识别核对标题和名字，沿用 Text，再移除紧邻汉字或假名的空格。
 func MatchText(raw string) string {
 	key := Text(raw)

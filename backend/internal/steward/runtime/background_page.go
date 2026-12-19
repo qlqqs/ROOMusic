@@ -51,7 +51,17 @@ func (s *Store) BackgroundPage(ctx context.Context, userID, conversationID, item
 			}
 		}
 		for _, call := range msg.ToolCalls {
-			if call.Status != "succeeded" || call.Truncated {
+			if call.Status != "succeeded" {
+				continue
+			}
+			if call.Truncated {
+				if description && call.Name == "fetch_page" {
+					var in struct{ URL string }
+					if err := json.Unmarshal(call.Input, &in); err != nil {
+						return false, "", err
+					}
+					fetched = fetched || in.URL == url
+				}
 				continue
 			}
 			switch call.Name {

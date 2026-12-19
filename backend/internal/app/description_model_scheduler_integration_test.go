@@ -2,6 +2,8 @@ package app
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,142 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
+
+func TestPostgreSQLDescriptionModelReferenceLinks(t *testing.T) {
+	const groupPath = "/musicbrainz/ws/2/release-group/" + descriptionMBID
+	const artistPath = "/musicbrainz/ws/2/artist/" + artistMediaMBID
+	link := func(kind, address string) map[string]string { return map[string]string{"type": kind, "url": address} }
+	for _, tc := range []struct {
+		name      string
+		linked    bool
+		available bool
+	}{
+		{"发行组与艺人关系", true, true},
+		{"MusicBrainz 暂不可用", true, false},
+		{"没有发行组", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDescriptionFixture(t)
+			f.enableWithSettings(t, map[string]any{"description_enabled": false, "model_concurrency": 1})
+			if tc.linked {
+				linkDescriptionGroup(t, f.curationFixture, descriptionMBID)
+			}
+			if tc.available && tc.linked {
+				linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
+			}
+			if !tc.available {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, f.endpoint+"/_mock/scenarios/musicbrainz",
+					strings.NewReader(`{"scenario":"unavailable","retry_after":60}`))
+				requireCurationOK(t, err)
+				res, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+				requireCurationOK(t, err)
+				res.Body.Close()
+				if res.StatusCode != http.StatusOK {
+					t.Fatalf("设置 MusicBrainz 故障 HTTP %d", res.StatusCode)
+				}
+			}
+			f.start(t)
+			q, id := f.next(t, false), f.pending(t, "release")
+			row := descriptionQuestion(t, q, id)
+			if tc.available && tc.linked {
+				requireDescriptionField(t, row, "release_group_mbid", descriptionMBID)
+				requireDescriptionField(t, row, "reference_links", []map[string]string{
+					link("wikipedia", "https://zh.wikipedia.org/wiki/%E6%BD%AE%E7%BA%BF%E4%BB%A5%E5%8C%97"),
+					link("wikipedia", "https://en.wikipedia.org/wiki/North_of_the_Tide"),
+					link("wikidata", "https://www.wikidata.org/wiki/Q910001"),
+				})
+			} else if _, ok := row["reference_links"]; ok {
+				t.Errorf("应省略 reference_links，实际 %s", row["reference_links"])
+			}
+			f.shelve(t, q, id)
+
+			q, id = f.next(t, false), f.pending(t, "artist")
+			if tc.available && tc.linked {
+				requireDescriptionField(t, descriptionQuestion(t, q, id), "reference_links", []map[string]string{
+					link("wikipedia", "https://zh.wikipedia.org/wiki/%E7%BA%B8%E5%B1%BF%EF%BC%88%E4%BA%8C%E9%87%8D%E5%A5%8F%EF%BC%89"),
+					link("wikipedia", "https://en.wikipedia.org/wiki/Paper_Islet_%28duo%29"),
+					link("wikidata", "https://www.wikidata.org/wiki/Q900001"),
+				})
+			}
+			f.shelve(t, q, id)
+
+			calls := f.mockCalls(t, "musicbrainz")
+			seen := func(path string, status int) bool {
+				return slices.ContainsFunc(calls, func(call artistMockCall) bool {
+					return call.Path == path && call.Status == status && strings.Contains(strings.Join(call.Query["inc"], " "), "url-rels")
+				})
+			}
+			switch {
+			case tc.linked && tc.available:
+				if !seen(groupPath, http.StatusOK) || !seen(artistPath, http.StatusOK) {
+					t.Errorf("应按发行组与艺人 MBID 请求 url-rels，实际 %+v", calls)
+				}
+			case tc.linked:
+				if !seen(groupPath, http.StatusServiceUnavailable) {
+					t.Errorf("应取得 MusicBrainz 不可用响应，实际 %+v", calls)
+				}
+			default:
+				if len(calls) != 0 {
+					t.Errorf("没有 MBID 时收到 MusicBrainz 请求 %+v", calls)
+				}
+			}
+		})
+	}
+}
+
+func TestPostgreSQLDescriptionModelAccountLanguages(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		locale any
+		want   []string
+	}{
+		{"英文", "en", []string{"en", "zh"}},
+		{"简体中文", "zh-CN", []string{"zh", "en"}},
+		{"未设置", nil, []string{"zh", "en"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDescriptionFixture(t)
+			mustExec(t, f.application, `UPDATE users SET locale=$2 WHERE id=$1`, f.admin.id, tc.locale)
+			f.start(t)
+			for _, target := range []string{"release", "artist"} {
+				q, id := f.next(t, false), f.pending(t, target)
+				requireDescriptionField(t, descriptionQuestion(t, q, id), "languages", tc.want)
+				f.shelve(t, q, id)
+			}
+		})
+	}
+}
+
+func TestPostgreSQLDescriptionModelRetriesUnavailableSource(t *testing.T) {
+	const path = "/description/unavailable"
+	recovery := time.Now().UTC().Truncate(time.Second).Add(time.Minute)
+	f := newDescriptionFixtureWithPages(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != path {
+			return false
+		}
+		w.Header().Set("Retry-After", recovery.Format(http.TimeFormat))
+		http.Error(w, "合成网页暂不可用", http.StatusServiceUnavailable)
+		return true
+	})
+	f.clock.now.Store(recovery.Add(-time.Minute).UnixNano())
+	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, descriptionState("album_description", f.a)))
+	q, id := f.next(t, false), f.pending(t, "release")
+	requireDescriptionItem(t, q, id)
+	before := f.item(t, id)
+	q.tool(t, "fetch_page", map[string]string{"url": f.endpoint + path})
+	f.retry(t, id, "source_unavailable").complete(t)
+	schedulerWait(t, "文字结束后释放本项", func() bool { return f.item(t, id).Status == "waiting_model" })
+	queued := f.item(t, id)
+	if queued.NextAttemptAt == nil || !queued.NextAttemptAt.Equal(recovery) || queued.EmptyCount != before.EmptyCount ||
+		queued.ConversationID != "" || queued.SourceRetryCount != before.SourceRetryCount+1 {
+		t.Fatalf("来源恢复时间应为 %v，且保留空答次数 %d，实际 %+v", recovery, before.EmptyCount, queued)
+	}
+	f.clock.now.Store(recovery.Add(-time.Second).UnixNano())
+	f.noModelRequest(t)
+	f.clock.now.Store(recovery.UnixNano())
+	f.shelve(t, f.next(t, false), id)
+}
 
 func (f *descriptionFixture) waiting(t *testing.T, n int) {
 	t.Helper()

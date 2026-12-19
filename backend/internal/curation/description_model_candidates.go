@@ -20,12 +20,19 @@ func (p PendingItem) IsDescription() bool {
 
 const releaseDescriptionInputs = `SELECT r.id,jsonb_build_object(
  'title',r.title,'artist',coalesce(nullif(btrim(r.album_artist),''),r.artist),'year',r.year,
+ 'artists',ARRAY(SELECT spelling.spelling FROM artist_effective_credits c ` + catalog.CurationCreditJoins + `
+ WHERE c.release_id=r.id AND c.role=CASE WHEN nullif(btrim(r.album_artist),'') IS NULL THEN 'release_artist' ELSE 'album_artist' END
+ AND ` + catalog.UsableCurationCredit + ` ORDER BY c.position,spelling.spelling COLLATE "C",c.artist_id),
  'album_type',coalesce(r.album_types,'{}'),'labels',array_remove(ARRAY[nullif(r.label,'')],NULL),
- 'track_count',(SELECT count(*) FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present'),
+ 'track_count',local.track_count,
+ 'local_tracks',CASE WHEN local.track_count<=5 THEN ARRAY(SELECT t.title FROM media m JOIN track_effective t ON t.medium_id=m.id
+ WHERE m.release_id=r.id AND t.source_status='present' ORDER BY m.position,m.id,coalesce(t.sort_position,t.position),t.id) ELSE '{}'::text[] END,
  'release_group_mbid',(` + catalog.CurrentReleaseGroupMBIDSQL + `r.id),
  'known_links',ARRAY(SELECT jsonb_build_object('source',source,'external_id',external_id)
  FROM external_links WHERE object_type='release' AND object_id=r.id ORDER BY source,external_id))
  FROM release_effective r JOIN (` + catalog.VisibleReleaseIDsSQL + `) v ON v.id=r.id
+ CROSS JOIN LATERAL (SELECT count(*) track_count FROM media m JOIN tracks t ON t.medium_id=m.id
+ WHERE m.release_id=r.id AND t.source_status='present') local
  JOIN curation_work_states w ON w.target_id=r.id AND w.subject='album_description'
  WHERE r.id=ANY($1::uuid[]) AND w.status='done' AND NOT w.needs_work
  AND NOT EXISTS(SELECT FROM (` + catalog.ReleaseDescriptionRowsSQL + `) d WHERE d.release_id=r.id)
@@ -120,13 +127,22 @@ func (w *Writer) CheckDescriptionClaim(ctx context.Context, p PendingItem) error
 	return CheckDescriptionInput(ctx, w.db, p)
 }
 
-func DescriptionPageMatches(page string, names []string) bool {
-	content := textnorm.MatchText(page)
-	for _, name := range names {
-		key := textnorm.MatchText(name)
-		if key == "" || !strings.Contains(content, key) {
+func DescriptionPageMatches(page string, names []string, artists ...string) bool {
+	content := textnorm.DescriptionText(page)
+	contains := func(name string) bool {
+		key := textnorm.DescriptionText(name)
+		return key != "" && strings.Contains(content, key)
+	}
+	if len(names) == 0 || !contains(names[0]) {
+		return false
+	}
+	if len(names) == 1 || contains(names[1]) {
+		return true
+	}
+	for _, artist := range artists {
+		if !contains(artist) {
 			return false
 		}
 	}
-	return len(names) > 0
+	return len(artists) > 0
 }

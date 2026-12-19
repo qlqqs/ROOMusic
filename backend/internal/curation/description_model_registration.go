@@ -34,7 +34,7 @@ func enqueueDescriptions(ctx context.Context, q workStateStore, target string, i
 	return nil
 }
 
-// BackfillDescriptions 只补登程序已完成、还没有待处理或搁置项的目标，每页独立提交。
+// BackfillDescriptions 分页补登程序已完成的目标，已搁置项按输入摘要决定是否重开。
 func (w *Writer) BackfillDescriptions(ctx context.Context) error {
 	for _, subject := range []string{"album_description", "artist_media"} {
 		after := ""
@@ -72,7 +72,7 @@ func (w *Writer) backfillDescriptionPage(ctx context.Context, subject, after str
  WHERE w.subject=$1 AND w.status=ANY($2::text[]) AND NOT w.needs_work
  AND ($3='' OR w.target_id>NULLIF($3,'')::uuid)
  AND NOT EXISTS(SELECT FROM curation_pending_items p WHERE p.target_type=$4 AND p.`+column+`=w.target_id
- AND p.kind=$5 AND p.status<>'resolved')
+ AND p.kind=$5 AND p.status NOT IN ('resolved','shelved'))
  ORDER BY w.target_id LIMIT $6 FOR UPDATE OF w`, subject, completedStatuses, after, target, target+"_description", descriptionPageSize))
 	if err != nil || len(ids) == 0 {
 		return nil, err

@@ -157,12 +157,14 @@ func saveWorkState(ctx context.Context, q Execer, s WorkState) error {
 }
 
 type PendingItem struct {
-	ArtistWebGeneration                                     *int64            `json:"-"`
-	PreparedLocal                                           map[string]any    `json:"-"`
-	PreparedVerification                                    *VerificationPlan `json:"-"`
-	EmptyCount                                              int               `json:"-"`
-	SingleRequest                                           bool              `json:"-"`
-	CanonicalTitle, CanonicalArtist                         string            `json:"-"`
+	ArtistWebGeneration                                     *int64              `json:"-"`
+	PreparedLanguages                                       []string            `json:"-"`
+	PreparedReferenceLinks                                  []map[string]string `json:"-"`
+	PreparedLocal                                           map[string]any      `json:"-"`
+	PreparedVerification                                    *VerificationPlan   `json:"-"`
+	EmptyCount                                              int                 `json:"-"`
+	SingleRequest                                           bool                `json:"-"`
+	CanonicalTitle, CanonicalArtist                         string              `json:"-"`
 	ConversationID                                          string
 	ClaimedAt, NextAttemptAt                                *time.Time
 	ClaimSourceRecoveryAt                                   *time.Time `json:"-"`

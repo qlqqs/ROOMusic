@@ -28,15 +28,23 @@ func (p PendingItem) ModelMessageRow(route string) (json.RawMessage, error) {
 		if err := json.Unmarshal(p.Evidence, &input); err != nil {
 			return nil, err
 		}
-		fields := []string{"title", "artist", "year", "album_type", "track_count", "labels", "release_group_mbid", "known_links"}
+		row := map[string]any{"item_id": p.ID}
+		fields := []string{"title", "artist", "artists", "year", "album_type", "local_tracks", "labels", "release_group_mbid", "known_links"}
 		if p.Kind == "artist_description" {
 			fields = []string{"name", "aliases", "albums", "known_links"}
+		} else {
+			row["local_track_count"] = input["track_count"]
 		}
-		row := map[string]any{}
 		for _, field := range fields {
 			row[field] = input[field]
 		}
-		row["item_id"], row["languages"] = p.ID, []string{"zh", "en"}
+		if len(p.PreparedLanguages) == 0 {
+			p.PreparedLanguages = []string{"zh", "en"}
+		}
+		row["languages"] = p.PreparedLanguages
+		if len(p.PreparedReferenceLinks) > 0 {
+			row["reference_links"] = p.PreparedReferenceLinks
+		}
 		return json.Marshal(row)
 	}
 	if p.Kind == "local_cleanup" {

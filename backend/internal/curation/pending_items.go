@@ -121,6 +121,7 @@ func (w *Writer) ClaimPreparedKind(ctx context.Context, conversation string, now
 	}
 	for i, p := range claimed {
 		row := byID[p.ID]
+		claimed[i].PreparedLanguages, claimed[i].PreparedReferenceLinks = row.PreparedLanguages, row.PreparedReferenceLinks
 		claimed[i].PreparedLocal, claimed[i].PreparedVerification = row.PreparedLocal, row.PreparedVerification
 		claimed[i].Evidence, claimed[i].Candidates = row.Evidence, row.Candidates
 		claimed[i].CanonicalTitle, claimed[i].CanonicalArtist = row.CanonicalTitle, row.CanonicalArtist
@@ -242,7 +243,7 @@ func (w *Writer) RecordClaimSourceFailure(ctx context.Context, item PendingItem,
 
 func (w *Writer) ClearResolvedSourceFailures(ctx context.Context, itemID, conversation string) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET source_retry_count=0,claim_source_recovery_at=NULL
- WHERE id=$1 AND conversation_id=$2 AND status='resolved'`, itemID, conversation)
+ WHERE id=$1 AND conversation_id=$2 AND status IN ('resolved','shelved')`, itemID, conversation)
 	return err
 }
 

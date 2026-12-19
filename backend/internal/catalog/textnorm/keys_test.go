@@ -2,6 +2,21 @@ package textnorm
 
 import "testing"
 
+func TestMatchTextDescriptionKeysUnchanged(t *testing.T) {
+	if err := LoadEmbedded(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"東京事変", "东京事変"}, {"東京事變", "东京事变"},
+		{"Vol 24", "vol 24"}, {"Vol. 24", "vol.24"},
+		{"A & B", "a&b"}, {"A and B", "a and b"},
+	} {
+		if got := MatchText(tc.input); got != tc.want {
+			t.Errorf("MatchText(%q) = %q，期望 %q", tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestMergeKeyGroupingContract(t *testing.T) {
 	for _, input := range []string{"Beyoncé — Live", "BEYONCE\u00a0LIVE", "Beyonce\u0301\t.Li-ve"} {
 		if got := MergeKey(input); got != "beyoncelive" {

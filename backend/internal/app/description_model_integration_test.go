@@ -1,11 +1,13 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -24,7 +26,12 @@ type descriptionFixture struct {
 
 func newDescriptionFixture(t *testing.T) *descriptionFixture {
 	t.Helper()
-	base := newControlledArtistWebSearch(t, descriptionPages)
+	return newDescriptionFixtureWithPages(t, descriptionPages)
+}
+
+func newDescriptionFixtureWithPages(t *testing.T, pages func(http.ResponseWriter, *http.Request) bool) *descriptionFixture {
+	t.Helper()
+	base := newControlledArtistWebSearch(t, pages)
 	f := &descriptionFixture{artistWebSearchFixture: base}
 	f.a, _ = insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: descriptionTitle, artist: webSearchArtistName, year: 2024, tracks: []string{"present"}})
 	publishSearch(t, f.application)
@@ -153,6 +160,88 @@ func TestPostgreSQLDescriptionModelCandidates(t *testing.T) {
 	b3RequireCount(t, app, 0, "SELECT count(*)"+descriptionItems)
 }
 
+func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
+	f := &descriptionFixture{artistWebSearchFixture: newControlledArtistWebSearch(t, nil)}
+	app := f.application
+	// 专辑有六条曲目记录，缺失的那条不算本地曲目。
+	f.a, _ = insertGroupedRelease(t, app, f.rootID, groupedRelease{title: descriptionTitle, artist: webSearchArtistName,
+		tracks: []string{"present", "present", "missing", "present", "present", "present"}})
+	mustExec(t, app, `UPDATE releases SET album_artist='甲 / 乙' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, app, f.a)
+	const otherTitle = "合成六曲专辑"
+	other, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: otherTitle, artist: webSearchArtistName,
+		tracks: []string{"present", "present", "present", "present", "present", "present"}})
+	publishSearch(t, app)
+	f.artist = f.artistID(t, webSearchArtistName)
+	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
+	for _, tc := range []struct {
+		id, title, artist string
+		artists, tracks   []string
+		count             int
+	}{
+		{f.a, descriptionTitle, "甲 / 乙", []string{"甲", "乙"}, []string{descriptionTitle + " track 1", descriptionTitle + " track 2", descriptionTitle + " track 4", descriptionTitle + " track 5", descriptionTitle + " track 6"}, 5},
+		{other, otherTitle, webSearchArtistName, []string{webSearchArtistName}, []string{}, 6},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, descriptionState("album_description", tc.id)))
+			q := f.next(t, false)
+			id := programString(t, app, `SELECT id FROM curation_pending_items WHERE kind='release_description' AND target_id=$1`, tc.id)
+			row := descriptionQuestion(t, q, id)
+			for key, want := range map[string]any{"title": tc.title, "artist": tc.artist, "artists": tc.artists, "local_track_count": tc.count, "local_tracks": tc.tracks} {
+				requireDescriptionField(t, row, key, want)
+			}
+			if _, ok := row["track_count"]; ok {
+				t.Error("专辑题面仍含 track_count")
+			}
+			evidence := make(map[string]json.RawMessage)
+			requireCurationOK(t, json.Unmarshal(f.item(t, id).Evidence, &evidence))
+			requireDescriptionField(t, evidence, "track_count", tc.count)
+			q.tool(t, "shelve_pending_item", map[string]string{"item_id": id, "reason": "没有合成资料"})
+			schedulerWait(t, "搁置测试专辑", func() bool { return f.item(t, id).Status == "shelved" })
+		})
+	}
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, descriptionState("artist_media", f.artist)))
+	q := f.next(t, false)
+	id := f.pending(t, "artist")
+	row := descriptionQuestion(t, q, id)
+	if len(row) != 6 {
+		t.Errorf("艺人题面应保留六个字段，实际 %s", curationRulePrompt(t, q))
+	}
+	requireDescriptionField(t, row, "name", webSearchArtistName)
+	requireDescriptionField(t, row, "languages", []string{"zh", "en"})
+	evidence := make(map[string]json.RawMessage)
+	requireCurationOK(t, json.Unmarshal(f.item(t, id).Evidence, &evidence))
+	for _, key := range []string{"aliases", "albums", "known_links"} {
+		requireDescriptionField(t, row, key, evidence[key])
+	}
+	f.shelve(t, q, id)
+}
+
+func descriptionQuestion(t *testing.T, q schedulerRequest, id string) map[string]json.RawMessage {
+	t.Helper()
+	prompt := curationRulePrompt(t, q)
+	_, body, opened := strings.Cut(prompt, `<roomusic-source type="curation_pending" trust="untrusted">`)
+	body, _, closed := strings.Cut(body, "</roomusic-source>")
+	if !opened || !closed {
+		t.Fatalf("首条消息缺少整理项资料 %s", prompt)
+	}
+	var rows []map[string]json.RawMessage
+	requireCurationOK(t, json.Unmarshal([]byte(body), &rows))
+	if len(rows) != 1 || string(rows[0]["item_id"]) != fmt.Sprintf("%q", id) {
+		t.Fatalf("期望收到单项 %s，模型消息 %s", id, prompt)
+	}
+	return rows[0]
+}
+
+func requireDescriptionField(t *testing.T, row map[string]json.RawMessage, key string, want any) {
+	t.Helper()
+	expected, err := json.Marshal(want)
+	requireCurationOK(t, err)
+	if string(row[key]) != string(expected) {
+		t.Errorf("%s = %s，期望 %s", key, row[key], expected)
+	}
+}
+
 func TestPostgreSQLDescriptionModelArtistFamily(t *testing.T) {
 	base := newArtistWebSearchFixture(t, "", false, false, nil)
 	base.configureMock(t)
@@ -207,6 +296,32 @@ func TestPostgreSQLDescriptionModelBackfill(t *testing.T) {
 	b3RequireCount(t, app, count-1, `SELECT count(DISTINCT target_id) FROM curation_pending_items WHERE kind='release_description' AND status='waiting_model'`)
 	b3RequireCount(t, app, 1, "SELECT count(*)"+descriptionItems+" AND status='shelved'")
 	b3RequireCount(t, app, 2*count, "SELECT count(*)"+descriptionItems)
+}
+
+func TestPostgreSQLDescriptionModelBackfillReopensChangedShelvedItem(t *testing.T) {
+	f := newDescriptionFixture(t)
+	app := f.application
+	f.enableDescriptions(t)
+	f.done(t)
+	release, artist := f.pending(t, "release"), f.pending(t, "artist")
+	beforeRelease, beforeArtist := f.item(t, release), f.item(t, artist)
+	const reason = "证据不足"
+	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason=$3 WHERE id IN ($1,$2)`, release, artist, reason)
+	ctx := t.Context()
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	b3RequireCount(t, app, 2, "SELECT count(*)"+descriptionItems+" AND status='shelved' AND shelved_reason=$1", reason)
+
+	// 厂牌进入专辑摘要，艺人题面的专辑名保持不变。
+	mustExec(t, app, `UPDATE releases SET label='合成新厂牌' WHERE id=$1`, f.a)
+	refreshFixtureLayers(t, app, f.a)
+	requireCurationOK(t, f.writer.BackfillDescriptions(ctx))
+	if got := f.item(t, release); got.Status != "waiting_model" || got.InputDigest == beforeRelease.InputDigest || got.ShelvedReason != nil {
+		t.Errorf("专辑摘要变化应原项重开，实际 %+v", got)
+	}
+	if got := f.item(t, artist); got.Status != "shelved" || got.InputDigest != beforeArtist.InputDigest || got.ShelvedReason == nil || *got.ShelvedReason != reason {
+		t.Errorf("艺人摘要未变应保持搁置，实际 %+v", got)
+	}
+	b3RequireCount(t, app, 2, "SELECT count(*)"+descriptionItems)
 }
 
 const descriptionText = "纸屿在专辑《潮线以北》中用木吉他和潮汐的声音记录沿岸生活。"
@@ -326,6 +441,61 @@ func TestPostgreSQLDescriptionModelCitationsAndUndo(t *testing.T) {
 	f.done(t)
 	b3RequireCount(t, f.application, 2, "SELECT count(*)"+descriptionItems+" AND status='resolved'")
 	b3RequireCount(t, f.application, 0, "SELECT count(*)"+descriptionItems+" AND status<>'resolved'")
+}
+
+func TestPostgreSQLDescriptionModelFetchPageCitation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		prefix   int
+		truncate bool
+		reads    int32
+	}{
+		{"未截断", 0, false, 1},
+		{"截断后重新抓取", 75_000, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const path = "/description/citation"
+			var reads atomic.Int32
+			f := newDescriptionFixtureWithPages(t, func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != path {
+					return false
+				}
+				reads.Add(1)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				io.WriteString(w, "<html><body><p>")
+				io.WriteString(w, strings.Repeat("0", tc.prefix))
+				io.WriteString(w, descriptionText+"</p></body></html>")
+				return true
+			})
+			f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
+			requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, descriptionState("album_description", f.a)))
+			id, address := f.pending(t, "release"), f.endpoint+path
+			q := f.next(t, false)
+			requireDescriptionItem(t, q, id)
+			conversation := f.item(t, id).ConversationID
+			q.tool(t, "fetch_page", map[string]string{"url": address})
+			q = f.retry(t, id, "")
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+ WHERE m.conversation_id=$1 AND c.tool_name='fetch_page' AND c.status='succeeded' AND c.truncated=$2`, conversation, tc.truncate)
+			if got := reads.Load(); got != 1 {
+				t.Fatalf("提交前读页次数 = %d，期望 1", got)
+			}
+			refs := submitDescription(t, q, id, address)
+			schedulerWait(t, "引用提交收到结果", func() bool {
+				return countRows(t, f.application, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+ WHERE m.conversation_id=$1 AND c.tool_name='submit_description' AND c.status<>'running'`, conversation) == 1
+			})
+			if got := f.item(t, id); got.Status != "resolved" || got.Resolution == nil || *got.Resolution != "applied" {
+				code := programString(t, f.application, `SELECT coalesce(c.error_code,'') FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+ WHERE m.conversation_id=$1 AND c.tool_name='submit_description'`, conversation)
+				t.Fatalf("已读地址应可提交，状态 %s，错误码 %s，读页 %d 次", got.Status, code, reads.Load())
+			}
+			f.applied(t, "release", id, refs)
+			if got := reads.Load(); got != tc.reads {
+				t.Errorf("读页次数 = %d，期望 %d", got, tc.reads)
+			}
+		})
+	}
 }
 
 func TestPostgreSQLDescriptionModelReplacement(t *testing.T) {

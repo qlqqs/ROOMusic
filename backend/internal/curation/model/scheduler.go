@@ -401,7 +401,7 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 	matcher := program.NewModelMatcher(s.db, s.writer, s.sources)
 	var ready []curation.PendingItem
 	for _, p := range w.items {
-		if err := s.prepareItem(ctx, matcher, &p); err != nil {
+		if err := s.prepareItem(ctx, w.actor, matcher, &p); err != nil {
 			if !curation.IsSourceUnavailable(err) {
 				return nil, err
 			}
@@ -537,7 +537,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		params.Text = w.text
 	} else {
 		var err error
-		params.Text, err = s.taskMessage(ctx, items)
+		params.Text, err = s.taskMessage(ctx, actor, items)
 		if err != nil {
 			return "internal_error", errors.Join(err, s.release(ctx, conversation, false, nil))
 		}
@@ -573,7 +573,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		}
 		return failures.retryAt(now, p.SourceRetryCount)
 	}
-	if kind == ArtistWeb {
+	if kind.UsesWebTools() {
 		params.Run.SourceUnavailable = func(ctx context.Context, recovery time.Time) error {
 			if recovery.IsZero() {
 				recovery = s.options.Now()
@@ -581,6 +581,8 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			failures.record(recovery)
 			return s.writer.RecordClaimSourceFailure(ctx, p, conversation, recovery)
 		}
+	}
+	if kind == ArtistWeb {
 		params.Run.DeferSuggestion = func() bool {
 			return !sourceRetryAt(s.options.Now()).IsZero()
 		}
@@ -735,14 +737,14 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 				finishErr = s.release(cleanup, conversation, false, nil)
 			} else if err == nil && budgetRetryAt != nil {
 				finishErr = s.release(cleanup, conversation, false, budgetRetryAt)
-			} else if err == nil && kind == ArtistWeb && (reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
+			} else if err == nil && kind.UsesWebTools() && (kind == ArtistWeb && reason == "item_limit" || !sourceRetryAt(now).IsZero()) {
 				// 最后一个回答可能已经提交候选，只处置仍属于本次领取的项。
 				current, readErr := s.writer.PendingItem(cleanup, p.ID)
 				finishErr = readErr
 				if readErr == nil && current.Status == "in_progress" && current.ConversationID == conversation {
 					if current.ModelClaimDigest() != p.ModelClaimDigest() {
 						finishErr = s.release(cleanup, conversation, false, nil)
-					} else if reason == "item_limit" {
+					} else if kind == ArtistWeb && reason == "item_limit" {
 						finishErr = s.writer.ShelvePendingItem(cleanup, p.ID, conversation, "item_limit")
 					} else {
 						delay := sourceRetryAt(now)
@@ -775,7 +777,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			} else {
 				finishErr = s.release(cleanup, conversation, false, nil)
 			}
-			if finishErr == nil && kind == ArtistWeb && (p.SourceRetryCount > 0 || failures.count > 0) {
+			if finishErr == nil && kind.UsesWebTools() && (p.SourceRetryCount > 0 || failures.count > 0) {
 				finishErr = s.writer.ClearResolvedSourceFailures(cleanup, p.ID, conversation)
 			}
 			itemsFinished = finishErr == nil
