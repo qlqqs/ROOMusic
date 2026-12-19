@@ -1,5 +1,5 @@
-/* 简介：正文宽度限制在易读的行长，左对齐；折叠时最多 3 行。下面一行只有图标。 */
-.bio {
+/* 简介与介绍：正文宽度限制在易读的行长，左对齐；折叠时最多 3 行。下面一行只有图标。 */
+.block {
   display: grid;
   justify-items: start;
   gap: 2px;
@@ -64,8 +64,8 @@
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.bio:hover .admin,
-.bio:focus-within .admin {
+.block:hover .admin,
+.block:focus-within .admin {
   opacity: 1;
 }
 
@@ -88,9 +88,9 @@
   width: min(72ch, 100%);
 }
 
-/* 简介编辑框：输入框外观（shared/ui/input.module.css 的多行档），正文字号。 */
+/* 编辑框：输入框外观（shared/ui/input.module.css 的多行档），正文字号。 */
 .textarea {
-  composes: input multiline from "../../../shared/ui/input.module.css";
+  composes: input multiline from "../input.module.css";
   min-height: 132px;
   padding: var(--space-2) 10px;
   font-size: var(--fs-14);

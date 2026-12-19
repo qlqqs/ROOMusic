@@ -1,6 +1,6 @@
-/* 艺人页的小弹层：外壳见 shared/ui/popover.module.css；行高 30px，图标在前。 */
+/* 艺人页与专辑页的小弹层：外壳见 shared/ui/popover.module.css；行高 30px，图标在前。 */
 .popover {
-  composes: popover from "../../../shared/ui/popover.module.css";
+  composes: popover from "../popover.module.css";
   position: absolute;
   z-index: var(--z-popover);
   display: grid;

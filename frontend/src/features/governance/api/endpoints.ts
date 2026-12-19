@@ -31,6 +31,7 @@ import {
   decodeReleaseIssues,
   decodeReleaseAttachments,
   decodeReleaseArtworkResult,
+  decodeReleaseDescriptionResult,
   decodeRevertResult,
   type ArtistCandidateKind,
   type ArtistCandidatePageDTO,
@@ -62,6 +63,7 @@ import {
   type ReleaseIssuesDTO,
   type ReleaseAttachmentsDTO,
   type ReleaseArtworkResultDTO,
+  type ReleaseDescriptionResultDTO,
   type ReviewableIssue,
   type RevertResultDTO,
 } from "./decoders";
@@ -195,6 +197,19 @@ export function uploadReleaseArtwork(releaseId: string, params: { expectedRevisi
 /** 清除手动封面，恢复自动选择。 */
 export function clearReleaseArtwork(releaseId: string, expectedRevision: number, idempotencyKey: string): Promise<ApiResponse<ReleaseArtworkResultDTO>> {
   return apiRequest({ method: "DELETE", path: `/api/v1/releases/${releaseId}/artwork`, body: { expected_revision: expectedRevision }, idempotencyKey }, decodeReleaseArtworkResult);
+}
+
+/** 保存版本的手动介绍（替换这个版本当前显示的介绍）：带版本详情读到的版本号。 */
+export function putReleaseDescription(releaseId: string, body: { expectedRevision: number; text: string; lang: "zh" | "en" }, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
+  return apiRequest(
+    { method: "PUT", path: `/api/v1/releases/${releaseId}/description`, body: { expected_revision: body.expectedRevision, text: body.text, lang: body.lang }, idempotencyKey },
+    decodeReleaseDescriptionResult,
+  );
+}
+
+/** 标记版本当前显示的介绍有误：手动介绍删掉；外部介绍删掉并不再写入同一条。 */
+export function rejectReleaseDescription(releaseId: string, expectedRevision: number, idempotencyKey: string): Promise<ApiResponse<ReleaseDescriptionResultDTO>> {
+  return apiRequest({ method: "POST", path: `/api/v1/releases/${releaseId}/description/reject`, body: { expected_revision: expectedRevision }, idempotencyKey }, decodeReleaseDescriptionResult);
 }
 
 /** 核对的请求体：review 带页面读到的依据令牌（页面打开之后问题变了时 409 issue_changed），unreview 取消核对。 */

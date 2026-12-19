@@ -84,6 +84,10 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return m.opArtistArtwork;
     case "artist_external_bio":
       return m.opArtistBio;
+    case "release_external_description":
+      return m.opAlbumDescription;
+    case "release_manual_description":
+      return item.changes?.kind === "release_manual_description" && item.changes.after === null ? m.opDescriptionRemove : m.opDescriptionEdit;
     case "external_link":
       return m.opExternalLink;
     case "artist_merge":
@@ -124,6 +128,8 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       if (item.changes?.kind === "track_external_lyrics") return m.rvLyrics;
       if (item.changes?.kind === "artist_external_artwork") return m.rvArtistArtwork;
       if (item.changes?.kind === "artist_external_bio") return m.rvArtistBio;
+      if (item.changes?.kind === "release_external_description") return m.rvAlbumDescription;
+      if (item.changes?.kind === "release_manual_description") return m.rvDescriptionEdit;
       if (item.changes?.kind === "external_link") return m.rvExternalLink;
       if (item.changes?.kind === "curation_match_dismissal") return m.rvDismissal;
       if (item.changes?.kind === "verification_decision") return m.rvVerification;
@@ -310,6 +316,18 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
     const what = m.bioWhat(changes.lang === "zh", changes.length, sourceName(changes.source));
     return [reverse ? m.removeAuto(what) : m.fillInJoined(what)];
   }
+  if (changes.kind === "release_external_description") {
+    const what = m.descriptionWhat(changes.lang === "zh", Array.from(changes.text).length, sourceName(changes.source));
+    return [reverse ? m.removeAuto(what) : m.fillInJoined(what)];
+  }
+  // 管理员的介绍：撤销记录的前后与原记录相反，所以同一写法读起来就是恢复。
+  if (changes.kind === "release_manual_description") {
+    const [from, to] = reverse ? [changes.after, changes.before] : [changes.before, changes.after];
+    const length = (snapshot: { text: string } | null) => (snapshot === null ? 0 : Array.from(snapshot.text).length);
+    if (to === null) return [m.descriptionRemoved(length(from))];
+    if (from === null) return [m.descriptionWritten(length(to))];
+    return [m.descriptionRewritten(length(from), length(to))];
+  }
   // 外部对应：撤销就是去掉这些对应（专辑与曲目的对应一并去掉）。
   if (changes.kind === "external_link") {
     const source = sourceName(changes.source);
@@ -375,7 +393,7 @@ export function changeLines(item: Pick<OperationItemDTO, "changes"> & Partial<Pi
   const kind = item.changes?.kind;
   const removal =
     item.type === "revert" &&
-    (kind === "release_external_artwork" || kind === "track_external_lyrics" || kind === "artist_external_artwork" || kind === "artist_external_bio" || kind === "external_link" || kind === "release_merge" || kind === "release_auto_merge" || kind === "verification_decision");
+    (kind === "release_external_artwork" || kind === "track_external_lyrics" || kind === "artist_external_artwork" || kind === "artist_external_bio" || kind === "release_external_description" || kind === "external_link" || kind === "release_merge" || kind === "release_auto_merge" || kind === "verification_decision");
   return linesOf(item.changes, removal);
 }
 
@@ -399,7 +417,7 @@ export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "rever
   // 曲目的人工修改：撤不了是这首曲目之后又被修改过，或已经不在库里。
   if (item.type === "track_correction") return m.stTrackChanged;
   // 外部封面与外部歌词同理：撤不了只可能是它已经不在了（恢复备份后图片文件丢失、被新的一张替换）。
-  if (item.type === "release_external_artwork" || item.type === "track_external_lyrics" || item.type === "artist_external_artwork" || item.type === "artist_external_bio") return m.stReplaced;
+  if (item.type === "release_external_artwork" || item.type === "track_external_lyrics" || item.type === "artist_external_artwork" || item.type === "artist_external_bio" || item.type === "release_external_description") return m.stReplaced;
   // 外部对应从不被替换：撤不了只可能是其中某一项已经不在（被别的撤销去掉了）。
   if (item.type === "external_link") return m.stMatchChanged;
   // 认领的撤销不要求新版本可见（它的目的就是把修改还给旧版本），所以不写“专辑已不可见”：能不能撤销只看之后有没有修改。

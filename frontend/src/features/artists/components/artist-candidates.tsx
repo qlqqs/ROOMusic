@@ -1,9 +1,9 @@
 import { Check, Globe } from "lucide-react";
+import { CitationRows } from "../../../shared/ui/media-text";
 import { ArtistMonogram } from "../../catalog";
 import { Button, Spinner } from "../../../shared/ui";
 import type { ArtistCandidateDTO } from "../api/decoders";
 import styles from "./artist-candidates.module.css";
-import { CitationRows } from "./citation-rows";
 import { useMessages } from "../../../shared/i18n";
 import { artistMessages } from "../messages";
 

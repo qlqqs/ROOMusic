@@ -1,6 +1,6 @@
 import { SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type ReactNode, type RefObject } from "react";
-import { cx } from "../../../shared/lib/class-names";
+import { cx } from "../../lib/class-names";
 import styles from "./media-popover.module.css";
 
 type MediaPopoverProps = {
@@ -12,7 +12,7 @@ type MediaPopoverProps = {
 };
 
 /**
- * 艺人页的小弹层（来源、指定对应、候选）：非模态，挂在触发它的印章或图标旁边。
+ * 艺人页与专辑页的小弹层（来源、指定对应、候选）：非模态，挂在触发它的印章或图标旁边。
  * 打开时把焦点放到第一个可操作的元素；Esc 关闭并把焦点还给触发器；在弹层与触发器之外按下指针时关闭，焦点不抢回；
  * 焦点用 Tab 离开弹层时也关闭。
  */

@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Info, MoreHorizontal, PencilLine } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { AlbumDetailView, type AlbumSearch, type ReleaseActionsContext, type ReleaseDetailDTO, type ReleaseSummaryDTO, type ReleaseTrackDTO, type RenderAdoptNames } from "../../features/catalog";
-import { EditTrackDialog, governanceKeys, ReleaseCoverVeil, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
+import { EditTrackDialog, governanceKeys, ReleaseCoverVeil, ReleaseDescriptionAdmin, ReleaseHistory, useReleaseAdminActions, useReleaseCommands, type ReleaseCommands } from "../../features/governance";
 import { AdoptNamesButton, ReleaseMatchResults } from "../../features/curation";
 import { AddToPlaylistButton, FavoriteButton, FavoriteStatusScope, RatingControl, RatingStatusScope } from "../../features/personal";
 import { playerTrackOf, playerTracksOf, TrackLoudness, useAlbumPlayback, useCurrentTrackMarker } from "../../features/player";
@@ -196,6 +196,8 @@ export function AlbumDetailPage(props: AlbumDetailPageProps) {
   );
   // 封面上的“更换封面”：换版本时用 key 重新开始，对话框的开合不带到另一个版本。
   const renderCoverAction = useCallback((release: ReleaseSummaryDTO) => <ReleaseCoverVeil key={`cover-${release.id}`} release={{ id: release.id, title: release.album_title, artwork: release.artwork }} />, []);
+  // 版本介绍的编辑与“介绍有误”：换版本时用 key 重新开始，编辑框与隐藏状态不带到另一个版本。
+  const renderDescription = useCallback((release: ReleaseDetailDTO) => <ReleaseDescriptionAdmin key={`description-${release.id}`} release={release} />, []);
   // 采用后同时刷新曲目显示、写法对照与已展开的修改记录。
   const refreshAfterAdopt = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: governanceKeys.all(generation) });
@@ -208,7 +210,7 @@ export function AlbumDetailPage(props: AlbumDetailPageProps) {
         currentTrackId={marker.trackId} currentTrackLabel={marker.label} currentTrackPlaying={marker.playing}
         renderReleaseScope={renderReleaseScope}
         renderReleaseActions={renderReleaseActions} renderTrackActions={renderTrackActions} renderTrackFacts={renderTrackFacts}
-        {...(isAdmin ? { renderAdminSections, renderAdoptNames, renderCoverAction } : {})} />
+        {...(isAdmin ? { renderAdminSections, renderAdoptNames, renderCoverAction, renderDescription } : {})} />
       {editingTrack === null ? null : <EditTrackDialog trackId={editingTrack.id} trackTitle={editingTrack.title} refresh={refresh} onClose={() => setEditingTrack(null)} />}
     </>
   );

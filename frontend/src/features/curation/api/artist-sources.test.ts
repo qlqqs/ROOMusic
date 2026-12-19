@@ -4,11 +4,11 @@ import { sampleBody } from "../../../test/api-samples";
 import { withValue } from "../../../test/mutate";
 import { decodeCurationSource, decodeCurationSources } from "./decoders";
 
-it("艺人资料源保留图片和简介能力，密钥 optional 可以省略或传布尔值", () => {
+it("艺人资料源保留图片、简介与专辑介绍能力，密钥 optional 可以省略或传布尔值", () => {
   const sample = sampleBody("curation/sources");
   const sources = decodeCurationSources(sample);
   expect(sources).toStrictEqual(sample);
-  expect(sources.items.find(({ id }) => id === "theaudiodb")?.capabilities).toEqual(["artist_image", "artist_bio"]);
+  expect(sources.items.find(({ id }) => id === "theaudiodb")?.capabilities).toEqual(["artist_image", "artist_bio", "album_description"]);
   const fanart = sources.items.find(({ id }) => id === "fanarttv");
   expect(fanart?.keys).toEqual([
     { configured: false, last_four: "", name: "project", status: "unchecked" },

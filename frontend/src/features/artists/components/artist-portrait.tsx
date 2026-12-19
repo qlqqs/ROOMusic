@@ -1,16 +1,13 @@
 import { Bot, Copyright, Flag, Globe, ImagePlus, Link2, SearchCheck, User, X } from "lucide-react";
+import { CitationRows, MediaIconButton, MediaPopover, PopoverActions, PopoverRow, safeUrl, SourceGlyph, sourceKindOf, sourceNameOf } from "../../../shared/ui/media-text";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { useTooltip } from "../../../shared/ui";
 import type { ArtistImageDTO, ArtistLinksDTO } from "../api/decoders";
 import type { ArtistMediaControls } from "../hooks/use-artist-media";
-import { safeUrl, sourceKindOf, sourceNameOf, sourceSummaryOf } from "./artist-media-source";
-import { SourceGlyph } from "./source-glyph";
+import { sourceSummaryOf } from "./artist-media-source";
 import { ArtistCandidates } from "./artist-candidates";
 import { ArtistLinkPopover, linkInputOf } from "./artist-link-popover";
-import { CitationRows } from "./citation-rows";
 import { ArtistMonogram } from "../../catalog";
-import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
-import { MediaIconButton } from "./media-icon-button";
 import styles from "./artist-portrait.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { artistMessages } from "../messages";

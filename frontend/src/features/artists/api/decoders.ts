@@ -1,4 +1,5 @@
 import { decode as d } from "../../../shared/api";
+import { citationsDecoder, externalText, MAX_MEDIA_TEXT_CHARS, type MediaCitationDTO, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
 import { releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder } from "../../catalog/api/track-summary";
@@ -66,38 +67,21 @@ const artistNameDecoder = d.object({
 // 作者、许可是外部的不可信文本，只按纯文本显示；地址只在是 http(s) 时做成链接。
 export const ARTIST_IMAGE_SOURCES = ["fanarttv", "theaudiodb", "commons", "manual", "web_search"] as const;
 export const ARTIST_BIO_SOURCES = ["wikipedia", "theaudiodb", "manual", "web_search"] as const;
-export type PluginSource = `plugin:${string}`;
-const PLUGIN_SOURCE = /^plugin:[a-z0-9-]{3,40}$/;
-
-/** 固定来源之一，或插件来源 plugin:<id>。 */
-function sourceOf<const V extends readonly string[]>(values: V): d.Decoder<V[number] | PluginSource> {
-  const fixed = d.oneOf(values);
-  return (input, path) => {
-    if (typeof input === "string" && PLUGIN_SOURCE.test(input)) return input as PluginSource;
-    return fixed(input, path);
-  };
-}
-
-const externalText = (max: number) => d.nullable(d.string({ min: 1, max }));
-const citationDecoder = d.object({ url: d.string({ min: 1, max: 2048 }), title: d.string({ max: 500 }) });
-const citationsDecoder = d.array(citationDecoder, { max: 5 });
-export type ArtistCitationDTO = d.Infer<typeof citationDecoder>;
+export type ArtistCitationDTO = MediaCitationDTO;
 export const artistImageDecoder = d.object({
   resource: d.string({ min: 1, max: 255 }),
-  source: sourceOf(ARTIST_IMAGE_SOURCES),
+  source: mediaSourceOf(ARTIST_IMAGE_SOURCES),
   source_url: externalText(2048),
   author: externalText(500),
   license: externalText(200),
   license_url: externalText(2048),
   citations: citationsDecoder,
 });
-// 简介最多 4000 个字符，按码点计（与后端按 rune 计一致），扩展区汉字算一个字。
-export const MAX_BIO_CHARS = 4000;
-const bioTextDecoder = checked(d.string({ min: 1, max: MAX_BIO_CHARS * 2 }), (text) => (Array.from(text).length > MAX_BIO_CHARS ? `超过 ${MAX_BIO_CHARS} 个字符` : null));
+export const MAX_BIO_CHARS = MAX_MEDIA_TEXT_CHARS;
 export const artistBioDecoder = d.object({
-  text: bioTextDecoder,
+  text: mediaTextDecoder,
   lang: d.oneOf(["zh", "en"] as const),
-  source: sourceOf(ARTIST_BIO_SOURCES),
+  source: mediaSourceOf(ARTIST_BIO_SOURCES),
   source_url: externalText(2048),
   license: externalText(200),
   license_url: externalText(2048),

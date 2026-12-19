@@ -1,11 +1,11 @@
 import type { ReactNode, Ref } from "react";
-import { cx } from "../../../shared/lib/class-names";
-import { useTooltip } from "../../../shared/ui";
+import { cx } from "../../lib/class-names";
+import { useTooltip } from "../tooltip";
 import styles from "./media-icon-button.module.css";
 
 /**
- * 艺人头像与简介上的小图标按钮（28px，触屏 40px）：label 是读屏名，也是悬停提示。
- * danger 悬停变警示色（“图片不对”“简介不对”）；accent 平时就是强调色（保存、联网来源）。
+ * 艺人头像、艺人简介与专辑介绍上的小图标按钮（28px，触屏 40px）：label 是读屏名，也是悬停提示。
+ * danger 悬停变警示色（“图片有误”“简介有误”“介绍有误”）；accent 平时就是强调色（保存、联网来源）。
  * disabled 用 aria-disabled，焦点和提示照常，点击被忽略。
  */
 export function MediaIconButton({

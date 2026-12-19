@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import type { ArtistWebSearchDTO } from "../api/decoders";
 import { fetchArtistWebSearch } from "../api/endpoints";
-import { bioLangOf, useArtistMedia } from "./use-artist-media";
+import { mediaTextLangOf } from "../../../shared/api/media-text";
+import { useArtistMedia } from "./use-artist-media";
 
 vi.mock("../../auth", async (importOriginal) => {
   const scope = { generation: 1, isCurrent: () => true };
@@ -232,6 +233,6 @@ describe("useArtistMedia", () => {
 });
 
 it.each([["Biography", "en"], ["かな 🎵", "en"], ["English 和中文", "zh"], ["扩展区 𠮷", "zh"], ["𠮷", "zh"]])(
-  "bioLangOf 根据汉字识别 %s",
-  (text, lang) => expect(bioLangOf(text)).toBe(lang),
+  "mediaTextLangOf 根据汉字识别 %s",
+  (text, lang) => expect(mediaTextLangOf(text)).toBe(lang),
 );

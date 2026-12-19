@@ -1,11 +1,11 @@
 import { Check, Link2, TriangleAlert, X } from "lucide-react";
+import { MediaPopover } from "../../../shared/ui/media-text";
 import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import { describeFailure, failureOf } from "../../../shared/api";
 import { ArtistMonogram } from "../../catalog";
 import { Button, Spinner } from "../../../shared/ui";
 import type { ArtistLinkPreviewDTO, ArtistLinksDTO } from "../api/decoders";
 import { previewArtistLink } from "../api/endpoints";
-import { MediaPopover } from "./media-popover";
 import styles from "./artist-link-popover.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { artistMessages } from "../messages";

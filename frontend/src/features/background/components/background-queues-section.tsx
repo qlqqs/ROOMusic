@@ -10,7 +10,7 @@ type Section = { title: () => string; ids: readonly BackgroundQueueId[] };
 
 /** 三段：自动整理的程序队列、模型（本地归组、修正、判断、整理艺人）、音频分析。 */
 const sections: readonly Section[] = [
-  { title: () => messagesFor(backgroundMessages).sectionCuration, ids: ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"] },
+  { title: () => messagesFor(backgroundMessages).sectionCuration, ids: ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description"] },
   { title: () => messagesFor(backgroundMessages).sectionModel, ids: ["local", "correction", "judgement", "artist_web"] },
   { title: () => messagesFor(backgroundMessages).sectionAudio, ids: ["sonic", "loudness"] },
 ];
@@ -24,6 +24,7 @@ const queueName: Record<BackgroundQueueId, () => string> = {
   artist_media: () => messagesFor(backgroundMessages).queueArtistMedia,
   fingerprint: () => messagesFor(backgroundMessages).queueFingerprint,
   plugin_release: () => messagesFor(backgroundMessages).queuePluginRelease,
+  album_description: () => messagesFor(backgroundMessages).queueAlbumDescription,
   local: () => messagesFor(backgroundMessages).queueLocal,
   correction: () => messagesFor(backgroundMessages).queueCorrection,
   judgement: () => messagesFor(backgroundMessages).queueJudgement,

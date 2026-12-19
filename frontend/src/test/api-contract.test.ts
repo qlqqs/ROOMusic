@@ -396,6 +396,8 @@ const successContracts: Record<string, Contract> = {
   "operations/artist-source-filter": { status: 200, decode: decodeOperationPage },
   "operations/artist-union-filter": { status: 200, decode: decodeOperationPage },
   "operations/artists": { status: 200, decode: decodeOperationPage },
+  "operations/release-description": { status: 200, decode: decodeOperationPage },
+  "operations/release-description-reverted": { status: 200, decode: decodeOperationPage },
   "operations/local-model-grouping": { status: 200, decode: decodeOperationPage },
   "operations/model-correction": { status: 200, decode: decodeOperationPage },
   "operations/model-correction-withdrawal": { status: 200, decode: decodeOperationPage },

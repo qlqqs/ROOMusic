@@ -30,7 +30,7 @@ export const programStateText: Record<ProgramState, string> = {
   get unavailable() { return messagesFor(curationMessages).programUnavailable; },
 };
 
-/** 六条程序队列的名字（行名用短名，读屏名与提示用“…队列”）。 */
+/** 程序队列的名字（行名用短名，读屏名与提示用“…队列”）。 */
 export const queueNames: Record<CurationQueueDTO["id"], string> = {
   get release() { return messagesFor(curationMessages).queueRelease; },
   get artwork() { return messagesFor(curationMessages).queueArtwork; },
@@ -38,6 +38,7 @@ export const queueNames: Record<CurationQueueDTO["id"], string> = {
   get artist_media() { return messagesFor(curationMessages).queueArtistMedia; },
   get fingerprint() { return messagesFor(curationMessages).queueFingerprint; },
   get plugin_release() { return messagesFor(curationMessages).queuePluginRelease; },
+  get album_description() { return messagesFor(curationMessages).queueAlbumDescription; },
 };
 
 const queuePauseText: Record<NonNullable<CurationQueueDTO["pause_reason"]>, string> = {
@@ -108,6 +109,7 @@ const capabilityText: Record<SourceCapability, string> = {
   get fingerprint_lookup() { return messagesFor(curationMessages).capabilityFingerprintLookup; },
   get artist_image() { return messagesFor(curationMessages).capabilityArtistImage; },
   get artist_bio() { return messagesFor(curationMessages).capabilityArtistBio; },
+  get album_description() { return messagesFor(curationMessages).capabilityAlbumDescription; },
   get track_search() { return messagesFor(curationMessages).capabilityTrackSearch; },
   get album_search() { return messagesFor(curationMessages).capabilityAlbumSearch; },
   get album_tracks() { return messagesFor(curationMessages).capabilityAlbumTracks; },

@@ -1,10 +1,10 @@
 import { Globe } from "lucide-react";
-import type { ArtistCitationDTO } from "../api/decoders";
-import { citationLabelOf, safeUrl } from "./artist-media-source";
+import type { MediaCitationDTO } from "../../api/media-text";
+import { citationLabelOf, safeUrl } from "./media-source";
 import { PopoverRow } from "./media-popover";
 
 /** 网络搜索依据的网页：每个一行外链（地球图标、主机名加路径，悬停是网页标题）；不是 http(s) 的不显示。 */
-export function CitationRows({ citations }: { citations: readonly ArtistCitationDTO[] }) {
+export function CitationRows({ citations }: { citations: readonly MediaCitationDTO[] }) {
   return (
     <>
       {citations.map((citation) => {

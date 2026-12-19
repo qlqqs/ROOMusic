@@ -1,8 +1,8 @@
 import { decode as d } from "../../../shared/api";
 
 // 后台处理页的队列表（GET /api/v1/admin/background/queues，design §2.5）。纯类型与解码器，接口样本测试可以直接导入。
-// 固定 12 行、固定顺序；状态与原因只能是合同表里的组合，由后端判断，前端只负责显示。
-export const BACKGROUND_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "local", "correction", "judgement", "artist_web", "sonic", "loudness"] as const;
+// 固定 13 行、固定顺序；状态与原因只能是合同表里的组合，由后端判断，前端只负责显示。
+export const BACKGROUND_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description", "local", "correction", "judgement", "artist_web", "sonic", "loudness"] as const;
 export type BackgroundQueueId = (typeof BACKGROUND_QUEUE_IDS)[number];
 
 export const BACKGROUND_QUEUE_STATES = ["running", "done", "idle", "disabled", "stopped", "unconfigured", "paused", "auto_paused", "waiting"] as const;

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ApiFailure, describeFailure, failureOf, isOutcomeUncertain } from "../../../shared/api";
+import { mediaTextLangOf } from "../../../shared/api/media-text";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import type { ArtistLinkPreviewDTO, ArtistWebSearchDTO } from "../api/decoders";
@@ -64,11 +65,6 @@ function messageOf(failure: ApiFailure | null, fallback: string): string {
   if (failure === null) return fallback;
   if (failure.kind === "http" && failure.status === 413) return m.imageTooLarge;
   return describeFailure(failure, { context: "write", messages: failureMessages() }).message;
-}
-
-/** 简介里有汉字就当作中文，否则当作英文。 */
-export function bioLangOf(text: string): "zh" | "en" {
-  return /\p{Script=Han}/u.test(text) ? "zh" : "en";
 }
 
 /**
@@ -193,7 +189,7 @@ export function useArtistMedia({ artistId, revision, refresh }: { artistId: stri
       setError(null);
       setSavingBio(true);
       try {
-        await putArtistBio(artistId, { expectedRevision: revision, text, lang: bioLangOf(text) }, newIdempotencyKey());
+        await putArtistBio(artistId, { expectedRevision: revision, text, lang: mediaTextLangOf(text) }, newIdempotencyKey());
         await settle();
         return true;
       } catch (cause) {

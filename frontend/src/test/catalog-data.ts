@@ -216,6 +216,7 @@ export function releaseDetailOf(summary: ReleaseSummaryDTO, overrides: ReleaseDe
     release_date: sampleRelease.release_date,
     first_release_date: sampleRelease.first_release_date,
     country: sampleRelease.country,
+    description: null,
     revision: 1,
     field_layers: {},
     musicbrainz_names: [],

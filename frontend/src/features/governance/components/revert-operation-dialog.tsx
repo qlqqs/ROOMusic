@@ -62,6 +62,8 @@ const titles = {
   get track_external_lyrics() { return messagesFor(governanceMessages).rtLyrics; },
   get artist_external_artwork() { return messagesFor(governanceMessages).rtArtistArtwork; },
   get artist_external_bio() { return messagesFor(governanceMessages).rtArtistBio; },
+  get release_external_description() { return messagesFor(governanceMessages).rtAlbumDescription; },
+  get release_manual_description() { return messagesFor(governanceMessages).rtDescriptionEdit; },
   get external_link() { return messagesFor(governanceMessages).rtLink; },
   get artist_merge() { return messagesFor(governanceMessages).rtArtistMerge; },
   get artist_rename() { return messagesFor(governanceMessages).rtRename; },

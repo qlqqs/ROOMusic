@@ -484,3 +484,35 @@ describe("发行整张并入的记录（M7 H）", () => {
     expect(notRevertibleReason({ ...mergeOf("release_merge"), reverted_by: null })).toBe("之后已有修改");
   });
 });
+
+describe("专辑介绍的修改记录", () => {
+  const recorded = decodeOperationPage(sampleBody("operations/release-description")).items;
+  const reverted = decodeOperationPage(sampleBody("operations/release-description-reverted")).items;
+  const find = (list: readonly OperationItemDTO[], type: OperationItemDTO["type"], kind?: string): OperationItemDTO => {
+    const found = list.find((item) => item.type === type && (kind === undefined || item.changes?.kind === kind));
+    if (found === undefined) throw new Error(`样本里没有 ${type} ${kind ?? ""}`);
+    return found;
+  };
+
+  it("自动补全的介绍写来源与字数，撤销时写成移除", () => {
+    const auto = find(recorded, "release_external_description");
+    expect(operationTypeLabel(auto)).toBe("自动补全专辑介绍");
+    expect(changeLines(auto)).toEqual(["补全中文专辑介绍（10 字），来自 维基百科"]);
+    expect(revertLines(auto)).toEqual(["移除自动补全的中文专辑介绍（10 字），来自 维基百科"]);
+    const undo = find(reverted, "revert", "release_external_description");
+    expect(operationTypeLabel(undo)).toBe("撤销自动补全的专辑介绍");
+    expect(changeLines(undo)).toEqual(["移除自动补全的中文专辑介绍（10 字），来自 维基百科"]);
+    expect(notRevertibleReason(find(reverted, "release_external_description"))).toBe("已撤销");
+    expect(notRevertibleReason({ ...auto, revertible: false, reverted_by: null })).toBe("已被替换");
+  });
+
+  it("管理员的介绍按前后快照写填写、删除；撤销记录读起来是恢复", () => {
+    const manual = find(recorded, "release_manual_description");
+    expect(operationTypeLabel(manual)).toBe("编辑专辑介绍");
+    expect(changeLines(manual)).toEqual(["填写专辑介绍（11 字）"]);
+    expect(revertLines(manual)).toEqual(["删除专辑介绍（11 字）"]);
+    const undo = find(reverted, "revert", "release_manual_description");
+    expect(operationTypeLabel(undo)).toBe("撤销专辑介绍的修改");
+    expect(changeLines(undo)).toEqual(["删除专辑介绍（11 字）"]);
+  });
+});

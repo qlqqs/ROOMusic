@@ -1,4 +1,4 @@
-import { ArrowDownUp, BookUser, ChevronDown, ChevronUp, FileText, Image, Info, type LucideIcon, ScanSearch, UserRound } from "lucide-react";
+import { ArrowDownUp, BookOpenText, BookUser, ChevronDown, ChevronUp, FileText, Image, Info, type LucideIcon, ScanSearch, UserRound } from "lucide-react";
 import { Button, EmptyState, QueryContent, SettingsGroup, Skeleton, useMutationToast, useTooltip, VisuallyHidden } from "../../../shared/ui";
 import type { SourceOrderCapability, SourceOrderDTO } from "../api/source-order";
 import { useSetSourceOrder, useSourceOrders } from "../hooks/use-source-order";
@@ -12,6 +12,7 @@ const capabilityMeta: Record<SourceOrderCapability, { label: string; icon: Lucid
   lyrics: { get label() { return messagesFor(curationMessages).orderLyrics; }, icon: FileText },
   artist_image: { get label() { return messagesFor(curationMessages).orderArtistImage; }, icon: UserRound },
   artist_bio: { get label() { return messagesFor(curationMessages).orderArtistBio; }, icon: BookUser },
+  album_description: { get label() { return messagesFor(curationMessages).orderAlbumDescription; }, icon: BookOpenText },
 };
 
 function sourceLabel(source: SourceOrderDTO["sources"][number]): string {

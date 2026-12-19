@@ -1,4 +1,5 @@
 import { decode as d } from "../../../shared/api";
+import { mediaTextDecoder } from "../../../shared/api/media-text";
 // 直接取 catalog 的解码器模块而不是公开入口：公开入口连带导入组件与 CSS，Playwright（Node）里的受控后端导入这个文件时加载不了。
 import { fieldJSONDecoder, releaseSummaryDecoder } from "../../catalog/api/decoders";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
@@ -382,6 +383,12 @@ const releaseAttachmentsDecoder = d.object({
     { max: MAX_ARTWORK_ATTACHMENTS },
   ),
 });
+// 保存或标记版本介绍的结果：这次操作（撤销用）与发行新的版本号。
+const releaseDescriptionResultDecoder = d.object({
+  operation_id: d.uuid(),
+  release_id: d.uuid(),
+  revision: d.integer({ min: 1 }),
+});
 // 设封面、上传或恢复自动的结果：新的版本号、这次操作（撤销用）、手动封面与现在显示的封面（恢复自动后可能没有）。
 const releaseArtworkResultDecoder = d.object({
   release_id: d.uuid(),
@@ -426,6 +433,8 @@ const OPERATION_TYPES = [
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
+  "release_external_description",
+  "release_manual_description",
   "model_correction",
   "model_correction_withdrawal",
   "curation_match_dismissal",
@@ -520,6 +529,20 @@ const artistExternalBioChangesDecoder = d.object({
   external_id: d.string({ min: 1, max: 512 }),
   lang: d.oneOf(["zh", "en"] as const),
   length: d.integer({ min: 1, max: 4000 }),
+});
+// 版本介绍：自动补全的带来源、外部编号与正文（撤销记录带被撤销的那一份）；管理员的带前后快照，没有时为 null（删除、首次填写）。
+const releaseExternalDescriptionChangesDecoder = d.object({
+  kind: d.literal("release_external_description"),
+  source: d.string({ min: 1, max: MAX_PROVIDER }),
+  external_id: d.string({ min: 1, max: 2048 }),
+  text: mediaTextDecoder,
+  lang: d.oneOf(["zh", "en"] as const),
+});
+const manualDescriptionSnapshotDecoder = d.nullable(d.object({ text: mediaTextDecoder, lang: d.oneOf(["zh", "en"] as const), operation_id: d.uuid() }));
+const releaseManualDescriptionChangesDecoder = d.object({
+  kind: d.literal("release_manual_description"),
+  before: manualDescriptionSnapshotDecoder,
+  after: manualDescriptionSnapshotDecoder,
 });
 const externalLyricsChangesDecoder = d.object({
   kind: d.literal("track_external_lyrics"),
@@ -681,6 +704,8 @@ type OperationChanges =
   | d.Infer<typeof externalLyricsChangesDecoder>
   | d.Infer<typeof artistExternalArtworkChangesDecoder>
   | d.Infer<typeof artistExternalBioChangesDecoder>
+  | d.Infer<typeof releaseExternalDescriptionChangesDecoder>
+  | d.Infer<typeof releaseManualDescriptionChangesDecoder>
   | d.Infer<typeof externalLinkChangesDecoder>
   | d.Infer<typeof groupChangesDecoder>
   | d.Infer<typeof defaultChangesDecoder>
@@ -708,6 +733,8 @@ const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
   if (kind === "track_external_lyrics") return externalLyricsChangesDecoder(input, path);
   if (kind === "artist_external_artwork") return artistExternalArtworkChangesDecoder(input, path);
   if (kind === "artist_external_bio") return artistExternalBioChangesDecoder(input, path);
+  if (kind === "release_external_description") return releaseExternalDescriptionChangesDecoder(input, path);
+  if (kind === "release_manual_description") return releaseManualDescriptionChangesDecoder(input, path);
   if (kind === "external_link") return externalLinkChangesDecoder(input, path);
   if (kind === "release_group_change") return groupChangesDecoder(input, path);
   if (kind === "release_group_default") return defaultChangesDecoder(input, path);
@@ -1232,6 +1259,7 @@ export const decodeIssuePage = d.defineDecoder(issuePageDecoder);
 export const decodeReleaseIssues = d.defineDecoder(releaseIssuesDecoder);
 export const decodeReleaseAttachments = d.defineDecoder(releaseAttachmentsDecoder);
 export const decodeReleaseArtworkResult = d.defineDecoder(releaseArtworkResultDecoder);
+export const decodeReleaseDescriptionResult = d.defineDecoder(releaseDescriptionResultDecoder);
 export const decodeExternalCover = d.defineDecoder(externalCoverDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
 export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);
@@ -1272,6 +1300,7 @@ export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
 export type ReleaseAttachmentsDTO = d.Infer<typeof releaseAttachmentsDecoder>;
 export type ReleaseAttachmentDTO = ReleaseAttachmentsDTO["items"][number];
 export type ReleaseArtworkResultDTO = d.Infer<typeof releaseArtworkResultDecoder>;
+export type ReleaseDescriptionResultDTO = d.Infer<typeof releaseDescriptionResultDecoder>;
 export type DefaultVersionDTO = d.Infer<typeof defaultVersionDecoder>;
 export type OperationItemDTO = d.Infer<typeof operationItemDecoder>;
 export type OperationGroupDTO = d.Infer<typeof operationGroupDecoder>;

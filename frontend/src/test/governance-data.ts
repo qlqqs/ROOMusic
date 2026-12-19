@@ -696,6 +696,7 @@ export function respondToGroupDefault(data: GovernanceData, groupId: string, key
 function invertChanges(changes: OperationChangesDTO): OperationChangesDTO {
   if (changes.kind === "release_group_change") return { kind: "release_group_change", from: changes.to, to: changes.from };
   if (changes.kind === "release_group_default") return { kind: "release_group_default", from: changes.to, to: changes.from };
+  if (changes.kind === "release_manual_description") return { kind: "release_manual_description", before: changes.after, after: changes.before };
   if (changes.kind === "release_issue_review") return { kind: "release_issue_review", issue: changes.issue, from: changes.to, to: changes.from };
   // 认领的撤销记录只带来源（没有 moved、skipped 与认领之前的组）。
   if (changes.kind === "release_claim") return { kind: "release_claim", source: changes.source };
@@ -707,6 +708,7 @@ function invertChanges(changes: OperationChangesDTO): OperationChangesDTO {
     changes.kind === "track_external_lyrics" ||
     changes.kind === "artist_external_artwork" ||
     changes.kind === "artist_external_bio" ||
+    changes.kind === "release_external_description" ||
     changes.kind === "external_link"
   )
     return changes;

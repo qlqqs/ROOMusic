@@ -39,7 +39,7 @@ const settingsDecoder = d.object({
   judgement_paused: d.boolean(),
 });
 
-export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
+export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", "album_description", ...PLUGIN_CAPABILITIES] as const;
 export type SourceCapability = (typeof SOURCE_CAPABILITIES)[number];
 
 export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured"] as const;
@@ -137,9 +137,9 @@ const modelProgressDecoder = d.object({
   // 实际单次最多发送：“单次最多发送”与“上下文长度 − 回复额度”中较小的一个；回复额度占满上下文时为 0。
   request_budget: count(),
 });
-// 五条程序队列的进度（整理链 B）：固定顺序为识别、封面、歌词、艺人资料、声纹。remaining 含在途与等待中的项，ready 是现在能领取的；
+// 程序队列的进度（整理链 B）：固定顺序为识别、封面、歌词、艺人资料、声纹、插件识别、专辑介绍。remaining 含在途与等待中的项，ready 是现在能领取的；
 // 速度按最近 5 分钟实测，没有样本时为 null；来源被限流或不可用时带来源与预计恢复时刻。
-export const PROGRAM_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release"] as const;
+export const PROGRAM_QUEUE_IDS = ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description"] as const;
 // unavailable：没有装配程序层（例如测试或关闭了程序整理）时的占位状态。
 export const QUEUE_STATES = ["running", "idle", "paused", "disabled", "waiting_for_scan", "unavailable"] as const;
 export const QUEUE_PAUSE_REASONS = [

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { citationLabelOf } from "./artist-media-source";
+import { citationLabelOf } from "./media-source";
 import { CitationRows } from "./citation-rows";
 
 it.each([

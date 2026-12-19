@@ -14,7 +14,7 @@ it.each([
   api.on("GET", "/api/v1/admin/curation/source-order", () => sampleResponse(`curation/source-order/${sample}`));
 
   const { data } = await fetchSourceOrders();
-  expect(data.items.map(({ capability }) => capability)).toEqual(["identification", "cover_art", "lyrics", "artist_image", "artist_bio"]);
+  expect(data.items.map(({ capability }) => capability)).toEqual(["identification", "cover_art", "lyrics", "artist_image", "artist_bio", "album_description"]);
   const ident = data.items.find(({ capability }) => capability === "identification");
   expect(ident?.version).toBe(version);
   expect(ident?.sources.map(({ id }) => id)).toEqual(identification);
