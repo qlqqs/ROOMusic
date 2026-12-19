@@ -88,7 +88,7 @@ it("管理员原地编辑，Esc 取消，Ctrl+Enter 保存去除首尾空白的�
   fireEvent.change(reopened, { target: { value: "  𠮷🎵a  " } });
   expect(screen.getByText("3 / 4000")).toBeTruthy();
   await user.keyboard("{Control>}{Enter}{/Control}");
-  expect(media.saveBio).toHaveBeenCalledExactlyOnceWith("𠮷🎵a");
+  expect(media.saveBio).toHaveBeenCalledExactlyOnceWith("𠮷🎵a", "zh");
   await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
 });
 
@@ -108,7 +108,7 @@ it("超过 4000 个码点时鼠标和快捷键都不能提交，4000 个可以�
   fireEvent.change(editor, { target: { value: limit } });
   expect(screen.getByText("4000 / 4000")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "保存" }));
-  expect(media.saveBio).toHaveBeenCalledExactlyOnceWith(limit);
+  expect(media.saveBio).toHaveBeenCalledExactlyOnceWith(limit, "zh");
 });
 
 it("没有简介时，只有管理员能打开空白的简介编辑器", async () => {

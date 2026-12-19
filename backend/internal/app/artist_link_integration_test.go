@@ -193,9 +193,16 @@ func TestPostgreSQLArtistLinkChangeAndUndoMedia(t *testing.T) {
 	if before.Image == nil || before.Image.Source != "fanarttv" || before.Bio == nil || before.Bio.Source != "wikipedia" {
 		t.Fatalf("旧对应应有 Fanart.tv 图片与维基导语：图片=%+v 简介=%+v", before.Image, before.Bio)
 	}
+	beforeEN := readArtistMediaInLanguage(t, app, &f.admin, f.artist, "en").Bio
+	if beforeEN == nil || beforeEN.Lang != "en" || beforeEN.Source != "wikipedia" {
+		t.Fatalf("旧对应缺少英文维基导语：%+v", beforeEN)
+	}
 	firstState := f.stateFor(t, "artist_media", f.artist)
 	photoOp := programString(t, app, "SELECT operation_id::text FROM artist_external_artworks WHERE artist_id=$1", f.artist)
-	bioOp := programString(t, app, "SELECT operation_id::text FROM artist_external_bios WHERE artist_id=$1", f.artist)
+	bioOps := make(map[string]string)
+	for _, lang := range []string{"zh", "en"} {
+		bioOps[lang] = programString(t, app, "SELECT operation_id::text FROM artist_external_bios WHERE artist_id=$1 AND lang=$2", f.artist, lang)
+	}
 	newLink := f.setLink(t, "musicbrainz", meridianMBID)
 	changed := f.media(t)
 	if changed.Image != nil || changed.Bio != nil || changed.Links.MusicBrainz == nil || *changed.Links.MusicBrainz != meridianMBID {
@@ -213,9 +220,8 @@ func TestPostgreSQLArtistLinkChangeAndUndoMedia(t *testing.T) {
 		next.Bio.Text != "空心子午线是一支虚构的夜车合奏组。" {
 		t.Fatalf("程序应按新 MBID 补资料：状态=%+v，图片=%+v，简介=%+v", nextState, next.Image, next.Bio)
 	}
-	for _, table := range []string{"artist_external_artworks", "artist_external_bios"} {
-		f.assertCount(t, 1, "SELECT count(*) FROM "+table+" WHERE artist_id=$1 AND basis_source='musicbrainz' AND basis_id=$2", f.artist, meridianMBID)
-	}
+	f.assertCount(t, 1, "SELECT count(*) FROM artist_external_artworks WHERE artist_id=$1 AND basis_source='musicbrainz' AND basis_id=$2", f.artist, meridianMBID)
+	f.assertCount(t, 2, "SELECT count(*) FROM artist_external_bios WHERE artist_id=$1 AND basis_source='musicbrainz' AND basis_id=$2 AND source='theaudiodb'", f.artist, meridianMBID)
 	f.requireLinkOperation(t, newLink, true, nil)
 	f.undo(t, newLink)
 	f.requireLinkOperation(t, newLink, false, nil)
@@ -226,8 +232,13 @@ func TestPostgreSQLArtistLinkChangeAndUndoMedia(t *testing.T) {
 	}
 	f.assertCount(t, 1, "SELECT count(*) FROM artist_external_artworks WHERE artist_id=$1 AND operation_id=$2 AND basis_id=$3",
 		f.artist, photoOp, artistMediaMBID)
-	f.assertCount(t, 1, "SELECT count(*) FROM artist_external_bios WHERE artist_id=$1 AND operation_id=$2 AND basis_id=$3",
-		f.artist, bioOp, artistMediaMBID)
+	if got := readArtistMediaInLanguage(t, app, &f.admin, f.artist, "en").Bio; !reflect.DeepEqual(got, beforeEN) {
+		t.Fatalf("撤销应恢复原英文简介：%+v", got)
+	}
+	for lang, op := range bioOps {
+		f.assertCount(t, 1, "SELECT count(*) FROM artist_external_bios WHERE artist_id=$1 AND operation_id=$2 AND basis_id=$3 AND lang=$4",
+			f.artist, op, artistMediaMBID, lang)
+	}
 	f.assertCount(t, 0, "SELECT count(*) FROM curation_suppressions WHERE target_id=$1", f.artist)
 }
 

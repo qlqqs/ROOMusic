@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
 const descriptionTitle = "潮线以北"
@@ -127,6 +128,7 @@ func TestPostgreSQLDescriptionModelRegistration(t *testing.T) {
 
 func TestPostgreSQLDescriptionModelCandidates(t *testing.T) {
 	f := newDescriptionFixture(t)
+	f.enable(t)
 	f.enableDescriptions(t)
 	app := f.application
 	// 写入 done 前来了新的查询请求，落库后仍需重新处理。
@@ -158,6 +160,9 @@ func TestPostgreSQLDescriptionModelCandidates(t *testing.T) {
 	requireArtistMediaEdit(t, artistMediaCommand(t, app, &f.admin, "PUT", f.artist, "/bio", uuid.New(), map[string]any{"expected_revision": rev, "text": "人工简介", "lang": "zh"}), f.artist, "", rev+1)
 	f.done(t)
 	b3RequireCount(t, app, 0, "SELECT count(*)"+descriptionItems)
+	mustExec(t, app, "UPDATE users SET locale='en' WHERE id=$1", f.admin.id)
+	requireCurationOK(t, f.writer.BackfillDescriptions(t.Context()))
+	b3RequireCount(t, app, 2, "SELECT count(*)"+descriptionItems+" AND status='waiting_model' AND evidence->>'lang'='en' AND evidence->'existing'->>'source'='manual'")
 }
 
 func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
@@ -173,6 +178,15 @@ func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
 		tracks: []string{"present", "present", "present", "present", "present", "present"}})
 	publishSearch(t, app)
 	f.artist = f.artistID(t, webSearchArtistName)
+	const existingText = "An existing English introduction."
+	rev := readReleaseDescription(t, f.curationFixture).Revision
+	requireDescriptionEdit(t, putDescriptionInLanguage(t, app, &f.admin, f.a, uuid.New(), rev, existingText, "en"), f.a, "manual", rev+1)
+	f.enable(t)
+	linkArtistMedia(t, app, f.artist, artistMediaMBID)
+	const existingURL = "https://en.wikipedia.org/wiki/Fixture"
+	applied, err := f.writer.ApplyArtistBio(t.Context(), curation.ArtistBioRequest{ArtistID: f.artist, MBID: artistMediaMBID, Key: uuid.New(),
+		Bio: sources.ArtistBio{ID: existingURL, Lang: "en", Text: existingText, Attribution: sources.Attribution{Source: "wikipedia", SourceURL: existingURL}}})
+	requireExternalApply(t, applied, err)
 	f.enableWithSettings(t, map[string]any{"description_enabled": true, "model_concurrency": 1})
 	for _, tc := range []struct {
 		id, title, artist string
@@ -187,7 +201,7 @@ func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
 			q := f.next(t, false)
 			id := programString(t, app, `SELECT id FROM curation_pending_items WHERE kind='release_description' AND target_id=$1`, tc.id)
 			row := descriptionQuestion(t, q, id)
-			for key, want := range map[string]any{"title": tc.title, "artist": tc.artist, "artists": tc.artists, "local_track_count": tc.count, "local_tracks": tc.tracks} {
+			for key, want := range map[string]any{"title": tc.title, "artist": tc.artist, "artists": tc.artists, "local_track_count": tc.count, "local_tracks": tc.tracks, "lang": "zh"} {
 				requireDescriptionField(t, row, key, want)
 			}
 			if _, ok := row["track_count"]; ok {
@@ -196,6 +210,14 @@ func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
 			evidence := make(map[string]json.RawMessage)
 			requireCurationOK(t, json.Unmarshal(f.item(t, id).Evidence, &evidence))
 			requireDescriptionField(t, evidence, "track_count", tc.count)
+			requireDescriptionField(t, evidence, "lang", "zh")
+			if tc.id == f.a {
+				want := map[string]string{"lang": "en", "source": "manual", "text": existingText}
+				requireDescriptionExisting(t, evidence["existing"], want)
+				requireDescriptionExisting(t, row["existing_description"], want)
+			} else if _, exists := row["existing_description"]; exists {
+				t.Fatalf("没有另一种语言的介绍却生成了题面证据：%s", row["existing_description"])
+			}
 			q.tool(t, "shelve_pending_item", map[string]string{"item_id": id, "reason": "没有合成资料"})
 			schedulerWait(t, "搁置测试专辑", func() bool { return f.item(t, id).Status == "shelved" })
 		})
@@ -204,17 +226,33 @@ func TestPostgreSQLDescriptionModelLocalInputs(t *testing.T) {
 	q := f.next(t, false)
 	id := f.pending(t, "artist")
 	row := descriptionQuestion(t, q, id)
-	if len(row) != 6 {
-		t.Errorf("艺人题面应保留六个字段，实际 %s", curationRulePrompt(t, q))
+	if _, ok := row["languages"]; ok {
+		t.Errorf("艺人题面仍含 languages：%s", row["languages"])
 	}
 	requireDescriptionField(t, row, "name", webSearchArtistName)
-	requireDescriptionField(t, row, "languages", []string{"zh", "en"})
+	requireDescriptionField(t, row, "lang", "zh")
 	evidence := make(map[string]json.RawMessage)
 	requireCurationOK(t, json.Unmarshal(f.item(t, id).Evidence, &evidence))
+	requireDescriptionField(t, evidence, "lang", "zh")
+	want := map[string]string{"lang": "en", "source": "wikipedia", "source_url": existingURL}
+	requireDescriptionExisting(t, evidence["existing"], want)
+	requireDescriptionExisting(t, row["existing_description"], want)
 	for _, key := range []string{"aliases", "albums", "known_links"} {
 		requireDescriptionField(t, row, key, evidence[key])
 	}
 	f.shelve(t, q, id)
+}
+
+func requireDescriptionExisting(t *testing.T, raw json.RawMessage, want map[string]string) {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	requireCurationOK(t, json.Unmarshal(raw, &fields))
+	if len(fields) != len(want) {
+		t.Fatalf("已有介绍证据=%s，期望 %+v", raw, want)
+	}
+	for key, value := range want {
+		requireDescriptionField(t, fields, key, value)
+	}
 }
 
 func descriptionQuestion(t *testing.T, q schedulerRequest, id string) map[string]json.RawMessage {
@@ -545,6 +583,65 @@ func TestPostgreSQLDescriptionModelFetchPageCitation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPostgreSQLDescriptionModelRejectsWrongLanguage(t *testing.T) {
+	f := newDescriptionFixture(t)
+	f.start(t)
+	id, q := f.pending(t, "release"), f.next(t, false)
+	requireDescriptionField(t, descriptionQuestion(t, q, id), "lang", "zh")
+	url := f.endpoint + "/description/both"
+	q.tool(t, "fetch_page", map[string]string{"url": url})
+	q = f.next(t, false)
+	q.tool(t, "submit_description", map[string]any{"item_id": id, "text": descriptionText, "lang": "en",
+		"citations": []catalog.Citation{{URL: url, Title: "合成名录"}}})
+	f.retry(t, id, string(tool.CodeInvalidInput))
+	message := programString(t, f.application, `SELECT c.output->>'message' FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+ WHERE m.conversation_id=$1 AND c.tool_name='submit_description' ORDER BY m.sequence DESC,c.position DESC LIMIT 1`, f.item(t, id).ConversationID)
+	const want = "介绍语言必须与本项指定的 lang 一致"
+	if message != want {
+		t.Fatalf("语言不符的工具消息 = %q，期望 %q", message, want)
+	}
+}
+
+func TestPostgreSQLDescriptionModelExistingCitation(t *testing.T) {
+	const path = "/searxng/artists/coast"
+	f := newDescriptionFixtureWithPages(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != path {
+			return false
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, "<html><body><p>一段未提到专辑或艺人名字的合成网页正文。</p></body></html>")
+		return true
+	})
+	app := f.application
+	url := f.endpoint + path
+	f.enable(t)
+	f.enableDescriptions(t)
+	linkDescriptionGroup(t, f.curationFixture, descriptionMBID)
+	other := wikiDescriptionRequest(f.a)
+	other.Description.Lang, other.Description.Text = "en", "English album notes."
+	other.Description.ID, other.Description.SourceURL = url, url
+	applied, err := f.writer.ApplyReleaseDescription(t.Context(), other)
+	requireExternalApply(t, applied, err)
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, descriptionState("album_description", f.a)))
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
+	id, q := f.pending(t, "release"), f.next(t, false)
+	requireDescriptionExisting(t, descriptionQuestion(t, q, id)["existing_description"],
+		map[string]string{"lang": "en", "source": "wikipedia", "source_url": url})
+	q.tool(t, "web_search", map[string]string{"q": webSearchArtistName})
+	submitDescription(t, f.next(t, false), id, url)
+	q = f.next(t, false)
+	conversation := f.item(t, id).ConversationID
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM steward_tool_calls c JOIN steward_messages m ON m.id=c.message_id
+ WHERE m.conversation_id=$1 AND c.tool_name='submit_description' AND c.error_code='no_evidence'`, conversation)
+	b3RequireCount(t, app, 0, "SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND lang='zh'", f.a)
+	q.tool(t, "fetch_page", map[string]string{"url": url})
+	submitDescription(t, f.next(t, false), id, url)
+	schedulerWait(t, "成功读取既有介绍的出处后通过名字核对", func() bool { return f.item(t, id).Status == "resolved" })
+	requireMediaText(t, readReleaseDescription(t, f.curationFixture).Description, "zh", "web_search", descriptionText)
+	requireMediaText(t, readReleaseDescriptionInLanguage(t, f.curationFixture, "en").Description, "en", "wikipedia", other.Description.Text)
+	b3RequireCount(t, app, 1, "SELECT count(*) FROM curation_pending_items WHERE id=$1 AND resolution='applied'", id)
 }
 
 func TestPostgreSQLDescriptionModelReplacement(t *testing.T) {

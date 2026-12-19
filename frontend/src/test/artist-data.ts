@@ -1,7 +1,8 @@
-import { decodeArtistAlbumsPage, decodeArtistDetail, decodeArtistPage, decodeArtistTracksPage, type ArtistAlbumDTO, type ArtistDetailDTO, type ArtistNameDTO, type ArtistParticipationAlbumDTO } from "../features/artists/api/decoders";
+import { decodeArtistAlbumsPage, decodeArtistDetail, decodeArtistPage, decodeArtistTracksPage, type ArtistAlbumDTO, type ArtistBioDTO, type ArtistDetailDTO, type ArtistNameDTO, type ArtistParticipationAlbumDTO } from "../features/artists/api/decoders";
 import { artistInitialGroups, artistRoles, type ArtistSummaryDTO as ArtistSummary } from "../features/catalog/api/artist-summary";
 import type { TrackSummaryDTO } from "../features/catalog/api/track-summary";
 import { decodeArtistCandidatePage, decodeArtistSplitPreview, type ArtistCandidateDTO, type IdentityCandidateDTO, type SameExternalCandidateDTO, type ArtistMergedSourceDTO } from "../features/governance/api/decoders";
+import type { MediaLang } from "../shared/api/media-text";
 import { loadApiSample, sampleBody } from "./api-samples";
 
 export type ArtistResponse = { status: number; body: unknown };
@@ -10,6 +11,7 @@ export type ArtistData = {
   favorites: Map<string, { revision: number; anchors: Map<string, string> }>;
   state: "ready" | "preparing" | "unavailable";
   details: Map<string, ArtistDetailDTO>;
+  biosByLang: Map<string, Partial<Record<MediaLang, ArtistBioDTO>>>;
   names: Map<string, ArtistNameDTO[]>;
   albums: Map<string, ArtistAlbumDTO[]>;
   participationAlbums: Map<string, ArtistParticipationAlbumDTO[]>;
@@ -42,7 +44,7 @@ export function seedArtist(data: ArtistData, summary: ArtistSummary, options: Pa
 }
 
 export function artistDataOf(): ArtistData {
-  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], sameExternal: [], identity: [], ignored: new Set(), inboxIgnores: new Map(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
+  const data: ArtistData = { epoch: 1, favorites: new Map(), state: "ready", details: new Map(), biosByLang: new Map(), names: new Map(), albums: new Map(), participationAlbums: new Map(), albumTitles: new Map(), tracks: new Map(), mergedSources: new Map(), candidates: [], sameExternal: [], identity: [], ignored: new Set(), inboxIgnores: new Map(), replays: new Map(), scopeVersion: 1, nextOperation: 1 };
   for (const summary of decodeArtistPage(sampleBody("artists/list-name")).items) seedArtist(data, summary);
   const detail = firstDetail();
   data.details.set(detail.artist.id, detail);
@@ -186,6 +188,12 @@ export function respondToArtists(data: ArtistData, method: string, url: URL, bod
   if (!write && detail.redirect_artist_id !== null) detail = data.details.get(detail.redirect_artist_id) ?? detail;
   const id = detail.artist.id;
   if (method === "GET") {
+    if (action === "bio") {
+      const [lang, ...extra] = query.getAll("lang");
+      if (extra.length !== 0 || (lang !== "zh" && lang !== "en")) return artistError("invalid_input", 400);
+      const bio = data.biosByLang.get(id)?.[lang] ?? (detail.bio?.lang === lang ? detail.bio : null);
+      return ok({ bio });
+    }
     if (action === "names") return ok({ artist_id: id, ...page(data.names.get(id) ?? [], query) });
     if (action === "merged-sources") return ok({ items: data.mergedSources.get(id) ?? [] });
     if (action === "albums") {

@@ -1,0 +1,155 @@
+{
+  "body": {
+    "album_artist": null,
+    "album_artist_refs": [],
+    "album_title": "Album A",
+    "album_types": [],
+    "artist": "Artist A",
+    "artist_refs": [
+      {
+        "artist_id": "00000000-0000-4000-8000-000000000001",
+        "display_name": "Artist A",
+        "name": "Artist A"
+      }
+    ],
+    "artwork": null,
+    "attention_count": 0,
+    "barcode": null,
+    "candidate_kind": "ordinary_directory",
+    "catalog_number": null,
+    "country": null,
+    "credits": [],
+    "description": {
+      "citations": [],
+      "lang": "en",
+      "license": null,
+      "license_url": null,
+      "source": "manual",
+      "source_url": null,
+      "text": "An English album introduction."
+    },
+    "edition": null,
+    "field_layers": {
+      "album_title": {
+        "layer": "scan"
+      },
+      "title": {
+        "layer": "scan"
+      },
+      "year": {
+        "layer": "scan"
+      }
+    },
+    "first_release_date": null,
+    "genres": [],
+    "group_title": null,
+    "id": "00000000-0000-4000-8000-000000000002",
+    "label": null,
+    "media": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "position": 1,
+        "title": "Medium",
+        "tracks": [
+          {
+            "artist": "Artist A",
+            "artist_refs": [
+              {
+                "artist_id": "00000000-0000-4000-8000-000000000001",
+                "display_name": "Artist A",
+                "name": "Artist A"
+              }
+            ],
+            "bit_depth": null,
+            "bitrate": null,
+            "channels": null,
+            "codec": null,
+            "credits": [],
+            "cue": null,
+            "duration_seconds": null,
+            "field_layers": {
+              "artist": {
+                "layer": "scan"
+              },
+              "disc_number": {
+                "layer": "scan"
+              },
+              "title": {
+                "layer": "scan"
+              },
+              "track_number": {
+                "layer": "scan"
+              }
+            },
+            "id": "00000000-0000-4000-8000-000000000004",
+            "position": 1,
+            "sample_rate": null,
+            "source": "0.flac",
+            "source_kind": "physical",
+            "title": "Album A track 1",
+            "work": null,
+            "works": []
+          }
+        ]
+      }
+    ],
+    "media_type": null,
+    "medium_count": 1,
+    "musicbrainz_names": [],
+    "provenance": [
+      {
+        "field": "album_title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Album A"
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "value": "Album A"
+      },
+      {
+        "field": "year",
+        "layer": "scan",
+        "overridden": [],
+        "value": 1998
+      },
+      {
+        "field": "artist",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Artist A"
+      },
+      {
+        "field": "disc_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": 1
+      },
+      {
+        "field": "title",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "Album A track 1"
+      },
+      {
+        "field": "track_number",
+        "layer": "scan",
+        "overridden": [],
+        "track_id": "00000000-0000-4000-8000-000000000004",
+        "value": "1"
+      }
+    ],
+    "release_date": null,
+    "revision": 3,
+    "source_type": null,
+    "title": "Album A",
+    "track_count": 1,
+    "year": 1998
+  },
+  "status": 200
+}

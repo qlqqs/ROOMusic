@@ -20,7 +20,7 @@ export function installArtistsApi(api: FakeApi, data: ArtistData = artistDataOf(
       if (session !== undefined) {
         const account = session.current === null ? undefined : session.accounts[session.current];
         if (account === undefined) return sampleResponse("errors/unauthorized");
-        const admin = method !== "GET" || url.pathname === "/api/v1/artist-candidates" || url.pathname.endsWith("/merged-sources");
+        const admin = method !== "GET" || url.pathname === "/api/v1/artist-candidates" || url.pathname.endsWith("/merged-sources") || url.pathname.endsWith("/bio");
         if (admin && account.role !== "admin") return sampleResponse("errors/forbidden");
       }
       const response = respondToArtists(data, method, url, request.body, request.headers.get("Idempotency-Key"));

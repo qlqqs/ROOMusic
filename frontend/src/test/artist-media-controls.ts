@@ -7,6 +7,7 @@ export function artistMediaControls() {
     uploadImage: vi.fn<ArtistMediaControls["uploadImage"]>(),
     saveBio: vi.fn<ArtistMediaControls["saveBio"]>().mockResolvedValue(true),
     savingBio: false,
+    loadBio: vi.fn<ArtistMediaControls["loadBio"]>().mockResolvedValue(null),
     reject: vi.fn<ArtistMediaControls["reject"]>(),
     undoReject: vi.fn(),
     pendingReject: null,

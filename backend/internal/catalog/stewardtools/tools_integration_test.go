@@ -15,6 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -196,6 +197,69 @@ func TestPostgreSQLStewardCatalogToolsRolesPrivacyAndPagination(t *testing.T) {
 	if count != 5 {
 		t.Fatalf("second page=%d", count)
 	}
+}
+
+func TestPostgreSQLStewardCatalogMediaLanguage(t *testing.T) {
+	db, _, release, _, artist := catalogToolFixture(t)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor := uuid.New()
+	exec(`INSERT INTO users(id,username,password_hash,role) VALUES($1,'synthetic-steward-language','synthetic','admin')`, actor)
+	const descriptionZH, descriptionEN = "合成专辑介绍。", "Synthetic album introduction."
+	const bioZH, bioEN = "合成艺人简介。", "Synthetic artist biography."
+	for _, row := range []struct{ lang, description, bio string }{
+		{"zh", descriptionZH, bioZH},
+		{"en", descriptionEN, bioEN},
+	} {
+		releaseOp, artistOp := uuid.New(), uuid.New()
+		exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+ expected_revision,result_revision,before_state,after_state,response,request_id)
+ VALUES ($1,$2,'release_manual_description','release',$3,$1,'fixture',1,2,'{}','{}','{}','fixture'),
+        ($4,$2,'artist_manual_bio','artist',$5,$4,'fixture',1,2,'{}','{}','{}','fixture')`, releaseOp, actor, release, artistOp, artist)
+		exec(`INSERT INTO release_manual_descriptions(release_id,lang,text,operation_id) VALUES($1,$2,$3,$4)`, release, row.lang, row.description, releaseOp)
+		exec(`INSERT INTO artist_manual_bios(artist_id,lang,text,operation_id) VALUES($1,$2,$3,$4)`, artist, row.lang, row.bio, artistOp)
+	}
+
+	registry := tool.NewRegistry()
+	for _, definition := range StewardTools(catalog.NewStore(db), governance.NewStore(db)) {
+		if err := registry.Register(definition); err != nil {
+			t.Fatal(err)
+		}
+	}
+	caller := tool.Caller{User: identity.User{ID: actor, Role: "admin"}, Source: tool.SourceChat}
+	check := func(locale i18n.Locale, lang, description, bio string) {
+		t.Helper()
+		for _, tc := range []struct{ name, id, field, text string }{
+			{"get_release", release, "description", description},
+			{"get_artist", artist, "bio", bio},
+		} {
+			result, err := registry.Invoke(i18n.WithLocale(ctx, locale), caller, tc.name, json.RawMessage(`{"id":"`+tc.id+`"}`))
+			if err != nil {
+				t.Fatalf("%s (%s): %v", tc.name, locale, err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(result.Output, &fields); err != nil {
+				t.Fatal(err)
+			}
+			var got *catalog.ArtistBio
+			if err := json.Unmarshal(fields[tc.field], &got); err != nil {
+				t.Fatalf("解析 %s 的 %s：%v", tc.name, tc.field, err)
+			}
+			if got == nil || got.Lang != lang || got.Text != tc.text {
+				t.Errorf("%s (%s) 返回 %+v，期望 %s / %q", tc.name, locale, got, lang, tc.text)
+			}
+		}
+	}
+	check(i18n.En, "en", descriptionEN, bioEN)
+	check(i18n.ZhCN, "zh", descriptionZH, bioZH)
+	exec(`DELETE FROM release_manual_descriptions WHERE release_id=$1 AND lang='zh'`, release)
+	exec(`DELETE FROM artist_manual_bios WHERE artist_id=$1 AND lang='zh'`, artist)
+	check(i18n.ZhCN, "en", descriptionEN, bioEN)
 }
 
 func TestPostgreSQLStewardCatalogMissingTargetsReturnNotFound(t *testing.T) {

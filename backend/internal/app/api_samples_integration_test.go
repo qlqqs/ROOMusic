@@ -51,6 +51,70 @@ const (
 	sampleArchivistPassword = "archivist-sample-password"
 )
 
+const bilingualDescriptionSamples = "bilingual-descriptions"
+
+func TestPostgreSQLBilingualDescriptionAPISamples(t *testing.T) {
+	f := newArtistMediaProgram(t, mediaUpstream{})
+	app := f.application
+	samples := newAPISampleRecorder(t, app)
+	samples.scope = bilingualDescriptionSamples
+	samples.forbid(f.admin.token)
+	samples.forbid(f.ordinary.token)
+	const chinese, english = "合成专辑介绍。", "An English album introduction."
+	release := "/api/v1/releases/" + f.a
+	artist := "/api/v1/artists/" + f.artist
+	rev := readReleaseDescription(t, f.curationFixture).Revision
+	requireDescriptionEdit(t, putDescription(t, app, &f.admin, f.a, uuid.New(), rev, chinese), f.a, "manual", rev+1)
+	const bio = "合成艺人简介。"
+	rev = f.media(t).Revision
+	r := artistMediaCommand(t, app, &f.admin, http.MethodPut, f.artist, "/bio", uuid.New(),
+		map[string]any{"expected_revision": rev, "text": bio, "lang": "zh"})
+	requireArtistMediaEdit(t, r, f.artist, "", rev+1)
+
+	get := func(path string, user *integrationTestUser, lang string) *httptest.ResponseRecorder {
+		t.Helper()
+		return app.request(t, http.MethodGet, path, nil, user, map[string]string{"X-Request-ID": sampleRequestID, "X-ROOMusic-Locale": lang})
+	}
+	for _, tc := range []struct{ base, missing, field, text string }{
+		{release + "/description", "/api/v1/releases/" + uuid.New() + "/description", "description", chinese},
+		{artist + "/bio", "/api/v1/artists/" + uuid.New() + "/bio", "bio", bio},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			for _, suffix := range []string{"", "?lang=fr"} {
+				requireAPIError(t, get(tc.base+suffix, &f.admin, "en"), 400, "invalid_input")
+			}
+			requireAPIError(t, get(tc.base+"?lang=zh", &f.ordinary, "zh-CN"), 403, "forbidden")
+			requireAPIError(t, get(tc.missing+"?lang=zh", &f.admin, "zh-CN"), 404, "not_found")
+			present := get(tc.base+"?lang=zh", &f.admin, "en")
+			requireStewardAPIStatus(t, present, 200)
+			var values map[string]*catalog.ArtistBio
+			requireCurationOK(t, json.Unmarshal(present.Body.Bytes(), &values))
+			requireMediaText(t, values[tc.field], "zh", "manual", tc.text)
+			samples.record(bilingualDescriptionSamples+"/"+tc.field, present, 200)
+			missing := get(tc.base+"?lang=en", &f.admin, "zh-CN")
+			requireStewardAPIStatus(t, missing, 200)
+			value, ok := decodeJSONMap(t, missing)[tc.field]
+			if !ok || value != nil {
+				t.Fatalf("精确读取缺少语言时应返回 null：%s", missing.Body)
+			}
+			samples.record(bilingualDescriptionSamples+"/"+tc.field+"-null", missing, 200)
+		})
+	}
+	if t.Failed() {
+		return
+	}
+	rev = readReleaseDescription(t, f.curationFixture).Revision
+	requireDescriptionEdit(t, putDescriptionInLanguage(t, app, &f.admin, f.a, uuid.New(), rev, english, "en"), f.a, "manual", rev+1)
+	r = get(release, &f.ordinary, "en")
+	requireStewardAPIStatus(t, r, 200)
+	var detail catalog.ReleaseDetail
+	requireCurationOK(t, json.Unmarshal(r.Body.Bytes(), &detail))
+	requireMediaText(t, detail.Description, "en", "manual", english)
+	requireMediaText(t, readReleaseDescription(t, f.curationFixture).Description, "zh", "manual", chinese)
+	samples.record(bilingualDescriptionSamples+"/release-detail", r, 200)
+	samples.finish()
+}
+
 func TestPostgreSQLAdminMusicUploadAPISamples(t *testing.T) {
 	f := newUploadIntegration(t)
 	samples := newAPISampleRecorder(t, f.app)
@@ -1965,7 +2029,7 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 	if strings.HasPrefix(name, "background/queues-loudness-") {
 		return recorder.scope == backgroundLoudnessSamples
 	}
-	for _, scope := range []string{pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background", "tag-writeback"} {
+	for _, scope := range []string{bilingualDescriptionSamples, pluginMediaCandidates, pluginMediaIssues, inboxRemovedSamples, inboxSamples, inboxSourceSamples, "recommendations", "diagnostics", "update-check", "sonos", "background", "tag-writeback"} {
 		if strings.HasPrefix(name, scope+"/") {
 			return recorder.scope == scope
 		}
@@ -2057,6 +2121,12 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 func TestAPISampleRecorderOwnership(t *testing.T) {
 	libraryTracks := &apiSampleRecorder{scope: libraryTracksSampleScope}
 	ordinary := &apiSampleRecorder{}
+	for _, name := range []string{"description", "description-null", "bio", "bio-null", "release-detail"} {
+		path := bilingualDescriptionSamples + "/" + name + ".json"
+		if !(&apiSampleRecorder{scope: bilingualDescriptionSamples}).ownsSample(path) || ordinary.ownsSample(path) {
+			t.Errorf("双语介绍样本的归属错误：%s", path)
+		}
+	}
 	for _, name := range []string{"tracks/list.json", "tracks/list-page-2.json", "tracks/queue-list.json", "tracks/queue-random.json"} {
 		if !libraryTracks.ownsSample(name) || ordinary.ownsSample(name) {
 			t.Errorf("全库歌曲样本 %s 的归属错误", name)

@@ -17,8 +17,53 @@ import (
 	"github.com/qlqq/roomusic/backend/migrations"
 )
 
+// 旧库的行恰好对应降级应保留的行，往返快照会检查正文、来源、操作及两层关系。
+const bilingualDescriptionBaseline = `
+INSERT INTO users(id,username,password_hash,role)
+VALUES('b1910000-0000-4000-8000-000000000010','bilingual-migration','synthetic','admin');
+INSERT INTO release_groups(id) VALUES('b1910000-0000-4000-8000-000000000020');
+INSERT INTO releases(id,group_id,title,artist)
+SELECT ('b1910000-0000-4000-8000-00000000000'||n)::uuid,'b1910000-0000-4000-8000-000000000020','合成专辑 '||n,'合成艺人' FROM generate_series(1,3) n;
+INSERT INTO artists(id,initial_name)
+SELECT ('a1910000-0000-4000-8000-00000000000'||n)::uuid,'合成艺人 '||n FROM generate_series(1,3) n;
+INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,
+ expected_revision,result_revision,before_state,after_state,response,request_id)
+SELECT gen_random_uuid(),'b1910000-0000-4000-8000-000000000010',kind,target,object_id,gen_random_uuid(),'bilingual',1,2,'{}','{}','{}','bilingual'
+FROM (
+ SELECT id,'release','release_external_description' FROM releases WHERE id::text LIKE 'b1910000-%'
+ UNION ALL SELECT id,'release','release_manual_description' FROM releases WHERE id::text LIKE 'b1910000-%'
+ UNION ALL SELECT id,'artist','artist_external_bio' FROM artists WHERE id::text LIKE 'a1910000-%'
+ UNION ALL SELECT id,'artist','artist_manual_bio' FROM artists WHERE id::text LIKE 'a1910000-%'
+) fixture(object_id,target,kind);
+INSERT INTO release_manual_descriptions(release_id,text,lang,operation_id)
+SELECT target_id,'手动中文','zh',id FROM operations WHERE operation_type='release_manual_description';
+INSERT INTO artist_manual_bios(artist_id,text,lang,operation_id)
+SELECT target_id,'手动中文','zh',id FROM operations WHERE operation_type='artist_manual_bio';
+INSERT INTO release_external_descriptions(release_id,text,lang,source,external_id,source_url,basis_source,basis_id,operation_id)
+SELECT target_id,'保留的外部介绍',CASE WHEN right(target_id::text,1)='2' THEN 'zh' ELSE 'en' END,
+ 'wikipedia','retained','https://example.org/retained','musicbrainz','fixture',id
+FROM operations WHERE operation_type='release_external_description';
+INSERT INTO artist_external_bios(artist_id,text,lang,source,source_url,operation_id)
+SELECT target_id,'保留的外部简介',CASE WHEN right(target_id::text,1)='2' THEN 'zh' ELSE 'en' END,
+ 'wikipedia','https://example.org/retained',id FROM operations WHERE operation_type='artist_external_bio';`
+
+const bilingualDescriptionRollbackFixture = `
+INSERT INTO release_manual_descriptions(release_id,text,lang,operation_id)
+SELECT release_id,'Manual English','en',operation_id FROM release_manual_descriptions WHERE release_id::text LIKE 'b1910000-%' AND right(release_id::text,1)<>'3';
+INSERT INTO artist_manual_bios(artist_id,text,lang,operation_id)
+SELECT artist_id,'Manual English','en',operation_id FROM artist_manual_bios WHERE artist_id::text LIKE 'a1910000-%' AND right(artist_id::text,1)<>'3';
+INSERT INTO release_external_descriptions(release_id,text,lang,source,external_id,source_url,basis_source,basis_id,operation_id)
+SELECT release_id,'回退时移除',CASE lang WHEN 'zh' THEN 'en' ELSE 'zh' END,
+ CASE lang WHEN 'zh' THEN 'theaudiodb' ELSE 'plugin:fixture' END,'loser','https://example.org/loser',basis_source,basis_id,operation_id
+FROM release_external_descriptions WHERE release_id::text LIKE 'b1910000-%' AND right(release_id::text,1)<>'3';
+INSERT INTO artist_external_bios(artist_id,text,lang,source,source_url,operation_id)
+SELECT artist_id,'回退时移除',CASE lang WHEN 'zh' THEN 'en' ELSE 'zh' END,
+ CASE lang WHEN 'zh' THEN 'theaudiodb' ELSE 'plugin:fixture' END,'https://example.org/loser',operation_id
+FROM artist_external_bios WHERE artist_id::text LIKE 'a1910000-%' AND right(artist_id::text,1)<>'3';`
+
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	191: bilingualDescriptionRollbackFixture,
 	190: albumDescriptionRollbackFixture,
 	188: `DO $$ BEGIN
  IF NOT EXISTS (SELECT FROM audio_analysis_settings WHERE id=1 AND loudness_mode='library')
@@ -535,6 +580,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
 			if m.Version == 190 {
 				rollbackExec(t, db, albumDescriptionBaseline)
+			}
+			if m.Version == 191 {
+				rollbackExec(t, db, bilingualDescriptionBaseline)
 			}
 			if m.Version == 174 || m.Version == 175 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
@@ -1087,6 +1135,20 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if fixture != "" && m.Version != 114 && m.Version != 131 {
 				rollbackExec(t, db, fixture)
 			}
+			if m.Version == 191 {
+				for _, table := range []struct{ name, key, prefix string }{
+					{"release_external_descriptions", "release_id", "b1910000-%"},
+					{"release_manual_descriptions", "release_id", "b1910000-%"},
+					{"artist_external_bios", "artist_id", "a1910000-%"},
+					{"artist_manual_bios", "artist_id", "a1910000-%"},
+				} {
+					var count int
+					query := "SELECT count(*) FROM " + table.name + " WHERE " + table.key + "::text LIKE $1"
+					if err := db.QueryRow(query, table.prefix).Scan(&count); err != nil || count != 5 {
+						t.Fatalf("0191 表 %s 的双语夹具应有五行，实际 %d，错误 %v", table.name, count, err)
+					}
+				}
+			}
 			if m.Version == 188 {
 				assertCorrectionMigrationConstraint(t, db, `UPDATE audio_analysis_settings SET loudness_mode='always' WHERE id=1`, "23514")
 			}
@@ -1292,6 +1354,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			}
 			rollbackApply(t, db, migrationPrefix(available, m.Version))
 			s3 := rollbackSnapshot(t, db)
+			if m.Version == 191 {
+				if diff := postgrestest.Diff(s1, s3); len(diff) > 0 {
+					t.Fatalf("0191 再升级未恢复复合主键或保留的介绍：\n%s", strings.Join(diff, "\n"))
+				}
+			}
 			if m.Name == "0177_catalog_query_indexes.sql" {
 				assertCatalogIndexTrackView(t, db)
 			}

@@ -12,10 +12,39 @@ import {
   decodeIssuePage,
   decodeIssueReviewResult,
   decodeOperationPage,
+  decodeReleaseDescriptionByLang,
   decodeReleaseIssues,
   decodeRevertResult,
   decodeVerificationDecision,
 } from "./decoders";
+
+describe("decodeReleaseDescriptionByLang", () => {
+  const description = {
+    text: "这是一段合成的专辑介绍。",
+    lang: "zh",
+    source: "manual",
+    source_url: null,
+    license: null,
+    license_url: null,
+    citations: [],
+  };
+
+  it("接受 null 和中英文正文", () => {
+    expect(decodeReleaseDescriptionByLang({ description: null })).toStrictEqual({ description: null });
+    for (const lang of ["zh", "en"]) {
+      const response = { description: { ...description, lang } };
+      expect(decodeReleaseDescriptionByLang(response)).toStrictEqual(response);
+    }
+  });
+
+  it("拒绝缺失的正文键或语言，以及 zh、en 之外的语言", () => {
+    expect(() => decodeReleaseDescriptionByLang({})).toThrow(/description/);
+    expect(() => decodeReleaseDescriptionByLang(without({ description }, ["description", "lang"]))).toThrow(/description\.lang/);
+    for (const lang of ["zh-CN", "ja", null]) {
+      expect(() => decodeReleaseDescriptionByLang({ description: { ...description, lang } })).toThrow(/description\.lang/);
+    }
+  });
+});
 
 describe("decodeVerificationDecision", () => {
   const pending_item_id = "00000000-0000-4000-8000-000000000010";

@@ -1,10 +1,27 @@
 import { expect, it } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import { without, withValue } from "../../../test/mutate";
-import { decodeArtistDetail, decodeArtistLinkPreview, decodeArtistMediaReject, decodeArtistMediaWrite, decodeArtistWebSearch } from "./decoders";
+import { decodeArtistBioByLang, decodeArtistDetail, decodeArtistLinkPreview, decodeArtistMediaReject, decodeArtistMediaWrite, decodeArtistWebSearch } from "./decoders";
 import { artistWebSearchOf } from "../../../test/artist-web-search-data";
+import { artistBio } from "../../../test/artist-media-data";
 
 const manualDetail = decodeArtistDetail(sampleBody("artists/detail-manual-media"));
+
+it("按语言读取简介时，接受 null 和中英文正文", () => {
+  expect(decodeArtistBioByLang({ bio: null })).toStrictEqual({ bio: null });
+  for (const lang of ["zh", "en"]) {
+    const response = { bio: { ...artistBio, lang } };
+    expect(decodeArtistBioByLang(response)).toStrictEqual(response);
+  }
+});
+
+it("按语言读取简介时，拒绝缺失的正文键或语言，以及 zh、en 之外的语言", () => {
+  expect(() => decodeArtistBioByLang({})).toThrow(/bio/);
+  expect(() => decodeArtistBioByLang(without({ bio: artistBio }, ["bio", "lang"]))).toThrow(/bio\.lang/);
+  for (const lang of ["zh-CN", "ja", null]) {
+    expect(() => decodeArtistBioByLang({ bio: { ...artistBio, lang } })).toThrow(/bio\.lang/);
+  }
+});
 
 it("读取人工图片与简介、可空来源地址和当前外部对应", () => {
   expect(manualDetail.image).toMatchObject({ source: "manual", source_url: null });

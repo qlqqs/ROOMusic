@@ -15,7 +15,7 @@ const wikipedia: ReleaseDescriptionDTO = {
 };
 
 function controls(overrides: Partial<AlbumDescriptionControls> = {}): AlbumDescriptionControls {
-  return { save: vi.fn<AlbumDescriptionControls["save"]>().mockResolvedValue(true), saving: false, reject: vi.fn(), hidden: false, ...overrides };
+  return { save: vi.fn<AlbumDescriptionControls["save"]>().mockResolvedValue(true), saving: false, load: vi.fn<AlbumDescriptionControls["load"]>().mockResolvedValue(null), reject: vi.fn(), hidden: false, ...overrides };
 }
 
 it("只读时显示介绍与来源，来源浮层列出维基百科与许可，没有管理员操作", async () => {
@@ -43,7 +43,7 @@ it("没有介绍时，普通用户什么都看不到，管理员只有“添加�
   expect(editor.value).toBe("");
   await user.type(editor, "  新的介绍  ");
   await user.click(screen.getByRole("button", { name: "保存" }));
-  expect(admin.save).toHaveBeenCalledExactlyOnceWith("新的介绍");
+  expect(admin.save).toHaveBeenCalledExactlyOnceWith("新的介绍", "zh");
 });
 
 it("管理员从浮层标记“介绍有误”；已标记、还没刷新回来时不显示这段介绍", async () => {
@@ -52,7 +52,7 @@ it("管理员从浮层标记“介绍有误”；已标记、还没刷新回来�
   const { rerender } = render(<AlbumDescription description={wikipedia} controls={admin} />);
   await user.click(screen.getByRole("button", { name: "介绍来源：维基百科 · CC BY-SA 4.0" }));
   await user.click(within(screen.getByRole("dialog", { name: "介绍来源" })).getByRole("button", { name: "介绍有误" }));
-  expect(admin.reject).toHaveBeenCalledOnce();
+  expect(admin.reject).toHaveBeenCalledExactlyOnceWith("zh");
   expect(screen.queryByRole("dialog")).toBeNull();
 
   rerender(<AlbumDescription description={wikipedia} controls={{ ...admin, hidden: true }} />);
