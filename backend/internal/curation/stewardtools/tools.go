@@ -80,7 +80,7 @@ func (a adapter) claimed(ctx context.Context, c tool.Caller) (*curation.ModelRun
 		if err != nil {
 			return nil, nil, err
 		}
-		if p.Kind == "artist_identity" && p.ArtistWebGeneration != nil && p.ConversationID == run.ConversationID && curation.SuggestionRecorded(p) {
+		if p.ArtistWebGeneration != nil && p.ConversationID == run.ConversationID && curation.SuggestionRecorded(p) {
 			items = []curation.PendingItem{p}
 		}
 	}
@@ -251,7 +251,7 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 	} else if item.IsDescription() {
 		status = "shelved"
 		err = a.writer.ShelvePendingItem(ctx, item.ID, run.ConversationID, in.Reason)
-	} else if item.Kind == "artist_identity" && item.ArtistWebGeneration != nil && run.Abandon != nil {
+	} else if item.ArtistWebGeneration != nil && run.Abandon != nil {
 		err = run.Abandon(ctx, item.ID, in.Reason)
 	} else {
 		status, err = a.writer.ResolveUndetermined(ctx, item, run.ConversationID, in.Reason)

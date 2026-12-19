@@ -26,7 +26,7 @@ func taskKind(p curation.PendingItem) TaskKind {
 		return LocalCleanup
 	case p.IsDescription():
 		return DescriptionModel
-	case p.Kind == "artist_identity" && p.ArtistWebGeneration != nil:
+	case p.ArtistWebGeneration != nil:
 		return ArtistWeb
 	case p.Kind == "release_match" || p.Kind == "recording_match":
 		return SelectCandidate

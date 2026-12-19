@@ -44,7 +44,7 @@ func (w *Writer) RecordItemUsage(ctx context.Context, day time.Time, itemID, con
 
 func (w *Writer) AddItemCalls(ctx context.Context, itemID, conversation string, calls int) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET item_tool_calls=item_tool_calls+$3
- WHERE id=$1 AND conversation_id=$2 AND (status='in_progress' OR (kind='artist_identity' AND artist_web_generation IS NOT NULL AND resolution='suggestion_recorded'))`, itemID, conversation, calls)
+ WHERE id=$1 AND conversation_id=$2 AND (status='in_progress' OR (artist_web_generation IS NOT NULL AND resolution='suggestion_recorded'))`, itemID, conversation, calls)
 	return err
 }
 
@@ -67,6 +67,6 @@ func NextBudgetDay(now time.Time) time.Time {
 
 // 端点未报告用量时，仅对手动艺人项扣除本次完整请求的估算。
 func (w *Writer) AddEstimatedItemTokens(ctx context.Context, item, conversation string, n int64) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET item_tokens=item_tokens+$3 WHERE id=$1 AND conversation_id=$2 AND status='in_progress' AND kind='artist_identity' AND artist_web_generation IS NOT NULL`, item, conversation, n)
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET item_tokens=item_tokens+$3 WHERE id=$1 AND conversation_id=$2 AND status='in_progress' AND artist_web_generation IS NOT NULL`, item, conversation, n)
 	return err
 }

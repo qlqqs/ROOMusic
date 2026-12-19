@@ -17,6 +17,8 @@ var paramLabels = map[string]i18n.Text{
 	"codec":                 i18n.T("音频格式", "Audio format"),
 	"daily_token_limit":     i18n.T("每日用量上限", "Daily token limit"),
 	"default_mode":          i18n.T("默认模式", "Default mode"),
+	"description_enabled":   i18n.T("模型补全开关", "Generate descriptions"),
+	"description_paused":    i18n.T("暂停模型补全", "Pause description generation"),
 	"disabled":              i18n.T("停用", "Disabled"),
 	"display_name":          i18n.T("显示名称", "Display name"),
 	"enabled":               i18n.T("开关", "Enabled"),

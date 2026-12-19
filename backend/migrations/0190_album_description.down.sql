@@ -46,3 +46,7 @@ LANGUAGE sql IMMUTABLE AS $$
         ('artist_image', declared ? 'artist_image'), ('artist_bio', declared ? 'artist_bio')
     ) AS supported(capability, present) WHERE present);
 $$;
+
+ALTER TABLE curation_settings
+  DROP COLUMN description_enabled,
+  DROP COLUMN description_paused;

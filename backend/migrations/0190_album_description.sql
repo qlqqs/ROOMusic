@@ -1,3 +1,7 @@
+ALTER TABLE curation_settings
+  ADD COLUMN description_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN description_paused boolean NOT NULL DEFAULT false;
+
 CREATE TABLE release_external_descriptions (
   release_id uuid PRIMARY KEY REFERENCES releases(id) ON DELETE CASCADE,
   text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 4000),

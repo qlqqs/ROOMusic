@@ -398,17 +398,19 @@ func (h *Handlers) settings(w http.ResponseWriter, r *http.Request, _ identity.U
 
 func (h *Handlers) setSettings(w http.ResponseWriter, r *http.Request, actor identity.User) {
 	var body struct {
-		Enabled           *bool           `json:"enabled"`
-		Paused            *bool           `json:"paused"`
-		ModelConcurrency  json.RawMessage `json:"model_concurrency"`
-		CorrectionEnabled *bool           `json:"correction_enabled"`
-		CorrectionPaused  *bool           `json:"correction_paused"`
-		JudgementEnabled  *bool           `json:"judgement_enabled"`
-		JudgementPaused   *bool           `json:"judgement_paused"`
-		Model             json.RawMessage `json:"model"`
-		DailyTokenLimit   json.RawMessage `json:"daily_token_limit"`
-		MaxRequestTokens  json.RawMessage `json:"max_request_tokens"`
-		MaxOutputTokens   json.RawMessage `json:"max_output_tokens"`
+		Enabled            *bool           `json:"enabled"`
+		Paused             *bool           `json:"paused"`
+		ModelConcurrency   json.RawMessage `json:"model_concurrency"`
+		CorrectionEnabled  *bool           `json:"correction_enabled"`
+		CorrectionPaused   *bool           `json:"correction_paused"`
+		JudgementEnabled   *bool           `json:"judgement_enabled"`
+		JudgementPaused    *bool           `json:"judgement_paused"`
+		DescriptionEnabled *bool           `json:"description_enabled"`
+		DescriptionPaused  *bool           `json:"description_paused"`
+		Model              json.RawMessage `json:"model"`
+		DailyTokenLimit    json.RawMessage `json:"daily_token_limit"`
+		MaxRequestTokens   json.RawMessage `json:"max_request_tokens"`
+		MaxOutputTokens    json.RawMessage `json:"max_output_tokens"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -416,6 +418,7 @@ func (h *Handlers) setSettings(w http.ResponseWriter, r *http.Request, actor ide
 	patch := curation.ModelSettingsPatch{
 		CorrectionEnabled: body.CorrectionEnabled, CorrectionPaused: body.CorrectionPaused,
 		JudgementEnabled: body.JudgementEnabled, JudgementPaused: body.JudgementPaused,
+		DescriptionEnabled: body.DescriptionEnabled, DescriptionPaused: body.DescriptionPaused,
 	}
 	if body.ModelConcurrency != nil && (json.Unmarshal(body.ModelConcurrency, &patch.ModelConcurrency) != nil || patch.ModelConcurrency == nil) {
 		h.respond(w, r, nil, operations.Invalid("invalid_input", i18n.T("模型并发数必须是 1 到 16 的整数。", "The number of concurrent model requests must be an integer from 1 to 16.")))

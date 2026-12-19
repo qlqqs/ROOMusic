@@ -266,7 +266,7 @@ func (w *Writer) ApplyArtistReleaseLinks(ctx context.Context, tx *sql.Tx, item P
 	// 艺人项和艺人写锁由外层对应事务持有，发行必须属于该项领取时的证据。
 	var allowed bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p, jsonb_array_elements(p.evidence->'albums') a
- WHERE p.id=$1 AND p.artist_id=$2 AND p.kind='artist_identity' AND p.artist_web_generation IS NOT NULL AND p.input_digest=$3 AND a->>'id'=$4
+ WHERE p.id=$1 AND p.artist_id=$2 AND p.artist_web_generation IS NOT NULL AND p.input_digest=$3 AND a->>'id'=$4
  AND (p.status='in_progress' AND p.conversation_id=$5 OR p.resolution='suggestion_recorded' AND $6))`, item.ID, item.ArtistID, item.InputDigest, request.ReleaseID, request.ConversationID, request.ConfirmedBy != "").Scan(&allowed)
 	if err != nil {
 		return LinkApplied{}, err
