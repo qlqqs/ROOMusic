@@ -610,7 +610,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 6.3 外部来源先后
 
-按 [ADR 0012 D6](../../../docs/architecture/adr/0012-plugin-sources-in-curation.md) 分别存放 `identification`、`cover_art`、`lyrics`、`artist_image`、`artist_bio` 的先后。`Sources.Order(ctx, capability)` 返回有序来源 ID 和读取错误。封面、歌词和艺人资料查询依次尝试，调用时仍走来源闸门。网页搜索由模型流程取用。识别组默认先列 `musicbrainz`，再列声明 `album_search`、`track_search` 或 `file_id_lookup` 的插件；MB 可与插件一样移动（0157），它的位置只影响外部字段显示先后，插件识别执行方只取插件的相对先后。
+按 [ADR 0012 D6](../../../docs/architecture/adr/0012-plugin-sources-in-curation.md) 分别存放 `identification`、`cover_art`、`lyrics`、`artist_image`、`artist_bio`、`album_description` 的先后。`Sources.Order(ctx, capability)` 返回有序来源 ID 和读取错误。封面、歌词和艺人资料查询依次尝试，调用时仍走来源闸门。网页搜索由模型流程取用。识别组默认先列 `musicbrainz`，再列声明 `album_search`、`track_search` 或 `file_id_lookup` 的插件；MB 可与插件一样移动（0157），它的位置只影响外部字段显示先后，插件识别执行方只取插件的相对先后。
 
 迁移 `0150` 建立 `curation_source_order(capability,source,position)`（来源和位置各自在能力内唯一）与 `curation_source_order_versions(capability,version)`（初始版本为 `0`）。默认先列内置来源，再按安装时间及插件 ID 排序。保存覆盖该能力的整列。读取过滤不再支持该能力的来源，再按默认规则补齐新来源。注册集合变化推进相关能力版本，删除插件同时删除它的全部先后行，同 ID 替换保留位置。
 
@@ -621,6 +621,25 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 识别先后由 `curation_identification_order`（0157 起 MB 与插件按保存的位置同表排序，未保存时 MB 在前）提供给 `fieldlayers`，再通过 `fieldresolve.Object.ExternalOrder` 传给字段规则。外部层按该先后取值，未列出的来源靠后且按来源 ID 字母序。识别先后变更与 `catalog_external_order_refresh` 标记同事务提交。发行或单首曲目的同一字段至少有两个外部来源时才标记其发行。目录维护按批刷新字段及相关投影，每批完成后删除已处理标记。
 
 验证包括默认查询顺序、调整后插件优先、识别的首位锁定、旧版本并发冲突、插件安装追加与替换保位、插件删除清行，以及同字段竞争的发行按新先后重算。
+
+### 6.4 专辑介绍（0190）
+
+每个发行版本各一份介绍。外部表 `release_external_descriptions`、手动表 `release_manual_descriptions`，等级与艺人简介共用 `catalog.MediaRank`：手动 4、有许可的外部来源 3、插件 2、`web_search` 1。外部行保存 `basis_source`/`basis_id`（`musicbrainz` + 发行组 MBID，或插件按名字时 `plugin` + `plugin:<id>`）；写入前用 `catalog.CurrentReleaseGroupMBID` 复核，发行组已变返回 `stale`。改 MB 对应或撤销对应时由 `withdrawLinkedFields` 同事务撤下旧依据的介绍，不写屏蔽；只有单独撤下时才单独推进 `auto_revision`，随对应一起撤下时整个操作只推进一次。
+
+- 程序主题 `album_description`（`ProgramQueueSubjects`、后台队列与来源先后同名）：识别未结束时 `waiting`；已有手动行或同级及以上且依据有效的外部行时跳过；按来源先后与语言（先 zh 后 en）查询；全部来源明确没有记 `done`，有失败记 `try_later`。digest 含发行组、规范化标题与艺人、当前等级与依据、插件摘要、屏蔽与来源配置。
+- 操作类型：`release_external_description`（`{kind,source,external_id,text,lang}`）与 `release_manual_description`（`{kind,before,after}`，快照为 null 或 `{text,lang,operation_id}`）。撤销外部介绍写屏蔽，主题 `album_description`，值 `{source,external_id}`。
+- 接口：`PUT /api/v1/releases/{id}/description`（`{expected_revision,text,lang}`）与 `POST /api/v1/releases/{id}/description/reject`（`{expected_revision}`），都要求 Idempotency-Key，返回 `{operation_id,release_id,revision,layer}`；`expected_revision` 是发行详情的 `revision`。发行详情 `description` 为 `{text,lang,source,source_url,license,license_url,citations}` 或 null，手动行的 source 为 `manual`。
+- 管家 api 工具 `api_update_release_description`（`lang` 与艺人简介共用 `apicontract.ArtistBioLanguages()`）与 `api_reject_release_description`。
+
+### 6.5 模型补全介绍（艺人与专辑共用）
+
+管理员手动启动，不随自动整理运行。队列表 `curation_description_model_queue`（固定单行，另有 `run_tool_calls`、`run_tokens` 与 `stop_reason` ∈ `admin`/`run_limit`/`done`），与艺人认人队列共用代次序列 `curation_web_generation_seq`；待定项 kind 为 `release_description` 或 `artist_description`，复用 `artist_web_generation`/`artist_web_priority`/`artist_web_actor`，所有按代次关联队列表的查询都按 kind 分派。介绍队列一次只领取一项，认人队列优先。
+
+- 候选：发行为可见、没有任何介绍、`album_description` 已 `done`、未被屏蔽、标题与艺人不是占位值；艺人为在库主署名的规范艺人、没有简介、`artist_media` 已 `done`、未被屏蔽（已有外部身份对应也可以补）。领取前与提交前重查候选与证据摘要。
+- 额度：每项 8 次工具调用、40,000 token，触线搁置该项；每轮 400 次、2,000,000 token，触线以 `run_limit` 停止，再启动是新的一轮；共享每日预算照旧。
+- 模型只能用 `web_search`、`fetch_page`、`submit_description`、`shelve_pending_item`，StepLimit 25；提示词 `descriptionModelPrompt` 由主代理编写（`app/curation_model.go`）。首条消息字段：专辑 `item_id,title,artist,year,album_type,track_count,labels,release_group_mbid,known_links,languages,remaining`；艺人 `item_id,name,aliases,albums,known_links,languages,remaining`。
+- `submit_description` 输入 `{item_id,text,lang,citations:[{url,title}] 1..5}`，正文 20–4000 字纯文本。每个引用 URL 必须出现在本项的搜索结果或成功读取记录里（否则 `invalid_citation`，直接拒绝，不走“先写入、标待核实”）；至少一页规范化后含名称，专辑要求同一页同时含标题与艺人名（否则 `no_evidence`）。写入与结清同一事务：专辑走 `ApplyReleaseDescription`，艺人走 `ApplyArtistBio`，source `web_search`、external_id `release`/`artist`、等级 1，首条引用作 `source_url`；撤销写屏蔽，之后不再进入候选。
+- 接口：单项 `GET/POST /api/v1/{releases|artists}/{id}/description-model` 返回 `{configured,can_start,can_stop,queue,usage,state}`，state ∈ `none`/`queued`/`running`/`shelved`，不需要补时 `409 description_not_needed`；队列 `GET/POST/DELETE /api/v1/admin/curation/description-model` 返回 `{state,generation,total,queued,running,processed,configured,can_start,can_stop,retry_at,run_tool_calls,run_tokens,run_tool_call_limit,run_token_limit,stop_reason}`。后台队列表有 `description_model` 一行。管家工具 `api_{get,start}_{artist,release}_description_model` 与 `api_{get,start,stop}_description_model_queue`。
 
 ## 7. 进度、存储与接口
 

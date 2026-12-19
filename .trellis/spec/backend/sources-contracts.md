@@ -38,7 +38,7 @@ M7 子任务 B1（2026-11）把向外部音乐数据源发请求这件事从管�
 type Declaration struct {
     ID             string        // 内置源 ^[a-z0-9._-]{1,64}$，插件为 plugin:<id>；与操作记录 origin.provider 是同一个标识
     Name           string
-    Capabilities   []Capability  // release_lookup | recording_lookup | artist_lookup | cover_art | lyrics | fingerprint_lookup | artist_image | artist_bio
+    Capabilities   []Capability  // release_lookup | recording_lookup | artist_lookup | cover_art | lyrics | fingerprint_lookup | artist_image | artist_bio | album_description
     DefaultEnabled bool
     OptionalKeys   []string      // Keys 中可以缺省的密钥名
     MinInterval    time.Duration // 全实例两次出站的最小间隔
@@ -241,6 +241,16 @@ type Declaration struct {
 ### TheAudioDB
 
 管理员填写 api_key 后可用。出站前读取密钥并放入 URL 路径，缓存键使用未填密钥的地址。图片取 strArtistThumb，用地址的 SHA-256 标识图片，简介取 strBiographyCN 或 strBiography，使用艺人条目 ID 标识同一来源条目。两种资料的来源链接均使用艺人原页面。下载与重定向限于 theaudiodb.com、www.theaudiodb.com、r2.theaudiodb.com 和配置的 mock 主机。
+
+## 8c. 专辑介绍的来源（0190）
+
+能力 `album_description`（`sources.ReleaseDescriptionLookup`），默认先后为维基百科、TheAudioDB，之后是声明该能力的插件。只有带 MusicBrainz 发行组 MBID 的发行版本查询内置来源；没有发行组的版本只问插件。
+
+- `ReleaseLinkFinder.ReleaseLinks(ctx, links)`：MusicBrainz 用 `release-group/<MBID>?inc=url-rels` 取 wikidata 与 wikipedia 两种关系（与艺人共用 `urlRelLinks` 解析）；Wikidata 没有 Q 号时用 `haswbstatement:P436=<发行组>` 搜索，要求恰好一条，并复核 P436 确实含该 MBID，给出 Q 号时同样复核，再取 zhwiki、enwiki 的 sitelinks。只在维基百科启用时查链接，同一发行组的查询走缓存。
+- `ReleaseDescriptionFinder.ReleaseDescription(ctx, links, lang)` 返回与艺人简介相同的 `{ID,Text,Lang,Attribution}`：
+  - 维基百科与艺人共用 `summary(lang, title, expectQID)`：跳过消歧页，返回语言须等于请求语言；有 Q 号时 `wikibase_item` 须相同（防止跳到艺人或单曲条目），没有时标题规范化后须相同。
+  - TheAudioDB 请求 `/api/v1/json/<密钥>/album-mb.php?i=<发行组 MBID>`，要求 `strMusicBrainzID` 一致；中文取 `strDescriptionCN`，英文取 `strDescription`；条目 ID 为 `idAlbum`，来源链接 `https://www.theaudiodb.com/album/<idAlbum>`，没有许可。`prepare()` 对艺人与专辑两种文件名通用地插入密钥。
+- 文本一律经过 `BioText`：首个非空段、去数字脚注、最多 4000 个码点。
 
 ## 9. 发给外部的数据
 

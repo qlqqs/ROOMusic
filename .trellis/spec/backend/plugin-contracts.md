@@ -14,6 +14,8 @@
 
 有主署名且缺少 MusicBrainz 与 Wikidata 对应时，`artist_image` 与 `artist_bio` 用本地艺人名查询，`mbid` 为空字符串。插件开关独立于网络搜索。写入前复查有效身份、名字依据和家族对应，来源仍为 `plugin:<id>`。
 
+`album_description`（0190 起，阶段 B）：输入 `{release_group_mbid, release_mbid, album_id, title, artist, lang}`，`album_id` 只带当前插件自己的专辑编号，没有的字段为空字符串；输出 `{text, lang, source_url, external_id, license?, license_url?, title?, artist?}`。文本、许可与回显含 NUL、语言与请求不同、正文清理后为空、`source_url` 不是 http(s) 或超过 2048 字节时记为无效输出。没有发行组 MBID 时必须回显 `title` 与 `artist`，规范化（与插件封面相同的 `sameText`）后与本地一致才可用；有发行组时可省略。写入来源 `plugin:<id>`、等级 2，依据有发行组时为 `(musicbrainz, 组 MBID)`，否则为 `(plugin, plugin:<id>)`；按名字写的介绍在发行之后取得发行组时保留，下一轮仍尝试内置来源并可被替换。
+
 ## 安装与启停
 
 预检、安装和启动加载均使用同一清单解析器，要求 `abi` 为 `1`。迁移 0071 记录清单、能力、包和两个文件各自的 SHA-256、安装时间和停用原因。哈希比较与实际调用使用同一份模块字节。预检暂存于数据目录下的 `plugins/.preview`。升级和卸载串行执行，通过目录重命名和数据库事务替换安装。外部源的开关是启用状态的唯一存储。安装、重新确认和删除均清除该插件的开关和密钥，保留历史操作。
