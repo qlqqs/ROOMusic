@@ -68,18 +68,36 @@ func TestPostgreSQLDescriptionModelRegistration(t *testing.T) {
 	tx, err := app.database.BeginTx(ctx, nil)
 	requireCurationOK(t, err)
 	defer tx.Rollback()
-	for _, s := range []curation.WorkState{descriptionState("album_description", f.a), descriptionState("artist_media", f.artist)} {
-		requireCurationOK(t, curation.SaveWorkState(ctx, tx, s))
-	}
+	releaseState, artistState := descriptionState("album_description", f.a), descriptionState("artist_media", f.artist)
 	var n int
-	requireCurationOK(t, tx.QueryRowContext(ctx, "SELECT count(*)"+descriptionItems).Scan(&n))
+	for _, tc := range []struct {
+		state  curation.WorkState
+		status string
+	}{
+		{artistState, "try_later"},
+		{artistState, "pending"},
+		{releaseState, "try_later"},
+	} {
+		tc.state.Status = tc.status
+		requireCurationOK(t, curation.SaveWorkState(ctx, tx, tc.state))
+		requireCurationOK(t, tx.QueryRowContext(ctx, "SELECT count(*)"+descriptionItems).Scan(&n))
+		if n != 0 {
+			t.Fatalf("%s=%s 登记了 %d 项，期望 0 项", tc.state.Subject, tc.status, n)
+		}
+	}
+	artistState.Status = "no_match"
+	requireCurationOK(t, curation.SaveWorkState(ctx, tx, releaseState))
+	requireCurationOK(t, curation.SaveWorkState(ctx, tx, artistState))
+	requireCurationOK(t, tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE status='waiting_model'
+ AND ((kind='release_description' AND target_id=$1) OR (kind='artist_description' AND artist_id=$2))`, f.a, f.artist).Scan(&n))
 	if n != 2 {
-		t.Fatalf("事务内登记 %d 项，期望 2 项", n)
+		t.Fatalf("album_description=done 和 artist_media=no_match 在事务内登记了 %d 项 waiting_model，期望 2 项", n)
 	}
 	requireCurationOK(t, tx.Rollback())
 	b3RequireCount(t, app, 0, "SELECT count(*)"+descriptionItems)
-	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_work_states WHERE status='done' AND target_id IN ($1,$2)`, f.a, f.artist)
-	f.done(t)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_work_states WHERE status IN ('done','no_match') AND target_id IN ($1,$2)`, f.a, f.artist)
+	requireCurationOK(t, curation.SaveWorkState(ctx, app.database, releaseState))
+	requireCurationOK(t, curation.SaveWorkState(ctx, app.database, artistState))
 	b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_pending_items p JOIN curation_work_states w
  ON w.target_id=coalesce(p.target_id,p.artist_id) AND w.subject=CASE p.kind WHEN 'artist_description' THEN 'artist_media' ELSE 'album_description' END
  WHERE p.kind IN ('release_description','artist_description') AND p.xmin=w.xmin AND p.status='waiting_model'
@@ -171,14 +189,18 @@ func TestPostgreSQLDescriptionModelBackfill(t *testing.T) {
 		f.addNamedRelease(t, fmt.Sprintf("补登艺人%03d", i))
 	}
 	publishSearch(t, app)
+	noMatchArtist := f.artistID(t, "补登艺人000")
 	mustExec(t, app, `INSERT INTO curation_work_states(subject,target_id,rule_version,input_digest,status,needs_work)
- SELECT 'artist_media',id,1,'存量','done',false FROM artists WHERE initial_name LIKE '补登艺人%'
+ SELECT 'artist_media',id,1,'存量',CASE WHEN id=$1 THEN 'no_match' ELSE 'done' END,false FROM artists WHERE initial_name LIKE '补登艺人%'
  UNION ALL SELECT 'album_description',id,1,'存量','done',false FROM releases WHERE title LIKE '合成专辑 补登艺人%'
- ON CONFLICT(subject,target_id) DO UPDATE SET status='done',needs_work=false`)
-	b3RequireCount(t, app, 2*count, `SELECT count(*) FROM curation_work_states WHERE subject IN ('album_description','artist_media') AND status='done' AND NOT needs_work`)
+ ON CONFLICT(subject,target_id) DO UPDATE SET status=EXCLUDED.status,needs_work=false`, noMatchArtist)
+	b3RequireCount(t, app, 2*count-1, `SELECT count(*) FROM curation_work_states WHERE subject IN ('album_description','artist_media') AND status='done' AND NOT needs_work`)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE subject='artist_media' AND target_id=$1 AND status='no_match' AND NOT needs_work`, noMatchArtist)
+	b3RequireCount(t, app, 0, "SELECT count(*)"+descriptionItems)
 	f.update(t, http.MethodPut, curationBase+"/sources/web_search", map[string]bool{"enabled": false})
 	f.enableWithSettings(t, map[string]any{"description_enabled": true})
-	schedulerWait(t, "启动时补登两类存量", func() bool { return countRows(t, app, "SELECT count(*)"+descriptionItems) == 2*count })
+	schedulerWait(t, "启动时补登两类存量，包括 artist_media=no_match", func() bool { return countRows(t, app, "SELECT count(*)"+descriptionItems) == 2*count })
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE kind='artist_description' AND artist_id=$1 AND status='waiting_model'`, noMatchArtist)
 	mustExec(t, app, `UPDATE curation_pending_items SET status='shelved',shelved_reason='无结果' WHERE id=(SELECT id FROM curation_pending_items WHERE kind='release_description' LIMIT 1)`)
 	requireCurationOK(t, f.writer.BackfillDescriptions(t.Context()))
 	b3RequireCount(t, app, count, `SELECT count(DISTINCT artist_id) FROM curation_pending_items WHERE kind='artist_description' AND status='waiting_model'`)
