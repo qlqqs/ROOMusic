@@ -266,7 +266,7 @@ describe("新增目录", () => {
 
   it.each([
     { deployment: "docker", error: "容器里没有这个路径。容器内的路径与主机上的不同，音乐目录默认挂载在 /music，可以点路径框选择。" },
-    { deployment: "fnos", error: "此路径不在允许的音乐目录中，或不是绝对路径。" },
+    { deployment: "fnos", error: "此路径不在 ROOMusic 可访问的文件夹里。请在飞牛应用中心打开 ROOMusic 的“应用设置 → 可访问文件”，添加这个文件夹或它的上级文件夹。" },
   ])("$deployment 路径被后端拒绝：错误显示在输入框旁并保留输入，修改后错误消失", async ({ deployment, error }) => {
     const { api } = await openLibrary();
     api.on("GET", "/api/v1/library-folders", () => jsonResponse(200, {

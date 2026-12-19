@@ -33,6 +33,7 @@ export const libraryMessages = defineMessages({
     // 目录操作的失败
     rootInvalidPath: "此路径不在允许的音乐目录中，或不是绝对路径。",
     rootInvalidPathDocker: "容器里没有这个路径。容器内的路径与主机上的不同，音乐目录默认挂载在 /music，可以点路径框选择。",
+    rootInvalidPathFnos: "此路径不在 ROOMusic 可访问的文件夹里。请在飞牛应用中心打开 ROOMusic 的“应用设置 → 可访问文件”，添加这个文件夹或它的上级文件夹。",
     rootRevisionConflict: "目录已发生变化，列表已刷新，请确认后再操作。",
     rootIdempotencyConflict: "操作冲突，请重试。",
     rootNotFound: "目录已不存在，列表已刷新。",
@@ -423,6 +424,7 @@ export const libraryMessages = defineMessages({
     diagUnknown: "Unknown category",
     rootInvalidPath: "This path isn't in an allowed music folder, or isn't an absolute path.",
     rootInvalidPathDocker: "This path doesn't exist in the container. Paths inside the container differ from those on the host; your music folder is mounted at /music by default. Click the path field to choose a folder.",
+    rootInvalidPathFnos: "This path isn't in a folder ROOMusic can access. In the fnOS App Center, open ROOMusic's app settings and add this folder, or a folder above it, under accessible files.",
     rootRevisionConflict: "The folder changed and the list has been refreshed. Check it before trying again.",
     rootIdempotencyConflict: "The action conflicted. Try again.",
     rootNotFound: "The folder no longer exists. The list has been refreshed.",

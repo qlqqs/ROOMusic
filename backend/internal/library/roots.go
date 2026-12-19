@@ -28,7 +28,7 @@ func MigrateLegacyPaths(ctx context.Context, database *sql.DB, share string) err
 	return tx.Commit()
 }
 
-// ValidatePath 规范化待登记的绝对路径，拒绝符号链接、系统目录和与程序自用目录重叠的路径。
+// ValidatePath 规范化音乐目录路径，检查飞牛授权范围，并排除系统目录、保留目录和符号链接。
 func ValidatePath(input string, reservedPaths []string) (string, error) {
 	boundary, err := libraryPathBoundary(reservedPaths)
 	if err != nil {

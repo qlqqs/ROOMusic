@@ -25,7 +25,7 @@ type AddRootFormProps = {
  * 新增目录：输入服务器上的绝对路径，或点路径框打开文件夹浏览器选一个（每次打开都从 `/` 开始）。
  * 路径框里按下箭头也能打开；只是 Tab 经过不打开。点浏览器外面或按 Esc 收起，Esc 时焦点回到路径框；在路径框里打字也收起。结果的提示（已添加、已登记但停用、失败与重试）由 RootCommandNotice 显示，
  * 这里只处理字段本身的错误：没填，或后端以 invalid_library_path 拒绝了这个路径。失败时保留输入，成功后清空。
- * Docker 部署下被拒时说明容器里的路径与主机不同（部署方式取自起点的浏览结果，与浏览器打开时是同一个查询）。
+ * 被拒时按部署方式说明：Docker 说明容器里的路径与主机不同，飞牛说明去“可访问文件”里添加（部署方式取自起点的浏览结果，与浏览器打开时是同一个查询）。
  */
 export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }: AddRootFormProps) {
   const m = useMessages(libraryMessages);
@@ -65,7 +65,9 @@ export function AddRootForm({ commands, path, onPathChange, onAdded, onCancel }:
     state.command.kind === "create" &&
     state.command.path === trimmed &&
     isHttpFailure(state.failure, 400, "invalid_library_path");
-  const rejectedMessage = start.data?.deployment === "docker" ? m.rootInvalidPathDocker : rootFailureMessages.invalid_library_path;
+  const deployment = start.data?.deployment;
+  const rejectedMessage =
+    deployment === "docker" ? m.rootInvalidPathDocker : deployment === "fnos" ? m.rootInvalidPathFnos : rootFailureMessages.invalid_library_path;
   const error = missing ? m.pathRequired : rejected ? rejectedMessage : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {

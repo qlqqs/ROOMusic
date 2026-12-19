@@ -917,17 +917,31 @@ func cueArtistTagEvidence(parent parser.AudioObservation, document parser.CueDoc
 	return evidence
 }
 
+// registeredRootAvailable 检查目录是否在授权范围内且可用于读取。
 func registeredRootAvailable(root string) bool {
-	absolute, err := filepath.Abs(filepath.Clean(root))
-	if err != nil {
-		return false
+	return registeredRootInfo(root) != nil
+}
+
+// registeredRootInfo 先检查授权范围，再检查目录及其各级路径。
+func registeredRootInfo(root string) os.FileInfo {
+	absolute, err := filepath.Abs(root)
+	if err != nil || !browsePathAllowed(absolute) {
+		return nil
 	}
+	return rootDirectoryInfo(absolute)
+}
+
+// rootDirectoryInfo 检查绝对路径是否指向各级均无符号链接的真实目录。
+func rootDirectoryInfo(absolute string) os.FileInfo {
 	info, err := os.Lstat(absolute)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return false
+		return nil
 	}
 	real, err := filepath.EvalSymlinks(absolute)
-	return err == nil && filepath.Clean(real) == absolute
+	if err != nil || filepath.Clean(real) != absolute {
+		return nil
+	}
+	return info
 }
 
 func candidatePersistenceDiagnostic(err error) (string, string) {

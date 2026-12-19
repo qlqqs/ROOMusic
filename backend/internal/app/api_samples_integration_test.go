@@ -440,7 +440,9 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	if err := os.Mkdir(deniedFolder, 0000); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", filepath.Join(t.TempDir(), "browse_roots"))
+	listFile := filepath.Join(t.TempDir(), "browse_roots")
+	writeFnosBrowseRoots(t, listFile, deniedFolder)
+	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", listFile)
 	samples.record("errors/library-folder-permission-denied", call(http.MethodGet, "/api/v1/library-folders?path="+url.QueryEscape(deniedFolder), nil, admin), http.StatusBadRequest)
 	t.Setenv("ROOMUSIC_BROWSE_ROOTS_FILE", "")
 

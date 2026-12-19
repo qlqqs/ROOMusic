@@ -14,10 +14,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// OpenMusicDirectory 逐级查找目标目录，因为飞牛授权目录的上层可能只授予穿越权限。
+// OpenMusicDirectory 检查飞牛授权范围，再逐级打开目标目录，支持上层只有穿越权限。
 func OpenMusicDirectory(base, relative string) (*os.File, error) {
 	if !filepath.IsAbs(base) || (relative != "" && !fs.ValidPath(relative)) {
 		return nil, fs.ErrInvalid
+	}
+	if !browsePathAllowed(filepath.Clean(base)) {
+		return nil, fs.ErrPermission
 	}
 	name := filepath.Join(base, relative)
 	const directoryFlags = unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
