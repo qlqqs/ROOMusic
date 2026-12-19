@@ -1,0 +1,6 @@
+/* 模型补全的进展：和图标同一行的小字，淡色。 */
+.note {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}

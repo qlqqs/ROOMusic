@@ -36,3 +36,21 @@ export const mediaTextDecoder: d.Decoder<string> = (input, path) => {
 export function mediaTextLangOf(text: string): "zh" | "en" {
   return /\p{Script=Han}/u.test(text) ? "zh" : "en";
 }
+
+/**
+ * 模型补全单项的状态（GET/POST /artists/{id}/description-model、/releases/{id}/description-model）：
+ * configured 为整理模型与网页搜索都配好；can_start 为这一项现在可以排进模型补全；queue 为本轮里的位置（从 1 起），不在本轮时为 null。
+ * usage 是这一项本轮已用的工具调用与 token，以及单项上限。
+ */
+export const DESCRIPTION_MODEL_STATES = ["none", "queued", "running", "shelved"] as const;
+const usageCount = () => d.integer({ min: 0 });
+export const descriptionModelDecoder = d.object({
+  configured: d.boolean(),
+  can_start: d.boolean(),
+  can_stop: d.boolean(),
+  state: d.oneOf(DESCRIPTION_MODEL_STATES),
+  queue: d.nullable(d.object({ generation: usageCount(), position: d.integer({ min: 1 }), total: d.integer({ min: 1 }) })),
+  usage: d.object({ tool_calls: usageCount(), tokens: usageCount(), tool_call_limit: d.integer({ min: 1 }), token_limit: d.integer({ min: 1 }) }),
+});
+export const decodeDescriptionModel = d.defineDecoder(descriptionModelDecoder);
+export type DescriptionModelDTO = d.Infer<typeof descriptionModelDecoder>;

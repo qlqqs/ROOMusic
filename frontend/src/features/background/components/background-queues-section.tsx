@@ -8,10 +8,10 @@ import styles from "./background-queues-section.module.css";
 
 type Section = { title: () => string; ids: readonly BackgroundQueueId[] };
 
-/** 三段：自动整理的程序队列、模型（本地归组、修正、判断、整理艺人）、音频分析。 */
+/** 三段：自动整理的程序队列、模型（本地归组、修正、判断、整理艺人、模型补全）、音频分析。 */
 const sections: readonly Section[] = [
   { title: () => messagesFor(backgroundMessages).sectionCuration, ids: ["release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description"] },
-  { title: () => messagesFor(backgroundMessages).sectionModel, ids: ["local", "correction", "judgement", "artist_web"] },
+  { title: () => messagesFor(backgroundMessages).sectionModel, ids: ["local", "correction", "judgement", "artist_web", "description_model"] },
   { title: () => messagesFor(backgroundMessages).sectionAudio, ids: ["sonic", "loudness"] },
 ];
 
@@ -29,6 +29,7 @@ const queueName: Record<BackgroundQueueId, () => string> = {
   correction: () => messagesFor(backgroundMessages).queueCorrection,
   judgement: () => messagesFor(backgroundMessages).queueJudgement,
   artist_web: () => messagesFor(backgroundMessages).queueArtistWeb,
+  description_model: () => messagesFor(backgroundMessages).queueDescriptionModel,
   sonic: () => messagesFor(backgroundMessages).queueSonic,
   loudness: () => messagesFor(backgroundMessages).queueLoudness,
 };
@@ -40,6 +41,7 @@ function remainingText(queue: BackgroundQueueDTO): string {
   switch (queue.id) {
     case "local":
     case "judgement":
+    case "description_model":
       return m.items(queue.remaining);
     case "correction":
       return m.folders(queue.remaining);

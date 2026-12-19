@@ -5,7 +5,7 @@ import { createElement, type PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleBody } from "../../../test/api-samples";
 import type { ArtistWebSearchDTO } from "../api/decoders";
-import { fetchArtistWebSearch } from "../api/endpoints";
+import { fetchArtistDescriptionModel, fetchArtistWebSearch } from "../api/endpoints";
 import { mediaTextLangOf } from "../../../shared/api/media-text";
 import { useArtistMedia } from "./use-artist-media";
 
@@ -17,6 +17,7 @@ vi.mock("../../auth", async (importOriginal) => {
 vi.mock("../api/endpoints", async (importOriginal) => ({
   ...await importOriginal<typeof import("../api/endpoints")>(),
   fetchArtistWebSearch: vi.fn(),
+  fetchArtistDescriptionModel: vi.fn(),
 }));
 
 const artistId = "00000000-0000-4000-8000-000000000001";
@@ -57,6 +58,10 @@ describe("useArtistMedia", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.mocked(fetchArtistWebSearch).mockReset().mockResolvedValue({ status: 200, data: artistWebSearchOf({ state: "none" }) });
+    vi.mocked(fetchArtistDescriptionModel).mockReset().mockResolvedValue({
+      status: 200,
+      data: { configured: true, can_start: false, can_stop: false, state: "none", queue: null, usage: { tool_calls: 0, tokens: 0, tool_call_limit: 8, token_limit: 40000 } },
+    });
   });
   afterEach(() => {
     vi.useRealTimers();

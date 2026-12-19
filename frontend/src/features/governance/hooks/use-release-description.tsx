@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { mediaTextLangOf } from "../../../shared/api/media-text";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { failureToast, useToast } from "../../../shared/ui";
 import type { AlbumDescriptionControls } from "../../catalog";
 import { useViewerScope } from "../../auth";
-import { putReleaseDescription, rejectReleaseDescription } from "../api/endpoints";
+import { fetchReleaseDescriptionModel, putReleaseDescription, rejectReleaseDescription, startReleaseDescriptionModel } from "../api/endpoints";
+import { governanceKeys } from "../query-keys";
+import { useDescriptionModel } from "../../../shared/lib/use-description-model";
+import { ModelFillAction } from "../../../shared/ui/media-text";
 import { governanceFailureMessages } from "../components/governance-messages";
 import { UndoOperationButton } from "../components/undo-operation-button";
 import { useMessages } from "../../../shared/i18n";
@@ -15,6 +18,7 @@ import { governanceMessages } from "../messages";
  * 管理员对一个版本介绍的写入：保存手动介绍、标记介绍有误。都带版本详情读到的版本号与一个幂等键；
  * 成功后整体刷新（专辑页与 Subsonic 读到的都要换），顶部提示带“撤销”；失败用错误提示（版本号过期等后端的说明）。
  * 标记有误之后、刷新回来之前先不显示这段介绍。
+ * “模型补全”：可以补时排进去；模型写好或搁置后整体刷新，换上写好的介绍。
  */
 export function useReleaseDescription({ releaseId, revision }: { releaseId: string; revision: number }): AlbumDescriptionControls {
   const m = useMessages(governanceMessages);
@@ -71,5 +75,13 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
       });
   }, [releaseId, revision, queryClient, done, fail, scope, m]);
 
-  return useMemo(() => ({ save, saving, reject, hidden }), [save, saving, reject, hidden]);
+  const settleModel = useCallback(() => void queryClient.invalidateQueries(), [queryClient]);
+  const descriptionModel = useDescriptionModel({
+    queryKey: governanceKeys.releaseDescriptionModel(scope.generation, releaseId),
+    fetch: (signal) => fetchReleaseDescriptionModel(releaseId, signal),
+    start: () => startReleaseDescriptionModel(releaseId),
+    onSettled: settleModel,
+    onStartFailed: fail,
+  });
+  return { save, saving, reject, hidden, extraActions: <ModelFillAction controls={descriptionModel} /> };
 }

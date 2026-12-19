@@ -959,7 +959,7 @@ describe("模型判断（E2）", () => {
     const meter = await model.findByRole("progressbar", { name: "今天的用量" });
     expect(meter.getAttribute("aria-valuenow")).toBe("4000000");
     expect(model.getByTitle("共 4M / 10M token").contains(meter)).toBe(true);
-    expect(model.getByText(/服务器日期 2026-01-05，整理与艺人联网共用，不含管家对话。/)).toBeTruthy();
+    expect(model.getByText(/服务器日期 2026-01-05，不含管家对话。/)).toBeTruthy();
     for (const [name, display] of [
       ["输入（不含缓存） 1,483,000 token", "1.5M"],
       ["输出 800,000 token", "800K"],

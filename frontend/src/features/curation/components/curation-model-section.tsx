@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Check, ChevronRight, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleStop, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { formatTokens } from "../../../shared/lib/number";
+import { formatCount, formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
 import { utf8ByteLength } from "../../auth";
@@ -10,6 +10,7 @@ import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsD
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
 import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";
 import { useCorrectionSummary, useRetryCorrections } from "../hooks/use-corrections";
+import { useDescriptionModelQueue, useDescriptionModelQueueCommand } from "../hooks/use-description-model-queue";
 import { IconCount, IconCounts } from "./icon-counts";
 import { ShelvedItems } from "./retry-items";
 import styles from "./curation-sections.module.css";
@@ -132,6 +133,7 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
       )}
       <LayerRow layer="correction" settings={settings} blocked={blocked} correction={correction} />
       <LayerRow layer="judgement" settings={settings} blocked={blocked} correction={correction} />
+      <DescriptionModelRow />
       {settings.enabled ? (
       <SettingRow label={m.today} description={`${m.usageShared}${todayNote}`} plainLabel>
         <span className={styles.meterValue}>
@@ -152,6 +154,60 @@ function ModelRows({ model, correction, settings, mine }: { model: CurationModel
       {model.items.shelved > 0 ? <Disclosure title={m.shelvedItems} detail={m.countParen(model.items.shelved)}><ShelvedItems /></Disclosure> : null}
       <RecentConversations />
     </>
+  );
+}
+
+/**
+ * “模型补全”（艺人简介与专辑介绍共用）：不随自动整理自动运行，由管理员在这里开始、停止或接续；艺人页和专辑页另有单项按钮。
+ * 在跑时右侧写出本轮已处理几项、共几项，以及本轮已用的 token；整轮额度用完而停止时说明换成原因（警示色），再开始就是新的一轮。
+ * 整理模型或管家的网页搜索没配好时只写原因，不给按钮。
+ */
+function DescriptionModelRow() {
+  const m = useMessages(curationMessages);
+  const queue = useDescriptionModelQueue();
+  const command = useDescriptionModelQueueCommand();
+  useMutationToast(command, { failure: { title: m.changeFailed } });
+  const data = queue.data;
+  if (data === undefined) return null;
+  const running = data.state === "running";
+  const progress = data.total === 0 ? null : `${formatCount(data.processed)}/${formatCount(data.total)}`;
+  const status = running
+    ? data.retry_at === null
+      ? progress
+      : m.quotaUntil(formatDateTime(data.retry_at))
+    : data.state === "stopped" && progress !== null
+      ? m.stoppedAt(progress)
+      : null;
+  const usage = data.run_tokens === 0 ? null : m.runTokens(formatTokens(data.run_tokens), formatTokens(data.run_token_limit));
+  const description = !data.configured ? (
+    m.descriptionModelUnconfigured
+  ) : !running && data.stop_reason === "run_limit" ? (
+    <span className={styles.warning}>{m.descriptionModelRunLimit}</span>
+  ) : (
+    m.descriptionModelDescription
+  );
+  return (
+    <SettingRow label={m.descriptionModel} description={description} plainLabel>
+      {data.configured ? (
+        <span className={styles.switchControls}>
+          {status === null ? null : (
+            <span className={styles.value} role="status">
+              {status}
+            </span>
+          )}
+          {usage === null ? null : <span className={styles.pausedTag}>{usage}</span>}
+          <Button
+            variant="outline"
+            icon={running ? <CircleStop size={16} /> : <Play size={16} />}
+            busy={command.isPending}
+            disabled={running ? !data.can_stop : !data.can_start}
+            onClick={() => command.mutate(running ? "stop" : "start")}
+          >
+            {running ? m.stopDescriptionModel : data.state === "stopped" && data.stop_reason !== "run_limit" ? m.continueDescriptionModel : m.startDescriptionModel}
+          </Button>
+        </span>
+      ) : null}
+    </SettingRow>
   );
 }
 

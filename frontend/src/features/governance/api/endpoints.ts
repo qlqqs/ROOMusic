@@ -1,5 +1,6 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, apiUpload } from "../../../shared/api";
+import { decodeDescriptionModel, type DescriptionModelDTO } from "../../../shared/api/media-text";
 import {
   decodeCorrectionRetry,
   decodeArtistCandidatePage,
@@ -205,6 +206,16 @@ export function putReleaseDescription(releaseId: string, body: { expectedRevisio
     { method: "PUT", path: `/api/v1/releases/${releaseId}/description`, body: { expected_revision: body.expectedRevision, text: body.text, lang: body.lang }, idempotencyKey },
     decodeReleaseDescriptionResult,
   );
+}
+
+/** 管理员：这个版本的模型补全状态（介绍由模型联网写）。 */
+export function fetchReleaseDescriptionModel(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<DescriptionModelDTO>> {
+  return apiRequest({ method: "GET", path: `/api/v1/releases/${releaseId}/description-model`, signal }, decodeDescriptionModel);
+}
+
+/** 管理员：把这个版本排进模型补全（无请求体）。受理时 202 并返回最新状态；没配好时 409，不需要补时 409 description_not_needed。 */
+export function startReleaseDescriptionModel(releaseId: string): Promise<ApiResponse<DescriptionModelDTO>> {
+  return apiRequest({ method: "POST", path: `/api/v1/releases/${releaseId}/description-model` }, decodeDescriptionModel);
 }
 
 /** 标记版本当前显示的介绍有误：手动介绍删掉；外部介绍删掉并不再写入同一条。 */

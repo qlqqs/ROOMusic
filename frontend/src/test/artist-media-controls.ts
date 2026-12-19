@@ -18,6 +18,7 @@ export function artistMediaControls() {
     deciding: false,
     startWebSearch: vi.fn(() => Promise.resolve(true)),
     startingWebSearch: false,
+    descriptionModel: { status: null, start: vi.fn(), starting: false },
     dismissError: vi.fn(),
   } satisfies ArtistMediaControls;
 }
