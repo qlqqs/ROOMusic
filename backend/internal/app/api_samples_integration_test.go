@@ -1984,6 +1984,7 @@ func (recorder *apiSampleRecorder) ownsSample(name string) bool {
 		return recorder.scope == emptyScanInvalidationSample
 	}
 	if name == "operations/model-correction.json" || name == "operations/model-correction-withdrawal.json" ||
+		name == "operations/release-description.json" || name == "operations/release-description-reverted.json" ||
 		strings.HasPrefix(name, "curation/corrections-") || strings.HasPrefix(name, "curation/progress-correction") {
 		return recorder.scope == "model-correction-operations"
 	}

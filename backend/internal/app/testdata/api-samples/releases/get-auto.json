@@ -13,6 +13,7 @@
     "catalog_number": null,
     "country": null,
     "credits": [],
+    "description": null,
     "edition": null,
     "field_layers": {
       "album_title": {

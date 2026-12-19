@@ -51,6 +51,14 @@
       },
       {
         "eta_seconds": null,
+        "id": "album_description",
+        "reason": null,
+        "remaining": 0,
+        "retry_at": null,
+        "state": "done"
+      },
+      {
+        "eta_seconds": null,
         "id": "local",
         "reason": "model_missing",
         "remaining": 0,

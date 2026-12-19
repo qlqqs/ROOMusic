@@ -25,6 +25,7 @@
         "role": "album_artist"
       }
     ],
+    "description": null,
     "edition": "Remastered",
     "field_layers": {
       "album_artist": {

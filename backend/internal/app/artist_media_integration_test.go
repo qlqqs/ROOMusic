@@ -121,7 +121,7 @@ func (u mediaUpstream) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 			http.NotFound(w, r)
 			return
 		}
-		fmt.Fprintf(w, `{"title":"Fixture","lang":%q,"extract":%q}`, lang, extract)
+		fmt.Fprintf(w, `{"title":"Fixture","wikibase_item":"Q123","lang":%q,"extract":%q}`, lang, extract)
 	case "/image/fanart", "/image/audio", "/image/commons":
 		if r.URL.Path == "/image/commons" && u.noLicense {
 			t.Error("下载了无许可图片")

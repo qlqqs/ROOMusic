@@ -51,6 +51,14 @@
       },
       {
         "eta_seconds": null,
+        "id": "album_description",
+        "reason": "curation_off",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "disabled"
+      },
+      {
+        "eta_seconds": null,
         "id": "local",
         "reason": "curation_off",
         "remaining": 0,

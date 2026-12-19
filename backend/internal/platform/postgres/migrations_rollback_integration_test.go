@@ -19,6 +19,7 @@ import (
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	190: albumDescriptionRollbackFixture,
 	188: `DO $$ BEGIN
  IF NOT EXISTS (SELECT FROM audio_analysis_settings WHERE id=1 AND loudness_mode='library')
  THEN RAISE EXCEPTION '旧设置未默认启用全库响度分析'; END IF;
@@ -532,6 +533,9 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 190 {
+				rollbackExec(t, db, albumDescriptionBaseline)
+			}
 			if m.Version == 174 || m.Version == 175 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
 				rollbackExec(t, db, `INSERT INTO users(id,username,password_hash,role) VALUES
@@ -1205,6 +1209,11 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 				rollbackExec(t, db, `DELETE FROM curation_redo_runs WHERE id='d1550000-0000-4000-8000-000000000001'`)
 			}
 			s2 := rollbackSnapshot(t, db)
+			if m.Version == 190 {
+				// 写入和清理操作、屏蔽与待定项都会推进目录读版本。
+				s0.Data["catalog_read_revisions"] = s2.Data["catalog_read_revisions"]
+				s1.Data["catalog_read_revisions"] = s2.Data["catalog_read_revisions"]
+			}
 			if m.Name == "0177_catalog_query_indexes.sql" {
 				assertCatalogIndexTrackView(t, db)
 			}

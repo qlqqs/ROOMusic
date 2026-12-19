@@ -760,5 +760,6 @@ func TestPostgreSQLCorrectionOperationAPISamples(t *testing.T) {
 	}
 	recordModelCorrectionSamples(t, samples)
 	recordCorrectionRevertPageSamples(t, samples)
+	recordReleaseDescriptionOperations(t, samples)
 	samples.finish()
 }

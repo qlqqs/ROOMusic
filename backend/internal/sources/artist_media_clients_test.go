@@ -157,7 +157,7 @@ func TestArtistMediaWikipediaSummary(t *testing.T) {
 		wantWikimediaHeaders(t, r, "zh-cn")
 		w.Header().Set("Content-Encoding", "gzip")
 		gz := gzip.NewWriter(w)
-		fmt.Fprintf(gz, `{"title":"合成艺人","lang":"zh","extract":%q,"content_urls":{"desktop":{"page":"https://zh.wikipedia.org/wiki/Sample"}}}`,
+		fmt.Fprintf(gz, `{"title":"合成艺人/乐队","lang":"zh","extract":%q,"content_urls":{"desktop":{"page":"https://zh.wikipedia.org/wiki/Sample"}}}`,
 			"<p><b>合成艺人</b>[12]创作&amp;演奏。</p><p>另一段。</p>")
 		if err := gz.Close(); err != nil {
 			t.Error(err)

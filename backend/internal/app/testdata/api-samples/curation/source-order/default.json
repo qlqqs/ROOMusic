@@ -74,6 +74,20 @@
           }
         ],
         "version": 1
+      },
+      {
+        "capability": "album_description",
+        "sources": [
+          {
+            "id": "wikipedia",
+            "name": "Wikipedia"
+          },
+          {
+            "id": "theaudiodb",
+            "name": "TheAudioDB"
+          }
+        ],
+        "version": 0
       }
     ]
   },

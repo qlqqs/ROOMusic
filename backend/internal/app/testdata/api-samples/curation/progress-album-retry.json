@@ -124,6 +124,18 @@
         "source": null,
         "state": "idle",
         "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": null,
+        "eta_seconds": null,
+        "id": "album_description",
+        "pause_reason": "waiting_for_fingerprint",
+        "ready": 0,
+        "remaining": 1,
+        "retry_at": null,
+        "source": null,
+        "state": "idle",
+        "successful_requests_per_second": null
       }
     ],
     "redo_run": null,

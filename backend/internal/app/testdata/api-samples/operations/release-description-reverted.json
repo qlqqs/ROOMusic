@@ -1,0 +1,178 @@
+{
+  "body": {
+    "items": [
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "username": "description-curator"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "external_id": "https://zh.wikipedia.org/wiki/Album_A",
+          "kind": "release_external_description",
+          "lang": "zh",
+          "source": "wikipedia",
+          "text": "维基百科的专辑介绍。"
+        },
+        "created_at": "2026-01-01T00:00:04Z",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "origin": null,
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": null,
+        "revertible": false,
+        "reverts": "00000000-0000-4000-8000-000000000001",
+        "type": "revert"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "username": "description-curator"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "after": null,
+          "before": {
+            "lang": "zh",
+            "operation_id": "00000000-0000-4000-8000-000000000002",
+            "text": "管理员填写的专辑介绍。"
+          },
+          "kind": "release_manual_description"
+        },
+        "created_at": "2026-01-01T00:00:03Z",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "origin": null,
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": null,
+        "revertible": false,
+        "reverts": "00000000-0000-4000-8000-000000000002",
+        "type": "revert"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "username": "description-curator"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "after": {
+            "lang": "zh",
+            "operation_id": "00000000-0000-4000-8000-000000000002",
+            "text": "管理员填写的专辑介绍。"
+          },
+          "before": null,
+          "kind": "release_manual_description"
+        },
+        "created_at": "2026-01-01T00:00:02Z",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "origin": null,
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": "00000000-0000-4000-8000-000000000007",
+        "revertible": false,
+        "reverts": null,
+        "type": "release_manual_description"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "username": "description-curator"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "external_id": "https://zh.wikipedia.org/wiki/Album_A",
+          "kind": "release_external_description",
+          "lang": "zh",
+          "source": "wikipedia",
+          "text": "维基百科的专辑介绍。"
+        },
+        "created_at": "2026-01-01T00:00:01Z",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "origin": {
+          "basis": "MusicBrainz 发行组 00000000-0000-4000-8000-000000000008",
+          "provider": "wikipedia",
+          "provider_kind": "source",
+          "source": "curation"
+        },
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": "00000000-0000-4000-8000-000000000004",
+        "revertible": false,
+        "reverts": null,
+        "type": "release_external_description"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "username": "description-curator"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "confidence": "high",
+          "external": {
+            "artist": "合成外部艺人",
+            "country": "JP",
+            "date": "2001",
+            "title": "合成外部发行"
+          },
+          "kind": "external_link",
+          "links": [
+            {
+              "external_id": "00000000-0000-4000-8000-000000000008",
+              "object_id": "00000000-0000-4000-8000-000000000006",
+              "object_type": "release_group_match"
+            }
+          ],
+          "method": "search",
+          "source": "musicbrainz"
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "id": "00000000-0000-4000-8000-000000000009",
+        "origin": {
+          "basis": "合成条码匹配",
+          "provider": "musicbrainz",
+          "provider_kind": "source",
+          "source": "curation"
+        },
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000005",
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": null,
+        "revertible": true,
+        "reverts": null,
+        "type": "external_link"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 50,
+      "total": 5
+    }
+  },
+  "status": 200
+}

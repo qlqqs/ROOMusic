@@ -20,6 +20,7 @@
         "role": "album_artist"
       }
     ],
+    "description": null,
     "edition": null,
     "field_layers": {
       "album_artist": {

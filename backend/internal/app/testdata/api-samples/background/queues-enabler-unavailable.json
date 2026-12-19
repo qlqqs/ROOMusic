@@ -51,6 +51,14 @@
       },
       {
         "eta_seconds": null,
+        "id": "album_description",
+        "reason": "enabler_unavailable",
+        "remaining": 0,
+        "retry_at": null,
+        "state": "stopped"
+      },
+      {
+        "eta_seconds": null,
         "id": "local",
         "reason": "enabler_unavailable",
         "remaining": 0,

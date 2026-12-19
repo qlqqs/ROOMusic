@@ -80,7 +80,8 @@
       {
         "active": false,
         "capabilities": [
-          "artist_bio"
+          "artist_bio",
+          "album_description"
         ],
         "enabled": true,
         "id": "wikipedia",
@@ -116,7 +117,8 @@
         "active": false,
         "capabilities": [
           "artist_image",
-          "artist_bio"
+          "artist_bio",
+          "album_description"
         ],
         "enabled": true,
         "id": "theaudiodb",

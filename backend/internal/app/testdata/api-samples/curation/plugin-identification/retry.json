@@ -126,6 +126,18 @@
         "source": "plugin:track-nested-demo",
         "state": "paused",
         "successful_requests_per_second": null
+      },
+      {
+        "completed_items_per_second": 0.0033333333333333335,
+        "eta_seconds": 0,
+        "id": "album_description",
+        "pause_reason": null,
+        "ready": 0,
+        "remaining": 0,
+        "retry_at": null,
+        "source": null,
+        "state": "idle",
+        "successful_requests_per_second": null
       }
     ],
     "redo_run": null,

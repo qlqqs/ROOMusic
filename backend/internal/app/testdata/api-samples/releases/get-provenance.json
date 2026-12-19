@@ -13,6 +13,7 @@
     "catalog_number": null,
     "country": null,
     "credits": [],
+    "description": null,
     "edition": "黑胶版",
     "field_layers": {
       "album_title": {
