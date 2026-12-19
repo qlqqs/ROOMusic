@@ -192,7 +192,7 @@ CREATE TABLE curation_description_model_queue (
 - **前端：**
   - 把 artists 下的 media-popover、media-icon-button、source-glyph、citation-rows，以及 `artist-media-source.ts` 中与艺人无关的部分，挪到 `frontend/src/shared/ui/media-text/` 和 `shared/api/media-text.ts`，艺人改为引用共享模块。
   - 新组件 `features/catalog/components/album-description.tsx`，写法照 `artist-bio.tsx`：折叠 3 行，来源浮层显示来源、许可和引用；管理员可以编辑，或点“介绍不对”。
-  - 只显示当前所看版本的介绍。位置按界面设计稿定，候选是 `album-header.tsx` 的 hero 之下，或 `album-detail-view.tsx` 曲目区之上；先出预览给 qlqq 看。
+  - 只显示当前所看版本的介绍。位置（2026-12-18 qlqq 看对比稿后选定）：版本切换之下、曲目区之上，正文最宽 72ch、左对齐；只有一个版本时紧接页头。页头不变。
 - **Subsonic：**
   - `protocol.AlbumInfo` 加 `Notes`（xml 为 notes，json 为 notes）。
   - `getAlbumInfo` 和 `getAlbumInfo2` 收到的是组 id。先取代表版本（规则同 `browse_albums.go` 的 Representative）的介绍；代表版本没有时，回退到组内其他可见版本中按同一排序的第一条介绍。
