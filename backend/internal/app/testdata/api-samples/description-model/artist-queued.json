@@ -1,0 +1,20 @@
+{
+  "body": {
+    "can_start": false,
+    "can_stop": true,
+    "configured": true,
+    "queue": {
+      "generation": 1,
+      "position": 2,
+      "total": 2
+    },
+    "state": "queued",
+    "usage": {
+      "token_limit": 40000,
+      "tokens": 0,
+      "tool_call_limit": 8,
+      "tool_calls": 0
+    }
+  },
+  "status": 200
+}

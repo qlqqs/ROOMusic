@@ -28,7 +28,7 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		}
 		var body struct{ Items []map[string]json.RawMessage }
 		requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &body))
-		wantIDs := []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description", "local", "correction", "judgement", "artist_web", "sonic", "loudness"}
+		wantIDs := []string{"release", "artwork", "lyrics", "artist_media", "fingerprint", "plugin_release", "album_description", "local", "correction", "judgement", "artist_web", "description_model", "sonic", "loudness"}
 		var gotIDs []string
 		rows := make(map[string]backgroundQueue, len(wantIDs))
 		for _, item := range body.Items {
