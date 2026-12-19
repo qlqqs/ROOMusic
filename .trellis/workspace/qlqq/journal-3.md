@@ -806,3 +806,25 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 145: 飞牛版目录访问限制在授权目录内
+<!-- trellis-session: v=2 fp=8e865fadea45782f -->
+
+**Date**: 2026-12-19
+**Task**: 飞牛版目录访问限制在授权目录内
+**Branch**: `main`
+
+### Summary
+
+飞牛上架审核指出登录后文件夹接口能列出宿主 /tmp。飞牛模式下浏览、登记、改路径、扫描、播放与写回改为只认共享文件夹和可访问文件列表（检查点 registeredRootAvailable 与 OpenMusicDirectory），授权目录本身的上一级回到列表；用户选择已登记的列表外目录一并停用。前端飞牛被拒提示、规范与 install-nas 文档同步。验证：library 整包单测、依赖门禁、5 个飞牛/样本集成用例、前端 library-roots 测试与 typecheck。未在飞牛测试机实测。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `45d2be04` | fix(library): 飞牛版目录访问限制在授权目录内 |
+
+### Status
+
+[OK] **Completed**
