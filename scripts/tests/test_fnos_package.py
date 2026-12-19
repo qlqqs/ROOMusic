@@ -644,8 +644,8 @@ class BuildPackageTests(FnosPackageTestCase):
         changelog = (
             'changelog="""合成更新说明。\n\n'
             "【改进】\n"
-            "• 小标题。正文\n"
-            '  • 查看使用说明，打开 专辑\\现场。"""'
+            "小标题。正文\n"
+            '查看使用说明，打开 专辑\\现场。"""'
         )
         for platform in ("x86", "arm"):
             with self.subTest(platform=platform):

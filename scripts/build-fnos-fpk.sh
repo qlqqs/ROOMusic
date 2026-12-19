@@ -25,7 +25,8 @@ if not changelog:
 plain_lines = []
 for line in changelog.split("\n"):
     line = re.sub(r"^#{1,6}\s+(.*)", r"【\1】", line)
-    line = re.sub(r"^(\s*)[-*]\s+", r"\1• ", line)
+    # 飞牛应用中心把每行显示成一条列表，列表符号去掉不再补圆点。
+    line = re.sub(r"^\s*[-*]\s+", "", line)
     line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
     line = line.replace("**", "").replace("`", "")
     # 加粗小标题去掉标记后，中文标点后面不留空格。
