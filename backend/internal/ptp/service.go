@@ -49,9 +49,6 @@ func (c *Clock) PeerStatus(peer netip.Addr) (Status, error) {
 
 // Start 启动时钟，直到应用的生命周期结束。
 func Start(ctx context.Context, logger *slog.Logger) *Clock {
-	if err := raiseBindCapability(); err != nil {
-		logger.Warn("无法启用对时端口权限", "event", "ptp.capability.unavailable", "error", err)
-	}
 	var seed [8]byte
 	rand.Read(seed[:])
 	seed[0] = seed[0]&0xfc | 2

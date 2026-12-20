@@ -21,16 +21,24 @@ frontend_pid=""
 backend_started_at=0
 backend_restart_delay=0
 backend_restart_at=0
+# 后端在自己的进程组里运行（setsid），停止时连同 go run 编出的子进程一起结束，并等到整组退出、端口释放。
+stop_backend() {
+  kill -TERM -- "-$backend_pid" 2>/dev/null || true
+  wait "$backend_pid" 2>/dev/null || true
+  while kill -0 -- "-$backend_pid" 2>/dev/null; do
+    sleep 0.2
+  done
+}
 cleanup() {
   trap - INT TERM EXIT
-  [[ -n "$backend_pid" ]] && kill "$backend_pid" 2>/dev/null || true
+  [[ -n "$backend_pid" ]] && stop_backend
   [[ -n "$frontend_pid" ]] && kill "$frontend_pid" 2>/dev/null || true
   wait 2>/dev/null || true
 }
 trap cleanup INT TERM EXIT
 
 start_backend() {
-  (cd "$ROOT_DIR/backend" && exec go run ./cmd/roomusic) &
+  (cd "$ROOT_DIR/backend" && exec setsid go run ./cmd/roomusic) &
   backend_pid=$!
   backend_started_at=$SECONDS
   backend_restart_at=0
@@ -45,8 +53,7 @@ while :; do
   sleep 1
   fingerprint="$(find "$ROOT_DIR/backend" -type f \( -name '*.go' -o -name '*.sql' \) -printf '%T@ %p\n' 2>/dev/null | sort | sha256sum)"
   if [[ -n "$last_fingerprint" && "$fingerprint" != "$last_fingerprint" ]]; then
-    kill "$backend_pid" 2>/dev/null || true
-    wait "$backend_pid" 2>/dev/null || true
+    stop_backend
     backend_restart_delay=0
     start_backend
   elif ! kill -0 "$backend_pid" 2>/dev/null; then

@@ -122,7 +122,7 @@ func Load() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	config := Server{SonicAnalysis: sonicAnalysis, EmbedPath: embedPath, AnalysisWorkers: analysisWorkers, LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: configuredAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
+	config := Server{SonicAnalysis: sonicAnalysis, EmbedPath: embedPath, AnalysisWorkers: analysisWorkers, LANURL: lanURL, UpstreamMockURL: mockURL, ScanWorkers: scanWorkers, AudioAnalysis: audioAnalysis, Backup: backup, Address: HTTPAddress(), Environment: configuredEnvironment(), DatabaseURL: databaseURL, SecureCookies: os.Getenv("ROOMUSIC_SECURE_COOKIES") == "true", DataDirectory: dataDirectory, DeployDirectory: os.Getenv("ROOMUSIC_DEPLOY_DIR"), PublicURL: publicURL, FFmpegPath: ffmpegPath, FPCalcPath: fpcalcPath}
 	if err := configureInsights(&config); err != nil {
 		return Server{}, err
 	}
@@ -220,7 +220,8 @@ func configuredEnvironment() string {
 	return "development"
 }
 
-func configuredAddress() string {
+// HTTPAddress 只读取 HTTP 监听地址；服务在等待和迁移数据库之前就要用它监听。
+func HTTPAddress() string {
 	if address := os.Getenv("ROOMUSIC_HTTP_ADDR"); address != "" {
 		return address
 	}

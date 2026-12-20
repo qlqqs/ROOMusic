@@ -40,7 +40,7 @@ PY
 
 copy_release() (
   local version=$1 platform=$2 app=$3 container
-  container=$(docker create --platform "$platform" "${FNOS_SOURCE_IMAGE:-qlqqs/roomusic:$version}")
+  container=$(docker create --platform "$platform" "${FNOS_SOURCE_IMAGE:-ghcr.io/qlqqs/roomusic:$version}")
   trap 'docker rm -v "$container" >/dev/null' EXIT
   mkdir -p "$app/lib" "$app/share/licenses" "$app/postgres"
   docker cp "$container:/app/roomusic" - | tar -xO > "$app/bin/roomusic"
@@ -143,6 +143,11 @@ main() {
     if [[ ! -f ${FNOS_DEVELOPER_KEY_FILE:-} || ! -s ${FNOS_DEVELOPER_KEY_FILE:-} ||
           ! -f ${FNOS_DEVELOPER_CRT_FILE:-} || ! -s ${FNOS_DEVELOPER_CRT_FILE:-} ]]; then
       echo '签名需要非空的 FNOS_DEVELOPER_KEY_FILE 和 FNOS_DEVELOPER_CRT_FILE' >&2
+      return 1
+    fi
+    # 签名包的程序必须取自核对过的镜像摘要，不用可变标签。
+    if [[ ${FNOS_SOURCE_IMAGE:-} != *@sha256:* ]]; then
+      echo '签名需要用 FNOS_SOURCE_IMAGE 指定带 @sha256: 摘要的镜像' >&2
       return 1
     fi
     signing=(--key "$(realpath "$FNOS_DEVELOPER_KEY_FILE")" --cert "$(realpath "$FNOS_DEVELOPER_CRT_FILE")")

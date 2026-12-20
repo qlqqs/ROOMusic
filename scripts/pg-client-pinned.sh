@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 为开发与集成测试生成固定 PostgreSQL 镜像的工具包装；只用宿主机网络，不创建 Docker 网络。
 set -euo pipefail
-PG_IMAGE='postgres:18.1-alpine3.23@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29'
+PG_IMAGE='postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5'
 if [[ "${1:-}" == '--image' ]]; then printf '%s\n' "$PG_IMAGE"; exit 0; fi
 command -v docker >/dev/null || { echo '找不到 docker，无法准备 PostgreSQL 工具' >&2; exit 1; }
 DIGEST="${PG_IMAGE##*sha256:}"
