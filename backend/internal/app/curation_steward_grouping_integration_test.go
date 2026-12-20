@@ -150,27 +150,35 @@ func TestPostgreSQLStewardGrouping(t *testing.T) {
 
 func TestPostgreSQLStewardGroupingLibraryRoot(t *testing.T) {
 	t.Run("库根归组并保留无关散曲", testStewardGroupingRootMerge)
+	t.Run("库根新增散曲后保留归组", testStewardGroupingRootAddedTrack)
+	t.Run("子目录新增音频后恢复默认归组", testStewardGroupingSubdirectoryAddedTrack)
 	t.Run("拒绝非法库根归组", testStewardGroupingRootInvalid)
 	t.Run("子目录断连诊断", testStewardGroupingDisconnected)
 }
 
-func testStewardGroupingRootMerge(t *testing.T) {
+func stewardGroupingRootFixture(t *testing.T) (*integrationTestApplication, integrationTestUser, curation.StewardGrouping) {
+	t.Helper()
 	app, admin := assistScanFixture(t,
 		assistAlbum("root", "", "Root Album", "Harbor Ensemble", assistSong("01.flac", "One", "1"), assistSong("02.flac", "Two", "2")),
 		assistAlbum("bonus", "", "Root Album Bonus", "Harbor Ensemble", assistSong("03.flac", "Bonus", "3")),
 		assistAlbum("other", "", "Unrelated Single", "Inland Quartet", assistSong("other.flac", "Other", "1")))
 	root := programString(t, app, `SELECT id FROM library_roots`)
+	input := curation.StewardGrouping{RootID: root, Albums: []curation.StewardGroupAlbum{{Files: []curation.StewardGroupFile{
+		{Path: "01.flac", Disc: 1, Track: 1},
+		{Path: "02.flac", Disc: 1, Track: 2},
+		{Path: "03.flac", Disc: 1, Track: 3},
+	}}}}
+	return app, admin, input
+}
+
+func testStewardGroupingRootMerge(t *testing.T) {
+	app, admin, input := stewardGroupingRootFixture(t)
 	before := stewardGroupingTracks(t, app)
 	main, bonus, other := before["01.flac"].Release, before["03.flac"].Release, before["other.flac"].Release
 	if len(before) != 4 || main == "" || bonus == "" || other == "" || before["02.flac"].Release != main ||
 		main == bonus || main == other || bonus == other {
 		t.Fatalf("首扫应得到两张专辑和一张独立单曲发行，实际 %v", before)
 	}
-	input := curation.StewardGrouping{RootID: root, Albums: []curation.StewardGroupAlbum{{Files: []curation.StewardGroupFile{
-		{Path: "01.flac", Disc: 1, Track: 1},
-		{Path: "02.flac", Disc: 1, Track: 2},
-		{Path: "03.flac", Disc: 1, Track: 3},
-	}}}}
 	writer := curation.NewWriter(app.database, app.dataDirectory, nil).WithGroupingConfirmation(app.app.library.StartCurationConfirmation)
 	want := map[string]string{main: "Root Album", bonus: "Root Album Bonus"}
 	for _, directory := range []string{"", "."} {
@@ -198,7 +206,69 @@ func testStewardGroupingRootMerge(t *testing.T) {
 		t.Errorf("无关散曲归组前为 %+v，归组后为 %+v", before["other.flac"], after["other.flac"])
 	}
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings
-		WHERE operation_id=$1 AND root_id=$2 AND directories=ARRAY['.'] AND 'other.flac'=ANY(other_paths)`, result.OperationID, root)
+		WHERE operation_id=$1 AND root_id=$2 AND directories=ARRAY['.'] AND 'other.flac'=ANY(other_paths)`, result.OperationID, input.RootID)
+}
+
+func testStewardGroupingRootAddedTrack(t *testing.T) {
+	app, admin, input := stewardGroupingRootFixture(t)
+	before := stewardGroupingTracks(t, app)
+	main := before["01.flac"].Release
+	writer := curation.NewWriter(app.database, app.dataDirectory, nil).WithGroupingConfirmation(app.app.library.StartCurationConfirmation)
+	scans := countRows(t, app, `SELECT count(*) FROM scan_runs`)
+	result := submitStewardGrouping(t, writer, stewardGroupingCaller(admin), input)
+	waitStewardGroupingScan(t, app, scans)
+	requireStewardGroupingLayout(t, before, stewardGroupingTracks(t, app), input, main)
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	// 应用集成测试的写入静默时长为零，手动增量扫描可立即观察库根的新文件。
+	writeMetricSample(t, app.allowedRoot,
+		assistAlbum("late", "", "Late Single", "Coastal Trio", assistSong("late.flac", "Late", "1")))
+	runScan(t, app, &admin)
+	after := stewardGroupingTracks(t, app)
+	if late := after["late.flac"]; late.ID == "" || late.Release == "" ||
+		late.Release == after["01.flac"].Release || late.Release == after["other.flac"].Release {
+		t.Errorf("新增散曲应有独立发行，扫描结果为 %v", after)
+	}
+	if after["other.flac"] != before["other.flac"] {
+		t.Errorf("原无关散曲重扫后为 %+v，期望 %+v", after["other.flac"], before["other.flac"])
+	}
+	delete(after, "late.flac")
+	requireStewardGroupingLayout(t, before, after, input, main)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings
+		WHERE operation_id=$1 AND root_id=$2 AND directories=ARRAY['.']`, result.OperationID, input.RootID)
+}
+
+func testStewardGroupingSubdirectoryAddedTrack(t *testing.T) {
+	sample := stewardMixedSample()
+	app, admin := assistScanFixture(t, sample)
+	input := stewardMixedGrouping(programString(t, app, `SELECT id FROM library_roots`))
+	before := stewardGroupingTracks(t, app)
+	writer := curation.NewWriter(app.database, app.dataDirectory, nil).WithGroupingConfirmation(app.app.library.StartCurationConfirmation)
+	scans := countRows(t, app, `SELECT count(*) FROM scan_runs`)
+	submitStewardGrouping(t, writer, stewardGroupingCaller(admin), input)
+	waitStewardGroupingScan(t, app, scans)
+	requireStewardGroupingLayout(t, before, stewardGroupingTracks(t, app), input, before[stewardFirst].Release)
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	// 第四首延续原专辑的标签和曲号，默认扫描应将四首归到同一发行的第一碟。
+	writeMetricSample(t, app.allowedRoot, assistAlbum("mixed-late", sample.Local.Directory, sample.Local.Album, sample.Local.Artist,
+		assistSong("late.flac", "Late", "4")))
+	runScan(t, app, &admin)
+	after := stewardGroupingTracks(t, app)
+	late := after["Mixed/late.flac"]
+	if len(after) != 4 || late.ID == "" || late.Release == "" || late.Disc != 1 || late.Track != 4 {
+		t.Fatalf("默认扫描应将四首入库，新增曲应为第一碟第 4 首，实际 %v", after)
+	}
+	for path, want := range before {
+		want.Release = late.Release
+		if got := after[path]; got != want {
+			t.Errorf("%s 应恢复默认位次并与新增曲同属一张发行，实际 %+v，期望 %+v", path, got, want)
+		}
+	}
 }
 
 func testStewardGroupingRootInvalid(t *testing.T) {
