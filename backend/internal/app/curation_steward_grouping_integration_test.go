@@ -148,6 +148,120 @@ func TestPostgreSQLStewardGrouping(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLStewardGroupingLibraryRoot(t *testing.T) {
+	t.Run("库根归组并保留无关散曲", testStewardGroupingRootMerge)
+	t.Run("拒绝非法库根归组", testStewardGroupingRootInvalid)
+	t.Run("子目录断连诊断", testStewardGroupingDisconnected)
+}
+
+func testStewardGroupingRootMerge(t *testing.T) {
+	app, admin := assistScanFixture(t,
+		assistAlbum("root", "", "Root Album", "Harbor Ensemble", assistSong("01.flac", "One", "1"), assistSong("02.flac", "Two", "2")),
+		assistAlbum("bonus", "", "Root Album Bonus", "Harbor Ensemble", assistSong("03.flac", "Bonus", "3")),
+		assistAlbum("other", "", "Unrelated Single", "Inland Quartet", assistSong("other.flac", "Other", "1")))
+	root := programString(t, app, `SELECT id FROM library_roots`)
+	before := stewardGroupingTracks(t, app)
+	main, bonus, other := before["01.flac"].Release, before["03.flac"].Release, before["other.flac"].Release
+	if len(before) != 4 || main == "" || bonus == "" || other == "" || before["02.flac"].Release != main ||
+		main == bonus || main == other || bonus == other {
+		t.Fatalf("首扫应得到两张专辑和一张独立单曲发行，实际 %v", before)
+	}
+	input := curation.StewardGrouping{RootID: root, Albums: []curation.StewardGroupAlbum{{Files: []curation.StewardGroupFile{
+		{Path: "01.flac", Disc: 1, Track: 1},
+		{Path: "02.flac", Disc: 1, Track: 2},
+		{Path: "03.flac", Disc: 1, Track: 3},
+	}}}}
+	writer := curation.NewWriter(app.database, app.dataDirectory, nil).WithGroupingConfirmation(app.app.library.StartCurationConfirmation)
+	want := map[string]string{main: "Root Album", bonus: "Root Album Bonus"}
+	for _, directory := range []string{"", "."} {
+		previewInput := input
+		previewInput.Directory = directory
+		releases, err := writer.PreviewStewardGrouping(t.Context(), previewInput)
+		if err != nil {
+			t.Fatalf("目录 %q 的预览失败：%v", directory, err)
+		}
+		got := make(map[string]string, len(releases))
+		for _, release := range releases {
+			got[release.ID] = release.Title
+		}
+		if len(releases) != len(want) || !maps.Equal(got, want) {
+			t.Errorf("目录 %q 的预览发行为 %v，期望 %v", directory, releases, want)
+		}
+	}
+
+	scans := countRows(t, app, `SELECT count(*) FROM scan_runs`)
+	result := submitStewardGrouping(t, writer, stewardGroupingCaller(admin), input)
+	waitStewardGroupingScan(t, app, scans)
+	after := stewardGroupingTracks(t, app)
+	requireStewardGroupingLayout(t, before, after, input, main)
+	if after["other.flac"] != before["other.flac"] {
+		t.Errorf("无关散曲归组前为 %+v，归组后为 %+v", before["other.flac"], after["other.flac"])
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings
+		WHERE operation_id=$1 AND root_id=$2 AND directories=ARRAY['.'] AND 'other.flac'=ANY(other_paths)`, result.OperationID, root)
+}
+
+func testStewardGroupingRootInvalid(t *testing.T) {
+	app, admin := assistScanFixture(t,
+		assistAlbum("root", "", "Root Album", "Harbor Ensemble", assistSong("01.flac", "One", "1"), assistSong("02.flac", "Two", "2")),
+		assistAlbum("bonus", "", "Root Album Bonus", "Harbor Ensemble", assistSong("03.flac", "Bonus", "3")),
+		assistAlbum("sub", "Sub", "Sub Album", "Inland Quartet", assistSong("x.flac", "Sub Track", "1")))
+	root := programString(t, app, `SELECT id FROM library_roots`)
+	writer := curation.NewWriter(app.database, app.dataDirectory, nil)
+	caller := stewardGroupingCaller(admin)
+	for _, tc := range []struct {
+		name    string
+		files   []curation.StewardGroupFile
+		code    string
+		details []string
+	}{
+		{"子目录文件", []curation.StewardGroupFile{{Path: "Sub/x.flac", Disc: 1, Track: 1}}, "invalid_grouping", []string{"不在目录", "Sub/x.flac"}},
+		{"空方案", nil, "invalid_grouping", []string{"缺少归组方案"}},
+		{"遗漏同发行文件", []curation.StewardGroupFile{{Path: "01.flac", Disc: 1, Track: 1}, {Path: "03.flac", Disc: 1, Track: 3}},
+			"invalid_grouping", []string{"遗漏文件", "02.flac"}},
+		{"路径均不存在", []curation.StewardGroupFile{{Path: "missing.flac", Disc: 1, Track: 1}, {Path: "absent.flac", Disc: 1, Track: 2}}, "not_found", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := curation.StewardGrouping{RootID: root}
+			if len(tc.files) > 0 {
+				input.Albums = []curation.StewardGroupAlbum{{Files: tc.files}}
+			}
+			requireStewardGroupingFailure(t, writer, caller, input, tc.code, tc.details...)
+		})
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM local_model_groupings`)
+}
+
+func testStewardGroupingDisconnected(t *testing.T) {
+	const firstTitle, secondTitle = "Harbor Record", "Inland Record"
+	const firstPath, secondPath = "Box/CD1/one.flac", "Box/CD2/two.flac"
+	// CD2 缺少第 1 曲，且文件名没有曲号，扫描不会按连续碟轨将两张专辑合成一张。
+	app, _ := assistScanFixture(t,
+		assistAlbum("first", "Box/CD1", firstTitle, "Harbor Ensemble", assistSong("one.flac", "One", "1")),
+		assistAlbum("second", "Box/CD2", secondTitle, "Inland Quartet", assistSong("two.flac", "Two", "2")))
+	root := programString(t, app, `SELECT id FROM library_roots`)
+	before := stewardGroupingTracks(t, app)
+	first, second := before[firstPath].Release, before[secondPath].Release
+	if len(before) != 2 || first == "" || second == "" || first == second {
+		t.Fatalf("首扫应得到两张分别位于 CD1 和 CD2 的发行，实际 %v", before)
+	}
+	input := curation.StewardGrouping{RootID: root, Directory: "Box", Albums: []curation.StewardGroupAlbum{
+		{Files: []curation.StewardGroupFile{{Path: firstPath, Disc: 1, Track: 1}}},
+		{Files: []curation.StewardGroupFile{{Path: secondPath, Disc: 2, Track: 2}}},
+	}}
+	writer := curation.NewWriter(app.database, app.dataDirectory, nil)
+	_, err := writer.PreviewStewardGrouping(t.Context(), input)
+	_, code, msg := operations.Problem(err)
+	if err == nil || code != "invalid_grouping" {
+		t.Fatalf("断连预览错误 = %v（%s %q），期望 invalid_grouping", err, code, msg.Zh)
+	}
+	for _, detail := range []string{"2 个互不相连的范围", firstTitle, secondTitle, "Box/CD1", "Box/CD2"} {
+		if !strings.Contains(msg.Zh, detail) {
+			t.Errorf("断连诊断 %q 缺少 %q", msg.Zh, detail)
+		}
+	}
+}
+
 func testStewardGroupingSplit(t *testing.T) {
 	app, admin := assistScanFixture(t, stewardMixedSample())
 	root := programString(t, app, `SELECT id FROM library_roots`)
