@@ -27,7 +27,7 @@ function useRevisionOf() {
   const queryClient = useQueryClient();
   const { generation } = useViewerScope();
   return async (artistId: string) => {
-    const response = await queryClient.fetchQuery({ queryKey: [...artistsKeys.all(generation), "revision", artistId], queryFn: ({ signal }) => fetchArtist(artistId, signal), staleTime: 0, gcTime: 0 });
+    const response = await queryClient.fetchQuery({ queryKey: artistsKeys.revision(generation, artistId), queryFn: ({ signal }) => fetchArtist(artistId, signal), staleTime: 0, gcTime: 0 });
     return response.data.revision;
   };
 }

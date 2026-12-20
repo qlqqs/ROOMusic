@@ -23,7 +23,7 @@
 **事件流**（`zones/event-stream.ts`）：`fetch` + `ReadableStream` 按行解析 SSE（不用 `EventSource`，要拿到状态码）；401 经会话边界处理，其他断开按 1、2、5、10 秒退避，页面重新可见时立即重连。
 控制端标签页隐藏 30 秒后断开（HTTP/1.1 每主机 6 条连接），输出端标签页始终保持。
 
-**启动顺序**（`attach`）：读快照 → 确认或登记设备 → 读本机播放区队列 → 连事件流 → 导入旧队列 → 排队拿输出锁。读快照失败按 1、2、5、10 秒重试；401 与 404（没有播放区接口的旧后端）不重试。
+**启动顺序**（`attach`）：读快照 → 确认或登记设备 → 读本机播放区队列 → 连事件流 → 排队拿输出锁。读快照失败按 1、2、5、10 秒重试；401 与 404（没有播放区接口的旧后端）不重试。
 
 **设备与输出权**
 - 设备 ID 存 `localStorage["roomusic:playback-device:v1:<userId>"]` = `{version: 1, deviceId}`，边界解码，坏了当没有；同一浏览器的标签页共用，退出登录不删。
@@ -42,12 +42,10 @@
 有效 = 播放区还在、设备在线，并且正在播放或停下不到 15 分钟（从 `paused_at` 与 `selectedAt` 中较晚的算起）；每分钟与页面重新可见时重算，失效就清掉回到本机。转移成功后目标跟到目标播放区。
 
 **命令与音量**：控制器的方法名沿用旧引擎（`playTracks/playNext/enqueue/playEntry/removeEntry/moveEntry/clearQueue/setMode/play/pause/togglePlayback/stop/next/previous/seek/retry/setPlaybackSettings/setVolume/setMuted`），
-另有 `setControlTarget/transfer/renameDevice/deleteDevice`。命令发给有效控制目标，按顺序一条条发、不自动重试；命令得 `409 zone_offline` 时记为 `rejection`（转移除外），下一条命令成功或换控制目标时清掉，其他失败不记（界面规则见[播放器规范](./player-design-guidelines.md)的错误矩阵）；三种入队动作在本地先按 10,000 上限判断，返回 `added|queue_full`。
+另有 `setControlTarget/transfer/renameDevice/deleteDevice`，以及进度条拖动用的 `previewSeek/commitSeek`。命令发给有效控制目标，按顺序一条条发、不自动重试；还在排队的 `seek` 被后来的 `seek` 盖过时不再发出，进度一直显示最后的目标，直到它发出后服务端的新状态到达，定位失败时回到实际位置；命令得 `409 zone_offline` 时记为 `rejection`（转移除外），下一条命令成功或换控制目标时清掉，其他失败不记（界面规则见[播放器规范](./player-design-guidelines.md)的错误矩阵）；三种入队动作在本地先按 10,000 上限判断，返回 `added|queue_full`。
 音量属于设备：本机先立即写元素，再按 125 ms 节流发 `PUT volume`，1 秒内以本地值显示；控制的设备 `volume: fixed` 时音量控件禁用。
 
-**旧版本留下的浏览器数据**（只读，`engine/persistence.ts`、`engine/playback-settings.ts`）
-- 旧队列 `sessionStorage["roomusic:player:v1:<userId>"]`：每个标签页登记完成后读一次（沿用旧的边界解码），有内容就向本机播放区发 `import`；
-  请求有了结果（不论服务端是否采用）或得到 4xx 就删除这个键，网络失败或 5xx 留到下次打开再导。服务端只在播放区为空且没导入过时采用，所以多个旧标签页只有第一个生效。
+**旧版本留下的浏览器数据**（只读，`engine/persistence.ts`、`engine/playback-settings.ts`）。旧队列导入已于 2026-12-20 删除（服务端播放区上线后的过渡，只服务升级时仍开着的旧标签页）。
 - 旧偏好 `localStorage["roomusic:player-volume:v1"]`（音量、静音）与 `roomusic:playback-settings:v1`（音量均衡、交叉渐变与时长）只在登记设备时读作初值，不再写入，也不删除。
 - 浏览器不再保存队列、播放位置、播放设置或计次；这些都以服务端为准。
 
@@ -71,8 +69,8 @@
 
 ## 计一次播放与最近播放
 
-计次由服务端按输出端回报的播放头判定（规则见[播放区协议](../backend/playback-zone-contracts.md) §3.5 与[播放历史合同](../backend/listening-contracts.md)），前端不累计、不上报；
-`POST /me/plays` 只为旧标签页保留到下一版。播放区事件 `play_recorded` 第一次出现时（每个 `seq` 一次），provider 让 `listeningKeys.all(generation)`（本人的全部历史查询）失效。
+计次由服务端按输出端回报的播放头判定（规则见[播放区协议](../backend/playback-zone-contracts.md) §3.5 与[播放历史合同](../backend/listening-contracts.md)），前端不累计、不上报。
+播放区事件 `play_recorded` 第一次出现时（每个 `seq` 一次），provider 让 `listeningKeys.all(generation)`（本人的全部历史查询）失效。
 “最近播放”是服务器状态（键 `viewerQueryKey(generation, "listening", "recent-releases")`）；清除是写操作：成功后 `setQueryData` 置空并失效，不等重新读取，
 失败时保留旧数据、对话框里显示错误，DELETE 幂等所以可以直接重试。
 

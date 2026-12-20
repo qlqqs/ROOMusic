@@ -14,6 +14,9 @@ export const mediaTextMessages = defineMessages({
     unsaved: "（有未保存的修改）",
     loading: "正在读取…",
     loadFailed: (lang: MediaLang) => `无法读取${lang === "zh" ? "中文" : "英文"}内容，请重试。`,
+    discardTitle: "放弃未保存的修改？",
+    discardBody: "你的修改还没有保存，关闭编辑框后会丢失。",
+    discard: "放弃修改",
   },
   en: {
     wikipedia: "Wikipedia",
@@ -26,5 +29,8 @@ export const mediaTextMessages = defineMessages({
     unsaved: " (unsaved changes)",
     loading: "Loading…",
     loadFailed: (lang) => `Couldn't load the ${lang === "zh" ? "Chinese" : "English"} text. Try again.`,
+    discardTitle: "Discard unsaved changes?",
+    discardBody: "Your changes haven't been saved and will be lost when you close the editor.",
+    discard: "Discard changes",
   },
 });

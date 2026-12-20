@@ -250,7 +250,7 @@ function SettingsFormBody() {
         <PeqRows disabled={disabled} />
         <ConvolutionRows disabled={disabled} />
         <DspOrder disabled={disabled} />
-        <SettingRow label="Headroom" description={m.headroomDescription}>
+        <SettingRow label={m.headroom} description={m.headroomDescription}>
           {(ids) => <Switch id={ids.controlId} aria-describedby={ids.descriptionId} checked={settings.headroom.enabled} disabled={disabled} onChange={(enabled) => target.set({ headroom: { ...settings.headroom, enabled } })} />}
         </SettingRow>
         {settings.headroom.enabled ? (

@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { uploadQueue } from "../features/library/upload-store";
+import { endUploadSession, uploadQueue } from "../features/library/upload-store";
+import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, type FakeApi } from "../test/fake-api";
 import { installLibraryApi } from "../test/fake-library";
 import { jsonResponse } from "../test/http";
@@ -19,7 +20,7 @@ type Manifest = { root_id: string; folders: { name: string | null; files: { rela
 type ServerFile = { id: string; relative_path: string; size: number; received: number; state: string; error: null };
 
 /** 后端替身：建批次时按清单分配 ID，分块经 XMLHttpRequest 到达，fileStates 决定传满后的结论。 */
-function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?: Record<string, string>; failFirstPut?: boolean; recent?: unknown[] } = {}) {
+function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?: Record<string, string>; failFirstPut?: boolean; recent?: unknown[]; holdCreate?: Promise<void> } = {}) {
   const files = new Map<string, ServerFile>();
   let manifest: Manifest | null = null;
   let finished = false;
@@ -46,7 +47,8 @@ function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?
       files: folder.files.map((file) => files.get(file.relative_path)),
     })),
   });
-  api.on("POST", base, (request) => {
+  api.on("POST", base, async (request) => {
+    await options.holdCreate;
     manifest = request.body as Manifest;
     let n = 200;
     for (const folder of manifest.folders) for (const file of folder.files) files.set(file.relative_path, { id: uuid(n++), relative_path: file.relative_path, size: file.size, received: 0, state: "pending", error: null });
@@ -99,8 +101,8 @@ function setup(options: Parameters<typeof uploadBackend>[1] = {}) {
   installLibraryApi(api);
   const backend = uploadBackend(api, options);
   const user = userEvent.setup();
-  renderApp({ path: "/settings/library?tab=upload" });
-  return { api, backend, user };
+  const { runtime } = renderApp({ path: "/settings/library?tab=upload" });
+  return { api, backend, user, runtime };
 }
 
 const inFolder = (path: string, size = 4) => {
@@ -124,8 +126,7 @@ async function chooseFiles(user: ReturnType<typeof userEvent.setup>, files: File
 
 afterEach(async () => {
   if (uploadQueue.snapshot().batchId !== null) await uploadQueue.cancelAll().catch(() => undefined);
-  uploadQueue.clear();
-  uploadQueue.dismissNotice();
+  endUploadSession();
   window.localStorage.clear();
 });
 
@@ -228,5 +229,43 @@ describe("曲库的上传标签页", () => {
     const rows = table.getAllByRole("row").slice(1);
     expect(within(rows[0] as HTMLElement).queryByRole("img", { name: /访问令牌/ })).toBeNull();
     expect(within(rows[1] as HTMLElement).getByRole("img", { name: "通过访问令牌“下载机”上传" })).toBeTruthy();
+  });
+
+  it("建批次期间按钮显示提交中：再点不会建第二批，清空不可用，移除与拖放区都收起", async () => {
+    const hold = deferred<void>();
+    const { api, backend, user } = setup({ holdCreate: hold.promise });
+    await chooseFolder(user, [inFolder("Album/01.flac"), inFolder("Album/02.flac")]);
+    expect(screen.getByRole("button", { name: "移除 Album" })).toBeTruthy();
+    const upload = screen.getByRole("button", { name: /^上传 2 首/ });
+    await user.click(upload);
+
+    await waitFor(() => expect(upload.getAttribute("aria-busy")).toBe("true"));
+    expect(uploadQueue.snapshot().phase).toBe("starting");
+    await user.click(upload);
+    const clear = screen.getByRole<HTMLButtonElement>("button", { name: "清空" });
+    expect(clear.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "移除 Album" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "选择文件夹" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "上传清单" })).getByText("Album")).toBeTruthy();
+
+    hold.resolve();
+    expect(await screen.findByText("已上传 1 个文件夹 · 2 首，正在扫描")).toBeTruthy();
+    expect(api.requestsTo("POST", base)).toHaveLength(1);
+    expect(backend.puts.sort()).toEqual(["Album/01.flac", "Album/02.flac"]);
+  });
+
+  it("退出登录时清空上传清单与所选目录，顶部提示一并清掉", async () => {
+    const { user, runtime } = setup();
+    await chooseFolder(user, [inFolder("Album/01.flac")]);
+    await user.click(screen.getByRole("button", { name: /^上传 1 首/ }));
+    expect(await screen.findByText("已上传 1 个文件夹 · 1 首，正在扫描")).toBeTruthy();
+    await chooseFolder(user, [inFolder("Next/01.flac")]);
+    expect(uploadQueue.snapshot().groups).toHaveLength(1);
+
+    await act(() => runtime.session.logout());
+    await screen.findByRole("button", { name: "登录" });
+    expect(screen.queryByText("已上传 1 个文件夹 · 1 首，正在扫描")).toBeNull();
+    expect(screen.queryByRole("region", { name: "提示" })).toBeNull();
+    expect(uploadQueue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, batchId: null });
   });
 });

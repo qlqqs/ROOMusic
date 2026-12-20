@@ -6,7 +6,7 @@ import { useMediaQuery } from "../../../shared/lib/use-media-query";
 import { Button, EmptyState, LoadFailure, MenuButton, Skeleton, StatusTag } from "../../../shared/ui";
 import { getDockState, setDockConversation, startBlankConversation, useDockState } from "../dock-store";
 import { isMissingConversation, useConversation, useConversations } from "../hooks/use-conversations";
-import { useRuns } from "../hooks/use-run";
+import { useRunningConversations } from "../hooks/use-run";
 import { defaultStewardName, isStewardDisabled, useStewardEntry, useStewardSettings } from "../hooks/use-steward-settings";
 import { titleOf, useConversationActions } from "./conversation-actions";
 import { ConversationView } from "./conversation-view";
@@ -148,7 +148,7 @@ function ConversationHeader({
 }) {
   const m = useMessages(stewardMessages);
   const conversation = useConversation(conversationId);
-  const runs = useRuns();
+  const runs = useRunningConversations();
   const { actionsFor, dialogs } = useConversationActions({ onDeleted });
   const data = conversationId === null ? undefined : conversation.data;
   const title = conversationId === null ? m.newConversation : data === undefined ? "" : titleOf(data);

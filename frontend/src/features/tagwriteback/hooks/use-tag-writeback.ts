@@ -46,7 +46,7 @@ export function useTagSummary(scope: TagScope | null) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: tagWritebackKeys.summary(generation, scope ?? { type: "library" }),
-    queryFn: () => fetchTagSummary(scope ?? { type: "library" }),
+    queryFn: ({ signal }) => fetchTagSummary(scope ?? { type: "library" }, signal),
     select: (response) => response.data,
     enabled: scope !== null,
     staleTime: 0,

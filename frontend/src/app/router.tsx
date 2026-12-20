@@ -42,7 +42,7 @@ const PlaybackSettingsPage = lazyRouteComponent(() => import("./routes/playback-
 const AgentSettingsPage = lazyRouteComponent(() => import("./routes/agent-settings-page"), "AgentSettingsPage");
 const LibraryPage = lazyRouteComponent(() => import("./routes/library-page"), "LibraryPage");
 const PluginsPage = lazyRouteComponent(() => import("./routes/plugins-page"), "PluginsPage");
-const ScanDetail = lazyRouteComponent(() => import("../features/library"), "ScanDetail");
+const ScanDetailPage = lazyRouteComponent(() => import("./routes/scan-detail-page"), "ScanDetailPage");
 const MembersPage = lazyRouteComponent(() => import("./routes/members-page"), "MembersPage");
 const OperationsPage = lazyRouteComponent(() => import("./routes/operations-page"), "OperationsPage");
 const BackupsPage = lazyRouteComponent(() => import("./routes/backups-page"), "BackupsPage");
@@ -447,7 +447,7 @@ function ScanDetailRoute() {
   return (
     <AdminGate>
       <LazyPage>
-        <ScanDetail scanId={scanId} />
+        <ScanDetailPage scanId={scanId} />
       </LazyPage>
     </AdminGate>
   );

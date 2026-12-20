@@ -115,7 +115,7 @@ import {
   decodeExternalCover,
   decodeRevertResult,
 } from "../features/governance/api/decoders";
-import { decodeHistoryQueue, decodeHistoryTracks, decodeTrackPlaysDeleted, decodePlaysCleared, decodeRecentReleases, decodeRecordedPlay } from "../features/listening/api/decoders";
+import { decodeHistoryQueue, decodeHistoryTracks, decodeTrackPlaysDeleted, decodePlaysCleared, decodeRecentReleases } from "../features/listening/api/decoders";
 import {
   decodeContainingTrack,
   decodeFavoriteAlbumsPage,
@@ -167,9 +167,6 @@ import {
   decodeStreamEvent,
   decodeZoneQueue,
 } from "../features/player/zones/decoders";
-import { queueStorageKey } from "../features/player/engine/persistence";
-import { importLegacyQueue } from "../features/player/zones/legacy-import";
-import { memoryStorage } from "./memory-storage";
 import { jsonResponse, stubFetch } from "./http";
 
 // 契约测试：所有样本静态登记并双向核对。JSON 响应交给生产 decoder，保留 wire 形状的结果必须与样本相同；
@@ -217,9 +214,6 @@ const decodeLegacyReleasePage = d.defineDecoder(d.object({
   pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: 100 }), total: d.integer({ min: 0 }) }),
 }));
 
-// 浏览器直出时代的预检：升级时已打开的旧标签页还在用，新前端不再消费（design.md §8，下一个版本删除），样本原样放行。
-const retiredByZones = (input: unknown) => input;
-
 // 界面采用成功后重新读取详情，响应形状在接口契约测试中验证。
 const decodeAdoptedNames = d.defineDecoder(d.object({
   batch_id: d.uuid(),
@@ -246,8 +240,6 @@ const successContracts: Record<string, Contract> = {
   "playback-zones/responses/enqueue": { status: 200, decode: decodeCommandResult, preservesWireShape: false },
   "playback-zones/responses/fault-autoplay-blocked": { status: 200, decode: decodeReportResult, preservesWireShape: false },
   "playback-zones/responses/fault-stream-lost": { status: 200, decode: decodeReportResult, preservesWireShape: false },
-  "playback-zones/responses/import-unchanged": { status: 200, decode: decodeCommandResult, preservesWireShape: false },
-  "playback-zones/responses/import": { status: 200, decode: decodeCommandResult, preservesWireShape: false },
   "playback-zones/responses/move-entry": { status: 200, decode: decodeCommandResult, preservesWireShape: false },
   "playback-zones/responses/next-stream-playing": { status: 200, decode: decodeReportResult, preservesWireShape: false },
   "playback-zones/responses/next": { status: 200, decode: decodeCommandResult, preservesWireShape: false },
@@ -537,7 +529,6 @@ const successContracts: Record<string, Contract> = {
   "dsp/responses/ir-upload": { status: 201, decode: decodeIrFile, preservesWireShape: false },
   "dsp/responses/ir-rename": { status: 200, decode: decodeIrFile, preservesWireShape: false },
   "playback/formats": { status: 200, decode: decodePlaybackFormats, preservesWireShape: false },
-  "tracks/playback": { status: 200, decode: retiredByZones },
   "tracks/list": { status: 200, decode: decodeSongPage },
   "tracks/list-page-2": { status: 200, decode: decodeSongPage },
   "tracks/queue-list": { status: 200, decode: decodeSongQueue },
@@ -931,7 +922,6 @@ const successContracts: Record<string, Contract> = {
   "operations/release-merge-reverted": { status: 200, decode: decodeOperationPage },
   "listening/recent-releases-empty": { status: 200, decode: decodeRecentReleases },
   "listening/recent-releases": { status: 200, decode: decodeRecentReleases },
-  "listening/play-recorded": { status: 201, decode: decodeRecordedPlay },
   "listening/plays-cleared": { status: 200, decode: decodePlaysCleared },
   "listening/history-tracks": { status: 200, decode: decodeHistoryTracks },
   "listening/history-tracks-missing": { status: 200, decode: decodeHistoryTracks },
@@ -1330,13 +1320,7 @@ const errorContracts: Record<string, { status: number; code: string; details?: u
   "errors/backup-restore-restore-pending": { status: 409, code: "restore_pending" },
   "errors/backup-restore-unauthorized": { status: 401, code: "unauthorized" },
   "errors/backup-restore-upload-incomplete": { status: 409, code: "upload_incomplete" },
-  "errors/root-disabled": { status: 409, code: "root_disabled" },
-  "errors/not-directly-playable": { status: 409, code: "not_directly_playable" },
-  "errors/source-unavailable": { status: 409, code: "source_unavailable" },
-  "errors/source-changed": { status: 409, code: "source_changed" },
   "errors/not-found-track": { status: 404, code: "not_found" },
-  "errors/play-too-short": { status: 400, code: "play_too_short" },
-  "errors/range-not-satisfiable": { status: 416, code: "range_not_satisfiable" },
   "errors/unauthorized": { status: 401, code: "unauthorized" },
   "errors/forbidden": { status: 403, code: "forbidden" },
   "errors/origin-forbidden": { status: 403, code: "origin_forbidden" },
@@ -1475,7 +1459,6 @@ const eventContracts: Record<string, { event: string; preservesWireShape: boolea
   "playback-zones/events/zone-next-stream": { event: "zone", preservesWireShape: false },
   "playback-zones/events/zone-no-stream-format": { event: "zone", preservesWireShape: false },
   "playback-zones/events/zone-play-recorded": { event: "zone", preservesWireShape: false },
-  "playback-zones/events/zone-queue-restored": { event: "zone", preservesWireShape: false },
   "playback-zones/events/zone-signal": { event: "zone", preservesWireShape: false },
   "playback-zones/events/zone-signal-dsd": { event: "zone", preservesWireShape: false },
   "playback-zones/events/zone-track-failed": { event: "zone", preservesWireShape: false },
@@ -1486,7 +1469,6 @@ const eventContracts: Record<string, { event: string; preservesWireShape: boolea
 type RequestContract = { encode?: () => Promise<unknown> };
 
 // zones/api.ts 直接传协议 DTO，没有独立编码器的请求只登记；不将网络方法当编码器。
-// import 通过既有迁移入口生成请求体；import-unchanged 的空队列不会由前端发送，也只登记。
 const requestContracts: Record<string, RequestContract> = {
   "dsp/requests/opra-not-found": {},
   "dsp/requests/opra-product": {},
@@ -1553,30 +1535,6 @@ const requestContracts: Record<string, RequestContract> = {
   "playback-zones/requests/events": {},
   "playback-zones/requests/fault-autoplay-blocked": {},
   "playback-zones/requests/fault-stream-lost": {},
-  "playback-zones/requests/import-unchanged": {},
-  "playback-zones/requests/import": {
-    encode: async () => {
-      const userId = "00000000-0000-4000-8000-000000000003";
-      const storage = memoryStorage({
-        [queueStorageKey(userId)]: JSON.stringify({
-          version: 1,
-          entries: [{
-            entryId: "legacy-1",
-            trackId: "00000000-0000-4000-8000-000000000001",
-            releaseId: "00000000-0000-4000-8000-000000000004",
-            groupId: "00000000-0000-4000-8000-000000000005",
-          }],
-          currentEntryId: "legacy-1",
-          mode: "sequential",
-          positionSeconds: 2,
-          history: [],
-        }),
-      });
-      let body: unknown;
-      await importLegacyQueue(storage, userId, async (command) => { body = command; });
-      return body;
-    },
-  },
   "playback-zones/requests/move-entry": {},
   "playback-zones/requests/next-stream-playing": {},
   "playback-zones/requests/next": {},

@@ -19,7 +19,11 @@ const testFailureText: Record<ProxyTestCode, string> = {
   get timeout() { return messagesFor(networkMessages).timeout; },
 };
 
-const saveFailures = { get version_conflict() { return messagesFor(networkMessages).versionConflict; } } as const;
+const saveFailures = {
+  get version_conflict() { return messagesFor(networkMessages).versionConflict; },
+  get proxy_password_required() { return messagesFor(networkMessages).passwordRequired; },
+} as const;
+const testFailures = { get proxy_password_required() { return messagesFor(networkMessages).passwordRequired; } } as const;
 
 /** 端口输入：只接受 1–65535 的整数；空串与其它输入都算没填。 */
 function parsePort(text: string): number | null {
@@ -42,7 +46,8 @@ export function ProxySettings() {
 /**
  * 草稿表单：保存成功后按接口返回的设置重置草稿（保留“已保存”状态）；保存带读到时的 version，别处改过得到 409。
  * 密码与模型密钥一样只在组件 state 里，提交或测试时放进 ref，不进 mutation 的 variables；已保存的只显示“已保存”。
- * 测试按当前草稿发起，不必先保存；没改过密码时后端用已存的。
+ * 测试按当前草稿发起，不必先保存；没改过密码时后端用已存的。已存密码只跟着原来的类型、地址与用户名：这几项改了就要重新输入密码，
+ * 输入框直接展开并说明，没输入前不能保存或测试（后端同样拒绝，得 proxy_password_required）。
  */
 function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
   const m = useMessages(networkMessages);
@@ -61,7 +66,11 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
   const [clearPassword, setClearPassword] = useState(false);
 
   const port = parsePort(portText);
-  const typedPassword = replacingPassword ? password : "";
+  const endpointChanged = scheme !== settings.scheme || host.trim() !== settings.host || port !== settings.port || username.trim() !== settings.username;
+  // 已存的密码不能带到改过的类型、地址或用户名上：输入框直接展开。
+  const passwordInput = replacingPassword || (settings.password_set && endpointChanged && !clearPassword);
+  const typedPassword = passwordInput ? password : "";
+  const needsPassword = enabled && settings.password_set && endpointChanged && !clearPassword && typedPassword === "";
   const passwordChanged = clearPassword || typedPassword !== "";
   const changed =
     enabled !== settings.enabled ||
@@ -72,7 +81,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
     passwordChanged;
   const addressComplete = host.trim() !== "" && port !== null;
   const portError = portText.trim() !== "" && port === null ? m.portInvalid : null;
-  const savable = changed && (!enabled || addressComplete) && portError === null;
+  const savable = changed && (!enabled || addressComplete) && portError === null && !needsPassword;
   const busy = save.isPending || test.isPending;
 
   // 草稿变了，上一次测试和保存的结果就不再对应现在看到的设置。
@@ -104,7 +113,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
     );
   };
   const runTest = () => {
-    if (!addressComplete || busy) return;
+    if (!addressComplete || needsPassword || busy) return;
     save.reset();
     testSecret.current = typedPassword !== "" ? typedPassword : null;
     test.mutate(draft());
@@ -168,9 +177,9 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
               />
             )}
           </SettingRow>
-          <SettingRow label={m.password} nested plainLabel={!replacingPassword}>
-            {({ controlId }) =>
-              replacingPassword ? (
+          <SettingRow label={m.password} nested plainLabel={!passwordInput} description={needsPassword ? m.passwordRequired : undefined}>
+            {({ controlId, descriptionId }) =>
+              passwordInput ? (
                 <div className={styles.inline}>
                   <input
                     id={controlId}
@@ -178,11 +187,13 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
                     className={styles.input}
                     type="password"
                     autoComplete="new-password"
+                    aria-invalid={needsPassword ? true : undefined}
+                    aria-describedby={descriptionId}
                     value={password}
                     disabled={busy}
                     onChange={(event) => edit(() => setPassword(event.target.value))}
                   />
-                  {settings.password_set ? (
+                  {settings.password_set && !endpointChanged ? (
                     <Button
                       disabled={busy}
                       onClick={() =>
@@ -224,7 +235,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
           {save.isPending ? m.saving : m.save}
         </Button>
         {enabled ? (
-          <Button variant="icon" icon={<PlugZap size={16} aria-hidden="true" />} label={m.testConnection} tooltip={m.testTooltip} busy={test.isPending} disabled={!addressComplete || (busy && !test.isPending)} onClick={runTest} />
+          <Button variant="icon" icon={<PlugZap size={16} aria-hidden="true" />} label={m.testConnection} tooltip={m.testTooltip} busy={test.isPending} disabled={!addressComplete || needsPassword || (busy && !test.isPending)} onClick={runTest} />
         ) : null}
         <TestResult test={test} />
       </form>
@@ -235,7 +246,7 @@ function ProxyForm({ settings }: { settings: ProxySettingsDTO }) {
 function TestResult({ test }: { test: ReturnType<typeof useTestProxy> }) {
   const m = useMessages(networkMessages);
   if (test.isPending) return <span className={styles.muted} role="status">{m.testing}</span>;
-  if (test.isError) return <FailureNotice error={test.error} context="write" title={m.testFailed} />;
+  if (test.isError) return <FailureNotice error={test.error} context="write" messages={testFailures} title={m.testFailed} />;
   if (!test.isSuccess) return null;
   const result = test.data.data;
   if (result.ok)

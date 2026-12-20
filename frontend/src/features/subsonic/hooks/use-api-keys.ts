@@ -41,3 +41,10 @@ export function useRevokeSubsonicApiKey() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: subsonicKeys.apiKeys(generation) }),
   });
 }
+
+/** 改密之后服务端作废了这个账号的全部密钥：重读列表。 */
+export function useRefreshApiKeys(): () => void {
+  const queryClient = useQueryClient();
+  const { generation } = useViewerScope();
+  return () => void queryClient.invalidateQueries({ queryKey: subsonicKeys.apiKeys(generation) });
+}

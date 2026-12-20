@@ -471,7 +471,7 @@ describe("第三方客户端的设备", () => {
       fetchSnapshot: async () => ({ serverTime: Date.now(), devices: [server.device(), client], zones: [server.zone(), clientZone] }),
       sendZoneCommand: async (zoneId, command) => {
         sent.push({ zoneId, command: command.command });
-        return { serverTime: Date.now(), zone: clientZone, queueChange: null, targetZone: null, imported: null };
+        return { serverTime: Date.now(), zone: clientZone, queueChange: null, targetZone: null };
       },
     } } });
     controllers.push(controller);
@@ -481,5 +481,102 @@ describe("第三方客户端的设备", () => {
     controller.setZoneSettings(client.zoneId, { leveling: "off" });
     await waitFor(() => expect(sent).toEqual([{ zoneId: client.zoneId, command: "set_settings" }]));
     expect(controller.getSnapshot().zone?.zoneId).toBe(server.zone().zoneId);
+  });
+});
+
+describe("定位的排队与预览", () => {
+  /** 远端控制端：按命令名拦住发送，释放后才交给替身执行。 */
+  async function gatedController() {
+    const server = fakeZoneServer();
+    const gates = new Map<string, ReturnType<typeof deferred<void>>>();
+    const sendZoneCommand: typeof server.api.sendZoneCommand = async (zoneId, command) => {
+      await gates.get(command.command)?.promise;
+      return server.api.sendZoneCommand(zoneId, command);
+    };
+    const { controller } = testPlayerController(server, { deps: { api: { ...server.api, sendZoneCommand } } });
+    controllers.push(controller);
+    controller.attach();
+    await waitFor(() => expect(controller.getSnapshot().restoring).toBe(false));
+    controller.playTracks([playerTrack("一", { durationSeconds: 120 }), playerTrack("二", { durationSeconds: 120 })]);
+    await waitFor(() => expect(controller.getProgress().seekable).toBe(true));
+    const gate = (name: string) => {
+      const gateOf = deferred<void>();
+      gates.set(name, gateOf);
+      return () => {
+        gates.delete(name);
+        gateOf.resolve();
+      };
+    };
+    const seeks = () => server.commands.filter((command) => command.command === "seek");
+    return { server, controller, gate, seeks };
+  }
+
+  it("排在别的命令后面的多次定位只发最后一条；排队期间进度停在最新目标，前面命令的结果到达也不回跳", async () => {
+    const { server, controller, gate, seeks } = await gatedController();
+    const releasePause = gate("pause");
+    const releaseSeek = gate("seek");
+    controller.pause();
+    controller.seek(10);
+    controller.seek(20);
+    controller.seek(30);
+    expect(controller.getProgress().positionSeconds).toBe(30);
+
+    const revision = controller.getSnapshot().zone?.revision;
+    releasePause();
+    await waitFor(() => expect(controller.getSnapshot().zone?.revision).not.toBe(revision));
+    expect(controller.getSnapshot().zone?.status).toBe("paused");
+    // 暂停的结果带来了新版本，但定位还没发出：滑块仍在 30 秒。
+    expect(controller.getProgress().positionSeconds).toBe(30);
+
+    releaseSeek();
+    await waitFor(() => expect(seeks()).toHaveLength(1));
+    expect(seeks()).toEqual([{ command: "seek", position_seconds: 30 }]);
+    await waitFor(() => expect(server.zone().position.seconds).toBe(30));
+    expect(controller.getProgress().positionSeconds).toBe(30);
+    // 后面的命令照常发出，不被丢弃的定位挡住。
+    controller.play();
+    await waitFor(() => expect(server.commands.at(-1)).toEqual({ command: "play" }));
+    expect(seeks()).toHaveLength(1);
+  });
+
+  it("预览不发命令，只移动进度；提交时按预览位置定位一次，越界的值夹到时长内", async () => {
+    const { controller, seeks } = await gatedController();
+    controller.previewSeek(40);
+    controller.previewSeek(500);
+    expect(controller.getProgress().positionSeconds).toBe(120);
+    controller.previewSeek(-3);
+    expect(controller.getProgress().positionSeconds).toBe(0);
+    controller.previewSeek(45);
+    expect(controller.getProgress().positionSeconds).toBe(45);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seeks()).toHaveLength(0);
+
+    controller.commitSeek();
+    await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 45 }]));
+    // 已经提交过的预览不会再发第二次。
+    controller.commitSeek();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seeks()).toHaveLength(1);
+  });
+
+  it("预览期间换了曲目：提交时放弃，不定位到新曲目上", async () => {
+    const { controller, seeks } = await gatedController();
+    const first = controller.getSnapshot().current?.entryId;
+    controller.previewSeek(50);
+    controller.next();
+    await waitFor(() => expect(controller.getSnapshot().current?.entryId).not.toBe(first));
+    expect(controller.getProgress().positionSeconds).toBe(0);
+    controller.commitSeek();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seeks()).toHaveLength(0);
+  });
+
+  it("定位失败时进度回到实际位置，不停在没生效的目标上", async () => {
+    const { server, controller, seeks } = await gatedController();
+    server.failNext(409, "zone_conflict");
+    controller.seek(70);
+    expect(controller.getProgress().positionSeconds).toBe(70);
+    await waitFor(() => expect(seeks()).toHaveLength(1));
+    await waitFor(() => expect(controller.getProgress().positionSeconds).toBe(0));
   });
 });

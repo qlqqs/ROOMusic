@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useId, useState } from "react";
 import { Button, DialogBody, DialogHeader, ModalDialog, QueryFailure, TextField } from "../../../shared/ui";
+import { safeUrl } from "../../../shared/ui/media-text";
 import opraLogo from "../../../assets/opra/opra-logo.png";
 import type { PeqDocument } from "./document";
 import { useOpraProduct, useOpraSearch } from "./hooks";
@@ -34,16 +35,19 @@ function ProductEqs({ productId, onBack, onApply }: { productId: string; onBack:
       </div>
       {product.isError ? <QueryFailure query={product} /> : null}
       <ul className={styles.list}>
-        {product.data?.eqs.map((eq) => (
+        {product.data?.eqs.map((eq) => {
+          const link = safeUrl(eq.link);
+          return (
           <li key={eq.eqId} className={styles.eq}>
             <div className={styles.eqText}>
               <strong className={styles.author}>{eq.author}</strong>
               {eq.details === "" ? null : <span className={styles.meta}>{eq.details}</span>}
-              {eq.link === "" ? null : <a className={styles.meta} href={eq.link} target="_blank" rel="noreferrer">{m.source}</a>}
+              {link === null ? null : <a className={styles.meta} href={link} target="_blank" rel="noreferrer">{m.source}</a>}
             </div>
             <Button variant="primary" onClick={() => onApply(eq.peq)}>{m.apply}</Button>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </div>
   );

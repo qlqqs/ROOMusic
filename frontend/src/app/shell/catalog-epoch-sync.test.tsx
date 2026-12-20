@@ -72,10 +72,6 @@ describe("外壳目录状态自动同步", () => {
       } };
       return jsonResponse(200, params.get("type") === "artists" ? searchArtistPage(options) : params.get("type") === "albums" ? searchAlbumPage(options) : searchTrackPage(options));
     });
-    api.on("GET", /\/tracks\/[^/]+\/playback$/, (request) => {
-      const id = request.path.split("/").at(-2);
-      return jsonResponse(200, { track_id: id, representation: { kind: "original", url: `/api/v1/tracks/${id}/audio`, mime_type: "audio/flac", codecs: null, size_bytes: 100 } });
-    });
     const { history } = renderApp({ path: "/search?q=爱&albums_page=2&tracks_page=3" });
     await tick(100);
     const play = screen.getByRole("button", { name: /^播放 / });

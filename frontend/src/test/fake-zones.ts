@@ -5,7 +5,6 @@ import { ApiError } from "../shared/api";
 import { MAX_QUEUE_ENTRIES, type PlayerTrack, type QueueEntry } from "../features/player/engine/queue";
 import type { ClaimBody, ReportBody, ZoneCommand } from "../features/player/zones/api";
 import { PlayerController, type PlayerControllerDeps, type ZoneApi } from "../features/player/zones/controller";
-import type { CommandResult } from "../features/player/zones/decoders";
 import type { Device, PlaybackSettings, Zone, ZoneStream } from "../features/player/zones/model";
 import { FakeAudio } from "./fake-audio";
 import { memoryStorage } from "./memory-storage";
@@ -54,7 +53,6 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
   let failure: { status: number; code: string } | null = null;
   let after: Partial<Zone> | null = null;
   let entries: QueueEntry[] = [];
-  let imported = false;
   let device: Device = { deviceId: DEVICE_ID, zoneId: ZONE_ID, name: "测试设备", kind: "browser", online: false, lastSeenAt: Date.now(), volume: 1, muted: false, volumeControllable: true, groupProtocols: [], outputSessionId: null, lan: null, group: null, syncDelayMs: null };
   let zone: Zone = {
     zoneId: ZONE_ID, deviceId: DEVICE_ID, revision: 1, queueRevision: 0, queueLength: 0, mode: "sequential", settings: defaultSettings,
@@ -94,7 +92,7 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
   const idle = () => ({ current: null, intent: "pause" as const, status: "idle" as const, stream: null, pausedAt: Date.now(), position: { seconds: 0, at: Date.now(), durationSeconds: null, seekable: false } });
   const full = (count: number) => entries.length + count > MAX_QUEUE_ENTRIES;
 
-  const execute = (command: ZoneCommand): Pick<CommandResult, "imported"> & { queueChanged: boolean } => {
+  const execute = (command: ZoneCommand): boolean => {
     switch (command.command) {
       case "play_tracks": {
         entries = newEntries(command.track_ids);
@@ -105,7 +103,7 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
           commit({}, true);
           start(first, 0);
         }
-        return { queueChanged: true, imported: null };
+        return true;
       }
       case "play_next":
       case "enqueue": {
@@ -115,16 +113,16 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
         entries = [...entries.slice(0, at), ...added, ...entries.slice(at)];
         const current = zone.current ?? added[0] ?? null;
         commit(zone.current === null ? { current, status: "paused", position: { seconds: 0, at: Date.now(), durationSeconds: current?.track.durationSeconds ?? null, seekable: current?.track.durationSeconds != null } } : {}, true);
-        return { queueChanged: true, imported: null };
+        return true;
       }
       case "play_entry": {
         const entry = entries[index(command.entry_id)];
         if (entry !== undefined) start(entry, entry.entryId === zone.current?.entryId ? zone.position.seconds : 0);
-        return { queueChanged: false, imported: null };
+        return false;
       }
       case "remove_entry": {
         const at = index(command.entry_id);
-        if (at < 0) return { queueChanged: false, imported: null };
+        if (at < 0) return false;
         const removedCurrent = zone.current?.entryId === command.entry_id;
         entries = entries.filter((entry) => entry.entryId !== command.entry_id);
         const successor = entries[at] ?? null;
@@ -134,66 +132,57 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
           commit({}, true);
           start(successor, 0);
         } else commit({ current: successor, stream: null, position: { seconds: 0, at: Date.now(), durationSeconds: successor.track.durationSeconds, seekable: successor.track.durationSeconds !== null } }, true);
-        return { queueChanged: true, imported: null };
+        return true;
       }
       case "move_entry": {
         const at = index(command.entry_id);
         const moving = entries[at];
-        if (moving === undefined || command.to_index >= entries.length || command.to_index === at) return { queueChanged: false, imported: null };
+        if (moving === undefined || command.to_index >= entries.length || command.to_index === at) return false;
         entries = entries.filter((_, position) => position !== at);
         entries.splice(command.to_index, 0, moving);
         commit({}, true);
-        return { queueChanged: true, imported: null };
+        return true;
       }
       case "clear_queue":
         entries = [];
         commit({ ...idle(), failures: {} }, true);
-        return { queueChanged: true, imported: null };
+        return true;
       case "set_mode":
         commit({ mode: command.mode }, false);
-        return { queueChanged: false, imported: null };
+        return false;
       case "play": {
         const entry = zone.current ?? entries[0];
         if (entry !== undefined) start(entry, zone.current === null ? 0 : zone.position.seconds);
-        return { queueChanged: false, imported: null };
+        return false;
       }
       case "pause":
         commit(pause(), false);
-        return { queueChanged: false, imported: null };
+        return false;
       case "stop":
         commit({ ...pause(0), stream: null }, false);
-        return { queueChanged: false, imported: null };
+        return false;
       case "next":
       case "previous": {
         const at = index(zone.current?.entryId ?? null);
         const step = command.command === "next" ? 1 : -1;
         const target = entries[at + step] ?? (zone.mode === "repeat_all" ? entries[step === 1 ? 0 : entries.length - 1] : command.command === "previous" ? zone.current : undefined);
         if (target !== undefined && target !== null) start(target, 0);
-        return { queueChanged: false, imported: null };
+        return false;
       }
       case "seek":
         commit({ position: { ...zone.position, seconds: command.position_seconds, at: Date.now() }, stream: zone.current === null || zone.stream === null ? zone.stream : streamOf(zone.current, command.position_seconds) }, false);
-        return { queueChanged: false, imported: null };
+        return false;
       case "set_settings": {
         const patch = command.settings;
         commit({ settings: { ...zone.settings, ...(patch.leveling === undefined ? {} : { leveling: patch.leveling }), ...(patch.gapless === undefined ? {} : { gapless: patch.gapless }), ...(patch.crossfade === undefined ? {} : { crossfade: patch.crossfade }), ...(patch.crossfade_seconds === undefined ? {} : { crossfadeSeconds: patch.crossfade_seconds }), ...(patch.quality === undefined ? {} : { quality: patch.quality }), ...(patch.headroom === undefined ? {} : { headroom: { enabled: patch.headroom.enabled, db: patch.headroom.db, clipIndicator: patch.headroom.clip_indicator } }), ...(patch.sample_rate === undefined ? {} : { sampleRate: { strategy: patch.sample_rate.strategy, customRate: patch.sample_rate.custom_rate, filter: patch.sample_rate.filter } }), ...(patch.downmix === undefined ? {} : { downmix: { enabled: patch.downmix.enabled } }), ...(patch.peq === undefined ? {} : { peq: peqDocumentDecoder(patch.peq, "$.peq") }), ...(patch.convolution === undefined ? {} : { convolution: { enabled: patch.convolution.enabled, irId: patch.convolution.ir_id, beforePeq: patch.convolution.before_peq } }), ...(patch.autoplay === undefined ? {} : { autoplay: patch.autoplay }) } }, false);
-        return { queueChanged: false, imported: null };
+        return false;
       }
       case "retry": {
         if (zone.fault?.kind === "transient" && zone.current !== null) start(zone.current, zone.position.seconds);
-        return { queueChanged: false, imported: null };
+        return false;
       }
       case "transfer":
         throw new ApiError({ kind: "http", status: 400, code: "invalid_input", message: "替身只有一个播放区", requestId: "fake" });
-      case "import": {
-        if (imported || entries.length > 0) return { queueChanged: false, imported: false };
-        imported = true;
-        const mapped = command.entries.map((entry) => ({ old: entry.entry_id, entry: newEntries([entry.track_id])[0] }));
-        entries = mapped.flatMap(({ entry }) => (entry === undefined ? [] : [entry]));
-        const current = mapped.find(({ old }) => old === command.current_entry_id)?.entry ?? entries[0] ?? null;
-        commit({ current, mode: command.mode, status: current === null ? "idle" : "paused", position: { seconds: command.position_seconds, at: Date.now(), durationSeconds: current?.track.durationSeconds ?? null, seekable: current?.track.durationSeconds != null }, event: { seq: zone.revision + 1, kind: "queue_restored", restored: entries.length, dropped: 0 } }, true);
-        return { queueChanged: true, imported: true };
-      }
     }
   };
 
@@ -208,12 +197,12 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
         failure = null;
         throw new ApiError({ kind: "http", status, code, message: code, requestId: "fake" });
       }
-      const { queueChanged, imported: result } = execute(command);
+      const queueChanged = execute(command);
       if (after !== null) {
         commit(after, false);
         after = null;
       }
-      return { serverTime: Date.now(), zone, queueChange: queueChanged ? { queueRevision: zone.queueRevision, kind: "replace", entries } : null, targetZone: null, imported: result };
+      return { serverTime: Date.now(), zone, queueChange: queueChanged ? { queueRevision: zone.queueRevision, kind: "replace", entries } : null, targetZone: null };
     },
     putDeviceVolume: async (_deviceId, volume, muted) => {
       device = { ...device, volume, muted };
@@ -295,7 +284,6 @@ export function testPlayerController(server: FakeZoneServer, options: { audio?: 
     userId: "00000000-0000-4000-8000-000000000003",
     api: server.api,
     localStorage: memoryStorage({ "roomusic:playback-device:v1:00000000-0000-4000-8000-000000000003": JSON.stringify({ version: 1, deviceId: DEVICE_ID }) }),
-    sessionStorage: null,
     locks: null,
     createAudio: options.audio === true ? () => {
       const audio = new FakeAudio();

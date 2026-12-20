@@ -230,3 +230,60 @@ it.each(["行内", "来源浮层"])("从%s标记有误时提交正在显示的�
   await user.click(scope.getByRole("button", { name: labels.wrong }));
   expect(admin.reject).toHaveBeenCalledExactlyOnceWith("en");
 });
+
+const discardDialog = () => screen.queryByRole("dialog", { name: "放弃未保存的修改？" });
+const editor = () => screen.queryByRole("region", { name: labels.editRegion });
+
+it.each(["Esc", "取消按钮"] as const)("没有修改时按 %s 直接关闭，不弹确认", async (how) => {
+  const { user, admin, open } = setup();
+  admin.load.mockResolvedValue(english.text);
+  await open();
+  // 改了又改回原样也算没有修改。
+  await user.type(field(), "x");
+  await user.type(field(), "{Backspace}");
+  if (how === "Esc") await user.type(field(), "{Escape}");
+  else await user.click(within(editor() as HTMLElement).getByRole("button", { name: labels.cancel }));
+  expect(discardDialog()).toBeNull();
+  expect(editor()).toBeNull();
+});
+
+it.each(["Esc", "取消按钮"] as const)("有未保存的修改时按 %s 先确认：取消后保留草稿，确认后丢弃并关闭", async (how) => {
+  const { user, admin, open } = setup();
+  await open();
+  await user.clear(field());
+  await user.type(field(), "没保存的草稿");
+  const close = async () => {
+    if (how === "Esc") await user.type(field(), "{Escape}");
+    else await user.click(within(editor() as HTMLElement).getByRole("button", { name: labels.cancel }));
+  };
+
+  await close();
+  const dialog = discardDialog();
+  if (dialog === null) throw new Error("没有弹出确认");
+  expect(within(dialog).getByText("你的修改还没有保存，关闭编辑框后会丢失。")).toBeTruthy();
+  expect(editor()).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "取消" }));
+  expect(discardDialog()).toBeNull();
+  expect(editor()).toBeTruthy();
+  expect(field().value).toBe("没保存的草稿");
+
+  await close();
+  await user.click(within(discardDialog() as HTMLElement).getByRole("button", { name: "放弃修改" }));
+  expect(editor()).toBeNull();
+  expect(admin.save).not.toHaveBeenCalled();
+  await open();
+  expect(field().value).toBe(artistBio.text);
+});
+
+it("只有另一种语言有未保存的修改时，关闭也要确认", async () => {
+  const { user, admin, open } = setup();
+  admin.load.mockResolvedValue(english.text);
+  await open();
+  await user.click(radio("English"));
+  await user.type(field(), " more");
+  await user.click(radio("中文"));
+  expect(radio("English（有未保存的修改）")).toBeTruthy();
+  await user.type(field(), "{Escape}");
+  expect(discardDialog()).toBeTruthy();
+  expect(editor()).toBeTruthy();
+});

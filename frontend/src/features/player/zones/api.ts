@@ -60,15 +60,7 @@ export type ZoneCommand =
   | { command: "seek"; position_seconds: number }
   | { command: "set_settings"; settings: SettingsPatch }
   | { command: "retry" }
-  | { command: "transfer"; target_zone_id: string }
-  | {
-      command: "import";
-      entries: readonly { entry_id: string; track_id: string }[];
-      current_entry_id: string | null;
-      mode: PlayMode;
-      position_seconds: number;
-      history: readonly string[];
-    };
+  | { command: "transfer"; target_zone_id: string };
 
 export function fetchSnapshot(signal?: AbortSignal): Promise<ApiResponse<Snapshot>> {
   return apiRequest({ method: "GET", path: BASE, signal }, decodeSnapshot);

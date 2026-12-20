@@ -1,6 +1,7 @@
 import { BookmarkCheck, ClipboardPaste, Headphones, Plus, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button, DialogBody, DialogHeader, ModalDialog } from "../../../shared/ui";
+import { safeUrl } from "../../../shared/ui/media-text";
 import { useSettingsTarget } from "../components/settings-target";
 import { bandHasGain, bandHasSlope, newBand, PEQ_MAX_BANDS, type PeqBand, type PeqBandType, peqBandTypes, type PeqChannels, type PeqDocument, peqLimits, peqSlopes, samePeq, sourceLabel, withType } from "./document";
 import { usePeqResponse } from "./hooks";
@@ -145,15 +146,16 @@ function PeqEditorBody({ titleId, onClose }: { titleId: string; onClose: () => v
     setPanel(null);
   };
   const label = sourceLabel(draft.source);
+  const opraLink = draft.source?.kind === "opra" ? safeUrl(draft.source.link) : null;
   return (
     <>
       <DialogHeader
         titleId={titleId}
         title={m.peq}
         description={
-          label === null ? undefined : draft.source?.kind === "opra" && draft.source.link !== "" ? (
+          label === null ? undefined : draft.source?.kind === "opra" && opraLink !== null ? (
             <>
-              {draft.source.product} · <a href={draft.source.link} target="_blank" rel="noreferrer">{draft.source.author}</a>
+              {draft.source.product} · <a href={opraLink} target="_blank" rel="noreferrer">{draft.source.author}</a>
             </>
           ) : (
             label

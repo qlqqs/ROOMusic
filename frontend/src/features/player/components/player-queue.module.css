@@ -98,6 +98,12 @@
   padding: 0;
   list-style: none;
 }
+/* 分段渲染的“再显示”：居中一个小按钮，上下与行留同样的间距。 */
+.more {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--space-2);
+}
 
 /* 行：把手 | 封面与文字（整块是“播放此项”按钮）| 时长 | 移除与更多。 */
 .row {

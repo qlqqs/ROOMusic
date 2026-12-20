@@ -14,7 +14,6 @@ import { isUsableTarget, readControlTarget, writeControlTarget, controlTargetSto
 import type { ClaimResult, CommandResult, DeviceResult, GroupVolumeResult, RegisterResult, ReportResult, StreamEvent } from "./decoders";
 import { deviceStorageKey, readDeviceId, registerBodyOf, withRegistrationLock, writeDeviceId, type LockManagerLike } from "./device";
 import { EventStream, type EventStreamDeps } from "./event-stream";
-import { importLegacyQueue } from "./legacy-import";
 import { requestOutputLock } from "./output-lock";
 import { CLIENT_DEVICE_KIND, type CommandRejection, type Device, type PlaybackFailureReason, type PlaybackSettings, type PlayerEvent, type PlayerFault, type PlayerStatus, type Snapshot, type Zone, type ZoneQueue } from "./model";
 import { ThrottledWrites } from "./throttled-writes";
@@ -98,7 +97,6 @@ export type PlayerControllerDeps = {
   userId: string;
   api: ZoneApi;
   localStorage: StorageLike | null;
-  sessionStorage: StorageLike | null;
   locks: LockManagerLike | null;
   /** 新建音频元素；没有（不能出声的环境）时本标签页只做控制端。 */
   createAudio: (() => AudioLike) | null;
@@ -119,6 +117,12 @@ const TARGET_RECHECK_MS = 60_000;
 
 export const defaultSettings: PlaybackSettings = { leveling: "auto", gapless: true, crossfade: false, crossfadeSeconds: 5, quality: "lossless", headroom: { enabled: false, db: -3, clipIndicator: false }, sampleRate: { strategy: "none", customRate: null, filter: "linear_precise" }, downmix: { enabled: true }, peq: defaultPeq, convolution: { enabled: false, irId: null, beforePeq: false }, autoplay: true };
 const idleProgress: PlayerProgress = { positionSeconds: 0, durationSeconds: null, seekable: false };
+
+/** 定位目标：不小于 0，已知时长时不超过时长。 */
+function seekTarget(zone: Zone, seconds: number): number {
+  const duration = zone.position.durationSeconds;
+  return Math.max(0, duration === null ? seconds : Math.min(seconds, duration));
+}
 
 function settingsPatchOf(patch: Partial<PlaybackSettings>): SettingsPatch {
   const out: SettingsPatch = {};
@@ -165,8 +169,14 @@ export class PlayerController {
   private snapshot: PlayerSnapshot;
   private progress: PlayerProgress = idleProgress;
   private progressTimer: ReturnType<typeof setInterval> | null = null;
-  /** 拖动的目标位置：revision 是拖动时的状态版本，streamSeq 是那时本机输出端正在放的流（本机不出声时为 null）。 */
-  private seekOverride: { zoneId: string; revision: number; seconds: number; streamSeq: number | null } | null = null;
+  /** 拖动中的位置：进度先显示它，松手（commitSeek）才发命令。换了当前条目就作废。 */
+  private seekPreview: { zoneId: string; entryId: string; seconds: number } | null = null;
+  /**
+   * 定位的目标位置：revision 是命令发出时的状态版本（还在排队时为 null），streamSeq 是定位时本机输出端正在放的流（本机不出声时为 null）。
+   * seekTicket 每次定位加一，排队里被后来者盖过的定位不再发出。
+   */
+  private seekOverride: { zoneId: string; revision: number | null; seconds: number; streamSeq: number | null } | null = null;
+  private seekTicket = 0;
   /** 设备音量（按设备 ID）与组音量（按主设备的播放区 ID）的节流写入。 */
   private readonly deviceVolumes: ThrottledWrites<{ volume: number; muted: boolean }>;
   private readonly groupVolumes: ThrottledWrites<number>;
@@ -292,7 +302,6 @@ export class PlayerController {
         this.ready = true;
         this.resolveReady(this.controlledZoneId());
         this.rebuild();
-        if (reason === "attach") void importLegacyQueue(this.deps.sessionStorage, this.deps.userId, (command) => this.send(command));
         this.requestOutput(deviceId, signal);
         return;
       } catch (error) {
@@ -580,15 +589,51 @@ export class PlayerController {
     void this.send({ command: "previous" });
   }
 
-  /** 定位到 seconds（秒）；进度条先显示目标位置，等服务端的新状态。 */
+  /** 定位到 seconds（秒）；进度条先显示目标位置，等服务端的新状态。还没发出的定位只发最后一条。 */
   seek(seconds: number): void {
     const zone = this.snapshot.zone;
-    if (this.lifecycle === "ended" || zone === null || !Number.isFinite(seconds) || !this.progress.seekable) return;
-    const duration = zone.position.durationSeconds;
-    const target = Math.max(0, duration === null ? seconds : Math.min(seconds, duration));
-    this.seekOverride = { zoneId: zone.zoneId, revision: zone.revision, seconds: target, streamSeq: this.snapshot.isLocal ? (this.output?.trackPosition()?.streamSeq ?? null) : null };
+    this.seekPreview = null;
+    if (this.lifecycle === "ended" || zone === null || !Number.isFinite(seconds) || !this.progress.seekable) {
+      this.updateProgress();
+      return;
+    }
+    const target = seekTarget(zone, seconds);
+    const ticket = ++this.seekTicket;
+    this.seekOverride = { zoneId: zone.zoneId, revision: null, seconds: target, streamSeq: this.snapshot.isLocal ? (this.output?.trackPosition()?.streamSeq ?? null) : null };
     this.updateProgress();
-    void this.send({ command: "seek", position_seconds: target });
+    const sent = this.send({ command: "seek", position_seconds: target }, (zoneId) => {
+      if (ticket !== this.seekTicket) return false;
+      const override = this.seekOverride;
+      if (override !== null) this.seekOverride = { ...override, revision: this.store.zone(zoneId)?.revision ?? null };
+      return true;
+    });
+    // 定位失败时进度条回到实际位置，不停在没生效的目标上。
+    sent.catch(() => {
+      if (ticket !== this.seekTicket || this.isEnded()) return;
+      this.seekOverride = null;
+      this.updateProgress();
+    });
+  }
+
+  /** 拖动或按住方向键时：进度条与波形先显示 seconds，不发命令。 */
+  previewSeek(seconds: number): void {
+    const zone = this.snapshot.zone;
+    if (this.lifecycle === "ended" || zone === null || zone.current === null || !Number.isFinite(seconds) || !this.progress.seekable) return;
+    this.seekPreview = { zoneId: zone.zoneId, entryId: zone.current.entryId, seconds: seekTarget(zone, seconds) };
+    this.updateProgress();
+  }
+
+  /** 松手或松开方向键：定位到预览的位置。预览期间换了曲目就放弃。 */
+  commitSeek(): void {
+    const preview = this.seekPreview;
+    if (preview === null) return;
+    const zone = this.snapshot.zone;
+    if (zone === null || zone.zoneId !== preview.zoneId || zone.current?.entryId !== preview.entryId) {
+      this.seekPreview = null;
+      this.updateProgress();
+      return;
+    }
+    this.seek(preview.seconds);
   }
 
   /** 暂时性故障（渲染器不可用或忙）之后重试：从停下的位置继续。 */
@@ -829,11 +874,11 @@ export class PlayerController {
     position: () => this.output?.trackPosition()?.seconds ?? 0,
   };
 
-  /** 发给正在控制的播放区；命令按顺序一条一条发，不自动重试。 */
-  private send(command: ZoneCommand): Promise<void> {
+  /** 发给正在控制的播放区；命令按顺序一条一条发，不自动重试。轮到发送时 prepare 返回 false 就不发。 */
+  private send(command: ZoneCommand, prepare?: (zoneId: string) => boolean): Promise<void> {
     const zoneId = this.controlledZoneId();
     if (this.lifecycle === "ended" || (this.ready && zoneId === undefined)) return Promise.resolve();
-    return this.enqueueCommand(zoneId, command);
+    return this.enqueueCommand(zoneId, command, true, prepare);
   }
 
   private sendTo(zoneId: string | undefined, command: ZoneCommand): Promise<void> {
@@ -841,11 +886,12 @@ export class PlayerController {
     return this.enqueueCommand(zoneId, command);
   }
 
-  private enqueueCommand(targetZoneId: string | undefined, command: ZoneCommand, noteRejection = true): Promise<void> {
+  private enqueueCommand(targetZoneId: string | undefined, command: ZoneCommand, noteRejection = true, prepare?: (zoneId: string) => boolean): Promise<void> {
     const run = this.chain.then(() => this.readyPromise).then(async (initialZoneId) => {
       // 启动时尚无目标的命令共用首次就绪的播放区。
       const zoneId = targetZoneId ?? initialZoneId;
       if (zoneId === undefined || this.lifecycle === "ended") return;
+      if (prepare !== undefined && !prepare(zoneId)) return;
       let result: CommandResult;
       try {
         result = await this.deps.api.sendZoneCommand(zoneId, command);
@@ -866,7 +912,7 @@ export class PlayerController {
       // 服务端状态可能已经从事件流到过、store 不再通知，提示要自己清掉。
       if (cleared) this.rebuild();
     });
-    // 命令失败不中断后面的命令；import 需要知道结果，所以返回的 promise 带着错误。
+    // 命令失败不中断后面的命令；transfer 与 seek 需要知道结果，所以返回的 promise 带着错误。
     this.chain = run.catch(() => undefined);
     return run;
   }
@@ -977,10 +1023,12 @@ export class PlayerController {
     const seekable = zone.position.seekable && duration !== null;
     const clamp = (seconds: number) => Math.max(0, duration === null ? seconds : Math.min(seconds, duration));
     const local = this.snapshot.isLocal ? this.output?.trackPosition() : null;
-    // 拖动之后先显示目标位置：远端直到服务端的新状态到达；本机出声时直到输出端换上新流（旧流的播放头还停在原处）。
+    const preview = this.seekPreview;
+    if (preview !== null && preview.zoneId === zone.zoneId && preview.entryId === zone.current.entryId) return { positionSeconds: preview.seconds, durationSeconds: duration, seekable };
+    // 定位之后先显示目标位置：命令还在排队时一直显示；发出后远端直到服务端的新状态到达，本机出声时直到输出端换上新流（旧流的播放头还停在原处）。
     const override = this.seekOverride;
     const pending = override !== null && override.zoneId === zone.zoneId
-      && (override.revision === zone.revision || (override.streamSeq !== null && local?.streamSeq === override.streamSeq));
+      && (override.revision === null || override.revision === zone.revision || (override.streamSeq !== null && local?.streamSeq === override.streamSeq));
     if (override !== null && pending) return { positionSeconds: override.seconds, durationSeconds: duration, seekable };
     this.seekOverride = null;
     if (local !== null && local !== undefined && local.entryId === zone.current.entryId) return { positionSeconds: clamp(local.seconds), durationSeconds: duration ?? local.durationSeconds, seekable };

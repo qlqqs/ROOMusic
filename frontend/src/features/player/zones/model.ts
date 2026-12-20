@@ -69,7 +69,6 @@ export type PlayerEvent =
   | { seq: number; kind: "transient_failure" }
   | { seq: number; kind: "autoplay_blocked" }
   | { seq: number; kind: "no_stream_format" }
-  | { seq: number; kind: "queue_restored"; restored: number; dropped: number }
   | { seq: number; kind: "play_recorded"; trackId: string };
 
 /** 渲染流里的一段曲目：从流内 streamStartSeconds 起是这首的 trackStartSeconds 秒。 */

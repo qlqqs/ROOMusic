@@ -2,6 +2,7 @@ import { onlineManager, QueryClient } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
 import { createBroadcastSessionChannel, createSessionController, syncAccountLocale, type SessionChannel, type SessionController } from "../features/auth";
 import { curationPrivateQueries } from "../features/curation";
+import { endUploadSession } from "../features/library";
 import { resetStewardState, stewardPrivateQueries } from "../features/steward";
 import { createConnectionMonitor, probeServer, setConnectionReporter, setSessionBoundary, shouldRetryQuery, windowOnline, type ConnectionMonitor } from "../shared/api";
 import { registerProbeSource, setDiagnosticsAuthenticated } from "../shared/diagnostics";
@@ -68,6 +69,7 @@ export function createAppRuntime(options: AppRuntimeOptions = {}): AppRuntime {
   const stopCacheSource = registerProbeSource("cache", () => queryCacheSnapshot(queryClient, privateQueries));
   const stopCleanup = session.onEnded(() => {
     resetStewardState();
+    endUploadSession();
     void queryClient.cancelQueries();
     queryClient.clear();
   });
