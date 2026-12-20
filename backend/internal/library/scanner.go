@@ -1086,15 +1086,11 @@ func candidateSourceDirectories(candidate ingest.OrganizedCandidate) []string {
 }
 
 func hasExplicitRipLogSignature(path string) (bool, error) {
-	file, err := os.Open(path)
+	file, err := openRegularPath(path)
 	if err != nil {
 		return false, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return false, err
-	}
 	header, err := io.ReadAll(io.LimitReader(file, maxRipLogHeaderBytes))
 	if err != nil {
 		return false, err
@@ -1224,7 +1220,7 @@ func (service *Service) selectArtwork(ctx context.Context, executor scanExecutor
 		}
 		if err == nil {
 			var data []byte
-			data, _, err = readFolderArtworkFile(filepath.Join(root.Path, filepath.FromSlash(item.RelativePath)), filepath.Base(item.RelativePath), os.ReadFile)
+			data, _, err = readFolderArtworkFile(filepath.Join(root.Path, filepath.FromSlash(item.RelativePath)), readFolderArtwork)
 			if err == nil {
 				if item.Tier == artworkTierNumbered {
 					return data, "folder_fallback", nil
@@ -1282,7 +1278,7 @@ var folderArtworkNames = []string{"cover.jpg", "cover.jpeg", "cover.png", "cover
 var artworkNumberSuffix = regexp.MustCompile(`\s*[\(\[]?(\d+)[\)\]]?$`)
 
 func discoverFolderArtwork(rootPath string, directories []string, filter scanFilter) ([]byte, string, error) {
-	return discoverFolderArtworkWithReader(rootPath, directories, os.ReadFile, filter)
+	return discoverFolderArtworkWithReader(rootPath, directories, readFolderArtwork, filter)
 }
 
 // discoverFolderArtworkWithReader 按候选顺序读取封面，全部失败时报告第一个错误。
@@ -1292,7 +1288,7 @@ func discoverFolderArtworkWithReader(rootPath string, directories []string, read
 		if err == nil {
 			var data []byte
 			var mimeType string
-			data, mimeType, err = readFolderArtworkFile(filepath.Join(rootPath, filepath.FromSlash(candidate.RelativePath)), filepath.Base(candidate.RelativePath), readFile)
+			data, mimeType, err = readFolderArtworkFile(filepath.Join(rootPath, filepath.FromSlash(candidate.RelativePath)), readFile)
 			if err == nil {
 				return data, mimeType, nil
 			}
@@ -1526,17 +1522,20 @@ func folderArtworkCandidates(entries []os.DirEntry, name string) []string {
 	return append(exact, variants...)
 }
 
-func readFolderArtworkFile(path, name string, readFile func(string) ([]byte, error)) ([]byte, string, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, "", err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 16<<20 {
-		return nil, "", fmt.Errorf("folder artwork %s is not a safe bounded regular file", name)
-	}
+const maxFolderArtworkBytes = 16 << 20
+
+// readFolderArtwork 是目录封面的默认读取方式：不跟随符号链接、不在 FIFO 上阻塞，超过 16 MiB 报错。
+func readFolderArtwork(path string) ([]byte, error) {
+	return readRegularFile(path, maxFolderArtworkBytes)
+}
+
+func readFolderArtworkFile(path string, readFile func(string) ([]byte, error)) ([]byte, string, error) {
 	data, err := readFile(path)
 	if err != nil {
 		return nil, "", err
+	}
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("folder artwork %s is empty", filepath.Base(path))
 	}
 	mimeType, err := artwork.ValidateImage(data)
 	if err != nil {

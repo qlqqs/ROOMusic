@@ -37,6 +37,14 @@ type writebackDirectory struct {
 	paths []string
 }
 
+// baseline 返回文件基线的副本；目录未加载时返回不匹配任何文件的零值。
+func (directory *writebackDirectory) baseline(relative string) writebackBaseline {
+	if directory == nil {
+		return writebackBaseline{}
+	}
+	return directory.files[relative]
+}
+
 type writebackCache struct {
 	rootID      string
 	directories map[string]*writebackDirectory
@@ -251,20 +259,19 @@ func (root registeredRoot) matchesWrittenTags(audio *scanAudio, data []byte) (bo
 		return false, err
 	}
 	defer dir.Close()
-	fd, err := unix.Openat(int(dir.Fd()), filepath.Base(audio.relative), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := OpenRegularAt(dir, filepath.Base(audio.relative), unix.O_RDONLY)
 	if err != nil {
 		return false, err
 	}
-	file := os.NewFile(uintptr(fd), audio.relative)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
 		return false, err
 	}
-	if !os.SameFile(info, audio.info) || !info.Mode().IsRegular() || info.Size() != audio.info.Size() || !info.ModTime().Equal(audio.info.ModTime()) {
+	if !os.SameFile(info, audio.info) || info.Size() != audio.info.Size() || !info.ModTime().Equal(audio.info.ModTime()) {
 		return false, fs.ErrInvalid
 	}
-	path := fmt.Sprintf("/proc/self/fd/%d", fd)
+	path := fmt.Sprintf("/proc/self/fd/%d", file.Fd())
 	actual, err := taglib.ReadTags(path)
 	if err != nil {
 		return false, err

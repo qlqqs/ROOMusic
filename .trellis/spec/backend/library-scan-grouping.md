@@ -113,7 +113,7 @@ APE 新头按帧起点与声明帧长度取负载；旧头从 seek 表首项加 
 WavPack 在首个非 `wvpk` 位置结束。AIFF 的 `SSND` 跳过 offset/blockSize 八字节及 offset 指定的填充。
 读取使用 `hashSection` 的分段取消检查，不整读音频。无音频负载返回空指纹，不与其他文件比较。
 APEv2、ID3、`NAME`/`AUTH` 标签的变化不改变指纹；帧数据或关键参数变化会改变指纹，APE 原生 MD5 路径信任描述块的摘要。
-播放转换前通过同一 `ContentFingerprintOf` 分派重算，不另建播放专用身份算法。
+标签写回登记与恢复核对复用同一 `parser.ContentFingerprintOf`，不另建专用身份算法；播放只核对扫描记录的大小与修改时间，不重算指纹。
 
 ## 本地辅助的归组记录
 

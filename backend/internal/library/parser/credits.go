@@ -81,15 +81,23 @@ func addAssignedCredits(observation *AudioObservation, assignment metadata.RoleA
 	}
 }
 
+// appendObservationCredit 用已见集合去重，读取阶段的署名条数再多也保持线性。
 func appendObservationCredit(observation *AudioObservation, credit metadata.Credit) {
 	if credit.Name == "" {
 		return
 	}
-	for _, previous := range observation.Credits {
-		if previous == credit {
-			return
+	seen := observation.scanInput.credits
+	if seen == nil {
+		seen = make(map[metadata.Credit]bool, len(observation.Credits))
+		for _, previous := range observation.Credits {
+			seen[previous] = true
 		}
+		observation.scanInput.credits = seen
 	}
+	if seen[credit] {
+		return
+	}
+	seen[credit] = true
 	observation.Credits = append(observation.Credits, credit)
 }
 

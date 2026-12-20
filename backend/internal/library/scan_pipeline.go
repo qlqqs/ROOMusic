@@ -14,6 +14,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/workpool"
+	"golang.org/x/sys/unix"
 )
 
 // scanSlot 是遍历顺序中的一个条目；worker 只填充 audio 的解析结果，其余效果由 apply 执行。
@@ -35,8 +36,10 @@ type scanDiagnostic struct {
 }
 
 // scanAudio 的缓存判定与安全检查由遍历者完成，解析结果不与其他任务共享。
+// writebacks 只在调用方协程使用；worker 只读 writebackBase 这份按值复制的基线。
 type scanAudio struct {
 	writebacks                        *writebackDirectory
+	writebackBase                     writebackBaseline
 	path, relative                    string
 	info                              fs.FileInfo
 	createdAt                         time.Time
@@ -84,8 +87,8 @@ func newScanPipeline(ctx context.Context, service *Service, executor scanExecuto
 	return pipeline
 }
 
-func (pipeline *scanPipeline) youngUntil(relative string, info fs.FileInfo, writebacks *writebackDirectory) time.Time {
-	if pipeline.service.writeQuietPeriod == 0 || pipeline.root.published.matches(relative, info) || writebacks != nil && writebacks.files[relative].matches(info) {
+func (pipeline *scanPipeline) youngUntil(relative string, info fs.FileInfo, writeback writebackBaseline) time.Time {
+	if pipeline.service.writeQuietPeriod == 0 || pipeline.root.published.matches(relative, info) || writeback.matches(info) {
 		return time.Time{}
 	}
 	now := time.Now()
@@ -132,7 +135,7 @@ func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileIn
 			return scanAudio{}, err
 		}
 	}
-	if due := pipeline.youngUntil(relative, info, writebacks); !due.IsZero() {
+	if due := pipeline.youngUntil(relative, info, writebacks.baseline(relative)); !due.IsZero() {
 		return scanAudio{path: path, relative: relative, info: info, waitUntil: due}, nil
 	}
 	// CUE 与物理条目可能读同一父音频。先应用早先的写缓存，不能让命中与 worker 完成时机有关。
@@ -144,7 +147,8 @@ func (pipeline *scanPipeline) prepareAudio(path, relative string, info fs.FileIn
 	if err := pipeline.changed[relative]; err != nil {
 		return scanAudio{path: path, relative: relative, info: info, err: err}, nil
 	}
-	audio := scanAudio{path: path, relative: relative, info: info, prepared: true, writebacks: writebacks,
+	audio := scanAudio{path: path, relative: relative, info: info, prepared: true,
+		writebacks: writebacks, writebackBase: writebacks.baseline(relative),
 		createdAt:      fileBirthTime(path, info),
 		diagnosticKind: "parse_failure", diagnosticMessage: "CUE 引用音频解析失败"}
 	audio.cached = pipeline.cache.lookupObservation(pipeline.ctx, &audio)
@@ -175,7 +179,7 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 		slot.heldKind = ingest.HeldCueSheet
 		return slot, nil
 	}
-	if due := pipeline.youngUntil(slot.relative, before, nil); !due.IsZero() {
+	if due := pipeline.youngUntil(slot.relative, before, writebackBaseline{}); !due.IsZero() {
 		slot.waitUntil, slot.heldKind = due, ingest.HeldCueSheet
 		slot.changedCueParents = []string{}
 		return slot, nil
@@ -231,11 +235,15 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 }
 
 func (pipeline *scanPipeline) parseAudio(audio *scanAudio) (parser.AudioObservation, error) {
-	file, err := os.Open(audio.path)
+	// 媒体文件按规范跟随符号链接；非阻塞打开防止 Stat 之后被换成 FIFO 时卡住 worker，打开后对句柄核对类型。
+	file, err := os.OpenFile(audio.path, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return parser.AudioObservation{}, err
 	}
 	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return parser.AudioObservation{}, errors.Join(fs.ErrInvalid, err)
+	}
 	return parser.ParseOpenedAudioFileWithFileIDs(file, pipeline.root.Path, audio.relative, pipeline.cache.fileIDKeys)
 }
 
@@ -259,7 +267,7 @@ func (pipeline *scanPipeline) submit(slot scanSlot) error {
 			if audio.prepared && !audio.cached {
 				audio.info, audio.err = os.Stat(audio.path)
 				if audio.err == nil {
-					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info, audio.writebacks); !audio.waitUntil.IsZero() {
+					if audio.waitUntil = pipeline.youngUntil(audio.relative, audio.info, audio.writebackBase); !audio.waitUntil.IsZero() {
 						continue
 					}
 					audio.observation, audio.err = pipeline.parseAudio(audio)

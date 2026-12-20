@@ -12,6 +12,10 @@
 - `taglib.cpp` 在写文字、写图片和删除图片时共用保存逻辑。MPEG、WAV、AIFF 和 DSF 都有接收 ID3v2 版本的 `save` 重载：原 v2.4 写 v2.4，原 v2.3、v2.2 或无 ID3v2 时写 v2.3。前三种格式用 `hasID3v2Tag()` 判断磁盘上是否已有标签；DSF 读取文件头偏移 20 处的 8 字节小端元数据偏移，避免把新建标签的默认版本当成原版本。
 - MPEG 保存 `ID3v2 | APE`，仅当 `hasID3v1Tag()` 为真时加入 `ID3v1`，使用 `StripOthers` 和 `DoNotDuplicate`。写文字时对主标签、已有 APE 和已有 ID3v1 各自的属性应用传入的键，写图时也禁用跨标签复制。恢复时由写回服务按原始字节复原尾标签。
 - WAV 沿用 `AllTags` 和 `StripOthers`。`setProperties()` 同时更新 ID3v2 和 INFO，例如对原无 INFO 的 WAV 写入 `ARTIST` 会新增包含 `IART` 的 `LIST/INFO` 块。其他格式仍调用 `FileRef::save()`。`CMakeLists.txt` 增补 ID3v2 和 RIFF 头文件路径。
+- Go 运行时改动（Go API 不变）：
+  - 编译结果只放内存，不再写共享临时目录 `go-taglib-wasm-<uid>`。上游做法让本机其他账户能预先建好该目录并植入机器码；wasm 不到 400 KiB，每个进程首次使用时编译一次。
+  - 每个实例的线性内存上限为 8192 页（512 MiB），实测带 84 MiB 内嵌封面的 MP3 仍能写标签。每次调用有超时，读取 1 分钟、写入 10 分钟，超时由 wazero 关闭实例并返回错误。
+  - 每个实例只挂载调用路径这一个文件和它所在目录本身：读取只读，写入只放开目标文件；调用方多传入 `/proc/self/fd/N`，不再把进程的全部句柄挂进实例。
 - 这里只选择保存版本，不合并字段。TagLib 写 v2.3 时不会统一合并多值：例如 `ARTISTS` 可读回多个值，多个自定义 `GENRE` 可能仅保留首项。需要单值的调用方应在写入前合并。
 
 ## 重编

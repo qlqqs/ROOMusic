@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
@@ -142,7 +144,8 @@ func selectCueDecoding(path, boundary string, best decodedText, alternatives []d
 // ParseCueSheet 只读取 sheet 与校验引用；调用方取得父音频事实后必须调用 ResolveCueDurations。
 // 分开的两阶段允许扫描器在不让解析 worker 访问缓存或数据库的前提下并发读取父音频。
 func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) {
-	file, err := os.Open(path)
+	// 非阻塞打开防止路径被换成 FIFO 后卡住扫描；打开后对句柄核对类型。
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return CueDocument{}, err
 	}
@@ -150,6 +153,9 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 	info, err := file.Stat()
 	if err != nil {
 		return CueDocument{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return CueDocument{}, fs.ErrInvalid
 	}
 	if info.Size() > maxCueBytes {
 		return CueDocument{}, fmt.Errorf("CUE metadata too large")
