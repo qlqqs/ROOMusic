@@ -1300,12 +1300,6 @@ func knownCategory(category DifferenceCategory) bool {
 	}
 }
 
-func sortedCopy(values []string) []string {
-	result := append([]string(nil), values...)
-	sort.Strings(result)
-	return result
-}
-
 func indexReleases(values []Release) map[string]Release {
 	result := make(map[string]Release, len(values))
 	for _, value := range values {

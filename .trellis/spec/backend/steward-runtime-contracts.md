@@ -287,11 +287,11 @@ MCP 只读可 list、不可 remember/forget；记忆只读一次/排序/8000 转
 | review_release_issue | release_id、expected_revision、issue、action；review 带 basis_token，unreview 不带 | 是 |
 | preview_release_claim（read） | release_id、source_release_id；返回 token、revision、source_revision 与逐项去向 | — |
 | claim_release | release_id、expected_revision、source_release_id、source_revision、preview（预览返回的 token） | 是 |
-| merge_artists | artist_id、expected_revision、source_artist_id、source_expected_revision | 否 |
+| merge_artists | artist_id、expected_revision、source_artist_id、source_expected_revision | 是 |
 | preview_artist_split（read） | artist_id、mode、name_key_ids、可选 group_ids；返回 basis 与范围 | — |
 | split_artist | artist_id、expected_revision、mode、name_key_ids、group_ids、basis_token、target，与 HTTP 拆分语义相同 | 否 |
-| rename_artist | artist_id、expected_revision、mode=set/auto；set 带 name，auto 省略 | 否 |
-| ignore_artist_candidate | artist_id、expected_revision、other_artist_id、other_expected_revision、key_pairs、ignored | 否 |
+| rename_artist | artist_id、expected_revision、mode=set/auto；set 带 name，auto 省略 | 是 |
+| ignore_artist_candidate | artist_id、expected_revision、other_artist_id、other_expected_revision、key_pairs、ignored | 是 |
 | revert_operation | operation_id | 否 |
 | regroup_local_files | root_id、directory、albums[].files[]；普通文件给根内相对路径 path、disc、track，CUE 父音频给 path 和 tracks[].{track_id,disc,track} | 是 |
 
@@ -881,7 +881,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
 
 提示缓存：主对话请求（含后台整理会话）的 `Request.PromptCacheKey` 是会话 ID，Responses 与 Chat Completions 写入 `prompt_cache_key`。
-整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
+整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction-v2`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
 这三类请求在 Messages 下不带键。整理模型修正的首轮和补答轮也不标记 `system`，因为工具定义随批次变化，无法复用缓存前缀。其余后台单次调用（含只读试填）不带键。
 Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
 带会话缓存键的请求另标记最后一条消息，编码后的 `messages` 至少有 4 条时再标记倒数第二条 `role=user` 消息。

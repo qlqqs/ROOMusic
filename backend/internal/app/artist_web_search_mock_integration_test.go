@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
@@ -157,19 +156,6 @@ func (f *artistWebSearchFixture) requireMockArtistSearch(t *testing.T) {
 		return call.Path == "/searxng/search" && call.Method == http.MethodGet && call.Status == http.StatusOK && len(call.Query["q"]) > 0
 	}) {
 		t.Fatalf("后台无成功的 mock 搜索请求 %+v", calls)
-	}
-}
-
-func (f *artistWebSearchFixture) requireWebSearchMedia(t *testing.T, artist, title string) {
-	t.Helper()
-	detail := readArtistMedia(t, f.application, &f.admin, artist)
-	if detail.Image == nil || detail.Image.Source != "web_search" || detail.Bio == nil || detail.Bio.Source != "web_search" {
-		t.Fatalf("模型写入的资料不符：图片=%+v 简介=%+v", detail.Image, detail.Bio)
-	}
-	for _, citations := range [][]catalog.Citation{detail.Image.Citations, detail.Bio.Citations} {
-		if len(citations) != 1 || citations[0].URL != f.endpoint+"/searxng/artists/coast" || citations[0].Title != title {
-			t.Fatalf("艺人资料引用 %+v", citations)
-		}
 	}
 }
 

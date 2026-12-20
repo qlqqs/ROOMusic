@@ -288,3 +288,26 @@ func TestJudgeReleaseUUIDChecksLocalAlbum(t *testing.T) {
 		})
 	}
 }
+
+// 模型给的编号与版本线索须以完整词出现在本地材料里，词内子串不算。
+func TestHasLocalIdentifierWordBoundary(t *testing.T) {
+	e := catalog.CurationEvidence{
+		Label: "Music Factory", Edition: "BONUS TRACKS", CatalogNumber: "VICL-61999",
+		Tracks: []catalog.CurationTrack{{RelativePath: "Alive 2007/01 曲.flac", Comments: []metadata.ScanComment{{Key: "COMMENT", Value: "日本盤SHM-CD"}}}},
+	}
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"US", false},
+		{"1999", false},
+		{"Live", false},
+		{"VICL-61999", true},
+		{"Alive 2007", true},
+		{"SHM-CD", true},
+	} {
+		if got := hasLocalIdentifier(e, tc.value); got != tc.want {
+			t.Errorf("hasLocalIdentifier(%q) = %t，期望 %t", tc.value, got, tc.want)
+		}
+	}
+}

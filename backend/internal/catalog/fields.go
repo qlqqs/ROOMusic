@@ -71,15 +71,6 @@ func editableFields(object fieldresolve.ObjectType, legacy []CorrectableField) [
 	return fields
 }
 
-// CorrectableFieldNames 返回可修正字段的名称，按接口里的固定顺序。
-func CorrectableFieldNames() []string {
-	names := make([]string, len(CorrectableFields))
-	for index, field := range CorrectableFields {
-		names[index] = field.Name
-	}
-	return names
-}
-
 // CorrectionIntent 是一个字段当前的修正意图（没有修正时没有它）：set 带值，null 表示明确设为空。
 type CorrectionIntent struct {
 	Mode  string `json:"mode"`
@@ -157,15 +148,6 @@ func DecodeManualIntent(field, mode string, raw []byte) (CorrectionIntent, error
 	return intent, nil
 }
 
-func IsReleaseListField(name string) bool {
-	for _, field := range CorrectableFields {
-		if field.Name == name {
-			return field.IsList
-		}
-	}
-	return false
-}
-
 type AutoWriterLevel int16
 
 const (
@@ -227,14 +209,6 @@ func loadAutomaticValues(ctx context.Context, q Queryer, predicate, id string) (
 var TrackCorrectableFields = []CorrectableField{
 	{Name: "title", Label: "曲目标题", LabelEn: "Track title", Required: true},
 	{Name: "artist", Label: "曲目艺人", LabelEn: "Track artist", Required: true},
-}
-
-func LoadTrackCorrectionIntents(ctx context.Context, database Queryer, trackID string) (map[string]CorrectionIntent, error) {
-	return loadManualIntents(ctx, database, "SELECT field, mode, value FROM track_corrections WHERE track_id=$1", trackID)
-}
-
-func LoadTrackAutoValues(ctx context.Context, database Queryer, trackID string) (map[string]AutoValue, error) {
-	return loadAutomaticValues(ctx, database, "a.track_id=$1", trackID)
 }
 
 // ReleaseScanBasis 返回可修正字段在同一基础表行上的扫描值，包括 JSON null。

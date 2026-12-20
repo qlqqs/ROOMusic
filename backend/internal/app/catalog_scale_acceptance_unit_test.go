@@ -156,7 +156,7 @@ func TestScaleAcceptanceBatchLogAndFirstFailure(t *testing.T) {
 		t.Fatal("单批max错误中止整轮采集")
 	}
 	logger.Info("慢批已提交", "event", "catalog_projection_backfill_batch")
-	totals, phases := d.batchReports(true)
+	totals, _ := d.batchReports(true)
 	if totals.Pass || totals.P99MS <= 500 || totals.MaxBatch == nil || totals.MaxBatch.Phase != "artist_releases" || totals.MaxBatch.PID != 1 {
 		t.Fatalf("完整p99失败或max归因丢失: %+v", totals)
 	}
@@ -169,7 +169,7 @@ func TestScaleAcceptanceBatchLogAndFirstFailure(t *testing.T) {
 	if guard.reason() != first {
 		t.Fatal("首次失败被覆盖")
 	}
-	totals, phases = d.batchReports(false)
+	totals, phases := d.batchReports(false)
 	if totals.Samples != 2 || totals.MaxMS <= 1000 || totals.UnconfirmedBatches != 0 || phases["artist_releases"].Samples != 2 {
 		t.Fatalf("失败批没有进报告: %+v %+v", totals, phases)
 	}

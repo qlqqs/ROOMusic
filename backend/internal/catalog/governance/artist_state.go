@@ -10,7 +10,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -243,12 +242,6 @@ func affectedArtistReleases(ctx context.Context, q operations.Queryer, ids []str
 // RefreshFieldLayers 用于整理事务中范围或出处变化后的同步重算。
 func RefreshFieldLayers(ctx context.Context, tx *sql.Tx, ids []string) error {
 	return fieldlayers.RefreshReleases(ctx, tx, ids)
-}
-func RefreshTrackFields(ctx context.Context, tx *sql.Tx, id string) error {
-	if err := fieldlayers.RefreshTracks(ctx, tx, []string{id}); err != nil {
-		return err
-	}
-	return searchindex.RefreshTrack(ctx, tx, id)
 }
 func RefreshReleaseFields(ctx context.Context, tx *sql.Tx, id string) error {
 	ids := []string{id}

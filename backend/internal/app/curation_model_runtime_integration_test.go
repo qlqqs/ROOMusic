@@ -21,14 +21,6 @@ func enableSerialCorrections(t *testing.T, f *schedulerFixture) {
 	f.enableWithSettings(t, map[string]any{"judgement_enabled": false, "model_concurrency": 1})
 }
 
-func correctionDigests(items []fillModelInput) []string {
-	digests := make([]string, len(items))
-	for i, item := range items {
-		digests[i] = item.Digest
-	}
-	return digests
-}
-
 // 整批被普通 400 拒绝时拆成单项重发：被拒的范围单独搁置，其余照常完成，模型不暂停。
 func TestPostgreSQLCorrectionSchedulerIsolatesRejectedScope(t *testing.T) {
 	f := newSchedulerFixture(t)
