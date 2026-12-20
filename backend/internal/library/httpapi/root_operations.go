@@ -107,6 +107,10 @@ func (handlers *Handlers) rootOperations(w http.ResponseWriter, r *http.Request)
 		}
 		items = append(items, item)
 	}
+	if err := rows.Err(); err != nil {
+		httpserver.WriteError(w, r, 503, "database_error", i18n.T("无法加载操作历史。", "Couldn't load the operation history."))
+		return
+	}
 	httpserver.WriteJSON(w, 200, map[string]any{"items": items})
 }
 

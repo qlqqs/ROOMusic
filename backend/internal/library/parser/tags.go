@@ -51,6 +51,25 @@ func setTrackNumber(o *AudioObservation, value string) {
 	o.TrackNumber = parseNumber(value)
 }
 
+// maxGenres 是单个文件采用的流派条数上限。真实文件很少超过十个流派，
+// 畸形文件却能写入上百万条注释；超出的流派丢弃。
+const maxGenres = 64
+
+// addGenres 把已规范化的流派按已见键增量去重，同一档标签的多条值保持首次出现的顺序。
+func (o *AudioObservation) addGenres(genres []string) {
+	for _, genre := range genres {
+		if len(o.Genres) >= maxGenres {
+			return
+		}
+		key := metadata.GenreKey(genre)
+		if o.scanInput.genreKeys[key] {
+			continue
+		}
+		o.scanInput.genreKeys[key] = true
+		o.Genres = append(o.Genres, genre)
+	}
+}
+
 func setAudioTag(observation *AudioObservation, key, value string) error {
 	name := tagName(key)
 	spec := audioTagKeys[name]
@@ -83,8 +102,9 @@ func setAudioTag(observation *AudioObservation, key, value string) error {
 		if genres := metadata.SplitGenres(value); len(genres) > 0 {
 			if observation.selectTag(spec, name, genres[0]) {
 				observation.Genres = nil
+				observation.scanInput.genreKeys = make(map[string]bool)
 			}
-			observation.Genres = metadata.SplitGenres(append(observation.Genres, genres...)...)
+			observation.addGenres(genres)
 		}
 		return nil
 	}
@@ -141,17 +161,6 @@ func setAudioTag(observation *AudioObservation, key, value string) error {
 		observation.Status = value
 	}
 	return nil
-}
-
-func addObservationCredits(observation *AudioObservation, role, value string) {
-	if observation == nil {
-		return
-	}
-	role = strings.ToLower(metadata.NormalizeValue(role))
-	if role == "" {
-		return
-	}
-	addAssignedCredits(observation, metadata.RoleAssignment{Role: role}, value, "tag")
 }
 
 func splitCreditNames(value string) []string {

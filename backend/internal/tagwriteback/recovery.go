@@ -200,7 +200,7 @@ func (file *preparedFile) recoverFile() error {
 			return err
 		}
 	}
-	current, err := regularAt(dir, filepath.Base(item.RelativePath), unix.O_RDONLY)
+	current, err := library.OpenRegularAt(dir, filepath.Base(item.RelativePath), unix.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENXIO) || errors.Is(err, fs.ErrInvalid) {
 		item.Reason = "superseded"
 		if copyFile != nil {

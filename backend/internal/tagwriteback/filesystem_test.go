@@ -106,3 +106,39 @@ func TestWritebackPrepareSafety(t *testing.T) {
 		t.Fatalf("临时文件清理失败 %v", err)
 	}
 }
+
+// TestWritebackSidecarLyricsFollowsScanRule 确认写回判断同名外置歌词的规则与扫描一致（见 library 的 sidecar_lyrics_test）：
+// 扫描认作外置歌词时保留、不写内嵌歌词；扫描不采用时照常写入。
+func TestWritebackSidecarLyricsFollowsScanRule(t *testing.T) {
+	for _, test := range []struct {
+		name, audio string
+		sidecars    []string
+		kept        bool
+	}{
+		{"精确名", "Song.flac", []string{"Song.lrc"}, true},
+		{"扩展名大小写", "Song.flac", []string{"Song.LRC"}, true},
+		{"主名大小写", "Song.flac", []string{"song.lrc"}, true},
+		{"NFC 对 NFD", "Café.flac", []string{"Cafe\u0301.LRC"}, true},
+		{"NFD 对 NFC", "Cafe\u0301.flac", []string{"CAFÉ.lrc"}, true},
+		{"精确名优先于多个变体", "Song.flac", []string{"Song.lrc", "song.lrc", "SONG.LRC"}, true},
+		{"多个变体无精确名", "Song.flac", []string{"song.lrc", "SONG.LRC"}, false},
+		{"只去掉最后扩展名", "a.b.flac", []string{"a.b.lrc"}, true},
+		{"不含音频扩展名", "Song.flac", []string{"Song.flac.lrc"}, false},
+		{"不是 lrc", "Song.flac", []string{"Song.txt"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			name := filepath.Join(dir, test.audio)
+			checkWriteback(t, os.WriteFile(name, parsertest.FLACWithAudio(t, [16]byte{1}, make([]byte, 4096), "TITLE=Demo", "LYRICS=Embedded"), 0600))
+			for _, sidecar := range test.sidecars {
+				checkWriteback(t, os.WriteFile(filepath.Join(dir, sidecar), []byte("[00:01]Sidecar"), 0600))
+			}
+			prepared := inspectAudio(t, New(nil, t.TempDir()), name, tags{"LYRICS": {"Edited"}})
+			kept := slices.Contains(prepared.item.Kept, KeptField{Field: "LYRICS", Reason: "sidecar_lyrics"})
+			_, desired := prepared.item.desired["LYRICS"]
+			if kept != test.kept || desired == test.kept {
+				t.Fatalf("外置歌词判断 kept=%v desired=%v，期望 kept=%v", kept, desired, test.kept)
+			}
+		})
+	}
+}

@@ -245,7 +245,7 @@ func (service *Service) modify(prepared *preparedFile, file *os.File) error {
 
 func (service *Service) prepareCopy(ctx context.Context, prepared *preparedFile) error {
 	item, opened, job := prepared.item, prepared.opened, &prepared.pending
-	file, err := regularAt(opened.dir, job.Temp, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL)
+	file, err := library.OpenRegularAt(opened.dir, job.Temp, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL)
 	if err != nil {
 		return err
 	}
@@ -352,7 +352,7 @@ func (prepared *preparedFile) replace() error {
 }
 
 func (prepared *preparedFile) writeBack(dir *os.File, expected fs.FileInfo, copyFile *os.File, marker string, recovering bool) error {
-	dest, err := regularAt(dir, filepath.Base(prepared.item.RelativePath), unix.O_RDWR)
+	dest, err := library.OpenRegularAt(dir, filepath.Base(prepared.item.RelativePath), unix.O_RDWR)
 	if err != nil {
 		return err
 	}

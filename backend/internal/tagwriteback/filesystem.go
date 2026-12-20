@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
+	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/third_party/taglib"
 	"golang.org/x/sys/unix"
@@ -36,7 +37,7 @@ func openSource(base, relative string) (*openedFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, err := regularAt(dir, filepath.Base(relative), unix.O_RDONLY)
+	file, err := library.OpenRegularAt(dir, filepath.Base(relative), unix.O_RDONLY)
 	if err != nil {
 		dir.Close()
 		return nil, err
@@ -50,39 +51,25 @@ func openSource(base, relative string) (*openedFile, error) {
 	return &openedFile{dir: dir, file: file, info: info}, nil
 }
 
-func regularAt(dir *os.File, name string, flags int) (*os.File, error) {
-	if filepath.Base(name) != name || name == "." || name == ".." {
-		return nil, fs.ErrInvalid
-	}
-	fd, err := unix.Openat(int(dir.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0600)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), name)
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fs.ErrInvalid
-	}
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return file, nil
-}
-
+// hasLyricsFile 按扫描的同名规则判断目录里有没有该音频的外置歌词，只看文件名。
 func hasLyricsFile(dir *os.File, name string) (bool, error) {
-	stem := strings.TrimSuffix(name, filepath.Ext(name))
-	for _, ext := range []string{".lrc", ".LRC", ".Lrc", ".lRc", ".lrC", ".LRc", ".lRC", ".LrC"} {
-		var stat unix.Stat_t
-		err := unix.Fstatat(int(dir.Fd()), stem+ext, &stat, unix.AT_SYMLINK_NOFOLLOW)
-		if err == nil {
-			return true, nil
-		}
-		if !errors.Is(err, unix.ENOENT) {
-			return false, err
-		}
+	// 另开目录句柄读取条目，不移动 dir 的读取位置。
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	listing := os.NewFile(uintptr(fd), dir.Name())
+	defer listing.Close()
+	names, err := listing.Readdirnames(-1)
+	if err != nil {
+		return false, err
+	}
+	var index parser.ExternalLyricsIndex
+	for _, entry := range names {
+		index.Add(entry)
+	}
+	_, found := index.Lookup(name)
+	return found, nil
 }
 
 func copyAudio(ctx context.Context, dest, src *os.File, size int64) error {
@@ -121,7 +108,7 @@ func hardLinked(info fs.FileInfo) bool {
 }
 
 func (job pending) openCopy(dir *os.File, name string) (*os.File, error) {
-	file, err := regularAt(dir, name, unix.O_RDONLY)
+	file, err := library.OpenRegularAt(dir, name, unix.O_RDONLY)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +236,7 @@ func (service *Service) storeBlob(data []byte) (string, error) {
 		return "", err
 	}
 	name := blobTempPrefix + uuid.New()
-	file, err := regularAt(dir, name, unix.O_WRONLY|unix.O_EXCL|unix.O_CREAT)
+	file, err := library.OpenRegularAt(dir, name, unix.O_WRONLY|unix.O_EXCL|unix.O_CREAT)
 	if err != nil {
 		return "", err
 	}

@@ -16,6 +16,7 @@
 - `metadata.SplitGenres(values ...string) []string` 拆 `;`、`；`、`、`，不拆 `/` 和 `,`；逐项 `BoundedText`、`NormalizeValue`，丢空并按键去重，保留首次写法。
 - `GenreKey` 为 `NormalizeValue` → NFKC → Unicode case fold，不使用 textnorm、不合并繁简。
 - 重复 GENRE 标签追加；ID3 TCON 按 NUL 取多值；M4A ©gen 拆分；CUE 保留原始字符串，到 scanner 转换时拆分，非空 CUE 列表覆盖内嵌列表。
+- 解析器逐条值调用 `SplitGenres`，结果按已见 `GenreKey` 增量并入，不对已收集的列表重跑拆分；单个文件最多采用 64 个流派，超出的丢弃，不记诊断。畸形文件可写入上百万条注释，重跑会变成平方级。署名同样按已见集合增量去重。
 - `SourceObservation.Genres`、`OrganizedCandidate.Genres` 为数组；`track_observations` 仍每轨一条 `genre` 观察，以 `"; "` 连接多值并沿用来源，读取时经 SplitGenres 拆回；不改其唯一索引。
 - `chooseGenres` 每轨每键一票；显示写法取出现次数最多的，同票取字符串较小者。按曲目数降序、显示写法升序，最多 20 项。
 - 决定的字段名 `genre`，`value` 为首项、`candidates` 为完整列表，`confidence=high`、`action=auto_apply`、`rule_id=genre_union_v1`、无 reason；无流派不写决定。其他字段仍按原规则报告不一致。
