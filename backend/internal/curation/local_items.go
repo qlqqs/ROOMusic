@@ -267,6 +267,14 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 	return data, rows.Err()
 }
 
+func (data *localScopeData) mergeGroups() {
+	if len(data.groups) > 1 {
+		members := slices.Concat(data.groups...)
+		slices.Sort(members)
+		data.groups = [][]string{members}
+	}
+}
+
 func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
 	releases := make(map[string]localRelease, len(data.rows))
 	for _, row := range data.rows {

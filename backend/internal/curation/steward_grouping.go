@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
@@ -53,49 +54,63 @@ func (in *StewardGrouping) normalize() error {
 	return nil
 }
 
+func (in StewardGrouping) scopeSeeds(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	if in.Directory != "." {
+		return modelStrings(tx.QueryContext(ctx, `WITH audio AS (
+ SELECT m.release_id,scan_path_directory(t.audio_path) AS dir
+ FROM scan_track_paths t JOIN media m ON m.id=t.medium_id
+ WHERE t.root_id=$1 AND starts_with(t.audio_path,$2||'/'))
+ SELECT DISTINCT release_id::text FROM audio WHERE dir=$2 OR NOT EXISTS(SELECT FROM audio WHERE dir=$2)
+ ORDER BY 1`, in.RootID, in.Directory))
+	}
+
+	// 库根可能混放无关散曲，只从方案点名的音频文件开始查找。
+	var paths []string
+	for _, album := range in.Albums {
+		for _, file := range album.Files {
+			if path.Dir(file.Path) != in.Directory {
+				return nil, operations.Invalid("invalid_grouping", i18n.Tf("文件 %q 不在目录 %q 下", "File %q is not in folder %q", file.Path, in.Directory))
+			}
+			paths = append(paths, file.Path)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, missingGroupingPlan()
+	}
+	return modelStrings(tx.QueryContext(ctx, `SELECT DISTINCT m.release_id::text
+ FROM scan_track_paths t JOIN media m ON m.id=t.medium_id
+ WHERE t.root_id=$1 AND scan_same_directory(scan_path_directory(t.audio_path),'') AND t.audio_path=ANY($2::text[])
+ ORDER BY 1`, in.RootID, paths))
+}
+
 // 只沿已连接的发行继续找同目录及兄弟目录，直至多目录发行也完全覆盖。
 func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, error) {
-	directory := in.Directory
-	if directory == "." {
-		directory = ""
-	}
-	rows, err := tx.QueryContext(ctx, `WITH audio AS (
- SELECT m.release_id, regexp_replace(COALESCE(t.cue_parent_relative_path,t.relative_path),'(^|/)[^/]*$','') AS dir
- FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.source_root_id=$1 AND t.source_status='present'
- AND ($2='' OR starts_with(COALESCE(t.cue_parent_relative_path,t.relative_path),$2||'/')))
- SELECT DISTINCT release_id::text FROM audio WHERE dir=$2 OR ($2<>'' AND NOT EXISTS(SELECT FROM audio WHERE dir=$2))
- ORDER BY 1`, in.RootID, directory)
+	seeds, err := in.scopeSeeds(ctx, tx)
 	if err != nil {
-		return localAlbum{}, err
-	}
-	var seeds []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return localAlbum{}, err
-		}
-		seeds = append(seeds, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return localAlbum{}, err
 	}
 	if len(seeds) == 0 {
 		return localAlbum{}, operations.NotFound("not_found", i18n.T("目录中没有已扫描的音频文件", "The folder contains no scanned audio files"))
 	}
 	for {
-		scopes, err := loadLocalScopes(ctx, tx, seeds, nil, true)
+		data, err := readLocalScopeData(ctx, tx, seeds, nil)
 		if err != nil {
 			return localAlbum{}, err
 		}
-		if len(scopes) != 1 {
-			return localAlbum{}, operations.Invalid("invalid_grouping", i18n.T("目录中的发行不属于一个可归组的连通范围", "The releases in this folder cannot be regrouped together"))
+		if in.Directory == "." {
+			data.mergeGroups()
+		}
+		scopes := data.scopes(seeds, true)
+		if len(scopes) == 0 {
+			return localAlbum{}, operations.Invalid("invalid_grouping", i18n.T("目录中的发行没有可归组的曲目", "The releases in this folder have no tracks that can be regrouped"))
+		}
+		if len(scopes) > 1 {
+			return localAlbum{}, disconnectedGrouping(scopes)
 		}
 		a := scopes[0]
 		for _, id := range seeds {
 			if !slices.Contains(a.ReleaseIDs, id) {
-				return localAlbum{}, operations.Invalid("invalid_grouping", i18n.Tf("目录含有无法归组的发行 %s", "This folder contains release %s, which cannot be regrouped", id))
+				return localAlbum{}, ungroupableRelease(ctx, tx, id)
 			}
 		}
 		if slices.Equal(seeds, a.ReleaseIDs) {
@@ -103,6 +118,44 @@ func (in StewardGrouping) scope(ctx context.Context, tx *sql.Tx) (localAlbum, er
 		}
 		seeds = a.ReleaseIDs
 	}
+}
+
+func disconnectedGrouping(scopes []localAlbum) error {
+	var zh, en []string
+	for i, a := range scopes {
+		var releasesZh, releasesEn, dirsZh, dirsEn []string
+		for _, r := range a.Releases {
+			releasesZh = append(releasesZh, fmt.Sprintf("《%s》(%s)", r.displayTitle, r.ID))
+			releasesEn = append(releasesEn, fmt.Sprintf("%q (%s)", r.displayTitle, r.ID))
+		}
+		for _, dir := range a.Directories {
+			if dir == "." {
+				dirsZh = append(dirsZh, "库根")
+				dirsEn = append(dirsEn, "library root")
+			} else {
+				dirsZh = append(dirsZh, dir)
+				dirsEn = append(dirsEn, dir)
+			}
+		}
+		zh = append(zh, fmt.Sprintf("第 %d 组 %s，目录 %s", i+1, strings.Join(releasesZh, "、"), strings.Join(dirsZh, "、")))
+		en = append(en, fmt.Sprintf("Group %d contains %s in %s", i+1, strings.Join(releasesEn, ", "), strings.Join(dirsEn, ", ")))
+	}
+	return operations.Invalid("invalid_grouping", i18n.T(
+		fmt.Sprintf("目录中的发行分属 %d 个互不相连的范围。%s。各范围之间不共享目录，也没有在同一父目录下共享专辑标签或首轨艺人", len(scopes), strings.Join(zh, "；")),
+		fmt.Sprintf("The releases in this folder form %d disconnected groups. %s. The groups share no folder and have no matching album tag or first-track artist under the same parent folder", len(scopes), strings.Join(en, ". ")),
+	))
+}
+
+func ungroupableRelease(ctx context.Context, tx *sql.Tx, id string) error {
+	var title string
+	err := tx.QueryRowContext(ctx, `SELECT title FROM releases WHERE id=$1`, id).Scan(&title)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if title == "" {
+		return operations.Invalid("invalid_grouping", i18n.Tf("目录含有无法归组的发行 %s", "This folder contains release %s, which cannot be regrouped", id))
+	}
+	return operations.Invalid("invalid_grouping", i18n.Tf("目录含有无法归组的发行《%s》(%s)", "This folder contains release %q (%s), which cannot be regrouped", title, id))
 }
 
 func (in StewardGrouping) plan(ctx context.Context, tx *sql.Tx) (localAlbum, []groupPlacement, error) {

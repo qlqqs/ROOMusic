@@ -32,9 +32,13 @@ func (a localAlbum) checkGrouping(input *LocalGroup) []groupPlacement {
 	return rows
 }
 
+func missingGroupingPlan() error {
+	return operations.Invalid("invalid_grouping", i18n.T("缺少归组方案", "A grouping plan is required"))
+}
+
 func (a localAlbum) checkedGrouping(input *LocalGroup, pathsByID map[string]string) ([]groupPlacement, error) {
 	if !a.Group || input == nil {
-		return nil, operations.Invalid("invalid_grouping", i18n.T("缺少归组方案", "A grouping plan is required"))
+		return nil, missingGroupingPlan()
 	}
 	files := map[string][]localTrack{}
 	for _, r := range a.Releases {
@@ -199,6 +203,29 @@ func (w *Writer) writeLocalGrouping(ctx context.Context, s localSubmission, a lo
 	return err
 }
 
+// 扫描按观察路径核对目录内的其他文件，CUE 虚拟轨和父音频各有一条观察。
+func (a localAlbum) otherGroupingPaths(ctx context.Context, tx *sql.Tx, rows []groupPlacement) ([]string, error) {
+	var protected []string
+	for _, release := range a.Releases {
+		if release.Protected {
+			for _, t := range release.Tracks {
+				protected = append(protected, t.SourcePath, t.Path)
+			}
+		}
+	}
+	assigned := make([]string, len(rows))
+	for i, row := range rows {
+		assigned[i] = row.Path
+	}
+	return modelStrings(tx.QueryContext(ctx, `SELECT unnest($4::text[])
+ UNION
+ SELECT unnest(ARRAY[t.relative_path,COALESCE(t.cue_parent_relative_path,t.relative_path)])
+ FROM unnest(`+ingest.GroupingScanDirectoriesSQL("$2::text[]")+`) d(dir)
+ JOIN tracks t ON scan_same_directory(scan_path_directory(COALESCE(t.cue_parent_relative_path,t.relative_path)),d.dir)
+ WHERE t.source_root_id=$1 AND t.source_status='present' AND t.relative_path<>ALL($3::text[])
+ ORDER BY 1`, rows[0].Root, a.Directories, assigned, protected))
+}
+
 func saveLocalGrouping(ctx context.Context, tx *sql.Tx, lock *governance.LockedAutoRelease, id string, a localAlbum, rows []groupPlacement, immediate bool) (operations.Outcome, error) {
 	root := rows[0].Root
 	var out operations.Outcome
@@ -213,13 +240,9 @@ func saveLocalGrouping(ctx context.Context, tx *sql.Tx, lock *governance.LockedA
 			return out, err
 		}
 	}
-	other := []string{}
-	for _, release := range a.Releases {
-		if release.Protected {
-			for _, t := range release.Tracks {
-				other = append(other, t.SourcePath, t.Path)
-			}
-		}
+	other, err := a.otherGroupingPaths(ctx, tx, rows)
+	if err != nil {
+		return out, err
 	}
 	after := groupingState{root, a.DirectoryKey, a.fileDigest(), id, a.Directories, rows, other}
 	if err = storeGroup(ctx, tx, after); err != nil {
