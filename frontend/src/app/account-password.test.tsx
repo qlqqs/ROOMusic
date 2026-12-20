@@ -120,7 +120,7 @@ describe("V1/V5：设置账号栏修改密码", () => {
     }
     expect(clear).not.toHaveBeenCalled();
     expect(invalidation).not.toHaveBeenCalled();
-    // 改密作废了 Subsonic 密钥与管家令牌（D2）：只按这两个键刷新，其余缓存不动。
+    // 改密作废了 Subsonic 密钥与管家令牌：只按这两个键刷新，其余缓存不动。
     const refreshed = [subsonicKeys.apiKeys(generation), stewardKeys.tokens(generation)];
     expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual(refreshed.map((queryKey) => ({ queryKey })));
     expect(channel.notifyChanged).toHaveBeenCalledTimes(broadcasts);

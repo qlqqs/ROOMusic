@@ -24,5 +24,5 @@ CREATE INDEX catalog_search_track_artist_order_idx ON catalog_search_values((lef
 -- Subsonic 最近播放专辑按播放时间倒序分批读取。
 CREATE INDEX play_history_user_recent_idx ON play_history(user_id, played_at DESC, id DESC);
 
--- 旧队列导入已删除（决定 D19），不再有代码读写。
+-- 旧前端的队列导入已删除，不再有代码读写。
 ALTER TABLE playback_zones DROP COLUMN imported_at;
