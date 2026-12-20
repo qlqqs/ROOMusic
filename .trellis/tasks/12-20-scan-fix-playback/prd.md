@@ -77,9 +77,16 @@
   - 校验：`zones/validation.go` 约 55 行；
   - 状态与持久化里的“已导入过”标记，若有的话。
 - `zones/settings_peq*.go` 里的 `"import"` 是 PEQ 来源类型，与本项无关，保留。
-- 删除请求样本：`backend/internal/app/testdata/api-samples/playback-zones/requests/import.json`、`import-unchanged.json`。前端契约表里对应的两项已由前端子任务删除。
-- 同步改 playback-zone-contracts.md 等规范里的 import 命令说明。
-- 若“已导入过”标记落在数据库列上，不删列（删列要新迁移，迁移归数据库子任务）。只删代码，在报告里说明。
+- 一并删除只为 import 服务的协议部分（决定 D19）：
+  - 命令结果的 `Imported` 字段（`zones/types.go` 的 CommandResult）；
+  - `queue_restored` 事件种类，以及 ZoneEvent 里只有它用的字段；
+  - `PersistedZone.ImportedAt`，以及 store.go、store_read.go 里对 `imported_at` 列的读写。列本身保留，由数据库子任务的新迁移删除。
+- 删除样本，以及 `app/zones_api_samples_integration_test.go` 里生成它们的部分：
+  - `backend/internal/app/testdata/api-samples/playback-zones/requests/import.json`、`import-unchanged.json`；
+  - `responses/import.json`、`responses/import-unchanged.json`；
+  - `events/zone-queue-restored.json`。
+- 前端已在 scan-fix-frontend 删除对应的契约表登记、`imported` 解码、`queue_restored` 事件与文案。
+- 同步改 playback-zone-contracts.md 等规范里的 import 命令、imported 字段和 queue_restored 事件说明。
 
 ### 死代码
 
@@ -122,5 +129,5 @@
 - [ ] Subsonic 音频流停机时不等满 10 秒，不再误记“退出超时”。
 - [ ] 卷积不再每块分配 FFT 缓冲，输出逐样本不变；漂移检查点有上界。
 - [ ] 三个旧接口已删除，规范、路由清单、管家工具目录、样本同步；前端引用清单写进报告。
-- [ ] 播放区的 import 命令及其样本、规范已删除。
+- [ ] 播放区的 import 命令、imported 字段、queue_restored 事件及其样本、规范已删除；代码不再读写 zones.imported_at。
 - [ ] 列出的死代码已删除。
