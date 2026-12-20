@@ -155,13 +155,18 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
 	// MusicBrainz 详情在写事务外取得；写事务内照常核对证据、工作状态与匹配结论。
+	// 请求前先记下发行状态，锁内不符即按状态已变化拒绝，报错与详情在事务内请求时一致。
 	var detail *selectedDetail
+	var baseline string
 	if in.Source == "" {
 		replayed, err := m.hasExternalReceipt(ctx, actor, key)
 		if err != nil {
 			return out, err
 		}
 		if !replayed {
+			if baseline, err = externalBaseline(ctx, m.db, in.ReleaseID); err != nil {
+				return out, err
+			}
 			detail = m.fetchSelected(ctx, externalCandidate(in))
 		}
 	}
@@ -189,6 +194,13 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			var err error
 			out, err = m.selectPlugin(ctx, tx, writer, in, actor, key, origin)
 			return err
+		}
+		current, err := externalBaseline(ctx, tx, in.ReleaseID)
+		if err != nil {
+			return err
+		}
+		if current != baseline {
+			return staleItem()
 		}
 		plan, state, err := m.planExternal(ctx, tx, in, origin.Source == "web", detail)
 		if err != nil {
@@ -270,6 +282,14 @@ func (m *ModelMatcher) hasExternalReceipt(ctx context.Context, actor, key string
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// externalBaseline 读发行的工作状态代次、状态与在库文件摘要，用来发现事务外请求详情期间发行是否被改动。
+func externalBaseline(ctx context.Context, q catalog.Queryer, id string) (string, error) {
+	var v string
+	err := q.QueryRowContext(ctx, `SELECT coalesce((SELECT generation||':'||status FROM curation_work_states WHERE subject='release' AND target_id=$1),'')
+ ||'/'||coalesce(curation_release_file_digest($1),'')`, id).Scan(&v)
+	return v, err
 }
 
 // 写入目录锁内按后台结案的顺序先结束待定项，再锁工作状态。任何复核失败都随整次对应回滚。

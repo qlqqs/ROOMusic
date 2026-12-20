@@ -33,8 +33,10 @@ func requireFilterScan(t *testing.T, scan Scan, status string, skipped int64) {
 	if scan.Status != status {
 		t.Errorf("扫描终态=%q，期望 %q（诊断 %+v）", scan.Status, status, scan.Diagnostics)
 	}
-	if scan.SkippedFiles == nil || *scan.SkippedFiles != skipped {
-		t.Errorf("跳过计数=%v，期望 %d", scan.SkippedFiles, skipped)
+	if scan.SkippedFiles == nil {
+		t.Errorf("缺少跳过计数，期望 %d", skipped)
+	} else if *scan.SkippedFiles != skipped {
+		t.Errorf("跳过计数=%d，期望 %d", *scan.SkippedFiles, skipped)
 	}
 }
 
