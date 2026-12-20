@@ -80,7 +80,7 @@ chmod 600 ~/.config/roomusic/upload.env
 
 | HTTP | code | 含义 |
 | --- | --- | --- |
-| 401 | unauthorized | 令牌缺失、无效、已过期、已吊销，或账号已停用 |
+| 401 | unauthorized | 令牌缺失、无效、已过期、已吊销（改密或重置密码后自动吊销），或账号已停用 |
 | 403 | forbidden | 令牌不属于管理员，或者是“只读”令牌 |
 | 429 | too_many_attempts | 同一来源一分钟内认证失败 30 次，暂停一分钟；与管家的 MCP 入口合并计数 |
 | 400 | invalid_input / invalid_json / invalid_id | 清单、路径、偏移或标识无效 |

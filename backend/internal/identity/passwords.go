@@ -32,16 +32,15 @@ func (e *PasswordHashError) Unwrap() error { return e.Err }
 // ResetResult 报告被重置账号是否停用；重置不改变停用状态。
 type ResetResult struct{ Disabled bool }
 
-// ChangeOwnPassword 验证当前密码，原子修改密码并保留当前会话、撤销其他会话。
-func ChangeOwnPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userID string, sessionTokenHash []byte, current, next string, observers ...PasswordObserver) error {
+// ChangeOwnPassword 验证当前密码，原子修改密码并保留当前会话、撤销其他会话；hooks 在同一事务里撤销其他长期凭据。
+func ChangeOwnPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userID string, sessionTokenHash []byte, current, next string, hooks PasswordChangeHooks) error {
 	if !ValidPassword(next) {
 		return ErrInvalidPassword
 	}
-	previousHash, attempt, err := checkCurrentPassword(ctx, db, throttle, userID, current)
+	previousHash, err := checkCurrentPassword(ctx, db, throttle, userID, current)
 	if err != nil {
 		return err
 	}
-	defer attempt.Succeeded()
 	hash, err := HashPassword(next)
 	if err != nil {
 		return &PasswordHashError{Err: err}
@@ -69,7 +68,7 @@ func ChangeOwnPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle,
 	if err := setPasswordTx(ctx, tx, userID, hash, sessionTokenHash); err != nil {
 		return err
 	}
-	if err := observePassword(ctx, tx, userID, next, observers); err != nil {
+	if err := hooks.apply(ctx, tx, userID, next); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -79,7 +78,7 @@ func ChangeOwnPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle,
 }
 
 // ChangeAdminOwnPassword 修改管理员自己的密码，不核对旧密码并保留当前会话。
-func ChangeAdminOwnPassword(ctx context.Context, db *sql.DB, userID string, sessionTokenHash []byte, next string, observers ...PasswordObserver) error {
+func ChangeAdminOwnPassword(ctx context.Context, db *sql.DB, userID string, sessionTokenHash []byte, next string, hooks PasswordChangeHooks) error {
 	if !ValidPassword(next) {
 		return ErrInvalidPassword
 	}
@@ -106,7 +105,7 @@ func ChangeAdminOwnPassword(ctx context.Context, db *sql.DB, userID string, sess
 	if err := setPasswordTx(ctx, tx, userID, hash, sessionTokenHash); err != nil {
 		return err
 	}
-	if err := observePassword(ctx, tx, userID, next, observers); err != nil {
+	if err := hooks.apply(ctx, tx, userID, next); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -127,17 +126,17 @@ func lockOwnSessionTx(ctx context.Context, tx *sql.Tx, userID string, sessionTok
 	return nil
 }
 
-// ResetPassword 按用户 ID 重置密码，同时撤销该用户的所有会话。
-func ResetPassword(ctx context.Context, db *sql.DB, userID, next string, observers ...PasswordObserver) (ResetResult, error) {
-	return resetPassword(ctx, db, userID, next, false, observers)
+// ResetPassword 按用户 ID 重置密码，同时撤销该用户的所有会话；hooks 在同一事务里撤销其他长期凭据。
+func ResetPassword(ctx context.Context, db *sql.DB, userID, next string, hooks PasswordChangeHooks) (ResetResult, error) {
+	return resetPassword(ctx, db, userID, next, false, hooks)
 }
 
-// ResetPasswordByUsername 精确匹配用户名并重置密码，同时撤销所有会话。
-func ResetPasswordByUsername(ctx context.Context, db *sql.DB, username, next string) (ResetResult, error) {
-	return resetPassword(ctx, db, username, next, true, nil)
+// ResetPasswordByUsername 精确匹配用户名并重置密码，同时撤销所有会话；命令行恢复用，hooks 在同一事务里撤销其他长期凭据。
+func ResetPasswordByUsername(ctx context.Context, db *sql.DB, username, next string, hooks PasswordChangeHooks) (ResetResult, error) {
+	return resetPassword(ctx, db, username, next, true, hooks)
 }
 
-func resetPassword(ctx context.Context, db *sql.DB, target, next string, byUsername bool, observers []PasswordObserver) (ResetResult, error) {
+func resetPassword(ctx context.Context, db *sql.DB, target, next string, byUsername bool, hooks PasswordChangeHooks) (ResetResult, error) {
 	var result ResetResult
 	if !ValidPassword(next) {
 		return result, ErrInvalidPassword
@@ -166,7 +165,7 @@ func resetPassword(ctx context.Context, db *sql.DB, target, next string, byUsern
 	if err := setPasswordTx(ctx, tx, userID, hash, nil); err != nil {
 		return ResetResult{}, err
 	}
-	if err := observePassword(ctx, tx, userID, next, observers); err != nil {
+	if err := hooks.apply(ctx, tx, userID, next); err != nil {
 		return ResetResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -199,32 +198,34 @@ func setPasswordTx(ctx context.Context, tx *sql.Tx, userID, hash string, keepTok
 	return nil
 }
 
-func checkCurrentPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userID, current string) (string, *Attempt, error) {
+// checkCurrentPassword 核对当前密码；核对结束即释放限速名额，正确时清除失败计数。
+func checkCurrentPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userID, current string) (string, error) {
 	var previousHash string
 	err := db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id=$1::uuid AND disabled_at IS NULL`, userID).Scan(&previousHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, ErrSessionEnded
+		return "", ErrSessionEnded
 	}
 	if err != nil {
-		return "", nil, fmt.Errorf("read current password: %w", err)
+		return "", fmt.Errorf("read current password: %w", err)
 	}
-	attempt, err := throttle.BeginPassword(userID, passwordFingerprint(previousHash))
+	attempt, err := throttle.BeginPassword(ctx, userID, passwordFingerprint(previousHash))
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if !VerifyPassword(previousHash, current) {
-		return "", nil, ErrWrongCurrentPassword
+		attempt.Failed()
+		return "", ErrWrongCurrentPassword
 	}
-	return previousHash, attempt, nil
+	attempt.Succeeded()
+	return previousHash, nil
 }
 
 // ConfirmPassword 使用本人改密的限流与会话复核，在同一事务内通知观察者。
 func ConfirmPassword(ctx context.Context, db *sql.DB, throttle *LoginThrottle, userID string, tokenHash []byte, password string, onVerified func(context.Context, *sql.Tx, string, string) error) error {
-	hash, attempt, err := checkCurrentPassword(ctx, db, throttle, userID, password)
+	hash, err := checkCurrentPassword(ctx, db, throttle, userID, password)
 	if err != nil {
 		return err
 	}
-	defer attempt.Succeeded()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

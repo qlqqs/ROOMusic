@@ -573,7 +573,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	issueReports := newIssueReports(database, settings, diagnosticService)
 	tagJobs := tagwriteback.NewRunner(tags)
 	tagHandlers{guard, tags, tagJobs}.register(mux)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
@@ -669,7 +669,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
 		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory,
 	})
-	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithSessionRevoked(func(userID string) {
+	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithCredentialRevokers(subsonic, tokens.store).WithSessionRevoked(func(userID string) {
 		subsonic.Forget(userID)
 		lanDevices.SessionRevoked(userID)
 		if supervisor != nil {

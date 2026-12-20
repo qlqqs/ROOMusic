@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
+	"golang.org/x/sync/singleflight"
 )
 
 const passwordPurpose = "subsonic-password"
@@ -23,6 +24,7 @@ type Service struct {
 	throttle *identity.LoginThrottle
 	logger   *slog.Logger
 	cache    passwordCache
+	flights  singleflight.Group
 }
 
 func New(db *sql.DB, secrets *secret.Store, throttle *identity.LoginThrottle, logger *slog.Logger) *Service {

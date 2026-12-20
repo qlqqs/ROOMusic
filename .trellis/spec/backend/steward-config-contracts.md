@@ -23,7 +23,7 @@
 - 新工具入口：`diagnostics/stewardtools.StewardTools(service)`、`backup/stewardtools.StewardTools(service,db,logger)`、
   `identity/stewardtools.StewardTools(db,logger)`、`playback/stewardtools.StewardTools(service,catalogStore,progress)`、
   `dspsettings/stewardtools.StewardTools(service,zonesService,logger)`。
-- 已有工具包新增 `library/stewardtools.ConfigTools(service,reservedPaths,logger)` 和
+- 已有工具包新增 `library/stewardtools.ConfigTools(service,logger)` 和
   `zones/stewardtools.SettingsTools(service,logger)`，不重复已有扫描/播放工具。
 - `cmd/roomusic/main.go` 将日志环的输出 writer 交给 JSON Handler，再叠加采集同一环的 Handler；调用 `app.Open` 前在该环上启用持久日志。
   `app.WithDiagnostics(logs,startedAt)` 将同一环传入应用。`app.New` 在分析工作者与进度服务装配后注册管家。
@@ -61,9 +61,7 @@
 | `set_backup_retention` | shared / 管理员 | `keep_days,keep_count`（整数或 null） | `retention{keep_days,keep_count},deleted,failed` |
 | `list_library_roots` | read / 管理员 | `{}` | `items[{id,name,path,status,revision,created_at,updated_at,excluded_paths[]}]` |
 | `get_scan_schedule` | read / 管理员 | `{}` | `enabled,hour` |
-| `add_library_root` | shared / 管理员 | `path` | `id,name,status,revision` |
 | `set_library_root_enabled` | shared / 管理员 | `root_id,expected_revision,enabled` | `id,path,status,revision` |
-| `add_root_exclusion` | shared / 管理员 | `root_id,path`（子目录绝对路径） | 同目录列表的单个条目 |
 | `remove_root_exclusion` | shared / 管理员 | `root_id,path`（已有相对路径） | 同目录列表的单个条目 |
 | `start_scan` | shared / 管理员 | `mode?` | `scan,started` |
 | `cancel_scan` | shared / 管理员 | `scan_id` | `scan,requested` |
@@ -104,9 +102,10 @@
   保存固定调用原 `SaveRetention(...,false,actorID)`；服务在同一临界区内重算，若返回 ConfirmationRequired，
   工具返回 `retention_would_delete_backups`，不写规则、不删除文件；正常保存 deleted/failed 均为 0。所有模式和 MCP 一致。
   原始规则损坏时预览 before=null；保存仍可修复规则，复用现有服务行为。
-- 目录响应的 name/path 只含目录名，excluded_paths 只含根内相对路径。输入 path 长度 1–4096，
-  添加目录在 Preview 与 Execute 都调用 `library.ValidatePath`，不回显 OS 错误，且拒绝文件系统根 `/`；
-  预览显示目录末两级，顶层目录仅显示名称。排除真实校验继续由原服务负责。
+- 目录响应的 name/path 只含目录名，excluded_paths 只含根内相对路径。输入 path 长度 1–4096。
+- 添加目录与添加排除没有专用工具（2026-12-20 删除 `add_library_root`、`add_root_exclusion`）：路径由模型填写、在 `operator` 模式和 MCP 读写令牌下免确认且不可撤销，
+  会让模型自己决定服务器扫描哪个目录。管家只能用接口工具 `api_add_library_root`、`api_add_root_exclusion`：
+  标为 sensitive，路径是用户确认时自己填写的 user field，每次都要本人确认。
   revision 为 1–9007199254740990。停用/恢复保持原状态与版本冲突语义，不添加幂等空操作。
 - mode 默认 incremental，可选 full；trigger 固定 manual。scan 复用既有 `presentScan`，root_progress 不含名称或路径。
   started=false 表示已有活动扫描，requested 表示仍在运行且已提交取消意图。

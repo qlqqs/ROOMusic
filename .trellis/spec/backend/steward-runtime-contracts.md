@@ -1130,9 +1130,10 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 | 拒绝的表达 | `egress.Error{Code}`（`address_not_allowed`、`scheme_not_allowed`、`too_many_redirects`），`errors.Is(err, egress.ErrDenied)`；对外是 `403 egress_denied` |
 
 公网地址（`egress.IsPublicIP`）：不带 zone，还原 IPv4 映射后是全局单播且不是私有地址，并且不在下列网段内：
-`0.0.0.0/8`、`100.64.0.0/10`、`192.0.0.0/24`、`192.0.2.0/24`、`192.88.99.0/24`、`198.18.0.0/15`、`198.51.100.0/24`、`203.0.113.0/24`、`240.0.0.0/4`、
+`0.0.0.0/8`、`100.64.0.0/10`、`192.0.0.0/24`、`192.0.2.0/24`、`192.88.99.0/24`、`198.51.100.0/24`、`203.0.113.0/24`、`240.0.0.0/4`、
 `::/96`、`::ffff:0:0:0/96`、`64:ff9b::/96`、`64:ff9b:1::/48`、`2002::/16`、`2001::/32`、`2001:2::/48`、`2001:10::/28`、`2001:db8::/32`、`3fff::/20`、`100::/64`。
 回环、链路本地、唯一本地、组播、未指定地址由前两个条件排除。
+`198.18.0.0/15`（IPv4 基准测试网段）不在清单内，视作公网：fake-ip 模式的代理把所有域名解析到这一段，原因见 [ADR 0005](../../../docs/architecture/adr/0005-steward-data-and-egress.md) 第 5 节；IPv6 的 `2001:2::/48` 仍排除。
 
 放行名单接口：请求体 `{host, port}`，`host` 是合法域名或不带 zone 的 IP（不含端口与方括号），`port` 1–65535。
 添加返回 `AllowlistEntry = {host, port, added_by: UUID|null, created_at}`（样本 allowlist-added），重复添加保留原添加者与时间；
@@ -1300,6 +1301,8 @@ ROOMUSIC_TEST_RUN='TestPostgreSQLStewardAPIResponseSamples' ROOMUSIC_UPDATE_API_
 - 明文是 `rmt_` 加 32 字节随机数的无填充 base64url，只在签发响应里返回，不写库、不进日志。
 - 每个用户最多 20 个未吊销的令牌，已过期但未吊销的也占名额；签发在按用户的事务级咨询锁里计数。
 - 吊销写 `revoked_at`，行保留。校验成功后更新 `last_used_at`，距上次不足一分钟不更新。
+- 本人改密（成员与管理员）和管理员重置密码时，`token.Store.RevokeUserCredentials(ctx, tx, userID)` 在同一事务里吊销该用户全部未吊销的令牌（2026-12-20），
+  所有范围（含 `upload`）一并吊销，MCP 与上传客户端要换新令牌。接线见[身份合同](./identity-contracts.md)“改密码与重置密码”。命令行 `reset-password` 同样吊销。
 
 ### 14.3 令牌管理接口
 

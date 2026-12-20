@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
@@ -33,22 +34,37 @@ func (s *Service) Authenticate(ctx context.Context, request protocol.Request, so
 	if !request.HasCredentials() {
 		return identity.User{}, ErrMissingCredentials
 	}
-	password := params.Get("p")
-	verify := func(user identity.User, hash string) (bool, error) {
-		if password == "" {
+	username, password := params.Get("u"), params.Get("p")
+	if password == "" {
+		user, _, _, err := identity.CheckLogin(ctx, s.db, s.throttle, username, source, "", nil, func(user identity.User, _ string) (bool, error) {
 			return s.verifyToken(ctx, user.ID, params.Get("t"), params.Get("s"))
-		}
-		if encoded, ok := strings.CutPrefix(password, "enc:"); ok {
-			decoded, err := hex.DecodeString(encoded)
-			if err != nil {
-				return false, nil
-			}
-			password = string(decoded)
-		}
-		return s.cache.verify(user.ID, hash, password), nil
+		})
+		return user, err
 	}
-	user, _, _, err := identity.CheckLogin(ctx, s.db, s.throttle, params.Get("u"), source, password, verify)
-	return user, err
+	// enc: 后不是合法 hex 时按密码错误处理；保留原文，合并键不会与解码后的合法密码相同。
+	malformed := false
+	if encoded, ok := strings.CutPrefix(password, "enc:"); ok {
+		if decoded, err := hex.DecodeString(encoded); err == nil {
+			password = string(decoded)
+		} else {
+			malformed = true
+		}
+	}
+	// 同一来源、同一组凭据的并发请求合并为一次核对；共享的核对不随单个请求取消。
+	digest := sha256.Sum256([]byte(password))
+	key := source + "\x00" + username + "\x00" + hex.EncodeToString(digest[:])
+	result, err, _ := s.flights.Do(key, func() (any, error) {
+		user, _, _, err := identity.CheckLogin(context.WithoutCancel(ctx), s.db, s.throttle, username, source, password,
+			func(user identity.User, hash string) bool { return !malformed && s.cache.hit(user.ID, hash, password) },
+			func(user identity.User, hash string) (bool, error) {
+				return !malformed && s.cache.verify(user.ID, hash, password), nil
+			})
+		return user, err
+	})
+	if err != nil {
+		return identity.User{}, err
+	}
+	return result.(identity.User), nil
 }
 
 func (s *Service) verifyToken(ctx context.Context, id, token, salt string) (bool, error) {

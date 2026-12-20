@@ -44,12 +44,13 @@ func userIDFromPath(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // Handlers 汇集身份相关的 HTTP handler。
 type Handlers struct {
-	sessionRevoked   func(string)
-	passwordObserver identity.PasswordObserver
-	database         *sql.DB
-	guard            *identity.Guard
-	throttle         *identity.LoginThrottle
-	logger           *slog.Logger
+	sessionRevoked     func(string)
+	passwordObserver   identity.PasswordObserver
+	credentialRevokers []identity.CredentialRevoker
+	database           *sql.DB
+	guard              *identity.Guard
+	throttle           *identity.LoginThrottle
+	logger             *slog.Logger
 }
 
 // New 返回身份 handler。
@@ -198,8 +199,13 @@ func (handlers *Handlers) logLoginFailure(r *http.Request, username, source stri
 	if !utf8.ValidString(username) {
 		username = strings.ToValidUTF8(username, "")
 	}
-	fields := []any{"module", "identity", "request_id", r.Header.Get("X-Request-ID"),
-		"source", source, "username", username, "consecutive_failures", attempt.Failures()}
+	fields := []any{"module", "identity", "request_id", r.Header.Get("X-Request-ID"), "source", source, "username", username}
+	if attempt == nil {
+		// 核对通过后事务内复核失败（期间改了密码或停用），没有计入失败。
+		handlers.logger.InfoContext(r.Context(), "登录凭据核对失败", append(fields, "event", "identity.login.failed")...)
+		return
+	}
+	fields = append(fields, "consecutive_failures", attempt.Failures())
 	handlers.logger.InfoContext(r.Context(), "登录凭据核对失败", append(fields, "event", "identity.login.failed")...)
 	if wait := attempt.LockedFor(); wait > 0 {
 		handlers.logger.WarnContext(r.Context(), "登录账号开始等待", append(fields, "event", "identity.login.throttled",
@@ -214,7 +220,14 @@ func (handlers *Handlers) logout(responseWriter http.ResponseWriter, request *ht
 	if cookie, err := request.Cookie(identity.SessionCookieName); err == nil {
 		var userID string
 		err := handlers.database.QueryRowContext(request.Context(), "UPDATE sessions SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at > NOW() RETURNING user_id::text", identity.HashSessionToken(cookie.Value)).Scan(&userID)
-		if err == nil && handlers.sessionRevoked != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			// 会话已失效或不存在，照常清除 Cookie。
+		case err != nil:
+			// 服务端会话仍有效：不清 Cookie，让用户重试。
+			httpserver.WriteError(responseWriter, request, 503, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
+			return
+		case handlers.sessionRevoked != nil:
 			handlers.sessionRevoked(userID)
 		}
 	}
@@ -393,6 +406,12 @@ func writeUserManagementError(w http.ResponseWriter, r *http.Request, err error)
 // WithSessionRevoked 在装配时注入登出、停用与吊销会话后的应用通知。
 func (handlers *Handlers) WithSessionRevoked(callback func(string)) *Handlers {
 	handlers.sessionRevoked = callback
+	return handlers
+}
+
+// WithCredentialRevokers 注入改密与重置密码时在同一事务里撤销长期凭据的能力。
+func (handlers *Handlers) WithCredentialRevokers(revokers ...identity.CredentialRevoker) *Handlers {
+	handlers.credentialRevokers = revokers
 	return handlers
 }
 

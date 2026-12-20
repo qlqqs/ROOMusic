@@ -324,7 +324,9 @@ func TestPostgreSQLOutboundProxyProbe(t *testing.T) {
 			case "success":
 				// 未传密码时，探测使用库中的凭据。
 			case "unreachable":
-				body["port"] = closedPort
+				// 端口变了，已存密码不再沿用，要随请求带上。
+				body["port"], body["password"] = closedPort, outboundTestPassword
+				t.Cleanup(func() { delete(body, "password") })
 			default:
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodConnect || r.Host != "musicbrainz.org:443" {
@@ -340,11 +342,11 @@ func TestPostgreSQLOutboundProxyProbe(t *testing.T) {
 					http.Error(w, outboundTestPassword, tc.status)
 				}))
 				t.Cleanup(server.Close)
-				body["port"] = server.Listener.Addr().(*net.TCPAddr).Port
+				body["port"], body["password"] = server.Listener.Addr().(*net.TCPAddr).Port, outboundTestPassword
 				if tc.name == "authentication" {
 					body["password"] = "wrong-synthetic-password"
-					t.Cleanup(func() { delete(body, "password") })
 				}
+				t.Cleanup(func() { delete(body, "password") })
 			}
 			response := a.request(t, http.MethodPost, outboundProxyPath+"/test", body, &admin, nil)
 			requireOutboundRedaction(t, "测试连接响应", response.Body.String())
@@ -362,6 +364,76 @@ func TestPostgreSQLOutboundProxyProbe(t *testing.T) {
 	current := zonesSampleDecode[networkproxy.Settings](t, result, http.StatusOK)
 	if current.Enabled || current.Version != settings.Version || current.Port == nil || *current.Port != successPort.Port || !current.PasswordSet {
 		t.Fatalf("探测改变了已存设置 %+v", current)
+	}
+}
+
+// 已存密码只发给原来的代理：协议、主机、端口、用户名任一变化且不带密码时，保存与测试都返回 400 proxy_password_required。
+func TestPostgreSQLOutboundProxyPasswordRequiredOnTargetChange(t *testing.T) {
+	a := newIntegrationTestApplication(t)
+	t.Cleanup(func() { egress.SetProxy(nil) })
+	admin := a.createUser(t, "admin")
+	closed := httptest.NewServer(http.NotFoundHandler())
+	port := closed.Listener.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	base := func(version int64) map[string]any {
+		return map[string]any{"enabled": false, "scheme": "http", "host": "127.0.0.1", "port": port, "username": outboundTestUser, "version": version}
+	}
+	readCiphertext := func() []byte {
+		t.Helper()
+		var value []byte
+		if err := a.database.QueryRowContext(t.Context(), `SELECT password_ciphertext FROM outbound_proxy_settings WHERE id=1`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+
+	// 没有已存密码时不受限：换主机也不需要密码。
+	unset := base(1)
+	unset["host"] = "proxy-before-password.invalid"
+	first := zonesSampleDecode[networkproxy.Settings](t, a.request(t, http.MethodPut, outboundProxyPath, unset, &admin, nil), http.StatusOK)
+	if first.PasswordSet {
+		t.Fatalf("没有提交密码却标记已设置：%+v", first)
+	}
+	withPassword := base(first.Version)
+	withPassword["password"] = outboundTestPassword
+	saved := zonesSampleDecode[networkproxy.Settings](t, a.request(t, http.MethodPut, outboundProxyPath, withPassword, &admin, nil), http.StatusOK)
+	ciphertext := readCiphertext()
+	if !saved.PasswordSet || len(ciphertext) == 0 {
+		t.Fatalf("保存密码失败：%+v", saved)
+	}
+
+	for field, value := range map[string]any{"scheme": "socks5", "host": "attacker-proxy.invalid", "port": port + 1, "username": "other-fixture-user"} {
+		t.Run(field, func(t *testing.T) {
+			body := base(saved.Version)
+			body[field] = value
+			for _, call := range []struct{ method, path string }{
+				{http.MethodPut, outboundProxyPath},
+				{http.MethodPost, outboundProxyPath + "/test"},
+			} {
+				response := a.request(t, call.method, call.path, body, &admin, nil)
+				requireAPIError(t, response, http.StatusBadRequest, "proxy_password_required")
+				requireOutboundRedaction(t, call.method+" 响应", response.Body.String())
+			}
+			if got := readCiphertext(); !bytes.Equal(got, ciphertext) {
+				t.Fatal("被拒绝的保存改动了已存密码")
+			}
+		})
+	}
+
+	// 目标都不变时沿用已存密码：测试接口照常探测，保存保留原密文。
+	probe := a.request(t, http.MethodPost, outboundProxyPath+"/test", base(saved.Version), &admin, nil)
+	if probe.Code != http.StatusOK {
+		t.Fatalf("目标不变的测试连接返回 HTTP %d：%s", probe.Code, probe.Body)
+	}
+	kept := zonesSampleDecode[networkproxy.Settings](t, a.request(t, http.MethodPut, outboundProxyPath, base(saved.Version), &admin, nil), http.StatusOK)
+	if !kept.PasswordSet || kept.Version != saved.Version+1 || !bytes.Equal(readCiphertext(), ciphertext) {
+		t.Fatalf("目标不变的保存没有沿用密码：%+v", kept)
+	}
+	// 变化时带上新密码即可保存。
+	moved := base(kept.Version)
+	moved["host"], moved["password"] = "moved-proxy.invalid", "moved-synthetic-password"
+	if got := zonesSampleDecode[networkproxy.Settings](t, a.request(t, http.MethodPut, outboundProxyPath, moved, &admin, nil), http.StatusOK); !got.PasswordSet || got.Host != "moved-proxy.invalid" {
+		t.Fatalf("带密码的目标变化应保存：%+v", got)
 	}
 }
 

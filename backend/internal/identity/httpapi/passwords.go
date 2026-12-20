@@ -29,9 +29,9 @@ func (handlers *Handlers) changePassword(w http.ResponseWriter, r *http.Request)
 	cookie, _ := r.Cookie(identity.SessionCookieName)
 	sessionTokenHash := identity.HashSessionToken(cookie.Value)
 	if user.Role == "admin" {
-		err = identity.ChangeAdminOwnPassword(r.Context(), handlers.database, user.ID, sessionTokenHash, input.NewPassword, handlers.passwordObserver)
+		err = identity.ChangeAdminOwnPassword(r.Context(), handlers.database, user.ID, sessionTokenHash, input.NewPassword, handlers.passwordChangeHooks())
 	} else {
-		err = identity.ChangeOwnPassword(r.Context(), handlers.database, handlers.throttle, user.ID, sessionTokenHash, input.CurrentPassword, input.NewPassword, handlers.passwordObserver)
+		err = identity.ChangeOwnPassword(r.Context(), handlers.database, handlers.throttle, user.ID, sessionTokenHash, input.CurrentPassword, input.NewPassword, handlers.passwordChangeHooks())
 	}
 	if err != nil {
 		handlers.writePasswordError(w, r, err, i18n.T("无法修改密码。", "Couldn't change the password."))
@@ -65,7 +65,7 @@ func (handlers *Handlers) resetPassword(w http.ResponseWriter, r *http.Request) 
 	if !httpserver.DecodeJSON(w, r, &input) {
 		return
 	}
-	if _, err := identity.ResetPassword(r.Context(), handlers.database, id, input.Password, handlers.passwordObserver); err != nil {
+	if _, err := identity.ResetPassword(r.Context(), handlers.database, id, input.Password, handlers.passwordChangeHooks()); err != nil {
 		handlers.writePasswordError(w, r, err, i18n.T("无法重置密码。", "Couldn't reset the password."))
 		return
 	}
@@ -94,4 +94,8 @@ func (handlers *Handlers) writePasswordError(w http.ResponseWriter, r *http.Requ
 	default:
 		httpserver.WriteError(w, r, 503, "database_unavailable", message)
 	}
+}
+
+func (handlers *Handlers) passwordChangeHooks() identity.PasswordChangeHooks {
+	return identity.PasswordChangeHooks{Observer: handlers.passwordObserver, Revokers: handlers.credentialRevokers}
 }

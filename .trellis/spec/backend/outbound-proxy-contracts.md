@@ -16,7 +16,7 @@
 | PUT | `/api/v1/admin/network/proxy` | 接收 `enabled,scheme,host,port,username,version` 和可选 `password`。返回保存后的 GET 结构 |
 | POST | `/api/v1/admin/network/proxy/test` | 接收草稿的 `scheme,host,port,username` 和可选 `password`。固定 GET `https://musicbrainz.org/`，10 秒超时。收到目标响应头即结束，包括重定向。返回 `{ok,code,latency_ms}`，成功时 `code` 为 `null` |
 
-`password` 省略时沿用原密码，空字符串表示清除，新值经 `platform/secret` 加密，关联数据为用户标识 `instance` 和用途 `outbound_proxy`。测试草稿使用单独的传输，已存设置和活动连接池只在保存时更新。读取设置只暴露 `password_set`。
+`password` 省略时沿用原密码，但只限协议（`scheme`）、主机、端口、用户名都与已存设置相同（2026-12-20）；其中任一项变了而没带密码，保存与测试都返回 400 `proxy_password_required`，不能把已存的只写密码发到新主机。没有已存密码时不受此限。空字符串表示清除，新值经 `platform/secret` 加密，关联数据为用户标识 `instance` 和用途 `outbound_proxy`。测试草稿使用单独的传输，已存设置和活动连接池只在保存时更新。读取设置只暴露 `password_set`。
 
 ## 请求与连接
 
@@ -37,6 +37,7 @@
 | --- | --- |
 | 开启或测试时缺主机或端口，类型不在 `http/socks5`，端口超出 1–65535，保存缺版本 | 400 |
 | 提交的版本过期 | 409 `version_conflict` |
+| 保存或测试省略 `password`，且协议、主机、端口、用户名与已存设置不同，而已存有密码 | 400 `proxy_password_required`（“代理的协议、主机、端口或用户名已更改。请重新输入密码。”），不保存、不连接；保存时先查版本 |
 | 代理连接失败、握手无法建立 | 测试结果 `proxy_unreachable` |
 | HTTP 407 或 SOCKS5 认证被拒 | 测试结果 `proxy_auth_failed` |
 | 代理报告目标不可达，例如 CONNECT 502，或目标 TLS 失败 | 测试结果 `target_unreachable` |
@@ -49,5 +50,5 @@
 - 已创建的客户端先直连，保存新代理后下一次公网请求命中新代理。关闭后恢复直连。
 - 本地代理监听回环，网页目标域名解析为公网地址时允许连接该代理。若网页目标本身解析为回环，返回 `CodeAddressNotAllowed`，代理计数保持零。
 - 对 HTTP 和 SOCKS5 分别用有认证和无认证的合成代理验收。核实 CONNECT 目标和 SOCKS5 域名字段，检查 TLS 隧道中的目标请求未携带代理认证头。
-- 在隔离数据库核对密码密文、留空、清除、冲突、重启加载和草稿测试。整理队列遇到代理拒绝时应延后，并保留待整理状态。
+- 在隔离数据库核对密码密文、留空、清除、冲突、重启加载和草稿测试。四项都不变时留空沿用；任一项变了留空返回 `proxy_password_required`，带新密码或空串时正常保存。整理队列遇到代理拒绝时应延后，并保留待整理状态。
 - 把代理拨号地址送入 `PublicOnly` 会错误拒绝局域网代理。地址策略须检查原请求目标，代理连接由单独的传输建立。

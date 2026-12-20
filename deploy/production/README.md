@@ -102,7 +102,7 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | 日志 | `docker compose logs -f --tail 200 app` |
 | 版本 | `docker compose exec app /app/roomusic --version` |
 | 立即备份 | `docker compose exec app /app/roomusic backup` |
-| 重置密码 | `docker compose exec app /app/roomusic reset-password <用户名>` |
+| 重置密码 | `docker compose exec app /app/roomusic reset-password <用户名>`；该账号会在所有设备上退出登录，Subsonic API 密钥和管家访问令牌全部作废，相关客户端要重新配置 |
 | 进入数据库 | `docker compose exec app sh -c 'PGPASSWORD=$(cat /run/secrets/postgres_password) psql -h /tmp/roomusic-postgres -U roomusic roomusic'` |
 | 停止（保留数据） | `docker compose stop` |
 | 启动 | `docker compose up -d --wait` |
