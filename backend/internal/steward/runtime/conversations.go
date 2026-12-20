@@ -134,7 +134,7 @@ func (s *Store) listConversations(ctx context.Context, userID string, page Conve
 ), item_counts AS (
  SELECT conversation_id,jsonb_object_agg(status,n) AS counts FROM curation_counts GROUP BY conversation_id
 )
- SELECT c.*,COALESCE(p.item_count,0),CASE WHEN c.kind='curation' THEN COALESCE(i.counts,'{}'::jsonb) END FROM page c
+ SELECT c.*,COALESCE(p.item_count,0),CASE WHEN c.kind<>'chat' THEN COALESCE(i.counts,'{}'::jsonb) END FROM page c
  LEFT JOIN item_counts i ON i.conversation_id=c.id::uuid
  LEFT JOIN pending p ON p.conversation_id=c.id::uuid
  ORDER BY c.updated_at DESC,c.id ASC`, userID, page.Size, offset, kind)

@@ -42,7 +42,10 @@ func TestPostgreSQLStewardCurationConversationHiddenAndLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE steward_conversations SET last_run_finished_at=now() WHERE id IN ($1,$2,$3)`, chat.ID, curation.ID, otherCuration.ID)
+	diagnosis := runtime.Conversation{ID: uuid.New(), Kind: "diagnosis", Mode: "assistant"}
+	exec(`INSERT INTO steward_conversations(id,user_id,title,model,mode,kind,updated_at)
+		VALUES($1,$2,'问题调查','',$3,$4,'2026-01-01T00:00:00Z')`, diagnosis.ID, other, diagnosis.Mode, diagnosis.Kind)
+	exec(`UPDATE steward_conversations SET last_run_finished_at=now() WHERE id IN ($1,$2,$3,$4)`, chat.ID, curation.ID, otherCuration.ID, diagnosis.ID)
 
 	group, release := uuid.New(), uuid.New()
 	exec(`INSERT INTO release_groups(id) VALUES($1)`, group)
@@ -51,33 +54,50 @@ func TestPostgreSQLStewardCurationConversationHiddenAndLocked(t *testing.T) {
 		VALUES('release',$1,'release_match','in_progress',1,repeat('a',64),'{}',$2,now()),
 		('release',$1,'recording_match','waiting_model',1,repeat('b',64),'{}',$2,NULL)`, release, curation.ID)
 
-	checkPage := func(role, path string, expected runtime.Conversation, counts map[string]int) {
+	type listedConversation struct {
+		conversation runtime.Conversation
+		counts       map[string]int
+	}
+	checkPage := func(role, path string, expected ...listedConversation) {
 		t.Helper()
 		w := f.request(role, "GET", path, nil)
 		apiStatus(t, w, 200, "")
 		var page struct {
 			Items []struct {
-				ID         string         `json:"id"`
-				Kind       string         `json:"kind"`
-				Mode       string         `json:"mode"`
-				Unread     bool           `json:"unread"`
-				ItemCounts map[string]int `json:"item_counts"`
+				ID         string          `json:"id"`
+				Kind       string          `json:"kind"`
+				Mode       string          `json:"mode"`
+				Unread     bool            `json:"unread"`
+				ItemCounts json.RawMessage `json:"item_counts"`
 			} `json:"items"`
 			Pagination struct {
 				Total int `json:"total"`
 			} `json:"pagination"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Pagination.Total != 1 {
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != len(expected) || page.Pagination.Total != len(expected) {
 			t.Fatalf("page=%s err=%v", w.Body, err)
 		}
-		item := page.Items[0]
-		if item.ID != expected.ID || item.Kind != expected.Kind || item.Mode != expected.Mode || !item.Unread || !reflect.DeepEqual(item.ItemCounts, counts) {
-			t.Fatalf("会话列表 %s：%s", path, w.Body)
+		for i, want := range expected {
+			item := page.Items[i]
+			if item.ID != want.conversation.ID || item.Kind != want.conversation.Kind || item.Mode != want.conversation.Mode || !item.Unread {
+				t.Fatalf("会话列表 %s：%s", path, w.Body)
+			}
+			if want.counts == nil {
+				if item.ItemCounts != nil {
+					t.Fatalf("聊天会话不应带 item_counts：%s", item.ItemCounts)
+				}
+				continue
+			}
+			var counts map[string]int
+			if err := json.Unmarshal(item.ItemCounts, &counts); err != nil || !reflect.DeepEqual(counts, want.counts) {
+				t.Fatalf("%s 会话 %s 的 item_counts=%s，期望 %v，err=%v", path, item.ID, item.ItemCounts, want.counts, err)
+			}
 		}
 	}
-	checkPage("admin", "me/steward/conversations", chat, nil)
-	checkPage("admin", "admin/curation/conversations", curation, map[string]int{"in_progress": 1, "waiting_model": 1})
-	checkPage("other", "admin/curation/conversations", otherCuration, map[string]int{})
+	checkPage("admin", "me/steward/conversations", listedConversation{chat, nil})
+	diagnosisItem := listedConversation{diagnosis, map[string]int{}}
+	checkPage("admin", "admin/curation/conversations", listedConversation{curation, map[string]int{"in_progress": 1, "waiting_model": 1}}, diagnosisItem)
+	checkPage("other", "admin/curation/conversations", listedConversation{otherCuration, map[string]int{}}, diagnosisItem)
 	apiStatus(t, f.request("member", "GET", "admin/curation/conversations", nil), 403, "forbidden")
 
 	settings := f.request("admin", "GET", "me/steward/settings", nil)

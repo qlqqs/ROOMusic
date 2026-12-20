@@ -76,6 +76,10 @@ func recordCurationSamples(t *testing.T, samples *apiSampleRecorder) {
 	}
 	itemID := uuid.New()
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(id,target_type,target_id,kind,status,rule_version,input_digest,evidence,conversation_id,claimed_at) VALUES($1,'release',$2,'release_match','in_progress',1,'sample','{}',$3,now())`, itemID, f.a, c.ID)
+	const diagnosisID = "00000000-0000-4000-8000-0000000000d1"
+	const diagnosisTime = "2026-01-01T00:00:00Z"
+	mustExec(t, f.application, `INSERT INTO steward_conversations(id,user_id,title,model,mode,kind,created_at,updated_at)
+		VALUES($1,$2,'问题调查','','assistant','diagnosis',$3,$3)`, diagnosisID, f.admin.id, diagnosisTime)
 	record("curation/conversations", "GET", curationBase+"/conversations", nil)
 	errSample := func(name, path string) {
 		samples.record(name, f.application.request(t, "POST", path, nil, &f.admin, map[string]string{"X-Request-ID": sampleRequestID}), 409)
