@@ -260,10 +260,15 @@ func HashPassword(password string) (string, error) {
 // VerifyPassword 校验密码；同时兼容 bcrypt 迁移前的旧 SHA-256 哈希。
 func VerifyPassword(encodedHash, password string) bool {
 	if strings.HasPrefix(encodedHash, "$2a$") || strings.HasPrefix(encodedHash, "$2b$") || strings.HasPrefix(encodedHash, "$2y$") {
-		return len(password) <= MaxPasswordLength && bcrypt.CompareHashAndPassword([]byte(encodedHash), []byte(password)) == nil
+		if len(password) > MaxPasswordLength {
+			// 超长密码不可能正确，但仍做一次同成本的 bcrypt，与账号不存在时耗时一致，不能借耗时判断账号是否存在。
+			_ = compareDummyPassword(password)
+			return false
+		}
+		return bcrypt.CompareHashAndPassword([]byte(encodedHash), []byte(password)) == nil
 	}
-	// Keep validating hashes created before the bcrypt migration. New hashes
-	// are always bcrypt; this branch only provides a safe transition path.
+	// 保留旧 SHA-256 哈希的核对：bcrypt 迁移前建立、此后没改过密码的账号仍用它登录，删掉这些账号就无法登录。
+	// 新哈希一律是 bcrypt，改密或重置后旧哈希即被替换。
 	parts := strings.Split(encodedHash, "$")
 	if len(parts) != 3 || parts[0] != "sha256" {
 		return false

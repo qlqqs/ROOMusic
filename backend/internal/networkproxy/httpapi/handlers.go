@@ -28,6 +28,8 @@ func Register(mux *http.ServeMux, guard *identity.Guard, service *networkproxy.S
 			case err == nil:
 			case errors.Is(err, networkproxy.ErrInvalid):
 				httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("代理设置无效。", "The proxy settings are invalid."))
+			case errors.Is(err, networkproxy.ErrPasswordRequired):
+				httpserver.WriteError(w, r, 400, "proxy_password_required", i18n.T("代理的协议、主机、端口或用户名已更改。请重新输入密码。", "The proxy protocol, host, port, or username has changed. Enter the password again."))
 			case errors.Is(err, networkproxy.ErrConflict):
 				httpserver.WriteError(w, r, 409, "version_conflict", i18n.T("设置已更新。请重新加载。", "The settings have changed. Reload to continue."))
 			default:

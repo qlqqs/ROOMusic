@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"golang.org/x/sync/singleflight"
@@ -162,7 +163,14 @@ func authFailure(err error) protocol.Response {
 		return protocol.Failure(protocol.ConflictingAuth, "Multiple conflicting authentication mechanisms provided")
 	case errors.Is(err, auth.ErrMissingCredentials):
 		return protocol.Failure(protocol.MissingParameter, "Missing required parameter")
-	case errors.Is(err, auth.ErrDisabled), errors.Is(err, identity.ErrInvalidCredentials), errors.As(err, &throttled):
+	case errors.As(err, &throttled):
+		// OpenSubsonic 没有限流专用的错误码：用通用错误，避免客户端当成密码错误要求重新配置。
+		wait := "1 second"
+		if seconds := identity.RetryAfterSeconds(throttled.RetryAfter); seconds != 1 {
+			wait = fmt.Sprintf("%d seconds", seconds)
+		}
+		return protocol.Failure(protocol.General, "Too many failed sign-in attempts. Try again in "+wait)
+	case errors.Is(err, auth.ErrDisabled), errors.Is(err, identity.ErrInvalidCredentials):
 		return protocol.Failure(protocol.InvalidCredentials, "Wrong username or password")
 	default:
 		return protocol.Failure(protocol.General, "Service unavailable")

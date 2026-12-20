@@ -20,6 +20,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
+	"github.com/qlqq/roomusic/backend/internal/steward/token"
 )
 
 const (
@@ -481,7 +482,7 @@ func TestPostgreSQLResetPasswordCommandRevokesSessionsAndChangesPassword(t *test
 		t.Fatal(err)
 	}
 	code, stdout, stderr := fixture.command(t, "curator", resetTestNewPassword)
-	requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“curator”的密码，这个账号已在所有设备上退出登录。\n", "")
+	requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“curator”的密码，这个账号已在所有设备上退出登录。\n这个账号的 Subsonic API 密钥和管家访问令牌已全部作废，相关客户端需要重新配置。\n", "")
 	for _, cookie := range fixture.sessions {
 		fixture.request(t, http.MethodGet, "/api/v1/auth/me", "", "", cookie, http.StatusUnauthorized)
 	}
@@ -549,7 +550,7 @@ func TestPostgreSQLResetPasswordCommandDisabledAccountRemainsDisabled(t *testing
 		t.Fatal(err)
 	}
 	code, stdout, stderr := fixture.command(t, "listener", resetTestNewPassword)
-	requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“listener”的密码，这个账号已在所有设备上退出登录。\n这个账号现在是停用的，要在成员页重新启用后才能登录。\n", "")
+	requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“listener”的密码，这个账号已在所有设备上退出登录。\n这个账号的 Subsonic API 密钥和管家访问令牌已全部作废，相关客户端需要重新配置。\n这个账号现在是停用的，要在成员页重新启用后才能登录。\n", "")
 	var after, hash string
 	var active int
 	if err := fixture.database.QueryRow(`SELECT disabled_at::text,password_hash FROM users WHERE username='listener'`).Scan(&after, &hash); err != nil || before != after || !identity.VerifyPassword(hash, resetTestNewPassword) {
@@ -560,6 +561,73 @@ func TestPostgreSQLResetPasswordCommandDisabledAccountRemainsDisabled(t *testing
 	}
 	fixture.request(t, http.MethodPost, "/api/v1/auth/login", "listener", resetTestNewPassword, nil, http.StatusUnauthorized)
 	fixture.request(t, http.MethodGet, "/api/v1/auth/me", "", "", fixture.admin, http.StatusOK)
+}
+
+// seedResetCredentials 给用户写一把 Subsonic API 密钥和一枚管家访问令牌（合成值，只看行是否作废）。
+func seedResetCredentials(t *testing.T, database *sql.DB, username string) {
+	t.Helper()
+	var id string
+	if err := database.QueryRow(`SELECT id::text FROM users WHERE username=$1`, username).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO subsonic_api_keys(user_id,name,digest,ciphertext) VALUES($1,'合成客户端',sha256(random()::text::bytea),sha256(random()::text::bytea))`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := token.NewStore(database, nil).Issue(context.Background(), id, token.IssueInput{Name: "合成令牌", Scope: token.ScopeReadWrite}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resetCredentialCounts 返回该用户剩余的 API 密钥数与未吊销的管家令牌数。
+func resetCredentialCounts(t *testing.T, database *sql.DB, username string) (keys, tokens int) {
+	t.Helper()
+	if err := database.QueryRow(`SELECT
+ (SELECT count(*) FROM subsonic_api_keys k JOIN users u ON u.id=k.user_id WHERE u.username=$1),
+ (SELECT count(*) FROM steward_access_tokens a JOIN users u ON u.id=a.user_id WHERE u.username=$1 AND a.revoked_at IS NULL)`, username).Scan(&keys, &tokens); err != nil {
+		t.Fatal(err)
+	}
+	return keys, tokens
+}
+
+// 命令行重置与网页重置一样，在同一事务里删除该账号的 API 密钥、吊销管家令牌；别的账号不受影响。
+func TestPostgreSQLResetPasswordCommandRevokesAPIKeysAndStewardTokens(t *testing.T) {
+	fixture := newResetPasswordApplication(t)
+	for _, username := range []string{"curator", "listener"} {
+		seedResetCredentials(t, fixture.database, username)
+	}
+	code, stdout, stderr := fixture.command(t, "curator", resetTestNewPassword)
+	requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“curator”的密码，这个账号已在所有设备上退出登录。\n这个账号的 Subsonic API 密钥和管家访问令牌已全部作废，相关客户端需要重新配置。\n", "")
+	if keys, tokens := resetCredentialCounts(t, fixture.database, "curator"); keys != 0 || tokens != 0 {
+		t.Fatalf("重置后仍有 %d 把 API 密钥、%d 枚有效令牌", keys, tokens)
+	}
+	var revokedRows int
+	if err := fixture.database.QueryRow(`SELECT count(*) FROM steward_access_tokens a JOIN users u ON u.id=a.user_id WHERE u.username='curator' AND a.revoked_at IS NOT NULL`).Scan(&revokedRows); err != nil || revokedRows != 1 {
+		t.Fatalf("令牌应保留行并写入吊销时间：%d %v", revokedRows, err)
+	}
+	if keys, tokens := resetCredentialCounts(t, fixture.database, "listener"); keys != 1 || tokens != 1 {
+		t.Fatalf("其他账号的凭据被作废：%d 把密钥、%d 枚令牌", keys, tokens)
+	}
+}
+
+// 撤销长期凭据出错时整个事务回滚：密码、会话、密钥与令牌都不变。
+func TestPostgreSQLResetPasswordCommandCredentialRevokeFailureRollsBack(t *testing.T) {
+	fixture := newResetPasswordApplication(t)
+	seedResetCredentials(t, fixture.database, "curator")
+	if _, err := fixture.database.Exec(`CREATE FUNCTION reject_cli_key_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN RAISE EXCEPTION 'test api key revoke failure'; END $$;
+ CREATE TRIGGER reject_cli_key_delete BEFORE DELETE ON subsonic_api_keys FOR EACH ROW EXECUTE FUNCTION reject_cli_key_delete()`); err != nil {
+		t.Fatal(err)
+	}
+	before := resetPasswordDataSnapshot(t, fixture.database)
+	code, stdout, stderr := fixture.command(t, "curator", resetTestNewPassword)
+	requireResetCommandResult(t, code, 1, stdout, stderr, "", "数据库出错，密码没有修改。\n")
+	if resetPasswordDataSnapshot(t, fixture.database) != before {
+		t.Fatal("撤销密钥失败后密码或会话没有回滚")
+	}
+	if keys, tokens := resetCredentialCounts(t, fixture.database, "curator"); keys != 1 || tokens != 1 {
+		t.Fatalf("撤销失败后密钥或令牌没有回滚：%d 把密钥、%d 枚令牌", keys, tokens)
+	}
+	fixture.login(t, "curator", resetTestOldPassword)
 }
 
 // 故障发生在密码 UPDATE 之后，用真实 PostgreSQL 错误验证回滚与脱敏。
@@ -596,7 +664,7 @@ func TestPostgreSQLResetPasswordCommandOutputHasNoSecrets(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		fixture := newResetPasswordApplication(t)
 		code, stdout, stderr := fixture.command(t, "curator", resetTestNewPassword)
-		requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“curator”的密码，这个账号已在所有设备上退出登录。\n", "")
+		requireResetCommandResult(t, code, 0, stdout, stderr, "已重置“curator”的密码，这个账号已在所有设备上退出登录。\n这个账号的 Subsonic API 密钥和管家访问令牌已全部作废，相关客户端需要重新配置。\n", "")
 		requireResetOutputHasNoSecrets(t, stdout.String()+stderr.String(), resetTestNewPassword, fixture.url)
 	})
 	t.Run("database failure", func(t *testing.T) {

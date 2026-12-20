@@ -27,14 +27,6 @@ func (t *SourceThrottle) Failed(source string) error {
 	if err := l.checkSourceLocked(source, now); err != nil {
 		return err
 	}
-	state := l.sources[source]
-	if state == nil {
-		l.makeSourceRoom(now)
-		state = &sourceState{stamps: make([]sourceStamp, 0, sourceLimit)}
-		l.sources[source] = state
-	}
-	l.nextStamp++
-	state.stamps = append(state.stamps, sourceStamp{id: l.nextStamp, at: now})
-	state.lastFailure = now
+	l.recordSourceFailureLocked(source, now)
 	return l.checkSourceLocked(source, now)
 }

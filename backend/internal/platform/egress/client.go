@@ -158,6 +158,7 @@ func (transport *policyTransport) dialContext(ctx context.Context, network, addr
 
 // IsPublicIP 按 ADR 0005 判断实际 IP，排除带 zone 的地址及本地、特殊用途网段。
 // IPv4 映射的 IPv6 地址先还原为 IPv4，再应用相同规则。
+// 198.18.0.0/15 视为公网：OpenClash 等的 fake-ip 模式把所有域名解析到这一段，拒绝它会让出站全部失败。
 func IsPublicIP(ip netip.Addr) bool {
 	if ip.Zone() != "" {
 		return false
@@ -172,7 +173,6 @@ func IsPublicIP(ip netip.Addr) bool {
 		netip.MustParsePrefix("192.0.0.0/24"),    // IETF 协议分配的特殊用途地址。
 		netip.MustParsePrefix("192.0.2.0/24"),    // 文档示例地址 TEST-NET-1。
 		netip.MustParsePrefix("192.88.99.0/24"),  // 已弃用的 6to4 中继地址。
-		netip.MustParsePrefix("198.18.0.0/15"),   // 网络设备基准测试地址。
 		netip.MustParsePrefix("198.51.100.0/24"), // 文档示例地址 TEST-NET-2。
 		netip.MustParsePrefix("203.0.113.0/24"),  // 文档示例地址 TEST-NET-3。
 		netip.MustParsePrefix("240.0.0.0/4"),     // 保留地址空间，包含有限广播地址。
