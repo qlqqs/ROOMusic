@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/12-20-scan-fixes/prd.md", "reason": "父任务：范围与决定清单"}
+{"file": ".trellis/spec/frontend/index.md", "reason": "前端规范索引"}
+{"file": ".trellis/spec/frontend/hook-guidelines.md", "reason": "查询键与失效范围"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端质量要求（长列表等）"}
+{"file": ".trellis/spec/frontend/session-lifecycle.md", "reason": "会话结束时的清理"}
+{"file": ".trellis/spec/frontend/player-design-guidelines.md", "reason": "播放器交互"}

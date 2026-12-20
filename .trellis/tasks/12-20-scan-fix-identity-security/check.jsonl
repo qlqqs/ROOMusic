@@ -1,0 +1,10 @@
+{"file": ".trellis/tasks/12-20-scan-fixes/prd.md", "reason": "父任务：范围与决定清单"}
+{"file": ".trellis/tasks/12-20-scan-fixes/agent-guide.md", "reason": "子代理通用约定、验证命令与报告格式"}
+{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
+{"file": ".trellis/spec/backend/identity-contracts.md", "reason": "身份、登录限流、会话与密码合同"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 认证与错误码"}
+{"file": ".trellis/spec/backend/steward-config-contracts.md", "reason": "管家工具与配置合同（D3）"}
+{"file": ".trellis/spec/backend/outbound-proxy-contracts.md", "reason": "出站代理合同"}
+{"file": "docs/architecture/adr/0005-steward-data-and-egress.md", "reason": "ADR 0005 出站公网判断"}
+{"file": ".trellis/spec/backend/backup-management-contracts.md", "reason": "备份合同（D11 文档）"}
