@@ -335,7 +335,7 @@ func artistWebFillCandidates(t *testing.T, f *artistWebSearchFixture) []string {
 	return ids
 }
 
-// requireArtistWebBackgroundRow 读后台队列面板的艺人网页查找行（D29）。
+// requireArtistWebBackgroundRow 读后台队列面板的艺人网页查找行。
 func requireArtistWebBackgroundRow(t *testing.T, f *artistWebSearchFixture, state string, remaining int64) {
 	t.Helper()
 	response := f.application.request(t, http.MethodGet, "/api/v1/admin/background/queues", nil, &f.admin, nil)

@@ -170,7 +170,7 @@ describe("第三方客户端：API 密钥", () => {
     const group = await clientsGroup();
     await group.findByText("手机");
     const reads = api.requestsTo("GET", keysPath).length;
-    // 后端改密时删掉这个账号的全部密钥（D2）。
+    // 后端改密时删掉这个账号的全部密钥。
     api.on("POST", "/api/v1/auth/password", () => {
       state.keys = [];
       return sampleResponse("auth/password-changed");

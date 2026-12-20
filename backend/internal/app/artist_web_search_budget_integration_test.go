@@ -165,9 +165,11 @@ func TestPostgreSQLArtistWebSearchMissingUsage(t *testing.T) {
 	}
 }
 
-// 按实际收到的 Chat Completions JSON 计算输入开销。
+// 按实际收到的 Chat Completions JSON 计算输入开销，口径同 provider.RequestTokens：
+// 去掉回复上限和 prompt_cache_key（缓存键不是模型输入，运行时的键随会话变化）。
 func modelWireInput(raw []byte) int64 {
 	raw = regexp.MustCompile(`^\{"max_(?:completion_)?tokens":[0-9]+,`).ReplaceAll(raw, []byte("{"))
+	raw = regexp.MustCompile(`"prompt_cache_key":"(?:[^"\\]|\\.)*",`).ReplaceAll(raw, nil)
 	digit := regexp.MustCompile(`[0-9]`)
 	var twentieths int64
 	for _, part := range regexp.MustCompile(`[A-Za-z0-9]+|(?s:.)`).FindAllString(string(raw), -1) {
