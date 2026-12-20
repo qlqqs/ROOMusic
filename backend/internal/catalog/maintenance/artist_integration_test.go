@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -308,16 +307,14 @@ func TestPostgreSQLArtistBackfillBatchFailureKeepsProgressAndFactsAtomic(t *test
 	if err := discoverArtists(f.ctx, conn, state, false); err != nil {
 		t.Fatal(err)
 	}
-	// 第一个角色可写，第二个角色超过 100 人；整个派生事务必须回滚，不能留下前半份姓名。
-	names := make([]string, 101)
-	for i := range names {
-		names[i] = fmt.Sprintf("姓名%d", i)
-	}
-	f.exec(`UPDATE releases SET artist='应当回滚的姓名',album_artist=$2 WHERE id=$1::uuid`, f.release, strings.Join(names, " / "))
+	// 第一个角色可写，第二个角色的姓名写入失败；整个派生事务必须回滚，不能留下前半份姓名。
+	f.exec(`UPDATE releases SET artist='应当回滚的姓名',album_artist='注入失败的姓名' WHERE id=$1::uuid`, f.release)
+	f.exec(`ALTER TABLE artist_names ADD CONSTRAINT name_failure CHECK(spelling<>'注入失败的姓名')`)
 	before := f.count(`SELECT count(*) FROM artists`)
 	if _, err := processArtistBatch(f.ctx, conn, state, 10, 10); err == nil {
-		t.Fatal("超预算署名没有失败")
+		t.Fatal("测试失败注入未生效")
 	}
+	f.exec(`ALTER TABLE artist_names DROP CONSTRAINT name_failure`)
 	if f.count(`SELECT count(*) FROM artists`) != before || f.count(`SELECT count(*) FROM artist_projection_releases`) != 0 {
 		t.Fatal("失败批次留下部分艺人事实")
 	}
