@@ -418,14 +418,20 @@ func TestPostgreSQLAirPlayGroupLeaseAfterPlaylistEnd(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM playback_zones WHERE id=$1 FOR UPDATE", leader.ZoneID); err != nil {
 		t.Fatal(err)
 	}
-	// RECORD 应答放行后让投影更新持锁一秒，首包应直接送到两台接收端。
+	// 放行 RECORD 应答后继续持有行锁，直到两台接收端都收到首包或共用的等待期限到期。
+	const firstPacketTimeout = 5 * time.Second
+	firstPacketCtx, cancel := context.WithTimeout(t.Context(), firstPacketTimeout)
+	defer cancel()
 	release()
-	time.Sleep(time.Second)
 	for _, peer := range []leaseReceiver{l, m} {
 		select {
 		case <-peer.audio:
-		default:
-			t.Errorf("状态写入阻塞的一秒内 %s 未收到共同首包", peer.key)
+		case <-firstPacketCtx.Done():
+			select {
+			case <-peer.audio:
+			default:
+				t.Errorf("状态写入阻塞期间，%s 在 %s 内未收到共同首包", peer.key, firstPacketTimeout)
+			}
 		}
 	}
 	if err := tx.Rollback(); err != nil {

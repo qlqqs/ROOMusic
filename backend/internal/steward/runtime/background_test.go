@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -80,10 +81,9 @@ func TestSupervisorBackgroundSlot(t *testing.T) {
 		s.CancelBackground("member")
 		waitCancelled(background)
 
-		checks := 0
+		var checks atomic.Int32
 		background = mustStart("recheck-background", "owner", "admin", true, func(context.Context) error {
-			checks++
-			if checks > 1 {
+			if checks.Add(1) > 1 {
 				return ErrRunInvalidated
 			}
 			return nil
