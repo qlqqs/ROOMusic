@@ -270,6 +270,7 @@ func AlignDiscStagingScopes(ctx context.Context, database Execer, scanID, rootID
 }
 
 // AlignModelStagingScopes 固定本轮两次归组共同使用的分配。文件变化或人工结构决定使整份分配失效。
+// 库根可独立存放散曲，新增方案外文件只在子目录中使分配失效。
 func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootID string) error {
 	_, err := database.ExecContext(ctx, `WITH plans AS (
  SELECT g.* FROM local_model_groupings g WHERE g.root_id=$2 AND NOT EXISTS(
@@ -279,7 +280,7 @@ func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootI
  AND (b.physical_size,b.physical_modified_at)=(s.source_size,s.source_modified_at)
  WHERE s.relative_path IS NULL OR s.withheld OR coalesce(b.original_size,s.source_size) IS DISTINCT FROM f.size OR (extract(epoch FROM coalesce(b.original_modified_at,s.source_modified_at))*1000000)::bigint IS DISTINCT FROM f.modified OR s.cue_index_frames IS DISTINCT FROM f.cue_start OR s.cue_end_frames IS DISTINCT FROM f.cue_end)
  AND NOT EXISTS(SELECT FROM scan_observations s WHERE s.scan_run_id=$1 AND s.root_id=$2
- AND regexp_replace(s.fingerprint_path,'(^|/)[^/]*$','')=ANY(`+GroupingScanDirectoriesSQL("g.directories")+`)
+ AND regexp_replace(s.fingerprint_path,'(^|/)[^/]*$','')=ANY(array_remove(`+GroupingScanDirectoriesSQL("g.directories")+`,''))
  AND NOT (s.relative_path=ANY(g.other_paths))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f WHERE s.relative_path IN (f->>'path',f->>'file')))
  AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f JOIN tracks t ON t.source_root_id=g.root_id AND t.relative_path=f->>'path'
