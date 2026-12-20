@@ -98,22 +98,47 @@ func TestPostgreSQLDescriptionModelAccountLanguages(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		locale any
-		want   []string
+		want   string
 	}{
-		{"英文", "en", []string{"en", "zh"}},
-		{"简体中文", "zh-CN", []string{"zh", "en"}},
-		{"未设置", nil, []string{"zh", "en"}},
+		{"英文", "en", "en"},
+		{"简体中文", "zh-CN", "zh"},
+		{"未设置", nil, "zh"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDescriptionFixture(t)
+			f.enableDescriptions(t)
+			f.done(t)
+			b3RequireCount(t, f.application, 2, "SELECT count(*)"+descriptionItems+" AND status='waiting_model' AND evidence->>'lang'='zh'")
 			mustExec(t, f.application, `UPDATE users SET locale=$2 WHERE id=$1`, f.admin.id, tc.locale)
-			f.start(t)
+			f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
 			for _, target := range []string{"release", "artist"} {
 				q, id := f.next(t, false), f.pending(t, target)
-				requireDescriptionField(t, descriptionQuestion(t, q, id), "languages", tc.want)
+				requireDescriptionField(t, descriptionQuestion(t, q, id), "lang", tc.want)
 				f.shelve(t, q, id)
 			}
+			if tc.want == "en" {
+				b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items old
+ JOIN curation_pending_items fresh ON fresh.kind=old.kind AND coalesce(fresh.target_id,fresh.artist_id)=coalesce(old.target_id,old.artist_id)
+ WHERE old.status='resolved' AND old.resolution='input_changed' AND old.evidence->>'lang'='zh' AND fresh.evidence->>'lang'='en'`)
+			}
 		})
+	}
+}
+
+func TestPostgreSQLDescriptionModelExpiresOldLanguage(t *testing.T) {
+	f := newDescriptionFixture(t)
+	f.enable(t)
+	f.enableDescriptions(t)
+	f.done(t)
+	app := f.application
+	mustExec(t, app, "UPDATE users SET locale='en' WHERE id=$1", f.admin.id)
+	for _, target := range []string{"release", "artist"} {
+		old := f.item(t, f.pending(t, target))
+		requireCurationOK(t, f.writer.ExpireWebItem(t.Context(), old))
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items old JOIN curation_pending_items fresh
+ ON fresh.kind=old.kind AND coalesce(fresh.target_id,fresh.artist_id)=coalesce(old.target_id,old.artist_id)
+ WHERE old.id=$1 AND old.status='resolved' AND old.resolution='input_changed' AND old.evidence->>'lang'='zh'
+ AND fresh.status='waiting_model' AND fresh.evidence->>'lang'='en' AND fresh.xmin=old.xmin`, old.ID)
 	}
 }
 

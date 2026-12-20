@@ -301,7 +301,7 @@ func (w *Writer) VerificationPlan(ctx context.Context, item PendingItem, in Veri
 		if !ok || run.EvidencePage == nil || item.Route != "web" || strings.TrimSpace(in.Citation.Quote) == "" {
 			return VerificationPlan{}, noEvidence()
 		}
-		body, err := run.EvidencePage(ctx, item.ID, in.Citation.URL)
+		body, _, err := run.EvidencePage(ctx, item.ID, in.Citation.URL)
 		if err != nil {
 			return VerificationPlan{}, err
 		}

@@ -71,10 +71,13 @@ func requireArtistMediaEdit(t *testing.T, response *httptest.ResponseRecorder, a
 	return receipt.OperationID
 }
 
-func rejectArtistField(t *testing.T, f *artistMediaProgram, field string, revision int64) *httptest.ResponseRecorder {
+func rejectArtistField(t *testing.T, f *artistMediaProgram, field, lang string, revision int64) *httptest.ResponseRecorder {
 	t.Helper()
-	return artistMediaCommand(t, f.application, &f.admin, "POST", f.artist, "/media/reject", uuid.New(),
-		map[string]any{"field": field, "expected_revision": revision})
+	body := map[string]any{"field": field, "expected_revision": revision}
+	if lang != "" {
+		body["lang"] = lang
+	}
+	return artistMediaCommand(t, f.application, &f.admin, "POST", f.artist, "/media/reject", uuid.New(), body)
 }
 
 func seedArtistPhoto(t *testing.T, f *artistMediaProgram, data []byte) string {
@@ -108,25 +111,30 @@ func TestPostgreSQLArtistManualLayerAndUndo(t *testing.T) {
 	}
 	assertManualBio := func(text, lang string) {
 		t.Helper()
-		bio := f.media(t).Bio
+		bio := readArtistMediaInLanguage(t, app, &f.admin, f.artist, lang).Bio
 		if bio == nil || bio.Source != "manual" || bio.Text != text || bio.Lang != lang || bio.SourceURL != nil || bio.License != nil || bio.LicenseURL != nil {
 			t.Fatalf("人工简介应为 %q (%s)，得到 %+v", text, lang, bio)
 		}
 	}
-	initialBio := strings.Repeat("潮", 4000)
-	bioOp := manual("  "+initialBio+"\n", "zh", auto.Revision)
-	assertManualBio(initialBio, "zh")
-	replacementBio := manual("A synthetic biography.", "en", f.media(t).Revision)
+	english := manual("A synthetic biography.", "en", auto.Revision)
 	assertManualBio("A synthetic biography.", "en")
-	requireAPIError(t, f.revert(t, &f.admin, bioOp, uuid.New()), 409, "revert_conflict")
+	if got := f.media(t).Bio; !reflect.DeepEqual(got, auto.Bio) {
+		t.Fatalf("英文人工简介改变了中文外部简介：%+v", got)
+	}
+	initialBio := strings.Repeat("潮", 4000)
+	bioOp := manual("  "+initialBio+"\n", "zh", f.media(t).Revision)
+	assertManualBio(initialBio, "zh")
+	f.undo(t, english)
+	assertManualBio(initialBio, "zh")
+	if got := readArtistMediaInLanguage(t, app, &f.admin, f.artist, "en").Bio; got == nil || got.Text != initialBio || got.Lang != "zh" {
+		t.Fatalf("撤销英文后应回退到中文人工简介：%+v", got)
+	}
 	revision := f.media(t).Revision
-	clearBio := requireArtistMediaEdit(t, rejectArtistField(t, f, "bio", revision), f.artist, "manual", revision+1)
+	clearBio := requireArtistMediaEdit(t, rejectArtistField(t, f, "bio", "zh", revision), f.artist, "manual", revision+1)
 	if got := f.media(t).Bio; !reflect.DeepEqual(got, auto.Bio) {
 		t.Fatalf("清除人工简介后应显示原自动简介，得到 %+v", got)
 	}
 	f.undo(t, clearBio)
-	assertManualBio("A synthetic biography.", "en")
-	f.undo(t, replacementBio)
 	assertManualBio(initialBio, "zh")
 	f.undo(t, bioOp)
 	if got := f.media(t).Bio; !reflect.DeepEqual(got, auto.Bio) {
@@ -166,7 +174,7 @@ func TestPostgreSQLArtistManualLayerAndUndo(t *testing.T) {
 	assertRetained(oldFile, replaceImage, oldBytes)
 	requireAPIError(t, f.revert(t, &f.admin, imageOp, uuid.New()), 409, "revert_conflict")
 	revision = f.media(t).Revision
-	clearImage := requireArtistMediaEdit(t, rejectArtistField(t, f, "image", revision), f.artist, "manual", revision+1)
+	clearImage := requireArtistMediaEdit(t, rejectArtistField(t, f, "image", "", revision), f.artist, "manual", revision+1)
 	assertRetained(newFile, clearImage, newBytes)
 	if got := f.media(t).Image; !reflect.DeepEqual(got, auto.Image) {
 		t.Fatalf("清除人工图片后应显示原自动图片，得到 %+v", got)
@@ -219,7 +227,7 @@ func TestPostgreSQLArtistManualSharedArtwork(t *testing.T) {
 }
 
 func TestPostgreSQLArtistManualRejectAuto(t *testing.T) {
-	f := newArtistMediaProgram(t, mediaUpstream{fanartStatus: 200, wikiZH: "合成导语"})
+	f := newArtistMediaProgram(t, mediaUpstream{fanartStatus: 200, wikiZH: "合成导语", wikiEN: "Synthetic lead."})
 	linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
 	f.key(t, "fanarttv", "project", "synthetic-project")
 	f.run(t)
@@ -234,10 +242,17 @@ func TestPostgreSQLArtistManualRejectAuto(t *testing.T) {
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			app := f.application
-			op := programString(t, app, "SELECT operation_id::text FROM "+tc.table+" WHERE artist_id=$1", f.artist)
+			filter := " WHERE artist_id=$1"
+			if tc.field == "bio" {
+				filter += " AND lang='zh'"
+			}
+			op := programString(t, app, "SELECT operation_id::text FROM "+tc.table+filter, f.artist)
 			revision := f.media(t).Revision
 			key := uuid.New()
 			body := map[string]any{"field": tc.field, "expected_revision": revision}
+			if tc.field == "bio" {
+				body["lang"] = "zh"
+			}
 			first := artistMediaCommand(t, app, &f.admin, "POST", f.artist, "/media/reject", key, body)
 			revert := requireArtistMediaEdit(t, first, f.artist, "auto", revision+1)
 			replay := artistMediaCommand(t, app, &f.admin, "POST", f.artist, "/media/reject", key, body)
@@ -250,13 +265,14 @@ func TestPostgreSQLArtistManualRejectAuto(t *testing.T) {
 		})
 	}
 	f.clock.advance(t, 6*time.Hour)
-	if next := f.stateFor(t, "artist_media", f.artist); next.Generation <= state.Generation || next.Status != "no_match" {
+	if next := f.stateFor(t, "artist_media", f.artist); next.Generation <= state.Generation || next.Status != "done" {
 		t.Fatalf("撤销后应重新检查并保留空缺，首轮=%+v 下一轮=%+v", state, next)
 	}
-	if detail := f.media(t); detail.Image != nil || detail.Bio != nil {
-		t.Fatalf("已标记不对的资料被写回：%+v", detail)
+	f.assertCount(t, 0, "SELECT count(*) FROM artist_external_bios WHERE artist_id=$1 AND lang='zh'", f.artist)
+	if detail := f.media(t); detail.Image != nil || detail.Bio == nil || detail.Bio.Lang != "en" || detail.Bio.Text != "Synthetic lead." {
+		t.Fatalf("标错后应只回退到保留的英文简介：%+v", detail)
 	}
-	requireAPIError(t, rejectArtistField(t, f, "image", f.media(t).Revision), 409, "nothing_to_apply")
+	requireAPIError(t, rejectArtistField(t, f, "image", "", f.media(t).Revision), 409, "nothing_to_apply")
 }
 
 func TestPostgreSQLArtistManualRejectConcurrentRevert(t *testing.T) {
@@ -358,6 +374,9 @@ func TestPostgreSQLArtistManualHTTPGuards(t *testing.T) {
 		t.Fatalf("拒绝的写入改变了艺人详情：%+v", got)
 	}
 
+	requireAPIError(t, rejectArtistField(t, f, "bio", "", revision), 400, "invalid_input")
+	requireAPIError(t, rejectArtistField(t, f, "bio", "zh", revision), 409, "nothing_to_apply")
+	requireAPIError(t, rejectArtistField(t, f, "image", "zh", revision), 400, "invalid_input")
 	key := uuid.New()
 	first := bioPut(key, bio)
 	requireArtistMediaEdit(t, first, f.artist, "", revision+1)
@@ -367,7 +386,7 @@ func TestPostgreSQLArtistManualHTTPGuards(t *testing.T) {
 		t.Fatalf("同键重放的回执发生变化：%s / %s", first.Body, replay.Body)
 	}
 	requireAPIError(t, bioPut(uuid.New(), bio), 409, "revision_conflict")
-	requireAPIError(t, rejectArtistField(t, f, "bio", revision), 409, "revision_conflict")
+	requireAPIError(t, rejectArtistField(t, f, "bio", "zh", revision), 409, "revision_conflict")
 	requireAPIError(t, artistImageUpload(t, app, &f.admin, f.artist, uuid.New(), revision, externalFixturePNG(t, 2, 2)), 409, "revision_conflict")
 	bio["text"] = "同一个幂等键的新内容"
 	requireAPIError(t, bioPut(key, bio), 409, "idempotency_conflict")

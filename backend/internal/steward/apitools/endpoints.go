@@ -30,6 +30,7 @@ var (
 )
 
 var (
+	descriptionLang    = required("lang", stringEnum(apicontract.ArtistBioLanguages()...))
 	pageNumber         = optional("page", `{"type":"integer","minimum":1}`)
 	pageSize           = optional("page_size", `{"type":"integer","minimum":1,"maximum":100,"description":"每页条数。结果过大时会自动缩页，续读请沿用返回的 pagination.page_size，并传入 pagination.page 加一。"}`)
 	revision           = required("expected_revision", `{"type":"integer","minimum":1}`)
@@ -63,6 +64,27 @@ func correctionFields(fields []catalog.CorrectableField) field {
 	}
 	data, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": props})
 	return required("changes", string(data))
+}
+
+// 简介必须指定语言，图片不能附带语言。两种组合共用路径和版本参数。
+func artistMediaReject() Endpoint {
+	label := i18n.T("拒绝艺人素材", "Reject artist content")
+	e := endpoint("POST artists/{id}/media/reject", "reject_artist_media", label, artistsPage, write, revision,
+		required("field", stringEnum(apicontract.ArtistMediaFields()...)), optional("lang", string(descriptionLang.schema)))
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(e.Input, &schema); err != nil {
+		panic(err)
+	}
+	schema["anyOf"] = json.RawMessage(fmt.Sprintf(`[
+ {"properties":{"field":%s},"required":["lang"]},
+ {"properties":{"field":%s,"id":{},"expected_revision":{}},"additionalProperties":false}
+ ]`, stringEnum(apicontract.ArtistMediaBio), stringEnum(apicontract.ArtistMediaImage)))
+	input, err := json.Marshal(schema)
+	if err != nil {
+		panic(err)
+	}
+	e.Input = input
+	return e.action(label, "reject").on("artist", "id")
 }
 
 func stringEnum(values ...string) string {
@@ -148,12 +170,14 @@ var Endpoints = []Endpoint{
 	endpoint("DELETE admin/curation/artist-web-search", "stop_artist_web_queue", i18n.T("停止艺人联网整理", "Stop online artist curation"), artistsPage, write).action(i18n.T("停止整理全部艺人", "Stop curation for all artists"), "stop"),
 	endpoint("GET artists/{id}/web-search", "get_artist_web_search", i18n.T("查看艺人联网整理状态", "View online artist curation status"), artistsPage, read),
 	endpoint("POST artists/{id}/web-search", "start_artist_web_search", i18n.T("启动指定艺人的联网整理", "Start online curation for this artist"), artistsPage, write).action(i18n.T("联网整理艺人", "Curate artist online"), "start").on("artist", "id"),
-	endpoint("PUT releases/{id}/description", "update_release_description", i18n.T("修改专辑介绍", "Edit album description"), pageAlbum, reversible, revision, required("text", text), required("lang", stringEnum(apicontract.ArtistBioLanguages()...))).action(i18n.T("修改专辑介绍", "Edit album description"), "edit").on("release", "id"),
-	endpoint("POST releases/{id}/description/reject", "reject_release_description", i18n.T("标记专辑介绍不对", "Reject album description"), pageAlbum, write, revision).action(i18n.T("标记专辑介绍不对", "Reject album description"), "reject").on("release", "id"),
-	endpoint("PUT artists/{id}/bio", "update_artist_bio", i18n.T("修改艺人简介", "Edit artist bio"), artistsPage, reversible, revision, required("text", text), required("lang", stringEnum(apicontract.ArtistBioLanguages()...))).action(i18n.T("修改艺人简介", "Edit artist bio"), "edit").on("artist", "id"),
+	endpoint("GET releases/{id}/description", "get_release_description", i18n.T("按语言查看专辑介绍", "Get album description by language"), pageAlbum, read, descriptionLang),
+	endpoint("GET artists/{id}/bio", "get_artist_bio", i18n.T("按语言查看艺人简介", "Get artist bio by language"), artistsPage, read, descriptionLang),
+	endpoint("PUT releases/{id}/description", "update_release_description", i18n.T("修改专辑介绍", "Edit album description"), pageAlbum, reversible, revision, required("text", text), descriptionLang).action(i18n.T("修改专辑介绍", "Edit album description"), "edit").on("release", "id"),
+	endpoint("POST releases/{id}/description/reject", "reject_release_description", i18n.T("标记专辑介绍不对", "Reject album description"), pageAlbum, write, revision, descriptionLang).action(i18n.T("标记专辑介绍不对", "Reject album description"), "reject").on("release", "id"),
+	endpoint("PUT artists/{id}/bio", "update_artist_bio", i18n.T("修改艺人简介", "Edit artist bio"), artistsPage, reversible, revision, required("text", text), descriptionLang).action(i18n.T("修改艺人简介", "Edit artist bio"), "edit").on("artist", "id"),
 	endpoint("PUT artists/{id}/links", "update_artist_links", i18n.T("保存艺人来源链接", "Save artist source links"), artistsPage, reversible, revision, required("source", stringEnum(apicontract.ArtistLinkSources()...)), required("external_id", text)).action(i18n.T("关联艺人来源", "Link artist source"), "link").on("artist", "id"),
 	endpoint("POST artists/{id}/link-preview", "preview_artist_link", i18n.T("预览艺人来源链接", "Preview an artist source link"), artistsPage, read, required("url", text)),
-	endpoint("POST artists/{id}/media/reject", "reject_artist_media", i18n.T("拒绝艺人素材", "Reject artist content"), artistsPage, write, revision, required("field", stringEnum(apicontract.ArtistMediaFields()...))).action(i18n.T("拒绝艺人素材", "Reject artist content"), "reject").on("artist", "id"),
+	artistMediaReject(),
 	endpoint("POST admin/curation/verifications/{pending_item_id}/decision", "decide_verification", i18n.T("处理艺人核对项：same 确认同一身份（署名只加关联，合并项合并艺人），different 记录不同身份，拿不准用 keep 保持本地并收尾；填写判断理由", "Review artist identity and record the reason for the decision"), inboxPage, reversible, required("verdict", stringEnum("same", "different", "keep")), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action(i18n.T("完成艺人身份核对", "Complete artist identity review"), "review").on("shelved", "pending_item_id"),
 	endpoint("POST admin/curation/exceptions/{id}/accept", "accept_artist_candidate", i18n.T("采纳艺人身份或素材建议", "Accept an artist identity or content suggestion"), artistsPage, sensitive).redact("exception.decided_by", "exception.input.changes.lyrics", "exception.preview.changes.field=lyrics").action(i18n.T("采纳艺人建议", "Accept artist suggestion"), "accept").on("exception", "id"),
 	endpoint("POST admin/curation/exceptions/{id}/decline", "decline_artist_candidate", i18n.T("拒绝艺人身份或素材建议", "Reject an artist identity or content suggestion"), artistsPage, write).redact("exception.decided_by", "exception.input.changes.lyrics", "exception.preview.changes.field=lyrics").action(i18n.T("拒绝艺人建议", "Reject artist suggestion"), "reject").on("exception", "id"),

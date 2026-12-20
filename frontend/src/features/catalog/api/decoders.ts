@@ -1,5 +1,5 @@
 import { decode as d } from "../../../shared/api";
-import { citationsDecoder, externalText, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
+import { citationsDecoder, externalText, mediaLangDecoder, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
 
 // 上限与后端一致（backend/internal/catalog/read.go、groups.go）：超界的响应整体拒绝，而不是截断后显示。
 const MAX_PAGE_ITEMS = 100; // 每页最多 100 个组（maxReleaseRows）
@@ -285,9 +285,9 @@ const mediaDecoder: d.Decoder<d.Infer<typeof mediumDecoder>[]> = (input, path) =
 // 当前版本的介绍（按版本各存一份）：开放资料库（维基百科、TheAudioDB）、插件、管理员提供（manual），或模型补全（web_search）；没有时为 null。
 // 维基百科的是 CC BY-SA 4.0；web_search 的 citations 是它依据的网页。作者、许可等外部文字只按纯文本显示，地址只在是 http(s) 时做成链接。
 export const RELEASE_DESCRIPTION_SOURCES = ["wikipedia", "theaudiodb", "manual", "web_search"] as const;
-const releaseDescriptionDecoder = d.object({
+export const releaseDescriptionDecoder = d.object({
   text: mediaTextDecoder,
-  lang: d.oneOf(["zh", "en"] as const),
+  lang: mediaLangDecoder,
   source: mediaSourceOf(RELEASE_DESCRIPTION_SOURCES),
   source_url: externalText(2048),
   license: externalText(200),

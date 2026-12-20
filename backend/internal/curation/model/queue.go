@@ -174,8 +174,7 @@ func (s *Scheduler) peekItems(ctx context.Context, now time.Time, kind TaskKind,
 	if !errors.As(err, &failure) || failure.Code != "item_stale" {
 		return items, err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='input_changed',resolved_at=now(),next_attempt_at=NULL,updated_at=now()
- WHERE id=$1 AND updated_at=$2 AND status IN ('waiting_model','waiting_route')`, p.ID, p.UpdatedAt)
+	err = s.writer.ExpireWebItem(ctx, p)
 	if err == nil {
 		s.Wake()
 	}

@@ -91,6 +91,52 @@ func TestPostgreSQLArtistWebSearchHistoricalMediaValidation(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLArtistBioSuggestionLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		prior string
+		stale bool
+	}{{"en", false}, {"zh", true}} {
+		t.Run(tc.prior, func(t *testing.T) {
+			f := newControlledArtistWebSearch(t, nil)
+			f.enable(t)
+			artist := f.addArtist(t, "合成简介建议乐团")
+			item := f.pendingArtist(t, artist, "合成简介建议乐团")
+			conversation := modelConversation(t, f.curationFixture)
+			app := f.application
+			mustExec(t, app, `UPDATE curation_pending_items SET status='in_progress',conversation_id=$2,claimed_at=now() WHERE id=$1`, item.ID, conversation)
+			input, err := json.Marshal(webSearchMediaInput(item.ID, "", f.endpoint+"/searxng/artists/coast", true))
+			requireCurationOK(t, err)
+			preview, err := json.Marshal(map[string]any{"changes": []map[string]string{{"field": "bio", "after": webSearchBio}}})
+			requireCurationOK(t, err)
+			id, err := f.writer.CreateException(t.Context(), curation.ModelException{PendingItemID: item.ID, Tool: "submit_artist_media",
+				Input: input, Preview: preview, Provider: "合成模型", ConversationID: &conversation, ReasonCode: "no_evidence"})
+			requireCurationOK(t, err)
+
+			const prior = "Existing manual biography."
+			rev := readArtistMedia(t, app, &f.admin, artist).Revision
+			r := artistMediaCommand(t, app, &f.admin, http.MethodPut, artist, "/bio", uuid.New(),
+				map[string]any{"expected_revision": rev, "text": prior, "lang": tc.prior})
+			requireArtistMediaEdit(t, r, artist, "", rev+1)
+			ctx := curation.WithSuggestionDecision(t.Context(), id, f.admin.id, false)
+			requireCurationOK(t, f.writer.ClaimException(ctx, id, f.admin.id))
+			exception, err := f.writer.Exception(ctx, id)
+			requireCurationOK(t, err)
+			err = f.writer.AcceptArtistMedia(ctx, exception, curation.ConfirmedArtistMedia{ItemID: item.ID, Text: webSearchBio, Lang: "zh"},
+				f.admin.id, uuid.New(), "synthetic")
+			if tc.stale {
+				curationCRequireProblem(t, err, 409, "exception_stale")
+				requireMediaText(t, readArtistMedia(t, app, &f.admin, artist).Bio, "zh", "manual", prior)
+				b3RequireCount(t, app, 1, "SELECT count(*) FROM artist_manual_bios WHERE artist_id=$1", artist)
+				return
+			}
+			requireCurationOK(t, err)
+			requireMediaText(t, readArtistMedia(t, app, &f.admin, artist).Bio, "zh", "manual", webSearchBio)
+			requireMediaText(t, readArtistMediaInLanguage(t, app, &f.admin, artist, "en").Bio, "en", "manual", prior)
+			b3RequireCount(t, app, 1, "SELECT count(*) FROM curation_model_exceptions WHERE id=$1 AND status='accepted'", id)
+		})
+	}
+}
+
 func TestPostgreSQLArtistWebSearchUnverifiedMediaSource(t *testing.T) {
 	f := newControlledArtistWebSearch(t, nil)
 	var calls atomic.Int64
@@ -137,11 +183,14 @@ func TestPostgreSQLArtistWebSearchMediaCompletesSingleField(t *testing.T) {
 	}
 }
 
-func (f *artistWebSearchFixture) rejectMedia(t *testing.T, artist, field string) {
+func (f *artistWebSearchFixture) rejectMedia(t *testing.T, artist, field, lang string) {
 	t.Helper()
 	revision := readArtistMedia(t, f.application, &f.admin, artist).Revision
-	r := artistMediaCommand(t, f.application, &f.admin, http.MethodPost, artist, "/media/reject", uuid.New(),
-		map[string]any{"expected_revision": revision, "field": field})
+	body := map[string]any{"expected_revision": revision, "field": field}
+	if lang != "" {
+		body["lang"] = lang
+	}
+	r := artistMediaCommand(t, f.application, &f.admin, http.MethodPost, artist, "/media/reject", uuid.New(), body)
 	if r.Code != http.StatusOK {
 		t.Fatalf("标记 %s 不对返回 HTTP %d %s", field, r.Code, r.Body)
 	}
@@ -170,8 +219,8 @@ func TestPostgreSQLArtistWebSearchSuppression(t *testing.T) {
 	requireExternalApply(t, image, imageErr)
 	bio, bioErr := f.writer.ApplyArtistBio(ctx, bioReq)
 	requireExternalApply(t, bio, bioErr)
-	f.rejectMedia(t, artist, "image")
-	f.rejectMedia(t, artist, "bio")
+	f.rejectMedia(t, artist, "image", "")
+	f.rejectMedia(t, artist, "bio", "zh")
 	for _, marker := range []struct{ field, id string }{{"artist_image", imageReq.Image.ID}, {"artist_bio", "artist"}} {
 		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1 AND subject=$2 AND value->>'source'='web_search' AND value->>'external_id'=$3`, artist, marker.field, marker.id)
 	}
@@ -195,7 +244,7 @@ func TestPostgreSQLArtistWebSearchSuppression(t *testing.T) {
 			Attribution: sources.Attribution{Source: demoPluginSource, SourceURL: page}}, Key: uuid.New()}
 	written, err := f.writer.ApplyArtistBio(t.Context(), req)
 	requireExternalApply(t, written, err)
-	f.rejectMedia(t, pluginArtist, "bio")
+	f.rejectMedia(t, pluginArtist, "bio", "zh")
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1
 		AND subject='artist_bio' AND value->>'source'=$2 AND value->>'external_id'='entry-a'`, pluginArtist, demoPluginSource)
 	req.Key, req.Bio.SourceURL = uuid.New(), page+"?new-plugin-page=1"

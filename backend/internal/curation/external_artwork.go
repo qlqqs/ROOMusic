@@ -200,7 +200,7 @@ type externalChange struct {
 	marker                     externalSuppression
 	value, changes, emptyState any
 	preview                    map[string]string
-	storageKey                 string
+	storageKey, lang           string
 }
 
 func ExternalArtworkOperations(w *Writer) operations.Kind {
@@ -240,7 +240,7 @@ func (k externalKind) Revert(ctx context.Context, tx *sql.Tx, operationID string
 		return operations.Outcome{}, err
 	}
 	fresh := operations.FreshRedoID(ctx) != ""
-	result, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE "+k.idColumn+"=$1::uuid AND ($3 OR operation_id=$2::uuid)", change.marker.targetID, original.ID, fresh)
+	result, err := (mediaKey{change.marker.targetID, change.lang}).removeExternal(ctx, tx, k.table, k.idColumn, original.ID)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -292,7 +292,7 @@ func (k externalKind) Describe(ctx context.Context, q operations.Queryer, record
 		return nil, err
 	}
 	descriptions := make(map[string]operations.Description, len(records))
-	owners := make(map[string]string, len(records))
+	owners := make(map[string]mediaKey, len(records))
 	targets := make([]string, 0, len(records))
 	for _, record := range records {
 		var d operations.Description
@@ -307,7 +307,7 @@ func (k externalKind) Describe(ctx context.Context, q operations.Queryer, record
 			d.Changes = change.changes
 			if record.Type != operations.TypeRevert && record.RevertedByID == "" {
 				targets = append(targets, change.marker.targetID)
-				owners[record.ID] = change.marker.targetID
+				owners[record.ID] = mediaKey{change.marker.targetID, change.lang}
 			}
 		}
 		descriptions[record.ID] = d
@@ -315,23 +315,18 @@ func (k externalKind) Describe(ctx context.Context, q operations.Queryer, record
 	if len(targets) == 0 {
 		return descriptions, nil
 	}
-	rows, err := q.QueryContext(ctx, "SELECT "+k.idColumn+"::text,operation_id::text FROM "+k.table+" WHERE "+k.idColumn+"=ANY($1::uuid[])", targets)
+	current, err := mediaOwners(ctx, q, k.table, k.idColumn, k.kind == operations.TypeReleaseExternalDescription, targets)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var targetID, owner string
-		if err := rows.Scan(&targetID, &owner); err != nil {
-			return nil, err
-		}
-		if owners[owner] == targetID {
-			d := descriptions[owner]
+	for op, key := range owners {
+		if current[key] == op {
+			d := descriptions[op]
 			d.Revertible = true
-			descriptions[owner] = d
+			descriptions[op] = d
 		}
 	}
-	return descriptions, rows.Err()
+	return descriptions, nil
 }
 
 func (k externalKind) PreviewRevert(ctx context.Context, q operations.Queryer, record operations.Record) ([]operations.PreviewChange, error) {

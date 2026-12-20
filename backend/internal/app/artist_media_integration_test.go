@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,6 +21,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
+	"github.com/qlqq/roomusic/backend/internal/plugins"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/sources/commons"
 	"github.com/qlqq/roomusic/backend/internal/sources/fanarttv"
@@ -136,8 +139,8 @@ func (u mediaUpstream) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 
 type artistMediaProgram struct {
 	*programFixture
-	artist string
-	hits   atomic.Int64
+	artist               string
+	hits, wikiZH, wikiEN atomic.Int64
 }
 
 func newArtistMediaProgram(t *testing.T, upstream mediaUpstream) *artistMediaProgram {
@@ -147,6 +150,12 @@ func newArtistMediaProgram(t *testing.T, upstream mediaUpstream) *artistMediaPro
 	f.artist = artistIDByName(t, f.programFixture, "Artist A")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/wikipedia/zh/"):
+			f.wikiZH.Add(1)
+		case strings.HasPrefix(r.URL.Path, "/wikipedia/en/"):
+			f.wikiEN.Add(1)
+		}
 		upstream.serve(t, w, r)
 	}))
 	t.Cleanup(server.Close)
@@ -190,6 +199,15 @@ func (f *artistMediaProgram) key(t *testing.T, source, name, value string) {
 func (f *artistMediaProgram) media(t *testing.T) catalog.ArtistDetail {
 	t.Helper()
 	return readArtistMedia(t, f.application, &f.admin, f.artist)
+}
+
+func readArtistMediaInLanguage(t *testing.T, app *integrationTestApplication, user *integrationTestUser, id, lang string) catalog.ArtistDetail {
+	t.Helper()
+	response := app.request(t, http.MethodGet, "/api/v1/artists/"+id, nil, user, map[string]string{"X-ROOMusic-Locale": lang})
+	requireStewardAPIStatus(t, response, http.StatusOK)
+	var detail catalog.ArtistDetail
+	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &detail))
+	return detail
 }
 
 func TestPostgreSQLArtistMediaProgramPriority(t *testing.T) {
@@ -267,6 +285,13 @@ func TestPostgreSQLArtistMediaProgramPriority(t *testing.T) {
 			if tc.bio != "" {
 				want++
 			}
+			if tc.name == "fanart_and_chinese_wikipedia" {
+				want++
+				english := readArtistMediaInLanguage(t, f.application, &f.admin, f.artist, "en").Bio
+				if english == nil || english.Lang != "en" || english.Text != "English" || english.Source != "wikipedia" {
+					t.Fatalf("英文维基导语不符：%+v", english)
+				}
+			}
 			f.assertCount(t, want, `SELECT count(*) FROM operations o JOIN curation_batches b ON b.id=o.batch_id
 				WHERE o.target_type='artist' AND o.target_id=$1 AND b.tier='program'
 				  AND o.origin->>'source'='curation' AND o.origin->>'provider_kind'='source'
@@ -284,6 +309,56 @@ func TestPostgreSQLArtistMediaProgramPriority(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPostgreSQLArtistBioPluginFirst(t *testing.T) {
+	f := newArtistMediaProgram(t, mediaUpstream{wikiZH: "维基中文简介。", wikiEN: "English Wikipedia lead."})
+	linkArtistMedia(t, f.application, f.artist, artistMediaMBID)
+	var zh, en atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/plugins/lyrics-demo/main/artist_bio" {
+			t.Errorf("意外插件请求：%s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		switch r.URL.Query().Get("lang") {
+		case "zh":
+			zh.Add(1)
+			writePluginDescription(w, "zh", false)
+		case "en":
+			en.Add(1)
+			http.NotFound(w, r)
+		default:
+			t.Errorf("插件请求缺少有效语言：%s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	store, err := plugins.Open(t.Context(), f.application.database, t.TempDir(), server.URL, slog.New(slog.NewTextHandler(io.Discard, nil)), f.gate.Keys, func(items []*plugins.Source) {
+		f.gate.ReplacePlugins(pluginRegistrations(items))
+	})
+	requireCurationOK(t, err)
+	t.Cleanup(store.Close)
+	manifest, wasm := demoPluginFiles(t)
+	preview, err := store.Preview(t.Context(), demoPluginArchive(t, manifest, wasm))
+	requireCurationOK(t, err)
+	_, err = store.Install(t.Context(), preview.Token)
+	requireCurationOK(t, err)
+	f.sourceEnabled(t, demoPluginSource, true)
+	orders, err := f.gate.ListOrders(t.Context())
+	requireCurationOK(t, err)
+	for _, order := range orders {
+		if order.Capability == sources.ArtistBioLookup {
+			_, err = f.gate.SetOrder(t.Context(), "artist_bio", order.Version, []string{demoPluginSource, "wikipedia", "theaudiodb"})
+			requireCurationOK(t, err)
+		}
+	}
+	f.run(t)
+	requireMediaText(t, f.media(t).Bio, "zh", demoPluginSource, "插件介绍。")
+	requireMediaText(t, readArtistMediaInLanguage(t, f.application, &f.admin, f.artist, "en").Bio, "en", "wikipedia", "English Wikipedia lead.")
+	if zh.Load() != 1 || en.Load() != 1 || f.wikiZH.Load() != 0 || f.wikiEN.Load() != 1 {
+		t.Fatalf("插件与维基请求数分别为中英 %d/%d、%d/%d，期望 1/1、0/1", zh.Load(), en.Load(), f.wikiZH.Load(), f.wikiEN.Load())
 	}
 }
 
@@ -414,7 +489,10 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 	requireExternalFile(t, replacedPath, nil)
 	bioReq.Key = uuid.New()
 	result, err = f.writer.ApplyArtistBio(ctx, bioReq)
-	requireExternalError(t, result, err, http.StatusConflict, "nothing_to_apply", "occupied")
+	requireExternalApply(t, result, err)
+	if got := readArtistMediaInLanguage(t, app, &f.admin, f.artist, "en").Bio; got == nil || got.Lang != "en" || got.Text != bioReq.Bio.Text {
+		t.Fatalf("已有中文简介时应能写入英文：%+v", got)
+	}
 	if got := f.media(t); !reflect.DeepEqual(got.Image, first.Image) || !reflect.DeepEqual(got.Bio, first.Bio) {
 		t.Fatalf("补缺覆盖了已有资料：图片=%+v，简介=%+v", got.Image, got.Bio)
 	}
@@ -435,8 +513,8 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 	if reverted["target_id"] != f.artist || reverted["target_type"] != "artist" || reverted["revision"] != float64(first.Revision) {
 		t.Fatalf("艺人简介的单条撤销回执=%+v", reverted)
 	}
-	if got := f.media(t); got.Image != nil || got.Bio != nil {
-		t.Fatalf("单条撤销后的图片=%+v，简介=%+v", got.Image, got.Bio)
+	if got := f.media(t); got.Image != nil || got.Bio == nil || got.Bio.Lang != "en" || got.Bio.Text != bioReq.Bio.Text {
+		t.Fatalf("撤销中文简介后应保留英文：图片=%+v，简介=%+v", got.Image, got.Bio)
 	}
 	// 验证写入端也拒绝同一条目，避免只在程序层隐藏。
 	imageReq.Key, imageReq.Image.ID, imageReq.Image.Source, imageReq.Image.SourceURL, imageReq.Image.Data = uuid.New(), "fanart-thumb", first.Image.Source, *first.Image.SourceURL, data
@@ -458,8 +536,8 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 	requireExternalFile(t, path, data)
 	requireExternalArtworkHTTP(t, app, &f.admin, stored, data)
 	resultScope := f.scope(t, curation.Scope{Kind: "provider", Provider: "theaudiodb"}, "", uuid.New(), "artist-media-scope")
-	if resultScope.Reverted != 2 || len(resultScope.Skipped) != 0 {
-		t.Fatalf("按来源撤销=%+v，期望撤销两条", resultScope)
+	if resultScope.Reverted != 3 || len(resultScope.Skipped) != 0 {
+		t.Fatalf("按来源撤销=%+v，期望撤销三条", resultScope)
 	}
 	if got := f.media(t); got.Image != nil || got.Bio != nil {
 		t.Fatalf("按来源撤销后的图片=%+v，简介=%+v", got.Image, got.Bio)
@@ -472,8 +550,8 @@ func TestPostgreSQLArtistMediaApplyRevert(t *testing.T) {
 	if got := f.media(t); got.Image != nil || got.Bio != nil {
 		t.Fatalf("撤销全部来源后重新出现图片=%+v，简介=%+v", got.Image, got.Bio)
 	}
-	f.assertCount(t, 4, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1 AND subject IN ('artist_image','artist_bio')`, f.artist)
-	f.assertCount(t, 4, `SELECT count(*) FROM operations WHERE target_type='artist' AND target_id=$1 AND operation_type IN ('artist_external_artwork','artist_external_bio')`, f.artist)
+	f.assertCount(t, 5, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1 AND subject IN ('artist_image','artist_bio')`, f.artist)
+	f.assertCount(t, 5, `SELECT count(*) FROM operations WHERE target_type='artist' AND target_id=$1 AND operation_type IN ('artist_external_artwork','artist_external_bio')`, f.artist)
 }
 
 func TestPostgreSQLArtistMediaMergedReads(t *testing.T) {
@@ -502,6 +580,13 @@ func TestPostgreSQLArtistMediaMergedReads(t *testing.T) {
 		t.Fatalf("被并入艺人的初始资料缺失：图片=%+v，简介=%+v", original.Image, original.Bio)
 	}
 
+	const primaryEN = "English lead for the effective artist."
+	for _, tc := range []struct{ id, text string }{{f.primary, primaryEN}, {f.alias, "English lead for the merged artist."}} {
+		revision := readArtistMedia(t, app, &f.admin, tc.id).Revision
+		r := artistMediaCommand(t, app, &f.admin, http.MethodPut, tc.id, "/bio", uuid.New(), map[string]any{"expected_revision": revision, "text": tc.text, "lang": "en"})
+		requireArtistMediaEdit(t, r, tc.id, "", revision+1)
+	}
+
 	f.manualMerge(t, f.primary, f.alias)
 	detail := readArtistMedia(t, app, &f.admin, f.primary)
 	if detail.Artist.ID != f.primary || !detail.Artist.Available || !reflect.DeepEqual(detail.Image, original.Image) ||
@@ -512,6 +597,10 @@ func TestPostgreSQLArtistMediaMergedReads(t *testing.T) {
 	if redirect.Artist.ID != f.alias || redirect.RedirectArtistID == nil || *redirect.RedirectArtistID != f.primary {
 		t.Errorf("原艺人地址的重定向不符：%+v", redirect)
 	}
+	for _, id := range []string{f.primary, f.alias} {
+		requireMediaText(t, readArtistMediaInLanguage(t, app, &f.admin, id, "en").Bio, "en", "manual", primaryEN)
+	}
+
 	r := app.request(t, http.MethodGet, "/api/v1/artists?sort=name", nil, &f.admin, nil)
 	if r.Code != http.StatusOK {
 		t.Fatalf("艺人列表 HTTP %d %s", r.Code, r.Body)

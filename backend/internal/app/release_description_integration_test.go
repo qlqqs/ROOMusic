@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -77,14 +78,26 @@ func requireDescriptionSkip(t *testing.T, f *curationFixture, want string) {
 
 func readReleaseDescription(t *testing.T, f *curationFixture) catalog.ReleaseDetail {
 	t.Helper()
+	return readReleaseDescriptionInLanguage(t, f, "zh-CN")
+}
+
+func readReleaseDescriptionInLanguage(t *testing.T, f *curationFixture, lang string) catalog.ReleaseDetail {
+	t.Helper()
+	r := f.application.request(t, http.MethodGet, "/api/v1/releases/"+f.a, nil, &f.admin, map[string]string{"X-ROOMusic-Locale": lang})
+	requireStewardAPIStatus(t, r, http.StatusOK)
 	var detail catalog.ReleaseDetail
-	getJSON(t, f.application, &f.admin, "/api/v1/releases/"+f.a, &detail)
+	requireCurationOK(t, json.Unmarshal(r.Body.Bytes(), &detail))
 	return detail
 }
 
 func putDescription(t *testing.T, app *integrationTestApplication, user *integrationTestUser, id, key string, revision int64, text string) *httptest.ResponseRecorder {
 	t.Helper()
-	return app.request(t, http.MethodPut, "/api/v1/releases/"+id+"/description", map[string]any{"expected_revision": revision, "text": text, "lang": "zh"}, user, idempotencyHeader(key))
+	return putDescriptionInLanguage(t, app, user, id, key, revision, text, "zh")
+}
+
+func putDescriptionInLanguage(t *testing.T, app *integrationTestApplication, user *integrationTestUser, id, key string, revision int64, text, lang string) *httptest.ResponseRecorder {
+	t.Helper()
+	return app.request(t, http.MethodPut, "/api/v1/releases/"+id+"/description", map[string]any{"expected_revision": revision, "text": text, "lang": lang}, user, idempotencyHeader(key))
 }
 
 func requireDescriptionEdit(t *testing.T, r *httptest.ResponseRecorder, id, layer string, revision int64) string {
@@ -128,9 +141,11 @@ func TestPostgreSQLReleaseDescriptionManual(t *testing.T) {
 	b3RequireCount(t, app, 1, "SELECT count(*) FROM operations WHERE operation_type='release_manual_description'")
 	edited := putDescription(t, app, &f.admin, f.a, uuid.New(), revision+1, "新介绍")
 	op := requireDescriptionEdit(t, edited, f.a, "manual", revision+2)
+	requireDescriptionEdit(t, putDescriptionInLanguage(t, app, &f.admin, f.a, uuid.New(), revision+2, "English introduction.", "en"), f.a, "manual", revision+3)
 	f.undo(t, op)
+	requireMediaText(t, readReleaseDescriptionInLanguage(t, f, "en").Description, "en", "manual", "English introduction.")
 	got := readReleaseDescription(t, f)
-	if got.Revision != revision+3 || got.Description == nil || got.Description.Source != "manual" || got.Description.Text != "原介绍" || got.Description.Lang != "zh" {
+	if got.Revision != revision+4 || got.Description == nil || got.Description.Source != "manual" || got.Description.Text != "原介绍" || got.Description.Lang != "zh" {
 		t.Fatalf("撤销后版本=%d，介绍=%+v", got.Revision, got.Description)
 	}
 }
@@ -140,6 +155,12 @@ func TestPostgreSQLReleaseDescriptionReject(t *testing.T) {
 	f.enable(t)
 	linkDescriptionGroup(t, f, descriptionMBID)
 	external := applyWikiDescription(t, f)
+	english := wikiDescriptionRequest(f.a)
+	english.Description.Lang, english.Description.Text = "en", "English introduction."
+	english.Description.ID = "https://en.wikipedia.org/wiki/Album_A"
+	english.Description.SourceURL = english.Description.ID
+	applied, err := f.writer.ApplyReleaseDescription(t.Context(), english)
+	requireExternalApply(t, applied, err)
 	revision := readReleaseDescription(t, f).Revision
 	r := putDescription(t, f.application, &f.admin, f.a, uuid.New(), revision, "人工覆盖")
 	requireDescriptionEdit(t, r, f.a, "manual", revision+1)
@@ -149,17 +170,22 @@ func TestPostgreSQLReleaseDescriptionReject(t *testing.T) {
 	requireDescriptionSkip(t, f, "occupied")
 	reject := func(rev int64, layer string) string {
 		t.Helper()
-		r := f.application.request(t, http.MethodPost, "/api/v1/releases/"+f.a+"/description/reject", map[string]any{"expected_revision": rev}, &f.admin, idempotencyHeader(uuid.New()))
+		r := f.application.request(t, http.MethodPost, "/api/v1/releases/"+f.a+"/description/reject", map[string]any{"expected_revision": rev, "lang": "zh"}, &f.admin, idempotencyHeader(uuid.New()))
 		return requireDescriptionEdit(t, r, f.a, layer, rev+1)
 	}
+	requireAPIError(t, f.application.request(t, http.MethodPost, "/api/v1/releases/"+f.a+"/description/reject", map[string]any{"expected_revision": revision + 1}, &f.admin, idempotencyHeader(uuid.New())), 400, "invalid_input")
 	reject(revision+1, "manual")
+	requireMediaText(t, readReleaseDescriptionInLanguage(t, f, "en").Description, "en", "wikipedia", english.Description.Text)
 	if got := readReleaseDescription(t, f).Description; got == nil || got.Source != "wikipedia" || got.Text != "维基百科的专辑介绍。" {
 		t.Fatalf("标错后外部层=%+v", got)
 	}
 	b3RequireCount(t, f.application, 0, "SELECT count(*) FROM curation_suppressions WHERE subject='album_description'")
 	undo := reject(revision+2, "auto")
 	b3RequireCount(t, f.application, 1, "SELECT count(*) FROM operations WHERE id=$1 AND reverts_operation_id=$2", undo, external)
-	requireDescriptionMarker(t, f, undo)
+	curationCRequireMarker(t, f, "release", f.a, "album_description", "wikipedia\x00"+descriptionPage, undo, map[string]any{"source": "wikipedia", "external_id": descriptionPage})
+	requireDescriptionSkip(t, f, "suppressed")
+	b3RequireCount(t, f.application, 0, "SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND lang='zh'", f.a)
+	requireMediaText(t, readReleaseDescription(t, f).Description, "en", "wikipedia", english.Description.Text)
 }
 
 func TestPostgreSQLReleaseDescriptionLinkAndRevert(t *testing.T) {
@@ -252,6 +278,50 @@ func TestPostgreSQLReleaseDescriptionSubsonic(t *testing.T) {
 			}
 		}
 	}
+	const english = "English notes on the alternate edition."
+	var altDetail catalog.ReleaseDetail
+	getJSON(t, f.app, &f.admin, "/api/v1/releases/"+alt.release, &altDetail)
+	r := putDescriptionInLanguage(t, f.app, &f.admin, alt.release, uuid.New(), altDetail.Revision, english, "en")
+	requireDescriptionEdit(t, r, alt.release, "manual", altDetail.Revision+1)
+
+	artist, single := f.artists["Atlas Collective"], f.artists["Cedar Band"]
+	const bioZH, bioEN = "中文艺人简介。", "English artist biography."
+	for _, tc := range []struct{ id, lang, text string }{{artist, "zh", bioZH}, {artist, "en", bioEN}, {single, "en", bioEN}} {
+		rev := readArtistMedia(t, f.app, &f.admin, tc.id).Revision
+		r := artistMediaCommand(t, f.app, &f.admin, http.MethodPut, tc.id, "/bio", uuid.New(),
+			map[string]any{"expected_revision": rev, "text": tc.text, "lang": tc.lang})
+		requireArtistMediaEdit(t, r, tc.id, "", rev+1)
+	}
+	maple := f.albums[subsonicMaple]
+	var mapleDetail catalog.ReleaseDetail
+	getJSON(t, f.app, &f.admin, "/api/v1/releases/"+maple.release, &mapleDetail)
+	r = putDescription(t, f.app, &f.admin, maple.release, uuid.New(), mapleDetail.Revision, "仅中文的介绍。")
+	requireDescriptionEdit(t, r, maple.release, "manual", mapleDetail.Revision+1)
+
+	for _, tc := range []struct {
+		locale     any
+		notes, bio string
+	}{{nil, "代表版本 <序言>", bioZH}, {"en", english, bioEN}} {
+		mustExec(t, f.app, "UPDATE users SET locale=$2 WHERE id=$1", f.admin.id, tc.locale)
+		for _, format := range []string{"json", "xml"} {
+			got := subsonicBrowseResult[protocol.AlbumInfo](t, f, format, "getAlbumInfo2", "albumInfo", "id", main.group)
+			if got.Notes != tc.notes {
+				t.Errorf("语言 %v、格式 %s 的专辑介绍=%q，期望 %q", tc.locale, format, got.Notes, tc.notes)
+			}
+			got = subsonicBrowseResult[protocol.AlbumInfo](t, f, format, "getAlbumInfo2", "albumInfo", "id", maple.group)
+			if got.Notes != "仅中文的介绍。" {
+				t.Errorf("语言 %v、格式 %s 的单语专辑介绍=%q", tc.locale, format, got.Notes)
+			}
+			person := subsonicBrowseResult[protocol.ArtistInfo](t, f, format, "getArtistInfo2", "artistInfo2", "id", artist)
+			if person.Biography != tc.bio {
+				t.Errorf("语言 %v、格式 %s 的艺人简介=%q，期望 %q", tc.locale, format, person.Biography, tc.bio)
+			}
+			person = subsonicBrowseResult[protocol.ArtistInfo](t, f, format, "getArtistInfo2", "artistInfo2", "id", single)
+			if person.Biography != bioEN {
+				t.Errorf("语言 %v、格式 %s 的单语艺人简介=%q", tc.locale, format, person.Biography)
+			}
+		}
+	}
 }
 
 func recordReleaseDescriptionOperations(t *testing.T, samples *apiSampleRecorder) {
@@ -275,9 +345,9 @@ func recordReleaseDescriptionOperations(t *testing.T, samples *apiSampleRecorder
 }
 
 type descriptionUpstream struct {
-	zh, en, audio        string
-	offline              atomic.Bool
-	hits, zhHits, enHits atomic.Int64
+	zh, en, audioZH, audio          string
+	offline                         atomic.Bool
+	hits, zhHits, enHits, audioHits atomic.Int64
 }
 
 func newDescriptionProgram(t *testing.T, u *descriptionUpstream) *programFixture {
@@ -306,7 +376,8 @@ func newDescriptionProgram(t *testing.T, u *descriptionUpstream) *programFixture
 			}
 			fmt.Fprintf(w, `{"lang":%q,"title":"Album A","wikibase_item":"Q123","extract":%q}`, lang, text)
 		case "/api/v1/json/synthetic/album-mb.php":
-			fmt.Fprintf(w, `{"album":[{"idAlbum":"42","strMusicBrainzID":%q,"strDescription":%q}]}`, descriptionMBID, u.audio)
+			u.audioHits.Add(1)
+			fmt.Fprintf(w, `{"album":[{"idAlbum":"42","strMusicBrainzID":%q,"strDescriptionCN":%q,"strDescription":%q}]}`, descriptionMBID, u.audioZH, u.audio)
 		default:
 			t.Errorf("意外请求 %s", r.URL)
 			http.NotFound(w, r)
@@ -324,26 +395,44 @@ func newDescriptionProgram(t *testing.T, u *descriptionUpstream) *programFixture
 		curation.SourceRegistration{Declaration: wikipedia.Declaration(), ReleaseDescriptions: wikipedia.New(opts(""))},
 		curation.SourceRegistration{Declaration: theaudiodb.Declaration(), ReleaseDescriptions: theaudiodb.New(opts(""))},
 	).WithScanCheck(f.scanCheck).WithKeyStore(newInstanceSecrets(f.application.dataDirectory))
-	if u.audio != "" {
+	if u.audio != "" || u.audioZH != "" {
 		_, err := f.gate.SetKey(t.Context(), "theaudiodb", "api_key", f.admin.id, "synthetic")
 		requireCurationOK(t, err)
 	}
 	return f
 }
 
+func requireMediaText(t *testing.T, got *catalog.ArtistBio, lang, source, text string) {
+	t.Helper()
+	if got == nil || got.Lang != lang || got.Source != source || got.Text != text {
+		t.Fatalf("介绍=%+v，期望 %s/%s/%s", got, lang, source, text)
+	}
+}
+
 func TestPostgreSQLReleaseDescriptionProgram(t *testing.T) {
 	for _, tc := range []struct {
-		name, zh, en, audio, source, lang, text, status string
-		reorder, offline                                bool
+		name, wikiZH, wikiEN, status         string
+		reorder, offline, manual             bool
+		wantZH, wantEN                       [3]string
+		wikiZHCalls, wikiENCalls, audioCalls int64
+		rows                                 int
 	}{
-		{"default", "中文导语[1]。", "English", "Audio", "wikipedia", "zh", "中文导语。", "done", false, false},
-		{"fallback", "", "English", "", "wikipedia", "en", "English", "done", false, false},
-		{"reordered", "中文导语。", "English", "Audio", "theaudiodb", "en", "Audio", "done", true, false},
-		{"empty", "", "", "", "", "", "", "done", false, false},
-		{"offline", "", "", "", "", "", "", "try_later", false, true},
+		{"default", "中文导语[1]。", "English", "done", false, false, false,
+			[3]string{"zh", "wikipedia", "中文导语。"}, [3]string{"en", "wikipedia", "English"}, 1, 1, 0, 2},
+		{"fallback", "", "English", "done", false, false, false,
+			[3]string{"en", "wikipedia", "English"}, [3]string{"en", "wikipedia", "English"}, 1, 1, 0, 1},
+		{"reordered", "中文导语。", "English", "done", true, false, false,
+			[3]string{"zh", "theaudiodb", "中文资料。"}, [3]string{"en", "theaudiodb", "Audio"}, 0, 0, 2, 2},
+		{"empty", "", "", "done", false, false, false, [3]string{}, [3]string{}, 1, 1, 0, 0},
+		{"offline", "", "", "try_later", false, true, false, [3]string{}, [3]string{}, 1, 0, 0, 0},
+		{"manual_chinese", "中文导语。", "English", "done", false, false, true,
+			[3]string{"zh", "manual", "手动中文。"}, [3]string{"en", "wikipedia", "English"}, 0, 1, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			u := &descriptionUpstream{zh: tc.zh, en: tc.en, audio: tc.audio}
+			u := &descriptionUpstream{zh: tc.wikiZH, en: tc.wikiEN}
+			if tc.name == "default" || tc.reorder {
+				u.audioZH, u.audio = "中文资料。", "Audio"
+			}
 			u.offline.Store(tc.offline)
 			f := newDescriptionProgram(t, u)
 			_, album := f.tagged(t)
@@ -353,34 +442,48 @@ func TestPostgreSQLReleaseDescriptionProgram(t *testing.T) {
 				_, err := f.gate.SetOrder(t.Context(), "album_description", 0, []string{"theaudiodb", "wikipedia"})
 				requireCurationOK(t, err)
 			}
+			if tc.manual {
+				rev := readReleaseDescription(t, f.curationFixture).Revision
+				r := putDescription(t, f.application, &f.admin, f.a, uuid.New(), rev, tc.wantZH[2])
+				requireDescriptionEdit(t, r, f.a, "manual", rev+1)
+			}
 			f.run(t)
 			f.assertRelease(t, f.a, "matched", "tag_id")
 			state := f.stateFor(t, "album_description", f.a)
-			if state.Status != tc.status || u.hits.Load() == 0 {
-				t.Fatalf("介绍状态=%+v，请求=%d，期望 %s", state, u.hits.Load(), tc.status)
+			if state.Status != tc.status {
+				t.Fatalf("介绍状态=%+v，期望 %s", state, tc.status)
 			}
-			got := readReleaseDescription(t, f.curationFixture).Description
-			if tc.text == "" {
-				if got != nil || u.zhHits.Load() == 0 {
-					t.Fatalf("期望尝试后未命中，得到 %+v，中文请求 %d", got, u.zhHits.Load())
+			if zh, en, audio := u.zhHits.Load(), u.enHits.Load(), u.audioHits.Load(); zh != tc.wikiZHCalls || en != tc.wikiENCalls || audio != tc.audioCalls {
+				t.Fatalf("维基中文、英文及 TheAudioDB 请求数=%d/%d/%d，期望 %d/%d/%d", zh, en, audio, tc.wikiZHCalls, tc.wikiENCalls, tc.audioCalls)
+			}
+			for lang, want := range map[string][3]string{"zh-CN": tc.wantZH, "en": tc.wantEN} {
+				got := readReleaseDescriptionInLanguage(t, f.curationFixture, lang).Description
+				if want[0] == "" {
+					if got != nil {
+						t.Fatalf("期望没有介绍，得到 %+v", got)
+					}
+					continue
 				}
-				return
-			}
-			if got == nil || got.Source != tc.source || got.Lang != tc.lang || got.Text != tc.text || catalog.MediaRank(got.Source) != 3 {
-				t.Fatalf("介绍=%+v，期望 %s/%s/%s", got, tc.source, tc.lang, tc.text)
-			}
-			if tc.source == "wikipedia" {
-				if got.License == nil || *got.License != "CC BY-SA 4.0" || got.SourceURL == nil || *got.SourceURL != "https://"+tc.lang+".wikipedia.org/wiki/Album_A" || u.zhHits.Load() == 0 || (tc.lang == "en") != (u.enHits.Load() > 0) {
-					t.Fatalf("维基百科来源或语言回退不符：%+v，中文 %d，英文 %d", got, u.zhHits.Load(), u.enHits.Load())
+				requireMediaText(t, got, want[0], want[1], want[2])
+				if got.Source == "wikipedia" && (got.License == nil || *got.License != "CC BY-SA 4.0" ||
+					got.SourceURL == nil || *got.SourceURL != "https://"+got.Lang+".wikipedia.org/wiki/Album_A") {
+					t.Fatalf("维基百科许可或出处不符：%+v", got)
 				}
-			} else if got.License != nil || u.zhHits.Load() != 0 {
-				t.Fatalf("自定义顺序应先取 TheAudioDB：%+v", got)
+				if got.Source == "theaudiodb" && got.License != nil {
+					t.Fatalf("TheAudioDB 的可选许可字段应为空：%+v", got)
+				}
 			}
-			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND basis_source='musicbrainz' AND basis_id=$2`, f.a, descriptionMBID)
-			if tc.name == "default" {
-				f.undo(t, f.linkOwner(t, f.a))
-				b3RequireCount(t, f.application, 0, "SELECT count(*) FROM release_external_descriptions")
-				b3RequireCount(t, f.application, 0, "SELECT count(*) FROM curation_suppressions WHERE subject='album_description'")
+			f.assertCount(t, tc.rows, "SELECT count(*) FROM release_external_descriptions WHERE release_id=$1", f.a)
+			if tc.reorder {
+				f.assertCount(t, 2, "SELECT count(DISTINCT operation_id) FROM release_external_descriptions WHERE release_id=$1 AND external_id='42'", f.a)
+			}
+			if tc.name == "fallback" {
+				hits := u.hits.Load()
+				f.clock.advance(t, 7*time.Hour)
+				after := f.stateFor(t, "album_description", f.a)
+				if after.Status != "done" || after.Generation != state.Generation || after.InputDigest != state.InputDigest || u.hits.Load() != hits {
+					t.Fatalf("单语来源重新排队：状态 %+v → %+v，请求 %d → %d", state, after, hits, u.hits.Load())
+				}
 			}
 		})
 	}
@@ -472,44 +575,59 @@ func writePluginDescription(w http.ResponseWriter, lang string, echo bool) {
 	if echo {
 		names = `,"title":"ＡＬＢＵＭ a","artist":"ａｒｔｉｓｔ A"`
 	}
-	fmt.Fprintf(w, `{"text":"插件介绍。","lang":%q,"source_url":"https://notes.example.org/42","external_id":"entry-42"%s}`, lang, names)
+	text := "插件介绍。"
+	if lang == "en" {
+		text = "Plugin introduction."
+	}
+	fmt.Fprintf(w, `{"text":%q,"lang":%q,"source_url":"https://notes.example.org/42","external_id":"entry-42"%s}`, text, lang, names)
 }
 
-func requireProgramDescription(t *testing.T, f *programFixture, status, source, basis, id string, rank int) {
+func requireProgramDescription(t *testing.T, f *programFixture, status, source, basis, id string, rank, rows int) {
 	t.Helper()
 	state := f.stateFor(t, "album_description", f.a)
 	got := readReleaseDescription(t, f.curationFixture).Description
 	if state.Status != status || got == nil || got.Source != source || catalog.MediaRank(got.Source) != rank {
 		t.Fatalf("状态 %s，介绍 %+v，期望 %s、%s、等级 %d", state.Status, got, status, source, rank)
 	}
-	f.assertCount(t, 1, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source=$2 AND basis_source=$3 AND basis_id=$4`, f.a, source, basis, id)
+	f.assertCount(t, rows, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source=$2 AND basis_source=$3 AND basis_id=$4`, f.a, source, basis, id)
 }
 
 func TestPostgreSQLReleaseDescriptionPluginGroup(t *testing.T) {
 	for _, tc := range []struct {
-		name, en             string
+		name, wikiZH, wikiEN string
 		offline, pluginFirst bool
 	}{
-		{"fallback", "", false, false},
-		{"builtin", "English", false, false},
-		{"retry", "English", true, false},
-		{"reordered", "English", false, true},
+		{"fallback", "", "", false, false},
+		{"builtin", "", "English", false, false},
+		{"retry", "", "English", true, false},
+		{"reordered", "维基中文。", "English", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			u := &descriptionUpstream{en: tc.en}
+			u := &descriptionUpstream{zh: tc.wikiZH, en: tc.wikiEN}
 			u.offline.Store(tc.offline)
 			f := newDescriptionProgram(t, u)
 			_, album := f.tagged(t)
 			album.Group.ID = descriptionMBID
 			f.source.releases[album.ID] = album
-			var hits atomic.Int64
+			var zh, en atomic.Int64
 			install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
-				hits.Add(1)
 				q := r.URL.Query()
-				if q.Get("release_group_mbid") != descriptionMBID || q.Get("release_mbid") != album.ID || q.Get("lang") != "zh" {
-					t.Errorf("插件收到的发行或语言不符 %v", q)
+				if q.Get("release_group_mbid") != descriptionMBID || q.Get("release_mbid") != album.ID {
+					t.Errorf("插件收到的发行不符 %v", q)
 				}
-				writePluginDescription(w, "zh", false)
+				switch q.Get("lang") {
+				case "zh":
+					zh.Add(1)
+				case "en":
+					en.Add(1)
+					if tc.name != "fallback" {
+						http.NotFound(w, r)
+						return
+					}
+				default:
+					t.Errorf("插件收到意外语言 %v", q)
+				}
+				writePluginDescription(w, q.Get("lang"), false)
 			})
 			install("1")
 			f.sourceEnabled(t, descriptionPlugin, true)
@@ -524,33 +642,41 @@ func TestPostgreSQLReleaseDescriptionPluginGroup(t *testing.T) {
 				}
 			}
 			f.run(t)
-			if tc.name == "builtin" {
-				requireProgramDescription(t, f, "done", "wikipedia", "musicbrainz", descriptionMBID, 3)
-				if hits.Load() != 0 {
-					t.Fatalf("内置英文命中后仍查询插件 %d 次", hits.Load())
-				}
-				return
+			status, pluginRows := "done", 1
+			var wantWikiZH, wantWikiEN, wantPluginEN int64 = 1, 1, 1
+			switch tc.name {
+			case "fallback":
+				pluginRows = 2
+			case "builtin":
+				wantPluginEN = 0
+			case "reordered":
+				wantWikiZH = 0
+			case "retry":
+				status = "try_later"
+				wantWikiEN = 0 // 中文请求触发同一来源的退避。
 			}
-			want := "done"
-			if tc.offline {
-				want = "try_later"
+			requireProgramDescription(t, f, status, descriptionPlugin, "musicbrainz", descriptionMBID, 2, pluginRows)
+			if zh.Load() != 1 || en.Load() != wantPluginEN || u.zhHits.Load() != wantWikiZH || u.enHits.Load() != wantWikiEN {
+				t.Fatalf("插件与维基请求数分别为中英 %d/%d、%d/%d，期望 1/%d、%d/%d", zh.Load(), en.Load(), u.zhHits.Load(), u.enHits.Load(), wantPluginEN, wantWikiZH, wantWikiEN)
 			}
-			requireProgramDescription(t, f, want, descriptionPlugin, "musicbrainz", descriptionMBID, 2)
-			if hits.Load() != 1 || (u.zhHits.Load() > 0) == tc.pluginFirst {
-				t.Fatalf("来源先后不符，中文请求 %d，插件请求 %d", u.zhHits.Load(), hits.Load())
-			}
-			if tc.offline {
-				u.offline.Store(false)
-				f.clock.advance(t, 7*time.Hour)
-				requireProgramDescription(t, f, "done", "wikipedia", "musicbrainz", descriptionMBID, 3)
-				if got := readReleaseDescription(t, f.curationFixture).Description; got.Text != tc.en || got.Lang != "en" {
-					t.Fatalf("恢复后的介绍 %+v", got)
-				}
-			}
-			if tc.name == "fallback" {
+			requireMediaText(t, readReleaseDescription(t, f.curationFixture).Description, "zh", descriptionPlugin, "插件介绍。")
+			switch tc.name {
+			case "fallback":
+				requireMediaText(t, readReleaseDescriptionInLanguage(t, f.curationFixture, "en").Description, "en", descriptionPlugin, "Plugin introduction.")
 				f.undo(t, f.linkOwner(t, f.a))
 				f.assertCount(t, 0, "SELECT count(*) FROM release_external_descriptions")
 				f.assertCount(t, 0, "SELECT count(*) FROM curation_suppressions WHERE subject='album_description'")
+			case "retry":
+				requireMediaText(t, readReleaseDescriptionInLanguage(t, f.curationFixture, "en").Description, "zh", descriptionPlugin, "插件介绍。")
+				u.offline.Store(false)
+				f.clock.advance(t, 7*time.Hour)
+				requireProgramDescription(t, f, "done", descriptionPlugin, "musicbrainz", descriptionMBID, 2, 1)
+				requireMediaText(t, readReleaseDescriptionInLanguage(t, f.curationFixture, "en").Description, "en", "wikipedia", tc.wikiEN)
+				if zh.Load() != 1 || en.Load() != 1 || u.zhHits.Load() != 2 || u.enHits.Load() != 1 {
+					t.Fatalf("重试后插件与维基请求数分别为中英 %d/%d、%d/%d，期望 1/1、2/1", zh.Load(), en.Load(), u.zhHits.Load(), u.enHits.Load())
+				}
+			default:
+				requireMediaText(t, readReleaseDescriptionInLanguage(t, f.curationFixture, "en").Description, "en", "wikipedia", tc.wikiEN)
 			}
 		})
 	}
@@ -573,17 +699,16 @@ func TestPostgreSQLReleaseDescriptionPluginName(t *testing.T) {
 	install("1")
 	f.sourceEnabled(t, descriptionPlugin, true)
 	f.run(t)
-	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
-	if u.hits.Load() != 0 || english.Load() {
-		t.Fatalf("按名字命中中文时，内置请求 %d，查询英文 %t", u.hits.Load(), english.Load())
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2, 2)
+	if u.hits.Load() != 0 || !english.Load() {
+		t.Fatalf("按名字应查询两种语言，内置请求 %d，查询英文 %t", u.hits.Load(), english.Load())
 	}
-	owner := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1", f.a)
 
 	// 新增发行组对应只会撤下依据已过期的 MusicBrainz 介绍。
 	linkDescriptionGroup(t, f.curationFixture, descriptionMBID)
-	f.assertCount(t, 1, "SELECT count(*) FROM release_external_descriptions WHERE operation_id=$1", owner)
+	f.assertCount(t, 2, "SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source=$2", f.a, descriptionPlugin)
 	f.clock.advance(t, 7*time.Hour)
-	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2, 2)
 	if u.zhHits.Load() == 0 || u.enHits.Load() == 0 {
 		t.Fatal("建立对应后未查询内置来源")
 	}
@@ -591,24 +716,43 @@ func TestPostgreSQLReleaseDescriptionPluginName(t *testing.T) {
 
 func TestPostgreSQLReleaseDescriptionPluginRevert(t *testing.T) {
 	f := newDescriptionProgram(t, &descriptionUpstream{})
-	var english atomic.Bool
+	var zh, en atomic.Int64
 	install := descriptionInstaller(t, f, func(w http.ResponseWriter, r *http.Request) {
 		lang := r.URL.Query().Get("lang")
-		if lang == "en" {
-			english.Store(true)
+		switch lang {
+		case "zh":
+			zh.Add(1)
+		case "en":
+			en.Add(1)
 		}
 		writePluginDescription(w, lang, true)
 	})
 	install("1")
 	f.sourceEnabled(t, descriptionPlugin, true)
 	f.run(t)
-	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2)
-	owner := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1", f.a)
+	requireProgramDescription(t, f, "done", descriptionPlugin, "plugin", descriptionPlugin, 2, 2)
+	if zh.Load() != 1 || en.Load() != 1 {
+		t.Fatalf("双语插件首轮请求数为中文 %d、英文 %d，期望各一次", zh.Load(), en.Load())
+	}
+	before := f.stateFor(t, "album_description", f.a)
+	owner := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1 AND lang='zh'", f.a)
 	undo := f.undo(t, owner)["operation_id"].(string)
 	curationCRequireMarker(t, f.curationFixture, "release", f.a, "album_description", descriptionPlugin+"\x00entry-42", undo, map[string]string{"source": descriptionPlugin, "external_id": "entry-42"})
-	f.clock.advance(t, time.Minute)
-	if state := f.stateFor(t, "album_description", f.a); state.Status != "done" || !english.Load() {
-		t.Fatalf("应跳过已屏蔽的中文结果再查英文，状态 %s，查询英文 %t", state.Status, english.Load())
+	requireMediaText(t, readReleaseDescription(t, f.curationFixture).Description, "en", descriptionPlugin, "Plugin introduction.")
+	ownerEN := programString(t, f.application, "SELECT operation_id FROM release_external_descriptions WHERE release_id=$1 AND lang='en'", f.a)
+	f.undo(t, ownerEN)
+	const page = "https://notes.example.org/42"
+	for _, lang := range []string{"zh", "en"} {
+		result, err := f.writer.ApplyReleaseDescription(t.Context(), curation.ReleaseDescriptionRequest{
+			ReleaseID: f.a, Key: uuid.New(), Description: sources.ReleaseDescription{ID: "entry-42", Lang: lang, Text: "合成插件介绍。",
+				Attribution: sources.Attribution{Source: descriptionPlugin, SourceURL: page}},
+		})
+		requireExternalError(t, result, err, 409, "nothing_to_apply", "suppressed")
+	}
+	// 插件取回的正文可以命中缓存，用工作代次和摘要确认重新整理。
+	f.clock.advance(t, 7*time.Hour)
+	if state := f.stateFor(t, "album_description", f.a); state.Status != "done" || state.Generation <= before.Generation || state.InputDigest == before.InputDigest {
+		t.Fatalf("完整投影应重新整理，状态 %+v → %+v", before, state)
 	}
 	f.assertCount(t, 0, "SELECT count(*) FROM release_external_descriptions")
 }
@@ -636,12 +780,13 @@ func TestPostgreSQLReleaseDescriptionPluginIDs(t *testing.T) {
 	}
 	f.run(t)
 	for path, album := range map[string]string{first: "album-1", second: "album-2"} {
-		want := url.Values{"release_group_mbid": {""}, "release_mbid": {""}, "album_id": {album}, "title": {"Album A"}, "artist": {"Artist A"}, "lang": {"zh"}}
-		if q := f.queries(path); len(q) != 1 || !reflect.DeepEqual(q[0], want) {
-			t.Errorf("%s 收到 %v，期望 %v", path, q, want)
+		zh := url.Values{"release_group_mbid": {""}, "release_mbid": {""}, "album_id": {album}, "title": {"Album A"}, "artist": {"Artist A"}, "lang": {"zh"}}
+		en := url.Values{"release_group_mbid": {""}, "release_mbid": {""}, "album_id": {album}, "title": {"Album A"}, "artist": {"Artist A"}, "lang": {"en"}}
+		if q := f.queries(path); !reflect.DeepEqual(q, []url.Values{zh, en}) {
+			t.Errorf("%s 收到 %v，期望 %v", path, q, []url.Values{zh, en})
 		}
 	}
-	f.count(t, 1, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source='plugin:notes-two' AND basis_source='plugin' AND basis_id=source`, id)
+	f.count(t, 2, `SELECT count(*) FROM release_external_descriptions WHERE release_id=$1 AND source='plugin:notes-two' AND basis_source='plugin' AND basis_id=source`, id)
 }
 
 func TestPostgreSQLReleaseDescriptionNoPlugin(t *testing.T) {

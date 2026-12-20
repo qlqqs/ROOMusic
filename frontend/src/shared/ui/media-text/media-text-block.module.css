@@ -88,6 +88,40 @@
   width: min(72ch, 100%);
 }
 
+/* 编辑框上方的“中文 / English”：分段的紧凑档（外观见 segment.module.css），和下面一行的图标按钮同高。 */
+.langs {
+  composes: track from "../segment.module.css";
+  justify-self: start;
+  margin-block-end: var(--space-1);
+  padding: 2px;
+}
+
+.lang {
+  composes: segment from "../segment.module.css";
+  padding: 0 10px;
+  font-size: var(--fs-12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lang {
+    min-height: 24px;
+  }
+}
+
+/* 另一种语言还有没保存的修改：语言名后面一个小圆点。 */
+.unsaved {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-accent);
+}
+
+.failed {
+  margin-inline-start: var(--space-2);
+  color: var(--color-warning);
+  font-size: var(--fs-12);
+}
+
 .wide {
   max-width: none;
 }

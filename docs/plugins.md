@@ -38,12 +38,14 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 | `cover_art` | `kind` 为 `release` 或 `release_group`，以及 `mbid,title,artist`，可选 `album_id` | `url`，可选 `mime` 和回显 `title,artist,album_id` |
 | `lyrics` | `title,artist,album,duration_seconds`，时长为整数，可选 `track_id,lyrics_id` | `kind,text,source_url,external_id`，种类为 `synced` 或 `plain`，可选回显 `title,artist,duration_seconds,track_id` |
 | `artist_image` | `mbid,name,wikidata`，未知条目号为空 | `url,source_url,external_id`，可选 `author,license,license_url` |
-| `artist_bio` | `mbid,name,lang`，宿主依次尝试 `zh` 与 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
-| `album_description` | `release_group_mbid,release_mbid,album_id,title,artist,lang` | `text,lang,source_url,external_id`，可选 `license,license_url`，没有发行组 MBID 时还须回显 `title,artist` |
+| `artist_bio` | `mbid,name,lang`，宿主分别请求 `zh` 和 `en` | `text,lang,source_url,external_id`，可选 `license,license_url` |
+| `album_description` | `release_group_mbid,release_mbid,album_id,title,artist,lang`，宿主分别请求 `zh` 和 `en` | `text,lang,source_url,external_id`，可选 `license,license_url`，没有发行组 MBID 时还须回显 `title,artist` |
 | `track_search` | `title`，可选 `artist,album,duration_seconds,limit` | `total,items`，可选 `total_known,complete` |
 | `album_search` | `title`，可选 `artist,track_count,limit` | `total,items`，可选 `total_known,complete` |
 | `file_id_lookup` | `key,value`，均为字符串 | 同专辑候选，`items` 可为空 |
 | `album_tracks` | `album_id`，可选 `cursor,limit` | `album_id,total_discs,total_tracks,complete,source_url,media`，可选 `next_cursor,artwork` |
+
+`artist_bio` 和 `album_description` 每次只返回请求语言的正文，`lang` 必须与输入相同。宿主按语言分别比较来源等级，两种语言都有结果时两份都保存。某种语言已有手写或许可来源的正文时，只需查询另一种语言。两份共用同一 `external_id` 时，标错只撤下指定语言，但以后两种语言都会屏蔽该来源条目。
 
 `artist_image` 和 `artist_bio` 也会按名字调用。此时 `mbid` 是空字符串，`name` 为本地艺人名，图片查询的 `wikidata` 同样为空。插件可用名字查询自身目录，无法确认时返回 1。
 
@@ -55,7 +57,7 @@ zip 根目录放两个普通文件 `manifest.json` 和 `plugin.wasm`。压缩包
 
 当 `release_group_mbid` 为空时，即使已有 `release_mbid` 或 `album_id`，成功输出也必须包含实际命中条目的 `title` 和 `artist`。宿主按封面回显的规则规范化繁简、大小写、标点和空白，两个字段都与本地一致才采纳。无法确认时返回 1。有发行组 MBID 时可省略这两个字段。
 
-输出不得含 NUL，`lang` 必须与请求相同。`source_url` 是原页面的 HTTP(S) 地址，最长 2048 字节。宿主去掉 HTML 和 `[1]` 这类数字脚注，取首个非空段落，最多保留 4000 个 Unicode 码点。清理后没有正文的响应无效。
+输出不得含 NUL。`source_url` 是原页面的 HTTP(S) 地址，最长 2048 字节。宿主去掉 HTML 和 `[1]` 这类数字脚注，取首个非空段落，最多保留 4000 个 Unicode 码点。清理后没有正文的响应无效。
 
 ### 扩展支持的版本
 

@@ -58,6 +58,8 @@ func (handlers *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/artists", handlers.listArtists)
 	mux.HandleFunc("GET /api/v1/catalog/totals", handlers.libraryTotals)
 	mux.HandleFunc("GET /api/v1/catalog/stats", handlers.catalogStats)
+	mux.HandleFunc("GET /api/v1/artists/{id}/bio", handlers.artistBio)
+	mux.HandleFunc("GET /api/v1/releases/{id}/description", handlers.releaseDescription)
 	mux.HandleFunc("GET /api/v1/artists/{id}", handlers.artistDetail)
 	mux.HandleFunc("GET /api/v1/artists/{id}/names", handlers.artistNames)
 	mux.HandleFunc("GET /api/v1/artists/{id}/merged-sources", handlers.artistMergedSources)
@@ -354,4 +356,54 @@ func (handlers *Handlers) artworkResource(w http.ResponseWriter, r *http.Request
 func setArtworkCacheHeaders(w http.ResponseWriter, resource artwork.Resource) {
 	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("ETag", httpserver.EntityTag(resource.ID))
+}
+
+func (h *Handlers) descriptionLanguage(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if _, ok := h.guard.RequireAdmin(w, r); !ok {
+		return "", false
+	}
+	langs := r.URL.Query()["lang"]
+	var lang string
+	if len(langs) == 1 {
+		lang = langs[0]
+	}
+	if err := governance.ValidateDescriptionLanguage(lang); err != nil {
+		h.writeOperationError(w, r, err)
+		return "", false
+	}
+	return lang, true
+}
+
+func (h *Handlers) releaseDescription(w http.ResponseWriter, r *http.Request) {
+	lang, ok := h.descriptionLanguage(w, r)
+	if !ok {
+		return
+	}
+	id, ok := releaseIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	d, err := h.store.LoadReleaseDescription(r.Context(), id, lang)
+	if err != nil {
+		h.writeReleaseLoadError(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, 200, map[string]any{"description": d})
+}
+
+func (h *Handlers) artistBio(w http.ResponseWriter, r *http.Request) {
+	lang, ok := h.descriptionLanguage(w, r)
+	if !ok {
+		return
+	}
+	id, ok := artistReadID(w, r)
+	if !ok {
+		return
+	}
+	bio, err := h.store.LoadArtistBio(r.Context(), id, lang)
+	if err != nil {
+		h.writeArtistReadError(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, 200, map[string]any{"bio": bio})
 }

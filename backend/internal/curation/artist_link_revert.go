@@ -47,11 +47,15 @@ func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows 
 	if err != nil {
 		return err
 	}
+	key := "artist_id"
+	if table == "artist_external_bios" {
+		key += ",lang"
+	}
 	result, err := tx.ExecContext(ctx, `WITH `+catalog.ArtistMediaFamilyForIDsCTE("$1::uuid")+` INSERT INTO `+table+`
 		SELECT m.* FROM jsonb_array_elements($2::jsonb) snapshots(value),
 		LATERAL jsonb_populate_record(NULL::`+table+`, '{"citations":[]}'::jsonb || snapshots.value) m JOIN artist_media_family f USING(artist_id)
 		WHERE f.canonical_id=$1
-		ON CONFLICT (artist_id) DO NOTHING`, id, raw)
+		ON CONFLICT (`+key+`) DO NOTHING`, id, raw)
 	if err != nil {
 		return err
 	}
@@ -86,13 +90,13 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 	rows, err := q.QueryContext(ctx, `WITH plans AS (
 		SELECT * FROM jsonb_to_recordset($1::jsonb) p(operation_id uuid,target_id uuid,canonical_id uuid,before_state jsonb,after_state jsonb)
 	), `+catalog.ArtistMediaFamilyForIDsCTE("SELECT canonical_id FROM plans")+`, restored_media AS (
-		SELECT p.operation_id, m.artist_id, 'image' AS field FROM plans p, jsonb_to_recordset(p.before_state->'images') m(artist_id uuid)
+		SELECT p.operation_id, m.artist_id, 'image' AS field,'' AS lang FROM plans p, jsonb_to_recordset(p.before_state->'images') m(artist_id uuid)
 		UNION ALL
-		SELECT p.operation_id, m.artist_id, 'bio' AS field FROM plans p, jsonb_to_recordset(p.before_state->'bios') m(artist_id uuid)
+		SELECT p.operation_id, m.artist_id, 'bio' AS field,m.lang FROM plans p, jsonb_to_recordset(p.before_state->'bios') m(artist_id uuid,lang text)
 	), current_media AS NOT MATERIALIZED (
-		SELECT artist_id, basis_source, basis_id, 'image' AS field FROM artist_external_artworks
+		SELECT artist_id, basis_source, basis_id, 'image' AS field,'' AS lang FROM artist_external_artworks
 		UNION ALL
-		SELECT artist_id, basis_source, basis_id, 'bio' AS field FROM artist_external_bios
+		SELECT artist_id, basis_source, basis_id, 'bio' AS field,lang FROM artist_external_bios
 	) SELECT p.operation_id::text,
 		NOT EXISTS (
 			SELECT FROM jsonb_to_recordset(p.after_state->'links') a(id uuid,operation_id uuid)
@@ -102,7 +106,7 @@ func artistLinkRevertConflicts(ctx context.Context, q operations.Queryer, checks
 		NOT EXISTS (
 			SELECT FROM restored_media r
 			LEFT JOIN artist_media_family f ON f.artist_id=r.artist_id AND f.canonical_id=p.canonical_id
-			LEFT JOIN current_media m ON m.artist_id=r.artist_id AND m.field=r.field
+			LEFT JOIN current_media m ON m.artist_id=r.artist_id AND m.field=r.field AND m.lang=r.lang
 			WHERE r.operation_id=p.operation_id AND (f.artist_id IS NULL OR (m.artist_id IS NOT NULL AND NOT `+artistLinkRevertMedia+`))
 		) FROM plans p`, raw)
 	if err != nil {

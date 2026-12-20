@@ -256,7 +256,7 @@ export function ArtistPortrait({ artist, image, links, media }: ArtistPortraitPr
                     icon={<Flag size={15} aria-hidden="true" />}
                     onClick={() => {
                       setPopover(null);
-                      media.reject("image");
+                      media.reject({ field: "image" });
                     }}
                   />
                   <MediaIconButton label={m.assignMatch} icon={<Link2 size={15} aria-hidden="true" />} onClick={() => setPopover("link")} />

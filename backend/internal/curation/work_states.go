@@ -158,7 +158,6 @@ func saveWorkState(ctx context.Context, q Execer, s WorkState) error {
 
 type PendingItem struct {
 	ArtistWebGeneration                                     *int64              `json:"-"`
-	PreparedLanguages                                       []string            `json:"-"`
 	PreparedReferenceLinks                                  []map[string]string `json:"-"`
 	PreparedLocal                                           map[string]any      `json:"-"`
 	PreparedVerification                                    *VerificationPlan   `json:"-"`
@@ -237,6 +236,7 @@ func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
  single_request=p.single_request AND COALESCE(p.identity_digest,p.input_digest)=COALESCE(excluded.identity_digest,excluded.input_digest),
  model_stop_code=NULL,
  attempts=CASE WHEN p.status='shelved' THEN 0 ELSE p.attempts END,
+ reset_item_usage_on_claim=CASE WHEN p.status='shelved' THEN true ELSE p.reset_item_usage_on_claim END,
  shelved_reason_en=CASE WHEN p.status='in_progress' THEN p.shelved_reason_en END,
  shelved_reason=CASE WHEN p.status='in_progress' THEN p.shelved_reason END,
  conversation_id=CASE WHEN p.status='in_progress' THEN p.conversation_id END,

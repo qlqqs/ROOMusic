@@ -32,7 +32,7 @@ import { createBackupUpload } from "../features/system/api/endpoints";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  decodeArtistPage, decodeArtistDetail, decodeArtistNamesPage, decodeArtistAlbumsPage,
+  decodeArtistPage, decodeArtistDetail, decodeArtistBioByLang, decodeArtistNamesPage, decodeArtistAlbumsPage,
   decodeArtistTracksPage, decodeArtistQueue, decodeArtistParticipationAlbumsPage,
   decodeArtistLinkPreview, decodeArtistMediaReject, decodeArtistMediaWrite, decodeArtistWebSearch,
 } from "../features/artists/api/decoders";
@@ -111,6 +111,7 @@ import {
   decodeReleaseIssues,
   decodeReleaseAttachments,
   decodeReleaseArtworkResult,
+  decodeReleaseDescriptionByLang,
   decodeExternalCover,
   decodeRevertResult,
 } from "../features/governance/api/decoders";
@@ -706,6 +707,11 @@ const successContracts: Record<string, Contract> = {
   "release-groups/get-multiple": { status: 200, decode: decodeReleaseGroupDetail },
   "release-groups/get-default": { status: 200, decode: decodeReleaseGroupDetail },
   "release-groups/comparison": { status: 200, decode: decodeReleaseComparison },
+  "bilingual-descriptions/bio": { status: 200, decode: decodeArtistBioByLang },
+  "bilingual-descriptions/bio-null": { status: 200, decode: decodeArtistBioByLang },
+  "bilingual-descriptions/description": { status: 200, decode: decodeReleaseDescriptionByLang },
+  "bilingual-descriptions/description-null": { status: 200, decode: decodeReleaseDescriptionByLang },
+  "bilingual-descriptions/release-detail": { status: 200, decode: decodeReleaseDetail },
   "releases/get": { status: 200, decode: decodeReleaseDetail },
   "releases/get-provenance": { status: 200, decode: decodeReleaseDetail },
   "releases/match-names": { status: 200, decode: decodeReleaseDetail },

@@ -153,7 +153,7 @@ func (s *Store) LoadReleaseDetail(ctx context.Context, id string) (ReleaseDetail
 		if err != nil {
 			return ReleaseDetail{}, err
 		}
-		description, err := snapshot.releaseDescription(ctx, id)
+		description, err := snapshot.releaseDescription(ctx, id, "")
 		if err != nil {
 			return ReleaseDetail{}, err
 		}

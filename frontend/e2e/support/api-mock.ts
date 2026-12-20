@@ -1,14 +1,16 @@
 import type { Request, Route } from "@playwright/test";
-import { decodeCatalogState, type CatalogStateDTO, type ReleaseGroupSummaryWithAddedAtDTO } from "../../src/features/catalog/api/decoders";
+import { decodeCatalogState, type CatalogStateDTO, type ReleaseDescriptionDTO, type ReleaseGroupSummaryWithAddedAtDTO } from "../../src/features/catalog/api/decoders";
 import { decodeRootList, type DiagnosticsPageDTO, type RootListItemDTO, type RootOperationDTO, type ScanDTO, type ScanReportDTO, type ScanScheduleDTO } from "../../src/features/library/api/decoders";
 import type { RecentReleaseDTO } from "../../src/features/listening/api/decoders";
 import type { MemberDTO } from "../../src/features/members/api/decoders";
+import type { MediaLang } from "../../src/shared/api/media-text";
 import { loadApiSample, sampleBody } from "../../src/test/api-samples";
 import { songVersionsPage } from "../../src/test/song-data";
 import {
   albumGroups,
   catalogDataOf,
   failure,
+  releaseDetailFor,
   respondToGroupComparison,
   respondToGroupDetail,
   respondToGroupList,
@@ -128,6 +130,7 @@ export type ApiMock = CatalogData & {
   search: SearchData;
   /** 艺人模拟仅由艺人用例启用，旧用例的默认响应保持不变。 */
   artists: ArtistData | null;
+  descriptionsByLang: Map<string, Partial<Record<MediaLang, ReleaseDescriptionDTO>>>;
   /** “设置 › 备份”：版本、备份状态与文件列表、删除与批量删除、自动清理规则（只有管理员）；行为与 Vitest 的替身共用 system-data.ts。 */
   system: SystemData;
   /** 可推进 epoch 验证 preparing → ready，不依赖真实等待。 */
@@ -202,6 +205,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     zones: zonesMock((id) => mock.personal.tracks.get(id) ?? personalTracksOf(mock).find((track) => track.track_id === id)),
     search: searchDataOf(),
     artists: null,
+    descriptionsByLang: new Map(),
     system: systemDataOf(),
     catalogState: decodeCatalogState(sampleBody("search/catalog-status-ready")),
     setupRequired,
@@ -343,7 +347,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     }
     if (mock.artists !== null && /^\/api\/v1\/(artists(?:\/|$)|artist-candidates$)/.test(path)) {
       const artists = mock.artists;
-      const requireAdmin = method !== "GET" || path.endsWith("/merged-sources") || path === "/api/v1/artist-candidates";
+      const requireAdmin = method !== "GET" || path.endsWith("/merged-sources") || path.endsWith("/bio") || path === "/api/v1/artist-candidates";
       return guarded(method, path, requireAdmin, () => respondToArtists(artists, method, requestURL, body, headers["idempotency-key"] ?? null));
     }
     if (mock.artists !== null) {
@@ -662,6 +666,19 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       if (suffix === "default" && method === "POST") return guarded(method, path, true, () => respondToGroupDefault(mock.governance, groupId, headers["idempotency-key"] ?? null, body));
       if (suffix === "comparison" && method === "GET") return guarded(method, path, false, () => respondToGroupComparison(mock, groupId));
       return sample("errors/method-not-allowed");
+    }
+
+    const descriptionRoute = /^\/api\/v1\/releases\/([^/]+)\/description$/.exec(path);
+    if (descriptionRoute !== null && method === "GET") {
+      return guarded(method, path, true, () => {
+        const [lang, ...extra] = search.getAll("lang");
+        if (extra.length !== 0 || (lang !== "zh" && lang !== "en")) return failure(400, "invalid_input", "语言必须是 zh 或 en。");
+        const id = descriptionRoute[1] ?? "";
+        const release = releaseDetailFor(mock, id);
+        if (release === undefined) return notFound("发行不存在。");
+        const description = mock.descriptionsByLang.get(id)?.[lang] ?? (release.description?.lang === lang ? release.description : null);
+        return json({ description });
+      });
     }
 
     // 专辑详情：组详情与版本详情登录即可读，完整证据只有管理员能读。

@@ -14,7 +14,8 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 - `GET /api/v1/catalog/status`、`GET /api/v1/search/suggestions`、`GET /api/v1/search`：专辑/曲目/艺人三栏，状态、Match、安全曲目摘要和 1000/gte 专用分页见[搜索合同](./search-contracts.md)。
 - `GET /api/v1/releases?q=<string>&attention=required&page=<int>&page_size=<int>`
-- `GET /api/v1/releases/{id}`
+- `GET /api/v1/releases/{id}` 的 `description` 为 `{text,lang,source,source_url,license,license_url,citations}` 或 null。仅看该版本，先按请求语言选，再按手动、许可来源、插件、网页搜索的顺序选取。首选语言缺失时返回另一语言。
+- 管理员 `GET /api/v1/releases/{id}/description?lang=zh|en` 返回 `{"description":对象或null}`，精确读取，不回退。`lang` 缺失或无效返回 400 `invalid_input`，成员返回 403，版本不存在或不可见返回 404。写入与标错见[自动整理合同](./curation-contracts.md#64-专辑介绍01900191)。
 - `GET /api/v1/releases/{id}/evidence`：仅管理员。
 - `GET /api/v1/release-groups?q=<string>&attention=required&page=<int>&page_size=<int>&sort=title|added_at_desc`
 - `GET /api/v1/release-groups/recently-added`：所有登录成员，固定最近八张，无查询参数，返回 `{items:[组摘要]}`。

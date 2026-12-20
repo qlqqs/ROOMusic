@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { decodeArtistLinkPreview, decodeArtistMediaReject, decodeArtistMediaWrite } from "../src/features/artists/api/decoders";
 import { sampleBody } from "../src/test/api-samples";
+import { artistBio } from "../src/test/artist-media-data";
 import type { ApiMock } from "./support/api-mock";
 import { seedArtistMedia } from "./support/artist-media-seed";
 import { expectNoHorizontalOverflow } from "./support/checks";
@@ -10,9 +11,10 @@ import { gradientPng } from "./support/png";
 
 function seed(mock: ApiMock) {
   const artist = seedArtistMedia(mock, "with-media");
-  const detail = mock.artists?.details.get(artist.id);
-  if (detail === undefined) throw new Error("缺少艺人详情样本");
-  return { detail, url: `/artists/${artist.id}`, api: `/api/v1/artists/${artist.id}` };
+  const data = mock.artists;
+  const detail = data?.details.get(artist.id);
+  if (data === null || detail === undefined) throw new Error("缺少艺人详情样本");
+  return { data, detail, url: `/artists/${artist.id}`, api: `/api/v1/artists/${artist.id}` };
 }
 
 function pasteLink(page: Page, url: string) {
@@ -174,6 +176,75 @@ test("管理员保存简介并上传图片，刷新后显示人工来源", async
   expect(body?.toString()).toContain('name="image"; filename="portrait.png"\r\nContent-Type: image/png');
   await expect(page.getByRole("button", { name: "图片来源：管理员提供" })).toBeVisible();
   await expect(page.locator(`img[src="/api/v1/artworks/${imageResource}"]`)).toBeVisible();
+});
+
+test("从中文简介切到 English，读取英文正文后只保存所选语言", async ({ page, backend }) => {
+  const mock = await backend.start({ signedInAs: "curator" });
+  const { data, detail, url, api } = seed(mock);
+  const revision = detail.revision;
+  if (detail.bio === null) throw new Error("缺少中文简介样本");
+  const chinese = detail.bio.text;
+  const original = { ...artistBio, lang: "en" as const, text: "A chamber ensemble founded by the river." };
+  const text = "An updated synthetic English biography.";
+  const saved = { ...original, text, source: "manual" as const, source_url: null, license: null, license_url: null };
+  data.biosByLang.set(detail.artist.id, { en: original });
+  const bioResult = decodeArtistMediaWrite(sampleBody("artists/set-bio"));
+  await page.route(`**${api}/bio`, (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    data.biosByLang.set(detail.artist.id, { en: saved });
+    detail.revision = revision + 1;
+    return route.fulfill({ json: { ...bioResult, artist_id: detail.artist.id, revision: detail.revision } });
+  });
+
+  await page.goto(url);
+  const bio = page.getByRole("region", { name: "艺人简介" });
+  const edit = async () => {
+    await bio.hover();
+    await bio.getByRole("button", { name: "编辑简介" }).click();
+  };
+  await edit();
+  const languages = page.getByRole("radiogroup", { name: "语言" });
+  const editor = page.getByRole("textbox", { name: "简介" });
+  await expect(languages.getByRole("radio", { name: "中文" })).toBeChecked();
+  await languages.getByRole("radio", { name: "English" }).click();
+  await expect(editor).toHaveValue(original.text);
+  expect(mock.callsTo("GET", `${api}/bio`)).toEqual([expect.objectContaining({ search: "?lang=en" })]);
+  await editor.fill(`  ${text}  `);
+  const request = page.waitForRequest((candidate) => candidate.method() === "PUT" && new URL(candidate.url()).pathname === `${api}/bio`);
+  await editor.press("Control+Enter");
+  expectWrite(await request, "PUT", { expected_revision: revision, text, lang: "en" });
+  await expect(editor).toHaveCount(0);
+
+  await edit();
+  await expect(languages.getByRole("radio", { name: "中文" })).toBeChecked();
+  await expect(editor).toHaveValue(chinese);
+  await languages.getByRole("radio", { name: "English" }).click();
+  await expect(editor).toHaveValue(text);
+});
+
+test("标记正在显示的英文简介有误时，请求带上 en", async ({ page, backend }) => {
+  await page.clock.install();
+  const { detail, url, api } = seed(await backend.start({ signedInAs: "curator" }));
+  detail.bio = { ...artistBio, lang: "en", text: "A synthetic English biography to reject." };
+  const revision = detail.revision;
+  const result = decodeArtistMediaReject(sampleBody("artists/reject-media"));
+  await page.route(`**${api}/media/reject`, (route) => {
+    detail.bio = null;
+    detail.revision = revision + 1;
+    return route.fulfill({ json: { ...result, artist_id: detail.artist.id, revision: detail.revision, layer: "auto" } });
+  });
+
+  await page.goto(url);
+  const bio = page.getByRole("region", { name: "艺人简介" });
+  await bio.getByRole("button", { name: /^简介来源：维基百科/ }).click();
+  await page.getByRole("dialog", { name: "简介来源" }).getByRole("button", { name: "简介有误" }).click();
+  const undo = page.getByRole("status").filter({ hasText: "已将简介标记为有误，6 秒内可以撤销。" });
+  await expect(undo).toBeVisible();
+  const request = page.waitForRequest(`**${api}/media/reject`);
+  await page.clock.fastForward(6000);
+  expectWrite(await request, "POST", { expected_revision: revision, field: "bio", lang: "en" });
+  await expect(undo).toHaveCount(0);
+  await expect(bio.getByRole("button", { name: "添加简介" })).toBeVisible();
 });
 
 test("普通成员能查看来源，弹层和页头均无资料写入入口", async ({ page, backend }) => {

@@ -27,7 +27,7 @@ func descriptionTargets(id string) []operations.Target {
 }
 
 func validDescription(text, lang string) bool {
-	return (lang == "zh" || lang == "en") && strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 4000
+	return governance.ValidateDescriptionLanguage(lang) == nil && strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 4000
 }
 
 func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescriptionRequest) (ExternalApplied, error) {
@@ -89,7 +89,7 @@ func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescripti
 			}
 		}
 		var occupied bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM (`+catalog.ReleaseDescriptionRowsSQL+`) m WHERE release_id=$1 AND `+catalog.MediaRankSQL+` >= $2)`, id, catalog.MediaRank(d.Source)).Scan(&occupied); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM (`+catalog.ReleaseDescriptionRowsSQL+`) m WHERE release_id=$1 AND lang=$3 AND `+catalog.MediaRankSQL+` >= $2)`, id, catalog.MediaRank(d.Source), d.Lang).Scan(&occupied); err != nil {
 			return operations.Outcome{}, err
 		}
 		if occupied {
@@ -103,7 +103,7 @@ func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescripti
 			return applied.skip("suppressed")
 		}
 		var replaced json.RawMessage
-		err = tx.QueryRowContext(ctx, `DELETE FROM release_external_descriptions m WHERE release_id=$1 RETURNING to_jsonb(m)`, id).Scan(&replaced)
+		err = tx.QueryRowContext(ctx, `DELETE FROM release_external_descriptions m WHERE release_id=$1 AND lang=$2 RETURNING to_jsonb(m)`, id, d.Lang).Scan(&replaced)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return operations.Outcome{}, err
 		}
@@ -145,10 +145,11 @@ func decodeDescriptionChange(record operations.Record, raw json.RawMessage) (ext
 		return externalChange{}, err
 	}
 	d := state.Description
-	if d.Source == "" || d.ExternalID == "" || d.Text == "" {
+	if d.Source == "" || d.ExternalID == "" || d.Text == "" || d.Lang == "" {
 		return externalChange{}, errors.New("专辑介绍记录缺少内容或来源")
 	}
 	return externalChange{
+		lang:       d.Lang,
 		marker:     externalSuppression{"release", record.TargetID, "album_description", d.identityHash(), d.externalIdentity},
 		changes:    map[string]any{"kind": operations.TypeReleaseExternalDescription, "source": d.Source, "external_id": d.ExternalID, "text": d.Text, "lang": d.Lang},
 		emptyState: map[string]any{"description": nil}, preview: map[string]string{"source": d.Source, "external_id": d.ExternalID, "text": d.Text, "lang": d.Lang},

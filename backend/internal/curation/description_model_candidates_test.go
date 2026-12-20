@@ -24,6 +24,30 @@ func TestDescriptionPageMatches(t *testing.T) {
 		{name: "完整署名", page: "《夜航》由甲×乙录制", names: []string{"夜航", "甲×乙"}, want: true},
 		{name: "只有译名", page: "Night Voyage 由甲录制，乙参与制作", names: []string{"夜航", "甲×乙"}, artists: []string{"甲", "乙"}},
 		{name: "缺少一位艺人", page: "《夜航》由甲录制", names: []string{"夜航", "甲×乙"}, artists: []string{"甲", "乙"}},
+		{
+			name:  "作曲家和专辑标题分开出现",
+			page:  "Franz Liszt (1811-1886)\nThe complete music for solo piano, Vol. 24 - Beethoven & Hummel Septets\nLeslie Howard",
+			names: []string{"Liszt - The Complete Music for Solo Piano, Vol 24 - Beethoven and Hummel Septets", "Leslie Howard"},
+			want:  true,
+		},
+		{
+			name: "协奏曲标题的别称和三位艺人分开出现",
+			page: "Beethoven: Piano Concerto No.5/Mozart: Piano Concerto No.20\n" +
+				"Notes discuss the nickname Emperor and the performances.\nPianist Mira Vale. Conductor Rowan Hale. Silver Coast Orchestra.",
+			names:   []string{"Beethoven Piano Concerto No. 5 'Emperor' & Mozart Piano Concerto No. 20", "Mira Vale / Rowan Hale / Silver Coast Orchestra"},
+			artists: []string{"Mira Vale", "Rowan Hale", "Silver Coast Orchestra"},
+			want:    true,
+		},
+		{name: "艺人姓和名顺序不同", page: "《夜航》由 Daye LIN 演奏", names: []string{"夜航", "Lin Daye"}, want: true},
+		{
+			name:  "专辑标题缺少一个词",
+			page:  "Franz Liszt (1811-1886)\nThe complete music for solo piano, Vol. 24 - Beethoven & Septets\nLeslie Howard",
+			names: []string{"Liszt - The Complete Music for Solo Piano, Vol 24 - Beethoven and Hummel Septets", "Leslie Howard"},
+		},
+		{name: "标题中的一个词只作为词内子串出现", page: "Living Stereo SACDs are hybrid discs", names: []string{"Living Stereo SACD Hybrid"}},
+		{name: "含汉字的标题分开出现", page: "东京的音乐与事变的记录", names: []string{"东京事变"}},
+		{name: "混合名字整段出现", page: "《夜航》由马也Crabbit演奏", names: []string{"夜航", "马也Crabbit"}, want: true},
+		{name: "混合名字分开出现", page: "《夜航》提及马也的演出与 Crabbit 的录音", names: []string{"夜航", "马也Crabbit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := DescriptionPageMatches(tc.page, tc.names, tc.artists...); got != tc.want {

@@ -32,7 +32,7 @@ export const mediaTextDecoder: d.Decoder<string> = (input, path) => {
   return text;
 };
 
-/** 文字里有汉字就当作中文，否则当作英文。 */
-export function mediaTextLangOf(text: string): "zh" | "en" {
-  return /\p{Script=Han}/u.test(text) ? "zh" : "en";
-}
+/** 简介与介绍的语言：中文、英文各存一份，显示时先取界面语言的那份。 */
+export const MEDIA_LANGS = ["zh", "en"] as const;
+export type MediaLang = (typeof MEDIA_LANGS)[number];
+export const mediaLangDecoder = d.oneOf(MEDIA_LANGS);

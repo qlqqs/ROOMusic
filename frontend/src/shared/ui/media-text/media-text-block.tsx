@@ -1,18 +1,21 @@
 import { Check, ChevronDown, Copyright, Flag, Pencil, X } from "lucide-react";
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { MAX_MEDIA_TEXT_CHARS, type MediaCitationDTO } from "../../api/media-text";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { MAX_MEDIA_TEXT_CHARS, MEDIA_LANGS, type MediaCitationDTO, type MediaLang } from "../../api/media-text";
+import { currentLocale, useMessages } from "../../i18n";
 import { cx } from "../../lib/class-names";
+import { VisuallyHidden } from "../visually-hidden";
 import { CitationRows } from "./citation-rows";
 import { MediaIconButton } from "./media-icon-button";
 import { MediaPopover, PopoverActions, PopoverRow } from "./media-popover";
 import { type MediaSource, safeUrl, sourceKindOf, sourceNameOf, sourcePartsOf } from "./media-source";
+import { mediaTextMessages } from "./messages";
 import { SourceGlyph } from "./source-glyph";
 import styles from "./media-text-block.module.css";
 
-/** 一段简介或介绍：正文与来源、许可、依据的网页。 */
+/** 一段简介或介绍：正文与来源、许可、依据的网页。中文、英文各存一份，这里是正在显示的那份。 */
 export type MediaTextDTO = {
   text: string;
-  lang: "zh" | "en";
+  lang: MediaLang;
   source: MediaSource;
   source_url: string | null;
   license: string | null;
@@ -20,12 +23,15 @@ export type MediaTextDTO = {
   citations: readonly MediaCitationDTO[];
 };
 
-/** 管理员的写入（由使用方给出，这里不发请求）：保存手动文字、标记有误。 */
+/** 管理员的写入与读取（由使用方给出，这里不发请求）：按语言保存手动文字、读某种语言的那份、标记有误。 */
 export type MediaTextAdmin = {
-  /** 保存成功时返回 true，编辑框随之关闭；失败的说明由使用方显示。 */
-  save: (text: string) => Promise<boolean>;
+  /** 保存这种语言的手动文字，成功时返回 true；失败的说明由使用方显示。 */
+  save: (text: string, lang: MediaLang) => Promise<boolean>;
   saving: boolean;
-  reject: () => void;
+  /** 读这种语言当前的那份正文（不换成另一种语言），没有时为 null，读不到时 reject。会被重复调用，由使用方缓存。 */
+  load: (lang: MediaLang) => Promise<string | null>;
+  /** 标记正在显示的那份有误，lang 是它的语言。 */
+  reject: (lang: MediaLang) => void;
   /** 标记有误正在等待提交或已经提交、还没刷新回来：先不显示这段文字。 */
   hidden: boolean;
   /** 额外的管理员操作（模型补全）：没有文字时跟在“添加”后面，有文字时放在来源浮层里“编辑”前面。 */
@@ -49,28 +55,127 @@ export type MediaTextLabels = {
   cancel: string;
 };
 
-function Editor({ labels, initial, saving, onSave, onCancel }: { labels: MediaTextLabels; initial: string; saving: boolean; onSave: (text: string) => void; onCancel: () => void }) {
-  const [text, setText] = useState(initial);
+const otherLang = (lang: MediaLang): MediaLang => (lang === "zh" ? "en" : "zh");
+const htmlLang = (lang: MediaLang) => (lang === "zh" ? "zh-CN" : "en");
+
+/** 一种语言的草稿：base 是读到或刚保存的正文，text 是正在改的，两者不同就是有没保存的修改。 */
+type Draft = { base: string; text: string };
+type Drafts = Partial<Record<MediaLang, Draft>>;
+const isDirty = (draft: Draft | undefined) => draft !== undefined && draft.text.trim() !== draft.base.trim();
+
+/**
+ * 编辑框：上方是“中文 / English”，默认是打开时显示的那份的语言。另一种语言在打开时就先读，第一次切过去用它当前的那份预填，
+ * 读不到就退回原来的语言并说明。两种语言的草稿各自保留，保存只写当前语言；另一种语言还有没保存的修改时，保存后切过去接着改，不悄悄丢掉。
+ * 保存返回之前不能改字、不能切语言：否则这段时间里的修改会随编辑框关闭而丢失。
+ */
+function Editor({ labels, initial, admin, onClose }: { labels: MediaTextLabels; initial: { lang: MediaLang; text: string }; admin: MediaTextAdmin; onClose: () => void }) {
+  const m = useMessages(mediaTextMessages);
+  const [lang, setLang] = useState(initial.lang);
+  const [drafts, setDrafts] = useState<Drafts>(() => ({ [initial.lang]: { base: initial.text, text: initial.text } }));
+  const [failed, setFailed] = useState<MediaLang | null>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  const { load, saving } = admin;
+  const draft = drafts[lang];
+  const loaded = draft !== undefined;
+  const text = draft?.text ?? "";
   const length = Array.from(text.trim()).length;
-  const valid = length > 0 && length <= MAX_MEDIA_TEXT_CHARS;
+  const valid = loaded && length > 0 && length <= MAX_MEDIA_TEXT_CHARS;
+
+  // 打开时先读另一种语言，切过去不用等；这次读不到不提示，切过去时再读一次。
+  const prefetched = useRef(false);
+  useEffect(() => {
+    if (prefetched.current) return;
+    prefetched.current = true;
+    load(otherLang(initial.lang)).catch(() => undefined);
+  }, [load, initial.lang]);
+
+  useEffect(() => {
+    if (loaded) return;
+    let live = true;
+    load(lang).then(
+      (value) => {
+        if (live) setDrafts((current) => (current[lang] === undefined ? { ...current, [lang]: { base: value ?? "", text: value ?? "" } } : current));
+      },
+      () => {
+        if (!live) return;
+        setFailed(lang);
+        setLang(otherLang(lang));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [lang, loaded, load]);
+
   const save = () => {
-    if (valid && !saving) onSave(text.trim());
+    if (!valid || saving) return;
+    const value = text.trim();
+    const saved = lang;
+    const next = otherLang(saved);
+    const continueWith = isDirty(drafts[next]);
+    void admin.save(value, saved).then((ok) => {
+      if (!ok) return;
+      if (!continueWith) {
+        onClose();
+        return;
+      }
+      setDrafts((current) => ({ ...current, [saved]: { base: value, text: value } }));
+      setLang(next);
+      fieldRef.current?.focus();
+    });
   };
   return (
     <div className={styles.editor}>
+      <div role="radiogroup" aria-label={m.language} className={styles.langs}>
+        {MEDIA_LANGS.map((value) => {
+          const unsaved = value !== lang && isDirty(drafts[value]);
+          return (
+            <label key={value} className={styles.lang}>
+              <input
+                type="radio"
+                name={`${id}-lang`}
+                checked={value === lang}
+                disabled={saving}
+                onChange={() => {
+                  setFailed(null);
+                  setLang(value);
+                }}
+              />
+              <span lang={htmlLang(value)}>{value === "zh" ? m.languageZh : m.languageEn}</span>
+              {unsaved ? (
+                <>
+                  <span className={styles.unsaved} aria-hidden="true" />
+                  <VisuallyHidden>{m.unsaved}</VisuallyHidden>
+                </>
+              ) : null}
+            </label>
+          );
+        })}
+      </div>
       <textarea
+        ref={fieldRef}
         id={id}
         className={styles.textarea}
+        lang={htmlLang(lang)}
         value={text}
+        readOnly={!loaded || saving}
+        placeholder={loaded ? undefined : m.loading}
+        aria-busy={loaded ? undefined : true}
         aria-label={labels.field}
         aria-describedby={`${id}-count`}
         autoFocus
-        onChange={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          setDrafts((current) => {
+            const previous = current[lang];
+            return previous === undefined ? current : { ...current, [lang]: { ...previous, text: value } };
+          });
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
-            onCancel();
+            onClose();
           } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             save();
@@ -81,8 +186,13 @@ function Editor({ labels, initial, saving, onSave, onCancel }: { labels: MediaTe
         <span id={`${id}-count`} className={styles.count} data-over={length > MAX_MEDIA_TEXT_CHARS ? "" : undefined}>
           {length} / {MAX_MEDIA_TEXT_CHARS}
         </span>
+        {failed === null ? null : (
+          <span role="alert" className={styles.failed}>
+            {m.loadFailed(failed)}
+          </span>
+        )}
         <span className={styles.spacer} />
-        <MediaIconButton label={labels.cancel} onClick={onCancel} icon={<X size={15} aria-hidden="true" />} />
+        <MediaIconButton label={labels.cancel} onClick={onClose} icon={<X size={15} aria-hidden="true" />} />
         <MediaIconButton label={saving ? labels.saving : labels.save} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
       </div>
     </div>
@@ -124,14 +234,9 @@ export function MediaTextBlock({ media, admin, labels, wide = false }: { media: 
       <section className={block} aria-label={labels.editRegion}>
         <Editor
           labels={labels}
-          initial={shown?.text ?? ""}
-          saving={admin.saving}
-          onCancel={() => setEditing(false)}
-          onSave={(value) => {
-            void admin.save(value).then((ok) => {
-              if (ok) setEditing(false);
-            });
-          }}
+          initial={{ lang: shown?.lang ?? (currentLocale() === "en" ? "en" : "zh"), text: shown?.text ?? "" }}
+          admin={admin}
+          onClose={() => setEditing(false)}
         />
       </section>
     );
@@ -149,7 +254,7 @@ export function MediaTextBlock({ media, admin, labels, wide = false }: { media: 
   }
   return (
     <section className={block} aria-label={labels.region}>
-      <p ref={textRef} className={styles.text} lang={shown.lang === "zh" ? "zh-CN" : "en"} data-expanded={expanded ? "" : undefined}>
+      <p ref={textRef} className={styles.text} lang={htmlLang(shown.lang)} data-expanded={expanded ? "" : undefined}>
         {shown.text}
       </p>
       <div className={styles.row}>
@@ -181,7 +286,7 @@ export function MediaTextBlock({ media, admin, labels, wide = false }: { media: 
                       tone="danger"
                       onClick={() => {
                         setPopover(false);
-                        admin.reject();
+                        admin.reject(shown.lang);
                       }}
                       icon={<Flag size={15} aria-hidden="true" />}
                     />
@@ -212,7 +317,7 @@ export function MediaTextBlock({ media, admin, labels, wide = false }: { media: 
         {admin === null ? null : (
           <span className={styles.admin}>
             <MediaIconButton label={labels.edit} onClick={() => setEditing(true)} icon={<Pencil size={14} aria-hidden="true" />} />
-            <MediaIconButton label={labels.wrong} tone="danger" onClick={admin.reject} icon={<Flag size={14} aria-hidden="true" />} />
+            <MediaIconButton label={labels.wrong} tone="danger" onClick={() => admin.reject(shown.lang)} icon={<Flag size={14} aria-hidden="true" />} />
           </span>
         )}
       </div>

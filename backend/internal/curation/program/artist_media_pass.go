@@ -17,7 +17,8 @@ type artistEvidence struct {
 	MissingPrimaryName                 *primaryNameLookup `json:",omitempty"`
 	ID, Name                           string
 	MBIDs, WikidataIDs, Names, Markers []string
-	ImageRank, BioRank                 int
+	ImageRank                          int
+	BioRank                            descriptionRanks
 	Albums, Tracks                     json.RawMessage
 	NoLink                             bool
 	hasCredits, waitingForRecognition  bool
@@ -35,7 +36,7 @@ func (e artistEvidence) resolution() string {
 		return "program_matched"
 	case !e.hasCredits:
 		return "artist_out_of_scope"
-	case e.ImageRank > 0 && e.BioRank > 0:
+	case e.ImageRank > 0 && e.BioRank.highest() > 0:
 		return "filled"
 	}
 	return ""
@@ -60,7 +61,7 @@ WHERE candidate.id>COALESCE(NULLIF($1,'')::uuid,'00000000-0000-0000-0000-0000000
         WHERE l.object_type='artist' AND l.source IN ('musicbrainz','wikidata'))
       OR (
         (NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistImageRowsSQL + `) m USING(artist_id))
-          OR NOT EXISTS (SELECT FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) m USING(artist_id)))
+          OR (SELECT count(DISTINCT m.lang) FROM artist_media_family f JOIN (` + catalog.ArtistBioRowsSQL + `) m USING(artist_id))<2)
         AND EXISTS (SELECT FROM artist_media_family f JOIN artist_effective_credits c USING(artist_id)
           WHERE c.role IN ` + curation.PrimaryArtistRolesSQL + `
           AND (EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present')
@@ -96,7 +97,9 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 		to_jsonb(ARRAY(SELECT external_id FROM media_links l WHERE l.canonical_id=p.canonical_id AND l.source='musicbrainz' GROUP BY external_id ORDER BY external_id)),
 		to_jsonb(ARRAY(SELECT external_id FROM media_links l WHERE l.canonical_id=p.canonical_id AND l.source='wikidata' GROUP BY external_id ORDER BY external_id)),
 		COALESCE((SELECT max(`+catalog.MediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistImageRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
-		COALESCE((SELECT max(`+catalog.MediaRankSQL+`) FROM family f JOIN (`+catalog.ArtistBioRowsSQL+`) m USING(artist_id) WHERE f.canonical_id=p.canonical_id),0),
+		(SELECT coalesce(jsonb_object_agg(lang,rank),'{}') FROM (
+ SELECT m.lang,max(`+catalog.MediaRankSQL+`) AS rank FROM family f JOIN (`+catalog.ArtistBioRowsSQL+`) m USING(artist_id)
+ WHERE f.canonical_id=p.canonical_id GROUP BY m.lang) bios),
 		to_jsonb(ARRAY(SELECT DISTINCT s.subject||':'||s.value_hash FROM family f JOIN curation_suppressions s ON s.target_id=f.artist_id
 			WHERE f.canonical_id=p.canonical_id AND s.target_type='artist' AND s.subject IN ('artist_image','artist_bio','external_link') ORDER BY 1)),
 		to_jsonb(ARRAY(SELECT DISTINCT name FROM (
@@ -138,8 +141,11 @@ func artistMediaPage(ctx context.Context, db catalog.Queryer, pageSQL string, ar
 	var page []artistEvidence
 	for rows.Next() {
 		var e artistEvidence
-		var ids, qids, markers, names, lookup []byte
-		if err := rows.Scan(&e.ID, &e.Name, &ids, &qids, &e.ImageRank, &e.BioRank, &markers, &names, &e.Albums, &e.Tracks, &e.hasCredits, &e.waitingForRecognition, &e.pendingStatus, &lookup); err != nil {
+		var ids, qids, markers, names, lookup, bios []byte
+		if err := rows.Scan(&e.ID, &e.Name, &ids, &qids, &e.ImageRank, &bios, &markers, &names, &e.Albums, &e.Tracks, &e.hasCredits, &e.waitingForRecognition, &e.pendingStatus, &lookup); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(bios, &e.BioRank); err != nil {
 			return nil, err
 		}
 		if len(lookup) > 0 {
@@ -319,11 +325,11 @@ func (w *Worker) processArtistMedia(ctx context.Context, e artistEvidence, provi
 		}
 	}
 	if e.NoLink {
-		canUpgrade := providers.namedPlugin && min(e.ImageRank, e.BioRank) < catalog.ArtistMediaPluginRank
+		canUpgrade := providers.namedPlugin && min(e.ImageRank, e.BioRank.lowest()) < catalog.ArtistMediaPluginRank
 		if !e.hasCredits || !canUpgrade {
 			return nil
 		}
-	} else if !e.needsPrimaryName(providers) && e.ImageRank >= catalog.ArtistMediaLicensedRank && e.BioRank >= catalog.ArtistMediaLicensedRank {
+	} else if !e.needsPrimaryName(providers) && e.ImageRank >= catalog.ArtistMediaLicensedRank && e.BioRank.lowest() >= catalog.ArtistMediaLicensedRank {
 		return nil
 	}
 	input := digest([]any{e, providers.digest})
@@ -351,7 +357,7 @@ func (w *Worker) processArtistMedia(ctx context.Context, e artistEvidence, provi
 	state.Generation = u.generation
 	state.Status, state.RetryCount, state.NextAttemptAt = "done", 0, nil
 	state.Attempts++
-	if e.ImageRank == 0 && e.BioRank == 0 {
+	if e.ImageRank == 0 && e.BioRank.highest() == 0 {
 		state.Status = "no_match"
 	}
 	if e.NoLink && e.pendingStatus != "" {

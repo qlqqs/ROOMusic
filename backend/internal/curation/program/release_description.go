@@ -60,7 +60,7 @@ func (p descriptionProviders) forRelease(e catalog.CurationEvidence) string {
 }
 
 func descriptionDigest(e catalog.CurationEvidence) string {
-	return digest([]any{e.ExternalGroupID, textnorm.Text(e.Title), textnorm.Text(e.AlbumArtist), textnorm.Text(e.Artist), e.Description.Rank(), e.Description, e.PluginAlbums, mediaMarkers(e, "release", e.ID, "album_description"), e.DescriptionProviders})
+	return digest([]any{e.ExternalGroupID, textnorm.Text(e.Title), textnorm.Text(e.AlbumArtist), textnorm.Text(e.Artist), e.Description, e.PluginAlbums, mediaMarkers(e, "release", e.ID, "album_description"), e.DescriptionProviders})
 }
 
 func (w *Worker) descriptionLinks(ctx context.Context, group string, p descriptionProviders, failures *mediaFailures) (sources.ReleaseLinks, error) {
@@ -106,18 +106,25 @@ func pluginDescriptionLinks(e catalog.CurationEvidence, provider string) sources
 	return sources.ReleaseLinks{ReleaseGroupMBID: e.ExternalGroupID, ReleaseMBID: e.ExternalID, Plugin: album}
 }
 
+func releaseDescriptionRanks(d catalog.DescriptionEvidence) descriptionRanks {
+	return descriptionRanks{"zh": d["zh"].Rank(), "en": d["en"].Rank()}
+}
+
 func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.CurationEvidence, p descriptionProviders) (string, error) {
-	if e.Description.Rank() >= catalog.ArtistMediaLicensedRank {
+	ranks := releaseDescriptionRanks(e.Description)
+	if ranks.lowest() >= catalog.ArtistMediaLicensedRank {
 		return "done", nil
 	}
-	var failures mediaFailures
-	links, err := w.descriptionLinks(ctx, e.ExternalGroupID, p, &failures)
+	failures := newDescriptionFailures()
+	var linkFailures mediaFailures
+	links, err := w.descriptionLinks(ctx, e.ExternalGroupID, p, &linkFailures)
 	if err != nil {
 		return "", err
 	}
+	matched := make(map[string]bool, 2)
 	for _, q := range p.queries {
 		provider := q.source
-		if !p.active[provider] || catalog.MediaRank(provider) <= e.Description.Rank() {
+		if matched[q.lang] || !p.active[provider] || catalog.MediaRank(provider) <= ranks[q.lang] {
 			continue
 		}
 		target := links
@@ -134,16 +141,16 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 		d, err := w.sources.ReleaseDescription(ctx, provider, target, q.lang)
 		if err != nil {
 			if plugin && (errors.Is(err, sources.ErrInvalidResponse) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil) {
-				failures = append(failures, mediaFailure{catalog.MediaRank(provider), err})
+				*failures[q.lang] = append(*failures[q.lang], mediaFailure{catalog.MediaRank(provider), err})
 				continue
 			}
-			if err := failures.record(ctx, provider, catalog.MediaRank(provider), err); err != nil {
+			if err := failures[q.lang].record(ctx, provider, catalog.MediaRank(provider), err); err != nil {
 				return "", err
 			}
 			continue
 		}
 		var result curation.ExternalApplied
-		err = u.write(ctx, "description/"+provider+"/"+d.ID, func(batch, key string) error {
+		err = u.write(ctx, mediaStep("description", provider, q.lang, d.ID), func(batch, key string) error {
 			var err error
 			result, err = w.writer.ApplyReleaseDescription(ctx, curation.ReleaseDescriptionRequest{ReleaseID: e.ID, ReleaseGroupMBID: e.ExternalGroupID, Description: d, BatchID: batch, Key: key})
 			return err
@@ -151,19 +158,15 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 		if err != nil {
 			return "", err
 		}
-		switch result.Skipped {
-		case "stale":
+		if result.Skipped == "stale" {
 			return "", errReleaseChanged
-		case "suppressed":
-			continue
-		default:
-			if failures.retryAbove(catalog.MediaRank(provider)) != nil {
-				return "try_later", nil
-			}
-			return "done", nil
+		}
+		if mediaHit(result) {
+			matched[q.lang] = true
+			ranks[q.lang] = catalog.MediaRank(provider)
 		}
 	}
-	if retry := failures.retryAbove(e.Description.Rank()); retry != nil {
+	if failures.retry(ranks) != nil || linkFailures.retryAbove(ranks.lowest()) != nil {
 		return "try_later", nil
 	}
 	return "done", nil

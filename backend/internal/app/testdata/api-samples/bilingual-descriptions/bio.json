@@ -1,0 +1,14 @@
+{
+  "body": {
+    "bio": {
+      "citations": [],
+      "lang": "zh",
+      "license": null,
+      "license_url": null,
+      "source": "manual",
+      "source_url": null,
+      "text": "合成艺人简介。"
+    }
+  },
+  "status": 200
+}

@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -63,14 +65,20 @@ func (h *Handlers) putArtistBio(w http.ResponseWriter, r *http.Request, cmd cura
 
 func (h *Handlers) rejectArtistMedia(w http.ResponseWriter, r *http.Request, cmd curation.ArtistEditRequest) {
 	var body struct {
-		ExpectedRevision int64  `json:"expected_revision"`
-		Field            string `json:"field"`
+		ExpectedRevision int64           `json:"expected_revision"`
+		Field            string          `json:"field"`
+		Lang             json.RawMessage `json:"lang"`
 	}
 	if _, ok := httpserver.DecodeCommand(w, r, &body); !ok {
 		return
 	}
 	cmd.ExpectedRevision = body.ExpectedRevision
-	result, err := h.writer.RejectArtistMedia(r.Context(), cmd, body.Field)
+	var lang string
+	if body.Lang != nil && (body.Field == apicontract.ArtistMediaImage || json.Unmarshal(body.Lang, &lang) != nil) {
+		httpserver.WriteError(w, r, 400, "invalid_input", i18n.T("只有简介需要指定语言。", "Specify a language for biographies only."))
+		return
+	}
+	result, err := h.writer.RejectArtistMedia(r.Context(), cmd, body.Field, lang)
 	h.respond(w, r, result.Response, err)
 }
 

@@ -90,18 +90,8 @@ func (s *Store) readArtistMedia(ctx context.Context, canonical string, result *A
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var bio ArtistBio
-	err = s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`
- SELECT m.text,m.lang,m.source,m.source_url,m.license,m.license_url,m.citations
- FROM artist_media_family f JOIN (`+ArtistBioRowsSQL+`) m ON m.artist_id=f.artist_id
- WHERE f.canonical_id=$1::uuid ORDER BY `+ArtistMediaDisplayOrder+` LIMIT 1`, canonical).
-		Scan(&bio.Text, &bio.Lang, &bio.Source, &bio.SourceURL, &bio.License, &bio.LicenseURL, &citations)
-	if err == nil {
-		if err := json.Unmarshal(citations, &bio.Citations); err != nil {
-			return err
-		}
-		result.Bio = &bio
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	result.Bio, err = s.artistBio(ctx, canonical, "")
+	if err != nil {
 		return err
 	}
 	return s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`, links AS (
@@ -112,4 +102,22 @@ func (s *Store) readArtistMedia(ctx context.Context, canonical string, result *A
  ) SELECT max(external_id) FILTER (WHERE source='musicbrainz'),
           max(external_id) FILTER (WHERE source='wikidata'),coalesce(bool_or(method='model_identity') FILTER(WHERE source='musicbrainz'),false),max(operation_id::text) FILTER(WHERE source='musicbrainz') FROM links`, canonical).
 		Scan(&result.Links.MusicBrainz, &result.Links.Wikidata, &result.Links.JudgedByModel, &result.Links.OperationID)
+}
+
+func (s *Store) LoadArtistBio(ctx context.Context, id, lang string) (*ArtistBio, error) {
+	return artistSnapshot(ctx, s, func(snapshot *Store) (*ArtistBio, error) {
+		canonical, err := snapshot.canonicalArtist(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return snapshot.artistBio(ctx, canonical, lang)
+	})
+}
+
+func (s *Store) artistBio(ctx context.Context, canonical, exact string) (*ArtistBio, error) {
+	return scanDescription(s.database.QueryRowContext(ctx, `WITH `+ArtistMediaFamilyForIDsCTE("$1::uuid")+`
+ SELECT m.text,m.lang,m.source,m.source_url,m.license,m.license_url,m.citations
+ FROM artist_media_family f JOIN (`+ArtistBioRowsSQL+`) m ON m.artist_id=f.artist_id
+ WHERE f.canonical_id=$1::uuid AND ($2='' OR m.lang=$2)
+ ORDER BY (m.lang=$3) DESC,`+ArtistMediaDisplayOrder+` LIMIT 1`, canonical, exact, descriptionLanguage(ctx)))
 }

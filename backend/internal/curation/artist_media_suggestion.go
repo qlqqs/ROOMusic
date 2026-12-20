@@ -55,7 +55,7 @@ func (w *Writer) AcceptArtistMedia(ctx context.Context, e ModelException, media 
 			if err = CheckMatchItem(ctx, tx, item, "", true); err != nil {
 				return out, err
 			}
-			current, err := k.displayed(ctx, tx, canonical)
+			current, err := k.displayed(ctx, tx, canonical, value.Lang)
 			if err != nil {
 				return out, err
 			}
@@ -68,7 +68,7 @@ func (w *Writer) AcceptArtistMedia(ctx context.Context, e ModelException, media 
 					return out, err
 				}
 			}
-			out, err = k.change(ctx, tx, id, canonical, canonical, &value, "manual")
+			out, err = k.change(ctx, tx, id, canonical, mediaKey{canonical, value.Lang}, &value, "manual")
 			if last && err == nil {
 				err = FinishException(ctx, tx, e.ID, actor, "accepted", append(ids, id))
 			}

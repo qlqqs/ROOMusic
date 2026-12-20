@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -60,7 +61,7 @@ func (w *Worker) artistLinks(ctx context.Context, e artistEvidence, p artistProv
 		return []sources.ArtistLinks{{Name: e.Name}}, nil
 	}
 	var links []sources.ArtistLinks
-	needLinks := e.ImageRank < catalog.ArtistMediaLicensedRank && p.active["commons"] || e.BioRank < catalog.ArtistMediaLicensedRank && p.active["wikipedia"]
+	needLinks := e.ImageRank < catalog.ArtistMediaLicensedRank && p.active["commons"] || e.BioRank.lowest() < catalog.ArtistMediaLicensedRank && p.active["wikipedia"]
 	for _, mbid := range e.MBIDs {
 		links = append(links, sources.ArtistLinks{MBID: mbid})
 	}
@@ -120,7 +121,11 @@ func (u *unit) writeArtist(ctx context.Context, provider, step string, apply fun
 	if err != nil {
 		return false, err
 	}
-	return result.OperationID != "" || result.Skipped == "occupied", nil
+	return mediaHit(result), nil
+}
+
+func mediaHit(result curation.ExternalApplied) bool {
+	return result.OperationID != "" || result.Skipped == "occupied"
 }
 
 func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
@@ -137,7 +142,7 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 			if err == nil && img.ID != "" && !e.suppressed("artist_image", id, img.ID) {
 				basis, name := mediaBasis(link)
 				var filled bool
-				filled, err = u.writeArtist(ctx, id, "image/"+id+"/"+img.ID, func(batch, key string) (curation.ExternalApplied, error) {
+				filled, err = u.writeArtist(ctx, id, mediaStep("image", id, "", img.ID), func(batch, key string) (curation.ExternalApplied, error) {
 					return w.writer.ApplyArtistImage(ctx, curation.ArtistImageRequest{ArtistID: e.ID, Link: basis, Name: name, Image: img, BatchID: batch, Key: key})
 				})
 				if filled {
@@ -154,6 +159,28 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 		}
 	}
 	return e.ImageRank, nil
+}
+
+type descriptionRanks map[string]int
+
+func (r descriptionRanks) lowest() int  { return min(r["zh"], r["en"]) }
+func (r descriptionRanks) highest() int { return max(r["zh"], r["en"]) }
+
+type descriptionFailures map[string]*mediaFailures
+
+func newDescriptionFailures() descriptionFailures {
+	return descriptionFailures{"zh": {}, "en": {}}
+}
+
+func (f descriptionFailures) retry(r descriptionRanks) error {
+	return earlierRetry(f["zh"].retryAbove(r["zh"]), f["en"].retryAbove(r["en"]))
+}
+
+func mediaStep(kind, provider, lang, id string) string {
+	if lang != "" {
+		return kind + "/" + provider + "/" + lang + "/" + id
+	}
+	return kind + "/" + provider + "/" + id
 }
 
 type descriptionQuery struct{ source, lang string }
@@ -181,11 +208,16 @@ func descriptionQueries(order []string, defaultOrder bool) []descriptionQuery {
 	return queries
 }
 
-func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures *mediaFailures) (int, error) {
+func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p artistProviders, links []sources.ArtistLinks, failures descriptionFailures) (descriptionRanks, error) {
+	ranks := maps.Clone(e.BioRank)
+	matched := make(map[string]bool, 2)
 	for _, query := range descriptionQueries(p.bioOrder, p.defaultBio) {
 		id, lang := query.source, query.lang
+		if matched[lang] || !p.active[id] || catalog.MediaRank(id) <= ranks[lang] {
+			continue
+		}
 		f, ok := w.sources.ArtistBioFinder(id)
-		if !ok || !p.active[id] || catalog.MediaRank(id) <= e.BioRank {
+		if !ok {
 			continue
 		}
 		for _, link := range links {
@@ -196,26 +228,29 @@ func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p art
 			if err == nil && bio.ID != "" && !e.suppressed("artist_bio", id, bio.ID) {
 				basis, name := mediaBasis(link)
 				var filled bool
-				filled, err = u.writeArtist(ctx, id, "bio/"+id+"/"+bio.ID, func(batch, key string) (curation.ExternalApplied, error) {
+				filled, err = u.writeArtist(ctx, id, mediaStep("bio", id, lang, bio.ID), func(batch, key string) (curation.ExternalApplied, error) {
 					return w.writer.ApplyArtistBio(ctx, curation.ArtistBioRequest{ArtistID: e.ID, Link: basis, Name: name, Bio: bio, BatchID: batch, Key: key})
 				})
 				if filled {
-					return catalog.MediaRank(id), nil
+					matched[lang] = true
+					ranks[lang] = catalog.MediaRank(id)
+					break
 				}
 				if failureCode(err) == "invalid_input" {
 					continue
 				}
 			}
-			if err := failures.record(ctx, id, catalog.MediaRank(id), err); err != nil {
-				return 0, err
+			if err := failures[lang].record(ctx, id, catalog.MediaRank(id), err); err != nil {
+				return nil, err
 			}
 		}
 	}
-	return e.BioRank, nil
+	return ranks, nil
 }
 
 func (w *Worker) enrichArtist(ctx context.Context, u *unit, e *artistEvidence, p artistProviders) error {
-	var linkFailures, imageFailures, bioFailures mediaFailures
+	var linkFailures, imageFailures mediaFailures
+	bioFailures := newDescriptionFailures()
 	links, err := w.artistLinks(ctx, *e, p, &linkFailures)
 	if err != nil {
 		return err
@@ -226,14 +261,14 @@ func (w *Worker) enrichArtist(ctx context.Context, u *unit, e *artistEvidence, p
 			return err
 		}
 	}
-	if e.BioRank < catalog.ArtistMediaLicensedRank {
-		e.BioRank, err = w.artistBio(ctx, u, *e, p, links, &bioFailures)
+	if e.BioRank.lowest() < catalog.ArtistMediaLicensedRank {
+		e.BioRank, err = w.artistBio(ctx, u, *e, p, links, bioFailures)
 		if err != nil {
 			return err
 		}
 	}
-	retry := earlierRetry(imageFailures.retryAbove(e.ImageRank), bioFailures.retryAbove(e.BioRank))
-	if e.ImageRank < catalog.ArtistMediaLicensedRank && p.active["commons"] || e.BioRank < catalog.ArtistMediaLicensedRank && p.active["wikipedia"] {
+	retry := earlierRetry(imageFailures.retryAbove(e.ImageRank), bioFailures.retry(e.BioRank))
+	if e.ImageRank < catalog.ArtistMediaLicensedRank && p.active["commons"] || e.BioRank.lowest() < catalog.ArtistMediaLicensedRank && p.active["wikipedia"] {
 		retry = earlierRetry(retry, linkFailures.retryAbove(0))
 	}
 	return retry

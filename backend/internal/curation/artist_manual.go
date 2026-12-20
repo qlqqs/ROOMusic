@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -105,9 +102,10 @@ type manualMedia struct {
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
-func (k manualMediaKind) read(ctx context.Context, q operations.Queryer, id string) (*manualMedia, error) {
+func (k manualMediaKind) read(ctx context.Context, q operations.Queryer, key mediaKey) (*manualMedia, error) {
 	var raw []byte
-	err := q.QueryRowContext(ctx, "SELECT to_jsonb(m) FROM "+k.table+" m WHERE artist_id=$1", id).Scan(&raw)
+	where, args := key.where("artist_id")
+	err := q.QueryRowContext(ctx, "SELECT to_jsonb(m) FROM "+k.table+" m WHERE "+where, args...).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -121,8 +119,9 @@ func (k manualMediaKind) read(ctx context.Context, q operations.Queryer, id stri
 	return &state, nil
 }
 
-func (k manualMediaKind) replace(ctx context.Context, tx *sql.Tx, id string, state *manualMedia) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE artist_id=$1", id); err != nil {
+func (k manualMediaKind) replace(ctx context.Context, tx *sql.Tx, key mediaKey, state *manualMedia) error {
+	where, args := key.where("artist_id")
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+k.table+" WHERE "+where, args...); err != nil {
 		return err
 	}
 	if state == nil {
@@ -130,15 +129,15 @@ func (k manualMediaKind) replace(ctx context.Context, tx *sql.Tx, id string, sta
 	}
 	if k.field == "image" {
 		_, err := tx.ExecContext(ctx, `INSERT INTO artist_manual_artworks(artist_id,storage_key,mime,width,height,operation_id,updated_at)
-           VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,now()))`, id, state.Resource, state.MIME, state.Width, state.Height, state.OperationID, state.UpdatedAt)
+           VALUES($1,$2,$3,$4,$5,$6,COALESCE($7,now()))`, key.id, state.Resource, state.MIME, state.Width, state.Height, state.OperationID, state.UpdatedAt)
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO artist_manual_bios(artist_id,text,lang,operation_id,updated_at)
-        VALUES($1,$2,$3,$4,COALESCE($5,now()))`, id, state.Text, state.Lang, state.OperationID, state.UpdatedAt)
+        VALUES($1,$2,$3,$4,COALESCE($5,now()))`, key.id, state.Text, state.Lang, state.OperationID, state.UpdatedAt)
 	return err
 }
 
-func (k manualMediaKind) change(ctx context.Context, tx *sql.Tx, operationID, canonical, owner string, next *manualMedia, layer string) (operations.Outcome, error) {
+func (k manualMediaKind) change(ctx context.Context, tx *sql.Tx, operationID, canonical string, owner mediaKey, next *manualMedia, layer string) (operations.Outcome, error) {
 	before, err := k.read(ctx, tx, owner)
 	if err != nil {
 		return operations.Outcome{}, err
@@ -149,7 +148,7 @@ func (k manualMediaKind) change(ctx context.Context, tx *sql.Tx, operationID, ca
 		}
 	}
 	if next != nil {
-		next.ArtistID = owner
+		next.ArtistID = owner.id
 		next.OperationID = operationID
 	}
 	if err := k.replace(ctx, tx, owner, next); err != nil {
@@ -175,13 +174,13 @@ func (k manualMediaKind) put(ctx context.Context, r ArtistEditRequest, value man
 				return operations.Outcome{}, err
 			}
 		}
-		return k.change(ctx, tx, operationID, canonical, canonical, &value, "")
+		return k.change(ctx, tx, operationID, canonical, mediaKey{canonical, value.Lang}, &value, "")
 	})
 }
 
 func (w *Writer) PutArtistBio(ctx context.Context, r ArtistEditRequest, text, lang string) (operations.Result, error) {
 	text = strings.TrimSpace(text)
-	if !slices.Contains(apicontract.ArtistBioLanguages(), lang) || text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 4000 {
+	if !validDescription(text, lang) {
 		return operations.Result{}, operations.Invalid("invalid_input", i18n.T("艺人简介文本或语言无效。", "The artist biography text or language is invalid."))
 	}
 	return manualBioKind(w).put(ctx, r, manualMedia{Text: text, Lang: lang}, nil)

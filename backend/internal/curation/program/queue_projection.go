@@ -260,19 +260,29 @@ func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.Curation
 			}
 			projected = appendMedium(projected, "lyrics", t.ID, e.ID, lyricsGap(t), withdraw, input, lyrics[t.ID], opts.lyricChange, opts.now)
 		}
-		if e.Description.BasisSource == "musicbrainz" && e.Description.BasisID != e.ExternalGroupID {
+		stale := false
+		for lang, d := range e.Description {
+			if d.BasisSource == "musicbrainz" && d.BasisID != e.ExternalGroupID {
+				stale = true
+				if d.Manual {
+					e.Description[lang] = catalog.DescriptionSource{Manual: true}
+				} else {
+					delete(e.Description, lang)
+				}
+			}
+		}
+		if stale {
 			if err := curation.WithdrawStaleDescription(ctx, tx, e.ID); err != nil {
 				return err
 			}
-			e.Description = catalog.DescriptionEvidence{Manual: e.Description.Manual}
 		}
 		e.DescriptionProviders = opts.descriptionProviders.forRelease(e)
 		input := descriptionDigest(e)
-		rank := e.Description.Rank()
-		if !e.Description.Manual && rank > 0 {
-			completed = append(completed, mediaRecovery{Subject: "album_description", ID: e.ID, Release: e.ID, input: input, state: descriptions[e.ID], bioRank: rank})
+		ranks := releaseDescriptionRanks(e.Description)
+		if ranks.lowest() >= catalog.ArtistMediaLicensedRank {
+			completed = append(completed, mediaRecovery{Subject: "album_description", ID: e.ID, Release: e.ID, input: input, state: descriptions[e.ID], bioRank: ranks})
 		}
-		projected = appendMedium(projected, "album_description", e.ID, e.ID, rank < catalog.ArtistMediaLicensedRank, false, input, descriptions[e.ID], sql.NullTime{}, opts.now)
+		projected = appendMedium(projected, "album_description", e.ID, e.ID, ranks.lowest() < catalog.ArtistMediaLicensedRank, false, input, descriptions[e.ID], sql.NullTime{}, opts.now)
 	}
 	if err := w.saveMediaProjection(ctx, tx, projected, completed, releaseMediaBindings); err != nil {
 		return err

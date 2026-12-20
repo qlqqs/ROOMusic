@@ -1,7 +1,7 @@
 import { decode as d } from "../../../shared/api";
 import { mediaTextDecoder } from "../../../shared/api/media-text";
 // 直接取 catalog 的解码器模块而不是公开入口：公开入口连带导入组件与 CSS，Playwright（Node）里的受控后端导入这个文件时加载不了。
-import { fieldJSONDecoder, releaseSummaryDecoder } from "../../catalog/api/decoders";
+import { fieldJSONDecoder, releaseDescriptionDecoder, releaseSummaryDecoder } from "../../catalog/api/decoders";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
 
 // 发行字段修正（M3）的响应解码。可修正的字段与后端 backend/internal/catalog/corrections.go 的 correctableFields 一致，
@@ -1260,6 +1260,8 @@ export const decodeReleaseIssues = d.defineDecoder(releaseIssuesDecoder);
 export const decodeReleaseAttachments = d.defineDecoder(releaseAttachmentsDecoder);
 export const decodeReleaseArtworkResult = d.defineDecoder(releaseArtworkResultDecoder);
 export const decodeReleaseDescriptionResult = d.defineDecoder(releaseDescriptionResultDecoder);
+// 管理员按语言读的版本介绍（编辑时切换语言用）：只取这种语言，没有时为 null。
+export const decodeReleaseDescriptionByLang = d.defineDecoder(d.object({ description: d.nullable(releaseDescriptionDecoder) }));
 export const decodeExternalCover = d.defineDecoder(externalCoverDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
 export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);

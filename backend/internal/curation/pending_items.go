@@ -121,7 +121,7 @@ func (w *Writer) ClaimPreparedKind(ctx context.Context, conversation string, now
 	}
 	for i, p := range claimed {
 		row := byID[p.ID]
-		claimed[i].PreparedLanguages, claimed[i].PreparedReferenceLinks = row.PreparedLanguages, row.PreparedReferenceLinks
+		claimed[i].PreparedReferenceLinks = row.PreparedReferenceLinks
 		claimed[i].PreparedLocal, claimed[i].PreparedVerification = row.PreparedLocal, row.PreparedVerification
 		claimed[i].Evidence, claimed[i].Candidates = row.Evidence, row.Candidates
 		claimed[i].CanonicalTitle, claimed[i].CanonicalArtist = row.CanonicalTitle, row.CanonicalArtist
@@ -393,4 +393,41 @@ func finishModelItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversa
 	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution=$4,resolved_at=now(),updated_at=now(),claimed_at=NULL,next_attempt_at=NULL
  WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress' AND COALESCE(identity_digest,'')=$5`, item.ID, item.InputDigest, conversation, resolution, item.IdentityDigest)
 	return requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
+}
+
+// ExpireWebItem 只结清尚未被其他调度更新的项。补登会跳过已有待补项，
+// 因此旧语言的项让出唯一位置时，要在同一事务检查新语言是否仍需补全。
+func (w *Writer) ExpireWebItem(ctx context.Context, p PendingItem) error {
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var enabled bool
+	if p.IsDescription() {
+		enabled, err = descriptionEnabled(ctx, tx)
+		if err != nil {
+			return err
+		}
+	}
+	var changed bool
+	err = tx.QueryRowContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='input_changed',resolved_at=now(),next_attempt_at=NULL,updated_at=now()
+ WHERE id=$1 AND updated_at=$2 AND status IN ('waiting_model','waiting_route')
+ RETURNING evidence->>'lang' IS DISTINCT FROM (`+descriptionTargetSQL+`)`, p.ID, p.UpdatedAt).Scan(&changed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if enabled && changed {
+		id := p.TargetID
+		if p.TargetType == "artist" {
+			id = p.ArtistID
+		}
+		if err := enqueueDescriptions(ctx, tx, p.TargetType, []string{id}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
