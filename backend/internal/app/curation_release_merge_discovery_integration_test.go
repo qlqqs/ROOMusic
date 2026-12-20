@@ -156,12 +156,13 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 		f.sourceEnabled(t, "lrclib", false)
 		mustExec(t, f.application, `UPDATE tracks SET source_status='present',disc_number=2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
 		external := uuid.New()
-		for _, release := range []string{f.a, f.b} {
+		releases := []string{f.a, f.b}
+		for _, release := range releases {
 			seedReleaseMergeLink(t, f.curationFixture, release, external, uuid.New(), 2, 2)
 		}
-		evidence, err := catalog.LoadCurationEvidence(t.Context(), f.application.database, []string{f.a, f.b}, f.writer.ArtworkExists)
+		evidence, err := catalog.LoadCurationEvidence(t.Context(), f.application.database, releases, f.writer.ArtworkExists)
 		requireCurationOK(t, err)
-		for _, release := range []string{f.a, f.b} {
+		for _, release := range releases {
 			result := json.RawMessage(`{"mode":"album","method":"barcode","track_fields":"done","artist_links":"done"}`)
 			requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, curation.WorkState{
 				Subject: "release", TargetID: release, Status: "matched", RuleVersion: program.StoredRuleVersion,
@@ -169,18 +170,38 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 			}))
 		}
 		f.run(t)
-		first := requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, external, false)
-		after := f.assertRelease(t, f.a, "matched", "barcode")
-		var result map[string]string
-		requireCurationOK(t, json.Unmarshal(after.Result, &result))
+		firstID := requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, external, false).ID
+		firstStates := make(map[string]curation.WorkState, len(releases))
 		want := map[string]string{"mode": "album", "method": "barcode", "track_fields": "done", "artist_links": "done", "release_merge": "done"}
-		if !reflect.DeepEqual(result, want) || after.InputDigest != curation.ReleaseDigest(evidence[f.a]) || after.Generation != 7 || after.Attempts != 3 {
-			t.Fatalf("回填结果 %v，工作状态 %+v", result, after)
+		for _, release := range releases {
+			state := f.assertRelease(t, release, "matched", "barcode")
+			var result map[string]string
+			requireCurationOK(t, json.Unmarshal(state.Result, &result))
+			if !reflect.DeepEqual(result, want) || state.InputDigest != curation.ReleaseDigest(evidence[release]) || state.Generation != 7 || state.Attempts != 3 {
+				t.Fatalf("发行 %s 回填结果 %v，工作状态 %+v", release, result, state)
+			}
+			firstStates[release] = state
 		}
+		// 首轮的数据库事务重试可能再次读取发行详情。
+		firstReleaseCalls := f.source.callCount("ReleaseByID")
+		if got := f.source.callCount("SearchReleases"); got != 0 {
+			t.Fatalf("首轮回填调用 SearchReleases %d 次，期望 0 次", got)
+		}
+
 		f.clock.advance(t, 7*time.Hour)
-		again := requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, external, false)
-		if !reflect.DeepEqual(after, f.stateFor(t, "release", f.a)) || first.ID != again.ID || f.source.calls["ReleaseByID"] != 2 || f.source.calls["SearchReleases"] != 0 {
-			t.Fatalf("重复回填或外部请求，待定项 %s → %s，调用 %v", first.ID, again.ID, f.source.calls)
+		if id := requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, external, false).ID; id != firstID {
+			t.Fatalf("巡检更换了待定项 %s → %s", firstID, id)
+		}
+		for _, release := range releases {
+			if state := f.stateFor(t, "release", release); !reflect.DeepEqual(firstStates[release], state) {
+				t.Fatalf("巡检改变了发行 %s 的工作状态，首轮 %+v，巡检后 %+v", release, firstStates[release], state)
+			}
+		}
+		if got := f.source.callCount("ReleaseByID"); got != firstReleaseCalls {
+			t.Fatalf("巡检新增了 %d 次 ReleaseByID 调用", got-firstReleaseCalls)
+		}
+		if got := f.source.callCount("SearchReleases"); got != 0 {
+			t.Fatalf("巡检调用 SearchReleases %d 次，期望 0 次", got)
 		}
 	})
 
