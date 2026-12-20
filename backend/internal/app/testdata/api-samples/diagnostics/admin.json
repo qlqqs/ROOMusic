@@ -39,7 +39,7 @@
         "environment": "",
         "ffmpeg_path_custom": false,
         "fpcalc_path_custom": false,
-        "go_version": "go1.25.10",
+        "go_version": "go1.26.12",
         "install": "container",
         "origin_mode": "",
         "os": "linux",

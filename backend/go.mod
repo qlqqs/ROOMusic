@@ -2,6 +2,8 @@ module github.com/qlqq/roomusic/backend
 
 go 1.25.0
 
+toolchain go1.26.12
+
 require (
 	filippo.io/bigmod v0.1.0
 	github.com/extism/go-sdk v1.7.1
