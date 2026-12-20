@@ -494,6 +494,8 @@ func TestPostgreSQLCurationModelRulesConfigurationUnlock(t *testing.T) {
 				f.update(t, "PUT", stewardBase+"/settings", map[string]string{"model": "new-inherited-model"})
 				resumed = f.nextModel(t, "new-inherited-model", false)
 			} else {
+				// 失败的会话在 running 归零后才让出并发槽位；并发为 1 时槽位未空出，手动测试不会探测。
+				schedulerWait(t, "失败的会话让出并发槽位", func() bool { return f.progress(t).CanRetry })
 				done := make(chan *httptest.ResponseRecorder, 1)
 				go func() {
 					done <- f.application.request(t, "POST", curationBase+"/model/retry", nil, &f.admin, nil)

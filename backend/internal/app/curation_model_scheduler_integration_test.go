@@ -457,7 +457,9 @@ func TestPostgreSQLCurationModelConcurrency(t *testing.T) {
 	f.clock = clock
 	f.configure(t, &f.admin)
 	first := f.verification(t, f.a)
-	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
+	// 本例只验证调整并发：有日上限时，并发为 1 发出的在途请求按空闲槽位均分预留了全部日余量，
+	// 调高并发后要等它结算才领新项（curation-contracts 日额度预留，决定 D21），不在本例范围。
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "daily_token_limit": nil})
 	initial := f.next(t, false)
 	requireCurationRuleItems(t, initial, first.ID)
 	var queued []curation.PendingItem
