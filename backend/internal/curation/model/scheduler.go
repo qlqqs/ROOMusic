@@ -100,6 +100,8 @@ type Scheduler struct {
 	// 修正范围被拒的连续计数只在进程内；待定项的计数在 curation_model_state。
 	rejectionSeries string
 	rejected        []string
+	// 全库艺人网页查找的入队进度，只在领取循环里读写。
+	artistWebFill curation.ArtistWebFill
 }
 
 func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources, launcher Launcher, logger *slog.Logger, options Options) *Scheduler {
@@ -203,7 +205,17 @@ func (s *Scheduler) Run(ctx context.Context) {
 }
 
 // 单一领取循环按包预留目标键；候选准备、模型运行和收尾可在不同包之间并行。
+// 每轮先为全库艺人网页查找入队一页，还有下一页时立即再醒一次，入队失败不挡模型领取。
 func (s *Scheduler) dispatch(ctx context.Context) (bool, error) {
+	more, err := s.writer.FillArtistWeb(ctx, &s.artistWebFill)
+	if more {
+		s.Wake()
+	}
+	started, dispatchErr := s.dispatchModel(ctx)
+	return started, errors.Join(err, dispatchErr)
+}
+
+func (s *Scheduler) dispatchModel(ctx context.Context) (bool, error) {
 	now := s.options.Now()
 	manual, err := s.writer.ReadyArtistWebActor(ctx, now)
 	if err != nil {

@@ -43,7 +43,7 @@
 迁移 0169 给 upload_batches 加 `token_id`（外键 steward_access_tokens，ON DELETE SET NULL）与 `token_name`，CHECK `token_id IS NULL OR token_name IS NOT NULL`：吊销不改两列；令牌行随用户删除时只清空 token_id，名称保留，用来追溯来源。
 
 - 批次从 uploading 进入 finished、cancelled 或 interrupted。组状态为 pending、uploading、done、failed、cancelled。整批取消保留此前发布的文件。
-- 文件状态为 pending、staged、same、skipped、published、failed 或 cancelled。每块按持久化偏移追加并 fsync，同一数据库事务记录 received 和累计 SHA-256 状态。重试使用服务端偏移；终块回执丢失可在 size 处发送空块重新收尾。
+- 文件状态为 pending、staged、same、skipped、published、failed 或 cancelled。每块按持久化偏移追加并 fsync，再记录 received 和累计 SHA-256 状态。批次行锁只用于预留与提交（2026-12-20）：锁内核对偏移与状态后释放，锁外写盘、fsync、累计哈希并比对目标，再取锁核对批次仍在上传、文件仍在该偏移后提交；同一文件的分块由进程内按文件的互斥串行，防止两个请求在同一偏移写入或截断。写盘期间批次被取消或中断时，清掉锁外可能重建的暂存并返回 `upload_state_conflict`。重试使用服务端偏移；终块回执丢失可在 size 处发送空块重新收尾。
 - 收齐后，目标不存在则 staged；目标内容相同则 same，不同则 skipped。same 和 skipped 删除暂存、error 为 null。组内无待传或失败文件时自动发布。发布中同名竞争再次比摘要，结果为 same 或 skipped。
 - 可重试的文件系统错误记 failed，error 为稳定错误码。组内可单独重试失败文件。取消将未完成文件设为 cancelled。服务启动及之后每小时清理超过 24 小时无进展的批次，未完成文件记 failed 和 upload_interrupted。终态清理失败保留 cleanup_pending 供重试。
 

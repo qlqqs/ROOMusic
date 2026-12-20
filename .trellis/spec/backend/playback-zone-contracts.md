@@ -77,7 +77,7 @@ QueueChange = {queue_revision, kind, …}: replace {entries}（超过 500 条改
 
 ## 2. 命令
 
-`POST /zones/{zone_id}/commands`，请求 `{command, …参数}`，成功 `200 {server_time, zone, queue_change: QueueChange?}`；`transfer` 另带 `target_zone`。旧前端队列迁移用的 `import` 命令、`imported` 字段与 `queue_restored` 事件已于 2026-12-20 删除（`playback_zones.imported_at` 列由后续迁移删除，代码不再读写）。
+`POST /zones/{zone_id}/commands`，请求 `{command, …参数}`，成功 `200 {server_time, zone, queue_change: QueueChange?}`；`transfer` 另带 `target_zone`。旧前端队列迁移用的 `import` 命令、`imported` 字段与 `queue_restored` 事件已于 2026-12-20 删除（`playback_zones.imported_at` 列由迁移 0193 删除，回退恢复为空列）。
 命令在播放区内串行执行，不带期望版本号，不幂等，客户端不自动重试；条目已不存在时是无操作。样本与命令同名（下划线换连字符）。
 
 “起播”：意图置 `play`，清故障与离线暂停标记；目标离线时 `409 zone_offline` 且不改状态。“开流”：关旧会话、从某条目某秒开新流，`next_stream` 置空、状态 `loading`。

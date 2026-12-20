@@ -17,6 +17,7 @@ type Service struct {
 	db        *sql.DB
 	library   *library.Service
 	scanRetry chan struct{}
+	files     fileLocks
 }
 
 func New(db *sql.DB, lib *library.Service) *Service {

@@ -102,34 +102,55 @@ func (s *Store) listLibraryTracks(ctx context.Context, params LibraryTrackParams
 }
 
 func (s *Store) libraryTrackIDs(ctx context.Context, plan searchPlan, sort string, page BrowsePage, seed *string) ([]string, error) {
-	var prefix, joins, filter, order string
-	args := plan.args
-	switch {
-	case seed != nil:
-		args = append(args, *seed)
-		order = randomTrackOrder(len(args))
-	case sort == LibraryTrackSortAddedAtDesc:
-		joins = ` JOIN releases r ON r.id=m.release_id`
-		order = `COALESCE(t.source_created_at, r.created_at) DESC,` + releaseTrackOrder
-	case sort == LibraryTrackSortArtist:
-		// 多人署名按原顺序分别投影，只取首位，避免一首曲目出现多行。
-		joins = trackReleaseOrderingJoins + `
- LEFT JOIN catalog_search_values a ON a.track_id=t.id AND a.field='track_artist' AND a.position=1`
-		order = `COALESCE(a.normalized_value,(SELECT lower(et.artist) FROM track_effective et WHERE et.id=t.id)) COLLATE "C",` + artistTrackOrder
-	default:
+	if seed == nil && sort != LibraryTrackSortAddedAtDesc && sort != LibraryTrackSortArtist {
 		if plan.kind == "" {
 			return s.trackIDsByTitle(ctx, page, "")
 		}
 		return s.libraryRankedTrackIDs(ctx, plan, page)
 	}
+	var prefix, filter string
+	args := plan.args
 	if plan.kind != "" {
 		// 只在命中集合中展开艺人别名，排序仍使用曲目本身的署名。
 		prefix = plan.withArtistAliases("WITH " + plan.hits + `, hit_subjects AS MATERIALIZED (
  SELECT release_id,track_id FROM hits)`)
 		filter = " AND " + trackHitPredicate
 	}
-	return s.pagedTrackIDs(ctx, page, prefix+` SELECT t.id::text FROM tracks t JOIN media m ON m.id=t.medium_id`+joins+
-		` WHERE t.source_status='present'`+filter+` ORDER BY `+order, args...)
+	if seed != nil {
+		args = append(args, *seed)
+		return s.pagedTrackIDs(ctx, page, prefix+` SELECT t.id::text FROM tracks t JOIN media m ON m.id=t.medium_id
+ WHERE t.source_status='present'`+filter+` ORDER BY `+randomTrackOrder(len(args)), args...)
+	}
+	// 排序键跨表时整库连接再排序。拆成两路：每路按自己的索引顺序只取前 offset+limit 行，合并后再排序取页。
+	limit := fmt.Sprintf("$%d::bigint+$%d::bigint", len(args)+1, len(args)+2)
+	var query string
+	if sort == LibraryTrackSortAddedAtDesc {
+		// 文件建立时间与缺值时退回的发行 created_at 各成一路，走 tracks_present_created_idx 与 releases_created_idx。
+		query = `SELECT u.id::text FROM (
+ (SELECT t.id,t.source_created_at AS added,m.release_id,m.position AS medium,COALESCE(t.sort_position,t.position) AS track
+  FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.source_status='present' AND t.source_created_at IS NOT NULL` + filter + `
+  ORDER BY 2 DESC,3,4,5,1 LIMIT ` + limit + `)
+ UNION ALL
+ (SELECT t.id,r.created_at,m.release_id,m.position,COALESCE(t.sort_position,t.position)
+  FROM releases r JOIN media m ON m.release_id=r.id JOIN tracks t ON t.medium_id=m.id WHERE t.source_status='present' AND t.source_created_at IS NULL` + filter + `
+  ORDER BY 2 DESC,3,4,5,1 LIMIT ` + limit + `)
+) u ORDER BY u.added DESC,u.release_id,u.medium,u.track,u.id`
+	} else {
+		// 有艺人投影的一路按 catalog_search_track_artist_order_idx 取，缺投影的退回有效艺人文本。
+		// 多人署名按原顺序分别投影，只取首位，避免一首曲目出现多行。按前 128 字再按全文排序，与按全文排序等价（C 排序规则）。
+		query = `SELECT u.id::text FROM (
+ (SELECT t.id,a.normalized_value COLLATE "C" AS artist,` + releaseTitleOrder + ` AS album,m.release_id,m.position AS medium,COALESCE(t.sort_position,t.position) AS track
+  FROM catalog_search_values a JOIN tracks t ON t.id=a.track_id JOIN media m ON m.id=t.medium_id` + trackReleaseOrderingJoins + `
+  WHERE a.field='track_artist' AND a.position=1 AND t.source_status='present'` + filter + `
+  ORDER BY left(a.normalized_value,128) COLLATE "C",2,3,4,5,6,1 LIMIT ` + limit + `)
+ UNION ALL
+ (SELECT t.id,(SELECT lower(et.artist) FROM track_effective et WHERE et.id=t.id) COLLATE "C",` + releaseTitleOrder + `,m.release_id,m.position,COALESCE(t.sort_position,t.position)
+  FROM tracks t JOIN media m ON m.id=t.medium_id` + trackReleaseOrderingJoins + `
+  WHERE t.source_status='present' AND NOT EXISTS(SELECT FROM catalog_search_values a WHERE a.track_id=t.id AND a.field='track_artist' AND a.position=1)` + filter + `
+  ORDER BY 2,3,4,5,6,1 LIMIT ` + limit + `)
+) u ORDER BY u.artist,u.album,u.release_id,u.medium,u.track,u.id`
+	}
+	return s.pagedTrackIDs(ctx, page, prefix+query, args...)
 }
 
 func (s *Store) libraryRankedTrackIDs(ctx context.Context, plan searchPlan, page BrowsePage) ([]string, error) {

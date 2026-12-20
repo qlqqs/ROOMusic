@@ -296,7 +296,7 @@ complete and successful.
 - Redis-backed sessions or Meilisearch-only search in the Core 0 acceptance path.
 - Returning raw SQL errors or constraint names to REST clients.
 - Treating Operation Journal, scan history, and runtime logs as one table.
-- 用 `OR` 把两个可走索引的条件（其中一个是子查询）合进一条 `DELETE`/`UPDATE`：规划器退化为整表顺序扫描 + hashed SubPlan。拆成同一事务内的两条语句（见 `fieldlayers.RefreshReleases`，10 万首时这条语句占全程读盘八成）。
+- 用 `OR` 把两个可走索引的条件（其中一个是子查询）合进一条 `DELETE`/`UPDATE`：规划器退化为整表顺序扫描 + hashed SubPlan。拆成同一事务内的两条语句（见 `fieldlayers.RefreshReleases`，10 万首时这条语句占全程读盘八成）。查询同理：操作记录按目标、来源筛选（`operations.listFilter`）用 `o.id IN (各路 SELECT … UNION ALL …)` 取 ID 再按主键连回，每路各走自己的索引；30 万条合成记录上计数从整表扫描 171ms 降到 0.5ms（2026-12-20）。
 - 全库缺失对账的 ID 临时表填充后须各分析一次，避免按默认行数估计选整表扫。保存批的有界集合用 UUID 数组按主键取快照，复用会话临时表，见 [扫描反馈合同](./scan-feedback-contracts.md)。
 - 整表改写规划所依赖的列之后不 `ANALYZE` 就接着查：自动分析有延迟，规划器沿用改写前“该列几乎全空”的统计，把半连接选成逐行重跑子查询的嵌套循环（10 万行 O(n²)，实测整理阶段卡住 13 分钟以上）。`ingest.PlanStagedRoot` 在写候选键、写曲目身份、配对或暂缓之后各执行一次 `ANALYZE scan_observations`（`analyzeScanObservations`），新增同类批量改写也照此处理。
 - 给每轮扫描都会批量改写的列（`tracks.observed_at`）建索引：原本这些更新可走 HOT，加索引后每首曲目每轮都要往 `tracks` 全部索引各插一条并膨胀。扫描收尾查询要按目录或发行走已有索引缩小范围，不按观察时间建索引（12-10 扫描持锁收窄）。

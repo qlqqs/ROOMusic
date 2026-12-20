@@ -216,23 +216,27 @@ func (w *Writer) ChangeReleaseArtwork(ctx context.Context, id string, revision i
 	spec.Type = operations.TypeReleaseCorrection
 	spec.Fingerprint = operations.Fingerprint(map[string]any{"action": "release_artwork", "id": id, "revision": revision, "source": s, "hash": hash})
 	data := upload
-	if s.Source == "external" {
-		// 网络取图不占写事务的连接；同键重试先读收据，正式写入时再次核验。
-		tx, err := w.db.BeginTx(ctx, nil)
+	if s.Source == "external" || s.Source == "attachment" {
+		// 取图和读文件都不占写事务与目录写锁；同键重试先读收据，正式写入时再次核验。
+		tx, err := w.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return operations.Result{}, err
 		}
 		replay, err := operations.ReplayInTx(ctx, tx, spec)
+		if err == nil && !replay.Replayed && s.Source == "attachment" {
+			data, err = readReleaseAttachment(ctx, tx, read, id, s)
+		}
 		tx.Rollback()
 		if err != nil || replay.Replayed {
 			return replay, err
 		}
-		data, err = w.fetchExternalCover(ctx, id, gate, s)
-		if err != nil {
-			return operations.Result{}, err
+		if s.Source == "external" {
+			if data, err = w.fetchExternalCover(ctx, id, gate, s); err != nil {
+				return operations.Result{}, err
+			}
 		}
 	}
-	if s.Source == "upload" || s.Source == "external" {
+	if s.Source != "clear" {
 		if _, err := decodeCover(ctx, data, nil); err != nil {
 			return operations.Result{}, err
 		}
@@ -245,19 +249,8 @@ func (w *Writer) ChangeReleaseArtwork(ctx context.Context, id string, revision i
 				return "", nil
 			}
 			if s.Source == "attachment" {
-				var belongs bool
-				err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM releases r JOIN release_attachments a ON a.release_id=r.id WHERE r.id=$1 AND r.source_root_id=$2 AND a.relative_path=$3 AND a.kind='image')`, id, s.RootID, s.Path).Scan(&belongs)
-				if err != nil {
-					return "", err
-				}
-				if !belongs {
-					return "", invalidArtworkSource()
-				}
-				data, err = read(ctx, tx, s.RootID, s.Path)
-				if err != nil {
-					return "", invalidArtworkImage()
-				}
-				if _, err := decodeCover(ctx, data, nil); err != nil {
+				// 锁内只核对图片仍属于这个发行，文件已在锁外读取并解码。
+				if err := checkReleaseAttachment(ctx, tx, id, s); err != nil {
 					return "", err
 				}
 			}
@@ -291,6 +284,29 @@ func (w *Writer) ChangeReleaseArtwork(ctx context.Context, id string, revision i
 		err = errors.Join(err, w.artworks.Discard(context.WithoutCancel(ctx), w.db, written))
 	}
 	return result, err
+}
+
+func checkReleaseAttachment(ctx context.Context, tx *sql.Tx, id string, s ReleaseArtworkSource) error {
+	var belongs bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM releases r JOIN release_attachments a ON a.release_id=r.id WHERE r.id=$1 AND r.source_root_id=$2 AND a.relative_path=$3 AND a.kind='image')`, id, s.RootID, s.Path).Scan(&belongs)
+	if err != nil {
+		return err
+	}
+	if !belongs {
+		return invalidArtworkSource()
+	}
+	return nil
+}
+
+func readReleaseAttachment(ctx context.Context, tx *sql.Tx, read AttachmentReader, id string, s ReleaseArtworkSource) ([]byte, error) {
+	if err := checkReleaseAttachment(ctx, tx, id, s); err != nil {
+		return nil, err
+	}
+	data, err := read(ctx, tx, s.RootID, s.Path)
+	if err != nil {
+		return nil, invalidArtworkImage()
+	}
+	return data, nil
 }
 
 // ReleaseCorrectionOperations 在撤销人工封面后按所有关联清理被撤下的文件。

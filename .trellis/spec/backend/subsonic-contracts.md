@@ -140,7 +140,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `byYear` | `fromYear`、`toYear` 必填，`fromYear>toYear` 时倒序 |
 | `byGenre` | `genre` 必填，按代表版本的流派过滤 |
 | `starred` | 收藏时间新到旧（`personal`） |
-| `recent` / `frequent` | 最近播放 / 播放次数（`listening.AlbumIDs`） |
+| `recent` / `frequent` | 最近播放 / 播放次数（`listening.AlbumIDs`）。`recent` 沿 `play_history_user_recent_idx(user_id,played_at DESC,id DESC)` 每批 500 条倒序读取，组首次出现时的时间即组内最后播放时间，凑够 offset+size 个组并读完同一时刻的记录即停；`frequent` 在 `play_history_user_track_idx` 上按曲目计数后连到组聚合，排序与分页在库内完成（2026-12-20，迁移 0193） |
 | `highest` | `personal.HighestRatedAlbums`：评分降序，同分按评分时间新到旧，再按组 ID；按批读取，不可用专辑不占位置 |
 | 其他值或缺 `type` | 10 |
 

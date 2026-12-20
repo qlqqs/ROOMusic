@@ -82,6 +82,11 @@ var artistWebInputsForIDs = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("SELECT
  (SELECT jsonb_build_array(search_source,searxng_url,search_key_last_four) FROM steward_user_settings WHERE user_id=$3))::text,'UTF8')),'hex')
  FROM inputs ORDER BY priority,artist`
 
+// artistWebFillPage 是全库入队每批提交的艺人数。
+const artistWebFillPage = 200
+
+// StartArtistWeb 启动网页查找。指定艺人时在本事务内入队这一位；全库时只把队列置为运行中并登记入队任务（fill_actor、fill_after），
+// 由模型调度器经 FillArtistWeb 按页分批入队，请求立即返回，不在请求事务里逐个艺人入队。
 func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,7 +94,8 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 	}
 	defer tx.Rollback()
 	var gen int64
-	err = tx.QueryRowContext(ctx, `SELECT generation FROM curation_artist_web_queue WHERE id FOR UPDATE`).Scan(&gen)
+	var pending bool
+	err = tx.QueryRowContext(ctx, `SELECT generation, state='running' AND fill_actor IS NOT NULL FROM curation_artist_web_queue WHERE id FOR UPDATE`).Scan(&gen, &pending)
 	if err != nil {
 		return err
 	}
@@ -102,61 +108,46 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 			return operations.Conflict("artist_redirected", i18n.T("此艺人已并入另一位艺人。", "This artist has been merged into another artist."))
 		}
 	}
-	var pending bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE artist_web_generation=$1 AND status IN ('waiting_model','waiting_route','in_progress'))`, gen).Scan(&pending)
-	if err != nil {
-		return err
+	if !pending {
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE artist_web_generation=$1 AND status IN ('waiting_model','waiting_route','in_progress'))`, gen).Scan(&pending)
+		if err != nil {
+			return err
+		}
 	}
 	if !pending {
 		gen++
 	}
-	ids := []string{artist}
 	if artist == "" {
-		ids, err = modelStrings(tx.QueryContext(ctx, artistWebCandidateIDs))
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE artist_web_generation=$1 AND artist_web_suspended`, gen); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE curation_artist_web_queue SET actor_id=CASE WHEN state='running' AND generation=$1 THEN actor_id ELSE $2 END,
+ started_at=CASE WHEN generation=$1 THEN started_at ELSE now() END,generation=$1,stopped_at=NULL,state='running',fill_actor=$2,fill_after=NULL WHERE id`, gen, actor)
 		if err != nil {
 			return err
 		}
+		return tx.Commit()
 	}
-	added := false
-	for page := range slices.Chunk(ids, 200) {
-		entries, err := artistWebPage(ctx, tx, page, actor)
+	entries, err := artistWebPage(ctx, tx, []string{artist}, actor)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		var linked bool
+		err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT EXISTS(SELECT FROM media_links WHERE source='musicbrainz')`, artist).Scan(&linked)
 		if err != nil {
 			return err
 		}
-		if artist != "" && len(entries) == 0 {
-			var linked bool
-			err = tx.QueryRowContext(ctx, artistLinkFamilyCTE+` SELECT EXISTS(SELECT FROM media_links WHERE source='musicbrainz')`, artist).Scan(&linked)
-			if err != nil {
-				return err
-			}
-			if linked {
-				return operations.Conflict("artist_already_linked", i18n.T("艺人已有 MusicBrainz 对应。", "The artist already has a MusicBrainz match."))
-			}
-			return operations.Conflict("artist_out_of_scope", i18n.T("此艺人没有以主要艺人身份署名的在库内容。", "This artist has no primary artist credits for content in the library."))
+		if linked {
+			return operations.Conflict("artist_already_linked", i18n.T("艺人已有 MusicBrainz 对应。", "The artist already has a MusicBrainz match."))
 		}
-		for _, e := range entries {
-			p := e.p
-			var skip bool
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p WHERE p.artist_id=$1 AND p.kind='artist_identity' AND
-  ((p.input_digest=$2 AND p.artist_web_generation IS NOT NULL AND p.resolution IS DISTINCT FROM 'input_changed') OR p.status='in_progress' OR EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status IN ('open','accepting') AND (p.artist_web_generation IS NULL OR p.input_digest=$2))))`, p.ArtistID, p.InputDigest).Scan(&skip)
-			if err != nil {
-				return err
-			}
-			if skip {
-				continue
-			}
-			added = true
-			p.TargetType, p.Kind, p.RuleVersion = "artist", "artist_identity", ArtistWebRuleVersion
-			if err = UpsertPendingItem(ctx, tx, p); err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_generation=$2,artist_web_priority=$3,artist_web_actor=$4,item_tool_calls=0,item_tokens=0,attempts=0,next_attempt_at=NULL WHERE artist_id=$1 AND status='waiting_model' AND kind='artist_identity'`, p.ArtistID, gen, e.priority, actor)
-			if err != nil {
-				return err
-			}
-		}
+		return operations.Conflict("artist_out_of_scope", i18n.T("此艺人没有以主要艺人身份署名的在库内容。", "This artist has no primary artist credits for content in the library."))
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE artist_web_generation=$1 AND artist_web_suspended AND ($2='' OR artist_id=NULLIF($2,'')::uuid)`, gen, artist); err != nil {
+	added, err := enqueueArtistWeb(ctx, tx, entries, gen, actor)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_suspended=false WHERE artist_web_generation=$1 AND artist_web_suspended AND artist_id=$2`, gen, artist); err != nil {
 		return err
 	}
 	if !pending && !added {
@@ -170,13 +161,116 @@ func (w *Writer) StartArtistWeb(ctx context.Context, actor, artist string) error
 	return tx.Commit()
 }
 
+// ArtistWebFill 缓存一次全库入队的候选艺人（按 UUID 升序），只由模型调度器的单一领取循环持有。
+// 进程重启后缓存为空，按库里的 fill_after 重新取候选并从其后继续。
+type ArtistWebFill struct{ ids []string }
+
+// FillArtistWeb 为全库网页查找入队一页艺人并单独提交，返回是否还有下一页。证据在事务外计算，
+// 短事务锁住队列行后核对入队任务未被停止或重新开始（fill_actor、fill_after 不变），再写入待定项并推进 fill_after；
+// 停止请求在两页之间生效。处理时 CheckArtistWebInput 会再次核对证据摘要。
+func (w *Writer) FillArtistWeb(ctx context.Context, fill *ArtistWebFill) (bool, error) {
+	var actor, after sql.NullString
+	err := w.db.QueryRowContext(ctx, `SELECT fill_actor, fill_after FROM curation_artist_web_queue WHERE id AND state='running'`).Scan(&actor, &after)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !actor.Valid {
+		fill.ids = nil
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fill.ids == nil || !after.Valid {
+		if fill.ids, err = modelStrings(w.db.QueryContext(ctx, artistWebCandidateIDs)); err != nil {
+			fill.ids = nil
+			return false, err
+		}
+	}
+	first := 0
+	if after.Valid {
+		var found bool
+		if first, found = slices.BinarySearch(fill.ids, after.String); found {
+			first++
+		}
+	}
+	page := fill.ids[first:min(first+artistWebFillPage, len(fill.ids))]
+	last := first+len(page) == len(fill.ids)
+	entries, err := artistWebPage(ctx, w.db, page, actor.String)
+	if err != nil {
+		return false, err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var gen int64
+	var current bool
+	err = tx.QueryRowContext(ctx, `SELECT generation, fill_actor IS NOT DISTINCT FROM $1::uuid AND fill_after IS NOT DISTINCT FROM $2::uuid
+ FROM curation_artist_web_queue WHERE id AND state='running' FOR UPDATE`, actor.String, after).Scan(&gen, &current)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !current {
+		// 期间被停止或重新开始：丢弃本页，下一轮按队列行重读。
+		fill.ids = nil
+		return !errors.Is(err, sql.ErrNoRows), nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err = enqueueArtistWeb(ctx, tx, entries, gen, actor.String); err != nil {
+		return false, err
+	}
+	if last {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_artist_web_queue SET fill_actor=NULL,fill_after=NULL WHERE id`)
+	} else {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_artist_web_queue SET fill_after=$1 WHERE id`, page[len(page)-1])
+	}
+	if err != nil {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	if last {
+		fill.ids = nil
+	}
+	return !last, nil
+}
+
+// enqueueArtistWeb 在调用方持有队列行锁的事务里写入一页艺人待定项，跳过本代次已查且输入未变、正在处理或有待人工决定候选的艺人。
+func enqueueArtistWeb(ctx context.Context, tx *sql.Tx, entries []artistWebEntry, gen int64, actor string) (bool, error) {
+	added := false
+	for _, e := range entries {
+		p := e.p
+		var skip bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items p WHERE p.artist_id=$1 AND p.kind='artist_identity' AND
+  ((p.input_digest=$2 AND p.artist_web_generation IS NOT NULL AND p.resolution IS DISTINCT FROM 'input_changed') OR p.status='in_progress' OR EXISTS(SELECT FROM curation_model_exceptions x WHERE x.pending_item_id=p.id AND x.status IN ('open','accepting') AND (p.artist_web_generation IS NULL OR p.input_digest=$2))))`, p.ArtistID, p.InputDigest).Scan(&skip)
+		if err != nil {
+			return false, err
+		}
+		if skip {
+			continue
+		}
+		added = true
+		p.TargetType, p.Kind, p.RuleVersion = "artist", "artist_identity", ArtistWebRuleVersion
+		if err = UpsertPendingItem(ctx, tx, p); err != nil {
+			return false, err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET artist_web_generation=$2,artist_web_priority=$3,artist_web_actor=$4,item_tool_calls=0,item_tokens=0,attempts=0,next_attempt_at=NULL WHERE artist_id=$1 AND status='waiting_model' AND kind='artist_identity'`, p.ArtistID, gen, e.priority, actor)
+		if err != nil {
+			return false, err
+		}
+	}
+	return added, nil
+}
+
 type artistWebEntry struct {
 	p        PendingItem
 	priority int
 }
 
-func artistWebPage(ctx context.Context, tx *sql.Tx, ids []string, actor string) ([]artistWebEntry, error) {
-	rows, err := tx.QueryContext(ctx, artistWebInputsForIDs, ids, ArtistWebRuleVersion, actor)
+func artistWebPage(ctx context.Context, q catalog.Queryer, ids []string, actor string) ([]artistWebEntry, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.QueryContext(ctx, artistWebInputsForIDs, ids, ArtistWebRuleVersion, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -193,20 +287,25 @@ func artistWebPage(ctx context.Context, tx *sql.Tx, ids []string, actor string) 
 }
 
 func (w *Writer) StopArtistWeb(ctx context.Context) error {
-	_, err := w.db.ExecContext(ctx, `WITH stopped AS (UPDATE curation_artist_web_queue SET state='stopped',stopped_at=now() WHERE state='running' RETURNING generation)
+	_, err := w.db.ExecContext(ctx, `WITH stopped AS (UPDATE curation_artist_web_queue SET state='stopped',stopped_at=now(),fill_actor=NULL,fill_after=NULL WHERE state='running' RETURNING generation)
  UPDATE curation_pending_items p SET artist_web_suspended=true FROM stopped WHERE p.artist_web_generation=stopped.generation AND p.status IN ('waiting_model','waiting_route','in_progress')`)
 	return err
 }
 
 func (w *Writer) ArtistWebQueue(ctx context.Context, configured bool, now time.Time) (q ArtistWebQueueStatus, err error) {
 	var ready int
-	err = w.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE NOT p.artist_web_suspended AND p.status IN ('waiting_model','waiting_route','in_progress')),q.generation,q.state,count(p.id),count(*) FILTER(WHERE p.status IN ('waiting_model','waiting_route')),count(*) FILTER(WHERE p.status='in_progress')
- FROM curation_artist_web_queue q LEFT JOIN curation_pending_items p ON p.artist_web_generation=q.generation GROUP BY q.id`).Scan(&ready, &q.Generation, &q.State, &q.Total, &q.Queued, &q.Running)
+	var filling bool
+	err = w.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE NOT p.artist_web_suspended AND p.status IN ('waiting_model','waiting_route','in_progress')),q.generation,q.state,
+ q.state='running' AND q.fill_actor IS NOT NULL,count(p.id),count(*) FILTER(WHERE p.status IN ('waiting_model','waiting_route')),count(*) FILTER(WHERE p.status='in_progress')
+ FROM curation_artist_web_queue q LEFT JOIN curation_pending_items p ON p.artist_web_generation=q.generation GROUP BY q.id`).Scan(&ready, &q.Generation, &q.State, &filling, &q.Total, &q.Queued, &q.Running)
 	if err != nil {
 		return q, err
 	}
 	q.Processed = q.Total - q.Running - q.Queued
-	if q.Running+q.Queued == 0 {
+	// 全库入队尚未完成时仍是运行中，可以停止。
+	if filling {
+		q.State = "running"
+	} else if q.Running+q.Queued == 0 {
 		q.State = "idle"
 	} else if ready == 0 {
 		q.State = "stopped"

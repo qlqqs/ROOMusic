@@ -174,6 +174,8 @@ docker compose pull && docker compose up -d --wait
 
 暂时不换的，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件在移除前保留为 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用；取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
 
+两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 512。
+
 ### 局域网设备所需入站端口
 
 在宿主机防火墙上，将下列规则的来源限定为播放设备所在的可信局域网网段，按启用的协议放行。表中端口均为宿主机的目的端口。

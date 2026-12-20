@@ -41,7 +41,13 @@ type ExternalMatchPreview = curation.ExternalMatchPreview
 
 type ExternalMatchResult = curation.ExternalMatchResult
 
-func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, openMatchOnly bool) (MatchPlan, curation.WorkState, error) {
+// externalCandidate 是 MusicBrainz 编号选择对应的候选。
+func externalCandidate(in ExternalMatchInput) Candidate {
+	return Candidate{ExternalID: in.MBID, Entity: in.Entity, Method: "model", Source: "musicbrainz"}
+}
+
+// planExternal 用事务外取得的详情 detail 生成方案。
+func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in ExternalMatchInput, openMatchOnly bool, detail *selectedDetail) (MatchPlan, curation.WorkState, error) {
 	var state curation.WorkState
 	// 此处直接读目录证据。预览也经过这里，不能登记自动字段作废操作。
 	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{in.ReleaseID}, m.writer.ArtworkExists)
@@ -72,12 +78,11 @@ func (m *ModelMatcher) planExternal(ctx context.Context, tx *sql.Tx, in External
 	if err != nil {
 		return MatchPlan{}, state, err
 	}
-	c := Candidate{ExternalID: in.MBID, Entity: in.Entity, Method: "model", Source: "musicbrainz"}
 	state = states[e.ID]
 	if state.DismissedFileDigest != "" && state.DismissedFileDigest == e.FileDigest {
 		return MatchPlan{}, state, staleItem()
 	}
-	plan, err := m.prepareSelected(ctx, e, c)
+	plan, err := m.prepareSelected(ctx, e, externalCandidate(in), detail)
 	return plan, state, err
 }
 
@@ -93,16 +98,20 @@ func (m *ModelMatcher) previewExternal(ctx context.Context, in ExternalMatchInpu
 	if err := normalizeExternalInput(&in); err != nil {
 		return ExternalMatchPreview{}, err
 	}
+	ctx = curation.WithManualSourceActor(ctx, actor)
+	var detail *selectedDetail
+	if in.Source == "" {
+		detail = m.fetchSelected(ctx, externalCandidate(in))
+	}
 	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return ExternalMatchPreview{}, err
 	}
 	defer tx.Rollback()
-	ctx = curation.WithManualSourceActor(ctx, actor)
 	if in.Source != "" {
 		return m.previewPlugin(ctx, tx, in)
 	}
-	plan, _, err := m.planExternal(ctx, tx, in, openMatchOnly)
+	plan, _, err := m.planExternal(ctx, tx, in, openMatchOnly, detail)
 	if err != nil {
 		return ExternalMatchPreview{}, err
 	}
@@ -145,6 +154,17 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		return out, operations.Invalid("invalid_input", i18n.T("操作用户、请求标识或操作来源无效。", "The user, request ID, or source for this action is invalid."))
 	}
 	ctx = curation.WithManualSourceActor(ctx, actor)
+	// MusicBrainz 详情在写事务外取得；写事务内照常核对证据、工作状态与匹配结论。
+	var detail *selectedDetail
+	if in.Source == "" {
+		replayed, err := m.hasExternalReceipt(ctx, actor, key)
+		if err != nil {
+			return out, err
+		}
+		if !replayed {
+			detail = m.fetchSelected(ctx, externalCandidate(in))
+		}
+	}
 	err := m.writer.MatchWrite(ctx, origin, requestID, func(tx *sql.Tx, writer *curation.Writer) error {
 		if err := lockMatchSelection(ctx, tx, in.ReleaseID); err != nil {
 			return err
@@ -170,7 +190,7 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 			out, err = m.selectPlugin(ctx, tx, writer, in, actor, key, origin)
 			return err
 		}
-		plan, state, err := m.planExternal(ctx, tx, in, origin.Source == "web")
+		plan, state, err := m.planExternal(ctx, tx, in, origin.Source == "web", detail)
 		if err != nil {
 			return err
 		}
@@ -236,6 +256,20 @@ func (m *ModelMatcher) SelectExternal(ctx context.Context, in ExternalMatchInput
 		return ExternalMatchResult{}, err
 	}
 	return out, nil
+}
+
+// hasExternalReceipt 判断同键请求是否已有收据；重放不需要再请求来源，收据在写事务内照常读取和核对。
+func (m *ModelMatcher) hasExternalReceipt(ctx context.Context, actor, key string) (bool, error) {
+	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	_, err = operations.LookupResult(ctx, tx, actor, key)
+	if errors.Is(err, operations.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // 写入目录锁内按后台结案的顺序先结束待定项，再锁工作状态。任何复核失败都随整次对应回滚。
