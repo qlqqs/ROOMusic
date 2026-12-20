@@ -441,6 +441,7 @@ features/steward/
   空栏不带；使用环境末尾附双语生成说明。链接上限 `MAX_ISSUE_URL_LENGTH = 7500`，超长时依次截短诊断信息、复现步骤、发生了什么（按编码后长度二分，截在字符边界，末尾带截短说明），卡片提示用复制的完整内容粘贴。
 - 标题是公开内容，完整显示、换行，不截断；卡片用容器查询，窄于 420px 时各栏改为上下排列。
 - 会话类型 `diagnosis`：解码器接受，`steward-page.tsx` 的会话列表只列 `chat`，打开调查会话时标题旁显示“问题调查”。
+  “设置 → 后台处理”的后台会话列表（`decodeCurationConversationPage`）同时列 `curation` 与 `diagnosis`，`kind` 接受这两种，`mode` 接受全部管家模式（`stewardModes`）。
 - 待处理页：分类 `report`（Bug 图标），只列后台调查且 `state=ready` 的报告；复查未通过的行带标记。
 
 ## 16. 测试
