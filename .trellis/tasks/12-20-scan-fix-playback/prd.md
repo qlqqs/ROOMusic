@@ -69,6 +69,18 @@
   - 相关接口样本。
 - 前端若还有调用这些接口的 API 函数、解码器或测试：不在本子任务里改，在报告里逐个列出文件和符号，交给前端子任务。
 
+### D8 删除播放区协议里的旧队列导入命令
+
+- 前端已在 scan-fix-frontend 删除旧队列导入，legacy-import.ts 是 import 命令唯一的调用方。
+- 删除 zones 里只为 `import` 命令服务的部分：
+  - 输入解析：`zones/httpapi/input.go` 约 160 行；
+  - 校验：`zones/validation.go` 约 55 行；
+  - 状态与持久化里的“已导入过”标记，若有的话。
+- `zones/settings_peq*.go` 里的 `"import"` 是 PEQ 来源类型，与本项无关，保留。
+- 删除请求样本：`backend/internal/app/testdata/api-samples/playback-zones/requests/import.json`、`import-unchanged.json`。前端契约表里对应的两项已由前端子任务删除。
+- 同步改 playback-zone-contracts.md 等规范里的 import 命令说明。
+- 若“已导入过”标记落在数据库列上，不删列（删列要新迁移，迁移归数据库子任务）。只删代码，在报告里说明。
+
 ### 死代码
 
 删除前确认没有调用方：
@@ -110,4 +122,5 @@
 - [ ] Subsonic 音频流停机时不等满 10 秒，不再误记“退出超时”。
 - [ ] 卷积不再每块分配 FFT 缓冲，输出逐样本不变；漂移检查点有上界。
 - [ ] 三个旧接口已删除，规范、路由清单、管家工具目录、样本同步；前端引用清单写进报告。
+- [ ] 播放区的 import 命令及其样本、规范已删除。
 - [ ] 列出的死代码已删除。
