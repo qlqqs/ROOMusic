@@ -1,8 +1,0 @@
-{"file": ".trellis/tasks/12-20-scan-fixes/prd.md", "reason": "父任务：范围与决定清单"}
-{"file": ".trellis/tasks/12-20-scan-fixes/agent-guide.md", "reason": "子代理通用约定、验证命令与报告格式"}
-{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理链合同；文件很大，只读修正批次错误处理、重试、额度、冷却相关章节（约 470-480 行附近）"}
-{"file": "docs/architecture/adr/0009-curation-chain-review.md", "reason": "ADR 0009 §6.1 批次错误处理与冷却"}
-{"file": ".trellis/spec/backend/error-handling.md", "reason": "错误分类与传递"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "事务内不做网络请求等约束"}
