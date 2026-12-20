@@ -71,11 +71,6 @@ func (c *Clock) run(ctx context.Context, id uint64, logger *slog.Logger) {
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, errLinksChanged) {
-			c.publish(Status{ClockID: id, Reason: "network_unavailable"}, nil)
-			logger.Info("网卡变化，重开 PTP 时钟端口", "event", "ptp.interfaces.changed", "module", "ptp")
-			continue
-		}
 		reason := unavailableReason(err)
 		c.publish(Status{ClockID: id, Reason: reason}, nil)
 		if reason != lastReason {

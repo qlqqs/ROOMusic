@@ -123,6 +123,7 @@ func TestPostgreSQLSubsonicStreamThrottlesDeviceHeartbeat(t *testing.T) {
 	t.Cleanup(service.Close)
 	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{
 		Zones: service, Catalog: catalog.NewStore(a.database), Playback: playback.NewService(a.database, nil),
+		Lifecycle: t.Context(),
 	})
 	source := streamFixtureBytes(t, "flac-16-44100.flac")
 	id := f.track(t, playbackTrackSpec{relative: "heartbeat.flac", content: source, bitDepth: 16, sampleRate: 44100, channels: 2}, 3)

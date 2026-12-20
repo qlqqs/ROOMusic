@@ -111,9 +111,9 @@
   started=false 表示已有活动扫描，requested 表示仍在运行且已提交取消意图。
 - hour 为 0–23，使用实例已有扫描时区（与备份调度时区一致）；成员停用仍保护最后管理员并撤销登录会话。
 - set_member_disabled 与 revoke_member_sessions 的 Preview/Execute 都先拒绝调用者本人，错误为 `self_target_not_allowed`，不影响原 HTTP 成员管理语义。
-- 音频 `format={source_kind,codec,mime_type?}`；只有 Prepare 核对通过才带 mime_type。
-  `source_check=verified|not_directly_playable|root_disabled|source_changed|source_unavailable`，
-  后四者保留已存事实；不把 CUE/ALAC 等非直出格式当作未知曲目。Prepare 打开的句柄立即关闭。
+- 音频 `format={source_kind,codec}`。来源核对走播放区同一入口 `playback.Service.OpenForRender`，
+  `source_check=verified|unsupported_format|root_disabled|source_changed|source_unavailable`（取 `RenderError.FailureReason()`），
+  后四者保留已存事实；不把渲染器暂不支持的格式当作未知曲目。打开的句柄立即关闭（2026-12-20 旧直出入口 Prepare 删除后改用）。
 - 音频 analysis 为 null 或 `{integrated_lufs,true_peak_dbtp,sample_peak_dbfs,loudness_range_lu,track_gain_db,duration_ms,leading_silence_ms,trailing_silence_ms}`；
   album 为 null 或 `{release_id,gain_db,peak_dbtp}`。不输出 waveform、源路径、ETag、文件句柄或流地址。
 - `get_analysis_progress` 复用 `playback.AnalysisProgressProvider.LoadProgress`。声音分析可用时，顶层要求响度及当前模型、当前标签版本的声音结果均完成。两项均已结束且至少一项为当前不可重试的失败才计失败。`sonic.state=unavailable` 时顶层按响度单项统计。`sonic` 描述声音分析单项进度，详见[音频分析进度合同](./audio-analysis-contracts.md#6-接口)。
@@ -203,7 +203,7 @@ C9 在 2026-11-16 通过 build、限定包 vet 和 tool/runtime 的无数据库�
 ### 与设计的细化及未做项
 
 - 工具清单、范围、身份与 design.md 一致。design.md 将分区设置标为 C5 已有，但现有代码没有登记这两个工具，因此本次补齐。
-- get_track_audio 的 Prepare 仅覆盖旧直出格式；非直出、停用或来源变动时保留已存音频事实并给 source_check，避免丢失 CUE/ALAC 等格式的信息。
+- get_track_audio 起初用旧直出入口 Prepare 核对；2026-12-20 旧接口删除后改用 OpenForRender。不可渲染、停用或来源变动时保留已存音频事实并给 source_check。
 - PreviewRetention 先拒绝会删除的方案；SaveRetention(confirm=false) 在锁内重算并拒绝，避免预览与执行之间的清单变化绕过 D2。
 - 动作说明同时放入 changes，适配 C6 对外字段；原工具 Preview.Summary 本身没有进入卡片字段。
 - 依赖规则登记、新工具测试、日志并发/脱敏测试、数据库/HTTP/MCP 集成与前端标签交给测试代理和主代理；本轮没有执行。

@@ -143,7 +143,8 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 			t.Error(err)
 		}
 	})
-	audio := playback.NewService(db, []string{dir, backupDir})
+	// 与生产一致装配渲染解码能力；测试只声明 FLAC，ALAC 用来覆盖不支持的格式。
+	audio := playback.NewService(db, []string{dir, backupDir}, playback.WithRenderDecoders(playlistTestDecoders{}))
 	progress := playback.NewAnalysisProgressProvider(db, analysis.Version, nil)
 	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
 	f.diagnostics.InstanceKeyPath = secret.InstanceKeyPath(dir)
@@ -959,7 +960,7 @@ func TestPostgreSQLC9TrackAudioFactsAndPrivacy(t *testing.T) {
 		t.Fatal("成员读取共享音频事实不一致")
 	}
 	f.exec(t, `UPDATE tracks SET source_kind='m4a',codec='alac' WHERE id=$1`, track)
-	check("user", "not_directly_playable")
+	check("user", "unsupported_format")
 	f.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1`, root)
 	check("user", "root_disabled")
 	f.exec(t, `UPDATE library_roots SET status='active' WHERE id=$1`, root)

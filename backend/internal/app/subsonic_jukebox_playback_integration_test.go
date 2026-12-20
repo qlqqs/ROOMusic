@@ -38,7 +38,7 @@ func newJukeboxPlaybackFixture(t *testing.T) *zonesSampleFixture {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	service := subsonicauth.New(f.database, secret.New(filepath.Join(t.TempDir(), "instance.key")), identity.NewLoginThrottle(f.clock.Now), logger)
 	subsonicapi.Register(f.mux, service, identity.NewGuard(f.database, false, f.origin), buildinfo.Current().Version, subsonicapi.Browse{
-		Catalog: catalog.NewStore(f.database), Personal: personal.NewService(f.database), Zones: f.service,
+		Catalog: catalog.NewStore(f.database), Personal: personal.NewService(f.database), Zones: f.service, Lifecycle: t.Context(),
 	})
 	return f
 }

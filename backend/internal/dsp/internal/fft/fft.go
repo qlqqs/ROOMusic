@@ -8,11 +8,13 @@ import (
 	"math/cmplx"
 )
 
-// Plan 是固定长度的只读旋转因子表，可由多个协程共享。
-// 方法不保存工作缓冲；不同调用不得并发写同一个输入或输出切片。
+// Plan 是固定长度的旋转因子表，附带实数变换复用的工作缓冲。
+// Forward、Inverse 只读计划，可由多个协程共享；RealForward、RealInverse 写入计划自带的缓冲，
+// 同一计划不得并发调用它们。不同调用不得并发写同一个输入或输出切片。
 type Plan struct {
 	n     int
 	roots []complex128
+	work  []complex128
 }
 
 // New 创建长度为 n 的计划。n 必须是正的 2 的幂，否则 panic。
@@ -21,7 +23,7 @@ func New(n int) *Plan {
 	if n < 1 || n&(n-1) != 0 {
 		panic("fft: length must be a positive power of two")
 	}
-	p := &Plan{n: n, roots: make([]complex128, n/2)}
+	p := &Plan{n: n, roots: make([]complex128, n/2), work: make([]complex128, n/2)}
 	for k := range p.roots {
 		s, c := math.Sincos(-2 * math.Pi * float64(k) / float64(n))
 		p.roots[k] = complex(c, s)
@@ -77,7 +79,7 @@ func (p *Plan) transform(x []complex128, inverse bool) {
 
 // RealForward 将 N 个实数变换为 N/2+1 个非负频率复数（含 DC 与 Nyquist）。
 // 不修改 src；dst 长度必须为 N/2+1。内部只做 N/2 点复数 FFT，
-// 每次调用分配 N/2 个复数作临时缓冲。N=1 时输出仅含 DC。
+// 临时缓冲用计划自带的 N/2 个复数，不逐次分配。N=1 时输出仅含 DC。
 func (p *Plan) RealForward(dst []complex128, src []float64) {
 	p.check(len(src))
 	if len(dst) != p.n/2+1 {
@@ -88,7 +90,7 @@ func (p *Plan) RealForward(dst []complex128, src []float64) {
 		return
 	}
 	m := p.n / 2
-	z := make([]complex128, m)
+	z := p.work
 	for j := range z {
 		z[j] = complex(src[2*j], src[2*j+1])
 	}
@@ -114,7 +116,7 @@ func (p *Plan) RealInverse(dst []float64, src []complex128) {
 		return
 	}
 	m := p.n / 2
-	z := make([]complex128, m)
+	z := p.work
 	z[0] = complex((real(src[0])+real(src[m]))/2, (real(src[0])-real(src[m]))/2)
 	for k := 1; k < m; k++ {
 		a, b := src[k], cmplx.Conj(src[m-k])

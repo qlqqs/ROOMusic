@@ -47,11 +47,6 @@ type RegisterDeviceInput struct {
 	Settings SettingsPatch `json:"settings"`
 }
 
-type ImportEntry struct {
-	EntryID string `json:"entry_id"`
-	TrackID string `json:"track_id"`
-}
-
 type Command struct {
 	Takeover        bool          `json:"takeover,omitempty"`
 	Command         string        `json:"command"`
@@ -63,9 +58,6 @@ type Command struct {
 	PositionSeconds float64       `json:"position_seconds"`
 	Settings        SettingsPatch `json:"settings"`
 	TargetZoneID    string        `json:"target_zone_id"`
-	Entries         []ImportEntry `json:"entries"`
-	CurrentEntryID  *string       `json:"current_entry_id"`
-	History         []string      `json:"history"`
 
 	ExpectedRevision     *int64   `json:"-"`
 	StartPositionSeconds *float64 `json:"-"`
@@ -136,14 +128,12 @@ type Stream struct {
 	Segments []StreamSegment    `json:"segments"`
 }
 type ZoneEvent struct {
-	Source   string `json:"source,omitempty"`
-	Seq      int64  `json:"seq"`
-	Kind     string `json:"kind"`
-	EntryID  string `json:"entry_id,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	TrackID  string `json:"track_id,omitempty"`
-	Restored *int   `json:"restored,omitempty"`
-	Dropped  *int   `json:"dropped,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Seq     int64  `json:"seq"`
+	Kind    string `json:"kind"`
+	EntryID string `json:"entry_id,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	TrackID string `json:"track_id,omitempty"`
 }
 type Zone struct {
 	LastPlayedAt  *time.Time   `json:"-"`
@@ -203,7 +193,6 @@ type CommandResult struct {
 	Zone            Zone         `json:"zone"`
 	QueueChange     *QueueChange `json:"queue_change"`
 	TargetZone      *Zone        `json:"target_zone,omitempty"`
-	Imported        *bool        `json:"imported,omitempty"`
 }
 
 // Timer 与时钟、随机数和 ID 一起注入，不需要真实等待即可驱动边界。

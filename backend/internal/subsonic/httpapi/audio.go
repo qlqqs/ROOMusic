@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -100,7 +99,7 @@ func (h *Handlers) audio(w http.ResponseWriter, r *http.Request, settings zones.
 		defer opened.File.Close()
 		w.Header().Set("Content-Type", opened.Format.MIMEType)
 		w.Header().Set("ETag", httpserver.EntityTag(opened.ETag))
-		http.ServeContent(w, r, id, time.Time{}, opened.File)
+		http.ServeContent(w, r, id, time.Time{}, playback.NewLifecycleReader(opened.File, h.browse.Lifecycle))
 		return nil
 	}
 	if h.browse.Renderer == nil {

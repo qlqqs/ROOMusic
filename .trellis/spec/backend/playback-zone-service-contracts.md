@@ -44,7 +44,7 @@ func (s *Service) Command(ctx context.Context, userID, zoneID string, command Co
 | PATCH | `/devices/{device_id}` | `200 {server_time,device}` |
 | DELETE | `/devices/{device_id}` | `204` |
 | PUT | `/devices/{device_id}/volume` | `200 {server_time,device}` |
-| POST | `/zones/{zone_id}/commands` | `200 {server_time,zone,queue_change}`；转移增加 `target_zone`，导入增加 `imported` |
+| POST | `/zones/{zone_id}/commands` | `200 {server_time,zone,queue_change}`；转移增加 `target_zone` |
 
 DTO 字段与命令参数遵循父合同 §2–§3：空集合输出 `[]`，nullable 字段输出 `null`；时间统一 UTC、毫秒精度。
 JSON 只接受单个对象，完整请求不超过 1 MiB；HTTP 负责类型、必填/null 与未知键，Service 在加载用户和检查归属前校验字段取值。
@@ -55,7 +55,6 @@ JSON 只接受单个对象，完整请求不超过 1 MiB；HTTP 负责类型、�
 - 队列显示信息由 `catalog.Store.LoadTrackSummaries` 每批至多 1,000 个不同曲目取得；不把显示元数据写入队列。
 - 每个播放区独立互斥，转移按 zone ID 升序锁两个区；条目与状态同事务写入，成功后才换内存与发布。
 - 转移保留源条目 ID、当前项、模式、位置、历史与随机袋；目标保留自己的播放设置与音量；源清空，目标直接播放。
-- 导入只在队列为空且从未导入时执行；旧字符串条目 ID 映射成服务端 UUID，丢掉查不到的曲目并核对当前项与历史；当前项丢失从其后保留项开始，位置清零；没有后继或原本 current 为 null 时保留无当前项，不回到队首。
 - `seek` 与正在放的会话上的渲染设置变更共用 300 ms 去抖。单独切换 `autoplay` 直接应用，保留当前音频流。暂停 5 秒后仍暂停才关闭会话，停止、清空、转移与切歌取消旧定时器。
 - 所有已接受控制命令撤销 `offlinePaused` 自动恢复标记；起播清故障与连续失败计数。重复暂停不延后既有五秒期限，无操作不广播。
 - 队列/模式变动通知 `NextChanged()`，是否需要重建由渲染会话发 `rebuild_needed` 决定，经同一 300 ms 定时器去抖。
@@ -88,7 +87,7 @@ JSON 只接受单个对象，完整请求不超过 1 MiB；HTTP 负责类型、�
 ## 5. 正常、基线与错误案例
 
 正常：暂停中的源区转移到在线目标，保留位置与条目身份，目标用自己的设置从该位置开流；两个队列修订号都增加。
-基线：不存在的条目操作、非 transient 的 retry、已导入后的 import 都不应制造新播放或再次导入。
+基线：不存在的条目操作、非 transient 的 retry 都不应制造新播放。
 错误：先关闭旧流、改变当前项，再尝试写库；数据库失败后用户会看到不可恢复的部分状态。必须先提交计算出的状态。
 
 ## 6. 验证与测试交接
@@ -97,7 +96,6 @@ B2 实现阶段不新增测试、不启动数据库；只执行用户指定的 b
 独立测试 agent 应覆盖父任务 implement.md B2 第 6 步，另关注：
 
 - 失败事务不替换内存、不广播、不关闭原会话；转移两侧锁顺序与写入回滚。
-- 首次导入全部丢弃、旧字符串 ID 重映射、当前项丢弃选后继、历史筛选、第二次导入无变化。
 - 连续 seek/settings 只重建一次，暂停/恢复及旧定时器取消，时钟推进不依赖真实 sleep。
 - 上线状态只能经内存接点设定；能力 fixed、离线拒绝、其他用户 404，以及未装配渲染器 503。
 - 随机 Cursor 的预选稳定性与多曲预取；B3 用 `AdvanceTo` 消费预选，不能重新抽签。

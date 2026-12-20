@@ -3,8 +3,8 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,20 +25,12 @@ func idempotencyKeyHeader(key string) map[string]string {
 	return map[string]string{"Idempotency-Key": key}
 }
 
-// postPlay 带着幂等键发一次记录请求；seconds 与 trackID 直接放进 JSON，所以测试可以传入任何类型。
-func postPlay(t *testing.T, application *integrationTestApplication, user *integrationTestUser, key string, trackID, seconds any) *httptest.ResponseRecorder {
+// recordPlay 经播放历史服务记一次播放，代替已删除的 POST /api/v1/me/plays；生产中由播放区与 Subsonic 在服务端调用。
+func recordPlay(t *testing.T, application *integrationTestApplication, user *integrationTestUser, key, trackID string, seconds float64) listening.Recorded {
 	t.Helper()
-	return application.request(t, http.MethodPost, playsPath, map[string]any{"track_id": trackID, "played_seconds": seconds}, user, idempotencyKeyHeader(key))
-}
-
-func requirePlayRecorded(t *testing.T, response *httptest.ResponseRecorder) listening.Recorded {
-	t.Helper()
-	if response.Code != http.StatusCreated {
-		t.Fatalf("record a play: HTTP %d: %s", response.Code, response.Body.String())
-	}
-	var recorded listening.Recorded
-	if err := json.Unmarshal(response.Body.Bytes(), &recorded); err != nil {
-		t.Fatalf("decode the recorded play: %v: %s", err, response.Body.String())
+	recorded, err := listening.NewService(application.database).Record(t.Context(), user.id, key, trackID, seconds)
+	if err != nil {
+		t.Fatalf("record a play: %v", err)
 	}
 	return recorded
 }
@@ -72,123 +64,34 @@ func requireTitles(t *testing.T, recent listening.RecentReleases, want ...string
 	}
 }
 
-func TestPostgreSQLListeningRequestsAreCheckedInOrder(t *testing.T) {
+// 播放记录由服务端写入，这里只剩读取与清除：写请求先看来源，再看会话。
+func TestPostgreSQLListeningRequestsCheckOriginThenSession(t *testing.T) {
 	application := newIntegrationTestApplication(t)
 	library := createPlaybackLibrary(t, application)
 	trackID := library.addTrack(t, application, playbackTrackSpec{relative: "a.flac", content: flacBytes(4096)})
-	missingID := library.addTrack(t, application, playbackTrackSpec{relative: "gone.flac", content: flacBytes(4096)})
-	mustExec(t, application, `UPDATE tracks SET duration_seconds=200 WHERE id=$1::uuid`, trackID) // 门槛 100 秒，服务端接受 ≥ 99 秒
-	mustExec(t, application, `UPDATE tracks SET source_status='missing' WHERE id=$1::uuid`, missingID)
 	member := application.createUser(t, "user")
+	recordPlay(t, application, &member, uuid.New(), trackID, 120)
 	rows := func() int { return countRows(t, application, `SELECT COUNT(*) FROM play_history`) }
 
-	// 写请求先看来源：跨源或缺少 Origin 即使没有会话也是 403，什么都不会写。
+	// 跨源或缺少 Origin 的清除即使没有会话也是 403，什么都不会删。
 	for name, origin := range map[string]string{"cross-origin": "http://untrusted.example", "missing Origin": ""} {
 		for _, user := range []*integrationTestUser{nil, &member} {
-			headers := idempotencyKeyHeader(uuid.New())
-			headers["Origin"] = origin
-			response := application.request(t, http.MethodPost, playsPath, map[string]any{"track_id": trackID, "played_seconds": 120}, user, headers)
-			if response.Code != http.StatusForbidden {
-				t.Fatalf("%s POST (session %v): HTTP %d, want 403: %s", name, user != nil, response.Code, response.Body.String())
-			}
-			response = application.request(t, http.MethodDelete, playsPath, nil, user, map[string]string{"Origin": origin})
+			response := application.request(t, http.MethodDelete, playsPath, nil, user, map[string]string{"Origin": origin})
 			if response.Code != http.StatusForbidden {
 				t.Fatalf("%s DELETE (session %v): HTTP %d, want 403: %s", name, user != nil, response.Code, response.Body.String())
 			}
 		}
 	}
-	if rows() != 0 {
-		t.Fatalf("a rejected request wrote %d rows", rows())
+	if rows() != 1 {
+		t.Fatalf("a rejected request changed the history: %d rows", rows())
 	}
 
-	// 同源但没有会话：三个路由都是 401，响应里没有任何数据。
-	requireAPIError(t, postPlay(t, application, nil, uuid.New(), trackID, 120), http.StatusUnauthorized, "unauthorized")
+	// 同源但没有会话：读取与清除都是 401。
 	requireAPIError(t, application.request(t, http.MethodGet, recentReleasesURL, nil, nil, nil), http.StatusUnauthorized, "unauthorized")
 	requireAPIError(t, application.request(t, http.MethodDelete, playsPath, nil, nil, nil), http.StatusUnauthorized, "unauthorized")
 
-	// 登录后的检查：幂等键 → JSON → 字段 → 曲目 → 门槛。
-	requireAPIError(t, application.request(t, http.MethodPost, playsPath, map[string]any{"track_id": trackID, "played_seconds": 120}, &member, nil), http.StatusBadRequest, "invalid_input")
-	requireAPIError(t, postPlay(t, application, &member, "not-a-uuid", trackID, 120), http.StatusBadRequest, "invalid_input")
-	rawPost := func(raw string) *httptest.ResponseRecorder {
-		t.Helper()
-		request := httptest.NewRequest(http.MethodPost, playsPath, strings.NewReader(raw))
-		request.Host = "roomusic.test"
-		request.Header.Set("Origin", application.origin)
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Idempotency-Key", uuid.New())
-		request.AddCookie(&http.Cookie{Name: "roomusic_session", Value: member.token})
-		response := httptest.NewRecorder()
-		application.handler.ServeHTTP(response, request)
-		return response
-	}
-	for name, raw := range map[string]string{
-		"broken JSON":                  `{"track_id":`,
-		"empty body":                   ``,
-		"seconds is a string":          `{"track_id":"` + trackID + `","played_seconds":"120"}`,
-		"seconds out of float64 range": `{"track_id":"` + trackID + `","played_seconds":1e999}`,
-		"track is a number":            `{"track_id":7,"played_seconds":120}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			response := rawPost(raw)
-			requireAPIError(t, response, http.StatusBadRequest, "invalid_json")
-			// 一个响应只有一个 JSON 文档（DecodeJSON 失败后不再写第二个信封）。
-			decoder := json.NewDecoder(bytes.NewReader(response.Body.Bytes()))
-			var envelope map[string]any
-			if err := decoder.Decode(&envelope); err != nil || decoder.More() {
-				t.Fatalf("the response is not a single JSON document: %s", response.Body.String())
-			}
-		})
-	}
-	for name, raw := range map[string]string{
-		"no fields":       `{}`,
-		"no seconds":      `{"track_id":"` + trackID + `"}`,
-		"no track":        `{"played_seconds":60}`,
-		"null track":      `{"track_id":null,"played_seconds":60}`,
-		"null seconds":    `{"track_id":"` + trackID + `","played_seconds":null}`,
-		"track not UUID":  `{"track_id":"nope","played_seconds":60}`,
-		"zero seconds":    `{"track_id":"` + trackID + `","played_seconds":0}`,
-		"negative":        `{"track_id":"` + trackID + `","played_seconds":-5}`,
-		"more than a day": `{"track_id":"` + trackID + `","played_seconds":86401}`,
-	} {
-		t.Run(name, func(t *testing.T) { requireAPIError(t, rawPost(raw), http.StatusBadRequest, "invalid_input") })
-	}
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), uuid.New(), 120), http.StatusNotFound, "not_found")
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), missingID, 120), http.StatusNotFound, "not_found")
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), trackID, 98), http.StatusBadRequest, "play_too_short")
-	if rows() != 0 {
-		t.Fatalf("rejected plays wrote %d rows", rows())
-	}
-
-	// 达到门槛减去 1 秒容差：201，响应只有 id、track_id、played_at。
-	key := uuid.New()
-	response := postPlay(t, application, &member, key, trackID, 99)
-	recorded := requirePlayRecorded(t, response)
-	if response.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(response.Header().Get("Content-Type"), "application/json") {
-		t.Fatalf("record response headers: Cache-Control %q, Content-Type %q", response.Header().Get("Cache-Control"), response.Header().Get("Content-Type"))
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &fields); err != nil || len(fields) != 3 || fields["track_id"] != trackID || recorded.ID == "" {
-		t.Fatalf("record response = %s, want exactly id, track_id and played_at", response.Body.String())
-	}
-	if _, err := time.Parse(time.RFC3339Nano, fields["played_at"].(string)); err != nil || !strings.HasSuffix(fields["played_at"].(string), "Z") {
-		t.Fatalf("played_at %v is not a UTC RFC 3339 time: %v", fields["played_at"], err)
-	}
-	requireNoPathLeak(t, application, response)
-
-	// 同键同请求：同样的 201 与同一响应，不写新行；同键不同请求：409。
-	replay := postPlay(t, application, &member, key, trackID, 99)
-	if replay.Code != http.StatusCreated || replay.Body.String() != response.Body.String() {
-		t.Fatalf("replay: HTTP %d: %s, want the first response %s", replay.Code, replay.Body.String(), response.Body.String())
-	}
-	requireAPIError(t, postPlay(t, application, &member, key, trackID, 150), http.StatusConflict, "idempotency_conflict")
-	requireAPIError(t, postPlay(t, application, &member, key, library.addTrack(t, application, playbackTrackSpec{relative: "b.flac", content: flacBytes(4096)}), 99), http.StatusConflict, "idempotency_conflict")
-	if rows() != 1 {
-		t.Fatalf("rows after replays and conflicts = %d, want 1", rows())
-	}
-
-	// 会话撤销后，三个路由立即是 401。
+	// 会话撤销后立即是 401，记录保留。
 	mustExec(t, application, `UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1::uuid`, member.id)
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), trackID, 120), http.StatusUnauthorized, "unauthorized")
 	requireAPIError(t, application.request(t, http.MethodGet, recentReleasesURL, nil, &member, nil), http.StatusUnauthorized, "unauthorized")
 	requireAPIError(t, application.request(t, http.MethodDelete, playsPath, nil, &member, nil), http.StatusUnauthorized, "unauthorized")
 	if rows() != 1 {
@@ -210,9 +113,9 @@ func TestPostgreSQLListeningHistoryIsPrivateEvenFromAdministrators(t *testing.T)
 
 	// 同一个幂等键在不同用户之间互不干扰：各写各的。
 	sharedKey := uuid.New()
-	requirePlayRecorded(t, postPlay(t, application, &member, sharedKey, memberTrack, 60))
-	requirePlayRecorded(t, postPlay(t, application, &other, sharedKey, otherTrack, 60))
-	requirePlayRecorded(t, postPlay(t, application, &admin, sharedKey, adminTrack, 60))
+	recordPlay(t, application, &member, sharedKey, memberTrack, 60)
+	recordPlay(t, application, &other, sharedKey, otherTrack, 60)
+	recordPlay(t, application, &admin, sharedKey, adminTrack, 60)
 	if rows := countRows(t, application, `SELECT COUNT(*) FROM play_history`); rows != 3 {
 		t.Fatalf("rows = %d, want 3", rows)
 	}
@@ -239,16 +142,6 @@ func TestPostgreSQLListeningHistoryIsPrivateEvenFromAdministrators(t *testing.T)
 		t.Fatalf("member clear: %s, want one deleted", response.Body.String())
 	}
 	requireTitles(t, recentReleasesOf(t, application, &other), "另一位成员听的专辑")
-
-	// 路径与请求体里没有用户 ID：带上别人的 user_id 不会改变作用对象（未知字段被忽略，记录属于会话用户）。
-	response := application.request(t, http.MethodPost, playsPath, map[string]any{"track_id": memberTrack, "played_seconds": 60, "user_id": other.id}, &member, idempotencyKeyHeader(uuid.New()))
-	requirePlayRecorded(t, response)
-	if rows := countRows(t, application, `SELECT COUNT(*) FROM play_history WHERE user_id=$1::uuid`, member.id); rows != 1 {
-		t.Fatalf("rows for the member = %d, want 1", rows)
-	}
-	if rows := countRows(t, application, `SELECT COUNT(*) FROM play_history WHERE user_id=$1::uuid AND track_id=$2::uuid`, other.id, memberTrack); rows != 0 {
-		t.Fatalf("a request body user_id wrote %d rows for another user", rows)
-	}
 }
 
 func TestPostgreSQLListeningResponseShapesAndDisabledMembers(t *testing.T) {
@@ -266,7 +159,7 @@ func TestPostgreSQLListeningResponseShapesAndDisabledMembers(t *testing.T) {
 		t.Fatalf("recent releases Cache-Control = %q, want no-store", empty.Header().Get("Cache-Control"))
 	}
 
-	requirePlayRecorded(t, postPlay(t, application, &member, uuid.New(), trackID, 30))
+	recordPlay(t, application, &member, uuid.New(), trackID, 30)
 	response := application.request(t, http.MethodGet, recentReleasesURL, nil, &member, nil)
 	var raw struct {
 		Items []map[string]any `json:"items"`
@@ -290,7 +183,6 @@ func TestPostgreSQLListeningResponseShapesAndDisabledMembers(t *testing.T) {
 	// 成员被停用后无法访问，但记录保留；重新启用后本人又能看到。
 	mustExec(t, application, `UPDATE users SET disabled_at=NOW() WHERE id=$1::uuid`, member.id)
 	requireAPIError(t, application.request(t, http.MethodGet, recentReleasesURL, nil, &member, nil), http.StatusUnauthorized, "unauthorized")
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), trackID, 30), http.StatusUnauthorized, "unauthorized")
 	if rows := countRows(t, application, `SELECT COUNT(*) FROM play_history WHERE user_id=$1::uuid`, member.id); rows != 1 {
 		t.Fatalf("rows of a disabled member = %d, want 1 (kept)", rows)
 	}
@@ -376,10 +268,12 @@ func TestPostgreSQLListeningFollowsTracksThroughRescans(t *testing.T) {
 	if err := application.database.QueryRow(`SELECT duration_seconds FROM tracks WHERE id=$1::uuid`, alpha1).Scan(&duration); err != nil || duration != 240 {
 		t.Fatalf("scanned duration = %v (error %v), want 240", duration, err)
 	}
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), alpha1, 100), http.StatusBadRequest, "play_too_short")
+	if _, err := listening.NewService(application.database).Record(t.Context(), member.id, uuid.New(), alpha1, 100); !errors.Is(err, listening.ErrPlayTooShort) {
+		t.Fatalf("a play below the threshold: %v, want ErrPlayTooShort", err)
+	}
 	baseTime := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
 	for index, track := range []string{beta1, gamma1, alpha1, stray} { // 由旧到新
-		requirePlayRecorded(t, postPlay(t, application, &member, uuid.New(), track, 119))
+		recordPlay(t, application, &member, uuid.New(), track, 119)
 		mustExec(t, application, `UPDATE play_history SET played_at=$3 WHERE user_id=$1::uuid AND track_id=$2::uuid`, member.id, track, baseTime.Add(time.Duration(index)*time.Hour))
 	}
 	itemOf := func(recent listening.RecentReleases, title string) listening.RecentRelease {
@@ -455,7 +349,9 @@ func TestPostgreSQLListeningFollowsTracksThroughRescans(t *testing.T) {
 	if !recent.HasHistory || countRows(t, application, `SELECT COUNT(*) FROM play_history WHERE user_id=$1::uuid`, member.id) != 4 {
 		t.Fatalf("history after a file went missing: %+v", recent)
 	}
-	requireAPIError(t, postPlay(t, application, &member, uuid.New(), beta1, 119), http.StatusNotFound, "not_found")
+	if _, err := listening.NewService(application.database).Record(t.Context(), member.id, uuid.New(), beta1, 119); !errors.Is(err, listening.ErrTrackNotFound) {
+		t.Fatalf("a play of a missing track: %v, want ErrTrackNotFound", err)
+	}
 
 	if item := historyItem(beta1); item.Present || item.Title != "Beta 1" || item.Artist != "Sample Artist" || item.Release.ID != betaRelease || item.Release.Title != "Beta" || item.PlayCount != 1 || item.DurationSeconds == nil || *item.DurationSeconds != 240 {
 		t.Fatalf("missing history metadata: %+v", item)

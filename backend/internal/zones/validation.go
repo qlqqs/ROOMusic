@@ -52,25 +52,6 @@ func validateCommand(c Command) error {
 		if !validID(c.TargetZoneID) {
 			return ErrInvalidInput
 		}
-	case "import":
-		if len(c.Entries) > queue.MaxQueueEntries || len(c.History) > queue.MaxHistory || !validMode(c.Mode) || !finite(c.PositionSeconds) || c.PositionSeconds < 0 {
-			return ErrInvalidInput
-		}
-		ids := map[string]bool{}
-		for _, e := range c.Entries {
-			if !utf8.ValidString(e.EntryID) || utf8.RuneCountInString(e.EntryID) < 1 || utf8.RuneCountInString(e.EntryID) > 64 || ids[e.EntryID] || !validID(e.TrackID) {
-				return ErrInvalidInput
-			}
-			ids[e.EntryID] = true
-		}
-		if c.CurrentEntryID != nil && (!utf8.ValidString(*c.CurrentEntryID) || utf8.RuneCountInString(*c.CurrentEntryID) > 64) {
-			return ErrInvalidInput
-		}
-		for _, id := range c.History {
-			if !utf8.ValidString(id) || utf8.RuneCountInString(id) < 1 || utf8.RuneCountInString(id) > 64 {
-				return ErrInvalidInput
-			}
-		}
 	case "clear_queue", "shuffle_queue", "play", "pause", "stop", "next", "previous", "retry":
 	default:
 		return ErrInvalidInput
@@ -83,10 +64,6 @@ func normalizeCommand(c Command) Command {
 	c.TrackIDs = append([]string(nil), c.TrackIDs...)
 	for i, id := range c.TrackIDs {
 		c.TrackIDs[i] = strings.ToLower(id)
-	}
-	c.Entries = append([]ImportEntry(nil), c.Entries...)
-	for i := range c.Entries {
-		c.Entries[i].TrackID = strings.ToLower(c.Entries[i].TrackID)
 	}
 	return c
 }

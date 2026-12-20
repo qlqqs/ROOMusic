@@ -1,6 +1,6 @@
-// Package playback 拥有“把已入库曲目交给浏览器播放”的用例：哪些（来源类别、编码）组合获准交付、
-// 播放时重新核对来源（目录仍启用、文件在目录内且仍是扫描时的那个）、安全地只读打开，以及已建立传输的周期复核。
-// 旧接口仅直出浏览器可解码的原文件；新播放区经服务端渲染交付。
+// Package playback 拥有“把已入库曲目交给播放”的用例：哪些（来源类别、编码）组合获准交付、
+// 播放时重新核对来源（目录仍启用、文件在目录内且仍是扫描时的那个）、安全地只读打开，以及已建立传输的停机中止。
+// 播放区经服务端渲染交付；Subsonic 的原文件下载与直放用 OpenSource。
 // 它不含 HTTP；传输层在 playback/httpapi。播放从不写音乐目录，也不转成有损格式。
 package playback
 
@@ -55,10 +55,10 @@ var formatTable = []Format{
 	{SourceKind: "opus_tags", Codec: "opus", Delivery: DeliveryOriginal, MIMEType: "audio/ogg", Codecs: "opus", container: containerOgg},
 }
 
-// Formats 返回当前可渲染的组合；旧直出接口独立使用 formatTable。
+// Formats 返回当前可渲染的组合。
 func (service *Service) Formats() []Format { return service.RenderFormats() }
 
-// findFormat 只查旧接口的直出表，不受渲染能力影响。
+// findFormat 只查直放原文件的格式表，不受渲染能力影响。
 func (service *Service) findFormat(sourceKind, codec string) (format Format, ok bool) {
 	for _, candidate := range formatTable {
 		if candidate.SourceKind == sourceKind && candidate.Codec == codec {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/cmplx"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -49,5 +50,44 @@ func assertComplex(t *testing.T, index int, got, want complex128) {
 	err := cmplx.Abs(got - want)
 	if math.IsNaN(err) || err > 1e-12 {
 		t.Fatalf("索引 %d = %v, want %v（误差 %g）", index, got, want, err)
+	}
+}
+
+// 计划自带的工作缓冲跨调用复用：连续多次变换的结果与每次新建计划逐位相同，且不再逐次分配。
+func TestRealTransformsReuseThePlanBuffer(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for _, n := range []int{2, 8, 64, 4096} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			reused := New(n)
+			for round := range 4 {
+				x := make([]float64, n)
+				for i := range x {
+					x[i] = rng.Float64()*2 - 1
+				}
+				got, want := make([]complex128, n/2+1), make([]complex128, n/2+1)
+				reused.RealForward(got, x)
+				New(n).RealForward(want, x)
+				back, wantBack := make([]float64, n), make([]float64, n)
+				reused.RealInverse(back, got)
+				New(n).RealInverse(wantBack, want)
+				for k := range got {
+					if math.Float64bits(real(got[k])) != math.Float64bits(real(want[k])) || math.Float64bits(imag(got[k])) != math.Float64bits(imag(want[k])) {
+						t.Fatalf("第 %d 轮频点 %d = %v，新计划为 %v", round, k, got[k], want[k])
+					}
+				}
+				for i := range back {
+					if math.Float64bits(back[i]) != math.Float64bits(wantBack[i]) {
+						t.Fatalf("第 %d 轮样本 %d = %v，新计划为 %v", round, i, back[i], wantBack[i])
+					}
+				}
+			}
+			x, spectrum, out := make([]float64, n), make([]complex128, n/2+1), make([]float64, n)
+			if allocs := testing.AllocsPerRun(10, func() { reused.RealForward(spectrum, x) }); allocs != 0 {
+				t.Fatalf("RealForward 每次分配 %v 次", allocs)
+			}
+			if allocs := testing.AllocsPerRun(10, func() { reused.RealInverse(out, spectrum) }); allocs != 0 {
+				t.Fatalf("RealInverse 每次分配 %v 次", allocs)
+			}
+		})
 	}
 }

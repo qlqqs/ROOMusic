@@ -71,7 +71,7 @@ Before writing or reviewing backend code:
 | [Catalog REST 合同](./catalog-rest-contracts.md) | Release 列表/详情/evidence、按组接口、封面摘要、可见性和错误合同 |
 | [专辑多流派合同](./genre-contracts.md) | 0032：多值标签、流派合集、读取数组、修正与历史撤销兼容、双向迁移 |
 | [Catalog REST 验证与示例](./catalog-rest-verification.md) | Catalog REST 的正确/基准/错误案例、必需测试与断言点（含 M5 统计与个人数据批量读取、EXPLAIN 诊断）、错误与正确示例 |
-| [播放格式表与旧直出接口合同](./playback-contracts.md) | 可渲染格式表（含 CUE）；旧直出接口与 `POST /me/plays` 只保留到下一版；派生退役与启动删除旧 `media-cache`；安全打开与停机中止 |
+| [播放格式表与来源安全打开合同](./playback-contracts.md) | 可渲染格式表（含 CUE）；旧直出接口与 `POST /me/plays` 已删除；派生退役与启动删除旧 `media-cache`；安全打开与停机中止 |
 | [服务端渲染合同](./playback-render-contracts.md) | P-c、G-2、D-2、P-e、P-g、P-d：ffmpeg 配置与自检、安全来源、共享链、换轨与交叉淡化、抖动出口、Headroom 与信号监测、CUE 截取、派生退役 |
 | [内嵌歌词合同](./lyrics-contracts.md) | M2b 歌词：标签提取与规范化、`tracks.lyrics` 与约束、歌词接口、LRC 解析规则、测试 |
 | [DSD 入库与播放合同](./dsd-contracts.md) | DSF/DFF 准入与指纹、DST 解码与帧定位、安全布局传递、DSD 来源转换、CUE 共享状态、流式分析与信号参数 |

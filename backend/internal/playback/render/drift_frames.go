@@ -26,6 +26,17 @@ type driftFrames struct {
 	ppm, credit                 float64 // credit 的单位是百万分之一帧，保留跨块的小数余量。
 	history                     []driftCheckpoint
 	maxBlock                    int
+	// floor 是最近查询的播放位置往回留一段余量。播放位置只前进，
+	// 比它更早的检查点只需保留最后一个，供 adjustmentAt 取左侧调整量。
+	floor int64
+}
+
+// span 是前段直通的上限，也是查询位置回退的容忍余量，单位为输出帧。
+func (d *driftFrames) span() int {
+	if d.maxBlock == 0 {
+		return 96000
+	}
+	return d.maxBlock
 }
 
 func (d *driftFrames) Adjust(frames int64) {
@@ -48,6 +59,7 @@ func (d *driftFrames) RenderState(output int64) (head, pending int64) {
 }
 
 func (d *driftFrames) adjustmentAt(output int64) int64 {
+	d.floor = max(d.floor, output-int64(d.span()))
 	i := sort.Search(len(d.history), func(i int) bool { return d.history[i].output > output })
 	var prior int64
 	if i > 0 {
@@ -84,10 +96,7 @@ func (d *driftFrames) nextBlock(available int, eof bool) (length, step, need int
 	length = driftFrameInterval
 	if d.requested == d.applied && d.ppm != 0 {
 		until := math.Ceil((driftPPMUnit - math.Copysign(1, d.ppm)*d.credit) / math.Abs(d.ppm))
-		limit := d.maxBlock
-		if limit == 0 {
-			limit = 96000
-		}
+		limit := d.span()
 		// 极慢漂移可能要几分钟才满一帧。先直通前段，避免等整段输入时耗尽播放器缓冲。
 		if until > float64(limit) {
 			length = int(min(float64(length), until-float64(limit)))
@@ -120,6 +129,10 @@ func (d *driftFrames) nextBlock(available int, eof bool) (length, step, need int
 	d.written += int64(length)
 	if step != 0 {
 		d.applied += int64(step)
+		// 连续播放数天时只留 floor 之后的窗口，查询结果不变。
+		if keep := sort.Search(len(d.history), func(i int) bool { return d.history[i].output > d.floor }) - 1; keep > 0 {
+			d.history = d.history[keep:]
+		}
 		d.history = append(d.history, driftCheckpoint{start: start, output: d.written, adjustment: d.applied})
 	}
 	return length, step, 0

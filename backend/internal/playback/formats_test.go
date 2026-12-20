@@ -102,7 +102,7 @@ func TestFormatsReturnsACopy(t *testing.T) {
 	service := &Service{renderDecoders: allRenderDecoders{}}
 	first := service.Formats()
 	first[0].MIMEType = "text/html"
-	first = append(first[:1], first[2:]...)
+	_ = append(first[:1], first[2:]...)
 	second := service.Formats()
 	if len(second) != len(formatTable)+len(renderFormatTable) || second[0].MIMEType != "audio/flac" {
 		t.Fatalf("mutating the returned slice changed the table: %+v", second[0])

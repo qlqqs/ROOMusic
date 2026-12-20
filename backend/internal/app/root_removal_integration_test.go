@@ -568,20 +568,13 @@ func TestPostgreSQLRootRemovalLoadedPlaybackQueue(t *testing.T) {
 		t.Helper()
 		return zonesSampleDecode[zones.QueueResult](t, call(http.MethodGet, zonePath+"/queue", nil), http.StatusOK)
 	}
-	current := command(map[string]any{
-		"command": "import", "mode": "sequential", "current_entry_id": "a-current", "position_seconds": 3, "history": []string{"b-first"},
-		"entries": []map[string]string{
-			{"entry_id": "b-first", "track_id": bFirst.track},
-			{"entry_id": "a-current", "track_id": a.track},
-			{"entry_id": "a-next", "track_id": a.track},
-			{"entry_id": "b-next", "track_id": bNext.track},
-		},
-	}).Zone
+	command(map[string]any{"command": "enqueue", "track_ids": []string{bFirst.track, a.track, a.track, bNext.track}})
 	before := loadQueue()
-	if len(before.Entries) != 4 || current.Current == nil || current.Current.EntryID != before.Entries[1].EntryID ||
-		current.Current.Track.TrackID != a.track || current.Position.Seconds != 3 {
-		t.Fatalf("移除前当前项 = %+v，队列 = %+v", current.Current, before)
+	if len(before.Entries) != 4 || before.Entries[1].Track.TrackID != a.track {
+		t.Fatalf("移除前队列 = %+v", before)
 	}
+	// 开始播放要求设备在线且装配了渲染器；移除流程从库里读当前项与进度，这里直接写库，把 A 的第一条设为当前项并停在 3 秒。
+	mustExec(t, f.app, `UPDATE playback_zones SET current_entry_id=$2,position_seconds=3 WHERE id=$1`, device.Zone.ZoneID, before.Entries[1].EntryID)
 
 	f.disable(rootA)
 	f.removeDisabled(rootA)

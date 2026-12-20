@@ -130,3 +130,22 @@ func TestSampleRateSettingsInput(t *testing.T) {
 		}
 	}
 }
+
+// 旧队列导入命令已删除：即使字段齐全也按未知命令拒绝。
+func TestImportCommandIsRejected(t *testing.T) {
+	body := fmt.Sprintf(`{"command":"import","entries":[{"entry_id":"a","track_id":%q}],"mode":"sequential","current_entry_id":"a","position_seconds":3,"history":[]}`, uuid.New())
+	s := zones.NewService(nil, zones.Options{})
+	defer s.Close()
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	r.SetPathValue("zone_id", uuid.New())
+	w := httptest.NewRecorder()
+	(&Handlers{service: s}).command(w, r, uuid.New())
+	var response struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusBadRequest || response.Error.Code != "invalid_input" {
+		t.Fatalf("import 命令得到 %d %s，期望 400 invalid_input", w.Code, w.Body.String())
+	}
+}

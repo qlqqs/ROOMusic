@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-func TestPTPRunReopensBothPortsAfterLANAddressChange(t *testing.T) {
+// 网卡地址变化只增删组播成员，端口保持打开，不重开引擎；停止后两个端口都释放。
+func TestPTPRunKeepsPortsOpenAfterLANAddressChange(t *testing.T) {
 	links, err := lanLinks()
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +85,25 @@ func TestPTPRunReopensBothPortsAfterLANAddressChange(t *testing.T) {
 	waitEvent("ptp.ready")
 	changed.Store(true)
 	waitEvent("ptp.interfaces.changed")
-	waitEvent("ptp.ready")
+	settle := time.After(5 * linkScanInterval)
+	for waiting := true; waiting; {
+		select {
+		case record := <-events:
+			var event struct {
+				Name string `json:"event"`
+			}
+			if err := json.Unmarshal(record, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Name == "ptp.ready" || event.Name == "ptp.unavailable" {
+				t.Fatalf("网卡变化后引擎重开或不可用：%s", record)
+			}
+		case <-done:
+			t.Fatal("网卡变化后 PTP 时钟退出")
+		case <-settle:
+			waiting = false
+		}
+	}
 	cancel()
 	<-done
 	for _, port := range []int{319, 320} {

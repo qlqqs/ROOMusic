@@ -51,7 +51,7 @@ type PersistedDevice struct {
 	LastSeenAt               time.Time
 }
 
-// PersistedZone 保存播放区的持久状态；空 CurrentEntryID 和 nil ImportedAt 表示未设置。
+// PersistedZone 保存播放区的持久状态；空 CurrentEntryID 表示未设置。
 type PersistedZone struct {
 	ZoneID          string
 	DeviceID        string
@@ -62,7 +62,6 @@ type PersistedZone struct {
 	Settings        PlaybackSettings
 	Revision        int64
 	QueueRevision   int64
-	ImportedAt      *time.Time
 }
 
 // UserState 是同一快照内的设备与播放区，均按设备创建时间、设备 ID 升序排列。
@@ -133,9 +132,9 @@ func (s *Store) updateZone(ctx context.Context, userID string, zone PersistedZon
 	}
 	return s.writeZoneState(ctx, userID, zone, expectedQueueRevision,
 		`, mode=$12, leveling=$13, crossfade=$14, crossfade_seconds=$15, gapless=$16, quality=$17,
-		imported_at=$18, headroom=$19::jsonb, sample_rate=$20::jsonb, downmix=$21::jsonb, peq=$22::jsonb, convolution=$23::jsonb, last_played_at=$24, autoplay=$25`,
+		headroom=$18::jsonb, sample_rate=$19::jsonb, downmix=$20::jsonb, peq=$21::jsonb, convolution=$22::jsonb, last_played_at=$23, autoplay=$24`,
 		zone.Queue.Mode, zone.Settings.Leveling, zone.Settings.Crossfade, zone.Settings.CrossfadeSeconds,
-		zone.Settings.Gapless, zone.Settings.Quality, zone.ImportedAt, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt, zone.Settings.Autoplay)
+		zone.Settings.Gapless, zone.Settings.Quality, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt, zone.Settings.Autoplay)
 }
 
 // writeZoneState 共用队列、位置和版本的写入；完整播放区命令可同时更新设置。

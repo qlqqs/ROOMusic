@@ -23,8 +23,10 @@ type link struct {
 	id    portID
 }
 
+// links 与 interfaces 只在引擎循环里读写，接收协程只上报网卡索引。
 type wire struct {
 	event, general *ipv4.PacketConn
+	clock          uint64
 	links          map[int]link
 	interfaces     map[int]netip.Addr
 }
@@ -45,7 +47,7 @@ func openWire(clock uint64) (*wire, error) {
 		}
 		return p, nil
 	}
-	w := &wire{links: make(map[int]link)}
+	w := &wire{clock: clock, links: make(map[int]link)}
 	var err error
 	w.event, err = listen(319)
 	if err != nil {
@@ -56,7 +58,11 @@ func openWire(clock uint64) (*wire, error) {
 		w.event.Close()
 		return nil, err
 	}
-	if err = w.join(clock); err != nil {
+	interfaces, err := listLinks()
+	if err == nil {
+		err = w.relink(interfaces)
+	}
+	if err != nil {
 		w.close()
 		return nil, err
 	}
@@ -88,14 +94,24 @@ func lanLinks() (map[int]netip.Addr, error) {
 	return links, nil
 }
 
-func (w *wire) join(clock uint64) error {
-	interfaces, err := listLinks()
-	if err != nil {
-		return err
+// relink 按新的网卡集合增删组播成员：消失或换了地址的网卡退出组播，新网卡加入，
+// 未变的网卡保留原端口号，引擎据此保留其上的对端与同步状态。
+func (w *wire) relink(interfaces map[int]netip.Addr) error {
+	group := &net.UDPAddr{IP: net.IP(multicast.AsSlice())}
+	for index, l := range w.links {
+		if interfaces[index] == l.ip {
+			continue
+		}
+		iface := net.Interface{Index: index}
+		w.event.LeaveGroup(&iface, group)
+		w.general.LeaveGroup(&iface, group)
+		delete(w.links, index)
 	}
 	w.interfaces = interfaces
-	group := &net.UDPAddr{IP: net.IP(multicast.AsSlice())}
 	for _, index := range slices.Sorted(maps.Keys(interfaces)) {
+		if _, joined := w.links[index]; joined {
+			continue
+		}
 		iface := net.Interface{Index: index}
 		if err := w.event.JoinGroup(&iface, group); err != nil {
 			continue
@@ -104,7 +120,7 @@ func (w *wire) join(clock uint64) error {
 			w.event.LeaveGroup(&iface, group)
 			continue
 		}
-		w.links[index] = link{index, interfaces[index], portID{clock, uint16(len(w.links) + 1)}}
+		w.links[index] = link{index, interfaces[index], portID{w.clock, w.freePort()}}
 	}
 	if len(w.links) == 0 {
 		return errors.New("没有可以加入 PTP 组播的局域网 IPv4 网卡")
@@ -112,13 +128,27 @@ func (w *wire) join(clock uint64) error {
 	return nil
 }
 
+func (w *wire) freePort() uint16 {
+	used := make(map[uint16]bool, len(w.links))
+	for _, l := range w.links {
+		used[l.id.port] = true
+	}
+	port := uint16(1)
+	for used[port] {
+		port++
+	}
+	return port
+}
+
 func (w *wire) close() { w.event.Close(); w.general.Close() }
 
+// 接收协程只填 ifIndex，引擎循环按当前网卡表补上 link。
 type arrival struct {
 	packet
-	peer netip.Addr
-	link link
-	at   time.Time
+	peer    netip.Addr
+	ifIndex int
+	link    link
+	at      time.Time
 }
 
 func (w *wire) listen(ctx context.Context, workers *sync.WaitGroup, output chan<- arrival, failures chan<- error) {
@@ -138,18 +168,17 @@ func (w *wire) listen(ctx context.Context, workers *sync.WaitGroup, output chan<
 				if cm == nil {
 					continue
 				}
-				l, ok := w.links[cm.IfIndex]
 				ip := src.(*net.UDPAddr).AddrPort().Addr().Unmap()
-				if !ok || !lan.IsLANAddress(ip) || ip == l.ip {
+				if !lan.IsLANAddress(ip) {
 					continue
 				}
 				p, ok := parse(buf[:n], event)
-				if !ok || p.source.clock == l.id.clock {
+				if !ok || p.source.clock == w.clock {
 					continue
 				}
 				p.b = append([]byte(nil), p.b...)
 				select {
-				case output <- arrival{p, ip, l, now}:
+				case output <- arrival{packet: p, peer: ip, ifIndex: cm.IfIndex, at: now}:
 				case <-ctx.Done():
 					return
 				}

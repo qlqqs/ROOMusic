@@ -6,15 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/qlqq/roomusic/backend/internal/identity"
 )
 
 // lockedBuffer 是并发安全的日志缓冲：处理请求的 goroutine 写入，测试在它结束之后读取。
@@ -114,18 +111,16 @@ func (writer *blockingResponseWriter) unblock() {
 // bytesWritten 仅在 handler 结束后读取，避免与写出并发。
 func (writer *blockingResponseWriter) bytesWritten() int { return writer.body.Len() }
 
-// startStream 在后台处理一个音频请求，返回挂起的写出端和处理结束的信号。
-func startStream(t *testing.T, application *integrationTestApplication, user *integrationTestUser, trackID string, requestContext context.Context) (*blockingResponseWriter, <-chan struct{}) {
+// startStream 在后台处理一个 Subsonic 原文件直放请求，返回挂起的写出端和处理结束的信号。
+func startStream(t *testing.T, f *subsonicStreamFixture, trackID string, requestContext context.Context) (*blockingResponseWriter, <-chan struct{}) {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodGet, audioPath(trackID), nil).WithContext(requestContext)
-	request.Host = "roomusic.test"
-	request.AddCookie(&http.Cookie{Name: identity.SessionCookieName, Value: user.token})
+	request := httptest.NewRequest(http.MethodGet, directStreamPath(trackID), nil).WithContext(requestContext)
 	writer := newBlockingResponseWriter(requestContext)
 	done := make(chan struct{})
 	t.Cleanup(func() { finishStream(t, writer, done) })
 	go func() {
 		defer close(done)
-		application.handler.ServeHTTP(writer, request)
+		f.handler.ServeHTTP(writer, request)
 	}()
 	select {
 	case <-writer.firstWrite:
@@ -133,6 +128,10 @@ func startStream(t *testing.T, application *integrationTestApplication, user *in
 		t.Fatal("the server never started writing audio")
 	}
 	return writer, done
+}
+
+func directStreamPath(trackID string) string {
+	return "/rest/stream?" + streamParams(trackID, "format", "raw").Encode()
 }
 
 func finishStream(t *testing.T, writer *blockingResponseWriter, done <-chan struct{}) {
@@ -147,16 +146,14 @@ func finishStream(t *testing.T, writer *blockingResponseWriter, done <-chan stru
 
 const streamFileSize = 1 << 20
 
-func TestPostgreSQLPlaybackStreamIsAbortedOnShutdown(t *testing.T) {
-	logs := &lockedBuffer{}
-	application := newIntegrationTestApplicationWithLogger(t, slog.New(slog.NewJSONHandler(logs, nil)))
-	library := createPlaybackLibrary(t, application)
+// 停机后进行中的原文件直放在下一次读取时结束：已发出的是原文件前缀，不追加错误正文。
+func TestPostgreSQLSubsonicDirectStreamIsCutOnShutdown(t *testing.T) {
+	f := newSubsonicStreamFixture(t)
 	content := flacBytes(streamFileSize)
-	trackID := library.addTrack(t, application, playbackTrackSpec{relative: "long.flac", content: content})
-	user := application.createUser(t, "user")
+	trackID := f.track(t, playbackTrackSpec{relative: "long.flac", content: content}, 600)
 
-	writer, done := startStream(t, application, &user, trackID, context.Background())
-	application.shutdown()
+	writer, done := startStream(t, f, trackID, context.Background())
+	f.shutdown()
 	finishStream(t, writer, done)
 
 	if written := writer.bytesWritten(); written == 0 || written >= streamFileSize {
@@ -165,105 +162,39 @@ func TestPostgreSQLPlaybackStreamIsAbortedOnShutdown(t *testing.T) {
 	if writer.status != http.StatusOK || !bytes.Equal(writer.body.Bytes(), content[:writer.bytesWritten()]) {
 		t.Fatalf("shutdown changed the established response or appended a non-audio body: HTTP %d", writer.status)
 	}
-	requireShutdownEvent(t, logs, trackID)
-	for _, secret := range []string{application.allowedRoot, "playback-library", "long.flac", user.token} {
-		if strings.Contains(logs.String(), secret) {
-			t.Fatalf("logs leak %q: %s", secret, logs.String())
-		}
-	}
 }
 
-func requireShutdownEvent(t *testing.T, logs *lockedBuffer, trackID string) {
-	t.Helper()
-	aborted := logEvents(t, logs, "playback.stream.aborted")
-	if len(aborted) != 1 {
-		t.Fatalf("playback.stream.aborted events = %d, want 1: %s", len(aborted), logs.String())
-	}
-	event := aborted[0]
-	if event["reason"] != "shutdown" || event["track_id"] != trackID || event["level"] != "INFO" {
-		t.Fatalf("abort event = %v, want shutdown, track %s, INFO", event, trackID)
-	}
-	if request, _ := event["request_id"].(string); request == "" {
-		t.Fatalf("abort event has no request_id: %v", event)
-	}
-}
+func TestPostgreSQLSubsonicDirectStreamCompletesWithoutShutdown(t *testing.T) {
+	f := newSubsonicStreamFixture(t)
+	trackID := f.track(t, playbackTrackSpec{relative: "long.flac", content: flacBytes(streamFileSize)}, 600)
 
-func TestPostgreSQLPlaybackStreamCompletesWithoutShutdown(t *testing.T) {
-	logs := &lockedBuffer{}
-	application := newIntegrationTestApplicationWithLogger(t, slog.New(slog.NewJSONHandler(logs, nil)))
-	library := createPlaybackLibrary(t, application)
-	trackID := library.addTrack(t, application, playbackTrackSpec{relative: "long.flac", content: flacBytes(streamFileSize)})
-	user := application.createUser(t, "user")
-
-	writer, done := startStream(t, application, &user, trackID, context.Background())
+	writer, done := startStream(t, f, trackID, context.Background())
 	finishStream(t, writer, done)
 
 	if written := writer.bytesWritten(); written != streamFileSize {
 		t.Fatalf("delivered %d of %d bytes without shutdown", written, streamFileSize)
 	}
-	if aborted := logEvents(t, logs, "playback.stream.aborted"); len(aborted) != 0 {
-		t.Fatalf("unexpected abort events: %v", aborted)
-	}
 }
 
-func TestPostgreSQLPlaybackStreamDoesNotLogAClientDisconnectAsAServerAbort(t *testing.T) {
-	for _, shutdown := range []bool{false, true} {
-		name := "client disconnect"
-		if shutdown {
-			name = "client disconnect before shutdown"
-		}
-		t.Run(name, func(t *testing.T) {
-			logs := &lockedBuffer{}
-			application := newIntegrationTestApplicationWithLogger(t, slog.New(slog.NewJSONHandler(logs, nil)))
-			library := createPlaybackLibrary(t, application)
-			trackID := library.addTrack(t, application, playbackTrackSpec{relative: "long.flac", content: flacBytes(streamFileSize)})
-			user := application.createUser(t, "user")
-
-			requestContext, disconnect := context.WithCancel(context.Background())
-			defer disconnect()
-			writer, done := startStream(t, application, &user, trackID, requestContext)
-			disconnect()
-			if shutdown {
-				application.shutdown()
-			}
-			finishStream(t, writer, done)
-
-			if written := writer.bytesWritten(); written == 0 || written >= streamFileSize {
-				t.Fatalf("delivered %d bytes; want an established stream cut before completion", written)
-			}
-			if aborted := logEvents(t, logs, "playback.stream.aborted"); len(aborted) != 0 {
-				t.Fatalf("a client disconnect was logged as a server abort: %v", aborted)
-			}
-		})
-	}
-}
-
-// 真实连接不依赖网络缓冲大小：第一块响应已刷新时服务端仍挂起，停机后放行，客户端必须收到提前结束而非 JSON。
-func TestPostgreSQLPlaybackRealConnectionIsClosedOnShutdown(t *testing.T) {
-	logs := &lockedBuffer{}
-	application := newIntegrationTestApplicationWithLogger(t, slog.New(slog.NewJSONHandler(logs, nil)))
-	library := createPlaybackLibrary(t, application)
+// 真实连接不依赖网络缓冲大小：第一块响应已刷新时服务端仍挂起，停机后放行，客户端必须收到提前结束，
+// 而且不用等到停机期限才断开。
+func TestPostgreSQLSubsonicDirectRealConnectionIsClosedOnShutdown(t *testing.T) {
+	f := newSubsonicStreamFixture(t)
 	content := flacBytes(streamFileSize)
-	trackID := library.addTrack(t, application, playbackTrackSpec{relative: "long.flac", content: content})
-	user := application.createUser(t, "user")
+	trackID := f.track(t, playbackTrackSpec{relative: "long.flac", content: content}, 600)
 	writer := newBlockingResponseWriter(context.Background())
 	done := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		defer close(done)
 		writer.forward = responseWriter
 		writer.ctx = request.Context()
-		application.handler.ServeHTTP(writer, request)
+		f.handler.ServeHTTP(writer, request)
 	}))
 	t.Cleanup(server.Close)
 	t.Cleanup(writer.unblock)
 
-	request, err := http.NewRequest(http.MethodGet, server.URL+audioPath(trackID), nil)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	request.AddCookie(&http.Cookie{Name: identity.SessionCookieName, Value: user.token})
 	client := &http.Client{Timeout: 10 * time.Second}
-	response, err := client.Do(request)
+	response, err := client.Get(server.URL + directStreamPath(trackID))
 	if err != nil {
 		t.Fatalf("request audio: %v", err)
 	}
@@ -276,8 +207,9 @@ func TestPostgreSQLPlaybackRealConnectionIsClosedOnShutdown(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the established response did not reach the write barrier")
 	}
-	application.shutdown()
+	f.shutdown()
 	writer.unblock()
+	started := time.Now()
 	got, err := io.ReadAll(response.Body)
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("reading after shutdown = %d bytes, %v; want unexpected EOF", len(got), err)
@@ -285,6 +217,8 @@ func TestPostgreSQLPlaybackRealConnectionIsClosedOnShutdown(t *testing.T) {
 	if len(got) == 0 || len(got) >= len(content) || !bytes.Equal(got, content[:len(got)]) {
 		t.Fatalf("received %d bytes; want only an incomplete audio prefix", len(got))
 	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("the stream ended %v after shutdown", elapsed)
+	}
 	finishStream(t, writer, done)
-	requireShutdownEvent(t, logs, trackID)
 }

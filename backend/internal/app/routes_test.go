@@ -74,7 +74,6 @@ func TestRoutesResolveToRegisteredPatterns(t *testing.T) {
 		{http.MethodGet, "/api/v1/release-groups", "GET /api/v1/release-groups"},
 		{http.MethodGet, "/api/v1/release-groups/" + id, "GET /api/v1/release-groups/{id}"},
 		{http.MethodGet, "/api/v1/artworks/" + id, "GET /api/v1/artworks/{id}"},
-		{http.MethodPost, "/api/v1/me/plays", "POST /api/v1/me/plays"},
 		{http.MethodGet, "/api/v1/me/plays/recent-releases", "GET /api/v1/me/plays/recent-releases"},
 		{http.MethodDelete, "/api/v1/me/plays", "DELETE /api/v1/me/plays"},
 		{http.MethodGet, "/api/v1/me/plays/tracks", "GET /api/v1/me/plays/tracks"},
@@ -122,6 +121,28 @@ func TestRoutesResolveToRegisteredPatterns(t *testing.T) {
 		}
 		if pattern != route.pattern {
 			t.Errorf("%s %s resolved to %q, want %q", route.method, route.path, pattern, route.pattern)
+		}
+	}
+}
+
+// 已删除的旧直出与计次上报接口：曲目路径落入 /api 兜底得到 404，/me/plays 只剩 DELETE，POST 得到 405。
+func TestRemovedDirectDeliveryRoutesAreRejected(t *testing.T) {
+	application := New(t.Context(), config.Server{}, nil, testFrontend(), nil)
+	const id = "01234567-89ab-cdef-0123-456789abcdef"
+	for _, route := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/api/v1/tracks/" + id + "/playback", http.StatusNotFound},
+		{http.MethodGet, "/api/v1/tracks/" + id + "/audio", http.StatusNotFound},
+		{http.MethodHead, "/api/v1/tracks/" + id + "/audio", http.StatusNotFound},
+		{http.MethodPost, "/api/v1/me/plays", http.StatusMethodNotAllowed},
+	} {
+		request := httptest.NewRequest(route.method, route.path, nil)
+		response := httptest.NewRecorder()
+		application.mux.ServeHTTP(response, request)
+		if response.Code != route.status {
+			t.Errorf("%s %s = HTTP %d，期望 %d", route.method, route.path, response.Code, route.status)
 		}
 	}
 }

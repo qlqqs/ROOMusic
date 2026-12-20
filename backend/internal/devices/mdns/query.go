@@ -156,12 +156,8 @@ func (w *browseWorker) stop() {
 	<-w.done
 }
 
-// Lookup 仅返回指定 IP 应答且 A 记录与之相符的服务。
-func Lookup(ctx context.Context, service string, ip netip.Addr) (Entry, error) {
-	return LookupMatch(ctx, service, ip, func(Entry) bool { return true })
-}
-
-// LookupMatch 在同一主机代理多个服务实例时，只返回调用方要复探的实例。
+// LookupMatch 只返回指定 IP 应答、A 记录与之相符且 accept 接受的服务；
+// 同一主机代理多个服务实例时，调用方据此只取要复探的实例。
 func LookupMatch(ctx context.Context, service string, ip netip.Addr, accept func(Entry) bool) (Entry, error) {
 	if !lan.IsLANAddress(ip) {
 		return Entry{}, errors.New("mDNS 目标必须是局域网 IPv4 地址")

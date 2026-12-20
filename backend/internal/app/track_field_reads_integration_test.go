@@ -36,7 +36,7 @@ func TestPostgreSQLTrackFieldReads(t *testing.T) {
 	personalOK(t, favorite, 200)
 	created := app.request(t, http.MethodPost, playlistsURL, map[string]any{"name": "合成歌单", "track_ids": []string{track}}, user, idempotencyHeader(uuid.New()))
 	playlist := personalState(t, personalOK(t, created, 201)).ID
-	requirePlayRecorded(t, postPlay(t, app, user, uuid.New(), track, 150.0))
+	recordPlay(t, app, user, uuid.New(), track, 150.0)
 
 	zoneService := zones.NewService(app.database, zones.Options{Renderer: zonestest.NewRenderer(zonestest.Options{})})
 	t.Cleanup(zoneService.Close)

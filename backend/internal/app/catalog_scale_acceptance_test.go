@@ -294,7 +294,7 @@ func (r *scaleReport) recordCheck(name string, pass bool, detail string) {
 	r.Pass = r.Complete && r.FirstError == "" && len(r.AcceptanceFailures) == 0
 }
 func scaleRequiredChecks(queryCount int) []string {
-	checks := []string{"backfill", "catp", "m3", "scans", "audio", "online_search", "fixture", "page_100", "queue_album", "queue_random"}
+	checks := []string{"backfill", "catp", "m3", "scans", "online_search", "fixture", "page_100", "queue_album", "queue_random"}
 	for i := 0; i < queryCount; i++ {
 		for _, kind := range []string{"suggestions", "results", "explain"} {
 			checks = append(checks, fmt.Sprintf("search_%02d_%s", i+1, kind))

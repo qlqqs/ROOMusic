@@ -153,6 +153,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 - `id` 按前缀找资源：`al-` 专辑封面；`ar-` 艺人图，没有时回退到该艺人一张专辑的封面；`pl-` 本人歌单第一张有封面的组。找不到 → 70，客户端显示自己的占位图。
 - `size` 归到五档：0（原图，不缩放）、64、128、256、512、1024（大于 512 一律 1024）。
 - 缩放用 `golang.org/x/image/draw` 的 CatmullRom。输出 JPEG（质量 85），原图是带透明的 PNG 时输出 PNG。能读 JPEG、PNG、GIF、WebP。
+- 解码与缩放走 `platform/imagefit.Decode`：原图像素总数超过 4096×4096 时直接失败，不解码；全进程同一时刻只解码一张（名额 1，与资料库缩略图、封面校验与外部封面预览共用），等待名额时请求取消立即返回。单次峰值按最坏格式约 450 MiB，见该包注释的核算。
 - 缓存在 `<数据目录>/cache/subsonic-art/<资源ID>-<档位>.jpg|png`，先写临时文件再改名；同一键并发只缩放一次（singleflight）。资源 ID 由内容寻址，内容变了键就变，缓存不需要失效。
 - 响应头：`ETag` 是 `<资源ID>-<档位>`，命中 `If-None-Match` 返回 304；`Cache-Control: private, max-age=31536000, immutable`。
 
@@ -204,7 +205,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | 情况 | 输出 |
 | --- | --- |
 | `format=raw` | 原文件（`playback.OpenSource`）；CUE 分轨用关闭全部处理的设置渲染成 FLAC |
-| 直发：设备没有任何处理（`render.HasProcessing` 为假）、源是 FLAC/MP3/AAC(M4A)/Ogg Vorbis/Opus/WAV 且不是 CUE、没有 `timeOffset`、`format` 为空或与源相同、`maxBitRate` 为空或不低于源码率 | 原文件，`http.ServeContent`：支持 Range，强 ETag 用内容指纹 |
+| 直发：设备没有任何处理（`render.HasProcessing` 为假）、源是 FLAC/MP3/AAC(M4A)/Ogg Vorbis/Opus/WAV 且不是 CUE、没有 `timeOffset`、`format` 为空或与源相同、`maxBitRate` 为空或不低于源码率 | 原文件，`http.ServeContent`：支持 Range，强 ETag 用内容指纹；读取经 `playback.LifecycleReader`，应用停机后不再交付字节，HTTP 关停不必等满期限 |
 | 其余 | `RenderTrack`：`format` 取 `mp3`/`opus`/`aac`/`flac`；没给时有 `maxBitRate` 或设备音质为有损用 Opus，否则 FLAC。`timeOffset` 秒数作起点。响应带实际 MIME、`Accept-Ranges: none`，先刷出响应头再分块写出 |
 
 - `download`：始终原文件；CUE 分轨同 `format=raw`。
