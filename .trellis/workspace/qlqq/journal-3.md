@@ -878,3 +878,49 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 148: 介绍与简介按语言各存一份
+<!-- trellis-session: v=2 fp=a829459050983528 -->
+
+**Date**: 2026-12-20
+**Task**: 介绍与简介按语言各存一份
+**Branch**: `qlqqs/bilingual-descriptions`
+
+### Summary
+
+介绍与简介按中英文各存一份（迁移 0191），界面按用户语言显示、缺时回退另一种；模型补全补写开启整理账号语言的那份；管理员编辑框可切换中英文。合入 main（9f74a916），含此前未推送的 c99dc347。
+
+### Main Changes
+
+- 四张表按对象加语言存介绍与简介；显示先按用户语言再按来源排名，缺时回退另一种语言
+- 程序补全按语言各取首个命中；模型补全按开启整理账号的语言补写，证据带 lang 与已有介绍，提示词同步改写
+- 编辑框加中文/English 切换：按语言精确读取并预取、分语言草稿、未保存提示、保存时锁定；标记错误必须带语言，不兼容旧请求
+- 回滚迁移每张表每个对象留一行：手动留中文，外部留排名最高的，平手取中文
+- 规范 artist-guidelines、curation-contracts 与中英 README 同步；另含 c99dc347（模型补全引用核对拉丁字母名字按词比对、搁置项重开清零单项用量）
+- 合并上游 Go 1.26.12 时解决 inbox 四个报告样本冲突：迁移号与 Go 版本在同一行，两边都保留
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c99dc347` | fix(curation): 模型补全引用核对拉丁字母名字按词比对，搁置项重开清零单项用量 |
+| `74b948c4` | feat(curation): 介绍与简介按语言各存一份，编辑框可切换中英文 |
+| `5877b656` | test(curation): 双语介绍的前后端用例，补录接口样本 |
+| `7c55e7c5` | test(curation): 收件箱报告与备份预览样本的迁移号随 0191 更新 |
+| `9f74a916` | Merge branch 'qlqqs/bilingual-descriptions': 介绍与简介按语言各存一份，编辑时可切换中英文 |
+
+### Testing
+
+- [OK] 分支远程 CI：7c55e7c5 全部通过；合并 main 后 4ee783af 首轮第 6 片 AirPlay 共同首包偶发失败，rerun --failed 后 18 个作业全部通过
+- [OK] 子代理定向验证：后端集成用例、迁移 0191 往返、5 个双语接口样本、steward 媒体语言用例、前端 media-text 13 条与接口契约测试
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 下一版更新说明写双语介绍及升级注意：介绍步骤全库重跑一次，旧页面刷新后才能标记错误
+- 部署后核对：Kaelis、Shuyukan 补出中文版且保留英文原文
+- 考虑放宽 TestPostgreSQLAirPlayGroupLeaseAfterPlaylistEnd 的一秒窗口
