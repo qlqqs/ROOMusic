@@ -14,7 +14,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
 	"github.com/qlqq/roomusic/backend/internal/platform/workpool"
-	"golang.org/x/sys/unix"
 )
 
 // scanSlot 是遍历顺序中的一个条目；worker 只填充 audio 的解析结果，其余效果由 apply 执行。
@@ -235,15 +234,12 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 }
 
 func (pipeline *scanPipeline) parseAudio(audio *scanAudio) (parser.AudioObservation, error) {
-	// 媒体文件按规范跟随符号链接；非阻塞打开防止 Stat 之后被换成 FIFO 时卡住 worker，打开后对句柄核对类型。
-	file, err := os.OpenFile(audio.path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	// 媒体文件按规范跟随符号链接。
+	file, err := parser.OpenMediaFile(audio.path)
 	if err != nil {
 		return parser.AudioObservation{}, err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return parser.AudioObservation{}, errors.Join(fs.ErrInvalid, err)
-	}
 	return parser.ParseOpenedAudioFileWithFileIDs(file, pipeline.root.Path, audio.relative, pipeline.cache.fileIDKeys)
 }
 

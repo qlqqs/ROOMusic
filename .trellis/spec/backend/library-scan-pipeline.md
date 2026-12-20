@@ -102,8 +102,9 @@
   staging 必须先按规范化 `cue_parent_relative_path` 与物理 observation 对齐 scope，
   organizer 再仅在同一 candidate 和明确父子关系内消除虚拟/物理重复。不得仅按 sheet
   所在目录、标题或时长模糊去重。扫描前使用解析 symlink 后的 `Stat` 验证媒体节点为
-  regular file，FIFO、设备和逃逸链接不得传给 parser。音频与 CUE 以 `O_NONBLOCK` 打开，再对句柄核对为普通文件，
-  `Stat` 之后被换成 FIFO 也不会卡住扫描。
+  regular file，FIFO、设备和逃逸链接不得传给 parser。音频与 CUE 经 `parser.OpenMediaFile` 以 `O_NONBLOCK` 打开，再对句柄核对为普通文件，
+  `Stat` 之后被换成 FIFO 也不会卡住扫描；普通文件被他人持有租约时非阻塞打开返回 `EWOULDBLOCK`，改为阻塞打开等租约让出，
+  不当作解析失败。
 - parser 默认的 track/disc `1` 必须带 inferred 标记；非合成候选的碟号依次取标签、CUE、`album_title`、
   `folder_structure`、`filename_fallback`、默认 1；合成多碟的介质位置一律按目录，显式标签原证据不覆盖。轨号优先取标签（含 CUE），
   再取经同介质冲突保护的 `filename_fallback`，最后以自然序补最小未占用号（`path_order_fallback`）。CUE sheet 与

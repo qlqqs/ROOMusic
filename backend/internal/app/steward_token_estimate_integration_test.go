@@ -84,8 +84,7 @@ func TestPostgreSQLStewardFirstTurnEstimate(t *testing.T) {
 	request := <-capture
 	estimated, err := provider.RequestTokens(provider.ProtocolOpenAI, endpoint.URL, request)
 	requireCurationOK(t, err)
-	// 用实际首步的提示与工具复测设置接口对空输入的估算。
-	request.PromptCacheKey = ""
+	// 用实际首步的提示与工具复测设置接口对空输入的估算；估算不计会话缓存键。
 	request.Messages[0].Content[0].Text = ""
 	emptyInput, err := provider.RequestTokens(provider.ProtocolOpenAI, endpoint.URL, request)
 	requireCurationOK(t, err)

@@ -890,7 +890,7 @@ Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"
 端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
 （严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
 `provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。
-`RequestTokens` 对编码后的请求体按字符类计数（`countClasses` 与 `classes.tokens()`）：ASCII 字母 0.25、数字 1、每段连续字母数字另加 0.2、ASCII 标点 0.5、空格与换行 0.3、中日韩与其余非 ASCII 各 1；
+`RequestTokens` 先清空 `PromptCacheKey`（缓存键及其带出的消息缓存标记不是模型输入），设置页的首轮估算与运行时同一提示的估算因此一致；再对编码后的请求体按字符类计数（`countClasses` 与 `classes.tokens()`）：ASCII 字母 0.25、数字 1、每段连续字母数字另加 0.2、ASCII 标点 0.5、空格与换行 0.3、中日韩与其余非 ASCII 各 1；
 超过 16 个字符且大小写或字母数字混杂的段按每字符 0.5 计。系数按七个分词器的实测上界校准（夹具 `provider/testdata/token_calibration.json`：p1 ≥ 1.0、总量 ≤ 1.25），所有调用方共用，不分别调整。图片仍按每张 1600。
 
 `provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
