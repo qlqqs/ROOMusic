@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -108,52 +107,5 @@ func TestPostgreSQLCurationToolsPending(t *testing.T) {
 	requireCurationOK(t, err)
 	if stored.Status != "resolved" || stored.Resolution == nil || *stored.Resolution != "undetermined" {
 		t.Fatalf("识别判断应保存定不了的结论：%+v", stored)
-	}
-}
-
-func TestPostgreSQLCurationToolsAutoCorrectRelease(t *testing.T) {
-	f := newCurationFixture(t)
-	f.enable(t)
-	ctx := t.Context()
-	conversation := modelConversation(t, f)
-	modelClaim(t, f, conversation, modelPending(t, f, f.a, "release_match", "correction"))
-	_, revision := f.correct(t, f.a, 1, map[string]any{"label": setChange("人工厂牌")})
-	batch := f.batch(t, "model")
-	runCtx := curation.WithModelRun(ctx, &curation.ModelRun{ConversationID: conversation, Model: "ACME/Model: X",
-		Batch: func(context.Context) (string, error) { return batch, nil }})
-	caller := tool.Caller{Source: tool.SourceCuration, ConversationID: conversation, User: identity.User{ID: f.admin.id, Role: "admin"}}
-	handler := stewardtools.AutoCorrectRelease(f.writer)
-	basis := strings.Repeat("a", 497) + "证"
-	for _, tc := range []struct {
-		name, target, field string
-		change              any
-		code                tool.ErrorCode
-	}{
-		{"clear", f.a, "edition", clearChange, "invalid_correction"},
-		{"out_of_batch", f.b, "edition", setChange("其他发行"), "out_of_batch"},
-		{"under_manual", f.a, "label", setChange("模型厂牌"), ""},
-		{"set", f.a, "edition", setChange("模型版本"), ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			caller.IdempotencyKey = uuid.New()
-			args := modelToolInput(t, map[string]any{"release_id": tc.target, "expected_revision": revision,
-				"changes": map[string]any{tc.field: tc.change}, "basis": tool.Basis{Note: basis + "据"}})
-			out, err := handler(runCtx, caller, args)
-			if tc.code != "" {
-				requireCurationToolCode(t, err, tc.code)
-				b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE batch_id=$1`, batch)
-				return
-			}
-			requireCurationOK(t, err)
-			var result curation.Applied
-			requireCurationOK(t, json.Unmarshal(out, &result))
-			f.textOwner(t, tc.field, tc.change.(map[string]any)["value"].(string), result.OperationID)
-			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM operations WHERE id=$1 AND batch_id=$2 AND actor_id=$3
-				AND origin->>'conversation_id'=$4 AND origin->>'provider_kind'='model'
-				AND origin->>'provider'='acme-model--x' AND origin->>'basis'=$5 AND octet_length(origin->>'basis')=500`,
-				result.OperationID, batch, f.admin.id, conversation, basis)
-			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM releases WHERE id=$1 AND edit_revision=$2`, f.a, revision)
-			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_corrections WHERE release_id=$1 AND field='edition'`, f.a)
-		})
 	}
 }

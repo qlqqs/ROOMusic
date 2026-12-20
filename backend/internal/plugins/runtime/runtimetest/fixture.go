@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ func Build(t testing.TB, dir, moduleDir, source string) []byte {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, strings.TrimSuffix(filepath.Base(source), ".go")+".wasm")
-	cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildmode=c-shared", "-o", path, source)
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-buildmode=c-shared", "-o", path, source)
 	cmd.Dir = moduleDir
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
 	if output, err := cmd.CombinedOutput(); err != nil {

@@ -303,7 +303,7 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, c
 	batch := new(correctionRevertBatch)
 	var after []func()
 	for _, c := range owners {
-		spec, execute, err := r.revertOperation(actor, key, requestID, operations.RevertCandidate{ID: c.id, Type: correctionMode})
+		spec, _, err := r.revertOperation(actor, key, requestID, operations.RevertCandidate{ID: c.id, Type: correctionMode})
 		if err != nil {
 			return out, err
 		}
@@ -311,7 +311,8 @@ func (r *Reverter) RevertCorrections(ctx context.Context, actor, key, release, c
 		if !ok {
 			return out, operations.Conflict("not_revertible", i18n.T("不支持此修正操作。", "This correction action is unsupported."))
 		}
-		execute = operations.RevertExecutor(batchCorrectionOperations{k, batch}, c.id)
+		// 逐条撤销共用一批字段刷新，执行器换成带批次的版本。
+		execute := operations.RevertExecutor(batchCorrectionOperations{k, batch}, c.id)
 		if c.partial {
 			spec.Type = "model_correction_withdrawal"
 			spec.Fingerprint = operations.Fingerprint([]string{spec.Type, c.id, release})

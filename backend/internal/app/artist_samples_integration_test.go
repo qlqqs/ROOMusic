@@ -308,10 +308,6 @@ func (f *artistSamples) publish() {
 		f.t.Fatal(err)
 	}
 }
-func (f *artistSamples) rebuild() {
-	mustExec(f.t, f.app, `UPDATE catalog_projection_state SET target_generation=target_generation+1,build_id=gen_random_uuid(),status='preparing',manifest_sealed=FALSE,catalog_epoch=catalog_epoch+1`)
-	f.publish()
-}
 func (f *artistSamples) call(method, path string, body any, user *integrationTestUser, headers ...map[string]string) *httptest.ResponseRecorder {
 	f.t.Helper()
 	h := map[string]string{"X-Request-ID": sampleRequestID, "Idempotency-Key": uuid.New()}

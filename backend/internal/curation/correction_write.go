@@ -527,8 +527,12 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 			return false, err
 		}
 	}
+	// 核实状态只记在值行上：同一范围同一目标字段的同一值被核实过，整轮替换后仍算已核实。
 	_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_values(directory_key,source_digest,release_id,track_id,field,display_field,before_value,value,sources,operation_id,scan_basis,album_types,unverified,review_basis)
- VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11,nullif($12::text[],ARRAY[$8::text]),$13,$14)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis, albumTypes, reviewBasis != nil, reviewBasis)
+ VALUES($1,$2,$3,nullif($4,'')::uuid,$5,nullif($6,''),$7,$8,$9,$10,$11,nullif($12::text[],ARRAY[$8::text]),
+ $13 AND coalesce((SELECT p.unverified FROM curation_correction_values p WHERE p.directory_key=$1 AND p.release_id=$3
+  AND p.track_id IS NOT DISTINCT FROM nullif($4,'')::uuid AND p.field=$5 AND p.value=$8 AND p.review_basis IS NOT NULL AND p.withdrawn_by IS NULL
+  ORDER BY p.id DESC LIMIT 1),true),$14)`, item.ID, item.Digest, v.release, v.track, v.field, v.display, v.scan, v.value, raw, op, basis, albumTypes, reviewBasis != nil, reviewBasis)
 	return err == nil, err
 }
 

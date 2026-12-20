@@ -772,14 +772,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 				before := strings.TrimSpace(text[:span[0]])
 				if !isPath || slices.ContainsFunc(artists, func(name string) bool {
 					prefix, found := strings.CutSuffix(before, name)
-					if name == "" || !found {
-						return false
-					}
-					if prefix == "" {
-						return true
-					}
-					last, _ := utf8.DecodeLastRuneInString(prefix)
-					return !unicode.IsLetter(last) && !unicode.IsDigit(last)
+					return name != "" && found && boundedAt(before, len(prefix), len(before))
 				}) {
 					derived = true
 					break
@@ -794,7 +787,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 			continue
 		}
 		if fillSubstringField(p.Field) {
-			derived = strings.Contains(metadata.GenreKey(cit.Quote), metadata.GenreKey(p.Value))
+			derived = ContainsBounded(metadata.GenreKey(cit.Quote), metadata.GenreKey(p.Value))
 			break
 		}
 		matches := func(separator *regexp.Regexp) bool {
@@ -856,7 +849,7 @@ func verifyFillField(r FillRelease, f FillFile, p FillField, artists []string, p
 			return fillEquivalent(p.Field, s, p.Value)
 		}
 		if fillSubstringField(p.Field) {
-			return strings.Contains(metadata.GenreKey(s), metadata.GenreKey(p.Value))
+			return ContainsBounded(metadata.GenreKey(s), metadata.GenreKey(p.Value))
 		}
 		return containsValue(s, false, fillArtistSeparator(stored, s))
 	}) {

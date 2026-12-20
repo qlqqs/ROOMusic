@@ -72,7 +72,7 @@ func matchNameValues(e catalog.CurationEvidence, m MatchResult, all bool, featur
 		}
 	}
 	recordings := map[string]sources.Track{}
-	pairs := m.Pairs
+	var pairs []TrackPair
 	if r := m.Release; r != nil {
 		var c comparison
 		c.compareRelease(e, "model", *r)

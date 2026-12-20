@@ -152,7 +152,7 @@ func DescriptionPageMatches(page string, names []string, artists ...string) bool
 	var pageWords map[string]struct{}
 	contains := func(name string) bool {
 		key := textnorm.DescriptionText(name)
-		if key != "" && strings.Contains(content, key) {
+		if ContainsBounded(content, key) {
 			return true
 		}
 		if strings.ContainsFunc(name, func(r rune) bool {

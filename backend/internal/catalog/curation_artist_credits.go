@@ -131,8 +131,3 @@ func RefreshMatchCredits(ctx context.Context, tx *sql.Tx, id string) error {
 	}
 	return artistgraph.Refresh(ctx, tx, []string{id})
 }
-
-// RefreshRoleCredits 在目录写事务内重建角色拆分影响的发行。
-func RefreshRoleCredits(ctx context.Context, tx *sql.Tx, ids []string) error {
-	return artistgraph.Refresh(ctx, tx, ids)
-}

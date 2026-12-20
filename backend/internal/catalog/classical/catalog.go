@@ -41,12 +41,6 @@ func catalogBoth(a, b catalogParser) catalogParser {
 	}
 }
 
-func catalogEither(a, b catalogParser) catalogParser {
-	return func(env *catalogEnv, text []rune) bool {
-		return a(env, text) || b(env, text)
-	}
-}
-
 func catalogSequence(parsers ...catalogParser) catalogParser {
 	return func(env *catalogEnv, text []rune) bool {
 		found := false
@@ -69,8 +63,6 @@ func catalogFirst(parsers ...catalogParser) catalogParser {
 		return false
 	}
 }
-
-func catalogNever(*catalogEnv, []rune) bool { return false }
 
 // ParseCatalogs 按内置解析顺序返回编号；串首不匹配，每个体系只留首条。
 func ParseCatalogs(s string) []CatalogEntry {

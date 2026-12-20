@@ -292,8 +292,11 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 			}
 		}
 		if raiseRequest || raiseOutput {
-			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',attempts=0,last_error=NULL,next_attempt_at=NULL
- WHERE status='shelved' AND (($1 AND last_error='request_budget') OR ($2 AND last_error='output_limit'))`, raiseRequest, raiseOutput); err != nil {
+			// 重做因回复截断放弃的已完成范围重新打上重做标记，旧值继续生效。
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status=CASE WHEN status='shelved' THEN 'waiting' ELSE status END,
+ redo_requested_at=CASE WHEN status='done' THEN now() ELSE redo_requested_at END,attempts=0,last_error=NULL,next_attempt_at=NULL
+ WHERE run_id IS NULL AND ((status='shelved' AND (($1 AND last_error='request_budget') OR ($2 AND last_error='output_limit')))
+ OR (status='done' AND $2 AND last_error='output_limit'))`, raiseRequest, raiseOutput); err != nil {
 				return Settings{}, err
 			}
 		}

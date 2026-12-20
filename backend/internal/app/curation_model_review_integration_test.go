@@ -29,8 +29,8 @@ func schedulerCorrection(release string, revision int, field string, change any)
 
 func TestPostgreSQLCurationModelResolveMatchProgramChain(t *testing.T) {
 	f, clock := newJudgeProgramFixture(t, nil)
-	release, _, item := f.matchFixture(t)
-	item = judgeFixtureItem(t, f, release, program.Candidate{ExternalID: f.remote.ID, Method: "tag_id"})
+	release, _, _ := f.matchFixture(t)
+	item := judgeFixtureItem(t, f, release, program.Candidate{ExternalID: f.remote.ID, Method: "tag_id"})
 	judgeFixtureAnswer(t, f, item, curation.JudgeAnswer{SelectedID: f.remote.ID})
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND needs_work AND result->'judge'->>'item_id'=$2`, release, item.ID)
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND evidence->'judge'->>'selected_id'=$2`, item.ID, f.remote.ID)

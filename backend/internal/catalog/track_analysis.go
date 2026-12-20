@@ -318,13 +318,6 @@ func sameAnalysisSnapshot(trackFingerprint, analysisFingerprint sql.NullString, 
 		trackCueEnd.Valid == analysisCueEnd.Valid && (!trackCueEnd.Valid || trackCueEnd.Int32 == analysisCueEnd.Int32)
 }
 
-func nullFloatPointer(value sql.NullFloat64) *float64 {
-	if !value.Valid {
-		return nil
-	}
-	return &value.Float64
-}
-
 func nullInt32Pointer(value sql.NullInt32) *int32 {
 	if !value.Valid {
 		return nil
