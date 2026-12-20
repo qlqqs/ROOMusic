@@ -1,7 +1,0 @@
-{"file": ".trellis/tasks/12-20-scan-fixes/prd.md", "reason": "父任务：范围与决定清单"}
-{"file": ".trellis/tasks/12-20-scan-fixes/agent-guide.md", "reason": "子代理通用约定、验证命令与报告格式"}
-{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
-{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "部署环境合同（入口、能力、飞牛、健康检查）"}
-{"file": "docs/development-environment.md", "reason": "开发与测试环境说明"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断与健康检查"}
