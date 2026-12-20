@@ -1,8 +1,0 @@
-{"file": ".trellis/tasks/12-20-scan-fixes/prd.md", "reason": "父任务：范围与决定清单"}
-{"file": ".trellis/tasks/12-20-scan-fixes/agent-guide.md", "reason": "子代理通用约定、验证命令与报告格式"}
-{"file": ".trellis/spec/backend/index.md", "reason": "后端规范索引"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端质量要求"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理链合同；只读待核实、片段核对、修正范围相关章节"}
-{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "重做合同（L8 依据第 22 行附近）"}
-{"file": "docs/architecture/adr/0010-model-correction-program-curation.md", "reason": "ADR 0010：核对不过标待核实交管家"}
-{"file": ".trellis/spec/backend/steward-runtime-contracts.md", "reason": "管家运行合同（可撤销性描述在 290-294 行附近）"}
