@@ -953,6 +953,22 @@ describe("模型判断（E2）", () => {
         unread: false,
         updated_at: "2026-01-05T08:10:00Z",
       },
+      {
+        created_at: "2026-01-05T07:00:00Z",
+        id: "00000000-0000-4000-9000-000000000098",
+        item_counts: {},
+        kind: "diagnosis",
+        last_read_at: null,
+        last_run_finished_at: null,
+        mode: "assistant",
+        model: "",
+        pending_item_count: 0,
+        run_status: "idle",
+        status: "idle",
+        title: "问题调查",
+        unread: false,
+        updated_at: "2026-01-05T07:10:00Z",
+      },
     ];
     renderApp({ path: "/settings/background" });
     const model = await group("模型整理");
@@ -966,6 +982,7 @@ describe("模型判断（E2）", () => {
     expect(meter.getAttribute("aria-valuemax")).toBe("10000000");
     expect(within(model).getByText("搁置项")).toBeTruthy();
     expect((await within(model).findByRole("link", { name: "自动整理 01-05 08:00" })).getAttribute("href")).toBe("/steward/00000000-0000-4000-9000-000000000099");
+    expect(within(model).getByRole("link", { name: "问题调查" }).getAttribute("href")).toBe("/steward/00000000-0000-4000-9000-000000000098");
   });
 
   it("今天分别显示未缓存输入、输出、缓存读取和创建，比例条使用全量输入和输出", async () => {

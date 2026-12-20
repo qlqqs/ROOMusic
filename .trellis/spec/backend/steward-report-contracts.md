@@ -38,7 +38,7 @@ environment 和 undetermined 报告供管理员处理，保留路径、普通网
 
 调查会话保存为 `kind=diagnosis,mode=assistant`。后台运行使用 steward 模式与独立工具注册表，按 `ScopeRead` 自动纳入已注册的只读工具，另外放行 `file_issue_report`。个人范围的 `call_api` 可转发写入，单有 `ReadOnly` 标记无法进入后台注册表；逐次调用仍检查角色和可用性。调查提示词位于 `backend/internal/app/diagnosis-prompt.md`，由 app 嵌入。后台调查与 diagnosis 会话的互动续聊共用这份系统提示词后缀。后台启动时将触发日志 JSON 放在首条用户消息中，续聊沿用会话历史。
 
-管理员从后台会话列表打开调查后，经原消息接口续聊。前台运行使用发消息者的凭据、模型设置、权限与实时运行名额，按会话当前模式生成方案。调查消息正文里的 actor_id 记录发起者，可与同条助手消息的用量对应。互动运行不占后台调查名额，不计入整理日账。
+`GET /api/v1/admin/curation/conversations` 对启用的管理员同时列出本人的 `kind=curation` 会话和全部 `kind=diagnosis` 调查会话。列表每条都带 `item_counts`，调查会话没有领取的待定项，固定为 `{}`；`mode` 取会话当前模式。普通聊天列表不带 `item_counts`。管理员从后台会话列表打开调查后，经原消息接口续聊。前台运行使用发消息者的凭据、模型设置、权限与实时运行名额，按会话当前模式生成方案。调查消息正文里的 actor_id 记录发起者，可与同条助手消息的用量对应。互动运行不占后台调查名额，不计入整理日账。
 
 ## 管理接口
 

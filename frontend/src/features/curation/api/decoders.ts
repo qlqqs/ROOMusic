@@ -1,6 +1,7 @@
 import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
 import { handledByDecoder } from "../../governance/api/decoders";
+import { stewardModes } from "../../steward/api/decoders";
 import { PLUGIN_CAPABILITIES } from "./plugins";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
@@ -750,16 +751,17 @@ const exceptionPageDecoder = d.object({
 const exceptionAcceptedDecoder = d.object({ exception: exceptionDecoder, operation_ids: d.array(d.uuid(), { max: 16 }) });
 const exceptionDeclinedDecoder = d.object({ exception: exceptionDecoder });
 
-// 自动整理的会话（M7 D）：归当前管理员、模式固定 steward；打开、接回与续聊用管家的会话接口。item_counts 是这个会话领取过的待定项按状态的数目（没有的状态不出现）。
+// 后台会话（M7 D）：自动整理会话归当前管理员、模式固定 steward；问题调查会话（diagnosis）由管理员共享，模式可改。
+// 打开、接回与续聊用管家的会话接口。item_counts 是这个会话领取过的待定项按状态的数目（没有的状态不出现，调查会话为空对象）。
 const itemCount = () => d.optional(count());
 const curationConversationDecoder = d.object({
   created_at: d.timestamp(),
   id: d.uuid(),
   item_counts: d.object({ in_progress: itemCount(), resolved: itemCount(), shelved: itemCount(), waiting_human: itemCount(), waiting_model: itemCount() }),
-  kind: d.literal("curation"),
+  kind: d.oneOf(["curation", "diagnosis"] as const),
   last_read_at: d.nullable(d.timestamp()),
   last_run_finished_at: d.nullable(d.timestamp()),
-  mode: d.literal("steward"),
+  mode: d.oneOf(stewardModes),
   model: d.string(),
   pending_item_count: count(),
   run_status: d.oneOf(["idle", "running", "awaiting_confirmation"] as const),
