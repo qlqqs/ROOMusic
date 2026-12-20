@@ -252,7 +252,7 @@ the backend journal.
 
 ## 播放与个人状态的阶段边界
 
-播放区客户端（zone store、事件流、输出端、设备身份与控制目标、旧 sessionStorage 队列的一次性导入、旧偏好只作登记初值）、播放设置、服务端计次与最近播放、M5 ① 播放历史与 M5 ④ 全局搜索的查询键、URL 与目录状态见[播放与个人状态](./playback-and-personal-state.md)。
+播放区客户端（zone store、事件流、输出端、设备身份与控制目标、旧偏好只作登记初值）、播放设置、服务端计次与最近播放、M5 ① 播放历史与 M5 ④ 全局搜索的查询键、URL 与目录状态见[播放与个人状态](./playback-and-personal-state.md)。
 
 See [Hook Guidelines](./hook-guidelines.md),
 [Cross-Layer Thinking](../guides/cross-layer-thinking-guide.md), and the

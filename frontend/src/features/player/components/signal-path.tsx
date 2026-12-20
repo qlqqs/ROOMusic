@@ -73,7 +73,7 @@ function stepParts(step: SignalStep): { label: string; value: string } {
     case "leveling":
       return { label: m.leveling, value: gainLabel(step.params.gainDb) };
     case "headroom":
-      return { label: "Headroom", value: gainLabel(step.params.gainDb) };
+      return { label: m.headroom, value: gainLabel(step.params.gainDb) };
     case "dither":
       return { label: m.dither, value: `${step.params.kind.toUpperCase()} ${step.params.bits} bit` };
     case "encode":

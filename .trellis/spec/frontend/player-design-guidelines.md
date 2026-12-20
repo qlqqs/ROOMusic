@@ -113,7 +113,7 @@ Esc、关闭图标或点外面（`ModalDialog` 的 `closeOnBackdrop`）关闭，
 | --- | --- |
 | `source`、无损 `encode` | “编码 采样率 位深”，如 `FLAC 44.1 kHz 16 bit`；没有位深时省略 |
 | `convert` / `downmix` | `采样率 44.1 kHz → 48 kHz` / `声道 6 → 2` |
-| `leveling` / `headroom` | `电平化 −3.2 dB` / `Headroom −3.0 dB`（一位小数，负号用 `−`，正值带 `+`，0 写 `0.0 dB`） |
+| `leveling` / `headroom` | `电平化 −3.2 dB` / `电平余量 −3.0 dB`（步骤名与设置页开关同一词条，英文界面为 `Headroom`；一位小数，负号用 `−`，正值带 `+`，0 写 `0.0 dB`） |
 | `dither` | `TPDF 抖动 24 bit` |
 | 有损 `encode` | `Opus 128 kbps`、`AAC 256 kbps` |
 
@@ -123,8 +123,8 @@ Esc、关闭图标或点外面（`ModalDialog` 的 `closeOnBackdrop`）关闭，
 - 没有任何解释句；不把“无损”提升为系统输出或 DAC 的 Bit-perfect 保证。
 
 **设置 › 播放**（`PlaybackSettingsForm`，标题旁 `PlaybackSettingsDevice` 显示正在控制的设备名）：音量均衡（关 / 自动 / 按曲目 / 按专辑）、无缝播放开关、交叉渐变开关、
-渐变时长（3 / 5 / 8 / 12 秒，交叉渐变关时禁用）、音质（无损 / 省流量）、Headroom 开关、增益滑块、削波指示开关。
-- 增益滑块：−30…0 dB、步进 0.1，旁边的 `output` 显示当前值，Headroom 关时禁用。拖动只改本地显示，松手、按键抬起或失焦时才发出，同一个值只发一次；服务端的值变了就跟上服务端。
+渐变时长（3 / 5 / 8 / 12 秒，交叉渐变关时禁用）、音质（无损 / 省流量）、电平余量开关（英文界面为 Headroom）、增益滑块、削波指示开关。
+- 增益滑块：−30…0 dB、步进 0.1，旁边的 `output` 显示当前值，电平余量关时整行不出现（从属项规则）。拖动只改本地显示，松手、按键抬起或失焦时才发出，同一个值只发一次；服务端的值变了就跟上服务端。
 - 设置作用于正在控制的那台设备的播放区；还没读到播放区时全部禁用。不写说明句。
 - 第三方客户端设备（`kind: "subsonic"`）：快照里单列在 `PlayerSnapshot.clients`，不进 `devices`（播放设备列表、点唱机选项都不列它）。有这类设备时，页面顶部多一行“设置的设备”下拉（`PlaybackSettingsTarget`，选择写进地址 `?device=<设备 ID>`），选中后表单经 `SettingsTargetProvider` / `useSettingsTarget()` 改它的播放区（`PlayerController.setZoneSettings`），不显示无缝播放与交叉渐变；页首写“最近使用于…”，行尾有删除。均衡编辑与 IR 管理也读写同一个目标。
 

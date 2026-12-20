@@ -67,7 +67,7 @@ it("网络搜索简介在来源弹层列出引用网页", async () => {
   expect(citation.getAttribute("target")).toBe("_blank");
 });
 
-it("管理员原地编辑，Esc 取消，Ctrl+Enter 保存去除首尾空白的简介", async () => {
+it("管理员原地编辑，Esc 确认后放弃草稿，Ctrl+Enter 保存去除首尾空白的简介", async () => {
   const user = userEvent.setup();
   const media = artistMediaControls();
   render(<ArtistBio bio={artistBio} media={media} />);
@@ -78,7 +78,11 @@ it("管理员原地编辑，Esc 取消，Ctrl+Enter 保存去除首尾空白的�
   expect(document.activeElement).toBe(editor);
   await user.clear(editor);
   await user.type(editor, "草稿");
+  // 有未保存的修改时 Esc 先确认（扫描修复 F11），确认放弃后才关闭。
   await user.keyboard("{Escape}");
+  const discard = screen.getByRole("dialog", { name: "放弃未保存的修改？" });
+  expect(screen.getByRole("textbox", { name: "简介" })).toBeTruthy();
+  await user.click(within(discard).getByRole("button", { name: "放弃修改" }));
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.getByText(artistBio.text)).toBeTruthy();
   expect(media.saveBio).not.toHaveBeenCalled();

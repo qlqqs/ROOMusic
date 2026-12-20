@@ -575,7 +575,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const dialog = await screen.findByRole("dialog", { name: "信号路径：增强，削波" });
     expect(within(dialog).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "来源WAV 48 kHz 16 bit",
-      "Headroom−3.1 dB",
+      "电平余量−3.1 dB",
       "抖动TPDF 16 bit",
       "编码WAV 48 kHz 16 bit",
       "输出测试设备",
