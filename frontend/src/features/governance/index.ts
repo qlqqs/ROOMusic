@@ -15,7 +15,7 @@ export { useArtistCommands, type ArtistCommands } from "./hooks/use-artist-comma
 export { governanceKeys } from "./query-keys";
 export type { CurationFilter } from "./hooks/use-operations";
 export { operationOriginLabel, sourceName } from "./change-summary";
-export { revertOperation } from "./api/endpoints";
+export { fetchOperations, revertOperation } from "./api/endpoints";
 export { UndoOperationButton } from "./components/undo-operation-button";
 export { correctionFieldLabels, displayValue, trackFieldLabels } from "./labels";
 export type { CorrectableField } from "./api/decoders";

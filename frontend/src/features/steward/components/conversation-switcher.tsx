@@ -3,7 +3,7 @@ import { type MenuAction, useMenu } from "../../../shared/ui";
 import { requestDockFocus, setDockConversation } from "../dock-store";
 import { useConversations } from "../hooks/use-conversations";
 import { useReviewSnapshot } from "../hooks/use-plans";
-import { useRuns } from "../hooks/use-run";
+import { useRunningConversations } from "../hooks/use-run";
 import { titleOf } from "./conversation-actions";
 import styles from "./panel.module.css";
 import { groupSessions, isRunningItem, sessionStateOf } from "./session-list";
@@ -21,7 +21,7 @@ const SWITCHER_LIMIT = 8;
 export function ConversationSwitcher({ name, title, currentId, onAll }: { name: string; title: string; currentId: string | null; onAll: () => void }) {
   const m = useMessages(stewardMessages);
   const query = useConversations();
-  const runs = useRuns();
+  const runs = useRunningConversations();
   const reviews = useReviewSnapshot();
   const groups = groupSessions(query.data?.items ?? []);
   let left = SWITCHER_LIMIT;

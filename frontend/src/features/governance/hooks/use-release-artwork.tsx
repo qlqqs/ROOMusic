@@ -52,6 +52,7 @@ export function useReleaseArtworkWrite(releaseId: string, onDone?: () => void) {
     onSuccess: (response, { change }) => {
       key.current = null;
       if (!scope.isCurrent()) return;
+      // 有意整体刷新：封面出现在专辑页、各种列表与 Subsonic 读到的数据里，逐类列键容易漏。
       void queryClient.invalidateQueries();
       toast.show({
         key: `cover:${releaseId}`,

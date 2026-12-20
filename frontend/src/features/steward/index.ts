@@ -17,6 +17,7 @@ export { DOCK_WIDTH_DEFAULT, DOCK_WIDTH_MAX, DOCK_WIDTH_MIN, preferBlankConversa
 export { defaultStewardName, useStewardEntry, useStewardModels } from "./hooks/use-steward-settings";
 export { AgentSettingsLink } from "./components/settings-link";
 export { useStewardActivity, type StewardActivity } from "./hooks/use-steward-activity";
+export { useRefreshAccessTokens } from "./hooks/use-access-tokens";
 export { StewardHostProvider, type StewardDataScope, type StewardHost, type StewardReferenceArt, type StewardReferencePlay } from "./context/host";
 export type { PageKind, StewardPageContext, StewardPlaybackContext } from "./context/context";
 export type { StewardDraftPlaylist } from "./draft/drafts";

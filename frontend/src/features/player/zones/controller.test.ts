@@ -471,7 +471,7 @@ describe("第三方客户端的设备", () => {
       fetchSnapshot: async () => ({ serverTime: Date.now(), devices: [server.device(), client], zones: [server.zone(), clientZone] }),
       sendZoneCommand: async (zoneId, command) => {
         sent.push({ zoneId, command: command.command });
-        return { serverTime: Date.now(), zone: clientZone, queueChange: null, targetZone: null, imported: null };
+        return { serverTime: Date.now(), zone: clientZone, queueChange: null, targetZone: null };
       },
     } } });
     controllers.push(controller);

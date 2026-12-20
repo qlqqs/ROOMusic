@@ -117,7 +117,7 @@ function GroupAction({ group, phase }: { group: QueueGroup; phase: GroupPhase })
   }
 }
 
-function GroupRow({ group, started }: { group: QueueGroup; started: boolean }) {
+function GroupRow({ group, started, locked }: { group: QueueGroup; started: boolean; locked: boolean }) {
   const m = useMessages(libraryMessages);
   const phase = groupPhase(group, started);
   const Icon = group.name === null ? Files : Folder;
@@ -131,9 +131,7 @@ function GroupRow({ group, started }: { group: QueueGroup; started: boolean }) {
         <span className={styles.status}>
           <GroupStatus group={group} phase={phase} />
         </span>
-        <span className={styles.action}>
-          <GroupAction group={group} phase={phase} />
-        </span>
+        <span className={styles.action}>{locked ? <span /> : <GroupAction group={group} phase={phase} />}</span>
       </div>
       {started ? <SkippedFiles group={group} /> : null}
     </li>
@@ -225,7 +223,9 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
   const m = useMessages(libraryMessages);
   const queue = useUploadQueue();
   const run = useCommand();
-  const started = queue.phase !== "selecting";
+  // starting：建批次的请求还没返回，清单锁定、按钮显示提交中。
+  const starting = queue.phase === "starting";
+  const started = queue.phase === "uploading" || queue.phase === "finishing";
   const totalBytes = queue.groups.reduce((sum, group) => sum + groupBytes(group), 0);
   const totalTracks = queue.groups.reduce((sum, group) => sum + trackCount(group), 0);
   const available = target.available_bytes;
@@ -234,11 +234,11 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
 
   return (
     <div className={styles.area}>
-      {started ? null : <DropZone compact={queue.groups.length > 0} />}
+      {queue.phase === "selecting" ? <DropZone compact={queue.groups.length > 0} /> : null}
       {queue.groups.length === 0 ? null : (
         <ul className={styles.list} aria-label={m.uploadList}>
           {queue.groups.map((group) => (
-            <GroupRow key={groupKey(group)} group={group} started={started} />
+            <GroupRow key={groupKey(group)} group={group} started={started} locked={starting} />
           ))}
         </ul>
       )}
@@ -264,8 +264,8 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
             ) : null}
           </span>
           <span className={styles.buttons}>
-            <Button onClick={() => uploadQueue.clear()}>{m.clear}</Button>
-            <Button variant="primary" icon={<Upload size={16} />} disabled={queue.groups.length === 0 || tooBig} onClick={() => void uploadQueue.start()}>
+            <Button disabled={starting} onClick={() => uploadQueue.clear()}>{m.clear}</Button>
+            <Button variant="primary" icon={<Upload size={16} />} busy={starting} disabled={queue.groups.length === 0 || tooBig} onClick={() => void uploadQueue.start()}>
               {m.uploadSummary(totalTracks, formatBytes(totalBytes))}
             </Button>
           </span>

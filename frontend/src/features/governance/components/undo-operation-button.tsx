@@ -22,6 +22,7 @@ export function UndoOperationButton({ operationId, onUndone }: { operationId: st
     setBusy(true);
     try {
       await revertOperation(operationId, newIdempotencyKey());
+      // 有意整体刷新：撤销的可能是任何一种操作，改动的数据散在多个页面，逐类列键容易漏。
       await queryClient.invalidateQueries();
       toast.replace({ tone: "success", message: m.uoDone });
       onUndone?.();

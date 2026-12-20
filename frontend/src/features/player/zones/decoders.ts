@@ -203,10 +203,6 @@ const eventDecoder: d.Decoder<PlayerEvent | null> = (input, path) => {
       const raw = d.object({ entry_id: d.uuid(), reason: failureReasonDecoder })(input, path);
       return { seq, kind: "track_failed", entryId: raw.entry_id, reason: raw.reason };
     }
-    case "queue_restored": {
-      const raw = d.object({ restored: d.integer({ min: 0 }), dropped: d.integer({ min: 0 }) })(input, path);
-      return { seq, kind: "queue_restored", restored: raw.restored, dropped: raw.dropped };
-    }
     case "play_recorded":
       return { seq, kind: "play_recorded", trackId: d.object({ track_id: d.uuid() })(input, path).track_id };
     case "all_failed":
@@ -378,7 +374,7 @@ const zoneQueueDecoder: d.Decoder<ZoneQueue> = (input, path) => {
   return { zoneId: raw.zone_id, queueRevision: raw.queue_revision, entries: raw.entries };
 };
 
-export type CommandResult = { serverTime: number; zone: Zone; queueChange: QueueChange | null; targetZone: Zone | null; imported: boolean | null };
+export type CommandResult = { serverTime: number; zone: Zone; queueChange: QueueChange | null; targetZone: Zone | null };
 export type DeviceResult = { serverTime: number; device: Device };
 export type RegisterResult = { serverTime: number; device: Device; zone: Zone };
 export type ClaimResult = { serverTime: number; sessionId: string; device: Device; zone: Zone };
@@ -392,9 +388,8 @@ const commandResultDecoder: d.Decoder<CommandResult> = (input, path) => {
     zone: zoneDecoder,
     queue_change: d.nullable(queueChangeDecoder),
     target_zone: d.optional(zoneDecoder),
-    imported: d.optional(d.boolean()),
   })(input, path);
-  return { serverTime: raw.server_time, zone: raw.zone, queueChange: raw.queue_change, targetZone: raw.target_zone ?? null, imported: raw.imported ?? null };
+  return { serverTime: raw.server_time, zone: raw.zone, queueChange: raw.queue_change, targetZone: raw.target_zone ?? null };
 };
 
 const deviceResultDecoder: d.Decoder<DeviceResult> = (input, path) => {

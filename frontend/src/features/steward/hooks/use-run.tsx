@@ -2,10 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { type ApiResponse, isHttpFailure } from "../../../shared/api";
 import { ToastAction, useToast } from "../../../shared/ui";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useViewerScope } from "../../auth";
 import { stewardKeys } from "../query-keys";
-import type { ConversationDetailDTO } from "../api/decoders";
+import type { ConversationDetailDTO, MessageDTO } from "../api/decoders";
 import type { StewardRequestContext } from "../context/context";
 import { useStewardHost } from "../context/host";
 import { appendDraft, setDockConversation, setDockOpen } from "../dock-store";
@@ -20,13 +20,17 @@ import { isStewardDisabled, useStewardEntry } from "./use-steward-settings";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
-export function useRunSnapshot(): RunSnapshot {
-  return useSyncExternalStore(subscribeRuns, getRunSnapshot);
+const noRunning: ReadonlySet<string> = new Set();
+
+/** 本页发起、还没结束的运行的会话 ID：只在这个集合变了时重绘，运行里的流式事件不影响会话列表。 */
+export function useRunningConversations(): ReadonlySet<string> {
+  const key = useSyncExternalStore(subscribeRuns, () => [...getRunSnapshot().runs.keys()].join(","));
+  return useMemo(() => (key === "" ? noRunning : new Set(key.split(","))), [key]);
 }
 
-/** 本页发起、还没结束的运行（按会话 ID）。 */
-export function useRuns(): RunSnapshot["runs"] {
-  return useRunSnapshot().runs;
+/** 这个会话接不回来时记下的会话版本（updated_at）；没有记录时是 undefined。 */
+export function useRunDetached(id: string | null): string | undefined {
+  return useSyncExternalStore(subscribeRuns, () => (id === null ? undefined : getRunSnapshot().detached.get(id)));
 }
 
 /** 请求被拒绝是因为管理员关闭了成员使用管家：设置重读后入口随之隐藏、整页显示说明。 */
@@ -180,12 +184,24 @@ export type ThreadView = {
   queued: readonly QueuedInput[];
 };
 
+/** 落库回合的截止序号：有本页的运行、且没有省略事件时，只取运行开始前的消息；否则是 null（全部落库内容）。 */
+const storedCutoffOf = (run: ActiveRun | null): number | null => (run === null || run.view.gap ? null : run.baseSequence);
+
+function storedTurnsOf(messages: readonly MessageDTO[], cutoff: number | null): Turn[] {
+  return turnsFromMessages(cutoff === null ? messages : messages.filter((message) => message.sequence <= cutoff));
+}
+
 export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: RunSnapshot, id: string | null): ThreadView {
   const run = id === null ? null : (snapshot.runs.get(id) ?? null);
+  const stored = storedTurnsOf(detail?.messages ?? [], storedCutoffOf(run));
+  return composeThread(detail, run, id === null ? undefined : snapshot.ends.get(id), stored);
+}
+
+/** stored 是落库的回合（storedTurnsOf），不修改它：完成的回合保持同一引用，对话里它们的回答不重新解析。 */
+function composeThread(detail: ConversationDetailDTO | undefined, run: ActiveRun | null, storedEnd: RunEnd | undefined, stored: readonly Turn[]): ThreadView {
   const messages = detail?.messages ?? [];
   const gap = run?.view.gap === true;
-  const base = run === null || gap ? messages : messages.filter((message) => message.sequence <= run.baseSequence);
-  const turns = turnsFromMessages(base);
+  const turns = [...stored];
   if (run !== null && !gap) {
     const { head: first, rest: accepted } = runSegmentsOf(run.view);
     const last = turns.at(-1);
@@ -209,13 +225,12 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
       turns.push({ key: segment.key ?? "live", userText: segment.userText, items: segment.items, texts: segment.texts, citations: segment.citations, usage: segment.usage, startedAt: null, endedAt: null });
     }
   }
-  const stored = id === null ? undefined : snapshot.ends.get(id);
   const unfinishedPlans = run === null ? unfinishedPlanIdsOf(detail) : new Set<string>();
   const endsWithCurationResult = detail?.kind === "curation" && messages.at(-1)?.role === "tool";
   const canContinue = run === null && detail?.status === "idle" && (unfinishedPlans.size > 0 || (!endsWithCurationResult && isIncomplete(messages)));
   let end: ThreadView["end"] = null;
   if (run === null || run.phase === "settling") {
-    if (stored !== undefined) end = stored;
+    if (storedEnd !== undefined) end = storedEnd;
     else if (canContinue) end = { kind: "incomplete" };
   }
   const live = run !== null && run.phase !== "settling";
@@ -237,6 +252,12 @@ export function threadOf(detail: ConversationDetailDTO | undefined, snapshot: Ru
   };
 }
 
+/** 只订阅这个会话的运行与结束信息：别的会话的流式事件不让对话重绘；落库的回合只在会话详情或运行的起点变了时重建。 */
 export function useThread(id: string | null, detail: ConversationDetailDTO | undefined): ThreadView {
-  return threadOf(detail, useRunSnapshot(), id);
+  const run = useSyncExternalStore(subscribeRuns, () => (id === null ? null : (getRunSnapshot().runs.get(id) ?? null)));
+  const end = useSyncExternalStore(subscribeRuns, () => (id === null ? undefined : getRunSnapshot().ends.get(id)));
+  const messages = detail?.messages;
+  const cutoff = storedCutoffOf(run);
+  const stored = useMemo(() => storedTurnsOf(messages ?? [], cutoff), [messages, cutoff]);
+  return useMemo(() => composeThread(detail, run, end, stored), [detail, run, end, stored]);
 }

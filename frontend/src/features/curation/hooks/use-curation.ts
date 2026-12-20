@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { failureOf, isHttpFailure, type ApiResponse } from "../../../shared/api";
 import { useViewerScope } from "../../auth";
-import { fetchOperations } from "../../governance/api/endpoints";
 import type { CurationProgressDTO, CurationSettingsDTO, CurationSourceDTO, CurationSourcesDTO } from "../api/decoders";
 import {
   clearSuppression,
@@ -20,6 +19,7 @@ import {
   updateCurationSettings,
 } from "../api/endpoints";
 import { curationKeys } from "../query-keys";
+import { fetchOperations } from "../../governance";
 
 /** 总开关、开启者与暂停（管理员）。 */
 export function useCurationSettings() {
@@ -165,7 +165,7 @@ export function useEvidenceCount(provider: string) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: curationKeys.evidenceCount(generation, provider),
-    queryFn: () => fetchOperations({ page: 1, pageSize: 1, provider }),
+    queryFn: ({ signal }) => fetchOperations({ page: 1, pageSize: 1, provider, signal }),
     select: (response) => response.data.pagination.total,
   });
 }

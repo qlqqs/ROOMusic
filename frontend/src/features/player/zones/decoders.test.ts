@@ -288,7 +288,6 @@ describe("播放区公开 DTO 的真实样本", () => {
         pausedAt: null,
         event: { kind: "track_started", seq: 2, entryId: id(1) },
       }),
-      imported: null,
     });
   });
 

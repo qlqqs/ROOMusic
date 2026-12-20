@@ -22,7 +22,6 @@ export function PlayerAnnouncement() {
   if (event?.kind === "transient_failure") message = m.transientFailure;
   if (event?.kind === "no_stream_format") message = m.noStreamFormat;
   if (event?.kind === "autoplay_blocked") message = snapshot.isLocal ? m.autoplayBlocked : m.pressPlayOnDevice;
-  if (event?.kind === "queue_restored") message = m.queueRestored(event.restored, event.dropped);
   const rejection = snapshot.rejection;
   return <VisuallyHidden><span role="status">
     <span key={event?.seq}>{message}</span>

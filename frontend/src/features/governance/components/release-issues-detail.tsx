@@ -221,6 +221,7 @@ const correctionErrors: Readonly<Record<string, string>> = {
   get request_budget() { return messagesFor(governanceMessages).ceRequestBudget; },
   get invalid_batch() { return messagesFor(governanceMessages).ceInvalidBatch; },
   get invalid_row() { return messagesFor(governanceMessages).ceInvalidRow; },
+  get request_rejected() { return messagesFor(governanceMessages).ceRequestRejected; },
 };
 
 export function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<ReleaseIssuesDetailProps, "renderReviewAction" | "renderRecoveryAction">) {

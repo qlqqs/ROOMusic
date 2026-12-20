@@ -1,5 +1,5 @@
 import { Clock3, Undo2 } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useMemo, useRef } from "react";
+import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef } from "react";
 import { useDelayedFlag } from "../../../shared/lib/use-delayed-flag";
 import { Button, Spinner } from "../../../shared/ui";
 import { useStewardHost } from "../context/host";
@@ -62,10 +62,12 @@ export function playbackZoneOf(items: readonly StepItem[]): { zoneId: string | n
  * 一个回合：用户的话（右侧浅底），过程，然后是回答。一段文字之后还有执行过的工具调用时，它是过程里的话（“我查一下”），排进过程；
  * 回答区只留其余的文字。有修改方案时，方案卡片排在提出它的那一步的文字之后，确认之后的回答接在卡片下面。
  * 歌单草稿卡、管家的问题报告卡片与选择题（ask_user）排在这一回合的文字之后，下一回合用户的话就是选择题的回答。最后一行左边是回答引用的来源（C8），右边是本轮用量。
+ * memo：完成的回合属性不变，流式事件只重绘正在生成的回合（Thread 只把用得到的属性交给各回合）。
  */
-function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, drafts, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: (plan: PlacedPlan, turn: Turn) => ReactNode; drafts: ReadonlyMap<string, StewardDraftPlaylist>; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
+const TurnView = memo(function TurnView({ turn, live, last, progress, contextLength, waiting, plans, renderPlan, drafts, answer, busy, onAnswer, dockedQuestion }: { turn: Turn; live: boolean; last: boolean; progress: { step: number; startedAt: string | null } | null; contextLength: number | null; waiting: boolean; plans: readonly PlacedPlan[]; renderPlan: ((plan: PlacedPlan, turn: Turn) => ReactNode) | undefined; drafts: ReadonlyMap<string, StewardDraftPlaylist>; answer: string | null; busy: boolean; onAnswer: ((text: string) => void) | undefined; dockedQuestion: string | null }) {
   const { renderPlaybackCard, renderDraftPlaylist } = useStewardHost();
-  const references = { texts: turn.texts, live };
+  // 引用稳定：完成的回合 texts 不变，Answer 的 memo 才能跳过重新解析。
+  const references = useMemo(() => ({ texts: turn.texts, live }), [turn.texts, live]);
   const playback = last && renderPlaybackCard !== undefined ? playbackZoneOf(turn.items) : null;
   const cut = plans.length === 0 ? turn.texts.length : Math.min(...plans.map((plan) => plan.textsBefore));
   const placed = new Set(plans.flatMap((plan) => plan.entry.plan.items.map((item) => item.call_id)));
@@ -89,7 +91,7 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
       {before.map((text, index) => (
         <Answer key={index} text={text} cursor={index === cursorAt} references={references} />
       ))}
-      {plans.map((plan) => renderPlan(plan, turn))}
+      {renderPlan === undefined ? null : plans.map((plan) => renderPlan(plan, turn))}
       {after.map((text, index) => (
         <Answer key={before.length + index} text={text} cursor={before.length + index === cursorAt} references={references} />
       ))}
@@ -107,7 +109,7 @@ function TurnView({ turn, live, last, progress, contextLength, waiting, plans, r
       </div>
     </>
   );
-}
+});
 
 type ThreadProps = {
   view: ThreadView;
@@ -132,6 +134,7 @@ type ThreadProps = {
 
 const noPlans: readonly PlacedPlan[] = [];
 const noIds: ReadonlySet<string> = new Set();
+const noDrafts: ReadonlyMap<string, StewardDraftPlaylist> = new Map();
 
 /**
  * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、待并入的插话、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
@@ -144,6 +147,11 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
   const last = view.turns.at(-1);
   // 草稿的版本与改动要看整段对话：同一份草稿后面的版本会让前面的卡片收成一行。
   const drafts = useMemo(() => draftIndexOf(view.turns), [view.turns]);
+  const plansByTurn = useMemo(() => {
+    const grouped = new Map<string, PlacedPlan[]>();
+    for (const plan of plans) grouped.set(plan.turnKey, [...(grouped.get(plan.turnKey) ?? []), plan]);
+    return grouped;
+  }, [plans]);
   const contentKey = `${view.turns.length}:${last?.items.length ?? 0}:${last?.items.filter((item) => item.status !== "running").length ?? 0}:${last?.texts.join("").length ?? 0}:${last?.citations.length ?? 0}:${view.end === null ? "" : view.end.kind}:${plans.map((plan) => `${plan.entry.plan.plan_id}:${plan.entry.phase}`).join(",")}:${view.queued.length}`;
   useEffect(() => {
     const element = scroller.current;
@@ -160,30 +168,36 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
     >
       <div className={styles.threadBody} {...PRIVATE_PROPS}>
         {view.turns.length === 0 && view.end === null ? empty : null}
-        {view.turns.map((turn, index) => (
-          <Fragment key={turn.key}>
-            <TurnView
-              turn={turn}
-              live={view.live && index === view.turns.length - 1}
-              last={index === view.turns.length - 1}
-              progress={view.run === null ? null : { step: view.run.view.step, startedAt: view.run.view.startedAt }}
-              contextLength={contextLength}
-              waiting={view.waiting}
-              plans={plans.filter((plan) => plan.turnKey === turn.key)}
-              renderPlan={renderPlan}
-              drafts={drafts}
-              answer={view.turns[index + 1]?.userText ?? null}
-              busy={busy}
-              onAnswer={onAnswer}
-              dockedQuestion={dockedQuestion}
-            />
-            {turn.key === view.compactedAfter ? (
-              <p className={styles.compacted}>
-                <span>{m.summarized}</span>
-              </p>
-            ) : null}
-          </Fragment>
-        ))}
+        {view.turns.map((turn, index) => {
+          const last = index === view.turns.length - 1;
+          const live = view.live && last;
+          const turnPlans = plansByTurn.get(turn.key) ?? noPlans;
+          // 只把这个回合用得到的属性交出去：调用方每次重绘都会新建的函数与整段对话的草稿索引，不让完成的回合跟着重绘。
+          return (
+            <Fragment key={turn.key}>
+              <TurnView
+                turn={turn}
+                live={live}
+                last={last}
+                progress={live && view.run !== null ? { step: view.run.view.step, startedAt: view.run.view.startedAt } : null}
+                contextLength={contextLength}
+                waiting={live && view.waiting}
+                plans={turnPlans}
+                renderPlan={turnPlans.length === 0 ? undefined : renderPlan}
+                drafts={turn.items.some((item) => item.name === "draft_playlist") ? drafts : noDrafts}
+                answer={view.turns[index + 1]?.userText ?? null}
+                busy={busy}
+                onAnswer={turn.items.some((item) => item.name === "ask_user") ? onAnswer : undefined}
+                dockedQuestion={dockedQuestion}
+              />
+              {turn.key === view.compactedAfter ? (
+                <p className={styles.compacted}>
+                  <span>{m.summarized}</span>
+                </p>
+              ) : null}
+            </Fragment>
+          );
+        })}
         {view.queued.map((entry) => (
           <QueuedMessage key={entry.id} entry={entry} pending={withdrawing.has(entry.id)} onWithdraw={onWithdraw} />
         ))}

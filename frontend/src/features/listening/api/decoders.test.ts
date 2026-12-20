@@ -2,27 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decode as d } from "../../../shared/api";
 import { sampleBody } from "../../../test/api-samples";
 import { withValue, without } from "../../../test/mutate";
-import { decodeHistoryQueue, decodeHistoryTracks, decodeTrackPlaysDeleted, decodePlaysCleared, decodeRecentReleases, decodeRecordedPlay } from "./decoders";
-
-describe("decodeRecordedPlay", () => {
-  const recorded = sampleBody("listening/play-recorded");
-
-  it("解码记录响应，保留全部字段", () => {
-    expect(decodeRecordedPlay(recorded)).toEqual(recorded);
-  });
-
-  it.each([
-    ["缺少 id", without(recorded, ["id"])],
-    ["缺少 track_id", without(recorded, ["track_id"])],
-    ["缺少 played_at", without(recorded, ["played_at"])],
-    ["id 不是 UUID", withValue(recorded, ["id"], "play-1")],
-    ["track_id 不是 UUID", withValue(recorded, ["track_id"], 7)],
-    ["played_at 不是 RFC 3339 时间", withValue(recorded, ["played_at"], "yesterday")],
-    ["played_at 不是字符串", withValue(recorded, ["played_at"], 1_700_000_000)],
-  ])("拒绝：%s", (_name, input) => {
-    expect(() => decodeRecordedPlay(input)).toThrow(d.DecodeError);
-  });
-});
+import { decodeHistoryQueue, decodeHistoryTracks, decodeTrackPlaysDeleted, decodePlaysCleared, decodeRecentReleases } from "./decoders";
 
 describe("decodeRecentReleases", () => {
   const recent = sampleBody("listening/recent-releases");

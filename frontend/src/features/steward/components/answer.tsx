@@ -1,3 +1,4 @@
+import { memo } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough/parseOnly";
@@ -61,10 +62,10 @@ const components: Components = {
 
 /**
  * 回答的 Markdown（GFM：表格、列表、删除线、任务列表）。不启用原始 HTML：回答里的 HTML 标签按文字显示；
- * 流式过程中每次增量整段重新解析。cursor 为真时在末尾显示输入光标。
- * references 是这段回答所在回合的全部文字与是否还在生成：有站内引用时，生成完之后一次读取它们，显示成标签与卡片。
+ * 流式过程中正在生成的那段每次增量整段重新解析，其余段落的属性不变就不重绘（memo），已完成的回合不随新事件重新解析。cursor 为真时在末尾显示输入光标。
+ * references 是这段回答所在回合的全部文字与是否还在生成，调用方保持引用稳定：有站内引用时，生成完之后一次读取它们，显示成标签与卡片。
  */
-export function Answer({ text, cursor = false, references }: { text: string; cursor?: boolean; references?: { texts: readonly string[]; live: boolean } }) {
+export const Answer = memo(function Answer({ text, cursor = false, references }: { text: string; cursor?: boolean; references?: { texts: readonly string[]; live: boolean } }) {
   const content = (
     <div className={styles.answer} data-cursor={cursor ? "" : undefined}>
       <Markdown remarkPlugins={remarkPlugins} components={components} urlTransform={urlTransform}>
@@ -78,4 +79,4 @@ export function Answer({ text, cursor = false, references }: { text: string; cur
       {content}
     </AnswerReferences>
   );
-}
+});

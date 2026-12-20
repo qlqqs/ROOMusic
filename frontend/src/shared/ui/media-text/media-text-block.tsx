@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { MAX_MEDIA_TEXT_CHARS, MEDIA_LANGS, type MediaCitationDTO, type MediaLang } from "../../api/media-text";
 import { currentLocale, useMessages } from "../../i18n";
 import { cx } from "../../lib/class-names";
+import { ConfirmDialog } from "../confirm-dialog";
 import { VisuallyHidden } from "../visually-hidden";
 import { CitationRows } from "./citation-rows";
 import { MediaIconButton } from "./media-icon-button";
@@ -67,12 +68,14 @@ const isDirty = (draft: Draft | undefined) => draft !== undefined && draft.text.
  * 编辑框：上方是“中文 / English”，默认是打开时显示的那份的语言。另一种语言在打开时就先读，第一次切过去用它当前的那份预填，
  * 读不到就退回原来的语言并说明。两种语言的草稿各自保留，保存只写当前语言；另一种语言还有没保存的修改时，保存后切过去接着改，不悄悄丢掉。
  * 保存返回之前不能改字、不能切语言：否则这段时间里的修改会随编辑框关闭而丢失。
+ * 任一种语言有没保存的修改时，Esc 与取消按钮都先确认再丢弃；没有修改就直接关闭。
  */
 function Editor({ labels, initial, admin, onClose }: { labels: MediaTextLabels; initial: { lang: MediaLang; text: string }; admin: MediaTextAdmin; onClose: () => void }) {
   const m = useMessages(mediaTextMessages);
   const [lang, setLang] = useState(initial.lang);
   const [drafts, setDrafts] = useState<Drafts>(() => ({ [initial.lang]: { base: initial.text, text: initial.text } }));
   const [failed, setFailed] = useState<MediaLang | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const { load, saving } = admin;
@@ -81,6 +84,10 @@ function Editor({ labels, initial, admin, onClose }: { labels: MediaTextLabels; 
   const text = draft?.text ?? "";
   const length = Array.from(text.trim()).length;
   const valid = loaded && length > 0 && length <= MAX_MEDIA_TEXT_CHARS;
+  const requestClose = () => {
+    if (MEDIA_LANGS.some((value) => isDirty(drafts[value]))) setConfirmingDiscard(true);
+    else onClose();
+  };
 
   // 打开时先读另一种语言，切过去不用等；这次读不到不提示，切过去时再读一次。
   const prefetched = useRef(false);
@@ -175,7 +182,7 @@ function Editor({ labels, initial, admin, onClose }: { labels: MediaTextLabels; 
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
-            onClose();
+            requestClose();
           } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             save();
@@ -192,9 +199,12 @@ function Editor({ labels, initial, admin, onClose }: { labels: MediaTextLabels; 
           </span>
         )}
         <span className={styles.spacer} />
-        <MediaIconButton label={labels.cancel} onClick={onClose} icon={<X size={15} aria-hidden="true" />} />
+        <MediaIconButton label={labels.cancel} onClick={requestClose} icon={<X size={15} aria-hidden="true" />} />
         <MediaIconButton label={saving ? labels.saving : labels.save} tone="accent" onClick={save} icon={<Check size={15} aria-hidden="true" />} />
       </div>
+      <ConfirmDialog open={confirmingDiscard} title={m.discardTitle} confirmLabel={m.discard} tone="danger" onConfirm={onClose} onCancel={() => setConfirmingDiscard(false)}>
+        {m.discardBody}
+      </ConfirmDialog>
     </div>
   );
 }

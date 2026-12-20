@@ -32,7 +32,7 @@ export function useRelaxedMatches(scope: RelaxedScope, page: number) {
 export function useReleaseRelaxedMatch(releaseId: string) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: [...curationKeys.relaxedPage(generation, "all", 1), releaseId],
+    queryKey: curationKeys.relaxedRelease(generation, releaseId),
     queryFn: ({ signal }) => fetchRelaxedMatches("all", 1, RELAXED_PAGE_SIZE, signal, releaseId),
     select: (response) => response.data.items.find((item) => item.release_id === releaseId) ?? null,
     staleTime: 0,

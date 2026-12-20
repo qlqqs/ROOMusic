@@ -11,8 +11,9 @@ import { authMessages } from "../messages";
 
 /**
  * 设置 › 账号里的“修改密码”：按钮与对话框。成功的结果显示在对话框里，当前页面不掉线。
+ * 改密会作废这个账号的 Subsonic 密钥与管家访问令牌：onChanged 由页面给出，重读那些列表（auth 不认识它们）。
  */
-export function ChangePasswordButton() {
+export function ChangePasswordButton({ onChanged }: { onChanged?: () => void }) {
   const m = useMessages(authMessages);
   const { viewer } = useViewerScope();
   const mutation = usePasswordChange();
@@ -33,6 +34,7 @@ export function ChangePasswordButton() {
         username={viewer.username}
         requiresCurrent={viewer.role !== "admin"}
         mutation={mutation}
+        onChanged={onChanged}
         onClose={() => setOpen(false)}
       />
     </>
@@ -46,6 +48,7 @@ type ChangePasswordDialogProps = {
   /** 管理员改自己的密码不需要当前密码，不显示这个字段。 */
   requiresCurrent: boolean;
   mutation: PasswordChangeMutation;
+  onChanged?: (() => void) | undefined;
   onClose: () => void;
 };
 
@@ -53,7 +56,7 @@ type ChangePasswordDialogProps = {
  * 修改密码的对话框：提交中 Esc 与“取消”暂时无效；当前密码不对、新密码不合规显示在字段旁，其余失败留在对话框里。
  * 成功后对话框不关，表单换成结果和“完成”，点“完成”或按 Esc 关闭。
  */
-export function ChangePasswordDialog({ open, username, requiresCurrent, mutation, onClose }: ChangePasswordDialogProps) {
+export function ChangePasswordDialog({ open, username, requiresCurrent, mutation, onChanged, onClose }: ChangePasswordDialogProps) {
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
@@ -64,6 +67,7 @@ export function ChangePasswordDialog({ open, username, requiresCurrent, mutation
         username={username}
         requiresCurrent={requiresCurrent}
         mutation={mutation}
+        onChanged={onChanged}
         onClose={onClose}
       />
     </ModalDialog>
@@ -75,7 +79,17 @@ type ContentProps = Omit<ChangePasswordDialogProps, "open"> & { titleId: string;
 /** 对话框的内容只在打开时挂载：每次打开都从表单开始。 */
 function ChangePasswordContent(props: ContentProps) {
   const [changed, setChanged] = useState(false);
-  return changed ? <PasswordChanged {...props} /> : <ChangePasswordForm {...props} onSucceeded={() => setChanged(true)} />;
+  return changed ? (
+    <PasswordChanged {...props} />
+  ) : (
+    <ChangePasswordForm
+      {...props}
+      onSucceeded={() => {
+        setChanged(true);
+        props.onChanged?.();
+      }}
+    />
+  );
 }
 
 /**

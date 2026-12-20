@@ -21,7 +21,7 @@ import {
 } from "../dock-store";
 import { isMissingConversation, useCachedLastSequence, useConversation, useCreateConversation, useMarkRead, usePatchConversation } from "../hooks/use-conversations";
 import { placePlans, useConversationPlans, useReviewSnapshot } from "../hooks/use-plans";
-import { useAttachRun, useRunSnapshot, useStartRun, useStewardDisabledCheck, useThread } from "../hooks/use-run";
+import { useAttachRun, useRunDetached, useStartRun, useStewardDisabledCheck, useThread } from "../hooks/use-run";
 import { effectiveModelOf, readinessOf } from "../hooks/use-steward-settings";
 import { supersedePlans } from "../run/plan-store";
 import { reviewViewOf } from "../run/review-store";
@@ -83,7 +83,6 @@ const noticeTitles = {
  */
 export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
   const m = useMessages(stewardMessages);
-  const snapshot = useRunSnapshot();
   const detail = useConversation(conversationId);
   const view = useThread(conversationId, detail.data);
   const attach = useAttachRun();
@@ -115,7 +114,8 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   const running = view.run !== null;
   // 会话在运行而本页还没有接上（马上会接回），或接不回来了：不能发送。
   const elsewhere = !running && detail.data?.status === "running";
-  const detached = elsewhere && conversationId !== null && snapshot.detached.get(conversationId) === detail.data?.updated_at;
+  const detachedAt = useRunDetached(conversationId);
+  const detached = elsewhere && conversationId !== null && detachedAt === detail.data?.updated_at;
 
   useEffect(() => (conversationId === null ? undefined : markViewing(conversationId)), [conversationId]);
   // 打开时标记已读一次（对话区按会话 ID 重新挂载，每次打开都会标）。

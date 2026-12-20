@@ -38,3 +38,10 @@ export function useRevokeToken() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: stewardKeys.tokens(generation) }),
   });
 }
+
+/** 改密之后服务端作废了这个账号的全部访问令牌：重读列表。 */
+export function useRefreshAccessTokens(): () => void {
+  const queryClient = useQueryClient();
+  const { generation } = useViewerScope();
+  return () => void queryClient.invalidateQueries({ queryKey: stewardKeys.tokens(generation) });
+}

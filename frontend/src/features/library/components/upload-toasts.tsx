@@ -21,7 +21,7 @@ function uploadedParts(batch: FinishedBatch): string[] {
 
 /**
  * 一批上传结束时弹出结果（在哪个页面都弹），并刷新上传目录的状态、最近上传与目录列表。挂在已登录布局里；
- * 会话结束时布局卸载，未完成的上传随之取消。
+ * 会话结束时由 app 的会话清理调用 endUploadSession 清空队列。
  */
 export function UploadToasts() {
   const m = useMessages(libraryMessages);
@@ -52,10 +52,7 @@ export function UploadToasts() {
             },
       );
     });
-    return () => {
-      off();
-      if (uploadQueue.snapshot().batchId !== null) void uploadQueue.cancelAll().catch(() => undefined);
-    };
+    return off;
   }, [toaster, queryClient, generation, m]);
 
   return null;

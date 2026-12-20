@@ -4,7 +4,7 @@ import { Button, LoadFailure, MenuButton, Skeleton, Spinner, VisuallyHidden } fr
 import type { ConversationListItemDTO } from "../api/decoders";
 import { useConversations } from "../hooks/use-conversations";
 import { useReviewSnapshot } from "../hooks/use-plans";
-import { useRuns } from "../hooks/use-run";
+import { useRunningConversations } from "../hooks/use-run";
 import type { ReviewEntry } from "../run/review-store";
 import { titleOf, useConversationActions } from "./conversation-actions";
 import styles from "./session-list.module.css";
@@ -113,7 +113,7 @@ export function sessionStateOf(item: ConversationListItemDTO, running: boolean, 
 export function SessionList({ currentId, onNew, onDeleted, onPicked, showNew = true }: SessionListProps) {
   const m = useMessages(stewardMessages);
   const query = useConversations();
-  const runs = useRuns();
+  const runs = useRunningConversations();
   const reviews = useReviewSnapshot();
   const { actionsFor, dialogs } = useConversationActions({ onDeleted });
   return (

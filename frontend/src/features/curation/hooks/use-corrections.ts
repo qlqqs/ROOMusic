@@ -45,7 +45,7 @@ export function useCorrectionSummary(pending: number) {
 export function useReleaseCorrections(releaseId: string) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: [...curationKeys.correctionPage(generation, "active", 1), releaseId],
+    queryKey: curationKeys.correctionRelease(generation, releaseId),
     queryFn: ({ signal }) => fetchCorrections(1, CORRECTION_PAGE_SIZE, signal, "active", releaseId),
     select: (response) => response.data.items.find((item) => item.release_id === releaseId) ?? null,
     staleTime: 0,

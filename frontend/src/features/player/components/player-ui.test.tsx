@@ -372,7 +372,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     view(<PlaybackSettingsForm />);
     // 增益是 Headroom 的从属项：Headroom 关着时整行不出现。
     expect(screen.queryByRole("slider", { name: "增益" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Headroom" }));
+    await user.click(screen.getByRole("switch", { name: "电平余量" }));
     await waitFor(() => expect(engine.getSnapshot().settings.headroom.enabled).toBe(true));
     expect(server.commands).toEqual([
       { command: "set_settings", settings: { headroom: { enabled: true, db: -3, clip_indicator: false } } },
