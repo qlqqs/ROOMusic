@@ -7,7 +7,7 @@ type RenderDecoders interface {
 	HasDecoder(name string) bool
 }
 
-// WithRenderDecoders 启用渲染来源入口与公开格式表，不改变旧接口的直出限制。
+// WithRenderDecoders 启用渲染来源入口与公开格式表，不改变直放原文件的格式表。
 // 未装配或传 nil 时，RenderFormats 为空，OpenForRender 拒绝所有格式。
 func WithRenderDecoders(decoders RenderDecoders) ServiceOption {
 	return func(service *Service) { service.renderDecoders = decoders }

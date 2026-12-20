@@ -48,14 +48,3 @@ func loadEmbedded() (*Catalog, error) {
 	}
 	return catalog, nil
 }
-
-// SourceNotice 和 LicenseText 供分发方展示来源说明和完整上游许可证。
-func SourceNotice() (string, error) {
-	data, err := embeddedFiles.ReadFile("data/SOURCE.md")
-	return string(data), err
-}
-
-func LicenseText() (string, error) {
-	data, err := embeddedFiles.ReadFile("data/LICENSE")
-	return string(data), err
-}

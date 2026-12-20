@@ -19,7 +19,6 @@ type scaleOnlineLoad struct {
 	mu         sync.Mutex
 	report     scaleOnlineLoadReport
 	foreground map[string][]float64
-	track      string
 }
 
 func newScaleOnlineLoad() *scaleOnlineLoad {
@@ -54,7 +53,6 @@ func (l *scaleOnlineLoad) copyTo(report *scaleReport) {
 		}
 	}
 }
-func (l *scaleOnlineLoad) probeTrack() string { l.mu.Lock(); defer l.mu.Unlock(); return l.track }
 func scaleReadProbePhase(ctx context.Context, db *sql.DB) (search, artist, phase string, err error) {
 	err = db.QueryRowContext(ctx, `SELECT
  (SELECT status FROM catalog_projection_state WHERE capability='search'),
@@ -121,9 +119,6 @@ func (l *scaleOnlineLoad) cycle(ctx context.Context, db *sql.DB, request scaleHT
 	if !scaleProbeDirectoryMatches(title, album, artist, observed) || !fieldsMatch {
 		return cycle, fmt.Errorf("探针目录、观察时间或字段值与预期不符 cycle=%d observed=%t fields_match=%t", number, observed, fieldsMatch)
 	}
-	l.mu.Lock()
-	l.track = cycle.TrackID
-	l.mu.Unlock()
 	cycle.DirectoryVerified = true
 	cycle.CorrectionSearchStatus, cycle.CorrectionArtistStatus, cycle.CorrectionArtistPhase, err = scaleReadProbePhase(ctx, db)
 	if err != nil {
@@ -217,10 +212,10 @@ type scaleReadAvailability struct {
 	Pass                                        bool
 }
 type scaleOnlineAcceptanceReport struct {
-	Evaluated     bool
-	M3            scaleM3Acceptance
-	Scans         scaleScanAcceptance
-	Audio, Search scaleReadAvailability
+	Evaluated bool
+	M3        scaleM3Acceptance
+	Scans     scaleScanAcceptance
+	Search    scaleReadAvailability
 }
 
 // M3取全部真实PATCH响应（含9900与周期探针），而不是平均各子集的p95。
@@ -248,8 +243,6 @@ func scaleEvaluateOnline(requests []scaleDiagnosticHTTP, cycles []scaleProbeCycl
 			if request.Status == 202 {
 				result.Scans.Accepted++
 			}
-		case "audio":
-			recordRead(&result.Audio, request.Status)
 		case "suggestions", "search":
 			recordRead(&result.Search, request.Status)
 		}
@@ -269,8 +262,6 @@ func scaleEvaluateOnline(requests []scaleDiagnosticHTTP, cycles []scaleProbeCycl
 		}
 	}
 	result.Scans.Pass = complete && result.Scans.Requests > 0 && result.Scans.Accepted == result.Scans.Requests && result.Scans.Verified == result.Scans.Requests && len(cycles) == result.Scans.Requests
-	for _, stat := range []*scaleReadAvailability{&result.Audio, &result.Search} {
-		stat.Pass = complete && stat.Requests > 0 && stat.ServiceUnavailable == 0 && stat.OtherFailures == 0
-	}
+	result.Search.Pass = complete && result.Search.Requests > 0 && result.Search.ServiceUnavailable == 0 && result.Search.OtherFailures == 0
 	return result
 }

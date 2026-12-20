@@ -332,39 +332,6 @@ func TestPostgreSQLZonesControlTransfer(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLZonesControlImport(t *testing.T) {
-	f := newControlFixture(t)
-	user := f.user(t, "user")
-	id := f.device(t, user, false).Zone.ZoneID
-	body := map[string]any{
-		"command": "import", "entries": []zones.ImportEntry{
-			{EntryID: "before", TrackID: f.tracks[0]}, {EntryID: "missing-current", TrackID: uuid.New()}, {EntryID: "successor", TrackID: f.tracks[1]},
-		},
-		"current_entry_id": "missing-current", "mode": "repeat_all", "position_seconds": 67, "history": []string{"before", "missing-current"},
-	}
-	result := f.command(t, user, id, body)
-	entries := f.queue(t, user, id).Entries
-	if result.Imported == nil || !*result.Imported || len(entries) != 2 || entries[0].Track.TrackID != f.tracks[0] || entries[1].Track.TrackID != f.tracks[1] {
-		t.Fatalf("导入未丢弃不存在的曲目：%+v", result)
-	}
-	if result.Zone.Current == nil || result.Zone.Current.EntryID != entries[1].EntryID || result.Zone.Position.Seconds != 0 || result.Zone.Intent != "pause" {
-		t.Fatalf("丢失当前项后未取后继并归零：%+v", result.Zone)
-	}
-	if !uuid.Valid(entries[0].EntryID) || !uuid.Valid(entries[1].EntryID) {
-		t.Fatal("旧字符串 ID 未映射为 UUID")
-	}
-	repeated := f.command(t, user, id, body)
-	if repeated.Imported == nil || *repeated.Imported || repeated.QueueChange != nil || !reflect.DeepEqual(repeated.Zone, result.Zone) {
-		t.Fatalf("重复导入不是无操作：%+v", repeated)
-	}
-	// 清空后再导入，验证一次性来自持久标记，而不只是“当前队列非空”。
-	f.command(t, user, id, map[string]any{"command": "clear_queue"})
-	repeated = f.command(t, user, id, body)
-	if repeated.Imported == nil || *repeated.Imported || repeated.Zone.QueueLength != 0 {
-		t.Fatal("清空队列后错误地允许再次导入")
-	}
-}
-
 func TestPostgreSQLZonesControlDebounce(t *testing.T) {
 	f := newControlFixture(t)
 	user := f.user(t, "user")

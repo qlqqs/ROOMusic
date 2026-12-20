@@ -198,16 +198,18 @@ func TestPostgreSQLZonesAPIResponseSamples(t *testing.T) {
 	samples.recordZonesPayload("events/zone-no-stream-format", events.zone(t, id, func(z zones.Zone) bool { return z.Event != nil && z.Event.Kind == "no_stream_format" }))
 	f.renderer.negotiateErr = nil
 	c.command("clear-queue", id, map[string]any{"command": "clear_queue"})
-	imported := c.command("import", id, map[string]any{"command": "import", "entries": []map[string]string{{"entry_id": "legacy-1", "track_id": f.tracks[0]}}, "current_entry_id": "legacy-1", "mode": "sequential", "position_seconds": 2, "history": []string{}})
-	samples.recordZonesPayload("events/zone-queue-restored", events.zone(t, id, func(z zones.Zone) bool { return z.Event != nil && z.Event.Kind == "queue_restored" }))
-	c.command("import-unchanged", id, map[string]any{"command": "import", "entries": []any{}, "current_entry_id": nil, "mode": "sequential", "position_seconds": 0, "history": []string{}})
+	// 转移前按顺序模式放一首并暂停在 2 秒，代替已删除的 import（它同时设定了模式）。
+	c.command("", id, map[string]any{"command": "set_mode", "mode": "sequential"})
+	queued := c.command("", id, map[string]any{"command": "play_tracks", "track_ids": f.tracks[:1], "start_index": 0})
+	c.command("", id, map[string]any{"command": "pause"})
+	c.command("", id, map[string]any{"command": "seek", "position_seconds": 2})
 	other := c.device("register-target")
 	target := c.claim("claim-target", other.Device.DeviceID, false, nil)
 	transfer := c.command("transfer", id, map[string]any{"command": "transfer", "target_zone_id": other.Zone.ZoneID})
 	c.call("release", "POST", "/outputs/"+target.SessionID+"/release", zones.ReleaseOutputInput{StreamSeq: &transfer.TargetZone.Stream.Seq, StreamSeconds: 2}, 204)
 	resumed := c.claim("claim-takeover", other.Device.DeviceID, true, nil)
 	c.call("release-before-playing", "POST", "/outputs/"+resumed.SessionID+"/release", zones.ReleaseOutputInput{StreamSeq: &resumed.Zone.Stream.Seq, StreamSeconds: 3}, 204)
-	c.claim("claim-playing", other.Device.DeviceID, false, &zones.PlayingOutput{EntryID: imported.Zone.Current.EntryID, PositionSeconds: 3})
+	c.claim("claim-playing", other.Device.DeviceID, false, &zones.PlayingOutput{EntryID: queued.Zone.Current.EntryID, PositionSeconds: 3})
 
 	// 空首流通过真实 handler 投影 null 格式，并记录真实音频响应头，不把音频伪装成 JSON。
 	f.renderer.empty = true

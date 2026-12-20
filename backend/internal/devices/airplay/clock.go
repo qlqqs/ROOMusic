@@ -91,9 +91,7 @@ func (s *Sender) clockLost(old *mediaSession, cause error) {
 		}
 		return
 	}
-	if err := s.replaceWithNTP(old, cause); err != nil {
-		s.finish(err, false)
-	}
+	s.rebuildWithNTP(old, cause)
 }
 
 func (s *Sender) GroupClockLoss() <-chan error {
@@ -117,8 +115,8 @@ func (s *Sender) RebuildGroupClock(ctx context.Context, cause error) <-chan erro
 	}
 	end := s.contentEnd()
 	s.media, s.rebuilding = nil, true
+	s.cfg.PTP = nil
 	cfg := s.cfg
-	cfg.PTP = nil
 	s.mu.Unlock()
 
 	done := make(chan error, 1)
@@ -133,7 +131,7 @@ func (s *Sender) RebuildGroupClock(ctx context.Context, cause error) <-chan erro
 		defer cancel()
 		m, err := openMedia(run, s.device, cfg)
 		if err == nil {
-			err = s.installGroupClock(run, m, cause)
+			err = s.installNTP(run, m, cause)
 			if err != nil {
 				m.shutdown(true)
 			}
@@ -143,7 +141,55 @@ func (s *Sender) RebuildGroupClock(ctx context.Context, cause error) <-chan erro
 	return done
 }
 
-func (s *Sender) installGroupClock(ctx context.Context, m *mediaSession, cause error) error {
+// rebuildWithNTP 在锁内摘下单台的旧会话，锁外关闭旧连接并用 NTP 重新握手，
+// 期间写入方在 awaitMedia 放开锁等待。调用时持有 s.mu。
+func (s *Sender) rebuildWithNTP(old *mediaSession, cause error) {
+	s.media, s.rebuilding = nil, true
+	rebuilt := make(chan struct{})
+	s.rebuilt = rebuilt
+	groupLatency := s.groupLatency
+	cfg := s.cfg
+	cfg.PTP = nil
+	go func() {
+		defer close(rebuilt)
+		old.shutdown(true)
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		go func() {
+			select {
+			case <-s.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		m, err := openMedia(ctx, s.device, cfg)
+		if err != nil {
+			err = errors.Join(cause, err)
+		} else {
+			if groupLatency > 0 {
+				m.setGroupLatency(max(groupLatency, m.groupLatency))
+			}
+			if err = s.installNTP(ctx, m, cause); err != nil {
+				m.shutdown(true)
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err != nil {
+			s.rebuilding, s.rebuilt = false, nil
+			s.finish(err, false)
+			return
+		}
+		slog.Warn("AirPlay 播放中失去 PTP 时钟，已用 NTP 重建会话", "event", "airplay.sender.fallback", "module", "airplay", "udn", s.device.Key, "error", s.fallback)
+		select {
+		case s.fallbacks <- s.fallback:
+		default:
+		}
+	}()
+}
+
+// installNTP 在锁外恢复最新的音量和元数据，锁内换入新会话。发送端已关闭时返回错误，由调用方关闭 m。
+func (s *Sender) installNTP(ctx context.Context, m *mediaSession, cause error) error {
 	for {
 		s.mu.Lock()
 		vol, muted, metadata := s.vol, s.muted, s.metadata
@@ -159,14 +205,17 @@ func (s *Sender) installGroupClock(ctx context.Context, m *mediaSession, cause e
 			}
 		}
 		s.mu.Lock()
+		if err := s.check(); err != nil {
+			s.mu.Unlock()
+			return err
+		}
 		if s.vol != vol || s.metadata != metadata {
 			s.mu.Unlock()
 			continue
 		}
-		s.flights, s.played = nil, s.sent
-		s.media, s.rebuilding = m, false
-		s.cfg.PTP = nil
-		s.heartbeatFailures = 0
+		s.flights, s.soloPackets, s.played = nil, nil, s.sent
+		s.media, s.rebuilding, s.rebuilt = m, false, nil
+		s.heartbeatFailures, s.clockFailures = 0, 0
 		s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), errors.Join(cause, m.fallback)
 		s.next = time.Time{}
 		s.signal()
@@ -175,36 +224,24 @@ func (s *Sender) installGroupClock(ctx context.Context, m *mediaSession, cause e
 	}
 }
 
-func (s *Sender) replaceWithNTP(old *mediaSession, cause error) error {
-	old.shutdown(true)
-	s.media = nil
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
-	cfg := s.cfg
-	cfg.PTP = nil
-	m, err := openMedia(ctx, s.device, cfg)
-	if err != nil {
-		return errors.Join(cause, err)
+// awaitMedia 在单台锁外重建期间放开 s.mu 等待新会话，返回时重新持锁。调用时持有 s.mu。
+func (s *Sender) awaitMedia(ctx context.Context) error {
+	for s.media == nil && s.rebuilt != nil {
+		rebuilt := s.rebuilt
+		s.mu.Unlock()
+		select {
+		case <-rebuilt:
+		case <-s.done:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+		if err := s.check(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
-	if err = s.restoreControls(ctx, m); err != nil {
-		m.shutdown(true)
-		return err
-	}
-	s.media = m
-	if s.groupLatency > 0 {
-		m.setGroupLatency(max(s.groupLatency, m.groupLatency))
-	}
-	s.heartbeatFailures = 0
-	s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), errors.Join(cause, m.fallback)
-	s.next = time.Time{}
-	s.flights, s.soloPackets = nil, nil
-	s.played = s.sent
-	slog.Warn("AirPlay 播放中失去 PTP 时钟，已用 NTP 重建会话", "event", "airplay.sender.fallback", "module", "airplay", "udn", s.device.Key, "error", s.fallback)
-	select {
-	case s.fallbacks <- s.fallback:
-	default:
-	}
-	s.signal()
 	return nil
 }
 

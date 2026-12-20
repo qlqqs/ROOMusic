@@ -148,24 +148,24 @@ func TestPostgreSQLTrackSourceCarriesTheAudioParameters(t *testing.T) {
 	}
 }
 
-func requirePrepareError(t *testing.T, service *Service, trackID string, want error) {
+func requireOpenSourceError(t *testing.T, service *Service, trackID string, want error) {
 	t.Helper()
-	prepared, err := service.Prepare(context.Background(), trackID)
+	prepared, err := service.OpenSource(context.Background(), trackID)
 	if prepared != nil {
 		prepared.File.Close()
 	}
 	if !errors.Is(err, want) {
-		t.Fatalf("Prepare error = %v, want %v", err, want)
+		t.Fatalf("OpenSource error = %v, want %v", err, want)
 	}
 }
 
-func TestPostgreSQLPlaybackPrepareOpensAScannedFLAC(t *testing.T) {
+func TestPostgreSQLPlaybackOpenSourceOpensAScannedFLAC(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 	trackID := fixture.insertPlayableFLAC(t, "专辑/01 曲目.flac")
 
-	prepared, err := fixture.service.Prepare(context.Background(), trackID)
+	prepared, err := fixture.service.OpenSource(context.Background(), trackID)
 	if err != nil {
-		t.Fatalf("Prepare: %v", err)
+		t.Fatalf("OpenSource: %v", err)
 	}
 	defer prepared.File.Close()
 	if prepared.TrackID != trackID || prepared.Size != 8192 {
@@ -174,9 +174,9 @@ func TestPostgreSQLPlaybackPrepareOpensAScannedFLAC(t *testing.T) {
 	if prepared.Format.MIMEType != "audio/flac" || prepared.Format.Codecs != "" || len(prepared.ETag) != 32 {
 		t.Fatalf("Prepared format/etag = %+v, %q", prepared.Format, prepared.ETag)
 	}
-	again, err := fixture.service.Prepare(context.Background(), trackID)
+	again, err := fixture.service.OpenSource(context.Background(), trackID)
 	if err != nil {
-		t.Fatalf("second Prepare: %v", err)
+		t.Fatalf("second OpenSource: %v", err)
 	}
 	defer again.File.Close()
 	if again.ETag != prepared.ETag {
@@ -188,42 +188,48 @@ func TestPostgreSQLPlaybackPrepareOpensAScannedFLAC(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLPlaybackPrepareChecksTrackThenRootThenFormat(t *testing.T) {
+func TestPostgreSQLPlaybackOpenSourceChecksTrackThenRootThenFormat(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 
-	requirePrepareError(t, fixture.service, uuid.New(), ErrTrackNotFound)
+	requireOpenSourceError(t, fixture.service, uuid.New(), ErrTrackNotFound)
 
 	missing := fixture.insertTrack(t, trackSpec{relativePath: "gone.flac", codec: textPointer("flac"), status: "missing"})
-	requirePrepareError(t, fixture.service, missing, ErrTrackNotFound)
+	requireOpenSourceError(t, fixture.service, missing, ErrTrackNotFound)
 
 	cue := fixture.insertTrack(t, trackSpec{relativePath: "album.cue#track-1@image.flac#index-0", sourceKind: "cue_virtual", codec: textPointer("flac")})
-	requirePrepareError(t, fixture.service, cue, ErrNotDirectlyPlayable)
+	requireOpenSourceError(t, fixture.service, cue, ErrNotDirectlyPlayable)
 
 	for _, spec := range []trackSpec{
-		{relativePath: "float.wav", sourceKind: "wav_info", codec: textPointer("ieee_float")},
-		{relativePath: "extensible.wav", sourceKind: "wav_info", codec: textPointer("wav_extensible")},
 		{relativePath: "no-codec.flac", codec: nil},
 		{relativePath: "mismatched.flac", sourceKind: "flac_vorbis_comment", codec: textPointer("alac")},
 	} {
-		requirePrepareError(t, fixture.service, fixture.insertTrack(t, spec), ErrNotDirectlyPlayable)
+		requireOpenSourceError(t, fixture.service, fixture.insertTrack(t, spec), ErrNotDirectlyPlayable)
+	}
+	// 渲染表里的组合也作为完整原文件交付：格式检查通过，文件不存在时才在打开时失败。
+	for _, spec := range []trackSpec{
+		{relativePath: "float.wav", sourceKind: "wav_info", codec: textPointer("ieee_float")},
+		{relativePath: "extensible.wav", sourceKind: "wav_info", codec: textPointer("wav_extensible")},
+		{relativePath: "alac.m4a", sourceKind: "m4a", codec: textPointer("alac")},
+	} {
+		requireOpenSourceError(t, fixture.service, fixture.insertTrack(t, spec), ErrSourceUnavailable)
 	}
 
 	// 目录停用先于格式判断：停用目录里的任何曲目（包括 CUE 虚拟轨）都是 root_disabled。
 	playable := fixture.insertPlayableFLAC(t, "01.flac")
 	fixture.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1::uuid`, fixture.rootID)
-	requirePrepareError(t, fixture.service, playable, ErrRootDisabled)
-	requirePrepareError(t, fixture.service, cue, ErrRootDisabled)
-	requirePrepareError(t, fixture.service, missing, ErrTrackNotFound)
+	requireOpenSourceError(t, fixture.service, playable, ErrRootDisabled)
+	requireOpenSourceError(t, fixture.service, cue, ErrRootDisabled)
+	requireOpenSourceError(t, fixture.service, missing, ErrTrackNotFound)
 
 	fixture.exec(t, `UPDATE library_roots SET status='active' WHERE id=$1::uuid`, fixture.rootID)
-	prepared, err := fixture.service.Prepare(context.Background(), playable)
+	prepared, err := fixture.service.OpenSource(context.Background(), playable)
 	if err != nil {
-		t.Fatalf("Prepare after the root was restored: %v", err)
+		t.Fatalf("OpenSource after the root was restored: %v", err)
 	}
 	prepared.File.Close()
 }
 
-func TestPostgreSQLPlaybackPrepareRejectsUnreadableAndChangedSources(t *testing.T) {
+func TestPostgreSQLPlaybackOpenSourceRejectsUnreadableAndChangedSources(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 	content := flacContent(8192)
 	size := int64(len(content))
@@ -248,7 +254,7 @@ func TestPostgreSQLPlaybackPrepareRejectsUnreadableAndChangedSources(t *testing.
 	}
 	for name, spec := range unavailable {
 		t.Run(name, func(t *testing.T) {
-			requirePrepareError(t, fixture.service, fixture.insertTrack(t, spec), ErrSourceUnavailable)
+			requireOpenSourceError(t, fixture.service, fixture.insertTrack(t, spec), ErrSourceUnavailable)
 		})
 	}
 	changed := map[string]trackSpec{
@@ -261,18 +267,18 @@ func TestPostgreSQLPlaybackPrepareRejectsUnreadableAndChangedSources(t *testing.
 	}
 	for name, spec := range changed {
 		t.Run(name, func(t *testing.T) {
-			requirePrepareError(t, fixture.service, fixture.insertTrack(t, spec), ErrSourceChanged)
+			requireOpenSourceError(t, fixture.service, fixture.insertTrack(t, spec), ErrSourceChanged)
 		})
 	}
 }
 
-func TestPostgreSQLPlaybackPrepareValidatesTheRegisteredRootAgainstTheAllowList(t *testing.T) {
+func TestPostgreSQLPlaybackOpenSourceValidatesTheRegisteredRootAgainstTheAllowList(t *testing.T) {
 	fixture := newPlaybackFixture(t)
 	trackID := fixture.insertPlayableFLAC(t, "01.flac")
 
 	// 程序自用目录与登记根重叠：即使数据库里仍是 active。
 	elsewhere := NewService(fixture.database, []string{fixture.musicRoot})
-	requirePrepareError(t, elsewhere, trackID, ErrSourceUnavailable)
+	requireOpenSourceError(t, elsewhere, trackID, ErrSourceUnavailable)
 
 	// 登记的根目录被换成指向别处的符号链接：规范路径与登记路径不再一致。
 	swapped := filepath.Join(fixture.allowedRoot, "swapped")
@@ -282,13 +288,13 @@ func TestPostgreSQLPlaybackPrepareValidatesTheRegisteredRootAgainstTheAllowList(
 	if err := os.Symlink(swapped, fixture.musicRoot); err != nil {
 		t.Skipf("symlinks are not available: %v", err)
 	}
-	requirePrepareError(t, fixture.service, trackID, ErrSourceUnavailable)
+	requireOpenSourceError(t, fixture.service, trackID, ErrSourceUnavailable)
 
 	// 登记的根目录被删除。
 	if err := os.Remove(fixture.musicRoot); err != nil {
 		t.Fatalf("remove the symlink: %v", err)
 	}
-	requirePrepareError(t, fixture.service, trackID, ErrSourceUnavailable)
+	requireOpenSourceError(t, fixture.service, trackID, ErrSourceUnavailable)
 }
 
 func TestPostgreSQLPlaybackReportsDatabaseFailuresAsErrDatabase(t *testing.T) {
@@ -302,5 +308,5 @@ func TestPostgreSQLPlaybackReportsDatabaseFailuresAsErrDatabase(t *testing.T) {
 		t.Fatalf("close database handle: %v", err)
 	}
 	broken := NewService(closed, nil)
-	requirePrepareError(t, broken, trackID, ErrDatabase)
+	requireOpenSourceError(t, broken, trackID, ErrDatabase)
 }

@@ -145,6 +145,7 @@ contentFeatures.dlna.org: DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=0170000000
 ### 网卡与接收
 
 - mDNS（`devices/mdns`）、SSDP（`upnp/discovery.go`、`ssdp.go`）与 PTP（`ptp/network.go`）每 30 秒重新枚举局域网网卡，按接口索引与本机地址做差集：新网卡开套接字，消失或换地址的网卡关旧套接字再开新的。枚举入口是包级函数变量 `listLinks`，测试据此注入网卡集合。
+- PTP 的 319/320 套接字不随网卡重开：`wire.relink` 只对新网卡加入组播、对消失或换地址的网卡退出组播，未变网卡保留端口号；引擎只丢掉所在网卡已变的对端，其余对端与跟随状态不动，也不发布空的对端表（2026-12-20，宿主机 Docker 网桥增删、VPN 起停不再中断必须 PTP 的设备）。接收协程只上报网卡索引，网卡表只在引擎循环里读写。网卡全部消失时引擎才退出，按 `network_unavailable` 每 3 秒重开。
 - 启动时没有局域网网卡不算失败：`Start` 返回成功，不发包，写一次 Info（`mdns.interfaces.waiting`），网卡出现后的下一轮开始工作。
 - 接收循环遇到非超时错误时写 Warn（`mdns.receive.failed` 等），下一轮重开该网卡的套接字，不再永久停收。
 - 发现日志使用装配时注入的应用 logger（`mdns.Start(ctx, service, logger, receive)`、`upnp.NewRegistryWithLogger`、`cast.NewRegistryWithLogger`、`airplay.NewRegistryWithLogger`），这样日志进入 stdout 与诊断日志环。不要在包里另建 `slog.New(…os.Stderr…)`。
@@ -180,7 +181,7 @@ m.handovers[udn] = occupant; old.cancel(); s.mu.Unlock(); <-old.done; s.mu.Lock(
 
 ### AirPlay 心跳与 RTSP 超时
 
-- 心跳单次期限 2 秒，连续 3 次失败才结束会话，成功即清零。
+- 心跳单次期限 2 秒，连续 3 次失败才结束会话，成功即清零。PTP 会话每次心跳先读对端时钟，同样连续 3 次读不到可用时钟才判定失去时钟（`heartbeatTolerance`），中间各次照常发 RTSP 心跳，沿用上次的主钟与偏移。
 - RTSP 客户端在“请求已完整写出、且没有从连接收到任何回应字节”的超时后保留连接，把该 CSeq 记为过期（最多 4 个，超过就关闭连接）；之后先丢弃过期 CSeq 的完整回应，再读本次回应。字节计数在加密分帧层之下。部分写入、读到一半的超时、帧错误仍然关闭连接。
 - 播放中 PTP 降级到 NTP 时写 Warn：发送端 `airplay.sender.fallback`，输出层 `airplay.output.fallback`。
 

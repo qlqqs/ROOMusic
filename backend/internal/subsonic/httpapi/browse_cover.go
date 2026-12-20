@@ -133,11 +133,11 @@ func (h *Handlers) scaledCover(r *http.Request, id, key string, bucket int) (cov
 	if longest <= bucket {
 		return coverBytes{mime, data}, nil
 	}
-	src, err := imagefit.Decode(bytes.NewReader(data), cfg)
-	if err != nil {
-		return coverBytes{}, err
-	}
-	mime, data, err = imagefit.Encode(src, bucket, mime == "image/png")
+	preserveAlpha := mime == "image/png"
+	err = imagefit.Decode(r.Context(), bytes.NewReader(data), cfg, func(src image.Image) (err error) {
+		mime, data, err = imagefit.Encode(src, bucket, preserveAlpha)
+		return err
+	})
 	if err != nil {
 		return coverBytes{}, err
 	}

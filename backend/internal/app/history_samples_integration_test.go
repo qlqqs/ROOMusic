@@ -30,7 +30,7 @@ func recordHistorySamples(t *testing.T, samples *apiSampleRecorder) {
 	samples.record("listening/history-tracks-empty", call(http.MethodGet, historyTracksURL), 200)
 	samples.record("listening/history-queue-empty", call(http.MethodGet, historyQueueURL), 200)
 	for i := 0; i < 2; i++ {
-		requirePlayRecorded(t, postPlay(t, app, &user, uuid.New(), id, 120))
+		recordPlay(t, app, &user, uuid.New(), id, 120)
 	}
 	samples.record("listening/history-tracks", call(http.MethodGet, historyTracksURL), 200)
 	samples.record("listening/history-queue", call(http.MethodGet, historyQueueURL), 200)

@@ -52,10 +52,6 @@ type Registry struct {
 	stop      func()
 }
 
-func NewRegistry() *Registry {
-	return NewRegistryWithLogger(slog.Default())
-}
-
 func NewRegistryWithLogger(logger *slog.Logger) *Registry {
 	return &Registry{logger: logger, records: make(map[string]*record)}
 }

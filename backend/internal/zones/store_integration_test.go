@@ -213,7 +213,7 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 		t.Fatalf("设备与播放区排序错误：%+v", initial)
 	}
 	zone := initial.Zones[0]
-	if zone.Queue.CurrentEntryID != "" || zone.ImportedAt != nil ||
+	if zone.Queue.CurrentEntryID != "" ||
 		zone.Queue.History == nil || len(zone.Queue.History) != 0 || zone.Queue.Bag == nil || len(zone.Queue.Bag) != 0 {
 		t.Fatalf("默认数组/null字段错误：%+v", zone)
 	}
@@ -245,7 +245,7 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 		sampleRate, err := ParseSampleRateDocument([]byte(`{"strategy":"custom","custom_rate":96000,"filter":"minimum_smooth"}`))
 		requireZonesOK(t, err)
 		zone.Settings = PlaybackSettings{Leveling: "album", Crossfade: true, CrossfadeSeconds: 8, Gapless: false, Quality: "lossy", SampleRate: sampleRate, Downmix: DefaultDownmixDocument(), PEQ: DefaultPEQDocument(), Convolution: DefaultConvolutionDocument()}
-		zone.Revision, zone.QueueRevision, zone.ImportedAt = 7, 4, &at
+		zone.Revision, zone.QueueRevision = 7, 4
 		requireZonesOK(t, store.UpdateZone(ctx, user, zone))
 	})
 	loaded := f.load(t, user).Zones[0]
@@ -253,10 +253,6 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 	zone.Queue.Entries = []queue.Entry{b, a, y, c}
 	// PostgreSQL 保留时间点；不依赖驱动返回的时区指针身份。
 	loaded.PositionSavedAt = loaded.PositionSavedAt.UTC()
-	if loaded.ImportedAt != nil {
-		utc := loaded.ImportedAt.UTC()
-		loaded.ImportedAt = &utc
-	}
 	if !reflect.DeepEqual(loaded, zone) {
 		t.Fatalf("播放区行往返：实际 %+v，期望 %+v", loaded, zone)
 	}
@@ -264,13 +260,12 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 	f.write(t, func(store *Store) {
 		requireZonesOK(t, store.ReplaceEntries(ctx, user, zoneID, replacement))
 		zone.Queue.CurrentEntryID, zone.Queue.History, zone.Queue.Bag = "", nil, nil
-		zone.ImportedAt = nil
 		zone.QueueRevision++
 		requireZonesOK(t, store.UpdateZone(ctx, user, zone))
 	})
 	loaded = f.load(t, user).Zones[0]
 	requireZoneEntries(t, loaded, replacement...)
-	if loaded.Queue.CurrentEntryID != "" || loaded.ImportedAt != nil ||
+	if loaded.Queue.CurrentEntryID != "" ||
 		loaded.Queue.History == nil || len(loaded.Queue.History) != 0 || loaded.Queue.Bag == nil || len(loaded.Queue.Bag) != 0 {
 		t.Fatalf("清除后的数组/null字段错误：%+v", loaded)
 	}

@@ -1378,11 +1378,11 @@ func recordAlbumDetailSamples(t *testing.T, application *integrationTestApplicat
 	samples.record("errors/not-found-release", call(http.MethodGet, "/api/v1/releases/"+uuid.New(), nil, admin), http.StatusNotFound)
 
 	recordLyricsSamples(t, application, samples, call, admin)
-	recordPlaybackSamples(t, application, samples, call, admin, libraryA, rootIDOf(t, application, libraryA))
+	recordPlaybackSamples(t, samples, call, admin)
 }
 
-// recordListeningSamples 记录播放历史接口：空的最近播放、不够门槛的 400、记录一次播放（201）、有数据的最近播放（发行带封面）与清除。
-// 素材是 recordAlbumDetailSamples 扫描出的合成 FLAC（240 秒，门槛 120 秒，服务端接受 ≥ 119 秒）。
+// recordListeningSamples 记录播放历史接口：空的最近播放、有数据的最近播放（发行带封面）与清除。
+// 素材是 recordAlbumDetailSamples 扫描出的合成 FLAC；播放记录由播放区在服务端写入，这里直接插入一条。
 func recordListeningSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
 	var trackID, releaseID string
@@ -1395,12 +1395,12 @@ func recordListeningSamples(t *testing.T, application *integrationTestApplicatio
 		t.Fatalf("insert artwork fixture: %v", err)
 	}
 	refreshFixtureLayers(t, application, releaseID)
-	key := func(suffix string) map[string]string {
-		return map[string]string{"Idempotency-Key": "00000000-0000-4000-8000-00000000" + suffix}
-	}
 	samples.record("listening/recent-releases-empty", call(http.MethodGet, "/api/v1/me/plays/recent-releases", nil, admin), http.StatusOK)
-	samples.record("errors/play-too-short", call(http.MethodPost, "/api/v1/me/plays", map[string]any{"track_id": trackID, "played_seconds": 30}, admin, key("0001")), http.StatusBadRequest)
-	samples.record("listening/play-recorded", call(http.MethodPost, "/api/v1/me/plays", map[string]any{"track_id": trackID, "played_seconds": 150.5}, admin, key("0002")), http.StatusCreated)
+	// 样本管理员 curator 由登录得来，没有记录 ID，这里按用户名取。
+	if _, err := application.database.Exec(`INSERT INTO play_history(user_id,track_id,idempotency_key,played_seconds,started_at)
+		SELECT id,$1::uuid,'00000000-0000-4000-8000-000000000002'::uuid,150.5,now() FROM users WHERE username='curator'`, trackID); err != nil {
+		t.Fatalf("insert play fixture: %v", err)
+	}
 	samples.record("listening/recent-releases", call(http.MethodGet, "/api/v1/me/plays/recent-releases", nil, admin), http.StatusOK)
 	samples.record("listening/plays-cleared", call(http.MethodDelete, "/api/v1/me/plays", nil, admin), http.StatusOK)
 }
@@ -1735,6 +1735,8 @@ func recordLyricsSamples(t *testing.T, application *integrationTestApplication, 
 		}
 		samples.record(sample, call(http.MethodGet, "/api/v1/tracks/"+trackID+"/lyrics", nil, admin), http.StatusOK)
 	}
+	// 未知曲目的通用 404：前端按这个样本解码曲目不存在。
+	samples.record("errors/not-found-track", call(http.MethodGet, "/api/v1/tracks/"+uuid.New()+"/lyrics", nil, admin), http.StatusNotFound)
 }
 
 // rootIDOf 返回按路径登记的根目录 ID。
@@ -1747,57 +1749,10 @@ func rootIDOf(t *testing.T, application *integrationTestApplication, path string
 	return rootID
 }
 
-// recordPlaybackSamples 记录播放接口：可渲染格式表、播放预检，以及各个 409 与 416。素材是上面扫描出的合成 FLAC，
-// 预检的大小因此是确定的；每个故障都在记录之后立即复原（改回文件名与修改时间、重新启用目录），不影响其他样本。
-func recordPlaybackSamples(t *testing.T, application *integrationTestApplication, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser, library, rootID string) {
+// recordPlaybackSamples 记录可渲染格式表。
+func recordPlaybackSamples(t *testing.T, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()
-	trackID := func(query string, args ...any) string {
-		t.Helper()
-		var id string
-		if err := application.database.QueryRow(query, args...).Scan(&id); err != nil {
-			t.Fatalf("read track: %v", err)
-		}
-		return id
-	}
-	playable := trackID(`SELECT id::text FROM tracks WHERE title='Allegro' AND source_status='present'`)
-	cue := trackID(`SELECT id::text FROM tracks WHERE title='Cue One' AND source_kind='cue_virtual'`)
-
 	samples.record("playback/formats", call(http.MethodGet, "/api/v1/playback/formats", nil, admin), http.StatusOK)
-	samples.record("tracks/playback", call(http.MethodGet, "/api/v1/tracks/"+playable+"/playback", nil, admin), http.StatusOK)
-	samples.record("errors/not-found-track", call(http.MethodGet, "/api/v1/tracks/"+uuid.New()+"/playback", nil, admin), http.StatusNotFound)
-	samples.record("errors/not-directly-playable", call(http.MethodGet, "/api/v1/tracks/"+cue+"/playback", nil, admin), http.StatusConflict)
-	samples.record("errors/range-not-satisfiable", call(http.MethodGet, "/api/v1/tracks/"+playable+"/audio", nil, admin, map[string]string{"Range": "bytes=999999-"}), http.StatusRequestedRangeNotSatisfiable)
-
-	file := filepath.Join(library, "double-album", "d1-01.flac")
-	info, err := os.Stat(file)
-	if err != nil {
-		t.Fatalf("stat playable fixture: %v", err)
-	}
-	if err := os.Rename(file, file+".moved"); err != nil {
-		t.Fatalf("hide playable fixture: %v", err)
-	}
-	samples.record("errors/source-unavailable", call(http.MethodGet, "/api/v1/tracks/"+playable+"/playback", nil, admin), http.StatusConflict)
-	if err := os.Rename(file+".moved", file); err != nil {
-		t.Fatalf("restore playable fixture: %v", err)
-	}
-	if err := os.Chtimes(file, info.ModTime().Add(time.Second), info.ModTime().Add(time.Second)); err != nil {
-		t.Fatalf("touch playable fixture: %v", err)
-	}
-	samples.record("errors/source-changed", call(http.MethodGet, "/api/v1/tracks/"+playable+"/playback", nil, admin), http.StatusConflict)
-	if err := os.Chtimes(file, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatalf("restore modification time: %v", err)
-	}
-
-	if _, err := application.database.Exec(`UPDATE library_roots SET status='disabled' WHERE id=$1::uuid`, rootID); err != nil {
-		t.Fatalf("disable root: %v", err)
-	}
-	samples.record("errors/root-disabled", call(http.MethodGet, "/api/v1/tracks/"+playable+"/playback", nil, admin), http.StatusConflict)
-	if _, err := application.database.Exec(`UPDATE library_roots SET status='active' WHERE id=$1::uuid`, rootID); err != nil {
-		t.Fatalf("restore root: %v", err)
-	}
-	if response := call(http.MethodGet, "/api/v1/tracks/"+playable+"/playback", nil, admin); response.Code != http.StatusOK {
-		t.Fatalf("the playable fixture did not recover: HTTP %d: %s", response.Code, response.Body.String())
-	}
 }
 
 // waitForScanToFinish 等扫描离开 running，再等 worker 退出：worker 在写入终态之后才释放扫描互斥并清除运行标记，

@@ -57,12 +57,3 @@ func cloneCapabilities(in Capabilities) Capabilities {
 	}
 	return in
 }
-
-func cloneZoneEvent(in *ZoneEvent) *ZoneEvent {
-	out := cloneValue(in)
-	if out != nil {
-		out.Restored = cloneValue(in.Restored)
-		out.Dropped = cloneValue(in.Dropped)
-	}
-	return out
-}

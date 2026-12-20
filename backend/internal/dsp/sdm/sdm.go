@@ -159,9 +159,6 @@ func (m *Modulator) Process(in [][]float64) []byte {
 	return m.output
 }
 
-// Latency 返回以 DSD 比特样本计的固定信号延迟。
-func (m *Modulator) Latency() int { return 0 }
-
 // Reset 清除所有声道历史，保留累计诊断计数及已分配的缓冲容量。
 // 完整性故障一经发现即锁存，Reset 不会重新签封损坏参数或解除故障。
 func (m *Modulator) Reset() {

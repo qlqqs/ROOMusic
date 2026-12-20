@@ -80,7 +80,7 @@ func (s *Service) readLibraryFile(ctx context.Context, rootID, relative string, 
 		}
 		out.Text, out.Encoding, out.SizeBytes = &value, encoding, int64(len(data))
 	case "image":
-		out.Image, err = readLibraryImage(rootID, relative, "folder", io.NewSectionReader(file, 0, size), limit, thumbnail)
+		out.Image, err = readLibraryImage(ctx, rootID, relative, "folder", io.NewSectionReader(file, 0, size), limit, thumbnail)
 		if err != nil {
 			return LibraryFileRead{}, err
 		}
@@ -101,7 +101,7 @@ func (s *Service) readLibraryFile(ctx context.Context, rootID, relative string, 
 			return LibraryFileRead{}, ErrInvalidLibraryFile
 		}
 		if len(parsed.Artwork) > 0 {
-			out.Image, err = readLibraryImage(rootID, relative, "embedded", bytes.NewReader(parsed.Artwork), limit, thumbnail)
+			out.Image, err = readLibraryImage(ctx, rootID, relative, "embedded", bytes.NewReader(parsed.Artwork), limit, thumbnail)
 			if err != nil {
 				return LibraryFileRead{}, err
 			}

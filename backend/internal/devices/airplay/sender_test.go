@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -94,7 +95,8 @@ func (f *classicFixture) serve(conn net.Conn, t *testing.T) {
 	for {
 		line, err := r.ReadLine()
 		if err != nil {
-			if err != io.EOF {
+			// 发送端取消握手时会直接断开连接。
+			if err != io.EOF && !errors.Is(err, syscall.ECONNRESET) {
 				t.Error(err)
 			}
 			return

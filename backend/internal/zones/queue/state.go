@@ -17,11 +17,6 @@ const (
 	MaxHistory      = 500
 )
 
-// PlayModes 按客户端的模式切换顺序返回四种模式。
-func PlayModes() []Mode {
-	return []Mode{ModeSequential, ModeRepeatAll, ModeRepeatOne, ModeShuffle}
-}
-
 // Entry 区分曲目身份与入队位置；同一曲目可以有多个独立条目。
 type Entry struct {
 	EntryID string

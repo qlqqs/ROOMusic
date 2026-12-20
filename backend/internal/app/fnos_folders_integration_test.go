@@ -3,7 +3,9 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/library"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
+	"github.com/qlqq/roomusic/backend/internal/playback"
 )
 
 func TestPostgreSQLFnosBrowseRootsHTTP(t *testing.T) {
@@ -188,11 +191,18 @@ func TestPostgreSQLFnosAuthorizationRevokedAndRestoredHTTP(t *testing.T) {
 	if err := app.database.QueryRow(`SELECT id::text FROM tracks WHERE source_root_id=$1 AND relative_path=$2`, rootID, trackName).Scan(&trackID); err != nil {
 		t.Fatalf("读取扫描入库的曲目：%v", err)
 	}
+	// 播放区与 Subsonic 共用播放服务的来源核对，授权名单由 library 按同一环境变量读取。
+	sources := playback.NewService(app.database, nil)
 	assertAudio := func() {
 		t.Helper()
-		response := app.request(t, http.MethodGet, audioPath(trackID), nil, &admin, nil)
-		if response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), audio) {
-			t.Fatalf("音频响应为 %d、%d 字节，预期 200 和完整源音频", response.Code, response.Body.Len())
+		opened, err := sources.OpenSource(t.Context(), trackID)
+		if err != nil {
+			t.Fatalf("打开源音频：%v", err)
+		}
+		defer opened.File.Close()
+		got, err := io.ReadAll(opened.File)
+		if err != nil || !bytes.Equal(got, audio) {
+			t.Fatalf("读到 %d 字节（错误 %v），预期完整源音频", len(got), err)
 		}
 	}
 	assertAudio()
@@ -226,7 +236,12 @@ func TestPostgreSQLFnosAuthorizationRevokedAndRestoredHTTP(t *testing.T) {
 	if !unavailable {
 		t.Fatalf("扫描诊断缺少 root_unavailable：%s", diagnostics.Body)
 	}
-	requireAPIError(t, app.request(t, http.MethodGet, audioPath(trackID), nil, &admin, nil), http.StatusConflict, "source_unavailable")
+	if opened, err := sources.OpenSource(t.Context(), trackID); !errors.Is(err, playback.ErrSourceUnavailable) {
+		if opened != nil {
+			opened.File.Close()
+		}
+		t.Fatalf("撤销授权后打开源音频：%v，预期 ErrSourceUnavailable", err)
+	}
 
 	writeFnosBrowseRoots(t, listFile, root, other)
 	assertAudio()

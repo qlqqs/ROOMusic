@@ -80,7 +80,7 @@ func TestPostgreSQLScrobblingAPISamples(t *testing.T) {
 	track := lib.addTrack(t, app, playbackTrackSpec{relative: "scrobbling.flac", content: flacBytes(4096)})
 	recordSent := func(service string) {
 		t.Helper()
-		requirePlayRecorded(t, postPlay(t, app, &user, uuid.New(), track, 240))
+		recordPlay(t, app, &user, uuid.New(), track, 240)
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			var sent bool

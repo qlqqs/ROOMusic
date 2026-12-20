@@ -16,7 +16,7 @@ import (
 
 func StewardTools(service *playback.Service, store *catalog.Store, progress playback.AnalysisProgressProvider) []tool.Definition {
 	return []tool.Definition{
-		{Name: "get_track_audio", Description: "查看已存曲目音频格式、采样率、位深、声道、时长、大小和响度结果；直出格式另核对源文件，失败给出类别但保留已存事实。不含流地址和路径。", MinRole: tool.RoleMember, Scope: tool.ScopeRead,
+		{Name: "get_track_audio", Description: "查看已存曲目音频格式、采样率、位深、声道、时长、大小和响度结果；按播放区的渲染入口核对源文件，失败给出类别但保留已存事实。不含流地址和路径。", MinRole: tool.RoleMember, Scope: tool.ScopeRead,
 			Input: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["track_id"],"properties":{"track_id":{"type":"string","minLength":36,"maxLength":36}}}`), Output: json.RawMessage(`{"type":"object"}`), Handler: func(ctx context.Context, _ tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 				var p struct {
 					TrackID string `json:"track_id"`
@@ -45,25 +45,22 @@ func StewardTools(service *playback.Service, store *catalog.Store, progress play
 					audioAnalysis = map[string]any{"integrated_lufs": a.IntegratedLUFS, "true_peak_dbtp": a.TruePeakDBTP, "sample_peak_dbfs": a.SamplePeakDBFS, "loudness_range_lu": a.LoudnessRangeLU, "track_gain_db": a.TrackGainDB, "duration_ms": a.DurationMS, "leading_silence_ms": a.LeadingSilenceMS, "trailing_silence_ms": a.TrailingSilenceMS}
 				}
 				format := map[string]any{"source_kind": source.SourceKind, "codec": source.Codec}
-				prepared, prepareErr := service.Prepare(ctx, p.TrackID)
+				// 与播放区同一入口核对来源，句柄立即关闭；不可渲染、停用或来源变动时保留已存事实。
 				status := "verified"
-				if prepareErr == nil {
-					format["mime_type"] = prepared.Format.MIMEType
-					if err := prepared.File.Close(); err != nil {
+				opened, err := service.OpenForRender(ctx, p.TrackID)
+				if err == nil {
+					if err := opened.File.Close(); err != nil {
 						return nil, &tool.Error{Code: "source_unavailable", Message: "无法完成源文件核对"}
 					}
 				} else {
-					switch {
-					case errors.Is(prepareErr, playback.ErrNotDirectlyPlayable):
-						status = "not_directly_playable"
-					case errors.Is(prepareErr, playback.ErrRootDisabled):
-						status = "root_disabled"
-					case errors.Is(prepareErr, playback.ErrSourceChanged):
-						status = "source_changed"
-					case errors.Is(prepareErr, playback.ErrSourceUnavailable):
-						status = "source_unavailable"
+					var renderErr *playback.RenderError
+					if !errors.As(err, &renderErr) {
+						return nil, failure(err)
+					}
+					switch status = renderErr.FailureReason(); status {
+					case "unsupported_format", "root_disabled", "source_changed", "source_unavailable":
 					default:
-						return nil, failure(prepareErr)
+						return nil, failure(err)
 					}
 				}
 				return json.Marshal(map[string]any{"track_id": p.TrackID, "format": format, "sample_rate": source.SampleRate, "bit_depth": source.BitDepth, "channels": source.Channels, "duration_seconds": duration, "size_bytes": source.Size, "source_check": status, "analysis_status": loudness.Status, "analysis": audioAnalysis, "album": loudness.Album})

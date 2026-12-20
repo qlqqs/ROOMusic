@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"image"
 	"io"
 
@@ -26,7 +27,7 @@ type LibraryImage struct {
 	Data     []byte `json:"-"`
 }
 
-func readLibraryImage(rootID, path, source string, r io.ReadSeeker, limit int, thumbnail bool) (*LibraryImage, error) {
+func readLibraryImage(ctx context.Context, rootID, path, source string, r io.ReadSeeker, limit int, thumbnail bool) (*LibraryImage, error) {
 	cfg, format, err := image.DecodeConfig(r)
 	if err != nil {
 		return nil, ErrInvalidLibraryFile
@@ -39,11 +40,15 @@ func readLibraryImage(rootID, path, source string, r io.ReadSeeker, limit int, t
 	if !thumbnail {
 		input = io.TeeReader(r, hash)
 	}
-	src, err := imagefit.Decode(input, cfg)
-	if err != nil {
+	var mime string
+	var data []byte
+	err = imagefit.Decode(ctx, input, cfg, func(src image.Image) (err error) {
+		mime, data, err = imagefit.Encode(src, limit, true)
+		return err
+	})
+	if errors.Is(err, imagefit.ErrUndecodable) {
 		return nil, ErrInvalidLibraryFile
 	}
-	mime, data, err := imagefit.Encode(src, limit, true)
 	if err != nil {
 		return nil, err
 	}

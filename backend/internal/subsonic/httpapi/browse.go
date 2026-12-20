@@ -37,6 +37,8 @@ type Browse struct {
 	NowPlaying         zones.NowPlayingNotifier
 	ReadArtwork        func(ctx context.Context, id string, head bool) (string, []byte, error)
 	DataDirectory      string
+	// Lifecycle 是应用生命周期，停机时直发的原文件不再交付字节。
+	Lifecycle context.Context
 }
 
 var errParameter = errors.New("invalid parameter")

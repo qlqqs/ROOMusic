@@ -253,7 +253,7 @@ func TestStewardArtistAliasTools(t *testing.T) {
 func TestStewardAPIRegistryRejectsExcludedAndMemberCalls(t *testing.T) {
 	mux := http.NewServeMux()
 	reached := false
-	for _, pattern := range []string{"GET /api/v1/admin/curation/settings", "GET /api/v1/tracks/{id}/audio", "POST /api/v1/admin/plugins/preview"} {
+	for _, pattern := range []string{"GET /api/v1/admin/curation/settings", "GET /api/v1/admin/diagnostics/ptp", "POST /api/v1/admin/plugins/preview"} {
 		mux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) { reached = true })
 	}
 	registry := apiRegistry(t, mux)
@@ -264,7 +264,7 @@ func TestStewardAPIRegistryRejectsExcludedAndMemberCalls(t *testing.T) {
 		{"find_api", "user", tool.CodePermissionDenied},
 		{"call_api", "user", tool.CodePermissionDenied},
 		{"api_get_curation_settings", "user", tool.CodePermissionDenied},
-		{"api_get_track_audio", "admin", tool.CodeNotFound},
+		{"api_get_ptp_diagnostics", "admin", tool.CodeNotFound},
 		{"api_preview_plugin", "admin", tool.CodeNotFound},
 	} {
 		t.Run(tc.role+"/"+tc.name, func(t *testing.T) {

@@ -29,7 +29,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 | 扫描协调 | [scan-coordination-contracts.md](./scan-coordination-contracts.md) | 扫描状态与记录、持久化取消、跨进程协调锁 |
 | 真实库 Smoke | [real-library-smoke-contracts.md](./real-library-smoke-contracts.md) | 真实音乐只读验收、V0 对照 |
 | 发行 REST | [catalog-rest-contracts.md](./catalog-rest-contracts.md) | 发行列表、详情、evidence、封面摘要与按组只读接口 |
-| 格式表与旧直出 | [playback-contracts.md](./playback-contracts.md) | 可渲染格式表（含 CUE）；旧预检、音频与 `POST /me/plays` 只保留到下一版；安全打开、Range 与停机中止 |
+| 格式表与安全打开 | [playback-contracts.md](./playback-contracts.md) | 可渲染格式表（含 CUE）；旧预检、音频与 `POST /me/plays` 已删除；安全打开与停机中止 |
 | 播放区协议 | [playback-zone-contracts.md](./playback-zone-contracts.md) | 设备与播放区、命令、输出端回报、事件流、长流与 HLS、能力协商、信号路径、错误码 |
 | 服务端渲染 | [playback-render-contracts.md](./playback-render-contracts.md) | ffmpeg 配置与启动自检、解码与处理链、换轨与淡化、编码、HLS；派生退役与旧缓存清理 |
 | 内嵌歌词 | [lyrics-contracts.md](./lyrics-contracts.md) | M2b 歌词：标签提取、`tracks.lyrics`、歌词接口与 LRC 解析规则、测试 |
@@ -53,9 +53,8 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   `GET /api/v1/releases`、`GET /api/v1/releases/{id}`、管理员专用
   `GET /api/v1/releases/{id}/evidence`、按组只读的 `GET /api/v1/release-groups` 与
   `GET /api/v1/release-groups/{id}`，以及已登录用户可读的 `GET /api/v1/artworks/{id}` 与 `GET /api/v1/tracks/{id}/lyrics`（见[内嵌歌词](./lyrics-contracts.md)）。
-- 播放：`GET /api/v1/playback/formats`（可渲染格式表）与 `/api/v1/me/playback/*`（播放区控制、事件流与渲染流，见[播放区协议](./playback-zone-contracts.md)）；
-  旧的 `GET /api/v1/tracks/{id}/playback` 与 `GET|HEAD /api/v1/tracks/{id}/audio` 只直出、保留到下一版，见[格式表与旧直出](./playback-contracts.md)。
-- P：`POST /api/v1/me/plays`、`GET /api/v1/me/plays/recent-releases` 与 `DELETE /api/v1/me/plays`，只作用于当前会话用户，见[播放历史](./listening-contracts.md)。
+- 播放：`GET /api/v1/playback/formats`（可渲染格式表，见[格式表与安全打开](./playback-contracts.md)）与 `/api/v1/me/playback/*`（播放区控制、事件流与渲染流，见[播放区协议](./playback-zone-contracts.md)）。
+- P：`GET /api/v1/me/plays/recent-releases` 与 `DELETE /api/v1/me/plays`，只作用于当前会话用户，见[播放历史](./listening-contracts.md)；播放记录由播放区在服务端写入。
 - M3（管理员）：`GET|PATCH /api/v1/releases/{id}/corrections`、`POST /api/v1/releases/{id}/group`、`GET /api/v1/operations`、
   `POST /api/v1/operations/{id}/revert`，见[受治理操作](./governance-contracts.md)。
 - M4：`POST /api/v1/release-groups/{id}/default`（管理员）、`GET /api/v1/release-groups/{id}/comparison`，见[默认版本](./default-version-contracts.md)；问题与核对、认领（`GET /api/v1/release-claims`、`GET /api/v1/releases/{id}/claim-preview`、`POST /api/v1/releases/{id}/claim` 等）见上表。
