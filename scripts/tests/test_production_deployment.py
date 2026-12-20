@@ -573,6 +573,75 @@ class ProductionDeploymentTests(unittest.TestCase):
         deployment.up()
         self.assert_writable(deployment)
 
+    def test_puid_keeps_bind_capability_under_no_new_privileges(self):
+        # host 网络下宿主默认只允许特权进程绑定 1024 以下端口。改用 bridge 网络加同样的 sysctl 模拟，
+        # 不在宿主上占用 319/320；其余能力与 no-new-privileges 沿用主 Compose 文件。
+        deployment = self.deployment(identity=(1000, 1000))
+        override = json.loads(deployment.extra.read_text())
+        override["services"]["app"].update(
+            network_mode="bridge", sysctls={"net.ipv4.ip_unprivileged_port_start": "1024"},
+        )
+        deployment.extra.write_text(json.dumps(override))
+        deployment.compose(*UP, "app")
+
+        def app_shell(script):
+            return deployment.compose("exec", "-T", "app", "sh", "-ec", script).stdout
+        self.assertEqual(app_shell("cat /proc/sys/net/ipv4/ip_unprivileged_port_start").strip(), "1024")
+        status = dict(
+            line.split(":", 1) for line in app_shell("cat /proc/1/status").splitlines() if ":" in line
+        )
+        net_bind_service = 1 << 10
+        self.assertEqual(status["Uid"].split()[0], "1000")
+        self.assertEqual(status["NoNewPrivs"].strip(), "1")
+        for field in ("CapEff", "CapAmb"):
+            with self.subTest(field=field):
+                self.assertTrue(int(status[field], 16) & net_bind_service, f"{field}={status[field].strip()}")
+
+        def ptp_result():
+            logs = deployment.compose("logs", "--no-color", "app").stdout
+            return next((event for event in ('"event":"ptp.ready"', '"event":"ptp.unavailable"') if event in logs), None)
+        self.assertEqual(deployment.wait_until("等待 PTP 时钟端口", ptp_result), '"event":"ptp.ready"')
+
+    def test_entrypoint_owner_mark_limits_data_rescan(self):
+        deployment = self.deployment()
+        identity = "1026:100"
+
+        def entrypoint(puid, pgid):
+            result = run([
+                *DOCKER, "run", "--rm", "--name", f"{deployment.name}-entrypoint", "--network", "none",
+                "--user", "0:0", "-e", f"PUID={puid}", "-e", f"PGID={pgid}",
+                # 外部数据库地址只用来跳过内置库目录处理，version 不会连接它。
+                "-e", "ROOMUSIC_DATABASE_URL=postgres://synthetic@127.0.0.1:1/synthetic",
+                "--mount", f"type=bind,src={deployment.folder / 'secrets'},dst=/run/secrets",
+                "--mount", f"type=bind,src={deployment.folder / 'data'},dst=/data",
+                "--mount", f"type=bind,src={deployment.folder / 'backups'},dst=/backups",
+                self.image, "version",
+            ])
+            self.assertTrue(result.stdout.startswith("roomusic "), result.stdout)
+
+        def owners(*paths):
+            return deployment.helper('stat -c "%n %u:%g" "$@"', *paths).splitlines()
+
+        def mark():
+            return deployment.helper("cat data/.roomusic-owner 2>/dev/null || echo 无记录")
+
+        deployment.helper("mkdir -m 0700 secrets data backups; touch data/old backups/old")
+        entrypoint(1026, 100)
+        self.assertEqual(owners("data/old", "backups/old"), [f"data/old {identity}", f"backups/old {identity}"])
+        self.assertEqual(mark(), identity)
+
+        # 同一身份再次启动：data 不再逐个检查，backups 每次都改回。
+        deployment.helper("touch data/new backups/new")
+        entrypoint(1026, 100)
+        self.assertEqual(owners("data/new", "backups/new"), ["data/new 0:0", f"backups/new {identity}"])
+
+        entrypoint(0, 0)
+        self.assertEqual(mark(), "无记录")
+
+        entrypoint(1026, 100)
+        self.assertEqual(owners("data/new"), [f"data/new {identity}"])
+        self.assertEqual(mark(), identity)
+
     def test_single_file_without_env(self):
         deployment = self.deployment("nas")
         self.assertEqual({p.name for p in deployment.folder.iterdir()}, {"compose.yaml"})

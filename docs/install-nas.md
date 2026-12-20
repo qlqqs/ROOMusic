@@ -8,7 +8,7 @@ ROOMusic 只有一个容器，PostgreSQL 数据库内置在里面，不用另外
 1. **准备一个文件夹**放 ROOMusic 的数据，例如 `docker/roomusic`。数据库、应用数据、备份都放在它下面。
 2. **确认音乐所在的共享文件夹**。扫描和整理不修改里面的文件；管理员在网页上传音乐时，ROOMusic 往所选的音乐目录里新增文件，不覆盖、不删除已有文件。只有在你允许并手动发起[写入文件标签](#写入文件标签)时，才会改动已有文件的标签。
 3. **运行身份**：ROOMusic 默认以 root 运行，能读写任意属主的音乐文件夹，不用查用户 ID，也不用另外给它授权。网页上传的文件和新建的文件夹沿用所在文件夹的属主，不会变成 root 的。音乐在网络存储上、或者不想用 root 时，见[以普通用户运行](#以普通用户运行)。
-4. **端口**：网页默认用 38988，被别的应用占用时改 `ROOMUSIC_HTTP_PORT`。数据库只在容器内部通信，不占端口。
+4. **端口**：网页默认用 38988，被别的应用占用时，`.env` 方式改 `ROOMUSIC_HTTP_PORT`，`deploy/nas/compose.yaml` 方式改 `ROOMUSIC_HTTP_ADDR` 末尾的端口号。数据库只在容器内部通信，不占端口。
 
 ## 两种 Compose 文件
 
@@ -41,7 +41,7 @@ ROOMusic 只有一个容器，PostgreSQL 数据库内置在里面，不用另外
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
 | UDP 随机高端口 | AirPlay 在会话建立时协商本机计时和控制端口，接收端向这些端口发送计时请求和重传请求 |
-| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文，绑定端口需要 `NET_BIND_SERVICE` |
+| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文。绑定端口需要 `NET_BIND_SERVICE`，设了 `PUID` 时入口降权也会保留它（两容器部署除外） |
 | TCP 3483、UDP 3483 | SlimProto 播放器（Squeezelite）连接控制端口；UDP 用于播放器广播查找服务器 |
 
 ### Squeezelite 播放器
@@ -127,7 +127,7 @@ Unraid 原生不支持 Compose，先在应用商店装 **Docker Compose Manager*
       - ./qbittorrent/downloads:/qbittorrent
 ```
 
-容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
+容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“目录与扫描”中添加 `/qbittorrent` 或其子目录。
 
 新挂载默认可读写，和 `/music` 一样支持网页上传。以 root 运行时不受文件夹属主限制；以普通用户运行时，取决于这个用户对该文件夹的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
 
@@ -182,6 +182,6 @@ ROOMusic 先在同一文件夹里创建临时副本，在副本上改好标签�
 | 上传页把音乐目录标为“只读” | 挂载末尾加了 `:ro`，或者用的是旧版 Compose，删掉 `/music` 挂载下的 `read_only: true` 后重新启动；以普通用户运行时，还要在 NAS 的共享文件夹权限里给这个用户“读写” |
 | 两容器部署：应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。按上文换成单容器后会自动改回；暂时不换的，在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，root 被降权，把它放到 NAS 本机的磁盘上；以普通用户运行时，在 NAS 界面里给这个用户读写权限 |
-| 38988 端口被占用 | 改 `ROOMUSIC_HTTP_PORT` |
+| 38988 端口被占用 | `.env` 方式写 `ROOMUSIC_HTTP_PORT=其他端口`；`deploy/nas/compose.yaml` 方式把 `ROOMUSIC_HTTP_ADDR` 里的 `38988` 改为其他端口 |
 | NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 `ROOMUSIC_PG_SHARED_BUFFERS` 改为 `256MB` |
 | 应用启动失败，日志说“数据库目录正被旧的 postgres 容器使用” | 从两容器换成单容器时旧容器还在运行。在 NAS 的 Docker 界面停止并删除名为 `roomusic-postgres` 的容器，再启动 |

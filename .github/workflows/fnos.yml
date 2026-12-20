@@ -9,6 +9,10 @@ on:
       upload:
         type: boolean
         default: true
+      image:
+        description: "发布流程核对过的 GHCR 镜像摘要（ghcr.io/qlqqs/roomusic@sha256:…）"
+        required: true
+        type: string
     secrets:
       FNOS_DEVELOPER_KEY:
         required: false
@@ -24,6 +28,10 @@ on:
         description: 签名并上传到 Release
         type: boolean
         default: false
+      image:
+        description: "镜像摘要（ghcr.io/qlqqs/roomusic@sha256:…），留空按标签解析"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -33,23 +41,48 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Validate tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo '::error::标签必须是 vX.Y.Z'
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
       - name: Validate release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo '::error::标签必须是 vX.Y.Z'
-            exit 1
-          fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName
           if [[ ! -s "docs/releases/$TAG.md" ]]; then
             echo "::error::缺少更新说明 docs/releases/$TAG.md"
             exit 1
           fi
+      # 发布流程传入 merge 作业核对过的摘要；手动补打时按标签解析一次，之后各架构都用同一个摘要。
+      - name: Resolve source image
+        id: image
+        env:
+          IMAGE: ${{ inputs.image }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$IMAGE" ]]; then
+            digest=$(docker buildx imagetools inspect "ghcr.io/qlqqs/roomusic:${TAG#v}" --format '{{json .Manifest}}' | jq -er .digest)
+            IMAGE="ghcr.io/qlqqs/roomusic@$digest"
+          fi
+          if [[ ! "$IMAGE" =~ ^ghcr\.io/qlqqs/roomusic@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::镜像必须是带摘要的 ghcr.io/qlqqs/roomusic：$IMAGE"
+            exit 1
+          fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
   build:
     needs: validate
@@ -65,12 +98,17 @@ jobs:
       TAG: ${{ inputs.tag }}
       ARCH: ${{ matrix.arch }}
       GH_TOKEN: ${{ github.token }}
+      FNOS_SOURCE_IMAGE: ${{ needs.validate.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      # 本作业持有签名私钥，以特权运行的 binfmt 镜像固定到摘要，不用 latest。
       - name: Set up QEMU for the arm64 package checks
         if: matrix.arch == 'arm'
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: arm64
       - name: Build and verify unsigned native package
         if: ${{ !inputs.upload }}
@@ -91,7 +129,7 @@ jobs:
           printf '%s' "$DEVELOPER_CRT" > "$FNOS_DEVELOPER_CRT_FILE"
           unset DEVELOPER_KEY DEVELOPER_CRT
           scripts/build-fnos-fpk.sh "${TAG#v}" "$ARCH" "$RUNNER_TEMP/fpk"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fnos-${{ matrix.arch }}
           path: ${{ runner.temp }}/fpk/*.fpk
@@ -106,7 +144,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: fnos-*
           merge-multiple: true

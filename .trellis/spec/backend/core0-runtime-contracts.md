@@ -192,6 +192,7 @@ Authorization/session token、密码、数据库 URL、完整 NAS 路径或音�
 | `assets/` 下缺失的文件、`assets` 及其子目录 | `404 text/plain`，不回落到入口页，没有目录列表 |
 | 未注册的 `/api`、`/api/...` 路径 | `404 not_found` JSON 错误信封，不回落到前端 `index.html` |
 | 已注册的 `/api/` 路径使用未注册方法 | `405 method_not_allowed`，`Allow` 头列出该路径注册的方法（注册 `GET` 时含 `HEAD`） |
+| 启动阶段（已监听，数据库启动、恢复、迁移或装配未完成） | `/healthz` 200；`/readyz` 503 `{"status":"not_ready","phase":…}`；`/api` 请求 `503 database_unavailable` 并带 `Retry-After: 5`；其他路径 503 内联中英说明页（5 秒自动刷新）。详见[部署环境合同](./deployment-environment-contracts.md)“先监听后迁移” |
 | 启动时数据库不可用（降级 handler） | 所有 `/api` 请求返回 `503 database_unavailable`；`/healthz`、`/readyz` 与前端页面照常 |
 | 前端非 2xx 或 malformed JSON | `ApiRequestError` 安全回退并保留 request ID |
 

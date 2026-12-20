@@ -79,10 +79,13 @@ if mode == "wait":
 
 
 class Handler(BaseHTTPRequestHandler):
+    # 模拟大库升级：存活端点可用，就绪端点在迁移完成前一直是 503。
     def do_GET(self):
-        if self.path != "/readyz":
+        if self.path == "/readyz":
+            self.send_error(503)
+        elif self.path != "/healthz":
             self.send_error(404)
-        elif (state / "unready").exists():
+        elif (state / "not-live").exists():
             self.send_error(503)
         else:
             self.send_response(200)
@@ -345,7 +348,13 @@ class FnosRuntimeTestCase(FnosLifecycleTestCase):
             """sleep() {
   if [[ ${0##*/} == run-roomusic && $1 == 5 ]]; then
     command sleep 0.05
-  elif [[ ${0##*/} == main && ${FNOS_TEST_EXPIRE_STOP:-} == 1 ]]; then
+  elif [[ ${0##*/} == main && ${FNOS_TEST_EXPIRE_START:-} == 1 && ${FUNCNAME[1]} == start ]]; then
+    local deadline=$((SECONDS + 3))
+    until [[ -e $TRIM_PKGVAR/child-ready ]] || (( SECONDS >= deadline )); do
+      command sleep 0.02
+    done
+    SECONDS=$((SECONDS + 100))
+  elif [[ ${0##*/} == main && ${FNOS_TEST_EXPIRE_STOP:-} == 1 && $1 == 1 ]]; then
     local deadline=$((SECONDS + 3))
     until [[ -e $TRIM_PKGVAR/received-term ]] || (( SECONDS >= deadline )); do
       command sleep 0.02
@@ -422,7 +431,7 @@ class MainLifecycleTests(FnosRuntimeTestCase):
             self.supervisor_pid = int(self.pid_file.read_text(encoding="utf-8"))
         return result
 
-    def start_ready(self, **settings):
+    def start_live(self, **settings):
         result = self.main("start", **settings)
         if self.temp_log.exists():
             result.stderr += self.temp_log.read_text(encoding="utf-8")
@@ -442,17 +451,24 @@ class MainLifecycleTests(FnosRuntimeTestCase):
                 members.append(int(stat.parent.name))
         return members
 
+    def process_alive(self, pid):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        return state not in ("Z", "X")
+
     def start_group(self, mode):
         self.require_free_port()
-        self.start_ready(FNOS_TEST_MODE=mode)
+        self.start_live(FNOS_TEST_MODE=mode)
         app, = self.app_calls()
         worker = int((self.pkgvar / "worker.pid").read_text(encoding="utf-8"))
         self.assertEqual(os.getpgid(app["pid"]), self.supervisor_pid)
         self.assertEqual(os.getpgid(worker), self.supervisor_pid)
 
-    def test_start_returns_zero_when_ready_and_writes_pid(self):
+    def test_start_returns_zero_when_live_and_writes_pid(self):
         self.require_free_port()
-        self.start_ready(TRIM_DATA_ACCESSIBLE_PATHS="/volume-test/音乐")
+        self.start_live(TRIM_DATA_ACCESSIBLE_PATHS="/volume-test/音乐")
         self.assertEqual([call["args"] for call in self.app_calls()], [[]])
         self.assertEqual(self.browse_roots.read_text(encoding="utf-8"),
                          f"{self.share}\n/volume-test/音乐\n")
@@ -460,6 +476,21 @@ class MainLifecycleTests(FnosRuntimeTestCase):
             with self.subTest(directory=path):
                 self.assertEqual((self.pkgvar / path).stat().st_mode & 0o777, 0o700)
         self.assert_exit_code(self.main("stop"), 0)
+
+    def test_start_times_out_when_liveness_never_answers(self):
+        # wait 模式的合成应用在运行但不监听端口；等待上限到期后停止进程组并附日志。
+        self.require_free_port()
+        self.app_log.write_text("合成历史日志\n", encoding="utf-8")
+        result = self.main("start", FNOS_TEST_MODE="wait", FNOS_TEST_EXPIRE_START="1")
+        self.assert_exit_code(result, 1)
+        app, = self.app_calls()
+        self.assertEqual(app["args"], [])
+        self.assertTrue((self.pkgvar / "received-term").exists())
+        self.assertFalse(self.pid_file.exists())
+        self.wait_for(lambda: not self.process_alive(app["pid"]), "合成应用仍在运行")
+        log = self.temp_log.read_text(encoding="utf-8")
+        self.assertIn("ROOMusic 启动失败或等待端口响应超时。", log.splitlines())
+        self.assertIn("合成历史日志", log)
 
     def test_start_reports_log_tail_after_repeated_failures(self):
         self.require_free_port()
@@ -470,7 +501,7 @@ class MainLifecycleTests(FnosRuntimeTestCase):
         self.assertEqual(len(self.app_calls()), 5)
         self.assertFalse(self.pid_file.exists())
         log = self.temp_log.read_text(encoding="utf-8")
-        self.assertIn("ROOMusic 启动失败", log)
+        self.assertEqual(log.splitlines()[0], "ROOMusic 启动失败或等待端口响应超时。")
         self.assertIn("合成启动错误，第 5 次", log)
         self.assertIn("连续 5 次", log)
         self.assertEqual(log.splitlines()[1:],
@@ -497,7 +528,7 @@ class MainLifecycleTests(FnosRuntimeTestCase):
     def test_start_migrates_legacy_database_before_launch(self):
         self.require_free_port()
         (self.legacy_root / "roomusic").mkdir(parents=True)
-        self.start_ready(TRIM_DATA_SHARE_PATHS=f"{self.share}/./")
+        self.start_live(TRIM_DATA_SHARE_PATHS=f"{self.share}/./")
         migration, launch = self.app_calls()
         self.assert_migration_call(migration)
         self.assertEqual(launch["args"], [])
@@ -516,7 +547,7 @@ class MainLifecycleTests(FnosRuntimeTestCase):
         self.require_free_port()
         (self.legacy_root / "roomusic").mkdir(parents=True)
         (self.pkgvar / "pgdata/roomusic").mkdir(parents=True)
-        self.start_ready()
+        self.start_live()
         self.assertEqual([call["args"] for call in self.app_calls()], [[]])
         self.assert_exit_code(self.main("stop"), 0)
 
@@ -552,10 +583,10 @@ class MainLifecycleTests(FnosRuntimeTestCase):
             self.assert_exit_code(self.main("stop"), 0)
             self.assertFalse(self.pid_file.exists())
 
-    def test_status_requires_running_supervisor_and_ready_http_response(self):
+    def test_status_requires_running_supervisor_and_live_http_response(self):
         self.require_free_port()
         self.assert_exit_code(self.main("status"), 3)
-        self.start_ready()
+        self.start_live()
         self.assert_exit_code(self.main("status"), 0)
         saved_pid = self.pid_file.with_suffix(".saved")
         self.pid_file.rename(saved_pid)
@@ -563,7 +594,7 @@ class MainLifecycleTests(FnosRuntimeTestCase):
             self.assert_exit_code(self.main("status"), 3)
         finally:
             saved_pid.rename(self.pid_file)
-        (self.pkgvar / "unready").touch()
+        (self.pkgvar / "not-live").touch()
         self.assert_exit_code(self.main("status"), 3)
         self.assert_exit_code(self.main("stop"), 0)
         self.assert_exit_code(self.main("status"), 3)
@@ -690,7 +721,7 @@ class BuildPackageTests(FnosPackageTestCase):
                 self.assert_exit_code(result, 99)
                 self.assertEqual(
                     [json.loads(line) for line in self.calls.read_text(encoding="utf-8").splitlines()],
-                    [["docker", "create", "--platform", platform, image or f"qlqqs/roomusic:{VERSION}"]],
+                    [["docker", "create", "--platform", platform, image or f"ghcr.io/qlqqs/roomusic:{VERSION}"]],
                 )
 
     def test_cli_rejects_invalid_argument_count_version_platform_and_flag(self):
@@ -729,6 +760,32 @@ class BuildPackageTests(FnosPackageTestCase):
                     self.assertIn(name, result.stderr)
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
         self.assertFalse(self.out.exists())
+
+    def test_cli_signing_requires_source_image_digest(self):
+        signing = {}
+        for name in ("FNOS_DEVELOPER_KEY_FILE", "FNOS_DEVELOPER_CRT_FILE"):
+            file = self.folder / name.lower()
+            file.write_text("合成内容\n", encoding="utf-8")
+            signing[name] = str(file)
+        for image in (None, f"ghcr.io/qlqqs/roomusic:{VERSION}", "example.invalid/roomusic:sha256-fixture"):
+            with self.subTest(image=image):
+                env = {**self.env, **signing}
+                if image is not None:
+                    env["FNOS_SOURCE_IMAGE"] = image
+                result = self.run_command("bash", BUILD, VERSION, "x86", self.out, env=env)
+                self.assert_exit_code(result, 1)
+                self.assertIn("FNOS_SOURCE_IMAGE", result.stderr)
+                self.assertIn("@sha256:", result.stderr)
+        self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
+        self.assertFalse(self.out.exists())
+
+        # 带摘要时通过这项检查，继续去下载打包工具（假 curl 在此退出）。
+        image = "ghcr.io/qlqqs/roomusic@sha256:" + "0" * 64
+        result = self.run_command("bash", BUILD, VERSION, "x86", self.out,
+                                  env={**self.env, **signing, "FNOS_SOURCE_IMAGE": image})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("FNOS_SOURCE_IMAGE", result.stderr)
+        self.assertEqual(json.loads(self.calls.read_text(encoding="utf-8").splitlines()[0])[0], "curl")
 
 
 if __name__ == "__main__":

@@ -207,7 +207,7 @@ ROOMUSIC_MUSIC_DIR=/path/to/music     # 音乐目录的绝对路径
 docker compose up -d --wait
 ```
 
-打开 `http://<主机>:38988`，创建管理员，在“扫描目录”添加 `/music`，扫描完成后就可以听歌了。
+打开 `http://<主机>:38988`，创建管理员，在“目录与扫描”添加 `/music`，扫描完成后就可以听歌了。
 
 只有一个容器，数据库内置在里面，密码在首次启动时自动生成。数据都在部署目录里的 `secrets/`、`postgres/`、`data/` 和 `backups/`，由 Docker 自动创建。
 默认容器名是 `roomusic-server`，你可以在 `.env` 中修改。应用内置 AirPlay 2 精确对时，使用 UDP 319/320。
