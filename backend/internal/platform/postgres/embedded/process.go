@@ -116,12 +116,19 @@ func initialize(ctx context.Context, settings config.EmbeddedPostgres, directory
 	return nil
 }
 
+// maxLocksPerTransaction 决定共享锁表大小：槽位 = 本值 ×（max_connections 100 + 后台进程约 36 个份额），
+// 约 6.96 万个。0125–0162 等旧迁移在同一事务里逐个发行取 advisory 锁，
+// 从旧版本直接升级时需要“发行数 + 关系锁”个槽位，默认 64 约在 1 万发行处报 53200；
+// 512 约覆盖 6.5 万发行，超过 5 万发行的目标，与 CI 测试库同值，共享内存比默认多约 24MB。
+const maxLocksPerTransaction = "512"
+
 func postgresCommand(settings config.EmbeddedPostgres, directory string, credential *syscall.Credential, output *processLog) *exec.Cmd {
 	command := exec.Command(filepath.Join(settings.BinDirectory, "postgres"), "-D", directory,
 		"-c", "listen_addresses=", "-c", `unix_socket_directories="`+strings.ReplaceAll(settings.SocketDirectory, `"`, `""`)+`"`,
 		"-c", "hba_file="+settings.HBAFile, "-c", "shared_buffers="+settings.SharedBuffers,
 		"-c", "work_mem="+settings.WorkMem, "-c", "maintenance_work_mem="+settings.MaintenanceWorkMem,
-		"-c", "max_wal_size="+settings.MaxWALSize, "-c", "wal_compression=lz4", "-c", "log_min_duration_statement=5s")
+		"-c", "max_wal_size="+settings.MaxWALSize, "-c", "max_locks_per_transaction="+maxLocksPerTransaction,
+		"-c", "wal_compression=lz4", "-c", "log_min_duration_statement=5s")
 	command.SysProcAttr = &syscall.SysProcAttr{Credential: credential, Setpgid: true, Pdeathsig: syscall.SIGQUIT}
 	command.Stdout, command.Stderr = output, output
 	return command

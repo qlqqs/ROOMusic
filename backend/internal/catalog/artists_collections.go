@@ -114,7 +114,8 @@ func artistAlbumsSQL(participation string) (string, string) {
 const releaseTrackOrder = `m.release_id,m.position,COALESCE(t.sort_position,t.position),t.id`
 
 // 仅在发行缺少标题投影时读取有效标题，避免全库排序逐发行聚合字段层。
-const artistTrackOrder = `COALESCE(s.search_title,(SELECT lower(r.title) FROM release_effective r WHERE r.id=m.release_id)) COLLATE "C",` + releaseTrackOrder
+const releaseTitleOrder = `COALESCE(s.search_title,(SELECT lower(r.title) FROM release_effective r WHERE r.id=m.release_id)) COLLATE "C"`
+const artistTrackOrder = releaseTitleOrder + `,` + releaseTrackOrder
 const artistTrackOrderingJoins = ` JOIN tracks t ON t.id=c.track_id JOIN media m ON m.id=t.medium_id` + trackReleaseOrderingJoins
 const trackReleaseOrderingJoins = ` LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='release' AND s.subject_id=m.release_id `
 

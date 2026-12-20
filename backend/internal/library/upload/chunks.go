@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"sync"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"golang.org/x/sys/unix"
@@ -50,10 +51,46 @@ func loadFile(ctx context.Context, tx *sql.Tx, batch, id string) (storedFile, er
 	return f, missing(err)
 }
 
+// fileLocks 让同一文件的分块串行执行：写盘不在批次行锁内，靠它防止两个请求在同一偏移写入或截断。
+type fileLocks struct {
+	mu    sync.Mutex
+	locks map[string]*fileLock
+}
+
+type fileLock struct {
+	sync.Mutex
+	users int
+}
+
+func (l *fileLocks) lock(id string) func() {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = map[string]*fileLock{}
+	}
+	lock := l.locks[id]
+	if lock == nil {
+		lock = &fileLock{}
+		l.locks[id] = lock
+	}
+	lock.users++
+	l.mu.Unlock()
+	lock.Lock()
+	return func() {
+		lock.Unlock()
+		l.mu.Lock()
+		if lock.users--; lock.users == 0 {
+			delete(l.locks, id)
+		}
+		l.mu.Unlock()
+	}
+}
+
+// Put 接收一块数据。批次行锁只用于核对偏移与状态（预留）和提交结果；写盘、fsync、累计哈希与目标比对都在锁外进行。
 func (s *Service) Put(ctx context.Context, batch, id string, offset int64, chunk []byte) (File, error) {
 	if len(chunk) > MaxChunkSize {
 		return File{}, errChunkSize
 	}
+	defer s.files.lock(id)()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return File{}, err
@@ -71,7 +108,7 @@ func (s *Service) Put(ctx context.Context, batch, id string, offset int64, chunk
 		return File{}, err
 	}
 	if f.Received != offset {
-		return File{}, &Error{Code: "offset_conflict", Message: i18n.T("请从已接收的位置继续上传。", "Resume the upload where it left off."), Offset: f.Received}
+		return File{}, offsetConflict(f.Received)
 	}
 	if loc.status != "uploading" || (f.State != "pending" && f.State != "failed") {
 		// 终块回执丢失时允许空块重试发布或扫描。
@@ -87,10 +124,53 @@ func (s *Service) Put(ctx context.Context, batch, id string, offset int64, chunk
 	// 发布失败后的空块交回发布流程，它也能识别已完成 rename 的文件。
 	if f.State == "failed" && f.Received == f.Size && len(f.digest) > 0 {
 		f.State = "staged"
-	} else if err = appendChunk(loc.path, batch, &f, chunk); err != nil {
-		return File{}, s.commitFailure(ctx, tx, batch, f, err)
+		return s.saveChunk(ctx, tx, batch, loc, f)
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE upload_files SET received=$2,hash_state=$3,sha256=$4,state=$5,error=NULL WHERE id=$1", id, f.Received, f.hashState, f.digest, f.State)
+	if err = tx.Rollback(); err != nil {
+		return File{}, err
+	}
+	appendErr := appendChunk(loc.path, batch, &f, chunk)
+	tx, err = s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return File{}, err
+	}
+	defer tx.Rollback()
+	current, err := lockBatch(ctx, tx, batch)
+	if err != nil {
+		return File{}, err
+	}
+	latest, err := loadFile(ctx, tx, batch, id)
+	if err != nil {
+		return File{}, err
+	}
+	if current.status != "uploading" || latest.State == "cancelled" {
+		// 写盘期间批次被取消或中断：清掉可能在锁外重建的暂存。
+		folder := f.folder
+		if current.status != "uploading" {
+			folder = ""
+		}
+		tx.Rollback()
+		return File{}, errors.Join(errClosed, removeStaging(loc.path, batch, folder))
+	}
+	if latest.Received != offset || (latest.State != "pending" && latest.State != "failed") {
+		return File{}, offsetConflict(latest.Received)
+	}
+	if err = current.requireActive(ctx, tx); err != nil {
+		return File{}, err
+	}
+	if appendErr != nil {
+		return File{}, s.commitFailure(ctx, tx, batch, f, appendErr)
+	}
+	return s.saveChunk(ctx, tx, batch, loc, f)
+}
+
+func offsetConflict(received int64) error {
+	return &Error{Code: "offset_conflict", Message: i18n.T("请从已接收的位置继续上传。", "Resume the upload where it left off."), Offset: received}
+}
+
+// saveChunk 在持有批次行锁的事务里提交文件进度并收尾。
+func (s *Service) saveChunk(ctx context.Context, tx *sql.Tx, batch string, loc batchLocation, f storedFile) (File, error) {
+	_, err := tx.ExecContext(ctx, "UPDATE upload_files SET received=$2,hash_state=$3,sha256=$4,state=$5,error=NULL WHERE id=$1", f.ID, f.Received, f.hashState, f.digest, f.State)
 	if err != nil {
 		return File{}, err
 	}

@@ -319,6 +319,7 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 		t.Helper()
 		counts := AnalysisCounts{Total: 1, Analyzed: analyzed, State: "idle"}
 		want := AnalysisProgress{AnalysisCounts: counts, Sonic: SonicAnalysisCounts{AnalysisCounts: counts}}
+		expireAnalysisProgress(provider)
 		if got, err := provider.LoadProgress(ctx); err != nil || got != want {
 			t.Fatalf("合并与声音进度 = %+v，错误 %v，期望 %+v", got, err, want)
 		}
@@ -572,6 +573,7 @@ func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 	disabledProvider := NewAnalysisProgressProvider(fixture.database, analysis.Version, disabledWorker)
 	assertCounts := func(t *testing.T, provider AnalysisProgressProvider, want AnalysisCounts) {
 		t.Helper()
+		expireAnalysisProgress(provider)
 		progress, err := provider.LoadProgress(t.Context())
 		if err != nil || progress.AnalysisCounts != want {
 			t.Fatalf("顶层进度 = %+v，错误 = %v，期望 %+v", progress.AnalysisCounts, err, want)
@@ -611,6 +613,7 @@ func TestPostgreSQLSonicAnalysisProgress(t *testing.T) {
 		{"disabled", disabledProvider, "unavailable", 4, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			expireAnalysisProgress(tc.provider)
 			progress, err := tc.provider.LoadProgress(t.Context())
 			want := AnalysisProgress{
 				AnalysisCounts: AnalysisCounts{Total: 11, Analyzed: tc.wantAnalyzed, Failed: tc.wantFailed, State: "idle"},

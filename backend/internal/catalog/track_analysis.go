@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 )
 
@@ -204,6 +205,39 @@ func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, filter Ana
  JOIN library_roots lr ON lr.id=t.source_root_id WHERE `+analysisEligibleSQL+`
  AND e.model=$2 AND e.status='failed' AND e.attempts<3) f`, version, filter.Model, filter.Loudness).Scan(&next)
 	return next, err
+}
+
+// analysisProgressTTL 与前端进度查询的过期时间一致：同一进程里所有用户共用一次全库聚合。
+const analysisProgressTTL = 30 * time.Second
+
+type analysisProgressKey struct {
+	version, tagsVersion int16
+	model                string
+	estimateSonic        bool
+}
+
+// AnalysisProgressCache 是进程内共享的进度缓存：参数相同时 30 秒内复用上次结果，并发读取排队等同一次查询。
+// 零值可用；只用于展示进度和“相似曲目”等入口，计数最多滞后 30 秒。
+type AnalysisProgressCache struct {
+	mu    sync.Mutex
+	key   analysisProgressKey
+	value TrackAnalysisProgress
+	at    time.Time
+}
+
+func (c *AnalysisProgressCache) Load(ctx context.Context, s *Store, version int16, model string, tagsVersion int16, estimateSonic bool) (TrackAnalysisProgress, error) {
+	key := analysisProgressKey{version: version, tagsVersion: tagsVersion, model: model, estimateSonic: estimateSonic}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && c.key == key && time.Since(c.at) < analysisProgressTTL {
+		return c.value, nil
+	}
+	value, err := s.AnalysisProgress(ctx, version, model, tagsVersion, estimateSonic)
+	if err != nil {
+		return value, err
+	}
+	c.key, c.value, c.at = key, value, time.Now()
+	return value, nil
 }
 
 // AnalysisProgress 在同一数据库快照中统计两种分析各自的进度及合并进度。

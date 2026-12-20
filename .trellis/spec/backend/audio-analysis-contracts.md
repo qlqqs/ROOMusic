@@ -158,7 +158,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 响度范围（LU）和分贝值一位小数；`waveform.peaks` 是标准 base64，解码长度等于 `points`（1–1000）。
 
-**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state, remaining_seconds}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。
+**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state, remaining_seconds}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。计数经进程内共享的 `catalog.AnalysisProgressCache`：参数相同时 30 秒内复用上次的全库聚合，并发读取等同一次查询（2026-12-20）；状态（`state`、`sonic.state`）每次按当前设置计算，所以“相似曲目”等入口的显示判定不滞后，只有计数最多滞后 30 秒。分析工作者每处理 100 项写日志时直接查询，不经缓存。
 
 | 字段 | 统计口径 |
 | --- | --- |

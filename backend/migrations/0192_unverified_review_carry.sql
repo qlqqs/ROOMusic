@@ -210,9 +210,10 @@ BEGIN
  WHERE catalog_attention_items.basis<>excluded.basis;
  -- 核实状态以值行为准：待核实问题的依据换了新值行，而这些值行都已核实时，核对行随依据更新，问题仍算已核对。
  -- 依据里还有待核实的值时不改，问题重新打开。识别期间关注项不刷新，所以改写放在刷新里，不放在修正写入事务里。
+ -- 从依据的值编号出发按主键查值行；写成 v.id IN (子查询) 时规划器会对每个关注项整表扫描待核实的值行。
  UPDATE release_issue_reviews r SET basis=a.basis
  FROM catalog_attention_reviews a
  WHERE a.release_id=ANY(ids) AND a.kind='model_unverified' AND NOT a.reviewed AND (r.release_id,r.issue)=(a.release_id,a.issue)
-   AND NOT EXISTS(SELECT FROM curation_correction_values v WHERE v.unverified
-     AND v.id IN (SELECT value::bigint FROM jsonb_array_elements_text(a.basis->'value_ids')));
+   AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(a.basis->'value_ids') e
+     JOIN curation_correction_values v ON v.id=e.value::bigint WHERE v.unverified);
 END $$;
