@@ -56,7 +56,7 @@
 | D23 | 删除 `curation/stewardtools.AutoCorrectRelease` 及只测它的 `TestPostgreSQLCurationToolsAutoCorrectRelease` | 生产代码已不注册这个工具（模型直接写值的旧做法，ADR 0010 后改为带出处的修正），只剩测试调用；并入 curation-values 测试代理的任务 |
 | D24 | R10 片段核对的边界字符取“除中日韩以外的字母和数字”，比 PRD 写的“拉丁字母和数字”宽 | 西里尔、希腊等文字同样用空格分词；原别名分支对它们已要求边界，按 PRD 字面会放宽别名分支；拉丁字母与中日韩字符的结果两者相同 |
 | D25 | 会话结束时前端只在本地中止上传并清空队列，不再请求服务端取消批次，未完成的批次由服务端闲置 24 小时后的过期清理收尾 | 会话结束时 Cookie 已失效，原来卸载时发的取消请求多半是 401，本来就不起作用；残留批次不挡新批次，可用空间按磁盘实际剩余计算 |
-| D26 | R9 的核对行改写挪进 `catalog_refresh_attention`（curation-values 新增迁移 0192），删掉 Go 里的 `CarryCorrectionReviews`；数据库子任务的迁移顺延为 0193，curation-values 先于数据库子任务合入 | 测试代理复现：整轮替换让识别证据变化时，写入事务里读到的是未刷新的旧关注项，识别结束后问题又被打开；关注项刷新都经过这个函数，规则只放一处 |
+| D26 | R9 的核对行改写挪进 `catalog_refresh_attention`（curation-values 新增迁移 0192），删掉 Go 里的 `CarryCorrectionReviews`；数据库子任务的迁移顺延为 0193，等 curation-values 合入后再开工（迁移必须连续） | 测试代理复现：整轮替换让识别证据变化时，写入事务里读到的是未刷新的旧关注项，识别结束后问题又被打开；关注项刷新都经过这个函数，规则只放一处 |
 
 子任务执行中新出现的取舍，由主代理决定后追加到本表。
 

@@ -3,7 +3,7 @@
 - 父任务：../12-20-scan-fixes/prd.md
 - 通用约定：../12-20-scan-fixes/agent-guide.md
 - 行号基于扫描基线，动手前重新核对。
-- 新增迁移编号为 0193：0192 已由 scan-fix-curation-values 占用（父任务决定 D26），它先于本子任务合入。开工时基线若还没有 0192，照样用 0193，不要改用 0192。
+- 新增迁移编号为 0193：0192 由 scan-fix-curation-values 占用（父任务决定 D26）。迁移必须连续，所以本子任务在 curation-values 与 playback 都合入集成分支之后开工，基线已含 0192。
 
 ## 需求
 
