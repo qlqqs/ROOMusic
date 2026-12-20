@@ -18,6 +18,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	"github.com/qlqq/roomusic/backend/internal/steward/web"
+	"golang.org/x/sync/semaphore"
 )
 
 // Handlers 持有管家接口依赖及本进程内按用户隔离的运行取消登记。
@@ -37,6 +38,8 @@ type Handlers struct {
 	tokens           *token.Store
 	supervisor       *runtime.Supervisor
 	references       ReferenceResolver
+	// probes 限制同时进行的连接测试，等待中的请求不占数据库连接。
+	probes *semaphore.Weighted
 }
 
 // New 构造接口，不执行 I/O；依赖由 app 装配并共享。
@@ -47,7 +50,7 @@ func New(guard *identity.Guard, store *runtime.Store, secrets *secret.Store, run
 		current, err := guard.Authenticate(r)
 		return err == nil && current.ID == user.ID && current.Role == user.Role, nil
 	}, guard: guard, store: store, secrets: secrets, runner: runner, logger: logger,
-		supervisor: runtime.NewSupervisor(context.Background(), runner, logger)}
+		supervisor: runtime.NewSupervisor(context.Background(), runner, logger), probes: semaphore.NewWeighted(maxConcurrentProbes)}
 }
 
 // WithCurationRunner 为后台会话历史提供对应的工具登记信息。

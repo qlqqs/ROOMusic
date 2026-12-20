@@ -375,11 +375,14 @@ func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T)
 	correctionSchedulerModel(t, f, "mock-model")
 	schedulerCorrectionScopes(t, f, 1)
 	enableCorrectionScheduler(t, f)
-	req := f.nextModel(t, "mock-model", false)
-	correctionRequestItems(t, req, 1)
 	const message = "Upstream service temporarily unavailable"
-	req.reply <- `data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}` + "\n\n" +
-		"event: error\n" + fmt.Sprintf(`data: {"error":{"message":%q,"code":"upstream_error"}}`, message) + "\n\n"
+	// 流内错误帧是临时错误：请求内先短重试，含首次五次都失败才交给调度器暂停。
+	for range 5 {
+		req := f.nextModel(t, "mock-model", false)
+		correctionRequestItems(t, req, 1)
+		req.reply <- `data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}` + "\n\n" +
+			"event: error\n" + fmt.Sprintf(`data: {"error":{"message":%q,"code":"upstream_error"}}`, message) + "\n\n"
+	}
 	var progress curation.ModelProgress
 	schedulerWait(t, "流内错误后模型段暂停", func() bool {
 		progress = f.progress(t)
@@ -392,6 +395,7 @@ func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T)
 	if progress.ReasonDetail == nil || *progress.ReasonDetail != message {
 		t.Fatalf("期望模型段暂停原因为 %q，实际 %v", message, progress.ReasonDetail)
 	}
+	requireCurationRuleRequestCount(t, f, 5)
 }
 
 func TestPostgreSQLCorrectionSchedulerShelvesSingleOutputLimit(t *testing.T) {

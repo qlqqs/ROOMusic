@@ -391,27 +391,26 @@ func TestSummarizeFillIncludesCacheUsage(t *testing.T) {
 func TestFillCallErrorClassification(t *testing.T) {
 	delay := 2 * time.Second
 	for _, tc := range []struct {
-		name  string
-		err   error
-		code  string
-		retry bool
-		after time.Duration
+		name string
+		err  error
+		code string
 	}{
-		{"超时", &provider.Error{Kind: provider.ErrorTimeout}, "temporary", true, 0},
-		{"连接失败", &provider.Error{Kind: provider.ErrorUnreachable}, "temporary", true, 0},
-		{"流中断", &provider.Error{Kind: provider.ErrorStreamInterrupted}, "temporary", true, 0},
-		{"上游暂时限流", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, RetryDelay: &delay}, "temporary", true, delay},
-		{"服务端失败", &provider.Error{Kind: provider.ErrorOther, StatusCode: 503}, "temporary", true, 0},
-		{"服务端未单列的状态码", &provider.Error{Kind: provider.ErrorOther, StatusCode: 501}, "temporary", true, 0},
-		{"额度耗尽", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, Class: "provider_quota"}, "provider_quota", false, 0},
-		{"认证失败", &provider.Error{Kind: provider.ErrorAuthentication, StatusCode: 401}, "configuration", false, 0},
-		{"配置错误", &stewardapi.ModelUnavailable{Reason: "not_configured"}, "not_configured", false, 0},
-		{"输出截断", stewardapi.ErrFillOutputLimit, "output_limit", false, 0},
+		{"超时", &provider.Error{Kind: provider.ErrorTimeout}, "temporary"},
+		{"连接失败", &provider.Error{Kind: provider.ErrorUnreachable}, "temporary"},
+		{"流中断", &provider.Error{Kind: provider.ErrorStreamInterrupted}, "temporary"},
+		{"上游暂时限流", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, RetryDelay: &delay}, "temporary"},
+		{"服务端失败", &provider.Error{Kind: provider.ErrorOther, StatusCode: 503}, "temporary"},
+		{"服务端未单列的状态码", &provider.Error{Kind: provider.ErrorOther, StatusCode: 501}, "temporary"},
+		{"额度耗尽", &provider.Error{Kind: provider.ErrorRateLimit, StatusCode: 429, Class: "provider_quota"}, "provider_quota"},
+		{"认证失败", &provider.Error{Kind: provider.ErrorAuthentication, StatusCode: 401}, "configuration"},
+		{"普通拒绝", &provider.Error{Kind: provider.ErrorOther, StatusCode: 400}, "request_rejected"},
+		{"配置错误", &stewardapi.ModelUnavailable{Reason: "not_configured"}, "not_configured"},
+		{"日额度不足", &stewardapi.ModelUnavailable{Reason: "daily_limit"}, "daily_limit"},
+		{"输出截断", stewardapi.ErrFillOutputLimit, "output_limit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, retry, after := fillCallError(tc.err)
-			if code != tc.code || retry != tc.retry || after != tc.after {
-				t.Fatalf("失败分类 %q %v %v，期望 %q %v %v", code, retry, after, tc.code, tc.retry, tc.after)
+			if code := fillCallError(tc.err); code != tc.code {
+				t.Fatalf("失败分类 %q，期望 %q", code, tc.code)
 			}
 		})
 	}

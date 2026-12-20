@@ -177,7 +177,7 @@ func TestFillCellsBlindAndReconcile(t *testing.T) {
 			}
 			bindFillRows(rows, map[string]json.RawMessage{"i1": answerJSON(t, fillTestRow(rows[0].modelInput, fields...))}, false)
 			if tc.name == "额度为零" {
-				req := stewardapi.FillTrialRequest{Tool: &provider.ToolDefinition{}, RemainingDay: 20}
+				req := stewardapi.FillTrialRequest{Tool: &provider.ToolDefinition{}, DailyOutput: func(int64) int64 { return -1 }}
 				err := (backgroundLauncher{}).repairFillAnswers(t.Context(), "", "", req, stewardapi.FillTrialReply{}, rows, &model.CorrectionReply{Input: 13, Output: 7})
 				if err != nil {
 					t.Fatal(err)

@@ -104,7 +104,7 @@ func TestFillTrialCorrectionPromptCache(t *testing.T) {
 				fillCacheFrames(t, tc.protocol, tc.tool, first, tc.firstUsage),
 				fillCacheFrames(t, tc.protocol, tc.tool, second, tc.nextUsage),
 			)
-			reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, 0, []curation.FillItem{item})
+			reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, 0, nil, []curation.FillItem{item})
 			if err != nil || reply.Code != "" || reply.Failure != nil || len(reply.Rows) != 1 || reply.Rows[0].Error != "" {
 				t.Fatalf("修正结果 %+v，错误 %v", reply, err)
 			}
@@ -170,7 +170,7 @@ func TestFillTrialCorrectionDoesNotCountUnsentFollowup(t *testing.T) {
 	api, captured := newFillCacheEndpoint(t, provider.ProtocolOpenAI, false,
 		fillCacheFrames(t, provider.ProtocolOpenAI, false, first, `{"prompt_tokens":29989,"completion_tokens":5}`),
 	)
-	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", day, day, 0, []curation.FillItem{item})
+	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", day, 0, fixedDay(day), []curation.FillItem{item})
 	if err != nil || reply.Code != "" || reply.Failure != nil {
 		t.Fatalf("修正结果 %+v，错误 %v", reply, err)
 	}
@@ -187,7 +187,7 @@ func TestCorrectionTextClassifiesUpstreamContextRejection(t *testing.T) {
 	const rejection = `{"type":"response.failed","response":{"error":{"code":"context_length_exceeded","message":"Input too long"}}}`
 	api, captured := newFillCacheEndpoint(t, provider.ProtocolResponses, false, "event: response.failed\ndata: "+rejection+"\n\n")
 	item, _, _ := fillCacheRepairFixture(t)
-	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, -1, 0, []curation.FillItem{item})
+	reply, err := (backgroundLauncher{api: api}).CorrectionText(t.Context(), fillCacheActor, "", 30_000, 0, nil, []curation.FillItem{item})
 	if err != nil || reply.Code != "request_budget" || reply.Failure != nil || reply.Calls != 1 || len(captured()) != 1 {
 		t.Fatalf("期望一次请求并将上游超长拒收归为 request_budget，实际 %+v，错误 %v", reply, err)
 	}
@@ -197,7 +197,7 @@ func TestFillTrialTextPromptCache(t *testing.T) {
 	for _, protocol := range []provider.Protocol{provider.ProtocolResponses, provider.ProtocolOpenAI, provider.ProtocolMessages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			api, captured := newFillCacheEndpoint(t, protocol, false, fillCacheFrames(t, protocol, false, "合成报告", `{}`))
-			answer, _, err := api.FillTrialText(t.Context(), fillCacheActor, "", "合成提示", "合成输入", 30_000, -1, 0)
+			answer, _, err := api.FillTrialText(t.Context(), fillCacheActor, "", "合成提示", "合成输入", 30_000, 0)
 			if err != nil || answer != "合成报告" {
 				t.Fatalf("试填报告 %q，错误 %v", answer, err)
 			}
@@ -242,7 +242,10 @@ func TestFillTrialMessagesOutputLimit(t *testing.T) {
 			api, captured := newFillCacheEndpoint(t, provider.ProtocolOpenAI, false,
 				fillCacheFrames(t, provider.ProtocolOpenAI, false, "合成报告", `{}`))
 			input := request
-			input.MaxOutput, input.RemainingDay = tc.maxOutput, tc.remaining
+			input.MaxOutput = tc.maxOutput
+			if tc.remaining >= 0 {
+				input.DailyOutput = fixedDay(tc.remaining)
+			}
 			reply, err := api.FillTrialMessages(t.Context(), fillCacheActor, "", input)
 			if err != nil || !reply.Sent || reply.Answer != "合成报告" {
 				t.Fatalf("试填结果 %+v，错误 %v", reply, err)
@@ -394,6 +397,22 @@ func decodeFillCacheWire[T any](t *testing.T, raw json.RawMessage) T {
 
 func newFillCacheEndpoint(t *testing.T, protocol provider.Protocol, tool bool, frames ...string) (*stewardapi.Handlers, func() []fillCacheWireRequest) {
 	t.Helper()
+	responses := make([]fillUpstreamResponse, len(frames))
+	for i, frame := range frames {
+		responses[i] = fillUpstreamResponse{body: frame}
+	}
+	return newFillScriptEndpoint(t, protocol, tool, responses...)
+}
+
+// fillUpstreamResponse 是合成上游的一次回应；status 为零时按事件流返回 body。
+type fillUpstreamResponse struct {
+	status     int
+	retryAfter string
+	body       string
+}
+
+func newFillScriptEndpoint(t *testing.T, protocol provider.Protocol, tool bool, responses ...fillUpstreamResponse) (*stewardapi.Handlers, func() []fillCacheWireRequest) {
+	t.Helper()
 	var mu sync.Mutex
 	var requests []fillCacheWireRequest
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -406,12 +425,22 @@ func newFillCacheEndpoint(t *testing.T, protocol provider.Protocol, tool bool, f
 		i := len(requests)
 		requests = append(requests, req)
 		mu.Unlock()
-		if i >= len(frames) {
+		if i >= len(responses) {
 			http.Error(w, "unexpected model request", http.StatusBadRequest)
 			return
 		}
+		response := responses[i]
+		if response.retryAfter != "" {
+			w.Header().Set("Retry-After", response.retryAfter)
+		}
+		if response.status != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(response.status)
+			_, _ = io.WriteString(w, response.body)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, frames[i])
+		_, _ = io.WriteString(w, response.body)
 	}))
 	t.Cleanup(upstream.Close)
 	overrides := `{"tool_support":"unsupported"}`
@@ -468,4 +497,14 @@ func (r *fillCacheSettingsRow) Next(dest []driver.Value) error {
 	copy(dest, r.values)
 	r.values = nil
 	return nil
+}
+
+// fixedDay 模拟调度器的日额度占用：参数是本次输入加此前用量，返回剩余的回复上限。
+func fixedDay(remaining int64) func(int64) int64 {
+	return func(n int64) int64 {
+		if remaining <= n {
+			return -1
+		}
+		return remaining - n
+	}
 }

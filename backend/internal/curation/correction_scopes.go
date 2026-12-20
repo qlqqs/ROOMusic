@@ -496,11 +496,12 @@ func (w *Writer) releaseCorrectionRuns(ctx context.Context, predicate string, ar
 	return tx.Commit()
 }
 
+// 回复截断和单项被拒立即搁置，不重试。
 func (w *Writer) FailCorrection(ctx context.Context, run, key, reason string, now time.Time) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET run_id=NULL,claimed_at=NULL,last_error=$3,attempts=attempts+1,
- status=CASE WHEN $3='output_limit' THEN 'shelved' WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
- redo_requested_at=CASE WHEN attempts<2 AND $3<>'output_limit' THEN redo_requested_at END,
- next_attempt_at=CASE WHEN attempts<2 AND $3<>'output_limit' AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
+ status=CASE WHEN $3 IN ('output_limit','request_rejected') THEN 'shelved' WHEN status='done' THEN 'done' WHEN attempts>=2 OR $3='request_budget' THEN 'shelved' ELSE 'waiting' END,
+ redo_requested_at=CASE WHEN attempts<2 AND $3 NOT IN ('output_limit','request_rejected') THEN redo_requested_at END,
+ next_attempt_at=CASE WHEN attempts<2 AND $3 NOT IN ('output_limit','request_rejected') AND (status='done' OR $3<>'request_budget') THEN $4::timestamptz+(attempts+1)*interval '5 seconds' END
  WHERE directory_key=$1 AND run_id=$2`, key, run, reason, now)
 	return err
 }

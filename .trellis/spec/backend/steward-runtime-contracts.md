@@ -74,7 +74,7 @@ Shutdown 关闭准入、取消全部并最多等待 10 秒；main 在 HTTP 等�
 | C9 set_member_disabled / revoke_member_sessions（含 MCP） | identity/stewardtools → 同一身份用例及 app 注入回调 → CancelUser |
 | 自助改密、管理员重置密码所含的会话撤销 | identity HTTP 成功回调 → CancelUser |
 | PUT admin/steward/settings 关闭成员开关 | CancelMembers，仅取消非管理员运行 |
-| PUT me/steward/settings、成功 POST settings/probe 改变/清除模型端点或密钥 | HTTP 比较已锁定的设置快照，提交成功 → CancelUser；失败回滚不取消；相同密钥不重新加密 |
+| PUT me/steward/settings、成功 POST settings/probe 改变/清除模型端点或密钥 | HTTP 比较已锁定的设置快照（探测比较写入事务里重新锁定的快照），提交成功 → CancelUser；失败回滚不取消；相同密钥不重新加密 |
 | 会话自然过期、进程外撤销/配置变化 | 独立于订阅的每 60 秒复查 → CancelUser |
 
 日志沿用 run.started/finished/panicked，不记消息正文、工具输入输出、模型密钥；事件日志是内存私有数据，不是应用诊断日志。
@@ -708,7 +708,9 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 ### 4.3 探测
 
 `POST /me/steward/settings/probe`，请求 `{endpoint?, key?, model?}`。校验与合并规则同 `PUT`（包括 `key: null`、主机或端口变化时清除密钥），
-省略的取已保存的值。整个探测在一个设置事务里进行，只有成功才写库。
+省略的取已保存的值。探测先不加锁读取设置并合并，网络请求在事务外进行，成功后用一个短事务锁定设置行、按最新设置重新合并并写入；失败不写库。
+全实例同时最多 2 个探测发出网络请求，其余等待空位，等待期间不占数据库连接；请求取消时停止等待。
+写入时端点、协议、模型或已存密钥已被他处改变的，探测报告不再对应当前设置：只保存本次提交的字段，不写 `probe_result`。
 
 1. 合并后没有端点：`409 steward_not_configured`。
 2. 取密钥：请求给了就用它；`key: null` 或密钥因主机、端口变化被清除时不带密钥；否则用已存密钥，解不开为 `409 steward_not_configured`；
@@ -1100,7 +1102,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 
 后台整理会话的详情带有 `kind=curation`。工具结果可以是最后一条消息，界面据此正常收尾，交给整理调度器安排后续工作。调度器按会话、项编号和已落库的工具结果识别证据过期。
 
-整理主调用按完整协议 JSON 估算输入：ASCII 字母数字连续段每四个向上取整，其他 ASCII 每个计一，非 ASCII 字符按 UTF-8 字节数除以二向上取整。系统词、消息、工具 schema、协议包装、预留的输出均计入单次预算，实际发送同样限制输出。主调用短重试以整个读流步骤为单位，最多五次、十秒内发起。先解析供应方错误，再决定是否重发；失败尝试的已知 usage 分别入账，部分工具片段不执行。调度按整理合同 25.4 处理最终失败。
+整理主调用按完整协议 JSON 估算输入：ASCII 字母数字连续段每四个向上取整，其他 ASCII 每个计一，非 ASCII 字符按 UTF-8 字节数除以二向上取整。系统词、消息、工具 schema、协议包装、预留的输出均计入单次预算，实际发送同样限制输出。主调用短重试以整个读流步骤为单位，最多五次、十秒内发起。先解析供应方错误，再决定是否重发；失败尝试的已知 usage 分别入账，部分工具片段不执行。调度按整理合同 25.4 处理最终失败。模型修正和只读试填的 `FillTrialMessages` 用同一个 `provider.BackgroundRetry` 按读流步骤重试，各次尝试的 usage 合计返回，每次出站前重新按已用量预留日余量。
 
 
 后台整理通过 `StartBackground` 使用开启者的模型端点、预算和并发设置。识别与名字核对设置 `Selection`，一次无工具请求返回本批各项判断，服务端按实发候选和领取摘要执行对应动作。后台原生搜索关闭，整理动作由各自的后端执行器检查与结算。
