@@ -108,14 +108,11 @@ func (l backgroundLauncher) repairFillAnswers(ctx context.Context, actor, name s
 		if len(plan.schema) == 0 {
 			continue
 		}
-		follow := req
-		if req.RemainingDay >= 0 {
-			follow.RemainingDay = max(0, req.RemainingDay-reply.Input-reply.Output)
-		}
-		if follow.RemainingDay == 0 {
+		if req.DailyOutput != nil && req.DailyOutput(0) < 0 {
 			plan.resolve(row, nil)
 			continue
 		}
+		follow := req
 		input, err := json.Marshal([]fillModelInput{row.modelInput})
 		if err != nil {
 			return err

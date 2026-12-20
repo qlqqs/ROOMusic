@@ -20,6 +20,9 @@ import (
 
 var ErrStopped = errors.New("后台整理条件已变更")
 
+// providerBackoffLimit 是没有 Retry-After 时进程内冷却的上限（ADR 0009 第 6.1 节）。
+const providerBackoffLimit = 3 * time.Minute
+
 type Options struct {
 	Lookup       LookupQueue
 	Now          func() time.Time
@@ -29,7 +32,8 @@ type Options struct {
 
 // Launcher 的实现负责管家会话、方案与运行生命周期。
 type Launcher interface {
-	CorrectionText(ctx context.Context, actor, model string, budget, day, maxOutput int64, items []curation.FillItem) (CorrectionReply, error)
+	// CorrectionText 每次出站前调用 day，参数是本次输入加此前各次的用量，返回值同 RunParams.DailyOutputBudget；nil 表示不限。
+	CorrectionText(ctx context.Context, actor, model string, budget, maxOutput int64, day func(int64) int64, items []curation.FillItem) (CorrectionReply, error)
 	Availability(context.Context, string, string) (Configuration, error)
 	OnSettingsChanged(func())
 	Estimate(context.Context, RunParams) (int64, error)
@@ -65,7 +69,7 @@ type RunParams struct {
 	BeforeRequest      func(context.Context) error
 	BeforeStep         func(context.Context) error
 	Usage              func(ctx context.Context, in, out, cached, cacheWrite int64)
-	// DailyOutputBudget 用最近检查的日余量减去输入；无日限额返回零，余额不足返回负数。
+	// DailyOutputBudget 按输入预留日余量并返回本次回复上限；无日限额返回零，余额不足返回负数。
 	DailyOutputBudget    func(int64) int64
 	RemainingItemBudget  func() (int, int64)
 	ChargeEstimatedUsage func(context.Context, int64) error
@@ -92,6 +96,10 @@ type Scheduler struct {
 	providerUntil              time.Time
 	providerBackoff            time.Duration
 	activeBackoff              time.Duration
+	day                        dayBudget
+	// 修正范围被拒的连续计数只在进程内；待定项的计数在 curation_model_state。
+	rejectionSeries string
+	rejected        []string
 }
 
 func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources, launcher Launcher, logger *slog.Logger, options Options) *Scheduler {
@@ -108,7 +116,7 @@ func NewScheduler(db *sql.DB, writer *curation.Writer, sources *curation.Sources
 		options.BatchSize = 5
 	}
 
-	s := &Scheduler{db: db, writer: writer, sources: sources, launcher: launcher, options: options, logger: logger, active: make(map[*modelWork][]string), wake: make(chan struct{}, 1)}
+	s := &Scheduler{db: db, writer: writer, sources: sources, launcher: launcher, options: options, logger: logger, active: make(map[*modelWork][]string), wake: make(chan struct{}, 1), day: dayBudget{holds: map[*dayHold]int64{}}}
 	if launcher != nil {
 		launcher.OnSettingsChanged(s.Wake)
 	}
@@ -237,7 +245,7 @@ func (s *Scheduler) dispatchFor(ctx context.Context) (bool, error) {
 		err = s.probe(ctx, progress, actor, false)
 		return false, err
 	}
-	if progress.State != "idle" && progress.State != "limit_reached" {
+	if progress.State != "idle" && progress.State != "limit_reached" || s.dayHeld(progress) {
 		return false, nil
 	}
 	s.mu.RLock()
@@ -610,19 +618,23 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 		}
 	}
 	var usageErr error
-	var remainingDay *int64
+	var dayLimit *int64
+	daySlots := 1
 	var budgetRetryAt *time.Time
+	hold := &dayHold{}
+	defer s.releaseDay(hold)
 	params.DailyOutputBudget = func(input int64) int64 {
 		budgetRetryAt = nil
-		if remainingDay == nil {
-			return 0
-		}
-		if *remainingDay <= input {
-			next := curation.NextBudgetDay(s.options.Now())
-			budgetRetryAt = &next
+		output, err := s.reserveDay(ctx, hold, dayLimit, daySlots, input)
+		if err != nil {
+			usageErr = err
 			return -1
 		}
-		return *remainingDay - input
+		if output < 0 && !hold.waiting {
+			next := curation.NextBudgetDay(s.options.Now())
+			budgetRetryAt = &next
+		}
+		return output
 	}
 	params.BeforeRequest = func(ctx context.Context) error {
 		// 在途答案可落地，下一次实际出站前再检查全局暂停。
@@ -645,11 +657,7 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 				return ErrItemLimit
 			}
 		}
-		remainingDay = nil
-		if live.DailyTokenLimit != nil {
-			n := *live.DailyTokenLimit - live.Today.InputTokens - live.Today.OutputTokens
-			remainingDay = &n
-		}
+		dayLimit, daySlots = live.DailyTokenLimit, live.Concurrency
 		return nil
 	}
 	params.BeforeStep = func(ctx context.Context) error {
@@ -676,7 +684,9 @@ func (s *Scheduler) runBatch(ctx context.Context, w *modelWork, conversation str
 			id = p.ID
 			tokens += in + out
 		}
-		err := s.writer.RecordItemUsage(ctx, s.options.Now(), id, conversation, in, out, cached, cacheWrite)
+		err := s.settleDay(hold, func() error {
+			return s.writer.RecordItemUsage(ctx, s.options.Now(), id, conversation, in, out, cached, cacheWrite)
+		})
 		if err != nil {
 			usageErr = err
 			s.logger.ErrorContext(ctx, "记录后台模型用量失败", "conversation_id", conversation, "error", err)
@@ -821,7 +831,7 @@ func (s *Scheduler) pauseProvider(delay time.Duration) {
 	if delay < 0 {
 		// 同一冷却期内，在途请求的失败只延后恢复时刻。
 		if s.activeBackoff == 0 {
-			s.providerBackoff = min(10*time.Minute, max(5*time.Second, s.providerBackoff*2))
+			s.providerBackoff = min(providerBackoffLimit, max(5*time.Second, s.providerBackoff*2))
 			s.activeBackoff = s.providerBackoff
 		}
 		delay = s.activeBackoff

@@ -226,12 +226,22 @@ func (w *Writer) ModelProbeSucceeded(ctx context.Context, key string, tools bool
 
 var requestID = regexp.MustCompile(`(?i)\b(?:req[-_]|request[-_]id[=: ]+)[a-z0-9_-]+\b`)
 
-func rejectionKey(f ModelFailure) string {
+// FailureStreakLimit 是暂停模型前连续失败的不同项数，拒绝与空答都按它计。
+const FailureStreakLimit = 10
+
+// RejectionKey 判定两次拒绝是否相同：HTTP 状态加错误码，错误码缺失或泛化时用去掉请求编号的原文。
+func RejectionKey(f ModelFailure) string {
 	detail := f.Code
 	if detail == "" || detail == "error" || detail == "invalid_request_error" {
 		detail = strings.Join(strings.Fields(requestID.ReplaceAllString(f.Message, "")), " ")
 	}
 	return fmt.Sprintf("reject/%d/%s", f.Status, detail)
+}
+
+// RejectionStreakFailure 是连续 FailureStreakLimit 项相同拒绝后的模型暂停。
+func RejectionStreakFailure(f ModelFailure) ModelFailure {
+	reason := i18n.T("模型连续拒绝了十项相同类型的请求："+f.Message, "The model rejected ten consecutive requests of the same type: "+f.MessageText().In(i18n.En))
+	return ModelFailure{Class: "configuration", Code: "configuration", Message: reason.Zh, MessageEn: reason.En}
 }
 
 // 只刷新本会话实际提交且返回过期的项，同批未提交项照常计空答。
@@ -344,7 +354,7 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 				code, reason = "no_result", i18n.T("模型没给出结果", "The model returned no result.")
 			}
 		case f.Class == "request_rejected":
-			series = rejectionKey(f)
+			series = RejectionKey(f)
 			reason = i18n.T("模型拒绝了请求："+reason.Zh, "The model rejected the request: "+reason.In(i18n.En))
 		}
 
@@ -364,12 +374,13 @@ func (w *Writer) FailModelItems(ctx context.Context, config, conversation string
 		if series != key {
 			key, ids = series, nil
 		}
-		if len(ids) < 10 && !slices.Contains(ids, p.ID) {
+		if len(ids) < FailureStreakLimit && !slices.Contains(ids, p.ID) {
 			ids = append(ids, p.ID)
 		}
 	}
-	if len(ids) >= 10 {
-		kind, reason := "configuration", i18n.T("模型连续拒绝了十项相同类型的请求："+f.Message, "The model rejected ten consecutive requests of the same type: "+f.MessageText().In(i18n.En))
+	if len(ids) >= FailureStreakLimit {
+		pause := RejectionStreakFailure(f)
+		kind, reason := pause.Class, pause.MessageText()
 		if key == "empty" {
 			kind, reason = "empty_replies", i18n.T("模型没有按要求的格式提交结果", "The model did not submit a result in the required format.")
 		}

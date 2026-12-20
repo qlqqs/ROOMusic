@@ -55,11 +55,17 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 	if err := s.db.QueryRowContext(ctx, `SELECT correction_pause IS NOT NULL FROM curation_model_state WHERE id`).Scan(&paused); err != nil || paused {
 		return err
 	}
-	remaining := int64(-1)
-	if live.DailyTokenLimit != nil {
-		remaining = *live.DailyTokenLimit - live.Today.InputTokens - live.Today.OutputTokens
+	hold := &dayHold{}
+	defer s.releaseDay(hold)
+	var dayErr error
+	day := func(n int64) int64 {
+		output, err := s.reserveDay(ctx, hold, live.DailyTokenLimit, live.Concurrency, n)
+		if err != nil {
+			dayErr = err
+		}
+		return output
 	}
-	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.RequestBudget, remaining, live.settings.RequestOutputLimit(), items)
+	reply, callErr := s.launcher.CorrectionText(ctx, actor, w.model, live.RequestBudget, live.settings.RequestOutputLimit(), day, items)
 	if reply.Calls > 0 {
 		code := reply.Code
 		if reply.Failure != nil {
@@ -78,19 +84,24 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		s.logger.InfoContext(ctx, "模型修正批次用量", "event", "curation.correction.usage", "code", code, "calls", reply.Calls, "items", len(items),
 			"input_tokens", reply.Input, "output_tokens", reply.Output, "cached_input_tokens", reply.Cached, "cache_write_tokens", reply.CacheWrite)
 	}
-	if reply.Input+reply.Output > 0 {
-		if err := s.writer.AddModelUsage(context.WithoutCancel(ctx), s.options.Now(), reply.Input, reply.Output, reply.Cached, reply.CacheWrite); err != nil {
-			return err
+	err = s.settleDay(hold, func() error {
+		if reply.Input+reply.Output == 0 {
+			return nil
 		}
-	}
-	if callErr != nil {
-		return callErr
+		return s.writer.AddModelUsage(context.WithoutCancel(ctx), s.options.Now(), reply.Input, reply.Output, reply.Cached, reply.CacheWrite)
+	})
+	if err = errors.Join(err, dayErr, callErr); err != nil {
+		return err
 	}
 	if f := reply.Failure; f != nil {
 		if f.Class == "request_rejected" {
-			f.Class = "configuration"
+			return s.rejectCorrections(ctx, w, run, batch, items, *f)
 		}
 		return s.writer.SetModelFailure(ctx, w.config, *f, s.options.Now())
+	}
+	if reply.Code == "daily_limit" && hold.waiting {
+		// 日余量被其他在途请求占着，释放后等它们结算再领取。
+		return nil
 	}
 	switch reply.Code {
 	case "invalid_batch", "output_limit", "request_budget", "daily_limit":
@@ -103,12 +114,14 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 			return nil
 		}
 	}
+	if reply.Code == "daily_limit" {
+		// 额度不足或额度压低的上限截断了回复：延到次日，调高日上限时立即放回。
+		_, err = s.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET next_attempt_at=$3 WHERE run_id=$1 AND directory_key=ANY($2::text[])`,
+			run, correctionKeys(items), curation.NextBudgetDay(s.options.Now()))
+		return err
+	}
 	for i, item := range items {
 		code := reply.Code
-		if code == "daily_limit" {
-			_, err = s.db.ExecContext(ctx, `UPDATE curation_correction_scopes SET next_attempt_at=$3 WHERE run_id=$1 AND directory_key=$2`, run, item.ID, curation.NextBudgetDay(s.options.Now()))
-			return err
-		}
 		if code == "" {
 			code = reply.Rows[i].Error
 		}
@@ -117,6 +130,9 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		} else {
 			err = s.writer.CompleteCorrection(ctx, run, batch, actor, w.model, item, reply.Rows[i].Checks, reply.Rows[i].Slots)
 			if err == nil {
+				s.mu.Lock()
+				s.rejectionSeries, s.rejected = "", nil
+				s.mu.Unlock()
 				r := reply.Rows[i].Reconcile
 				s.logger.InfoContext(ctx, "模型修正逐格核对完成", "event", "curation.correction.reconcile", "directory_key", item.ID, "same", r.Same, "changed", r.Changed, "kept", r.Kept, "reverted", r.Reverted, "defaulted", r.Defaulted, "missing_cells", r.MissingCells)
 			}
@@ -126,4 +142,45 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		}
 	}
 	return nil
+}
+
+// rejectCorrections 把被拒的整批拆成单项重发；单项仍被拒只搁置该范围，连续十个不同范围同样被拒才暂停模型。
+func (s *Scheduler) rejectCorrections(ctx context.Context, w *modelWork, run, batch string, items []curation.FillItem, f curation.ModelFailure) error {
+	if len(items) > 1 {
+		for _, item := range items {
+			if err := s.correctionBatch(ctx, w, run, batch, []curation.FillItem{item}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	now := s.options.Now()
+	if err := s.writer.FailCorrection(ctx, run, items[0].ID, "request_rejected", now); err != nil {
+		return err
+	}
+	series := curation.RejectionKey(f)
+	s.mu.Lock()
+	if series != s.rejectionSeries {
+		s.rejectionSeries, s.rejected = series, nil
+	}
+	if !slices.Contains(s.rejected, items[0].ID) {
+		s.rejected = append(s.rejected, items[0].ID)
+	}
+	streak := len(s.rejected) >= curation.FailureStreakLimit
+	if streak {
+		s.rejectionSeries, s.rejected = "", nil
+	}
+	s.mu.Unlock()
+	if !streak {
+		return nil
+	}
+	return s.writer.SetModelFailure(ctx, w.config, curation.RejectionStreakFailure(f), now)
+}
+
+func correctionKeys(items []curation.FillItem) []string {
+	keys := make([]string, len(items))
+	for i, item := range items {
+		keys[i] = item.ID
+	}
+	return keys
 }
