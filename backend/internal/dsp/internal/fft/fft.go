@@ -9,8 +9,8 @@ import (
 )
 
 // Plan 是固定长度的旋转因子表，附带实数变换复用的工作缓冲。
-// Forward、Inverse 只读计划，可由多个协程共享；RealForward、RealInverse 写入计划自带的缓冲，
-// 同一计划不得并发调用它们。不同调用不得并发写同一个输入或输出切片。
+// Forward、Inverse 只读计划，可由多个协程共享；RealForward、RealInverse 写入计划自带的缓冲
+// （首次调用时分配），同一计划不得并发调用它们。不同调用不得并发写同一个输入或输出切片。
 type Plan struct {
 	n     int
 	roots []complex128
@@ -23,7 +23,7 @@ func New(n int) *Plan {
 	if n < 1 || n&(n-1) != 0 {
 		panic("fft: length must be a positive power of two")
 	}
-	p := &Plan{n: n, roots: make([]complex128, n/2), work: make([]complex128, n/2)}
+	p := &Plan{n: n, roots: make([]complex128, n/2)}
 	for k := range p.roots {
 		s, c := math.Sincos(-2 * math.Pi * float64(k) / float64(n))
 		p.roots[k] = complex(c, s)
@@ -77,9 +77,18 @@ func (p *Plan) transform(x []complex128, inverse bool) {
 	}
 }
 
+// realWork 返回实数变换的 N/2 点缓冲：首次调用时分配，之后复用。
+// 只做复数变换的计划（如最小相位用的大长度计划）因此不占这块内存。
+func (p *Plan) realWork() []complex128 {
+	if p.work == nil {
+		p.work = make([]complex128, p.n/2)
+	}
+	return p.work
+}
+
 // RealForward 将 N 个实数变换为 N/2+1 个非负频率复数（含 DC 与 Nyquist）。
 // 不修改 src；dst 长度必须为 N/2+1。内部只做 N/2 点复数 FFT，
-// 临时缓冲用计划自带的 N/2 个复数，不逐次分配。N=1 时输出仅含 DC。
+// 临时缓冲用计划自带的 N/2 个复数，首次调用后不再分配。N=1 时输出仅含 DC。
 func (p *Plan) RealForward(dst []complex128, src []float64) {
 	p.check(len(src))
 	if len(dst) != p.n/2+1 {
@@ -90,7 +99,7 @@ func (p *Plan) RealForward(dst []complex128, src []float64) {
 		return
 	}
 	m := p.n / 2
-	z := p.work
+	z := p.realWork()
 	for j := range z {
 		z[j] = complex(src[2*j], src[2*j+1])
 	}
@@ -116,7 +125,7 @@ func (p *Plan) RealInverse(dst []float64, src []complex128) {
 		return
 	}
 	m := p.n / 2
-	z := p.work
+	z := p.realWork()
 	z[0] = complex((real(src[0])+real(src[m]))/2, (real(src[0])-real(src[m]))/2)
 	for k := 1; k < m; k++ {
 		a, b := src[k], cmplx.Conj(src[m-k])

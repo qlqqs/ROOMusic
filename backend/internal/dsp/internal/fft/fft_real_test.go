@@ -91,3 +91,28 @@ func TestRealTransformsReuseThePlanBuffer(t *testing.T) {
 		})
 	}
 }
+
+// 只做复数变换的计划不占实数变换缓冲；任一实数变换首次调用时才分配 N/2 点。
+func TestComplexOnlyPlansDoNotAllocateTheRealBuffer(t *testing.T) {
+	const n = 1 << 12
+	if allocs := testing.AllocsPerRun(10, func() { New(n) }); allocs != 2 {
+		t.Fatalf("New 分配 %v 次，期望只有计划与旋转因子表 2 次", allocs)
+	}
+	p := New(n)
+	x := make([]complex128, n)
+	p.Forward(x)
+	p.Inverse(x)
+	if p.work != nil {
+		t.Fatalf("复数变换后分配了 %d 点实数缓冲", len(p.work))
+	}
+	for name, run := range map[string]func(*Plan){
+		"RealForward": func(p *Plan) { p.RealForward(make([]complex128, n/2+1), make([]float64, n)) },
+		"RealInverse": func(p *Plan) { p.RealInverse(make([]float64, n), make([]complex128, n/2+1)) },
+	} {
+		p := New(n)
+		run(p)
+		if len(p.work) != n/2 {
+			t.Fatalf("首次 %s 后缓冲为 %d 点，期望 %d", name, len(p.work), n/2)
+		}
+	}
+}

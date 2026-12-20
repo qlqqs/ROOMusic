@@ -41,7 +41,8 @@
 
 - `backend/internal/ptp/network_test.go`：改名为 `TestPTPRunKeepsPortsOpenAfterLANAddressChange`。网卡变化后 5 个扫描周期内不应出现 `ptp.ready` 或 `ptp.unavailable`，即引擎没有重启。
 - `backend/internal/devices/airplay/sender_test.go`：夹具把 `ECONNRESET` 视为正常结束，因为发送端取消握手时会直接断开。
-- `backend/internal/dsp/internal/fft/fft_real_test.go`：L5。新增 `TestRealTransformsReuseThePlanBuffer`：复用计划与新计划逐位相同，`RealForward` 和 `RealInverse` 零分配。
+- `backend/internal/dsp/internal/fft/fft_real_test.go`：L5。新增 `TestRealTransformsReuseThePlanBuffer`：复用计划与新计划逐位相同，`RealForward` 和 `RealInverse` 零分配。后续追加 `TestComplexOnlyPlansDoNotAllocateTheRealBuffer`，见第 4 节。
+- `backend/internal/dsp/internal/fft/fft.go`（后续追加）：`work` 缓冲改为首次实数变换时分配，见第 4 节。
 - `backend/internal/zones/commands_test.go`、`backend/internal/zones/httpapi/input_test.go`：D8。`import` 命令在服务层校验和 HTTP 层都返回 `invalid_input`。
 - `backend/internal/app/routes_test.go`：D7。路由表删掉 `POST /api/v1/me/plays`。新增 `TestRemovedDirectDeliveryRoutesAreRejected`：GET `playback`、GET/HEAD `audio` 返回 404，POST `me/plays` 返回 405。
 - `backend/internal/app/listening_api_integration_test.go`：`postPlay` 和 `requirePlayRecorded` 换成 `recordPlay`，经 `listening.Service.Record` 记一次播放。顺序用例 `TestPostgreSQLListeningRequestsAreCheckedInOrder` 改名为 `TestPostgreSQLListeningRequestsCheckOriginThenSession`，只保留 DELETE 和 GET 的来源与会话检查。删除两段 POST 断言（请求体 `user_id`、停用成员 POST 返回 401）。重扫用例里的 `play_too_short` 和 `not_found` 改为直接断言服务层的 `ErrPlayTooShort` 和 `ErrTrackNotFound`。
@@ -201,7 +202,7 @@ L4 的 Subsonic 直放停机用例没有在改动前的代码上跑：旧代码�
   - `not-found-track` 已恢复，相关引用不受影响；
   - 其余已删样本的条目需要前端任务同步删除。
 - **管家 token 校准数据**：`steward/provider/testdata/token_calibration.json:65` 仍有 `playback-zones/responses/import-unchanged.json` 一行。它是静态快照，没有动。
-- **FFT 内存**：`fft.New` 现在给每个计划都分配 `work`。`kernel.go` 的 `minimumPhase` 用 n=2^21，只调 `Forward` 和 `Inverse`，会多分配约 16 MB 临时内存。没有改。
+- **FFT 内存（已修）**：原来 `fft.New` 给每个计划都分配 `work`，`kernel.go` 的 `minimumPhase` 用 n=2^21、只调 `Forward` 和 `Inverse`，会多占约 16 MiB。现改为首次调用 `RealForward` 或 `RealInverse` 时才分配，之后复用；同一计划不得并发调用 Real* 的约束不变，注释已写明。新增 `TestComplexOnlyPlansDoNotAllocateTheRealBuffer`：`New` 只分配 2 次，复数变换后不分配 `work`，任一 Real* 首次调用后分配 N/2 点。该用例在改动前的版本上失败（“New 分配 3 次”）。改后 `go test ./internal/dsp/... -count=1` 通过，L5 的逐位一致与零分配用例照跑通过。
 - **L6 边缘情况**：低水位只随查询推进。如果播放中长期没有查询（对端不可比较）而一直插删，检查点仍会增长。
 - **Subsonic 封面缩放**：在 singleflight 里用 `r.Context()` 等名额，第一个请求取消会让同组请求一起失败。与原先 `ReadArtwork` 的写法一致，没有改。
 - 临时文件在 `temp/scan-playback-test/`（已被 Git 忽略），只保留 L5 比对文件和各轮日志；基线副本已删除。集成测试的容器、网络和卷由脚本自行清理。
