@@ -5,7 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -13,6 +13,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
+
+// artistSubjectNameBudget 限制一个署名取值（角色标签为一条来源）建立事实时采用的名字数。
+const artistSubjectNameBudget = 100
 
 type creditFact struct {
 	ReleaseID *string `json:"release_id"`
@@ -90,9 +93,13 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 	// 同一曲目同人同角色的多种细分只建一条事实，避免同批 upsert 重复命中。
 	seenTrackCredits := make(map[[4]string]bool)
 	var localSources map[string][]localArtistSource
-	addNames := func(releaseID, trackID, role, layer string, names []string) error {
-		if len(names) > 100 {
-			return fmt.Errorf("artist subject exceeds name budget")
+	addNames := func(releaseID, trackID, role, layer string, names []string) {
+		if len(names) > artistSubjectNameBudget {
+			slog.Default().Warn("艺人名字超过上限，已截断",
+				"event", "catalog.artist.name_budget_truncated", "module", "catalog",
+				"release_id", releaseID, "track_id", trackID, "role", role, "layer", layer,
+				"names", len(names), "kept", artistSubjectNameBudget)
+			names = names[:artistSubjectNameBudget]
 		}
 		for i, name := range names {
 			if layer == "scan" && metadata.FieldAuthenticity("artist", name, "", false, false) == metadata.Placeholder {
@@ -115,11 +122,10 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 			}
 			facts = append(facts, f)
 		}
-		return nil
 	}
-	add := func(releaseID, trackID, role, raw, layer string) error {
+	add := func(releaseID, trackID, role, raw, layer string) {
 		if !nonempty(raw) {
-			return nil
+			return
 		}
 		names := metadata.CanonicalArtistNames(raw)
 		if layer == "auto" {
@@ -134,7 +140,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 				}
 			}
 		}
-		return addNames(releaseID, trackID, role, layer, names)
+		addNames(releaseID, trackID, role, layer, names)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT r.id::text,r.artist,COALESCE(r.album_artist,''),
  COALESCE((SELECT selected_source FROM release_field_decisions WHERE release_id=r.id AND field_key='artist'),''),
@@ -163,14 +169,10 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 	}
 	for _, r := range releases {
 		if metadata.FieldAuthenticity("artist", r.artist, r.artistSource, false, false) != metadata.Placeholder && !metadata.IsCompilationPlaceholder(r.artist) {
-			if err = add(r.id, "", "release_artist", r.artist, "scan"); err != nil {
-				return nil, err
-			}
+			add(r.id, "", "release_artist", r.artist, "scan")
 		}
 		if metadata.FieldAuthenticity("album_artist", r.album, r.albumSource, false, false) != metadata.Placeholder && !metadata.IsCompilationPlaceholder(r.album) {
-			if err = add(r.id, "", "album_artist", r.album, "scan"); err != nil {
-				return nil, err
-			}
+			add(r.id, "", "album_artist", r.album, "scan")
 		}
 	}
 	rows, err = tx.QueryContext(ctx, `SELECT t.id::text,m.release_id::text,t.artist,o.value,COALESCE(o.source_kind,''), COALESCE(o.inferred,false),
@@ -233,9 +235,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 		}
 		display := t.artist
 		if metadata.FieldAuthenticity("artist", raw, t.source, t.inferred, false) != metadata.Placeholder {
-			if err = add("", t.id, "track_artist", raw, "scan"); err != nil {
-				return nil, err
-			}
+			add(t.release, t.id, "track_artist", raw, "scan")
 			display = metadata.CanonicalTrackArtist(raw)
 		} else if t.raw.Valid || t.titleFeatured != "" {
 			// 占位证据不建立署名，显示值采用本轮扫描的客串或观察原文。
@@ -294,10 +294,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 			roles = []string{"release_artist", "album_artist"}
 		}
 		for _, role := range roles {
-			if err = add(releaseID, trackID, role, name, factLayer); err != nil {
-				rows.Close()
-				return nil, err
-			}
+			add(releaseID, trackID, role, name, factLayer)
 		}
 	}
 	rows.Close()
@@ -342,9 +339,7 @@ func refreshFacts(ctx context.Context, tx *sql.Tx, ids, checkRoles []string, res
 		positions := map[string]int{}
 		for _, source := range roleInputs[t.id] {
 			first := len(facts)
-			if err = addNames("", t.id, source.Role, "scan", roleNames(source, known)); err != nil {
-				return nil, err
-			}
+			addNames(t.release, t.id, source.Role, "scan", roleNames(source, known))
 			for i := first; i < len(facts); i++ {
 				positions[source.Role]++
 				facts[i].Position = positions[source.Role]
