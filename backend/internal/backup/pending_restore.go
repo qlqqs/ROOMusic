@@ -237,7 +237,11 @@ func (s *Service) RunPendingRestore(ctx context.Context) error {
 		return s.finishRestore(st, "failed", "safety_backup")
 	}
 	st.SafetyBackup = &safety.Name
-	if err = waitConnections(ctx, true, r.checkConnections); err != nil {
+	err = waitConnections(ctx, true, r.checkConnections)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
 		return s.finishRestore(st, "failed", restoreFailureReason(err))
 	}
 	st.Phase = "restoring"
