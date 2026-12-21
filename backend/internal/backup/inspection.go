@@ -115,29 +115,27 @@ func (s *Service) PreviewRestore(ctx context.Context, db *sql.DB, name string) (
 	return preview, nil
 }
 
+// 每秒检查一次其他客户端连接，最多等 30 秒。检查的期限比等待晚 10 秒：
+// 两者相同时，最后一次检查会因拨号到期而失败，把仍有连接误报为连不上数据库。
 func waitConnections(ctx context.Context, wait bool, check func(context.Context) error) error {
 	if !wait {
 		return check(ctx)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	deadline := time.Now().Add(30 * time.Second)
+	ctx, cancel := context.WithDeadline(ctx, deadline.Add(10*time.Second))
 	defer cancel()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	var previous error
 	for {
 		err := check(ctx)
-		if ctx.Err() != nil && previous != nil {
-			return previous
-		}
 		var re *RestoreError
-		if !errors.As(err, &re) || re.Reason != "connections" {
+		if !errors.As(err, &re) || re.Reason != "connections" || !time.Now().Before(deadline) {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return err
 		case <-ticker.C:
-			previous = err
 		}
 	}
 }
