@@ -1291,7 +1291,7 @@ ROOMUSIC_TEST_RUN='TestPostgreSQLStewardAPIResponseSamples' ROOMUSIC_UPDATE_API_
 | `steward/token/bearer` | Bearer 令牌的 HTTP 认证：来源（带 Origin 时）、限速、解析、校验，失败时写出响应；MCP 与上传接口共用一个实例 | `identity`、`platform/httpserver`、`platform/i18n`、`steward/token` |
 | `steward/mcp` | 范围与成员开关检查、按调用者构造 SDK Server、结果转换 | `platform/buildinfo`、`platform/httpserver`、`steward/token`、`steward/token/bearer`、`steward/tool` |
 
-只有 `steward/mcp` 引用 `github.com/modelcontextprotocol/go-sdk`（v1.8.0）。`tool.SourceMCP = "mcp"` 是这个入口的调用来源。
+只有 `steward/mcp` 引用 `github.com/modelcontextprotocol/go-sdk`（v1.9.1）。`tool.SourceMCP = "mcp"` 是这个入口的调用来源。
 
 ### 14.2 数据表（迁移 0052，带 down）
 
