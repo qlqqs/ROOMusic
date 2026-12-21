@@ -38,7 +38,7 @@ var maskedColumns = map[string][]string{
 func OpenStewardReadOnly(ctx context.Context, app *sql.DB, databaseURL string) (*sql.DB, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cfg, err := pgx.ParseConfig(databaseURL)
+	cfg, err := parseConfig(databaseURL)
 	if err != nil {
 		return nil, errors.New("无法读取诊断连接配置")
 	}

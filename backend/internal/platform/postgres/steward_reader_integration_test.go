@@ -79,6 +79,21 @@ func TestPostgreSQLStewardReader(t *testing.T) {
 		err = otherReader.QueryRowContext(t.Context(), "SELECT value FROM "+pgx.Identifier{schema, "steward_sync_fixture"}.Sanitize()).Scan(&value)
 		assertStewardSQLState(t, err, "42501")
 	})
+	t.Run("密码含未转义的 @", func(t *testing.T) {
+		parsed, err := url.Parse(databaseURL)
+		if err != nil {
+			t.Fatal("无效的集成测试连接 URL")
+		}
+		address := strings.Replace(databaseURL, parsed.User.String()+"@", parsed.User.Username()+":p@ss@", 1)
+		pool, err := OpenStewardReadOnly(t.Context(), app, address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pool.Close() })
+		if got := stewardCurrentUser(t, pool); got != role {
+			t.Errorf("诊断账号 = %q，期望 %q", got, role)
+		}
+	})
 	t.Run("同步日志和错误", func(t *testing.T) { checkStewardPasswordRedaction(t, app, databaseURL) })
 }
 

@@ -73,27 +73,36 @@ func Open(ctx context.Context, databaseURL string, options ...OpenOption) (*sql.
 	return connection, nil
 }
 
-// Connect 只连接数据库并探测可用性，不迁移或初始化业务数据。
-func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	// 将项目默认值作为连接参数交给 pgx，保留调用方显式选择的执行模式。
+// parseConfig 解析数据库地址；没有写执行模式时用项目默认值，写了就保留。
+func parseConfig(databaseURL string) (*pgx.ConnConfig, error) {
 	const mode = "default_query_exec_mode"
 	if strings.HasPrefix(databaseURL, "postgres://") || strings.HasPrefix(databaseURL, "postgresql://") {
 		u, err := url.Parse(databaseURL)
 		if err != nil {
 			return nil, &safeError{message: "数据库连接配置无效", cause: err}
 		}
-		if !u.Query().Has(mode) {
-			q := u.Query()
+		q := u.Query()
+		if !q.Has(mode) {
 			q.Set(mode, "describe_exec")
-			u.RawQuery = q.Encode()
-			databaseURL = u.String()
 		}
+		// pgx 与 libpq 一样，不把查询串里的 + 当空格。
+		u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+		databaseURL = u.String()
 	} else {
 		databaseURL = mode + "=describe_exec " + databaseURL
 	}
 	settings, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, &safeError{message: "数据库连接配置无效", cause: err}
+	}
+	return settings, nil
+}
+
+// Connect 只连接数据库并探测可用性，不迁移或初始化业务数据。
+func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
+	settings, err := parseConfig(databaseURL)
+	if err != nil {
+		return nil, err
 	}
 	if _, exists := settings.RuntimeParams["application_name"]; !exists {
 		settings.RuntimeParams["application_name"] = "roomusic"
