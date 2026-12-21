@@ -1,6 +1,7 @@
 # 每周检查一次依赖；同一生态的小版本与补丁版本合成一个 PR。
 # 钉死的 PostgreSQL 镜像在多个文件里必须一致（CI 校验），Compose 的 PR 合入前要同步 scripts/pg-client-pinned.sh 等其余位置。
-# 镜像的大版本升级（如 PostgreSQL 18→19、Node、Go）要连同 .mise.toml 与数据迁移一起做，不由 Dependabot 提。
+# 镜像的大版本升级（如 PostgreSQL 18→19）要连同数据迁移一起做，不由 Dependabot 提。
+# Go、Node 的版本由 .mise.toml 固定，镜像要跟它一起改（CI 校验），所以整个排除。
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -23,6 +24,10 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # 类型定义跟随 .mise.toml 里的 Node 大版本。
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       npm:
         update-types: [minor, patch]
@@ -34,6 +39,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
+      - dependency-name: golang
+      - dependency-name: node
     groups:
       docker:
         update-types: [minor, patch]
@@ -45,6 +52,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
+      # 只在本机构建，Docker Hub 上没有；不排除的话，整次检查会报失败。
+      - dependency-name: roomusic-squeezelite
     groups:
       docker-compose:
         update-types: [minor, patch]
