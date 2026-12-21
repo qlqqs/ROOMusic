@@ -11,7 +11,7 @@ Go 与 npm 依赖使用 MIT、BSD、Apache-2.0、ISC、Unlicense 等许可，各
 | --- | --- | --- | --- |
 | FFmpeg | 7.1.1，静态构建，`--enable-gpl --enable-version3`，不含 nonfree 组件 | GPL-3.0-or-later | 构建来自 [mwader/static-ffmpeg](https://github.com/wader/static-ffmpeg)，镜像按摘要固定（见 `deploy/production/Dockerfile`）；源码见 [ffmpeg.org](https://ffmpeg.org/download.html) 与该项目的构建脚本 |
 | fpcalc（Chromaprint） | 1.6.2，官方静态构建 | LGPL-2.1-or-later（自身代码为 MIT，内含 FFmpeg 的部分代码） | [acoustid/chromaprint](https://github.com/acoustid/chromaprint/releases/tag/v1.6.2) |
-| PostgreSQL | 18，Alpine 3.23 的 `postgresql18`、`postgresql18-contrib`、`postgresql18-client` 软件包（内置数据库与备份工具） | PostgreSQL License | [postgresql.org](https://www.postgresql.org/ftp/source/) · [许可全文](deploy/production/licenses/PostgreSQL-License.txt) |
+| PostgreSQL | 18，Alpine 3.25 的 `postgresql18`、`postgresql18-contrib`、`postgresql18-client` 软件包（内置数据库与备份工具） | PostgreSQL License | [postgresql.org](https://www.postgresql.org/ftp/source/) · [许可全文](deploy/production/licenses/PostgreSQL-License.txt) |
 
 arm64 镜像为 fpcalc 附带 Debian 的 glibc 运行库（LGPL-2.1-or-later），放在 `/opt/fpcalc/lib`。
 

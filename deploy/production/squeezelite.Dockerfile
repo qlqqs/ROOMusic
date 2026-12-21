@@ -1,5 +1,5 @@
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS package
-# Alpine 3.23 仓库没有 squeezelite。用固定的上游源码生成本地 APK。
+# Alpine 3.25 仓库没有 squeezelite。用固定的上游源码生成本地 APK。
 RUN apk add --no-cache build-base alsa-lib-dev flac-dev libvorbis-dev mpg123-dev
 ADD --checksum=sha256:aaba1edae29a5ac2722fd71945aaa97d4406b424d4e710a6eaae0e99ef7c3f33 \
     https://codeload.github.com/ralph-irving/squeezelite/tar.gz/b02a9ac77794c9914fa2b70caa98010e9f23cc2d /src.tar.gz
