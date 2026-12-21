@@ -257,9 +257,11 @@ func (settings EmbeddedPostgres) DatabaseURL() (string, error) {
 }
 
 func embeddedDatabaseURL(directory, passwordFile string) (string, error) {
+	// pgx 与 libpq 一样，不把查询串里的 + 当空格。
+	host := strings.ReplaceAll(url.QueryEscape(directory), "+", "%20")
 	return databasePasswordURL(&url.URL{
 		Scheme: "postgres", User: url.User("roomusic"), Path: "/roomusic",
-		RawQuery: "host=" + url.QueryEscape(directory) + "&sslmode=disable",
+		RawQuery: "host=" + host + "&sslmode=disable",
 	}, passwordFile)
 }
 

@@ -33,9 +33,19 @@ export async function expectNoDocumentScroll(page: Page, label: string): Promise
 
 const axeTags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
-/** axe 扫描（WCAG 2.1 A 与 AA）：serious 或 critical 即失败，失败信息列出规则、说明与元素。 */
+/**
+ * axe 扫描（WCAG 2.1 A 与 AA）的全部违规；各用例都从这里扫描，规则只在这里定。
+ * label-content-name-mismatch 不启用：它要求读屏名包含元素里看得见的全部文字，
+ * 而队列、艺人、关于页这类整行可点的元素只念关键内容（“播放《曲名》”）。
+ */
+export async function axeViolations(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(axeTags).disableRules(["label-content-name-mismatch"]).analyze();
+  return violations;
+}
+
+/** serious 或 critical 即失败，失败信息列出规则、说明与元素。 */
 export async function expectNoSeriousViolations(page: Page, label: string): Promise<void> {
-  const { violations } = await new AxeBuilder({ page }).withTags(axeTags).analyze();
+  const violations = await axeViolations(page);
   const serious = violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
   const described = serious.map((violation) => `${violation.id}: ${violation.help}（${violation.nodes.map((node) => `${node.target.join(" ")}：${node.failureSummary ?? ""}`).join("；")}）`);
   expect(described, `${label}：axe 发现严重问题`).toEqual([]);

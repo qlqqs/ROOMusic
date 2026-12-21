@@ -1,6 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page, TestInfo } from "@playwright/test";
-import { expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
+import { axeViolations, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { tabTo } from "./support/keyboard";
 import { feedbackWidths, longAlbumTitle, longArtist, longRootName, seedScanFeedback, setScanFeedback } from "./support/scan-feedback-data";
@@ -66,7 +65,7 @@ async function verifyLayout(page: Page, label: string) {
   for (const table of await page.getByRole("table").all()) {
     expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth), `${label}：表格自身不溢出`).toBeLessThanOrEqual(0);
   }
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) })), `${label}：axe 无违规`).toEqual([]);
 }
 

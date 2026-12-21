@@ -1,7 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { PERSONAL_LISTENER_ID, personalUserOf } from "../src/test/personal-data";
-import { expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
+import { axeViolations, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import {
   chooseTrackSuggestionStep4, keyboardMenuStep4, keyboardTargetStep4, locatedTrackStep4,
@@ -26,7 +25,7 @@ async function pauseDuringHighlight(page: Page) {
 }
 
 async function expectAxeClean(page: Page, label: string) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })), label).toEqual([]);
 }
 

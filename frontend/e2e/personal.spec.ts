@@ -1,11 +1,10 @@
 import { installZoneAudio } from "./support/zones";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { albumGroup } from "../src/test/catalog-data";
 import { personalTracksOf, PERSONAL_LISTENER_ID, seedFavoriteAlbums, seedFavoriteTracks, seedPersonalTracks, seedPlaylist } from "../src/test/personal-data";
 import { LONG_ARTIST, LONG_TITLE } from "./support/albums-data";
 import type { ApiMock } from "./support/api-mock";
-import { expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
+import { axeViolations, expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { clickRowAction } from "./support/track-rows";
 
@@ -35,7 +34,7 @@ function seed(mock: ApiMock, long = false) {
 }
 
 async function axe(page: Page, label: string) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map((item) => ({ id: item.id, nodes: item.nodes.map((node) => ({ target: node.target, failure: node.failureSummary })) })), label).toEqual([]);
 }
 

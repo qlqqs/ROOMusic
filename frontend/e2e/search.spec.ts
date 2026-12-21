@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { albumGroup } from "../src/test/catalog-data";
 import { searchAlbumPage, searchRequestKey } from "../src/test/search-data";
 import { expect, test } from "./support/fixtures";
-import { expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
+import { axeViolations, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing } from "./support/checks";
 import { installSearchPlayback, seedSearch } from "./support/search";
 import { mediaState, observeMedia } from "./real/support";
 import { queueSnapshotStep4 } from "./support/search-step4";
@@ -12,7 +11,7 @@ import { seedArtistsE2E } from "./support/artist-seed";
 const visibleSearch = (page: Page) => page.locator('input[data-global-search]:visible');
 
 async function expectAxeClean(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
 }
 

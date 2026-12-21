@@ -1,11 +1,12 @@
 package config
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestEmbeddedPostgresSocketDirectory(t *testing.T) {
@@ -52,11 +53,11 @@ func TestDatabaseURLUsesConfiguredSocketDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := url.Parse(address)
+	settings, err := pgx.ParseConfig(address)
 	if err != nil {
 		t.Fatal("无法解析内置库 URL")
 	}
-	if got := parsed.Query().Get("host"); got != directory {
-		t.Errorf("连接 URL 的 host = %q，预期 %q", got, directory)
+	if settings.Host != directory {
+		t.Errorf("连接的 Host = %q，预期 %q", settings.Host, directory)
 	}
 }
