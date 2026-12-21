@@ -636,6 +636,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     expect(server.commands.at(-1)).toEqual({ command: "pause" });
   });
 
+  // 前两条要渲染上百行，慢机器上会超过默认的 5 秒。
   describe("长队列分段渲染", () => {
     afterEach(() => { vi.unstubAllGlobals(); });
     const many = (count: number) => Array.from({ length: count }, (_, index) => playerTrack(String(index + 1), { artworkId: `art-${index + 1}` }));
@@ -665,7 +666,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
       expect(upNextRows().at(-1)?.textContent).toContain("曲目 250");
       expect(screen.queryByRole("button", { name: /^再显示/ })).toBeNull();
       expect(observer.observed()).toEqual([]);
-    });
+    }, 15_000);
 
     it("“已播放”展开后先显示紧挨正在播放的 100 条，按按钮一段一段往前接", async () => {
       installIntersectionObserver();
@@ -690,7 +691,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
       expect(played()).toHaveLength(229);
       expect(played()[0]?.textContent).toContain("曲目 1");
       expect(screen.queryByRole("button", { name: /^再显示更早/ })).toBeNull();
-    });
+    }, 15_000);
 
     it("队列以外的变化（音量）不重绘队列抽屉", async () => {
       await enqueue([playerTrack("1"), playerTrack("2")]);

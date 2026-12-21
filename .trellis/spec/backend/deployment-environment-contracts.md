@@ -97,7 +97,7 @@
 
 - `.github/workflows/ci.yml` 在 Pull Request、推送到 `main` 和手动触发时运行，权限
   固定为 `contents: read`，同一分支的新运行会取消旧运行。
-- 所有工作流的 `uses:` 固定到完整提交 SHA，并以 `# vX.Y.Z` 注明版本（2026-12-20）。`.github/dependabot.yml` 每周检查 github-actions、gomod（`backend/`）、npm（`frontend/`）、docker（`deploy/production`、`deploy/models`）与 docker-compose（根目录、`deploy/production`），同生态的小版本与补丁版本合成一个 PR；镜像大版本（PostgreSQL、Node、Go 等）不由它提。钉死的 PostgreSQL 镜像还出现在 `scripts/pg-client-pinned.sh` 等处，Compose 的 PR 合入前要同步，CI 的一致性检查会拦住漏改。
+- 所有工作流的 `uses:` 固定到完整提交 SHA，并以 `# vX.Y.Z` 注明版本（2026-12-20）。`.github/dependabot.yml` 每周检查 github-actions、gomod（`backend/`）、npm（`frontend/`）、docker（`deploy/production`、`deploy/models`）与 docker-compose（根目录、`deploy/production`），同生态的小版本与补丁版本合成一个 PR；镜像大版本（如 PostgreSQL）不由它提。Go、Node 镜像和 `@types/node` 大版本要跟 `.mise.toml` 一起改，只在本机构建的 `roomusic-squeezelite` 在 Docker Hub 上查不到，都在配置里排除。钉死的 PostgreSQL 镜像还出现在 `scripts/pg-client-pinned.sh` 等处，Compose 的 PR 合入前要同步，CI 的一致性检查会拦住漏改。
 - 工作流使用 `.mise.toml` 中的 Go `1.26.12` 和 Node.js `24.16.0`。后端门禁从
   `backend/` module 运行 `gofmt`、`go test -race`（覆盖普通 `go test`，不再单跑）、`go vet` 和 `go build`；
   前端作业使用 `frontend/package-lock.json` 依次执行 `npm ci`、lint、typecheck、`npm run test`

@@ -19,6 +19,12 @@ async function expectLocated(page: Page, fixture: ReturnType<typeof seedSearchSt
   return row;
 }
 
+// 高亮只保留 2.5 秒，检查前先停住时钟。取时刻再回传 pauseAt 要一个来回，慢机器上实测 76 毫秒；
+// 目标时刻一旦过去，pauseAt 会直接报错，所以留 500 毫秒。
+async function pauseDuringHighlight(page: Page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+}
+
 async function expectAxeClean(page: Page, label: string) {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })), label).toEqual([]);
@@ -127,7 +133,7 @@ for (const width of [1440, 375]) {
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await chooseTrackSuggestionStep4(page, fixture.target.title);
       const row = await expectLocated(page, fixture);
-      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+      await pauseDuringHighlight(page);
       await expect(row).toHaveAttribute("data-located", "");
       const highlighted = await locatedTextGeometry(row);
       await testInfo.attach("highlighted-geometry", { body: JSON.stringify(highlighted, null, 2), contentType: "application/json" });
@@ -257,7 +263,7 @@ test("定位：reducedMotion reduce 静态高亮，无动画，计时结束移�
   const fixture = seedSearchStep4(mock);
   await page.goto(fixture.locatedURL);
   const row = await expectLocated(page, fixture);
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+  await pauseDuringHighlight(page);
   await expect(row).toHaveAttribute("data-located", "");
   const initial = await highlightStyle(row);
   expect(initial.animation).toBe("none");
