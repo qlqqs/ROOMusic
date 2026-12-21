@@ -1,11 +1,10 @@
 import { installZoneAudio } from "./support/zones";
 import type { ApiMock } from "./support/api-mock";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import { historyItem, historyPage, historyQueue } from "../src/test/history-data";
 import type { HistoryItemDTO } from "../src/features/listening/api/decoders";
 import { LONG_ARTIST, LONG_TITLE } from "./support/albums-data";
-import { expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
+import { axeViolations, expectMinimumFontSize, expectNoDocumentScroll, expectNoHorizontalOverflow, expectVisibleFocusRing, widths } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 
 const plays = "/api/v1/me/plays";
@@ -40,7 +39,7 @@ async function mockHistory(page: Page, mock: ApiMock, items = [historyItem(1), h
 }
 
 async function axe(page: Page, label: string) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) })), label).toEqual([]);
 }
 

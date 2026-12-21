@@ -1,6 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { expectNoDocumentScroll, expectNoHorizontalOverflow } from "./checks";
+import { axeViolations, expectNoDocumentScroll, expectNoHorizontalOverflow } from "./checks";
 
 export const artistWidths = [320, 375, 768, 1024, 1440] as const;
 export const artistScenes = ["list", "detail", "merge", "split", "rename", "candidates", "favorites", "search"] as const;
@@ -55,7 +54,7 @@ export async function expectArtistLayout(page: Page, label: string): Promise<voi
     expect(bounds?.x ?? -1).toBeGreaterThanOrEqual(0);
     expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   }
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const violations = await axeViolations(page);
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })), `${label}：axe 无违规`).toEqual([]);
 }
 

@@ -1,5 +1,4 @@
 import { openSettingsScene, settingsScenes } from "./support/settings";
-import AxeBuilder from "@axe-core/playwright";
 import { accountAxeScenes, chooseMemberAction, openAccountScene } from "./support/account-password";
 import type { Page } from "@playwright/test";
 import { sampleBody } from "../src/test/api-samples";
@@ -8,7 +7,7 @@ import { personalTracksOf, PERSONAL_LISTENER_ID, seedFavoriteTracks, seedPersona
 import { LONG_TITLE, longContentGroup, multiVersionGroup, seedLongContent, seedVersions, singleVersionGroup } from "./support/albums-data";
 import type { DiagnosticsPageDTO } from "../src/features/library/api/decoders";
 import type { ApiMock, MockOptions } from "./support/api-mock";
-import { expectMinimumFontSize, expectNoSeriousViolations } from "./support/checks";
+import { axeViolations, expectMinimumFontSize, expectNoSeriousViolations } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { heading } from "./support/locators";
 import { openQueueScene } from "./support/queue";
@@ -563,7 +562,7 @@ test.describe("账户密码：axe全部规则无违规", () => {
         await openAccountScene(page, mock, scene);
         await page.evaluate(() => document.fonts.ready);
         // 包含对话框内成功和关闭后的身份区；成功结果的描述与焦点由共用场景同时断言。
-        const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        const violations = await axeViolations(page);
         expect(violations.map(({ id, impact, nodes }) => ({ id, impact, targets: nodes.map(({ target }) => target) })), `${scene} @${width}px：axe全部违规为空`).toEqual([]);
         await expectMinimumFontSize(page, `${scene} @${width}px`);
       });

@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expectNoHorizontalOverflow } from "./support/checks";
+import { axeViolations, expectNoHorizontalOverflow } from "./support/checks";
 import type { Locator, Page } from "@playwright/test";
 import { albumGroup, albumGroups, seedEvidenceComparison } from "../src/test/catalog-data";
 import { LONG_TITLE, multiVersionGroup, seedVersions } from "./support/albums-data";
@@ -470,7 +469,7 @@ for (const width of [1440, 390]) {
     }
     await expect(row).toHaveAttribute("data-selected", "");
     await expectNoHorizontalOverflow(page, "曲目信息");
-    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    const violations = await axeViolations(page);
     expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
     await page.getByRole("button", { name: "关闭曲目信息" }).click();
     await expect(page.getByRole("region", { name: "曲目信息" })).toHaveCount(0);
