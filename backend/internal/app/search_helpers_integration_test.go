@@ -61,9 +61,10 @@ func insertSearchRelease(t *testing.T, app *integrationTestApplication, root str
 }
 
 // 测试只调用公开维护入口，等待搜索和艺人完整发布；不在两能力切换之间取消 worker，避免 refs 时有时无。
+// 上限只防卡死：一千张专辑的夹具在 CI 上平时约一分钟；数据库抢不到 CPU 时每批会自动缩小，耗时成倍增加。
 func publishSearch(t *testing.T, app *integrationTestApplication) catalog.CatalogState {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	if err := maintenance.Run(ctx, app.database, slog.New(slog.NewTextHandler(io.Discard, nil)), maintenance.RunOptions{RefreshArtistResolutions: personal.RefreshArtistResolution}); err != nil {
 		t.Fatalf("目录后台退出：%v", err)
