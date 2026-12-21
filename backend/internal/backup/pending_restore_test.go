@@ -1,12 +1,15 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,7 +36,7 @@ func TestPendingRestoreTransitions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := testSettings(t.TempDir())
 			var drops atomic.Int32
-			settings.DatabaseURL = serveRestoreTestDatabase(t, &drops)
+			settings.DatabaseURL = serveRestoreTestDatabase(t, &drops, func() int { return 0 })
 			now := instant("2026-11-06T12:00:00Z")
 			st := webRequestedState()
 			st.Phase = tc.initial
@@ -125,14 +128,91 @@ func TestPendingRestoreTransitions(t *testing.T) {
 	}
 }
 
+func TestPendingRestoreCanceledWaitResumesOnNextStart(t *testing.T) {
+	settings := testSettings(t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var drops, others atomic.Int32
+	settings.DatabaseURL = serveRestoreTestDatabase(t, &drops, func() int {
+		count := int(others.Load())
+		if count > 0 {
+			cancel()
+		}
+		return count
+	})
+	now := instant("2026-11-06T12:00:00Z")
+	st := webRequestedState()
+	writeBackup(t, settings.Directory, st.Name, st.RequestedAt)
+
+	dumps, imports := 0, 0
+	base := fakeWebArchive(1)
+	runner := runnerFunc(func(ctx context.Context, c Command) error {
+		switch c.Args[0] {
+		case "--no-owner":
+			imports++
+			return nil
+		case "--format=custom":
+			dumps++
+			if dumps == 1 {
+				others.Store(1)
+			}
+		}
+		return base.Run(ctx, c)
+	})
+	opts := []Option{WithClock(func() time.Time { return now }), WithRunner(runner), WithDatabaseAccess(fakeDatabase{})}
+	s := NewService(settings, nil, opts...)
+	if err := s.saveRestore(&st); err != nil {
+		t.Fatal(err)
+	}
+	statePath := filepath.Join(settings.Directory, restoreStateName)
+	requested, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RunPendingRestore(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("等待其他程序断开时取消，返回 %v，期望 context.Canceled", err)
+	}
+	if dumps != 1 {
+		t.Errorf("取消前的恢复前备份次数 = %d，期望 1", dumps)
+	}
+	if got, err := os.ReadFile(statePath); err != nil || !bytes.Equal(got, requested) {
+		t.Errorf("取消后状态文件 = %s, %v，期望仍为 %s", got, err, requested)
+	}
+	if drops.Load() != 0 || imports != 0 {
+		t.Errorf("取消后删除库 %d 次、导入 %d 次，期望都没有执行", drops.Load(), imports)
+	}
+
+	others.Store(0)
+	// 备份文件名精确到秒，重名时会等到下一秒；时钟不往后拨，第二次的恢复前备份就一直重名。
+	now = now.Add(time.Minute)
+	restartCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	restarted := NewService(settings, nil, opts...)
+	if err := restarted.RunPendingRestore(restartCtx); err != nil {
+		t.Fatalf("再次启动时恢复失败：%v", err)
+	}
+	got, err := restarted.readRestoreState()
+	if err != nil || got == nil {
+		t.Fatalf("读取再次启动的结果：%+v, %v", got, err)
+	}
+	if got.Phase != "finished" || got.Result != "restored" {
+		t.Errorf("再次启动的结果 = %+v，期望恢复完成", got)
+	}
+	if drops.Load() != 1 || imports != 1 {
+		t.Errorf("再次启动后删除库 %d 次、导入 %d 次，期望各 1 次", drops.Load(), imports)
+	}
+}
+
 // 启动阶段机直接打开 pgx 连接。只应答阶段机的查询，让单元测试独立于 PostgreSQL 实例。
-func serveRestoreTestDatabase(t *testing.T, drops *atomic.Int32) string {
+// connections 给出其他程序的连接数，每次查询时调用。
+func serveRestoreTestDatabase(t *testing.T, drops *atomic.Int32, connections func() int) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var connections sync.WaitGroup
+	var serving sync.WaitGroup
 	acceptDone := make(chan struct{})
 	go func() {
 		defer close(acceptDone)
@@ -141,22 +221,22 @@ func serveRestoreTestDatabase(t *testing.T, drops *atomic.Int32) string {
 			if err != nil {
 				return
 			}
-			connections.Go(func() {
+			serving.Go(func() {
 				defer conn.Close()
 				_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
-				serveRestoreTestConnection(t, conn, drops)
+				serveRestoreTestConnection(t, conn, drops, connections)
 			})
 		}
 	}()
 	t.Cleanup(func() {
 		listener.Close()
 		<-acceptDone
-		connections.Wait()
+		serving.Wait()
 	})
 	return fmt.Sprintf("postgres://test@%s/restore_test?sslmode=disable&default_query_exec_mode=simple_protocol", listener.Addr())
 }
 
-func serveRestoreTestConnection(t *testing.T, conn net.Conn, drops *atomic.Int32) {
+func serveRestoreTestConnection(t *testing.T, conn net.Conn, drops *atomic.Int32, connections func() int) {
 	wire := pgproto3.NewBackend(conn, conn)
 	startup, err := wire.ReceiveStartupMessage()
 	if _, ok := startup.(*pgproto3.StartupMessage); err != nil || !ok {
@@ -179,7 +259,7 @@ func serveRestoreTestConnection(t *testing.T, conn net.Conn, drops *atomic.Int32
 		case *pgproto3.Terminate:
 			return
 		case *pgproto3.Query:
-			restoreTestQuery(t, wire, m.String, drops)
+			restoreTestQuery(t, wire, m.String, drops, connections)
 		default:
 			t.Errorf("阶段机发出未预期的消息 %T", m)
 			return
@@ -191,7 +271,7 @@ func serveRestoreTestConnection(t *testing.T, conn net.Conn, drops *atomic.Int32
 	}
 }
 
-func restoreTestQuery(t *testing.T, wire *pgproto3.Backend, query string, drops *atomic.Int32) {
+func restoreTestQuery(t *testing.T, wire *pgproto3.Backend, query string, drops *atomic.Int32, connections func() int) {
 	t.Helper()
 	switch {
 	case query == "-- ping":
@@ -201,7 +281,7 @@ func restoreTestQuery(t *testing.T, wire *pgproto3.Backend, query string, drops 
 	case strings.HasPrefix(query, "SELECT current_user, rolsuper OR rolcreatedb"):
 		restoreTestRow(wire, "test", "true")
 	case strings.HasPrefix(query, "SELECT count(*) FROM pg_stat_activity"):
-		restoreTestRow(wire, "0")
+		restoreTestRow(wire, strconv.Itoa(connections()))
 	case strings.HasPrefix(query, "SELECT COALESCE(max(version),0),count(*)"):
 		restoreTestRow(wire, "1", "1")
 	case strings.HasPrefix(query, "SELECT to_regclass('public.schema_migrations')"):
