@@ -61,7 +61,7 @@ RUN mkdir -p /out/lib \
       done; \
     fi
 
-FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS fpcalc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS fpcalc
 ARG TARGETARCH
 ADD --checksum=sha256:c968ad4a0821592a79b158fb2e1f46cbe0a22a0a1dbc0743c67d68e75d15d2bb https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-x86_64.tar.gz /amd64.tar.gz
 ADD --checksum=sha256:3aa1498126ed272d805bc9d081c77965c9e1e1a0891bb112c13b56ef2ad47bad https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-arm64.tar.gz /arm64.tar.gz
@@ -113,7 +113,7 @@ RUN set -eu; \
     chmod 0755 /out/usr/local/bin/roomusic-embed; \
     chmod -R u=rwX,go=rX "$dir"
 
-FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS app
 # 与 compose.external-db.yaml 固定的 postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5 同主版本和运行身份，避免继承其 VOLUME。
 ENV PATH="/usr/libexec/postgresql18:${PATH}"
 RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgresql18-contrib setpriv \
