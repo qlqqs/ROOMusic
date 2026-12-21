@@ -110,7 +110,7 @@ export function useDismissReleaseSources(releaseId: string, refresh: () => void)
 export function usePluginCandidates(releaseId: string, source: string, enabled: boolean) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: [...curationKeys.matchResults(generation, releaseId), "plugin-candidates", source],
+    queryKey: curationKeys.pluginCandidates(generation, releaseId, source),
     queryFn: ({ signal }) => fetchPluginCandidates(releaseId, source, signal),
     select: (response) => response.data,
     enabled,
@@ -168,7 +168,7 @@ export function useAdoptMusicBrainzNames(releaseId: string, refresh: () => void)
 export function useShelvedItems(page: number) {
   const { generation } = useViewerScope();
   return useQuery({
-    queryKey: [...curationKeys.all(generation), "shelved", page],
+    queryKey: curationKeys.shelvedPage(generation, page),
     queryFn: ({ signal }) => fetchShelvedItems(page, signal),
     select: (response) => response.data,
     staleTime: 0,
@@ -189,7 +189,7 @@ export function useRetryCuration() {
       keys.current.delete(target);
       if (scope.isCurrent()) {
         void cache.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
-        void cache.invalidateQueries({ queryKey: [...curationKeys.all(scope.generation), "shelved"] });
+        void cache.invalidateQueries({ queryKey: curationKeys.shelved(scope.generation) });
       }
     },
   });

@@ -154,40 +154,42 @@ type Page struct {
 	Total int64
 }
 
-// listFilter 返回列表的 WHERE 子句（没有筛选时为空）和它的参数。认领与自动整理来源的表达式必须与迁移 0020、0058 里的部分索引表达式一致才能走索引；
-// 测试用同一个函数拼出 EXPLAIN，所以表达式一旦不一致就会被发现。
+// listFilter 返回列表的 WHERE 子句（没有筛选时为空）和它的参数。目标与来源各取一路 ID，用 UNION ALL 合起来再按主键连回 operations：
+// 写成 OR 时其中的 EXISTS 子查询合不成 BitmapOr，每次都整表扫描。各路分别走 operations_release_targets_release_idx、
+// operations_target_index、operations_artist_targets_artist_idx 与迁移 0020 的部分表达式索引 operations_claim_source_index；
+// 来源表达式必须与该索引一致，测试用同一个函数拼出 EXPLAIN，所以表达式一旦不一致就会被发现。
 func listFilter(params ListParams) (where string, arguments []any) {
-	clauses := make([]string, 0, len(params.Targets)+len(params.Sources))
+	branches := make([]string, 0, len(params.Targets)*2+len(params.Sources))
+	next := func(value any) string {
+		arguments = append(arguments, value)
+		return "$" + strconv.Itoa(len(arguments))
+	}
 	for _, target := range params.Targets {
-		if target.Type == TargetArtist {
-			clauses = append(clauses, "EXISTS (SELECT 1 FROM operations_artist_targets oat WHERE oat.operation_id=o.id AND oat.artist_id=$"+strconv.Itoa(len(arguments)+1)+"::uuid)")
-			arguments = append(arguments, target.ID)
+		id := next(target.ID)
+		switch target.Type {
+		case TargetArtist:
+			branches = append(branches, "SELECT operation_id FROM operations_artist_targets WHERE artist_id="+id+"::uuid")
 			continue
+		case TargetRelease:
+			branches = append(branches, "SELECT operation_id FROM operations_release_targets WHERE release_id="+id+"::uuid")
 		}
-		if target.Type == TargetRelease {
-			clauses = append(clauses, "EXISTS (SELECT 1 FROM operations_release_targets ort WHERE ort.operation_id=o.id AND ort.release_id=$"+strconv.Itoa(len(arguments)+2)+"::uuid)")
-		}
-		clauses = append(clauses, "(o.target_type = $"+strconv.Itoa(len(arguments)+1)+" AND o.target_id = $"+strconv.Itoa(len(arguments)+2)+"::uuid)")
-		arguments = append(arguments, target.Type, target.ID)
+		branches = append(branches, "SELECT id FROM operations WHERE target_type="+next(target.Type)+" AND target_id="+id+"::uuid")
 	}
 	for _, source := range params.Sources {
-		clauses = append(clauses, "(o.after_state #>> '{source,release_id}') = $"+strconv.Itoa(len(arguments)+1))
-		arguments = append(arguments, source)
+		branches = append(branches, "SELECT id FROM operations WHERE (after_state #>> '{source,release_id}')="+next(source))
 	}
 	var filters []string
-	if len(clauses) != 0 {
-		filters = append(filters, "("+strings.Join(clauses, " OR ")+")")
+	if len(branches) != 0 {
+		filters = append(filters, "o.id IN ("+strings.Join(branches, " UNION ALL ")+")")
 	}
 	if params.Source == "curation" || params.Provider != "" {
 		filters = append(filters, "o.origin->>'source' = 'curation'")
 	}
 	if params.Provider != "" {
-		arguments = append(arguments, params.Provider)
-		filters = append(filters, "(o.origin->>'provider') = $"+strconv.Itoa(len(arguments)))
+		filters = append(filters, "(o.origin->>'provider') = "+next(params.Provider))
 	}
 	if params.BatchID != "" {
-		arguments = append(arguments, params.BatchID)
-		filters = append(filters, "o.batch_id = $"+strconv.Itoa(len(arguments))+"::uuid")
+		filters = append(filters, "o.batch_id = "+next(params.BatchID)+"::uuid")
 	}
 	if len(filters) == 0 {
 		return "", nil

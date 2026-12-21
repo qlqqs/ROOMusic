@@ -87,3 +87,10 @@ func TestMoveEntryCommandPlan(t *testing.T) {
 		})
 	}
 }
+
+// 服务层同样不再接受旧队列导入命令。
+func TestImportCommandFailsValidation(t *testing.T) {
+	if err := validateCommand(Command{Command: "import", Mode: queue.ModeSequential}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("import 命令校验结果 = %v，期望 ErrInvalidInput", err)
+	}
+}

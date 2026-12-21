@@ -67,7 +67,7 @@ it.each(["启动中", "已就绪"])("%s时提交的清空队列命令，在切�
   const sendZoneCommand = vi.spyOn(server.api, "sendZoneCommand").mockImplementation(async (zoneId, command) => {
     if (command.command === "pause") await paused.promise;
     const zone = zoneId === REMOTE_ZONE ? { ...server.zone(), zoneId, deviceId: REMOTE_DEVICE } : server.zone();
-    return { serverTime: NOW, zone, queueChange: null, targetZone: null, imported: null };
+    return { serverTime: NOW, zone, queueChange: null, targetZone: null };
   });
   const { controller, localZoneId } = startController({}, server);
   if (phase === "已就绪") await vi.waitFor(() => expect(controller.getSnapshot().restoring).toBe(false));

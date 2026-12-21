@@ -551,6 +551,8 @@ type analysisProgressProvider struct {
 	store   *catalog.Store
 	version int16
 	worker  *AnalysisWorker
+	// counts 让所有用户的进度读取（含“相似曲目”入口的判定）共用一次全库聚合。
+	counts catalog.AnalysisProgressCache
 }
 
 // NewAnalysisProgressProvider 提供进度计数；分析未运行时仍返回真实计数与 unavailable 状态。
@@ -584,7 +586,7 @@ func (p *analysisProgressProvider) LoadQueueProgress(ctx context.Context) (Analy
 			}
 		}
 	}
-	counts, err := p.store.AnalysisProgress(ctx, p.version, sonic.Model, sonic.TagsVersion, sonicState == "running")
+	counts, err := p.counts.Load(ctx, p.store, p.version, sonic.Model, sonic.TagsVersion, sonicState == "running")
 	if err != nil {
 		return AnalysisProgress{}, AnalysisCounts{}, err
 	}

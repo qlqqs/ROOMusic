@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Check, CircleHelp, Disc3, EyeOff, GitMerge, Link2, X } from "lucide-react";
 import { Button, VisuallyHidden } from "../../../shared/ui";
+import { safeUrl } from "../../../shared/ui/media-text";
 import { artistMetaText, type ArtistSummaryDTO } from "../../catalog";
 import type { SameExternalCandidateDTO, VerifyIdentityDTO, WebIdentityDTO } from "../api/decoders";
 import { sourceName } from "../change-summary";
@@ -143,13 +144,21 @@ export function WebIdentityItem({ identity, busy, decided, onDecide }: { identit
           {identity.note === "" && identity.citations.length === 0 ? null : (
             <ul className={styles.reasons}>
               {identity.note === "" ? null : <li>{identity.note}</li>}
-              {identity.citations.map((citation) => (
-                <li key={citation.url}>
-                  <a href={citation.url} target="_blank" rel="noreferrer noopener">
-                    {citation.title === "" ? citation.url : citation.title}
-                  </a>
-                </li>
-              ))}
+              {identity.citations.map((citation) => {
+                const href = safeUrl(citation.url);
+                const text = citation.title === "" ? citation.url : citation.title;
+                return (
+                  <li key={citation.url}>
+                    {href === null ? (
+                      text
+                    ) : (
+                      <a href={href} target="_blank" rel="noreferrer noopener">
+                        {text}
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           <div className={styles.foot}>

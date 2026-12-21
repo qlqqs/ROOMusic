@@ -280,6 +280,10 @@ func (s *Scheduler) RetryModel(ctx context.Context) (curation.ModelProgress, err
 		return p.ModelProgress, err
 	}
 	if p.CanRetry && !p.modelBusy {
+		// 手动重试清除进程内的冷却和退避。
+		s.mu.Lock()
+		s.providerUntil, s.providerBackoff, s.activeBackoff = time.Time{}, 0, 0
+		s.mu.Unlock()
 		if err = s.probe(ctx, p, actor, true); err != nil {
 			return p.ModelProgress, err
 		}

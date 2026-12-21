@@ -18,7 +18,6 @@ type commandPlan struct {
 	pause, debounce, notify            bool
 	clearFailures, clearCurrentFailure bool
 	start                              bool
-	imported                           *bool
 	event                              *ZoneEvent
 	noop                               bool
 }
@@ -103,7 +102,7 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 	if plan.noop {
 		// 接受的控制命令撤销自动恢复资格，即使条目操作本身无需变更。
 		z.offlinePaused = false
-		return CommandResult{ServerTime: timestamp(s.options.Now()), Zone: s.zoneOf(z, tracks), Imported: plan.imported}, nil
+		return CommandResult{ServerTime: timestamp(s.options.Now()), Zone: s.zoneOf(z, tracks)}, nil
 	}
 	affected := 0
 	if plan.change != nil {
@@ -141,7 +140,7 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 	}
 	z.offlinePaused = false
 	s.applyCommandPlan(userID, z, c, plan, tracks, now)
-	result := CommandResult{ServerTime: timestamp(now), Zone: s.zoneOf(z, tracks), QueueChange: plan.change, Imported: plan.imported, AffectedEntries: affected}
+	result := CommandResult{ServerTime: timestamp(now), Zone: s.zoneOf(z, tracks), QueueChange: plan.change, AffectedEntries: affected}
 	return result, nil
 }
 
@@ -516,8 +515,6 @@ func (s *Service) plan(ctx context.Context, userID string, z *zoneRuntime, c Com
 		if err := start(false); err != nil {
 			return p, err
 		}
-	case "import":
-		return s.planImport(ctx, userID, z, c, tracks)
 	}
 	return p, nil
 }

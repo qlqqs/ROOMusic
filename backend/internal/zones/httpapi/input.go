@@ -136,7 +136,6 @@ func validCommandFields(fields inputObject, command string) bool {
 		return false
 	}
 	var required []string
-	var nullable []string
 	switch command {
 	case "play_tracks":
 		required = []string{"track_ids", "start_index"}
@@ -157,21 +156,6 @@ func validCommandFields(fields inputObject, command string) bool {
 		}
 	case "transfer":
 		required = []string{"target_zone_id"}
-	case "import":
-		required = []string{"entries", "mode", "position_seconds", "history"}
-		nullable = []string{"current_entry_id"}
-		if _, exists := fields["current_entry_id"]; !exists {
-			return false
-		}
-		var entries []inputObject
-		if json.Unmarshal(fields["entries"], &entries) != nil {
-			return false
-		}
-		for _, entry := range entries {
-			if !entry.only("entry_id", "track_id") || !entry.required("entry_id", "track_id") {
-				return false
-			}
-		}
 	case "clear_queue", "play", "pause", "stop", "next", "previous", "retry":
 	default:
 		return false
@@ -186,6 +170,5 @@ func validCommandFields(fields inputObject, command string) bool {
 			allowed = append(allowed, "takeover")
 		}
 	}
-	allowed = append(allowed, nullable...)
 	return fields.only(allowed...) && fields.required(required...)
 }

@@ -391,11 +391,12 @@ func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRo
 			}
 			_, err = queueRequery(ctx, tx, scope, stamp, row.Reset != nil)
 		case "judgement":
-			if row.Reset != nil {
-				break
-			} else if row.Mode == apicontract.RedoSettled {
+			// 全新重做的旧结论已在清扫时清除，不重判，只等新待定项结束。
+			switch {
+			case row.Reset != nil:
+			case row.Mode == apicontract.RedoSettled:
 				_, err = r.writer.QueueAllJudgements(ctx, tx, row.actor, row.ID)
-			} else {
+			default:
 				_, err = QueueUnsettledJudgements(ctx, tx, row.ID)
 			}
 		}

@@ -31,15 +31,18 @@ export type QueueGroup = { name: string | null; folderId: string | null; cancell
 export type SkippedNotice = { rootId: string; paths: readonly string[] };
 
 export type QueueSnapshot = {
-  /** selecting：在挑文件；uploading：传输中；finishing：都有结论，等服务端发布与开始扫描。 */
-  phase: "selecting" | "uploading" | "finishing";
+  /**
+   * selecting：在挑文件；starting：正在建批次，清单锁定；uploading：传输中；
+   * finishing：都有结论，等服务端发布与开始扫描。
+   */
+  phase: "selecting" | "starting" | "uploading" | "finishing";
   /** 上传到哪个音乐目录；开始上传后不能再换。 */
   rootId: string | null;
   groups: readonly QueueGroup[];
   /** 选择时略过的不支持文件。 */
   skipped: readonly string[];
   batchId: string | null;
-  /** 建批次失败（如空间不足）：留在 selecting，组件显示原因。 */
+  /** 建批次失败（如空间不足）或等结论时批次被服务端拒绝：回到 selecting，组件显示原因。 */
   startError: unknown;
   notice: SkippedNotice | null;
 };
@@ -99,6 +102,8 @@ export function createUploadQueue(api: UploadApi, options: QueueOptions = {}) {
   // 每个文件的中止控制：取消文件夹或全部取消时中断正在发送的块。
   const controllers = new Map<string, AbortController>();
   let run: AbortController | null = null;
+  // 会话代数：endSession 加一，晚到的建批次结果据此丢弃。
+  let generation = 0;
   const win = options.window ?? (typeof window === "undefined" ? undefined : window);
 
   const warnBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -216,8 +221,14 @@ export function createUploadQueue(api: UploadApi, options: QueueOptions = {}) {
           set({ ...snapshot, phase: "uploading", groups });
           return;
         }
-      } catch {
-        // 查询失败时稍后再问；批次在服务端有结论，不会因为这里重试而重复发布。
+      } catch (error) {
+        // 服务端拒绝（批次已不存在、会话失效等）就不再问，回到选择阶段显示原因；
+        // 其余失败稍后再问：批次在服务端有结论，不会因为这里重试而重复发布。
+        if (isApiError(error) && error.failure.kind === "http" && error.failure.status < 500) {
+          run = null;
+          set({ ...initial, rootId: snapshot.rootId, startError: error });
+          return;
+        }
       }
       await sleep(pollMs, signal);
       if (signal.aborted) return;
@@ -283,21 +294,24 @@ export function createUploadQueue(api: UploadApi, options: QueueOptions = {}) {
       const { rootId } = snapshot;
       if (snapshot.phase !== "selecting" || snapshot.groups.length === 0 || rootId === null) return;
       const manifest: UploadManifest = { rootId, folders: snapshot.groups.map((group) => ({ name: group.name, files: group.files.map((file) => ({ path: file.path, size: file.file.size })) })) };
+      // 同步进入 starting：建批次返回前，重复开始、清空、移除与拖入都被挡住。
+      set({ ...snapshot, phase: "starting", startError: null, notice: null });
+      const session = generation;
       let created: CreatedBatch;
       try {
         created = await api.createBatch(manifest);
       } catch (error) {
-        set({ ...snapshot, startError: error });
+        if (session === generation) set({ ...snapshot, phase: "selecting", startError: error });
         return;
       }
+      // 建批次期间会话结束：队列已重置，这一批交给服务端的过期清理。
+      if (session !== generation) return;
       const ids = new Map(created.folders.flatMap((folder) => folder.files.map((file) => [file.path, file.fileId] as const)));
       const folderIds = new Map(created.folders.map((folder) => [folder.name, folder.folderId]));
       set({
         ...snapshot,
         phase: "uploading",
         batchId: created.batchId,
-        startError: null,
-        notice: null,
         groups: snapshot.groups.map((group) => ({ ...group, folderId: folderIds.get(group.name) ?? null, files: group.files.map((file) => ({ ...file, fileId: ids.get(file.path) ?? null })) })),
       });
       run = new AbortController();
@@ -333,6 +347,19 @@ export function createUploadQueue(api: UploadApi, options: QueueOptions = {}) {
       run?.abort();
       reset();
       await api.cancelBatch(batchId);
+    },
+
+    /**
+     * 会话结束：停下所有发送并清空队列（包括所选目录），下一位用户看不到上一位的清单。
+     * 这时请求已经不被接受，未完成的批次交给服务端的过期清理。
+     */
+    endSession() {
+      generation += 1;
+      run?.abort();
+      run = null;
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
+      set(initial);
     },
   };
 }

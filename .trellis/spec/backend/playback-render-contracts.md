@@ -94,7 +94,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 依据：dsp-pipeline 的 prd.md P12、design.md §4.1 / §4.2 / §10.1、implement.md P-g。
 
 - `catalog.TrackSource` 增加 `CueParentRelativePath *string`、`CueIndexFrames/CueEndFrames *int32`，沿用 `TrackAnalysisCandidate` 的来源字段与单位。扫描器直接保存 parser 的 75 Hz 索引，没有换成样本帧；大小、修改时间、编码与音频参数取自父音频。
-- `cue_virtual` 只在渲染表放行已支持的父音频编码，并仍按解码器能力过滤，交付类型为 `derived`。旧直出表不变；未知父编码仍拒绝。信号路径 `source` 使用父音频的 `Codec`，不把 CUE 当作编码。
+- `cue_virtual` 只在渲染表放行已支持的父音频编码，并仍按解码器能力过滤，交付类型为 `derived`。直放表不变；未知父编码仍拒绝。信号路径 `source` 使用父音频的 `Codec`，不把 CUE 当作编码。
 - 分析工作者与播放入口共用 `sourceAudioPath` 和 `openScannedSource`。渲染仍按来源 present → 目录启用 → 格式表 → 登记根路径校验 → 安全打开父文件 → 大小/微秒修改时间 → 容器的顺序核对；CUE 父路径缺失返回 `source_changed`，不尝试打开虚拟路径。分析保留自身的错误分类，不新增播放格式限制。
 - 渲染来源边界把起、止索引**分别**换算为 `int64(index) * int64(sampleRate) / 75`，区间为 `[start,end)`。非整除采样率向下对齐到源样本边界；不得改为对持续时间取整后加到起点。比如 32 kHz 的索引 1、2 分别为样本 426、853，中间段长 427 帧；前轨终点与后轨起点始终相同。缺少起点、负起点、倒置区间或缺少采样率返回 `source_changed`；结束索引为 nil 则一直解到父音频 EOF。
 - `render/decoder.go` 复用 `pcmRange`；CUE 使用输入侧 `-copyts -ss <coarseSeconds> -noaccurate_seek` 粗定位，保留实际解码块的源绝对时间戳。滤镜依次为 `asettb=1/<源采样率>`、`atrim=start_pts=<start>[:end_pts=<end>]`、`asetpts=PTS-STARTPTS`，不在解码器内重采样，变率交给共享链 ②。`start_pts/end_pts` 因时间基为一个源样本而直接使用绝对样本位置，不从粗定位落点重新计数；不使用 `-start_at_zero` 或在截取前重置 PTS。
@@ -128,7 +128,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 - `app.OpenRenderer` 在 `app.New` 之前调用 `ffmpeg.Open`（§2）。失败记一条 `playback.render.unavailable{reason}`（`unsupported_host|not_found|version_failed|soxr_failed|selftest_failed`，不含路径与 stderr），
   应用照常启动：格式表为空，起播类命令得 zones 的 `503 renderer_unavailable`。成功记 `playback.render.ready{ffmpeg_version, encoders, soxr}`。
 - 可渲染格式表（`playback.RenderFormats`）= 直出六项 + `m4a/alac`、`ape_apev2/ape`、`wavpack_apev2/wavpack`、`wavpack_apev2/wavpack_hybrid`、`aiff_id3/aiff`、浮点 WAV、`wav_extensible` + `cue_virtual` 的各父编码；
-  每项只在 ffmpeg 解码器清单里有对应解码器时发布。对外形状见[播放格式表与旧直出接口合同](./playback-contracts.md) §0。
+  每项只在 ffmpeg 解码器清单里有对应解码器时发布。对外形状见[播放格式表与来源安全打开合同](./playback-contracts.md) §0。
 - 派生退役：`playback/derivation`、预检 202 与 `derivation_*` 错误码已删除；`ROOMUSIC_MEDIA_CACHE_MAX_MIB` 不再读取（仍设置时忽略）。
   `app.RemoveLegacyMediaCache` 在启动早期删除 `<ROOMUSIC_DATA_DIR>/media-cache`：目录不存在不操作；删除前要求它在数据目录内且与所有已登记的音乐根互不包含，否则记 `platform.config.invalid` 并退出；
   删除后记 `playback.derivation.cache_removed{bytes}`（只计普通文件，不跟随符号链接）。

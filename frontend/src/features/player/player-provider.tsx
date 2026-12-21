@@ -14,7 +14,7 @@ import { documentVisibility } from "./zones/event-stream";
 const PlayerContext = createContext<PlayerController | null>(null);
 
 /** 隐私设置可能让读取 Storage 属性本身就抛错，不能只保护 getItem/setItem。 */
-function browserStorage(kind: "sessionStorage" | "localStorage"): StorageLike | null {
+function browserStorage(kind: "localStorage"): StorageLike | null {
   try {
     return window[kind];
   } catch {
@@ -36,7 +36,6 @@ export function PlayerProvider({ userId, children, controller: supplied }: { use
       userId,
       api: browserZoneApi,
       localStorage: browserStorage("localStorage"),
-      sessionStorage: browserStorage("sessionStorage"),
       locks: browserLocks(),
       createAudio: () => new Audio(),
       mediaSession: browserMediaSession(),

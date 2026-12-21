@@ -46,6 +46,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	playbacktools "github.com/qlqq/roomusic/backend/internal/playback/stewardtools"
+	"github.com/qlqq/roomusic/backend/internal/steward/apitools"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 	"github.com/qlqq/roomusic/backend/internal/steward/token"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
@@ -142,11 +143,12 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 			t.Error(err)
 		}
 	})
-	audio := playback.NewService(db, []string{dir, backupDir})
+	// 与生产一致装配渲染解码能力；测试只声明 FLAC，ALAC 用来覆盖不支持的格式。
+	audio := playback.NewService(db, []string{dir, backupDir}, playback.WithRenderDecoders(playlistTestDecoders{}))
 	progress := playback.NewAnalysisProgressProvider(db, analysis.Version, nil)
 	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
 	f.diagnostics.InstanceKeyPath = secret.InstanceKeyPath(dir)
-	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, reservedPaths: []string{dir, backupDir}, audio: audio, progress: progress, dsp: f.dsp}
+	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, audio: audio, progress: progress, dsp: f.dsp}
 	guard := identity.NewGuardWithSameHost(db)
 	tokens := newAccessTokens(db, guard, logger)
 	base.tokens = tokens.store
@@ -162,7 +164,7 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 		}
 	}
 	f.defs = append(f.defs, backuptools.StewardTools(f.backups, db, logger)...)
-	f.defs = append(f.defs, librarytools.ConfigTools(f.scans, []string{dir, backupDir}, logger)...)
+	f.defs = append(f.defs, librarytools.ConfigTools(f.scans, logger)...)
 	f.defs = append(f.defs, identitytools.StewardTools(db, logger)...)
 	f.defs = append(f.defs, playbacktools.StewardTools(audio, catalog.NewStore(db), progress)...)
 	f.defs = append(f.defs, zonestools.SettingsTools(f.zones, logger)...)
@@ -227,7 +229,7 @@ func c9Names(defs []tool.Definition) map[string]bool {
 
 func TestPostgreSQLC9ToolContractsAndDenials(t *testing.T) {
 	f := newC9Fixture(t)
-	if len(f.defs) != 24 {
+	if len(f.defs) != 22 {
 		t.Fatalf("工具数=%d", len(f.defs))
 	}
 	counts := map[tool.Scope]int{}
@@ -264,7 +266,7 @@ func TestPostgreSQLC9ToolContractsAndDenials(t *testing.T) {
 			}
 		})
 	}
-	if counts[tool.ScopeRead] != 11 || counts[tool.ScopeShared] != 11 || counts[tool.ScopePersonal] != 2 {
+	if counts[tool.ScopeRead] != 11 || counts[tool.ScopeShared] != 9 || counts[tool.ScopePersonal] != 2 {
 		t.Fatal(counts)
 	}
 	for _, d := range f.registry.List(f.caller("admin")) {
@@ -411,17 +413,12 @@ func TestPostgreSQLC9ConfigToolsSuccessPreviewAndBoundaries(t *testing.T) {
 		t.Fatalf("旧新值=%+v", p)
 	}
 	invoke("set_scan_schedule", map[string]any{"enabled": true, "hour": 3})
-	preview("add_library_root", map[string]any{"path": rootPath})
-	raw := invoke("add_library_root", map[string]any{"path": rootPath})
-	var added struct {
-		ID       string `json:"id"`
-		Revision int64  `json:"revision"`
-	}
-	if err := json.Unmarshal(raw, &added); err != nil {
+	// 添加目录与排除只走需确认的接口工具，这里经目录服务准备数据。
+	added := c9AddRoot(t, f, rootPath)
+	operation := library.RootOperation{ActorID: f.users["admin"].ID, IdempotencyKey: uuid.New(), RequestID: "c9-setup"}
+	if _, err := f.scans.AddExclusion(ctx, operation, added.ID, excluded, nil); err != nil {
 		t.Fatal(err)
 	}
-	preview("add_root_exclusion", map[string]any{"root_id": added.ID, "path": excluded})
-	invoke("add_root_exclusion", map[string]any{"root_id": added.ID, "path": excluded})
 	roots := invoke("list_library_roots", map[string]any{})
 	if !strings.Contains(string(roots), "不扫描") || strings.Contains(string(roots), f.dir) {
 		t.Fatalf("目录列表=%s", roots)
@@ -442,8 +439,6 @@ func TestPostgreSQLC9ConfigToolsSuccessPreviewAndBoundaries(t *testing.T) {
 	state["expected_revision"] = revision + 1
 	invoke("set_library_root_enabled", state)
 	f.invoke(t, "admin", "set_library_root_enabled", state, "revision_conflict")
-	f.invoke(t, "admin", "add_library_root", map[string]any{"path": f.backupDir}, "invalid_library_path")
-	f.invoke(t, "admin", "add_root_exclusion", map[string]any{"root_id": added.ID, "path": t.TempDir()}, "invalid_library_path")
 	f.invoke(t, "admin", "remove_root_exclusion", map[string]any{"root_id": added.ID, "path": "../outside"}, "invalid_input")
 	f.invoke(t, "admin", "set_scan_schedule", map[string]any{"enabled": true, "hour": 24}, "validation_failed")
 	for _, name := range []string{"get_system_status", "get_disk_usage", "list_recent_logs", "get_backup_overview", "get_scan_schedule", "list_members", "get_analysis_progress"} {
@@ -499,7 +494,7 @@ func TestPostgreSQLC9ConfigToolsSuccessPreviewAndBoundaries(t *testing.T) {
 	scan := uuid.New()
 	f.exec(t, `INSERT INTO scan_runs(id,status,started_at) VALUES($1,'running',now())`, scan)
 	preview("start_scan", map[string]any{})
-	raw = invoke("start_scan", map[string]any{})
+	raw := invoke("start_scan", map[string]any{})
 	if !strings.Contains(string(raw), `"started":false`) {
 		t.Fatalf("未复用任务: %s", raw)
 	}
@@ -865,9 +860,9 @@ func TestPostgreSQLC9StewardAllConfigToolsRequireHuman(t *testing.T) {
 	root := uuid.New()
 	f.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, root, f.music)
 	inputs := map[string]any{
-		"add_library_root": map[string]any{"path": filepath.Join(f.music, "未执行目录")}, "set_library_root_enabled": map[string]any{"root_id": root, "expected_revision": 1, "enabled": false},
-		"add_root_exclusion": map[string]any{"root_id": root, "path": filepath.Join(f.music, "未执行排除")}, "remove_root_exclusion": map[string]any{"root_id": root, "path": "未执行排除"},
-		"start_scan": map[string]any{}, "cancel_scan": map[string]any{"scan_id": uuid.New()}, "set_scan_schedule": map[string]any{"enabled": true, "hour": 3},
+		"set_library_root_enabled": map[string]any{"root_id": root, "expected_revision": 1, "enabled": false},
+		"remove_root_exclusion":    map[string]any{"root_id": root, "path": "未执行排除"},
+		"start_scan":               map[string]any{}, "cancel_scan": map[string]any{"scan_id": uuid.New()}, "set_scan_schedule": map[string]any{"enabled": true, "hour": 3},
 		"set_member_disabled": map[string]any{"member_id": f.users["user"].ID, "disabled": true}, "revoke_member_sessions": map[string]any{"member_id": f.users["user"].ID},
 		"start_backup": map[string]any{}, "set_backup_retention": map[string]any{"keep_days": 7, "keep_count": 2}}
 	calls := []map[string]any{}
@@ -887,7 +882,7 @@ func TestPostgreSQLC9StewardAllConfigToolsRequireHuman(t *testing.T) {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	p := detail.Plans[0]
-	if len(p.Items) != 11 || p.Review == nil || len(p.Review.Items) != 11 {
+	if len(p.Items) != 9 || p.Review == nil || len(p.Review.Items) != 9 {
 		t.Fatalf("未全部转人工: %+v", p)
 	}
 	for _, item := range p.Items {
@@ -965,7 +960,7 @@ func TestPostgreSQLC9TrackAudioFactsAndPrivacy(t *testing.T) {
 		t.Fatal("成员读取共享音频事实不一致")
 	}
 	f.exec(t, `UPDATE tracks SET source_kind='m4a',codec='alac' WHERE id=$1`, track)
-	check("user", "not_directly_playable")
+	check("user", "unsupported_format")
 	f.exec(t, `UPDATE library_roots SET status='disabled' WHERE id=$1`, root)
 	check("user", "root_disabled")
 	f.exec(t, `UPDATE library_roots SET status='active' WHERE id=$1`, root)
@@ -1146,56 +1141,13 @@ func TestPostgreSQLC9PersonalMCPScopesAndIsolation(t *testing.T) {
 func TestPostgreSQLC9PreviewPathsAndTargetCards(t *testing.T) {
 	f := newC9Fixture(t)
 	ctx := context.Background()
-	outside := t.TempDir()
-	link := filepath.Join(f.music, "outside-link")
-	if err := os.Symlink(outside, link); err != nil {
+	path := filepath.Join(f.music, "one/同名")
+	if err := os.MkdirAll(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(f.music, "missing"), f.backupDir, link, "/"} {
-		t.Run(path, func(t *testing.T) {
-			_, err := f.registry.PreviewCall(ctx, f.caller("admin"), "add_library_root", c9JSON(map[string]any{"path": path}))
-			c9Code(t, err, "invalid_library_path")
-		})
-	}
-	// 无需配置程序自用目录，工具也拒绝文件系统根。
-	registry := tool.NewRegistry()
-	for _, d := range librarytools.ConfigTools(f.scans, nil, nil) {
-		if err := registry.Register(d); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, preview := range []bool{true, false} {
-		var err error
-		if preview {
-			_, err = registry.PreviewCall(ctx, f.caller("admin"), "add_library_root", json.RawMessage(`{"path":"/"}`))
-		} else {
-			_, err = registry.Invoke(ctx, f.caller("admin"), "add_library_root", json.RawMessage(`{"path":"/"}`))
-		}
-		c9Code(t, err, "invalid_library_path")
-	}
-	targets := map[string]bool{}
-	for _, rel := range []string{"one/同名", "two/deep/同名"} {
-		path := filepath.Join(f.music, rel)
-		if err := os.MkdirAll(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-		p, err := f.registry.PreviewCall(ctx, f.caller("admin"), "add_library_root", c9JSON(map[string]any{"path": path}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantTarget := filepath.Join(filepath.Base(filepath.Dir(rel)), filepath.Base(rel))
-		if p.Target != wantTarget || !strings.Contains(string(c9JSON(p.Changes)), wantTarget) || strings.Contains(string(c9JSON(p)), f.dir) {
-			t.Fatalf("目录层级卡片: %+v", p)
-		}
-		targets[p.Target] = true
-	}
-	if len(targets) != 2 {
-		t.Fatal("同名目录无法区分")
-	}
-	root := c9Object(t, f.invoke(t, "admin", "add_library_root", map[string]any{"path": filepath.Join(f.music, "one/同名")}, ""))["id"].(string)
+	root := c9AddRoot(t, f, path).ID
 	for name, input := range map[string]any{
 		"set_library_root_enabled": map[string]any{"root_id": root, "expected_revision": 1, "enabled": false},
-		"add_root_exclusion":       map[string]any{"root_id": root, "path": filepath.Join(f.music, "one/同名/sub")},
 		"remove_root_exclusion":    map[string]any{"root_id": root, "path": "sub"},
 		"start_scan":               map[string]any{},
 	} {
@@ -1218,6 +1170,64 @@ func TestPostgreSQLC9PreviewPathsAndTargetCards(t *testing.T) {
 		}
 		if p.Target != f.users["user"].Username+"（user）" {
 			t.Errorf("成员卡片=%+v", p)
+		}
+	}
+}
+
+type c9Root struct {
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+}
+
+// c9AddRoot 经目录服务登记目录：管家没有直接添加目录的专用工具。
+func c9AddRoot(t *testing.T, f *c9Fixture, path string) c9Root {
+	t.Helper()
+	operation := library.RootOperation{ActorID: f.users["admin"].ID, IdempotencyKey: uuid.New(), RequestID: "c9-setup"}
+	result, err := f.scans.AddRoot(context.Background(), operation, path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root c9Root
+	if err := json.Unmarshal(result.Response, &root); err != nil || root.ID == "" {
+		t.Fatalf("目录收据=%s err=%v", result.Response, err)
+	}
+	return root
+}
+
+// 添加目录与排除只经需确认的接口工具：路径由用户填写，模型不能填写或直接执行。
+func TestC9FolderAdditionsOnlyThroughSensitiveAPITools(t *testing.T) {
+	names := c9Names(librarytools.ConfigTools(nil, nil))
+	for _, removed := range []string{"add_library_root", "add_root_exclusion"} {
+		if names[removed] {
+			t.Errorf("专用工具 %s 仍在工具目录里", removed)
+		}
+	}
+	for _, kept := range []string{"list_library_roots", "set_library_root_enabled", "remove_root_exclusion"} {
+		if !names[kept] {
+			t.Errorf("同目录的专用工具 %s 不应删除", kept)
+		}
+	}
+	definitions := map[string]tool.Definition{}
+	for _, d := range apitools.Definitions(http.NewServeMux(), nil, nil, nil) {
+		definitions[d.Name] = d
+	}
+	for _, name := range []string{"api_add_library_root", "api_add_root_exclusion"} {
+		d, ok := definitions[name]
+		if !ok {
+			t.Fatalf("接口工具 %s 不在工具目录里", name)
+		}
+		userPath := false
+		for _, field := range d.UserFields {
+			userPath = userPath || field.Name == "path"
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(d.Input, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if _, modelPath := schema.Properties["path"]; !d.Sensitive || d.Scope != tool.ScopeShared || !userPath || modelPath || d.Revertible {
+			t.Fatalf("%s 应为需确认的敏感工具、路径由用户填写：sensitive=%v scope=%s userPath=%v modelPath=%v", name, d.Sensitive, d.Scope, userPath, modelPath)
 		}
 	}
 }
@@ -1486,11 +1496,9 @@ func TestPostgreSQLC9DatabaseErrorsAndRecordFailureLog(t *testing.T) {
 	f.exec(t, `ALTER TABLE c9_unavailable_scan_schedule RENAME TO scan_schedule`)
 	f.exec(t, `CREATE FUNCTION c9_fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'c9-synthetic-private-receipt'; END $$`)
 	f.exec(t, `CREATE TRIGGER c9_fail_receipt BEFORE INSERT ON library_root_operations FOR EACH ROW EXECUTE FUNCTION c9_fail_receipt()`)
-	path := filepath.Join(f.music, "receipt-failure")
-	if err := os.Mkdir(path, 0700); err != nil {
-		t.Fatal(err)
-	}
-	f.invoke(t, "admin", "add_library_root", map[string]any{"path": path}, "operation_failed")
+	root := uuid.New()
+	f.exec(t, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, root, f.music)
+	f.invoke(t, "admin", "set_library_root_enabled", map[string]any{"root_id": root, "expected_revision": 1, "enabled": false}, "operation_failed")
 	count := 0
 	for _, line := range strings.Split(f.logs.text(), "\n") {
 		var event map[string]any
@@ -1501,7 +1509,7 @@ func TestPostgreSQLC9DatabaseErrorsAndRecordFailureLog(t *testing.T) {
 			}
 		}
 	}
-	if count != 1 || c9ConfigEventCount(f, "add_library_root") != 0 {
+	if count != 1 || c9ConfigEventCount(f, "set_library_root_enabled") != 0 {
 		t.Fatalf("失败日志数量=%d", count)
 	}
 	for _, record := range f.diagnostics.Logs.Recent(diagnostics.LogFilter{}) {
@@ -1511,9 +1519,9 @@ func TestPostgreSQLC9DatabaseErrorsAndRecordFailureLog(t *testing.T) {
 			}
 		}
 	}
-	var roots int
-	if err := f.db.QueryRow(`SELECT count(*) FROM library_roots WHERE path=$1`, path).Scan(&roots); err != nil || roots != 0 {
-		t.Fatalf("记录失败未回滚: %d %v", roots, err)
+	var status string
+	if err := f.db.QueryRow(`SELECT status FROM library_roots WHERE id=$1`, root).Scan(&status); err != nil || status != "active" {
+		t.Fatalf("记录失败未回滚: %s %v", status, err)
 	}
 }
 

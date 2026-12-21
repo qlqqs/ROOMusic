@@ -82,20 +82,6 @@ func (q schedulerRequest) complete(t *testing.T) {
 	q.reply <- q.frame(t, map[string]string{"content": "完成"}, "stop")
 }
 
-func (q schedulerRequest) selectCandidate(t *testing.T, itemID, externalID string) {
-	t.Helper()
-	if len(q.Tools) != 0 {
-		t.Fatalf("第一档附带了工具：%+v", q.Tools)
-	}
-	decision := map[string]string{"item_id": itemID, "decision": "undetermined", "reason": "没有可核实的候选"}
-	if externalID != "" {
-		decision["decision"], decision["selected_id"] = "judge", externalID
-	}
-	raw, err := json.Marshal(map[string]any{"items": []any{decision}})
-	requireCurationOK(t, err)
-	q.reply <- q.frame(t, map[string]string{"content": string(raw)}, "stop")
-}
-
 func (q schedulerRequest) review(t *testing.T, decision string) {
 	t.Helper()
 	var content string
@@ -471,7 +457,9 @@ func TestPostgreSQLCurationModelConcurrency(t *testing.T) {
 	f.clock = clock
 	f.configure(t, &f.admin)
 	first := f.verification(t, f.a)
-	f.enableWithSettings(t, map[string]any{"model_concurrency": 1})
+	// 本例只验证调整并发：有日上限时，并发为 1 发出的在途请求按空闲槽位均分预留了全部日余量，
+	// 调高并发后要等它结算才领新项（见 curation-contracts 的日额度预留），不在本例范围。
+	f.enableWithSettings(t, map[string]any{"model_concurrency": 1, "daily_token_limit": nil})
 	initial := f.next(t, false)
 	requireCurationRuleItems(t, initial, first.ID)
 	var queued []curation.PendingItem

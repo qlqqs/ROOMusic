@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -49,6 +48,9 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 }
 
 func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
+
+// quotedNameKey 用于在网页引文里找名字：标点改作分隔，词边界判断才不会被所有格等连写挡住。
+func quotedNameKey(text string) string { return textnorm.SearchLoose(textnorm.Text(text)) }
 
 func (v VerificationCandidate) NearbyName() bool {
 	return v.nearbyName(true)
@@ -173,46 +175,6 @@ type VerificationPlan struct {
 	Method       string                `json:"method"`
 	Revision     int64                 `json:"revision,omitempty"`
 	Citation     *VerificationCitation `json:"citation,omitempty"`
-}
-
-// 两个捕获组分别是姓名。整句须明确表达别名关系，单独提到两名不构成证据。
-var artistIdentityStatements = []*regexp.Regexp{
-	regexp.MustCompile(`^(.+?)\s*[，,]?\s*(?:又名|亦名|也叫|又称|别名(?:为|是)?|艺名(?:为|是)?|本名(?:为|是)?)\s*(.+)$`),
-	regexp.MustCompile(`^(.+?)\s*是\s*(.+?)\s*的(?:艺名|本名|别名)$`),
-	regexp.MustCompile(`^(.+?)\s*(?:与|和)\s*(.+?)\s*是同一(?:个|位|支)?(?:人|艺人|歌手|音乐人|艺术家|乐队|乐团)(?:的不同(?:名字|艺名))?$`),
-	regexp.MustCompile(`(?i)^(.+?)(?:,? (?:is also known as|also known as|aka|is the (?:stage name|pseudonym) of)) (.+)$`),
-	regexp.MustCompile(`(?i)^(.+?) and (.+?) are the same (?:person|artist|band)$`),
-}
-
-func webArtistIdentity(body, quote, first, second string) bool {
-	// 从整页划分陈述，避免引用只截取了否定或疑问中的肯定片段。
-	first, second = strings.ToLower(first), strings.ToLower(second)
-	supported := false
-	start := 0
-	for end, mark := range body + "。" {
-		if !strings.ContainsRune(".。!?！？\n", mark) {
-			continue
-		}
-		raw := strings.TrimSpace(body[start:end])
-		start = end + len(string(mark))
-		sentence := strings.ToLower(strings.Join(strings.Fields(raw), " "))
-		if !strings.Contains(sentence, first) || !strings.Contains(sentence, second) {
-			continue
-		}
-		affirmative := false
-		for _, statement := range artistIdentityStatements {
-			names := statement.FindStringSubmatch(sentence)
-			if names != nil && ((names[1] == first && names[2] == second) || (names[1] == second && names[2] == first)) {
-				affirmative = true
-				break
-			}
-		}
-		if !affirmative || mark == '?' || mark == '？' {
-			return false
-		}
-		supported = supported || strings.Contains(quote, raw)
-	}
-	return supported
 }
 
 func noEvidence() error {
@@ -377,7 +339,7 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		if err != nil {
 			return p, err
 		}
-		if cite != nil && normalizedName(v.ExternalValue) != "" && normalizedName(v.ExternalValue) != normalizedName(v.Before) && strings.Contains(normalizedName(cite.Quote), normalizedName(v.After)) {
+		if cite != nil && normalizedName(v.ExternalValue) != "" && normalizedName(v.ExternalValue) != normalizedName(v.Before) && ContainsBounded(quotedNameKey(cite.Quote), quotedNameKey(v.After)) {
 			p.Method = "web_name"
 			p.Citation = cite
 			return p, nil
@@ -473,61 +435,6 @@ func nameMajority(ctx context.Context, q operations.Queryer, v VerificationCandi
 		}
 	}
 	return nil, nil
-}
-
-func libraryArtistEvidence(ctx context.Context, q operations.Queryer, v VerificationCandidate) (*LibrarySupport, error) {
-	var a, b string
-	err := q.QueryRowContext(ctx, `SELECT a.track_id,b.track_id
- FROM artist_effective_credits a JOIN tracks ta ON ta.id=a.track_id JOIN media ma ON ma.id=ta.medium_id
- JOIN artist_effective_credits b ON b.role=a.role AND b.position=a.position AND b.track_id<>a.track_id
- JOIN tracks tb ON tb.id=b.track_id JOIN media mb ON mb.id=tb.medium_id AND mb.release_id=ma.release_id
- JOIN artist_credits ca ON ca.id=a.credit_id JOIN artist_credits cb ON cb.id=b.credit_id
- WHERE a.role='track_artist' AND a.artist_id=$1 AND b.artist_id=$2 AND ca.layer<>'auto' AND cb.layer<>'auto'
- ORDER BY a.track_id,b.track_id LIMIT 1`, v.ArtistA, v.ArtistB).Scan(&a, &b)
-	if err == nil {
-		return &LibrarySupport{Basis: "track_credit_position", Matches: 1, Total: 1, Items: []string{a, b}}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	rows, err := q.QueryContext(ctx, `SELECT DISTINCT c.artist_id,r.id,r.title,
- (SELECT count(*) FROM tracks t JOIN media m ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present')
- FROM artist_effective_credits c JOIN artist_credits ac ON ac.id=c.credit_id JOIN release_effective r ON r.id=c.release_id
- WHERE c.artist_id IN ($1,$2) AND ac.layer<>'auto' AND NOT EXISTS(SELECT FROM catalog_field_layers a WHERE a.track_id IS NULL AND a.shown AND a.layer IN ('model','external') AND a.release_id=r.id AND a.field='title')
- ORDER BY c.artist_id,r.id`, v.ArtistA, v.ArtistB)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	type album struct {
-		title string
-		count int
-	}
-	first := min(v.ArtistA, v.ArtistB)
-	seen := map[album][]string{}
-	for rows.Next() {
-		var artist, id, title string
-		var n int
-		if err := rows.Scan(&artist, &id, &title, &n); err != nil {
-			return nil, err
-		}
-		k := album{normalizedName(title), n}
-		if k.title == "" || k.count == 0 {
-			continue
-		}
-		if artist == first {
-			if len(seen[k]) < 2 {
-				seen[k] = append(seen[k], id)
-			}
-			continue
-		}
-		for _, other := range seen[k] {
-			if other != id {
-				return &LibrarySupport{Basis: "album_title_and_count", Matches: 1, Total: 1, Items: []string{other, id}}, nil
-			}
-		}
-	}
-	return nil, rows.Err()
 }
 
 type verificationWrite struct {

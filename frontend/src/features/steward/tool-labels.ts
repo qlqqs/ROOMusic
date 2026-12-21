@@ -400,6 +400,7 @@ const toolLabels: Readonly<Record<string, ToolLabel>> = {
   set_backup_retention: { get label() { return t().tlSetBackupRetention; }, icon: Wrench, result: done("doneSaved"), writes: true },
   list_library_roots: { get label() { return t().tlListLibraryRoots; }, icon: Library },
   get_scan_schedule: { get label() { return t().tlGetScanSchedule; }, icon: ScanLine },
+  // add_library_root、add_root_exclusion 已从管家工具里删除（改用需确认的接口工具），名称留着显示旧对话里的调用。
   add_library_root: { get label() { return t().tlAddLibraryRoot; }, icon: Library, result: done("doneAdded"), writes: true },
   set_library_root_enabled: { get label() { return t().tlSetLibraryRootEnabled; }, icon: Library, result: done("doneChanged"), writes: true },
   add_root_exclusion: { get label() { return t().tlAddRootExclusion; }, icon: EyeOff, result: done("doneAdded"), writes: true },

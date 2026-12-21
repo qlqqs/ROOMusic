@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { Profiler, useSyncExternalStore, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import signalEvent from "../../../../../backend/internal/app/testdata/api-samples/playback-zones/events/zone-signal.json";
 import { albumGroup, releaseDetailOf } from "../../../test/catalog-data";
@@ -27,6 +27,7 @@ import { PlaybackSettingsForm } from "./playback-settings-form";
 import { PlaybackSettingsDevice } from "./settings-device-target";
 import { decodeTrackAnalysis, decodeTrackLyrics } from "../api/decoders";
 import { sampleBody } from "../../../test/api-samples";
+import { installIntersectionObserver } from "../../../test/intersection-observer";
 
 const fullscreenState = vi.hoisted(() => ({ open: false, listeners: new Set<() => void>() }));
 const analysisState = vi.hoisted(() => ({ value: null as unknown }));
@@ -329,6 +330,79 @@ describe("播放栏、全屏、队列与信号路径", () => {
     expect(screen.getAllByRole("slider", { name: "播放进度" }).length).toBeGreaterThan(0);
   });
 
+  describe("进度条定位", () => {
+    const seeks = () => server.commands.filter((command) => command.command === "seek");
+    async function seekSlider() {
+      act(() => { engine.playTracks([playerTrack("1", { durationSeconds: 120 })]); });
+      await sounding();
+      view(<WaveformSeek />);
+      return screen.getByRole<HTMLInputElement>("slider", { name: "播放进度" });
+    }
+
+    it("步长 1 秒；拖动时只移动滑块与时间，不发命令，在页面任何位置松手只定位一次", async () => {
+      const range = await seekSlider();
+      expect(range.step).toBe("1");
+      fireEvent.pointerDown(range);
+      for (const value of ["30", "40", "50"]) fireEvent.change(range, { target: { value } });
+      expect(range.value).toBe("50");
+      expect(screen.getByText("0:50 / 2:00")).toBeTruthy();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(0);
+      act(() => { window.dispatchEvent(new Event("pointerup")); });
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 50 }]));
+      // 松手后的单击仍然直接定位。
+      fireEvent.change(range, { target: { value: "70" } });
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 50 }, { command: "seek", position_seconds: 70 }]));
+    });
+
+    it("指针被取消（pointercancel）也按预览位置定位一次", async () => {
+      const range = await seekSlider();
+      fireEvent.pointerDown(range);
+      fireEvent.change(range, { target: { value: "15" } });
+      fireEvent.change(range, { target: { value: "25" } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(0);
+      act(() => { window.dispatchEvent(new Event("pointercancel")); });
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 25 }]));
+      act(() => { window.dispatchEvent(new Event("pointerup")); });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(1);
+    });
+
+    it("方向键每下跳 5 秒、按住连跳只预览，松开时定位一次；向左同理", async () => {
+      const range = await seekSlider();
+      fireEvent.keyDown(range, { key: "ArrowRight" });
+      fireEvent.keyDown(range, { key: "ArrowRight", repeat: true });
+      fireEvent.keyDown(range, { key: "ArrowUp", repeat: true });
+      expect(range.value).toBe("15");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(0);
+      fireEvent.keyUp(range, { key: "ArrowUp" });
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 15 }]));
+      await waitFor(() => expect(engine.getProgress().positionSeconds).toBe(15));
+
+      fireEvent.keyDown(range, { key: "ArrowLeft" });
+      fireEvent.keyDown(range, { key: "ArrowDown", repeat: true });
+      expect(range.value).toBe("5");
+      fireEvent.keyUp(range, { key: "ArrowDown" });
+      await waitFor(() => expect(seeks().at(-1)).toEqual({ command: "seek", position_seconds: 5 }));
+      expect(seeks()).toHaveLength(2);
+    });
+
+    it("Home、End 等其余改值立即定位，不等松键", async () => {
+      const range = await seekSlider();
+      fireEvent.keyDown(range, { key: "End" });
+      fireEvent.change(range, { target: { value: "120" } });
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 120 }]));
+      fireEvent.keyDown(range, { key: "Home" });
+      fireEvent.change(range, { target: { value: "0" } });
+      await waitFor(() => expect(seeks().at(-1)).toEqual({ command: "seek", position_seconds: 0 }));
+      fireEvent.keyUp(range, { key: "Home" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(2);
+    });
+  });
+
   it("播放设置分段选择发给播放区", async () => {
     const user = userEvent.setup();
     await waitFor(() => expect(engine.getSnapshot().zone).not.toBeNull());
@@ -372,7 +446,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     view(<PlaybackSettingsForm />);
     // 增益是 Headroom 的从属项：Headroom 关着时整行不出现。
     expect(screen.queryByRole("slider", { name: "增益" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Headroom" }));
+    await user.click(screen.getByRole("switch", { name: "电平余量" }));
     await waitFor(() => expect(engine.getSnapshot().settings.headroom.enabled).toBe(true));
     expect(server.commands).toEqual([
       { command: "set_settings", settings: { headroom: { enabled: true, db: -3, clip_indicator: false } } },
@@ -501,7 +575,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const dialog = await screen.findByRole("dialog", { name: "信号路径：增强，削波" });
     expect(within(dialog).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
       "来源WAV 48 kHz 16 bit",
-      "Headroom−3.1 dB",
+      "电平余量−3.1 dB",
       "抖动TPDF 16 bit",
       "编码WAV 48 kHz 16 bit",
       "输出测试设备",
@@ -560,6 +634,75 @@ describe("播放栏、全屏、队列与信号路径", () => {
     await userEvent.click(await screen.findByRole("button", { name: "暂停" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "播放" })).toBeTruthy());
     expect(server.commands.at(-1)).toEqual({ command: "pause" });
+  });
+
+  describe("长队列分段渲染", () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+    const many = (count: number) => Array.from({ length: count }, (_, index) => playerTrack(String(index + 1), { artworkId: `art-${index + 1}` }));
+    const upNextRows = () => within(screen.getByRole("region", { name: "接下来" })).queryAllByRole("listitem");
+
+    it("“接下来”超过 100 条时只渲染一段；滚到底自动接下一段，直到全部显示；封面都懒加载", async () => {
+      const observer = installIntersectionObserver();
+      await enqueue(many(250));
+      view(<PlayerQueue headingId="queue-heading" onClose={() => undefined} />);
+      const nowPlaying = screen.getByRole("region", { name: "正在播放" });
+      expect(within(nowPlaying).getByText("曲目 1")).toBeTruthy();
+      expect(upNextRows()).toHaveLength(100);
+      expect(document.querySelectorAll("li[data-entry-id]")).toHaveLength(101);
+      const images = Array.from(document.querySelectorAll("img"));
+      expect(images).toHaveLength(101);
+      expect(images.every((image) => image.getAttribute("loading") === "lazy")).toBe(true);
+      expect(upNextRows().at(-1)?.textContent).toContain("曲目 101");
+
+      let more = screen.getByRole("button", { name: "再显示 100 首" });
+      expect(observer.observed()).toEqual([more]);
+      act(() => observer.intersect(more));
+      await waitFor(() => expect(upNextRows()).toHaveLength(200));
+      more = screen.getByRole("button", { name: "再显示 49 首" });
+      // 键盘与读屏用户也能按。
+      fireEvent.click(more);
+      await waitFor(() => expect(upNextRows()).toHaveLength(249));
+      expect(upNextRows().at(-1)?.textContent).toContain("曲目 250");
+      expect(screen.queryByRole("button", { name: /^再显示/ })).toBeNull();
+      expect(observer.observed()).toEqual([]);
+    });
+
+    it("“已播放”展开后先显示紧挨正在播放的 100 条，按按钮一段一段往前接", async () => {
+      installIntersectionObserver();
+      await enqueue(many(250));
+      const target = engine.getSnapshot().queue.entries[229];
+      if (target === undefined) throw new Error("队列缺少第 230 条");
+      act(() => { engine.playEntry(target.entryId); });
+      await waitFor(() => expect(engine.getSnapshot().current?.entryId).toBe(target.entryId));
+      view(<PlayerQueue headingId="queue-heading" onClose={() => undefined} />);
+      expect(upNextRows()).toHaveLength(20);
+      const toggle = screen.getByRole("button", { name: "已播放 229 首" });
+      expect(document.querySelectorAll("li[data-dimmed]")).toHaveLength(0);
+      fireEvent.click(toggle);
+      const played = () => Array.from(document.querySelectorAll("li[data-dimmed]"));
+      expect(played()).toHaveLength(100);
+      expect(played()[0]?.textContent).toContain("曲目 130");
+      expect(played().at(-1)?.textContent).toContain("曲目 229");
+      fireEvent.click(screen.getByRole("button", { name: "再显示更早的 100 首" }));
+      expect(played()).toHaveLength(200);
+      expect(played()[0]?.textContent).toContain("曲目 30");
+      fireEvent.click(screen.getByRole("button", { name: "再显示更早的 29 首" }));
+      expect(played()).toHaveLength(229);
+      expect(played()[0]?.textContent).toContain("曲目 1");
+      expect(screen.queryByRole("button", { name: /^再显示更早/ })).toBeNull();
+    });
+
+    it("队列以外的变化（音量）不重绘队列抽屉", async () => {
+      await enqueue([playerTrack("1"), playerTrack("2")]);
+      const commits = vi.fn();
+      view(<Profiler id="queue" onRender={commits}><PlayerQueue headingId="queue-heading" onClose={() => undefined} /></Profiler>);
+      await waitFor(() => expect(commits).toHaveBeenCalled());
+      commits.mockClear();
+      act(() => { engine.setVolume(0.3); });
+      expect(engine.getSnapshot().volume).toBe(0.3);
+      act(() => { engine.setMuted(true); });
+      expect(commits).not.toHaveBeenCalled();
+    });
   });
 
   it("失败的曲目在队列里写明原因", async () => {

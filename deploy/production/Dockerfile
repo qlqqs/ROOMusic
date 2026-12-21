@@ -47,11 +47,6 @@ RUN --mount=type=secret,id=acoustid_client --mount=type=secret,id=fanarttv_proje
     -ldflags="-s -w -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.version=${ROOMUSIC_VERSION} -X github.com/qlqq/roomusic/backend/internal/platform/buildinfo.commit=${ROOMUSIC_COMMIT}${acoustid_ldflags}${fanarttv_ldflags}${lastfm_ldflags}" \
     -o /out/roomusic ./cmd/roomusic
 
-FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS caps
-RUN apk add --no-cache libcap-utils
-COPY --from=build /out/roomusic /app/roomusic
-RUN setcap cap_net_bind_service=+p /app/roomusic
-
 FROM mwader/static-ffmpeg@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c AS ffmpeg
 
 # 上游 x86_64 包是静态构建；arm64 包链接 glibc 2.28 以上（libc、libm、libstdc++、libgcc，FFmpeg 已静态链入），
@@ -119,10 +114,10 @@ RUN set -eu; \
     chmod -R u=rwX,go=rX "$dir"
 
 FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
-# 与 compose.external-db.yaml 固定的 postgres:18.1-alpine3.23@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29 同主版本和运行身份，避免继承其 VOLUME。
+# 与 compose.external-db.yaml 固定的 postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5 同主版本和运行身份，避免继承其 VOLUME。
 ENV PATH="/usr/libexec/postgresql18:${PATH}"
-RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgresql18-contrib su-exec \
- && command -v initdb && command -v postgres && command -v su-exec \
+RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgresql18-contrib setpriv \
+ && command -v initdb && command -v postgres && command -v setpriv \
  && postgres --version | grep -q '^postgres (PostgreSQL) 18\.' \
  && pg_dump --version | grep -q '^pg_dump (PostgreSQL) 18\.' \
  && test "$(id -u postgres)" = 70 && test "$(id -g postgres)" = 70 \
@@ -130,9 +125,7 @@ RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgres
  && mkdir -p /app/postgres /data /backups && chown roomusic:roomusic /data /backups && chmod 0700 /backups
 COPY --chmod=0755 deploy/production/entrypoint /app/entrypoint
 COPY --chmod=0444 deploy/production/postgres/pg_hba.conf /app/postgres/pg_hba.conf
-COPY --from=caps /app/roomusic /app/roomusic
-RUN --mount=type=bind,from=caps,source=/,target=/caps \
-    PATH=/caps/usr/sbin:/caps/sbin:/caps/usr/bin:/caps/bin LD_LIBRARY_PATH=/caps/lib:/caps/usr/lib getcap /app/roomusic | grep -Fx '/app/roomusic cap_net_bind_service=p'
+COPY --from=build /out/roomusic /app/roomusic
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=fpcalc /out/ /
 # 在运行镜像里按应用的调用方式（s16le 管道）算一次合成正弦波的指纹。

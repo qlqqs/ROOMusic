@@ -43,7 +43,7 @@
       "device_id": "00000000-0000-4000-8000-000000000005",
       "event": {
         "kind": "failures_stopped",
-        "seq": 45
+        "seq": 48
       },
       "failures": [
         {
@@ -82,7 +82,7 @@
       },
       "queue_length": 5,
       "queue_revision": 10,
-      "revision": 45,
+      "revision": 48,
       "settings": {
         "autoplay": true,
         "convolution": {

@@ -82,7 +82,7 @@ func (s *Service) commandFromOutputLocked(ctx context.Context, out *outputSessio
 	result, err := s.commandLocked(ctx, userID, z, Command{Command: command})
 	if err == nil && result.Zone.Revision != before {
 		z.event = &ZoneEvent{Kind: command, Seq: result.Zone.Revision, Source: "device"}
-		result.Zone.Event = cloneZoneEvent(z.event)
+		result.Zone.Event = cloneValue(z.event)
 		s.publishZone(userID, result.Zone)
 	}
 	return result, err

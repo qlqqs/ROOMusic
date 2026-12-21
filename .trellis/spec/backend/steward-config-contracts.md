@@ -23,7 +23,7 @@
 - 新工具入口：`diagnostics/stewardtools.StewardTools(service)`、`backup/stewardtools.StewardTools(service,db,logger)`、
   `identity/stewardtools.StewardTools(db,logger)`、`playback/stewardtools.StewardTools(service,catalogStore,progress)`、
   `dspsettings/stewardtools.StewardTools(service,zonesService,logger)`。
-- 已有工具包新增 `library/stewardtools.ConfigTools(service,reservedPaths,logger)` 和
+- 已有工具包新增 `library/stewardtools.ConfigTools(service,logger)` 和
   `zones/stewardtools.SettingsTools(service,logger)`，不重复已有扫描/播放工具。
 - `cmd/roomusic/main.go` 将日志环的输出 writer 交给 JSON Handler，再叠加采集同一环的 Handler；调用 `app.Open` 前在该环上启用持久日志。
   `app.WithDiagnostics(logs,startedAt)` 将同一环传入应用。`app.New` 在分析工作者与进度服务装配后注册管家。
@@ -61,9 +61,7 @@
 | `set_backup_retention` | shared / 管理员 | `keep_days,keep_count`（整数或 null） | `retention{keep_days,keep_count},deleted,failed` |
 | `list_library_roots` | read / 管理员 | `{}` | `items[{id,name,path,status,revision,created_at,updated_at,excluded_paths[]}]` |
 | `get_scan_schedule` | read / 管理员 | `{}` | `enabled,hour` |
-| `add_library_root` | shared / 管理员 | `path` | `id,name,status,revision` |
 | `set_library_root_enabled` | shared / 管理员 | `root_id,expected_revision,enabled` | `id,path,status,revision` |
-| `add_root_exclusion` | shared / 管理员 | `root_id,path`（子目录绝对路径） | 同目录列表的单个条目 |
 | `remove_root_exclusion` | shared / 管理员 | `root_id,path`（已有相对路径） | 同目录列表的单个条目 |
 | `start_scan` | shared / 管理员 | `mode?` | `scan,started` |
 | `cancel_scan` | shared / 管理员 | `scan_id` | `scan,requested` |
@@ -104,17 +102,18 @@
   保存固定调用原 `SaveRetention(...,false,actorID)`；服务在同一临界区内重算，若返回 ConfirmationRequired，
   工具返回 `retention_would_delete_backups`，不写规则、不删除文件；正常保存 deleted/failed 均为 0。所有模式和 MCP 一致。
   原始规则损坏时预览 before=null；保存仍可修复规则，复用现有服务行为。
-- 目录响应的 name/path 只含目录名，excluded_paths 只含根内相对路径。输入 path 长度 1–4096，
-  添加目录在 Preview 与 Execute 都调用 `library.ValidatePath`，不回显 OS 错误，且拒绝文件系统根 `/`；
-  预览显示目录末两级，顶层目录仅显示名称。排除真实校验继续由原服务负责。
+- 目录响应的 name/path 只含目录名，excluded_paths 只含根内相对路径。输入 path 长度 1–4096。
+- 添加目录与添加排除没有专用工具（2026-12-20 删除 `add_library_root`、`add_root_exclusion`）：路径由模型填写、在 `operator` 模式和 MCP 读写令牌下免确认且不可撤销，
+  会让模型自己决定服务器扫描哪个目录。管家只能用接口工具 `api_add_library_root`、`api_add_root_exclusion`：
+  标为 sensitive，路径是用户确认时自己填写的 user field，每次都要本人确认。
   revision 为 1–9007199254740990。停用/恢复保持原状态与版本冲突语义，不添加幂等空操作。
 - mode 默认 incremental，可选 full；trigger 固定 manual。scan 复用既有 `presentScan`，root_progress 不含名称或路径。
   started=false 表示已有活动扫描，requested 表示仍在运行且已提交取消意图。
 - hour 为 0–23，使用实例已有扫描时区（与备份调度时区一致）；成员停用仍保护最后管理员并撤销登录会话。
 - set_member_disabled 与 revoke_member_sessions 的 Preview/Execute 都先拒绝调用者本人，错误为 `self_target_not_allowed`，不影响原 HTTP 成员管理语义。
-- 音频 `format={source_kind,codec,mime_type?}`；只有 Prepare 核对通过才带 mime_type。
-  `source_check=verified|not_directly_playable|root_disabled|source_changed|source_unavailable`，
-  后四者保留已存事实；不把 CUE/ALAC 等非直出格式当作未知曲目。Prepare 打开的句柄立即关闭。
+- 音频 `format={source_kind,codec}`。来源核对走播放区同一入口 `playback.Service.OpenForRender`，
+  `source_check=verified|unsupported_format|root_disabled|source_changed|source_unavailable`（取 `RenderError.FailureReason()`），
+  后四者保留已存事实；不把渲染器暂不支持的格式当作未知曲目。打开的句柄立即关闭（2026-12-20 旧直出入口 Prepare 删除后改用）。
 - 音频 analysis 为 null 或 `{integrated_lufs,true_peak_dbtp,sample_peak_dbfs,loudness_range_lu,track_gain_db,duration_ms,leading_silence_ms,trailing_silence_ms}`；
   album 为 null 或 `{release_id,gain_db,peak_dbtp}`。不输出 waveform、源路径、ETag、文件句柄或流地址。
 - `get_analysis_progress` 复用 `playback.AnalysisProgressProvider.LoadProgress`。声音分析可用时，顶层要求响度及当前模型、当前标签版本的声音结果均完成。两项均已结束且至少一项为当前不可重试的失败才计失败。`sonic.state=unavailable` 时顶层按响度单项统计。`sonic` 描述声音分析单项进度，详见[音频分析进度合同](./audio-analysis-contracts.md#6-接口)。
@@ -204,7 +203,7 @@ C9 在 2026-11-16 通过 build、限定包 vet 和 tool/runtime 的无数据库�
 ### 与设计的细化及未做项
 
 - 工具清单、范围、身份与 design.md 一致。design.md 将分区设置标为 C5 已有，但现有代码没有登记这两个工具，因此本次补齐。
-- get_track_audio 的 Prepare 仅覆盖旧直出格式；非直出、停用或来源变动时保留已存音频事实并给 source_check，避免丢失 CUE/ALAC 等格式的信息。
+- get_track_audio 起初用旧直出入口 Prepare 核对；2026-12-20 旧接口删除后改用 OpenForRender。不可渲染、停用或来源变动时保留已存音频事实并给 source_check。
 - PreviewRetention 先拒绝会删除的方案；SaveRetention(confirm=false) 在锁内重算并拒绝，避免预览与执行之间的清单变化绕过 D2。
 - 动作说明同时放入 changes，适配 C6 对外字段；原工具 Preview.Summary 本身没有进入卡片字段。
 - 依赖规则登记、新工具测试、日志并发/脱敏测试、数据库/HTTP/MCP 集成与前端标签交给测试代理和主代理；本轮没有执行。

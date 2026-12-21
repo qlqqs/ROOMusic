@@ -202,7 +202,7 @@
 
 待处理页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",source,external_id}`。MusicBrainz 接受发行编号或地址；插件接受该来源的专辑编号。预览返回 `target,edition,level,changes`，MusicBrainz 带 `matched_mbid`，插件带 `source,external_id`。`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`。MusicBrainz 同时保存其发行组编号。撤销拥有该对应的操作后恢复先前的冲突或未匹配结论。
 
-管理员可在聊天或 MCP 中用 `match_release_external` 选定候选。MusicBrainz 输入为 `{release_id,entity,mbid}`，`source` 缺省或为 `musicbrainz`。插件输入为 `{release_id,entity:"release",source:"plugin:<id>",external_id}`，读取曲表后按碟号与曲序写入能对位的曲目，不核对整张结构。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行重新取详情，使用与人工选候选相同的发行锁，同时绑定文件摘要、发行证据摘要、工作状态及代次。
+管理员可在聊天或 MCP 中用 `match_release_external` 选定候选。MusicBrainz 输入为 `{release_id,entity,mbid}`，`source` 缺省或为 `musicbrainz`。插件输入为 `{release_id,entity:"release",source:"plugin:<id>",external_id}`，读取曲表后按碟号与曲序写入能对位的曲目，不核对整张结构。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行在事务外重新取详情，请求前记下工作状态代次、状态与在库文件摘要；进入与人工选候选相同的发行锁后先与之核对，不符即返回 `item_stale`（先于 `already_matched` 等按当前证据的判断），再绑定文件摘要、发行证据摘要、工作状态及代次。
 
 | 条件 | 拒绝码与处置 |
 | --- | --- |
@@ -473,15 +473,17 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | --- | --- | --- |
 | 配置或模型能力拒绝 | `configuration` | 暂停到配置修改或手动探测成功 |
 | 上游余额或账户额度用尽 | `provider_quota` | 暂停，每小时最多一次小探测 |
-| 临时 429、5xx、超时或断流 | `temporary` | 单步短重试后按 5 秒起倍增，`Retry-After` 较长时可超过 180 秒 |
+| 临时 429、5xx、超时或断流 | `temporary` | 单步短重试（`provider.BackgroundRetry`：最多五次、十秒内发起）后按 5 秒起倍增，最长 180 秒，`Retry-After` 较长时按它 |
 | 回复为空 | `empty_replies` | 单项按 5、10 秒重试，三次后记 `no_result`，十项连续空答暂停 |
-| 请求被拒或 JSON 字段无效 | 无独立 `pause_kind`，被拒单项搁置，十项相同拒绝后为 `configuration` | 整批 HTTP 400 拆成单项，单项记搁置原因 |
+| 请求被拒或 JSON 字段无效 | 无独立 `pause_kind`，被拒单项搁置，十项相同拒绝后为 `configuration` | 整批 HTTP 400 拆成单项，单项记搁置原因；修正范围整批被拒都拆成单项 |
 
 模型段还返回 `configured`、`reason_detail`、`retry_at`、`can_retry`、`context_hint`、`unavailable_reason`、`model`、`today`、`daily_token_limit` 和 `items`。`unavailable_reason` 包括 `not_configured`、`key_needs_reentry`、`tool_unsupported`、`tool_unsupported_override`、`enabler_unavailable`、`source_disabled`、`configuration`、`provider_quota`、`empty_replies` 和 `provider_error`，其中 `configuration`、`provider_quota`、`empty_replies` 是模型暂停时带出的暂停类别。暂停类别 `temporary` 对外写成 `provider_error`，达到日上限时 `pause_kind` 为 `daily_limit`。整理和手动艺人联网共用 `curation_model_usage` 的服务器本地日账。主模型、模型摘要和艺人联网都计入，管家普通对话不计入。`model_concurrency` 默认 4，允许 1–16。调低并发时在途项继续，运行数降到上限以下才补位。
 
-调度顺序为本地辅助、收尾核对、模型修正，其中手动艺人联网项优先于其他项。会话批次最多领取五个到期项，修正文本批次最多八个范围。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。`max_output_tokens`（0185，单次最多回复）可空，空为不限，允许 1–10¹²；修正、判断、诊断和试填的每次请求最大输出取它与日余量、本项余量（各减去估算输入）中的最小者，都没有时由模型决定。本地模型发送与回复之和要在服务加载的上下文以内，界面用 `context_hint` 提示。实际单次上限 `curation.EffectiveRequestBudget(设置, 窗口, 回复上限)`：窗口取开启者端点探测结果里整理模型的 `context_length`（`BackgroundContextWindow`，协议不符或没有为 0），为 0 时就是设置值；否则取设置值与“窗口 − 回复额度”中较小者，回复额度为 `max_output_tokens`，未设时 `min(8192, max(1, 窗口/8))`，回复额度占满窗口时为 0。分批、裁剪候选、停为内容过长和后台诊断都按这个值；停项原因写实际上限。`StopLongInputs` 带快照（设置、窗口、回复上限、模型覆盖值），事务内设置变了或重取的窗口变了就放弃本次停项，下一轮按新上限重判。日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。修正文本批次估算超限（`request_budget`）、上游以超长拒收（`content_too_long`，按 `request_budget` 处理，不暂停模型）、回复截断（`output_limit`）或格式不对时对半拆批，单个范围仍失败则只搁置该范围。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
+调度顺序为本地辅助、收尾核对、模型修正，其中手动艺人联网项优先于其他项。会话批次最多领取五个到期项，修正文本批次最多八个范围。完整请求输入按 JSON 估算，`max_request_tokens` 只计输入，默认 272000，允许 1–10¹²。`max_output_tokens`（0185，单次最多回复）可空，空为不限，允许 1–10¹²；修正、判断、诊断和试填的每次请求最大输出取它与日余量、本项余量（各减去估算输入）中的最小者，都没有时由模型决定。有日上限时，调度器发修正或会话请求前按“输入加此前未记账的用量加回复上限”预留日余量：可用余量为日上限减已记账用量减其他在途预留，按尚未预留的并发槽位（`model_concurrency` 减在途预留数，至少为 1）均分；返回后按上游报告记账并释放预留。预留只在进程内（整理和手动艺人联网都由本进程调度器发出），不落库。余量不足而有其他在途预留时，本项放回、不延到次日，调度器等在途请求结算后再领取；没有在途预留时按日额度不足处理。本地模型发送与回复之和要在服务加载的上下文以内，界面用 `context_hint` 提示。实际单次上限 `curation.EffectiveRequestBudget(设置, 窗口, 回复上限)`：窗口取开启者端点探测结果里整理模型的 `context_length`（`BackgroundContextWindow`，协议不符或没有为 0），为 0 时就是设置值；否则取设置值与“窗口 − 回复额度”中较小者，回复额度为 `max_output_tokens`，未设时 `min(8192, max(1, 窗口/8))`，回复额度占满窗口时为 0。分批、裁剪候选、停为内容过长和后台诊断都按这个值；停项原因写实际上限。`StopLongInputs` 带快照（设置、窗口、回复上限、模型覆盖值），事务内设置变了或重取的窗口变了就放弃本次停项，下一轮按新上限重判。日余量容不下输入时将未完成项延至次日，本项余量不足时按本项限额收尾。回复上限由日余量压低（比 `max_output_tokens` 小或未设）且上游报告的回复用量写满这个上限时，回复截断按日额度不足处理，修正范围延至次日，不记 `output_limit`；上游没报回复用量时，只有配置了更大的 `max_output_tokens` 才按日额度不足处理。其余截断（配置的 `max_output_tokens`，或回复没写满日余量上限、由上游自身上限截断）记 `output_limit`。调高或取消日上限时，因额度延到次日零点的待定项和修正范围立即可以领取。试填按同一输入估算拆批。放不下的项留到下一批，单项继续超限则逐步保留最多三个候选并搁置为内容过长。修正文本批次估算超限（`request_budget`）、上游以超长拒收（`content_too_long`，按 `request_budget` 处理，不暂停模型）、回复截断（`output_limit`）或格式不对时对半拆批，单个范围仍失败则只搁置该范围。模型请求前检查日额度，每次实际使用按上游报告记账，艺人联网每位最多 10 次工具调用和 50000 token。
 
-请求成功决定或明确的 `undetermined` 才增加项级回答次数。失败、来源等待和缓存命中不增加次数。空返回只累计空答次数，5 秒、10 秒后重试，第三次结案为模型没有结果，不写成 `unmatched`。连续十个不同项被同一拒绝或空答时暂停当前模型段。连续空答的暂停说明为“模型没有按要求的格式提交结果”。模型批次 400 错误先拆成单项发送，单项仍被拒才按安全原因搁置。日额度达到上限时保留项和计数，进入下一日或提高额度后继续。
+请求成功决定或明确的 `undetermined` 才增加项级回答次数。失败、来源等待和缓存命中不增加次数。空返回只累计空答次数，5 秒、10 秒后重试，第三次结案为模型没有结果，不写成 `unmatched`。连续十个不同项被同一拒绝或空答时暂停当前模型段。“同一拒绝”指 HTTP 状态和错误码相同；错误码缺失或为 `error`、`invalid_request_error` 时比较去掉请求编号的上游原文（`curation.RejectionKey`）。连续空答的暂停说明为“模型没有按要求的格式提交结果”。模型批次 400 错误先拆成单项发送，单项仍被拒才按安全原因搁置。待定项的连续计数在 `curation_model_state.streak_key/streak_items`；修正范围的计数在调度器进程内，换了拒绝或有范围成功写入时清零，重启后重新计。
+
+临时错误重试用尽后，会话路径的调度器另有进程内冷却：没有 `Retry-After` 时从 5 秒起翻倍，最长 3 分钟（ADR 0009 第 6.1 节），同一冷却期内的失败只延后恢复时刻，有项成功完成后下一轮从 5 秒起。管理员手动重试（`POST admin/curation/model/retry`）在探测前清除这段冷却。日额度达到上限时保留项和计数，进入下一日或提高额度后继续。
 
 调度器按本次会话中工具的失败码 `item_stale` 与输入 `item_id` 识别过期提交，只处置仍归本会话领取的项。本地辅助项重建目录证据。该项跳过空答和连续失败统计，同批实际漏答的项继续计数。匹配规则版本变化时，本地辅助与收尾核对的 `no_result` 搁置项按新版本重开一次，清空空答次数并保存版本。
 
@@ -509,11 +511,11 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 `backend/internal/curation/fill_verify.go` 的 `CheckFillFields(item FillItem, fields []FillField) []FillCheck` 要求逐字引文位于指定文件的标签、音频或 CUE 路径段或指定目录的路径段中。专辑名、曲名和署名按完整来源及引文重建。真实标签只允许删除式清理，同一出处片段不能同时填专辑名和艺人。
 
-- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment`、目录路径段 `directory_id + segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。厂牌、目录号、条码、地区、介质、版本、类型、流派和四位年份须是引文中的连续片段，比较按 `GenreKey` 折叠，真实标签也按片段核对。条码去空格和连字符后须为 8–14 位数字。介质按第 2.3 节的分词规则核对 web、cd、vinyl、sacd、dvd、bluray、cassette 家族。提示词与核对器共用 `FillNoiseWords`。
+- 引文从标签、音频路径段 `segment`、CUE 路径段 `cue_segment`、目录路径段 `directory_id + segment` 或旧编码读法 `encoding + tag` 取得，段号从零开始。括注包括半角、全角圆括号、方括号、【】和花括号。厂牌、目录号、条码、地区、介质、版本、类型、流派和四位年份须是引文中的连续片段，比较按 `GenreKey` 折叠，真实标签也按片段核对。片段须落在词边界上：命中段首尾是字母或数字时，相邻字符不能也是字母或数字，中日韩文字处不要求边界，所以 `US` 不能由 `Music`、`1999` 不能由 `VICL-61999` 通过。边界规则只在 `curation.BoundedIndex` 定义，核对证据的片段匹配都用它：本条的引文与真实标签、别名括注前的姓名、本地文字修正、名字纠正的网页引文（`web_name`，标点改作分隔后比较）、介绍出处页、管家艺人出处页，以及修正版本线索的本地出现核对。识别里比较外部发行标题与版本词属于选版打分，不走这条规则。条码去空格和连字符后须为 8–14 位数字。介质按第 2.3 节的分词规则核对 web、cd、vinyl、sacd、dvd、bluray、cassette 家族。提示词与核对器共用 `FillNoiseWords`。
 - 普通字段的文件出处格式有效、所引标签或路径段找不到引文时，在同一 `file_id` 的 CUE 路径和音频路径中逐段查找引文原文。只有一个路径段命中时，将出处改为该段的 `cue_segment` 或 `segment`，按该段核对引文、值和真实标签。没有命中或多段命中时仍记 `quote_not_found`。越界段号仍记 `unknown_path_segment`。
 - 专辑名和曲名共用第 5.5 节的标题清理规则。年份可取日期开头的四位年。
 - 署名按扫描层实际存储的艺人集合比较。同一标签值内的多行拆分须按序定位并重建连接符。同一文件、同一标签有多条值时，行数须等于值数，每行按原顺序引用一整条；按模型顺序保存姓名，值间连接词为空串，显示时用 ` / ` 分隔。可以去掉同一人的括注别名，在同一艺人格内以 `kind=alias` 提交。引用路径时，引文须含完整括注，括注前紧邻扫描、真实标签或同批通过的艺人名，之间可有空白；带 CV、Vo.、feat.、with 等角色标记的括注不作别名。碟号、曲号由扫描处理。曲目角色署名只接受基于原始角色标签的完整列表拆分，见第 5.5 节。
-- 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次出站的原答和用量报告。
+- 只读试填保留按范围选样、短编号还原、可选的查询线索探测、拆批以及每次调用的原答和用量报告。临时错误与修正共用短重试，一次调用内各次出站的用量合计报告。
 
 ### 5.5 模型修正层
 
@@ -523,7 +525,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 第 6 版复用同一核对器处理已存建议。旧单段原样角色署名和空答复从当前结果移除，原待核实值按整轮替换失效，被拒关注项随投影刷新移除。六位日期码和可唯一改锚的路径引文在本地复核生效。
 
-第 7 版复核先从旧答复找出缺席的格，再按目录键和格取最近一次旧操作的未撤销值。待核实项取 `review_basis`，普通字段取值与出处，流派保持行序。主署名按同操作、同目标的 `local_credit_parts.parts` 与出处逐一配对，没有拆分记录的多值按 ` / ` 配对，同目标别名随艺人格补回。角色格还须恢复该标签出现位置的 `parts/joins`。缺出处、段数不符的格跳过。重建项作为沿用项在当前文件上核对，使用 `fill-verify-v7/<目录键>` 派生操作键，补回过程不调用模型。
+第 7 版复核先从旧答复找出缺席的格，再按目录键和格取最近一次旧操作的未撤销值。带 `review_basis` 的值（含已核实的）取依据，普通字段取值与出处，流派保持行序。主署名按同操作、同目标的 `local_credit_parts.parts` 与出处逐一配对，没有拆分记录的多值按 ` / ` 配对，同目标别名随艺人格补回。角色格还须恢复该标签出现位置的 `parts/joins`。缺出处、段数不符的格跳过。重建项作为沿用项在当前文件上核对，使用 `fill-verify-v7/<目录键>` 派生操作键，补回过程不调用模型。
 
 每个目录各用一个读已提交的短事务领取，先取 `LockCatalogWrites` 再读目录证据和锁范围行；投影、重核、批量重做、取消与释放也遵守目录写锁优先的顺序，投影按 `directory_key` 升序写入有变化的目录。
 
@@ -549,9 +551,9 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 迁移 0116 扩展修正字段约束。角色拆分按当前范围的操作和源摘要取值，`local_credit_parts` 的目标为曲目，角色取原角色，`source_ref` 为曲目编号、标签键、出现次序以 `/` 连接。完成新修正、出处失效或撤销时在同一事务刷新受影响的艺人投影。按发行撤销只撤该发行，按目标、角色、段和连接词抑制同一建议。降级删除角色拆分、对应的修正值和抑制记录。既有范围通过手动重填入口采用模型拆分。
 
-新范围进入 `waiting`。调度器按运行 UUID 领取为 `in_progress`，每次运行共用一个模型批次，通过配置的模型端点提交答案。支持工具时强制调用一次 `submit_corrections`，Schema 用项内短号作属性名，出处、值、艺人行、流派行、角色拆分和同形文件放在根级 `$defs` 由本地 `$ref` 引用，所有对象只允许声明的必填键，出处编号由程序还原核对。生产修正不收名字线索。端点以 400/422 拒绝时，先按错误里的参数名降输出上限、去掉工具选择或推理强度，认不出参数名的才按不支持严格模式处理。工具按本批 Schema 提交，程序按格解码和核对。工具能力未确认或不支持时使用文本格式说明；端点返回纯文本时按原文本入口解析。一次最多八个范围，沿用整理的暂停、日额度、并发槽位、稳定性和服务商退避。首轮修正与只读试填在发送前统计整个答复 Schema 的对象属性数与属性名、字符串枚举及常量的总字符数。超过 5000 个属性或 120000 个字符时记 `request_budget`，多项对半拆批，单项仍超限记内容过长。后续消息超限则结束本轮，保留首轮核对结果并对冲突格默认 `keep`。批次回包格式错误或多项输出截断逐级拆半，单个范围输出截断（`output_limit`）不重试，直接 `shelved`；`curation.correction.usage` 日志带结果码 `code`；补答只发受影响的范围：该项输入、首轮答复和反馈，Schema 只含被拒格和同组艺人格；单项输入超过请求上限以 `request_budget` 搁置。缺行、重行、摘要不符只影响对应项。失败第一次、第二次分别延后 5、10 秒，第三次进入 `shelved`；服务商退避保留次数。修正范围均已完成或搁置时，元数据页展示原有问题，并按发行列一项 `correction_shelved`，可查看各目录的错误并重新修正。服务重启释放在途领取。范围出处变化时，已完成且有操作的范围保留结果、写入新摘要并置 `verify_version=0`，由复核用新输入核对旧答案：全部通过且没有新格子时沿用，有格子被拒或出现新曲目才回到 `waiting`；其他状态的范围直接回到 `waiting`。所有成员消失时删除。
+新范围进入 `waiting`。调度器按运行 UUID 领取为 `in_progress`，每次运行共用一个模型批次，通过配置的模型端点提交答案。支持工具时强制调用一次 `submit_corrections`，Schema 用项内短号作属性名，出处、值、艺人行、流派行、角色拆分和同形文件放在根级 `$defs` 由本地 `$ref` 引用，所有对象只允许声明的必填键，出处编号由程序还原核对。生产修正不收名字线索。端点以 400/422 拒绝时，先按错误里的参数名降输出上限、去掉工具选择或推理强度，认不出参数名的才按不支持严格模式处理。工具按本批 Schema 提交，程序按格解码和核对。工具能力未确认或不支持时使用文本格式说明；端点返回纯文本时按原文本入口解析。一次最多八个范围，沿用整理的暂停、日额度、并发槽位、稳定性和服务商退避。首轮修正与只读试填在发送前统计整个答复 Schema 的对象属性数与属性名、字符串枚举及常量的总字符数。超过 5000 个属性或 120000 个字符时记 `request_budget`，多项对半拆批，单项仍超限记内容过长。后续消息超限则结束本轮，保留首轮核对结果并对冲突格默认 `keep`。批次回包格式错误或多项输出截断逐级拆半，单个范围输出截断（`output_limit`）不重试，直接 `shelved`；整批被拒（`request_rejected`）拆成单项重发，单项仍被拒记 `request_rejected` 直接 `shelved`（全部重新修正中的已完成范围不改搁置，见重做合同），连续十个不同范围相同拒绝后模型暂停为 `configuration`（见第 5.1 节）；日额度不足（含额度压低的上限截断）先对半拆批，单项仍不足时延至次日零点；`curation.correction.usage` 日志带结果码 `code`；补答只发受影响的范围：该项输入、首轮答复和反馈，Schema 只含被拒格和同组艺人格；单项输入超过请求上限以 `request_budget` 搁置。缺行、重行、摘要不符只影响对应项。失败第一次、第二次分别延后 5、10 秒，第三次进入 `shelved`；服务商退避保留次数。修正范围均已完成或搁置时，元数据页展示原有问题，并按发行列一项 `correction_shelved`，可查看各目录的错误并重新修正。服务重启释放在途领取。范围出处变化时，已完成且有操作的范围保留结果、写入新摘要并置 `verify_version=0`，由复核用新输入核对旧答案：全部通过且没有新格子时沿用，有格子被拒或出现新曲目才回到 `waiting`；其他状态的范围直接回到 `waiting`。所有成员消失时删除。
 
-首轮及后续修正请求在 Responses 与 Chat Completions 下使用固定缓存键 `curation-correction`。Messages 下的修正请求也不标记 `system`，因为工具定义随批次变化，无法复用缓存前缀。只读试填不带键，在 Messages 下仍标记 `system`。
+首轮及后续修正请求在 Responses 与 Chat Completions 下使用固定缓存键 `curation-correction-v2`。Messages 下的修正请求也不标记 `system`，因为工具定义随批次变化，无法复用缓存前缀。只读试填不带键，在 Messages 下仍标记 `system`。
 
 每范围至多一次后续调用，格式修复与冲突追问共用消息链与日额度。两轮的系统提示词及文本格式说明相同，后续工具 Schema 按本轮需求替换。最后一条用户消息开头说明首轮已结束、本轮只提交该消息要求的部分，文本入口在此补充 JSON 格式说明。值或出处不合格时，反馈指出项号、格、错误及原值。后续 `items` 以全部待修复项号为必填键，用首轮填空结构整项重交。程序按原修复分组替换待修建议，保留其余通过行。
 
@@ -559,7 +561,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 首轮填 `无` 的格与上一轮有效修正冲突时，用编号逐格列出旧值、拆分、出处、引文和本轮占位，要求在 `decisions` 中答 `keep` 或 `scan`，并给出判断标准：上一轮的值在本轮输入里仍有逐字出处、且与 `scan` 不同答 `keep`，否则答 `scan`。格式修复反馈要求与现值相同或缺乏依据的格填 `无`。后续只提交本次需要的部分。无效、缺失或未发出的决定按 `keep`；修复成 `new` 的格采用新值。日志事件 `curation.correction.reconcile` 按范围记录 `same/changed/kept/reverted/defaulted` 和两轮合计的 `missing_cells`。两轮实际用量合计记入日账。范围的每一条结果用 `repaired` 记录该范围是否经过修复轮。最终核对未通过的行保留 `accepted=false` 和中文原因对应的核对码。若目标、字段和值能还原为该目录字段的类型，则写入修正层，结果标 `unverified=true`，产生 `model_unverified`（模型修正待核实）。写入时记录原核对依据；识别读取本地字段时跳过待核实值，继续取有效人工、已核实模型或扫描值。无法还原字段值的建议产生 `model_rejected`，无法定位字段的归到范围首个发行的 `model_output`。新建议的核对拒绝计入正确率闸门。
 
-关注项列表的类别、每版与全库的待处理及已核实计数均含 `model_unverified`。待核实条目的依据保留拒绝原因、引文与修正值编号。保留使用 `review_release_issue`，问题键为 `model_unverified:<field>` 或 `model_unverified:<track>:<field>`。核实在同一事务内按当前范围持有的值编号清除 `curation_correction_values.unverified`，更新识别队列与关注项。结果行保留当时的核对结论。取消或撤销核实时恢复对应值的待核实状态。改正使用发行或曲目字段改正，撤回使用模型修正撤回。
+关注项列表的类别、每版与全库的待处理及已核实计数均含 `model_unverified`。待核实条目的依据保留拒绝原因、引文与修正值编号。保留使用 `review_release_issue`，问题键为 `model_unverified:<field>` 或 `model_unverified:<track>:<field>`。核实在同一事务内按当前范围持有的值编号清除 `curation_correction_values.unverified`，更新识别队列与关注项。结果行保留当时的核对结论，不记核实状态；核实状态只记在值行上。范围整轮替换（模型重跑、本地复核、沿用上一轮）写入带复核依据的值时，若同一目录键、同一目标字段、同一值的最近一条未撤下值行已核实，新行继承已核实；值变了的仍按待核实写入。复核重建缺席的格时，带 `review_basis` 的值无论是否已核实都按依据带入，不再重新核对。核对行的改写在关注项刷新函数 `catalog_refresh_attention` 末尾完成（迁移 0192）：依据中修正值都已核实、且有旧核对行的待核实问题，核对行改到当前依据，管家列表仍为已核实；依据里还有待核实值时保留旧核对行，问题重新打开。“还有待核实值”从依据的值编号出发按主键查值行（同在 0192）；写成 `v.id IN (子查询)` 时规划器会对每个关注项整表扫描待核实值行，8 千发行的全库刷新约 71 秒。替换使识别证据变化时，发行重新排进识别，关注项要等识别结束才刷新，所以改写不放在修正写入事务里。取消或撤销核实时恢复对应值的待核实状态。改正使用发行或曲目字段改正，撤回使用模型修正撤回。
 
 每个范围取得目录写锁，复核运行编号、出处和成员，在同一事务内写入逐字段结果及完成状态。一个 `model_correction` 操作关联范围内全部实际修正。只有 `(directory_key, operation_id, source_digest)` 与当前范围行一致、发行仍在 `release_ids` 中且 `withdrawn_by IS NULL` 的修正值才由该范围持有。本轮完成时整轮替换：持锁重读上一轮仍生效的值，将 `keep` 格的检查项标 `carried=true` 并入整轮核对。沿用通过的值随本轮写入，沿用的待核实项仍未通过时保留原核对依据，先前通过而当前失去依据的项静默丢弃。`scan` 撤回到扫描值，`new` 只采用本轮建议，名字查询线索与历史 `group` 不沿用；本轮无实际写入时，范围的 `operation_id` 为 NULL，该范围没有有效修正。署名拆分和别名依同一规则生效。发行 `album` 映射为 `title`，`album_type/region/medium` 分别映射为 `album_types/country/media_type`。曲目文字及编号用 `title/artist/isrc`。修正只写 `curation_correction_values`，署名拆分写 `local_credit_parts`。撤回只对范围仍持有的值按操作和目标设置 `withdrawn_by` 并写入抑制。换轮失效只保留历史记录。模型与外部来源的写入和撤回各自独立。
 
@@ -598,9 +600,9 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 6.1 艺人联网队列字段
 
-`curation_artist_web_queue` 是固定单行表，`state` 为 `idle`、`running` 或 `stopped`，保存 `generation`、`actor_id`、`started_at` 和 `stopped_at`。艺人待定项 kind 为 `artist_identity`，保存 `artist_web_generation`、`artist_web_actor`、`artist_web_suspended` 和 `artist_web_priority`，并按代次、优先级和艺人标识建立索引。艺人状态响应为 `{configured,can_start,can_stop,queue,usage,state,candidates}`。`queue` 含 `generation`、`position`、`total`，`usage` 含 `tool_calls`、`tokens`、`tool_call_limit=10` 和 `token_limit=50000`。候选项含 `exception_id`、`source`、`external_id`、`name`、可空 `description`、`note` 和 `citations`。
+`curation_artist_web_queue` 是固定单行表，`state` 为 `idle`、`running` 或 `stopped`，保存 `generation`、`actor_id`、`started_at`、`stopped_at`，以及全库入队进度 `fill_actor`、`fill_after`（迁移 0193）。全库 POST 只在短事务里把队列置为运行中、取消本代次挂起并登记 `fill_actor`（发起人）与空的 `fill_after`，随即返回；模型调度器每轮先调用 `Writer.FillArtistWeb`，按艺人 UUID 升序每页 200 位：证据在事务外计算，短事务锁住队列行、核对 `fill_actor`、`fill_after` 未变后写入待定项并推进 `fill_after`，最后一页清空两列；还有下一页时立即再领一轮。候选列表在进程内缓存，重启后按 `fill_after` 重新取候选并从其后继续。入队进行中重复 POST 复用当前代次并从头重新入队（已入队且输入未变的跳过）；DELETE 清空两列，入队在页与页之间停止。入队未完成时队列状态为 `running`，可停止。艺人待定项 kind 为 `artist_identity`，保存 `artist_web_generation`、`artist_web_actor`、`artist_web_suspended` 和 `artist_web_priority`，并按代次、优先级和艺人标识建立索引。艺人状态响应为 `{configured,can_start,can_stop,queue,usage,state,candidates}`。`queue` 含 `generation`、`position`、`total`，`usage` 含 `tool_calls`、`tokens`、`tool_call_limit=10` 和 `token_limit=50000`。候选项含 `exception_id`、`source`、`external_id`、`name`、可空 `description`、`note` 和 `citations`。
 
-单艺人 POST 未配置网页搜索返回 `409 search_unconfigured`，未配置模型返回 `409 model_not_configured`，已有对应返回 `409 artist_already_linked`，已重定向返回 `409 artist_redirected`，不在主署名范围返回 `409 artist_out_of_scope`。重复 POST 复用当前代次，不创建重复项。全量队列 POST 返回 `202` 和 `{state,generation,total,queued,running,processed,configured,can_start,can_stop,retry_at}`，DELETE 将当前代次处于 `waiting_model`、`waiting_route` 或 `in_progress` 的项挂起并标记 `artist_web_suspended=true`，GET 返回队列统计。接受或否掉只接受手动队列 `resolve_artist_identity` 候选，其他项返回 `404`。艺人候选接受和否掉沿用 `POST /api/v1/admin/curation/exceptions/{id}/accept` 与 `/decline`，接受响应为 `{exception,operation_ids}`，否掉响应为 `{exception}`。
+单艺人 POST 未配置网页搜索返回 `409 search_unconfigured`，未配置模型返回 `409 model_not_configured`，已有对应返回 `409 artist_already_linked`，已重定向返回 `409 artist_redirected`，不在主署名范围返回 `409 artist_out_of_scope`。重复 POST 复用当前代次，不创建重复项。全量队列 POST 返回 `202` 和 `{state,generation,total,queued,running,processed,configured,can_start,can_stop,retry_at}`（入队在后台进行，返回时 `total` 可能尚未包含全部艺人），DELETE 将当前代次处于 `waiting_model`、`waiting_route` 或 `in_progress` 的项挂起并标记 `artist_web_suspended=true`，GET 返回队列统计。接受或否掉只接受手动队列 `resolve_artist_identity` 候选，其他项返回 `404`。艺人候选接受和否掉沿用 `POST /api/v1/admin/curation/exceptions/{id}/accept` 与 `/decline`，接受响应为 `{exception,operation_ids}`，否掉响应为 `{exception}`。
 
 ### 6.2 艺人资料投影
 
@@ -681,7 +683,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `curation_artist_negative_pairs` | 无序名字对主键、原因、模型、`legacy`、决定时间 |
 | `curation_model_state` | 单行配置状态，字段为 `config_key`、`model_key`、`pause_kind`、`reason_code`、`reason_detail`、`retry_at`、`backoff_seconds`、`streak_key`、`streak_items`、`tools_verified`。 |
 | `curation_pending_items` | 目标、`kind`、`evidence`、`input_digest`、`status`、`attempts`、`next_attempt_at`、会话摘要、`review_retries`、`shelved_reason`、`match_rule_version`、`identity_digest`、`route`、`item_tool_calls`、`item_tokens`、`source_retry_count`、`claim_source_recovery_at`、`empty_count`（0–3）、`model_stop_code`、`single_request`、`reset_item_usage_on_claim`。艺人手动队列另有 `artist_web_generation`、`artist_web_priority`、`artist_web_suspended`、`artist_web_actor`。状态 CHECK 允许 `waiting_model`、`in_progress`、`resolved`、`shelved`、`waiting_route`，打开项唯一索引不含 `verify_*` 与 `name_patrol`。|
-| `curation_artist_web_queue` | 单行 `id=true`、`state`（`idle`、`running`、`stopped`）、`generation`、`actor_id`、`started_at`、`stopped_at` |
+| `curation_artist_web_queue` | 单行 `id=true`、`state`（`idle`、`running`、`stopped`）、`generation`、`actor_id`、`started_at`、`stopped_at`、`fill_actor`、`fill_after` |
 
 进度响应的 `releases` 含 `total`、`processed`、`matched`、`unmatched`、`conflict`、`try_later`、`query_error`，`pending` 含 `waiting_model`。发行统计使用当前规则的工作状态，已有版本记录的已匹配发行及当前文件摘要上确认不对应的发行也计入。有效确认跨规则升级继续计入已处理；`unmatched`、`conflict` 只算待处理，不含当前文件摘要上已确认不对应的发行，与未匹配列表、冲突列表的 `summary.total` 一致。文件摘要变化后确认失效，恢复按规则版本统计。每条队列含 `id`、`state`、`remaining`、`ready`、速率、`eta_seconds`、`pause_reason`、`source` 和 `retry_at`。模型进度含运行数、并发数、配置状态、暂停原因、重试时间、模型名、日用量和 `waiting_model`、`in_progress`、`shelved` 计数，`waiting_route` 计入 `waiting_model`。
 
@@ -720,7 +722,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 设置响应还包含 `model_concurrency`、`model`、`daily_token_limit`、`max_request_tokens`、`max_output_tokens` 和 `paused`，关闭状态的 `inactive_reason` 为 `disabled`。批次项目字段为 `{id,tier,opened_at,closed_at,operations,reverted}`。批量撤销请求为 `{scope:{kind:"batch",id,release_id?}|{kind:"provider",provider},cursor}`，响应为 `{reverted,skipped:[{operation_id,code}],next_cursor}`。`release_id` 限定撤销的发行范围，见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。源项目字段为 `{id,name,capabilities,enabled,active,keys,requirements,upstreams,inactive_reason}`。抑制项目字段为 `{id,target_type,target_id,subject,value_hash,value,operation_id,created_by,created_at}`。
 
-设置 PUT 接受 `enabled`、`paused`、`correction_enabled`、`correction_paused`、`judgement_enabled`、`judgement_paused`、`model`、`daily_token_limit`、`max_request_tokens`、`max_output_tokens` 和 `model_concurrency` 的部分更新，至少提供一个字段。某一层从关到开时清除它的暂停。`model` 最多 200 字节，空串表示使用开启者管家模型。`daily_token_limit` 接受 null 或 1–10¹² 的整数，`max_request_tokens` 必须为 1–10¹² 的整数，`max_output_tokens` 接受 null 或 1–10¹² 的整数，`model_concurrency` 只能为 1–16。仅从关闭到开启 `enabled` 时记录调用者并清除 `paused`，关闭不清除已有自动层。提高 `max_request_tokens` 会重新打开因 `content_too_long` 搁置的待定项和因 `request_budget` 搁置的修正范围，提高或清除 `max_output_tokens` 会重新打开因 `output_limit` 搁置的修正范围（由不限改为有值不重开），切换模型会重置已停下的项。模型 PUT 的字段变化不改变程序输入摘要。
+设置 PUT 接受 `enabled`、`paused`、`correction_enabled`、`correction_paused`、`judgement_enabled`、`judgement_paused`、`model`、`daily_token_limit`、`max_request_tokens`、`max_output_tokens` 和 `model_concurrency` 的部分更新，至少提供一个字段。某一层从关到开时清除它的暂停。`model` 最多 200 字节，空串表示使用开启者管家模型。`daily_token_limit` 接受 null 或 1–10¹² 的整数，`max_request_tokens` 必须为 1–10¹² 的整数，`max_output_tokens` 接受 null 或 1–10¹² 的整数，`model_concurrency` 只能为 1–16。仅从关闭到开启 `enabled` 时记录调用者并清除 `paused`，关闭不清除已有自动层。提高 `max_request_tokens` 会重新打开因 `content_too_long` 搁置的待定项和因 `request_budget` 搁置的修正范围，提高或清除 `max_output_tokens` 会重新打开因 `output_limit` 搁置的修正范围，并给重做因 `output_limit` 放弃的已完成范围重新打上重做标记（由不限改为有值不重开），提高或清除 `daily_token_limit` 会让因额度延到次日的待定项和修正范围立即可领取，切换模型会重置已停下的项。模型 PUT 的字段变化不改变程序输入摘要。
 
 `GET /api/v1/admin/curation/progress` 返回 `state`、`rule_version`、`releases`、`pending`、`batch`、`queues`、`model` 和 `last_pass_finished_at`。`model` 段包含 `running`、`concurrency`、`configured`、`pause_kind`、`reason_detail`、`retry_at`、`can_retry`、`context_hint`（封顶时写窗口与实际上限）、`context_window`（整理模型的上下文长度，未知为 null）、`request_budget`（实际单次上限，未封顶时等于 `max_request_tokens`）、`state`、`unavailable_reason`、`model`、`today`、`daily_token_limit` 和 `items`。`today` 含日期、输入 token 和输出 token。没有装配程序循环时程序 `state` 和队列状态为 `unavailable`。
 
@@ -750,7 +752,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | `waiting` | `waiting_for_scan` / `waiting_for_identification` / `waiting_for_retry` | 等扫描结束、声纹等识别稳定、等退避重试 |
 
 判断顺序：自动整理关 → 开启者不可用 → 自动整理暂停（整理艺人、声音、响度三行不看自动整理）→ 没配模型 → 本层关 → 自动暂停 → 本层暂停 → 模型整体暂停或到上限 → 剩余为 0 是 `done`，否则 `running`/`idle`。程序队列沿用 `QueueProgress`，
-模型三行按待处理项与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`，声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
+模型三行按待处理项与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
 
 ### 7.3 状态、错误码和测试锚点
 

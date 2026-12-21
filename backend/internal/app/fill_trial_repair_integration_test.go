@@ -24,7 +24,7 @@ func runSlotModel(t *testing.T, f *schedulerFixture, item curation.FillItem, rep
 	done := make(chan outcome, 1)
 	go func() {
 		l := backgroundLauncher{api: f.application.app.trial.api}
-		reply, err := l.CorrectionText(ctx, f.admin.id, "", 30000, -1, 0, []curation.FillItem{item})
+		reply, err := l.CorrectionText(ctx, f.admin.id, "", 30000, 0, nil, []curation.FillItem{item})
 		done <- outcome{reply, err}
 	}()
 	for i, respond := range replies {
@@ -164,13 +164,15 @@ func TestPostgreSQLFillTrialCorrectionRepair(t *testing.T) {
 				err   error
 			}
 			day := int64(-1)
+			var dayBudget func(int64) int64
 			if tc.dailyLimit {
 				day = budget + 100
+				dayBudget = fixedDay(day)
 			}
 			done := make(chan outcome, 1)
 			go func() {
 				launcher := backgroundLauncher{api: app.app.trial.api}
-				reply, err := launcher.CorrectionText(t.Context(), f.admin.id, "", budget, day, 0, []curation.FillItem{item})
+				reply, err := launcher.CorrectionText(t.Context(), f.admin.id, "", budget, 0, dayBudget, []curation.FillItem{item})
 				done <- outcome{reply, err}
 			}()
 			first := f.nextModel(t, "test-main", tc.support == "supported")

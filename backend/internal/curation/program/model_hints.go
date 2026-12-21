@@ -25,7 +25,7 @@ func hasLocalIdentifier(e catalog.CurationEvidence, value string) bool {
 	if strings.TrimSpace(value) == "" {
 		return false
 	}
-	contains := func(s string) bool { return strings.Contains(s, value) }
+	contains := func(s string) bool { return curation.ContainsBounded(s, value) }
 	for _, s := range []string{e.Title, e.Artist, e.AlbumArtist, e.RawCatalogNumber, e.Barcode, e.CatalogNumber, e.Label, e.Edition, e.MediaType} {
 		if contains(s) {
 			return true

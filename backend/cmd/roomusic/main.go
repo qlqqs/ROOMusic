@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -72,9 +71,27 @@ func runServer() int {
 	logger.Info("roomusic build", "event", "platform.build.info", "module", "platform", "version", version, "commit", build.Commit)
 	applicationContext, stopApplication := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopApplication()
+	// 先监听再启动数据库与迁移：大库升级期间端口能响应，存活检查与说明页由 startupHandler 提供。
+	address := config.HTTPAddress()
+	listener, err := listenHTTP(address)
+	if err != nil {
+		logger.Error("无法监听 HTTP 地址", "event", "platform.server.listen_failed", "module", "platform", "address", address, "error", err)
+		return 1
+	}
+	startup := newStartupHandler()
+	server := &http.Server{
+		Handler:           startup,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	logger.Info("HTTP 地址已监听，开始启动", "event", "platform.server.listening", "module", "platform", "address", address)
+	serveErrors := make(chan error, 1)
+	go func() {
+		serveErrors <- server.Serve(listener)
+	}()
 	var restart atomic.Bool
 	code := withDatabase(applicationContext, logger, func(ctx context.Context) int {
-		return serve(ctx, stopApplication, logger, diagnosticLogs, startedAt, version, build.Commit, &restart)
+		return serve(ctx, stopApplication, logger, diagnosticLogs, startedAt, version, build.Commit, server, startup, serveErrors, &restart)
 	})
 	if code == 0 && restart.Load() {
 		path, err := os.Executable()
@@ -87,7 +104,7 @@ func runServer() int {
 	return code
 }
 
-func serve(applicationContext context.Context, stopApplication context.CancelFunc, logger *slog.Logger, diagnosticLogs *diagnostics.LogRing, startedAt time.Time, version, commit string, restart *atomic.Bool) int {
+func serve(applicationContext context.Context, stopApplication context.CancelFunc, logger *slog.Logger, diagnosticLogs *diagnostics.LogRing, startedAt time.Time, version, commit string, server *http.Server, startup *startupHandler, serveErrors <-chan error, restart *atomic.Bool) int {
 	if !config.UseEmbeddedPostgres() && os.Getenv("ROOMUSIC_ENV") == "production" {
 		if !waitForDatabase(applicationContext, logger) {
 			return 0
@@ -99,14 +116,17 @@ func serve(applicationContext context.Context, stopApplication context.CancelFun
 		return 1
 	}
 	backups := backup.NewService(settings.Backup, logger)
+	startup.setPhase(startupPhaseRestoring)
 	if err := backups.RunPendingRestore(applicationContext); err != nil {
 		logger.Error("启动前恢复未完成", "event", "backup.restore.startup_failed", "error", err)
 		return 1
 	}
+	startup.setPhase(startupPhaseMigrating)
 	database, databaseErr := openDatabase(applicationContext, settings.DatabaseURL, postgres.WithMigrationBackups(backups), postgres.WithLogger(logger))
 	if databaseErr != nil {
 		logger.Error("roomusic database unavailable", "event", "platform.database.unavailable", "error", databaseErr)
 	}
+	startup.setPhase(startupPhaseStarting)
 	frontend := frontendSub()
 	var application *app.App
 	var analyzer *analysis.Analyzer
@@ -157,28 +177,8 @@ func serve(applicationContext context.Context, stopApplication context.CancelFun
 			}
 		}
 	}
-	server := &http.Server{
-		Addr:              settings.Address,
-		Handler:           serverHandler(application, frontend, logger),
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-
-	logger.Info("roomusic server starting", "event", "platform.server.starting", "module", "platform", "address", server.Addr, "version", version, "commit", commit)
-	serveErrors := make(chan error, 1)
-	go func() {
-		// 显式指定 IPv4 通配地址时只创建 IPv4 套接字，保持 host 部署的发布范围。
-		network := "tcp"
-		if host, _, _ := net.SplitHostPort(server.Addr); host == "0.0.0.0" {
-			network = "tcp4"
-		}
-		listener, err := net.Listen(network, server.Addr)
-		if err != nil {
-			serveErrors <- err
-			return
-		}
-		serveErrors <- server.Serve(listener)
-	}()
+	startup.complete(serverHandler(application, frontend, logger))
+	logger.Info("roomusic server starting", "event", "platform.server.starting", "module", "platform", "address", settings.Address, "version", version, "commit", commit)
 	var serveErr error
 	select {
 	case <-applicationContext.Done():

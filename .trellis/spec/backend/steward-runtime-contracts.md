@@ -74,7 +74,7 @@ Shutdown 关闭准入、取消全部并最多等待 10 秒；main 在 HTTP 等�
 | C9 set_member_disabled / revoke_member_sessions（含 MCP） | identity/stewardtools → 同一身份用例及 app 注入回调 → CancelUser |
 | 自助改密、管理员重置密码所含的会话撤销 | identity HTTP 成功回调 → CancelUser |
 | PUT admin/steward/settings 关闭成员开关 | CancelMembers，仅取消非管理员运行 |
-| PUT me/steward/settings、成功 POST settings/probe 改变/清除模型端点或密钥 | HTTP 比较已锁定的设置快照，提交成功 → CancelUser；失败回滚不取消；相同密钥不重新加密 |
+| PUT me/steward/settings、成功 POST settings/probe 改变/清除模型端点或密钥 | HTTP 比较已锁定的设置快照（探测比较写入事务里重新锁定的快照），提交成功 → CancelUser；失败回滚不取消；相同密钥不重新加密 |
 | 会话自然过期、进程外撤销/配置变化 | 独立于订阅的每 60 秒复查 → CancelUser |
 
 日志沿用 run.started/finished/panicked，不记消息正文、工具输入输出、模型密钥；事件日志是内存私有数据，不是应用诊断日志。
@@ -287,11 +287,11 @@ MCP 只读可 list、不可 remember/forget；记忆只读一次/排序/8000 转
 | review_release_issue | release_id、expected_revision、issue、action；review 带 basis_token，unreview 不带 | 是 |
 | preview_release_claim（read） | release_id、source_release_id；返回 token、revision、source_revision 与逐项去向 | — |
 | claim_release | release_id、expected_revision、source_release_id、source_revision、preview（预览返回的 token） | 是 |
-| merge_artists | artist_id、expected_revision、source_artist_id、source_expected_revision | 否 |
+| merge_artists | artist_id、expected_revision、source_artist_id、source_expected_revision | 是 |
 | preview_artist_split（read） | artist_id、mode、name_key_ids、可选 group_ids；返回 basis 与范围 | — |
 | split_artist | artist_id、expected_revision、mode、name_key_ids、group_ids、basis_token、target，与 HTTP 拆分语义相同 | 否 |
-| rename_artist | artist_id、expected_revision、mode=set/auto；set 带 name，auto 省略 | 否 |
-| ignore_artist_candidate | artist_id、expected_revision、other_artist_id、other_expected_revision、key_pairs、ignored | 否 |
+| rename_artist | artist_id、expected_revision、mode=set/auto；set 带 name，auto 省略 | 是 |
+| ignore_artist_candidate | artist_id、expected_revision、other_artist_id、other_expected_revision、key_pairs、ignored | 是 |
 | revert_operation | operation_id | 否 |
 | regroup_local_files | root_id、directory、albums[].files[]；普通文件给根内相对路径 path、disc、track，CUE 父音频给 path 和 tracks[].{track_id,disc,track} | 是 |
 
@@ -708,7 +708,9 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 ### 4.3 探测
 
 `POST /me/steward/settings/probe`，请求 `{endpoint?, key?, model?}`。校验与合并规则同 `PUT`（包括 `key: null`、主机或端口变化时清除密钥），
-省略的取已保存的值。整个探测在一个设置事务里进行，只有成功才写库。
+省略的取已保存的值。探测先不加锁读取设置并合并，网络请求在事务外进行，成功后用一个短事务锁定设置行、按最新设置重新合并并写入；失败不写库。
+全实例同时最多 2 个探测发出网络请求，其余等待空位，等待期间不占数据库连接；请求取消时停止等待。
+写入时端点、协议、模型或已存密钥已被他处改变的，探测报告不再对应当前设置：只保存本次提交的字段，不写 `probe_result`。
 
 1. 合并后没有端点：`409 steward_not_configured`。
 2. 取密钥：请求给了就用它；`key: null` 或密钥因主机、端口变化被清除时不带密钥；否则用已存密钥，解不开为 `409 steward_not_configured`；
@@ -879,7 +881,7 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 整理修正通过 `ToolDefinition.Strict` 请求严格参数约束。Chat Completions 在 `function.strict` 写入 true，Responses 和 Messages 在工具对象的 `strict` 写入 true。若端点明确拒绝严格模式，或严格工具请求收到参数错误 HTTP 400、422，适配器省略该键并重试，进程内按协议、基础地址与模型记住结论。首个成功流事件确认严格模式可用；首次确认可用或不可用时以 `curation.model.strict_schema` 记录端点域名、协议及布尔结论。强制工具选择被拒时继续沿用自动选择与系统提示。工具参数与回退文本都由修正层核对。
 
 提示缓存：主对话请求（含后台整理会话）的 `Request.PromptCacheKey` 是会话 ID，Responses 与 Chat Completions 写入 `prompt_cache_key`。
-整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
+整理模型修正、对话摘要及方案审查在 Responses 与 Chat Completions 下分别使用固定键 `curation-correction-v2`、`steward-summary` 和 `steward-review`，后台与非后台审查共用同一个键。
 这三类请求在 Messages 下不带键。整理模型修正的首轮和补答轮也不标记 `system`，因为工具定义随批次变化，无法复用缓存前缀。其余后台单次调用（含只读试填）不带键。
 Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"type":"ephemeral"}`（工具定义排在 system 之前，一并缓存）；
 带会话缓存键的请求另标记最后一条消息，编码后的 `messages` 至少有 4 条时再标记倒数第二条 `role=user` 消息。
@@ -888,7 +890,7 @@ Messages 默认将 `system` 发成文本块数组，末块带 `cache_control: {"
 端点以参数错误指名 `prompt_cache_key` 或 `cache_control` 时去掉该字段重试，按协议、基础地址与模型在进程内记住；这条判断排在严格模式之前
 （严格工具请求的任何 400/422 都会被当成严格模式不支持）。思考强度与看图探测不带 `cache_control`，避免把去掉字段后的成功当成参数可用。
 `provider.EncodeRequest` 按端点已知的能力编码实际请求体，`RequestTokens` 与前缀稳定回归共用它。
-`RequestTokens` 对编码后的请求体按字符类计数（`countClasses` 与 `classes.tokens()`）：ASCII 字母 0.25、数字 1、每段连续字母数字另加 0.2、ASCII 标点 0.5、空格与换行 0.3、中日韩与其余非 ASCII 各 1；
+`RequestTokens` 先清空 `PromptCacheKey`（缓存键及其带出的消息缓存标记不是模型输入），设置页的首轮估算与运行时同一提示的估算因此一致；再对编码后的请求体按字符类计数（`countClasses` 与 `classes.tokens()`）：ASCII 字母 0.25、数字 1、每段连续字母数字另加 0.2、ASCII 标点 0.5、空格与换行 0.3、中日韩与其余非 ASCII 各 1；
 超过 16 个字符且大小写或字母数字混杂的段按每字符 0.5 计。系数按七个分词器的实测上界校准（夹具 `provider/testdata/token_calibration.json`：p1 ≥ 1.0、总量 ≤ 1.25），所有调用方共用，不分别调整。图片仍按每张 1600。
 
 `provider.Provider.Stream(ctx, Request) (Stream, error)`；`Request = {Model, System, Messages, Tools, MaxOutputTokens, ReasoningEffort}`，不带采样参数。
@@ -1100,7 +1102,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 
 后台整理会话的详情带有 `kind=curation`。工具结果可以是最后一条消息，界面据此正常收尾，交给整理调度器安排后续工作。调度器按会话、项编号和已落库的工具结果识别证据过期。
 
-整理主调用按完整协议 JSON 估算输入：ASCII 字母数字连续段每四个向上取整，其他 ASCII 每个计一，非 ASCII 字符按 UTF-8 字节数除以二向上取整。系统词、消息、工具 schema、协议包装、预留的输出均计入单次预算，实际发送同样限制输出。主调用短重试以整个读流步骤为单位，最多五次、十秒内发起。先解析供应方错误，再决定是否重发；失败尝试的已知 usage 分别入账，部分工具片段不执行。调度按整理合同 25.4 处理最终失败。
+整理主调用按完整协议 JSON 估算输入：ASCII 字母数字连续段每四个向上取整，其他 ASCII 每个计一，非 ASCII 字符按 UTF-8 字节数除以二向上取整。系统词、消息、工具 schema、协议包装、预留的输出均计入单次预算，实际发送同样限制输出。主调用短重试以整个读流步骤为单位，最多五次、十秒内发起。先解析供应方错误，再决定是否重发；失败尝试的已知 usage 分别入账，部分工具片段不执行。调度按整理合同 25.4 处理最终失败。模型修正和只读试填的 `FillTrialMessages` 用同一个 `provider.BackgroundRetry` 按读流步骤重试，各次尝试的 usage 合计返回，每次出站前重新按已用量预留日余量。
 
 
 后台整理通过 `StartBackground` 使用开启者的模型端点、预算和并发设置。识别与名字核对设置 `Selection`，一次无工具请求返回本批各项判断，服务端按实发候选和领取摘要执行对应动作。后台原生搜索关闭，整理动作由各自的后端执行器检查与结算。
@@ -1128,9 +1130,10 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 | 拒绝的表达 | `egress.Error{Code}`（`address_not_allowed`、`scheme_not_allowed`、`too_many_redirects`），`errors.Is(err, egress.ErrDenied)`；对外是 `403 egress_denied` |
 
 公网地址（`egress.IsPublicIP`）：不带 zone，还原 IPv4 映射后是全局单播且不是私有地址，并且不在下列网段内：
-`0.0.0.0/8`、`100.64.0.0/10`、`192.0.0.0/24`、`192.0.2.0/24`、`192.88.99.0/24`、`198.18.0.0/15`、`198.51.100.0/24`、`203.0.113.0/24`、`240.0.0.0/4`、
+`0.0.0.0/8`、`100.64.0.0/10`、`192.0.0.0/24`、`192.0.2.0/24`、`192.88.99.0/24`、`198.51.100.0/24`、`203.0.113.0/24`、`240.0.0.0/4`、
 `::/96`、`::ffff:0:0:0/96`、`64:ff9b::/96`、`64:ff9b:1::/48`、`2002::/16`、`2001::/32`、`2001:2::/48`、`2001:10::/28`、`2001:db8::/32`、`3fff::/20`、`100::/64`。
 回环、链路本地、唯一本地、组播、未指定地址由前两个条件排除。
+`198.18.0.0/15`（IPv4 基准测试网段）不在清单内，视作公网：fake-ip 模式的代理把所有域名解析到这一段，原因见 [ADR 0005](../../../docs/architecture/adr/0005-steward-data-and-egress.md) 第 5 节；IPv6 的 `2001:2::/48` 仍排除。
 
 放行名单接口：请求体 `{host, port}`，`host` 是合法域名或不带 zone 的 IP（不含端口与方括号），`port` 1–65535。
 添加返回 `AllowlistEntry = {host, port, added_by: UUID|null, created_at}`（样本 allowlist-added），重复添加保留原添加者与时间；
@@ -1298,6 +1301,8 @@ ROOMUSIC_TEST_RUN='TestPostgreSQLStewardAPIResponseSamples' ROOMUSIC_UPDATE_API_
 - 明文是 `rmt_` 加 32 字节随机数的无填充 base64url，只在签发响应里返回，不写库、不进日志。
 - 每个用户最多 20 个未吊销的令牌，已过期但未吊销的也占名额；签发在按用户的事务级咨询锁里计数。
 - 吊销写 `revoked_at`，行保留。校验成功后更新 `last_used_at`，距上次不足一分钟不更新。
+- 本人改密（成员与管理员）和管理员重置密码时，`token.Store.RevokeUserCredentials(ctx, tx, userID)` 在同一事务里吊销该用户全部未吊销的令牌（2026-12-20），
+  所有范围（含 `upload`）一并吊销，MCP 与上传客户端要换新令牌。接线见[身份合同](./identity-contracts.md)“改密码与重置密码”。命令行 `reset-password` 同样吊销。
 
 ### 14.3 令牌管理接口
 

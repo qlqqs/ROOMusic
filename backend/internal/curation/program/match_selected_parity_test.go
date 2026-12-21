@@ -49,7 +49,8 @@ func prepareSelectedWithFinder(t *testing.T, e catalog.CurationEvidence, id stri
 	gate := curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder})
 	matcher := NewModelMatcher(db, nil, gate)
 	ctx := curation.WithManualSourceActor(t.Context(), "admin")
-	return matcher.prepareSelected(ctx, e, Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"})
+	selected := Candidate{ExternalID: id, Entity: "release", Source: "musicbrainz", Method: "model"}
+	return matcher.prepareSelected(ctx, e, selected, matcher.fetchSelected(ctx, selected))
 }
 
 // 内存连接模拟已启用来源、没有原文快照、没有已有对应的本地发行组。

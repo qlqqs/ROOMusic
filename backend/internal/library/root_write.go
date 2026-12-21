@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,6 +50,52 @@ func OpenMusicDirectory(base, relative string) (*os.File, error) {
 		remaining = rest
 	}
 	return os.NewFile(uintptr(descriptor), name), nil
+}
+
+// OpenRegularAt 在已打开的目录里打开普通文件：O_NOFOLLOW 拒绝符号链接，O_NONBLOCK 防止被换成 FIFO 后卡住，
+// 打开后只对句柄核对类型。扫描、写回、恢复共用这一处。
+func OpenRegularAt(dir *os.File, name string, flags int) (*os.File, error) {
+	if filepath.Base(name) != name || name == "." || name == ".." {
+		return nil, fs.ErrInvalid
+	}
+	fd, err := unix.Openat(int(dir.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fs.ErrInvalid
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
+// openRegularPath 只读打开路径末级的普通文件；目录部分沿用扫描遍历的路径语义。
+func openRegularPath(path string) (*os.File, error) {
+	dir, err := os.OpenFile(filepath.Dir(path), os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return OpenRegularAt(dir, filepath.Base(path), unix.O_RDONLY)
+}
+
+// readRegularFile 安全打开普通文件，最多读取 limit 字节；超出上限返回错误，不返回截断内容。
+func readRegularFile(path string, limit int64) ([]byte, error) {
+	file, err := openRegularPath(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = fmt.Errorf("%s exceeds %d bytes", filepath.Base(path), limit)
+	}
+	return data, err
 }
 
 func ProbeTarget(base string) (writable bool, available int64, spaceKnown bool) {

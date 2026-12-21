@@ -47,6 +47,8 @@ func TestDescriptionPageMatches(t *testing.T) {
 		{name: "标题中的一个词只作为词内子串出现", page: "Living Stereo SACDs are hybrid discs", names: []string{"Living Stereo SACD Hybrid"}},
 		{name: "含汉字的标题分开出现", page: "东京的音乐与事变的记录", names: []string{"东京事变"}},
 		{name: "混合名字整段出现", page: "《夜航》由马也Crabbit演奏", names: []string{"夜航", "马也Crabbit"}, want: true},
+		{name: "短拉丁名只在词内出现", page: "A fairytale soundtrack recorded in 1998", names: []string{"Air"}},
+		{name: "短拉丁名作为整词出现", page: "Air released Moon Safari in 1998", names: []string{"Air"}, want: true},
 		{name: "混合名字分开出现", page: "《夜航》提及马也的演出与 Crabbit 的录音", names: []string{"夜航", "马也Crabbit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

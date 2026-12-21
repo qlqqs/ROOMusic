@@ -2,17 +2,17 @@ import { type Announcements, closestCenter, DndContext, type DragEndEvent, Keybo
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, MoreHorizontal, Play, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatDuration, formatSpokenDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
 import { Button, ConfirmDialog, type MenuAction, MenuButton } from "../../../shared/ui";
 import type { PlayerTrack, QueueEntry } from "../engine/queue";
-import { usePlayer } from "../player-provider";
+import { usePlayerEngine, usePlayerSelector } from "../player-provider";
 import { PlayerArtwork } from "./player-artwork";
 import { failureLabels, statusLabels } from "./player-labels";
 import styles from "./player-queue.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { useMessages } from "../../../shared/i18n";
 import { playerMessages } from "../messages";
 
 type PlayerQueueProps = {
@@ -27,10 +27,11 @@ type PlayerQueueProps = {
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 /** 移除时行收起的时长，与样式里的动画一致。 */
 const REMOVE_MS = 160;
+/** 每段渲染的行数：万首队列只渲染正在播放附近的一段，“接下来”滚到底时再接一段，“已播放”往前一段一段展开。 */
+const QUEUE_PAGE = 100;
 
 /** 头部统计：“23 首 · 1 小时 32 分钟”；有曲目时长未知时总时长写“以上”。 */
-function summaryText(entries: readonly QueueEntry[]): string {
-  const m = messagesFor(playerMessages);
+function summaryText(entries: readonly QueueEntry[], m: (typeof playerMessages)[keyof typeof playerMessages]): string {
   if (entries.length === 0) return m.queueEmpty;
   const known = entries.filter((entry) => entry.track.durationSeconds !== null);
   const total = known.reduce((sum, entry) => sum + (entry.track.durationSeconds ?? 0), 0);
@@ -56,17 +57,21 @@ type RowProps = {
   playing: boolean;
   removing: boolean;
   dimmed?: boolean;
-  onPlay: () => void;
-  onMove: (toIndex: number) => void;
-  onRemove: () => void;
+  /** 三个动作都由抽屉给出稳定的函数，按条目 ID 操作；行用 memo，队列以外的变化不重绘。 */
+  onPlay: (entryId: string) => void;
+  onMove: (entryId: string, toIndex: number) => void;
+  onRemove: (entryId: string) => void;
 };
 
 /**
  * 队列的一行：把手、封面、标题与艺人（失败时写原因）、时长，行尾“移除”与“更多”（播放此项、上移、下移、移除）。
  * 除当前项外，点行（封面与文字）播放这一项。当前项不能拖（没有把手），但别的行可以越过它。
  */
-function QueueRow({ entry, index, count, current, secondary, playing, removing, dimmed = false, onPlay, onMove, onRemove }: RowProps) {
+const QueueRow = memo(function QueueRow({ entry, index, count, current, secondary, playing, removing, dimmed = false, onPlay: play, onMove: moveTo, onRemove: removeEntry }: RowProps) {
   const m = useMessages(playerMessages);
+  const onPlay = () => play(entry.entryId);
+  const onMove = (toIndex: number) => moveTo(entry.entryId, toIndex);
+  const onRemove = () => removeEntry(entry.entryId);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: entry.entryId,
     // 当前项不能拖，但仍是放置目标：别的行可以越过它。
@@ -107,6 +112,21 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
       <MenuButton iconOnly label={m.titleActions(title)} icon={<MoreHorizontal size={16} />} actions={actions} />
     </span>
   </li>;
+});
+
+/** 一段之后的“再显示”：auto 时按钮滚进视野就自动接一段（往下滚的人不用点），键盘和读屏用户照样可以按。 */
+function MoreRows({ label, auto, onMore }: { label: string; auto: boolean; onMore: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!auto || element === null) return;
+    const observer = new IntersectionObserver((records) => {
+      if (records.some((record) => record.isIntersecting)) onMore();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [auto, onMore]);
+  return <div className={styles.more}><Button ref={ref} variant="outline" size="sm" onClick={onMore}>{label}</Button></div>;
 }
 
 /**
@@ -116,14 +136,21 @@ function QueueRow({ entry, index, count, current, secondary, playing, removing, 
  */
 export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQueueProps) {
   const m = useMessages(playerMessages);
-  const { engine, snapshot } = usePlayer();
+  const engine = usePlayerEngine();
+  // 只订阅队列用到的字段：音量、设备等其他变化不重绘抽屉。
+  const entries = usePlayerSelector((snapshot) => snapshot.queue.entries);
+  const currentId = usePlayerSelector((snapshot) => snapshot.current?.entryId ?? null);
+  const status = usePlayerSelector((snapshot) => snapshot.status);
+  const failures = usePlayerSelector((snapshot) => snapshot.failures);
+  const shuffle = usePlayerSelector((snapshot) => snapshot.queue.mode === "shuffle");
   const reduced = useMediaQuery(REDUCED_MOTION);
   const [confirm, setConfirm] = useState(false);
   const [showPlayed, setShowPlayed] = useState(false);
+  const [playedLimit, setPlayedLimit] = useState(QUEUE_PAGE);
+  const [upcomingLimit, setUpcomingLimit] = useState(QUEUE_PAGE);
   const playedId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const root = useRef<HTMLDivElement>(null);
-  const entries = snapshot.queue.entries;
 
   // 放下后的临时顺序（条目 ID）：服务端的队列一变就丢掉，以服务端为准。
   const [order, setOrder] = useState<readonly string[] | null>(null);
@@ -132,16 +159,24 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
     setSeenEntries(entries);
     setOrder(null);
   }
-  const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
-  const rows = order === null ? entries : order.flatMap((id) => byId.get(id) ?? []);
-  const ids = rows.map((entry) => entry.entryId);
-  const indexOf = new Map(ids.map((id, index) => [id, index]));
-  const currentId = snapshot.current?.entryId ?? null;
-  const currentIndex = currentId === null ? -1 : ids.indexOf(currentId);
+  const { byId, rows, ids, indexOf } = useMemo(() => {
+    const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
+    const rows = order === null ? entries : order.flatMap((id) => byId.get(id) ?? []);
+    const ids = rows.map((entry) => entry.entryId);
+    return { byId, rows, ids, indexOf: new Map(ids.map((id, index) => [id, index])) };
+  }, [entries, order]);
+  const tracks = useMemo(() => entries.map((entry) => entry.track), [entries]);
+  const summary = useMemo(() => summaryText(entries, m), [entries, m]);
+  const currentIndex = currentId === null ? -1 : (indexOf.get(currentId) ?? -1);
   const played = currentIndex < 0 ? [] : rows.slice(0, currentIndex);
   const upcoming = currentIndex < 0 ? rows : rows.slice(currentIndex + 1);
   const nowPlaying = currentIndex < 0 ? null : (rows[currentIndex] ?? null);
-  const visibleIds = [...(showPlayed ? played : []), ...(nowPlaying === null ? [] : [nowPlaying]), ...upcoming].map((entry) => entry.entryId);
+  // 已播放从紧挨正在播放的那段往前展开，接下来从头往后接。
+  const shownPlayed = showPlayed ? played.slice(Math.max(0, played.length - playedLimit)) : [];
+  const shownUpcoming = upcoming.slice(0, upcomingLimit);
+  const visibleIds = [...shownPlayed, ...(nowPlaying === null ? [] : [nowPlaying]), ...shownUpcoming].map((entry) => entry.entryId);
+  const morePlayed = useCallback(() => setPlayedLimit((limit) => limit + QUEUE_PAGE), []);
+  const moreUpcoming = useCallback(() => setUpcomingLimit((limit) => limit + QUEUE_PAGE), []);
 
   // 打开时把“正在播放”放到可视区上部；之后切歌时平滑跟随（减少动态效果时直接到位）。
   const scrolled = useRef(false);
@@ -166,19 +201,20 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
     const visible = remove !== null && remove !== undefined && getComputedStyle(remove).display !== "none" ? remove : target?.querySelector<HTMLButtonElement>("button[aria-haspopup='menu']");
     (visible ?? heading.current)?.focus();
   }, [entries]);
-  function remove(entryId: string) {
+  const remove = useCallback((entryId: string) => {
     const visible = Array.from(root.current?.querySelectorAll<HTMLLIElement>("li[data-entry-id]") ?? []);
     removing.current = { entryId, index: Math.max(0, visible.findIndex((row) => row.dataset.entryId === entryId)) };
     setRemovingIds((current) => new Set(current).add(entryId));
     window.setTimeout(() => engine.removeEntry(entryId), reduced ? 0 : REMOVE_MS);
-  }
+  }, [engine, reduced]);
 
-  function move(entryId: string, toIndex: number) {
-    const from = ids.indexOf(entryId);
+  const move = useCallback((entryId: string, toIndex: number) => {
+    const from = indexOf.get(entryId) ?? -1;
     if (from < 0 || toIndex < 0 || toIndex >= ids.length || from === toIndex) return;
-    setOrder(arrayMove(ids, from, toIndex));
+    setOrder(arrayMove([...ids], from, toIndex));
     engine.moveEntry(entryId, toIndex).catch(() => setOrder(null));
-  }
+  }, [engine, ids, indexOf]);
+  const play = useCallback((entryId: string) => engine.playEntry(entryId), [engine]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.track.title ?? m.track;
@@ -191,13 +227,13 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
   };
   function dragEnd({ active, over }: DragEndEvent) {
     if (over === null || active.id === over.id) return;
-    move(String(active.id), ids.indexOf(String(over.id)));
+    move(String(active.id), indexOf.get(String(over.id)) ?? -1);
   }
 
   const secondaryOf = (entry: QueueEntry, current: boolean) => {
-    const failure = snapshot.failures[entry.entryId];
+    const failure = failures[entry.entryId];
     if (failure !== undefined) return failureLabels[failure];
-    if (current && (snapshot.status === "loading" || snapshot.status === "buffering")) return statusLabels[snapshot.status];
+    if (current && (status === "loading" || status === "buffering")) return statusLabels[status];
     return entry.track.artist;
   };
   const rowOf = (entry: QueueEntry, dimmed = false) => {
@@ -209,12 +245,12 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
       count={ids.length}
       current={current}
       secondary={secondaryOf(entry, current)}
-      playing={current && snapshot.status === "playing"}
+      playing={current && status === "playing"}
       removing={removingIds.has(entry.entryId)}
       dimmed={dimmed}
-      onPlay={() => engine.playEntry(entry.entryId)}
-      onMove={(toIndex) => move(entry.entryId, toIndex)}
-      onRemove={() => remove(entry.entryId)}
+      onPlay={play}
+      onMove={move}
+      onRemove={remove}
     />;
   };
 
@@ -223,10 +259,10 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
       <span className={styles.grabber} aria-hidden="true" />
       <div className={styles.headingBlock}>
         <h2 ref={heading} id={headingId} tabIndex={-1} className={styles.heading}>{m.queue}</h2>
-        <p className={styles.summary}>{summaryText(entries)}</p>
+        <p className={styles.summary}>{summary}</p>
       </div>
       <div className={styles.headerActions}>
-        {renderQueueActions === undefined || entries.length === 0 ? null : renderQueueActions(entries.map((entry) => entry.track))}
+        {renderQueueActions === undefined || entries.length === 0 ? null : renderQueueActions(tracks)}
         <Button variant="icon" icon={<Trash2 size={16} />} label={m.clearQueue} disabled={entries.length === 0} onClick={() => setConfirm(true)} />
         <Button variant="icon" icon={<X size={18} />} label={m.closeQueue} onClick={onClose} />
       </div>
@@ -243,7 +279,10 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
             <ChevronRight size={16} aria-hidden="true" className={styles.chevron} />
             {m.playedCount(formatCount(played.length))}
           </button>
-          {showPlayed ? <ol id={playedId} role="list" className={styles.list}>{played.map((entry) => rowOf(entry, true))}</ol> : null}
+          {showPlayed ? <div id={playedId}>
+            {shownPlayed.length < played.length ? <MoreRows label={m.showEarlier(formatCount(Math.min(QUEUE_PAGE, played.length - shownPlayed.length)))} auto={false} onMore={morePlayed} /> : null}
+            <ol role="list" className={styles.list}>{shownPlayed.map((entry) => rowOf(entry, true))}</ol>
+          </div> : null}
         </section>}
         {nowPlaying === null ? null : <section className={styles.group} aria-labelledby={`${playedId}-now`}>
           <h3 id={`${playedId}-now`} className={styles.groupTitle}>{m.nowPlaying}</h3>
@@ -251,8 +290,9 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
         </section>}
         <section className={styles.group} aria-labelledby={`${playedId}-next`}>
           <h3 id={`${playedId}-next`} className={styles.groupTitle}>{m.upNext}</h3>
-          {snapshot.queue.mode === "shuffle" && upcoming.length > 0 ? <p className={styles.note}>{m.shuffleOrderNote}</p> : null}
-          {upcoming.length === 0 ? <p className={styles.empty}>{m.noUpcoming}</p> : <ol role="list" className={styles.list}>{upcoming.map((entry) => rowOf(entry))}</ol>}
+          {shuffle && upcoming.length > 0 ? <p className={styles.note}>{m.shuffleOrderNote}</p> : null}
+          {upcoming.length === 0 ? <p className={styles.empty}>{m.noUpcoming}</p> : <ol role="list" className={styles.list}>{shownUpcoming.map((entry) => rowOf(entry))}</ol>}
+          {shownUpcoming.length < upcoming.length ? <MoreRows label={m.showLater(formatCount(Math.min(QUEUE_PAGE, upcoming.length - shownUpcoming.length)))} auto onMore={moreUpcoming} /> : null}
         </section>
       </SortableContext>
     </DndContext>

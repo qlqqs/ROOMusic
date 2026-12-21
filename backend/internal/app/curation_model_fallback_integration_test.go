@@ -187,16 +187,6 @@ func TestPostgreSQL整理无佐证主张先联网再留建议(t *testing.T) {
 	requireCurationRuleRequestCount(t, f, 1)
 }
 
-func requireNoEvidenceSuggestion(t *testing.T, f *schedulerFixture, item, reason string) {
-	t.Helper()
-	exceptions, total, err := f.writer.ListExceptions(t.Context(), "open", 1, 10)
-	requireCurationOK(t, err)
-	if total != 1 || exceptions[0].PendingItemID != item || exceptions[0].ReasonCode != reason ||
-		len(exceptions[0].Reasons) == 0 || exceptions[0].Review.ID != "" || !exceptions[0].CanAccept {
-		t.Fatalf("缺少未采用建议 %+v", exceptions)
-	}
-}
-
 func TestPostgreSQL整理模型记忆的事实只留建议(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)

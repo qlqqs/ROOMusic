@@ -49,9 +49,6 @@ func (c *Clock) PeerStatus(peer netip.Addr) (Status, error) {
 
 // Start 启动时钟，直到应用的生命周期结束。
 func Start(ctx context.Context, logger *slog.Logger) *Clock {
-	if err := raiseBindCapability(); err != nil {
-		logger.Warn("无法启用对时端口权限", "event", "ptp.capability.unavailable", "error", err)
-	}
 	var seed [8]byte
 	rand.Read(seed[:])
 	seed[0] = seed[0]&0xfc | 2
@@ -73,11 +70,6 @@ func (c *Clock) run(ctx context.Context, id uint64, logger *slog.Logger) {
 		}
 		if ctx.Err() != nil {
 			return
-		}
-		if errors.Is(err, errLinksChanged) {
-			c.publish(Status{ClockID: id, Reason: "network_unavailable"}, nil)
-			logger.Info("网卡变化，重开 PTP 时钟端口", "event", "ptp.interfaces.changed", "module", "ptp")
-			continue
 		}
 		reason := unavailableReason(err)
 		c.publish(Status{ClockID: id, Reason: reason}, nil)

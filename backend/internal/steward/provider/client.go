@@ -177,8 +177,9 @@ func EncodeRequest(protocol Protocol, endpoint string, request Request) ([]byte,
 }
 
 // RequestTokens 使用所选协议的实际序列化内容估算上下文开销。
+// 缓存键及其带出的缓存标记不是模型输入，不计入，同一提示有无会话编号估算相同。
 func RequestTokens(protocol Protocol, endpoint string, request Request) (int64, error) {
-	request.MaxOutputTokens = 0
+	request.MaxOutputTokens, request.PromptCacheKey = 0, ""
 	messages, count := withoutImages(request.Messages)
 	request.Messages = messages
 	raw, err := EncodeRequest(protocol, endpoint, request)

@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,10 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+	experimentalsys "github.com/tetratelabs/wazero/experimental/sys"
+	"github.com/tetratelabs/wazero/experimental/sysfs"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+	"github.com/tetratelabs/wazero/sys"
 )
 
 //go:embed taglib.wasm
@@ -142,8 +146,7 @@ func ReadTags(path string) (map[string][]string, error) {
 		return nil, fmt.Errorf("make path abs %w", err)
 	}
 
-	dir := filepath.Dir(path)
-	mod, err := newModuleRO(dir)
+	mod, err := newModuleRO(path)
 	if err != nil {
 		return nil, fmt.Errorf("init module: %w", err)
 	}
@@ -206,8 +209,7 @@ func ReadProperties(path string) (Properties, error) {
 		return Properties{}, fmt.Errorf("make path abs %w", err)
 	}
 
-	dir := filepath.Dir(path)
-	mod, err := newModuleRO(dir)
+	mod, err := newModuleRO(path)
 	if err != nil {
 		return Properties{}, fmt.Errorf("init module: %w", err)
 	}
@@ -259,8 +261,7 @@ func WriteTags(path string, tags map[string][]string, opts WriteOption) error {
 		return fmt.Errorf("make path abs %w", err)
 	}
 
-	dir := filepath.Dir(path)
-	mod, err := newModule(dir)
+	mod, err := newModule(path)
 	if err != nil {
 		return fmt.Errorf("init module: %w", err)
 	}
@@ -301,7 +302,7 @@ func ReadImageOptions(path string, index int) ([]byte, error) {
 		return nil, fmt.Errorf("make path abs %w", err)
 	}
 
-	mod, err := newModuleRO(filepath.Dir(path))
+	mod, err := newModuleRO(path)
 	if err != nil {
 		return nil, fmt.Errorf("init module: %w", err)
 	}
@@ -329,7 +330,7 @@ func WriteImageOptions(path string, image []byte, index int, imageType, descript
 		return fmt.Errorf("make path abs %w", err)
 	}
 
-	mod, err := newModule(filepath.Dir(path))
+	mod, err := newModule(path)
 	if err != nil {
 		return fmt.Errorf("init module: %w", err)
 	}
@@ -350,27 +351,31 @@ type rc struct {
 	wazero.CompiledModule
 }
 
-var getRuntimeOnce = sync.OnceValues(func() (rc, error) {
-	return newRuntime(filepath.Join(os.TempDir(), fmt.Sprintf("go-taglib-wasm-%d", os.Getuid())))
-})
+const (
+	// maxMemoryPages 是每个实例的线性内存上限（每页 64 KiB，共 512 MiB）。写标签时 TagLib 会把整个标签
+	// 复制约 6 份：实测这个上限下，带 84 MiB 内嵌封面的 MP3 仍能写标签，读取超过 100 MiB 的封面也正常；
+	// 256 MiB 时封面超过约 40 MiB 就写不进去。
+	maxMemoryPages = 8192
+	// 读取标签通常是毫秒级；写入在填充不足时要重写整个文件，按 NAS 机械盘上几 GiB 的 WAV 或 DSF 估算。
+	readTimeout  = time.Minute
+	writeTimeout = 10 * time.Minute
+)
 
-func newRuntime(cacheDir string) (rc, error) {
+// 编译结果只留在内存：wasm 不到 400 KiB，进程内首次使用时编译一次只需零点几秒，
+// 不在共享临时目录或数据目录落盘机器码。
+var getRuntimeOnce = sync.OnceValues(newRuntime)
+
+func newRuntime() (rc, error) {
 	ctx := context.Background()
-
-	compilationCache, err := wazero.NewCompilationCacheWithDir(cacheDir)
-	if err != nil {
-		// If creating the cache on the filesystem fails,
-		// fall back to an in-memory compilation cache:
-		compilationCache = wazero.NewCompilationCache()
-	}
 
 	runtime := wazero.NewRuntimeWithConfig(ctx,
 		wazero.NewRuntimeConfig().
-			WithCompilationCache(compilationCache),
+			WithMemoryLimitPages(maxMemoryPages).
+			WithCloseOnContextDone(true),
 	)
 	wasi_snapshot_preview1.MustInstantiate(ctx, runtime)
 
-	_, err = runtime.
+	_, err := runtime.
 		NewHostModuleBuilder("env").
 		NewFunctionBuilder().WithFunc(func(int32) int32 { panic("__cxa_allocate_exception") }).Export("__cxa_allocate_exception").
 		NewFunctionBuilder().WithFunc(func(int32, int32, int32) { panic("__cxa_throw") }).Export("__cxa_throw").
@@ -400,23 +405,29 @@ func newRuntime(cacheDir string) (rc, error) {
 }
 
 type module struct {
-	mod api.Module
+	mod     api.Module
+	timeout time.Duration
 }
 
-func newModule(dir string) (module, error)   { return newModuleOpt(dir, false) }
-func newModuleRO(dir string) (module, error) { return newModuleOpt(dir, true) }
-func newModuleOpt(dir string, readOnly bool) (module, error) {
+func newModule(path string) (module, error)   { return newModuleOpt(path, false) }
+func newModuleRO(path string) (module, error) { return newModuleOpt(path, true) }
+
+// newModuleOpt 只把 path 这一个文件挂进实例：读取时只读，写回时只放开目标文件。
+// 调用方传入的多是 /proc/self/fd/N，挂整个目录会把进程的全部句柄交给实例。
+func newModuleOpt(path string, readOnly bool) (module, error) {
 	rt, err := getRuntimeOnce()
 	if err != nil {
 		return module{}, fmt.Errorf("get runtime once: %w", err)
 	}
 
-	fsConfig := wazero.NewFSConfig()
+	dir := filepath.Dir(path)
+	files := sysfs.DirFS(dir)
+	timeout := writeTimeout
 	if readOnly {
-		fsConfig = fsConfig.WithReadOnlyDirMount(dir, wasmPath(dir))
-	} else {
-		fsConfig = fsConfig.WithDirMount(dir, wasmPath(dir))
+		files = &sysfs.ReadFS{FS: files}
+		timeout = readTimeout
 	}
+	fsConfig := wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(singleFileFS{FS: files, name: filepath.Base(path)}, wasmPath(dir))
 
 	cfg := wazero.
 		NewModuleConfig().
@@ -424,15 +435,47 @@ func newModuleOpt(dir string, readOnly bool) (module, error) {
 		WithStartFunctions("_initialize").
 		WithFSConfig(fsConfig)
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	mod, err := rt.InstantiateModule(ctx, rt.CompiledModule, cfg)
 	if err != nil {
 		return module{}, err
 	}
 
 	return module{
-		mod: mod,
+		mod:     mod,
+		timeout: timeout,
 	}, nil
+}
+
+// singleFileFS 只允许打开、查询挂载目录里的一个文件和目录本身，其余操作都不支持。
+type singleFileFS struct {
+	experimentalsys.UnimplementedFS
+	FS   experimentalsys.FS
+	name string
+}
+
+func (f singleFileFS) allowed(path string) bool { return path == f.name || path == "." }
+
+func (f singleFileFS) OpenFile(path string, flag experimentalsys.Oflag, perm fs.FileMode) (experimentalsys.File, experimentalsys.Errno) {
+	if !f.allowed(path) {
+		return nil, experimentalsys.ENOENT
+	}
+	return f.FS.OpenFile(path, flag, perm)
+}
+
+func (f singleFileFS) Stat(path string) (sys.Stat_t, experimentalsys.Errno) {
+	if !f.allowed(path) {
+		return sys.Stat_t{}, experimentalsys.ENOENT
+	}
+	return f.FS.Stat(path)
+}
+
+func (f singleFileFS) Lstat(path string) (sys.Stat_t, experimentalsys.Errno) {
+	if !f.allowed(path) {
+		return sys.Stat_t{}, experimentalsys.ENOENT
+	}
+	return f.FS.Lstat(path)
 }
 
 func (m *module) malloc(size uint32) uint32 {
@@ -582,7 +625,10 @@ func (m *module) call(name string, dest wasmResult, args ...wasmArg) error {
 		params = append(params, a.encode(m))
 	}
 
-	results, err := m.mod.ExportedFunction(name).Call(context.Background(), params...)
+	// 超时后 wazero 关闭实例并返回错误，畸形文件不能让调用方一直卡住。
+	ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
+	defer cancel()
+	results, err := m.mod.ExportedFunction(name).Call(ctx, params...)
 	if err != nil {
 		return fmt.Errorf("call %q: %w", name, err)
 	}

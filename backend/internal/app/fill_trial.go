@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -238,27 +237,24 @@ func (input fillReportInput) restore(p curation.FillField) curation.FillField {
 	return p
 }
 
-func fillCallError(err error) (code string, retry bool, after time.Duration) {
+func fillCallError(err error) string {
 	var unavailable *stewardapi.ModelUnavailable
 	var failure *provider.Error
 	switch {
 	case errors.Is(err, stewardapi.ErrFillToolReply):
-		return "invalid_batch", false, 0
+		return "invalid_batch"
 	case errors.Is(err, stewardapi.ErrFillOutputLimit):
-		return "output_limit", false, 0
+		return "output_limit"
 	case errors.As(err, &unavailable):
-		return unavailable.Reason, false, 0
+		return unavailable.Reason
 	case errors.As(err, &failure):
 		class := failure.BackgroundClass()
-		if class == "temporary" || (class == "request_rejected" && failure.StatusCode >= 500 && failure.StatusCode < 600) {
-			if failure.RetryDelay != nil {
-				after = *failure.RetryDelay
-			}
-			return "temporary", true, after
+		if class == "request_rejected" && failure.StatusCode >= 500 && failure.StatusCode < 600 {
+			return "temporary"
 		}
-		return class, false, 0
+		return class
 	default:
-		return "model_request_failed", false, 0
+		return "model_request_failed"
 	}
 }
 
@@ -274,39 +270,21 @@ func (t fillTrial) batch(ctx context.Context, actor, model string, requestBudget
 		return err
 	}
 	var answerRows map[string]json.RawMessage
-	var code string
-	var previousDelay time.Duration
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		a := fillAttempt{Items: ids}
-		var retry bool
-		var delay time.Duration
-		a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat+fillTrialHintRule, string(input), requestBudget, -1, maxOutput)
-		if err != nil {
-			a.Error, retry, delay = fillCallError(err)
-		} else if answerRows, err = fillItemRows(a.Answer); err != nil {
-			a.Error = "invalid_batch"
-		}
-		code = a.Error
-		for i := range rows {
-			rows[i].Attempts = append(rows[i].Attempts, len(report.Attempts))
-		}
-		report.Attempts = append(report.Attempts, a)
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !retry || attempt >= 2 {
-			break
-		}
-		delay = max(delay, previousDelay+300*time.Millisecond)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-		}
-		previousDelay = delay
+	// 临时错误的短重试在 FillTrialText 内完成，与修正和管家会话共用同一策略；报告的一次尝试合计各次出站的用量。
+	a := fillAttempt{Items: ids}
+	a.Answer, a.Usage, err = t.api.FillTrialText(ctx, actor, model, fillTrialPrompt+fillTextFormat+fillTrialHintRule, string(input), requestBudget, maxOutput)
+	if err != nil {
+		a.Error = fillCallError(err)
+	} else if answerRows, err = fillItemRows(a.Answer); err != nil {
+		a.Error = "invalid_batch"
+	}
+	code := a.Error
+	for i := range rows {
+		rows[i].Attempts = append(rows[i].Attempts, len(report.Attempts))
+	}
+	report.Attempts = append(report.Attempts, a)
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if code != "" {
 		chunk := len(rows)
@@ -611,7 +589,7 @@ func (t fillTrial) permitMusicBrainz(ctx context.Context) error {
 	return nil
 }
 
-func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name string, budget, day, maxOutput int64, items []curation.FillItem) (model.CorrectionReply, error) {
+func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name string, budget, maxOutput int64, day func(int64) int64, items []curation.FillItem) (model.CorrectionReply, error) {
 	var reply model.CorrectionReply
 	rows := make([]fillRow, len(items))
 	input := make([]fillModelInput, len(items))
@@ -624,12 +602,16 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		return reply, err
 	}
 	req := stewardapi.FillTrialRequest{
-		System: fillTrialPrompt, TextFormat: fillTextFormat, Budget: budget, RemainingDay: day, MaxOutput: maxOutput,
+		System: fillTrialPrompt, TextFormat: fillTextFormat, Budget: budget, MaxOutput: maxOutput,
 		CacheKey:                correctionCacheKey,
 		SkipMessagesSystemCache: true,
 		Messages:                []provider.Message{fillTextMessage(provider.RoleUser, string(raw))},
 		Tool:                    &provider.ToolDefinition{Name: "submit_corrections", Description: "按本批的范围编号和摘要提交逐字段的本地出处。", Strict: true},
 		ToolSchema:              func() json.RawMessage { return fillAnswerSchema(input) },
+	}
+	if day != nil {
+		// 首轮和逐项修复共用一个日额度占用，此前各次的用量尚未记账，一并计入。
+		req.DailyOutput = func(n int64) int64 { return day(reply.Input + reply.Output + n) }
 	}
 	first, err := l.api.FillTrialMessages(ctx, actor, name, req)
 	addFillUsage(&reply, first)
@@ -637,7 +619,7 @@ func (l backgroundLauncher) CorrectionText(ctx context.Context, actor, name stri
 		if ctx.Err() != nil {
 			return reply, ctx.Err()
 		}
-		code, _, _ := fillCallError(err)
+		code := fillCallError(err)
 		switch code {
 		case "content_too_long":
 			reply.Code = "request_budget"

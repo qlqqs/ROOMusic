@@ -566,9 +566,9 @@ describe("V2/V5：管理员重置成员密码", () => {
     expect((await memberActions("curator")).map((item) => item.name)).toContain("重置密码…");
   });
 
-  it("启用成员的确认说明提示用新密码重新登录", async () => {
+  it("启用成员的确认说明提示用新密码重新登录，并说明密钥与令牌会作废", async () => {
     const context = await openReset();
-    expect(context.dialog.getByText("该成员需要使用新密码重新登录。")).toBeTruthy();
+    expect(context.dialog.getByText("该成员需要使用新密码重新登录。该成员的 Subsonic 密钥和管家访问令牌都会失效，用到它们的客户端需要重新配置。")).toBeTruthy();
   });
 
   it("带输入框的重置密码对话框初始焦点在标题", async () => {
@@ -584,7 +584,7 @@ describe("V2/V5：管理员重置成员密码", () => {
     const reads = context.api.requestsTo("GET", usersPath).length;
     // 为停用成员显式登记可核对的旧凭据，重置后仍不得更改 disabled。
     context.session.accounts[username] = { id, password: "old-member-password", role: "user" };
-    if (disabled) expect(context.dialog.getByText("该成员仍处于停用状态，重新启用后才能登录。")).toBeTruthy();
+    if (disabled) expect(context.dialog.getByText("该成员仍处于停用状态，重新启用后才能登录。该成员的 Subsonic 密钥和管家访问令牌都会失效，用到它们的客户端需要重新配置。")).toBeTruthy();
     await fillReset(context);
     await submitReset(context);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

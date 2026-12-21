@@ -15,7 +15,7 @@ var (
 	ErrTrackNotFound = errors.New("playback track not found")
 	// ErrRootDisabled 表示曲目所在的登记根目录已停用；拒绝新的播放请求，不切断已建立传输，专辑仍可浏览。
 	ErrRootDisabled = errors.New("playback root disabled")
-	// ErrNotDirectlyPlayable 表示曲目不在旧接口的直出表中（包括 ALAC 等原派生格式与 CUE 虚拟轨）。
+	// ErrNotDirectlyPlayable 表示曲目不能作为完整原文件交付：CUE 虚拟轨，或不在直放与渲染格式表中的组合。
 	ErrNotDirectlyPlayable = errors.New("playback track is not directly playable")
 	// ErrDatabase 表示核对所需的数据库读取失败；调用方应报告服务暂不可用，不能当作曲目或来源的问题。
 	ErrDatabase = errors.New("playback database unavailable")
@@ -61,15 +61,6 @@ type resolved struct {
 	rootPath string
 }
 
-// deliveryFormat 保留旧接口的直出格式限制，不受渲染能力装配影响。
-func (service *Service) deliveryFormat(source catalog.TrackSource) (Format, error) {
-	format, ok := service.findFormat(source.SourceKind, source.Codec)
-	if !ok {
-		return Format{}, ErrNotDirectlyPlayable
-	}
-	return format, nil
-}
-
 // resolveFormat 共用来源、目录状态与目录安全的检查顺序，由入口选择自己的格式策略。
 func (service *Service) resolveFormat(ctx context.Context, trackID string, selectFormat func(catalog.TrackSource) (Format, error)) (resolved, error) {
 	source, err := service.sources.LoadTrackSource(ctx, trackID)
@@ -109,15 +100,10 @@ func (r resolved) openSource() (*openedSource, error) {
 	return openVerified(r.rootPath, relative, r.expected(), r.format.container, r.source.TrackID)
 }
 
-// Prepare 按固定顺序核对并打开曲目要交付的文件：曲目存在且 present → 目录仍启用 → 在格式表中 →
+// OpenSource 按固定顺序核对并打开要交付的完整原文件：曲目存在且 present → 目录仍启用 → 格式可交付 →
 // 目录仍在配置允许范围内 → 安全打开普通文件 → 大小与修改时间等于扫描记录 → 文件头与格式相符。
-// 错误是 ErrTrackNotFound、ErrRootDisabled、ErrNotDirectlyPlayable、ErrSourceUnavailable、ErrSourceChanged、
-// 或 ErrDatabase 之一。
-func (service *Service) Prepare(ctx context.Context, trackID string) (*Prepared, error) {
-	return service.openPrepared(ctx, trackID, service.deliveryFormat)
-}
-
-// OpenSource 交付已核对的完整原文件。CUE 曲目只能从渲染入口按区间读取。
+// CUE 曲目只能从渲染入口按区间读取。错误是 ErrTrackNotFound、ErrRootDisabled、ErrNotDirectlyPlayable、
+// ErrSourceUnavailable、ErrSourceChanged 或 ErrDatabase 之一。
 func (service *Service) OpenSource(ctx context.Context, trackID string) (*Prepared, error) {
 	return service.openPrepared(ctx, trackID, func(source catalog.TrackSource) (Format, error) {
 		if source.SourceKind == "cue_virtual" {

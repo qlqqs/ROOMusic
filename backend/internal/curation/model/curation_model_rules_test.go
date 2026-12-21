@@ -187,7 +187,7 @@ func (correctionUsageLauncher) Availability(context.Context, string, string) (Co
 	return Configuration{Key: "synthetic-config", Model: "synthetic-model"}, nil
 }
 
-func (l correctionUsageLauncher) CorrectionText(context.Context, string, string, int64, int64, int64, []curation.FillItem) (CorrectionReply, error) {
+func (l correctionUsageLauncher) CorrectionText(context.Context, string, string, int64, int64, func(int64) int64, []curation.FillItem) (CorrectionReply, error) {
 	return l.reply, nil
 }
 

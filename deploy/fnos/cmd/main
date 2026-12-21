@@ -28,10 +28,11 @@ group_running() {
   return 1
 }
 
-ready() {
+# 只看存活：应用先监听再启动数据库与迁移，大库升级期间 /healthz 已为 200，迁移在后台继续。
+live() {
   timeout 1 bash -eu 2>/dev/null <<'BASH'
 exec 3<>/dev/tcp/127.0.0.1/38988
-printf 'GET /readyz HTTP/1.0\r\nHost: 127.0.0.1:38988\r\n\r\n' >&3
+printf 'GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:38988\r\n\r\n' >&3
 read -r protocol status reason <&3
 [[ $protocol == HTTP/* && $status == 200 ]]
 BASH
@@ -105,12 +106,12 @@ start() {
   fi
   deadline=$((SECONDS + 300))
   while (( SECONDS < deadline )); do
-    if ready && running; then return 0; fi
+    if live && running; then return 0; fi
     sleep 1
     running || break
   done
   stop
-  printf '%s\n' 'ROOMusic 启动失败或等待就绪超时。' >> "$TRIM_TEMP_LOGFILE"
+  printf '%s\n' 'ROOMusic 启动失败或等待端口响应超时。' >> "$TRIM_TEMP_LOGFILE"
   tail -n 30 "$log_file" >> "$TRIM_TEMP_LOGFILE"
   return 1
 }
@@ -118,6 +119,6 @@ start() {
 case "${1:-}" in
   start) start ;;
   stop) stop ;;
-  status) running && ready || exit 3 ;;
+  status) running && live || exit 3 ;;
   *) exit 1 ;;
 esac

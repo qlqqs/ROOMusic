@@ -20,8 +20,8 @@ export function fetchTagReleaseState(releaseId: string, signal?: AbortSignal): P
 }
 
 /** 范围汇总只读数据库，不读文件；整库也在两秒内返回。 */
-export function fetchTagSummary(scope: TagScope): Promise<ApiResponse<TagSummaryDTO>> {
-  return apiRequest({ method: "POST", path: `${base}/summary`, body: { scope } }, decodeTagSummary);
+export function fetchTagSummary(scope: TagScope, signal?: AbortSignal): Promise<ApiResponse<TagSummaryDTO>> {
+  return apiRequest({ method: "POST", path: `${base}/summary`, body: { scope }, signal }, decodeTagSummary);
 }
 
 /** 开始一次写入或恢复；同一个 requestKey 重发得到同一次运行。已有一次在跑时返回 409 tag_writeback_running。 */

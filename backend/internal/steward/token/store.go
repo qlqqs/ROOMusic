@@ -109,6 +109,13 @@ func (s *Store) Revoke(ctx context.Context, userID, id string) error {
 	return nil
 }
 
+// RevokeUserCredentials 在改密或重置密码的事务里吊销该用户全部未吊销的令牌，保留令牌行。
+func (s *Store) RevokeUserCredentials(ctx context.Context, tx *sql.Tx, userID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE steward_access_tokens SET revoked_at=clock_timestamp()
+ WHERE user_id=$1::uuid AND revoked_at IS NULL`, userID)
+	return err
+}
+
 // Validate 校验明文、吊销和到期状态，再由身份能力取得当前启用用户。
 // 成功认证的使用时间每分钟最多更新一次；查询与更新错误不冒充无效凭据。
 func (s *Store) Validate(ctx context.Context, plaintext string) (Principal, error) {

@@ -48,9 +48,22 @@ for dir in /run/secrets /data /backups; do
     chmod 0700 "$dir" || echo "无法收紧 $dir 的权限（网络存储或 ACL），请在 NAS 上只给 $PUID:$PGID 读写" >&2
   fi
 done
+# data 文件多：按同一 PUID:PGID 改过一次后记在 owner_mark，之后不再逐个检查；
+# backups 文件少，每次都查，命令行备份留下的文件也能改回。以 root 运行时删掉记录，换回普通用户时重新检查。
+owner_mark=/data/.roomusic-owner
+chown_tree() {
+  if ! find "$1" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +; then
+    echo "无法把 $1 里的文件属主改为 $PUID:$PGID（网络存储或 ACL），请在 NAS 上手动修改" >&2
+    return 1
+  fi
+}
 if [ "$PUID" != 0 ]; then
-  find /data /backups \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + ||
-    echo "无法把 data、backups 里的文件属主改为 $PUID:$PGID（网络存储或 ACL），请在 NAS 上手动修改" >&2
+  if [ "$(cat "$owner_mark" 2>/dev/null)" != "$PUID:$PGID" ] && chown_tree /data; then
+    printf '%s\n' "$PUID:$PGID" > "$owner_mark"
+  fi
+  chown_tree /backups || true
+else
+  rm -f "$owner_mark"
 fi
 if [ -f "$password_file" ]; then
   if [ "$(stat -c '%u:%g' "$password_file")" != "$PUID:$PGID" ]; then
@@ -74,6 +87,8 @@ if [ -n "$data_root" ]; then
 fi
 
 if [ "$PUID" != 0 ]; then
-  exec su-exec "$PUID:$PGID" /app/roomusic "$@"
+  # 降权时经 inheritable 与 ambient 保留低端口权限，no-new-privileges 下 exec 后仍有效，PTP 才能绑定 319/320。
+  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
+    --inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service -- /app/roomusic "$@"
 fi
 exec /app/roomusic "$@"

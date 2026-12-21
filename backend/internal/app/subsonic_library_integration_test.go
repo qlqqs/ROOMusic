@@ -156,7 +156,7 @@ func TestPostgreSQLSubsonicScanStatusCoalescesTenRequests(t *testing.T) {
 	probe := &presentTrackCountProbe{DB: a.database, started: make(chan struct{}), release: make(chan struct{})}
 	devices := zones.NewService(a.database, zones.Options{TempDir: a.dataDirectory})
 	t.Cleanup(devices.Close)
-	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{Zones: devices, Catalog: catalog.NewStore(probe), Scan: a.app.library})
+	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{Zones: devices, Catalog: catalog.NewStore(probe), Scan: a.app.library, Lifecycle: t.Context()})
 	params := subsonicParameters(subsonicAdmin, subsonicPassword, "plain")
 	requireSubsonicOK(t, requestSubsonic(a, http.MethodGet, "ping", params))
 	path := "/rest/getScanStatus?" + params.Encode()

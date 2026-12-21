@@ -113,6 +113,18 @@ describe("顶部的短时提示", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(3);
   });
 
+  it("clear 关掉全部提示，包括不会自动消失的失败提示；之后新的提示照常显示", () => {
+    mount();
+    show({ tone: "success", message: "已保存。" });
+    show({ tone: "error", message: "保存失败。" });
+    act(() => toaster.clear());
+    expect(screen.queryByText("已保存。")).toBeNull();
+    expect(screen.queryByText("保存失败。")).toBeNull();
+    expect(screen.queryByRole("region", { name: "提示" })).toBeNull();
+    show({ tone: "success", message: "已删除。" });
+    expect(screen.getByRole("status").textContent).toBe("已删除。");
+  });
+
   it("提示里的按钮先关掉这条提示再做", () => {
     mount();
     const undo = vi.fn();

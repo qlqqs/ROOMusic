@@ -177,14 +177,11 @@ func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curati
 			return nil, nil, err
 		}
 		text := []rune(content)
+		lower := strings.ToLower(content)
 		start := -1
 		for _, name := range local.Names {
-			if name == "" {
-				continue
-			}
-			if offset := strings.Index(strings.ToLower(content), strings.ToLower(name)); offset >= 0 {
+			if offset := curation.BoundedIndex(lower, strings.ToLower(name)); offset >= 0 {
 				// 小写化可能改变字节数，截取位置按小写结果的字符数映射。
-				lower := strings.ToLower(content)
 				start = len([]rune(lower[:offset]))
 				break
 			}

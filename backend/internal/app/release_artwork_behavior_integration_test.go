@@ -358,6 +358,21 @@ func TestPostgreSQLReleaseArtworkRejectsUnsafeInputs(t *testing.T) {
 			requireUnchanged(t)
 		})
 	}
+	// 目录图片在锁外先核对归属并解码：不属于该发行时，即使版本已过期也先报输入无效；属于该发行时才报版本冲突。
+	f.seedAttachment(t, "Target/regular.png", "png", 1, 1)
+	for _, tc := range []struct {
+		name, path, code string
+		status           int
+	}{
+		{"stale_revision/another_release", "Other/image.png", "invalid_input", http.StatusBadRequest},
+		{"stale_revision/own_image", "Target/regular.png", "revision_conflict", http.StatusConflict},
+	} {
+		t.Run("attachment/"+tc.name, func(t *testing.T) {
+			response := f.request(t, http.MethodPut, "/artwork", f.attachmentInput(tc.path, before.Revision-1), uuid.New())
+			requireAPIError(t, response, tc.status, tc.code)
+			requireUnchanged(t)
+		})
+	}
 	for _, tc := range []struct {
 		name   string
 		data   []byte

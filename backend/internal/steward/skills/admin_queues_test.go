@@ -89,7 +89,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 	definitions := catalogtools.StewardTools(catalog.NewStore(nil), governance.NewStore(nil))
 	definitions = append(definitions, governancetools.StewardTools(nil, nil)...)
 	definitions = append(definitions, librarytools.BrowseTools(nil)...)
-	definitions = append(definitions, librarytools.ConfigTools(nil, nil, nil)...)
+	definitions = append(definitions, librarytools.ConfigTools(nil, nil)...)
 	definitions = append(definitions, operationtools.RevertTools(nil)...)
 	definitions = append(definitions, curationtools.RegroupLocalFiles(nil), curationtools.MatchReleaseExternal(nil))
 	definitions = append(definitions, web.New(nil, nil, nil, nil).StewardTools()...)

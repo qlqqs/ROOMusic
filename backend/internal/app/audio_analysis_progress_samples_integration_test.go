@@ -132,7 +132,7 @@ func TestPostgreSQLAudioAnalysisProgressAPISamples(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	guard := identity.NewGuardWithSameHost(app.database)
-	playbackapi.New(guard, nil, ctx, logger, playbackapi.Options{
+	playbackapi.New(guard, nil, logger, playbackapi.Options{
 		AnalysisProgress: playback.NewAnalysisProgressProvider(tx, analysis.Version, worker),
 	}).Register(mux)
 	handler := *app

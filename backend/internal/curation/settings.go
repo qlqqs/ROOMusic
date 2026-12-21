@@ -268,11 +268,21 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 		return Settings{}, err
 	}
 	defer tx.Rollback()
-	if patch.MaxRequestTokens != nil || patch.SetMaxOutputTokens {
+	if patch.MaxRequestTokens != nil || patch.SetMaxOutputTokens || patch.SetDailyTokenLimit {
 		var oldRequest int64
-		var oldOutput *int64
-		if err := tx.QueryRowContext(ctx, `SELECT max_request_tokens,max_output_tokens FROM curation_settings WHERE id=1 FOR UPDATE`).Scan(&oldRequest, &oldOutput); err != nil {
+		var oldOutput, oldDaily *int64
+		if err := tx.QueryRowContext(ctx, `SELECT max_request_tokens,max_output_tokens,model_daily_token_limit FROM curation_settings WHERE id=1 FOR UPDATE`).Scan(&oldRequest, &oldOutput, &oldDaily); err != nil {
 			return Settings{}, err
+		}
+		if patch.SetDailyTokenLimit && oldDaily != nil && (patch.DailyTokenLimit == nil || *patch.DailyTokenLimit > *oldDaily) {
+			// 额度不足的项都延到下一个额度日的零点；调高或取消日上限后立即可以再领取。
+			next := NextBudgetDay(time.Now())
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET next_attempt_at=NULL,updated_at=now() WHERE status IN ('waiting_model','waiting_route') AND next_attempt_at=$1`, next); err != nil {
+				return Settings{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET next_attempt_at=NULL WHERE run_id IS NULL AND next_attempt_at=$1`, next); err != nil {
+				return Settings{}, err
+			}
 		}
 		raiseRequest := patch.MaxRequestTokens != nil && *patch.MaxRequestTokens > oldRequest
 		raiseOutput := patch.SetMaxOutputTokens && oldOutput != nil && (patch.MaxOutputTokens == nil || *patch.MaxOutputTokens > *oldOutput)
@@ -282,8 +292,11 @@ func (w *Writer) UpdateModelSettings(ctx context.Context, actorID string, enable
 			}
 		}
 		if raiseRequest || raiseOutput {
-			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',attempts=0,last_error=NULL,next_attempt_at=NULL
- WHERE status='shelved' AND (($1 AND last_error='request_budget') OR ($2 AND last_error='output_limit'))`, raiseRequest, raiseOutput); err != nil {
+			// 重做因回复截断放弃的已完成范围重新打上重做标记，旧值继续生效。
+			if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status=CASE WHEN status='shelved' THEN 'waiting' ELSE status END,
+ redo_requested_at=CASE WHEN status='done' THEN now() ELSE redo_requested_at END,attempts=0,last_error=NULL,next_attempt_at=NULL
+ WHERE run_id IS NULL AND ((status='shelved' AND (($1 AND last_error='request_budget') OR ($2 AND last_error='output_limit')))
+ OR (status='done' AND $2 AND last_error='output_limit'))`, raiseRequest, raiseOutput); err != nil {
 				return Settings{}, err
 			}
 		}

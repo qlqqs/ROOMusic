@@ -573,7 +573,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	issueReports := newIssueReports(database, settings, diagnosticService)
 	tagJobs := tagwriteback.NewRunner(tags)
 	tagHandlers{guard, tags, tagJobs}.register(mux)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, reservedPaths: settings.ReservedLibraryPaths(), audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
@@ -621,7 +621,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	curationHandlers.Register(mux)
 	background := backgroundQueues{guard: guard, writer: curationWriter, program: programWorker, model: scheduler, analysis: progress}
 	mux.HandleFunc("GET /api/v1/admin/background/queues", background.serve)
-	playbackapi.New(guard, playbackService, lifecycle, logger, playbackapi.Options{
+	playbackapi.New(guard, playbackService, logger, playbackapi.Options{
 		AnalysisProgress: progress, AnalysisSettings: analysisSettings,
 	}).Register(mux)
 	listeningapi.New(guard, listeningService).Register(mux)
@@ -667,9 +667,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
-		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory,
+		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory, Lifecycle: lifecycle,
 	})
-	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithSessionRevoked(func(userID string) {
+	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithCredentialRevokers(subsonic, tokens.store).WithSessionRevoked(func(userID string) {
 		subsonic.Forget(userID)
 		lanDevices.SessionRevoked(userID)
 		if supervisor != nil {
@@ -717,31 +717,35 @@ func InitializeCatalog(ctx context.Context, database *sql.DB) error {
 	return maintenance.Initialize(ctx, database)
 }
 
-// WaitForZones 在关闭数据库前等待播放区释放会话并停止定时任务。
-func (application *App) WaitForZones(ctx context.Context) error {
+// waitClosed 等待 done 关闭。done 已关闭时即使 ctx 也已过期仍算完成，
+// 停机等待耗尽期限后不会因 select 随机选中而误记“退出超时”。
+func waitClosed(ctx context.Context, done <-chan struct{}) error {
 	select {
-	case <-application.zonesDone:
+	case <-done:
+		return nil
+	default:
+	}
+	select {
+	case <-done:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
+// WaitForZones 在关闭数据库前等待播放区释放会话并停止定时任务。
+func (application *App) WaitForZones(ctx context.Context) error {
+	return waitClosed(ctx, application.zonesDone)
+}
+
 // WaitForCatalogMaintenance 在关闭数据库前有界等待已取消的后台维护退出。
 func (application *App) WaitForCatalogMaintenance(ctx context.Context) error {
-	select {
-	case <-application.catalogDone:
-	case <-ctx.Done():
-		return ctx.Err()
+	if err := waitClosed(ctx, application.catalogDone); err != nil {
+		return err
 	}
 	select {
 	case <-application.lifecycleDone:
-		select {
-		case <-application.catalogOrderDone:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		return waitClosed(ctx, application.catalogOrderDone)
 	default:
 		return nil
 	}
@@ -752,52 +756,25 @@ func (application *App) Handler() http.Handler { return application.handler }
 
 // WaitForAnalysis 等待分析工作者退出；生命周期取消会中止正在运行的 ffmpeg 进程组。
 func (application *App) WaitForAnalysis(ctx context.Context) error {
-	select {
-	case <-application.analysisDone:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return waitClosed(ctx, application.analysisDone)
 }
 
 // WaitForCurationProgram 等待整理工作者与全库重扫阶段机退出。
 func (application *App) WaitForCurationProgram(ctx context.Context) error {
-	select {
-	case <-application.programDone:
-	case <-ctx.Done():
-		return ctx.Err()
+	for _, done := range []<-chan struct{}{application.programDone, application.modelDone, application.redoDone, application.tagDone} {
+		if err := waitClosed(ctx, done); err != nil {
+			return err
+		}
 	}
-	select {
-	case <-application.modelDone:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case <-application.redoDone:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case <-application.tagDone:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return nil
 }
 
 // WaitForScanScheduler 在生命周期取消后等待调度器退出，再等待扫描 worker，避免停机期间新增 worker。
 func (application *App) WaitForScanScheduler(ctx context.Context) error {
-	select {
-	case <-application.scanSchedulerDone:
-	case <-ctx.Done():
-		return ctx.Err()
+	if err := waitClosed(ctx, application.scanSchedulerDone); err != nil {
+		return err
 	}
-	select {
-	case <-application.recommendationDone:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return waitClosed(ctx, application.recommendationDone)
 }
 
 // WaitForScans 等待所有扫描 worker 退出，或在 ctx 结束时返回其错误。

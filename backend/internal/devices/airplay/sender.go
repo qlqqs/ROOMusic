@@ -25,9 +25,11 @@ type Sender struct {
 	fallbacks         chan error
 	groupClockLoss    chan error
 	rebuilding        bool
+	rebuilt           chan struct{}
 	lostClock         *mediaSession
 	soloPackets       []SourcePacket
 	heartbeatFailures int
+	clockFailures     int
 	err               error
 	done              chan struct{}
 	wake              chan struct{}
@@ -181,6 +183,9 @@ func (s *Sender) SendAt(ctx context.Context, pcm []byte, at time.Time, content i
 	if err := s.check(); err != nil {
 		return err
 	}
+	if err := s.awaitMedia(ctx); err != nil {
+		return err
+	}
 	if !s.paused.IsZero() {
 		return errors.New("AirPlay 发送端已暂停")
 	}
@@ -261,6 +266,7 @@ type SourcePacket struct {
 func (s *Sender) BeginGroup() (tail []byte, next time.Time, history []SourcePacket, latency uint32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.awaitMedia(context.Background())
 	tail = append([]byte(nil), s.pending...)
 	s.pending = s.pending[:0]
 	if s.media != nil {
@@ -313,6 +319,9 @@ func (s *Sender) writePart(ctx context.Context, pcm []byte) (int, error) {
 	if err := s.check(); err != nil {
 		return 0, err
 	}
+	if err := s.awaitMedia(ctx); err != nil {
+		return 0, err
+	}
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -355,6 +364,9 @@ func (s *Sender) Drain(ctx context.Context) error {
 		if err == nil {
 			err = ctx.Err()
 		}
+		if err == nil {
+			err = s.awaitMedia(ctx)
+		}
 		if err == nil && !s.paused.IsZero() {
 			err = errors.New("已暂停的 AirPlay 会话无法排空")
 		}
@@ -389,6 +401,9 @@ func (s *Sender) Pause(ctx context.Context) error {
 	if !s.paused.IsZero() {
 		return nil
 	}
+	if err := s.awaitMedia(ctx); err != nil {
+		return err
+	}
 	if err := s.sendTail(ctx); err != nil {
 		return err
 	}
@@ -412,7 +427,7 @@ func (s *Sender) Resume(ctx context.Context) error {
 		if s.groupLatency > 0 {
 			m.setGroupLatency(max(s.groupLatency, m.groupLatency))
 		}
-		s.heartbeatFailures = 0
+		s.heartbeatFailures, s.clockFailures = 0, 0
 		s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), m.fallback
 		if err = s.restoreControls(ctx, m); err != nil {
 			m.shutdown(true)
@@ -564,6 +579,9 @@ func (s *Sender) maintain() {
 	}
 }
 
+// 时钟探测与 RTSP 心跳都要连续失败这么多次才判定断开，单次抖动不结束播放。
+const heartbeatTolerance = 3
+
 func (s *Sender) heartbeat() {
 	s.mu.Lock()
 	m := s.media
@@ -572,7 +590,20 @@ func (s *Sender) heartbeat() {
 		return
 	}
 	if m.clock != nil {
-		if err := m.refreshClock(); err != nil {
+		err := m.refreshClock()
+		s.mu.Lock()
+		if s.media != m {
+			s.mu.Unlock()
+			return
+		}
+		if err == nil {
+			s.clockFailures = 0
+		} else {
+			s.clockFailures++
+		}
+		lost := s.clockFailures >= heartbeatTolerance
+		s.mu.Unlock()
+		if lost {
 			s.clockLost(m, err)
 			return
 		}
@@ -594,7 +625,7 @@ func (s *Sender) heartbeat() {
 		return
 	}
 	s.heartbeatFailures++
-	if s.heartbeatFailures >= 3 {
+	if s.heartbeatFailures >= heartbeatTolerance {
 		s.finish(err, false)
 	}
 }

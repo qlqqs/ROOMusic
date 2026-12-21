@@ -22,6 +22,8 @@ const passwordPurpose = "outbound_proxy"
 var (
 	ErrInvalid  = errors.New("代理设置无效")
 	ErrConflict = errors.New("代理设置版本冲突")
+	// ErrPasswordRequired 表示连接目标变了而请求没带密码：已存的密码只发给原来的代理。
+	ErrPasswordRequired = errors.New("代理目标变化后需要重新输入密码")
 )
 
 type Endpoint struct {
@@ -141,7 +143,11 @@ func (s *Service) Save(ctx context.Context, d Draft, actor string) (Settings, er
 	if old.Version != *d.Version {
 		return Settings{}, ErrConflict
 	}
-	if d.Password != nil {
+	if d.Password == nil {
+		if ciphertext, err = storedPassword(old, ciphertext, d.Endpoint); err != nil {
+			return Settings{}, err
+		}
+	} else {
 		ciphertext = nil
 		if *d.Password != "" {
 			ciphertext, err = s.keys.Seal("instance", passwordPurpose, []byte(*d.Password))
@@ -170,15 +176,30 @@ func (s *Service) Test(ctx context.Context, d Draft) (string, error) {
 	}
 	var ciphertext []byte
 	if d.Password == nil {
-		_, stored, err := s.read(ctx)
+		old, stored, err := s.read(ctx)
 		if err != nil {
 			return "", err
 		}
-		ciphertext = stored
+		if ciphertext, err = storedPassword(old, stored, d.Endpoint); err != nil {
+			return "", err
+		}
 	}
 	cfg := s.config(d.Endpoint, ciphertext)
 	if d.Password != nil {
 		cfg.Password = *d.Password
 	}
 	return egress.ProbeProxy(ctx, cfg), nil
+}
+
+// storedPassword 返回请求没带密码时可沿用的已存密文：只有协议、主机、端口、用户名都没变才沿用，
+// 否则管理员能把只写的密码发到自己指定的主机。保存与测试共用。
+func storedPassword(old Settings, ciphertext []byte, next Endpoint) ([]byte, error) {
+	if len(ciphertext) == 0 {
+		return nil, nil
+	}
+	samePort := (old.Port == nil) == (next.Port == nil) && (old.Port == nil || *old.Port == *next.Port)
+	if old.Scheme != next.Scheme || old.Host != next.Host || !samePort || old.Username != next.Username {
+		return nil, ErrPasswordRequired
+	}
+	return ciphertext, nil
 }

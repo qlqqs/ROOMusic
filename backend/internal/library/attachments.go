@@ -95,7 +95,7 @@ func (d attachmentDirectory) read(root registeredRoot) ([]ingest.Attachment, err
 	for _, file := range d.files {
 		a := ingest.Attachment{RelativePath: file.path, Kind: "document"}
 		if !strings.EqualFold(filepath.Ext(file.path), ".pdf") {
-			f, err := os.Open(filepath.Join(root.Path, file.path))
+			f, err := openRegularPath(filepath.Join(root.Path, file.path))
 			if err != nil {
 				return nil, err
 			}

@@ -364,19 +364,6 @@ func loadReleaseInfos(ctx context.Context, database operations.Queryer, records 
 	return readReleaseInfos(ctx, database, ids)
 }
 
-// DescribeReleaseEdits 按发行可见性与人工版本统一判断撤销资格。
-func DescribeReleaseEdits(ctx context.Context, q operations.Queryer, records []operations.Record) (map[string]operations.Description, error) {
-	infos, err := loadReleaseInfos(ctx, q, records)
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]operations.Description, len(records))
-	for _, r := range records {
-		result[r.ID] = infos.describe(r)
-	}
-	return result, nil
-}
-
 func LoadOperationReleases(ctx context.Context, q operations.Queryer, ids []string) (map[string]operations.ReleaseInfo, error) {
 	entries, err := readReleaseInfos(ctx, q, ids)
 	if err != nil {

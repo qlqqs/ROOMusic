@@ -36,19 +36,53 @@ export function TransportControls({ size = "default", leading, trailing }: Trans
     {trailing === undefined ? null : <span className={cx(styles.slot, hideNarrow)}>{trailing}</span>}
   </div>;
 }
+/** 方向键每按一下跳的秒数。 */
+const SEEK_STEP_SECONDS = 5;
+const seekKeyDirections: Partial<Record<string, -1 | 1>> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+
 /**
  * 播放进度：inline 是“进度条 + 位置 / 时长”，ends 是两端各一个时间（全屏）。给了 wave（波形画布）时，原生 range 透明地盖在波形上，
  * 点击、拖动、键盘与可访问名称都仍由它提供。
+ * 按住指针拖动时只预览（进度、波形与时间跟着走），在页面任何位置松手才定位一次；方向键每下跳 5 秒，按住连跳，松开时定位一次；
+ * 其余改值（Home、End、读屏的增减）立即定位。
  */
 export function SeekControl({ layout = "inline", wave }: { layout?: "inline" | "ends"; wave?: ReactNode }) {
   const m = useMessages(playerMessages);
   const engine = usePlayerEngine();
   const progress = usePlayerProgress();
   const stale = useRemoteProgressStale();
+  const dragging = useRef(false);
   const position = formatDuration(progress.positionSeconds);
   const duration = progress.durationSeconds === null ? "—:—" : formatDuration(progress.durationSeconds);
   const text = `${position} / ${duration}`;
-  const range = <input type="range" className={wave === undefined ? undefined : styles.overlay} aria-label={m.progress} aria-valuetext={text} min={0} max={progress.durationSeconds ?? 0} step={0.1} value={progress.positionSeconds} disabled={!progress.seekable || progress.durationSeconds === null} onChange={(event) => engine.seek(Number(event.target.value))} />;
+  const startDrag = () => {
+    if (dragging.current) return;
+    dragging.current = true;
+    const end = () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      dragging.current = false;
+      engine.commitSeek();
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+  const range = <input type="range" className={wave === undefined ? undefined : styles.overlay} aria-label={m.progress} aria-valuetext={text} min={0} max={progress.durationSeconds ?? 0} step={1} value={progress.positionSeconds} disabled={!progress.seekable || progress.durationSeconds === null}
+    onPointerDown={startDrag}
+    onChange={(event) => {
+      const seconds = Number(event.target.value);
+      if (dragging.current) engine.previewSeek(seconds);
+      else engine.seek(seconds);
+    }}
+    onKeyDown={(event) => {
+      const direction = seekKeyDirections[event.key];
+      if (direction === undefined) return;
+      event.preventDefault();
+      engine.previewSeek(engine.getProgress().positionSeconds + direction * SEEK_STEP_SECONDS);
+    }}
+    onKeyUp={(event) => {
+      if (seekKeyDirections[event.key] !== undefined) engine.commitSeek();
+    }} />;
   const input = wave === undefined ? range : <div className={styles.wave}>{wave}{range}</div>;
   if (layout === "ends") return <div className={styles.seek} data-stale={stale ? "" : undefined}><span aria-hidden="true">{position}</span>{input}<span aria-hidden="true">{duration}</span></div>;
   return <div className={styles.seek} data-stale={stale ? "" : undefined}>{input}<span>{text}</span></div>;

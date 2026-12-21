@@ -144,7 +144,7 @@ describe("服务端信号路径", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       "来源FLAC 384 kHz 24 bit",
       "采样率转换384 kHz → 192 kHz兼容转换",
-      "Headroom−3.1 dB",
+      "电平余量−3.1 dB",
       "编码Opus 128 kbps有损",
       "输出客厅 · Chrome",
     ]);

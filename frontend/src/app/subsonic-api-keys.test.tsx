@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decode as d } from "../shared/api";
 import { installFakeApi, installFakeSession } from "../test/fake-api";
-import { jsonResponse } from "../test/http";
+import { jsonResponse, sampleResponse } from "../test/http";
 import { renderApp } from "../test/render-app";
 
 const keysPath = "/api/v1/me/subsonic/api-keys";
@@ -161,5 +161,29 @@ describe("第三方客户端：API 密钥", () => {
     await user.click(group.getByRole("button", { name: "复制密钥 手机" }));
     expect(await screen.findByText("此密钥已吊销，列表已刷新。")).toBeTruthy();
     await waitFor(() => expect(group.queryByText("手机")).toBeNull());
+  });
+
+  it("改密成功后重读密钥列表：服务端作废的密钥从列表消失", async () => {
+    const user = userEvent.setup();
+    const { api, state } = setup();
+    renderApp({ path: "/settings/account" });
+    const group = await clientsGroup();
+    await group.findByText("手机");
+    const reads = api.requestsTo("GET", keysPath).length;
+    // 后端改密时删掉这个账号的全部密钥。
+    api.on("POST", "/api/v1/auth/password", () => {
+      state.keys = [];
+      return sampleResponse("auth/password-changed");
+    });
+    await user.click(screen.getByRole("button", { name: "修改密码" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "修改密码" }));
+    await user.type(dialog.getByLabelText("当前密码"), "listener-password");
+    await user.type(dialog.getByLabelText("新密码"), "new account password");
+    await user.type(dialog.getByLabelText("确认新密码"), "new account password");
+    await user.click(dialog.getByRole("button", { name: "修改密码" }));
+    await dialog.findByRole("button", { name: "完成" });
+    await waitFor(() => expect(api.requestsTo("GET", keysPath).length).toBeGreaterThan(reads));
+    await waitFor(() => expect(group.queryByText("手机")).toBeNull());
+    expect(group.queryByText("桌面")).toBeNull();
   });
 });

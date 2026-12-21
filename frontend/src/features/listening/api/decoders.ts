@@ -8,13 +8,6 @@ export const MAX_HISTORY_PAGE_SIZE = 100;
 /** “播放全部”一次取回的历史曲目上限（后端固定值，与 catalog 一次批量读取的上限一致）。 */
 export const HISTORY_QUEUE_LIMIT = 1000;
 
-// 记录一次播放的响应（201，重放同样是 201 与同一个响应）。
-const recordedPlayDecoder = d.object({
-  id: d.uuid(),
-  track_id: d.uuid(),
-  played_at: d.timestamp(),
-});
-
 // 最近播放的一个发行：当前所在的组与发行摘要（与专辑列表同一个摘要形状，含封面）、最后播放的时间与曲目。
 const recentReleaseDecoder = d.object({
   group_id: d.uuid(),
@@ -82,7 +75,6 @@ const historyQueueDecoder = d.object({
   has_history: d.boolean(),
 });
 
-export const decodeRecordedPlay = d.defineDecoder(recordedPlayDecoder);
 export const decodeRecentReleases = d.defineDecoder(recentReleasesDecoder);
 export const decodePlaysCleared = d.defineDecoder(playsClearedDecoder);
 export const decodeHistoryTracks = d.defineDecoder(historyTracksDecoder);
@@ -90,7 +82,6 @@ export const decodeHistoryQueue = d.defineDecoder(historyQueueDecoder);
 /** 从历史中移除一首曲目的响应：删掉的播放记录数，与清除全部同一形状（没有记录时为 0）。 */
 export const decodeTrackPlaysDeleted = d.defineDecoder(playsClearedDecoder);
 
-export type RecordedPlayDTO = d.Infer<typeof recordedPlayDecoder>;
 export type RecentReleaseDTO = d.Infer<typeof recentReleaseDecoder>;
 export type RecentReleasesDTO = d.Infer<typeof recentReleasesDecoder>;
 export type PlaysClearedDTO = d.Infer<typeof playsClearedDecoder>;

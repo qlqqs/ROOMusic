@@ -14,6 +14,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
+	"github.com/qlqq/roomusic/backend/internal/steward/token"
+	subsonicauth "github.com/qlqq/roomusic/backend/internal/subsonic/auth"
 	"golang.org/x/term"
 )
 
@@ -91,11 +93,15 @@ func runResetPassword(ctx context.Context, args []string, env resetPasswordEnv) 
 		return passwordCommandError(ctx, env, err, args[0], true)
 	}
 	defer database.Close()
-	result, err := identity.ResetPasswordByUsername(ctx, database, args[0], password)
+	// 与网页重置相同：同一事务里删除 Subsonic API 密钥、吊销管家访问令牌，攻击者建的凭据随之失效。
+	// 两个撤销实现只用传入的事务，不需要实例密钥、限流器或用户读取。
+	revokers := []identity.CredentialRevoker{subsonicauth.New(database, nil, nil, nil), token.NewStore(database, nil)}
+	result, err := identity.ResetPasswordByUsername(ctx, database, args[0], password, identity.PasswordChangeHooks{Revokers: revokers})
 	if err != nil {
 		return passwordCommandError(ctx, env, err, args[0], false)
 	}
 	fmt.Fprintf(env.stdout, "已重置“%s”的密码，这个账号已在所有设备上退出登录。\n", args[0])
+	fmt.Fprintln(env.stdout, "这个账号的 Subsonic API 密钥和管家访问令牌已全部作废，相关客户端需要重新配置。")
 	if result.Disabled {
 		fmt.Fprintln(env.stdout, "这个账号现在是停用的，要在成员页重新启用后才能登录。")
 	}

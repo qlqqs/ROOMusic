@@ -23,6 +23,7 @@ vi.mock("../player-provider", () => ({
 
 let engine: PlayerController;
 let client: QueryClient;
+let fetchStub: MockInstance<typeof fetch>;
 const requests: { path: string; method: string | undefined; body: unknown }[] = [];
 
 beforeEach(() => {
@@ -30,7 +31,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   engine = testPlayerController(fakeZoneServer()).controller;
   engine.attach();
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
+  fetchStub = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input);
     requests.push({ path, method: init?.method, body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
     const samples: Record<string, string> = {
@@ -43,7 +44,8 @@ beforeEach(() => {
     if (name === undefined) throw new Error(`未预期的请求：${path}`);
     const sample = loadApiSample(`dsp/responses/${name}`);
     return new Response(JSON.stringify(sample.body), { status: sample.status, headers: { "Content-Type": "application/json" } });
-  }));
+  });
+  vi.stubGlobal("fetch", fetchStub);
 });
 
 afterEach(() => {
@@ -162,5 +164,36 @@ describe("PEQ 最小交互", () => {
     if (heading === null) throw new Error("编辑器没有标题区域");
     expect(heading.textContent).toContain(`HD650 · ${selected.author}`);
     expect(within(heading).getByRole("link", { name: selected.author }).getAttribute("href")).toBe(selected.link);
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,<p>x</p>", "not a url"])("OPRA 配置的来源地址不安全（%s）时：列表与编辑器头部都不渲染成链接", async (link) => {
+    const user = userEvent.setup();
+    const sampled = fetchStub.getMockImplementation();
+    if (sampled === undefined) throw new Error("缺少请求替身");
+    fetchStub.mockImplementation(async (input, init) => {
+      const response = await sampled(input, init);
+      if (!String(input).includes("/opra/products/")) return response;
+      // 列表用配置的 link，编辑器头部用套用后 PEQ 文档里来源的 link：两处都换成不安全的地址。
+      const body = (await response.json()) as { eqs: { link: string; peq: { source: Record<string, unknown> } }[] };
+      body.eqs = body.eqs.map((eq) => ({ ...eq, link, peq: { ...eq.peq, source: { ...eq.peq.source, link } } }));
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const submit = await viewEditor();
+    await user.click(screen.getByRole("button", { name: "耳机校正" }));
+    const dialog = screen.getByRole("dialog", { name: "耳机校正" });
+    await user.type(within(dialog).getByRole("searchbox", { name: "耳机型号" }), "HD650");
+    await user.click(await within(dialog).findByRole("button", { name: /^Sennheiser HD650/ }));
+    const row = (await within(dialog).findByText("Harman Target", { exact: true })).closest("li");
+    if (row === null) throw new Error("OPRA 配置没有列表项");
+    expect(within(row).queryByRole("link")).toBeNull();
+    expect(row.querySelector("a")).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "套用" }));
+
+    expect(submittedPeq(submit).source).toMatchObject({ kind: "opra", link });
+    const editor = screen.getByRole("dialog", { name: "参数均衡" });
+    const heading = within(editor).getByRole("heading", { name: "参数均衡" }).parentElement;
+    if (heading === null) throw new Error("编辑器没有标题区域");
+    expect(heading.textContent).toContain("HD650 · oratory1990");
+    expect(heading.querySelector("a")).toBeNull();
   });
 });

@@ -103,7 +103,7 @@ func (services stewardToolServices) configuredTools(configuration *stewardConfig
 	if configuration.reports != nil {
 		definitions = append(definitions, configuration.reports.Tools()...)
 	}
-	definitions = append(definitions, librarytools.ConfigTools(services.scans, configuration.reservedPaths, services.logger)...)
+	definitions = append(definitions, librarytools.ConfigTools(services.scans, services.logger)...)
 	definitions = append(definitions, diagnostictools.StewardTools(configuration.diagnostics)...)
 	definitions = append(definitions, diagnostictools.ClientPageTools(configuration.clientPages)...)
 	definitions = append(definitions, backuptools.StewardTools(configuration.backups, services.database, services.logger)...)

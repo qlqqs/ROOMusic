@@ -41,7 +41,7 @@ backend/
 │   │   ├── parser/                 # 音频与 CUE 解析、与标签无关的音频内容指纹（叶子包）
 │   │   │   └── parsertest/         # 仅测试使用：合成音频夹具
 │   │   └── httpapi/                # 目录、目录操作、扫描
-│   ├── playback/                   # 来源核对、安全打开、可渲染格式表与渲染来源入口（OpenForRender）、旧直出与停机中止
+│   ├── playback/                   # 来源核对、安全打开、可渲染格式表与渲染来源入口（OpenForRender）、原文件交付（OpenSource）与停机中止
 │   │   ├── dsdio/                  # DSF/DFF 容器探测、字节帧读取与跳转
 │   │   │   └── dst/                # 纯 Go DST 帧解码，只依赖标准库
 │   │   │       └── dsttest/         # 仅测试使用：合成 DST 帧与 DFF 文件
@@ -118,8 +118,8 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   `ingest.Fingerprinter` 向 library 取值（library 在注册 root 内校验路径后调用 parser）。ingest 不导入 catalog 核心、library 或
   parser。library 经 ingest 公开合同完成扫描写入；ingest 的负向对账保留读取 `scan_runs.started_at` 的既有跨表查询，本次不改变。
   library 的读取侧仍通过 `catalog.SafeRelativeSourceRef` 等核心合同取值。M5 管理员报告另消费 `catalog.Store.ListScanAddedAlbums` 与 `catalog/governance.Store.LoadClaimHintsBatch` 的公开只读入口，共用library拥有的只读RR事务，不查询catalog/治理私表。
-- `playback` 拥有来源核对与安全打开、可渲染格式表、渲染来源入口 `OpenForRender` 与旧直出（下一版删除），经 catalog、library 公开合同读取来源；
-  HTTP 层经 identity 鉴权。规则见[播放格式表与旧直出接口合同](./playback-contracts.md)。派生缓存已退役，`app.RemoveLegacyMediaCache` 在启动时删除旧 `media-cache`。
+- `playback` 拥有来源核对与安全打开、可渲染格式表、渲染来源入口 `OpenForRender` 与 Subsonic 用的原文件交付 `OpenSource`，经 catalog、library 公开合同读取来源；
+  HTTP 层经 identity 鉴权。规则见[播放格式表与来源安全打开合同](./playback-contracts.md)。派生缓存已退役，`app.RemoveLegacyMediaCache` 在启动时删除旧 `media-cache`。
   `zones` 是播放控制面，`playback/render` 实现它的渲染端口，`dsp/*` 是渲染用的纯算法；三者的依赖方向见下文“播放区”与“DSP”各节，对外协议见[播放区协议](./playback-zone-contracts.md)。
   `playback/analysis_worker.go` 拥有后台音频分析的单线程调度（扫描让路、低优先级、失败不阻塞）、源文件安全打开与进度提供者，经 catalog 公开函数读写分析结果、
   经 library 公开合同核对目录；`playback/analysis` 是只管 ffmpeg 与 PCM 计算的叶子包，由 `app.OpenAnalysis` 探测并装配，见[后台音频分析合同](./audio-analysis-contracts.md)。

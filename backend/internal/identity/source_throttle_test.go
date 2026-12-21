@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -55,9 +56,9 @@ func TestSourceThrottleLoginStateIndependent(t *testing.T) {
 	}
 	beginThrottle(t, login, "member", "mcp-source", [8]byte{}).Succeeded()
 	for i := 0; i < 30; i++ {
-		beginThrottle(t, login, fmt.Sprint(i), "login-source", [8]byte{})
+		failThrottle(t, login, fmt.Sprint(i), "login-source", [8]byte{})
 	}
-	attempt, err := login.Begin("overflow", "login-source", [8]byte{})
+	attempt, err := login.Begin(context.Background(), "overflow", "login-source", [8]byte{})
 	requireThrottle(t, attempt, err, "source", time.Minute)
 	if err := source.Check("login-source"); err != nil {
 		t.Fatal("登录限速影响 MCP")

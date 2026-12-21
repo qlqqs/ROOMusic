@@ -52,12 +52,13 @@ async function screenshot(page: Page, name: string, width: number) {
 }
 
 for (const width of widths) {
-  test(`${width}px：信号路径与 Headroom 不溢出，axe 无严重问题`, async ({ page, backend }) => {
+  test(`${width}px：信号路径与电平余量不溢出，axe 无严重问题`, async ({ page, backend }) => {
     await page.setViewportSize({ width, height: 900 });
     const mock = await backend.start({ signedInAs: "listener" });
     await setup(page, mock);
 
-    const headroom = page.getByRole("switch", { name: "Headroom", exact: true });
+    // 设置里的开关与信号路径里那一步用同一个词条：中文“电平余量”，英文界面为 Headroom。
+    const headroom = page.getByRole("switch", { name: "电平余量", exact: true });
     await headroom.click();
     await expect(headroom).toBeChecked();
     const gain = page.getByRole("slider", { name: "增益", exact: true });
@@ -65,11 +66,11 @@ for (const width of widths) {
     await expect(gain).toHaveValue("-3");
     await page.getByRole("switch", { name: "削波指示", exact: true }).scrollIntoViewIfNeeded();
     await screenshot(page, "headroom", width);
-    await expectNoHorizontalOverflow(page, `Headroom ${width}px`);
+    await expectNoHorizontalOverflow(page, `电平余量 ${width}px`);
     await expectFitsViewport(headroom.locator(".."));
     await expectFitsViewport(gain.locator(".."));
     await expectFitsViewport(page.getByRole("switch", { name: "削波指示", exact: true }).locator(".."));
-    await expectNoSeriousViolations(page, `Headroom ${width}px`);
+    await expectNoSeriousViolations(page, `电平余量 ${width}px`);
 
     // 宽屏从播放栏传输行进入；窄屏迷你栏隐藏信号入口，改从全屏传输行打开。
     const bar = page.getByRole("region", { name: "播放器", exact: true });
@@ -101,6 +102,7 @@ for (const width of widths) {
     const steps = dialog.getByRole("listitem");
     await expect(steps).toHaveCount(5);
     await expect(steps.first()).toContainText("来源");
+    await expect(steps.nth(2)).toContainText("电平余量");
     await expect(steps.nth(3)).toContainText("编码");
     await expect(steps.last()).toHaveText(/^输出\s*测试浏览器$/);
     await expect.poll(() => steps.nth(3).locator("span", { hasText: "Opus 128 kbps" }).last().evaluate((element) => Number(getComputedStyle(element).fontWeight))).toBeGreaterThanOrEqual(600);

@@ -11,34 +11,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-func (f *schedulerFixture) proposeException(t *testing.T, tool string, input any) curation.ModelException {
-	t.Helper()
-	q := f.next(t, false)
-	if tool == "resolve_release_match" {
-		var match struct {
-			ItemID string `json:"item_id"`
-		}
-		raw, err := json.Marshal(input)
-		requireCurationOK(t, err)
-		requireCurationOK(t, json.Unmarshal(raw, &match))
-		q.selectCandidate(t, match.ItemID, f.remote.ID)
-	} else {
-		q.tool(t, tool, input)
-	}
-	f.next(t, true).review(t, "needs_human_confirmation")
-	schedulerWait(t, "审查不确定后保留建议", func() bool {
-		_, total, err := f.writer.ListExceptions(t.Context(), "open", 1, 10)
-		requireCurationOK(t, err)
-		return total == 1
-	})
-	items, total, err := f.writer.ListExceptions(t.Context(), "open", 1, 10)
-	requireCurationOK(t, err)
-	if total != 1 || len(items) != 1 || items[0].Tool != tool {
-		t.Fatalf("新建例外 %+v", items)
-	}
-	return items[0]
-}
-
 func (f *schedulerFixture) decide(t *testing.T, actor *integrationTestUser, id, action string) *httptest.ResponseRecorder {
 	t.Helper()
 	return f.application.request(t, "POST", curationBase+"/exceptions/"+id+"/"+action, nil, actor, nil)

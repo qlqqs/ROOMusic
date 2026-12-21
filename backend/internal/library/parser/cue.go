@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -142,7 +141,7 @@ func selectCueDecoding(path, boundary string, best decodedText, alternatives []d
 // ParseCueSheet 只读取 sheet 与校验引用；调用方取得父音频事实后必须调用 ResolveCueDurations。
 // 分开的两阶段允许扫描器在不让解析 worker 访问缓存或数据库的前提下并发读取父音频。
 func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) {
-	file, err := os.Open(path)
+	file, err := OpenMediaFile(path)
 	if err != nil {
 		return CueDocument{}, err
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/library"
@@ -29,14 +28,14 @@ type configInput struct {
 }
 
 type configAdapter struct {
-	service  *library.Service
-	reserved []string
-	logger   *slog.Logger
+	service *library.Service
+	logger  *slog.Logger
 }
 
-// ConfigTools 复用目录操作收据、扫描协调与计划服务；程序自用目录由装配注入。
-func ConfigTools(service *library.Service, reservedPaths []string, logger *slog.Logger) []tool.Definition {
-	a := configAdapter{service, append([]string(nil), reservedPaths...), logger}
+// ConfigTools 复用目录操作收据、扫描协调与计划服务。
+// 添加目录与排除规则只走需确认、路径由用户填写的接口工具（api_add_library_root、api_add_root_exclusion），这里不提供。
+func ConfigTools(service *library.Service, logger *slog.Logger) []tool.Definition {
+	a := configAdapter{service, logger}
 	definitions := []tool.Definition{
 		definition("list_library_roots", "查看音乐目录及排除规则；仅返回目录名、状态、revision 与相对排除路径。", tool.RoleAdmin, "", "", func(ctx context.Context, _ tool.Caller, _ input) (any, error) {
 			roots, err := service.ListRoots(ctx)
@@ -49,9 +48,7 @@ func ConfigTools(service *library.Service, reservedPaths []string, logger *slog.
 	}
 	root := `"root_id":` + configID
 	definitions = append(definitions,
-		a.write("add_library_root", "添加允许范围内的音乐目录，不自动扫描。不可撤销。", `"path":`+configPath, `"path"`),
 		a.write("set_library_root_enabled", "停用或恢复音乐目录，expected_revision 来自目录列表。不可撤销。", root+`,"expected_revision":`+configRevision+`,"enabled":{"type":"boolean"}`, `"root_id","expected_revision","enabled"`),
-		a.write("add_root_exclusion", "添加目录下不扫描的子文件夹。path 为允许范围内的子目录绝对路径，由目录服务校验。不可撤销。", root+`,"path":`+configPath, `"root_id","path"`),
 		a.write("remove_root_exclusion", "移除目录排除规则，path 为列表中的相对路径。不可撤销。", root+`,"path":`+configPath, `"root_id","path"`),
 		a.write("start_scan", "启动全库扫描，mode 默认 incremental，可选 full；已有扫描时返回已有任务。不可撤销。", `"mode":{"type":"string","enum":["incremental","full"]}`, ""),
 		a.write("cancel_scan", "请求取消指定扫描，不等待扫描退出。不可撤销。", `"scan_id":`+configID, `"scan_id"`),
@@ -142,15 +139,6 @@ func (a configAdapter) preview(ctx context.Context, name string, p configInput) 
 			after = "active"
 		}
 		preview.Changes = []tool.Change{{Field: "status", Before: selected.Status, After: after}}
-	case "add_library_root":
-		path, err := a.validateNewRoot(p.Path)
-		if err != nil {
-			return preview, err
-		}
-		preview.Target = displayLibraryPath(path)
-		preview.Summary = i18n.Tf("添加音乐目录「%s」，不可撤销", "Add music folder “%s”. This cannot be undone.", preview.Target).In(locale)
-	case "add_root_exclusion":
-		preview.Summary = i18n.Tf("在音乐目录「%s」添加子目录「%s」的排除规则，不可撤销", "Exclude subfolder “%[2]s” from scans of “%[1]s”. This cannot be undone.", preview.Target, displayLibraryPath(p.Path)).In(locale)
 	case "remove_root_exclusion":
 		if err := library.ValidateExclusionRelativePath(p.Path); err != nil {
 			return preview, &tool.Error{Code: "invalid_input", Message: "排除路径必须是根内相对路径"}
@@ -184,20 +172,12 @@ func (a configAdapter) run(ctx context.Context, caller tool.Caller, name string,
 	var err error
 	target := p.RootID
 	switch name {
-	case "add_library_root":
-		path, pathErr := a.validateNewRoot(p.Path)
-		if pathErr != nil {
-			return nil, target, pathErr
-		}
-		result, err = a.service.AddRoot(ctx, op, path, a.reserved)
 	case "set_library_root_enabled":
 		if p.Enabled {
 			result, err = a.service.RestoreRoot(ctx, op, p.RootID, p.ExpectedRevision)
 		} else {
 			result, err = a.service.DisableRoot(ctx, op, p.RootID, p.ExpectedRevision)
 		}
-	case "add_root_exclusion":
-		result, err = a.service.AddExclusion(ctx, op, p.RootID, p.Path, a.reserved)
 	case "remove_root_exclusion":
 		result, err = a.service.RemoveExclusion(ctx, op, p.RootID, p.Path)
 	case "start_scan":
@@ -254,22 +234,4 @@ func configError(err error) error {
 	default:
 		return &tool.Error{Code: "database_unavailable", Message: "服务暂不可用"}
 	}
-}
-
-func (a configAdapter) validateNewRoot(path string) (string, error) {
-	clean, err := library.ValidatePath(path, a.reserved)
-	if err != nil {
-		return "", &tool.Error{Code: "invalid_library_path", Message: "目录不在允许的音乐根目录内，或为文件系统根目录"}
-	}
-	return clean, nil
-}
-
-// 预览显示末两级目录，用父目录区分同名项，同时省略完整的服务器路径。
-func displayLibraryPath(path string) string {
-	clean := filepath.Clean(path)
-	parent := filepath.Dir(clean)
-	if parent == "/" || parent == "." {
-		return filepath.Base(clean)
-	}
-	return filepath.Join(filepath.Base(parent), filepath.Base(clean))
 }

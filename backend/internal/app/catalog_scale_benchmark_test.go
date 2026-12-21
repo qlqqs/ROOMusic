@@ -515,7 +515,7 @@ func BenchmarkPostgreSQLSearchScale(b *testing.B) {
 				}
 			}
 		}()
-		foreground := map[string][]float64{"ready": {}, "legacy_suggestions": {}, "audio": {}, "correction": {}}
+		foreground := map[string][]float64{"ready": {}, "legacy_suggestions": {}, "correction": {}}
 		defer func() {
 			for name, values := range foreground {
 				if len(values) > 0 {
@@ -561,13 +561,6 @@ func BenchmarkPostgreSQLSearchScale(b *testing.B) {
 			case <-ticker.C:
 				foreground["ready"] = append(foreground["ready"], get("/readyz"))
 				foreground["legacy_suggestions"] = append(foreground["legacy_suggestions"], get("/api/v1/search/suggestions?q="+url.QueryEscape("第00999")))
-				if probeTrack := load.probeTrack(); probeTrack != "" {
-					r, ms, _ := request(http.MethodGet, audioPath(probeTrack), nil, map[string]string{"Range": "bytes=0-63"})
-					foreground["audio"] = append(foreground["audio"], ms)
-					if r.Code != 206 {
-						fail(fmt.Sprintf("probe audio: %d %s", r.Code, r.Body))
-					}
-				}
 				if !corrected {
 					r, ms, _ := request(http.MethodPatch, "/api/v1/releases/30000000-0000-4000-8000-000000009900/corrections", []byte(`{"expected_revision":1,"changes":{"label":{"mode":"set","value":"在线修正厂牌"}}}`), map[string]string{"Idempotency-Key": uuid.New()})
 					foreground["correction"] = append(foreground["correction"], ms)
@@ -590,8 +583,8 @@ func BenchmarkPostgreSQLSearchScale(b *testing.B) {
 			}
 		}
 		load.copyTo(&report)
-		if !corrected || len(foreground["audio"]) == 0 || len(report.OnlineLoad.Cycles) < 2 || report.OnlineLoad.ArtistPhaseCycles == 0 {
-			fail("回填期持续扫描/修正/播放证据不完整（含艺人building阶段至少一轮扫描+M3）")
+		if !corrected || len(report.OnlineLoad.Cycles) < 2 || report.OnlineLoad.ArtistPhaseCycles == 0 {
+			fail("回填期持续扫描/修正证据不完整（含艺人building阶段至少一轮扫描+M3）")
 		}
 		for name, values := range foreground {
 			if len(values) > 0 {
@@ -610,7 +603,6 @@ func BenchmarkPostgreSQLSearchScale(b *testing.B) {
 	online := report.OnlineAcceptance
 	report.recordCheck("m3", online.M3.Pass, fmt.Sprintf("成功=%d/%d p95=%.3fms/1000ms", online.M3.Successful, online.M3.Requests, online.M3.Latency.P95MS))
 	report.recordCheck("scans", online.Scans.Pass, fmt.Sprintf("接受=%d 成功=%d 目录核验=%d 总请求=%d", online.Scans.Accepted, online.Scans.Succeeded, online.Scans.Verified, online.Scans.Requests))
-	report.recordCheck("audio", online.Audio.Pass, fmt.Sprintf("请求=%d 503=%d 其他错误=%d", online.Audio.Requests, online.Audio.ServiceUnavailable, online.Audio.OtherFailures))
 	report.recordCheck("online_search", online.Search.Pass, fmt.Sprintf("请求=%d 503=%d 其他错误=%d", online.Search.Requests, online.Search.ServiceUnavailable, online.Search.OtherFailures))
 	writeReport()
 	// 与正式p95严格隔离：等采样退出并关闭独立连接，详细trace不再新增记录。

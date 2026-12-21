@@ -906,11 +906,6 @@
   },
   {
     "method": "GET",
-    "pattern": "/api/v1/tracks/{id}/audio",
-    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).audio-fm"
-  },
-  {
-    "method": "GET",
     "pattern": "/api/v1/tracks/{id}/corrections",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackCorrections-fm"
   },
@@ -918,11 +913,6 @@
     "method": "GET",
     "pattern": "/api/v1/tracks/{id}/lyrics",
     "handler": "github.com/qlqq/roomusic/backend/internal/catalog/httpapi.(*Handlers).trackLyrics-fm"
-  },
-  {
-    "method": "GET",
-    "pattern": "/api/v1/tracks/{id}/playback",
-    "handler": "github.com/qlqq/roomusic/backend/internal/playback/httpapi.(*Handlers).preflight-fm"
   },
   {
     "method": "GET",
@@ -1348,11 +1338,6 @@
     "method": "POST",
     "pattern": "/api/v1/me/playback/zones/{zone_id}/group/members",
     "handler": "github.com/qlqq/roomusic/backend/internal/zones/httpapi.(*Handlers).Register.(*Handlers).route.func19"
-  },
-  {
-    "method": "POST",
-    "pattern": "/api/v1/me/plays",
-    "handler": "github.com/qlqq/roomusic/backend/internal/listening/httpapi.(*Handlers).record-fm"
   },
   {
     "method": "POST",

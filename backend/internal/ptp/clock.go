@@ -3,7 +3,6 @@ package ptp
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 	"math"
@@ -15,7 +14,6 @@ import (
 )
 
 var linkScanInterval = 30 * time.Second
-var errLinksChanged = errors.New("PTP 局域网网卡已变化")
 
 type peerClock struct {
 	link                              link
@@ -152,6 +150,17 @@ func (e *engine) signal(p arrival, c *peerClock) {
 			}
 		}
 	}
+}
+
+// relink 增删组播成员后，只丢掉所在网卡消失或换了地址的对端。
+func (e *engine) relink(interfaces map[int]netip.Addr) error {
+	err := e.wire.relink(interfaces)
+	for ip, p := range e.peers {
+		if e.links[p.link.index] != p.link {
+			delete(e.peers, ip)
+		}
+	}
+	return err
 }
 
 func (e *engine) received(p arrival) {
@@ -324,11 +333,19 @@ func (e *engine) serve(parent context.Context, clock *Clock, logger *slog.Logger
 			return err
 		case <-scan.C:
 			interfaces, err := listLinks()
-			if err == nil && !maps.Equal(interfaces, e.interfaces) {
-				return errLinksChanged
+			if err != nil || maps.Equal(interfaces, e.interfaces) {
+				break
+			}
+			err = e.relink(interfaces)
+			logger.Info("网卡变化，已增删 PTP 组播成员", "event", "ptp.interfaces.changed", "module", "ptp", "interfaces", len(e.links))
+			if err != nil {
+				return err
 			}
 		case p := <-packets:
-			e.received(p)
+			if l, ok := e.links[p.ifIndex]; ok && p.peer != l.ip {
+				p.link = l
+				e.received(p)
+			}
 		case d := <-discovery:
 			e.discovered(d)
 		case now := <-tick.C:

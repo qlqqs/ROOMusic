@@ -131,7 +131,7 @@ func trackFragments(t localTrack) []string {
 }
 func validLocalText(v string, fragments []string) bool {
 	key := localTextKey(v)
-	return key != "" && slices.ContainsFunc(fragments, func(s string) bool { return strings.Contains(localTextKey(s), key) })
+	return key != "" && slices.ContainsFunc(fragments, func(s string) bool { return ContainsBounded(localTextKey(s), key) })
 }
 func (r localRelease) checkedTargets(in LocalInput) []localTarget {
 	targets := map[string]*localTarget{}

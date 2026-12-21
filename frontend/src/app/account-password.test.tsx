@@ -2,6 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newPasswordRuleMessage } from "../features/auth/account-rules";
+import { stewardKeys } from "../features/steward/query-keys";
+import { subsonicKeys } from "../features/subsonic/query-keys";
 import { deferred } from "../test/deferred";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -88,7 +90,7 @@ async function expectClosedAndReopenEmpty(context: Context) {
 }
 
 describe("V1/V5：设置账号栏修改密码", () => {
-  it("成功保留会话代次与缓存，焦点到结果态完成按钮；点击后关闭归还焦点，再打开空表单", async () => {
+  it("成功保留会话代次与缓存，只刷新被作废的密钥与令牌列表；焦点到结果态完成按钮，点击后关闭归还焦点，再打开空表单", async () => {
     const context = await openPasswordChange();
     const { runtime, api, session, channel, history } = context;
     const generation = runtime.session.currentGeneration();
@@ -118,7 +120,9 @@ describe("V1/V5：设置账号栏修改密码", () => {
     }
     expect(clear).not.toHaveBeenCalled();
     expect(invalidation).not.toHaveBeenCalled();
-    expect(invalidateQueries).not.toHaveBeenCalled();
+    // 改密作废了 Subsonic 密钥与管家令牌：只按这两个键刷新，其余缓存不动。
+    const refreshed = [subsonicKeys.apiKeys(generation), stewardKeys.tokens(generation)];
+    expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual(refreshed.map((queryKey) => ({ queryKey })));
     expect(channel.notifyChanged).toHaveBeenCalledTimes(broadcasts);
     expect(api.requestsTo("POST", passwordPath)).toHaveLength(1);
     const request = api.requestsTo("POST", passwordPath)[0];
@@ -137,9 +141,14 @@ describe("V1/V5：设置账号栏修改密码", () => {
     }
     expect(clear).not.toHaveBeenCalled();
     expect(invalidation).not.toHaveBeenCalled();
-    expect(invalidateQueries).not.toHaveBeenCalled();
+    expect(invalidateQueries).toHaveBeenCalledTimes(refreshed.length);
     expect(channel.notifyChanged).toHaveBeenCalledTimes(broadcasts);
     expect(api.requestsTo("POST", passwordPath)).toHaveLength(1);
+  });
+
+  it("说明提示改密会作废 Subsonic 密钥与管家访问令牌", async () => {
+    const context = await openPasswordChange();
+    expect(context.dialog.getByText("修改后，其他设备需要重新登录；Subsonic 密钥和管家访问令牌都会失效，用到它们的客户端需要重新配置。")).toBeTruthy();
   });
 
   it("管理员没有当前密码字段，请求只带新密码并成功", async () => {

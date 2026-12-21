@@ -576,23 +576,26 @@ func trialModelRow(item trialTestInput, probe bool) map[string]any {
 	return row
 }
 
-func writeTrialModelStep(t *testing.T, w http.ResponseWriter, items []trialTestInput, step trialModelStep) {
-	t.Helper()
-	var status int
-	var code string
+// failure 返回错误步骤的 HTTP 状态和错误码；状态为 0 的步骤以流式答复返回，并带一份用量。
+func (step trialModelStep) failure() (int, string) {
 	switch step.kind {
 	case "timeout":
-		status, code = http.StatusRequestTimeout, "timeout_error"
+		return http.StatusRequestTimeout, "timeout_error"
 	case "rate":
-		status, code = http.StatusTooManyRequests, "rate_limit_exceeded"
+		return http.StatusTooManyRequests, "rate_limit_exceeded"
 	case "server":
-		status, code = http.StatusServiceUnavailable, "server_error"
+		return http.StatusServiceUnavailable, "server_error"
 	case "auth":
-		status, code = http.StatusUnauthorized, "authentication_error"
+		return http.StatusUnauthorized, "authentication_error"
 	case "quota":
-		status, code = http.StatusTooManyRequests, "insufficient_quota"
+		return http.StatusTooManyRequests, "insufficient_quota"
 	}
-	if status != 0 {
+	return 0, ""
+}
+
+func writeTrialModelStep(t *testing.T, w http.ResponseWriter, items []trialTestInput, step trialModelStep) {
+	t.Helper()
+	if status, code := step.failure(); status != 0 {
 		if step.retryAfter != "" {
 			w.Header().Set("Retry-After", step.retryAfter)
 		}
@@ -633,82 +636,103 @@ func TestPostgreSQLFillTrialBatchRecovery(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		f.seed(t, trialAlbumWithShape(i, fmt.Sprintf("批次专辑%d", i), "unmatched", ""))
 	}
+	// 临时错误的短重试在一次调用内完成（provider.BackgroundRetry，与修正和管家会话共用）：
+	// steps 与 items 按出站请求逐个列出，attempts 是报告每次调用对应的最后一次出站序号。
 	for _, tc := range []struct {
-		name       string
-		steps      []trialModelStep
-		items      [][]string
-		codes      []string
-		rowErrors  []string
-		usageCalls int
-		exit       int
+		name      string
+		steps     []trialModelStep
+		items     [][]string
+		attempts  []int
+		codes     []string
+		rowErrors []string
+		exit      int
 	}{
 		{"格式错后依次对半拆", []trialModelStep{{kind: "invalid"}, {kind: "invalid"}, {}, {}, {}},
-			[][]string{{"i1", "i2", "i3"}, {"i1", "i2"}, {"i1"}, {"i2"}, {"i3"}},
-			[]string{"invalid_batch", "invalid_batch", "", "", ""}, []string{"", "", ""}, 5, 0},
+			[][]string{{"i1", "i2", "i3"}, {"i1", "i2"}, {"i1"}, {"i2"}, {"i3"}}, []int{0, 1, 2, 3, 4},
+			[]string{"invalid_batch", "invalid_batch", "", "", ""}, []string{"", "", ""}, 0},
 		{"可解析的截断答复仍拆批", []trialModelStep{{kind: "truncated"}, {}, {kind: "truncated"}},
-			[][]string{{"i1", "i2", "i3"}, {"i1", "i2"}, {"i3"}},
-			[]string{"output_limit", "", "output_limit"}, []string{"", "", "output_limit"}, 3, 1},
+			[][]string{{"i1", "i2", "i3"}, {"i1", "i2"}, {"i3"}}, []int{0, 1, 2},
+			[]string{"output_limit", "", "output_limit"}, []string{"", "", "output_limit"}, 1},
 		{"暂时限流和服务端故障后成功", []trialModelStep{{kind: "rate", retryAfter: "1"}, {kind: "server"}, {}},
-			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}},
-			[]string{"temporary", "temporary", ""}, []string{"", "", ""}, 1, 0},
+			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}}, []int{2},
+			[]string{""}, []string{"", "", ""}, 0},
 		{"上游超时和流中断后成功", []trialModelStep{{kind: "timeout"}, {kind: "interrupted"}, {}},
-			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}},
-			[]string{"temporary", "temporary", ""}, []string{"", "", ""}, 2, 0},
-		{"连续失败只调用三次", []trialModelStep{{kind: "server"}, {kind: "server"}, {kind: "server"}},
-			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}},
-			[]string{"temporary", "temporary", "temporary"}, []string{"temporary", "temporary", "temporary"}, 0, 1},
+			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}}, []int{2},
+			[]string{""}, []string{"", "", ""}, 0},
+		{"连续失败用尽短重试", []trialModelStep{{kind: "server"}, {kind: "server"}, {kind: "server"}, {kind: "server"}, {kind: "server"}},
+			[][]string{{"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}, {"i1", "i2", "i3"}}, []int{4},
+			[]string{"temporary"}, []string{"temporary", "temporary", "temporary"}, 1},
 		{"认证失败不重试", []trialModelStep{{kind: "auth"}},
-			[][]string{{"i1", "i2", "i3"}}, []string{"configuration"}, []string{"configuration", "configuration", "configuration"}, 0, 1},
+			[][]string{{"i1", "i2", "i3"}}, []int{0}, []string{"configuration"}, []string{"configuration", "configuration", "configuration"}, 1},
 		{"明确余额不足不重试", []trialModelStep{{kind: "quota"}},
-			[][]string{{"i1", "i2", "i3"}}, []string{"provider_quota"}, []string{"provider_quota", "provider_quota", "provider_quota"}, 0, 1},
+			[][]string{{"i1", "i2", "i3"}}, []int{0}, []string{"provider_quota"}, []string{"provider_quota", "provider_quota", "provider_quota"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := f.model(t, tc.steps...)
 			report, summary := f.runCommand(t, tc.name+".json", 3, 3, false, tc.exit)
 			calls := stub.calls()
 			if len(report.Attempts) != len(tc.codes) || len(calls) != len(tc.items) || len(report.Albums) != 3 {
-				t.Fatalf("记录 %d 次尝试和 %d 个项目，模型调用 %d，期望 %d 次尝试和 3 个项目", len(report.Attempts), len(report.Albums), len(calls), len(tc.codes))
+				t.Fatalf("记录 %d 次调用和 %d 个项目，模型出站 %d，期望 %d 次调用、3 个项目、%d 次出站",
+					len(report.Attempts), len(report.Albums), len(calls), len(tc.codes), len(tc.items))
 			}
-			if summary.InputTokens != int64(13*tc.usageCalls) || summary.OutputTokens != int64(7*tc.usageCalls) ||
-				summary.MissingUsage != len(tc.codes)-tc.usageCalls {
-				t.Errorf("调用用量未正确汇总 %+v", summary)
-			}
-			for i, attempt := range report.Attempts {
-				var gotItems, realItems []string
-				for _, item := range calls[i].items {
-					gotItems = append(gotItems, item.Item)
+			restore := func(call trialModelCall) (got, restored []string) {
+				for _, item := range call.items {
+					got = append(got, item.Item)
 					for _, row := range report.Albums {
 						if row.Input.ShortID == item.Item {
 							if row.Input.Digest != item.Digest {
 								t.Errorf("拆批后摘要变化 %s", item.Item)
 							}
-							realItems = append(realItems, row.Input.Item)
+							restored = append(restored, row.Input.Item)
 						}
 					}
 				}
-				if !slices.Equal(gotItems, tc.items[i]) || !slices.Equal(attempt.Items, realItems) || attempt.Error != tc.codes[i] {
-					t.Errorf("第 %d 次调用项目 %v，报告 %+v，期望 %v %q", i, gotItems, attempt, tc.items[i], tc.codes[i])
+				return got, restored
+			}
+			for i, call := range calls {
+				if got, _ := restore(call); !slices.Equal(got, tc.items[i]) {
+					t.Errorf("第 %d 次出站项目 %v，期望 %v", i, got, tc.items[i])
 				}
-				switch tc.steps[i].kind {
+			}
+			var input, output int64
+			missing := 0
+			first := 0
+			for i, attempt := range report.Attempts {
+				last := tc.attempts[i]
+				// 一次调用合计其中各次出站的用量，只有错误状态的出站没有用量。
+				var used int64
+				for _, step := range tc.steps[first : last+1] {
+					if status, _ := step.failure(); status == 0 {
+						used++
+					}
+				}
+				first = last + 1
+				input, output = input+13*used, output+7*used
+				if used == 0 {
+					missing++
+				}
+				if _, restored := restore(calls[last]); !slices.Equal(attempt.Items, restored) || attempt.Error != tc.codes[i] {
+					t.Errorf("第 %d 次调用报告 %+v，期望项目 %v、错误 %q", i, attempt, restored, tc.codes[i])
+				}
+				switch tc.steps[last].kind {
 				case "invalid":
 					if attempt.Answer != `{"items":"错误整批"}` || attempt.Usage.Input == nil || attempt.Usage.Output == nil {
 						t.Errorf("格式错误的原文或用量丢失 %+v", attempt)
 					}
 				case "", "truncated":
 					if !json.Valid([]byte(attempt.Answer)) || attempt.Usage.Input == nil || attempt.Usage.Output == nil ||
-						*attempt.Usage.Input != 13 || *attempt.Usage.Output != 7 {
-						t.Errorf("正常或截断的原文和用量错误 %+v", attempt)
-					}
-				case "interrupted":
-					if attempt.Answer != "合成部分文本" {
-						t.Errorf("流中断的部分答复丢失 %+v", attempt)
+						*attempt.Usage.Input != 13*used || *attempt.Usage.Output != 7*used {
+						t.Errorf("正常或截断的原文和用量错误 %+v，期望 %d 次出站的用量合计", attempt, used)
 					}
 				}
 			}
+			if summary.InputTokens != input || summary.OutputTokens != output || summary.MissingUsage != missing {
+				t.Errorf("调用用量未正确汇总 %+v，期望输入 %d、输出 %d、缺用量 %d", summary, input, output, missing)
+			}
 			for i, row := range report.Albums {
 				var expectedAttempts []int
-				for j, items := range tc.items {
-					if slices.Contains(items, row.Input.ShortID) {
+				for j, last := range tc.attempts {
+					if slices.Contains(tc.items[last], row.Input.ShortID) {
 						expectedAttempts = append(expectedAttempts, j)
 					}
 				}
@@ -717,10 +741,11 @@ func TestPostgreSQLFillTrialBatchRecovery(t *testing.T) {
 				}
 			}
 			if tc.steps[0].retryAfter != "" {
+				// 第一次按 Retry-After 等一秒；第二次没有 Retry-After，按退避等 600 毫秒。
 				first := calls[1].at.Sub(calls[0].at)
 				second := calls[2].at.Sub(calls[1].at)
-				if first < time.Second || second <= first {
-					t.Errorf("重试等待违反 Retry-After 或未递增，间隔 %v、%v", first, second)
+				if first < time.Second || second < 600*time.Millisecond {
+					t.Errorf("重试等待违反 Retry-After 或退避，间隔 %v、%v", first, second)
 				}
 			}
 		})

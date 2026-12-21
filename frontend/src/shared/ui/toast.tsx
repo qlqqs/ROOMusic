@@ -31,6 +31,8 @@ export type Toaster = {
   /** 换掉一条提示的内容（例如“撤销”之后写结果），重新计时；已经关掉时不再弹出。 */
   replace: (id: string, input: ToastInput) => void;
   dismiss: (id: string) => void;
+  /** 关掉全部提示：会话结束时用，上一位用户的提示不留给下一位。 */
+  clear: () => void;
 };
 
 const MAX_TOASTS = 3;
@@ -59,6 +61,11 @@ function createToastStore() {
     dismiss(id) {
       if (!items.some((item) => item.id === id)) return;
       items = items.filter((item) => item.id !== id);
+      emit();
+    },
+    clear() {
+      if (items.length === 0) return;
+      items = [];
       emit();
     },
   };

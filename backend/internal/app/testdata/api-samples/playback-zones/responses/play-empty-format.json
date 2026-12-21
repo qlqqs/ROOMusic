@@ -90,7 +90,7 @@
       "event": {
         "entry_id": "00000000-0000-4000-8000-000000000001",
         "kind": "track_started",
-        "seq": 37
+        "seq": 40
       },
       "failures": [],
       "fault": null,
@@ -108,7 +108,7 @@
       },
       "queue_length": 1,
       "queue_revision": 9,
-      "revision": 37,
+      "revision": 40,
       "settings": {
         "autoplay": true,
         "convolution": {
@@ -189,8 +189,8 @@
             "track_start_seconds": 0
           }
         ],
-        "seq": 37,
-        "url": "/api/v1/me/playback/zones/00000000-0000-4000-8000-000000000006/streams/37"
+        "seq": 40,
+        "url": "/api/v1/me/playback/zones/00000000-0000-4000-8000-000000000006/streams/40"
       },
       "zone_id": "00000000-0000-4000-8000-000000000006"
     }

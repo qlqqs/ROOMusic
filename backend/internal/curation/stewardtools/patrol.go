@@ -9,8 +9,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
-const localTextSchema = `{"type":"string","minLength":1,"maxLength":4096}`
-
 func (a adapter) localCleanupTool(allowed availability) tool.Definition {
 	return tool.Definition{
 		Name: "submit_local_cleanup", Description: "提交本目录的文件归组与碟曲顺序，无法判断时说明原因。",

@@ -307,15 +307,16 @@ func readCorrectionSlots(ctx context.Context, tx *sql.Tx, item FillItem, owner s
 func rebuildCorrectionSlot(slot FillSlot, values []correctionValue) []FillCheck {
 	var out []FillCheck
 	for _, v := range values {
-		if v.unverified {
-			if len(v.reviewBasis) == 0 {
-				return nil
-			}
+		// 带复核依据的值无论是否已被核实，都按依据带入，核实状态在写入时从值行继承。
+		if len(v.reviewBasis) > 0 {
 			for i, c := range v.reviewBasis {
 				c.Carried, c.Unverified, c.reviewBasis = true, true, &v.reviewBasis[i]
 				out = append(out, c)
 			}
 			continue
+		}
+		if v.unverified {
+			return nil
 		}
 		names := []string{v.value}
 		if fillArtist(v.field) {

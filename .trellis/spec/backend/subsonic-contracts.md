@@ -21,13 +21,18 @@
 type PasswordObserver interface {
     ObservePassword(ctx context.Context, tx *sql.Tx, userID, password string) error
 }
-func CheckLogin(ctx, db, throttle, username, source, dummyInput string, verify func(User, string) (bool, error)) (User, string, *Attempt, error)
+func CheckLogin(ctx, db, throttle, username, source, dummyInput string, cached func(User, string) bool, verify func(User, string) (bool, error)) (User, string, *Attempt, error)
+// identity：改密与重置密码的事务里撤销其他能力保管的长期凭据。
+type CredentialRevoker interface {
+    RevokeUserCredentials(ctx context.Context, tx *sql.Tx, userID string) error
+}
 func ConfirmPassword(ctx, db, throttle, userID string, tokenHash []byte, password string, onVerified func(context.Context, *sql.Tx, string, string) error) error
 
 // subsonic/auth
 func New(db *sql.DB, secrets *secret.Store, throttle *identity.LoginThrottle, logger *slog.Logger) *Service
 func (s *Service) Authenticate(ctx, request protocol.Request, source string) (identity.User, error)
 func (s *Service) ObservePassword(ctx, tx, userID, password string) error // 实现 PasswordObserver
+func (s *Service) RevokeUserCredentials(ctx, tx, userID string) error     // 实现 CredentialRevoker：删除该成员全部 API 密钥
 func (s *Service) Confirm(ctx, user identity.User, tokenHash []byte, password string) error
 func (s *Service) SetEnabled(ctx, enabled bool) error
 func (s *Service) Forget(userID string) // 会话撤销后清这个用户的校验缓存
@@ -82,6 +87,9 @@ ALTER TABLE playback_zones ADD COLUMN last_played_at timestamptz
 | `PUT /api/v1/admin/subsonic {enabled:false}` | 同一事务里删除全部副本 |
 | 命令行重置、管家工具改密 | 没有观察者，只由触发器删旧副本 |
 
+本人改密（成员与管理员）和管理员重置密码时，同一事务里还经 `RevokeUserCredentials` 删除该成员的全部 API 密钥（2026-12-20）：
+旧密钥立即返回 44，客户端要换新密钥重新配置。命令行 `reset-password` 同样删除（同一撤销实现，见[身份合同](./identity-contracts.md)“命令行恢复”）。
+
 Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该不该保存。
 
 ## 4. 协议外壳与接口
@@ -132,7 +140,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `byYear` | `fromYear`、`toYear` 必填，`fromYear>toYear` 时倒序 |
 | `byGenre` | `genre` 必填，按代表版本的流派过滤 |
 | `starred` | 收藏时间新到旧（`personal`） |
-| `recent` / `frequent` | 最近播放 / 播放次数（`listening.AlbumIDs`） |
+| `recent` / `frequent` | 最近播放 / 播放次数（`listening.AlbumIDs`）。`recent` 沿 `play_history_user_recent_idx(user_id,played_at DESC,id DESC)` 每批 500 条倒序读取，组首次出现时的时间即组内最后播放时间，凑够 offset+size 个组并读完同一时刻的记录即停；`frequent` 在 `play_history_user_track_idx` 上按曲目计数后连到组聚合，排序与分页在库内完成（2026-12-20，迁移 0193） |
 | `highest` | `personal.HighestRatedAlbums`：评分降序，同分按评分时间新到旧，再按组 ID；按批读取，不可用专辑不占位置 |
 | 其他值或缺 `type` | 10 |
 
@@ -145,6 +153,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 - `id` 按前缀找资源：`al-` 专辑封面；`ar-` 艺人图，没有时回退到该艺人一张专辑的封面；`pl-` 本人歌单第一张有封面的组。找不到 → 70，客户端显示自己的占位图。
 - `size` 归到五档：0（原图，不缩放）、64、128、256、512、1024（大于 512 一律 1024）。
 - 缩放用 `golang.org/x/image/draw` 的 CatmullRom。输出 JPEG（质量 85），原图是带透明的 PNG 时输出 PNG。能读 JPEG、PNG、GIF、WebP。
+- 解码与缩放走 `platform/imagefit.Decode`：原图像素总数超过 4096×4096 时直接失败，不解码；全进程同一时刻只解码一张（名额 1，与资料库缩略图、封面校验与外部封面预览共用），等待名额时请求取消立即返回。单次峰值按最坏格式约 450 MiB，见该包注释的核算。
 - 缓存在 `<数据目录>/cache/subsonic-art/<资源ID>-<档位>.jpg|png`，先写临时文件再改名；同一键并发只缩放一次（singleflight）。资源 ID 由内容寻址，内容变了键就变，缓存不需要失效。
 - 响应头：`ETag` 是 `<资源ID>-<档位>`，命中 `If-None-Match` 返回 304；`Cache-Control: private, max-age=31536000, immutable`。
 
@@ -196,7 +205,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | 情况 | 输出 |
 | --- | --- |
 | `format=raw` | 原文件（`playback.OpenSource`）；CUE 分轨用关闭全部处理的设置渲染成 FLAC |
-| 直发：设备没有任何处理（`render.HasProcessing` 为假）、源是 FLAC/MP3/AAC(M4A)/Ogg Vorbis/Opus/WAV 且不是 CUE、没有 `timeOffset`、`format` 为空或与源相同、`maxBitRate` 为空或不低于源码率 | 原文件，`http.ServeContent`：支持 Range，强 ETag 用内容指纹 |
+| 直发：设备没有任何处理（`render.HasProcessing` 为假）、源是 FLAC/MP3/AAC(M4A)/Ogg Vorbis/Opus/WAV 且不是 CUE、没有 `timeOffset`、`format` 为空或与源相同、`maxBitRate` 为空或不低于源码率 | 原文件，`http.ServeContent`：支持 Range，强 ETag 用内容指纹；读取经 `playback.LifecycleReader`，应用停机后不再交付字节，HTTP 关停不必等满期限 |
 | 其余 | `RenderTrack`：`format` 取 `mp3`/`opus`/`aac`/`flac`；没给时有 `maxBitRate` 或设备音质为有损用 Opus，否则 FLAC。`timeOffset` 秒数作起点。响应带实际 MIME、`Accept-Ranges: none`，先刷出响应头再分块写出 |
 
 - `download`：始终原文件；CUE 分轨同 `format=raw`。
@@ -224,10 +233,15 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 1. 实例关闭 → 40（先于参数检查，不泄露原因）。
 2. 带 `apiKey`：同时带 `u`、`p`、`t`、`s` 任一项 → 43；缺 `v` 或 `c` → 10。按密钥的 HMAC-SHA256 摘要查 `subsonic_api_keys`，查不到、已吊销或成员已停用 → 44。`last_used_at` 至多每分钟更新一次。只带 `p` 和 `t`/`s` 的旧式请求不算冲突，仍按密码登录。依据：[apiKeyAuthentication](https://opensubsonic.netlify.app/docs/extensions/apikeyauth/)、[错误码](https://opensubsonic.netlify.app/docs/responses/error/)。
 3. 密码或令牌登录：缺 `u`、`v`、`c` 任一，或既没有 `p` 也没有完整的 `t`+`s` → 10。
-4. `identity.CheckLogin`：先查来源限流，再按用户名查未停用的账号，再查账号限流；与网页登录共用同一个 `LoginThrottle` 和计数。找不到、停用、限流都返回 40，与密码错误不可区分。
-5. `p`：有 `enc:` 前缀时按 hex 解码（解码失败按密码错误处理），再按 bcrypt 校验。
+4. `identity.CheckLogin`：先查来源限流，再按用户名查未停用的账号，（`p` 方式）再查成功校验缓存，最后占账号核对名额；与网页登录共用同一个 `LoginThrottle` 和计数。
+   只有核对失败才计数，同一组正确凭据的并发请求不计失败、不触发锁定或来源暂停；同一账号同时核对的数量有上限，超出的请求排队（规则见[身份合同](./identity-contracts.md)“登录限速”）。
+   找不到、停用都返回 40，与密码错误不可区分；被限流返回 0（见第 7 节）。
+5. `p`：有 `enc:` 前缀时按 hex 解码（解码失败按密码错误处理），再按 bcrypt 校验。同一来源、同一用户名和密码的并发未命中经 singleflight 合并为一次核对，共享结果；
+   共享的核对不随单个请求取消。
 6. `t`+`s`：解密副本，计算 `md5(密码+s)`，与 hex 解码后的 `t` 常量时间比较；没有副本或解密失败返回 40，计入失败次数。
-7. 成功校验缓存（只用于 `p`）：按用户存 `sha256(当前密码哈希)` 与 `sha256(哈希 + "\x00" + 密码)`，5 分钟过期，每分钟清扫一次。改密后哈希变化，缓存自然失效；会话撤销时 `Forget`，关闭实例时清空。每个请求仍会查一次账号，停用立即生效。
+7. 成功校验缓存（只用于 `p`）：按用户存 `sha256(当前密码哈希)` 与 `sha256(哈希 + "\x00" + 密码)`，从核对通过起固定 5 分钟过期，命中不续期，每分钟清扫一次。
+   查缓存在账号限流之前，命中即通过、不占核对名额，只用先前核对通过的结果，猜测无法借它绕过计数；来源暂停仍先于它生效。
+   改密后哈希变化，缓存自然失效；改密、重置和会话撤销后 `Forget`，关闭实例时清空。每个请求仍会查一次账号，停用立即生效。
 8. 成功后 `httpserver.SetActor` 记 `actor_id`，用户放进请求上下文。不建会话、不写 cookie，`/rest` 不做同源检查。
 
 ## 6. 网页端接口
@@ -261,7 +275,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | --- | --- | --- |
 | 实例关闭（任何接口，含未知接口） | 200 | 40 |
 | 缺少凭据参数 | 200 | 10 |
-| 用户不存在、停用、密码错、令牌错、没有副本、限流 | 200 | 40 |
+| 用户不存在、停用、密码错、令牌错、没有副本 | 200 | 40 |
+| 来源或账号被限流（2026-12-20 起） | 200 | 0，消息 `Too many failed sign-in attempts. Try again in N seconds`（N 为剩余等待秒数向上取整；N 为 1 时写作 `1 second`）。OpenSubsonic 没有限流专用码；不用 40，免得客户端当成密码错误、要求重新配置 |
 | `apiKey` 与 `u`/`p`/`t`/`s` 任一项同时出现 / 密钥无效、已吊销或成员停用 | 200 | 43 / 44 |
 | 普通成员 `startScan` | 200 | 50 |
 | `getUser` 缺 `username` / 查别人 | 200 | 10 / 50 |
@@ -303,6 +318,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `TestPostgreSQLSubsonicAuthenticationAndPayloads` | `p=`、`enc:`、`t+s` 对 `ping.view` 成功，POST 表单，五个接口载荷 |
 | `TestPostgreSQLSubsonicProtocolErrors` | 第 7 节错误矩阵 |
 | `TestPostgreSQLSubsonicSharesWebLoginThrottle` | Subsonic 失败触发的限流对网页登录生效，反之亦然 |
+| 并发与限流（2026-12-20，测试代理补） | 同一组正确凭据 20 个并发请求全部成功、不计失败、不暂停来源；`p` 命中缓存不进限流，并发未命中只核对一次；被限流返回 0 而不是 40 |
+| 改密作废密钥（2026-12-20，测试代理补） | 本人改密、管理员重置后旧 API 密钥 44，`p` 缓存命中的请求改用旧密码失败 |
 | `TestPostgreSQLSubsonicExistingMembers` | 开启前已有的用户：`p=` 可用且不补写副本，`t+s` 40；确认或重新登录后可用 |
 | `TestPostgreSQLSubsonicDisableClearsCredentials` | 关闭后副本表为空、`/rest` 全 40；再开启仍需重新登录或确认 |
 | `TestPostgreSQLSubsonicPasswordRotation` | 改密、重置、只改数据库哈希后旧密码三种方式都失败（含缓存期内），新密码 `t+s` 立即可用 |

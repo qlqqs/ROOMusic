@@ -8,7 +8,7 @@ import { playerMessages } from "../messages";
 
 /**
  * 保留原图比例，不裁切；没有封面或加载失败时保留同尺寸的唱片标记。
- * frame 是播放栏与全屏的裱边封面；thumb 是队列与“接下来”里的小缩略图（与 catalog 的 Cover thumb 同一外观），尺寸由父元素给。
+ * frame 是播放栏与全屏的裱边封面；thumb 是队列与“接下来”里的小缩略图（与 catalog 的 Cover thumb 同一外观），尺寸由父元素给，滚到附近才加载。
  */
 export function PlayerArtwork({ track, variant = "frame" }: { track: PlayerTrack; variant?: "frame" | "thumb" }) {
   const m = useMessages(playerMessages);
@@ -19,7 +19,7 @@ export function PlayerArtwork({ track, variant = "frame" }: { track: PlayerTrack
       {artworkId === null ? (
         <Disc3 aria-label={m.noArtwork} {...(variant === "thumb" ? { strokeWidth: 1.5 } : { size: 32 })} />
       ) : (
-        <img src={artworkPath(artworkId)} alt={m.artworkAlt(track.albumTitle)} onError={() => setFailedId(artworkId)} />
+        <img src={artworkPath(artworkId)} alt={m.artworkAlt(track.albumTitle)} loading={variant === "thumb" ? "lazy" : undefined} onError={() => setFailedId(artworkId)} />
       )}
     </div>
   );

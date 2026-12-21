@@ -56,8 +56,8 @@ func TestPostgreSQLHistoryHTTPIsolationAndDelete(t *testing.T) {
 	for i := range users {
 		id := library.addTrack(t, app, playbackTrackSpec{relative: fmt.Sprintf("%d.flac", i), content: flacBytes(4096)})
 		tracks = append(tracks, id)
-		requirePlayRecorded(t, postPlay(t, app, &users[i], uuid.New(), id, 120))
-		requirePlayRecorded(t, postPlay(t, app, &users[i], uuid.New(), id, 120))
+		recordPlay(t, app, &users[i], uuid.New(), id, 120)
+		recordPlay(t, app, &users[i], uuid.New(), id, 120)
 	}
 	// 用户参数不能改变权限，管理员同样只能看到本人；不能删除另外两人的曲目。
 	for i := range users {
@@ -77,8 +77,8 @@ func TestPostgreSQLHistoryHTTPIsolationAndDelete(t *testing.T) {
 		}
 	}
 	// 同一曲目也属于另一人；本人其他曲目和另一人的同曲记录都不能被删。
-	requirePlayRecorded(t, postPlay(t, app, &users[1], uuid.New(), tracks[0], 120))
-	requirePlayRecorded(t, postPlay(t, app, &users[0], uuid.New(), tracks[1], 120))
+	recordPlay(t, app, &users[1], uuid.New(), tracks[0], 120)
+	recordPlay(t, app, &users[0], uuid.New(), tracks[1], 120)
 	for _, want := range []int{2, 0} {
 		response := app.request(t, http.MethodDelete, historyTracksURL+"/"+strings.ToUpper(tracks[0]), nil, &users[0], nil)
 		if response.Code != 200 || strings.TrimSpace(response.Body.String()) != fmt.Sprintf(`{"deleted":%d}`, want) {
@@ -173,7 +173,7 @@ func TestPostgreSQLHistoryHTTPProjectionFailure(t *testing.T) {
 	library := createPlaybackLibrary(t, app)
 	id := library.addTrack(t, app, playbackTrackSpec{relative: "a.flac", content: flacBytes(4096)})
 	member := app.createUser(t, "user")
-	requirePlayRecorded(t, postPlay(t, app, &member, uuid.New(), id, 120))
+	recordPlay(t, app, &member, uuid.New(), id, 120)
 	mustExec(t, app, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
  SELECT release_id,repeat('a',64),'image/webp',640,480,'../private.webp','embedded' FROM media WHERE id=(SELECT medium_id FROM tracks WHERE id=$1::uuid)`, id)
 	refreshFixtureLayers(t, app)

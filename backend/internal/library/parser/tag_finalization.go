@@ -14,6 +14,8 @@ func finalizeTags(observation *AudioObservation) {
 	finalizeWorkTags(observation)
 	addLyricsCredits(observation)
 	observation.Credits = metadata.CanonicalCredits(observation.Credits)
+	// 署名已被规整改写，已见集合随之作废，之后再追加时按新切片重建。
+	observation.scanInput.credits = nil
 	var albumArtists [4][]string
 	for _, entry := range observation.ArtistTagEvidence {
 		if entry.Role != "album_artist" {

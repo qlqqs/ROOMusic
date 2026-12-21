@@ -45,7 +45,7 @@ Settings = {leveling: "off"|"auto"|"track"|"album", gapless, crossfade, crossfad
 - `sample_rate` 默认 `{strategy:"none",custom_rate:null,filter:"linear_precise"}`；策略、滤波器枚举、标准采样率与完整文档校验见[设置合同 §8](./zones-data-contracts.md#8-src-设置文档0045)。
 - `ZoneEvent = {seq, kind, …}` 是一次性公告，`seq` 取当时的 `revision`，每个 `seq` 只公告一次；只带与 `kind` 有关的字段：
   `track_started {entry_id}`、`track_failed {entry_id, reason}`（服务端已跳到下一首）、`all_failed`、`failures_stopped`（连续 5 首失败，已暂停）、
-  `transient_failure`（可 `retry`）、`autoplay_blocked`、`no_stream_format`、`queue_restored {restored, dropped}`、`play_recorded {track_id}`（据此刷新播放历史）。
+  `transient_failure`（可 `retry`）、`autoplay_blocked`、`no_stream_format`、`play_recorded {track_id}`（据此刷新播放历史）。
 
 队列：`GET /zones/{zone_id}/queue` → `200 {zone_id, queue_revision, entries}`，按列表顺序、≤ 10,000 条（样本 queue、queue-empty）。增量：
 
@@ -77,7 +77,7 @@ QueueChange = {queue_revision, kind, …}: replace {entries}（超过 500 条改
 
 ## 2. 命令
 
-`POST /zones/{zone_id}/commands`，请求 `{command, …参数}`，成功 `200 {server_time, zone, queue_change: QueueChange?}`；`transfer` 另带 `target_zone`，`import` 另带 `imported`。
+`POST /zones/{zone_id}/commands`，请求 `{command, …参数}`，成功 `200 {server_time, zone, queue_change: QueueChange?}`；`transfer` 另带 `target_zone`。旧前端队列迁移用的 `import` 命令、`imported` 字段与 `queue_restored` 事件已于 2026-12-20 删除（`playback_zones.imported_at` 列由迁移 0193 删除，回退恢复为空列）。
 命令在播放区内串行执行，不带期望版本号，不幂等，客户端不自动重试；条目已不存在时是无操作。样本与命令同名（下划线换连字符）。
 
 “起播”：意图置 `play`，清故障与离线暂停标记；目标离线时 `409 zone_offline` 且不改状态。“开流”：关旧会话、从某条目某秒开新流，`next_stream` 置空、状态 `loading`。
@@ -98,7 +98,6 @@ QueueChange = {queue_revision, kind, …}: replace {entries}（超过 500 条改
 | `set_settings` | `settings`：任意子集，给出的键非 `null`，`headroom`、`sample_rate`、`downmix` 须是完整对象 | 部分更新。当前会话的渲染设置变更经 300 ms 去抖后重建流，单独更新 `autoplay` 保留当前流。见[自动续播](./playback-zone-service-contracts.md#10-自动续播0172) |
 | `retry` | — | 只在 `fault: transient` 时起播并续流 |
 | `transfer` | `target_zone_id` | 队列、当前项、位置、模式与历史搬到目标并直接播放，源清空；给自己 `400 invalid_input` |
-| `import` | `entries: [{entry_id: string(1..64), track_id}]`（≤ 10,000，ID 不重复）、`current_entry_id: string?`、`mode`、`position_seconds`、`history: string[≤500]` | 只在播放区为空且从没导入过时生效（`imported: true`，公告 `queue_restored`），否则 `imported: false` |
 
 服务层（不经 JSON）的 `Command` 另有两个字段，供 Subsonic 点唱机使用：`ExpectedRevision *int64`（与播放区当前 `revision` 不同时返回 `ErrRevisionConflict`，不做任何改动）、`StartPositionSeconds *float64`（`play_entry` 从这一秒开流，钳到 `[0, 时长]`；即使目标就是当前项也重新开流）。`SetVolume` 与 `SetGroupVolume` 同样接受期望版本号。
 

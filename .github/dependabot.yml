@@ -1,0 +1,50 @@
+# 每周检查一次依赖；同一生态的小版本与补丁版本合成一个 PR。
+# 钉死的 PostgreSQL 镜像在多个文件里必须一致（CI 校验），Compose 的 PR 合入前要同步 scripts/pg-client-pinned.sh 等其余位置。
+# 镜像的大版本升级（如 PostgreSQL 18→19、Node、Go）要连同 .mise.toml 与数据迁移一起做，不由 Dependabot 提。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      gomod:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/deploy/production, /deploy/models]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      docker:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy/production]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      docker-compose:
+        update-types: [minor, patch]

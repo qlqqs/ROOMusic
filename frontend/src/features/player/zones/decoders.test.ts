@@ -168,7 +168,7 @@ const nextStreamZone = idleZone({
 const failedTrackZone = idleZone({
   zoneId: id(6),
   deviceId: id(5),
-  revision: 38,
+  revision: 41,
   queueRevision: 9,
   queueLength: 1,
   settings: { ...settings, crossfade: true, crossfadeSeconds: 8, leveling: "album" },
@@ -177,9 +177,9 @@ const failedTrackZone = idleZone({
   status: "loading",
   failures: { [id(1)]: "decode_failed" },
   position: { seconds: 0, at: sampleTime, durationSeconds: 20, seekable: true },
-  stream: { ...stream(6, 37, current), format: null },
+  stream: { ...stream(6, 40, current), format: null },
   pausedAt: null,
-  event: { kind: "track_failed", seq: 38, entryId: id(1), reason: "decode_failed" },
+  event: { kind: "track_failed", seq: 41, entryId: id(1), reason: "decode_failed" },
 });
 
 describe("播放区公开 DTO 的真实样本", () => {
@@ -263,13 +263,13 @@ describe("播放区公开 DTO 的真实样本", () => {
     });
   });
 
-  it("命令响应逐字段映射转移源、目标、队列变化与缺省导入结果", () => {
+  it("命令响应逐字段映射转移源、目标与队列变化", () => {
     expect(decodeCommandResult(response("transfer"))).toStrictEqual({
       serverTime: sampleTime,
       zone: idleZone({
         zoneId: id(8),
         deviceId: id(7),
-        revision: 36,
+        revision: 39,
         queueRevision: 8,
         settings: { ...settings, crossfade: true, crossfadeSeconds: 8, leveling: "album" },
       }),
@@ -288,7 +288,6 @@ describe("播放区公开 DTO 的真实样本", () => {
         pausedAt: null,
         event: { kind: "track_started", seq: 2, entryId: id(1) },
       }),
-      imported: null,
     });
   });
 

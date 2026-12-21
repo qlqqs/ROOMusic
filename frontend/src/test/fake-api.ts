@@ -103,7 +103,6 @@ export function installFakeSession(api: FakeApi, initial: Partial<FakeSession> =
   api.on("GET", "/api/v1/playback/formats", () => viewer() === null ? sampleResponse("errors/unauthorized") : sampleResponse("playback/formats"));
   // 已登录外壳里的播放历史：概览读取最近播放（默认没有记录）、播放器上报一次播放、清除历史。响应取自后端样本，需要数据的测试自行覆盖。
   api.on("GET", "/api/v1/me/plays/recent-releases", () => viewer() === null ? sampleResponse("errors/unauthorized") : sampleResponse("listening/recent-releases-empty"));
-  api.on("POST", "/api/v1/me/plays", () => viewer() === null ? sampleResponse("errors/unauthorized") : sampleResponse("listening/play-recorded"));
   api.on("DELETE", "/api/v1/me/plays", () => viewer() === null ? sampleResponse("errors/unauthorized") : sampleResponse("listening/plays-cleared"));
   // 账号页的“第三方客户端”默认按实例关闭处理，整组不显示；Subsonic 的场景自己覆盖。
   api.on("GET", "/api/v1/me/subsonic", () => {

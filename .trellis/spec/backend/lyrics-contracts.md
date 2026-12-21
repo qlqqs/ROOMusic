@@ -51,7 +51,8 @@ CUE 虚拟轨没有歌词：它的观察由 CUE 事实构造，不复制父文�
 - 只在物理音频分支查找（`prepareCueParent` 不查）。主名是音频文件名去掉最后一个扩展名（`a.b.flac` → `a.b`）。在音频所在目录：
   1. 有名字恰为 `主名.lrc` 的项就用它（它不可用时不再尝试其他变体）；
   2. 否则主名经 NFC 后不区分大小写相等、扩展名不区分大小写为 `.lrc` 的项恰好一个时用它；零个或多个时没有外置歌词。
-  3. 套用扫描过滤（隐藏文件不取）；`Lstat` 只接受普通文件，拒绝符号链接与目录。不支持 `Song.flac.lrc`、按标题匹配或子目录中的歌词。
+  3. 套用扫描过滤（隐藏文件不取）；用 `library.OpenRegularAt` 打开（`O_NOFOLLOW`、`O_NONBLOCK`，打开后对句柄核对普通文件），拒绝符号链接、FIFO 与目录。不支持 `Song.flac.lrc`、按标题匹配或子目录中的歌词。
+- 第 1、2 步的同名规则只在 `parser.ExternalLyricsIndex` 定义一处，标签写回判断“有同名 `.lrc`”也用它（见[标签写回合同](./tag-writeback-contracts.md)）。
 - 读取：大小为 0 或超过 256 KiB 放弃（不截断）。解码：UTF-32 BOM 放弃；UTF-8 BOM 去掉后须为合法 UTF-8；UTF-16LE/BE BOM 解码并校验代理对；
   无 BOM 的合法 UTF-8 直接用；否则按 GB18030 解码，结果含 `U+FFFD` 放弃。不做 Big5、Shift-JIS 探测。解码结果再经 `NormalizeLyrics`。
 - 任何放弃都静默回落到解析器给出的内嵌歌词，不记诊断，不影响曲目可用性。外置生效时 `LyricsSource = lrc_file`。

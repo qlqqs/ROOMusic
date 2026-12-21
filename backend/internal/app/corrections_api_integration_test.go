@@ -450,7 +450,7 @@ func TestPostgreSQLCorrectionsSurviveARealRescanAndShowEverywhere(t *testing.T) 
 	if credits, _ := detail["credits"].([]any); len(credits) != 1 || credits[0].(map[string]any)["name"] != "Corrected Pianist" {
 		t.Fatalf("credits = %v; want the corrected album artist", detail["credits"])
 	}
-	requirePlayRecorded(t, postPlay(t, application, &admin, uuid.New(), zuluTrack, 150.0))
+	recordPlay(t, application, &admin, uuid.New(), zuluTrack, 150.0)
 	if recent := recentReleasesOf(t, application, &admin); len(recent.Items) != 1 || recent.Items[0].Release.Title != "Alpha Album (corrected)" {
 		t.Fatalf("recent plays = %+v; want the corrected title", recent)
 	}

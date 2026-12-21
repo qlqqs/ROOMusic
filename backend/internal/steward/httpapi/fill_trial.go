@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
@@ -14,12 +15,15 @@ var ErrFillToolReply = errors.New("模型返回了意外的试填工具调用")
 var ErrFillOutputLimit = errors.New("试填模型达到输出上限")
 
 type FillTrialRequest struct {
-	System, TextFormat, CacheKey    string
-	Messages                        []provider.Message
-	Tool                            *provider.ToolDefinition
-	ToolSchema                      func() json.RawMessage
-	Budget, RemainingDay, MaxOutput int64
-	SkipMessagesSystemCache         bool
+	System, TextFormat, CacheKey string
+	Messages                     []provider.Message
+	Tool                         *provider.ToolDefinition
+	ToolSchema                   func() json.RawMessage
+	Budget, MaxOutput            int64
+	// DailyOutput 在每次出站前按本次输入加本次调用此前的用量预留日余量，返回回复上限；
+	// 零表示没有日上限，负数表示余量不足。nil 表示不计日额度。
+	DailyOutput             func(int64) int64
+	SkipMessagesSystemCache bool
 }
 
 type FillTrialReply struct {
@@ -30,9 +34,9 @@ type FillTrialReply struct {
 }
 
 // FillTrialText 保留试填报告的单轮纯文本入口。
-func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget, day, maxOutput int64) (string, provider.Usage, error) {
+func (h *Handlers) FillTrialText(ctx context.Context, actor, override, system, input string, budget, maxOutput int64) (string, provider.Usage, error) {
 	reply, err := h.FillTrialMessages(ctx, actor, override, FillTrialRequest{
-		System: system, Budget: budget, RemainingDay: day, MaxOutput: maxOutput,
+		System: system, Budget: budget, MaxOutput: maxOutput,
 		Messages: []provider.Message{{Role: provider.RoleUser, Content: []provider.ContentBlock{{Type: provider.BlockText, Text: input}}}},
 	})
 	return reply.Answer, reply.Usage, err
@@ -93,20 +97,88 @@ func (h *Handlers) FillTrialMessages(ctx context.Context, actor, override string
 	if size > input.Budget {
 		return reply, &ModelUnavailable{Reason: "request_budget"}
 	}
-	if input.RemainingDay >= 0 {
-		if input.RemainingDay <= size {
-			return reply, &ModelUnavailable{Reason: "daily_limit"}
+	// 与管家会话的后台主调用共用 BackgroundRetry：只重试临时错误，最多五次、十秒内发起，遵守 Retry-After。
+	started := time.Now()
+	for attempt := 1; ; attempt++ {
+		send := req
+		quota := int64(0)
+		if input.DailyOutput != nil {
+			output := input.DailyOutput(size + usageTokens(reply.Usage))
+			if output < 0 {
+				return reply, &ModelUnavailable{Reason: "daily_limit"}
+			}
+			send.LimitOutputTokens(output)
+			if output > 0 && (input.MaxOutput <= 0 || output < input.MaxOutput) {
+				quota = output
+			}
 		}
-		req.MaxOutputTokens = int(input.RemainingDay - size)
+		send.LimitOutputTokens(input.MaxOutput)
+		answer, err := h.streamFillTrial(ctx, p, send, key)
+		if errors.Is(err, ErrFillOutputLimit) && quotaTruncated(answer.Usage, quota, input.MaxOutput) {
+			// 回复写满了日余量压低的上限，截断算额度不足，不算回复上限。
+			err = &ModelUnavailable{Reason: "daily_limit"}
+		}
+		answer.Usage = addUsage(reply.Usage, answer.Usage)
+		reply = answer
+		delay, retry := provider.BackgroundRetry(err, attempt, started)
+		if !retry {
+			return reply, err
+		}
+		select {
+		case <-ctx.Done():
+			return reply, err
+		case <-time.After(delay):
+		}
 	}
-	req.LimitOutputTokens(input.MaxOutput)
-	reply.Sent = true
+}
+
+func (h *Handlers) streamFillTrial(ctx context.Context, p provider.Provider, req provider.Request, key string) (FillTrialReply, error) {
 	stream, err := p.Stream(provider.WithStrictSchemaLogger(provider.SingleAttempt(ctx), h.logger), req)
 	if err != nil {
-		return reply, err
+		return FillTrialReply{Sent: true}, err
 	}
 	defer stream.Close()
 	return readFillTrial(stream, req.ForceTool, key)
+}
+
+// quotaTruncated 判断截断是否由日余量压低的上限 quota 造成：回复写满了 quota。
+// 上游没报回复用量时，只有配置了更大的回复上限才归为额度不足；没配置时上游自身的上限也可能截断。
+func quotaTruncated(u provider.Usage, quota, maxOutput int64) bool {
+	if quota == 0 {
+		return false
+	}
+	if u.OutputTokens == nil {
+		return maxOutput > 0
+	}
+	return *u.OutputTokens >= quota
+}
+
+func usageTokens(u provider.Usage) int64 {
+	var n int64
+	if u.InputTokens != nil {
+		n += *u.InputTokens
+	}
+	if u.OutputTokens != nil {
+		n += *u.OutputTokens
+	}
+	return n
+}
+
+// addUsage 合计同一步各次尝试的用量；各项都未报告时保持 nil。
+func addUsage(a, b provider.Usage) provider.Usage {
+	sum := func(x, y *int64) *int64 {
+		if x == nil {
+			return y
+		}
+		if y == nil {
+			return x
+		}
+		n := *x + *y
+		return &n
+	}
+	return provider.Usage{InputTokens: sum(a.InputTokens, b.InputTokens), OutputTokens: sum(a.OutputTokens, b.OutputTokens),
+		CachedInputTokens: sum(a.CachedInputTokens, b.CachedInputTokens), CacheWriteTokens: sum(a.CacheWriteTokens, b.CacheWriteTokens),
+		ReasoningTokens: sum(a.ReasoningTokens, b.ReasoningTokens)}
 }
 
 func readFillTrial(stream provider.Stream, forceTool, key string) (FillTrialReply, error) {

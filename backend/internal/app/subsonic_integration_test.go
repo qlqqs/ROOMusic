@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -310,7 +311,7 @@ func TestPostgreSQLSubsonicSharesWebLoginThrottle(t *testing.T) {
 				return a.request(t, http.MethodPost, "/api/v1/auth/login", accountBody(name, password), nil, nil)
 			}
 
-			// 先预热正确密码的缓存，之后即使缓存命中也要经过限流。
+			// 先预热正确密码的缓存：缓存只存核对通过的结果，命中时不进限流。
 			requireSubsonicOK(t, ping(subsonicPassword))
 			for range 5 {
 				if source == "subsonic" {
@@ -319,10 +320,55 @@ func TestPostgreSQLSubsonicSharesWebLoginThrottle(t *testing.T) {
 					requireAPIError(t, login(subsonicWrongPass), 401, "invalid_credentials")
 				}
 			}
-			requireSubsonicFailure(t, ping(subsonicPassword), 200, 40)
+			requireSubsonicOK(t, ping(subsonicPassword))
+			// 没有缓存的凭据照常被限流：返回通用错误 0 和剩余秒数，不冒充密码错误 40。
+			requireSubsonicThrottled(t, requestSubsonic(a, http.MethodGet, "ping", subsonicParameters(name, subsonicPassword, "token")), 60)
 			requireTooManyAttempts(t, login(subsonicPassword), "60")
 		})
 	}
+}
+
+func requireSubsonicThrottled(t *testing.T, response *httptest.ResponseRecorder, seconds int) {
+	t.Helper()
+	body := requireSubsonicJSON(t, response, http.StatusOK, new(int))
+	detail, _ := body["error"].(map[string]any)
+	if message, _ := detail["message"].(string); !strings.Contains(message, fmt.Sprintf("%d seconds", seconds)) {
+		t.Fatalf("限流消息应带 %d 秒：%s", seconds, response.Body)
+	}
+}
+
+// 首次同步时客户端并发拉取：同一组正确凭据的 20 个并发请求全部成功，不计失败、不暂停来源。
+func TestPostgreSQLSubsonicConcurrentCorrectCredentialsNeverThrottle(t *testing.T) {
+	a := newSubsonicTestApplication(t)
+	admin := setupSubsonicAdmin(t, a)
+	const name = "subsonic-concurrent-listener"
+	createSubsonicMember(t, a, &admin, name)
+	for _, mode := range []string{"plain", "token", "hex"} {
+		t.Run(mode, func(t *testing.T) {
+			responses := make([]*httptest.ResponseRecorder, 20)
+			start := make(chan struct{})
+			var group sync.WaitGroup
+			for i := range responses {
+				group.Add(1)
+				go func() {
+					defer group.Done()
+					<-start
+					responses[i] = requestSubsonic(a, http.MethodGet, "ping", subsonicParameters(name, subsonicPassword, mode))
+				}()
+			}
+			close(start)
+			group.Wait()
+			for _, response := range responses {
+				requireSubsonicOK(t, response)
+			}
+		})
+	}
+	// 失败计数仍为 0：再错 4 次也不锁定，正确凭据照常通过；网页登录同一来源也不受影响。
+	for range 4 {
+		requireSubsonicFailure(t, requestSubsonic(a, http.MethodGet, "ping", subsonicParameters(name, subsonicWrongPass, "token")), 200, 40)
+	}
+	requireSubsonicOK(t, requestSubsonic(a, http.MethodGet, "ping", subsonicParameters(name, subsonicPassword, "token")))
+	loginPasswordUser(t, a, name, subsonicPassword, "user")
 }
 
 func TestPostgreSQLSubsonicExistingMembers(t *testing.T) {

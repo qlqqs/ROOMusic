@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { ChangePasswordButton, roleLabel, useViewerScope } from "../../features/auth";
 import { usePlayerSelector, type PlaybackDeviceRow } from "../../features/player";
 import { ScrobblingSettings } from "../../features/scrobbling";
-import { ClientConnectionSettings, type JukeboxZoneOption } from "../../features/subsonic";
+import { ClientConnectionSettings, type JukeboxZoneOption, useRefreshApiKeys } from "../../features/subsonic";
+import { useRefreshAccessTokens } from "../../features/steward";
 import { Page, SettingRow, SettingsGroup } from "../../shared/ui";
 import styles from "./account-page.module.css";
 import { messagesFor, useMessages } from "../../shared/i18n";
@@ -25,6 +26,8 @@ export function AccountPage() {
   const rows = usePlayerSelector((snapshot) => snapshot.devices);
   const restoring = usePlayerSelector((snapshot) => snapshot.restoring);
   const zones = useMemo(() => (restoring ? null : jukeboxZoneOptions(rows)), [restoring, rows]);
+  const refreshApiKeys = useRefreshApiKeys();
+  const refreshAccessTokens = useRefreshAccessTokens();
   return (
     <Page title={m.account}>
       <SettingsGroup>
@@ -35,7 +38,13 @@ export function AccountPage() {
           <span className={styles.value}>{roleLabel(viewer.role)}</span>
         </SettingRow>
         <SettingRow label={m.password} plainLabel>
-          <ChangePasswordButton />
+          <ChangePasswordButton
+            onChanged={() => {
+              // 改密作废了这个账号的 Subsonic 密钥与管家访问令牌，两个列表都要重读。
+              refreshApiKeys();
+              refreshAccessTokens();
+            }}
+          />
         </SettingRow>
       </SettingsGroup>
       <ClientConnectionSettings zones={zones} />

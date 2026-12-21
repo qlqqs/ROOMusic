@@ -55,10 +55,20 @@
 构造：`NewLoginThrottle(now func() time.Time)`。
 
 ```go
-func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*Attempt, error)
+func (t *LoginThrottle) Begin(ctx context.Context, username, source string, fingerprint [8]byte) (*Attempt, error)
+func (t *LoginThrottle) BeginPassword(ctx context.Context, userID string, fingerprint [8]byte) (*Attempt, error)
+func (a *Attempt) Succeeded() // 释放名额，清本组合失败计数
+func (a *Attempt) Failed()    // 释放名额，记一次失败（账号；登录另计来源）
+func (a *Attempt) Abandon()   // 底层故障：只释放名额
 ```
 
-`Login` 返回 LoginResult（User/Token）、Attempt、error；凭据错仍带 Attempt：Failures/LockedFor 为快照，Succeeded 清本组合、撤本次额度。`ThrottledError` 含 `Scope`（account/source）、`RetryAfter`、`Started`（首次来源暂停）。
+只有核对失败才计数（2026-12-20 起，取代原来的“预计数、成功撤回”）。`Begin` 占用一个核对名额：
+同一组合（用户名 + 来源，或改密命名空间的用户 ID）同时核对的数量不超过 `max(1, accountThreshold - 当前失败数)`，
+超出的请求排队，等到有核对结束、账号被锁或 ctx 结束（返回 ctx 错误，按读错处理）。
+因此锁定前能尝试的猜测数以阈值为上界，同一组正确凭据的并发请求（Subsonic 客户端同步封面墙）全部成功、不计失败。
+核对结束必须调用三者之一，重复调用无效。
+`Login` 返回 LoginResult（User/Token）、Attempt、error；只有核对出凭据错误时带 Attempt（Failures/LockedFor 为 `Failed` 记录后的快照），
+事务内复核失败（期间改了密码或停用）也是凭据错误但不带 Attempt、不计数。`ThrottledError` 含 `Scope`（account/source）、`RetryAfter`、`Started`（首次来源暂停）。
 `identityapi.New(database, guard, throttle, logger)`：nil 限速器用真实时钟，nil logger 丢弃；`app.WithLoginThrottle` 注入假时钟。
 独立实例，重启清空；每操作读一次时钟。
 
@@ -71,15 +81,17 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 | `accountThreshold=5` | 第 5 次失败仍 401，后续拒绝不计数、不延长等待 |
 | `baseWait=1m`、`maxWait=15m` | 第 5–9 次失败后等 1/2/4/8/15 分钟，此后 15；移位先判上限 |
 | `accountForget=24h` | 最后失败满 24 小时遗忘；成功只清本组合 |
-| `sourceLimit=30`、`sourceWindow=1m`、`sourcePause=1m` | 窗口含在途预计数，第 31 次拒绝并暂停 1 分钟，成功撤额度 |
+| `sourceLimit=30`、`sourceWindow=1m`、`sourcePause=1m` | 窗口只含已确认的失败，满 30 次后的下一次请求拒绝并暂停 1 分钟；成功不加也不撤，在途核对不占额度 |
 | `maxAccounts=10000`、`maxSources=4096` | 每来源最多 30 项；每分钟随 Begin 清理，无后台协程 |
 
-清理未锁定且满 24h 的账号、窗口空且暂停结束的来源；满表先清理再淘汰最旧失败项。
-窗口 `(now-1m, now]`；按尝试标识撤回，旧尝试不删重建状态。
+清理没有在途核对、未锁定且满 24h 的账号，窗口空且暂停结束的来源；满表先清理再淘汰最旧失败项，有在途核对的不淘汰（全部在途时短暂超出上限）。
+窗口 `(now-1m, now]`。失败数归零且没有在途核对的组合随即删除；旧尝试（指纹变化、淘汰后重建）只改它自己的状态，不清除重建的状态。
+来源暂停期间请求在查库前就被拒绝，核对不会发生，因此成功不解除暂停，最多再等 1 分钟。
 
-顺序：同源 → JSON → 来源检查（拒绝不查库）→ 查启用用户 → 指纹 → Begin 持锁复查并**预计数** → bcrypt。
+顺序：同源 → JSON → 来源检查（拒绝不查库）→ 查启用用户 → 指纹 → （Subsonic `p` 方式先查缓存，命中即通过）→ Begin 持锁复查并占名额 → bcrypt → Succeeded/Failed。
 `sql.ErrNoRows` 视为凭据错，其他读错 503、不计数。不存在/停用做等价 bcrypt：`sync.Once` 用随机串和 DefaultCost 建虚拟哈希。
-旧 SHA-256 校验不变；正确时 Succeeded，再建 24h 会话；写错 503、不计数。
+旧 SHA-256 校验不变（保留理由见 `VerifyPassword` 注释：bcrypt 迁移前建立、之后没改过密码的账号仍靠它登录）；正确时 Succeeded，再建 24h 会话；写错 503、不计数。
+bcrypt 哈希遇到超过 72 字节的密码不比较，但仍对虚拟哈希做一次同成本 bcrypt，与账号不存在时耗时一致；仍计一次失败。
 指纹取 `sha256(password_hash)` 前 8 字节，不存在/停用为零；变化丢弃旧状态，重置后可立即登录。
 账号锁定仍查库识别指纹、不核对密码；来源暂停不随重置解除，最多再等 1 分钟。
 429 `too_many_attempts` 带 Retry-After（剩余时间向上取整秒数，至少 1），登录文案“登录失败次数太多，请过几分钟再试”，不结束会话。
@@ -98,12 +110,18 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 - 自助改密码：当前会话保留（令牌与到期时间不变），本人其他会话全部撤销。事务内先锁用户行、再锁当前会话行，
   锁内的哈希和事务外读到的不同就按当前密码错误处理，两个并发请求最多成功一个。新密码可以和当前密码相同（效果是退出其他设备）。
 - `ChangeOwnPassword` 增加 db 后的 `throttle *LoginThrottle` 参数：校验新密码、读哈希后，用 `BeginPassword(userID, fingerprint)`
-  先计数再核对。键为独立命名空间的 `"password:"+用户 ID`，不分来源、无来源额度，其余规则同登录。
+  占名额再核对，错了记失败。键为独立命名空间的 `"password:"+用户 ID`，不分来源、无来源额度，其余规则同登录。
   第 5 次错仍 403，随后 429 `too_many_attempts` + Retry-After，文案“当前密码输错次数太多，请过几分钟再试”。
-  核对正确后退出用例时清除（含后续数据库失败），原事务复核不变。此当前密码核对限速只用于成员。
+  核对正确即清除失败计数并释放名额，原事务复核不变。此当前密码核对限速只用于成员。
 - 当前密码错误返回 `403 current_password_incorrect`，不用 401：前端请求层把 `401 unauthorized` 当作会话结束，
   而输错当前密码不代表掉线（见[会话生命周期规范](../frontend/session-lifecycle.md)）。
 - 管理员重置：撤销该成员的全部会话；停用的成员也可以重置，`disabled_at` 不动；不锁管理员集合（不改变启用管理员数量）。
+- 长期凭据随改密作废（2026-12-20）：本人改密（成员与管理员）和管理员重置成功时，同一事务里删除该账号的全部 Subsonic API 密钥、
+  吊销全部管家访问令牌；任何一步失败整个事务回滚，密码也不变。提交后 `WithSessionRevoked` 回调清除该账号的 Subsonic `p` 方式缓存。
+  客户端（Subsonic 应用、MCP 客户端）都要用新的密钥或令牌重新配置。接口响应不变，前端负责提示。
+  `identity` 不导入 `subsonic` 与 `steward`：两个能力实现 `CredentialRevoker.RevokeUserCredentials(ctx, tx, userID)`，各写自己的表，
+  由 `app` 经 `identityapi.WithCredentialRevokers` 注入；`ChangeOwnPassword`、`ChangeAdminOwnPassword`、`ResetPassword` 的最后一个参数是
+  `PasswordChangeHooks{Observer, Revokers}`。命令行 `roomusic reset-password` 也作废密钥与令牌（见“命令行恢复”）。
   对自己调用返回 `403 self_password_reset`：管理员改自己的密码走 `/auth/password`（不需要当前密码），重置端点只管其他成员；被锁在门外时用 `roomusic reset-password` 恢复。
   比较用 `strings.EqualFold`，路由里的 UUID 可能是大写。
 - 两个接口同成员写操作一样不带 `Idempotency-Key`、不写操作记录（R4）。前端对结果不明的改密码与重置不自动重试。
@@ -113,6 +131,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 - `PasswordObserver.ObservePassword(ctx, tx, userID, password)` 在登录、本人改密（成员与管理员）、管理员建用户、管理员重置密码的事务里调用，位置在密码哈希写入之后、提交之前；返回错误则整个事务回滚。
 - 登录因此改为：`CheckLogin` 核对密码与限流后，开事务 `FOR SHARE` 复核账号未停用且哈希未变，再写会话并通知观察者。复核失败按 `invalid_credentials` 处理。
 - `CheckLogin` 与 `ConfirmPassword` 供 Subsonic 复用网页登录与当前密码核对的限流；`identity` 不导入 `subsonic`，由 `app` 经 `WithPasswordObserver` 注入。
+  `CheckLogin` 的 `cached` 参数可为 nil：非 nil 时在占用核对名额之前调用，只能依据先前核对通过的结果判断，命中即通过、不进账号限速（来源暂停仍先于它生效）。
 - `VerifyPassword` 对超过 `MaxPasswordLength` 的输入直接返回 false，不交给 bcrypt。
 - 目前唯一的观察者是 Subsonic 的密码副本，规则见 [Subsonic 兼容接口合同](./subsonic-contracts.md) 第 3 节。
 
@@ -121,8 +140,13 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 - `roomusic reset-password <用户名>`（`cmd/roomusic/reset_password.go`，运维入口：生产在部署目录执行 `docker compose exec app /app/roomusic reset-password <用户名>`，开发 `scripts/reset-password.sh`（读取 `.env.dev`，拒绝生产配置））。
   不带参数启动时仍是服务；`help`、`-h`、`--help` 输出用法；其他参数是未知命令。
 - 只读 `config.DatabaseURL()`，只调用 `postgres.Connect`（连接与 ping，不迁移、不初始化目录、不恢复扫描、不启动 HTTP）。
+- 作废长期凭据（2026-12-20）：命令行重置是账号被盗、密码被改后夺回控制权的路径，攻击者建的凭据必须一并失效。
+  `ResetPasswordByUsername` 接收 `PasswordChangeHooks`，命令行传入与网页装配相同的两个撤销实现：
+  `subsonic/auth.Service`（删全部 API 密钥）与 `steward/token.Store`（吊销全部访问令牌）。两者只用传入的事务，构造不做 I/O，
+  用命令行已有的连接构造，不需要实例密钥。与网页重置同一事务，任一步失败整体回滚。没有观察者：密码副本由触发器删除，不写新副本。
 - 终端里隐藏输入、输入两次；不在终端时从 stdin 读一行（最多 4 KiB，只去掉末尾换行，不 `TrimSpace`）。读密码不计时；
   读完并校验后，连库与重置共用 30 秒超时。用户名精确匹配，与登录一致。成功后该账号全部会话撤销，停用状态不变。
+  成功输出两行固定文案：已重置并在所有设备上退出登录；Subsonic API 密钥和管家访问令牌已全部作废、相关客户端需要重新配置。停用的账号再加一行提示。
 - 退出码：成功 0；参数错误或未知命令 2；读不到密码、两次不一致、密码不合规、缺少 `ROOMUSIC_DATABASE_URL`、连不上数据库、
   用户不存在、其他数据库错误都是 1；被中断 130，先恢复终端状态。输出只用固定文案，不打印底层错误，不出现密码和数据库地址。
 - 重置后限速随新密码指纹失效；来源暂停最多仍需 1 分钟。
@@ -142,6 +166,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 | 写请求缺少来源（三种模式） | `403 origin_required`，不写库、不写 Cookie |
 | 登录/当前密码核对限速（当前密码核对仅成员） | `429 too_many_attempts` + `Retry-After`，不核对、不计数 |
 | 登录查用户错误（非 `sql.ErrNoRows`） | `503 database_unavailable`，不计数 |
+| 退出时撤销会话的数据库错误（非 `sql.ErrNoRows`） | `503 database_unavailable`，不清 Cookie、不调用撤销回调，用户可重试；会话不存在或已失效仍 200 并清 Cookie |
 | 登录不存在/停用/密码错误 | `401 invalid_credentials`，同提示、计数及 bcrypt 成本 |
 | 用户目标不存在 | `404 not_found`，事务回滚 |
 | 禁用最后一个启用管理员 | `409 last_admin`，不改用户或 session |
@@ -164,7 +189,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 
 ## 5. 正确、基准与错误案例
 
-- 限速正确：公网失败不挡局域网。错误：bcrypt 后计数、429 当掉线。
+- 限速正确：公网失败不挡局域网；同一组正确凭据的 20 个并发请求全部成功、不计失败。错误：在途核对计入失败或来源额度、429 当掉线。
 
 - 来源正确案例：清单同时允许局域网 http 与公网 https，分别登录/退出时 Cookie 的 `Secure` 跟随来源；反代改写 Host 不影响判断。
 - 来源基准案例：非生产未设置清单时，既有 `NewGuard(..., false, "")` 和开发配置继续按旧模式工作。
@@ -176,8 +201,11 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
 
 ## 6. 必需测试
 
-- 限速假时钟：阈值/各等待档、拒绝不延期、成功只清本组合、来源隔离、30/31 边界与窗口到期、成功撤额度、并发第 6 次拒绝及 race；
-  指纹变化、24h 遗忘、两表上限/清理/最旧淘汰、同时间戳撤回与旧尝试不删重建状态；来源解析各种地址及非法输入。
+- 限速假时钟：阈值/各等待档、拒绝不延期、成功只清本组合、来源隔离、30/31 边界与窗口到期；并发正确凭据全部通过且不计数、
+  并发错误凭据在锁定前的尝试数不超过阈值、排队请求在锁定后被拒或 ctx 结束时返回及 race；
+  指纹变化、24h 遗忘、两表上限/清理/最旧淘汰（不淘汰在途）、旧尝试不删重建状态；来源解析各种地址及非法输入。
+- 改密与重置作废长期凭据：建 API 密钥和管家令牌后本人改密、管理员重置，两者立即认证失败；回调失败时密码不变。
+- 退出时数据库出错：503、不清 Cookie。
 - 身份集成：429/Retry-After/到点恢复、来源隔离/上限、不存在/停用同码同计数、读错 503 不计数、重置解除、T9 跨来源共用且无来源额度；
   保留事务测试，检查日志脱敏/仅开始记 WARN。补 `errors/too-many-attempts` 样本及前端提示、不掉线测试（测试步骤负责）。
 - `platform/weborigin` 表驱动覆盖大小写、默认/非默认端口、IPv6 方括号、配置允许而请求拒绝末尾 `/`；
@@ -200,7 +228,7 @@ func (t *LoginThrottle) Begin(username, source string, fingerprint [8]byte) (*At
   5/73 位与中文新密码不写库；原子性与并发只成功一次；重置撤销全部会话、普通成员 403、非 UUID 400、未知用户 404、对自己 403、
   停用成员重置后仍停用。接口样本 `auth/password-changed`、`users/password-reset` 与三个错误样本在 `api_samples_integration_test.go`。
 - 命令行（`cmd/roomusic/reset_password_test.go`）：依赖注入覆盖退出码 0/1/2/130 与固定文案；隔离库上重置后旧会话失效、新密码能登录；
-  用户不存在与密码不合规时数据不变；输出不含密码和数据库地址；首尾空格保留。`platform/postgres` 测 `Connect` 不迁移。
+  用户不存在与密码不合规时数据不变；输出不含密码和数据库地址；首尾空格保留；重置后该账号的 API 密钥被删、访问令牌被吊销。`platform/postgres` 测 `Connect` 不迁移。
 
 ## 7. 错误与正确示例
 

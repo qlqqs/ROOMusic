@@ -23,6 +23,11 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	if !uuid.Valid(id) || !uuid.Valid(actor) || !uuid.Valid(key) || !uuid.Valid(in.ExternalID) || !uuid.Valid(in.SnapshotID) || in.Source != apicontract.MusicBrainz {
 		return out, operations.Invalid("invalid_input", i18n.T("选择参数无效。", "The selection parameters are invalid."))
 	}
+	// 事务外先取所选条目的详情；锁内若候选已变，prepareSelected 按状态已变化处理。
+	detail, err := m.selectionDetail(ctx, id, in)
+	if err != nil {
+		return out, err
+	}
 	// 在多步治理操作之间串行化同张发行的选择。事务关闭自动释放锁。
 	serial, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -98,7 +103,7 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 			return out, err
 		}
 		selected.Source = in.Source
-		plan, err = m.prepareSelected(ctx, e, selected)
+		plan, err = m.prepareSelected(ctx, e, selected, detail)
 		if err != nil {
 			return out, err
 		}
@@ -165,6 +170,30 @@ func (m *ModelMatcher) SelectMatch(ctx context.Context, id, actor, key string, i
 	return readResult()
 }
 
+// selectionDetail 不加锁读一次冲突候选，为所选条目取详情。已保存方案（续做）或没有这个候选时不请求，交给锁内的判断。
+func (m *ModelMatcher) selectionDetail(ctx context.Context, id string, in curation.MatchChoice) (*selectedDetail, error) {
+	var raw []byte
+	var resumed bool
+	err := m.db.QueryRowContext(ctx, `SELECT candidates, coalesce(selection ? 'plan',false) FROM curation_release_match_results WHERE release_id=$1 AND source=$2 AND status='conflict'`, id, in.Source).Scan(&raw, &resumed)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && resumed {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var rows []Candidate
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	for _, c := range rows {
+		if c.ExternalID == in.ExternalID {
+			c.Source = in.Source
+			return m.fetchSelected(ctx, c), nil
+		}
+	}
+	return nil, nil
+}
+
 func lockMatchSelection(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,1))`, id)
 	return err
@@ -190,7 +219,40 @@ func selectedValue(s string) i18n.Text {
 	return i18n.T("未提供", "Not provided")
 }
 
-func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEvidence, selected Candidate) (MatchPlan, error) {
+// selectedDetail 是所选条目的 MusicBrainz 详情，由 fetchSelected 在事务外取得，事务内只核对与使用。
+// 请求失败时记下错误，由 prepareSelected 在原先请求的位置返回，先报的仍是状态已变化等锁内判断。
+type selectedDetail struct {
+	release   *sources.Release
+	recording *sources.Recording
+	err       error
+}
+
+// fetchSelected 按候选的类型向来源请求详情。调用方不得持有事务。
+func (m *ModelMatcher) fetchSelected(ctx context.Context, selected Candidate) *selectedDetail {
+	if selected.Entity == "recording" {
+		finder, ok := m.sources.RecordingFinder(selected.Source)
+		if !ok {
+			return &selectedDetail{err: sources.ErrUnavailable}
+		}
+		rec, err := finder.RecordingByID(ctx, selected.ExternalID)
+		if err := selectedDetailError(selected.ExternalID, rec.ID, err); err != nil {
+			return &selectedDetail{err: err}
+		}
+		return &selectedDetail{recording: &rec}
+	}
+	finder, ok := m.sources.ReleaseFinder(selected.Source)
+	if !ok {
+		return &selectedDetail{err: sources.ErrUnavailable}
+	}
+	r, err := finder.ReleaseByID(ctx, selected.ExternalID)
+	if err := selectedDetailError(selected.ExternalID, r.ID, err); err != nil {
+		return &selectedDetail{err: err}
+	}
+	return &selectedDetail{release: &r}
+}
+
+// prepareSelected 用事务外取得的详情生成对应方案；详情缺失或类型与候选不符时按状态已变化处理，请求失败时返回当时的错误。
+func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEvidence, selected Candidate, detail *selectedDetail) (MatchPlan, error) {
 	existing := cmp.Or(e.ExternalID, e.ReleaseGroupMatchID)
 	target, id := "release", e.ID
 	if selected.Entity == "recording" {
@@ -220,26 +282,24 @@ func (m *ModelMatcher) prepareSelected(ctx context.Context, e catalog.CurationEv
 	match := newMatch("album", selected.Method)
 	match.Status, match.Rule = "matched", "selected"
 	if target == "track" {
-		finder, ok := m.sources.RecordingFinder(selected.Source)
-		if !ok {
-			return MatchPlan{}, sources.ErrUnavailable
+		if detail != nil && detail.err != nil {
+			return MatchPlan{}, detail.err
 		}
-		rec, err := finder.RecordingByID(ctx, selected.ExternalID)
-		if err := selectedDetailError(selected.ExternalID, rec.ID, err); err != nil {
-			return MatchPlan{}, err
+		if detail == nil || detail.recording == nil {
+			return MatchPlan{}, staleItem()
 		}
+		rec := *detail.recording
 		match.Mode, match.Level, match.Recording = "single", "recording", &rec
 		match.Pairs = []TrackPair{{TrackID: id, RecordingID: rec.ID}}
 		match.Candidates = recordingCandidates(selected.Method, []sources.Recording{rec})
 	} else {
-		finder, ok := m.sources.ReleaseFinder(selected.Source)
-		if !ok {
-			return MatchPlan{}, sources.ErrUnavailable
+		if detail != nil && detail.err != nil {
+			return MatchPlan{}, detail.err
 		}
-		r, err := finder.ReleaseByID(ctx, selected.ExternalID)
-		if err := selectedDetailError(selected.ExternalID, r.ID, err); err != nil {
-			return MatchPlan{}, err
+		if detail == nil || detail.release == nil {
+			return MatchPlan{}, staleItem()
 		}
+		r := *detail.release
 		if r.Group.ID != "" && hasMarker(e.Suppressions, "release_group_match", e.ID, "external_link", "musicbrainz\x00"+r.Group.ID) {
 			return MatchPlan{}, operations.Conflict("suppressed", i18n.Tf("所选发行所属的发行组 %s 已忽略。", "The selected release belongs to release group %s, which is ignored.", r.Group.ID))
 		}

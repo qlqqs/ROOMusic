@@ -156,7 +156,7 @@ func TestScaleAcceptanceBatchLogAndFirstFailure(t *testing.T) {
 		t.Fatal("单批max错误中止整轮采集")
 	}
 	logger.Info("慢批已提交", "event", "catalog_projection_backfill_batch")
-	totals, phases := d.batchReports(true)
+	totals, _ := d.batchReports(true)
 	if totals.Pass || totals.P99MS <= 500 || totals.MaxBatch == nil || totals.MaxBatch.Phase != "artist_releases" || totals.MaxBatch.PID != 1 {
 		t.Fatalf("完整p99失败或max归因丢失: %+v", totals)
 	}
@@ -169,7 +169,7 @@ func TestScaleAcceptanceBatchLogAndFirstFailure(t *testing.T) {
 	if guard.reason() != first {
 		t.Fatal("首次失败被覆盖")
 	}
-	totals, phases = d.batchReports(false)
+	totals, phases := d.batchReports(false)
 	if totals.Samples != 2 || totals.MaxMS <= 1000 || totals.UnconfirmedBatches != 0 || phases["artist_releases"].Samples != 2 {
 		t.Fatalf("失败批没有进报告: %+v %+v", totals, phases)
 	}
@@ -355,7 +355,6 @@ func TestScaleAcceptanceOnlineWholeRound(t *testing.T) {
 	requests := []scaleDiagnosticHTTP{
 		{Kind: "correction", Status: 200, ElapsedMS: 2000}, // 原9900用例也进入同一分布。
 		{Kind: "scan_start", Status: 202},
-		{Kind: "audio", Status: 206},
 		{Kind: "suggestions", Status: 200},
 	}
 	for range 19 {
@@ -363,7 +362,7 @@ func TestScaleAcceptanceOnlineWholeRound(t *testing.T) {
 	}
 	cycles := []scaleProbeCycle{{ScanStatus: "succeeded", DirectoryVerified: true}}
 	got := scaleEvaluateOnline(requests, cycles, true)
-	if !got.M3.Pass || got.M3.Requests != 20 || got.M3.Successful != 20 || got.M3.Latency.P95MS != 1000 || !got.Scans.Pass || !got.Audio.Pass || !got.Search.Pass {
+	if !got.M3.Pass || got.M3.Requests != 20 || got.M3.Successful != 20 || got.M3.Latency.P95MS != 1000 || !got.Scans.Pass || !got.Search.Pass {
 		t.Fatalf("整轮聚合错误: %+v", got)
 	}
 	got = scaleEvaluateOnline(requests[:len(requests)-1], cycles, true)
@@ -373,9 +372,8 @@ func TestScaleAcceptanceOnlineWholeRound(t *testing.T) {
 	failed := append([]scaleDiagnosticHTTP(nil), requests...)
 	failed[0].Status = 503
 	failed[2].Status = 503
-	failed[3].Status = 503
 	got = scaleEvaluateOnline(failed, cycles, true)
-	if got.M3.Pass || got.M3.AllSucceeded || got.Audio.Pass || got.Search.Pass || got.Audio.ServiceUnavailable != 1 || got.Search.ServiceUnavailable != 1 {
+	if got.M3.Pass || got.M3.AllSucceeded || got.Search.Pass || got.Search.ServiceUnavailable != 1 {
 		t.Fatalf("503被掩盖: %+v", got)
 	}
 	got = scaleEvaluateOnline(requests, []scaleProbeCycle{{ScanStatus: "running"}}, true)
@@ -383,11 +381,11 @@ func TestScaleAcceptanceOnlineWholeRound(t *testing.T) {
 		t.Fatal("202代替真实succeeded")
 	}
 	got = scaleEvaluateOnline(requests, cycles, false)
-	if got.M3.Pass || got.Scans.Pass || got.Audio.Pass || got.Search.Pass || got.Evaluated {
+	if got.M3.Pass || got.Scans.Pass || got.Search.Pass || got.Evaluated {
 		t.Fatal("未完成轮次被判PASS")
 	}
 	got = scaleEvaluateOnline(nil, nil, true)
-	if got.M3.Pass || got.Scans.Pass || got.Audio.Pass || got.Search.Pass {
+	if got.M3.Pass || got.Scans.Pass || got.Search.Pass {
 		t.Fatal("零样本被判PASS")
 	}
 }

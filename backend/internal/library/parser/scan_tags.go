@@ -16,6 +16,8 @@ import (
 type scanTagInput struct {
 	values         map[string]string
 	selected       map[string]selectedTag
+	genreKeys      map[string]bool
+	credits        map[metadata.Credit]bool
 	syncedPriority int
 	firstGenreSeen bool
 	bootlegType    bool

@@ -56,6 +56,7 @@ func waitAnalysisProgress(t *testing.T, provider AnalysisProgressProvider, want 
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		expireAnalysisProgress(provider)
 		got, err := provider.LoadProgress(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -69,6 +70,11 @@ func waitAnalysisProgress(t *testing.T, provider AnalysisProgressProvider, want 
 		case <-ticker.C:
 		}
 	}
+}
+
+// expireAnalysisProgress 清空提供者的进程内进度缓存。计数最多滞后 30 秒，用例在数据变化后要立即读到新计数，不等缓存过期。
+func expireAnalysisProgress(provider AnalysisProgressProvider) {
+	provider.(*analysisProgressProvider).counts = catalog.AnalysisProgressCache{}
 }
 
 func requireNoEmbeddings(t *testing.T, f *playbackFixture) {

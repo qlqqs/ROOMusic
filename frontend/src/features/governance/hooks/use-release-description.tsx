@@ -58,6 +58,7 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
       setSaving(true);
       try {
         const response = await putReleaseDescription(releaseId, { expectedRevision: revision, text, lang }, newIdempotencyKey());
+        // 有意整体刷新：介绍出现在专辑页、管理列表与操作记录里，逐类列键容易漏。
         await queryClient.invalidateQueries();
         done(response.data.operation_id, m.descriptionSaved);
         return true;
@@ -75,6 +76,7 @@ export function useReleaseDescription({ releaseId, revision }: { releaseId: stri
     setHidden(true);
     rejectReleaseDescription(releaseId, { expectedRevision: revision, lang }, newIdempotencyKey())
       .then(async (response) => {
+        // 有意整体刷新，理由同上。
         await queryClient.invalidateQueries();
         done(response.data.operation_id, m.descriptionRejected);
       })

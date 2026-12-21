@@ -84,6 +84,12 @@ func (s *Service) RevokeAPIKey(ctx context.Context, userID, id string) error {
 	return s.db.QueryRowContext(ctx, `DELETE FROM subsonic_api_keys WHERE user_id=$1 AND id=$2 RETURNING id`, userID, id).Scan(&id)
 }
 
+// RevokeUserCredentials 在改密或重置密码的事务里删除该成员的全部 API 密钥；p 方式缓存由提交后的 Forget 清除。
+func (s *Service) RevokeUserCredentials(ctx context.Context, tx *sql.Tx, userID string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM subsonic_api_keys WHERE user_id=$1`, userID)
+	return err
+}
+
 func (s *Service) keyDigest(value string) ([]byte, error) {
 	return s.secrets.Sign("", "subsonic-api-key-lookup", []byte(value))
 }

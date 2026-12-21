@@ -187,22 +187,33 @@ func TestPostgreSQLLoginThrottleDatabaseErrorsDoNotCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte(hash))
-	attempt, err := throttle.Begin("curator", source, [8]byte(digest[:8]))
+	attempt, err := throttle.Begin(context.Background(), "curator", source, [8]byte(digest[:8]))
 	if err != nil || attempt == nil {
 		t.Fatalf("数据库错误误锁账号：%v", err)
 	}
+	// 探针记一次失败：若数据库错误被计数，这里的快照会大于 1。
+	attempt.Failed()
 	if attempt.Failures() != 1 {
-		t.Fatalf("数据库错误被计入账号次数：%d", attempt.Failures())
+		t.Fatalf("数据库错误被计入账号次数：%d", attempt.Failures()-1)
 	}
-	attempt.Succeeded()
 	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, source+":1"), 200, "curator", "admin", "locale")
 	// 直接在同一注入实例检查来源额度，避免用 30 次 bcrypt 掩盖“不计数”的断言。
-	for i := 0; i < 30; i++ {
-		if _, err := throttle.Begin(fmt.Sprintf("probe-%d", i), source, [8]byte{}); err != nil {
-			t.Fatalf("第 %d 次已耗尽来源额度，数据库错误被计数：%v", i+1, err)
+	// 上面的探针已记 1 次来源失败，再记 29 次正好到上限。
+	requireSourceQuotaUnused(t, throttle, source, 29)
+}
+
+// requireSourceQuotaUnused 在来源上直接记 remaining 次失败，都应放行，下一次才触发来源暂停；
+// 之前若有失败被误计入来源窗口，会提前触发。
+func requireSourceQuotaUnused(t *testing.T, throttle *identity.LoginThrottle, source string, remaining int) {
+	t.Helper()
+	for i := 0; i < remaining; i++ {
+		probe, err := throttle.Begin(context.Background(), fmt.Sprintf("probe-%d", i), source, [8]byte{})
+		if err != nil {
+			t.Fatalf("第 %d 次已耗尽来源额度，此前的错误被计数：%v", i+1, err)
 		}
+		probe.Failed()
 	}
-	if _, err := throttle.Begin("overflow", source, [8]byte{}); err == nil {
+	if _, err := throttle.Begin(context.Background(), "overflow", source, [8]byte{}); err == nil {
 		t.Fatal("来源上限探针没有生效")
 	}
 }
@@ -213,11 +224,7 @@ func TestPostgreSQLLoginThrottleSessionWriteErrorsDoNotCount(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		requireAPIError(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.10:1"), 503, "database_unavailable")
 	}
-	for i := 0; i < 30; i++ {
-		if _, err := throttle.Begin(fmt.Sprint(i), "192.0.2.10", [8]byte{}); err != nil {
-			t.Fatalf("会话写错占用了来源额度：%v", err)
-		}
-	}
+	requireSourceQuotaUnused(t, throttle, "192.0.2.10", 30)
 	mustExec(t, a, `DROP TRIGGER reject_sessions_insert ON sessions`)
 	requireIdentityBody(t, throttleLogin(t, a, "curator", identityTestPassword, "192.0.2.11:1"), 200, "curator", "admin", "locale")
 }
@@ -234,7 +241,7 @@ func TestPostgreSQLLoginThrottleResetPasswordImmediatelyUnlocks(t *testing.T) {
 			requireTooManyAttempts(t, throttleLogin(t, a, "listener", identityTestPassword, "192.0.2.10:1"), "60")
 			const next = "reset-member-password"
 			if mode == "command" {
-				if _, err := identity.ResetPasswordByUsername(context.Background(), a.database, "listener", next); err != nil {
+				if _, err := identity.ResetPasswordByUsername(context.Background(), a.database, "listener", next, identity.PasswordChangeHooks{}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

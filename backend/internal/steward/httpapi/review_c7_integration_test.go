@@ -761,7 +761,6 @@ func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, id := newC7API(t, "openai", "admin")
 			store := &c7MutateReviewStore{Store: f.store}
-			original := f.api.runner
 			// 原装配的 evidence 端口由独立 runner 复用相同公开读取，数据中只有本用例的合成发行。
 			reader := func(ctx context.Context, caller tool.Caller, item runtime.PlanItem) (runtime.ReviewEvidenceFacts, error) {
 				targets, err := catalogtools.ReadReviewTargets(ctx, catalog.NewStore(f.db), governance.NewStore(f.db), item.Input)
@@ -771,7 +770,7 @@ func TestPostgreSQLStewardHTTPC7SnapshotBinding(t *testing.T) {
 				raw, err := json.Marshal(targets)
 				return runtime.ReviewEvidenceFacts{Targets: raw}, err
 			}
-			original = runtime.NewRunner(f.store, f.registry, f.api.logger).WithReviewEvidence(reader)
+			original := runtime.NewRunner(f.store, f.registry, f.api.logger).WithReviewEvidence(reader)
 			f.replaceRunner(runtime.NewRunner(store, f.registry, f.api.logger).WithReviewEvidence(reader))
 			store.afterSave = func(review runtime.Review) error {
 				var err error

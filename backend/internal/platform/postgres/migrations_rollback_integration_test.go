@@ -63,6 +63,10 @@ FROM artist_external_bios WHERE artist_id::text LIKE 'a1910000-%' AND right(arti
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	// 0193 新增全库入队进度两列、删除 playback_zones.imported_at；写入入队进度，回退时随列丢弃，被删列后的各列按原顺序恢复。
+	193: `UPDATE curation_artist_web_queue SET fill_actor=(SELECT id FROM users ORDER BY id LIMIT 1),fill_after=gen_random_uuid() WHERE id;`,
+	// 0192 只改关注项刷新函数；在旧数据上整库刷新一次，确认新函数体可以执行。
+	192: `SELECT catalog_refresh_attention(ARRAY(SELECT id FROM releases));`,
 	191: bilingualDescriptionRollbackFixture,
 	190: albumDescriptionRollbackFixture,
 	188: `DO $$ BEGIN

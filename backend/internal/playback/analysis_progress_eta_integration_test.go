@@ -72,6 +72,7 @@ func TestPostgreSQLSonicAnalysisRemainingSeconds(t *testing.T) {
 	provider := NewAnalysisProgressProvider(tx, analysis.Version, worker)
 	check := func(t *testing.T, state string, want *int64) {
 		t.Helper()
+		expireAnalysisProgress(provider)
 		progress, err := provider.LoadProgress(t.Context())
 		if err != nil {
 			t.Fatal(err)

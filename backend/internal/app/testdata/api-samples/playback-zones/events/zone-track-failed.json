@@ -45,7 +45,7 @@
         "entry_id": "00000000-0000-4000-8000-000000000001",
         "kind": "track_failed",
         "reason": "decode_failed",
-        "seq": 38
+        "seq": 41
       },
       "failures": [
         {
@@ -68,7 +68,7 @@
       },
       "queue_length": 1,
       "queue_revision": 9,
-      "revision": 38,
+      "revision": 41,
       "settings": {
         "autoplay": true,
         "convolution": {
@@ -149,8 +149,8 @@
             "track_start_seconds": 0
           }
         ],
-        "seq": 37,
-        "url": "/api/v1/me/playback/zones/00000000-0000-4000-8000-000000000006/streams/37"
+        "seq": 40,
+        "url": "/api/v1/me/playback/zones/00000000-0000-4000-8000-000000000006/streams/40"
       },
       "zone_id": "00000000-0000-4000-8000-000000000006"
     }

@@ -532,8 +532,6 @@ func scaleHTTPKind(method, path string) string {
 		return "scan_start"
 	case method == "PATCH" && strings.HasSuffix(path, "/corrections"):
 		return "correction"
-	case strings.Contains(path, "/audio"):
-		return "audio"
 	case path == "/readyz":
 		return "ready"
 	case path == "/api/v1/search/suggestions":
@@ -552,8 +550,6 @@ func scaleDiagnosticRoute(method, path string) string {
 		return "POST /api/v1/scans"
 	case "correction":
 		return "PATCH /api/v1/releases/{id}/corrections"
-	case "audio":
-		return "GET /api/v1/tracks/{id}/audio"
 	case "ready":
 		return "GET /readyz"
 	case "suggestions":

@@ -30,7 +30,7 @@ chmod 600 .env
 docker compose up -d --wait
 ```
 
-打开 `http://<主机>:38988`，**先创建管理员，再开放公网访问**。在“扫描目录”添加 `/music` 或其子目录，扫描完成后即可浏览和播放；
+打开 `http://<主机>:38988`，**先创建管理员，再开放公网访问**。在“目录与扫描”添加 `/music` 或其子目录，扫描完成后即可浏览和播放；
 在“成员”页添加其他账号。
 
 应用首次启动时生成随机数据库密码并保存到 `secrets/postgres_password`，重建和升级时继续使用。数据库已有数据但密码文件缺失或为空时，应用不会启动，请从备份恢复该文件。
@@ -61,7 +61,7 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
       - ./qbittorrent/downloads:/qbittorrent
 ```
 
-容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“扫描目录”中添加 `/qbittorrent` 或其子目录。
+容器内的挂载位置可以自选，但应避开系统目录，以及 ROOMusic 的数据目录、备份目录和它们的上层目录。重新执行 `docker compose up -d`（NAS 界面中重新部署项目），然后在“目录与扫描”中添加 `/qbittorrent` 或其子目录。
 
 新挂载默认可读写，和 `/music` 一样支持网页上传。以 root 运行时不受文件夹属主限制；以普通用户运行时，取决于这个用户对该文件夹的权限。只想读取时，在挂载末尾加 `:ro`，例如 `./qbittorrent/downloads:/qbittorrent:ro`。上传页会将其标为“只读”，扫描和播放不受影响。
 
@@ -102,7 +102,7 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | 日志 | `docker compose logs -f --tail 200 app` |
 | 版本 | `docker compose exec app /app/roomusic --version` |
 | 立即备份 | `docker compose exec app /app/roomusic backup` |
-| 重置密码 | `docker compose exec app /app/roomusic reset-password <用户名>` |
+| 重置密码 | `docker compose exec app /app/roomusic reset-password <用户名>`；该账号会在所有设备上退出登录，Subsonic API 密钥和管家访问令牌全部作废，相关客户端要重新配置 |
 | 进入数据库 | `docker compose exec app sh -c 'PGPASSWORD=$(cat /run/secrets/postgres_password) psql -h /tmp/roomusic-postgres -U roomusic roomusic'` |
 | 停止（保留数据） | `docker compose stop` |
 | 启动 | `docker compose up -d --wait` |
@@ -110,6 +110,8 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 重置密码时输入两次新密码，不需要停服务，成功后该账号在所有设备上退出登录。提示尝试次数太多时，等一分钟再试。
 
 备份和重置密码要用 `exec` 在运行中的容器里执行，直接使用正在运行的数据库。`docker compose run --rm app ...` 会另起一个容器，应用运行时它拿不到数据库，会提示先停止应用。
+
+在 `.env` 里设了 `PUID` 时，立即备份要加 `-u` 以应用的身份执行，例如 `docker compose exec -u 1000:1000 app /app/roomusic backup`（换成你的 `PUID:PGID`）。不加时备份文件归 root，重启应用前网页上下载和恢复都会提示找不到。
 
 ## 3. 升级与降级
 
@@ -172,6 +174,8 @@ docker compose pull && docker compose up -d --wait
 
 暂时不换的，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件在移除前保留为 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用；取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
 
+两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 512。
+
 ### 局域网设备所需入站端口
 
 在宿主机防火墙上，将下列规则的来源限定为播放设备所在的可信局域网网段，按启用的协议放行。表中端口均为宿主机的目的端口。
@@ -183,7 +187,7 @@ docker compose pull && docker compose up -d --wait
 | UDP 1900 | UPnP 设备的 SSDP 组播公告 |
 | UDP 临时端口 | UPnP 设备向 M-SEARCH 的源端口发送单播回包。只放行目的端口 1900 会漏掉这些回包 |
 | UDP 随机高端口 | AirPlay 在会话建立时协商本机计时和控制端口，接收端向这些端口发送计时请求和重传请求 |
-| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文，绑定端口需要 `NET_BIND_SERVICE` |
+| UDP 319、320 | 应用的 AirPlay 2 时钟分别接收 PTP 事件报文和通用报文。绑定端口需要 `NET_BIND_SERVICE`，设了 `PUID` 时入口降权也会保留它（两容器部署除外） |
 | TCP 3483、UDP 3483 | SlimProto 播放器（Squeezelite）连接控制端口；UDP 用于播放器广播查找服务器 |
 
 ### Squeezelite 播放器（SlimProto）
@@ -306,7 +310,7 @@ networks:
 
 - **日志**：应用输出 JSON 日志，每个请求一条 `http.request.completed`，带请求 ID、路由、状态码和耗时；
   不记录查询参数、请求体、Cookie、密码和完整音乐路径。容器日志按 10 MB × 5 个文件轮转。
-- **健康检查**：`/readyz`。
+- **健康检查**：`/readyz`，就绪才返回 200；`/healthz` 只看进程能否响应。应用先监听端口再启动数据库和迁移，大库升级期间 `/readyz` 返回 503 并带 `phase`（`database`、`restoring`、`migrating`、`starting`），网页显示“正在启动或升级数据库”，完成后自动刷新。
 - **什么都放不了**：多半是启动时 ffmpeg 自检失败，看日志里 `playback.render.unavailable` 的 `reason`。
   所有播放都经服务器处理，渲染器不可用时任何格式都放不了，浏览和其他功能照常。
 - **登录或收藏报 403**：多半是反向代理改写了 Host，看日志里 `identity.origin.rejected` 的 `origin` 和 `host`，按第 5 节处理。

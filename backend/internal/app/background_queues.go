@@ -73,6 +73,10 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	}
 	artistRow := backgroundQueue{ID: "artist_web", Remaining: int64(artists.Queued + artists.Running)}
 	artistRow.setProgress(artists.State == "running", nil)
+	// 全库入队尚未落库第一页时没有待处理项，ArtistWebQueue 仍报运行中，这一行也显示运行中，不显示已完成。
+	if artists.State == "running" && artistRow.Remaining == 0 {
+		artistRow.State = "running"
+	}
 	if artists.RetryAt != nil && artists.State == "running" {
 		artistRow.block("paused", "daily_limit", artists.RetryAt)
 	}

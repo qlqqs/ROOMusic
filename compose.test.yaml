@@ -4,7 +4,7 @@ services:
   postgres:
     # 复用 Docker 默认 bridge，避免自动分配项目子网覆盖本机局域网。
     network_mode: bridge
-    image: postgres:18.1-alpine3.23@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29
+    image: postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5
     # 多个包并行建删上百张表的 schema，默认 64 的锁表会耗尽（SQLSTATE 53200）。
     # 一次性测试库不需要崩溃恢复，关掉落盘持久化，加快每个用例建 schema 和跑迁移。
     command: ["postgres", "-c", "max_locks_per_transaction=512", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]

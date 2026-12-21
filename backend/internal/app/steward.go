@@ -82,7 +82,6 @@ type stewardConfig struct {
 	diagnostics     *diagnostics.Service
 	clientPages     *clientevents.Pages
 	backups         *backup.Service
-	reservedPaths   []string
 	audio           *playback.Service
 	progress        playback.AnalysisProgressProvider
 	dsp             *dspsettings.Service
