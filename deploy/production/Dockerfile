@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # 上下文是仓库根；Node 在构建平台生成前端，Go 校验并内嵌产物，运行镜像无需 Node。
-FROM --platform=$BUILDPLATFORM node:24.22.1-alpine3.23@sha256:0468540aa58203ff9e40c2aab3907c52644ab818af6176b1c70a026137dc92a2 AS web
+FROM --platform=$BUILDPLATFORM node:24.23.0-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35 AS web
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -8,7 +8,7 @@ COPY frontend/ ./
 COPY backend/internal/app/testdata/api-samples/ /src/backend/internal/app/testdata/api-samples/
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG ROOMUSIC_VERSION=""
@@ -61,7 +61,7 @@ RUN mkdir -p /out/lib \
       done; \
     fi
 
-FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS fpcalc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS fpcalc
 ARG TARGETARCH
 ADD --checksum=sha256:c968ad4a0821592a79b158fb2e1f46cbe0a22a0a1dbc0743c67d68e75d15d2bb https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-x86_64.tar.gz /amd64.tar.gz
 ADD --checksum=sha256:3aa1498126ed272d805bc9d081c77965c9e1e1a0891bb112c13b56ef2ad47bad https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-arm64.tar.gz /arm64.tar.gz
@@ -91,7 +91,7 @@ FROM ort-${TARGETARCH} AS ort
 # 声音分析模型取自 GHCR 转存镜像（deploy/models/Dockerfile 按 Essentia 官方校验和构建，models.yml 手动发布），发版与 CI 不访问 Essentia 官网。
 FROM ghcr.io/qlqqs/roomusic-models:discogs-effnet-1@sha256:218c435001aee97459219a3b160dd7718be76d9c059e06bb609cb1d8ebfa80d0 AS models
 
-FROM --platform=$TARGETPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS embed
+FROM --platform=$TARGETPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS embed
 ARG TARGETARCH
 WORKDIR /src
 COPY --from=ort /ort.tgz /
@@ -113,7 +113,7 @@ RUN set -eu; \
     chmod 0755 /out/usr/local/bin/roomusic-embed; \
     chmod -R u=rwX,go=rX "$dir"
 
-FROM alpine:3.23@sha256:f3d55900449227ae9e237ede521e7b665d53a253b42065ba90b9db9275e198ad AS app
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS app
 # 与 compose.external-db.yaml 固定的 postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5 同主版本和运行身份，避免继承其 VOLUME。
 ENV PATH="/usr/libexec/postgresql18:${PATH}"
 RUN apk add --no-cache ca-certificates postgresql18 postgresql18-client postgresql18-contrib setpriv \
