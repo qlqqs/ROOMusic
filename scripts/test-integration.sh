@@ -86,8 +86,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 "${COMPOSE[@]}" up -d --wait postgres
 printf '运行隔离 PostgreSQL 与 ffmpeg 集成测试：project=%s database=%s port=%s\n' "$COMPOSE_PROJECT" "$ROOMUSIC_TEST_PG_DATABASE" "$ROOMUSIC_TEST_PG_PORT" >&2
-# CI 分 10 片时标注样本评分单条约 9～16 分钟，独占一片；GitHub 机器慢的时候整体会慢近一倍，全包并行共用一个库时也会更慢。
-test_timeout=30m
+# CI 分 10 片时标注样本评分单条约 9～16 分钟，独占一片，其余最慢的一片平时约 27 分钟；GitHub 机器慢的时候整体会慢近一倍，全包并行共用一个库时也会更慢。
+test_timeout=40m
 # 显式真实曲库试用有独立的来源退避观察窗，给 28 张的 140 分钟和评分留足时间。
 if [[ -n "${ROOMUSIC_LIVE_MODE:-}" ]]; then
   test_timeout=3h
