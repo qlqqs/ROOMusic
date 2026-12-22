@@ -158,12 +158,10 @@ func liveScan(t *testing.T, app *integrationTestApplication, admin *integrationT
 		if album.Directory == "" {
 			t.Fatalf("找不到 %s 的生成目录 %s", album.Title, prefix)
 		}
-		if generated != nil {
-			for _, g := range generated {
-				if g.ID == album.ID && g.Directory == album.Directory {
-					album.GeneratedTracks = g.Tracks
-					break
-				}
+		for _, g := range generated {
+			if g.ID == album.ID && g.Directory == album.Directory {
+				album.GeneratedTracks = g.Tracks
+				break
 			}
 		}
 		if len(album.GeneratedTracks) == 0 && (generated != nil || album.Tags == "subset" || album.Tags == "superset") {

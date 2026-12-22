@@ -113,16 +113,16 @@ func TestC8FetchBoundaries(t *testing.T) {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				switch {
 				case r.URL.Path == "/private":
-					http.Redirect(w, r, "http://127.0.0.1/private", 302)
+					http.Redirect(w, r, "http://127.0.0.1/private", http.StatusFound)
 				case strings.HasPrefix(r.URL.Path, "/loop/"):
 					var n int
 					fmt.Sscanf(r.URL.Path, "/loop/%d", &n)
-					http.Redirect(w, r, fmt.Sprintf("/loop/%d", n+1), 302)
+					http.Redirect(w, r, fmt.Sprintf("/loop/%d", n+1), http.StatusFound)
 				case strings.HasPrefix(r.URL.Path, "/five/"):
 					var n int
 					fmt.Sscanf(r.URL.Path, "/five/%d", &n)
 					if n < 5 {
-						http.Redirect(w, r, fmt.Sprintf("/five/%d", n+1), 302)
+						http.Redirect(w, r, fmt.Sprintf("/five/%d", n+1), http.StatusFound)
 					} else {
 						io.WriteString(w, "完成")
 					}
@@ -395,7 +395,7 @@ func TestC8CoverArtRedirectOfficialOnly(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits++
 				if r.Host == "coverartarchive.org" {
-					http.Redirect(w, r, tc.location, 307)
+					http.Redirect(w, r, tc.location, http.StatusTemporaryRedirect)
 				} else {
 					io.WriteString(w, `{"images":[]}`)
 				}

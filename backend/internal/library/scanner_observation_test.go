@@ -101,7 +101,7 @@ type cleanupScanTestDriver struct {
 }
 
 func (d cleanupScanTestDriver) Connect(context.Context) (driver.Conn, error) {
-	return cleanupScanTestConn{executor: d.executor}, nil
+	return cleanupScanTestConn(d), nil
 }
 
 func (d cleanupScanTestDriver) Driver() driver.Driver { return d }

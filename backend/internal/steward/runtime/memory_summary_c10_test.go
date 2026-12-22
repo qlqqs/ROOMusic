@@ -36,7 +36,7 @@ type c10SummaryStore struct {
 
 func (s *c10SummaryStore) SaveSummary(_ context.Context, user, id, text, through string) error {
 	if s.failSummary {
-		return syntheticStoreError
+		return errSyntheticStore
 	}
 	s.saved++
 	s.owner = user

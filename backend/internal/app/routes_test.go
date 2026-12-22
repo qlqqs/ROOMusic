@@ -11,7 +11,7 @@ import (
 // TestRoutesResolveToRegisteredPatterns 固定 REST 路由表：每个“方法 + 路径”都解析到原来的注册模式。
 // 完成日志的 route_template 就是这个模式，改动它会破坏日志合同；缺失的路由会落入 /api 兜底。
 func TestRoutesResolveToRegisteredPatterns(t *testing.T) {
-	application := New(nil, config.Server{}, nil, testFrontend(), nil)
+	application := New(t.Context(), config.Server{}, nil, testFrontend(), nil)
 	const id = "01234567-89ab-cdef-0123-456789abcdef"
 	for _, route := range []struct {
 		method, path, pattern string

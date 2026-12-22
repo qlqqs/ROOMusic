@@ -227,7 +227,7 @@ func TestPostgreSQLBackupRestoreFailurePreservesSafetyBackup(t *testing.T) {
 	}
 	defer retry.Close()
 	if retry.Preview.Name != failed.SafetyBackup {
-		t.Fatal(fmt.Sprintf("恢复文件不一致：%+v", retry.Preview))
+		t.Fatalf("恢复文件不一致：%+v", retry.Preview)
 	}
 }
 

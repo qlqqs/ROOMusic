@@ -30,7 +30,7 @@ func previewCorrectionFields(fields []CorrectionField, intents map[string]*catal
 		if !changed {
 			continue
 		}
-		var after any = field.ValueAfterClear()
+		after := field.ValueAfterClear()
 		if intent != nil {
 			after = nil
 			if intent.Mode == catalog.CorrectionSet {

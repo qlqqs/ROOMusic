@@ -225,7 +225,7 @@ func newStalledScrobblingMock(t *testing.T) *stalledScrobblingMock {
 						select {
 						case <-r.Context().Done():
 						case <-f.release:
-							http.Error(w, "synthetic unavailable", 503)
+							http.Error(w, "synthetic unavailable", http.StatusServiceUnavailable)
 						}
 						close(f.failed)
 						return

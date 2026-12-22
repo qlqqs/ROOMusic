@@ -51,7 +51,7 @@ func Decode(ctx context.Context, r io.Reader, cfg image.Config, use func(image.I
 func Encode(src image.Image, limit int, preserveAlpha bool) (string, []byte, error) {
 	bounds := src.Bounds()
 	longest := max(bounds.Dx(), bounds.Dy())
-	var dst image.Image = src
+	dst := src
 	if longest > limit {
 		scaled := image.NewNRGBA(image.Rect(0, 0, max(1, bounds.Dx()*limit/longest), max(1, bounds.Dy()*limit/longest)))
 		draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, bounds, draw.Src, nil)
