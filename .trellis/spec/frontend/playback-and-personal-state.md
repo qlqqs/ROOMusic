@@ -28,8 +28,11 @@
 **设备与输出权**
 - 设备 ID 存 `localStorage["roomusic:playback-device:v1:<userId>"]` = `{version: 1, deviceId}`，边界解码，坏了当没有；同一浏览器的标签页共用，退出登录不删。
   首次登记在 Web Lock `roomusic:device-registration:<userId>` 里串行；认领得 404（被清理或删除）或收到本设备的 `device_removed` 就重新登记。名称按 UA 生成“系统 · 浏览器”。
-- 每个标签页排队请求 Web Lock `roomusic:output:<deviceId>`：拿到的创建输出端（`output/output.ts`）并认领，排队等到的认领带 `takeover: true`；其他标签页是纯控制端，不创建音频元素。没有 Web Locks 时直接出声。
-  持锁的页面被冻结时不会释放锁，也不会重新认领。所以排队页可见、且本机设备离线持续 5 秒时，用 `steal` 抢锁并带 `takeover: true` 认领（`zones/output-lock.ts`）。被抢的页面停声后重新排队。
+- 每个标签页排队请求 Web Lock `roomusic:output:<deviceId>`：拿到的创建输出端（`output/output.ts`）并认领，排队等到的认领带 `takeover: true`；其他标签页是纯控制端，不创建音频元素。
+  没有 Web Locks 时（`http://` 加局域网地址）打开即认领，最后打开的那一页出声。
+- 接管只有一条规则（`zones/output-lock.ts` 的 `waitForTakeover`）：本机设备离线、本页可见且没在出声，持续 5 秒。排队页据此用 `steal` 抢锁（持锁的页面被冻结时不会释放锁，也不会重新认领），让出的页据此接回，都带 `takeover: true`。被抢锁的页面停声后重新排队。
+- 让出也只有一条规则：设备在线但输出会话不是自己的，或回报得 `409 output_superseded`，就停声并等着接回，不立即重新认领，否则两页会来回抢。只有重连后的快照说设备离线（服务重启）才带着正在放的曲目与位置直接重新认领。
+- 没有锁、正等着接回时用户在本机点播放或把播放转到本机：在这次点击里建好元素、解锁并普通认领，命令排在第一次认领返回之后；认领不带 `takeover`，否则服务端会先把原来那首放起来。另一页还在出声时只发命令，声音留在那一页。
 - 输出端用两个 `<audio>` 元素按协议的对齐规则换流、预载接续流；回报经 `output/report-queue.ts` 串行发送；`waiting` 超过 15 秒或元素出错按 `stream_lost` 回报。
   `pagehide` 与 `detach` 时以 `keepalive` 请求释放。本机第一次点击或按键时同步解锁两个元素，之后远程起播、换流不再需要手势。
   解锁静音的 `playing` 不得作为正式流回报；重置静音沿用输出端自身暂停标记。媒体事件可能晚于换流交付：处理 `playing` 要核对正式流存在且元素仍在播放，处理 `pause` 要核对元素此刻确实暂停，避免旧来源事件暂停新流；真正系统暂停仍发送本机暂停命令。回归须覆盖静音事件与正式流事件交错。
