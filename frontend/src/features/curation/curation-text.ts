@@ -1,4 +1,5 @@
-import { type CorrectableField, correctionFieldLabels, displayValue, sourceName, trackFieldLabels } from "../governance";
+import type { FieldJSON } from "../catalog/api/decoders";
+import { displayValue, localGroupingText, sourceName } from "../governance";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
   CorrectionEntryDTO,
@@ -62,7 +63,7 @@ export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capa
 
 /**
  * 各行自己的不生效原因（总开关关着、启用者不可用写在分组层面，这里返回 null）。
- * 指纹工具、内置应用密钥与密钥几条只对 AcoustID 出现。
+ * 指纹工具、内置应用密钥与密钥几条只对 AcoustID 出现，文件被修改与清单无效只对插件出现。
  */
 export function sourceInactiveText(reason: SourceInactiveReason | null): string | null {
   const m = messagesFor(curationMessages);
@@ -79,6 +80,10 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
       return m.inactiveKeyInvalid;
     case "search_unconfigured":
       return m.inactiveSearchUnconfigured;
+    case "hash_changed":
+      return m.hashChanged;
+    case "invalid_manifest":
+      return m.manifestInvalid;
     case "other":
       return m.inactiveOther;
     default:
@@ -148,53 +153,71 @@ export function skippedSummary(skipped: readonly { code: string }[]): string[] {
   return [...counts].map(([reason, count]) => m.skippedItem(reason, count));
 }
 
-const targetText: Record<SuppressionDTO["target_type"], string> = { get release() { return messagesFor(curationMessages).targetRelease; }, get track() { return messagesFor(curationMessages).targetTrack; }, get release_group() { return messagesFor(curationMessages).targetReleaseGroup; }, get artist() { return messagesFor(curationMessages).targetArtist; } };
+const targetText: Record<SuppressionDTO["target_type"], string> = {
+  get release() { return messagesFor(curationMessages).targetRelease; },
+  get release_group_match() { return messagesFor(curationMessages).targetRelease; },
+  get track() { return messagesFor(curationMessages).targetTrack; },
+  get release_group() { return messagesFor(curationMessages).targetReleaseGroup; },
+  get artist() { return messagesFor(curationMessages).targetArtist; },
+  get library_root() { return messagesFor(curationMessages).targetLibraryRoot; },
+  get other() { return messagesFor(curationMessages).targetOther; },
+};
 
 /** 标记的对象类型。 */
-export function suppressionTargetText(item: SuppressionDTO): string {
+export function suppressionTargetText(item: Pick<SuppressionDTO, "target_type">): string {
   return targetText[item.target_type];
 }
 
-const subjectText: Record<string, string> = {
-  get artwork() { return messagesFor(curationMessages).subjectArtwork; },
-  get lyrics() { return messagesFor(curationMessages).subjectLyrics; },
-  get external_link() { return messagesFor(curationMessages).subjectExternalLink; },
-  get group_join() { return messagesFor(curationMessages).subjectGroupJoin; },
-  // 自动合并的两位艺人（M7 G）：撤销之后不再自动合并。
-  get artist_merge() { return messagesFor(curationMessages).subjectArtistMerge; },
-  // 自动合并的两个发行（M7 H）：撤销或不采纳之后不再自动提出合并它们。
-  get release_merge() { return messagesFor(curationMessages).subjectReleaseMerge; },
-};
-
-/** 标记的类别：字段名，或封面、歌词、外部对应、归组；曲目上的标题与艺人（M7 I）写“曲目标题”“曲目艺人”。 */
-export function suppressionSubjectText(item: SuppressionDTO): string {
-  if (item.target_type === "track" && trackFieldLabels[item.subject] !== undefined) return trackFieldLabels[item.subject] ?? item.subject;
-  if (item.subject in correctionFieldLabels) return correctionFieldLabels[item.subject as CorrectableField];
-  return subjectText[item.subject] ?? item.subject;
-}
-
 /** 列表里隐藏成对标记里按外部编号的那一半（封面、歌词各写两条，清除时一起清除）。 */
-export function isPairedIdentityMarker(item: SuppressionDTO): boolean {
+export function isPairedIdentityMarker(item: Pick<SuppressionDTO, "subject">): boolean {
   return item.subject === "artwork_source" || item.subject === "lyrics_source";
 }
 
-/** 标记的值（不可信文本）：字段的意图写值或“留空”，归组写“归入另一张专辑”，其余写来源与外部编号。 */
-export function suppressionValueText(item: SuppressionDTO): string {
+const UNKNOWN_VALUE = "—";
+
+const recordOf = (value: FieldJSON | undefined): Readonly<Record<string, FieldJSON>> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value : {});
+const listOf = (value: FieldJSON | undefined): readonly FieldJSON[] => (Array.isArray(value) ? value : []);
+const textOf = (value: FieldJSON | undefined): string | null => (typeof value === "string" ? value : null);
+
+/** 几个文件共同所在的目录；没有共同的目录时是空串。 */
+function commonDirectory(paths: readonly string[]): string {
+  const [first = [], ...others] = paths.map((path) => path.split("/").slice(0, -1));
+  const end = first.findIndex((part, index) => others.some((parts) => parts[index] !== part));
+  return (end === -1 ? first : first.slice(0, end)).join("/");
+}
+
+/**
+ * 标记的值（不可信文本），形状由类别决定：字段写值或“留空”，合并写另一方的名字，署名拆分写拆成的名字，模型归组写目录与文件数，
+ * 其余写来源与外部编号；认不出的写“—”。
+ */
+export function suppressionValueText({ subject, value }: Pick<SuppressionDTO, "subject" | "value">): string {
   const m = messagesFor(curationMessages);
-  const value = item.value;
-  if (item.subject === "group_join") return m.joinedOtherAlbum;
-  if (item.subject === "artist_merge") return typeof value["name"] === "string" ? m.mergedWithArtist(value["name"]) : m.mergedWithAnotherArtist;
-  if (item.subject === "release_merge") return typeof value["title"] === "string" ? m.mergedWithRelease(value["title"]) : m.mergedWithAnotherRelease;
-  if (item.subject in correctionFieldLabels) {
-    if (value["mode"] === "null") return m.leftBlank;
-    const raw = value["value"];
-    if (typeof raw === "string" || typeof raw === "number") return displayValue(raw);
-    if (Array.isArray(raw) && raw.every((part) => typeof part === "string")) return displayValue(raw as string[], item.subject);
-    return "—";
+  const fields = recordOf(value);
+  if (subject === "group_join") return m.joinedOtherAlbum;
+  if (subject === "artist_merge") {
+    const name = textOf(fields["name"]);
+    return name === null ? m.mergedWithAnotherArtist : m.mergedWithArtist(name);
   }
-  const source = typeof value["source"] === "string" ? sourceName(value["source"]) : null;
-  const external = typeof value["external_id"] === "string" ? value["external_id"] : null;
-  return [source, external].filter((part) => part !== null).join(" · ") || "—";
+  if (subject === "release_merge") {
+    const title = textOf(fields["title"]);
+    return title === null ? m.mergedWithAnotherRelease : m.mergedWithRelease(title);
+  }
+  if (subject === "local_model_grouping") {
+    const rows = listOf(value).map(recordOf);
+    const directory = commonDirectory(rows.map((row) => textOf(row["path"]) ?? ""));
+    return [directory, localGroupingText(rows)].filter((part) => part !== "").join(" · ");
+  }
+  if (subject === "split_credit") {
+    const names = listOf(fields["credits"]).map((credit) => textOf(recordOf(credit)["Name"])).filter((name) => name !== null);
+    return m.creditSplitInto(textOf(fields["local_text"]) ?? UNKNOWN_VALUE, names.join(m.listJoin));
+  }
+  // 撤销署名拆分留下 [各个名字, 名字之间的连接文字]。
+  if (subject.startsWith("credit_parts_")) return listOf(listOf(value)[0]).map(textOf).filter((name) => name !== null).join(m.listJoin) || UNKNOWN_VALUE;
+  if (typeof value === "string") return displayValue(value);
+  if (fields["mode"] === "null") return m.leftBlank;
+  if (fields["mode"] === "set") return displayValue(fields["value"] ?? null, subject);
+  const source = textOf(fields["source"]);
+  return [source === null ? null : sourceName(source), textOf(fields["external_id"])].filter((part) => part !== null).join(" · ") || UNKNOWN_VALUE;
 }
 
 // ---- 模型判断（M7 D）----
@@ -213,8 +236,6 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
       return mine ? m.toolOverrideMine : m.toolOverride;
     case "enabler_unavailable":
       return m.enablerUnavailable;
-    case "source_disabled":
-      return m.mbDisabledForModel;
     case "provider_error":
       return m.providerError;
     case "configuration":

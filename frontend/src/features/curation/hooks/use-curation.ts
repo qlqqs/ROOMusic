@@ -126,8 +126,8 @@ export function progressRefetchInterval(progress: CurationProgressDTO | undefine
   if (progress.state === "running" || progress.state === "waiting_for_scan") return 10_000;
   // 全库重扫进行中：行内的阶段与剩余数跟着更新。
   if (progress.redo_run?.state === "running") return 10_000;
-  // 模型层在跑或等重新审查时也 10 秒（M7 D）。
-  if (progress.model.state === "running" || progress.model.state === "waiting_review") return 10_000;
+  // 模型层在跑时也 10 秒（M7 D）。
+  if (progress.model.state === "running") return 10_000;
   if (settings !== undefined) {
     const shouldRun = settings.enabled && settings.active && !settings.paused;
     if (shouldRun && (progress.state === "disabled" || progress.state === "paused")) return 10_000;

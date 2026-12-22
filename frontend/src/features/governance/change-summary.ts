@@ -253,6 +253,14 @@ function externalReleaseText(external: { title: string; artist: string; date: st
   return m.externalReleaseText(title, external.artist, detail);
 }
 
+/** 模型归组的一句说明：几个文件归成几张专辑、几碟。每行是一个文件的归法。 */
+export function localGroupingText(rows: readonly { album?: unknown; disc?: unknown }[]): string {
+  const m = messagesFor(governanceMessages);
+  const albums = new Set(rows.map((row) => row.album)).size;
+  const discs = new Set(rows.map((row) => `${String(row.album)}/${String(row.disc)}`)).size;
+  return albums === 1 ? m.groupedOne(rows.length, discs) : m.groupedMany(rows.length, albums);
+}
+
 function sameValue(a: FieldJSON | null, b: FieldJSON | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -317,10 +325,7 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;
-    if (to === null || to.length === 0) return [m.restoredScanGrouping];
-    const albums = new Set(to.map((row) => row.album)).size;
-    const discs = new Set(to.map((row) => `${row.album}/${row.disc}`)).size;
-    return [albums === 1 ? m.groupedOne(to.length, discs) : m.groupedMany(to.length, albums)];
+    return [to === null || to.length === 0 ? m.restoredScanGrouping : localGroupingText(to)];
   }
   // 发行整张并入（M7 H）：来源的碟接在这个版本后面；撤销时把碟还给来源，来源恢复为单独的发行。
   if (changes.kind === "release_merge" || changes.kind === "release_auto_merge") {

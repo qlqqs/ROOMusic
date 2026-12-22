@@ -25,7 +25,7 @@ export type QueueFile = {
 };
 
 /** cancelling 时取消请求还没返回，这一组先停发；服务端确认后才是 cancelled。 */
-export type QueueGroupState = "active" | "cancelling" | "cancelled";
+type QueueGroupState = "active" | "cancelling" | "cancelled";
 
 /** name 为 null 的是零散文件组。 */
 export type QueueGroup = { name: string | null; folderId: string | null; state: QueueGroupState; files: QueueFile[] };
