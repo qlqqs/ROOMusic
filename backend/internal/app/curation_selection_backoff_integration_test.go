@@ -19,7 +19,7 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 			n := reads.Add(1)
 			if n <= 2 {
 				w.Header().Set("Retry-After", fmt.Sprint(12*n))
-				http.Error(w, "来源正在限流", 503)
+				http.Error(w, "来源正在限流", http.StatusServiceUnavailable)
 				return
 			}
 		}

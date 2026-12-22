@@ -13,7 +13,7 @@ import (
 type c10QueryFailureStore struct{ *Store }
 
 func (s c10QueryFailureStore) GetConversation(context.Context, string, string) (ConversationDetail, error) {
-	return ConversationDetail{}, syntheticStoreError
+	return ConversationDetail{}, errSyntheticStore
 }
 
 func TestPostgreSQLStewardC10F9PreflightUnread(t *testing.T) {
@@ -32,7 +32,7 @@ func TestPostgreSQLStewardC10F9PreflightUnread(t *testing.T) {
 				want := ErrNothingToContinue
 				if kind == "query" {
 					rs = c10QueryFailureStore{store}
-					want = syntheticStoreError
+					want = errSyntheticStore
 				}
 				if kind == "expired_review" || kind == "expired_decision" {
 					_, err = db.Exec(`UPDATE steward_conversations SET mode='steward' WHERE id=$1`, c.ID)
@@ -119,7 +119,7 @@ func TestPostgreSQLStewardC10F9Completion(t *testing.T) {
 				}
 				err = NewRunner(rs, runtimeRegistry(t), slog.Default()).Run(runCtx, p, func(Event) {})
 				if kind == "storage_error" {
-					if !errors.Is(err, syntheticStoreError) {
+					if !errors.Is(err, errSyntheticStore) {
 						t.Fatal(err)
 					}
 				} else {
@@ -140,7 +140,7 @@ type c10AppendFailureStore struct{ *Store }
 
 func (s c10AppendFailureStore) AppendMessage(ctx context.Context, user, id string, input MessageInput) (Message, error) {
 	if input.Role == "assistant" {
-		return Message{}, syntheticStoreError
+		return Message{}, errSyntheticStore
 	}
 	return s.Store.AppendMessage(ctx, user, id, input)
 }

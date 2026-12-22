@@ -56,7 +56,7 @@ func TestC10F3PreflightRollback(t *testing.T) {
 						if mode == "nothing_to_continue" {
 							return ErrNothingToContinue
 						}
-						return syntheticStoreError
+						return errSyntheticStore
 					}
 					return c10Waiting(ctx, p, sink)
 				}))
@@ -77,7 +77,7 @@ func TestC10F3PreflightRollback(t *testing.T) {
 					close(entered)
 					<-release
 					if mode == "check" || mode == "expired_previous" {
-						return syntheticStoreError
+						return errSyntheticStore
 					}
 					return nil
 				}
@@ -349,7 +349,7 @@ func TestC10F9CompletionStoreDispatch(t *testing.T) {
 				store.fail = "get"
 			}
 			err := NewRunner(store, runtimeRegistry(t), slog.Default()).Run(context.Background(), p, func(Event) {})
-			if kind == "nothing" && !errors.Is(err, ErrNothingToContinue) || kind == "query" && !errors.Is(err, syntheticStoreError) || kind == "complete" && err != nil {
+			if kind == "nothing" && !errors.Is(err, ErrNothingToContinue) || kind == "query" && !errors.Is(err, errSyntheticStore) || kind == "complete" && err != nil {
 				t.Fatal(err)
 			}
 			want := 0

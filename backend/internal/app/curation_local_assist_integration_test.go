@@ -216,8 +216,7 @@ func TestPostgreSQLLocalAssistStructuralReasons(t *testing.T) {
 				if !slices.Contains([]string{"top-a", "top-b", "ordinary", "known-cd1", "known-cd2", "legacy-one", "mixed-contiguous"}, sample.ID) {
 					continue
 				}
-				var part fixedPartition
-				part = fixedScanPartition(t, app, fixedSample{metricSample: sample})
+				part := fixedScanPartition(t, app, fixedSample{metricSample: sample})
 				for _, id := range part.ids {
 					b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND evidence->'release_ids' ? $1`, id)
 				}

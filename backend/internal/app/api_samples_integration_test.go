@@ -1739,16 +1739,6 @@ func recordLyricsSamples(t *testing.T, application *integrationTestApplication, 
 	samples.record("errors/not-found-track", call(http.MethodGet, "/api/v1/tracks/"+uuid.New()+"/lyrics", nil, admin), http.StatusNotFound)
 }
 
-// rootIDOf 返回按路径登记的根目录 ID。
-func rootIDOf(t *testing.T, application *integrationTestApplication, path string) string {
-	t.Helper()
-	var rootID string
-	if err := application.database.QueryRow(`SELECT id::text FROM library_roots WHERE path=$1`, path).Scan(&rootID); err != nil {
-		t.Fatalf("read root id: %v", err)
-	}
-	return rootID
-}
-
 // recordPlaybackSamples 记录可渲染格式表。
 func recordPlaybackSamples(t *testing.T, samples *apiSampleRecorder, call apiSampleCall, admin *integrationTestUser) {
 	t.Helper()

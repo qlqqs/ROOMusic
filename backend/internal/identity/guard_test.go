@@ -363,7 +363,9 @@ func TestGuardOriginRejectionLogs(t *testing.T) {
 					request.Host = tc.host
 					request.Header.Set("Origin", tc.origin)
 					// Cookie 的共用判定不得再写拒绝事件。
-					if guard.cookieSecure(request) || guard.cookieSecure(request) {
+					firstSecure := guard.cookieSecure(request)
+					secondSecure := guard.cookieSecure(request)
+					if firstSecure || secondSecure {
 						t.Fatal("拒绝的来源不应计算为可信 https")
 					}
 					decoder := json.NewDecoder(&output)

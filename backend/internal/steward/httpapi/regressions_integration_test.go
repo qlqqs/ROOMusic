@@ -616,7 +616,7 @@ func TestPostgreSQLStewardHTTPOutboundRedirectDoesNotForwardCustomKey(t *testing
 		if r.Header.Get("X-Api-Key") != apiSyntheticKey {
 			t.Error("源端点未收到自定义密钥头")
 		}
-		http.Redirect(w, r, target.URL, 307)
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer source.Close()
 	// 本地兼容端点使用 Bearer；自定义头通过 HTTP API 实际使用的出站客户端另行验证。

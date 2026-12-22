@@ -18,7 +18,7 @@ import (
 func TestAPIFallbackReturnsJSONErrors(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	applicationHandler := New(nil, config.Server{}, nil, testFrontend(), logger).Handler()
+	applicationHandler := New(t.Context(), config.Server{}, nil, testFrontend(), logger).Handler()
 	degradedHandler := Degraded(testFrontend(), logger)
 	cases := []struct {
 		name    string
@@ -75,7 +75,7 @@ func TestAPIFallbackReturnsJSONErrors(t *testing.T) {
 func TestAPIFallbackKeepsFrontendAndHealthRoutes(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	for name, handler := range map[string]http.Handler{
-		"application": New(nil, config.Server{}, nil, testFrontend(), logger).Handler(),
+		"application": New(t.Context(), config.Server{}, nil, testFrontend(), logger).Handler(),
 		"degraded":    Degraded(testFrontend(), logger),
 	} {
 		for requestPath, want := range map[string]int{"/some/page": http.StatusOK, "/apiary": http.StatusOK, "/assets/missing.js": http.StatusNotFound, "/healthz": http.StatusOK} {

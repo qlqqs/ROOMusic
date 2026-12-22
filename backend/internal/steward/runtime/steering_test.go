@@ -225,7 +225,7 @@ func (s *steeringFailingStore) AppendMessage(ctx context.Context, user, conversa
 		close(s.saving)
 		select {
 		case <-s.fail:
-			return Message{}, syntheticStoreError
+			return Message{}, errSyntheticStore
 		case <-ctx.Done():
 			return Message{}, ctx.Err()
 		}
@@ -258,8 +258,8 @@ func TestRunSteeringReturnsUnstoredInputsOnAppendFailure(t *testing.T) {
 		}
 		pending := enqueueSteering(t, supervisor, params, QueuedInput{Text: "最后入队"})
 		close(store.fail)
-		if _, err := run.Wait(t.Context()); !errors.Is(err, syntheticStoreError) {
-			t.Fatalf("运行结束错误 %v，期望 %v", err, syntheticStoreError)
+		if _, err := run.Wait(t.Context()); !errors.Is(err, errSyntheticStore) {
+			t.Fatalf("运行结束错误 %v，期望 %v", err, errSyntheticStore)
 		}
 		sub := run.Subscribe(0)
 		if sub == nil {

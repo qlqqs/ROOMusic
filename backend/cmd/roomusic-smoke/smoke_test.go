@@ -107,7 +107,9 @@ func TestStableKeys(t *testing.T) {
 	if SourceKey("/music", "/music/disc/track.flac") != SourceKey("/other", "/other/disc/track.flac") {
 		t.Fatal("source key depends on root")
 	}
-	if CueSourceKey("sheet.cue", "disc.flac", 1, "00:01:00") != CueSourceKey("sheet.cue", "disc.flac", 1, "00:01:00") {
+	firstCueKey := CueSourceKey("sheet.cue", "disc.flac", 1, "00:01:00")
+	secondCueKey := CueSourceKey("sheet.cue", "disc.flac", 1, "00:01:00")
+	if firstCueKey != secondCueKey {
 		t.Fatal("cue key unstable")
 	}
 	if ReleaseKey([]string{"b", "a"}) != ReleaseKey([]string{"a", "b"}) {
