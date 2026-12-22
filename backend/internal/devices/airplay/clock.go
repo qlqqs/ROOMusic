@@ -194,15 +194,8 @@ func (s *Sender) installNTP(ctx context.Context, m *mediaSession, cause error) e
 		s.mu.Lock()
 		vol, muted, metadata := s.vol, s.muted, s.metadata
 		s.mu.Unlock()
-		if vol != nil {
-			if err := m.volume(ctx, *vol, muted); err != nil {
-				return err
-			}
-		}
-		if metadata != nil {
-			if err := m.metadata(ctx, *metadata); err != nil {
-				return err
-			}
+		if err := s.restoreControls(ctx, m, vol, muted, metadata); err != nil {
+			return err
 		}
 		s.mu.Lock()
 		if err := s.check(); err != nil {

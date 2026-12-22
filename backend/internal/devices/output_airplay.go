@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"syscall"
 	"time"
@@ -652,19 +651,10 @@ func (p *airplayOutput) updateControls() error {
 func (p *airplayOutput) updateVolume(ctx context.Context) error {
 	if level, ok := p.manager.zones.ManagedOutputVolume(p.actor.ID, p.sessionID); ok && (p.volumeSent == nil || *p.volumeSent != level) {
 		// 被拒的值也记成已发送，同一个值不再重试。
-		if err := p.sender.SetVolume(ctx, level, level == 0); err != nil && !airplayRefused(p.manager.logger, p.receiver.Key, err) {
+		if err := p.sender.SetVolume(ctx, level, level == 0); err != nil && !airplay.VolumeRejected(p.manager.logger, p.receiver.Key, err) {
 			return err
 		}
 		p.volumeSent = &level
 	}
 	return nil
-}
-
-// airplayRefused 在接收端明确拒绝调音量时记一条警告并返回 true；会话丢失、断线等返回 false。
-func airplayRefused(logger *slog.Logger, key string, err error) bool {
-	if !airplay.Rejected(err) {
-		return false
-	}
-	logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", "airplay", "udn", key, "action", "SET_PARAMETER volume", "error", err)
-	return true
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -360,10 +361,19 @@ func dialEvent(ctx context.Context, address string) (*rtsp.Client, error) {
 
 var errAudioFormat = errors.New("AirPlay 接收端不支持所选实时 ALAC 格式")
 
-// Rejected 判断接收端是否明确回复不执行请求。454 是会话丢失、401 是配对失效，仍按中断处理；断线、超时不算。
-func Rejected(err error) bool {
+// rejected 判断接收端是否明确回复不执行请求。454 是会话丢失、401 是配对失效，仍按中断处理；断线、超时不算。
+func rejected(err error) bool {
 	var status *rtsp.StatusError
 	return errors.As(err, &status) && status.Code != 454 && status.Code != 401
+}
+
+// VolumeRejected 在接收端明确拒绝调音量时记一条警告并返回 true；会话丢失、断线等返回 false。
+func VolumeRejected(logger *slog.Logger, key string, err error) bool {
+	if !rejected(err) {
+		return false
+	}
+	logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", "airplay", "udn", key, "action", "SET_PARAMETER volume", "error", err)
+	return true
 }
 
 func statusIs(err error, codes ...int) bool {
