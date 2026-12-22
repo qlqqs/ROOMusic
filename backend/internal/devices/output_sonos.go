@@ -537,6 +537,14 @@ func (n *nativeRooms) syncVolumes(ctx context.Context, leader upnp.Device, roste
 	return nil
 }
 
+func (n *nativeRooms) refused(d upnp.Device, action string, err error) bool {
+	if !upnp.Rejected(err) {
+		return false
+	}
+	n.leader.manager.logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", "sonos", "udn", d.UDN, "action", action, "error", err)
+	return true
+}
+
 func (n *nativeRooms) syncVolume(ctx, lease context.Context, d upnp.Device, m zones.GroupMember, read bool) error {
 	value := int(math.Round(m.Volume * 100))
 	if m.Muted {
@@ -544,13 +552,18 @@ func (n *nativeRooms) syncVolume(ctx, lease context.Context, d upnp.Device, m zo
 	}
 	last, known := n.volume[m.UDN]
 	if !m.VolumeDisplayOnly && (!known || value != last) {
-		if err := d.SetVolume(ctx, value); err != nil {
+		// 被拒的值也记成已发送，同一个值不再重试。
+		if err := d.SetVolume(ctx, value); err != nil && !n.refused(d, "SetVolume", err) {
 			return err
 		}
 		n.volume[m.UDN] = value
 	} else if read {
 		got, err := d.GetVolume(ctx)
 		if err != nil {
+			// 读回被拒只跳过这一次；每 5 秒读一次，不逐次记日志。
+			if upnp.Rejected(err) {
+				return nil
+			}
 			return err
 		}
 		if got != value || m.VolumeDisplayOnly {

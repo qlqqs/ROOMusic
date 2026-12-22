@@ -138,7 +138,7 @@ func (o *outputSession) remote(command string) error {
 // 已经切入撤销文件时，从控制面的有效后继继续。新文件尚未完成时保持停止。
 func (o *outputSession) skipRetired() error {
 	if !o.ended {
-		if err := o.Device.Stop(o.ctx); err != nil {
+		if err := o.stop(); err != nil {
 			return err
 		}
 		o.ended = true
