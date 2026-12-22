@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "各包职责与依赖方向"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试与门禁要求"}
+{"file": ".trellis/spec/backend/steward-config-contracts.md", "reason": "管家工具与设置"}
+{"file": ".trellis/spec/frontend/governance-components.md", "reason": "待处理页现行组件"}
