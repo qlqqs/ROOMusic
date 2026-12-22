@@ -20,7 +20,7 @@ func TestChooseStrategiesAndCompatibility(t *testing.T) {
 		{name: "none_原率优先", from: 96000, strategy: "none", supported: []int{44100, 48000, 88200, 96000, 192000}, to: 96000},
 		{name: "最高率封顶768k", from: 44100, strategy: "max_sample_rate", maxRate: 1536000, supported: []int{44100, 705600, 768000, 1536000}, to: 768000},
 		{name: "2的幂跳过不支持档", from: 44100, strategy: "power_of_2", maxRate: 384000, supported: []int{44100, 176400, 384000}, to: 176400},
-		{name: "dsd不可用", from: 44100, strategy: "dsd", err: ErrStrategyUnavailable},
+		{name: "dsd已移除", from: 44100, strategy: "dsd", err: ErrInvalidRequest},
 		{name: "指定率", from: 44100, strategy: "custom", custom: 96000, supported: []int{44100, 96000}, to: 96000},
 		{name: "custom缺值按none", from: 44100, strategy: "custom", supported: []int{44100, 96000}, to: 44100},
 		{name: "换族先于减半与倍增", from: 96000, strategy: "none", supported: []int{48000, 88200, 192000}, to: 88200, compatibility: true},

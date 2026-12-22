@@ -254,10 +254,6 @@ func chooseSampleRate(sourceRate int, document zones.SettingsDocument, f zones.S
 		request.Supported = func(rate int) bool { return slices.Contains(rates, rate) }
 	}
 	plan, err := src.Choose(request)
-	if errors.Is(err, src.ErrStrategyUnavailable) {
-		request.Strategy = "none"
-		plan, err = src.Choose(request)
-	}
 	if errors.Is(err, src.ErrNoSupportedRate) && f.MaxSampleRate > 0 && sourceRate > request.MaxRate {
 		// 高于设备上限的音源可能需要同时降频和换族，例如 96 → 44.1 kHz。
 		request.Strategy = "max_sample_rate"

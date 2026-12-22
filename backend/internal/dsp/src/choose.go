@@ -13,10 +13,9 @@ const (
 )
 
 var (
-	ErrStrategyUnavailable = errors.New("src: strategy unavailable")
-	ErrInvalidRequest      = errors.New("src: invalid request")
-	ErrNoSupportedRate     = errors.New("src: no supported sample rate")
-	ErrUnsupportedRatio    = errors.New("src: ratio cannot be composed from the kernel catalog")
+	ErrInvalidRequest   = errors.New("src: invalid request")
+	ErrNoSupportedRate  = errors.New("src: no supported sample rate")
+	ErrUnsupportedRatio = errors.New("src: ratio cannot be composed from the kernel catalog")
 )
 
 // Request 的 Supported 是输出端/编码器已经协商好的能力判定；不得为 nil。
@@ -41,8 +40,7 @@ type Plan struct {
 
 var standardRates = [...]int{44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000}
 
-// Choose 选择目标率并按目录分级。DSD 输出策略尚不可用，返回 ErrStrategyUnavailable，
-// 不在纯包内偷偷改成其他策略；装配方可明确按 none 重新请求。
+// Choose 选择目标率并按目录分级。
 func Choose(req Request) (Plan, error) {
 	if req.SourceRate <= 0 || req.MaxRate < 0 || req.Supported == nil {
 		return Plan{}, ErrInvalidRequest
@@ -59,8 +57,6 @@ func Choose(req Request) (Plan, error) {
 	target := req.SourceRate
 	switch req.Strategy {
 	case "", "none":
-	case "dsd":
-		return Plan{}, ErrStrategyUnavailable
 	case "custom":
 		if req.CustomRate != 0 {
 			if !standardRate(req.CustomRate) {

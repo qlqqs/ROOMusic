@@ -60,7 +60,7 @@ func TestSampleRateDocumentCanonicalAndShape(t *testing.T) {
 
 func TestSampleRateDocumentValues(t *testing.T) {
 	rate := 48000
-	for _, strategy := range []string{"none", "max_sample_rate", "power_of_2", "dsd", "custom"} {
+	for _, strategy := range []string{"none", "max_sample_rate", "power_of_2", "custom"} {
 		if _, err := NewSampleRateDocument(SampleRateSettings{Strategy: strategy, CustomRate: &rate, Filter: "linear_precise"}); err != nil {
 			t.Fatalf("合法策略 %s：%v", strategy, err)
 		}
