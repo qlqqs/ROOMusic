@@ -61,7 +61,7 @@ func readDFFTags(reader io.ReaderAt, _ int64, layout dsdio.Layout, observation *
 	if selectedID3.ID == "" {
 		selectedID3 = propertyID3
 	}
-	var title, artist string
+	var title, artist []byte
 	for _, chunk := range tagChunks {
 		switch chunk.ID {
 		case id3ChunkID:
@@ -80,7 +80,8 @@ func readDFFTags(reader io.ReaderAt, _ int64, layout dsdio.Layout, observation *
 					return err
 				}
 				if rawTags := observation.rawTags; rawTags != nil {
-					rawTags.add(child.ID, value)
+					text, _ := undeclaredText(value)
+					rawTags.add(child.ID, text)
 				}
 				if child.ID == "DITI" {
 					title = value
@@ -96,33 +97,33 @@ func readDFFTags(reader io.ReaderAt, _ int64, layout dsdio.Layout, observation *
 	}
 	// 不依赖物理块顺序：ID3 的字段优先，DIIN 只填空缺，不混入被覆盖的艺人证据。
 	if observation.Title == "" {
-		if err := setAudioTag(observation, "TITLE", title); err != nil {
+		if err := setUndeclaredTextTag(observation, "TITLE", title); err != nil {
 			return err
 		}
 	}
 	if observation.Artist == "" {
-		if err := setAudioTag(observation, "ARTIST", artist); err != nil {
+		if err := setUndeclaredTextTag(observation, "ARTIST", artist); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func readDFFText(reader io.ReaderAt, chunk dsdio.Chunk) (string, error) {
+func readDFFText(reader io.ReaderAt, chunk dsdio.Chunk) ([]byte, error) {
 	if chunk.End-chunk.Start < 4 {
-		return "", fmt.Errorf("truncated DFF text header")
+		return nil, fmt.Errorf("truncated DFF text header")
 	}
 	var header [4]byte
 	if _, err := reader.ReadAt(header[:], chunk.Start); err != nil {
-		return "", err
+		return nil, err
 	}
 	length := int64(binary.BigEndian.Uint32(header[:]))
 	if length > 16<<20 || length > chunk.End-chunk.Start-4 {
-		return "", fmt.Errorf("invalid DFF text length")
+		return nil, fmt.Errorf("invalid DFF text length")
 	}
 	data := make([]byte, length)
 	if _, err := reader.ReadAt(data, chunk.Start+4); err != nil {
-		return "", err
+		return nil, err
 	}
-	return string(bytes.TrimRight(data, "\x00")), nil
+	return bytes.TrimRight(data, "\x00"), nil
 }

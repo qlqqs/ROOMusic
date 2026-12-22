@@ -13,16 +13,16 @@ func TestCacheVersionKnownExtensions(t *testing.T) {
 	}{
 		{".ape", 1},
 		{".wv", 1},
-		{".aif", 2},
-		{".aiff", 2},
+		{".aif", 3},
+		{".aiff", 3},
 		{".flac", 1},
 		{".mp3", 2},
 		{".ogg", 1},
 		{".opus", 1},
-		{".wav", 2},
+		{".wav", 3},
 		{".m4a", 3},
 		{".dsf", 2},
-		{".dff", 3},
+		{".dff", 4},
 	} {
 		t.Run(tc.extension, func(t *testing.T) {
 			want := fmt.Sprintf("c%d.f%d", CommonVersion, tc.version)

@@ -119,8 +119,15 @@ func mergeWAVInfo(observation *AudioObservation, info AudioObservation) error {
 	for _, entry := range observation.ArtistTagEvidence {
 		roles[entry.Role] = true
 	}
-	for _, entry := range info.ArtistTagEvidence {
+	for i, entry := range info.ArtistTagEvidence {
 		if !roles[entry.Role] {
+			// Latin 标记按证据下标记录，补入主观察时换成追加后的新下标。
+			if info.latinArtistTags[i] {
+				if observation.latinArtistTags == nil {
+					observation.latinArtistTags = map[int]bool{}
+				}
+				observation.latinArtistTags[len(observation.ArtistTagEvidence)] = true
+			}
 			if err := captureArtistTagRole(observation, entry.Role, entry.TagKey, entry.RawValue); err != nil {
 				return err
 			}
@@ -170,9 +177,10 @@ func parseWAVInfo(chunk []byte, observation, info *AudioObservation) error {
 		if size < 0 || position+size > len(chunk) {
 			return nil
 		}
-		raw := string(bytes.TrimRight(chunk[position:position+size], "\x00"))
+		raw := bytes.TrimRight(chunk[position:position+size], "\x00")
 		if rawTags := observation.rawTags; rawTags != nil {
-			rawTags.add(key, raw)
+			value, _ := undeclaredText(raw)
+			rawTags.add(key, value)
 		}
 		position += size + size%2
 		spec, ok := audioTagKeys[key]
@@ -184,7 +192,7 @@ func parseWAVInfo(chunk []byte, observation, info *AudioObservation) error {
 		if spec.field == "genre" || artistTagRole(key) != "" {
 			target = info
 		}
-		if err := setAudioTag(target, key, raw); err != nil {
+		if err := setUndeclaredTextTag(target, key, raw); err != nil {
 			return err
 		}
 	}

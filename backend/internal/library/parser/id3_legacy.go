@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 )
@@ -45,6 +46,22 @@ func setID3TextTag(o *AudioObservation, key, value string, encoding byte) error 
 		}
 	}
 	return setAudioTag(o, key, value)
+}
+
+// undeclaredText 读取没有编码声明的文本（WAV INFO、AIFF NAME/AUTH、DFF DITI/DIAR）。
+// 合法 UTF-8 原样返回；否则按 Latin-1 逐字节读出并返回 ID3 编码字节 0，
+// 走与 ID3 编码字节 0 相同的旧编码证据路径，由入库按发行判定实际编码。
+func undeclaredText(raw []byte) (string, byte) {
+	if utf8.Valid(raw) {
+		return string(raw), 3
+	}
+	value, _ := decodeID3Lyrics(0, raw)
+	return value, 0
+}
+
+func setUndeclaredTextTag(o *AudioObservation, key string, raw []byte) error {
+	value, encoding := undeclaredText(raw)
+	return setID3TextTag(o, key, value, encoding)
 }
 
 func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation, project bool) error {
