@@ -1,5 +1,7 @@
+import { useCallback } from "react";
 import { OperationsView, useReleaseCommands, type CurationFilter } from "../../features/governance";
 import { Page } from "../../shared/ui";
+import { useArtistDataRefresh } from "./use-artist-refresh";
 import { useReleaseDataRefresh } from "./use-release-refresh";
 import { useMessages } from "../../shared/i18n";
 import { routeMessages } from "./messages";
@@ -25,7 +27,10 @@ export function OperationsPage({
   curation?: CurationFilter | undefined;
 }) {
   const m = useMessages(routeMessages);
-  const refresh = useReleaseDataRefresh();
+  const refreshReleases = useReleaseDataRefresh();
+  const refreshArtists = useArtistDataRefresh();
+  // 这里既有专辑的记录也有艺人的记录，撤销之后两边都重新读取。
+  const refresh = useCallback(() => Promise.all([refreshReleases(), refreshArtists()]), [refreshReleases, refreshArtists]);
   const commands = useReleaseCommands({ refresh, onMoved: stayOnPage });
   return (
     <Page title={m.operations} description={m.operationsDescription}>

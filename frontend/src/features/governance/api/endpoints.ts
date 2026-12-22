@@ -436,11 +436,6 @@ export function decideVerification(pendingItemId: string, verdict: "same" | "dif
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/verifications/${pendingItemId}/decision`, body: { verdict, reason }, idempotencyKey }, decodeVerificationDecision);
 }
 
-/** 识别不了的专辑重新查询一次（只走程序）：受理即 202，结果由后台写回。 */
-export function recheckReleaseMatch(releaseId: string): Promise<ApiResponse<null>> {
-  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/recheck` }, () => null);
-}
-
 /** 修正搁置的专辑重新修正：把它所在的搁置目录放回模型修正的队列，返回放回的目录数。 */
 export function retryReleaseCorrection(releaseId: string, idempotencyKey: string): Promise<ApiResponse<{ count: number }>> {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/correction`, idempotencyKey }, decodeCorrectionRetry);

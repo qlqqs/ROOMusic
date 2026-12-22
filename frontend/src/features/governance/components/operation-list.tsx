@@ -65,7 +65,7 @@ function TargetCell({ item }: { item: OperationItemDTO }) {
 
 const originIcons = { web: PencilLine, chat: Sparkles, mcp: Plug, curation: Wand, other: CircleHelp } as const;
 
-/** 来源圆标：人工修改、管家、MCP、自动整理四种图标，说法（含外部源与管家的确认方式）在悬停提示与读屏名里。人工修改用金色描边，其余用灰色。 */
+/** 来源圆标：人工修改、管家、MCP、自动整理与其他五种图标，说法（含外部源与管家的确认方式）在悬停提示与读屏名里。人工修改用金色描边，其余用灰色。 */
 function OriginMark({ item }: { item: OperationItemDTO }) {
   const m = useMessages(governanceMessages);
   const source = item.origin?.source ?? "web";

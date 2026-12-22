@@ -658,6 +658,21 @@ describe("专辑详情：修改记录", () => {
     expect(timeline.queryByText("专辑")).toBeNull();
   });
 
+  it("不认识的操作撤不了：提示只写“无法撤销”，不猜原因", async () => {
+    const { api } = setup();
+    const sample = decodeOperationGroupPage(sampleBody("operations/groups-by-release")).items.find((group) => group.item != null);
+    if (sample?.item == null) throw new Error("缺少单条分组样本");
+    const group = { ...sample, type: "artist_future", item: { ...sample.item, type: "artist_future", changes: null, revertible: false, reverted_by: null } };
+    api.on("GET", "/api/v1/operations/groups", () => jsonResponse(200, { items: [group], total: 1 }));
+    const user = userEvent.setup();
+    renderApp({ path: detailPath(albumC()) });
+    await user.click(await screen.findByText("修改记录"));
+    const undo = await screen.findByRole("button", { name: /^撤销：其他操作/ });
+    expect(undo).toHaveProperty("disabled", true);
+    await user.hover(undo);
+    expect(await screen.findByText("无法撤销", { selector: '[aria-hidden="true"]' })).toBeTruthy();
+  });
+
   it("确认后按游标撤完这一版本的批次，合计撤销和跳过项，其他版本不变", async () => {
     const { api, governance } = setup();
     const curation = installCurationApi(api, governance);
@@ -729,6 +744,7 @@ describe("M8 艺人资料操作", () => {
     const list = within(await screen.findByRole("group", { name: "操作记录" }));
     const unknown = list.getByText("其他操作", { exact: true }).closest("li");
     expect(unknown?.textContent).toContain("无法显示修改内容");
+    expect(unknown?.textContent).toContain("无法撤销");
     const item = list.getByText(title, { exact: true }).closest("li");
     if (item === null) throw new Error(`缺少${title}记录`);
     const row = within(item);

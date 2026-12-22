@@ -306,11 +306,12 @@ const releaseSummaryDecoder = d.object({
   local_track_count: d.nullable(d.integer({ min: 0 })),
   method: d.nullable(d.string({ max: 64 })),
 });
-// 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null（冲突列表待处理项省略）。
+// 生效的“确认不对应”：哪次操作、理由（不可信文本）与时间；撤销这次操作就回到冲突。没有时为 null。
 const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.string({ max: 4000 }), created_at: d.timestamp(), by: handledByDecoder });
 // source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件只对上一部分曲目或同组有几版都对得上，只补了封面、年份与专辑艺人（ADR 0012 D13）。
 // route：插件按文件里的编号查到的（ADR 0012 D14）；名字搜索的省略。
-const matchResultShape = {
+// operation_id：已认出时当前对应的那次操作（程序自动对应也有），其他状态为 null。已删除插件的对应靠它撤销。
+const matchResultDecoder = d.object({
   route: d.optional(d.oneOfOrOther(MATCH_ROUTES)),
   source_name: d.optional(d.string({ max: 200 })),
   version_uncertain: d.optional(d.boolean()),
@@ -326,9 +327,8 @@ const matchResultShape = {
   candidates: d.array(matchCandidateDecoder, { max: 50 }),
   snapshot_id: d.nullable(d.uuid()),
   selection: d.nullable(matchSelectionDecoder),
-};
-// 识别结果（不含冲突列表）才有 operation_id：已认出时当前对应的那次操作（程序自动对应也有），其他状态为 null。已删除插件的对应靠它撤销。
-const matchResultDecoder = d.object({ ...matchResultShape, operation_id: d.nullable(d.uuid()) });
+  operation_id: d.nullable(d.uuid()),
+});
 // sources：所有能识别专辑的来源，按识别顺序（MusicBrainz 第一），含停用的；results 只有跑过的来源，按 id 对上。
 const identificationSourceDecoder = d.object({
   id: d.string({ min: 1, max: 100 }),

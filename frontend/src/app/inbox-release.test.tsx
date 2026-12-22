@@ -9,8 +9,8 @@ import { installGovernanceApi } from "../test/fake-governance";
 import { installCurationApi } from "../test/fake-curation";
 import { installInboxApi } from "../test/fake-inbox";
 import { inboxItemPath, setupInbox } from "../test/inbox-setup";
-import { inboxPlugin, inboxPluginBareCandidate, inboxPluginCandidate, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
-import { enableCuration, respondToMatchSelection } from "../test/curation-data";
+import { inboxPlugin, inboxPluginBareCandidate, inboxPluginCandidate, matchResultsFixture, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
+import { enableCuration, respondToMatchSelection, unmatchedResult } from "../test/curation-data";
 import { markUncertain, releaseIssuesOf, respondToIssueReview, respondToReleaseIssues, scanIssues, seedAutoOperation, seedIssues, type GovernanceData } from "../test/governance-data";
 import { jsonResponse, sampleResponse } from "../test/http";
 import { albumAdminActions, chooseAlbumAction } from "../test/album-actions";
@@ -360,6 +360,23 @@ describe("待处理：外部来源", () => {
     expect(off.hasAttribute("data-off")).toBe(true);
     expect(within(off).queryByRole("button")).toBeNull();
     expect(within(issueList()).getAllByRole("link", { name: /^潮线以北/ })).toHaveLength(1);
+  });
+
+  it("查过的来源写明怎么查的；不认识的查法不写", async () => {
+    const { curation, matches } = setupInbox();
+    if (matches === null) throw new Error("缺少专辑夹具");
+    const releaseId = matches.first.release_id;
+    curation.matchResults.set(releaseId, matchResultsFixture([
+      unmatchedResult("musicbrainz"),
+      { ...unmatchedResult("plugin:by-id"), source_name: "按编号", route: "file_id" },
+      { ...unmatchedResult("plugin:future"), source_name: "以后的查法", route: "other" },
+    ]));
+    renderApp({ path: inboxItemPath(`release:${releaseId}`) });
+    const table = within(await sources());
+    const rowText = (name: string) => table.getByText(name).closest("li")?.textContent;
+    expect(rowText("MusicBrainz")).toContain("按名字搜索");
+    expect(rowText("按编号")).toContain("按文件编号");
+    expect(rowText("以后的查法")).not.toMatch(/按名字搜索|按文件编号/);
   });
 
   it("灰显已删除插件，自动对应可撤销，未认出的已删除来源不显示状态标签", async () => {

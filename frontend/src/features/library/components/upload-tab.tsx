@@ -18,7 +18,7 @@ import { libraryMessages } from "../messages";
 
 type GroupPhase = "selected" | "progress" | "failed" | "done" | "cancelled";
 
-/** 一个文件夹的显示状态：失败优先，需要管理员重试。 */
+/** 一个文件夹的显示状态：失败优先，需要管理员重试或取消。 */
 export function groupPhase(group: QueueGroup, started: boolean): GroupPhase {
   if (!started) return "selected";
   if (group.state === "cancelled") return "cancelled";
@@ -64,6 +64,7 @@ function SkippedFiles({ group }: { group: QueueGroup }) {
 
 function GroupStatus({ group, phase }: { group: QueueGroup; phase: GroupPhase }) {
   const m = useMessages(libraryMessages);
+  const label = groupLabel(group);
   const total = groupBytes(group);
   const sent = group.files.reduce((sum, file) => sum + (isSettled(file.state) ? file.file.size : file.sent), 0);
   const failed = group.files.filter((file) => file.state === "failed").length;
@@ -82,14 +83,19 @@ function GroupStatus({ group, phase }: { group: QueueGroup; phase: GroupPhase })
         <StatusTag tone="outline">{m.skippedCount(skipped)}</StatusTag>
       );
     case "failed":
-      return <StatusTag tone="accent">{m.failedCount(failed)}</StatusTag>;
+      return (
+        <>
+          <StatusTag tone="accent">{m.failedCount(failed)}</StatusTag>
+          <Button variant="icon" icon={<RotateCcw size={16} />} label={m.retryNamed(label)} tooltip={m.retryFailedFiles} disabled={group.state === "cancelling"} onClick={() => void uploadQueue.retryGroup(group.name)} />
+        </>
+      );
     case "progress": {
       const percent = total === 0 ? 0 : Math.floor((sent / total) * 100);
       const done = group.files.filter((file) => isSettled(file.state)).length;
       return (
         <span className={styles.progress}>
           <span className={styles.bar}>
-            <Meter label={m.uploadProgressOf(groupLabel(group))} value={total === 0 ? 0 : sent / total} max={1} />
+            <Meter label={m.uploadProgressOf(label)} value={total === 0 ? 0 : sent / total} max={1} />
           </span>
           <span className={styles.meta}>
             {percent}% · {formatCount(done)} / {formatCount(group.files.length)}
@@ -108,9 +114,8 @@ function GroupAction({ group, phase }: { group: QueueGroup; phase: GroupPhase })
     case "selected":
       return <Button variant="icon" icon={<X size={16} />} label={m.removeNamed(label)} onClick={() => uploadQueue.removeGroup(group.name)} />;
     case "progress":
-      return <Button variant="icon" icon={<X size={16} />} label={m.cancelNamed(label)} tooltip={m.cancelGroup} busy={group.state === "cancelling"} onClick={() => cancel(uploadQueue.cancelGroup(group.name))} />;
     case "failed":
-      return <Button variant="icon" icon={<RotateCcw size={16} />} label={m.retryNamed(label)} tooltip={m.retryFailedFiles} onClick={() => void uploadQueue.retryGroup(group.name)} />;
+      return <Button variant="icon" icon={<X size={16} />} label={m.cancelNamed(label)} tooltip={m.cancelGroup} busy={group.state === "cancelling"} onClick={() => cancel(uploadQueue.cancelGroup(group.name))} />;
     case "done":
     case "cancelled":
       return <span />;
