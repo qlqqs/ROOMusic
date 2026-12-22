@@ -456,7 +456,7 @@ func (w *Worker) saveConclusionOnce(ctx context.Context, e *catalog.CurationEvid
 				return err
 			}
 		}
-		if err := savePending(ctx, tx, fresh, state, out.match); err != nil {
+		if err := resolveLegacyMatchItems(ctx, tx, fresh, state, out.match); err != nil {
 			return err
 		}
 	}
@@ -649,7 +649,6 @@ func releaseResult(out outcome) []byte {
 		Blocked             []blockedCandidate `json:"blocked,omitempty"`
 		Level               string             `json:"level,omitempty"`
 		Rule                string             `json:"rule,omitempty"`
-		Route               string             `json:"route,omitempty"`
 		Credits             []sources.Credit   `json:"credits,omitempty"`
 		Mode                string             `json:"mode"`
 		Method              string             `json:"method"`
@@ -664,7 +663,7 @@ func releaseResult(out outcome) []byte {
 		SnapshotFields      string             `json:"snapshot_fields,omitempty"`
 		SnapshotVersion     int                `json:"snapshot_fields_version,omitempty"`
 		TrackFields         string             `json:"track_fields,omitempty"`
-	}{AcceptedDifferences: m.AcceptedDifferences, FoundViaHint: m.FoundViaHint, Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Route: m.Route, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
+	}{AcceptedDifferences: m.AcceptedDifferences, FoundViaHint: m.FoundViaHint, Provider: out.provider, Verification: m.Verification, releaseReviewState: out.review, Level: m.Level, Rule: m.Rule, Credits: m.Credits, ExternalGroupID: m.GroupID, Mode: m.Mode, Method: m.Method, Fingerprint: m.Fingerprint, Conflicts: out.resultConflicts(), Group: out.group, TrackFields: out.trackFields, ArtistLinks: out.artistLinks, ReleaseMerge: out.releaseMerge}
 	if m.Fingerprint == "unavailable" {
 		r.SkippedSources = map[string]string{"acoustid": "fingerprint"}
 	}
@@ -691,7 +690,9 @@ func releaseResult(out outcome) []byte {
 	return jsonValue(r)
 }
 
-func savePending(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, state curation.WorkState, m MatchResult) error {
+// 规则 111 以前，程序把没定下来的结论登记成 release_match / recording_match 交模型识别。
+// 现在不再登记，但历史项仍可能留在库里，每次落下新结论时按结论结清。
+func resolveLegacyMatchItems(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, state curation.WorkState, m MatchResult) error {
 	kind := "release_match"
 	if m.Mode == "single" {
 		kind = "recording_match"
@@ -701,21 +702,11 @@ func savePending(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, st
 	WHERE target_id=$1 AND kind IN ('release_match','recording_match') AND status='in_progress'`, e.ID); err != nil {
 		return err
 	}
+	resolution := state.Status
 	if m.Status == "matched" {
-		return curation.ResolvePendingItems(ctx, tx, e.ID, kind, "program_matched")
+		resolution = "program_matched"
 	}
-	if m.Route == "" {
-		return curation.ResolvePendingItems(ctx, tx, e.ID, kind, state.Status)
-	}
-	if len(m.Candidates) == 0 && slices.Contains(m.Conflicts, "insufficient_evidence") {
-		return curation.ResolvePendingItems(ctx, tx, e.ID, kind, "insufficient_evidence")
-	}
-	evidence := pendingMatchEvidence(e, m.Method)
-	evidence["match_snapshot"] = m.savedSnapshot()
-	evidence["generation"] = state.Generation
-	evidence["classification"] = e.Classification().Class
-	return curation.UpsertPendingItem(ctx, tx, curation.PendingItem{TargetID: e.ID, Kind: kind, Route: m.Route, RuleVersion: state.RuleVersion,
-		InputDigest: state.InputDigest, MatchRuleVersion: state.MatchRuleVersion, IdentityDigest: state.IdentityDigest, Evidence: jsonValue(evidence), Candidates: jsonValue(m.modelCandidates()), Conflicts: jsonValue(m.Conflicts)})
+	return curation.ResolvePendingItems(ctx, tx, e.ID, kind, resolution)
 }
 
 // 保存查询中断，不生成匹配结论、待定项或新的写入代次。

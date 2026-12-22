@@ -58,7 +58,7 @@ func TestPostgreSQLNameTypoWithTitleFeaturedArtist(t *testing.T) {
 
 	item := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), pending)
 	matcher := program.NewModelMatcher(app.database, f.writer, f.gate)
-	plan, err := matcher.VerificationPlan(ctx, item, curation.VerificationInput{ItemID: id, Verdict: "typo", Reason: "外部署名证实主艺人有一字拼写差异"})
+	plan, err := matcher.VerificationPlan(ctx, item)
 	requireCurationOK(t, err)
 	if plan.Method != "external_value" || plan.Candidate != queued {
 		t.Errorf("外部重取证的方式 = %q，候选 = %+v，期望外部署名佐证且候选与入队一致", plan.Method, plan.Candidate)

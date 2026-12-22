@@ -514,7 +514,6 @@ func compareAlbumEditions(e catalog.CurationEvidence, method string, releases []
 		result = uncertain(result, commonConflicts(freq)...)
 		if blocked == len(releases) {
 			result.Status = "no_usable_candidates"
-			result.Route = ""
 		}
 	default:
 		if len(passed) > 1 {

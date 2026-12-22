@@ -201,7 +201,6 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	case "no_usable_candidates":
 		out.status = "unmatched"
 		out.matchReason = "candidates_revoked"
-		out.match.Route = ""
 	case "uncertain":
 		out.status = "conflict"
 		if m.Method == "search" {
@@ -230,7 +229,6 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	if slices.Contains(out.match.Conflicts, "ambiguous_editions") {
 		out.matchReason = "ambiguous_editions"
 	}
-	out.match.Route = ""
 	return out, nil
 }
 

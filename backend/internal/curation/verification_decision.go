@@ -116,7 +116,7 @@ func (w *Writer) DecideVerification(ctx context.Context, id, actor, key string, 
 			}
 		}
 		if in.Verdict == "same" {
-			plan, err := verificationPlan(ctx, tx, item, nil, "", true, nil)
+			plan, err := verificationPlan(ctx, tx, item, true, nil)
 			if err != nil {
 				return err
 			}

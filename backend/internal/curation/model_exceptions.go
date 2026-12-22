@@ -126,10 +126,7 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 	if len(e.Evidence) == 0 {
 		e.Evidence = item.Evidence
 	}
-	if err = FinishFactualSuggestions(ctx, tx, item.ID, *e.ConversationID); err != nil {
-		return "", err
-	}
-	id, err := insertSuggestion(ctx, tx, e, item.InputDigest, nil)
+	id, err := insertSuggestion(ctx, tx, e, item.InputDigest)
 	if err != nil {
 		return "", err
 	}
@@ -140,15 +137,8 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 	return id, tx.Commit()
 }
 
-func insertSuggestion(ctx context.Context, tx *sql.Tx, e ModelException, digest string, programReason *i18n.Text) (string, error) {
-	reasonList := make([]any, 0, len(e.Reasons)+1)
-	if programReason != nil {
-		reasonList = append(reasonList, i18n.Stored(*programReason))
-	}
-	for _, reason := range e.Reasons {
-		reasonList = append(reasonList, reason)
-	}
-	reasons, err := json.Marshal(reasonList)
+func insertSuggestion(ctx context.Context, tx *sql.Tx, e ModelException, digest string) (string, error) {
+	reasons, err := json.Marshal(e.Reasons)
 	if err != nil {
 		return "", err
 	}
@@ -271,7 +261,7 @@ func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
 	}
 	var p string
 	err = tx.QueryRowContext(ctx, `SELECT p.id FROM curation_pending_items p JOIN curation_model_exceptions x ON x.pending_item_id=p.id
- WHERE x.id=$1 AND p.status='resolved' AND (p.resolution='suggestion_recorded' OR x.reason_code='unverified_fact') FOR UPDATE OF p`, id).Scan(&p)
+ WHERE x.id=$1 AND p.status='resolved' AND p.resolution='suggestion_recorded' FOR UPDATE OF p`, id).Scan(&p)
 	if errors.Is(err, sql.ErrNoRows) {
 		return operations.Conflict("exception_decided", i18n.T("建议已失效。", "The suggestion is no longer valid."))
 	}

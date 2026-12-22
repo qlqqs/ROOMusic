@@ -77,7 +77,7 @@ func majorityISRCGroup(e catalog.CurationEvidence, m MatchResult, snapshot Match
 	}
 	m = groupMatch(m, rows, "isrc_majority")
 	m.MultipleEditions, m.AcceptedDifferences = true, best
-	m.Route, m.Conflicts, m.Release, m.Pairs, m.Verification = "", nil, nil, nil, nil
+	m.Conflicts, m.Release, m.Pairs, m.Verification = nil, nil, nil, nil
 	return m, true
 }
 

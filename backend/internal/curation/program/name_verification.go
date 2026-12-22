@@ -201,9 +201,9 @@ func saveNameDifferences(ctx context.Context, tx *sql.Tx, e catalog.CurationEvid
 	return nil
 }
 
-func (m *ModelMatcher) VerificationPlan(ctx context.Context, item curation.PendingItem, in curation.VerificationInput) (curation.VerificationPlan, error) {
+func (m *ModelMatcher) VerificationPlan(ctx context.Context, item curation.PendingItem) (curation.VerificationPlan, error) {
 	if item.Kind != "verify_name" {
-		return m.writer.VerificationPlan(ctx, item, in, nil)
+		return m.writer.VerificationPlan(ctx, item, nil)
 	}
 	var want curation.VerificationCandidate
 	if err := json.Unmarshal(item.Evidence, &want); err != nil {
@@ -226,7 +226,7 @@ func (m *ModelMatcher) VerificationPlan(ctx context.Context, item curation.Pendi
 		}
 		actual.After = want.After
 	}
-	return m.writer.VerificationPlan(ctx, item, in, actual)
+	return m.writer.VerificationPlan(ctx, item, actual)
 }
 
 func (m *ModelMatcher) currentNameCandidate(ctx context.Context, e catalog.CurationEvidence, want curation.VerificationCandidate) (*curation.VerifiedName, error) {

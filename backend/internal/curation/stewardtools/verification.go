@@ -14,7 +14,7 @@ import (
 
 func (a adapter) verificationTool(allowed availability) tool.Definition {
 	return tool.Definition{Name: "submit_verification", Description: "判断当前署名、艺人身份或真实名字差异。相同身份选 same，确切错字选 typo，亦可提交不同、写法差异、译名差异或无法判断。", Scope: tool.ScopeShared, MinRole: tool.RoleAdmin, Available: allowed, Revertible: true,
-		Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"verdict":{"type":"string","enum":["same","different","typo","keep","undetermined"]},"reason":` + noteSchema + `,"citation":{"type":"object","additionalProperties":false,"properties":{"url":` + urlSchema + `,"quote":{"type":"string","minLength":1,"maxLength":2000}},"required":["url","quote"]}},"required":["item_id","verdict","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Preview: a.previewVerification, Handler: a.submitVerification}
+		Input: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"item_id":` + idSchema + `,"verdict":{"type":"string","enum":["same","different","typo","keep","undetermined"]},"reason":` + noteSchema + `},"required":["item_id","verdict","reason"]}`), Output: json.RawMessage(`{"type":"object"}`), Preview: a.previewVerification, Handler: a.submitVerification}
 }
 
 type verificationSubmission struct {
@@ -57,7 +57,7 @@ func (a adapter) prepareVerification(ctx context.Context, c tool.Caller, raw jso
 		v.preview = tool.Preview{Summary: i18n.T("保留不同身份的原判断", "Keep the existing decision that these are different identities").In(i18n.FromContext(ctx)), BackgroundDirect: true}
 		return v, nil
 	}
-	v.plan, err = a.matcher.VerificationPlan(ctx, v.item, v.in)
+	v.plan, err = a.matcher.VerificationPlan(ctx, v.item)
 	var failure *operations.Failure
 	if errors.As(err, &failure) {
 		switch failure.Code {

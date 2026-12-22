@@ -67,7 +67,7 @@ func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatch
 			p.PreparedLocal = program.PendingEvidence(e)
 		}
 	}
-	proof, err := matcher.VerificationPlan(ctx, *p, curation.VerificationInput{})
+	proof, err := matcher.VerificationPlan(ctx, *p)
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) {
