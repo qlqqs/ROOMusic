@@ -746,12 +746,15 @@
     "prefix"
   ],
   "search_match_role": [
+    "album_artist",
     "arranger",
     "composer",
     "conductor",
     "lyricist",
     "performer",
-    "producer"
+    "producer",
+    "release_artist",
+    "track_artist"
   ],
   "search_source": [
     "native",
