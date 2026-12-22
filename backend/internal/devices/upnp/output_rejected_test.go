@@ -198,10 +198,11 @@ func (f *rejectFixture) command(t *testing.T, name string) {
 	f.zone = result.Zone
 }
 
-// applyUntil 重复一轮播放区事件，直到条件成立；每轮相当于输出循环收到一次播放区事件。
+// applyUntil 重复一轮播放区事件，直到条件成立；每轮相当于推流被拒后的重推间隔已到、输出循环收到一次播放区事件。
 func (f *rejectFixture) applyUntil(t *testing.T, rounds int, done func() bool) {
 	t.Helper()
 	for range rounds {
+		f.retry = nil
 		if err := f.apply(); err != nil {
 			t.Fatalf("设备拒绝命令后会话出错：%v", err)
 		}

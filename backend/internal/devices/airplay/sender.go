@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -429,7 +430,7 @@ func (s *Sender) Resume(ctx context.Context) error {
 		}
 		s.heartbeatFailures, s.clockFailures = 0, 0
 		s.protocol, s.timing, s.fallback = m.protocol, m.timingProtocol(), m.fallback
-		if err = s.restoreControls(ctx, m); err != nil {
+		if err = s.restoreControls(ctx, m, s.vol, s.muted, s.metadata); err != nil {
 			m.shutdown(true)
 			s.media = nil
 			return err
@@ -444,14 +445,15 @@ func (s *Sender) Resume(ctx context.Context) error {
 	return nil
 }
 
-func (s *Sender) restoreControls(ctx context.Context, m *mediaSession) error {
-	if s.vol != nil {
-		if err := m.volume(ctx, *s.vol, s.muted); err != nil {
+// restoreControls 在重建的会话上恢复音量与曲目信息；被拒的一项跳过，会话照常继续。
+func (s *Sender) restoreControls(ctx context.Context, m *mediaSession, vol *float64, muted bool, metadata *Metadata) error {
+	if vol != nil {
+		if err := m.volume(ctx, *vol, muted); err != nil && !VolumeRejected(slog.Default(), s.device.Key, err) {
 			return err
 		}
 	}
-	if s.metadata != nil {
-		return m.metadata(ctx, *s.metadata)
+	if metadata != nil {
+		return m.metadata(ctx, *metadata)
 	}
 	return nil
 }

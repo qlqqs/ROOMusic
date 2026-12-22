@@ -41,7 +41,7 @@ func (g *airplayGroup) broadcast(job airplayJob) {
 // memberVolume 与主输出用同一判断：成员拒绝调音量只记日志，不让它掉出组。
 func (g *airplayGroup) memberVolume(m zones.GroupMember) airplayJob {
 	return func(ctx context.Context, s airplayGroupSender) error {
-		if err := s.SetVolume(ctx, m.Volume, m.Muted); err != nil && !airplayRefused(g.logger, m.UDN, err) {
+		if err := s.SetVolume(ctx, m.Volume, m.Muted); err != nil && !airplay.VolumeRejected(g.logger, m.UDN, err) {
 			return err
 		}
 		return nil

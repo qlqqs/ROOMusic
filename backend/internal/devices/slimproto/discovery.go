@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -121,7 +122,11 @@ func (d *discovery) refresh() error {
 		d.sockets[l] = s
 	}
 	// 一张都没绑上时交给调用方：端口占用的状态由这个错误决定，逐张警告只会重复。
-	if len(links) > 0 && len(d.sockets) == 0 {
+	// 有局域网网卡时只绑上回环地址，播放器仍然连不上，也算没绑上。
+	isLAN := func(l link) bool { return lan.IsLANAddress(l.prefix.Addr()) }
+	hasLAN := slices.ContainsFunc(links, isLAN)
+	bound := slices.ContainsFunc(links, func(l link) bool { return d.sockets[l] != nil && (!hasLAN || isLAN(l)) })
+	if len(links) > 0 && !bound {
 		return first
 	}
 	for l, err := range failed {

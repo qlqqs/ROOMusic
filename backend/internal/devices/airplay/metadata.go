@@ -87,7 +87,7 @@ func (m *mediaSession) metadata(ctx context.Context, data Metadata) error {
 	send := func(mime string, body []byte) error {
 		h.Set("Content-Type", mime)
 		_, err := m.command(ctx, "SET_PARAMETER", m.uri, h, body)
-		if Rejected(err) {
+		if rejected(err) {
 			return nil
 		}
 		return err
