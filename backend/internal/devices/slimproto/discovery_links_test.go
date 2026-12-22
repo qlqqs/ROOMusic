@@ -155,3 +155,42 @@ func TestSlimProtoDiscoveryAllLinksFail(t *testing.T) {
 		t.Fatal("发现端口被占用时 PortInUse 应为真")
 	}
 }
+
+// 有局域网网卡时只绑上回环地址不算绑上，返回错误；只有回环网卡时绑上就照常，与原来相同。
+func TestSlimProtoDiscoveryLoopbackOnlyCountsWithoutLAN(t *testing.T) {
+	// 本机没有的私有地址：监听会失败，地址本身仍算局域网网卡。
+	absent := netip.MustParseAddr("10.254.254.254")
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range addrs {
+		if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr() == absent {
+			t.Skipf("本机恰好有地址 %s", absent)
+		}
+	}
+	loopback := link{index: 1, prefix: netip.MustParsePrefix("127.0.0.1/8")}
+	for _, tc := range []struct {
+		name    string
+		links   []link
+		wantErr bool
+	}{
+		{"局域网网卡失败只绑上回环", []link{loopback, {index: 2, prefix: netip.PrefixFrom(absent, 24)}}, true},
+		{"只有回环网卡", []link{loopback}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useSlimProtoPort(t, freeSlimProtoPort(t), tc.links)
+			ctx, cancel := context.WithCancel(t.Context())
+			var wg sync.WaitGroup
+			d := newDiscovery(ctx, "ROOMusic", slog.New(slog.DiscardHandler), &wg)
+			t.Cleanup(func() { cancel(); d.close(); wg.Wait() })
+			err := d.refresh()
+			if d.sockets[loopback] == nil {
+				t.Fatalf("回环地址没有绑上，用例前提不成立：%v", err)
+			}
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("refresh 错误 = %v，期望返回错误 %t", err, tc.wantErr)
+			}
+		})
+	}
+}

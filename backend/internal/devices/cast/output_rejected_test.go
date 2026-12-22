@@ -1,6 +1,7 @@
 package cast
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -30,8 +31,9 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/zones/zonestest"
 )
 
-// castStore 合成一个空播放区和一条目录摘要，写入只确认行数；写法同 devices 包的 handoffStore。
-type castStore struct{ track string }
+// castStore 合成一个空播放区和若干条目录摘要，写入只确认行数；写法同 devices 包的 handoffStore。
+// 第二首起换成 16 bit、44.1 kHz，与第一首格式不同。
+type castStore struct{ tracks []string }
 
 func (d *castStore) Driver() driver.Driver                        { return d }
 func (d *castStore) Open(string) (driver.Conn, error)             { return d, nil }
@@ -50,30 +52,43 @@ func (d *castStore) ExecContext(context.Context, string, []driver.NamedValue) (d
 }
 
 type castRows struct {
-	values   []driver.Value
-	consumed bool
+	rows [][]driver.Value
+	next int
 }
 
-func (r *castRows) Columns() []string { return make([]string, len(r.values)) }
-func (r *castRows) Close() error      { return nil }
+func (r *castRows) Columns() []string {
+	if len(r.rows) == 0 {
+		return nil
+	}
+	return make([]string, len(r.rows[0]))
+}
+func (r *castRows) Close() error { return nil }
 func (r *castRows) Next(dst []driver.Value) error {
-	if r.values == nil || r.consumed {
+	if r.next >= len(r.rows) {
 		return io.EOF
 	}
-	copy(dst, r.values)
-	r.consumed = true
+	copy(dst, r.rows[r.next])
+	r.next++
 	return nil
 }
 func (d *castStore) QueryContext(_ context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	switch {
 	case strings.Contains(q, "WITH selected_tracks AS MATERIALIZED"):
-		return &castRows{values: []driver.Value{
-			d.track, "合成录音", "演奏者", true, 2.0, "file", "flac", 24, 48000, 2, nil,
-			d.track, "合成发行", "合成发行", nil, nil, "演奏者", nil, nil, nil, nil, "[]", 1, 1, 0, nil, nil, nil, nil, "[]", "[]",
-			d.track, "[]", nil,
-		}}, nil
+		rows := &castRows{}
+		for i, track := range d.tracks {
+			depth, rate := 24, 48000
+			if i > 0 {
+				depth, rate = 16, 44100
+			}
+			rows.rows = append(rows.rows, []driver.Value{
+				track, fmt.Sprintf("合成录音 %d", i+1), "演奏者", true, 2.0, "file", "flac", depth, rate, 2, nil,
+				track, "合成发行", "合成发行", nil, nil, "演奏者", nil, nil, nil, nil, "[]", 1, 1, 0, nil, nil, nil, nil, "[]", "[]",
+				track, "[]", nil,
+			})
+		}
+		return rows, nil
 	case strings.Contains(q, "SELECT id FROM playback_zones"):
-		return &castRows{values: []driver.Value{args[1].Value}}, nil
+		return &castRows{rows: [][]driver.Value{{args[1].Value}}}, nil
 	case strings.Contains(q, "FROM playback_"):
 		return &castRows{}, nil
 	default:
@@ -86,10 +101,17 @@ type castScript struct {
 	mu      sync.Mutex
 	counts  map[string]int
 	volumes []string
+	loads   []string // 每次 LOAD 请求的 contentId，含被拒的
 	reject  map[string]string
 	app     bool
 	state   string
 	content string
+	// loadState 是 LOAD 成功后回执里的播放状态，空时为 PLAYING。
+	loadState string
+	// 最近一条连接与发送端编号，broadcast 用它主动发媒体状态。
+	conn    net.Conn
+	sender  string
+	writeMu sync.Mutex
 }
 
 func (s *castScript) set(request, reply string) {
@@ -106,6 +128,34 @@ func (s *castScript) count(request string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.counts[request]
+}
+
+func (s *castScript) loaded() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.loads...)
+}
+
+func (s *castScript) setLoadState(state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadState = state
+}
+
+// broadcast 让接收端主动发一条媒体状态，如 IDLE/FINISHED。
+func (s *castScript) broadcast(t *testing.T, state, reason string) {
+	t.Helper()
+	s.mu.Lock()
+	s.state = state
+	status := []map[string]any{{"mediaSessionId": 7, "playerState": state, "idleReason": reason, "currentTime": 0, "media": map[string]string{"contentId": s.content}}}
+	conn, sender := s.conn, s.sender
+	s.mu.Unlock()
+	data, _ := json.Marshal(map[string]any{"type": "MEDIA_STATUS", "requestId": 0, "status": status})
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := castv2.Write(conn, castv2.Message{Source: "transport-test", Destination: sender, Namespace: castv2.Media, Payload: data}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (s *castScript) serve(conn net.Conn) {
@@ -128,6 +178,8 @@ func (s *castScript) serve(conn net.Conn) {
 		}
 		reply := func(body map[string]any) {
 			data, _ := json.Marshal(body)
+			s.writeMu.Lock()
+			defer s.writeMu.Unlock()
 			_ = castv2.Write(conn, castv2.Message{Source: m.Destination, Destination: m.Source, Namespace: m.Namespace, Payload: data})
 		}
 		if m.Namespace == castv2.Heartbeat {
@@ -140,9 +192,13 @@ func (s *castScript) serve(conn net.Conn) {
 			continue
 		}
 		s.mu.Lock()
+		s.conn, s.sender = conn, m.Source
 		s.counts[request.Type]++
-		if request.Type == "SET_VOLUME" {
+		switch request.Type {
+		case "SET_VOLUME":
 			s.volumes = append(s.volumes, string(request.Volume))
+		case "LOAD":
+			s.loads = append(s.loads, request.Media.ContentID)
 		}
 		rejected := s.reject[request.Type]
 		if rejected == "" {
@@ -150,7 +206,7 @@ func (s *castScript) serve(conn net.Conn) {
 			case "LAUNCH":
 				s.app = true
 			case "LOAD":
-				s.state, s.content = "PLAYING", request.Media.ContentID
+				s.state, s.content = cmp.Or(s.loadState, "PLAYING"), request.Media.ContentID
 			case "PAUSE":
 				s.state = "PAUSED"
 			case "PLAY":
@@ -221,21 +277,33 @@ func startCastReceiver(t *testing.T) (string, *castScript) {
 
 type castFixture struct {
 	*session
-	service                *zones.Service
-	script                 *castScript
-	user, deviceID, zoneID string
+	service                        *zones.Service
+	renderer                       *zonestest.Renderer
+	script                         *castScript
+	tracks                         []string
+	user, deviceID, zoneID, sessID string
 }
 
-// newCastFixture 用真实的 zones 服务认领托管 Cast 输出并开始播放一条流；会话方法由用例直接调用。
+// newCastFixture 用真实的 zones 服务认领托管 Cast 输出并开始播放一首歌；会话方法由用例直接调用。
 func newCastFixture(t *testing.T) *castFixture {
+	return newCastQueueFixture(t, 1)
+}
+
+// newCastQueueFixture 同 newCastFixture，播放 count 首歌。
+func newCastQueueFixture(t *testing.T, count int) *castFixture {
 	t.Helper()
 	address, script := startCastReceiver(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	track, user := uuid.New(), uuid.New()
-	db := sql.OpenDB(&castStore{track})
+	user := uuid.New()
+	tracks := make([]string, count)
+	for i := range tracks {
+		tracks[i] = uuid.New()
+	}
+	db := sql.OpenDB(&castStore{tracks})
 	t.Cleanup(func() { db.Close() })
-	service := zones.NewService(db, zones.Options{Renderer: zonestest.NewRenderer(zonestest.Options{})})
+	renderer := zonestest.NewRenderer(zonestest.Options{})
+	service := zones.NewService(db, zones.Options{Renderer: renderer})
 	t.Cleanup(service.Close)
 	rate, bits := 48000, 24
 	caps := zones.Capabilities{MaxChannels: 2, DSD: "none", Volume: "number",
@@ -253,7 +321,7 @@ func newCastFixture(t *testing.T) *castFixture {
 		t.Fatal(err)
 	}
 	service.SetManagedOutputs(nil)
-	played, err := service.Command(ctx, user, speaker.ZoneID, zones.Command{Command: "play_tracks", TrackIDs: []string{track}})
+	played, err := service.Command(ctx, user, speaker.ZoneID, zones.Command{Command: "play_tracks", TrackIDs: tracks})
 	if err != nil || played.Zone.Stream == nil {
 		t.Fatalf("播放区没有开始播放：%+v，错误 %v", played.Zone, err)
 	}
@@ -266,8 +334,75 @@ func newCastFixture(t *testing.T) *castFixture {
 		BaseURL: "http://192.168.10.9", Address: address, Online: func() bool { return true }, Offline: func() {}, Logger: slog.New(slog.DiscardHandler)}
 	return &castFixture{
 		session: &session{Output: output, client: client, ctx: ctx, zone: played.Zone, volume: castv2.Volume{ControlType: "attenuation"}},
-		service: service, script: script, user: user, deviceID: speaker.DeviceID, zoneID: speaker.ZoneID,
+		service: service, renderer: renderer, script: script, tracks: tracks,
+		user: user, deviceID: speaker.DeviceID, zoneID: speaker.ZoneID, sessID: claim.SessionID,
 	}
+}
+
+// openNext 让当前流在第一首末尾报格式边界，播放区据此打开第二首的接续流；等播放区给出下一条流后返回。
+func (f *castFixture) openNext(t *testing.T) {
+	t.Helper()
+	var current *zonestest.Session
+	for _, s := range f.renderer.Sessions() {
+		if s.Spec().Seq == f.zone.Stream.Seq {
+			current = s
+		}
+	}
+	if current == nil {
+		t.Fatalf("找不到流 %d 的渲染会话", f.zone.Stream.Seq)
+	}
+	spec := current.Spec()
+	next, ok := spec.Cursor.Next(spec.Start.EntryID)
+	if !ok {
+		t.Fatal("播放队列没有第二首")
+	}
+	sub, err := f.service.SubscribeOutput(f.ctx, f.user, f.sessID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	if err := current.Emit(zones.Event{Kind: "format_boundary", EntryID: spec.Start.EntryID, NextEntryID: next.EntryID, Reason: "format"}); err != nil {
+		t.Fatal(err)
+	}
+	for f.zone.NextStream == nil {
+		select {
+		case msg := <-sub.Events:
+			f.receive(msg)
+		case <-f.ctx.Done():
+			t.Fatal("播放区没有给出下一条流")
+		}
+	}
+}
+
+// deliver 让接收端广播一条媒体状态，并像输出循环一样交给会话处理。
+func (f *castFixture) deliver(t *testing.T, state, reason string) error {
+	t.Helper()
+	f.script.broadcast(t, state, reason)
+	select {
+	case e := <-f.client.Events():
+		return f.event(e)
+	case <-f.ctx.Done():
+		t.Fatalf("没有收到接收端广播的 %s/%s", state, reason)
+		return nil
+	}
+}
+
+// startQueue 起播两首格式不同的歌，等播放区给出第二首的接续流；返回第一首的地址。
+func startQueue(t *testing.T, f *castFixture) string {
+	t.Helper()
+	if err := f.apply(); err != nil || f.state != "PLAYING" {
+		t.Fatalf("起播：状态 %s，错误 %v", f.state, err)
+	}
+	f.openNext(t)
+	return f.script.loaded()[0]
+}
+
+// currentTrack 是播放区的当前曲目，没有时为空。
+func currentTrack(z zones.Zone) string {
+	if z.Current == nil {
+		return ""
+	}
+	return z.Current.Track.TrackID
 }
 
 func (f *castFixture) command(t *testing.T, name string) {
@@ -306,8 +441,8 @@ func TestCastOutputVolumeRejectedKeepsLoading(t *testing.T) {
 	}
 }
 
-// PAUSE 回 INVALID_REQUEST：只记日志，输出不退出。
-func TestCastOutputPauseRejectedKeepsRunning(t *testing.T) {
+// PAUSE 回 INVALID_REQUEST：改发 STOP，播放区显示已暂停；接收端随后的 IDLE/CANCELLED 不让输出退出，继续播放时重新 LOAD。
+func TestCastOutputPauseRejectedStopsAndReloads(t *testing.T) {
 	f := newCastFixture(t)
 	if err := f.apply(); err != nil || f.state != "PLAYING" {
 		t.Fatalf("起播：状态 %s，错误 %v", f.state, err)
@@ -317,9 +452,76 @@ func TestCastOutputPauseRejectedKeepsRunning(t *testing.T) {
 	if err := f.apply(); err != nil {
 		t.Fatalf("暂停被拒后输出退出：%v", err)
 	}
-	if f.script.count("PAUSE") != 1 {
-		t.Fatalf("没有发送暂停：%v", f.script.counts)
+	if f.script.count("PAUSE") != 1 || f.script.count("STOP") != 1 || f.zone.Status != "paused" {
+		t.Fatalf("暂停被拒后没有改发停止：请求 %v，播放区状态 %s", f.script.counts, f.zone.Status)
 	}
+	if err := f.deliver(t, "IDLE", "CANCELLED"); err != nil {
+		t.Fatalf("停止后接收端的 IDLE/CANCELLED 让输出退出：%v", err)
+	}
+	f.command(t, "play")
+	if err := f.apply(); err != nil {
+		t.Fatal(err)
+	}
+	if f.script.count("LOAD") != 2 || f.state != "PLAYING" {
+		t.Fatalf("继续播放时没有重新加载：请求 %v，状态 %s", f.script.counts, f.state)
+	}
+}
+
+// 第一首放完、加载第二首时 LOAD 被拒一次：不重新加载第一首，恢复后播第二首。
+func TestCastOutputNextLoadRejectedOnceDoesNotReplayFinished(t *testing.T) {
+	f := newCastQueueFixture(t, 2)
+	first := startQueue(t, f)
+	f.script.set("LOAD", "LOAD_FAILED")
+	if err := f.deliver(t, "IDLE", "FINISHED"); err != nil {
+		t.Fatalf("加载第二首被拒后输出退出：%v", err)
+	}
+	f.script.set("LOAD", "")
+	f.retry = nil // 重新加载的间隔已到
+	if err := f.apply(); err != nil {
+		t.Fatal(err)
+	}
+	loads := f.script.loaded()
+	if n := countLoads(loads, first); n != 1 {
+		t.Fatalf("第一首加载了 %d 次，LOAD 记录 %v", n, loads)
+	}
+	if f.state != "PLAYING" || loads[len(loads)-1] == first || currentTrack(f.zone) != f.tracks[1] {
+		t.Fatalf("恢复后没有播第二首：状态 %s，LOAD 记录 %v，播放区当前曲目 %q", f.state, loads, currentTrack(f.zone))
+	}
+}
+
+// 第二首加载成功、还在缓冲时接收端报 IDLE/ERROR：只加载新的下一条流，不重新加载第一首。
+func TestCastOutputNextErrorAfterLoadDoesNotReplayFinished(t *testing.T) {
+	f := newCastQueueFixture(t, 2)
+	first := startQueue(t, f)
+	f.script.setLoadState("BUFFERING")
+	if err := f.deliver(t, "IDLE", "FINISHED"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.deliver(t, "IDLE", "ERROR"); err != nil {
+		t.Fatalf("第二首加载后报错让输出退出：%v", err)
+	}
+	f.script.setLoadState("")
+	if err := f.apply(); err != nil {
+		t.Fatal(err)
+	}
+	loads := f.script.loaded()
+	if n := countLoads(loads, first); n != 1 || len(loads) != 3 {
+		t.Fatalf("第一首加载了 %d 次，LOAD 记录 %v，期望第一首、第二首、新的下一条流各一次", n, loads)
+	}
+	if f.state != "PLAYING" || currentTrack(f.zone) != f.tracks[1] {
+		t.Fatalf("没有播新的下一条流：状态 %s，播放区当前曲目 %q", f.state, currentTrack(f.zone))
+	}
+}
+
+// countLoads 数地址在 LOAD 记录里出现了几次。
+func countLoads(loads []string, uri string) int {
+	n := 0
+	for _, l := range loads {
+		if l == uri {
+			n++
+		}
+	}
+	return n
 }
 
 // 启动或加载被拒报这条流的流中断：播放区按 seq 匹配到当前流并换新流，输出不退出。
