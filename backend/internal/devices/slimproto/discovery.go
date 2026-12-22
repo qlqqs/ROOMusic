@@ -61,13 +61,14 @@ type discovery struct {
 	logger    *slog.Logger
 	wg        *sync.WaitGroup
 	sockets   map[link]*discoverySocket
+	unbound   map[link]bool // 已记过警告、仍绑不上的网卡
 	waiting   bool
 	broadcast *discoverySocket
 	packets   chan discoveryPacket
 }
 
 func newDiscovery(ctx context.Context, name string, logger *slog.Logger, wg *sync.WaitGroup) *discovery {
-	return &discovery{ctx: ctx, name: name, logger: logger, wg: wg, sockets: make(map[link]*discoverySocket), packets: make(chan discoveryPacket, 64)}
+	return &discovery{ctx: ctx, name: name, logger: logger, wg: wg, sockets: make(map[link]*discoverySocket), unbound: make(map[link]bool), packets: make(chan discoveryPacket, 64)}
 }
 func (d *discovery) close() {
 	for _, s := range d.sockets {
@@ -97,15 +98,37 @@ func (d *discovery) refresh() error {
 			delete(d.sockets, l)
 		}
 	}
+	for l := range d.unbound {
+		if !wanted[l] {
+			delete(d.unbound, l)
+		}
+	}
+	failed := make(map[link]error)
+	var first error
 	for _, l := range links {
 		if d.sockets[l] != nil {
 			continue
 		}
 		s, err := d.open(l.prefix.Addr(), false)
 		if err != nil {
-			return err
+			failed[l] = err
+			if first == nil {
+				first = err
+			}
+			continue
 		}
+		delete(d.unbound, l)
 		d.sockets[l] = s
+	}
+	// 一张都没绑上时交给调用方：端口占用的状态由这个错误决定，逐张警告只会重复。
+	if len(links) > 0 && len(d.sockets) == 0 {
+		return first
+	}
+	for l, err := range failed {
+		if !d.unbound[l] {
+			d.unbound[l] = true
+			d.logger.Warn("SlimProto 网卡监听失败，其他网卡照常", "event", "slimproto.interface.failed", "module", "slimproto", "interface_index", l.index, "address", l.prefix.Addr().String(), "error", err)
+		}
 	}
 	// 单播地址上的套接字收不到发往 255.255.255.255 的请求。
 	// 单独接收这个目的地址，从入站网卡的单播套接字回复。
