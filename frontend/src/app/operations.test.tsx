@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeOperationGroupPage, decodeOperationPage, type OperationGroupDTO } from "../features/governance/api/decoders";
 import { sampleBody } from "../test/api-samples";
-import { artistMediaOperations } from "../test/artist-media-operations";
+import { artistEditOperations, artistMediaOperations } from "../test/artist-media-operations";
 import { albumGroup } from "../test/catalog-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
@@ -714,15 +714,21 @@ describe("M8 艺人资料操作", () => {
   it.each([
     ["自动补全艺人图片", "补全 960×640 的艺人图片，来自 Wikimedia Commons", "移除自动补全的艺人图片？", "移除自动补全的960×640 的艺人图片，来自 Wikimedia Commons"],
     ["自动补全艺人简介", "补全中文简介（38 字），来自 维基百科", "移除自动补全的艺人简介？", "移除自动补全的中文简介（38 字），来自 维基百科"],
-  ])("%s 显示标题、变更说明和撤销确认", async (title, summary, confirmationTitle, effect) => {
+    ["设置艺人图片", "设置 960×640 的艺人图片", "撤销艺人图片的修改？", "删除 960×640 的艺人图片"],
+    ["编辑艺人简介", "改写中文简介（38 字 → 52 字）", "撤销艺人简介的修改？", "改写中文简介（52 字 → 38 字）"],
+    ["匹配外部艺人", "同时移除自动补全的 1 张图片、2 段简介", "解除此外部艺人匹配？", "同时恢复自动补全的 1 张图片、2 段简介"],
+  ])("%s 显示标题、变更说明和撤销确认；同一页里不认识的操作只影响自己", async (title, summary, confirmationTitle, effect) => {
     const { api } = setup();
+    const known = [...artistMediaOperations, ...artistEditOperations];
     api.on("GET", "/api/v1/operations", () => jsonResponse(200, {
-      items: artistMediaOperations,
-      pagination: { page: 1, page_size: 20, total: 2 },
+      items: [{ ...known[0], id: nextKey(), type: "artist_future", changes: { kind: "artist_future" }, revertible: false }, ...known],
+      pagination: { page: 1, page_size: 20, total: known.length + 1 },
     }));
     renderApp({ path: "/settings/operations" });
 
     const list = within(await screen.findByRole("group", { name: "操作记录" }));
+    const unknown = list.getByText("其他操作", { exact: true }).closest("li");
+    expect(unknown?.textContent).toContain("无法显示修改内容");
     const item = list.getByText(title, { exact: true }).closest("li");
     if (item === null) throw new Error(`缺少${title}记录`);
     const row = within(item);

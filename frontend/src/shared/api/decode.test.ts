@@ -10,6 +10,7 @@ import {
   number,
   object,
   oneOf,
+  oneOfOrOther,
   optional,
   record,
   string,
@@ -130,6 +131,17 @@ describe("oneOf", () => {
     expect(decode("admin")).toBe("admin");
     expect(() => decode("owner")).toThrow(DecodeError);
     expect(() => decode(1)).toThrow(DecodeError);
+  });
+});
+
+describe("oneOfOrOther", () => {
+  const decode = defineDecoder(oneOfOrOther(["admin", "user"]));
+
+  it("列出的取值原样给出，不认识的文字统一写成 other，不是文字的仍然拒绝", () => {
+    expect(decode("admin")).toBe("admin");
+    expect(decode("owner")).toBe("other");
+    expect(() => decode(1)).toThrow(DecodeError);
+    expect(() => decode(null)).toThrow(DecodeError);
   });
 });
 

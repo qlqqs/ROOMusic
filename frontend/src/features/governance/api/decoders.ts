@@ -405,7 +405,7 @@ const externalCoverDecoder = d.object({
   preview: d.string({ min: 1, max: Number.MAX_SAFE_INTEGER }),
 });
 
-// 操作记录（管理员）。type 是记录自己的类型；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
+// 操作记录（管理员）。type 是记录自己的类型，不认识的写成 other；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
 // 目标是发行的记录给 release、album 为 null，目标是专辑的记录反过来；目标已不存在时对应的一项也是 null；
 // 撤销记录与被撤销的记录互相指向（reverts、reverted_by）。
 const MAX_OPERATION_PAGE_ITEMS = 100;
@@ -433,6 +433,9 @@ const OPERATION_TYPES = [
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
+  "artist_manual_image",
+  "artist_manual_bio",
+  "artist_link",
   "release_external_description",
   "release_manual_description",
   "model_correction",
@@ -440,7 +443,6 @@ const OPERATION_TYPES = [
   "curation_match_dismissal",
   "verification_decision",
 ] as const;
-export type OperationType = (typeof OPERATION_TYPES)[number];
 
 const operationActorDecoder = d.object({ id: d.uuid(), username: d.string({ max: 200 }) });
 const operationReleaseDecoder = d.object({ id: d.uuid(), title: d.string(), group_id: d.uuid(), visible: d.boolean() });
@@ -529,6 +531,24 @@ const artistExternalBioChangesDecoder = d.object({
   external_id: d.string({ min: 1, max: 512 }),
   lang: d.oneOf(["zh", "en"] as const),
   length: d.integer({ min: 1, max: 4000 }),
+});
+// 管理员设定的艺人图片与简介：前后各是当时的摘要，没有时为 null（首次设定、删除）；撤销记录的前后已经对调。
+const artistImageSummaryDecoder = d.nullable(d.object({
+  resource_id: d.string({ min: 1, max: 255 }),
+  mime: d.string({ min: 1, max: 100 }),
+  width: d.integer({ min: 1 }),
+  height: d.integer({ min: 1 }),
+}));
+const artistManualImageChangesDecoder = d.object({ kind: d.literal("artist_manual_image"), from: artistImageSummaryDecoder, to: artistImageSummaryDecoder });
+const artistBioSummaryDecoder = d.nullable(d.object({ lang: d.oneOf(["zh", "en"] as const), length: d.integer({ min: 1 }) }));
+const artistManualBioChangesDecoder = d.object({ kind: d.literal("artist_manual_bio"), from: artistBioSummaryDecoder, to: artistBioSummaryDecoder });
+// 管理员指定的外部艺人：links 是来源到外部编号；换了外部艺人时，原来自动补全的图片与简介一并移除，这里是数目。
+// 撤销记录带的是被撤销的那一条的内容（撤销就是解除匹配、恢复移除的资料）。
+const artistLinkChangesDecoder = d.object({
+  kind: d.literal("artist_link"),
+  links: d.record(d.string({ min: 1, max: 512 })),
+  removed_images: d.integer({ min: 0 }),
+  removed_bios: d.integer({ min: 0 }),
 });
 // 版本介绍：自动补全的带来源、外部编号与正文（撤销记录带被撤销的那一份）；管理员的带前后快照，没有时为 null（删除、首次填写）。
 const releaseExternalDescriptionChangesDecoder = d.object({
@@ -657,11 +677,12 @@ const localModelGroupingChangesDecoder = d.object({
 // 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
 const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
 const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
-// 外部匹配冲突确认不对应：来源、当时的候选快照与理由（不可信文本）；撤销记录带的是被撤销的那一条的内容。
+// 确认不匹配外部信息：针对一个来源的带 source；针对整张发行的 source 为空，另带一并确认的来源 sources（只核对了“未识别”时没有）。
+// 理由是不可信文本；撤销记录带的是被撤销的那一条的内容。
 const matchDismissalChangesDecoder = d.object({
   kind: d.literal("curation_match_dismissal"),
-  source: d.string({ min: 1, max: MAX_PROVIDER }),
-  snapshot_id: d.uuid(),
+  source: d.string({ max: MAX_PROVIDER }),
+  sources: d.optional(d.array(d.string({ min: 1, max: MAX_PROVIDER }), { max: d.unbounded })),
   reason: d.string({ max: 4000 }),
 });
 // 身份核对的结论：same 沿用关联或合并自己的记录，这里只有 different（记为不同）和 keep（保持现状）；理由是不可信文本。
@@ -689,71 +710,49 @@ const artistIgnoreChangesDecoder = d.object({ kind: d.literal("artist_candidate_
 const artistAliasAddChangesDecoder = d.object({ kind: d.literal("artist_alias_add"), name: d.string() });
 const artistAliasRemoveChangesDecoder = d.object({ kind: d.literal("artist_alias_remove"), name: d.string() });
 
-type OperationChanges =
-  | d.Infer<typeof artistMergeChangesDecoder>
-  | d.Infer<typeof artistSplitChangesDecoder>
-  | d.Infer<typeof artistRenameChangesDecoder>
-  | d.Infer<typeof artistAliasAddChangesDecoder>
-  | d.Infer<typeof artistAliasRemoveChangesDecoder>
-  | d.Infer<typeof artistIgnoreChangesDecoder>
-  | d.Infer<typeof correctionChangesDecoder>
-  | d.Infer<typeof autoCorrectionChangesDecoder>
-  | d.Infer<typeof trackCorrectionChangesDecoder>
-  | d.Infer<typeof trackAutoCorrectionChangesDecoder>
-  | d.Infer<typeof externalArtworkChangesDecoder>
-  | d.Infer<typeof externalLyricsChangesDecoder>
-  | d.Infer<typeof artistExternalArtworkChangesDecoder>
-  | d.Infer<typeof artistExternalBioChangesDecoder>
-  | d.Infer<typeof releaseExternalDescriptionChangesDecoder>
-  | d.Infer<typeof releaseManualDescriptionChangesDecoder>
-  | d.Infer<typeof externalLinkChangesDecoder>
-  | d.Infer<typeof groupChangesDecoder>
-  | d.Infer<typeof defaultChangesDecoder>
-  | d.Infer<typeof issueReviewChangesDecoder>
-  | d.Infer<typeof claimChangesDecoder>
-  | d.Infer<typeof releaseMergeChangesDecoder>
-  | d.Infer<typeof releaseAutoMergeChangesDecoder>
-  | d.Infer<typeof localModelGroupingChangesDecoder>
-  | d.Infer<typeof autoInvalidationChangesDecoder>
-  | d.Infer<typeof trackAutoInvalidationChangesDecoder>
-  | d.Infer<typeof modelCorrectionChangesDecoder>
-  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>
-  | d.Infer<typeof matchDismissalChangesDecoder>
-  | d.Infer<typeof verificationDecisionChangesDecoder>;
-// 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
-const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
-  const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
-  if (kind === "release_correction") return correctionChangesDecoder(input, path);
-  if (kind === "release_auto_correction") return autoCorrectionChangesDecoder(input, path);
-  if (kind === "track_correction") return trackCorrectionChangesDecoder(input, path);
-  if (kind === "track_auto_correction") return trackAutoCorrectionChangesDecoder(input, path);
-  if (kind === "release_auto_invalidation") return autoInvalidationChangesDecoder(input, path);
-  if (kind === "track_auto_invalidation") return trackAutoInvalidationChangesDecoder(input, path);
-  if (kind === "release_external_artwork") return externalArtworkChangesDecoder(input, path);
-  if (kind === "track_external_lyrics") return externalLyricsChangesDecoder(input, path);
-  if (kind === "artist_external_artwork") return artistExternalArtworkChangesDecoder(input, path);
-  if (kind === "artist_external_bio") return artistExternalBioChangesDecoder(input, path);
-  if (kind === "release_external_description") return releaseExternalDescriptionChangesDecoder(input, path);
-  if (kind === "release_manual_description") return releaseManualDescriptionChangesDecoder(input, path);
-  if (kind === "external_link") return externalLinkChangesDecoder(input, path);
-  if (kind === "release_group_change") return groupChangesDecoder(input, path);
-  if (kind === "release_group_default") return defaultChangesDecoder(input, path);
-  if (kind === "release_issue_review") return issueReviewChangesDecoder(input, path);
-  if (kind === "release_claim") return claimChangesDecoder(input, path);
-  if (kind === "release_merge") return releaseMergeChangesDecoder(input, path);
-  if (kind === "release_auto_merge") return releaseAutoMergeChangesDecoder(input, path);
-  if (kind === "local_model_grouping") return localModelGroupingChangesDecoder(input, path);
-  if (kind === "artist_merge") return artistMergeChangesDecoder(input, path);
-  if (kind === "artist_split") return artistSplitChangesDecoder(input, path);
-  if (kind === "artist_rename") return artistRenameChangesDecoder(input, path);
-  if (kind === "artist_alias_add") return artistAliasAddChangesDecoder(input, path);
-  if (kind === "artist_alias_remove") return artistAliasRemoveChangesDecoder(input, path);
-  if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
-  if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
-  if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
-  if (kind === "curation_match_dismissal") return matchDismissalChangesDecoder(input, path);
-  if (kind === "verification_decision") return verificationDecisionChangesDecoder(input, path);
-  throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
+// 改动按 kind 选解码器。kind 多数与操作类型同名；自动值作废（*_auto_invalidation）的记录类型仍是自动补全，只有改动另有 kind。
+const operationChangeDecoders = {
+  release_correction: correctionChangesDecoder,
+  release_auto_correction: autoCorrectionChangesDecoder,
+  track_correction: trackCorrectionChangesDecoder,
+  track_auto_correction: trackAutoCorrectionChangesDecoder,
+  release_auto_invalidation: autoInvalidationChangesDecoder,
+  track_auto_invalidation: trackAutoInvalidationChangesDecoder,
+  release_external_artwork: externalArtworkChangesDecoder,
+  track_external_lyrics: externalLyricsChangesDecoder,
+  artist_external_artwork: artistExternalArtworkChangesDecoder,
+  artist_external_bio: artistExternalBioChangesDecoder,
+  artist_manual_image: artistManualImageChangesDecoder,
+  artist_manual_bio: artistManualBioChangesDecoder,
+  artist_link: artistLinkChangesDecoder,
+  release_external_description: releaseExternalDescriptionChangesDecoder,
+  release_manual_description: releaseManualDescriptionChangesDecoder,
+  external_link: externalLinkChangesDecoder,
+  release_group_change: groupChangesDecoder,
+  release_group_default: defaultChangesDecoder,
+  release_issue_review: issueReviewChangesDecoder,
+  release_claim: claimChangesDecoder,
+  release_merge: releaseMergeChangesDecoder,
+  release_auto_merge: releaseAutoMergeChangesDecoder,
+  local_model_grouping: localModelGroupingChangesDecoder,
+  artist_merge: artistMergeChangesDecoder,
+  artist_split: artistSplitChangesDecoder,
+  artist_rename: artistRenameChangesDecoder,
+  artist_alias_add: artistAliasAddChangesDecoder,
+  artist_alias_remove: artistAliasRemoveChangesDecoder,
+  artist_candidate_ignore: artistIgnoreChangesDecoder,
+  model_correction: modelCorrectionChangesDecoder,
+  model_correction_withdrawal: modelCorrectionWithdrawalChangesDecoder,
+  curation_match_dismissal: matchDismissalChangesDecoder,
+  verification_decision: verificationDecisionChangesDecoder,
+};
+type OperationChangeDecoders = typeof operationChangeDecoders;
+type OperationChanges = { [Kind in keyof OperationChangeDecoders]: d.Infer<OperationChangeDecoders[Kind]> }[keyof OperationChangeDecoders];
+const operationChangeKindDecoder = d.object({ kind: d.oneOfOrOther(Object.keys(operationChangeDecoders) as (keyof OperationChangeDecoders)[]) });
+// 不认识的 kind 给 null：界面把那一条写成“无法显示修改内容”，其余记录照常。
+const operationChangesDecoder: d.Decoder<OperationChanges | null> = (input, path) => {
+  const { kind } = operationChangeKindDecoder(input, path);
+  return kind === "other" ? null : operationChangeDecoders[kind](input, path);
 };
 
 // 操作的来源（M6 C6）：经管家对话（确认方案后执行时带 plan_id，直接执行时没有）或 MCP 令牌；页面上的操作没有来源（null 或省略）。
@@ -776,7 +775,7 @@ const operationItemDecoder = d.object({
   origin: d.optional(d.nullable(operationOriginDecoder)),
   // 自动整理的批次（M7 A）；不属于任何批次的操作是 null。
   batch_id: d.optional(d.nullable(d.uuid())),
-  type: d.oneOf(OPERATION_TYPES),
+  type: d.oneOfOrOther(OPERATION_TYPES),
   created_at: d.timestamp(),
   actor: operationActorDecoder,
   release: d.nullable(operationReleaseDecoder),
@@ -807,10 +806,10 @@ const operationGroupDecoder = d.object({
   earliest_at: d.timestamp(),
   actor: operationActorDecoder,
   origin: d.nullable(operationOriginDecoder),
-  type: d.oneOf([...OPERATION_TYPES, "mixed"] as const),
+  type: d.oneOfOrOther([...OPERATION_TYPES, "mixed"]),
   count: d.integer({ min: 1 }),
   // 组内各操作类型与条数（条数多的在前）：一批里常混着几种，标题据此写。
-  types: d.optional(d.array(d.object({ type: d.oneOf(OPERATION_TYPES), count: d.integer({ min: 1 }) }), { max: 64 })),
+  types: d.optional(d.array(d.object({ type: d.oneOfOrOther(OPERATION_TYPES), count: d.integer({ min: 1 }) }), { max: 64 })),
   field_summary: d.array(d.object({ field: d.string({ min: 1, max: 64 }), target: d.oneOf(["release", "track"] as const), count: d.integer({ min: 0 }), shown_count: d.integer({ min: 0 }) }), { max: 200 }),
   revertable: d.boolean(),
   not_revertible_reason: d.nullable(d.string({ max: 200 })),
