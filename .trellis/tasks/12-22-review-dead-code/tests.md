@@ -4,7 +4,7 @@
 
 ## 后端
 
-按 `design.md` 的块列出，路径省略 `backend/internal/`；块 7 是收尾。
+按 `design.md` 的块列出，路径省略 `backend/internal/`；块 7 到 9 是收尾，8 和 9 对应设计里“补清的残留”和“最后清掉的几处”。
 
 | 块 | 测试 | 文件 | 处理 | 原因 |
 |---|---|---|---|---|
@@ -79,6 +79,22 @@
 | 7 | TestPostgreSQLCurationToolsPending | app/curation_model_tools_integration_test.go | 改 | submit_judge 已删：移到“不得在注册表中”名单，可见范围只核对 shelve_pending_item |
 | 7 | TestPostgreSQLCurationModelMergeReleases | app/curation_release_merge_model_integration_test.go | 改 | 精确工具名单去掉已删的 submit_judge |
 | 7 | TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict | curation/program/match_selection_integration_test.go | 改 | checkHintCandidate 改名 checkGroupCandidate，JudgeGroup{} 改为 ""，断言不变 |
+| 8 | TestPostgreSQL整理第二档按本地艺人打包 | app/curation_model_fallback_integration_test.go | 改名 TestPostgreSQL整理领取不含旧识别项，改写 | 原以已删的 `select` 种类领取；改为按全部种类（`""`）领取，仍断言旧识别项不被领取、不占会话 |
+| 8 | TestPostgreSQLCurationScaleExplain | curation/program/curation_scale_explain_integration_test.go | 改 | 预览种类去掉 `select` 及对它的放行条件，其余种类仍要求有项 |
+| 8 | TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict | curation/program/match_selection_integration_test.go | 改 | `checkGroupCandidate` 改为直接收读全的发行，传 `Candidates[0].Release`（原本就是读全的），断言不变 |
+| 8 | TestPostgreSQLSampledModelMatchRecheck、TestPostgreSQLSampledModelMatchJointCredit | curation/program/match_selected_album_integration_test.go | 改 | `readMatch` 去掉快照参数；辅助 `legacyModelPlan` 改为按旧写法自行组装带声纹快照的发行组计划，造出历史模型对应，断言不变 |
+| 8 | TestPostgreSQLCurationPendingUpsert | curation/program/pending_refresh_integration_test.go | 改 | `ReviewRetries` 字段已删：夹具不再写 `review_retries`，期望值去掉该字段 |
+| 8 | TestPostgreSQLCurationNoResultRuleUpgradeRound2 | 同上 | 改 | 同上，去掉 `review_retries` 夹具和断言，其余清零断言不变 |
+| 8 | TestPostgreSQLCurationModelRestartRecovery | app/curation_model_usage_integration_test.go | 改 | 同上 |
+| 8 | TestPostgreSQLCurationModelReviewUnavailableBackoff、TestPostgreSQLCurationModelReviewProviderCooldown | app/curation_model_review_integration_test.go | 改 | 去掉对 `ReviewRetries` 的断言，退避时间与次数断言不变 |
+| 8 | TestPostgreSQLCurationPendingLifecycle | app/curation_model_pending_integration_test.go | 改 | 去掉 `ReviewRetries` 断言；夹具只写旧版重审留下的下次时间，仍断言 `RecoverInProgress` 后清除 |
+| 9 | TestAlbumGroupFallback341ShapeAndCompleteness/没有形态相符版_继续放宽查询 | curation/program/release_group_search_test.go | 改 | 去掉已删的 `Route` 断言；“走完放宽查询”仍由查询共 4 次、末次不带曲数确认，状态与冲突的断言不变 |
+| 9 | TestB3MatchWithoutFingerprint/搜索无结果 | curation/program/b3_fingerprint_test.go | 改 | 期望值去掉已删的 `Route`，其余字段仍整体比较 |
+| 9 | TestAlbumISRCUnrelatedCandidates | curation/program/match_isrc_test.go | 改 | 去掉 `Route` 为空的断言；对应、曲目写入、结论冲突为空的断言不变 |
+| 9 | TestProgramAlbumGroupSummary、TestProgramAlbumGroupAlignment | curation/program/program_group_rules_test.go | 改 | 组级结论断言去掉 `Route` 为空，其余断言不变 |
+| 9 | TestQuotedNameKeyWordBoundary | curation/bounded_text_test.go | 删 | 测已删的 `quotedNameKey`；词边界规则由同文件的 TestBoundedIndex 覆盖 |
+| 9 | TestPostgreSQLJudgeDifferentChoicesOnlyOneCommits；辅助 applyJudgedArtistMerge（TestPostgreSQLJudgeSameArtistMergeAndRevert、TestPostgreSQLForcedRevert、TestPostgreSQLRejudgeSamePreservesManualNegativePair 共用） | app/curation_judge_contract_integration_test.go | 改 | `VerificationPlan` 去掉不再使用的输入参数，断言不变 |
+| 9 | TestPostgreSQLNameTypoWithTitleFeaturedArtist | app/curation_name_typo_integration_test.go | 改 | 同上 |
 
 ## 前端
 

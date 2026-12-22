@@ -103,7 +103,7 @@ UPnP、Sonos、Cast、AirPlay 用同一条规则：
 - [x] UPnP、Sonos、Cast、AirPlay 各有一条“调音量被拒后仍然推流”的用例；UPnP、Cast 另有“推流被拒后报流中断”的用例。
 - [x] 改动包的单测、`go build ./...`、依赖方向测试、前端 lint、typecheck 通过。
 - [x] 播放区规范与设备规范写清 R2、R3 的规则。
-- [ ] 换曲时下一首被拒：UPnP、Sonos、Cast 各有用例确认不再推播完的那首，设备恢复后接着播下一首。
+- [x] 换曲时下一首被拒：UPnP、Sonos、Cast 各有用例确认不再推播完的那首，设备恢复后接着播下一首。
 
 ## 不做
 

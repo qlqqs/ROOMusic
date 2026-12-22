@@ -55,7 +55,7 @@
 - 注入点：`app.With*`、`backup.With*`、`postgres.WithMigrationFS`、`discoverFolderArtworkWithReader`。
 - 假设备：`devices/lan` 的 `ValidStreamURI`、`NewStreamClient`；`devices/mdns` 的 `Advertise`、`asksAbout`。
 - 被多处测试用的短包装：`Writer.SetSettings`、`SetPaused`、`ReadyCorrections`、`ClaimPendingItems`、`ClaimModelKind`、`CreateException`、`MatchConflicts`、`CheckFillFields`、`MatchWithFingerprint`、`governance.WriteLayerValue`、`ListArtistCandidates` 一组、`LoadReleaseCredits`、`LoadIssueBasisToken`、`library` 的 `scanRoot` 与解析包装、`runtime.SaveUserSettings`、`web.SearchMusic`、`zones.LoadUser` 等。
-- 历史数据：`method=model`、`found_via_hint` 的读取；`ReopenNoResultItems`、`savePending` 等结清旧待办的 SQL；迁移文件。
+- 历史数据：`method=model`、`found_via_hint` 的读取；`ReopenNoResultItems`、`resolveLegacyMatchItems` 等结清旧待办的 SQL；迁移文件。
 
 ## 后端：与计划的出入
 
@@ -90,10 +90,17 @@
 - `curation/stewardtools/media_evidence.go` 只剩艺人身份在用，改名并去掉没人用的返回值；假上游里已删除的 `submit_artist_media` 场景。
 - 前端：`RecoveryAction` 的“重新查询”分支、插件停用原因的重复写法、几条没人用的文案。
 
-后续候选（本轮不做，都要先确认旧数据或改评分口径）：
+最后清掉的几处依赖一个再也不会出现的取值，函数级检查找不到：
 
-- `modelKindSQL` 的 `select` 分类：旧识别项仍计入“识别”数目，删掉会改队列计数接口。
-- `ModelMatcher.Apply` 的模型来源分支、`AnnotatePendingEvidence` 的识别项分支、`FinishFactualSuggestions`、`localPlan.Targets`。
+- `MatchResult.Route`：`concludeMatch` 最后总把它清空，`savePending` 登记识别待定项的后半段走不到。删掉字段和赋值；`savePending` 改名 `resolveLegacyMatchItems`，只结清历史识别项。
+- `FinishFactualSuggestions`：写 `unverified_facts` 的代码早已删除，连同只为它存在的条件一起删。
+- 名字纠正的网页引文：要求待定项的 `route` 为 `web`，没有代码再写这个值，整批答复也不收引文。
+- `modelKindSQL` 的 `select` 分类：模型从不领取旧识别项，计进“模型判断”的剩余数只会一直不归零。去掉后这个数只含会处理的项。
+
+后续候选（本轮不做，都要先确认旧数据、加迁移或改评分口径）：
+
+- `curation_pending_items.route` 列、`waiting_route` 状态和 `UpsertPendingItem` 的 `Route` 入参：只剩历史数据，去掉要加迁移。
+- `ModelMatcher.Apply` 的模型来源分支、`AnnotatePendingEvidence` 的识别项分支、`localPlan.Targets`。
 - `actionableSuggestion`：只剩艺人身份能采纳，但回归评分把 `can_accept` 当作“建议是否正确”的信号。
 
 ## 前端：删

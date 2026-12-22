@@ -86,7 +86,7 @@
 
 发行详情的识别投影总带 `musicbrainz_names` 数组，每项为 `{target_type,target_id,field,local_value,effective_value,musicbrainz_value,basis_operation_id,external_id,revision,can_adopt}`，无项目时为空数组。艺人对应投影带 `judged_by_model`，只有 `model_identity` 建立的对应才为真，并带对应操作 `operation_id`。
 
-模型两层（2026-12-11，0184）：`correction` 由 `correction_enabled && !correction_paused` 放行，`select`、`verify`、`rejudge` 由 `judgement_enabled && !judgement_paused` 放行，闸门只在 `schedulingConditions.allows`；`local` 归组不受影响。关闭不撤销已写入的修正。
+模型两层（2026-12-11，0184）：`correction` 由 `correction_enabled && !correction_paused` 放行，`verify`、`rejudge` 由 `judgement_enabled && !judgement_paused` 放行，闸门只在 `schedulingConditions.allows`；`local` 归组不受影响。关闭不撤销已写入的修正。
 管理员对单张专辑的手动重试（`POST .../corrections/retry` 带 `release_id`，在等待行记下 `redo_requested_at`）不受层开关限制，自动修正暂停（`correction_pause`）仍然限制。
 全库重扫的模型两步：层关闭时跳过并在该阶段写 `reason`（按请求语言），层暂停时停在该阶段等待，`reason` 写已暂停。
 
@@ -106,7 +106,7 @@
 | `waiting` | `waiting_for_scan` / `waiting_for_identification` / `waiting_for_retry` | 等扫描结束、声纹等识别稳定、等退避重试 |
 
 判断顺序：自动整理关 → 开启者不可用 → 自动整理暂停（整理艺人、声音、响度三行不看自动整理）→ 没配模型 → 本层关 → 自动暂停 → 本层暂停 → 模型整体暂停或到上限 → 剩余为 0 是 `done`，否则 `running`/`idle`。程序队列沿用 `QueueProgress`，
-模型三行按待处理项与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
+模型三行按待处理项（不含模型不再领取的历史识别项）与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
 
 ### 7.3 状态、错误码和测试锚点
 
