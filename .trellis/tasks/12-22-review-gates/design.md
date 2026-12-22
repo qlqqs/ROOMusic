@@ -1,47 +1,68 @@
 # 设计
 
+本文按实际做法写。
+
 ## 一、取值一致
 
-**后端导出**：`backend/internal/app/api_enums_test.go`，不连数据库。
+**后端导出**：`backend/internal/app/api_enums_test.go` 的 `TestAPIEnums`，不连数据库。
 
-- 一张表：对外名称 → 取值来源。来源优先用 Go 源码里的常量，用 `go/parser` 按“类型名”或“常量名前缀”读出，例如 `steward/runtime` 的 `EndReason`、`operations` 的 `Type*`。这样新增常量自动进来，不靠人记得。
-- `apicontract` 已有的取值函数直接调用。
-- 没有常量、只有字面量的：在所属包补一组常量并让发出处使用，只收口不改值。SQL 里直接写出的取值，从 SQL 文本里取 `THEN '…'`、`ELSE '…'`。
-- 结果与 `internal/app/testdata/api-samples/enums.json` 比对，更新沿用 `ROOMUSIC_UPDATE_API_SAMPLES=1`。
+- 一张表：对外名称 → 取值来源。来源的优先顺序：现有的取值函数（多在 `apicontract`）→ 按类型名或前缀从源码读常量 → 用语法树收集字面量（含 SQL 文本里的 `THEN '…'`、`ELSE '…'`）→ 最后才补常量。新增取值自动进清单，不靠人记得。
+- 来源写错、收到 0 个值、遇到看不懂的写法都失败，免得清单悄悄变短。
+- 结果与 `internal/app/testdata/api-enums.json` 比对，更新用 `ROOMUSIC_UPDATE_API_SAMPLES=1`。文件放在 `api-samples/` 外面：那里的每个文件都要对应一个响应样本。
 
 **前端核对**：`frontend/src/test/api-enums.test.ts`
 
-- `linked`：前端取值常量 ↔ 后端名称。断言前端包含后端的全部取值；`enums.json` 里的每个名称都要有人用。
-- `fixed`：不会单独增长的取值组（请求参数的回显、`set`/`null`、左右、语言等），按取值本身登记，相同的只写一次。
-- 测试拦截 `oneOf`，加载全部解码器，收集出现过的取值组。既不在 `linked` 也不在 `fixed` 的，测试失败并打印位置。
-- 需要对照的行内取值提成常量并导出。
+- `linked`：后端名称 → 前端用到它的常量。断言常量包含后端的全部取值，两边的名称完全一致。前端可以多，历史数据里还有的取值要留着。
+- `fixed`：不会单独增长的取值（两值开关、请求的回显、浏览器自己存的等），按取值本身登记并写理由，相同的只写一次；没人用的登记也失败。
+- 用 TypeScript 语法树找出 `src` 里全部 `d.oneOf`、`d.oneOfOrOther` 以及包了一层的 `mediaSourceOf`、`manualFields`，不在 `linked` 也不在 `fixed` 的失败并给出位置。没有用运行时拦截：拦截要先加载全部解码器，漏加载的不会报错。
 
-**只用于显示的字段**改成任意文字（有长度上限），显示函数给通用说明。判断标准：代码只拿它查文案，不拿它决定流程或样式。已知清单仍保留给 `linked` 核对，保证新值有专门文案。
+**只用于显示的字段**改用 `d.oneOfOrOther`，不认识的读成 `other`，显示函数给通用说明或不写。判断标准：代码只拿它查文案，不拿它决定流程。已知清单仍由 `linked` 核对，保证新取值有专门文案。
+
+| 字段 | 不认识时 |
+|---|---|
+| 后台队列的原因 | 写状态本身 |
+| 外部源与程序队列的停用原因 | “暂时无法使用。” |
+| 整理模型的不可用原因 | “整理模型当前不可用。” |
+| 代理测试的结果 | “代理连接失败。” |
+| 模型检测的步骤 | “其他检查” |
+| 操作的来源 | “其他来源” |
+| 搜索命中的字段、署名角色 | 不写说明；署名角色写“署名” |
+| 程序队列的暂停原因、匹配途径、备份失败阶段、撤销移除后的位置、歌词来源、修正的失效原因 | 不显示这些值，只是不让整块读不出来 |
+
+播放区协议的 `lenient` 不在范围：协议规定客户端忽略不认识的取值。
 
 ## 二、表归属
 
-`backend/internal/app/table_ownership_test.go`，不连数据库。
+`backend/internal/app/table_ownership_test.go` 的 `TestTableOwnership`，不连数据库。
 
-- 读迁移得到现存的表，读非测试 Go 源码里的字符串常量，找 `INSERT INTO`、`UPDATE … SET`、`DELETE FROM`、`MERGE INTO`、`TRUNCATE`。算法照 `temp/code-review-20261222/table_writers.py`，用 Go 写，字符串按语法树取，不用正则扫整个文件。
-- 归属按顶层能力包划分（`catalog/ingest`、`catalog/governance` 这类子能力单列）。
-- 名单 `crossWrites`：表 → 越界的包 → 理由。多一条、少一条都失败。
-- 表名是拼出来的三处单独登记：`curation/redo_sweep.go:101`、`catalog/governance/layer_values.go:172`、`personal/ratings.go:118`。同类新增也失败。
+- 读迁移得到现存的表，用语法树读非测试 Go 源码里的字符串（含拼接），找 `INSERT INTO`、`UPDATE … SET`、`DELETE FROM`、`MERGE INTO`、`TRUNCATE`。
+- 归属按顶层能力包划分，`catalog/ingest`、`catalog/governance` 这类子能力单列。
+- `sharedTables`：由一个以上能力写的表，写明负责方，其余写入方各一句理由，共 47 张。多一个、少一个写入方都失败。
+- `dynamicTableWrites`：表名靠拼接得到的写语句，按“包.函数”登记，共 16 处。同类新增也失败。
 
 ## 三、前端边界
 
-在 `frontend/eslint.config.js` 加规则，草稿在 `temp/code-review-20261222/frontend/eslint.boundary.mjs`：
+规则 `roomusic/module-boundaries` 在 `frontend/eslint/module-boundaries.js`，`eslint.config.js` 接入。
 
-- 功能之间只能引用对方的 `index` 与 `api/decoders`、`api/artist-summary`、`api/track-summary`。
-- 功能不引用 `app`；`shared` 不引用 `app` 和功能。
-- 功能目录名从文件系统读，不写死名单。
-- 测试与 `src/test` 不受限。
+- 按解析后的真实路径判断，管静态导入、再导出和动态 `import()`。
+- 功能之间只能引用对方的 `index` 与 `api/decoders`，另开放 `catalog/api/artist-summary`、`catalog/api/track-summary`、`steward/chat`；功能不引用 `app`；`shared` 不引用 `app` 和功能。
+- 功能目录名从文件系统读，不写死名单。测试与 `src/test` 不受限。
 
-现有 8 处：`governance` 引 `catalog/format`、`catalog/labels` 共 5 处；`steward/components/suggestions.tsx:3`；`search/api/decoders.ts:2`；`app/routes/steward-page.tsx:1`。从对方 `index` 导出即可；会造成循环引用或首屏变大的，把函数移到 `shared`。
+现有 7 处都已改掉：governance 的 5 处与 `steward/components/suggestions.tsx` 改从对方的 `index` 引用；多个功能共用的 `utf8ByteLength` 从 `auth/account-rules` 移到 `shared/lib/bytes.ts`。
 
 ## 四、CI
 
-- `Backend` 作业加 `govulncheck` 与 `staticcheck`，版本写死，用 `go run <模块>@<版本>`。
-- `staticcheck` 用 `backend/staticcheck.conf`，关掉 ST1000、ST1003、ST1005、ST1016、ST1020、ST1021、ST1022。ST1005 不适合：错误文字以设备或协议名开头。其余提示改代码清掉。
+- 新作业 `Backend analysis` 并行跑 `staticcheck` 与 `govulncheck`，版本写死，用 `go run <模块>@<版本>`。单独成作业，不拉长 `Backend`。
+- `backend/staticcheck.conf` 关掉 ST1000、ST1003、ST1005、ST1016、ST1020、ST1021、ST1022，理由写在文件里。其余 28 条提示改代码清掉。
 - `Configuration checks` 作业加 `bash scripts/playback-e2e-isolation.test.sh`。
 
 `govulncheck` 依赖在线漏洞库，新公布的漏洞会让无关的改动也失败。这是想要的效果：发现后升级依赖。
+
+## 五、后续候选
+
+核对写表归属时看到、本轮不改的：
+
+- `releases`、`release_groups`、`tracks`、`artists` 按列分属扫描写入与治理，现在只能登记成一方负责、另一方例外。
+- `library_directory_states` 归 `library`，删除它的函数却在 `catalog/ingest`。
+- `curation` 与 `catalog/governance` 在 `operations.Run` 之后直接补写 `operations`，可以由 `operations` 提供函数。
+- 三处拼表名的写法跨了归属：`curation` 的全库重做清扫清空治理的四张表，`tagwriteback` 更新三张分析结果表，认领的两个函数移动整理的四张表。

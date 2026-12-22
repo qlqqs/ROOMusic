@@ -1,6 +1,10 @@
-# 后端用例处理表
+# 用例处理表
 
-每个删掉或改写的用例对应 `design.md` 的一块，写明理由。路径省略 `backend/internal/`；块 7 是收尾。
+每个删掉或改写的用例都写明理由。
+
+## 后端
+
+按 `design.md` 的块列出，路径省略 `backend/internal/`；块 7 是收尾。
 
 | 块 | 测试 | 文件 | 处理 | 原因 |
 |---|---|---|---|---|
@@ -75,3 +79,21 @@
 | 7 | TestPostgreSQLCurationToolsPending | app/curation_model_tools_integration_test.go | 改 | submit_judge 已删：移到“不得在注册表中”名单，可见范围只核对 shelve_pending_item |
 | 7 | TestPostgreSQLCurationModelMergeReleases | app/curation_release_merge_model_integration_test.go | 改 | 精确工具名单去掉已删的 submit_judge |
 | 7 | TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict | curation/program/match_selection_integration_test.go | 改 | checkHintCandidate 改名 checkGroupCandidate，JudgeGroup{} 改为 ""，断言不变 |
+
+## 前端
+
+路径省略 `frontend/src/`。
+
+| 测试 | 处理 | 原因 |
+|---|---|---|
+| features/library/components/scan-progress.test.tsx | 移到 features/library/scan-progress.test.ts，直接测换算函数 | 只测已删的 `ScanProgress` 组件；可见进度与读屏语义由 app/scan-feedback.test.tsx、shared/ui/meter.test.tsx 覆盖 |
+| features/governance/diagnostic-kinds.test.ts | 改 | 改用现行的 `diagnosticKindLabel(kind) !== kind` 判断每种诊断都有名称 |
+| features/curation/curation.test.ts | 删 `queueText` 用例与 `conflictReasonText` 断言 | 两个函数只服务于已删的队列说明和冲突页 |
+| features/governance/claim-text.test.ts | 删 `holdsText` 一组 | 函数已删 |
+| features/catalog/format.test.ts | 删署名一组 | 测已删的署名拼接函数，现行署名由 artist-summary 的用例覆盖 |
+| features/governance/labels.test.ts | 删可信度与归组方式 | 两张名称表随冲突页删除 |
+| features/steward/reduce.test.ts | 删两条只测 `summarizeSteps` 的；其余用例的 `executed` 断言保留 | 函数已删 |
+| features/curation/components/correction-entry.tsx 的失效显示 | 没有用例 | 页面只请求仍生效的修正，这段显示走不到 |
+| test/api-contract.test.ts | 改 | 冲突、未匹配、分类、插件识别、候选等 12 个样本移进 `unconsumedContracts`（后端接口仍在，页面不再读取）；`candidate-accept`、`candidate-decline` 改用 `decodeIdentityDecision`；删两条只测冲突页解码的用例 |
+| test/ 下的测试替身 | 改 | 去掉冲突、未匹配、分类、例外四类数据和对应路由；`seedMatches` 直接写 `curation.matchResults` |
+| e2e/artist-web-search.spec.ts | 改 | 不再用已删的 `seedException`，断言不变 |
