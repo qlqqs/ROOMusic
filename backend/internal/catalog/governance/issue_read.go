@@ -112,13 +112,16 @@ func issuePluginSQL(nameParam string) string {
  'source_name',coalesce((SELECT manifest->>'name' FROM source_plugins WHERE 'plugin:'||id=a.basis->>'source'), ` + nameParam + `::text))`
 }
 
+// fieldIssueKindsSQL 是字段问题的种类条件，列表计数、筛选与详情共用。
+const fieldIssueKindsSQL = `kind IN ('uncertain','model_rejected','model_unverified','plugin_unverified')`
+
 // issueCountsCTE 为每个可见版本按状态、类别和字段种类统计条目，列表、总数与筛选项数字都从它读。
 const issueCountsCTE = `visible AS (` + catalog.VisibleReleaseIDsSQL + `), ` + visibleIssueCountsCTE
 
 const visibleIssueCountsCTE = `issue_counts AS (
 		SELECT releases.id,NOT state.ready AS processing, max(a.detected_at) FILTER (WHERE NOT a.reviewed) AS open_at,
         count(*) FILTER (WHERE a.kind IS NOT NULL AND NOT a.reviewed) AS open_all,
-        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified') AND NOT a.reviewed) AS open_fields,
+        count(*) FILTER (WHERE a.` + fieldIssueKindsSQL + ` AND NOT a.reviewed) AS open_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND NOT a.reviewed) AS open_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND NOT a.reviewed) AS open_model_rejected,
         count(*) FILTER (WHERE a.kind='model_unverified' AND NOT a.reviewed) AS open_model_unverified,
@@ -130,7 +133,7 @@ const visibleIssueCountsCTE = `issue_counts AS (
         count(*) FILTER (WHERE a.kind='grouping' AND NOT a.reviewed) AS open_grouping,
         count(*) FILTER (WHERE a.kind='missing' AND NOT a.reviewed) AS open_missing,
         count(*) FILTER (WHERE a.kind IS NOT NULL AND a.reviewed) AS reviewed_all,
-        count(*) FILTER (WHERE a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified') AND a.reviewed) AS reviewed_fields,
+        count(*) FILTER (WHERE a.` + fieldIssueKindsSQL + ` AND a.reviewed) AS reviewed_fields,
         count(*) FILTER (WHERE a.kind='uncertain' AND a.reviewed) AS reviewed_uncertain,
         count(*) FILTER (WHERE a.kind='model_rejected' AND a.reviewed) AS reviewed_model_rejected,
         count(*) FILTER (WHERE a.kind='model_unverified' AND a.reviewed) AS reviewed_model_unverified,
@@ -236,7 +239,7 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
            'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL("$5")+`) ELSE '{}'::jsonb END
            ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
            WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
-           ($4='fields' AND a.kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified'))
+           ($4='fields' AND a.`+fieldIssueKindsSQL+`)
            OR ($4='missing_tracks' AND a.kind='missing'))) AS issues,
             issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified, issue_counts.open_plugin_unverified,
 			issue_counts.open_unidentified, issue_counts.open_artwork_unselected, issue_counts.open_artwork_missing, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
@@ -530,7 +533,7 @@ func (s *Store) loadFieldIssues(ctx context.Context, result *ReleaseIssues, revi
  CASE WHEN kind='plugin_unverified' THEN `+issuePluginSQL("$2")+` END
      FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
      LEFT JOIN media m ON m.id=t.medium_id
-     WHERE a.release_id=$1 AND kind IN ('uncertain','model_external_mismatch','model_rejected','model_unverified','plugin_unverified')
+     WHERE a.release_id=$1 AND `+fieldIssueKindsSQL+`
      ORDER BY track_id NULLS FIRST,field,kind`, result.ReleaseID, removedPluginName.In(i18n.FromContext(ctx)))
 	if err != nil {
 		return fmt.Errorf("%w: load field issues: %w", catalog.ErrQuery, err)
