@@ -70,7 +70,7 @@ func TestSampleRateSettingsInput(t *testing.T) {
 			{"默认", `{"sample_rate":{"strategy":"none","custom_rate":null,"filter":"linear_precise"}}`, true},
 			{"完整对象", `{"sample_rate":{"strategy":"custom","custom_rate":96e3,"filter":"minimum_smooth"}}`, true},
 			{"省略键", `{"quality":"lossless"}`, true},
-			{"保留策略", `{"sample_rate":{"strategy":"dsd","custom_rate":null,"filter":"linear_precise"}}`, true},
+			{"已移除的 dsd 策略", `{"sample_rate":{"strategy":"dsd","custom_rate":null,"filter":"linear_precise"}}`, false},
 			{"未知设置键", `{"future_setting":{}}`, false},
 			{"对象空值", `{"sample_rate":null}`, false},
 			{"不完整对象", `{"sample_rate":{"strategy":"none","filter":"linear_precise"}}`, false},

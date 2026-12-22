@@ -8,6 +8,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -59,10 +60,17 @@ func withDatabase(ctx context.Context, logger *slog.Logger, run func(context.Con
 	return code
 }
 
+// processLogger 建应用日志器并设为进程默认：用 slog 默认日志器和标准库 log 的代码（含 http.Server 的错误日志）也要进系统日志。
+func processLogger(ring *diagnostics.LogRing, out io.Writer) *slog.Logger {
+	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(ring.Output(out), nil), ring))
+	slog.SetDefault(logger)
+	return logger
+}
+
 func runServer() int {
 	startedAt := time.Now()
 	diagnosticLogs := diagnostics.NewLogRing()
-	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(diagnosticLogs.Output(os.Stdout), nil), diagnosticLogs))
+	logger := processLogger(diagnosticLogs, os.Stdout)
 	build := buildinfo.Current()
 	version := build.Version
 	if version == "" {

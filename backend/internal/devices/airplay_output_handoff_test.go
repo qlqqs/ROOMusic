@@ -206,7 +206,8 @@ type handoffFixture struct {
 	open      func() zones.Zone
 }
 
-func newHandoffFixture(t *testing.T, grouped bool, beforeLeader func(fallbackRequest)) *handoffFixture {
+// beforeMember 可选，只作用于组成员的接收端。
+func newHandoffFixture(t *testing.T, grouped bool, beforeLeader func(fallbackRequest), beforeMember ...func(fallbackRequest)) *handoffFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
@@ -274,7 +275,12 @@ func newHandoffFixture(t *testing.T, grouped bool, beforeLeader func(fallbackReq
 	})
 	receivers := []*fallbackReceiver{mainReceiver}
 	if grouped {
-		receivers = append(receivers, newFallbackReceiver(t, onControl))
+		receivers = append(receivers, newFallbackReceiver(t, func(req fallbackRequest) {
+			onControl(req)
+			for _, hook := range beforeMember {
+				hook(req)
+			}
+		}))
 	}
 	device := Device{Kind: "airplay", UDN: lead.UDN, Capabilities: Capabilities{AirPlay: &airplay.Info{AirPlayAddress: mainReceiver.address}}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

@@ -40,6 +40,7 @@ func SourceOf(remoteAddr string) string {
 // LoginThrottle 拥有单实例内的有界限速状态；时钟由装配方注入，没有后台协程。
 // 只有核对失败才计数：同一组合同时核对的数量不超过剩余失败额度，超出的请求排队等待，
 // 因此锁定前能尝试的猜测数以阈值为上界，合法的并发请求也不会被当成失败。
+// 同一来源换着用户名并发也一样：核对中的请求占来源名额，名额用完时排队。
 type LoginThrottle struct {
 	mu        sync.Mutex
 	now       func() time.Time
@@ -67,6 +68,8 @@ type sourceState struct {
 	failures    []time.Time
 	pausedUntil time.Time
 	lastFailure time.Time
+	inflight    int
+	released    chan struct{} // 有核对结束时关闭并换新，唤醒排队的请求。
 }
 
 // ThrottledError 表示尚需等待；Started 仅在来源暂停刚开始的那次拒绝时为真。
@@ -83,6 +86,7 @@ type Attempt struct {
 	throttle  *LoginThrottle
 	key       accountKey
 	account   *accountState
+	source    *sourceState // 改密码不计入来源，为 nil。
 	failures  int
 	lockedFor time.Duration
 	done      bool
@@ -146,6 +150,22 @@ func (t *LoginThrottle) tryBegin(key accountKey, fingerprint [8]byte) (*Attempt,
 	if state != nil && now.Before(state.lockedUntil) {
 		return nil, nil, &ThrottledError{Scope: "account", RetryAfter: state.lockedUntil.Sub(now)}
 	}
+	var src *sourceState
+	if !key.password {
+		src = t.sources[key.source]
+		if src == nil {
+			t.makeSourceRoom(now)
+			src = &sourceState{failures: make([]time.Time, 0, sourceLimit)}
+			t.sources[key.source] = src
+		}
+		// 窗口内的失败和核对中的请求一起占名额，核对结果出来前不会超出来源额度。
+		if src.inflight >= sourceLimit-len(src.failures) {
+			if src.released == nil {
+				src.released = make(chan struct{})
+			}
+			return nil, src.released, nil
+		}
+	}
 	if state == nil {
 		t.makeAccountRoom(now)
 		state = &accountState{fingerprint: fingerprint}
@@ -158,7 +178,10 @@ func (t *LoginThrottle) tryBegin(key accountKey, fingerprint [8]byte) (*Attempt,
 		return nil, state.released, nil
 	}
 	state.inflight++
-	return &Attempt{throttle: t, key: key, account: state}, nil, nil
+	if src != nil {
+		src.inflight++
+	}
+	return &Attempt{throttle: t, key: key, account: state, source: src}, nil, nil
 }
 
 // checkSource 不占额度，在查用户之前挡住已暂停或已耗尽额度的来源。
@@ -251,13 +274,26 @@ func (a *Attempt) finish(record func(*LoginThrottle, *accountState, time.Time)) 
 	a.done = true
 	state := a.account
 	state.inflight--
-	record(t, state, t.now())
+	now := t.now()
+	if src := a.source; src != nil {
+		src.inflight--
+	}
+	record(t, state, now)
 	if state.released != nil {
 		close(state.released)
 		state.released = nil
 	}
 	if state.inflight == 0 && state.failures == 0 && t.accounts[a.key] == state {
 		delete(t.accounts, a.key)
+	}
+	if src := a.source; src != nil {
+		if src.released != nil {
+			close(src.released)
+			src.released = nil
+		}
+		if src.inflight == 0 && len(src.failures) == 0 && !now.Before(src.pausedUntil) && t.sources[a.key.source] == src {
+			delete(t.sources, a.key.source)
+		}
 	}
 }
 
@@ -275,7 +311,7 @@ func (t *LoginThrottle) sweep(now time.Time) {
 	}
 	for source, state := range t.sources {
 		state.prune(now)
-		if len(state.failures) == 0 && !now.Before(state.pausedUntil) {
+		if state.inflight == 0 && len(state.failures) == 0 && !now.Before(state.pausedUntil) {
 			delete(t.sources, source)
 		}
 	}
@@ -311,14 +347,17 @@ func (t *LoginThrottle) makeSourceRoom(now time.Time) {
 	if len(t.sources) < maxSources {
 		return
 	}
-	var oldest string
+	// 与账号相同：只淘汰没有核对在进行的来源，全部在核对时允许短暂超出上限。
+	var oldest *string
 	var oldestTime time.Time
 	for source, state := range t.sources {
-		if oldestTime.IsZero() || state.lastFailure.Before(oldestTime) {
-			oldest, oldestTime = source, state.lastFailure
+		if state.inflight == 0 && (oldest == nil || state.lastFailure.Before(oldestTime)) {
+			oldest, oldestTime = &source, state.lastFailure
 		}
 	}
-	delete(t.sources, oldest)
+	if oldest != nil {
+		delete(t.sources, *oldest)
+	}
 }
 
 func RetryAfterSeconds(wait time.Duration) int64 {

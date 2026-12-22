@@ -360,6 +360,12 @@ func dialEvent(ctx context.Context, address string) (*rtsp.Client, error) {
 
 var errAudioFormat = errors.New("AirPlay 接收端不支持所选实时 ALAC 格式")
 
+// Rejected 判断接收端是否明确回复不执行请求。454 是会话丢失、401 是配对失效，仍按中断处理；断线、超时不算。
+func Rejected(err error) bool {
+	var status *rtsp.StatusError
+	return errors.As(err, &status) && status.Code != 454 && status.Code != 401
+}
+
 func statusIs(err error, codes ...int) bool {
 	var status *rtsp.StatusError
 	return errors.As(err, &status) && slices.Contains(codes, status.Code)
