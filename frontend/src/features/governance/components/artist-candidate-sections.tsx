@@ -44,8 +44,6 @@ function ExternalId({ source, id }: { source: string; id: string }) {
 
 export type SameExternalHandled = { kind: "ignored"; operationId: string } | { kind: "restored" } | { kind: "merged" } | { kind: "other" };
 
-export const sameExternalKey = (item: SameExternalCandidateDTO) => `${item.same_external.external_id}:${item.same_external.artists.map((artist) => artist.id).join(":")}`;
-
 export function SameExternalItem({
   item,
   busy,

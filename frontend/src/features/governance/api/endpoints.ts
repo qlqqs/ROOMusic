@@ -4,7 +4,6 @@ import type { MediaLang } from "../../../shared/api/media-text";
 import type { ReleaseDescriptionDTO } from "../../catalog/api/decoders";
 import {
   decodeCorrectionRetry,
-  decodeArtistCandidatePage,
   decodeIdentityDecision,
   decodeVerificationDecision,
   decodeArtistIgnoreResult,
@@ -36,8 +35,6 @@ import {
   decodeReleaseDescriptionByLang,
   decodeReleaseDescriptionResult,
   decodeRevertResult,
-  type ArtistCandidateKind,
-  type ArtistCandidatePageDTO,
   type BatchRevertDTO,
   type OperationGroupPageDTO,
   type ArtistIgnoreResultDTO,
@@ -405,17 +402,6 @@ export function ignoreArtistCandidate(
     },
     decodeArtistIgnoreResult,
   );
-}
-
-/**
- * “重复艺人”的候选，一页（管理员）。待处理的按证据数降序；ignored 为 true 时是已忽略的，最近忽略的在前。
- * 艺人数据还在整理时返回 503 artist_catalog_preparing。
- */
-export function fetchArtistCandidates(params: { page: number; pageSize: number; ignored: boolean; kind?: ArtistCandidateKind | undefined; signal?: AbortSignal | undefined }): Promise<ApiResponse<ArtistCandidatePageDTO>> {
-  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
-  if (params.kind !== undefined && params.kind !== "name") query.set("kind", params.kind);
-  if (params.ignored) query.set("ignored", "true");
-  return apiRequest({ method: "GET", path: `/api/v1/artist-candidates?${query}`, signal: params.signal }, decodeArtistCandidatePage);
 }
 
 /** 一个曲目字段的修改：set 写人工修正，clear 去掉人工修正（显示回到自动补全的值或扫描值）。两个字段都不能留空。 */

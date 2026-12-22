@@ -5,7 +5,6 @@ import { decodeCurationSources } from "../src/features/curation/api/decoders";
 import { sampleBody } from "../src/test/api-samples";
 import { artistImage } from "../src/test/artist-media-data";
 import { artistWebSearchOf } from "../src/test/artist-web-search-data";
-import { seedException } from "../src/test/curation-data";
 import type { ApiMock } from "./support/api-mock";
 import { seedArtistMedia } from "./support/artist-media-seed";
 import { expectNoHorizontalOverflow } from "./support/checks";
@@ -80,15 +79,6 @@ for (const width of [390, 1440]) {
     const first = pending.candidates[0];
     if (first === undefined) throw new Error("缺少网络搜索候选样本");
     const candidate = { ...first, name: "青岚室内乐团候选" };
-    const exception = seedException(mock.curation, {
-      id: candidate.exception_id,
-      artist: { id: detail.artist.id, name: detail.artist.name },
-      release: null,
-      kind: "artist_identity",
-      tool: "resolve_artist_identity",
-      input: { artist_id: detail.artist.id, external_id: candidate.external_id, source: candidate.source },
-      preview: { changes: [{ field: "external_link", before: null, after: candidate.external_id }] },
-    });
     let status: ArtistWebSearchDTO = artistWebSearchOf({ configured: true, can_start: true });
     await page.route(`**${statusPath}`, (route) => {
       if (route.request().method() === "POST") {
@@ -108,7 +98,7 @@ for (const width of [390, 1440]) {
       detail.revision += 1;
       detail.image = artistImage;
       detail.artist.image = artistImage.resource;
-      await route.fulfill({ json: { exception: { ...exception, status: "accepted" }, operation_ids: [] } });
+      await route.fulfill({ json: { operation_ids: [] } });
     });
 
     await page.goto(url);

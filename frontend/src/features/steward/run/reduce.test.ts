@@ -12,7 +12,6 @@ import {
   NATIVE_SEARCH,
   runBaseSequenceOf,
   runSegmentsOf,
-  summarizeSteps,
   sumUsage,
   turnElapsedMs,
   turnsFromMessages,
@@ -201,17 +200,7 @@ describe("已落库消息还原成回合", () => {
 });
 
 describe("过程摘要", () => {
-  const item = (durationMs: number | null, executed = durationMs !== null) => ({ callId: "a", name: "x", input: {}, status: "succeeded" as const, output: null, errorCode: null, durationMs, executed, textsBefore: 0 });
-
-  it("只统计实际执行过的条目", () => {
-    expect(summarizeSteps([item(20_000), item(null), item(1_400)])).toEqual({ count: 2 });
-  });
-
-  it("流式收到的条目都执行过，还没有耗时也算次数", () => {
-    expect(summarizeSteps([item(null, true), item(null, true)])).toEqual({ count: 2 });
-  });
-
-  it("落库的未执行调用（token_limit）没有耗时，不算“查了”", () => {
+  it("落库的未执行调用（token_limit）没有耗时，不算执行过", () => {
     const turns = turnsFromMessages([
       message("user", [{ type: "text", text: "问" }]),
       message(
@@ -221,7 +210,6 @@ describe("过程摘要", () => {
       ),
     ]);
     expect(turns[0]?.items.map((entry) => entry.executed)).toEqual([true, false]);
-    expect(summarizeSteps(turns[0]?.items ?? [])).toEqual({ count: 1 });
   });
 
   it.each([

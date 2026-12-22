@@ -90,7 +90,7 @@ it.each(["issues", "matches", "claims", "artist-candidates"])("旧页面 %s 已�
 it("打开已移出当前列表的发行仍能读取详情", async () => {
   const { matches, curation } = setupInbox();
   if (matches === null) throw new Error("缺少外部匹配夹具");
-  curation.conflicts = [];
+  curation.matchResults.clear();
   renderApp({ path: inboxItemPath(`release:${matches.first.release_id}`) });
   expect(await screen.findByRole("heading", { name: "潮线以北" })).toBeTruthy();
 });

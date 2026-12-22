@@ -1,8 +1,6 @@
 import { type CorrectableField, correctionFieldLabels, displayValue, sourceName, trackFieldLabels } from "../governance";
-import { formatCount } from "../../shared/lib/number";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
-  ConflictCategory,
   CorrectionEntryDTO,
   CorrectionField,
   CorrectionSourceDTO,
@@ -10,7 +8,6 @@ import type {
   CurationSourceDTO,
   MatchResultStatus,
   ModelPauseKind,
-  ModelState,
   ModelUnavailableReason,
   ProgramState,
   SourceCapability,
@@ -40,65 +37,6 @@ export const queueNames: Record<CurationQueueDTO["id"], string> = {
   get plugin_release() { return messagesFor(curationMessages).queuePluginRelease; },
   get album_description() { return messagesFor(curationMessages).queueAlbumDescription; },
 };
-
-const queuePauseText: Record<NonNullable<CurationQueueDTO["pause_reason"]>, string> = {
-  get disabled() { return messagesFor(curationMessages).pauseDisabled; },
-  get paused() { return messagesFor(curationMessages).pausePaused; },
-  get waiting_for_scan() { return messagesFor(curationMessages).pauseWaitingForScan; },
-  get waiting_for_stability() { return messagesFor(curationMessages).pauseWaitingForStability; },
-  get waiting_for_fingerprint() { return messagesFor(curationMessages).pauseWaitingForFingerprint; },
-  get source_disabled() { return messagesFor(curationMessages).pauseSourceDisabled; },
-  get rate_limited() { return messagesFor(curationMessages).pauseRateLimited; },
-  get source_unavailable() { return messagesFor(curationMessages).pauseSourceUnavailable; },
-  get invalid_response() { return messagesFor(curationMessages).pauseInvalidResponse; },
-  get invalid_query() { return messagesFor(curationMessages).pauseInvalidQuery; },
-  get fingerprint_failed() { return messagesFor(curationMessages).pauseFingerprintFailed; },
-};
-
-/** 专辑专属错误：等的是这一张的重试，不是整个来源恢复。 */
-const albumRetryReasons = new Set<NonNullable<CurationQueueDTO["pause_reason"]>>(["invalid_response", "invalid_query", "fingerprint_failed"]);
-
-/** 预计时间：不到一分钟写“不到 1 分钟”，一小时内按分钟，再长按小时（保留一位小数）。 */
-export function etaText(seconds: number): string {
-  const m = messagesFor(curationMessages);
-  if (seconds < 60) return m.etaUnderMinute;
-  if (seconds < 3600) return m.etaMinutes(Math.round(seconds / 60));
-  const hours = seconds / 3600;
-  return m.etaHours(hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : formatCount(Math.round(hours)));
-}
-
-/**
- * 一条队列的一句话：暂停时写原因（来源限流或连不上时带来源与恢复时刻）；排空写“已完成”；
- * 否则写剩余、实测速度（每分钟多少项）与预计时间，没有速度样本时只写剩余。
- */
-export function queueText(queue: CurationQueueDTO, formatTime: (iso: string) => string): string {
-  const m = messagesFor(curationMessages);
-  if (queue.inactive_reason !== undefined) {
-    if (queue.inactive_reason === "key_missing") {
-      const name = queue.missing_key === "application" ? m.appKey : queue.missing_key === "user" ? m.userKey : m.key;
-      return m.offMissing(name);
-    }
-    if (queue.inactive_reason === "source_disabled") return m.offSourceSwitch;
-    return m.offReason(sourceInactiveText(queue.inactive_reason) ?? m.curationOff);
-  }
-  if (queue.pause_reason !== null) {
-    const reason = queuePauseText[queue.pause_reason];
-    const albumRetry = albumRetryReasons.has(queue.pause_reason);
-    // 本机算声纹失败时来源是内部的 local_fingerprint，不写出来。
-    const source = queue.source === null || queue.pause_reason === "fingerprint_failed" ? "" : `${sourceName(queue.source)} `;
-    const until = queue.retry_at === null ? "" : albumRetry ? m.retryAlbumAt(formatTime(queue.retry_at)) : m.resumeAt(formatTime(queue.retry_at));
-    const left = queue.remaining > 0 ? m.remainingSuffix(queue.remaining) : "";
-    return `${source}${reason}${until}${left}`;
-  }
-  if (queue.remaining === 0) return m.done;
-  const parts = [m.remaining(queue.remaining)];
-  if (queue.completed_items_per_second !== null) {
-    const perMinute = queue.completed_items_per_second * 60;
-    parts.push(m.perMinute(perMinute >= 10 ? formatCount(Math.round(perMinute)) : perMinute.toFixed(1).replace(/\.0$/, "")));
-  }
-  if (queue.eta_seconds !== null) parts.push(etaText(queue.eta_seconds));
-  return parts.join(" · ");
-}
 
 const capabilityText: Record<SourceCapability, string> = {
   get release_lookup() { return messagesFor(curationMessages).capabilityReleaseLookup; },
@@ -259,18 +197,6 @@ export function suppressionValueText(item: SuppressionDTO): string {
 
 // ---- 模型判断（M7 D）----
 
-/** 模型层状态的一句话。 */
-export const modelStateText: Record<ModelState, string> = {
-  get idle() { return messagesFor(curationMessages).modelIdle; },
-  get running() { return messagesFor(curationMessages).modelRunning; },
-  get waiting_review() { return messagesFor(curationMessages).modelWaitingReview; },
-  get paused() { return messagesFor(curationMessages).modelPaused; },
-  get disabled() { return messagesFor(curationMessages).modelDisabled; },
-  get waiting_for_scan() { return messagesFor(curationMessages).modelWaitingForScan; },
-  get limit_reached() { return messagesFor(curationMessages).modelLimitReached; },
-  get unavailable() { return messagesFor(curationMessages).modelUnavailable; },
-};
-
 /** 模型层不可用的原因；mine 表示当前管理员就是启用者（原因说的是他自己的设置）。 */
 export function modelUnavailableText(reason: ModelUnavailableReason, mine: boolean): string {
   const m = messagesFor(curationMessages);
@@ -352,9 +278,6 @@ export const matchMethodText: Record<string, string> = {
   get file_id() { return messagesFor(curationMessages).methodFileId; },
 };
 
-/** 未匹配专辑的声纹一步：没走到、用不了、用过（后端结论的原始值）。 */
-export const fingerprintStepText: Record<string, string> = { get not_reached() { return messagesFor(curationMessages).fpStepNotReached; }, get unavailable() { return messagesFor(curationMessages).fpStepUnavailable; }, get used() { return messagesFor(curationMessages).fpStepUsed; } };
-
 // 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {
   get track_count() { return messagesFor(curationMessages).conflictTrackCount; },
@@ -398,30 +321,6 @@ const matchConflictTexts: Record<string, string> = {
 export function matchConflictText(code: string): string {
   const m = messagesFor(curationMessages);
   return matchConflictTexts[code] ?? m.otherDifference;
-}
-
-/** 冲突类别（外部匹配页的筛选）：短名放在悬停提示与读屏名里，图标由组件给。 */
-export const conflictCategoryLabels: Readonly<Record<ConflictCategory, string>> = {
-  get structure() { return messagesFor(curationMessages).categoryStructure; },
-  get duration() { return messagesFor(curationMessages).categoryDuration; },
-  get text() { return messagesFor(curationMessages).categoryText; },
-  get identifier() { return messagesFor(curationMessages).categoryIdentifier; },
-  get grouping() { return messagesFor(curationMessages).categoryGrouping; },
-  get other() { return messagesFor(curationMessages).categoryOther; },
-};
-
-const conflictReasonTexts: Record<string, string> = {
-  get ambiguous_editions() { return messagesFor(curationMessages).reasonAmbiguousEditions; },
-  get different_release_groups() { return messagesFor(curationMessages).reasonDifferentReleaseGroups; },
-};
-
-/** 有冲突的原因：已知的写成一句，其余按冲突代码写“冲突在哪”。 */
-export function conflictReasonText(reason: string, conflicts: readonly string[]): string {
-  const m = messagesFor(curationMessages);
-  const known = conflictReasonTexts[reason];
-  if (known !== undefined) return known;
-  if (conflicts.length > 0) return m.conflictList([...new Set(conflicts.map(matchConflictText))]);
-  return m.differsFromLocal;
 }
 
 export function shelvedReasonText(code: string, detail: string): string {
@@ -500,12 +399,5 @@ export function correctionSourceText(source: CorrectionSourceDTO): string {
   }
   const { path, where, quote } = correctionSourceParts(source);
   return m.fileSource(path, where, quote);
-}
-
-/** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */
-export function correctionPauseText(rate: number | null): string {
-  const m = messagesFor(curationMessages);
-  const share = rate === null ? "" : m.because(`${Math.round(rate * 100)}%`);
-  return m.correctionPaused(share);
 }
 

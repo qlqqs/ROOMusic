@@ -397,13 +397,6 @@ const releaseArtworkResultDecoder = d.object({
   manual_ref: d.nullable(d.string({ min: 1, max: 200 })),
   artwork: d.nullable(d.object({ resource_id: d.string({ min: 1, max: 200 }), mime: d.string({ min: 1, max: 100 }), width: d.integer({ min: 1 }), height: d.integer({ min: 1 }) })),
 });
-// 外部来源正封面的预览（只读，管家用）：原图尺寸与缩小后的图片。
-const externalCoverDecoder = d.object({
-  width: d.integer({ min: 1 }),
-  height: d.integer({ min: 1 }),
-  mime: d.string({ min: 1, max: 100 }),
-  preview: d.string({ min: 1, max: Number.MAX_SAFE_INTEGER }),
-});
 
 // 操作记录（管理员）。type 是记录自己的类型，不认识的写成 other；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
 // 目标是发行的记录给 release、album 为 null，目标是专辑的记录反过来；目标已不存在时对应的一项也是 null；
@@ -1181,8 +1174,6 @@ const identityCandidateDecoder = d.object({
   identity: (raw: unknown, path: string) =>
     d.object({ kind: d.string({ max: 64 }) })(raw, path).kind === "resolve_artist_identity" ? webIdentityDecoder(raw, path) : verifyIdentityDecoder(raw, path),
 });
-export const ARTIST_CANDIDATE_KINDS = ["name", "same_external", "identity"] as const;
-export type ArtistCandidateKind = (typeof ARTIST_CANDIDATE_KINDS)[number];
 // 三类同一个接口，按行的 kind 选解码器；名字候选的旧样本没有 kind。
 export const candidateRowDecoder = (raw: unknown, path: string) => {
   const kind = d.object({ kind: d.optional(d.string({ max: 64 })) })(raw, path).kind;
@@ -1197,7 +1188,7 @@ const artistCandidatePageDecoder = d.object({
     page_size: d.integer({ min: 1, max: MAX_CANDIDATE_PAGE_ITEMS }),
     total: d.integer({ min: 0 }),
   }),
-  // 三类的待处理数，标签栏用。
+  // 三类的待处理数。
   summary: d.object({ name: d.integer({ min: 0 }), same_external: d.integer({ min: 0 }), identity: d.integer({ min: 0 }) }),
 });
 
@@ -1250,7 +1241,6 @@ export type SameExternalCandidateDTO = d.Infer<typeof sameExternalCandidateDecod
 export type IdentityCandidateDTO = d.Infer<typeof identityCandidateDecoder>;
 export type WebIdentityDTO = d.Infer<typeof webIdentityDecoder>;
 export type VerifyIdentityDTO = d.Infer<typeof verifyIdentityDecoder>;
-export type ArtistCandidatePageDTO = d.Infer<typeof artistCandidatePageDecoder>;
 
 export const decodeCorrectionState = d.defineDecoder(correctionStateDecoder);
 export const decodeTrackCorrectionState = d.defineDecoder(trackCorrectionStateDecoder);
@@ -1266,7 +1256,6 @@ export const decodeReleaseArtworkResult = d.defineDecoder(releaseArtworkResultDe
 export const decodeReleaseDescriptionResult = d.defineDecoder(releaseDescriptionResultDecoder);
 // 管理员按语言读的版本介绍（编辑时切换语言用）：只取这种语言，没有时为 null。
 export const decodeReleaseDescriptionByLang = d.defineDecoder(d.object({ description: d.nullable(releaseDescriptionDecoder) }));
-export const decodeExternalCover = d.defineDecoder(externalCoverDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
 export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);
 export const decodeBatchRevert = d.defineDecoder(batchRevertDecoder);
@@ -1292,7 +1281,6 @@ export type GroupDefaultResultDTO = d.Infer<typeof groupDefaultResultDecoder>;
 export type IssueReviewResultDTO = d.Infer<typeof issueReviewResultDecoder>;
 export type IssueCountsDTO = d.Infer<typeof issueCountsDecoder>;
 export type IssueListItemDTO = d.Infer<typeof issueListItemDecoder>;
-export type IssuePageDTO = d.Infer<typeof issuePageDecoder>;
 export type IssueReviewDTO = d.Infer<typeof issueReviewDecoder>;
 export type FieldIssueDTO = d.Infer<typeof fieldIssueDecoder>;
 export type GroupingIssueDTO = d.Infer<typeof groupingIssueDecoder>;
@@ -1300,7 +1288,6 @@ export type MissingTrackDTO = d.Infer<typeof missingTrackDecoder>;
 export type MissingTracksIssueDTO = d.Infer<typeof missingTracksIssueDecoder>;
 /** POST /admin/curation/releases/{id}/correction：放回修正队列的目录数。 */
 export const decodeCorrectionRetry = d.defineDecoder(d.object({ count: d.integer({ min: 0 }) }));
-export type UnidentifiedIssueDTO = d.Infer<typeof unidentifiedIssueDecoder>;
 export type CorrectionShelvedIssueDTO = d.Infer<typeof correctionShelvedIssueDecoder>;
 export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
 export type ReleaseAttachmentsDTO = d.Infer<typeof releaseAttachmentsDecoder>;
@@ -1317,7 +1304,6 @@ export type OperationPageDTO = d.Infer<typeof operationPageDecoder>;
 export type OperationChangesDTO = OperationChanges;
 export type RevertResultDTO = d.Infer<typeof revertResultDecoder>;
 export type ClaimEntryDTO = d.Infer<typeof claimEntryDecoder>;
-export type ClaimPageDTO = d.Infer<typeof claimPageDecoder>;
 export type ClaimDetailDTO = d.Infer<typeof claimDetailDecoder>;
 export type ClaimSuggestionDTO = d.Infer<typeof claimSuggestionDecoder>;
 export type ClaimHintsDTO = d.Infer<typeof claimHintsDecoder>;

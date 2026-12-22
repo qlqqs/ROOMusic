@@ -304,21 +304,6 @@ export const evidenceSourceLabel = labeller(
   }),
 );
 
-export const confidenceLabel = labeller(
-  defineMessages({
-    zh: {
-    high: "高",
-    medium: "中",
-    low: "低",
-    },
-    en: {
-      high: "High",
-      medium: "Medium",
-      low: "Low",
-    },
-  }),
-);
-
 /** 字段证据与归组证据里的原因码。 */
 export const reasonCodeLabel = labeller(
   defineMessages({
@@ -383,30 +368,6 @@ export const reasonCodeLabel = labeller(
       real_tag_replacement: "Rewrote an existing real tag",
       album_artist_reused_fragment: "The album title and artist use the same text",
       album_artist_track_roster: "The album artist was taken from the track artist list",
-    },
-  }),
-);
-
-/** 归组方式：整理时怎样把一批音频文件判定为同一个发行版本。 */
-export const candidateKindLabel = labeller(
-  defineMessages({
-    zh: {
-    ordinary_directory: "普通目录",
-    strict_multidisc: "多碟目录结构",
-    box_leaf: "套装里的子目录",
-    same_dir_split: "同一目录中拆分",
-    format_split: "同一目录按格式分开",
-    loose_album: "散放的专辑",
-    loose_unknown: "散放的未知文件",
-    },
-    en: {
-      ordinary_directory: "Regular folder",
-      strict_multidisc: "Multi-disc folder structure",
-      box_leaf: "Subfolder in a box set",
-      same_dir_split: "Split within one folder",
-      format_split: "Split by format within one folder",
-      loose_album: "Loose album",
-      loose_unknown: "Loose unknown files",
     },
   }),
 );

@@ -440,7 +440,6 @@ const libraryTotalsDecoder = d.object({ total: d.integer({ min: 0 }), attention:
 export const decodeLibraryTotals = d.defineDecoder(libraryTotalsDecoder);
 export type LibraryTotalsDTO = d.Infer<typeof libraryTotalsDecoder>;
 export const decodeReleaseGroupDetail = d.defineDecoder(releaseGroupDetailDecoder);
-export const decodeTrackDetail = d.defineDecoder(trackDecoder);
 export const decodeReleaseDetail = d.defineDecoder(releaseDetailDecoder);
 export const decodeReleaseComparison = d.defineDecoder(releaseComparisonDecoder);
 export const decodeReleaseEvidence = d.defineDecoder(releaseEvidenceDecoder);

@@ -422,7 +422,7 @@ describe("待处理：外部来源", () => {
     await user.click(within(candidate).getByRole("button", { name: "选这个：潮线以北" }));
     expect(await screen.findByText("已选定这个版本，字段会按它补齐。")).toBeTruthy();
     const [write] = api.requestsTo("POST", `${base}/match-selection`);
-    expect(write?.body).toEqual({ source: "musicbrainz", snapshot_id: matches.first.snapshot_id, external_id: matches.matching.external_id });
+    expect(write?.body).toEqual({ source: "musicbrainz", snapshot_id: matches.first.result.snapshot_id, external_id: matches.matching.external_id });
     expect(await within(issueList()).findByRole("link", { name: /^潮线以北.*已处理$/ })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "下一项" }));
     expect(await screen.findByRole("heading", { name: "离岸列车" })).toBeTruthy();

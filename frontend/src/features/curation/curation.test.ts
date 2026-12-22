@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, decodeCurationSettings, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { conflictReasonText, correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
 
@@ -83,24 +83,8 @@ describe("文案", () => {
     expect(matchConflictText(code)).toBe(text);
   });
 
-  it("未知的识别差异码写成“其他差异”，冲突原因按短语去重", () => {
+  it("未知的识别差异码写成“其他差异”", () => {
     expect(matchConflictText("brand_new_code")).toBe("其他差异");
-    expect(conflictReasonText("", ["request_limit", "duration_soft", "request_limit"])).toBe("冲突：查询次数已用完、时长略有出入");
-  });
-
-  it("识别队列写出专辑专属错误和重试时刻，声纹错误省略内部来源名", () => {
-    const { queues } = decodeCurationProgress(sampleBody("curation/progress-album-retry"));
-    const queue = queues.find(({ id }) => id === "release");
-    if (queue === undefined || queue.retry_at === null) throw new Error("缺少识别队列重试样本");
-    const retryAt = queue.retry_at;
-    const formatTime = (iso: string) => {
-      expect(iso).toBe(retryAt);
-      return "10:30";
-    };
-
-    expect(queueText(queue, formatTime)).toBe("MusicBrainz 返回的数据无效，约 10:30 重试此专辑 · 剩余 1");
-    expect(queueText({ ...queue, pause_reason: "invalid_query" }, formatTime)).toBe("MusicBrainz 查询条件无效，约 10:30 重试此专辑 · 剩余 1");
-    expect(queueText({ ...queue, pause_reason: "fingerprint_failed", source: "local_fingerprint" }, formatTime)).toBe("无法计算声纹，约 10:30 重试此专辑 · 剩余 1");
   });
 
   it.each([

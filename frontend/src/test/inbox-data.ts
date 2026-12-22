@@ -20,8 +20,6 @@ function releaseRows(governance: GovernanceData, curation: CurationData, open: I
   const ids = new Set([
     ...governance.issues.keys(),
     ...curation.matchResults.keys(),
-    ...curation.conflicts.map((item) => item.release_id),
-    ...curation.unmatched.map((item) => item.release_id),
     ...curation.relaxed.map((item) => item.release_id),
     ...curation.corrections.items.map((item) => item.release_id),
   ]);

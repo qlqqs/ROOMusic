@@ -1,36 +1,15 @@
 import type { ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
-import type { ConflictPageDTO, CorrectionPageDTO, MatchCandidateDTO, RelaxedMatchDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO } from "../features/curation/api/decoders";
+import type { CorrectionPageDTO, MatchCandidateDTO, RelaxedMatchDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO } from "../features/curation/api/decoders";
 import { albumGroup, releaseDetailOf, type CatalogData } from "./catalog-data";
 import { enableCuration, unmatchedResult, type CurationData } from "./curation-data";
 
 const id = (index: number) => `00000000-0000-4000-8000-00000000${String(index).padStart(4, "0")}`;
 
 export const conflictAlbumTitle = "潮线以北";
-export const conflictDirectory = "纸屿/潮线以北/单碟首版";
-export const candidateGood = "选择此候选：潮线以北 纸屿 2000 JP 10 首";
-export const candidateMismatch = "选择此候选：潮线以北 纸屿 2002 GB 12 首";
 
-function conflictOf(group: ReleaseGroupSummaryDTO, index: number, candidates: MatchCandidateDTO[]): ConflictPageDTO["items"][number] {
-  const release = group.representative;
-  return {
-    release_id: release.id,
-    group_id: group.id,
-    directory: index === 1 ? conflictDirectory : `纸屿/${release.title}`,
-    title: release.title,
-    artist: release.artist,
-    artwork: release.artwork,
-    source: "musicbrainz",
-    status: "conflict",
-    checked_at: "2026-01-05T08:00:00Z",
-    reason: index === 1 ? "track_count" : "duration_mismatch",
-    conflicts: [index === 1 ? "track_count" : "duration_mismatch"],
-    categories: [index === 1 ? "structure" : "duration"],
-    candidates,
-    snapshot_id: id(50 + index),
-    selection: null,
-    accepted_differences: [],
-    found_via_hint: false,
-  };
+/** 有冲突的 MusicBrainz 识别结论，带供挑选的候选。 */
+function conflictResult(index: number, code: string, candidates: MatchCandidateDTO[]): ReleaseMatchResultDTO {
+  return { ...unmatchedResult("musicbrainz"), status: "conflict", reason: code, conflicts: [code], candidates, snapshot_id: id(50 + index) };
 }
 
 function candidate(index: number, title: string, trackCount: number, country: string, artist = "纸屿"): MatchCandidateDTO {
@@ -65,9 +44,13 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
   const other = candidate(1, "潮线以南", 8, "JP");
   const otherEdition = candidate(3, "潮线以南", 9, "GB");
   const sameTitleOtherArtist = candidate(4, conflictAlbumTitle, 7, "JP", "盐风");
-  const first = conflictOf(local, 1, [other, otherEdition, matching, mismatch, sameTitleOtherArtist]);
-  const next = conflictOf(second, 2, [candidate(5, "离岸列车", 10, "JP")]);
-  curation.conflicts = [first, next];
+  const seedConflict = (group: ReleaseGroupSummaryDTO, result: ReleaseMatchResultDTO) => {
+    const { id: release_id, title } = group.representative;
+    curation.matchResults.set(release_id, matchResultsFixture([result], true));
+    return { release_id, title, result };
+  };
+  const first = seedConflict(local, conflictResult(1, "track_count", [other, otherEdition, matching, mismatch, sameTitleOtherArtist]));
+  const next = seedConflict(second, conflictResult(2, "duration_mismatch", [candidate(5, "离岸列车", 10, "JP")]));
   enableCuration(curation);
   curation.releases = { ...curation.releases, total: 7, processed: 7, conflict: 7 };
 
@@ -109,7 +92,7 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
   curation.corrections.items = [correctionItem(corrected, true), correctionItem(inactive, false)];
   curation.corrections.summary = { corrected_releases: 1, written_fields: 1 };
 
-  return { first, next, matching, mismatch, relaxed, corrected };
+  return { first, next, matching, corrected };
 }
 
 export const inboxPlugin = { id: "plugin:synthetic", name: "合成唱片档案", enabled: true, active: true, inactive_reason: null };
@@ -129,9 +112,8 @@ export function matchedMusicBrainz(): ReleaseMatchResultDTO {
   };
 }
 
-/** 识别结果；冲突列表的条目没有 operation_id（冲突时本来就是 null），这里补上。 */
-export function matchResultsFixture(items: (Omit<ReleaseMatchResultDTO, "operation_id"> & { operation_id?: string | null })[], recheckable = false): ReleaseMatchResultsDTO {
-  const results = items.map((item) => ({ ...item, operation_id: item.operation_id ?? null }));
+/** 一张专辑在各来源的识别结论；来源列表是 MusicBrainz 加结论里出现的插件。 */
+export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckable = false): ReleaseMatchResultsDTO {
   return {
     results, recheckable,
     sources: [

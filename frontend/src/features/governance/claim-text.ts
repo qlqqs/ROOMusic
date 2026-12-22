@@ -5,20 +5,6 @@ import { displayValue, releaseFieldLabel, reviewIssueLabel, trackFieldLabel } fr
 import { messagesFor } from "../../shared/i18n";
 import { governanceMessages } from "./messages";
 
-/** 列表行与详情里一句话说明旧版本留着什么，如“修正 3 项 · 曲目修正 2 项 · 专辑 · 默认版本 · 外部对应 1 项 · 不再提出 1 项 · 核对 1 项”；没有的类别不写。 */
-export function holdsText(holds: ClaimEntryDTO["holds"]): string {
-  const m = messagesFor(governanceMessages);
-  const parts: string[] = [];
-  if (holds.corrections.length > 0) parts.push(m.holdsCorrections(holds.corrections.length));
-  if (holds.track_corrections > 0) parts.push(m.claimTrackCorrections(holds.track_corrections));
-  if (holds.album) parts.push(m.claimAlbum);
-  if (holds.default) parts.push(m.claimDefault);
-  if (holds.links > 0) parts.push(m.claimLinks(holds.links));
-  if (holds.suppressions > 0) parts.push(m.claimSuppressions(holds.suppressions));
-  if (holds.reviews.length > 0) parts.push(m.holdsReviews(holds.reviews.length));
-  return parts.join(" · ");
-}
-
 /** 最后所在的位置：“扫描目录 / 相对目录”；相对目录为空（版本在扫描目录的根上，或目录不安全不返回）时只写扫描目录。 */
 export function locationText(location: ClaimEntryDTO["location"]): string {
   return location.directory === "" ? location.root_name : `${location.root_name} / ${location.directory}`;

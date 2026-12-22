@@ -249,11 +249,9 @@ const searchRecordShape = {
   error_code: d.optional(d.nullable(d.string())),
 };
 const searchRecordDecoder = d.object(searchRecordShape);
-export const decodeSearchRecord = d.defineDecoder(searchRecordDecoder);
 export type SearchRecordDTO = d.Infer<typeof searchRecordDecoder>;
 
 const citationDecoder = d.object({ url: d.string({ max: d.unbounded }), title: d.optional(d.string({ max: d.unbounded })) });
-export const decodeCitation = d.defineDecoder(citationDecoder);
 export type CitationDTO = d.Infer<typeof citationDecoder>;
 
 const messageDecoder = d.object({
