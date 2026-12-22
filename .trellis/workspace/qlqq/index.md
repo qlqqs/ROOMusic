@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 149
-- **Last Active**: 2026-12-21
+- **Total Sessions**: 150
+- **Last Active**: 2026-12-22
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~988 | Active |
+| `journal-3.md` | ~1011 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 150 | 2026-12-22 | 扫描整理阶段归组核对慢查询与取消不及时 | `9c2a5689`, `82a2800a` | `qlqqs/riff-legacy-text` |
 | 149 | 2026-12-21 | 12-20 代码扫描问题修复 | `ae9ecafd`, `f1ec25f1`, `5a281666`, `f0a01cf8`, `15d2caeb`, `b19f51cb`, `648682b1`, `792ce2b1`, `cb5d4c6e`, `a86cf242`, `c93bd1c2`, `3551b22a`, `074c474d`, `0a677fff`, `4b5cd7d7` | `fix/scan-20261220` |
 | 148 | 2026-12-20 | 介绍与简介按语言各存一份 | `c99dc347`, `74b948c4`, `5877b656`, `7c55e7c5`, `9f74a916` | `qlqqs/bilingual-descriptions` |
 | 147 | 2026-12-19 | 模型补全提示词与输入改进 | `b766addc` | `main` |

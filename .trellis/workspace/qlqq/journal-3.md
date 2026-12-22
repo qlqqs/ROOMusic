@@ -986,3 +986,26 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 - 下一版更新说明写升级注意：改密作废密钥与令牌、两容器大库先调锁表参数、PostgreSQL 18.7、删除旧直出接口、代理改目标重输密码与图片 16Mi 像素上限、先监听后迁移
 - Dependabot 合入 main 后生效，留意它提的 PR；PostgreSQL 镜像的 PR 要同步 scripts/pg-client-pinned.sh 等处
 - 没修的遗留项在本机 temp/scan-fix-dispatch/final-report.md
+
+
+## Session 150: 扫描整理阶段归组核对慢查询与取消不及时
+<!-- trellis-session: v=2 fp=8215328168841038 -->
+
+**Date**: 2026-12-22
+**Task**: 扫描整理阶段归组核对慢查询与取消不及时
+**Branch**: `qlqqs/riff-legacy-text`
+
+### Summary
+
+归组方案核对改为集合式比对，对齐前先更新暂存表统计；整理阶段语句在取消或停机时用 pg_cancel_backend 中断，持锁连接保持可用。PR #33 合入 main，CI 全绿，未发版未部署。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9c2a5689` | fix(scan): 归组方案核对不再随方案数变慢，整理阶段能及时取消 |
+| `82a2800a` | Merge pull request #33 from qlqqs/qlqqs/scan-grouping-align-slow |
+
+### Status
+
+[OK] **Completed**
