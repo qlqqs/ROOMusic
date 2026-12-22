@@ -6,7 +6,7 @@
 
 ## 1. 范围
 
-- 单台播放：发现、连接、FLAC 长流、暂停继续、跳转、音量、断线（§3）。多台同步编组见 §8 与[播放区协议：托管的局域网输出与编组 §11](./playback-zone-lan-contracts.md#11-编组slimproto-多台同步)。
+- 单台播放：发现、连接、FLAC 长流、暂停继续、跳转、音量、断线（§3）。多台同步编组见 §8 与[播放区协议：托管的局域网输出与编组 §11](./playback-zone-lan-contracts.md#11-编组同协议多台同步)。
 - 不做：PCM 裸流、DoP/原生 DSD 直通（DSD 来源按 [DSD 合同](./dsd-contracts.md) 转成 PCM）、设备端暂停与继续的映射（Squeezelite 没有这类上行报文）、手动添加、备用端口、Lyrion 的 CLI 与 JSON-RPC。
 
 ## 2. 签名
@@ -95,7 +95,7 @@
 
 ## 8. 编组同步
 
-来源：任务 `11-25-slimproto-sync-groups`（机制调研 `research/sync-algorithm.md`，规划 `research/group-model-plan.md`）。接口、不变式与错误见[播放区协议 §11](./playback-zone-lan-contracts.md#11-编组slimproto-多台同步)。
+来源：任务 `11-25-slimproto-sync-groups`（机制调研 `research/sync-algorithm.md`，规划 `research/group-model-plan.md`）。接口、不变式与错误见[播放区协议 §11](./playback-zone-lan-contracts.md#11-编组同协议多台同步)。
 
 ### 8.1 结构
 

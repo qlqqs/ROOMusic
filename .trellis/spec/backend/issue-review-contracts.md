@@ -54,7 +54,7 @@
 - **执行器**（`governance.IssueReviewExecutor`）：`lockVisibleRelease`（只锁发行行；不存在或不可见 `404 not_found`）→ 版本号不等 `409 revision_conflict` →
   - `review`：问题现在不存在或依据令牌不等于请求的 `basis` 是 `409 issue_changed`；这一类现在没有待处理的部分（已核对且仍有效）是 `400 no_changes`；否则写入现在的依据（覆盖过期的行）。
   - `unreview`：没有核对行 `400 no_changes`（过期的行也可以取消）；否则删除。
-  - 核实 `model_unverified` 时，依据中仍属当前范围的修正值在同一事务内解除待核实标记，刷新问题并安排识别复查。取消核实或撤销按原来依据中的值编号恢复相应资格。所属范围整轮替换后，值未变的修正值继承已核实；关注项刷新时（`catalog_refresh_attention`，迁移 0192），依据中修正值都已核实的问题的核对行改到新依据。见 curation-contracts.md 的待核实写入规则。
+  - 核实 `model_unverified` 时，依据中仍属当前范围的修正值在同一事务内解除待核实标记，刷新问题并安排识别复查。取消核实或撤销按原来依据中的值编号恢复相应资格。所属范围整轮替换后，值未变的修正值继承已核实；关注项刷新时（`catalog_refresh_attention`，迁移 0192），依据中修正值都已核实的问题的核对行改到新依据。见[模型修正层](./curation-correction-contracts.md)的待核实写入规则。
   - 发行的 `edit_revision` 加一；前后状态是 `{issue, review: {basis, operation_id} | null}`。
 - **响应**：`{release_id, issue, reviewed, revision, operation_id}`；同键同义重放返回同一份响应。
 - 与修正、归组共用发行的版本号，所以规则仍是“只能撤销最近一次修改”。取消核对是普通的新操作（预期版本是当前版本号），任何时候都能做。

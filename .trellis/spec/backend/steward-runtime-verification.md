@@ -30,7 +30,7 @@ C5 的独立测试交接（实现阶段不新增测试）：
 | `library/stewardtools/tools_integration_test.go` | 是 | 3 个扫描工具的身份、输出不含根目录名称与路径、分页 |
 | `operations/stewardtools/tools_integration_test.go` | 是 | `list_operations` 的身份、输出不含操作者与内部状态、分页 |
 | `app/steward_samples_integration_test.go` | 是 | 用真实 handler 生成并比对 `api-samples/steward/` 的 30 份样本；样本不含临时目录、密钥、会话令牌；各样本套件互不清理对方的文件 |
-| `app/routes_test.go`、`app/dependency_rules_test.go` | 否 | 16 条路由解析到登记的模式；第 1 节的依赖方向 |
+| `app/routes_test.go`、`app/dependency_rules_test.go` | 否 | 16 条路由解析到登记的模式；[第 1 节](./steward-runtime-contracts.md#1-包与依赖方向)的依赖方向 |
 
 模型端点一律用测试里的本地假服务，不调用真实模型。
 

@@ -65,7 +65,7 @@ Shutdown 关闭准入、取消全部并最多等待 10 秒；main 在 HTTP 等�
 错误做法：把前置失败当完成运行记录未读，或只比较旧高用量触发摘要。
 正确做法：以 Started 区分准入与运行，按本次回放检查剩余预算，后台旧回合触发仍区分新旧用量。
 错误示例：SSE 写失败调用 run.cancel，或只把取消函数存于原请求。正确做法：SSE 写失败仅 Subscription.Close，停止接口调用 Supervisor.Cancel。
-完整线上字段、接回游标与错误码见 4.7、第 5 节和第 10 节。
+完整线上字段、接回游标与错误码见 4.7、[第 5 节](./steward-http-contracts.md#5-sse-事件)和[第 10 节](./steward-runtime-contracts.md#10-错误码)。
 
 ## C10 步骤 2：记忆与历史摘要
 

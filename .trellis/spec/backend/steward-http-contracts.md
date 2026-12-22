@@ -71,7 +71,7 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 - 允许只保存名字而不配置端点（样本 settings-name）；完整保存见样本 settings-saved。
 - 密钥可选：没有密钥的端点可以保存、探测和对话，请求不带认证头。
 - 保存在一个事务里完成（`Store.UpdateUserSettings`）：锁住该用户的设置行 → 读当前值 → 合并 → 出站检查 → 写入；任何一步失败都不保存。
-- 出站检查：合并后的 `endpoint` 非空时，按用户身份建出站客户端并预检地址（10 秒，只解析不连接，第 8 节）。
+- 出站检查：合并后的 `endpoint` 非空时，按用户身份建出站客户端并预检地址（10 秒，只解析不连接，[第 8 节](./steward-model-protocol-contracts.md#8-出站与密钥)）。
   策略拒绝 `403 egress_denied`（样本 egress-denied-settings），解析超时 `503 provider_timeout`，解析失败 `503 provider_unreachable`。
   每次 `PUT` 都检查，只改名字的请求也一样；`endpoint` 为空时不检查。
 
@@ -102,10 +102,10 @@ ProbeResult = {provider_name?, protocol?, models: [{id, display_name?}], tool_su
 1. 合并后没有端点：`409 steward_not_configured`。
 2. 取密钥：请求给了就用它；`key: null` 或密钥因主机、端口变化被清除时不带密钥；否则用已存密钥，解不开为 `409 steward_not_configured`；
    没有已存密钥时不带认证头探测。
-3. 按用户身份建出站客户端（第 8 节）。预检加探测总时限 1 分钟，其中预检 10 秒。
+3. 按用户身份建出站客户端（[第 8 节](./steward-model-protocol-contracts.md#8-出站与密钥)）。预检加探测总时限 1 分钟，其中预检 10 秒。
 4. 预检失败时不连接，报告为 `{models: [], tool_support: "unconfirmed", failures: [{step: "endpoint", error: {kind, message}}]}`，
    `kind` 是 `egress_denied`、`timeout` 或 `unreachable`。
-5. 预检通过后执行 `provider.Probe`（第 6 节）。
+5. 预检通过后执行 `provider.Probe`（[第 6 节](./steward-model-protocol-contracts.md#6-模型协议与探测)）。
 6. 成功时保存：合并后的 `endpoint`、`model` 与密钥变更，本次的 `probe_result`、`probed_at`，`overrides` 重置为 `{}`，`protocol` 写成识别出的协议。保留 `default_mode` 原值。
    失败时什么都不保存，原设置与原探测结论保持不变。
 
@@ -142,10 +142,10 @@ ToolCall = {id, name, input, output: JSON|null, truncated, untrusted, status: "r
 | 删除 | — | 级联删除消息与工具调用；正在运行时 `409 conversation_busy`（样本 conversation-deleted） |
 | 取消 | — | 会话不存在 `404`；本进程里有这个用户这个会话的运行则取消并返回 `{cancelled: true}`，否则 `{cancelled: false}`（样本 cancel-idle） |
 
-- `tool_result.content` 是工具输出的 JSON 文本，没有来源标记；标记只在发给模型时加（第 7 节）。
+- `tool_result.content` 是工具输出的 JSON 文本，没有来源标记；标记只在发给模型时加（[第 7 节](./steward-runtime-contracts.md#7-循环)）。
 - `tool_calls[].id` 是存储标识；模型给的调用标识在 `content` 的 `tool_call.id` 与 `tool_result.call_id` 里。同一条消息的 `tool_calls` 按 `position`
   （模型给出调用的顺序，从 0 开始，不在响应里）排序，与 `content` 里 `tool_call` 块的顺序一致。
-- 运行中断后留下的工具调用是 `status: "failed"`、`error_code: "interrupted"`、`output: null`、`duration_ms: null`，后面没有对应的 `tool` 消息（第 7 节）。
+- 运行中断后留下的工具调用是 `status: "failed"`、`error_code: "interrupted"`、`output: null`、`duration_ms: null`，后面没有对应的 `tool` 消息（[第 7 节](./steward-runtime-contracts.md#7-循环)）。
 
 ### 4.5 发消息
 
@@ -160,7 +160,7 @@ ToolCall = {id, name, input, output: JSON|null, truncated, untrusted, status: "r
 | 5 | Supervisor 没有同一会话的运行，当前用户占用未满 3 个；随后数据库原子占用（`idle` → `running`） | `409 conversation_busy` / `409 steward_run_limit` |
 
 占用成功后才写响应头并开始 SSE。运行使用：会话的 `model`，为空时取当前的生效模型；当前设置的生效 `endpoint`、`protocol` 与密钥（没有密钥时不带认证头）。
-发消息与继续运行都从调用者当前设置读取 `display_name`，交给运行时构造系统提示词（第 7 节）。
+发消息与继续运行都从调用者当前设置读取 `display_name`，交给运行时构造系统提示词（[第 7 节](./steward-runtime-contracts.md#7-循环)）。
 
 ### 4.6 继续运行
 
@@ -200,7 +200,7 @@ ToolCall = {id, name, input, output: JSON|null, truncated, untrusted, status: "r
 - context 无效返回 `400 invalid_request`；外层 JSON 格式错误仍为 invalid_json，发消息的外层未知字段仍为 invalid_input；
   继续接口的未知字段按 4.6 返回 invalid_request。
 - 上下文只提示界面状态，不放宽任何资源权限；存入 `steward_messages.context`，会话读取接口在消息上单独返回 context，正文不包含它。
-- 发给模型的来源包装与只保留最近一份上下文的规则见第 7 节。
+- 发给模型的来源包装与只保留最近一份上下文的规则见[第 7 节](./steward-runtime-contracts.md#7-循环)。
 
 ## 5. SSE 事件
 
@@ -232,9 +232,9 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 
 - `step` 从 1 开始，是第几次模型请求。`call_id` 是模型给的调用标识。`output` 是未加来源标记的工具输出 JSON（失败时是 `{code, message}`）。
 - 顺序：一步内先是若干 `text`，然后 `usage`，然后按调用顺序执行工具：串行执行的调用各一对 `tool_started`/`tool_finished`；
-  并发段（第 7 节流程第 5 步）先按调用顺序发出段内全部 `tool_started`，再按调用顺序发出各 `tool_finished`。`done` 在所有已产生的事件之后。
+  并发段（[第 7 节](./steward-runtime-contracts.md#7-循环)流程第 5 步）先按调用顺序发出段内全部 `tool_started`，再按调用顺序发出各 `tool_finished`。`done` 在所有已产生的事件之后。
 - C5 个人写工具沿用相同事件，成功结果仍先落库，再发 `tool_finished`。
-- 因上限或取消而没有执行的工具调用不发 `tool_started`/`tool_finished`，只落库（第 7 节）。
+- 因上限或取消而没有执行的工具调用不发 `tool_started`/`tool_finished`，只落库（[第 7 节](./steward-runtime-contracts.md#7-循环)）。
   例外：并发段里已发过 `tool_started` 的调用，取消前没开始执行的也发 `tool_finished`（`failed`、`cancelled`），每个开始事件都有对应的结束事件。
 
 `done.end`：
@@ -247,8 +247,8 @@ data: {"seq":42,"type":"text","step":1,"text":"回答增量"}
 | `context_too_small` | `message` | 模型窗口已知、没有可精简的历史，且只含系统说明、工具和最后一条用户消息的请求仍超预算：不发模型请求，message 按账号语言写窗口与所需窗口（`输入 + min(8192, 输入/7)`，向上取整到 1024 的倍数）。上下文长度未知而端点因超长拒收、精简后仍放不下时也用它，message 按同一公式写管家至少需要的窗口。落库与回放同 `context_limit` |
 | `token_limit` | — | 累计用量达到上限，或模型因输出上限停止（包括截断在工具参数中间） |
 | `cancelled` | — | 调用了取消接口、身份/设置取消钩子、应用关闭，或后台凭据复查不通过 |
-| `provider_error` | `error_kind`、`error_code`、`message`、`status_code?` | 模型请求失败或流没有完整结束。`error_kind` 与 `error_code` 按第 6 节的分类表（`provider_unreachable`、`provider_timeout`、`egress_denied`、`provider_no_tool_support`）；`message` 是适配器脱敏后的错误信息（最多 500 个字符），为空时用分类表的固定消息；`status_code` 是端点返回的 HTTP 状态，没有收到响应时省略 |
-| `internal_error` | `error_code: "internal"`、`message`（“管家运行发生内部错误”） | 运行中发生 panic（第 7 节） |
+| `provider_error` | `error_kind`、`error_code`、`message`、`status_code?` | 模型请求失败或流没有完整结束。`error_kind` 与 `error_code` 按[第 6 节](./steward-model-protocol-contracts.md#6-模型协议与探测)的分类表（`provider_unreachable`、`provider_timeout`、`egress_denied`、`provider_no_tool_support`）；`message` 是适配器脱敏后的错误信息（最多 500 个字符），为空时用分类表的固定消息；`status_code` 是端点返回的 HTTP 状态，没有收到响应时省略 |
+| `internal_error` | `error_code: "internal"`、`message`（“管家运行发生内部错误”） | 运行中发生 panic（[第 7 节](./steward-runtime-contracts.md#7-循环)） |
 | （无 `reason`） | `error_code`、`message` | 运行中存储失败（`database_unavailable` 等），没有 `step` |
 
 连接规则：

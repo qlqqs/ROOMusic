@@ -130,7 +130,7 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 
 ### 3.6 队列与快照
 
-收藏和歌单播放全部都在单次 HTTP/单个只读 REPEATABLE READ 中遍历全部引用；每批≤10,000轻量 facts，先过滤 missing，只保留前10,000 present ID，再每1,000补完整 TrackSummary。强 FK 引用缺 facts/摘要是503，不是跳过。单连接上读完并关闭 rows 才发下一查询。延迟敏感个人只读事务开始后执行 `SET LOCAL jit = off`，失败回滚并返回查询错误；所有写事务和连接默认设置保持原样，生命周期/失败测试遵循[数据库规范](./database-guidelines.md#延迟敏感只读事务与-jit)。
+收藏和歌单播放全部都在单次 HTTP/单个只读 REPEATABLE READ 中遍历全部引用；每批≤10,000轻量 facts，先过滤 missing，只保留前10,000 present ID，再每1,000补完整 TrackSummary。强 FK 引用缺 facts/摘要是503，不是跳过。单连接上读完并关闭 rows 才发下一查询。延迟敏感个人只读事务开始后执行 `SET LOCAL jit = off`，失败回滚并返回查询错误；所有写事务和连接默认设置保持原样，生命周期/失败测试遵循[数据库规范](./database-guidelines.md#应用连接与-jit)。
 
 收藏续批采用两个索引 seek：同一 created_at 的较大 UUID，再取更早 created_at；避免混向复合索引的 OR 条件从头过滤。SQL 输出 `id::text` 时 ORDER BY 必须限定原表 UUID 列，不能意外按 text 别名排序。
 

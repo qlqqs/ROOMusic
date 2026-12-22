@@ -170,7 +170,7 @@
 | 成员、扫描（含 get_scan_schedule）或音频数据库读取/写入失败 | database_unavailable；未分类错误经入口变成 tool_execution_failed |
 | 备份忙 / 目录不可写 / 其它备份失败 | backup_busy / backup_directory_not_writable / backup_unavailable |
 
-`load_skill` 可由成员调用，技能列表和全文按技能自身 `min_role` 过滤。目标不可用的错误在聊天和 MCP 使用 `not_found`，可在 `message` 附本次调用中已校验的目标 ID。见[管家运行时合同](./steward-runtime-contracts.md#内置技能)及[工具错误合同](./steward-runtime-contracts.md#7-循环)。
+`load_skill` 可由成员调用，技能列表和全文按技能自身 `min_role` 过滤。目标不可用的错误在聊天和 MCP 使用 `not_found`，可在 `message` 附本次调用中已校验的目标 ID。见[管家运行时合同](./steward-tool-contracts.md#内置技能)及[工具错误合同](./steward-runtime-contracts.md#7-循环)。
 | 读取音乐根失败而无法生成磁盘清单 | diagnostics_unavailable |
 | 分区离线 / 无渲染器 | zone_offline / renderer_unavailable（沿用原服务的适用条件） |
 | context 取消 | 传递取消，由运行时结束本轮；不伪造成功 |

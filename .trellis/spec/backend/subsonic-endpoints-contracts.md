@@ -18,7 +18,7 @@
 | `getOpenSubsonicExtensions` | 只列已实现的扩展，都是 v1：`formPost`、`songLyrics`、`transcodeOffset`、`indexBasedQueue`、`apiKeyAuthentication` |
 | `getMusicFolders` | 一个虚拟文件夹 `id=1`、`name="ROOMusic"` |
 | `getUser` | 只能查本人；`streamRole`、`downloadRole`、`jukeboxRole` 为 true，`folder=[1]` |
-| `setRating` | `id` 是曲目、专辑组或艺人（`personal.SetRatingByID` 判断类型）；`rating=0` 清除，1–5 设置。缺参数或非整数 → 10，整数越界 → 0，ID 不存在 → 70，失败都不写入。与网页端评分是同一份数据，见 `personal-contracts.md` §9 |
+| `setRating` | `id` 是曲目、专辑组或艺人（`personal.SetRatingByID` 判断类型）；`rating=0` 清除，1–5 设置。缺参数或非整数 → 10，整数越界 → 0，ID 不存在 → 70，失败都不写入。与网页端评分是同一份数据，见[评分合同](./rating-contracts.md) |
 
 ### 4.1 浏览与搜索
 
@@ -56,7 +56,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 ### 4.2 本人评分
 
-同一响应里的歌曲、专辑、艺人共用一次 `personal.LookupRatings`，按 ID 取回结果（它会去重并统一小写，不能按位置对齐），超过上限时分批（曲目 `personal.TrackLimit`，专辑、艺人各 1,000）。艺人按解析后的锚点取最新评分，规则见 `personal-contracts.md` §9。`search3` 读评分时遇到艺人投影重建（`ErrArtistCatalogPreparing`），只给专辑和歌曲带评分，艺人栏返回空。
+同一响应里的歌曲、专辑、艺人共用一次 `personal.LookupRatings`，按 ID 取回结果（它会去重并统一小写，不能按位置对齐），超过上限时分批（曲目 `personal.TrackLimit`，专辑、艺人各 1,000）。艺人按解析后的锚点取最新评分，规则见[评分合同](./rating-contracts.md)。`search3` 读评分时遇到艺人投影重建（`ErrArtistCatalogPreparing`），只给专辑和歌曲带评分，艺人栏返回空。
 
 ### 4.3 封面 `getCoverArt`
 

@@ -93,7 +93,7 @@
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
-声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按第 2.3 节核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合第 2.2 节条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按第 2.3 节接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
+声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
 
 ### 4.2 队列取项、稳定确认和中断恢复
 

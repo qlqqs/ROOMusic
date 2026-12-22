@@ -8,7 +8,7 @@
 
 `release_external_values` 按 `(release_id,field,source)` 保存外部值。字段名使用统一名，专辑类型为 `album_types`。模式、JSON 值、操作、写入级别、扫描依据和快照编号分别存入 `mode/value/operation_id/writer_level/scan_basis/snapshot_id`。文本、年份和列表对应 JSON 字符串、数字和数组。范围修正存入 `curation_correction_values`，缺少目录出处的本地整理及参考值存入 `release_unscoped_model_values`。自动写入与撤销使用发行的 `auto_revision`，人工修正使用 `edit_revision`。
 
-发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。程序部分覆盖（`partial_subset`、`partial_superset`）可补组类型和首发年份。点名版本时，部分曲表的写入范围见第 2.6 节。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
+发行和发行组匹配都可写入 MusicBrainz 的主类型和副类型。程序部分覆盖（`partial_subset`、`partial_superset`）可补组类型和首发年份。点名版本时，部分曲表的写入范围见[第 2.6 节](./curation-match-results-contracts.md#26-识别接口与结论读取)。组级候选缺日期或类型时，程序共用一次发行组查询。类型经 `catalog.NormalizeAlbumTypes` 规范化，空列表跳过。外部写入检查同值抑制。显示时，本地类型标签优先于完整的外部类型列表。具体发行的类型与其他发行字段共用快照和扫描依据。只认到组时沿用组类型操作，依据为“MusicBrainz 发行组类型”。
 
 具体发行匹配、人工选版和艺人认定附带的发行对应在有原文时使用 `ReleaseFieldValues` 解析全部字段。只有已解析实体时，按旧规则分步写基本字段、版本字段、类型以及可核对的曲名和艺人，外部值行的 `snapshot_id` 为 SQL NULL。按 MusicBrainz 发行编号选取 `external_snapshots` 中 `fetched_at` 最新、同一时刻 `request` 字典序最小的发行详情。发行行和以发行曲目 MBID 对位的曲目行都记录这一快照编号、各自的字段操作编号和当时的扫描依据。文件摘要、发行对应、录音对应和快照取回时间在写锁内复核。关联操作写入 `operations_match_writes`，对应失效时按持有操作撤下该来源的快照字段。在事务内先重算发行及所属曲目的取值，再刷新艺人和搜索投影。
 

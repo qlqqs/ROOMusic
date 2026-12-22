@@ -67,7 +67,7 @@
   这个入口没有运行时，不包来源标记。列表的缓存范围是 `private`。
 - 成功结果：文本内容是输出的 JSON，未截断时同时放进 `structuredContent`；截断时只有文本，另加一条“结果已截断”。
 - 失败（含未知工具、不可见工具、范围不允许、输入不合规、处理器出错或 panic）都作为 `isError` 的工具结果返回，
-  内容 `{"code","message"}`，码与第 7 节工具调用的 `error_code` 相同；CodeInvalidInput 保留处理器写死的校验说明，
+  内容 `{"code","message"}`，码与[第 7 节](./steward-runtime-contracts.md#7-循环)工具调用的 `error_code` 相同；CodeInvalidInput 保留处理器写死的校验说明，
   业务类型化错误保留可展示说明，未分类错误不带原始错误文本。
 
 ### 14.5 日志事件

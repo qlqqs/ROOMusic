@@ -7,7 +7,7 @@
 - 进行中的运行放在模块级 store，不放在组件里：发消息与继续由 store 发起请求并读流，切页面、面板与整页互换都不打断（R6）。
   组件用 `useSyncExternalStore(subscribeRuns, getRunSnapshot)` 订阅（`hooks/use-run.ts` 的 `useRunSnapshot`、`useRuns`）。
   C10 起 store 由 `createRunStore()` 建出，模块导出其中一个实例的方法（`startRun`、`attachRun`、`stopRun`、`resetRuns`）；测试另建实例模拟两个标签页。
-  接回、断线重连、`lastSeq`、`detached` 与停止的新语义见第 14 节；本节其余描述仍适用。
+  接回、断线重连、`lastSeq`、`detached` 与停止的新语义见[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)；本节其余描述仍适用。
 - 快照 `{runs, ends}` 按会话 ID 存，每次变化换新的 `Map`：
   - `runs`：`{userText, baseSequence, view, phase}`。`userText` 为 `null` 是继续（不追加用户消息）；`baseSequence` 是开始时
     已落库的最后一条消息序号；`phase` 是 `running`、`stopping`、`settling`。
@@ -73,7 +73,7 @@
     计数用 `formatTokens`（K、M、B，见界面用语规范第 4 节）；用量全未知的回合不显示，未知的部分省略。落库的回合取各助手消息的用量，进行中取 `usage` 事件。
   - 回答好了的提示（`hooks/use-run.tsx` 的 `answeredUnseen`）：以完成、等回答、等确认结束，会话没打开（`viewing`）或页面在后台，并且不是后台整理会话时，弹“{名字}回答好了”，“查看”在面板（宽屏且不在整页对话）或整页里打开它。
   - 步数用完的说明用 `done.end.step_limit`：“一次回答最多请求模型 N 次。”，没有值时不写这一句。
-- 工具条目（`tool-labels.ts`，后端合同第 3 节与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
+- 工具条目（`tool-labels.ts`，[后端工具清单](../backend/steward-tool-contracts.md#3-工具清单)与 C6 的全部工具）：每个工具有中文名与 lucide 图标；未登记的工具名原样显示（扳手图标）。
   - 选歌与草稿（只读，2026-12-09）：`list_sound_tags`“查看声音标签”、`find_tracks`“按条件筛选曲目”（结果写 `matched_count` 首）、`similar_tracks`“找相似曲目”（写返回的首数）、`draft_playlist`“生成歌单草稿”（参数是标题，结果写 `track_count` 首）。
   - 主要参数 `toolArgumentOf(name, input, output)`：先用工具自己的规则——`control_playback`、`edit_queue` 的 `action`，`play_tracks` 的 `placement`，
     `set_play_mode` 的 `mode`，`set_device_volume` 的音量（`volume` 0–1 写成百分比，`muted`），`list_favorites`、`set_favorite` 的 `kind`，
@@ -98,7 +98,7 @@
   C6 的形状假设集中在 `decoders.ts`：`plan` 事件是 `{type, step?, plan}`；方案是 `{plan_id, digest, expires_at, status?, items}`，方案项
   `{id, call_id, tool, target, changes:[{field, before, after}], revertible, basis?, decision?, operation_id?}`；会话详情多 `pending_plan`（可空）与 `plans`（全部方案）；
   确认后执行方案项的 `tool_started`、`tool_finished` 没有 `step`；已执行项的操作记录取工具输出的 `operation_id`（`operationIdOf`）。
-- 会话 `status: "running"` 但本页没有运行时不再轮询（C10）：对话区接回这次运行（第 14 节）；接回之前与接不回来时输入框不能发送，
+- 会话 `status: "running"` 但本页没有运行时不再轮询（C10）：对话区接回这次运行（[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)）；接回之前与接不回来时输入框不能发送，
   接不回来时提示“没能接上这次回答的进度，可以刷新页面查看最新的结果。”。
 - `apiStream` 另接受 `lastEventId`（写 `Last-Event-ID` 头），`204` 原样返回给调用方（接回时没有这次运行的事件）。
 - `ApiError.body`（`shared/api/errors.ts`，取用 `errorBodyOf`）：http 失败时的整个 JSON 响应体。只给知道这个接口合同的调用方，

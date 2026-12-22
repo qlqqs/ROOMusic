@@ -21,11 +21,11 @@
 
 - 覆盖 M6 的 C2：工具注册表、16 个曲库只读工具、两种模型协议的适配与探测、出站客户端、实例密钥、多步对话循环、
   会话落库、16 条 REST/SSE 接口、成员开关与放行名单。
-- C3 增加的 MCP 入口与个人访问令牌见第 14 节。
+- C3 增加的 MCP 入口与个人访问令牌见[第 14 节](./steward-mcp-contracts.md#14-mcp-入口与访问令牌c3)。
 - C5 增加 21 个播放、历史、收藏与歌单工具，以及用户消息上的页面/播放上下文。
-- C6 增加 12 个治理工具、方案确认与 operator 模式，具体合同见下节。
+- C6 增加 12 个治理工具、方案确认与 operator 模式，具体见[共享写入与确认](./steward-confirmation-contracts.md)。
 - C7 增加独立审查与 steward 模式，完整提示词、证据、策略、接口和失败关闭见[审查合同](./steward-review-contracts.md)。
-- C8 联网与第三种模型协议见[联网合同](./steward-web-contracts.md)；C10 步骤 1 的后台运行与未读见第 4、5、7、9 节，步骤 2 的记忆与历史摘要见下节。
+- C8 联网与第三种模型协议见[联网合同](./steward-web-contracts.md)；C10 步骤 1 的后台运行与未读见[接口与事件](./steward-http-contracts.md)和本文第 7 节，运行所有权、步骤 2 的记忆与历史摘要及数据表见[运行生命周期](./steward-lifecycle-contracts.md)。
 - 路径前缀 `/api/v1`，下文省略。JSON 约定、错误信封 `{error: {code, message}, request_id}` 见[平台运行合同](./core0-runtime-contracts.md)。
 - 样本：`backend/internal/app/testdata/api-samples/steward/*.json`，由真实 handler 生成，形如 `{status, body}`，ID、时间已归一化。
   下文“样本 x”指 `x.json`。SSE 流没有样本，见 `steward/httpapi/handlers_integration_test.go` 与 `regressions_integration_test.go`。
@@ -70,7 +70,7 @@
    `personaltools.StewardTools(personalService)`；三个 Service 复用 `app.New` 已装配的实例。
 4. 构造 `runtime.NewRunner(store, registry, logger)`，`stewardapi.New(...).WithCredentialCheck(...).Register(mux)`。
    `WithCredentialCheck` 注入长流的凭据复查：直接查库确认会话 Cookie 对应的会话未吊销未过期、用户未停用、用户 ID 与角色没变，
-   返回 `(是否有效, 查询错误)`，让调用方区分“凭据失效”与“这次没查成”（第 5 节）。
+   返回 `(是否有效, 查询错误)`，让调用方区分“凭据失效”与“这次没查成”（[第 5 节](./steward-http-contracts.md#5-sse-事件)）。
 
 ## 7. 循环
 
@@ -83,7 +83,7 @@
 | `contextInputLimit` | 272,000 | 单次对话输入的产品上限，含提示、消息、工具与协议开销；有效模型窗口可进一步收紧 |
 | `finalizeTimeout` | 5 秒 | 每次落库收尾与释放会话的时限（不受取消影响） |
 | `titleCharacters` | 32 | 默认标题长度 |
-| 工具输出上限（`tool/registry.go`） | 默认 64 KiB | 读文件工具的上限见第 2 节 |
+| 工具输出上限（`tool/registry.go`） | 默认 64 KiB | 读文件工具的上限见[第 2 节](./steward-tool-contracts.md#2-工具合同) |
 | 模型请求总时限（`httpapi/outbound.go`） | 5 分钟 | 单次模型请求，含读完流 |
 
 流程：
@@ -119,7 +119,7 @@
 
 | 情况 | 结果 |
 | --- | --- |
-| 该步结束后累计用量 ≥ 2,000,000，或模型因输出上限停止 | `token_limit`；这一步请求的工具不执行。截断在工具参数中间时，那个调用已被适配器丢弃（第 6 节），不落库 |
+| 该步结束后累计用量 ≥ 2,000,000，或模型因输出上限停止 | `token_limit`；这一步请求的工具不执行。截断在工具参数中间时，那个调用已被适配器丢弃（[第 6 节](./steward-model-protocol-contracts.md#6-模型协议与探测)），不落库 |
 | 第 24 步仍请求工具 | 这些工具照常执行并落库，然后 `step_limit` |
 | 运行上下文取消（主动停止、取消钩子或关闭） | `cancelled`；中止模型流，用脱离取消的 5 秒收尾 context 保存本步已产生文本，标记 finish_reason=pause_turn，供继续接口接续；未完成的工具参数不保存 |
 | `Stream`/`Next` 返回错误或流未完整结束 | `provider_error`，带 `error_kind`、适配器的 `Message` 与 `StatusCode`；该步不落库 |
@@ -131,14 +131,14 @@
 | `error_code` | 来源 |
 | --- | --- |
 | `tool_not_found`、`permission_denied`、`tool_scope_unsupported`、`validation_failed` | `Invoke` 的调用错误 |
-| `not_found` | 处理器返回的“目标不存在”（第 2、3 节） |
-| `zone_offline`、`renderer_unavailable`、`revision_conflict` 等 C5 业务码 | 处理器转换的已知业务失败，说明可供模型转述（第 3 节） |
+| `not_found` | 处理器返回的“目标不存在”（见[工具](./steward-tool-contracts.md)） |
+| `zone_offline`、`renderer_unavailable`、`revision_conflict` 等 C5 业务码 | 处理器转换的已知业务失败，说明可供模型转述（[第 3 节](./steward-tool-contracts.md#3-工具清单)） |
 | `tool_execution_failed` | 处理器返回的其他错误 |
 | `cancelled` | 执行期间被取消且没有成功结果（已成功返回的结果照常保存）；或取消后同一步里尚未执行的调用 |
 | `token_limit` | 该步触发 token 上限，调用未执行 |
 | `interrupted` | 释放会话或启动恢复时仍是 `running` 的调用（工具处理器 panic、写结果时存储失败、进程退出）。只有这一种没有输出、没有 `tool` 消息，由重放补结果（流程第 2 步） |
 
-未执行的调用没有 `duration_ms`，也不发事件；并发段里取消前没开始执行的调用同样没有 `duration_ms`，但因已发过 `tool_started`，会发 `tool_finished`（第 5 节）。
+未执行的调用没有 `duration_ms`，也不发事件；并发段里取消前没开始执行的调用同样没有 `duration_ms`，但因已发过 `tool_started`，会发 `tool_finished`（[第 5 节](./steward-http-contracts.md#5-sse-事件)）。
 
 失败结果的输出为 `{"code": "<error_code>", "message": "<说明>"}`；runtime 与 MCP 对 `CodeInvalidInput`（线上码 `validation_failed`）
 保留类型化错误的 Message，包括处理函数中写死的输入校验说明（如“跳转需要 position_seconds”“track_ids 与 release_id 必须二选一”）。
@@ -201,7 +201,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 
 `CancelUser` 和 `CancelMembers` 跳过后台运行。端点或密钥更换时由 `CancelBackground(userID)` 取消开启者的后台运行。每 60 秒的凭据复查发现后台凭据失效时只取消该运行。应用停机取消全部运行。`Run.Wait(ctx)` 返回持久化收尾后的结束原因及错误。
 
-迁移 0064 区分 `kind=chat|curation`。整理会话归开启者、模式固定为 `steward`，单独列出。普通列表、计数和未读只统计 chat。用户在整理会话继续发消息时，该次运行走普通对话入口。修改整理会话模式返回 409 `curation_conversation`，删除仍有处理中项的会话返回 409 `conversation_busy`，通过对话接口决定或重审后台方案返回 409 `curation_plan`。调度与自动层合同见[自动整理合同第 5 节](./curation-contracts.md#5-模型的三件事与调用规则)。
+迁移 0064 区分 `kind=chat|curation`。整理会话归开启者、模式固定为 `steward`，单独列出。普通列表、计数和未读只统计 chat。用户在整理会话继续发消息时，该次运行走普通对话入口。修改整理会话模式返回 409 `curation_conversation`，删除仍有处理中项的会话返回 409 `conversation_busy`，通过对话接口决定或重审后台方案返回 409 `curation_plan`。调度与自动层合同见[自动整理合同第 5 节](./curation-model-contracts.md#5-模型的工作与调用规则)。
 
 ## 10. 错误码
 
@@ -256,7 +256,7 @@ ID 只照抄工具结果，拿不准只写名字；列举时每项只写一个�
 | 出入 | 处理 |
 | --- | --- |
 | ADR 原文写重定向逐跳重新判断；代码对模型端点不跟随任何重定向（`steward/httpapi/outbound.go`、`platform/egress/client.go`） | 修订 ADR 第 5 节：模型端点不跟随重定向，逐跳判断留给网页抓取 |
-| 代码的 `IsPublicIP` 排除的网段比 ADR 原文列的多（`platform/egress/client.go`，清单见第 8 节） | 修订 ADR 第 5 节：另排除特殊用途网段 |
+| 代码的 `IsPublicIP` 排除的网段比 ADR 原文列的多（`platform/egress/client.go`，清单见[第 8 节](./steward-model-protocol-contracts.md#8-出站与密钥)） | 修订 ADR 第 5 节：另排除特殊用途网段 |
 | 代码在工具执行失败时把处理器的错误文本记进日志的 `cause`，panic 时记调用栈 | 改代码去掉 `cause`（`steward/runtime/run_tools.go`）；调用栈保留，写进 ADR 第 6 节 |
 
 ## 本地辅助主调用

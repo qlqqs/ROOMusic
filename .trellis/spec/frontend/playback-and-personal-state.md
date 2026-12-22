@@ -110,7 +110,7 @@
 
 ## SlimProto 编组（2026-11-25）
 
-接口与语义见[播放区协议：托管的局域网输出与编组 §11](../backend/playback-zone-lan-contracts.md#11-编组slimproto-多台同步)。
+接口与语义见[播放区协议：托管的局域网输出与编组 §11](../backend/playback-zone-lan-contracts.md#11-编组同协议多台同步)。
 
 - 解码：`Zone.group`（成员与状态）、`Device.group`（leader/member）、`Device.syncDelayMs`；缺省为 `null`，未知状态按 `waiting`，空成员列表等于没有编组（`features/player/zones/decoders.ts`）。
 - 控制器：`addGroupMember`、`removeGroupMember`、`setGroupVolume`、`setSyncDelay`、`setDeviceVolume`、`volumeOf`。音量写入按设备与按组各自节流（`zones/throttled-writes.ts`：立即发，之后至多每 125 ms，本地值保持 1 秒）。响应只更新列表里已有的设备。

@@ -8,7 +8,7 @@
 权威仍在后端工具注册表、鉴权与已有 Executor，审查模型只提供结论。
 
 依据：[ADR 0005](../../../docs/architecture/adr/0005-steward-data-and-egress.md) §4.4、§6、§7；
-[C6 运行时合同](./steward-runtime-contracts.md#c6-共享写入与确认合同)。
+[C6 共享写入与确认合同](./steward-confirmation-contracts.md#c6-共享写入与确认合同)。
 
 对话与后台送审项均按修改行为审查。后台整理的识别判断与名字核对由程序按整理合同 26 节逐项核实，后台注册表只装配本地提交及核对动作。识别冲突的人工挑选使用管理员整理接口。
 

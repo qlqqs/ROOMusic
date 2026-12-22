@@ -98,15 +98,15 @@ M3 起，发行字段修正、人工归组与撤销（M4 起还有默认版本�
 **覆盖层模式**：人工修正放在独立的表（`release_corrections`，没有行就是“没有修正”），扫描只写扫描列，读取经视图（`release_effective`）叠加修正，
 所以重扫不会覆盖修正是结构保证而不是约定；人工修改版本号 `releases.edit_revision` 只由受控操作递增，扫描从不改它，扫描与人工修改因此互不制造冲突。
 迁移 0058（M7 A）在两者之间加了第三层：后台自动整理的值放在 `release_auto_values`，版本号是 `releases.auto_revision`，视图按 人工修正 → 自动层 → 扫描值 取值；
-三层互不读写对方的表与版本号，见[自动整理合同](./curation-contracts.md)。0058 的回退是有损的，回退之后要做一次完整重扫（该合同第 2 节）。
-迁移 0120 按来源拆出外部值表，显示顺序为人工、模型、扫描、外部，写入与撤销的归属见[自动整理合同](./curation-contracts.md#31-自动字段层)。
+三层互不读写对方的表与版本号，见[自动整理合同](./curation-write-contracts.md#39-分层存储和有效读取)。0058 的回退是有损的，回退之后要做一次完整重扫。
+迁移 0120 按来源拆出外部值表，显示顺序为人工、模型、扫描、外部，写入与撤销的归属见[自动整理合同](./curation-write-contracts.md#31-自动字段层)。
 
 迁移 0059、0060（M7 B1）只新增表：`track_identifiers` 归扫描所有（标签里的外部标识，落库时按候选比较并写入差异，见[扫描标签合同](./library-scan-tags.md)）；
 `curation_source_settings` 与 `external_links` 归自动整理所有（扫描不写）。回退脚本直接删表：标识可由重扫重建。
 
 迁移 0061（M7 子任务 B2）加 `release_external_artworks` 与 `track_external_lyrics`，同样归自动整理所有、扫描不写；读取时本地的封面与歌词优先。
 `<DATA_DIR>/artwork/` 里的文件由 `release_artworks` 与 `release_external_artworks` 两张表共同引用，删文件前要数两张表并持有存储键的锁
-（见[自动整理合同](./curation-contracts.md)第 14.3 节）。回退有损：先解开 `steward_plan_items.operation_id` 对这两类操作的引用，再删标记、表与操作记录。
+（见[自动整理合同第 3.2 节](./curation-write-contracts.md#32-对应封面和歌词)）。回退有损：先解开 `steward_plan_items.operation_id` 对这两类操作的引用，再删标记、表与操作记录。
 
 迁移 0062（M7 子任务 C）加程序层的 `curation_work_states`、`curation_pending_items`、`curation_settings.paused` 与操作类型 `external_link`，都归自动整理所有、扫描不写。
 回退有损：解开方案项的引用，删 `external_link`、`group_join` 标记、它建的对应、两张表、`external_link` 操作及其撤销；自动整理做的归组是已有类型，保留。

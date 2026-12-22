@@ -8,7 +8,7 @@ import (
 )
 
 func TestStewardStructuredFilterDocumentedToolInventory(t *testing.T) {
-	raw, err := os.ReadFile("../../../../.trellis/spec/backend/steward-runtime-contracts.md")
+	raw, err := os.ReadFile("../../../../.trellis/spec/backend/steward-tool-contracts.md")
 	if err != nil {
 		t.Fatal(err)
 	}

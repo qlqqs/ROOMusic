@@ -89,7 +89,7 @@
 - 映射：只接受 `status=ok`；去掉没有录音的结果；录音按 ID 去重，取最高分；发行带回曲目数与碟数。
 - 错误：HTTP 429 或码 14、HTTP 503 或码 13、码 5 → 退避重试，用尽 `ErrTryLater`；码 3、8 → `ErrInvalidQuery`（识别按该发行的错误计次）；
   码 4、17 → `InvalidKeyError{Name:"application"}`（有内置时另见上文）；码 6 → `InvalidKeyError{Name:"user"}`；其余 → `ErrTryLater`。
-- 密钥状态的回写（`unchecked`→`valid`、某一把→`invalid`）由闸门做，见[自动整理合同](./curation-contracts.md)第 16 节；缓存命中不验证密钥。
+- 密钥状态的回写（`unchecked`→`valid`、某一把→`invalid`）由闸门做，见[自动整理合同第 7.1 节](./curation-admin-contracts.md#71-表和源闸门)；缓存命中不验证密钥。
 
 ## 8b. 艺人资料的来源
 
@@ -105,7 +105,7 @@
 
 ### Wikidata
 
-无 Q 号时用 `list=search` 和 `srsearch=haswbstatement:P434=<MBID>`，唯一匹配才继续。按 Q 号用 `action=wbgetentities&props=claims|sitelinks&sitefilter=zhwiki|enwiki` 查询。P18 跳过 deprecated，优先 preferred，再取第一张普通照片。使用与维基百科、Commons 相同的维基媒体策略，每个来源同时最多一个请求，带项目 User-Agent 和 `Accept-Encoding: gzip`。429 和 503 遵循第 4 节的短重试预算与 Retry-After。
+无 Q 号时用 `list=search` 和 `srsearch=haswbstatement:P434=<MBID>`，唯一匹配才继续。按 Q 号用 `action=wbgetentities&props=claims|sitelinks&sitefilter=zhwiki|enwiki` 查询。P18 跳过 deprecated，优先 preferred，再取第一张普通照片。使用与维基百科、Commons 相同的维基媒体策略，每个来源同时最多一个请求，带项目 User-Agent 和 `Accept-Encoding: gzip`。429 和 503 遵循[第 4 节](./sources-contracts.md#4-调用的两种身份)的短重试预算与 Retry-After。
 
 按 Q 号预览身份使用 `action=wbgetentities`，`ids` 只传一个符合 `^Q[1-9][0-9]{0,11}$` 的 Q 号，`props=labels|aliases|descriptions|claims`，`languages=zh|en|mul|zh-hans|zh-cn|zh-hant|zh-tw|ja`。名称和描述分别按请求语言顺序选第一个非空值，其他名称和别名参与本地比较。没有名称时，Wikidata 预览显示 Q 号，MusicBrainz 预览显示 MBID。读取声明中未弃用的 P31（实体类型）和 P434（MusicBrainz 艺人 MBID）。唯一的 P434 可作为同时写入的 MusicBrainz 对应。艺人姓名的一致性在本地比较，请求只外发条目 ID、语言及字段选择。开发 mock 支持同一组字段，Q900005 提供无 P434 且有 Commons 图片与中文维基百科条目的合成样本。
 

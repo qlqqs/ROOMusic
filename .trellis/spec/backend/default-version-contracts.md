@@ -67,7 +67,7 @@ M4 的第一项（2026-10）让管理员为多版本专辑指定**默认版本**
   `revertible` = 专辑可见 ∧ 版本号等于记录的 `result_revision`（再加通用的“未被撤销、本身不是撤销”）。改动摘要是
   `{kind: "release_group_default", from, to}`，即前后状态；状态损坏时为 `null`。
 - 专辑详情的“修改记录”用 `GET /api/v1/operations?release_id=<版本>&group_id=<专辑>`：这个版本的记录加上这张专辑的默认版本记录（并集，合同见
-  [受治理操作合同](./governance-contracts.md)第 4.3 节）。
+  [受治理操作合同第 4.3 节](./governance-operation-records.md#43-撤销与操作记录)）。
 
 ## 6. 版本对比
 

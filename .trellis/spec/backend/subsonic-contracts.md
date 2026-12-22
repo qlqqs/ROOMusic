@@ -1,6 +1,6 @@
 # Subsonic 兼容接口合同
 
-`backend/internal/subsonic` 让 Symfonium、Feishin 等 Subsonic/OpenSubsonic 客户端用 ROOMusic 的账号连接。本文记录骨架（2026-11-25，迁移 0081）的协议外壳、鉴权、登录密码副本、实例开关与网页端设置接口，以及浏览、搜索与封面（§4.1–4.3）、点唱机（§4.4，迁移 0084）、收藏歌单与歌词（§4.5）、播放流与听歌记录（§4.6，迁移 0085），以及播放队列、旧版与按文件夹浏览、流派取歌与扫描（§4.7）和 API 密钥（§5、§6，迁移 0146）。产品裁决见任务 `.trellis/tasks/11-25-opensubsonic-api/` 与 `12-02-subsonic-gaps`。
+`backend/internal/subsonic` 让 Symfonium、Feishin 等 Subsonic/OpenSubsonic 客户端用 ROOMusic 的账号连接。本文记录骨架（2026-11-25，迁移 0081）的协议外壳、鉴权、登录密码副本、实例开关与网页端设置接口，以及浏览、搜索与封面（§4.1–4.3）、点唱机（[§4.4](./subsonic-endpoints-contracts.md#44-点唱机-jukeboxcontrol)，迁移 0084）、收藏歌单与歌词（[§4.5](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)）、播放流与听歌记录（[§4.6](./subsonic-endpoints-contracts.md#46-播放流与听歌记录)，迁移 0085），以及播放队列、旧版与按文件夹浏览、流派取歌与扫描（[§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)）和 API 密钥（§5、§6，迁移 0146）。产品裁决见任务 `.trellis/tasks/11-25-opensubsonic-api/` 与 `12-02-subsonic-gaps`。
 
 本主题分成几份，章节编号沿用拆分前的：
 
@@ -170,11 +170,11 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 - **错误**：在 Subsonic 的 `p=` 登录成功后补写副本。
   **正确**：副本只由网页入口写，管理员关闭后 `p=` 也写不进去。
 - **错误**：按位置把 `LookupRatings` 的结果对回本页实体。
-  **正确**：它会去重并统一小写，按 ID 建映射再取（§4.2）。
+  **正确**：它会去重并统一小写，按 ID 建映射再取（[§4.2](./subsonic-endpoints-contracts.md#42-本人评分)）。
 - **错误**：`highest` 先按评分取一页再过滤不可用专辑，导致页面变短、偏移错位。
   **正确**：偏移只计可用专辑，不够一页时继续读下一批。
 - **错误**：新建歌单的幂等键只由用户与请求内容算出。同名同曲目的歌单以后再也建不出来，旧歌单删掉后还会返回已不存在的 ID。
-  **正确**：新建用随机键；只有带 revision 的修改类请求按内容算键（§4.5）。
+  **正确**：新建用随机键；只有带 revision 的修改类请求按内容算键（[§4.5](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)）。
 - **错误**：改密后靠清缓存来让旧密码失效。
   **正确**：缓存绑定当前密码哈希，哈希一变就不会命中；`Forget` 只是额外的清理。
 - **错误**：把“`p` 与 `t`/`s` 同时出现”也判为 43。这会拒绝原来能登录的旧客户端。
@@ -198,22 +198,22 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | `TestPostgreSQLSubsonicSealFailurePreservesIdentity` | 密钥损坏时登录与改密成功、Warn 不含密码与密文，确认密码 503 |
 | `TestPostgreSQLSubsonicWebSettings` | 网页端四个接口的守卫与第 6 节状态码，样本录制 |
 | `TestPostgreSQLSubsonicMigrationRoundTrip` | 0081 up → down → up |
-| `TestPostgreSQLSubsonicPersonal*`、`TestSubsonicPersonalWireEncoding` | §4.5：收藏双向互通与锚点、批量原子性、歌单读写与版本冲突、他人歌单 50/70、歌词三种形态与旧接口匹配 |
-| `TestPostgreSQLSubsonicStream*` | §4.6：直发与 Range、均衡后渲染的 PCM 与会话一致、码率、APE/DSF/CUE、`timeOffset`、不控速、断开后进程回收、并发名额、目录停用、客户端设备与网页端设置、scrobble 幂等与正在播放 |
+| `TestPostgreSQLSubsonicPersonal*`、`TestSubsonicPersonalWireEncoding` | [§4.5](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)：收藏双向互通与锚点、批量原子性、歌单读写与版本冲突、他人歌单 50/70、歌词三种形态与旧接口匹配 |
+| `TestPostgreSQLSubsonicStream*` | [§4.6](./subsonic-endpoints-contracts.md#46-播放流与听歌记录)：直发与 Range、均衡后渲染的 PCM 与会话一致、码率、APE/DSF/CUE、`timeOffset`、不控速、断开后进程回收、并发名额、目录停用、客户端设备与网页端设置、scrobble 幂等与正在播放 |
 | `TestPostgreSQLSubsonicJukeboxPlaybackAndQueue`、`…GroupGain` | 点唱机各 action 与网页快照、队列、事件流一致；设备与编组音量 |
 | `TestPostgreSQLSubsonicJukeboxRecentPlayback`、`…WebSettings` | 自动选择、没有播放区时错误 0、本人隔离；网页端 GET/PUT 状态码矩阵 |
 | `TestPostgreSQLSubsonicJukeboxRetriesWithLatestIndex`、`…RejectsPersistentRevisionConflicts` | 冲突后按新下标重试；持续冲突返回 0 且没有部分写入 |
 | `TestPostgreSQLSubsonicJukeboxMigrationRoundTrip` | 0084 往返 |
 | `TestSubsonicBrowseEntityMapping`、`TestSubsonicBrowseWireEncoding` | 实体映射、可选字段省略、XML/JSON 编码 |
-| `TestSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 §4.1 各接口的 XML 与 JSON |
+| `TestSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 [§4.1](./subsonic-endpoints-contracts.md#41-浏览与搜索) 各接口的 XML 与 JSON |
 | `TestSubsonicBrowseAlbumLists`、`TestSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
 | `TestSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
 | `TestSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
 | `TestSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
 | `TestSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
-| `TestPostgreSQLSubsonicPlayQueueSync` | §4.7：跨客户端保存与读取、网页后改动成为最新、ByIndex 一致、显式空 `id` 与省略 `id` 都清空、没有队列时为空、扩展声明 |
-| `TestPostgreSQLSubsonicLegacyBrowse` | §4.7：索引→艺人目录→专辑目录走通，ID 用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料与 ID3 版一致 |
-| `TestPostgreSQLSubsonicSongsByGenrePagination`、`…ScanStatusAndPermissions` | §4.7：流派分页；扫描状态；管理员触发、普通成员 50 |
+| `TestPostgreSQLSubsonicPlayQueueSync` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：跨客户端保存与读取、网页后改动成为最新、ByIndex 一致、显式空 `id` 与省略 `id` 都清空、没有队列时为空、扩展声明 |
+| `TestPostgreSQLSubsonicLegacyBrowse` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：索引→艺人目录→专辑目录走通，ID 用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料与 ID3 版一致 |
+| `TestPostgreSQLSubsonicSongsByGenrePagination`、`…ScanStatusAndPermissions` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：流派分页；扫描状态；管理员触发、普通成员 50 |
 | `TestPostgreSQLSubsonicAPIKeyLifecycle` | §5、§6：生成、列表、取回、吊销；他人取回 404；登录、吊销后 44、混传 43、停用成员 44；旧式 `p`+`t`/`s` 仍可登录；列表与日志不含明文；`last_used_at` 节流 |
 | `TestPostgreSQLMigrationRollbackRoundTrip/0146_` | 0146 up → down → up |
 

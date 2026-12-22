@@ -87,7 +87,7 @@ CUE 虚拟轨没有歌词：它的观察由 CUE 事实构造，不复制父文�
 `plain` 的每行都是 `null`，`text` 可以是空串（分段）。`source` 是 `embedded`（内嵌标签）、`external`（`lyrics_source = lrc_file`，音频旁的同名文件）或 `online`（自动整理从外部源取来的，存在 `track_external_lyrics`）；`ParseLyrics` 不变，来源由 `LoadTrackLyrics` 设置。前端不显示来源。
 
 **本地优先，外部补空缺**（M7 子任务 B2）：本地歌词能解析出可显示的行时用本地的；本地没有、或有但解析不出可显示的行时，用外部的。
-外部歌词单独保存在 `track_external_lyrics` 中，随治理操作写入、撤销和记录抑制标记。详见[自动整理合同第 3 节](./curation-contracts.md#3-写入自动层和外部内容)。
+外部歌词单独保存在 `track_external_lyrics` 中，随治理操作写入、撤销和记录抑制标记。详见[自动整理合同第 3 节](./curation-write-contracts.md#3-写入自动层和外部内容)。
 
 ### 5a. 自动整理查询
 

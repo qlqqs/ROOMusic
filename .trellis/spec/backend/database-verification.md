@@ -1,6 +1,6 @@
 # 数据库验证
 
-执行器与迁移作者合同见[数据库规范](./database-guidelines.md)。
+执行器与迁移作者合同见[迁移规范](./database-migration-guidelines.md)。
 
 ## 验证范围
 

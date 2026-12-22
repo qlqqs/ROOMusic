@@ -4,7 +4,7 @@ import { handledByDecoder } from "../../governance/api/decoders";
 import { stewardModes } from "../../steward/api/decoders";
 import { PLUGIN_CAPABILITIES } from "./plugins";
 
-// 自动整理的管理员接口（M7 A、B1、C、D；合同 backend curation-contracts.md 第 7、11、15、17 节）。
+// 自动整理的管理员接口（M7 A、B1、C、D；合同 .trellis/spec/backend/curation-admin-contracts.md）。
 // 枚举用 oneOf：后端新增取值时样本契约测试先失败，在这里补上才算确认前端已经知道。
 
 const MAX_PAGE_ITEMS = 100;

@@ -98,7 +98,7 @@
 | 幂等键已用于不同请求 | `409 idempotency_conflict` |
 | 修正执行器没有可写入的内容 | `400 no_changes` |
 
-批量的 `item_stale` 和 `revision_conflict` 带 `error.details: {target_id,field}`，整个请求回滚。空列表示没有可提交的建议，详情只把有效值与 MusicBrainz 写法不同的项交给采用界面。一次请求采用同一曲目的两种写法时，两项都传读取到的同一个 `expected_revision`，一次递增该曲目的版本号。验证须覆盖多目标原子提交、同目标多字段、同键重放、过期与修订冲突定位、空列表和 501 项拒绝。按发行撤销批次见[受治理操作合同](./governance-contracts.md#44-操作分组与按发行撤销批次)。
+批量的 `item_stale` 和 `revision_conflict` 带 `error.details: {target_id,field}`，整个请求回滚。空列表示没有可提交的建议，详情只把有效值与 MusicBrainz 写法不同的项交给采用界面。一次请求采用同一曲目的两种写法时，两项都传读取到的同一个 `expected_revision`，一次递增该曲目的版本号。验证须覆盖多目标原子提交、同目标多字段、同键重放、过期与修订冲突定位、空列表和 501 项拒绝。按发行撤销批次见[受治理操作合同](./governance-operation-records.md#44-操作分组与按发行撤销批次)。
 
 #### 放宽规则匹配与版本保护
 

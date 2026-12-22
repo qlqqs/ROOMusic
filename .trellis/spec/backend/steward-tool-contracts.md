@@ -93,7 +93,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 
 管理员通过 `find_api` 和 `call_api` 使用外部匹配接口工具。`api_list_conflicts` 的可选参数 `state` 从 `apicontract.ConflictStates()` 取值，默认 `open`，`dismissed` 返回理由、时间与可撤销的操作编号。`api_dismiss_match_conflict` 为可撤销写操作，经确认卡提交发行 `id`、`source=musicbrainz`、当前 `snapshot_id` 和必填 `reason`，收据含 `operation_id`。
 
-`match_release_external` 供管理员在聊天和 MCP 中使用，`ScopeShared`、`Revertible: true`、`Untrusted: true`。`source` 缺省为 `musicbrainz`，使用 `release_id`、`entity`（`release` 或 `recording`）和 `mbid`。选插件专辑时传 `source=plugin:<id>`、`release_id`、`entity=release` 和 `external_id`，编号保留大小写，上限 128 个字符。预览展示插件来源和候选资料；确认后按相同碟号、曲序写入能对位的曲目，受治理操作可撤销。两种来源均可带展示依据 `basis` 和改法 `outcome`。聊天沿用 C6/C7 确认策略，MCP 读写令牌直接执行。预览显示目标版本资料、层级及可补的空字段；结果含 `level`、`operation_id`、`operation_ids` 并提示“署名、封面等稍后自动补齐”。后台整理使用单独注册表。核对、拒绝码和幂等收据见[自动整理合同第 2.6 节](./curation-contracts.md#26-识别接口与结论读取)。
+`match_release_external` 供管理员在聊天和 MCP 中使用，`ScopeShared`、`Revertible: true`、`Untrusted: true`。`source` 缺省为 `musicbrainz`，使用 `release_id`、`entity`（`release` 或 `recording`）和 `mbid`。选插件专辑时传 `source=plugin:<id>`、`release_id`、`entity=release` 和 `external_id`，编号保留大小写，上限 128 个字符。预览展示插件来源和候选资料；确认后按相同碟号、曲序写入能对位的曲目，受治理操作可撤销。两种来源均可带展示依据 `basis` 和改法 `outcome`。聊天沿用 C6/C7 确认策略，MCP 读写令牌直接执行。预览显示目标版本资料、层级及可补的空字段；结果含 `level`、`operation_id`、`operation_ids` 并提示“署名、封面等稍后自动补齐”。后台整理使用单独注册表。核对、拒绝码和幂等收据见[自动整理合同第 2.6 节](./curation-match-results-contracts.md#26-识别接口与结论读取)。
 
 原有 16 个曲库工具，全部 `Scope: read`、`Revertible: false`、`Untrusted: true`，输出 schema 都是 `{"type":"object"}`。
 “分页”指接受 `page`、`page_size`。所有 `id` 是 36 字符的 UUID（处理器再校验格式并转小写）。
@@ -107,7 +107,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `get_track` | 成员 | `id`* | `LoadTrackSummaries` 的摘要 + `detail`（所在版本里的 `ReleaseTrack`，缺失曲目为 `null`） | 没有歌词 |
 | `list_artists` | 成员 | `q`、`role`、`initial`：`A`–`Z`/`kana`/`#`、`sort`：`name`（默认）/`album_count`、分页 | `ListArtists` | — |
 | `get_artist` | 成员 | `id`* | `LoadArtist`（名字固定为服务层首批 20 条） | — |
-| `list_artist_albums` | 成员 | `id`*、`q`、`participation`：`any`、分页 | `ListArtistAlbums` | `participation=appears_on` 见[艺人 REST 接口](./artist-contracts.md#rest) |
+| `list_artist_albums` | 成员 | `id`*、`q`、`participation`：`any`、分页 | `ListArtistAlbums` | `participation=appears_on` 见[艺人 REST 接口](./artist-rest-contracts.md#rest) |
 | `list_artist_tracks` | 成员 | `id`*、`role`*、分页 | `ListArtistTracks` | — |
 | `get_release_evidence` | 管理员 | `id`* | `LoadProvenance`（先确认版本存在） | 返回字段的显示层和被覆盖的值，省略歌词、路径、引文 |
 | `list_release_issues` | 管理员 | `status`：`open`（默认）/`reviewed`、`category`：`fields/grouping/missing_tracks`、分页 | `governance.Store.ListIssues` → `{items, summary, pagination}` | — |
@@ -126,7 +126,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 - `list_operations` 按版本筛选时同时包含以该版本为来源的认领。
 - 对象不存在：目录工具遇到 `catalog.ErrReleaseNotFound`、`ErrReleaseGroupNotFound`、`ErrTrackNotFound`、`ErrArtistNotFound`，
   扫描工具遇到 `library.ErrScanNotFound` 时返回 `not_found`（`*tool.Error`）。
-- 处理器返回的其他错误不是 `*tool.Error`，在循环里统一记为 `tool_execution_failed`（第 7 节）。
+- 处理器返回的其他错误不是 `*tool.Error`，在循环里统一记为 `tool_execution_failed`（[第 7 节](./steward-runtime-contracts.md#7-循环)）。
 
 ### 单张专辑整理的只读工具
 

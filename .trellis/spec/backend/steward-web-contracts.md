@@ -77,7 +77,7 @@ SearXNG 地址使用模型端点的 URL 校验规则；仅本次 PUT 提交了 s
   `ForceTool` 非空时两种协议都不附加搜索工具。C7 继续只发独立的 submit_review 请求，不读取主会话或 provider_blocks。
 - 模型设置的 `reasoning_effort` 分别映射到 Responses 的 `reasoning.effort`、Chat Completions 的 `reasoning_effort` 和 Messages 的 `output_config.effort`。Messages 普通调用同时带 `thinking: {"type":"adaptive"}`。强制工具时只传 effort；端点拒绝强制选择时改用 `tool_choice: {"type":"auto"}` 并在系统提示末尾写明必须调用原工具。OpenAI 两协议拒绝强制选择时使用字符串 `"auto"` 和同一提示。审查仍校验唯一的 `submit_review` 调用。
 - `MaxOutputTokens=0` 时 OpenAI 两协议省略输出字段。Messages 从 128000 起，在端点指明输出上限过高时，优先采用错误里的模型上限重试一次；未给出可解析上限时依次尝试 64000、32000、8192。显式余量更小时取小值。协商过的上限、强制工具降级及明确拒绝的思考参数按基础地址、模型和协议在进程内复用。HTTP 或首个流事件拒绝参数可重发；已经交付的流事件不重放。
-- Responses 请求为 `POST {base}/responses`，`stream:true`、`store:false`、`input`、可选 instructions/max_output_tokens，主对话请求带 `prompt_cache_key`（会话 ID，见运行时合同第 6 节提示缓存）；
+- Responses 请求为 `POST {base}/responses`，`stream:true`、`store:false`、`input`、可选 instructions/max_output_tokens，主对话请求带 `prompt_cache_key`（会话 ID，见[模型协议第 6 节](./steward-model-protocol-contracts.md#6-模型协议与探测)的提示缓存）；
   include 含 reasoning.encrypted_content，搜索时另含 web_search_call.action.sources。
   不发送 max_tool_calls：[OpenAI 官方请求文档](https://developers.openai.com/api/reference/resources/responses/methods/create)有这个参数，
   但 2026-11-20 实测 Codex 类上游以 "Unsupported parameter: max_tool_calls" 拒绝整个请求；搜索次数只受单次运行的步数与 token 上限约束。
@@ -106,7 +106,7 @@ SearXNG 地址使用模型端点的 URL 校验规则；仅本次 PUT 提交了 s
 - 探测先尝试地址预设，再按 openai/messages 去重尝试模型列表。
   Messages 从选中模型 capabilities.server_tools.web_search.supported 读取 supported/unsupported，缺失为 unknown。
   OpenAI 端点先在 Responses 下做工具调用探测：调用了工具则协议定为 responses；请求完整结束就置 responses_available=true，
-  没调用工具或请求出错时协议回退为 openai 并在 Chat Completions 下再测工具（步骤见运行时合同第 6 节）。
+  没调用工具或请求出错时协议回退为 openai 并在 Chat Completions 下再测工具（步骤见[模型协议第 6 节](./steward-model-protocol-contracts.md#6-模型协议与探测)）。
   responses_available=true 时随后发一次带 web_search 的最小请求。
   出现 completed 搜索才置 native_search=supported；明确错误码 tool_unsupported（包括搜索工具拒绝）为 unsupported；没搜索、搜索失败、其他错误为 unknown。
   Responses 可用性失败和原生搜索失败分别记录 failures 的 responses/native_search 步骤，不抹去成功的基础探测。

@@ -27,7 +27,7 @@
   `*` 都得到 304 且没有响应体；删除文件后带匹配标签仍是 304；标签不匹配返回新字节；未认证 401、未知资源 404（都不是 304）；
   不安全的存储键返回 404。`catalog/artwork` 的单元测试覆盖 `safeStorageKey` 与 `Read`，`platform/httpserver` 的 `etag_test.go` 覆盖弱比较。
 - M5 卡片统计（`track_collection_stats*_test.go`）：10,000 输入上限、空输入/去重/未知身份、missing 与全部非有限/非正时长、累计溢出、单条 SQL/单连接释放、取消错误链、同一 RR 快照；不能为卡片统计批量计算完整摘要或把组封面排序放到 20 万行聚合中。
-  `TestPostgreSQLTrackCollectionStatsExplain` 测真实形状十万轨/一万发行/八千组、5% missing，空辅助表未 ANALYZE/ANALYZE 两种状态；保持默认计划，并按[数据库规范](./database-guidelines.md#延迟敏感只读事务与-jit)增加只读事务局部 JIT off 对照。
+  `TestPostgreSQLTrackCollectionStatsExplain` 测真实形状十万轨/一万发行/八千组、5% missing，空辅助表未 ANALYZE/ANALYZE 两种状态；保持默认计划，并按[数据库规范](./database-guidelines.md#应用连接与-jit)增加只读事务局部 JIT off 对照。
   跨批摘要等价测试保留1,001轨边界；模拟同一旧来源时使用 `source_identity=NULL` 和相同root/path，不能重复非空来源身份（唯一约束仍有效）。
 - M5 个人数据批量读取（`personal_reads*_test.go`）：空输入、大小写去重、10,000/10,001 轨与 1,000/1,001 组边界；missing 与不存在分离、未知时长安全化、
   换发行/归组/恢复反映当前位置；空组及全缺失组保留身份而旧详情仍 404；有效修正、默认版本失效、代表排序、完整成员计数、坏封面安全失败。

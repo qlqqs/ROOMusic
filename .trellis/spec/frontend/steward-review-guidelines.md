@@ -117,7 +117,7 @@
 
 ## 14. 后台运行、未读与记忆（C10）
 
-后端合同见[管家运行时合同](../backend/steward-runtime-contracts.md)“C10 步骤 1”与第 4、5、10 节。
+后端合同见管家运行时合同的[运行生命周期](../backend/steward-lifecycle-contracts.md)、[接口与事件](../backend/steward-http-contracts.md)与[错误码](../backend/steward-runtime-contracts.md#10-错误码)。
 
 - 运行与连接（`run/run-store.ts`）：
   - 每个数据事件带 `seq`（与 SSE 的 `id` 相同），`ActiveRun.lastSeq` 记下收到的最后一个；`isNewEvent(lastSeq, event)` 丢掉序号不大于它的事件，没有 `seq` 的照常收下。

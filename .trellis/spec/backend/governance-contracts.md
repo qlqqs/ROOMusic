@@ -30,7 +30,7 @@ M7 子任务 A（2026-11）增加**自动层**：后台自动整理写的发行�
   `idempotency_key`、`fingerprint`、`expected_revision`、`result_revision`、`before_state`/`after_state`（执行器定义的类型化前后状态，撤销的依据）、
   `response`（原样返回客户端，也是同键重放的响应）、`reverts_operation_id`、`request_id`、`created_at`、`origin`（0054，可空 JSONB）。
   0058 加入类型 `release_auto_correction` 与可空的 `batch_id`（自动整理的批次，见[自动整理合同](./curation-contracts.md)）；0061 加入 `release_external_artwork`、`track_external_lyrics`；
-  0062 加入 `external_link`（自动整理建立的外部对应，同一合同第 15 节）。
+  0062 加入 `external_link`（自动整理建立的外部对应，见[第 3.2 节](./curation-write-contracts.md#32-对应封面和歌词)）。
   约束都有名字：`operations_revision_ck`（`result = expected + 1`）、`operations_reverts_ck`（只有撤销记录指向原操作）、
   `operations_actor_key_uq`（`(actor_id, idempotency_key)`）、`operations_reverts_uq`（一条操作至多被撤销一次）。
 - **`releases.edit_revision`**（`BIGINT NOT NULL DEFAULT 1`，`> 0`）：发行的人工修改版本号。**只有受控操作（修正、归组、核对、撤销）递增，扫描从不改它。**
@@ -78,7 +78,7 @@ handler：同源 → 管理员 → 校验 ID、Idempotency-Key（UUID）、请�
   只由后端入口构造，不参与指纹；旧 HTTP 调用不传时列为 SQL NULL，行为不变。对话确认写含 plan_id；直接执行不含 plan_id；MCP 含 token_id。
   `operations.Record.Origin`、列表接口和 list_operations 输出 origin（旧记录为 null）。同键重放仍返回原操作，不覆盖原来源。
 - 方案项独立进入 Run；幂等键由后端生成并保存，同项恢复执行复用原键。展示依据 basis 不进入指纹。
-  方案、审批、模式与新增错误码见[管家运行时合同](./steward-runtime-contracts.md#c6-共享写入与确认合同)。
+  方案、审批、模式与新增错误码见[管家运行时合同](./steward-confirmation-contracts.md#c6-共享写入与确认合同)。
 
 ## 4. 接口
 

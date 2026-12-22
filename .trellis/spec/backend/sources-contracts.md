@@ -12,10 +12,10 @@
 M7 子任务 B1（2026-11）把向外部音乐数据源发请求这件事从管家里分出来：出站客户端迁到平台层，新增外部源的共用部分
 （`backend/internal/sources`）与第一个适配器 MusicBrainz（`backend/internal/sources/musicbrainz`）。管家的两个音乐资料工具与
 后台自动整理共用同一个适配器实例。子任务 B2 加了封面与歌词两种能力、请求器的重定向与取字节，以及 Cover Art Archive、LRCLIB 两个适配器
-（第 7、8 节）。后台调用方是子任务 C 的程序层（[自动整理合同](./curation-contracts.md)第 15 节）。
+（见[各适配器](./sources-adapters-contracts.md)）。后台调用方是[自动整理的程序层](./curation-identification-contracts.md)。
 
 新增或修改以下内容时必须阅读并更新本文件：`backend/internal/platform/egress`、`backend/internal/sources` 及其子包、新的外部源、
-能力接口、限速、缓存、重试、重定向、外部源的日志。各源的开关、闸门、外部对应与外部封面歌词的存储在[自动整理合同](./curation-contracts.md)第 11、12、14 节；
+能力接口、限速、缓存、重试、重定向、外部源的日志。各源的开关、闸门、外部对应与外部封面歌词的存储在自动整理合同的[第 7.1 节](./curation-admin-contracts.md#71-表和源闸门)与[第 3.2 节](./curation-write-contracts.md#32-对应封面和歌词)；
 管家工具的输出在[管家联网合同](./steward-web-contracts.md)；标签里的外部标识在[扫描标签合同](./library-scan-tags.md)。
 
 决策依据：[ADR 0006](../../../docs/architecture/adr/0006-auto-curation-and-sources.md) 第 6、8、10 节。
@@ -35,9 +35,9 @@ M7 子任务 B1（2026-11）把向外部音乐数据源发请求这件事从管�
 `sources` 及其子包**不依赖** `curation`、`steward`、`catalog` 与数据库：它们只管怎样向外部问。“现在能不能问”由 `curation.Sources`
 （闸门）决定。新增一个源就是在 `sources/` 下加一个子包并在 `app` 里注册，不改调用方。
 
-程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 固定首位，插件由 `album_search` 或 `track_search` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-contracts.md#63-外部来源先后)。
+程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 固定首位，插件由 `album_search` 或 `track_search` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-artist-contracts.md#63-外部来源先后)。
 
-艺人资料的五个子包及其请求见第 8b 节。它们依赖 `sources`，其中按 MBID 请求的 Wikidata、Fanart.tv 与 TheAudioDB 还依赖 `platform/uuid`。
+艺人资料的五个子包及其请求见[第 8b 节](./sources-adapters-contracts.md#8b-艺人资料的来源)。它们依赖 `sources`，其中按 MBID 请求的 Wikidata、Fanart.tv 与 TheAudioDB 还依赖 `platform/uuid`。
 
 ## 3. 声明与能力
 
@@ -90,7 +90,7 @@ type Declaration struct {
 
 哨兵错误：`ErrNotFound`、`ErrRateLimited`、`ErrUnavailable`、`ErrTryLater`、`ErrInvalidQuery`、`ErrInvalidResponse`（识别收到无效响应）、`ErrInvalidKey`（B3，不重试、不缓存、不记失败记忆）。
 
-发行识别与声纹预查将 200 响应的解析或必需字段错误返回为 `ErrInvalidResponse`。AcoustID 业务错误按第 8a 节分类；无效密钥跳过声纹步骤。
+发行识别与声纹预查将 200 响应的解析或必需字段错误返回为 `ErrInvalidResponse`。AcoustID 业务错误按[第 8a 节](./sources-adapters-contracts.md#8a-acoustid-适配器子任务-b3)分类；无效密钥跳过声纹步骤。
 
 **哪些算“没匹配上”**：只有 `ErrNotFound` 与成功返回的空结果。后台调用不会得到 `ErrUnavailable`；断网、外部繁忙是
 `ErrTryLater`，调用方不得把它记成一次失败的尝试。ctx 取消与放行回调的拒绝原样返回，不记入任何缓存。
@@ -155,7 +155,7 @@ type Declaration struct {
 | `PostForm`：经 AcoustID 的用例覆盖（重试、非 200 的分类、缓存）；GET 缓存键不变由现有 MusicBrainz 缓存用例覆盖 | `backend/internal/sources/acoustid`、`sources/musicbrainz` |
 | 十个能力方法的请求形式与解析；disc ID 的基准值 | `backend/internal/sources/musicbrainz` |
 | 管家工具的输出与错误码不变 | `backend/internal/steward/web` 现有用例 |
-| 闸门、源开关接口、外部对应的存储、外部封面与歌词的写入与撤销 | 见[自动整理合同](./curation-contracts.md)第 13、14 节 |
+| 闸门、源开关接口、外部对应的存储、外部封面与歌词的写入与撤销 | 见自动整理合同的[第 7.1 节](./curation-admin-contracts.md#71-表和源闸门)与[第 3.2 节](./curation-write-contracts.md#32-对应封面和歌词) |
 | 包依赖方向 | `TestPackageDependencyDirections` |
 
 自动化测试一律用本地的受控服务，不请求真实的外部源；限速、缓存与重试的等待用注入的时钟。
@@ -175,6 +175,6 @@ CAA 的清单和图片重定向也接受此主机与端口，清单仍须跳到�
 
 ## 程序识别规则 108
 
-程序识别按第 23 节的 S8 顺序分开查询。目录号和厂牌应命中同一条厂牌记录；按艺人编号的最终查询接收单独 arid。发行名字查询每页 100 条，曲数和年份条件分别用 `tracks` 和 `date`，后续页传 `offset`。每次请求都走来源许可、限速和响应缓存，结果保留上游总数、偏移、返回条数、曲数和碟数。组首发日期只需读 release-group 实体。
+程序识别按[自动整理合同第 2.2 节](./curation-identification-contracts.md#22-查询顺序)的顺序分开查询。目录号和厂牌应命中同一条厂牌记录；按艺人编号的最终查询接收单独 arid。发行名字查询每页 100 条，曲数和年份条件分别用 `tracks` 和 `date`，后续页传 `offset`。每次请求都走来源许可、限速和响应缓存，结果保留上游总数、偏移、返回条数、曲数和碟数。组首发日期只需读 release-group 实体。
 
 来源设置或密钥使来源恢复可用时，设置事务按工作结果中的来源 ID 和步骤重新排队。仅可靠声纹识别的发行在首次入队前也记录 AcoustID 声纹步骤。AcoustID 兼容已有的声纹不可用结果。来源全部停用的队列在进度接口返回停用原因，缺密钥可指明密钥名。字段见[自动整理合同](./curation-contracts.md)。

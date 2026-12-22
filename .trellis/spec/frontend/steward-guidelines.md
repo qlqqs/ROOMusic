@@ -2,7 +2,7 @@
 
 本文记 M6 C4（对话页）、C5（页面上下文、播放与个人库工具）、C6（修改方案、模式、治理工具）、C7（审查结果、Steward 模式、审查模型）、C8（联网搜索、读取网页、MusicBrainz、Responses 接口）与 C10（后台运行与接回、未读、历史摘要的分界、记忆）落地后的前端结构与约定，以代码为准：`frontend/src/features/steward/`、`frontend/src/app/shell/`、
 `frontend/src/app/routes/steward-page.tsx`、`frontend/src/app/routes/agent-settings-page.tsx`。后端接口、SSE 事件与错误码见
-[管家运行时合同](../backend/steward-runtime-contracts.md) 第 4、5、10 节与“C6 共享写入与确认合同”，审查的提示词、证据摘要与策略见[管家审查合同](../backend/steward-review-contracts.md)；界面与原型的对应见 [DESIGN.md](../../../frontend/DESIGN.md) 第 4 节“管家”。
+管家运行时合同的[接口与事件](../backend/steward-http-contracts.md)、[错误码](../backend/steward-runtime-contracts.md#10-错误码)与[共享写入与确认](../backend/steward-confirmation-contracts.md)，审查的提示词、证据摘要与策略见[管家审查合同](../backend/steward-review-contracts.md)；界面与原型的对应见 [DESIGN.md](../../../frontend/DESIGN.md) 第 4 节“管家”。
 
 本主题分成几份，章节编号沿用拆分前的：
 
@@ -19,13 +19,13 @@
   未配置引导、设置页的 Agent 栏目（名字、模型与检测、访问令牌、管理员的成员开关与内网地址放行）；C5 起有输入框上方的“正在看/正在播放”标签
   与随消息发送的页面上下文，播放、播放历史、收藏与歌单工具的过程条目，以及这些工具结束后的个人数据刷新；
   C6 起有修改方案卡片（逐项确认、结果与撤销、刷新后恢复、作废与过期）、输入框下的模式按钮与菜单（Assistant、Operator）、
-  曲库与艺人治理工具的过程条目与查询失效，以及操作记录页的来源标签（见第 11 节）；
+  曲库与艺人治理工具的过程条目与查询失效，以及操作记录页的来源标签（见[第 11 节](./steward-review-guidelines.md#11-修改方案与模式c6)）；
   C7 起有审查结果（审查中、按项的状态与理由、撤销、转人工的确认、审查不可用后的重新审查与自己确认）、模式菜单里的 Steward、设置里的审查模型、
-  模型菜单里标出审查模型、会话列表的“N 项等你确认”与“审查中”，以及操作记录的“管家（审查通过）”（见第 12 节）；
+  模型菜单里标出审查模型、会话列表的“N 项等你确认”与“审查中”，以及操作记录的“管家（审查通过）”（见[第 12 节](./steward-review-guidelines.md#12-审查c7)）；
   C8 起有设置里的“联网搜索”一组（来源、SearXNG 地址、Tavily 密钥、测试搜索）、检测结果里的“自带搜索”、接口类型 Responses，
-  联网四个工具与模型自带搜索的过程条目，以及回答下面的来源列表（见第 13 节）；
+  联网四个工具与模型自带搜索的过程条目，以及回答下面的来源列表（见[第 13 节](./steward-review-guidelines.md#13-联网c8)）；
   C10 起运行不随连接停止：断线自动接回、打开或刷新正在运行的会话时接回、任何标签页都能停止，会话列表的运行中、等待确认与有新回答三种标记，
-  入口的提示点，“管家已将部分对话整理为摘要”一行，设置里的“记忆”一组，以及记忆三个工具的过程条目（见第 14 节）。
+  入口的提示点，“管家已将部分对话整理为摘要”一行，设置里的“记忆”一组，以及记忆三个工具的过程条目（见[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)）。
 - 没有（后端也没有）：审查模型用另一个端点、跨服务重启接回运行、摘要正文的显示、
   展开工具条目看原始输入输出、在对话里显示历史消息带过的上下文、浏览器通知。不做禁用占位。
 
@@ -47,12 +47,12 @@ features/steward/
 ```
 
 - `index.ts` 只导出外壳与路由需要的东西：`useStewardEntry`、`DEFAULT_STEWARD_NAME`、`useDockState`、`setDockOpen`、`toggleDock`、
-  `preferBlankConversation`、`resetStewardState`（`resetRuns`、`resetPlans`、`resetReviews`、`resetDock`）、`AgentSettings`，以及 C5 的 `StewardHostProvider` 与上下文类型（见第 5 节）。侧栏、标签栏、外壳与 `app/runtime.ts` 静态导入它；
+  `preferBlankConversation`、`resetStewardState`（`resetRuns`、`resetPlans`、`resetReviews`、`resetDock`）、`AgentSettings`，以及 C5 的 `StewardHostProvider` 与上下文类型（见[第 5 节](./steward-run-guidelines.md#5-页面上下文与个人数据刷新c5)）。侧栏、标签栏、外壳与 `app/runtime.ts` 静态导入它；
   `package.json` 的 `sideEffects` 让没用到的导出（`AgentSettings`）不进首屏。
 - `chat.ts` 导出 `StewardPanel` 与 `StewardPage`。外壳用 `React.lazy(() => import("../../features/steward/chat"))` 加载面板，
   路由用 `lazyRouteComponent(() => import("./routes/steward-page"))` 加载整页。分成两个入口，是因为同一个模块既被静态导入又被动态导入时
   不会单独成块：对话界面与 Markdown 依赖要等第一次打开面板或整页才下载。
-- `features/steward` 只导入 `auth` 的公开入口与 `shared`，不导入其他 feature：页面、播放与别的 feature 的查询键由 app 经 `StewardHostProvider` 传入（第 5 节）。
+- `features/steward` 只导入 `auth` 的公开入口与 `shared`，不导入其他 feature：页面、播放与别的 feature 的查询键由 app 经 `StewardHostProvider` 传入（[第 5 节](./steward-run-guidelines.md#5-页面上下文与个人数据刷新c5)）。
 
 ## 7. 入口与名字
 
@@ -103,7 +103,7 @@ features/steward/
 ## 9. 整页与 `/steward` 的去向（`components/steward-page.tsx`）
 
 - 路由 `/steward` 与 `/steward/$conversationId`（`app/router.tsx`），两条路由之间切换时页面重新挂载。宽屏左边是会话列表（今天、本周、更早；
-  有等你确认的对话时顶部单独一组“等你确认”（`groupSessions`）；标题行“对话”右侧是图标按钮“新对话”；每行单行标题，行尾 `SessionMark` 记号（文字见第 14 节，给读屏）；每项“更多”里改名、删除，悬停或聚焦时盖在记号的位置），右边是对话；<768px 两者分两屏，标题栏左侧“全部对话”切到列表。
+  有等你确认的对话时顶部单独一组“等你确认”（`groupSessions`）；标题行“对话”右侧是图标按钮“新对话”；每行单行标题，行尾 `SessionMark` 记号（文字见[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)，给读屏）；每项“更多”里改名、删除，悬停或聚焦时盖在记号的位置），右边是对话；<768px 两者分两屏，标题栏左侧“全部对话”切到列表。
 - `/steward` 依次转到：面板记着的会话 → 列表里最近的会话 → 空白新对话。用户在应用里要的是空白新对话时设 `blankIntent`，不再转到最近的会话：
   “新对话”按钮与展开空白面板调用 `startBlankConversation`，标签栏调用 `preferBlankConversation`（面板记着会话时仍转到它），记着的会话 404 时同样。
   `blankIntent` 在打开某个会话后清掉，刷新后不存在，所以刷新或直接打开 `/steward` 会到最近的会话。
@@ -129,7 +129,7 @@ features/steward/
   需要重新检测。检测失败时显示本次报告（标注没有保存）与每一步失败的原因，原设置不变；保存模型或清除密钥时这份报告一起清掉。
   `egress_denied` 时说明成员只能用公网地址、需要管理员放行。
 - 保存、检测得到 `403 steward_disabled` 时让设置查询失效，栏目随即切到说明。
-- 记忆（C10，`settings/agent-memories.tsx`）排在联网搜索之后、访问令牌之前，见第 14 节。
+- 记忆（C10，`settings/agent-memories.tsx`）排在联网搜索之后、访问令牌之前，见[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)。
 - 访问令牌：C3 的 `AccessTokens` 原样放在这一栏。成员开关关闭时成员看到说明，名字与模型不显示，记忆与令牌两组保留（记忆可以查看与删除、不能添加与修改；令牌按 C3 合同仍能查看与吊销，不能新建）。
 - 成员段只对管理员渲染：成员开关（`/admin/steward/settings`）与“成员可以连接的内网地址”（`/admin/steward/egress-allowlist` 的列表、添加、移除）。
 
