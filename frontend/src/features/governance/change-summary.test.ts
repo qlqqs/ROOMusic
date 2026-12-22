@@ -579,11 +579,12 @@ describe("管理员设定的艺人图片、简介与外部匹配", () => {
 
 describe("确认不匹配外部信息", () => {
   const kind = "curation_match_dismissal" as const;
+  const snapshot_id = "";
 
   it.each([
-    ["一个来源", { kind, source: "musicbrainz", reason: "现场录音" }, "与MusicBrainz的候选均不匹配：现场录音", "回到MusicBrainz的待处理冲突"],
-    ["整张发行的几个来源", { kind, source: "", sources: ["musicbrainz", "plugin:bandcamp"], reason: "自制合集" }, "与MusicBrainz、bandcamp的候选均不匹配：自制合集", "回到MusicBrainz、bandcamp的待处理冲突"],
-    ["只核对了未识别", { kind, source: "", reason: "自制合集" }, "确认没有匹配的外部信息：自制合集", "恢复为待处理"],
+    ["一个来源", { kind, snapshot_id, source: "musicbrainz", reason: "现场录音" }, "与MusicBrainz的候选均不匹配：现场录音", "回到MusicBrainz的待处理冲突"],
+    ["整张发行的几个来源", { kind, snapshot_id, source: "", sources: ["musicbrainz", "plugin:bandcamp"], reason: "自制合集" }, "与MusicBrainz、bandcamp的候选均不匹配：自制合集", "回到MusicBrainz、bandcamp的待处理冲突"],
+    ["只核对了未识别", { kind, snapshot_id, source: "", reason: "自制合集" }, "确认没有匹配的外部信息：自制合集", "恢复为待处理"],
   ])("%s：写出来源与理由；撤销前的说明与撤销记录都写回到待处理", (_name, changes, line, undone) => {
     expect(changeLines({ type: "curation_match_dismissal", changes })).toEqual([line]);
     expect(revertLines({ changes })).toEqual([undone]);

@@ -366,17 +366,15 @@ describe("decodeOperationPage", () => {
     expect(rest).toEqual(decodeOperationPage(page).items.slice(1));
   });
 
-  it("确认不匹配外部信息：一个来源、整张发行的几个来源、只核对了未识别三种都能读出", () => {
-    // 后端对没有的编号给空文字，整张发行的不带来源；形状见 backend/internal/curation/release_dismissal.go。
-    const common = { kind: "curation_match_dismissal", reason: "现场录音" };
-    for (const [recorded, decoded] of [
-      [{ ...common, source: "musicbrainz", snapshot_id: "", file_digest: "digest" }, { ...common, source: "musicbrainz" }],
-      [{ ...common, scope: "release", source: "", snapshot_id: "", file_digest: "digest", sources: ["musicbrainz", "plugin:example"], reviewed: true }, { ...common, source: "", sources: ["musicbrainz", "plugin:example"] }],
-      [{ ...common, scope: "release", source: "", snapshot_id: "", file_digest: "digest", reviewed: true }, { ...common, source: "" }],
-    ]) {
-      const [item] = decodeOperationPage(withValue(withValue(page, ["items", 0, "type"], "curation_match_dismissal"), ["items", 0, "changes"], recorded)).items;
-      expect(item?.changes).toEqual(decoded);
-    }
+  // 有匹配结果的两种形状由 operations/match-dismissals 样本覆盖；这里是样本里没有的三种。
+  it.each([
+    ["一个来源没有匹配结果，依据是文件摘要", { source: "musicbrainz", snapshot_id: "", file_digest: "digest" }],
+    ["整张发行的几个来源，连同核对了未识别", { scope: "release", source: "", snapshot_id: "", file_digest: "digest", sources: ["musicbrainz", "plugin:example"], reviewed: true }],
+    ["整张发行只核对了未识别", { scope: "release", source: "", snapshot_id: "", file_digest: "digest", reviewed: true }],
+  ])("确认不匹配外部信息：%s", (_name, shape) => {
+    const changes = { kind: "curation_match_dismissal", reason: "现场录音", ...shape };
+    const [item] = decodeOperationPage(withValue(withValue(page, ["items", 0, "type"], "curation_match_dismissal"), ["items", 0, "changes"], changes)).items;
+    expect(item?.changes).toEqual(changes);
   });
 
   it("按批合并的记录里有不认识的类型时照样读出", () => {
