@@ -8,6 +8,7 @@ const base = "/api/v1/library/uploads";
 
 export const uploadBatchStatuses = ["uploading", "finished", "cancelled", "interrupted"] as const;
 export const uploadFileStates = ["pending", "staged", "same", "skipped", "published", "failed", "cancelled"] as const;
+export const uploadFolderStatuses = ["pending", "uploading", "done", "cancelled", "failed"] as const;
 type ServerFileState = (typeof uploadFileStates)[number];
 
 /** GET /targets：启用中的音乐目录，能否写入与剩余空间（读不到时为 0）。 */
@@ -57,7 +58,7 @@ const batchDecoder = d.object({
       id: d.uuid(),
       /** 零散文件组为 null。 */
       name: d.nullable(d.string({ min: 1 })),
-      status: d.oneOf(["pending", "uploading", "done", "cancelled", "failed"] as const),
+      status: d.oneOf(uploadFolderStatuses),
       track_count: d.integer({ min: 0 }),
       total_bytes: d.integer({ min: 0 }),
       files: d.array(fileDecoder, { max: d.unbounded }),

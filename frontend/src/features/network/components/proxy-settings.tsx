@@ -259,7 +259,7 @@ function TestResult({ test }: { test: ReturnType<typeof useTestProxy> }) {
   return (
     <span className={styles.failure} role="status">
       <CircleAlert size={14} aria-hidden="true" />
-      {result.code === null ? m.proxyFailed : testFailureText[result.code]}
+      {result.code === null || result.code === "other" ? m.proxyFailed : testFailureText[result.code]}
     </span>
   );
 }

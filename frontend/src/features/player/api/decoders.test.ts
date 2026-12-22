@@ -62,7 +62,6 @@ describe("歌词 API decoder", () => {
     withValue(synced, ["track_id"], "bad-id"),
     without(synced, ["lyrics", "kind"]),
     withValue(synced, ["lyrics", "kind"], "karaoke"),
-    withValue(synced, ["lyrics", "source"], "file"),
     without(synced, ["lyrics", "source"]),
     without(synced, ["lyrics", "lines"]),
     withValue(synced, ["lyrics", "lines"], []),
@@ -78,6 +77,10 @@ describe("歌词 API decoder", () => {
     withValue(none, ["lyrics"], "no lyrics"),
   ])("拒绝缺字段、未知取值、越界与非法值 %#", (input) => {
     expect(() => decodeTrackLyrics(input)).toThrow(d.DecodeError);
+  });
+
+  it("不认识的歌词来源不影响显示歌词", () => {
+    expect(decodeTrackLyrics(withValue(synced, ["lyrics", "source"], "file"))).toMatchObject({ lyrics: { source: "other", kind: "synced" } });
   });
 
   it.each([

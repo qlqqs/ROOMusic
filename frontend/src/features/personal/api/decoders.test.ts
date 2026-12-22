@@ -295,10 +295,14 @@ describe("个人数据的枚举与字段关系", () => {
   });
 
   it.each([
-    ["outcome", "added"], ["outcome", null], ["placement", "before"], ["placement", null],
+    ["outcome", "added"], ["outcome", null], ["placement", null],
     ["outcome", "already_present"], ["placement", "unchanged"],
   ])("拒绝非法或相互矛盾的撤销结果 %s=%s", (field, value) => {
     expect(() => decodeItemRestored(withValue(sampleBody("playlists/restore-item"), [field], value))).toThrow(d.DecodeError);
+  });
+
+  it("不认识的放回位置读成 other，撤销照常完成", () => {
+    expect(decodeItemRestored(withValue(sampleBody("playlists/restore-item"), ["placement"], "before")).placement).toBe("other");
   });
 
   it.each([

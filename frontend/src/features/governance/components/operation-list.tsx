@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Plug, PencilLine, Sparkles, Undo2, Wand } from "lucide-react";
+import { CircleHelp, Plug, PencilLine, Sparkles, Undo2, Wand } from "lucide-react";
 import { useId, useState } from "react";
 import { formatDateTime, formatDayLabel, formatTime } from "../../../shared/lib/time";
 import { Button, useTooltip, VisuallyHidden } from "../../../shared/ui";
@@ -63,7 +63,7 @@ function TargetCell({ item }: { item: OperationItemDTO }) {
   );
 }
 
-const originIcons = { web: PencilLine, chat: Sparkles, mcp: Plug, curation: Wand } as const;
+const originIcons = { web: PencilLine, chat: Sparkles, mcp: Plug, curation: Wand, other: CircleHelp } as const;
 
 /** 来源圆标：人工修改、管家、MCP、自动整理四种图标，说法（含外部源与管家的确认方式）在悬停提示与读屏名里。人工修改用金色描边，其余用灰色。 */
 function OriginMark({ item }: { item: OperationItemDTO }) {

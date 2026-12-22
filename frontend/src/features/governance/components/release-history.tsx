@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, ChevronRight, Image, Link2, MessageSquare, Music, PencilLine, Sparkles, Undo2 } from "lucide-react";
+import { Bot, ChevronRight, CircleHelp, Image, Link2, MessageSquare, Music, PencilLine, Sparkles, Undo2 } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -42,6 +42,7 @@ function groupIcon(group: OperationGroupDTO): ReactNode {
   if (group.type === "model_correction" || group.origin?.provider_kind === "model") return <Bot size={13} />;
   if (group.origin?.source === "chat" || group.origin?.source === "mcp") return <MessageSquare size={13} />;
   if (group.origin?.source === "curation") return <Sparkles size={13} />;
+  if (group.origin?.source === "other") return <CircleHelp size={13} />;
   return <PencilLine size={13} />;
 }
 

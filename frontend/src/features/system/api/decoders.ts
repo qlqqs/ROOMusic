@@ -23,7 +23,7 @@ const backupStatusDecoder = d.object({
   running: d.nullable(d.object({ source: d.oneOf(backupSources), started_at: d.timestamp() })),
   directory: d.oneOf(backupDirectoryStates),
   last_success_at: d.nullable(d.timestamp()),
-  last_failure: d.nullable(d.object({ at: d.timestamp(), stage: d.oneOf(backupFailureStages), source: d.oneOf(backupSources) })),
+  last_failure: d.nullable(d.object({ at: d.timestamp(), stage: d.oneOfOrOther(backupFailureStages), source: d.oneOf(backupSources) })),
   next_scheduled_at: d.nullable(d.timestamp()),
 });
 

@@ -363,12 +363,15 @@ const itemRemovedDecoder = checked(
   },
 );
 
+/** 撤销移除后曲目放回了哪里；已经在歌单里时是 unchanged。 */
+export const restorePlacements = ["original", "after_previous", "original_index", "end", "unchanged"] as const;
+
 const itemRestoredDecoder = checked(
   d.object({
     playlist: playlistStateDecoder,
     outcome: d.oneOf(["restored", "already_present"] as const),
     item: itemRefDecoder,
-    placement: d.oneOf(["original", "after_previous", "original_index", "end", "unchanged"] as const),
+    placement: d.oneOfOrOther(restorePlacements),
   }),
   (result) => {
     if ((result.outcome === "already_present") !== (result.placement === "unchanged")) return "outcome 与 placement 不一致";

@@ -6,6 +6,7 @@ import { sampleBody } from "../test/api-samples";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installStewardApi, settingsOf, type StewardFake } from "../test/fake-steward";
 import { jsonResponse, sampleResponse } from "../test/http";
+import { withValue } from "../test/mutate";
 import { renderApp } from "../test/render-app";
 
 const settingsPath = "/api/v1/me/steward/settings";
@@ -274,6 +275,14 @@ describe("设置 › Agent › 模型", () => {
     expect((screen.getByLabelText("接口地址") as HTMLInputElement).value).toBe("http://127.0.0.1:12345");
     expect(screen.getByText("已保存，末四位 -key")).toBeTruthy();
     expect(api.requestsTo("PUT", settingsPath)).toHaveLength(0);
+  });
+
+  it("检测失败的步骤不认识时写“其他检查”，原因照常显示", async () => {
+    const { state } = await openAgent();
+    state.probeResponse = jsonResponse(503, withValue(sampleBody("steward/provider-unreachable"), ["probe_result", "failures", 0, "step"], "brand_new_step"));
+    await userEvent.click(await screen.findByRole("button", { name: "检测" }));
+    expect(await screen.findByText("检测未通过，原设置保持不变")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "未通过的步骤" }).textContent).toMatch(/^其他检查（OpenAI Responses 接口）：认证失败，请检查密钥/);
   });
 
   it("地址被出站策略拒绝：说明成员只能用公网地址、需要管理员放行", async () => {

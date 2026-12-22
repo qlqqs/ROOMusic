@@ -487,12 +487,17 @@ describe("自动整理（M7 A）的样本", () => {
   });
 
   it.each([
-    ["来源未知", withValue(sampleBody("operations/auto-list"), ["items", 1, "origin", "source"], "plugin")],
     ["批次不是 UUID", withValue(sampleBody("operations/auto-list"), ["items", 1, "batch_id"], "batch-1")],
     ["改动缺少前态", without(sampleBody("operations/auto-list"), ["items", 1, "changes", "fields", 0, "before"])],
     ["自动值的模式未知", withValue(sampleBody("operations/auto-list"), ["items", 1, "changes", "fields", 0, "after", "auto", "mode"], "clear")],
   ])("拒绝%s", (_name, body) => {
     expect(() => decodeOperationPage(body)).toThrow(d.DecodeError);
+  });
+
+  it("不认识的操作来源读成 other，不影响这一条", () => {
+    const page = decodeOperationPage(withValue(sampleBody("operations/auto-list"), ["items", 1, "origin", "source"], "plugin"));
+    expect(page.items[1]?.origin?.source).toBe("other");
+    expect(page.items[1]?.changes?.kind).toBe("release_auto_correction");
   });
 
   it("自动修改的撤销响应：版本号是发行的人工修改版本号（自动层的撤销不改它）", () => {

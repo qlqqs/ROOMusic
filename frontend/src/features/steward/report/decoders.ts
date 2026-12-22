@@ -9,9 +9,13 @@ const issueDecoder = d.object({
 
 const lines = () => d.optional(d.array(d.string(), { max: 12 }));
 
+export const reportFixKinds = ["in_app", "on_server"] as const;
+export const reportStates = ["investigating", "ready", "closed"] as const;
+export const reportVerdicts = ["bug", "environment", "undetermined"] as const;
+
 /** 环境问题的处理办法：程序内的设置（改哪些设置）或服务器上的步骤（可带命令）。 */
 const fixDecoder = d.object({
-  kind: d.oneOf(["in_app", "on_server"] as const),
+  kind: d.oneOf(reportFixKinds),
   tools: lines(),
   changes: lines(),
   steps: lines(),
@@ -36,8 +40,8 @@ export const reportDecoder = d.object({
   id: d.uuid(),
   conversation_id: d.nullable(d.uuid()),
   origin: d.oneOf(["chat", "background"] as const),
-  state: d.oneOf(["investigating", "ready", "closed"] as const),
-  verdict: d.nullable(d.oneOf(["bug", "environment", "undetermined"] as const)),
+  state: d.oneOf(reportStates),
+  verdict: d.nullable(d.oneOf(reportVerdicts)),
   app_version: d.string(),
   created_at: d.timestamp(),
   closed_at: d.nullable(d.timestamp()),

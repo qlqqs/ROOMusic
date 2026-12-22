@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, decodeCurationSettings, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, skippedReason, skippedSummary, sourceInactiveText, suppressionSubjectText, suppressionValueText } from "./curation-text";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
 
@@ -92,6 +92,7 @@ describe("文案", () => {
     ["provider_quota", "服务商额度或余额不足，将定时自动重试。", false],
     ["empty_replies", "模型未按要求的格式提交结果，测试连接成功后继续。", true],
     ["tool_unsupported_override", "你在 Agent 设置中将此模型标记为不支持工具调用。请更换模型或修改此设置。", true],
+    ["other", "整理模型当前不可用。", false],
   ] as const)("模型不可用原因 %s 对应文案与 Agent 设置入口", (reason, message, needsSettings) => {
     expect(modelUnavailableText(reason, true)).toBe(message);
     expect(needsAgentSettings(reason)).toBe(needsSettings);
@@ -99,6 +100,11 @@ describe("文案", () => {
 
   it("非开启者看到开启者标记模型不支持工具调用", () => {
     expect(modelUnavailableText("tool_unsupported_override", false)).toBe("启用者在 Agent 设置中将模型标记为不支持工具调用。");
+  });
+
+  it("外部源停用的原因不认识时写通用说明，没有原因时不写", () => {
+    expect(sourceInactiveText("other")).toBe("暂时无法使用。");
+    expect(sourceInactiveText(null)).toBeNull();
   });
 
   const marker = (subject: string, value: SuppressionDTO["value"]): SuppressionDTO => ({

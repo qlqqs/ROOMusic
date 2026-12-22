@@ -17,9 +17,9 @@ describe("代理设置解码", () => {
     expect(() => decodeProxySettings(missing)).toThrow();
   });
 
-  it("测试结果：成功时 code 为空，失败码限定在四种", () => {
+  it("测试结果：成功时 code 为空，不认识的失败码读成 other", () => {
     expect(decodeProxyTest({ ok: true, code: null, latency_ms: 120 })).toEqual({ ok: true, code: null, latency_ms: 120 });
     expect(decodeProxyTest({ ok: false, code: "timeout", latency_ms: null }).code).toBe("timeout");
-    expect(() => decodeProxyTest({ ok: false, code: "dns_failed", latency_ms: null })).toThrow();
+    expect(decodeProxyTest({ ok: false, code: "dns_failed", latency_ms: null }).code).toBe("other");
   });
 });

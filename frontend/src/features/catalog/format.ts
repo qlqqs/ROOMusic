@@ -1,5 +1,5 @@
 import { formatDuration } from "../../shared/lib/duration";
-import type { FieldJSON, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
+import type { FIELD_LAYERS, FieldJSON, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
 import { creditRoleLabel } from "./labels";
 import { messagesFor, regionNames } from "../../shared/i18n";
 import { catalogMessages } from "./messages";
@@ -57,7 +57,7 @@ export function mediumHeading(medium: Pick<ReleaseMediumDTO, "position" | "title
 export type ReleaseFact = { label: string; value: string; field: string };
 
 /** 字段的显示层：页面显示的值来自哪一层；外部层带来源名（如 musicbrainz）。扫描层不加标记。 */
-export type FieldLayer = { layer: "manual" | "model" | "scan" | "external" | "program"; source?: string | undefined };
+export type FieldLayer = { layer: (typeof FIELD_LAYERS)[number]; source?: string | undefined };
 
 /** 一个版本（或曲目）各字段的显示层，键是统一字段名（与后端 field_layers 相同）。 */
 export type FieldLayers = Readonly<Record<string, FieldLayer>>;

@@ -6,7 +6,7 @@ import { searchMessages } from "./messages";
 // 不加别的解释，不做高亮（规范化会改变字数，按偏移高亮会错位）。
 // 命中的是艺人本身（专辑艺人、曲目艺人、艺人名、别名）时不写：结果行已经写着艺人，再写一遍“专辑艺人：周杰伦”“别名：周杰伦”没有信息。
 
-// 发行艺人与专辑艺人都叫“专辑艺人”（I6）。
+// 发行艺人与专辑艺人都叫“专辑艺人”（I6）；不认识的角色只写“署名”。
 function roleName(role: MatchRole, m: SearchText): string {
   switch (role) {
     case "release_artist":
@@ -26,10 +26,12 @@ function roleName(role: MatchRole, m: SearchText): string {
       return m.rolePerformer;
     case "producer":
       return m.roleProducer;
+    case "other":
+      return m.fieldCredit;
   }
 }
 
-function fieldName(field: MatchField, m: SearchText): string {
+function fieldName(field: Exclude<MatchField, "other">, m: SearchText): string {
   switch (field) {
     case "release_title":
       return m.album;
@@ -63,11 +65,6 @@ const artistRoles: ReadonlySet<MatchRole> = new Set(["release_artist", "album_ar
 
 type SearchText = (typeof searchMessages)["en"];
 
-function labelOf(match: SearchMatchDTO, m: SearchText): string {
-  if (match.field === "credit" && match.role !== null) return roleName(match.role, m);
-  return fieldName(match.field, m);
-}
-
 /** 一段显示的文字拆成单个名字：多位艺人写在一起时（“甲 / 乙”“甲、乙”），命中其中一位也算已经显示。 */
 function shownParts(shown: readonly string[]): Set<string> {
   const parts = new Set<string>();
@@ -79,13 +76,13 @@ function shownParts(shown: readonly string[]): Set<string> {
 }
 
 /**
- * 一条结果的命中说明；不需要说明时是 null。命中艺人本身时不写；shown 是这一行已经显示的文字（标题、艺人、专辑名）：
+ * 一条结果的命中说明；不需要说明时是 null。命中艺人本身或不认识的字段时不写；shown 是这一行已经显示的文字（标题、艺人、专辑名）：
  * 命中的原文就是其中之一（或多位艺人里的一位）时也不再重复。
  */
 export function matchNote(match: SearchMatchDTO, shown: readonly string[]): string | null {
-  if (artistFields.has(match.field) || (match.field === "credit" && match.role !== null && artistRoles.has(match.role))) return null;
-  const text = match.original;
+  const { field, role, original: text } = match;
+  if (field === "other" || artistFields.has(field) || (field === "credit" && role !== null && artistRoles.has(role))) return null;
   if (text.trim() === "" || shownParts(shown).has(text.trim())) return null;
   const m = messagesFor(searchMessages);
-  return m.matchNote(labelOf(match, m), text);
+  return m.matchNote(field === "credit" && role !== null ? roleName(role, m) : fieldName(field, m), text);
 }
