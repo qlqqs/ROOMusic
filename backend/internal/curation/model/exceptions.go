@@ -42,6 +42,11 @@ type proposal struct {
 func staleException() error {
 	return operations.Conflict("exception_stale", i18n.T("例外预览已更新。", "The exception preview has been updated."))
 }
+
+// nothingToApply 用于只剩艺人身份可采纳之后，其他工具留下的建议。
+func nothingToApply() error {
+	return operations.Conflict("nothing_to_apply", i18n.T("此建议没有可执行的修改。", "This suggestion has no changes to apply."))
+}
 func decidedException() error {
 	return operations.Conflict("exception_decided", i18n.T("例外已处理。", "The exception has already been processed."))
 }
@@ -63,6 +68,9 @@ func (r *ExceptionResolver) Accept(ctx context.Context, id, actor, requestID str
 	if err != nil {
 		return e, err
 	}
+	if e.Tool != "resolve_artist_identity" {
+		return e, nothingToApply()
+	}
 	// 同一管理员可以续接中断的采纳；同一例外同时只允许一个执行者采纳。
 	if _, busy := r.accepting.LoadOrStore(e.ID, struct{}{}); busy {
 		return e, decidedException()
@@ -82,13 +90,7 @@ func (r *ExceptionResolver) Accept(ctx context.Context, id, actor, requestID str
 	if e.Review.ID != "" {
 		ctx = operations.WithReviewOrigin(ctx, e.Review.ID, "human")
 	}
-	switch e.Tool {
-	case "resolve_artist_identity":
-		err = r.acceptArtistIdentity(ctx, e, in, actor, key)
-	default:
-		err = operations.Conflict("nothing_to_apply", i18n.T("此建议没有可执行的修改。", "This suggestion has no changes to apply."))
-	}
-	if err != nil {
+	if err = r.acceptArtistIdentity(ctx, e, in, actor, key); err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) || curation.IsSourceUnavailable(err) {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -184,6 +186,9 @@ func (r *ExceptionResolver) Decline(ctx context.Context, id, actor string) (cura
 	if err != nil {
 		return e, err
 	}
+	if e.Tool != "resolve_artist_identity" {
+		return e, nothingToApply()
+	}
 	if e.Status != "open" {
 		return e, decidedException()
 	}
@@ -197,41 +202,36 @@ func (r *ExceptionResolver) Decline(ctx context.Context, id, actor string) (cura
 	}
 	defer tx.Rollback()
 	ctx = curation.WithSuggestionDecision(ctx, id, actor, true)
-	if e.Tool == "resolve_artist_identity" {
-		if err = catalog.AcquireArtistWriteGate(ctx, tx); err != nil {
-			return e, err
-		}
-		ids, err := catalog.NewStore(tx).ResolveArtists(ctx, []string{item.ArtistID})
-		if err != nil {
-			return e, err
-		}
-		if err = curation.CheckArtistWebInput(ctx, tx, item); err != nil {
-			return e, classifyChange(err)
-		}
-		if ids[item.ArtistID] != item.ArtistID || !curation.SuggestionRecorded(item) {
-			return e, staleException()
-		}
-		if err = curation.CheckMatchItem(ctx, tx, item, "", true); err != nil {
-			return e, classifyChange(err)
-		}
+	if err = catalog.AcquireArtistWriteGate(ctx, tx); err != nil {
+		return e, err
+	}
+	ids, err := catalog.NewStore(tx).ResolveArtists(ctx, []string{item.ArtistID})
+	if err != nil {
+		return e, err
+	}
+	if err = curation.CheckArtistWebInput(ctx, tx, item); err != nil {
+		return e, classifyChange(err)
+	}
+	if ids[item.ArtistID] != item.ArtistID || !curation.SuggestionRecorded(item) {
+		return e, staleException()
+	}
+	if err = curation.CheckMatchItem(ctx, tx, item, "", true); err != nil {
+		return e, classifyChange(err)
 	}
 	if err = curation.FinishException(ctx, tx, id, actor, "declined", nil); err != nil {
 		return e, err
 	}
-	switch {
-	case e.Tool == "resolve_artist_identity":
-		externalID := in.ExternalID
-		if in.Source == "musicbrainz" {
-			externalID = strings.ToLower(externalID)
-		}
-		if err = curation.SuppressExternalLink(ctx, tx, "artist", item.ArtistID, in.Source, externalID, "", actor); err != nil {
+	externalID := in.ExternalID
+	if in.Source == "musicbrainz" {
+		externalID = strings.ToLower(externalID)
+	}
+	if err = curation.SuppressExternalLink(ctx, tx, "artist", item.ArtistID, in.Source, externalID, "", actor); err != nil {
+		return e, err
+	}
+	if item.ArtistWebGeneration != nil {
+		_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution='no_result' WHERE id=$1 AND NOT EXISTS(SELECT FROM curation_model_exceptions WHERE pending_item_id=$1 AND status IN ('open','accepting','accepted'))`, item.ID)
+		if err != nil {
 			return e, err
-		}
-		if item.ArtistWebGeneration != nil {
-			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution='no_result' WHERE id=$1 AND NOT EXISTS(SELECT FROM curation_model_exceptions WHERE pending_item_id=$1 AND status IN ('open','accepting','accepted'))`, item.ID)
-			if err != nil {
-				return e, err
-			}
 		}
 	}
 	if err = tx.Commit(); err != nil {

@@ -429,21 +429,17 @@ func withBackgroundPolicy(d tool.Definition, c stewardConfig) tool.Definition {
 				if !strings.HasPrefix(itemKind, "verify_") {
 					return false
 				}
-			case "resolve_release_match":
-				if itemKind != "release_match" && itemKind != "recording_match" {
-					return false
-				}
 			case "submit_description":
 				if itemKind != "release_description" && itemKind != "artist_description" {
 					return false
 				}
-			case "resolve_artist_identity", "submit_artist_media":
+			case "resolve_artist_identity":
 				if itemKind != "artist_identity" {
 					return false
 				}
 			}
 			switch name {
-			case "web_search", "fetch_page", "resolve_artist_identity", "submit_artist_media", "submit_description":
+			case "web_search", "fetch_page", "resolve_artist_identity", "submit_description":
 				if c.sources == nil || c.sources.Check(ctx, "web_search") != nil {
 					return false
 				}
@@ -455,17 +451,6 @@ func withBackgroundPolicy(d tool.Definition, c stewardConfig) tool.Definition {
 	d.Handler = func(ctx context.Context, caller tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
 		if caller.Source != tool.SourceCuration {
 			return handler(ctx, caller, raw)
-		}
-		if name == "search_music_metadata" || name == "get_music_metadata" {
-			permit := func(ctx context.Context) error { return c.sources.Check(ctx, "musicbrainz") }
-			if err := permit(ctx); err != nil {
-				var f *operations.Failure
-				if errors.As(err, &f) {
-					return nil, &tool.Error{Code: tool.ErrorCode(f.Code), Message: f.Message.Zh}
-				}
-				return nil, err
-			}
-			ctx = sources.WithBackground(ctx, permit)
 		}
 		result, err := handler(ctx, caller, raw)
 		return result, backgroundSourceError(ctx, err)

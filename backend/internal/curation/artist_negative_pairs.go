@@ -9,11 +9,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-// JudgeGroup 限定发行组内的候选须署名到指定艺人。
-type JudgeGroup struct {
-	ArtistID string
-}
-
 func (w *Writer) FinishIdentityNegative(ctx context.Context, p PendingItem, reason, model string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {

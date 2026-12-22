@@ -438,10 +438,10 @@ func nameMajority(ctx context.Context, q operations.Queryer, v VerificationCandi
 }
 
 type verificationWrite struct {
-	item                  PendingItem
-	plan                  VerificationPlan
-	key, actor, exception string
-	decisionFingerprint   string
+	item                PendingItem
+	plan                VerificationPlan
+	key, actor          string
+	decisionFingerprint string
 }
 
 func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
@@ -501,9 +501,6 @@ func (v verificationWrite) finish(ctx context.Context, tx *sql.Tx, operationID s
 	}
 	if v.decisionFingerprint != "" {
 		return nil
-	}
-	if v.actor != "" {
-		return FinishException(ctx, tx, v.exception, v.actor, "accepted", []string{operationID})
 	}
 	return ResolvePendingItem(ctx, tx, v.item.ID, v.item.ConversationID, "model_verified")
 }

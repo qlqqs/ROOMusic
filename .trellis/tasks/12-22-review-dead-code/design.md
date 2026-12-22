@@ -51,11 +51,33 @@
 
 ## 后端：留
 
-- `checkHintCandidate`、`matchesHint`、`JudgeGroup`、`errJudgeBudget`：`curation/program/match_search_groups.go` 的现行路径在用。
+- 组内候选核对：`curation/program/match_search_groups.go` 的现行路径在用，改名见下一节。
 - 注入点：`app.With*`、`backup.With*`、`postgres.WithMigrationFS`、`discoverFolderArtworkWithReader`。
 - 假设备：`devices/lan` 的 `ValidStreamURI`、`NewStreamClient`；`devices/mdns` 的 `Advertise`、`asksAbout`。
 - 被多处测试用的短包装：`Writer.SetSettings`、`SetPaused`、`ReadyCorrections`、`ClaimPendingItems`、`ClaimModelKind`、`CreateException`、`MatchConflicts`、`CheckFillFields`、`MatchWithFingerprint`、`governance.WriteLayerValue`、`ListArtistCandidates` 一组、`LoadReleaseCredits`、`LoadIssueBasisToken`、`library` 的 `scanRoot` 与解析包装、`runtime.SaveUserSettings`、`web.SearchMusic`、`zones.LoadUser` 等。
 - 历史数据：`method=model`、`found_via_hint` 的读取；`ReopenNoResultItems`、`savePending` 等结清旧待办的 SQL；迁移文件。
+
+## 后端：与计划的出入
+
+- 旧识别判断的文件和名字一起收掉：`model_hints.go` 并入 `match_search_groups.go`（`checkHintCandidate` 改名 `checkGroupCandidate`，直接收艺人编号，`JudgeGroup` 与 `matchesHint` 不再需要），`errJudgeBudget`、`errIncompleteHint` 改名 `errRequestLimit`、`errIncompleteResult`，`curation/model_judge.go` 剩下的内容改名 `artist_negative_pairs.go`。
+- `ModelMatcher.Plan` 整个删除：采纳只剩艺人身份以后它没有调用方。
+- `MergeReleases` 去掉人工采纳用的四个字段；后台工具名单与审查里 `resolve_release_match`、`submit_artist_media`、`search_music_metadata`、`get_music_metadata` 的分支一并删除。
+- 接口行为不变：采纳与拒绝的接口在删除前就只放行艺人身份（`Writer.CheckArtistCandidate`），其他工具留下的旧建议仍返回 404。
+
+没删的，及理由：
+
+| 保留 | 理由 |
+|---|---|
+| `zones.Service.SetOutputState` | 约 30 处夹具用它直接设输出状态；换成 `ClaimOutput`、`ReleaseOutput` 会改变接管与恢复的语义 |
+| `sources.QueuePolicy.HasFailure` | 短重试用例要在退避到期后断言失败已清除，现行读法看不出区别 |
+| `dsp/chain.Chain.InputFormat` | 渲染用例核对输入格式 |
+| `releaseReviewState.Judge`（原始 JSON） | 旧工作行可能带着这个游标，要再处理一次才清掉 |
+
+后续候选（本轮不做，都要先确认旧数据或改评分口径）：
+
+- `modelKindSQL` 的 `select` 分类：旧识别项仍计入“识别”数目，删掉会改队列计数接口。
+- `ModelMatcher.Apply` 的模型来源分支、`AnnotatePendingEvidence` 的识别项分支、`FinishFactualSuggestions`、`localPlan.Targets`。
+- `actionableSuggestion`：只剩艺人身份能采纳，但回归评分把 `can_accept` 当作“建议是否正确”的信号。
 
 ## 前端：删
 

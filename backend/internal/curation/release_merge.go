@@ -14,10 +14,8 @@ import (
 )
 
 type ReleaseAutoMerge struct {
-	CheckPreview                             func(governance.ReleaseMergePreview) error
-	ItemID, Token, BatchID, Key, RequestID   string
-	ConfirmedBy, ConversationID, ExceptionID string
-	Source                                   Source
+	ItemID, Token, BatchID, Key, RequestID string
+	Source                                 Source
 }
 
 func (w *Writer) PreviewReleaseMerge(ctx context.Context, item PendingItem) (governance.ReleaseMergePreview, error) {
@@ -38,16 +36,11 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 	if !uuid.Valid(r.ItemID) || r.Source.Kind != "model" {
 		return applied, operations.Invalid("invalid_input", i18n.T("此并入操作需要模型来源和待定项。", "This merge requires a model source and a pending item."))
 	}
-	conversation := r.ConversationID
-	if r.ConfirmedBy == "" {
-		run, ok := ModelRunFrom(ctx)
-		if !ok || run.PendingItemID != r.ItemID || !uuid.Valid(run.ActorID) || !uuid.Valid(run.ConversationID) || !uuid.Valid(r.BatchID) || NormalizeProvider(run.Model) != r.Source.Provider {
-			return applied, operations.Conflict("out_of_batch", i18n.T("待定项不属于本次模型运行。", "This pending item is outside the current model run."))
-		}
-		conversation = run.ConversationID
-	} else if !uuid.Valid(r.ExceptionID) {
-		return applied, operations.Invalid("invalid_input", i18n.T("请先选择要采纳并入建议的例外项。", "Select the exception whose merge suggestion you want to adopt."))
+	run, ok := ModelRunFrom(ctx)
+	if !ok || run.PendingItemID != r.ItemID || !uuid.Valid(run.ActorID) || !uuid.Valid(run.ConversationID) || !uuid.Valid(r.BatchID) || NormalizeProvider(run.Model) != r.Source.Provider {
+		return applied, operations.Conflict("out_of_batch", i18n.T("待定项不属于本次模型运行。", "This pending item is outside the current model run."))
 	}
+	conversation := run.ConversationID
 	item, err := w.PendingItem(ctx, r.ItemID)
 	if err != nil {
 		return applied, err
@@ -58,36 +51,23 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 	}
 	request := governance.ReleaseMergeRequest{TargetID: item.TargetID, SourceID: candidate.ReleaseID, Token: r.Token}
 	fp := operations.Fingerprint(map[string]string{"type": operations.TypeReleaseAutoMerge, "item": item.ID, "digest": item.InputDigest, "source": candidate.ReleaseID, "target": item.TargetID, "provider": r.Source.Provider})
-	spec, err := w.sourceSpec(ctx, operations.TypeReleaseAutoMerge, item.TargetID, fp, r.Source, r.BatchID, r.Key, r.RequestID, r.ConfirmedBy, conversation)
+	spec, err := w.sourceSpec(ctx, operations.TypeReleaseAutoMerge, item.TargetID, fp, r.Source, r.BatchID, r.Key, r.RequestID, "", conversation)
 	if err != nil {
 		return applied, err
 	}
 	check := func(ctx context.Context, tx *sql.Tx, preview governance.ReleaseMergePreview) error {
-		if err := checkWrite(ctx, tx, spec, r.ConfirmedBy, item.TargetID, 0, 0); err != nil {
+		if err := checkWrite(ctx, tx, spec, "", item.TargetID, 0, 0); err != nil {
 			return err
 		}
-		if r.ConfirmedBy == "" {
-			var valid bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM curation_batches WHERE id=$1 AND tier='model' AND actor_id=$2 AND closed_at IS NULL FOR SHARE)`, r.BatchID, spec.ActorID).Scan(&valid)
-			if err != nil {
-				return err
-			}
-			if !valid {
-				return operations.Conflict("out_of_batch", i18n.T("批次不属于本次模型运行。", "This batch is outside the current model run."))
-			}
+		var valid bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM curation_batches WHERE id=$1 AND tier='model' AND actor_id=$2 AND closed_at IS NULL FOR SHARE)`, r.BatchID, spec.ActorID).Scan(&valid)
+		if err != nil {
+			return err
 		}
-		if r.ConfirmedBy != "" {
-			var valid bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM curation_model_exceptions
-				WHERE id=$1 AND pending_item_id=$2 AND tool='merge_releases' AND status='accepting' AND decided_by=$3)`, r.ExceptionID, item.ID, r.ConfirmedBy).Scan(&valid)
-			if err != nil {
-				return err
-			}
-			if !valid {
-				return operations.Conflict("exception_stale", i18n.T("例外或待定项已变更。", "The exception or pending item has changed."))
-			}
+		if !valid {
+			return operations.Conflict("out_of_batch", i18n.T("批次不属于本次模型运行。", "This batch is outside the current model run."))
 		}
-		if err := CheckMatchItem(ctx, tx, item, conversation, r.ConfirmedBy != ""); err != nil {
+		if err := CheckMatchItem(ctx, tx, item, conversation, false); err != nil {
 			return err
 		}
 		p, err := ReadReleaseMergeEvidence(ctx, tx, item.TargetID, candidate.ReleaseID, w.ArtworkExists, false)
@@ -100,9 +80,6 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 		if p.inputDigest() != item.InputDigest {
 			return operations.Conflict("item_stale", i18n.T("发行并入待定项的摘要已更新。", "The summary for the pending release merge has been updated."))
 		}
-		if r.CheckPreview != nil {
-			return r.CheckPreview(preview)
-		}
 		return nil
 	}
 	result, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
@@ -110,14 +87,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 		if err != nil {
 			return out, err
 		}
-		resolution := "model_merged"
-		if r.ConfirmedBy != "" {
-			if err = FinishException(ctx, tx, r.ExceptionID, r.ConfirmedBy, "accepted", []string{id}); err != nil {
-				return out, err
-			}
-			resolution = "human_accepted"
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution=$2,decision_operation_id=$3 WHERE id=$1`, item.ID, resolution, id); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET resolution='model_merged',decision_operation_id=$2 WHERE id=$1`, item.ID, id); err != nil {
 			return out, err
 		}
 		out.Response = ReleaseMergeApplied{id, item.TargetID}

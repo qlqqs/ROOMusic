@@ -300,7 +300,7 @@ func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
 	r, err := tx.ExecContext(ctx, `UPDATE curation_model_exceptions x SET status='accepting',decided_by=$2
  WHERE x.id=$1 AND (x.status='open' OR (x.status='accepting' AND x.decided_by=$2))
  AND NOT EXISTS (SELECT FROM curation_model_exceptions sibling WHERE sibling.pending_item_id=$3 AND sibling.id<>x.id
- AND x.tool IN ('resolve_release_match','resolve_artist_identity','merge_releases') AND sibling.tool=x.tool AND sibling.status='accepting')`, id, actor, p)
+ AND x.tool='resolve_artist_identity' AND sibling.tool=x.tool AND sibling.status='accepting')`, id, actor, p)
 	if err = requireChanged(r, err, "exception_decided", i18n.T("建议已由其他操作处理。", "Another action has already processed the suggestion.")); err != nil {
 		return err
 	}
@@ -332,7 +332,7 @@ func FinishException(ctx context.Context, tx *sql.Tx, id, actor, decision string
 	if err := requireChanged(r, err, "exception_decided", i18n.T("例外已处理。", "The exception has already been processed.")); err != nil {
 		return err
 	}
-	if (tool == "resolve_artist_identity" || tool == "resolve_release_match" || tool == "merge_releases") && decision == "accepted" {
+	if tool == "resolve_artist_identity" && decision == "accepted" {
 		_, err = tx.ExecContext(ctx, `UPDATE curation_model_exceptions SET status='superseded',decided_by=$2,decided_at=now()
  WHERE pending_item_id=$1 AND tool=$3 AND status='open'`, pending, actor, tool)
 		if err != nil {

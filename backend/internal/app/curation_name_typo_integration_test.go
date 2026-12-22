@@ -7,7 +7,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -135,58 +134,6 @@ func TestPostgreSQLNameTypoReverify(t *testing.T) {
 				requireCurationOK(t, f.writer.ReverifyNameTypos(t.Context()))
 				b3RequireCount(t, app, expectedOperations, `SELECT count(*) FROM operations WHERE operation_type='track_auto_correction'`)
 				b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2`, track, external)
-			}
-		})
-	}
-}
-
-func TestPostgreSQLNameTypoExceptionAcceptDecline(t *testing.T) {
-	const original, external, patched = "The  Xast—Letter!", "THE EAST — LETTER?", "The East—Letter!"
-	for _, action := range []string{"accept", "decline"} {
-		t.Run(action, func(t *testing.T) {
-			f := newSchedulerFixture(t)
-			track, _ := externalTrack(t, f.application, f.a)
-			mustExec(t, f.application, `UPDATE tracks SET title=$2 WHERE id=$1`, track, original)
-			refreshFixtureLayers(t, f.application, f.a)
-			id := queueModelVerification(t, f, "verify_name", curation.VerificationCandidate{
-				ReleaseID: f.a, TrackID: track, Field: "title", Before: original, After: external, ExternalValue: external, Structure: true,
-			})
-			conversation := modelConversation(t, f.curationFixture)
-			item := modelClaim(t, f.curationFixture, conversation, f.item(t, id))
-			input, err := json.Marshal(curation.VerificationInput{ItemID: item.ID, Verdict: "typo", Reason: "合成模型判定"})
-			requireCurationOK(t, err)
-			preview, err := json.Marshal(map[string]any{"changes": []curation.MatchChange{{Field: "title", Before: original, After: patched}}})
-			requireCurationOK(t, err)
-			exception, err := f.writer.RecordSuggestion(t.Context(), curation.ModelException{
-				PendingItemID: item.ID, ConversationID: &conversation, Provider: "test-model", Tool: "submit_verification",
-				Input: input, Preview: preview,
-				Review: curation.ExceptionReview{ID: uuid.New(), Model: "test-review", Source: "model", Decision: "rejected", Reasons: []string{"合成拒绝理由"}},
-			})
-			requireCurationOK(t, err)
-
-			resolver := model.NewExceptionResolver(f.application.database, f.writer, nil)
-			if action == "accept" {
-				decision, err := resolver.Accept(t.Context(), exception, f.admin.id, "synthetic")
-				requireCurationOK(t, err)
-				if decision.Status != "accepted" || len(decision.OperationIDs) != 1 {
-					t.Fatalf("采纳结果 = %+v", decision)
-				}
-				var stored, effective string
-				requireCurationOK(t, f.application.database.QueryRowContext(t.Context(), `
-					SELECT c.value #>> '{}',t.title FROM track_corrections c JOIN track_effective t ON t.id=c.track_id
-					WHERE c.track_id=$1 AND c.field='title'`, track).Scan(&stored, &effective))
-				if stored != patched || effective != patched {
-					t.Fatalf("采纳后存储值 = %q，显示值 = %q，期望两者都为 %q", stored, effective, patched)
-				}
-			} else {
-				decision, err := resolver.Decline(t.Context(), exception, f.admin.id)
-				requireCurationOK(t, err)
-				if decision.Status != "declined" {
-					t.Fatalf("拒绝结果 = %+v", decision)
-				}
-				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_suppressions WHERE target_type='track'
-					AND target_id=$1 AND subject='title' AND value->>'value'=$2`, track, patched)
-				b3RequireCount(t, f.application, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND title=$2`, track, original)
 			}
 		})
 	}
